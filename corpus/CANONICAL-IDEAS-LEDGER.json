@@ -11,7 +11,7 @@
       "legacyRepos": ["siso-os-kernel", "siso-bedrock", "siso-harness-lab", "siso-architecture", "last-architecture"],
       "canonicalHome": "siso-ecosystem/packages/{contract,scan,gates,truth,teeth,db,deploy,kit}",
       "harvestStatus": "ABSORBED",
-      "uniqueAssetsToHarvest": ["sisodias/siso:agents/harness/ci (prove-only-what-changed CI recipes)"]
+      "uniqueAssetsToHarvest": ["private harness CI (prove-only-what-changed CI recipes)"]
     },
     {
       "id": "IDEA-002",
@@ -21,7 +21,7 @@
       "canonicalHome": "siso-ecosystem/packages/ui/",
       "harvestStatus": "PARTIAL_HARVEST_PENDING",
       "uniqueAssetsToHarvest": [
-        "sisodias/siso:design-system/principles (97 design principles -> corpus/strata)",
+        "private design principles (97 design principles -> corpus/strata)",
         "siso-component-bank metadata index only (never raw blobs; stay <10 MiB)"
       ]
     },
@@ -77,8 +77,8 @@
       "canonicalHome": "siso-ecosystem/skills/ + .agents/hooks/ (portable) + siso-os/agents/ (private seats)",
       "harvestStatus": "QUEUED_HARVEST",
       "uniqueAssetsToHarvest": [
-        "sisodias/siso:agents/skills/hub (1,136 files; filter out client-specific skills to client orgs)",
-        "sisodias/siso:agents/harness/hooks/portable (hooks.manifest.json + merge/doctor installer)"
+        "private skills hub (1,136 files; filter out client-specific skills to client orgs)",
+        "private portable hooks (hooks.manifest.json + merge/doctor installer)"
       ]
     },
     {
@@ -113,7 +113,7 @@
       "canonicalHome": "siso-ecosystem/packages/{think,fleet}/ + siso-os/lab/",
       "harvestStatus": "PARTIAL_HARVEST_PENDING",
       "uniqueAssetsToHarvest": [
-        "sisodias/siso:agents/zero (schemas + dispatch read-back + stop-word audit)",
+        "private agent-zero kit (schemas + dispatch read-back + stop-word audit)",
         "siso-session-intelligence -> siso-os/lab/ (private only; touches transcripts)"
       ]
     },
@@ -125,7 +125,7 @@
       "canonicalHome": "siso-os/machines/ (private ops) + siso-ecosystem/packages/host/ (portable invariants)",
       "harvestStatus": "QUEUED_HARVEST",
       "uniqueAssetsToHarvest": [
-        "sisodias/siso:agents/harness/disk-os (INV-01..09 invariants + adversarial filesystem tests)",
+        "private disk-os harness (INV-01..09 invariants + adversarial filesystem tests)",
         "siso-estate & siso-laptop-health non-client health probes"
       ]
     },

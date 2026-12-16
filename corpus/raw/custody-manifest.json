@@ -8,7 +8,7 @@
       "title": "Meditations (Marcus Aurelius, Project Gutenberg #2680)",
       "plane": "locator-asset",
       "license": "public-domain",
-      "locatorHint": "siso-bedrock-vault/raw-sources/public-domain/meditations-aurelius.txt",
+      "locatorHint": "private-vault:book-meditations-aurelius",
       "bytes": 425304,
       "sha256": "6977474f82a39dd88a4af31a59504821658174d33c177732c54357e4d680b96c",
       "distilledInto": ["strata/05-human-philosophy-governance.json#S5-010"]
@@ -18,7 +18,7 @@
       "title": "The Art of War (Sun Tzu, Lionel Giles translation, Project Gutenberg #132)",
       "plane": "locator-asset",
       "license": "public-domain",
-      "locatorHint": "siso-bedrock-vault/raw-sources/public-domain/art-of-war-sun-tzu.txt",
+      "locatorHint": "private-vault:book-art-of-war-sun-tzu",
       "bytes": 342105,
       "sha256": "2301ae1ce20875381a316b2fd0ac5ada00f71bacdc732458a11b3674b358e360",
       "distilledInto": ["strata/05-human-philosophy-governance.json#S5-011"]
