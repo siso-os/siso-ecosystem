@@ -1,5 +1,5 @@
 # verify: two clocks. `fast` gates every pull request and merge group (typecheck, oxlint, ast-grep, gates T3, then check:fast, the
-# locks and diff-scoped mutants on the files the PR touched); `heavy` runs the whole tree cold (PG16 +
+# locks, the proof-receipt check and diff-scoped mutants on the files the PR touched); `heavy` runs the whole tree cold (PG16 +
 # postgres:18-bookworm, bwrap, pinned gitleaks and actionlint, every test, the live re-proof, the signed witness
 # receipts) beside `formal` (the JDK-backed `quint verify` of both specs) and `rehearsal` runs a real deploy
 # (Caddy, kamal-proxy, PG16, restic) only on a push to main, on demand, and once a week (plus 100,000 release-ledger DST seeds
@@ -336,6 +336,7 @@ jobs:
         run: npm ci --ignore-scripts && npm rebuild @ast-grep/cli
       - run: node bin/siso-flywheel-fresh.ts
       - run: npm run locks
+      - run: node packages/truth/bin/siso-prove.ts --repo . --check
       # Detect changed surfaces so bwrap and scanner installs only run when a PR touches those surfaces.
       - name: Detect changed integration-tool surfaces
         run: |

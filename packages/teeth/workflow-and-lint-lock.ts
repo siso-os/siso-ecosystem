@@ -300,7 +300,7 @@ const MIN_MUTANT_THRESHOLD = 80;
 /** Paths a pull_request/push filter must keep: narrowing them (to docs/** say) means no check runs on code. */
 const REQUIRED_TRIGGER_PATHS = ['**/*.ts', '**/*.json', '**/*.yml', '**/*.sh', '**/*.qnt', '.agents/**', '.claude/**', '.github/**'];
 /** A step the release depends on; a step-level `if:` in front of one switches it off. */
-const REQUIRED_STEP = /\bnpm\s+run\s+(?:verify|test(?::cold)?|locks|check:fast|typecheck|prove:verify-live)\b|quint\s+verify|quint-verify-gate\.ts|prove-anti-forge\.ts\s+check\b|siso-flywheel-fresh\.ts|siso-diff-mutants|rehearsal\.test|siso-oss-check/;
+const REQUIRED_STEP = /\bnpm\s+run\s+(?:verify|test(?::cold)?|locks|check:fast|typecheck|prove:verify-live)\b|quint\s+verify|quint-verify-gate\.ts|prove-anti-forge\.ts\s+check\b|siso-flywheel-fresh\.ts|siso-prove\.ts\b[^\n]*--check\b|siso-diff-mutants|rehearsal\.test|siso-oss-check/;
 /** A run block without its comment lines and trailing comments: a tool named in a comment installs nothing. */
 const uncommented = (text: string): string => text.split('\n').filter((l) => !/^\s*#/.test(l)).map((l) => l.replace(/\s+#.*$/, '')).join('\n');
 const MIN_MODEL_DEPTH = 12;
@@ -467,6 +467,7 @@ export function checkPlaneWorkflow(file: string, text: string, o: PlaneWorkflowO
       'PRs must check the enforcement tree before merge.', 'run node bin/siso-flywheel-fresh.ts with full history.');
     if (!has(/\bcheck:fast\b|siso-check\.ts\s+--fast\b/)) add('workflow/fast-job', fast.line, `job ${fast.name} does not run check:fast: a pull request that breaks a test passes its required check.`, 'add `npm run check:fast -- <changed files>` to the pull-request job.');
     if (!has(/\bnpm\s+run\s+locks\b|siso-locks\.ts\b/)) add('workflow/fast-job', fast.line, `job ${fast.name} does not run the locks: a pull request can weaken a gate.`, 'add `npm run locks` to the pull-request job.');
+    if (!has(/siso-prove\.ts\b.*\s--check\b/)) add('workflow/fast-job', fast.line, 'PRs merge stale proof receipts.', 'run siso-prove.ts --check in this job.');
     for (const r of fast.runs.filter((x) => /siso-diff-mutants/.test(x.text))) {
       const th = /--threshold[= ](\d+(?:\.\d+)?)/.exec(r.text);
       if (th !== null && Number(th[1]) < MIN_MUTANT_THRESHOLD) add('workflow/mutant-threshold', r.line, `diff-mutants runs at --threshold ${th[1] ?? ''}: below ${MIN_MUTANT_THRESHOLD} a change no test pins merges.`, `set --threshold ${MIN_MUTANT_THRESHOLD} (or higher).`);
