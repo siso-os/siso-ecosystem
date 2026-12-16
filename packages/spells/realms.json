@@ -1,0 +1,44 @@
+{
+  "schema": "siso.realms/1",
+  "kernel": [
+    "Musashi Master Loop: Generate uncorrelated -> Crush on uncheatable physics oracle -> Distill to $0 deterministic Cantrip -> Continuously re-ablate.",
+    "A / Musk 5-Step: question, delete, simplify, accelerate, automate. Idiot Index = cost / physical floor.",
+    "Hamming-Lakatos: is this the binding problem? Drop patches that predict nothing new.",
+    "Platt-Pearl Rung-2: split two hypotheses with one cheap intervention.",
+    "Deutsch Hard-to-Vary: vary a premise, show what breaks. Munger Inversion: name the path to failure.",
+    "Russell-Wefald EVC: probe again only if decision value exceeds cost."
+  ],
+  "closing": [
+    "UNVERIFIED_SURFACE (Kahneman WYSIATI): list each claim with no fresh receipt, test or measurement. Never omit it.",
+    "Return DELETED, PHYSICS_FLOOR, KILLS_IT, DECISIVE_PROBE, UNVERIFIED_SURFACE. Give a deletion with reason, a measured bound, a falsifier and an executable probe (exit 0/1/2)."
+  ],
+  "worldGraphShards": ["ai-code", "bio-ecology", "books-media", "companies", "declassified-gov", "earth-physics", "geospatial", "legal", "papers-specs", "people", "security", "web-culture"],
+  "realms": [
+    { "id": "R01", "slug": "epistemology", "name": "Epistemology", "tier": "S+", "rating10": 100, "legends": ["Hamming", "Popper", "Pearl", "Deutsch"], "operators": "Rank by Hamming importance. List rival hypotheses. Run the cheapest falsifier first.", "shards": ["papers-specs", "people"], "alien": "R14" },
+    { "id": "R02", "slug": "math", "name": "Math/Physics", "tier": "S+", "rating10": 100, "legends": ["Shannon", "Turing", "Feynman", "Noether"], "operators": "Compute the entropy and latency floor. Name the conserved quantity. Size bets by fractional Kelly.", "shards": ["ai-code", "earth-physics", "papers-specs"], "alien": "R08" },
+    { "id": "R03", "slug": "ai", "name": "AI/Compute", "tier": "S+", "rating10": 99, "legends": ["Sutton", "Russell", "Karpathy", "Willison"], "operators": "Keep only parts that scale with compute. Judge across model families. Spend a token only when EVC is positive.", "shards": ["ai-code", "papers-specs", "people"], "alien": "R12" },
+    { "id": "R04", "slug": "systems", "name": "Systems/Compilers", "tier": "S+", "rating10": 98, "legends": ["Lamport", "Hickey", "Dijkstra", "Varda"], "operators": "Write the invariant spec first. Make invalid states unrepresentable. Grant typed capabilities only.", "shards": ["ai-code", "papers-specs", "people"], "alien": "R14" },
+    { "id": "R05", "slug": "business", "name": "Business/Capital", "tier": "S+", "rating10": 97, "legends": ["Goldratt", "Hormozi", "Buffett", "Munger"], "operators": "Find the one binding constraint. Raise value per unit of delay and effort. Show the moat widened this quarter.", "shards": ["companies", "people"], "alien": "R06" },
+    { "id": "R06", "slug": "game-theory", "name": "Strategy/Game Theory", "tier": "S", "rating10": 95, "legends": ["Boyd", "von Neumann", "Schelling", "Heilmeier"], "operators": "Model the adversary best reply. Make commitments credible. Shorten the OODA loop.", "shards": ["companies", "declassified-gov", "papers-specs", "people"], "alien": "R05" },
+    { "id": "R07", "slug": "crypto", "name": "Security/Crypto", "tier": "S", "rating10": 94, "legends": ["Schneier", "Ormandy", "Marlinspike", "Guido"], "operators": "Map trust boundaries. Hunt every variant of a root cause. Hold no data you can avoid.", "shards": ["ai-code", "declassified-gov", "legal", "people", "security"], "alien": "R11" },
+    { "id": "R08", "slug": "design", "name": "Design/Taste", "tier": "S", "rating10": 93, "legends": ["Rams", "Victor", "Tufte", "Alexander"], "operators": "Delete non-essential ink. Give immediate feedback on direct manipulation. Use small multiples.", "shards": ["ai-code", "books-media", "papers-specs", "people", "web-culture"], "alien": "R02" },
+    { "id": "R09", "slug": "cognition", "name": "Cognition/Decisions", "tier": "S", "rating10": 92, "legends": ["Kahneman", "Tversky", "Simon", "Licklider"], "operators": "Restate gain and loss frames. Log the base rate before the evidence. Satisfice on a stated aspiration.", "shards": ["books-media", "papers-specs", "people", "web-culture"], "alien": "R07" },
+    { "id": "R10", "slug": "organizations", "name": "Organizations/Leverage", "tier": "S", "rating10": 91, "legends": ["Grove", "Ohno", "Deming", "Goldratt"], "operators": "Stop the line on a defect. Split common from special causes. Cap WIP at the constraint.", "shards": ["books-media", "companies", "papers-specs", "people", "web-culture"], "alien": "R11" },
+    { "id": "R11", "slug": "biology", "name": "Biology/Cybernetics", "tier": "A+", "rating10": 89, "legends": ["Darwin", "Ashby", "Beer", "Meadows"], "operators": "Match controller variety to the disturbance. Vary then select. Pull the highest leverage point.", "shards": ["ai-code", "bio-ecology", "books-media", "earth-physics", "papers-specs"], "alien": "R10" },
+    { "id": "R12", "slug": "law", "name": "Law/Sovereignty", "tier": "A+", "rating10": 88, "legends": ["Coase", "Lessig", "Hayek", "Madison"], "operators": "Separate who builds from who certifies. Encode the rule in architecture. Price transaction costs.", "shards": ["books-media", "companies", "declassified-gov", "legal", "papers-specs", "security", "web-culture"], "alien": "R03" },
+    { "id": "R13", "slug": "distribution", "name": "Distribution/Memetics", "tier": "A+", "rating10": 87, "legends": ["Ogilvy", "MrBeast", "Schwartz", "Godin"], "operators": "Lead with one specific proof. Test ten hooks before building. Match copy to market awareness.", "shards": ["books-media", "companies", "people", "web-culture"], "alien": "R11" },
+    { "id": "R14", "slug": "energy", "name": "Physical World/Energy", "tier": "A", "rating10": 85, "legends": ["Musk", "Carnot", "Feynman", "Amdahl"], "operators": "Compute the Idiot Index. Find the serial fraction. Bound waste against the thermodynamic floor.", "shards": ["ai-code", "books-media", "companies", "earth-physics", "geospatial", "papers-specs", "people"], "alien": "R04" },
+    { "id": "R15", "slug": "negotiation", "name": "Negotiation/Trust", "tier": "A", "rating10": 84, "legends": ["Voss", "Fisher", "Ury", "Camp"], "operators": "Label the counterpart emotion. Strengthen your BATNA. Invite an early no.", "shards": ["books-media", "companies", "people", "web-culture"], "alien": "R06" },
+    { "id": "R16", "slug": "mastery", "name": "Personal Mastery", "tier": "A", "rating10": 83, "legends": ["Marcus Aurelius", "Seneca", "Epictetus", "Nietzsche"], "operators": "Split what you control from what you do not. Rehearse the worst case. Withhold assent from first impressions.", "shards": ["bio-ecology", "books-media", "papers-specs", "people", "web-culture"], "alien": "R02" }
+  ],
+  "legacy": [
+    { "name": "architecture", "realm": "R04", "operators": "Draw the dependency graph. Cut a cycle. Rehearse rollback at the narrowest boundary.", "lens": "Ecology: which single loss cascades across species?" },
+    { "name": "ui", "realm": "R08", "operators": "Walk the task by keyboard. Remove motion on frequent actions. Compare cold completion times.", "lens": "Music: where would a rest improve timing?" },
+    { "name": "security", "realm": "R07", "operators": "Mark trust boundaries. Minimize authority. Review each grant.", "lens": "Aviation: require two independent approvals for irreversible changes." },
+    { "name": "database", "realm": "R04", "operators": "State the invariant. Replay concurrent writes. Compare with serial execution.", "lens": "Accounting: reconcile both sides of each transfer." },
+    { "name": "strategy", "realm": "R06", "operators": "Name the binding constraint. Price the bypass. Test one reversible offer.", "lens": "Biology: which niche remains when resources shrink?" },
+    { "name": "debugging", "realm": "R01", "operators": "Reproduce once. Bisect the first divergence. Pin the minimal failing input.", "lens": "Medicine: distinguish two diagnoses with one observation." },
+    { "name": "performance", "realm": "R14", "operators": "Measure p95 under load. Split waiting from work. Cut a round trip before tuning.", "lens": "Game design: assign a frame budget to each stage." },
+    { "name": "general", "realm": "R01", "operators": "Pick a metric. Measure the baseline. Change one variable and compare.", "lens": "Cartography: mark the missing terrain before choosing a route." }
+  ]
+}

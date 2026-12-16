@@ -1,41 +1,40 @@
-import { isRecord } from '../contract/contract.api.ts';
+import { join } from 'node:path';
+import { field, isRecord, readJsonFile } from '../contract/contract.api.ts';
 import { estimateTokens } from '../think/index.ts';
 
-const REALMS = {
-  architecture: ['Draw the dependency graph. Cut a cycle. Rehearse rollback at the narrowest boundary.', 'Ecology: which single loss cascades across species?'],
-  ui: ['Walk the task by keyboard. Remove motion on frequent actions. Compare cold completion times.', 'Music: where would a rest improve timing?'],
-  security: ['Mark trust boundaries. Minimize authority. Review each grant.', 'Aviation: require two independent approvals for irreversible changes.'],
-  database: ['State the invariant. Replay concurrent writes. Compare with serial execution.', 'Accounting: reconcile both sides of each transfer.'],
-  strategy: ['Name the binding constraint. Price the bypass. Test one reversible offer.', 'Biology: which niche remains when resources shrink?'],
-  debugging: ['Reproduce once. Bisect the first divergence. Pin the minimal failing input.', 'Medicine: distinguish two diagnoses with one observation.'],
-  performance: ['Measure p95 under load. Split waiting from work. Cut a round trip before tuning.', 'Game design: assign a frame budget to each stage.'],
-  general: ['Pick a metric. Measure the baseline. Change one variable and compare.', 'Cartography: mark the missing terrain before choosing a route.'],
-};
-
+// realms.json: the kernel, the 12 world-graph shards, 16 rated realms and the v1 names with their checklist and lens.
+export type Realm = Record<'id' | 'slug' | 'name' | 'tier' | 'operators' | 'alien', string> & { rating10: number; legends: string[]; shards: string[] };
+const isText = (s: unknown): s is string => typeof s === 'string';
+const texts = (v: unknown, keys: string[]): v is Record<string, string> => isRecord(v) && keys.every(k => isText(v[k]));
+const lists = (v: Record<string, unknown>, keys: string[]) => keys.every(k => { const a: unknown = v[k]; return Array.isArray(a) && a.every(isText); });
+export const isRealm = (v: unknown): v is Realm => texts(v, ['id', 'slug', 'name', 'tier', 'operators', 'alien'])
+  && Number.isInteger(field(v, 'rating10')) && lists(v, ['legends', 'shards']);
+export const isLegacy = (v: unknown): v is Record<'name' | 'realm' | 'operators' | 'lens', string> => texts(v, ['name', 'realm', 'operators', 'lens']);
+const DATA = readJsonFile(join(import.meta.dirname, 'realms.json'));
+const list = <T>(key: string, guard: (v: unknown) => v is T): T[] => { const v = field(DATA, key); return Array.isArray(v) ? v.filter(guard) : []; };
+export const [REALMS, LEGACY] = [list('realms', isRealm), list('legacy', isLegacy)];
+export const [KERNEL, CLOSING, WORLD_GRAPH_SHARDS] = [list('kernel', isText), list('closing', isText), list('worldGraphShards', isText)];
 const FIELDS = ['DELETED', 'PHYSICS_FLOOR', 'KILLS_IT', 'DECISIVE_PROBE'];
+/** Collide a realm with its high-alpha alien realm, so a second family of operators argues against the first. */
+export function pickAlienCollision(realmId: string) {
+  const home = REALMS.find(r => r.id === realmId), alien = REALMS.find(r => r.id === home?.alien);
+  if (!home || !alien) throw new Error('Unknown realm');
+  return { realm: home, alien, lens: `${alien.name} (${alien.legends.join(', ')}): ${alien.operators}` };
+}
 
-export function composeRealm(realm: string, maxTokens = 650): string {
-  const entry = Object.entries(REALMS).find(([name]) => name === realm);
-  if (!entry) throw new Error('Unknown realm');
-  const [operators, lens] = entry[1];
-  const prompt = [
-    'A / Musk 5-Step: question each requirement, delete, simplify, accelerate, then automate. Idiot Index = current cost / physical floor.',
-    'Hamming-Lakatos: is this the binding problem? Drop patches that predict nothing new.',
-    'Platt-Pearl Rung-2: contrast two hypotheses with one cheap intervention.',
-    'Deutsch Hard-to-Vary: vary a premise and show what breaks. Munger Inversion: name the path to failure.',
-    'Russell-Wefald EVC: spend on another probe only if its expected decision value exceeds its cost.',
-    `B / ${realm}: ${operators}`,
-    `C / ${lens} Test the analogy against one local failure.`,
-    `Return ${FIELDS.join(', ')}. Give a deletion with reason, a measured bound, a falsifier and an executable probe (exit 0/1/2).`,
-  ].join('\n');
+export function composeRealm(name: string, maxTokens = 650): string {
+  const legacy = LEGACY.find(l => l.name === name);
+  const { realm: home, alien, lens } = pickAlienCollision(legacy?.realm ?? REALMS.find(r => r.slug === name)?.id ?? name);
+  const prompt = [...KERNEL, `B / ${legacy ? name : home.id}: ${legacy?.operators ?? home.operators}`,
+    `${home.id} ${home.name} (${home.tier} ${(home.rating10 / 10).toFixed(1)}). Legends: ${home.legends.join(', ')}. Shards: ${home.shards.join(', ')}.`,
+    `C / ${legacy?.lens ?? lens} Test the analogy against one local failure.`,
+    `Alien collision ${home.id} x ${alien.id} ${alien.name}: argue the alien side first to break the hivemind.`, ...CLOSING].join('\n');
   if (estimateTokens(prompt) > Math.min(650, maxTokens)) throw new Error('Realm token budget exceeded');
   return prompt;
 }
-
+/** The four v1 fields must hold content; the UNVERIFIED_SURFACE disclosure may say none but, when present, is never blank. */
 export function validOutput(value: unknown): boolean {
-  if (!isRecord(value)) return false;
-  return FIELDS.every(key => {
-    const answer = value[key];
-    return typeof answer === 'string' && /\S/.test(answer) && !/^(?:none|n\/a|todo|tbd)$/i.test(answer.trim());
-  });
+  const filled = (answer: unknown) => typeof answer === 'string' && /\S/.test(answer);
+  return isRecord(value) && FIELDS.every(key => filled(value[key]) && !/^(?:none|n\/a|todo|tbd)$/i.test(String(value[key]).trim()))
+    && (value['UNVERIFIED_SURFACE'] === undefined || filled(value['UNVERIFIED_SURFACE']));
 }
