@@ -16,7 +16,7 @@
   ],
   "inputs": {
     "files": 4,
-    "sha256": "947fc84ce11cc8458974f98210f6eb15cdb5b1d5d0953ba8f6bf7943a2f9572b"
+    "sha256": "4ebc4a498bb03378dd306b83ec8f94b9289e51cb2b83234400e538cf1905e4c3"
   },
   "planted": {
     "mutants": [
@@ -26,5 +26,5 @@
       "M-T11"
     ]
   },
-  "ms": 78825
+  "ms": 40084
 }

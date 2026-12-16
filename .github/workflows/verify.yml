@@ -201,7 +201,7 @@ jobs:
           # kamal-proxy ships no release binary: built from its tagged module, which the Go checksum database pins.
           GOTOOLCHAIN=auto GOFLAGS=-mod=readonly GOBIN="$RUNNER_TEMP/bin" go install github.com/basecamp/kamal-proxy/cmd/kamal-proxy@v0.10.4
           if [[ -n "${JAVA_HOME_21_X64:-}" ]]; then echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"; fi
-          docker image inspect "$PG" >/dev/null 2>&1 || docker pull "$PG"
+          docker image inspect "$PG" >/dev/null 2>&1 || docker pull "$PG" || { PG="mirror.gcr.io/library/$PG"; docker pull "$PG"; }
           docker tag "$PG" postgres:18-bookworm
           npm install -g wrangler@4.158.0
           NPM_CONFIG_PREFIX="$RUNNER_TEMP/gold" npm install -g odiff-bin@4.5.1
@@ -543,8 +543,8 @@ jobs:
           GOTOOLCHAIN=auto GOFLAGS=-mod=readonly GOBIN="$RUNNER_TEMP/bin" go install github.com/basecamp/kamal-proxy/cmd/kamal-proxy@v0.10.4
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
           if [ -n "${JAVA_HOME_21_X64:-}" ]; then echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"; fi
-      # By digest, so a copy already on the host is the same bytes: skip the registry round trip (~14 s on a busy runner).
-      - run: '{ docker image inspect "$PG" >/dev/null 2>&1 || docker pull "$PG"; } && docker tag "$PG" postgres:18-bookworm'
+      # By digest, so a host copy or Google's Docker Hub mirror (when Hub refuses the runner) is the same bytes.
+      - run: '{ docker image inspect "$PG" >/dev/null 2>&1 || docker pull "$PG" || { PG="mirror.gcr.io/library/$PG"; docker pull "$PG"; }; } && docker tag "$PG" postgres:18-bookworm'
         env:
           PG: postgres@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35
       - run: npm install -g wrangler@4.158.0

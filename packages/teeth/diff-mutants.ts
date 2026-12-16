@@ -256,7 +256,7 @@ export interface Report {
 }
 
 export class UsageError extends Error {}
-/** A slow suite is not a red one: the baseline gets a generous limit; each mutant gets --timeout-ms, never under 3x the baseline (a loaded host). */
+/** Slow is not red: the baseline gets a generous limit; a mutant --timeout-ms plus 3x baseline, as Stryker (exported as SISO_DIFF_MUTANT_TIMEOUT_MS). */
 export const BASELINE_TIMEOUT_MS = 600_000
 
 const testArgv = (cmd: readonly string[] | null, tests: readonly string[]): string[] => {
@@ -294,7 +294,7 @@ async function runMutant(m: PlannedMutant, ws: string, tests: readonly string[],
     const status = mutationVerdict(r)
     return status !== 'survived' ? { status, ms: ms + r.ms } : run(active, i + 1, ms + r.ms)
   }
-  const active = { ...env, SISO_DIFF_MUTANT: m.id }
+  const active = { ...env, SISO_DIFF_MUTANT: m.id, SISO_DIFF_MUTANT_TIMEOUT_MS: String(timeoutMs) }
   if (useSchemata) {
     const pDir = mkdtempSync(join(tmpdir(), 'siso-dm-sch-')), pFile = join(pDir, 'p.json'), hitFile = join(pDir, 'hit')
     writeFileSync(pFile, JSON.stringify(buildSchemataPatch(abs, mutatedSrc, hitFile)))
@@ -410,7 +410,7 @@ export async function measure(o: Options, env: NodeJS.ProcessEnv = process.env):
           + `fix the tests before measuring mutants\n${b.failure ?? ''}\n${b.tail.trim().split('\n').slice(-12).join('\n')}`)
       }
       baseline = { tests: needed, ms: b.ms }
-      timeoutMs = Math.max(o.timeoutMs ?? 10_000, b.ms * (o.timeoutMs === null ? 5 : 3))
+      timeoutMs = (o.timeoutMs ?? 10_000) + b.ms * (o.timeoutMs === null ? 5 : 3) // a constant floor plus load-scaled headroom
     }
     const timings = loadMemory(join(repo, '.out', 'test-cache')).timings
     const runnableUncached = uncached.filter((m) => testsFor(m.file).length > 0)

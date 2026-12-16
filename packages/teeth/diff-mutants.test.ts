@@ -2,13 +2,12 @@
 // directory is still measured against the tests that import it.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { git as gitAt, makeTmp, put } from '../../test-support/harness.ts'
-import { formatReport, measure, mutationVerdict, parseArgs } from './diff-mutants.ts'
-import { main, parses, planMutants, runtimeOf, type DiffLine, type Report } from './diff-mutants.ts'
+import { formatReport, main, measure, mutationVerdict, parseArgs, parses, planMutants, runtimeOf, type DiffLine, type Report } from './diff-mutants.ts'
 
 const changed = (src: string, lines: readonly number[], file = 'src/m.ts'): DiffLine[] =>
   lines.map((line) => ({ file, line, text: src.split('\n')[line - 1] ?? '' }))
@@ -76,27 +75,28 @@ test('V-08 timeouts, missing commands and signals are never assertion kills', as
   assert.equal(mutationVerdict({ code: null, timedOut: true }), 'timeout')
   assert.equal(mutationVerdict({ code: 0, timedOut: false }), 'survived')
   assert.equal(mutationVerdict({ code: 1, timedOut: false }), 'killed')
-  const root = makeTmp(t, 'infra')
+  const root = makeTmp(t, 'infra'), tOut = join(makeTmp(t, 'timeout'), 'ms')
   gitAt(root, 'init', '-q')
   put(root, {
     'src/x.ts': 'export const value = false;',
     'src/x.test.ts': "import './x.ts';",
-    'runner.cjs': "if (process.env.SISO_DIFF_MUTANT !== 'baseline') process.exit(Number(process.env.RESULT));",
+    'runner.cjs': "const e = process.env; if (e.SISO_DIFF_MUTANT !== 'baseline') "
+      + "require('fs').writeFileSync(e.T_OUT, e.SISO_DIFF_MUTANT_TIMEOUT_MS), process.exit(Number(e.RESULT))",
   })
-  gitAt(root, 'add', '.')
-  gitAt(root, 'commit', '-qm', 'before')
+  gitAt(root, 'add', '.'); gitAt(root, 'commit', '-qm', 'before')
   put(root, { 'src/x.ts': 'export const value = true;' })
   gitAt(root, 'commit', '-qam', 'after')
   const opts = parseArgs(['--repo', root, '--base', 'HEAD^', '--test-cmd', 'node runner.cjs', '--cache-dir', makeTmp(t, 'cache')])
   for (const RESULT of ['124', '127', '1']) {
-    const r = await measure(opts, { ...process.env, RESULT })
+    const r = await measure(opts, { ...process.env, RESULT, T_OUT: tOut })
+    assert.equal(readFileSync(tOut, 'utf8'), String(10_000 + 5 * (r.baseline?.ms ?? NaN)), 'each mutant gets the 10 s floor plus 5x the baseline, exported')
     const expected = RESULT === '124' ? 'timeout' : RESULT === '127' ? 'infra' : 'killed'
     assert.equal(r.mutants[0]?.status, expected)
     assert.equal(r.counts[expected], 1)
     assert.equal(r.score, RESULT === '1' ? 100 : 0)
     assert.equal(r.ok, RESULT === '1')
     if (RESULT === '1') {
-      const warm = await measure(opts, { ...process.env, RESULT })
+      const warm = await measure(opts, { ...process.env, RESULT, T_OUT: tOut })
       assert.equal(warm.baseline, null)
       assert.equal(warm.mutants[0]?.ms, 0)
       assert.equal(warm.counts.killed, 1)
