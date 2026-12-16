@@ -1,7 +1,6 @@
-// Multi-host fleet mirror/fetch (BL-009) + fleet-metrics.jsonl efficiency telemetry (BL-006).
+// fleet-metrics.jsonl efficiency telemetry (BL-006), host sizing and the BL-001 pre-commit hook.
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { isRecord, parseJson } from '../contract/contract.api.ts';
 
 export type HostTier = 'laptop' | 'remote-mini' | 'spot-16g' | 'spot-32g';
@@ -58,27 +57,6 @@ export function readFleetMetrics(filePath: string): FleetMetric[] {
 export function recommendedHostTier(filesTouched: number, needsHeavySuite: boolean): HostTier {
   if (needsHeavySuite) return 'spot-32g';
   return filesTouched > 12 ? 'remote-mini' : 'laptop';
-}
-
-export function mirrorRepoToRemote(repoDir: string, remoteUrl: string): { readonly ok: boolean; readonly stderr: string } {
-  const r = spawnSync('git', ['-C', repoDir, 'push', '--mirror', remoteUrl], {
-    encoding: 'utf8',
-    env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
-  });
-  return { ok: r.status === 0, stderr: r.stderr.trim() };
-}
-
-export function fetchBranchFromRemote(
-  repoDir: string,
-  remoteUrl: string,
-  remoteBranch: string,
-  localRef: string,
-): { readonly ok: boolean; readonly stderr: string } {
-  const r = spawnSync('git', ['-C', repoDir, 'fetch', remoteUrl, `${remoteBranch}:${localRef}`], {
-    encoding: 'utf8',
-    env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
-  });
-  return { ok: r.status === 0, stderr: r.stderr.trim() };
 }
 
 export function buildPreCommitHookScript(gatesRelPath = 'packages/gates/bin/siso-gates.ts'): string {
