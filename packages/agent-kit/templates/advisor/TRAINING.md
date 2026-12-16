@@ -3,7 +3,7 @@ This is your training run. {{person}} hasn't talked to you yet; they will when t
 1. Your boot files are in context: the shared advisor rules (`../CLAUDE.md`) and your `AGENTS.md`. Read `MAP.md`:
    leads from the spawn spec. Every lead, `where` fact and number in it is unverified: check each (`gh repo view`,
    `readlink`, `git show origin/main:<path>`), fix or drop it, and write its source beside it.
-2. Map your domain end to end, read only, with subagents. Use small-model scouts for wide reads (one bounded question
+2. Map your domain end to end, read only, with subagents. Use `scout` subagents for wide reads (one bounded question
    each, answered with file:line or command evidence), run them in parallel, and use at most one strong subagent for
    judgment. Read the latest code (`git fetch`, then `git show origin/main:<path>` and `git log origin/main`), the
    repo maps and READMEs, recent merged and open PRs (`gh pr list --limit 400`), the decision rows that bind your
