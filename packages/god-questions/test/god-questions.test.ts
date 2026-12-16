@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { mainAblate, mainCalibrate, mainFalsify, mainProject } from '../src/cli.ts';
 import { detectConflicts } from '../src/conflicts.ts';
-import { runFalsifiers } from '../src/falsify.ts';
+import { CANARY, runFalsifiers } from '../src/falsify.ts';
 import { calibrate, metrics, parsePairs, type Pair } from '../src/judge-calibrate.ts';
 import { buildProjection, runProject } from '../src/project.ts';
 import { GQ_ID, loadRegistry, normalize } from '../src/registry.ts';
@@ -145,6 +145,25 @@ describe('falsifiers: 0 survives, 1 FALSIFIED, 2 unmeasurable', () => {
     assert.equal(check(row + '\n' + row, context), 1);
     assert.equal(check('{"id":"GQ-001"}', { 'GQ-001': {} }), 1);
     assert.equal(check(row, context, { [base + 'GQ-023.json']: flat('GQ-023') }), 1);
+  });
+  test('the moonshot pack stays a canary: at most CANARY.rows rows and CANARY.bytes bytes, exactly at the boundary', t => {
+    const dir = makeTmp(t), base = 'GOD-QUESTIONS/moonshot-pack/';
+    const pack = (n: number, pad = 0) => {
+      const ids = Array.from({ length: n }, (_, i) => 'MGQ-' + String(i + 1).padStart(3, '0'));
+      const bank = ids.map((id, i) => JSON.stringify({ id, note: i === 0 ? 'x'.repeat(pad) : '' })).join('\n');
+      const context = JSON.stringify(Object.fromEntries(ids.map(id => [id, {}])));
+      put(dir, REG({ [base + 'README.md']: 'canary', [base + 'moonshot-questions.jsonl']: bank, [base + 'context.json']: context }));
+      return { size: Buffer.byteLength(bank) + Buffer.byteLength(context), run: () => runFalsifiers(['gq-009-single-registry'], env(dir)) };
+    };
+    assert.equal(CANARY.rows, 16);
+    assert.equal(CANARY.bytes, 20_480);
+    assert.equal(pack(CANARY.rows).run().code, 0);
+    const over = pack(CANARY.rows + 1).run();
+    assert.equal(over.code, 1);
+    assert.match(over.results[0]?.detail ?? '', /moonshot-pack\/ \(a second directory beside registry\/\)/);
+    const edge = pack(1).size;
+    assert.equal(pack(1, CANARY.bytes - edge).run().code, 0);
+    assert.equal(pack(1, CANARY.bytes - edge + 1).run().code, 1);
   });
   test('unmeasurable is 2, never 0: missing registry, bad date, no review date, unknown id', (t) => {
     const d = makeTmp(t);

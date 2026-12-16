@@ -9,10 +9,10 @@
       "id": "S9-001",
       "status": "PROVEN",
       "title": "Unified Six-Repo Platform Topology + Private Agency Control Plane (No 11-Repo Sprawl)",
-      "summary": "Consolidate the entire SISO Factory into 6 sovereign repos plus the private agency control plane instead of 11 fragmented bank repos: siso-bedrock (core), siso-ui-bank (unified onto Bedrock EDG v2), siso-blocks (Software Store pack), siso-agent-stack (Cyto cockpit), siso-corpus (MIT intelligence), and siso-bedrock-vault (private lab/memory).",
+      "summary": "Consolidate the entire SISO Factory into 6 sovereign repos plus the private agency control plane instead of 11 fragmented bank repos: siso-bedrock (core), siso-ui-bank (unified onto Bedrock EDG v2), siso-blocks (Software Store pack), siso-agent-stack (Cyto cockpit), siso-corpus (MIT intelligence), and the private vault (lab/memory).",
       "principle": "One standing Platform Orchestrator owns the whole factory contract across repos and dispatches ephemeral parallel Claude slices on disjoint worktrees, while each paying client house keeps one standing Client Owner thread.",
       "physics": "Standing middleman threads per internal repo drift within hours and tax founder attention; folding 3 planned bank repos (capability, twin, industry-packs) into siso-blocks eliminates N^2 drift.",
-      "bedrockMapping": "SISO Platform Orchestrator + siso-bedrock + siso-blocks + siso-ui-bank + siso-agent-stack + siso-corpus + siso-bedrock-vault."
+      "bedrockMapping": "SISO Platform Orchestrator + siso-bedrock + siso-blocks + siso-ui-bank + siso-agent-stack + siso-corpus + the private vault."
     },
     {
       "id": "S9-002",

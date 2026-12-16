@@ -10,14 +10,15 @@ export type FalsifierCode = 0 | 1 | 2;
 export interface FalsifierResult { id: string; code: FalsifierCode; detail: string }
 export interface Env { registryDir: string; gqDir: string; today: string }
 
-// Only a closed set of MGQ candidates may sit beside the active registry.
+export const CANARY = { rows: 16, bytes: 20_480 } as const;
+// Only a closed, canary-sized set of MGQ candidates may sit beside the active registry (the full bank lives in the private overlay).
 function candidatePack(dir: string): boolean {
   const files = readdirSync(dir, { withFileTypes: true });
   if (files.length !== 3 || !files.every(f => f.isFile() && ['README.md', 'context.json', 'moonshot-questions.jsonl'].includes(f.name))) return false;
   try {
-    const context = parseJson(readFileSync(join(dir, 'context.json'), 'utf8'));
-    if (!isRecord(context)) return false;
-    const rows = readFileSync(join(dir, 'moonshot-questions.jsonl'), 'utf8').trim().split('\n');
+    const raw = readFileSync(join(dir, 'context.json'), 'utf8'), bank = readFileSync(join(dir, 'moonshot-questions.jsonl'), 'utf8');
+    const context = parseJson(raw), rows = bank.trim().split('\n');
+    if (!isRecord(context) || rows.length > CANARY.rows || Buffer.byteLength(raw + bank) > CANARY.bytes) return false;
     const ids = new Set(rows.map(line => field(parseJson(line), 'id')));
     return ids.size === rows.length && ids.size === Object.keys(context).length &&
       Object.keys(context).every(id => /^MGQ-\d{3}$/.test(id) && ids.has(id));
@@ -25,7 +26,6 @@ function candidatePack(dir: string): boolean {
     return false;
   }
 }
-
 const FALSIFIERS: Record<string, (env: Env) => FalsifierResult> = {
   /** One ID, one meaning. */
   'gq-id-conflict'(env) {

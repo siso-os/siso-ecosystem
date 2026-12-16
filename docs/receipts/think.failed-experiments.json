@@ -16,7 +16,7 @@
   ],
   "inputs": {
     "files": 23,
-    "sha256": "d39b557df4f63fe1cc08239f7eca2505ef55f0444eb3cab52f93a2e53ec868ea"
+    "sha256": "3ed582a788b1fd6b9a921b44d3caa802f9bb0f8f51cbaee2d1b8bd3861ea68b4"
   },
   "planted": {
     "mutants": [
@@ -26,5 +26,5 @@
       "M-THINK-RECALL"
     ]
   },
-  "ms": 2154
+  "ms": 1613
 }

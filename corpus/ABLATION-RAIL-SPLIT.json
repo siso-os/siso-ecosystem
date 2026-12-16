@@ -38,7 +38,7 @@
   },
   "empiricalReceipts": {
     "source": "_data/world-spellbook/ablation-crucible/ABLATION-RESULTS-2026-12-14.md",
-    "host": "shaans-mac-mini",
+    "host": "mac-mini",
     "date": "2026-12-14",
     "modelTested": "claude-haiku-5-5",
     "totalRuns": 36,
@@ -59,7 +59,7 @@
     "schema": "siso.lounge/1",
     "entriesDir": "_data/ideas-lounge/entries/",
     "mergeStrategy": "atomic-file-per-entry-rsync-set-union",
-    "canonicalHosts": ["omarchy-laptop", "shaans-mac-mini"],
+    "canonicalHosts": ["omarchy-laptop", "mac-mini"],
     "indexEngine": "sqlite-fts5-porter-unicode61"
   }
 }

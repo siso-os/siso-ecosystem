@@ -3,8 +3,8 @@
  "source": {
   "repo": "sisodias/siso-ecosystem",
   "inputs": {
-   "corpus/strata/13-agent-compute-and-context-physics.json": "0dc8bacfb02f354f",
-   "corpus/infra/oss-physics-breakers.json": "30aa193e62ad530c",
+   "corpus/strata/13-agent-compute-and-context-physics.json": "f5be987ce0ac3e9d",
+   "corpus/infra/oss-physics-breakers.json": "ba19c39017718540",
    "corpus/infra/providers.json": "b6ebf300a53e1761",
    "packages/radar/candidates.json": "4a8d46e868734367",
    "packages/radar/benchmarks.json": "b43c64ab2316e436",
