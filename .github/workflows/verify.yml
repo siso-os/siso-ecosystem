@@ -1,4 +1,4 @@
-# verify: two clocks. `fast` gates every pull request (typecheck, oxlint, ast-grep, gates T3, then check:fast, the
+# verify: two clocks. `fast` gates every pull request and merge group (typecheck, oxlint, ast-grep, gates T3, then check:fast, the
 # locks and diff-scoped mutants on the files the PR touched); `heavy` runs the whole tree cold (PG16 +
 # postgres:18-bookworm, bwrap, pinned gitleaks and actionlint, every test, the live re-proof, the signed witness
 # receipts) beside `formal` (the JDK-backed `quint verify` of both specs) and `rehearsal` runs a real deploy
@@ -8,6 +8,7 @@
 # holds this file to those rules, so dropping a pin, a step or the strict test runner turns verify red.
 name: verify
 on:
+  merge_group:
   pull_request:
     paths: ['**/*.ts', '**/*.tsx', '**/*.json', '**/*.yml', '**/*.sh', '**/*.qnt', '**/*.md', '.agents/**', '.claude/**', '.github/**']
   push:
@@ -34,7 +35,7 @@ env:
   NODE_COMPILE_CACHE: .out/node-cache-${{ github.run_id }}
 jobs:
   heavy:
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
     # Its own self-hosted label when SISO_CI_HEAVY_RUNS_ON names one: the longest job, so that runner gets every core.
     runs-on: ${{ vars.SISO_CI_HEAVY_RUNS_ON || vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
     # A certify dispatch adds the release clock below (verify 3/3, pass^k, the mutant ledger): 30 minutes for the rest.
@@ -289,10 +290,11 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   fast:
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
     runs-on: ${{ github.event.pull_request.head.repo.full_name == github.repository && vars.SISO_CI_PR_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 15
     env:
+      DIFF_BASE: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
       TZ: UTC
       SISO_PG_TMP: /dev/shm
       NODE_COMPILE_CACHE: /tmp/siso-node-compile-cache
@@ -337,8 +339,8 @@ jobs:
       # Detect changed surfaces so bwrap and scanner installs only run when a PR touches those surfaces.
       - name: Detect changed integration-tool surfaces
         run: |
-          git diff --name-only --diff-filter=d "origin/$GITHUB_BASE_REF...HEAD" -- '*.ts' '*.tsx' '.github/**' > .pr-files-all
-          git diff --name-only --diff-filter=d "origin/$GITHUB_BASE_REF...HEAD" -- '*.ts' '*.tsx' > .pr-files
+          git diff --name-only --diff-filter=d "$DIFF_BASE...HEAD" -- '*.ts' '*.tsx' '.github/**' > .pr-files-all
+          git diff --name-only --diff-filter=d "$DIFF_BASE...HEAD" -- '*.ts' '*.tsx' > .pr-files
           if grep -qE '^(packages/(deploy|teeth)/|bin/siso-agent-exec|\.agents/hooks/)' .pr-files-all; then
             echo "BWRAP_TESTS=true" >> "$GITHUB_ENV"
           fi
@@ -384,7 +386,7 @@ jobs:
           npm run gates & pids+=($!)
           SISO_OSS_DENY_FILE="$RUNNER_TEMP/oss-deny.txt" node bin/siso-oss-check.ts --require-deny --accept .github/oss-accept.txt . & pids+=($!)
           xargs -r -a .pr-files npm run check:fast -- --only-tests & pids+=($!)
-          node bin/siso-diff-mutants.ts --base "origin/$GITHUB_BASE_REF" --merge-base --threshold 80 --direct "${opts[@]}" & pids+=($!)
+          node bin/siso-diff-mutants.ts --base "$DIFF_BASE" --merge-base --threshold 80 --direct "${opts[@]}" & pids+=($!)
           fail=0
           for p in "${pids[@]}"; do wait "$p" || fail=1; done
           exit "$fail"
@@ -394,7 +396,7 @@ jobs:
   # heavy's 30 minutes (run 48738558761). Each shard checks its assigned features two at a time. The workflow lock
   # keeps the matrix whole (1/4..4/4, nothing excluded), and fail-fast is off so every shard reports.
   proofs:
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
     runs-on: ${{ vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 30
     strategy:
@@ -555,7 +557,7 @@ jobs:
   # Model checks: they need only the pinned quint and the runner's JDK 21 (Apalache), so they run beside heavy rather
   # than after its suite.
   formal:
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
     runs-on: ${{ vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 20
     env:
@@ -595,7 +597,7 @@ jobs:
       # releaseEnds (nothing hangs in `watching`) is checked by nothing yet, and says so (bugs.json AUDIT-111-P06b): Apalache
       # refuses its fairness, and the old bare step here was green only because quint's y/N prompt exits 0 on a closed stdin.
   rehearsal:
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
     runs-on: ${{ vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 15
     env:

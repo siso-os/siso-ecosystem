@@ -154,7 +154,9 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
       'live-promotion.qnt\n', 'live-promotion.qnt\n      - run: npx quint verify --main=live_promotion'
         + ' --temporal=releaseEnds --max-steps=12 packages/formal/live-promotion.qnt\n'),
       'workflow/model-check-unchecked'],
-    ['switch the heavy job off', (d) => edit(d, '.github/workflows/verify.yml', "  heavy:\n    if: github.event_name != 'pull_request'\n", '  heavy:\n    if: false\n'), 'workflow/job-disabled'],
+    ['drop queue trigger', (d) => edit(d, WF, '  merge_group:\n', ''), 'workflow/job-disabled'],
+    ['skip fast on queue', (d) => edit(d, WF, " || github.event_name == 'merge_group'", ''), 'workflow/job-disabled'],
+    ['switch the heavy job off', (d) => edit(d, '.github/workflows/verify.yml', "  heavy:\n    if: github.event_name != 'pull_request' && github.event_name != 'merge_group'\n", '  heavy:\n    if: false\n'), 'workflow/job-disabled'],
     ['drop the rehearsal test step', (d) => edit(d, '.github/workflows/verify.yml', /^.*packages\/deploy\/rehearsal\.test\.ts\n/m, ''), 'workflow/rehearsal-step'],
     ['narrow the pull-request paths to docs', (d) => edit(d, '.github/workflows/verify.yml', /(pull_request:\n {4}paths: )\[[^\]]*\]/, "$1['docs/**']"), 'workflow/paths-narrowed'],
     ['drop the private deny list from the OSS step', (d) => edit(d, '.github/workflows/verify.yml', / --require-deny\b/g, ''), 'workflow/oss-deny'],
