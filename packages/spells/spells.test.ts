@@ -8,7 +8,7 @@ import { estimateTokens } from '../think/index.ts';
 import { validateSpell } from './schema.ts';
 import { compileSpells, scanSpells } from './compiler.ts';
 import { emitEcho, evaluateSteward, tombstone } from './steward.ts';
-import { composeRealm, validOutput } from './superintelligence.ts';
+import { CLOSING, KERNEL, LEGACY, REALMS, WORLD_GRAPH_SHARDS, composeRealm, isLegacy, isRealm, pickAlienCollision, validOutput } from './superintelligence.ts';
 
 const repo = resolve(import.meta.dirname, '../..');
 const read = (path: string) => readFileSync(path, 'utf8');
@@ -227,38 +227,118 @@ test('wakes are per subject, debounced for a day and consumed only on explicit r
   assert.ok(gq.wake && gq.tierC && !gq.autoMerge);
 });
 
-test('each realm has an independent lens and complete kernel within the dynamic budget', () => {
-  const realms = ['architecture', 'ui', 'security', 'database', 'strategy', 'debugging', 'performance', 'general'];
+const PARTS = ['Musashi Master Loop: Generate uncorrelated -> Crush on uncheatable physics oracle -> Distill to $0 deterministic Cantrip'
+  + ' -> Continuously re-ablate.\n', 'Musk 5-Step', 'Idiot Index', 'Hamming-Lakatos', 'Platt-Pearl Rung-2', 'Deutsch Hard-to-Vary',
+  'Munger Inversion', 'Russell-Wefald EVC', '\nC / ', '\nAlien collision ', '\nUNVERIFIED_SURFACE (Kahneman WYSIATI): list each claim',
+  '\nReturn DELETED, PHYSICS_FLOOR, KILLS_IT, DECISIVE_PROBE, UNVERIFIED_SURFACE. Give'];
+const rated = (r: { tier: string; rating10: number }) => `${r.tier} ${(r.rating10 / 10).toFixed(1)}`;
+
+function withinBudget(realm: string) {
+  const text = composeRealm(realm);
+  const tokens = estimateTokens(text);
+  assert.ok(tokens <= 650);
+  assert.equal(composeRealm(realm, tokens), text);
+  assert.throws(() => composeRealm(realm, tokens - 1), /token budget/);
+  for (const part of PARTS) assert.ok(text.includes(part), part);
+  assert.ok(text.startsWith(PARTS[0] ?? 'x'));
+  assert.equal(text.split('\n').length, 12);
+  assert.ok(!text.includes('undefined'));
+  return text;
+}
+
+test('each v1 realm keeps its checklist and independent lens and now taps a rated realm', () => {
+  const taps = { architecture: 'R04', ui: 'R08', security: 'R07', database: 'R04', strategy: 'R06', debugging: 'R01', performance: 'R14', general: 'R01' };
+  assert.deepEqual(LEGACY.map(l => [l.name, l.realm]), Object.entries(taps));
   const lenses = new Set<string>();
-  for (const realm of realms) {
-    const text = composeRealm(realm);
-    const tokens = estimateTokens(text);
-    assert.ok(tokens <= 650);
-    assert.equal(composeRealm(realm, tokens), text);
-    assert.throws(() => composeRealm(realm, tokens - 1), /token budget/);
-    for (const part of ['Musk 5-Step', 'Idiot Index', 'Hamming-Lakatos', 'Platt-Pearl Rung-2', 'Deutsch Hard-to-Vary',
-      'Munger Inversion', 'Russell-Wefald EVC', 'B / ' + realm, 'C / ', 'DELETED, PHYSICS_FLOOR, KILLS_IT, DECISIVE_PROBE']) {
-      assert.ok(text.includes(part), part);
-    }
+  for (const [realm, id] of Object.entries(taps)) {
+    const text = withinBudget(realm);
+    assert.ok(text.includes('\nB / ' + realm + ': '), realm);
+    const { realm: home, alien } = pickAlienCollision(id);
+    assert.ok(text.includes(`\n${id} ${home.name} (${rated(home)}). Legends: `), realm);
+    assert.ok(text.includes(`\nAlien collision ${id} x ${alien.id} ${alien.name}: `), realm);
+    assert.ok(!text.includes(home.operators), realm);
     lenses.add(text.split('C / ')[1]?.split(':')[0] ?? '');
-    assert.ok(!text.includes('undefined'));
   }
   assert.equal(lenses.size, 8);
-  assert.throws(() => composeRealm('constructor'), /Unknown realm/);
-  const answer = { DELETED: 'polling', PHYSICS_FLOOR: '1 RTT', KILLS_IT: 'lost event', DECISIVE_PROBE: 'node --test' };
-  assert.ok(validOutput(answer));
-  for (const key of Object.keys(answer)) {
-    for (const bad of [undefined, '', '  ', 'TBD', 'none', 1]) assert.equal(validOutput({ ...answer, [key]: bad }), false);
-  }
-  assert.equal(validOutput(null), false);
+  assert.match(composeRealm('database'), /serial execution/);
+  for (const bad of ['constructor', 'toString', 'R00', 'R17', 'r01', '']) assert.throws(() => composeRealm(bad), /Unknown realm/);
+  assert.throws(() => pickAlienCollision('__proto__'), /Unknown realm/);
 });
 
-test('Pack 13 has 260 ordered, unique, actionable records with distinct exit contracts', () => {
-  const rows = read(join(repo, 'GOD-QUESTIONS/moonshot-pack/moonshot-questions.jsonl')).trim().split('\n').map(parseJson);
-  const context = parseJson(read(join(repo, 'GOD-QUESTIONS/moonshot-pack/context.json')));
-  assert.equal(rows.length, 260);
-  for (const [i, row] of rows.entries()) {
-    assert.equal(field(row, 'id'), 'MGQ-' + String(i + 1).padStart(3, '0'));
+test('all 16 rated realms carry tier, rating, legends, operators, world-graph shards and an orthogonal alien', () => {
+  assert.deepEqual(REALMS.map(r => r.id + ' ' + rated(r)), ['R01 S+ 10.0', 'R02 S+ 10.0', 'R03 S+ 9.9', 'R04 S+ 9.8', 'R05 S+ 9.7',
+    'R06 S 9.5', 'R07 S 9.4', 'R08 S 9.3', 'R09 S 9.2', 'R10 S 9.1', 'R11 A+ 8.9', 'R12 A+ 8.8', 'R13 A+ 8.7', 'R14 A 8.5', 'R15 A 8.4', 'R16 A 8.3']);
+  assert.deepEqual(WORLD_GRAPH_SHARDS, ['ai-code', 'bio-ecology', 'books-media', 'companies', 'declassified-gov', 'earth-physics',
+    'geospatial', 'legal', 'papers-specs', 'people', 'security', 'web-culture']);
+  assert.equal(KERNEL.length, 6);
+  assert.equal(CLOSING.length, 2);
+  assert.deepEqual(REALMS.map(r => r.slug), ['epistemology', 'math', 'ai', 'systems', 'business', 'game-theory', 'crypto', 'design',
+    'cognition', 'organizations', 'biology', 'law', 'distribution', 'energy', 'negotiation', 'mastery']);
+  const covered = new Set<string>();
+  for (const r of REALMS) {
+    assert.ok(r.legends.length >= 4 && r.legends.every(l => l.trim() === l && l !== ''), r.id);
+    assert.ok(r.shards.length >= 2 && r.shards.every(s => WORLD_GRAPH_SHARDS.includes(s)), r.id);
+    for (const s of r.shards) covered.add(s);
+    const { realm, alien, lens } = pickAlienCollision(r.id);
+    assert.equal(realm, r);
+    assert.notEqual(alien.id, r.id);
+    assert.equal(lens, `${alien.name} (${alien.legends.join(', ')}): ${alien.operators}`);
+    const text = withinBudget(r.id);
+    assert.equal(composeRealm(r.slug), text);
+    assert.ok(text.includes(`\nB / ${r.id}: ${r.operators}\n`), r.id);
+    assert.ok(text.includes(`\n${r.id} ${r.name} (${rated(r)}). Legends: ${r.legends.join(', ')}. Shards: ${r.shards.join(', ')}.\n`), r.id);
+    assert.ok(text.includes(`\nC / ${lens} Test the analogy against one local failure.\n`), r.id);
+    assert.ok(text.includes(`\nAlien collision ${r.id} x ${alien.id} ${alien.name}: argue the alien side first to break the hivemind.\n`), r.id);
+  }
+  assert.equal(covered.size, 12);
+  const pairs = ['R07', 'R02', 'R14', 'R11', 'R12', 'R06'].map(id => pickAlienCollision(id).alien.id);
+  assert.deepEqual(pairs, ['R11', 'R08', 'R04', 'R10', 'R03', 'R05']);
+});
+
+test('realm records are typed before use: every text field, list and integer rating is checked', () => {
+  const [good] = REALMS;
+  assert.ok(good && isRealm(good));
+  for (const key of ['id', 'slug', 'name', 'tier', 'operators', 'alien', 'rating10', 'legends', 'shards']) {
+    const without: Record<string, unknown> = { ...good };
+    delete without[key];
+    assert.equal(isRealm(without), false, key);
+  }
+  for (const bad of [{ rating10: 9.5 }, { rating10: '95' }, { legends: 'Hamming' }, { shards: [1] }, { legends: [null] }, { id: 1 }]) {
+    assert.equal(isRealm({ ...good, ...bad }), false, JSON.stringify(bad));
+  }
+  assert.equal(isRealm(null), false);
+  const [legacy] = LEGACY;
+  assert.ok(legacy && isLegacy(legacy));
+  for (const key of ['name', 'realm', 'operators', 'lens']) assert.equal(isLegacy({ ...legacy, [key]: 1 }), false, key);
+  assert.equal(isLegacy('general'), false);
+});
+
+test('the decision contract requires four filled fields and a non-blank disclosure when given', () => {
+  const answer = { DELETED: 'polling', PHYSICS_FLOOR: '1 RTT', KILLS_IT: 'lost event', DECISIVE_PROBE: 'node --test' };
+  assert.ok(validOutput(answer));
+  assert.ok(validOutput({ ...answer, UNVERIFIED_SURFACE: 'none' }));
+  for (const bad of ['', '  ', 0, null]) assert.equal(validOutput({ ...answer, UNVERIFIED_SURFACE: bad }), false);
+  for (const key of Object.keys(answer)) {
+    for (const bad of [undefined, '', '  ', 'TBD', ' n/a ', 'None', 'todo', 1]) assert.equal(validOutput({ ...answer, [key]: bad }), false);
+    assert.ok(validOutput({ ...answer, [key]: 'none yet' }));
+  }
+  assert.equal(validOutput(null), false);
+  assert.equal(validOutput([]), false);
+});
+
+test('Pack 13 canary has 12 ordered, unique, actionable records with distinct exit contracts, under the byte cap', () => {
+  const bank = read(join(repo, 'GOD-QUESTIONS/moonshot-pack/moonshot-questions.jsonl'));
+  const ctx = read(join(repo, 'GOD-QUESTIONS/moonshot-pack/context.json'));
+  const rows = bank.trim().split('\n').map(parseJson), context = parseJson(ctx);
+  assert.equal(rows.length, 12);
+  assert.ok(Buffer.byteLength(bank) + Buffer.byteLength(ctx) <= 20_480);
+  const ids = rows.map(row => String(field(row, 'id')));
+  assert.equal(ids[0], 'MGQ-001');
+  assert.equal(ids.at(-1), 'MGQ-260');
+  assert.deepEqual(ids, [...new Set(ids)].toSorted());
+  assert.deepEqual(Object.keys(isRecord(context) ? context : {}), ids);
+  assert.equal(new Set(rows.map(row => field(row, 'frontier'))).size >= 8, true);
+  for (const row of rows) {
     const extra = field(context, String(field(row, 'id')));
     for (const key of ['cheat_code', 'cliff']) {
       const value = field(extra, key);
@@ -271,4 +351,5 @@ test('Pack 13 has 260 ordered, unique, actionable records with distinct exit con
     const contract = String(field(row, 'falsifier'));
     for (const code of [0, 1, 2]) assert.match(contract, new RegExp('exit ' + code + '\\b', 'i'));
   }
+  assert.match(read(join(repo, 'GOD-QUESTIONS/moonshot-pack/README.md')), /sisodias\/siso[\s\S]*docs\/spells-and-god-questions-2026-12-14\/moonshot-1000x\//);
 });

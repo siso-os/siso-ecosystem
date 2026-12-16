@@ -1,10 +1,10 @@
 {
   "schema": "siso.spell/1",
   "id": "superintelligence",
-  "title": "Universal First-Principles & Dynamic Realm Mastery",
+  "title": "Universal First-Principles Mastery Across 16 Rated Realms",
   "school": "meta-magic",
   "tier": "T2-runic",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "reviewBy": "2027-03-14",
   "invocation": {
     "auto": false,
@@ -68,7 +68,9 @@
       "richard-hamming",
       "david-deutsch",
       "judea-pearl",
-      "charlie-munger"
+      "charlie-munger",
+      "daniel-kahneman",
+      "miyamoto-musashi"
     ],
     "upstreamRepo": null,
     "upstreamCommit": null,
@@ -78,5 +80,5 @@
     "GQ-023"
   ],
   "compilesToCantrip": false,
-  "spellSha256": "4b29271aae9173cd592a46ccc3d8765e0e853063e68923e12dcd002e24ec7f5b"
+  "spellSha256": "56a1b3519e4441b5d7be6cfb7ac3ef0fdfeab50cc0732d6c551eae7946ca37cc"
 }

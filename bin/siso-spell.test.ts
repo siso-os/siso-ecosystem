@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
@@ -72,4 +72,34 @@ test('each Stratum 14 query retrieves its own decision first', () => {
     const result = compileCorpusBrief(query, { repoDir: repo, corpusDir: join(repo, 'corpus') });
     assert.equal(result.principles[0]?.id, 'S14-' + String(i + 1).padStart(3, '0'), query);
   }
+});
+
+test('SISO_GOD_QUESTIONS_BANK answers MGQ and PGQ rows first and the canary answers the rest', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'spell-bank-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const name of ['spells', 'GOD-QUESTIONS']) cpSync(join(repo, name), join(dir, name), { recursive: true });
+  const bank = join(dir, 'bank'), bare = join(dir, 'bare');
+  mkdirSync(bank);
+  mkdirSync(bare);
+  writeFileSync(join(bank, 'moonshot-questions.jsonl'), '{"id":"MGQ-100","question":"row"}\n{"id":"MGQ-101"}\n');
+  writeFileSync(join(bank, 'context.json'), JSON.stringify({ 'MGQ-100': { question: 'context', cliff: 'c' }, 'MGQ-101': 'flat' }));
+  writeFileSync(join(bank, 'pantheon-16-realms.jsonl'), '{"id":"PGQ-001","realm_id":"R01"}\n');
+  writeFileSync(join(bare, 'moonshot-questions.jsonl'), '{"id":"MGQ-100"}\n');
+  function run(env: Record<string, string>, ...args: string[]) {
+    const lines: string[] = [];
+    const status = spellCli(args, dir, line => { lines.push(line); return true; }, env);
+    return { status, out: lines.join('\n') };
+  }
+  const full = { SISO_GOD_QUESTIONS_BANK: bank };
+  for (const id of ['MGQ-100', 'PGQ-001']) assert.deepEqual(run({}, 'gq-lookup', id), { status: 1, out: '' });
+  assert.deepEqual(parseJson(run(full, 'gq-lookup', 'MGQ-100').out), { question: 'row', cliff: 'c', id: 'MGQ-100' });
+  assert.deepEqual(parseJson(run(full, 'gq-lookup', 'MGQ-101').out), { id: 'MGQ-101' });
+  assert.deepEqual(parseJson(run(full, 'gq-lookup', 'PGQ-001').out), { id: 'PGQ-001', realm_id: 'R01' });
+  assert.deepEqual(parseJson(run({ SISO_GOD_QUESTIONS_BANK: bare }, 'gq-lookup', 'MGQ-100').out), { id: 'MGQ-100' });
+  assert.deepEqual(run({ SISO_GOD_QUESTIONS_BANK: bare }, 'gq-lookup', 'PGQ-001'), { status: 1, out: '' });
+  assert.ok(field(parseJson(run(full, 'gq-lookup', 'MGQ-001').out), 'cliff'));
+  assert.deepEqual(run(full, 'gq-lookup', 'MGQ-999'), { status: 1, out: '' });
+  assert.equal(field(parseJson(run(full, 'steward-check', 'PGQ-001').out), 'wake'), false);
+  assert.equal(run({}, 'steward-check', 'PGQ-001').status, 1);
+  assert.match(run({}, 'gq-lookup').out, /SISO_GOD_QUESTIONS_BANK=<dir>/);
 });
