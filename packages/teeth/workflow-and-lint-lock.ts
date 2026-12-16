@@ -400,7 +400,9 @@ function disabledJobs(file: string, text: string, jobs: ReturnType<typeof workfl
   for (const j of jobs) {
     const cond = /^ {4}if:\s*(.*?)\s*$/m.exec(j.body);
     if (cond === null) continue;
-    const want = j.name === fastName ? "github.event_name == 'pull_request'" : "github.event_name != 'pull_request'";
+    const pr = j.name === fastName ? "github.event_name == 'pull_request'" : "github.event_name != 'pull_request'";
+    const queue = j.name === fastName ? " || github.event_name == 'merge_group'" : " && github.event_name != 'merge_group'";
+    const want = /^on:\n  merge_group:$/m.test(text) ? pr + queue : pr;
     if (cond[1] !== want) {
       out.push(finding('workflow-lock', 'workflow/job-disabled', file, j.line, `job ${j.name} runs only \`if: ${cond[1] ?? ''}\`: a constant or narrowed condition switches the job off.`, `use \`if: ${want}\` or drop the condition.`));
     }
