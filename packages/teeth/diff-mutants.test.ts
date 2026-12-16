@@ -80,10 +80,10 @@ test('V-08 timeouts, missing commands and signals are never assertion kills', as
   put(root, {
     'src/x.ts': 'export const value = false;',
     'src/x.test.ts': "import './x.ts';",
-    'runner.cjs': "if (process.env.SISO_DIFF_MUTANT !== 'baseline') { require('fs').writeFileSync(process.env.T_OUT, process.env.SISO_DIFF_MUTANT_TIMEOUT_MS); process.exit(Number(process.env.RESULT)) }",
+    'runner.cjs': "const e = process.env; if (e.SISO_DIFF_MUTANT !== 'baseline') "
+      + "require('fs').writeFileSync(e.T_OUT, e.SISO_DIFF_MUTANT_TIMEOUT_MS), process.exit(Number(e.RESULT))",
   })
-  gitAt(root, 'add', '.')
-  gitAt(root, 'commit', '-qm', 'before')
+  gitAt(root, 'add', '.'); gitAt(root, 'commit', '-qm', 'before')
   put(root, { 'src/x.ts': 'export const value = true;' })
   gitAt(root, 'commit', '-qam', 'after')
   const opts = parseArgs(['--repo', root, '--base', 'HEAD^', '--test-cmd', 'node runner.cjs', '--cache-dir', makeTmp(t, 'cache')])
