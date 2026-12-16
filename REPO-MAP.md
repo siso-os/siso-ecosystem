@@ -43,6 +43,7 @@
 - **`harness`** (`packages/harness/index.ts`): The harness door: what an agent harness proves about itself, offline.
 - **`healer`** (`packages/healer/index.ts`): The healer door: a deterministic, zero-LLM, single-file TypeScript auto-healer for PostToolUse h
 - **`host`** (`packages/host/index.ts`): The host door: read-only probes of the machine a check runs on. Tool lookup and version probes (
+- **`isolate-exec`** (`packages/isolate-exec/index.ts`): packages/isolate-exec: zero-dependency deterministic isolated execution layer.
 - **`kb`** (`packages/kb/index.ts`): The knowledge base's door: the names bin/siso-kb.ts and the tests import. Reach nothing else pas
 - **`kit`** (`packages/kit/index.ts`): The kit's front door: stamp a repo from siso-bedrock (init, sync), hold it to the kit (doctor, v
 - **`knowledge`** (`packages/knowledge/index.ts`): SPDX-License-Identifier: MIT
