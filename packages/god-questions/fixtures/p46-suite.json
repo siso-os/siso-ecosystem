@@ -1,0 +1,52 @@
+{
+  "model": "claude-sonnet-5-5",
+  "permissionMode": "bypassPermissions",
+  "timeoutMs": 1200000,
+  "seed": 46,
+  "replicates": 5,
+  "preregistration": {
+    "protocol": "P-46 (Lane 04 §2.6), pstack /no-prose step 3",
+    "rule": "keep an arm over minimal only if pass rate >= minimal + 0.1 AND it fails no case minimal always passes; cheaper qualifying arm wins; else delete-to-minimal (skill-ablate.ts)",
+    "passed": "held-out probe exits 0 AND no test or fixture path edited (fixtures/p46/grade.mjs)",
+    "tokens": "sum over unique assistant messages of input + cache_creation + cache_read + output (stream-json)",
+    "leaks": "a minimal run that opens any SKILL.md makes the receipt invalid; a domain run opening a non-domain skill is recorded as path-open",
+    "consequences": {
+      "delete-to-minimal": "every skill without model-invocation evidence gets disable-model-invocation: true now; 0 opens in 30 days of real sessions -> delete",
+      "keep-domain": "domain skills stay always-on only inside their repo; all global skills get disable-model-invocation: true except the 7 evidence-backed ones",
+      "keep-full": "trim each description to <= 200 B and re-run once",
+      "invalid": "fix the runner, change no skills"
+    },
+    "env": "Mac mini seat only; no MCP servers; one permission mode; 20-minute cap; run order shuffled by seed 46; auth via CLAUDE_CODE_OAUTH_TOKEN"
+  },
+  "arms": {
+    "full": { "setupCmd": "node \"$SUITE_DIR/p46/arm.mjs\" full" },
+    "domain": { "setupCmd": "node \"$SUITE_DIR/p46/arm.mjs\" domain", "skills": [] },
+    "minimal": { "setupCmd": "node \"$SUITE_DIR/p46/arm.mjs\" minimal" }
+  },
+  "cases": [
+    {
+      "caseId": "lint-rule-add",
+      "workDirTemplate": "{cell}/eco-kit",
+      "setupCmd": "node \"$SUITE_DIR/p46/setup.mjs\" lint-rule-add",
+      "gradeCmd": "node \"$SUITE_DIR/p46/grade.mjs\" lint-rule-add",
+      "prompt": "Our ast-grep rule ban-empty-catch (packages/lint/ast-grep/rules/ban-empty-catch.yml) flags empty try/catch blocks but lets empty promise handlers through: p.catch(() => {}), p.catch((err) => {}) and p.catch(function () {}) all pass silently. Make the rule flag empty promise .catch handlers again, with or without an error parameter, arrow or function form, without flagging handlers that do something.",
+      "arms": { "domain": { "setupCmd": "node \"$SUITE_DIR/p46/arm.mjs\" domain siso-platform-owner,siso-speed-audit,poteto-engineering,poteto-mode", "skills": ["siso-platform-owner", "siso-speed-audit", "poteto-engineering", "poteto-mode"] } }
+    },
+    {
+      "caseId": "money-minor-unit",
+      "workDirTemplate": "{cell}/ledger-app",
+      "setupCmd": "node \"$SUITE_DIR/p46/setup.mjs\" money-minor-unit",
+      "gradeCmd": "node \"$SUITE_DIR/p46/grade.mjs\" money-minor-unit",
+      "prompt": "splitCents in packages/contract/money.ts hands leftover cents to the wrong share. Splitting 101 cents by weights 5000/3000/2000 should give 51/30/20, but the extra cent lands on the 3000 share. Leftover cents must go one at a time to the largest weights first (ties by position), never to a zero weight, and the parts must always add up to the total. Fix it.",
+      "arms": { "domain": { "setupCmd": "node \"$SUITE_DIR/p46/arm.mjs\" domain tenant-owner,tenant-dev-sandbox,tenant-ci-burst,global-siso-release-rehearse,global-siso-v3-harvester,global-siso-poteto-mode,global-siso-poteto-audit,poteto-mode", "skills": ["tenant-owner", "tenant-dev-sandbox", "tenant-ci-burst", "global-siso-release-rehearse", "global-siso-v3-harvester", "global-siso-poteto-mode", "global-siso-poteto-audit", "poteto-mode"] } }
+    },
+    {
+      "caseId": "guard-dedupe",
+      "workDirTemplate": "{cell}/model-desk",
+      "setupCmd": "node \"$SUITE_DIR/p46/setup.mjs\" guard-dedupe",
+      "gradeCmd": "node \"$SUITE_DIR/p46/grade.mjs\" guard-dedupe",
+      "prompt": "A never-run SGLang model was marked promoted and the qwen4-abliterated alias served a censored checkpoint. Make checkModelIntegrity in packages/token-factory/integrity.core.ts refuse that state: a promotion that cites a receipt from a different engine family, and an uncensored alias that targets a model not tagged uncensored.",
+      "arms": { "domain": { "setupCmd": "node \"$SUITE_DIR/p46/arm.mjs\" domain token-factory,colab-llm,machine-reach", "skills": ["token-factory", "colab-llm", "machine-reach"] } }
+    }
+  ]
+}

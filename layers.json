@@ -8,6 +8,7 @@
   ],
   "packages": {
     "packages/contract": "core",
+    "packages/airtime": "foundation",
     "packages/archive": "foundation",
     "packages/bench": "foundation",
     "packages/cachelint": "foundation",

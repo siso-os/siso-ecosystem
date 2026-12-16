@@ -41,7 +41,8 @@
     "./think": "./packages/think/index.ts",
     "./ui-recipes": "./packages/ui-recipes/index.ts",
     "./vault": "./packages/vault/index.ts",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./airtime": "./packages/airtime/index.ts"
   },
   "bin": {
     "siso": "./bin/siso.ts",
@@ -64,7 +65,8 @@
     "siso-sql-typegen": "./packages/db/sql-typegen.ts",
     "siso-sync-meta": "./bin/siso-sync-meta.ts",
     "siso-ui": "./packages/ui-verify/siso-ui.ts",
-    "siso-vault": "./bin/siso-vault.ts"
+    "siso-vault": "./bin/siso-vault.ts",
+    "siso-air": "./bin/siso-air.ts"
   },
   "scripts": {
     "verify": "TZ=UTC node bin/siso-check.ts",
