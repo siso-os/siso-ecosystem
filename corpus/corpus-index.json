@@ -3,7 +3,7 @@
  "generatedAt": "2026-12-14",
  "fileCount": 31,
  "totalItems": 1122,
- "totalBytes": 876163,
+ "totalBytes": 876128,
  "entries": [
   {
    "id": "strata/01-coding-language-physics",
@@ -55,8 +55,8 @@
    "path": "strata/06-founder-intent-and-god-questions.json",
    "group": "strata",
    "schema": "siso.corpus-stratum/1",
-   "bytes": 77502,
-   "sha256": "ac200cbeec6213ad84ee4b11b58f200c8e44f682d669b70e26af84dda934ed6e",
+   "bytes": 77582,
+   "sha256": "859622606d629c59aaa56855905dd140e01e41aeb5fba1f4dca18e5814f061c0",
    "itemCount": 118
   },
   {
@@ -64,8 +64,8 @@
    "path": "strata/07-battle-train-telemetry.json",
    "group": "strata",
    "schema": "siso.corpus-stratum/1",
-   "bytes": 49088,
-   "sha256": "90fd7806755c76f78b11cacd3de0c09e0e564745803f84844b752d000d1fbb30",
+   "bytes": 49028,
+   "sha256": "aeccedec1bb64034c30a593f7c185922dcdbca30891da254d540084b456d4949",
    "itemCount": 49
   },
   {
@@ -82,8 +82,8 @@
    "path": "strata/08-ecosystem-banks-and-sovereignty.json",
    "group": "strata",
    "schema": "siso.corpus-stratum/1",
-   "bytes": 14123,
-   "sha256": "11b724922baf9d6995192ef341f15ae6b45c64b3b1048fdf82f4cdc457fd5724",
+   "bytes": 14121,
+   "sha256": "8f2d646e124ea9f21d199e9dd6c17f8642c57b2875578199c1a77d37c70dffa5",
    "itemCount": 14
   },
   {
@@ -91,8 +91,8 @@
    "path": "strata/09-platform-topology-store-and-reality-gates.json",
    "group": "strata",
    "schema": "siso.corpus-stratum/1",
-   "bytes": 6839,
-   "sha256": "1d29abcd1318d97e849eb85bffa7c6fc1389885f31192244caaea9529f77ccd1",
+   "bytes": 6829,
+   "sha256": "a7c53376426fd61291aea82165625fa910849df28a1888793e086fceb43bd94d",
    "itemCount": 6
   },
   {
@@ -127,8 +127,8 @@
    "path": "strata/13-agent-compute-and-context-physics.json",
    "group": "strata",
    "schema": "siso.corpus-stratum/1",
-   "bytes": 25582,
-   "sha256": "0dc8bacfb02f354f71f06a910139b285abfd0299b18607d1bc7c5146515d4998",
+   "bytes": 25553,
+   "sha256": "f5be987ce0ac3e9deda4637b71fc1a0a5e7d9aff36e88e565cd916c9f104b4c5",
    "itemCount": 14
   },
   {
@@ -154,8 +154,8 @@
    "path": "infra/oss-physics-breakers.json",
    "group": "infra",
    "schema": "siso.gap-breaker-candidates/1",
-   "bytes": 56922,
-   "sha256": "30aa193e62ad530c33113656d4fe707a2eeec2493f65d79dfd9644ab7aa0d562",
+   "bytes": 56908,
+   "sha256": "ba19c3901771854045f6a33828514f6da8873480eca5c71f62ea1b8bbb40631c",
    "itemCount": 57
   },
   {

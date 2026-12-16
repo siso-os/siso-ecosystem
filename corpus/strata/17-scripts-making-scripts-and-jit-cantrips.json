@@ -153,7 +153,7 @@
       "physics": "Scan throughput ~27,800 verified claims/sec at $0.00; domain/era compatibility guard eliminates systematic GitHub-handle collisions on historical or non-software Pantheon figures.",
       "checkableRule": "Entity disambiguation forbids origin=='github' auto-matching for death_year < 2008 or non-software realms unless allowlisted; T2 spellbook validators must catch 100% of paraphrased-quote and duplicate-alias planted defects.",
       "falsifier": "A freshly minted T2 entity spellbook failing verbatim substring verification against its cited claims.jsonl or colliding with an unrelated GitHub handle.",
-      "bedrockMapping": "siso-people-graph-data spellbooks/pantheon.py, _data/gold-mine-runs/wave3-speaker-nexus/speaker_nexus.py, _data/world-spellbook/.",
+      "bedrockMapping": "private People Graph spellbook (pantheon.py), _data/gold-mine-runs/wave3-speaker-nexus/speaker_nexus.py, _data/world-spellbook/.",
       "sourceIds": [
         "neon-sms-3-top-labs-scripts-playbook"
       ],
