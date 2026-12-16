@@ -11,7 +11,7 @@ export interface FalsifierResult { id: string; code: FalsifierCode; detail: stri
 export interface Env { registryDir: string; gqDir: string; today: string }
 
 export const CANARY = { rows: 16, bytes: 20_480 } as const;
-// Only a closed, canary-sized set of MGQ candidates may sit beside the active registry (the full bank lives in sisodias/siso).
+// Only a closed, canary-sized set of MGQ candidates may sit beside the active registry (the full bank lives in the private overlay).
 function candidatePack(dir: string): boolean {
   const files = readdirSync(dir, { withFileTypes: true });
   if (files.length !== 3 || !files.every(f => f.isFile() && ['README.md', 'context.json', 'moonshot-questions.jsonl'].includes(f.name))) return false;

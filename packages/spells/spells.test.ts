@@ -351,5 +351,5 @@ test('Pack 13 canary has 12 ordered, unique, actionable records with distinct ex
     const contract = String(field(row, 'falsifier'));
     for (const code of [0, 1, 2]) assert.match(contract, new RegExp('exit ' + code + '\\b', 'i'));
   }
-  assert.match(read(join(repo, 'GOD-QUESTIONS/moonshot-pack/README.md')), /sisodias\/siso[\s\S]*docs\/spells-and-god-questions-2026-12-14\/moonshot-1000x\//);
+  assert.match(read(join(repo, 'GOD-QUESTIONS/moonshot-pack/README.md')), /full bank[\s\S]*private overlay[\s\S]*SISO_GOD_QUESTIONS_BANK=<dir>/);
 });

@@ -3,7 +3,7 @@
  "generatedAt": "2026-12-14",
  "fileCount": 31,
  "totalItems": 1122,
- "totalBytes": 876018,
+ "totalBytes": 876163,
  "entries": [
   {
    "id": "strata/01-coding-language-physics",
@@ -136,8 +136,8 @@
    "path": "strata/14-spells-metamagic-and-god-questions.json",
    "group": "strata",
    "schema": "siso.corpus-stratum/1",
-   "bytes": 7484,
-   "sha256": "dad123e461c76863747c7d6b5e47add0582bd9352e7e4edf2d0ce21739ad5685",
+   "bytes": 7629,
+   "sha256": "3d35e9bbc7905af189f3f76c77e4153c0387cde506d3632bd98f7e97daef400e",
    "itemCount": 10
   },
   {

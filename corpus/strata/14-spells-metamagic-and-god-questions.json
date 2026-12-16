@@ -170,7 +170,7 @@
       "id": "S14-009",
       "status": "CANDIDATE",
       "title": "Moonshot Pack 13 falsifiers",
-      "summary": "Look up an MGQ candidate by ID: a 12-row canary in this repo, the full bank in sisodias/siso through SISO_GOD_QUESTIONS_BANK. Read its lever, metric and decision gate before spending on the experiment.",
+      "summary": "Look up an MGQ candidate by ID: a 12-row canary in this repo, the full bank in the private overlay through SISO_GOD_QUESTIONS_BANK. Read its lever, metric and decision gate before spending on the experiment.",
       "principle": "Distinguish a proposed experiment from a result.",
       "physics": "Exit 0 survives, 1 falsifies and 2 indicates insufficient evidence. A missing measurement cannot justify promotion.",
       "bedrockMapping": "GOD-QUESTIONS/moonshot-pack/README.md",
