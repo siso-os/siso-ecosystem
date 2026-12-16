@@ -17,3 +17,5 @@ export type { LocalReport } from './engine.ts';
 export type { CiAdapter, CiCommand, CiGraph, CiInput, CiMode, CiPlanner, CiSelection } from './engine.api.ts';
 export { planLanes } from './lanes.ts';
 export type { LaneChange, LanePlan, LaneConflict, LaneBarrier } from './lanes.ts';
+export { benchmarkLocal } from './local-benchmark.ts';
+export type { LocalBenchSample } from './local-benchmark.ts';
