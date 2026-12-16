@@ -1,0 +1,30 @@
+{
+  "schema": "siso.feature-receipt/2",
+  "feature": "god-questions.registry",
+  "verifier": "node --test packages/god-questions/test/god-questions.test.ts",
+  "runs": [
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 38
+    },
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 38
+    }
+  ],
+  "inputs": {
+    "files": 30,
+    "sha256": "bb560e8afc6dc7b59f08baccd1a66cecfed33db5be8a323d2d505caa8d664120"
+  },
+  "planted": {
+    "mutants": [
+      "M-X07"
+    ],
+    "killed": [
+      "M-X07"
+    ]
+  },
+  "ms": 11162
+}

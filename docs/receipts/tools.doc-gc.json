@@ -1,0 +1,32 @@
+{
+  "schema": "siso.feature-receipt/2",
+  "feature": "tools.doc-gc",
+  "verifier": "node --test test/siso-doc-gc.test.ts",
+  "runs": [
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 18
+    },
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 18
+    }
+  ],
+  "inputs": {
+    "files": 15,
+    "sha256": "99f4bb08f6d58888133d46eba33489dbf887d84af6953fd32bce1d3e9f16d966"
+  },
+  "planted": {
+    "mutants": [
+      "M-T03",
+      "M-V113-V14-READER"
+    ],
+    "killed": [
+      "M-T03",
+      "M-V113-V14-READER"
+    ]
+  },
+  "ms": 16092
+}

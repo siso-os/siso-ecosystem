@@ -1,0 +1,14 @@
+{
+  "demo": true,
+  "records": {
+    "customer": [
+      { "id": "cust-1", "display_name": "Demo Regular", "loyalty_minor": 450 },
+      { "id": "cust-2", "display_name": "Demo Visitor", "loyalty_minor": 0 }
+    ],
+    "order": [
+      { "id": "ord-1", "stage": "placed", "items_summary": "Flat white, almond croissant", "total_minor": 720 },
+      { "id": "ord-2", "stage": "ready", "items_summary": "Two cortados", "total_minor": 640 },
+      { "id": "ord-3", "stage": "collected", "items_summary": "Oat latte", "total_minor": 395 }
+    ]
+  }
+}

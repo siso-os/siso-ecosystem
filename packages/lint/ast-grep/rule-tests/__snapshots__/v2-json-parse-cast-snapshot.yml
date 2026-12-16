@@ -1,0 +1,12 @@
+id: v2-json-parse-cast
+snapshots:
+  const cfg = JSON.parse(raw) as Cfg;:
+    labels:
+    - source: JSON.parse(raw) as Cfg
+      style: primary
+      start: 12
+      end: 34
+    - source: JSON.parse(raw)
+      style: secondary
+      start: 12
+      end: 27

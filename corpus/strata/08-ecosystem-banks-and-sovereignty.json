@@ -1,0 +1,135 @@
+{
+  "schema": "siso.corpus-stratum/1",
+  "stratum": 8,
+  "id": "ecosystem-banks-and-sovereignty",
+  "title": "Zero-Rewrite Banks, UI Organ Compiler, Client-Owned AI Workplaces & Agency Control Plane",
+  "updatedAt": "2026-12-10",
+  "atoms": [
+    {
+      "id": "S8-001",
+      "status": "LIVE",
+      "title": "Five-Repo Sovereign Ecosystem & Six Zero-Rewrite Banks Map",
+      "summary": "Separate engineering physics (siso-bedrock), agent skill distribution (siso-agent-stack), MIT research intelligence (siso-corpus), compiler-bound UI organs (siso-ui-bank), and private founder lab/audit memory (siso-bedrock-vault); extend reuse across six Zero-Rewrite Banks.",
+      "principle": "Keep core software physics thin and orthogonal while scaling delivery across six domain banks: siso-ui-bank (screens), siso-capability-bank (auth/ledger/outbox/approvals), siso-twin-bank (offline synthetic APIs), siso-industry-packs (vertical overlays), siso-brand-asset-bank (media data repo outside the 10 MiB code limit), and siso-growth-bank (sales/demo pipelines).",
+      "physics": "Clear repo boundaries eliminate 2M-LOC monorepo rot, enforce 0 B boot rent, and let every bank compound independently without creating circular dependencies.",
+      "bedrockMapping": "siso-bedrock (core) + siso-agent-stack + siso-corpus + siso-ui-bank (Pillar #4 live) + siso-bedrock-vault."
+    },
+    {
+      "id": "S8-002",
+      "status": "PROVEN",
+      "title": "Amdahl's Law of Agency Leverage (B * (c*s + (1 - c)))",
+      "summary": "Total build cost obeys B * (c*s + (1 - c)): at 90% bank coverage even a 99% token reduction yields 8.5x, not 50x; reaching 50x requires driving the uncovered residual (1 - c) below 1.5% across all six banks.",
+      "principle": "Stop optimizing already-covered components by another 2% when 10-30% of a client build is still bespoke hand-written code. Attack the uncovered residual (1 - c) systematically across UI, capabilities, twins, and vertical schemas.",
+      "physics": "Measured across six real legacy screens, UI organ compilation cut replaced UI tokens by 85.4%-97.6% while whole-build blended savings sat at 46.6%-50.6%; kill gate retires any bank under 30% measured on GQ-023 over 14 days.",
+      "bedrockMapping": "siso-ui-bank benchmark suite + GQ-023 whole-build token telemetry."
+    },
+    {
+      "id": "S8-003",
+      "status": "LIVE",
+      "title": "Zero Bank-to-Bank Coupling via the Four-File App Genome",
+      "summary": "Banks import only siso-bedrock core and never import each other; they compose strictly inside a client's four-file App Genome (edg.json, brand.json, screens/*.spec.json, modules.json) sealed by genome.lock.",
+      "principle": "Enforce a strict hub-and-spoke contract: every client repository compiles its Business OS from declarative entity graphs, WCAG-checked Design DNA, typed screen specs, and module mode bindings (twin or live) with an 85/15 escape-hatch ceiling so JSON never mutates into a Turing-complete DSL.",
+      "physics": "Preventing bank-to-bank imports stops N^2 coupling explosions and lets a single genome validator verify an entire client app without an LLM.",
+      "bedrockMapping": "siso-ui-bank packages/genome + bin/genome.ts + siso-bedrock packages/edg."
+    },
+    {
+      "id": "S8-004",
+      "status": "LIVE",
+      "title": "The Demo IS Genome v0 (Twin-to-Live Cutover)",
+      "summary": "Build every pre-sale prospect demo as a real App Genome running against offline digital twins (modules.json mode=twin); closing the contract flips mode=twin to mode=live plus data import with zero throwaway prototype rewrite.",
+      "principle": "Never build throwaway slideware or mockup frontends for sales pitches. Compile the real target Business OS screens with brand.json and deterministic twin fixtures so day-zero demos already pass the real Chrome crucible and genome validator.",
+      "physics": "Collapses pre-sale engineering waste to zero and cuts post-close delivery latency from weeks to hours.",
+      "bedrockMapping": "siso-ui-bank examples (agency-ops, atelier-os, clinic-portal in mode=twin) + planned siso-twin-bank."
+    },
+    {
+      "id": "S8-005",
+      "status": "PROVEN",
+      "title": "Why External UI Shelves Die (13,684 Files = 0 Imports) & Anti-Rewrite Gate",
+      "summary": "Forensic census of 2.00M LOC across legacy UI shelves (13,684 TSX files, 31 duplicate button.tsx) measured exactly 0 live app imports; reuse only holds when init stamps the bank on the import path and UIB-01..07 blocks hand-rewrites.",
+      "principle": "Agents ignore passive component libraries unless three mechanisms hold simultaneously: (1) kit init binds the bank onto the project's import path, (2) a <=180-token stdio MCP serves organ contracts on demand, and (3) a SHA-256 sealed anti-rewrite gate (UIB-01..07) rejects bespoke UI rewrites unless backed by a signed gap-<id> exception.",
+      "physics": "One-byte tampering breaks the line-1 SHA-256 module seal (UIB-07), making silent drift mechanically impossible.",
+      "bedrockMapping": "siso-ui-bank bin/siso-ui-gate.ts (UIB-01..07) + bin/siso-ui-bank-mcp.ts."
+    },
+    {
+      "id": "S8-006",
+      "status": "LIVE",
+      "title": "Compiler-Bound UI Organ Bank: 6 Live Organs, 16-Organ Census & Chrome Crucible",
+      "summary": "Six production organs live now (record-table, ledger-money-view, entity-detail-drawer, approval-queue, kpi-telemetry-strip, form-wizard) verified 36/36 in headless Chrome at 390x844 and 1280x800, with 10 more organs mapped to cover 90K+ legacy LOC.",
+      "principle": "The unit of reuse is a whole Business-OS screen organ parameterized by edg.json + WCAG AA fail-closed brand.json (proven across obsidian-studio, warm-atelier, clinical-grid, signal-commerce), emitting both zero-dep HTML+ESM and strict React 19 TSX (0 any, 0 !, 0 useEffect). Next ten organs: app-frame, till-checkout, product-catalog, cart-order, stock-ledger, shift-close, site-chrome, access-gate, loyalty-rewards, conversion-sections.",
+      "physics": "Real Chrome CDP assertions caught 3 live viewport/scroll-clipping/overflow defects invisible to unit tests, proving browser-backed crucibles are mandatory.",
+      "bedrockMapping": "siso-ui-bank packages/organs + packages/dna + packages/compiler + packages/crucible."
+    },
+    {
+      "id": "S8-007",
+      "status": "LIVE",
+      "title": "Collision-Triggered Gap Promotion, Proof-by-Deletion & Out-of-Git Telemetry",
+      "summary": "Promote bespoke escape hatches into bank organs only on collision (>=2 client houses or >=3 screens), gated by k-monotone crucible + non-shrinking mutant pool + deleting the bespoke code; keep raw telemetry spans outside git.",
+      "principle": "Emit PII-free Gap Receipts whenever a signed gap-<id> exception is used so cross-client collisions trigger extraction without leaking regulated client data. Store ui_bank_hit/ui_bank_gap spans out of git so JSONL logs never trip Bedrock's 20% meta-churn ceiling on GQ-023.",
+      "physics": "Collision gating prevents premature one-off abstraction bloat while proof-by-deletion guarantees every promotion lowers net fleet LOC.",
+      "bedrockMapping": "siso-ui-bank packages/evolve + siso-bedrock packages/think (GQ-023 meter)."
+    },
+    {
+      "id": "S8-008",
+      "status": "DESIGNED",
+      "title": "L0-L4 Client-Owned AI Workplace Sovereignty (<org>/agent-stack)",
+      "summary": "Every client organization owns its own private <org>/agent-stack repository, credentials, compute keys, and vendored config renderer; exit-drill verifies zero agency runtime dependencies so sovereignty is provable.",
+      "principle": "Do not build a multi-tenant SaaS lock-in hub holding client secrets or staff PII. Deploy a five-layer sovereign stack inside each client's own org: L0 isolated host/VM, L1 client-owned git repo (<org>/agent-stack), L2 stock T3 workbench + managed policy, L3 auto-updating private skill marketplace, and L4 Bifrost virtual-key router scoped strictly to client-funded API/seat pools.",
+      "physics": "Zero runtime agency dependency (exit-drill sisoRuntimeDeps=0) accelerates enterprise trust, satisfies strict regional data-residency laws, and eliminates cross-client blast radius.",
+      "bedrockMapping": "siso-agent-stack (Cyto v1.3 cockpit/ + exit-drill.ts + --format plugin + upstream.lock)."
+    },
+    {
+      "id": "S8-009",
+      "status": "DESIGNED",
+      "title": "Zero-Fork Stock T3 Workbench + /etc/t3code/policy.json Governance",
+      "summary": "Run unmodified stock T3 Code governed strictly by /etc/t3code/policy.json and managed Claude settings instead of maintaining an agency fork; deletes custom desktop signing and upgrade lag permanently.",
+      "principle": "Control employee and executive agent fleets through declarative policy files, pinned skill marketplaces, and proxy budgets rather than forking upstream workbench binaries. Employees work inside one centrally governable workbench rather than scattering corporate context across unmanaged consumer chat apps.",
+      "physics": "Maintaining a forked Electron/desktop client creates permanent merge debt and Apple/OS signing friction with zero incremental control over declarative policy enforcement.",
+      "bedrockMapping": "Client <org>/agent-stack policy renderer -> /etc/t3code/policy.json."
+    },
+    {
+      "id": "S8-010",
+      "status": "DESIGNED",
+      "title": "One Room = One Server Container = One Trust Ceiling (Closing SM-23)",
+      "summary": "Isolate every trust tier (personal founder box, agency ops, client executive, client employee comms) into its own dedicated T3 server container/VM so one remote orchestration link can never read another tenant's threads.",
+      "principle": "Never grant remote orchestration:operate links onto a shared personal workstation running mixed-client threads under full-access mode. Enforce one room = one T3 server instance = one policy ceiling, audited regularly for orphaned cross-host links.",
+      "physics": "Process and container isolation enforces hard confidentiality boundaries that prompt instructions cannot provide.",
+      "bedrockMapping": "Tenant #0 Lima VM comms room + siso-clients orphans audit."
+    },
+    {
+      "id": "S8-011",
+      "status": "DESIGNED",
+      "title": "Single roles.json Source -> Rendered T3 Policy, Skills & Bifrost Virtual Keys",
+      "summary": "Maintain one declarative client-owned roles.json keyed strictly by opaque seat IDs (never real staff names on US-hosted git) that deterministically compiles T3 policy.json, Claude managed settings, and integer-cent Bifrost virtual keys.",
+      "principle": "Compile every seat's workspace permissions, allowed tools, skill packs, and hard daily/monthly cent caps from one checked-in manifest using a vendored zero-dep renderer inside the client's repo.",
+      "physics": "Single-source rendering eliminates drift between workbench access rules, marketplace plugins, and spend caps while protecting regulated employee PII.",
+      "bedrockMapping": "Cyto v1.3 cockpit/ renderer + siso-bedrock integer-cent cost-cap contract."
+    },
+    {
+      "id": "S8-012",
+      "status": "DESIGNED",
+      "title": "Private Agency Control Plane: Declarative Manifests, Engine-Name Lint & 9-Verb CLI",
+      "summary": "Manage N client stacks without client-specific code branches: one declarative manifest directory (factory/clients/<slug>.json), one engine-name lint banning client conditionals, and one 9-verb siso-clients CLI.",
+      "principle": "Keep 100% of client variance in declarative JSON manifests verified by schema, and operate fleet lifecycle through nine verbs: check, status, release, advance, drill, birth, offboard, ledger, orphans.",
+      "physics": "Banning `if (client === ...)` in engine code guarantees O(1) maintenance complexity whether operating 1 tenant or 1,000 tenants.",
+      "bedrockMapping": "Agency ops control plane factory/clients/ + bin/siso-clients."
+    },
+    {
+      "id": "S8-013",
+      "status": "DESIGNED",
+      "title": "Two-Key Supply-Chain Signing Rule for Free Private Repos & Neutral Naming",
+      "summary": "Because GitHub Free private repos lack branch protection, enforce a Two-Key rule: automated fleet apps may only open PRs while an offline Ed25519 key signs release manifests, and client boxes reject unsigned or direct pushes.",
+      "principle": "Pair per-client opaque GitHub App credentials (cr-<hex>, PR-only scope) with an offline Ed25519 release-signing key so a compromised build host cannot ship unapproved updates to any client. Use brand-neutral artifact names (upstream.lock, upstream/cyto-v*) to satisfy partner white-label contracts.",
+      "physics": "Cryptographic verification at the receiving host replaces paid platform branch protection with stronger end-to-end provenance at $0 marginal SaaS cost.",
+      "bedrockMapping": "siso-bedrock Ed25519 provenance + Cyto v1.3 upstream.lock + partner-brand-terms lint."
+    },
+    {
+      "id": "S8-014",
+      "status": "LIVE",
+      "title": "Phase 0 Tenant #0 Dogfood-First, 52ms Pre-Prompt Gate & Founder-Ask Noise Filter",
+      "summary": "Prove every workplace and control-plane mechanism on Tenant #0 (internal agency ops) for 7 days at $0 before touching any external client; filter non-founder operational asks (77.2% noise measured) and enforce 52ms UserPromptSubmit full-send checks.",
+      "principle": "Never beta-test fleet orchestration on live clients. First push all local repos to remotes, stand up Tenant #0 (<agency>/agent-stack + isolated comms VM), pass Ring-0 auto-merge, Owner-gated HIGH PR, and Exit Drill locally. Keep live 52ms UserPromptSubmit hooks at 0 B boot cost to catch local-only/unbacked repos and route full-send work cleanly.",
+      "physics": "Measured baseline showed 61/79 (77.2%) of recent prompts escalated to the founder were non-founder tasks; automating triage and dogfooding on Tenant #0 eliminates interruption tax before scaling out.",
+      "bedrockMapping": "Live full-send-gate.py UserPromptSubmit hook + Tenant #0 7-day kill-rule rollout."
+    }
+  ]
+}

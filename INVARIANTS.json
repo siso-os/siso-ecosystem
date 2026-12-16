@@ -1,0 +1,1013 @@
+{
+  "$schema": "./feature-map.schema.json#/$defs/invariant",
+  "invariants": [
+    {
+      "id": "contract.integer-cents",
+      "module": "contract",
+      "statement": "Money enters and stays as integer minor units inside +/- MAX_CENTS; splits sum back exactly",
+      "harm": 3,
+      "door": {
+        "kind": "contract",
+        "ref": "Acme rule 2 / ADR 20: money is integer minor units"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "contract.capability-not-role",
+      "module": "contract",
+      "statement": "A permission is an area:verb capability; a role name is refused with a message that teaches the fix",
+      "harm": 2,
+      "door": {
+        "kind": "contract",
+        "ref": "Acme rule 6 / ADR 22"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "contract.feature-proven-derived",
+      "module": "contract",
+      "statement": "proven is never stored: it needs two clean runs, killed planted mutants and a current inputs hash",
+      "harm": 2,
+      "door": {
+        "kind": "measurement",
+        "ref": "siso-arch-benchmarks/05 section 4.5: three incompatible feature-map schemas"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "session.private-excludes-live",
+      "module": "dst",
+      "statement": "A private show takes every other room off-air",
+      "harm": 3,
+      "door": {
+        "kind": "contract",
+        "ref": "LA feature-map session.private-excludes-live"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "session.ledger-balances",
+      "module": "dst",
+      "statement": "Room earnings always sum to the session total",
+      "harm": 3,
+      "door": {
+        "kind": "contract",
+        "ref": "LA feature-map session.ledger-balances"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "session.idempotent-commands",
+      "module": "dst",
+      "statement": "A repeated command id is a duplicate and is never applied twice",
+      "harm": 3,
+      "door": {
+        "kind": "contract",
+        "ref": "Acme rule 2: every write carries an Idempotency-Key"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "dst.seeded-replay",
+      "module": "dst",
+      "statement": "A seed reproduces its stream exactly and SeededRng.int covers its whole inclusive range",
+      "harm": 2,
+      "door": {
+        "kind": "measurement",
+        "ref": "FABLE-2 section 2.1 P2: pinned seeds search the same points"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "dst.explorer-shrinks",
+      "module": "dst",
+      "statement": "A planted defect is found from fresh seeds and shrunk to a calm, 1-minimal reproducer",
+      "harm": 2,
+      "door": {
+        "kind": "seed",
+        "ref": "packages/dst/explore.test.ts planted off-by-one"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "flywheel.z-class-hash",
+      "module": "flywheel",
+      "statement": "D(c) is blind to tests, comments, types, layout and dead files, and sees every shipped byte",
+      "harm": 3,
+      "door": {
+        "kind": "measurement",
+        "ref": "FABLE-2 section 3.3"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "flywheel.r0-preempts",
+      "module": "flywheel",
+      "statement": "Any R0 item blocks the queue: only R0 prints and the exit is 1",
+      "harm": 3,
+      "door": {
+        "kind": "measurement",
+        "ref": "FABLE-2 section 1.2 leak 8: 23 of 63 reds false"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "flywheel.parks-after-two",
+      "module": "flywheel",
+      "statement": "An item key with two rejected attempts is parked; an accepted key drops out",
+      "harm": 2,
+      "door": {
+        "kind": "measurement",
+        "ref": "FABLE-2 section 2.3 stop rules"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "flywheel.amdahl-gate",
+      "module": "flywheel",
+      "statement": "A speed candidate is benched only on the top check stage with share f >= 0.2",
+      "harm": 2,
+      "door": {
+        "kind": "measurement",
+        "ref": "FABLE-2 section 2.1 P4: tsc f = 3.5%"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "flywheel.k-monotone",
+      "module": "flywheel",
+      "statement": "The gate rejects any change that un-kills a mutant killed at the base",
+      "harm": 3,
+      "door": {
+        "kind": "measurement",
+        "ref": "FABLE-2 section 3.5 attack: weaken or delete an assertion"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "flywheel.vault-fail-closed",
+      "module": "flywheel",
+      "statement": "The vault writes nothing when a secret is in the bytes it would write; dead-end lines stay <= 200 characters",
+      "harm": 3,
+      "door": {
+        "kind": "incident",
+        "ref": "standing wall: transcripts and secrets are never committed"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "hooks.guards",
+      "module": "hooks",
+      "statement": "A command naming a LIVE host, a secret store or an env dump is blocked; clean input passes",
+      "harm": 3,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: hooks.guards"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "hooks.fixtures-immutability",
+      "module": "hooks",
+      "statement": "A test run that adds, removes or modifies a fixture file is a failure",
+      "harm": 2,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: hooks.fixtures-immutability"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "tools.bugs-registry",
+      "module": "tools",
+      "statement": "A repro that still fails is the expected state; a repro that now passes (XPASS) fails the registry",
+      "harm": 2,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: tools.bugs-registry"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "tools.unsourced-numbers",
+      "module": "tools",
+      "statement": "A retired claim wording is a lint finding wherever it is written",
+      "harm": 2,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: tools.unsourced-numbers"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "tools.stack-selector",
+      "module": "tools",
+      "statement": "The stack decisions hold 14 dimensions, every choice has a falsifier, and a local micro-model declares a RAM cap of at most 2 GiB",
+      "harm": 2,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: tools.stack-selector"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "radar.measured",
+      "module": "radar",
+      "statement": "Promotion needs exact permutation separation (1/C(n+m,n)) and a planted-bug command that exits 127 is never a catch",
+      "harm": 2,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: radar.measured"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "god-questions.registry",
+      "module": "god-questions",
+      "statement": "A judge is trusted by agreement with human labels (kappa), never by its own consistency",
+      "harm": 2,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: god-questions.registry"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "labs-gen.on-demand",
+      "module": "labs-gen",
+      "statement": "A receipt that belongs to another feature is shown invalid, never proven",
+      "harm": 1,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: labs-gen.on-demand"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "test-support.no-leftovers",
+      "module": "test-support",
+      "statement": "A temp dir a test created is gone after the test, and one that is left behind is reported",
+      "harm": 1,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: test-support.no-leftovers"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "test-support.loopback-ports",
+      "module": "test-support",
+      "statement": "A loopback port a test hands to a child process is below every OS ephemeral range, was free when picked, and is never handed out twice in one process",
+      "harm": 2,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: test-support.loopback-ports"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-11"
+    },
+    {
+      "id": "deploy.traced-cache",
+      "module": "deploy",
+      "statement": "A cached test verdict is replayed only when every input the traced run touched is unchanged, and a red run is never stored",
+      "harm": 2,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: deploy.traced-cache"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "db.sql-prepare-check",
+      "module": "db",
+      "statement": "A renamed column, a schema the previous release cannot run on, or a revoked grant fails the check with its SQLSTATE",
+      "harm": 3,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: db.sql-prepare-check"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "db.sql-safety-guard",
+      "module": "db",
+      "statement": "The migration guard fails a sign-in wipe, a token truncate, an epoch bump and a DROP; a TRUNCATE privilege or trigger is no truncate",
+      "harm": 3,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: db.sql-safety-guard"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-11"
+    },
+    {
+      "id": "dst.differential-oracle",
+      "module": "dst",
+      "statement": "The core and the reference model reach the same state and verdict on every sequence of the alphabet up to depth 5",
+      "harm": 3,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: dst.differential-oracle"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "dst.property-catalog",
+      "module": "dst",
+      "statement": "A catalog report is ok only when every named situation was reached and every buggify point was exercised",
+      "harm": 2,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: dst.property-catalog"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "truth.mutants-on-diff",
+      "module": "truth",
+      "statement": "Only changed, non-arid lines get a mutant, and every suppression names its rule",
+      "harm": 2,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: truth.mutants-on-diff"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "truth.rewrite-parity",
+      "module": "truth",
+      "statement": "One seeded bug across 1,000 diff rows yields exactly one fingerprint and one wake",
+      "harm": 2,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: truth.rewrite-parity"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "contract.reliability",
+      "module": "contract",
+      "statement": "A nested retry never multiplies calls, and a dropped-ack replay never applies a write twice",
+      "harm": 3,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: contract.reliability"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "deploy.release-config",
+      "module": "deploy",
+      "statement": "No LIVE move with the kill switch on, no plan applied twice, and no config artifact that stops the gate serving",
+      "harm": 3,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: deploy.release-config"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "tools.siso-kit",
+      "module": "tools",
+      "statement": "Every stamped repo matches its kit.lock and holds the five federated laws",
+      "harm": 2,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: tools.siso-kit"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "gates.engine",
+      "module": "gates",
+      "statement": "A planted bug in a fixture turns its gate red; a lock anchor, a pinned shipped migration or a kit config cannot be weakened from the repo",
+      "harm": 3,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: gates.engine"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "scan.read-once",
+      "module": "scan",
+      "statement": "Each test escape, retry mask and real-creator token is reported once at its line; turning a retry off or a conditional skip is not an escape",
+      "harm": 3,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: scan.read-once"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "tools.siso-test",
+      "module": "testloop",
+      "statement": "npm test runs every suite and a skip, todo, crash or empty file is red, cached or cold",
+      "harm": 3,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: tools.siso-test"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "tools.oss-check",
+      "module": "tools",
+      "statement": "The publish check finds secrets, personal paths, emails, R2 ids and private terms in the tree and its history, and never names a private term",
+      "harm": 3,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: tools.oss-check"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "tools.doc-gc",
+      "module": "docgc",
+      "statement": "Short-lived docs carry a lifecycle and are distilled or retired on time; a bad status is an orphan",
+      "harm": 2,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: tools.doc-gc"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "tools.kb",
+      "module": "kb",
+      "statement": "A knowledge-base query returns only records holding every term, hot first, cold from the vault",
+      "harm": 2,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: tools.kb"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "tools.cache-lint",
+      "module": "cachelint",
+      "statement": "A clock read, entropy or unsorted keys reaching a cached prompt prefix is reported at its line",
+      "harm": 2,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: tools.cache-lint"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "deploy.pull-deploy",
+      "module": "deploy",
+      "statement": "A VPS installs only a release whose manifest signature verifies, health-gates it on the idle slot and rolls back on a fail",
+      "harm": 3,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: deploy.pull-deploy"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "deploy.swarm-and-shadow",
+      "module": "deploy",
+      "statement": "Shadow traffic and fuzzing reach only DEV origins and drill creators; a LIVE origin or a real creator is refused",
+      "harm": 3,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: deploy.swarm-and-shadow"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "contract.env",
+      "module": "contract",
+      "statement": "The boot environment is parsed whole and fails closed; a secret never prints and the redactor drops a line rather than leak it",
+      "harm": 3,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: contract.env"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "db.grants-live",
+      "module": "db",
+      "statement": "The grants matrix holds against the live cluster: a missing PG role or a membership that drifts from inherits is reported",
+      "harm": 3,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: db.grants-live"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "teeth.locks",
+      "module": "teeth",
+      "statement": "Every gate-weakening edit (a lint rule lowered, a floor dropped, a test filtered, a hook unwired, an action unpinned) is red with its own rule",
+      "harm": 3,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: teeth.locks"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "lint.typeaware-and-deadcode",
+      "module": "lint",
+      "statement": "Type-aware lint and dead-code checks never report green for a check they did not run: a required tool that is missing fails closed",
+      "harm": 2,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: lint.typeaware-and-deadcode"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "tools.scaffold-slice",
+      "module": "tools",
+      "statement": "A stamped slice passes every wall on day one, and --rubric adds a done-list whose every line names its check",
+      "harm": 1,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: tools.scaffold-slice"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "tools.log-extract",
+      "module": "tools",
+      "statement": "A noisy log shrinks to its failure window with every failure line kept verbatim and the full log spilled; --no-trim, --edit-target and an under-cap log pass through untouched",
+      "harm": 1,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: tools.log-extract"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "ui-verify.siso-ui",
+      "module": "ui-verify",
+      "statement": "siso-ui refuses every LIVE, production or unknown host before any driver or fetch starts, and a recorded HAR never carries a credential",
+      "harm": 3,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: ui-verify.siso-ui"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "db.sql-typegen",
+      "module": "db",
+      "statement": "Query types come from the server itself (Parse/Describe over the wire, never executed), so a renamed column or a dropped NOT NULL breaks tsc",
+      "harm": 2,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: db.sql-typegen"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "tools.kit-sync-safe",
+      "module": "tools",
+      "statement": "A kit upgrade never breaks a client repo: dry run by default, a shrink-only baseline for new rules, kit-owned and repo-owned never mix, and a failed verify restores every file byte for byte",
+      "harm": 3,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: tools.kit-sync-safe"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "harness.compaction-canary",
+      "module": "harness",
+      "statement": "The pinned invariants survive a context compaction: a summary whose canary digest is missing, mismatched or altered fails",
+      "harm": 2,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: harness.compaction-canary"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "harness.trace-replay",
+      "module": "harness",
+      "statement": "A harness policy change is replayed against a recorded trace and fails closed on any regression: an unsafe call allowed, a safe one blocked, a tool, hook or wall removed",
+      "harm": 2,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: harness.trace-replay"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "deploy.mediamtx-double",
+      "module": "deploy",
+      "statement": "The MediaMTX double binds loopback only, and a replayed fixture arrives with its bytes and SHA-256 intact",
+      "harm": 2,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: deploy.mediamtx-double"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "kit.ratchet-codemod",
+      "module": "kit",
+      "statement": "A new lint rule enters a repo as a baseline that only shrinks: a rule whose count grows past its baseline fails",
+      "harm": 2,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: kit.ratchet-codemod"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "ui-verify.har-scrub",
+      "module": "ui-verify",
+      "statement": "A recorded HAR never carries a secret: any field whose name or value is credential-shaped is redacted at record time, and findHarSecrets (the same functions) refuses a HAR that still carries one",
+      "harm": 3,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: ui-verify.har-scrub"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "tools.siso-check-cache",
+      "module": "tools",
+      "statement": "A cached green is believed only when its HMAC verifies under the checkout's own key (.git/siso-cache-key, 0600, never in the tree); outside git nothing is cached",
+      "harm": 3,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: tools.siso-check-cache"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "dst.release-ledger",
+      "module": "dst",
+      "statement": "No seeded fault schedule makes the release ledger apply a key twice, lose an acknowledged apply, replay a different value or leave a key unacknowledged",
+      "harm": 3,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: dst.release-ledger"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "dst.ledger-induction",
+      "module": "dst",
+      "statement": "The ledger inv is proved at every depth by a pinned induction: both runs must print ok, a missing prover or an unpinned induction is no proof",
+      "harm": 3,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: dst.ledger-induction"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-11"
+    },
+    {
+      "id": "deploy.rehearsal",
+      "module": "deploy",
+      "statement": "The deploy path is rehearsed on the real binaries it ships with: the kamal-proxy swap refuses no request, a failing smoke rolls back, an unsigned manifest is refused, and the backup restores to equal row counts",
+      "harm": 3,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: deploy.rehearsal"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "tools.shape-budget",
+      "module": "tools",
+      "statement": "No tracked code file gains a line over the 160-character width, the source (helpers under test/ included) never grows past its budget, and the budget rises only in a version bump, by at most a tenth of the last release's",
+      "harm": 2,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: tools.shape-budget"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "tools.flywheel-fresh",
+      "module": "tools",
+      "statement": "A release is done only when its flywheel receipt names the version, a real commit tree and the run's evidence, and no enforcement file has changed since that tree",
+      "harm": 2,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: tools.flywheel-fresh"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "host.cap-box",
+      "module": "host",
+      "statement": "Inside the cap-box no network and no secret byte exist; only a call matching a rule (scheme, host, port, method, path prefix, non-metadata address) leaves, with the real header, and an echoed secret is redacted",
+      "harm": 3,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: host.cap-box"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "healer.edit-time",
+      "module": "healer",
+      "statement": "A healed file parses before and after every fixer; a regression leaves every original byte; a fenced path is never rewritten",
+      "harm": 2,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: healer.edit-time"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "shadow.wire-diff",
+      "module": "shadow",
+      "statement": "A candidate passes only when every stable and every sacred leaf matches the baseline and its ids form one bijection with the baseline ids over the trace",
+      "harm": 3,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: shadow.wire-diff"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "contract.lockfile",
+      "module": "contract",
+      "statement": "Every removed route or response key, changed status, narrowed type, newly required request key or strict extra key is BREAKING; additions are ADDITIVE",
+      "harm": 2,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: contract.lockfile"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "testloop.pure-tier",
+      "module": "testloop",
+      "statement": "Under the tracer a pure file is keyed on its import closure and run in an isolation-none shard; an I/O file is traced alone",
+      "harm": 2,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: testloop.pure-tier"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "gates.strictness-ratchet",
+      "module": "gates",
+      "statement": "Any file whose error count under a ratcheted strict flag rises above its baseline is red; tightening lowers and never raises",
+      "harm": 2,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: gates.strictness-ratchet"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "teeth.supply-lock",
+      "module": "teeth",
+      "statement": "Every locked tool file (shim and platform binary) is hashed as it resolves; a changed, missing or unlocked file is reported and fails strict mode",
+      "harm": 2,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: teeth.supply-lock"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "db.pg-pool",
+      "module": "db",
+      "statement": "Warm PG16 pool daemon drops and re-clones any worker DB with escaped commits and rebuilds templates whenever migration schemaSha flips",
+      "harm": 1,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: db.pg-pool"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "db.sql-compat",
+      "module": "db",
+      "statement": "Every previous-release query is extended-protocol prepared and EXPLAIN (GENERIC_PLAN) permission-checked as the app role without execution",
+      "harm": 1,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: db.sql-compat"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "gates.hygiene-conform-cache",
+      "module": "gates",
+      "statement": "Noisy rules (>10% suppression) are demoted, R2 remote cache verifies SHA-256 on every read, and cloud-box refuses prod/fenced project names",
+      "harm": 2,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: gates.hygiene-conform-cache"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "fleet.pyramid-and-maps",
+      "module": "fleet",
+      "statement": "Leaf worktrees reject overlapping/mega scopes, map-gen detects drift, and dispatch-preflight refuses blind remote runs",
+      "harm": 2,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: fleet.pyramid-and-maps"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "equiv.merkle-ddmin",
+      "module": "equiv",
+      "statement": "DB Merkle diff normalizes alpha-UUIDs and volatile timestamps while ddmin shrinks failing traces",
+      "harm": 2,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: equiv.merkle-ddmin"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "vaccines.scar-suite",
+      "module": "vaccines",
+      "statement": "Cross-fleet scar vaccines refuse toothless checks whose broken fixture passes",
+      "harm": 2,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: vaccines.scar-suite"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "evolve.deflation-and-ledger",
+      "module": "evolve",
+      "statement": "GQ-023 cost ledger enforces integer cents & client caps; siso-evolve enforces k-monotone deflation",
+      "harm": 2,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: evolve.deflation-and-ledger"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "gates.v140-battle-guards",
+      "module": "gates",
+      "statement": "SCARS.json T3 gate verifies machineGuard paths and BL-002 scopes topology role prefixes cleanly",
+      "harm": 2,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: gates.v140-battle-guards"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "edg.compiler",
+      "module": "edg",
+      "statement": "Multi-entity EDG compiler proves static lattice and emitted PG16 RLS/FK/handler artifacts",
+      "harm": 1,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: edg.compiler"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "ui.recipes-and-organs",
+      "module": "ui-recipes",
+      "statement": "Compiled UI/Auth/Sync recipes strip secrets and 15-Organ UI Bank enforces WCAG AA + k-monotone deflation",
+      "harm": 2,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: ui.recipes-and-organs"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "packs.universal-birth",
+      "module": "packs",
+      "statement": "PACK_CONTRACT=1, ExO economics, horizontal physics, siso-new commit #1 birth, and unified bin/siso CLI",
+      "harm": 1,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: packs.universal-birth"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "think.problem-graph-and-meter",
+      "module": "think",
+      "statement": "GQ-023 counts only mature merged changes with DEV evidence and measured usage, and the problem graph rejects cycles",
+      "harm": 1,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: think.problem-graph-and-meter"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "think.failed-experiments",
+      "module": "think",
+      "statement": "Task briefs recall relevant failed experiments and preserve source identity without adding unrelated warnings",
+      "harm": 2,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: think.failed-experiments"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "bench.iteration-outcomes",
+      "module": "bench",
+      "statement": "Benchmark readings reconcile verified, reverted and pending experiments and never pool incomparable deltas",
+      "harm": 2,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: bench.iteration-outcomes"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    }
+  ]
+}

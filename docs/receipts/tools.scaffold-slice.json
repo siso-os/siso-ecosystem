@@ -1,0 +1,30 @@
+{
+  "schema": "siso.feature-receipt/2",
+  "feature": "tools.scaffold-slice",
+  "verifier": "node --test bin/siso-scaffold-slice.test.ts",
+  "runs": [
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 3
+    },
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 3
+    }
+  ],
+  "inputs": {
+    "files": 2,
+    "sha256": "75caf70e5b34c7c4dee93428dfd9301f857fe7fdcf20e788c65bc2c5c36bc857"
+  },
+  "planted": {
+    "mutants": [
+      "M-T12"
+    ],
+    "killed": [
+      "M-T12"
+    ]
+  },
+  "ms": 1931
+}

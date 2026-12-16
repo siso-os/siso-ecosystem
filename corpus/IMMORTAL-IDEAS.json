@@ -1,0 +1,217 @@
+{
+ "schema": "siso.immortal-ideas/1",
+ "asOf": "2026-12-14",
+ "purpose": "Append-only ledger of generic, client-agnostic architectural ideas and factory upgrades (MIT). Every idea keeps an immutable id and a status lifecycle so no high-leverage idea dies in chat history.",
+ "rule": "Never delete an entry: promote it (IDEA -> SPECIFIED -> BUILT -> ENFORCED) or supersede it. Entries carry zero client, product or person names.",
+ "lintAdmissionBar": {
+  "name": "Tricorder rule cap",
+  "maxActiveRulesPerEngine": 60,
+  "falsePositiveBar": "~0% on real code, with zero per-site workarounds",
+  "criteria": [
+   "Types and architecture (layers 0-1) cannot eliminate the bug class cleanly",
+   "The rule caught a real historical bug and fails RED on a planted copy of it",
+   "~0% false positives on real code (2 confirmed false positives demote it to report-only)"
+  ],
+  "otherwise": "Prune the rule or ship it opt-in (packages/lint/ast-grep/opt-in, packages/lint/oxlint-v22); never enable it in the default floor.",
+  "enforcedBy": "packages/lint/rule-pruner.ts"
+ },
+ "theses": [
+  {
+   "id": "II-001",
+   "title": "Two-layer repo split: immortal oracle vault vs disposable implementation",
+   "status": "SPECIFIED",
+   "thesis": "Split every product repo into an append-only, hash-locked oracle layer (black-box conformance suites, flow maps, frozen scar fixtures, pixel baselines, universal lint and structural gates) and a disposable implementation layer that is rewritten whenever a stronger model ships.",
+   "why": "Every audit token spent on one generation becomes permanent executable equity; the next rewrite starts from proofs, not from prose, and never repeats an audit.",
+   "mechanism": "The oracle layer has zero imports from the implementation layer; a rewrite is done only when the oracle and the deterministic grader exit 0.",
+   "enforcedBy": [
+    "SCARS.json",
+    "packages/rewrite-gates/feature-parity-gate.ts"
+   ]
+  },
+  {
+   "id": "II-002",
+   "title": "Bug-to-lint compiler under a Tricorder-style admission bar",
+   "status": "ENFORCED",
+   "thesis": "No audit finding closes as prose or a one-off unit test: each universal bug class compiles down to the cheapest deterministic layer that catches it (types, lint, architecture graph, contract/schema, property/DST, mutation, black-box flow/pixel), with a planted-bug test proving it fires on the historical failure in under two seconds for zero tokens.",
+   "why": "A finding compiled once is never paid for again; a finding left as prose is re-discovered by every future audit.",
+   "mechanism": "A rule joins the active floor only through the 4-gate lifecycle (corpus/LEVERAGE-LADDER.json): Layer-1 escalation first, planted-bug proof, 2-strike false-positive auto-demotion, fix-naming error. The active floor stays lean (<= 60 blocking rules per engine, ~0% false positives, zero per-site workarounds); Layer-1-owned or unproven rules ship opt-in.",
+   "enforcedBy": [
+    "packages/lint/ast-grep/rules",
+    "packages/lint/ast-grep/opt-in/sgconfig.yml",
+    "packages/lint/rule-pruner.ts",
+    "packages/lint/fp-strikes.json",
+    "packages/lint/oxlint-v22",
+    "packages/rewrite-gates/v22/gates/index.ts"
+   ]
+  },
+  {
+   "id": "II-003",
+   "title": "Zero-AI deterministic code grader with a hard shipping floor",
+   "status": "IDEA",
+   "thesis": "One command grades every repo and module on ~100 deterministic dimensions (type strictness and cast density, complexity and file size, wire reachability and zero prod stubs, migration/schema integrity, concurrency/idempotency/money invariants, DST and mutation kill score, security, flow/pixel parity, CI determinism, kit drift).",
+   "why": "A numeric floor turns 'is the rewrite good enough' into a gate instead of a debate.",
+   "mechanism": "Hard ceiling caps (any prod stub or skipped test caps the grade); no rewrite ships below the A- band.",
+   "enforcedBy": [
+    "packages/gates/strictness-ratchet.ts"
+   ]
+  },
+  {
+   "id": "II-004",
+   "title": "Machine-checkable user-flow DAG plus pixel parity lock",
+   "status": "SPECIFIED",
+   "thesis": "Every critical user journey is a DAG of screen -> route -> selector -> API method+path -> table -> postcondition -> pixel baseline, verified statically in under two seconds and live in a headless browser against layout landmarks and a perceptual diff.",
+   "why": "UI rewrites can never silently break a button, a flow or a locked screen.",
+   "mechanism": "Static wire check (client call has a matching server route and method) plus live browser replay against frozen baselines.",
+   "enforcedBy": [
+    "packages/ui-verify",
+    "packages/rewrite-gates/v22/gates/client-route-wire-gate.ts"
+   ]
+  },
+  {
+   "id": "II-005",
+   "title": "Zero-drift auto-updating kit across global, project and slice tiers",
+   "status": "BUILT",
+   "thesis": "No downstream repo may freeze versions behind the core kit: drift is checked on every verify/CI run and runtime, reality, lint and skill packs flow down automatically through global -> project -> slice tiers.",
+   "why": "A gate that only exists upstream protects nothing downstream.",
+   "mechanism": "A lockfile pins the kit version; a drift guard fails verify when the pin falls behind; a privacy-walled flywheel promotes sanitized packs upward.",
+   "enforcedBy": [
+    "packages/rewrite-gates/kit-drift-guard.ts",
+    "bin/siso-kit-sync-safe.ts",
+    "packages/agent-kit"
+   ]
+  },
+  {
+   "id": "II-006",
+   "title": "Adopt > fork > build for knowledge infrastructure, inside strict privacy walls",
+   "status": "SPECIFIED",
+   "thesis": "Track obligations and ideas with an adopted, per-repo tool plus deterministic doc garbage collection; reject any tool that commits raw transcripts or keeps a global cross-project memory database.",
+   "why": "Lost intent is expensive, but a memory tool that leaks secrets or crosses project walls is worse than no tool.",
+   "mechanism": "Every candidate tool is checked against the secret wall and the per-project isolation wall before adoption.",
+   "enforcedBy": [
+    "bin/siso-doc-gc.ts",
+    "DOC-GC-POLICY.json"
+   ]
+  },
+  {
+   "id": "II-007",
+   "title": "Cross-vendor hostile audit gate",
+   "status": "PROVEN",
+   "thesis": "Same-vendor agents share blind spots: before any major cutover, a model from a different vendor runs a hostile pass over real execution paths (money math, auth/grants, protocol boundaries, live-event failure classes).",
+   "why": "Independent failure modes catch what self-review cannot.",
+   "mechanism": "Every finding from the hostile pass is compiled into the oracle layer (II-002) so it never needs another AI audit.",
+   "enforcedBy": [
+    "packages/lint/ast-grep/rules"
+   ]
+  },
+  {
+   "id": "II-008",
+   "title": "Differential shadow replay against real previous-generation binaries",
+   "status": "BUILT",
+   "thesis": "Never trust mocked parity: boot the real previous and the real new generation side by side on byte-identical database clones and replay reads, recorded production traffic and real mutation flows.",
+   "why": "Mocks agree with whatever the author believed; real binaries disagree where the rewrite is wrong.",
+   "mechanism": "Distinct process ids and entrypoint hashes make self-shadowing impossible; vacuous matches (two 401s, two empty lists) never count as parity.",
+   "enforcedBy": [
+    "packages/deploy/swarm-and-shadow.ts"
+   ]
+  },
+  {
+   "id": "II-009",
+   "title": "Deterministic simulation plus mutation testing in every core",
+   "status": "BUILT",
+   "thesis": "Every ledger, state machine and mission-critical planner gets a seeded deterministic simulator (thousands of seeds in seconds on every PR) and mutation testing with a high kill-rate floor.",
+   "why": "Tests that never fail under mutation prove nothing; simulation finds the interleavings humans never write.",
+   "mechanism": "Seed exploration and a mutant ledger run in CI; surviving mutants fail the gate.",
+   "enforcedBy": [
+    "packages/dst",
+    "packages/truth/bin/siso-ach-mutate.ts"
+   ]
+  },
+  {
+   "id": "II-010",
+   "title": "One-command fast-track from a downstream repo to the core",
+   "status": "IDEA",
+   "thesis": "When a downstream owner finds a universal failure class or builds a stronger gate, one command sanitizes it, runs the leak check and the gate's planted-bug tests, bumps the core and updates every downstream lock with zero manual handoff.",
+   "why": "Handoff lag is where good gates die.",
+   "mechanism": "Promotion is refused unless the OSS leak scan and planted-bug tests pass.",
+   "enforcedBy": [
+    "packages/rewrite-gates/oss-leak-scan.ts",
+    "bin/siso-oss-check.ts"
+   ]
+  },
+  {
+   "id": "II-011",
+   "title": "Immortal idea and obligation capture ledger",
+   "status": "BUILT",
+   "thesis": "Any reusable architectural idea, lint rule or factory upgrade is appended to a structured ledger immediately, with an immutable id and a status lifecycle (IDEA -> SPECIFIED -> BUILT -> ENFORCED).",
+   "why": "Ideas that live only in chat history die with the session.",
+   "mechanism": "Entries are never deleted, only promoted or superseded; the ledger is machine-read by the knowledge base and doc GC.",
+   "enforcedBy": [
+    "corpus/IMMORTAL-IDEAS.json",
+    "packages/kb/hot.ts"
+   ]
+  },
+  {
+   "id": "II-012",
+   "title": "Ephemeral Linux metal proof box",
+   "status": "IDEA",
+   "thesis": "Standardize a short-lived, auto-destroyed Linux VM run (minutes, cents) so laptop platforms never mask service-manager, cgroup, socket, reverse-proxy, libc or headless-browser bugs.",
+   "why": "Production runs on Linux; proofs taken elsewhere miss whole failure classes.",
+   "mechanism": "Baked image, bounded wall clock and cost, mandatory teardown.",
+   "enforcedBy": []
+  },
+  {
+   "id": "II-013",
+   "title": "Contract-first branded types generator",
+   "status": "IDEA",
+   "thesis": "Generate branded id and protocol types from schema/OpenAPI so raw string/number mix-ups (prefixed vs bare ids, payment vs event ids, minor vs major currency units) become compile errors.",
+   "why": "Layer-1 types remove a bug class for free; lint can only chase it.",
+   "mechanism": "Generated nominal types at every boundary; raw primitives rejected at the contract.",
+   "enforcedBy": [
+    "packages/contract"
+   ]
+  },
+  {
+   "id": "II-014",
+   "title": "Symlinked-entrypoint execution test",
+   "status": "ENFORCED",
+   "thesis": "Every binary template proves it runs when invoked through a symlink (release directories and package-manager bin links are symlinks), so a main-module guard that skips realpath can never ship again.",
+   "why": "A guard comparing the module URL to an unresolved argv path silently never runs main.",
+   "mechanism": "Lint rule v3-symlink-main-guard fails any guard without realpathSync; every entrypoint in this repo was fixed to resolve argv first.",
+   "enforcedBy": [
+    "packages/lint/ast-grep/rules/v3-symlink-main-guard.yml"
+   ]
+  },
+  {
+   "id": "II-015",
+   "title": "Deterministic performance and memory regression budget",
+   "status": "IDEA",
+   "thesis": "Track p50/p95/p99 latency, RSS ceiling, startup time and bundle bytes on every build against a monotonic budget ratchet (no more than +5% without an explicit, reviewed override).",
+   "why": "Performance rots one unnoticed percent at a time.",
+   "mechanism": "Budgets live in a committed file and only ratchet in the good direction.",
+   "enforcedBy": [
+    "shape-budget.json"
+   ]
+  },
+  {
+   "id": "II-016",
+   "title": "Self-healing CI and a non-cancelling merge queue",
+   "status": "IDEA",
+   "thesis": "Ship affected-module blast-radius selection, per-SHA non-cancelling concurrency, a migration-number collision guard and an automated bisect runner in the core kit.",
+   "why": "Cancelled runs hide failures; unchecked migration numbers collide silently.",
+   "mechanism": "Per-commit CI results are never cancelled; numbered migrations are checked for collisions and orphans.",
+   "enforcedBy": [
+    "packages/testloop",
+    "packages/rewrite-gates/v22/gates/orphan-migrations-gate.ts"
+   ]
+  },
+  {
+   "id": "II-017",
+   "title": "Autonomous codebase steward: one lead over the official CLIs, gated specialists, objectives as executable checks",
+   "status": "IDEA",
+   "thesis": "Run a scheduled lead agent that takes one bounded objective at a time from a shipped objective pack (tests, performance, dependencies, docs, CI health), dispatches specialist sub-agents for the job, for skills and for the corpus through each vendor's unmodified CLI on that plan's own login, and lands only changes that pass executable gates, including a held-out check for any change to its own skills or knowledge.",
+   "why": "A Dec 2026 survey of 360 sources found no product that combines a schedule, pre-wired objectives, gates, several subscriptions and self-improving specialists; the parts exist separately, ungated self-generated rules and context files measurably lower success and raise cost, and token reuse by third-party clients is forbidden. Dossier: vault research/2026-12-14/autonomous-codebase-agents (siso-kb query <term> --vault).",
+   "mechanism": "Objective pack -> one bounded item -> builder in an isolated worktree -> separate read-only judge -> harness-enforced gates -> run report with reproducible commands; skill and corpus edits merge only on held-out improvement and carry an expiry; each plan is pinned to a lane and a usage limit stops the lane instead of failing over; the in-repo stigmergic steward rule (S14-005) is the first gated specialist to schedule.",
+   "enforcedBy": []
+  }
+ ]
+}

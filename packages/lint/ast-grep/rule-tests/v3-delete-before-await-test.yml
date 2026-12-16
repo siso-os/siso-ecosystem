@@ -1,0 +1,11 @@
+id: v3-delete-before-await
+valid:
+  - "async function unseal(id) { await openVault(id); pending.delete(id); }"
+  - "async function render(id) { cache.delete(id); await paint(id); }"
+  - "async function retryAll() { const ids = [...retries.keys()]; await flush(ids); retries.clear(); }"
+  - "async function resume(id) { seen.delete(id); await go(id); }"
+invalid:
+  - "async function unseal(id) { pending.delete(id); await openVault(id); }"
+  - "async function retryAll() { retries.clear(); await flush(); }"
+  - "class Box { async resume(id) { this.resumeTargets.delete(id); const r = await this.start(id); return r; } }"
+  - "const recoverRoom = async (id) => { sessionState.delete(id); await reconnect(id); };"

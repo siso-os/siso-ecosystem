@@ -1,0 +1,28 @@
+{
+  "demo": true,
+  "records": {
+    "customer": [
+      { "id": "cust-1", "display_name": "Demo Member", "loyalty_minor": 1250 },
+      { "id": "cust-2", "display_name": "Demo Walk-in", "loyalty_minor": 0 }
+    ],
+    "product": [
+      { "id": "prod-1", "stage": "active", "name": "Demo sparkling water 500ml", "sku": "DEMO-0001", "category": "Drinks", "price_minor": 199, "tax_rate_bps": 800, "age_restricted": false },
+      { "id": "prod-2", "stage": "active", "name": "Demo age-restricted item", "sku": "DEMO-0002", "category": "Restricted", "price_minor": 2499, "tax_rate_bps": 800, "age_restricted": true }
+    ],
+    "batch": [
+      { "id": "batch-1", "stage": "on_shelf", "batch_code": "DEMO-B-24A", "quantity": 120, "unit_cost_minor": 85 },
+      { "id": "batch-2", "stage": "recalled", "batch_code": "DEMO-B-17C", "quantity": 6, "unit_cost_minor": 1100 }
+    ],
+    "sale": [
+      { "id": "sale-1", "stage": "paid", "receipt_no": "R-000101", "items_summary": "2x sparkling water", "subtotal_minor": 398, "tax_minor": 32, "total_minor": 430 },
+      { "id": "sale-2", "stage": "age_hold", "receipt_no": "R-000102", "items_summary": "1x age-restricted item", "subtotal_minor": 2499, "tax_minor": 200, "total_minor": 2699 }
+    ],
+    "age_check": [
+      { "id": "age-1", "stage": "passed", "method": "id_scan", "min_age": 21, "dob_verified": true }
+    ],
+    "loyalty_entry": [
+      { "id": "loy-1", "stage": "posted", "kind": "earn", "points_minor": 43 },
+      { "id": "loy-2", "stage": "pending", "kind": "redeem", "points_minor": 200 }
+    ]
+  }
+}

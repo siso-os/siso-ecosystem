@@ -1,0 +1,10 @@
+id: v2-role-flag
+language: typescript
+severity: error
+message: A role flag (isAdmin, isStaff, isOwner) is a role check, not a capability.
+note: "Fix: check a capability: can(user, 'refund.issue')."
+rule:
+  kind: member_expression
+  has:
+    field: property
+    regex: "^is(Admin|Staff|Owner|SuperAdmin|Superuser|Moderator|Manager|Root)$"

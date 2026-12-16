@@ -1,0 +1,29 @@
+id: v3-delete-before-await
+language: typescript
+severity: error
+message: "State is deleted right before an await in a recovery path; a transient failure in the await loses the recovery target."
+note: "Fix: await first, then delete on success (or delete in finally only after the outcome is recorded)."
+rule:
+  kind: expression_statement
+  all:
+    - has:
+        kind: call_expression
+        any:
+          - pattern: $MAP.delete($$$K)
+          - pattern: $MAP.clear()
+    - precedes:
+        has:
+          stopBy: end
+          kind: await_expression
+    - inside:
+        stopBy: end
+        any:
+          - kind: function_declaration
+            has: { field: name, regex: "(?i)(unseal|resume|retry|recover|reconnect|restore|heal|replay|redeliver)" }
+          - kind: method_definition
+            has: { field: name, regex: "(?i)(unseal|resume|retry|recover|reconnect|restore|heal|replay|redeliver)" }
+          - kind: variable_declarator
+            has: { field: name, regex: "(?i)(unseal|resume|retry|recover|reconnect|restore|heal|replay|redeliver)" }
+constraints:
+  MAP:
+    regex: "(?i)(state|retr|pending|inflight|session|seal|queue|target|resum|attempt|backlog|waiting)"

@@ -1,0 +1,11 @@
+{
+ "schema": "siso.fp-strikes/1",
+ "rule": "One entry per confirmed false positive on real code (a reviewer agrees the code is correct as written). A rule reaching 2 strikes is demoted from block to report-only by packages/lint/rule-pruner.ts until it is fixed.",
+ "strikes": [
+  {
+   "rule": "v3-optional-safety-cap",
+   "ref": "packages/deploy/bwrap-sandbox.ts SandboxSpec.timeoutMs",
+   "note": "optional, but the runner always applies a 10 s default; fixed in the rule (a trailing `// default` comment exempts it), rule ships opt-in"
+  }
+ ]
+}

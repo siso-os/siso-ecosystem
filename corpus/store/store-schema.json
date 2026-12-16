@@ -1,0 +1,194 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "siso.software-store-block/1",
+  "title": "SISO Block manifest",
+  "description": "One hirable SISO Block. A block is a versioned unit an agent can pin into a client's App Genome (modules.json, siso.modules/2 'block' key) and a business owner can pick from the storefront. Manifests are specs: 'status' says what exists today, 'evidence' points at repo-relative files that prove it. No absolute paths, emails, secrets or client data anywhere in a manifest.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema", "id", "version", "name", "summary", "tier", "category", "status", "residency",
+    "upstreamOss", "edgBindings", "capabilities", "moneyContract", "uiOrgans", "twinFixture",
+    "exitDrillCompliant", "exitDrillReceipt", "adoptedHousesCount", "installCmd", "roi90", "evidence", "storefront"
+  ],
+  "properties": {
+    "schema": { "const": "siso.software-store-block/1" },
+    "id": {
+      "description": "Stable kebab-case id. Never contains a client house slug (engine-name lint).",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+){0,4}$",
+      "maxLength": 40
+    },
+    "version": { "type": "string", "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)$" },
+    "name": { "type": "string", "minLength": 2, "maxLength": 48 },
+    "summary": { "description": "One line an owner and an agent both understand.", "type": "string", "minLength": 10, "maxLength": 160 },
+    "tier": {
+      "description": "adapter = best-in-class OSS run unmodified as a separate service behind a thin SISO Adapter. native = zero-dependency Bedrock / UI-Bank primitive. strangle = native replacement of an adapter, admitted only when >= 2 client houses hit the same OSS wall and shadow + crucible receipts exist.",
+      "enum": ["adapter", "native", "strangle"]
+    },
+    "category": {
+      "enum": [
+        "ledger", "rbac", "events", "approvals", "audit", "platform", "deploy", "ui",
+        "crm", "invoicing", "billing", "booking", "support", "messaging", "commerce", "inventory",
+        "analytics", "bi", "auth", "streaming", "esign", "docs", "forms", "marketing", "automation", "timesheets", "projects"
+      ]
+    },
+    "status": {
+      "description": "built = code + tests exist in a SISO repo today. partial = seeds exist, block contract not met. net-new = nothing SISO-owned exists yet.",
+      "enum": ["built", "partial", "net-new"]
+    },
+    "residency": {
+      "description": "Decree 13 / PDPL wall. client-box-only = the block stores personal data and may only run on the client's own machines; no SISO host, no third-party relay.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["holdsPersonalData", "placement"],
+      "properties": {
+        "holdsPersonalData": { "type": "boolean" },
+        "placement": { "enum": ["client-box-only", "client-box-or-client-cloud", "build-time-only"] }
+      },
+      "if": { "properties": { "holdsPersonalData": { "const": true } } },
+      "then": { "properties": { "placement": { "const": "client-box-only" } } }
+    },
+    "upstreamOss": {
+      "description": "Required object for adapter and strangle tiers; null for native.",
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["repo", "license", "licenseVerdict", "excludedPaths", "runAs"],
+          "properties": {
+            "repo": { "description": "GitHub owner/name of the upstream. Never a SISO fork.", "type": "string", "pattern": "^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$" },
+            "license": { "description": "SPDX id of the core the adapter talks to, as read at pin time.", "type": "string", "pattern": "^[A-Za-z0-9.+-]+$" },
+            "licenseVerdict": {
+              "description": "permissive = MIT/Apache/BSD/MPL/ISC: embed or theme freely. copyleft-service = GPL/AGPL: run unmodified as a separate service in the client's own deployment, talk over its API only, publish any patch upstream. Source-available licenses (ELv2, SUL, BSL, FSL) are not admissible and cannot appear here.",
+              "enum": ["permissive", "copyleft-service"]
+            },
+            "excludedPaths": { "description": "Upstream directories under a commercial licence the adapter must never enable or ship (e.g. ee/).", "type": "array", "items": { "type": "string", "pattern": "^[A-Za-z0-9._/-]+/$" }, "uniqueItems": true },
+            "runAs": { "enum": ["container-image-digest", "static-binary", "managed-by-client"] }
+          }
+        }
+      ]
+    },
+    "edgBindings": {
+      "description": "How the block meets the App Genome's edg.json. Topics flow through the idempotent outbox; entities are what the block contributes via edg 'uses'.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["entities", "emits", "consumes"],
+      "properties": {
+        "entities": { "type": "array", "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" }, "uniqueItems": true },
+        "emits": { "type": "array", "items": { "$ref": "#/$defs/topic" }, "uniqueItems": true },
+        "consumes": { "type": "array", "items": { "$ref": "#/$defs/topic" }, "uniqueItems": true }
+      }
+    },
+    "capabilities": {
+      "description": "noun.verb grants, same grammar as siso-bedrock packages/packs/pack-contract.ts CAP_RE. roles.json grants a subset; the adapter renders upstream roles from them.",
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]*\\.[a-z][a-z0-9-]*$" },
+      "uniqueItems": true
+    },
+    "moneyContract": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["touchesMoney", "unit", "wire", "floatsAllowed", "ledgerSync"],
+      "properties": {
+        "touchesMoney": { "type": "boolean" },
+        "unit": { "const": "integer-minor" },
+        "wire": { "description": "Money crosses JSON as a decimal-integer string of minor units plus an ISO 4217 code. Never a float, never a JSON number above 2^53.", "const": "int-string+iso4217" },
+        "floatsAllowed": { "const": false },
+        "ledgerSync": { "description": "post-journal = every upstream money event becomes one balanced journal entry keyed by the upstream id.", "enum": ["none", "post-journal", "read-only", "is-ledger"] }
+      },
+      "if": { "properties": { "touchesMoney": { "const": true } } },
+      "then": { "properties": { "ledgerSync": { "enum": ["post-journal", "read-only", "is-ledger"] } } },
+      "else": { "properties": { "ledgerSync": { "const": "none" } } }
+    },
+    "uiOrgans": {
+      "description": "siso-ui-bank organs the block's screens compile to. shipped = in organs.manifest.json today.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "status"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+          "status": { "enum": ["shipped", "planned"] }
+        }
+      }
+    },
+    "twinFixture": {
+      "description": "The offline demo double. Synthetic data only; 'The Demo IS Genome v0'.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "syntheticOnly", "status", "fidelity"],
+      "properties": {
+        "path": { "type": "string", "pattern": "^twins/[a-z0-9-]+/[a-z0-9.-]+\\.json$" },
+        "syntheticOnly": { "const": true },
+        "status": { "enum": ["exists", "planned"] },
+        "fidelity": { "description": "shadow-diff-3way = real, real again, twin; zero diffs on status, money, authorisation, error codes.", "enum": ["shadow-diff-3way", "pure-model", "none-yet"] }
+      }
+    },
+    "exitDrillCompliant": { "description": "Design passes the Sovereignty Exit Drill: rendered config names no SISO host, org or account; sisoRuntimeDeps 0.", "type": "boolean" },
+    "exitDrillReceipt": { "description": "Repo-relative path of a passing exit-drill receipt, or null until one exists.", "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/repoPath" }] },
+    "adoptedHousesCount": { "description": "Client houses with this block pinned in genome.lock today. Counted, never estimated.", "type": "integer", "minimum": 0 },
+    "installCmd": { "type": "string", "pattern": "^siso store hire [a-z][a-z0-9-]* --genome \\. --mode twin$" },
+    "roi90": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rank", "score", "why"],
+      "properties": {
+        "rank": { "type": "integer", "minimum": 1 },
+        "score": { "description": "0-100: (houses needing it in 90 days x hours saved per adoption x compounding reuse) / build cost. Ordinal, not a measurement.", "type": "integer", "minimum": 0, "maximum": 100 },
+        "why": { "type": "string", "maxLength": 200 }
+      }
+    },
+    "strangle": {
+      "description": "Required when tier = strangle.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["replaces", "wallHouses", "wallFingerprint", "shadowDiffReceipt", "crucibleReceipt"],
+      "properties": {
+        "replaces": { "type": "string", "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+){0,4}$" },
+        "wallHouses": { "type": "integer", "minimum": 2 },
+        "wallFingerprint": { "type": "string", "pattern": "^[a-f0-9]{16,64}$" },
+        "shadowDiffReceipt": { "$ref": "#/$defs/repoPath" },
+        "crucibleReceipt": { "$ref": "#/$defs/repoPath" }
+      }
+    },
+    "evidence": { "description": "Repo-relative files proving status. Empty only for net-new.", "type": "array", "items": { "$ref": "#/$defs/repoPath" }, "uniqueItems": true },
+    "storefront": {
+      "description": "What the human business-owner catalog shows.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["visible", "headline", "outcome"],
+      "properties": {
+        "visible": { "description": "false for plumbing blocks owners never pick directly.", "type": "boolean" },
+        "headline": { "type": "string", "maxLength": 60 },
+        "outcome": { "type": "string", "maxLength": 140 }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "tier": { "const": "native" } } },
+      "then": { "properties": { "upstreamOss": { "type": "null" } } },
+      "else": { "properties": { "upstreamOss": { "type": "object" } } }
+    },
+    {
+      "if": { "properties": { "tier": { "const": "strangle" } } },
+      "then": { "required": ["strangle"] },
+      "else": { "not": { "required": ["strangle"] } }
+    },
+    {
+      "if": { "properties": { "status": { "const": "net-new" } } },
+      "else": { "properties": { "evidence": { "minItems": 1 } } }
+    }
+  ],
+  "$defs": {
+    "topic": { "type": "string", "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9_]*){1,3}$" },
+    "repoPath": {
+      "description": "Repo-relative: starts with a repo or directory name. No leading slash, no tilde, no drive letter, no '..'.",
+      "type": "string",
+      "pattern": "^(?!/)(?!~)(?![A-Za-z]:)(?!.*\\.\\.)[A-Za-z0-9._-]+(/[A-Za-z0-9._{},*-]+)*$"
+    }
+  }
+}

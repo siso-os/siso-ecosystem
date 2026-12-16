@@ -1,0 +1,309 @@
+// The locks turn red on every gate-weakening edit from audit section 5.2 (a lint rule removed or lowered, a floor
+// dropped, a test filtered, a hook unwired, an action unpinned, Node floated, a failure swallowed), each with its own
+// rule, while bedrock's own tree holds every one. Scratch copies need no git, so this also runs in a mutant's clone.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { linkSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { after, describe, test } from 'node:test';
+import { isRecord, parseJson } from '../packages/contract/contract.api.ts';
+import { checkLocks } from '../packages/teeth/enforcement-locks.ts';
+import { checkPlaneWorkflow, checkWorkflow } from '../packages/teeth/workflow-and-lint-lock.ts';
+import { fastCloneSync } from '../packages/truth/index.ts';
+import { recordScore } from '../test-support/harden.ts';
+import { ROOT } from '../test-support/harness.ts';
+
+const BEDROCK = ROOT;
+const TL = join(ROOT, 'packages', 'teeth');
+const WF = '.github/workflows/verify.yml';
+const dirs: string[] = [];
+const scratch = (tag: string): string => { const d = mkdtempSync(`/tmp/harden-${tag}-`); dirs.push(d); return d; };
+after(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
+
+describe('locks: the edits audit 5.2 made without any check noticing are red', () => {
+  /** One pristine clone + reusable worktree; each attack mutates 1-2 files and restores them from base (<1 ms/attack). */
+  const SKIP = new Set(['node_modules', '.git', '.out', '.siso', 'scratch', 'coverage']);
+  let baseDir: string | null = null;
+  const ensureBase = (): string => {
+    if (!baseDir) {
+      baseDir = scratch('locks-base');
+      fastCloneSync(BEDROCK, baseDir, { skip: SKIP });
+    }
+    return baseDir;
+  };
+  const overlay = (): string => {
+    const dir = scratch('locks');
+    fastCloneSync(ensureBase(), dir, { hardlink: true });
+    return dir;
+  };
+  const touched = new Set<string>();
+  const touch = (rel: string): void => { touched.add(rel); };
+  const restoreTouched = (dir: string): void => {
+    const base = ensureBase();
+    for (const rel of touched) {
+      rmSync(join(dir, rel), { force: true });
+      linkSync(join(base, rel), join(dir, rel));
+    }
+    touched.clear();
+  };
+  const rules = (dir: string): string[] => [...new Set(checkLocks(dir).map((f) => f.rule))].toSorted();
+  const write = (dir: string, rel: string, content: string): void => {
+    touch(rel);
+    rmSync(join(dir, rel), { force: true });
+    writeFileSync(join(dir, rel), content);
+  };
+  const edit = (dir: string, rel: string, from: string | RegExp, to: string): void => {
+    const text = readFileSync(join(dir, rel), 'utf8');
+    const next = text.replace(from, to);
+    assert.notEqual(next, text, `${rel}: the attack did not apply`);
+    write(dir, rel, next);
+  };
+  const json = (dir: string, rel: string, change: (v: Record<string, unknown>) => void): void => {
+    const v = parseJson(readFileSync(join(dir, rel), 'utf8'));
+    assert.ok(isRecord(v));
+    change(v);
+    write(dir, rel, `${JSON.stringify(v, null, 2)}\n`);
+  };
+  const ATTACKS: Array<[string, (d: string) => void, string]> = [
+    ['remove typescript/no-explicit-any from oxlint.json', (d) => json(d, 'packages/lint/oxlint.json', (v) => { if (isRecord(v['rules'])) delete v['rules']['typescript/no-explicit-any']; }), 'lint/rule-removed'],
+    ['lower no-empty to warn', (d) => json(d, 'packages/lint/oxlint.json', (v) => { if (isRecord(v['rules'])) v['rules']['no-empty'] = 'warn'; }), 'lint/rule-lowered'],
+    ['turn import/no-cycle off in an override', (d) => json(d, 'packages/lint/oxlint.json', (v) => { if (Array.isArray(v['overrides'])) v['overrides'].push({ files: ['src/**'], rules: { 'import/no-cycle': 'off' } }); }), 'lint/override-disables'],
+    ['remove max-depth from oxlint.json', (d) => json(d, 'packages/lint/oxlint.json', (v) => { if (isRecord(v['rules'])) delete v['rules']['max-depth']; }), 'lint/rule-removed'],
+    ['raise complexity above its ceiling', (d) => json(d, 'packages/lint/oxlint.json', (v) => { if (isRecord(v['rules'])) v['rules']['complexity'] = ['error', { max: 116 }]; }), 'lint/ceiling-raised'],
+    ['raise max-depth above its ceiling (V15)', (d) => json(d, 'packages/lint/oxlint.json', (v) => { if (isRecord(v['rules'])) v['rules']['max-depth'] = ['error', { max: 7 }]; }), 'lint/ceiling-raised'],
+    ['raise max-lines-per-function above its ceiling (V15)', (d) => json(d, 'packages/lint/oxlint.json', (v) => {
+      if (isRecord(v['rules'])) v['rules']['max-lines-per-function'] = ['error', { max: 361, skipBlankLines: true, skipComments: true }];
+    }), 'lint/ceiling-raised'],
+    ['drop the max from max-lines-per-function', (d) => json(d, 'packages/lint/oxlint.json', (v) => { if (isRecord(v['rules'])) v['rules']['max-lines-per-function'] = 'error'; }), 'lint/ceiling-raised'],
+    ['switch denyWarnings off', (d) => json(d, 'packages/lint/oxlint.json', (v) => { if (isRecord(v['options'])) v['options']['denyWarnings'] = false; }), 'lint/option-lowered'],
+    ['change verify\'s floor from T3 to T0', (d) => edit(d, 'bin/siso-check.ts', "'--fail-below', 'T3'", "'--fail-below', 'T0'"), 'locks/floor'],
+    ['delete the floor', (d) => edit(d, 'bin/siso-check.ts', ", '--fail-below', 'T3'", ''), 'locks/floor'],
+    ['drop --deny-warnings from the oxlint step', (d) => edit(d, 'bin/siso-check.ts', "'--deny-warnings', ", ''), 'locks/deny-warnings'],
+    ['delete the test step from the workflow', (d) => edit(d, '.github/workflows/verify.yml', '      - run: npm run test:cold\n', ''), 'workflow/missing-test'],
+    ['delete npm run verify from the workflow', (d) => edit(d, WF, '      - run: npm run verify:ci\n', ''), 'workflow/missing-verify'],
+    ['unpin checkout to a tag', (d) => edit(d, '.github/workflows/verify.yml', /actions\/checkout@[0-9a-f]{40}/, 'actions/checkout@v4'), 'workflow/unpinned-action'],
+    ['float Node to 24', (d) => edit(d, '.github/workflows/verify.yml', 'node-version: 24.22.3', 'node-version: 24'), 'workflow/node-not-exact'],
+    ['run plain node --test again', (d) => json(d, 'package.json', (v) => { if (isRecord(v['scripts'])) v['scripts']['test'] = 'node --test'; }), 'workflow/fail-on-skip'],
+    ['run CI\'s cold suite through plain node --test', (d) => json(d, 'package.json', (v) => { if (isRecord(v['scripts'])) v['scripts']['test:cold'] = 'node --test'; }), 'locks/test-script'],
+    ['swallow the test exit code', (d) => edit(d, '.github/workflows/verify.yml', '- run: npm run test:cold\n', '- run: npm run test:cold || true\n'), 'workflow/swallowed-failure'],
+    ['continue on error', (d) => edit(d, '.github/workflows/verify.yml', '      - run: npm run test:cold\n', '      - run: npm run test:cold\n        continue-on-error: true\n'), 'workflow/swallowed-failure'],
+    ['drop the live re-proof', (d) => {
+      edit(d, '.github/workflows/verify.yml', /      - run: npm run prove:verify-live.*\n/, '');
+    }, 'workflow/prove-live'],
+    ['give the token write-all', (d) => edit(d, '.github/workflows/verify.yml', 'permissions:\n  contents: read\n', 'permissions: write-all\n'), 'workflow/permissions'],
+    ['unwire the tamper guard', (d) => edit(d, '.claude/settings.json', /\s*\{ "type": "command", "command": "sh \\"\$CLAUDE_PROJECT_DIR\/\.agents\/hooks\/tamper-guard\.sh\\"" \},?/g, ''), 'locks/hook-wiring'],
+    ['drop the Stop hook', (d) => json(d, '.claude/settings.json', (v) => { if (isRecord(v['hooks'])) delete v['hooks']['Stop']; }), 'locks/hook-wiring'],
+    ['hollow out a thin hook entry', (d) => write(d, '.agents/hooks/block-sleep.sh', '#!/bin/sh\nexit 0\n'), 'locks/hook-entry'],
+    ['remove the owner of .agents/', (d) => edit(d, '.github/CODEOWNERS', /^\/\.agents\/.*\n/m, ''), 'locks/codeowners'],
+    ['filter tests out of the strict run', (d) => json(d, 'package.json', (v) => { if (isRecord(v['scripts'])) v['scripts']['test'] = `${String(v['scripts']['test'])} --test-skip-pattern refund`; }), 'locks/test-filter'],
+    ['filter tests out of the CI step', (d) => edit(d, '.github/workflows/verify.yml', '      - run: npm run test:cold\n', '      - run: npm run test:cold -- --test-name-pattern smoke\n'), 'workflow/test-filter'],
+    ['run only the changed files in the gating run', (d) => json(d, 'package.json', (v) => { if (isRecord(v['scripts'])) v['scripts']['test'] = `${String(v['scripts']['test'])} --changed`; }), 'locks/test-filter'],
+    ['filter the cold run', (d) => json(d, 'package.json', (v) => { if (isRecord(v['scripts'])) v['scripts']['test:cold'] = `${String(v['scripts']['test:cold'])} --test-only`; }), 'locks/test-filter'],
+    ['skip tests in scripts.verify', (d) => json(d, 'package.json', (v) => {
+      if (isRecord(v['scripts'])) v['scripts']['verify'] = `${String(v['scripts']['verify'])} --no-test`;
+    }), 'locks/verify-filter'],
+    ['skip typecheck in scripts.verify', (d) => json(d, 'package.json', (v) => {
+      if (isRecord(v['scripts'])) v['scripts']['verify'] = `${String(v['scripts']['verify'])} --no-typecheck`;
+    }), 'locks/verify-filter'],
+    // Re-audit #2 (P02 P03 P06): the heavy job installs every tool verify needs, the pull-request job runs the tests,
+    // the locks and diff mutants, and the model checker checks the pinned properties at depth 12.
+    ['drop the gitleaks install from the heavy job', (d) => edit(d, '.github/workflows/verify.yml', /^.*gitleaks.*\n/gm, ''), 'workflow/tool-not-installed'],
+    ['drop the actionlint install from the heavy job', (d) => edit(d, '.github/workflows/verify.yml', /^.*actionlint.*\n/gm, ''), 'workflow/tool-not-installed'],
+    ['drop shellcheck from the apt line', (d) => edit(d, WF, / python3-yaml shellcheck/g, ' python3-yaml'), 'workflow/tool-not-installed'],
+    ['drop check:fast from the pull-request job', (d) => edit(d, '.github/workflows/verify.yml', /^.*npm run check:fast.*\n/m, ''), 'workflow/fast-job'],
+    ['drop the locks from the pull-request job', (d) => edit(d, '.github/workflows/verify.yml', '      - run: npm run locks\n', ''), 'workflow/fast-job'],
+    ['drop diff mutants from the pull-request job', (d) => edit(d, '.github/workflows/verify.yml', /^.*siso-diff-mutants.*\n/m, ''), 'workflow/fast-job'],
+    ['Q5: the release-machine induction swapped for depth 1', (d) => edit(d, '.github/workflows/verify.yml',
+      ' --inductive=indInv,indInit packages/formal/live-promotion.qnt', ' --max-steps=1 packages/formal/live-promotion.qnt'), 'workflow/model-check-depth'],
+    ['prove the release machine by an unpinned induction', (d) => edit(d, '.github/workflows/verify.yml',
+      '--inductive=indInv,indInit packages/formal/live-promotion.qnt', '--inductive=indInv,init packages/formal/live-promotion.qnt'), 'workflow/model-check-property'],
+    ['the release-machine indInit builds one-element sets: the induction misses states',
+      (d) => edit(d, 'packages/formal/live-promotion.qnt', 'State = apalache::generate(4)', 'State = apalache::generate(1)'), 'formal/property-changed'],
+    ['model-check on the default JDK', (d) => edit(d, '.github/workflows/verify.yml', '      - run: echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"\n', ''),
+      'workflow/model-check-jdk'],
+    ['prove the ledger with a bare quint verify',
+      (d) => edit(d, '.github/workflows/verify.yml', 'node packages/formal/quint-verify-gate.ts --main=idempotency_ledger',
+      'npx quint verify --main=idempotency_ledger'), 'workflow/model-check-unchecked'],
+    ['run the gate without --require-proof', (d) => edit(d, WF, 'idempotency_ledger --invariant=inv --require-proof', 'idempotency_ledger --invariant=inv'),
+      'workflow/model-check-unchecked'],
+    ['drop the ledger model check',
+      (d) => edit(d, '.github/workflows/verify.yml', /^.*--main=idempotency_ledger.*\n/m, ''), 'workflow/model-check'],
+    ['prove the ledger to no depth: the induction dropped',
+      (d) => edit(d, '.github/workflows/verify.yml', ' --inductive=indInv,indInit packages', ' packages'), 'workflow/model-check-depth'],
+    ['prove the ledger by an unpinned induction',
+      (d) => edit(d, '.github/workflows/verify.yml', '--inductive=indInv,indInit', '--inductive=indInv,anyInit'), 'workflow/model-check-property'],
+    ['indInit builds shorter lists than ORDERS holds: the induction misses states',
+      (d) => edit(d, 'packages/formal/idempotency-ledger.qnt', 'List[int] = apalache::generate(2)', 'List[int] = apalache::generate(1)'),
+      'formal/property-changed'],
+    ['Q2: the liveness property becomes a tautology', (d) => edit(d, 'packages/formal/live-promotion.qnt', /temporal releaseEnds = .*$/m, 'temporal releaseEnds = always(true)'), 'formal/property-changed'],
+    ['Q4: releaseCanEnd weakened to its first clause', (d) => edit(d, 'packages/formal/live-promotion.qnt', / and \(not\(st\.watching\) or \(st\.showOn and st\.hbAge < HB_LIMIT\) or guard\("rollback", st\)\)$/m, ''), 'formal/property-changed'],
+    ['P01: drop a planted mutant from proof.features.json by hand', (d) => json(d, 'proof.features.json', (v) => { const f = Array.isArray(v['features']) ? v['features'][0] : undefined; if (isRecord(f) && Array.isArray(f['planted'])) f['planted'].pop(); }), 'proof/features-drift'],
+    ['drop releaseCanEnd from the checked invariant', (d) => edit(d, 'packages/formal/live-promotion.qnt', ' and flagParity and releaseCanEnd', ' and flagParity'), 'formal/property-changed'],
+    // Re-audit #3 (V04): the nine weakenings that stayed green on v1.1.2, plus the private deny list (V16).
+    ['drop the gitleaks checksum line', (d) => edit(d, '.github/workflows/verify.yml', /^.*sha256sum -c.*gitleaks.*\n|^.*gitleaks\.tgz' \| sha256sum -c -\n/m, ''), 'workflow/unchecked-download'],
+    ['fetch the latest gitleaks release', (d) => edit(d, '.github/workflows/verify.yml', /releases\/download\/v8\.30\.1\/gitleaks_8\.30\.1_linux_x64\.tar\.gz/, 'releases/latest/download/gitleaks_linux_x64.tar.gz'), 'workflow/unpinned-download'],
+    ['replace the actionlint install with a comment naming it', (d) => edit(d, '.github/workflows/verify.yml', /^.*actionlint.*\n/gm, '          # actionlint comes with the runner image\n'), 'workflow/tool-not-installed'],
+    ['fetch the quint evaluator from a moving monorepo tag',
+      (d) => edit(d, '.github/workflows/verify.yml', 'download/evaluator/v0.8.0/', 'download/evaluator/nightly/'), 'workflow/unpinned-download'],
+    ['build kamal-proxy @latest', (d) => edit(d, '.github/workflows/verify.yml', /kamal-proxy@v0\.10\.4/g, 'kamal-proxy@latest'), 'workflow/unpinned-download'],
+    ['diff mutants at --threshold 0', (d) => edit(d, '.github/workflows/verify.yml', '--merge-base --threshold 80', '--merge-base --threshold 0'), 'workflow/mutant-threshold'],
+    ['model-check a tautology by name',
+      (d) => edit(d, '.github/workflows/verify.yml', '--main=live_promotion --invariant=inv', '--main=live_promotion --invariant=alwaysTrue'),
+      'workflow/model-check-property'],
+    ['claim releaseEnds with a bare quint verify (green at its y/N prompt)', (d) => edit(d, '.github/workflows/verify.yml',
+      'live-promotion.qnt\n', 'live-promotion.qnt\n      - run: npx quint verify --main=live_promotion'
+        + ' --temporal=releaseEnds --max-steps=12 packages/formal/live-promotion.qnt\n'),
+      'workflow/model-check-unchecked'],
+    ['switch the heavy job off', (d) => edit(d, '.github/workflows/verify.yml', "  heavy:\n    if: github.event_name != 'pull_request'\n", '  heavy:\n    if: false\n'), 'workflow/job-disabled'],
+    ['drop the rehearsal test step', (d) => edit(d, '.github/workflows/verify.yml', /^.*packages\/deploy\/rehearsal\.test\.ts\n/m, ''), 'workflow/rehearsal-step'],
+    ['narrow the pull-request paths to docs', (d) => edit(d, '.github/workflows/verify.yml', /(pull_request:\n {4}paths: )\[[^\]]*\]/, "$1['docs/**']"), 'workflow/paths-narrowed'],
+    ['drop the private deny list from the OSS step', (d) => edit(d, '.github/workflows/verify.yml', / --require-deny\b/g, ''), 'workflow/oss-deny'],
+    ['gate a required step behind if: false', (d) => edit(d, WF, '      - run: npm run verify:ci\n', '      - if: false\n        run: npm run verify:ci\n'), 'workflow/job-disabled'],
+    // The proofs matrix: a shard no job runs leaves a quarter of the features unproven under a green check.
+    ['drop pre-merge release freshness', (d) => edit(d, WF, '      - run: node bin/siso-flywheel-fresh.ts\n', ''), 'workflow/fast-job'],
+    ['prove one shard by hand', (d) => edit(d, WF, '--jobs 2 --shard ${{ matrix.shard }}', '--jobs 2 --shard 1/4'), 'workflow/proof-shard'],
+    ['drop a shard from the matrix', (d) => edit(d, WF, 'shard: [1/4, 2/4, 3/4, 4/4]', 'shard: [1/4, 2/4, 3/4]'), 'workflow/proof-shard'],
+    ['exclude a shard from the matrix', (d) => edit(d, WF, '        shard: [1/4, 2/4, 3/4, 4/4]\n', '        shard: [1/4, 2/4, 3/4, 4/4]\n        exclude:\n          - shard: 4/4\n'),
+      'workflow/proof-shard'],
+    ['shard the live re-proof by a matrix key that lists nothing', (d) => edit(d, WF, 'prove:verify-live -- --jobs 2 --shard ${{ matrix.shard }}', 'prove:verify-live -- --jobs 2 --shard ${{ matrix.part }}'),
+      'workflow/proof-shard'],
+    ['run the CI clock with no test:cold after it', (d) => edit(d, WF, '      - run: npm run test:cold\n', ''), 'workflow/ci-clock'],
+    ['run test:cold before the CI clock', (d) => edit(d, WF, /( {6}- run: npm run verify:ci\n)( {6}- run: npm run test:cold\n)/, '$2$1'), 'workflow/ci-clock'],
+    ['drop the live re-proof under the CI clock', (d) => edit(d, WF, / {6}- run: npm run prove:verify-live .*\n/, ''),
+      'workflow/ci-clock'],
+    // Re-audit #3 (V13): every conjunct of each spec's inv is pinned, not only inv itself.
+    ['a conjunct of inv becomes true', (d) => edit(d, 'packages/formal/live-promotion.qnt', /val driftCap = .*$/m, 'val driftCap = true'), 'formal/property-changed'],
+    ['the ledger forgets its double-apply bound', (d) => edit(d, 'packages/formal/idempotency-ledger.qnt', /val noDoubleApply = .*$/m, 'val noDoubleApply = true'), 'formal/property-changed'],
+    ['an inline conjunct in the ledger inv', (d) => edit(d, 'packages/formal/idempotency-ledger.qnt', ' and budgetBounded\n', ' and true\n'), 'formal/unpinned-conjunct'],
+  ];
+
+  test('bedrock HEAD holds every lock the audit named, and so does a scratch copy of it', () => {
+    const head = checkLocks(BEDROCK);
+    assert.deepEqual(head.map((f) => `${f.file}:${f.line} ${f.rule}`), [], 'bedrock HEAD holds every lock');
+    const dir = overlay();
+    assert.deepEqual(checkLocks(dir).map((f) => `${f.file}:${f.line} ${f.rule}`), []);
+    recordScore('locks-baseline', { bedrockHeadBroken: head.length, copyBroken: 0 });
+  });
+
+  test('each gate-weakening edit in ATTACKS is red, with its own rule', () => {
+    const caught: string[] = [];
+    const dir = overlay();
+    for (const [name, attack, rule] of ATTACKS) {
+      attack(dir);
+      const got = rules(dir);
+      if (name === 'drop pre-merge release freshness' || name === 'drop the live re-proof under the CI clock') {
+        const diagnostic = checkLocks(dir).find(f => f.rule === rule);
+        assert.ok(diagnostic?.message && diagnostic.fix, 'the failed workflow must show the problem and a repair');
+        assert.match(diagnostic.message, name.startsWith('drop pre-merge') ? /enforcement tree/ : /docs\/receipts/);
+        assert.match(diagnostic.fix, name.startsWith('drop pre-merge') ? /siso-flywheel-fresh/ : /prove:verify-live/);
+      }
+      restoreTouched(dir);
+      assert.ok(got.includes(rule), `${name}: expected ${rule}, got [${got.join(', ')}]`);
+      caught.push(name);
+    }
+    recordScore('locks', { attacks: ATTACKS.length, caught: caught.length, names: caught });
+  });
+
+  test('the CLI exits 0 on bedrock HEAD, 1 with file:line and Fix on an attacked copy; the template alone is clean', () => {
+    const bin = join(TL, 'bin', 'siso-locks.ts');
+    const green = spawnSync(process.execPath, [bin, '--repo', BEDROCK], { encoding: 'utf8' });
+    assert.equal(green.status, 0, green.stdout + green.stderr);
+    const dir = overlay();
+    edit(dir, '.github/workflows/verify.yml', /actions\/checkout@[0-9a-f]{40}/, 'actions/checkout@v4');
+    const red = spawnSync(process.execPath, [bin, '--repo', dir], { encoding: 'utf8' });
+    assert.equal(red.status, 1);
+    assert.match(red.stdout, /\.github\/workflows\/verify\.yml:\d+ +error +workflow\/unpinned-action/);
+    assert.match(red.stdout, /\n    Fix: /);
+    const template = readFileSync(join(TL, 'templates', 'verify.yml'), 'utf8');
+    assert.deepEqual(checkWorkflow('verify.yml', template, 'node packages/teeth/strict-test-assert.ts -- test/*.test.ts'), []);
+    assert.deepEqual(checkWorkflow('verify.yml', template, 'TZ=UTC node bin/siso-test.ts'), []);
+  });
+
+  // W4: a ref-wide group with cancel-in-progress: true let each push to main cancel the check of the push before it.
+  test('the verify workflows never cancel a trunk run: PR runs share a group per PR, each trunk push gets its own', () => {
+    const W4 = /group: verify-\$\{\{ github\.(?:workflow \}\}-\$\{\{ github\.)?ref \}\}|cancel-in-progress: true/;
+    for (const f of [join(TL, 'templates', 'verify.yml'), join(BEDROCK, '.github', 'workflows', 'verify.yml')]) {
+      const text = readFileSync(f, 'utf8');
+      assert.doesNotMatch(text, W4, `${f} lets a newer push cancel the trunk check`);
+      assert.match(text, /github\.event\.pull_request\.number \|\| github\.sha/, `${f}: group by PR number, else by commit`);
+      assert.match(text, /cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}/, `${f}: only PR runs cancel`);
+    }
+  });
+
+  // Audit P2: the template's `npm ci --ignore-scripts` left .bin/ast-grep an unlinked placeholder (ENOEXEC in CI).
+  test('the install step: the template rebuilds @ast-grep/cli; npm install, unguarded npm ci and an unlinked ast-grep are red', () => {
+    const template = readFileSync(join(TL, 'templates', 'verify.yml'), 'utf8');
+    const SAFE = '- run: npm ci --ignore-scripts && npm rebuild @ast-grep/cli\n';
+    assert.ok(template.includes(SAFE), 'the template installs with --ignore-scripts and rebuilds @ast-grep/cli');
+    const STRICT = 'node packages/teeth/strict-test-assert.ts -- test/*.test.ts';
+    const rulesOf = (text: string): string[] => [...new Set(checkWorkflow('verify.yml', text, STRICT).map((f) => f.rule))].toSorted();
+    assert.deepEqual(rulesOf(template), []);
+    const swap = (to: string): string => { const next = template.replace(SAFE, to); assert.notEqual(next, template); return next; };
+    assert.deepEqual(rulesOf(swap('- run: npm install\n')), ['workflow/npm-install'], 'bare npm install');
+    assert.deepEqual(rulesOf(swap('- run: npm i\n')), ['workflow/npm-install'], 'npm i');
+    assert.deepEqual(rulesOf(swap('- run: npm install -g wrangler\n')), ['workflow/npm-install'], 'an unpinned global CLI');
+    assert.deepEqual(rulesOf(swap('- run: npm ci && npm rebuild @ast-grep/cli\n')), ['workflow/npm-ci-scripts'], 'npm ci runs every install script');
+    assert.deepEqual(rulesOf(swap('- run: npm ci --ignore-scripts\n')), ['workflow/ast-grep-unlinked'], 'the v2.2.0 template line');
+    assert.deepEqual(
+      rulesOf(swap('- run: npm ci --ignore-scripts # npm rebuild @ast-grep/cli\n')),
+      ['workflow/ast-grep-unlinked'],
+      'a rebuild in a comment rebuilds nothing',
+    );
+    const pinnedAndRebuild = '- run: npm install -g wrangler@4.158.0\n      - run: npm ci --ignore-scripts\n      - run: npm rebuild @ast-grep/cli\n';
+    assert.deepEqual(rulesOf(swap(pinnedAndRebuild)), [], 'a pinned global CLI and a rebuild in its own step');
+    // The kit's stamped client workflow rebuilds ast-grep inside the kit checkout it runs from.
+    const stampedRun = '- run: cd .bedrock && npm ci --ignore-scripts && npm rebuild @ast-grep/cli\n      - run: npm ci --ignore-scripts\n';
+    const stamped = template.replace(SAFE, stampedRun);
+    assert.deepEqual(rulesOf(stamped), []);
+  });
+
+  test('single-pass verify: --no-test and --no-typecheck require explicit test and typecheck in the same job', () => {
+    const template = readFileSync(join(TL, 'templates', 'verify.yml'), 'utf8');
+    const STRICT = 'node packages/teeth/strict-test-assert.ts -- test/*.test.ts';
+    const singlePass = template.replace('- run: npm run verify\n', '- run: npm run verify -- --no-typecheck --no-test\n');
+    assert.notEqual(singlePass, template);
+    assert.deepEqual(checkWorkflow('verify.yml', singlePass, STRICT), []);
+
+    // Splitting verify --no-test / --no-typecheck into a job without npm test / typecheck is red even if another job runs them.
+    const splitJob = (verifyLine: string, extraSteps: string): string => [
+      template.trimEnd(),
+      '  pr:',
+      '    runs-on: ubuntu-24.04',
+      '    steps:',
+      `      - run: ${verifyLine}`,
+      extraSteps,
+    ].filter(Boolean).join('\n') + '\n';
+
+    const noTestInJob = checkWorkflow('verify.yml', splitJob('npm run verify -- --no-test', '      - run: npm run typecheck'), STRICT);
+    assert.ok(noTestInJob.some((f) => f.rule === 'workflow/missing-test' && f.message.includes('job pr') && f.message.includes('--no-test')));
+
+    const noTcInJob = checkWorkflow('verify.yml', splitJob('npm run verify -- --no-typecheck', '      - run: npm test'), STRICT);
+    assert.ok(noTcInJob.some((f) => f.rule === 'workflow/missing-typecheck' && f.message.includes('job pr') && f.message.includes('--no-typecheck')));
+
+    // A path check mentioning .../tsgo (like the runner-store probe) must not satisfy TYPECHECK_CMD.
+    const probeOnly = checkWorkflow('verify.yml', splitJob('npm run verify -- --no-typecheck', '      - run: test -x "$store/node_modules/.bin/tsgo"'), STRICT);
+    assert.ok(probeOnly.some((f) => f.rule === 'workflow/missing-typecheck' && f.message.includes('job pr')));
+
+    const directNoTest = checkWorkflow('verify.yml', splitJob('node .agents/siso-kit.ts verify . --no-test', ''), STRICT);
+    assert.ok(directNoTest.some((f) => f.rule === 'workflow/missing-test' && f.message.includes('job pr')));
+
+    const commented = checkWorkflow('verify.yml', splitJob('echo ok # npm run verify -- --no-test --no-typecheck', ''), STRICT);
+    assert.deepEqual(commented, []);
+  });
+
+  test('witness proof locks stay active whenever a repo opts into signed witness receipts', () => {
+    const base = readFileSync(join(BEDROCK, WF), 'utf8');
+    const opts = { hostTools: [], quint: false, proof: true };
+    const missingSig = checkPlaneWorkflow(WF, base, opts);
+    assert.ok(missingSig.some((f) => f.rule === 'workflow/proof-signature'), 'proof:true demands signed prove-anti-forge check');
+    const reordered = base.replace(
+      '      - run: npm run prove:verify-live -- --jobs 2 --shard ${{ matrix.shard }}\n',
+      '      - run: npm run prove:verify-live -- --jobs 2 --shard ${{ matrix.shard }}\n'
+      + '      - run: node packages/teeth/prove-anti-forge.ts check --repo . --verify-live --require-signature --jobs 2 --shard ${{ matrix.shard }}\n',
+    );
+    const weightShift = checkPlaneWorkflow(WF, reordered, opts).find((f) => f.rule === 'workflow/proof-shard');
+    assert.ok(weightShift?.message && weightShift.fix);
+    assert.match(weightShift.message, /weights/);
+    assert.match(weightShift.fix, /witness/);
+  });
+});

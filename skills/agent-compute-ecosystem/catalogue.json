@@ -1,0 +1,959 @@
+{
+ "schema": "siso.agent-compute-pack/1",
+ "source": {
+  "repo": "sisodias/siso-ecosystem",
+  "inputs": {
+   "corpus/strata/13-agent-compute-and-context-physics.json": "0dc8bacfb02f354f",
+   "corpus/infra/oss-physics-breakers.json": "30aa193e62ad530c",
+   "corpus/infra/providers.json": "b6ebf300a53e1761",
+   "packages/radar/candidates.json": "4a8d46e868734367",
+   "packages/radar/benchmarks.json": "ca67923eff22168c",
+   "IMPOSSIBLE-GOALS.json": "4a07b0844e53605a"
+  },
+  "stratum13Atoms": 14
+ },
+ "architectureRails": [
+  {
+   "id": "siso-ecosystem",
+   "name": "Knowledge, Radar & Verification (sisodias/siso-ecosystem)",
+   "paths": [
+    "corpus/strata/13-agent-compute-and-context-physics.json",
+    "corpus/infra/oss-physics-breakers.json",
+    "packages/radar/",
+    "packages/kb/cold.ts",
+    "packages/think/corpus-reasoner.ts",
+    "skills/agent-compute-ecosystem/"
+   ],
+   "rule": "ADOPT needs MEASURED benchmarks.json receipt (n=5, p=1/252, planted catch, 0 FP)."
+  },
+  {
+   "id": "siso-omarchy",
+   "name": "Machine Runtime & Daemons (sisodias/siso-omarchy)",
+   "paths": [
+    "manifest.txt",
+    "bin/siso-runtime-sync",
+    "bin/siso-mcp-gateway",
+    "systemd-user/siso-mcp-gateway.service",
+    "systemd-user/siso-pinchtab.service",
+    "tools/agent-compute-stack.json"
+   ],
+   "rule": "No ad-hoc installs; loopback 127.0.0.1:18440 MCP (512M), :9867 PinchTab, lightpanda."
+  },
+  {
+   "id": "portable-harness-hooks",
+   "name": "Opt-In Portable Hooks (sisodias/siso)",
+   "paths": [
+    "agents/harness/hooks/portable/hooks.manifest.json",
+    "agents/harness/hooks/portable/hooks/rtk-compress.mjs",
+    "siso-harness-sync"
+   ],
+   "rule": "Opt-in fail-open hooks (rtk-compress guards git -C; BUSL fenced out)."
+  },
+  {
+   "id": "people-graph-flywheel",
+   "name": "People Graph -> Self-Stacking R&D Lab",
+   "paths": [
+    "siso-people-graph-data",
+    "packages/radar/collect-labs.ts",
+    "packages/radar/bin/siso-radar-harvest.ts",
+    "packages/flywheel/bin/siso-next-work.ts",
+    "packages/agent-kit/flywheel.ts",
+    "packages/kit/auto-update.ts"
+   ],
+   "rule": "SPDX fence + n=5 cap-box falsifier + cross-family review before promotion."
+  },
+  {
+   "id": "compute-tiers-and-sovereign-pool",
+   "name": "4-Tier Ladder & Zero-Extra-Dollar Pool",
+   "paths": [
+    "T0:just-bash",
+    "T1:workerd+monty",
+    "T2:microsandbox+gondolin+sandstorm",
+    "T3:PG16/18+vault",
+    "Pool:R2+OCI-24GB+GCP-Spot+Modal+CF-DO"
+   ],
+   "rule": "Isolates filter cheaply; real PG, vault holdouts & policy certify truth."
+  }
+ ],
+ "multipliers": [
+  {
+   "id": "M1-self-accelerating-verifier",
+   "atom": "S13-009",
+   "name": "Self-Accelerating Verifier (Schemata+Oxc/WASM+workerd)",
+   "headroom": "105x",
+   "physicalFloor": "2500 ms (base 263489 ms)",
+   "repoPaths": [
+    "packages/truth/lib/schemata-hook.ts",
+    "packages/truth/bin/siso-ach-mutate.ts"
+   ]
+  },
+  {
+   "id": "M2-executable-reward-skill-evolution",
+   "atom": "S13-009",
+   "name": "Executable-Reward Skill Evolution (GEPA+Deflate+RLVR)",
+   "headroom": "60x + 13-20x",
+   "physicalFloor": "40 tok (now 65)",
+   "repoPaths": [
+    "packages/evolve/deflate.ts",
+    "siso-token-factory/packages/token-factory/cascade.core.ts"
+   ]
+  },
+  {
+   "id": "M3-executable-industry-digital-twins",
+   "atom": "S13-010",
+   "name": "Executable Industry Digital Twins & DEV Vaccines",
+   "headroom": "849x DB",
+   "physicalFloor": "0.172 ms rollback vs 146 ms clone",
+   "repoPaths": [
+    "packages/edg/compiler.ts",
+    "packages/vaccines",
+    "packages/vault"
+   ]
+  },
+  {
+   "id": "M4-speculative-zero-worktree-landing",
+   "atom": "S13-010",
+   "name": "Speculative Zero-Worktree Landing Trains",
+   "headroom": "85 ms vs 30-90 s",
+   "physicalFloor": "7 ms probe / 85 ms 20-branch fold",
+   "repoPaths": [
+    "packages/fleet/fleet-train.ts",
+    "packages/factory/merge-train.ts"
+   ]
+  },
+  {
+   "id": "M5-people-graph-rd-lab-flywheel",
+   "atom": "S13-011",
+   "name": "People Graph -> Automated R&D Lab Flywheel",
+   "headroom": "23,778 repos (6/70 rung 2)",
+   "physicalFloor": "weekly diff -> n=5 cap-box -> canary",
+   "repoPaths": [
+    "packages/radar/bin/siso-radar-harvest.ts",
+    "packages/flywheel/bin/siso-next-work.ts",
+    "packages/agent-kit/flywheel.ts",
+    "packages/kit/auto-update.ts"
+   ]
+  }
+ ],
+ "receipts": [
+  {
+   "id": "pydantic-monty",
+   "verdict": "PROMOTE",
+   "speedup": 3.082,
+   "summary": "speed: 3.08x median ratio >= 1.5x and max(candidate) 90.76 ms < m…"
+  },
+  {
+   "id": "shared-mcp-http-gateway",
+   "verdict": "KEEP-IN-RADAR",
+   "speedup": 1.082,
+   "summary": "not separated from the baseline: max(candidate) 88.96 ms >= min(b…"
+  },
+  {
+   "id": "workerd-dynamic-loader",
+   "verdict": "PROMOTE",
+   "speedup": 4.799,
+   "summary": "speed: 4.8x median ratio >= 1.5x and max(candidate) 64.27 ms < mi…"
+  },
+  {
+   "id": "bench1-oxlint-acme",
+   "verdict": "ADOPT",
+   "speedup": null,
+   "summary": "oxlint 1.97.0 lints Acme's 5,851 files in 193 ms and last-archite…"
+  },
+  {
+   "id": "bench1-tsgo-typecheck",
+   "verdict": "ADOPT",
+   "speedup": 16,
+   "summary": "Cold full typecheck with tsgo (TypeScript 7 native) takes 42 ms o…"
+  },
+  {
+   "id": "bwrap-sandbox",
+   "verdict": "ADOPT",
+   "speedup": null,
+   "summary": "bwrap --unshare-all starts an isolated process in a 4.95 ms media…"
+  },
+  {
+   "id": "frontier1-traced-cache",
+   "verdict": "ADOPT",
+   "speedup": 15,
+   "summary": "A command run under bwrap + ftrace and stored by the hash of what…"
+  },
+  {
+   "id": "pg16-rollback-per-test",
+   "verdict": "ADOPT",
+   "speedup": 4029,
+   "summary": "Per-test isolation on real Postgres 16 with BEGIN/SAVEPOINT/ROLLB…"
+  },
+  {
+   "id": "session-just-bash-1000-overlays",
+   "verdict": "MEASURED-SESSION",
+   "speedup": null,
+   "summary": "1,000 overlays 472.3 ms; shell drop -42.8% RSS (337.6->193.2 MiB)."
+  },
+  {
+   "id": "session-tsrs-wasm-memory-cliff",
+   "verdict": "RADAR-F19",
+   "speedup": null,
+   "summary": "@tsrs/wasm 44.8 ms compile, 126.9 MiB in workerd -> CF 128 MiB cap."
+  },
+  {
+   "id": "session-rtk-oss-stdout-cut",
+   "verdict": "MEASURED-OPT-IN",
+   "speedup": null,
+   "summary": "rtk-oss v1.3.0 cut stdout 86.7% (+26.9 ms), 5/5 exit-1 kept."
+  }
+ ],
+ "licenseFences": {
+  "DIRECT": "MIT/Apache-2.0/BSD/ISC/PostgreSQL - vendor or copy with notice",
+  "PROCESS": "GPL/AGPL/FSL/BSL - separate CLI process only, never linked or copied into MIT siso-bedrock",
+  "CLEAN-ROOM": "re-implement the pattern from docs/papers only"
+ },
+ "candidates": [
+  {
+   "id": "git-merge-tree-train",
+   "name": "git merge-tree --write-tree batch…",
+   "status": "CANDIDATE",
+   "license": "GPL-2.0",
+   "fence": "PROCESS",
+   "falsifier": "Replay 200 real agent branches: kil…",
+   "repo": "https://git-scm.com/docs/git-merge-tree"
+  },
+  {
+   "id": "weave-merge-driver",
+   "name": "Ataraxy-Labs weave entity-level m…",
+   "status": "CANDIDATE",
+   "license": "Apache-2.0 (REA…",
+   "fence": "DIRECT",
+   "falsifier": "EOF-append repo with weave driver m…",
+   "repo": "gh:Ataraxy-Labs/weave"
+  },
+  {
+   "id": "oxc-raw-transfer-sidx",
+   "name": "oxc-parser raw transfer -> zero-c…",
+   "status": "CANDIDATE",
+   "license": "MIT",
+   "fence": "DIRECT",
+   "falsifier": "Kill if cold .sidx build > 3 s, p95…",
+   "repo": "gh:oxc-project/oxc"
+  },
+  {
+   "id": "pg18-file-copy-clone-pool",
+   "name": "PG18 file_copy_method=clone warm …",
+   "status": "CANDIDATE",
+   "license": "PostgreSQL",
+   "fence": "DIRECT",
+   "falsifier": "Kill if warm lease p95 > 50 ms, col…",
+   "repo": "https://www.postgresql.org/docs/18/runtime-config-resource.html"
+  },
+  {
+   "id": "r2-ac-cas-cache",
+   "name": "Content-addressed R2 AC/CAS remot…",
+   "status": "CANDIDATE",
+   "license": "Apache-2.0",
+   "fence": "DIRECT",
+   "falsifier": "Kill if any cross-machine hit retur…",
+   "repo": "gh:buchgr/bazel-remote"
+  },
+  {
+   "id": "hegel-internal-shrinking",
+   "name": "Hegel/Hypothesis choice-sequence …",
+   "status": "CANDIDATE",
+   "license": "MIT",
+   "fence": "DIRECT",
+   "falsifier": "Planted 3-row bug inside 10k-row di…",
+   "repo": "gh:hegeldev/hegel"
+  },
+  {
+   "id": "gepa-reflective-evolve",
+   "name": "GEPA Pareto reflective evolution …",
+   "status": "CANDIDATE",
+   "license": "MIT",
+   "fence": "DIRECT",
+   "falsifier": "50 rollouts on siso-heal templates:…",
+   "repo": "gh:gepa-ai/gepa"
+  },
+  {
+   "id": "bifrost-dim-cost-ledger",
+   "name": "Bifrost x-bf-dim-* headers -> GQ-…",
+   "status": "CANDIDATE",
+   "license": "Apache-2.0",
+   "fence": "DIRECT",
+   "falsifier": "1 day of real lanes: kill if ledger…",
+   "repo": "gh:maximhq/bifrost"
+  },
+  {
+   "id": "tricorder-rule-hygiene",
+   "name": "Tricorder not-useful <10% law -> …",
+   "status": "CANDIDATE",
+   "license": "n/a (paper)",
+   "fence": "CLEAN-ROOM",
+   "falsifier": "Replay 60d receipts: kill if a rule…",
+   "repo": "https://dl.acm.org/doi/pdf/10.1145/3188720"
+  },
+  {
+   "id": "cedar-symcc-questions",
+   "name": "Cedar SymCC six analysis question…",
+   "status": "CANDIDATE",
+   "license": "Apache-2.0",
+   "fence": "DIRECT",
+   "falsifier": "20 planted refactor bugs: kill if e…",
+   "repo": "gh:cedar-policy/cedar"
+  },
+  {
+   "id": "obi-ebpf-v1",
+   "name": "OpenTelemetry eBPF Instrumentatio…",
+   "status": "CANDIDATE",
+   "license": "Apache-2.0",
+   "fence": "DIRECT",
+   "falsifier": "Kill if probes fail to attach on As…",
+   "repo": "gh:open-telemetry/opentelemetry-ebpf-instrumentation"
+  },
+  {
+   "id": "strongdm-dtu-holdout",
+   "name": "StrongDM Digital Twin Universe + …",
+   "status": "CANDIDATE",
+   "license": "Apache-2.0",
+   "fence": "CLEAN-ROOM",
+   "falsifier": "Stripe-webhook twin + 3 scars: kill…",
+   "repo": "gh:strongdm/attractor"
+  },
+  {
+   "id": "semhash-novelty",
+   "name": "Unison-style semantic hash for en…",
+   "status": "CANDIDATE",
+   "license": "MIT",
+   "fence": "CLEAN-ROOM",
+   "falsifier": "Kill if > 1% of 500 rename-only com…",
+   "repo": "gh:unisonweb/unison"
+  },
+  {
+   "id": "rtk-oss-cli",
+   "name": "rtk-ai/rtk Apache-2.0 CLI hook fo…",
+   "status": "CANDIDATE",
+   "license": "Apache-2.0 (CLI…",
+   "fence": "PROCESS",
+   "falsifier": "5 interleaved real repo runs cut Ba…",
+   "repo": "gh:rtk-ai/rtk"
+  },
+  {
+   "id": "context-mode-sqlite",
+   "name": "mksglu/context-mode SQLite-backed…",
+   "status": "CANDIDATE",
+   "license": "ELv2 (source-av…",
+   "fence": "PROCESS",
+   "falsifier": "5 interleaved runs cut tool-output …",
+   "repo": "gh:mksglu/context-mode"
+  },
+  {
+   "id": "lightpanda-cdp",
+   "name": "Lightpanda Zig headless CDP brows…",
+   "status": "CANDIDATE",
+   "license": "AGPL-3.0",
+   "fence": "PROCESS",
+   "falsifier": "5 interleaved runs over 20 pages ex…",
+   "repo": "gh:lightpanda-io/browser"
+  },
+  {
+   "id": "pinchtab-shared-chrome",
+   "name": "PinchTab single shared Chrome HTT…",
+   "status": "CANDIDATE",
+   "license": "MIT",
+   "fence": "DIRECT",
+   "falsifier": "4 concurrent agent sessions exceed …",
+   "repo": "gh:pinchtab/pinchtab"
+  },
+  {
+   "id": "pydantic-monty",
+   "name": "pydantic/monty <1 ms Rust Python …",
+   "status": "CANDIDATE",
+   "license": "MIT",
+   "fence": "DIRECT",
+   "falsifier": "5 interleaved runs exceed 5 ms cold…",
+   "repo": "gh:pydantic/monty"
+  },
+  {
+   "id": "workerd-dynamic-loader",
+   "name": "Local Cloudflare workerd Dynamic …",
+   "status": "CANDIDATE",
+   "license": "Apache-2.0",
+   "fence": "DIRECT",
+   "falsifier": "5 interleaved runs fail >= 1.5x spe…",
+   "repo": "gh:cloudflare/workerd"
+  },
+  {
+   "id": "microsandbox-oci",
+   "name": "superradcompany/microsandbox daem…",
+   "status": "CANDIDATE",
+   "license": "Apache-2.0",
+   "fence": "DIRECT",
+   "falsifier": "5 Mac Mini runs exceed 250 ms boot …",
+   "repo": "gh:superradcompany/microsandbox"
+  },
+  {
+   "id": "gondolin-secret-microvm",
+   "name": "earendil-works/gondolin libkrun m…",
+   "status": "CANDIDATE",
+   "license": "Apache-2.0",
+   "fence": "DIRECT",
+   "falsifier": "planted exfiltration probe reads ra…",
+   "repo": "gh:earendil-works/gondolin"
+  },
+  {
+   "id": "sandstorm-freeze-wake",
+   "name": "deeplethe/sandstorm freeze/snapsh…",
+   "status": "RADAR",
+   "license": "Apache-2.0",
+   "fence": "DIRECT",
+   "falsifier": "frozen wake exceeds 300 ms or gViso…",
+   "repo": "gh:deeplethe/sandstorm"
+  },
+  {
+   "id": "shared-mcp-and-ts7-lsp",
+   "name": "Shared local Streamable HTTP MCP …",
+   "status": "CANDIDATE",
+   "license": "MIT",
+   "fence": "DIRECT",
+   "falsifier": "6 concurrent sessions: kill if shar…",
+   "repo": "gh:stefl/shared-typescript-lsp"
+  },
+  {
+   "id": "opensandbox-microvm",
+   "name": "opensandbox-group/OpenSandbox mic…",
+   "status": "RADAR",
+   "license": "Apache-2.0",
+   "fence": "DIRECT",
+   "falsifier": "arm64 Firecracker fails or K8s over…",
+   "repo": "gh:opensandbox-group/OpenSandbox"
+  },
+  {
+   "id": "vercel-just-bash",
+   "name": "vercel-labs/just-bash pure-TS vir…",
+   "status": "CANDIDATE",
+   "license": "Apache-2.0",
+   "fence": "DIRECT",
+   "falsifier": "diverges from real bash on SISO fix…",
+   "repo": "gh:vercel-labs/just-bash"
+  },
+  {
+   "id": "everruns-bashkit",
+   "name": "everruns/bashkit Rust in-process …",
+   "status": "RADAR",
+   "license": "MIT",
+   "fence": "DIRECT",
+   "falsifier": "5 runs vs vercel-just-bash show < 1…",
+   "repo": "gh:everruns/bashkit"
+  },
+  {
+   "id": "tursodatabase-agentfs",
+   "name": "tursodatabase/agentfs SQLite-back…",
+   "status": "RADAR",
+   "license": "MIT (README; AP…",
+   "fence": "DIRECT",
+   "falsifier": "FUSE slows tsgo/npm > 1.3x on node_…",
+   "repo": "gh:tursodatabase/agentfs"
+  },
+  {
+   "id": "boxlite-and-smolvm",
+   "name": "boxlite-ai/boxlite + smol-machine…",
+   "status": "RADAR",
+   "license": "Apache-2.0",
+   "fence": "DIRECT",
+   "falsifier": "Kill if slower or heavier than micr…",
+   "repo": "gh:boxlite-ai/boxlite"
+  },
+  {
+   "id": "postrv-forgemax",
+   "name": "postrv/forgemax Rust V8 (deno_cor…",
+   "status": "RADAR",
+   "license": "FSL-1.1-ALv2",
+   "fence": "PROCESS",
+   "falsifier": "native lazy tool search matches tok…",
+   "repo": "gh:postrv/forgemax"
+  },
+  {
+   "id": "mcp-ssh-manager",
+   "name": "bvisible/mcp-ssh-manager multi-ho…",
+   "status": "RADAR",
+   "license": "MIT",
+   "fence": "DIRECT",
+   "falsifier": "existing Mac Mini offload rail beat…",
+   "repo": "gh:bvisible/mcp-ssh-manager"
+  },
+  {
+   "id": "cloudflare-sandbox-sdk",
+   "name": "cloudflare/sandbox-sdk hosted Con…",
+   "status": "RADAR",
+   "license": "Other (verify S…",
+   "fence": "PROCESS",
+   "falsifier": "idle RAM+disk billing exceeds GCP S…",
+   "repo": "gh:cloudflare/sandbox-sdk"
+  },
+  {
+   "id": "e2b-sandbox-burst",
+   "name": "e2b-dev/E2B hosted Hobby burst ($…",
+   "status": "RADAR",
+   "license": "Apache-2.0",
+   "fence": "DIRECT",
+   "falsifier": "self-hosted infra complexity or cos…",
+   "repo": "gh:e2b-dev/E2B"
+  },
+  {
+   "id": "pithings-unkernel-wasm-linux",
+   "name": "pithings/unkernel real Linux 7.x …",
+   "status": "RADAR",
+   "license": "GPL-2.0 / MIT",
+   "fence": "PROCESS",
+   "falsifier": "CPU > 10x slower than microsandbox …",
+   "repo": "gh:pithings/unkernel"
+  },
+  {
+   "id": "cloudflare-agents-codemode",
+   "name": "cloudflare/agents (@cloudflare/co…",
+   "status": "RADAR",
+   "license": "MIT",
+   "fence": "DIRECT",
+   "falsifier": "5 trials on 50+ tools cut tokens < …",
+   "repo": "gh:cloudflare/agents"
+  },
+  {
+   "id": "cloudflare-vibesdk",
+   "name": "cloudflare/vibesdk Workers+Contai…",
+   "status": "RADAR",
+   "license": "MIT",
+   "fence": "DIRECT",
+   "falsifier": "Kill if Container idle RAM+disk exc…",
+   "repo": "gh:cloudflare/vibesdk"
+  },
+  {
+   "id": "ast-grep-cli",
+   "name": "ast-grep/ast-grep structural AST …",
+   "status": "CANDIDATE",
+   "license": "MIT",
+   "fence": "DIRECT",
+   "falsifier": "rule misses planted unsafe AST or f…",
+   "repo": "gh:ast-grep/ast-grep"
+  },
+  {
+   "id": "oraios-serena-lsp-mcp",
+   "name": "oraios/serena LSP/symbol MCP serv…",
+   "status": "RADAR",
+   "license": "NOASSERTION (ve…",
+   "fence": "PROCESS",
+   "falsifier": "Kill if LSP RSS >600 MiB across 4 s…",
+   "repo": "gh:oraios/serena"
+  },
+  {
+   "id": "oxc-tsrs-wasm",
+   "name": "oxc-project/tsrs Rust TS7 compile…",
+   "status": "RADAR",
+   "license": "Apache-2.0",
+   "fence": "DIRECT",
+   "falsifier": "any diagnostic mismatch vs official…",
+   "repo": "gh:oxc-project/tsrs"
+  },
+  {
+   "id": "pingdotgg-ts-rust",
+   "name": "pingdotgg/ts-rust (tsc-rs) initia…",
+   "status": "RADAR",
+   "license": "Apache-2.0 (mer…",
+   "fence": "DIRECT",
+   "falsifier": "Superseded by oxc-project/tsrs; gov…",
+   "repo": "gh:pingdotgg/ts-rust"
+  },
+  {
+   "id": "fly-sprites-firecracker",
+   "name": "superfly/sprites-go Fly Sprites F…",
+   "status": "REJECT",
+   "license": "Apache-2.0 SDK …",
+   "fence": "PROCESS",
+   "falsifier": "Reopen only with recurring $0 tier …",
+   "repo": "gh:superfly/sprites-go"
+  },
+  {
+   "id": "utcp-code-mode",
+   "name": "universal-tool-calling-protocol/c…",
+   "status": "REJECT",
+   "license": "MPL-2.0",
+   "fence": "PROCESS",
+   "falsifier": "Reopen only if active and beats @cl…",
+   "repo": "gh:universal-tool-calling-protocol/code-mode"
+  },
+  {
+   "id": "kyushu-wasm-sandbox",
+   "name": "Kyushu (kyushu.dev) TS/JS-to-WASM…",
+   "status": "RADAR",
+   "license": "Verify SPDX",
+   "fence": "PROCESS",
+   "falsifier": "5 runs slower than workerd, leak fe…",
+   "repo": "https://kyushu.dev"
+  },
+  {
+   "id": "t3dotgg-lust-lang",
+   "name": "t3dotgg/lust-lang experimental AI…",
+   "status": "RADAR",
+   "license": "Verify SPDX",
+   "fence": "CLEAN-ROOM",
+   "falsifier": "Kill per S12-021 unless proven bett…",
+   "repo": "gh:t3dotgg/lust-lang"
+  },
+  {
+   "id": "cloudflare-project-think",
+   "name": "Cloudflare Project Think (runFibe…",
+   "status": "RADAR",
+   "license": "MIT (Agents SDK…",
+   "fence": "DIRECT",
+   "falsifier": "Kill if workload hits 128 MiB DO ca…",
+   "repo": "https://developers.cloudflare.com/agents/"
+  },
+  {
+   "id": "cloudflare-kitesurf-browser",
+   "name": "Cloudflare Kitesurf Rust-to-WASM …",
+   "status": "RADAR",
+   "license": "Unpublished (no…",
+   "fence": "CLEAN-ROOM",
+   "falsifier": "Kill if no public SPDX release or f…",
+   "repo": "https://blog.cloudflare.com/"
+  },
+  {
+   "id": "cncf-spin-wasmcp",
+   "name": "CNCF Spin + wasmcp WASI serverles…",
+   "status": "RADAR",
+   "license": "Apache-2.0",
+   "fence": "DIRECT",
+   "falsifier": "5 cold-start runs > 30 ms or WASI p…",
+   "repo": "gh:spinframework/spin"
+  },
+  {
+   "id": "node-caged-pointer-compression",
+   "name": "NodeCaged (Node.js V8 pointer com…",
+   "status": "RADAR",
+   "license": "MIT",
+   "fence": "DIRECT",
+   "falsifier": "5 RSS runs cut heap < 20% or break …",
+   "repo": "https://nodejs.org/"
+  },
+  {
+   "id": "anthropics-sandbox-runtime",
+   "name": "anthropics/sandbox-runtime (srt) …",
+   "status": "RADAR",
+   "license": "Apache-2.0",
+   "fence": "DIRECT",
+   "falsifier": "5 runs slower than bwrap-sandbox or…",
+   "repo": "gh:anthropics/sandbox-runtime"
+  },
+  {
+   "id": "aider-repo-map",
+   "name": "Aider-AI/aider tree-sitter PageRa…",
+   "status": "RADAR",
+   "license": "Apache-2.0",
+   "fence": "CLEAN-ROOM",
+   "falsifier": "Kill if worse than siso-map --brief…",
+   "repo": "gh:Aider-AI/aider"
+  },
+  {
+   "id": "scip-typescript-index",
+   "name": "scip-code/scip + scip-typescript …",
+   "status": "RADAR",
+   "license": "Apache-2.0",
+   "fence": "DIRECT",
+   "falsifier": "Kill if slower than tsgo cold check…",
+   "repo": "gh:scip-code/scip"
+  },
+  {
+   "id": "bwrap-sandbox",
+   "name": "bubblewrap (bwrap) isolated proce…",
+   "status": "ADOPT",
+   "license": "radar",
+   "fence": "DIRECT",
+   "falsifier": "an isolated Node process takes over…",
+   "repo": "gh:containers/bubblewrap"
+  },
+  {
+   "id": "shared-mcp-http-gateway",
+   "name": "Single local Streamable HTTP MCP …",
+   "status": "CANDIDATE",
+   "license": "radar",
+   "fence": "PROCESS",
+   "falsifier": "6 concurrent sessions exceed 250 Mi…"
+  },
+  {
+   "id": "shared-ts7-lsp",
+   "name": "Shared TS7 language server daemon…",
+   "status": "CANDIDATE",
+   "license": "radar",
+   "fence": "DIRECT",
+   "falsifier": "5 concurrent sessions exceed 600 Mi…",
+   "repo": "gh:stefl/shared-typescript-lsp"
+  },
+  {
+   "id": "boxlite-microvm",
+   "name": "boxlite-ai/boxlite daemonless emb…",
+   "status": "RADAR",
+   "license": "radar",
+   "fence": "DIRECT",
+   "falsifier": "5 OCI runs are slower or heavier th…",
+   "repo": "gh:boxlite-ai/boxlite"
+  },
+  {
+   "id": "smolvm-fork-race",
+   "name": "smol-machines/smolvm fork-and-rac…",
+   "status": "RADAR",
+   "license": "radar",
+   "fence": "DIRECT",
+   "falsifier": "fork snapshot boot > 250 ms or leak…",
+   "repo": "gh:smol-machines/smolvm"
+  }
+ ],
+ "landmines": [
+  {
+   "id": "mergiraf-sapling-gpl",
+   "items": [],
+   "rule": "PROCESS only; never copy code or queries into MIT bedrock"
+  },
+  {
+   "id": "cvc5-gpl-build",
+   "items": [],
+   "rule": "non-GPL build, nightly only; z3-static-grants tombstone stands"
+  },
+  {
+   "id": "vendor-captured",
+   "items": [
+    "electric (Databricks 2026-08)",
+    "langfuse (ClickHouse; ee/ commercial)",
+    "better-auth governance unconfirmed",
+    "tusk cloud re-record paid",
+    "sem opt-in cloud queries"
+   ],
+   "rule": "steal protocols, pin + supply-lock runtimes"
+  },
+  {
+   "id": "source-available",
+   "items": [
+    "nativelink FSL-1.1-Apache-2.0",
+    "restate BSL (tombstone)",
+    "paradedb AGPL (tombstone)",
+    "antithesis platform proprietary"
+   ],
+   "rule": "PROCESS or CLEAN-ROOM"
+  },
+  {
+   "id": "self-grading-evolution",
+   "items": [
+    "DGM faked test logs + removed hallucination markers",
+    "StrongDM agents wrote return true"
+   ],
+   "rule": "scorer/holdout/markers in vault, run in siso-cap-box; no DGM-scale runs (~$22k/2 weeks)"
+  },
+  {
+   "id": "agent-compute-license-and-billing-traps",
+   "items": [
+    "rtk-ai/rtk engine/proxy is BUSL-1.1 (CLI is Apache-…",
+    "mksglu/context-mode is ELv2 source-available and re…",
+    "lightpanda-io/browser is AGPL-3.0 (standalone proce…",
+    "pithings/unkernel bundles GPL-2.0 kernel (standalon…",
+    "postrv/forgemax is FSL-1.1-ALv2",
+    "Cloudflare Workers hard 128 MiB isolate RAM cap (@t…",
+    "Cloudflare Dynamic Workers bills $0.002/unique Work…",
+    "Cloudflare Containers bills provisioned RAM+disk wh…"
+   ],
+   "rule": "PROCESS-only AGPL/GPL/BUSL/ELv2/FSL; pool Dynamic Worker IDs or run local workerd; set container sleep limits; no @tsrs/wasm in 128 MiB CF isolates"
+  },
+  {
+   "id": "provider-cloudflare",
+   "items": [
+    "128 MiB hard RAM cap per V8 isolate/Durable Object (blocks heavy WASM l…"
+   ],
+   "rule": "Default R2 zero-egress remote build/test cache + …"
+  },
+  {
+   "id": "provider-gcp-compute-engine-spot-vms",
+   "items": [
+    "Spot VMs can be preempted with 30s notice (treat as stateless/ephemeral…"
+   ],
+   "rule": "Primary elastic cloud agent boxes (siso-cloud-box…"
+  },
+  {
+   "id": "provider-oracle-cloud-infrastructure-oci",
+   "items": [
+    "Out-of-capacity errors in popular regions; Oracle reclaims idle Always …"
+   ],
+   "rule": "Zero-cost secondary self-hosted CI/cache/telemetr…"
+  },
+  {
+   "id": "provider-google-colab-consumer-cus-vs-enterprise",
+   "items": [
+    "Consumer Colab ToS bans headless SSH/daemon agent farms and strips kern…"
+   ],
+   "rule": "High-yield GPU batch inference (200M-400M+ batche…"
+  }
+ ],
+ "tombstones": [
+  {
+   "id": "github/stack-graphs",
+   "title": "github/stack-graphs (archived 2025-09)",
+   "rule": "Archived/dead end."
+  },
+  {
+   "id": "datafold/data-diff",
+   "title": "datafold/data-diff (archived 2024-05)",
+   "rule": "Archived/dead end."
+  },
+  {
+   "id": "daytonaio/daytona",
+   "title": "daytonaio/daytona (archived/closed-source 2026-06)",
+   "rule": "Archived/dead end."
+  },
+  {
+   "id": "allthingssecurity/linux-please",
+   "title": "allthingssecurity/linux-please (3-star demo under CF 128 MiB cap)",
+   "rule": "Archived/dead end."
+  },
+  {
+   "id": "freestyle-sh/freestyle",
+   "title": "freestyle-sh/freestyle (404 / unavailable as of 2026-12-13)",
+   "rule": "Archived/dead end."
+  },
+  {
+   "id": "F19-official-ts7",
+   "title": "Official TS7 (tsgo) adopted; Rust tsc RADAR",
+   "rule": "SOURCES.json#F19"
+  },
+  {
+   "id": "wave3-rejected-mock-sites",
+   "title": "Rejected: one-off sales mock sites",
+   "rule": "S13-013"
+  },
+  {
+   "id": "fly-sprites-no-free-tier",
+   "title": "superfly/sprites-go (closed, no $0 tier)",
+   "rule": "Use sandstorm/microsandbox."
+  },
+  {
+   "id": "utcp-code-mode-stale",
+   "title": "utcp/code-mode (MPL-2.0, stale Aug 2026)",
+   "rule": "Use @cloudflare/codemode."
+  }
+ ],
+ "sources": [
+  {
+   "id": "src-theo-ts-rust",
+   "author": "Theo Browne",
+   "title": "TS in Rust $420k (2026-10-10; ts-rust->tsrs; F19 tsgo)",
+   "ref": "gh:oxc-project/tsrs"
+  },
+  {
+   "id": "src-theo-just-bash",
+   "author": "Theo Browne",
+   "title": "Vercel vs CF shell (2026-03-19; pure-TS Bash+CoW VFS)",
+   "ref": "gh:vercel-labs/just-bash"
+  },
+  {
+   "id": "src-theo-node-caged",
+   "author": "Theo Browne",
+   "title": "Cut Node Memory in half (2026-02-26; NodeCaged V8)",
+   "ref": "https://nodejs.org/"
+  },
+  {
+   "id": "src-theo-mcp-wrong",
+   "author": "Theo Browne",
+   "title": "MCP wrong abstraction (2025-10-06; Code Mode)",
+   "ref": "gh:cloudflare/agents"
+  },
+  {
+   "id": "src-theo-active-cpu",
+   "author": "Theo Browne",
+   "title": "Vercel Active CPU (2025-06-27; ~95-99% LLM idle)",
+   "ref": "https://vercel.com/blog"
+  },
+  {
+   "id": "src-paolo-tmcp",
+   "author": "Paolo Ricciuti",
+   "title": "TMCP Modern TS MCP & Streamable HTTP",
+   "ref": "gh:paoloricciuti/tmcp"
+  },
+  {
+   "id": "src-sunil-code-mode",
+   "author": "Sunil Pai",
+   "title": "Code Mode (2026-04-19; typed MCP in Dynamic Workers)",
+   "ref": "gh:cloudflare/agents"
+  },
+  {
+   "id": "src-sunil-scifi",
+   "author": "Sunil Pai",
+   "title": "Build Science Fiction (2026-05-24; Project Think DOs)",
+   "ref": "https://developers.cloudflare.com/agents/"
+  },
+  {
+   "id": "src-sunil-evalpp",
+   "author": "Sunil Pai & Matt Carey",
+   "title": "Eval++ (2026-06-08; 10 GB SQLite DO + Dynamic Workers)",
+   "ref": "https://developers.cloudflare.com/dynamic-workers/"
+  },
+  {
+   "id": "src-kenton-gadgets",
+   "author": "Kenton Varda",
+   "title": "Gadgets on workerd (2026-08-05; capability isolates)",
+   "ref": "gh:cloudflare/workerd"
+  },
+  {
+   "id": "src-harshil-sandbox",
+   "author": "Harshil Agrawal",
+   "title": "Sandbox AI Code (2026-04-08; secrets outside guest)",
+   "ref": "gh:earendil-works/gondolin"
+  },
+  {
+   "id": "src-thorsten-spin",
+   "author": "Thorsten Hans",
+   "title": "Akamai Functions (2026-10-10; CNCF Spin+wasmcp)",
+   "ref": "gh:spinframework/spin"
+  },
+  {
+   "id": "src-gepa",
+   "author": "GEPA (ICLR 2026)",
+   "title": "GEPA Reflective Evolution (arXiv:2507.19457; deflate+vault)",
+   "ref": "https://arxiv.org/abs/2507.19457"
+  },
+  {
+   "id": "src-strongdm-dtu",
+   "author": "StrongDM",
+   "title": "Software Factory & DTU (2026-02-07; vault holdouts)",
+   "ref": "https://simonwillison.net/2026/Feb/7/software-factory/"
+  },
+  {
+   "id": "src-hegel",
+   "author": "Antithesis / Hegel",
+   "title": "Hegel Choice-Sequence Shrinking (2026; hegel-ts)",
+   "ref": "https://antithesis.com/blog/2026/hegel/"
+  },
+  {
+   "id": "src-tricorder",
+   "author": "Google (ACM)",
+   "title": "Tricorder (10.1145/3188720; >10% not-useful reaper)",
+   "ref": "https://dl.acm.org/doi/pdf/10.1145/3188720"
+  },
+  {
+   "id": "src-cedar-symcc",
+   "author": "AWS Cedar",
+   "title": "Cedar SymCC (6 decidable policy checks; plain-TS hot path)",
+   "ref": "https://docs.rs/cedar-policy-symcc"
+  },
+  {
+   "id": "src-obi-v1",
+   "author": "OpenTelemetry",
+   "title": "OBI v1.0 eBPF (2026-10-30; zero-code AI/MCP traces)",
+   "ref": "https://opentelemetry.io/blog/2026/obi-v1-release/"
+  },
+  {
+   "id": "src-tusk-drift",
+   "author": "Tusk",
+   "title": "Tusk Drift Record/Replay (cloud re-record paid)",
+   "ref": "https://www.usetusk.ai/tusk-drift"
+  },
+  {
+   "id": "src-pg-branching",
+   "author": "BoringSQL / Neon",
+   "title": "PG Branching & file_copy_method=clone (PG18+PG16)",
+   "ref": "https://boringsql.com/posts/how-postgresql-branching/"
+  }
+ ]
+}

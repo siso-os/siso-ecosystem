@@ -1,0 +1,20 @@
+id: v2-role-list
+snapshots:
+  "['admin', 'staff'].includes(u.role);":
+    labels:
+    - source: "['admin', 'staff'].includes(u.role)"
+      style: primary
+      start: 0
+      end: 35
+    - source: "'admin'"
+      style: secondary
+      start: 1
+      end: 8
+    - source: "['admin', 'staff']"
+      style: secondary
+      start: 0
+      end: 18
+    - source: "['admin', 'staff']"
+      style: secondary
+      start: 0
+      end: 18

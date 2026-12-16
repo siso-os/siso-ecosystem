@@ -1,0 +1,30 @@
+{
+  "schema": "siso.feature-receipt/2",
+  "feature": "deploy.mediamtx-double",
+  "verifier": "node --test packages/deploy/mediamtx-double.test.ts packages/deploy/mediamtx-loopback.test.ts",
+  "runs": [
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 17
+    },
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 17
+    }
+  ],
+  "inputs": {
+    "files": 4,
+    "sha256": "51cb17f0a60475b82906744c5b3910cc788c303e94c72c444a7341983b432cc0"
+  },
+  "planted": {
+    "mutants": [
+      "M-U07"
+    ],
+    "killed": [
+      "M-U07"
+    ]
+  },
+  "ms": 3794
+}

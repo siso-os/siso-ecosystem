@@ -1,0 +1,8 @@
+id: v2-insecure-random-token
+language: typescript
+severity: error
+message: Math.random().toString() makes a guessable token.
+note: "Fix (mechanical): crypto.randomUUID() (or randomBytes(n).toString('hex'))."
+rule:
+  pattern: Math.random().toString($$$A)
+fix: "crypto.randomUUID()"

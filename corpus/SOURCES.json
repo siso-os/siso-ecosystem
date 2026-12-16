@@ -1,0 +1,910 @@
+{
+  "schema": "siso-sources/1",
+  "generated": "2026-12-12",
+  "reviewBy": "2027-03-09",
+  "bottlenecks": [
+    {
+      "id": "B01",
+      "name": "Typecheck and lint wall time",
+      "floor": "<500 ms",
+      "v2": "tsc + ESLint 30-90 s"
+    },
+    {
+      "id": "B02",
+      "name": "Monorepo build and PR CI floor",
+      "floor": "<30 s",
+      "v2": "31-244 min merge-to-green"
+    },
+    {
+      "id": "B03",
+      "name": "Postgres integration test setup",
+      "floor": "<100 ms",
+      "v2": "10-60 s PG init/restore"
+    },
+    {
+      "id": "B04",
+      "name": "Browser verification token burn",
+      "floor": "<1k tokens/page",
+      "v2": "15,000+ tokens per DOM dump"
+    },
+    {
+      "id": "B05",
+      "name": "Test quality and fake-green slop",
+      "floor": ">=95% real kill rate",
+      "v2": "56-68% kills; typecheck 0/18"
+    },
+    {
+      "id": "B06",
+      "name": "Streaming reliability and flake",
+      "floor": "0 sleeps, <5 s sim",
+      "v2": "96 sleeps/retries, 400+ ambient Date.now()"
+    },
+    {
+      "id": "B07",
+      "name": "Auth, permission and money leaks",
+      "floor": "0 role-name checks, 0 float money",
+      "v2": "scattered roles.includes, 1-cent drift"
+    },
+    {
+      "id": "B08",
+      "name": "Agent context and log waste",
+      "floor": "<5 KB root context",
+      "v2": "135 KB AGENTS.md, 3.2 GB notes"
+    },
+    {
+      "id": "B09",
+      "name": "Documentation drift",
+      "floor": "0 hand-edited arch docs",
+      "v2": "667 Markdown files rotting"
+    },
+    {
+      "id": "B10",
+      "name": "Release and rollback risk",
+      "floor": "<45 s rollback, small batches",
+      "v2": "500-PR batch, 38 migrations unrehearsed"
+    }
+  ],
+  "labs": [
+    {
+      "id": "spacex-xai",
+      "name": "SpaceX / xAI",
+      "url": "https://x.ai/news"
+    },
+    {
+      "id": "anthropic",
+      "name": "Anthropic",
+      "url": "https://www.anthropic.com/engineering"
+    },
+    {
+      "id": "openai",
+      "name": "OpenAI",
+      "url": "https://openai.com/news/"
+    },
+    {
+      "id": "deepmind",
+      "name": "Google DeepMind",
+      "url": "https://deepmind.google/research/publications/"
+    },
+    {
+      "id": "meta",
+      "name": "Meta",
+      "url": "https://engineering.fb.com/"
+    },
+    {
+      "id": "aws",
+      "name": "AWS",
+      "url": "https://www.amazon.science/"
+    },
+    {
+      "id": "tigerbeetle",
+      "name": "TigerBeetle",
+      "url": "https://tigerbeetle.com/blog/"
+    },
+    {
+      "id": "vercel",
+      "name": "Vercel",
+      "url": "https://vercel.com/blog"
+    },
+    {
+      "id": "stripe",
+      "name": "Stripe",
+      "url": "https://stripe.com/blog/engineering"
+    },
+    {
+      "id": "ramp",
+      "name": "Ramp",
+      "url": "https://engineering.ramp.com/"
+    },
+    {
+      "id": "cursor",
+      "name": "Cursor",
+      "url": "https://cursor.com/blog"
+    }
+  ],
+  "sources": [
+    {
+      "id": "S01",
+      "title": "Meta ACH: Mutation-Guided LLM-based Test Generation at Meta",
+      "kind": "paper",
+      "ref": "https://arxiv.org/abs/2501.12862",
+      "bottlenecks": [
+        "B05"
+      ],
+      "claim": "risk-guided mutants from plain-English risks; equivalence filter 0.95 precision / 0.96 recall after comment stripping; 73% test acceptance",
+      "evidence": "claimed",
+      "status": "candidate",
+      "distilledIn": "internal notes (not vendored): 02-frontier-breakthroughs-whitepapers.md"
+    },
+    {
+      "id": "S02",
+      "title": "vercel-labs/agent-browser",
+      "kind": "repo",
+      "ref": "https://github.com/vercel-labs/agent-browser",
+      "bottlenecks": [
+        "B04"
+      ],
+      "claim": "compact @e refs instead of DOM dumps; 93% fewer browser tokens",
+      "evidence": "claimed",
+      "status": "candidate",
+      "distilledIn": "internal notes (not vendored): 02-frontier-breakthroughs-whitepapers.md"
+    },
+    {
+      "id": "S03",
+      "title": "ChromeDevTools/chrome-devtools-mcp",
+      "kind": "repo",
+      "ref": "https://github.com/ChromeDevTools/chrome-devtools-mcp",
+      "bottlenecks": [
+        "B04"
+      ],
+      "claim": "CDP bridge for console, network, layout shift and Lighthouse checks",
+      "evidence": "claimed",
+      "status": "candidate",
+      "distilledIn": "internal notes (not vendored): 02-frontier-breakthroughs-whitepapers.md"
+    },
+    {
+      "id": "S04",
+      "title": "browserbase/stagehand (enableCaching)",
+      "kind": "repo",
+      "ref": "https://github.com/browserbase/stagehand",
+      "bottlenecks": [
+        "B04"
+      ],
+      "claim": "resolve UI intent once, replay cached at $0 tokens",
+      "evidence": "claimed",
+      "status": "candidate",
+      "distilledIn": "internal notes (not vendored): 02-frontier-breakthroughs-whitepapers.md"
+    },
+    {
+      "id": "S05",
+      "title": "sbdchd/squawk Postgres migration linter",
+      "kind": "repo",
+      "ref": "https://github.com/sbdchd/squawk",
+      "bottlenecks": [
+        "B03",
+        "B10"
+      ],
+      "claim": "catches blocking locks, missing CONCURRENTLY / NOT VALID in ~100 ms",
+      "evidence": "claimed",
+      "status": "candidate",
+      "distilledIn": "internal notes (not vendored): 02-frontier-breakthroughs-whitepapers.md"
+    },
+    {
+      "id": "S06",
+      "title": "PGlite (WASM Postgres)",
+      "kind": "repo",
+      "ref": "https://github.com/electric-sql/pglite",
+      "bottlenecks": [
+        "B03"
+      ],
+      "claim": "~50 ms in-process PG for inner loops; not a proof tier",
+      "evidence": "claimed",
+      "status": "candidate",
+      "distilledIn": "internal notes (not vendored): 02-frontier-breakthroughs-whitepapers.md"
+    },
+    {
+      "id": "S07",
+      "title": "XFS reflink copy-on-write Postgres clones",
+      "kind": "internal",
+      "ref": "SISO internal decision 197 (factory decisions log)",
+      "bottlenecks": [
+        "B02",
+        "B03"
+      ],
+      "claim": "London CI VMs already run XFS reflink=1; free disk 1.5 GB to 6.0 GB",
+      "evidence": "measured",
+      "status": "adopted",
+      "distilledIn": "internal notes (not vendored): 01-internal-corpus-gold.md"
+    },
+    {
+      "id": "S08",
+      "title": "cedar-policy/cedar",
+      "kind": "repo",
+      "ref": "https://github.com/cedar-policy/cedar",
+      "bottlenecks": [
+        "B07"
+      ],
+      "claim": "SMT-analyzable authorization policies",
+      "evidence": "claimed",
+      "status": "candidate",
+      "distilledIn": "internal notes (not vendored): 02-frontier-breakthroughs-whitepapers.md"
+    },
+    {
+      "id": "S09",
+      "title": "OpenTelemetry Node SDK as production backstop",
+      "kind": "repo",
+      "ref": "https://github.com/open-telemetry/opentelemetry-js",
+      "bottlenecks": [
+        "B06",
+        "B10"
+      ],
+      "claim": "structured traces as runtime truth when review cannot keep up (Charity Majors)",
+      "evidence": "claimed",
+      "status": "candidate",
+      "distilledIn": "internal notes (not vendored): 02-frontier-breakthroughs-whitepapers.md"
+    },
+    {
+      "id": "S10",
+      "title": "steveyegge/beads",
+      "kind": "repo",
+      "ref": "https://github.com/steveyegge/beads",
+      "bottlenecks": [
+        "B08"
+      ],
+      "claim": "git-backed task and memory graph for agents",
+      "evidence": "claimed",
+      "status": "candidate",
+      "distilledIn": "internal notes (not vendored): 02-frontier-breakthroughs-whitepapers.md"
+    },
+    {
+      "id": "S11",
+      "title": "oxc-project/oxc (oxlint, oxfmt)",
+      "kind": "repo",
+      "ref": "https://github.com/oxc-project/oxc",
+      "bottlenecks": [
+        "B01"
+      ],
+      "claim": "Rust lint/format under 500 ms",
+      "evidence": "claimed",
+      "status": "adopted",
+      "distilledIn": "internal notes (not vendored): 02-frontier-breakthroughs-whitepapers.md"
+    },
+    {
+      "id": "S12",
+      "title": "microsoft/typescript-go (tsgo, TS 7)",
+      "kind": "repo",
+      "ref": "https://github.com/microsoft/typescript-go",
+      "bottlenecks": [
+        "B01"
+      ],
+      "claim": "~10x faster typecheck; official TS 7 line",
+      "evidence": "claimed",
+      "status": "candidate",
+      "distilledIn": "internal notes (not vendored): 02-frontier-breakthroughs-whitepapers.md"
+    },
+    {
+      "id": "S13",
+      "title": "tsc-rs (Rust tsc port, Theo Browne)",
+      "kind": "repo",
+      "ref": "unverified: repo URL not opened",
+      "bottlenecks": [
+        "B01"
+      ],
+      "claim": "12.5x faster than tsc, 2-4x faster than tsgo",
+      "evidence": "claimed",
+      "status": "candidate",
+      "distilledIn": "internal notes (not vendored): 02-frontier-breakthroughs-whitepapers.md"
+    },
+    {
+      "id": "S14",
+      "title": "Turborepo affected filter",
+      "kind": "repo",
+      "ref": "https://github.com/vercel/turborepo",
+      "bottlenecks": [
+        "B02"
+      ],
+      "claim": "--filter=[origin/main...HEAD] for 15-30 s PR CI",
+      "evidence": "claimed",
+      "status": "candidate",
+      "distilledIn": "internal notes (not vendored): 02-frontier-breakthroughs-whitepapers.md"
+    },
+    {
+      "id": "S15",
+      "title": "ETH Zurich: context files for coding agents",
+      "kind": "paper",
+      "ref": "https://arxiv.org/abs/2602.11988",
+      "bottlenecks": [
+        "B08"
+      ],
+      "claim": "AGENTS.md-style files gave no gain or a loss; LLM-written ones worst; cost +20%",
+      "evidence": "claimed",
+      "status": "adopted",
+      "distilledIn": "internal notes (not vendored): opus-verdict.md"
+    },
+    {
+      "id": "S16",
+      "title": "OpenAI: Harness Engineering",
+      "kind": "post",
+      "ref": "https://openai.com/index/harness-engineering/",
+      "bottlenecks": [
+        "B02",
+        "B08"
+      ],
+      "claim": "minimal blocking merge gates; corrections cheap, waiting expensive",
+      "evidence": "claimed",
+      "status": "adopted",
+      "distilledIn": "internal notes (not vendored): opus-verdict.md"
+    },
+    {
+      "id": "S17",
+      "title": "Anthropic: effective harnesses for long-running agents",
+      "kind": "post",
+      "ref": "https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents",
+      "bottlenecks": [
+        "B08"
+      ],
+      "claim": "one agent, one feature at a time, JSON feature list flipped only by tests",
+      "evidence": "claimed",
+      "status": "adopted",
+      "distilledIn": "internal notes (not vendored): opus-verdict.md"
+    },
+    {
+      "id": "S18",
+      "title": "fast-check stateful property tests",
+      "kind": "repo",
+      "ref": "https://github.com/dubzzz/fast-check",
+      "bottlenecks": [
+        "B05",
+        "B07"
+      ],
+      "claim": "fc.commands model-based tests; 26 money laws on Acme",
+      "evidence": "measured",
+      "status": "adopted",
+      "distilledIn": "internal notes (not vendored): V3-REBUILD-AND-INNOVATION-STACK.md"
+    },
+    {
+      "id": "S19",
+      "title": "Content-addressed proof store (proof-store.mjs + gate-cache.mjs)",
+      "kind": "internal",
+      "ref": "Acme ops/ci/proof-store.mjs, ops/ci/gate-cache.mjs",
+      "bottlenecks": [
+        "B02"
+      ],
+      "claim": "land check 442 s to 34 s (Acme #2164)",
+      "evidence": "measured",
+      "status": "adopted",
+      "distilledIn": "internal notes (not vendored): 01-internal-corpus-gold.md"
+    },
+    {
+      "id": "S20",
+      "title": "Ratchet baselines (10 gates)",
+      "kind": "internal",
+      "ref": "Acme ops/ci/<gate>.mjs + <gate>.baseline.json",
+      "bottlenecks": [
+        "B05",
+        "B07"
+      ],
+      "claim": "import-walls enforceable on day one with ~100 existing violations",
+      "evidence": "measured",
+      "status": "adopted",
+      "distilledIn": "internal notes (not vendored): 01-internal-corpus-gold.md"
+    },
+    {
+      "id": "S21",
+      "title": "Corrections become checks (retired-claims.json)",
+      "kind": "internal",
+      "ref": "Acme ops/ci/retired-claims.json",
+      "bottlenecks": [
+        "B08",
+        "B09"
+      ],
+      "claim": "wrong wording fails a test, zero model cost",
+      "evidence": "measured",
+      "status": "adopted",
+      "distilledIn": "internal notes (not vendored): 01-internal-corpus-gold.md"
+    },
+    {
+      "id": "S22",
+      "title": "Anchor lock for built UI (flow-lock)",
+      "kind": "internal",
+      "ref": "Acme ops/cutover flow-lock script and its anchor list",
+      "bottlenecks": [
+        "B10"
+      ],
+      "claim": "232 anchors; list read from first parent so a commit cannot unlock itself",
+      "evidence": "measured",
+      "status": "adopted",
+      "distilledIn": "internal notes (not vendored): 01-internal-corpus-gold.md"
+    },
+    {
+      "id": "S23",
+      "title": "Planted-bug bar + pass^k",
+      "kind": "internal",
+      "ref": "packages/truth/bin/siso-planted-bug-bar.mjs, packages/truth/bin/siso-pass-k.mjs",
+      "bottlenecks": [
+        "B05"
+      ],
+      "claim": "a check counts only if it can fail; Acme kill rates 56.7-67.6% honest",
+      "evidence": "measured",
+      "status": "adopted",
+      "distilledIn": "internal notes (not vendored): 01-internal-corpus-gold.md"
+    },
+    {
+      "id": "S24",
+      "title": "Recordings with provenance (site-replay.mjs)",
+      "kind": "internal",
+      "ref": "Acme ops/ci/site-replay.mjs",
+      "bottlenecks": [
+        "B05",
+        "B06"
+      ],
+      "claim": "synthetic recordings prove nothing; release 4 broke a site with 7 checks green",
+      "evidence": "measured",
+      "status": "adopted",
+      "distilledIn": "internal notes (not vendored): 01-internal-corpus-gold.md"
+    },
+    {
+      "id": "S25",
+      "title": "quiet-pass",
+      "kind": "internal",
+      "ref": "packages/kit-cli/gates/quiet-pass.mjs",
+      "bottlenecks": [
+        "B08"
+      ],
+      "claim": "62,910 B to 1,141 B (-98.2%) on PASS",
+      "evidence": "measured",
+      "status": "adopted",
+      "distilledIn": "internal notes (not vendored): 01-internal-corpus-gold.md"
+    },
+    {
+      "id": "S26",
+      "title": "Baked sandboxes + acme-preflight waves",
+      "kind": "internal",
+      "ref": "Acme ops/infra/sandbox/acme-dev-sandbox.sh",
+      "bottlenecks": [
+        "B02"
+      ],
+      "claim": "up 41-141 s vs 7-17 min; 7-PR wave 26 min for 12 cents",
+      "evidence": "measured",
+      "status": "adopted",
+      "distilledIn": "internal notes (not vendored): 01-internal-corpus-gold.md"
+    },
+    {
+      "id": "S27",
+      "title": "Cross-family red team, capped rounds",
+      "kind": "internal",
+      "ref": "SISO internal research 2026-12-05 (red-team skill draft), now skills/siso-ach-redteam",
+      "bottlenecks": [
+        "B05"
+      ],
+      "claim": "second family found real faults in 13 of 16 PRs",
+      "evidence": "measured",
+      "status": "adopted",
+      "distilledIn": "internal notes (not vendored): 01-internal-corpus-gold.md"
+    },
+    {
+      "id": "S28",
+      "title": "restore-full.sh off-box restore drill",
+      "kind": "internal",
+      "ref": "Acme ops/infra/deploy/offbox/restore-full.sh",
+      "bottlenecks": [
+        "B10"
+      ],
+      "claim": "backup into throwaway PG16 on internal network, api /healthz, teardown",
+      "evidence": "measured",
+      "status": "adopted",
+      "distilledIn": "internal notes (not vendored): 01-internal-corpus-gold.md"
+    },
+    {
+      "id": "S29",
+      "title": "Test impact by import graph (imports.mjs, check-affected.mjs)",
+      "kind": "internal",
+      "ref": "Acme ops/ci/imports.mjs",
+      "bottlenecks": [
+        "B02"
+      ],
+      "claim": "a client repo's import-hygiene test 161 s to 1.68 s cold",
+      "evidence": "measured",
+      "status": "adopted",
+      "distilledIn": "internal notes (not vendored): 01-internal-corpus-gold.md"
+    },
+    {
+      "id": "S30",
+      "title": "Council ruling table (12 tensions)",
+      "kind": "internal",
+      "ref": "internal notes (not vendored): opus-verdict.md section 1.2",
+      "bottlenecks": [
+        "B02",
+        "B05",
+        "B08"
+      ],
+      "claim": "light gates at merge for two-way doors, heavy proof once at promotion",
+      "evidence": "measured",
+      "status": "adopted",
+      "distilledIn": "internal notes (not vendored): opus-verdict.md"
+    },
+    {
+      "id": "S31",
+      "title": "siso-kit structure and anti-rot rules",
+      "kind": "internal",
+      "ref": "internal notes (not vendored): opus-verdict.md section 4",
+      "bottlenecks": [
+        "B08",
+        "B09"
+      ],
+      "claim": "teeth or delete; 90-day expiry; incident-born only; two-consumer rule",
+      "evidence": "measured",
+      "status": "adopted",
+      "distilledIn": "internal notes (not vendored): opus-verdict.md"
+    },
+    {
+      "id": "S32",
+      "title": "V3 rebuild and innovation stack",
+      "kind": "internal",
+      "ref": "internal notes (not vendored): V3-REBUILD-AND-INNOVATION-STACK.md",
+      "bottlenecks": [
+        "B01",
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07",
+        "B08",
+        "B09",
+        "B10"
+      ],
+      "claim": "10-bottleneck ledger and clean-room harvest plan",
+      "evidence": "estimate",
+      "status": "candidate",
+      "distilledIn": "internal notes (not vendored): V3-REBUILD-AND-INNOVATION-STACK.md"
+    },
+    {
+      "id": "S33",
+      "title": "Lauren Tan (poteto), AI Engineer 2026 talk on trusting agents (video O_zcc6Xl12g)",
+      "kind": "talk",
+      "ref": "https://www.youtube.com/watch?v=O_zcc6Xl12g",
+      "bottlenecks": [
+        "B05",
+        "B08",
+        "B09"
+      ],
+      "claim": "build order 15:11-15:46: (1) lint rule with fix guidance inside the error, (2) clean up old patterns, (3) verification, (4) automation; inverse pyramid codebase > static analysis > verification > prose > human review (slide 2:07); 'ban 99% of comments' (8:23; slide 8:18: 65,824 on Jul 31 to 1,227); reverts steady at about half a percent (14:21-14:27)",
+      "evidence": "claimed",
+      "status": "adopted",
+      "distilledIn": "internal notes (not vendored): 03-lauren-primary-and-god-questions.md"
+    },
+    {
+      "id": "S34",
+      "title": "Cindy Sridharan (copyconstruct), post on agent token spend, quoted by Lauren Tan at 12:05",
+      "kind": "post",
+      "ref": "https://x.com/copyconstruct",
+      "bottlenecks": [
+        "B04",
+        "B05"
+      ],
+      "claim": "about 70% of agent tokens go to verification; the figure is Cindy Sridharan's, which Lauren Tan put on a slide at 12:05 and said tracks with her own use (12:16-12:20) without giving a number of her own",
+      "evidence": "claimed",
+      "status": "candidate",
+      "distilledIn": "internal notes (not vendored): 03-lauren-primary-and-god-questions.md"
+    },
+    {
+      "id": "S35",
+      "title": "Lauren Tan (poteto), Dec 10 2026 debate stream (X broadcast 2JQpXzoKkleqbm)",
+      "kind": "talk",
+      "ref": "https://x.com/i/broadcasts/2JQpXzoKkleqbm",
+      "bottlenecks": [
+        "B05",
+        "B07",
+        "B08"
+      ],
+      "claim": "Dune is an in-house desktop client framework that 'encodes a lot of our engineering taste' (00:14:39); Grok Build reached parity on it in about 6 weeks; no Dune API or code disclosed. Roblox framing: the engine takes care of the platform so the creator focuses on content (00:11:38). potetolang named as a language she calls an agent harness; private evals only. Warns against buying a software factory before shipping anything, the $5,000 tennis racket (01:13:24-01:14:09).",
+      "evidence": "claimed",
+      "status": "candidate",
+      "distilledIn": "internal notes (not vendored): 2026-12-10-poteto-deep lanes 01 and 04"
+    },
+    {
+      "id": "S36",
+      "title": "Lauren Tan (poteto) on Latent Space, Dec 4 2026 Grok Bot episode (video wyM8cSv85hk)",
+      "kind": "talk",
+      "ref": "https://www.youtube.com/watch?v=wyM8cSv85hk",
+      "bottlenecks": [
+        "B05",
+        "B08"
+      ],
+      "claim": "pstack skills set the disable-model-invocation front-matter field so the harness does not auto-load them (00:23:00); about a hundred skills is the practical max and long descriptions get cut off (00:22:15-00:22:50); less than 20 percent of PRs go to new features, the rest is polish (00:15:41); 11,000 PRs are not 11,000 features, and they unship things all the time (00:49:17).",
+      "evidence": "claimed",
+      "status": "adopted",
+      "distilledIn": "internal notes (not vendored): 2026-12-10-poteto-deep lanes 01 and 04"
+    },
+    {
+      "id": "S37",
+      "title": "Lauren Tan (poteto), Nov 14 2026 Q&A stream (X broadcast 2POrLVeJllEPdZ)",
+      "kind": "talk",
+      "ref": "https://x.com/i/broadcasts/2POrLVeJllEPdZ",
+      "bottlenecks": [
+        "B05",
+        "B08"
+      ],
+      "claim": "her own target use is running a small business with Grok Bot, handling inbound clients, accounting and marketing (00:45:12-00:45:28); the same shape as SISO's founder steering loop.",
+      "evidence": "claimed",
+      "status": "candidate",
+      "distilledIn": "internal notes (not vendored): 2026-12-10-poteto-deep lanes 01 and 04"
+    },
+    {
+      "id": "S38",
+      "title": "pstack v0.15.51 (cursor/plugins, commit ac570a8, Dec 9 2026)",
+      "kind": "repo",
+      "ref": "https://github.com/cursor/plugins/tree/main/pstack",
+      "bottlenecks": [
+        "B05",
+        "B08",
+        "B09"
+      ],
+      "claim": "59 of 60 skills set disable-model-invocation, so the Turn-0 skill listing is 293 bytes; /no-prose step 2 converts prose to types, lints and tests and leaves no duplicate prose beside the check; /statechart checks a TLA+ model or a Lean 4 proof and its views never hide a failing node or upgrade a trust class, exit 0 proven, 1 finding, 2 invalid input or soundness violation.",
+      "evidence": "measured",
+      "status": "adopted",
+      "distilledIn": "internal notes (not vendored): 2026-12-10-poteto-deep lanes 01 and 04"
+    },
+    {
+      "id": "S39",
+      "title": "Lauren Tan (@poteto), 2026-12-10 — Why starting from scratch is harder for agents",
+      "kind": "post",
+      "ref": "https://x.com/poteto/status/2131171538686931271",
+      "bottlenecks": [
+        "B05",
+        "B08"
+      ],
+      "claim": "A maintained codebase already supplies examples, checks and tests. On a new project the engineer has to establish those constraints before granting more autonomy.",
+      "evidence": "claimed",
+      "status": "candidate",
+      "distilledIn": "strata/12-harness-ci-and-ops-patterns.json"
+    },
+    {
+      "id": "S40",
+      "title": "Lauren Tan (@poteto), 2026-12-11 — Platform work beneath product teams",
+      "kind": "post",
+      "ref": "https://x.com/poteto/status/2131239705173799002",
+      "bottlenecks": [
+        "B05",
+        "B08"
+      ],
+      "claim": "Shared client infrastructure can let product teams implement changes themselves. The platform can stay internal.",
+      "evidence": "claimed",
+      "status": "candidate",
+      "distilledIn": "strata/12-harness-ci-and-ops-patterns.json"
+    },
+    {
+      "id": "S41",
+      "title": "Lauren Tan (@poteto), 2026-12-01 — Event-triggered routines",
+      "kind": "post",
+      "ref": "https://x.com/poteto/status/2127826975704088770",
+      "bottlenecks": [
+        "B08"
+      ],
+      "claim": "Convert recurring routines to event triggers so agents only wake when needed.",
+      "evidence": "claimed",
+      "status": "candidate",
+      "distilledIn": "strata/12-harness-ci-and-ops-patterns.json"
+    },
+    {
+      "id": "S42",
+      "title": "Lauren Tan (@poteto), 2026-12-03 — Testing whether agent instructions help",
+      "kind": "post",
+      "ref": "https://x.com/poteto/status/2128595523787431957",
+      "bottlenecks": [
+        "B05",
+        "B08"
+      ],
+      "claim": "Move enforceable instructions into executable checks and test the remaining guidance against a smaller alternative.",
+      "evidence": "claimed",
+      "status": "candidate",
+      "distilledIn": "strata/12-harness-ci-and-ops-patterns.json"
+    },
+    {
+      "id": "S43",
+      "title": "Lauren Tan (@poteto), 2026-12-07 — Specific engineering techniques over factory labels",
+      "kind": "post",
+      "ref": "https://x.com/poteto/status/2130046873268334977",
+      "bottlenecks": [
+        "B05",
+        "B08"
+      ],
+      "claim": "Name the engineering technique and the outcome it improves. A broad label obscures both.",
+      "evidence": "claimed",
+      "status": "candidate",
+      "distilledIn": "strata/12-harness-ci-and-ops-patterns.json"
+    },
+    {
+      "id": "S44",
+      "title": "Lauren Tan (@poteto), 2026-12-08 — Automation amplifies existing quality",
+      "kind": "post",
+      "ref": "https://x.com/poteto/status/2130306877506679129",
+      "bottlenecks": [
+        "B05",
+        "B08"
+      ],
+      "claim": "An event or a schedule can automate a process whose outputs are already poor. Establish quality before increasing volume.",
+      "evidence": "claimed",
+      "status": "candidate",
+      "distilledIn": "strata/12-harness-ci-and-ops-patterns.json"
+    }
+  ],
+  "failedExperiments": [
+    {
+      "id": "F01",
+      "title": "A guard that fires on safe work",
+      "lesson": "agents route around it; 355 refusals, retired (decisions 7, 10)",
+      "source": "internal notes (not vendored): 01-internal-corpus-gold.md section 2b item 1"
+    },
+    {
+      "id": "F02",
+      "title": "Auto-LIVE that follows trunk",
+      "lesson": "#2124 moved LIVE 3 times in 90 min on a show night (decision 223)",
+      "source": "internal notes (not vendored): 01-internal-corpus-gold.md section 2b item 2"
+    },
+    {
+      "id": "F03",
+      "title": "Tier split with no trunk gate on the heavy tier",
+      "lesson": "76% of merges landed on red; read the whole verdict for the right commit",
+      "source": "internal notes (not vendored): 01-internal-corpus-gold.md section 2b item 3"
+    },
+    {
+      "id": "F04",
+      "title": "More runners than the box can hold",
+      "lesson": "16 runners on 8 cores starved CPU; size by cores, XFS reflink fixed disk",
+      "source": "internal notes (not vendored): 01-internal-corpus-gold.md section 2b item 4"
+    },
+    {
+      "id": "F05",
+      "title": "Shared remote proof cache with inverted trust",
+      "lesson": "0% read hits while check jobs held write keys; only trunk writes",
+      "source": "internal notes (not vendored): 01-internal-corpus-gold.md section 2b item 5"
+    },
+    {
+      "id": "F06",
+      "title": "Budgets calibrated on the wrong machine",
+      "lesson": "arm64 57-79 s vs x64 151-163 s; measure on production ISA",
+      "source": "internal notes (not vendored): 01-internal-corpus-gold.md section 2b item 6"
+    },
+    {
+      "id": "F07",
+      "title": "Load-based fan-out",
+      "lesson": "dropping to 1 file at load >= 12 could never fit the budget; size by cores",
+      "source": "internal notes (not vendored): 01-internal-corpus-gold.md section 2b item 7"
+    },
+    {
+      "id": "F08",
+      "title": "Blobless git fetch as a local clone source",
+      "lesson": "391 git processes, swap exhausted, test SKIP counted as pass",
+      "source": "internal notes (not vendored): 01-internal-corpus-gold.md section 2b item 8"
+    },
+    {
+      "id": "F09",
+      "title": "Same-family review alone",
+      "lesson": "reviewers read the author's tests as the spec; use a second family",
+      "source": "internal notes (not vendored): 01-internal-corpus-gold.md section 2b item 9"
+    },
+    {
+      "id": "F10",
+      "title": "Unbounded multi-model councils",
+      "lesson": "600+ subagents, 20-50 rounds, zero progress; cap 1 round, 2 for irreversible",
+      "source": "internal notes (not vendored): 01-internal-corpus-gold.md section 2b item 10"
+    },
+    {
+      "id": "F11",
+      "title": "Tests that assert real elapsed time",
+      "lesson": "flakes under CPU contention; gate behind a latency flag, use fake timers",
+      "source": "internal notes (not vendored): 01-internal-corpus-gold.md section 2b item 11"
+    },
+    {
+      "id": "F12",
+      "title": "Prose rules",
+      "lesson": "20 of 31 rules had no incident and no check; instruction-following drops with count",
+      "source": "internal notes (not vendored): 01-internal-corpus-gold.md section 2b item 12"
+    },
+    {
+      "id": "F13",
+      "title": "Selectors bound to localized text",
+      "lesson": "19 dead CSS rules; bind to data-* attributes",
+      "source": "internal notes (not vendored): 01-internal-corpus-gold.md section 2b item 13"
+    },
+    {
+      "id": "F14",
+      "title": "Two forks of one kit",
+      "lesson": "SISO and Acme land diverged; Acme ops/ci grew to 159 files",
+      "source": "internal notes (not vendored): 01-internal-corpus-gold.md section 2b item 14"
+    },
+    {
+      "id": "F15",
+      "title": "Count budgets that break when green PRs combine",
+      "lesson": "run count-style tests on the merged batch",
+      "source": "internal notes (not vendored): 01-internal-corpus-gold.md section 2b item 15"
+    },
+    {
+      "id": "F16",
+      "title": "Cancelled trunk run posts a false failure",
+      "lesson": "statuses share one run id across attempts",
+      "source": "internal notes (not vendored): 01-internal-corpus-gold.md section 2b item 16"
+    },
+    {
+      "id": "F17",
+      "title": "Deleting a gate before its job is done",
+      "lesson": "batch train deleted 6 Dec, rebuilt 7 Dec; check what it measured first",
+      "source": "internal notes (not vendored): 01-internal-corpus-gold.md section 2b item 17"
+    },
+    {
+      "id": "F18",
+      "title": "go-deeper mindset eval cited as a result",
+      "lesson": "n=3 on a busy laptop; a direction, not a benchmark",
+      "source": "internal notes (not vendored): 01-internal-corpus-gold.md section 2b item 18"
+    },
+    {
+      "id": "F19",
+      "title": "Adopting a Rust tsc",
+      "lesson": "not adopted (decision 20); move to the official TypeScript 7 line instead",
+      "source": "internal notes (not vendored): 01-internal-corpus-gold.md section 2b item 19"
+    },
+    {
+      "id": "F20",
+      "title": "Landing runtime changes on the author's word",
+      "lesson": "Relay B at rest and builder batch both reversed after red-team findings",
+      "source": "internal notes (not vendored): 01-internal-corpus-gold.md section 2b item 20"
+    },
+    {
+      "id": "F21",
+      "title": "Hand-numbered rows and central ledgers",
+      "lesson": "collided repeatedly; next-free numbering by script, pre-commit check",
+      "source": "internal notes (not vendored): 01-internal-corpus-gold.md section 2b item 21"
+    },
+    {
+      "id": "F22",
+      "title": "Opus as the default builder",
+      "lesson": "91% Opus / $1,546 in one 6-hour window; tier models by task",
+      "source": "internal notes (not vendored): 01-internal-corpus-gold.md section 2b item 22"
+    },
+    {
+      "id": "F23",
+      "title": "Sub-agent roster as prompt bloat",
+      "lesson": "25 helper types defined, 5 used; prune by 14-day zero use",
+      "source": "internal notes (not vendored): 01-internal-corpus-gold.md section 2b item 23"
+    }
+  ],
+  "retiredClaims": [
+    {
+      "id": "R01",
+      "wrong": "(?:Lauren(?: Tan)?(?:'s)? (?:spends|uses|puts|burns)[^.\\n]{0,40}\\b70 ?%)|(?:\\b70 ?% of (?:her|Lauren'?s) tokens)",
+      "truth": "70% of tokens on verification is Cindy Sridharan's figure (S34), quoted by Lauren at 12:05",
+      "source": "S34"
+    },
+    {
+      "id": "R02",
+      "wrong": "If an agent can'?t verify its own work,? nothing else matters",
+      "truth": "not in Lauren's talk; a WorkOS paraphrase of an X post, unverified",
+      "source": "S33"
+    },
+    {
+      "id": "R03",
+      "wrong": "\\b7 ?(?:->|→|to) ?167\\b|\\b167 lint rules\\b",
+      "truth": "the 7-167 staircase slide (9:28) has an unlabelled axis; never cite it as a lint-rule count",
+      "source": "S33"
+    },
+    {
+      "id": "R04",
+      "wrong": "verifier CLI (?:is|was) the first|first thing (?:she|they) (?:built|concentrated on)[^.\\n]{0,40}verif",
+      "truth": "her order is lint rule, clean-up, verification, automation (15:11-15:46)",
+      "source": "S33"
+    },
+    {
+      "id": "R05",
+      "wrong": "ban(?:ned|s)? (?:all|every) comments|comments (?:are|were) (?:forbidden|banned entirely)|zero comments",
+      "truth": "'ban 99% of comments'; the slide shows 65,824 to 1,227, not zero",
+      "source": "S33"
+    },
+    {
+      "id": "R06",
+      "wrong": "zero (?:regressions|reverts)|no reverts",
+      "truth": "reverts steady at about 0.5% (14:21-14:27)",
+      "source": "S33"
+    }
+  ]
+}

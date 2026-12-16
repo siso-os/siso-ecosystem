@@ -1,0 +1,8 @@
+id: v2-double-cast
+snapshots:
+  const c = raw as unknown as Config;:
+    labels:
+    - source: raw as unknown as Config
+      style: primary
+      start: 10
+      end: 34

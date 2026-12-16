@@ -1,0 +1,27 @@
+id: ban-empty-catch
+language: typescript
+severity: error
+message: Swallowed exception in an empty (or comment-only) catch handler.
+note: |
+  Fix: handle, wrap and rethrow, or log with structured context (`logger.warn({ err, op }, "...")`)
+  and return a typed fallback Result. Never silently discard failures; comment-only catches hide
+  corrupted state and break root-cause diagnosis.
+  See: TigerStyle ("All errors must be handled") & NASA JPL Power of 10 Rule 7.
+ignores:
+  - "**/*.test.ts"
+  - "**/*.spec.ts"
+rule:
+  any:
+    - kind: catch_clause
+      has:
+        field: body
+        kind: statement_block
+        not:
+          has:
+            pattern: $STMT
+            not:
+              kind: comment
+    - pattern: $PROMISE.catch(() => {})
+    - pattern: $PROMISE.catch(($ERR) => {})
+    - pattern: $PROMISE.catch(function() {})
+    - pattern: $PROMISE.catch(function($ERR) {})

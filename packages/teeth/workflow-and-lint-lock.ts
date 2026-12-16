@@ -1,0 +1,529 @@
+// Check pinned workflow tools, mandatory jobs and strict lint rules before CI runs them.
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { isRecord, parseJson, strings } from '../contract/contract.api.ts';
+import type { V2Finding as Finding } from '../gates/index.ts';
+
+const SEE_WF = 'packages/teeth/workflow-and-lint-lock.ts';
+const finding = (gate: string, rule: string, file: string, line: number, message: string, fix: string): Finding =>
+  ({ gate, rule, file, line, message, fix, see: SEE_WF, severity: 'error', kind: 'safety' });
+
+export interface RunCommand { readonly line: number; readonly text: string }
+
+/** Every `run:` command with its line, block scalars (`run: |`) joined. */
+function runCommands(text: string): RunCommand[] {
+  const lines = text.split('\n');
+  const out: RunCommand[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const m = /^(\s*)(-\s+)?run:\s*(.*)$/.exec(lines[i] ?? '');
+    if (!m) continue;
+    const keyIndent = (m[1] ?? '').length + (m[2] ?? '').length;
+    let body = (m[3] ?? '').trim();
+    if (/^[|>][-+]?$/.test(body)) {
+      const block: string[] = [];
+      for (let j = i + 1; j < lines.length; j++) {
+        const l = lines[j] ?? '';
+        if (l.trim() === '') continue;
+        if (l.length - l.trimStart().length <= keyIndent) break;
+        block.push(l.trim());
+      }
+      body = block.join('\n');
+    }
+    out.push({ line: i + 1, text: body.replace(/^(['"])(.*)\1$/s, '$2') });
+  }
+  return out;
+}
+
+const PIN = /^[0-9a-f]{40}$/;
+/** `npm test`, or `npm run test:cold` (the same strict runner with its cache off). */
+const TEST_CMD = /(^|[\s;&|(])npm\s+(?:(?:run\s+|run-script\s+)?(?:test|t)|(?:run\s+|run-script\s+)test:cold)(?=$|[\s;&|)])/m;
+const VERIFY_CMD = /\bnpm\s+run\s+verify\b/;
+const TYPECHECK_CMD = /(?:^|[\s;&|(])(?:npm\s+run\s+typecheck|(?:npx\s+|(?:\.?\/)?node_modules\/\.bin\/)?(?:tsc|tsgo))(?=$|[\s;&|)])/m;
+/**
+ * Flags that drop tests from a run: node's filters, and strict-test-assert's --leave-out. A test dropped by a filter is
+ * neither run nor counted as skipped; one left out by name is named in the verdict, but the gating run must still run it.
+ */
+export const TEST_FILTER = /--test-(?:skip-pattern|name-pattern|only|shard)\b|--leave-out\b|--changed\b/;
+/** A test runner that turns a skip, a todo, an empty file or a zero-test run red: the kit's strict-test-assert, or
+ *  siso-test (packages/testloop/exec.ts holds a skipped or todo test to red, cached or not). */
+export const STRICT_RUNNER = /strict-test-assert|siso-test\.ts/;
+
+/** The workflow lock. `testScript` is package.json's scripts.test (strictness may live there). */
+export function checkWorkflow(file: string, text: string, testScript: string | null): Finding[] {
+  const out: Finding[] = [];
+  const lines = text.split('\n');
+  const add = (rule: string, line: number, message: string, fix: string): void => { out.push(finding('workflow-lock', rule, file, line, message, fix)); };
+  for (const [i, raw] of lines.entries()) {
+    const l = raw.replace(/\s+#.*$/, '');
+    const uses = /^\s*(?:-\s+)?uses:\s*['"]?([^'"\s]+)['"]?\s*$/.exec(l);
+    if (uses?.[1]) {
+      const ref = uses[1];
+      const local = ref.startsWith('./') || /^docker:\/\/[^@]+@sha256:[0-9a-f]{64}$/.test(ref);
+      const at = ref.lastIndexOf('@');
+      if (!local && (at < 0 || !PIN.test(ref.slice(at + 1)))) {
+        add('workflow/unpinned-action', i + 1, `${ref} is not pinned to a commit SHA: a moved tag runs new code in CI.`, 'pin it: uses: owner/action@<40-hex commit> # vX.Y.Z (git ls-remote https://github.com/owner/action refs/tags/vX.Y.Z).');
+      }
+      if (ref.startsWith('actions/checkout@')) {
+        let persist = false;
+        for (let j = i + 1; j < lines.length && j < i + 8; j++) {
+          const n = lines[j] ?? '';
+          if (/^\s*-\s/.test(n)) break;
+          if (/^\s*persist-credentials:\s*false\b/.test(n)) persist = true;
+        }
+        if (!persist) add('workflow/persist-credentials', i + 1, 'checkout leaves the token in .git/config for every later step.', 'add `with: persist-credentials: false` to the checkout step.');
+      }
+    }
+    const nodeVersion = /^\s*node-version:\s*['"]?([^'"\s]+)['"]?\s*$/.exec(l);
+    if (nodeVersion?.[1] !== undefined && !/^\d+\.\d+\.\d+$/.test(nodeVersion[1])) {
+      add('workflow/node-not-exact', i + 1, `node-version ${nodeVersion[1]} floats: CI and laptops can run different Node releases.`, 'pin the exact release, e.g. node-version: 22.23.5.');
+    }
+    if (/^\s*continue-on-error:\s*['"]?true\b/.test(l)) add('workflow/swallowed-failure', i + 1, 'continue-on-error: true keeps the job green when the step fails.', 'delete it; a red step must fail the job.');
+    if (/\bpull_request_target\b/.test(l)) add('workflow/pull-request-target', i + 1, 'pull_request_target runs fork code with the base repo\'s secrets.', 'use pull_request.');
+  }
+  if (/setup-node@/.test(text) && !/^\s*node-version:/m.test(text)) add('workflow/node-not-exact', 1, 'setup-node has no node-version.', 'pin node-version to an exact release.');
+  const perm = lines.findIndex((l) => l.startsWith('permissions:'));
+  if (perm < 0) add('workflow/permissions', 1, 'no top-level permissions: the token gets the repository default, often write.', 'add `permissions: contents: read` at the top.');
+  else {
+    const block = [lines[perm] ?? ''];
+    for (let j = perm + 1; j < lines.length && /^\s+\S/.test(lines[j] ?? ''); j++) block.push(lines[j] ?? '');
+    if (/write-all|:\s*write\b/.test(block.join('\n'))) add('workflow/permissions', perm + 1, 'the top-level token can write.', 'use `permissions: contents: read`; grant write per job only where needed.');
+  }
+  const runs = runCommands(text);
+  const has = (re: RegExp): boolean => runs.some((r) => re.test(r.text));
+  if (!has(TEST_CMD)) add('workflow/missing-test', 1, 'no step runs `npm test`: the suite never runs in CI.', 'add `- run: npm test`.');
+  if (!has(VERIFY_CMD)) add('workflow/missing-verify', 1, 'no step runs `npm run verify`.', 'add `- run: npm run verify`.');
+  if (!has(TYPECHECK_CMD)) add('workflow/missing-typecheck', 1, 'no step typechecks: .ts and .tsx errors reach main.', 'add `- run: npm run typecheck`.');
+  if (!has(/--verify-live\b|\bprove:verify-live\b/)) add('workflow/prove-live', 1, 'receipts are compared by hash only; a re-hashed receipt passes (the 154 ms forgery).', 'add `- run: npm run prove:verify-live` (prove-anti-forge.ts check --verify-live).');
+  out.push(...npmInstallFindings(file, text));
+  const strictScript = testScript !== null && STRICT_RUNNER.test(testScript);
+  for (const r of runs) {
+    if (TEST_CMD.test(r.text) && !strictScript && !STRICT_RUNNER.test(r.text)) {
+      add('workflow/fail-on-skip', r.line, '`npm test` runs plain node --test: a skipped or todo test stays green.', 'make scripts.test run packages/teeth/strict-test-assert.ts.');
+    }
+    if (/(^|[^\w-])node\s+(?:[^\n]*\s)?--test\b/.test(r.text) && !STRICT_RUNNER.test(r.text)) {
+      add('workflow/fail-on-skip', r.line, 'node --test runs directly: a skip stays green.', 'run it through packages/teeth/strict-test-assert.ts.');
+    }
+    if ((TEST_CMD.test(r.text) || /--test\b|strict-test-assert/.test(r.text)) && TEST_FILTER.test(r.text)) {
+      add('workflow/test-filter', r.line, `\`${r.text.split('\n')[0] ?? ''}\` filters tests: a test left out is neither run nor counted as skipped.`, 'drop the filter; CI runs the whole suite.');
+    }
+    if (/\|\|\s*(?:true|:|exit\s+0|echo\b)|;\s*exit\s+0\b|\bset\s+\+e\b/.test(r.text)) {
+      add('workflow/swallowed-failure', r.line, `\`${r.text.split('\n')[0] ?? ''}\` hides a failing exit code.`, 'drop the `|| true` (or set +e); a red command must fail the step.');
+    }
+  }
+  for (const j of workflowJobs(text)) {
+    const cmds = j.runs.map((r) => uncommented(r.text));
+    for (const r of j.runs) {
+      const cmd = uncommented(r.text);
+      if (!VERIFY_CMD.test(cmd) && !/\bsiso-kit\.ts\s+verify\b/.test(cmd)) continue;
+      if (/--no-test\b/.test(cmd) && !cmds.some((t) => TEST_CMD.test(t))) {
+        add('workflow/missing-test', r.line,
+          `job ${j.name} passes --no-test to verify without \`npm test\` in the same job.`,
+          'run `npm test` in the same job or drop --no-test.');
+      }
+      if (/--no-typecheck\b/.test(cmd) && !cmds.some((t) => TYPECHECK_CMD.test(t))) {
+        add('workflow/missing-typecheck', r.line,
+          `job ${j.name} passes --no-typecheck to verify without typecheck in the same job.`,
+          'run `npm run typecheck` in the same job or drop --no-typecheck.');
+      }
+    }
+  }
+  return out;
+}
+
+/** A job step that runs ast-grep: verify, the sg script, the check runner, or ast-grep itself. */
+const RUNS_AST_GREP = /\bnpm\s+run\s+(?:verify|sg|check:fast)\b|\bsiso-check\.ts\b|(?<![\w@/-])ast-grep\s+(?:scan|test)\b/;
+const NPM_CI = /(?<![\w-])npm\s+ci\b[^\n;&|]*/g;
+const NPM_INSTALL = /(?<![\w-])npm\s+(?:install|i|add|isntall)(?![\w-])([^\n;&|]*)/g;
+/** Require locked installs without lifecycle scripts. Rebuild the pinned ast-grep binary explicitly. */
+function npmInstallFindings(file: string, text: string): Finding[] {
+  const out: Finding[] = [];
+  const add = (rule: string, line: number, message: string, fix: string): void => { out.push(finding('workflow-lock', rule, file, line, message, fix)); };
+  const SAFE_CI = 'npm ci --ignore-scripts && npm rebuild @ast-grep/cli';
+  for (const r of runCommands(text)) {
+    const body = uncommented(r.text);
+    for (const m of body.matchAll(NPM_INSTALL)) {
+      const args = (m[1] ?? '').trim().split(/\s+/).filter(Boolean);
+      const global = args.some((a) => a === '-g' || a === '--global');
+      const pkgs = args.filter((a) => !a.startsWith('-'));
+      if (!global || pkgs.length === 0 || !pkgs.every((p) => /^(?:@[\w.-]+\/)?[\w.-]+@\d+\.\d+\.\d+$/.test(p))) {
+        add(
+          'workflow/npm-install',
+          r.line,
+          `\`${m[0].trim()}\` installs past the lockfile: CI can resolve versions no one reviewed.`,
+          `use \`${SAFE_CI}\` (a global CLI may use npm install -g <pkg>@<x.y.z>).`,
+        );
+      }
+    }
+    for (const m of body.matchAll(NPM_CI)) {
+      if (!/--ignore-scripts\b/.test(m[0])) {
+        add('workflow/npm-ci-scripts', r.line, `\`${m[0].trim()}\` runs every dependency's install script on the runner.`, `use \`${SAFE_CI}\`.`);
+      }
+    }
+  }
+  for (const job of workflowJobs(text)) {
+    const bodies = job.runs.map((r) => ({ line: r.line, text: uncommented(r.text) }));
+    const ci = bodies.findIndex((b) => /(?<![\w-])npm\s+ci\b[^\n;&|]*--ignore-scripts/.test(b.text));
+    if (ci < 0) continue;
+    const sg = bodies.findIndex((b, i) => i >= ci && RUNS_AST_GREP.test(b.text));
+    if (sg < 0) continue;
+    if (!bodies.slice(0, sg + 1).some((b) => /\bnpm\s+rebuild\s+(?:[^\n;&|]*\s)?@ast-grep\/cli\b/.test(b.text))) {
+      add(
+        'workflow/ast-grep-unlinked',
+        bodies[ci]?.line ?? job.line,
+        `job ${job.name} installs with --ignore-scripts and then runs ast-grep, but never runs \`npm rebuild @ast-grep/cli\`: `
+          + '.bin/ast-grep is an unlinked placeholder and fails with ENOEXEC.',
+        `use \`${SAFE_CI}\`.`,
+      );
+    }
+  }
+  return out;
+}
+
+export interface LintLock {
+  readonly plugins: readonly string[];
+  readonly categories: Readonly<Record<string, string>>;
+  readonly options: { readonly denyWarnings: boolean; readonly reportUnusedDisableDirectives: string };
+  readonly rules: readonly string[];
+  readonly overridesMayTurnOff: readonly string[];
+  /** Numeric size rules (max-depth, max-lines-per-function, complexity): the config's `max` may never exceed these. */
+  readonly ceilings: Readonly<Record<string, number>>;
+}
+
+export function readLintLock(path = join(dirname(fileURLToPath(import.meta.url)), 'lint-lock.json')): LintLock {
+  const v = parseJson(readFileSync(path, 'utf8'));
+  if (!isRecord(v) || !isRecord(v['categories']) || !isRecord(v['options'])) throw new TypeError(`${path}: not a lint lock`);
+  const categories: Record<string, string> = {};
+  for (const [k, x] of Object.entries(v['categories'])) if (typeof x === 'string') categories[k] = x;
+  const o = v['options'];
+  const ceilings: Record<string, number> = {};
+  if (isRecord(v['ceilings'])) for (const [k, x] of Object.entries(v['ceilings'])) if (typeof x === 'number') ceilings[k] = x;
+  return {
+    ceilings,
+    plugins: strings(v['plugins']), categories, rules: strings(v['rules']), overridesMayTurnOff: strings(v['overridesMayTurnOff']),
+    options: { denyWarnings: o['denyWarnings'] === true, reportUnusedDisableDirectives: typeof o['reportUnusedDisableDirectives'] === 'string' ? o['reportUnusedDisableDirectives'] : 'error' },
+  };
+}
+
+const severityOf = (v: unknown): unknown => (Array.isArray(v) ? v[0] : v);
+const isError = (v: unknown): boolean => { const s = severityOf(v); return s === 'error' || s === 'deny' || s === 2; };
+const maxOf = (v: unknown): number | null => { const o: unknown = Array.isArray(v) ? v[1] : undefined; return isRecord(o) && typeof o['max'] === 'number' ? o['max'] : null; };
+const isOffOrWarn = (v: unknown): boolean => { const s = severityOf(v); return s === 'off' || s === 'allow' || s === 'warn' || s === 0 || s === 1; };
+
+/** The lint lock: every locked rule, category, option and plugin still at error in the oxlint config. */
+export function checkLint(file: string, text: string, lock: LintLock): Finding[] {
+  const out: Finding[] = [];
+  const lines = text.split('\n');
+  const lineOf = (needle: string): number => { const i = lines.findIndex((l) => l.includes(`"${needle}"`)); return i < 0 ? 1 : i + 1; };
+  const add = (rule: string, line: number, message: string, fix: string): void => { out.push(finding('lint-lock', rule, file, line, message, fix)); };
+  let cfg: unknown;
+  try {
+    cfg = parseJson(text);
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+    add('lint/unreadable', 1, `the oxlint config is not JSON: ${error.message}`, 'restore valid JSON; an unreadable config lints nothing.');
+    return out;
+  }
+  if (!isRecord(cfg)) { add('lint/unreadable', 1, 'the oxlint config is not an object.', 'restore it from the kit.'); return out; }
+  const rules = isRecord(cfg['rules']) ? cfg['rules'] : {};
+  const categories = isRecord(cfg['categories']) ? cfg['categories'] : {};
+  const options = isRecord(cfg['options']) ? cfg['options'] : {};
+  const plugins = strings(cfg['plugins']);
+  for (const p of lock.plugins) if (!plugins.includes(p)) add('lint/plugin-removed', lineOf('plugins'), `plugin ${p} was removed: every rule it carries is off.`, `put "${p}" back in plugins.`);
+  for (const [c, want] of Object.entries(lock.categories)) {
+    if (!isError(categories[c])) add('lint/category-lowered', lineOf(c), `category ${c} is ${JSON.stringify(categories[c] ?? 'unset')}, locked at ${want}.`, `set "${c}": "error".`);
+  }
+  if (lock.options.denyWarnings && options['denyWarnings'] !== true) add('lint/option-lowered', lineOf('denyWarnings'), 'denyWarnings is off: warnings no longer fail the run.', 'set options.denyWarnings to true.');
+  if (!isError(options['reportUnusedDisableDirectives'])) add('lint/option-lowered', lineOf('reportUnusedDisableDirectives'), 'unused disable directives are no longer errors.', 'set options.reportUnusedDisableDirectives to "error".');
+  for (const r of lock.rules) {
+    if (!(r in rules)) add('lint/rule-removed', lineOf('rules'), `locked rule ${r} was removed from the config.`, `restore "${r}": "error" (lint-lock.json lists the locked set).`);
+    else if (!isError(rules[r])) add('lint/rule-lowered', lineOf(r), `locked rule ${r} is ${JSON.stringify(severityOf(rules[r]))}, locked at error.`, `set "${r}" back to "error".`);
+  }
+  for (const [r, ceiling] of Object.entries(lock.ceilings ?? {})) {
+    if (!(r in rules)) continue;
+    const max = maxOf(rules[r]);
+    if (max === null || max > ceiling) add('lint/ceiling-raised', lineOf(r), `${r} allows ${max ?? 'any size'}, above its shrink-only ceiling ${ceiling}.`, `set "${r}" back to ["error", { "max": ${ceiling} }] or lower; split the function rather than raise the ceiling.`);
+  }
+  const overrides = Array.isArray(cfg['overrides']) ? cfg['overrides'] : [];
+  for (const o of overrides) {
+    if (!isRecord(o) || !isRecord(o['rules'])) continue;
+    for (const [r, v] of Object.entries(o['rules'])) {
+      if (lock.rules.includes(r) && isOffOrWarn(v) && !lock.overridesMayTurnOff.includes(r)) {
+        add('lint/override-disables', lineOf(r), `an override turns locked rule ${r} ${JSON.stringify(severityOf(v))} for ${strings(o['files']).join(', ')}.`, 'remove the override; only the rules in lint-lock.json overridesMayTurnOff may be relaxed per path.');
+      }
+    }
+  }
+  return out;
+}
+
+/** The workflow's jobs: name, first line and every `run:` command inside the job, in order. */
+function workflowJobs(text: string): { readonly name: string; readonly line: number; readonly body: string; readonly runs: readonly RunCommand[] }[] {
+  const lines = text.split('\n');
+  const start = lines.findIndex((l) => /^jobs:\s*$/.test(l));
+  if (start < 0) return [];
+  const heads: { name: string; line: number }[] = [];
+  for (let i = start + 1; i < lines.length; i++) {
+    const l = lines[i] ?? '';
+    if (/^\S/.test(l)) break;
+    const m = /^ {2}([\w-]+):\s*$/.exec(l);
+    if (m?.[1] !== undefined) heads.push({ name: m[1], line: i + 1 });
+  }
+  const all = runCommands(text);
+  return heads.map((h, i) => {
+    const end = heads[i + 1]?.line ?? lines.length + 1;
+    return { name: h.name, line: h.line, body: lines.slice(h.line - 1, end - 1).join('\n'), runs: all.filter((r) => r.line > h.line && r.line < end) };
+  });
+}
+
+export interface PlaneWorkflowOptions {
+  /** Host tools bin/siso-check.ts fails closed on when they are absent (its missing() calls). */
+  readonly hostTools: readonly string[];
+  /** The repo holds a Quint spec the heavy job model-checks. */
+  readonly quint: boolean;
+  /** The repo has its own witness receipts (proof.features.json). */
+  readonly proof: boolean;
+  /** Pinned Quint definitions (PROPERTY_PINS): every --invariant and --temporal name must be one of them. */
+  readonly pinned?: readonly string[];
+  /** The temporal property the heavy job must check, exactly (re-audit #3: `--temporal=alwaysTrue` was green). */
+  readonly temporal?: string | null;
+  /** The ledger spec, whose `inv` the heavy job must prove to LEDGER_MODEL_DEPTH, not only sample with `quint run`. */
+  readonly ledger?: string | null;
+  /** Per spec, the pinned `<indInv>,<indInit>` that proves its inv at every depth, in place of its model-check depth. */
+  readonly inductions?: Readonly<Record<string, string>>;
+  /** The repo has the deploy rehearsal: some job must run its test. */
+  readonly rehearsal?: boolean;
+  /** The repo has siso-oss-check: CI must run it with the private deny list from a secret (--require-deny). */
+  readonly ossDeny?: boolean;
+}
+/** The diff-scoped mutant floor in CI: a lower --threshold lets an unpinned change merge. */
+const MIN_MUTANT_THRESHOLD = 80;
+/** Paths a pull_request/push filter must keep: narrowing them (to docs/** say) means no check runs on code. */
+const REQUIRED_TRIGGER_PATHS = ['**/*.ts', '**/*.json', '**/*.yml', '**/*.sh', '**/*.qnt', '.agents/**', '.claude/**', '.github/**'];
+/** A step the release depends on; a step-level `if:` in front of one switches it off. */
+const REQUIRED_STEP = /\bnpm\s+run\s+(?:verify|test(?::cold)?|locks|check:fast|typecheck|prove:verify-live)\b|quint\s+verify|quint-verify-gate\.ts|prove-anti-forge\.ts\s+check\b|siso-flywheel-fresh\.ts|siso-diff-mutants|rehearsal\.test|siso-oss-check/;
+/** A run block without its comment lines and trailing comments: a tool named in a comment installs nothing. */
+const uncommented = (text: string): string => text.split('\n').filter((l) => !/^\s*#/.test(l)).map((l) => l.replace(/\s+#.*$/, '')).join('\n');
+const MIN_MODEL_DEPTH = 12;
+/** A model-check step: bare `quint verify`, or the gate that wraps it and accepts only its "[ok]" verdict. */
+const MODEL_CHECK = /\bquint\s+verify\b|quint-verify-gate\.ts\b/;
+/** The ledger's evict-then-reapply path, the edge noDoubleApply guards, is 7 steps (MAX_KEYS 2); 12 outlasts a CI job. */
+const LEDGER_MODEL_DEPTH = 8;
+const INSTALL = /\b(?:apt-get|apt|brew|curl|wget|go\s+install|npm\s+install|pip\s+install)\b/;
+const word = (w: string): RegExp => new RegExp(`(?<![\\w-])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`);
+
+/** Every downloaded release is a fixed version whose archive is checked against a written sha256/sha512 (V04). */
+function pinnedDownloads(file: string, text: string): Finding[] {
+  const out: Finding[] = [];
+  for (const r of runCommands(text)) {
+    const lines = uncommented(r.text).split('\n');
+    for (const [k, l] of lines.entries()) {
+      const at = r.line + (r.text.includes('\n') ? k + 1 : 0);
+      if (/\/releases\/latest\b|\/latest\/download\b|[@/]latest(?![\w.-])/.test(l)) {
+        out.push(finding('workflow-lock', 'workflow/unpinned-download', file, at, `\`${l.trim().slice(0, 90)}\` fetches "latest": CI runs whatever was released last.`, 'pin an exact release (vX.Y.Z) and its checksum.'));
+      }
+      const go = /\bgo\s+install\s+\S+@(\S+)/.exec(l);
+      if (go !== null && !/^v\d+\.\d+\.\d+$/.test(go[1] ?? '')) out.push(finding('workflow-lock', 'workflow/unpinned-download', file, at, `go install at @${go[1] ?? ''}: not an exact module version.`, 'pin @vX.Y.Z (the Go checksum database then pins the code).'));
+      const continued = l.endsWith('\\');
+      const command = continued ? l.slice(0, -1) + (lines[k + 1] ?? '') : l;
+      const dl = /\b(?:curl|wget)\b[^\n]*?\s-[A-Za-z]*[oO]\s+(\S+)\s+(https?:\/\/\S+)/.exec(command);
+      if (dl === null) continue;
+      const [, out1 = '', url = ''] = dl;
+      if (/\/releases\/download\//.test(url) && !/\/releases\/download\/(?:[\w-]+\/)?v?\d+\.\d+\.\d+\//.test(url)) {
+        out.push(finding('workflow-lock', 'workflow/unpinned-download', file, at, `${url} is not an exact release.`, 'download a fixed vX.Y.Z release.'));
+      }
+      const sum = new RegExp(`['"]?[0-9a-f]{64}(?:[0-9a-f]{64})?\\s+${out1.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}['"]?\\s*\\|\\s*sha(?:256|512)sum\\s+-c`);
+      // Both architecture branches can write the same filename. A later branch cannot attest this download.
+      if (!sum.test(lines[k + (continued ? 2 : 1)] ?? '')) {
+        out.push(finding('workflow-lock', 'workflow/unchecked-download', file, at, `${out1} is unpacked without a written checksum: a swapped release asset runs in CI.`, `add \`echo '<sha256>  ${out1}' | sha256sum -c -\` right after the download.`));
+      }
+    }
+  }
+  return out;
+}
+
+/** `--shard X`: X is `${{ matrix.<key> }}` (its key) or a literal (no key). */
+const SHARD = /--shard[= ](?:"?\$\{\{\s*matrix\.([\w-]+)\s*\}\}"?|(\S+))/;
+/** A sharded step proves its share only: whole only when its job's matrix lists every 1/n..n/n, inline, none excluded. */
+function shardedSteps(file: string, jobs: ReturnType<typeof workflowJobs>): Finding[] {
+  const out: Finding[] = [];
+  for (const j of jobs) {
+    const commands = j.runs.map((r) => uncommented(r.text)).join('\n');
+    if (/\b(?:prove:verify-live|siso-prove\.ts\b[^\n]*--verify-live)\b[\s\S]*prove-anti-forge\.ts\s+check\b[^\n]*--shard\b/.test(commands)) {
+      out.push(finding('workflow-lock', 'workflow/proof-shard', file, j.line,
+        'A shard rewrites its weights before the witness pass, moving features between runners.',
+        'Run the sharded witness check before prove:verify-live so every runner partitions the committed costs.'));
+    }
+    for (const r of j.runs) {
+      const m = SHARD.exec(uncommented(r.text));
+      if (m === null) continue;
+      const key = m[1];
+      const list = key === undefined ? undefined : new RegExp(`^\\s+${key}:\\s*\\[([^\\]]*)\\]\\s*$`, 'm').exec(j.body)?.[1];
+      const got = list?.split(',').map((x) => x.trim().replace(/^(['"])(.*)\1$/, '$2')) ?? [];
+      const whole = got.length > 0 && got.every((x, i) => x === `${i + 1}/${got.length}`) && !/^\s+(?:include|exclude):/m.test(j.body);
+      if (!whole) {
+        out.push(finding('workflow-lock', 'workflow/proof-shard', file, r.line, `job ${j.name} runs --shard ${key === undefined ? m[2] ?? '' : `matrix.${key} = [${got.join(', ')}]`}: a shard no job runs leaves its features unproven while CI is green.`,
+          'pass --shard ${{ matrix.shard }} and list every shard inline in the job\'s strategy.matrix (shard: [1/n, ..., n/n]), with no include or exclude.'));
+      }
+    }
+  }
+  return out;
+}
+
+/** verify's CI clock: `npm run verify:ci`, `npm run verify -- --ci` or siso-check.ts --ci. */
+const CI_CLOCK = /\bnpm\s+run\s+verify(?::ci\b|\s+--\s+(?:[^\n]*\s)?--ci\b)|siso-check\.ts\s+(?:[^\n]*\s)?--ci\b/;
+/** The CI clock leaves the gold suites to a test:cold after it in its job and the live re-proofs to some job's steps. */
+function ciClock(file: string, jobs: ReturnType<typeof workflowJobs>): Finding[] {
+  const all = jobs.flatMap((j) => j.runs.map((r) => uncommented(r.text)));
+  const live = all.some((t) => /\bprove:verify-live\b/.test(t) || /prove-anti-forge\.ts\s+check\b[^\n]*\s--verify-live\b/.test(t));
+  const out: Finding[] = [];
+  for (const j of jobs) {
+    for (const [k, r] of j.runs.entries()) {
+      if (!CI_CLOCK.test(uncommented(r.text))) continue;
+      const cold = j.runs.slice(k + 1).some((x) => TEST_CMD.test(uncommented(x.text)));
+      const lost = [
+        cold ? '' : `no test:cold follows it in job ${j.name}, so the gold suites never run`,
+        live ? '' : 'no step re-proves docs/receipts live',
+      ];
+      if (!cold || !live) {
+        const why = `verify's CI clock skips gold-suites and checks proofs only fresh, but ${lost.filter(Boolean).join(' and ')}.`;
+        out.push(finding('workflow-lock', 'workflow/ci-clock', file, r.line, why,
+          'run `npm run test:cold` after it in the same job and keep prove:verify-live, or run `npm run verify`.'));
+      }
+    }
+  }
+  return out;
+}
+
+/** A job switched off (`if: false`, any job-level condition other than the two event gates) or a required step behind `if:`. */
+function disabledJobs(file: string, text: string, jobs: ReturnType<typeof workflowJobs>, fastName: string | null): Finding[] {
+  const out: Finding[] = [];
+  for (const j of jobs) {
+    const cond = /^ {4}if:\s*(.*?)\s*$/m.exec(j.body);
+    if (cond === null) continue;
+    const want = j.name === fastName ? "github.event_name == 'pull_request'" : "github.event_name != 'pull_request'";
+    if (cond[1] !== want) {
+      out.push(finding('workflow-lock', 'workflow/job-disabled', file, j.line, `job ${j.name} runs only \`if: ${cond[1] ?? ''}\`: a constant or narrowed condition switches the job off.`, `use \`if: ${want}\` or drop the condition.`));
+    }
+  }
+  const lines = text.split('\n');
+  for (const [i, l] of lines.entries()) {
+    const m = /^(\s*)-\s+if:\s*(.*)$|^(\s+)if:\s*(.*)$/.exec(l);
+    if (m === null || /^ {4}if:/.test(l)) continue;
+    const step = [l];
+    for (let k = i + 1; k < lines.length && !/^\s*-\s/.test(lines[k] ?? '') && /^\s{6,}\S/.test(lines[k] ?? ''); k++) step.push(lines[k] ?? '');
+    for (let k = i - 1; k >= 0 && !/^\s*-\s/.test(lines[k + 1] ?? '') && /^\s{6,}\S/.test(lines[k] ?? ''); k--) step.unshift(lines[k] ?? '');
+    const body = uncommented(step.join('\n'));
+    if (REQUIRED_STEP.test(body)) out.push(finding('workflow-lock', 'workflow/job-disabled', file, i + 1, `a required step runs only \`if: ${(m[2] ?? m[4] ?? '').trim()}\`.`, 'drop the step condition; a required step always runs in its job.'));
+  }
+  return out;
+}
+
+/** The pull_request and push triggers keep every code path (no paths-ignore, no narrowed paths list). */
+function triggerPaths(file: string, text: string): Finding[] {
+  const out: Finding[] = [];
+  const lines = text.split('\n');
+  const on = lines.findIndex((l) => /^on:\s*$/.test(l));
+  if (on < 0) return out;
+  let event: string | null = null;
+  for (let i = on + 1; i < lines.length && !/^\S/.test(lines[i] ?? ''); i++) {
+    const l = (lines[i] ?? '').replace(/\s+#.*$/, '');
+    const ev = /^ {2}([\w-]+):/.exec(l);
+    if (ev !== null) { event = ev[1] ?? null; continue; }
+    if (event !== 'pull_request' && event !== 'push') continue;
+    if (/^\s+paths-ignore:/.test(l)) out.push(finding('workflow-lock', 'workflow/paths-narrowed', file, i + 1, `${event} has paths-ignore: a change to an ignored path runs no check.`, 'drop paths-ignore.'));
+    const p = /^\s+paths:\s*(.*)$/.exec(l);
+    if (p === null) continue;
+    let items = [...(p[1] ?? '').matchAll(/['"]([^'"]+)['"]|([^\s,[\]'"]+)/g)].map((x) => x[1] ?? x[2] ?? '');
+    if ((p[1] ?? '').trim() === '') {
+      items = [];
+      for (let k = i + 1; k < lines.length && /^\s+-\s/.test(lines[k] ?? ''); k++) items.push((lines[k] ?? '').replace(/^\s+-\s+/, '').replace(/^['"]|['"]\s*$/g, '').trim());
+    }
+    const missing = REQUIRED_TRIGGER_PATHS.filter((x) => !items.includes(x));
+    if (missing.length > 0) out.push(finding('workflow-lock', 'workflow/paths-narrowed', file, i + 1, `${event} paths leave out ${missing.join(', ')}: a change there runs no check.`, `keep ${REQUIRED_TRIGGER_PATHS.join(', ')} in the paths list.`));
+  }
+  return out;
+}
+
+/** Enforce the host toolchain, PR checks and formal verification depth on the kernel workflow. */
+export function checkPlaneWorkflow(file: string, text: string, o: PlaneWorkflowOptions): Finding[] {
+  const out: Finding[] = [];
+  const add = (rule: string, line: number, message: string, fix: string): void => { out.push(finding('workflow-lock', rule, file, line, message, fix)); };
+  const jobs = workflowJobs(text);
+  const verifyJob = jobs.find((j) => j.runs.some((r) => /\bnpm\s+run\s+verify\b/.test(r.text)));
+  if (verifyJob) {
+    const at = verifyJob.runs.findIndex((r) => /\bnpm\s+run\s+verify\b/.test(r.text));
+    const before = verifyJob.runs.slice(0, at).map((r) => uncommented(r.text)).filter((s) => INSTALL.test(s));
+    for (const t of o.hostTools) {
+      if (!before.some((s) => s.split('\n').some((l) => word(t).test(l) && (INSTALL.test(l) || /\btar\s+-x|\bunzip\b|sha(?:256|512)sum\s+-c/.test(l))))) add('workflow/tool-not-installed', verifyJob.line, `job ${verifyJob.name} runs \`npm run verify\`, which fails closed without ${t}, but no step before it installs ${t}: the first CI run is red.`, `add an install step for a pinned ${t} release (download, sha256sum -c, onto $GITHUB_PATH) before npm run verify.`);
+    }
+  }
+  const fast = jobs.find((j) => /^\s*if:.*github\.event_name\s*==\s*'pull_request'/m.test(j.body)) ?? jobs.find((j) => j.name === 'fast');
+  if (!fast) add('workflow/fast-job', 1, 'no job runs on pull requests: a change reaches main with no check.', 'add a `fast` job with `if: github.event_name == \'pull_request\'`.');
+  else {
+    const has = (re: RegExp): boolean => fast.runs.some((r) => re.test(r.text));
+    if (!has(/\bnode bin\/siso-flywheel-fresh\.ts\b/)) add('workflow/fast-job', fast.line,
+      'PRs must check the enforcement tree before merge.', 'run node bin/siso-flywheel-fresh.ts with full history.');
+    if (!has(/\bcheck:fast\b|siso-check\.ts\s+--fast\b/)) add('workflow/fast-job', fast.line, `job ${fast.name} does not run check:fast: a pull request that breaks a test passes its required check.`, 'add `npm run check:fast -- <changed files>` to the pull-request job.');
+    if (!has(/\bnpm\s+run\s+locks\b|siso-locks\.ts\b/)) add('workflow/fast-job', fast.line, `job ${fast.name} does not run the locks: a pull request can weaken a gate.`, 'add `npm run locks` to the pull-request job.');
+    for (const r of fast.runs.filter((x) => /siso-diff-mutants/.test(x.text))) {
+      const th = /--threshold[= ](\d+(?:\.\d+)?)/.exec(r.text);
+      if (th !== null && Number(th[1]) < MIN_MUTANT_THRESHOLD) add('workflow/mutant-threshold', r.line, `diff-mutants runs at --threshold ${th[1] ?? ''}: below ${MIN_MUTANT_THRESHOLD} a change no test pins merges.`, `set --threshold ${MIN_MUTANT_THRESHOLD} (or higher).`);
+    }
+    if (!has(/siso-diff-mutants\.ts\b|\bdiff-mutants\b/)) add('workflow/fast-job', fast.line, `job ${fast.name} runs no diff-scoped mutants: a changed line no test pins merges.`, 'add `node bin/siso-diff-mutants.ts --base origin/$GITHUB_BASE_REF --merge-base` to the pull-request job.');
+  }
+  const runs = runCommands(text);
+  if (o.quint) {
+    const verifies = runs.filter((r) => MODEL_CHECK.test(r.text));
+    for (const r of verifies.filter((v) => !/quint-verify-gate\.ts\b[^\n]*--require-proof\b/.test(uncommented(v.text)))) {
+      add('workflow/model-check-unchecked', r.line, 'a bare quint verify can exit 0 with no verdict (its temporal y/N prompt on a closed stdin did).',
+        'run it as `node packages/formal/quint-verify-gate.ts <spec> --invariant=<name> --max-steps=<n> --require-proof`.');
+    }
+    if (!verifies.some((r) => /--invariant[= ]\S+/.test(r.text))) add('workflow/model-check', 1, 'no `quint verify --invariant` step: the spec\'s safety invariant is never model-checked.', 'add `npx quint verify --main=<module> --invariant=inv --max-steps=12 <spec>` to the heavy job.');
+    for (const j of jobs) {
+      const at = j.runs.findIndex((r) => MODEL_CHECK.test(r.text));
+      if (at >= 0 && !j.runs.slice(0, at).some((r) => /JAVA_HOME_21_X64\}?\/bin"?\s*>>\s*"?\$\{?GITHUB_PATH/.test(uncommented(r.text)))) {
+        add('workflow/model-check-jdk', j.runs[at]?.line ?? j.line, `job ${j.name} runs quint verify with the runner's default java (17) on PATH: Apalache needs 21.`,
+          'add `- run: echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"` before the first quint verify step.');
+      }
+    }
+    const pinned = o.pinned ?? [];
+    for (const r of verifies) {
+      for (const m of r.text.matchAll(/--(invariant|temporal)[= ](\S+)/g)) {
+        const name = m[2] ?? '';
+        if (pinned.length > 0 && !pinned.includes(name)) add('workflow/model-check-property', r.line, `quint verify checks --${m[1] ?? ''}=${name}, which is not a pinned property: any tautology can stand in.`, `check a property PROPERTY_PINS holds (${pinned.join(', ')}).`);
+      }
+      const depth = /--max-steps[= ](\d+)/.exec(r.text), ledger = o.ledger ? r.text.includes(o.ledger) : false;
+      const ind = /--inductive[= ](\S+)/.exec(r.text)?.[1];
+      const pinnedInd = Object.entries(o.inductions ?? {}).find(([spec]) => r.text.includes(spec))?.[1];
+      if (ind !== undefined && ind !== pinnedInd) {
+        add('workflow/model-check-property', r.line,
+          `quint verify proves by induction from ${ind}, not its spec's pinned ${pinnedInd ?? 'induction (none)'}: an unpinned indInit can build no state.`,
+          `prove it with --inductive=${pinnedInd ?? '<pinned>'}, or bound the check with --max-steps.`);
+      }
+      const [min, what] = ledger ? [LEDGER_MODEL_DEPTH, "ledger's evict-then-reapply"] : [MIN_MODEL_DEPTH, "release machine's rollback"];
+      if (ind === undefined && (depth === null || Number(depth[1]) < min)) {
+        add('workflow/model-check-depth', r.line, `quint verify runs at depth ${depth?.[1] ?? 'default'}: below ${min} the ${what} paths are never reached.`,
+          `set --max-steps=${min} (or deeper).`);
+      }
+    }
+    if (o.ledger && !verifies.some((r) => r.text.includes(o.ledger ?? '') && /--invariant[= ]inv(?!\S)/.test(r.text))) {
+      add('workflow/model-check', 1, `no quint verify step proves ${o.ledger}'s inv: the ledger is only sampled by quint run.`,
+        `add \`npx quint verify --main=idempotency_ledger --invariant=inv --max-steps=${LEDGER_MODEL_DEPTH} ${o.ledger}\` to a job.`);
+    }
+    if (o.temporal && !verifies.some((r) => new RegExp(`--temporal[= ]${o.temporal ?? ''}(?!\\S)`).test(r.text))) {
+      add('workflow/model-check-property', 1, `no quint verify step checks --temporal=${o.temporal}: the liveness property is checked by nothing.`, `add \`npx quint verify --temporal=${o.temporal} --max-steps=${MIN_MODEL_DEPTH}\` to the heavy job.`);
+    }
+  }
+  out.push(...pinnedDownloads(file, text), ...disabledJobs(file, text, jobs, fast?.name ?? null), ...triggerPaths(file, text), ...shardedSteps(file, jobs));
+  out.push(...ciClock(file, jobs));
+  if (o.rehearsal && !runs.some((r) => /(?:strict-test-assert|siso-test)\.ts\b[^\n]*packages\/deploy\/rehearsal\.test\.ts/.test(uncommented(r.text)))) {
+    add('workflow/rehearsal-step', 1, 'no step runs packages/deploy/rehearsal.test.ts: the real deploy rehearsal never runs in CI.', 'add `node packages/teeth/strict-test-assert.ts -- packages/deploy/rehearsal.test.ts` to the rehearsal job.');
+  }
+  if (o.ossDeny && !(runs.some((r) => /SISO_OSS_DENY_FILE=/.test(r.text) && /siso-oss-check\.ts\b[^\n]*--require-deny\b/.test(uncommented(r.text))) && /\$\{\{\s*secrets\.SISO_OSS_DENY\s*\}\}/.test(text))) {
+    add('workflow/oss-deny', 1, 'no step runs siso-oss-check with the private deny list (SISO_OSS_DENY_FILE from secrets.SISO_OSS_DENY, --require-deny): a private name reaches the public repo.', 'add the oss-deny step: write secrets.SISO_OSS_DENY to a file, run SISO_OSS_DENY_FILE=<file> node bin/siso-oss-check.ts --require-deny .');
+  }
+  if (o.proof && !runs.some((r) => /prove-anti-forge\.ts\s+check\b/.test(r.text) && /--verify-live\b/.test(r.text) && /--require-signature\b/.test(r.text))) {
+    add('workflow/proof-signature', 1, 'no step re-proves the witness receipts live under the CI-held key: a forged receipt is only caught locally.', 'add `node packages/teeth/prove-anti-forge.ts check --repo . --verify-live --require-signature` with SISO_PROOF_KEY from secrets.');
+  }
+  return out;
+}

@@ -1,0 +1,79 @@
+{
+  "schema": "siso.corpus-stratum/1",
+  "stratum": 4,
+  "id": "business-economics-exo",
+  "title": "Business Physics, Exponential Organizations 2.0 & Agency Unit Economics",
+  "updatedAt": "2026-12-10",
+  "atoms": [
+    {
+      "id": "S4-001",
+      "title": "Exponential Organizations 2.0: MTP + SCALE + IDEAS (Salim Ismail, Peter Diamandis, Michael Malone)",
+      "principle": "Build every Business OS around a Massive Transformative Purpose (MTP), five external abundance levers (SCALE: Staff on Demand, Community & Crowd, Algorithms, Leveraged Assets, Engagement) and five internal control levers (IDEAS: Interfaces, Dashboards, Experimentation, Autonomy, Social Technologies).",
+      "physics": "Organizations that couple digital abundance (SCALE) with deterministic feedback interfaces (IDEAS) scale 10x faster at 1/10th marginal headcount.",
+      "bedrockMapping": "Standardized Industry Pack template + real-time telemetry dashboards + autonomous agent execution."
+    },
+    {
+      "id": "S4-002",
+      "title": "Negative Cash Conversion Cycle (CCC) Wedge",
+      "principle": "Collect deposits, retainers, or upfront usage commitments before paying supplier/compute/fulfillment bills so growth generates free cash flow instead of starving working capital.",
+      "physics": "When CCC < 0 days, every new client funds the next ten clients organically without external dilution.",
+      "bedrockMapping": "Ledger & billing packs model CCC explicitly; every client proposal anchors on measurable cash-cycle acceleration."
+    },
+    {
+      "id": "S4-003",
+      "title": "Universal Standardized Industry Pack > One-Off Bespoke Client OS",
+      "principle": "Do not hand-craft bespoke infrastructure per client. Build one universal standardized pack containing domain compiler, UI recipes, auth/billing/ledger primitives, CI gates, and agent skills so an agent can drop into any new industry cold and ship a T3 Business OS in 48 hours.",
+      "physics": "Amortizes R&D across N clients while keeping every client repo purely declarative data + brand + domain schema.",
+      "bedrockMapping": "packages/edg + packages/packs + packages/ui-recipes + 48h Client Birth Drill."
+    },
+    {
+      "id": "S4-004",
+      "title": "Client = Data + Brand Only; Reusable Code Moves Upstream Same PR",
+      "principle": "A client repository holds strictly its brand tokens, domain schema, content, and customer data. Any reusable workflow, UI pattern, or check is promoted into the shared pack or Bedrock kernel in the same PR so every future client inherits it automatically.",
+      "physics": "Prevents agency fork-rot where 10 clients become 10 diverging legacy codebases.",
+      "bedrockMapping": "Layer rule: clients import packs/packages; never fork module code."
+    },
+    {
+      "id": "S4-005",
+      "title": "90-Day Compounding 100x ROI Filter",
+      "principle": "Score every proposed build across Tokens saved, Cycle speed, Abstractions reused across houses, Reliability/rework eliminated, and Cash/margin impact over 90 days. Kill 1.02x theater before writing a single line.",
+      "physics": "Engineering capacity is finite; compounding primitives multiply every future week while one-off polish decays immediately.",
+      "bedrockMapping": "100x-roi skill + ROI cards on every roadmap item."
+    },
+    {
+      "id": "S4-006",
+      "title": "Shadow Pricing & Utilization Accounting for Flat-Rate Compute",
+      "principle": "A $0 marginal invoice on a flat-rate subscription seat is true for accounting and useless for routing. Price every run at list-rate shadow cost alongside true utilization percentage to optimize throughput per dollar and pocket the flat-seat spread when billing clients.",
+      "physics": "Measured idle utilization on flat seats often sits below 5%; routing overflow smartly captures 10x+ effective compute per dollar.",
+      "bedrockMapping": "Bifrost cost ledger + per-client cost-cap.json + list-price client attribution."
+    },
+    {
+      "id": "S4-007",
+      "title": "Corporate Immune-System Neutralization (ExO 2.0)",
+      "principle": "Incumbent organizations reject radical efficiency gains through process friction and political antibodies. Deploy autonomous Business OSes at the edge first (shadow mode -> pilot -> promote) with undeniable before/after receipts until switching is self-evident.",
+      "physics": "Parallel shadow proof eliminates political debate and makes incumbent adoption low-risk.",
+      "bedrockMapping": "shadow.wire-diff + Shadow -> Pilot -> Promote three-rung ladder."
+    },
+    {
+      "id": "S4-008",
+      "title": "Reuse Before Build — and Promote, Never Hoard Shelves",
+      "principle": "Every harvested library, UI component, or OSS tool must receive an explicit verdict (copy / port / keep-separate / read-only / never) and a small curated Top-3 set promoted into live packs; delete dead shelves that never ship.",
+      "physics": "Unpromoted 8,000-item banks create decision paralysis and stale maintenance debt with zero shipping ROI.",
+      "bedrockMapping": "License-verdict + absence-receipt schema + 3-variation curated UI recipe bar."
+    },
+    {
+      "id": "S4-009",
+      "title": "Founder Attention Is the Scarcest Resource on the Balance Sheet",
+      "principle": "Eliminate approval queues, multi-layer relay coordinators, and manual shell handoffs. Pause the human only on physical steps, real money spend, or external messages sent as a person; deliver every other outcome end-to-end with verified evidence.",
+      "physics": "Every unnecessary human round-trip injects hours of latency into millisecond machine loops.",
+      "bedrockMapping": "Reversibility autonomy contract + zero-relay flat owner execution."
+    },
+    {
+      "id": "S4-010",
+      "title": "Zero-Egress Sovereign Cloud Arbitrage",
+      "principle": "Avoid hyperscaler egress and serverless per-request cliffs in production: combine zero-egress object storage (R2), sovereign Postgres on flat-rate Linux compute, and auto-destroying Spot bursts ($0/day idle) for heavy workloads.",
+      "physics": "Cuts recurring cloud COGS by 5x-20x versus managed serverless stacks at scale, preserving >85% software gross margin.",
+      "bedrockMapping": "infra/providers.json + infra/budget-playbooks.json + siso-cloud-box."
+    }
+  ]
+}

@@ -1,0 +1,32 @@
+{
+  "schema": "siso.feature-receipt/2",
+  "feature": "db.pg-pool",
+  "verifier": "node --test packages/db/pg-pool.test.ts",
+  "runs": [
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 6
+    },
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 6
+    }
+  ],
+  "inputs": {
+    "files": 5,
+    "sha256": "414173bf2603b682f82462c9ace563c765c76df3d384d8c1233ba8b7264ecddd"
+  },
+  "planted": {
+    "mutants": [
+      "M-V130-PGPOOL-LEAK",
+      "M-V130-PGPOOL-SHA"
+    ],
+    "killed": [
+      "M-V130-PGPOOL-LEAK",
+      "M-V130-PGPOOL-SHA"
+    ]
+  },
+  "ms": 16782
+}

@@ -1,0 +1,24 @@
+id: v3-hardcoded-export-limit
+language: typescript
+severity: warning
+message: "An export caps rows at a hardcoded limit while reporting totals; the file silently drops rows past the limit."
+note: "Fix: stream/paginate the export to completion (keyset pagination), or fail when the count exceeds the cap."
+files: ["**/*export*", "**/*csv*"]
+ignores: ["**/*.test.ts", "**/*.spec.ts", "**/fixtures/**"]
+rule:
+  all:
+    - any:
+        - kind: string
+          regex: "(?i)\\bLIMIT\\s+\\d{3,}\\b"
+        - kind: template_string
+          regex: "(?i)\\bLIMIT\\s+\\d{3,}\\b"
+        - kind: call_expression
+          pattern: $ROWS.slice(0, $N)
+    - inside:
+        stopBy: end
+        kind: program
+        regex: "(?i)(total|count\\(|sum\\()"
+constraints:
+  N:
+    kind: number
+    regex: "^([5-9]\\d{2}|\\d{4,}|\\d{1,3}(_\\d{3})+)$"

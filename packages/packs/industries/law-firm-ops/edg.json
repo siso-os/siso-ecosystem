@@ -1,0 +1,141 @@
+{
+  "edg": 2, "name": "law-firm-ops", "schema": "lawfirm", "tenant": "firm_id",
+  "idempotency": true, "audit": true, "cursorPagination": true, "pageSize": 50,
+  "tiers": { "partner": "privileged", "fee_earner": "", "paralegal": "", "client": "", "anonymous": "anonymous" },
+  "entities": {
+    "client": {
+      "path": "/clients", "table": "clients", "primaryKey": "id",
+      "fields": {
+        "id":                  "uuid public generated",
+        "display_name":        "text internal required max=80",
+        "email":               "text pii nullable max=120",
+        "phone":               "text pii nullable max=32",
+        "trust_balance_minor": "bigint minor_money default=0 min=0",
+        "kyc_ref":             "text secret nullable",
+        "created_at":          "timestamptz internal generated"
+      },
+      "scopes": { "firm": "", "self": "id = claim:subject_id" },
+      "rules": [
+        "allow partner * * @firm",
+        "allow fee_earner list,get id,display_name,trust_balance_minor,created_at @firm",
+        "allow paralegal list,get id,display_name,created_at @firm",
+        "allow paralegal create display_name @firm",
+        "allow client list,get * @self",
+        "allow client update email,phone @self"
+      ]
+    },
+    "matter": {
+      "path": "/matters", "table": "matters", "primaryKey": "id",
+      "fields": {
+        "id":              "uuid public generated",
+        "client_id":       "uuid internal required ref=client",
+        "status":          "enum internal default=intake values=intake|conflict_hold|open|on_hold|closed|declined",
+        "title":           "text internal required max=160",
+        "practice_area":   "text internal required max=60",
+        "opposing_party":  "text pii nullable max=120",
+        "retainer_minor":  "bigint minor_money default=0 min=0",
+        "currency":        "text internal default=USD min=3 max=3",
+        "privileged_note": "text secret nullable",
+        "opened_at":       "timestamptz internal generated"
+      },
+      "scopes": { "firm": "", "mine": "client_id = claim:subject_id" },
+      "rules": [
+        "allow partner * * @firm",
+        "allow fee_earner list,get id,client_id,status,title,practice_area,retainer_minor,currency,opened_at @firm",
+        "allow fee_earner update status @firm",
+        "allow paralegal list,get id,client_id,status,title,practice_area,opened_at @firm",
+        "allow paralegal create client_id,title,practice_area @firm",
+        "allow client list,get id,status,title,practice_area,retainer_minor,currency,opened_at @mine"
+      ]
+    },
+    "conflict_check": {
+      "path": "/conflict-checks", "table": "conflict_checks", "primaryKey": "id",
+      "fields": {
+        "id":             "uuid public generated",
+        "matter_id":      "uuid internal required ref=matter",
+        "status":         "enum internal default=pending values=pending|clear|potential|conflict|waived",
+        "searched_names": "text pii required max=500",
+        "hit_count":      "int internal default=0 min=0",
+        "decided_by":     "uuid internal nullable",
+        "rationale":      "text secret nullable",
+        "run_at":         "timestamptz internal generated"
+      },
+      "scopes": { "firm": "" },
+      "rules": [
+        "allow partner list,get,create,update * @firm",
+        "allow fee_earner list,get id,matter_id,status,hit_count,run_at @firm",
+        "allow paralegal list,get id,matter_id,status,hit_count,run_at @firm"
+      ]
+    },
+    "time_entry": {
+      "path": "/time-entries", "table": "time_entries", "primaryKey": "id",
+      "fields": {
+        "id":            "uuid public generated",
+        "matter_id":     "uuid internal required ref=matter",
+        "status":        "enum internal default=draft values=draft|submitted|approved|billed|written_off",
+        "timekeeper_id": "uuid internal required",
+        "worked_on":     "text internal required min=10 max=10",
+        "minutes":       "int internal required min=1 max=1440",
+        "rate_minor":    "bigint minor_money required min=0",
+        "amount_minor":  "bigint minor_money required min=0",
+        "narrative":     "text internal required max=500",
+        "created_at":    "timestamptz internal generated"
+      },
+      "scopes": { "firm": "", "own": "timekeeper_id = claim:subject_id" },
+      "rules": [
+        "allow partner list,get,create,update * @firm",
+        "allow fee_earner list,get * @own",
+        "allow fee_earner create matter_id,timekeeper_id,worked_on,minutes,rate_minor,amount_minor,narrative @own",
+        "allow fee_earner update worked_on,minutes,narrative @own",
+        "allow paralegal list,get * @own",
+        "allow paralegal create matter_id,timekeeper_id,worked_on,minutes,rate_minor,amount_minor,narrative @own"
+      ]
+    },
+    "trust": {
+      "path": "/trust-entries", "table": "trust_entries", "primaryKey": "id",
+      "fields": {
+        "id":           "uuid public generated",
+        "client_id":    "uuid internal required ref=client",
+        "matter_id":    "uuid internal required ref=matter",
+        "status":       "enum internal default=pending values=pending|approved|posted|reversed|rejected",
+        "direction":    "enum internal required values=deposit|disbursement|transfer_to_operating|refund",
+        "amount_minor": "bigint minor_money required min=1",
+        "currency":     "text internal default=USD min=3 max=3",
+        "reference":    "text internal required max=120",
+        "approved_by":  "uuid internal nullable",
+        "bank_ref":     "text secret nullable",
+        "requested_at": "timestamptz internal generated"
+      },
+      "scopes": { "firm": "", "mine": "client_id = claim:subject_id" },
+      "rules": [
+        "allow partner list,get,create,update * @firm",
+        "allow fee_earner list,get id,client_id,matter_id,status,direction,amount_minor,currency,reference,requested_at @firm",
+        "allow fee_earner create client_id,matter_id,direction,amount_minor,currency,reference @firm",
+        "allow client list,get id,matter_id,status,direction,amount_minor,currency,reference,requested_at @mine"
+      ]
+    },
+    "document": {
+      "path": "/documents", "table": "documents", "primaryKey": "id",
+      "fields": {
+        "id":          "uuid public generated",
+        "matter_id":   "uuid internal required ref=matter",
+        "status":      "enum internal default=received values=received|quarantined|reviewed|released|destroyed",
+        "title":       "text internal required max=200",
+        "sha256":      "text internal required min=64 max=64",
+        "byte_size":   "bigint internal required min=0",
+        "custodian":   "text internal required max=80",
+        "privileged":  "bool internal default=false",
+        "storage_ref": "text secret nullable",
+        "received_at": "timestamptz internal generated"
+      },
+      "scopes": { "firm": "" },
+      "rules": [
+        "allow partner list,get,create,update * @firm",
+        "allow fee_earner list,get id,matter_id,status,title,sha256,byte_size,custodian,privileged,received_at @firm",
+        "allow fee_earner update status @firm",
+        "allow paralegal list,get id,matter_id,status,title,sha256,byte_size,custodian,privileged,received_at @firm",
+        "allow paralegal create matter_id,title,sha256,byte_size,custodian @firm"
+      ]
+    }
+  }
+}

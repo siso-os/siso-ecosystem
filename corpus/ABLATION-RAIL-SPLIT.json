@@ -1,0 +1,65 @@
+{
+  "schema": "siso.ablation-rail-split/1",
+  "version": "2026-12-14",
+  "owner": "ship-laptop-2",
+  "adr": "docs/adr/ADR-006-ideas-lounge-crdt-sync-and-rail-law.md",
+  "cheapRail": {
+    "tier": "T0-cantrip",
+    "costUsd": 0,
+    "tokens": 0,
+    "enforcement": "deterministic-cli-gates",
+    "forbiddenSpellClasses": ["frontier"],
+    "examples": [
+      "bin/siso-agents-md-congruence-lint.ts"
+    ],
+    "plantedDefectCatchRateTarget": 1.0
+  },
+  "frontierRail": {
+    "tier": "T2-runic-and-T3-mythic",
+    "models": [
+      "claude-opus-5-5",
+      "gemini-4-neon"
+    ],
+    "promptMaxTokens": 650,
+    "fourFieldContract": [
+      "DELETED",
+      "PHYSICS_FLOOR",
+      "KILLS_IT",
+      "DECISIVE_PROBE"
+    ],
+    "ablationProtocol": {
+      "barePassBand": [0.15, 0.7],
+      "minReplicatesPerTask": 5,
+      "softTimeoutSec": 420,
+      "hardTimeoutSec": 480,
+      "costMetric": "usd_per_pass",
+      "scrubEnv": ["NODE_TEST_CONTEXT"]
+    }
+  },
+  "empiricalReceipts": {
+    "source": "_data/world-spellbook/ablation-crucible/ABLATION-RESULTS-2026-12-14.md",
+    "host": "shaans-mac-mini",
+    "date": "2026-12-14",
+    "modelTested": "claude-haiku-5-5",
+    "totalRuns": 36,
+    "arms": {
+      "bare": { "passes": 6, "runs": 9, "passRate": 0.667, "meanTokens": 105156, "costOfPassTokens": 157734, "timeouts": 0 },
+      "superintelligence": { "passes": 5, "runs": 9, "passRate": 0.556, "meanTokens": 110542, "costOfPassTokens": 198976, "timeouts": 2 },
+      "siso-poteto-mode": { "passes": 4, "runs": 9, "passRate": 0.444, "meanTokens": 118480, "costOfPassTokens": 266579, "timeouts": 3 },
+      "world-harvest": { "passes": 3, "runs": 9, "passRate": 0.333, "meanTokens": 128880, "costOfPassTokens": 386640, "timeouts": 3 }
+    },
+    "methodologicalFindings": [
+      "task-01-money-split ceiling-saturated at 12/12 across all arms",
+      "task-02-ui-craft floor-saturated at 0/12 across all arms",
+      "task-03-ledger-race bare already scored 3/3 and absorbed all 8 timeouts at 75 s",
+      "Fisher exact min p at n=3/task is 0.1000 and at n=9 vs 6/9 is 0.2059 (p < 0.05 unreachable)"
+    ]
+  },
+  "ideasLoungeCrdt": {
+    "schema": "siso.lounge/1",
+    "entriesDir": "_data/ideas-lounge/entries/",
+    "mergeStrategy": "atomic-file-per-entry-rsync-set-union",
+    "canonicalHosts": ["omarchy-laptop", "shaans-mac-mini"],
+    "indexEngine": "sqlite-fts5-porter-unicode61"
+  }
+}

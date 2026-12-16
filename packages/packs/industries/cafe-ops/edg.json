@@ -1,0 +1,48 @@
+{
+  "edg": 2, "name": "cafe-ops", "schema": "cafe", "tenant": "cafe_id",
+  "idempotency": true, "audit": true, "cursorPagination": true, "pageSize": 100,
+  "tiers": { "owner": "privileged", "barista": "", "customer": "", "anonymous": "anonymous" },
+  "entities": {
+    "customer": {
+      "path": "/customers", "table": "customers", "primaryKey": "id",
+      "fields": {
+        "id":            "uuid public generated",
+        "display_name":  "text internal required max=60",
+        "phone":         "text pii nullable max=32",
+        "email":         "text pii nullable max=120",
+        "loyalty_minor": "bigint minor_money default=0 min=0",
+        "card_token":    "text secret nullable",
+        "created_at":    "timestamptz internal generated"
+      },
+      "scopes": { "cafe": "", "self": "id = claim:subject_id" },
+      "rules": [
+        "allow owner * * @cafe",
+        "allow barista list,get id,display_name @cafe",
+        "allow customer list,get * @self",
+        "allow customer update display_name,phone,email @self"
+      ]
+    },
+    "order": {
+      "path": "/orders", "table": "orders", "primaryKey": "id",
+      "fields": {
+        "id":            "uuid public generated",
+        "customer_id":   "uuid internal required ref=customer",
+        "status":        "enum internal default=placed values=placed|preparing|ready|collected|cancelled",
+        "items_summary": "text internal required max=500",
+        "total_minor":   "bigint minor_money required min=0",
+        "currency":      "text internal default=GBP min=3 max=3",
+        "pickup_note":   "text pii nullable max=120",
+        "payment_ref":   "text secret nullable",
+        "placed_at":     "timestamptz internal generated"
+      },
+      "scopes": { "cafe": "", "mine": "customer_id = claim:subject_id" },
+      "rules": [
+        "allow owner * * @cafe",
+        "allow barista list,get id,customer_id,status,items_summary,total_minor,currency,placed_at @cafe",
+        "allow barista update status @cafe",
+        "allow customer list,get * @mine",
+        "allow customer create items_summary,total_minor,currency,pickup_note @mine"
+      ]
+    }
+  }
+}

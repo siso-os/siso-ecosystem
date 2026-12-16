@@ -1,0 +1,7 @@
+id: v2-fetch-alias
+valid:
+  - "const res = await fetch(url, { signal });"
+invalid:
+  - "const http = fetch;"
+  - "const f = globalThis.fetch;"
+  - "const g = fetch.bind(globalThis);"

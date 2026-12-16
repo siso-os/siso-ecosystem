@@ -1,0 +1,132 @@
+{
+  "schema": "siso.corpus-stratum/1",
+  "stratum": 18,
+  "id": "edge-zonemaps-executable-harvest-and-live-foundry",
+  "title": "HF Xet Zero-Footer Parquet Zone-Maps, Executable Script Quarantine Harvest, Verbatim T2 Foundry, Self-Testing UI Security Gates & Live Push-Button MCP",
+  "updatedAt": "2026-12-14",
+  "license": "MIT",
+  "distilledByModel": "gemini-4-neon",
+  "evidenceNote": "Original synthesis of measured December 2026 production merges across siso-world-graph, siso-agent-stack, siso-ui-bank, siso-ecosystem, and World Spellbook. Zero verbatim third-party text, zero secrets, zero client names. Every source artifact is SHA-256 locked in sourceSha256.",
+  "atoms": [
+    {
+      "id": "S13-001",
+      "status": "MEASURED",
+      "title": "HF Xet Strong-ETag Zero-Footer Parquet Zone-Maps and Quickwit Single-Footer WASM Hotcache",
+      "summary": "Live HTTP-206 Parquet Thrift footer harvesting minted 6 immutable HF Xet x-xet-hash zone-map sidecars (Psych-101, MMLU-Pro, cold-cases, HumanEval, BigCodeBench, big_patent) paired with a zero-dep footer-skipping buffer and a 29,105 B Quickwit Apache-2.0 single-footer WGH1 WASM hotcache. Warm point queries skip the entire Parquet footer (0 footer bytes fetched) and fail closed on ETag drift.",
+      "principle": "Never download multi-gigabyte Parquet files or repeatedly fetch 20-300 KB footers on every query. Cache exact row-group byte offsets and column statistics keyed by strong immutable content hashes (x-xet-hash == ETag) so warm reads fetch only the matching row-group column pages.",
+      "physics": "Measured warm wire reductions [MEASURED]: Psych-101 291.8x (57,566 B footer skipped), MMLU-Pro 71.4x (17,609 B skipped, 250 B read), cold-cases 19.0x (298,645 B skipped), HumanEval 5.3x (4,653 B skipped), BigCodeBench 5.2x (26,661 B skipped); WASM kernel 29,105 B.",
+      "checkableRule": "packages/columnar/zonemap-footer.core.ts enforces footerBytesFetched === 0 on warm planned queries and throws immediately on ETag/x-xet-hash mismatch or unplanned byte slice requests.",
+      "falsifier": "An HF Xet Parquet shard mutating bytes under an unchanged strong ETag or warm queries still fetching Parquet footer bytes.",
+      "bedrockMapping": "siso-world-graph catalog/zone-maps.json, packages/columnar/zonemap-footer.core.ts, rust/wg-edge-wasm/src/hotcache.rs.",
+      "sourceIds": [
+        "wg-zone-maps",
+        "wg-scoreboard"
+      ],
+      "sourceSha256": [
+        "b221c8b69c80bd7b93e4b888c9013ef57701af4b05c8db49666c6ef13024b1b2",
+        "a6e9d500268400a41286a0453dbe336be1599a40552e2931a351751377315b96"
+      ],
+      "distilledByModel": "gemini-4-neon"
+    },
+    {
+      "id": "S13-002",
+      "status": "MEASURED",
+      "title": "Executable-Script Quarantine Harvesting With Anti-ToxicSkills Scanner v2 Defense-in-Depth",
+      "summary": "Extending quarantine_harvester.py beyond SKILL.md closed a 2,380-script blindspot across already-approved permissive repositories. Harvesting 18 MIT/Apache-2.0 repos at pinned SHAs yielded 350 clean deduplicated executable scripts (3.54 MB indexed, 4.8 MB on disk under a 25 MB hard cap) across 9 buckets (hooks 111, evals 52, task-memory 38, sandbox 36, codemode 35, codegraph 31, stdout-compression 30, git-pr 12, ui-gate 5) while holding 7 flagged true positives strictly out of FTS5.",
+      "principle": "Prose-only skill indexes miss the deterministic scripts (structural JSON truncators, PreToolUse command rewriters, hang blockers, AST sandboxes) that actually cut agent tokens. Harvest executable code only from pinned permissive SHAs into 0444 read-only quarantine gated by a self-testing security scanner.",
+      "physics": "Scanner v2 self-test 34/34 passed (9 original vectors, 8 adversarial bypasses, 11 benign controls, 3 transitive copyleft & script-wall checks); 0 non-clean scripts in SQLite FTS5; siso-world-spellbook scripts query 2.41 ms at $0.",
+      "checkableRule": "extract_world_spellbook.py re-verifies SHA-256 and scan=='clean' before inserting any world_script row; any tampered or flagged file is quarantined out of FTS5.",
+      "falsifier": "A flagged or tampered script entering world-spellbook.sqlite FTS5 or an unlicensed/copyleft repo bypassing the SPDX allowlist.",
+      "bedrockMapping": "world-spellbook quarantine_harvester.py, query_spellbook.py, WORLD-SCRIPTS-CATALOG.json.",
+      "sourceIds": [
+        "world-scripts-catalog"
+      ],
+      "sourceSha256": [
+        "3a62c1162e1ca1a243b984e9680319c223f721cc71d335ab2b8d104d5591a996"
+      ],
+      "distilledByModel": "gemini-4-neon"
+    },
+    {
+      "id": "S13-003",
+      "status": "MEASURED",
+      "title": "Zero-LLM Speaker-Pivot T2 Entity Foundry (69 Verbatim Quote-Grounded Spellbooks)",
+      "summary": "A pure Python speaker-pivot scan over 267,482 claims across 217 dossiers (9.61 s warm, $0, 0 LLM tokens) surfaced 2,664 canonical speakers including 277 rescued thin/missing-folder individuals with >=40 high-signal claims. Two promotion waves minted 50 new verbatim T2 Entity Spellbooks (19 -> 69 total T2 entities, 1,119 verbatim T2 spells) with 3,145/3,145 quotes, URLs, and speaker-consistent claim_ids verified against read-only library shards.",
+      "principle": "Folder-level distillation drops high-signal builders who appear mainly as guests across podcasts and talks. Pivot deterministically by episode-scoped disambiguated speaker identity first, then enforce 100% byte-exact quote and source URL grounding with planted-defect validators.",
+      "physics": "Scan 9.611 s warm / 0 tokens / $0; Wave-1 + Wave-2 yield: 50 entities, 696 spells, 3,145 verbatim quotes verified, 0 grounding failures, 0 alias duplicates, 3/3 planted defects caught per wave, 4/4 homonym guard pass.",
+      "checkableRule": "Every promoted T2 entity JSON must pass deterministic exact-substring quote verification, source URL verification, alias dedupe against existing entities, and 3/3 planted-defect self-tests before World Spellbook ingest.",
+      "falsifier": "Any promoted T2 spellbook carrying a paraphrased quote, missing source URL, homonym false merge, or duplicate alias.",
+      "bedrockMapping": "world-spellbook entities/, speaker_nexus.py, validate_t2_wave2.py.",
+      "sourceIds": [
+        "speaker-nexus-summary",
+        "t2-wave2-summary"
+      ],
+      "sourceSha256": [
+        "da1745b232e372d2414f9c590bcc4118b91846bbb252ed67b91b03884af62940",
+        "f817f59e286cd3072dc41a0e7ee98c79d9c8d303d0c0fddf3ce715d53d7ca35b"
+      ],
+      "distilledByModel": "gemini-4-neon"
+    },
+    {
+      "id": "S13-004",
+      "status": "MEASURED",
+      "title": "Self-Testing 31-Rule Static UI Security Gate (UIB-01..31)",
+      "summary": "siso-ui-gate enforces 31 deterministic zero-false-positive rules covering anti-rewrite organs (UIB-01..07), craft and dark patterns (UIB-08..23), AI slop, neon glow, 100vh traps, positive tabindex, accessibility alt/aria-label (UIB-24..28), raw HTML XSS sinks (UIB-29), target=_blank opener leaks (UIB-30), and UIB-31, backed by an 11/11 planted-defect --self-test (note: the earlier 73-pair Cold-Living calibration deck was synthetic by construction; a real human-labelled calibration deck is pending).",
+      "principle": "Compile aesthetic, accessibility, and frontend security standards into fast pure static rules whose own test harness proves every rule bites on planted defects while maintaining zero false positives on compiled bank organs.",
+      "physics": "266/266 zero-dep tests pass in 5.0 s; laws.ts 152 files / 0 findings; siso-ui-gate --self-test 11/11 caught at $0.",
+      "checkableRule": "packages/gate/self-test.core.ts constructs planted defects via string concatenation so self-scanning packages/ remains at 0 false positives while asserting caught === checked and cleanPassed === true.",
+      "falsifier": "A planted UIB-01..30 defect passing siso-ui-gate --self-test silently or a clean sealed bank organ triggering a false positive.",
+      "bedrockMapping": "siso-ui-bank packages/gate/ui-bank-gate.core.ts, packages/gate/self-test.core.ts, bin/siso-ui-gate.ts.",
+      "sourceIds": [
+        "siso-ui-gate",
+        "ui-calibration"
+      ],
+      "sourceSha256": [
+        "ca0df227155f072ea684485dcdc1efce2203bd931d6d88a2c5b7e74c1e45de18",
+        "b31c615ad7f078333dba87403009adfc39d3069916433cfaf5b6d31afe64e8c3"
+      ],
+      "distilledByModel": "gemini-4-neon"
+    },
+    {
+      "id": "S13-005",
+      "status": "MEASURED",
+      "title": "Push-Button MCP Execution, 103-Token Built-In Cast Menu, CI Preflight & Scar-to-Rule Meta-Scripts",
+      "summary": "Unifying siso-cast with sealed T0-cantrip spell entrypoints and wiring siso-spells-mcp spell_exec turned static markdown spells into directly executable $0 buttons (6 built-in buttons discovered in 11-13 ms at 103 tokens; repo-xray in 6.6 ms; MCP JSON-RPC T0 exec in 124 ms with exit-75 deopt fallback to prose SPELL.md). Companion meta-scripts siso-bin-sync (21/21 PATH shims in 8 ms), siso-ci-preflight (4.63 ms workflow planner), siso-scar-to-rule (48 ms ast-grep rule emitter, 85% diff-mutant kill), and siso-host-sync (666 ms 4-layer parity) close the discovery and regression loop.",
+      "principle": "Every recurring agent chore must converge to one <500-token push-button catalog, one uniform siso.cast-abi/1 contract, live MCP T0 execution, and a scar-to-rule compiler that permanently turns failures into static ast-grep checks.",
+      "physics": "siso-cast menu 103 tokens / 11.2 ms; repo-xray 6.6 ms / $0; siso-ci-preflight 4.63 ms; siso-scar-to-rule self-test 5/5 in 48 ms (85.0% diff-mutant kill); siso-bin-sync 21/21 shims in 7.7 ms; siso-host-sync 666 ms; 439/439 agent-stack tests pass.",
+      "checkableRule": "resolveSafeEntrypoint blocks path traversal, absolute paths, shell metacharacters, and symlink escapes; runtime registry state lives in ~/.siso/forge-registry so executing buttons never dirties git checkouts.",
+      "falsifier": "An agent spending LLM turns on orientation or CI gating when a <20 ms built-in siso-cast button exists, or a forged entrypoint escaping its spell root.",
+      "bedrockMapping": "siso-agent-stack src/forge/cast-core.ts, src/spells-mcp.ts, bin/siso-bin-sync.ts; siso-ecosystem bin/siso-ci-preflight.ts, bin/siso-scar-to-rule.ts.",
+      "sourceIds": [
+        "siso-cast-core",
+        "siso-ci-preflight",
+        "siso-scar-to-rule"
+      ],
+      "sourceSha256": [
+        "2911bcdf71802f43cc16a33b956c583f56f42eec331b4e742a0ac3428b6e77fb",
+        "533e35dd812ee017f10c831fe9ac05972a00617faa3073c0fd6a8435441c9093",
+        "ab5378b97de9e9f57f2ac09a0d8d207d99d20dc7cb887e9eb47fb6d215306cf6"
+      ],
+      "distilledByModel": "gemini-4-neon"
+    },
+    {
+      "id": "S13-006",
+      "status": "MEASURED",
+      "title": "Graveyard-First Multi-Vertical Expansion and Bounded Live Engine Verification",
+      "summary": "Live-probing 9 knowledge verticals (Law, Strategy, Biology, Cognition, Security, Finance, Hardware, Packages, Evals) before cataloging blocked 37 broken, auth-walled, or non-permissive endpoints into miners/graveyard.jsonl (including HTML-200 Missing Key traps, 403/429 walls, CC-BY-NC/SA/AGPL traps, and undeclared HF cards) while verifying 42 clean MIT/Apache/open datasets, 31/37 active bounded engines (osv-package-vulns 389 ms, deps-dependencies 126 ms, npm-downloads 115 ms), and Oracle-B40.",
+      "principle": "Probe every external dataset and API live before registering it, and persist every dead, auth-walled, or copyleft endpoint in an append-only blocking graveyard so future miners never waste cycles rediscovering the same traps.",
+      "physics": "37 blocking graveyard entries (0 collisions across 42 Wave-2+3 datasets); 31/37 active engines (0.8378); 41 recipes; Oracle-B40 (40 cases, weight 54); 889/889 world-graph tests pass; hash-chained ledger seq 0..2 with total debt 0.",
+      "checkableRule": "packages/miner/wave3.core.ts fails CI if any cataloged dataset collides with miners/graveyard.jsonl, lacks verified license/exportClass, or omits measured probe latency.",
+      "falsifier": "A cataloged Wave-2 or Wave-3 dataset failing an unauthenticated probe with 401/403/404 or carrying an undeclared/NC/SA license.",
+      "bedrockMapping": "siso-world-graph miners/graveyard.jsonl, catalog/datasets-wave3.json, benchmarks/oracle-b40.json, miners/ledger.jsonl.",
+      "sourceIds": [
+        "wg-datasets-wave3",
+        "wg-scoreboard"
+      ],
+      "sourceSha256": [
+        "47042d4170a7346e43389d3ce0215a34a576beb908bc25a82ca56c6927927f27",
+        "a6e9d500268400a41286a0453dbe336be1599a40552e2931a351751377315b96"
+      ],
+      "distilledByModel": "gemini-4-neon"
+    }
+  ]
+}

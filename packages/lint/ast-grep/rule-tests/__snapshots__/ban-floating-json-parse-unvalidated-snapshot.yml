@@ -1,0 +1,26 @@
+id: ban-floating-json-parse-unvalidated
+snapshots:
+  const body = await req.json();:
+    labels:
+    - source: req.json()
+      style: primary
+      start: 19
+      end: 29
+  "const cfg: Config = JSON.parse(raw);":
+    labels:
+    - source: JSON.parse(raw)
+      style: primary
+      start: 20
+      end: 35
+  const data = await res.json();:
+    labels:
+    - source: res.json()
+      style: primary
+      start: 19
+      end: 29
+  const v = JSON.parse(raw);:
+    labels:
+    - source: JSON.parse(raw)
+      style: primary
+      start: 10
+      end: 25

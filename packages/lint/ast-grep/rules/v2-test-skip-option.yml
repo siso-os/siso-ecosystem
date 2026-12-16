@@ -1,0 +1,11 @@
+id: v2-test-skip-option
+language: typescript
+severity: error
+message: A skip or todo option turns the test off (a computed skip hides it from review).
+note: "Fix (mechanical): drop the options object so the test runs."
+rule:
+  any:
+    - pattern: "test($NAME, { skip: $E }, $FN)"
+    - pattern: "it($NAME, { skip: $E }, $FN)"
+    - pattern: "test($NAME, { todo: $E }, $FN)"
+fix: "test($NAME, $FN)"

@@ -1,0 +1,97 @@
+# SISO CI
+
+Start with the question you need answered. The local engine owns scheduling and freshness. Each repository owns its impact rules, test runner and merge policy. A successful focused test is evidence about those tests alone.
+
+## Use a trusted checkout
+
+From the Bedrock root, use the current CLI. A client with a compatible pinned kit can use the kit's CI route instead.
+
+```sh
+node bin/siso.ts ci local --repo "$repo" --mode graph > "$scratch/graph.json"
+node bin/siso.ts ci local --repo "$repo" --base origin/main --mode plan
+node bin/siso.ts ci local --repo "$repo" --mode focus
+node bin/siso.ts ci local --repo "$repo" --mode audit
+node bin/siso.ts ci local --repo "$repo" --mode pr
+```
+
+Keep output outside the checkout or in an ignored directory. Git sees an untracked report as an input, including when shell redirection creates it before planning.
+
+| Mode | Work and evidence |
+| --- | --- |
+| graph | Export files, tests and directed consumer-to-input pairs. |
+| plan | List selected files, audit sample and fallback reasons. The default base is HEAD, so a committed branch needs an explicit base. |
+| focus | Run affected tests. A broad change can select the whole suite. |
+| audit | Run the union of selected tests and the deterministic sample of other tests. |
+| pr | Require a clean checkout and resolve the base, defaulting to origin/main. The native command is the Bedrock push check. An adapter can enforce a speculative merge. Inspect its receipt for the actual scope. |
+
+Diagnostics go to stderr and the local report goes to stdout. Check mode, status and executed together. A plan or graph has no test verdict. Empty focus, changed state during execution, superseded work, invalid input and deadlines never pass. The deadline covers the child command and accounts for time already spent queueing and planning. Git reads have separate timeouts. No mode publishes a status or authorizes a merge.
+
+## Share work
+
+```sh
+node bin/siso.ts ci local --repo "$repo" --mode focus --serve --watch
+# Another process can request the same check on the socket from the startup line.
+node bin/siso.ts ci local --connect "$socket"
+```
+
+The foreground service binds a private Unix socket to a fixed checkout, adapter, mode and base. It accepts no client commands. Watch mode starts work on visible edits, including the initial dirty state. Use plan mode to watch without starting tests. Stop with an interrupt and let the active run drain.
+
+The graph is retained in memory for the same Git snapshot. A new snapshot rebuilds it. Identical concurrent callers share a job. While it runs, a newer edit replaces queued work. Completed verdicts are never memoized by the scheduler. Group reports by runId to count the job once. The shared flag marks followers. wallMs measures each caller's elapsed time. queueMs measures waiting, prepareMs covers other overhead including final validation, and run.ms is the shared child's duration. Sum workMs to count that duration only once. Focus checks the worktree bytes even for paths also staged in the index. Summing elapsed times across concurrent checks does not measure CPU usage or cost.
+
+Only use the service with trusted code on an isolated development account. The adapter is executable code loaded at startup. Restart after changing tooling, dependencies, adapter code or environment. Git-visible snapshots cannot observe ignored inputs or a transient edit restored before the final read. Keep authoritative execution on immutable inputs. Use a separate isolated worker for untrusted changes.
+
+## Map concurrent work
+
+Pass a JSON array in priority order to `--lanes "$scratch/changes.json"`. Use the same adapter as the planner.
+
+```json
+[
+  {"id":"library","files":["packages/lib/index.ts"]},
+  {"id":"consumer","files":["packages/app/api.ts"],"registries":["routes"]},
+  {"id":"documentation","files":["README.md"]}
+]
+```
+
+Each inner list is a proposed parallel wave. The planner reports shared consumers and tests, path and registry collisions, missing endpoints and manifest barriers. Declared unresolved inputs remain visible as edges. Editing one is an unknown-path barrier. An existing graph can miss dependencies introduced by a different branch. Always verify the cumulative tree and recheck refs before landing. The proposal has no merge authority.
+
+## Reuse map
+
+- Start at [the CLI](cli.ts) and [adapter contract](engine.api.ts).
+  Pass `--trust-adapter` with an absolute path outside the checkout. The module supplies createPlanner and command.
+- [Native selection](native.ts) uses [testloop](../testloop/index.ts) for discovery, dependency closures, volatility and cached test execution. It widens on unknown inputs and resolution changes. Its edges represent transitive test inputs. A repository adapter can supply direct import edges instead.
+- [The suite](../testloop/suite.ts) already validates eligible signed proofs when a trusted store and signer are configured. [Proof storage](proof-store.ts) owns signatures. A graph hit alone cannot replace execution. This service does not issue proofs.
+- [The scheduler](engine.ts) and [lane planner](lanes.ts) handle local demand. The existing train command owns landing mechanics. [PR replay](pr-bench.ts) and the CI physics and audit commands measure selection and workflow behavior independently.
+
+## Experiments to earn a faster merge
+
+| Opportunity | Evidence required before promotion |
+| --- | --- |
+| Speculate during editing and coalesce concurrent agents | Measure edit-to-feedback, unique jobs and work thrown away on stale edits. Bound pending work and retain capacity for the current head. |
+| Reuse signed action results across worktrees | Bind declared and observed inputs, toolchain, platform, policy, command and relevant merge context. Change each input independently and require a miss. Reject forged, partial or volatile evidence. |
+| Narrow high-fanout imports with symbol and filesystem traces | Run cold comparisons and seeded regressions on changed barrels, dynamic reads, deletes and generated files. Widen on uncertainty. Keep independent shadow audits and deterministic simulations. |
+| Keep compilers and database fixtures warm | Compare cold diagnostics with warm results across branch switches and changed configuration. Measure memory, cleanup, leaks and cold-start cost. Isolate mutable test state. |
+| Verify a speculative train once | Build the combined tree, check failure bisection and head drift, and preserve fairness for old or repairing changes. Never infer combined success from separate passes. |
+| Retire duplicate hosted work | Inventory every required check, compare failures and coverage on identical trees, and prove the replacement can report and recover before changing protection. Measure queue delay, first failure, complete verdict, worker time and billed cost separately. |
+
+Design references include [Bazel's dependency model](https://github.com/bazelbuild/bazel/blob/master/docs/reference/skyframe.mdx), [Google's speculative testing](https://research.google/pubs/speculative-testing-at-google-with-transition-prediction/) and [Uber's CI scheduling work](https://www.uber.com/us/en/blog/slashing-ci-costs-at-uber/). Their results are hypotheses to test locally.
+
+## Traced trunk proofs
+
+Run the publisher from trusted Linux trunk with a private key outside the checkout. Use a pinned public signer file from
+`siso ci proof keygen` on workers. Set `SISO_CI_TRUNK_SHA` to the trusted base commit on the verifier. It defaults to HEAD in the CLI.
+
+```sh
+node bin/siso.ts ci prove-trunk --manifest "$batch" --signing-key-file "$key" --service-digest "$digest" -- "$@"
+node bin/siso.ts ci verify --manifest "$batch" --signer-pub "$pub" --today "$day" --service-digest "$digest" -- "$@"
+```
+
+Pass the requested test paths after `--` to count absent actions as misses. Without paths, verify reports the signed table.
+A rejected manifest returns a nonzero status. Run every requested action on rejection and every miss on success.
+The signature binds the platform, Node version, policy, UTC day, trunk commit and observed inputs for at most 24 hours.
+
+For a Unix-socket pool, add `--service-daemon PATH --service-env NAME` when proving. Supply the same SHA-256 digest on both sides.
+Derive it from the database major version, ordered migration names and bytes, and any other state that influences results.
+The test runner reads `manifest-trunk` from `SISO_CI_TRUNK_CAS_DIR` with `SISO_CI_SIGNER_PUB_FILE` and `SISO_CI_TRUNK_SHA` set.
+
+Use `siso-kit init DIR --name NAME --ci-mode local-daemon` to stamp a manual verification workflow and the Linux container policy.
+The operator provides the isolated daemon. Set the repository variable `SISO_REQUIRE_WARM=1` to fail when its pinned runner store is unhealthy.

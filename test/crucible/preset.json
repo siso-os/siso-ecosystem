@@ -1,0 +1,13 @@
+{
+  "$about": "The generic crucible preset: common monorepo shapes only, no product vocabulary. A product's own preset (role names, lock lists, retired claims, real-creator hashes) is passed with $CRUCIBLE_CONFIG and lives outside this repo.",
+  "exclude": ["**/.wrangler/**", "**/.next/**", "**/coverage/**"],
+  "layout": {
+    "slices": [
+      "apps/*", "apps/*/*", "apps/*/src", "apps/*/src/*", "apps/*/src/modules/*", "apps/*/src/components/*", "apps/*/test",
+      "packages/*", "services/*", "libs/*", "tools/*", "src/*", "ops", "ops/*", "ops/*/*", "tests/*", "docs", "docs/*", "scripts"
+    ],
+    "processRoots": ["apps/*"],
+    "sharedRoots": ["packages/*"]
+  },
+  "migrations": { "discover": true }
+}

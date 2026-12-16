@@ -1,0 +1,12 @@
+{
+  "id": "GQ-012",
+  "title": "Context that Preserves Intent",
+  "question": "Does a session keep the founder's intent across compactions, measured from transcripts (compactions per task, reads before the first correct action)?",
+  "state": "scoped",
+  "review_due_at": "2027-01-31",
+  "verdict": "KEEP_IN_LAST_ARCH",
+  "falsifiers": [
+    "From 10 transcripts, count tasks that needed a restatement of the same instruction after a compaction; falsified above 2 of 10.",
+    "Median tokens spent before the first correct action does not fall after the boot prose is pruned."
+  ]
+}

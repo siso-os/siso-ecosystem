@@ -1,0 +1,36 @@
+{
+  "schema": "siso.feature-receipt/2",
+  "feature": "db.sql-typegen",
+  "verifier": "node --test test/sql-typegen.test.ts",
+  "runs": [
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 14
+    },
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 14
+    }
+  ],
+  "inputs": {
+    "files": 2,
+    "sha256": "dc59b73a60568374acbb19644058c0ed357f0cc0c8ad511a6cbe9e25474be2b8"
+  },
+  "planted": {
+    "mutants": [
+      "M-U03",
+      "M-W22",
+      "M-W23",
+      "M-V113-V12-PARAM"
+    ],
+    "killed": [
+      "M-U03",
+      "M-W22",
+      "M-W23",
+      "M-V113-V12-PARAM"
+    ]
+  },
+  "ms": 37093
+}

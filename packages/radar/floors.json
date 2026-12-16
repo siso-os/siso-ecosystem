@@ -1,0 +1,113 @@
+{
+  "schema": "siso.radar.floors.v2",
+  "promotion": {
+    "minRuns": 5,
+    "minSpeedup": 1.5,
+    "minTokenCutPct": 30,
+    "minKillRateDelta": 0,
+    "maxFalsePositives": 0,
+    "separation": "max(candidate) < min(baseline) over 5 interleaved A/B runs on one machine",
+    "exactP": "1 / C(2n, n) = 1/252 at n = 5 (3 against 3 only reaches 1/20)",
+    "plantedBug": "caught only by exit 1 with captured output; exit 0 is a miss; 124, 126, 127 and signals are infrastructure and never a catch",
+    "spike": {
+      "minRuns": 1,
+      "maxParkDays": 45,
+      "reviewDays": 90,
+      "rule": "Track 1 (0-to-1 capability / external OSS CLI with no incumbent): 1+ real live execution proving safety wall and real output promotes straight to ADOPT (SPIKE-PASS); Track 2 (5-run p=1/252 A/B) governs incumbent replacements and paid spend."
+    }
+  },
+  "bottlenecks": [
+    {
+      "id": "db-test-isolation",
+      "bottleneck": "Per-test database isolation",
+      "physicalFloor": "one local transaction round trip over a Unix socket, about 0.05-0.2 ms",
+      "floorMs": 0.2,
+      "floorBasis": "ASSUMPTIONS.json#A01-DB-ROLLBACK physicalFloor (estimate, DERIVED)",
+      "measuredMs": 0.172,
+      "measuredReceipt": "pg16-rollback-per-test"
+    },
+    {
+      "id": "db-write-throughput",
+      "bottleneck": "Throwaway database write path",
+      "physicalFloor": "a commit with no flush, about 0.04 ms",
+      "floorMs": 0.04,
+      "floorBasis": "ASSUMPTIONS.json#A04-DB-NOSYNC physicalFloor (estimate, DERIVED)",
+      "measuredMs": 0.036,
+      "measuredReceipt": "pg16-tmpfs-nosync",
+      "measuredBasis": "1000 ms / 27,668 transactions per second (DERIVED)"
+    },
+    {
+      "id": "db-worker-clone",
+      "bottleneck": "A fresh isolated database per parallel worker",
+      "physicalFloor": "copying about 10 MB of catalog and relation files through WAL: tens of ms",
+      "floorMs": null,
+      "floorBasis": "ASSUMPTIONS.json#A03-DB-TEMPLATE physicalFloor (estimate, no number)",
+      "measuredMs": 146,
+      "measuredReceipt": "pg16-template-db"
+    },
+    {
+      "id": "sandbox-spawn",
+      "bottleneck": "Starting an isolated process",
+      "physicalFloor": "fork, exec and namespace setup of the kernel",
+      "floorMs": null,
+      "floorBasis": "no floor measured yet; bwrap /bin/true is the nearest receipt",
+      "measuredMs": 20.78,
+      "measuredReceipt": "bwrap-sandbox"
+    },
+    {
+      "id": "policy-invariant",
+      "bottleneck": "Checking a role/capability grants invariant",
+      "physicalFloor": "a set-containment closure over 14 roles x 106 capabilities, about half a millisecond in plain code",
+      "floorMs": 0.5,
+      "floorBasis": "siso-arch-benchmarks/03-testing-ui-formal.json physical_floor (estimate, DERIVED)",
+      "measuredMs": 0.45,
+      "measuredReceipt": "grants-closure-plain-js"
+    },
+    {
+      "id": "visual-diff",
+      "bottleneck": "Comparing two screenshots",
+      "physicalFloor": "PNG decode dominates; the compare itself is about 4 ns per pixel",
+      "floorMs": null,
+      "floorBasis": "siso-arch-benchmarks/03-testing-ui-formal.json physical_floor",
+      "measuredMs": 8.8,
+      "measuredReceipt": "pixelmatch-compare"
+    },
+    {
+      "id": "typecheck",
+      "bottleneck": "Full typecheck of a small program",
+      "physicalFloor": "loading lib.d.ts and @types/node once, about 40 ms in tsgo",
+      "floorMs": 40,
+      "floorBasis": "BENCH-1 la-tsgo: a 19-file program still costs 42 ms, so the fixed cost is about 40 ms (DERIVED)",
+      "measuredMs": 42,
+      "measuredReceipt": "bench1-tsgo-typecheck"
+    },
+    {
+      "id": "lint",
+      "bottleneck": "Lint the whole repo",
+      "physicalFloor": "one Node process start, 38.5 ms",
+      "floorMs": 38.5,
+      "floorBasis": "BENCH-1 spawn-floor-node-e0 median (MEASURED)",
+      "measuredMs": 46.3,
+      "measuredReceipt": "bench1-oxlint-acme",
+      "measuredBasis": "oxlint on last-architecture's 124 files"
+    },
+    {
+      "id": "unit-test-wall",
+      "bottleneck": "Run every unit test file",
+      "physicalFloor": "one Node process start plus the tests' own work, 38.5 ms + work",
+      "floorMs": 38.5,
+      "floorBasis": "BENCH-1 spawn-floor-node-e0 median (MEASURED)",
+      "measuredMs": 387.7,
+      "measuredReceipt": "bench1-test-isolation-none"
+    },
+    {
+      "id": "gate-loop",
+      "bottleneck": "Answer the gates on an unchanged tree",
+      "physicalFloor": "a native process start plus hashing 300 files, about 6 ms",
+      "floorMs": 6,
+      "floorBasis": "BENCH-1 spawn-floor-native-true 4.2 ms + read-sha256-all-inproc 1.7 ms (DERIVED)",
+      "measuredMs": 35.5,
+      "measuredReceipt": "bench1-gate-cache-hash-skip"
+    }
+  ]
+}

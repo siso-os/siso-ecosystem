@@ -1,0 +1,166 @@
+{
+  "schema": "siso.corpus-stratum/1",
+  "stratum": 17,
+  "id": "scripts-making-scripts-and-jit-cantrips",
+  "title": "Scripts-Making-Scripts, JIT Cantrips (exit 75 De-Opt), Push-Button Code Mode & Empirical Rail Ablation Physics",
+  "updatedAt": "2026-12-14",
+  "license": "MIT",
+  "distilledByModel": "gemini-4-neon",
+  "evidenceNote": "Original synthesis of measured local telemetry, blinded ablation receipts (36 cheap-rail Haiku runs + 40 frontier Opus runs), live GitHub SPDX/Scanner-v2 probes, and cross-lab published research (2023-2026). Zero verbatim third-party text, zero secrets, zero client names. Every source artifact is SHA-256 locked in sourceSha256.",
+  "atoms": [
+    {
+      "id": "S12-001",
+      "status": "MEASURED",
+      "title": "The Cheap-Rail vs Frontier-Rail Ablation Law: Zero-Token Cantrips Win Cheap Rails; Frontier Needs Hard Non-Saturated Tasks",
+      "summary": "Across 36 blinded Haiku 5.5 cheap-rail runs (75s cap), all 5 prose spells regressed (-11.1pp to -33.3pp, 8/8 timeouts) while compiled zero-token cantrips (bullshit-detector +40pp p=1.72e-4, siso-ui-gate +50pp p=7.80e-8) achieved 100% SASR. Across 40 real blinded Opus 5.5 frontier runs (effort high, 420s soft cap, 0 tamper, 0 Haiku fallback), bare/superintelligence-only/realm-packs/cantrips all tied 6/7 (85.7%, p=1.0) because 4/6 single-repo tasks were 100% ceiling-saturated, with superintelligence-only cutting mean wall time 8.8% (193.4s vs 212.1s) and cantrips hitting 7/7 (100%) adoption with 0 timeouts.",
+      "principle": "Never inject frontier cognitive prose spells onto cheap-rail loops. Route cheap rails strictly to $0 compiled T0 cantrips; reserve prose reasoning kernels for frontier models facing genuinely ambiguous multi-repo tasks where bare pass rate sits in [15%, 70%].",
+      "physics": "Cheap-rail prose delta_pass <= 0 and timeout_rate > 0; T0 cantrip cost = $0, p50 = 88.06 ms (566.3x faster than 49,869 ms LLM cast, -100% tokens); Frontier Opus cast costs ~$0.85 and ~200s vs $0.00 and ~0.01-0.09s for a compiled button.",
+      "checkableRule": "profiles/model-rail-routing.json rejects loading preferredModelClass=frontier prose spells onto cheap-rail models; any Frontier ablation must pass Stage-0 bare-pilot calibration in [15%, 70%] before committing Stage-1 budget.",
+      "falsifier": "A blinded cheap-rail ablation (n>=30 per arm, 0 tamper) where a prose spell beats bare walls by >=10pp at p<=0.05 and lower USD/pass without timing out.",
+      "bedrockMapping": "siso-agent-stack profiles/model-rail-routing.json, siso-ecosystem corpus/ABLATION-RAIL-SPLIT.json, world-spellbook/frontier-ablation/.",
+      "sourceIds": [
+        "frontier-ablation-results-2026-12-14",
+        "neon-sms-1-first-principles-architecture"
+      ],
+      "sourceSha256": [
+        "fa75ff751419570eabe45436484b6149aa4bd1a10d86860d9062e4c22ff495e5",
+        "63f92ee06eb219d7a5bf22d56338472d718c7f1ad7c55857b5b13dbc4dd68fdd"
+      ],
+      "distilledByModel": "gemini-4-neon"
+    },
+    {
+      "id": "S12-002",
+      "status": "MEASURED",
+      "title": "The Throwaway-Script Tax & 90.3% Discovery Dark Matter",
+      "summary": "A 7-day telemetry audit measured 8,398 ad-hoc inline python3/node throwaway scripts (5,100 python3 heredocs across 549 threads) and 2.856B input tokens (78.8% sent above 100K context, 98.0% of Codex sessions calling zero MCP tools), while 84/93 (90.3%) active local siso-* binaries were referenced in zero skills/spells, 0/93 exposed --schema, 1/93 exposed --self-test, and 0/37 sealed spells shipped co-located push-button executables.",
+      "principle": "Agents already write thousands of scripts per week; they waste tokens because those scripts evaporate at shell exit while existing tools hide behind inconsistent flags and fragmented PATHs. Unify discovery into one <500-token menu and one uniform CLI ABI.",
+      "physics": "Discovery cost <= 1 tool call and <= 500 tokens (siso-cast menu measured 0.174 ms and 90 tokens); PATH drift eliminated via idempotent siso-bin-sync.",
+      "checkableRule": "Every canonical agent binary must expose --json, --schema, and --self-test (siso.cast-abi/1) and be symlinked onto PATH by siso-bin-sync --apply.",
+      "falsifier": "Transcript telemetry over 14 days showing zero drop in ad-hoc heredoc script duplication after deploying siso-cast menu and PreToolUse nudges.",
+      "bedrockMapping": "siso-agent-stack bin/siso-cast.ts, bin/siso-bin-sync.ts, src/spells-mcp.ts.",
+      "sourceIds": [
+        "neon-sms-1-first-principles-architecture",
+        "neon-sms-5-top25-pushbutton-scripts"
+      ],
+      "sourceSha256": [
+        "63f92ee06eb219d7a5bf22d56338472d718c7f1ad7c55857b5b13dbc4dd68fdd",
+        "282ed7f5d79a873893b9dfd13ec4bbe1fdbf68ad9493a8df6a3ccebb96b135c5"
+      ],
+      "distilledByModel": "gemini-4-neon"
+    },
+    {
+      "id": "S12-003",
+      "status": "DESIGN",
+      "title": "V8-Style JIT Spell-to-Script Tiering With Exit-75 De-Optimization Bailout",
+      "summary": "Treat Spells like a JIT compiler: Tier 2 (Frontier prose, <=650 tokens) handles novel judgment, Tier 1 (hybrid cantrip shell) runs $0 gather/verify around 1 bounded LLM step, and Tier 0 (compiled push-button script) executes at $0 in <180 ms. When a T0 script hits out-of-distribution ambiguity (corrupt JSON, binary conflict, unseen schema), it never guesses or corrupts state: it exits 75 with a structured siso.deopt-packet/1 JSON payload preserving completedSteps and stateSnapshot for instant LLM takeover.",
+      "principle": "Agents distrust rigid scripts that silently fail or mangle half-written state. An explicit de-optimization exit code (75) gives deterministic speed on 95% of inputs and lossless Frontier fallback on the 5% tail.",
+      "physics": "4-class exit contract: 0 = pass, 1 = domain failure, 2 = usage/unreadable, 75 = OOD deopt bailout (strict JSON on stdout, diagnostics only on stderr, NODE_TEST_CONTEXT scrubbed).",
+      "checkableRule": "Every siso-forge generated script includes an automated OOD exit-75 test and a planted-defect negative-control test; registration fails closed if either test fails.",
+      "falsifier": "Compiled T0 scripts causing silent data corruption on OOD inputs or de-optimizing on >15% of live casts without triggering repair/retirement.",
+      "bedrockMapping": "siso-agent-stack src/forge/forge-core.ts, bin/siso-forge.ts, GQ-B06-016.",
+      "sourceIds": [
+        "neon-sms-1-first-principles-architecture"
+      ],
+      "sourceSha256": [
+        "63f92ee06eb219d7a5bf22d56338472d718c7f1ad7c55857b5b13dbc4dd68fdd"
+      ],
+      "distilledByModel": "gemini-4-neon"
+    },
+    {
+      "id": "S12-004",
+      "status": "MEASURED",
+      "title": "Code Execution & Push-Button CLIs Outperform Bloated JSON Tool Catalogs (Cross-Lab Convergence N_eff=8)",
+      "summary": "Across 8 independent labs and top builders (Anthropic Programmatic Tool Calling 78.5%-98.7% token cut, Vercel d0 deleting 80% of tools for 100% accuracy and 3.5x speedup, Cloudflare Code Mode, CodeAct +20%, OpenAI Codex shell+apply_patch, Armin Ronacher, Mario Zechner pi, Simon Willison), small curated execution surfaces plus composable single-file scripts (Node 22+ native TS, PEP 723 uv run --script) consistently beat sprawling JSON-schema MCP tool menus.",
+      "principle": "Keep intermediate bulk data out of LLM context: filter, join, and verify inside executable code or piped CLIs, returning only crisp bounded JSON receipts to the model.",
+      "physics": "Context pressure scales linearly with raw tool stdout and tool-definition count; capping stdout (e.g., 4 KB budget + spill file) and collapsing multi-step API chains into 1 typed script cuts context growth by an order of magnitude.",
+      "checkableRule": "Before adding a new MCP tool with >3 sub-verbs, compile it into a Code-Mode/CLI button (mcp2cli bake pattern) emitting bounded JSON.",
+      "falsifier": "A benchmark where exposing 50+ granular MCP JSON schemas beats a 1-verb Code-Mode CLI dispatcher on pass rate and total USD/pass.",
+      "bedrockMapping": "siso-agent-stack bin/siso-stdout-diet.ts, bin/siso-forge.ts (from-mcp), siso-spells-mcp (2 tools total).",
+      "sourceIds": [
+        "neon-sms-3-top-labs-scripts-playbook",
+        "neon-sms-2-github-script-goldmine"
+      ],
+      "sourceSha256": [
+        "0d94bac8aa1ca77fc20e226a873aab9a28caf68b55bb539a9f042d497bb3f0d9",
+        "3b2aab9930bf93d26a90c9816dc248e54faa6b675766708fd40d3f619d83b342"
+      ],
+      "distilledByModel": "gemini-4-neon"
+    },
+    {
+      "id": "S12-005",
+      "status": "MEASURED",
+      "title": "Five-Level Scripts-Making-Scripts Maturity Ladder & External-Oracle Gate (N_eff=8)",
+      "summary": "Frontier research (DeepMind FunSearch and AlphaEvolve, Sakana Darwin Godel Machine 20% to 50% SWE-bench, Live-SWE-agent, Voyager, SkillWeaver) converges with elite engineering practitioners on a 5-level ladder: L0 ad-hoc bash, L1 single-file push-button scripts, L2 trace-to-script compilers, L3 meta-script generators emitting self-testing scripts (CI-to-preflight, MCP-to-CLI, scar-to-ast-grep), and L4 benchmark-gated self-optimizing foundries racing variants in CoW sandboxes.",
+      "principle": "No self-modifying or script-forging loop may judge itself. Every forged or mutated script must survive an external tamper-proof programmatic oracle plus planted-defect negative controls before touching production.",
+      "physics": "APFS clonefile(2) forks a 200-file repo in 1.733 ms p50 (21.66x faster than git worktree), $0 cantrips evaluate in 88.06 ms, and git merge-tree checks conflicts in 8.41 ms — enabling ~98.2 ms CoW multiverse script evolution at $0.",
+      "checkableRule": "siso-forge refuses registration unless the generated script passes both happy-path tests and planted-defect negative controls inside an isolated sandbox with NODE_TEST_CONTEXT scrubbed.",
+      "falsifier": "An L3/L4 script foundry whose promoted scripts exhibit >1% post-promotion defect escape rate or whose negative controls fail to catch planted no-op mutants.",
+      "bedrockMapping": "siso-agent-stack bin/siso-forge.ts, src/savescum/savescum-race.ts, siso-ecosystem bin/siso-ci-preflight.ts, bin/siso-scar-to-rule.ts.",
+      "sourceIds": [
+        "neon-sms-3-top-labs-scripts-playbook",
+        "neon-sms-1-first-principles-architecture"
+      ],
+      "sourceSha256": [
+        "0d94bac8aa1ca77fc20e226a873aab9a28caf68b55bb539a9f042d497bb3f0d9",
+        "63f92ee06eb219d7a5bf22d56338472d718c7f1ad7c55857b5b13dbc4dd68fdd"
+      ],
+      "distilledByModel": "gemini-4-neon"
+    },
+    {
+      "id": "S12-006",
+      "status": "MEASURED",
+      "title": "Anti-ToxicSkills Quarantine Must Scan Executable Scripts, Not Only SKILL.md Prose",
+      "summary": "Auditing 64 already-approved permissive GitHub skill repos revealed a harvester blindspot: filtering only for SKILL.md and AGENTS.md left just 3 runnable scripts on disk while 2,380 executable .sh/.py/.ts/.mjs/.go scripts sat unharvested at pinned MIT/Apache-2.0 SHAs. Live Scanner v2 probing across 35 upstream scripts passed 34 clean and caught 1 quarantined_blocked security hazard plus archived/copyleft/unlicensed traps.",
+      "principle": "Executable scripts carry both the highest push-button leverage and the highest supply-chain blast radius. Harvest pinned permissive commit SHAs only, scan every script byte with Scanner v2 (0444 read-only quarantine), check transitive NOTICE files for copyleft, and execute untrusted scripts only inside Seatbelt/bwrap sandboxes.",
+      "physics": "Scanner v2 self-test verified 31/31 checks (9/9 original vectors, 8/8 adversarial bypasses, 11 benign non-FP controls including Persian U+200C ZWNJ, 2 transitive copyleft controls, 1 determinism check).",
+      "checkableRule": "quarantine_harvester.py --self-test must pass 100% before any --harvest-scripts run; flagged or blocked scripts are strictly excluded from FTS5.",
+      "falsifier": "A planted obfuscated payload, curl|sh dropper, or nested GPL-3.0 NOTICE file surviving into world-spellbook.sqlite.",
+      "bedrockMapping": "_data/world-spellbook/quarantine_harvester.py, permissive-spdx.json, siso-agent-stack src/cantrips/oracle-membrane-guard.ts.",
+      "sourceIds": [
+        "neon-sms-2-github-script-goldmine"
+      ],
+      "sourceSha256": [
+        "3b2aab9930bf93d26a90c9816dc248e54faa6b675766708fd40d3f619d83b342"
+      ],
+      "distilledByModel": "gemini-4-neon"
+    },
+    {
+      "id": "S12-007",
+      "status": "DESIGN",
+      "title": "Two-Stage Trace Graduation & TTL Garbage Collection Prevent a 327-Script Graveyard",
+      "summary": "Auto-compiling unstable one-off scripts creates maintenance churn, while keeping unused scripts recreates the 327-skill graveyard (43 weekly uses). Pair Rule-of-Three graduation (>=3 passing runs in 14d with >=0.90 command-DAG LCS and non-irreversible side effects, shadow-verified across 3 replays) with telemetry-driven TTL garbage collection via casts.jsonl (flagging 0-use scripts after 60d or >15% exit-75 deopt rate for repair or archive).",
+      "principle": "Every forged script must continuously earn its slot in the menu by measured cast volume and low deopt rate; dead buttons are archived with a tombstone, never left to bloat discovery.",
+      "physics": "Break-even for a 3-run auto-compiled zero-token script is cast #4; compile latency measured 1.35 ms to 7.21 ms pure (820 ms including full isolated node --test self-test).",
+      "checkableRule": "siso-cast appends one telemetry line per invocation to casts.jsonl; siso-forge evolve emits retire-candidate for 0-cast zombies and repair-tier1-tier2 for high-deopt scripts.",
+      "falsifier": "Registered script count growing past 100 while weekly cast utilization falls below 25%, indicating shelfware accumulation.",
+      "bedrockMapping": "siso-agent-stack bin/siso-forge.ts (from-traces, evolve), bin/siso-cast.ts, GQ-B06-020.",
+      "sourceIds": [
+        "neon-sms-1-first-principles-architecture",
+        "neon-sms-5-top25-pushbutton-scripts"
+      ],
+      "sourceSha256": [
+        "63f92ee06eb219d7a5bf22d56338472d718c7f1ad7c55857b5b13dbc4dd68fdd",
+        "282ed7f5d79a873893b9dfd13ec4bbe1fdbf68ad9493a8df6a3ccebb96b135c5"
+      ],
+      "distilledByModel": "gemini-4-neon"
+    },
+    {
+      "id": "S12-008",
+      "status": "MEASURED",
+      "title": "Zero-LLM Cross-Folder Speaker Pivoting Unlocks Hidden T2 Entity Spellbooks at $0",
+      "summary": "Auditing 217 dossier folders (267,482 claims) revealed that 134/213 thin folders still held high-signal builders whose verbatim claims lived inside multi-guest podcasts and interview channels. A deterministic zero-LLM speaker pivot scanned all 7,114 claims.jsonl files in 9.611 s at $0, disambiguated homonyms via episode meta.json + domain/era guards, and unlocked 277 rescued individuals — yielding 20 verbatim-grounded T2 Entity Spellbooks (+276 spells, 1,250/1,250 quotes verified) with zero new scraping.",
+      "principle": "Before scraping new data or spending frontier tokens, pivot existing structured corpora deterministically in <10s at $0 and enforce verbatim quote + homonym/era disambiguation walls.",
+      "physics": "Scan throughput ~27,800 verified claims/sec at $0.00; domain/era compatibility guard eliminates systematic GitHub-handle collisions on historical or non-software Pantheon figures.",
+      "checkableRule": "Entity disambiguation forbids origin=='github' auto-matching for death_year < 2008 or non-software realms unless allowlisted; T2 spellbook validators must catch 100% of paraphrased-quote and duplicate-alias planted defects.",
+      "falsifier": "A freshly minted T2 entity spellbook failing verbatim substring verification against its cited claims.jsonl or colliding with an unrelated GitHub handle.",
+      "bedrockMapping": "siso-people-graph-data spellbooks/pantheon.py, _data/gold-mine-runs/wave3-speaker-nexus/speaker_nexus.py, _data/world-spellbook/.",
+      "sourceIds": [
+        "neon-sms-3-top-labs-scripts-playbook"
+      ],
+      "sourceSha256": [
+        "0d94bac8aa1ca77fc20e226a873aab9a28caf68b55bb539a9f042d497bb3f0d9"
+      ],
+      "distilledByModel": "gemini-4-neon"
+    }
+  ]
+}

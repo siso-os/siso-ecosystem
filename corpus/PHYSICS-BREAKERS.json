@@ -1,0 +1,491 @@
+{
+  "schema": "siso.physics-breakers.v1",
+  "written": "2026-12-09",
+  "rule": "A breaker is a tool or technique that moves a physical floor. It is CANDIDATE until the radar records a MEASURED interleaved run on our machine; vendor numbers are UNVERIFIED and never drive a decision.",
+  "target": "Linux VPS + Cloudflare + Postgres + TypeScript/Go",
+  "excludedAlreadyKnown": [
+    "tsgo",
+    "oxlint-tsgolint",
+    "ast-grep",
+    "knip",
+    "squawk",
+    "PGlite",
+    "PG16 rollback",
+    "DBOS",
+    "Quint",
+    "Bombadil",
+    "agent-browser",
+    "odiff",
+    "Schemathesis",
+    "Z3",
+    "shadcn",
+    "Better Auth",
+    "TanStack",
+    "pstack",
+    "Stripe/Ramp/OpenAI/Vercel"
+  ],
+  "breakers": [
+    {
+      "id": "mergiraf",
+      "name": "mergiraf (Tree-Sitter AST Semantic Merge Driver)",
+      "area": "swarm-vcs-merge-physics",
+      "repo": "https://codeberg.org/mergiraf/mergiraf",
+      "license": "GPL-3.0",
+      "scoutVerdict": "ADOPT_NOW",
+      "status": "CANDIDATE",
+      "baseline": "Git line-based ort merge driver triggers false conflicts whenever parallel agents touch neighboring imports, routes, or functions",
+      "physicsUnlocked": "Parses 33+ languages (.ts, .tsx, .go, go.mod, .json, .yaml) via Tree-sitter + GumTree AST matching to auto-merge structurally disjoint edits while conservatively preserving conflict markers on semantic ambiguity",
+      "figures": [
+        {
+          "claim": "Completely resolved 428 historically hard Linux-kernel Git merge conflicts and partially resolved far more",
+          "grade": "PRIMARY",
+          "source": "mergiraf.org / LWN evaluation"
+        },
+        {
+          "claim": "Supports 33+ languages including TypeScript, TSX, Go, go.mod, JSON, YAML; includes mergiraf review audit command",
+          "grade": "PRIMARY",
+          "source": "mergiraf.org documentation"
+        },
+        {
+          "claim": "Anecdotal ~70% reduction in trivial line-collision conflicts in active forked codebases",
+          "grade": "UNVERIFIED",
+          "source": "community practitioner reports (Hacker News)",
+          "vendorClaim": true
+        }
+      ],
+      "caveats": "Never auto-resolves genuinely ambiguous semantic edits (intentional pessimism); verify with CI/typecheck after merges.",
+      "radarId": "mergiraf",
+      "note": "Not installed or run on this machine; every figure is the upstream documentation, so the status stays CANDIDATE until a local replay is recorded."
+    },
+    {
+      "id": "jujutsu-jj",
+      "name": "Jujutsu (jj) Colocated Workspaces + First-Class Conflicts + Global op log",
+      "area": "swarm-vcs-merge-physics",
+      "repo": "https://github.com/jj-vcs/jj",
+      "license": "Apache-2.0",
+      "scoutVerdict": "ADOPT_NOW",
+      "status": "CANDIDATE",
+      "baseline": "Git worktrees enforce 1:1 branch locks, halt rebases mid-conflict, and risk losing dirty agent state across concurrent mutations",
+      "physicsUnlocked": "Colocated .jj + .git gives N parallel agents anonymous workspaces on one unified DAG (jj log), stores conflicts as first-class algebraic commit trees (enabling non-blocking speculative megamerges), auto-snapshots working copies, and provides atomic jj op log / jj undo across the swarm",
+      "figures": [
+        {
+          "claim": "Colocated Git mode is default; supports jj workspace add, first-class conflict objects, automatic working-copy snapshots, and transactional jj op log / jj undo",
+          "grade": "PRIMARY",
+          "source": "jj-vcs.dev official documentation"
+        },
+        {
+          "claim": "Native Git hooks (.git/hooks, husky, pre-commit) are bypassed by jj commands",
+          "grade": "PRIMARY",
+          "source": "jj-vcs.dev / community hook docs"
+        }
+      ],
+      "caveats": "Must enforce pre-commit checks in CI or wrapper scripts (jj skips .git/hooks); ensure strict .gitignore for node_modules/.next/dist to prevent snapshot lag; avoid concurrent IDE background git mutators.",
+      "radarId": "jj",
+      "note": "Not installed or run on this machine; every figure is the upstream documentation, so the status stays CANDIDATE until a local replay is recorded."
+    },
+    {
+      "id": "bwrap-overlayfs-reflink-pg",
+      "name": "Bare-VPS sandboxes: bubblewrap (bwrap) with a read-only root and no network",
+      "area": "bare-vps-sandboxes",
+      "repo": "https://github.com/containers/bubblewrap | https://gitlab.com/postgres-ai/database-lab",
+      "license": "LGPL-2.0 / Apache-2.0 / PostgreSQL",
+      "scoutVerdict": "ADOPT_NOW",
+      "status": "ADOPT",
+      "baseline": "Docker container cold starts or paid cloud microVM sandboxes + slow multi-second/minute pg_restore per agent run",
+      "physicsUnlocked": "Rootless namespace isolation starts an isolated Node process in tens of milliseconds on one Linux box, so every agent run can have its own sandbox.",
+      "figures": [
+        {
+          "claim": "bwrap --unshare-all /bin/true: median 4.95 ms (min 3.25 ms, max 58.97 ms cold first run, 15 runs)",
+          "grade": "MEASURED",
+          "source": "local benchmark on Linux 7.2.11 aarch64"
+        },
+        {
+          "claim": "bwrap --unshare-all isolated Node.js process startup: median 20.78 ms (min 15.65 ms, max 35.78 ms, 15 runs)",
+          "grade": "MEASURED",
+          "source": "local benchmark on Linux 7.2.11 aarch64"
+        },
+        {
+          "claim": "PostgreSQL 18 adds file_copy_method = clone for STRATEGY = FILE_COPY using OS reflinks on XFS/Btrfs/ZFS/APFS with ~0 initial delta bytes",
+          "grade": "UNVERIFIED",
+          "source": "PostgreSQL 18 configuration docs",
+          "retracted": true
+        },
+        {
+          "claim": "Multi-GB Postgres DB cloned in ~200-210 ms via reflink; DBLab provisions thin ZFS/LVM clones in ~10s even on 100+ GB DBs; systemd-nspawn boots full isolated mini-OS slices in ~50-200 ms when systemd services are required",
+          "grade": "UNVERIFIED",
+          "source": "BoringSQL / Pigsty / Postgres.AI / Linux sandbox benchmarks",
+          "vendorClaim": true,
+          "retracted": true
+        }
+      ],
+      "caveats": "Shares host Linux kernel (for single-tenant agency VPS / internal agent runners, NOT untrusted multi-tenant SaaS); never mount raw PGDATA on OverlayFS (use XFS/Btrfs/ZFS reflinks); PG FILE_COPY requires zero active connections on the template DB.",
+      "radarId": "bwrap-sandbox",
+      "receipt": "packages/radar/benchmarks.json#bwrap-sandbox",
+      "correction": "The reflink clone half of this entry was falsified: a reflink clone of a pre-migrated cluster measured 104 ms plus a 107 ms start, and the in-server TEMPLATE clone is 146 ms with no restart (benchmarks.json#pg16-template-db). The wording is retired (corpus/RETIRED-CLAIMS.json R01)."
+    },
+    {
+      "id": "toxiproxy-tc-netem",
+      "name": "Shopify Toxiproxy + Linux tc netem Deterministic Fault Injection",
+      "area": "testing-runtime-chaos",
+      "repo": "https://github.com/Shopify/toxiproxy",
+      "license": "MIT / GPL-2.0 (iproute2)",
+      "scoutVerdict": "ADOPT_NOW",
+      "status": "CANDIDATE",
+      "baseline": "Happy-path localhost tests miss RTMP drops, half-open TCP stalls, Postgres pool exhaustion, and mid-stream RSTs",
+      "physicsUnlocked": "Toxiproxy injects programmatic TCP toxics (latency, bandwidth, reset_peer, timeout, slow_close, down) via HTTP API in CI for RTMP (:1935), Postgres (:5432), and HTTP; tc netem injects kernel-level packet loss, jitter, and reordering across UDP/WebRTC/TCP interfaces",
+      "figures": [
+        {
+          "claim": "Supports latency, down, bandwidth, slow_close, timeout, slicer, limit_data, and reset_peer toxics controlled via REST API on port 8474",
+          "grade": "PRIMARY",
+          "source": "Shopify/toxiproxy repository"
+        },
+        {
+          "claim": "tc (iproute2) pre-installed at /usr/bin/tc on standard Linux hosts",
+          "grade": "MEASURED",
+          "source": "local host inspection"
+        }
+      ],
+      "caveats": "Toxiproxy operates at raw TCP layer and cannot fail a single HTTP path with status 503 (pair with route-level mocks for L7 faults); tc requires CAP_NET_ADMIN (run inside isolated netns).",
+      "radarId": "toxiproxy"
+    },
+    {
+      "id": "otel-ebpf-obi-bpftrace",
+      "name": "OpenTelemetry eBPF Instrumentation (OBI, formerly Grafana Beyla) + bpftrace",
+      "area": "observability-ebpf",
+      "repo": "https://github.com/open-telemetry/opentelemetry-ebpf-instrumentation | https://github.com/bpftrace/bpftrace",
+      "license": "Apache-2.0",
+      "scoutVerdict": "ADOPT_NOW",
+      "status": "CANDIDATE",
+      "baseline": "Agents guess root causes from sparse logs or fight brittle per-language APM monkey-patching across Go/Node/Postgres",
+      "physicsUnlocked": "Zero-code kernel + uprobe eBPF daemon captures RED metrics, W3C distributed traces, SQL query latencies, and encrypted TLS (OpenSSL + Go crypto/tls) across Node.js, Go, and Postgres on a standalone Linux VPS",
+      "figures": [
+        {
+          "claim": "Official CNCF OpenTelemetry project (donated from Grafana Beyla); supports Go, Node.js, Postgres, HTTP/S, HTTP/2, gRPC via OTLP on Linux kernel 5.8+ (5.17+ for full context propagation), standalone Docker/systemd without K8s",
+          "grade": "PRIMARY",
+          "source": "github.com/open-telemetry/opentelemetry-ebpf-instrumentation & opentelemetry.io"
+        },
+        {
+          "claim": "Agent RAM footprint 70-110 MB, idle CPU <0.05%, saturated app CPU overhead 5-15% (+3-7% additional under heavy TLS uprobe load)",
+          "grade": "UNVERIFIED",
+          "source": "Grafana / community benchmarks",
+          "vendorClaim": true
+        }
+      ],
+      "caveats": "Must configure route path normalization to prevent metric cardinality explosion; requires root or CAP_BPF+CAP_PERFMON+CAP_SYS_PTRACE; complements (does not replace) manual spans for internal business logic.",
+      "radarId": "obi-ebpf"
+    },
+    {
+      "id": "readonly-shadow-traffic-tusk-drift",
+      "name": "Read-Only Differential Shadow Traffic (CF Workers waitUntil / NGINX mirror + Tusk Drift / GoReplay)",
+      "area": "testing-runtime-chaos",
+      "repo": "https://github.com/Use-Tusk/tusk-cli | https://github.com/Use-Tusk/drift-node-sdk | https://github.com/buger/goreplay",
+      "license": "MIT / LGPL-3.0",
+      "scoutVerdict": "ADOPT_NOW",
+      "status": "CANDIDATE",
+      "baseline": "Synthetic mocks and hand-written fixtures miss real prod payloads, legacy headers, and subtle v3 regression drift",
+      "physicsUnlocked": "Asynchronously mirrors safe GET/HEAD traffic at edge (CF Workers ctx.waitUntil) or reverse proxy (NGINX mirror / GoReplay) to diff v2 vs v3 responses with declarative normalization; Tusk Drift records live HTTP + DB/outbound I/O spans and replays them as isolated deterministic CI tests",
+      "figures": [
+        {
+          "claim": "Tusk Drift ships open-source CLI (Use-Tusk/tusk-cli) and Node/TS SDK (Use-Tusk/drift-node-sdk) recording inbound requests, DB queries, and outbound calls for CI replay",
+          "grade": "PRIMARY",
+          "source": "github.com/Use-Tusk"
+        },
+        {
+          "claim": "GoReplay (buger/goreplay) captures HTTP traffic non-invasively via packet capture and replays asynchronously",
+          "grade": "PRIMARY",
+          "source": "github.com/buger/goreplay"
+        }
+      ],
+      "caveats": "HARD WALL: Never mirror mutating requests (POST/PUT/DELETE) against shared DBs, billing, webhooks, or external APIs; enforce GET-only allowlist, egress sink, isolated DB clone, and <=200ms mirror timeout so NGINX subrequests never stall LIVE.",
+      "radarId": "tusk-drift"
+    },
+    {
+      "id": "single-schema-sqlc-kysely-buf-connect",
+      "name": "Single-Schema Full-Stack Derivation: sqlc + kysely-codegen + Buf/ConnectRPC",
+      "area": "single-schema-codegen",
+      "repo": "https://github.com/sqlc-dev/sqlc | https://github.com/RobinBlomberg/kysely-codegen | https://github.com/bufbuild/buf | https://github.com/connectrpc/connect-es",
+      "license": "MIT / Apache-2.0",
+      "scoutVerdict": "ADOPT_NOW",
+      "status": "CANDIDATE",
+      "baseline": "Hand-maintained SQL row mappers, TS DTOs, Go structs, validators, and REST fetch wrappers drift silently across polyglot codebases",
+      "physicsUnlocked": "Postgres DDL acts as DB SSOT generating Go (sqlc) and strict TS (kysely-codegen); Buf + ConnectRPC serves Protobuf contracts over standard HTTP fetch (JSON + binary) natively inside Cloudflare Workers while buf breaking gates wire compatibility in CI",
+      "figures": [
+        {
+          "claim": "ConnectRPC (@connectrpc/connect) runs natively on Cloudflare Workers fetch() handlers without raw HTTP/2 gRPC socket framing",
+          "grade": "PRIMARY",
+          "source": "connectrpc.com & Cloudflare Workers docs"
+        },
+        {
+          "claim": "sqlc compiles raw SQL + Postgres DDL into type-safe Go (and experimental TypeScript via sqlc-gen-typescript); kysely-codegen introspects Postgres into TS types",
+          "grade": "PRIMARY",
+          "source": "sqlc.dev & kysely.dev"
+        }
+      ],
+      "caveats": "Use Postgres-first (sqlc/kysely-codegen) for CRUD monoliths; add Buf+ConnectRPC only at real polyglot TS<->Go or edge RPC boundaries to avoid unnecessary proto-to-row mapping glue."
+    },
+    {
+      "id": "speculative-batching-merge-queues",
+      "name": "Speculative Batching & Path-Scoped Merge Queues (GitHub Merge Queue / Mergify / jj Megamerge)",
+      "area": "swarm-vcs-merge-physics",
+      "repo": "https://github.com/Mergifyio/mergify",
+      "license": "Apache-2.0 (OSS engine) / SaaS",
+      "scoutVerdict": "ADOPT_NOW",
+      "status": "CANDIDATE",
+      "baseline": "Serial PR merging creates O(N) rebase-retest jams for 15-20 parallel agents while unqueued merges break trunk via semantic skew",
+      "physicsUnlocked": "Tests batches of 4-5 PRs in one CI run with O(log N) speculative bisection on failure, plus monorepo path-scoped parallel lanes so unrelated packages never block each other",
+      "figures": [
+        {
+          "claim": "Batching 4 PRs cuts CI executions up to 75% under low failure/flake rates (<2-5%); speculative bisection isolates culprits in parallel subsets",
+          "grade": "UNVERIFIED",
+          "source": "Mergify engineering documentation",
+          "vendorClaim": true
+        },
+        {
+          "claim": "GitHub Merge Queue and Mergify both support speculative checks, batching, and monorepo queue partitioning",
+          "grade": "PRIMARY",
+          "source": "GitHub Docs & Mergify Docs"
+        }
+      ],
+      "caveats": "Flaky tests destroy batching ROI by triggering bisection storms; stabilize flakiness before increasing batch size >2.",
+      "radarId": "merge-queue-batching"
+    },
+    {
+      "id": "moon-mise-r2-remote-cache",
+      "name": "moon (moonrepo) + mise + Self-Hosted Cloudflare R2 Remote Cache (bazel-remote / turborepo-remote-cache)",
+      "area": "hermetic-build-graph",
+      "repo": "https://github.com/moonrepo/moon | https://github.com/jdx/mise | https://github.com/buchgr/bazel-remote | https://github.com/ducktors/turborepo-remote-cache",
+      "license": "MIT / Apache-2.0",
+      "scoutVerdict": "ADOPT_NOW",
+      "status": "CANDIDATE",
+      "baseline": "Full-repo rebuilds choke AI agent inner loops; Bazel/Nix destroy agent velocity; SaaS caches charge egress/seat tax",
+      "physicsUnlocked": "Affected-subgraph caching across TS+Go (moon via Bazel REAPI gRPC -> bazel-remote -> R2, or Turborepo -> turborepo-remote-cache -> R2 at $0 egress) paired with mise (single Rust binary) for fast runtime pinning",
+      "figures": [
+        {
+          "claim": "moon implements Bazel REAPI gRPC remote caching; bazel-remote supports S3/Cloudflare R2 storage backend; Turborepo remote cache is open HTTP protocol self-hostable on R2",
+          "grade": "PRIMARY",
+          "source": "moonrepo docs, bazel-remote & turborepo-remote-cache repos"
+        },
+        {
+          "claim": "mise verified installed and active locally (version 2026.10.25 linux-arm64)",
+          "grade": "MEASURED",
+          "source": "local host check"
+        },
+        {
+          "claim": "Remote caching commonly saves 40-70% of CI runner minutes on unchanged monorepo subgraphs",
+          "grade": "UNVERIFIED",
+          "source": "monorepo build tool benchmarks",
+          "vendorClaim": true
+        }
+      ],
+      "caveats": "Choose Turborepo+R2 for 90%-TS repos (minimal config); choose moon+R2 when Go and TS targets have genuine cross-language build dependencies."
+    },
+    {
+      "id": "go-synctest-metamorphic-testing",
+      "name": "Go testing/synctest (Go 1.25+ Virtual-Clock Bubbles) + Metamorphic Relations (MRs)",
+      "area": "testing-runtime-chaos",
+      "repo": "https://pkg.go.dev/testing/synctest",
+      "license": "BSD-3-Clause",
+      "scoutVerdict": "ADOPT_NOW",
+      "status": "CANDIDATE",
+      "baseline": "Concurrent Go relays/retries rely on flaky wall-clock time.Sleep; video streaming, dynamic UI, and LLM outputs lack exact equality oracles",
+      "physicsUnlocked": "Go 1.25+ stdlib testing/synctest runs goroutines in a virtual-clock bubble (advancing multi-hour sleeps in microseconds when durably blocked and catching deadlocks instantly); Metamorphic Relations assert input-transformation invariants (bandwidth drop -> monotonic ABR downgrade; prompt paraphrase -> identical JSON extraction; dark-mode/i18n -> no clipped controls)",
+      "figures": [
+        {
+          "claim": "testing/synctest introduced experimentally in Go 1.24 (GOEXPERIMENT=synctest) and graduated stable in Go 1.25 stdlib",
+          "grade": "PRIMARY",
+          "source": "go.dev release notes & testing/synctest docs"
+        },
+        {
+          "claim": "Metamorphic Testing eliminates exact-oracle blockers for LLM, adaptive video streaming, and dynamic UI testing via relational input-output invariants",
+          "grade": "PRIMARY",
+          "source": "peer-reviewed SE / arXiv metamorphic testing literature"
+        }
+      ],
+      "caveats": "synctest bubbles only fast-forward time when all bubble goroutines are durably blocked (external network/disk I/O outside the bubble does not count as durably blocked—mock or in-memory pipe I/O inside tests)."
+    }
+  ],
+  "radar": [
+    {
+      "id": "firecracker-memory-snapshots",
+      "name": "Firecracker MicroVM Memory Snapshots",
+      "area": "bare-vps-sandboxes",
+      "repo": "https://github.com/firecracker-microvm/firecracker",
+      "license": null,
+      "scoutVerdict": "RADAR_BENCH",
+      "status": "RADAR",
+      "figures": [
+        {
+          "claim": "Core snapshot/load API executes in 4-10 ms via MAP_PRIVATE lazy file backing",
+          "grade": "PRIMARY",
+          "source": "Firecracker docs & snapshot benchmarks"
+        },
+        {
+          "claim": "End-to-end orchestration with TAP/vsock/guest handshake takes 20-180 ms",
+          "grade": "UNVERIFIED",
+          "source": "NumaVM / Kernel.sh benchmarks",
+          "vendorClaim": true
+        }
+      ],
+      "caveats": "Requires bare-metal or nested /dev/kvm (often blocked on cheap VPSes); lazy page-fault tail-latency storms on Postgres shared buffers; Chromium CoW memory divergence triggers host OOM; dropped TCP/vsock sockets; critical RNG entropy duplication across clones unless guest agent reseeds /dev/urandom immediately post-resume. Adopt only for untrusted multi-tenant code execution on bare-metal KVM."
+    },
+    {
+      "id": "wasm-component-model-jco",
+      "name": "WASM Component Model (jco + ComponentizeJS + Wasmtime, WASI 0.2/0.3)",
+      "area": "testing-runtime-chaos",
+      "repo": "https://github.com/bytecodealliance/jco | https://github.com/bytecodealliance/wasmtime",
+      "license": null,
+      "scoutVerdict": "RADAR_BENCH",
+      "status": "RADAR",
+      "figures": [
+        {
+          "claim": "WASI 0.3 adds native async func, stream<T>, and future<T> to Canonical ABI; Wizer pre-init enables sub-ms cold starts",
+          "grade": "PRIMARY",
+          "source": "Bytecode Alliance / wasi.dev"
+        },
+        {
+          "claim": "JS/TS components via ComponentizeJS embed SpiderMonkey/StarlingMonkey, creating ~8 MB baseline binary per component",
+          "grade": "PRIMARY",
+          "source": "Bytecode Alliance ComponentizeJS repo"
+        }
+      ],
+      "caveats": "8 MB engine tax per JS component and broken native npm compatibility make it unnecessary for trusted first-party TS adapters (use bwrap or CF Workers isolates). High value only for untrusted third-party polyglot plugins."
+    },
+    {
+      "id": "jazzer-js",
+      "name": "Jazzer.js (Coverage-Guided V8/libFuzzer JS/TS Fuzzer)",
+      "area": "testing-runtime-chaos",
+      "repo": "https://github.com/CodeIntelligenceTesting/jazzer.js",
+      "license": null,
+      "scoutVerdict": "RADAR_BENCH",
+      "status": "RADAR",
+      "figures": [
+        {
+          "claim": "Maintains npm v4.x releases and serves as JS/TS engine in Google OSS-Fuzz with coverage feedback and prototype-pollution/XSS/injection bug detectors",
+          "grade": "PRIMARY",
+          "source": "CodeIntelligenceTesting/jazzer.js & OSS-Fuzz"
+        }
+      ],
+      "caveats": "Feeds raw byte Buffers via FuzzedDataProvider—strong for untrusted binary/protocol/RTMP/webhook parsers, overkill vs fast-check property testing for ordinary typed TS business logic."
+    },
+    {
+      "id": "typespec-1-0",
+      "name": "TypeSpec 1.0 (Microsoft API Schema Language)",
+      "area": "single-schema-codegen",
+      "repo": "https://github.com/microsoft/typespec",
+      "license": null,
+      "scoutVerdict": "RADAR_BENCH",
+      "status": "RADAR",
+      "figures": [
+        {
+          "claim": "TypeSpec 1.0 GA mid-2025 with stable OpenAPI 3 emitter; @typespec/protobuf remains preview without mature streaming RPC parity",
+          "grade": "PRIMARY",
+          "source": "typespec.io release & emitter docs"
+        }
+      ],
+      "caveats": "Adds an extra compilation layer over Buf when targeting Protobuf/ConnectRPC; adopt primarily if authoring large public REST/OpenAPI APIs with multi-language client SDKs."
+    }
+  ],
+  "trapsRejected": [
+    {
+      "id": "trap-bazel-buck2-nix-for-ai-monorepo",
+      "name": "Bazel / Buck2 + Nix Flakes for <100-Dev TS/Go + AI-Agent Monorepos",
+      "status": "REJECT",
+      "hype": "Google/Meta-scale hermetic builds and byte-identical Nix environments",
+      "failurePhysics": "Bazel workspace locks stall concurrent AI agents (separate output bases exhaust disk in hours); pnpm virtual-store symlinks + strict BUILD outputs break tsserver and send LLMs into 20-turn phantom-error loops; immutable /nix/store causes agents to corrupt flake.nix and invert delivery speed (3-min codegen -> 45-min build debugging).",
+      "replaceWith": "mise + Turborepo (TS) or moon (TS+Go) + self-hosted Cloudflare R2 remote cache",
+      "evidence": [
+        {
+          "claim": "Bazel workspace lock contention and disk explosion across concurrent AI agent output bases documented by BuildBuddy",
+          "grade": "UNVERIFIED",
+          "source": "buildbuddy.io engineering blog",
+          "vendorClaim": true
+        },
+        {
+          "claim": "Bazel/Buck2 and Nix demand dedicated platform engineering overhead disproportionate below large enterprise scale",
+          "grade": "PRIMARY",
+          "source": "ecosystem architecture analyses"
+        }
+      ]
+    },
+    {
+      "id": "trap-criu-warm-node-pg-chromium",
+      "name": "CRIU Checkpoint/Restore for Live Node.js + Postgres + Chromium Sandboxes",
+      "status": "REJECT",
+      "hype": "Freeze warm DB + browser + Node containers and clone them in 50 ms",
+      "failurePhysics": "Postgres SHM/mmap and open WAL file descriptors desync causing DB corruption or PANIC recovery loops; Node.js libuv monotonic/wall clock drift triggers timer storms while native C++ N-API addons and TLS sockets break; Chromium multi-process seccomp/Mojo/GPU sandbox crashes renderers ('Aw, Snap!') unless security is stripped via --no-sandbox. CRI-O dropped standalone container restore over security policy boundaries.",
+      "replaceWith": "bwrap + OverlayFS (20.78 ms MEASURED Node spawn) + XFS/Btrfs/ZFS Reflink CoW Postgres (PG18 file_copy_method=clone / DBLab)",
+      "evidence": [
+        {
+          "claim": "CRI-O dropped standalone container restore support due to security boundaries; CRIU checkpoint images are kernel-coupled and fragile for SHM/GPU/multi-process sandboxes",
+          "grade": "PRIMARY",
+          "source": "CNCF / LWN / container runtime documentation"
+        }
+      ]
+    },
+    {
+      "id": "trap-rr-vps-and-replayio-oss",
+      "name": "Mozilla rr on Standard Cloud VPS VMs & Replay.io as Open-Source Self-Hosted Debugging",
+      "status": "REJECT",
+      "hype": "Free open-source deterministic time-travel debugging for every bug on your VPS",
+      "failurePhysics": "Mozilla rr requires raw hardware CPU PMU counters (perf stat) that most cloud VPS hypervisors mask (fatal init abort), forcing bare-metal boxes, and targets C/C++/GDB rather than JS/TS. Replay.io pivoted to proprietary Replay QA SaaS ($1,000+/mo private cloud, $5,000+/mo on-prem), not a self-hosted OSS stack.",
+      "replaceWith": "OpenTelemetry eBPF (OBI) + Tusk Drift (HTTP/DB record-replay) + Playwright traces (100% OSS, $0)",
+      "evidence": [
+        {
+          "claim": "rr requires hardware PMU counters unavailable on standard virtualized cloud VMs unless bare-metal or explicit vPMU passthrough is enabled",
+          "grade": "PRIMARY",
+          "source": "rr-project.org & Mozilla documentation"
+        },
+        {
+          "claim": "Replay.io pivoted to Replay QA managed/hybrid SaaS with private cloud starting ~$1,000+/mo and on-prem ~$5,000+/mo",
+          "grade": "PRIMARY",
+          "source": "replay.io product & pricing pages"
+        }
+      ]
+    },
+    {
+      "id": "trap-cilium-k8s-mesh-on-lean-vps",
+      "name": "Cilium + Kubernetes Service Mesh on a Lean VPS + Cloudflare Fleet",
+      "status": "REJECT",
+      "hype": "Use Cilium eBPF + Envoy service mesh for tracing and traffic mirroring",
+      "failurePhysics": "Dragging Kubernetes + Cilium CNI + Envoy control plane onto a lean VPS architecture explodes operational surface area and RAM tax for capabilities already available as single Linux binaries.",
+      "replaceWith": "Standalone OBI + NGINX mirror / CF Workers waitUntil + Toxiproxy",
+      "evidence": [
+        {
+          "claim": "OBI runs as a standalone systemd service or single Docker container on Linux VPS without Kubernetes or Cilium",
+          "grade": "PRIMARY",
+          "source": "OpenTelemetry OBI documentation"
+        }
+      ]
+    },
+    {
+      "id": "trap-unfiltered-shadow-writes",
+      "name": "Unfiltered Shadow Traffic Mirroring (POST/PUT/DELETE)",
+      "status": "REJECT",
+      "hype": "Turn on NGINX mirror or GoReplay on all prod routes to test v3 automatically",
+      "failurePhysics": "Mirrored writes duplicate DB mutations, payments, emails, and external webhooks; unguarded NGINX mirror subrequests tie up primary worker connections when candidate latency spikes.",
+      "replaceWith": "Strict GET/HEAD allowlist + isolated DB clone + egress sink (--unshare-net) + <=200 ms timeout",
+      "evidence": [
+        {
+          "claim": "NGINX mirror runs as a subrequest that can tie up worker connections on slow shadow backends; mirrored mutating endpoints duplicate side effects",
+          "grade": "PRIMARY",
+          "source": "NGINX / SRE traffic mirroring guidance"
+        }
+      ]
+    },
+    {
+      "id": "trap-wasm-first-party-adapters",
+      "name": "WASM Component Model for Trusted First-Party TypeScript Adapters",
+      "status": "REJECT",
+      "hype": "Compile every internal TS adapter into a WASI component for sandboxing",
+      "failurePhysics": "Pays ~8 MB SpiderMonkey binary overhead per component and forfeits native Node/npm compatibility for first-party code you already own.",
+      "replaceWith": "bwrap --unshare-all on VPS or Cloudflare Workers isolates; keep jco/Wasmtime strictly for untrusted 3rd-party customer plugins",
+      "evidence": [
+        {
+          "claim": "ComponentizeJS embeds SpiderMonkey (~8 MB baseline per JS component); bwrap runs native Node.js isolated in 20.78 ms median",
+          "grade": "MEASURED",
+          "source": "ComponentizeJS docs + local bwrap Node benchmark"
+        }
+      ]
+    }
+  ]
+}

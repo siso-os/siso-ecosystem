@@ -1,0 +1,11 @@
+id: v2-fetch-alias
+language: typescript
+severity: error
+message: fetch is aliased, which hides every call from the timeout rules.
+note: "Fix: call fetch directly with a bounded signal."
+rule:
+  any:
+    - pattern: const $A = fetch
+    - pattern: const $A = globalThis.fetch
+    - pattern: let $A = fetch
+    - pattern: fetch.bind($$$B)

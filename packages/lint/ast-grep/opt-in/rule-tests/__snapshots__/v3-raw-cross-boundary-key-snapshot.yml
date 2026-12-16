@@ -1,0 +1,26 @@
+id: v3-raw-cross-boundary-key
+snapshots:
+  "const k = `room_${id}`;":
+    labels:
+    - source: "`room_${id}`"
+      style: primary
+      start: 10
+      end: 22
+  "const key = `member_${id}`;":
+    labels:
+    - source: "`member_${id}`"
+      style: primary
+      start: 12
+      end: 26
+  "const key = `tenant_${tenantId}_cfg`;":
+    labels:
+    - source: "`tenant_${tenantId}_cfg`"
+      style: primary
+      start: 12
+      end: 36
+  "publish(`stream_${room.id}`);":
+    labels:
+    - source: "`stream_${room.id}`"
+      style: primary
+      start: 8
+      end: 27

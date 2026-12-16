@@ -1,0 +1,32 @@
+{
+  "schema": "siso.feature-receipt/2",
+  "feature": "fleet.pyramid-and-maps",
+  "verifier": "node --test packages/fleet/fleet.test.ts",
+  "runs": [
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 16
+    },
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 16
+    }
+  ],
+  "inputs": {
+    "files": 8,
+    "sha256": "6b9ec06f3a559685d68ab50c76d401e746566c2a1bea6eff1dfdcd6dcc89a242"
+  },
+  "planted": {
+    "mutants": [
+      "M-V140-FLEET-OVERLAP",
+      "M-V140-FLEET-BLIND"
+    ],
+    "killed": [
+      "M-V140-FLEET-OVERLAP",
+      "M-V140-FLEET-BLIND"
+    ]
+  },
+  "ms": 4614
+}

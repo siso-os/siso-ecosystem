@@ -1,0 +1,13 @@
+id: v2-fetch-init-unseen
+language: typescript
+severity: error
+message: fetch(url, init) with init built elsewhere; the timeout cannot be seen at the call.
+note: "Fix: write the signal at the call: fetch(url, { ...init, signal: AbortSignal.timeout(ms) })."
+ignores: ["**/*.test.ts", "**/*.spec.ts"]
+rule:
+  any:
+    - pattern: fetch($URL, $INIT)
+    - pattern: globalThis.fetch($URL, $INIT)
+constraints:
+  INIT:
+    kind: identifier

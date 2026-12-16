@@ -1,0 +1,22 @@
+id: v2-plain-http
+language: typescript
+severity: error
+ignores:
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - "**/*.spec.ts"
+message: A plain http:// URL is readable and writable on the wire.
+note: "Fix (mechanical): https://. Loopback addresses are left alone."
+rule:
+  kind: string
+  pattern: $LIT
+  regex: "^['\"]http://"
+  not:
+    regex: "^['\"]http://(localhost|127\\.|0\\.0\\.0\\.0|\\[::1\\]|www\\.w3\\.org/)"
+transform:
+  SECURE:
+    replace:
+      source: $LIT
+      replace: "http://"
+      by: "https://"
+fix: $SECURE

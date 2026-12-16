@@ -1,0 +1,89 @@
+{
+  "schema": "siso.corpus-stratum/1",
+  "stratum": 3,
+  "id": "bigtech-software-factories",
+  "title": "Big-Tech Internal Software Factory Mechanics (Seed — merged with Frontier Heist)",
+  "updatedAt": "2026-12-10",
+  "atoms": [
+    {
+      "id": "S3-001",
+      "org": "Google",
+      "mechanism": "Tricorder edit-time static analysis + rule usefulness reaper",
+      "principle": "Surface deterministic checks with one-click fixes at edit time (not late CI), and automatically demote or delete any analyzer rule whose false-positive / not-useful rate crosses threshold.",
+      "physics": "Fixing a violation 20ms after edit costs ~0 tokens; fixing it 15 minutes later in CI burns a full agent turn and blocks the merge queue.",
+      "bedrockMapping": "healer.edit-time (<10ms PostToolUse) + rule-hygiene reaper."
+    },
+    {
+      "id": "S3-002",
+      "org": "Google",
+      "mechanism": "Blaze/Bazel hermetic content-addressed build + TAP test selection",
+      "principle": "Hash exact transitive inputs (code + compiler + toolchain) to achieve bit-identical remote caching, and run only affected targets on PR while batching heavy tiers on trunk.",
+      "physics": "Decouples verification time from total monorepo size: O(changed slice) instead of O(entire repo).",
+      "bedrockMapping": "testloop.pure-tier + R2 content-addressed remote cache + supply-lock."
+    },
+    {
+      "id": "S3-003",
+      "org": "Meta",
+      "mechanism": "Landcastle / Merge Train with speculative batching and binary-search bisect",
+      "principle": "Never serialize N agents one-by-one on main; land batches of B branches with 1 verify run and binary-search bisect only when a batch fails (O(log B) evals).",
+      "physics": "Turns O(N) merge serialization into O(N/B) throughput, supporting 20+ concurrent agents on one trunk.",
+      "bedrockMapping": "packages/factory/merge-train.ts (verified 20 agents in 3 batches, 426ms)."
+    },
+    {
+      "id": "S3-004",
+      "org": "Meta",
+      "mechanism": "Sapienz / Automated Diff-Time Fault Injection & Targeted Fuzzing",
+      "principle": "Run fast automated mutation and fuzzing against changed code paths before merge so regressions die before reaching production.",
+      "physics": "Finds edge-case crashes and missing assertions automatically without human test writing.",
+      "bedrockMapping": "siso-ach-mutate + explore fuzzing harness."
+    },
+    {
+      "id": "S3-005",
+      "org": "Stripe",
+      "mechanism": "Contract Lockfiles, Idempotency Keys, and Backward-Compatible API Pinning",
+      "principle": "Lock every public wire schema and route signature in a machine-diffable contract file; classify every change as additive vs breaking and require explicit idempotency on every state-mutating endpoint.",
+      "physics": "Prevents silent client breakage and double-charge races across distributed retries.",
+      "bedrockMapping": "contract.lockfile + shadow.wire-diff + idempotency lint."
+    },
+    {
+      "id": "S3-006",
+      "org": "TigerBeetle",
+      "mechanism": "VOPR Deterministic Simulation Testing (DST) + Zero-Allocation Invariants",
+      "principle": "Simulate years of network partitions, crashes, clock skew, and disk faults in seconds under a single seed PRNG, paired with paired assertions (always + sometimes) proving safety and liveness.",
+      "physics": "A single deterministic seed reproduces rare distributed bugs in milliseconds instead of weeks of flaky integration logs.",
+      "bedrockMapping": "packages/formal/ Quint + seeded DST & sometimes() conformance probes."
+    },
+    {
+      "id": "S3-007",
+      "org": "SpaceX",
+      "mechanism": "Hardware-in-the-Loop (HITL) continuous qualification + relentless part deletion",
+      "principle": "Test flight software continuously against real physical/emulated hardware interfaces while ruthlessly deleting components and process steps that lack an explicit physics justification.",
+      "physics": "Zero-mock real-engine testing catches integration physics (like real Postgres DDL/locks) that mocks lie about.",
+      "bedrockMapping": "Real PG16 pool daemon (no SQLite mocks) + Musk Step-2 budget shrink ratchet."
+    },
+    {
+      "id": "S3-008",
+      "org": "Cloudflare",
+      "mechanism": "V8 Isolates + R2 Zero-Egress Object Cache",
+      "principle": "Use lightweight memory-isolated runtimes for sub-millisecond multi-tenant cold starts and zero-egress object storage for shared build/corpus artifacts.",
+      "physics": "Collapses cloud egress tax to $0 and eliminates multi-second container cold-start latency.",
+      "bedrockMapping": "R2 remote cache + locator-pattern payload distribution."
+    },
+    {
+      "id": "S3-009",
+      "org": "AWS",
+      "mechanism": "Cell-Based Blast-Radius Isolation + GameDay Fault Drills",
+      "principle": "Partition tenants and sandboxes into completely isolated cells with zero shared credentials, and rehearse failure/birth drills on a timer.",
+      "physics": "Bounds worst-case blast radius to 1/N cells and keeps recovery/provisioning muscle memory verified.",
+      "bedrockMapping": "Dedicated sandbox GCP project (--no-service-account --no-scopes) + 48h Client Birth Drill stopwatch."
+    },
+    {
+      "id": "S3-010",
+      "org": "Anthropic / OpenAI",
+      "mechanism": "Eval-Driven Agent Harnesses + Strict Token-Budgeted Context Engineering",
+      "principle": "Keep boot instructions minimal (<4 KB), load skills and corpus on demand via progressive disclosure, and prove every prompt/skill edit against deterministic evals.",
+      "physics": "Prevents context rot, cuts per-turn input token burn, and ensures skill updates strictly improve task pass rates.",
+      "bedrockMapping": "AGENTS.stack.md (<2 KB) + bedrock-hub + on-demand packets + verify-skills.ts."
+    }
+  ]
+}

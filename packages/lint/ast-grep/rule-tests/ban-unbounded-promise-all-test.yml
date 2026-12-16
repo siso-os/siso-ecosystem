@@ -1,0 +1,12 @@
+id: ban-unbounded-promise-all
+valid:
+  - "await Promise.all([a(), b()]);"
+  - "await mapBounded(items, 4, fn);"
+  - "for (let i = 0; i < MAX; i++) step(i);"
+  - "while (i < MAX) i++;"
+invalid:
+  - "await Promise.all(items.map(fn));"
+  - "await Promise.allSettled(items.map((x) => go(x)));"
+  - "while (true) { step(); }"
+  - "for (;;) { step(); }"
+  - "for (let i = 0; ; i++) { step(i); }"

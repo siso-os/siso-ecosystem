@@ -1,0 +1,9 @@
+id: v2-test-skip-option
+snapshots:
+  "test('charges', { skip: process.platform !== 'linux' }, () => { assert.ok(run()); });":
+    fixed: test('charges', () => { assert.ok(run()); });
+    labels:
+    - source: "test('charges', { skip: process.platform !== 'linux' }, () => { assert.ok(run()); })"
+      style: primary
+      start: 0
+      end: 84

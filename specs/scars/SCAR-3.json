@@ -1,0 +1,7 @@
+{
+  "id": "SCAR-3",
+  "bugClass": "Checking a consumer depended on a binary under its own node_modules.",
+  "guard": "node --test --test-name-pattern=owners specs/conformance/cli.test.ts",
+  "repro": "scars/lint-owner/bad.txt",
+  "clean": "scars/lint-owner/good.txt"
+}

@@ -1,0 +1,92 @@
+{
+  "schema": "siso.infra-budget-playbooks/1",
+  "updatedAt": "2026-12-10",
+  "tiers": [
+    {
+      "id": "tier-0-bootstrap",
+      "monthlyBudgetUsd": 0,
+      "label": "$0/mo Sovereign Bootstrap Stack",
+      "target": "Solo founder or fresh open-source adopter with an existing laptop.",
+      "allocation": [
+        "Local Linux/macOS runtime with bwrap/sandbox-exec + local PostgreSQL 16/18 + siso-bedrock (dependencies: {}).",
+        "Cloudflare R2 Free (10 GB, $0 egress) for content-addressed remote build & test cache.",
+        "GitHub Actions (unlimited public / 2,000 min private) + GitHub Release Assets for Locator-Pattern corpus blocks.",
+        "OpenRouter `:free` (Gemma 4 31B, Nemotron 3 Ultra) + Gemini AI Studio Free + Groq Free strictly for PUBLIC OSS research only (ZERO private/client data)."
+      ],
+      "monthlyYield": "Full deterministic Bedrock verification + millions of public research tokens at $0 cash outlay."
+    },
+    {
+      "id": "tier-100-factory",
+      "monthlyBudgetUsd": 100,
+      "label": "$100/mo High-Leverage Autonomous Factory (Peak Dollar-for-Dollar ROI)",
+      "target": "Active SISO studio shipping multi-client Business OSes with parallel agent fleets.",
+      "allocation": [
+        "$14/mo: 1x Sovereign 16 GB RAM Linux VPS (Hetzner) running always-on PostgreSQL 16/18, client Business OSes, and 24/7 lightweight automation.",
+        "$6/mo: GCP Spot Burst Pool (`siso-cloud-box`, auto-destroy -> $0/day idle) = ~100 hrs of 16 GB Spot ($0.06/hr) or ~42 hrs of 32 GB AMD EPYC ($0.14/hr) for heavy x86_64/Apalache/20-agent bursts.",
+        "$5/mo: Cloudflare Workers Paid + R2 global zero-egress build cache + showcase hosting.",
+        "$15/mo: Ultra-cheap open-weight bulk inference (Qwen4-35B-A3B @ $0.024/$0.144 per 1M or `:tee` @ $0.039/$0.29) = 80M-250M+ distillation/test tokens/mo.",
+        "$60/mo: Flat-rate frontier coding subscriptions (Claude/Codex/Gemini) + Bifrost overflow cap (billed to clients at list price, pocketing flat-seat spread)."
+      ],
+      "monthlyYield": "100x+ leverage: supports 5-15 live client Business OSes with real PG16 CI, 20-agent merge bursts, and >85% gross margin."
+    },
+    {
+      "id": "tier-1000-planetary",
+      "monthlyBudgetUsd": 1000,
+      "label": "$1,000/mo Planetary Autonomous Business-OS Factory",
+      "target": "Multi-house autonomous software factory operating continuously across industries.",
+      "allocation": [
+        "$100/mo: Dedicated 64 GB build/CI host + elastic GCP Spot 32 GB x86_64 burst fleet (auto-stop to $0/day) + R2 multi-region cache + sovereign regional client PG16/18 nodes.",
+        "$100/mo: Serverless GPU burst pool (Modal / RunPod / Colab Enterprise) for private open-weight benchmarking, corpus embedding, and overnight AlphaEvolve loops.",
+        "$800/mo: Multi-family frontier agent fleet (Claude Opus/Sonnet + Codex + Gemini + Qwen4/DeepSeek bulk) under strict Bifrost per-client attribution and tiered routing (0-token deterministic healer -> cheap bulk -> frontier builders -> cross-family review on one-way doors only)."
+      ],
+      "monthlyYield": "Continuous parallel delivery across dozens of client OSes with deterministic formal/mutation/PG16 verification and automated cost recovery."
+    }
+  ],
+  "colab1000CcuMath": {
+    "epistemicStatus": "Rates [PRIMARY/COMMUNITY 2025-2026]; token yields [DERIVED from vLLM FP8/INT4 batched throughput]",
+    "hardWarning": "Consumer Colab ToS bans unauthorized SSH agent daemons and strips kernel container namespaces. Disconnect idle runtimes immediately (idle burns full CCU rate).",
+    "gpus": [
+      {
+        "gpu": "T4 (16 GB)",
+        "ccuPerHour": "1.0-1.8",
+        "hoursPer1000Ccu": "550-930",
+        "recommendedModels": "Qwen3.5-4B/8B INT4, nomic/bge embeddings",
+        "estimatedBatchedOutputTokens": "300M-600M (or billions of embedding tokens)",
+        "bestUse": "Bulk siso-corpus embedding and fast structured JSON classification"
+      },
+      {
+        "gpu": "L4 (24 GB)",
+        "ccuPerHour": "1.5-4.8",
+        "hoursPer1000Ccu": "210-660",
+        "recommendedModels": "Qwen4-35B-A3B INT4 (3B active MoE), Qwen3.5-14B",
+        "estimatedBatchedOutputTokens": "200M-400M output (1B-3B total with prefill)",
+        "bestUse": "Bulk public repo/doc distillation and synthetic test-suite generation"
+      },
+      {
+        "gpu": "A100 (40/80 GB)",
+        "ccuPerHour": "14-15",
+        "hoursPer1000Ccu": "65-71",
+        "recommendedModels": "Qwen4-35B-A3B FP8, Qwen3.5-27B FP8",
+        "estimatedBatchedOutputTokens": "150M-250M output (3B+ prefill @ 12-21k tok/s)",
+        "bestUse": "Heavy eval sweeps, QLoRA fine-tuning, AlphaEvolve GPU batches"
+      },
+      {
+        "gpu": "H100 (80 GB)",
+        "ccuPerHour": "18-20",
+        "hoursPer1000Ccu": "50-55",
+        "recommendedModels": "Large FP8 MoE / 70B+ open-weight frontier models",
+        "estimatedBatchedOutputTokens": "High-concurrency benchmark sweeps",
+        "bestUse": "Frontier open-model calibration"
+      }
+    ]
+  },
+  "gcpSpotCloudBox": {
+    "commandPattern": "siso-cloud-box up --size 8g|16g|32g --ttl 2h",
+    "isolationInvariant": "Dedicated non-production GCP project, --no-service-account --no-scopes, auto-shutdown systemd timer, $0/day when stopped.",
+    "sizes": [
+      { "size": "8g", "machineType": "e2-standard-2", "vcpu": 2, "ramGb": 8, "estSpotUsdPerHr": 0.03 },
+      { "size": "16g", "machineType": "e2-standard-4", "vcpu": 4, "ramGb": 16, "estSpotUsdPerHr": 0.06 },
+      { "size": "32g", "machineType": "t2d-standard-8", "vcpu": 8, "ramGb": 32, "estSpotUsdPerHr": 0.14 }
+    ]
+  }
+}

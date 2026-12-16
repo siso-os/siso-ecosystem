@@ -1,0 +1,5 @@
+id: v2-new-function
+valid:
+  - "const f = (a: number) => a + 1;"
+invalid:
+  - "const fn = new Function('a', 'b', body);"

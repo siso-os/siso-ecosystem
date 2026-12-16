@@ -1,0 +1,160 @@
+{
+  "plugins": [
+    "typescript",
+    "unicorn",
+    "oxc",
+    "import",
+    "promise",
+    "node",
+    "react"
+  ],
+  "options": {
+    "denyWarnings": true,
+    "reportUnusedDisableDirectives": "error"
+  },
+  "categories": {
+    "correctness": "error",
+    "suspicious": "error",
+    "perf": "error"
+  },
+  "rules": {
+    "no-console": "error",
+    "no-empty": "error",
+    "no-eval": "error",
+    "guard-for-in": "error",
+    "no-promise-executor-return": "error",
+    "promise/catch-or-return": "error",
+    "eqeqeq": "error",
+    "no-var": "error",
+    "prefer-const": "error",
+    "no-param-reassign": "error",
+    "no-implicit-coercion": "error",
+    "typescript/no-explicit-any": "error",
+    "typescript/no-non-null-assertion": "error",
+    "typescript/ban-ts-comment": [
+      "error",
+      {
+        "ts-expect-error": true,
+        "ts-ignore": true,
+        "ts-nocheck": true,
+        "ts-check": false
+      }
+    ],
+    "typescript/consistent-type-imports": "error",
+    "import/no-cycle": "error",
+    "import/no-self-import": "error",
+    "unicorn/no-array-for-each": "error",
+    "unicorn/prefer-node-protocol": "error",
+    "unicorn/no-null": "off",
+    "react/rules-of-hooks": "error",
+    "react/exhaustive-deps": "error",
+    "react/purity": "error",
+    "react/immutability": "error",
+    "react/refs": "error",
+    "react/set-state-in-render": "error",
+    "react/set-state-in-effect": "error",
+    "react/static-components": "error",
+    "react/no-deriving-state-in-effects": "error",
+    "react/jsx-no-constructed-context-values": "error",
+    "max-depth": [
+      "error",
+      {
+        "max": 6
+      }
+    ],
+    "max-lines-per-function": [
+      "error",
+      {
+        "max": 360,
+        "skipBlankLines": true,
+        "skipComments": true
+      }
+    ],
+    "complexity": [
+      "error",
+      {
+        "max": 115
+      }
+    ],
+    "unicorn/consistent-function-scoping": "off",
+    "no-shadow": "error",
+    "no-nested-ternary": "error",
+    "max-params": [
+      "error",
+      {
+        "max": 5
+      }
+    ],
+    "no-await-in-loop": "error",
+    "radix": "error",
+    "no-bitwise": "error",
+    "no-throw-literal": "error",
+    "no-self-compare": "error",
+    "no-sequences": "error",
+    "array-callback-return": "error",
+    "no-fallthrough": "error",
+    "no-unsafe-optional-chaining": "error",
+    "no-unsafe-finally": "error",
+    "no-loss-of-precision": "error",
+    "no-useless-catch": "error",
+    "no-new-wrappers": "error",
+    "prefer-object-has-own": "error",
+    "no-unused-vars": "error",
+    "unicorn/no-array-sort": "error",
+    "unicorn/no-array-reverse": "error",
+    "no-invalid-regexp": "error",
+    "no-control-regex": "error",
+    "no-cond-assign": "error",
+    "no-constant-condition": "error",
+    "no-async-promise-executor": "error"
+  },
+  "overrides": [
+    {
+      "files": [
+        "**/bin/**",
+        "**/cli.ts",
+        "**/scripts/**",
+        "**/*.test.ts",
+        "test/**",
+        "test-support/**",
+        "evals/**",
+        ".agents/**"
+      ],
+      "rules": {
+        "no-console": "off"
+      }
+    },
+    {
+      "files": [
+        "**/bin/**",
+        "**/*.test.ts",
+        "test/**",
+        "evals/**",
+        "packages/truth/**",
+        "packages/flywheel/**",
+        "packages/radar/**",
+        "packages/god-questions/**",
+        "**/deploy/pull-deploy.ts",
+        "**/deploy/swarm-and-shadow.ts",
+        "**/deploy/toxiproxy-chaos.ts",
+        "**/teeth/survivors.ts",
+        "**/dst/release-ledger-dst.ts",
+        "**/formal/ledger-trace-replay.ts"
+      ],
+      "rules": {
+        "no-await-in-loop": "off"
+      }
+    },
+    {
+      "files": [
+        "**/hash/**",
+        "**/crypto/**",
+        "**/*.bits.ts",
+        "**/codec/**"
+      ],
+      "rules": {
+        "no-bitwise": "off"
+      }
+    }
+  ]
+}

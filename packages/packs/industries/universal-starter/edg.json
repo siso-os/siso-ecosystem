@@ -1,0 +1,121 @@
+{
+  "edg": 2, "name": "universal-starter", "schema": "biz", "tenant": "org_id",
+  "idempotency": true, "audit": true, "cursorPagination": true, "pageSize": 100,
+  "tiers": { "owner": "privileged", "staff": "", "approver": "", "anonymous": "anonymous" },
+  "entities": {
+    "contacts": {
+      "path": "/contacts", "table": "contacts", "primaryKey": "id",
+      "fields": {
+        "id":             "uuid public generated",
+        "display_name":   "text internal required max=80",
+        "kind":           "enum internal default=customer values=customer|supplier|partner|lead",
+        "email":          "text pii nullable max=120",
+        "phone":          "text pii nullable max=32",
+        "postal_address": "text pii nullable max=240",
+        "tax_ref":        "text secret nullable",
+        "created_at":     "timestamptz internal generated"
+      },
+      "scopes": { "org": "" },
+      "rules": [
+        "allow owner * * @org",
+        "allow staff list,get id,display_name,kind,created_at @org",
+        "allow staff create display_name,kind @org",
+        "allow approver list,get id,display_name,kind @org"
+      ]
+    },
+    "work_items": {
+      "path": "/work-items", "table": "work_items", "primaryKey": "id",
+      "fields": {
+        "id":          "uuid public generated",
+        "contact_id":  "uuid internal required ref=contacts",
+        "kind":        "enum internal default=job values=order|job|case|ticket",
+        "status":      "enum internal default=open values=open|in_progress|blocked|done|cancelled",
+        "title":       "text internal required max=200",
+        "value_minor": "bigint minor_money default=0 min=0",
+        "currency":    "text internal default=GBP min=3 max=3",
+        "assignee_id": "uuid internal nullable",
+        "notes":       "text pii nullable max=500",
+        "created_at":  "timestamptz internal generated"
+      },
+      "scopes": { "org": "", "assigned": "assignee_id = claim:subject_id" },
+      "rules": [
+        "allow owner * * @org",
+        "allow staff list,get id,contact_id,kind,status,title,value_minor,currency,assignee_id,created_at @org",
+        "allow staff create contact_id,kind,title,value_minor,currency @org",
+        "allow staff update status @assigned",
+        "allow approver list,get id,contact_id,kind,status,title,value_minor,currency,created_at @org"
+      ]
+    },
+    "invoices": {
+      "path": "/invoices", "table": "invoices", "primaryKey": "id",
+      "fields": {
+        "id":           "uuid public generated",
+        "contact_id":   "uuid internal required ref=contacts",
+        "work_item_id": "uuid internal nullable ref=work_items",
+        "status":       "enum internal default=draft values=draft|issued|paid|void",
+        "number":       "text internal required max=40",
+        "total_minor":  "bigint minor_money required min=0",
+        "tax_minor":    "bigint minor_money default=0 min=0",
+        "currency":     "text internal default=GBP min=3 max=3",
+        "due_on":       "text internal nullable max=10",
+        "payment_ref":  "text secret nullable",
+        "issued_at":    "timestamptz internal generated"
+      },
+      "scopes": { "org": "" },
+      "rules": [
+        "allow owner * * @org",
+        "allow staff list,get id,contact_id,work_item_id,status,number,total_minor,tax_minor,currency,due_on,issued_at @org",
+        "allow staff create contact_id,work_item_id,number,total_minor,tax_minor,currency,due_on @org",
+        "allow approver list,get id,contact_id,work_item_id,status,number,total_minor,tax_minor,currency,due_on,issued_at @org",
+        "allow approver update status @org"
+      ]
+    },
+    "approvals": {
+      "path": "/approvals", "table": "approvals", "primaryKey": "id",
+      "fields": {
+        "id":                 "uuid public generated",
+        "subject_kind":       "enum internal default=spend values=spend|invoice|work_item|document",
+        "subject_id":         "uuid internal required",
+        "amount_minor":       "bigint minor_money default=0 min=0",
+        "currency":           "text internal default=GBP min=3 max=3",
+        "status":             "enum internal default=draft values=draft|pending|approved|rejected|cancelled",
+        "requested_by":       "uuid internal required",
+        "first_approver_id":  "uuid internal nullable",
+        "second_approver_id": "uuid internal nullable",
+        "reason":             "text internal nullable max=280",
+        "created_at":         "timestamptz internal generated"
+      },
+      "scopes": { "org": "", "mine": "requested_by = claim:subject_id" },
+      "rules": [
+        "allow owner * * @org",
+        "allow staff list,get * @mine",
+        "allow staff create subject_kind,subject_id,amount_minor,currency,reason,requested_by @mine",
+        "allow approver list,get * @org",
+        "allow approver update status,first_approver_id,second_approver_id @org"
+      ]
+    },
+    "documents": {
+      "path": "/documents", "table": "documents", "primaryKey": "id",
+      "fields": {
+        "id":             "uuid public generated",
+        "title":          "text internal required max=200",
+        "contact_id":     "uuid internal nullable ref=contacts",
+        "work_item_id":   "uuid internal nullable ref=work_items",
+        "storage_uri":    "text internal required max=500",
+        "media_type":     "text internal required max=100",
+        "byte_size":      "bigint internal required min=0",
+        "sha256":         "text internal required min=64 max=64",
+        "custody_by":     "uuid internal required",
+        "classification": "enum internal default=internal values=public|internal|personal|restricted",
+        "created_at":     "timestamptz internal generated"
+      },
+      "scopes": { "org": "" },
+      "rules": [
+        "allow owner * * @org",
+        "allow staff list,get id,title,contact_id,work_item_id,storage_uri,media_type,byte_size,sha256,custody_by,classification,created_at @org",
+        "allow staff create title,contact_id,work_item_id,storage_uri,media_type,byte_size,sha256,custody_by,classification @org",
+        "allow approver list,get id,title,contact_id,work_item_id,media_type,byte_size,sha256,classification,created_at @org"
+      ]
+    }
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "schema": "siso.feature-receipt/2",
+  "feature": "tools.log-extract",
+  "verifier": "node --test test/log-extract.test.ts",
+  "runs": [
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 10
+    },
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 10
+    }
+  ],
+  "inputs": {
+    "files": 4,
+    "sha256": "8e2867e1596306d8b4adb5cd54c2c29a68fb5d21be89c738399528570f6797f4"
+  },
+  "planted": {
+    "mutants": [
+      "M-U01"
+    ],
+    "killed": [
+      "M-U01"
+    ]
+  },
+  "ms": 6639
+}

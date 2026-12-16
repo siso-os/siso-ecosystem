@@ -1,0 +1,9 @@
+{
+  "vendor": "Google",
+  "model": "Gemini 4 Neon",
+  "date": "2026-12-10",
+  "scope": "Agent kit and browser verification",
+  "verdict": "Four critical findings in the reviewed tooling, including consumer file integrity and privacy controls.",
+  "sourceFile": "04-NEON-HOSTILE-REVIEW.md",
+  "sourceSha256": "1025ad85298cc3e0390a317fb20234a6745c9309f52ffad073270d4448fd9239"
+}

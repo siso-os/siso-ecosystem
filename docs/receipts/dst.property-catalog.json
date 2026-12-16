@@ -1,0 +1,30 @@
+{
+  "schema": "siso.feature-receipt/2",
+  "feature": "dst.property-catalog",
+  "verifier": "node --test packages/dst/catalog.test.ts",
+  "runs": [
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 4
+    },
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 4
+    }
+  ],
+  "inputs": {
+    "files": 64,
+    "sha256": "adfee5811199abf0ef561820eef2a8b0e888ca0ea9cd08d1a4fde3a468e0dbf4"
+  },
+  "planted": {
+    "mutants": [
+      "M-V04"
+    ],
+    "killed": [
+      "M-V04"
+    ]
+  },
+  "ms": 6186
+}

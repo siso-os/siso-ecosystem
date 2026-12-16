@@ -1,0 +1,25 @@
+id: ban-ambient-clock-in-core
+language: typescript
+severity: error
+message: Ambient clock or randomness inside the pure core.
+note: |
+  Fix: take time as a `MonotonicMs` argument (the shell stamps it, the simulator drives it) and
+  take randomness from an injected `SeededRng`. Core code with no ambient clock replays exactly
+  under DST and Quint ITF traces; one call to the wall clock makes every replay a guess.
+files:
+  - "**/core/**"
+  - "**/*-core.ts"
+  - "**/*.core.ts"
+  - "packages/contract/**"
+ignores:
+  - "**/*.test.ts"
+  - "**/*.spec.ts"
+rule:
+  any:
+    - pattern: Date.now()
+    - pattern: new Date($$$ARGS)
+    - pattern: performance.now()
+    - pattern: Math.random()
+    - pattern: crypto.randomUUID()
+    - pattern: crypto.getRandomValues($$$ARGS)
+    - pattern: process.hrtime($$$ARGS)

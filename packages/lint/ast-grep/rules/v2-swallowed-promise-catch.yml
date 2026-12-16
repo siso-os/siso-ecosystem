@@ -1,0 +1,12 @@
+id: v2-swallowed-promise-catch
+language: typescript
+severity: error
+message: The .catch handler drops the rejection (() => undefined, () => null, noop).
+note: "Fix: handle or rethrow; record the error at least."
+rule:
+  any:
+    - pattern: $P.catch(() => undefined)
+    - pattern: $P.catch(() => null)
+    - pattern: $P.catch(() => {})
+    - pattern: $P.catch(noop)
+    - pattern: $P.catch(() => void 0)

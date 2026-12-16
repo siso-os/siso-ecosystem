@@ -1,0 +1,30 @@
+{
+  "schema": "siso.feature-receipt/2",
+  "feature": "flywheel.curator-gate",
+  "verifier": "node --test packages/flywheel/test/curator-monotone.test.ts",
+  "runs": [
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 3
+    },
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 3
+    }
+  ],
+  "inputs": {
+    "files": 53,
+    "sha256": "e2e620f6f9b17bd9c5c07d01621db216af59a75c47aad375a297ba3a60009bba"
+  },
+  "planted": {
+    "mutants": [
+      "M-F06"
+    ],
+    "killed": [
+      "M-F06"
+    ]
+  },
+  "ms": 7058
+}

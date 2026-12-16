@@ -1,0 +1,10 @@
+id: v3-hardcoded-export-limit
+valid:
+  - "const rows = await q('SELECT * FROM ledger ORDER BY id LIMIT $1', [pageSize]); const total = rows.length;"
+  - "const head = rows.slice(0, 10); const total = 3;"
+  - "const detail = msg.slice(0, 120); const total = 3;"
+  - "const rows = await q('SELECT * FROM ledger LIMIT 1000');"
+invalid:
+  - "const rows = await q('SELECT * FROM ledger ORDER BY id LIMIT 1000'); const total = await q('SELECT count(*) FROM ledger');"
+  - "const csv = toCsv(rows.slice(0, 1000)); const total = rows.length;"
+  - "const sql = `SELECT id, amount FROM payouts WHERE week = ${w} LIMIT 5000`; export const totalLabel = 'Total';"

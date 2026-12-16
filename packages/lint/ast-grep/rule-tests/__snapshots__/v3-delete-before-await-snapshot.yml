@@ -1,0 +1,108 @@
+id: v3-delete-before-await
+snapshots:
+  "async function retryAll() { retries.clear(); await flush(); }":
+    labels:
+    - source: retries.clear();
+      style: primary
+      start: 28
+      end: 44
+    - source: retries.clear()
+      style: secondary
+      start: 28
+      end: 43
+    - source: await flush()
+      style: secondary
+      start: 45
+      end: 58
+    - source: await flush()
+      style: secondary
+      start: 45
+      end: 58
+    - source: retryAll
+      style: secondary
+      start: 15
+      end: 23
+    - source: async function retryAll() { retries.clear(); await flush(); }
+      style: secondary
+      start: 0
+      end: 61
+  "async function unseal(id) { pending.delete(id); await openVault(id); }":
+    labels:
+    - source: pending.delete(id);
+      style: primary
+      start: 28
+      end: 47
+    - source: pending.delete(id)
+      style: secondary
+      start: 28
+      end: 46
+    - source: await openVault(id)
+      style: secondary
+      start: 48
+      end: 67
+    - source: await openVault(id)
+      style: secondary
+      start: 48
+      end: 67
+    - source: unseal
+      style: secondary
+      start: 15
+      end: 21
+    - source: async function unseal(id) { pending.delete(id); await openVault(id); }
+      style: secondary
+      start: 0
+      end: 70
+  "class Box { async resume(id) { this.resumeTargets.delete(id); const r = await this.start(id); return r; } }":
+    labels:
+    - source: this.resumeTargets.delete(id);
+      style: primary
+      start: 31
+      end: 61
+    - source: this.resumeTargets.delete(id)
+      style: secondary
+      start: 31
+      end: 60
+    - source: await this.start(id)
+      style: secondary
+      start: 72
+      end: 92
+    - source: await this.start(id)
+      style: secondary
+      start: 72
+      end: 92
+    - source: resume
+      style: secondary
+      start: 18
+      end: 24
+    - source: >-
+        async resume(id) { this.resumeTargets.delete(id); const r = await
+        this.start(id); return r; }
+      style: secondary
+      start: 12
+      end: 105
+  "const recoverRoom = async (id) => { sessionState.delete(id); await reconnect(id); };":
+    labels:
+    - source: sessionState.delete(id);
+      style: primary
+      start: 36
+      end: 60
+    - source: sessionState.delete(id)
+      style: secondary
+      start: 36
+      end: 59
+    - source: await reconnect(id)
+      style: secondary
+      start: 61
+      end: 80
+    - source: await reconnect(id)
+      style: secondary
+      start: 61
+      end: 80
+    - source: recoverRoom
+      style: secondary
+      start: 6
+      end: 17
+    - source: recoverRoom = async (id) => { sessionState.delete(id); await reconnect(id); }
+      style: secondary
+      start: 6
+      end: 83

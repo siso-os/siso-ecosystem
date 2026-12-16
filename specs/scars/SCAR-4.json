@@ -1,0 +1,7 @@
+{
+  "id": "SCAR-4",
+  "bugClass": "Uppercase amendment suffix violated the lowercase ADR filename contract.",
+  "guard": "node --test specs/scars/adr-name/filename.test.ts",
+  "repro": "scars/adr-name/bad.txt",
+  "clean": "scars/adr-name/good.txt"
+}

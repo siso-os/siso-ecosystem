@@ -1,0 +1,93 @@
+{
+  "schema": "siso.corpus-stratum/1",
+  "stratum": 1,
+  "id": "coding-language-physics",
+  "title": "Coding & Language Physics",
+  "updatedAt": "2026-12-10",
+  "atoms": [
+    {
+      "id": "S1-001",
+      "title": "Make illegal states unrepresentable at the type and schema boundary",
+      "principle": "Parse untrusted bytes once at the ingress boundary into branded, narrowed types; never pass raw JSON or magic strings deeper into domain logic.",
+      "physics": "Eliminates entire classes of runtime null/coercion bugs at compile time with zero runtime overhead.",
+      "checkableBy": "TypeScript strict + branded boundary parsers + ast-grep ban on raw JSON.parse outside boundary modules."
+    },
+    {
+      "id": "S1-002",
+      "title": "Exact integer or decimal money; never IEEE-754 floats",
+      "principle": "Store and compute all currency in integer minor units (cents/pence/VND) or fixed-precision decimals with explicit currency codes and balanced double-entry ledger invariants.",
+      "physics": "IEEE-754 binary floating point cannot represent 0.1 + 0.2 exactly; drift compounds silently across reconciliations.",
+      "checkableBy": "AST lint rule banning float arithmetic on monetary identifiers + Quint/invariant double-entry sum=0 check."
+    },
+    {
+      "id": "S1-003",
+      "title": "Deterministic clocks, RNG, and UTC everywhere in core logic",
+      "principle": "Inject clock and randomness as explicit parameters in domain functions; forbid wall-clock Date.now() and Math.random() inside pure business logic.",
+      "physics": "Deterministic pure cores enable byte-identical replay, shrunk counterexamples, and 1000x faster simulation than wall-clock tests.",
+      "checkableBy": "ast-grep clock/random ban in pure packages + TZ=UTC test runner enforcement."
+    },
+    {
+      "id": "S1-004",
+      "title": "Zero-dependency kernel floor",
+      "principle": "Keep the foundational enforcement engine at dependencies: {} on Node >=22.18 native TypeScript strip-types, crypto, test runner, and POSIX primitives.",
+      "physics": "Eliminates supply-chain drift, transitive CVE churn, and multi-second bundler startup overhead.",
+      "checkableBy": "package.json dependencies === {} assertion + SHA-256 supply-lock for external static binaries."
+    },
+    {
+      "id": "S1-005",
+      "title": "Explicit finite state machines for every lifecycle entity",
+      "principle": "Model order, invoice, booking, grant, and deployment lifecycles as closed transition tables (from -> event -> to + guard), never ad-hoc boolean flags.",
+      "physics": "Prevents impossible state combinations (e.g., paid=true && cancelled=true) and allows formal reachability and invariant proofs.",
+      "checkableBy": "EDG/domain compiler transition verification + state-machine exhaustiveness check."
+    },
+    {
+      "id": "S1-006",
+      "title": "Bounded concurrency at every fan-out",
+      "principle": "Every async collection traversal must pass through a bounded worker pool (mapBounded(items, limit, fn)), never raw Promise.all(arr.map(...)).",
+      "physics": "Unbounded fan-out causes OOM kills, file-descriptor exhaustion, and DB connection-pool starvation under burst load.",
+      "checkableBy": "ast-grep v2-unbounded-promise-combinator error rule."
+    },
+    {
+      "id": "S1-007",
+      "title": "Kernel-enforced sandboxing over shell regex guards",
+      "principle": "Enforce filesystem, network, and credential walls using OS kernel namespaces (Linux bwrap/landlock/seccomp, macOS sandbox-exec) rather than regex-parsing bash command strings.",
+      "physics": "Shell syntax is Turing-complete and trivially obfuscated; kernel syscalls cannot be bypassed by quoting or subshells.",
+      "checkableBy": "siso-cap-box adversarial escape suite (subshell, symlink, env-leak, network deny)."
+    },
+    {
+      "id": "S1-008",
+      "title": "Structural AST linting over text regexes",
+      "principle": "Encode code invariants as AST/CST queries (oxlint, ast-grep, TS compiler API) that operate on parsed syntax trees, not brittle line regexes.",
+      "physics": "Zero false positives on comments/strings and millisecond execution across hundreds of files.",
+      "checkableBy": "Rule self-test fixtures (every rule ships with passing + failing test cases)."
+    },
+    {
+      "id": "S1-009",
+      "title": "Content-addressed incremental verification",
+      "principle": "Key every lint, type, test, and proof cache entry on the cryptographic hash of exact transitive inputs (files + tool binary SHA-256 + env), never timestamps.",
+      "physics": "Turns 20-second cold verification into sub-2-second warm verification without risking stale green builds.",
+      "checkableBy": "Cold vs warm parity check (verify --no-cache matches cached verdict 100%)."
+    },
+    {
+      "id": "S1-010",
+      "title": "CRDT-shaped sharded state for parallel multi-agent editing",
+      "principle": "Eliminate central append-only hot files (route barrels, monolith registries, sequential migration numbers) in favor of 1-file-per-unit directories, ULID-prefixed pending migrations, and POSIX atomic O_EXCL leases.",
+      "physics": "Reduces N-agent merge conflict probability from O(N^2) to near zero, unlocking parallel merge trains.",
+      "checkableBy": "20-worktree concurrent merge-train harness asserting 0 conflicts and contiguous canonical numbering."
+    },
+    {
+      "id": "S1-011",
+      "title": "One-way dependency DAG: products -> packs -> packages -> kernel",
+      "principle": "Higher layers may import lower layers; lower layers never import upward, and sibling packs never cross-import.",
+      "physics": "Prevents tangled monolith cycles and guarantees any horizontal primitive can be extracted and tested in isolation.",
+      "checkableBy": "Import-graph DAG checker in CI."
+    },
+    {
+      "id": "S1-012",
+      "title": "Mutation & planted-fault proofs over line-coverage theater",
+      "principle": "Measure test-suite strength by mutating live invariants and verifying that tests kill 100% of mutants; treat raw line coverage as a weak floor, not proof.",
+      "physics": "Tests with 100% line coverage can still have zero assertions; mutation testing proves assertions actually detect broken behavior.",
+      "checkableBy": "Automated mutant runner requiring 0 survived mutants on critical kernel invariants."
+    }
+  ]
+}

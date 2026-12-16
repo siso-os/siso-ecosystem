@@ -1,0 +1,5 @@
+id: v2-test-skip-option
+valid:
+  - "test('runs', () => { assert.ok(run()); });"
+invalid:
+  - "test('charges', { skip: process.platform !== 'linux' }, () => { assert.ok(run()); });"

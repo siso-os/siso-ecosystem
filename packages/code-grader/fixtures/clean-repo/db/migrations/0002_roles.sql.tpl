@@ -1,0 +1,2 @@
+CREATE ROLE app_rw NOLOGIN;
+GRANT SELECT, INSERT ON orders TO app_rw;

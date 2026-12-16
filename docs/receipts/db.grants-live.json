@@ -1,0 +1,30 @@
+{
+  "schema": "siso.feature-receipt/2",
+  "feature": "db.grants-live",
+  "verifier": "node --test packages/db/grants-matrix-check.test.ts",
+  "runs": [
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 11
+    },
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 11
+    }
+  ],
+  "inputs": {
+    "files": 4,
+    "sha256": "1b53f6a702a736849148385d5a2235aaecfbd0c8c59c60d187728959d08f8c6c"
+  },
+  "planted": {
+    "mutants": [
+      "M-T09"
+    ],
+    "killed": [
+      "M-T09"
+    ]
+  },
+  "ms": 3693
+}

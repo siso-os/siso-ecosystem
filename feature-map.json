@@ -1,0 +1,1519 @@
+{
+  "$schema": "./feature-map.schema.json",
+  "version": 2,
+  "features": [
+    {
+      "id": "contract.parse-cents",
+      "module": "contract",
+      "kind": "invariant",
+      "title": "Money enters only as integer minor units",
+      "owner": "bedrock",
+      "harm": 3,
+      "paths": [
+        "packages/contract/*.ts",
+        "packages/dst/property.ts",
+        "packages/dst/rng.ts"
+      ],
+      "verifier": "node --test packages/contract/parse.test.ts packages/contract/money.test.ts",
+      "planted": [
+        "M-C01",
+        "M-C02",
+        "M-C03"
+      ]
+    },
+    {
+      "id": "contract.capabilities-not-roles",
+      "module": "contract",
+      "kind": "invariant",
+      "title": "Permissions are capabilities, never role names",
+      "owner": "bedrock",
+      "harm": 2,
+      "paths": [
+        "packages/contract/*.ts"
+      ],
+      "verifier": "node --test packages/contract/parse.test.ts",
+      "planted": [
+        "M-C04"
+      ]
+    },
+    {
+      "id": "contract.feature-proven-derived",
+      "module": "contract",
+      "kind": "invariant",
+      "title": "A feature is proven only by a current receipt with planted reds killed",
+      "owner": "bedrock",
+      "harm": 2,
+      "paths": [
+        "packages/contract/*.ts",
+        "feature-map.json",
+        "feature-map.schema.json",
+        "INVARIANTS.json"
+      ],
+      "verifier": "node --test packages/contract/feature-map.test.ts",
+      "planted": [
+        "M-C05"
+      ]
+    },
+    {
+      "id": "session.private-excludes-live",
+      "module": "dst",
+      "kind": "invariant",
+      "title": "A private show takes every other room off-air",
+      "owner": "bedrock",
+      "harm": 3,
+      "paths": [
+        "packages/contract/*.ts",
+        "packages/dst/demo-session-core.ts",
+        "packages/dst/core.test.ts"
+      ],
+      "verifier": "node --test packages/dst/core.test.ts",
+      "planted": [
+        "M-D01"
+      ]
+    },
+    {
+      "id": "session.ledger-balances",
+      "module": "dst",
+      "kind": "invariant",
+      "title": "Room earnings always sum to the session total; duplicates never apply twice",
+      "owner": "bedrock",
+      "harm": 3,
+      "paths": [
+        "packages/contract/*.ts",
+        "packages/dst/*.ts"
+      ],
+      "verifier": "node --test packages/dst/core.test.ts packages/dst/dst.test.ts",
+      "planted": [
+        "M-D02",
+        "M-D03"
+      ]
+    },
+    {
+      "id": "dst.explorer-finds-and-shrinks",
+      "module": "dst",
+      "kind": "flow",
+      "title": "Fresh seeds find a planted off-by-one and shrink it to 3 commands",
+      "owner": "bedrock",
+      "harm": 2,
+      "paths": [
+        "packages/contract/*.ts",
+        "packages/dst/*.ts"
+      ],
+      "verifier": "node --test packages/dst/explore.test.ts",
+      "planted": [
+        "M-D05"
+      ]
+    },
+    {
+      "id": "flywheel.shipped-hash",
+      "module": "flywheel",
+      "kind": "invariant",
+      "title": "Z-class by hash: tests, comments, types and dead files never move D",
+      "owner": "bedrock",
+      "harm": 3,
+      "paths": [
+        "packages/flywheel/**/*.ts",
+        "packages/truth/lib/strip.ts"
+      ],
+      "verifier": "node --test packages/flywheel/test/shipped-hash.test.ts",
+      "planted": [
+        "M-F01",
+        "M-F02"
+      ]
+    },
+    {
+      "id": "flywheel.next-work",
+      "module": "flywheel",
+      "kind": "flow",
+      "title": "The router pre-empts on R0, parks after two rejections and Amdahl-gates speed work",
+      "owner": "bedrock",
+      "harm": 2,
+      "paths": [
+        "packages/flywheel/**/*.ts",
+        "packages/contract/*.ts",
+        "packages/dst/*.ts"
+      ],
+      "verifier": "node --test packages/flywheel/test/next-work.test.ts",
+      "planted": [
+        "M-F03",
+        "M-F04",
+        "M-F05"
+      ]
+    },
+    {
+      "id": "flywheel.curator-gate",
+      "module": "flywheel",
+      "kind": "invariant",
+      "title": "The gate accepts only Pareto-monotone, scoped, green, Z-class changes",
+      "owner": "bedrock",
+      "harm": 3,
+      "paths": [
+        "packages/flywheel/**/*.ts",
+        "packages/truth/**/*.ts"
+      ],
+      "verifier": "node --test packages/flywheel/test/curator-monotone.test.ts",
+      "planted": [
+        "M-F06"
+      ]
+    },
+    {
+      "id": "flywheel.vault-fail-closed",
+      "module": "flywheel",
+      "kind": "invariant",
+      "title": "The vault is append-only, fail-closed on secrets, and distils to typed rows only",
+      "owner": "bedrock",
+      "harm": 3,
+      "paths": [
+        "packages/flywheel/**/*.ts"
+      ],
+      "verifier": "node --test packages/flywheel/test/vault.test.ts",
+      "planted": [
+        "M-F07",
+        "M-F08"
+      ]
+    },
+    {
+      "id": "hooks.guards",
+      "module": "hooks",
+      "kind": "invariant",
+      "title": "block-sleep, live-and-secret-guard and generated-file-guard block planted violations and pass clean input",
+      "owner": "bedrock",
+      "harm": 3,
+      "paths": [
+        ".agents/hooks/*",
+        ".claude/settings.json",
+        "test-support/*.ts",
+        "test/hooks-45.test.ts",
+        "test/command-guard.test.ts"
+      ],
+      "verifier": "node --test test/command-guard.test.ts",
+      "planted": [
+        "M-X01",
+        "M-W14"
+      ]
+    },
+    {
+      "id": "hooks.fixtures-immutability",
+      "module": "hooks",
+      "kind": "invariant",
+      "title": "A suite that mutates a fixture fails, a clean suite passes",
+      "owner": "bedrock",
+      "harm": 2,
+      "paths": [
+        ".agents/hooks/fixtures-immutability.ts",
+        ".agents/hooks/fixtures-immutability.test.ts",
+        "test-support/*.ts"
+      ],
+      "verifier": "node --test .agents/hooks/fixtures-immutability.test.ts",
+      "planted": [
+        "M-X02"
+      ]
+    },
+    {
+      "id": "tools.bugs-registry",
+      "module": "tools",
+      "kind": "flow",
+      "title": "siso-bugs runs the expected-failure registry and turns an unexpected pass into a failure",
+      "owner": "bedrock",
+      "harm": 2,
+      "paths": [
+        "bin/siso-bugs.ts",
+        "bin/siso-bugs.test.ts",
+        "bugs.json",
+        "test-support/*.ts"
+      ],
+      "verifier": "node --test bin/siso-bugs.test.ts",
+      "planted": [
+        "M-X03"
+      ]
+    },
+    {
+      "id": "tools.unsourced-numbers",
+      "module": "tools",
+      "kind": "invariant",
+      "title": "The unsourced-number linter fails every claim shape and every retired wording",
+      "owner": "bedrock",
+      "harm": 2,
+      "paths": [
+        "bin/siso-unsourced-numbers.ts",
+        "bin/siso-unsourced-numbers.test.ts",
+        "corpus/RETIRED-CLAIMS.json",
+        "test-support/*.ts",
+        "packages/scan/unsourced.ts"
+      ],
+      "verifier": "node --test bin/siso-unsourced-numbers.test.ts",
+      "planted": [
+        "M-X04"
+      ]
+    },
+    {
+      "id": "tools.stack-selector",
+      "module": "tools",
+      "kind": "invariant",
+      "title": "STACK-DECISIONS.json has 14 valid dimensions with falsifiers and a RAM-capped micro-model pack",
+      "owner": "bedrock",
+      "harm": 2,
+      "paths": [
+        "bin/siso-stack.ts",
+        "bin/siso-stack.test.ts",
+        "STACK-DECISIONS.json",
+        "packages/radar/candidates.json",
+        "test-support/*.ts"
+      ],
+      "verifier": "node --test bin/siso-stack.test.ts",
+      "planted": [
+        "M-X05"
+      ]
+    },
+    {
+      "id": "radar.measured",
+      "module": "radar",
+      "kind": "invariant",
+      "title": "The radar promotes only on exact permutation separation and never counts exit 127 as a catch",
+      "owner": "bedrock",
+      "harm": 2,
+      "paths": [
+        "packages/radar/src/*.ts",
+        "packages/radar/test/*.ts",
+        "packages/radar/*.json",
+        "corpus/RETIRED-CLAIMS.json",
+        "test-support/*.ts"
+      ],
+      "verifier": "node --test packages/radar/test/radar.test.ts",
+      "planted": [
+        "M-X06"
+      ]
+    },
+    {
+      "id": "god-questions.registry",
+      "module": "god-questions",
+      "kind": "invariant",
+      "title": "The god-questions projection, falsifier, judge calibration and skill ablation tools",
+      "owner": "bedrock",
+      "harm": 2,
+      "paths": [
+        "packages/god-questions/**/*.ts",
+        "GOD-QUESTIONS/**",
+        "test-support/*.ts"
+      ],
+      "verifier": "node --test packages/god-questions/test/god-questions.test.ts",
+      "planted": [
+        "M-X07"
+      ]
+    },
+    {
+      "id": "labs-gen.on-demand",
+      "module": "labs-gen",
+      "kind": "flow",
+      "title": "One on-demand generator: endpoints, layers, walls and the five cockpit sections, reading receipts only through the contract",
+      "owner": "bedrock",
+      "harm": 1,
+      "paths": [
+        "packages/labs-gen/**/*.ts",
+        "packages/contract/feature-map.ts",
+        "packages/contract/json.ts",
+        "packages/contract/brand.ts",
+        "packages/contract/parse.ts",
+        "packages/flywheel/lib/util.ts",
+        "packages/god-questions/src/registry.ts",
+        "test-support/*.ts"
+      ],
+      "verifier": "node --test packages/labs-gen/test/labs-gen.test.ts",
+      "planted": [
+        "M-X08"
+      ]
+    },
+    {
+      "id": "test-support.no-leftovers",
+      "module": "test-support",
+      "kind": "invariant",
+      "title": "Test temp dirs are removed after every test and a leftover is detected",
+      "owner": "bedrock",
+      "harm": 1,
+      "paths": [
+        "test-support/*.ts"
+      ],
+      "verifier": "node --test test-support/support.test.ts",
+      "planted": [
+        "M-X09"
+      ]
+    },
+    {
+      "id": "test-support.loopback-ports",
+      "module": "test-support",
+      "kind": "invariant",
+      "title": "Test loopback ports come from below the ephemeral range, bind-checked, so a parallel job cannot take one before the child binds",
+      "owner": "bedrock",
+      "harm": 2,
+      "paths": [
+        "test-support/harness.ts",
+        "test-support/support.test.ts"
+      ],
+      "verifier": "node --test test-support/support.test.ts",
+      "planted": [
+        "M-V2123-PORTS-EPHEMERAL",
+        "M-V2123-PORTS-NO-CHECK",
+        "M-V2123-PORTS-NO-ADVANCE"
+      ]
+    },
+    {
+      "id": "deploy.traced-cache",
+      "module": "deploy",
+      "kind": "invariant",
+      "title": "A traced test verdict is served only while every file it read, directory it listed and path it found missing is unchanged; only a pass is stored",
+      "owner": "bedrock",
+      "harm": 2,
+      "paths": [
+        "packages/deploy/traced-cache.ts",
+        "packages/deploy/traced-cache.test.ts",
+        "packages/deploy/ftrace.c",
+        "packages/deploy/bwrap-sandbox.ts",
+        "test-support/*.ts"
+      ],
+      "verifier": "node --test packages/deploy/traced-cache.test.ts",
+      "planted": [
+        "M-V01"
+      ]
+    },
+    {
+      "id": "db.sql-prepare-check",
+      "module": "db",
+      "kind": "invariant",
+      "title": "Every literal query PREPAREs against the new and the previous-release schema, and grants are checked under the app role, executing nothing",
+      "owner": "bedrock",
+      "harm": 3,
+      "paths": [
+        "packages/db/sql-prepare-check.ts",
+        "packages/db/sql-prepare-check.test.ts",
+        "packages/db/pg-rollback-harness.ts",
+        "packages/scan/*.ts",
+        "test-support/*.ts"
+      ],
+      "verifier": "node --test packages/db/sql-prepare-check.test.ts",
+      "planted": [
+        "M-V02"
+      ]
+    },
+    {
+      "id": "db.sql-safety-guard",
+      "module": "db",
+      "kind": "invariant",
+      "title": "The migration guard fails a sign-in wipe, a token truncate, an epoch bump and a DROP; a TRUNCATE privilege or trigger is no truncate",
+      "owner": "bedrock",
+      "harm": 3,
+      "paths": [
+        "packages/db/sql-safety-gate.ts",
+        "packages/db/sql-safety-gate.test.ts"
+      ],
+      "verifier": "node --test packages/db/sql-safety-gate.test.ts",
+      "planted": [
+        "M-V2121-SQL-TRUNCATE-PRIV",
+        "M-V2121-SQL-TRUNCATE"
+      ]
+    },
+    {
+      "id": "dst.differential-oracle",
+      "module": "dst",
+      "kind": "invariant",
+      "title": "The session core agrees with an independent reference model on every command sequence to depth 5, and the oracle kills every planted source mutant",
+      "owner": "bedrock",
+      "harm": 3,
+      "paths": [
+        "packages/contract/*.ts",
+        "packages/dst/*.ts"
+      ],
+      "verifier": "node --test packages/dst/model.test.ts",
+      "planted": [
+        "M-V03"
+      ]
+    },
+    {
+      "id": "dst.property-catalog",
+      "module": "dst",
+      "kind": "invariant",
+      "title": "Under chaos every sometimes and reachable situation is hit, no always is violated, and every buggify point is on in at least 10% of seeds",
+      "owner": "bedrock",
+      "harm": 2,
+      "paths": [
+        "packages/contract/*.ts",
+        "packages/dst/*.ts"
+      ],
+      "verifier": "node --test packages/dst/catalog.test.ts",
+      "planted": [
+        "M-V04"
+      ]
+    },
+    {
+      "id": "truth.mutants-on-diff",
+      "module": "truth",
+      "kind": "flow",
+      "title": "A diff yields at most one mutant per changed line within the caps, arid lines (logging, imports, declarations) are suppressed with a reason",
+      "owner": "bedrock",
+      "harm": 2,
+      "paths": [
+        "packages/truth/**/*.ts",
+        "test-support/*.ts"
+      ],
+      "verifier": "node --test packages/truth/test/mutants-on-diff.test.ts",
+      "planted": [
+        "M-V05"
+      ]
+    },
+    {
+      "id": "truth.rewrite-parity",
+      "module": "truth",
+      "kind": "invariant",
+      "title": "A shadowed rewrite always returns the control result; one bug class is one fingerprint and wakes an agent once",
+      "owner": "bedrock",
+      "harm": 2,
+      "paths": [
+        "packages/truth/**/*.ts",
+        "packages/dst/*.ts",
+        "packages/contract/*.ts",
+        "test-support/*.ts"
+      ],
+      "verifier": "node --test packages/truth/test/rewrite-parity.test.ts",
+      "planted": [
+        "M-V06"
+      ]
+    },
+    {
+      "id": "contract.reliability",
+      "module": "contract",
+      "kind": "invariant",
+      "title": "Only the outermost retry layer retries, within a 500-token budget; a replayed write with the same key applies once; a wide event is emitted exactly once",
+      "owner": "bedrock",
+      "harm": 3,
+      "paths": [
+        "packages/contract/*.ts"
+      ],
+      "verifier": "node --test packages/contract/reliability.test.ts",
+      "planted": [
+        "M-V07",
+        "M-V08",
+        "M-V113-N21"
+      ]
+    },
+    {
+      "id": "deploy.release-config",
+      "module": "deploy",
+      "kind": "invariant",
+      "title": "The kill switch refuses migrate and swap but never rollback; a stale plan generation is refused; a bad config artifact keeps last-known-good serving",
+      "owner": "bedrock",
+      "harm": 3,
+      "paths": [
+        "packages/deploy/release-gate.ts",
+        "packages/deploy/release-gate.test.ts",
+        "packages/contract/*.ts",
+        "test-support/*.ts",
+        "packages/formal/*.ts",
+        "packages/formal/*.qnt"
+      ],
+      "verifier": "node --test packages/deploy/release-gate.test.ts",
+      "planted": [
+        "M-V09",
+        "M-V10",
+        "M-V11"
+      ]
+    },
+    {
+      "id": "tools.siso-kit",
+      "module": "tools",
+      "kind": "flow",
+      "title": "siso-kit stamps a repo that is T3 on commit #1; doctor catches a hand edit to a kit file, a copied lexer and a broken federated law",
+      "owner": "bedrock",
+      "harm": 2,
+      "paths": [
+        "bin/siso-kit.ts",
+        "bin/siso-kit.test.ts",
+        ".gitattributes",
+        ".agents/hooks/*.sh",
+        "tsconfig.json",
+        "package.json",
+        "packages/gates/**/*.ts",
+        "packages/scan/*.ts",
+        "test-support/*.ts",
+        "packages/kit/*.ts",
+        "test/kit-8of8.test.ts"
+      ],
+      "verifier": "node --test bin/siso-kit.test.ts",
+      "planted": [
+        "M-V12",
+        "M-V13",
+        "M-W25",
+        "M-V2126-KIT-QUEUE",
+        "M-V2126-KIT-PROTECTED",
+        "M-V2126-KIT-PROTECTED-VALID",
+        "M-V2126-KIT-PROTECTED-DOTDOT",
+        "M-V2126-KIT-LOCK-KEEPS",
+        "M-V2127-KIT-RUNS-ON",
+        "M-V2128-KIT-BEDROCK-GUARD",
+        "M-V2129-DOCTOR-TWINS",
+        "M-V2129-DOCTOR-TWIN-SEVERITY",
+        "M-V2129-DOCTOR-TWIN-NAMED",
+        "M-V2141-KIT-TRUNK-KEY",
+        "M-V2142-KIT-PROVE-EMPTY",
+        "M-V2142-KIT-PROOFS-REASON",
+        "M-V2142-KIT-INIT-RECORDS",
+        "M-V2142-KIT-SYNC-RECORDS",
+        "M-V2142-KIT-DOCTOR-NAMES",
+        "M-V2142-KIT-PROOFS-NONE"
+      ]
+    },
+    {
+      "id": "gates.engine",
+      "module": "gates",
+      "kind": "invariant",
+      "title": "The gates engine catches every planted bug: anchor locks hold, shipped migrations stay pinned, per-database folders are discovered, and a repo config can only tighten",
+      "owner": "bedrock",
+      "harm": 3,
+      "paths": [
+        "packages/gates/*.ts",
+        "packages/gates/gates/*.ts",
+        "packages/gates/fixtures/**",
+        "packages/scan/*.ts",
+        "test-support/*.ts"
+      ],
+      "verifier": "node --test packages/gates/gates.test.ts packages/gates/gate-fixtures.test.ts packages/gates/migrations.test.ts",
+      "planted": [
+        "M-G01",
+        "M-G02",
+        "M-G03",
+        "M-G04",
+        "M-V2142-CLAIMS-PATTERN",
+        "M-V2142-CLAIMS-NOTHING",
+        "M-V2142-CLAIMS-MISSING"
+      ]
+    },
+    {
+      "id": "scan.read-once",
+      "module": "scan",
+      "kind": "invariant",
+      "title": "The read-once scanner reports test escapes, retries and real creators exactly: off-switches and conditional skips pass, a hidden name is found and never printed",
+      "owner": "bedrock",
+      "harm": 3,
+      "paths": [
+        "packages/scan/*.ts",
+        "test-support/*.ts"
+      ],
+      "verifier": "node --test packages/scan/scan.test.ts packages/scan/lex.test.ts",
+      "planted": [
+        "M-S01",
+        "M-S02",
+        "M-S03",
+        "M-V2142-CLAIM-SKIP-GLOB",
+        "M-V2142-CLAIM-SKIP-ANCHOR"
+      ]
+    },
+    {
+      "id": "tools.siso-test",
+      "module": "testloop",
+      "kind": "invariant",
+      "title": "npm test runs every suite and a skip, todo, crash or empty file is red, cached or cold",
+      "owner": "bedrock",
+      "harm": 3,
+      "paths": [
+        "bin/siso-test.ts",
+        "packages/testloop/**"
+      ],
+      "verifier": "node --test test/siso-test.test.ts",
+      "planted": [
+        "M-T01",
+        "M-W09"
+      ]
+    },
+    {
+      "id": "tools.oss-check",
+      "module": "tools",
+      "kind": "invariant",
+      "title": "The publish check finds secrets, personal paths, emails, R2 ids and private terms in the tree and its history, and never names a private term",
+      "owner": "bedrock",
+      "harm": 3,
+      "paths": [
+        "bin/siso-oss-check.ts"
+      ],
+      "verifier": "node --test bin/siso-oss-check.test.ts",
+      "planted": [
+        "M-T02",
+        "M-W15",
+        "M-W18",
+        "M-V113-V16-ROT13",
+        "M-V113-V16-SPLIT",
+        "M-V2120-OSS-ACCEPT-TREE",
+        "M-V2120-OSS-ACCEPT-STALE"
+      ]
+    },
+    {
+      "id": "tools.doc-gc",
+      "module": "docgc",
+      "kind": "invariant",
+      "title": "Short-lived docs carry a lifecycle and are distilled or retired on time; a bad status is an orphan",
+      "owner": "bedrock",
+      "harm": 2,
+      "paths": [
+        "bin/siso-doc-gc.ts",
+        "packages/docgc/**",
+        "DOC-GC-POLICY.json"
+      ],
+      "verifier": "node --test test/siso-doc-gc.test.ts",
+      "planted": [
+        "M-T03",
+        "M-V113-V14-READER"
+      ]
+    },
+    {
+      "id": "tools.kb",
+      "module": "kb",
+      "kind": "invariant",
+      "title": "A knowledge-base query returns only records holding every term, hot first, cold from the vault",
+      "owner": "bedrock",
+      "harm": 2,
+      "paths": [
+        "bin/siso-kb.ts",
+        "packages/kb/**"
+      ],
+      "verifier": "node --test test/siso-kb.test.ts",
+      "planted": [
+        "M-T04"
+      ]
+    },
+    {
+      "id": "tools.cache-lint",
+      "module": "cachelint",
+      "kind": "invariant",
+      "title": "A clock read, entropy or unsorted keys reaching a cached prompt prefix is reported at its line",
+      "owner": "bedrock",
+      "harm": 2,
+      "paths": [
+        "bin/siso-cache-lint.ts",
+        "packages/cachelint/**"
+      ],
+      "verifier": "node --test test/siso-cache-lint.test.ts",
+      "planted": [
+        "M-T05"
+      ]
+    },
+    {
+      "id": "deploy.pull-deploy",
+      "module": "deploy",
+      "kind": "invariant",
+      "title": "A VPS installs only a release whose manifest signature verifies, health-gates it on the idle slot and rolls back on a fail",
+      "owner": "bedrock",
+      "harm": 3,
+      "paths": [
+        "packages/deploy/pull-deploy.ts"
+      ],
+      "verifier": "node --test packages/deploy/pull-deploy.test.ts",
+      "planted": [
+        "M-T06",
+        "M-W01",
+        "M-W02",
+        "M-W03",
+        "M-W04",
+        "M-W05",
+        "M-V2142-DEPLOY-TAG-GROUP",
+        "M-V2142-DEPLOY-GROUP-CHECK"
+      ]
+    },
+    {
+      "id": "deploy.swarm-and-shadow",
+      "module": "deploy",
+      "kind": "invariant",
+      "title": "Shadow traffic and fuzzing reach only DEV origins and drill creators; a LIVE origin or a real creator is refused",
+      "owner": "bedrock",
+      "harm": 3,
+      "paths": [
+        "packages/deploy/swarm-and-shadow.ts"
+      ],
+      "verifier": "node --test packages/deploy/swarm-and-shadow.test.ts",
+      "planted": [
+        "M-T07"
+      ]
+    },
+    {
+      "id": "contract.env",
+      "module": "contract",
+      "kind": "invariant",
+      "title": "The boot environment is parsed whole and fails closed; a secret never prints and the redactor drops a line rather than leak it",
+      "owner": "bedrock",
+      "harm": 3,
+      "paths": [
+        "packages/contract/env.ts",
+        "packages/contract/secret-patterns.ts",
+        "packages/contract/secret-patterns.test.ts"
+      ],
+      "verifier": "node --test packages/contract/env.test.ts packages/contract/secret-patterns.test.ts",
+      "planted": [
+        "M-T08",
+        "M-W06"
+      ]
+    },
+    {
+      "id": "db.grants-live",
+      "module": "db",
+      "kind": "invariant",
+      "title": "The grants matrix holds against the live cluster: a missing PG role or a membership that drifts from inherits is reported",
+      "owner": "bedrock",
+      "harm": 3,
+      "paths": [
+        "packages/db/grants-matrix-check.ts",
+        "packages/db/pg-rollback-harness.ts",
+        "packages/db/index.ts"
+      ],
+      "verifier": "node --test packages/db/grants-matrix-check.test.ts",
+      "planted": [
+        "M-T09"
+      ]
+    },
+    {
+      "id": "teeth.locks",
+      "module": "teeth",
+      "kind": "invariant",
+      "title": "Every gate-weakening edit (a lint rule lowered, a floor dropped, a test filtered, a hook unwired, an action unpinned) is red with its own rule",
+      "owner": "bedrock",
+      "harm": 3,
+      "paths": [
+        "packages/teeth/**",
+        "bin/siso-check.ts",
+        ".github/workflows/verify.yml",
+        ".github/CODEOWNERS"
+      ],
+      "verifier": "node --test test/locks.test.ts",
+      "planted": [
+        "M-T10",
+        "M-W11",
+        "M-W12",
+        "M-W13",
+        "M-W30",
+        "M-V2122-LOCK-INDUCTION",
+        "M-V2122-LOCK-INDINIT-PIN",
+        "M-V2124-LOCK-PROMO-INDUCTION",
+        "M-V2124-LOCK-PROMO-INDINIT-PIN"
+      ]
+    },
+    {
+      "id": "lint.typeaware-and-deadcode",
+      "module": "lint",
+      "kind": "invariant",
+      "title": "Type-aware lint and dead-code checks never report green for a check they did not run: a required tool that is missing fails closed",
+      "owner": "bedrock",
+      "harm": 2,
+      "paths": [
+        "packages/lint/typeaware-and-deadcode.ts",
+        "packages/lint/oxlint.typeaware.json",
+        "knip.json"
+      ],
+      "verifier": "node --test test/lint-and-diff.test.ts",
+      "planted": [
+        "M-T11"
+      ]
+    },
+    {
+      "id": "tools.scaffold-slice",
+      "module": "tools",
+      "kind": "invariant",
+      "title": "A stamped slice passes every wall on day one, and --rubric adds a done-list whose every line names its check",
+      "owner": "bedrock",
+      "harm": 1,
+      "paths": [
+        "bin/siso-scaffold-slice.ts"
+      ],
+      "verifier": "node --test bin/siso-scaffold-slice.test.ts",
+      "planted": [
+        "M-T12"
+      ]
+    },
+    {
+      "id": "tools.log-extract",
+      "module": "tools",
+      "kind": "invariant",
+      "title": "A noisy log shrinks to its failure window with every failure line kept verbatim and the full log spilled; --no-trim, --edit-target and an under-cap log pass through untouched",
+      "owner": "bedrock",
+      "harm": 1,
+      "paths": [
+        "bin/siso-log-extract.ts",
+        "bin/log-extract.api.ts",
+        ".agents/hooks/tool-output-cap.ts",
+        "test/log-extract.test.ts"
+      ],
+      "verifier": "node --test test/log-extract.test.ts",
+      "planted": [
+        "M-U01"
+      ]
+    },
+    {
+      "id": "ui-verify.siso-ui",
+      "module": "ui-verify",
+      "kind": "invariant",
+      "title": "siso-ui refuses every LIVE, production or unknown host before any driver or fetch starts, and a recorded HAR never carries a credential",
+      "owner": "bedrock",
+      "harm": 3,
+      "paths": [
+        "packages/ui-verify/siso-ui.ts",
+        "packages/ui-verify/route-har-replay.ts",
+        "packages/ui-verify/dev-fuzz-guard.ts",
+        "packages/ui-verify/ui-structure-lock.ts",
+        "test/siso-ui.test.ts"
+      ],
+      "verifier": "node --test test/siso-ui.test.ts",
+      "planted": [
+        "M-U02",
+        "M-W10"
+      ]
+    },
+    {
+      "id": "db.sql-typegen",
+      "module": "db",
+      "kind": "invariant",
+      "title": "Query types come from the server itself (Parse/Describe over the wire, never executed), so a renamed column or a dropped NOT NULL breaks tsc",
+      "owner": "bedrock",
+      "harm": 2,
+      "paths": [
+        "packages/db/sql-typegen.ts",
+        "test/sql-typegen.test.ts"
+      ],
+      "verifier": "node --test test/sql-typegen.test.ts",
+      "planted": [
+        "M-U03",
+        "M-W22",
+        "M-W23",
+        "M-V113-V12-PARAM"
+      ]
+    },
+    {
+      "id": "tools.kit-sync-safe",
+      "module": "tools",
+      "kind": "invariant",
+      "title": "A kit upgrade never breaks a client repo: dry run by default, a shrink-only baseline for new rules, kit-owned and repo-owned never mix, and a failed verify restores every file byte for byte",
+      "owner": "bedrock",
+      "harm": 3,
+      "paths": [
+        "bin/siso-kit-sync-safe.ts",
+        "kit.rules.json",
+        "test/siso-kit-sync-safe.test.ts"
+      ],
+      "verifier": "node --test test/siso-kit-sync-safe.test.ts",
+      "planted": [
+        "M-U04"
+      ]
+    },
+    {
+      "id": "harness.compaction-canary",
+      "module": "harness",
+      "kind": "invariant",
+      "title": "The pinned invariants survive a context compaction: a summary whose canary digest is missing, mismatched or altered fails",
+      "owner": "bedrock",
+      "harm": 2,
+      "paths": [
+        "packages/harness/compaction-canary.ts",
+        "packages/harness/compaction-canary.test.ts"
+      ],
+      "verifier": "node --test packages/harness/compaction-canary.test.ts",
+      "planted": [
+        "M-U05",
+        "M-W16",
+        "M-W17",
+        "M-V113-V09-NEGATE"
+      ]
+    },
+    {
+      "id": "harness.trace-replay",
+      "module": "harness",
+      "kind": "invariant",
+      "title": "A harness policy change is replayed against a recorded trace and fails closed on any regression: an unsafe call allowed, a safe one blocked, a tool, hook or wall removed",
+      "owner": "bedrock",
+      "harm": 2,
+      "paths": [
+        "packages/harness/trace-replay.ts",
+        "packages/harness/trace-replay.test.ts"
+      ],
+      "verifier": "node --test packages/harness/trace-replay.test.ts",
+      "planted": [
+        "M-U06",
+        "M-W08"
+      ]
+    },
+    {
+      "id": "deploy.mediamtx-double",
+      "module": "deploy",
+      "kind": "invariant",
+      "title": "The MediaMTX double binds loopback only, and a replayed fixture arrives with its bytes and SHA-256 intact",
+      "owner": "bedrock",
+      "harm": 2,
+      "paths": [
+        "packages/deploy/mediamtx-double.ts",
+        "packages/deploy/mediamtx-loopback.ts",
+        "packages/deploy/mediamtx-double.test.ts",
+        "packages/deploy/mediamtx-loopback.test.ts"
+      ],
+      "verifier": "node --test packages/deploy/mediamtx-double.test.ts packages/deploy/mediamtx-loopback.test.ts",
+      "planted": [
+        "M-U07"
+      ]
+    },
+    {
+      "id": "kit.ratchet-codemod",
+      "module": "kit",
+      "kind": "invariant",
+      "title": "A new lint rule enters a repo as a baseline that only shrinks: a rule whose count grows past its baseline fails",
+      "owner": "bedrock",
+      "harm": 2,
+      "paths": [
+        "packages/kit/ratchet-codemod.ts",
+        "packages/kit/ratchet-codemod.test.ts"
+      ],
+      "verifier": "node --test packages/kit/ratchet-codemod.test.ts",
+      "planted": [
+        "M-U08",
+        "M-W07"
+      ]
+    },
+    {
+      "id": "ui-verify.har-scrub",
+      "module": "ui-verify",
+      "kind": "invariant",
+      "title": "A HAR recording carries no credential: headers, query, path, JSON, form, HTML, Location and base64 bodies are scrubbed by name and by shape, and the loader refuses any that slipped through",
+      "owner": "bedrock",
+      "harm": 3,
+      "paths": [
+        "packages/ui-verify/route-har-replay.ts",
+        "packages/ui-verify/route-har-replay.test.ts"
+      ],
+      "verifier": "node --test packages/ui-verify/route-har-replay.test.ts",
+      "planted": [
+        "M-W19",
+        "M-W20",
+        "M-W21",
+        "M-V113-U1"
+      ]
+    },
+    {
+      "id": "tools.siso-check-cache",
+      "module": "tools",
+      "kind": "invariant",
+      "title": "The gate cache serves a green only under an HMAC keyed by a per-checkout secret in the git dir: a hand-written entry for a red tree is ignored and the step runs",
+      "owner": "bedrock",
+      "harm": 3,
+      "paths": [
+        "bin/siso-check.ts",
+        "bin/siso-check.test.ts",
+        "packages/testloop/tree-key.ts"
+      ],
+      "verifier": "node --test bin/siso-check.test.ts",
+      "planted": [
+        "M-W24"
+      ]
+    },
+    {
+      "id": "dst.release-ledger",
+      "module": "dst",
+      "kind": "invariant",
+      "title": "Under duplicated, reordered, lost-ack and crashing deliveries the real ledger applies every release key once and the real gate breaks no invariant; idempotency-ledger.qnt replays on the real ledger and budget",
+      "owner": "bedrock",
+      "harm": 3,
+      "paths": [
+        "packages/dst/release-ledger-dst.ts",
+        "packages/dst/release-ledger-dst.test.ts",
+        "packages/contract/write-guard.ts",
+        "packages/deploy/release-gate.ts",
+        "packages/formal/idempotency-ledger.qnt",
+        "packages/formal/ledger-trace-replay.ts",
+        "packages/formal/ledger-quint.test.ts",
+        "packages/contract/retry-budget.ts"
+      ],
+      "verifier": "node --test packages/dst/release-ledger-dst.test.ts packages/formal/ledger-quint.test.ts",
+      "planted": [
+        "M-W26",
+        "M-V113-N21-DST",
+        "M-V113-N21-SPEC"
+      ]
+    },
+    {
+      "id": "dst.ledger-induction",
+      "module": "dst",
+      "kind": "invariant",
+      "title": "The ledger inv is proved at every depth by a pinned induction: both runs must print ok, a missing prover or an unpinned induction is no proof",
+      "owner": "bedrock",
+      "harm": 3,
+      "paths": [
+        "packages/formal/quint-verify-gate.ts",
+        "packages/formal/quint-verify-gate.test.ts",
+        "packages/formal/idempotency-ledger.qnt"
+      ],
+      "verifier": "node --test packages/formal/quint-verify-gate.test.ts",
+      "planted": [
+        "M-V2122-QUINT-IND-ONE-RUN",
+        "M-V2122-QUINT-IND-NO-INV",
+        "M-V2122-QUINT-IND-SIM"
+      ]
+    },
+    {
+      "id": "deploy.rehearsal",
+      "module": "deploy",
+      "kind": "flow",
+      "title": "A real Caddy -> kamal-proxy -> two app versions swap drops no request, a bad release rolls back, a wrongly signed one is refused, and a real restic + PG16 restore keeps every row",
+      "owner": "bedrock",
+      "harm": 3,
+      "paths": [
+        "packages/deploy/rehearsal.test.ts",
+        "packages/deploy/pull-deploy.ts"
+      ],
+      "verifier": "node --test packages/deploy/rehearsal.test.ts",
+      "planted": [
+        "M-W27"
+      ]
+    },
+    {
+      "id": "tools.shape-budget",
+      "module": "tools",
+      "kind": "invariant",
+      "title": "A line over 160 characters or source growth beyond the shrink-only budget is red; the budget itself may rise only in a release, by a tenth at most",
+      "owner": "bedrock",
+      "harm": 2,
+      "paths": [
+        "bin/siso-format-check.ts",
+        "bin/siso-format-check.test.ts",
+        "shape-budget.json"
+      ],
+      "verifier": "node --test bin/siso-format-check.test.ts",
+      "planted": [
+        "M-W28",
+        "M-W29",
+        "M-V113-V15-RAISE",
+        "M-V113-V15-HELPERS"
+      ]
+    },
+    {
+      "id": "tools.flywheel-fresh",
+      "module": "tools",
+      "kind": "invariant",
+      "title": "The newest flywheel receipt names this version, a commit tree in this history and its run evidence; enforcement code changed since that tree is red",
+      "owner": "bedrock",
+      "harm": 2,
+      "paths": [
+        "bin/siso-flywheel-fresh.ts",
+        "bin/siso-flywheel-fresh.test.ts",
+        "docs/flywheel/"
+      ],
+      "verifier": "node --test bin/siso-flywheel-fresh.test.ts",
+      "planted": [
+        "M-V113-V14-TREE",
+        "M-V113-V14-CHANGED"
+      ]
+    },
+    {
+      "id": "host.cap-box",
+      "module": "host",
+      "kind": "invariant",
+      "title": "A sandboxed child holds only phantom tokens; the proxy injects the real credential only on a granted call",
+      "owner": "bedrock",
+      "harm": 3,
+      "paths": [
+        "packages/host/cap-proxy.ts",
+        "packages/host/cap-box.ts",
+        "packages/host/cap.api.ts",
+        "packages/host/cap-box.test.ts",
+        "bin/siso-cap-box.ts",
+        "packages/deploy/bwrap-sandbox.ts"
+      ],
+      "verifier": "node --test packages/host/cap-box.test.ts",
+      "planted": [
+        "M-V120-CAP-PATH",
+        "M-V120-CAP-REDACT",
+        "M-V120-CAP-META"
+      ]
+    },
+    {
+      "id": "healer.edit-time",
+      "module": "healer",
+      "kind": "invariant",
+      "title": "The edit-time healer fixes Class-A mistakes in under 50 ms, never inside its fence, and rolls back on any parse regression",
+      "owner": "bedrock",
+      "harm": 2,
+      "paths": [
+        "packages/healer/*.ts",
+        "bin/siso-heal.ts"
+      ],
+      "verifier": "node --test packages/healer/healer.test.ts",
+      "planted": [
+        "M-V120-HEAL-FENCE",
+        "M-V120-HEAL-ROLLBACK",
+        "M-V120-HEAL-MASK"
+      ]
+    },
+    {
+      "id": "shadow.wire-diff",
+      "module": "shadow",
+      "kind": "invariant",
+      "title": "The 3-way shadow diff masks only learned noise, never status, money, authorization or error codes, and maps ids 1-to-1",
+      "owner": "bedrock",
+      "harm": 3,
+      "paths": [
+        "packages/shadow/*.ts",
+        "bin/siso-shadow-diff.ts"
+      ],
+      "verifier": "node --test packages/shadow/shadow.test.ts",
+      "planted": [
+        "M-V120-SHADOW-SACRED",
+        "M-V120-SHADOW-ALPHA"
+      ]
+    },
+    {
+      "id": "contract.lockfile",
+      "module": "contract",
+      "kind": "invariant",
+      "title": "The contract lock is canonical and a breaking route, status, key or type change is classed BREAKING by route and json path",
+      "owner": "bedrock",
+      "harm": 2,
+      "paths": [
+        "packages/contract/lockfile.ts",
+        "packages/contract/lockfile.test.ts",
+        "packages/contract/strict-json.ts",
+        "bin/siso-contract-lock.ts"
+      ],
+      "verifier": "node --test packages/contract/lockfile.test.ts",
+      "planted": [
+        "M-V120-LOCK-REQUIRED",
+        "M-V120-LOCK-PINNED"
+      ]
+    },
+    {
+      "id": "testloop.pure-tier",
+      "module": "testloop",
+      "kind": "invariant",
+      "title": "Pure zero-I/O test files share sharded processes even under ftrace; files that do I/O keep their own traced process",
+      "owner": "bedrock",
+      "harm": 2,
+      "paths": [
+        "packages/testloop/*.ts",
+        "test/siso-test.test.ts",
+        "bin/siso-test.ts"
+      ],
+      "verifier": "node --test --test-name-pattern=pure.tier test/siso-test.test.ts",
+      "planted": [
+        "M-V120-PURE-SHARD",
+        "M-V120-PURE-IO"
+      ]
+    },
+    {
+      "id": "gates.strictness-ratchet",
+      "module": "gates",
+      "kind": "invariant",
+      "title": "Strict-flag error counts only shrink: a per-file rise is red and the baseline is never raised by --write",
+      "owner": "bedrock",
+      "harm": 2,
+      "paths": [
+        "packages/gates/strictness-ratchet.ts",
+        "packages/gates/strictness-ratchet.test.ts"
+      ],
+      "verifier": "node --test packages/gates/strictness-ratchet.test.ts",
+      "planted": [
+        "M-V120-RATCHET-RISE",
+        "M-V120-RATCHET-RAISE"
+      ]
+    },
+    {
+      "id": "teeth.supply-lock",
+      "module": "teeth",
+      "kind": "invariant",
+      "title": "A toolchain binary whose bytes differ from its recorded SHA-256 is drift, red under --strict",
+      "owner": "bedrock",
+      "harm": 2,
+      "paths": [
+        "packages/teeth/supply-lock.ts",
+        "packages/teeth/supply-lock.test.ts",
+        "packages/host/tool-probe.ts"
+      ],
+      "verifier": "node --test packages/teeth/supply-lock.test.ts",
+      "planted": [
+        "M-V120-SUPPLY-DIGEST",
+        "M-V120-SUPPLY-STRICT"
+      ]
+    },
+    {
+      "id": "db.pg-pool",
+      "module": "db",
+      "kind": "invariant",
+      "title": "Warm PG16 pool daemon recycles escaped savepoint commits and rebuilds templates whenever migration schemaSha changes",
+      "owner": "bedrock",
+      "harm": 1,
+      "paths": [
+        "packages/db/pg-wire.ts",
+        "packages/db/pg-pool-protocol.ts",
+        "packages/db/pg-pool-daemon.ts",
+        "packages/db/pg-pool-client.ts",
+        "packages/db/pg-pool.test.ts"
+      ],
+      "verifier": "node --test packages/db/pg-pool.test.ts",
+      "planted": [
+        "M-V130-PGPOOL-LEAK",
+        "M-V130-PGPOOL-SHA"
+      ]
+    },
+    {
+      "id": "db.sql-compat",
+      "module": "db",
+      "kind": "invariant",
+      "title": "Previous-release SQL queries fail closed against new migrations on dropped columns (42703) and revoked grants (42501)",
+      "owner": "bedrock",
+      "harm": 1,
+      "paths": [
+        "packages/db/sql-compat.ts",
+        "packages/db/sql-compat.test.ts",
+        "packages/db/pg-wire.ts"
+      ],
+      "verifier": "node --test packages/db/sql-compat.test.ts",
+      "planted": [
+        "M-V130-SQLCOMPAT-PREP",
+        "M-V130-SQLCOMPAT-PERM"
+      ]
+    },
+    {
+      "id": "gates.hygiene-conform-cache",
+      "module": "gates",
+      "kind": "invariant",
+      "title": "Tricorder rule hygiene demotes noisy checks, R2 remote cache rejects SHA-256 tamper, and cloud-box blocks prod and fenced-org projects",
+      "owner": "bedrock",
+      "harm": 2,
+      "paths": [
+        "packages/gates/rule-hygiene.ts",
+        "packages/gates/burn-in.ts",
+        "packages/testloop/remote-cache.ts",
+        "packages/host/cloud-box.ts",
+        "packages/gates/wave2-direct.test.ts"
+      ],
+      "verifier": "node --test packages/gates/wave2-direct.test.ts",
+      "planted": [
+        "M-V130-HYGIENE-NOISY",
+        "M-V130-R2-SHA",
+        "M-V130-CLOUDBOX-FENCE",
+        "M-V2119-CLOUDBOX-ORG"
+      ]
+    },
+    {
+      "id": "fleet.pyramid-and-maps",
+      "module": "fleet",
+      "kind": "invariant",
+      "title": "Leaf worktrees reject overlapping/mega scopes, map-gen detects drift, and dispatch-preflight refuses blind remote runs",
+      "owner": "bedrock",
+      "harm": 2,
+      "paths": [
+        "packages/fleet/scope.ts",
+        "packages/fleet/worktree-spawn.ts",
+        "packages/fleet/leaf-guard.ts",
+        "packages/fleet/fleet-train.ts",
+        "packages/fleet/map-gen.ts",
+        "packages/fleet/dispatch-preflight.ts",
+        "packages/fleet/fleet-sync.ts",
+        "packages/fleet/fleet.test.ts"
+      ],
+      "verifier": "node --test packages/fleet/fleet.test.ts",
+      "planted": [
+        "M-V140-FLEET-OVERLAP",
+        "M-V140-FLEET-BLIND"
+      ]
+    },
+    {
+      "id": "equiv.merkle-ddmin",
+      "module": "equiv",
+      "kind": "invariant",
+      "title": "DB Merkle diff normalizes alpha-UUIDs and volatile timestamps while ddmin shrinks failing traces",
+      "owner": "bedrock",
+      "harm": 2,
+      "paths": [
+        "packages/equiv/merkle-ddmin.ts",
+        "packages/equiv/index.ts",
+        "packages/evolve/wave2b-direct.test.ts"
+      ],
+      "verifier": "node --test packages/evolve/wave2b-direct.test.ts",
+      "planted": [
+        "M-V140-EQUIV-UUID"
+      ]
+    },
+    {
+      "id": "vaccines.scar-suite",
+      "module": "vaccines",
+      "kind": "invariant",
+      "title": "Cross-fleet scar vaccines refuse toothless checks whose broken fixture passes",
+      "owner": "bedrock",
+      "harm": 2,
+      "paths": [
+        "packages/vaccines/vaccine.ts",
+        "packages/vaccines/index.ts",
+        "packages/evolve/wave2b-direct.test.ts"
+      ],
+      "verifier": "node --test packages/evolve/wave2b-direct.test.ts",
+      "planted": [
+        "M-V140-VACCINE-SELFTEST"
+      ]
+    },
+    {
+      "id": "evolve.deflation-and-ledger",
+      "module": "evolve",
+      "kind": "invariant",
+      "title": "GQ-023 cost ledger enforces integer cents & client caps; siso-evolve enforces k-monotone deflation",
+      "owner": "bedrock",
+      "harm": 2,
+      "paths": [
+        "packages/evolve/deflate.ts",
+        "packages/evolve/index.ts",
+        "packages/flywheel/cost-ledger.ts",
+        "packages/flywheel/index.ts",
+        "packages/evolve/wave2b-direct.test.ts"
+      ],
+      "verifier": "node --test packages/evolve/wave2b-direct.test.ts",
+      "planted": [
+        "M-V140-LEDGER-INT",
+        "M-V140-EVOLVE-MONO"
+      ]
+    },
+    {
+      "id": "gates.v140-battle-guards",
+      "module": "gates",
+      "kind": "invariant",
+      "title": "SCARS.json T3 gate verifies machineGuard paths and BL-002 scopes topology role prefixes cleanly",
+      "owner": "bedrock",
+      "harm": 2,
+      "paths": [
+        "SCARS.json",
+        "packages/fleet/v140-guards.test.ts"
+      ],
+      "verifier": "node --test packages/fleet/v140-guards.test.ts",
+      "planted": [
+        "M-V140-SCARS-GUARD",
+        "M-V140-BL002-TOPO"
+      ]
+    },
+    {
+      "id": "edg.compiler",
+      "module": "edg",
+      "kind": "invariant",
+      "title": "Multi-entity EDG compiler proves static lattice and emitted PG16 RLS/FK/handler artifacts",
+      "owner": "bedrock",
+      "harm": 1,
+      "paths": [
+        "packages/edg/compiler.ts",
+        "packages/edg/emit-http.ts",
+        "packages/edg/emit-sql.ts",
+        "packages/edg/http-runtime.ts",
+        "packages/edg/index.ts",
+        "packages/edg/prover.ts",
+        "packages/edg/spec.ts",
+        "packages/edg/bin/edg-compile.ts",
+        "packages/edg/edg.test.ts"
+      ],
+      "verifier": "node --test packages/edg/edg.test.ts",
+      "planted": [
+        "M-V150-EDG-PII-LATTICE",
+        "M-V150-EDG-SECRET-LATTICE"
+      ]
+    },
+    {
+      "id": "ui.recipes-and-organs",
+      "module": "ui-recipes",
+      "kind": "invariant",
+      "title": "Compiled UI/Auth/Sync recipes strip secrets and 15-Organ UI Bank enforces WCAG AA + k-monotone deflation",
+      "owner": "bedrock",
+      "harm": 2,
+      "paths": [
+        "packages/ui-recipes/emit-ui.ts",
+        "packages/ui-recipes/organ-bank.ts",
+        "packages/ui-recipes/index.ts",
+        "packages/ui-recipes/ui-recipes.test.ts"
+      ],
+      "verifier": "node --test packages/ui-recipes/ui-recipes.test.ts",
+      "planted": [
+        "M-V150-UI-SECRET-STRIP",
+        "M-V150-ORGAN-WCAG"
+      ]
+    },
+    {
+      "id": "packs.universal-birth",
+      "module": "packs",
+      "kind": "invariant",
+      "title": "PACK_CONTRACT=1, ExO economics, horizontal physics, siso-new commit #1 birth, and unified bin/siso CLI",
+      "owner": "bedrock",
+      "harm": 1,
+      "paths": [
+        "packages/packs/pack-contract.ts",
+        "packages/packs/horizontal-physics.ts",
+        "packages/packs/pack-graph.ts",
+        "packages/packs/birth.ts",
+        "packages/packs/index.ts",
+        "packages/packs/packs.test.ts",
+        "bin/siso-new.ts",
+        "bin/siso.ts",
+        "packages/packs/day-zero.ts",
+        "packages/packs/templates/day0.test.ts.tpl",
+        "packages/kit/kit.ts",
+        "packages/ui-recipes/emit-ui.ts"
+      ],
+      "verifier": "node --test packages/packs/packs.test.ts",
+      "planted": [
+        "M-V150-PACK-CLOCK-BAN",
+        "M-V150-PACK-LEDGER-BALANCE"
+      ]
+    },
+    {
+      "id": "think.problem-graph-and-meter",
+      "module": "think",
+      "kind": "invariant",
+      "title": "GQ-023 counts only mature merged changes with DEV evidence and measured usage, and the problem graph rejects cycles",
+      "owner": "bedrock",
+      "harm": 1,
+      "paths": [
+        "packages/think/problem-graph.core.ts",
+        "packages/think/reasoning.core.ts",
+        "packages/think/prompt-infra.ts",
+        "packages/think/gq023-meter.ts",
+        "packages/think/index.ts",
+        "packages/think/think.test.ts",
+        "packages/think/token-ledger.ts",
+        "packages/think/token-ledger.test.ts",
+        "bin/siso.ts"
+      ],
+      "verifier": "node --test packages/think/think.test.ts packages/think/token-ledger.test.ts",
+      "planted": [
+        "M-V160-GQ023-REMOTE",
+        "M-V160-GRAPH-CYCLE",
+        "M-GQ-MATURE"
+      ]
+    },
+    {
+      "id": "think.failed-experiments",
+      "module": "think",
+      "kind": "invariant",
+      "title": "Task briefs recall relevant failed experiments and preserve source identity without adding unrelated warnings",
+      "owner": "bedrock",
+      "harm": 2,
+      "paths": [
+        "packages/think/corpus-reasoner.ts",
+        "packages/think/corpus-reasoner.test.ts",
+        "corpus/SOURCES.json",
+        "corpus/corpus-index.json",
+        "corpus/strata/*.json"
+      ],
+      "verifier": "node --test packages/think/corpus-reasoner.test.ts",
+      "planted": [
+        "M-THINK-RECALL"
+      ]
+    },
+    {
+      "id": "bench.iteration-outcomes",
+      "module": "bench",
+      "kind": "invariant",
+      "title": "Benchmark readings reconcile verified, reverted and pending experiments and never pool incomparable deltas",
+      "owner": "bedrock",
+      "harm": 2,
+      "paths": [
+        "packages/bench/auto-gen.ts",
+        "packages/bench/measure.ts",
+        "packages/bench/matrix.test.ts"
+      ],
+      "verifier": "node --test packages/bench/matrix.test.ts",
+      "planted": [
+        "M-BENCH-REVERT"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+id: ban-handrolled-retry-loop
+valid:
+  - "const res = await retry(() => fetch(url, { signal }), opts);"
+  - "for (const u of urls) { await fetch(u, { signal }); }"
+  - "for (let i = 0; i < 3; i++) { try { parse(x); } catch { continue; } }"
+  - "while (queue.length) { try { work(queue.pop()); } catch (e) { log(e); } }"
+invalid:
+  - "for (let i = 0; i < 3; i++) { try { return await fetch(url); } catch { await sleep(100 * i); } }"
+  - "while (n-- > 0) { try { return await fetch(url, { signal }); } catch (e) { await sleep(200); } }"
+  - "do { try { await sleep(10); work(); break; } catch (e) { last = e; } } while (++tries < 5);"

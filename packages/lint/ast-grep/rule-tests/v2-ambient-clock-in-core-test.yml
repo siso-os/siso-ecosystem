@@ -1,0 +1,7 @@
+id: v2-ambient-clock-in-core
+valid:
+  - "export const at = (now: number): number => now + 1;"
+invalid:
+  - "const up = process.uptime();"
+  - "const clock = Date;"
+  - "const r = (Math).random();"

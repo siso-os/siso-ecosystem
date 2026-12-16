@@ -1,0 +1,120 @@
+// api-parity-gate, live: REAL oasdiff on planted breaking specs and REAL Schemathesis + the differential hook against
+// two loopback Node HTTP twins in this process (a clean v2, and a v3 that is identical or silently broken).
+import assert from 'node:assert/strict'
+import { createServer, type Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { join } from 'node:path'
+import { describe, test, type TestContext } from 'node:test'
+import { makeTmp, put, requireTool } from '../../test-support/harness.ts'
+import { countOperations, isLoopbackUrl, main, runOasDiff, runSchemathesisDiff } from './api-parity-gate.ts'
+
+const order = { type: 'object', required: ['id', 'totalCents', 'status'],
+  properties: { id: { type: 'integer' }, totalCents: { type: 'integer' }, status: { type: 'string' } } }
+const spec = (mutate: (s: { paths: Record<string, unknown> }) => void = () => {}): Record<string, unknown> => {
+  const s = { openapi: '3.0.3', info: { title: 'orders', version: '2' }, paths: {
+    '/orders/{id}': { get: { operationId: 'getOrder',
+      parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 0, maximum: 9 } }],
+      responses: { 200: { description: 'ok', content: { 'application/json': { schema: structuredClone(order) } } } } } },
+    '/health': { get: { operationId: 'health', responses: { 200: { description: 'ok' } } } },
+  } as Record<string, unknown> }
+  mutate(s)
+  return s
+}
+const props = (s: { paths: Record<string, unknown> }): Record<string, unknown> => {
+  const get = (s.paths['/orders/{id}'] as { get: { responses: { 200: { content: { 'application/json': { schema: typeof order } } } } } }).get
+  return get.responses[200].content['application/json'].schema.properties
+}
+
+/** A loopback orders API. `broken`: every id drifts: a silent 500, string money, or a status value that changed case. */
+async function twin(t: TestContext, broken: boolean): Promise<string> {
+  const s: Server = createServer((req, res) => {
+    const m = /^\/orders\/(-?\d+)$/.exec((req.url ?? '').split('?')[0] ?? '')
+    if (req.url === '/health') { res.writeHead(200).end(); return }
+    const id = Number(m?.[1] ?? -1)
+    if (!m || id < 0 || id > 9) { res.writeHead(404, { 'content-type': 'application/json' }).end('{"error":"not found"}'); return }
+    if (broken && id % 3 === 0) { res.writeHead(500).end(); return }
+    const body: Record<string, unknown> = { id, totalCents: 1250 + id, status: 'PAID' }
+    if (broken && id % 3 === 1) body['totalCents'] = String(body['totalCents'])
+    if (broken && id % 3 === 2) body['status'] = 'paid'
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(body))
+  })
+  await new Promise<void>((ok) => { s.listen(0, '127.0.0.1', ok) })
+  t.after(() => { s.closeAllConnections(); s.close() })
+  return `http://127.0.0.1:${(s.address() as AddressInfo).port}`
+}
+
+describe('api-parity-gate', { concurrency: true }, () => {
+  test('REAL oasdiff: identical and additive specs PASS (0); int->string money and a removed endpoint FAIL RED (1)', (t) => {
+    requireTool('oasdiff')
+    const dir = makeTmp(t, 'oasdiff')
+    put(dir, {
+      'v2.json': spec(), 'same.json': spec(),
+      'additive.json': spec((s) => { s.paths['/orders'] = { get: { responses: { 200: { description: 'list' } } } } }),
+      'money.json': spec((s) => { props(s)['totalCents'] = { type: 'string' } }),
+      'removed.json': spec((s) => { delete s.paths['/health'] }),
+    })
+    const at = (f: string): string => join(dir, f)
+    assert.equal(countOperations(at('v2.json')), 2)
+    for (const f of ['same.json', 'additive.json']) assert.deepEqual(runOasDiff(at('v2.json'), at(f)), { exit: 0, tool: 'oasdiff', checked: 2, findings: [] })
+    const money = runOasDiff(at('v2.json'), at('money.json'))
+    assert.equal(money.exit, 1)
+    assert.match(money.findings.join('\n'), /response-property-type-changed[\s\S]*totalCents[\s\S]*integer[\s\S]*string/)
+    const removed = runOasDiff(at('v2.json'), at('removed.json'))
+    assert.equal(removed.exit, 1)
+    assert.match(removed.findings.join('\n'), /api-path-removed[\s\S]*GET \/health/)
+  })
+
+  test('fail closed: a missing oasdiff/schemathesis binary, an unreadable spec and a 0-operation spec all exit 2', async (t) => {
+    const dir = makeTmp(t, 'oasdiff-missing')
+    put(dir, { 'v2.json': spec(), 'empty.json': { openapi: '3.0.3', info: { title: 'x', version: '1' }, paths: {} }, 'bad.json': 'not json' })
+    const v2 = join(dir, 'v2.json')
+    const missing = runOasDiff(v2, v2, { bin: join(dir, 'no-such-oasdiff') })
+    assert.equal(missing.exit, 2)
+    assert.match(missing.findings[0] ?? '', /oasdiff is MISSING/)
+    assert.equal(runOasDiff(v2, join(dir, 'bad.json')).exit, 2)
+    assert.equal(runOasDiff(join(dir, 'empty.json'), join(dir, 'empty.json')).exit, 2)
+    const u = 'http://127.0.0.1:9'
+    const st = await runSchemathesisDiff({ specPath: v2, baseUrl: u, shadowUrl: u, bin: join(dir, 'no-such-schemathesis') })
+    assert.equal(st.exit, 2)
+    assert.match(st.findings[0] ?? '', /schemathesis is MISSING/)
+    assert.equal(await main(['oasdiff', v2], () => {}), 2)
+  })
+
+  test('the fuzzer refuses every non-loopback target BEFORE it runs (a missing binary would say MISSING, not REFUSED)', async (t) => {
+    const dir = makeTmp(t, 'st-refuse')
+    put(dir, { 'v2.json': spec() })
+    for (const bad of ['https://api.example.com', 'http://10.0.0.5:8080', 'http://127.0.0.1.evil.com', 'http://u:p@127.0.0.1:1', 'file:///etc/passwd']) {
+      assert.equal(isLoopbackUrl(bad), false, bad)
+      const r = await runSchemathesisDiff({ specPath: join(dir, 'v2.json'), baseUrl: 'http://127.0.0.1:9', shadowUrl: bad, bin: join(dir, 'never-run') })
+      assert.equal(r.exit, 2)
+      assert.match(r.findings[0] ?? '', /^REFUSED/)
+    }
+    for (const ok of ['http://127.0.0.1:8080/', 'http://localhost:3000', 'http://[::1]:1']) assert.equal(isLoopbackUrl(ok), true, ok)
+  })
+
+  test('REAL schemathesis + diff hook: clean v2 vs identical v3 PASSES (0) over >0 generated cases', async (t) => {
+    requireTool('schemathesis')
+    const dir = makeTmp(t, 'st-clean')
+    put(dir, { 'v2.json': spec() })
+    const [v2, v3] = await Promise.all([twin(t, false), twin(t, false)])
+    const r = await runSchemathesisDiff({ specPath: join(dir, 'v2.json'), baseUrl: v2, shadowUrl: v3 })
+    assert.equal(r.exit, 0, r.findings.join('\n'))
+    assert.ok(r.checked > 0, `checked ${r.checked}`)
+  })
+
+  test('PLANTED: v3 with a silent 500, string money and value drift is caught by all three checks (1), naming paths not values', async (t) => {
+    requireTool('schemathesis')
+    const dir = makeTmp(t, 'st-broken')
+    put(dir, { 'v2.json': spec() })
+    const [v2, v3] = await Promise.all([twin(t, false), twin(t, true)])
+    const r = await runSchemathesisDiff({ specPath: join(dir, 'v2.json'), baseUrl: v2, shadowUrl: v3 })
+    assert.equal(r.exit, 1, r.findings.join('\n'))
+    assert.ok(r.checked > 0)
+    const all = r.findings.join('\n')
+    for (const kind of ['parity_status', 'parity_shape', 'parity_value']) assert.match(all, new RegExp(`Custom check failed: \`${kind}\``))
+    assert.match(all, /status v2 200 vs v3 500/)
+    assert.match(all, /shape \$\.totalCents int vs str/)
+    assert.match(all, /value \$\.(?:status|totalCents) /)
+    assert.doesNotMatch(all, /125\d|PAID|paid/, 'zero-PII: findings name paths and types, never values')
+  })
+})

@@ -1,0 +1,30 @@
+id: ban-floating-json-parse-unvalidated
+language: typescript
+severity: error
+message: Untrusted JSON.parse() or .json() called outside a contract boundary parser.
+note: |
+  Fix: parse untrusted JSON through a schema-backed helper in `packages/contract` so `any` never
+  leaks past the boundary:
+    `const order = parseJsonWith(OrderSchema, rawText);`
+    `const payload = await parseBodyWith(WebhookSchema, req, MAX_BODY_BYTES);`
+  Raw `JSON.parse()` is permitted only inside `packages/contract/**` or `**/parse*.ts`.
+  See: Boundary Discipline (`poteto-noodle`), OpenAI Codex harness invariants, & `typescript-best-practices`.
+ignores:
+  - "packages/contract/**"
+  - "**/parse*.ts"
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - "**/*.spec.ts"
+  - "**/*.spec.tsx"
+rule:
+  any:
+    - pattern: JSON.parse($$$ARGS)
+    - pattern: $REQ.json()
+  # `const v: unknown = JSON.parse(raw)` (or `= await res.json()`) is the narrowing pattern: nothing typed leaks, a guard must narrow it next.
+  not:
+    inside:
+      kind: variable_declarator
+      stopBy: end
+      has:
+        field: type
+        regex: '^:\s*unknown$'

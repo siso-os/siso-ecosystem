@@ -1,0 +1,22 @@
+id: ban-unbounded-fetch-no-timeout
+snapshots:
+  await fetch(url);:
+    labels:
+    - source: fetch(url)
+      style: primary
+      start: 6
+      end: 16
+  "await fetch(url, { method: 'POST', body });":
+    labels:
+    - source: "fetch(url, { method: 'POST', body })"
+      style: primary
+      start: 6
+      end: 42
+    - source: "{ method: 'POST', body }"
+      style: secondary
+      start: 17
+      end: 41
+    - source: "{ method: 'POST', body }"
+      style: secondary
+      start: 17
+      end: 41

@@ -1,0 +1,20 @@
+id: v3-dynamic-regex-redos
+valid:
+  - "const re = new RegExp('^a+$', 'u');"
+  - "const re = new RegExp(RegExp.escape(term), 'i');"
+  - "const re = new RegExp(escapeRegExp(q));"
+  - "const re = new RegExp(`^v\\d+$`);"
+  - "const re = new RegExp(`^${IDENT}\\s*$`, 'g');"
+  - "const re = new RegExp(String.raw`(${IDENT})\\s+${escapeRe(marker)}`, 'i');"
+  - "const re = new RegExp(`(?<![\\w$])${name.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&')}\\(`);"
+  - "const re = new RegExp(['^a', '|b$'].join(''));"
+  - "const re = new RegExp('^a' + String.raw`\\d+`, 'u');"
+  - "const re = new RegExp(other.source, 'gu');"
+  - "const re = new RegExp(words.map(escapeRe).join('|'));"
+invalid:
+  - "const re = new RegExp(userQuery);"
+  - "const re = new RegExp(req.query.pattern, 'i');"
+  - "const re = RegExp(`^${prefix}.*`);"
+  - "const re = new RegExp(`^${prefix}${escapeRe(rest)}$`);"
+  - "const re = new RegExp([head, '$'].join(''));"
+  - "const re = new RegExp('^' + userInput);"

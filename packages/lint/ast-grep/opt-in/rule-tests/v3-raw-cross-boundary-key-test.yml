@@ -1,0 +1,11 @@
+id: v3-raw-cross-boundary-key
+valid:
+  - "const key = streamKey(id);"
+  - "const label = `stream ${id} started`;"
+  - "const path = `/rooms/${id}`;"
+  - "const entity = `member:${id}`;"
+invalid:
+  - "const key = `member_${id}`;"
+  - "const key = `tenant_${tenantId}_cfg`;"
+  - "publish(`stream_${room.id}`);"
+  - "const k = `room_${id}`;"

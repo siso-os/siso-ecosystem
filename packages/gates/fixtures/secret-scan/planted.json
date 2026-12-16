@@ -1,0 +1,6 @@
+{
+  "$about": "The planted private-key block is joined from parts at run time (engine.ts materialize), so no key-shaped bytes are ever committed.",
+  "files": {
+    "config/key.pem.txt": ["Planted: a private key header (the body is not a key).\n", "-----BEGIN ", "PRIVATE KEY-----\n", "THIS-IS-A-FIXTURE-NOT-A-KEY\n", "-----END ", "PRIVATE KEY-----\n"]
+  }
+}

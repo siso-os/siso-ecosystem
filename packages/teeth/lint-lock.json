@@ -1,0 +1,65 @@
+{
+  "$comment": "The oxlint rule set as of bedrock c5eca48, locked: removing a rule, lowering it below error, lowering a category or an option, dropping a plugin, or turning a locked rule off in an override is red (audit section 5.2: removing typescript/no-explicit-any left verify green). Shrink this list only in a reviewed change to packages/teeth/.",
+  "plugins": [
+    "typescript",
+    "unicorn",
+    "oxc",
+    "import",
+    "promise",
+    "node",
+    "react"
+  ],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "error",
+    "perf": "error"
+  },
+  "options": {
+    "denyWarnings": true,
+    "reportUnusedDisableDirectives": "error"
+  },
+  "rules": [
+    "no-console",
+    "no-empty",
+    "no-eval",
+    "guard-for-in",
+    "no-promise-executor-return",
+    "promise/catch-or-return",
+    "eqeqeq",
+    "no-var",
+    "prefer-const",
+    "no-param-reassign",
+    "no-implicit-coercion",
+    "typescript/no-explicit-any",
+    "typescript/no-non-null-assertion",
+    "typescript/ban-ts-comment",
+    "typescript/consistent-type-imports",
+    "import/no-cycle",
+    "import/no-self-import",
+    "unicorn/no-array-for-each",
+    "unicorn/prefer-node-protocol",
+    "react/rules-of-hooks",
+    "react/exhaustive-deps",
+    "react/purity",
+    "react/immutability",
+    "react/refs",
+    "react/set-state-in-render",
+    "react/set-state-in-effect",
+    "react/static-components",
+    "react/no-deriving-state-in-effects",
+    "react/jsx-no-constructed-context-values",
+    "max-depth",
+    "max-lines-per-function",
+    "complexity"
+  ],
+  "ceilings": {
+    "$comment": "P16 size rules, shrink-only: each is the worst function in the tree on 9 Dec 2026 (complexity 115 in command-guard writeTargets, 358 lines in scan/extract createExtractor, depth 6 in scan/literals). A config max above its ceiling, or no max, is red; lower a ceiling as the worst function shrinks.",
+    "max-depth": 6,
+    "max-lines-per-function": 360,
+    "complexity": 115
+  },
+  "overridesMayTurnOff": [
+    "no-console",
+    "no-await-in-loop"
+  ]
+}

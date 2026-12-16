@@ -1,0 +1,7 @@
+id: v2-double-cast
+language: typescript
+severity: error
+message: "`as unknown as T` switches the type checker off."
+note: "Fix: narrow with a type guard."
+rule:
+  pattern: $X as unknown as $T

@@ -1,0 +1,14 @@
+id: v2-fetch-init-unseen
+snapshots:
+  "await fetch(url, init);":
+    labels:
+    - source: fetch(url, init)
+      style: primary
+      start: 6
+      end: 22
+  "await globalThis.fetch(url, opts);":
+    labels:
+    - source: globalThis.fetch(url, opts)
+      style: primary
+      start: 6
+      end: 33

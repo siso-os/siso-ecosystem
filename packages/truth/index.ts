@@ -1,0 +1,32 @@
+// The truth package's door: the names other packages import. Reach nothing else past it.
+export { runCmd } from './lib/run.ts';
+export type { RunResult } from './lib/run.ts';
+export { DEFAULT_SKIP_COPY, fastClone, fastCloneSync, writeMutatedFile } from './lib/fast-clone.ts';
+export type { FastCloneOptions } from './lib/fast-clone.ts';
+export { buildSchemataPatch, canUseSchemata, schemataEnv } from './lib/schemata-hook.ts';
+export { harnessVerdict } from './lib/harness.ts';
+export { ASSERTION_FAILURE, INFRA_FAILURE, killedByAssertion } from './lib/kill.ts';
+export { proveCosts } from './lib/prove-cost.ts';
+export { normalizeSource } from './lib/strip.ts';
+export { globRx, inputsSha, matchesAny, sha256, walk } from './lib/inputs.ts';
+export { ARID_RULES, changedLines, learnArid, planMutants, toMutantRows } from './lib/mutants-on-diff.ts';
+export type { AridRule, DiffLine, Plan, PlannedMutant, PlanOptions } from './lib/mutants-on-diff.ts';
+export { Experiment, fingerprint, firstDiff } from './lib/rewrite-parity.ts';
+export type { ExperimentOptions, Mismatch, ParityReport } from './lib/rewrite-parity.ts';
+export {
+  assertDistinctShadowBinaries,
+  assertNonVacuousMatch,
+  buildConformanceLock,
+  classifyTestTiers,
+  isVacuous,
+  nonVacuousMatch,
+  scanProdStubs,
+  verifyConformanceLock,
+} from './reality-gates.ts';
+export type { ParityVerdict, RealityFinding, ShadowTarget, TestTier, TestTierReport } from './reality-gates.ts';
+export { inspect as inspectEveryTestRuns } from './bin/siso-every-test-runs.ts';
+export type { Report as EveryTestRunsReport } from './bin/siso-every-test-runs.ts';
+export { ledgerOf, LEDGER_STATUSES, MIN_RETIRE_WHY, probeKey } from './feature-parity.ts';
+export type { Inventory, LedgerEntry, LedgerKind, LedgerReport, LedgerStatus, ProbeResult, RetiredWhy } from './feature-parity.ts';
+export { evaluateMutantRun, judgeAnswer, negatedRefusal, probeAgrees } from './truth-rules.ts';
+export type { MutantGateReport, MutantOutcome, TruthAnswerKind } from './truth-rules.ts';

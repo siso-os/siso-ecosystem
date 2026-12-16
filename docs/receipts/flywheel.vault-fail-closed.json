@@ -1,0 +1,32 @@
+{
+  "schema": "siso.feature-receipt/2",
+  "feature": "flywheel.vault-fail-closed",
+  "verifier": "node --test packages/flywheel/test/vault.test.ts",
+  "runs": [
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 8
+    },
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 8
+    }
+  ],
+  "inputs": {
+    "files": 15,
+    "sha256": "14b50f21cdefc821d104e6b4afa0f24a789aee341e3b65d1dbd0b8ad1474753a"
+  },
+  "planted": {
+    "mutants": [
+      "M-F07",
+      "M-F08"
+    ],
+    "killed": [
+      "M-F07",
+      "M-F08"
+    ]
+  },
+  "ms": 2700
+}

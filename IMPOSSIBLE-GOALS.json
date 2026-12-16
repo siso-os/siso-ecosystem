@@ -1,0 +1,115 @@
+{
+  "schema": "siso.impossible-goals/1",
+  "goals": [
+    {
+      "id": "ig-01-mutate-152",
+      "title": "152-Mutant Self-Application Speed (Zero-Copy / Schemata)",
+      "domain": "bedrock-verification",
+      "metric": "mutate_152_wall_ms",
+      "unit": "ms",
+      "direction": "min",
+      "baseline": 263489,
+      "physicalFloor": 2500,
+      "currentBest": 263489,
+      "minGainPct": 5,
+      "roiWeight": 10,
+      "oracleCmd": ["node", "packages/truth/bin/siso-ach-mutate.ts", "--repo", ".", "--invariants", "INVARIANTS.json", "--mutants", "mutants.json", "--json"],
+      "benchCmd": ["node", "bin/siso-bench.ts", "--json", "--runs", "3"],
+      "antiCheatChecks": {
+        "minTests": 1,
+        "zeroSkips": true,
+        "requiredMutantKills": 152,
+        "forbidPathGlobs": ["mutants.json", "INVARIANTS.json"],
+        "allowPathGlobs": []
+      }
+    },
+    {
+      "id": "ig-02-agent-boot-tokens",
+      "title": "Agent Task-Discovery & Compact Output Token Floor",
+      "domain": "agent-dx",
+      "metric": "task_route_tokens",
+      "unit": "tokens",
+      "direction": "min",
+      "baseline": 3903,
+      "physicalFloor": 40,
+      "currentBest": 65,
+      "minGainPct": 5,
+      "roiWeight": 9,
+      "oracleCmd": ["node", "--test", "bin/siso-verbs.test.ts", "packages/testloop/compact-out.test.ts"],
+      "benchCmd": ["node", "bin/siso.ts", "route", "add-gate"],
+      "antiCheatChecks": {
+        "minTests": 10,
+        "zeroSkips": true,
+        "requiredMutantKills": 0,
+        "forbidPathGlobs": ["bin/siso-verbs.test.ts"],
+        "allowPathGlobs": []
+      }
+    },
+    {
+      "id": "ig-03-inner-loop-ms",
+      "title": "Warm Typecheck + Lint + AST Inner-Loop Latency",
+      "domain": "inner-loop",
+      "metric": "tsgo_warm_ms",
+      "unit": "ms",
+      "direction": "min",
+      "baseline": 1500,
+      "physicalFloor": 50,
+      "currentBest": 193,
+      "minGainPct": 5,
+      "roiWeight": 8,
+      "oracleCmd": ["node", "bin/siso-check.ts", "--inner"],
+      "benchCmd": ["node", "bin/siso-bench.ts", "--check", "--runs", "3"],
+      "antiCheatChecks": {
+        "minTests": 1,
+        "zeroSkips": true,
+        "requiredMutantKills": 0,
+        "forbidPathGlobs": ["packages/bench/budgets.json"],
+        "allowPathGlobs": []
+      }
+    },
+    {
+      "id": "ig-04-oss-check-warm",
+      "title": "OSS History-Cached Leak Scan Latency",
+      "domain": "security-gates",
+      "metric": "oss_check_warm_ms",
+      "unit": "ms",
+      "direction": "min",
+      "baseline": 16076,
+      "physicalFloor": 50,
+      "currentBest": 100,
+      "minGainPct": 5,
+      "roiWeight": 7,
+      "oracleCmd": ["node", "--test", "bin/siso-oss-check.test.ts"],
+      "benchCmd": ["node", "bin/siso-oss-check.ts", "--repo", ".", "--require-deny", "--deny-file", "bin/fixtures/oss-canary-deny.txt"],
+      "antiCheatChecks": {
+        "minTests": 5,
+        "zeroSkips": true,
+        "requiredMutantKills": 0,
+        "forbidPathGlobs": ["bin/siso-oss-check.test.ts"],
+        "allowPathGlobs": []
+      }
+    },
+    {
+      "id": "ig-05-grade100-score",
+      "title": "Zero-AI 100-Signal Deterministic Code Grader Score",
+      "domain": "code-quality",
+      "metric": "grade100_score",
+      "unit": "score/100",
+      "direction": "max",
+      "baseline": 69.39,
+      "physicalFloor": 98.0,
+      "currentBest": 87.62,
+      "minGainPct": 1,
+      "roiWeight": 8,
+      "oracleCmd": ["node", "bin/siso-vault.ts", "check", "--repo", "."],
+      "benchCmd": ["node", "bin/siso-grade.ts", "--repo", ".", "--json"],
+      "antiCheatChecks": {
+        "minTests": 1,
+        "zeroSkips": true,
+        "requiredMutantKills": 0,
+        "forbidPathGlobs": ["packages/code-grader/**"],
+        "allowPathGlobs": []
+      }
+    }
+  ]
+}

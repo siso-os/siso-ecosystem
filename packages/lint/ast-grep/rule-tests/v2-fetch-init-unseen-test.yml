@@ -1,0 +1,6 @@
+id: v2-fetch-init-unseen
+valid:
+  - "await fetch(url, { ...init, signal: AbortSignal.timeout(5_000) });"
+invalid:
+  - "await fetch(url, init);"
+  - "await globalThis.fetch(url, opts);"

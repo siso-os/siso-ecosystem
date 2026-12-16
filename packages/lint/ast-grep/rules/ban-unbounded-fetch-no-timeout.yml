@@ -1,0 +1,36 @@
+id: ban-unbounded-fetch-no-timeout
+language: typescript
+severity: error
+message: Outbound fetch() without an explicit AbortSignal timeout.
+note: |
+  Fix: pass a bounded signal via `AbortSignal.timeout(timeoutMs)` or combine with a caller signal
+  using `AbortSignal.any([callerSignal, AbortSignal.timeout(5_000)])`:
+    `await fetch(url, { ...init, signal: AbortSignal.timeout(5_000) })`
+  And consume or cancel `res.body?.cancel()` on every Response to avoid stalled streams.
+  See: Stripe bounded-timeout doctrine & Cloudflare Workers AbortSignal / stream-drain rules.
+ignores:
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - "**/*.spec.ts"
+  - "**/*.spec.tsx"
+rule:
+  any:
+    - pattern: fetch($URL)
+    - all:
+        - pattern: fetch($URL, $OPTS)
+        - has:
+            field: arguments
+            has:
+              kind: object
+              not:
+                any:
+                  - has:
+                      kind: pair
+                      has:
+                        field: key
+                        regex: "^signal$"
+                  - has:
+                      kind: shorthand_property_identifier
+                      regex: "^signal$"
+                  - has:
+                      kind: spread_element

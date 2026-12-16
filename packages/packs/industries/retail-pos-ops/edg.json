@@ -1,0 +1,133 @@
+{
+  "edg": 2, "name": "retail-pos-ops", "schema": "retail", "tenant": "store_id",
+  "idempotency": true, "audit": true, "cursorPagination": true, "pageSize": 100,
+  "tiers": { "owner": "privileged", "cashier": "", "customer": "", "anonymous": "anonymous" },
+  "entities": {
+    "customer": {
+      "path": "/customers", "table": "customers", "primaryKey": "id",
+      "fields": {
+        "id":            "uuid public generated",
+        "display_name":  "text internal required max=60",
+        "phone":         "text pii nullable max=32",
+        "email":         "text pii nullable max=120",
+        "loyalty_minor": "bigint minor_money default=0 min=0",
+        "payment_token": "text secret nullable",
+        "created_at":    "timestamptz internal generated"
+      },
+      "scopes": { "store": "", "self": "id = claim:subject_id" },
+      "rules": [
+        "allow owner * * @store",
+        "allow cashier list,get id,display_name,loyalty_minor @store",
+        "allow cashier create display_name @store",
+        "allow customer list,get * @self",
+        "allow customer update display_name,phone,email @self"
+      ]
+    },
+    "product": {
+      "path": "/products", "table": "products", "primaryKey": "id",
+      "fields": {
+        "id":             "uuid public generated",
+        "sku":            "text internal required max=40",
+        "name":           "text internal required max=120",
+        "category":       "text internal required max=60",
+        "status":         "enum internal default=active values=active|paused|discontinued",
+        "price_minor":    "bigint minor_money required min=0",
+        "tax_rate_bps":   "int internal default=0 min=0 max=10000",
+        "age_restricted": "bool internal default=false",
+        "min_age":        "int internal default=0 min=0 max=25",
+        "created_at":     "timestamptz internal generated"
+      },
+      "scopes": { "store": "" },
+      "rules": [
+        "allow owner * * @store",
+        "allow cashier list,get id,sku,name,category,status,price_minor,tax_rate_bps,age_restricted,min_age @store",
+        "allow customer list,get id,name,category,status,price_minor,age_restricted,min_age @store"
+      ]
+    },
+    "batch": {
+      "path": "/stock-batches", "table": "stock_batches", "primaryKey": "id",
+      "fields": {
+        "id":              "uuid public generated",
+        "product_id":      "uuid internal required ref=product",
+        "status":          "enum internal default=received values=received|on_shelf|quarantined|recalled|depleted",
+        "batch_code":      "text internal required max=60",
+        "quantity":        "int internal required min=0",
+        "unit_cost_minor": "bigint minor_money required min=0",
+        "expires_on":      "text internal nullable min=10 max=10",
+        "supplier_ref":    "text internal nullable max=80",
+        "received_at":     "timestamptz internal generated"
+      },
+      "scopes": { "store": "" },
+      "rules": [
+        "allow owner * * @store",
+        "allow cashier list,get id,product_id,status,batch_code,quantity,expires_on,received_at @store",
+        "allow cashier update status @store"
+      ]
+    },
+    "sale": {
+      "path": "/sales", "table": "sales", "primaryKey": "id",
+      "fields": {
+        "id":             "uuid public generated",
+        "customer_id":    "uuid internal nullable ref=customer",
+        "status":         "enum internal default=open values=open|age_hold|paid|voided|refunded",
+        "receipt_no":     "text internal required max=40",
+        "cashier_id":     "uuid internal required",
+        "items_summary":  "text internal required max=500",
+        "subtotal_minor": "bigint minor_money required min=0",
+        "tax_minor":      "bigint minor_money required min=0",
+        "total_minor":    "bigint minor_money required min=0",
+        "currency":       "text internal default=USD min=3 max=3",
+        "tender":         "enum internal default=card values=card|cash|wallet|store_credit",
+        "payment_ref":    "text secret nullable",
+        "opened_at":      "timestamptz internal generated"
+      },
+      "scopes": { "store": "", "mine": "customer_id = claim:subject_id" },
+      "rules": [
+        "allow owner list,get,create,update * @store",
+        "allow cashier list,get id,customer_id,status,receipt_no,cashier_id,items_summary,subtotal_minor,tax_minor,total_minor,currency,tender,opened_at @store",
+        "allow cashier create customer_id,receipt_no,cashier_id,items_summary,subtotal_minor,tax_minor,total_minor,currency,tender @store",
+        "allow cashier update status @store",
+        "allow customer list,get id,status,receipt_no,items_summary,total_minor,currency,opened_at @mine"
+      ]
+    },
+    "age_check": {
+      "path": "/age-checks", "table": "age_checks", "primaryKey": "id",
+      "fields": {
+        "id":           "uuid public generated",
+        "sale_id":      "uuid internal required ref=sale",
+        "status":       "enum internal default=required values=required|passed|failed|overridden",
+        "method":       "enum internal default=id_scan values=visual|id_scan|digital_id",
+        "min_age":      "int internal required min=0 max=25",
+        "dob_verified": "bool internal default=false",
+        "checked_by":   "uuid internal required",
+        "id_doc_ref":   "text secret nullable",
+        "checked_at":   "timestamptz internal generated"
+      },
+      "scopes": { "store": "" },
+      "rules": [
+        "allow owner list,get,create,update * @store",
+        "allow cashier list,get id,sale_id,status,method,min_age,dob_verified,checked_by,checked_at @store",
+        "allow cashier create sale_id,method,min_age,dob_verified,checked_by @store"
+      ]
+    },
+    "loyalty_entry": {
+      "path": "/loyalty-entries", "table": "loyalty_entries", "primaryKey": "id",
+      "fields": {
+        "id":           "uuid public generated",
+        "customer_id":  "uuid internal required ref=customer",
+        "sale_id":      "uuid internal nullable ref=sale",
+        "status":       "enum internal default=pending values=pending|posted|reversed|expired",
+        "kind":         "enum internal required values=earn|redeem|adjust",
+        "points_minor": "bigint minor_money required min=1",
+        "created_at":   "timestamptz internal generated"
+      },
+      "scopes": { "store": "", "mine": "customer_id = claim:subject_id" },
+      "rules": [
+        "allow owner list,get,create,update * @store",
+        "allow cashier list,get id,customer_id,sale_id,status,kind,points_minor,created_at @store",
+        "allow cashier create customer_id,sale_id,kind,points_minor @store",
+        "allow customer list,get id,sale_id,status,kind,points_minor,created_at @mine"
+      ]
+    }
+  }
+}

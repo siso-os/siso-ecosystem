@@ -1,0 +1,5 @@
+id: v2-insecure-random-token
+valid:
+  - "const id = crypto.randomUUID();"
+invalid:
+  - "const token = Math.random().toString(36).slice(2);"

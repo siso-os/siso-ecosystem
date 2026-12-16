@@ -1,0 +1,82 @@
+{
+  "schema": "siso.spell/1",
+  "id": "superintelligence",
+  "title": "Universal First-Principles & Dynamic Realm Mastery",
+  "school": "meta-magic",
+  "tier": "T2-runic",
+  "version": "1.0.0",
+  "reviewBy": "2027-03-14",
+  "invocation": {
+    "auto": false,
+    "disableModelInvocation": false,
+    "triggers": [
+      "superintelligence",
+      "first principles",
+      "1000x architecture",
+      "high-stakes decision",
+      "deep domain mastery"
+    ],
+    "maxActivePeers": 7
+  },
+  "mana": {
+    "maxTokens": 650,
+    "targetCastMs": 5000,
+    "preferredModelClass": "frontier"
+  },
+  "reagents": {
+    "binaries": [
+      "node"
+    ],
+    "paths": [
+      "bin/siso-spell.ts"
+    ],
+    "schemas": [
+      "siso.spell/1"
+    ],
+    "forbids": [
+      "unverified-hype",
+      "full-corpus-dump",
+      "rlhf-sycophancy"
+    ]
+  },
+  "counterspell": {
+    "machineGate": "packages/spells/spells.test.ts",
+    "falsifierCmd": "node --test packages/spells/spells.test.ts",
+    "exitContract": "0=pass,1=falsified,2=unmeasurable",
+    "realArtifactTier": "cli"
+  },
+  "ablation": {
+    "status": "untested",
+    "receiptPath": null,
+    "deltaPassRatePp": null,
+    "deltaCostPct": null
+  },
+  "evolution": {
+    "aftercastSubSpell": "spell-evolve",
+    "autoEvolve": true,
+    "maxLinesHardCap": 65,
+    "promotionPolicy": "ablation-gated",
+    "recursionDepthLimit": 0
+  },
+  "lineage": {
+    "peopleGraphIds": [
+      "elon-musk",
+      "lauren-tan",
+      "joran-dirk-greef",
+      "alex-hormozi",
+      "theo",
+      "richard-hamming",
+      "david-deutsch",
+      "judea-pearl",
+      "charlie-munger"
+    ],
+    "upstreamRepo": null,
+    "upstreamCommit": null,
+    "license": "MIT"
+  },
+  "godQuestionIds": [
+    "GQ-023"
+  ],
+  "compilesToCantrip": false,
+  "spellSha256": "4b29271aae9173cd592a46ccc3d8765e0e853063e68923e12dcd002e24ec7f5b"
+}

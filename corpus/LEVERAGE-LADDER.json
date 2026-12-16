@@ -1,0 +1,156 @@
+{
+ "schema": "siso.leverage-ladder/1",
+ "asOf": "2026-12-10",
+ "purpose": "The 7-layer leverage ladder and the 4-gate lint-rule lifecycle (MIT, client-agnostic): push every real bug as far up the ladder (toward Layer 1) as possible, keep lint razor-sharp and small, and prove reality at Layers 3-5.",
+ "rule": "Uncontrolled model output is slop by default. Do not pile up lint rules: a rule that fails any of the four gates graduates to Layer 1 or is deleted. Fixing the honesty of the tools (fail closed) beats adding more rules.",
+ "layers": [
+  {
+   "id": "LL-1",
+   "layer": 1,
+   "name": "Codebase shape and types",
+   "leverage": "100x",
+   "what": "Make illegal states impossible to compile or represent; needs zero lint rules and zero tests to hold.",
+   "examples": [
+    "required safety-cap fields (memoryMb: number), never optional",
+    "branded cross-boundary ids minted by one contract helper",
+    "integer minor money units (bigint cents)",
+    "a single writer per table",
+    "one shared validator instead of per-route checks",
+    "delete dead code instead of wrapping it"
+   ]
+  },
+  {
+   "id": "LL-2",
+   "layer": 2,
+   "name": "Static analysis (lint, import walls, dead exports)",
+   "leverage": "20x",
+   "what": "Fast (<2s) checks for bug classes Layer 1 cannot express; kept small (~40-60 rules per engine) with ~0% false positives.",
+   "examples": [
+    "oxlint floor (no any, no non-null, no casts)",
+    "ast-grep floor (SQL concat, symlink main guard, empty catch)",
+    "dead-export ratchet",
+    "structural gates: wire reachability, orphan migrations, schema-key alignment"
+   ]
+  },
+  {
+   "id": "LL-3",
+   "layer": 3,
+   "name": "Testing (real artifacts, property, differential, mutation)",
+   "leverage": "50x",
+   "what": "Run real code across real boundaries (database, loopback HTTP, real browser, real media receivers); oracle suites import zero implementation code so they survive rewrites.",
+   "examples": [
+    "black-box conformance suites",
+    "flow maps and scar fixtures",
+    "pixel baselines",
+    "mutation kill-rate floor",
+    "previous-vs-next generation differential replay"
+   ]
+  },
+  {
+   "id": "LL-4",
+   "layer": 4,
+   "name": "Formal methods (selective only)",
+   "leverage": "40x",
+   "what": "Exhaustive checks only on tiny, high-blast-radius state machines, never the whole codebase.",
+   "examples": [
+    "exclusivity policy matrices",
+    "double-entry money conservation laws",
+    "release promotion state machine"
+   ]
+  },
+  {
+   "id": "LL-5",
+   "layer": 5,
+   "name": "Runtime (DST, assertions, durability, rollback)",
+   "leverage": "50x",
+   "what": "Catch failures under chaos, crashes, restarts and concurrency.",
+   "examples": [
+    "seeded deterministic simulation on every PR",
+    "kill -9 durability checks",
+    "health endpoint carries the build sha for auto-rollback",
+    "per-child OOM isolation",
+    "secret redaction in wide events"
+   ]
+  },
+  {
+   "id": "LL-6",
+   "layer": 6,
+   "name": "Feedback loop (hermetic CI, sandboxes, fail-closed tools)",
+   "leverage": "30x",
+   "what": "Under-a-minute edit-to-signal; a missing, crashed or skipped analyzer is RED, never GREEN; zero kit drift.",
+   "examples": [
+    "fail-closed tool locators (missing binary throws)",
+    "affected-module blast radius",
+    "non-cancelling merge queue",
+    "kit drift guard",
+    "ephemeral Linux VM proofs"
+   ]
+  },
+  {
+   "id": "LL-7",
+   "layer": 7,
+   "name": "Agent judgment (prose, skills, review)",
+   "leverage": "1x",
+   "what": "Last resort for taste, UX and irreversible one-way doors; every surviving prose rule is A/B evaluated and deleted when it shows no measured lift.",
+   "examples": [
+    "cross-vendor adversarial audit",
+    "visual taste review",
+    "live cutover sign-off"
+   ]
+  }
+ ],
+ "lintLifecycle": [
+  {
+   "id": "LG-1",
+   "gate": 1,
+   "name": "Layer-1 escalation first",
+   "rule": "Before adding a lint rule, ask whether a type, a required constructor field, a branded type, a database CHECK/UNIQUE/GRANT or one shared wrapper removes the bug class. If yes, fix Layer 1 and add no rule (or delete the temporary rule once migrated).",
+   "enforcedBy": [
+    "packages/lint/ast-grep/opt-in/sgconfig.yml"
+   ]
+  },
+  {
+   "id": "LG-2",
+   "gate": 2,
+   "name": "Planted-bug proof",
+   "rule": "No rule blocks merges until it has failed RED on a real planted bug and passed GREEN on clean code.",
+   "enforcedBy": [
+    "packages/lint/ast-grep/rule-tests",
+    "packages/lint/ast-grep/ast-grep-rules.test.ts"
+   ]
+  },
+  {
+   "id": "LG-3",
+   "gate": 3,
+   "name": "2-strike false-positive auto-demotion",
+   "rule": "Track confirmed false positives per rule; at 2 the rule is demoted from block to report-only (or deleted) until fixed. Blocking rules stay under the Tricorder cap (60 per engine) at ~0% false positives.",
+   "enforcedBy": [
+    "packages/lint/rule-pruner.ts",
+    "packages/lint/fp-strikes.json"
+   ]
+  },
+  {
+   "id": "LG-4",
+   "gate": 4,
+   "name": "Fix-naming error plus scar link",
+   "rule": "Every lint error states the exact one-line fix and cites the historical failure it prevents, so an agent fixes it in one turn with no guessing.",
+   "enforcedBy": [
+    "packages/lint/ast-grep/rules"
+   ]
+  }
+ ],
+ "graduatedToLayer1": [
+  {
+   "id": "LG1-v3-optional-safety-cap",
+   "rule": "v3-optional-safety-cap",
+   "layer1Pattern": "Pool, worker and sandbox option types declare their caps as required fields (memoryMb: number, timeoutMs: number); an optional cap must name its default.",
+   "status": "opt-in lint fallback"
+  },
+  {
+   "id": "LG1-v3-raw-cross-boundary-key",
+   "rule": "v3-raw-cross-boundary-key",
+   "layer1Pattern": "Cross-boundary keys are branded types minted by one helper (packages/contract/brand.ts), so both sides of a boundary call the same function.",
+   "status": "opt-in lint fallback"
+  }
+ ]
+}

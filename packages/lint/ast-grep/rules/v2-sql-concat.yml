@@ -1,0 +1,25 @@
+id: v2-sql-concat
+language: typescript
+severity: error
+message: SQL built by concatenation or ${} interpolation is injectable.
+note: "Fix: a parameterized query ($1 placeholders) or a sql`` tag."
+rule:
+  any:
+    - kind: binary_expression
+      all:
+        - has:
+            kind: string
+            regex: "(?i)^['\"](select|insert|update|delete)\\s"
+        - has:
+            field: operator
+            regex: "^\\+$"
+    - kind: template_string
+      regex: "(?i)^`\\s*(select|insert|update|delete)\\s"
+      has:
+        kind: template_substitution
+      not:
+        inside:
+          kind: call_expression
+          has:
+            field: function
+            regex: "^sql$"

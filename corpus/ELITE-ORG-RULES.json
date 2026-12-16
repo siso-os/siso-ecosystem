@@ -1,0 +1,256 @@
+{
+  "schema": "siso-elite-org-rules/1",
+  "generatedAt": "2026-12-09",
+  "target": "siso-bedrock",
+  "auditedBaseline": {
+    "tsconfigPath": "last-architecture/tsconfig.json",
+    "oxlintPath": "last-architecture/packages/lint/oxlint.json",
+    "oxlintVersionVerified": "1.97.0",
+    "astGrepVersionVerified": "0.51.3",
+    "alreadyVerifiedOnInBaselineTsconfig": [
+      "strict",
+      "noUncheckedIndexedAccess",
+      "exactOptionalPropertyTypes",
+      "noPropertyAccessFromIndexSignature",
+      "useUnknownInCatchVariables",
+      "noFallthroughCasesInSwitch",
+      "noImplicitOverride",
+      "noImplicitReturns",
+      "verbatimModuleSyntax",
+      "erasableSyntaxOnly"
+    ],
+    "baselineGapsFound": [
+      "tsconfig include=['packages/**/*.ts'] skips 84.7% of repo code (105 .mjs/.cjs files) and omits allowUnreachableCode:false, allowUnusedLabels:false, noUncheckedSideEffectImports:true, noErrorTruncation:true, isolatedDeclarations:true",
+      "oxlint.json sets no-console:'off', lacks options.denyWarnings, reportUnusedDisableDirectives, typeAware/typeCheck (oxlint-tsgolint), no-empty, max-lines-per-function, and native React Compiler rules"
+    ]
+  },
+  "excludedAlreadyPresent": [
+    "6-layer/slice DAG",
+    "pure core (no Date.now/Math.random/fs in core)",
+    "branded Cents / no float money",
+    "capabilities-not-roles",
+    "no raw useEffect",
+    "no @ts-ignore / as any",
+    "no .skip / it.todo / test sleep or retry",
+    "knip dead-code ratchet",
+    "squawk / forward-only migrations",
+    "secret-scan",
+    "retired-claims",
+    "doc-links",
+    "90-day reviewBy expiry",
+    "AGENTS.md <= 50 lines",
+    "Z-class shipped-bytes hash",
+    "k=59 solo flake check",
+    "0.17 ms PG16 rollback",
+    "bwrap 20.8 ms sandbox"
+  ],
+  "astGrepRuleFiles": [
+    "rules/ban-unbounded-fetch-no-timeout.yml",
+    "rules/ban-empty-catch.yml",
+    "rules/ban-unbounded-promise-all.yml",
+    "rules/ban-floating-json-parse-unvalidated.yml",
+    "rules/ban-console-log-in-prod.yml"
+  ],
+  "rules": [
+    {
+      "id": "stripe-mandatory-outbound-timeout",
+      "sourceOrg": "Stripe & Cloudflare",
+      "sourceEvidence": "Stripe production reliability doctrine (bounded deadlines on every external network/DB call to prevent cascading thread/pool starvation) + Cloudflare Workers AbortSignal.timeout(ms) guidance.",
+      "bugClassPrevented": "Hung sockets, cascading latency pileups, and Worker/Node concurrency starvation when an upstream API stalls (fetch() has no default timeout).",
+      "enforcementLayer": "ast-grep",
+      "exactConfigOrRule": "rules/ban-unbounded-fetch-no-timeout.yml — bans 1-arg fetch(url) and 2-arg fetch(url, { ... }) object literals lacking a signal property (requires AbortSignal.timeout(ms) or caller signal).",
+      "falsePositiveRisk": "zero",
+      "priority": "P0_DROP_IN_NOW"
+    },
+    {
+      "id": "jpl-no-empty-catch-blocks",
+      "sourceOrg": "TigerBeetle (TigerStyle) & NASA JPL (Power of 10 Rule 7)",
+      "sourceEvidence": "tigerbeetle/tigerbeetle docs/TIGER_STYLE.md ('All errors must be handled') + Gerard Holzmann (2006) NASA JPL Power of 10 Rule 7 (check all error returns). Catches comment-only catch blocks that oxlint no-empty misses.",
+      "bugClassPrevented": "Silently swallowed exceptions in empty or comment-only catch {} blocks and .catch(() => {}) chains that hide corrupted state and break root-cause diagnosis.",
+      "enforcementLayer": "ast-grep",
+      "exactConfigOrRule": "rules/ban-empty-catch.yml (plus oxlint 'no-empty': 'error') — bans empty/comment-only catch_clause bodies and empty .catch(() => {}) handlers.",
+      "falsePositiveRisk": "zero",
+      "priority": "P0_DROP_IN_NOW"
+    },
+    {
+      "id": "tiger-bounded-loops-and-concurrency",
+      "sourceOrg": "TigerBeetle (TigerStyle) & NASA JPL (Power of 10 Rule 2)",
+      "sourceEvidence": "docs/TIGER_STYLE.md ('Put a limit on everything... all loops and queues must have a fixed upper bound'; no unbounded recursion) + JPL Power of 10 Rules 1-2.",
+      "bugClassPrevented": "Infinite spin loops (while (true), for (;;)), runaway OOM, rate-limit storms, and DB connection-pool exhaustion from unbounded Promise.all(items.map(...)) fan-out.",
+      "enforcementLayer": "ast-grep",
+      "exactConfigOrRule": "rules/ban-unbounded-promise-all.yml — bans while (true), while (1), for (;;) / missing-condition for loops, and Promise.all(arr.map(...)) / Promise.allSettled(arr.map(...)); permits fixed tuples Promise.all([a, b]) and mapBounded(items, { concurrency, maxItems }, fn).",
+      "falsePositiveRisk": "low",
+      "priority": "P0_DROP_IN_NOW"
+    },
+    {
+      "id": "boundary-unvalidated-json-parse",
+      "sourceOrg": "OpenAI (Codex Harness) & poteto-noodle (Boundary Discipline)",
+      "sourceEvidence": "poteto-noodle/brain/principles/boundary-discipline.md + backnotprop-pstack/skills/typescript-best-practices/SKILL.md:25 ('Parse where data crosses in, into a named domain type') + OpenAI Codex harness boundary invariants.",
+      "bugClassPrevented": "Untyped any payloads from JSON.parse() or req.json()/res.json() leaking past system boundaries into business logic, causing deep runtime TypeErrors and schema drift.",
+      "enforcementLayer": "ast-grep",
+      "exactConfigOrRule": "rules/ban-floating-json-parse-unvalidated.yml — bans JSON.parse(...) and 0-arg $REQ.json() outside packages/contract/** and **/parse*.ts (allows Hono/Express response writers c.json(payload) with args).",
+      "falsePositiveRisk": "low",
+      "priority": "P0_DROP_IN_NOW"
+    },
+    {
+      "id": "prod-structured-logs-no-console",
+      "sourceOrg": "Anthropic / OpenAI Harness & backnotprop-pstack",
+      "sourceEvidence": "backnotprop-pstack/skills/typescript-best-practices/SKILL.md:29 ('Structured telemetry... No console.log in shipped code') + last-architecture/packages/lint/oxlint.json:10 gap ('no-console': 'off').",
+      "bugClassPrevented": "Accidental PII/secret leakage to stdout, unparseable log streams missing correlation IDs, and noisy agent debug leftovers shipped to production.",
+      "enforcementLayer": "ast-grep",
+      "exactConfigOrRule": "rules/ban-console-log-in-prod.yml (exempting **/bin/**, **/cli/**, scripts/**, tests) + oxlint 'no-console': 'error' with CLI override.",
+      "falsePositiveRisk": "zero",
+      "priority": "P0_DROP_IN_NOW"
+    },
+    {
+      "id": "jpl-zero-warnings-and-ts-strict-plus",
+      "sourceOrg": "SpaceX & NASA JPL (Power of 10 Rule 10)",
+      "sourceEvidence": "NASA JPL Power of 10 Rule 10 ('Compile with all warnings enabled at the most pedantic setting, zero warnings') + SpaceX -Werror CI policy. Verified against last-architecture/tsconfig.json (misses 5 flags + 105 .mjs files) and oxlint 1.97.0 schema.",
+      "bugClassPrevented": "Silent unreachable branches, accidental JS label typos (() => { a: 1 }), broken side-effect imports, truncated nested TS errors blinding agents, stale disable directives, and untyped .mjs code.",
+      "enforcementLayer": "tsconfig",
+      "exactConfigOrRule": "tsconfig.json: add allowUnreachableCode:false, allowUnusedLabels:false, noUncheckedSideEffectImports:true, noErrorTruncation:true, isolatedDeclarations:true (contract/lib packages), allowJs:true, checkJs:true, expand include to apps/** and packages/**/*.{ts,tsx,mjs}; oxlint.json options: { denyWarnings:true, reportUnusedDisableDirectives:'error', typeAware:true, typeCheck:true }.",
+      "falsePositiveRisk": "zero",
+      "priority": "P0_DROP_IN_NOW"
+    },
+    {
+      "id": "jpl-google-no-floating-or-misused-promises",
+      "sourceOrg": "NASA JPL (Rule 7), Google (Error Prone @CheckReturnValue) & TigerBeetle",
+      "sourceEvidence": "JPL Rule 7 (check all non-void return values) + Google Error Prone @CheckReturnValue + oxlint 1.97.0 --type-aware (oxlint-tsgolint) verified rule list.",
+      "bugClassPrevented": "Unhandled Promise rejections crashing Node/Workers, async callbacks passed to void slots (event listeners/array.forEach), missing stack frames from unawaited try-catch returns, and non-Error throws.",
+      "enforcementLayer": "oxlint",
+      "exactConfigOrRule": "oxlint.json (options.typeAware:true with oxlint-tsgolint): 'typescript/no-floating-promises':'error', 'typescript/no-misused-promises':'error', 'typescript/only-throw-error':'error', 'typescript/return-await':['error','in-try-catch'], 'promise/catch-or-return':'error', 'no-promise-executor-return':'error'.",
+      "falsePositiveRisk": "zero",
+      "priority": "P0_DROP_IN_NOW"
+    },
+    {
+      "id": "google-exhaustive-unions-and-unsafe-any-wall",
+      "sourceOrg": "Google (Error Prone) & backnotprop-pstack",
+      "sourceEvidence": "Google Error Prone MissingCasesInEnumSwitch + backnotprop-pstack/skills/typescript-best-practices/SKILL.md:14,23 (exhaustive discriminated unions; zero unsafe any propagation) + verified in oxlint 1.97.0.",
+      "bugClassPrevented": "Silent missed branches when a new union state/event is added to a state machine, and implicit any taint spreading from untyped JSON or third-party SDKs.",
+      "enforcementLayer": "oxlint",
+      "exactConfigOrRule": "oxlint.json (options.typeAware:true): 'typescript/switch-exhaustiveness-check':['error',{'considerDefaultExhaustiveForUnions':false}], 'typescript/no-unsafe-argument':'error', 'typescript/no-unsafe-assignment':'error', 'typescript/no-unsafe-call':'error', 'typescript/no-unsafe-member-access':'error', 'typescript/no-unsafe-return':'error', 'typescript/no-unsafe-type-assertion':'error'.",
+      "falsePositiveRisk": "zero",
+      "priority": "P0_DROP_IN_NOW"
+    },
+    {
+      "id": "meta-react-compiler-purity-rules",
+      "sourceOrg": "Meta (React Compiler / eslint-plugin-react-hooks v6+)",
+      "sourceEvidence": "Meta React Compiler validation rules, verified natively ported in local oxlint 1.97.0 (--rules | rg '| react '): purity, immutability, refs, set-state-in-render, static-components, rules-of-hooks, exhaustive-deps, no-deriving-state-in-effects.",
+      "bugClassPrevented": "Infinite render loops, mutating props/state/refs during render, nested component declarations resetting child state, stale hook closures, and broken React Compiler auto-memoization.",
+      "enforcementLayer": "oxlint",
+      "exactConfigOrRule": "oxlint.json (plugins includes 'react'): 'react/rules-of-hooks':'error', 'react/exhaustive-deps':'error', 'react/purity':'error', 'react/immutability':'error', 'react/refs':'error', 'react/set-state-in-render':'error', 'react/set-state-in-effect':'error', 'react/static-components':'error', 'react/no-deriving-state-in-effects':'error', 'react/jsx-no-constructed-context-values':'error'.",
+      "falsePositiveRisk": "zero",
+      "priority": "P0_DROP_IN_NOW"
+    },
+    {
+      "id": "google-fdb-deterministic-sort-and-serialization",
+      "sourceOrg": "Google (Error Prone / Go runtime) & FoundationDB (DST)",
+      "sourceEvidence": "Go randomized map iteration (anti-Hyrum's Law) + FoundationDB deterministic simulation (no unordered hash iteration into outputs) + oxlint 1.97.0 native typescript/require-array-sort-compare and guard-for-in.",
+      "bugClassPrevented": "Lexicographic number sorting bugs ([10, 2].sort() -> [10, 2]), prototype-chain leaks in for..in, and non-deterministic HMAC signatures/cache keys/snapshots caused by arbitrary key insertion order.",
+      "enforcementLayer": "oxlint",
+      "exactConfigOrRule": "oxlint.json: 'typescript/require-array-sort-compare':['error',{'ignoreStringArrays':false}], 'guard-for-in':'error', 'no-eval':'error', 'typescript/no-implied-eval':'error'; pair with ast-grep ban on raw JSON.stringify() inside crypto hash/HMAC/cache-key calls (require canonicalJson()).",
+      "falsePositiveRisk": "zero",
+      "priority": "P0_DROP_IN_NOW"
+    },
+    {
+      "id": "tiger-jpl-function-and-file-budget",
+      "sourceOrg": "TigerBeetle (TigerStyle), NASA JPL (Rule 4) & poteto-noodle",
+      "sourceEvidence": "docs/TIGER_STYLE.md (hard 70-line function limit) + NASA JPL Power of 10 Rule 4 (~60-line function cap) + poteto-noodle/scripts/lint-arch.sh:55-95 (prod file >500 WARN / >1000 ERROR; test file >1200 WARN / >2000 ERROR).",
+      "bugClassPrevented": "Unreadable god functions and 2,000-line mega-files that overflow agent working memory, entangle pure logic with I/O, and cause merge-conflict storms across parallel agents.",
+      "enforcementLayer": "oxlint",
+      "exactConfigOrRule": "oxlint.json: 'max-lines-per-function':['error',{'max':70,'skipBlankLines':true,'skipComments':true}], 'max-depth':['error',4], 'max-lines':['error',{'max':500,'skipBlankLines':true,'skipComments':true}] (overrides: tests allow max 1200 lines/file and off on max-lines-per-function for describe blocks).",
+      "falsePositiveRisk": "low",
+      "priority": "P0_DROP_IN_NOW"
+    },
+    {
+      "id": "google-tricorder-10pct-fp-killswitch",
+      "sourceOrg": "Google (Tricorder, CACM 2018)",
+      "sourceEvidence": "Sadowski et al. 'Lessons from Building Static Analysis Tools at Google' (CACM 2018) & Software Engineering at Google: any analyzer exceeding 10% 'Not useful' / effective false-positive rate is auto-disabled; every rule must ship a machine-applicable Fix.",
+      "bugClassPrevented": "Noisy linter fatigue that trains agents and humans to suppress or ignore warnings, eroding trust in the entire verification gate stack.",
+      "enforcementLayer": "gate",
+      "exactConfigOrRule": "rules.json meta-gate + rules-metrics.json: (1) fail CI if any ast-grep or custom gate rule lacks a non-empty 'Fix:' line or autofix template; (2) auto-quarantine any rule whose dismissed_fp / fired > 0.10 over >= 10 findings until tightened or deleted.",
+      "falsePositiveRisk": "zero",
+      "priority": "P0_DROP_IN_NOW"
+    },
+    {
+      "id": "stripe-minions-two-round-ci-cap",
+      "sourceOrg": "Stripe (Minions Autonomous Agents, 2026)",
+      "sourceEvidence": "Stripe Engineering 'Minions: Stripe's one-shot, end-to-end coding agents' — hard cap of at most 2 CI rounds per autonomous PR (initial push + 1 repair push) because LLM fix rates show sharp diminishing returns after round 2.",
+      "bugClassPrevented": "Runaway autonomous agent CI loops burning compute, tokens, and merge-queue slots on flawed approaches or environmental flakes.",
+      "enforcementLayer": "gate",
+      "exactConfigOrRule": "Harness / GitHub Actions controller tracks autonomous fix attempts per PR head lineage; MAX_AGENT_CI_ROUNDS=2 — round 3 halts autonomous retries and posts an escalation summary with failing receipt paths.",
+      "falsePositiveRisk": "zero",
+      "priority": "P0_DROP_IN_NOW"
+    },
+    {
+      "id": "noodle-fixture-hash-immutability",
+      "sourceOrg": "poteto-noodle (Lauren Tan / pstack-upstream)",
+      "sourceEvidence": "upstream:poteto-noodle/fixtures_immutability_test.go:15-34 (TestFixtureSuitesDoNotMutateFixtureFiles hashes all testdata/** SHA-256 before and after suite execution).",
+      "bugClassPrevented": "Tests that silently overwrite or mutate golden fixtures, ITF traces, or planted-bug fixtures during execution, turning real regressions into green runs.",
+      "enforcementLayer": "gate",
+      "exactConfigOrRule": "Add siso-fixture-immutability.test.ts: compute sorted SHA-256 manifest of all **/fixtures/** and **/testdata/** files before and after running test suites; fail non-zero on any add/delete/modify diff.",
+      "falsePositiveRisk": "zero",
+      "priority": "P0_DROP_IN_NOW"
+    },
+    {
+      "id": "cloudflare-bounded-body-cors-and-sigterm",
+      "sourceOrg": "Cloudflare (Workers / workerd) & Stripe",
+      "sourceEvidence": "Cloudflare Workers runtime docs ('A stalled HTTP response was canceled to prevent deadlock' -> consume or res.body.cancel(); webhook maxBodyBytes -> 413; fail-closed CORS/headers on 2xx/4xx/5xx) + graceful SIGTERM drain.",
+      "bugClassPrevented": "OOM crashes from unbounded HTTP request bodies, connection-pool deadlocks from leaked Response streams, credentialed wildcard CORS exfiltration, and dropped in-flight writes during deploy restarts.",
+      "enforcementLayer": "runtime",
+      "exactConfigOrRule": "Enforce via shared HTTP boundary wrapper + smoke gate: (1) readBoundedBody(req, maxBodyBytes) returning 413; (2) explicit res.body?.cancel() on discarded fetch responses; (3) ban Access-Control-Allow-Origin:'*' with credentials and assert nosniff/CSP/CORS headers on 200+401+500; (4) SIGTERM drain test completing in-flight requests within shutdownGraceMs.",
+      "falsePositiveRisk": "low",
+      "priority": "P0_DROP_IN_NOW"
+    },
+    {
+      "id": "anthropic-openai-guardrail-config-lock",
+      "sourceOrg": "Anthropic & OpenAI (Codex Harness Engineering)",
+      "sourceEvidence": "OpenAI Codex / Claude Code harness engineering practice: pre-tool hooks and CI path guards prevent coding agents from editing linter/compiler/CI configs to pass failing checks instead of fixing application code.",
+      "bugClassPrevented": "Reward hacking where an autonomous agent weakens tsconfig.json, oxlint.json, ast-grep/rules/*, or rules.json to turn a legitimate failure green.",
+      "enforcementLayer": "gate",
+      "exactConfigOrRule": "PreToolUse Write|Edit hook + CI diff check: block edits to tsconfig.json, **/oxlint.json, **/ast-grep/rules/**, rules.json, and .github/workflows/** unless the PR/task carries an explicit GUARDRAIL_CHANGE approval label or scope token.",
+      "falsePositiveRisk": "zero",
+      "priority": "P0_DROP_IN_NOW"
+    },
+    {
+      "id": "tiger-split-compound-assertions",
+      "sourceOrg": "TigerBeetle (TigerStyle)",
+      "sourceEvidence": "docs/TIGER_STYLE.md ('Split compound assertions: prefer assert(a); assert(b); over assert(a and b)... simpler to read and provides more precise information if the condition fails'; paired positive/negative-space boundary assertions).",
+      "bugClassPrevented": "Ambiguous assertion crash logs where a compound invariant fails without identifying which conjunct broke, slowing debugging and DST seed triage.",
+      "enforcementLayer": "ast-grep",
+      "exactConfigOrRule": "ast-grep rule matching assert($A && $B) / invariant($A && $B) / ok($A && $B) with autofix splitting into two atomic statements `assert($A);\\nassert($B);` (and pairing min/max negative-space boundary checks on critical reducers).",
+      "falsePositiveRisk": "zero",
+      "priority": "P1_NEXT"
+    },
+    {
+      "id": "tiger-big-endian-unit-suffixes",
+      "sourceOrg": "TigerBeetle (TigerStyle) & NASA (Mars Climate Orbiter)",
+      "sourceEvidence": "docs/TIGER_STYLE.md ('Add units or qualifiers to variable names, and put them last, sorted by descending significance: latency_ms_max rather than max_latency_ms').",
+      "bugClassPrevented": "Unit-mismatch outages (seconds passed as milliseconds, bytes confused with kilobytes) and scrambled identifier alignment in config schemas and telemetry.",
+      "enforcementLayer": "gate",
+      "exactConfigOrRule": "Contract schema AST gate on packages/contract/** and config types: numeric properties matching /(timeout|delay|ttl|interval|latency|duration|size|body|limit|quota|window)/i must carry an explicit unit suffix in big-endian order (e.g., timeoutMsMax, bodyBytesMax, retryCountMax).",
+      "falsePositiveRisk": "low",
+      "priority": "P1_NEXT"
+    },
+    {
+      "id": "meta-google-package-private-exports-wall",
+      "sourceOrg": "Meta (Hack / HHAST) & Google (Error Prone EffectivelyPrivate)",
+      "sourceEvidence": "Google Error Prone EffectivelyPrivate + Meta Hack module visibility + Node.js package.json subpath exports encapsulation.",
+      "bugClassPrevented": "Agents bypassing package public contracts via deep relative imports (../../other-pkg/src/internal.ts) even when layer direction is legal, creating brittle coupling.",
+      "enforcementLayer": "gate",
+      "exactConfigOrRule": "Gate check requiring every workspace packages/*/package.json to declare explicit 'exports' (no './*' wildcard) + oxlint/import rule banning cross-package relative traversal matching '^\\.\\./\\.\\./.*/src/'.",
+      "falsePositiveRisk": "zero",
+      "priority": "P1_NEXT"
+    },
+    {
+      "id": "oxide-statever-downgrade-and-no-ambient-singletons",
+      "sourceOrg": "Oxide Computer (Omicron RFD 289 / 400), FoundationDB & poteto-noodle",
+      "sourceEvidence": "Oxide RFD 289 (safe upgrade/downgrade state versioning) + SQLite PRAGMA user_version / Postgres schema-version boot lock + FoundationDB 'no ambient' DI + poteto-noodle/scripts/lint-arch.sh:120-158 (observed-state boundary error phrasing).",
+      "bugClassPrevented": "Silent data corruption when rolling back a binary onto a newer DB/state schema, untestable global mutable service singletons leaking across parallel tests, and vague boundary error messages ('must/required').",
+      "enforcementLayer": "runtime",
+      "exactConfigOrRule": "(1) Boot guard assertCompatibleStateVersion(persistedVer, BINARY_MAX_STATE_VER) refusing startup when persistedVer > max (with planted-bug test); (2) pass DB/HTTP/logger via explicit AppContext instead of mutable module-level `let pool`/`let client`; (3) gate on boundary error constructors requiring observed-state phrasing ('missing'/'invalid'/'exceeded', not 'must'/'expected').",
+      "falsePositiveRisk": "low",
+      "priority": "P1_NEXT"
+    }
+  ]
+}

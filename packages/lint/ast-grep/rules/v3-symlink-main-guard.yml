@@ -1,0 +1,24 @@
+id: v3-symlink-main-guard
+language: typescript
+severity: error
+message: "Main-module guard compares import.meta to process.argv[1] without realpathSync; a symlinked entrypoint never runs."
+note: "Fix: import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href (releases are often symlinked: current -> releases/<sha>)."
+rule:
+  kind: binary_expression
+  all:
+    - has:
+        field: operator
+        regex: "^(===|==)$"
+    - has:
+        stopBy: end
+        kind: member_expression
+        regex: "^import\\.meta\\.(url|filename)$"
+    - has:
+        stopBy: end
+        kind: subscript_expression
+        regex: "^process\\.argv\\[1\\]$"
+    - not:
+        has:
+          stopBy: end
+          kind: call_expression
+          regex: "^(fs\\.|fsp\\.|nodeFs\\.)?realpath(Sync)?\\("

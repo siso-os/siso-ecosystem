@@ -1,0 +1,84 @@
+{
+  "contract": 1,
+  "kind": "industry",
+  "id": "clinic-ops",
+  "version": "1.0.0",
+  "name": "Clinic Ops",
+  "industry": "outpatient-care",
+  "currency": "EUR",
+  "capabilities": {
+    "clinic-ops.read": "See the day list, appointments and patient cards",
+    "clinic-ops.write": "Book, move and check in appointments",
+    "clinic-ops.bill": "Raise and settle appointment fees",
+    "clinic-ops.approve": "Approve write-offs and refunds"
+  },
+  "roles": {
+    "CLINIC_OPS_CLINICIAN": { "name": "Clinician", "about": "Sees patients", "grants": ["clinic-ops.*", "people.read"] },
+    "CLINIC_OPS_RECEPTION": { "name": "Reception", "about": "Runs the front desk", "grants": ["clinic-ops.read", "clinic-ops.write", "clinic-ops.bill"] },
+    "CLINIC_OPS_PATIENT": { "name": "Patient", "about": "Books online", "grants": ["clinic-ops.read"] },
+    "CLINIC_OPS_AGENT": { "name": "Recall agent", "about": "Event-driven helper", "grants": ["clinic-ops.read", "chat.write"] }
+  },
+  "tiers": { "CLINIC_OPS_CLINICIAN": "clinician", "CLINIC_OPS_RECEPTION": "reception", "CLINIC_OPS_PATIENT": "patient", "CLINIC_OPS_AGENT": "reception" },
+  "objects": {
+    "appointment": {
+      "name": "Appointment",
+      "plural": "Appointments",
+      "title": "slot",
+      "subtitle": "fee_minor",
+      "fields": {
+        "slot": { "label": "Slot", "type": "text" },
+        "fee_minor": { "label": "Fee", "type": "currency" },
+        "booked_at": { "label": "Booked", "type": "date" }
+      },
+      "stages": [
+        { "id": "booked", "name": "Booked", "tone": "info" },
+        { "id": "arrived", "name": "Arrived", "tone": "live" },
+        { "id": "seen", "name": "Seen", "tone": "ok" },
+        { "id": "no_show", "name": "No show", "tone": "warn" },
+        { "id": "cancelled", "name": "Cancelled", "tone": "bad" }
+      ]
+    },
+    "patient": {
+      "name": "Patient",
+      "plural": "Patients",
+      "title": "display_name",
+      "fields": {
+        "display_name": { "label": "Name", "type": "text" },
+        "balance_minor": { "label": "Balance", "type": "currency" }
+      }
+    }
+  },
+  "pages": [
+    { "id": "day", "name": "Day list", "title": "Today by status", "view": "board", "object": "appointment", "columns": ["slot", "fee_minor"] },
+    { "id": "patients", "name": "Patients", "title": "Patient cards", "view": "list", "object": "patient", "capability": "clinic-ops.read" },
+    { "id": "team", "name": "Team", "title": "Roles and agents", "view": "team" }
+  ],
+  "agents": [
+    {
+      "id": "no-show-recall", "name": "No-show recall", "about": "Offers a new slot after a missed appointment",
+      "role": "CLINIC_OPS_AGENT", "capabilities": ["clinic-ops.read", "chat.write"], "on": "stage:appointment.no_show"
+    },
+    {
+      "id": "booking-intake", "name": "Booking intake", "about": "Checks a new booking for missing details",
+      "role": "CLINIC_OPS_AGENT", "capabilities": ["clinic-ops.read"], "on": "event:appointment.created"
+    }
+  ],
+  "economics": {
+    "baseline": { "cccDays": 48, "grossMarginBps": 3100 },
+    "target": { "cccDays": 12, "grossMarginBps": 3800 },
+    "wedge": "Fees are captured at booking and settled on check-in, so receivables stop waiting on monthly batch billing.",
+    "scale": [
+      { "attribute": "staff-on-demand", "hook": "Locum clinicians booked into open slots from a shared pool" },
+      { "attribute": "algorithms", "hook": "No-show risk scored from booking history to drive recall offers" },
+      { "attribute": "leveraged-assets", "hook": "Rooms rented by the session from a shared practice building" },
+      { "attribute": "engagement", "hook": "Patients rebook from the recall message in a single step" }
+    ],
+    "ideas": [
+      { "attribute": "interfaces", "hook": "Typed booking API and day list generated from the EDG graph" },
+      { "attribute": "dashboards", "hook": "Live utilisation, no-show rate and debtor days per clinic" },
+      { "attribute": "experimentation", "hook": "Deposit level tests on a fixed share of new bookings" },
+      { "attribute": "autonomy", "hook": "Reception settles fees; approvals only for write-offs above a limit" },
+      { "attribute": "social-technologies", "hook": "Shared case threads between reception and clinicians" }
+    ]
+  }
+}

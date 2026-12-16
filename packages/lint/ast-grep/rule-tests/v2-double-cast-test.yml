@@ -1,0 +1,5 @@
+id: v2-double-cast
+valid:
+  - "const n = raw as number;"
+invalid:
+  - "const c = raw as unknown as Config;"

@@ -1,0 +1,68 @@
+{
+  "$about": "The gates engine checking this repo. Planted-bug fixtures are excluded from the self-run; poteto-audit's teeth run each gate on them directly.",
+  "exclude": [
+    "node_modules/**",
+    ".out/**",
+    "scratch/**",
+    "**/fixtures/**"
+  ],
+  "layout": {
+    "slices": [
+      "packages/*",
+      "bin",
+      "test",
+      "test/*",
+      "evals",
+      "test-support",
+      "specs",
+      "specs/*",
+      ".agents/*"
+    ],
+    "processRoots": [],
+    "sharedRoots": [
+      "packages/*"
+    ]
+  },
+  "docLinks": {
+    "tracked": false,
+    "skip": []
+  },
+  "claims": {
+    "file": "corpus/RETIRED-CLAIMS.json",
+    "skip": [
+      "corpus/**"
+    ]
+  },
+  "audit": {
+    "doctrineFiles": [
+      "rules.json"
+    ],
+    "factoryGlobs": [
+      "bin/**",
+      "**/bin/**",
+      "test/**",
+      "test-support/**",
+      "evals/**",
+      "specs/**",
+      ".agents/**",
+      ".github/**"
+    ],
+    "productGlobs": [
+      "packages/**"
+    ]
+  },
+  "roles": {
+    "$why": "Postgres roles in the grants checker and ARIA roles in the UI lock are the subject of those tools, not app authorization.",
+    "allow": [
+      "packages/contract/capability.ts",
+      "packages/contract/parse.ts",
+      "packages/scan/extract.ts",
+      "packages/db/grants-matrix-check.ts",
+      "packages/db/grants-matrix-check.test.ts",
+    "packages/db/grants-matrix.fixture.ts",
+      "packages/ui-verify/ui-structure-lock.ts",
+      "packages/ui-verify/siso-ui.ts",
+      "packages/ui-verify/ui-structure-lock.test.ts"
+    ]
+  }
+}

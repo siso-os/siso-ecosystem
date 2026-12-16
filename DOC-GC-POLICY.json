@@ -1,0 +1,127 @@
+{
+  "schema": "siso.doc-gc.v2",
+  "written": "2026-12-09",
+  "reviewBy": "2027-03-09",
+  "why": {
+    "measured": [
+      "Workspace notes: 52k files, 3.2 GB, 310k markdown lines, 1,156 files touched in 7 days (council verdict).",
+      "Repo: 667 markdown files (4.6 MB); 39 AGENTS.md = 135 KB, largest 51 KB (council verdict).",
+      "9 Dec: nine plan documents (280 KB) written in one morning; GQ-009 extraction needs ~400M tokens vs a 150M budget."
+    ],
+    "principle": "A document is a queue item, not an asset. It lives until its content moves into something a machine reads, then it is retired. Knowledge that stays only in prose is lost knowledge with storage costs."
+  },
+  "scope": {
+    "inboxGlobs": [
+      "inbox/**/*.md",
+      "notes/**/*.md",
+      "research/**/*.md",
+      "master-plan/**/*.md",
+      "_data/scratch/**/*.md"
+    ],
+    "permanentAllowlist": [
+      {
+        "glob": "README.md",
+        "maxLines": 150
+      },
+      {
+        "glob": "AGENTS.md",
+        "maxLines": 100,
+        "note": "map, not manual (OpenAI ~100-line AGENTS.md; the upstream author /no-prose)"
+      },
+      {
+        "glob": "**/AGENTS.md",
+        "maxLines": 60
+      },
+      {
+        "glob": "docs/adr/*.md",
+        "maxLines": 120,
+        "note": "living ADRs only; a retired ADR moves to the archive"
+      },
+      {
+        "glob": "docs/sop/*.md",
+        "maxLines": 200
+      },
+      {
+        "glob": "CHANGELOG.md",
+        "maxLines": null,
+        "note": "generated"
+      }
+    ]
+  },
+  "lifecycle": {
+    "inboxTtlDays": 14,
+    "requiredFrontmatter": {
+      "created": "YYYY-MM-DD",
+      "owner": "lane or agent id (role, not a person's name)",
+      "status": "one of: open | distilled | retired",
+      "distill_to": "list of target refs, required when status = distilled"
+    },
+    "states": [
+      {
+        "state": "open",
+        "maxAgeDays": 14,
+        "onExpire": "CI fails the PR that touches the folder, and the nightly job opens one GC task listing the file"
+      },
+      {
+        "state": "distilled",
+        "requires": "every distill_to ref resolves (file exists, id present) AND the commit that added it names this doc's path",
+        "then": "retire within 1 day"
+      },
+      {
+        "state": "retired",
+        "action": "git rm (history is the archive) for tracked files; for untracked workspace notes, move to `_data/archive/YYYY-MM-DD-<slug>/` per the machine rule; never a hard delete without a distillation receipt or an explicit `no_value: <reason>` line"
+      }
+    ]
+  },
+  "distillationTargets": [
+    {
+      "id": "code-gate",
+      "ref": "path to a lint, test or ratchet + its planted-bug test",
+      "admit": "ONLY if breaking the rule is expensive to undo (one-way door). A reversible mistake goes to ASSUMPTIONS or is dropped. Each new gate names a gate it retires or fits the factory budget ratchet."
+    },
+    {
+      "id": "assumptions",
+      "ref": "ASSUMPTIONS.json#<id>",
+      "admit": "a belief that drives a decision; needs claim, physicalFloor, currentMeasured, falsifierCmd, status, reviewBy <= 90 days"
+    },
+    {
+      "id": "sources",
+      "ref": "corpus/SOURCES.json#<id>",
+      "admit": "a primary source with grade, locator (path:line or URL#timestamp) and the exact quote; never a summary of a summary"
+    },
+    {
+      "id": "radar",
+      "ref": "radar/candidates.json#<id>",
+      "admit": "a tool or technique not yet adopted; needs a falsifier and the benchmark that would promote it (3/3 measured runs)"
+    }
+  ],
+  "ci": {
+    "command": "node bin/siso-doc-gc.ts",
+    "exitCodes": {
+      "0": "every inbox doc is open and younger than the TTL, or distilled with resolvable refs; every permanent doc is under its line cap",
+      "1": "an orphaned (no frontmatter, or not in the allowlist), expired, unresolvable-distillation or over-cap doc",
+      "2": "cannot read git dates or the target files (never reported as 0)"
+    },
+    "checks": [
+      "orphan: a markdown file in scope with no frontmatter and not in permanentAllowlist",
+      "expired: status=open and created older than 14 days",
+      "fake-distill: status=distilled but a distill_to ref does not resolve, or the target commit does not name the doc",
+      "over-cap: a permanent doc over maxLines",
+      "ungraded-number: a plan or research doc states a number with a unit or an 'x' multiplier without a grade tag (MEASURED|PRIMARY|DERIVED|UNVERIFIED) on the same line or in its table row (bin/siso-unsourced-numbers.ts)",
+      "growth: total markdown bytes in scope grew >10% over 30 days (warn at 5%)"
+    ],
+    "ratchet": "Today's violations are written to doc-gc.baseline.json; the list only shrinks (same pattern as import-walls). Never a blanket ignore.",
+    "plantedBugTest": "fixtures: one expired doc, one fake distill, one ungraded '100x' line, one over-cap AGENTS.md; the check must exit 1 on each and 0 on the clean fixture.",
+    "ungradedNumberTool": "bin/siso-unsourced-numbers.ts --check --retired corpus/RETIRED-CLAIMS.json"
+  },
+  "nightly": {
+    "job": "Compile the list of expiring docs (<=3 days left) into one task for the owning lane; the agent distills or retires each; nothing is summarized into a new markdown file (that would be the failure this policy exists to stop).",
+    "budget": "<=1 agent session/day per repo; distillation of a single doc <=20 min or it is retired with no_value."
+  },
+  "bootstrap": {
+    "step1": "Run --write-baseline on each repo and the workspace notes; record bytes and file counts as MEASURED in ASSUMPTIONS (new row).",
+    "step2": "Bulk-retire everything older than 30 days with no inbound link from a permanent doc to `_data/archive/2026-12-<slug>/`, listing paths in one receipt JSON.",
+    "step3": "Turn the check on for new files only; let the baseline shrink."
+  },
+  "generatedDocs": "Docs generated from code (the labs page, route tables, MODEL.json) are built on demand into .out/docs or a CI artifact and are never committed, so they have no TTL and no --check diff; docs/receipts/<id>.json (one file per feature) is the only committed generated record."
+}

@@ -1,0 +1,5 @@
+id: v2-json-parse-cast
+valid:
+  - "const v = JSON.parse(raw) as unknown;"
+invalid:
+  - "const cfg = JSON.parse(raw) as Cfg;"

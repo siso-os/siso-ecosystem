@@ -1,0 +1,30 @@
+{
+  "schema": "siso.feature-receipt/2",
+  "feature": "contract.feature-proven-derived",
+  "verifier": "node --test packages/contract/feature-map.test.ts",
+  "runs": [
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 7
+    },
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 7
+    }
+  ],
+  "inputs": {
+    "files": 41,
+    "sha256": "a48dbc3479d0fe863cb5f8174262e2a08fa6f7785cf01b8185cf5fc6c7da6cbb"
+  },
+  "planted": {
+    "mutants": [
+      "M-C05"
+    ],
+    "killed": [
+      "M-C05"
+    ]
+  },
+  "ms": 5940
+}

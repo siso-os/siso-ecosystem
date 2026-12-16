@@ -1,0 +1,133 @@
+{
+  "schema": "siso.infra-credits-and-tiers/1",
+  "updatedAt": "2026-12-10",
+  "epistemicNote": "Subscription perks & startup credit programs verified from public 2026 vendor program docs ([PRIMARY]); open-weight token yields [DERIVED] from live OpenRouter 2026-12-10 catalog (qwen/qwen4-35b-a3b = $0.024 in / $0.144 out per 1M, ~$0.048/1M blended at 4:1 input:output). Always re-verify program eligibility before submitting applications.",
+  "complianceWall": {
+    "multiAccountFarming": "FORBIDDEN — Never create duplicate/Sybil accounts per employee to evade free-tier caps. Vendors fingerprint cards, devices, IPs, and repos; bans and credit clawbacks destroy production Business OSes (-1000x ROI).",
+    "legitimateMultipliers": [
+      "1 real identity per real employee for flat-seat coding subscriptions (5x-20x API face-value arbitrage, 100% ToS compliant).",
+      "1 real incorporated legal entity per client company for official Startup Credit Programs + Always-Free baselines (Client Sovereign Infra Onboarding: client creates and owns their own accounts, grants SISO least-privilege deploy access).",
+      "Official Agency Partner Programs (Cloudflare, GCP, AWS, Stripe, Anthropic) for sanctioned client referral credits."
+    ]
+  },
+  "subscriptionArbitrage2026": [
+    {
+      "plan": "Claude Max",
+      "monthlyUsd": 100,
+      "includedApiOrCloudCreditsUsd": 100,
+      "effectiveNetCostAfterCreditsUsd": 0,
+      "highlights": "5x Claude Pro usage (Opus 5.5, Sonnet 5.5, Fable up to 50% weekly) + $100/mo Claude Platform API credits."
+    },
+    {
+      "plan": "Claude Ultra",
+      "monthlyUsd": 200,
+      "includedApiOrCloudCreditsUsd": 200,
+      "effectiveNetCostAfterCreditsUsd": 0,
+      "highlights": "10x Pro weekly usage, NO 5-hour rolling lockout for verified accounts + $200/mo Claude Platform API credits."
+    },
+    {
+      "plan": "ChatGPT Pro 100",
+      "monthlyUsd": 100,
+      "includedApiOrCloudCreditsUsd": 100,
+      "effectiveNetCostAfterCreditsUsd": 0,
+      "highlights": "Weekly Codex / GPT flagship pool with no 5-hour cap + $100/mo claimable OpenAI API credits."
+    },
+    {
+      "plan": "ChatGPT Pro 200",
+      "monthlyUsd": 200,
+      "includedApiOrCloudCreditsUsd": 200,
+      "effectiveNetCostAfterCreditsUsd": 0,
+      "highlights": "Expanded weekly Codex & deep research pool, no 5-hour cap + $200/mo claimable OpenAI API credits."
+    },
+    {
+      "plan": "Google AI Ultra (Entry)",
+      "monthlyUsd": 99.99,
+      "includedApiOrCloudCreditsUsd": 40,
+      "effectiveNetCostAfterCreditsUsd": 59.99,
+      "highlights": "5x Gemini 4 Carbon/Neon limits + Colab Compute Units + ~20 TB storage + ~$40/mo Google Cloud credits (~285 hrs/mo of 32 GB GCP Spot)."
+    },
+    {
+      "plan": "Google AI Ultra 20x",
+      "monthlyUsd": 199.99,
+      "includedApiOrCloudCreditsUsd": 100,
+      "effectiveNetCostAfterCreditsUsd": 99.99,
+      "highlights": "20x Gemini Pro limits + expanded Colab CUs & storage + $100/mo Google Cloud credits (~714 hrs/mo of 32 GB GCP Spot = 24/7 cloud box!)."
+    }
+  ],
+  "monthlySpendLadders": [
+    {
+      "monthlyUsd": 200,
+      "mix": "Claude Max ($100) + Google AI Ultra Entry ($100 — includes Gemini 4 Neon + Antigravity + Colab CUs + $40 GCP)",
+      "directCreditsBackUsd": 140,
+      "tokenAndComputeYield": "$100 Claude API + 5x Claude Code + 5x Gemini 4 Neon/Antigravity + Colab CUs + $40 GCP (~285h 32 GB Spot) + 20 TB storage."
+    },
+    {
+      "monthlyUsd": 300,
+      "mix": "Claude Ultra ($200) + Google AI Ultra Entry ($100 — Gemini 4 Neon + Antigravity + $40 GCP) [Default Studio/Client Pod]",
+      "directCreditsBackUsd": 240,
+      "tokenAndComputeYield": "Zero-5h-cap Claude Ultra + $200 Claude API + Gemini 4 Neon/Antigravity + Colab CUs + $40 GCP (~285h 32 GB Spot); skip redundant ChatGPT spend."
+    },
+    {
+      "monthlyUsd": 400,
+      "mix": "Claude Ultra ($200) + Google AI Ultra Entry ($100) + $50 Qwen4-35B-A3B API + $50 Hetzner 16GB/CF Paid/Spot",
+      "directCreditsBackUsd": 240,
+      "tokenAndComputeYield": "No-5h-cap Claude Ultra + $200 Claude API + Gemini 4 Neon/Antigravity + ~1.04 BILLION bulk Qwen4 tokens/mo + sovereign 24/7 prod VPS."
+    },
+    {
+      "monthlyUsd": 500,
+      "mix": "Claude Ultra ($200) + Google AI Ultra 20x ($200 — $100 GCP = 24/7 32GB Spot!) + $50 Qwen4-35B-A3B + $50 Sovereign VPS/CF",
+      "directCreditsBackUsd": 300,
+      "tokenAndComputeYield": "$300/mo direct API & GCP credits back + 20x Gemini 4 Neon/Antigravity + no-5h-cap Claude Ultra + ~1.04 BILLION bulk open-weight tokens + 24/7 sovereign production infra."
+    }
+  ],
+  "officialStartupCreditsPerRealLegalEntity": [
+    {
+      "program": "Cloudflare for Startups",
+      "bootstrappedUsd": 10000,
+      "vcBackedMaxUsd": 350000,
+      "covers": "Workers, Pages, Durable Objects, D1, Queues, Vectorize, R2 (R2 capped at $10k) + DDoS/WAF/CDN.",
+      "eligibility": "Real software/SaaS company <10y old, live website, business domain email; $10k tier needs zero VC funding."
+    },
+    {
+      "program": "Google for Startups Cloud",
+      "bootstrappedUsd": 2000,
+      "vcBackedMaxUsd": 350000,
+      "covers": "GCP Spot/Compute Engine, Vertex AI, Gemini API / AI Studio, Colab Enterprise.",
+      "eligibility": "$2k Start tier open to self-funded/bootstrapped builders; $200k Scale / $350k Scale AI requires verifiable VC backing."
+    },
+    {
+      "program": "Microsoft for Startups Founders Hub",
+      "bootstrappedUsd": 1000,
+      "vcBackedMaxUsd": 150000,
+      "covers": "Azure cloud, Azure OpenAI Service, GitHub Enterprise, M365; unlocks progressively ($1k-$5k -> $25k -> $150k) via real workload milestones.",
+      "eligibility": "Verified legal business entity; milestone progression requires real multi-service Azure usage over 60 days."
+    },
+    {
+      "program": "AWS Activate",
+      "bootstrappedUsd": 1000,
+      "vcBackedMaxUsd": 100000,
+      "covers": "AWS compute, RDS, S3, Amazon Bedrock (Claude models), plus ~$350 support credits ($5k via select banking partners; up to $200k-$300k AI track).",
+      "eligibility": "$1k Founders tier for bootstrapped startups with domain/site; $25k-$100k Portfolio requires Activate Provider Org ID."
+    },
+    {
+      "program": "Anthropic Claude for Startups",
+      "bootstrappedUsd": 2500,
+      "vcBackedMaxUsd": 100000,
+      "covers": "$1,000 first-party Claude Console API credits (6 mo) + 1 free year Claude Team up to 5 seats (~$1,500 value) + partner perks.",
+      "eligibility": "AI-native product companies; up to $100k additional API credits via partner VCs (Console API only, not AWS/GCP)."
+    },
+    {
+      "program": "NVIDIA Inception",
+      "bootstrappedUsd": 0,
+      "vcBackedMaxUsd": 100000,
+      "covers": "0% equity free membership; unlocks partner GPU cloud offers (Nebius/DGX/AWS Activate path up to $100k), hardware rebates, DLI training.",
+      "eligibility": "Incorporated company <10y with live website and genuine AI product (excludes pure IT consulting & crypto)."
+    }
+  ],
+  "entityScalingMath": {
+    "oneRealCompanyBootstrappedUsd": "16500-21000",
+    "tenRealClientsSovereignOnboardingUsd": "165000-210000",
+    "twentyRealClientsSovereignOnboardingUsd": "330000-420000",
+    "note": "Startup credits attach strictly per real, independent legal entity (NOT per employee). Client Sovereign Infra Onboarding lets every real client claim their own legitimate credits and own 100% of their infra with zero ToS risk."
+  }
+}

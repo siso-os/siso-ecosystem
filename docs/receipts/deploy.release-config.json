@@ -1,0 +1,34 @@
+{
+  "schema": "siso.feature-receipt/2",
+  "feature": "deploy.release-config",
+  "verifier": "node --test packages/deploy/release-gate.test.ts",
+  "runs": [
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 13
+    },
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 13
+    }
+  ],
+  "inputs": {
+    "files": 56,
+    "sha256": "39dd228a497dd4d9a374f9185bd5793878472d42ad0d8520db6363f89c7cf3b9"
+  },
+  "planted": {
+    "mutants": [
+      "M-V09",
+      "M-V10",
+      "M-V11"
+    ],
+    "killed": [
+      "M-V09",
+      "M-V10",
+      "M-V11"
+    ]
+  },
+  "ms": 29462
+}

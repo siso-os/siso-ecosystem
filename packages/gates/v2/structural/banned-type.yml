@@ -1,0 +1,12 @@
+id: gates-banned-type
+language: typescript
+severity: error
+message: Name the callable or object shape.
+rule:
+  any:
+    - all:
+        - any: [{ kind: type_identifier }, { kind: predefined_type }]
+        - regex: "^(Function|Object|object)$"
+    - all:
+        - kind: object_type
+        - regex: "^\\{\\s*\\}$"

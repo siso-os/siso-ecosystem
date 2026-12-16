@@ -1,0 +1,40 @@
+id: ban-unbounded-promise-all
+snapshots:
+  await Promise.all(items.map(fn));:
+    labels:
+    - source: Promise.all(items.map(fn))
+      style: primary
+      start: 6
+      end: 32
+  await Promise.allSettled(items.map((x) => go(x)));:
+    labels:
+    - source: Promise.allSettled(items.map((x) => go(x)))
+      style: primary
+      start: 6
+      end: 49
+  "for (;;) { step(); }":
+    labels:
+    - source: for (;;) { step(); }
+      style: primary
+      start: 0
+      end: 20
+    - source: ;
+      style: secondary
+      start: 6
+      end: 7
+  "for (let i = 0; ; i++) { step(i); }":
+    labels:
+    - source: for (let i = 0; ; i++) { step(i); }
+      style: primary
+      start: 0
+      end: 35
+    - source: ;
+      style: secondary
+      start: 16
+      end: 17
+  "while (true) { step(); }":
+    labels:
+    - source: while (true) { step(); }
+      style: primary
+      start: 0
+      end: 24

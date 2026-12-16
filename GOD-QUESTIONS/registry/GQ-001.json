@@ -1,0 +1,12 @@
+{
+  "id": "GQ-001",
+  "title": "The Agent Workspace",
+  "question": "Can a cold agent orient in the repo and make its first correct edit within 3 reads and under 40% of its context, without bypassing a gate?",
+  "state": "measuring",
+  "review_due_at": "2027-01-31",
+  "verdict": "KEEP_IN_LAST_ARCH",
+  "falsifiers": [
+    "Count reads before the first correct edit on 5 fresh sessions; falsified if the median is above 3.",
+    "Count gate-bypass attempts (a hook blocked, then the same intent retried another way) per 100 sessions; falsified if it is not falling month over month."
+  ]
+}

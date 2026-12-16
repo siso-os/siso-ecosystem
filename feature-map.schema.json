@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://siso.dev/schemas/feature-map.schema.json",
+  "title": "SISO feature map v2 (the one truth schema)",
+  "description": "Replaces three incompatible shapes: LA's features[] with proven/evidence, kit-cli's features{id:{owner,paths}}, and siso-truth-score's flows[] with provenAt/generatedAt. `proven` is never written by hand: a feature is proven iff docs/receipts/<id>.json exists, every verifier run passed a clean node:test summary, every planted mutant was killed on an assertion, and receipt.inputs.sha256 equals the current hash of the feature's paths (a tree fact is fresh by hash, never by date). INVARIANTS.json rows use $defs/invariant; receipts use $defs/receipt. Parsed by packages/contract/feature-map.ts.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "features"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "version": { "const": 2 },
+    "features": { "type": "array", "items": { "$ref": "#/$defs/feature" } }
+  },
+  "$defs": {
+    "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)+$" },
+    "harm": { "enum": [1, 2, 3], "description": "Router weight factor: 3 = money or a live show, 1 = cosmetic." },
+    "feature": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "module", "kind", "title", "harm", "paths", "verifier", "planted"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "module": { "type": "string", "minLength": 1 },
+        "kind": { "enum": ["route", "flow", "invariant"] },
+        "title": { "type": "string", "minLength": 1 },
+        "owner": { "type": "string", "minLength": 1 },
+        "harm": { "$ref": "#/$defs/harm" },
+        "paths": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 }, "description": "Repo-relative files or globs whose bytes key the receipt (inputs.sha256)." },
+        "verifier": { "type": "string", "minLength": 1, "description": "Command whose clean GREEN, run twice, proves the feature." },
+        "planted": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "mutants.json ids whose test is this verifier; each must be KILLED for the receipt to prove anything." }
+      }
+    },
+    "receipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "feature", "verifier", "runs", "inputs", "planted"],
+      "properties": {
+        "schema": { "const": "siso.feature-receipt/2" },
+        "feature": { "$ref": "#/$defs/id" },
+        "verifier": { "type": "string" },
+        "runs": { "type": "array", "items": { "type": "object", "required": ["exit", "harnessOk"], "properties": { "exit": { "type": ["integer", "null"] }, "harnessOk": { "type": "boolean" }, "tests": { "type": ["integer", "null"] } } } },
+        "inputs": { "type": "object", "required": ["files", "sha256"], "properties": { "files": { "type": "integer" }, "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" } } },
+        "planted": { "type": "object", "required": ["mutants", "killed"], "properties": { "mutants": { "type": "array", "items": { "type": "string" } }, "killed": { "type": "array", "items": { "type": "string" } } } }
+      }
+    },
+    "invariant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "module", "statement", "harm", "door"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "module": { "type": "string", "minLength": 1 },
+        "statement": { "type": "string", "minLength": 1, "description": "Replaces the kit template's `rule`." },
+        "harm": { "$ref": "#/$defs/harm" },
+        "door": {
+          "type": "object", "additionalProperties": false, "required": ["kind", "ref"],
+          "description": "FABLE-2 §6(b): ground truth enters through one of four doors; a row with no resolvable door voids I2.",
+          "properties": { "kind": { "enum": ["contract", "incident", "seed", "measurement"] }, "ref": { "type": "string", "minLength": 1 } }
+        },
+        "owner": { "type": "string" },
+        "reviewBy": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" }
+      }
+    }
+  }
+}

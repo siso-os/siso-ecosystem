@@ -1,0 +1,202 @@
+{
+  "schema": "siso.corpus-stratum/1",
+  "stratum": 16,
+  "id": "spells-world-spellbook-and-god-questions",
+  "title": "Spells 2.0, superintelligence, Self-Iterating Spells, World Spellbook (10k Devs + 10k Companies) & God Questions 2.0",
+  "updatedAt": "2026-12-14",
+  "license": "MIT",
+  "distilledByModel": "claude-sonnet-5-5",
+  "evidenceNote": "Original paraphrases and derived physics only; no verbatim third-party text and no private entity data. Atoms are DESIGN status: they distill an architecture authored 2026-12-14 whose live prototypes (superintelligence, spell-evolve, one converted spell) exist but whose five migration waves have not all landed. Empirical figures (327 skills/43 uses, -21% shadowing, +4.5pp vs +51.9pp, 36.82% ToxicSkills, cached scale counts and latency headlines) are cited from the design notes and third-party reports, not re-measured here. Source notes are SHA-256 locked in sourceSha256; raw notes stay in the private research vault.",
+  "atoms": [
+    {
+      "id": "S11-001",
+      "status": "DESIGN",
+      "title": "Skills to Spells: A Structural Type Upgrade That Fixes Skill Rot, Flat-Catalog Shadowing and Supply-Chain Flaws",
+      "summary": "Renaming skills to spells is a type change, not branding. A skill is a passive markdown essay; a spell is an executable, mana-budgeted, reagent-checked, counterspell-verified, ablation-gated unit in spells/<id>/ (SPELL.md plus spell.json, schema siso.spell/1). Cited failure modes: a SISO audit found 327 SKILL.md files with about 43 weekly uses (skill rot); flat catalogs above 200 entries cost about -21% pass rate from shadowing at near-zero extra tokens; SkillsBench measured only +4.5pp on generic SWE prose versus +51.9pp on out-of-distribution operational domains; Snyk ToxicSkills reported 36.82% flaw rates across 3,984 public skills.",
+      "principle": "Prose accretes (every mistake appends a paragraph) while executable gates do not. Value concentrates where the model lacks prior (operational, out-of-distribution) and is near zero where it already has one (generic SWE). So keep the sharp judgment prose only where deterministic walls cannot reach, and move everything else into code.",
+      "physics": "Mandatory spell.json fields: id, school, tier, invocation, mana (maxTokens, targetCastMs, preferredModelClass), reagents, counterspell (falsifierCmd, exit 0=pass 1=falsified 2=unmeasurable), ablation (status, deltaPassRatePp, deltaCostPct), lineage (upstream commit, license), reviewBy (at most 90 days out), spellSha256. A spell that fails ablation against bare walls inside reviewBy is disenchanted (archived with a manifest line, not silently deleted).",
+      "checkableRule": "verify-spells keeps the anti-slop ban inside SPELL.md: at most 120 lines, at least 1 executable block, no hype, every referenced path resolves. Spell vocabulary lives in names and CLI verbs; the body stays cold engineering physics.",
+      "falsifier": "A blinded 3-arm ablation (bare walls, legacy skill prose, spell) on real bug-fix fixtures where the spell arm shows no pass-rate gain or cost drop; or the cited figures fail to replicate on SISO's own fixtures. The four headline figures are third-party or audit numbers cited from design notes, not re-measured in this repo.",
+      "bedrockMapping": "packages/spells (schema, verify-spells, compile, ablate), evals/verify-skills kept as a thin shim during transition; five test-gated PR waves across the ecosystem repos.",
+      "sourceIds": [
+        "spells-notes-2026-12-14-01-architecture-and-migration"
+      ],
+      "sourceSha256": [
+        "3fb8233b49991dad906c8dc0db459ac59bfdaf1a813c284612d96a1faa0fd5a2"
+      ],
+      "distilledByModel": "claude-sonnet-5-5"
+    },
+    {
+      "id": "S11-002",
+      "status": "DESIGN",
+      "title": "Seven Spell Schools, Four Cast Tiers and the Downward-Compilation Breakeven",
+      "summary": "Every spell has exactly one primary School (cantrip, divination, evocation, abjuration, transmutation, conjuration, meta-magic) and one Cast Tier: T0-cantrip ($0, under 2 s deterministic CLI, AST rule, WASM or compiled trace), T1-ritual (about $0.05-$0.30, cheap worker on typed rails), T2-high (about $0.50-$5.00, frontier planner with at most 120 lines of guidance and hard walls), T3-mythic (parallel isolates, deterministic simulation, time dilation, gated by expected value of computation).",
+      "principle": "Compile downward: once an agent solves a recurring job 3 times, move it from T2 to T1 to T0 so it never burns tokens again. Cheap models gain accuracy from explicit typed rails; frontier models need thin guidance plus hard out-of-band walls.",
+      "physics": "Compile when one-off compile cost C is repaid by repeated saving: N * (c_agent - c_cantrip) > C + upkeep, with N the expected future casts and c_cantrip near $0. Below breakeven, stay at the lower-compile tier. T3 spend is justified only when EVC (expected value of computation) exceeds compute cost and a falsifier exists.",
+      "checkableRule": "Each spell.json declares exactly one school and one tier; a T0 spell makes zero model calls in its cast path; any T2 spell cast 3 or more times with identical traces is flagged for a forge-cantrip compile attempt.",
+      "falsifier": "A recurring task class where the compiled T0 cantrip loses accuracy to the T2 baseline on held-out inputs and the fallback-to-LLM path cannot recover it, so breakeven is never reached.",
+      "bedrockMapping": "tf compile (TraceCompiler) for T1/T2 to T0 conversion; tier and school fields enforced by verify-spells.",
+      "sourceIds": [
+        "spells-notes-2026-12-14-01-architecture-and-migration"
+      ],
+      "sourceSha256": [
+        "3fb8233b49991dad906c8dc0db459ac59bfdaf1a813c284612d96a1faa0fd5a2"
+      ],
+      "distilledByModel": "claude-sonnet-5-5"
+    },
+    {
+      "id": "S11-003",
+      "status": "DESIGN",
+      "title": "Zero-Break Harness Compiler: Canonical SPELL.md, Zero-Copy SKILL.md Symlinks, Active-Peer Cap and a Unified Lock",
+      "summary": "Claude, Codex, Antigravity, Cursor and the AAIF agentskills.io spec hardcode the SKILL.md filename and a skills directory. So the single canonical source is spells/<id>/SPELL.md; siso spell compile projects zero-copy symlinks (.claude/skills/<id>/SKILL.md and .agents/skills/<id>/SKILL.md pointing at SPELL.md) plus one unified dual-surface SHA-256 lock (grimoire.lock.json, pinned alongside spellSha256 in the kit lock). Projected views are gitignored in target repos.",
+      "principle": "Never break native discovery and never keep tracked duplicates (a prior duplicate purge removed 68 files). Equip one Grimoire per repo or lane instead of exposing 200-327 flat entries: at most 7 active spells plus one lazy router (spell_search and spell_cast tools). This avoids the -21% shadowing penalty and keeps prompt-prefix cache stability.",
+      "physics": "Skill count visible at Turn 0 is at most 7 plus 1 router; boot tax near 0 tokens; duplicate tracked SKILL.md files = 0; every symlink resolves to a spell whose SHA-256 equals the lock.",
+      "checkableRule": "verify-spells fails if any grimoire lists more than 7 active peers, if a projected SKILL.md is a regular file instead of a symlink, or if a lock digest differs from the SPELL.md plus script bytes.",
+      "falsifier": "A target harness that refuses symlinked SKILL.md (so zero-copy fails and generated copies would be needed), or measured pass rate at 7 active peers equal to the flat catalog at the same task mix.",
+      "bedrockMapping": "siso-agent-kit sync reads spells/, emits harness symlinks and pins digests; round-trip sync and rollback test on a synthetic target repo is the proof gate.",
+      "sourceIds": [
+        "spells-notes-2026-12-14-01-architecture-and-migration"
+      ],
+      "sourceSha256": [
+        "3fb8233b49991dad906c8dc0db459ac59bfdaf1a813c284612d96a1faa0fd5a2"
+      ],
+      "distilledByModel": "claude-sonnet-5-5"
+    },
+    {
+      "id": "S11-004",
+      "status": "DESIGN",
+      "title": "The superintelligence Crown Spell: Universal First-Principles Kernel of at Most 650 Tokens Plus Dynamic Realm Tap-In",
+      "summary": "One spell gives any agent in any domain maximum-density reasoning: a universal physics kernel (Musk 5-step algorithm and Idiot Index, Hamming problem selection, Munger inversion, Taleb ruin avoidance, Pearl rung-2 causal check and Platt strong inference, Deutsch hard-to-vary and MDL compression, Lauren Tan inverse pyramid, TigerStyle bounds, Russell expected value of information, Lakatos degenerating-programme check) plus a dynamic Realm Tap-In fetched on demand for the stated realm, so nothing is preloaded.",
+      "principle": "Fixed kernel plus on-demand realm retrieval beats a large static brain dump. Three channels: (1) kernel about 220 tokens, (2) realm tap-in about 300 tokens via an FTS5 query over the world spellbook and siso-corpus returning the top 3 highest-survival entity spellbooks and cross-builder convergences with N_eff of at least 3, (3) anti-hivemind divergence and scar check about 130 tokens (the sharpest documented disagreement between two top builders plus matching tombstones).",
+      "physics": "Context cost at most 650 high-entropy tokens per cast (about 220 + 300 + 130). Realm lookup must stay under 50 ms against a local FTS5 index. Invocation: superintelligence --realm <domain>.",
+      "checkableRule": "SPELL.md for superintelligence stays at most 120 lines (the live prototype is 53); the three channels sum to at most 650 tokens; a realm query that returns no entity spell with N_eff of at least 3 must say so instead of inventing convergence.",
+      "falsifier": "A blinded ablation where agents with the 650-token cast do not beat the same agents with no spell on held-out realm tasks, or where Channel 2 retrieval returns convergences that fail independent-source checks.",
+      "bedrockMapping": "Prototype lives at prototypes/superintelligence (SPELL.md plus spell.json, siso.spell/1); corpus-query and the world spellbook FTS5 index are the two retrieval backends.",
+      "sourceIds": [
+        "spells-notes-2026-12-14-01-architecture-and-migration",
+        "spells-notes-2026-12-14-05-world-spellbook-10k-scale"
+      ],
+      "sourceSha256": [
+        "3fb8233b49991dad906c8dc0db459ac59bfdaf1a813c284612d96a1faa0fd5a2",
+        "8103945ed673acd3c4b450e730cb8c31fd649afaab2670e468425106affa810c"
+      ],
+      "distilledByModel": "claude-sonnet-5-5"
+    },
+    {
+      "id": "S11-005",
+      "status": "DESIGN",
+      "title": "Self-Iterating Spells: spell-evolve Aftercast Steward With a Fork-Bomb Fuse and a Subtract-or-Compress Ratchet",
+      "summary": "Every spell.json carries an evolution block bound to the spell-evolve meta-spell. When a cast hits a broken reagent, finds a sharper invariant, kills a failure class or finds a cheaper $0 path, the agent appends one line to spell-observations.jsonl (under 2 s, no mission derailment) and triggers ONE asynchronous spell-evolve sub-agent, coalesced per spellId, with recursionDepthLimit: 0 so a fork bomb is physically impossible.",
+      "principle": "A static spell decays when tools or models change; an unbounded evolver bloats. The ratchet: subtract-or-compress (adding N lines requires deleting or compressing at least N weaker lines under the 120-line cap), compile downward into reagents, AST rules or T0 cast scripts, two-speed promotion (safe reagent and link fixes auto-land when verify-spells and tests are green; behavioral rewrites need a blinded A/B ablation and promote only if pass rate improves or cost drops at least 10% at equal accuracy), tombstones for failed mutations so no evolver retries a dead end, and Rule-of-Three promotion (when 3 distinct domain spells independently rediscover one causal principle it moves into the superintelligence kernel).",
+      "physics": "Line count is monotone non-increasing per accepted edit; spawn depth is exactly 1 and never recursive; promotion criterion is delta pass rate greater than 0 or delta cost at least -10% at equal accuracy.",
+      "checkableRule": "deflate check: net lines added at most 0 on every accepted evolution diff; spell-evolve cannot spawn spell-evolve (depth guard test); every rejected mutation has a tombstones.jsonl row.",
+      "falsifier": "Evolved spells that after 90 days show lower blinded pass rate than their pre-evolution version, or a coalescing failure that lets two evolvers run on one spellId, or any observed second-generation spawn.",
+      "bedrockMapping": "Prototype at prototypes/spell-evolve; ablate runner wraps the God Questions ablate-runner; tombstones live beside the spell.",
+      "sourceIds": [
+        "spells-notes-2026-12-14-01-architecture-and-migration"
+      ],
+      "sourceSha256": [
+        "3fb8233b49991dad906c8dc0db459ac59bfdaf1a813c284612d96a1faa0fd5a2"
+      ],
+      "distilledByModel": "claude-sonnet-5-5"
+    },
+    {
+      "id": "S11-006",
+      "status": "DESIGN",
+      "title": "World Spellbook of Humanity: Four-Source Entity Spellbooks for the Top 10,000 Developers and Top 10,000 AI/Tech Companies at Zero Git Bloat",
+      "summary": "The World Spellbook is a queryable, empirically ranked grimoire of the top 10,000 developers, the top 10,000 AI and tech companies and 25+ public GitHub mega-indexes. Each entity has one permanent ID (keyed to the people graph or a Wikidata QID, never a file path) and a spellbook (siso.spellbook/1) fusing four channels: explicit skills and rules (SKILL.md, AGENTS.md, CLAUDE.md, cursor rules, MCP catalogs), utterances and claims (talks, podcasts, essays), shipped works and code (repos, compilers, style guides, ADRs, lints, benchmarks), and mega-indexes and graph topology (curated registries, agreement graphs, momentum snapshots, ablation survival rates).",
+      "principle": "Scale is held by the Locator Pattern: depth tiers T0 global coverage (20,000+ entities in compressed JSONL and one SQLite FTS5 index outside git, query under 50 ms; git stores only a tiny SHA-256 locator manifest), T1 quarantined harvest of the top 1,000 active builders (commit-pinned read-only mirrors), T2 distilled entity spellbooks for the top 100 S/A-tier people and companies, T3 active grimoires of at most 7 peers per lane. Only ablation winners reach T3.",
+      "physics": "Cited scale of the underlying people graph: 313,527 entities, 1,358,200 GitHub repo cards, 34M momentum snapshots. Storage rule: raw repos and transcripts never enter git; 20,000 spellbooks cost one manifest plus a local FTS5 file.",
+      "checkableRule": "Every distilled spell line links to a primary claim ID, commit or quote; no raw transcript or repo mirror is committed; WORLD-MANIFEST.json digests match the local FTS5 build; entity IDs are never path-keyed.",
+      "falsifier": "A retrieval benchmark where FTS5 query exceeds 50 ms at 20,000 entities, or where T2 spellbooks cannot be re-derived from locators plus raw custody (so distillation is unauditable).",
+      "bedrockMapping": "Data plane in the people-graph repo plus a local world-spellbook SQLite; siso-corpus holds only this atom and locators, never the entity data.",
+      "sourceIds": [
+        "spells-notes-2026-12-14-05-world-spellbook-10k-scale",
+        "spells-notes-2026-12-14-02-world-spells-and-people-graph"
+      ],
+      "sourceSha256": [
+        "8103945ed673acd3c4b450e730cb8c31fd649afaab2670e468425106affa810c",
+        "61a3d8559b30c12a051098804ee9cc3dde10f72e5feba7904e7590fc8964892f"
+      ],
+      "distilledByModel": "claude-sonnet-5-5"
+    },
+    {
+      "id": "S11-007",
+      "status": "DESIGN",
+      "title": "Five-Stage World Spell Refinery and the Empirical Coolest-People Leaderboard Ranked by Blinded Ablation Survival",
+      "summary": "Raw world material becomes an active spell only through five stages: Discover (momentum and graph-attention filter, no manual curation bottleneck), Quarantine with the Anti-ToxicSkills Ward (static plus dynamic sandbox probe against the 36.82% flaw rate, license verdict: MIT or Apache = port, AGPL or proprietary = clean-room distill only), Atomize (extract mechanics and cluster by effective independence N_eff), Alchemize (compile to a siso.spell/1 spell or T0 cantrip), Blinded Ablation (siso spell ablate versus bare Bedrock walls).",
+      "principle": "Rank people by what survives, not by fame: Builder Alpha Score = Spell Survival Rate (ablation wins over trials) x Delta Cost-per-Accepted-Change (GQ-023 improvement) x Novelty Weight (unique mechanics not already in the corpus). N_eff discounts correlated repeats so ten forks of one idea count once.",
+      "physics": "N_eff counts independent sources, not mentions; a convergence needs N_eff of at least 3 to feed superintelligence Channel 2. A builder with zero ablation trials has no rank, not a default rank.",
+      "checkableRule": "No upstream byte reaches an active harness before passing the Ward; every leaderboard row carries trials, wins, delta GQ-023 and novelty inputs; a spell lacking an ablation receipt cannot be ranked.",
+      "falsifier": "A leaderboard whose top builders' spells lose blinded ablation to lower-ranked ones (Alpha Score unrelated to real lift), or a Ward that misses a planted malicious skill in a red-team fixture.",
+      "bedrockMapping": "Refinery stages map to people-graph practices.jsonl harvest, siso spell compile, siso spell ablate and the ablation leaderboard; GQ-023 supplies the cost metric.",
+      "sourceIds": [
+        "spells-notes-2026-12-14-02-world-spells-and-people-graph",
+        "spells-notes-2026-12-14-05-world-spellbook-10k-scale"
+      ],
+      "sourceSha256": [
+        "61a3d8559b30c12a051098804ee9cc3dde10f72e5feba7904e7590fc8964892f",
+        "8103945ed673acd3c4b450e730cb8c31fd649afaab2670e468425106affa810c"
+      ],
+      "distilledByModel": "claude-sonnet-5-5"
+    },
+    {
+      "id": "S11-008",
+      "status": "DESIGN",
+      "title": "Mythic Game-Dev Backwards Design: Dev-Console Cheat Codes Inverted Into 2026-2030 Physical Compilation Paths",
+      "summary": "Design from the asymptote: if you could ask the game developer for any console cheat, what would you ask, and which real primitives compile it? 48 dev-console mythic spells across 8 schools were written first, each then mapped to a physical path and a falsifier. Examples: save-scum (quicksave code, database and browser state, try many timelines in parallel, keep only the winning diff via CoW overlays, database clones and isolates), time-dilation (compress months of production traffic, crashes and clock skew into a deterministic simulation run), ui-tournament (many candidate designs judged in an automated visual, motion and accessibility arena, founder sees only the champion), oracle-vault (grading tests held out-of-band so an agent cannot read, edit or mock its own exam), forge-cantrip (turn a thrice-solved task into a $0 compiled CLI), zero-leak-cloak (agents act on live APIs without ever holding a raw secret, via host-side secret injection per allowlisted domain).",
+      "principle": "The small box is what one markdown file can do today; the large box is the cheat-code wish list. Working backwards finds which wishes are already physically compilable (oracle-vault and zero-leak-cloak are T0; forge-cantrip is T2; save-scum and time-dilation are T3) and which need a missing primitive.",
+      "physics": "Cited primitives: workerd isolates (3-6 ms), just-bash CoW VFS (1,000 overlays in 472 ms), PG18 clone (6 GB in 212 ms), deterministic simulation testing in the TigerBeetle VOPR style, TraceCompiler (reported 98x cheaper and 76x faster; unaudited headline). Each cheat code ships only with an executable falsifier such as a planted double-credit bug, a planted reward-hacking agent or a prompt-injected env dump.",
+      "checkableRule": "Every mythic spell row has a tier, a physical path built from existing primitives, and a falsifier that can fail; a spell with no compilable path is parked, not shipped.",
+      "falsifier": "A mythic spell whose planted falsifier passes while the real failure it names still occurs (for example oracle-vault where the agent still reaches the held-out tests), or a cited primitive whose measured latency is more than 10x its cited figure.",
+      "bedrockMapping": "Catalogued as the Mythic Game-Dev Spellbook (48 spells, 8 schools); compilation targets workerd, just-bash, PG18 clone, siso-ui-bank, siso-codegraph, tf compile, beads, gondolin and lightpanda.",
+      "sourceIds": [
+        "spells-notes-2026-12-14-03-mythic-game-dev-spellbook"
+      ],
+      "sourceSha256": [
+        "b380d403be70c4b5e2dbebfeb06fe0285dcba2061d024d45ba7cd51f5b6d3735"
+      ],
+      "distilledByModel": "claude-sonnet-5-5"
+    },
+    {
+      "id": "S11-009",
+      "status": "DESIGN",
+      "title": "God Questions 2.0: Three-Tier Infinite-Game Architecture With 1,080+ Bundled Frontier Questions and gq-evolve Stewards",
+      "summary": "A God Question is an evergreen, asymptotic, infinite-game question that is never closed, only ratcheted (baseline to currentBest to physicalFloor to paradigm shift that shatters the floor). Tier 0: 12 Crown Infinite Questions (one per realm B01-B12: architecture, agent runtime and harness, multi-agent swarms, god-compute test-time scaling, context physics, spells and meta-magic, verification physics, agent kit and distribution, UI craft, people-graph world distillation, recursive self-improvement, founder leverage and moats). Tier 1: 1,080+ bundled frontier questions (12 bundles x 90) stratified by compute regime 1x, 10x, 100x, 1000x, god-compute, each with infinite_metric, game_dev_ideal, current_cliff, compute_regime, linked_spell_school and first_falsifier. Tier 2: executable bedrock ratchets (baseline, currentBest, physicalFloor, oracleCmd, benchCmd, antiCheatChecks) that feed GQ-023, cost per accepted change.",
+      "principle": "Fuse cosmic ambition at the top with measured falsifiers at the edge. Tier 1 is a queryable atlas never loaded at Turn 0, so it avoids unpromoted-shelf bloat; only questions with a lever, falsifier and measured baseline graduate to Tier 2 through an EVOI promotion gate (top 1-3 per active quarter). Three new laws: Infinite-Game Ratchet, Compute-Regime Stratification (what is optimal at 1x is obsolete at 1000x), Spell-Linkage (every question maps to a spell school and vice versa). The five original Tier-2 iron laws are preserved, including no unmeasured multipliers and calibrated judges with kappa at least 0.90.",
+      "physics": "Bank validation reported in the design notes: 1,080 records, 0 schema errors, 0 exact duplicates, 0 cross-corpus near-duplicates at Jaccard 0.78 or higher across 582,660 pairs. gq-evolve: any broken current_cliff, reached physicalFloor or unmapped frontier appends one line to gq-observations.jsonl and wakes one dormant per-bundle steward asynchronously with recursionDepth 0, so idle cost is $0.",
+      "checkableRule": "Every Tier-1 record carries all six fields; no Tier-0 or Tier-1 question is ever marked done; a Tier-2 entry without oracleCmd and exit 0/1/2 falsifier is rejected; the bank is queried per bundle, never preloaded.",
+      "falsifier": "A bundle whose questions cannot be mapped to any measurable infinite_metric (pure rhetoric), or Tier 2 receipts that report an unmeasured multiplier, or two stewards running on one bundle.",
+      "bedrockMapping": "Registry in the ecosystem GOD-QUESTIONS directory and IMPOSSIBLE-GOALS file; this stratum holds only the architecture, while the 1,080-question bank stays in the research notes and data plane, reachable by locator. Existing GQ-001 to GQ-023 in Stratum 6 remain authoritative for Tier-2 operational checks.",
+      "sourceIds": [
+        "spells-notes-2026-12-14-04-god-questions-2-architecture"
+      ],
+      "sourceSha256": [
+        "b84a5b92d8b2c54ad4574e8a12355fa3e15869061065fead5ef676316265e269"
+      ],
+      "distilledByModel": "claude-sonnet-5-5"
+    },
+    {
+      "id": "S11-010",
+      "status": "DESIGN",
+      "title": "Compounding Continuity Protocol: Five Anti-Amnesia Rails That Turn Every Research Session Into Permanent, Searchable Capability",
+      "summary": "Research that lives only in chat logs or scratch markdown makes the next agent start cold and re-pay the same discovery tokens. The protocol locks five rails per major session: (1) a corpus stratum synced into the locator index so corpus-query returns it as a top hit, (2) an executable package with CI (for spells: siso.spell/1, verify-spells, the zero-copy compiler, the aftercast log), (3) a data-plane with FTS5 locators (the world spellbook index and entity spellbooks, queryable under 50 ms, kept out of git), (4) a structured question atlas (1,080 core questions plus sibling moonshot questions under the upgraded God Questions doctrine with gq-evolve stewards), (5) a next-agent boot map of under 100 lines naming exact paths, PRs, CLI verbs, open waves and forbidden traps so a cold agent orients in 3 reads or fewer.",
+      "principle": "Knowledge that is not indexed, executable and locatable is lost. A rail is only real if a cold agent can retrieve it without being told where to look, and the boot map is the single doorway. Zero Boot Rent holds throughout: nothing is preloaded, everything is fetched by query.",
+      "physics": "Retrieval proof: the five canonical queries (superintelligence spell, spell-evolve self-iterating, world spellbook 10000, god questions infinite, zero-copy symlink skill shadowing) must each rank a Stratum 11 atom first in corpus-query. Cold-start proof: orientation in at most 3 reads (the GQ-001 criterion).",
+      "checkableRule": "corpus-index.json matches buildIndex() byte for byte for the new stratum; verifyCorpus passes with 0 leaks; the boot map stays under 100 lines; each rail names a path that exists.",
+      "falsifier": "A fresh agent given only the task and corpus-query who cannot reach the spells design from a natural-language query within 3 reads, or an index that drifts from the stratum file without the freshness test failing.",
+      "bedrockMapping": "This stratum is rail 1 for the spells programme (numbered 11 in this repository; the ecosystem copy may carry a different stratum number). Rails 2-5 live in the ecosystem packages, the people-graph data plane and the research notes.",
+      "sourceIds": [
+        "spells-notes-2026-12-14-05-world-spellbook-10k-scale",
+        "spells-notes-2026-12-14-04-god-questions-2-architecture",
+        "spells-notes-2026-12-14-01-architecture-and-migration"
+      ],
+      "sourceSha256": [
+        "8103945ed673acd3c4b450e730cb8c31fd649afaab2670e468425106affa810c",
+        "b84a5b92d8b2c54ad4574e8a12355fa3e15869061065fead5ef676316265e269",
+        "3fb8233b49991dad906c8dc0db459ac59bfdaf1a813c284612d96a1faa0fd5a2"
+      ],
+      "distilledByModel": "claude-sonnet-5-5"
+    }
+  ]
+}

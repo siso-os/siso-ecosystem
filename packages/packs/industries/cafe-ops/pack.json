@@ -1,0 +1,84 @@
+{
+  "contract": 1,
+  "kind": "industry",
+  "id": "cafe-ops",
+  "version": "1.0.0",
+  "name": "Cafe Ops",
+  "industry": "food-and-beverage",
+  "currency": "GBP",
+  "capabilities": {
+    "cafe-ops.read": "See orders, customers and the pickup board",
+    "cafe-ops.write": "Take and update orders",
+    "cafe-ops.refund": "Issue a refund against a collected order",
+    "cafe-ops.approve": "Approve refunds and supplier spend"
+  },
+  "roles": {
+    "CAFE_OPS_OWNER": { "name": "Owner", "about": "Runs the cafe", "grants": ["cafe-ops.*", "people.read", "spend.read"] },
+    "CAFE_OPS_BARISTA": { "name": "Barista", "about": "Works the bar", "grants": ["cafe-ops.read", "cafe-ops.write", "chat.write"] },
+    "CAFE_OPS_CUSTOMER": { "name": "Customer", "about": "Orders ahead", "grants": ["cafe-ops.read"] },
+    "CAFE_OPS_AGENT": { "name": "Pickup agent", "about": "Event-driven helper", "grants": ["cafe-ops.read", "chat.write"] }
+  },
+  "tiers": { "CAFE_OPS_OWNER": "owner", "CAFE_OPS_BARISTA": "barista", "CAFE_OPS_CUSTOMER": "customer", "CAFE_OPS_AGENT": "barista" },
+  "objects": {
+    "order": {
+      "name": "Order",
+      "plural": "Orders",
+      "title": "items_summary",
+      "subtitle": "total_minor",
+      "fields": {
+        "items_summary": { "label": "Items", "type": "text" },
+        "total_minor": { "label": "Total", "type": "currency" },
+        "placed_at": { "label": "Placed", "type": "date" }
+      },
+      "stages": [
+        { "id": "placed", "name": "Placed", "tone": "info" },
+        { "id": "preparing", "name": "Preparing", "tone": "live" },
+        { "id": "ready", "name": "Ready", "tone": "ok" },
+        { "id": "collected", "name": "Collected", "tone": "idle" },
+        { "id": "cancelled", "name": "Cancelled", "tone": "bad" }
+      ]
+    },
+    "customer": {
+      "name": "Customer",
+      "plural": "Customers",
+      "title": "display_name",
+      "fields": {
+        "display_name": { "label": "Name", "type": "text" },
+        "loyalty_minor": { "label": "Loyalty balance", "type": "currency" }
+      }
+    }
+  },
+  "pages": [
+    { "id": "board", "name": "Pickup board", "title": "Orders by stage", "view": "board", "object": "order", "columns": ["items_summary", "total_minor"] },
+    { "id": "customers", "name": "Customers", "title": "Regulars", "view": "list", "object": "customer", "capability": "cafe-ops.read" },
+    { "id": "team", "name": "Team", "title": "Roles and agents", "view": "team" }
+  ],
+  "agents": [
+    {
+      "id": "pickup-notifier", "name": "Pickup notifier", "about": "Tells the customer their order is ready",
+      "role": "CAFE_OPS_AGENT", "capabilities": ["cafe-ops.read", "chat.write"], "on": "stage:order.ready"
+    },
+    {
+      "id": "counter-helper", "name": "Counter helper", "about": "Answers staff questions about today's orders",
+      "role": "CAFE_OPS_AGENT", "capabilities": ["cafe-ops.read"], "on": "ask"
+    }
+  ],
+  "economics": {
+    "baseline": { "cccDays": 21, "grossMarginBps": 6200 },
+    "target": { "cccDays": 9, "grossMarginBps": 6900 },
+    "wedge": "Pre-paid order-ahead collects cash before the bean is ground; waste drops as prep follows the live order board.",
+    "scale": [
+      { "attribute": "staff-on-demand", "hook": "Shift cover from a shared barista pool booked per rush" },
+      { "attribute": "community-crowd", "hook": "Regulars vote the weekly special and earn loyalty minor units" },
+      { "attribute": "algorithms", "hook": "Prep forecast from the live order stream, not yesterday's guess" },
+      { "attribute": "leveraged-assets", "hook": "Rented espresso line and shared kitchen hours instead of capex" },
+      { "attribute": "engagement", "hook": "Streak rewards for order-ahead pickups inside the quiet window" }
+    ],
+    "ideas": [
+      { "attribute": "interfaces", "hook": "Typed order API and pickup board generated from the EDG graph" },
+      { "attribute": "dashboards", "hook": "Live CCC and margin per day on the owner dashboard" },
+      { "attribute": "experimentation", "hook": "Price and bundle tests on a fixed share of pre-orders" },
+      { "attribute": "autonomy", "hook": "Baristas own the board; approvals only above the refund limit" }
+    ]
+  }
+}

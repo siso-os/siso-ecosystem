@@ -1,0 +1,68 @@
+{
+  "schema": "siso.founder-north-star/1",
+  "updatedAt": "2026-12-10",
+  "purpose": "Distilled non-PII strategic framing so autonomous agents reason at planetary ambition instead of optimizing for timid 1.02x incrementalism.",
+  "category": "Software-Physics OS & Autonomous Business-OS Factory",
+  "theses": [
+    {
+      "id": "NS-01",
+      "title": "Shoot for 1,000 universes — land in 9",
+      "directive": "Aim orders of magnitude beyond conventional software engineering limits. Ask what changes the fundamental laws of physics of building, verifying, deploying, and operating software — not how to shave 5% off yesterday's workflow."
+    },
+    {
+      "id": "NS-02",
+      "title": "Never treat frontier intelligence like a toy",
+      "directive": "When prompting yourself or spawning subagents, frame truth-seeking God Questions grounded in physical floors, cross-domain synthesis, and hard verification probes. Small timid prompts waste superintelligent capacity."
+    },
+    {
+      "id": "NS-03",
+      "title": "Universal Standardized Industry Pack over bespoke one-offs",
+      "directive": "Build one universal, self-verifying Business-OS factory pack so any agent can drop into any industry cold and ship a T3 production Business OS in 48 hours, with each client reduced to declarative data + brand + domain schema."
+    },
+    {
+      "id": "NS-04",
+      "title": "Whole-stack intelligence in-house, zero boot bloat",
+      "directive": "Distill the enduring physics of coding, reasoning, big-tech factories, business economics (ExO 2.0), human philosophy, and global free/paid compute into structured on-demand strata (`0 B` boot rent) queried whenever a real decision requires it."
+    },
+    {
+      "id": "NS-05",
+      "title": "Modular non-blocking Hub + Sub-Skill Packets",
+      "directive": "Empower agents with one lightweight Hub skill routing to modular on-demand playbooks, scripts, standards, and infrastructure atlases — guiding and multiplying capability rather than blocking progress with bureaucracy."
+    },
+    {
+      "id": "NS-06",
+      "title": "Autonomous decentralized infrastructure & self-updating radar",
+      "directive": "Map every major provider's free tier, paid scaling curve, and live open-weight model frontier via repeatable API checks so agents know what compute and intelligence exist, benchmark new releases automatically, and route every dollar for maximum compounding ROI."
+    },
+    {
+      "id": "NS-07",
+      "title": "Honest grading, relentless deletion, and proof over theater",
+      "directive": "Every ambition pairs with ruthless honesty: measure real wall-time, grade every number by epistemic tier, rate every weak pillar automatically, delete dead complexity before adding features, and prove every invariant with planted faults."
+    },
+    {
+      "id": "NS-08",
+      "title": "Pre-load universal capability so entering any industry triggers instant breakthroughs",
+      "directive": "You cannot see every vertical's killer wedge until you step inside that industry. Bedrock's job is to pre-arm agents with universal infrastructure, compilers, ledgers, RBAC, outboxes, low-RAM local KB/embeddings, and sovereign cloud playbooks so entering any new industry unlocks instant 'oh shit, we can do this' compounding leverage—and every discovery stacks straight back into Bedrock for all existing and future clients."
+    },
+    {
+      "id": "NS-09",
+      "title": "Self-Iterating Compiler-Bound UI Organ Bank & Six Zero-Rewrite Banks",
+      "directive": "Never build passive shelves of thousands of unpromoted UI components (13,684 legacy TSX files had 0 live imports). Operate siso-ui-bank (Pillar #4, live with 6 Chrome-crucible organs, 16-organ roadmap, UIB-01..07 SHA-256 anti-rewrite gate, <=180-tok MCP, and 85/15 escape ceiling) alongside six decoupled Zero-Rewrite Banks meeting strictly in the 4-file App Genome so demos ARE Genome v0 (twin->live) and uncovered Amdahl residual (1-c) shrinks continuously."
+    },
+    {
+      "id": "NS-10",
+      "title": "Client-Owned Sovereign AI Workplace (Stock T3 + <org>/agent-stack + Exit Drill)",
+      "directive": "Every client company owns its own private <org>/agent-stack repo, credentials, and compute pools running unmodified stock T3 governed by /etc/t3code/policy.json, a single opaque-seat roles.json compiling managed skills + Bifrost integer-cent virtual keys, 1 room = 1 trust-ceiling container, and a provable Exit Drill (sisoRuntimeDeps=0) so every executive and employee compounds inside one controlled workbench without agency lock-in."
+    },
+    {
+      "id": "NS-11",
+      "title": "Open-Core Distribution + Planetary Index-Then-Reason Factory (Rewrite Legacy Business Software)",
+      "directive": "Open-source the best deterministic software-physics stack on earth so anyone can adopt it, while SISO Agency operates the full factory on clients' own sovereign token pools an order of magnitude more effectively than any in-house attempt. Continuously index the world's open UI hubs, whitepapers, engineering docs, repos, and books under SHA-256 raw custody (0 B boot rent), apply executable reasoning protocols over that index, and compile compounding upgrades across every Business OS as frontier models improve."
+    },
+    {
+      "id": "NS-12",
+      "title": "Private Agency Control Plane, Two-Key Signing & Phase 0 Tenant #0 Dogfood-First",
+      "directive": "Operate N sovereign client workplaces via declarative manifests (factory/clients/<slug>.json with engine-name lint banning client conditionals), one 9-verb siso-clients CLI, and Two-Key Ed25519 release signing (closing GitHub Free private repo branch-protection gaps). Prove every mechanism on Tenant #0 internally (isolated comms room, Ring-0 PR auto-merge, Owner-gated HIGH PR, Exit Drill) for 7 days at $0 before rolling out to any external client."
+    }
+  ]
+}

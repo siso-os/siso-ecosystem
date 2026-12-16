@@ -1,0 +1,45 @@
+{
+  "command": "node packages/teeth/prove-anti-forge.ts mint --repo . --receipts evidence --only edg.compiler",
+  "feature": "edg.compiler",
+  "tree": {
+    "files": 9,
+    "sha256": "76a4c6fdf66aa2a376e76407361d6c3f9ad3080d15b7bb29ad04379541fed2ec"
+  },
+  "witness": "d3a786b22e1333748261c000b5004ae94de007e02e2a82df1bcfdfc275ac68fa",
+  "controls": [
+    {
+      "tests": 33,
+      "suites": 3,
+      "pass": 33,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    {
+      "tests": 33,
+      "suites": 3,
+      "pass": 33,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0
+    }
+  ],
+  "killed": 2,
+  "total": 2,
+  "planted": [
+    {
+      "id": "M-V150-EDG-PII-LATTICE",
+      "killed": true,
+      "exit": 1,
+      "outputSha256": "6a5f818b6f6651e1fd0289732037a887df92da06b90713462ff550ddfeb66c19"
+    },
+    {
+      "id": "M-V150-EDG-SECRET-LATTICE",
+      "killed": true,
+      "exit": 1,
+      "outputSha256": "7071c22bf5d1b71efbc68d49605de1aaac45c7aba240222eece433ba369c2710"
+    }
+  ]
+}

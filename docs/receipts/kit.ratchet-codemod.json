@@ -1,0 +1,32 @@
+{
+  "schema": "siso.feature-receipt/2",
+  "feature": "kit.ratchet-codemod",
+  "verifier": "node --test packages/kit/ratchet-codemod.test.ts",
+  "runs": [
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 14
+    },
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 14
+    }
+  ],
+  "inputs": {
+    "files": 2,
+    "sha256": "aa7ce746fecc581a48417dfa16846a0bef6993a3b7f963ef49cfa4a68266e3c3"
+  },
+  "planted": {
+    "mutants": [
+      "M-U08",
+      "M-W07"
+    ],
+    "killed": [
+      "M-U08",
+      "M-W07"
+    ]
+  },
+  "ms": 1703
+}

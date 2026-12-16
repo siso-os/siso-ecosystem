@@ -1,0 +1,30 @@
+{
+  "schema": "siso.feature-receipt/2",
+  "feature": "deploy.rehearsal",
+  "verifier": "node --test packages/deploy/rehearsal.test.ts",
+  "runs": [
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 1
+    },
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 1
+    }
+  ],
+  "inputs": {
+    "files": 2,
+    "sha256": "be733aae6cc4931d48b392af7ae60958bcbc747c00598a95cfafaeda716054f0"
+  },
+  "planted": {
+    "mutants": [
+      "M-W27"
+    ],
+    "killed": [
+      "M-W27"
+    ]
+  },
+  "ms": 33044
+}

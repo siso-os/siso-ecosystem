@@ -1,0 +1,8 @@
+id: v3-for-update-without-advisory-lock
+valid:
+  - "async function claim(tx, k) { await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [k]); await tx.query('SELECT * FROM submissions WHERE week_id = $1 FOR UPDATE', [k]); }"
+  - "async function lockAccount(tx, id) { await tx.query('SELECT * FROM accounts WHERE id = $1 FOR UPDATE', [id]); }"
+  - "async function list(tx) { await tx.query('SELECT * FROM submissions WHERE week_id = $1', [1]); }"
+invalid:
+  - "async function claim(tx, k) { await tx.query('SELECT * FROM submissions WHERE week_id = $1 FOR UPDATE', [k]); }"
+  - "const claimWeek = async (tx, w) => tx.query(`SELECT id FROM payout_weeks WHERE id = $1 FOR UPDATE`, [w]);"

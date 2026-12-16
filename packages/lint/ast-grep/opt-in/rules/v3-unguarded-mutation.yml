@@ -1,0 +1,34 @@
+id: v3-unguarded-mutation
+language: typescript
+severity: error
+message: "A hand-written write (SQL INSERT/UPDATE/DELETE text or a query-builder insert/update/delete) outside a Command skips the idempotency key and the audit row."
+note: "Fix: route the write through a Command (idempotency key + audit): move it under commands/, or take an idempotencyKey and append the audit row in the same function."
+ignores: ["**/commands/**", "**/*.test.ts", "**/*.spec.ts", "**/fixtures/**", "**/migrations/**"]
+rule:
+  all:
+    - any:
+        - all:
+            - any:
+                - kind: string
+                - kind: template_string
+            - regex: "^[`'\"]\\s*(?i:insert\\s+into|update\\s+[\\w.\"]+\\s+set|delete\\s+from)\\b"
+        - kind: call_expression
+          has:
+            field: function
+            kind: member_expression
+            all:
+              - has: { field: property, regex: "^(insert|insertInto|update|updateTable|upsert|delete|deleteFrom)$" }
+              - has:
+                  field: object
+                  regex: "(?i)^(db|tx|trx|sql|client|pool|conn|knex|supabase|prisma\\.\\w+|this\\.db)$|\\.from\\(|^(db|tx|trx|supabase)\\."
+    - not:
+        inside:
+          stopBy: end
+          any:
+            - kind: function_declaration
+            - kind: arrow_function
+            - kind: function_expression
+            - kind: method_definition
+          all:
+            - regex: "(?i)idempotency_?key"
+            - regex: "(?i)audit"

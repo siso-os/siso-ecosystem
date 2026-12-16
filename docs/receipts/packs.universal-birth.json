@@ -1,0 +1,32 @@
+{
+  "schema": "siso.feature-receipt/2",
+  "feature": "packs.universal-birth",
+  "verifier": "node --test packages/packs/packs.test.ts",
+  "runs": [
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 18
+    },
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 18
+    }
+  ],
+  "inputs": {
+    "files": 12,
+    "sha256": "843781042c85c52ae8e138da7a77c1f2ab83caa93ecec97799a3ffbc165f03cf"
+  },
+  "planted": {
+    "mutants": [
+      "M-V150-PACK-CLOCK-BAN",
+      "M-V150-PACK-LEDGER-BALANCE"
+    ],
+    "killed": [
+      "M-V150-PACK-CLOCK-BAN",
+      "M-V150-PACK-LEDGER-BALANCE"
+    ]
+  },
+  "ms": 40495
+}

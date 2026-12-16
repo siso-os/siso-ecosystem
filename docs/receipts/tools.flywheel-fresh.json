@@ -1,0 +1,32 @@
+{
+  "schema": "siso.feature-receipt/2",
+  "feature": "tools.flywheel-fresh",
+  "verifier": "node --test bin/siso-flywheel-fresh.test.ts",
+  "runs": [
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 5
+    },
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 5
+    }
+  ],
+  "inputs": {
+    "files": 2,
+    "sha256": "e7d05ecf5b83e5ef81c8e7d0950ca6ae3139c5d4946fcd7daf14e29fb8253d28"
+  },
+  "planted": {
+    "mutants": [
+      "M-V113-V14-TREE",
+      "M-V113-V14-CHANGED"
+    ],
+    "killed": [
+      "M-V113-V14-TREE",
+      "M-V113-V14-CHANGED"
+    ]
+  },
+  "ms": 2401
+}

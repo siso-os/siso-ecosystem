@@ -1,0 +1,67 @@
+{
+  "schema": "siso.spell/1",
+  "id": "rls-breach-hunter",
+  "title": "Row-Level Security Review",
+  "school": "abjuration",
+  "tier": "T1-incantation",
+  "version": "1.0.0",
+  "reviewBy": "2027-03-14",
+  "invocation": {
+    "auto": false,
+    "disableModelInvocation": true,
+    "triggers": [
+      "rls-breach-hunter",
+      "tenant isolation"
+    ],
+    "maxActivePeers": 7
+  },
+  "mana": {
+    "maxTokens": 450,
+    "targetCastMs": 30000,
+    "preferredModelClass": "cheap-rail"
+  },
+  "reagents": {
+    "binaries": [
+      "node"
+    ],
+    "paths": [
+      "bin/siso-spell.ts"
+    ],
+    "schemas": [
+      "siso.spell/1"
+    ],
+    "forbids": [
+      "automatic-merge"
+    ]
+  },
+  "counterspell": {
+    "machineGate": "packages/spells/spells.test.ts",
+    "falsifierCmd": "node --test packages/spells/spells.test.ts",
+    "exitContract": "0=pass,1=falsified,2=unmeasurable",
+    "realArtifactTier": "cli"
+  },
+  "ablation": {
+    "status": "untested",
+    "receiptPath": null,
+    "deltaPassRatePp": null,
+    "deltaCostPct": null
+  },
+  "evolution": {
+    "aftercastSubSpell": null,
+    "autoEvolve": false,
+    "maxLinesHardCap": 65,
+    "promotionPolicy": "human-or-meta-gate",
+    "recursionDepthLimit": 0
+  },
+  "lineage": {
+    "peopleGraphIds": [],
+    "upstreamRepo": null,
+    "upstreamCommit": null,
+    "license": "MIT"
+  },
+  "godQuestionIds": [
+    "GQ-023"
+  ],
+  "compilesToCantrip": false,
+  "spellSha256": "b940b5a6befc7415672a4b0c73b95964bb800f75e54443b93e920acf16be80b8"
+}

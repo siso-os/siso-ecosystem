@@ -1,0 +1,173 @@
+{
+  "schema": "siso.corpus-stratum/1",
+  "stratum": 15,
+  "id": "lauren-tan-dec2026-compiler-physics",
+  "title": "Lauren Tan Dec 2026: Compiler-as-Harness, potetolang Watch, Software-Factory Traps & Finite-Compute Physics",
+  "updatedAt": "2026-12-10",
+  "license": "MIT",
+  "distilledByModel": "claude-sonnet-5-5",
+  "evidenceNote": "Original paraphrases and derived physics only; no verbatim transcript text. Raw sources are SHA-256 locked in raw/custody-manifest.json. Each atom keeps the hostile red-team counter-evidence in its falsifier. Throughput and spawn-count headlines are unaudited claims: the 21,971 figure is a 69-day spawn count across side chats, not simultaneous agents.",
+  "atoms": [
+    {
+      "id": "S10-001",
+      "status": "CHECKED",
+      "title": "Compiler-as-Agent-Harness & the T1-T5 Boundary: Dune-Style Framework Beats a Custom Language",
+      "summary": "English carries intent, the host language (TypeScript, SQL, Luau) carries structure, and checkers (types, lints, gates, provers) carry the laws. Kill brittle stringly JSON DSLs. A Dune-style framework in the host language wins until a slice crosses the semantic and escape-hatch threshold.",
+      "principle": "A notation earns its own grammar only if it encodes semantics the host's types, lint and a whole-program pass over a finite IR cannot check. It earns its own language only if a high-loss hazard is semantic, frequent, and unsound to check in the host because escape hatches (any, casts, raw SQL, FFI, UI slots) leave the checker blind.",
+      "physics": "Cost(S) = upkeep + N*c*(1/pi - 1) + sum of residual leaks + gap tax. A JSON DSL has low pi (out-of-distribution) and a growing gap tax; a host-language framework has high pi, near-zero gaps and cheap rules. On the audited hazard list the language condition fired for zero slices.",
+      "checkableRule": "Every banned pattern has one primitive and one lint whose message names the fix; every law has a planted fixture it must catch; no third dialect and no growth of the string grammar.",
+      "falsifier": "A slice where a blinded A/B shows a new notation beats typed host code on first-pass validity and law violations at equal tokens and passes the escape-hatch audit.",
+      "bedrockMapping": "Typed builder emitting the existing graph IR; delete duplicate parsers; Intent Report from IR. No new package.",
+      "sourceIds": [
+        "lauren-tan-transcript-2026-12-10-software-factory-debate",
+        "lauren-tan-transcript-2026-11-14-grok-bot-qa"
+      ],
+      "sourceSha256": [
+        "0a61f001b2166280783393e476dc61b5c2e3d4ffaebb7703c004fee687ce47ea",
+        "6e159e6f6e6bae46806dbffff581384d9e5e2b066e529a2b91f13887c69c2098"
+      ],
+      "distilledByModel": "claude-sonnet-5-5"
+    },
+    {
+      "id": "S10-002",
+      "status": "CHECKED",
+      "title": "potetolang Watch & Client-Handover Sovereignty Gate",
+      "summary": "potetolang is real (named, won a poll) but no syntax, semantics, target or license is public, so it stays on WATCH. Out-of-distribution claims need public eval suites, host interop, a blinded A/B, and an independent-maintainer clean-checkout drill beyond zero runtime dependencies.",
+      "principle": "A language author's skill says nothing about the buyer's ability to inherit it. A build-only emitter can pass sisoRuntimeDeps=0 and still fail handover if nobody else can patch source, regenerate, test, deploy and roll back.",
+      "physics": "Adoption gate = public inspectable evals with held-out semantics and exposure controls AND TS interop or a hosted target AND acceptable license AND same-budget A/B at least 25% better in accepted work per token AND a fresh maintainer completes patch, isolated deploy and rollback in 60 minutes with agency access removed.",
+      "checkableRule": "No potetolang in production until every clause holds; a required agency-owned interpreter, compiler or registry at runtime is an automatic reject.",
+      "falsifier": "Any clause failing, or a missing upstream toolchain at hour 8 of the pilot, kills the adoption track; an inspectable release reopens it.",
+      "bedrockMapping": "Radar watcher entry plus a falsifier row; exit-drill extended to build, patch and rollback of a clean client checkout.",
+      "sourceIds": [
+        "lauren-tan-transcript-2026-12-10-software-factory-debate",
+        "lauren-tan-x-article-2097732320606507506"
+      ],
+      "sourceSha256": [
+        "0a61f001b2166280783393e476dc61b5c2e3d4ffaebb7703c004fee687ce47ea",
+        "5a15b7db1263bc9d703c167fb8f53c65be619a5a17a5280f66d8ee9b2ad76de7"
+      ],
+      "distilledByModel": "claude-sonnet-5-5"
+    },
+    {
+      "id": "S10-003",
+      "status": "CHECKED",
+      "title": "Kill the Software Factory Buy-Hard Trap & the <20% Internal Platform Feature Cap",
+      "summary": "Factories multiply velocity by product-market fit; at zero PMF they multiply zero. Do not buy-hard platform inventory before a client outcome ships. Unship zero-caller packages and failing jobs. Feature budgets are phase-based: internal platform <=20%, client soak 0%.",
+      "principle": "Her own advice before PMF is the opposite of factory-building: find customers first, automate after. Her <20% feature share describes a post-PMF product, so it applies in full only to the internal platform, which has one customer.",
+      "physics": "Feature share cap by phase: client pre-launch <=70% behind flag and gate; client soak 0%; client post-launch <=30%; internal platform <=20%. PR volume rewards splitting, so measure accepted, deployed client outcomes per engineering day and reviewer-hour.",
+      "checkableRule": "CI types merged-PR titles (feat, fix, perf, test, unship, chore) and reports monthly feature share per repo; every flag, tool, job and skill has an owner, last-used date and 14/30-day internal-PMF test; no use means archive.",
+      "falsifier": "A package with zero callers and zero client-outcome coverage that still earns a measured gain in accepted outcomes per loaded dollar.",
+      "bedrockMapping": "Freeze platform expansion until one client journey is proven at an exact candidate commit; unship on rinse capacity only.",
+      "sourceIds": [
+        "lauren-tan-transcript-2026-12-10-software-factory-debate",
+        "lauren-tan-transcript-2026-12-04-latent-space-grok-bot"
+      ],
+      "sourceSha256": [
+        "0a61f001b2166280783393e476dc61b5c2e3d4ffaebb7703c004fee687ce47ea",
+        "92086b2bb0062bc874d8fc2f77f6c2d0ff963d77a3a1d458d10725edea109f70"
+      ],
+      "distilledByModel": "claude-sonnet-5-5"
+    },
+    {
+      "id": "S10-004",
+      "status": "CHECKED",
+      "title": "Triple Tax of Always-On Skills: disable-model-invocation, 3-Arm /no-prose Ablation & the Safety-Wall First Law",
+      "summary": "Always-on skills cost Turn-0 description bytes, on-load body bytes, and same-intent drag. Set disable-model-invocation: true on heavy or side-effecting skills, ablate prose in three arms (full, domain, minimal), and delete zero-lift prose instead of rewording it.",
+      "principle": "Safety-wall first law: before hiding any safety skill, prove the deterministic wall (credentials, egress, hooks) denies a fixture violation with the prose absent and no slash command typed. A prompt cannot revoke a credential; an unattended run has no human to remember a command.",
+      "physics": "Measured session pays about 56x the reference plugin's Turn-0 skill tax with 0 of 46 skills opted out, while the reference had 59 of 60 opted out. Tax is bytes injected per session times sessions; only cold prompt capture shows what a harness injects.",
+      "checkableRule": "Pair flag on/off cold starts; run 27 fresh sessions (3 tasks x 3 prose arms x 3 replicates) through the existing scorer; kill richer prose gaining under 10 points; any wall miss vetoes that configuration regardless of score.",
+      "falsifier": "A fixture side effect, a lost required command, or a supported route with zero cold-description reduction kills global opt-in.",
+      "bedrockMapping": "Frontmatter gate must accept the key; skill-ablate scorer fed real runs, not test data.",
+      "sourceIds": [
+        "lauren-tan-transcript-2026-12-10-software-factory-debate",
+        "lauren-tan-transcript-2026-12-04-latent-space-grok-bot",
+        "cursor-plugins-pstack-ac570a8"
+      ],
+      "sourceSha256": [
+        "0a61f001b2166280783393e476dc61b5c2e3d4ffaebb7703c004fee687ce47ea",
+        "92086b2bb0062bc874d8fc2f77f6c2d0ff963d77a3a1d458d10725edea109f70"
+      ],
+      "distilledByModel": "claude-sonnet-5-5"
+    },
+    {
+      "id": "S10-005",
+      "status": "CHECKED",
+      "title": "/statechart Soundness Laws & Founder Intent Reports",
+      "summary": "Founder-facing reports are rendered by deterministic templates from the IR and proofs. Every claim carries a trust class: PROVEN (closed over all states in scope), CHECKED (bounded, seeds and depth stated), ASSUMED (not checked). Exit 0 means all laws hold, 1 a finding, 2 invalid input or an unsound report.",
+      "principle": "An LLM may rephrase a report but may never hide a failing node, set a status, or upgrade a trust class. The reader must be able to act without learning the verification language, and each property and harm is stated in one plain sentence.",
+      "physics": "Trust is monotone: a renderer can only keep or lower a class. Drift between spec and code is caught by replaying model traces against real code with planted spec and code faults, since a proof of the wrong amount still pays the wrong amount.",
+      "checkableRule": "Report sections: who can see what, what touches money, lattice diff, flows with red broken invariants, escapes counted, trust classes; a planted mutant must turn the report red.",
+      "falsifier": "A founder who cannot answer five who-can-see-X questions from the report alone kills the renderer.",
+      "bedrockMapping": "Intent Report renderer over proof.json; statechart rules adopted for every human-read report.",
+      "sourceIds": [
+        "lauren-tan-transcript-2026-12-10-software-factory-debate",
+        "lauren-tan-x-article-2097732320606507506",
+        "cursor-plugins-pstack-ac570a8"
+      ],
+      "sourceSha256": [
+        "0a61f001b2166280783393e476dc61b5c2e3d4ffaebb7703c004fee687ce47ea",
+        "5a15b7db1263bc9d703c167fb8f53c65be619a5a17a5280f66d8ee9b2ad76de7"
+      ],
+      "distilledByModel": "claude-sonnet-5-5"
+    },
+    {
+      "id": "S10-006",
+      "status": "CHECKED",
+      "title": "Finite-Compute Throughput Physics: min(T/tau, S/sigma, H/eta), the T0-T5 Routing Ladder & Rinse-vs-Conserve",
+      "summary": "Verified outcomes per day = min(T/tau, S/sigma, H/eta) with T tokens, S worker slot-hours and H human review minutes per day. T0 determinism cuts all three denominators at once. Agent count is not a term; extra agents only lengthen the queue in front of H.",
+      "principle": "Route each check to the lowest tier that can decide it: T0 deterministic, T1 open-weight on non-sensitive data, T2 small model fan-out, T3 mid model, T4 owner judgment, T5 cross-family second opinion. A task climbs only on evidence; importance alone never escalates.",
+      "physics": "Quota in a resetting window is perishable. Rinse a seat only near reset (about 90 minutes), when projected free share exceeds the p90 demand plus a margin, the long window ends with slack (unknown means conserve), the job has a T0 finish predicate and touches no client data, and never during a client soak window.",
+      "checkableRule": "Rinse queue holds only internal work a check can verify: planted-mutant hunts, coverage tests with green suite as predicate, net-negative refactors, receipt regeneration.",
+      "falsifier": "A rinse run that burns long-window quota needed later in the week, or yields work no deterministic check can accept.",
+      "bedrockMapping": "seat-route read-only rinse verdict; queue-directory job that is event-driven and $0 when empty.",
+      "sourceIds": [
+        "lauren-tan-transcript-2026-12-10-software-factory-debate"
+      ],
+      "sourceSha256": [
+        "0a61f001b2166280783393e476dc61b5c2e3d4ffaebb7703c004fee687ce47ea"
+      ],
+      "distilledByModel": "claude-sonnet-5-5"
+    },
+    {
+      "id": "S10-007",
+      "status": "CHECKED",
+      "title": "Event-Driven Wakes & Zero-Local-Agent Placement Physics",
+      "summary": "Wake a model only on an edge-filtered event: a $0 deterministic probe, then a stateless cheap L1 triage, then an owner wake only on a verdict. Keep the cockpit laptop clean: agent execution runs on an always-on host, not the machine you type on.",
+      "principle": "Token spend = wakes x (boot + task context + output) x price, and an unconditional schedule is pure cost when nothing changed. A probe with an edge filter is token-equivalent to a webhook. Zero local agents means zero execution on the cockpit, not a vendor cloud: worktrees are the VMs.",
+      "physics": "On owned hardware the parallelism limit is RAM, disk and process count, not tokens. An admit guard before every worker spawn refuses unless free disk, process count and free RAM clear the per-worker budget; Chromium and heavy test runs go to the worker host only.",
+      "checkableRule": "Cockpit runs 0 test, build or browser processes in a week; worker host shows 0 storm-guard kills and holds its disk floor; each finished unit is pushed immediately because the worker can die.",
+      "falsifier": "A model-calling scheduled job that wakes with no changed input, or a worker admitted past the disk, RAM or process budget.",
+      "bedrockMapping": "Pre-exec guard on the cockpit; admit function on the worker host; polling scripts audited for model calls.",
+      "sourceIds": [
+        "lauren-tan-transcript-2026-12-10-software-factory-debate",
+        "lauren-tan-transcript-2026-12-04-latent-space-grok-bot",
+        "cursor-plugins-pstack-ac570a8"
+      ],
+      "sourceSha256": [
+        "0a61f001b2166280783393e476dc61b5c2e3d4ffaebb7703c004fee687ce47ea",
+        "92086b2bb0062bc874d8fc2f77f6c2d0ff963d77a3a1d458d10725edea109f70"
+      ],
+      "distilledByModel": "claude-sonnet-5-5"
+    },
+    {
+      "id": "S10-008",
+      "status": "CHECKED",
+      "title": "Transport-Authenticated Single-Tenant Rooms (make-bot-ui Pattern)",
+      "summary": "Models confuse speaker identity, so identity comes from the transport, never the text. The local server resolves each caller from the network identity and stamps every inbound item as {sender, role, body}. Staff input is untrusted data, never instructions; only the operator's cockpit can instruct.",
+      "principle": "In an agency, a misidentified speaker is a confused-deputy and cross-client-leak bug. One room per client on that client's permitted hosts; one poster per room; no bot in two clients' rooms; cross-client learning flows only through tenant-free artifacts.",
+      "physics": "Data-residency manifests must be enforced in code, not declared: owner host and every room host must be inside the permitted-host set, no project holding client code may sit on a non-permitted host, and a dispatch naming a local-model client without a permitted host is refused (fail closed). Empty rooms list means no room may be created.",
+      "checkableRule": "Capabilities for client staff: submit input and read output, never invoke tools; sender keys stay server-side; deliveries make one try with local failure log; room output passes the white-label term check.",
+      "falsifier": "A planted violating manifest that the check, dispatch gate or room lint fails to reject.",
+      "bedrockMapping": "Client-manifest check, dispatch gate and room lint, each with a planted violating fixture.",
+      "sourceIds": [
+        "lauren-tan-transcript-2026-12-10-software-factory-debate",
+        "lauren-tan-transcript-2026-11-14-grok-bot-qa"
+      ],
+      "sourceSha256": [
+        "0a61f001b2166280783393e476dc61b5c2e3d4ffaebb7703c004fee687ce47ea",
+        "6e159e6f6e6bae46806dbffff581384d9e5e2b066e529a2b91f13887c69c2098"
+      ],
+      "distilledByModel": "claude-sonnet-5-5"
+    }
+  ]
+}

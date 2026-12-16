@@ -1,0 +1,254 @@
+{
+  "schema": "siso.scars/1",
+  "scars": [
+    {
+      "id": "SCAR-001",
+      "title": "Blind remote dispatch without repo synced on target host",
+      "machineGuard": "packages/fleet/dispatch-preflight.ts",
+      "safeToDeleteWhen": "Orchestrator runtime natively verifies remote checkout HEAD before spawning any worker."
+    },
+    {
+      "id": "SCAR-002",
+      "title": "Mega-prompts and scratch-folder double-work burning 3x-8x tokens",
+      "machineGuard": "packages/fleet/scope.ts",
+      "safeToDeleteWhen": "Harness enforces <=12-file worktree isolation by default across all builders."
+    },
+    {
+      "id": "SCAR-003",
+      "title": "Non-auth topology role enums tripping capability-not-role gate",
+      "machineGuard": "packages/scan/extract.ts",
+      "safeToDeleteWhen": "Type-aware auth-boundary taint analysis replaces lexical identifier matching."
+    },
+    {
+      "id": "SCAR-004",
+      "title": "Cold-start agents re-grepping repo instead of reading one auto-generated map",
+      "machineGuard": "packages/fleet/map-gen.ts",
+      "safeToDeleteWhen": "Native IDE/harness injects live symbol graph automatically at 0 boot bytes."
+    },
+    {
+      "id": "SCAR-005",
+      "title": "Self-reported audit scores masking unverified or forged feature proofs",
+      "machineGuard": "packages/teeth/prove-anti-forge.ts",
+      "safeToDeleteWhen": "CI hardware attestation signs every build and test transcript automatically."
+    },
+    {
+      "id": "SCAR-006",
+      "title": "Git rename detection dropping old paths in changed-file test selectors",
+      "machineGuard": "packages/testloop/changed.ts",
+      "safeToDeleteWhen": "Test runner receives exact VCS base/head path maps directly from the forge."
+    },
+    {
+      "id": "SCAR-007",
+      "title": "Deleted, unresolved, type-only or comment-regex imports silently skipped by test graph",
+      "machineGuard": "packages/testloop/graph.ts",
+      "safeToDeleteWhen": "Runtime module-graph tracing replaces static import scanning with zero blind spots."
+    },
+    {
+      "id": "SCAR-008",
+      "title": "PR write credentials or world-shared /tmp compile cache poisoning trunk proof trust boundary",
+      "machineGuard": "packages/gates/v2/ci-physics.ts",
+      "safeToDeleteWhen": "Every CI job runs in an ephemeral single-tenant microVM with hardware-isolated signing."
+    },
+    {
+      "id": "SCAR-009",
+      "title": "Mutation gate counting timeouts or infra crashes as kills or running full suites per mutant",
+      "machineGuard": "packages/teeth/diff-mutants.ts",
+      "safeToDeleteWhen": "Runtime mutant coverage maps execute only killing subtests with typed infra verdicts."
+    },
+    {
+      "id": "SCAR-010",
+      "title": "Uncollapsed per-SHA verify concurrency starving trunk runners in multi-hour zombie queues",
+      "machineGuard": "packages/gates/v2/ci-physics.ts",
+      "safeToDeleteWhen": "Warm persistent verification daemon supersedes GitHub Actions per-commit scheduling."
+    },
+    {
+      "id": "SCAR-011",
+      "title": "Duplicate static checks (check:fast + standalone typecheck/lint/sg) burning 2x PR wall time",
+      "machineGuard": "packages/gates/v2/ci-physics.ts",
+      "safeToDeleteWhen": "Single unified DAG verifier schedules every static and test action exactly once."
+    },
+    {
+      "id": "BOS-012",
+      "title": "Retention succeeds with nothing eligible to prune",
+      "machineGuard": "packages/vaccines/business.ts",
+      "safeToDeleteWhen": "A mandatory platform control enforces this invariant and rejects the same broken fixture."
+    },
+    {
+      "id": "BOS-013",
+      "title": "Outbound links and deploy settings agree with PUBLIC_HOST",
+      "machineGuard": "packages/vaccines/business.ts",
+      "safeToDeleteWhen": "A mandatory platform control enforces this invariant and rejects the same broken fixture."
+    },
+    {
+      "id": "BOS-014",
+      "title": "Only failures after the latest clean start halt imports",
+      "machineGuard": "packages/vaccines/business.ts",
+      "safeToDeleteWhen": "A mandatory platform control enforces this invariant and rejects the same broken fixture."
+    },
+    {
+      "id": "BOS-015",
+      "title": "Newest poll, strict schema, fresh briefing and two link gates",
+      "machineGuard": "packages/vaccines/business.ts",
+      "safeToDeleteWhen": "A mandatory platform control enforces this invariant and rejects the same broken fixture."
+    },
+    {
+      "id": "BOS-016",
+      "title": "Real PostgreSQL kills thirty distinct mutants across seven ledger rules",
+      "machineGuard": "packages/vaccines/business.ts",
+      "safeToDeleteWhen": "A mandatory platform control enforces this invariant and rejects the same broken fixture."
+    },
+    {
+      "id": "BOS-017",
+      "title": "One writer per external field and no sheet-wide clears",
+      "machineGuard": "packages/vaccines/business.ts",
+      "safeToDeleteWhen": "A mandatory platform control enforces this invariant and rejects the same broken fixture."
+    },
+    {
+      "id": "BOS-018",
+      "title": "Release verdict requires clean exit, valid workers, suite coverage and completed viewports",
+      "machineGuard": "packages/vaccines/business.ts",
+      "safeToDeleteWhen": "A mandatory platform control enforces this invariant and rejects the same broken fixture."
+    },
+    {
+      "id": "BOS-019",
+      "title": "Per-line cumulative reversals and exact opening and daily balances",
+      "machineGuard": "packages/vaccines/business.ts",
+      "safeToDeleteWhen": "A mandatory platform control enforces this invariant and rejects the same broken fixture."
+    },
+    {
+      "id": "BOS-020",
+      "title": "Lease rechecks, error cleanup, reset fingerprints and serialized bundle publication",
+      "machineGuard": "packages/vaccines/business.ts",
+      "safeToDeleteWhen": "A mandatory platform control enforces this invariant and rejects the same broken fixture."
+    },
+    {
+      "id": "STREAM-021",
+      "title": "Detach SSH descriptors before setsid and clean disk-backed build spools",
+      "incident": "Deploy held the SSH channel open. Large build spools filled tmpfs.",
+      "sources": [
+        "Multistream PR #195 (5e9b8011c09f)",
+        "Multistream PR #207 (f201638017dc)",
+        "Multistream PR #217 (83d83b5d82e7)"
+      ],
+      "machineGuard": "packages/vaccines/multistream-gate.test.ts",
+      "fast": true,
+      "safeToDeleteWhen": "The launcher closes inherited descriptors and the build service guarantees disk storage and cleanup on termination."
+    },
+    {
+      "id": "STREAM-022",
+      "title": "Pace polls and pre-action reads through one room reader within the host budget",
+      "incident": "Idle traffic and direct pre-action probes bypassed pacing and host-wide Retry-After.",
+      "sources": [
+        "Multistream PR #184 (b3d66684fce8)",
+        "Multistream PR #187 (4913de93c14e)",
+        "Multistream PR #191 (3040c9a25423)",
+        "Multistream PR #199 (e9ad041e0711)",
+        "Multistream PR #214 (f43537026be2)"
+      ],
+      "machineGuard": "packages/vaccines/multistream-gate.test.ts",
+      "fast": true,
+      "safeToDeleteWhen": "Every provider request goes through a metered reader that rejects idle, overlapping and paused sends."
+    },
+    {
+      "id": "STREAM-023",
+      "title": "Count login-only metadata and preserve signed jars and newer live revisions",
+      "incident": "Guest metadata counted as login and stale copies replaced newer state.",
+      "sources": [
+        "Multistream PR #221 (902a4df63195)"
+      ],
+      "machineGuard": "packages/vaccines/multistream-gate.test.ts",
+      "fast": true,
+      "safeToDeleteWhen": "The storage boundary enforces provider identity and monotone updates for both save and restore."
+    },
+    {
+      "id": "STREAM-024",
+      "title": "Admit the bound publisher only after normal, stuck-tab and frozen-controller cutoff drills",
+      "incident": "A relay cut cannot stop a browser publisher. The proposed admission check requires independent cutoff proof.",
+      "sources": [
+        "Multistream PR #218 (7d2a3cb10382)"
+      ],
+      "machineGuard": "packages/vaccines/multistream-gate.test.ts",
+      "fast": true,
+      "safeToDeleteWhen": "The browser runtime verifies target removal and revokes publication even with a frozen controller."
+    },
+    {
+      "id": "STREAM-025",
+      "title": "Start proof after the mutation returns and preserve omitted JSONB deadlines",
+      "incident": "A mid-action read counted as proof and an omitted heartbeat key erased the re-armed window.",
+      "sources": [
+        "Multistream PR #196 (8f8ad2d664f6)",
+        "Multistream PR #207 (f201638017dc)"
+      ],
+      "machineGuard": "packages/vaccines/multistream-gate.test.ts",
+      "fast": true,
+      "safeToDeleteWhen": "The mutation boundary issues a completion fence and the store preserves absent deadline keys."
+    },
+    {
+      "id": "STREAM-026",
+      "title": "Isolate tenants, judge lagged replies and recover after a cut with a blind sibling",
+      "incident": "Lag skewed arrival logs, one pause distorted teardown and a blind sibling stalled post-cut recovery.",
+      "sources": [
+        "Multistream PR #191 (3040c9a25423)",
+        "Multistream PR #198 (a2871e0c7bfe)",
+        "Multistream PR #207 (f201638017dc)",
+        "Multistream PR #215 (8e5911422577)",
+        "Multistream PR #216 (c2f8e1ee4de1)",
+        "Multistream PR #220 (40a1e078441e)"
+      ],
+      "machineGuard": "packages/vaccines/multistream-gate.test.ts",
+      "fast": true,
+      "safeToDeleteWhen": "A mandatory transport drill proves tenant isolation, pause bounds and timely recovery with unreadable blind siblings."
+    },
+    {
+      "id": "SCAR-027",
+      "title": "macOS test Postgres churn leaking fseventsd to tens of GiB RAM and terabytes of swap writes",
+      "machineGuard": "packages/vaccines/host-scars.ts",
+      "safeToDeleteWhen": "Every macOS disposable test DB mounts on a .fseventsd/no_log APFS sparseimage or kernel FSEvents exempts PGDATA."
+    },
+    {
+      "id": "SCAR-028",
+      "title": "Static Linux VM pinning half of unified RAM on <=32 GiB Apple Silicon hosts and starving services/builders",
+      "machineGuard": "packages/vaccines/host-scars.ts",
+      "safeToDeleteWhen": "Apple Silicon Business OS hosts run native services dynamically with live fseventsd and swap-rate telemetry."
+    },
+    {
+      "id": "SCAR-029",
+      "title": "In-place truncation of non-O_APPEND daemon logs creating multi-GB sparse null holes that hang stops",
+      "machineGuard": "packages/vaccines/host-scars.ts",
+      "safeToDeleteWhen": "All daemon log rotation uses atomic rename+reopen or O_APPEND-enforced log pipes."
+    },
+    {
+      "id": "SCAR-030",
+      "title": "Shell-sourcing Docker-style .env files failing on unquoted spaces and evaluating tokens",
+      "machineGuard": "packages/vaccines/host-scars.ts",
+      "safeToDeleteWhen": "Every native service launcher parses .env via a non-eval env-exec loader or node --env-file."
+    },
+    {
+      "id": "SCAR-031",
+      "title": "Disposable browser user-data .db cache files deadlocking worktree retirement guards",
+      "machineGuard": "packages/vaccines/host-scars.ts",
+      "safeToDeleteWhen": "Worktree cleanup recognizes secret-free browser profiles while rejecting standalone DBs and credential files."
+    },
+    {
+      "id": "SCAR-032",
+      "date": "2026-12-13",
+      "title": "Native cutover leaving orphaned LaunchAgents and helper scripts polling deleted Lima docker.sock",
+      "machineGuard": "packages/vaccines/host-scars.ts",
+      "safeToDeleteWhen": "All host daemons route through a single native/Docker adapter (box.sh/env-exec) verified by unit tests."
+    },
+    {
+      "id": "SCAR-033",
+      "date": "2026-12-13",
+      "title": "Silent LaunchAgent/daemon failures and stale heartbeats going undetected until staff report broken mic/feedback",
+      "machineGuard": "packages/vaccines/host-scars.ts",
+      "safeToDeleteWhen": "60s probes and health checks alert on any non-zero periodic daemon exit or stale voice heartbeat."
+    },
+    {
+      "id": "SCAR-034",
+      "date": "2026-12-13",
+      "title": "Release/land gates proceeding after rejected git push or ignoring a broken journey gate on main",
+      "machineGuard": "packages/vaccines/host-scars.ts",
+      "safeToDeleteWhen": "Land gates fail closed on push errors and broken main journeys are repaired before landing further PRs."
+    }
+  ]
+}

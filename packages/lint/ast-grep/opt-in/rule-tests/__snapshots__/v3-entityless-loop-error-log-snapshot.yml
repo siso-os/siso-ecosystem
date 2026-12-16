@@ -1,0 +1,36 @@
+id: v3-entityless-loop-error-log
+snapshots:
+  "for (const room of rooms) { try { await poll(room); } catch (err) { log.warn(err.name); } }":
+    labels:
+    - source: log.warn(err.name)
+      style: primary
+      start: 68
+      end: 86
+    - source: catch (err) { log.warn(err.name); }
+      style: secondary
+      start: 54
+      end: 89
+  "try { run(); } catch (e) { console.error('failed', e.name); }":
+    labels:
+    - source: console.error('failed', e.name)
+      style: primary
+      start: 27
+      end: 58
+    - source: catch (e) { console.error('failed', e.name); }
+      style: secondary
+      start: 15
+      end: 61
+  "try { run(); } catch (error) { logger.error(`failed: ${error.name}`); }":
+    labels:
+    - source: "logger.error(`failed: ${error.name}`)"
+      style: primary
+      start: 31
+      end: 68
+    - source: "catch (error) { logger.error(`failed: ${error.name}`); }"
+      style: secondary
+      start: 15
+      end: 71
+    - source: ${error.name}
+      style: secondary
+      start: 53
+      end: 66

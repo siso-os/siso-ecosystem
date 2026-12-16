@@ -1,0 +1,9 @@
+# gitleaks for `npm run verify` (gitleaks dir .): the default rules, minus only what git never sees. Every path below is
+# in .gitignore (generated output, the test verdict cache, scratch, installed packages), and test/repo.test.ts holds
+# this list to that: no source file, fixture or doc can be allowlisted here.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "gitignored output only"
+paths = ['''^node_modules/''', '''^\.out/''', '''^scratch/''', '''^\.siso/''']

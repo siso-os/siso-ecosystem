@@ -1,0 +1,20 @@
+id: v2-swallowed-promise-catch
+snapshots:
+  p.catch(() => null);:
+    labels:
+    - source: p.catch(() => null)
+      style: primary
+      start: 0
+      end: 19
+  p.catch(() => undefined);:
+    labels:
+    - source: p.catch(() => undefined)
+      style: primary
+      start: 0
+      end: 24
+  p.catch(noop);:
+    labels:
+    - source: p.catch(noop)
+      style: primary
+      start: 0
+      end: 13

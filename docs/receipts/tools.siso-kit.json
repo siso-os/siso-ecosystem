@@ -1,0 +1,68 @@
+{
+  "schema": "siso.feature-receipt/2",
+  "feature": "tools.siso-kit",
+  "verifier": "node --test bin/siso-kit.test.ts",
+  "runs": [
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 13
+    },
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 13
+    }
+  ],
+  "inputs": {
+    "files": 107,
+    "sha256": "345d0c081c1de785ccc068461254f9f991a3bf93f384244d0557dc6ee5e0bb2f"
+  },
+  "planted": {
+    "mutants": [
+      "M-V12",
+      "M-V13",
+      "M-W25",
+      "M-V2126-KIT-QUEUE",
+      "M-V2126-KIT-PROTECTED",
+      "M-V2126-KIT-PROTECTED-VALID",
+      "M-V2126-KIT-PROTECTED-DOTDOT",
+      "M-V2126-KIT-LOCK-KEEPS",
+      "M-V2127-KIT-RUNS-ON",
+      "M-V2128-KIT-BEDROCK-GUARD",
+      "M-V2129-DOCTOR-TWINS",
+      "M-V2129-DOCTOR-TWIN-SEVERITY",
+      "M-V2129-DOCTOR-TWIN-NAMED",
+      "M-V2141-KIT-TRUNK-KEY",
+      "M-V2142-KIT-PROVE-EMPTY",
+      "M-V2142-KIT-PROOFS-REASON",
+      "M-V2142-KIT-INIT-RECORDS",
+      "M-V2142-KIT-SYNC-RECORDS",
+      "M-V2142-KIT-DOCTOR-NAMES",
+      "M-V2142-KIT-PROOFS-NONE"
+    ],
+    "killed": [
+      "M-V12",
+      "M-V13",
+      "M-W25",
+      "M-V2126-KIT-QUEUE",
+      "M-V2126-KIT-PROTECTED",
+      "M-V2126-KIT-PROTECTED-VALID",
+      "M-V2126-KIT-PROTECTED-DOTDOT",
+      "M-V2126-KIT-LOCK-KEEPS",
+      "M-V2127-KIT-RUNS-ON",
+      "M-V2128-KIT-BEDROCK-GUARD",
+      "M-V2141-KIT-TRUNK-KEY",
+      "M-V2142-KIT-PROVE-EMPTY",
+      "M-V2142-KIT-PROOFS-REASON",
+      "M-V2142-KIT-INIT-RECORDS",
+      "M-V2142-KIT-SYNC-RECORDS",
+      "M-V2142-KIT-DOCTOR-NAMES",
+      "M-V2142-KIT-PROOFS-NONE",
+      "M-V2129-DOCTOR-TWINS",
+      "M-V2129-DOCTOR-TWIN-SEVERITY",
+      "M-V2129-DOCTOR-TWIN-NAMED"
+    ]
+  },
+  "ms": 46012
+}

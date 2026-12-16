@@ -1,0 +1,122 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<feed xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/" xmlns:arxiv="http://arxiv.org/schemas/atom" xmlns="http://www.w3.org/2005/Atom">
+  <id>https://arxiv.org/api/ebw6t9fmWbsGP+LHWDPVeDhLH+M</id>
+  <title>arXiv Query: search_query=&amp;id_list=2507.19457,2608.11345,2509.19349&amp;start=0&amp;max_results=10</title>
+  <updated>2026-12-10T03:17:17Z</updated>
+  <link href="https://arxiv.org/api/query?search_query=&amp;start=0&amp;max_results=10&amp;id_list=2507.19457,2608.11345,2509.19349" type="application/atom+xml"/>
+  <opensearch:itemsPerPage>10</opensearch:itemsPerPage>
+  <opensearch:totalResults>3</opensearch:totalResults>
+  <opensearch:startIndex>0</opensearch:startIndex>
+  <entry>
+    <id>http://arxiv.org/abs/2509.19349v1</id>
+    <title>ShinkaEvolve: Towards Open-Ended And Sample-Efficient Program Evolution</title>
+    <updated>2025-09-17T17:49:02Z</updated>
+    <link href="https://arxiv.org/abs/2509.19349v1" rel="alternate" type="text/html"/>
+    <link href="https://arxiv.org/pdf/2509.19349v1" rel="related" type="application/pdf" title="pdf"/>
+    <summary>We introduce ShinkaEvolve: a new open-source framework leveraging large language models (LLMs) to advance scientific discovery with state-of-the-art performance and unprecedented efficiency. Recent advances in scaling inference time compute of LLMs have enabled significant progress in generalized scientific discovery. These approaches rely on evolutionary agentic harnesses that leverage LLMs as mutation operators to generate candidate solutions. However, current code evolution methods suffer from critical limitations: they are sample inefficient, requiring thousands of samples to identify effective solutions, and remain closed-source, hindering broad adoption and extension. ShinkaEvolve addresses these limitations, introducing three key innovations: a parent sampling technique balancing exploration and exploitation, code novelty rejection-sampling for efficient search space exploration, and a bandit-based LLM ensemble selection strategy. We evaluate ShinkaEvolve across diverse tasks, demonstrating consistent improvements in sample efficiency and solution quality. ShinkaEvolve discovers a new state-of-the-art circle packing solution using only 150 samples, designs high-performing agentic harnesses for AIME mathematical reasoning tasks, identifies improvements to ALE-Bench competitive programming solutions, and discovers novel mixture-of-expert load balancing loss functions that illuminate the space of optimization strategies. Our results demonstrate that ShinkaEvolve achieves broad applicability with exceptional sample efficiency. By providing open-source accessibility and cost-efficiency, this work democratizes open-ended discovery across diverse computational problems.</summary>
+    <category term="cs.CL" scheme="http://arxiv.org/schemas/atom"/>
+    <category term="cs.LG" scheme="http://arxiv.org/schemas/atom"/>
+    <published>2025-09-17T17:49:02Z</published>
+    <arxiv:comment>52 pages, 14 figures</arxiv:comment>
+    <arxiv:primary_category term="cs.CL"/>
+    <author>
+      <name>Robert Tjarko Lange</name>
+    </author>
+    <author>
+      <name>Yuki Imajuku</name>
+    </author>
+    <author>
+      <name>Edoardo Cetin</name>
+    </author>
+  </entry>
+  <entry>
+    <id>http://arxiv.org/abs/2608.11345v2</id>
+    <title>MergirafSemi: A Language-Agnostic Semistructured Merge Tool</title>
+    <updated>2026-08-24T18:15:31Z</updated>
+    <link href="https://arxiv.org/abs/2608.11345v2" rel="alternate" type="text/html"/>
+    <link href="https://arxiv.org/pdf/2608.11345v2" rel="related" type="application/pdf" title="pdf"/>
+    <summary>Developers frequently face merge conflicts when integrating concurrent changes. Most merge tools rely on unstructured, line-based comparisons, often producing spurious conflicts and missing actual conflicts. To address these limitations, structure-aware merge tools have been proposed, which leverage syntactic representations to improve merge accuracy. However, fully structured tools may incur higher computational cost, and language-specific tools require significant development and maintenance effort. To balance these trade-offs, we propose MergirafSemi, a language-agnostic semistructured merge tool that captures structural information without requiring full structural modeling or language-specific implementations, and applies line-based merging within specific program regions, such as method bodies in Java. Our tool leverages lightweight Concrete Syntax Trees to guide merging decisions while preserving flexibility and efficiency across languages. We evaluate our tool through an empirical study on real-world merge scenarios across multiple programming languages, comparing it with unstructured, semistructured, and structured tools. Our results show that increasing structural granularity improves automatic conflict resolution but can also lead to more aggressive merge decisions, increasing the number of missed actual conflicts. In contrast, MergirafSemi achieves a more balanced trade-off, reducing spurious conflicts while maintaining competitive accuracy and better runtime performance in most common scenarios. Compared to an unstructured tool, it substantially reduces spurious conflicts, and when compared to a semistructured language-specific tool, it achieves comparable effectiveness while exhibiting more robust execution behavior and significantly lower runtime overhead.</summary>
+    <category term="cs.SE" scheme="http://arxiv.org/schemas/atom"/>
+    <published>2026-08-11T18:52:13Z</published>
+    <arxiv:comment>11 pages, 4 tables, and 5 figures</arxiv:comment>
+    <arxiv:primary_category term="cs.SE"/>
+    <author>
+      <name>Pedro Lopes</name>
+    </author>
+    <author>
+      <name>Paulo Borba</name>
+    </author>
+    <author>
+      <name>Paola Accioly</name>
+    </author>
+    <author>
+      <name>Guilherme Cavalcanti</name>
+    </author>
+  </entry>
+  <entry>
+    <id>http://arxiv.org/abs/2507.19457v2</id>
+    <title>GEPA: Reflective Prompt Evolution Can Outperform Reinforcement Learning</title>
+    <updated>2026-02-14T11:42:30Z</updated>
+    <link href="https://arxiv.org/abs/2507.19457v2" rel="alternate" type="text/html"/>
+    <link href="https://arxiv.org/pdf/2507.19457v2" rel="related" type="application/pdf" title="pdf"/>
+    <summary>Large language models (LLMs) are increasingly adapted to downstream tasks via reinforcement learning (RL) methods like Group Relative Policy Optimization (GRPO), which often require thousands of rollouts to learn new tasks. We argue that the interpretable nature of language often provides a much richer learning medium for LLMs, compared to policy gradients derived from sparse, scalar rewards. To test this, we introduce GEPA (Genetic-Pareto), a prompt optimizer that thoroughly incorporates natural language reflection to learn high-level rules from trial and error. Given any AI system containing one or more LLM prompts, GEPA samples trajectories (e.g., reasoning, tool calls, and tool outputs) and reflects on them in natural language to diagnose problems, propose and test prompt updates, and combine complementary lessons from the Pareto frontier of its own attempts. As a result of GEPA's design, it can often turn even just a few rollouts into a large quality gain. Across six tasks, GEPA outperforms GRPO by 6% on average and by up to 20%, while using up to 35x fewer rollouts. GEPA also outperforms the leading prompt optimizer, MIPROv2, by over 10% (e.g., +12% accuracy on AIME-2025), and demonstrates promising results as an inference-time search strategy for code optimization. We release our code at https://github.com/gepa-ai/gepa .</summary>
+    <category term="cs.CL" scheme="http://arxiv.org/schemas/atom"/>
+    <category term="cs.AI" scheme="http://arxiv.org/schemas/atom"/>
+    <category term="cs.LG" scheme="http://arxiv.org/schemas/atom"/>
+    <category term="cs.SE" scheme="http://arxiv.org/schemas/atom"/>
+    <published>2025-07-25T17:42:32Z</published>
+    <arxiv:comment>Accepted to ICLR 2026 (Oral). Code: https://github.com/gepa-ai/gepa</arxiv:comment>
+    <arxiv:primary_category term="cs.CL"/>
+    <author>
+      <name>Lakshya A Agrawal</name>
+    </author>
+    <author>
+      <name>Shangyin Tan</name>
+    </author>
+    <author>
+      <name>Dilara Soylu</name>
+    </author>
+    <author>
+      <name>Noah Ziems</name>
+    </author>
+    <author>
+      <name>Rishi Khare</name>
+    </author>
+    <author>
+      <name>Krista Opsahl-Ong</name>
+    </author>
+    <author>
+      <name>Arnav Singhvi</name>
+    </author>
+    <author>
+      <name>Herumb Shandilya</name>
+    </author>
+    <author>
+      <name>Michael J Ryan</name>
+    </author>
+    <author>
+      <name>Meng Jiang</name>
+    </author>
+    <author>
+      <name>Christopher Potts</name>
+    </author>
+    <author>
+      <name>Koushik Sen</name>
+    </author>
+    <author>
+      <name>Alexandros G. Dimakis</name>
+    </author>
+    <author>
+      <name>Ion Stoica</name>
+    </author>
+    <author>
+      <name>Dan Klein</name>
+    </author>
+    <author>
+      <name>Matei Zaharia</name>
+    </author>
+    <author>
+      <name>Omar Khattab</name>
+    </author>
+  </entry>
+</feed>

@@ -1,0 +1,11 @@
+id: v3-number-money-subtract
+valid:
+  - "const net = BigInt(row.inflow_minor) - BigInt(row.outflow_minor);"
+  - "const dx = Number(a.x) - Number(b.x);"
+  - "const age = Date.now() - Number(t);"
+  - "rows.toSorted((a, b) => Number(a.sameSubnet > 0) - Number(b.sameSubnet > 0));"
+invalid:
+  - "const net = Number(row.inflow_minor) - Number(row.outflow_minor);"
+  - "const diff = Number(totals.sum) - Number(prev.sum);"
+  - "const bal = parseFloat(credit) - parseFloat(debit);"
+  - "const delta = Number(net) - Number(fees);"

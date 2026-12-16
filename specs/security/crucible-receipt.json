@@ -1,0 +1,17 @@
+{
+  "command": "TZ=UTC node --test specs/security/crucible.test.ts",
+  "testSha256": "e5c8658239c4efd85c22ffcf4a07abc486d839fe510b2cd0cb7ff0f3fe3a365c",
+  "cases": [
+    "SQLi boundary refuses punctuation in a SQL schema identifier",
+    "IDOR policy proof rejects reading another customer\u2019s email",
+    "authentication bypass policy proof refuses anonymous writes",
+    "SSRF guard refuses an external origin during request planning",
+    "XSS boundary escapes markup in the generated HTML report title"
+  ],
+  "tests": 5,
+  "pass": 5,
+  "fail": 0,
+  "cancelled": 0,
+  "skipped": 0,
+  "todo": 0
+}

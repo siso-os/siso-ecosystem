@@ -1,0 +1,210 @@
+{
+  "schema": "siso.corpus-stratum/1",
+  "stratum": 14,
+  "id": "spells-metamagic-and-god-questions",
+  "title": "Spells, Metamagic and Living God Questions",
+  "updatedAt": "2026-12-14",
+  "atoms": [
+    {
+      "id": "S14-001",
+      "status": "CANDIDATE",
+      "title": "Spells 2.0 manifest and content seal",
+      "summary": "Bind a spell to its exact Markdown bytes, school, tier, invocation rules, budget and falsifier. Reject altered content before projecting it.",
+      "principle": "Review the behavior and manifest as one unit.",
+      "physics": "A SHA-256 digest detects changed bytes. It cannot establish authorship.",
+      "bedrockMapping": "packages/spells/schema.ts",
+      "tags": [
+        "siso.spell/1",
+        "manifest",
+        "seal"
+      ],
+      "topicPairs": [
+        [
+          "spell spells manifest",
+          "seal digest sha256 tier school"
+        ]
+      ]
+    },
+    {
+      "id": "S14-002",
+      "status": "CANDIDATE",
+      "title": "Grimoire compiler and skill shadowing",
+      "summary": "Expose one canonical SPELL.md through both native SKILL.md links. Count existing active skills and refuse an eighth peer before writing.",
+      "principle": "Keep each discovery surface small.",
+      "physics": "A relative symlink avoids a second editable copy. Verify both destinations and the manifest digests.",
+      "bedrockMapping": "packages/spells/compiler.ts",
+      "tags": [
+        "grimoire",
+        "symlink",
+        "shadowing"
+      ],
+      "topicPairs": [
+        [
+          "grimoire shadowing",
+          "compiler skills symlink projection cap"
+        ]
+      ]
+    },
+    {
+      "id": "S14-003",
+      "status": "CANDIDATE",
+      "title": "Superintelligence Realm Tap-In",
+      "summary": "Compose one fixed reasoning kernel, one domain checklist and one alien lens. Change the realm without loading unrelated checklists.",
+      "principle": "Spend context on the current decision.",
+      "physics": "The prompt estimator caps the composed text at 650 tokens. A performance gain needs a blinded comparison.",
+      "bedrockMapping": "packages/spells/superintelligence.ts",
+      "tags": [
+        "superintelligence",
+        "realm",
+        "collision"
+      ],
+      "topicPairs": [
+        [
+          "superintelligence realm",
+          "collision lens operators kernel tap"
+        ]
+      ]
+    },
+    {
+      "id": "S14-004",
+      "status": "CANDIDATE",
+      "title": "Anti-LARP decision contract",
+      "summary": "Record a deletion, a physical lower bound, the strongest failure mode and a decisive probe before committing to a large change.",
+      "principle": "Make an explanation answerable to an experiment.",
+      "physics": "Four nonempty fields support structural checks. Only a measured intervention can support the claim.",
+      "bedrockMapping": "spells/superintelligence/SPELL.md",
+      "tags": [
+        "DELETED",
+        "PHYSICS_FLOOR",
+        "KILLS_IT",
+        "DECISIVE_PROBE"
+      ],
+      "topicPairs": [
+        [
+          "larp decisive",
+          "probe floor deleted contract"
+        ]
+      ]
+    },
+    {
+      "id": "S14-005",
+      "status": "CANDIDATE",
+      "title": "Stigmergic stewards and evidence echoes",
+      "summary": "Record sanitized evidence in an append-only inbox. Ignore opinions. Review three fresh echoes together or escalate a new scar immediately.",
+      "principle": "Let work leave evidence for a dormant reviewer.",
+      "physics": "A per-subject cursor prevents a consumed scar from waking the next review. Ordinary wakes are a day apart.",
+      "bedrockMapping": "packages/spells/steward.ts",
+      "tags": [
+        "stigmergic",
+        "debounce",
+        "spell-echo"
+      ],
+      "topicPairs": [
+        [
+          "stigmergic steward stewards",
+          "echo echoes evidence scar debounce"
+        ]
+      ]
+    },
+    {
+      "id": "S14-006",
+      "status": "CANDIDATE",
+      "title": "Metamagic token conservation and tombstones",
+      "summary": "Replace weaker instructions before adding guidance. Record a rejected revision by digest and move repeatable checks into cantrips.",
+      "principle": "Hold the token ceiling and prohibit recursive evolution.",
+      "physics": "Compare candidate and incumbent under the same estimator and record lost ablations.",
+      "bedrockMapping": "spells/spell-evolve/SPELL.md",
+      "tags": [
+        "metamagic",
+        "conservation",
+        "ablation"
+      ],
+      "topicPairs": [
+        [
+          "metamagic evolution",
+          "conservation tombstone tombstones cantrip"
+        ]
+      ]
+    },
+    {
+      "id": "S14-007",
+      "status": "CANDIDATE",
+      "title": "Tier C abjuration review fence",
+      "summary": "Separate a wake from permission to promote. Route abjuration, credential and production changes to human review even after a scar.",
+      "principle": "Evidence can justify review without granting authority.",
+      "physics": "A direct promotion policy cannot override the Tier C fence.",
+      "bedrockMapping": "spells/rls-breach-hunter/SPELL.md",
+      "tags": [
+        "abjuration",
+        "tier c",
+        "review"
+      ],
+      "topicPairs": [
+        [
+          "abjuration credential",
+          "fence review promotion"
+        ]
+      ]
+    },
+    {
+      "id": "S14-008",
+      "status": "CANDIDATE",
+      "title": "Living God Questions and dormant question stewards",
+      "summary": "Use gq_lookup to find the decision and gq_echo to register a measured result. A dormant steward proposes tighter levers or splits a question.",
+      "principle": "Keep the active registry authoritative.",
+      "physics": "A result must change a decision and feed cost per accepted change.",
+      "bedrockMapping": "GOD-QUESTIONS/DOCTRINE.md",
+      "tags": [
+        "living god questions",
+        "gq_echo",
+        "gq_lookup"
+      ],
+      "topicPairs": [
+        [
+          "living gq",
+          "questions steward lookup echo"
+        ]
+      ]
+    },
+    {
+      "id": "S14-009",
+      "status": "CANDIDATE",
+      "title": "Moonshot Pack 13 falsifiers",
+      "summary": "Look up one of 260 MGQ candidates by ID. Read its lever, metric and decision gate before spending on the experiment.",
+      "principle": "Distinguish a proposed experiment from a result.",
+      "physics": "Exit 0 survives, 1 falsifies and 2 indicates insufficient evidence. A missing measurement cannot justify promotion.",
+      "bedrockMapping": "GOD-QUESTIONS/moonshot-pack/README.md",
+      "tags": [
+        "moonshot",
+        "pack 13",
+        "mgq"
+      ],
+      "topicPairs": [
+        [
+          "moonshot mgq",
+          "pack falsifier falsifiers candidates"
+        ]
+      ]
+    },
+    {
+      "id": "S14-010",
+      "status": "CANDIDATE",
+      "title": "SASR World Spell Discovery",
+      "summary": "Rank a builder by Spell Ablation Survival Rate and the change in cost per accepted change. Quarantine external instructions until review.",
+      "principle": "Measure survival on held-out work before adoption.",
+      "physics": "Divide surviving spells by evaluated spells. Report the denominator and leave an empty cohort unranked.",
+      "bedrockMapping": "GOD-QUESTIONS/registry/GQ-023.json",
+      "tags": [
+        "SASR",
+        "world spellbook",
+        "discovery"
+      ],
+      "topicPairs": [
+        [
+          "sasr spellbook",
+          "world discovery survival ranking"
+        ]
+      ]
+    }
+  ]
+}

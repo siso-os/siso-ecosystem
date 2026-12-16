@@ -1,0 +1,32 @@
+{
+  "schema": "siso.feature-receipt/2",
+  "feature": "contract.lockfile",
+  "verifier": "node --test packages/contract/lockfile.test.ts",
+  "runs": [
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 4
+    },
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 4
+    }
+  ],
+  "inputs": {
+    "files": 4,
+    "sha256": "7d619dbba207f169d895b0350cc364c9b9f820c841ca08ba83978df5267797d2"
+  },
+  "planted": {
+    "mutants": [
+      "M-V120-LOCK-REQUIRED",
+      "M-V120-LOCK-PINNED"
+    ],
+    "killed": [
+      "M-V120-LOCK-REQUIRED",
+      "M-V120-LOCK-PINNED"
+    ]
+  },
+  "ms": 1597
+}

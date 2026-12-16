@@ -1,0 +1,30 @@
+{
+  "schema": "siso.feature-receipt/2",
+  "feature": "test-support.no-leftovers",
+  "verifier": "node --test test-support/support.test.ts",
+  "runs": [
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 8
+    },
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 8
+    }
+  ],
+  "inputs": {
+    "files": 7,
+    "sha256": "44aa8d8b7e03ab3056cdddacef2d47ebe6b18c86e3a9c40f949279626627626c"
+  },
+  "planted": {
+    "mutants": [
+      "M-X09"
+    ],
+    "killed": [
+      "M-X09"
+    ]
+  },
+  "ms": 2778
+}

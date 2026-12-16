@@ -1,0 +1,141 @@
+{
+  "categories": [
+    {
+      "category": "code-graders",
+      "count": 25,
+      "file": "code-graders.json",
+      "rawArchive": {
+        "collector": "packages/radar/collect-labs.ts",
+        "dir": "corpus/raw/categories/code-graders/",
+        "hash": "sha256",
+        "naming": "<id>/<sha256>.<ext>",
+        "onlyIfCustody": "local-raw (reference-only entries store sha256 + canonicalUrl only)",
+        "sources": [
+          "README.md",
+          "LICENSE",
+          "docs/**/*.md (rules, output formats)"
+        ]
+      },
+      "scope": "scorecards, static analysis, type checkers, architecture graphs, mutation testing, complexity/debt, supply chain",
+      "status": "indexed"
+    },
+    {
+      "category": "memory-ecosystems",
+      "count": 19,
+      "file": "memory-ecosystems.json",
+      "rawArchive": {
+        "collector": "packages/radar/collect-labs.ts",
+        "dir": "corpus/raw/categories/memory-ecosystems/",
+        "hash": "sha256",
+        "naming": "<id>/<sha256>.<ext>",
+        "onlyIfCustody": "local-raw (reference-only entries store sha256 + canonicalUrl only)",
+        "sources": [
+          "README.md",
+          "LICENSE",
+          "docs/**/*.md (rules, output formats)"
+        ]
+      },
+      "scope": "obligation DAGs, spec deltas, episodic/graph memory, semantic KV, provenance trails, harness-native memory",
+      "status": "indexed"
+    },
+    {
+      "category": "ast-lint-engines",
+      "count": 0,
+      "file": null,
+      "rawArchive": {
+        "collector": "packages/radar/collect-labs.ts",
+        "dir": "corpus/raw/categories/ast-lint-engines/",
+        "hash": "sha256",
+        "naming": "<id>/<sha256>.<ext>",
+        "onlyIfCustody": "local-raw (reference-only entries store sha256 + canonicalUrl only)",
+        "sources": [
+          "README.md",
+          "LICENSE",
+          "docs/**/*.md (rules, output formats)"
+        ]
+      },
+      "scope": "parser/AST/query engines and rule-authoring kits (tree-sitter, swc, oxc parser, ts-morph, comby)",
+      "status": "planned"
+    },
+    {
+      "category": "dst-formal-engines",
+      "count": 0,
+      "file": null,
+      "rawArchive": {
+        "collector": "packages/radar/collect-labs.ts",
+        "dir": "corpus/raw/categories/dst-formal-engines/",
+        "hash": "sha256",
+        "naming": "<id>/<sha256>.<ext>",
+        "onlyIfCustody": "local-raw (reference-only entries store sha256 + canonicalUrl only)",
+        "sources": [
+          "README.md",
+          "LICENSE",
+          "docs/**/*.md (rules, output formats)"
+        ]
+      },
+      "scope": "deterministic simulation, property testing, model checking (TLA+, Alloy, fast-check, madsim)",
+      "status": "planned"
+    },
+    {
+      "category": "ui-design-systems",
+      "count": 0,
+      "file": null,
+      "rawArchive": {
+        "collector": "packages/radar/collect-labs.ts",
+        "dir": "corpus/raw/categories/ui-design-systems/",
+        "hash": "sha256",
+        "naming": "<id>/<sha256>.<ext>",
+        "onlyIfCustody": "local-raw (reference-only entries store sha256 + canonicalUrl only)",
+        "sources": [
+          "README.md",
+          "LICENSE",
+          "docs/**/*.md (rules, output formats)"
+        ]
+      },
+      "scope": "design tokens, component systems, visual regression and a11y engines",
+      "status": "planned"
+    },
+    {
+      "category": "agent-sandboxes",
+      "count": 0,
+      "file": null,
+      "rawArchive": {
+        "collector": "packages/radar/collect-labs.ts",
+        "dir": "corpus/raw/categories/agent-sandboxes/",
+        "hash": "sha256",
+        "naming": "<id>/<sha256>.<ext>",
+        "onlyIfCustody": "local-raw (reference-only entries store sha256 + canonicalUrl only)",
+        "sources": [
+          "README.md",
+          "LICENSE",
+          "docs/**/*.md (rules, output formats)"
+        ]
+      },
+      "scope": "process/VM/container sandboxes for agent tool execution",
+      "status": "planned"
+    },
+    {
+      "category": "build-merge-trains",
+      "count": 0,
+      "file": null,
+      "rawArchive": {
+        "collector": "packages/radar/collect-labs.ts",
+        "dir": "corpus/raw/categories/build-merge-trains/",
+        "hash": "sha256",
+        "naming": "<id>/<sha256>.<ext>",
+        "onlyIfCustody": "local-raw (reference-only entries store sha256 + canonicalUrl only)",
+        "sources": [
+          "README.md",
+          "LICENSE",
+          "docs/**/*.md (rules, output formats)"
+        ]
+      },
+      "scope": "merge queues, incremental build graphs, affected-target detection",
+      "status": "planned"
+    }
+  ],
+  "entrySchema": "siso.category-corpus/1",
+  "license": "MIT",
+  "schema": "siso.category-index/1",
+  "updatedAt": "2026-12-10"
+}

@@ -1,0 +1,1 @@
+{ "claims": [ { "id": "box-has-12gb", "wrong": "box (has|is) 12 ?gb", "truth": "The box has 32 GB.", "allowed": {} } ] }

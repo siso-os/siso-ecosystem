@@ -1,0 +1,32 @@
+{
+  "schema": "siso.feature-receipt/2",
+  "feature": "tools.siso-test",
+  "verifier": "node --test test/siso-test.test.ts",
+  "runs": [
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 26
+    },
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 26
+    }
+  ],
+  "inputs": {
+    "files": 38,
+    "sha256": "0cd823b1ff4b35dcd72b935e0a36ca8b48c26e3eaf49505eb51e81ac223452b8"
+  },
+  "planted": {
+    "mutants": [
+      "M-T01",
+      "M-W09"
+    ],
+    "killed": [
+      "M-T01",
+      "M-W09"
+    ]
+  },
+  "ms": 206530
+}

@@ -1,0 +1,93 @@
+{
+  "schema": "siso.corpus-stratum/1",
+  "stratum": 2,
+  "id": "reasoning-first-principles",
+  "title": "First-Principles Reasoning & Frontier Prompting",
+  "updatedAt": "2026-12-10",
+  "atoms": [
+    {
+      "id": "S2-001",
+      "title": "Musk 5-Step Engineering Order (never invert)",
+      "principle": "1. Make every requirement less dumb (attach a named person, not a department). 2. Delete the part or process (if you are not adding back 10%, you did not delete enough). 3. Simplify or optimize. 4. Accelerate cycle time. 5. Automate last.",
+      "physics": "Optimizing or automating a requirement that should not exist is the single most common source of negative-ROI engineering.",
+      "checkableBy": "Every improvement plan lists explicit Step-2 deletions with LOC/step counts before adding new code."
+    },
+    {
+      "id": "S2-002",
+      "title": "Compute the physical floor before tuning",
+      "principle": "Before speeding up a build, query, or agent loop, calculate the theoretical hardware floor (NVMe read bandwidth, CPU core count, network RTT, SQL execution ms) and measure current overhead as a multiple of that floor.",
+      "physics": "Knowing you are 50x above the physical floor forces architectural deletion instead of 5% micro-tuning.",
+      "checkableBy": "Measured latency table showing physical floor vs current vs target."
+    },
+    {
+      "id": "S2-003",
+      "title": "God Prompting: never treat frontier intelligence like a toy",
+      "principle": "Frame research and architecture prompts from first principles of truth, physical floors, and missing dimensions—explicitly forbidding incrementalism, requiring graded evidence ([MEASURED]/[PRIMARY]/[DERIVED]/[HYPOTHESIS]), and forcing concrete next build actions.",
+      "physics": "Small timid prompts elicit small incremental answers; unconstrained truth-seeking prompts backed by hard falsifiers unlock 100x-1000x paradigm shifts.",
+      "checkableBy": "siso-god-prompting skill rubric: physics floor + cross-domain heist + unseen dimensions + Musk Step-2 cuts + measurable probe."
+    },
+    {
+      "id": "S2-004",
+      "title": "Store raw evidence, always derive verdicts",
+      "principle": "Persist immutable measurements and receipts; compute tiers, grades, rankings, and pass/fail verdicts dynamically from raw evidence on every read.",
+      "physics": "Hand-copied or cached tier labels drift rapidly out of sync with underlying scores (measured 96.6% contradiction in historical catalogs).",
+      "checkableBy": "Contradiction audit verifying every derived badge matches fresh recomputation from raw inputs."
+    },
+    {
+      "id": "S2-005",
+      "title": "Four-Truth Epistemic Header",
+      "principle": "Explicitly distinguish four epistemic tiers in every report and claim: (1) Record (primary log/receipt), (2) Custody (provenance/hash), (3) Source-Asserted (vendor/doc claim), and (4) Research Conclusion (independently verified). Never silently upgrade tier 3 to tier 4.",
+      "physics": "Prevents marketing benchmarks and unverified assumptions from contaminating architectural decisions.",
+      "checkableBy": "Mandatory epistemic tags on numeric tables and decision records."
+    },
+    {
+      "id": "S2-006",
+      "title": "Gate self-tests: no check ships without a failing fixture",
+      "principle": "Every lint rule, policy gate, or verifier must include a negative fixture that proves it fails when the invariant is broken, plus a proof that derived counts actually read their source.",
+      "physics": "A gate that never fails is green theater that breeds false confidence.",
+      "checkableBy": "Planted-fault test matrix asserting exact rule-id match on every gate."
+    },
+    {
+      "id": "S2-007",
+      "title": "Inversion and One-Way Door classification",
+      "principle": "Classify every decision as a two-way door (reversible -> decide and ship immediately) or one-way door (irreversible -> money, external message as a human, data loss, public API break -> invert failure modes and verify deeply first).",
+      "physics": "Eliminates approval bottlenecks on 95% of work while concentrating deep verification on the 5% that can kill the business.",
+      "checkableBy": "Reversibility gate in agent autonomy policy."
+    },
+    {
+      "id": "S2-008",
+      "title": "Stop-word audit of your own agent instructions",
+      "principle": "When autonomous agents stop prematurely, stall, or ask unnecessary permission, grep your own system prompts and skills for hedging/blocking phrases before blaming the model.",
+      "physics": "Observed 72/72 premature agent stops in production fleets traced directly to accidental friction phrases inside operator instructions.",
+      "checkableBy": "Prompt/skill lint flagging unmotivated stop/approval friction phrases."
+    },
+    {
+      "id": "S2-009",
+      "title": "Select evidence by question; never blindly embed everything",
+      "principle": "Compute ingestion and token arithmetic before crawling or embedding a corpus. Retrieve exact claims or file slices via filesystem/locator search first; only add vector RAG after measuring concrete search failure.",
+      "physics": "Blind corpus ingestion wastes orders of magnitude more compute than targeted claim-level lookup (e.g., 22,133% budget overrun observed in naive extraction).",
+      "checkableBy": "Pre-ingestion token/time budget calculation + cold-start read-count benchmark."
+    },
+    {
+      "id": "S2-010",
+      "title": "Strongest-objection steelman before locking architecture",
+      "principle": "Every major architectural verdict must record the single strongest counter-argument and the exact evidence that would flip the decision.",
+      "physics": "Breaks confirmation bias and prevents multi-week investment into local dead ends.",
+      "checkableBy": "ADR / verdict schema requiring explicit counterEvidence and flipCondition fields."
+    },
+    {
+      "id": "S2-011",
+      "title": "Simple over easy (Rich Hickey)",
+      "principle": "Prefer un-braided, composable primitives with explicit data flow (simple) over magical frameworks that hide state and couple layers (easy).",
+      "physics": "Easy shortcuts optimize hour 1 while making month 6 intractable for both humans and AI agents.",
+      "checkableBy": "Dependency and coupling budget per package; zero hidden global singletons."
+    },
+    {
+      "id": "S2-012",
+      "title": "Frame reviews as 1000x Improvement Plans, not punitive audits",
+      "principle": "Structure every technical review around compounding 90-day ROI, concrete deletions, and concrete upgrades that make the system both simpler and orders of magnitude stronger.",
+      "physics": "Punitive checkbox audits bloat systems with defensive theater; ROI-ranked improvement plans cut dead weight and raise real leverage.",
+      "checkableBy": "Improvement-plan template requiring ranked ROI deltas + explicit deletions."
+    }
+  ]
+}

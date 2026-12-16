@@ -1,0 +1,30 @@
+{
+  "schema": "siso.feature-receipt/2",
+  "feature": "deploy.traced-cache",
+  "verifier": "node --test packages/deploy/traced-cache.test.ts",
+  "runs": [
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 3
+    },
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 3
+    }
+  ],
+  "inputs": {
+    "files": 11,
+    "sha256": "4b975a82d04a0aae2093116f7b55c3b5b2717ce1dd82e765433aa1791ad6b80a"
+  },
+  "planted": {
+    "mutants": [
+      "M-V01"
+    ],
+    "killed": [
+      "M-V01"
+    ]
+  },
+  "ms": 5126
+}

@@ -1,0 +1,24 @@
+id: ban-unbounded-promise-all
+language: typescript
+severity: error
+message: Unbounded loop or unbounded Promise.all fan-out violates fixed-upper-bound safety.
+note: |
+  Fix:
+  - For dynamic arrays, replace `Promise.all(items.map(fn))` with a bounded pool helper
+    `mapBounded(items, { concurrency: 4, maxItems: 100 }, fn)` (fixed-tuple `Promise.all([a, b])` is OK).
+  - For loops, replace `while (true)` / `for (;;)` with an explicit upper bound:
+    `for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) { ... }`
+  See: TigerStyle ("Put a limit on everything") & NASA JPL Power of 10 Rule 2.
+ignores:
+  - "**/*.test.ts"
+  - "**/*.spec.ts"
+rule:
+  any:
+    - pattern: Promise.all($ARR.map($$$ARGS))
+    - pattern: Promise.allSettled($ARR.map($$$ARGS))
+    - pattern: while (true) $BODY
+    - pattern: while (1) $BODY
+    - kind: for_statement
+      has:
+        field: condition
+        kind: empty_statement

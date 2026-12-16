@@ -1,0 +1,9 @@
+id: v2-plain-http
+snapshots:
+  "const u = 'http://api.example.test/x';":
+    fixed: const u = 'https://api.example.test/x';
+    labels:
+    - source: "'http://api.example.test/x'"
+      style: primary
+      start: 10
+      end: 37

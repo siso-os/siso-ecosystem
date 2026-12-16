@@ -1,0 +1,13 @@
+id: ban-floating-json-parse-unvalidated
+valid:
+  - "const order = parseJsonWith(OrderSchema, raw);"
+  - "const v = parseJson(text);"
+  - "return c.json(payload);"
+  - "res.json({ ok: true });"
+  - "const v: unknown = JSON.parse(raw);"
+  - "const body: unknown = await res.json();"
+invalid:
+  - "const v = JSON.parse(raw);"
+  - "const body = await req.json();"
+  - "const data = await res.json();"
+  - "const cfg: Config = JSON.parse(raw);"

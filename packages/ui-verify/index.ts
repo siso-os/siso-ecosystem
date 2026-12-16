@@ -1,0 +1,69 @@
+// Front door for UI verification gates: dev-fuzz-guard (origin safety), Bombadil, odiff, CSP lint, and agent-browser.
+export { assertDrillOrigin, buildCommand, classifyOrigin } from './dev-fuzz-guard.ts';
+export type { OriginKind, Plan as FuzzPlan, Verdict as OriginVerdict } from './dev-fuzz-guard.ts';
+export { bombadilArgs, lintCsp, main as uiGateMain, runBombadil, runOdiff } from './ui-gate.ts';
+export type { GateExit as UiGateExit, UiGateResult } from './ui-gate.ts';
+export { createAgentBrowserDriver, parseAgentBrowserRefs, probeAgentBrowser } from './agent-browser-driver.ts';
+export type { AgentBrowserDriver, AgentBrowserDriverOptions, AgentBrowserRef, AgentBrowserRunner } from './agent-browser-driver.ts';
+export { ariaSnapshot, runCli as sisoUiCli } from './siso-ui.ts';
+export { auditHtmlLayerOrder, auditResetCascadeRegression } from './css-layer-order-guard.ts';
+export type {
+  ComputedControlSample,
+  ControlStyleRole,
+  CssFileInput,
+  HtmlLayerOrderOptions,
+  LayerOrderAuditResult,
+  LayerOrderViolation,
+  LayerOrderViolationCode,
+  ResetRegressionAuditResult,
+  ResetRegressionViolation,
+  ResetRegressionViolationCode,
+} from './css-layer-order-guard.ts';
+export {
+  assertMatrixTrace,
+  auditViewportLayout,
+  MIN_MOBILE_TAP_TARGET_PX,
+  REQUIRED_THEMES,
+  REQUIRED_VIEWPORTS,
+  requireCleanMatrixTrace,
+  scanApexLiveHostBypass,
+  scanHostGatedFlags,
+  VIEWPORT_DIMENSIONS,
+} from './embed-shell-matrix.ts';
+export type {
+  KnownViewport,
+  LayoutFailure,
+  LayoutFailureCode,
+  MatrixCheckpoint,
+  MatrixFailure,
+  MatrixFailureCode,
+  MatrixTrace,
+  MatrixTraceOptions,
+  MatrixTraceResult,
+  OffscreenClipMeasurement,
+  RequiredTheme,
+  RequiredViewport,
+  StaticScanFinding,
+  StaticScanResult,
+  StaticScanRule,
+  StaticSourceFile,
+  SurfaceMode,
+  TapTargetMeasurement,
+  ViewportLayoutAuditResult,
+  ViewportLayoutSample,
+} from './embed-shell-matrix.ts';
+export {
+  auditMatrixReceiptFile,
+  auditRepoUi,
+  createCleanUiParityState,
+  runStaticUiParityVaccines,
+  runUiParityVaccines,
+  scanUiParityState,
+  UI_PARITY_VACCINES,
+} from './ui-parity-vaccines.ts';
+export type {
+  MatrixBundleReport,
+  RepoUiAuditReport,
+  UiParityHtmlFile,
+  UiParityVaccineState,
+} from './ui-parity-vaccines.ts';

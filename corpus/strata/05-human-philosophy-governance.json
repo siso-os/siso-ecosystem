@@ -1,0 +1,94 @@
+{
+  "schema": "siso.corpus-stratum/1",
+  "stratum": 5,
+  "id": "human-philosophy-governance",
+  "title": "Distilled Human Philosophy, Systems Theory & Operational Governance",
+  "updatedAt": "2026-12-10",
+  "atoms": [
+    {
+      "id": "S5-001",
+      "thinker": "W. Edwards Deming",
+      "work": "Out of the Crisis",
+      "law": "94% of failures belong to the system, not the worker — cease dependence on late inspection and build quality into the process.",
+      "operationalRule": "When an agent makes the same mistake twice, do not scold the prompt; encode a deterministic lint rule, hook, or type constraint so the failure becomes structurally impossible."
+    },
+    {
+      "id": "S5-002",
+      "thinker": "Donella Meadows",
+      "work": "Thinking in Systems (Leverage Points)",
+      "law": "Changing numbers and parameters is the weakest leverage point; changing information flows, system rules, goals, and paradigms yields orders-of-magnitude shifts.",
+      "operationalRule": "Prioritize architecture rules, edit-time feedback loops, and paradigm changes (e.g., EDG compilation) over tweaking thresholds or adding more manual checklists."
+    },
+    {
+      "id": "S5-003",
+      "thinker": "Nassim Nicholas Taleb",
+      "work": "Antifragile / Skin in the Game",
+      "law": "Systems that survive stressors grow stronger only when small reversible failures trigger immediate structural adaptation (via negativa: remove fragility first).",
+      "operationalRule": "Use planted faults, mutation kills, and GameDay drills to harden the kernel continuously; prefer removing fragile abstractions over piling on patches."
+    },
+    {
+      "id": "S5-004",
+      "thinker": "John Boyd",
+      "work": "OODA Loop (Observe-Orient-Decide-Act)",
+      "law": "Speed and fidelity of the Orientation loop beats raw size; whoever cycles tighter inside the problem's tempo dominates.",
+      "operationalRule": "Compress edit -> lint (<10ms) -> pure test (<2s) -> real PG16 (<5s) -> merge train (<1s) so autonomous agents execute 100x more validated cycles per hour."
+    },
+    {
+      "id": "S5-005",
+      "thinker": "Elinor Ostrom",
+      "work": "Governing the Commons",
+      "law": "Shared resources thrive without heavy central bureaucracy when boundaries are explicit, rules match local physics, monitoring is cheap/transparent, and conflicts resolve rapidly.",
+      "operationalRule": "Replace central approval bottlenecks with atomic file leases, clear ownership boundaries, automated merge trains, and transparent cryptographic receipts."
+    },
+    {
+      "id": "S5-006",
+      "thinker": "Richard Feynman",
+      "work": "Cargo Cult Science",
+      "law": "The first principle is that you must not fool yourself — and you are the easiest person to fool. Report every reason an experiment might be invalid.",
+      "operationalRule": "Never claim a benchmark without reproducible command, timestamp, hardware context, and planted-fault verification; grade every claim honestly."
+    },
+    {
+      "id": "S5-007",
+      "thinker": "Richard Hamming",
+      "work": "You and Your Research",
+      "law": "What are the most important problems in your field, and why are you not working on them right now?",
+      "operationalRule": "Every sprint opens by identifying the lowest-scoring structural bottleneck in Bedrock's 10-pillar rating and attacking it directly instead of polishing already-green areas."
+    },
+    {
+      "id": "S5-008",
+      "thinker": "Daniel Kahneman",
+      "work": "Thinking, Fast and Slow",
+      "law": "Fast intuitive heuristics systematically overfit vivid anecdotes and ignore base rates; slow structured base-rate checks catch cognitive blind spots.",
+      "operationalRule": "Run deterministic scripts (rating engine, radar API, stopwatch drills, mutation kill count) before making strategic claims."
+    },
+    {
+      "id": "S5-009",
+      "thinker": "Karl Popper",
+      "work": "The Logic of Scientific Discovery",
+      "law": "A claim that cannot be exposed to refutation is not scientific knowledge; progress comes from bold conjectures paired with ruthless attempts to falsify them.",
+      "operationalRule": "Pair every ambitious moonshot hypothesis with a cheap, fast first probe and explicit counter-evidence criteria."
+    },
+    {
+      "id": "S5-010",
+      "thinker": "Marcus Aurelius",
+      "work": "Meditations",
+      "sourceId": "book-meditations-aurelius",
+      "sourceSha256": "6977474f82a39dd88a4af31a59504821658174d33c177732c54357e4d680b96c",
+      "distilledByModel": "gemini-4-neon",
+      "distilledAt": "2026-12-10",
+      "law": "Separate strictly what is within your control from external noise; turn every impediment into raw material for the next advance.",
+      "operationalRule": "When a rate limit, upstream break, or OS constraint appears, convert it immediately into a reusable fallback, skill packet, or permanent test fixture."
+    },
+    {
+      "id": "S5-011",
+      "thinker": "Sun Tzu",
+      "work": "The Art of War",
+      "sourceId": "book-art-of-war-sun-tzu",
+      "sourceSha256": "2301ae1ce20875381a316b2fd0ac5ada00f71bacdc732458a11b3674b358e360",
+      "distilledByModel": "gemini-4-neon",
+      "distilledAt": "2026-12-10",
+      "law": "Victorious warriors win first through superior ground, logistics, and intelligence, then go to battle; defeated warriors seek victory only after fighting.",
+      "operationalRule": "Front-load deterministic verification, domain compilation, and sovereign client infrastructure onboarding before writing bespoke application glue."
+    }
+  ]
+}

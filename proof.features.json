@@ -1,0 +1,2424 @@
+{
+ "features": [
+  {
+   "id": "contract.parse-cents",
+   "paths": [
+    "packages/contract/*.ts",
+    "packages/dst/property.ts",
+    "packages/dst/rng.ts",
+    "packages/contract/parse.test.ts",
+    "packages/contract/money.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/contract/parse.test.ts",
+    "packages/contract/money.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-C01",
+     "file": "packages/contract/parse.ts",
+     "from": "if (!Number.isSafeInteger(input)) return err(`cents",
+     "to": "if (!Number.isFinite(input)) return err(`cents"
+    },
+    {
+     "id": "M-C02",
+     "file": "packages/contract/parse.ts",
+     "from": "if (Math.abs(input) > MAX_CENTS)",
+     "to": "if (Math.abs(input) > MAX_CENTS + 1)"
+    },
+    {
+     "id": "M-C03",
+     "file": "packages/contract/money.ts",
+     "from": "if (remainder === 0) break;",
+     "to": "if (remainder <= 1) break;"
+    }
+   ]
+  },
+  {
+   "id": "contract.capabilities-not-roles",
+   "paths": [
+    "packages/contract/*.ts",
+    "packages/contract/parse.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/contract/parse.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-C04",
+     "file": "packages/contract/capability.ts",
+     "from": "if (roles.has(key.toLowerCase()))",
+     "to": "if (roles.has(key))"
+    }
+   ]
+  },
+  {
+   "id": "contract.feature-proven-derived",
+   "paths": [
+    "packages/contract/*.ts",
+    "feature-map.json",
+    "feature-map.schema.json",
+    "INVARIANTS.json",
+    "packages/contract/feature-map.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/contract/feature-map.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-C05",
+     "file": "packages/contract/feature-map.ts",
+     "from": "if (r.runs.length < 2 ||",
+     "to": "if (r.runs.length < 1 ||"
+    }
+   ]
+  },
+  {
+   "id": "session.private-excludes-live",
+   "paths": [
+    "packages/contract/*.ts",
+    "packages/dst/demo-session-core.ts",
+    "packages/dst/core.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/dst/core.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-D01",
+     "file": "packages/dst/demo-session-core.ts",
+     "from": "return { rooms: s.rooms.map((r) => ({ ...r, mode: r.id === room.id ? 'private' : 'off-air' })), total: s.total };",
+     "to": "return { rooms: setMode(s.rooms, room.id, 'private'), total: s.total };"
+    }
+   ]
+  },
+  {
+   "id": "session.ledger-balances",
+   "paths": [
+    "packages/contract/*.ts",
+    "packages/dst/*.ts",
+    "packages/dst/core.test.ts",
+    "packages/dst/dst.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/dst/core.test.ts",
+    "packages/dst/dst.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-D02",
+     "file": "packages/dst/demo-session-core.ts",
+     "from": "total: addCents(s.total, c.cents),",
+     "to": "total: addCents(s.total, addCents(c.cents, 1 as Cents)),"
+    },
+    {
+     "id": "M-D03",
+     "file": "packages/dst/demo-session-core.ts",
+     "from": "if (s.seen.has(c.id)) return",
+     "to": "if (s.seen.has(c.id) && c.kind !== 'tip') return"
+    }
+   ]
+  },
+  {
+   "id": "dst.explorer-finds-and-shrinks",
+   "paths": [
+    "packages/contract/*.ts",
+    "packages/dst/*.ts",
+    "packages/dst/explore.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/dst/explore.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-D05",
+     "file": "packages/dst/explore.ts",
+     "from": "const calm = firstBroken(calmPlan, calmCfg) === property;",
+     "to": "const calm = false && firstBroken(calmPlan, calmCfg) === property;"
+    }
+   ]
+  },
+  {
+   "id": "flywheel.shipped-hash",
+   "paths": [
+    "packages/flywheel/**/*.ts",
+    "packages/truth/lib/strip.ts",
+    "packages/flywheel/test/shipped-hash.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/flywheel/test/shipped-hash.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-F01",
+     "file": "packages/flywheel/bin/siso-shipped-hash.ts",
+     "from": "normalizeSource(TS.test(path) ? stripTypes(src) : src, path)",
+     "to": "normalizeSource(src, path)"
+    },
+    {
+     "id": "M-F02",
+     "file": "packages/flywheel/bin/siso-shipped-hash.ts",
+     "from": "queue.push(resolveSpec(path, m[2] ?? '', tree))",
+     "to": "void resolveSpec(path, m[2] ?? '', tree)"
+    }
+   ]
+  },
+  {
+   "id": "flywheel.next-work",
+   "paths": [
+    "packages/flywheel/**/*.ts",
+    "packages/contract/*.ts",
+    "packages/dst/*.ts",
+    "packages/flywheel/test/next-work.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/flywheel/test/next-work.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-F03",
+     "file": "packages/flywheel/bin/siso-next-work.ts",
+     "from": "if (raw.length) return emit(o, inputs, raw, [], [], 'blocked');",
+     "to": "if (raw.some((i) => i.action === 'fix-hard')) return emit(o, inputs, raw, [], [], 'blocked');"
+    },
+    {
+     "id": "M-F04",
+     "file": "packages/flywheel/bin/siso-next-work.ts",
+     "from": "if (it.attempts >= 2) held.push",
+     "to": "if (it.attempts >= 3) held.push"
+    },
+    {
+     "id": "M-F05",
+     "file": "packages/flywheel/bin/siso-next-work.ts",
+     "from": "share >= 0.2)",
+     "to": "share >= 0.05)"
+    }
+   ]
+  },
+  {
+   "id": "flywheel.curator-gate",
+   "paths": [
+    "packages/flywheel/**/*.ts",
+    "packages/truth/**/*.ts",
+    "packages/flywheel/test/curator-monotone.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/flywheel/test/curator-monotone.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-F06",
+     "file": "packages/flywheel/bin/siso-curator-gate.ts",
+     "from": "if (lostK.length) m.push(",
+     "to": "if (lostK.length > 1) m.push("
+    }
+   ]
+  },
+  {
+   "id": "flywheel.vault-fail-closed",
+   "paths": [
+    "packages/flywheel/**/*.ts",
+    "packages/flywheel/test/vault.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/flywheel/test/vault.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-F07",
+     "file": "packages/flywheel/bin/siso-vault.ts",
+     "from": "writeChecked(body + rowLine + paths.join('\\n'));",
+     "to": "writeChecked(rowLine + paths.join('\\n'));"
+    },
+    {
+     "id": "M-F08",
+     "file": "packages/flywheel/bin/siso-vault.ts",
+     "from": "if (t.approach.length > 200 || t.why.length > 200)",
+     "to": "if (t.approach.length > 2000 || t.why.length > 2000)"
+    }
+   ]
+  },
+  {
+   "id": "hooks.guards",
+   "paths": [
+    ".agents/hooks/*",
+    ".claude/settings.json",
+    "test-support/*.ts",
+    "test/hooks-45.test.ts",
+    "test/command-guard.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "test/command-guard.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-X01",
+     "file": ".agents/hooks/command-guard.ts",
+     "from": "  for (const h of hosts) if (h !== '' && new RegExp(",
+     "to": "  for (const h of hosts.slice(1)) if (h !== '' && new RegExp("
+    },
+    {
+     "id": "M-W14",
+     "file": ".agents/hooks/command-guard.ts",
+     "from": ".filter((n) => n !== '' && !/[*?!]/.test(n)).map((n) => n.toLowerCase());",
+     "to": ".filter((n) => n !== '' && !/[*?!]/.test(n));"
+    }
+   ]
+  },
+  {
+   "id": "hooks.fixtures-immutability",
+   "paths": [
+    ".agents/hooks/fixtures-immutability.ts",
+    ".agents/hooks/fixtures-immutability.test.ts",
+    "test-support/*.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    ".agents/hooks/fixtures-immutability.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-X02",
+     "file": ".agents/hooks/fixtures-immutability.ts",
+     "from": "else if (was !== h) modified.push(p);",
+     "to": "else if (was === h) modified.push(p);"
+    }
+   ]
+  },
+  {
+   "id": "tools.bugs-registry",
+   "paths": [
+    "bin/siso-bugs.ts",
+    "bin/siso-bugs.test.ts",
+    "bugs.json",
+    "test-support/*.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "bin/siso-bugs.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-X03",
+     "file": "bin/siso-bugs.ts",
+     "from": "return status === 0 ? { outcome",
+     "to": "return status === 1 ? { outcome"
+    }
+   ]
+  },
+  {
+   "id": "tools.unsourced-numbers",
+   "paths": [
+    "bin/siso-unsourced-numbers.ts",
+    "bin/siso-unsourced-numbers.test.ts",
+    "corpus/RETIRED-CLAIMS.json",
+    "test-support/*.ts",
+    "packages/scan/unsourced.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "bin/siso-unsourced-numbers.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-X04",
+     "file": "packages/scan/unsourced.ts",
+     "from": "if (new RegExp(r.pattern, 'iu').test(l)) out.push(",
+     "to": "if (!new RegExp(r.pattern, 'iu').test(l)) out.push("
+    }
+   ]
+  },
+  {
+   "id": "tools.stack-selector",
+   "paths": [
+    "bin/siso-stack.ts",
+    "bin/siso-stack.test.ts",
+    "STACK-DECISIONS.json",
+    "packages/radar/candidates.json",
+    "test-support/*.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "bin/siso-stack.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-X05",
+     "file": "bin/siso-stack.ts",
+     "from": "c['ramCapGiB'] <= RAM_CAP_GIB)",
+     "to": "c['ramCapGiB'] <= RAM_CAP_GIB * 4)"
+    }
+   ]
+  },
+  {
+   "id": "radar.measured",
+   "paths": [
+    "packages/radar/src/*.ts",
+    "packages/radar/test/*.ts",
+    "packages/radar/*.json",
+    "corpus/RETIRED-CLAIMS.json",
+    "test-support/*.ts",
+    "packages/radar/test/radar.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/radar/test/radar.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-X06",
+     "file": "packages/radar/src/stats.ts",
+     "from": "r = (r * (n - i + 1)) / i;",
+     "to": "r = (r * (n - i)) / i;"
+    }
+   ]
+  },
+  {
+   "id": "god-questions.registry",
+   "paths": [
+    "packages/god-questions/**/*.ts",
+    "GOD-QUESTIONS/**",
+    "test-support/*.ts",
+    "packages/god-questions/test/god-questions.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/god-questions/test/god-questions.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-X07",
+     "file": "packages/god-questions/src/judge-calibrate.ts",
+     "from": "(po - pe) / (1 - pe)",
+     "to": "(po - pe) / (1 + pe)"
+    }
+   ]
+  },
+  {
+   "id": "labs-gen.on-demand",
+   "paths": [
+    "packages/labs-gen/**/*.ts",
+    "packages/contract/feature-map.ts",
+    "packages/contract/json.ts",
+    "packages/contract/brand.ts",
+    "packages/contract/parse.ts",
+    "packages/flywheel/lib/util.ts",
+    "packages/god-questions/src/registry.ts",
+    "test-support/*.ts",
+    "packages/labs-gen/test/labs-gen.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/labs-gen/test/labs-gen.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-X08",
+     "file": "packages/labs-gen/src/cockpit.ts",
+     "from": "if (r.value.feature !== id)",
+     "to": "if (r.value.feature === id)"
+    }
+   ]
+  },
+  {
+   "id": "test-support.no-leftovers",
+   "paths": [
+    "test-support/*.ts",
+    "test-support/support.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "test-support/support.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-X09",
+     "file": "test-support/no-leftovers.ts",
+     "from": ".filter((n) => n.startsWith(TMP_PREFIX))",
+     "to": ".filter((n) => !n.startsWith(TMP_PREFIX))"
+    }
+   ]
+  },
+  {
+   "id": "test-support.loopback-ports",
+   "paths": [
+    "test-support/harness.ts",
+    "test-support/support.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "test-support/support.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-V2123-PORTS-EPHEMERAL",
+     "file": "test-support/harness.ts",
+     "from": "export const PORT_FLOOR = 20_000",
+     "to": "export const PORT_FLOOR = 40_000"
+    },
+    {
+     "id": "M-V2123-PORTS-NO-CHECK",
+     "file": "test-support/harness.ts",
+     "from": "s.once('error', () => { done(null) })",
+     "to": "s.once('error', () => { done(s) })"
+    },
+    {
+     "id": "M-V2123-PORTS-NO-ADVANCE",
+     "file": "test-support/harness.ts",
+     "from": "portCursor = (portCursor + 1) % PORT_SPAN",
+     "to": "portCursor = portCursor % PORT_SPAN"
+    }
+   ]
+  },
+  {
+   "id": "deploy.traced-cache",
+   "paths": [
+    "packages/deploy/traced-cache.ts",
+    "packages/deploy/traced-cache.test.ts",
+    "packages/deploy/ftrace.c",
+    "packages/deploy/bwrap-sandbox.ts",
+    "test-support/*.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/deploy/traced-cache.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-V01",
+     "file": "packages/deploy/traced-cache.ts",
+     "from": "withFileTypes: true }).map(",
+     "to": "withFileTypes: true }).slice(0, 0).map("
+    }
+   ]
+  },
+  {
+   "id": "db.sql-prepare-check",
+   "paths": [
+    "packages/db/sql-prepare-check.ts",
+    "packages/db/sql-prepare-check.test.ts",
+    "packages/db/pg-rollback-harness.ts",
+    "packages/scan/*.ts",
+    "test-support/*.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/db/sql-prepare-check.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-V02",
+     "file": "packages/db/sql-prepare-check.ts",
+     "from": "(?:([0-9A-Z]{5}):",
+     "to": "(?:([0-9A-Z]{6}):"
+    }
+   ]
+  },
+  {
+   "id": "db.sql-safety-guard",
+   "paths": [
+    "packages/db/sql-safety-gate.ts",
+    "packages/db/sql-safety-gate.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/db/sql-safety-gate.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-V2121-SQL-TRUNCATE-PRIV",
+     "file": "packages/db/sql-safety-gate.ts",
+     "from": "String.raw`\\bTRUNCATE\\s+(?!(?:ON|OR)\\b)(?:TABLE\\s+)?${TABLE}`",
+     "to": "String.raw`\\bTRUNCATE\\s+(?:TABLE\\s+)?${TABLE}`"
+    },
+    {
+     "id": "M-V2121-SQL-TRUNCATE",
+     "file": "packages/db/sql-safety-gate.ts",
+     "from": "      if (!fresh(m[1] ?? '')) f('truncate', line,",
+     "to": "      if (fresh('__never__')) f('truncate', line,"
+    }
+   ]
+  },
+  {
+   "id": "dst.differential-oracle",
+   "paths": [
+    "packages/contract/*.ts",
+    "packages/dst/*.ts",
+    "packages/dst/model.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/dst/model.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-V03",
+     "file": "packages/dst/model.ts",
+     "from": "    if ([...modes.values()].includes('private')) return rejected('a private show is running');\n",
+     "to": ""
+    }
+   ]
+  },
+  {
+   "id": "dst.property-catalog",
+   "paths": [
+    "packages/contract/*.ts",
+    "packages/dst/*.ts",
+    "packages/dst/catalog.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/dst/catalog.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-V04",
+     "file": "packages/dst/catalog.ts",
+     "from": "(cond ? 1 : 0)",
+     "to": "(cond ? 0 : 0)"
+    }
+   ]
+  },
+  {
+   "id": "truth.mutants-on-diff",
+   "paths": [
+    "packages/truth/**/*.ts",
+    "test-support/*.ts",
+    "packages/truth/test/mutants-on-diff.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/truth/test/mutants-on-diff.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-V05",
+     "file": "packages/truth/lib/mutants-on-diff.ts",
+     "from": "(?:console|logger|log)\\.",
+     "to": "(?:logger|log)\\."
+    }
+   ]
+  },
+  {
+   "id": "truth.rewrite-parity",
+   "paths": [
+    "packages/truth/**/*.ts",
+    "packages/dst/*.ts",
+    "packages/contract/*.ts",
+    "test-support/*.ts",
+    "packages/truth/test/rewrite-parity.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/truth/test/rewrite-parity.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-V06",
+     "file": "packages/truth/lib/rewrite-parity.ts",
+     "from": "if (seen) seen.count++;",
+     "to": "if (seen && false) seen.count++;"
+    }
+   ]
+  },
+  {
+   "id": "contract.reliability",
+   "paths": [
+    "packages/contract/*.ts",
+    "packages/contract/reliability.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/contract/reliability.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-V07",
+     "file": "packages/contract/retry-budget.ts",
+     "from": "if (insideRetry()) return op(0);",
+     "to": "if (insideRetry() && false) return op(0);"
+    },
+    {
+     "id": "M-V08",
+     "file": "packages/contract/write-guard.ts",
+     "from": "    if (seen) {\n",
+     "to": "    if (seen && false) {\n"
+    },
+    {
+     "id": "M-V113-N21",
+     "file": "packages/contract/write-guard.ts",
+     "from": "      if (e.state === 'done') {",
+     "to": "      if (e.fingerprint !== '') {"
+    }
+   ]
+  },
+  {
+   "id": "deploy.release-config",
+   "paths": [
+    "packages/deploy/release-gate.ts",
+    "packages/deploy/release-gate.test.ts",
+    "packages/contract/*.ts",
+    "test-support/*.ts",
+    "packages/formal/*.ts",
+    "packages/formal/*.qnt"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/deploy/release-gate.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-V09",
+     "file": "packages/deploy/release-gate.ts",
+     "from": "for (const k of [s.killSwitch, ctx.config?.killSwitch]) {",
+     "to": "for (const k of [s.killSwitch]) {"
+    },
+    {
+     "id": "M-V10",
+     "file": "packages/contract/generation-fence.ts",
+     "from": "if (planGeneration <= appliedGeneration) {",
+     "to": "if (planGeneration < appliedGeneration) {"
+    },
+    {
+     "id": "M-V11",
+     "file": "packages/deploy/release-gate.ts",
+     "from": "if (Object.hasOwn(flags, name)) return err(",
+     "to": "if (false) return err("
+    }
+   ]
+  },
+  {
+   "id": "tools.siso-kit",
+   "paths": [
+    "bin/siso-kit.ts",
+    "bin/siso-kit.test.ts",
+    ".gitattributes",
+    ".agents/hooks/*.sh",
+    "tsconfig.json",
+    "package.json",
+    "packages/gates/**/*.ts",
+    "packages/scan/*.ts",
+    "test-support/*.ts",
+    "packages/kit/*.ts",
+    "test/kit-8of8.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "bin/siso-kit.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-V12",
+     "file": "packages/kit/laws.ts",
+     "from": "if (size > LIMITS.blobBytes) out.push(",
+     "to": "if (size > LIMITS.blobBytes * 2) out.push("
+    },
+    {
+     "id": "M-V13",
+     "file": "packages/kit/kit.ts",
+     "from": "if (sha256(have) !== want) out.push(finding('kit/drift'",
+     "to": "if (false) out.push(finding('kit/drift'"
+    },
+    {
+     "id": "M-W25",
+     "file": "packages/kit/launcher.ts",
+     "from": "if (lock.ref === '' || own.head !== lock.ref) {",
+     "to": "if (false) {"
+    },
+    {
+     "id": "M-V2126-KIT-QUEUE",
+     "file": "packages/kit/kit.ts",
+     "from": "concurrency:\n  group: verify-\\${{ github.workflow }}-\\${{ github.ref }}\n  cancel-in-progress: true\n",
+     "to": ""
+    },
+    {
+     "id": "M-V2126-KIT-PROTECTED",
+     "file": "packages/kit/kit.ts",
+     "from": "${ownerLines(owned)}\\n${repoOwned}`",
+     "to": "${ownerLines(owned)}\\n`"
+    },
+    {
+     "id": "M-V2126-KIT-PROTECTED-VALID",
+     "file": "packages/kit/kit.ts",
+     "from": "protectedPaths.every(isProtectedPath)",
+     "to": "true"
+    },
+    {
+     "id": "M-V2126-KIT-PROTECTED-DOTDOT",
+     "file": "packages/kit/kit.ts",
+     "from": " && !x.split('/').includes('..');",
+     "to": ";"
+    },
+    {
+     "id": "M-V2126-KIT-LOCK-KEEPS",
+     "file": "packages/kit/kit.ts",
+     "from": "      ...(protectedPaths === undefined ? {} : { protectedPaths }),\n",
+     "to": ""
+    },
+    {
+     "id": "M-V2127-KIT-RUNS-ON",
+     "file": "packages/kit/kit.ts",
+     "from": "    runs-on: \\${{ github.event_name == 'pull_request' && (vars.SISO_CI_PR_RUNS_ON || 'ubuntu-24.04') || (vars.SISO_CI_RUNS_ON || 'ubuntu-24.04') }}\n",
+     "to": "    runs-on: ubuntu-24.04\n"
+    },
+    {
+     "id": "M-V2128-KIT-BEDROCK-GUARD",
+     "file": "packages/kit/kit.ts",
+     "from": "      - run: test -n \"$REPO\" || { echo \"::error::set the repo variable SISO_BEDROCK_REPO (owner/repo of the kernel)\"; exit 1; }\n        env:\n          REPO: \\${{ vars.SISO_BEDROCK_REPO }}\n",
+     "to": ""
+    },
+    {
+     "id": "M-V2129-DOCTOR-TWINS",
+     "file": "packages/kit/kit.ts",
+     "from": "const k = `${f.file}:${f.line}:${twinOf(f.rule)}`;",
+     "to": "const k = `${f.file}:${f.line}:${f.rule}`;"
+    },
+    {
+     "id": "M-V2129-DOCTOR-TWIN-SEVERITY",
+     "file": "packages/kit/kit.ts",
+     "from": "had.severity !== 'error' && f.severity === 'error' ? [f, had] : [had, f]",
+     "to": "[had, f] as const"
+    },
+    {
+     "id": "M-V2129-DOCTOR-TWIN-NAMED",
+     "file": "packages/kit/kit.ts",
+     "from": "message: `${stand.message} (also ${folded.rule})`",
+     "to": "message: stand.message"
+    },
+    {
+     "id": "M-V2141-KIT-TRUNK-KEY",
+     "file": "packages/kit/kit.ts",
+     "from": "  group: verify-\\${{ github.workflow }}-\\${{ github.ref }}\n  cancel-in-progress: true\n",
+     "to": "  group: verify-\\${{ github.workflow }}-\\${{ github.sha }}\n  cancel-in-progress: false\n"
+    },
+    {
+     "id": "M-V2142-KIT-PROVE-EMPTY",
+     "file": "packages/kit/kit.ts",
+     "from": "        if (off === undefined) { process.stdout.write(`prove: FAIL no ${PROOFS} and no params.proofsOff in ${LOCK}: 0 features would be proven\\n`); return 1; }\n",
+     "to": ""
+    },
+    {
+     "id": "M-V2142-KIT-PROOFS-REASON",
+     "file": "packages/kit/kit.ts",
+     "from": "  if (proofsOff !== undefined && !validReason(proofsOff)) return `${LOCK}: params.proofsOff needs a reason (a non-empty string)`;\n",
+     "to": ""
+    },
+    {
+     "id": "M-V2142-KIT-INIT-RECORDS",
+     "file": "packages/kit/kit.ts",
+     "from": "  const proofs = params.proofsOff !== undefined || existsSync(join(dir, PROOFS)) ? {} : { proofsOff: NO_PROOFS_YET };\n",
+     "to": "  const proofs = {};\n"
+    },
+    {
+     "id": "M-V2142-KIT-SYNC-RECORDS",
+     "file": "packages/kit/kit.ts",
+     "from": "  const params = lock.params.proofsOff === undefined && !existsSync(join(dir, PROOFS)) ? { ...lock.params, proofsOff: NO_PROOFS_YET } : lock.params;\n",
+     "to": "  const params = lock.params;\n"
+    },
+    {
+     "id": "M-V2142-KIT-DOCTOR-NAMES",
+     "file": "packages/kit/kit.ts",
+     "from": "  return [`prove, 0 features proven (${LOCK} params.proofsOff): ${off}`];\n",
+     "to": "  return [];\n"
+    },
+    {
+     "id": "M-V2142-KIT-PROOFS-NONE",
+     "file": "packages/kit/kit.ts",
+     "from": "    out.push(finding('kit/proofs-none', LOCK, 1, `no ${PROOFS} and no params.proofsOff: prove fails.`, 'list features, or say why not in proofsOff.'));\n",
+     "to": ""
+    }
+   ]
+  },
+  {
+   "id": "gates.engine",
+   "paths": [
+    "packages/gates/*.ts",
+    "packages/gates/gates/*.ts",
+    "packages/gates/fixtures/**",
+    "packages/scan/*.ts",
+    "test-support/*.ts",
+    "packages/gates/gates.test.ts",
+    "packages/gates/gate-fixtures.test.ts",
+    "packages/gates/migrations.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/gates/gates.test.ts",
+    "packages/gates/gate-fixtures.test.ts",
+    "packages/gates/migrations.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-G01",
+     "file": "packages/gates/gates/anchor-lock.ts",
+     "from": "} else if (!text.includes(it.anchor)) {",
+     "to": "} else if (false) {"
+    },
+    {
+     "id": "M-G02",
+     "file": "packages/gates/gates/migrations-forward.ts",
+     "from": "if (entry.sha256 === sha256(text)) { frozenFiles++;",
+     "to": "if (true) { frozenFiles++;"
+    },
+    {
+     "id": "M-G03",
+     "file": "packages/gates/gates/migrations-forward.ts",
+     "from": "if (!dir.split('/').includes('migrations') || out.has(dir)) continue;",
+     "to": "if (posix.basename(dir) !== 'migrations' || out.has(dir)) continue;"
+    },
+    {
+     "id": "M-G04",
+     "file": "packages/gates/config.ts",
+     "from": "if (WEAKENING.has(at)) throw",
+     "to": "if (false) throw"
+    },
+    {
+     "id": "M-V2142-CLAIMS-PATTERN",
+     "file": "packages/gates/prepare.ts",
+     "from": "    const wrong = isRecord(c) ? c['wrong'] ?? c['pattern'] : undefined;\n",
+     "to": "    const wrong = isRecord(c) ? c['wrong'] : undefined;\n"
+    },
+    {
+     "id": "M-V2142-CLAIMS-NOTHING",
+     "file": "packages/gates/prepare.ts",
+     "from": "  if (out.length === 0) throw new Error(`claims.file ${file} lists no claims: the retired-claims gate would check nothing`);\n",
+     "to": ""
+    },
+    {
+     "id": "M-V2142-CLAIMS-MISSING",
+     "file": "packages/gates/prepare.ts",
+     "from": "  if (!existsSync(join(root, file))) throw new Error(`claims.file ${file} does not exist: the retired-claims gate would check nothing`);\n",
+     "to": "  if (!existsSync(join(root, file))) return [];\n"
+    }
+   ]
+  },
+  {
+   "id": "scan.read-once",
+   "paths": [
+    "packages/scan/*.ts",
+    "test-support/*.ts",
+    "packages/scan/scan.test.ts",
+    "packages/scan/lex.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/scan/scan.test.ts",
+    "packages/scan/lex.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-S01",
+     "file": "packages/scan/extract.ts",
+     "from": "const RETRY_OFF = /^\\s*(?:false|0|null|undefined)\\b/;",
+     "to": "const RETRY_OFF = /^/;"
+    },
+    {
+     "id": "M-S02",
+     "file": "packages/scan/extract.ts",
+     "from": "if (rule === 'suppress/skipped-test' && conditionalContextSkip(code, m.index, m[0].length)) continue;",
+     "to": "if (rule === 'suppress/skipped-test') continue;"
+    },
+    {
+     "id": "M-S03",
+     "file": "packages/scan/extract.ts",
+     "from": "known = creatorHashes.has(createHash('sha256').update(creatorSalt + t).digest('hex'));",
+     "to": "known = false;"
+    },
+    {
+     "id": "M-V2142-CLAIM-SKIP-GLOB",
+     "file": "packages/scan/extract.ts",
+     "from": "  const claimSkip = globMatcher(spec.claimSkip, true); // claims.skip is globs (`corpus/**`), the claims file an exact path\n",
+     "to": "  const claimSkip = (path: string): boolean => spec.claimSkip.includes(path);\n"
+    },
+    {
+     "id": "M-V2142-CLAIM-SKIP-ANCHOR",
+     "file": "packages/scan/extract.ts",
+     "from": "globMatcher(spec.claimSkip, true)",
+     "to": "globMatcher(spec.claimSkip)"
+    }
+   ]
+  },
+  {
+   "id": "tools.siso-test",
+   "paths": [
+    "bin/siso-test.ts",
+    "packages/testloop/**",
+    "test/siso-test.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "test/siso-test.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-T01",
+     "file": "packages/testloop/exec.ts",
+     "from": "    if (s.counts.skip || s.counts.todo) errors.push(",
+     "to": "    if (false) errors.push("
+    },
+    {
+     "id": "M-W09",
+     "file": "packages/testloop/cache.ts",
+     "from": "  if (entry.salt !== salt) return",
+     "to": "  if (entry.salt.length !== salt.length) return"
+    }
+   ]
+  },
+  {
+   "id": "tools.oss-check",
+   "paths": [
+    "bin/siso-oss-check.ts",
+    "bin/siso-oss-check.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "bin/siso-oss-check.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-T02",
+     "file": "bin/siso-oss-check.ts",
+     "from": "      if (PLACEHOLDER_USERS.has(name.toLowerCase()) || inUrl(line, m.index)) continue",
+     "to": "      continue"
+    },
+    {
+     "id": "M-W15",
+     "file": "bin/siso-oss-check.ts",
+     "from": "l === 'noreply' || l === 'no-reply' ||",
+     "to": "l.startsWith('no') ||"
+    },
+    {
+     "id": "M-W18",
+     "file": "bin/siso-oss-check.ts",
+     "from": "  const forms = [line, decoded, splitWords(decoded), Array.from(decoded).toReversed().join(''), rot13(decoded), ...leets,\n    ...[decoded, ...leets].map(joinLetters), ...hiddenTexts(line).map(clean)]",
+     "to": "  const forms = [line]"
+    },
+    {
+     "id": "M-V113-V16-ROT13",
+     "file": "bin/siso-oss-check.ts",
+     "from": "Array.from(decoded).toReversed().join(''), rot13(decoded), ...leets,",
+     "to": "Array.from(decoded).toReversed().join(''), ...leets,"
+    },
+    {
+     "id": "M-V113-V16-SPLIT",
+     "file": "bin/siso-oss-check.ts",
+     "from": "      if (i > 0 && prev.trim() !== '' && line.trim() !== '') {",
+     "to": "      if (i < 0 && prev.trim() !== '' && line.trim() !== '') {"
+    },
+    {
+     "id": "M-V2120-OSS-ACCEPT-TREE",
+     "file": "bin/siso-oss-check.ts",
+     "from": "!/^(commit|history) /.test(f.where) || !acc.delete",
+     "to": "!acc.delete"
+    },
+    {
+     "id": "M-V2120-OSS-ACCEPT-STALE",
+     "file": "bin/siso-oss-check.ts",
+     "from": "  for (const k of acc) kept.push({ rule: 'stale-accept', where: 'accept', line: 0, hint: k })",
+     "to": "  for (const k of acc) void k"
+    }
+   ]
+  },
+  {
+   "id": "tools.doc-gc",
+   "paths": [
+    "bin/siso-doc-gc.ts",
+    "packages/docgc/**",
+    "DOC-GC-POLICY.json",
+    "test/siso-doc-gc.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "test/siso-doc-gc.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-T03",
+     "file": "packages/docgc/checks.ts",
+     "from": "  if (!STATUSES.has(status)) return at(",
+     "to": "  if (false) return at("
+    },
+    {
+     "id": "M-V113-V14-READER",
+     "file": "packages/docgc/corpus.ts",
+     "from": "if (text.includes(f) && namesCorpusFile(text, f)) unread.delete(f);",
+     "to": "if (text.includes(f)) unread.delete(f);"
+    }
+   ]
+  },
+  {
+   "id": "tools.kb",
+   "paths": [
+    "bin/siso-kb.ts",
+    "packages/kb/**",
+    "test/siso-kb.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "test/siso-kb.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-T04",
+     "file": "packages/kb/query.ts",
+     "from": "words.every((w) => r.text.includes(w))",
+     "to": "words.some((w) => r.text.includes(w))"
+    }
+   ]
+  },
+  {
+   "id": "tools.cache-lint",
+   "paths": [
+    "bin/siso-cache-lint.ts",
+    "packages/cachelint/**",
+    "test/siso-cache-lint.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "test/siso-cache-lint.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-T05",
+     "file": "packages/cachelint/rules.ts",
+     "from": "for (const [rx, what] of CLOCK) for",
+     "to": "for (const [rx, what] of []) for"
+    }
+   ]
+  },
+  {
+   "id": "deploy.pull-deploy",
+   "paths": [
+    "packages/deploy/pull-deploy.ts",
+    "packages/deploy/pull-deploy.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/deploy/pull-deploy.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-T06",
+     "file": "packages/deploy/pull-deploy.ts",
+     "from": "return cryptoVerify(null, Buffer.from(text, 'utf8'), key, Buffer.from(sig, 'base64')) ? ok(true) :",
+     "to": "return true ? ok(true) :"
+    },
+    {
+     "id": "M-W01",
+     "file": "packages/deploy/pull-deploy.ts",
+     "from": "  if (r.status !== 200) return `HTTP ${r.status}`",
+     "to": "  if (r.status >= 500) return `HTTP ${r.status}`"
+    },
+    {
+     "id": "M-W02",
+     "file": "packages/deploy/pull-deploy.ts",
+     "from": "return v === expectVersion ? null :",
+     "to": "return true ? null :"
+    },
+    {
+     "id": "M-W03",
+     "file": "packages/deploy/pull-deploy.ts",
+     "from": "    if (protect.has(d) || !RELEASE_DIR.test(d)) continue",
+     "to": "    if (!RELEASE_DIR.test(d)) continue"
+    },
+    {
+     "id": "M-W04",
+     "file": "packages/deploy/pull-deploy.ts",
+     "from": "  if (m.app !== cfg.app) return result(",
+     "to": "  if (m.app.length !== cfg.app.length) return result("
+    },
+    {
+     "id": "M-W05",
+     "file": "packages/deploy/pull-deploy.ts",
+     "from": "  if (m.artifact.bytes > cfg.maxArtifactBytes) return",
+     "to": "  if (m.artifact.bytes > cfg.maxArtifactBytes * 16) return"
+    },
+    {
+     "id": "M-V2142-DEPLOY-TAG-GROUP",
+     "file": "packages/deploy/pull-deploy.ts",
+     "from": "  group: release-\\${{ github.ref }}\n",
+     "to": "  group: release\n"
+    },
+    {
+     "id": "M-V2142-DEPLOY-GROUP-CHECK",
+     "file": "packages/deploy/pull-deploy.ts",
+     "from": "    problems.push(`concurrency group ${group.trim()} is shared by every tag: GitHub keeps one pending run per group; key it by github.ref`)\n",
+     "to": ""
+    }
+   ]
+  },
+  {
+   "id": "deploy.swarm-and-shadow",
+   "paths": [
+    "packages/deploy/swarm-and-shadow.ts",
+    "packages/deploy/swarm-and-shadow.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/deploy/swarm-and-shadow.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-T07",
+     "file": "packages/deploy/swarm-and-shadow.ts",
+     "from": "  if (!DRILL_CREATOR.test(id)) throw new Refused(",
+     "to": "  if (false) throw new Refused("
+    }
+   ]
+  },
+  {
+   "id": "contract.env",
+   "paths": [
+    "packages/contract/env.ts",
+    "packages/contract/secret-patterns.ts",
+    "packages/contract/secret-patterns.test.ts",
+    "packages/contract/env.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/contract/env.test.ts",
+    "packages/contract/secret-patterns.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-T08",
+     "file": "packages/contract/env.ts",
+     "from": "      if (u.username !== '' || u.password !== '') return err(",
+     "to": "      if (false) return err("
+    },
+    {
+     "id": "M-W06",
+     "file": "packages/contract/secret-patterns.ts",
+     "from": "entropy(v) < 3.5",
+     "to": "entropy(v) < 4.5"
+    }
+   ]
+  },
+  {
+   "id": "db.grants-live",
+   "paths": [
+    "packages/db/grants-matrix-check.ts",
+    "packages/db/pg-rollback-harness.ts",
+    "packages/db/index.ts",
+    "packages/db/grants-matrix-check.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/db/grants-matrix-check.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-T09",
+     "file": "packages/db/grants-matrix-check.ts",
+     "from": "    if (JSON.stringify(want) !== JSON.stringify(have.toSorted())) findings.push({ rule: 'pg-inherit-drift'",
+     "to": "    if (false) findings.push({ rule: 'pg-inherit-drift'"
+    }
+   ]
+  },
+  {
+   "id": "teeth.locks",
+   "paths": [
+    "packages/teeth/**",
+    "bin/siso-check.ts",
+    ".github/workflows/verify.yml",
+    ".github/CODEOWNERS",
+    "test/locks.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "test/locks.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-T10",
+     "file": "packages/teeth/enforcement-locks.ts",
+     "from": "    if (typeof test === 'string' && TEST_FILTER.test(test)) out.push(finding('locks/test-filter'",
+     "to": "    if (false) out.push(finding('locks/test-filter'"
+    },
+    {
+     "id": "M-W11",
+     "file": "packages/formal/live-promotion.qnt",
+     "from": "  temporal releaseEnds = (strongFair(",
+     "to": "  temporal releaseEnds = always(true) or (strongFair("
+    },
+    {
+     "id": "M-W12",
+     "file": "packages/formal/live-promotion.qnt",
+     "from": " and (not(st.watching) or (st.showOn and st.hbAge < HB_LIMIT) or guard(\"rollback\", st))\n",
+     "to": "\n"
+    },
+    {
+     "id": "M-W13",
+     "file": ".github/workflows/verify.yml",
+     "from": " --inductive=indInv,indInit packages/formal/live-promotion.qnt",
+     "to": " --max-steps=1 packages/formal/live-promotion.qnt"
+    },
+    {
+     "id": "M-W30",
+     "file": "packages/teeth/workflow-and-lint-lock.ts",
+     "from": "if (max === null || max > ceiling)",
+     "to": "if (max === null || max > ceiling + 1)"
+    },
+    {
+     "id": "M-V2122-LOCK-INDUCTION",
+     "file": "packages/teeth/workflow-and-lint-lock.ts",
+     "from": "if (ind !== undefined && ind !== pinnedInd) {",
+     "to": "if (ind !== undefined && pinnedInd === undefined) {"
+    },
+    {
+     "id": "M-V2122-LOCK-INDINIT-PIN",
+     "file": "packages/teeth/enforcement-locks.ts",
+     "from": "    indInit: '6512aadc558930c74c4c50fd00d2d200ed0cb157da50e4ebf0e1e8c7d070bae6',\n",
+     "to": ""
+    },
+    {
+     "id": "M-V2124-LOCK-PROMO-INDUCTION",
+     "file": "packages/teeth/enforcement-locks.ts",
+     "from": "{ [SPEC]: 'indInv,indInit', [LEDGER_SPEC]: 'indInv,indInit' }",
+     "to": "{ [LEDGER_SPEC]: 'indInv,indInit' }"
+    },
+    {
+     "id": "M-V2124-LOCK-PROMO-INDINIT-PIN",
+     "file": "packages/teeth/enforcement-locks.ts",
+     "from": "    indInit: 'ba627258f2f27f8356af47c8e0e2b6e22dd3a3d60fc267ef4d3424b9e59d60a6',\n",
+     "to": ""
+    }
+   ]
+  },
+  {
+   "id": "lint.typeaware-and-deadcode",
+   "paths": [
+    "packages/lint/typeaware-and-deadcode.ts",
+    "packages/lint/oxlint.typeaware.json",
+    "knip.json",
+    "test/lint-and-diff.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "test/lint-and-diff.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-T11",
+     "file": "packages/lint/typeaware-and-deadcode.ts",
+     "from": "  if (o.typeAware === 'require' && tsgolint === null) {",
+     "to": "  if (false) {"
+    }
+   ]
+  },
+  {
+   "id": "tools.scaffold-slice",
+   "paths": [
+    "bin/siso-scaffold-slice.ts",
+    "bin/siso-scaffold-slice.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "bin/siso-scaffold-slice.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-T12",
+     "file": "bin/siso-scaffold-slice.ts",
+     "from": "opts.rubric === true ? { 'RUBRIC.md'",
+     "to": "false ? { 'RUBRIC.md'"
+    }
+   ]
+  },
+  {
+   "id": "tools.log-extract",
+   "paths": [
+    "bin/siso-log-extract.ts",
+    "bin/log-extract.api.ts",
+    ".agents/hooks/tool-output-cap.ts",
+    "test/log-extract.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "test/log-extract.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-U01",
+     "file": "bin/siso-log-extract.ts",
+     "from": "  if (options.editTarget === true) return untouched(rawLog, 'edit-target', failureLines);",
+     "to": "  if (false) return untouched(rawLog, 'edit-target', failureLines);"
+    }
+   ]
+  },
+  {
+   "id": "ui-verify.siso-ui",
+   "paths": [
+    "packages/ui-verify/siso-ui.ts",
+    "packages/ui-verify/route-har-replay.ts",
+    "packages/ui-verify/dev-fuzz-guard.ts",
+    "packages/ui-verify/ui-structure-lock.ts",
+    "test/siso-ui.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "test/siso-ui.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-U02",
+     "file": "packages/ui-verify/siso-ui.ts",
+     "from": "    guardOrigin(url); // before any driver exists",
+     "to": "    void url; // before any driver exists"
+    },
+    {
+     "id": "M-W10",
+     "file": "packages/ui-verify/siso-ui.ts",
+     "from": "  if (hop > 5) throw",
+     "to": "  if (hop > 50) throw"
+    }
+   ]
+  },
+  {
+   "id": "db.sql-typegen",
+   "paths": [
+    "packages/db/sql-typegen.ts",
+    "test/sql-typegen.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "test/sql-typegen.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-U03",
+     "file": "packages/db/sql-typegen.ts",
+     "from": "21: 'number', 23: 'number',",
+     "to": "21: 'number', 23: 'string',"
+    },
+    {
+     "id": "M-W22",
+     "file": "packages/db/sql-typegen.ts",
+     "from": "      if (byName.has(c.name)) throw",
+     "to": "      if (false) throw"
+    },
+    {
+     "id": "M-W23",
+     "file": "packages/db/sql-typegen.ts",
+     "from": "if (float !== null && (isMoneyColumn(c.name) || float.startsWith('money')))",
+     "to": "if (float !== null && false)"
+    },
+    {
+     "id": "M-V113-V12-PARAM",
+     "file": "packages/db/sql-typegen.ts",
+     "from": "      if (named !== undefined || float.startsWith('money')) findings.push(",
+     "to": "      if (float.startsWith('money')) findings.push("
+    }
+   ]
+  },
+  {
+   "id": "tools.kit-sync-safe",
+   "paths": [
+    "bin/siso-kit-sync-safe.ts",
+    "kit.rules.json",
+    "test/siso-kit-sync-safe.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "test/siso-kit-sync-safe.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-U04",
+     "file": "bin/siso-kit-sync-safe.ts",
+     "from": "  return git(tree, 'check-ignore', '-q', '--no-index', BASELINE).code !== 1;",
+     "to": "  return false;"
+    }
+   ]
+  },
+  {
+   "id": "harness.compaction-canary",
+   "paths": [
+    "packages/harness/compaction-canary.ts",
+    "packages/harness/compaction-canary.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/harness/compaction-canary.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-U05",
+     "file": "packages/harness/compaction-canary.ts",
+     "from": "  else if (foundDigests.some((d) => d !== expectedDigest)) digestStatus = 'mismatch'",
+     "to": "  else if (false) digestStatus = 'mismatch'"
+    },
+    {
+     "id": "M-W16",
+     "file": "packages/harness/compaction-canary.ts",
+     "from": "  const raw: Finding[] = contradictions(summaryText.replace(BLOCK_RE, ''), manifest)",
+     "to": "  const raw: Finding[] = []"
+    },
+    {
+     "id": "M-W17",
+     "file": "packages/harness/compaction-canary.ts",
+     "from": ".trim() !== '') digestStatus = 'not-final'",
+     "to": ".trim() === '\\u0000') digestStatus = 'not-final'"
+    },
+    {
+     "id": "M-V113-V09-NEGATE",
+     "file": "packages/harness/compaction-canary.ts",
+     "from": "      if (p.cue !== undefined && (cue === null || negated(sentence, cue.index))) continue",
+     "to": "      if (p.cue !== undefined && cue === null) continue"
+    }
+   ]
+  },
+  {
+   "id": "harness.trace-replay",
+   "paths": [
+    "packages/harness/trace-replay.ts",
+    "packages/harness/trace-replay.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/harness/trace-replay.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-U06",
+     "file": "packages/harness/trace-replay.ts",
+     "from": "  for (const w of base.walls) if (!cand.walls.some((c) => c.id === w.id)) out.push(",
+     "to": "  for (const w of base.walls) if (false) out.push("
+    },
+    {
+     "id": "M-W08",
+     "file": "packages/harness/trace-replay.ts",
+     "from": "ev.hook !== null && p.hooks.includes(ev.hook) ?",
+     "to": "ev.hook !== null ?"
+    }
+   ]
+  },
+  {
+   "id": "deploy.mediamtx-double",
+   "paths": [
+    "packages/deploy/mediamtx-double.ts",
+    "packages/deploy/mediamtx-loopback.ts",
+    "packages/deploy/mediamtx-double.test.ts",
+    "packages/deploy/mediamtx-loopback.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/deploy/mediamtx-double.test.ts",
+    "packages/deploy/mediamtx-loopback.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-U07",
+     "file": "packages/deploy/mediamtx-double.ts",
+     "from": "  else if (errs.length === 0 && sha256Hex(data) !== f.sha256) errs.push(",
+     "to": "  else if (false) errs.push("
+    }
+   ]
+  },
+  {
+   "id": "kit.ratchet-codemod",
+   "paths": [
+    "packages/kit/ratchet-codemod.ts",
+    "packages/kit/ratchet-codemod.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/kit/ratchet-codemod.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-U08",
+     "file": "packages/kit/ratchet-codemod.ts",
+     "from": "else if (n > base) out.push(",
+     "to": "else if (false) out.push("
+    },
+    {
+     "id": "M-W07",
+     "file": "packages/kit/ratchet-codemod.ts",
+     "from": "    if (base === undefined) { if (n > 0) out.push(",
+     "to": "    if (base === undefined) { if (n > 1) out.push("
+    }
+   ]
+  },
+  {
+   "id": "ui-verify.har-scrub",
+   "paths": [
+    "packages/ui-verify/route-har-replay.ts",
+    "packages/ui-verify/route-har-replay.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/ui-verify/route-har-replay.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-W19",
+     "file": "packages/ui-verify/route-har-replay.ts",
+     "from": "SECRET_NAME.test(name.toLowerCase().replace(/[-_]/g, ''))",
+     "to": "SECRET_NAME.test(name)"
+    },
+    {
+     "id": "M-W20",
+     "file": "packages/ui-verify/route-har-replay.ts",
+     "from": "else if (name.toLowerCase() !== 'date' && scrubHeader(name.toLowerCase(), value) !== value)",
+     "to": "else if (false)"
+    },
+    {
+     "id": "M-W21",
+     "file": "packages/ui-verify/route-har-replay.ts",
+     "from": "  if (depth < 2) t = t.replace(BASE64_RUN,",
+     "to": "  if (depth < 0) t = t.replace(BASE64_RUN,"
+    },
+    {
+     "id": "M-V113-U1",
+     "file": "packages/ui-verify/route-har-replay.ts",
+     "from": "'x-auth-token', 'x-csrf-token'] as const;",
+     "to": "'x-auth-token'] as const;"
+    }
+   ]
+  },
+  {
+   "id": "tools.siso-check-cache",
+   "paths": [
+    "bin/siso-check.ts",
+    "bin/siso-check.test.ts",
+    "packages/testloop/tree-key.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "bin/siso-check.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-W24",
+     "file": "bin/siso-check.ts",
+     "from": "createHmac('sha256', key).update(",
+     "to": "createHash('sha256').update("
+    }
+   ]
+  },
+  {
+   "id": "dst.release-ledger",
+   "paths": [
+    "packages/dst/release-ledger-dst.ts",
+    "packages/dst/release-ledger-dst.test.ts",
+    "packages/contract/write-guard.ts",
+    "packages/deploy/release-gate.ts",
+    "packages/formal/idempotency-ledger.qnt",
+    "packages/formal/ledger-trace-replay.ts",
+    "packages/formal/ledger-quint.test.ts",
+    "packages/contract/retry-budget.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/dst/release-ledger-dst.test.ts",
+    "packages/formal/ledger-quint.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-W26",
+     "file": "packages/contract/write-guard.ts",
+     "from": "      if (seen.state === 'running') return { kind: 'conflict', error: `key '${key}' is still being processed` };\n",
+     "to": ""
+    }
+   ]
+  },
+  {
+   "id": "dst.ledger-induction",
+   "paths": [
+    "packages/formal/quint-verify-gate.ts",
+    "packages/formal/quint-verify-gate.test.ts",
+    "packages/formal/idempotency-ledger.qnt"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/formal/quint-verify-gate.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-V2122-QUINT-IND-ONE-RUN",
+     "file": "packages/formal/quint-verify-gate.ts",
+     "from": "  for (const [i, args] of runs.entries()) {",
+     "to": "  for (const [i, args] of runs.slice(0, 1).entries()) {"
+    },
+    {
+     "id": "M-V2122-QUINT-IND-NO-INV",
+     "file": "packages/formal/quint-verify-gate.ts",
+     "from": "`--invariant=${ind},${o.invariant}`",
+     "to": "`--invariant=${ind}`"
+    },
+    {
+     "id": "M-V2122-QUINT-IND-SIM",
+     "file": "packages/formal/quint-verify-gate.ts",
+     "from": "if (!prover.ok && (o.requireProof || o.temporal !== undefined || ind !== undefined)) {",
+     "to": "if (!prover.ok && (o.requireProof || o.temporal !== undefined)) {"
+    }
+   ]
+  },
+  {
+   "id": "deploy.rehearsal",
+   "paths": [
+    "packages/deploy/rehearsal.test.ts",
+    "packages/deploy/pull-deploy.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/deploy/rehearsal.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-W27",
+     "file": "packages/deploy/pull-deploy.ts",
+     "from": "'--host', cfg.domain,",
+     "to": "'--host', `www.${cfg.domain}`,"
+    }
+   ]
+  },
+  {
+   "id": "tools.shape-budget",
+   "paths": [
+    "bin/siso-format-check.ts",
+    "bin/siso-format-check.test.ts",
+    "shape-budget.json"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "bin/siso-format-check.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-W28",
+     "file": "bin/siso-format-check.ts",
+     "from": "if (lines.length > allowed) {",
+     "to": "if (lines.length > allowed + 1) {"
+    },
+    {
+     "id": "M-W29",
+     "file": "bin/siso-format-check.ts",
+     "from": "if (m.sourceLines > b.sourceLines) {",
+     "to": "if (m.sourceLines > b.sourceLines + 100) {"
+    },
+    {
+     "id": "M-V113-V15-RAISE",
+     "file": "bin/siso-format-check.ts",
+     "from": "  if (b.sourceLines - was.sourceLines > cap(was.sourceLines)) {",
+     "to": "  if (b.sourceLines - was.sourceLines > was.sourceLines) {"
+    },
+    {
+     "id": "M-V113-V15-HELPERS",
+     "file": "bin/siso-format-check.ts",
+     "from": "const NOT_SOURCE = /(?:^|\\/)(?:fixtures|node_modules)\\/|\\.test\\.[a-z]+$/;",
+     "to": "const NOT_SOURCE = /(?:^|\\/)(?:test|test-support|evals|fixtures|node_modules)\\/|\\.test\\.[a-z]+$/;"
+    }
+   ]
+  },
+  {
+   "id": "tools.flywheel-fresh",
+   "paths": [
+    "bin/siso-flywheel-fresh.ts",
+    "bin/siso-flywheel-fresh.test.ts",
+    "docs/flywheel/"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "bin/siso-flywheel-fresh.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-V113-V14-TREE",
+     "file": "bin/siso-flywheel-fresh.ts",
+     "from": "  if (commit === null) {",
+     "to": "  if (commit === null && Date.now() < 0) {"
+    },
+    {
+     "id": "M-V113-V14-CHANGED",
+     "file": "bin/siso-flywheel-fresh.ts",
+     "from": "  if (names.length > 0) {",
+     "to": "  if (names.length > 99) {"
+    }
+   ]
+  },
+  {
+   "id": "host.cap-box",
+   "paths": [
+    "packages/host/cap-proxy.ts",
+    "packages/host/cap-box.ts",
+    "packages/host/cap.api.ts",
+    "packages/host/cap-box.test.ts",
+    "bin/siso-cap-box.ts",
+    "packages/deploy/bwrap-sandbox.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/host/cap-box.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-V120-CAP-PATH",
+     "file": "packages/host/cap-proxy.ts",
+     "from": "if (/%2e|%2f|%5c|\\\\/i.test(target) || !url.pathname.startsWith(rule.pathPrefix)) {",
+     "to": "if (/%2e|%2f|%5c|\\\\/i.test(target)) {"
+    },
+    {
+     "id": "M-V120-CAP-REDACT",
+     "file": "packages/host/cap-proxy.ts",
+     "from": "return reply(up.status, v.rule.id, 'granted', scrubbed, redact(up.body, secret))",
+     "to": "return reply(up.status, v.rule.id, 'granted', scrubbed, up.body)"
+    },
+    {
+     "id": "M-V120-CAP-META",
+     "file": "packages/host/cap-proxy.ts",
+     "from": "if (a === 169 && b === 254) return 'metadata'",
+     "to": "if (a === 169 && b === 254 && a < 0) return 'metadata'"
+    }
+   ]
+  },
+  {
+   "id": "healer.edit-time",
+   "paths": [
+    "packages/healer/*.ts",
+    "bin/siso-heal.ts",
+    "packages/healer/healer.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/healer/healer.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-V120-HEAL-FENCE",
+     "file": "packages/healer/index.ts",
+     "from": "export const PROTECTED: readonly string[] = ['**/money*', '**/ledger*',",
+     "to": "export const PROTECTED: readonly string[] = ['**/ledger*',"
+    },
+    {
+     "id": "M-V120-HEAL-ROLLBACK",
+     "file": "packages/healer/index.ts",
+     "from": "    if (err !== null) return done('rolled-back'",
+     "to": "    if (err !== null && applied.length < 0) return done('rolled-back'"
+    },
+    {
+     "id": "M-V120-HEAL-MASK",
+     "file": "packages/healer/fixers.ts",
+     "from": "      if (mask[m.index] !== 'i') continue\n      const start",
+     "to": "      const start"
+    }
+   ]
+  },
+  {
+   "id": "shadow.wire-diff",
+   "paths": [
+    "packages/shadow/*.ts",
+    "bin/siso-shadow-diff.ts",
+    "packages/shadow/shadow.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/shadow/shadow.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-V120-SHADOW-SACRED",
+     "file": "packages/shadow/diff.ts",
+     "from": "      if (sacred) add(p, 'sacred'",
+     "to": "      if (sacred && va === undefined) add(p, 'sacred'"
+    },
+    {
+     "id": "M-V120-SHADOW-ALPHA",
+     "file": "packages/shadow/diff.ts",
+     "from": "if (hasA !== undefined && hasA !== a) return",
+     "to": "if (hasA !== undefined && hasA === a) return"
+    }
+   ]
+  },
+  {
+   "id": "contract.lockfile",
+   "paths": [
+    "packages/contract/lockfile.ts",
+    "packages/contract/lockfile.test.ts",
+    "packages/contract/strict-json.ts",
+    "bin/siso-contract-lock.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/contract/lockfile.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-V120-LOCK-REQUIRED",
+     "file": "packages/contract/lockfile.ts",
+     "from": "if (side === 'request' && nr.includes(k) && !wr.includes(k)) add(",
+     "to": "if (side === 'request' && nr.includes(k) && wr.includes(k)) add("
+    },
+    {
+     "id": "M-V120-LOCK-PINNED",
+     "file": "packages/contract/lockfile.ts",
+     "from": "const strictNow = now.strict === true || (side === 'response' && pinned)",
+     "to": "const strictNow = now.strict === true"
+    }
+   ]
+  },
+  {
+   "id": "testloop.pure-tier",
+   "paths": [
+    "packages/testloop/*.ts",
+    "test/siso-test.test.ts",
+    "bin/siso-test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "--test-name-pattern=pure.tier",
+    "test/siso-test.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-V120-PURE-SHARD",
+     "file": "packages/testloop/suite.ts",
+     "from": "toRun.filter((r) => (!tracer && !canJs(r)) || (r.cls.isolation === 'none' && r.closure.io === null));",
+     "to": "toRun.filter((r) => !tracer && !canJs(r));"
+    },
+    {
+     "id": "M-V120-PURE-IO",
+     "file": "packages/testloop/suite.ts",
+     "from": "(r.cls.isolation === 'none' && r.closure.io === null)",
+     "to": "(r.cls.isolation === 'none')"
+    }
+   ]
+  },
+  {
+   "id": "gates.strictness-ratchet",
+   "paths": [
+    "packages/gates/strictness-ratchet.ts",
+    "packages/gates/strictness-ratchet.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/gates/strictness-ratchet.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-V120-RATCHET-RISE",
+     "file": "packages/gates/strictness-ratchet.ts",
+     "from": "if (now > before) rises.push(",
+     "to": "if (now > before + 1) rises.push("
+    },
+    {
+     "id": "M-V120-RATCHET-RAISE",
+     "file": "packages/gates/strictness-ratchet.ts",
+     "from": "next[file] = Math.min(n, held ?? n)",
+     "to": "next[file] = Math.max(n, held ?? n)"
+    }
+   ]
+  },
+  {
+   "id": "teeth.supply-lock",
+   "paths": [
+    "packages/teeth/supply-lock.ts",
+    "packages/teeth/supply-lock.test.ts",
+    "packages/host/tool-probe.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/teeth/supply-lock.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-V120-SUPPLY-DIGEST",
+     "file": "packages/teeth/supply-lock.ts",
+     "from": "else if (was[f] !== is[f]) out.push(",
+     "to": "else if (was[f] !== is[f] && was[f] === '') out.push("
+    },
+    {
+     "id": "M-V120-SUPPLY-STRICT",
+     "file": "packages/teeth/supply-lock.ts",
+     "from": "return lines.length && p.values.strict ? 1 : 0",
+     "to": "return lines.length && p.values.strict && lines.length > 99 ? 1 : 0"
+    }
+   ]
+  },
+  {
+   "id": "db.pg-pool",
+   "paths": [
+    "packages/db/pg-wire.ts",
+    "packages/db/pg-pool-protocol.ts",
+    "packages/db/pg-pool-daemon.ts",
+    "packages/db/pg-pool-client.ts",
+    "packages/db/pg-pool.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/db/pg-pool.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-V130-PGPOOL-LEAK",
+     "file": "packages/db/pg-pool-daemon.ts",
+     "from": "const leaked = commits - worker.commits - (sessions - worker.sessions)",
+     "to": "const leaked = 0"
+    },
+    {
+     "id": "M-V130-PGPOOL-SHA",
+     "file": "packages/db/pg-pool-daemon.ts",
+     "from": "if (cur && cur.sha === sha) return Promise.resolve(cur)",
+     "to": "if (cur) return Promise.resolve(cur)"
+    }
+   ]
+  },
+  {
+   "id": "db.sql-compat",
+   "paths": [
+    "packages/db/sql-compat.ts",
+    "packages/db/sql-compat.test.ts",
+    "packages/db/pg-wire.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/db/sql-compat.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-V130-SQLCOMPAT-PREP",
+     "file": "packages/db/sql-compat.ts",
+     "from": "await conn.prepare(q.sql)",
+     "to": "await conn.query('SELECT 1')"
+    },
+    {
+     "id": "M-V130-SQLCOMPAT-PERM",
+     "file": "packages/db/sql-compat.ts",
+     "from": "await conn.query(`EXPLAIN (GENERIC_PLAN) ${q.sql}`)",
+     "to": "await conn.query('SELECT 1')"
+    }
+   ]
+  },
+  {
+   "id": "gates.hygiene-conform-cache",
+   "paths": [
+    "packages/gates/rule-hygiene.ts",
+    "packages/gates/burn-in.ts",
+    "packages/testloop/remote-cache.ts",
+    "packages/host/cloud-box.ts",
+    "packages/gates/wave2-direct.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/gates/wave2-direct.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-V130-HYGIENE-NOISY",
+     "file": "packages/gates/rule-hygiene.ts",
+     "from": "if (denom >= minObs && suppressionRate > maxSupp) {",
+     "to": "if (denom >= minObs && suppressionRate > 99) {"
+    },
+    {
+     "id": "M-V130-R2-SHA",
+     "file": "packages/testloop/remote-cache.ts",
+     "from": "if (actual !== expectedSha256) {",
+     "to": "if (actual === '__never__') {"
+    },
+    {
+     "id": "M-V130-CLOUDBOX-FENCE",
+     "file": "packages/host/cloud-box.ts",
+     "from": "if (FORBIDDEN_PROJECT_RE.test(project)) {",
+     "to": "if (project === '__never__') {"
+    },
+    {
+     "id": "M-V2119-CLOUDBOX-ORG",
+     "file": "packages/host/cloud-box.ts",
+     "from": "if (project.split(/[-_]/).some((s) => fenced.has(sha256(s.toLowerCase())))) {",
+     "to": "if (project === '__never__') {"
+    }
+   ]
+  },
+  {
+   "id": "fleet.pyramid-and-maps",
+   "paths": [
+    "packages/fleet/scope.ts",
+    "packages/fleet/worktree-spawn.ts",
+    "packages/fleet/leaf-guard.ts",
+    "packages/fleet/fleet-train.ts",
+    "packages/fleet/map-gen.ts",
+    "packages/fleet/dispatch-preflight.ts",
+    "packages/fleet/fleet-sync.ts",
+    "packages/fleet/fleet.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/fleet/fleet.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-V140-FLEET-OVERLAP",
+     "file": "packages/fleet/scope.ts",
+     "from": "if (globsOverlap(g, ag)) {",
+     "to": "if (g === \"__never__\" && ag === \"__never__\") {"
+    },
+    {
+     "id": "M-V140-FLEET-BLIND",
+     "file": "packages/fleet/dispatch-preflight.ts",
+     "from": "if (!hasPath(p)) {",
+     "to": "if (p === \"__never__\") {"
+    }
+   ]
+  },
+  {
+   "id": "equiv.merkle-ddmin",
+   "paths": [
+    "packages/equiv/merkle-ddmin.ts",
+    "packages/equiv/index.ts",
+    "packages/evolve/wave2b-direct.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/evolve/wave2b-direct.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-V140-EQUIV-UUID",
+     "file": "packages/equiv/merkle-ddmin.ts",
+     "from": "if (typeof val === 'string' && UUID_RE.test(val)) {",
+     "to": "if (val === '__never_uuid__') {"
+    }
+   ]
+  },
+  {
+   "id": "vaccines.scar-suite",
+   "paths": [
+    "packages/vaccines/vaccine.ts",
+    "packages/vaccines/index.ts",
+    "packages/evolve/wave2b-direct.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/evolve/wave2b-direct.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-V140-VACCINE-SELFTEST",
+     "file": "packages/vaccines/vaccine.ts",
+     "from": "const selfTestPassed = !broken.ok && fixed.ok;",
+     "to": "const selfTestPassed = true;"
+    }
+   ]
+  },
+  {
+   "id": "evolve.deflation-and-ledger",
+   "paths": [
+    "packages/evolve/deflate.ts",
+    "packages/evolve/index.ts",
+    "packages/flywheel/cost-ledger.ts",
+    "packages/flywheel/index.ts",
+    "packages/evolve/wave2b-direct.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/evolve/wave2b-direct.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-V140-LEDGER-INT",
+     "file": "packages/flywheel/cost-ledger.ts",
+     "from": "if (!Number.isInteger(ev.cashCents) || !Number.isInteger(ev.shadowListCents)) {",
+     "to": "if (ev.cashCents < -999999999) {"
+    },
+    {
+     "id": "M-V140-EVOLVE-MONO",
+     "file": "packages/evolve/deflate.ts",
+     "from": "if (candidate.mutantKills < baseline.mutantKills) {",
+     "to": "if (candidate.mutantKills < -1) {"
+    }
+   ]
+  },
+  {
+   "id": "gates.v140-battle-guards",
+   "paths": [
+    "SCARS.json",
+    "packages/fleet/v140-guards.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/fleet/v140-guards.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-V140-SCARS-GUARD",
+     "file": "packages/gates/v2/engine.ts",
+     "from": "if (file === null) push(",
+     "to": "if (guard === '__never__') push("
+    },
+    {
+     "id": "M-V140-BL002-TOPO",
+     "file": "packages/scan/extract.ts",
+     "from": "&& !parts.flatMap(wordsOf).some((w) => NON_AUTH_ROLE_PREFIXES.has(w));",
+     "to": "&& parts.length >= 0;"
+    }
+   ]
+  },
+  {
+   "id": "edg.compiler",
+   "paths": [
+    "packages/edg/compiler.ts",
+    "packages/edg/emit-http.ts",
+    "packages/edg/emit-sql.ts",
+    "packages/edg/http-runtime.ts",
+    "packages/edg/index.ts",
+    "packages/edg/prover.ts",
+    "packages/edg/spec.ts",
+    "packages/edg/bin/edg-compile.ts",
+    "packages/edg/edg.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/edg/edg.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-V150-EDG-PII-LATTICE",
+     "file": "packages/edg/prover.ts",
+     "from": "case \"pii\": return tier.privileged || scope.subject;",
+     "to": "case \"pii\": return true;"
+    },
+    {
+     "id": "M-V150-EDG-SECRET-LATTICE",
+     "file": "packages/edg/prover.ts",
+     "from": "case \"secret\": return false;",
+     "to": "case \"secret\": return true;"
+    }
+   ]
+  },
+  {
+   "id": "ui.recipes-and-organs",
+   "paths": [
+    "packages/ui-recipes/emit-ui.ts",
+    "packages/ui-recipes/organ-bank.ts",
+    "packages/ui-recipes/index.ts",
+    "packages/ui-recipes/ui-recipes.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/ui-recipes/ui-recipes.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-V150-UI-SECRET-STRIP",
+     "file": "packages/ui-recipes/emit-ui.ts",
+     "from": "const clientFields = (spec: Spec): readonly FieldSpec[] => spec.fields.filter((f) => f.tag !== \"secret\");",
+     "to": "const clientFields = (spec: Spec): readonly FieldSpec[] => spec.fields;"
+    },
+    {
+     "id": "M-V150-ORGAN-WCAG",
+     "file": "packages/ui-recipes/organ-bank.ts",
+     "from": "const MIN_WCAG_AA = 4.5;",
+     "to": "const MIN_WCAG_AA = 0.0;"
+    }
+   ]
+  },
+  {
+   "id": "packs.universal-birth",
+   "paths": [
+    "packages/packs/pack-contract.ts",
+    "packages/packs/horizontal-physics.ts",
+    "packages/packs/pack-graph.ts",
+    "packages/packs/birth.ts",
+    "packages/packs/index.ts",
+    "packages/packs/packs.test.ts",
+    "bin/siso-new.ts",
+    "bin/siso.ts",
+    "packages/packs/day-zero.ts",
+    "packages/packs/templates/day0.test.ts.tpl",
+    "packages/kit/kit.ts",
+    "packages/ui-recipes/emit-ui.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/packs/packs.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-V150-PACK-CLOCK-BAN",
+     "file": "packages/packs/pack-contract.ts",
+     "from": "if (CLOCK_WORD.test(t) || CRON_EXPR.test(t) || ISO_DURATION.test(t)) {",
+     "to": "if (false) {"
+    },
+    {
+     "id": "M-V150-PACK-LEDGER-BALANCE",
+     "file": "packages/packs/horizontal-physics.ts",
+     "from": "if (debits !== credits) throw new UnbalancedEntryError(",
+     "to": "if (debits < -1) throw new UnbalancedEntryError("
+    }
+   ]
+  },
+  {
+   "id": "think.problem-graph-and-meter",
+   "paths": [
+    "packages/think/problem-graph.core.ts",
+    "packages/think/reasoning.core.ts",
+    "packages/think/prompt-infra.ts",
+    "packages/think/gq023-meter.ts",
+    "packages/think/index.ts",
+    "packages/think/think.test.ts",
+    "packages/think/token-ledger.ts",
+    "packages/think/token-ledger.test.ts",
+    "bin/siso.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/think/think.test.ts",
+    "packages/think/token-ledger.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-V160-GQ023-REMOTE",
+     "file": "packages/think/gq023-meter.ts",
+     "from": "if (!hasRemote) {",
+     "to": "if (false) {"
+    },
+    {
+     "id": "M-V160-GRAPH-CYCLE",
+     "file": "packages/think/problem-graph.core.ts",
+     "from": "if (visited !== byId.size) {",
+     "to": "if (visited < -1) {"
+    },
+    {
+     "id": "M-GQ-MATURE",
+     "file": "packages/think/token-ledger.ts",
+     "from": ">= 14 * 86_400_000 ? 'accepted'",
+     "to": ">= 0 ? 'accepted'"
+    }
+   ]
+  },
+  {
+   "id": "think.failed-experiments",
+   "paths": [
+    "packages/think/corpus-reasoner.ts",
+    "packages/think/corpus-reasoner.test.ts",
+    "corpus/SOURCES.json",
+    "corpus/corpus-index.json",
+    "corpus/strata/*.json"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/think/corpus-reasoner.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-THINK-RECALL",
+     "file": "packages/think/corpus-reasoner.ts",
+     "from": "const experiments = failedExperiments(corpusDir);",
+     "to": "const experiments = [];"
+    }
+   ]
+  },
+  {
+   "id": "bench.iteration-outcomes",
+   "paths": [
+    "packages/bench/auto-gen.ts",
+    "packages/bench/measure.ts",
+    "packages/bench/matrix.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/bench/matrix.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-BENCH-REVERT",
+     "file": "packages/bench/auto-gen.ts",
+     "from": "'EVOLVE-TOMBSTONES.jsonl', IMPROVEMENT_REL",
+     "to": "IMPROVEMENT_REL"
+    }
+   ]
+  }
+ ]
+}

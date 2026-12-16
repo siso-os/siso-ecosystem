@@ -1,0 +1,9 @@
+id: ban-unbounded-fetch-no-timeout
+valid:
+  - "await fetch(url, { signal: AbortSignal.timeout(5_000) });"
+  - "await fetch(url, { method: 'POST', signal });"
+  - "await fetch(url, { ...init });"
+  - "await fetch(url, init);"
+invalid:
+  - "await fetch(url);"
+  - "await fetch(url, { method: 'POST', body });"

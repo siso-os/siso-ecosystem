@@ -1,0 +1,20 @@
+id: v2-void-catch
+snapshots:
+  "try { run(); } catch (e) { void e; }":
+    labels:
+    - source: catch (e) { void e; }
+      style: primary
+      start: 15
+      end: 36
+    - source: void e
+      style: secondary
+      start: 27
+      end: 33
+    - source: void e;
+      style: secondary
+      start: 27
+      end: 34
+    - source: "{ void e; }"
+      style: secondary
+      start: 25
+      end: 36

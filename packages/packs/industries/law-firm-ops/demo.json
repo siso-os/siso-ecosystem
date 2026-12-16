@@ -1,0 +1,36 @@
+{
+  "demo": true,
+  "records": {
+    "client": [
+      { "id": "cli-1", "display_name": "Demo Client One", "trust_balance_minor": 250000 },
+      { "id": "cli-2", "display_name": "Demo Client Two", "trust_balance_minor": 0 }
+    ],
+    "matter": [
+      { "id": "mat-1", "stage": "open", "title": "Demo employment dispute", "practice_area": "Employment", "retainer_minor": 500000 },
+      { "id": "mat-2", "stage": "conflict_hold", "title": "Demo lease review", "practice_area": "Real estate", "retainer_minor": 150000 },
+      { "id": "mat-3", "stage": "intake", "title": "Demo contract query", "practice_area": "Commercial", "retainer_minor": 0 }
+    ],
+    "conflict_check": [
+      { "id": "cc-1", "stage": "clear", "hit_count": 0 },
+      { "id": "cc-2", "stage": "potential", "hit_count": 2 }
+    ],
+    "time_entry": [
+      { "id": "te-1", "stage": "submitted", "narrative": "Review demo dismissal letter", "minutes": 42, "rate_minor": 30000, "amount_minor": 21000 },
+      { "id": "te-2", "stage": "approved", "narrative": "Draft demo response", "minutes": 90, "rate_minor": 30000, "amount_minor": 45000 }
+    ],
+    "trust": [
+      { "id": "tr-1", "stage": "posted", "reference": "Retainer deposit DEMO-001", "direction": "deposit", "amount_minor": 500000 },
+      { "id": "tr-2", "stage": "pending", "reference": "Transfer for approved bill DEMO-B1", "direction": "transfer_to_operating", "amount_minor": 250000 }
+    ],
+    "document": [
+      {
+        "id": "doc-1", "stage": "reviewed", "title": "Demo dismissal letter.pdf", "custodian": "Demo Client One",
+        "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", "byte_size": 48213, "privileged": false
+      },
+      {
+        "id": "doc-2", "stage": "quarantined", "title": "Demo chat export.zip", "custodian": "Demo Client One",
+        "sha256": "60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752", "byte_size": 2097152, "privileged": true
+      }
+    ]
+  }
+}

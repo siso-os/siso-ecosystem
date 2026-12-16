@@ -1,0 +1,50 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": [
+    "bin/*.ts!",
+    "packages/*/bin/*.ts!",
+    "packages/*/index.ts!",
+    "packages/*/*.api.ts!",
+    "packages/kit/launcher.ts!",
+    "packages/testloop/{reporter,fs-trace-hook,env-trace-hook}.ts!",
+    "packages/deploy/{pull-deploy,release-gate,swarm-and-shadow}.ts!",
+    "packages/teeth/{strict-test-assert,prove-anti-forge,supply-lock}.ts!",
+    "packages/lint/oxlint-v22/refresh-known-rules.ts!",
+    "packages/radar/collect-labs.ts!",
+    "packages/bench/live-adapter.ts!",
+    "packages/rewrite-gates/v22/bin/run-gates.ts!",
+    ".agents/hooks/*.ts!",
+    "packages/formal/{release,ledger}-trace-replay.ts!",
+    "packages/gates/strictness-ratchet.ts!",
+    "packages/lint/{rule-pruner,typeaware-and-deadcode}.ts!",
+    "packages/dst/release-ledger-dst.ts!",
+    "packages/ui-verify/ui-hub-provenance.ts!",
+    "packages/rewrite-gates/v22/kit/index.ts!",
+    "packages/deploy/toxiproxy-chaos.ts!",
+    "packages/ui-verify/openapi-export.ts!",
+    "test-support/*.ts"
+  ],
+  "project": [
+    "**/*.{ts,tsx}!",
+    "!**/*.test.ts!",
+    "!**/*.fixture.ts!",
+    "!packages/lint/ast-grep/ast-grep-bin.ts!",
+    "!test-support/**!",
+    "!test/**!",
+    "!evals/**!"
+  ],
+  "ignore": [
+    "**/fixtures/**"
+  ],
+  "ignoreBinaries": [
+    "bwrap",
+    "caddy",
+    "gcc",
+    "systemd-run",
+    "t3"
+  ],
+  "ignoreExportsUsedInFile": {
+    "interface": true,
+    "type": true
+  }
+}

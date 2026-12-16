@@ -1,0 +1,19 @@
+id: v2-unbounded-promise-combinator
+language: typescript
+severity: error
+message: Promise.all/allSettled/any/race over a computed list starts every job at once.
+note: "Fix: run the work through mapBounded(items, limit, fn), or a pool of Math.min(limit, n) workers written at the call."
+rule:
+  pattern: Promise.$M($ARG)
+constraints:
+  M:
+    regex: "^(all|allSettled|any|race)$"
+  ARG:
+    not:
+      any:
+        - all:
+            - kind: array
+            - not:
+                has:
+                  kind: spread_element
+        - pattern: "Array.from({ length: Math.min($$$A) }, $$$B)"

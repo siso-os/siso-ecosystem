@@ -1,0 +1,13 @@
+id: v3-unguarded-mutation
+valid:
+  - "async function refund(db, cmd) { await db.query('INSERT INTO refunds (id) VALUES ($1) ON CONFLICT (idempotency_key) DO NOTHING', [cmd.idempotencyKey]); await db.query('INSERT INTO audit_log (actor) VALUES ($1)', [cmd.actor]); }"
+  - "const rows = await db.query('SELECT id FROM refunds WHERE tenant_id = $1', [tenant]);"
+  - "pending.delete(id); cache.update(key); hash.update(buf);"
+  - "const label = 'update your profile to set a photo';"
+invalid:
+  - "export async function refund(db, id) { await db.query('INSERT INTO refunds (id) VALUES ($1)', [id]); }"
+  - "const r = await pool.query(`UPDATE orders SET status = $1 WHERE id = $2`, [s, id]);"
+  - "await sql`DELETE FROM sessions WHERE user_id = ${uid}`;"
+  - "await supabase.from('orders').update({ status: 'paid' }).eq('id', id);"
+  - "await db.insert(orders).values(row);"
+  - "async function cancel(id) { await audit('cancel', id); await tx.deleteFrom('orders').where('id', '=', id).execute(); }"

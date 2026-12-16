@@ -1,0 +1,67 @@
+{
+  "schema": "siso.spell/1",
+  "id": "god-questions",
+  "title": "Living God Questions",
+  "school": "meta-magic",
+  "tier": "T1-incantation",
+  "version": "1.0.0",
+  "reviewBy": "2027-03-14",
+  "invocation": {
+    "auto": false,
+    "disableModelInvocation": false,
+    "triggers": [
+      "god-questions",
+      "question lookup"
+    ],
+    "maxActivePeers": 7
+  },
+  "mana": {
+    "maxTokens": 160,
+    "targetCastMs": 30000,
+    "preferredModelClass": "cheap-rail"
+  },
+  "reagents": {
+    "binaries": [
+      "node"
+    ],
+    "paths": [
+      "bin/siso-spell.ts"
+    ],
+    "schemas": [
+      "siso.spell/1"
+    ],
+    "forbids": [
+      "unverified-claims"
+    ]
+  },
+  "counterspell": {
+    "machineGate": "packages/spells/spells.test.ts",
+    "falsifierCmd": "node --test packages/spells/spells.test.ts",
+    "exitContract": "0=pass,1=falsified,2=unmeasurable",
+    "realArtifactTier": "cli"
+  },
+  "ablation": {
+    "status": "untested",
+    "receiptPath": null,
+    "deltaPassRatePp": null,
+    "deltaCostPct": null
+  },
+  "evolution": {
+    "aftercastSubSpell": null,
+    "autoEvolve": false,
+    "maxLinesHardCap": 45,
+    "promotionPolicy": "human-or-meta-gate",
+    "recursionDepthLimit": 0
+  },
+  "lineage": {
+    "peopleGraphIds": [],
+    "upstreamRepo": null,
+    "upstreamCommit": null,
+    "license": "MIT"
+  },
+  "godQuestionIds": [
+    "GQ-023"
+  ],
+  "compilesToCantrip": false,
+  "spellSha256": "202c7eaacb3c52acab433783bd08f90317494c12ada4723596d48748aec7bd15"
+}

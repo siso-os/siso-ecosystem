@@ -1,0 +1,1342 @@
+{
+  "schema": "siso.big-picture-backlog/1",
+  "asOf": "2026-12-10",
+  "owner": "platform-orchestrator",
+  "syncTargets": [
+    "siso-os/lab/BIG-PICTURE-BACKLOG.json",
+    "siso-platform (via siso backlog check)"
+  ],
+  "roi90Definition": "0-100 score of expected 90-day return: GQ-023 cost-per-accepted-change reduction x reach across houses / effort. Ranked descending.",
+  "statusRules": {
+    "OPEN": "Not started; reversible work an agent may start without asking.",
+    "IN_PROGRESS": "Code or proof exists (scratch or uncommitted) but the kill test is not yet green in the owning repo.",
+    "BLOCKED_ON_FOUNDER": "Needs money, a physical step, or a message sent as the founder."
+  },
+  "sourceKey": {
+    "P01..P25": "Founder prompts of 2026-12-10 (FOUNDER-PROMPTS-LOG.md; P25 = the request to keep this backlog in the ecosystem).",
+    "inbox:*": "siso-os/lab/inbox/open items; house-1 = the production client house whose owner and battle-train fed learnings."
+  },
+  "pillars": [
+    "bedrock",
+    "ui",
+    "blocks",
+    "cockpit",
+    "corpus",
+    "agency-ops",
+    "infra"
+  ],
+  "evidence": {
+    "crucible": "acme-e2e-crucible.test.ts (6/6 stages green; receipt CRUCIBLE-RECEIPT.json)"
+  },
+  "items": [
+    {
+      "rank": 1,
+      "id": "BP-001",
+      "title": "Graduate the ACME E2E Business-OS crucible into siso-platform CI",
+      "pillar": "bedrock",
+      "roi90": 97,
+      "status": "IN_PROGRESS",
+      "godQuestions": [
+        "GQ-020",
+        "GQ-023",
+        "DQ-C"
+      ],
+      "sources": [
+        "P01",
+        "P16",
+        "P22",
+        "P25"
+      ],
+      "whyItMatters": "Proves reason->EDG->PG16 app role->store->cockpit->T4 gates run as ONE machine; outside CI, any package can break the chain.",
+      "killTest": {
+        "run": "TZ=UTC node --test test/e2e/acme-crucible.test.ts",
+        "pass": "exit 0; 6/6 stages ok; stage 6 shows 6/6 planted faults RED then GREEN"
+      },
+      "dependsOn": [],
+      "nextAction": "Move the scratch crucible + fixtures into siso-platform test/e2e, swap relative imports for package exports, add to npm run verify."
+    },
+    {
+      "rank": 2,
+      "id": "BP-002",
+      "title": "Close the 6 platform-to-client transmission gaps in siso-kit verify/doctor",
+      "pillar": "bedrock",
+      "roi90": 95,
+      "status": "IN_PROGRESS",
+      "godQuestions": [
+        "GQ-019",
+        "GQ-020"
+      ],
+      "sources": [
+        "P21",
+        "inbox:house-1-forensic-audit",
+        "inbox:house-1-redteam-t4-reality"
+      ],
+      "whyItMatters": "Clients get static gates only: one passed tsc + 2,460 tests with 65-70% of prod I/O stubbed and PG run as superuser.",
+      "killTest": {
+        "run": "siso kit verify --repo <stamped-fixture>",
+        "pass": "6 gates run on a stamped fixture; a planted stub or superuser-only PG test exits 1; kit.lock minor drift alarms"
+      },
+      "dependsOn": [
+        "BP-001"
+      ],
+      "nextAction": "Commit feature-parity.ts + non-superuser-guard.ts, then wire all six gates into packages/kit/kit.ts verify and doctor."
+    },
+    {
+      "rank": 3,
+      "id": "BP-003",
+      "title": "Live GQ-023 meter: cost per accepted change as the L0 number",
+      "pillar": "agency-ops",
+      "roi90": 94,
+      "status": "OPEN",
+      "godQuestions": [
+        "GQ-023",
+        "GQ-002",
+        "GQ-008",
+        "GQ-011"
+      ],
+      "sources": [
+        "P02",
+        "P16",
+        "P17"
+      ],
+      "whyItMatters": "Accepted = merged, not reverted in 14 days, reached DEV. Without a live meter, fleet/model/skill choices are opinion.",
+      "killTest": {
+        "run": "siso gq023 --json --window 14d",
+        "pass": "costPerAcceptedChange present with n >= 30 accepted changes; plot vs agent count committed; no-behaviour-change merges <= 20%"
+      },
+      "dependsOn": [],
+      "nextAction": "Bridge out-of-git token telemetry into gq023-meter.ts and publish a daily receipt into siso-os/lab."
+    },
+    {
+      "rank": 4,
+      "id": "BP-004",
+      "title": "Phase 0: Tenant #0 inside SISO first (own cockpit, Two-Key signing, 7-day dogfood)",
+      "pillar": "cockpit",
+      "roi90": 93,
+      "status": "OPEN",
+      "godQuestions": [
+        "GQ-015",
+        "GQ-016",
+        "GQ-017",
+        "GQ-018"
+      ],
+      "sources": [
+        "P15",
+        "P19",
+        "P20",
+        "inbox:client-workplace-handoff"
+      ],
+      "whyItMatters": "Clients must own org, repos and policy (0 SISO runtime deps). A cockpit SISO never lived in ships unknown failures.",
+      "killTest": {
+        "run": "t3 policy check <org>/agent-stack/t3-policy.json && siso cockpit drill",
+        "pass": "exit 0; sisoRuntimeDeps 0; 7 straight days of SISO seats under the rendered policy; Ring-0 PR merged Two-Key signed"
+      },
+      "dependsOn": [
+        "BP-001"
+      ],
+      "nextAction": "Render the SISO agency roles.json, stand up the agency agent-stack repo and run the 7-day dogfood with a daily drill receipt."
+    },
+    {
+      "rank": 5,
+      "id": "BP-005",
+      "title": "Strangler kit: inventory + parity ledger + cross-binary wire shadow diff as the cutover gate",
+      "pillar": "bedrock",
+      "roi90": 92,
+      "status": "IN_PROGRESS",
+      "godQuestions": [
+        "GQ-019",
+        "GQ-020",
+        "GQ-004"
+      ],
+      "sources": [
+        "P21",
+        "P22",
+        "inbox:house-1-owner/BL-007",
+        "inbox:house-1-owner/BL-008"
+      ],
+      "whyItMatters": "Two legacy rewrites cut 21x LOC and caught 26 live bugs via full inventory + shadow diff; the crucible proves the gates.",
+      "killTest": {
+        "run": "siso reality parity --inventory inv.json --incumbent <url> --rewrite <url>",
+        "pass": "exit 0 only at realParityRatio 1 with distinct pid/binary/baseUrl; exit 1 on any STUB_503, VACUOUS_200, MISSING or self-comparison"
+      },
+      "dependsOn": [
+        "BP-001"
+      ],
+      "nextAction": "Lift probeBoth() from the crucible into packages/shadow and expose it as siso reality parity."
+    },
+    {
+      "rank": 6,
+      "id": "BP-006",
+      "title": "Vertical-spine-first gate + restart-safe lane MANIFEST",
+      "pillar": "agency-ops",
+      "roi90": 90,
+      "status": "OPEN",
+      "godQuestions": [
+        "GQ-016",
+        "GQ-023"
+      ],
+      "sources": [
+        "P08",
+        "inbox:house-1-battle-train/HB-049",
+        "inbox:house-1-battle-train/HB-015"
+      ],
+      "whyItMatters": "In a measured 10-hour run, 10+ side features were built while DEV served 0 requests, and host restarts lost in-flight lane state.",
+      "killTest": {
+        "run": "siso fleet spawn --lane side-feature (fixture with DEV requests = 0)",
+        "pass": "refused with VERTICAL_SPINE_FIRST; a killed host resumes the lane from MANIFEST with 0 lost commits"
+      },
+      "dependsOn": [],
+      "nextAction": "Add a DEV-request precondition to worktree-spawn.ts and persist per-lane MANIFEST checkpoints."
+    },
+    {
+      "rank": 7,
+      "id": "BP-007",
+      "title": "Red-trunk merge lock + two-clock PR/trunk split + per-gate flake budget",
+      "pillar": "infra",
+      "roi90": 89,
+      "status": "OPEN",
+      "godQuestions": [
+        "GQ-023",
+        "GQ-011"
+      ],
+      "sources": [
+        "P08",
+        "inbox:house-1-battle-train/HB-005",
+        "inbox:house-1-battle-train/HB-016"
+      ],
+      "whyItMatters": "Trunk was red 52% of the time and 76% of merges landed on red; 60 gates at 1% flake fail clean changes 45% of the time.",
+      "killTest": {
+        "run": "siso gates flake-budget --runs 200",
+        "pass": "merge onto red trunk refused; every gate false-red rate < 0.1%; trunk red-time < 5% over 14 days"
+      },
+      "dependsOn": [],
+      "nextAction": "Add merge-lock + flake budget to gates and fleet-train; start measuring trunk red-time daily."
+    },
+    {
+      "rank": 8,
+      "id": "BP-008",
+      "title": "Shell output-budget hook: clip raw stdout with spill-to-file pointer",
+      "pillar": "infra",
+      "roi90": 88,
+      "status": "OPEN",
+      "godQuestions": [
+        "GQ-012",
+        "GQ-002",
+        "GQ-023"
+      ],
+      "sources": [
+        "P13",
+        "inbox:house-1-battle-train/HB-021"
+      ],
+      "whyItMatters": "3,155 records: context x turns = 64% of spend; raw shell stdout = 77% of context bytes. The largest single token sink.",
+      "killTest": {
+        "run": "siso harness replay --transcripts sample-200 --with-hook output-budget",
+        "pass": "context bytes per turn fall >= 40% with no drop in accepted-change rate on the replay set"
+      },
+      "dependsOn": [],
+      "nextAction": "Ship deterministic clipping in cap-box hooks, then replay 200 sanitized transcripts with and without it."
+    },
+    {
+      "rank": 9,
+      "id": "BP-010",
+      "title": "Universal Standardized Pack: one command births an industry genome that passes the crucible",
+      "pillar": "blocks",
+      "roi90": 87,
+      "status": "OPEN",
+      "godQuestions": [
+        "GQ-020",
+        "GQ-013",
+        "GQ-004"
+      ],
+      "sources": [
+        "P03",
+        "P09",
+        "P17"
+      ],
+      "whyItMatters": "Turning code into industry OSs repeatably is the business. One cafe is an anecdote; 3 industries through one crucible is a factory.",
+      "killTest": {
+        "run": "for p in cafe clinic logistics; do siso new --pack $p && npm run crucible; done",
+        "pass": "3/3 industry genomes pass all 6 crucible stages unchanged"
+      },
+      "dependsOn": [
+        "BP-001",
+        "BP-012"
+      ],
+      "nextAction": "Parameterize the crucible by pack (EDG spec + hired blocks + roles.json) and add two more industry packs."
+    },
+    {
+      "rank": 10,
+      "id": "BP-009",
+      "title": "One retry budget per layer + proof-typed state transitions for live/money/deploy writes",
+      "pillar": "bedrock",
+      "roi90": 86,
+      "status": "OPEN",
+      "godQuestions": [
+        "GQ-019",
+        "GQ-020"
+      ],
+      "sources": [
+        "inbox:house-1-battle-train/HB-023",
+        "inbox:house-1-battle-train/HB-041"
+      ],
+      "whyItMatters": "5 layers x 3 retries = 243x amplification; raw live/money state mutations let on-air bugs compile.",
+      "killTest": {
+        "run": "siso check --rule retry-budget,proof-typed-writes",
+        "pass": "hand-rolled retry loops and unproofed money/live/deploy writes fail; planted fixture of each is caught"
+      },
+      "dependsOn": [],
+      "nextAction": "Add retry-budget.ts to the contract package and a lint rule requiring opaque proof tokens on those writes."
+    },
+    {
+      "rank": 11,
+      "id": "BP-013",
+      "title": "Integrate the UI organ bank into siso-platform as compiler-bound organs (#7-#16) with real-Chrome gate",
+      "pillar": "ui",
+      "roi90": 84,
+      "status": "OPEN",
+      "godQuestions": [
+        "GQ-013",
+        "GQ-020"
+      ],
+      "sources": [
+        "P14",
+        "P19",
+        "P20",
+        "inbox:ui-bank-handoff"
+      ],
+      "whyItMatters": "12,000 passive components cut no tokens; 12-16 EDG-bound organs gated by real Chrome do (target 95-99% fewer UI tokens).",
+      "killTest": {
+        "run": "npm run verify -- --filter packages/ui && siso ui crucible",
+        "pass": "organs import EDG + modules.json types (0 private copies); real-Chrome crucible green in CI; UI tokens/screen measured"
+      },
+      "dependsOn": [
+        "BP-001",
+        "BP-012"
+      ],
+      "nextAction": "Fold the organ bank into packages/ui, pin in kit.lock, and add the Chrome crucible to verify."
+    },
+    {
+      "rank": 12,
+      "id": "BP-011",
+      "title": "Human-AI bandwidth: show important work, ask only necessary decisions",
+      "pillar": "agency-ops",
+      "roi90": 83,
+      "status": "OPEN",
+      "godQuestions": [
+        "GQ-015",
+        "GQ-009"
+      ],
+      "sources": [
+        "P13",
+        "P17",
+        "P19"
+      ],
+      "whyItMatters": "A measured 61 of 79 founder asks (77.2%) were noise. Every unnecessary ask costs the scarcest resource in the company.",
+      "killTest": {
+        "run": "siso asks audit --window 7d",
+        "pass": "founder-ask noise ratio < 20%; every remaining ask is money, physical, or a message sent as the founder"
+      },
+      "dependsOn": [],
+      "nextAction": "Classify every agent-to-founder ask in transcripts by the three pause reasons and publish the ratio daily."
+    },
+    {
+      "rank": 13,
+      "id": "BP-012",
+      "title": "Store hire binds blocks into the genome (EDG entities + twin data), not just a modules.json pin",
+      "pillar": "blocks",
+      "roi90": 83,
+      "status": "OPEN",
+      "godQuestions": [
+        "GQ-004",
+        "GQ-013",
+        "GQ-014",
+        "GQ-020"
+      ],
+      "sources": [
+        "P20",
+        "P22"
+      ],
+      "whyItMatters": "Hire only writes a siso.modules/2 pin. Owners hire working entities, screens and money flows; until then the store is a catalogue.",
+      "killTest": {
+        "run": "siso store hire ledger --genome g && siso store hire support-inbox --genome g && siso check g",
+        "pass": "hired entities compile through EDG, prove clean, and pass crucible stage 2 on real PG16 as app_user"
+      },
+      "dependsOn": [
+        "BP-001"
+      ],
+      "nextAction": "Add edgBindings -> EDG entity emission in hireBlock and extend the crucible to compile hired entities."
+    },
+    {
+      "rank": 14,
+      "id": "BP-014",
+      "title": "Client conversation -> correct accepted change pipeline, measured end to end",
+      "pillar": "bedrock",
+      "roi90": 81,
+      "status": "OPEN",
+      "godQuestions": [
+        "GQ-019",
+        "GQ-023"
+      ],
+      "sources": [
+        "P16",
+        "P17"
+      ],
+      "whyItMatters": "If real client conversation cannot reliably become the right merged change, every other layer only makes wrong changes faster.",
+      "killTest": {
+        "run": "siso intake replay --conversations sanitized-30",
+        "pass": ">= 70% become accepted changes (merged, not reverted 14d, reached DEV) with the problem-graph node linked"
+      },
+      "dependsOn": [
+        "BP-003",
+        "BP-015"
+      ],
+      "nextAction": "Wire intake transcript -> problem-graph node -> EDG diff -> PR and score it with the GQ-023 meter."
+    },
+    {
+      "rank": 15,
+      "id": "BP-015",
+      "title": "Living Problem Graph bound to live evidence receipts",
+      "pillar": "corpus",
+      "roi90": 80,
+      "status": "OPEN",
+      "godQuestions": [
+        "GQ-001",
+        "GQ-002",
+        "GQ-006",
+        "GQ-009"
+      ],
+      "sources": [
+        "P16"
+      ],
+      "whyItMatters": "A problem graph is only useful when solving a node is proven by a receipt (crucible, gq023, gates) and cascades to its dependants.",
+      "killTest": {
+        "run": "siso think graph --lint --evidence",
+        "pass": "0 broken links; every SOLVED node cites a receipt hash that verifies; topBottlenecks matches the GQ-023 ranking"
+      },
+      "dependsOn": [
+        "BP-001",
+        "BP-003"
+      ],
+      "nextAction": "Bind problem-graph DataBinding to crucible and gq023 receipt files."
+    },
+    {
+      "rank": 16,
+      "id": "BP-016",
+      "title": "This backlog lives in the ecosystem and stays in sync with siso-os/lab",
+      "pillar": "agency-ops",
+      "roi90": 80,
+      "status": "IN_PROGRESS",
+      "godQuestions": [
+        "GQ-009",
+        "GQ-001"
+      ],
+      "sources": [
+        "P04",
+        "P13",
+        "P25"
+      ],
+      "whyItMatters": "Founder asked for a durable, machine-readable \"things we are missing\" list. In chat it dies; in two drifting copies it lies.",
+      "killTest": {
+        "run": "node --test backlog.test.ts && siso backlog check",
+        "pass": "schema valid; every GQ and founder prompt covered; ranks sorted by roi90; siso-os/lab copy byte-identical to the platform copy"
+      },
+      "dependsOn": [],
+      "nextAction": "Land BIG-PICTURE-BACKLOG.json + backlog.test.ts in siso-os/lab and add a drift check to the lab tests."
+    },
+    {
+      "rank": 17,
+      "id": "BP-017",
+      "title": "Blinded brief-vs-minimal eval: does siso reason raise accepted-change rate?",
+      "pillar": "corpus",
+      "roi90": 79,
+      "status": "OPEN",
+      "godQuestions": [
+        "GQ-012",
+        "GQ-021",
+        "GQ-022",
+        "DQ-C"
+      ],
+      "sources": [
+        "P16",
+        "P18",
+        "P20"
+      ],
+      "whyItMatters": "The corpus brief compiles in < 50 ms (proven), but speed is not value. The 48-hour blinded kill test decides whether it stays.",
+      "killTest": {
+        "run": "siso eval blinded --arms brief,minimal --tasks 40",
+        "pass": "brief arm accepted-change rate beats minimal by >= 10 points at equal tokens, or the brief is deleted"
+      },
+      "dependsOn": [
+        "BP-003"
+      ],
+      "nextAction": "Draw 40 real recent tasks, run both arms blinded, and judge only on GQ-023 acceptance."
+    },
+    {
+      "rank": 18,
+      "id": "BP-018",
+      "title": "Finish the legacy repo un-slop: classify, fold, archive",
+      "pillar": "agency-ops",
+      "roi90": 78,
+      "status": "OPEN",
+      "godQuestions": [
+        "GQ-001",
+        "DQ-A"
+      ],
+      "sources": [
+        "P04",
+        "P22",
+        "P23",
+        "P24"
+      ],
+      "whyItMatters": "Agents working from 3 years of drifting repos repeat dead ends. Every major drift bug tonight came from separate repos.",
+      "killTest": {
+        "run": "siso repos ledger --check",
+        "pass": "every repo has exactly one class (platform, os, client-org, archive) with a second-model review; 0 active repos outside the ledger"
+      },
+      "dependsOn": [],
+      "nextAction": "Run the multi-model classification over the inventory and stage archive moves (reversible) in batches."
+    },
+    {
+      "rank": 19,
+      "id": "BP-019",
+      "title": "Zero blind dispatch: preflight + cheap sanity gate on every expensive delegate",
+      "pillar": "agency-ops",
+      "roi90": 77,
+      "status": "OPEN",
+      "godQuestions": [
+        "GQ-008",
+        "GQ-011"
+      ],
+      "sources": [
+        "P13",
+        "P16"
+      ],
+      "whyItMatters": "A frontier delegate once burned tokens on a host without the repo synced. Preflight exists; it must be unbypassable and measured.",
+      "killTest": {
+        "run": "siso fleet preflight --audit 7d",
+        "pass": "100% of Opus/Fable dispatches carry a passing preflight receipt; 0 blind dispatches"
+      },
+      "dependsOn": [],
+      "nextAction": "Make dispatch-preflight a required step in the delegate wrapper and log receipts."
+    },
+    {
+      "rank": 20,
+      "id": "BP-020",
+      "title": "Monorepo UX across siso-platform + siso-os + client orgs (one map, one CLI)",
+      "pillar": "infra",
+      "roi90": 76,
+      "status": "OPEN",
+      "godQuestions": [
+        "GQ-001",
+        "GQ-012"
+      ],
+      "sources": [
+        "P11",
+        "P21",
+        "P22"
+      ],
+      "whyItMatters": "Agents must work across the sovereign repos as if they were one monorepo, starting from one file on cold boot.",
+      "killTest": {
+        "run": "siso map --check --all",
+        "pass": "REPO-MAP.md fresh in every repo; ECOSYSTEM-MANIFEST lists every repo; a cold agent finds any package in <= 2 reads"
+      },
+      "dependsOn": [
+        "BP-018"
+      ],
+      "nextAction": "Make siso map --check part of verify in both repos and link client orgs from the manifest."
+    },
+    {
+      "rank": 21,
+      "id": "BP-021",
+      "title": "Commercial model: open core + run-the-factory pricing tied to measured savings",
+      "pillar": "agency-ops",
+      "roi90": 75,
+      "status": "BLOCKED_ON_FOUNDER",
+      "godQuestions": [
+        "GQ-018",
+        "GQ-023"
+      ],
+      "sources": [
+        "P07",
+        "P17"
+      ],
+      "whyItMatters": "The pricing must reward value and fund continuous improvement; GQ-023 makes savings measurable enough to price on.",
+      "killTest": {
+        "run": "test -f siso-os/factory/PRICING.json && siso clients check",
+        "pass": "a signed pricing model exists and every client record cites a tier"
+      },
+      "dependsOn": [
+        "BP-003"
+      ],
+      "nextAction": "Draft two pricing options with GQ-023-based unit economics; founder decides (money)."
+    },
+    {
+      "rank": 22,
+      "id": "BP-022",
+      "title": "Cloud burst lane: ephemeral Spot box for heavy PG/Chrome suites",
+      "pillar": "infra",
+      "roi90": 74,
+      "status": "BLOCKED_ON_FOUNDER",
+      "godQuestions": [
+        "GQ-017",
+        "GQ-011"
+      ],
+      "sources": [
+        "P05",
+        "P08",
+        "P12"
+      ],
+      "whyItMatters": "Heavy suites on a swapping 15 GiB laptop are a measured bottleneck; cloud-box code exists but has no project or budget.",
+      "killTest": {
+        "run": "siso cloud-box up --size 16 --suite crucible",
+        "pass": "crucible green on the box; box auto-destroys; daily spend <= cap in cost-ledger"
+      },
+      "dependsOn": [],
+      "nextAction": "Founder confirms sandbox project + spend cap (money); then run the crucible there."
+    },
+    {
+      "rank": 23,
+      "id": "BP-023",
+      "title": "Regulated-house residency pack: PII never leaves the client box, proven end to end",
+      "pillar": "cockpit",
+      "roi90": 73,
+      "status": "OPEN",
+      "godQuestions": [
+        "GQ-017",
+        "DQ-B"
+      ],
+      "sources": [
+        "P15",
+        "P19"
+      ],
+      "whyItMatters": "A regulated client house (VN Law 91/2025/QH15 + Decree 356/2025, superseding Decree 13/2023) needs proof that its data stays home.",
+      "killTest": {
+        "run": "npm run crucible -- --pack regulated",
+        "pass": "store refuses any PII block placed off the client box; a planted egress of a PII column turns the crucible RED"
+      },
+      "dependsOn": [
+        "BP-001",
+        "BP-012"
+      ],
+      "nextAction": "Add a residency stage to the crucible using the store PII_OFF_CLIENT_BOX rule plus an egress probe."
+    },
+    {
+      "rank": 24,
+      "id": "BP-024",
+      "title": "Raw-source custody plane B: every atom re-derivable from its raw source",
+      "pillar": "corpus",
+      "roi90": 72,
+      "status": "OPEN",
+      "godQuestions": [
+        "GQ-006",
+        "GQ-021"
+      ],
+      "sources": [
+        "P10"
+      ],
+      "whyItMatters": "Weaker current models must never destroy information future models could re-distill.",
+      "killTest": {
+        "run": "siso corpus custody --check",
+        "pass": "100% of atoms carry sourceId + sourceSha256 + locator; every public raw file hash verifies"
+      },
+      "dependsOn": [],
+      "nextAction": "Backfill source fields on existing atoms and fail verify on any atom without them."
+    },
+    {
+      "rank": 25,
+      "id": "BP-025",
+      "title": "Skills that earn their keep: measure lift per skill, retire the rest",
+      "pillar": "agency-ops",
+      "roi90": 71,
+      "status": "OPEN",
+      "godQuestions": [
+        "GQ-021",
+        "GQ-022"
+      ],
+      "sources": [
+        "P02",
+        "P06",
+        "P18"
+      ],
+      "whyItMatters": "Knowledge only becomes behaviour worth keeping if it measurably helps. Unmeasured skills are boot rent.",
+      "killTest": {
+        "run": "siso skills lift --window 14d",
+        "pass": "every skill has a measured accepted-change delta; skills with no lift after 2 windows are deleted"
+      },
+      "dependsOn": [
+        "BP-003"
+      ],
+      "nextAction": "Tag dispatches with loaded skills and compute per-skill GQ-023 deltas."
+    },
+    {
+      "rank": 26,
+      "id": "BP-026",
+      "title": "Agent-to-agent comms across laptops and the mini with per-room trust ceilings",
+      "pillar": "infra",
+      "roi90": 70,
+      "status": "OPEN",
+      "godQuestions": [
+        "GQ-016",
+        "GQ-017"
+      ],
+      "sources": [
+        "P20"
+      ],
+      "whyItMatters": "Agents must talk machine to machine without persistent servers and without one room reading another room's threads.",
+      "killTest": {
+        "run": "siso rooms drill",
+        "pass": "a laptop agent reaches a mini agent; a lower-trust room cannot read a higher-trust thread (planted read refused)"
+      },
+      "dependsOn": [
+        "BP-004"
+      ],
+      "nextAction": "Use T3 linked environments with one room = one trust ceiling and add a planted cross-room read test."
+    },
+    {
+      "rank": 27,
+      "id": "BP-027",
+      "title": "Merge factory at scale: N leaf lanes, one consolidated verify",
+      "pillar": "infra",
+      "roi90": 69,
+      "status": "OPEN",
+      "godQuestions": [
+        "GQ-011",
+        "GQ-016"
+      ],
+      "sources": [
+        "P04",
+        "P08"
+      ],
+      "whyItMatters": "Cheap compute at volume reaches top-tier outcomes only if merging N leaves costs one verify, not N.",
+      "killTest": {
+        "run": "siso fleet train --leaves 20",
+        "pass": "20 leaves merged with 1 verify run; 0 lost changes; wall time logged in a receipt"
+      },
+      "dependsOn": [
+        "BP-007"
+      ],
+      "nextAction": "Run fleet-train on the platform repo with 20 real leaves and publish the receipt."
+    },
+    {
+      "rank": 28,
+      "id": "BP-028",
+      "title": "Model route table: which model and route earns each recurring task",
+      "pillar": "infra",
+      "roi90": 68,
+      "status": "OPEN",
+      "godQuestions": [
+        "GQ-008",
+        "GQ-005"
+      ],
+      "sources": [
+        "P06",
+        "P09"
+      ],
+      "whyItMatters": "Route by measured accepted-change cost per task type, not by habit or hype.",
+      "killTest": {
+        "run": "siso routes --json",
+        "pass": "every recurring task type has a route with measured cost per accepted change over >= 20 samples"
+      },
+      "dependsOn": [
+        "BP-003"
+      ],
+      "nextAction": "Join radar data with GQ-023 per task type."
+    },
+    {
+      "rank": 29,
+      "id": "BP-037",
+      "title": "Client sovereign-infra onboarding kit (credits in the client's own legal name)",
+      "pillar": "agency-ops",
+      "roi90": 66,
+      "status": "BLOCKED_ON_FOUNDER",
+      "godQuestions": [
+        "GQ-018",
+        "GQ-017"
+      ],
+      "sources": [
+        "P07",
+        "P19"
+      ],
+      "whyItMatters": "Legitimate startup credits per independent client entity multiply capacity with zero ToS risk, and keep infra client-owned.",
+      "killTest": {
+        "run": "siso clients onboard --check <slug>",
+        "pass": "client org, billing and credits are in the client's name; SISO holds 0 client root credentials"
+      },
+      "dependsOn": [
+        "BP-004"
+      ],
+      "nextAction": "Write the onboarding checklist; founder sends it to clients (message as the founder)."
+    },
+    {
+      "rank": 30,
+      "id": "BP-029",
+      "title": "Doctrine in the gates: net-LOC <= 0 deletion discipline and question-delete-simplify checks",
+      "pillar": "bedrock",
+      "roi90": 64,
+      "status": "OPEN",
+      "godQuestions": [
+        "GQ-021",
+        "GQ-001"
+      ],
+      "sources": [
+        "P03",
+        "P16",
+        "P18"
+      ],
+      "whyItMatters": "Doctrine that lives only in prose is not used. It must be a gate that fails a change.",
+      "killTest": {
+        "run": "siso gates --rule musk-step-2",
+        "pass": "a feature PR without matching deletions over the window fails; monthly net LOC <= 0 outside new packs"
+      },
+      "dependsOn": [],
+      "nextAction": "Add a net-LOC window rule to gates with an explicit allowance for new packs."
+    },
+    {
+      "rank": 31,
+      "id": "BP-030",
+      "title": "Upstream bet ledger: adaptation and removal cost bounded per upstream",
+      "pillar": "blocks",
+      "roi90": 62,
+      "status": "OPEN",
+      "godQuestions": [
+        "GQ-014",
+        "GQ-004"
+      ],
+      "sources": [
+        "P02",
+        "P20"
+      ],
+      "whyItMatters": "Every adopted upstream is a bet; without a removal-cost bound, adapters become lock-in.",
+      "killTest": {
+        "run": "siso store upstreams --check",
+        "pass": "every adapter/strangle block has upstream.lock with license verdict, owner and a passing removal drill"
+      },
+      "dependsOn": [
+        "BP-012"
+      ],
+      "nextAction": "Extend the store schema with removal cost and add a removal drill per adapter block."
+    },
+    {
+      "rank": 32,
+      "id": "BP-031",
+      "title": "Top-1000 pavement index (builders, companies, infra, industry patterns) with 0 B boot rent",
+      "pillar": "corpus",
+      "roi90": 60,
+      "status": "OPEN",
+      "godQuestions": [
+        "GQ-005",
+        "GQ-014"
+      ],
+      "sources": [
+        "P09",
+        "P17"
+      ],
+      "whyItMatters": "Pavement for planetary-scale Business OS birth, queried by locator so agents pay nothing until they need it.",
+      "killTest": {
+        "run": "siso query --corpus \"<pattern>\" --bench",
+        "pass": ">= 1000 entries per list with sources; p95 query < 20 ms; boot bytes unchanged"
+      },
+      "dependsOn": [
+        "BP-024"
+      ],
+      "nextAction": "Grow the pavement lists from the harvest with source locators."
+    },
+    {
+      "rank": 33,
+      "id": "BP-032",
+      "title": "Mini always-on agency infra health (corpus server, radar cron, LAN mirrors)",
+      "pillar": "infra",
+      "roi90": 58,
+      "status": "OPEN",
+      "godQuestions": [
+        "GQ-017"
+      ],
+      "sources": [
+        "P12",
+        "P13"
+      ],
+      "whyItMatters": "If the mini silently drifts, every dispatch to it is blind.",
+      "killTest": {
+        "run": "siso machines health --host mini",
+        "pass": "repo heads match origin; radar < 7 days old; mirrors reachable; alarm fires on a planted stale head"
+      },
+      "dependsOn": [],
+      "nextAction": "Add a daily health receipt for the mini to siso-os/lab."
+    },
+    {
+      "rank": 34,
+      "id": "BP-033",
+      "title": "People Graph: keep only capabilities that change decisions",
+      "pillar": "corpus",
+      "roi90": 55,
+      "status": "OPEN",
+      "godQuestions": [
+        "GQ-010"
+      ],
+      "sources": [
+        "P03",
+        "P18"
+      ],
+      "whyItMatters": "Row counts are not value; a capability stays only if a decision changed because of it.",
+      "killTest": {
+        "run": "siso people lift",
+        "pass": "each capability cites >= 1 changed decision in 30 days or is deleted"
+      },
+      "dependsOn": [
+        "BP-003"
+      ],
+      "nextAction": "Log decision citations of People Graph queries."
+    },
+    {
+      "rank": 35,
+      "id": "BP-034",
+      "title": "Index-then-reason engine for the open internet (UI hubs, papers, repos, books)",
+      "pillar": "corpus",
+      "roi90": 52,
+      "status": "OPEN",
+      "godQuestions": [
+        "GQ-005",
+        "GQ-006"
+      ],
+      "sources": [
+        "P17"
+      ],
+      "whyItMatters": "Continuous upgrades to every client OS need fresh, custody-safe inputs; start narrow and measured.",
+      "killTest": {
+        "run": "siso corpus ingest --source ui-hubs --dry-run",
+        "pass": "raw custody + locator for every item; 0 copyrighted bytes in public git; brief quality not worse on eval"
+      },
+      "dependsOn": [
+        "BP-024",
+        "BP-017"
+      ],
+      "nextAction": "Pilot one source class with custody rules and the blinded eval."
+    },
+    {
+      "rank": 36,
+      "id": "BP-035",
+      "title": "Field-change radar with falsifiable predictions",
+      "pillar": "corpus",
+      "roi90": 50,
+      "status": "OPEN",
+      "godQuestions": [
+        "GQ-005"
+      ],
+      "sources": [
+        "P06",
+        "P09"
+      ],
+      "whyItMatters": "Separates what is genuinely changing from hype by scoring predictions against measurement.",
+      "killTest": {
+        "run": "siso radar predictions --score",
+        "pass": "every prediction has a due date and falsifier; scored hit rate published monthly"
+      },
+      "dependsOn": [],
+      "nextAction": "Add a prediction ledger to the radar output."
+    },
+    {
+      "rank": 37,
+      "id": "BP-036",
+      "title": "Keep the free/paid infra and token atlas live",
+      "pillar": "infra",
+      "roi90": 48,
+      "status": "OPEN",
+      "godQuestions": [
+        "GQ-017",
+        "GQ-008"
+      ],
+      "sources": [
+        "P06",
+        "P07",
+        "P12"
+      ],
+      "whyItMatters": "Stale prices and tiers lead to wrong allocation of the company budget.",
+      "killTest": {
+        "run": "siso radar --check",
+        "pass": "radar-latest.json younger than 7 days; provider entries carry fetchedAt"
+      },
+      "dependsOn": [],
+      "nextAction": "Schedule the radar on the mini and fail lab tests when stale."
+    },
+    {
+      "rank": 38,
+      "id": "BP-038",
+      "title": "Explainer + live benchmark hub + 60 s real-terminal walkthrough",
+      "pillar": "agency-ops",
+      "roi90": 45,
+      "status": "OPEN",
+      "godQuestions": [
+        "GQ-020",
+        "DQ-C"
+      ],
+      "sources": [
+        "P01"
+      ],
+      "whyItMatters": "Shows the machine working from live receipts (crucible, gates, GQ-023) instead of claims.",
+      "killTest": {
+        "run": "siso showcase --check",
+        "pass": "every number on the page is generated from a receipt file < 7 days old"
+      },
+      "dependsOn": [
+        "BP-001",
+        "BP-003"
+      ],
+      "nextAction": "Generate the explainer from the crucible receipt and record the walkthrough."
+    },
+    {
+      "rank": 39,
+      "id": "BP-039",
+      "title": "Local low-RAM embeddings only after measured file-system-first search failure",
+      "pillar": "corpus",
+      "roi90": 40,
+      "status": "OPEN",
+      "godQuestions": [
+        "GQ-012"
+      ],
+      "sources": [
+        "P12"
+      ],
+      "whyItMatters": "No RAG until measured failure: embeddings are boot rent unless search misses are measured first.",
+      "killTest": {
+        "run": "siso query --bench --miss-rate",
+        "pass": "measured miss rate of file-system-first search published; embeddings added only if miss rate > 10%"
+      },
+      "dependsOn": [],
+      "nextAction": "Log query misses for 14 days before any embedding work."
+    }
+  ],
+  "godQuestionLedger": {
+    "GQ-001": {
+      "state": "COVERED",
+      "itemIds": [
+        "BP-015",
+        "BP-016",
+        "BP-018",
+        "BP-020",
+        "BP-029"
+      ]
+    },
+    "GQ-002": {
+      "state": "COVERED",
+      "itemIds": [
+        "BP-003",
+        "BP-008",
+        "BP-015"
+      ]
+    },
+    "GQ-003": {
+      "state": "ABSORBED",
+      "into": "GQ-006",
+      "note": "Corpus decision gate for GQ-006 states it absorbs the historical GQ-003."
+    },
+    "GQ-004": {
+      "state": "COVERED",
+      "itemIds": [
+        "BP-005",
+        "BP-010",
+        "BP-012",
+        "BP-030"
+      ]
+    },
+    "GQ-005": {
+      "state": "COVERED",
+      "itemIds": [
+        "BP-028",
+        "BP-031",
+        "BP-034",
+        "BP-035"
+      ]
+    },
+    "GQ-006": {
+      "state": "COVERED",
+      "itemIds": [
+        "BP-015",
+        "BP-024",
+        "BP-034"
+      ]
+    },
+    "GQ-007": {
+      "state": "PHANTOM",
+      "into": null,
+      "note": "Marked phantom in the 2026-12-05 problems audit; the ID was reused for a data set, not a question."
+    },
+    "GQ-008": {
+      "state": "COVERED",
+      "itemIds": [
+        "BP-003",
+        "BP-019",
+        "BP-028",
+        "BP-036"
+      ]
+    },
+    "GQ-009": {
+      "state": "COVERED",
+      "itemIds": [
+        "BP-011",
+        "BP-015",
+        "BP-016"
+      ]
+    },
+    "GQ-010": {
+      "state": "COVERED",
+      "itemIds": [
+        "BP-033"
+      ]
+    },
+    "GQ-011": {
+      "state": "COVERED",
+      "itemIds": [
+        "BP-003",
+        "BP-007",
+        "BP-019",
+        "BP-022",
+        "BP-027"
+      ]
+    },
+    "GQ-012": {
+      "state": "COVERED",
+      "itemIds": [
+        "BP-008",
+        "BP-017",
+        "BP-020",
+        "BP-039"
+      ]
+    },
+    "GQ-013": {
+      "state": "COVERED",
+      "itemIds": [
+        "BP-010",
+        "BP-013",
+        "BP-012"
+      ]
+    },
+    "GQ-014": {
+      "state": "COVERED",
+      "itemIds": [
+        "BP-012",
+        "BP-030",
+        "BP-031"
+      ]
+    },
+    "GQ-015": {
+      "state": "COVERED",
+      "itemIds": [
+        "BP-004",
+        "BP-011"
+      ]
+    },
+    "GQ-016": {
+      "state": "COVERED",
+      "itemIds": [
+        "BP-004",
+        "BP-006",
+        "BP-026",
+        "BP-027"
+      ]
+    },
+    "GQ-017": {
+      "state": "COVERED",
+      "itemIds": [
+        "BP-004",
+        "BP-022",
+        "BP-023",
+        "BP-026",
+        "BP-037",
+        "BP-032",
+        "BP-036"
+      ]
+    },
+    "GQ-018": {
+      "state": "COVERED",
+      "itemIds": [
+        "BP-004",
+        "BP-021",
+        "BP-037"
+      ]
+    },
+    "GQ-019": {
+      "state": "COVERED",
+      "itemIds": [
+        "BP-002",
+        "BP-005",
+        "BP-009",
+        "BP-014"
+      ]
+    },
+    "GQ-020": {
+      "state": "COVERED",
+      "itemIds": [
+        "BP-001",
+        "BP-002",
+        "BP-005",
+        "BP-010",
+        "BP-009",
+        "BP-013",
+        "BP-012",
+        "BP-038"
+      ]
+    },
+    "GQ-021": {
+      "state": "COVERED",
+      "itemIds": [
+        "BP-017",
+        "BP-024",
+        "BP-025",
+        "BP-029"
+      ]
+    },
+    "GQ-022": {
+      "state": "COVERED",
+      "itemIds": [
+        "BP-017",
+        "BP-025"
+      ]
+    },
+    "GQ-023": {
+      "state": "COVERED",
+      "itemIds": [
+        "BP-001",
+        "BP-003",
+        "BP-006",
+        "BP-007",
+        "BP-008",
+        "BP-014",
+        "BP-021"
+      ]
+    }
+  },
+  "founderPromptCoverage": {
+    "P01": [
+      "BP-001",
+      "BP-038"
+    ],
+    "P02": [
+      "BP-003",
+      "BP-025",
+      "BP-030"
+    ],
+    "P03": [
+      "BP-010",
+      "BP-029",
+      "BP-033"
+    ],
+    "P04": [
+      "BP-016",
+      "BP-018",
+      "BP-027"
+    ],
+    "P05": [
+      "BP-022"
+    ],
+    "P06": [
+      "BP-025",
+      "BP-028",
+      "BP-035",
+      "BP-036"
+    ],
+    "P07": [
+      "BP-021",
+      "BP-037",
+      "BP-036"
+    ],
+    "P08": [
+      "BP-006",
+      "BP-007",
+      "BP-022",
+      "BP-027"
+    ],
+    "P09": [
+      "BP-010",
+      "BP-028",
+      "BP-031",
+      "BP-035"
+    ],
+    "P10": [
+      "BP-024"
+    ],
+    "P11": [
+      "BP-020"
+    ],
+    "P12": [
+      "BP-022",
+      "BP-032",
+      "BP-036",
+      "BP-039"
+    ],
+    "P13": [
+      "BP-008",
+      "BP-011",
+      "BP-016",
+      "BP-019",
+      "BP-032"
+    ],
+    "P14": [
+      "BP-013"
+    ],
+    "P15": [
+      "BP-004",
+      "BP-023"
+    ],
+    "P16": [
+      "BP-001",
+      "BP-003",
+      "BP-014",
+      "BP-015",
+      "BP-017",
+      "BP-019",
+      "BP-029"
+    ],
+    "P17": [
+      "BP-003",
+      "BP-010",
+      "BP-011",
+      "BP-014",
+      "BP-021",
+      "BP-031",
+      "BP-034"
+    ],
+    "P18": [
+      "BP-017",
+      "BP-025",
+      "BP-029",
+      "BP-033"
+    ],
+    "P19": [
+      "BP-004",
+      "BP-013",
+      "BP-011",
+      "BP-023",
+      "BP-037"
+    ],
+    "P20": [
+      "BP-004",
+      "BP-013",
+      "BP-012",
+      "BP-017",
+      "BP-026",
+      "BP-030"
+    ],
+    "P21": [
+      "BP-002",
+      "BP-005",
+      "BP-020"
+    ],
+    "P22": [
+      "BP-001",
+      "BP-005",
+      "BP-012",
+      "BP-018",
+      "BP-020"
+    ],
+    "P23": [
+      "BP-018"
+    ],
+    "P24": [
+      "BP-018"
+    ],
+    "P25": [
+      "BP-001",
+      "BP-016"
+    ]
+  }
+}

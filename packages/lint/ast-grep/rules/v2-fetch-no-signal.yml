@@ -1,0 +1,12 @@
+id: v2-fetch-no-signal
+language: typescript
+severity: error
+message: fetch() with no init has no timeout (globalThis.fetch included).
+note: "Fix (mechanical): pass signal: AbortSignal.timeout(ms) at the call; the codemod writes 10 s, tune it."
+ignores: ["**/*.test.ts", "**/*.spec.ts"]
+rule:
+  any:
+    - pattern: fetch($URL)
+    - pattern: globalThis.fetch($URL)
+    - pattern: window.fetch($URL)
+fix: "fetch($URL, { signal: AbortSignal.timeout(10_000) })"

@@ -1,0 +1,5 @@
+id: v2-role-list
+valid:
+  - "['a', 'b'].includes(x);"
+invalid:
+  - "['admin', 'staff'].includes(u.role);"

@@ -1,0 +1,34 @@
+{
+  "schema": "siso.feature-receipt/2",
+  "feature": "contract.parse-cents",
+  "verifier": "node --test packages/contract/parse.test.ts packages/contract/money.test.ts",
+  "runs": [
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 20
+    },
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 20
+    }
+  ],
+  "inputs": {
+    "files": 40,
+    "sha256": "77ea84e2fccb7b322e0d643fbbc07dab5e321267df2df33c441a4e7b3e2d9e6b"
+  },
+  "planted": {
+    "mutants": [
+      "M-C01",
+      "M-C02",
+      "M-C03"
+    ],
+    "killed": [
+      "M-C01",
+      "M-C02",
+      "M-C03"
+    ]
+  },
+  "ms": 5815
+}

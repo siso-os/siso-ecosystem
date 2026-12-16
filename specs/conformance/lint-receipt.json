@@ -1,0 +1,23 @@
+{
+  "command": "TZ=UTC node bin/siso-check.ts --no-cache --only typecheck,oxlint,oxlint-typeaware,ast-grep-scan",
+  "passed": 4,
+  "total": 4,
+  "steps": [
+    {
+      "step": "typecheck",
+      "elapsedMs": 337
+    },
+    {
+      "step": "oxlint",
+      "elapsedMs": 372
+    },
+    {
+      "step": "oxlint-typeaware",
+      "elapsedMs": 588
+    },
+    {
+      "step": "ast-grep-scan",
+      "elapsedMs": 375
+    }
+  ]
+}

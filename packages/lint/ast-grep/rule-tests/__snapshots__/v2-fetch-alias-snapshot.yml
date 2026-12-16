@@ -1,0 +1,20 @@
+id: v2-fetch-alias
+snapshots:
+  const f = globalThis.fetch;:
+    labels:
+    - source: const f = globalThis.fetch;
+      style: primary
+      start: 0
+      end: 27
+  const g = fetch.bind(globalThis);:
+    labels:
+    - source: fetch.bind(globalThis)
+      style: primary
+      start: 10
+      end: 32
+  const http = fetch;:
+    labels:
+    - source: const http = fetch;
+      style: primary
+      start: 0
+      end: 19

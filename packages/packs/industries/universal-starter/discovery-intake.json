@@ -1,0 +1,76 @@
+{
+  "schema": "siso.discovery-intake/1",
+  "id": "universal-starter",
+  "title": "20-minute new-industry discovery intake",
+  "timeboxMinutes": 20,
+  "currency": "GBP",
+  "exoWedgeQuestions": {
+    "mtp": [
+      { "id": "mtp-1", "ask": "In one line, what change in the world does this business exist to cause?", "why": "ExO 2.0 MTP: the north star" },
+      { "id": "mtp-2", "ask": "Who is worse off today because that change has not happened yet?", "why": "Names the customer the MTP is for" }
+    ],
+    "cccWedge": {
+      "questions": [
+        { "id": "ccc-1", "ask": "How many days from paying a supplier to being paid by the customer?", "why": "Cash Conversion Cycle baseline" },
+        { "id": "ccc-2", "ask": "Which single event could collect cash earlier (deposit, pre-pay, invoice on completion)?", "why": "The CCC wedge" },
+        { "id": "ccc-3", "ask": "What stock, work-in-progress or unbilled time sits idle, and for how long?", "why": "Inventory days in the CCC" }
+      ],
+      "baseline": { "cccDays": 45, "dsoDays": 30, "dioDays": 30, "dpoDays": 15 },
+      "target": { "cccDays": 21, "dsoDays": 14, "dioDays": 22, "dpoDays": 15 },
+      "averageTicketMinor": 0,
+      "monthlyRevenueMinor": 0
+    },
+    "tenXLeverage": [
+      { "id": "lev-1", "attribute": "algorithms", "ask": "Which daily decision could a rule or model make from data you already record?" },
+      { "id": "lev-2", "attribute": "staff-on-demand", "ask": "Which work could a pooled or on-demand team do instead of fixed headcount?" },
+      { "id": "lev-3", "attribute": "leveraged-assets", "ask": "Which asset could you rent, share or hire as a block instead of owning or building?" },
+      { "id": "lev-4", "attribute": "autonomy", "ask": "Which approvals could move to the person doing the work, below a spend limit?" }
+    ]
+  },
+  "rewriteHarvesterContract": {
+    "gate": "packages/rewrite-gates/feature-parity-gate.ts",
+    "statuses": ["WIRED_REAL", "METAL_BUILT_UNWIRED", "STUB_503", "MISSING", "RETIRED"],
+    "kinds": {
+      "routes": { "floor": 1, "harvest": "Every HTTP route the incumbent serves, as METHOD /path" },
+      "jobs": { "floor": 1, "harvest": "Every scheduled or queued job the incumbent runs, by job name" },
+      "screens": { "floor": 1, "harvest": "Every screen or page a user can reach, by route or menu path" },
+      "webhooks": { "floor": 1, "harvest": "Every inbound and outbound webhook, by provider and event" },
+      "cli": { "floor": 1, "harvest": "Every command-line verb or admin script operators run" }
+    }
+  },
+  "residencyAndComplianceGate": {
+    "holdsPersonalData": true,
+    "placement": "client-box-only",
+    "regimes": ["UK-GDPR", "EU-GDPR", "VN-Law-91/2025/QH15", "VN-Decree-356/2025"],
+    "piiEntities": ["contacts", "work_items"],
+    "questions": [
+      { "id": "res-1", "ask": "Which records name or identify a living person (customers, staff, patients, payroll)?" },
+      { "id": "res-2", "ask": "Which country's law governs that data, and must it stay on a box the client owns?" },
+      { "id": "res-3", "ask": "Who outside the client may ever see a personal field, and is that written down?" }
+    ]
+  },
+  "storeBlockPicker": [
+    { "need": "money in and out, balanced books", "block": "ledger", "command": "siso store hire ledger --mode twin" },
+    { "need": "who may do what, roles as data", "block": "capability-rbac", "command": "siso store hire capability-rbac --mode twin" },
+    { "need": "tamper-evident history of decisions", "block": "audit-trail", "command": "siso store hire audit-trail --mode twin" },
+    { "need": "one inbox for customer messages", "block": "support-inbox", "command": "siso store hire support-inbox --mode twin" },
+    { "need": "issue and collect invoices", "block": "invoicing", "command": "siso store hire invoicing --mode twin" },
+    { "need": "sign-off before money or risk moves", "block": "approvals", "command": "siso store hire approvals --mode twin" },
+    { "need": "customers, companies and a deal pipeline", "block": "crm", "command": "siso store hire crm --mode twin" },
+    { "need": "appointments, holds and reminders", "block": "booking", "command": "siso store hire booking --mode twin" },
+    { "need": "contracts and forms signed online", "block": "esign", "command": "siso store hire esign --mode twin" },
+    { "need": "staff time per project and client", "block": "timesheets", "command": "siso store hire timesheets --mode twin" }
+  ],
+  "dispatchBriefRules": {
+    "singleDeliverable": true,
+    "machineCheckableOracle": true,
+    "readBackRequired": true,
+    "bannedStallWords": ["investigate", "explore", "look into", "consider", "maybe", "try to", "as needed", "etc", "TBD", "if possible"],
+    "rules": [
+      "One brief names exactly one deliverable and the paths it may write.",
+      "Every brief names an oracle a machine can run: a command, its exit code and the expected output.",
+      "The receiver reads the brief back (deliverable, scope, oracle) before starting, or the dispatch fails loudly.",
+      "A brief containing a banned stall word is refused before it is sent."
+    ]
+  }
+}

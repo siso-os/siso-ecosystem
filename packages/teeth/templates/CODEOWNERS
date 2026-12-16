@@ -1,0 +1,18 @@
+# The enforcement plane: an edit here needs a review by its owners (audit section 5.4: no hook objected when an agent
+# edited hooks, settings, rules, mutants, the check runner or the workflow). Replace the placeholder team when stamping;
+# packages/teeth/enforcement-locks.ts fails when a plane path has no owner line.
+/.agents/            @your-org/enforcement-owners
+/.claude/            @your-org/enforcement-owners
+/.github/            @your-org/enforcement-owners
+/bin/siso-check.ts   @your-org/enforcement-owners
+/packages/lint/      @your-org/enforcement-owners
+/sgconfig.yml        @your-org/enforcement-owners
+/gates.config.json   @your-org/enforcement-owners
+/kit.lock            @your-org/enforcement-owners
+/rules.json          @your-org/enforcement-owners
+/mutants.json        @your-org/enforcement-owners
+/layers.json         @your-org/enforcement-owners
+/feature-map.json    @your-org/enforcement-owners
+/packages/gates/     @your-org/enforcement-owners
+/packages/teeth/     @your-org/enforcement-owners
+/gates.local.json    @your-org/enforcement-owners

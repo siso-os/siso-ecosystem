@@ -1,0 +1,96 @@
+id: v3-dynamic-regex-redos
+language: typescript
+severity: error
+message: "RegExp built from non-literal runtime input; attacker-shaped text can cause catastrophic backtracking (ReDoS) or injection."
+note: "Fix: use a literal regex, escape the input (RegExp.escape / escapeRegExp), or match with includes/startsWith."
+# Runtime input means request data, so the rule runs on request-handling code only (server, routes, api, handlers,
+# middleware). Build tooling compiles repo-authored globs and reviewed config patterns by design; that is not input.
+files:
+  - "**/server/**"
+  - "**/server.ts"
+  - "**/*.server.ts"
+  - "**/routes/**"
+  - "**/*.route.ts"
+  - "**/*.routes.ts"
+  - "**/api/**"
+  - "**/handlers/**"
+  - "**/*.handler.ts"
+  - "**/middleware/**"
+  - "**/http/**"
+ignores: ["**/*.test.ts", "**/*.spec.ts", "**/fixtures/**"]
+# A source counts as safe when it is provably constant or escaped: string/regex literals, templates (plain or
+# String.raw) whose every `${}` is a SCREAMING_CASE constant or an escape call, `+` / `[...].join()` over safe parts,
+# and `re.source` (re-flagging an existing RegExp). Anything else is treated as runtime input.
+utils:
+  safe-subst:
+    kind: template_substitution
+    any:
+      - regex: '^\$\{\s*[A-Z][A-Z0-9_]*(\.replaceAll\([^`]*\))?\s*\}$'
+      - regex: '^\$\{\s*(RegExp\.escape|escapeRegExp|escapeRegex|escapeRe|escapeStringRegexp|escape)\('
+      - regex: '\.replace\(/\[[^/]*\]/g, ''\\\\\$&''\)'
+      - regex: '\.replace\(/\\\$/g, ''\\\\\$''\)'
+      - regex: '\.replaceAll\(''\$'', ''\\\\\$''\)'
+      - regex: '\.map\((RegExp\.escape|escapeRegExp|escapeRegex|escapeRe|escapeStringRegexp|escape)\)'
+  safe-template:
+    kind: template_string
+    not:
+      has:
+        kind: template_substitution
+        not:
+          matches: safe-subst
+  safe-src:
+    any:
+      - kind: string
+      - kind: regex
+      - kind: identifier
+        regex: '^[A-Z][A-Z0-9_]*$'
+      - kind: call_expression
+        regex: '^[A-Z][A-Z0-9_]*\.replaceAll\('
+      - kind: call_expression
+        regex: '\.map\((RegExp\.escape|escapeRegExp|escapeRegex|escapeRe|escapeStringRegexp|escape)\)\.join\('
+      - matches: safe-template
+      - kind: call_expression
+        regex: '^String\.raw\s*`'
+        has:
+          field: arguments
+          matches: safe-template
+      - kind: call_expression
+        regex: '^(RegExp\.escape|escapeRegExp|escapeRegex|escapeRe|escapeStringRegexp|escape)\('
+      - kind: member_expression
+        regex: '\.source$'
+      - kind: parenthesized_expression
+        has:
+          matches: safe-src
+      - kind: binary_expression
+        has:
+          field: operator
+          regex: '^\+$'
+        all:
+          - has:
+              field: left
+              matches: safe-src
+          - has:
+              field: right
+              matches: safe-src
+      - kind: call_expression
+        regex: '\.join\('
+        has:
+          field: function
+          has:
+            field: object
+            kind: array
+            not:
+              has:
+                pattern: $ITEM
+                not:
+                  matches: safe-src
+rule:
+  any:
+    - pattern: new RegExp($SRC)
+    - pattern: new RegExp($SRC, $FLAGS)
+    - pattern: RegExp($SRC)
+    - pattern: RegExp($SRC, $FLAGS)
+constraints:
+  SRC:
+    not:
+      matches: safe-src

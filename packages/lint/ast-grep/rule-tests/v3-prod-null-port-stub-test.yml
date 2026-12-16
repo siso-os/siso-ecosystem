@@ -1,0 +1,13 @@
+id: v3-prod-null-port-stub
+valid:
+  - "const app = createApp({ readOrders: realOrdersReader(db), onEvent: () => null });"
+  - "const rows = items.map(() => null);"
+  - "const app = createApp({ readOrders: () => { throw new Error('orders reader not configured'); } });"
+  - "const fallback = () => null;"
+invalid:
+  - "const app = createApp({ readOrders: () => null });"
+  - "const app = createApp({ chatReader: async () => null });"
+  - "const app = createApp({ loadKeys: () => undefined });"
+  - "const app = createApp({ fetchStatus: (room) => null });"
+  - "const app = createApp({ statusPort: () => Promise.resolve(null) });"
+  - "const adapter = new SiteAdapter(() => null, logger);"

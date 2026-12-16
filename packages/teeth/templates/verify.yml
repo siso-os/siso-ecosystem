@@ -1,0 +1,42 @@
+# verify: the one CI job. Every action is pinned to a commit SHA (the tag is the comment), Node is pinned exactly,
+# `npm test` runs through strict-test-assert (a skip, todo, cancel or zero-test run is red), and every receipt is
+# re-proven live. packages/teeth/workflow-and-lint-lock.ts holds this file to those rules: dropping a step, a pin or the
+# strict test runner turns verify red. Pins checked with `git ls-remote https://github.com/<action> refs/tags/<tag>`.
+name: verify
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: verify-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      TZ: UTC
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22.23.5
+          cache: npm
+      # --ignore-scripts keeps every dependency's install script off the runner; @ast-grep/cli alone is rebuilt so its
+      # postinstall links the real native binary (skipped, .bin/ast-grep is a placeholder that fails with ENOEXEC).
+      - run: npm ci --ignore-scripts && npm rebuild @ast-grep/cli
+      - run: npm run typecheck
+      - run: npm run verify
+      - run: npm test
+      - run: npm run prove:verify-live
+        env:
+          SISO_PROOF_KEY: ${{ secrets.SISO_PROOF_KEY }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: receipts
+          path: .siso/receipts

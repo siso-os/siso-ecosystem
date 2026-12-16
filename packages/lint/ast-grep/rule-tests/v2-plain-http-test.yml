@@ -1,0 +1,6 @@
+id: v2-plain-http
+valid:
+  - "const u = 'https://api.example.test/x';"
+  - "const u = 'http://localhost:3000/x';"
+invalid:
+  - "const u = 'http://api.example.test/x';"

@@ -1,0 +1,1 @@
+{ "migrations": { "dirs": [ { "dir": "db/migrations", "numbering": "sequence", "runnerSetsTimeouts": true } ] } }

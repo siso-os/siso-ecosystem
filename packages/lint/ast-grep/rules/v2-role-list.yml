@@ -1,0 +1,14 @@
+id: v2-role-list
+language: typescript
+severity: error
+message: A list of role names checked with includes is a role check spelled differently.
+note: "Fix: check a capability."
+rule:
+  pattern: $LIST.includes($X)
+  has:
+    field: function
+    has:
+      kind: array
+      has:
+        kind: string
+        regex: "^['\"](admin|staff|owner|moderator|manager|superuser|root)['\"]$"

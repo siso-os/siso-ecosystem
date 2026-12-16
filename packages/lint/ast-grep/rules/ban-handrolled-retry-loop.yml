@@ -1,0 +1,33 @@
+id: ban-handrolled-retry-loop
+language: typescript
+severity: error
+message: Hand-rolled retry loop (a for/while with try/catch around fetch or sleep) instead of the contract's retry().
+note: |
+  Fix: delete the loop and wrap the one call in `retry()` from packages/contract/reliability.api.ts, which owns the
+  attempt cap, full-jitter backoff and the shared token budget (a raw loop multiplies down the call stack, 3^5 = 243):
+    `const res = await retry(() => fetch(url, { signal: AbortSignal.timeout(5_000) }), { budget, maxAttempts: 3, baseMs: 100, capMs: 2_000, rng, sleep })`
+  Pass `rng` and `sleep` in from the caller; never call `sleep()` or `setTimeout` between attempts yourself.
+  See: AWS Builders' Library, "Timeouts, retries and backoff with jitter"; packages/contract/retry-budget.ts.
+ignores:
+  - "**/*.test.ts"
+  - "**/*.spec.ts"
+  - "**/retry-budget.ts"
+rule:
+  any:
+    - kind: for_statement
+    - kind: for_in_statement
+    - kind: while_statement
+    - kind: do_statement
+  has:
+    stopBy: end
+    kind: try_statement
+    has:
+      field: handler
+      kind: catch_clause
+  all:
+    - has:
+        stopBy: end
+        any:
+          - pattern: fetch($$$ARGS)
+          - pattern: sleep($$$ARGS)
+          - pattern: setTimeout($$$ARGS)

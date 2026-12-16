@@ -1,0 +1,8 @@
+id: v2-new-function
+snapshots:
+  "const fn = new Function('a', 'b', body);":
+    labels:
+    - source: new Function('a', 'b', body)
+      style: primary
+      start: 11
+      end: 39

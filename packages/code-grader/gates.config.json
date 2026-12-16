@@ -1,0 +1,19 @@
+{
+  "$about": "siso-gates config for this pack. Nothing but node_modules is excluded: the fixture builders and plants are gated like the rest, and the clean fixture repo is *.tpl text the gates do not parse as code.",
+  "exclude": [
+    "node_modules/**"
+  ],
+  "layout": {
+    "slices": [
+      "kit",
+      "signals",
+      "bin",
+      "fixtures"
+    ],
+    "processRoots": [],
+    "sharedRoots": [
+      "kit",
+      "fixtures"
+    ]
+  }
+}

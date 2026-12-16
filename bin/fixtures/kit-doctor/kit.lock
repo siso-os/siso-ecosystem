@@ -1,0 +1,10 @@
+{
+  "schema": "siso.kit-lock/1",
+  "kit": "siso-bedrock",
+  "version": "1.0.0",
+  "name": "drill",
+  "role": "client",
+  "files": {
+    "AGENTS.md": "0000000000000000000000000000000000000000000000000000000000000000"
+  }
+}

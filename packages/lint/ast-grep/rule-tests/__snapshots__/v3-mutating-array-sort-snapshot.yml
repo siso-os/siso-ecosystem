@@ -1,0 +1,20 @@
+id: v3-mutating-array-sort
+snapshots:
+  const back = rows.reverse();:
+    labels:
+    - source: rows.reverse()
+      style: primary
+      start: 13
+      end: 27
+  "const ids = [...set].sort();":
+    labels:
+    - source: "[...set].sort()"
+      style: primary
+      start: 12
+      end: 27
+  "rows.sort((a, b) => a.n - b.n);":
+    labels:
+    - source: rows.sort((a, b) => a.n - b.n)
+      style: primary
+      start: 0
+      end: 30

@@ -1,0 +1,30 @@
+{
+  "schema": "siso.feature-receipt/2",
+  "feature": "lint.typeaware-and-deadcode",
+  "verifier": "node --test test/lint-and-diff.test.ts",
+  "runs": [
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 16
+    },
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 16
+    }
+  ],
+  "inputs": {
+    "files": 4,
+    "sha256": "947fc84ce11cc8458974f98210f6eb15cdb5b1d5d0953ba8f6bf7943a2f9572b"
+  },
+  "planted": {
+    "mutants": [
+      "M-T11"
+    ],
+    "killed": [
+      "M-T11"
+    ]
+  },
+  "ms": 78825
+}

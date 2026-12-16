@@ -1,0 +1,5 @@
+id: v2-void-catch
+valid:
+  - "try { run(); } catch (e) { report(e); }"
+invalid:
+  - "try { run(); } catch (e) { void e; }"

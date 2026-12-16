@@ -1,0 +1,32 @@
+{
+  "schema": "siso.feature-receipt/2",
+  "feature": "harness.trace-replay",
+  "verifier": "node --test packages/harness/trace-replay.test.ts",
+  "runs": [
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 13
+    },
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 13
+    }
+  ],
+  "inputs": {
+    "files": 2,
+    "sha256": "685673d997a5afa2829071fc2073b4ffccd3cd80b2e50958225e02e8e03a253a"
+  },
+  "planted": {
+    "mutants": [
+      "M-U06",
+      "M-W08"
+    ],
+    "killed": [
+      "M-U06",
+      "M-W08"
+    ]
+  },
+  "ms": 1355
+}

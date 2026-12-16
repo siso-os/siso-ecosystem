@@ -1,0 +1,30 @@
+{
+  "schema": "siso.feature-receipt/2",
+  "feature": "tools.bugs-registry",
+  "verifier": "node --test bin/siso-bugs.test.ts",
+  "runs": [
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 14
+    },
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 14
+    }
+  ],
+  "inputs": {
+    "files": 10,
+    "sha256": "c4ec738d646b548a16e3273385471dcd527f48379dd9a53a0659e2a04e6744aa"
+  },
+  "planted": {
+    "mutants": [
+      "M-X03"
+    ],
+    "killed": [
+      "M-X03"
+    ]
+  },
+  "ms": 12132
+}

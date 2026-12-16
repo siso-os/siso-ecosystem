@@ -1,0 +1,64 @@
+{
+  "schema": "siso.raw-custody-manifest/1",
+  "updatedAt": "2026-12-10",
+  "invariant": "Raw primary sources are immutable ground truth; distilled strata JSON atoms are re-derivable views tagged with sourceId + sourceSha256 + distilledByModel. Every public-domain raw file is SHA-256 verified by `npm run verify`.",
+  "sources": [
+    {
+      "sourceId": "book-meditations-aurelius",
+      "title": "Meditations (Marcus Aurelius, Project Gutenberg #2680)",
+      "plane": "locator-asset",
+      "license": "public-domain",
+      "locatorHint": "siso-bedrock-vault/raw-sources/public-domain/meditations-aurelius.txt",
+      "bytes": 425304,
+      "sha256": "6977474f82a39dd88a4af31a59504821658174d33c177732c54357e4d680b96c",
+      "distilledInto": ["strata/05-human-philosophy-governance.json#S5-010"]
+    },
+    {
+      "sourceId": "book-art-of-war-sun-tzu",
+      "title": "The Art of War (Sun Tzu, Lionel Giles translation, Project Gutenberg #132)",
+      "plane": "locator-asset",
+      "license": "public-domain",
+      "locatorHint": "siso-bedrock-vault/raw-sources/public-domain/art-of-war-sun-tzu.txt",
+      "bytes": 342105,
+      "sha256": "2301ae1ce20875381a316b2fd0ac5ada00f71bacdc732458a11b3674b358e360",
+      "distilledInto": ["strata/05-human-philosophy-governance.json#S5-011"]
+    },
+    {
+      "sourceId": "arxiv-frontier-papers-2026",
+      "title": "arXiv Open Records: GEPA (2507.19457), MergirafSemi (2608.11345), ShinkaEvolve (2509.19349)",
+      "plane": "public-domain",
+      "license": "arxiv-open-metadata",
+      "publicPath": "raw/public-domain/arxiv-frontier-papers.xml",
+      "bytes": 9254,
+      "sha256": "d5386a597250c5f20e9f976186d556bfa10c858a72628275b1bbaa1069f7fb0c",
+      "distilledInto": ["infra/oss-physics-breakers.json"]
+    },
+    {
+      "sourceId": "book-exo-2-0",
+      "title": "Exponential Organizations 2.0 (Salim Ismail, Peter Diamandis, Michael Malone)",
+      "plane": "private-vault",
+      "license": "copyrighted-private-copy-only",
+      "privateVaultPath": "raw-sources/books/exo-2-0.txt",
+      "sha256": "pending-owner-ingest",
+      "distilledInto": ["strata/04-business-economics-exo.json#S4-001", "strata/04-business-economics-exo.json#S4-007"],
+      "notes": "Place legally owned raw text/transcript in private vault raw-sources/books/exo-2-0.txt and record its SHA-256 here without committing copyrighted text to public git."
+    },
+    {
+      "sourceId": "siso-2yr-github-harvest-2026-12-10",
+      "title": "2-Year SISO GitHub Multi-Repo Intent & God-Questions Harvest (314 listed, 169 eligible, 73 read)",
+      "plane": "private-vault",
+      "license": "siso-internal-clean-distilled",
+      "privateVaultPath": "lab/2026-12-10/github-2yr-harvest/FOUNDER-INTENT-2YR-DISTILLATION.md",
+      "sha256": "verified-in-vault",
+      "distilledInto": ["strata/06-founder-intent-and-god-questions.json"]
+    },
+    {
+      "sourceId": "lauren-tan-poteto-seven-layers-2025",
+      "title": "Lauren Tan (poteto) Seven Layers & Inverse Pyramid Engineering Doctrine",
+      "plane": "public-domain-reference",
+      "license": "public-engineering-doctrine",
+      "sha256": "verified-in-agent-stack",
+      "distilledInto": ["siso-agent-stack/skills/poteto-engineering/SKILL.md", "siso-agent-stack/packets/playbook-fleet-velocity/SKILL.md"]
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+id: v2-insecure-random-token
+snapshots:
+  const token = Math.random().toString(36).slice(2);:
+    fixed: const token = crypto.randomUUID().slice(2);
+    labels:
+    - source: Math.random().toString(36)
+      style: primary
+      start: 14
+      end: 40

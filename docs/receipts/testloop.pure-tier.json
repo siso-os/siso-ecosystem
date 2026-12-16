@@ -1,0 +1,32 @@
+{
+  "schema": "siso.feature-receipt/2",
+  "feature": "testloop.pure-tier",
+  "verifier": "node --test --test-name-pattern=pure.tier test/siso-test.test.ts",
+  "runs": [
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 1
+    },
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 1
+    }
+  ],
+  "inputs": {
+    "files": 37,
+    "sha256": "f00cd8641d3992aad0a11342bcc8e43234fda9c6e677cdc76038a751dcdea20a"
+  },
+  "planted": {
+    "mutants": [
+      "M-V120-PURE-SHARD",
+      "M-V120-PURE-IO"
+    ],
+    "killed": [
+      "M-V120-PURE-SHARD",
+      "M-V120-PURE-IO"
+    ]
+  },
+  "ms": 8470
+}

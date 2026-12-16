@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+REPO="${1:-.}"
+FAMILIAR_BIN="${FAMILIAR_BIN:-$HOME/Projects/siso-agent-stack/bin/siso-familiar.ts}"
+if [ ! -f "$FAMILIAR_BIN" ]; then
+  echo "familiar-run: set FAMILIAR_BIN to bin/siso-familiar.ts" >&2
+  exit 2
+fi
+node "$FAMILIAR_BIN" preflight "$REPO" --allow-local-head --json
+node "$FAMILIAR_BIN" radar "$REPO" --json

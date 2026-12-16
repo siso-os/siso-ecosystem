@@ -1,0 +1,30 @@
+{
+  "schema": "siso.feature-receipt/2",
+  "feature": "vaccines.scar-suite",
+  "verifier": "node --test packages/evolve/wave2b-direct.test.ts",
+  "runs": [
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 4
+    },
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 4
+    }
+  ],
+  "inputs": {
+    "files": 3,
+    "sha256": "af14dc2a278a0fcddc067c4c3e9aa343d60318ef1e8bdb7f336618715cfe8f17"
+  },
+  "planted": {
+    "mutants": [
+      "M-V140-VACCINE-SELFTEST"
+    ],
+    "killed": [
+      "M-V140-VACCINE-SELFTEST"
+    ]
+  },
+  "ms": 8492
+}

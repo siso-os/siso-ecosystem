@@ -1,0 +1,14 @@
+id: v2-tautology
+snapshots:
+  "assert.equal(x, x);":
+    labels:
+    - source: assert.equal(x, x)
+      style: primary
+      start: 0
+      end: 18
+  assert.ok(true);:
+    labels:
+    - source: assert.ok(true)
+      style: primary
+      start: 0
+      end: 15

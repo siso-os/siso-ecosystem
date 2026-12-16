@@ -1,0 +1,7 @@
+{
+  "schema": "siso.bugs.v1",
+  "bugs": [
+    { "id": "BUG-1", "description": "planted: a duplicate id", "fixture": "repro", "expected_failure": true, "bug": true },
+    { "id": "BUG-1", "description": "planted: the same id again", "fixture": "repro", "expected_failure": true, "bug": true }
+  ]
+}

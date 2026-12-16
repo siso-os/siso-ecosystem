@@ -1,0 +1,32 @@
+{
+  "schema": "siso.feature-receipt/2",
+  "feature": "shadow.wire-diff",
+  "verifier": "node --test packages/shadow/shadow.test.ts",
+  "runs": [
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 8
+    },
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 8
+    }
+  ],
+  "inputs": {
+    "files": 7,
+    "sha256": "68911293d73b770557129c54ec9c5db265ec01d016500303c2c4e624487b0ae8"
+  },
+  "planted": {
+    "mutants": [
+      "M-V120-SHADOW-SACRED",
+      "M-V120-SHADOW-ALPHA"
+    ],
+    "killed": [
+      "M-V120-SHADOW-SACRED",
+      "M-V120-SHADOW-ALPHA"
+    ]
+  },
+  "ms": 886
+}

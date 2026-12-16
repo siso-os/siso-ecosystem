@@ -1,0 +1,9 @@
+id: ban-ambient-clock-in-core
+valid:
+  - "const next = reduce(state, { ...cmd, at });"
+  - "const n = rng.int(0, 9);"
+invalid:
+  - "const at = Date.now();"
+  - "const d = new Date();"
+  - "const r = Math.random();"
+  - "const id = crypto.randomUUID();"

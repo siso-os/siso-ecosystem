@@ -1,0 +1,32 @@
+{
+  "schema": "siso.feature-receipt/2",
+  "feature": "hooks.guards",
+  "verifier": "node --test test/command-guard.test.ts",
+  "runs": [
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 6
+    },
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 6
+    }
+  ],
+  "inputs": {
+    "files": 25,
+    "sha256": "c27c7b299db48b391e33eb578583daddac1a52cc2810476bbec1a635555296bb"
+  },
+  "planted": {
+    "mutants": [
+      "M-X01",
+      "M-W14"
+    ],
+    "killed": [
+      "M-X01",
+      "M-W14"
+    ]
+  },
+  "ms": 3253
+}

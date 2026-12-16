@@ -1,0 +1,9 @@
+id: v3-mutating-array-sort
+valid:
+  - "const sorted = rows.toSorted((a, b) => a.n - b.n);"
+  - "const back = rows.toReversed();"
+  - "const s = sortBy(rows);"
+invalid:
+  - "rows.sort((a, b) => a.n - b.n);"
+  - "const back = rows.reverse();"
+  - "const ids = [...set].sort();"

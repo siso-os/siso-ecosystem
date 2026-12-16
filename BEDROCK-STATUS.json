@@ -1,0 +1,16 @@
+{
+  "version": "2.17.0",
+  "grade100": 83.71,
+  "benchP50Ms": {
+    "ast-grep-1f": 24.2,
+    "oxlint-1f": 40.4,
+    "tsgo-warm": 171.9,
+    "unit-test-1f": 114.1
+  },
+  "lintBudget": {
+    "sourceLines": 73032,
+    "lineLength": 160
+  },
+  "skillsCount": 20,
+  "howToUpdate": "node bin/siso.ts route <task>"
+}

@@ -1,0 +1,14 @@
+id: v3-for-update-without-advisory-lock
+snapshots:
+  "async function claim(tx, k) { await tx.query('SELECT * FROM submissions WHERE week_id = $1 FOR UPDATE', [k]); }":
+    labels:
+    - source: "'SELECT * FROM submissions WHERE week_id = $1 FOR UPDATE'"
+      style: primary
+      start: 45
+      end: 102
+  "const claimWeek = async (tx, w) => tx.query(`SELECT id FROM payout_weeks WHERE id = $1 FOR UPDATE`, [w]);":
+    labels:
+    - source: "`SELECT id FROM payout_weeks WHERE id = $1 FOR UPDATE`"
+      style: primary
+      start: 44
+      end: 98

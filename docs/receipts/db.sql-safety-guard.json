@@ -1,0 +1,32 @@
+{
+  "schema": "siso.feature-receipt/2",
+  "feature": "db.sql-safety-guard",
+  "verifier": "node --test packages/db/sql-safety-gate.test.ts",
+  "runs": [
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 13
+    },
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 13
+    }
+  ],
+  "inputs": {
+    "files": 2,
+    "sha256": "02071b7a0851e76c4762af5b9ceca290f3342fe1d562bb91e43aab7e134ea719"
+  },
+  "planted": {
+    "mutants": [
+      "M-V2121-SQL-TRUNCATE-PRIV",
+      "M-V2121-SQL-TRUNCATE"
+    ],
+    "killed": [
+      "M-V2121-SQL-TRUNCATE-PRIV",
+      "M-V2121-SQL-TRUNCATE"
+    ]
+  },
+  "ms": 19030
+}

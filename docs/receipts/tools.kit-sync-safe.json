@@ -1,0 +1,30 @@
+{
+  "schema": "siso.feature-receipt/2",
+  "feature": "tools.kit-sync-safe",
+  "verifier": "node --test test/siso-kit-sync-safe.test.ts",
+  "runs": [
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 12
+    },
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 12
+    }
+  ],
+  "inputs": {
+    "files": 3,
+    "sha256": "d8b4f95766b7b6215a7d8fb826f9785202757976f58d282b9b429e66d7c5e3b3"
+  },
+  "planted": {
+    "mutants": [
+      "M-U04"
+    ],
+    "killed": [
+      "M-U04"
+    ]
+  },
+  "ms": 9828
+}

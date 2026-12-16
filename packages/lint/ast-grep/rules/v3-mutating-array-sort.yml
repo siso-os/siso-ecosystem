@@ -1,0 +1,10 @@
+id: v3-mutating-array-sort
+language: typescript
+severity: error
+message: "In-place .sort()/.reverse() mutates a shared array; callers holding the same reference see a reordered list."
+note: "Fix: .toSorted(compare) / .toReversed() (ES2023) return a new array."
+ignores: ["**/fixtures/**"]
+rule:
+  any:
+    - pattern: $ARR.sort($$$ARGS)
+    - pattern: $ARR.reverse()

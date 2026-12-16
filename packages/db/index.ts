@@ -1,0 +1,46 @@
+// The db package's front door: the grants matrix (pure and live), the PG test harness, the PREPARE check and the wire-protocol typegen.
+export { checkMatrix, closure, DEFAULT_TIERS, EXAMPLE_RULES, pgRoleFindings, pgRoleName, revoked } from './grants-matrix-check.ts';
+export type { Finding as MatrixFinding, Matrix, RoleDef, Rule as MatrixRule, Tier } from './grants-matrix-check.ts';
+export { classifyTx, CLONE_RETRY, cloneWorkerDb, createWorkerDbSql, dropWorkerDbSql, findPgBin, PsqlSession, RollbackHarness, TempCluster, TestScope, TxControlLeakError, workerDbName } from './pg-rollback-harness.ts';
+export type { Conn, TxKind } from './pg-rollback-harness.ts';
+export { checkQueries, extractFrom, extractQueries, rollbackSafe, sqlstate } from './sql-prepare-check.ts';
+export type { CheckReport, Extracted, Failure, RollbackVerdict, SqlSite } from './sql-prepare-check.ts';
+export { BUILTIN_ARRAYS, describeQueriesWithPg, emitTypesFromDescriptions, generateTypes, pascal, PG_OID, PgError, PgWire, tsTypeOf } from './sql-typegen.ts';
+export type { ColumnDesc, Described, EmitOptions, Emitted, NamedQuery, PgConnect, QueryDesc, QueryFailure, TypeInfo } from './sql-typegen.ts';
+export { PgPoolClient, readStamp, restartCluster } from './pg-pool-client.ts';
+export type { ClientOptions } from './pg-pool-client.ts';
+export { PoolDaemon, initCluster, pgCtl, setInstance } from './pg-pool-daemon.ts';
+export type { DaemonOptions } from './pg-pool-daemon.ts';
+export {
+  encode as encodePoolMsg,
+  lineSplitter,
+  parseReq as parsePoolReq,
+  parseRes as parsePoolRes,
+  schemaManifest,
+  sockFile,
+  stampFile,
+  TIERS as POOL_TIERS,
+} from './pg-pool-protocol.ts';
+export type {
+  HealthInfo,
+  LeaseInfo,
+  MigrationEntry,
+  PoolReq,
+  PoolRes,
+  ReleaseInfo,
+  SchemaManifest,
+  TemplateHealth,
+  Tier as PoolTier,
+} from './pg-pool-protocol.ts';
+export { checkCompat, formatReport as formatCompatReport, parseManifest as parseCompatManifest, runGate as runSqlCompatGate } from './sql-compat.ts';
+export type { CompatFailure, CompatManifest, CompatQuery, CompatReport, GateOptions as CompatGateOptions } from './sql-compat.ts';
+export { findPgBin as findPoolPgBin, PgConn, PgError as PgWireError, quoteIdent } from './pg-wire.ts';
+export type { PgResult, PgTarget } from './pg-wire.ts';
+export { assertNotSuperuser, scanPgSuperuserTests } from './non-superuser-guard.ts';
+export { cloneSql, clusterArgs, psqlArgs, TemplatePool, templateIdent, templateSql } from './pg-template-pool.ts';
+export type { CloneStrategy, PgExec, PgTool, TemplatePoolOptions } from './pg-template-pool.ts';
+export type { SuperuserFinding, TestSource } from './non-superuser-guard.ts';
+export { checkForUpdateLockSafety, findPgBin as findPg16Tool, pgBinCandidates } from './find-pg-bin.ts';
+export type { FindPgBinOptions, LockFinding, LockSafety, PgBinTool } from './find-pg-bin.ts';
+export { checkSqlSafety, EPOCH_COLUMN, guardMigration, migrationFiles, PROTECTED as PROTECTED_TABLES, splitSql, SQUAWK_EXCLUDED } from './sql-safety-gate.ts'
+export type { SqlFinding, SqlSafetyOptions, SqlSafetyReport } from './sql-safety-gate.ts'

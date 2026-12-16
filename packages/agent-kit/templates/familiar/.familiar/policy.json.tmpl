@@ -1,0 +1,55 @@
+{
+  "schema": "siso.familiar.policy/1",
+  "baseBranch": "{{baseBranch|main}}",
+  "maxOpenPrs": 3,
+  "maxDiffFiles": 25,
+  "maxDiffLoc": 1000,
+  "minEmv": 0.15,
+  "requireApproval": true,
+  "allowNewTests": true,
+  "lanes": {
+    "author": {
+      "instanceId": "{{authorInstance|codex}}",
+      "model": "{{authorModel|gpt-6.3-astra}}",
+      "vendor": "{{authorVendor|openai}}",
+      "maxPercent": 75,
+      "reservePercent": 5
+    },
+    "judge": {
+      "instanceId": "{{judgeInstance|claudeLord}}",
+      "model": "{{judgeModel|claude-sonnet-5-5}}",
+      "vendor": "{{judgeVendor|anthropic}}"
+    }
+  },
+  "tithe": {
+    "enabled": true,
+    "mode": "subtractive-only",
+    "maxSharePct": 5,
+    "hardCeilingPct": 10,
+    "maxSelfPrsPerWeek": 1,
+    "minEchoes": 3,
+    "cooldownHours": 24
+  },
+  "headroom": {
+    "maxRepoBytes": 26214400,
+    "maxFileBytes": 262144,
+    "bootMaxBytes": 4096,
+    "skillMaxLines": 120,
+    "warnPct": 80,
+    "failPct": 95
+  },
+  "frozenPaths": [
+    ".familiar/**",
+    ".siso/**",
+    ".agents/hooks/**",
+    ".github/workflows/**",
+    "CODEOWNERS",
+    "SCARS.json",
+    "shape-budget.json",
+    "agent-kit.lock",
+    "package.json"
+  ],
+  "verifyCmds": [
+    "{{verifyCmd|npm test}}"
+  ]
+}

@@ -1,0 +1,35 @@
+{
+  "schema": "siso.vault/1",
+  "items": [
+    {
+      "kind": "scar",
+      "source": "scars/SCAR-1.json",
+      "runner": "node --test --test-name-pattern=SCAR-1 specs/conformance/cli.test.ts"
+    },
+    {
+      "kind": "scar",
+      "source": "scars/SCAR-2.json",
+      "runner": "node --test --test-name-pattern=adopt specs/conformance/cli.test.ts"
+    },
+    {
+      "kind": "scar",
+      "source": "scars/SCAR-3.json",
+      "runner": "node --test --test-name-pattern=owners specs/conformance/cli.test.ts"
+    },
+    {
+      "kind": "scar",
+      "source": "scars/SCAR-4.json",
+      "runner": "node --test specs/scars/adr-name/filename.test.ts"
+    },
+    {
+      "kind": "conformance",
+      "source": "conformance/cli.test.ts",
+      "runner": "node --test specs/conformance/cli.test.ts"
+    },
+    {
+      "kind": "simulation",
+      "source": "flows/dst-report.json",
+      "runner": "node packages/dst/bin/siso-dst-explore.ts --runs 2000"
+    }
+  ]
+}

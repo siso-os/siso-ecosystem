@@ -1,0 +1,50 @@
+id: ban-empty-catch
+snapshots:
+  "p.catch(() => {});":
+    labels:
+    - source: p.catch(() => {})
+      style: primary
+      start: 0
+      end: 17
+  "p.catch((err) => {});":
+    labels:
+    - source: p.catch((err) => {})
+      style: primary
+      start: 0
+      end: 20
+  "p.catch(function () {});":
+    labels:
+    - source: p.catch(function () {})
+      style: primary
+      start: 0
+      end: 23
+  "try { run(); } catch (e) { /* ignore */ }":
+    labels:
+    - source: catch (e) { /* ignore */ }
+      style: primary
+      start: 15
+      end: 41
+    - source: "{ /* ignore */ }"
+      style: secondary
+      start: 25
+      end: 41
+  "try { run(); } catch (e) {}":
+    labels:
+    - source: catch (e) {}
+      style: primary
+      start: 15
+      end: 27
+    - source: "{}"
+      style: secondary
+      start: 25
+      end: 27
+  "try { run(); } catch {}":
+    labels:
+    - source: catch {}
+      style: primary
+      start: 15
+      end: 23
+    - source: "{}"
+      style: secondary
+      start: 21
+      end: 23

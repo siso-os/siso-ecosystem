@@ -1,0 +1,30 @@
+{
+  "schema": "siso.feature-receipt/2",
+  "feature": "bench.iteration-outcomes",
+  "verifier": "node --test packages/bench/matrix.test.ts",
+  "runs": [
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 23
+    },
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 23
+    }
+  ],
+  "inputs": {
+    "files": 3,
+    "sha256": "51449db6bb22f3b61e7f87fbf8caeeca248cb86aa38f537c0c106d63469aa757"
+  },
+  "planted": {
+    "mutants": [
+      "M-BENCH-REVERT"
+    ],
+    "killed": [
+      "M-BENCH-REVERT"
+    ]
+  },
+  "ms": 60892
+}

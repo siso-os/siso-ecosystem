@@ -1,0 +1,27 @@
+id: v3-optional-safety-cap
+language: typescript
+severity: error
+message: "A runtime safety cap is optional in pool/worker/sandbox options; omitting it silently disables the limit."
+note: "Fix: make the cap required (memoryMb: number) and pass an explicit value at every call site; use Infinity only on purpose. An optional cap the implementation always defaults says so in a trailing `// default <value>` comment."
+rule:
+  kind: property_signature
+  all:
+    - regex: "^(readonly\\s+)?[A-Za-z_$][\\w$]*\\s*\\?\\s*:"
+    - has:
+        field: name
+        regex: "^(memoryMb|memoryLimitMb|maxMemoryMb|maxRssMb|rssLimitMb|heapMb|timeoutMs|maxTimeoutMs|maxConcurrency|concurrency|rateLimit|maxRetries|cpuQuota|cpuQuotaPct|maxBytes|maxOutputBytes|pidsMax)$"
+    - not:
+        precedes:
+          kind: comment
+          regex: "^//\\s*default\\b"
+    - inside:
+        stopBy: end
+        any:
+          - kind: interface_declaration
+            has:
+              field: name
+              regex: "(Pool|Worker|Sandbox|Runner|Spawn|Child|Exec|Cgroup|Watchdog|Limits|Isolate)"
+          - kind: type_alias_declaration
+            has:
+              field: name
+              regex: "(Pool|Worker|Sandbox|Runner|Spawn|Child|Exec|Cgroup|Watchdog|Limits|Isolate)"

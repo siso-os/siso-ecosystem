@@ -1,0 +1,6 @@
+name: verify
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: npm test

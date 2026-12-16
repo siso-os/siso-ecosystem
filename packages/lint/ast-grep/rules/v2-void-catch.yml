@@ -1,0 +1,23 @@
+id: v2-void-catch
+language: typescript
+severity: error
+message: catch (e) { void e } drops the error while looking handled.
+note: "Fix: handle the error or let it propagate."
+rule:
+  kind: catch_clause
+  has:
+    field: body
+    kind: statement_block
+    all:
+      - has:
+          kind: expression_statement
+          has:
+            kind: unary_expression
+            regex: "^void "
+      - not:
+          has:
+            kind: expression_statement
+            not:
+              has:
+                kind: unary_expression
+                regex: "^void "

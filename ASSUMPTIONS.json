@@ -1,0 +1,234 @@
+{
+  "schema": "siso.assumptions.v2",
+  "written": "2026-12-09",
+  "rules": {
+    "status": {
+      "SURVIVED": "falsifier ran and the claim held (exit 0)",
+      "FALSIFIED": "falsifier ran and the claim failed (exit 1): delete or rewrite the claim, and add its wrong wording to retired-claims",
+      "CONTESTED": "graded evidence on both sides; needs a designed experiment",
+      "UNMEASURED": "no run yet (exit 2): it may not drive a decision"
+    },
+    "falsifierExitCodes": {
+      "0": "claim survives",
+      "1": "falsified",
+      "2": "unmeasurable / data missing"
+    },
+    "reviewBy": "Every row expires on or before 2027-03-09 (<=90 days). An expired row is UNMEASURED until re-run.",
+    "graduation": "A SURVIVED row that guards an irreversible harm becomes a code gate (with a planted-bug test). Anything else stays a row, or is deleted.",
+    "paths": "falsifierCmd paths: `$FLOOR_HARNESS` is the external PG floor harness; `$CRUCIBLE_REPO` is a read-only Acme checkout; `$CI_PROFILER` is an external CI critical-path profiler. A row with a `receipt` field also has its number in packages/radar/benchmarks.json."
+  },
+  "assumptions": [
+    {
+      "id": "A01-DB-ROLLBACK",
+      "claim": "Per-test isolation on real Postgres 16 via BEGIN/SAVEPOINT/ROLLBACK costs <2 ms per test.",
+      "physicalFloor": "One local transaction round trip, ~0.05-0.2 ms over a Unix socket.",
+      "currentMeasured": "0.172 ms btrfs / 0.307 ms tmpfs (packages/radar/benchmarks.json, M1, n=1, load 4-8).",
+      "grade": "MEASURED",
+      "falsifierCmd": "bash $FLOOR_HARNESS/pg-floor.sh \"$PWD/b\" \"$XDG_RUNTIME_DIR/t\" out.json && node -e 'process.exit(require(\"./out.json\").btrfs_savepoint_rollback_test_ms<2?0:1)'",
+      "status": "SURVIVED",
+      "reviewBy": "2027-01-08",
+      "next": "Re-run on x86_64 t2d CI host; make it the default DB-test contract.",
+      "receipt": "packages/radar/benchmarks.json#pg16-rollback-per-test"
+    },
+    {
+      "id": "A02-DB-REFLINK",
+      "dependents": [
+        "packages/think/fixtures/seed-problem-taxonomy.json#data.test-db-isolation",
+        "packages/think/fixtures/seed-problem-taxonomy.json#reason.unsourced-numbers"
+      ],
+      "claim": "Copy-on-write reflink cloning of a pre-migrated PG16 cluster takes <5 ms per parallel worker.",
+      "physicalFloor": "Per-file metadata clone x file count (~1,900 files for 114 MB PGDATA) + postmaster start (~100 ms).",
+      "currentMeasured": "Clone median 104 ms (93-258) + 107 ms start-to-ready = ~211 ms. Full copy 763 ms.",
+      "grade": "MEASURED",
+      "falsifierCmd": "bash $FLOOR_HARNESS/pg-floor.sh \"$PWD/b\" \"$XDG_RUNTIME_DIR/t\" out.json && node -e 'const r=require(\"./out.json\");process.exit(r.btrfs_reflink_clone_ms_1<5?0:1)'",
+      "status": "FALSIFIED",
+      "reviewBy": "2027-03-09",
+      "next": "Use CREATE DATABASE ... TEMPLATE per worker instead (A03). Add '<5 ms reflink clone' to retired-claims.",
+      "receipt": "packages/radar/benchmarks.json#pg16-template-db"
+    },
+    {
+      "id": "A03-DB-TEMPLATE",
+      "claim": "An in-server template clone (STRATEGY wal_log) gives a fresh isolated DB per worker in <500 ms without a server restart.",
+      "physicalFloor": "Copying ~10 MB of catalog + relation files through WAL: tens of ms.",
+      "currentMeasured": "146 ms btrfs / 77 ms tmpfs (wal_log); file_copy 1,363 ms on btrfs (fsync), 91 ms on tmpfs.",
+      "grade": "MEASURED",
+      "falsifierCmd": "bash $FLOOR_HARNESS/pg-floor.sh \"$PWD/b\" \"$XDG_RUNTIME_DIR/t\" out.json && node -e 'process.exit(require(\"./out.json\").btrfs_createdb_template_wal_log_ms<500?0:1)'",
+      "status": "SURVIVED",
+      "reviewBy": "2027-01-08",
+      "next": "Never use STRATEGY file_copy on a disk-backed CI DB.",
+      "receipt": "packages/radar/benchmarks.json#pg16-template-db"
+    },
+    {
+      "id": "A04-DB-NOSYNC",
+      "claim": "Throwaway test DBs on tmpfs with fsync off write 5-10x faster.",
+      "physicalFloor": "Memory bandwidth; a commit with no flush ~0.04 ms.",
+      "currentMeasured": "Single-row insert TPS: btrfs sync on 1,486; btrfs synchronous_commit=off 18,217 (12.3x); tmpfs 27,668 (18.6x). Migrate 100 tables 693 -> 154 ms (4.5x).",
+      "grade": "MEASURED",
+      "falsifierCmd": "bash $FLOOR_HARNESS/pg-floor.sh \"$PWD/b\" \"$XDG_RUNTIME_DIR/t\" out.json && node -e 'const r=require(\"./out.json\");process.exit(r.btrfs_insert_tps_sync_off/r.btrfs_insert_tps_sync_on>=5?0:1)'",
+      "status": "SURVIVED",
+      "reviewBy": "2027-01-08",
+      "next": "Set synchronous_commit=off first (one line, no RAM); tmpfs only where RAM allows.",
+      "receipt": "packages/radar/benchmarks.json#pg16-tmpfs-nosync"
+    },
+    {
+      "id": "A05-CI-COMPILER",
+      "claim": "A faster TypeScript compiler (tsgo / tsc-rs) is a top-3 lever on PR verdict time.",
+      "physicalFloor": "PR verdict floor = queue 0 + max(module check) on enough cores; typecheck of the changed closure is seconds with tsgo.",
+      "currentMeasured": "PR verdict median 9m38s, p90 28m24s; 90% of run wall time had no job running; runner wait p50 30.7 min (01 §2a). Typecheck share not yet extracted.",
+      "grade": "MEASURED (queue) / UNVERIFIED (typecheck share)",
+      "falsifierCmd": "$CI_PROFILER 7   # exit 1 by hand if the typecheck step is <10% of the critical path",
+      "status": "CONTESTED",
+      "reviewBy": "2026-12-23",
+      "next": "Extract the typecheck share; until then spend nothing on compiler speed."
+    },
+    {
+      "id": "A06-CI-PROOFCACHE",
+      "claim": "Content-addressed proof reuse ('never re-run a proof that exists') is the largest CI lever (>=10x on unchanged modules).",
+      "physicalFloor": "One hash plus one HTTP GET per module: <100 ms.",
+      "currentMeasured": "Remote store had 0% read hits (86/86 empty plans) while check jobs held the write key; local tier dies with the VM.",
+      "grade": "MEASURED (broken state)",
+      "falsifierCmd": "grep -c 'proof hit' <trunk-run-logs-7d> vs 'proof miss'   # exit 1 if hit rate <50% after the read path is fixed",
+      "status": "UNMEASURED",
+      "reviewBy": "2026-12-23",
+      "next": "Fix the read path; only trunk writes; ship a read+write round-trip test."
+    },
+    {
+      "id": "A07-REL-BATCH",
+      "claim": "Acme's go-live risk is dominated by release batch size, not code quality.",
+      "physicalFloor": "1 PR per promotion (continuous delivery); rollback 5.6 min typical.",
+      "currentMeasured": "LIVE frozen at f784e2c502 (4 Dec). Trunk 1,175-1,290 commits and 38 migrations ahead; merged PRs ahead 215 (Fable) vs 500 (Opus): unresolved.",
+      "grade": "MEASURED (two councils, read-only)",
+      "falsifierCmd": "git -C $CRUCIBLE_REPO rev-list --count f784e2c502..origin/main && git -C $CRUCIBLE_REPO diff --name-only f784e2c502 origin/main -- '*migrations*' | wc -l",
+      "status": "SURVIVED",
+      "reviewBy": "2026-12-16",
+      "next": "Add a release-batch ratchet (N2); settle the 215-vs-500 PR count with `gh pr list --search merged:>2026-12-04`."
+    },
+    {
+      "id": "A08-ARCH-REWRITE-DAY",
+      "dependents": [
+        "corpus/RETIRED-CLAIMS.json#R07-REWRITE-IN-A-DAY",
+        "packages/think/fixtures/seed-problem-taxonomy.json#hostile.legacy-parity"
+      ],
+      "claim": "Acme is small enough to rewrite from scratch (v3) within 24 hours without losing behaviour.",
+      "physicalFloor": "Rewrite time >= time to re-verify every real-night behaviour: 52 logged site bugs x real shows; 451 migrations of live data.",
+      "currentMeasured": "~650k source + ~345k test lines; 451 migrations / ~336 tables; 232 locked UI anchors (fail by construction on rewrite); 16-18 adapters, 6 live.",
+      "grade": "MEASURED (councils)",
+      "falsifierCmd": "git -C $CRUCIBLE_REPO ls-files '*.ts' '*.tsx' '*.mjs' '*.sql' | xargs wc -l | tail -1   # exit 1 if > 100000",
+      "status": "FALSIFIED",
+      "reviewBy": "2027-03-09",
+      "next": "Add 'not that many lines' / 'rewrite in a day' to retired-claims."
+    },
+    {
+      "id": "A09-ARCH-PURECORE",
+      "dependents": [
+        "packages/think/fixtures/seed-problem-taxonomy.json#lang.ambient-nondeterminism"
+      ],
+      "claim": "The streaming controller needs a functional-core extraction to become testable.",
+      "physicalFloor": "0 ambient clock or I/O calls in the planner.",
+      "currentMeasured": "plan(rooms, seen, now) is pure; 0 Date.now() in controller; sim.ts 1,213 lines with fault pairs. Ambient clocks live in sites 142, run 128, api 66, keeper 46.",
+      "grade": "MEASURED (council verdict)",
+      "falsifierCmd": "grep -rn 'Date.now()' $CRUCIBLE_REPO/apps/box/controller --include=*.ts | grep -v test | wc -l   # exit 1 if > 0",
+      "status": "FALSIFIED",
+      "reviewBy": "2027-03-09",
+      "next": "Aim clock injection at sites/run/api, where the ambient clocks are."
+    },
+    {
+      "id": "A10-TEST-GREEN",
+      "dependents": [
+        "packages/think/fixtures/seed-problem-taxonomy.json#lang.illegal-states",
+        "packages/think/fixtures/seed-problem-taxonomy.json#truth.false-green"
+      ],
+      "claim": "A green suite means the bugs that matter are caught.",
+      "physicalFloor": "Kill rate 100% on planted risk mutants in money/access/writes.",
+      "currentMeasured": "Honest kill rates 56.7-67.6%; typecheck killed 0/18 survivors; outside tests killed 2/18; 4 real money bugs found on LIVE code by planted mutants.",
+      "grade": "MEASURED",
+      "falsifierCmd": "node packages/truth/bin/siso-ach-mutate.ts --repo . --invariants INVARIANTS.json --mutants mutants.json --only <ids> --out -   # exit 1 when a planted mutant survives",
+      "status": "FALSIFIED",
+      "reviewBy": "2027-03-09",
+      "next": "Risk-guided mutants on money/access/release scripts each release."
+    },
+    {
+      "id": "A11-CTX-PROSE",
+      "claim": "Agents ignore prose rules, so every rule must become a code gate.",
+      "physicalFloor": "0 bytes of always-on prose beyond what changes outcomes.",
+      "currentMeasured": "ETH Zurich (secondary, via council verdict): named tools used ~1.6x/task vs <0.01 without, i.e. rules ARE followed; obeying extra instructions costs 20-23% more with no success gain. Acme: 39 AGENTS.md = 135 KB; ops/ci 62 scripts (gate bloat).",
+      "grade": "PRIMARY-secondary / MEASURED",
+      "falsifierCmd": "Run pstack /no-prose 3-arm ablation (A full, B domain-only, C minimal; 3 replicates; pre-registered rule) on 2 real tasks; exit 1 if A beats C by >=2 points with no probe regressions",
+      "status": "CONTESTED",
+      "reviewBy": "2027-01-31",
+      "next": "Gate only irreversible-harm rules; ablate the rest."
+    },
+    {
+      "id": "A12-CTX-SESSIONSTART",
+      "claim": "Pruning the session-start payload (tools, skills, helper menus) cuts per-session token cost ~1.8x.",
+      "physicalFloor": "~18,000 tokens with only the tools actually used.",
+      "currentMeasured": "32,745 tokens first request; a disabled Artifact tool was 38-40%; 14 helper types and 7 skills never used (547 sessions).",
+      "grade": "MEASURED",
+      "falsifierCmd": "python3 <agent-load>/breakdown.py   # exit 1 if pruned first-request tokens > 0.7 x 32,745",
+      "status": "SURVIVED",
+      "reviewBy": "2027-01-08",
+      "next": "Prune by 14-day zero use; the '99%' claim is retired, 1.8x is the number."
+    },
+    {
+      "id": "A13-REV-CROSSFAMILY",
+      "claim": "A second model family finds real faults that same-family review misses; 1 round is enough.",
+      "physicalFloor": "1 review round per one-way-door diff.",
+      "currentMeasured": "Real faults in 13/16 PRs (earlier 7/10); unbounded council = 600+ subagents with no progress.",
+      "grade": "MEASURED",
+      "falsifierCmd": "Over the next 10 one-way-door PRs, count cross-family findings later confirmed by a test; exit 1 if <3/10",
+      "status": "SURVIVED",
+      "reviewBy": "2027-01-31",
+      "next": "Cap at 1 round (2 for irreversible); never on two-way doors."
+    },
+    {
+      "id": "A14-FLEET-MOREAGENTS",
+      "dependents": [
+        "packages/think/fixtures/seed-problem-taxonomy.json#evolve.north-star-unmeasured",
+        "packages/think/fixtures/seed-problem-taxonomy.json#fleet.compute-allocation",
+        "packages/think/fixtures/seed-problem-taxonomy.json#fleet.serial-merge-pipe",
+        "packages/think/fixtures/seed-problem-taxonomy.json#l0.cost-per-accepted-change"
+      ],
+      "claim": "More parallel agents produce proportionally more accepted change.",
+      "physicalFloor": "Throughput <= min(cores / workers-per-agent, independent write locks); equal agents on one lock slow to the throughput of 2-3.",
+      "currentMeasured": "Load 21 on 8 vCPU -> 14 timing reds / 36 h; a client site 40-thread swap cliff; 53% of commits since the freeze changed no product behaviour; ~500 subagents on 9 Dec, 'barely shifted the bar'.",
+      "grade": "MEASURED",
+      "falsifierCmd": "cost per accepted change (merged, not reverted in 14 d, reached DEV) per agent count, 2 weeks; exit 1 if it does not fall as agents rise",
+      "status": "FALSIFIED",
+      "reviewBy": "2027-01-31",
+      "next": "Make cost per accepted change (GQ-023) the fleet's one metric."
+    },
+    {
+      "id": "A15-UI-BOMBADIL",
+      "claim": "Autonomous UI property fuzzing finds board and onboarding bugs that scripted walks miss.",
+      "physicalFloor": "A planted UI invariant violation found within 30 min of fuzzing.",
+      "currentMeasured": "None on SISO/Acme. Upstream author: 'caught a few UI bugs for us' [11:35] (PRIMARY, unquantified).",
+      "grade": "PRIMARY",
+      "falsifierCmd": "bombadil browser test https://<DEV>/board/ with 5 always() invariants + 1 planted bug, 30 min; exit 1 if the planted bug is not found",
+      "status": "UNMEASURED",
+      "reviewBy": "2027-01-31",
+      "next": "DEV only; never LIVE; never third-party sites."
+    },
+    {
+      "id": "A16-VCS-MERGIRAF",
+      "claim": "An AST merge driver resolves a large share of the textual conflicts between parallel agent PRs on .ts, .json and .yml files.",
+      "physicalFloor": "A conflict that is only two edits to different declarations has no real conflict; a syntax-tree merge should settle it.",
+      "currentMeasured": "Nothing. The driver is wired in .gitattributes but is not installed on this machine, so no merge has used it.",
+      "grade": "UNVERIFIED",
+      "falsifierCmd": "Replay 20 recorded conflicting merges with and without the driver (git merge-file vs mergiraf); exit 1 if fewer than 30% more resolve cleanly.",
+      "status": "UNMEASURED",
+      "reviewBy": "2027-01-31",
+      "next": "Install on one machine, replay the 20 merges, record the receipt in packages/radar/benchmarks.json."
+    },
+    {
+      "id": "A17-LOCAL-MICROMODEL",
+      "claim": "A 1 to 2 GB local model (Qwen3-1.7B or Gemma-3-1B, 4-bit) does secret scrubbing and commit triage well enough to run unattended.",
+      "physicalFloor": "A regex and entropy scan already catches most keys in microseconds; the model only has to add recall on what the scan misses.",
+      "currentMeasured": "Nothing. No model was run.",
+      "grade": "UNVERIFIED",
+      "falsifierCmd": "Hand-label 100 commit messages and 100 transcript snippets; exit 1 if model agreement is under 90% or resident memory exceeds 2 GiB.",
+      "status": "UNMEASURED",
+      "reviewBy": "2027-01-31",
+      "next": "Run one model on the labelled set on the M1 laptop; keep the regex floor either way."
+    }
+  ]
+}

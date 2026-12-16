@@ -1,0 +1,16 @@
+id: v2-ambient-clock-in-core
+language: typescript
+severity: error
+message: Ambient clock or randomness in core, including the shapes v1 missed (process.uptime, aliases, parentheses).
+note: "Fix: take time as an argument the shell stamps and randomness from an injected SeededRng."
+files: ["**/core/**", "**/*-core.ts", "**/*.core.ts", "packages/contract/**"]
+ignores: ["**/*.test.ts", "**/*.spec.ts"]
+rule:
+  any:
+    - pattern: process.uptime()
+    - pattern: process.hrtime($$$A)
+    - pattern: (Math).random()
+    - pattern: (Date).now()
+    - pattern: const $C = Date
+    - pattern: const $C = Math
+    - pattern: const $C = performance

@@ -1,0 +1,146 @@
+// gold-gate.test: proves Wave-1 industry-gold checks run automatically across ANY client repo via siso-kit doctor & gold,
+// catch planted bugs (AGPL dep, auth-table migration wipe, bad SQL lock, unpinned CI workflow), pass on clean twins, and
+// fail closed (exit 2) when a required binary is absent or nothing is selected.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { loadRepoConfig } from '../gates/index.ts';
+import { goldNotConfigured, readGoldConfig, runGoldGate, runStaticGoldChecks } from './gold-gate.ts';
+import { doctor, main as kitMain } from './kit.ts';
+
+function mkClientRepo(files: Record<string, string>): string {
+  const dir = mkdtempSync(join(tmpdir(), 'siso-gold-client-'));
+  for (const [rel, body] of Object.entries(files)) {
+    const abs = join(dir, rel);
+    mkdirSync(join(abs, '..'), { recursive: true });
+    writeFileSync(abs, body);
+  }
+  execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: dir });
+  execFileSync('git', ['add', '.'], { cwd: dir });
+  return dir;
+}
+
+const CLEAN_MIG = "BEGIN;\nSET LOCAL lock_timeout = '3s';\nSET LOCAL statement_timeout = '60s';\nCREATE TABLE app.notes (id uuid PRIMARY KEY);\nCOMMIT;\n";
+const BAD_AUTH_MIG = "BEGIN;\nDELETE FROM auth.sessions;\nCOMMIT;\n";
+const CLEAN_WF = [
+  'name: ci', 'on:', '  push:', '    branches: [main]', 'permissions: {}',
+  'jobs:', '  test:', '    runs-on: ubuntu-24.04', '    permissions:', '      contents: read',
+  '    steps:', '      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683',
+  '        with:', '          persist-credentials: false', '      - run: echo ok', '',
+].join('\n');
+
+test('runStaticGoldChecks catches planted AGPL dep and auth-table migration wipe on a client repo', () => {
+  const dir = mkClientRepo({
+    'package.json': JSON.stringify({ name: 'demo-client', dependencies: { 'unleash-server': '5.0.0' } }),
+    'db/migrations/0001_wipe.sql': BAD_AUTH_MIG,
+  });
+  try {
+    const f = runStaticGoldChecks(dir, '2026-12-11');
+    assert.ok(f.some((x) => x.rule === 'gold/license-deny'), `expected license finding, got ${JSON.stringify(f)}`);
+    assert.ok(f.some((x) => x.rule.startsWith('gold/sql-guard/')), `expected sql guard finding, got ${JSON.stringify(f)}`);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('runStaticGoldChecks passes on a clean client repo with permissive deps and safe additive migration', () => {
+  const dir = mkClientRepo({
+    'package.json': JSON.stringify({ name: 'demo-clean', dependencies: { zod: '4.0.0' } }),
+    'db/migrations/0001_init.sql': CLEAN_MIG,
+  });
+  try {
+    assert.deepEqual(runStaticGoldChecks(dir, '2026-12-11'), []);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('runGoldGate runs real pgfence+squawk SQL gate and CI supply gate on a clean client repo and fails closed when binary missing', async () => {
+  const dir = mkClientRepo({
+    'package.json': JSON.stringify({ name: 'demo-clean', dependencies: { zod: '4.0.0' } }),
+    'db/migrations/0001_init.sql': CLEAN_MIG,
+    '.github/workflows/ci.yml': CLEAN_WF,
+    'gates.config.json': JSON.stringify({ gold: { sql: true, ci: true, csp: ["default-src 'self'; object-src 'none'; frame-ancestors 'none'"] } }),
+  });
+  try {
+    const ok = await runGoldGate(dir, { today: '2026-12-11' });
+    assert.equal(ok.exit, 0, `expected green gold gate: ${JSON.stringify(ok)}`);
+    assert.ok(ok.checked >= 3, `expected >=3 checked items, got ${ok.checked}`);
+
+    const missing = await runGoldGate(dir, { sql: true, env: { PATH: '/nonexistent' } });
+    assert.equal(missing.exit, 2, 'missing pgfence/squawk must fail closed with exit 2');
+    assert.ok(missing.problems.length > 0);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('runGoldGate explicit track flags scope execution without running unrequested configured tracks', async () => {
+  const dir = mkClientRepo({
+    'package.json': JSON.stringify({ name: 'demo-scoped', dependencies: { zod: '4.0.0' } }),
+    'db/migrations/0001_init.sql': CLEAN_MIG,
+    'gates.config.json': JSON.stringify({
+      gold: {
+        sql: true,
+        api: { headSpec: 'missing-openapi.json', v2Url: 'http://127.0.0.1:9', v3Url: 'http://127.0.0.1:9' },
+        ui: { url: 'http://127.0.0.1:9' },
+        formal: { specPath: 'missing.qnt', invariant: 'inv', maxSteps: 2 },
+      },
+    }),
+  });
+  try {
+    const onlyLicense = await runGoldGate(dir, { license: true, today: '2026-12-11' });
+    assert.equal(onlyLicense.exit, 0, `expected --license to ignore unrequested api/ui/formal: ${JSON.stringify(onlyLicense)}`);
+    const onlyStrangler = await runGoldGate(dir, { strangler: true, today: '2026-12-11' });
+    assert.equal(onlyStrangler.exit, 0, `expected --strangler alone to succeed: ${JSON.stringify(onlyStrangler)}`);
+    const onlySql = await runGoldGate(dir, { sql: true, today: '2026-12-11' });
+    assert.equal(onlySql.exit, 0, `expected --sql to ignore unrequested api/ui/formal: ${JSON.stringify(onlySql)}`);
+    const onlyApi = await runGoldGate(dir, { api: true, today: '2026-12-11' });
+    assert.equal(onlyApi.exit, 2, 'explicit --api must run configured api track and fail on missing spec');
+    const onlyUi = await runGoldGate(dir, { ui: true, env: { PATH: '/nonexistent' } });
+    assert.equal(onlyUi.exit, 2, 'explicit --ui must run configured ui track and fail closed');
+    const onlyFormal = await runGoldGate(dir, { formal: true });
+    assert.equal(onlyFormal.exit, 2, 'explicit --formal must run configured formal track and fail on missing spec');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('runGoldGate fails closed (exit 2) when nothing is configured or selected, and kit CLI gold verb returns 0 on clean repo', async () => {
+  const dir = mkClientRepo({
+    'package.json': JSON.stringify({ name: 'demo-empty' }),
+    'db/migrations/0001_init.sql': CLEAN_MIG,
+  });
+  try {
+    const empty = await runGoldGate(dir);
+    assert.equal(empty.exit, 2);
+    const code = await kitMain(['gold', dir, '--sql', '--license', '--json']);
+    assert.equal(code, 0);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('gold/not-configured: migrations or web code with no "gold" block warn (doctor too); a configured repo stays clean', async () => {
+  const bare = JSON.stringify({ exclude: ['node_modules/**'] });
+  const dir = mkClientRepo({ 'gates.config.json': bare, 'db/migrations/0001_init.sql': CLEAN_MIG, 'apps/api/server.ts': 'export {};\n' });
+  try {
+    const [w, ...rest] = goldNotConfigured(dir);
+    assert.equal(rest.length, 0);
+    assert.equal(w?.rule, 'gold/not-configured');
+    assert.equal(w?.severity, 'warn');
+    assert.equal(w?.file, 'gates.config.json');
+    assert.match(w?.message ?? '', /SQL migrations and web\/API code but no "gold" block/);
+    assert.match(w?.fix ?? '', /"gold": \{ sql, ci, api, ui \}/);
+    const found = await doctor(dir, { today: '2026-12-11' });
+    assert.ok(found.some((f) => f.rule === 'gold/not-configured'), `doctor must surface it: ${found.map((f) => f.rule).join(', ')}`);
+    writeFileSync(join(dir, 'kit.lock'), '{}\n');
+    assert.equal(goldNotConfigured(dir)[0]?.file, 'gates.local.json', 'a stamped repo is pointed at its own gates.local.json');
+    writeFileSync(join(dir, 'gates.local.json'), JSON.stringify({ gold: { sql: true, api: { headSpec: 'openapi.json' } } }));
+    assert.deepEqual(goldNotConfigured(dir), []);
+    assert.equal(readGoldConfig(dir).sql, true);
+    assert.deepEqual(loadRepoConfig(dir).gold, { sql: true, api: { headSpec: 'openapi.json' } }, 'the gates engine accepts a local gold block');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+  const clean = mkClientRepo({ 'gates.config.json': JSON.stringify({ gold: { sql: true } }), 'db/migrations/0001_init.sql': CLEAN_MIG });
+  const quiet = mkClientRepo({ 'gates.config.json': bare, 'README.md': '# docs only\n' });
+  const webOnly = mkClientRepo({ 'gates.config.json': bare, 'src/App.tsx': 'export const App = 1;\n' });
+  try {
+    assert.match(goldNotConfigured(webOnly)[0]?.fix ?? '', /"gold": \{ ci, api, ui \}/, 'web code alone is enough to warn');
+    assert.deepEqual(goldNotConfigured(clean), []);
+    assert.deepEqual(loadRepoConfig(clean).gold, { sql: true }, 'the gates engine accepts gates.config.json gold');
+    assert.deepEqual(goldNotConfigured(quiet), [], 'no migrations and no web code: nothing to fuzz');
+  } finally { for (const d of [clean, quiet, webOnly]) rmSync(d, { recursive: true, force: true }); }
+});

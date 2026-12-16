@@ -1,0 +1,34 @@
+{
+  "schema": "siso.feature-receipt/2",
+  "feature": "test-support.loopback-ports",
+  "verifier": "node --test test-support/support.test.ts",
+  "runs": [
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 8
+    },
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 8
+    }
+  ],
+  "inputs": {
+    "files": 2,
+    "sha256": "27ac51c4d218daba1e57d988274a6ee8285b66377356b899dca248174c794941"
+  },
+  "planted": {
+    "mutants": [
+      "M-V2123-PORTS-EPHEMERAL",
+      "M-V2123-PORTS-NO-CHECK",
+      "M-V2123-PORTS-NO-ADVANCE"
+    ],
+    "killed": [
+      "M-V2123-PORTS-EPHEMERAL",
+      "M-V2123-PORTS-NO-CHECK",
+      "M-V2123-PORTS-NO-ADVANCE"
+    ]
+  },
+  "ms": 2902
+}

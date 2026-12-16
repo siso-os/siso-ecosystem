@@ -1,0 +1,12 @@
+id: v3-optional-safety-cap
+valid:
+  - "interface PoolOptions { memoryMb: number; maxRssMb: number; label?: string }"
+  - "interface RenderOptions { timeoutMs?: number }"
+  - "type SandboxLimits = { readonly timeoutMs: number };"
+  - "interface SandboxSpec {\n  timeoutMs?: number // default 10_000, SIGKILL after\n}"
+invalid:
+  - "interface PoolOptions { memoryMb?: number }"
+  - "interface WorkerConfig { readonly maxRssMb?: number }"
+  - "type SandboxLimits = { timeoutMs?: number };"
+  - "interface RunnerOptions { maxConcurrency?: number; rateLimit?: number }"
+  - "interface SandboxSpec {\n  timeoutMs?: number // optional, no default\n}"

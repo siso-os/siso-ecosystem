@@ -1,0 +1,12 @@
+{
+  "id": "GQ-006",
+  "title": "The Information Organ",
+  "question": "Does every derived count (routes, features, deliveries) rederive from the tree and match what is reported, with 0 told apart from an error?",
+  "state": "measuring",
+  "review_due_at": "2027-01-08",
+  "verdict": "KEEP_IN_LAST_ARCH",
+  "falsifiers": [
+    "Rederive the count from source; falsified if it differs from the reported one.",
+    "A healthy system with 0 deliveries must exit 0 and a broken reader must exit 2, never both 0."
+  ]
+}

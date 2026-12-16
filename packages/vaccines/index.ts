@@ -1,0 +1,10 @@
+export { runVaccineSuite } from './vaccine.ts';
+export type { ScarVaccine, VaccineAuditRow, VaccineSuiteReport } from './vaccine.ts';
+export { loadRepoVaccines, runRepoVaccines, scanRepoVaccineState } from './repo-vaccines.ts';
+export type { RepoVaccineState } from './repo-vaccines.ts';
+export { businessVaccines, releasePassed } from './business.ts';
+export type { BusinessEvidence, ReleaseRun } from './business.ts';
+export { multistreamVaccines, runMultistreamGate } from './multistream-gate.ts';
+export type { MultistreamEvidence } from './multistream-gate.ts';
+export { DEFAULT_HEALTHY_HOST_STATE, HOST_SCAR_VACCINES } from './host-scars.ts';
+export type { HostScarState, WorkspaceCleanupSample } from './host-scars.ts';

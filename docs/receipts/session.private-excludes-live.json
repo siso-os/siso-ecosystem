@@ -1,0 +1,30 @@
+{
+  "schema": "siso.feature-receipt/2",
+  "feature": "session.private-excludes-live",
+  "verifier": "node --test packages/dst/core.test.ts",
+  "runs": [
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 5
+    },
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 5
+    }
+  ],
+  "inputs": {
+    "files": 40,
+    "sha256": "32c10b7fb0260ad375a7819f41f851bb98a6a90ff1284dedf012b82c7e9694c2"
+  },
+  "planted": {
+    "mutants": [
+      "M-D01"
+    ],
+    "killed": [
+      "M-D01"
+    ]
+  },
+  "ms": 5606
+}

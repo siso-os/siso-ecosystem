@@ -1,0 +1,8 @@
+name: verify
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    env:
+      TZ: UTC
+    steps:
+      - run: npm test

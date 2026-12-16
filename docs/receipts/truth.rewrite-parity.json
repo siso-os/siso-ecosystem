@@ -1,0 +1,30 @@
+{
+  "schema": "siso.feature-receipt/2",
+  "feature": "truth.rewrite-parity",
+  "verifier": "node --test packages/truth/test/rewrite-parity.test.ts",
+  "runs": [
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 4
+    },
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 4
+    }
+  ],
+  "inputs": {
+    "files": 109,
+    "sha256": "52b4c4118788af5ce4e4592668a4322e5a410cdc2c357d6c934ecea5f3879073"
+  },
+  "planted": {
+    "mutants": [
+      "M-V06"
+    ],
+    "killed": [
+      "M-V06"
+    ]
+  },
+  "ms": 4945
+}

@@ -1,0 +1,188 @@
+{
+  "contract": 1,
+  "kind": "industry",
+  "id": "retail-pos-ops",
+  "version": "1.0.0",
+  "name": "Retail POS Ops",
+  "industry": "retail",
+  "currency": "USD",
+  "capabilities": {
+    "retail-pos-ops.read": "See sales, products, stock batches and loyalty",
+    "retail-pos-ops.write": "Ring up sales, run age checks and earn loyalty",
+    "retail-pos-ops.stock": "Receive, shelve, quarantine and recall stock batches",
+    "retail-pos-ops.refund": "Void or refund a paid sale",
+    "retail-pos-ops.approve": "Approve refunds, age-check overrides and stock write-offs (four eyes)"
+  },
+  "roles": {
+    "RETAIL_POS_OPS_OWNER": {
+      "name": "Owner", "about": "Runs the store, its margin and its compliance",
+      "grants": ["retail-pos-ops.*", "people.read", "spend.read"]
+    },
+    "RETAIL_POS_OPS_CASHIER": {
+      "name": "Cashier", "about": "Works the till and the shelf",
+      "grants": ["retail-pos-ops.read", "retail-pos-ops.write", "retail-pos-ops.stock", "chat.write"]
+    },
+    "RETAIL_POS_OPS_CUSTOMER": {
+      "name": "Customer", "about": "Sees own receipts and loyalty balance",
+      "grants": ["retail-pos-ops.read"]
+    },
+    "RETAIL_POS_OPS_AGENT": {
+      "name": "Store agent", "about": "Event-driven helper; flags, never approves",
+      "grants": ["retail-pos-ops.read", "chat.write"]
+    }
+  },
+  "tiers": {
+    "RETAIL_POS_OPS_OWNER": "owner",
+    "RETAIL_POS_OPS_CASHIER": "cashier",
+    "RETAIL_POS_OPS_CUSTOMER": "customer",
+    "RETAIL_POS_OPS_AGENT": "cashier"
+  },
+  "objects": {
+    "sale": {
+      "name": "Sale",
+      "plural": "Sales",
+      "title": "receipt_no",
+      "subtitle": "total_minor",
+      "fields": {
+        "receipt_no": { "label": "Receipt", "type": "text" },
+        "items_summary": { "label": "Items", "type": "text" },
+        "subtotal_minor": { "label": "Subtotal", "type": "currency" },
+        "tax_minor": { "label": "Tax", "type": "currency" },
+        "total_minor": { "label": "Total", "type": "currency" },
+        "opened_at": { "label": "Opened", "type": "date" }
+      },
+      "stages": [
+        { "id": "open", "name": "Open", "tone": "info" },
+        { "id": "age_hold", "name": "Age check", "tone": "warn" },
+        { "id": "paid", "name": "Paid", "tone": "ok" },
+        { "id": "voided", "name": "Voided", "tone": "idle" },
+        { "id": "refunded", "name": "Refunded", "tone": "bad" }
+      ]
+    },
+    "product": {
+      "name": "Product",
+      "plural": "Products",
+      "title": "name",
+      "subtitle": "price_minor",
+      "fields": {
+        "name": { "label": "Product", "type": "text" },
+        "sku": { "label": "SKU", "type": "text" },
+        "category": { "label": "Category", "type": "text" },
+        "price_minor": { "label": "Price", "type": "currency" },
+        "tax_rate_bps": { "label": "Tax (bps)", "type": "number" },
+        "age_restricted": { "label": "Age restricted", "type": "boolean" }
+      },
+      "stages": [
+        { "id": "active", "name": "Active", "tone": "ok" },
+        { "id": "paused", "name": "Paused", "tone": "idle" },
+        { "id": "discontinued", "name": "Discontinued", "tone": "bad" }
+      ]
+    },
+    "batch": {
+      "name": "Stock batch",
+      "plural": "Stock batches",
+      "title": "batch_code",
+      "fields": {
+        "batch_code": { "label": "Batch", "type": "text" },
+        "quantity": { "label": "On hand", "type": "number" },
+        "unit_cost_minor": { "label": "Unit cost", "type": "currency" },
+        "expires_on": { "label": "Expires", "type": "date" }
+      },
+      "stages": [
+        { "id": "received", "name": "Received", "tone": "info" },
+        { "id": "on_shelf", "name": "On shelf", "tone": "ok" },
+        { "id": "quarantined", "name": "Quarantined", "tone": "warn" },
+        { "id": "recalled", "name": "Recalled", "tone": "bad" },
+        { "id": "depleted", "name": "Depleted", "tone": "idle" }
+      ]
+    },
+    "age_check": {
+      "name": "Age check",
+      "plural": "Age checks",
+      "title": "method",
+      "fields": {
+        "method": { "label": "Method", "type": "text" },
+        "min_age": { "label": "Minimum age", "type": "number" },
+        "dob_verified": { "label": "Verified", "type": "boolean" },
+        "checked_at": { "label": "Checked", "type": "date" }
+      },
+      "stages": [
+        { "id": "required", "name": "Required", "tone": "warn" },
+        { "id": "passed", "name": "Passed", "tone": "ok" },
+        { "id": "failed", "name": "Refused sale", "tone": "bad" },
+        { "id": "overridden", "name": "Overridden (approved)", "tone": "idle" }
+      ]
+    },
+    "customer": {
+      "name": "Customer",
+      "plural": "Customers",
+      "title": "display_name",
+      "fields": {
+        "display_name": { "label": "Name", "type": "text" },
+        "loyalty_minor": { "label": "Loyalty balance", "type": "currency" }
+      }
+    },
+    "loyalty_entry": {
+      "name": "Loyalty entry",
+      "plural": "Loyalty ledger",
+      "title": "kind",
+      "subtitle": "points_minor",
+      "fields": {
+        "kind": { "label": "Kind", "type": "text" },
+        "points_minor": { "label": "Points value", "type": "currency" },
+        "created_at": { "label": "When", "type": "date" }
+      },
+      "stages": [
+        { "id": "pending", "name": "Pending", "tone": "info" },
+        { "id": "posted", "name": "Posted", "tone": "ok" },
+        { "id": "reversed", "name": "Reversed", "tone": "bad" },
+        { "id": "expired", "name": "Expired", "tone": "idle" }
+      ]
+    }
+  },
+  "pages": [
+    { "id": "till", "name": "Till", "title": "Sales by stage", "view": "board", "object": "sale", "columns": ["receipt_no", "items_summary", "total_minor"] },
+    { "id": "stock", "name": "Stock", "title": "Batches by stage", "view": "board", "object": "batch", "capability": "retail-pos-ops.stock" },
+    { "id": "catalog", "name": "Catalog", "title": "Products", "view": "list", "object": "product", "columns": ["name", "sku", "price_minor", "age_restricted"] },
+    { "id": "age-checks", "name": "Age checks", "title": "Age and compliance checks", "view": "list", "object": "age_check" },
+    { "id": "loyalty", "name": "Loyalty", "title": "Loyalty ledger", "view": "list", "object": "loyalty_entry" },
+    { "id": "customers", "name": "Customers", "title": "Customers", "view": "list", "object": "customer", "capability": "retail-pos-ops.read" },
+    { "id": "team", "name": "Team", "title": "Roles and agents", "view": "team" }
+  ],
+  "agents": [
+    {
+      "id": "age-gate", "name": "Age gate", "about": "Prompts the cashier for an ID check when a sale holds an age-restricted item",
+      "role": "RETAIL_POS_OPS_AGENT", "capabilities": ["retail-pos-ops.read", "chat.write"], "on": "stage:sale.age_hold"
+    },
+    {
+      "id": "recall-sweeper", "name": "Recall sweeper", "about": "Tells the owner which shelves still hold a recalled batch",
+      "role": "RETAIL_POS_OPS_AGENT", "capabilities": ["retail-pos-ops.read", "chat.write"], "on": "stage:batch.recalled"
+    },
+    {
+      "id": "refund-nudge", "name": "Refund nudge", "about": "Asks the owner to approve a refund raised at the till",
+      "role": "RETAIL_POS_OPS_AGENT", "capabilities": ["retail-pos-ops.read", "chat.write"], "on": "stage:sale.refunded"
+    },
+    {
+      "id": "shelf-helper", "name": "Shelf helper", "about": "Answers staff questions about stock on hand and expiry",
+      "role": "RETAIL_POS_OPS_AGENT", "capabilities": ["retail-pos-ops.read"], "on": "ask"
+    }
+  ],
+  "economics": {
+    "baseline": { "cccDays": 45, "grossMarginBps": 2800 },
+    "target": { "cccDays": 30, "grossMarginBps": 3200 },
+    "wedge": "Batch-level first-expiry-first-out and live sell-through cut days of inventory; card and wallet tenders settle before supplier terms fall due.",
+    "scale": [
+      { "attribute": "staff-on-demand", "hook": "Weekend till cover from a shared pool of certified cashiers" },
+      { "attribute": "community-crowd", "hook": "Members vote which new lines earn a trial shelf slot" },
+      { "attribute": "algorithms", "hook": "Reorder points from batch sell-through and expiry, not gut feel" },
+      { "attribute": "leveraged-assets", "hook": "Consignment and vendor-managed shelves for slow categories" },
+      { "attribute": "engagement", "hook": "Loyalty minor units earned per receipt and redeemed at the till" }
+    ],
+    "ideas": [
+      { "attribute": "interfaces", "hook": "Typed sale, batch and loyalty API generated from the EDG graph" },
+      { "attribute": "dashboards", "hook": "Live days-of-inventory, shrink and margin per category" },
+      { "attribute": "experimentation", "hook": "Price and bundle tests on a fixed share of baskets" },
+      { "attribute": "autonomy", "hook": "Cashiers own the till; owner approves only refunds and overrides" }
+    ]
+  }
+}

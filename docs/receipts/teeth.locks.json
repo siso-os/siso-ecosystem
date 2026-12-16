@@ -1,0 +1,46 @@
+{
+  "schema": "siso.feature-receipt/2",
+  "feature": "teeth.locks",
+  "verifier": "node --test test/locks.test.ts",
+  "runs": [
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 7
+    },
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 7
+    }
+  ],
+  "inputs": {
+    "files": 28,
+    "sha256": "3f54cb6321b0b59bb315bb3c91c63c5d122c4980f9e5e9c977d7c589eabc16a2"
+  },
+  "planted": {
+    "mutants": [
+      "M-T10",
+      "M-W11",
+      "M-W12",
+      "M-W13",
+      "M-W30",
+      "M-V2122-LOCK-INDUCTION",
+      "M-V2122-LOCK-INDINIT-PIN",
+      "M-V2124-LOCK-PROMO-INDUCTION",
+      "M-V2124-LOCK-PROMO-INDINIT-PIN"
+    ],
+    "killed": [
+      "M-T10",
+      "M-W11",
+      "M-W12",
+      "M-W13",
+      "M-W30",
+      "M-V2122-LOCK-INDUCTION",
+      "M-V2122-LOCK-INDINIT-PIN",
+      "M-V2124-LOCK-PROMO-INDUCTION",
+      "M-V2124-LOCK-PROMO-INDINIT-PIN"
+    ]
+  },
+  "ms": 8889
+}

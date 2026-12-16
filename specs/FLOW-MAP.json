@@ -1,0 +1,89 @@
+{
+  "recordedAt": "2026-12-10T14:13:31.047726+00:00",
+  "steps": [
+    {
+      "stepId": "inner-loop",
+      "after": [],
+      "command": [
+        "node",
+        "--test",
+        "bin/siso-format-check.test.ts"
+      ],
+      "exitCode": 0,
+      "passed": true,
+      "testsPassed": 4
+    },
+    {
+      "stepId": "kit-stamp-sync",
+      "after": [
+        "inner-loop"
+      ],
+      "command": [
+        "node",
+        "--test",
+        "--test-name-pattern=kit stamps",
+        "specs/conformance/cli.test.ts"
+      ],
+      "exitCode": 0,
+      "passed": true,
+      "testsPassed": 1
+    },
+    {
+      "stepId": "crater-check",
+      "after": [
+        "kit-stamp-sync"
+      ],
+      "command": [
+        "node",
+        "--test",
+        "packages/kit/crater.test.ts"
+      ],
+      "exitCode": 0,
+      "passed": true,
+      "testsPassed": 1
+    },
+    {
+      "stepId": "compound-distill",
+      "after": [],
+      "command": [
+        "node",
+        "--test",
+        "packages/compound/compound.test.ts"
+      ],
+      "exitCode": 0,
+      "passed": true,
+      "testsPassed": 14
+    },
+    {
+      "stepId": "bench-matrix",
+      "after": [
+        "crater-check"
+      ],
+      "command": [
+        "node",
+        "--test",
+        "packages/bench/matrix.test.ts"
+      ],
+      "exitCode": 0,
+      "passed": true,
+      "testsPassed": 21
+    },
+    {
+      "stepId": "release-cert-flywheel",
+      "after": [
+        "inner-loop",
+        "crater-check"
+      ],
+      "command": [
+        "node",
+        "bin/siso-flywheel-fresh.ts",
+        "--repo",
+        "."
+      ],
+      "exitCode": 0,
+      "passed": true,
+      "releaseReceipt": "docs/flywheel/RUN-2.5.0.json",
+      "scope": "Release flywheel freshness check"
+    }
+  ]
+}

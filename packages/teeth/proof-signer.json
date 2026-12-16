@@ -1,0 +1,5 @@
+{
+  "schema": "siso.proof-signer/1",
+  "alg": "ed25519",
+  "publicKey": "MCowBQYDK2VwAyEASHvRA9meoSy4bHs6O11abJsy1tPTdql64tGIoRxQQlE="
+}

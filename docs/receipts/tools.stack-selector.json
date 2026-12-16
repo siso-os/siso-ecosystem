@@ -1,0 +1,30 @@
+{
+  "schema": "siso.feature-receipt/2",
+  "feature": "tools.stack-selector",
+  "verifier": "node --test bin/siso-stack.test.ts",
+  "runs": [
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 19
+    },
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 19
+    }
+  ],
+  "inputs": {
+    "files": 11,
+    "sha256": "7bdd5df5b0ab9ef3808ef522e4416ed323f88a466b146fa9b610a3d63467f453"
+  },
+  "planted": {
+    "mutants": [
+      "M-X05"
+    ],
+    "killed": [
+      "M-X05"
+    ]
+  },
+  "ms": 1652
+}

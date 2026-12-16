@@ -1,0 +1,438 @@
+{
+  "schema": "siso.infra-model-radar/1",
+  "checkedAt": "2026-12-10T02:37:44.783Z",
+  "sources": [
+    "https://openrouter.ai/api/v1/models",
+    "https://huggingface.co/api/models"
+  ],
+  "openRouterTotal": 475,
+  "freeModelsCount": 15,
+  "freeModels": [
+    {
+      "id": "meta/muse-ember-1.1:free",
+      "context": 1048576
+    },
+    {
+      "id": "~recursive/flint-latest:free",
+      "context": 262144
+    },
+    {
+      "id": "recursive/flint-v1.1:free",
+      "context": 262144
+    },
+    {
+      "id": "scaledown/toolcall:free",
+      "context": 1000000
+    },
+    {
+      "id": "liquid/lfm-3-1.7b:free",
+      "context": 262144
+    },
+    {
+      "id": "particle-ai/particle-1:free",
+      "context": 1048576
+    },
+    {
+      "id": "nvidia/nemotron-3.5-super-vl:free",
+      "context": 1000000
+    },
+    {
+      "id": "nvidia/nemotron-3.5-lightning:free",
+      "context": 1000000
+    },
+    {
+      "id": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "context": 1000000
+    },
+    {
+      "id": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+      "context": 256000
+    },
+    {
+      "id": "google/gemma-4-26b-a4b-it:free",
+      "context": 262144
+    },
+    {
+      "id": "google/gemma-4-31b-it:free",
+      "context": 262144
+    },
+    {
+      "id": "google/lyria-3-pro-preview",
+      "context": 1048576
+    },
+    {
+      "id": "google/lyria-3-clip-preview",
+      "context": 1048576
+    },
+    {
+      "id": "openrouter/free",
+      "context": 200000
+    }
+  ],
+  "qwenCatalog": [
+    {
+      "id": "qwen/qwen4-max",
+      "context": 1000000,
+      "inputPer1M": 1.425,
+      "outputPer1M": 4.275
+    },
+    {
+      "id": "qwen/qwen4-35b-a3b:tee",
+      "context": 1048576,
+      "inputPer1M": 0.039,
+      "outputPer1M": 0.29
+    },
+    {
+      "id": "qwen/qwen4-35b-a3b",
+      "context": 1048576,
+      "inputPer1M": 0.024,
+      "outputPer1M": 0.144
+    },
+    {
+      "id": "qwen/qwen3.8-omni-flash",
+      "context": 1000000,
+      "inputPer1M": 0.15,
+      "outputPer1M": 0.47
+    },
+    {
+      "id": "qwen/qwen3.8-max-prime",
+      "context": 1000000,
+      "inputPer1M": 4,
+      "outputPer1M": 12
+    },
+    {
+      "id": "qwen/qwen3.8-max-0902:batch",
+      "context": 262144,
+      "inputPer1M": 1.15,
+      "outputPer1M": 3.45
+    },
+    {
+      "id": "qwen/qwen3.8-max-0902",
+      "context": 1000000,
+      "inputPer1M": 2,
+      "outputPer1M": 6
+    },
+    {
+      "id": "qwen/qwen3.8-flash",
+      "context": 1000000,
+      "inputPer1M": 0.113,
+      "outputPer1M": 0.382
+    },
+    {
+      "id": "qwen/qwen3.8-27b:tee",
+      "context": 262144,
+      "inputPer1M": 0.034,
+      "outputPer1M": 1.44
+    },
+    {
+      "id": "qwen/qwen3.8-27b:batch",
+      "context": 262144,
+      "inputPer1M": 0.16,
+      "outputPer1M": 2
+    },
+    {
+      "id": "qwen/qwen3.8-27b",
+      "context": 1024000,
+      "inputPer1M": 0.06,
+      "outputPer1M": 1.96
+    },
+    {
+      "id": "qwen/qwen3.8-2.4t-a95b",
+      "context": 1000000,
+      "inputPer1M": 2,
+      "outputPer1M": 6
+    },
+    {
+      "id": "qwen/qwen3.7-plus:batch",
+      "context": 262144,
+      "inputPer1M": 0.23,
+      "outputPer1M": 0.92
+    },
+    {
+      "id": "qwen/qwen3.7-plus",
+      "context": 1000000,
+      "inputPer1M": 0.2208,
+      "outputPer1M": 0.8808
+    },
+    {
+      "id": "qwen/qwen3.7-max",
+      "context": 1000000,
+      "inputPer1M": 1.475,
+      "outputPer1M": 4.425
+    }
+  ],
+  "cheapestSub250Per1M": [
+    {
+      "id": "mistralai/mistral-nemo",
+      "context": 131072,
+      "inputPer1M": 0.029,
+      "outputPer1M": 0.03
+    },
+    {
+      "id": "mistralai/ministral-8b-2512:batch",
+      "context": 262144,
+      "inputPer1M": 0.075,
+      "outputPer1M": 0.075
+    },
+    {
+      "id": "mistralai/mistral-small-24b-instruct-2501",
+      "context": 32768,
+      "inputPer1M": 0.05,
+      "outputPer1M": 0.08
+    },
+    {
+      "id": "meta-llama/llama-3.1-8b-instruct",
+      "context": 131072,
+      "inputPer1M": 0.05,
+      "outputPer1M": 0.08
+    },
+    {
+      "id": "mistralai/ministral-3b-2512",
+      "context": 131072,
+      "inputPer1M": 0.1,
+      "outputPer1M": 0.1
+    },
+    {
+      "id": "google/gemma-3-4b-it",
+      "context": 131072,
+      "inputPer1M": 0.05,
+      "outputPer1M": 0.1
+    },
+    {
+      "id": "openai/gpt-oss-20b:batch",
+      "context": 131072,
+      "inputPer1M": 0.024,
+      "outputPer1M": 0.112
+    },
+    {
+      "id": "qwen/qwen3.5-9b",
+      "context": 262144,
+      "inputPer1M": 0.085,
+      "outputPer1M": 0.125
+    },
+    {
+      "id": "qwen/qwen3.7-flash",
+      "context": 1000000,
+      "inputPer1M": 0.03,
+      "outputPer1M": 0.13
+    },
+    {
+      "id": "openai/gpt-oss-20b",
+      "context": 131072,
+      "inputPer1M": 0.03,
+      "outputPer1M": 0.13
+    },
+    {
+      "id": "openai/gpt-oss-120b:batch",
+      "context": 131072,
+      "inputPer1M": 0.0296,
+      "outputPer1M": 0.136
+    },
+    {
+      "id": "qwen/qwen4-35b-a3b",
+      "context": 1048576,
+      "inputPer1M": 0.024,
+      "outputPer1M": 0.144
+    },
+    {
+      "id": "deepseek/deepseek-v4-flash-0731:batch",
+      "context": 1048576,
+      "inputPer1M": 0.048,
+      "outputPer1M": 0.144
+    },
+    {
+      "id": "deepseek/deepseek-v4.1-flash-1017:batch",
+      "context": 1048576,
+      "inputPer1M": 0.035,
+      "outputPer1M": 0.149
+    },
+    {
+      "id": "deepseek/deepseek-v4.1-flash:batch",
+      "context": 1048576,
+      "inputPer1M": 0.05,
+      "outputPer1M": 0.15
+    },
+    {
+      "id": "mistralai/ministral-8b-2512",
+      "context": 262144,
+      "inputPer1M": 0.15,
+      "outputPer1M": 0.15
+    },
+    {
+      "id": "google/gemma-3-12b-it",
+      "context": 131072,
+      "inputPer1M": 0.05,
+      "outputPer1M": 0.15
+    },
+    {
+      "id": "google/gemma-4-26b-a4b-it:tee",
+      "context": 262144,
+      "inputPer1M": 0.0498,
+      "outputPer1M": 0.159
+    },
+    {
+      "id": "google/gemma-3-27b-it",
+      "context": 131072,
+      "inputPer1M": 0.08,
+      "outputPer1M": 0.16
+    },
+    {
+      "id": "google/gemma-4-26b-a4b-it",
+      "context": 262144,
+      "inputPer1M": 0.0445,
+      "outputPer1M": 0.1633
+    },
+    {
+      "id": "deepseek/deepseek-v4-flash-0731",
+      "context": 1048576,
+      "inputPer1M": 0.06,
+      "outputPer1M": 0.18
+    },
+    {
+      "id": "deepseek/deepseek-v4-flash",
+      "context": 1048576,
+      "inputPer1M": 0.09,
+      "outputPer1M": 0.18
+    },
+    {
+      "id": "meta-llama/llama-guard-4-12b",
+      "context": 163840,
+      "inputPer1M": 0.18,
+      "outputPer1M": 0.18
+    },
+    {
+      "id": "~deepseek/deepseek-flash-latest",
+      "context": 1048576,
+      "inputPer1M": 0.02,
+      "outputPer1M": 0.2
+    },
+    {
+      "id": "mistralai/ministral-14b-2512",
+      "context": 262144,
+      "inputPer1M": 0.2,
+      "outputPer1M": 0.2
+    }
+  ],
+  "huggingFaceTopOpenWeights": [
+    {
+      "id": "Qwen/Qwen3.8-27B",
+      "likes": 21294,
+      "downloads": 4257099,
+      "modified": ""
+    },
+    {
+      "id": "deepseek-ai/DeepSeek-R1",
+      "likes": 13716,
+      "downloads": 2004915,
+      "modified": ""
+    },
+    {
+      "id": "Qwen/Qwen4-35B-A3B",
+      "likes": 7560,
+      "downloads": 185717,
+      "modified": ""
+    },
+    {
+      "id": "Qwen/Qwen3.8-Flash-Next",
+      "likes": 7244,
+      "downloads": 600706,
+      "modified": ""
+    },
+    {
+      "id": "unsloth/Qwen3.8-27B-GGUF",
+      "likes": 6194,
+      "downloads": 9115874,
+      "modified": ""
+    },
+    {
+      "id": "abenzerps/Qwen-Image-2.1-Turbo-Quantized",
+      "likes": 5671,
+      "downloads": 346868,
+      "modified": ""
+    },
+    {
+      "id": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "likes": 5650,
+      "downloads": 523386,
+      "modified": ""
+    },
+    {
+      "id": "deepseek-ai/DeepSeek-V4-Pro",
+      "likes": 5641,
+      "downloads": 202202,
+      "modified": ""
+    },
+    {
+      "id": "deepseek-ai/DeepSeek-V4.1-Flash",
+      "likes": 4967,
+      "downloads": 517720,
+      "modified": ""
+    },
+    {
+      "id": "google/gemma-4-31B-it",
+      "likes": 4452,
+      "downloads": 5215186,
+      "modified": ""
+    },
+    {
+      "id": "HauhauCS/Qwen3.6-35B-A3B-Uncensored-HauhauCS-Aggressive",
+      "likes": 4211,
+      "downloads": 1386646,
+      "modified": ""
+    },
+    {
+      "id": "deepseek-ai/DeepSeek-V3",
+      "likes": 4087,
+      "downloads": 969370,
+      "modified": ""
+    },
+    {
+      "id": "deepseek-ai/DeepSeek-V4-Flash-0731",
+      "likes": 3988,
+      "downloads": 840438,
+      "modified": ""
+    },
+    {
+      "id": "Qwen/Qwen-Image-2.1",
+      "likes": 3761,
+      "downloads": 308241,
+      "modified": ""
+    },
+    {
+      "id": "DavidAU/Qwen3.8-27B-TURBO-Fable-Cold-Fusion-735-882-Heretic-Uncensored-NEO-CODER-MAX-MTP-GGUF",
+      "likes": 3732,
+      "downloads": 1953476,
+      "modified": ""
+    },
+    {
+      "id": "deepseek-ai/Janus-Pro-7B",
+      "likes": 3625,
+      "downloads": 8235,
+      "modified": ""
+    },
+    {
+      "id": "google/gemma-7b",
+      "likes": 3417,
+      "downloads": 39814,
+      "modified": ""
+    },
+    {
+      "id": "deepseek-ai/DeepSeek-OCR",
+      "likes": 3350,
+      "downloads": 1979242,
+      "modified": ""
+    },
+    {
+      "id": "Qwen/Qwen3.6-35B-A3B",
+      "likes": 3232,
+      "downloads": 3118401,
+      "modified": ""
+    },
+    {
+      "id": "unsloth/Qwen4-35B-A3B-GGUF",
+      "likes": 3034,
+      "downloads": 19657794,
+      "modified": ""
+    }
+  ]
+}

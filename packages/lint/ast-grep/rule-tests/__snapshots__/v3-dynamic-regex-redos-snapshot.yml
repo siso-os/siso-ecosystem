@@ -1,0 +1,38 @@
+id: v3-dynamic-regex-redos
+snapshots:
+  "const re = RegExp(`^${prefix}.*`);":
+    labels:
+    - source: RegExp(`^${prefix}.*`)
+      style: primary
+      start: 11
+      end: 33
+  const re = new RegExp('^' + userInput);:
+    labels:
+    - source: new RegExp('^' + userInput)
+      style: primary
+      start: 11
+      end: 38
+  "const re = new RegExp([head, '$'].join(''));":
+    labels:
+    - source: new RegExp([head, '$'].join(''))
+      style: primary
+      start: 11
+      end: 43
+  "const re = new RegExp(`^${prefix}${escapeRe(rest)}$`);":
+    labels:
+    - source: new RegExp(`^${prefix}${escapeRe(rest)}$`)
+      style: primary
+      start: 11
+      end: 53
+  "const re = new RegExp(req.query.pattern, 'i');":
+    labels:
+    - source: new RegExp(req.query.pattern, 'i')
+      style: primary
+      start: 11
+      end: 45
+  const re = new RegExp(userQuery);:
+    labels:
+    - source: new RegExp(userQuery)
+      style: primary
+      start: 11
+      end: 32

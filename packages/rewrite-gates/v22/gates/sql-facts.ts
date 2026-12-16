@@ -1,0 +1,136 @@
+// SQL fact extraction shared by schema-key-align-gate: declared tables, JSONB keys written per column, table
+// references and JSONB key reads. Regex-based and order-aware (renames/drops apply in migration order).
+
+export function stripSqlComments(sql: string): string {
+  return sql.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/--[^\n]*/g, ' ');
+}
+
+/** `"public"."Users"` -> `users`; returns undefined for catalog/system names. */
+function normName(raw: string): string | undefined {
+  const parts = raw.replaceAll('"', '').toLowerCase().split('.');
+  const schema = parts.length > 1 ? parts[0] : undefined;
+  if (schema === 'pg_catalog' || schema === 'information_schema') return undefined;
+  const name = parts[parts.length - 1] ?? '';
+  if (name === '' || name.startsWith('pg_') || name.startsWith('$')) return undefined;
+  return name;
+}
+
+export interface TableEvent {
+  readonly kind: 'create' | 'drop' | 'rename';
+  readonly name: string;
+  readonly to: string;
+}
+
+const QNAME = String.raw`((?:"[^"]+"|[\w$]+)(?:\.(?:"[^"]+"|[\w$]+))?)`;
+const CREATE = new RegExp(
+  String.raw`\bcreate\s+(?:or\s+replace\s+)?(?:(?:unlogged|temp|temporary|materialized)\s+)?(?:table|view)\s+(?:if\s+not\s+exists\s+)?` + QNAME, 'gi');
+const RENAME = new RegExp(String.raw`\balter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?` + QNAME + String.raw`\s+rename\s+to\s+` + QNAME, 'gi');
+const DROP = /\bdrop\s+(?:table|view|materialized\s+view)\s+(?:if\s+exists\s+)?((?:"[^"]+"|[\w$]+)(?:\.(?:"[^"]+"|[\w$]+))?)/gi;
+
+/** Table lifecycle events in text order. */
+export function tableEvents(sql: string): TableEvent[] {
+  const events: { readonly at: number; readonly ev: TableEvent }[] = [];
+  for (const m of sql.matchAll(CREATE)) {
+    const name = normName(m[1] ?? '');
+    if (name !== undefined) events.push({ at: m.index, ev: { kind: 'create', name, to: name } });
+  }
+  for (const m of sql.matchAll(RENAME)) {
+    const name = normName(m[1] ?? '');
+    const to = normName(m[2] ?? '');
+    if (name !== undefined && to !== undefined) events.push({ at: m.index, ev: { kind: 'rename', name, to } });
+  }
+  for (const m of sql.matchAll(DROP)) {
+    const name = normName(m[1] ?? '');
+    if (name !== undefined) events.push({ at: m.index, ev: { kind: 'drop', name, to: name } });
+  }
+  return events.toSorted((a, b) => a.at - b.at).map((e) => e.ev);
+}
+
+function balanced(text: string, open: number): string {
+  let depth = 0;
+  for (let i = open; i < text.length; i += 1) {
+    if (text[i] === '(') depth += 1;
+    else if (text[i] === ')') {
+      depth -= 1;
+      if (depth === 0) return text.slice(open + 1, i);
+    }
+  }
+  return text.slice(open + 1);
+}
+
+function addKey(into: Map<string, Set<string>>, column: string, key: string): void {
+  const set = into.get(column) ?? new Set<string>();
+  set.add(key);
+  into.set(column, set);
+}
+
+const SET_PATH = /\bjsonb_set\s*\(\s*([\w."]+)\s*,\s*'\{([^}]*)\}'/gi;
+const BUILD = /([\w"]+)\s*(?:=|\|\||\bdefault)\s*(?:[\w."]+\s*\|\|\s*)?jsonb_build_object\s*\(/gi;
+const LITERAL = /([\w"]+)\s+(?:jsonb\s+)?(?:not\s+null\s+)?default\s+'(\{[^']*\})'/gi;
+
+/** JSONB keys written per column (jsonb_set paths, jsonb_build_object, JSON defaults). Keys are first-level. */
+export function jsonWrites(sql: string, into: Map<string, Set<string>>): void {
+  for (const m of sql.matchAll(SET_PATH)) {
+    const col = normName(m[1] ?? '');
+    const first = (m[2] ?? '').split(',')[0]?.trim().replaceAll('"', '');
+    if (col !== undefined && first !== undefined && first !== '') addKey(into, col, first);
+  }
+  for (const m of sql.matchAll(BUILD)) {
+    const col = normName(m[1] ?? '');
+    if (col === undefined) continue;
+    const args = balanced(sql, m.index + m[0].length - 1);
+    for (const k of args.matchAll(/'([\w-]+)'\s*,/g)) addKey(into, col, k[1] ?? '');
+  }
+  for (const m of sql.matchAll(LITERAL)) {
+    const col = normName(m[1] ?? '');
+    if (col === undefined) continue;
+    for (const k of (m[2] ?? '').matchAll(/"([\w-]+)"\s*:/g)) addKey(into, col, k[1] ?? '');
+  }
+}
+
+const SKIP_WORDS = new Set(['set', 'select', 'lateral', 'only', 'values', 'skip', 'nowait', 'of', 'x', 'unnest']);
+
+/** Table names a DML/query string reads or writes, minus CTE names, functions and subqueries. */
+export function tableRefs(sql: string): string[] {
+  const clean = sql
+    .replace(/'(?:[^']|'')*'/g, "''")
+    .replace(/\bis\s+(?:not\s+)?distinct\s+from\b/gi, ' = ')
+    .replace(/\b(?:extract|substring|trim|overlay|position)\s*\([^()]*\)/gi, ' 0 ')
+    .replace(/\bfor\s+(?:no\s+key\s+)?(?:update|share)\b/gi, ' ')
+    .replace(/\bdo\s+update\b/gi, ' ');
+  const ctes = new Set<string>();
+  for (const m of clean.matchAll(/(?:\bwith(?:\s+recursive)?|,)\s+([\w"]+)\s*(?:\([^)]*\)\s*)?as\s*(?:not\s+)?(?:materialized\s*)?\(/gi)) {
+    const n = normName(m[1] ?? '');
+    if (n !== undefined) ctes.add(n);
+  }
+  const out: string[] = [];
+  for (const m of clean.matchAll(/\b(?:from|join|into|update)\s+(?:only\s+)?((?:"[^"]+"|[\w$]+)(?:\.(?:"[^"]+"|[\w$]+))?)(\s*\()?/gi)) {
+    if (m[2] !== undefined) continue;
+    const n = normName(m[1] ?? '');
+    if (n === undefined || ctes.has(n) || SKIP_WORDS.has(n) || /^\d/.test(n)) continue;
+    out.push(n);
+  }
+  return out;
+}
+
+export interface JsonRead {
+  readonly column: string;
+  readonly key: string;
+}
+
+export function jsonReads(sql: string): JsonRead[] {
+  const out: JsonRead[] = [];
+  for (const m of sql.matchAll(/([\w."]+)\s*->>?\s*'([\w-]+)'/g)) {
+    const col = normName(m[1] ?? '');
+    if (col !== undefined) out.push({ column: col, key: m[2] ?? '' });
+  }
+  return out;
+}
+
+const STATEMENT = new RegExp(String.raw`(?:^|;)\s*(?:with\s+(?:recursive\s+)?[\w"]+\s+as\b|select\b[\s\S]*\bfrom\b|insert\s+into\b|`
+  + String.raw`update\s+(?:only\s+)?[\w."$]+\s+(?:as\s+)?(?:\w+\s+)?set\b|delete\s+from\b|merge\s+into\b)`, 'i');
+
+/** A DML/query statement (not prose that happens to start with "Delete" or "Update"), or a JSONB read. */
+export function looksLikeSql(text: string): boolean {
+  return STATEMENT.test(text) || /\w\s*->>?\s*'/.test(text);
+}

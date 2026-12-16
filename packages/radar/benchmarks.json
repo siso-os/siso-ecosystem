@@ -1,0 +1,1057 @@
+{
+  "schema": "siso.radar.benchmarks.v2",
+  "note": "receipts = curated, graded evidence a candidate cites (round-1 imports carry provenance round-1-import). runs = what siso-radar-bench itself measured, written by the CLI. Nothing here is a fabricated measurement.",
+  "receipts": {
+    "capacity-dispatch-20261212": {
+      "id": "capacity-dispatch-20261212",
+      "candidate": "disk-os-capacity",
+      "claim": "The opt-in preflight held all five impossible requests and allowed all five small requests on the same worker.",
+      "grade": "MEASURED",
+      "provenance": "local-preflight-integration-2026-12-12",
+      "source": "packages/fleet/dispatch-preflight.ts checkDispatchPreflight, local target with siso-disk 2.7.0 on PATH",
+      "machine": "Linux arm64, Node 22.23.5, 6 GiB cgroup v2",
+      "n": 10,
+      "verdict": "CANDIDATE",
+      "multiplier": null,
+      "metrics": {
+        "baselineImpossibleRequestAccepted": 1,
+        "smallJobDiskGiB": 0.01,
+        "smallJobRamGiB": 0.01,
+        "smallApprovedOfFive": 5,
+        "smallMedianMs": 89,
+        "largeWorkers": 3,
+        "largeWorkerDiskGiB": 4000,
+        "largeWorkerRamGiB": 4096,
+        "largeHeldOfFive": 5,
+        "largeMedianMs": 89
+      },
+      "caveats": [
+        "The original path-only check admitted the impossible request. No jobs were launched.",
+        "These synthetic boundary cases do not measure prevented outages, production throughput or a 90-day return.",
+        "Record worker peak costs locally. Recheck between batches because other dispatchers can consume headroom."
+      ]
+    },
+    "pg16-rollback-per-test": {
+      "id": "pg16-rollback-per-test",
+      "candidate": "pg16-rollback-per-test",
+      "claim": "Per-test isolation on real Postgres 16 with BEGIN/SAVEPOINT/ROLLBACK costs 0.172 ms (btrfs) / 0.307 ms (tmpfs) per test, against 693 ms to re-migrate 100 tables per test and 146 ms for a TEMPLATE database per test.",
+      "grade": "MEASURED",
+      "provenance": "round-1-import",
+      "source": "siso-arch-research/04-artifacts/PG-FLOOR-RECEIPT.json (pg-floor.sh)",
+      "machine": "M1 laptop, Asahi Arch Linux aarch64, 8 cores, 15 GiB RAM, PostgreSQL 16.16, btrfs /home and tmpfs, load average 4-8 from other agents",
+      "n": 1,
+      "verdict": "ADOPT",
+      "multiplier": {
+        "x": 4029,
+        "metric": "per-test database isolation wall time, rollback vs re-migrate 100 tables",
+        "machine": "M1 Asahi, PG16.16, btrfs, n=1"
+      },
+      "metrics": {
+        "candidateMs": 0.172,
+        "candidateTmpfsMs": 0.307,
+        "baselineRemigrateMs": 693,
+        "baselineTemplateMs": 146,
+        "vsRemigrateX": 4029,
+        "vsTemplateX": 849
+      },
+      "caveats": [
+        "n=1 on a shared laptop: treat the ratios as order of magnitude",
+        "production CI is x86_64 t2d: re-run pg-floor.sh there before quoting as a CI number",
+        "a test whose subject is commit or crash durability needs fsync on and cannot use this"
+      ]
+    },
+    "pg16-tmpfs-nosync": {
+      "id": "pg16-tmpfs-nosync",
+      "candidate": "pg16-tmpfs-nosync",
+      "claim": "Throwaway PG16 on tmpfs writes 18.6x faster than btrfs with synchronous commit (27,668 vs 1,486 single-row inserts per second); synchronous_commit=off alone gives 12.3x on btrfs with no RAM cost; migrating 100 tables drops 693 to 154 ms.",
+      "grade": "MEASURED",
+      "provenance": "round-1-import",
+      "source": "siso-arch-research/04-artifacts/PG-FLOOR-RECEIPT.json (pg-floor.sh)",
+      "machine": "M1 laptop, Asahi Arch Linux aarch64, 8 cores, 15 GiB RAM, PostgreSQL 16.16, btrfs /home and tmpfs, load average 4-8 from other agents",
+      "n": 1,
+      "verdict": "ADOPT",
+      "multiplier": {
+        "x": 18.6,
+        "metric": "single-row insert transactions per second, tmpfs vs btrfs with synchronous commit on",
+        "machine": "M1 Asahi, PG16.16, n=1"
+      },
+      "metrics": {
+        "candidateTps": 27668,
+        "baselineTps": 1486,
+        "syncOffBtrfsTps": 18217,
+        "syncOffVsSyncOnX": 12.3,
+        "migrate100TablesBtrfsMs": 693,
+        "migrate100TablesTmpfsMs": 154,
+        "migrateX": 4.5
+      },
+      "caveats": [
+        "n=1 on a shared laptop",
+        "synchronous_commit=off first (one line, no RAM); tmpfs only where RAM allows",
+        "never for a test whose subject is durability"
+      ]
+    },
+    "pg16-template-db": {
+      "id": "pg16-template-db",
+      "candidate": "pg16-template-db",
+      "claim": "CREATE DATABASE ... TEMPLATE with STRATEGY wal_log gives a fresh isolated PG16 database per worker in 146 ms on btrfs (77 ms on tmpfs) with no server restart; STRATEGY file_copy costs 1,363 ms on btrfs and must not be used on a disk-backed CI database.",
+      "grade": "MEASURED",
+      "provenance": "round-1-import",
+      "source": "siso-arch-research/04-artifacts/PG-FLOOR-RECEIPT.json (pg-floor.sh)",
+      "machine": "M1 laptop, Asahi Arch Linux aarch64, 8 cores, 15 GiB RAM, PostgreSQL 16.16, btrfs /home and tmpfs, load average 4-8 from other agents",
+      "n": 1,
+      "verdict": "ADOPT",
+      "multiplier": {
+        "x": 1.45,
+        "metric": "time to a ready isolated database, TEMPLATE wal_log vs cloning PGDATA plus a postmaster start (211 ms)",
+        "machine": "M1 Asahi, PG16.16, btrfs, n=1"
+      },
+      "metrics": {
+        "candidateMs": 146,
+        "candidateTmpfsMs": 77,
+        "fileCopyBtrfsMs": 1363,
+        "fileCopyTmpfsMs": 91,
+        "pgdataCloneMedianMs": 104,
+        "pgdataClonePlusStartMs": 211
+      },
+      "caveats": [
+        "n=1 on a shared laptop",
+        "the PGDATA clone median was 104 ms (range 93-258), about 20x the retired reflink claim: that path is not used"
+      ]
+    },
+    "bwrap-sandbox": {
+      "id": "bwrap-sandbox",
+      "candidate": "bwrap-sandbox",
+      "claim": "bwrap --unshare-all starts an isolated process in a 4.95 ms median and an isolated Node.js process in a 20.78 ms median (min 15.65, max 35.78) on a bare Linux host with no container daemon.",
+      "grade": "MEASURED",
+      "provenance": "round-1-import",
+      "source": "siso-arch-benchmarks/06-crossfamily-game-changers.json (top_10 rank 3)",
+      "machine": "Asahi Arch Linux aarch64, kernel 7.2.11-14-1-ARCH, bubblewrap installed locally",
+      "n": 15,
+      "verdict": "ADOPT",
+      "multiplier": null,
+      "metrics": {
+        "bwrapTrueMedianMs": 4.95,
+        "bwrapTrueMinMs": 3.25,
+        "bwrapTrueColdMaxMs": 58.97,
+        "bwrapNodeMedianMs": 20.78,
+        "bwrapNodeMinMs": 15.65,
+        "bwrapNodeMaxMs": 35.78,
+        "runs": 15
+      },
+      "caveats": [
+        "15-run medians, read-only, no workload inside the sandbox",
+        "no baseline arm was run, so no multiplier is claimed",
+        "the first run was cold at 58.97 ms"
+      ]
+    },
+    "grants-closure-plain-js": {
+      "id": "grants-closure-plain-js",
+      "candidate": "grants-closure-plain-js",
+      "claim": "A plain-code set-containment closure over a synthetic 14 role x 106 capability matrix answers the privilege-escalation question in 0.45 ms (0.014 ms on the planted escalation, 23 violations) where Z3 5.5.0 took 160-217 ms plus 34-94 ms import for the same finding.",
+      "grade": "MEASURED",
+      "provenance": "round-1-import",
+      "source": "siso-arch-benchmarks/03-testing-ui-formal.json (z3 section)",
+      "machine": "Asahi Arch Linux aarch64, 8 cores, node 22.23.5, z3-solver 5.5.0, medians of 15 runs",
+      "n": 15,
+      "verdict": "ADOPT",
+      "multiplier": {
+        "x": 355.6,
+        "metric": "wall time to decide the grants invariant on the synthetic matrix, Z3 160 ms (low end) over plain JS 0.45 ms",
+        "machine": "Asahi aarch64, synthetic 14x106 matrix, naive Z3 encoding"
+      },
+      "metrics": {
+        "candidateMs": 0.45,
+        "candidatePlantedMs": 0.014,
+        "baselineLowMs": 160,
+        "baselineHighMs": 217,
+        "baselineImportLowMs": 34,
+        "baselineImportHighMs": 94,
+        "vsLowX": 355.6,
+        "vsHighX": 482.2
+      },
+      "caveats": [
+        "the matrix is synthetic, not the real grants (those are rows in Postgres)",
+        "the Z3 encoding unrolls the closure; a smarter encoding could be faster",
+        "the multiplier is DERIVED from two MEASURED medians"
+      ]
+    },
+    "pixelmatch-compare": {
+      "id": "pixelmatch-compare",
+      "candidate": "pixelmatch-compare",
+      "claim": "pixelmatch compares two 1920x1080 images in 8.8 ms and two 1280x12000 images in 40.5 ms in-process (about 4 ns per pixel); PNG decode of both images (155 ms and 912 ms) dominates the cost, not the compare.",
+      "grade": "MEASURED",
+      "provenance": "round-1-import",
+      "source": "siso-arch-benchmarks/03-testing-ui-formal.json (odiff section)",
+      "machine": "Asahi Arch Linux aarch64, 8 cores, node 22.23.5, pixelmatch 6 + pngjs, synthetic flat-block UI images, medians of 15 runs",
+      "n": 15,
+      "verdict": "ADOPT",
+      "multiplier": null,
+      "metrics": {
+        "compareHdMs": 8.8,
+        "compareTallMs": 40.5,
+        "decodeHdMs": 155,
+        "decodeTallMs": 912
+      },
+      "caveats": [
+        "synthetic images, not Acme screens",
+        "structure locks hard, pixels advisory: this is the advisory tier"
+      ]
+    },
+    "odiff-vs-pixelmatch": {
+      "id": "odiff-vs-pixelmatch",
+      "candidate": "odiff",
+      "claim": "odiff CLI end to end (spawn, decode, diff) is 111 ms at 1920x1080 and 204 ms at 1280x12000, which is 1.5x and 4.7x faster than pixelmatch plus pngjs; both flag the same changed pixels, so speed adds no bugs caught.",
+      "grade": "MEASURED",
+      "provenance": "round-1-import",
+      "source": "siso-arch-benchmarks/03-testing-ui-formal.json (odiff section)",
+      "machine": "Asahi Arch Linux aarch64, 8 cores, node 22.23.5, odiff-bin, medians of 15 runs",
+      "n": 15,
+      "verdict": "KEEP-IN-RADAR",
+      "multiplier": {
+        "x": 1.5,
+        "metric": "end-to-end image diff wall time at 1920x1080, odiff vs pixelmatch plus pngjs",
+        "machine": "Asahi aarch64, synthetic images"
+      },
+      "metrics": {
+        "odiffHdMs": 111,
+        "odiffTallMs": 204,
+        "pixelmatchPlusDecodeHdMs": 163.8,
+        "pixelmatchPlusDecodeTallMs": 952.5,
+        "hdX": 1.5,
+        "tallX": 4.7,
+        "bareSpawnMs": 44
+      },
+      "caveats": [
+        "1.48x at HD is below the 1.5x promotion bar; 4.7x only on a 12,000 px page",
+        "most of the gap is PNG decoding; a faster JS decoder was not tried"
+      ]
+    },
+    "bench1-tsgo-typecheck": {
+      "id": "bench1-tsgo-typecheck",
+      "candidate": "tsgo-typecheck",
+      "claim": "Cold full typecheck with tsgo (TypeScript 7 native) takes 42 ms on the 19-file last-architecture program against 673.3 ms for tsc 6.0.3, and 2,823.9 ms against 27,071.5 ms on Acme's 1,443-file program.",
+      "grade": "MEASURED",
+      "provenance": "bench-1-import",
+      "source": "siso-arch-benchmarks/01-compilers-builds.json (scripts/bench-compilers.mjs), generated 2026-12-09",
+      "machine": "M1 laptop, Asahi Arch Linux aarch64, 8 cores, 15 GiB RAM, Node v22.23.5; load average 6-31 from other agents during the runs",
+      "n": 5,
+      "verdict": "ADOPT",
+      "multiplier": {
+        "x": 16,
+        "metric": "cold full typecheck wall time, tsgo vs tsc, last-architecture tsconfig (19 files)",
+        "machine": "M1 Asahi, Node 22.23.5, n=5 medians"
+      },
+      "metrics": {
+        "tsgoMs": 42,
+        "tscMs": 673.3,
+        "acmeTsgoMs": 2823.9,
+        "acmeTscMs": 27071.5,
+        "acmeX": 9.6,
+        "fixture300TsgoMs": 111.6,
+        "fixture300TscMs": 2386.6
+      },
+      "caveats": [
+        "tsc stays the fallback authority: the typecheck script runs tsgo and tsc",
+        "tsgo --watch failed to measure on this kernel (fanotify); use cold runs, not watch"
+      ]
+    },
+    "bench1-oxlint-acme": {
+      "id": "bench1-oxlint-acme",
+      "candidate": "oxlint",
+      "claim": "oxlint 1.97.0 lints Acme's 5,851 files in 193 ms and last-architecture's 124 files in 46.3 ms; linting one file (124.6 ms) is no faster than 300 files (62.6 ms).",
+      "grade": "MEASURED",
+      "provenance": "bench-1-import",
+      "source": "siso-arch-benchmarks/01-compilers-builds.json (scripts/bench-compilers.mjs), generated 2026-12-09",
+      "machine": "M1 laptop, Asahi Arch Linux aarch64, 8 cores, 15 GiB RAM, Node v22.23.5; load average 6-31 from other agents during the runs",
+      "n": 5,
+      "verdict": "ADOPT",
+      "multiplier": null,
+      "metrics": {
+        "acmeMs": 193,
+        "acmeFiles": 5851,
+        "lastArchMs": 46.3,
+        "oneFileMs": 124.6,
+        "fixture300Ms": 62.6
+      },
+      "caveats": [
+        "the 10x was the move from ESLint, already banked",
+        "lint only affected files is not a speedup: a node-wrapper spawn dominates"
+      ]
+    },
+    "bench1-test-isolation-none": {
+      "id": "bench1-test-isolation-none",
+      "candidate": "node-test-isolation-none",
+      "claim": "node --test --experimental-test-isolation=none runs 48 test files (192 tests) in 387.7 ms in one process against 1,779.6 ms with a process per file.",
+      "grade": "MEASURED",
+      "provenance": "bench-1-import",
+      "source": "siso-arch-benchmarks/01-compilers-builds.json (scripts/bench-compilers.mjs), generated 2026-12-09",
+      "machine": "M1 laptop, Asahi Arch Linux aarch64, 8 cores, 15 GiB RAM, Node v22.23.5; load average 6-31 from other agents during the runs",
+      "n": 5,
+      "verdict": "CANDIDATE",
+      "multiplier": {
+        "x": 4.6,
+        "metric": "wall time of 48 node:test files, one process vs a process per file",
+        "machine": "M1 Asahi, Node 22.23.5, fixture-300, n=5 medians"
+      },
+      "metrics": {
+        "isolationNoneMs": 387.7,
+        "processPerFileMs": 1779.6,
+        "files": 48,
+        "tests": 192
+      },
+      "caveats": [
+        "files share module state in one process: opt in per pure tier only",
+        "this repo keeps process isolation for npm test (tests spawn CLIs and set process.exitCode)"
+      ]
+    },
+    "bench1-gate-cache-hash-skip": {
+      "id": "bench1-gate-cache-hash-skip",
+      "candidate": "gate-cache-hash-skip",
+      "claim": "A fresh process that hashes 300 files and skips every gate when nothing changed answers in 35.5 ms, against a 30.2 s serial full gate (last-architecture siso-arch-check) and 1,043 ms for the full gate run in parallel without a cache.",
+      "grade": "MEASURED",
+      "provenance": "bench-1-import",
+      "source": "siso-arch-benchmarks/01-compilers-builds.json (scripts/bench-compilers.mjs), generated 2026-12-09",
+      "machine": "M1 laptop, Asahi Arch Linux aarch64, 8 cores, 15 GiB RAM, Node v22.23.5; load average 6-31 from other agents during the runs",
+      "n": 5,
+      "verdict": "ADOPT",
+      "multiplier": {
+        "x": 850,
+        "metric": "no-change gate answer wall time, hash-skip vs serial full gate",
+        "machine": "M1 Asahi, Node 22.23.5, fixture-300, n=5 medians"
+      },
+      "metrics": {
+        "hashSkipMs": 35.5,
+        "serialGateMs": 30222,
+        "parallelNoCacheMs": 1043.3,
+        "affected1FileParallelMs": 539.2
+      },
+      "caveats": [
+        "the skip is only as sound as its key: bin/siso-check.ts keys on every non-ignored file, the command and the Node version",
+        "a red step is never cached"
+      ]
+    },
+    "frontier1-traced-cache": {
+      "id": "frontier1-traced-cache",
+      "candidate": "traced-input-cache",
+      "claim": "A command run under bwrap + ftrace and stored by the hash of what it read is served again in 0.76 ms (median) against 11.3 ms to run it (median, after the one-time 266 ms ftrace compile); a mutated input invalidates it.",
+      "grade": "MEASURED",
+      "provenance": "frontier-1-integration",
+      "source": "scratchpad bench of packages/deploy/traced-cache.ts (runTraced twice per fresh 20-file tree), 2026-12-09; Frontier-1 report section 1 for the suite numbers",
+      "machine": "M1 laptop, Asahi Arch Linux aarch64, 8 cores, Node v22.23.5; other agents loading the machine",
+      "n": 5,
+      "verdict": "ADOPT",
+      "multiplier": {
+        "x": 15,
+        "metric": "served vs run wall time on a trivial 20-file command; grows with the cost of the command skipped",
+        "machine": "M1 Asahi, Node 22.23.5, n=5 medians"
+      },
+      "metrics": {
+        "coldMedianMs": 11.34,
+        "servedMedianMs": 0.755,
+        "firstRunWithCompileMs": 266.18,
+        "frontier1TracedSuiteS": 20.5,
+        "frontier1UntracedSuiteS": 20.7
+      },
+      "caveats": [
+        "the trivial command understates the win: a skipped test file saves its whole run",
+        "only a pass is stored; red or flaky verdicts always re-run",
+        "Linux only (bwrap, seccomp, ptrace)"
+      ]
+    },
+    "frontier2-sql-prepare-check": {
+      "id": "frontier2-sql-prepare-check",
+      "candidate": "sql-prepare-check",
+      "claim": "PREPARE against the new and previous-release schema plus EXPLAIN (GENERIC_PLAN) under the app role catches a renamed column (42703), the reverse schema (42703, 42P01) and a revoked INSERT (42501) on real PG16 and PG18, executing nothing.",
+      "grade": "MEASURED",
+      "provenance": "frontier-2-integration",
+      "source": "packages/db/sql-prepare-check.test.ts, 2026-12-09",
+      "machine": "M1 laptop, Asahi Arch Linux aarch64, 8 cores, Node v22.23.5; other agents loading the machine; PG16 via mise, PG18 in postgres:18-bookworm with --network none",
+      "n": 1,
+      "verdict": "ADOPT",
+      "metrics": {
+        "pg16AndPg18TestWallS": 2.6,
+        "plantedBreaksCaught": 4,
+        "plantedBreaks": 4
+      },
+      "caveats": [
+        "proves names, types and grants, not results",
+        "dynamic SQL is counted and reported, never checked"
+      ]
+    },
+    "frontier2-pg18": {
+      "id": "frontier2-pg18",
+      "candidate": "pg18-new-work",
+      "claim": "PG18 skip scan answers a second-column query on 2M rows in 0.065 ms warm vs 38.3 ms on PG16 (85x to 590x); uuidv7() writes 15 MB WAL vs 43 MB for gen_random_uuid() (2.9x less); a virtual column is added in 0.25 ms vs 1.85 s stored; file_copy_method=clone copies a 901 MB template in 70 to 134 ms vs 2.46 s.",
+      "grade": "MEASURED",
+      "provenance": "frontier-2-import",
+      "source": "Frontier-2 report section 1 (physical floor table), bench/ scripts, 2026-12-09",
+      "machine": "M1 laptop, 8 cores, NVMe, btrfs+zstd, Docker, postgres:16.16 and 18.7 bookworm (Frontier-2 bench/)",
+      "n": 1,
+      "verdict": "ADOPT",
+      "multiplier": {
+        "x": 85,
+        "metric": "second-column index query, PG18 skip scan vs PG16 (85x first run, 590x warm)",
+        "machine": "M1 laptop, 8 cores, NVMe, btrfs+zstd, Docker, postgres:16.16 and 18.7 bookworm (Frontier-2 bench/)"
+      },
+      "metrics": {
+        "pg16SecondColumnMs": 38.3,
+        "pg18SkipScanWarmMs": 0.065,
+        "pg18SkipScanFirstMs": 0.45,
+        "walUuidv7MB": 15,
+        "walRandomUuidMB": 43,
+        "virtualColumnMs": 0.25,
+        "storedColumnMs": 1850,
+        "cloneTemplateMsMin": 70,
+        "cloneTemplateMsMax": 134,
+        "copyTemplateMs": 2460
+      },
+      "caveats": [
+        "laptop ratios, not VPS absolutes",
+        "use 18.7 or later: 18.0 to 18.6 had index-corruption and backup fixes",
+        "the official 18 image moved its data directory; the old mount gives an empty database"
+      ]
+    },
+    "frontier2-exclude-gist": {
+      "id": "frontier2-exclude-gist",
+      "candidate": "pg-exclude-gist",
+      "claim": "An EXCLUDE USING gist overlap constraint rejects overlapping ranges under any concurrency for 16 us a row (19.5 us vs 3.7 us plain B-tree).",
+      "grade": "MEASURED",
+      "provenance": "frontier-2-import",
+      "source": "Frontier-2 report section 1, 2026-12-09",
+      "machine": "M1 laptop, 8 cores, NVMe, btrfs+zstd, Docker, postgres:16.16 and 18.7 bookworm (Frontier-2 bench/)",
+      "n": 1,
+      "verdict": "ADOPT",
+      "metrics": {
+        "gistInsertUs": 19.5,
+        "btreeInsertUs": 3.7,
+        "bulk200kGistS": 3.06,
+        "bulk200kBtreeS": 0.43
+      },
+      "caveats": [
+        "16 us a row is under 1% of a core at hundreds of writes a second"
+      ]
+    },
+    "frontier3-dst-differential": {
+      "id": "frontier3-dst-differential",
+      "candidate": "dst-differential-oracle",
+      "claim": "The reference-model differential oracle kills 12 of 12 source mutants of the session core; invariants alone kill 4 of 12; bounded-exhaustive depth 5 runs 161,050 steps in about 318 ms.",
+      "grade": "MEASURED",
+      "provenance": "frontier-3-integration",
+      "source": "packages/dst/model.test.ts, 2026-12-09",
+      "machine": "M1 laptop, Asahi Arch Linux aarch64, 8 cores, Node v22.23.5; other agents loading the machine",
+      "n": 1,
+      "verdict": "ADOPT",
+      "multiplier": {
+        "x": 3,
+        "metric": "mutants killed, differential oracle vs invariants only",
+        "machine": "M1 Asahi, Node 22.23.5"
+      },
+      "metrics": {
+        "mutants": 12,
+        "killedDifferential": 12,
+        "killedInvariantsOnly": 4,
+        "depth5Steps": 161050,
+        "depth5Ms": 318
+      },
+      "caveats": [
+        "the model must stay small and independent of the implementation",
+        "counterexamples are shortest by BFS"
+      ]
+    },
+    "frontier3-dst-swarm": {
+      "id": "frontier3-dst-swarm",
+      "candidate": "dst-swarm-guided",
+      "claim": "Magnitude configs find a streak-12 planted bug at session 1 where fixed configs find none in 2,000; a window-20 dedup bug at session 52; state-signature guided search finds a streak-16 bug in 301 to 2,519 inputs on 5 seeds where blind search finds none in 20,000.",
+      "grade": "MEASURED",
+      "provenance": "frontier-3-integration",
+      "source": "packages/dst/swarm.test.ts, reach.test.ts, catalog.test.ts, 2026-12-09",
+      "machine": "M1 laptop, Asahi Arch Linux aarch64, 8 cores, Node v22.23.5; other agents loading the machine",
+      "n": 5,
+      "verdict": "ADOPT",
+      "metrics": {
+        "streakFixedFoundIn2000": 0,
+        "streakMagnitudeSession": 1,
+        "windowMagnitudeSession": 52,
+        "guidedInputsMin": 301,
+        "guidedInputsMax": 2519,
+        "blindFoundIn20000": 0
+      },
+      "caveats": [
+        "planted bugs follow the Frontier-3 bench definitions",
+        "seeded and deterministic: a different base seed moves the session numbers"
+      ]
+    },
+    "frontier5-retry-budget": {
+      "id": "frontier5-retry-budget",
+      "candidate": "retry-budget",
+      "claim": "Five layers each trying three times hit a dead dependency 243 times naively and 3 times through retry(); the 500-token budget stops retries after 100 (50 for timeouts).",
+      "grade": "MEASURED",
+      "provenance": "frontier-5-integration",
+      "source": "packages/contract/reliability.test.ts, 2026-12-09",
+      "machine": "M1 laptop, Asahi Arch Linux aarch64, 8 cores, Node v22.23.5; other agents loading the machine",
+      "n": 1,
+      "verdict": "ADOPT",
+      "multiplier": {
+        "x": 81,
+        "metric": "calls reaching a dead dependency per request, nested naive retries vs retry()",
+        "machine": "deterministic count"
+      },
+      "metrics": {
+        "naiveBottomCalls": 243,
+        "guardedBottomCalls": 3,
+        "budgetTokens": 500,
+        "retriesBeforeEmpty": 100,
+        "timeoutRetriesBeforeEmpty": 50
+      },
+      "caveats": [
+        "a deterministic count, not a timing",
+        "single-layer detection uses AsyncLocalStorage within one process"
+      ]
+    },
+    "frontier5-ack-drop": {
+      "id": "frontier5-ack-drop",
+      "candidate": "ack-drop-ledger",
+      "claim": "Over 1,000 seeded trials with about half the acks dropped, a naive replay applied every lost-ack write twice and the idempotency ledger applied each once; write caps stop a 200-delete burst at the bucket plus refill.",
+      "grade": "MEASURED",
+      "provenance": "frontier-5-integration",
+      "source": "packages/contract/reliability.test.ts, 2026-12-09",
+      "machine": "M1 laptop, Asahi Arch Linux aarch64, 8 cores, Node v22.23.5; other agents loading the machine",
+      "n": 1,
+      "verdict": "ADOPT",
+      "metrics": {
+        "trials": 1000,
+        "naiveDuplicateShareOfLostAcks": 1,
+        "ledgerDuplicates": 0
+      },
+      "caveats": [
+        "the people-graph figure (54% duplicated in lost-ack trials, UndoBench) is a speaker number, not ours",
+        "a throwing effect is assumed not committed"
+      ]
+    },
+    "frontier5-siso-kit": {
+      "id": "frontier5-siso-kit",
+      "candidate": "siso-kit",
+      "claim": "siso-kit init stamps a repo that is T3 with a clean doctor on commit #1; a hand edit, a copied lexer and a .gitmodules are each caught.",
+      "grade": "MEASURED",
+      "provenance": "frontier-5-integration",
+      "source": "bin/siso-kit.test.ts, 2026-12-09",
+      "machine": "M1 laptop, Asahi Arch Linux aarch64, 8 cores, Node v22.23.5; other agents loading the machine",
+      "n": 1,
+      "verdict": "ADOPT",
+      "metrics": {
+        "stampedFilesT3": 1,
+        "plantedDriftsCaught": 3
+      },
+      "caveats": [
+        "CI checks out siso-bedrock beside the repo; the kit is never vendored"
+      ]
+    },
+    "frontier4-qwen35-2b": {
+      "id": "frontier4-qwen35-2b",
+      "candidate": "qwen35-2b-privacy-tier",
+      "claim": "Qwen3.5-2B Q4_K_M settles at 1,473 MiB under a 2,048 MiB cap, answers a JSON verdict in 2.07 s p50, returns 40/40 valid JSON and misses 0 of 20 real-format secrets (4 false alarms); the 0.8B model misses 6 of 20.",
+      "grade": "MEASURED",
+      "provenance": "frontier-4-import",
+      "source": "Frontier-4 report section 1, poc/, 2026-12-09",
+      "machine": "Apple M1, Asahi Linux, CPU only, llama.cpp under a hard 2 GiB cgroup cap (Frontier-4 poc/)",
+      "n": 40,
+      "verdict": "ADOPT",
+      "metrics": {
+        "steadyMiB": 1473,
+        "capMiB": 2048,
+        "p50S": 2.07,
+        "validJson": 40,
+        "secretsMissed": 0,
+        "secretsSet": 20,
+        "falseAlarms": 4,
+        "smallModelMissed": 6
+      },
+      "caveats": [
+        "peak touches the cap: no room for a second model or a long context",
+        "a verdict takes seconds, not milliseconds",
+        "privacy, not price: the hosted model is cheaper per verdict"
+      ]
+    },
+    "trial-oxlint-tsgolint": {
+      "id": "trial-oxlint-tsgolint",
+      "candidate": "oxlint-tsgolint",
+      "claim": "Catch dropped awaits that typechecking accepts using the type-aware lint stage. A dropped await survived the original mutation campaign.",
+      "grade": "MEASURED",
+      "provenance": "trial/1",
+      "source": "packages/radar/test/oxlint-tsgolint.test.ts",
+      "machine": "darwin/arm64 node v22.23.3",
+      "n": 20,
+      "verdict": "PROMOTE",
+      "multiplier": null,
+      "metrics": {
+        "cases": 10,
+        "controls": 10,
+        "baseline": 10,
+        "misses": 0,
+        "falsePositives": 0
+      },
+      "inputsSha256": "f3f566640ec882e764a6373bfa8f2e1bd54c292258d1960621cee5ef7e8103cc",
+      "caveats": [
+        "integrated",
+        "unreported dropped awaits"
+      ]
+    },
+    "trial-rewrite-parity": {
+      "id": "trial-rewrite-parity",
+      "candidate": "rewrite-parity",
+      "claim": "Keep returning the control result and alert once per mismatch shape. Needs a real read path before adoption.",
+      "grade": "MEASURED",
+      "provenance": "trial/1",
+      "source": "packages/radar/test/rewrite-parity.test.ts",
+      "machine": "linux/arm64 node v22.23.5",
+      "n": 1000,
+      "verdict": "KEEP-IN-RADAR",
+      "multiplier": null,
+      "metrics": {
+        "cases": 200,
+        "controls": 800,
+        "baseline": 199,
+        "misses": 0,
+        "falsePositives": 0
+      },
+      "inputsSha256": "595ec0eff3c7fa678bb986013ecc3573984509f50bd23577292a2994b06d7ddc",
+      "caveats": [
+        "pilot",
+        "duplicate alerts for one bug"
+      ]
+    },
+    "spike-agent-browser": {
+      "id": "spike-agent-browser",
+      "candidate": "agent-browser",
+      "claim": "vercel-labs/agent-browser 0.45.0 cuts interactive UI snapshot tokens 4.95x-75.65x (and 162.91x on diff snapshot) on real Chrome while blocking non-allowlisted origins via --allowed-domains",
+      "grade": "MEASURED",
+      "provenance": "spike/1",
+      "source": "packages/ui-verify/agent-browser-driver.ts (live darwin/arm64 loopback dashboard spike, 2026-12-13)",
+      "machine": "darwin/arm64, Chrome 159.0.8154.59, agent-browser 0.45.0",
+      "n": 1,
+      "verdict": "SPIKE-PASS",
+      "multiplier": {
+        "x": 162.91,
+        "metric": "incremental diff snapshot bytes vs raw HTML (352 B vs 57,344 B; 4.95x on dense 30-row table, 75.65x on JS tab view)",
+        "machine": "darwin/arm64"
+      },
+      "metrics": {
+        "rawHtmlBytes": 57344,
+        "liveDomBytes": 60541,
+        "snapshotInteractiveTableBytes": 11587,
+        "snapshotInteractiveTabBytes": 758,
+        "diffSnapshotBytes": 352,
+        "warmSnapshotMs": 14.66,
+        "warmDiffMs": 7.14,
+        "warmClickMs": 9.92,
+        "allowedDomainsBlockedExit": 1
+      },
+      "caveats": [
+        "Cold Chrome daemon launch took 3,444 ms; warm commands run in 7-23 ms.",
+        "Always guarded by dev-fuzz-guard + --allowed-domains; DEV/loopback only."
+      ]
+    },
+    "spike-bombadil": {
+      "id": "spike-bombadil",
+      "candidate": "bombadil",
+      "claim": "Bombadil 0.8.1 catches a planted uncaught UI exception on loopback and passes its clean twin while dev-fuzz-guard refuses non-loopback origins before launch",
+      "grade": "MEASURED",
+      "provenance": "spike/1",
+      "source": "packages/ui-verify/ui-gate.test.ts (real bombadil 0.8.1 live run, 2026-12-13)",
+      "machine": "linux/arm64, node v22.23.5, bombadil 0.8.1",
+      "n": 1,
+      "verdict": "SPIKE-PASS",
+      "multiplier": null,
+      "metrics": {
+        "toolVersion": "0.8.1",
+        "plantedCaughtExit": 1,
+        "cleanControlExit": 0,
+        "wallMs": 11498
+      },
+      "caveats": [
+        "DEV/loopback only; never LIVE or third-party sites."
+      ]
+    },
+    "spike-squawk": {
+      "id": "spike-squawk",
+      "candidate": "squawk",
+      "claim": "squawk 2.75.0 catches planted ACCESS EXCLUSIVE, missing CONCURRENTLY and column type-rewrite migration hazards in 79 ms",
+      "grade": "MEASURED",
+      "provenance": "spike/1",
+      "source": "packages/db/sql-safety-gate.test.ts + darwin/arm64 planted SQL spike (2026-12-13)",
+      "machine": "darwin/arm64, squawk 2.75.0",
+      "n": 1,
+      "verdict": "SPIKE-PASS",
+      "multiplier": null,
+      "metrics": {
+        "toolVersion": "2.75.0",
+        "plantedIssuesCaught": 7,
+        "plantedExit": 1,
+        "wallMs": 79
+      },
+      "caveats": [
+        "PROCESS-only external GPL-3.0 binary; runs on new migrations from configured baseline only."
+      ]
+    },
+    "spike-schemathesis": {
+      "id": "spike-schemathesis",
+      "candidate": "schemathesis",
+      "claim": "Schemathesis 4.35.3 catches planted HTTP 500 OpenAPI contract violations (ST101) on loopback in 928 ms",
+      "grade": "MEASURED",
+      "provenance": "spike/1",
+      "source": "packages/shadow/ + darwin/arm64 loopback OpenAPI planted-500 spike (2026-12-13)",
+      "machine": "darwin/arm64, schemathesis 4.35.3",
+      "n": 1,
+      "verdict": "SPIKE-PASS",
+      "multiplier": null,
+      "metrics": {
+        "toolVersion": "4.35.3",
+        "plantedExit": 1,
+        "wallMs": 928
+      },
+      "caveats": [
+        "DEV/loopback only; requires an OpenAPI 3.x document."
+      ]
+    }
+  },
+  "runs": {
+    "pydantic-monty": {
+      "schema": "siso.radar.run/2",
+      "candidate": "pydantic-monty",
+      "name": "pydantic/monty <1 ms Rust Python sandbox for agent Code Mode",
+      "bottleneck": "sandbox-spawn",
+      "physicalFloor": "fork, exec and namespace setup of the kernel",
+      "machine": "linux/arm64, node v22.23.5",
+      "runs": 5,
+      "interleaved": true,
+      "baseline": {
+        "cmd": "node baseline-bench.mjs python-subproc",
+        "wallMs": [
+          170.47,
+          211.44,
+          180.97,
+          160.76,
+          183.38
+        ],
+        "medianMs": 180.97,
+        "exitCodes": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "outputTail": "MONTY_OK total=4150\n"
+      },
+      "candidateRun": {
+        "cmd": "node monty-bench.mjs clean",
+        "wallMs": [
+          90.76,
+          49.52,
+          58.71,
+          76.47,
+          52.34
+        ],
+        "medianMs": 58.71,
+        "exitCodes": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "outputTail": "MONTY_OK total=4150\n"
+      },
+      "plantedRun": {
+        "cmd": "node monty-bench.mjs planted",
+        "wallMs": [
+          51.92,
+          53,
+          53.75,
+          65.24,
+          64.2
+        ],
+        "medianMs": 53.75,
+        "exitCodes": [
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "outputTail": "MONTY_BLOCKED: PermissionError: Permission denied: '/etc/passwd'\n"
+      },
+      "atPhysicalFloor": null,
+      "verdict": "PROMOTE",
+      "reasons": [
+        "speed: 3.08x median ratio >= 1.5x and max(candidate) 90.76 ms < min(baseline) 160.76 ms, exact permutation p = 1/252",
+        "5/5 candidate runs clean, 0 false positive(s), planted bug caught on 5/5"
+      ],
+      "separation": {
+        "separated": true,
+        "n": 5,
+        "m": 5,
+        "p": 0.003968253968253968,
+        "pFloor": 0.003968253968253968,
+        "maxCandidateMs": 90.76,
+        "minBaselineMs": 160.76
+      },
+      "gain": {
+        "speed": true,
+        "tokenCut": false,
+        "killRate": false
+      },
+      "criteria": {
+        "minRuns": 5,
+        "minSpeedup": 1.5,
+        "minTokenCutPct": 30,
+        "minKillRateDelta": 0,
+        "maxFalsePositives": 0,
+        "separation": "max(candidate) < min(baseline) over 5 interleaved A/B runs on one machine",
+        "exactP": "1 / C(2n, n) = 1/252 at n = 5 (3 against 3 only reaches 1/20)",
+        "plantedBug": "caught only by exit 1 with captured output; exit 0 is a miss; 124, 126, 127 and signals are infrastructure and never a catch"
+      },
+      "metrics": {
+        "speedup": 3.082,
+        "baselineMedianMs": 180.97,
+        "candidateMedianMs": 58.71,
+        "tokenCutPct": null,
+        "killRateDelta": null,
+        "falsePositives": 0,
+        "planted": {
+          "caught": 5,
+          "missed": 0,
+          "wrong-failure": 0,
+          "infra": 0
+        },
+        "cleanRuns": 5,
+        "runs": 5
+      }
+    },
+    "workerd-dynamic-loader": {
+      "schema": "siso.radar.run/2",
+      "candidate": "workerd-dynamic-loader",
+      "name": "Local Cloudflare workerd Dynamic Worker Loader (3-6 ms V8 isolate)",
+      "bottleneck": "sandbox-spawn",
+      "physicalFloor": "fork, exec and namespace setup of the kernel",
+      "machine": "linux/arm64, node v22.23.5",
+      "runs": 5,
+      "interleaved": true,
+      "baseline": {
+        "cmd": "node baseline-bench.mjs bwrap-js",
+        "wallMs": [
+          144.81,
+          129.05,
+          266.06,
+          193.54,
+          148.05
+        ],
+        "medianMs": 148.05,
+        "exitCodes": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "outputTail": "WORKERD_OK total=2825\n"
+      },
+      "candidateRun": {
+        "cmd": "workerd test --experimental workerd-bench.capnp",
+        "wallMs": [
+          25.03,
+          30.85,
+          62.77,
+          64.27,
+          26.1
+        ],
+        "medianMs": 30.85,
+        "exitCodes": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "outputTail": "WORKERD_OK total=2825\nworkerd/server/server/run.rs:534: debug: [ TEST ] bench\nworkerd/server/server/run.rs:541: debug: [ PASS ] bench (13.516399ms)\n"
+      },
+      "plantedRun": {
+        "cmd": "workerd test --experimental workerd-planted.capnp",
+        "wallMs": [
+          17.77,
+          16.99,
+          32.15,
+          27.72,
+          39.08
+        ],
+        "medianMs": 27.72,
+        "exitCodes": [
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "outputTail": " global functions like fetch(). It must use capabilities (such as bindings in 'env') to talk to the outside world.\nworkerd/server/server/run.rs:541: debug: [ FAIL ] planted (7.428877ms)\nTests failed!\n"
+      },
+      "atPhysicalFloor": null,
+      "verdict": "PROMOTE",
+      "reasons": [
+        "speed: 4.8x median ratio >= 1.5x and max(candidate) 64.27 ms < min(baseline) 129.05 ms, exact permutation p = 1/252",
+        "5/5 candidate runs clean, 0 false positive(s), planted bug caught on 5/5"
+      ],
+      "separation": {
+        "separated": true,
+        "n": 5,
+        "m": 5,
+        "p": 0.003968253968253968,
+        "pFloor": 0.003968253968253968,
+        "maxCandidateMs": 64.27,
+        "minBaselineMs": 129.05
+      },
+      "gain": {
+        "speed": true,
+        "tokenCut": false,
+        "killRate": false
+      },
+      "criteria": {
+        "minRuns": 5,
+        "minSpeedup": 1.5,
+        "minTokenCutPct": 30,
+        "minKillRateDelta": 0,
+        "maxFalsePositives": 0,
+        "separation": "max(candidate) < min(baseline) over 5 interleaved A/B runs on one machine",
+        "exactP": "1 / C(2n, n) = 1/252 at n = 5 (3 against 3 only reaches 1/20)",
+        "plantedBug": "caught only by exit 1 with captured output; exit 0 is a miss; 124, 126, 127 and signals are infrastructure and never a catch"
+      },
+      "metrics": {
+        "speedup": 4.799,
+        "baselineMedianMs": 148.05,
+        "candidateMedianMs": 30.85,
+        "tokenCutPct": null,
+        "killRateDelta": null,
+        "falsePositives": 0,
+        "planted": {
+          "caught": 5,
+          "missed": 0,
+          "wrong-failure": 0,
+          "infra": 0
+        },
+        "cleanRuns": 5,
+        "runs": 5
+      }
+    },
+    "shared-mcp-http-gateway": {
+      "schema": "siso.radar.run/2",
+      "candidate": "shared-mcp-http-gateway",
+      "name": "Single local Streamable HTTP MCP gateway replacing N stdio MCP copies",
+      "bottleneck": null,
+      "physicalFloor": null,
+      "machine": "linux/arm64, node v22.23.5",
+      "runs": 5,
+      "interleaved": true,
+      "baseline": {
+        "cmd": "node mcp-gw-bench.mjs baseline",
+        "wallMs": [
+          88.03,
+          84.15,
+          88.5,
+          106.87,
+          100.99
+        ],
+        "medianMs": 88.5,
+        "exitCodes": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "outputTail": "MCP_GW_OK sessions=6\n"
+      },
+      "candidateRun": {
+        "cmd": "node mcp-gw-bench.mjs candidate",
+        "wallMs": [
+          81.83,
+          88.96,
+          69.46,
+          73.82,
+          82.57
+        ],
+        "medianMs": 81.83,
+        "exitCodes": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "outputTail": "MCP_GW_OK sessions=6\n"
+      },
+      "plantedRun": {
+        "cmd": "node mcp-gw-bench.mjs planted",
+        "wallMs": [
+          86.95,
+          83.56,
+          45.43,
+          52.66,
+          45.65
+        ],
+        "medianMs": 52.66,
+        "exitCodes": [
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "outputTail": "REBIND_BLOCKED status=403\n"
+      },
+      "atPhysicalFloor": null,
+      "verdict": "KEEP-IN-RADAR",
+      "reasons": [
+        "not separated from the baseline: max(candidate) 88.96 ms >= min(baseline) 84.15 ms, so the difference is inside the noise (median ratio 1.08x)"
+      ],
+      "separation": {
+        "separated": false,
+        "n": 5,
+        "m": 5,
+        "p": null,
+        "pFloor": 0.003968253968253968,
+        "maxCandidateMs": 88.96,
+        "minBaselineMs": 84.15
+      },
+      "gain": {
+        "speed": false,
+        "tokenCut": false,
+        "killRate": false
+      },
+      "criteria": {
+        "minRuns": 5,
+        "minSpeedup": 1.5,
+        "minTokenCutPct": 30,
+        "minKillRateDelta": 0,
+        "maxFalsePositives": 0,
+        "separation": "max(candidate) < min(baseline) over 5 interleaved A/B runs on one machine",
+        "exactP": "1 / C(2n, n) = 1/252 at n = 5 (3 against 3 only reaches 1/20)",
+        "plantedBug": "caught only by exit 1 with captured output; exit 0 is a miss; 124, 126, 127 and signals are infrastructure and never a catch"
+      },
+      "metrics": {
+        "speedup": 1.082,
+        "baselineMedianMs": 88.5,
+        "candidateMedianMs": 81.83,
+        "tokenCutPct": null,
+        "killRateDelta": null,
+        "falsePositives": 0,
+        "planted": {
+          "caught": 5,
+          "missed": 0,
+          "wrong-failure": 0,
+          "infra": 0
+        },
+        "cleanRuns": 5,
+        "runs": 5
+      }
+    }
+  }
+}

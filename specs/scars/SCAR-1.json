@@ -1,0 +1,7 @@
+{
+  "id": "SCAR-1",
+  "bugClass": "A scanner configuration failure with empty output was treated as zero findings.",
+  "guard": "node --test --test-name-pattern=SCAR-1 specs/conformance/cli.test.ts",
+  "repro": "scars/ast-exit/bad.yml",
+  "clean": "scars/ast-exit/good.yml"
+}

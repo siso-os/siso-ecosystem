@@ -1,0 +1,20 @@
+id: v2-ambient-clock-in-core
+snapshots:
+  const clock = Date;:
+    labels:
+    - source: const clock = Date;
+      style: primary
+      start: 0
+      end: 19
+  const r = (Math).random();:
+    labels:
+    - source: (Math).random()
+      style: primary
+      start: 10
+      end: 25
+  const up = process.uptime();:
+    labels:
+    - source: process.uptime()
+      style: primary
+      start: 11
+      end: 27

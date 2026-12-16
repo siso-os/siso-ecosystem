@@ -1,0 +1,30 @@
+{
+  "schema": "siso.feature-receipt/2",
+  "feature": "radar.measured",
+  "verifier": "node --test packages/radar/test/radar.test.ts",
+  "runs": [
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 45
+    },
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 45
+    }
+  ],
+  "inputs": {
+    "files": 22,
+    "sha256": "558190fc953b2d5674663467e36ecb6cdde5018ede360bda59c4d8ab9f8fad6d"
+  },
+  "planted": {
+    "mutants": [
+      "M-X06"
+    ],
+    "killed": [
+      "M-X06"
+    ]
+  },
+  "ms": 5726
+}

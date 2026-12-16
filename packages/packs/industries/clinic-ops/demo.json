@@ -1,0 +1,14 @@
+{
+  "demo": true,
+  "records": {
+    "patient": [
+      { "id": "pat-1", "display_name": "Demo Patient A", "balance_minor": 0 },
+      { "id": "pat-2", "display_name": "Demo Patient B", "balance_minor": 4500 }
+    ],
+    "appointment": [
+      { "id": "apt-1", "stage": "booked", "slot": "09:00", "fee_minor": 6500 },
+      { "id": "apt-2", "stage": "seen", "slot": "09:30", "fee_minor": 6500 },
+      { "id": "apt-3", "stage": "no_show", "slot": "10:00", "fee_minor": 4500 }
+    ]
+  }
+}

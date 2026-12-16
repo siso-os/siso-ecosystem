@@ -1,0 +1,313 @@
+#!/usr/bin/env node
+// siso-check: every static wall in one parallel run, skipped when nothing it reads has changed.
+//   siso-check.ts [--json] [--compact] [--runs N] [--out FILE] [--tree SHA] [--no-cache] [--only a,b] [--repo DIR]
+//   siso-check.ts --fast <file>...        typecheck + oxlint + ast-grep on the files, then their sibling tests
+//   siso-check.ts --inner                 the fast clock: typecheck, oxlint, ast-grep-scan, gates (--full: default)
+//   siso-check.ts --push                  before a push: every wall but bench and flywheel-fresh; proofs checked fresh
+//   siso-check.ts --ci                    CI's heavy job: every wall but gold-suites (its test:cold runs them); proofs fresh
+// HMAC-SHA256 gate cache (.out/gate-cache.json, key in .git/siso-cache-key); NEVER_CACHED steps always run.
+// Exit: 0 every step green, 1 a step red, 2 bad usage.
+import { spawn, spawnSync } from 'node:child_process';
+import { createHmac, randomBytes } from 'node:crypto';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, realpathSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
+import { basename, dirname, join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { parseArgs } from 'node:util';
+import { mapBounded, parseJson } from '../packages/contract/contract.api.ts';
+import { findHostTool } from '../packages/host/index.ts';
+import { changedFiles, COMPILE_CACHE, formatCompactCheckResult, isCompactMode, siblingTests, treeKey, type TreeKey } from '../packages/testloop/index.ts';
+import { tapFailures } from '../packages/teeth/index.ts';
+
+export interface Step { readonly name: string; readonly cmd: readonly string[] }
+export interface StepResult {
+  readonly name: string; readonly ok: boolean; readonly ms: number; readonly cached: boolean;
+  readonly exit: number | null; readonly tail: string;
+}
+
+const NODE = process.execPath;
+
+/** The tool, from node_modules/.bin, or null when it is not installed. */
+const tool = (repo: string, name: string): string | null => { const p = join(repo, 'node_modules', '.bin', name); return existsSync(p) ? p : null; };
+
+/** Native TypeScript 7 `tsgo` when installed, else TypeScript 6 `tsc` (kept beside tsgo for JS-API callers). */
+export const typecheckTool = (repo: string): string => tool(repo, 'tsgo') ?? tool(repo, 'tsc') ?? 'tsc';
+
+/** Every step's environment: the caller's, minus the parent test context, with TZ pinned to UTC (Frontier-1 B). */
+export function stepEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...base, TZ: 'UTC' };
+  delete env['NODE_TEST_CONTEXT'];
+  delete env['SISO_OSS_DENY_FILE']; // oss-check here is the canary run, which accepts no history; the private list is siso ship's
+  env['NODE_COMPILE_CACHE'] ??= COMPILE_CACHE;
+  return env;
+}
+
+/** A step for a host tool that is not installed: it fails (closed) with the fix, never passes by not running. */
+const missing = (name: string, fix: string): readonly string[] =>
+  [NODE, '-e', `process.stderr.write(${JSON.stringify(`${name} is MISSING: ${fix}\n`)}); process.exitCode = 1;`];
+
+/** The shell hooks shellcheck reads (the entries .claude/settings.json runs). */
+function hookScripts(repo: string): string[] {
+  const dir = join(repo, '.agents', 'hooks');
+  return existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith('.sh')).toSorted().map((f) => join('.agents', 'hooks', f)) : [];
+}
+
+const LINT = 'packages/lint/typeaware-and-deadcode.ts';
+const OX = ['--ignore-pattern', '**/fixtures/**', '.', '.agents'];
+export function steps(repo: string): Step[] {
+  const tsc = typecheckTool(repo);
+  const oxlint = tool(repo, 'oxlint') ?? 'oxlint';
+  const sg = tool(repo, 'ast-grep') ?? 'ast-grep';
+  const knip = tool(repo, 'knip');
+  const shellcheck = findHostTool('shellcheck', 'SHELLCHECK', { dir: 'shellcheck', inner: (v) => `shellcheck-v${v}/shellcheck` });
+  const actionlint = findHostTool('actionlint', 'ACTIONLINT', { dir: 'aqua-rhysd-actionlint', inner: () => 'actionlint' });
+  const gitleaks = findHostTool('gitleaks', 'GITLEAKS', { dir: 'gitleaks', inner: () => 'gitleaks' });
+  const workflows = ['.github/workflows/verify.yml', 'packages/teeth/templates/verify.yml'].filter((f) => existsSync(join(repo, f)));
+  // tsgo keeps its incremental state under .out (ignored by the tree key), so a warm re-check skips unchanged files.
+  const incremental = basename(tsc) === 'tsgo' ? ['--incremental', '--tsBuildInfoFile', '.out/tsgo.tsbuildinfo'] : [];
+  return [
+    { name: 'typecheck', cmd: [tsc, '-p', 'tsconfig.json', ...incremental] },
+    { name: 'oxlint', cmd: [oxlint, '-c', 'packages/lint/oxlint.json', '--deny-warnings', ...OX] },
+    { name: 'oxlint-typeaware', cmd: [oxlint, '-c', 'packages/lint/oxlint.typeaware.json', '--type-aware', '--deny-warnings', ...OX] },
+    { name: 'knip', cmd: knip ? [knip, '--no-progress', '--cache', '--cache-location', '.out/knip-cache/full'] : missing('knip', 'npm ci') },
+    { name: 'actionlint', cmd: actionlint && shellcheck
+      ? [actionlint, '-shellcheck', shellcheck, ...workflows]
+      : missing('actionlint or shellcheck', 'install them (set ACTIONLINT / SHELLCHECK to the binaries)') },
+    { name: 'shellcheck', cmd: shellcheck ? [shellcheck, '-x', '-s', 'sh', '-P', 'SCRIPTDIR', ...hookScripts(repo)]
+      : missing('shellcheck', 'install it (or set SHELLCHECK)') },
+    { name: 'gitleaks', cmd: gitleaks ? [gitleaks, 'dir', '--no-banner', '--redact', '.'] : missing('gitleaks', 'install it (or set GITLEAKS)') },
+    // The private-term rule is always on: the canary list here, plus $SISO_OSS_DENY_FILE (CI's secret list) when set.
+    { name: 'oss-check', cmd: [NODE, 'bin/siso-oss-check.ts', '--repo', '.', '--require-deny', '--deny-file', 'bin/fixtures/oss-canary-deny.txt'] },
+    { name: 'locks', cmd: [NODE, 'packages/teeth/bin/siso-locks.ts', '--repo', '.'] },
+    { name: 'shape', cmd: [NODE, 'bin/siso-format-check.ts'] },
+    { name: 'doc-gc', cmd: [NODE, 'bin/siso-doc-gc.ts'] },
+    { name: 'cache-lint', cmd: [NODE, 'bin/siso-cache-lint.ts'] },
+    { name: 'ast-grep-test', cmd: [sg, 'test', '--skip-snapshot-tests'] },
+    { name: 'ast-grep-scan', cmd: [sg, 'scan', '--error', '--globs', '!**/fixtures/**', '--globs', '!node_modules/**', '.', '.agents'] },
+    { name: 'gates', cmd: [NODE, 'packages/gates/bin/siso-gates.ts', '--repo', '.', '--fail-below', 'T3'] },
+    { name: 'every-test-runs', cmd: [NODE, 'packages/truth/bin/siso-every-test-runs.ts', '--repo', '.'] },
+    { name: 'fixtures-immutability', cmd: [NODE, '.agents/hooks/fixtures-immutability.ts', '--', NODE, '--test', 'packages/gates/gate-fixtures.test.ts'] },
+    { name: 'unsourced-numbers', cmd: [NODE, 'bin/siso-unsourced-numbers.ts', '--check', '--retired',
+      'corpus/RETIRED-CLAIMS.json', 'AGENTS.md', 'GOALS', 'GOD-QUESTIONS', 'FIRST-PRINCIPLES-OS.md'] },
+    { name: 'receipts-fresh', cmd: [NODE, 'packages/truth/bin/siso-prove.ts', '--check'] },
+    { name: 'stack', cmd: [NODE, 'bin/siso-stack.ts', 'check'] },
+    { name: 'bugs', cmd: [NODE, 'bin/siso-bugs.ts', '--check'] },
+    { name: 'flywheel-fresh', cmd: [NODE, 'bin/siso-flywheel-fresh.ts'] },
+    { name: 'god-questions', cmd: [NODE, 'packages/god-questions/bin/siso-gq-project.ts', '--registry', 'GOD-QUESTIONS/registry', '--check'] },
+    { name: 'radar', cmd: [NODE, 'packages/radar/bin/siso-radar-bench.ts', '--check'] },
+    { name: 'repo-map', cmd: [NODE, 'packages/fleet/map-gen.ts', '--repo', '.', '--check'] },
+    { name: 'skills', cmd: [NODE, 'evals/verify-skills.ts'] },
+    { name: 'bench', cmd: [NODE, 'bin/siso-bench.ts', '--check', '--runs', '3', '--multiplier', process.env['CI'] ? '4' : '3'] },
+    { name: 'crater', cmd: [NODE, '--test', 'packages/kit/crater.test.ts'] },
+    { name: 'wiring-audit', cmd: [NODE, 'packages/fleet/bin/wiring-audit.ts', '.', '--strict-wiring'] },
+    { name: 'knowledge', cmd: [NODE, '--test', 'packages/knowledge/knowledge.test.ts'] },
+    { name: 'knip-production', cmd: [NODE, LINT, 'deadcode', '--production'] },
+    { name: 'ast-grep-coverage', cmd: [NODE, LINT, 'rule-tests', 'sgconfig.yml', 'packages/lint/ast-grep/opt-in/sgconfig.yml'] },
+    { name: 'gold-suites', cmd: [NODE, '--test', 'packages/*/*-gate.test.ts', 'packages/rewrite-gates/**/*.test.ts',
+      'packages/shadow/shadow.test.ts', 'packages/truth/test/rewrite-parity.test.ts'] },
+  ];
+}
+
+interface Cache { tree: TreeKey | null; green: Record<string, string> }
+/** Steps that always run: a forged cache entry (the key is readable by the same user) must not stand in for them. */
+export const NEVER_CACHED: ReadonlySet<string> = new Set([
+  'receipts-fresh', 'locks', 'gates', 'flywheel-fresh', 'bench', 'crater', 'wiring-audit', 'gold-suites',
+]);
+
+function readCache(file: string): Cache {
+  if (!existsSync(file)) return { tree: null, green: {} };
+  const raw = parseJson(readFileSync(file, 'utf8'));
+  if (typeof raw !== 'object' || raw === null) return { tree: null, green: {} };
+  const r = raw as { tree?: TreeKey; green?: Record<string, string> };
+  return { tree: r.tree ?? null, green: r.green ?? {} };
+}
+
+export const CACHE_KEY_FILE = 'siso-cache-key';
+/** The per-checkout cache key from <git dir>/siso-cache-key, created (0600, 32 random bytes) on first use; null outside git. */
+export function cacheKey(repo: string): Buffer | null {
+  const r = spawnSync('git', ['rev-parse', '--absolute-git-dir'], { cwd: repo, encoding: 'utf8' });
+  const dir = r.status === 0 ? r.stdout.trim() : '';
+  if (dir === '') return null;
+  const file = join(dir, CACHE_KEY_FILE);
+  try { writeFileSync(file, `${randomBytes(32).toString('hex')}\n`, { mode: 0o600, flag: 'wx' }); } catch (e) {
+    if (!(e instanceof Error && 'code' in e && e.code === 'EEXIST')) return null;
+  }
+  try { const k = readFileSync(file, 'utf8').trim(); return /^[0-9a-f]{64}$/.test(k) ? Buffer.from(k, 'hex') : null; } catch { return null; }
+}
+const stepKey = (key: Buffer, tree: TreeKey, step: Step): string =>
+  createHmac('sha256', key).update(`${process.version}\0${tree.content}\0${step.cmd.join('\0')}`).digest('hex');
+
+function runStep(repo: string, step: Step): Promise<StepResult> {
+  const t0 = performance.now();
+  return new Promise((done) => {
+    const fin = (exit: number | null, tail: string): void =>
+      done({ name: step.name, ok: exit === 0, ms: Math.round(performance.now() - t0), cached: false, exit, tail });
+    const [cmd, ...rest] = step.cmd;
+    // TAP on every Node: 23+ prints spec, whose failures tapFailures cannot name.
+    const args = rest[0] === '--test' && !rest.some((a) => a.startsWith('--test-reporter')) ? ['--test', '--test-reporter=tap', ...rest.slice(1)] : rest;
+    let child;
+    try {
+      child = spawn(cmd ?? '', args, { cwd: repo, env: stepEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
+    } catch (e) {
+      fin(null, `${String(e)} (wrong-platform binary? run npm ci)`);
+      return;
+    }
+    let out = '';
+    const keep = (d: Buffer): void => { out += d.toString(); if (out.length > 4e6) out = out.slice(-2e6); };
+    child.stdout.on('data', keep); child.stderr.on('data', keep);
+    child.on('error', (e) => fin(null, String(e)));
+    child.on('close', (code) => {
+      const last = out.split('\n').slice(-25).join('\n'), why = code === 0 ? [] : tapFailures(out);
+      fin(code, why.length ? `${why.join('\n')}\n...\n${last}` : last);
+    });
+  });
+}
+
+export async function runOnce(repo: string, list: readonly Step[], useCache: boolean): Promise<{ results: StepResult[]; ms: number }> {
+  const t0 = performance.now();
+  const cacheFile = join(repo, '.out', 'gate-cache.json');
+  const key = useCache ? cacheKey(repo) : null;
+  const cache = key ? readCache(cacheFile) : { tree: null, green: {} };
+  const HEAVY_FIRST = ['gold-suites', 'crater', 'oss-check', 'gates', 'knip', 'knip-production', 'oxlint-typeaware', 'gitleaks'];
+  const lptRank = (name: string): number => { const idx = HEAVY_FIRST.indexOf(name); return idx === -1 ? 99 : idx; };
+  const runAll = async (fn: (s: Step) => Promise<StepResult>): Promise<StepResult[]> => {
+    const order = new Map(list.map((s, i) => [s.name, i]));
+    const work = list.filter((s) => s.name !== 'bench').toSorted((a, b) => lptRank(a.name) - lptRank(b.name));
+    const par = await mapBounded(work, availableParallelism(), fn);
+    const solo = list.find((s) => s.name === 'bench');
+    const all = solo ? [...par, await fn(solo)] : par;
+    return all.toSorted((a, b) => (order.get(a.name) ?? 999) - (order.get(b.name) ?? 999));
+  };
+  if (!key) return { results: await runAll((s) => runStep(repo, s)), ms: Math.round(performance.now() - t0) };
+  const tree = treeKey(repo, cache.tree);
+  const results = await runAll((s) => (!NEVER_CACHED.has(s.name) && cache.green[s.name] === stepKey(key, tree, s)
+    ? Promise.resolve({ name: s.name, ok: true, ms: 0, cached: true, exit: 0, tail: '' }) : runStep(repo, s)));
+  // The tree is re-keyed after the run: a step that writes into the tree must not leave a stale green behind.
+  const after = treeKey(repo, tree);
+  const green: Record<string, string> = {};
+  if (after.content === tree.content) for (const r of results) {
+    const s = list.find((x) => x.name === r.name);
+    if (r.ok && s && !NEVER_CACHED.has(r.name)) green[r.name] = stepKey(key, after, s);
+  }
+  const kept = Object.fromEntries(Object.entries({ ...cache.green, ...green }).filter(([name]) => !NEVER_CACHED.has(name)));
+  // Inside siso-agent-exec the cache file is a read-only enforcement path: the run still counts, it is just not cached.
+  try {
+    mkdirSync(dirname(cacheFile), { recursive: true });
+    writeFileSync(cacheFile, `${JSON.stringify({ tree: after, green: kept })}\n`);
+  } catch (e) { if (!(e instanceof Error && 'code' in e && (e.code === 'EROFS' || e.code === 'EACCES' || e.code === 'EPERM'))) throw e; }
+  return { results, ms: Math.round(performance.now() - t0) };
+}
+
+export { changedFiles, siblingTests };
+
+/** typecheck always; oxlint, ast-grep and sibling tests over `files` only (none when no code file changed). */
+export function fastSteps(repo: string, files: readonly string[]): Step[] {
+  const all = steps(repo);
+  const pick = (n: string): Step | undefined => all.find((s) => s.name === n);
+  const tsc = pick('typecheck');
+  const ox = pick('oxlint');
+  const sg = pick('ast-grep-scan');
+  const out: Step[] = [];
+  const scanFiles = files.filter((f) => !/(?:^|\/)fixtures\//.test(f) && existsSync(join(repo, f)));
+  if (tsc) out.push(tsc);
+  if (ox && scanFiles.length) out.push({ name: 'oxlint', cmd: [...ox.cmd.slice(0, ox.cmd.indexOf('.')), ...scanFiles] });
+  if (sg && scanFiles.length) out.push({ name: 'ast-grep-scan', cmd: [...sg.cmd.slice(0, sg.cmd.indexOf('.')), ...scanFiles] });
+  const tests = [...new Set(files.flatMap((f) => siblingTests(repo, f)))].filter((f) => existsSync(join(repo, f)));
+  if (tests.length) out.push({ name: 'tests', cmd: [NODE, '--test', ...tests] });
+  return out;
+}
+
+/** The inner (fast-clock) loop: the four walls an edit most often breaks, scoped to changed files for gates (~600ms). */
+export const INNER: readonly string[] = ['typecheck', 'oxlint', 'ast-grep-scan', 'gates'];
+export const innerSteps = (repo: string): Step[] => steps(repo)
+  .filter((s) => INNER.includes(s.name))
+  .map((s) => (s.name === 'gates' ? { name: s.name, cmd: [...s.cmd, '--changed'] } : s));
+const fresh = (repo: string, drop: readonly string[]): Step[] => steps(repo).filter((s) => !drop.includes(s.name));
+/** The pre-push clock: every wall but bench and the release-only flywheel receipt; receipts are checked fresh. */
+export const pushSteps = (repo: string): Step[] => fresh(repo, ['bench', 'flywheel-fresh']);
+/** CI's heavy job: its proofs matrix re-proves every receipt live and its test:cold runs the gold suites (workflow/ci-clock). */
+export const ciSteps = (repo: string): Step[] => fresh(repo, ['gold-suites']);
+
+function treeSha(repo: string, given: string | undefined): string | null {
+  if (given) return given;
+  const r = spawnSync('git', ['rev-parse', 'HEAD^{tree}'], { cwd: repo, encoding: 'utf8' });
+  return r.status === 0 ? r.stdout.trim() : null;
+}
+
+async function main(argv: string[]): Promise<number> {
+  if (argv.includes('--help') || argv.includes('-h')) {
+    process.stdout.write(
+      'usage: siso-check.ts [--json] [--compact] [--runs N] [--out FILE] [--tree SHA]'
+      + ' [--no-cache] [--only a,b] [--repo DIR] [--fast [--only-tests] [file...] | --inner | --push | --ci | --full]\n',
+    );
+    return 0;
+  }
+  let v: {
+    json?: boolean; compact?: boolean; runs?: string; out?: string; tree?: string; 'no-cache'?: boolean; only?: string;
+    repo?: string; fast?: boolean; 'only-tests'?: boolean; inner?: boolean; push?: boolean; ci?: boolean; full?: boolean;
+  };
+  let positionals: string[];
+  try {
+    ({ values: v, positionals } = parseArgs({ args: argv, allowPositionals: true, options: {
+      json: { type: 'boolean' }, compact: { type: 'boolean' }, runs: { type: 'string' }, out: { type: 'string' },
+      tree: { type: 'string' }, 'no-cache': { type: 'boolean' }, only: { type: 'string' }, repo: { type: 'string' },
+      'only-tests': { type: 'boolean' }, fast: { type: 'boolean' },
+      inner: { type: 'boolean' }, push: { type: 'boolean' }, ci: { type: 'boolean' }, full: { type: 'boolean' },
+    } }));
+  } catch (e) {
+    process.stderr.write(`siso-check: ${e instanceof Error ? e.message : String(e)}\n`);
+    return 2;
+  }
+  const repo = resolve(v.repo ?? '.');
+  const runs = Number(v.runs ?? 1);
+  if (!Number.isInteger(runs) || runs < 1 || runs > 10) { process.stderr.write('siso-check: --runs takes 1..10\n'); return 2; }
+  // --fast with no file checks what the work tree changed (git status): the Stop hook's `npm run check:fast`.
+  const fastFiles = v.fast && !positionals.length ? changedFiles(repo) : positionals;
+  if (v.fast && fastFiles === null) { process.stderr.write('siso-check: --fast with no file needs a git work tree (or name the files)\n'); return 2; }
+  const one = 'siso-check: pick one of --fast, --inner, --push, --ci, --full\n';
+  if ([v.fast, v.inner, v.push, v.ci, v.full].filter(Boolean).length > 1) { process.stderr.write(one); return 2; }
+  let list = v.fast ? fastSteps(repo, fastFiles ?? []) : v.inner ? innerSteps(repo) : v.push ? pushSteps(repo) : v.ci ? ciSteps(repo) : steps(repo);
+  if (v['only-tests']) {
+    if (!v.fast) { process.stderr.write('siso-check: --only-tests requires --fast\n'); return 2; }
+    list = list.filter((s) => s.name === 'tests');
+    const changedCode = (fastFiles ?? []).some((f) => /\.[cm]?[jt]sx?$/.test(f) && existsSync(join(repo, f)));
+    const testBin = join(repo, 'bin', 'siso-test.ts');
+    if (list.length === 0 && changedCode && existsSync(testBin)) {
+      list = [{ name: 'tests', cmd: [NODE, testBin, '--changed'] }];
+    }
+  }
+  if (v.only) {
+    const want = v.only.split(',');
+    const unknown = want.filter((n) => !list.some((s) => s.name === n));
+    if (unknown.length) { process.stderr.write(`siso-check: unknown step(s) ${unknown.join(', ')}; known: ${list.map((s) => s.name).join(', ')}\n`); return 2; }
+    list = list.filter((s) => want.includes(s.name));
+  }
+  // --runs N measures flakiness, so the cache is off for every run after the first and for --fast.
+  const all: { results: StepResult[]; ms: number }[] = [];
+  for (let i = 0; i < runs; i++) all.push(await runOnce(repo, list, !v['no-cache'] && !v.fast && i === 0 && runs === 1));
+  const ok = all.every((r) => r.results.every((s) => s.ok));
+  if (v.json || v.out) {
+    const body = { schema: 'siso.check/1', tree: treeSha(repo, v.tree), ok, runs: all.map((r) => ({
+      exit: r.results.every((s) => s.ok) ? 0 : 1, ms: r.ms, steps: r.results.map(({ tail: _t, ...s }) => s),
+    })) };
+    const text = `${JSON.stringify(body, null, 1)}\n`;
+    if (v.out) { mkdirSync(dirname(resolve(v.out)), { recursive: true }); writeFileSync(resolve(v.out), text); }
+    if (v.json) process.stdout.write(text);
+  }
+  if (!v.json) {
+    const compact = isCompactMode(v.compact);
+    for (const [i, r] of all.entries()) {
+      if (compact) { process.stdout.write(formatCompactCheckResult(r.results, r.ms)); continue; }
+      for (const s of r.results) {
+        process.stdout.write(`${s.ok ? 'PASS' : 'FAIL'} ${s.name.padEnd(22)} ${s.cached ? 'cached' : `${s.ms} ms`}\n`);
+        if (!s.ok) process.stdout.write(`${s.tail.trim().split('\n').map((l) => `  ${l}`).join('\n')}\n`);
+      }
+      const cached = r.results.filter((s) => s.cached).length;
+      const verdict = r.results.every((s) => s.ok) ? 'PASS' : 'FAIL';
+      process.stdout.write(`${verdict} run ${i + 1}/${runs}: ${r.results.length} steps (${cached} cached) in ${r.ms} ms wall\n`);
+    }
+  }
+  return ok ? 0 : 1;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) process.exitCode = await main(process.argv.slice(2));

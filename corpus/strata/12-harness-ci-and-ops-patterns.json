@@ -1,0 +1,345 @@
+{
+  "schema": "siso.corpus-stratum/1",
+  "stratum": 12,
+  "id": "harness-ci-and-ops-patterns",
+  "title": "Harness CI, Disk Governance & Token Economics: Prove Only What Changed, Delete Only What Is Proved, Price Every Token Honestly",
+  "updatedAt": "2026-12-12",
+  "atoms": [
+    {
+      "id": "S12-001",
+      "status": "PROVEN",
+      "title": "A Check Is a Function of What It Reads: Observe Inputs, Never Declare Them",
+      "summary": "Record the files, folders, git queries and network calls a check actually makes while it runs, and key its pass on exactly that read set. Hand-declared input lists (path globs mapped to tests) rot the day after they are written.",
+      "principle": "Inputs are observed, not declared. A deterministic process that sees the same bytes at every path it touched ends the same way, so the manifest only has to be what the last run did.",
+      "physics": "Measured on a client monorepo over 120 landed changes: on 105 of them a hand-declared planner kept a gate pass although a file one of its checks reads had changed (48 check-gate pairs in 27 of 46 gates). Each was a pass nobody proved.",
+      "bedrockMapping": "packages/gates proof kernel: observe -> manifest -> content key; siso-harness-lab ci/prove (observer, kernel, scorecard)."
+    },
+    {
+      "id": "S12-002",
+      "status": "PROVEN",
+      "title": "Key a Pass on Content, Not on a Commit: Rebase, Squash, Revert and Merge Reuse the Proof",
+      "summary": "A proof key is the SHA-256 of the command, the git blob id of every file read, and the toolchain tuple (runtime major, platform, arch, plus named service versions). The same content yields the same key on any machine, after any history rewrite.",
+      "principle": "Filing a pass under a commit id voids it on every rebase and on the merge commit itself; filing it under content makes trunk CI a lookup.",
+      "physics": "Commit-keyed passes cost 4.2 pull-request runs plus 1.7 trunk runs per landed change in the measured monorepo. A missing input gives a false pass; an extra input only costs a miss, so err toward more inputs.",
+      "bedrockMapping": "proof-store.mjs proofKey({unit, argv, inputs, runtime}); toolchain commands folded into every key."
+    },
+    {
+      "id": "S12-003",
+      "status": "LIVE",
+      "title": "Never Run What Is Proved: One Shared Proof Store, a Remote Failure Is a Miss Never a Block",
+      "summary": "Planning is a lookup that needs no checkout; only misses get a machine. Receipts are immutable, content-named files (about 300 bytes each), so any file sync replicates them without conflict. With an HMAC key set every receipt is signed, so a shared store cannot be fed a forged pass, and a fail receipt is a record, never a pass.",
+      "principle": "Not re-running a proof beats buying faster runners: more machines cut wait a few times, skipping proved work cuts it about 100x.",
+      "physics": "A typical PR took 137 min from first check to green (64 min tests, the rest queueing) while the landing tool itself took 20 s. Folder tier built and tested (18 tests); the HTTP tier exists but is not wired in yet.",
+      "bedrockMapping": "packages/gates receipt store: tier 1 local folder, tier 2 one always-on HTTP node; untrusted PRs run with --no-keep."
+    },
+    {
+      "id": "S12-004",
+      "status": "PROVEN",
+      "title": "The Unit of Proof Is the Unit of Process: One Test File, One Receipt",
+      "summary": "Each test file, script or build runs as its own process with its own receipt. A repository-wide rule (\"every test says what it catches\") becomes one tiny unit per file instead of one whole-repo scan on every commit.",
+      "principle": "A unit reruns as a whole, so a small unit is a cheap rerun; a gate of many files is a big rerun for a one-file change.",
+      "physics": "Before the change a landed change reran a median of 25 gates (47 processor-minutes) and 52% of all that time went to files whose inputs had not changed. 138 whole-repo units reran on at least half of all changes: 1,652 of 4,910 processor-seconds of a full pass.",
+      "bedrockMapping": "packages/testloop per-file units; plan --shards N splits misses by observed cost."
+    },
+    {
+      "id": "S12-005",
+      "status": "PROVEN",
+      "title": "Name What Cannot Be Keyed: Volatility Classes Instead of Silent Trust",
+      "summary": "Every way a check can be non-deterministic is written into its manifest and decides whether its pass is reusable: history queries (commit-only), branch/remote/reflog queries (never kept), untracked reads (never kept), sudo or setuid (never kept), partial test selection (never kept), network (kept or refused by policy), cross-unit writes (never kept).",
+      "principle": "What cannot be keyed is named, then fixed; until fixed it runs every time, knowingly. The clock, randomness and environment are not observable, so the environment is pinned and listed env values join every key.",
+      "physics": "In the measured monorepo 52 test files asked git what the tree alone cannot answer, 62 reached another machine and 9 ran sudo; 18 trunk failures were timing failures.",
+      "bedrockMapping": "packages/gates manifest.volatile enum; flaky marked in receipts, a failure is never kept."
+    },
+    {
+      "id": "S12-006",
+      "status": "LIVE",
+      "title": "Affected-Only PR Gates Fail to Full, Never to Green",
+      "summary": "A PR gate runs only the tests its diff reaches; docs-only diffs pass without install. Unknown paths, shared config, lockfiles, missing or deleted mapped tests, malformed maps and unavailable history all fall back to the full command. An empty selection never becomes a passing no-test run unless the paths were explicitly ignored. Overlapping rules are unioned, not first-match.",
+      "principle": "Prove only what changed, but treat every gap in the map as \"everything changed\". The selection map is owned by the runner, not the PR branch, so an old branch gets planner fixes.",
+      "physics": "Moving the full suite out of the PR path into a report-only nightly run (or after 40 commits) traded a bug caught a day later for iteration speed; the nightly red names the culprit by bisect and files an issue without reverting.",
+      "bedrockMapping": "packages/gates affected planner: merge-base diff, rename endpoints both count, runner-owned map."
+    },
+    {
+      "id": "S12-007",
+      "status": "LIVE",
+      "title": "Red-Main Recovery: First-Parent Bisect From the Last Green, Revert Only Through a PR",
+      "summary": "On a red watched trunk, pick the nearest recorded green first-parent ancestor, reproduce both boundaries, bisect with --first-parent (infrastructure errors return skip code 125), confirm the culprit fails while its parent passes, then revert on a recovery branch and land it as a PR. No direct push, no force push; an ambiguous bisect reverts nothing.",
+      "principle": "Recovery identifies a bad landing, not an arbitrary feature-branch ancestor, and always leaves evidence behind.",
+      "physics": "Each incident checkout of the monorepo was about 3.5 GB and three of them filled a build machine, so only the newest incident keeps its checkout, and an older one is removed only if its lock is free, it made no revert, git status is clean and a remote holds its HEAD.",
+      "bedrockMapping": "packages/healer red-main bot; ties to disk invariants INV-03/INV-07 for incident checkout cleanup."
+    },
+    {
+      "id": "S12-008",
+      "status": "PROVEN",
+      "title": "Measure Landing by Stage Before Changing Anything; a Machine-Wide Lock Is a Queue",
+      "summary": "Split each landed change into done->merge, merge->gate green, gate->artifact, artifact->serving, using timestamps systems already record, over 40+ changes, and judge any fix on 20+ changes with the same script. Log every lock wait (who, how long, behind whom) and never hold a check lock across a dependency install.",
+      "principle": "The costliest stages are rarely the ones agents guess; CI test time was small next to release and queue stages.",
+      "physics": "Measured: merge->box release median 18.6 min vs done->merge 7.8 min. 33 lands waited a median 129 s (p90 290 s) on one per-machine flock, 79 min total; one agent waited 11 min behind an install for a 2 s test.",
+      "bedrockMapping": "packages/fleet landing scorecard: processor seconds and landed changes, never wall time on a shared box."
+    },
+    {
+      "id": "S12-009",
+      "status": "PROVEN",
+      "title": "Disk-OS Portable Cleanup Invariants INV-01..09: Every Unproved Delete Is Refused",
+      "summary": "INV-01 protected roots, ancestors and sacred segments win; INV-02 ignored secrets and databases block removal; INV-03 tracked files and dirty worktrees block removal; INV-04 exact byte accounting; INV-05 leases, active lock/WAL/pid files and writes inside the min-age window block removal; INV-06 tenant isolation; INV-07 off-host copy first (no remote, unpushed commits, stashes refuse); INV-08 truncated or unreadable walks refuse and execution needs an untampered dry-run receipt; INV-09 anchored walks with no symlinks, no escapes and no device crossings.",
+      "principle": "Unknown defaults to flag-only. A cleanup tool proves each candidate is disposable; it never infers safety from a directory name (repos commit fixtures under node_modules and dist).",
+      "physics": "Harvested into a zero-dependency module with 16 adversarial real-filesystem tests (real symlinks, git repos with a bare remote, lock files, hard links, chmod-000 dirs); a mutation check disabling each guard turned the suite red for 7 of 7 disk guards tried (the one survivor was a redundant duplicate check, since removed). Upstream keeps 50 test functions over loopback Btrfs, restic restore, autopilot and fleet.",
+      "bedrockMapping": "packages/host/disk-invariants.ts planCleanup / executeCleanup."
+    },
+    {
+      "id": "S12-010",
+      "status": "PROVEN",
+      "title": "Dry-Run-First With Re-Plan Equality Defeats Tampering and Time-of-Check Races",
+      "summary": "A cleanup executes only a dry-run receipt whose id is the SHA-256 of its body and whose fresh re-plan of the same targets hashes to the same id. Editing bytes, flipping a refused candidate to allowed, or re-hashing a forged receipt all fail: the first two as tampered, the forgery as a stale plan, because the disk still says no.",
+      "principle": "The receipt is a claim; the disk is the evidence. Re-deriving the verdict at execute time closes the gap a write, a new lease or a new file opens after the dry run.",
+      "physics": "Planted faults in the harvested suite: tampered byte count, forged allowed flag, re-hashed forgery, non-dry-run mode, foreign policy and a late write each refuse and delete nothing.",
+      "bedrockMapping": "packages/host/disk-invariants.ts executeCleanup; mirrors upstream INV-09 atomic UNDOING/PURGING claims."
+    },
+    {
+      "id": "S12-011",
+      "status": "PROVEN",
+      "title": "Honest Disk Accounting: Allocated Blocks, Pinned Hard Links, No Partial Numbers",
+      "summary": "Reclaimable bytes are summed from st_blocks, not logical size or df. A hard link whose other names live outside the candidate is pinned, not reclaimable; links fully inside are counted once. A walk that hits its budget or cannot read a directory refuses the candidate instead of reporting a partial total.",
+      "principle": "Never trust df alone on copy-on-write filesystems; budget-truncated scans must be marked so they never invent phantom growth or phantom savings.",
+      "physics": "Upstream Btrfs telemetry multiplies device sizes by 512-byte sectors with live profile ratios (dup/raid1 = 2x) and excludes truncated scan pairs from blame deltas.",
+      "bedrockMapping": "packages/host/disk-invariants.ts CandidateVerdict.allocatedBytes / pinnedBytes."
+    },
+    {
+      "id": "S12-012",
+      "status": "LIVE",
+      "title": "Agent-Session Scratch Is Reaped Only When Nothing Unsaved Can Be Lost",
+      "summary": "Per-session scratch under declared ephemeral roots is reaped only when it is not protected, no work file outside dependency/build dirs changed within the idle window, no live process, lease or service references it, no sensitive ignored file sits inside, and every git repo inside has zero tracked changes, zero unpushed commits and a remote. Small notes are kept beside the reaped dirs.",
+      "principle": "Agent harnesses leave throwaway clones and installs in persistent tmp roots and nothing reaps them; install churn inside node_modules must not count as work, but a fresh empty scratch dir must.",
+      "physics": "One live run on a development laptop: 34 idle sessions reaped, 16 held, 14.5 GiB freed by df.",
+      "bedrockMapping": "packages/host ephemeral reaper on top of planCleanup with minAgeMs = idle window."
+    },
+    {
+      "id": "S12-013",
+      "status": "PROVEN",
+      "title": "Monotonic Daily Token Ledger: A Machine-Day Is Replaced Whole and Never Lowered",
+      "summary": "One row per day, machine, provider and model. A machine-day is replaced as a whole, and only by a snapshot whose token total and cost total are each at least what is recorded. A lower snapshot is refused; a deliberate lowering needs a written reason and leaves a correction record. A line that cannot be read stops the sync rather than writing a shorter history over a damaged one.",
+      "principle": "Agent tools delete old transcripts and usage caches reset; a number that was true last month can vanish. The ratchet catches dropped and truncated telemetry, and whole-day replacement stops a renamed model from counting twice.",
+      "physics": "Upstream ledger is one append-only JSONL file merged from every machine and mirrored, with plain code-unit ordering so every machine writes identical bytes and a mirror diff shows only real changes.",
+      "bedrockMapping": "packages/think/token-ledger.ts appendDailyUsage / parseLedgerJsonl."
+    },
+    {
+      "id": "S12-014",
+      "status": "PROVEN",
+      "title": "Money Is Integer Minor Units: Float Cost Fields Are Refused at the Door",
+      "summary": "Token counts and shadow cost are safe integers; rates are integer minor units per billion tokens so sub-cent list prices stay exact; rounding happens once per row, half-up, with BigInt intermediates. A legacy float costUsd field in a ledger line is refused, not coerced.",
+      "principle": "Summing floats across thousands of rows drifts and hides regressions; integer money makes the monotonic cost ratchet exact.",
+      "physics": "The upstream ledger stores costUsd as a float; the harvest closes that gap.",
+      "bedrockMapping": "packages/think/token-ledger.ts costMinor; packages/contract money (Cents) for downstream totals."
+    },
+    {
+      "id": "S12-015",
+      "status": "PROVEN",
+      "title": "Price by Exact Model Id at Current List Rates: Retired, Unknown and Stale Cards Are Refused",
+      "summary": "Shadow cost uses a dated price card keyed by exact model id. A retired model, an unknown or look-alike id, a card older than its freshness window, or a card dated in the future is refused, never priced by substring match or by falling back to another model rate.",
+      "principle": "Subscription tokens are only honestly comparable when priced at list rates; a silent fallback price is a confident wrong number.",
+      "physics": "A retired agent kept spending through a bare model alias that resolved to an old model for days after routing changed; an older pricing helper priced any unknown id at the flagship rate. A codex rate card already matched exact ids only and listed the rest as unpriced.",
+      "bedrockMapping": "packages/think/token-ledger.ts PriceCard / shadowCostMinor."
+    },
+    {
+      "id": "S12-016",
+      "status": "PROVEN",
+      "title": "Seat Utilisation and Leverage: Catch the Barely-Used Seat and the Overrun Seat",
+      "summary": "Utilisation is used tokens over the seat cap in basis points (0.4% is 40 bps). Below the waste floor the seat is WASTE; above the cap it is OVER_CAP. Leverage is shadow cost at list rates over the subscription fee, and price drift is shadow cost minus what the telemetry source priced.",
+      "principle": "A paid seat at a fraction of a percent of its cap is pure waste; a seat whose list-price value is many times its fee is the cheapest compute in the fleet and should absorb more work.",
+      "physics": "Fleet token findings: one day of spend was 99% flagship-model main chats; moving worker lanes to a mid-tier model cut 21% (to the small tier 35%) on the same calls, and context trimming alone tops out near 1.5x, so 3x needs the work off the flagship.",
+      "bedrockMapping": "packages/think/token-ledger.ts computeUtilisation."
+    },
+    {
+      "id": "S12-017",
+      "status": "PROVEN",
+      "title": "Context Size Is the Hidden Bill: Every Call Re-Reads the Whole Window",
+      "summary": "Cache reads beyond 100k tokens are paid on every call; agents doing their own file reads interleaved with edits re-read the full context each time, and re-reading the same file is pure waste. Delegate plain reads to a small-model sub-agent and start fresh sessions before the window bloats.",
+      "principle": "Price per call scales with context, not with the size of the edit.",
+      "physics": "Measured over one day across three busy seats: context over 100k cost 43 dollars at list price, top-model self-reading about 92 dollars, re-reading the same file 22 dollars; after fixes average context fell from 201k to 138k and cost per call fell 19%.",
+      "bedrockMapping": "packages/think prompt-infra context budget; ties to GQ-023 cost per accepted change."
+    },
+    {
+      "id": "S12-018",
+      "status": "PROVEN",
+      "title": "GQ-023 Cost Bridge: Shadow Cost per Accepted Change Fails Closed",
+      "summary": "Join the window shadow cost with change receipts and count only accepted changes: merged, not reverted within 14 days, and observed serving on DEV, each a strict boolean. Zero accepted changes or zero priced usage is UNMEASURABLE (exit 2); duplicate receipts and receipts missing a flag are refused.",
+      "principle": "Cost per accepted change is the honest unit of agent productivity; \"free changes\" from missing telemetry and \"infinite cost\" from zero acceptance must never appear as numbers.",
+      "physics": "The existing GQ-023 meter reported tokens per accepted commit with tokensObserved still null; the bridge supplies the priced numerator from the ledger.",
+      "bedrockMapping": "packages/think/token-ledger.ts costPerAcceptedChange feeding packages/think/gq023-meter.ts."
+    },
+    {
+      "id": "S12-019",
+      "status": "CANDIDATE",
+      "title": "Give agents a working example in a new repo before scaling greenfield work",
+      "summary": "Start with one working feature, an example to copy and a test that rejects a broken version. Expand autonomy once the example survives a fresh checkout. (S39)",
+      "principle": "New repositories lack the maintained patterns of mature ones. Compare first-pass acceptance with and without the seed.",
+      "bedrockMapping": "Try the smallest scaffold and its sibling test before parallel work.",
+      "tags": [
+        "project setup",
+        "scaffold",
+        "demos",
+        "starter",
+        "brownfield"
+      ],
+      "topicPairs": [
+        [
+          "new empty blank greenfield initial fresh scratch starting bootstrap seed scaffold skeleton",
+          "project repo repository codebase service prototype"
+        ],
+        [
+          "greenfield bootstrap scaffold seed starter scratch",
+          "agent assistant autonomy autonomous example pattern template test app product application"
+        ]
+      ]
+    },
+    {
+      "id": "S12-020",
+      "status": "CANDIDATE",
+      "title": "Share a client UI framework across products after two real uses (Dune)",
+      "summary": "Find a repeated product change. Put its invariant in one shared builder, then have a second consumer use it unchanged. Keep one-off behavior local. (S35, S40)",
+      "principle": "Reuse requires a second real consumer. A private framework is evidence of an approach, not a public API specification.",
+      "bedrockMapping": "Compare both consumers against the same contract fixture.",
+      "tags": [
+        "client",
+        "design system",
+        "duplication",
+        "reuse",
+        "components"
+      ],
+      "topicPairs": [
+        [
+          "shared share sharing duplicate duplicated reuse reusable repeated multiple across both two second copied",
+          "ui component widget interface screen form modal dialog button table layout frontend dashboard library framework"
+        ]
+      ]
+    },
+    {
+      "id": "S12-021",
+      "status": "CANDIDATE",
+      "title": "When to write a custom language or DSL for agents (potetolang)",
+      "summary": "Try a typed API and a failing fixture first. Revisit a new language only for a recurring error the host cannot catch, with a tested handover path. (S35)",
+      "principle": "Private evaluations cannot establish a local gain. Include ongoing tool support and client exit costs.",
+      "bedrockMapping": "Compare accepted changes and unaided rebuilds on the same task.",
+      "tags": [
+        "compiler",
+        "domain specific language",
+        "framework",
+        "handover"
+      ],
+      "topicPairs": [
+        [
+          "custom new invent write create build introduce design define our own little tiny mini domain special replace",
+          "syntax language grammar notation compiler parser dsl interpreter"
+        ],
+        [
+          "dsl syntax grammar language notation",
+          "type typed api schema rules config configuration parser tool agent validation version"
+        ]
+      ]
+    },
+    {
+      "id": "S12-022",
+      "status": "CANDIDATE",
+      "title": "Which skills to load at startup and what they cost (disable-model-invocation)",
+      "summary": "Move repeat mistakes into checks. Load niche guidance on demand. Test the remaining prose only if an outcome could change the decision. (S36, S38, S42)",
+      "principle": "Discovery rules vary by harness. Measure the actual startup payload and regressions on the same tasks.",
+      "bedrockMapping": "Inspect the installed skill list before paying for an ablation.",
+      "tags": [
+        "agent skill",
+        "prompt overhead",
+        "context window",
+        "on demand",
+        "ablation"
+      ],
+      "topicPairs": [
+        [
+          "skill skills context prompt prompts instructions guidance markdown prose rules documentation agents.md",
+          "startup boot start session turn every always load loaded loading initial window overhead tokens default automatically bloated bloat trim reduce shrink huge"
+        ]
+      ]
+    },
+    {
+      "id": "S12-023",
+      "status": "CANDIDATE",
+      "title": "Keep failed checks and trust levels visible in a statechart report",
+      "summary": "Generate views from the same proof. Inject a failed check and a weak assumption. Reject a view that hides the failure or upgrades the assumption. (S38)",
+      "principle": "A report may compress evidence without increasing certainty.",
+      "bedrockMapping": "Compare reported findings and trust levels against their proof IDs.",
+      "tags": [
+        "proof",
+        "evidence",
+        "verification",
+        "summary"
+      ],
+      "topicPairs": [
+        [
+          "report summary chart dashboard graph view diagram status badge export visualization results statechart",
+          "failed failing failures failure red fail hidden hide hiding omitted omit suppressed lost green proof evidence assumption trust unverified warnings invalid"
+        ]
+      ]
+    },
+    {
+      "id": "S12-024",
+      "status": "CANDIDATE",
+      "title": "Test the bottleneck before adding a software factory or automation platform (buy-hard)",
+      "summary": "Prove one user journey and identify its slowest step before adding infrastructure. Retire a tool if removing it leaves acceptance unchanged. (S35, S43)",
+      "principle": "Purchasing capacity has no leverage when the constraint is review or product quality.",
+      "bedrockMapping": "Compare complete, accepted journeys on a fixed workload.",
+      "tags": [
+        "infrastructure",
+        "adoption",
+        "new tool",
+        "capacity"
+      ],
+      "topicPairs": [
+        [
+          "automation automate automating platform pipeline infrastructure framework tooling factory orchestrator orchestrate",
+          "before justify worth investment expensive premature overkill investing shipping shipped actual users bottleneck complexity overengineered overengineering buying buy"
+        ]
+      ]
+    },
+    {
+      "id": "S12-025",
+      "status": "CANDIDATE",
+      "title": "Stop a polling job from waking an idle agent with event-driven triggers",
+      "summary": "Compare stable event IDs before invoking a model. Replay the same input twice and require zero model calls on the second pass. Surface read errors. (S41, S44)",
+      "principle": "Silence is only meaningful after a successful read. Keep failed items available for review.",
+      "bedrockMapping": "Test a new event, a duplicate, and a failed fetch separately.",
+      "tags": [
+        "cron",
+        "scheduler",
+        "wakes",
+        "duplicates",
+        "trigger"
+      ],
+      "topicPairs": [
+        [
+          "cron schedule scheduled scheduler periodic hourly nightly timer poll polling loop job routine wakes waking wake recurring minutes minute hour",
+          "idle empty nothing unchanged duplicates duplicate event events triggered trigger model tokens spend agent quiet zero updates"
+        ]
+      ]
+    },
+    {
+      "id": "S12-026",
+      "status": "CANDIDATE",
+      "title": "Stop wasting finite compute by tracking throughput per accepted change",
+      "summary": "Count retries, verification and review against accepted work. Improve the limiting step before adding agents. Treat missing cost data as unknown. (S36, S43, S44)",
+      "principle": "This is a local measurement rule. Publication counts and agent starts do not measure delivered features.",
+      "bedrockMapping": "Use GQ-023 with observed cost and the same acceptance test.",
+      "tags": [
+        "finite compute",
+        "throughput",
+        "token waste",
+        "review time",
+        "rework",
+        "budget"
+      ],
+      "topicPairs": [
+        [
+          "compute cost costs expensive spend budget usage tokens token price bill wasted wasting throughput efficiency resources",
+          "merged shipped completed accepted change changes task tasks feature outcome result pr pull request review useful delivered throughput agent agents retries per measure measuring average productivity"
+        ]
+      ]
+    }
+  ]
+}

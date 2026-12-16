@@ -1,0 +1,9 @@
+id: v3-raw-cross-boundary-key
+language: typescript
+severity: error
+message: "A cross-boundary resource key is built by hand; two sides spelling the prefix differently produce a silent mismatch."
+note: "Fix: build the key with the one helper exported by the contract module (e.g. streamKey(id)) on both sides."
+ignores: ["**/contract/**", "**/contracts/**", "**/*.contract.ts", "**/*.test.ts", "**/*.spec.ts", "**/fixtures/**"]
+rule:
+  kind: template_string
+  regex: "^`(member|tenant|stream|room|account|workspace|org|channel)_\\$\\{"

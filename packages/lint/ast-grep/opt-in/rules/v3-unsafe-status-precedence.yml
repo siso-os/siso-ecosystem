@@ -1,0 +1,22 @@
+id: v3-unsafe-status-precedence
+language: typescript
+severity: error
+message: "A loose substring 'offline' test runs before the live/online check; unrelated text (\"agent is offline\") ends a live session."
+note: "Fix: test the positive/live markers first, and match status tokens exactly (=== 'offline' or an anchored regex)."
+rule:
+  kind: if_statement
+  all:
+    - has:
+        field: condition
+        has:
+          stopBy: end
+          kind: call_expression
+          any:
+            - regex: "\\.includes\\(\\s*['\"`]offline['\"`]\\s*\\)$"
+            - regex: "^/[^/]*offline[^/]*/[a-z]*\\.test\\("
+    - precedes:
+        stopBy: end
+        kind: if_statement
+        has:
+          field: condition
+          regex: "(?i)(live|online|public|broadcast|streaming|on_?air)"

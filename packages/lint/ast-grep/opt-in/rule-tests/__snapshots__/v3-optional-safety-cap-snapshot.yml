@@ -1,0 +1,95 @@
+id: v3-optional-safety-cap
+snapshots:
+  "interface PoolOptions { memoryMb?: number }":
+    labels:
+    - source: "memoryMb?: number"
+      style: primary
+      start: 24
+      end: 41
+    - source: memoryMb
+      style: secondary
+      start: 24
+      end: 32
+    - source: PoolOptions
+      style: secondary
+      start: 10
+      end: 21
+    - source: "interface PoolOptions { memoryMb?: number }"
+      style: secondary
+      start: 0
+      end: 43
+  "interface RunnerOptions { maxConcurrency?: number; rateLimit?: number }":
+    labels:
+    - source: "maxConcurrency?: number"
+      style: primary
+      start: 26
+      end: 49
+    - source: maxConcurrency
+      style: secondary
+      start: 26
+      end: 40
+    - source: RunnerOptions
+      style: secondary
+      start: 10
+      end: 23
+    - source: "interface RunnerOptions { maxConcurrency?: number; rateLimit?: number }"
+      style: secondary
+      start: 0
+      end: 71
+  "interface SandboxSpec {\n  timeoutMs?: number // optional, no default\n}":
+    labels:
+    - source: "timeoutMs?: number"
+      style: primary
+      start: 26
+      end: 44
+    - source: timeoutMs
+      style: secondary
+      start: 26
+      end: 35
+    - source: SandboxSpec
+      style: secondary
+      start: 10
+      end: 21
+    - source: |-
+        interface SandboxSpec {
+          timeoutMs?: number // optional, no default
+        }
+      style: secondary
+      start: 0
+      end: 70
+  "interface WorkerConfig { readonly maxRssMb?: number }":
+    labels:
+    - source: "readonly maxRssMb?: number"
+      style: primary
+      start: 25
+      end: 51
+    - source: maxRssMb
+      style: secondary
+      start: 34
+      end: 42
+    - source: WorkerConfig
+      style: secondary
+      start: 10
+      end: 22
+    - source: "interface WorkerConfig { readonly maxRssMb?: number }"
+      style: secondary
+      start: 0
+      end: 53
+  "type SandboxLimits = { timeoutMs?: number };":
+    labels:
+    - source: "timeoutMs?: number"
+      style: primary
+      start: 23
+      end: 41
+    - source: timeoutMs
+      style: secondary
+      start: 23
+      end: 32
+    - source: SandboxLimits
+      style: secondary
+      start: 5
+      end: 18
+    - source: "type SandboxLimits = { timeoutMs?: number };"
+      style: secondary
+      start: 0
+      end: 44

@@ -1,0 +1,92 @@
+id: v3-symlink-main-guard
+snapshots:
+  "if (import.meta.filename === process.argv[1]) main();":
+    labels:
+    - source: import.meta.filename === process.argv[1]
+      style: primary
+      start: 4
+      end: 44
+    - source: ===
+      style: secondary
+      start: 25
+      end: 28
+    - source: import.meta.filename
+      style: secondary
+      start: 4
+      end: 24
+    - source: process.argv[1]
+      style: secondary
+      start: 29
+      end: 44
+  "if (import.meta.url == `file://${process.argv[1]}`) main();":
+    labels:
+    - source: import.meta.url == `file://${process.argv[1]}`
+      style: primary
+      start: 4
+      end: 50
+    - source: ==
+      style: secondary
+      start: 20
+      end: 22
+    - source: import.meta.url
+      style: secondary
+      start: 4
+      end: 19
+    - source: process.argv[1]
+      style: secondary
+      start: 33
+      end: 48
+  "if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) main();":
+    labels:
+    - source: import.meta.url === pathToFileURL(process.argv[1] ?? '').href
+      style: primary
+      start: 4
+      end: 65
+    - source: ===
+      style: secondary
+      start: 20
+      end: 23
+    - source: import.meta.url
+      style: secondary
+      start: 4
+      end: 19
+    - source: process.argv[1]
+      style: secondary
+      start: 38
+      end: 53
+  "if (import.meta.url === pathToFileURL(process.argv[1]).href) main();":
+    labels:
+    - source: import.meta.url === pathToFileURL(process.argv[1]).href
+      style: primary
+      start: 4
+      end: 59
+    - source: ===
+      style: secondary
+      start: 20
+      end: 23
+    - source: import.meta.url
+      style: secondary
+      start: 4
+      end: 19
+    - source: process.argv[1]
+      style: secondary
+      start: 38
+      end: 53
+  "if (pathToFileURL(process.argv[1]).href === import.meta.url) main();":
+    labels:
+    - source: pathToFileURL(process.argv[1]).href === import.meta.url
+      style: primary
+      start: 4
+      end: 59
+    - source: ===
+      style: secondary
+      start: 40
+      end: 43
+    - source: import.meta.url
+      style: secondary
+      start: 44
+      end: 59
+    - source: process.argv[1]
+      style: secondary
+      start: 18
+      end: 33

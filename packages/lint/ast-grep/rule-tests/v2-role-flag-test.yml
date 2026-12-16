@@ -1,0 +1,5 @@
+id: v2-role-flag
+valid:
+  - "if (can(u, 'refund.issue')) refund();"
+invalid:
+  - "if (u.isAdmin) refund();"

@@ -1,0 +1,99 @@
+// runCmd: run a shell command in its own process group; a timeout kills the whole group.
+// Never throws. Returns { status, signal, timedOut, error, out, durationMs }.
+// spawnSync's timeout only kills the shell, so a hung grandchild (node --test's per-file worker) can keep the
+// pipes open; a detached group plus kill(-pid) is what makes a timeout a real stop.
+// NODE_TEST_CONTEXT is removed from the child's env: when a CLI runs under node:test, a nested `node --test`
+// that inherits it skips every file and exits 0, a vacuous GREEN that would fake survivors and baselines.
+import { spawn } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
+
+const MAX_OUT = 1 << 20;
+
+export type RunResult = {
+  readonly status: number | null;
+  readonly signal: NodeJS.Signals | null;
+  readonly timedOut: boolean;
+  readonly stoppedEarly?: boolean;
+  readonly error: string | null;
+  readonly out: string;
+  readonly durationMs: number;
+};
+export type RunOptions = {
+  readonly cwd?: string;
+  readonly env?: NodeJS.ProcessEnv;
+  readonly timeoutMs?: number;
+  readonly stopOnMatch?: RegExp;
+  readonly abortOnMatch?: RegExp;
+};
+
+const SHELL_META = /[;&|<>`$\n"'\\*?]/;
+function spawnSpec(cmd: string): [string, string[]] {
+  if (!SHELL_META.test(cmd)) {
+    const parts = cmd.trim().split(/\s+/);
+    if (parts[0] === 'node' && parts.length > 1) return [process.execPath, parts.slice(1)];
+  }
+  return ['/bin/sh', ['-c', cmd]]; // cmd: a repo-owned gate line, never request input
+}
+
+export function runCmd(
+  cmd: string,
+  { cwd = process.cwd(), env = process.env, timeoutMs = 120_000, stopOnMatch, abortOnMatch }: RunOptions = {},
+): Promise<RunResult> {
+  return new Promise((resolve) => {
+    const t0 = Date.now();
+    let out = '';
+    let timedOut = false;
+    let stoppedEarly = false;
+    let done = false;
+    const finish = (r: Partial<RunResult>): void => {
+      if (done) return;
+      done = true;
+      resolve({ status: null, signal: null, timedOut, ...(stoppedEarly ? { stoppedEarly: true } : {}), error: null, out, durationMs: Date.now() - t0, ...r });
+    };
+    const childEnv: NodeJS.ProcessEnv = { ...env };
+    delete childEnv['NODE_TEST_CONTEXT'];
+    let child: ChildProcess;
+    try {
+      const [bin, args] = spawnSpec(cmd);
+      child = spawn(bin, args, { cwd, env: childEnv, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    } catch (e) {
+      finish({ error: e instanceof Error ? e.message : String(e) });
+      return;
+    }
+    const killGroup = (): void => {
+      try { if (child.pid !== undefined) process.kill(-child.pid, 'SIGKILL'); } catch { child.kill('SIGKILL'); }
+    };
+    const add = (b: Buffer): void => {
+      if (out.length < MAX_OUT) out += b.toString('utf8');
+      if (stopOnMatch && !stoppedEarly && !timedOut && stopOnMatch.test(out) && !(abortOnMatch?.test(out) ?? false)) {
+        stoppedEarly = true;
+        killGroup();
+      }
+    };
+    child.stdout?.on('data', add);
+    child.stderr?.on('data', add);
+    const timer = setTimeout(() => { timedOut = true; killGroup(); }, timeoutMs);
+    child.on('error', (e: NodeJS.ErrnoException) => { clearTimeout(timer); finish({ error: e.code ?? e.message }); });
+    child.on('close', (status, signal) => {
+      clearTimeout(timer);
+      killGroup(); // reap anything the command left running in its group
+      finish({ status, signal });
+    });
+  });
+}
+
+export const tail = (s: string | null | undefined, n = 8): string => (s ?? '').trim().split('\n').slice(-n).join('\n');
+/** A red run's first failing test (its TAP `not ok` line and error message), then the summary tail: counts alone name
+ *  nothing (M-T07's baseline went red in a cert as "pass 10, fail 1" and no more). */
+export function failTail(s: string | null | undefined): string {
+  const lines = (s ?? '').trim().split('\n');
+  const at = lines.findIndex((l) => /^\s*not ok \d+ - /.test(l));
+  if (at < 0) return tail(s);
+  const err = lines.findIndex((l, k) => k > at && /^\s*error: /.test(l));
+  const depth = (l: string | undefined): number => (l ?? '').length - (l ?? '').trimStart().length;
+  // The error key and its more-indented continuation (at most 5 lines), never the code/stack keys after it.
+  const block = err < 0 || err > at + 8 ? [] : lines.slice(err + 1, err + 6);
+  const more = block.findIndex((l) => depth(l) <= depth(lines[err]));
+  const message = err < 0 || err > at + 8 ? [] : [lines[err] ?? '', ...(more < 0 ? block : block.slice(0, more))];
+  return [lines[at]?.trim() ?? '', ...message.map((l) => l.trim()), tail(s)].join('\n');
+}

@@ -1,0 +1,2 @@
+# siso-oss-check --accept: history findings CI excuses, one exact FAIL line each (the terms themselves live only in the
+# SISO_OSS_DENY secret; term#N is its line number). Public MIT root commit squashed with zero excused history findings.

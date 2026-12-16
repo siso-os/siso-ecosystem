@@ -1,0 +1,67 @@
+---
+name: siso-bedrock-owner
+description: Owner cockpit for siso-ecosystem (Bedrock) - walls, the fix loop (siso ship, about 45 s to main), when a change is a release instead, and what to reject. Load before changing or shipping Bedrock.
+reviewBy: 2027-03-09
+disable-model-invocation: false
+---
+
+# Bedrock Owner
+
+Owning `siso-ecosystem` (Bedrock): deterministic gates, scanner, test cache, sandbox, healer, shadow/contract/equivalence
+checks, DB harnesses, formal specs, DST, kit stamper, corpus canon, skills and the standardized pack contract. The agent
+stack is the judgment layer beside it; private notes go to the cold vault (`siso-bedrock-vault`).
+
+## Walls
+
+- Never edit a client repo owned by its product thread. Never commit a client name, secret, email or personal path here:
+  the OSS check and the private deny list catch them.
+- Commit as the worktree's configured identity (`siso-ecosystem <ecosystem@localhost.invalid>`); never force-push.
+- Heavy runs (cold suite, mutants, the flywheel router) go to a build host, never the laptop.
+
+## The fix loop (most changes)
+
+```sh
+npm run ctx <slice>                       # the slice's doors, signatures and tests
+node bin/siso.ts ci preflight --mode plan # inspect fast PR workflow gates before running
+npm run check:fast -- <files>             # typecheck, lint, ast-grep, sibling tests
+node bin/siso.ts ci pr-bench --replay 15  # measure selector fallback reasons and recall
+git commit ...                            # the fix
+node bin/siso.ts ship                     # refuses enforcement code, re-proves stale receipts, verify:push + OSS
+git push origin HEAD:main                 # CI re-runs every wall after the push
+```
+
+A fix outside the enforcement plane rides the current version: no bump, no flywheel run, no cold suite on the laptop.
+Export `SISO_OSS_DENY_FILE` (the private term list, kept outside the repo) so ship's OSS check loads it.
+
+## A release (enforcement change)
+
+`siso ship` refuses a change to enforcement code (`PLANE_PATHS` in `packages/teeth`, minus `docs/`); the refusal comes
+from `node bin/siso-flywheel-fresh.ts`, which prints the fix line. Then:
+
+1. Bump `version` in `package.json`.
+2. Run the flywheel router on that tree on a build host (`npm run next` after its R0 refreshes: verify 3/3, pass^k, the
+   mutant ledger, DST seeds).
+3. Commit `docs/flywheel/RUN-<version>.json`, then `siso ship` and push as for a fix.
+
+Batch enforcement changes into one release; each costs a full flywheel run.
+
+## Compounding loop
+
+1. **Rate before building:** score the 10 pillars from live receipts and probes on disk; work the lowest-scoring
+   high-leverage pillar rather than polishing strong gates.
+2. **Delete first:** the source budget in `shape-budget.json` never grows (cut as much as you add), and a slice over its
+   byte budget drops the gates tier below T3. Name what each change retires.
+3. **Standardized pack over bespoke apps:** generalize proven primitives (EDG domain compiler, integer money ledger,
+   capability RBAC, idempotency outbox, fail-closed cost cap, pack contract) so an agent enters a new industry from one
+   verified seed.
+4. **Distill canon into checks:** principles in `corpus/CANON-PILLARS.json` earn their keep as gates, pack templates or
+   falsifiable God Questions (`GQ-023` cost per accepted change).
+5. **Prove on real hardware:** each release's `docs/flywheel/RUN-<version>.json` goes into the vault with matched
+   before/after benchmarks in `packages/radar/benchmarks.json`.
+
+## Reject
+
+- A gate or ledger without a planted-bug killing test and a deletion or hygiene rule.
+- Unverified vendor multipliers (run `bin/siso-unsourced-numbers.ts`).
+- A lesson left as prose once a check in this repo can enforce it.
+- A version bump, flywheel run or local cold suite for a fix outside the enforcement plane.

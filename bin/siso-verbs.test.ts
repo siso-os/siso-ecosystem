@@ -1,0 +1,179 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { makeTmp, put } from '../test-support/support.ts';
+import { isRecord, parseJson } from '../packages/contract/contract.api.ts';
+
+function parseObj(raw: string): Record<string, unknown> {
+  const v = parseJson(raw);
+  assert.equal(isRecord(v), true, `expected JSON object: ${raw}`);
+  return isRecord(v) ? v : {};
+}
+
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const CLI = join(REPO_ROOT, 'bin/siso.ts');
+
+function runSiso(args: readonly string[], cwd = REPO_ROOT): { readonly status: number; readonly stdout: string; readonly stderr: string } {
+  const r = spawnSync(process.execPath, [CLI, ...args], { cwd, encoding: 'utf8', env: { ...process.env, TZ: 'UTC' } });
+  return { status: r.status ?? -1, stdout: r.stdout, stderr: r.stderr };
+}
+
+test('ship stops on a malformed receipt without claiming enforcement code changed', (t) => {
+  const dir = makeTmp(t, 'ship-freshness');
+  const gate = JSON.stringify(new URL('./siso-flywheel-fresh.ts', import.meta.url).href);
+  const fleet = JSON.stringify(new URL('../packages/fleet/index.ts', import.meta.url).href);
+  put(dir, {
+    'package.json': { type: 'module', version: '0.0.1' }, 'docs/flywheel/RUN-0.0.1.json': '{',
+    'bin/siso-flywheel-fresh.ts': `import { main } from ${gate}; process.exitCode = main([]);`,
+    'probe.mts': `import { runShip } from ${fleet}; process.exitCode = await runShip(process.cwd());`,
+  });
+  const env = { ...process.env, TZ: 'UTC', SISO_OSS_DENY_FILE: join(dir, 'unused') };
+  const run = (entry: string) => spawnSync(process.execPath, [entry], { cwd: dir, encoding: 'utf8', env });
+  const diagnostic = run('bin/siso-flywheel-fresh.ts');
+  assert.equal(diagnostic.status, 1);
+  assert.match(diagnostic.stdout, /RUN-0\.0\.1\.json[^\n]*JSON/);
+  const r = run('probe.mts');
+  assert.equal(r.status, 1, r.stderr);
+  assert.equal(r.stdout, diagnostic.stdout);
+  assert.equal(r.stderr, '', 'ship must stop after the freshness diagnostic on stdout');
+});
+
+test('siso ctx, route, and vaccines front-door verbs work live', (t) => {
+  const ctx = runSiso(['ctx', 'bench']);
+  assert.equal(ctx.status, 0, ctx.stderr);
+  assert.match(ctx.stdout, /^# packages\/bench$/m);
+
+  const route = runSiso(['route', 'add-gate']);
+  assert.equal(route.status, 0, route.stderr);
+  assert.match(route.stdout, /^task: add-gate$/m);
+  assert.match(route.stdout, /^verify: /m);
+  assert.ok(Math.ceil(Buffer.byteLength(route.stdout, 'utf8') / 4) < 100);
+
+  const list = runSiso(['route', '--list']);
+  assert.equal(list.status, 0, list.stderr);
+  assert.match(list.stdout, /cut-release/);
+
+  const vac = runSiso(['vaccines']);
+  assert.equal(vac.status, 0, vac.stderr);
+  const parsed = parseObj(vac.stdout);
+  assert.equal(parsed['ok'], true);
+  assert.ok(typeof parsed['total'] === 'number' && parsed['total'] >= 11);
+  assert.equal(parsed['selfTestsPassed'], parsed['total']);
+  assert.equal(parsed['targetPassed'], parsed['total']);
+
+  const vacUiMissing = runSiso(['vaccines', '--ui']);
+  assert.equal(vacUiMissing.status, 1);
+
+  const traceDir = makeTmp(t, 'siso-vac-ui');
+  const sha = 'b'.repeat(64);
+  const cp = (id: string, viewport: string, theme: string, measuredWidth: number, measuredHeight: number) => ({
+    id, viewport, theme, pass: true, measuredWidth, measuredHeight,
+    url: `https://embed.example.test/${id}`, screenshotSha256: sha,
+    surfaceMode: 'embedded-in-host', standaloneChromeVisible: false, iframeVisible: true,
+  });
+  put(traceDir, {
+    'trace.json': {
+      summaryVerdict: 'PASS',
+      checkpoints: [
+        cp('d-d', 'desktop', 'dark', 1440, 900),
+        cp('d-l', 'desktop', 'light', 1440, 900),
+        cp('m-d', 'mobile', 'dark', 390, 844),
+        cp('m-l', 'mobile', 'light', 390, 844),
+      ],
+    },
+  });
+  const vacTrace = runSiso(['vaccines', '--trace', join(traceDir, 'trace.json'), '--require-embedded']);
+  assert.equal(vacTrace.status, 0, vacTrace.stdout + vacTrace.stderr);
+  const parsedTrace = parseObj(vacTrace.stdout);
+  assert.equal(parsedTrace['ok'], true);
+  assert.ok(typeof parsedTrace['total'] === 'number' && parsedTrace['total'] >= 13);
+
+  const emptyDir = mkdtempSync(join(tmpdir(), 'siso-vac-cli-'));
+  t.after(() => rmSync(emptyDir, { recursive: true, force: true }));
+  const vacEmpty = runSiso(['vaccines', '--repo', emptyDir]);
+  assert.equal(vacEmpty.status, 1);
+});
+
+test('siso adopt --upgrade exits 1 on conflict, siso merkle rejects JSON 42 and matches reversed rows', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'siso-verbs-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+
+  const add = runSiso(['adopt', '--add', 'vaccines', dir]);
+  assert.equal(add.status, 0, add.stderr);
+  const grafted = join(dir, 'ops/graft/vaccines/vaccine.ts');
+  writeFileSync(grafted, `${readFileSync(grafted, 'utf8')}\n// local edit\n`);
+  const upConflict = runSiso(['adopt', '--upgrade', dir]);
+  assert.equal(upConflict.status, 1, 'adopt --upgrade must exit 1 on conflicts');
+  const upForce = runSiso(['adopt', '--upgrade', dir, '--force']);
+  assert.equal(upForce.status, 0, upForce.stderr);
+
+  const badNum = join(dir, 'num.json');
+  writeFileSync(badNum, '42\n');
+  const badMerkle = runSiso(['merkle', badNum, badNum]);
+  assert.equal(badMerkle.status, 2, 'merkle must reject primitive JSON 42');
+  assert.match(badMerkle.stderr, /expected a JSON object/);
+
+  const left = join(dir, 'left.json');
+  const right = join(dir, 'right.json');
+  writeFileSync(left, JSON.stringify({
+    orders: [
+      { id: '11111111-1111-4111-8111-111111111111', sku: 'A', cents: 100 },
+      { id: '22222222-2222-4222-8222-222222222222', sku: 'B', cents: 200 },
+    ],
+  }));
+  writeFileSync(right, JSON.stringify({
+    orders: [
+      { id: '22222222-2222-4222-8222-222222222222', sku: 'B', cents: 200 },
+      { id: '11111111-1111-4111-8111-111111111111', sku: 'A', cents: 100 },
+    ],
+  }));
+  const okMerkle = runSiso(['merkle', left, right]);
+  assert.equal(okMerkle.status, 0, okMerkle.stdout + okMerkle.stderr);
+  assert.equal(parseObj(okMerkle.stdout)['equal'], true);
+});
+
+test('siso compound, fix, and evolve verbs are wired cleanly', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'siso-orphans-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+
+  assert.equal(runSiso(['compound', 'help']).status, 0);
+  const fixDry = runSiso(['fix', '--root', dir, '--dry-run']);
+  assert.equal(fixDry.status, 0, fixDry.stderr);
+
+  const basePath = join(dir, 'base.json');
+  const leanerPath = join(dir, 'leaner.json');
+  const bloatPath = join(dir, 'bloat.json');
+  writeFileSync(basePath, JSON.stringify({ id: 'base', passRate: 1, mutantKills: 100, lines: 500, latencyMs: 100 }));
+  writeFileSync(leanerPath, JSON.stringify({ id: 'lean', passRate: 1, mutantKills: 100, lines: 450, latencyMs: 98 }));
+  writeFileSync(bloatPath, JSON.stringify({ id: 'bloat', passRate: 1, mutantKills: 100, lines: 560, latencyMs: 80 }));
+
+  const evOk = runSiso(['evolve', 'eval', basePath, leanerPath]);
+  assert.equal(evOk.status, 0, evOk.stderr);
+  assert.equal(parseObj(evOk.stdout)['admitted'], true);
+
+  const evNo = runSiso(['evolve', 'eval', basePath, bloatPath]);
+  assert.equal(evNo.status, 1, evNo.stderr);
+  assert.equal(parseObj(evNo.stdout)['admitted'], false);
+});
+
+test('siso guard front-door verb routes compile, dispatch and claims', (t) => {
+  const dir = makeTmp(t, 'siso-guard');
+  put(dir, { 'ok.json': { claims: [{ kind: 'file', path: 'package.json' }] }, 'bad.json': { claims: [{ kind: 'commit', sha: 'HEAD' }] } });
+  assert.equal(runSiso(['guard', '--help']).status, 0);
+  assert.equal(runSiso(['guard', 'claims', '--repo', REPO_ROOT, join(dir, 'ok.json')]).status, 0);
+  assert.equal(runSiso(['guard', 'claims', '--repo', REPO_ROOT, join(dir, 'bad.json')]).status, 1);
+});
+
+test('siso ci separates manifest verification errors from the local planner', t => {
+  const repo = makeTmp(t, 'ci-verbs');
+  const bad = runSiso(['ci', 'verify', '--today', 'invalid'], repo);
+  assert.equal(bad.status, 2);
+  assert.match(bad.stderr, /^verify: expected --today/);
+  const help = runSiso(['ci', 'local', '--help'], repo);
+  assert.equal(help.status, 0);
+  assert.match(help.stdout, /--trust-adapter/);
+});

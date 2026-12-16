@@ -1,0 +1,36 @@
+id: v3-hardcoded-export-limit
+snapshots:
+  "const csv = toCsv(rows.slice(0, 1000)); const total = rows.length;":
+    labels:
+    - source: rows.slice(0, 1000)
+      style: primary
+      start: 18
+      end: 37
+    - source: const csv = toCsv(rows.slice(0, 1000)); const total = rows.length;
+      style: secondary
+      start: 0
+      end: 66
+  const rows = await q('SELECT * FROM ledger ORDER BY id LIMIT 1000'); const total = await q('SELECT count(*) FROM ledger');:
+    labels:
+    - source: "'SELECT * FROM ledger ORDER BY id LIMIT 1000'"
+      style: primary
+      start: 21
+      end: 66
+    - source: >-
+        const rows = await q('SELECT * FROM ledger ORDER BY id LIMIT 1000'); const
+        total = await q('SELECT count(*) FROM ledger');
+      style: secondary
+      start: 0
+      end: 122
+  "const sql = `SELECT id, amount FROM payouts WHERE week = ${w} LIMIT 5000`; export const totalLabel = 'Total';":
+    labels:
+    - source: "`SELECT id, amount FROM payouts WHERE week = ${w} LIMIT 5000`"
+      style: primary
+      start: 12
+      end: 73
+    - source: >-
+        const sql = `SELECT id, amount FROM payouts WHERE week = ${w} LIMIT 5000`;
+        export const totalLabel = 'Total';
+      style: secondary
+      start: 0
+      end: 109

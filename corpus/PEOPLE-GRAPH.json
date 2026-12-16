@@ -1,0 +1,330 @@
+{
+  "schema": "siso-people-graph/1",
+  "generated": "2026-12-12",
+  "reviewBy": "2027-03-09",
+  "note": "handles and orgs entered from memory; handleVerified stays false until someone opens the profile and records the date",
+  "people": [
+    {
+      "id": "lauren-tan",
+      "name": "Lauren Tan",
+      "handles": {
+        "x": "poteto",
+        "github": "poteto"
+      },
+      "orgs": [
+        "Grok Bot, SpaceX / xAI (AI Engineer 2026 talk, slide 0:20)",
+        "Meta (React Compiler), earlier"
+      ],
+      "coreIdeas": [
+        "inverse pyramid: codebase, static analysis, verification, prose, human review (slide 2:07)",
+        "every correction becomes a deterministic check, not another prose line (3:13-3:24)",
+        "build order: lint rule with fix guidance in the error, clean up old patterns, verification, then automation (15:11-15:46)",
+        "ban 99% of comments (65,824 to 1,227 on Grok Bot); reverts steady at about 0.5%",
+        "Dune: an in-house desktop client framework that encodes engineering taste so non-engineers ship safely and apps reuse one foundation; no API or code disclosed (S35, Dec 10 2026)",
+        "potetolang: a language as an agent harness, listed apart from her compiler and static analysis tool; private evals only, so SISO watches it behind the W1 gate in STACK-DECISIONS.json (S35)",
+        "disable-model-invocation: true on heavy skills (59 of 60 in pstack) plus the 3-arm /no-prose ablation (full, domain-only, minimal root; delete the arm that fails) (S36, S38)",
+        "/statechart soundness for TLA+ and Lean 4 views: never hide a failing node, never upgrade a trust class, exit 0/1/2 (S38)",
+        "under 20 percent of PRs go to new features; the rest is polish, and unshipping is routine (S36, 00:15:41 and 00:49:17)",
+        "buy-hard warning against factories: a $5,000 tennis racket before you have shipped anything (S35, 01:13:24)"
+      ],
+      "sources": [
+        "S23",
+        "S33",
+        "S34",
+        "S35",
+        "S36",
+        "S37",
+        "S38",
+        "S39",
+        "S40",
+        "S41",
+        "S42",
+        "S43",
+        "S44"
+      ],
+      "bottlenecks": [
+        "B05",
+        "B08"
+      ],
+      "handleVerified": true,
+      "verifiedOn": "2026-12-10"
+    },
+    {
+      "id": "joran-dirk-greef",
+      "name": "Joran Dirk Greef",
+      "handles": {
+        "x": "jorandirkgreef",
+        "github": "jorangreef"
+      },
+      "orgs": [
+        "TigerBeetle"
+      ],
+      "coreIdeas": [
+        "TigerStyle: static bounds, assertion density, negative-space assertions",
+        "deterministic simulation testing"
+      ],
+      "sources": [],
+      "bottlenecks": [
+        "B05",
+        "B06"
+      ],
+      "handleVerified": false,
+      "verifiedOn": null
+    },
+    {
+      "id": "dex-horthy",
+      "name": "Dex Horthy",
+      "handles": {
+        "x": "dexhorthy",
+        "github": "dexhorthy"
+      },
+      "orgs": [
+        "HumanLayer"
+      ],
+      "coreIdeas": [
+        "12-factor agents",
+        "intentional context compaction; avoid the dumb zone"
+      ],
+      "sources": [],
+      "bottlenecks": [
+        "B08"
+      ],
+      "handleVerified": false,
+      "verifiedOn": null
+    },
+    {
+      "id": "geoffrey-huntley",
+      "name": "Geoffrey Huntley",
+      "handles": {
+        "x": "GeoffreyHuntley",
+        "github": "ghuntley"
+      },
+      "orgs": [
+        "independent"
+      ],
+      "coreIdeas": [
+        "Ralph loop: one task per loop, specs plus back-pressure from tests"
+      ],
+      "sources": [],
+      "bottlenecks": [
+        "B05",
+        "B08"
+      ],
+      "handleVerified": false,
+      "verifiedOn": null
+    },
+    {
+      "id": "mitchell-hashimoto",
+      "name": "Mitchell Hashimoto",
+      "handles": {
+        "x": "mitchellh",
+        "github": "mitchellh"
+      },
+      "orgs": [
+        "Ghostty (prior: HashiCorp)"
+      ],
+      "coreIdeas": [
+        "agent-assisted work on a real codebase with human-owned design"
+      ],
+      "sources": [],
+      "bottlenecks": [
+        "B08"
+      ],
+      "handleVerified": false,
+      "verifiedOn": null
+    },
+    {
+      "id": "hillel-wayne",
+      "name": "Hillel Wayne",
+      "handles": {
+        "x": "hillelogram",
+        "github": "hwayne"
+      },
+      "orgs": [
+        "independent"
+      ],
+      "coreIdeas": [
+        "formal methods where interleaving bugs live; humans own the properties"
+      ],
+      "sources": [
+        "S08"
+      ],
+      "bottlenecks": [
+        "B07"
+      ],
+      "handleVerified": false,
+      "verifiedOn": null
+    },
+    {
+      "id": "charity-majors",
+      "name": "Charity Majors",
+      "handles": {
+        "x": "mipsytipsy",
+        "github": null
+      },
+      "orgs": [
+        "Honeycomb"
+      ],
+      "coreIdeas": [
+        "production observability as the backstop when review cannot scale"
+      ],
+      "sources": [
+        "S09"
+      ],
+      "bottlenecks": [
+        "B06",
+        "B10"
+      ],
+      "handleVerified": false,
+      "verifiedOn": null
+    },
+    {
+      "id": "kent-beck",
+      "name": "Kent Beck",
+      "handles": {
+        "x": "KentBeck",
+        "github": "KentBeck"
+      },
+      "orgs": [
+        "independent"
+      ],
+      "coreIdeas": [
+        "augmented coding: reversibility, option value, verification economics"
+      ],
+      "sources": [],
+      "bottlenecks": [
+        "B05",
+        "B10"
+      ],
+      "handleVerified": false,
+      "verifiedOn": null
+    },
+    {
+      "id": "simon-willison",
+      "name": "Simon Willison",
+      "handles": {
+        "x": "simonw",
+        "github": "simonw"
+      },
+      "orgs": [
+        "Datasette"
+      ],
+      "coreIdeas": [
+        "agentic engineering vs vibe coding: red/green TDD, real execution, context hygiene"
+      ],
+      "sources": [],
+      "bottlenecks": [
+        "B05",
+        "B08"
+      ],
+      "handleVerified": false,
+      "verifiedOn": null
+    },
+    {
+      "id": "theo-browne",
+      "name": "Theo Browne",
+      "handles": {
+        "x": "theo",
+        "github": "t3dotgg"
+      },
+      "orgs": [
+        "T3 / Ping"
+      ],
+      "coreIdeas": [
+        "fast TypeScript toolchains; tsc-rs (claimed, unverified)"
+      ],
+      "sources": [
+        "S13"
+      ],
+      "bottlenecks": [
+        "B01"
+      ],
+      "handleVerified": false,
+      "verifiedOn": null
+    },
+    {
+      "id": "garry-tan",
+      "name": "Garry Tan",
+      "handles": {
+        "x": "garrytan",
+        "github": "garrytan"
+      },
+      "orgs": [
+        "Y Combinator"
+      ],
+      "coreIdeas": [
+        "gstack: role-based review personas; boil the lake, but not the ocean"
+      ],
+      "sources": [],
+      "bottlenecks": [
+        "B08"
+      ],
+      "handleVerified": false,
+      "verifiedOn": null
+    },
+    {
+      "id": "steve-yegge",
+      "name": "Steve Yegge",
+      "handles": {
+        "x": "Steve_Yegge",
+        "github": "steveyegge"
+      },
+      "orgs": [
+        "Sourcegraph"
+      ],
+      "coreIdeas": [
+        "beads: git-backed task graph for agents"
+      ],
+      "sources": [
+        "S10"
+      ],
+      "bottlenecks": [
+        "B08"
+      ],
+      "handleVerified": false,
+      "verifiedOn": null
+    },
+    {
+      "id": "john-ousterhout",
+      "name": "John Ousterhout",
+      "handles": {
+        "x": null,
+        "github": null
+      },
+      "orgs": [
+        "Stanford"
+      ],
+      "coreIdeas": [
+        "deep modules; comments carry the non-obvious why"
+      ],
+      "sources": [],
+      "bottlenecks": [
+        "B01",
+        "B09"
+      ],
+      "handleVerified": false,
+      "verifiedOn": null
+    },
+    {
+      "id": "cindy-sridharan",
+      "name": "Cindy Sridharan",
+      "handles": {
+        "x": "copyconstruct",
+        "github": null
+      },
+      "orgs": [],
+      "coreIdeas": [
+        "most agent tokens (about 70%) go to verification; quoted by Lauren Tan at 12:05"
+      ],
+      "sources": [
+        "S34"
+      ],
+      "bottlenecks": [
+        "B04",
+        "B05"
+      ],
+      "handleVerified": false,
+      "verifiedOn": null
+    }
+  ]
+}

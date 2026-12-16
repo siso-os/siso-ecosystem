@@ -1,0 +1,6 @@
+# The canary deny list verify always loads (siso-oss-check --require-deny): made-up names that must never appear in
+# the repo, so the private-term rule and its normaliser run on every verify. CI adds the real list from a secret
+# through $SISO_OSS_DENY_FILE. This file is the one place these names may be written; the check skips it.
+Quillfeather Holdings
+Zarnovik
+Bellcrest Tavern Group

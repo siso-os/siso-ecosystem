@@ -1,0 +1,7 @@
+id: v2-swallowed-promise-catch
+valid:
+  - "p.catch((e) => report(e));"
+invalid:
+  - "p.catch(() => undefined);"
+  - "p.catch(() => null);"
+  - "p.catch(noop);"

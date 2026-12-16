@@ -1,0 +1,62 @@
+id: ban-handrolled-retry-loop
+snapshots:
+  "do { try { await sleep(10); work(); break; } catch (e) { last = e; } } while (++tries < 5);":
+    labels:
+    - source: >-
+        do { try { await sleep(10); work(); break; } catch (e) { last = e; } } while
+        (++tries < 5);
+      style: primary
+      start: 0
+      end: 91
+    - source: sleep(10)
+      style: secondary
+      start: 17
+      end: 26
+    - source: catch (e) { last = e; }
+      style: secondary
+      start: 45
+      end: 68
+    - source: try { await sleep(10); work(); break; } catch (e) { last = e; }
+      style: secondary
+      start: 5
+      end: 68
+  "for (let i = 0; i < 3; i++) { try { return await fetch(url); } catch { await sleep(100 * i); } }":
+    labels:
+    - source: >-
+        for (let i = 0; i < 3; i++) { try { return await fetch(url); } catch { await
+        sleep(100 * i); } }
+      style: primary
+      start: 0
+      end: 96
+    - source: fetch(url)
+      style: secondary
+      start: 49
+      end: 59
+    - source: catch { await sleep(100 * i); }
+      style: secondary
+      start: 63
+      end: 94
+    - source: try { return await fetch(url); } catch { await sleep(100 * i); }
+      style: secondary
+      start: 30
+      end: 94
+  "while (n-- > 0) { try { return await fetch(url, { signal }); } catch (e) { await sleep(200); } }":
+    labels:
+    - source: >-
+        while (n-- > 0) { try { return await fetch(url, { signal }); } catch (e) {
+        await sleep(200); } }
+      style: primary
+      start: 0
+      end: 96
+    - source: fetch(url, { signal })
+      style: secondary
+      start: 37
+      end: 59
+    - source: catch (e) { await sleep(200); }
+      style: secondary
+      start: 63
+      end: 94
+    - source: try { return await fetch(url, { signal }); } catch (e) { await sleep(200); }
+      style: secondary
+      start: 18
+      end: 94

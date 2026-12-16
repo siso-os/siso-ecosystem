@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# {{title}} advisor: read-only refresh of the code side of the watch list. Make it fit your domain: set REPOS and
+# CHECKOUTS below. It fetches origin only; it never checks out, resets or writes anywhere. Usage: bin/refresh [days]
+set -u
+REPOS="{{repos|}}"          # GitHub repos, space-separated: owner/name
+CHECKOUTS="{{checkouts|}}"  # local clones, space-separated: <dir> or <dir>:<path>,<path> (reads origin/main only)
+DAYS=${1:-3}
+since=$(date -u -v-"${DAYS}"d +%Y-%m-%d 2>/dev/null || date -u -d "$DAYS days ago" +%Y-%m-%d)
+if [ -z "$REPOS$CHECKOUTS" ]; then echo "bin/refresh: set REPOS or CHECKOUTS at the top of this file" >&2; exit 2; fi
+[ -n "$REPOS" ] && echo "== PRs merged since $since, and open =="
+for r in $REPOS; do
+  echo "-- $r"
+  gh pr list --repo "$r" --state merged --search "merged:>=$since" --limit 400 \
+    --json number,title,mergedAt --jq '.[] | "  M #\(.number) \(.mergedAt[0:10]) \(.title)"'
+  gh pr list --repo "$r" --state open --limit 400 --json number,title --jq '.[] | "  O #\(.number) \(.title)"'
+done
+[ -n "$CHECKOUTS" ] && echo "== Commits on origin/main since $since =="
+for c in $CHECKOUTS; do
+  dir=${c%%:*}; paths=""; [ "$c" != "$dir" ] && paths=${c#*:}
+  dir=${dir/#\~/$HOME}
+  echo "-- $dir ${paths//,/ }"
+  git -C "$dir" fetch -q origin 2>/dev/null || echo "  (fetch failed: showing the last fetched origin/main)"
+  # shellcheck disable=SC2086 # paths split on purpose
+  git -C "$dir" log origin/main --since="$since" --format='  %h %ad %s' --date=short -- ${paths//,/ } | head -20
+done
+echo "Threads: t3_thread_list with allProjects and titleContains, at most 15 a page."

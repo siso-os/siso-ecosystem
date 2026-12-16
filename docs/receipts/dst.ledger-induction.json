@@ -1,0 +1,34 @@
+{
+  "schema": "siso.feature-receipt/2",
+  "feature": "dst.ledger-induction",
+  "verifier": "node --test packages/formal/quint-verify-gate.test.ts",
+  "runs": [
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 8
+    },
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 8
+    }
+  ],
+  "inputs": {
+    "files": 3,
+    "sha256": "99692ae0b78bd172ab49b4dc770510def57802dfb67bbf5256fea4b00a90c69f"
+  },
+  "planted": {
+    "mutants": [
+      "M-V2122-QUINT-IND-ONE-RUN",
+      "M-V2122-QUINT-IND-NO-INV",
+      "M-V2122-QUINT-IND-SIM"
+    ],
+    "killed": [
+      "M-V2122-QUINT-IND-ONE-RUN",
+      "M-V2122-QUINT-IND-NO-INV",
+      "M-V2122-QUINT-IND-SIM"
+    ]
+  },
+  "ms": 12057
+}

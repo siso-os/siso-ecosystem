@@ -1,0 +1,7 @@
+id: v2-command-injection
+valid:
+  - "execFileSync('git', ['log', branch]);"
+  - "execSync('git status');"
+invalid:
+  - "execSync(`git log ${branch}`);"
+  - "exec('ls ' + dir);"

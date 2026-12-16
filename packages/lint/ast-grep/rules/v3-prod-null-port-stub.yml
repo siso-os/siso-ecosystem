@@ -1,0 +1,32 @@
+id: v3-prod-null-port-stub
+language: typescript
+severity: error
+message: "A null/undefined stub is wired as a port or reader in a production entrypoint; the adapter silently reads nothing."
+note: "Fix: wire the real adapter, or fail loudly at boot (throw) when the dependency is not configured. Stubs belong in tests."
+files: ["**/bin/**"]
+ignores: ["**/*.test.ts", "**/*.spec.ts", "**/fixtures/**"]
+utils:
+  null-stub:
+    any:
+      - pattern: () => null
+      - pattern: async () => null
+      - pattern: () => undefined
+      - pattern: async () => undefined
+      - pattern: () => Promise.resolve(null)
+      - pattern: () => Promise.resolve(undefined)
+      - pattern: ($$$P) => null
+      - pattern: async ($$$P) => null
+      - pattern: ($$$P) => undefined
+      - pattern: async ($$$P) => undefined
+rule:
+  matches: null-stub
+  any:
+    - inside:
+        kind: pair
+        has:
+          field: key
+          regex: "(?i)(port|reader|read|fetch|load|get|source|client|store|adapter|provider|lookup|resolve|probe|sink|repo|query)"
+    - inside:
+        kind: arguments
+        inside:
+          kind: new_expression

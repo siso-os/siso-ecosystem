@@ -1,0 +1,36 @@
+{
+  "schema": "siso.feature-receipt/2",
+  "feature": "tools.shape-budget",
+  "verifier": "node --test bin/siso-format-check.test.ts",
+  "runs": [
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 5
+    },
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 5
+    }
+  ],
+  "inputs": {
+    "files": 3,
+    "sha256": "0a70b7ca1268dcc36c1cf966dd855ab8412e09cb44ca88f5bb879594f9959603"
+  },
+  "planted": {
+    "mutants": [
+      "M-W28",
+      "M-W29",
+      "M-V113-V15-RAISE",
+      "M-V113-V15-HELPERS"
+    ],
+    "killed": [
+      "M-W28",
+      "M-W29",
+      "M-V113-V15-RAISE",
+      "M-V113-V15-HELPERS"
+    ]
+  },
+  "ms": 1605
+}

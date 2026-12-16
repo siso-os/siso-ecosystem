@@ -1,0 +1,12 @@
+id: v2-raw-use-effect-ts
+language: typescript
+severity: error
+message: Raw useEffect in a .ts module, or through a namespace (React.useEffect, R.useEffect).
+note: "Fix: read data through a contract hook or derive it during render; move side effects into the shell."
+ignores: ["**/use-mount-effect.ts", "**/useMountEffect.ts", "**/*.test.ts"]
+rule:
+  any:
+    - pattern: useEffect($$$A)
+    - pattern: useLayoutEffect($$$A)
+    - pattern: $NS.useEffect($$$A)
+    - pattern: $NS.useLayoutEffect($$$A)

@@ -1,0 +1,9 @@
+{
+  "schema": "siso.release-config/1",
+  "killSwitch": false,
+  "caps": { "maxCommits": 60, "maxMigrations": 8 },
+  "flags": [
+    { "name": "APP_V3_SITES", "liveValue": null },
+    { "name": "APP_V3_SITES", "liveValue": "1" }
+  ]
+}

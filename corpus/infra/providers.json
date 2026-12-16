@@ -1,0 +1,149 @@
+{
+  "schema": "siso.infra-providers/1",
+  "updatedAt": "2026-12-13",
+  "epistemicNote": "Free-tier quotas and cliffs reflect verified public vendor docs as of late 2026 ([PRIMARY]); always check live vendor limits before committing production workloads. NEVER send private client data, PII, or secrets to free LLM endpoints that permit model training.",
+  "layers": [
+    {
+      "layer": "edge-and-storage",
+      "providers": [
+        {
+          "name": "Cloudflare",
+          "freeTier": "Workers 100k req/day; Pages 500 builds/mo (100 projects); R2 10 GB storage + 1M Class A + 10M Class B ops + $0 egress; Workers AI 10k Neurons/day; Zero-Trust Tunnels free.",
+          "hardCliff": "128 MiB hard RAM cap per V8 isolate/Durable Object (blocks heavy WASM like @tsrs/wasm which allocates 126.9 MiB on 1 line); no runtime Wasm JIT; Dynamic Workers bills $0.002 per unique Worker ID created/day past 1,000/mo free (~$63/mo for 1k unique IDs/day — pool IDs!); Containers (GA 2026-04-13, up to 4 vCPU/12 GiB) bill provisioned RAM+disk even while CPU is idle unless sleep timeouts are set; 100 Pages project cap; R2 overage $0.015/GB-mo ($0 egress).",
+          "paidTier": "$5/mo Workers Paid unlocks 10M req/mo + Queues + Durable Objects (10 GB SQLite/DO, $0 idle hibernation) + Dynamic Workers + Containers + R2 scale.",
+          "privacyWall": "Standard SaaS DPA; safe for build caches and hashed/encrypted payloads.",
+          "bedrockRole": "Default R2 zero-egress remote build/test cache + showcase preview hosting + edge gateway + hibernating Durable Object actors (never host heavy compilers inside 128 MiB isolates)."
+        }
+      ]
+    },
+    {
+      "layer": "compute-and-spot",
+      "providers": [
+        {
+          "name": "GCP Compute Engine (Spot VMs)",
+          "freeTier": "1x e2-micro Always Free (us-west1/central1/east1, 1 GB RAM) + $300 90-day new-account trial credits.",
+          "hardCliff": "Spot VMs can be preempted with 30s notice (treat as stateless/ephemeral); Always Free e2-micro is tiny (1 GB RAM) and US-only.",
+          "paidTier": "Spot burst boxes (auto-destroyed -> $0/day idle): e2-standard-2 (8 GB) ~$0.03/hr; e2-standard-4 (16 GB) ~$0.06/hr; t2d-standard-8 (32 GB AMD EPYC) ~$0.14/hr.",
+          "privacyWall": "Dedicated sandbox GCP project with --no-service-account --no-scopes = 0% production blast radius.",
+          "bedrockRole": "Primary elastic cloud agent boxes (siso-cloud-box) and CI burst runners for heavy x86_64/PG16/Docker/Apalache runs."
+        },
+        {
+          "name": "Oracle Cloud Infrastructure (OCI)",
+          "freeTier": "Always Free Ampere A1 ARM compute (up to 4 OCPU / 24 GB RAM pool, 200 GB block volume, 10 TB/mo egress) + 2x AMD Micro VMs.",
+          "hardCliff": "Out-of-capacity errors in popular regions; Oracle reclaims idle Always Free instances (<20% CPU/net/mem for 7 consecutive days). Never store sole copy of prod DB here.",
+          "paidTier": "Pay-As-You-Go account upgrade removes capacity starvation while preserving Always Free allowance.",
+          "privacyWall": "Standard cloud VM isolation; treat as disposable secondary cache/CI node.",
+          "bedrockRole": "Zero-cost secondary self-hosted CI/cache/telemetry box."
+        },
+        {
+          "name": "Hetzner Cloud / Dedicated",
+          "freeTier": "None ($0 free tier does not exist).",
+          "hardCliff": "Strict identity verification on new accounts; regional focus EU/US/SG.",
+          "paidTier": "CPX/CAX/CX Linux VPS: 8 GB RAM ~$6-8/mo, 16 GB RAM ~$12-16/mo, 20 TB egress included; dedicated 64 GB AX servers ~$45-65/mo.",
+          "privacyWall": "GDPR-native EU sovereignty; full root control for sovereign Postgres + containers.",
+          "bedrockRole": "Best dollar-for-dollar always-on sovereign production VPS for client Business OSes and 24/7 agent fleet hosts."
+        },
+        {
+          "name": "Railway / Fly.io / Render",
+          "freeTier": "Small trial credits ($5 one-time on Railway) or sleep-on-idle hobby sandboxes.",
+          "hardCliff": "Per-GB RAM and egress fees scale steeply past $30-50/mo compared to raw Hetzner/VPS Linux.",
+          "paidTier": "$5-20/mo convenient PaaS for rapid prototype deployments and webhook endpoints.",
+          "privacyWall": "Managed container platform; verify region residency for regulated clients.",
+          "bedrockRole": "Fast client preview deployments; migrate high-volume prod to sovereign VPS + R2."
+        }
+      ]
+    },
+    {
+      "layer": "gpu-and-colab",
+      "providers": [
+        {
+          "name": "Google Colab (Consumer CUs vs Enterprise)",
+          "freeTier": "Limited dynamic T4 sessions (strict idle timeout, non-guaranteed).",
+          "hardCliff": "Consumer Colab ToS bans headless SSH/daemon agent farms and strips kernel container namespaces (bwrap/Docker). Idle runtimes burn full CCU rate!",
+          "paidTier": "100 CUs ~$10, 500 CUs ~$50, 1,000 CUs ~$100: T4 (~1.0-1.8 CCU/hr), L4 (~1.5-4.8 CCU/hr), A100 (~14-15 CCU/hr), H100 (~18-20 CCU/hr).",
+          "privacyWall": "Use only for sanctioned interactive/batch GPU notebooks, vLLM bulk distillation, embeddings, and QLoRA evals — never unauthorized SSH agent servers.",
+          "bedrockRole": "High-yield GPU batch inference (200M-400M+ batched Qwen4-35B-A3B output tokens per 1,000 CUs on L4) and corpus embedding runs."
+        },
+        {
+          "name": "Modal / RunPod / Vast.ai",
+          "freeTier": "Modal gives $30/mo free serverless compute credits (including GPU bursts).",
+          "hardCliff": "Cold-start container setup if weights are not cached in persistent network volumes.",
+          "paidTier": "Per-second serverless GPU billing (L4 ~$0.75/hr, A100 ~$2.10/hr, H100 ~$3.50/hr); $0 idle.",
+          "privacyWall": "Modal/RunPod Secure Cloud for private model weights; avoid untrusted community hosts for private data.",
+          "bedrockRole": "Sanctioned programmatic serverless GPU bursts for AlphaEvolve loops, private open-model evals, and scheduled batch inference."
+        }
+      ]
+    },
+    {
+      "layer": "llm-apis-and-open-models",
+      "providers": [
+        {
+          "name": "OpenRouter (Live Multi-Provider Aggregator)",
+          "freeTier": "15+ `:free` models (including Gemma 4 31B, Nemotron 3 Ultra 550B, 1M ctx variants): 20 RPM / 50 RPD (1,000 RPD once >=$10 credit balance exists).",
+          "hardCliff": "Upstream free-tier providers may log prompts for training unless Zero Data Retention (ZDR) or `:tee` confidential enclave is enforced.",
+          "paidTier": "Live verified 2026-12-10 pricing: qwen/qwen4-35b-a3b = $0.024 in / $0.144 out per 1M (1M ctx); :tee verifiable enclave = $0.039 / $0.29 per 1M; qwen4-max = $1.425 / $4.275.",
+          "privacyWall": "Enable ZDR / `:tee` for non-public prompts; restrict `:free` routes strictly to public OSS/corpus research.",
+          "bedrockRole": "Live pricing oracle (zero-key public `/api/v1/models` endpoint) + ultra-low-cost open-weight triage/distillation routing."
+        },
+        {
+          "name": "Google AI Studio (Gemini API)",
+          "freeTier": "Generous free tier on Gemini Flash variants (1M-2M context).",
+          "hardCliff": "Low RPM ceiling; FREE TIER INPUTS MAY BE USED TO IMPROVE GOOGLE MODELS.",
+          "paidTier": "Paid API tier enforces zero-training data privacy + high RPM + context caching discounts.",
+          "privacyWall": "HARD WALL: Never send client data, secrets, or proprietary code to the free tier; paid tier or Vertex AI only for private workloads.",
+          "bedrockRole": "Public OSS paper/repo ingestion on free tier; massive-context synthesis on paid/subscription tier."
+        },
+        {
+          "name": "DeepSeek / Groq / Cerebras",
+          "freeTier": "Groq & Cerebras offer free developer tiers (e.g. 30 RPM / 200k-1M TPD on open models like Llama/Qwen/gpt-oss).",
+          "hardCliff": "Strict daily token caps on free tier; verify ZDR before private usage.",
+          "paidTier": "Ultra-cheap bulk & blazing tok/s: DeepSeek cache-hit pricing down to pennies/1M; Groq/Cerebras sub-second inference for instant classifier/healer loops.",
+          "privacyWall": "Verify provider ZDR & jurisdiction before routing client data (never send regulated EU/VN PII to non-compliant endpoints).",
+          "bedrockRole": "Sub-second bulk triage, synthetic fixture generation, and cheap high-volume code/doc passes."
+        },
+        {
+          "name": "Local Open-Weight Runtime (Ollama / llama.cpp / MLX / vLLM)",
+          "freeTier": "$0 marginal API cost on existing Mac Mini / Apple Silicon or local GPU.",
+          "hardCliff": "Unified RAM ceiling (16 GB laptop/mini fits 7B-14B Q4 comfortably; 35B MoE INT4 needs ~20-24 GB RAM/VRAM).",
+          "paidTier": "$0/token once hardware is owned; track shadow utilization via local telemetry.",
+          "privacyWall": "100% air-gapped sovereign privacy (ideal for regulated client PII under Vietnam Law 91/2025/QH15 + Decree 356/2025 (superseding Decree 13/2023), and confidential legal/financial docs).",
+          "bedrockRole": "Zero-leakage local inference lane + continuous benchmark baseline via `bin/model-radar.ts`."
+        }
+      ]
+    },
+    {
+      "layer": "git-ci-and-networking",
+      "providers": [
+        {
+          "name": "GitHub",
+          "freeTier": "Unlimited public & private repos; unlimited Actions minutes on public repos; 2,000 min/mo on private repos; Release Assets up to 2 GB/file (ideal for Locator Pattern corpus blocks!).",
+          "hardCliff": "6h job timeout; standard 2-vCPU Linux runners are slow for heavy Docker/PG/Rust builds unless burst to self-hosted GCP Spot runners.",
+          "paidTier": "$4/user/mo Team; pair with self-hosted Spot burst runners to keep CI spend near $0.",
+          "privacyWall": "Mandatory OSS hygiene gate (`siso-oss-check`) before any public repo push.",
+          "bedrockRole": "Source control, signed proof verification CI, and Locator-Pattern binary/corpus asset storage."
+        },
+        {
+          "name": "Tailscale",
+          "freeTier": "Personal free plan: up to 100 devices, 3 users, MagicDNS, ACLs, WireGuard mesh.",
+          "hardCliff": "Multi-tenant client production fleets require paid commercial plan or self-hosted Headscale.",
+          "paidTier": "$6/user/mo Starter or $0 self-hosted Headscale control plane on a $6 VPS.",
+          "privacyWall": "End-to-end encrypted WireGuard peer-to-peer mesh; zero open public SSH ports required.",
+          "bedrockRole": "Zero-trust operator mesh linking laptop, Mac Mini, VPS boxes, and ephemeral GCP Spot sandboxes."
+        }
+      ]
+    },
+    {
+      "layer": "databases-auth-email",
+      "providers": [
+        {
+          "name": "Self-Hosted PostgreSQL 16/18 (Primary) vs Neon / Supabase / Turso / Resend (Sandboxes)",
+          "freeTier": "Neon/Supabase/Turso offer free dev DB sandboxes (0.5-5 GB); Resend 3,000 emails/mo free; Upstash Redis free dev tier.",
+          "hardCliff": "Managed serverless DBs auto-pause on free tier and scale steeply ($50-$300+/mo) under steady load; Resend free tier capped at 100 emails/day.",
+          "paidTier": "Self-hosted PG16/18 on sovereign Hetzner VPS ($8-16/mo) + encrypted R2 WAL backups beats managed serverless DB pricing by 10x with zero vendor lock-in.",
+          "privacyWall": "Client database sovereignty: keep regulated customer/payroll DBs strictly in approved regional sovereign Postgres instances.",
+          "bedrockRole": "Real PG16 pool daemon locally & in CI; sovereign PG16/18 in client production; free SaaS tiers only for disposable drill sinks."
+        }
+      ]
+    }
+  ]
+}

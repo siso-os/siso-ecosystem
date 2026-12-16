@@ -1,0 +1,50 @@
+{
+  "edg": 2, "name": "clinic-ops", "schema": "clinic", "tenant": "clinic_id",
+  "idempotency": true, "audit": true, "cursorPagination": true, "pageSize": 50,
+  "tiers": { "clinician": "privileged", "reception": "", "patient": "", "anonymous": "anonymous" },
+  "entities": {
+    "patient": {
+      "path": "/patients", "table": "patients", "primaryKey": "id",
+      "fields": {
+        "id":              "uuid public generated",
+        "display_name":    "text internal required max=80",
+        "date_of_birth":   "text pii nullable max=10",
+        "phone":           "text pii nullable max=32",
+        "insurer_ref":     "text secret nullable",
+        "balance_minor":   "bigint minor_money default=0 min=0",
+        "created_at":      "timestamptz internal generated"
+      },
+      "scopes": { "clinic": "", "self": "id = claim:subject_id" },
+      "rules": [
+        "allow clinician * * @clinic",
+        "allow reception list,get id,display_name,balance_minor,created_at @clinic",
+        "allow reception create display_name @clinic",
+        "allow patient list,get * @self",
+        "allow patient update phone @self"
+      ]
+    },
+    "appointment": {
+      "path": "/appointments", "table": "appointments", "primaryKey": "id",
+      "fields": {
+        "id":           "uuid public generated",
+        "patient_id":   "uuid internal required ref=patient",
+        "status":       "enum internal default=booked values=booked|arrived|seen|no_show|cancelled",
+        "slot":         "text internal required max=32",
+        "fee_minor":    "bigint minor_money required min=0",
+        "currency":     "text internal default=EUR min=3 max=3",
+        "reason":       "text pii nullable max=200",
+        "clinical_note":"text secret nullable",
+        "booked_at":    "timestamptz internal generated"
+      },
+      "scopes": { "clinic": "", "mine": "patient_id = claim:subject_id" },
+      "rules": [
+        "allow clinician * * @clinic",
+        "allow reception list,get id,patient_id,status,slot,fee_minor,currency,booked_at @clinic",
+        "allow reception create patient_id,slot,fee_minor,currency @clinic",
+        "allow reception update status,slot @clinic",
+        "allow patient list,get * @mine",
+        "allow patient create slot,fee_minor,currency,reason @mine"
+      ]
+    }
+  }
+}

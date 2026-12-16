@@ -1,0 +1,1455 @@
+{
+ "schema": "siso.ui-pack-catalogue/1",
+ "source": {
+  "repo": "sisodias/siso",
+  "ref": "579199feaca2521a3e3683c64d0ba69a1aa7e7c9",
+  "files": [
+   "packages/ui/principles/README.md",
+   "packages/ui/catalogue/picks.json",
+   "packages/ui/catalogue/curated/picks.jsonl"
+  ]
+ },
+ "signals": "star and love outrank good; maybe and meh are kept but weak",
+ "rules": [
+  "0001 Hover shows more; click commits",
+  "0002 Space comes before components",
+  "0003 A page is bands: glance, then work, then detail",
+  "0004 Widgets are data, drawn in one frame",
+  "0005 Open detail in place",
+  "0006 Say it once, in fewer words",
+  "0007 Cards are for things, not for wrapping text",
+  "0008 A list beats a pile of cards; what's live is on top",
+  "0009 Tell the truth about state",
+  "0010 The shell loads once; the data streams in",
+  "0011 Take before you build",
+  "0012 Decide; show only the real forks",
+  "0013 Motion has a job",
+  "0014 One set of tokens, real type, real icons",
+  "0015 Fixed anchors, split buttons, one bell"
+ ],
+ "decided": [
+  {
+   "category": "actions/switch",
+   "pick": "arc:switch",
+   "install": "npx shadcn@latest add @uiarc/switch",
+   "why": "tactile, immediate settings"
+  },
+  {
+   "category": "ai-agent/composer",
+   "pick": "uselayouts:prompt-box",
+   "install": "npx shadcn@latest add @uselayouts/prompt-box",
+   "why": "try: a collapsed pill that grows into the composer"
+  },
+  {
+   "category": "ai-agent/response",
+   "pick": "easyui:ai-response",
+   "install": "npx shadcn@latest add https://www.easyui.site/r/ai-response.json",
+   "why": "the answer: streaming, code blocks, citations, 'used 4 tools' folded"
+  },
+  {
+   "category": "ai-agent/run",
+   "pick": "easyui:ai-agent-activity",
+   "install": "npx shadcn@latest add https://www.easyui.site/r/ai-agent-activity.json",
+   "why": "one line per step (thinking, tool call), expand for parameters and output"
+  },
+  {
+   "category": "data-display/avatar",
+   "pick": "arc:avatar",
+   "install": "npx shadcn@latest add @uiarc/avatar",
+   "also": [
+    "arc:avatar-group"
+   ],
+   "why": "one face with a fallback; avatar-group for a row of faces, paired with the hover card"
+  },
+  {
+   "category": "data-display/chat-thread",
+   "pick": "arc:chat-thread",
+   "install": "npx shadcn@latest add @uiarc/chat-thread",
+   "also": [
+    "easyui:ai-response"
+   ],
+   "why": "people talking (room chat, team chat): grouped messages, reactions, typing; AI answers use easyui:ai-response"
+  },
+  {
+   "category": "data-display/empty-state",
+   "pick": "arc:empty-state",
+   "install": "npx shadcn@latest add @uiarc/empty-state",
+   "why": "a useful next step when there is nothing yet (rule 9)"
+  },
+  {
+   "category": "data-display/stat",
+   "pick": "arc:metric-card",
+   "install": "npx shadcn@latest add @uiarc/metric-card",
+   "why": "an S widget: one number with context"
+  },
+  {
+   "category": "data-display/table",
+   "pick": "arc:sortable-data-table",
+   "install": "npx shadcn@latest add @uiarc/sortable-data-table",
+   "why": "small tables; dense ones: easyui advanced-data-table; huge ones: Space UI data-grid"
+  },
+  {
+   "category": "data-display/timeline",
+   "pick": "arc:timeline",
+   "install": "npx shadcn@latest add @uiarc/timeline",
+   "why": "newest first, by day, opens in place"
+  },
+  {
+   "category": "data-display/tree",
+   "pick": "arc:tree-view",
+   "install": "npx shadcn@latest add @uiarc/tree-view",
+   "why": "keyboard navigable tree"
+  },
+  {
+   "category": "inputs/date-picker",
+   "pick": "arc:date-picker",
+   "install": "npx shadcn@latest add @uiarc/date-picker",
+   "why": "choose a date without losing context"
+  },
+  {
+   "category": "inputs/date-range",
+   "pick": "arc:date-range-picker",
+   "install": "npx shadcn@latest add @uiarc/date-range-picker",
+   "why": "presets (Last 7 days), apply/cancel"
+  },
+  {
+   "category": "inputs/period-filter",
+   "pick": "spaceui:components-spaceui-date-selector",
+   "install": "npx shadcn@latest add @spaceui/components-spaceui-date-selector",
+   "why": "is/before/after/between by day..year: the dashboard filter"
+  },
+  {
+   "category": "inputs/slider",
+   "pick": "arc:slider",
+   "install": "npx shadcn@latest add @uiarc/slider",
+   "why": "value or range, ticks, keyboard"
+  },
+  {
+   "category": "inputs/tuning-panel",
+   "pick": "toolcraft:settings-transfer",
+   "install": "copy from github.com/pixel-point/toolcraft (starter/)",
+   "why": "internal: tweak a live variant and export the settings"
+  },
+  {
+   "category": "navigation/breadcrumb",
+   "pick": "arc:breadcrumb",
+   "install": "npx shadcn@latest add @uiarc/breadcrumb",
+   "why": "Kobra's is paid"
+  },
+  {
+   "category": "navigation/command-palette",
+   "pick": "arc:command-palette",
+   "install": "npx shadcn@latest add @uiarc/command-palette",
+   "why": "keyboard-driven, grouped results; compare with our WorkspaceCommandPalette"
+  },
+  {
+   "category": "navigation/tabs",
+   "pick": "arc:tabs",
+   "install": "npx shadcn@latest add @uiarc/tabs",
+   "why": "tokens, a11y, reduced motion"
+  },
+  {
+   "category": "overlays/dialog",
+   "pick": "arc:dialog",
+   "install": "npx shadcn@latest add @uiarc/dialog",
+   "why": "Radix dialog, tokens, reduced motion"
+  },
+  {
+   "category": "overlays/hover-card",
+   "pick": "arc:hover-card",
+   "install": "npx shadcn@latest add @uiarc/hover-card",
+   "why": "does all of rule 1: 500 ms rest, 80 ms when warm, focus, Esc, tap to toggle, reduced motion"
+  },
+  {
+   "category": "overlays/notifications",
+   "pick": "arc:notification-center",
+   "install": "npx shadcn@latest add @uiarc/notification-center"
+  },
+  {
+   "category": "overlays/popover",
+   "pick": "arc:popover",
+   "install": "npx shadcn@latest add @uiarc/popover",
+   "why": "click-to-open panel that can hold actions (pinnable pattern = our InfrastructurePopover)"
+  },
+  {
+   "category": "overlays/sheet",
+   "pick": "arc:drawer",
+   "install": "npx shadcn@latest add @uiarc/drawer",
+   "also": [
+    "arc:bottom-sheet"
+   ],
+   "why": "side sheet for drill-in-place (rule 5); bottom-sheet for touch"
+  },
+  {
+   "category": "overlays/toast",
+   "pick": "arc:toast",
+   "install": "npx shadcn@latest add @uiarc/toast",
+   "also": [
+    "arc:toast-stack"
+   ],
+   "why": "brief confirmation; the 4-second ping"
+  },
+  {
+   "category": "overlays/tooltip",
+   "pick": "arc:tooltip",
+   "install": "npx shadcn@latest add @uiarc/tooltip",
+   "why": "Radix, tokens, reduced motion"
+  },
+  {
+   "category": "status/loader",
+   "pick": "arc:text-shimmer",
+   "install": "npx shadcn@latest add @uiarc/text-shimmer",
+   "why": "calm light across words for ongoing work"
+  },
+  {
+   "category": "status/skeleton",
+   "pick": "arc:skeleton",
+   "install": "npx shadcn@latest add @uiarc/skeleton",
+   "why": "reserve space at real size (rules 9, 10); text-shimmer for 'working'"
+  }
+ ],
+ "bank": [
+  {
+   "id": "21st:jatin-yadav05__sign-in-card-2",
+   "n": 1,
+   "type": "auth/sign-in",
+   "form": "either",
+   "signal": "good",
+   "url": "https://21st.dev/@jatin-yadav05/components/sign-in-card-2",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/jatin-yadav05/sign-in-card-2\""
+  },
+  {
+   "id": "21st:isaiahbjork__agent-plan",
+   "n": 2,
+   "type": "ai/plan-steps",
+   "form": "desktop",
+   "signal": "good",
+   "url": "https://21st.dev/@isaiahbjork/components/agent-plan",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/isaiahbjork/agent-plan\""
+  },
+  {
+   "id": "21st:ln-dev7__visualize-booking",
+   "n": 3,
+   "type": "calendar/booking",
+   "form": "desktop",
+   "signal": "good",
+   "url": "https://21st.dev/@ln-dev7/components/visualize-booking",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/ln-dev7/visualize-booking\""
+  },
+  {
+   "id": "21st:ravikatiyar162__loader-15",
+   "n": 4,
+   "type": "feedback/loader",
+   "form": "either",
+   "signal": "maybe",
+   "url": "https://21st.dev/@ravikatiyar162/components/loader-15",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/ravikatiyar162/loader-15\""
+  },
+  {
+   "id": "21st:rafa-porto__sign-in",
+   "n": 5,
+   "type": "auth/sign-in",
+   "form": "either",
+   "signal": "love",
+   "url": "https://21st.dev/@rafa-porto/components/sign-in",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/rafa-porto/sign-in\""
+  },
+  {
+   "id": "21st:m.umairwaheedansari__siri-orb",
+   "n": 6,
+   "type": "ai/orb",
+   "form": "either",
+   "signal": "good",
+   "url": "https://21st.dev/@m.umairwaheedansari/components/siri-orb",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/m.umairwaheedansari/siri-orb\""
+  },
+  {
+   "id": "21st:efferd__popover",
+   "n": 7,
+   "type": "nav/profile-popover",
+   "form": "either",
+   "signal": "good",
+   "url": "https://21st.dev/@efferd/components/popover",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/efferd/popover\""
+  },
+  {
+   "id": "21st:ravikatiyar162__donut-chart",
+   "n": 8,
+   "type": "chart/donut",
+   "form": "either",
+   "signal": "good",
+   "url": "https://21st.dev/@ravikatiyar162/components/donut-chart",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/ravikatiyar162/donut-chart\""
+  },
+  {
+   "id": "21st:preetsuthar17__messaging-conversation",
+   "n": 9,
+   "type": "chat/conversation",
+   "form": "either",
+   "signal": "good",
+   "url": "https://21st.dev/@preetsuthar17/components/messaging-conversation",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/preetsuthar17/messaging-conversation\""
+  },
+  {
+   "id": "21st:ahmedmayara__notifications-menu",
+   "n": 10,
+   "type": "nav/notifications",
+   "form": "desktop",
+   "signal": "love",
+   "url": "https://21st.dev/@ahmedmayara/components/notifications-menu",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/ahmedmayara/notifications-menu\""
+  },
+  {
+   "id": "21st:ravikatiyar162__sky-toggle",
+   "n": 11,
+   "type": "input/toggle",
+   "form": "either",
+   "signal": "good",
+   "url": "https://21st.dev/@ravikatiyar162/components/sky-toggle",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/ravikatiyar162/sky-toggle\""
+  },
+  {
+   "id": "21st:ruixen.ui__pill-morph-tabs",
+   "n": 12,
+   "type": "nav/tabs",
+   "form": "either",
+   "signal": "maybe",
+   "url": "https://21st.dev/@ruixen.ui/components/pill-morph-tabs",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/ruixen.ui/pill-morph-tabs\""
+  },
+  {
+   "id": "21st:isaiahbjork__gradient-selector-card",
+   "n": 13,
+   "type": "input/selector-card",
+   "form": "either",
+   "signal": "maybe",
+   "url": "https://21st.dev/@isaiahbjork/components/gradient-selector-card",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/isaiahbjork/gradient-selector-card\""
+  },
+  {
+   "id": "21st:reuno-ui__countdown-number",
+   "n": 14,
+   "type": "display/countdown",
+   "form": "either",
+   "signal": "love",
+   "url": "https://21st.dev/@reuno-ui/components/countdown-number",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/reuno-ui/countdown-number\""
+  },
+  {
+   "id": "21st:lavikatiyar__referral-card",
+   "n": 15,
+   "type": "card/promo",
+   "form": "mobile",
+   "signal": "maybe",
+   "url": "https://21st.dev/@lavikatiyar/components/referral-card",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/lavikatiyar/referral-card\""
+  },
+  {
+   "id": "21st:kokonutd__team-invitation",
+   "n": 16,
+   "type": "card/invite",
+   "form": "mobile",
+   "signal": "good",
+   "url": "https://21st.dev/@kokonutd/components/team-invitation",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/kokonutd/team-invitation\""
+  },
+  {
+   "id": "21st:kokonutd__activity-card",
+   "n": 17,
+   "type": "card/progress",
+   "form": "mobile",
+   "signal": "meh",
+   "url": "https://21st.dev/@kokonutd/components/activity-card",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/kokonutd/activity-card\""
+  },
+  {
+   "id": "21st:isaiahbjork__system-monitor",
+   "n": 18,
+   "type": "dashboard/system-monitor",
+   "form": "desktop",
+   "signal": "good",
+   "url": "https://21st.dev/@isaiahbjork/components/system-monitor",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/isaiahbjork/system-monitor\""
+  },
+  {
+   "id": "21st:ruixen.ui__social-post-card",
+   "n": 19,
+   "type": "card/social-post",
+   "form": "mobile",
+   "signal": "good",
+   "url": "https://21st.dev/@ruixen.ui/components/social-post-card",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/ruixen.ui/social-post-card\""
+  },
+  {
+   "id": "21st:shailendrakumar19999__social-card",
+   "n": 20,
+   "type": "card/social-profile",
+   "form": "mobile",
+   "signal": "good",
+   "url": "https://21st.dev/@shailendrakumar19999/components/social-card",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/shailendrakumar19999/social-card\""
+  },
+  {
+   "id": "21st:lavikatiyar__card-5",
+   "n": 21,
+   "type": "card/opportunity",
+   "form": "mobile",
+   "signal": "good",
+   "url": "https://21st.dev/@lavikatiyar/components/card-5",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/lavikatiyar/card-5\""
+  },
+  {
+   "id": "21st:ravikatiyar162__card-12",
+   "n": 22,
+   "type": "card/generic",
+   "form": "mobile",
+   "signal": "maybe",
+   "url": "https://21st.dev/@ravikatiyar162/components/card-12",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/ravikatiyar162/card-12\""
+  },
+  {
+   "id": "21st:ravikatiyar162__reward-card",
+   "n": 23,
+   "type": "card/reward",
+   "form": "mobile",
+   "signal": "good",
+   "url": "https://21st.dev/@ravikatiyar162/components/reward-card",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/ravikatiyar162/reward-card\""
+  },
+  {
+   "id": "21st:kavikatiyar__tracker-card",
+   "n": 24,
+   "type": "card/tracker",
+   "form": "mobile",
+   "signal": "good",
+   "url": "https://21st.dev/@kavikatiyar/components/tracker-card",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/kavikatiyar/tracker-card\""
+  },
+  {
+   "id": "21st:originui__dialog--edit-profile-dialog",
+   "n": 25,
+   "type": "dialog/edit-profile",
+   "form": "either",
+   "signal": "love",
+   "url": "https://21st.dev/@originui/components/dialog/edit-profile-dialog",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/originui/edit-profile-dialog\""
+  },
+  {
+   "id": "21st:nyxbui__timeline",
+   "n": 26,
+   "type": "display/timeline",
+   "form": "either",
+   "signal": "maybe",
+   "url": "https://21st.dev/@nyxbui/components/timeline",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/nyxbui/timeline\""
+  },
+  {
+   "id": "21st:ravikatiyar162__registration-stepper",
+   "n": 27,
+   "type": "onboarding/stepper",
+   "form": "either",
+   "signal": "good",
+   "url": "https://21st.dev/@ravikatiyar162/components/registration-stepper",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/ravikatiyar162/registration-stepper\""
+  },
+  {
+   "id": "21st:deepaksslibra__liquid-toggle--liquid-toggle",
+   "n": 28,
+   "type": "input/toggle",
+   "form": "either",
+   "signal": "good",
+   "url": "https://21st.dev/@deepaksslibra/components/liquid-toggle/liquid-toggle",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/deepaksslibra/liquid-toggle\""
+  },
+  {
+   "id": "21st:vaib215__event-manager",
+   "n": 29,
+   "type": "calendar/event-manager",
+   "form": "desktop",
+   "signal": "love",
+   "url": "https://21st.dev/@vaib215/components/event-manager",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/vaib215/event-manager\""
+  },
+  {
+   "id": "21st:samitkapoor__apple-spotlight",
+   "n": 30,
+   "type": "search/command-palette",
+   "form": "desktop",
+   "signal": "love",
+   "url": "https://21st.dev/@samitkapoor/components/apple-spotlight",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/samitkapoor/apple-spotlight\""
+  },
+  {
+   "id": "21st:kokonutd__apple-activity-ring",
+   "n": 31,
+   "type": "chart/activity-ring",
+   "form": "mobile",
+   "signal": "meh",
+   "url": "https://21st.dev/@kokonutd/components/apple-activity-ring",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/kokonutd/apple-activity-ring\""
+  },
+  {
+   "id": "21st:originui__breadcrumb--with-slash",
+   "n": 32,
+   "type": "nav/breadcrumb",
+   "form": "desktop",
+   "signal": "good",
+   "url": "https://21st.dev/@originui/components/breadcrumb/with-slash",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/originui/with-slash\""
+  },
+  {
+   "id": "21st:shugar__note--cyan",
+   "n": 33,
+   "type": "feedback/note-toast",
+   "form": "either",
+   "signal": "maybe",
+   "url": "https://21st.dev/@shugar/components/note/cyan",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/shugar/cyan\""
+  },
+  {
+   "id": "21st:ruixen.ui__review-filter-bars",
+   "n": 34,
+   "type": "input/rating-filter",
+   "form": "either",
+   "signal": "maybe",
+   "url": "https://21st.dev/@ruixen.ui/components/review-filter-bars",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/ruixen.ui/review-filter-bars\""
+  },
+  {
+   "id": "21st:sensewood8__claude-style-chat-input",
+   "n": 35,
+   "type": "chat/input",
+   "form": "either",
+   "signal": "good",
+   "url": "https://21st.dev/@sensewood8/components/claude-style-chat-input",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/sensewood8/claude-style-chat-input\""
+  },
+  {
+   "id": "21st:abhi3hekk__social-stories",
+   "n": 36,
+   "type": "media/stories",
+   "form": "mobile",
+   "signal": "good",
+   "url": "https://21st.dev/@abhi3hekk/components/social-stories",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/abhi3hekk/social-stories\""
+  },
+  {
+   "id": "21st:jatin-yadav05__audio-chat",
+   "n": 37,
+   "type": "chat/audio",
+   "form": "mobile",
+   "signal": "good",
+   "url": "https://21st.dev/@jatin-yadav05/components/audio-chat",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/jatin-yadav05/audio-chat\""
+  },
+  {
+   "id": "21st:hedevelope__estimated-arrival",
+   "n": 38,
+   "type": "display/progress-eta",
+   "form": "mobile",
+   "signal": "good",
+   "url": "https://21st.dev/@hedevelope/components/estimated-arrival",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/hedevelope/estimated-arrival\""
+  },
+  {
+   "id": "21st:isaiahbjork__voice-powered-orb",
+   "n": 39,
+   "type": "ai/orb",
+   "form": "either",
+   "signal": "maybe",
+   "url": "https://21st.dev/@isaiahbjork/components/voice-powered-orb",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/isaiahbjork/voice-powered-orb\""
+  },
+  {
+   "id": "21st:dev.yadhakim__animated-state-icons",
+   "n": 40,
+   "type": "icon/state",
+   "form": "either",
+   "signal": "good",
+   "url": "https://21st.dev/@dev.yadhakim/components/animated-state-icons",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/dev.yadhakim/animated-state-icons\""
+  },
+  {
+   "id": "21st:kumail_ali_r__core-spin-loader",
+   "n": 41,
+   "type": "feedback/loader",
+   "form": "either",
+   "signal": "good",
+   "url": "https://21st.dev/@kumail_ali_r/components/core-spin-loader",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/kumail_ali_r/core-spin-loader\""
+  },
+  {
+   "id": "21st:jatin-yadav05__mini-chart",
+   "n": 42,
+   "type": "chart/mini-sparkline",
+   "form": "either",
+   "signal": "love",
+   "url": "https://21st.dev/@jatin-yadav05/components/mini-chart",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/jatin-yadav05/mini-chart\""
+  },
+  {
+   "id": "21st:ashishrajwaniai01__animated-pattern-cloud",
+   "n": 43,
+   "type": "background/animated",
+   "form": "desktop",
+   "signal": "good",
+   "url": "https://21st.dev/@ashishrajwaniai01/components/animated-pattern-cloud",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/ashishrajwaniai01/animated-pattern-cloud\""
+  },
+  {
+   "id": "21st:0xUrvish__feature-carousel",
+   "n": 44,
+   "type": "display/carousel",
+   "form": "desktop",
+   "signal": "maybe",
+   "url": "https://21st.dev/@0xUrvish/components/feature-carousel",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/0xUrvish/feature-carousel\""
+  },
+  {
+   "id": "21st:moumensoliman__glass-blog-card-shadcnui",
+   "n": 45,
+   "type": "card/blog",
+   "form": "mobile",
+   "signal": "good",
+   "url": "https://21st.dev/@moumensoliman/components/glass-blog-card-shadcnui",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/moumensoliman/glass-blog-card-shadcnui\""
+  },
+  {
+   "id": "21st:0xUrvish__stacked-list",
+   "n": 46,
+   "type": "list/avatars",
+   "form": "either",
+   "signal": "meh",
+   "url": "https://21st.dev/@0xUrvish/components/stacked-list",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/0xUrvish/stacked-list\""
+  },
+  {
+   "id": "21st:0xUrvish__bento-card",
+   "n": 47,
+   "type": "card/bento",
+   "form": "desktop",
+   "signal": "love",
+   "url": "https://21st.dev/@0xUrvish/components/bento-card",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/0xUrvish/bento-card\""
+  },
+  {
+   "id": "21st:kavikatiyar__performance-benchmark-card",
+   "n": 48,
+   "type": "card/benchmark",
+   "form": "mobile",
+   "signal": "maybe",
+   "url": "https://21st.dev/@kavikatiyar/components/performance-benchmark-card",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/kavikatiyar/performance-benchmark-card\""
+  },
+  {
+   "id": "21st:ravikatiyar162__financial-dashboard",
+   "n": 49,
+   "type": "card/finance",
+   "form": "mobile",
+   "signal": "love",
+   "url": "https://21st.dev/@ravikatiyar162/components/financial-dashboard",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/ravikatiyar162/financial-dashboard\""
+  },
+  {
+   "id": "21st:originui__dialog--onboardin-dialog",
+   "n": 50,
+   "type": "dialog/onboarding",
+   "form": "either",
+   "signal": "maybe",
+   "url": "https://21st.dev/@originui/components/dialog/onboardin-dialog",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/originui/onboardin-dialog\""
+  },
+  {
+   "id": "21st:ravikatiyar162__dashboard",
+   "n": 51,
+   "type": "dashboard/storage",
+   "form": "desktop",
+   "signal": "good",
+   "url": "https://21st.dev/@ravikatiyar162/components/dashboard",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/ravikatiyar162/dashboard\""
+  },
+  {
+   "id": "21st:originui__dialog--scrollable-sticky-footer",
+   "n": 52,
+   "type": "dialog/scrollable",
+   "form": "either",
+   "signal": "maybe",
+   "url": "https://21st.dev/@originui/components/dialog/scrollable-sticky-footer",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/originui/scrollable-sticky-footer\""
+  },
+  {
+   "id": "21st:kavikatiyar__project-detail-view",
+   "n": 53,
+   "type": "card/project",
+   "form": "desktop",
+   "signal": "good",
+   "url": "https://21st.dev/@kavikatiyar/components/project-detail-view",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/kavikatiyar/project-detail-view\""
+  },
+  {
+   "id": "21st:sean0205__area-charts-1",
+   "n": 54,
+   "type": "chart/area",
+   "form": "desktop",
+   "signal": "love",
+   "url": "https://21st.dev/@sean0205/components/area-charts-1",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/sean0205/area-charts-1\""
+  },
+  {
+   "id": "21st:sean0205__line-charts-1",
+   "n": 55,
+   "type": "chart/line",
+   "form": "desktop",
+   "signal": "love",
+   "url": "https://21st.dev/@sean0205/components/line-charts-1",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/sean0205/line-charts-1\""
+  },
+  {
+   "id": "21st:originui__popover--notifications-with-avatars",
+   "n": 56,
+   "type": "nav/notifications",
+   "form": "either",
+   "signal": "maybe",
+   "url": "https://21st.dev/@originui/components/popover/notifications-with-avatars",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/originui/notifications-with-avatars\""
+  },
+  {
+   "id": "21st:reaviz__layered-chart-xl",
+   "n": 57,
+   "type": "chart/layered",
+   "form": "desktop",
+   "signal": "maybe",
+   "url": "https://21st.dev/@reaviz/components/layered-chart-xl",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/reaviz/layered-chart-xl\""
+  },
+  {
+   "id": "21st:reaviz__incident-bar-chart",
+   "n": 58,
+   "type": "chart/bar",
+   "form": "desktop",
+   "signal": "maybe",
+   "url": "https://21st.dev/@reaviz/components/incident-bar-chart",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/reaviz/incident-bar-chart\""
+  },
+  {
+   "id": "21st:LegionWebDev__line-chart--pinging-dot-chart",
+   "n": 59,
+   "type": "chart/line",
+   "form": "desktop",
+   "signal": "good",
+   "url": "https://21st.dev/@LegionWebDev/components/line-chart/pinging-dot-chart",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/LegionWebDev/pinging-dot-chart\""
+  },
+  {
+   "id": "21st:LegionWebDev__pie-chart--sized-pie-chart",
+   "n": 60,
+   "type": "chart/pie",
+   "form": "either",
+   "signal": "good",
+   "url": "https://21st.dev/@LegionWebDev/components/pie-chart/sized-pie-chart",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/LegionWebDev/sized-pie-chart\""
+  },
+  {
+   "id": "21st:LegionWebDev__bar-chart--duotone-bar-chart",
+   "n": 61,
+   "type": "chart/bar",
+   "form": "desktop",
+   "signal": "good",
+   "url": "https://21st.dev/@LegionWebDev/components/bar-chart/duotone-bar-chart",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/LegionWebDev/duotone-bar-chart\""
+  },
+  {
+   "id": "21st:LegionWebDev__pie-chart--radial-chart",
+   "n": 62,
+   "type": "chart/radial",
+   "form": "either",
+   "signal": "good",
+   "url": "https://21st.dev/@LegionWebDev/components/pie-chart/radial-chart",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/LegionWebDev/radial-chart\""
+  },
+  {
+   "id": "21st:LegionWebDev__line-chart--glowing-line-chart",
+   "n": 63,
+   "type": "chart/line",
+   "form": "desktop",
+   "signal": "good",
+   "url": "https://21st.dev/@LegionWebDev/components/line-chart/glowing-line-chart",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/LegionWebDev/glowing-line-chart\""
+  },
+  {
+   "id": "21st:ravikatiyar162__stats-widget",
+   "n": 64,
+   "type": "dashboard/stat-card",
+   "form": "either",
+   "signal": "good",
+   "url": "https://21st.dev/@ravikatiyar162/components/stats-widget",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/ravikatiyar162/stats-widget\""
+  },
+  {
+   "id": "21st:sean0205__line-charts-9",
+   "n": 65,
+   "type": "chart/line",
+   "form": "either",
+   "signal": "good",
+   "url": "https://21st.dev/@sean0205/components/line-charts-9",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/sean0205/line-charts-9\""
+  },
+  {
+   "id": "21st:reaviz__heat-map-xl",
+   "n": 66,
+   "type": "chart/heatmap",
+   "form": "desktop",
+   "signal": "maybe",
+   "url": "https://21st.dev/@reaviz/components/heat-map-xl",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/reaviz/heat-map-xl\""
+  },
+  {
+   "id": "21st:bklitai__funnel-chart--funnel-chart-five",
+   "n": 67,
+   "type": "chart/funnel",
+   "form": "desktop",
+   "signal": "good",
+   "url": "https://21st.dev/@bklitai/components/funnel-chart/funnel-chart-five",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/bklitai/funnel-chart-five\""
+  },
+  {
+   "id": "21st:sean0205__line-charts-4",
+   "n": 68,
+   "type": "chart/line",
+   "form": "desktop",
+   "signal": "good",
+   "url": "https://21st.dev/@sean0205/components/line-charts-4",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/sean0205/line-charts-4\""
+  },
+  {
+   "id": "21st:sean0205__chart",
+   "n": 69,
+   "type": "chart/streak",
+   "form": "desktop",
+   "signal": "love",
+   "url": "https://21st.dev/@sean0205/components/chart",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/sean0205/chart\""
+  },
+  {
+   "id": "21st:sean0205__statistics-card-7",
+   "n": 70,
+   "type": "dashboard/stat-card",
+   "form": "either",
+   "signal": "good",
+   "url": "https://21st.dev/@sean0205/components/statistics-card-7",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/sean0205/statistics-card-7\""
+  },
+  {
+   "id": "21st:ravikatiyar162__stats-card",
+   "n": 71,
+   "type": "dashboard/stat-card",
+   "form": "either",
+   "signal": "love",
+   "url": "https://21st.dev/@ravikatiyar162/components/stats-card",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/ravikatiyar162/stats-card\""
+  },
+  {
+   "id": "21st:aghasisahakyan1__anomaly-heatmap",
+   "n": 72,
+   "type": "chart/heatmap",
+   "form": "desktop",
+   "signal": "good",
+   "url": "https://21st.dev/@aghasisahakyan1/components/anomaly-heatmap",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/aghasisahakyan1/anomaly-heatmap\""
+  },
+  {
+   "id": "21st:originui__tree--tree-with-filtering",
+   "n": 73,
+   "type": "nav/tree",
+   "form": "desktop",
+   "signal": "meh",
+   "url": "https://21st.dev/@originui/components/tree/tree-with-filtering",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/originui/tree-with-filtering\""
+  },
+  {
+   "id": "21st:rafa-porto__ai-assistant-interface",
+   "n": 74,
+   "type": "chat/conversation",
+   "form": "desktop",
+   "signal": "good",
+   "url": "https://21st.dev/@rafa-porto/components/ai-assistant-interface",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/rafa-porto/ai-assistant-interface\""
+  },
+  {
+   "id": "21st:0xUrvish__day-picker",
+   "n": 75,
+   "type": "calendar/date-picker",
+   "form": "either",
+   "signal": "love",
+   "url": "https://21st.dev/@0xUrvish/components/day-picker",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/0xUrvish/day-picker\""
+  },
+  {
+   "id": "21st:ravikatiyar162__workflow-builder-card",
+   "n": 76,
+   "type": "dashboard/workflow",
+   "form": "desktop",
+   "signal": "good",
+   "url": "https://21st.dev/@ravikatiyar162/components/workflow-builder-card",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/ravikatiyar162/workflow-builder-card\""
+  },
+  {
+   "id": "21st:trophyso__points-chart",
+   "n": 77,
+   "type": "gamification/points-chart",
+   "form": "either",
+   "signal": "good",
+   "url": "https://21st.dev/@trophyso/components/points-chart",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/trophyso/points-chart\""
+  },
+  {
+   "id": "21st:trophyso__leaderboard-card",
+   "n": 78,
+   "type": "gamification/leaderboard",
+   "form": "either",
+   "signal": "love",
+   "url": "https://21st.dev/@trophyso/components/leaderboard-card",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/trophyso/leaderboard-card\""
+  },
+  {
+   "id": "21st:trophyso__streak-badge",
+   "n": 79,
+   "type": "gamification/badge",
+   "form": "either",
+   "signal": "good",
+   "url": "https://21st.dev/@trophyso/components/streak-badge",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/trophyso/streak-badge\""
+  },
+  {
+   "id": "21st:trophyso__achievement-badge--clickable-achievement",
+   "n": 80,
+   "type": "gamification/badge",
+   "form": "either",
+   "signal": "good",
+   "url": "https://21st.dev/@trophyso/components/achievement-badge/clickable-achievement",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/trophyso/clickable-achievement\""
+  },
+  {
+   "id": "21st:trophyso__achievement-badge--series-progress",
+   "n": 81,
+   "type": "gamification/badge",
+   "form": "either",
+   "signal": "good",
+   "url": "https://21st.dev/@trophyso/components/achievement-badge/series-progress",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/trophyso/series-progress\""
+  },
+  {
+   "id": "21st:trophyso__achievement-badge--badgesizes",
+   "n": 82,
+   "type": "gamification/badge",
+   "form": "either",
+   "signal": "good",
+   "url": "https://21st.dev/@trophyso/components/achievement-badge/badgesizes",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/trophyso/badgesizes\""
+  },
+  {
+   "id": "21st:trophyso__achievement-badge--rarity",
+   "n": 83,
+   "type": "gamification/badge",
+   "form": "either",
+   "signal": "good",
+   "url": "https://21st.dev/@trophyso/components/achievement-badge/rarity",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/trophyso/rarity\""
+  },
+  {
+   "id": "21st:serafimcloud__balloons--text",
+   "n": 84,
+   "type": "feedback/celebration",
+   "form": "either",
+   "signal": "maybe",
+   "url": "https://21st.dev/@serafimcloud/components/balloons/text",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/serafimcloud/text\""
+  },
+  {
+   "id": "21st:felipemenezes098__the-dialog",
+   "n": 85,
+   "type": "dialog/generic",
+   "form": "either",
+   "signal": "maybe",
+   "url": "https://21st.dev/@felipemenezes098/components/the-dialog",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/felipemenezes098/the-dialog\""
+  },
+  {
+   "id": "21st:ravikatiyar162__welcome-modal",
+   "n": 86,
+   "type": "dialog/welcome",
+   "form": "either",
+   "signal": "good",
+   "url": "https://21st.dev/@ravikatiyar162/components/welcome-modal",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/ravikatiyar162/welcome-modal\""
+  },
+  {
+   "id": "21st:arunjdass__dashboard-sidebar",
+   "n": 87,
+   "type": "nav/sidebar",
+   "form": "desktop",
+   "signal": "maybe",
+   "url": "https://21st.dev/@arunjdass/components/dashboard-sidebar",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/arunjdass/dashboard-sidebar\""
+  },
+  {
+   "id": "21st:educalvolpz__siri-orb",
+   "n": 88,
+   "type": "ai/orb",
+   "form": "either",
+   "signal": "good",
+   "url": "https://21st.dev/@educalvolpz/components/siri-orb",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/educalvolpz/siri-orb\""
+  },
+  {
+   "id": "21st:jahed__ai-chat-input",
+   "n": 89,
+   "type": "chat/input",
+   "form": "either",
+   "signal": "good",
+   "url": "https://21st.dev/@jahed/components/ai-chat-input",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/jahed/ai-chat-input\""
+  },
+  {
+   "id": "21st:arunjdass__ai-planning",
+   "n": 90,
+   "type": "ai/plan-steps",
+   "form": "desktop",
+   "signal": "good",
+   "url": "https://21st.dev/@arunjdass/components/ai-planning",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/arunjdass/ai-planning\""
+  },
+  {
+   "id": "21st:theshanelevine__streaming-text",
+   "n": 91,
+   "type": "ai/streaming-text",
+   "form": "either",
+   "signal": "good",
+   "url": "https://21st.dev/@theshanelevine/components/streaming-text",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/theshanelevine/streaming-text\""
+  },
+  {
+   "id": "21st:21st__thinking-tool",
+   "n": 92,
+   "type": "ai/tool-call",
+   "form": "either",
+   "signal": "good",
+   "url": "https://21st.dev/@21st/components/thinking-tool",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/21st/thinking-tool\""
+  },
+  {
+   "id": "21st:21st__search-tool",
+   "n": 93,
+   "type": "ai/tool-call",
+   "form": "either",
+   "signal": "good",
+   "url": "https://21st.dev/@21st/components/search-tool",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/21st/search-tool\""
+  },
+  {
+   "id": "21st:educalvolpz__agent-avatar",
+   "n": 94,
+   "type": "ai/avatar",
+   "form": "either",
+   "signal": "maybe",
+   "url": "https://21st.dev/@educalvolpz/components/agent-avatar",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/educalvolpz/agent-avatar\""
+  },
+  {
+   "id": "21st:cnippet.dev__m-text-generate-effect-2",
+   "n": 95,
+   "type": "ai/response-card",
+   "form": "either",
+   "signal": "good",
+   "url": "https://21st.dev/@cnippet.dev/components/m-text-generate-effect-2",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/cnippet.dev/m-text-generate-effect-2\""
+  },
+  {
+   "id": "21st:aghasisahakyan1__ai-input",
+   "n": 96,
+   "type": "chat/input",
+   "form": "either",
+   "signal": "love",
+   "url": "https://21st.dev/@aghasisahakyan1/components/ai-input",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/aghasisahakyan1/ai-input\""
+  },
+  {
+   "id": "21st:elements-__conversation-tree",
+   "n": 97,
+   "type": "chat/conversation-tree",
+   "form": "desktop",
+   "signal": "maybe",
+   "url": "https://21st.dev/@elements-/components/conversation-tree",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/elements-/conversation-tree\""
+  },
+  {
+   "id": "21st:cnippet.dev__logout-confirmation-dialog",
+   "n": 98,
+   "type": "dialog/confirm",
+   "form": "either",
+   "signal": "maybe",
+   "url": "https://21st.dev/@cnippet.dev/components/logout-confirmation-dialog",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/cnippet.dev/logout-confirmation-dialog\""
+  },
+  {
+   "id": "21st:cnippet.dev__v-alert-dialog-8",
+   "n": 99,
+   "type": "dialog/system-update",
+   "form": "either",
+   "signal": "good",
+   "url": "https://21st.dev/@cnippet.dev/components/v-alert-dialog-8",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/cnippet.dev/v-alert-dialog-8\""
+  },
+  {
+   "id": "21st:cnippet.dev__rate-limit-alert-dialog",
+   "n": 100,
+   "type": "dialog/rate-limit",
+   "form": "either",
+   "signal": "maybe",
+   "url": "https://21st.dev/@cnippet.dev/components/rate-limit-alert-dialog",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/cnippet.dev/rate-limit-alert-dialog\""
+  },
+  {
+   "id": "21st:trophyso__leaderboard-rankings",
+   "n": 101,
+   "type": "gamification/leaderboard",
+   "form": "either",
+   "signal": "love",
+   "url": "https://21st.dev/@trophyso/components/leaderboard-rankings",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/trophyso/leaderboard-rankings\""
+  },
+  {
+   "id": "21st:trophyso__achievement-card",
+   "n": 102,
+   "type": "gamification/achievement-card",
+   "form": "either",
+   "signal": "good",
+   "url": "https://21st.dev/@trophyso/components/achievement-card",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/trophyso/achievement-card\""
+  },
+  {
+   "id": "21st:moumensoliman__action-dropdown",
+   "n": 103,
+   "type": "nav/dropdown",
+   "form": "either",
+   "signal": "good",
+   "url": "https://21st.dev/@moumensoliman/components/action-dropdown",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/moumensoliman/action-dropdown\""
+  },
+  {
+   "id": "21st:rafa-porto__to-do-card",
+   "n": 104,
+   "type": "list/todo",
+   "form": "mobile",
+   "signal": "good",
+   "url": "https://21st.dev/@rafa-porto/components/to-do-card",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/rafa-porto/to-do-card\""
+  },
+  {
+   "id": "21st:lavikatiyar__list",
+   "n": 105,
+   "type": "list/generic",
+   "form": "mobile",
+   "signal": "maybe",
+   "url": "https://21st.dev/@lavikatiyar/components/list",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/lavikatiyar/list\""
+  },
+  {
+   "id": "21st:kavikatiyar__stock-portfolio-card",
+   "n": 106,
+   "type": "card/finance",
+   "form": "mobile",
+   "signal": "maybe",
+   "url": "https://21st.dev/@kavikatiyar/components/stock-portfolio-card",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/kavikatiyar/stock-portfolio-card\""
+  },
+  {
+   "id": "21st:nikhiljainsam__draggable-priority-list",
+   "n": 107,
+   "type": "list/priority",
+   "form": "either",
+   "signal": "good",
+   "url": "https://21st.dev/@nikhiljainsam/components/draggable-priority-list",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/nikhiljainsam/draggable-priority-list\""
+  },
+  {
+   "id": "21st:ravikatiyar162__card-11",
+   "n": 108,
+   "type": "card/news",
+   "form": "mobile",
+   "signal": "maybe",
+   "url": "https://21st.dev/@ravikatiyar162/components/card-11",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/ravikatiyar162/card-11\""
+  },
+  {
+   "id": "21st:ruixen.ui__tour-popover",
+   "n": 109,
+   "type": "onboarding/tour",
+   "form": "either",
+   "signal": "good",
+   "url": "https://21st.dev/@ruixen.ui/components/tour-popover",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/ruixen.ui/tour-popover\""
+  },
+  {
+   "id": "21st:cnippet.dev__v-carousel-8",
+   "n": 110,
+   "type": "onboarding/stepper",
+   "form": "either",
+   "signal": "good",
+   "url": "https://21st.dev/@cnippet.dev/components/v-carousel-8",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/cnippet.dev/v-carousel-8\""
+  },
+  {
+   "id": "21st:jatin-yadav05__premium-verification-widget",
+   "n": 111,
+   "type": "card/verification",
+   "form": "mobile",
+   "signal": "good",
+   "url": "https://21st.dev/@jatin-yadav05/components/premium-verification-widget",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/jatin-yadav05/premium-verification-widget\""
+  },
+  {
+   "id": "21st:saurabh-2607__great-ui-revision-timeline",
+   "n": 112,
+   "type": "display/timeline",
+   "form": "desktop",
+   "signal": "good",
+   "url": "https://21st.dev/@saurabh-2607/components/great-ui-revision-timeline",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/saurabh-2607/great-ui-revision-timeline\""
+  },
+  {
+   "id": "21st:7ovr__coming-soon-3",
+   "n": 113,
+   "type": "",
+   "form": "",
+   "signal": "love",
+   "url": "https://21st.dev/@7ovr/components/coming-soon-3",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/7ovr/coming-soon-3\""
+  },
+  {
+   "id": "21st:ibelick__dock",
+   "n": 114,
+   "type": "",
+   "form": "",
+   "signal": "love",
+   "url": "https://21st.dev/@ibelick/components/dock",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/ibelick/dock\""
+  },
+  {
+   "id": "21st:manuarora700__sidebar",
+   "n": 115,
+   "type": "",
+   "form": "",
+   "signal": "love",
+   "url": "https://21st.dev/@manuarora700/components/sidebar",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/manuarora700/sidebar\""
+  },
+  {
+   "id": "21st:jahed__sign-in",
+   "n": 116,
+   "type": "",
+   "form": "",
+   "signal": "love",
+   "url": "https://21st.dev/@jahed/components/sign-in",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/jahed/sign-in\""
+  },
+  {
+   "id": "21st:aghasisahakyan1__blog-post-card",
+   "n": 117,
+   "type": "",
+   "form": "",
+   "signal": "love",
+   "url": "https://21st.dev/@aghasisahakyan1/components/blog-post-card",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/aghasisahakyan1/blog-post-card\""
+  },
+  {
+   "id": "21st:sean0205__card",
+   "n": 118,
+   "type": "",
+   "form": "",
+   "signal": "love",
+   "url": "https://21st.dev/@sean0205/components/card",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/sean0205/card\""
+  },
+  {
+   "id": "21st:beratberkayg__wallet-card-2",
+   "n": 119,
+   "type": "",
+   "form": "",
+   "signal": "love",
+   "url": "https://21st.dev/@beratberkayg/components/wallet-card-2",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/beratberkayg/wallet-card-2\""
+  },
+  {
+   "id": "21st:arunachalam__adaptive-notch-navigation-bar",
+   "n": 120,
+   "type": "",
+   "form": "",
+   "signal": "love",
+   "url": "https://21st.dev/@arunachalam/components/adaptive-notch-navigation-bar",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/arunachalam/adaptive-notch-navigation-bar\""
+  },
+  {
+   "id": "21st:laziekiki__filter-token-bar",
+   "n": 121,
+   "type": "",
+   "form": "",
+   "signal": "good",
+   "url": "https://21st.dev/@laziekiki/components/filter-token-bar",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/laziekiki/filter-token-bar\""
+  },
+  {
+   "id": "21st:micka_design__tabs-base",
+   "n": 122,
+   "type": "",
+   "form": "",
+   "signal": "good",
+   "url": "https://21st.dev/@micka_design/components/tabs-base",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/micka_design/tabs-base\""
+  },
+  {
+   "id": "21st:arunachalam__animated-file-tree",
+   "n": 123,
+   "type": "",
+   "form": "",
+   "signal": "love",
+   "url": "https://21st.dev/@arunachalam/components/animated-file-tree",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/arunachalam/animated-file-tree\""
+  },
+  {
+   "id": "21st:uvaishmohamedn__folder-card",
+   "n": 124,
+   "type": "",
+   "form": "",
+   "signal": "good",
+   "url": "https://21st.dev/@uvaishmohamedn/components/folder-card",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/uvaishmohamedn/folder-card\""
+  },
+  {
+   "id": "21st:uvaishmohamedn__kanban-board",
+   "n": 125,
+   "type": "",
+   "form": "",
+   "signal": "maybe",
+   "url": "https://21st.dev/@uvaishmohamedn/components/kanban-board",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/uvaishmohamedn/kanban-board\""
+  },
+  {
+   "id": "21st:ln-dev7__help-button",
+   "n": 126,
+   "type": "",
+   "form": "",
+   "signal": "maybe",
+   "url": "https://21st.dev/@ln-dev7/components/help-button",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/ln-dev7/help-button\""
+  },
+  {
+   "id": "21st:trophyso__achievement-list",
+   "n": 127,
+   "type": "gamification/achievement-list",
+   "form": "either",
+   "signal": "star",
+   "url": "https://21st.dev/@trophyso/components/achievement-list",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/trophyso/achievement-list\""
+  },
+  {
+   "id": "21st:trophyso__leaderboard-podium",
+   "n": 128,
+   "type": "gamification/leaderboard-podium",
+   "form": "either",
+   "signal": "good",
+   "url": "https://21st.dev/@trophyso/components/leaderboard-podium",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/trophyso/leaderboard-podium\""
+  },
+  {
+   "id": "21st:efferd__search-modal",
+   "n": 129,
+   "type": "nav/search-modal",
+   "form": "either",
+   "signal": "good",
+   "url": "https://21st.dev/@efferd/components/search-modal",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/efferd/search-modal\""
+  },
+  {
+   "id": "21st:ravikatiyar162__interactive-list",
+   "n": 130,
+   "type": "list/interactive-list",
+   "form": "either",
+   "signal": "good",
+   "url": "https://21st.dev/@ravikatiyar162/components/interactive-list",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/ravikatiyar162/interactive-list\""
+  },
+  {
+   "id": "21st:anubra266__popover-notifications",
+   "n": 131,
+   "type": "overlay/popover-notifications",
+   "form": "either",
+   "signal": "good",
+   "url": "https://21st.dev/@anubra266/components/popover-1/popover-notifications",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/anubra266/popover-notifications\""
+  },
+  {
+   "id": "21st:felipemenezes098__card-05",
+   "n": 132,
+   "type": "card/card-05",
+   "form": "either",
+   "signal": "star",
+   "url": "https://21st.dev/@felipemenezes098/components/card-05",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/felipemenezes098/card-05\""
+  },
+  {
+   "id": "21st:aymanch-03__user-dropdown",
+   "n": 133,
+   "type": "nav/user-dropdown",
+   "form": "either",
+   "signal": "star",
+   "url": "https://21st.dev/@aymanch-03/components/user-dropdown",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/aymanch-03/user-dropdown\""
+  },
+  {
+   "id": "21st:lavikatiyar__freelancer-profile-card",
+   "n": 134,
+   "type": "card/profile-card",
+   "form": "either",
+   "signal": "good",
+   "url": "https://21st.dev/@lavikatiyar/components/freelancer-profile-card",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/lavikatiyar/freelancer-profile-card\""
+  },
+  {
+   "id": "21st:sean0205__sortable",
+   "n": 135,
+   "type": "list/sortable",
+   "form": "either",
+   "signal": "good",
+   "url": "https://21st.dev/@sean0205/components/sortable",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/sean0205/sortable\""
+  },
+  {
+   "id": "21st:yadwinder__toast-save",
+   "n": 136,
+   "type": "feedback/toast-save",
+   "form": "either",
+   "signal": "star",
+   "url": "https://21st.dev/@yadwinder/components/toast-save",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/yadwinder/toast-save\""
+  },
+  {
+   "id": "21st:uplusion23__color-picker",
+   "n": 137,
+   "type": "input/color-picker",
+   "form": "either",
+   "signal": "star",
+   "url": "https://21st.dev/@uplusion23/components/color-picker",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/uplusion23/color-picker\""
+  },
+  {
+   "id": "21st:serafimcloud__incident-status-timeline",
+   "n": 138,
+   "type": "",
+   "form": "",
+   "signal": "good",
+   "url": "https://21st.dev/@serafimcloud/components/incident-status-timeline",
+   "install": "npx shadcn@latest add \"https://21st.dev/r/serafimcloud/incident-status-timeline\""
+  }
+ ]
+}

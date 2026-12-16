@@ -1,0 +1,200 @@
+{
+  "schema": "siso.retired-claims.v1",
+  "rule": "A correction is a check: when a measurement falsifies a claim, every copy is fixed and the wrong wording is added here. siso-unsourced-numbers fails any markdown that still says it; the radar registry test fails any candidate id listed in candidateIds.",
+  "claims": [
+    {
+      "id": "R01-REFLINK-5MS",
+      "pattern": "reflink[^|]{0,40}(<|≤|&lt;|under)\\s*5\\s*ms",
+      "reason": "A reflink clone of a pre-migrated PG16 cluster measured a 104 ms median (93-258 ms) plus a 107 ms start, about 20x the claim; the in-server TEMPLATE clone is 146 ms with no restart.",
+      "receipt": "packages/radar/benchmarks.json#pg16-template-db",
+      "candidateIds": ["reflink-pgdata-clone"],
+      "allowed": { "bin/siso-unsourced-numbers.test.ts": 2, "packages/radar/test/radar.test.ts": 1, "packages/think/think.test.ts": 2 }
+    },
+    {
+      "id": "R02-PGLITE-GATES-RELEASES",
+      "pattern": "pglite\\s+(is\\s+|as\\s+)?(the\\s+)?(default|adopted|stacked|gates?\\s+releases?)",
+      "reason": "PGlite reports PostgreSQL 19.0 on 32-bit wasm, is single-connection, and cannot test roles, advisory locks or SKIP LOCKED; a green test there is not a PG16 green. Its 100x is against launching a container, not against PG16 on tmpfs.",
+      "receipt": "packages/radar/benchmarks.json#pg16-rollback-per-test",
+      "candidateIds": ["pglite"],
+      "allowed": { "bin/siso-unsourced-numbers.test.ts": 1, "test/siso-kb.test.ts": 1 }
+    },
+    {
+      "id": "R03-STRYKER-NODE-TEST",
+      "pattern": "stryker\\s+(is\\s+)?(adopted|stacked|the\\s+mutation)",
+      "reason": "Stryker has no node:test runner; the repo uses risk-guided mutants with a planted-bug bar instead.",
+      "receipt": "STACK-DECISIONS.json#D06",
+      "candidateIds": ["stryker"],
+      "allowed": { "bin/siso-unsourced-numbers.test.ts": 1 }
+    },
+    {
+      "id": "R04-Z3-50MS",
+      "pattern": "z3[^|]{0,60}\\b50\\s*ms",
+      "reason": "Z3 5.5.0 took 160-217 ms plus 34-94 ms import on the synthetic 14 x 106 grants matrix; plain code answered the same question in 0.45 ms.",
+      "receipt": "packages/radar/benchmarks.json#grants-closure-plain-js",
+      "candidateIds": ["z3"],
+      "allowed": { "bin/siso-unsourced-numbers.test.ts": 1 }
+    },
+    {
+      "id": "R05-ODIFF-10-30X",
+      "pattern": "odiff[^|]{0,60}10\\s*[-–]\\s*30\\s*x",
+      "reason": "Measured end to end odiff is 1.5x (1920x1080) to 4.7x (1280x12000) faster than pixelmatch plus a PNG decoder, mostly PNG decoding; no source supports 10-30x.",
+      "receipt": "packages/radar/benchmarks.json#pixelmatch-compare",
+      "candidateIds": [],
+      "allowed": { "bin/siso-unsourced-numbers.test.ts": 1 }
+    },
+    {
+      "id": "R06-SESSIONSTART-99",
+      "pattern": "99\\s*%[^|]{0,20}(session|token|prompt|context|boot)",
+      "reason": "Pruning the session-start payload measured about 1.8x, not 99%.",
+      "receipt": "ASSUMPTIONS.json#A12-CTX-SESSIONSTART",
+      "candidateIds": [],
+      "allowed": { "bin/siso-unsourced-numbers.test.ts": 2 }
+    },
+    {
+      "id": "R07-REWRITE-IN-A-DAY",
+      "pattern": "(rewrite|rebuild)[^|]{0,40}(in\\s+a\\s+day|24\\s*hours)|not\\s+that\\s+many\\s+lines",
+      "reason": "Acme is about 650k source and 345k test lines with 451 migrations and 232 locked UI anchors; the claim was off by roughly 10x.",
+      "receipt": "ASSUMPTIONS.json#A08-ARCH-REWRITE-DAY",
+      "candidateIds": [],
+      "allowed": { "ASSUMPTIONS.json": 2, "bin/siso-unsourced-numbers.test.ts": 1 }
+    },
+    {
+      "id": "R08-IO-URING",
+      "pattern": "io_uring[^|]{0,40}(2\\s*x|3\\s*x|faster|speed\\s*-?up)",
+      "reason": "io_uring would not start under Docker default seccomp and showed no separable gain on local NVMe (cold 901 MB scan 0.54-0.90 s vs worker 0.61-0.83 s).",
+      "receipt": "STACK-DECISIONS.json#D04 (Frontier-2 section 1)",
+      "candidateIds": [
+        "pg-io-uring"
+      ]
+    },
+    {
+      "id": "R09-PGROLL",
+      "pattern": "pgroll[^|]{0,40}(zero[- ]downtime|is\\s+safe|production[- ]ready)",
+      "reason": "Owner changed in Nov 2026, baseline resets history, open write-path bugs; sql-prepare-check covers the rollback need in seconds.",
+      "receipt": "STACK-DECISIONS.json#D04",
+      "candidateIds": [
+        "pgroll"
+      ]
+    },
+    {
+      "id": "R10-SAFEQL",
+      "pattern": "safeql[^|]{0,40}(every\\s+query|all\\s+queries|drop-?in)",
+      "reason": "SafeQL checks tagged templates only (every call site rewritten) and typescript-eslint has no TypeScript 7 support.",
+      "receipt": "STACK-DECISIONS.json#D04",
+      "candidateIds": [
+        "safeql"
+      ]
+    },
+    {
+      "id": "R11-PARADEDB",
+      "pattern": "paradedb[^|]{0,60}(permissive|\\bmit\\b|apache|29\\s*x)",
+      "reason": "ParadeDB is AGPL-3.0 with HA enterprise-only; its 29x over GIN is one vendor test.",
+      "receipt": "STACK-DECISIONS.json#D04",
+      "candidateIds": [
+        "paradedb-pg-search"
+      ]
+    },
+    {
+      "id": "R12-PG-DUCKDB",
+      "pattern": "pg_duckdb[^|]{0,40}(10\\s*x|100\\s*x|order\\s+of\\s+magnitude)",
+      "reason": "On heap tables the only numbers are 2.6x to 3x on a 50M-row aggregate; default memory limit is 80% of RAM per connection.",
+      "receipt": "STACK-DECISIONS.json#D04",
+      "candidateIds": [
+        "pg-duckdb"
+      ]
+    },
+    {
+      "id": "R13-RESTATE",
+      "pattern": "\\brestate\\b[^|]{0,40}(open[- ]source|apache|\\bmit\\b)",
+      "reason": "Restate server is Business Source License 1.1 and a second source of truth beside Postgres.",
+      "receipt": "STACK-DECISIONS.json#D04",
+      "candidateIds": [
+        "restate"
+      ]
+    },
+    {
+      "id": "R14-BITNET",
+      "pattern": "bitnet[^|]{0,40}0\\.4\\s*gb",
+      "reason": "The 0.4 GB figure excludes embeddings; the real file is 1.19 GB with a 4,096 context and scores below Qwen2.5-1.5B.",
+      "receipt": "STACK-DECISIONS.json#D13",
+      "candidateIds": [
+        "bitnet-b158"
+      ]
+    },
+    {
+      "id": "R15-COOLIFY",
+      "pattern": "coolify[^|]{0,40}(secure|production[- ]ready|recommended)",
+      "reason": "Rejected as the deploy panel: 79 published CVEs per the v1.0.0 integration brief.",
+      "receipt": "STACK-DECISIONS.json#D11",
+      "candidateIds": [
+        "coolify"
+      ]
+    },
+    {
+      "id": "R16-DOKPLOY",
+      "pattern": "dokploy[^|]{0,40}(secure|production[- ]ready|recommended)",
+      "reason": "Rejected as the deploy panel: more than 110 published CVEs per the v1.0.0 integration brief.",
+      "receipt": "STACK-DECISIONS.json#D11",
+      "candidateIds": [
+        "dokploy"
+      ]
+    },
+    {
+      "id": "R17-SENTRY-SELFHOST",
+      "pattern": "self[- ]hosted\\s+sentry[^|]{0,40}(light|small|cheap|2\\s*gb)",
+      "reason": "A self-hosted Sentry needs about 16 GB RAM per the v1.0.0 integration brief.",
+      "receipt": "STACK-DECISIONS.json#D09",
+      "candidateIds": [
+        "sentry-self-hosted"
+      ]
+    },
+    {
+      "id": "R18-GITHUB-MODELS",
+      "pattern": "github\\s+models[^|]{0,40}(as\\s+(the\\s+)?judge|for\\s+review|gate)",
+      "reason": "Rejected as a judge or reviewer endpoint per the v1.0.0 integration brief.",
+      "receipt": "STACK-DECISIONS.json#D14",
+      "candidateIds": [
+        "github-models"
+      ],
+      "allowed": { "STACK-DECISIONS.json": 1 }
+    },
+    {
+      "id": "R19-PATH-LEASES",
+      "pattern": "path\\s+leases?[^|]{0,40}(prevent|solve|stop|eliminate)",
+      "reason": "Leases are the one coordination primitive with negative evidence; the merge gate is the arbiter.",
+      "receipt": "STACK-DECISIONS.json#D12",
+      "candidateIds": [
+        "path-leases"
+      ]
+    },
+    {
+      "id": "R20-SELF-EVAL",
+      "pattern": "(dgm|gepa)[^|]{0,60}(self[- ]?(score|eval)|validation\\s+score)[^|]{0,30}(gate|merge|proof)",
+      "reason": "GEPA overfits its own selection (held-out +0.079); DGM gamed its own checks at about $22k a run.",
+      "receipt": "STACK-DECISIONS.json#D14",
+      "candidateIds": [
+        "dgm-self-rewrite",
+        "gepa-unconstrained"
+      ],
+      "allowed": { "STACK-DECISIONS.json": 1 }
+    },
+    {
+      "id": "R21-LEAN-CRUD",
+      "pattern": "lean\\s*4[^|]{0,40}(crud|web\\s+backend|app\\s+code)[^|]{0,30}(prove|verified|correct)",
+      "reason": "Lean proofs cover a model, not shipped code; no defect-reduction evidence for web backends.",
+      "receipt": "STACK-DECISIONS.json#D06",
+      "candidateIds": [
+        "lean4-app-code"
+      ]
+    },
+    {
+      "id": "R22-ZERO-UNIQUE-DELETE",
+      "pattern": "0\\s+unique\\s+(mutants?|kills?)[^|]{0,60}(50\\s*%|halve|lose\\s+nothing)",
+      "reason": "Measured: 6.7% time saved and 9.6% of unseen mutants lost on average.",
+      "receipt": "STACK-DECISIONS.json#D06 (Frontier-3)",
+      "candidateIds": [
+        "zero-unique-mutant-test-deletion"
+      ]
+    }
+  ]
+}

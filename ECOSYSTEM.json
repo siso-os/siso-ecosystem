@@ -1,0 +1,66 @@
+{
+  "schema": "siso.ecosystem/1",
+  "about": "How SISO repos relate. siso-ecosystem (Bedrock core kernel + UI + Software Store + Cyto Cockpit + 9-stratum Corpus) is the one MIT core: every client or site repo is stamped from it by bin/siso-kit.ts (or grafted via siso adopt), carries a kit.lock of SHA-256 hashes for the files the kit owns, and runs the kit's scanner and gates from a checkout beside it, never a copy or submodule.",
+  "reviewBy": "2027-03-09",
+  "roles": {
+    "core": {
+      "what": "siso-ecosystem (Bedrock core kernel): the scanner (packages/scan), gates (T3 + T4-REALITY), contract, EDG, DB, deploy, UI layer, Software Store blocks, Cyto cockpit, Corpus reasoner, kit/adopt, and every tool stamped repos run from it.",
+      "mayImport": [],
+      "stampedBy": null
+    },
+    "pack": {
+      "what": "A reusable module set for one domain (sites, payments, streaming), consumed by clients through its index.ts door.",
+      "mayImport": ["core"],
+      "stampedBy": "siso-kit init --role pack"
+    },
+    "client": {
+      "what": "A product repo (acme-v3 first). Owns its modules, seeds and data contracts; owns no lexer, gate or hook of its own.",
+      "mayImport": ["core", "pack"],
+      "stampedBy": "siso-kit init --role client"
+    },
+    "data": {
+      "what": "Append-only datasets and corpora, sharded by key; never source code, never client personal data in git.",
+      "mayImport": [],
+      "stampedBy": "siso-kit init --role data"
+    },
+    "source": {
+      "what": "Read-only mirrors of upstream code or papers kept for research; nothing imports from it at runtime.",
+      "mayImport": [],
+      "stampedBy": "siso-kit init --role source"
+    }
+  },
+  "shards": {
+    "rule": "sha256(key)[:3]",
+    "count": 4096,
+    "why": "Three hex digits of SHA-256 give 4,096 fixed shards that every language computes the same way; data repos lay files out as <shard>/<key>, so no directory grows past a few thousand entries and a key's home never moves.",
+    "implementation": "bin/siso-kit.ts shardOf"
+  },
+  "laws": [
+    {
+      "id": "no-submodules",
+      "check": "test ! -e .gitmodules",
+      "why": "CVE-2025-48384: a crafted submodule path with a trailing carriage return makes git write outside the repo on a recursive clone. Repos meet through kit.lock and checkouts, never submodules."
+    },
+    {
+      "id": "repo-size",
+      "check": "the files git sees total at most 10 MiB",
+      "why": "A clone an agent can take in seconds; data lives in data repos or object storage."
+    },
+    {
+      "id": "blob-size",
+      "check": "no file over 256 KiB",
+      "why": "Large blobs are generated output or data; both stay out of source."
+    },
+    {
+      "id": "boot-bytes",
+      "check": "AGENTS.md and CLAUDE.md each at most 4,096 bytes",
+      "why": "The boot files load into every agent's context on every turn; they name where things are and stop."
+    },
+    {
+      "id": "tz-utc",
+      "check": "every CI workflow sets TZ: UTC",
+      "why": "Frontier-1: with no TZ in a clean environment glibc re-reads the zone file on every local-time call, and a test that formats a date passes on one machine and fails on another."
+    }
+  ],
+  "lawsAreCheckedBy": ["test/repo.test.ts (siso-ecosystem itself)", "bin/siso-kit.ts doctor (every stamped repo)"]
+}

@@ -1,0 +1,18 @@
+{
+  "command": "node packages/dst/bin/siso-dst-explore.ts --runs 2000",
+  "replayEnvironment": {
+    "SISO_DST_SEED": "1397365878"
+  },
+  "seeds": 2000,
+  "passed": 2000,
+  "failed": 0,
+  "observation": {
+    "schema": "siso.seeds/1",
+    "tree": null,
+    "base": 1397365878,
+    "freshRuns": 2000,
+    "failures": 0,
+    "ops": 98100,
+    "failing": []
+  }
+}

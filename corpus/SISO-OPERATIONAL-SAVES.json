@@ -1,0 +1,81 @@
+{
+  "schema": "siso.operational-saves.v1",
+  "written": "2026-12-09",
+  "reviewBy": "2027-03-09",
+  "neutralised": "No person, host or home path. Locations are env vars: $DATA_ROOT (the private data root) and $SISO_BEDROCK_DIR (this checkout). Every figure comes from the 2026-12-09 integration report and the Frontier-6 brief and was NOT re-measured here, so each row is UNVERIFIED until a receipt is named.",
+  "grade": "UNVERIFIED",
+  "principle": "Bedrock never imports or names the SISO-side adapter repo. The adapter talks to bedrock only through exit codes, .out/ and docs/receipts/*.json, and fills any name or path from env.",
+  "ci": {
+    "seam": "One line in the CI runner's SH_SUITES list. The suite file reads $SISO_BEDROCK_DIR, runs `npm ci && npm run verify && npm test`, and exits non-zero on any failure. An absent checkout is named and skipped through the runner's LAPTOP_ONLY idiom, never a silent pass.",
+    "adapterEnv": { "SISO_BEDROCK_DIR": "the bedrock checkout", "BEDROCK_MIN_FREE_GIB": "10 (disk floor, see storage.diskFloor)", "PG_BIN": "the PG16 bin directory" },
+    "pieces": [
+      { "piece": "ci-run", "fit": "Same contract as bedrock: 0 failed, 0 skipped, a KNOWN-RED list that only shrinks.", "change": "Add one SH_SUITES line; nothing in bedrock." },
+      { "piece": "ci-profile.py", "fit": "Works on any GitHub Actions repo with no change.", "change": "Run it with --repo <org>/siso-bedrock once a workflow exists; it writes its profile on the adapter side, never into bedrock." },
+      { "piece": "laptop-cap", "fit": "Applies for free: agent runs already sit in a systemd slice (MemoryHigh 6G, MemoryMax 9G, per-agent scope 6G).", "change": "None. `npm test` runs a PG cluster, bwrap and gcc: one bedrock test run at a time per agent." }
+    ],
+    "doNotCouple": "The Acme-only runner scripts (acme-ci-runner, acme-ci-keep, acme-ci-tidy) are built for one repo, one label and one VM. Copy the rule (a disk floor, remove only what a job makes again), not the script.",
+    "drift": { "fixed": "gcpSpotFallback() no longer hardcodes a Acme image family or zone: SISO_SANDBOX_IMAGE_FAMILY and SISO_SANDBOX_ZONE (or options) fill them, defaults siso-sandbox-x86 and europe-west2-b.", "where": "packages/deploy/bwrap-sandbox.ts" }
+  },
+  "storage": {
+    "vault": {
+      "seam": "`siso-vault --vault $DATA_ROOT/<dir> --zstd`. Append-only, secret-scan fail-closed, tool outputs already replaced by {sha256,len}.",
+      "covered_by": "The house backup timer (restic to the R2 bucket siso-estate-cold) and the weekly siso-backup-verify restore drill (restores one file byte for byte and bundle-verifies).",
+      "never": ["Put the vault in scratch/ (gitignored, not backed up).", "Put the vault in a Acme tree.", "Omit --zstd."]
+    },
+    "diskFloor": {
+      "env": "BEDROCK_MIN_FREE_GIB",
+      "default": 10,
+      "rule": "Refuse to start under the floor. Afterwards remove only scratch/bwrap/sb-* older than a day: what a job makes again, nothing else.",
+      "bedrockOutputs": [".out/", "scratch/ (including scratch/bwrap/sb-*)", ".siso/receipts", "/tmp PG sockets"],
+      "reported": "Laptop root 85% full with 51 GB free; the build Mac had 28 GiB free against its 40 GB hourly floor (both on 2026-12-09). A bedrock job that writes there checks free space first."
+    },
+    "productWall": {
+      "rule": "Acme retired material goes to GitHub archive releases (docs/ops/STORAGE.md in the Acme repo); R2 holds only what Cloudflare serves. Bedrock NEVER names R2 as an archive tier for Acme-scope data and never archives Acme onto R2.",
+      "siso": "SISO's own off-machine copy is restic to R2 siso-estate-cold, chosen outside bedrock."
+    },
+    "notWired": [
+      "ECOSYSTEM.json shards are 4,096 git directories (sha256(key)[:3]); they contain no R2 or bucket name. Bedrock keeps only shardOf.",
+      "pgBackRest to R2 is a CANDIDATE row in STACK-DECISIONS.json, not code. Spec: a client repo's pack-role adapter on the product's own host with credentials from that host's environment; bedrock supplies only a restore-tested gate (restore into a throwaway cluster plus a row-count check). A backup counts only after a restore passes. Never Acme LIVE while frozen."
+    ]
+  },
+  "x86_64Proof": {
+    "why": "Every bedrock timing so far is ARM64. ftrace.c has x86_64 syscall branches (#ifdef SYS_open) no ARM run touches, and traced-cache.ts keys its cache on process.arch. An ARM run never counts.",
+    "box": { "kind": "throwaway Spot VM, no service account, no scopes, no secrets", "machine": "t2d-standard-8 (8 vCPU, 32 GB)", "usdPerHour": 0.14, "minutes": "15 to 30", "fences": ["label-locked", "powers off after 15 idle minutes", "hard-deletes at 12 h", "destroyed on every exit path (trap)"] },
+    "prerequisites": [
+      "bubblewrap and gcc (apt).",
+      "Ubuntu 24.04 blocks unprivileged user namespaces by default, so bwrap fails: `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`. Throwaway box ONLY, never a real host.",
+      "Node >= 22.18.",
+      "PG16 for findPgBin(), which accepts only 16.x from PG_BIN or PATH: `export PG_BIN=/usr/lib/postgresql/16/bin` and assert `test -x $PG_BIN/pg_ctl`.",
+      "Pre-pull the local image postgres:18-bookworm, else sql-prepare-check skips and the run is not green.",
+      "`npm ci` needs registry egress.",
+      "A disposable copy of the Acme committed tree as CRUCIBLE_REPO for the crucible (never LIVE, never the production host)."
+    ],
+    "runbook": [
+      "Create the lane (Spot t2d-standard-8, Docker, PG16, Node) with the sandbox CLI; `test \"$(uname -m)\" = x86_64` first.",
+      "Sync the Acme committed tree; pipe `git -C $SISO_BEDROCK_DIR archive HEAD` over ssh into $BOX_BEDROCK_DIR on the box (reads, writes nothing in bedrock).",
+      "On the box: apt install, the sysctl, docker pull, export PG_BIN and CRUCIBLE_REPO.",
+      "`npm ci && npm run verify && npm test && npm run gates && npm run prove && npm run crucible`, no retries.",
+      "Pull .out and docs/receipts back into a folder named with the arch; the trap destroys the box."
+    ],
+    "passCriteria": ["uname -m is x86_64", "npm test: 0 failed and 0 skipped (bwrap, traced-cache, PG16 and PG18 PREPARE ran for real)", "crucible within its 5.0 s budget, 112/112 capability keys, planted migration turns the gate red, Acme git status unchanged", "no leftover box in the status listing"],
+    "residualRisks": ["The PG16 path and the sysctl name are standard Ubuntu 24.04 facts that were asserted, not executed.", "git archive piped over ssh is unproven until the first run; the uname step fails fast."]
+  },
+  "sqliteWal": {
+    "rule": "Any process that opens a WAL database uses SQLite >= 3.51.3 (the WAL corruption-race fix cited in STACK-DECISIONS.json). Pin the Homebrew sqlite3 and python3 at >= 3.54.1.",
+    "refuse": ["/usr/bin/sqlite3 (3.43.2)", "/usr/bin/python3 (links 3.43.2: a job with a short PATH reaches the bug through the sqlite3 module)", "any path that resolves under /usr/bin", "any sqlite_version under the pin"],
+    "pin": { "python": "/opt/homebrew/bin/python3, always the absolute path, run with -I", "sqlite3": "/opt/homebrew/opt/sqlite/bin/sqlite3", "PATH": "/opt/homebrew/opt/sqlite/bin:/opt/homebrew/bin:/usr/bin:/bin" },
+    "preflight": "`$PY -I -c 'import sqlite3,sys; v=tuple(map(int,sqlite3.sqlite_version.split(\".\"))); sys.exit(v<(3,54,1))'` and the same for the sqlite3 binary. Any failure: exit non-zero, write nothing.",
+    "backup": "Back up a WAL database only through the SQLite backup API or `VACUUM INTO`. A raw file-copy fallback FAILS LOUDLY (non-zero exit, named error); it never degrades silently to cp, because a copy of the .db without its -wal and -shm is a corrupt backup that looks fine.",
+    "reported": "Measured 2026-12-09 on the build Mac: /usr/bin/sqlite3 3.43.2, Homebrew sqlite3 3.54.1, /usr/bin/python3 3.43.2."
+  },
+  "productWalls": {
+    "note": "Wall wording from Acme's own AGENTS.md and release-gate model; bedrock holds the shapes, never the Acme secrets or hosts.",
+    "liveFreeze": "LIVE is read-only until the owner lifts the freeze: no release, edit, restart, account or browser action, except to restore it when down. DEV ships.",
+    "zeroTouchProduction": "No reset, stash, force-push, broad delete or symlink; never kill another agent's process; the production sqlite is read-only; never restart the shared code service.",
+    "anchorLock": { "count": 232, "pattern": "A list of `<id> <file>:<line> <anchor text>`. An item holds while its anchor is in its file. `--commit` reads the list from the FIRST PARENT, so a commit cannot unlock its own item; removing one needs an Intent: line.", "home": "packages/gates/gates/anchor-lock.ts", "partnerUi": "232 built partner-UI anchors are locked this way; new work adds, never removes." },
+    "betweenShowsRelease": "A creator's live show is never broken by a release: boxes ship between shows, LIVE moves only on an order, staff creator first, her path walked, rolled back on a fail (release-gate.ts quiet() refuses allowDuringShow).",
+    "heartbeatRollback": { "windowSec": 60, "rule": "After a swap the creator's heartbeat is watched; 60 s of silence forces rollback, and LIVE is confirmed only after a heartbeat.", "where": "packages/deploy/release-gate.ts HEARTBEAT_WINDOW_SEC, creatorHeartbeat60sOrRollback" },
+    "killSwitch": { "levels": 3, "implemented": "release-gate.ts: one boolean in the release config; when on it refuses migrate and beginSwap and leaves rollback open; SAFE_CONFIG starts with it on.", "levelDefinitions": "UNVERIFIED: the three level names are not defined in this repo or the sources read; do not invent them, name them from the Acme owner before relying on them." }
+  },
+  "sources": ["08-integration.json (2026-12-09)", "08-siso-ci-storage-vps-integration.md (2026-12-09)", "Frontier-6 brief (2026-12-09)", "packages/deploy/release-gate.ts", "corpus/RETIRED-CLAIMS.json"]
+}

@@ -1,0 +1,14 @@
+# Opt-in ast-grep rules: real bug classes kept out of the default floor by the 4-gate lint lifecycle
+# (corpus/LEVERAGE-LADDER.json): `npm run sg` never runs them. Opt in per repo or per run:
+#   ast-grep scan -c packages/lint/ast-grep/opt-in/sgconfig.yml <dir>
+# v3-optional-safety-cap, v3-raw-cross-boundary-key: Layer 1 owns these (required cap fields; branded ids minted in one
+#   contract helper), so a lint rule is the fallback, not the floor.
+# v3-unsafe-status-precedence, v3-entityless-loop-error-log: heuristic text matches, not yet proven zero-FP.
+# v3-unguarded-mutation: hand-written SQL/query-builder writes outside commands/ (Dune spec GAP rule). 12 hits on this
+#   repo (the EDG command emitter and a local SQLite cache), so it stays opt-in until those are ruled clean.
+ruleDirs:
+  - rules
+testConfigs:
+  - testDir: rule-tests
+languageGlobs:
+  typescript: ["*.mjs", "*.cjs", "*.js", "*.mts", "*.cts"]

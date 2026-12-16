@@ -1,0 +1,7 @@
+id: v2-sql-concat
+valid:
+  - "db.query('SELECT * FROM users WHERE id = $1', [id]);"
+  - "if (sql === 'SELECT COUNT') out = 1;"
+invalid:
+  - "db.query('SELECT * FROM users WHERE id = ' + id);"
+  - "db.query(`SELECT * FROM users WHERE id = ${id}`);"

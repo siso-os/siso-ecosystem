@@ -1,0 +1,5 @@
+{
+  "schema": "siso.skill-eval/1",
+  "machineGate": "evals/verify-skills.ts",
+  "skillSha256": "99efcfcb21e4de2a7e57e05269e58d497febc1c6f006328c15879577757824ab"
+}

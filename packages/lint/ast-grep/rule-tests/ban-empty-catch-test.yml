@@ -1,0 +1,12 @@
+id: ban-empty-catch
+valid:
+  - "try { run(); } catch (e) { log.warn({ e }, 'run failed'); }"
+  - "try { run(); } catch (e) { throw new Error('wrapped', { cause: e }); }"
+  - "p.catch((e) => fallback(e));"
+invalid:
+  - "try { run(); } catch {}"
+  - "try { run(); } catch (e) {}"
+  - "try { run(); } catch (e) { /* ignore */ }"
+  - "p.catch(() => {});"
+  - "p.catch((err) => {});"
+  - "p.catch(function () {});"

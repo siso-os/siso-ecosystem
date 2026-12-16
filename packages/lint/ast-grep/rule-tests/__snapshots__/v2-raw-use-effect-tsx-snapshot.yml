@@ -1,0 +1,8 @@
+id: v2-raw-use-effect-tsx
+snapshots:
+  "R.useEffect(() => { tick(); }, []);":
+    labels:
+    - source: R.useEffect(() => { tick(); }, [])
+      style: primary
+      start: 0
+      end: 34

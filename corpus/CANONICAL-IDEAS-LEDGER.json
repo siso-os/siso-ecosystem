@@ -1,0 +1,142 @@
+{
+  "schema": "siso.canonical-ideas-ledger/1",
+  "asOf": "2026-12-10",
+  "purpose": "Ends the 3-year 7x-rebuild cycle (Prompt 28): maps every recurring SISO idea across 319 legacy repos to its ONE canonical home in siso-ecosystem or siso-os/lab and tracks unique assets still queued for clean-room harvest before archiving.",
+  "rule": "Before creating any new package, bank, skill, or repo, check this ledger. Extend or fix the canonicalHome; never build copy N+1.",
+  "ideas": [
+    {
+      "id": "IDEA-001",
+      "name": "One Canonical Core + Software-Physics Gates (Bedrock)",
+      "timesRebuiltHistorically": 5,
+      "legacyRepos": ["siso-os-kernel", "siso-bedrock", "siso-harness-lab", "siso-architecture", "last-architecture"],
+      "canonicalHome": "siso-ecosystem/packages/{contract,scan,gates,truth,teeth,db,deploy,kit}",
+      "harvestStatus": "ABSORBED",
+      "uniqueAssetsToHarvest": ["sisodias/siso:agents/harness/ci (prove-only-what-changed CI recipes)"]
+    },
+    {
+      "id": "IDEA-002",
+      "name": "UI Hub / Design System / Compiler-Bound UI Organs",
+      "timesRebuiltHistorically": 7,
+      "legacyRepos": ["siso-ui-hub", "siso-ui-base", "siso-ui-bank", "siso-design-system", "siso-component-bank", "siso-shell", "site-modules"],
+      "canonicalHome": "siso-ecosystem/packages/ui/",
+      "harvestStatus": "PARTIAL_HARVEST_PENDING",
+      "uniqueAssetsToHarvest": [
+        "sisodias/siso:design-system/principles (97 design principles -> corpus/strata)",
+        "siso-component-bank metadata index only (never raw blobs; stay <10 MiB)"
+      ]
+    },
+    {
+      "id": "IDEA-003",
+      "name": "Entity Domain Graph (EDG) & Single Money/Ledger Physics",
+      "timesRebuiltHistorically": 5,
+      "legacyRepos": ["siso-business-os", "edg-compiler-proto", "siso-ui-bank/edg", "5 legacy ledgers in ADR 0021"],
+      "canonicalHome": "siso-ecosystem/packages/edg/ + packages/contract/money.ts",
+      "harvestStatus": "ABSORBED",
+      "uniqueAssetsToHarvest": []
+    },
+    {
+      "id": "IDEA-004",
+      "name": "SISO Software Store (SISO Blocks) + Unmodified OSS Adapters + Storefront",
+      "timesRebuiltHistorically": 5,
+      "legacyRepos": ["siso-blocks", "siso-repo-bank", "siso-asset-bank", "site-modules", "siso-booking-kit", "siso-chat-widget"],
+      "canonicalHome": "siso-ecosystem/packages/store/ + corpus/store/starter-25-blocks.json",
+      "harvestStatus": "PARTIAL_HARVEST_PENDING",
+      "uniqueAssetsToHarvest": [
+        "siso-whatsapp-link (link.go, api.go, media.go, soak/) -> whatsapp-cloud adapter twin",
+        "siso-repo-bank & siso-asset-bank licence-verdict metadata index (no binary blobs)",
+        "siso-booking-kit & siso-chat-widget reusable vertical adapter patterns"
+      ]
+    },
+    {
+      "id": "IDEA-005",
+      "name": "Industry Operating System Packs (Client-First + Industry-First Ventures)",
+      "timesRebuiltHistorically": 4,
+      "legacyRepos": ["siso-industry-packs", "siso-client-pack", "siso-business-os", "bike-rental-template", "retail-pos-* (SISO Venture)"],
+      "canonicalHome": "siso-ecosystem/packages/packs/ + siso-os/factory/clients/",
+      "harvestStatus": "QUEUED_HARVEST",
+      "uniqueAssetsToHarvest": [
+        "siso-os/siso-industry-packs:packs/{law_firms,music_creation,recruiting_staffing,cannabis_dispensary,...} (813 unique blobs; strip client case files)",
+        "siso-client-pack & bike-rental-template reusable templates",
+        "retail-pos-* reusable retail/POS/loyalty shapes (keep store/customer data private)"
+      ]
+    },
+    {
+      "id": "IDEA-006",
+      "name": "Client-Owned AI Workplace & Cockpit (Stock T3 + Cyto + Exit Drill)",
+      "timesRebuiltHistorically": 4,
+      "legacyRepos": ["siso-agent-stack", "siso-agent-runtime", "siso-workspace", "siso-code"],
+      "canonicalHome": "siso-ecosystem/packages/cockpit/ + siso-os/factory/clients/",
+      "harvestStatus": "ABSORBED",
+      "uniqueAssetsToHarvest": []
+    },
+    {
+      "id": "IDEA-007",
+      "name": "Skills Hub & Portable Agent Hooks",
+      "timesRebuiltHistorically": 5,
+      "legacyRepos": ["siso-skills-hub", "siso-agent-hooks", "siso-agent-base", "siso-playbook", "siso-agent-stack/skills"],
+      "canonicalHome": "siso-ecosystem/skills/ + .agents/hooks/ (portable) + siso-os/agents/ (private seats)",
+      "harvestStatus": "QUEUED_HARVEST",
+      "uniqueAssetsToHarvest": [
+        "sisodias/siso:agents/skills/hub (1,136 files; filter out client-specific skills to client orgs)",
+        "sisodias/siso:agents/harness/hooks/portable (hooks.manifest.json + merge/doctor installer)"
+      ]
+    },
+    {
+      "id": "IDEA-008",
+      "name": "Knowledge Base, Corpus, People Graph, Book Library & Locator Pattern",
+      "timesRebuiltHistorically": 6,
+      "legacyRepos": ["siso-corpus", "siso-knowledge", "siso-librarian", "siso-book-library", "siso-people-graph", "great-library-of-siso"],
+      "canonicalHome": "siso-ecosystem/corpus/ + packages/think/corpus-reasoner.ts",
+      "harvestStatus": "PARTIAL_HARVEST_PENDING",
+      "uniqueAssetsToHarvest": [
+        "siso-book-library locator pattern (asset, offset, length, sha256; index in git, raw books in release assets/object store)",
+        "siso-people-graph code (separate from private siso-people-graph-data)",
+        "siso-librarian decisions-and-dead-ends tombstones"
+      ]
+    },
+    {
+      "id": "IDEA-009",
+      "name": "Token Economics, Utilisation & GQ-023 Cost-Per-Accepted-Change Meter",
+      "timesRebuiltHistorically": 4,
+      "legacyRepos": ["siso-token-lifetime", "siso-compute-pool", "siso-token-ledger-data", "packages/think/gq023-meter.ts"],
+      "canonicalHome": "siso-ecosystem/packages/think/gq023-meter.ts + siso-os/lab/",
+      "harvestStatus": "PARTIAL_HARVEST_PENDING",
+      "uniqueAssetsToHarvest": [
+        "siso-os/siso-token-lifetime:src/ + bin/ (monotonic daily ledger + shadow pricing / utilisation formulas)"
+      ]
+    },
+    {
+      "id": "IDEA-010",
+      "name": "Autonomous Orchestration, Dispatch Read-Back, Brief Lint & Stop-Word Audit",
+      "timesRebuiltHistorically": 5,
+      "legacyRepos": ["siso-agent-zero", "siso-project-team", "siso-project-os", "siso-agent-brain", "unfuck-the-project"],
+      "canonicalHome": "siso-ecosystem/packages/{think,fleet}/ + siso-os/lab/",
+      "harvestStatus": "PARTIAL_HARVEST_PENDING",
+      "uniqueAssetsToHarvest": [
+        "sisodias/siso:agents/zero (schemas + dispatch read-back + stop-word audit)",
+        "siso-session-intelligence -> siso-os/lab/ (private only; touches transcripts)"
+      ]
+    },
+    {
+      "id": "IDEA-011",
+      "name": "Disk OS & Multi-Machine Fleet Health Invariants",
+      "timesRebuiltHistorically": 3,
+      "legacyRepos": ["siso-disk-os", "siso-estate", "siso-laptop-health"],
+      "canonicalHome": "siso-os/machines/ (private ops) + siso-ecosystem/packages/host/ (portable invariants)",
+      "harvestStatus": "QUEUED_HARVEST",
+      "uniqueAssetsToHarvest": [
+        "sisodias/siso:agents/harness/disk-os (INV-01..09 invariants + adversarial filesystem tests)",
+        "siso-estate & siso-laptop-health non-client health probes"
+      ]
+    },
+    {
+      "id": "IDEA-012",
+      "name": "Brownfield Zero-Rewrite Adoption & Strangler Parity Kit",
+      "timesRebuiltHistorically": 3,
+      "legacyRepos": ["client-a strangler scripts", "manual vaccine/gate hand-ports", "siso-kit"],
+      "canonicalHome": "siso-ecosystem/packages/kit/adopt.ts + packages/truth/{reality-gates,feature-parity}.ts",
+      "harvestStatus": "ABSORBED",
+      "uniqueAssetsToHarvest": []
+    }
+  ]
+}

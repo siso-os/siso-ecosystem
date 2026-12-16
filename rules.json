@@ -1,0 +1,214 @@
+{
+  "schema": "siso-rules/2",
+  "note": "One row per wall: the rule, the incident it answers, the gate that enforces it (an engine gate id or a command that exits 1 on the planted fixture) and a reviewBy at most 90 days out. poteto-audit's teeth check runs every gate on its fixture.",
+  "rules": [
+    {
+      "id": "slice-layout",
+      "rule": "Code crosses a slice only through its door (index.ts or *.api.ts); no import cycles; pure globs import no I/O",
+      "incident": "agents copied deep imports into internals as the established pattern",
+      "gate": "slice-layout",
+      "fixture": "packages/gates/fixtures/slice-layout",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "float-money",
+      "rule": "Money is integer minor units; no float arithmetic on an amount",
+      "incident": "float drift in earnings splits",
+      "gate": "float-money",
+      "fixture": "packages/gates/fixtures/float-money",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "capability-not-role",
+      "rule": "Permissions are capabilities, never role names",
+      "incident": "role === \"admin\" checks scattered through handlers",
+      "gate": "capability-not-role",
+      "fixture": "packages/gates/fixtures/capability-not-role",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "migrations-forward",
+      "rule": "Migrations are forward-only, numbered without duplicates, and never take a blocking lock unannounced",
+      "incident": "a SET NOT NULL locked a live table mid-show",
+      "gate": "migrations-forward",
+      "fixture": "packages/gates/fixtures/migrations-forward",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "retired-claims",
+      "rule": "A claim listed in corpus/RETIRED-CLAIMS.json never reappears in a doc",
+      "incident": "a corrected number crept back from an old copy",
+      "gate": "retired-claims",
+      "fixture": "packages/gates/fixtures/retired-claims",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "doc-links",
+      "rule": "Every relative link in a doc resolves to a real file",
+      "incident": "docs pointed agents at deleted paths",
+      "gate": "doc-links",
+      "fixture": "packages/gates/fixtures/doc-links",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "secret-scan",
+      "rule": "No key, token or private key is committed",
+      "incident": "a key pasted into a config file",
+      "gate": "secret-scan",
+      "fixture": "packages/gates/fixtures/secret-scan",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "poteto-t3",
+      "rule": "No suppressions, focused or skipped tests, retries or fixed sleeps; every doctrine rule bites its fixture (Trust Tier T3)",
+      "incident": "suppressions and sleeps crept back between reviews",
+      "gate": "poteto-audit",
+      "fixture": "packages/gates/fixtures/poteto-audit",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "anchor-lock",
+      "rule": "Every anchor a lock list names is still in its file",
+      "incident": "frozen.lockLists froze files but never checked the anchors: a locked control could be deleted and the gate stayed green",
+      "gate": "anchor-lock",
+      "fixture": "packages/gates/fixtures/anchor-lock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "empty-catch",
+      "rule": "No empty or comment-only catch handler",
+      "incident": "a swallowed error hid corrupted state",
+      "gate": "node_modules/.bin/ast-grep scan --error -r packages/lint/ast-grep/rules/ban-empty-catch.yml",
+      "fixture": "packages/lint/fixtures/ban-empty-catch",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "fetch-timeout",
+      "rule": "Every outbound fetch carries an AbortSignal deadline",
+      "incident": "a stalled upstream starved the worker pool",
+      "gate": "node_modules/.bin/ast-grep scan --error -r packages/lint/ast-grep/rules/ban-unbounded-fetch-no-timeout.yml",
+      "fixture": "packages/lint/fixtures/ban-unbounded-fetch-no-timeout",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "bounded-fan-out",
+      "rule": "No unbounded Promise.all fan-out and no loop without an upper bound",
+      "incident": "one large input opened thousands of sockets",
+      "gate": "node_modules/.bin/ast-grep scan --error -r packages/lint/ast-grep/rules/ban-unbounded-promise-all.yml",
+      "fixture": "packages/lint/fixtures/ban-unbounded-promise-all",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "one-retry-layer",
+      "rule": "No hand-rolled for/while retry loop around fetch or sleep; retry() from packages/contract/reliability.api.ts is the only retry layer",
+      "incident": "stacked retry loops multiplied one failure into hundreds of calls",
+      "gate": "node_modules/.bin/ast-grep scan --error -r packages/lint/ast-grep/rules/ban-handrolled-retry-loop.yml",
+      "fixture": "packages/lint/fixtures/ban-handrolled-retry-loop",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "json-at-the-door",
+      "rule": "JSON is parsed only through packages/contract (parseJson), so any never leaks past the door",
+      "incident": "an untyped payload reached a reducer",
+      "gate": "node_modules/.bin/ast-grep scan --error -r packages/lint/ast-grep/rules/ban-floating-json-parse-unvalidated.yml",
+      "fixture": "packages/lint/fixtures/ban-floating-json-parse-unvalidated",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "no-console-in-product",
+      "rule": "Product code writes no raw console output; CLIs, tests and tooling may",
+      "incident": "unredacted payloads in logs",
+      "gate": "node_modules/.bin/ast-grep scan --error -r packages/lint/ast-grep/rules/ban-console-log-in-prod.yml",
+      "fixture": "packages/lint/fixtures/ban-console-log-in-prod",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "pure-core",
+      "rule": "A core file reads no wall clock, ambient randomness or I/O",
+      "incident": "Date.now in a reducer made simulation seeds unreplayable",
+      "gate": "node_modules/.bin/ast-grep scan --error -r packages/lint/ast-grep/rules/ban-ambient-clock-in-core.yml",
+      "fixture": "packages/lint/fixtures/ban-ambient-clock-in-core",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "views-hold-no-effects",
+      "rule": "A view holds no raw useEffect; effects live in the shell",
+      "incident": "effect timing races in UI tests",
+      "gate": "node_modules/.bin/ast-grep scan --error -r packages/lint/ast-grep/rules/ban-raw-use-effect.yml",
+      "fixture": "packages/lint/fixtures/ban-raw-use-effect",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "strict-lint",
+      "rule": "oxlint passes with zero warnings: no any, no non-null assertion, no empty block, no stale disable directive",
+      "incident": "warnings piled up until nobody read them",
+      "gate": "node_modules/.bin/oxlint -c packages/lint/oxlint.json --deny-warnings",
+      "fixture": "packages/lint/fixtures/oxlint-strict",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "sourced-numbers",
+      "rule": "A multiplier, speed bound or percentage in a doc carries its grade and receipt",
+      "incident": "an unmeasured 10x claim steered a stack decision",
+      "gate": "node bin/siso-unsourced-numbers.ts --check",
+      "fixture": "bin/fixtures/unsourced-numbers",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "bugs-registry",
+      "rule": "A known bug lives in bugs.json with a failing repro; ids are unique",
+      "incident": "a fixed bug stayed listed and hid a regression",
+      "gate": "node bin/siso-bugs.ts --check --root",
+      "fixture": "bin/fixtures/bugs-registry",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "every-test-runs",
+      "rule": "Every test file is run by a test command; no orphan and no empty test file",
+      "incident": "a test file outside the globs was green for months by never running",
+      "gate": "node packages/truth/bin/siso-every-test-runs.ts --repo",
+      "fixture": "packages/truth/fixtures/every-test-runs",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "kit-lock-integrity",
+      "rule": "A stamped repo matches its kit.lock: kit-owned files change in siso-bedrock and arrive by siso-kit sync, never by hand; one lexer, T3",
+      "incident": "copied scanners drifted apart across repos until two lexers disagreed on the same file",
+      "gate": "node bin/siso-kit.ts doctor",
+      "fixture": "bin/fixtures/kit-doctor",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "federated-laws",
+      "rule": "No submodules, no file over 256 KiB, the repo under 10 MiB, boot files under 4 KiB, every CI job pinned to TZ=UTC",
+      "incident": "CVE-2025-48384 (a crafted submodule path writes outside the repo on clone); an unset TZ cost one test 873,106 path syscalls instead of 21,179",
+      "gate": "node bin/siso-kit.ts laws",
+      "fixture": "bin/fixtures/federated-laws",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "config-untrusted",
+      "rule": "A release-config artifact is untrusted input: capped in bytes and flags, schema-checked, duplicates refused, before it ships",
+      "incident": "Cloudflare 18 Nov 2025: a feature file doubled past a hard cap and the loader panicked",
+      "gate": "node packages/deploy/bin/siso-release-config.ts --check",
+      "fixture": "packages/deploy/fixtures/release-config",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "publish-ready",
+      "rule": "A tree is published only with a LICENSE and a README, and with no secret, personal path, email, R2 id or private term in it or its history",
+      "incident": "a repo opened to the public with a private key fixture and a staff email still in its history",
+      "gate": "node bin/siso-oss-check.ts --no-history",
+      "fixture": "bin/fixtures/oss-check",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "enforcement-locks",
+      "rule": "The checks that gate a merge cannot be weakened quietly: actions pinned to a commit, Node exact, the strict test runner, hooks wired, owners on every enforcement path",
+      "incident": "an audit made gate-weakening edits that no check noticed",
+      "gate": "node packages/teeth/bin/siso-locks.ts --repo",
+      "fixture": "packages/teeth/fixtures/locks-unpinned",
+      "reviewBy": "2027-03-09"
+    }
+  ]
+}

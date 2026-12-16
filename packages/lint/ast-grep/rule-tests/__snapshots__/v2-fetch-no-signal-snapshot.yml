@@ -1,0 +1,16 @@
+id: v2-fetch-no-signal
+snapshots:
+  await fetch(url);:
+    fixed: "await fetch(url, { signal: AbortSignal.timeout(10_000) });"
+    labels:
+    - source: fetch(url)
+      style: primary
+      start: 6
+      end: 16
+  await globalThis.fetch(url);:
+    fixed: "await fetch(url, { signal: AbortSignal.timeout(10_000) });"
+    labels:
+    - source: globalThis.fetch(url)
+      style: primary
+      start: 6
+      end: 27

@@ -1,0 +1,12 @@
+{
+  "id": "GQ-004",
+  "title": "Best Software Primitive",
+  "question": "Does the adoption protocol (reason_not_to_choose, removal cost, licence check, pin, wrapper of at most 50 lines) pick better tools than the loudest recommendation?",
+  "state": "measuring",
+  "review_due_at": "2027-01-31",
+  "verdict": "KEEP_IN_LAST_ARCH",
+  "falsifiers": [
+    "Re-run a ranking under 3 paraphrases of the context; falsified if the top pick changes.",
+    "Every ADOPT row in STACK-DECISIONS.json carries a MEASURED receipt; falsified by one that does not."
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "schema": "siso.feature-receipt/2",
+  "feature": "truth.mutants-on-diff",
+  "verifier": "node --test packages/truth/test/mutants-on-diff.test.ts",
+  "runs": [
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 5
+    },
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 5
+    }
+  ],
+  "inputs": {
+    "files": 45,
+    "sha256": "8bbf30bccc87e50e8b93f8da8ca44f3847b4c6bc34652dad00811fd795c9ee06"
+  },
+  "planted": {
+    "mutants": [
+      "M-V05"
+    ],
+    "killed": [
+      "M-V05"
+    ]
+  },
+  "ms": 19931
+}

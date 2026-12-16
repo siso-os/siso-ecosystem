@@ -1,0 +1,33 @@
+// Barrel for the rewrite-hardening gate pack: five gates plus the OSS leak scanner that guards the pack itself, the P0
+// strangler-seam-first gate, and the four v2.2 structural gates (orphan migrations, schema-key alignment, systemd deploy contract, client-route wire).
+export * from './types.ts';
+export { listFiles, readTree, DEFAULT_SKIP_DIRS } from './fs-walk.ts';
+export type { WalkOptions } from './fs-walk.ts';
+export * from './wire-reachability-gate.ts';
+export * from './feature-parity-gate.ts';
+export * from './non-superuser-pg-gate.ts';
+export * from './elite-rules-coverage-gate.ts';
+export * from './kit-drift-guard.ts';
+export * from './oss-leak-scan.ts';
+export {
+  DEFAULT_SYSTEMD_OPTIONS, checkOrphanMigrations, checkOrphanMigrationsAt, checkRouteWire, checkRouteWireAt, checkSchemaKeyAlign,
+  checkSchemaKeyAlignAt, checkSystemdContract, checkSystemdContractAt, clientCalls, extractStrings, manifestRoutes, normalizePath,
+  parseUnit, schemaFacts, serverRoutes,
+} from './v22/gates/index.ts';
+export type { ClientCall, OrphanOptions, Route, RouteWireOptions, SchemaAlignOptions, SchemaFacts, SystemdOptions } from './v22/gates/index.ts';
+export { evaluateCutoverEvidence, evaluateRestartContinuity } from './cutover-gate.ts';
+export * from './wg02-security.ts';
+export {
+  checkStranglerSeamAt, evaluateStranglerSeam, MAX_OVERRIDE_DAYS, PARITY_KINDS, REWRITE_MANIFEST, REWRITE_OVERRIDE, runnerText, SEAM_KINDS,
+} from './strangler-seam-first.ts';
+export type { StranglerInput } from './strangler-seam-first.ts';
+export type {
+  CutoverInput,
+  EntryClass,
+  GateVerdict,
+  ReceiverSample,
+  RegistryEntry,
+  RestartInput,
+  SettingDisposition,
+  StepReceipt,
+} from './cutover-gate.ts';

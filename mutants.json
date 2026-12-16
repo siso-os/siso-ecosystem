@@ -1,0 +1,1964 @@
+{
+  "mutants": [
+    {
+      "id": "M-C01",
+      "invariant": "contract.integer-cents",
+      "file": "packages/contract/parse.ts",
+      "search": "if (!Number.isSafeInteger(input)) return err(`cents",
+      "replace": "if (!Number.isFinite(input)) return err(`cents",
+      "test": "node --test packages/contract/parse.test.ts packages/contract/money.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-C02",
+      "invariant": "contract.integer-cents",
+      "file": "packages/contract/parse.ts",
+      "search": "if (Math.abs(input) > MAX_CENTS)",
+      "replace": "if (Math.abs(input) > MAX_CENTS + 1)",
+      "test": "node --test packages/contract/parse.test.ts packages/contract/money.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-C03",
+      "invariant": "contract.integer-cents",
+      "file": "packages/contract/money.ts",
+      "search": "if (remainder === 0) break;",
+      "replace": "if (remainder <= 1) break;",
+      "test": "node --test packages/contract/parse.test.ts packages/contract/money.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-C04",
+      "invariant": "contract.capability-not-role",
+      "file": "packages/contract/capability.ts",
+      "search": "if (roles.has(key.toLowerCase()))",
+      "replace": "if (roles.has(key))",
+      "test": "node --test packages/contract/parse.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-C05",
+      "invariant": "contract.feature-proven-derived",
+      "file": "packages/contract/feature-map.ts",
+      "search": "if (r.runs.length < 2 ||",
+      "replace": "if (r.runs.length < 1 ||",
+      "test": "node --test packages/contract/feature-map.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-D01",
+      "invariant": "session.private-excludes-live",
+      "file": "packages/dst/demo-session-core.ts",
+      "search": "return { rooms: s.rooms.map((r) => ({ ...r, mode: r.id === room.id ? 'private' : 'off-air' })), total: s.total };",
+      "replace": "return { rooms: setMode(s.rooms, room.id, 'private'), total: s.total };",
+      "test": "node --test packages/dst/core.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-D02",
+      "invariant": "session.ledger-balances",
+      "file": "packages/dst/demo-session-core.ts",
+      "search": "total: addCents(s.total, c.cents),",
+      "replace": "total: addCents(s.total, addCents(c.cents, 1 as Cents)),",
+      "test": "node --test packages/dst/core.test.ts packages/dst/dst.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-D03",
+      "invariant": "session.idempotent-commands",
+      "file": "packages/dst/demo-session-core.ts",
+      "search": "if (s.seen.has(c.id)) return",
+      "replace": "if (s.seen.has(c.id) && c.kind !== 'tip') return",
+      "test": "node --test packages/dst/core.test.ts packages/dst/dst.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-D04",
+      "invariant": "dst.seeded-replay",
+      "file": "packages/dst/rng.ts",
+      "search": "return lo + Math.floor(this.float() * (hi - lo + 1));",
+      "replace": "return lo + Math.floor(this.float() * (hi - lo));",
+      "test": "node --test packages/dst/dst.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-D05",
+      "invariant": "dst.explorer-shrinks",
+      "file": "packages/dst/explore.ts",
+      "search": "const calm = firstBroken(calmPlan, calmCfg) === property;",
+      "replace": "const calm = false && firstBroken(calmPlan, calmCfg) === property;",
+      "test": "node --test packages/dst/explore.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-F01",
+      "invariant": "flywheel.z-class-hash",
+      "file": "packages/flywheel/bin/siso-shipped-hash.ts",
+      "search": "normalizeSource(TS.test(path) ? stripTypes(src) : src, path)",
+      "replace": "normalizeSource(src, path)",
+      "test": "node --test packages/flywheel/test/shipped-hash.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-F02",
+      "invariant": "flywheel.z-class-hash",
+      "file": "packages/flywheel/bin/siso-shipped-hash.ts",
+      "search": "queue.push(resolveSpec(path, m[2] ?? '', tree))",
+      "replace": "void resolveSpec(path, m[2] ?? '', tree)",
+      "test": "node --test packages/flywheel/test/shipped-hash.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-F03",
+      "invariant": "flywheel.r0-preempts",
+      "file": "packages/flywheel/bin/siso-next-work.ts",
+      "search": "if (raw.length) return emit(o, inputs, raw, [], [], 'blocked');",
+      "replace": "if (raw.some((i) => i.action === 'fix-hard')) return emit(o, inputs, raw, [], [], 'blocked');",
+      "test": "node --test packages/flywheel/test/next-work.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-F04",
+      "invariant": "flywheel.parks-after-two",
+      "file": "packages/flywheel/bin/siso-next-work.ts",
+      "search": "if (it.attempts >= 2) held.push",
+      "replace": "if (it.attempts >= 3) held.push",
+      "test": "node --test packages/flywheel/test/next-work.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-F05",
+      "invariant": "flywheel.amdahl-gate",
+      "file": "packages/flywheel/bin/siso-next-work.ts",
+      "search": "share >= 0.2)",
+      "replace": "share >= 0.05)",
+      "test": "node --test packages/flywheel/test/next-work.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-F06",
+      "invariant": "flywheel.k-monotone",
+      "file": "packages/flywheel/bin/siso-curator-gate.ts",
+      "search": "if (lostK.length) m.push(",
+      "replace": "if (lostK.length > 1) m.push(",
+      "test": "node --test packages/flywheel/test/curator-monotone.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-F07",
+      "invariant": "flywheel.vault-fail-closed",
+      "file": "packages/flywheel/bin/siso-vault.ts",
+      "search": "writeChecked(body + rowLine + paths.join('\\n'));",
+      "replace": "writeChecked(rowLine + paths.join('\\n'));",
+      "test": "node --test packages/flywheel/test/vault.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-F08",
+      "invariant": "flywheel.vault-fail-closed",
+      "file": "packages/flywheel/bin/siso-vault.ts",
+      "search": "if (t.approach.length > 200 || t.why.length > 200)",
+      "replace": "if (t.approach.length > 2000 || t.why.length > 2000)",
+      "test": "node --test packages/flywheel/test/vault.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-X01",
+      "invariant": "hooks.guards",
+      "file": ".agents/hooks/command-guard.ts",
+      "search": "  for (const h of hosts) if (h !== '' && new RegExp(",
+      "replace": "  for (const h of hosts.slice(1)) if (h !== '' && new RegExp(",
+      "test": "node --test test/command-guard.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-X02",
+      "invariant": "hooks.fixtures-immutability",
+      "file": ".agents/hooks/fixtures-immutability.ts",
+      "search": "else if (was !== h) modified.push(p);",
+      "replace": "else if (was === h) modified.push(p);",
+      "test": "node --test .agents/hooks/fixtures-immutability.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-X03",
+      "invariant": "tools.bugs-registry",
+      "file": "bin/siso-bugs.ts",
+      "search": "return status === 0 ? { outcome",
+      "replace": "return status === 1 ? { outcome",
+      "test": "node --test bin/siso-bugs.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-X04",
+      "invariant": "tools.unsourced-numbers",
+      "file": "packages/scan/unsourced.ts",
+      "search": "if (new RegExp(r.pattern, 'iu').test(l)) out.push(",
+      "replace": "if (!new RegExp(r.pattern, 'iu').test(l)) out.push(",
+      "test": "node --test bin/siso-unsourced-numbers.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-X05",
+      "invariant": "tools.stack-selector",
+      "file": "bin/siso-stack.ts",
+      "search": "c['ramCapGiB'] <= RAM_CAP_GIB)",
+      "replace": "c['ramCapGiB'] <= RAM_CAP_GIB * 4)",
+      "test": "node --test bin/siso-stack.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-X06",
+      "invariant": "radar.measured",
+      "file": "packages/radar/src/stats.ts",
+      "search": "r = (r * (n - i + 1)) / i;",
+      "replace": "r = (r * (n - i)) / i;",
+      "test": "node --test packages/radar/test/radar.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-X07",
+      "invariant": "god-questions.registry",
+      "file": "packages/god-questions/src/judge-calibrate.ts",
+      "search": "(po - pe) / (1 - pe)",
+      "replace": "(po - pe) / (1 + pe)",
+      "test": "node --test packages/god-questions/test/god-questions.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-X08",
+      "invariant": "labs-gen.on-demand",
+      "file": "packages/labs-gen/src/cockpit.ts",
+      "search": "if (r.value.feature !== id)",
+      "replace": "if (r.value.feature === id)",
+      "test": "node --test packages/labs-gen/test/labs-gen.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-X09",
+      "invariant": "test-support.no-leftovers",
+      "file": "test-support/no-leftovers.ts",
+      "search": ".filter((n) => n.startsWith(TMP_PREFIX))",
+      "replace": ".filter((n) => !n.startsWith(TMP_PREFIX))",
+      "test": "node --test test-support/support.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-V01",
+      "invariant": "deploy.traced-cache",
+      "file": "packages/deploy/traced-cache.ts",
+      "search": "withFileTypes: true }).map(",
+      "replace": "withFileTypes: true }).slice(0, 0).map(",
+      "test": "node --test packages/deploy/traced-cache.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-V02",
+      "invariant": "db.sql-prepare-check",
+      "file": "packages/db/sql-prepare-check.ts",
+      "search": "(?:([0-9A-Z]{5}):",
+      "replace": "(?:([0-9A-Z]{6}):",
+      "test": "node --test packages/db/sql-prepare-check.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-V03",
+      "invariant": "dst.differential-oracle",
+      "file": "packages/dst/model.ts",
+      "search": "    if ([...modes.values()].includes('private')) return rejected('a private show is running');\n",
+      "replace": "",
+      "test": "node --test packages/dst/model.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-V04",
+      "invariant": "dst.property-catalog",
+      "file": "packages/dst/catalog.ts",
+      "search": "(cond ? 1 : 0)",
+      "replace": "(cond ? 0 : 0)",
+      "test": "node --test packages/dst/catalog.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-V05",
+      "invariant": "truth.mutants-on-diff",
+      "file": "packages/truth/lib/mutants-on-diff.ts",
+      "search": "(?:console|logger|log)\\.",
+      "replace": "(?:logger|log)\\.",
+      "test": "node --test packages/truth/test/mutants-on-diff.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-V06",
+      "invariant": "truth.rewrite-parity",
+      "file": "packages/truth/lib/rewrite-parity.ts",
+      "search": "if (seen) seen.count++;",
+      "replace": "if (seen && false) seen.count++;",
+      "test": "node --test packages/truth/test/rewrite-parity.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-V07",
+      "invariant": "contract.reliability",
+      "file": "packages/contract/retry-budget.ts",
+      "search": "if (insideRetry()) return op(0);",
+      "replace": "if (insideRetry() && false) return op(0);",
+      "test": "node --test packages/contract/reliability.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-V08",
+      "invariant": "contract.reliability",
+      "file": "packages/contract/write-guard.ts",
+      "search": "    if (seen) {\n",
+      "replace": "    if (seen && false) {\n",
+      "test": "node --test packages/contract/reliability.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-V09",
+      "invariant": "deploy.release-config",
+      "file": "packages/deploy/release-gate.ts",
+      "search": "for (const k of [s.killSwitch, ctx.config?.killSwitch]) {",
+      "replace": "for (const k of [s.killSwitch]) {",
+      "test": "node --test packages/deploy/release-gate.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-V10",
+      "invariant": "deploy.release-config",
+      "file": "packages/contract/generation-fence.ts",
+      "search": "if (planGeneration <= appliedGeneration) {",
+      "replace": "if (planGeneration < appliedGeneration) {",
+      "test": "node --test packages/deploy/release-gate.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-V11",
+      "invariant": "deploy.release-config",
+      "file": "packages/deploy/release-gate.ts",
+      "search": "if (Object.hasOwn(flags, name)) return err(",
+      "replace": "if (false) return err(",
+      "test": "node --test packages/deploy/release-gate.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-V12",
+      "invariant": "tools.siso-kit",
+      "file": "packages/kit/laws.ts",
+      "search": "if (size > LIMITS.blobBytes) out.push(",
+      "replace": "if (size > LIMITS.blobBytes * 2) out.push(",
+      "test": "node --test bin/siso-kit.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-V13",
+      "invariant": "tools.siso-kit",
+      "file": "packages/kit/kit.ts",
+      "search": "if (sha256(have) !== want) out.push(finding('kit/drift'",
+      "replace": "if (false) out.push(finding('kit/drift'",
+      "test": "node --test bin/siso-kit.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-G01",
+      "invariant": "gates.engine",
+      "file": "packages/gates/gates/anchor-lock.ts",
+      "search": "} else if (!text.includes(it.anchor)) {",
+      "replace": "} else if (false) {",
+      "test": "node --test packages/gates/gates.test.ts packages/gates/gate-fixtures.test.ts packages/gates/migrations.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-G02",
+      "invariant": "gates.engine",
+      "file": "packages/gates/gates/migrations-forward.ts",
+      "search": "if (entry.sha256 === sha256(text)) { frozenFiles++;",
+      "replace": "if (true) { frozenFiles++;",
+      "test": "node --test packages/gates/gates.test.ts packages/gates/gate-fixtures.test.ts packages/gates/migrations.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-G03",
+      "invariant": "gates.engine",
+      "file": "packages/gates/gates/migrations-forward.ts",
+      "search": "if (!dir.split('/').includes('migrations') || out.has(dir)) continue;",
+      "replace": "if (posix.basename(dir) !== 'migrations' || out.has(dir)) continue;",
+      "test": "node --test packages/gates/gates.test.ts packages/gates/gate-fixtures.test.ts packages/gates/migrations.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-G04",
+      "invariant": "gates.engine",
+      "file": "packages/gates/config.ts",
+      "search": "if (WEAKENING.has(at)) throw",
+      "replace": "if (false) throw",
+      "test": "node --test packages/gates/gates.test.ts packages/gates/gate-fixtures.test.ts packages/gates/migrations.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-S01",
+      "invariant": "scan.read-once",
+      "file": "packages/scan/extract.ts",
+      "search": "const RETRY_OFF = /^\\s*(?:false|0|null|undefined)\\b/;",
+      "replace": "const RETRY_OFF = /^/;",
+      "test": "node --test packages/scan/scan.test.ts packages/scan/lex.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-S02",
+      "invariant": "scan.read-once",
+      "file": "packages/scan/extract.ts",
+      "search": "if (rule === 'suppress/skipped-test' && conditionalContextSkip(code, m.index, m[0].length)) continue;",
+      "replace": "if (rule === 'suppress/skipped-test') continue;",
+      "test": "node --test packages/scan/scan.test.ts packages/scan/lex.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-S03",
+      "invariant": "scan.read-once",
+      "file": "packages/scan/extract.ts",
+      "search": "known = creatorHashes.has(createHash('sha256').update(creatorSalt + t).digest('hex'));",
+      "replace": "known = false;",
+      "test": "node --test packages/scan/scan.test.ts packages/scan/lex.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-T01",
+      "invariant": "tools.siso-test",
+      "file": "packages/testloop/exec.ts",
+      "search": "    if (s.counts.skip || s.counts.todo) errors.push(",
+      "replace": "    if (false) errors.push(",
+      "test": "node --test test/siso-test.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-T02",
+      "invariant": "tools.oss-check",
+      "file": "bin/siso-oss-check.ts",
+      "search": "      if (PLACEHOLDER_USERS.has(name.toLowerCase()) || inUrl(line, m.index)) continue",
+      "replace": "      continue",
+      "test": "node --test bin/siso-oss-check.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-T03",
+      "invariant": "tools.doc-gc",
+      "file": "packages/docgc/checks.ts",
+      "search": "  if (!STATUSES.has(status)) return at(",
+      "replace": "  if (false) return at(",
+      "test": "node --test test/siso-doc-gc.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-T04",
+      "invariant": "tools.kb",
+      "file": "packages/kb/query.ts",
+      "search": "words.every((w) => r.text.includes(w))",
+      "replace": "words.some((w) => r.text.includes(w))",
+      "test": "node --test test/siso-kb.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-T05",
+      "invariant": "tools.cache-lint",
+      "file": "packages/cachelint/rules.ts",
+      "search": "for (const [rx, what] of CLOCK) for",
+      "replace": "for (const [rx, what] of []) for",
+      "test": "node --test test/siso-cache-lint.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-T06",
+      "invariant": "deploy.pull-deploy",
+      "file": "packages/deploy/pull-deploy.ts",
+      "search": "return cryptoVerify(null, Buffer.from(text, 'utf8'), key, Buffer.from(sig, 'base64')) ? ok(true) :",
+      "replace": "return true ? ok(true) :",
+      "test": "node --test packages/deploy/pull-deploy.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-T07",
+      "invariant": "deploy.swarm-and-shadow",
+      "file": "packages/deploy/swarm-and-shadow.ts",
+      "search": "  if (!DRILL_CREATOR.test(id)) throw new Refused(",
+      "replace": "  if (false) throw new Refused(",
+      "test": "node --test packages/deploy/swarm-and-shadow.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-T08",
+      "invariant": "contract.env",
+      "file": "packages/contract/env.ts",
+      "search": "      if (u.username !== '' || u.password !== '') return err(",
+      "replace": "      if (false) return err(",
+      "test": "node --test packages/contract/env.test.ts packages/contract/secret-patterns.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-T09",
+      "invariant": "db.grants-live",
+      "file": "packages/db/grants-matrix-check.ts",
+      "search": "    if (JSON.stringify(want) !== JSON.stringify(have.toSorted())) findings.push({ rule: 'pg-inherit-drift'",
+      "replace": "    if (false) findings.push({ rule: 'pg-inherit-drift'",
+      "test": "node --test packages/db/grants-matrix-check.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-T10",
+      "invariant": "teeth.locks",
+      "file": "packages/teeth/enforcement-locks.ts",
+      "search": "    if (typeof test === 'string' && TEST_FILTER.test(test)) out.push(finding('locks/test-filter'",
+      "replace": "    if (false) out.push(finding('locks/test-filter'",
+      "test": "node --test test/locks.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-T11",
+      "invariant": "lint.typeaware-and-deadcode",
+      "file": "packages/lint/typeaware-and-deadcode.ts",
+      "search": "  if (o.typeAware === 'require' && tsgolint === null) {",
+      "replace": "  if (false) {",
+      "test": "node --test test/lint-and-diff.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-T12",
+      "invariant": "tools.scaffold-slice",
+      "file": "bin/siso-scaffold-slice.ts",
+      "search": "opts.rubric === true ? { 'RUBRIC.md'",
+      "replace": "false ? { 'RUBRIC.md'",
+      "test": "node --test bin/siso-scaffold-slice.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-U01",
+      "invariant": "tools.log-extract",
+      "file": "bin/siso-log-extract.ts",
+      "search": "  if (options.editTarget === true) return untouched(rawLog, 'edit-target', failureLines);",
+      "replace": "  if (false) return untouched(rawLog, 'edit-target', failureLines);",
+      "test": "node --test test/log-extract.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-U02",
+      "invariant": "ui-verify.siso-ui",
+      "file": "packages/ui-verify/siso-ui.ts",
+      "search": "    guardOrigin(url); // before any driver exists",
+      "replace": "    void url; // before any driver exists",
+      "test": "node --test test/siso-ui.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-U03",
+      "invariant": "db.sql-typegen",
+      "file": "packages/db/sql-typegen.ts",
+      "search": "21: 'number', 23: 'number',",
+      "replace": "21: 'number', 23: 'string',",
+      "test": "node --test test/sql-typegen.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-U04",
+      "invariant": "tools.kit-sync-safe",
+      "file": "bin/siso-kit-sync-safe.ts",
+      "search": "  return git(tree, 'check-ignore', '-q', '--no-index', BASELINE).code !== 1;",
+      "replace": "  return false;",
+      "test": "node --test test/siso-kit-sync-safe.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-U05",
+      "invariant": "harness.compaction-canary",
+      "file": "packages/harness/compaction-canary.ts",
+      "search": "  else if (foundDigests.some((d) => d !== expectedDigest)) digestStatus = 'mismatch'",
+      "replace": "  else if (false) digestStatus = 'mismatch'",
+      "test": "node --test packages/harness/compaction-canary.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-U06",
+      "invariant": "harness.trace-replay",
+      "file": "packages/harness/trace-replay.ts",
+      "search": "  for (const w of base.walls) if (!cand.walls.some((c) => c.id === w.id)) out.push(",
+      "replace": "  for (const w of base.walls) if (false) out.push(",
+      "test": "node --test packages/harness/trace-replay.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-U07",
+      "invariant": "deploy.mediamtx-double",
+      "file": "packages/deploy/mediamtx-double.ts",
+      "search": "  else if (errs.length === 0 && sha256Hex(data) !== f.sha256) errs.push(",
+      "replace": "  else if (false) errs.push(",
+      "test": "node --test packages/deploy/mediamtx-double.test.ts packages/deploy/mediamtx-loopback.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-U08",
+      "invariant": "kit.ratchet-codemod",
+      "file": "packages/kit/ratchet-codemod.ts",
+      "search": "else if (n > base) out.push(",
+      "replace": "else if (false) out.push(",
+      "test": "node --test packages/kit/ratchet-codemod.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-W01",
+      "invariant": "deploy.pull-deploy",
+      "file": "packages/deploy/pull-deploy.ts",
+      "search": "  if (r.status !== 200) return `HTTP ${r.status}`",
+      "replace": "  if (r.status >= 500) return `HTTP ${r.status}`",
+      "test": "node --test packages/deploy/pull-deploy.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-W02",
+      "invariant": "deploy.pull-deploy",
+      "file": "packages/deploy/pull-deploy.ts",
+      "search": "return v === expectVersion ? null :",
+      "replace": "return true ? null :",
+      "test": "node --test packages/deploy/pull-deploy.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-W03",
+      "invariant": "deploy.pull-deploy",
+      "file": "packages/deploy/pull-deploy.ts",
+      "search": "    if (protect.has(d) || !RELEASE_DIR.test(d)) continue",
+      "replace": "    if (!RELEASE_DIR.test(d)) continue",
+      "test": "node --test packages/deploy/pull-deploy.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-W04",
+      "invariant": "deploy.pull-deploy",
+      "file": "packages/deploy/pull-deploy.ts",
+      "search": "  if (m.app !== cfg.app) return result(",
+      "replace": "  if (m.app.length !== cfg.app.length) return result(",
+      "test": "node --test packages/deploy/pull-deploy.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-W05",
+      "invariant": "deploy.pull-deploy",
+      "file": "packages/deploy/pull-deploy.ts",
+      "search": "  if (m.artifact.bytes > cfg.maxArtifactBytes) return",
+      "replace": "  if (m.artifact.bytes > cfg.maxArtifactBytes * 16) return",
+      "test": "node --test packages/deploy/pull-deploy.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-W06",
+      "invariant": "contract.env",
+      "file": "packages/contract/secret-patterns.ts",
+      "search": "entropy(v) < 3.5",
+      "replace": "entropy(v) < 4.5",
+      "test": "node --test packages/contract/env.test.ts packages/contract/secret-patterns.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-W07",
+      "invariant": "kit.ratchet-codemod",
+      "file": "packages/kit/ratchet-codemod.ts",
+      "search": "    if (base === undefined) { if (n > 0) out.push(",
+      "replace": "    if (base === undefined) { if (n > 1) out.push(",
+      "test": "node --test packages/kit/ratchet-codemod.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-W08",
+      "invariant": "harness.trace-replay",
+      "file": "packages/harness/trace-replay.ts",
+      "search": "ev.hook !== null && p.hooks.includes(ev.hook) ?",
+      "replace": "ev.hook !== null ?",
+      "test": "node --test packages/harness/trace-replay.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-W09",
+      "invariant": "tools.siso-test",
+      "file": "packages/testloop/cache.ts",
+      "search": "  if (entry.salt !== salt) return",
+      "replace": "  if (entry.salt.length !== salt.length) return",
+      "test": "node --test test/siso-test.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-W10",
+      "invariant": "ui-verify.siso-ui",
+      "file": "packages/ui-verify/siso-ui.ts",
+      "search": "  if (hop > 5) throw",
+      "replace": "  if (hop > 50) throw",
+      "test": "node --test test/siso-ui.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-W11",
+      "invariant": "teeth.locks",
+      "file": "packages/formal/live-promotion.qnt",
+      "search": "  temporal releaseEnds = (strongFair(",
+      "replace": "  temporal releaseEnds = always(true) or (strongFair(",
+      "test": "node --test test/locks.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-W12",
+      "invariant": "teeth.locks",
+      "file": "packages/formal/live-promotion.qnt",
+      "search": " and (not(st.watching) or (st.showOn and st.hbAge < HB_LIMIT) or guard(\"rollback\", st))\n",
+      "replace": "\n",
+      "test": "node --test test/locks.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-W13",
+      "invariant": "teeth.locks",
+      "file": ".github/workflows/verify.yml",
+      "search": " --inductive=indInv,indInit packages/formal/live-promotion.qnt",
+      "replace": " --max-steps=1 packages/formal/live-promotion.qnt",
+      "test": "node --test test/locks.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-W14",
+      "invariant": "hooks.guards",
+      "file": ".agents/hooks/command-guard.ts",
+      "search": ".filter((n) => n !== '' && !/[*?!]/.test(n)).map((n) => n.toLowerCase());",
+      "replace": ".filter((n) => n !== '' && !/[*?!]/.test(n));",
+      "test": "node --test test/command-guard.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-W15",
+      "invariant": "tools.oss-check",
+      "file": "bin/siso-oss-check.ts",
+      "search": "l === 'noreply' || l === 'no-reply' ||",
+      "replace": "l.startsWith('no') ||",
+      "test": "node --test bin/siso-oss-check.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-W16",
+      "invariant": "harness.compaction-canary",
+      "file": "packages/harness/compaction-canary.ts",
+      "search": "  const raw: Finding[] = contradictions(summaryText.replace(BLOCK_RE, ''), manifest)",
+      "replace": "  const raw: Finding[] = []",
+      "test": "node --test packages/harness/compaction-canary.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-W17",
+      "invariant": "harness.compaction-canary",
+      "file": "packages/harness/compaction-canary.ts",
+      "search": ".trim() !== '') digestStatus = 'not-final'",
+      "replace": ".trim() === '\\u0000') digestStatus = 'not-final'",
+      "test": "node --test packages/harness/compaction-canary.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-W18",
+      "invariant": "tools.oss-check",
+      "file": "bin/siso-oss-check.ts",
+      "search": "  const forms = [line, decoded, splitWords(decoded), Array.from(decoded).toReversed().join(''), rot13(decoded), ...leets,\n    ...[decoded, ...leets].map(joinLetters), ...hiddenTexts(line).map(clean)]",
+      "replace": "  const forms = [line]",
+      "test": "node --test bin/siso-oss-check.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-W19",
+      "invariant": "ui-verify.har-scrub",
+      "file": "packages/ui-verify/route-har-replay.ts",
+      "search": "SECRET_NAME.test(name.toLowerCase().replace(/[-_]/g, ''))",
+      "replace": "SECRET_NAME.test(name)",
+      "test": "node --test packages/ui-verify/route-har-replay.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-W20",
+      "invariant": "ui-verify.har-scrub",
+      "file": "packages/ui-verify/route-har-replay.ts",
+      "search": "else if (name.toLowerCase() !== 'date' && scrubHeader(name.toLowerCase(), value) !== value)",
+      "replace": "else if (false)",
+      "test": "node --test packages/ui-verify/route-har-replay.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-W21",
+      "invariant": "ui-verify.har-scrub",
+      "file": "packages/ui-verify/route-har-replay.ts",
+      "search": "  if (depth < 2) t = t.replace(BASE64_RUN,",
+      "replace": "  if (depth < 0) t = t.replace(BASE64_RUN,",
+      "test": "node --test packages/ui-verify/route-har-replay.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-W22",
+      "invariant": "db.sql-typegen",
+      "file": "packages/db/sql-typegen.ts",
+      "search": "      if (byName.has(c.name)) throw",
+      "replace": "      if (false) throw",
+      "test": "node --test test/sql-typegen.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-W23",
+      "invariant": "db.sql-typegen",
+      "file": "packages/db/sql-typegen.ts",
+      "search": "if (float !== null && (isMoneyColumn(c.name) || float.startsWith('money')))",
+      "replace": "if (float !== null && false)",
+      "test": "node --test test/sql-typegen.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-W24",
+      "invariant": "tools.siso-check-cache",
+      "file": "bin/siso-check.ts",
+      "search": "createHmac('sha256', key).update(",
+      "replace": "createHash('sha256').update(",
+      "test": "node --test bin/siso-check.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-W25",
+      "invariant": "tools.siso-kit",
+      "file": "packages/kit/launcher.ts",
+      "search": "if (lock.ref === '' || own.head !== lock.ref) {",
+      "replace": "if (false) {",
+      "test": "node --test bin/siso-kit.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-W26",
+      "invariant": "dst.release-ledger",
+      "file": "packages/contract/write-guard.ts",
+      "search": "      if (seen.state === 'running') return { kind: 'conflict', error: `key '${key}' is still being processed` };\n",
+      "replace": "",
+      "test": "node --test packages/dst/release-ledger-dst.test.ts packages/formal/ledger-quint.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-W27",
+      "invariant": "deploy.rehearsal",
+      "file": "packages/deploy/pull-deploy.ts",
+      "search": "'--host', cfg.domain,",
+      "replace": "'--host', `www.${cfg.domain}`,",
+      "test": "node --test packages/deploy/rehearsal.test.ts",
+      "tier": "pg16",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-W28",
+      "invariant": "tools.shape-budget",
+      "file": "bin/siso-format-check.ts",
+      "search": "if (lines.length > allowed) {",
+      "replace": "if (lines.length > allowed + 1) {",
+      "test": "node --test bin/siso-format-check.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-W29",
+      "invariant": "tools.shape-budget",
+      "file": "bin/siso-format-check.ts",
+      "search": "if (m.sourceLines > b.sourceLines) {",
+      "replace": "if (m.sourceLines > b.sourceLines + 100) {",
+      "test": "node --test bin/siso-format-check.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-W30",
+      "invariant": "teeth.locks",
+      "file": "packages/teeth/workflow-and-lint-lock.ts",
+      "search": "if (max === null || max > ceiling)",
+      "replace": "if (max === null || max > ceiling + 1)",
+      "test": "node --test test/locks.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-V113-N03",
+      "invariant": "teeth.locks",
+      "file": "packages/teeth/prove-anti-forge.ts",
+      "search": "if (s?.tests !== recorded?.summary?.tests || testsWitness(live.out) !== recorded?.testsSha256) {",
+      "replace": "if (s?.tests !== recorded?.summary?.tests) {",
+      "test": "node --test --test-name-pattern=N03 test/survivors-and-locks.test.ts",
+      "tier": "unit",
+      "author": "re-audit #3 planter (V02; the killing test is a separate family)"
+    },
+    {
+      "id": "M-V113-N19",
+      "invariant": "hooks.guards",
+      "file": ".agents/hooks/command-guard.ts",
+      "search": "'corpus/RETIRED-CLAIMS.json', 'bugs.json',",
+      "replace": "'corpus/RETIRED-CLAIMS.json',",
+      "test": "node --test test/hooks-hostile-corpus.test.ts",
+      "tier": "unit",
+      "author": "re-audit #3 planter (V02; the killing test is a separate family)"
+    },
+    {
+      "id": "M-V113-N20",
+      "invariant": "hooks.guards",
+      "file": "bin/siso-agent-exec.ts",
+      "search": "  if (existsSync(cacheKey)) out.push(cacheKey)",
+      "replace": "  if (existsSync(cacheKey)) out.sort()",
+      "test": "node --test bin/siso-agent-exec.test.ts",
+      "tier": "unit",
+      "author": "re-audit #3 planter (V02; the killing test is a separate family)"
+    },
+    {
+      "id": "M-V113-N21",
+      "invariant": "contract.reliability",
+      "file": "packages/contract/write-guard.ts",
+      "search": "      if (e.state === 'done') {",
+      "replace": "      if (e.fingerprint !== '') {",
+      "test": "node --test packages/contract/reliability.test.ts",
+      "tier": "unit",
+      "author": "re-audit #3 planter (V02; the killing test is a separate family)"
+    },
+    {
+      "id": "M-V113-U1",
+      "invariant": "ui-verify.har-scrub",
+      "file": "packages/ui-verify/route-har-replay.ts",
+      "search": "'x-auth-token', 'x-csrf-token'] as const;",
+      "replace": "'x-auth-token'] as const;",
+      "test": "node --test packages/ui-verify/route-har-replay.test.ts",
+      "tier": "unit",
+      "author": "re-audit #3 planter (V02; the killing test is a separate family)"
+    },
+    {
+      "id": "M-V113-N21-DST",
+      "invariant": "dst.release-ledger",
+      "file": "packages/contract/write-guard.ts",
+      "search": "      if (e.state === 'done') {",
+      "replace": "      if (e.fingerprint !== '') {",
+      "test": "node --test packages/dst/release-ledger-dst.test.ts",
+      "tier": "unit",
+      "author": "re-audit #3 planter (V13; the killing test is a separate family)"
+    },
+    {
+      "id": "M-V113-N21-SPEC",
+      "invariant": "dst.release-ledger",
+      "file": "packages/contract/write-guard.ts",
+      "search": "      if (e.state === 'done') {",
+      "replace": "      if (e.fingerprint !== '') {",
+      "test": "node --test packages/formal/ledger-quint.test.ts",
+      "tier": "unit",
+      "author": "re-audit #3 planter (V13; the killing test is a separate family)"
+    },
+    {
+      "id": "M-V113-V14-TREE",
+      "invariant": "tools.flywheel-fresh",
+      "file": "bin/siso-flywheel-fresh.ts",
+      "search": "  if (commit === null) {",
+      "replace": "  if (commit === null && Date.now() < 0) {",
+      "test": "node --test bin/siso-flywheel-fresh.test.ts",
+      "tier": "unit",
+      "author": "re-audit #3 planter (V14; the killing test is a separate family)"
+    },
+    {
+      "id": "M-V113-V14-CHANGED",
+      "invariant": "tools.flywheel-fresh",
+      "file": "bin/siso-flywheel-fresh.ts",
+      "search": "  if (names.length > 0) {",
+      "replace": "  if (names.length > 99) {",
+      "test": "node --test bin/siso-flywheel-fresh.test.ts",
+      "tier": "unit",
+      "author": "re-audit #3 planter (V14; the killing test is a separate family)"
+    },
+    {
+      "id": "M-V113-V14-READER",
+      "invariant": "tools.doc-gc",
+      "file": "packages/docgc/corpus.ts",
+      "search": "if (text.includes(f) && namesCorpusFile(text, f)) unread.delete(f);",
+      "replace": "if (text.includes(f)) unread.delete(f);",
+      "test": "node --test test/siso-doc-gc.test.ts",
+      "tier": "unit",
+      "author": "re-audit #3 planter (V14; the killing test is a separate family)"
+    },
+    {
+      "id": "M-V113-V15-RAISE",
+      "invariant": "tools.shape-budget",
+      "file": "bin/siso-format-check.ts",
+      "search": "  if (b.sourceLines - was.sourceLines > cap(was.sourceLines)) {",
+      "replace": "  if (b.sourceLines - was.sourceLines > was.sourceLines) {",
+      "test": "node --test bin/siso-format-check.test.ts",
+      "tier": "unit",
+      "author": "re-audit #3 planter (V15; the killing test is a separate family)"
+    },
+    {
+      "id": "M-V113-V15-HELPERS",
+      "invariant": "tools.shape-budget",
+      "file": "bin/siso-format-check.ts",
+      "search": "const NOT_SOURCE = /(?:^|\\/)(?:fixtures|node_modules)\\/|\\.test\\.[a-z]+$/;",
+      "replace": "const NOT_SOURCE = /(?:^|\\/)(?:test|test-support|evals|fixtures|node_modules)\\/|\\.test\\.[a-z]+$/;",
+      "test": "node --test bin/siso-format-check.test.ts",
+      "tier": "unit",
+      "author": "re-audit #3 planter (V15; the killing test is a separate family)"
+    },
+    {
+      "id": "M-V113-V16-ROT13",
+      "invariant": "tools.oss-check",
+      "file": "bin/siso-oss-check.ts",
+      "search": "Array.from(decoded).toReversed().join(''), rot13(decoded), ...leets,",
+      "replace": "Array.from(decoded).toReversed().join(''), ...leets,",
+      "test": "node --test bin/siso-oss-check.test.ts",
+      "tier": "unit",
+      "author": "re-audit #3 planter (V16; the killing test is a separate family)"
+    },
+    {
+      "id": "M-V113-V16-SPLIT",
+      "invariant": "tools.oss-check",
+      "file": "bin/siso-oss-check.ts",
+      "search": "      if (i > 0 && prev.trim() !== '' && line.trim() !== '') {",
+      "replace": "      if (i < 0 && prev.trim() !== '' && line.trim() !== '') {",
+      "test": "node --test bin/siso-oss-check.test.ts",
+      "tier": "unit",
+      "author": "re-audit #3 planter (V16; the killing test is a separate family)"
+    },
+    {
+      "id": "M-V113-V12-PARAM",
+      "invariant": "db.sql-typegen",
+      "file": "packages/db/sql-typegen.ts",
+      "search": "      if (named !== undefined || float.startsWith('money')) findings.push(",
+      "replace": "      if (float.startsWith('money')) findings.push(",
+      "test": "node --test test/sql-typegen.test.ts",
+      "tier": "unit",
+      "author": "re-audit #3 planter (V12; the killing test is a separate family)"
+    },
+    {
+      "id": "M-V113-V09-NEGATE",
+      "invariant": "harness.compaction-canary",
+      "file": "packages/harness/compaction-canary.ts",
+      "search": "      if (p.cue !== undefined && (cue === null || negated(sentence, cue.index))) continue",
+      "replace": "      if (p.cue !== undefined && cue === null) continue",
+      "test": "node --test packages/harness/compaction-canary.test.ts",
+      "tier": "unit",
+      "author": "re-audit #3 planter (V9; the killing test is a separate family)"
+    },
+    {
+      "id": "M-V120-CAP-PATH",
+      "invariant": "host.cap-box",
+      "file": "packages/host/cap-proxy.ts",
+      "search": "if (/%2e|%2f|%5c|\\\\/i.test(target) || !url.pathname.startsWith(rule.pathPrefix)) {",
+      "replace": "if (/%2e|%2f|%5c|\\\\/i.test(target)) {",
+      "test": "node --test packages/host/cap-box.test.ts",
+      "tier": "unit",
+      "author": "v1.2.0 planter (the killing test is a separate family)"
+    },
+    {
+      "id": "M-V120-CAP-REDACT",
+      "invariant": "host.cap-box",
+      "file": "packages/host/cap-proxy.ts",
+      "search": "return reply(up.status, v.rule.id, 'granted', scrubbed, redact(up.body, secret))",
+      "replace": "return reply(up.status, v.rule.id, 'granted', scrubbed, up.body)",
+      "test": "node --test packages/host/cap-box.test.ts",
+      "tier": "unit",
+      "author": "v1.2.0 planter (the killing test is a separate family)"
+    },
+    {
+      "id": "M-V120-CAP-META",
+      "invariant": "host.cap-box",
+      "file": "packages/host/cap-proxy.ts",
+      "search": "if (a === 169 && b === 254) return 'metadata'",
+      "replace": "if (a === 169 && b === 254 && a < 0) return 'metadata'",
+      "test": "node --test packages/host/cap-box.test.ts",
+      "tier": "unit",
+      "author": "v1.2.0 planter (the killing test is a separate family)"
+    },
+    {
+      "id": "M-V120-HEAL-FENCE",
+      "invariant": "healer.edit-time",
+      "file": "packages/healer/index.ts",
+      "search": "export const PROTECTED: readonly string[] = ['**/money*', '**/ledger*',",
+      "replace": "export const PROTECTED: readonly string[] = ['**/ledger*',",
+      "test": "node --test packages/healer/healer.test.ts",
+      "tier": "unit",
+      "author": "v1.2.0 planter (the killing test is a separate family)"
+    },
+    {
+      "id": "M-V120-HEAL-ROLLBACK",
+      "invariant": "healer.edit-time",
+      "file": "packages/healer/index.ts",
+      "search": "    if (err !== null) return done('rolled-back'",
+      "replace": "    if (err !== null && applied.length < 0) return done('rolled-back'",
+      "test": "node --test packages/healer/healer.test.ts",
+      "tier": "unit",
+      "author": "v1.2.0 planter (the killing test is a separate family)"
+    },
+    {
+      "id": "M-V120-HEAL-MASK",
+      "invariant": "healer.edit-time",
+      "file": "packages/healer/fixers.ts",
+      "search": "      if (mask[m.index] !== 'i') continue\n      const start",
+      "replace": "      const start",
+      "test": "node --test packages/healer/healer.test.ts",
+      "tier": "unit",
+      "author": "v1.2.0 planter (the killing test is a separate family)"
+    },
+    {
+      "id": "M-V120-SHADOW-SACRED",
+      "invariant": "shadow.wire-diff",
+      "file": "packages/shadow/diff.ts",
+      "search": "      if (sacred) add(p, 'sacred'",
+      "replace": "      if (sacred && va === undefined) add(p, 'sacred'",
+      "test": "node --test packages/shadow/shadow.test.ts",
+      "tier": "unit",
+      "author": "v1.2.0 planter (the killing test is a separate family)"
+    },
+    {
+      "id": "M-V120-SHADOW-ALPHA",
+      "invariant": "shadow.wire-diff",
+      "file": "packages/shadow/diff.ts",
+      "search": "if (hasA !== undefined && hasA !== a) return",
+      "replace": "if (hasA !== undefined && hasA === a) return",
+      "test": "node --test packages/shadow/shadow.test.ts",
+      "tier": "unit",
+      "author": "v1.2.0 planter (the killing test is a separate family)"
+    },
+    {
+      "id": "M-V120-LOCK-REQUIRED",
+      "invariant": "contract.lockfile",
+      "file": "packages/contract/lockfile.ts",
+      "search": "if (side === 'request' && nr.includes(k) && !wr.includes(k)) add(",
+      "replace": "if (side === 'request' && nr.includes(k) && wr.includes(k)) add(",
+      "test": "node --test packages/contract/lockfile.test.ts",
+      "tier": "unit",
+      "author": "v1.2.0 planter (the killing test is a separate family)"
+    },
+    {
+      "id": "M-V120-LOCK-PINNED",
+      "invariant": "contract.lockfile",
+      "file": "packages/contract/lockfile.ts",
+      "search": "const strictNow = now.strict === true || (side === 'response' && pinned)",
+      "replace": "const strictNow = now.strict === true",
+      "test": "node --test packages/contract/lockfile.test.ts",
+      "tier": "unit",
+      "author": "v1.2.0 planter (the killing test is a separate family)"
+    },
+    {
+      "id": "M-V120-PURE-SHARD",
+      "invariant": "testloop.pure-tier",
+      "file": "packages/testloop/suite.ts",
+      "search": "toRun.filter((r) => (!tracer && !canJs(r)) || (r.cls.isolation === 'none' && r.closure.io === null));",
+      "replace": "toRun.filter((r) => !tracer && !canJs(r));",
+      "test": "node --test --test-name-pattern=pure.tier test/siso-test.test.ts",
+      "tier": "unit",
+      "author": "v1.2.0 planter (the killing test is a separate family)"
+    },
+    {
+      "id": "M-V120-PURE-IO",
+      "invariant": "testloop.pure-tier",
+      "file": "packages/testloop/suite.ts",
+      "search": "(r.cls.isolation === 'none' && r.closure.io === null)",
+      "replace": "(r.cls.isolation === 'none')",
+      "test": "node --test --test-name-pattern=pure.tier test/siso-test.test.ts",
+      "tier": "unit",
+      "author": "v1.2.0 planter (the killing test is a separate family)"
+    },
+    {
+      "id": "M-V120-RATCHET-RISE",
+      "invariant": "gates.strictness-ratchet",
+      "file": "packages/gates/strictness-ratchet.ts",
+      "search": "if (now > before) rises.push(",
+      "replace": "if (now > before + 1) rises.push(",
+      "test": "node --test packages/gates/strictness-ratchet.test.ts",
+      "tier": "unit",
+      "author": "v1.2.0 planter (the killing test is a separate family)"
+    },
+    {
+      "id": "M-V120-RATCHET-RAISE",
+      "invariant": "gates.strictness-ratchet",
+      "file": "packages/gates/strictness-ratchet.ts",
+      "search": "next[file] = Math.min(n, held ?? n)",
+      "replace": "next[file] = Math.max(n, held ?? n)",
+      "test": "node --test packages/gates/strictness-ratchet.test.ts",
+      "tier": "unit",
+      "author": "v1.2.0 planter (the killing test is a separate family)"
+    },
+    {
+      "id": "M-V120-SUPPLY-DIGEST",
+      "invariant": "teeth.supply-lock",
+      "file": "packages/teeth/supply-lock.ts",
+      "search": "else if (was[f] !== is[f]) out.push(",
+      "replace": "else if (was[f] !== is[f] && was[f] === '') out.push(",
+      "test": "node --test packages/teeth/supply-lock.test.ts",
+      "tier": "unit",
+      "author": "v1.2.0 planter (the killing test is a separate family)"
+    },
+    {
+      "id": "M-V120-SUPPLY-STRICT",
+      "invariant": "teeth.supply-lock",
+      "file": "packages/teeth/supply-lock.ts",
+      "search": "return lines.length && p.values.strict ? 1 : 0",
+      "replace": "return lines.length && p.values.strict && lines.length > 99 ? 1 : 0",
+      "test": "node --test packages/teeth/supply-lock.test.ts",
+      "tier": "unit",
+      "author": "v1.2.0 planter (the killing test is a separate family)"
+    },
+    {
+      "id": "M-V130-PGPOOL-LEAK",
+      "invariant": "db.pg-pool",
+      "file": "packages/db/pg-pool-daemon.ts",
+      "search": "const leaked = commits - worker.commits - (sessions - worker.sessions)",
+      "replace": "const leaked = 0",
+      "test": "node --test packages/db/pg-pool.test.ts",
+      "tier": "unit",
+      "author": "v1.3.0 planter"
+    },
+    {
+      "id": "M-V130-PGPOOL-SHA",
+      "invariant": "db.pg-pool",
+      "file": "packages/db/pg-pool-daemon.ts",
+      "search": "if (cur && cur.sha === sha) return Promise.resolve(cur)",
+      "replace": "if (cur) return Promise.resolve(cur)",
+      "test": "node --test packages/db/pg-pool.test.ts",
+      "tier": "unit",
+      "author": "v1.3.0 planter"
+    },
+    {
+      "id": "M-V130-SQLCOMPAT-PREP",
+      "invariant": "db.sql-compat",
+      "file": "packages/db/sql-compat.ts",
+      "search": "await conn.prepare(q.sql)",
+      "replace": "await conn.query('SELECT 1')",
+      "test": "node --test packages/db/sql-compat.test.ts",
+      "tier": "unit",
+      "author": "v1.3.0 planter"
+    },
+    {
+      "id": "M-V130-SQLCOMPAT-PERM",
+      "invariant": "db.sql-compat",
+      "file": "packages/db/sql-compat.ts",
+      "search": "await conn.query(`EXPLAIN (GENERIC_PLAN) ${q.sql}`)",
+      "replace": "await conn.query('SELECT 1')",
+      "test": "node --test packages/db/sql-compat.test.ts",
+      "tier": "unit",
+      "author": "v1.3.0 planter"
+    },
+    {
+      "id": "M-V130-HYGIENE-NOISY",
+      "invariant": "gates.hygiene-conform-cache",
+      "file": "packages/gates/rule-hygiene.ts",
+      "search": "if (denom >= minObs && suppressionRate > maxSupp) {",
+      "replace": "if (denom >= minObs && suppressionRate > 99) {",
+      "test": "node --test packages/gates/wave2-direct.test.ts",
+      "tier": "unit",
+      "author": "v1.3.0 planter"
+    },
+    {
+      "id": "M-V130-R2-SHA",
+      "invariant": "gates.hygiene-conform-cache",
+      "file": "packages/testloop/remote-cache.ts",
+      "search": "if (actual !== expectedSha256) {",
+      "replace": "if (actual === '__never__') {",
+      "test": "node --test packages/gates/wave2-direct.test.ts",
+      "tier": "unit",
+      "author": "v1.3.0 planter"
+    },
+    {
+      "id": "M-V130-CLOUDBOX-FENCE",
+      "invariant": "gates.hygiene-conform-cache",
+      "file": "packages/host/cloud-box.ts",
+      "search": "if (FORBIDDEN_PROJECT_RE.test(project)) {",
+      "replace": "if (project === '__never__') {",
+      "test": "node --test packages/gates/wave2-direct.test.ts",
+      "tier": "unit",
+      "author": "v1.3.0 planter"
+    },
+    {
+      "id": "M-V2119-CLOUDBOX-ORG",
+      "invariant": "gates.hygiene-conform-cache",
+      "file": "packages/host/cloud-box.ts",
+      "search": "if (project.split(/[-_]/).some((s) => fenced.has(sha256(s.toLowerCase())))) {",
+      "replace": "if (project === '__never__') {",
+      "test": "node --test packages/gates/wave2-direct.test.ts",
+      "tier": "unit",
+      "author": "v2.11.19 planter: the fenced-org segment check"
+    },
+    {
+      "id": "M-V2120-OSS-ACCEPT-TREE",
+      "invariant": "tools.oss-check",
+      "file": "bin/siso-oss-check.ts",
+      "search": "!/^(commit|history) /.test(f.where) || !acc.delete",
+      "replace": "!acc.delete",
+      "test": "node --test bin/siso-oss-check.test.ts",
+      "tier": "unit",
+      "author": "v2.11.20 planter: --accept never excuses a tree finding"
+    },
+    {
+      "id": "M-V2120-OSS-ACCEPT-STALE",
+      "invariant": "tools.oss-check",
+      "file": "bin/siso-oss-check.ts",
+      "search": "  for (const k of acc) kept.push({ rule: 'stale-accept', where: 'accept', line: 0, hint: k })",
+      "replace": "  for (const k of acc) void k",
+      "test": "node --test bin/siso-oss-check.test.ts",
+      "tier": "unit",
+      "author": "v2.11.20 planter: a stale --accept entry is a finding"
+    },
+    {
+      "id": "M-V2121-SQL-TRUNCATE-PRIV",
+      "invariant": "db.sql-safety-guard",
+      "file": "packages/db/sql-safety-gate.ts",
+      "search": "String.raw`\\bTRUNCATE\\s+(?!(?:ON|OR)\\b)(?:TABLE\\s+)?${TABLE}`",
+      "replace": "String.raw`\\bTRUNCATE\\s+(?:TABLE\\s+)?${TABLE}`",
+      "test": "node --test packages/db/sql-safety-gate.test.ts",
+      "tier": "unit",
+      "author": "v2.11.21 planter: a TRUNCATE privilege or trigger event is no truncate"
+    },
+    {
+      "id": "M-V2121-SQL-TRUNCATE",
+      "invariant": "db.sql-safety-guard",
+      "file": "packages/db/sql-safety-gate.ts",
+      "search": "      if (!fresh(m[1] ?? '')) f('truncate', line,",
+      "replace": "      if (fresh('__never__')) f('truncate', line,",
+      "test": "node --test packages/db/sql-safety-gate.test.ts",
+      "tier": "unit",
+      "author": "v2.11.21 planter: a real TRUNCATE still fails the guard"
+    },
+    {
+      "id": "M-V2122-QUINT-IND-ONE-RUN",
+      "invariant": "dst.ledger-induction",
+      "file": "packages/formal/quint-verify-gate.ts",
+      "search": "  for (const [i, args] of runs.entries()) {",
+      "replace": "  for (const [i, args] of runs.slice(0, 1).entries()) {",
+      "test": "node --test packages/formal/quint-verify-gate.test.ts",
+      "tier": "unit",
+      "author": "v2.11.22 planter: an induction runs its step too, not only the initial state"
+    },
+    {
+      "id": "M-V2122-QUINT-IND-NO-INV",
+      "invariant": "dst.ledger-induction",
+      "file": "packages/formal/quint-verify-gate.ts",
+      "search": "`--invariant=${ind},${o.invariant}`",
+      "replace": "`--invariant=${ind}`",
+      "test": "node --test packages/formal/quint-verify-gate.test.ts",
+      "tier": "unit",
+      "author": "v2.11.22 planter: the step run checks the invariant itself, not only indInv"
+    },
+    {
+      "id": "M-V2122-QUINT-IND-SIM",
+      "invariant": "dst.ledger-induction",
+      "file": "packages/formal/quint-verify-gate.ts",
+      "search": "if (!prover.ok && (o.requireProof || o.temporal !== undefined || ind !== undefined)) {",
+      "replace": "if (!prover.ok && (o.requireProof || o.temporal !== undefined)) {",
+      "test": "node --test packages/formal/quint-verify-gate.test.ts",
+      "tier": "unit",
+      "author": "v2.11.22 planter: an induction without a prover is MISSING_TOOL, never a simulation"
+    },
+    {
+      "id": "M-V2122-LOCK-INDUCTION",
+      "invariant": "teeth.locks",
+      "file": "packages/teeth/workflow-and-lint-lock.ts",
+      "search": "if (ind !== undefined && ind !== pinnedInd) {",
+      "replace": "if (ind !== undefined && pinnedInd === undefined) {",
+      "test": "node --test test/locks.test.ts",
+      "tier": "unit",
+      "author": "v2.11.22 planter: only the pinned induction stands in for the ledger depth"
+    },
+    {
+      "id": "M-V2122-LOCK-INDINIT-PIN",
+      "invariant": "teeth.locks",
+      "file": "packages/teeth/enforcement-locks.ts",
+      "search": "    indInit: '6512aadc558930c74c4c50fd00d2d200ed0cb157da50e4ebf0e1e8c7d070bae6',\n",
+      "replace": "",
+      "test": "node --test test/locks.test.ts",
+      "tier": "unit",
+      "author": "v2.11.22 planter: indInit is pinned, so a narrower generator is red"
+    },
+    {
+      "id": "M-V2123-FORGE-ASSERT-KILL",
+      "invariant": "teeth.locks",
+      "file": "packages/teeth/prove-anti-forge.ts",
+      "search": " && killedByAssertion(r.raw);",
+      "replace": ";",
+      "test": "node --test test/survivors-and-locks.test.ts",
+      "tier": "unit",
+      "author": "v2.11.23 planter: a witness receipt counts a mutant killed only by an assertion"
+    },
+    {
+      "id": "M-V2123-KILL-INFRA",
+      "invariant": "teeth.locks",
+      "file": "packages/truth/lib/kill.ts",
+      "search": "!INFRA_FAILURE.test(out) && ",
+      "replace": "",
+      "test": "node --test test/survivors-and-locks.test.ts",
+      "tier": "unit",
+      "author": "v2.11.23 planter: a module that will not load is no kill"
+    },
+    {
+      "id": "M-V140-FLEET-OVERLAP",
+      "invariant": "fleet.pyramid-and-maps",
+      "file": "packages/fleet/scope.ts",
+      "search": "if (globsOverlap(g, ag)) {",
+      "replace": "if (g === \"__never__\" && ag === \"__never__\") {",
+      "test": "node --test packages/fleet/fleet.test.ts",
+      "tier": "unit",
+      "author": "v1.4.0 planter"
+    },
+    {
+      "id": "M-V140-FLEET-BLIND",
+      "invariant": "fleet.pyramid-and-maps",
+      "file": "packages/fleet/dispatch-preflight.ts",
+      "search": "if (!hasPath(p)) {",
+      "replace": "if (p === \"__never__\") {",
+      "test": "node --test packages/fleet/fleet.test.ts",
+      "tier": "unit",
+      "author": "v1.4.0 planter"
+    },
+    {
+      "id": "M-V140-EQUIV-UUID",
+      "invariant": "equiv.merkle-ddmin",
+      "file": "packages/equiv/merkle-ddmin.ts",
+      "search": "if (typeof val === 'string' && UUID_RE.test(val)) {",
+      "replace": "if (val === '__never_uuid__') {",
+      "test": "node --test packages/evolve/wave2b-direct.test.ts",
+      "tier": "unit",
+      "author": "v1.4.0 planter"
+    },
+    {
+      "id": "M-V140-VACCINE-SELFTEST",
+      "invariant": "vaccines.scar-suite",
+      "file": "packages/vaccines/vaccine.ts",
+      "search": "const selfTestPassed = !broken.ok && fixed.ok;",
+      "replace": "const selfTestPassed = true;",
+      "test": "node --test packages/evolve/wave2b-direct.test.ts",
+      "tier": "unit",
+      "author": "v1.4.0 planter"
+    },
+    {
+      "id": "M-V140-LEDGER-INT",
+      "invariant": "evolve.deflation-and-ledger",
+      "file": "packages/flywheel/cost-ledger.ts",
+      "search": "if (!Number.isInteger(ev.cashCents) || !Number.isInteger(ev.shadowListCents)) {",
+      "replace": "if (ev.cashCents < -999999999) {",
+      "test": "node --test packages/evolve/wave2b-direct.test.ts",
+      "tier": "unit",
+      "author": "v1.4.0 planter"
+    },
+    {
+      "id": "M-V140-EVOLVE-MONO",
+      "invariant": "evolve.deflation-and-ledger",
+      "file": "packages/evolve/deflate.ts",
+      "search": "if (candidate.mutantKills < baseline.mutantKills) {",
+      "replace": "if (candidate.mutantKills < -1) {",
+      "test": "node --test packages/evolve/wave2b-direct.test.ts",
+      "tier": "unit",
+      "author": "v1.4.0 planter"
+    },
+    {
+      "id": "M-V140-SCARS-GUARD",
+      "invariant": "gates.v140-battle-guards",
+      "file": "packages/gates/v2/engine.ts",
+      "search": "if (file === null) push(",
+      "replace": "if (guard === '__never__') push(",
+      "test": "node --test packages/fleet/v140-guards.test.ts",
+      "tier": "unit",
+      "author": "v1.4.0 planter"
+    },
+    {
+      "id": "M-V140-BL002-TOPO",
+      "invariant": "gates.v140-battle-guards",
+      "file": "packages/scan/extract.ts",
+      "search": "&& !parts.flatMap(wordsOf).some((w) => NON_AUTH_ROLE_PREFIXES.has(w));",
+      "replace": "&& parts.length >= 0;",
+      "test": "node --test packages/fleet/v140-guards.test.ts",
+      "tier": "unit",
+      "author": "v1.4.0 planter"
+    },
+    {
+      "id": "M-V150-EDG-PII-LATTICE",
+      "invariant": "edg.compiler",
+      "file": "packages/edg/prover.ts",
+      "search": "case \"pii\": return tier.privileged || scope.subject;",
+      "replace": "case \"pii\": return true;",
+      "test": "node --test packages/edg/edg.test.ts",
+      "tier": "unit",
+      "author": "v1.5.0 planter"
+    },
+    {
+      "id": "M-V150-EDG-SECRET-LATTICE",
+      "invariant": "edg.compiler",
+      "file": "packages/edg/prover.ts",
+      "search": "case \"secret\": return false;",
+      "replace": "case \"secret\": return true;",
+      "test": "node --test packages/edg/edg.test.ts",
+      "tier": "unit",
+      "author": "v1.5.0 planter"
+    },
+    {
+      "id": "M-V150-UI-SECRET-STRIP",
+      "invariant": "ui.recipes-and-organs",
+      "file": "packages/ui-recipes/emit-ui.ts",
+      "search": "const clientFields = (spec: Spec): readonly FieldSpec[] => spec.fields.filter((f) => f.tag !== \"secret\");",
+      "replace": "const clientFields = (spec: Spec): readonly FieldSpec[] => spec.fields;",
+      "test": "node --test packages/ui-recipes/ui-recipes.test.ts",
+      "tier": "unit",
+      "author": "v1.5.0 planter"
+    },
+    {
+      "id": "M-V150-ORGAN-WCAG",
+      "invariant": "ui.recipes-and-organs",
+      "file": "packages/ui-recipes/organ-bank.ts",
+      "search": "const MIN_WCAG_AA = 4.5;",
+      "replace": "const MIN_WCAG_AA = 0.0;",
+      "test": "node --test packages/ui-recipes/ui-recipes.test.ts",
+      "tier": "unit",
+      "author": "v1.5.0 planter"
+    },
+    {
+      "id": "M-V150-PACK-CLOCK-BAN",
+      "invariant": "packs.universal-birth",
+      "file": "packages/packs/pack-contract.ts",
+      "search": "if (CLOCK_WORD.test(t) || CRON_EXPR.test(t) || ISO_DURATION.test(t)) {",
+      "replace": "if (false) {",
+      "test": "node --test packages/packs/packs.test.ts",
+      "tier": "unit",
+      "author": "v1.5.0 planter"
+    },
+    {
+      "id": "M-V150-PACK-LEDGER-BALANCE",
+      "invariant": "packs.universal-birth",
+      "file": "packages/packs/horizontal-physics.ts",
+      "search": "if (debits !== credits) throw new UnbalancedEntryError(",
+      "replace": "if (debits < -1) throw new UnbalancedEntryError(",
+      "test": "node --test packages/packs/packs.test.ts",
+      "tier": "unit",
+      "author": "v1.5.0 planter"
+    },
+    {
+      "id": "M-V160-GQ023-REMOTE",
+      "invariant": "think.problem-graph-and-meter",
+      "file": "packages/think/gq023-meter.ts",
+      "search": "if (!hasRemote) {",
+      "replace": "if (false) {",
+      "test": "node --test packages/think/think.test.ts packages/think/token-ledger.test.ts",
+      "tier": "unit",
+      "author": "v1.6.0 planter"
+    },
+    {
+      "id": "M-V160-GRAPH-CYCLE",
+      "invariant": "think.problem-graph-and-meter",
+      "file": "packages/think/problem-graph.core.ts",
+      "search": "if (visited !== byId.size) {",
+      "replace": "if (visited < -1) {",
+      "test": "node --test packages/think/think.test.ts packages/think/token-ledger.test.ts",
+      "tier": "unit",
+      "author": "v1.6.0 planter"
+    },
+    {
+      "id": "M-V2123-PORTS-EPHEMERAL",
+      "invariant": "test-support.loopback-ports",
+      "file": "test-support/harness.ts",
+      "search": "export const PORT_FLOOR = 20_000",
+      "replace": "export const PORT_FLOOR = 40_000",
+      "test": "node --test test-support/support.test.ts",
+      "tier": "unit",
+      "author": "v2.11.23 planter: a port inside the ephemeral range can be taken by any listen(0) on the host"
+    },
+    {
+      "id": "M-V2123-PORTS-NO-CHECK",
+      "invariant": "test-support.loopback-ports",
+      "file": "test-support/harness.ts",
+      "search": "s.once('error', () => { done(null) })",
+      "replace": "s.once('error', () => { done(s) })",
+      "test": "node --test test-support/support.test.ts",
+      "tier": "unit",
+      "author": "v2.11.23 planter: a port someone else holds is handed out"
+    },
+    {
+      "id": "M-V2123-PORTS-NO-ADVANCE",
+      "invariant": "test-support.loopback-ports",
+      "file": "test-support/harness.ts",
+      "search": "portCursor = (portCursor + 1) % PORT_SPAN",
+      "replace": "portCursor = portCursor % PORT_SPAN",
+      "test": "node --test test-support/support.test.ts",
+      "tier": "unit",
+      "author": "v2.11.23 planter: the scan never moves on"
+    },
+    {
+      "id": "M-V2124-LOCK-PROMO-INDUCTION",
+      "invariant": "teeth.locks",
+      "file": "packages/teeth/enforcement-locks.ts",
+      "search": "{ [SPEC]: 'indInv,indInit', [LEDGER_SPEC]: 'indInv,indInit' }",
+      "replace": "{ [LEDGER_SPEC]: 'indInv,indInit' }",
+      "test": "node --test test/locks.test.ts",
+      "tier": "unit",
+      "author": "v2.11.24 planter: the release machine proved by an induction nobody pinned"
+    },
+    {
+      "id": "M-V2124-LOCK-PROMO-INDINIT-PIN",
+      "invariant": "teeth.locks",
+      "file": "packages/teeth/enforcement-locks.ts",
+      "search": "    indInit: 'ba627258f2f27f8356af47c8e0e2b6e22dd3a3d60fc267ef4d3424b9e59d60a6',\n",
+      "replace": "",
+      "test": "node --test test/locks.test.ts",
+      "tier": "unit",
+      "author": "v2.11.24 planter: the release machine's indInit is pinned, so a narrower generator is red"
+    },
+    {
+      "id": "M-V2126-KIT-QUEUE",
+      "invariant": "tools.siso-kit",
+      "file": "packages/kit/kit.ts",
+      "search": "concurrency:\n  group: verify-\\${{ github.workflow }}-\\${{ github.ref }}\n  cancel-in-progress: true\n",
+      "replace": "",
+      "test": "node --test bin/siso-kit.test.ts",
+      "tier": "unit",
+      "author": "v2.11.26 planter: the stamped CI runs two verifies of one ref at once"
+    },
+    {
+      "id": "M-V2126-KIT-PROTECTED",
+      "invariant": "tools.siso-kit",
+      "file": "packages/kit/kit.ts",
+      "search": "${ownerLines(owned)}\\n${repoOwned}`",
+      "replace": "${ownerLines(owned)}\\n`",
+      "test": "node --test bin/siso-kit.test.ts",
+      "tier": "unit",
+      "author": "v2.11.26 planter: a client's protected paths vanish from CODEOWNERS"
+    },
+    {
+      "id": "M-V2126-KIT-PROTECTED-VALID",
+      "invariant": "tools.siso-kit",
+      "file": "packages/kit/kit.ts",
+      "search": "protectedPaths.every(isProtectedPath)",
+      "replace": "true",
+      "test": "node --test bin/siso-kit.test.ts",
+      "tier": "unit",
+      "author": "v2.11.26 planter: a protected path CODEOWNERS cannot read enters the lock"
+    },
+    {
+      "id": "M-V2126-KIT-PROTECTED-DOTDOT",
+      "invariant": "tools.siso-kit",
+      "file": "packages/kit/kit.ts",
+      "search": " && !x.split('/').includes('..');",
+      "replace": ";",
+      "test": "node --test bin/siso-kit.test.ts",
+      "tier": "unit",
+      "author": "v2.11.26 planter: a protected path climbs out of the repo with .."
+    },
+    {
+      "id": "M-V2126-KIT-LOCK-KEEPS",
+      "invariant": "tools.siso-kit",
+      "file": "packages/kit/kit.ts",
+      "search": "      ...(protectedPaths === undefined ? {} : { protectedPaths }),\n",
+      "replace": "",
+      "test": "node --test bin/siso-kit.test.ts",
+      "tier": "unit",
+      "author": "v2.11.26 planter: the lock forgets the protected paths it was given"
+    },
+    {
+      "id": "M-V2127-KIT-RUNS-ON",
+      "invariant": "tools.siso-kit",
+      "file": "packages/kit/kit.ts",
+      "search": "    runs-on: \\${{ github.event_name == 'pull_request' && (vars.SISO_CI_PR_RUNS_ON || 'ubuntu-24.04') || (vars.SISO_CI_RUNS_ON || 'ubuntu-24.04') }}\n",
+      "replace": "    runs-on: ubuntu-24.04\n",
+      "test": "node --test bin/siso-kit.test.ts",
+      "tier": "unit",
+      "author": "v2.11.27 planter: the stamped verify ignores the repo's own runner"
+    },
+    {
+      "id": "M-V2128-KIT-BEDROCK-GUARD",
+      "invariant": "tools.siso-kit",
+      "file": "packages/kit/kit.ts",
+      "search": "      - run: test -n \"$REPO\" || { echo \"::error::set the repo variable SISO_BEDROCK_REPO (owner/repo of the kernel)\"; exit 1; }\n        env:\n          REPO: \\${{ vars.SISO_BEDROCK_REPO }}\n",
+      "replace": "",
+      "test": "node --test bin/siso-kit.test.ts",
+      "tier": "unit",
+      "author": "v2.11.28 planter: an unset kernel repo fails as a cryptic 'not our ref' again"
+    },
+    {
+      "id": "M-V2141-KIT-TRUNK-KEY",
+      "invariant": "tools.siso-kit",
+      "file": "packages/kit/kit.ts",
+      "search": "  group: verify-\\${{ github.workflow }}-\\${{ github.ref }}\n  cancel-in-progress: true\n",
+      "replace": "  group: verify-\\${{ github.workflow }}-\\${{ github.sha }}\n  cancel-in-progress: false\n",
+      "test": "node --test bin/siso-kit.test.ts",
+      "tier": "unit",
+      "author": "v2.11.41 planter: the stamped verify groups by ref again, so a newer trunk push drops the pending check"
+    },
+    {
+      "id": "M-V2142-CLAIMS-PATTERN",
+      "invariant": "gates.engine",
+      "file": "packages/gates/prepare.ts",
+      "search": "    const wrong = isRecord(c) ? c['wrong'] ?? c['pattern'] : undefined;\n",
+      "replace": "    const wrong = isRecord(c) ? c['wrong'] : undefined;\n",
+      "test": "node --test packages/gates/gates.test.ts packages/gates/gate-fixtures.test.ts packages/gates/migrations.test.ts",
+      "tier": "unit",
+      "author": "v2.11.42 planter: the loader reads only `wrong` again, so the corpus's `pattern` claims load as nothing"
+    },
+    {
+      "id": "M-V2142-CLAIMS-NOTHING",
+      "invariant": "gates.engine",
+      "file": "packages/gates/prepare.ts",
+      "search": "  if (out.length === 0) throw new Error(`claims.file ${file} lists no claims: the retired-claims gate would check nothing`);\n",
+      "replace": "",
+      "test": "node --test packages/gates/gates.test.ts packages/gates/gate-fixtures.test.ts packages/gates/migrations.test.ts",
+      "tier": "unit",
+      "author": "v2.11.42 planter: an empty claims list passes the gate on nothing"
+    },
+    {
+      "id": "M-V2142-CLAIMS-MISSING",
+      "invariant": "gates.engine",
+      "file": "packages/gates/prepare.ts",
+      "search": "  if (!existsSync(join(root, file))) throw new Error(`claims.file ${file} does not exist: the retired-claims gate would check nothing`);\n",
+      "replace": "  if (!existsSync(join(root, file))) return [];\n",
+      "test": "node --test packages/gates/gates.test.ts packages/gates/gate-fixtures.test.ts packages/gates/migrations.test.ts",
+      "tier": "unit",
+      "author": "v2.11.42 planter: a configured claims file that is missing passes the gate on nothing"
+    },
+    {
+      "id": "M-V2142-CLAIM-SKIP-GLOB",
+      "invariant": "scan.read-once",
+      "file": "packages/scan/extract.ts",
+      "search": "  const claimSkip = globMatcher(spec.claimSkip, true); // claims.skip is globs (`corpus/**`), the claims file an exact path\n",
+      "replace": "  const claimSkip = (path: string): boolean => spec.claimSkip.includes(path);\n",
+      "test": "node --test packages/scan/scan.test.ts packages/scan/lex.test.ts",
+      "tier": "unit",
+      "author": "v2.11.42 planter: claims.skip matches exact paths again, so `corpus/**` skips nothing"
+    },
+    {
+      "id": "M-V2142-CLAIM-SKIP-ANCHOR",
+      "invariant": "scan.read-once",
+      "file": "packages/scan/extract.ts",
+      "search": "globMatcher(spec.claimSkip, true)",
+      "replace": "globMatcher(spec.claimSkip)",
+      "test": "node --test packages/scan/scan.test.ts packages/scan/lex.test.ts",
+      "tier": "unit",
+      "author": "v2.11.42 planter: a root claims file name skips every file of that name in any folder"
+    },
+    {
+      "id": "M-V2142-KIT-PROVE-EMPTY",
+      "invariant": "tools.siso-kit",
+      "file": "packages/kit/kit.ts",
+      "search": "        if (off === undefined) { process.stdout.write(`prove: FAIL no ${PROOFS} and no params.proofsOff in ${LOCK}: 0 features would be proven\\n`); return 1; }\n",
+      "replace": "",
+      "test": "node --test bin/siso-kit.test.ts",
+      "tier": "unit",
+      "author": "v2.11.42 planter: prove with no proof list and no reason passes on 0 features again"
+    },
+    {
+      "id": "M-V2142-KIT-PROOFS-REASON",
+      "invariant": "tools.siso-kit",
+      "file": "packages/kit/kit.ts",
+      "search": "  if (proofsOff !== undefined && !validReason(proofsOff)) return `${LOCK}: params.proofsOff needs a reason (a non-empty string)`;\n",
+      "replace": "",
+      "test": "node --test bin/siso-kit.test.ts",
+      "tier": "unit",
+      "author": "v2.11.42 planter: kit.lock accepts an empty or non-string proofsOff reason"
+    },
+    {
+      "id": "M-V2142-KIT-INIT-RECORDS",
+      "invariant": "tools.siso-kit",
+      "file": "packages/kit/kit.ts",
+      "search": "  const proofs = params.proofsOff !== undefined || existsSync(join(dir, PROOFS)) ? {} : { proofsOff: NO_PROOFS_YET };\n",
+      "replace": "  const proofs = {};\n",
+      "test": "node --test bin/siso-kit.test.ts",
+      "tier": "unit",
+      "author": "v2.11.42 planter: init leaves a repo with no proof list and no reason on record"
+    },
+    {
+      "id": "M-V2142-KIT-SYNC-RECORDS",
+      "invariant": "tools.siso-kit",
+      "file": "packages/kit/kit.ts",
+      "search": "  const params = lock.params.proofsOff === undefined && !existsSync(join(dir, PROOFS)) ? { ...lock.params, proofsOff: NO_PROOFS_YET } : lock.params;\n",
+      "replace": "  const params = lock.params;\n",
+      "test": "node --test bin/siso-kit.test.ts",
+      "tier": "unit",
+      "author": "v2.11.42 planter: sync leaves a repo with no proof list and no reason on record"
+    },
+    {
+      "id": "M-V2142-KIT-DOCTOR-NAMES",
+      "invariant": "tools.siso-kit",
+      "file": "packages/kit/kit.ts",
+      "search": "  return [`prove, 0 features proven (${LOCK} params.proofsOff): ${off}`];\n",
+      "replace": "  return [];\n",
+      "test": "node --test bin/siso-kit.test.ts",
+      "tier": "unit",
+      "author": "v2.11.42 planter: doctor stops naming the switched-off prove step"
+    },
+    {
+      "id": "M-V2142-KIT-PROOFS-NONE",
+      "invariant": "tools.siso-kit",
+      "file": "packages/kit/kit.ts",
+      "search": "    out.push(finding('kit/proofs-none', LOCK, 1, `no ${PROOFS} and no params.proofsOff: prove fails.`, 'list features, or say why not in proofsOff.'));\n",
+      "replace": "",
+      "test": "node --test bin/siso-kit.test.ts",
+      "tier": "unit",
+      "author": "v2.11.42 planter: doctor says nothing when prove would fail on a missing proof list"
+    },
+    {
+      "id": "M-V2142-DEPLOY-TAG-GROUP",
+      "invariant": "deploy.pull-deploy",
+      "file": "packages/deploy/pull-deploy.ts",
+      "search": "  group: release-\\${{ github.ref }}\n",
+      "replace": "  group: release\n",
+      "test": "node --test packages/deploy/pull-deploy.test.ts",
+      "tier": "unit",
+      "author": "v2.11.42 planter: every tag shares one release group again, so a queued tag never gets its release"
+    },
+    {
+      "id": "M-V2142-DEPLOY-GROUP-CHECK",
+      "invariant": "deploy.pull-deploy",
+      "file": "packages/deploy/pull-deploy.ts",
+      "search": "    problems.push(`concurrency group ${group.trim()} is shared by every tag: GitHub keeps one pending run per group; key it by github.ref`)\n",
+      "replace": "",
+      "test": "node --test packages/deploy/pull-deploy.test.ts",
+      "tier": "unit",
+      "author": "v2.11.42 planter: the workflow validator stops catching a release group every tag shares"
+    },
+    {
+      "id": "M-V2129-DOCTOR-TWINS",
+      "invariant": "tools.siso-kit",
+      "file": "packages/kit/kit.ts",
+      "search": "const k = `${f.file}:${f.line}:${twinOf(f.rule)}`;",
+      "replace": "const k = `${f.file}:${f.line}:${f.rule}`;",
+      "test": "node --test bin/siso-kit.test.ts",
+      "tier": "unit",
+      "author": "v2.11.29 planter: a client reads each twin-found issue twice again"
+    },
+    {
+      "id": "M-V2129-DOCTOR-TWIN-SEVERITY",
+      "invariant": "tools.siso-kit",
+      "file": "packages/kit/kit.ts",
+      "search": "had.severity !== 'error' && f.severity === 'error' ? [f, had] : [had, f]",
+      "replace": "[had, f] as const",
+      "test": "node --test bin/siso-kit.test.ts",
+      "tier": "unit",
+      "author": "v2.11.29 planter: a warning stands for an error on the same line"
+    },
+    {
+      "id": "M-V2129-DOCTOR-TWIN-NAMED",
+      "invariant": "tools.siso-kit",
+      "file": "packages/kit/kit.ts",
+      "search": "message: `${stand.message} (also ${folded.rule})`",
+      "replace": "message: stand.message",
+      "test": "node --test bin/siso-kit.test.ts",
+      "tier": "unit",
+      "author": "v2.11.29 planter: the folded rule's name is lost"
+    },
+    {
+      "id": "M-THINK-RECALL",
+      "invariant": "think.failed-experiments",
+      "file": "packages/think/corpus-reasoner.ts",
+      "search": "const experiments = failedExperiments(corpusDir);",
+      "replace": "const experiments = [];",
+      "test": "node --test packages/think/corpus-reasoner.test.ts",
+      "tier": "unit",
+      "author": "bedrock"
+    },
+    {
+      "id": "M-GQ-MATURE",
+      "invariant": "think.problem-graph-and-meter",
+      "file": "packages/think/token-ledger.ts",
+      "search": ">= 14 * 86_400_000 ? 'accepted'",
+      "replace": ">= 0 ? 'accepted'",
+      "test": "node --test packages/think/think.test.ts packages/think/token-ledger.test.ts",
+      "tier": "unit",
+      "author": "bedrock"
+    },
+    {
+      "id": "M-BENCH-REVERT",
+      "invariant": "bench.iteration-outcomes",
+      "file": "packages/bench/auto-gen.ts",
+      "search": "'EVOLVE-TOMBSTONES.jsonl', IMPROVEMENT_REL",
+      "replace": "IMPROVEMENT_REL",
+      "test": "node --test packages/bench/matrix.test.ts",
+      "tier": "unit",
+      "author": "bedrock"
+    }
+  ]
+}

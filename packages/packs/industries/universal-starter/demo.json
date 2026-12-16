@@ -1,0 +1,27 @@
+{
+  "demo": true,
+  "records": {
+    "contacts": [
+      { "id": "con-1", "display_name": "Demo Customer", "kind": "customer", "email": "customer@example.invalid" },
+      { "id": "con-2", "display_name": "Demo Supplier", "kind": "supplier" }
+    ],
+    "work_items": [
+      { "id": "wi-1", "stage": "open", "title": "First order", "kind": "order", "value_minor": 12000 },
+      { "id": "wi-2", "stage": "in_progress", "title": "Site visit", "kind": "job", "value_minor": 45000 },
+      { "id": "wi-3", "stage": "done", "title": "Support case", "kind": "case", "value_minor": 0 }
+    ],
+    "invoices": [
+      { "id": "inv-1", "stage": "issued", "number": "INV-0001", "total_minor": 54000, "tax_minor": 9000, "currency": "GBP" },
+      { "id": "inv-2", "stage": "paid", "number": "INV-0002", "total_minor": 12000, "tax_minor": 2000, "currency": "GBP" }
+    ],
+    "approvals": [
+      { "id": "apr-1", "stage": "pending", "reason": "Supplier spend above limit", "subject_kind": "spend", "amount_minor": 25000 }
+    ],
+    "documents": [
+      {
+        "id": "doc-1", "title": "Signed quote", "media_type": "application/pdf", "byte_size": 48213, "classification": "internal",
+        "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+      }
+    ]
+  }
+}

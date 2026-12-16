@@ -1,0 +1,9 @@
+{
+  "vendor": "OpenAI",
+  "model": "Codex GPT-6.2 Astra",
+  "date": "2026-12-10",
+  "scope": "Agent kit and browser verification",
+  "verdict": "Overall 4/10 with two release blockers, eight high-priority findings and three coverage findings.",
+  "sourceFile": "05-ASTRA-HOSTILE-REVIEW.md",
+  "sourceSha256": "68487f612e3fe3b55e88060ada1b9e448c177fc43c61493abaf7b1348bd25158"
+}

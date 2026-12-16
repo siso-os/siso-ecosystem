@@ -1,0 +1,36 @@
+{
+  "schema": "siso.feature-receipt/2",
+  "feature": "gates.hygiene-conform-cache",
+  "verifier": "node --test packages/gates/wave2-direct.test.ts",
+  "runs": [
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 4
+    },
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 4
+    }
+  ],
+  "inputs": {
+    "files": 5,
+    "sha256": "2a3253f83825492c62717a7992446312561a7bd6f85624cd85fd65ee397fb460"
+  },
+  "planted": {
+    "mutants": [
+      "M-V130-HYGIENE-NOISY",
+      "M-V130-R2-SHA",
+      "M-V130-CLOUDBOX-FENCE",
+      "M-V2119-CLOUDBOX-ORG"
+    ],
+    "killed": [
+      "M-V130-HYGIENE-NOISY",
+      "M-V130-R2-SHA",
+      "M-V130-CLOUDBOX-FENCE",
+      "M-V2119-CLOUDBOX-ORG"
+    ]
+  },
+  "ms": 4815
+}

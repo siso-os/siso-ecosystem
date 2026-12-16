@@ -1,0 +1,167 @@
+{
+  "contract": 1,
+  "kind": "horizontal",
+  "id": "universal-starter",
+  "version": "1.0.0",
+  "name": "Universal Day-0 Starter",
+  "industry": "any",
+  "currency": "GBP",
+  "capabilities": {
+    "universal-starter.read": "See contacts, work items, invoices, approvals and documents",
+    "universal-starter.write": "Create contacts, work items, invoices and documents",
+    "universal-starter.approve": "Decide approvals (four-eyes: never your own request)",
+    "universal-starter.pii": "Unmask contact personal data (privileged tier only)"
+  },
+  "roles": {
+    "UNIVERSAL_STARTER_OWNER": {
+      "name": "Owner", "about": "Runs the business",
+      "grants": ["universal-starter.*", "people.read", "spend.read"]
+    },
+    "UNIVERSAL_STARTER_STAFF": {
+      "name": "Staff", "about": "Does the work",
+      "grants": ["universal-starter.read", "universal-starter.write", "chat.write", "docs.write"]
+    },
+    "UNIVERSAL_STARTER_APPROVER": {
+      "name": "Approver", "about": "Second pair of eyes on money and documents",
+      "grants": ["universal-starter.read", "universal-starter.approve"]
+    },
+    "UNIVERSAL_STARTER_AGENT": {
+      "name": "Ops agent", "about": "Event-driven helper, never reads personal data",
+      "grants": ["universal-starter.read", "chat.write"]
+    }
+  },
+  "tiers": {
+    "UNIVERSAL_STARTER_OWNER": "owner",
+    "UNIVERSAL_STARTER_STAFF": "staff",
+    "UNIVERSAL_STARTER_APPROVER": "approver",
+    "UNIVERSAL_STARTER_AGENT": "staff"
+  },
+  "objects": {
+    "contacts": {
+      "name": "Contact",
+      "plural": "Contacts",
+      "title": "display_name",
+      "subtitle": "kind",
+      "fields": {
+        "display_name": { "label": "Name", "type": "text" },
+        "kind": { "label": "Kind", "type": "text" },
+        "email": { "label": "Email", "type": "text", "masked": true },
+        "phone": { "label": "Phone", "type": "text", "masked": true }
+      }
+    },
+    "work_items": {
+      "name": "Work item",
+      "plural": "Work items",
+      "title": "title",
+      "subtitle": "value_minor",
+      "fields": {
+        "title": { "label": "Title", "type": "text" },
+        "kind": { "label": "Kind", "type": "text" },
+        "value_minor": { "label": "Value", "type": "currency" },
+        "created_at": { "label": "Opened", "type": "date" }
+      },
+      "stages": [
+        { "id": "open", "name": "Open", "tone": "info" },
+        { "id": "in_progress", "name": "In progress", "tone": "live" },
+        { "id": "blocked", "name": "Blocked", "tone": "warn" },
+        { "id": "done", "name": "Done", "tone": "ok" },
+        { "id": "cancelled", "name": "Cancelled", "tone": "idle" }
+      ]
+    },
+    "invoices": {
+      "name": "Invoice",
+      "plural": "Invoices",
+      "title": "number",
+      "subtitle": "total_minor",
+      "fields": {
+        "number": { "label": "Number", "type": "text" },
+        "total_minor": { "label": "Total", "type": "currency" },
+        "tax_minor": { "label": "Tax", "type": "currency" },
+        "currency": { "label": "Currency", "type": "text" },
+        "due_on": { "label": "Due", "type": "date" }
+      },
+      "stages": [
+        { "id": "draft", "name": "Draft", "tone": "idle" },
+        { "id": "issued", "name": "Issued", "tone": "info" },
+        { "id": "paid", "name": "Paid", "tone": "ok" },
+        { "id": "void", "name": "Void", "tone": "bad" }
+      ]
+    },
+    "approvals": {
+      "name": "Approval",
+      "plural": "Approvals",
+      "title": "reason",
+      "subtitle": "amount_minor",
+      "fields": {
+        "reason": { "label": "Reason", "type": "text" },
+        "subject_kind": { "label": "Subject", "type": "text" },
+        "amount_minor": { "label": "Amount", "type": "currency" }
+      },
+      "stages": [
+        { "id": "draft", "name": "Draft", "tone": "idle" },
+        { "id": "pending", "name": "Pending", "tone": "warn" },
+        { "id": "approved", "name": "Approved", "tone": "ok" },
+        { "id": "rejected", "name": "Rejected", "tone": "bad" },
+        { "id": "cancelled", "name": "Cancelled", "tone": "idle" }
+      ]
+    },
+    "documents": {
+      "name": "Document",
+      "plural": "Documents",
+      "title": "title",
+      "subtitle": "media_type",
+      "fields": {
+        "title": { "label": "Title", "type": "text" },
+        "media_type": { "label": "Type", "type": "text" },
+        "byte_size": { "label": "Size (bytes)", "type": "number" },
+        "sha256": { "label": "SHA-256", "type": "text" },
+        "classification": { "label": "Classification", "type": "text" }
+      }
+    }
+  },
+  "pages": [
+    { "id": "work", "name": "Work", "title": "Work items by stage", "view": "board", "object": "work_items", "columns": ["title", "value_minor"] },
+    { "id": "contacts", "name": "Contacts", "title": "Everyone you work with", "view": "list", "object": "contacts", "columns": ["display_name", "kind"] },
+    {
+      "id": "invoices", "name": "Invoices", "title": "Money owed and paid", "view": "board", "object": "invoices",
+      "columns": ["number", "total_minor", "due_on"], "capability": "universal-starter.read"
+    },
+    {
+      "id": "approvals", "name": "Approvals", "title": "Four-eyes queue", "view": "board", "object": "approvals",
+      "columns": ["reason", "amount_minor"], "capability": "universal-starter.approve"
+    },
+    { "id": "documents", "name": "Documents", "title": "Custody-tracked files", "view": "list", "object": "documents", "columns": ["title", "sha256"] },
+    { "id": "team", "name": "Team", "title": "Roles and agents", "view": "team" }
+  ],
+  "agents": [
+    {
+      "id": "approval-router", "name": "Approval router", "about": "Pings an approver who is not the requester when an approval is pending",
+      "role": "UNIVERSAL_STARTER_AGENT", "capabilities": ["universal-starter.read", "chat.write"], "on": "stage:approvals.pending"
+    },
+    {
+      "id": "invoice-chaser", "name": "Invoice chaser", "about": "Drafts a polite reminder when an invoice is issued",
+      "role": "UNIVERSAL_STARTER_AGENT", "capabilities": ["universal-starter.read", "chat.write"], "on": "stage:invoices.issued"
+    },
+    {
+      "id": "ops-helper", "name": "Ops helper", "about": "Answers staff questions about open work and money owed",
+      "role": "UNIVERSAL_STARTER_AGENT", "capabilities": ["universal-starter.read"], "on": "ask"
+    }
+  ],
+  "economics": {
+    "baseline": { "cccDays": 45, "grossMarginBps": 3000 },
+    "target": { "cccDays": 21, "grossMarginBps": 3600 },
+    "wedge": "Invoice on the same event that closes the work item, chase it on issue, and gate spend behind four-eyes approvals.",
+    "scale": [
+      { "attribute": "staff-on-demand", "hook": "Work items assigned to a shared bench of contractors per job" },
+      { "attribute": "community-crowd", "hook": "Contacts refer contacts; referrals tracked as work items" },
+      { "attribute": "algorithms", "hook": "Due-date risk score on every issued invoice from payment history" },
+      { "attribute": "leveraged-assets", "hook": "Hired SISO Store blocks in twin mode instead of building in-house" }
+    ],
+    "ideas": [
+      { "attribute": "interfaces", "hook": "Typed API and boards generated from the EDG domain graph" },
+      { "attribute": "dashboards", "hook": "Live CCC, open work and approval latency on the owner view" },
+      { "attribute": "experimentation", "hook": "Payment-term tests on a fixed share of new invoices" },
+      { "attribute": "autonomy", "hook": "Staff own their work items; approvals only above the spend limit" }
+    ]
+  }
+}

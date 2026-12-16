@@ -1,0 +1,74 @@
+id: v3-unguarded-mutation
+snapshots:
+  "async function cancel(id) { await audit('cancel', id); await tx.deleteFrom('orders').where('id', '=', id).execute(); }":
+    labels:
+    - source: tx.deleteFrom('orders')
+      style: primary
+      start: 61
+      end: 84
+    - source: deleteFrom
+      style: secondary
+      start: 64
+      end: 74
+    - source: tx
+      style: secondary
+      start: 61
+      end: 63
+    - source: tx.deleteFrom
+      style: secondary
+      start: 61
+      end: 74
+  await db.insert(orders).values(row);:
+    labels:
+    - source: db.insert(orders)
+      style: primary
+      start: 6
+      end: 23
+    - source: insert
+      style: secondary
+      start: 9
+      end: 15
+    - source: db
+      style: secondary
+      start: 6
+      end: 8
+    - source: db.insert
+      style: secondary
+      start: 6
+      end: 15
+  "await sql`DELETE FROM sessions WHERE user_id = ${uid}`;":
+    labels:
+    - source: "`DELETE FROM sessions WHERE user_id = ${uid}`"
+      style: primary
+      start: 9
+      end: 54
+  "await supabase.from('orders').update({ status: 'paid' }).eq('id', id);":
+    labels:
+    - source: "supabase.from('orders').update({ status: 'paid' })"
+      style: primary
+      start: 6
+      end: 56
+    - source: update
+      style: secondary
+      start: 30
+      end: 36
+    - source: supabase.from('orders')
+      style: secondary
+      start: 6
+      end: 29
+    - source: supabase.from('orders').update
+      style: secondary
+      start: 6
+      end: 36
+  "const r = await pool.query(`UPDATE orders SET status = $1 WHERE id = $2`, [s, id]);":
+    labels:
+    - source: "`UPDATE orders SET status = $1 WHERE id = $2`"
+      style: primary
+      start: 27
+      end: 72
+  "export async function refund(db, id) { await db.query('INSERT INTO refunds (id) VALUES ($1)', [id]); }":
+    labels:
+    - source: "'INSERT INTO refunds (id) VALUES ($1)'"
+      style: primary
+      start: 54
+      end: 92

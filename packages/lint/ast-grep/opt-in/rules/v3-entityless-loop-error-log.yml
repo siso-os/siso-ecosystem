@@ -1,0 +1,32 @@
+id: v3-entityless-loop-error-log
+language: typescript
+severity: error
+message: "The catch logs only the error's name; with no entity/room/request id the failing item cannot be found."
+note: "Fix: log the entity id and the message, e.g. log.warn('poll failed', { roomId, err: String(err) })."
+rule:
+  kind: call_expression
+  all:
+    - any:
+        - pattern: $LOG($E.name)
+        - pattern: $LOG($MSG, $E.name)
+        - pattern: $LOG($TPL)
+    - inside:
+        stopBy: end
+        kind: catch_clause
+constraints:
+  LOG:
+    regex: "^(console|log|logger|this\\.log|this\\.logger)\\.(log|info|warn|error|debug)$"
+  E:
+    regex: "^(e|err|error|ex|exc|cause)$"
+  MSG:
+    kind: string
+  TPL:
+    kind: template_string
+    has:
+      kind: template_substitution
+      regex: "^\\$\\{\\s*(e|err|error|ex|exc|cause)\\.name\\s*\\}$"
+    not:
+      has:
+        kind: template_substitution
+        not:
+          regex: "^\\$\\{\\s*(e|err|error|ex|exc|cause)\\.name\\s*\\}$"

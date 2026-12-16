@@ -1,0 +1,483 @@
+{
+  "name": "code-grader",
+  "version": "1.0.0",
+  "license": "MIT",
+  "summary": "100 deterministic zero-AI signals across 7 layers, 5 hard ceilings (high precision only), terminal/JSON/HTML reports and an --agent NDJSON punch list. Node 22 stdlib only, zero dependencies, zero client data.",
+  "target": "siso-ecosystem",
+  "apply": [
+    "Copy every source -> destination below (sources relative to this pack, destinations relative to the target repo root).",
+    "packages/code-grader keeps this pack's layout (kit/, signals/, bin/, fixtures/), so every relative import works unchanged.",
+    "Write each shim to its destination: bin/siso-grade.ts at the repo root forwards to packages/code-grader/bin/siso-grade.ts.",
+    "Verify: node --test 'packages/code-grader/**/*.test.ts'; node bin/siso-grade.ts --repo . --min-score 0"
+  ],
+  "counts": {
+    "signals": 100,
+    "layers": 7,
+    "ceilings": 5,
+    "plants": 100
+  },
+  "files": [
+    {
+      "source": "LICENSE",
+      "destination": "packages/code-grader/LICENSE"
+    },
+    {
+      "source": "README.md",
+      "destination": "packages/code-grader/README.md"
+    },
+    {
+      "source": "bin/siso-grade-agent.test.ts",
+      "destination": "packages/code-grader/bin/siso-grade-agent.test.ts"
+    },
+    {
+      "source": "bin/siso-grade.test.ts",
+      "destination": "packages/code-grader/bin/siso-grade.test.ts"
+    },
+    {
+      "source": "bin/siso-grade.ts",
+      "destination": "packages/code-grader/bin/siso-grade.ts"
+    },
+    {
+      "source": "fixtures/clean-repo/.github/workflows/ci.yml.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/.github/workflows/ci.yml.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/AGENTS.md.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/AGENTS.md.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/IMMORTAL-IDEAS.md.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/IMMORTAL-IDEAS.md.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/db/migrations/0001_init.sql.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/db/migrations/0001_init.sql.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/db/migrations/0002_roles.sql.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/db/migrations/0002_roles.sql.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/db/migrations/0003_index.sql.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/db/migrations/0003_index.sql.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/ops/backup/archive.conf.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/ops/backup/archive.conf.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/ops/systemd/acme.service.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/ops/systemd/acme.service.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/oxlint.json.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/oxlint.json.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/package.json.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/package.json.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/packages/app/AGENTS.md.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/packages/app/AGENTS.md.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/packages/app/bin/server.ts.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/packages/app/bin/server.ts.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/packages/app/http/body.ts.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/packages/app/http/body.ts.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/packages/app/http/export-csv.ts.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/packages/app/http/export-csv.ts.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/packages/app/http/routes.json.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/packages/app/http/routes.json.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/packages/app/http/server.ts.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/packages/app/http/server.ts.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/packages/app/http/telemetry.ts.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/packages/app/http/telemetry.ts.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/packages/app/package.json.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/packages/app/package.json.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/packages/app/store/orders-repo.ts.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/packages/app/store/orders-repo.ts.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/packages/app/test/concurrent-orders.test.ts.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/packages/app/test/concurrent-orders.test.ts.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/packages/app/test/crash-recovery.test.ts.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/packages/app/test/crash-recovery.test.ts.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/packages/app/test/export-csv.test.ts.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/packages/app/test/export-csv.test.ts.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/packages/app/test/idempotency-replay.test.ts.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/packages/app/test/idempotency-replay.test.ts.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/packages/app/test/parity.test.ts.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/packages/app/test/parity.test.ts.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/packages/app/test/race.test.ts.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/packages/app/test/race.test.ts.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/packages/app/test/restart.test.ts.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/packages/app/test/restart.test.ts.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/packages/app/test/security.test.ts.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/packages/app/test/security.test.ts.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/packages/app/test/server.test.ts.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/packages/app/test/server.test.ts.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/packages/app/test/telemetry.test.ts.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/packages/app/test/telemetry.test.ts.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/packages/contract/index.ts.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/packages/contract/index.ts.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/packages/contract/package.json.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/packages/contract/package.json.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/packages/core/domain/money.ts.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/packages/core/domain/money.ts.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/packages/core/domain/parse-status.ts.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/packages/core/domain/parse-status.ts.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/packages/core/index.ts.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/packages/core/index.ts.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/packages/core/package.json.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/packages/core/package.json.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/packages/core/test/money-conservation.test.ts.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/packages/core/test/money-conservation.test.ts.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/packages/core/test/money.test.ts.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/packages/core/test/money.test.ts.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/packages/core/test/parse-status-fuzz.test.ts.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/packages/core/test/parse-status-fuzz.test.ts.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/packages/core/test/parse-status.test.ts.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/packages/core/test/parse-status.test.ts.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/packages/sim/bin/run-dst.ts.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/packages/sim/bin/run-dst.ts.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/packages/sim/dst.ts.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/packages/sim/dst.ts.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/packages/sim/index.ts.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/packages/sim/index.ts.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/packages/sim/package.json.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/packages/sim/package.json.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/packages/sim/test/dst.test.ts.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/packages/sim/test/dst.test.ts.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/packages/web/client/api.ts.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/packages/web/client/api.ts.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/packages/web/index.ts.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/packages/web/index.ts.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/packages/web/package.json.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/packages/web/package.json.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/packages/web/test/client.test.ts.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/packages/web/test/client.test.ts.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/packages/web/ui/OrdersView.tsx.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/packages/web/ui/OrdersView.tsx.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/receipts/conformance-receipt.json.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/receipts/conformance-receipt.json.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/receipts/dst-receipt.json.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/receipts/dst-receipt.json.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/receipts/hostile-audit-receipt.json.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/receipts/hostile-audit-receipt.json.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/receipts/lint-receipt.json.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/receipts/lint-receipt.json.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/receipts/mutation-receipt.json.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/receipts/mutation-receipt.json.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/receipts/pitr-drill-receipt.json.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/receipts/pitr-drill-receipt.json.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/receipts/pixel-oracle-report.json.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/receipts/pixel-oracle-report.json.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/receipts/security-crucible-receipt.json.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/receipts/security-crucible-receipt.json.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/receipts/test-repeat-receipt.json.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/receipts/test-repeat-receipt.json.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/sgconfig.yml.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/sgconfig.yml.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/specs/conformance/orders.conformance.test.ts.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/specs/conformance/orders.conformance.test.ts.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/specs/flows/FLOW-MAP.json.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/specs/flows/FLOW-MAP.json.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/specs/scars/SCAR-1.md.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/specs/scars/SCAR-1.md.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/tools/kit-hook.bash.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/tools/kit-hook.bash.tpl"
+    },
+    {
+      "source": "fixtures/clean-repo/tsconfig.json.tpl",
+      "destination": "packages/code-grader/fixtures/clean-repo/tsconfig.json.tpl"
+    },
+    {
+      "source": "fixtures/plants-a.ts",
+      "destination": "packages/code-grader/fixtures/plants-a.ts"
+    },
+    {
+      "source": "fixtures/plants-b.ts",
+      "destination": "packages/code-grader/fixtures/plants-b.ts"
+    },
+    {
+      "source": "fixtures/plants-c.ts",
+      "destination": "packages/code-grader/fixtures/plants-c.ts"
+    },
+    {
+      "source": "fixtures/repo.ts",
+      "destination": "packages/code-grader/fixtures/repo.ts"
+    },
+    {
+      "source": "index.ts",
+      "destination": "packages/code-grader/index.ts"
+    },
+    {
+      "source": "kit/agent.ts",
+      "destination": "packages/code-grader/kit/agent.ts"
+    },
+    {
+      "source": "kit/canonical.ts",
+      "destination": "packages/code-grader/kit/canonical.ts"
+    },
+    {
+      "source": "kit/detect.ts",
+      "destination": "packages/code-grader/kit/detect.ts"
+    },
+    {
+      "source": "kit/facts.ts",
+      "destination": "packages/code-grader/kit/facts.ts"
+    },
+    {
+      "source": "kit/front-door.ts",
+      "destination": "packages/code-grader/kit/front-door.ts"
+    },
+    {
+      "source": "kit/functions.ts",
+      "destination": "packages/code-grader/kit/functions.ts"
+    },
+    {
+      "source": "kit/graph.ts",
+      "destination": "packages/code-grader/kit/graph.ts"
+    },
+    {
+      "source": "kit/index.ts",
+      "destination": "packages/code-grader/kit/index.ts"
+    },
+    {
+      "source": "kit/lex.test.ts",
+      "destination": "packages/code-grader/kit/lex.test.ts"
+    },
+    {
+      "source": "kit/lex.ts",
+      "destination": "packages/code-grader/kit/lex.ts"
+    },
+    {
+      "source": "kit/lines.ts",
+      "destination": "packages/code-grader/kit/lines.ts"
+    },
+    {
+      "source": "kit/lock.ts",
+      "destination": "packages/code-grader/kit/lock.ts"
+    },
+    {
+      "source": "kit/measure.ts",
+      "destination": "packages/code-grader/kit/measure.ts"
+    },
+    {
+      "source": "kit/receipts.test.ts",
+      "destination": "packages/code-grader/kit/receipts.test.ts"
+    },
+    {
+      "source": "kit/receipts.ts",
+      "destination": "packages/code-grader/kit/receipts.ts"
+    },
+    {
+      "source": "kit/report-agent.ts",
+      "destination": "packages/code-grader/kit/report-agent.ts"
+    },
+    {
+      "source": "kit/report-html.ts",
+      "destination": "packages/code-grader/kit/report-html.ts"
+    },
+    {
+      "source": "kit/report-text.ts",
+      "destination": "packages/code-grader/kit/report-text.ts"
+    },
+    {
+      "source": "kit/scorer.test.ts",
+      "destination": "packages/code-grader/kit/scorer.test.ts"
+    },
+    {
+      "source": "kit/scorer.ts",
+      "destination": "packages/code-grader/kit/scorer.ts"
+    },
+    {
+      "source": "kit/types.ts",
+      "destination": "packages/code-grader/kit/types.ts"
+    },
+    {
+      "source": "kit/walk.ts",
+      "destination": "packages/code-grader/kit/walk.ts"
+    },
+    {
+      "source": "signals/advice.ts",
+      "destination": "packages/code-grader/signals/advice.ts"
+    },
+    {
+      "source": "signals/caps.test.ts",
+      "destination": "packages/code-grader/signals/caps.test.ts"
+    },
+    {
+      "source": "signals/def.ts",
+      "destination": "packages/code-grader/signals/def.ts"
+    },
+    {
+      "source": "signals/false-positives.test.ts",
+      "destination": "packages/code-grader/signals/false-positives.test.ts"
+    },
+    {
+      "source": "signals/index.ts",
+      "destination": "packages/code-grader/signals/index.ts"
+    },
+    {
+      "source": "signals/layer1-types.ts",
+      "destination": "packages/code-grader/signals/layer1-types.ts"
+    },
+    {
+      "source": "signals/layer2-ast.ts",
+      "destination": "packages/code-grader/signals/layer2-ast.ts"
+    },
+    {
+      "source": "signals/layer3-arch.ts",
+      "destination": "packages/code-grader/signals/layer3-arch.ts"
+    },
+    {
+      "source": "signals/layer4-schema.ts",
+      "destination": "packages/code-grader/signals/layer4-schema.ts"
+    },
+    {
+      "source": "signals/layer4-wire.ts",
+      "destination": "packages/code-grader/signals/layer4-wire.ts"
+    },
+    {
+      "source": "signals/layer5-sim.ts",
+      "destination": "packages/code-grader/signals/layer5-sim.ts"
+    },
+    {
+      "source": "signals/layer6-proof.ts",
+      "destination": "packages/code-grader/signals/layer6-proof.ts"
+    },
+    {
+      "source": "signals/layer7-vault.ts",
+      "destination": "packages/code-grader/signals/layer7-vault.ts"
+    },
+    {
+      "source": "signals/routes.ts",
+      "destination": "packages/code-grader/signals/routes.ts"
+    },
+    {
+      "source": "signals/signals.test.ts",
+      "destination": "packages/code-grader/signals/signals.test.ts"
+    },
+    {
+      "source": "signals/speed.test.ts",
+      "destination": "packages/code-grader/signals/speed.test.ts"
+    },
+    {
+      "source": "signals/vault-parts.ts",
+      "destination": "packages/code-grader/signals/vault-parts.ts"
+    },
+    {
+      "source": "tsconfig.json",
+      "destination": "packages/code-grader/tsconfig.json"
+    }
+  ],
+  "shims": [
+    {
+      "destination": "bin/siso-grade.ts",
+      "content": "#!/usr/bin/env node\n// siso-grade: the one canonical 100-signal, 7-layer zero-AI grader lives in packages/code-grader; this is its root shim.\nimport { main } from '../packages/code-grader/index.ts';\nif (import.meta.main) process.exitCode = main(process.argv.slice(2));\n"
+    }
+  ]
+}

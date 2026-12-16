@@ -1,0 +1,12 @@
+id: v2-role-flag
+snapshots:
+  if (u.isAdmin) refund();:
+    labels:
+    - source: u.isAdmin
+      style: primary
+      start: 4
+      end: 13
+    - source: isAdmin
+      style: secondary
+      start: 6
+      end: 13

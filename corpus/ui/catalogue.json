@@ -1,0 +1,4841 @@
+{
+  "schema": "siso.ui-curated-components/v1",
+  "generatedAt": "2026-12-10",
+  "source": {
+    "repo": "sisolabs/siso-ui-hub",
+    "ref": "043813a98064a722d260a71b033245ad7e38a7f1",
+    "readOnly": true
+  },
+  "rule": "Every UI component comes from this catalogue: a library pick, a free-tier item from an ALLOW library, or a registered siso-own id. Nothing here is paid, Pro-tier, unlicensed or pending verification.",
+  "counts": {
+    "picks": 25,
+    "pendingPicksExcluded": 3,
+    "libraryItems": 222,
+    "sisoOwn": 77,
+    "sisoOwnHeldBack": 13,
+    "total": 324,
+    "uniqueComponentIds": 299,
+    "byLib": {
+      "arc": 129,
+      "uselayouts": 64,
+      "toolcraft": 29
+    }
+  },
+  "picks": [
+    {
+      "category": "overlays/hover-card",
+      "pick": "arc:hover-card",
+      "lib": "arc",
+      "install": "npx shadcn@latest add @uiarc/hover-card",
+      "why": "does all of rule 1: 500 ms rest, 80 ms when warm, focus, Esc, tap to toggle, reduced motion",
+      "also": []
+    },
+    {
+      "category": "overlays/notifications",
+      "pick": "arc:notification-center",
+      "lib": "arc",
+      "install": "npx shadcn@latest add @uiarc/notification-center",
+      "why": "the bell: unread badge, All/Unread, mark all read, live summary; rows = our AgentNotificationStack row",
+      "also": []
+    },
+    {
+      "category": "overlays/toast",
+      "pick": "arc:toast",
+      "lib": "arc",
+      "install": "npx shadcn@latest add @uiarc/toast",
+      "why": "brief confirmation; the 4-second ping",
+      "also": [
+        "arc:toast-stack"
+      ]
+    },
+    {
+      "category": "overlays/tooltip",
+      "pick": "arc:tooltip",
+      "lib": "arc",
+      "install": "npx shadcn@latest add @uiarc/tooltip",
+      "why": "Radix, tokens, reduced motion",
+      "also": []
+    },
+    {
+      "category": "overlays/popover",
+      "pick": "arc:popover",
+      "lib": "arc",
+      "install": "npx shadcn@latest add @uiarc/popover",
+      "why": "click-to-open panel that can hold actions (pinnable pattern = our InfrastructurePopover)",
+      "also": []
+    },
+    {
+      "category": "overlays/dialog",
+      "pick": "arc:dialog",
+      "lib": "arc",
+      "install": "npx shadcn@latest add @uiarc/dialog",
+      "why": "Radix dialog, tokens, reduced motion",
+      "also": []
+    },
+    {
+      "category": "overlays/sheet",
+      "pick": "arc:drawer",
+      "lib": "arc",
+      "install": "npx shadcn@latest add @uiarc/drawer",
+      "why": "side sheet for drill-in-place (rule 5); bottom-sheet for touch",
+      "also": [
+        "arc:bottom-sheet"
+      ]
+    },
+    {
+      "category": "navigation/command-palette",
+      "pick": "arc:command-palette",
+      "lib": "arc",
+      "install": "npx shadcn@latest add @uiarc/command-palette",
+      "why": "keyboard-driven, grouped results; compare with our WorkspaceCommandPalette",
+      "also": []
+    },
+    {
+      "category": "navigation/tabs",
+      "pick": "arc:tabs",
+      "lib": "arc",
+      "install": "npx shadcn@latest add @uiarc/tabs",
+      "why": "tokens, a11y, reduced motion",
+      "also": []
+    },
+    {
+      "category": "navigation/breadcrumb",
+      "pick": "arc:breadcrumb",
+      "lib": "arc",
+      "install": "npx shadcn@latest add @uiarc/breadcrumb",
+      "why": null,
+      "also": []
+    },
+    {
+      "category": "data-display/timeline",
+      "pick": "arc:timeline",
+      "lib": "arc",
+      "install": "npx shadcn@latest add @uiarc/timeline",
+      "why": "newest first, by day, opens in place",
+      "also": []
+    },
+    {
+      "category": "data-display/table",
+      "pick": "arc:sortable-data-table",
+      "lib": "arc",
+      "install": "npx shadcn@latest add @uiarc/sortable-data-table",
+      "why": "small tables",
+      "also": []
+    },
+    {
+      "category": "data-display/stat",
+      "pick": "arc:metric-card",
+      "lib": "arc",
+      "install": "npx shadcn@latest add @uiarc/metric-card",
+      "why": "an S widget: one number with context",
+      "also": []
+    },
+    {
+      "category": "data-display/empty-state",
+      "pick": "arc:empty-state",
+      "lib": "arc",
+      "install": "npx shadcn@latest add @uiarc/empty-state",
+      "why": "a useful next step when there is nothing yet (rule 9)",
+      "also": []
+    },
+    {
+      "category": "data-display/avatar",
+      "pick": "arc:avatar",
+      "lib": "arc",
+      "install": "npx shadcn@latest add @uiarc/avatar",
+      "why": "one face with a fallback; avatar-group for a row of faces, paired with the hover card",
+      "also": [
+        "arc:avatar-group"
+      ]
+    },
+    {
+      "category": "data-display/tree",
+      "pick": "arc:tree-view",
+      "lib": "arc",
+      "install": "npx shadcn@latest add @uiarc/tree-view",
+      "why": "keyboard navigable tree",
+      "also": []
+    },
+    {
+      "category": "data-display/chat-thread",
+      "pick": "arc:chat-thread",
+      "lib": "arc",
+      "install": "npx shadcn@latest add @uiarc/chat-thread",
+      "why": "people talking (room chat, team chat): grouped messages, reactions, typing",
+      "also": []
+    },
+    {
+      "category": "status/skeleton",
+      "pick": "arc:skeleton",
+      "lib": "arc",
+      "install": "npx shadcn@latest add @uiarc/skeleton",
+      "why": "reserve space at real size (rules 9, 10); text-shimmer for 'working'",
+      "also": []
+    },
+    {
+      "category": "status/loader",
+      "pick": "arc:text-shimmer",
+      "lib": "arc",
+      "install": "npx shadcn@latest add @uiarc/text-shimmer",
+      "why": "calm light across words for ongoing work",
+      "also": []
+    },
+    {
+      "category": "actions/switch",
+      "pick": "arc:switch",
+      "lib": "arc",
+      "install": "npx shadcn@latest add @uiarc/switch",
+      "why": "tactile, immediate settings",
+      "also": []
+    },
+    {
+      "category": "inputs/slider",
+      "pick": "arc:slider",
+      "lib": "arc",
+      "install": "npx shadcn@latest add @uiarc/slider",
+      "why": "value or range, ticks, keyboard",
+      "also": []
+    },
+    {
+      "category": "inputs/date-picker",
+      "pick": "arc:date-picker",
+      "lib": "arc",
+      "install": "npx shadcn@latest add @uiarc/date-picker",
+      "why": "choose a date without losing context",
+      "also": []
+    },
+    {
+      "category": "inputs/date-range",
+      "pick": "arc:date-range-picker",
+      "lib": "arc",
+      "install": "npx shadcn@latest add @uiarc/date-range-picker",
+      "why": "presets (Last 7 days), apply/cancel",
+      "also": []
+    },
+    {
+      "category": "ai-agent/composer",
+      "pick": "uselayouts:prompt-box",
+      "lib": "uselayouts",
+      "install": "npx shadcn@latest add @uselayouts/prompt-box",
+      "why": "try: a collapsed pill that grows into the composer",
+      "also": []
+    },
+    {
+      "category": "inputs/tuning-panel",
+      "pick": "toolcraft:settings-transfer",
+      "lib": "toolcraft",
+      "install": "copy from github.com/pixel-point/toolcraft (starter/)",
+      "why": "internal: tweak a live variant and export the settings",
+      "also": []
+    }
+  ],
+  "libraryItems": [
+    {
+      "id": "arc:button",
+      "lib": "arc",
+      "name": "button",
+      "title": "Button",
+      "kind": "component",
+      "libCategory": "Actions",
+      "description": "A clear, responsive action with quiet secondary states.",
+      "url": "https://uiarc.dev/components/button",
+      "install": "npx shadcn@latest add @uiarc/button",
+      "deps": [
+        "motion"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:action-button",
+      "lib": "arc",
+      "name": "action-button",
+      "title": "Action button",
+      "kind": "component",
+      "libCategory": "Actions",
+      "description": "A compact button for frequent toolbar actions.",
+      "url": "https://uiarc.dev/components/action-button",
+      "install": "npx shadcn@latest add @uiarc/action-button",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:split-button",
+      "lib": "arc",
+      "name": "split-button",
+      "title": "Split button",
+      "kind": "component",
+      "libCategory": "Actions",
+      "description": "A primary action with a menu of nearby alternatives.",
+      "url": "https://uiarc.dev/components/split-button",
+      "install": "npx shadcn@latest add @uiarc/split-button",
+      "deps": [
+        "@radix-ui/react-dropdown-menu",
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:button-group",
+      "lib": "arc",
+      "name": "button-group",
+      "title": "Button group",
+      "kind": "component",
+      "libCategory": "Actions",
+      "description": "Related actions joined into one surface with hairline dividers: a hover highlight glides between segments, the pressed one answers in place, and an attached menu can close the row.",
+      "url": "https://uiarc.dev/components/button-group",
+      "install": "npx shadcn@latest add @uiarc/button-group",
+      "deps": [
+        "motion",
+        "@radix-ui/react-dropdown-menu",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:floating-button-group",
+      "lib": "arc",
+      "name": "floating-button-group",
+      "title": "Floating button group",
+      "kind": "component",
+      "libCategory": "Actions",
+      "description": "Separate soft buttons in a quiet tray, with one shared highlight that morphs from button to button as you move, and a pressed state that settles in place.",
+      "url": "https://uiarc.dev/components/floating-button-group",
+      "install": "npx shadcn@latest add @uiarc/floating-button-group",
+      "deps": [
+        "motion",
+        "lucide-react",
+        "@radix-ui/react-tooltip"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:expanding-button-group",
+      "lib": "arc",
+      "name": "expanding-button-group",
+      "title": "Expanding button group",
+      "kind": "component",
+      "libCategory": "Actions",
+      "description": "Icon buttons in a compact group: the one you point at or focus grows to reveal its label while its neighbours slide aside, and an action confirms in place.",
+      "url": "https://uiarc.dev/components/expanding-button-group",
+      "install": "npx shadcn@latest add @uiarc/expanding-button-group",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:dropdown-menu",
+      "lib": "arc",
+      "name": "dropdown-menu",
+      "title": "Dropdown menu",
+      "kind": "component",
+      "libCategory": "Actions",
+      "description": "A focused list of actions anchored to a trigger.",
+      "url": "https://uiarc.dev/components/dropdown-menu",
+      "install": "npx shadcn@latest add @uiarc/dropdown-menu",
+      "deps": [
+        "@radix-ui/react-dropdown-menu",
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:context-menu",
+      "lib": "arc",
+      "name": "context-menu",
+      "title": "Context menu",
+      "kind": "component",
+      "libCategory": "Actions",
+      "description": "Secondary actions kept close to the selected object.",
+      "url": "https://uiarc.dev/components/context-menu",
+      "install": "npx shadcn@latest add @uiarc/context-menu",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:copy-button",
+      "lib": "arc",
+      "name": "copy-button",
+      "title": "Copy button",
+      "kind": "component",
+      "libCategory": "Actions",
+      "description": "Copy a value with immediate confirmation.",
+      "url": "https://uiarc.dev/components/copy-button",
+      "install": "npx shadcn@latest add @uiarc/copy-button",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:drawer",
+      "lib": "arc",
+      "name": "drawer",
+      "title": "Drawer",
+      "kind": "component",
+      "libCategory": "Disclosure",
+      "description": "A temporary side surface for focused work.",
+      "url": "https://uiarc.dev/components/drawer",
+      "install": "npx shadcn@latest add @uiarc/drawer",
+      "deps": [
+        "@radix-ui/react-dialog",
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": true
+    },
+    {
+      "id": "arc:theme-switch",
+      "lib": "arc",
+      "name": "theme-switch",
+      "title": "Theme switcher",
+      "kind": "component",
+      "libCategory": "Actions",
+      "description": "Four smooth ways to move between light and dark appearance.",
+      "url": "https://uiarc.dev/components/theme-switch",
+      "install": "npx shadcn@latest add @uiarc/theme-switch",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:theme-switch-eclipse",
+      "lib": "arc",
+      "name": "theme-switch-eclipse",
+      "title": "Eclipse",
+      "kind": "component",
+      "libCategory": "Actions",
+      "description": "The next appearance crosses the page like an eclipse.",
+      "url": "https://uiarc.dev/components/theme-switch-eclipse",
+      "install": "npx shadcn@latest add @uiarc/theme-switch-eclipse",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:theme-switch-split",
+      "lib": "arc",
+      "name": "theme-switch-split",
+      "title": "Split",
+      "kind": "component",
+      "libCategory": "Actions",
+      "description": "The next appearance opens from a slim center seam.",
+      "url": "https://uiarc.dev/components/theme-switch-split",
+      "install": "npx shadcn@latest add @uiarc/theme-switch-split",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:theme-switch-rise",
+      "lib": "arc",
+      "name": "theme-switch-rise",
+      "title": "Rise",
+      "kind": "component",
+      "libCategory": "Actions",
+      "description": "The next appearance rises into place.",
+      "url": "https://uiarc.dev/components/theme-switch-rise",
+      "install": "npx shadcn@latest add @uiarc/theme-switch-rise",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:avatar",
+      "lib": "arc",
+      "name": "avatar",
+      "title": "Avatar",
+      "kind": "component",
+      "libCategory": "Data",
+      "description": "A compact identity marker for people and accounts.",
+      "url": "https://uiarc.dev/components/avatar",
+      "install": "npx shadcn@latest add @uiarc/avatar",
+      "deps": [
+        "motion"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": true
+    },
+    {
+      "id": "arc:avatar-group",
+      "lib": "arc",
+      "name": "avatar-group",
+      "title": "Avatar group",
+      "kind": "component",
+      "libCategory": "Data",
+      "description": "Show a team or set of contributors in a small space.",
+      "url": "https://uiarc.dev/components/avatar-group",
+      "install": "npx shadcn@latest add @uiarc/avatar-group",
+      "deps": [
+        "motion"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:input",
+      "lib": "arc",
+      "name": "input",
+      "title": "Input",
+      "kind": "component",
+      "libCategory": "Inputs",
+      "description": "A single line field with clear labels and useful states.",
+      "url": "https://uiarc.dev/components/input",
+      "install": "npx shadcn@latest add @uiarc/input",
+      "deps": [
+        "motion"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:textarea",
+      "lib": "arc",
+      "name": "textarea",
+      "title": "Textarea",
+      "kind": "component",
+      "libCategory": "Inputs",
+      "description": "A multiline field for notes, descriptions, and longer text.",
+      "url": "https://uiarc.dev/components/textarea",
+      "install": "npx shadcn@latest add @uiarc/textarea",
+      "deps": [
+        "motion"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:select",
+      "lib": "arc",
+      "name": "select",
+      "title": "Select",
+      "kind": "component",
+      "libCategory": "Inputs",
+      "description": "A compact choice field with a keyboard friendly menu.",
+      "url": "https://uiarc.dev/components/select",
+      "install": "npx shadcn@latest add @uiarc/select",
+      "deps": [
+        "@radix-ui/react-select",
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:combobox",
+      "lib": "arc",
+      "name": "combobox",
+      "title": "Combobox",
+      "kind": "component",
+      "libCategory": "Inputs",
+      "description": "Search and select from a list without leaving the field.",
+      "url": "https://uiarc.dev/components/combobox",
+      "install": "npx shadcn@latest add @uiarc/combobox",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:checkbox",
+      "lib": "arc",
+      "name": "checkbox",
+      "title": "Checkbox",
+      "kind": "component",
+      "libCategory": "Inputs",
+      "description": "A binary choice with a precise, legible state.",
+      "url": "https://uiarc.dev/components/checkbox",
+      "install": "npx shadcn@latest add @uiarc/checkbox",
+      "deps": [
+        "@radix-ui/react-checkbox",
+        "motion"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:switch",
+      "lib": "arc",
+      "name": "switch",
+      "title": "Switch",
+      "kind": "component",
+      "libCategory": "Inputs",
+      "description": "A tactile toggle for settings that take effect immediately.",
+      "url": "https://uiarc.dev/components/switch",
+      "install": "npx shadcn@latest add @uiarc/switch",
+      "deps": [
+        "@radix-ui/react-switch",
+        "motion"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": true
+    },
+    {
+      "id": "arc:multi-select",
+      "lib": "arc",
+      "name": "multi-select",
+      "title": "Multi-select",
+      "kind": "component",
+      "libCategory": "Inputs",
+      "description": "Select several values while keeping the field readable.",
+      "url": "https://uiarc.dev/components/multi-select",
+      "install": "npx shadcn@latest add @uiarc/multi-select",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:number-field",
+      "lib": "arc",
+      "name": "number-field",
+      "title": "Number field",
+      "kind": "component",
+      "libCategory": "Inputs",
+      "description": "Enter a bounded number with clear increment controls.",
+      "url": "https://uiarc.dev/components/number-field",
+      "install": "npx shadcn@latest add @uiarc/number-field",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:password-field",
+      "lib": "arc",
+      "name": "password-field",
+      "title": "Password field",
+      "kind": "component",
+      "libCategory": "Inputs",
+      "description": "Capture sensitive text with a visible reveal control.",
+      "url": "https://uiarc.dev/components/password-field",
+      "install": "npx shadcn@latest add @uiarc/password-field",
+      "deps": [
+        "motion"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:search-field",
+      "lib": "arc",
+      "name": "search-field",
+      "title": "Search field",
+      "kind": "component",
+      "libCategory": "Inputs",
+      "description": "A recognizable search entry point with clear affordances.",
+      "url": "https://uiarc.dev/components/search-field",
+      "install": "npx shadcn@latest add @uiarc/search-field",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:tag-input",
+      "lib": "arc",
+      "name": "tag-input",
+      "title": "Tag input",
+      "kind": "component",
+      "libCategory": "Inputs",
+      "description": "Turn short text values into removable tags.",
+      "url": "https://uiarc.dev/components/tag-input",
+      "install": "npx shadcn@latest add @uiarc/tag-input",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:file-dropzone",
+      "lib": "arc",
+      "name": "file-dropzone",
+      "title": "File dropzone",
+      "kind": "component",
+      "libCategory": "Inputs",
+      "description": "A generous target for dropping one or more files.",
+      "url": "https://uiarc.dev/components/file-dropzone",
+      "install": "npx shadcn@latest add @uiarc/file-dropzone",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:radio-group",
+      "lib": "arc",
+      "name": "radio-group",
+      "title": "Radio group",
+      "kind": "component",
+      "libCategory": "Inputs",
+      "description": "Choose one option from a visible set.",
+      "url": "https://uiarc.dev/components/radio-group",
+      "install": "npx shadcn@latest add @uiarc/radio-group",
+      "deps": [
+        "motion"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:segmented-control",
+      "lib": "arc",
+      "name": "segmented-control",
+      "title": "Segmented control",
+      "kind": "component",
+      "libCategory": "Inputs",
+      "description": "Switch between a small set of related views.",
+      "url": "https://uiarc.dev/components/segmented-control",
+      "install": "npx shadcn@latest add @uiarc/segmented-control",
+      "deps": [
+        "motion"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:calendar",
+      "lib": "arc",
+      "name": "calendar",
+      "title": "Calendar",
+      "kind": "component",
+      "libCategory": "Inputs",
+      "description": "Browse dates in a clear, compact month view.",
+      "url": "https://uiarc.dev/components/calendar",
+      "install": "npx shadcn@latest add @uiarc/calendar",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:date-picker",
+      "lib": "arc",
+      "name": "date-picker",
+      "title": "Date picker",
+      "kind": "component",
+      "libCategory": "Inputs",
+      "description": "Choose a date without losing context.",
+      "url": "https://uiarc.dev/components/date-picker",
+      "install": "npx shadcn@latest add @uiarc/date-picker",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": true
+    },
+    {
+      "id": "arc:time-picker",
+      "lib": "arc",
+      "name": "time-picker",
+      "title": "Time picker",
+      "kind": "component",
+      "libCategory": "Inputs",
+      "description": "Choose a time with sensible keyboard behavior.",
+      "url": "https://uiarc.dev/components/time-picker",
+      "install": "npx shadcn@latest add @uiarc/time-picker",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:accordion",
+      "lib": "arc",
+      "name": "accordion",
+      "title": "Accordion",
+      "kind": "component",
+      "libCategory": "Disclosure",
+      "description": "Progressively reveal supporting information in place.",
+      "url": "https://uiarc.dev/components/accordion",
+      "install": "npx shadcn@latest add @uiarc/accordion",
+      "deps": [
+        "@radix-ui/react-accordion",
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:dialog",
+      "lib": "arc",
+      "name": "dialog",
+      "title": "Dialog",
+      "kind": "component",
+      "libCategory": "Disclosure",
+      "description": "A focused surface for decisions that need attention.",
+      "url": "https://uiarc.dev/components/dialog",
+      "install": "npx shadcn@latest add @uiarc/dialog",
+      "deps": [
+        "@radix-ui/react-dialog",
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": true
+    },
+    {
+      "id": "arc:popover",
+      "lib": "arc",
+      "name": "popover",
+      "title": "Popover",
+      "kind": "component",
+      "libCategory": "Disclosure",
+      "description": "A small anchored surface for contextual information.",
+      "url": "https://uiarc.dev/components/popover",
+      "install": "npx shadcn@latest add @uiarc/popover",
+      "deps": [
+        "@radix-ui/react-popover"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": true
+    },
+    {
+      "id": "arc:tooltip",
+      "lib": "arc",
+      "name": "tooltip",
+      "title": "Tooltip",
+      "kind": "component",
+      "libCategory": "Disclosure",
+      "description": "Short supporting text for unfamiliar controls.",
+      "url": "https://uiarc.dev/components/tooltip",
+      "install": "npx shadcn@latest add @uiarc/tooltip",
+      "deps": [
+        "@radix-ui/react-tooltip",
+        "motion"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": true
+    },
+    {
+      "id": "arc:tabs",
+      "lib": "arc",
+      "name": "tabs",
+      "title": "Tabs",
+      "kind": "component",
+      "libCategory": "Disclosure",
+      "description": "Switch between related content in the same context.",
+      "url": "https://uiarc.dev/components/tabs",
+      "install": "npx shadcn@latest add @uiarc/tabs",
+      "deps": [
+        "@radix-ui/react-tabs",
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": true
+    },
+    {
+      "id": "arc:expandable-card",
+      "lib": "arc",
+      "name": "expandable-card",
+      "title": "Expandable card",
+      "kind": "component",
+      "libCategory": "Disclosure",
+      "description": "Give a dense card more room when requested.",
+      "url": "https://uiarc.dev/components/expandable-card",
+      "install": "npx shadcn@latest add @uiarc/expandable-card",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:breadcrumb",
+      "lib": "arc",
+      "name": "breadcrumb",
+      "title": "Breadcrumb",
+      "kind": "component",
+      "libCategory": "Disclosure",
+      "description": "Show where a page sits in a hierarchy.",
+      "url": "https://uiarc.dev/components/breadcrumb",
+      "install": "npx shadcn@latest add @uiarc/breadcrumb",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": true
+    },
+    {
+      "id": "arc:alert",
+      "lib": "arc",
+      "name": "alert",
+      "title": "Alert",
+      "kind": "component",
+      "libCategory": "Feedback",
+      "description": "A persistent message that helps people recover or continue.",
+      "url": "https://uiarc.dev/components/alert",
+      "install": "npx shadcn@latest add @uiarc/alert",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:toast",
+      "lib": "arc",
+      "name": "toast",
+      "title": "Toast",
+      "kind": "component",
+      "libCategory": "Feedback",
+      "description": "Brief confirmation for a completed background action.",
+      "url": "https://uiarc.dev/components/toast",
+      "install": "npx shadcn@latest add @uiarc/toast",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": true
+    },
+    {
+      "id": "arc:progress",
+      "lib": "arc",
+      "name": "progress",
+      "title": "Progress",
+      "kind": "component",
+      "libCategory": "Feedback",
+      "description": "Show how much of a known task is complete.",
+      "url": "https://uiarc.dev/components/progress",
+      "install": "npx shadcn@latest add @uiarc/progress",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:skeleton",
+      "lib": "arc",
+      "name": "skeleton",
+      "title": "Skeleton",
+      "kind": "component",
+      "libCategory": "Feedback",
+      "description": "Reserve space while content is still loading.",
+      "url": "https://uiarc.dev/components/skeleton",
+      "install": "npx shadcn@latest add @uiarc/skeleton",
+      "deps": [
+        "motion"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": true
+    },
+    {
+      "id": "arc:badge",
+      "lib": "arc",
+      "name": "badge",
+      "title": "Badge",
+      "kind": "component",
+      "libCategory": "Data",
+      "description": "A small label for status, category, or metadata.",
+      "url": "https://uiarc.dev/components/badge",
+      "install": "npx shadcn@latest add @uiarc/badge",
+      "deps": [
+        "motion"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:card",
+      "lib": "arc",
+      "name": "card",
+      "title": "Card",
+      "kind": "component",
+      "libCategory": "Data",
+      "description": "A contained group of related content and actions.",
+      "url": "https://uiarc.dev/components/card",
+      "install": "npx shadcn@latest add @uiarc/card",
+      "deps": [
+        "motion",
+        "@radix-ui/react-dialog",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:metric-card",
+      "lib": "arc",
+      "name": "metric-card",
+      "title": "Metric card",
+      "kind": "component",
+      "libCategory": "Data",
+      "description": "A compact summary for a number that needs context.",
+      "url": "https://uiarc.dev/components/metric-card",
+      "install": "npx shadcn@latest add @uiarc/metric-card",
+      "deps": [
+        "motion"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": true
+    },
+    {
+      "id": "arc:empty-state",
+      "lib": "arc",
+      "name": "empty-state",
+      "title": "Empty state",
+      "kind": "component",
+      "libCategory": "Data",
+      "description": "A useful next step when there is nothing to show yet.",
+      "url": "https://uiarc.dev/components/empty-state",
+      "install": "npx shadcn@latest add @uiarc/empty-state",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": true
+    },
+    {
+      "id": "arc:tree-view",
+      "lib": "arc",
+      "name": "tree-view",
+      "title": "Tree view",
+      "kind": "component",
+      "libCategory": "Data",
+      "description": "Navigate nested folders and structured content.",
+      "url": "https://uiarc.dev/components/tree-view",
+      "install": "npx shadcn@latest add @uiarc/tree-view",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": true
+    },
+    {
+      "id": "arc:pagination",
+      "lib": "arc",
+      "name": "pagination",
+      "title": "Pagination",
+      "kind": "component",
+      "libCategory": "Data",
+      "description": "Move through a long collection with clear bounds.",
+      "url": "https://uiarc.dev/components/pagination",
+      "install": "npx shadcn@latest add @uiarc/pagination",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:filter-toolbar",
+      "lib": "arc",
+      "name": "filter-toolbar",
+      "title": "Filter toolbar",
+      "kind": "component",
+      "libCategory": "Data",
+      "description": "Keep collection filters close and easy to reset.",
+      "url": "https://uiarc.dev/components/filter-toolbar",
+      "install": "npx shadcn@latest add @uiarc/filter-toolbar",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:sortable-data-table",
+      "lib": "arc",
+      "name": "sortable-data-table",
+      "title": "Sortable data table",
+      "kind": "component",
+      "libCategory": "Data",
+      "description": "Compare structured records with sortable columns.",
+      "url": "https://uiarc.dev/components/sortable-data-table",
+      "install": "npx shadcn@latest add @uiarc/sortable-data-table",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": true
+    },
+    {
+      "id": "arc:sparkline",
+      "lib": "arc",
+      "name": "sparkline",
+      "title": "Sparkline",
+      "kind": "component",
+      "libCategory": "Data",
+      "description": "Show a compact trend beside a value.",
+      "url": "https://uiarc.dev/components/sparkline",
+      "install": "npx shadcn@latest add @uiarc/sparkline",
+      "deps": [
+        "motion"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:gauge",
+      "lib": "arc",
+      "name": "gauge",
+      "title": "Gauge",
+      "kind": "component",
+      "libCategory": "Data",
+      "description": "Show a value against a known range.",
+      "url": "https://uiarc.dev/components/gauge",
+      "install": "npx shadcn@latest add @uiarc/gauge",
+      "deps": [
+        "motion"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:animated-counter",
+      "lib": "arc",
+      "name": "animated-counter",
+      "title": "Animated counter",
+      "kind": "component",
+      "libCategory": "Data",
+      "description": "Give changing totals a clear sense of movement.",
+      "url": "https://uiarc.dev/components/animated-counter",
+      "install": "npx shadcn@latest add @uiarc/animated-counter",
+      "deps": [
+        "motion"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:code-block",
+      "lib": "arc",
+      "name": "code-block",
+      "title": "Code block",
+      "kind": "component",
+      "libCategory": "Data",
+      "description": "Present code with legible hierarchy and copy access.",
+      "url": "https://uiarc.dev/components/code-block",
+      "install": "npx shadcn@latest add @uiarc/code-block",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:text-reveal",
+      "lib": "arc",
+      "name": "text-reveal",
+      "title": "Text reveal",
+      "kind": "component",
+      "libCategory": "Text",
+      "description": "Reveal a short piece of content with restrained motion.",
+      "url": "https://uiarc.dev/components/text-reveal",
+      "install": "npx shadcn@latest add @uiarc/text-reveal",
+      "deps": [],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:in-view-title",
+      "lib": "arc",
+      "name": "in-view-title",
+      "title": "In-view title",
+      "kind": "component",
+      "libCategory": "Text",
+      "description": "Bring a section title in as it scrolls into view.",
+      "url": "https://uiarc.dev/components/in-view-title",
+      "install": "npx shadcn@latest add @uiarc/in-view-title",
+      "deps": [
+        "motion"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:text-morph",
+      "lib": "arc",
+      "name": "text-morph",
+      "title": "Text morph",
+      "kind": "component",
+      "libCategory": "Text",
+      "description": "Morph a label into its next state, letter by letter.",
+      "url": "https://uiarc.dev/components/text-morph",
+      "install": "npx shadcn@latest add @uiarc/text-morph",
+      "deps": [
+        "motion"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:text-shimmer",
+      "lib": "arc",
+      "name": "text-shimmer",
+      "title": "Text shimmer",
+      "kind": "component",
+      "libCategory": "Text",
+      "description": "Show ongoing work with a calm light across the words.",
+      "url": "https://uiarc.dev/components/text-shimmer",
+      "install": "npx shadcn@latest add @uiarc/text-shimmer",
+      "deps": [
+        "motion"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": true
+    },
+    {
+      "id": "arc:hold-to-confirm",
+      "lib": "arc",
+      "name": "hold-to-confirm",
+      "title": "Hold to confirm",
+      "kind": "component",
+      "libCategory": "Actions",
+      "description": "Confirm a destructive action by holding, not tapping.",
+      "url": "https://uiarc.dev/components/hold-to-confirm",
+      "install": "npx shadcn@latest add @uiarc/hold-to-confirm",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:swipe-actions",
+      "lib": "arc",
+      "name": "swipe-actions",
+      "title": "Swipe actions",
+      "kind": "component",
+      "libCategory": "Actions",
+      "description": "Reveal row actions with a swipe, or from the same actions in a menu.",
+      "url": "https://uiarc.dev/components/swipe-actions",
+      "install": "npx shadcn@latest add @uiarc/swipe-actions",
+      "deps": [
+        "@radix-ui/react-dropdown-menu",
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:slider",
+      "lib": "arc",
+      "name": "slider",
+      "title": "Slider",
+      "kind": "component",
+      "libCategory": "Inputs",
+      "description": "Pick a value or a range on a track that follows your finger.",
+      "url": "https://uiarc.dev/components/slider",
+      "install": "npx shadcn@latest add @uiarc/slider",
+      "deps": [
+        "motion"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": true
+    },
+    {
+      "id": "arc:inline-edit",
+      "lib": "arc",
+      "name": "inline-edit",
+      "title": "Inline edit",
+      "kind": "component",
+      "libCategory": "Inputs",
+      "description": "Rename in place: the text becomes a field without moving.",
+      "url": "https://uiarc.dev/components/inline-edit",
+      "install": "npx shadcn@latest add @uiarc/inline-edit",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:expanding-search",
+      "lib": "arc",
+      "name": "expanding-search",
+      "title": "Expanding search",
+      "kind": "component",
+      "libCategory": "Inputs",
+      "description": "An icon that morphs into a search field with results beneath it.",
+      "url": "https://uiarc.dev/components/expanding-search",
+      "install": "npx shadcn@latest add @uiarc/expanding-search",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:chip-group",
+      "lib": "arc",
+      "name": "chip-group",
+      "title": "Chip group",
+      "kind": "component",
+      "libCategory": "Inputs",
+      "description": "Filter by a few facets with chips that morph as you pick them.",
+      "url": "https://uiarc.dev/components/chip-group",
+      "install": "npx shadcn@latest add @uiarc/chip-group",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:password-strength",
+      "lib": "arc",
+      "name": "password-strength",
+      "title": "Password strength",
+      "kind": "component",
+      "libCategory": "Inputs",
+      "description": "Show how strong a new password is while it is typed.",
+      "url": "https://uiarc.dev/components/password-strength",
+      "install": "npx shadcn@latest add @uiarc/password-strength",
+      "deps": [
+        "motion"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:bottom-sheet",
+      "lib": "arc",
+      "name": "bottom-sheet",
+      "title": "Bottom sheet",
+      "kind": "component",
+      "libCategory": "Disclosure",
+      "description": "A sheet that rests at a peek or full height and follows your finger.",
+      "url": "https://uiarc.dev/components/bottom-sheet",
+      "install": "npx shadcn@latest add @uiarc/bottom-sheet",
+      "deps": [
+        "@radix-ui/react-dialog",
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:hover-card",
+      "lib": "arc",
+      "name": "hover-card",
+      "title": "Hover card",
+      "kind": "component",
+      "libCategory": "Disclosure",
+      "description": "Preview a person or link on hover or focus without leaving the page.",
+      "url": "https://uiarc.dev/components/hover-card",
+      "install": "npx shadcn@latest add @uiarc/hover-card",
+      "deps": [
+        "@radix-ui/react-popover",
+        "motion"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": true
+    },
+    {
+      "id": "arc:resizable-panels",
+      "lib": "arc",
+      "name": "resizable-panels",
+      "title": "Resizable panels",
+      "kind": "component",
+      "libCategory": "Disclosure",
+      "description": "Trade space between panes by dragging the divider between them.",
+      "url": "https://uiarc.dev/components/resizable-panels",
+      "install": "npx shadcn@latest add @uiarc/resizable-panels",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:toast-stack",
+      "lib": "arc",
+      "name": "toast-stack",
+      "title": "Toast stack",
+      "kind": "component",
+      "libCategory": "Feedback",
+      "description": "Stack short results at the edge until you reach for them.",
+      "url": "https://uiarc.dev/components/toast-stack",
+      "install": "npx shadcn@latest add @uiarc/toast-stack",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:usage-meter",
+      "lib": "arc",
+      "name": "usage-meter",
+      "title": "Usage meter",
+      "kind": "component",
+      "libCategory": "Feedback",
+      "description": "Show what fills an allowance and how close it is to the limit.",
+      "url": "https://uiarc.dev/components/usage-meter",
+      "install": "npx shadcn@latest add @uiarc/usage-meter",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:image-compare",
+      "lib": "arc",
+      "name": "image-compare",
+      "title": "Image compare",
+      "kind": "component",
+      "libCategory": "Data",
+      "description": "Drag a divider across two images to see what changed.",
+      "url": "https://uiarc.dev/components/image-compare",
+      "install": "npx shadcn@latest add @uiarc/image-compare",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:carousel",
+      "lib": "arc",
+      "name": "carousel",
+      "title": "Carousel",
+      "kind": "component",
+      "libCategory": "Data",
+      "description": "Browse a row of slides by dragging, flicking, or arrowing through them.",
+      "url": "https://uiarc.dev/components/carousel",
+      "install": "npx shadcn@latest add @uiarc/carousel",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:card-stack",
+      "lib": "arc",
+      "name": "card-stack",
+      "title": "Card stack",
+      "kind": "component",
+      "libCategory": "Data",
+      "description": "Review a deck one card at a time, with a throw and an undo.",
+      "url": "https://uiarc.dev/components/card-stack",
+      "install": "npx shadcn@latest add @uiarc/card-stack",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:bar-chart",
+      "lib": "arc",
+      "name": "bar-chart",
+      "title": "Bar chart",
+      "kind": "component",
+      "libCategory": "Data",
+      "description": "Compare one measure across days and scrub any bar for its value.",
+      "url": "https://uiarc.dev/components/bar-chart",
+      "install": "npx shadcn@latest add @uiarc/bar-chart",
+      "deps": [
+        "motion"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:activity-heatmap",
+      "lib": "arc",
+      "name": "activity-heatmap",
+      "title": "Activity heatmap",
+      "kind": "component",
+      "libCategory": "Data",
+      "description": "See a year of activity at a glance, one square per day.",
+      "url": "https://uiarc.dev/components/activity-heatmap",
+      "install": "npx shadcn@latest add @uiarc/activity-heatmap",
+      "deps": [
+        "motion"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:timeline",
+      "lib": "arc",
+      "name": "timeline",
+      "title": "Timeline",
+      "kind": "component",
+      "libCategory": "Data",
+      "description": "Follow what happened, newest first, grouped by day.",
+      "url": "https://uiarc.dev/components/timeline",
+      "install": "npx shadcn@latest add @uiarc/timeline",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": true
+    },
+    {
+      "id": "arc:user-menu",
+      "lib": "arc",
+      "name": "user-menu",
+      "title": "User menu",
+      "kind": "component",
+      "libCategory": "Actions",
+      "description": "Your account, settings, theme, and sign out behind the avatar. Opens as a bottom sheet on phones.",
+      "url": "https://uiarc.dev/components/user-menu",
+      "install": "npx shadcn@latest add @uiarc/user-menu",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:stepper",
+      "lib": "arc",
+      "name": "stepper",
+      "title": "Stepper",
+      "kind": "component",
+      "libCategory": "Feedback",
+      "description": "Show where a person is in a multi-step flow and what is done.",
+      "url": "https://uiarc.dev/components/stepper",
+      "install": "npx shadcn@latest add @uiarc/stepper",
+      "deps": [
+        "motion"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:signature-pad",
+      "lib": "arc",
+      "name": "signature-pad",
+      "title": "Signature pad",
+      "kind": "component",
+      "libCategory": "Inputs",
+      "description": "Smooth ink that thins with speed, with undo, replay, and PNG or SVG export.",
+      "url": "https://uiarc.dev/components/signature-pad",
+      "install": "npx shadcn@latest add @uiarc/signature-pad",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:date-range-picker",
+      "lib": "arc",
+      "name": "date-range-picker",
+      "title": "Date range picker",
+      "kind": "component",
+      "libCategory": "Inputs",
+      "description": "A range picker that grows from its trigger into two months with presets and a stretching range highlight.",
+      "url": "https://uiarc.dev/components/date-range-picker",
+      "install": "npx shadcn@latest add @uiarc/date-range-picker",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": true
+    },
+    {
+      "id": "arc:color-picker",
+      "lib": "arc",
+      "name": "color-picker",
+      "title": "Color picker",
+      "kind": "component",
+      "libCategory": "Inputs",
+      "description": "A swatch that grows into a picker with format morphing, eyedropper, saved swatches, and contrast readout.",
+      "url": "https://uiarc.dev/components/color-picker",
+      "install": "npx shadcn@latest add @uiarc/color-picker",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:morph-select",
+      "lib": "arc",
+      "name": "morph-select",
+      "title": "Morph select",
+      "kind": "component",
+      "libCategory": "Inputs",
+      "description": "A select whose trigger grows into the list, with a gliding highlight and type-ahead.",
+      "url": "https://uiarc.dev/components/morph-select",
+      "install": "npx shadcn@latest add @uiarc/morph-select",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:line-chart",
+      "lib": "arc",
+      "name": "line-chart",
+      "title": "Line chart",
+      "kind": "component",
+      "libCategory": "Data",
+      "description": "A multi-series line chart with a gliding crosshair, legend toggles, and paths that morph between ranges.",
+      "url": "https://uiarc.dev/components/line-chart",
+      "install": "npx shadcn@latest add @uiarc/line-chart",
+      "deps": [
+        "motion"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:donut-chart",
+      "lib": "arc",
+      "name": "donut-chart",
+      "title": "Donut chart",
+      "kind": "component",
+      "libCategory": "Data",
+      "description": "A donut whose arcs morph between datasets, with the active value rolling into the center.",
+      "url": "https://uiarc.dev/components/donut-chart",
+      "install": "npx shadcn@latest add @uiarc/donut-chart",
+      "deps": [
+        "motion"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:streamgraph",
+      "lib": "arc",
+      "name": "streamgraph",
+      "title": "Streamgraph",
+      "kind": "component",
+      "libCategory": "Data",
+      "description": "Layered streams on a wiggle baseline that morph between ranges, with a layer you can isolate and read week by week.",
+      "url": "https://uiarc.dev/components/streamgraph",
+      "install": "npx shadcn@latest add @uiarc/streamgraph",
+      "deps": [
+        "motion"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:brush-chart",
+      "lib": "arc",
+      "name": "brush-chart",
+      "title": "Brush chart",
+      "kind": "component",
+      "libCategory": "Data",
+      "description": "A dense time series with an overview strip: drag a window to zoom, resize it by its handles, and read events in place.",
+      "url": "https://uiarc.dev/components/brush-chart",
+      "install": "npx shadcn@latest add @uiarc/brush-chart",
+      "deps": [
+        "motion"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:ridgeline",
+      "lib": "arc",
+      "name": "ridgeline",
+      "title": "Ridgeline",
+      "kind": "component",
+      "libCategory": "Data",
+      "description": "Overlapping distributions, one ridge per group: hover to lift a ridge and read its quartiles, switch datasets and every curve morphs.",
+      "url": "https://uiarc.dev/components/ridgeline",
+      "install": "npx shadcn@latest add @uiarc/ridgeline",
+      "deps": [
+        "motion"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:treemap",
+      "lib": "arc",
+      "name": "treemap",
+      "title": "Treemap",
+      "kind": "component",
+      "libCategory": "Data",
+      "description": "A squarified treemap: click to drill and the tiles grow to fill the view, with a breadcrumb back and metrics that morph every tile.",
+      "url": "https://uiarc.dev/components/treemap",
+      "install": "npx shadcn@latest add @uiarc/treemap",
+      "deps": [
+        "motion"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:waffle-chart",
+      "lib": "arc",
+      "name": "waffle-chart",
+      "title": "Waffle chart",
+      "kind": "component",
+      "libCategory": "Data",
+      "description": "A ten by ten unit chart where every cell is one percent, and cells fly to their new group when the data changes.",
+      "url": "https://uiarc.dev/components/waffle-chart",
+      "install": "npx shadcn@latest add @uiarc/waffle-chart",
+      "deps": [
+        "motion"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:slope-chart",
+      "lib": "arc",
+      "name": "slope-chart",
+      "title": "Slope chart",
+      "kind": "component",
+      "libCategory": "Data",
+      "description": "Before and after on two axes: lines draw in, rank moves sit beside each value, and switching datasets slides every line to its new slope.",
+      "url": "https://uiarc.dev/components/slope-chart",
+      "install": "npx shadcn@latest add @uiarc/slope-chart",
+      "deps": [
+        "motion"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:countdown",
+      "lib": "arc",
+      "name": "countdown",
+      "title": "Countdown",
+      "kind": "component",
+      "libCategory": "Feedback",
+      "description": "A launch countdown with rolling digits that morphs into a live state at zero.",
+      "url": "https://uiarc.dev/components/countdown",
+      "install": "npx shadcn@latest add @uiarc/countdown",
+      "deps": [
+        "motion"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:announcement-bar",
+      "lib": "arc",
+      "name": "announcement-bar",
+      "title": "Announcement bar",
+      "kind": "component",
+      "libCategory": "Feedback",
+      "description": "A top banner that rotates messages, counts down, and collapses smoothly when dismissed.",
+      "url": "https://uiarc.dev/components/announcement-bar",
+      "install": "npx shadcn@latest add @uiarc/announcement-bar",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:json-viewer",
+      "lib": "arc",
+      "name": "json-viewer",
+      "title": "JSON viewer",
+      "kind": "component",
+      "libCategory": "Data",
+      "description": "A collapsible JSON tree with search, paging for long arrays, and copy value or path.",
+      "url": "https://uiarc.dev/components/json-viewer",
+      "install": "npx shadcn@latest add @uiarc/json-viewer",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:phone-input",
+      "lib": "arc",
+      "name": "phone-input",
+      "title": "Phone input",
+      "kind": "component",
+      "libCategory": "Inputs",
+      "description": "A phone field with a country picker, formatting as you type, and E.164 output.",
+      "url": "https://uiarc.dev/components/phone-input",
+      "install": "npx shadcn@latest add @uiarc/phone-input",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:money-input",
+      "lib": "arc",
+      "name": "money-input",
+      "title": "Money input",
+      "kind": "component",
+      "libCategory": "Inputs",
+      "description": "A currency field with live grouping, stable width, rolling digits, and minor-unit output.",
+      "url": "https://uiarc.dev/components/money-input",
+      "install": "npx shadcn@latest add @uiarc/money-input",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:shortcut-recorder",
+      "lib": "arc",
+      "name": "shortcut-recorder",
+      "title": "Shortcut recorder",
+      "kind": "component",
+      "libCategory": "Inputs",
+      "description": "Record key combinations into key caps, with conflict warnings, Kbd, and a searchable cheatsheet.",
+      "url": "https://uiarc.dev/components/shortcut-recorder",
+      "install": "npx shadcn@latest add @uiarc/shortcut-recorder",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:confirm-morph",
+      "lib": "arc",
+      "name": "confirm-morph",
+      "title": "Confirm morph",
+      "kind": "component",
+      "libCategory": "Actions",
+      "description": "A destructive button that morphs into an inline confirmation, a spinner, and a result with undo.",
+      "url": "https://uiarc.dev/components/confirm-morph",
+      "install": "npx shadcn@latest add @uiarc/confirm-morph",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:mention-input",
+      "lib": "arc",
+      "name": "mention-input",
+      "title": "Mention input",
+      "kind": "component",
+      "libCategory": "Inputs",
+      "description": "A textarea with @people and #channel mentions that act as single tokens, with suggestions at the caret.",
+      "url": "https://uiarc.dev/components/mention-input",
+      "install": "npx shadcn@latest add @uiarc/mention-input",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:chat-thread",
+      "lib": "arc",
+      "name": "chat-thread",
+      "title": "Chat thread",
+      "kind": "component",
+      "libCategory": "Data",
+      "description": "A chat thread with grouped messages, reactions, read receipts, typing, and a composer with attachments.",
+      "url": "https://uiarc.dev/components/chat-thread",
+      "install": "npx shadcn@latest add @uiarc/chat-thread",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": true
+    },
+    {
+      "id": "arc:rich-text-editor",
+      "lib": "arc",
+      "name": "rich-text-editor",
+      "title": "Rich text editor",
+      "kind": "component",
+      "libCategory": "Inputs",
+      "description": "A lightweight editor with markdown shortcuts, a floating toolbar, a slash menu, and HTML and markdown output.",
+      "url": "https://uiarc.dev/components/rich-text-editor",
+      "install": "npx shadcn@latest add @uiarc/rich-text-editor",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:billing-toggle",
+      "lib": "arc",
+      "name": "billing-toggle",
+      "title": "Billing toggle",
+      "kind": "component",
+      "libCategory": "Inputs",
+      "description": "A monthly and yearly switch with a savings badge and prices that roll to the new amount.",
+      "url": "https://uiarc.dev/components/billing-toggle",
+      "install": "npx shadcn@latest add @uiarc/billing-toggle",
+      "deps": [
+        "motion"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:scroll-area",
+      "lib": "arc",
+      "name": "scroll-area",
+      "title": "Scroll area",
+      "kind": "component",
+      "libCategory": "Disclosure",
+      "description": "A native scroll container with thin overlay scrollbars and edge fades that appear only when content overflows.",
+      "url": "https://uiarc.dev/components/scroll-area",
+      "install": "npx shadcn@latest add @uiarc/scroll-area",
+      "deps": [],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:radio-cards",
+      "lib": "arc",
+      "name": "radio-cards",
+      "title": "Radio cards",
+      "kind": "component",
+      "libCategory": "Inputs",
+      "description": "Selectable option cards with a sliding selection ring, price and description slots, and radio keyboard behavior.",
+      "url": "https://uiarc.dev/components/radio-cards",
+      "install": "npx shadcn@latest add @uiarc/radio-cards",
+      "deps": [
+        "motion"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:comment-thread",
+      "lib": "arc",
+      "name": "comment-thread",
+      "title": "Comment thread",
+      "kind": "component",
+      "libCategory": "Data",
+      "description": "Threaded comments with replies, reactions, mentions, inline edit, and resolve.",
+      "url": "https://uiarc.dev/components/comment-thread",
+      "install": "npx shadcn@latest add @uiarc/comment-thread",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:slot-text",
+      "lib": "arc",
+      "name": "slot-text",
+      "title": "Slot text",
+      "kind": "component",
+      "libCategory": "Special",
+      "description": "Text and numbers that spin into their new value on staggered slot machine reels.",
+      "url": "https://uiarc.dev/components/slot-text",
+      "install": "npx shadcn@latest add @uiarc/slot-text",
+      "deps": [
+        "motion"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:signup-form",
+      "lib": "arc",
+      "name": "signup-form",
+      "title": "Sign up form",
+      "kind": "block",
+      "libCategory": null,
+      "description": "An account creation flow with field validation, password strength, and a clear completion state.",
+      "url": "https://uiarc.dev/components/blocks/signup-form",
+      "install": "npx shadcn@latest add @uiarc/signup-form",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:logo-marquee",
+      "lib": "arc",
+      "name": "logo-marquee",
+      "title": "Logo marquee",
+      "kind": "block",
+      "libCategory": null,
+      "description": "A quiet, continuously moving row of brand marks with a pause control.",
+      "url": "https://uiarc.dev/components/blocks/logo-marquee",
+      "install": "npx shadcn@latest add @uiarc/logo-marquee",
+      "deps": [
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:plan-comparison",
+      "lib": "arc",
+      "name": "plan-comparison",
+      "title": "Plan comparison",
+      "kind": "block",
+      "libCategory": null,
+      "description": "Compare meaningful differences between plans and billing periods.",
+      "url": "https://uiarc.dev/components/blocks/plan-comparison",
+      "install": "npx shadcn@latest add @uiarc/plan-comparison",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:command-palette",
+      "lib": "arc",
+      "name": "command-palette",
+      "title": "Command palette",
+      "kind": "block",
+      "libCategory": null,
+      "description": "A complete keyboard driven action surface with search, grouped results, and shortcuts.",
+      "url": "https://uiarc.dev/components/blocks/command-palette",
+      "install": "npx shadcn@latest add @uiarc/command-palette",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": true
+    },
+    {
+      "id": "arc:notification-center",
+      "lib": "arc",
+      "name": "notification-center",
+      "title": "Notification center",
+      "kind": "block",
+      "libCategory": null,
+      "description": "A home for updates with read state, grouped information, and animated disclosure.",
+      "url": "https://uiarc.dev/components/blocks/notification-center",
+      "install": "npx shadcn@latest add @uiarc/notification-center",
+      "deps": [
+        "motion",
+        "lucide-react",
+        "@radix-ui/react-popover"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": true
+    },
+    {
+      "id": "arc:file-upload",
+      "lib": "arc",
+      "name": "file-upload",
+      "title": "File upload",
+      "kind": "block",
+      "libCategory": null,
+      "description": "A complete file selection flow with constraints, progress, and error feedback.",
+      "url": "https://uiarc.dev/components/blocks/file-upload",
+      "install": "npx shadcn@latest add @uiarc/file-upload",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:otp-input",
+      "lib": "arc",
+      "name": "otp-input",
+      "title": "OTP input",
+      "kind": "block",
+      "libCategory": null,
+      "description": "A six digit verification flow with paste support and keyboard navigation.",
+      "url": "https://uiarc.dev/components/blocks/otp-input",
+      "install": "npx shadcn@latest add @uiarc/otp-input",
+      "deps": [
+        "motion"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:changelog-feed",
+      "lib": "arc",
+      "name": "changelog-feed",
+      "title": "Changelog feed",
+      "kind": "block",
+      "libCategory": null,
+      "description": "Release notes you can filter, open in place, and scroll through month by month.",
+      "url": "https://uiarc.dev/components/blocks/changelog-feed",
+      "install": "npx shadcn@latest add @uiarc/changelog-feed",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:sign-in",
+      "lib": "arc",
+      "name": "sign-in",
+      "title": "Sign in",
+      "kind": "block",
+      "libCategory": null,
+      "description": "A sign in card that morphs from email to a six digit code to your account.",
+      "url": "https://uiarc.dev/components/blocks/sign-in",
+      "install": "npx shadcn@latest add @uiarc/sign-in",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:page-header",
+      "lib": "arc",
+      "name": "page-header",
+      "title": "Page header",
+      "kind": "block",
+      "libCategory": null,
+      "description": "A project page header that folds into a compact bar as you scroll, with tabs whose counts roll.",
+      "url": "https://uiarc.dev/components/blocks/page-header",
+      "install": "npx shadcn@latest add @uiarc/page-header",
+      "deps": [
+        "motion",
+        "lucide-react",
+        "@radix-ui/react-tabs",
+        "@radix-ui/react-dropdown-menu"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:empty-states",
+      "lib": "arc",
+      "name": "empty-states",
+      "title": "Empty states",
+      "kind": "block",
+      "libCategory": null,
+      "description": "Four empty states in one illustration whose shapes morph between scenes as you switch tabs.",
+      "url": "https://uiarc.dev/components/blocks/empty-states",
+      "install": "npx shadcn@latest add @uiarc/empty-states",
+      "deps": [
+        "motion"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:login-centered",
+      "lib": "arc",
+      "name": "login-centered",
+      "title": "Centered login",
+      "kind": "block",
+      "libCategory": null,
+      "description": "A passkey-first login card on a quiet ring backdrop that morphs through email and code.",
+      "url": "https://uiarc.dev/components/blocks/login-centered",
+      "install": "npx shadcn@latest add @uiarc/login-centered",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:site-header",
+      "lib": "arc",
+      "name": "site-header",
+      "title": "Site header",
+      "kind": "block",
+      "libCategory": null,
+      "description": "A sticky website header that turns solid on scroll, with a gliding active link, mega menu panels, and a mobile sheet.",
+      "url": "https://uiarc.dev/components/blocks/site-header",
+      "install": "npx shadcn@latest add @uiarc/site-header",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:site-footer",
+      "lib": "arc",
+      "name": "site-footer",
+      "title": "Site footer",
+      "kind": "block",
+      "libCategory": null,
+      "description": "A website footer with link columns and newsletter, a minimal layout, and a large fading Arc mark.",
+      "url": "https://uiarc.dev/components/blocks/site-footer",
+      "install": "npx shadcn@latest add @uiarc/site-footer",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:hero-section",
+      "lib": "arc",
+      "name": "hero-section",
+      "title": "Hero section",
+      "kind": "block",
+      "libCategory": null,
+      "description": "Three full screen SaaS heroes: a live dashboard rising from the bottom edge over a drifting mesh, a workflow graph that routes sample events node by node, and editorial type over a mesh gradient.",
+      "url": "https://uiarc.dev/components/blocks/hero-section",
+      "install": "npx shadcn@latest add @uiarc/hero-section",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:faq-section",
+      "lib": "arc",
+      "name": "faq-section",
+      "title": "FAQ section",
+      "kind": "block",
+      "libCategory": null,
+      "description": "FAQs as an accordion, a topic rail, or a searchable list that highlights matches.",
+      "url": "https://uiarc.dev/components/blocks/faq-section",
+      "install": "npx shadcn@latest add @uiarc/faq-section",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:contact-section",
+      "lib": "arc",
+      "name": "contact-section",
+      "title": "Contact section",
+      "kind": "block",
+      "libCategory": null,
+      "description": "A validated contact form that morphs into a confirmation, support channels, and office cards with local times.",
+      "url": "https://uiarc.dev/components/blocks/contact-section",
+      "install": "npx shadcn@latest add @uiarc/contact-section",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:blog-grid",
+      "lib": "arc",
+      "name": "blog-grid",
+      "title": "Blog grid",
+      "kind": "block",
+      "libCategory": null,
+      "description": "A blog index with a featured post, category filter, post cards, pagination and an in-place reader.",
+      "url": "https://uiarc.dev/components/blocks/blog-grid",
+      "install": "npx shadcn@latest add @uiarc/blog-grid",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:comparison-table",
+      "lib": "arc",
+      "name": "comparison-table",
+      "title": "Comparison table",
+      "kind": "block",
+      "libCategory": null,
+      "description": "An us versus them table with a sticky header, a highlighted column, and a stacked phone view.",
+      "url": "https://uiarc.dev/components/blocks/comparison-table",
+      "install": "npx shadcn@latest add @uiarc/comparison-table",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:stats-band",
+      "lib": "arc",
+      "name": "stats-band",
+      "title": "Stats band",
+      "kind": "block",
+      "libCategory": null,
+      "description": "Headline numbers that count up in view, each with a tiny visual that proves it and a context line on hover, plain or in a hairline grid.",
+      "url": "https://uiarc.dev/components/blocks/stats-band",
+      "install": "npx shadcn@latest add @uiarc/stats-band",
+      "deps": [
+        "motion"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:cta-section",
+      "lib": "arc",
+      "name": "cta-section",
+      "title": "CTA section",
+      "kind": "block",
+      "libCategory": null,
+      "description": "A call to action as a centered closing section, a split beside a setup card that completes itself, or a dismissible banner.",
+      "url": "https://uiarc.dev/components/blocks/cta-section",
+      "install": "npx shadcn@latest add @uiarc/cta-section",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "arc:newsletter-signup",
+      "lib": "arc",
+      "name": "newsletter-signup",
+      "title": "Newsletter signup",
+      "kind": "block",
+      "libCategory": null,
+      "description": "An email signup framed by a stack of past issues; subscribing drops the next issue, addressed to you, onto the front.",
+      "url": "https://uiarc.dev/components/blocks/newsletter-signup",
+      "install": "npx shadcn@latest add @uiarc/newsletter-signup",
+      "deps": [
+        "motion",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "kuratlielia/uiarc",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:3d-book",
+      "lib": "uselayouts",
+      "name": "3d-book",
+      "title": "3D Book",
+      "kind": "component",
+      "libCategory": null,
+      "description": "An interactive 3D book component with page flip animations.",
+      "url": "https://uselayouts.com/docs/components/3d-book",
+      "install": "npx shadcn@latest add @uselayouts/3d-book",
+      "deps": [
+        "motion",
+        "clsx",
+        "tailwind-merge"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:accessible-action",
+      "lib": "uselayouts",
+      "name": "accessible-action",
+      "title": "Accessible Action",
+      "kind": "component",
+      "libCategory": null,
+      "description": "Interactive draggable card stack with 3D tilt, swipe-to-back gestures, click interactions, random rotation, and smooth spring animations.",
+      "url": "https://uselayouts.com/docs/components/accessible-action",
+      "install": "npx shadcn@latest add @uselayouts/accessible-action",
+      "deps": [
+        "motion",
+        "clsx",
+        "tailwind-merge"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:accordionos",
+      "lib": "uselayouts",
+      "name": "accordionos",
+      "title": "AccordionOS",
+      "kind": "component",
+      "libCategory": null,
+      "description": "Interactive accordion showcase with animated content, image transitions, hover effects, keyboard navigation, autoplay, and responsive design.",
+      "url": "https://uselayouts.com/docs/components/accordionos",
+      "install": "npx shadcn@latest add @uselayouts/accordionos",
+      "deps": [
+        "motion",
+        "clsx",
+        "tailwind-merge"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:analog-stick",
+      "lib": "uselayouts",
+      "name": "analog-stick",
+      "title": "Analog Stick",
+      "kind": "component",
+      "libCategory": null,
+      "description": "A metallic stick that tilts into the press. Hover a quadrant and the cap leans, the shadow shifts, and the matching arrow goes amber.",
+      "url": "https://uselayouts.com/docs/components/analog-stick",
+      "install": "npx shadcn@latest add @uselayouts/analog-stick",
+      "deps": [
+        "clsx",
+        "tailwind-merge"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:animated-collection",
+      "lib": "uselayouts",
+      "name": "animated-collection",
+      "title": "Animated Collection",
+      "kind": "component",
+      "libCategory": null,
+      "description": "A collection of items with smooth layout transitions and animations.",
+      "url": "https://uselayouts.com/docs/components/animated-collection",
+      "install": "npx shadcn@latest add @uselayouts/animated-collection",
+      "deps": [
+        "motion",
+        "@hugeicons/core-free-icons",
+        "@hugeicons/react",
+        "clsx",
+        "tailwind-merge"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:bento-card",
+      "lib": "uselayouts",
+      "name": "bento-card",
+      "title": "Bento Card",
+      "kind": "component",
+      "libCategory": null,
+      "description": "An interactive bento card with animated tabs and workspace preview.",
+      "url": "https://uselayouts.com/docs/components/bento-card",
+      "install": "npx shadcn@latest add @uselayouts/bento-card",
+      "deps": [
+        "motion",
+        "@hugeicons/core-free-icons",
+        "@hugeicons/react",
+        "clsx",
+        "tailwind-merge"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:bottom-menu",
+      "lib": "uselayouts",
+      "name": "bottom-menu",
+      "title": "Bottom Menu",
+      "kind": "component",
+      "libCategory": null,
+      "description": "A floating bottom navigation menu with smooth interactions.",
+      "url": "https://uselayouts.com/docs/components/bottom-menu",
+      "install": "npx shadcn@latest add @uselayouts/bottom-menu",
+      "deps": [
+        "motion",
+        "react-use-measure",
+        "@hugeicons/core-free-icons",
+        "@hugeicons/react",
+        "clsx",
+        "tailwind-merge"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:bucket",
+      "lib": "uselayouts",
+      "name": "bucket",
+      "title": "Bucket",
+      "kind": "component",
+      "libCategory": null,
+      "description": "An interactive card component that simulates a bucket where chips are tossed and replaced with smooth physics-inspired animations.",
+      "url": "https://uselayouts.com/docs/components/bucket",
+      "install": "npx shadcn@latest add @uselayouts/bucket",
+      "deps": [
+        "motion",
+        "@hugeicons/core-free-icons",
+        "@hugeicons/react",
+        "clsx",
+        "tailwind-merge"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:card-folder",
+      "lib": "uselayouts",
+      "name": "card-folder",
+      "title": "Card Folder",
+      "kind": "component",
+      "libCategory": null,
+      "description": "This component creates an animated folder-style card with a background image, floating 3D object, hover effects, and customizable colors and text. You can easily change the images, colors, content, and animation settings from the card props.",
+      "url": "https://uselayouts.com/docs/components/card-folder",
+      "install": "npx shadcn@latest add @uselayouts/card-folder",
+      "deps": [
+        "motion",
+        "clsx",
+        "tailwind-merge"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:client-card",
+      "lib": "uselayouts",
+      "name": "client-card",
+      "title": "Client Card",
+      "kind": "component",
+      "libCategory": null,
+      "description": "A client CRM card with payment and deadline rings, plus a morphing avatar stack.",
+      "url": "https://uselayouts.com/docs/components/client-card",
+      "install": "npx shadcn@latest add @uselayouts/client-card",
+      "deps": [
+        "motion",
+        "lucide-react",
+        "clsx",
+        "tailwind-merge"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:confidential-folder",
+      "lib": "uselayouts",
+      "name": "confidential-folder",
+      "title": "Confidential Folder",
+      "kind": "component",
+      "libCategory": null,
+      "description": "A charcoal sleeve that pulls a letter out, flips it, and lands it in front of you.",
+      "url": "https://uselayouts.com/docs/components/confidential-folder",
+      "install": "npx shadcn@latest add @uselayouts/confidential-folder",
+      "deps": [
+        "clsx",
+        "tailwind-merge"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:corner-video",
+      "lib": "uselayouts",
+      "name": "corner-video",
+      "title": "Corner Video",
+      "kind": "component",
+      "libCategory": null,
+      "description": "A compact corner video player with smooth open/close morphing, autoplay, mute, enlarge, hover controls, and video scrubbing.",
+      "url": "https://uselayouts.com/docs/components/corner-video",
+      "install": "npx shadcn@latest add @uselayouts/corner-video",
+      "deps": [
+        "motion",
+        "clsx",
+        "tailwind-merge"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:coverflow-drag",
+      "lib": "uselayouts",
+      "name": "coverflow-drag",
+      "title": "Coverflow Drag",
+      "kind": "component",
+      "libCategory": null,
+      "description": "A drag coverflow of portraits that scale, dim, and snap as you swipe.",
+      "url": "https://uselayouts.com/docs/components/coverflow-drag",
+      "install": "npx shadcn@latest add @uselayouts/coverflow-drag",
+      "deps": [
+        "motion"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:create-menu",
+      "lib": "uselayouts",
+      "name": "create-menu",
+      "title": "Create Menu",
+      "kind": "component",
+      "libCategory": null,
+      "description": "A Start Creating pill that springs open into a list of create actions.",
+      "url": "https://uselayouts.com/docs/components/create-menu",
+      "install": "npx shadcn@latest add @uselayouts/create-menu",
+      "deps": [
+        "motion",
+        "@hugeicons/react",
+        "@hugeicons/core-free-icons"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:curve-drawer",
+      "lib": "uselayouts",
+      "name": "curve-drawer",
+      "title": "Curve Drawer",
+      "kind": "component",
+      "libCategory": null,
+      "description": "Side drawers whose inner edge starts as a bulge and morphs into a straight line as the panel settles.",
+      "url": "https://uselayouts.com/docs/components/curve-drawer",
+      "install": "npx shadcn@latest add @uselayouts/curve-drawer",
+      "deps": [
+        "motion",
+        "vaul",
+        "lucide-react",
+        "clsx",
+        "tailwind-merge"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:day-picker",
+      "lib": "uselayouts",
+      "name": "day-picker",
+      "title": "Day Picker",
+      "kind": "component",
+      "libCategory": null,
+      "description": "A custom day picker component with smooth animations.",
+      "url": "https://uselayouts.com/docs/components/day-picker",
+      "install": "npx shadcn@latest add @uselayouts/day-picker",
+      "deps": [
+        "motion",
+        "@hugeicons/core-free-icons",
+        "@hugeicons/react",
+        "clsx",
+        "tailwind-merge"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:delete-button",
+      "lib": "uselayouts",
+      "name": "delete-button",
+      "title": "Delete Button",
+      "kind": "component",
+      "libCategory": null,
+      "description": "A confirmation button with smooth icon transitions.",
+      "url": "https://uselayouts.com/docs/components/delete-button",
+      "install": "npx shadcn@latest add @uselayouts/delete-button",
+      "deps": [
+        "motion",
+        "dialkit",
+        "@hugeicons/core-free-icons",
+        "@hugeicons/react",
+        "clsx",
+        "tailwind-merge"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:discover-button",
+      "lib": "uselayouts",
+      "name": "discover-button",
+      "title": "Discover Button",
+      "kind": "component",
+      "libCategory": null,
+      "description": "An interactive button with expanding discovery state.",
+      "url": "https://uselayouts.com/docs/components/discover-button",
+      "install": "npx shadcn@latest add @uselayouts/discover-button",
+      "deps": [
+        "motion",
+        "@hugeicons/core-free-icons",
+        "@hugeicons/react",
+        "clsx",
+        "tailwind-merge"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:discrete-tabs",
+      "lib": "uselayouts",
+      "name": "discrete-tabs",
+      "title": "Discrete Tabs",
+      "kind": "component",
+      "libCategory": null,
+      "description": "A tab component with discrete sliding animations.",
+      "url": "https://uselayouts.com/docs/components/discrete-tabs",
+      "install": "npx shadcn@latest add @uselayouts/discrete-tabs",
+      "deps": [
+        "motion",
+        "clsx",
+        "tailwind-merge"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:drawer-buttons",
+      "lib": "uselayouts",
+      "name": "drawer-buttons",
+      "title": "Drawer Buttons",
+      "kind": "component",
+      "libCategory": null,
+      "description": "Two buttons that open side drawers with a 3D fold. Payment comes from the right, cart from the left, and the fields stagger in.",
+      "url": "https://uselayouts.com/docs/components/drawer-buttons",
+      "install": "npx shadcn@latest add @uselayouts/drawer-buttons",
+      "deps": [
+        "motion",
+        "vaul",
+        "lucide-react",
+        "clsx",
+        "tailwind-merge"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:dynamic-grid-gallery",
+      "lib": "uselayouts",
+      "name": "dynamic-grid-gallery",
+      "title": "Dynamic Grid Gallery",
+      "kind": "component",
+      "libCategory": null,
+      "description": "A 3×2 photo grid that grows the hovered row and column so one still takes the stage.",
+      "url": "https://uselayouts.com/docs/components/dynamic-grid-gallery",
+      "install": "npx shadcn@latest add @uselayouts/dynamic-grid-gallery",
+      "deps": [],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:dynamic-toolbar",
+      "lib": "uselayouts",
+      "name": "dynamic-toolbar",
+      "title": "Dynamic Toolbar",
+      "kind": "component",
+      "libCategory": null,
+      "description": "A toolbar that adapts its size and layout based on content.",
+      "url": "https://uselayouts.com/docs/components/dynamic-toolbar",
+      "install": "npx shadcn@latest add @uselayouts/dynamic-toolbar",
+      "deps": [
+        "motion",
+        "@hugeicons/core-free-icons",
+        "@hugeicons/react",
+        "clsx",
+        "tailwind-merge"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:editorial-deck",
+      "lib": "uselayouts",
+      "name": "editorial-deck",
+      "title": "Editorial Deck",
+      "kind": "component",
+      "libCategory": null,
+      "description": "A stacked editorial story deck. Drag the front card and it springs back into the pile.",
+      "url": "https://uselayouts.com/docs/components/editorial-deck",
+      "install": "npx shadcn@latest add @uselayouts/editorial-deck",
+      "deps": [
+        "motion"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:empty-testimonial",
+      "lib": "uselayouts",
+      "name": "empty-testimonial",
+      "title": "Empty Testimonial",
+      "kind": "component",
+      "libCategory": null,
+      "description": "An interactive empty state for testimonials with a playful folder animation.",
+      "url": "https://uselayouts.com/docs/components/empty-testimonial",
+      "install": "npx shadcn@latest add @uselayouts/empty-testimonial",
+      "deps": [
+        "motion",
+        "@hugeicons/core-free-icons",
+        "@hugeicons/react",
+        "clsx",
+        "tailwind-merge"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:expandable-gallery",
+      "lib": "uselayouts",
+      "name": "expandable-gallery",
+      "title": "Expandable Gallery",
+      "kind": "component",
+      "libCategory": null,
+      "description": "A photo gallery with smooth item expansion.",
+      "url": "https://uselayouts.com/docs/components/expandable-gallery",
+      "install": "npx shadcn@latest add @uselayouts/expandable-gallery",
+      "deps": [
+        "motion",
+        "@hugeicons/core-free-icons",
+        "@hugeicons/react",
+        "clsx",
+        "tailwind-merge"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:feature-carousel",
+      "lib": "uselayouts",
+      "name": "feature-carousel",
+      "title": "Feature Carousel",
+      "kind": "component",
+      "libCategory": null,
+      "description": "A smooth carousel for showcasing product features.",
+      "url": "https://uselayouts.com/docs/components/feature-carousel",
+      "install": "npx shadcn@latest add @uselayouts/feature-carousel",
+      "deps": [
+        "motion",
+        "@hugeicons/core-free-icons",
+        "@hugeicons/react",
+        "clsx",
+        "tailwind-merge"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:filter-interaction",
+      "lib": "uselayouts",
+      "name": "filter-interaction",
+      "title": "Filter Interaction",
+      "kind": "component",
+      "libCategory": null,
+      "description": "Interactive list items with hover and focus effects.",
+      "url": "https://uselayouts.com/docs/components/filter-interaction",
+      "install": "npx shadcn@latest add @uselayouts/filter-interaction",
+      "deps": [
+        "motion",
+        "@hugeicons/core-free-icons",
+        "@hugeicons/react",
+        "clsx",
+        "tailwind-merge"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:fluid-expanding-grid",
+      "lib": "uselayouts",
+      "name": "fluid-expanding-grid",
+      "title": "Fluid Expanding Grid",
+      "kind": "component",
+      "libCategory": null,
+      "description": "A responsive gallery grid that fluidly shifts and expands items using motion layout.",
+      "url": "https://uselayouts.com/docs/components/fluid-expanding-grid",
+      "install": "npx shadcn@latest add @uselayouts/fluid-expanding-grid",
+      "deps": [
+        "motion",
+        "clsx",
+        "tailwind-merge"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:focus-testimonials",
+      "lib": "uselayouts",
+      "name": "focus-testimonials",
+      "title": "Focus Testimonials",
+      "kind": "component",
+      "libCategory": null,
+      "description": "Interactive testimonial section with hover-based focus effects, animated author tooltips, and expandable testimonials.",
+      "url": "https://uselayouts.com/docs/components/focus-testimonials",
+      "install": "npx shadcn@latest add @uselayouts/focus-testimonials",
+      "deps": [
+        "motion",
+        "clsx",
+        "tailwind-merge"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:folder-interaction",
+      "lib": "uselayouts",
+      "name": "folder-interaction",
+      "title": "Folder Interaction",
+      "kind": "component",
+      "libCategory": null,
+      "description": "A folder management system with drag-and-drop-like feel.",
+      "url": "https://uselayouts.com/docs/components/folder-interaction",
+      "install": "npx shadcn@latest add @uselayouts/folder-interaction",
+      "deps": [
+        "motion",
+        "@hugeicons/core-free-icons",
+        "@hugeicons/react",
+        "clsx",
+        "tailwind-merge"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:get-in-touch",
+      "lib": "uselayouts",
+      "name": "get-in-touch",
+      "title": "Get In Touch",
+      "kind": "component",
+      "libCategory": null,
+      "description": "A glossy contact pill. Hover and the label lifts away so a portrait and YOU merge, then Let’s Talk! writes in.",
+      "url": "https://uselayouts.com/docs/components/get-in-touch",
+      "install": "npx shadcn@latest add @uselayouts/get-in-touch",
+      "deps": [
+        "motion",
+        "clsx",
+        "tailwind-merge"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:holographic-referral-card",
+      "lib": "uselayouts",
+      "name": "holographic-referral-card",
+      "title": "Holographic Referral Card",
+      "kind": "component",
+      "libCategory": null,
+      "description": "A dark invite card that tilts in 3D with the pointer. A holographic glow follows. Touch stays still. Tab for a quiet glow.",
+      "url": "https://uselayouts.com/docs/components/holographic-referral-card",
+      "install": "npx shadcn@latest add @uselayouts/holographic-referral-card",
+      "deps": [
+        "motion",
+        "clsx",
+        "tailwind-merge"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:gooey-navbar",
+      "lib": "uselayouts",
+      "name": "gooey-navbar",
+      "title": "Gooey Navbar",
+      "kind": "component",
+      "libCategory": null,
+      "description": "A pill nav that melts into its neighbor when you hover — liquid bridges, active dot.",
+      "url": "https://uselayouts.com/docs/components/gooey-navbar",
+      "install": "npx shadcn@latest add @uselayouts/gooey-navbar",
+      "deps": [],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:infinite-grid",
+      "lib": "uselayouts",
+      "name": "infinite-grid",
+      "title": "Infinite Canvas",
+      "kind": "component",
+      "libCategory": null,
+      "description": "A free-panning product canvas that tiles forever — drag, scroll, and skim an endless grid of images and captions.",
+      "url": "https://uselayouts.com/docs/components/infinite-grid",
+      "install": "npx shadcn@latest add @uselayouts/infinite-grid",
+      "deps": [
+        "motion",
+        "clsx",
+        "tailwind-merge"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:inline-edit",
+      "lib": "uselayouts",
+      "name": "inline-edit",
+      "title": "Inline Edit",
+      "kind": "component",
+      "libCategory": null,
+      "description": "An input that switches between read and edit modes.",
+      "url": "https://uselayouts.com/docs/components/inline-edit",
+      "install": "npx shadcn@latest add @uselayouts/inline-edit",
+      "deps": [
+        "motion",
+        "@hugeicons/core-free-icons",
+        "@hugeicons/react",
+        "clsx",
+        "tailwind-merge"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:liquid-index",
+      "lib": "uselayouts",
+      "name": "liquid-index",
+      "title": "Liquid Index",
+      "kind": "component",
+      "libCategory": null,
+      "description": "A feature list whose hover badge is a WebGL liquid gradient that tracks the row.",
+      "url": "https://uselayouts.com/docs/components/liquid-index",
+      "install": "npx shadcn@latest add @uselayouts/liquid-index",
+      "deps": [
+        "motion"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:magnified-bento",
+      "lib": "uselayouts",
+      "name": "magnified-bento",
+      "title": "Magnified Bento",
+      "kind": "component",
+      "libCategory": null,
+      "description": "A bento card component with a draggable magnifying lens effect over scrolling chips.",
+      "url": "https://uselayouts.com/docs/components/magnified-bento",
+      "install": "npx shadcn@latest add @uselayouts/magnified-bento",
+      "deps": [
+        "motion",
+        "@hugeicons/core-free-icons",
+        "@hugeicons/react",
+        "clsx",
+        "tailwind-merge"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:morphing-input",
+      "lib": "uselayouts",
+      "name": "morphing-input",
+      "title": "Morphing Input",
+      "kind": "component",
+      "libCategory": null,
+      "description": "An input field that morphs between different states.",
+      "url": "https://uselayouts.com/docs/components/morphing-input",
+      "install": "npx shadcn@latest add @uselayouts/morphing-input",
+      "deps": [
+        "motion",
+        "@hugeicons/core-free-icons",
+        "@hugeicons/react",
+        "clsx",
+        "tailwind-merge"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:multi-step-form",
+      "lib": "uselayouts",
+      "name": "multi-step-form",
+      "title": "Multi Step Form",
+      "kind": "component",
+      "libCategory": null,
+      "description": "A dynamic, animated multi-step form with validation.",
+      "url": "https://uselayouts.com/docs/components/multi-step-form",
+      "install": "npx shadcn@latest add @uselayouts/multi-step-form",
+      "deps": [
+        "motion",
+        "date-fns",
+        "react-hook-form",
+        "@hookform/resolvers",
+        "zod",
+        "sonner",
+        "lucide-react",
+        "react-use-measure",
+        "clsx",
+        "tailwind-merge"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:overlapping-slider",
+      "lib": "uselayouts",
+      "name": "overlapping-slider",
+      "title": "Overlapping Slider",
+      "kind": "component",
+      "libCategory": null,
+      "description": "A full-width landing row of portrait cards. They sit flat until you move — then the card on the left scales back.",
+      "url": "https://uselayouts.com/docs/components/overlapping-slider",
+      "install": "npx shadcn@latest add @uselayouts/overlapping-slider",
+      "deps": [
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:perspective-text-scroll",
+      "lib": "uselayouts",
+      "name": "perspective-text-scroll",
+      "title": "Perspective Text Scroll",
+      "kind": "component",
+      "libCategory": null,
+      "description": "A polished example interaction built with React and Motion.",
+      "url": "https://uselayouts.com/docs/components/perspective-text-scroll",
+      "install": "npx shadcn@latest add @uselayouts/perspective-text-scroll",
+      "deps": [
+        "clsx",
+        "motion",
+        "react",
+        "tailwind-merge"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:photo-albums",
+      "lib": "uselayouts",
+      "name": "photo-albums",
+      "title": "Photo Albums",
+      "kind": "component",
+      "libCategory": null,
+      "description": "Tilted album stacks that expand into a shared-element photo grid.",
+      "url": "https://uselayouts.com/docs/components/photo-albums",
+      "install": "npx shadcn@latest add @uselayouts/photo-albums",
+      "deps": [
+        "motion",
+        "lucide-react",
+        "clsx",
+        "tailwind-merge"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:paper-shred-button",
+      "lib": "uselayouts",
+      "name": "paper-shred-button",
+      "title": "Paper Shred Button",
+      "kind": "component",
+      "libCategory": null,
+      "description": "Hover Delete and a page appears above it. Click and the page clips away while paper strips draw in below. After a few seconds it resets so you can shred again.",
+      "url": "https://uselayouts.com/docs/components/paper-shred-button",
+      "install": "npx shadcn@latest add @uselayouts/paper-shred-button",
+      "deps": [
+        "motion",
+        "clsx",
+        "tailwind-merge"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:polaroid-drag",
+      "lib": "uselayouts",
+      "name": "polaroid-drag",
+      "title": "Polaroid Drag",
+      "kind": "component",
+      "libCategory": null,
+      "description": "Draggable Polaroid photo gallery with realistic tilt, stacking, smooth animations, and customizable captions, sizes, and decorations.",
+      "url": "https://uselayouts.com/docs/components/polaroid-drag",
+      "install": "npx shadcn@latest add @uselayouts/polaroid-drag",
+      "deps": [
+        "motion",
+        "clsx",
+        "tailwind-merge"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:polaroid-stack",
+      "lib": "uselayouts",
+      "name": "polaroid-stack",
+      "title": "Polaroid Stack",
+      "kind": "component",
+      "libCategory": null,
+      "description": "Seven Polaroids sit in a pile. Hover and they fan into an arc from one corner.",
+      "url": "https://uselayouts.com/docs/components/polaroid-stack",
+      "install": "npx shadcn@latest add @uselayouts/polaroid-stack",
+      "deps": [
+        "clsx",
+        "tailwind-merge"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:pop-tilt-cards",
+      "lib": "uselayouts",
+      "name": "pop-tilt-cards",
+      "title": "Pop Tilt Cards",
+      "kind": "component",
+      "libCategory": null,
+      "description": "Interactive tilt card deck with smooth hover animations, 3D popping effects, images, links, and customizable card styling.",
+      "url": "https://uselayouts.com/docs/components/pop-tilt-cards",
+      "install": "npx shadcn@latest add @uselayouts/pop-tilt-cards",
+      "deps": [
+        "clsx",
+        "motion",
+        "react",
+        "tailwind-merge"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:pricing-card",
+      "lib": "uselayouts",
+      "name": "pricing-card",
+      "title": "Pricing Card",
+      "kind": "component",
+      "libCategory": null,
+      "description": "A focused pricing card layout with clear hierarchy.",
+      "url": "https://uselayouts.com/docs/components/pricing-card",
+      "install": "npx shadcn@latest add @uselayouts/pricing-card",
+      "deps": [
+        "motion",
+        "@hugeicons/core-free-icons",
+        "@hugeicons/react",
+        "lucide-react",
+        "@number-flow/react",
+        "clsx",
+        "tailwind-merge"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:prompt-box",
+      "lib": "uselayouts",
+      "name": "prompt-box",
+      "title": "Prompt Box",
+      "kind": "component",
+      "libCategory": null,
+      "description": "A collapsed chat composer that expands into a textarea with a model menu and send control.",
+      "url": "https://uselayouts.com/docs/components/prompt-box",
+      "install": "npx shadcn@latest add @uselayouts/prompt-box",
+      "deps": [
+        "motion",
+        "@base-ui/react",
+        "lucide-react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": true
+    },
+    {
+      "id": "uselayouts:rolling-card-stack",
+      "lib": "uselayouts",
+      "name": "rolling-card-stack",
+      "title": "Rolling Card Stack",
+      "kind": "component",
+      "libCategory": null,
+      "description": "It’s a responsive, animated rolling card stack component built with React, TypeScript, Tailwind CSS, and Framer Motion. It supports desktop/mobile layouts, swipe and keyboard navigation, autoplay, pagination, and customizable card content",
+      "url": "https://uselayouts.com/docs/components/rolling-card-stack",
+      "install": "npx shadcn@latest add @uselayouts/rolling-card-stack",
+      "deps": [
+        "motion",
+        "clsx",
+        "tailwind-merge"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:save-button",
+      "lib": "uselayouts",
+      "name": "save-button",
+      "title": "Save Button",
+      "kind": "component",
+      "libCategory": null,
+      "description": "A button with animated states for idle, loading, and success.",
+      "url": "https://uselayouts.com/docs/components/save-button",
+      "install": "npx shadcn@latest add @uselayouts/save-button",
+      "deps": [
+        "motion",
+        "@hugeicons/core-free-icons",
+        "@hugeicons/react",
+        "clsx",
+        "tailwind-merge"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:scan-document",
+      "lib": "uselayouts",
+      "name": "scan-document",
+      "title": "Scan Document",
+      "kind": "component",
+      "libCategory": null,
+      "description": "Click Scan and a page unfolds, flips, and a glowing bar reads it. Done holds, then it resets.",
+      "url": "https://uselayouts.com/docs/components/scan-document",
+      "install": "npx shadcn@latest add @uselayouts/scan-document",
+      "deps": [
+        "motion"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:scroll-split-cards",
+      "lib": "uselayouts",
+      "name": "scroll-split-cards",
+      "title": "Scroll Split Cards",
+      "kind": "component",
+      "libCategory": null,
+      "description": "One photograph that splits into three panels as you scroll, then flips to copy.",
+      "url": "https://uselayouts.com/docs/components/scroll-split-cards",
+      "install": "npx shadcn@latest add @uselayouts/scroll-split-cards",
+      "deps": [
+        "motion"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:scroll-stack-deck",
+      "lib": "uselayouts",
+      "name": "scroll-stack-deck",
+      "title": "Scroll Stack Deck",
+      "kind": "component",
+      "libCategory": null,
+      "description": "Scroll-linked project cards that pin in the viewport and stack, scale, and settle as you move down the page.",
+      "url": "https://uselayouts.com/docs/components/scroll-stack-deck",
+      "install": "npx shadcn@latest add @uselayouts/scroll-stack-deck",
+      "deps": [
+        "lenis",
+        "motion",
+        "react"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:set-timer",
+      "lib": "uselayouts",
+      "name": "set-timer",
+      "title": "Set Timer",
+      "kind": "component",
+      "libCategory": null,
+      "description": "A dark timer pill that morphs into a minute wheel picker, then into a running timer with pause, cancel, and a rounded-rectangle progress border.",
+      "url": "https://uselayouts.com/docs/components/set-timer",
+      "install": "npx shadcn@latest add @uselayouts/set-timer",
+      "deps": [
+        "motion",
+        "@ncdai/react-wheel-picker",
+        "clsx",
+        "tailwind-merge"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:shake-testimonial-card",
+      "lib": "uselayouts",
+      "name": "shake-testimonial-card",
+      "title": "Shake Testimonial Card",
+      "kind": "component",
+      "libCategory": null,
+      "description": "An eye-catching testimonial card with playful animations.",
+      "url": "https://uselayouts.com/docs/components/shake-testimonial-card",
+      "install": "npx shadcn@latest add @uselayouts/shake-testimonial-card",
+      "deps": [
+        "motion",
+        "@hugeicons/core-free-icons",
+        "@hugeicons/react",
+        "clsx",
+        "tailwind-merge"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:slide-subscribe",
+      "lib": "uselayouts",
+      "name": "slide-subscribe",
+      "title": "Slide Subscribe",
+      "kind": "component",
+      "libCategory": null,
+      "description": "Pick a billing period, then slide to start a trial.",
+      "url": "https://uselayouts.com/docs/components/slide-subscribe",
+      "install": "npx shadcn@latest add @uselayouts/slide-subscribe",
+      "deps": [
+        "motion",
+        "@hugeicons/react",
+        "@hugeicons/core-free-icons",
+        "clsx",
+        "tailwind-merge"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:smooth-dropdown",
+      "lib": "uselayouts",
+      "name": "smooth-dropdown",
+      "title": "Smooth Dropdown",
+      "kind": "component",
+      "libCategory": null,
+      "description": "A dropdown menu with premium layout transitions.",
+      "url": "https://uselayouts.com/docs/components/smooth-dropdown",
+      "install": "npx shadcn@latest add @uselayouts/smooth-dropdown",
+      "deps": [
+        "motion",
+        "@hugeicons/core-free-icons",
+        "@hugeicons/react",
+        "clsx",
+        "tailwind-merge"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:stack-scroll-reveal",
+      "lib": "uselayouts",
+      "name": "stack-scroll-reveal",
+      "title": "Stack Scroll Reveal",
+      "kind": "component",
+      "libCategory": null,
+      "description": "Scroll-linked case-study cards that pin in the viewport and peel, scale, and fade as you move down the page.",
+      "url": "https://uselayouts.com/docs/components/stack-scroll-reveal",
+      "install": "npx shadcn@latest add @uselayouts/stack-scroll-reveal",
+      "deps": [
+        "clsx",
+        "lenis",
+        "motion",
+        "react",
+        "tailwind-merge"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:stacked-list",
+      "lib": "uselayouts",
+      "name": "stacked-list",
+      "title": "Stacked List",
+      "kind": "component",
+      "libCategory": null,
+      "description": "An expandable list widget with a stacked layout and smooth morphing transitions.",
+      "url": "https://uselayouts.com/docs/components/stacked-list",
+      "install": "npx shadcn@latest add @uselayouts/stacked-list",
+      "deps": [
+        "motion",
+        "@hugeicons/core-free-icons",
+        "@hugeicons/react",
+        "clsx",
+        "tailwind-merge"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:stacked-outline-text",
+      "lib": "uselayouts",
+      "name": "stacked-outline-text",
+      "title": "Stacked Outline Text",
+      "kind": "component",
+      "libCategory": null,
+      "description": "Heavy outlined type you can drag. Speed leaves a stacked white-on-black trail that springs back when you stop.",
+      "url": "https://uselayouts.com/docs/components/stacked-outline-text",
+      "install": "npx shadcn@latest add @uselayouts/stacked-outline-text",
+      "deps": [
+        "motion",
+        "clsx",
+        "tailwind-merge"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:theme-toggle",
+      "lib": "uselayouts",
+      "name": "theme-toggle",
+      "title": "Theme Toggle",
+      "kind": "component",
+      "libCategory": null,
+      "description": "A physical switch with a dotted grip. Click and the knob slides across a recessed track.",
+      "url": "https://uselayouts.com/docs/components/theme-toggle",
+      "install": "npx shadcn@latest add @uselayouts/theme-toggle",
+      "deps": [],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:tactile-button",
+      "lib": "uselayouts",
+      "name": "tactile-button",
+      "title": "Tactile Button",
+      "kind": "component",
+      "libCategory": null,
+      "description": "A liquid-glass rocker that tilts into its well when you press it.",
+      "url": "https://uselayouts.com/docs/components/tactile-button",
+      "install": "npx shadcn@latest add @uselayouts/tactile-button",
+      "deps": [
+        "motion"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:vertical-tabs",
+      "lib": "uselayouts",
+      "name": "vertical-tabs",
+      "title": "Vertical Tabs",
+      "kind": "component",
+      "libCategory": null,
+      "description": "A vertical tab interaction with smooth content switching.",
+      "url": "https://uselayouts.com/docs/components/vertical-tabs",
+      "install": "npx shadcn@latest add @uselayouts/vertical-tabs",
+      "deps": [
+        "motion",
+        "@hugeicons/core-free-icons",
+        "@hugeicons/react",
+        "clsx",
+        "tailwind-merge"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "uselayouts:wheel-carousel",
+      "lib": "uselayouts",
+      "name": "wheel-carousel",
+      "title": "Wheel Carousel",
+      "kind": "component",
+      "libCategory": null,
+      "description": "This component creates a smooth wheel-style carousel with photos and selectable items. It supports drag, scroll, keyboard controls, snapping, momentum, themes, image crossfades, and customizable layout and colors.",
+      "url": "https://uselayouts.com/docs/components/wheel-carousel",
+      "install": "npx shadcn@latest add @uselayouts/wheel-carousel",
+      "deps": [
+        "motion",
+        "lucide-react",
+        "clsx",
+        "tailwind-merge"
+      ],
+      "spdxLicense": "MIT",
+      "sourceRepo": "iurvish/uselayouts",
+      "isPick": false
+    },
+    {
+      "id": "toolcraft:slider",
+      "lib": "toolcraft",
+      "name": "slider",
+      "title": "Slider",
+      "kind": "component",
+      "libCategory": null,
+      "description": null,
+      "url": "https://toolcraft.sh/components#slider",
+      "install": "copy from github.com/pixel-point/toolcraft (starter/)",
+      "deps": [],
+      "spdxLicense": "MIT",
+      "sourceRepo": "pixel-point/toolcraft",
+      "isPick": false
+    },
+    {
+      "id": "toolcraft:range",
+      "lib": "toolcraft",
+      "name": "range",
+      "title": "Range",
+      "kind": "component",
+      "libCategory": null,
+      "description": null,
+      "url": "https://toolcraft.sh/components#range",
+      "install": "copy from github.com/pixel-point/toolcraft (starter/)",
+      "deps": [],
+      "spdxLicense": "MIT",
+      "sourceRepo": "pixel-point/toolcraft",
+      "isPick": false
+    },
+    {
+      "id": "toolcraft:text",
+      "lib": "toolcraft",
+      "name": "text",
+      "title": "Text",
+      "kind": "component",
+      "libCategory": null,
+      "description": null,
+      "url": "https://toolcraft.sh/components#text",
+      "install": "copy from github.com/pixel-point/toolcraft (starter/)",
+      "deps": [],
+      "spdxLicense": "MIT",
+      "sourceRepo": "pixel-point/toolcraft",
+      "isPick": false
+    },
+    {
+      "id": "toolcraft:textarea",
+      "lib": "toolcraft",
+      "name": "textarea",
+      "title": "Textarea",
+      "kind": "component",
+      "libCategory": null,
+      "description": null,
+      "url": "https://toolcraft.sh/components#textarea",
+      "install": "copy from github.com/pixel-point/toolcraft (starter/)",
+      "deps": [],
+      "spdxLicense": "MIT",
+      "sourceRepo": "pixel-point/toolcraft",
+      "isPick": false
+    },
+    {
+      "id": "toolcraft:select",
+      "lib": "toolcraft",
+      "name": "select",
+      "title": "Select",
+      "kind": "component",
+      "libCategory": null,
+      "description": null,
+      "url": "https://toolcraft.sh/components#select",
+      "install": "copy from github.com/pixel-point/toolcraft (starter/)",
+      "deps": [],
+      "spdxLicense": "MIT",
+      "sourceRepo": "pixel-point/toolcraft",
+      "isPick": false
+    },
+    {
+      "id": "toolcraft:segmented",
+      "lib": "toolcraft",
+      "name": "segmented",
+      "title": "Segmented",
+      "kind": "component",
+      "libCategory": null,
+      "description": null,
+      "url": "https://toolcraft.sh/components#segmented",
+      "install": "copy from github.com/pixel-point/toolcraft (starter/)",
+      "deps": [],
+      "spdxLicense": "MIT",
+      "sourceRepo": "pixel-point/toolcraft",
+      "isPick": false
+    },
+    {
+      "id": "toolcraft:switch",
+      "lib": "toolcraft",
+      "name": "switch",
+      "title": "Switch",
+      "kind": "component",
+      "libCategory": null,
+      "description": null,
+      "url": "https://toolcraft.sh/components#switch",
+      "install": "copy from github.com/pixel-point/toolcraft (starter/)",
+      "deps": [],
+      "spdxLicense": "MIT",
+      "sourceRepo": "pixel-point/toolcraft",
+      "isPick": false
+    },
+    {
+      "id": "toolcraft:checkbox",
+      "lib": "toolcraft",
+      "name": "checkbox",
+      "title": "Checkbox",
+      "kind": "component",
+      "libCategory": null,
+      "description": null,
+      "url": "https://toolcraft.sh/components#checkbox",
+      "install": "copy from github.com/pixel-point/toolcraft (starter/)",
+      "deps": [],
+      "spdxLicense": "MIT",
+      "sourceRepo": "pixel-point/toolcraft",
+      "isPick": false
+    },
+    {
+      "id": "toolcraft:color",
+      "lib": "toolcraft",
+      "name": "color",
+      "title": "Color",
+      "kind": "component",
+      "libCategory": null,
+      "description": null,
+      "url": "https://toolcraft.sh/components#color",
+      "install": "copy from github.com/pixel-point/toolcraft (starter/)",
+      "deps": [],
+      "spdxLicense": "MIT",
+      "sourceRepo": "pixel-point/toolcraft",
+      "isPick": false
+    },
+    {
+      "id": "toolcraft:palette",
+      "lib": "toolcraft",
+      "name": "palette",
+      "title": "Palette",
+      "kind": "component",
+      "libCategory": null,
+      "description": null,
+      "url": "https://toolcraft.sh/components#palette",
+      "install": "copy from github.com/pixel-point/toolcraft (starter/)",
+      "deps": [],
+      "spdxLicense": "MIT",
+      "sourceRepo": "pixel-point/toolcraft",
+      "isPick": false
+    },
+    {
+      "id": "toolcraft:gradient",
+      "lib": "toolcraft",
+      "name": "gradient",
+      "title": "Gradient",
+      "kind": "component",
+      "libCategory": null,
+      "description": null,
+      "url": "https://toolcraft.sh/components#gradient",
+      "install": "copy from github.com/pixel-point/toolcraft (starter/)",
+      "deps": [],
+      "spdxLicense": "MIT",
+      "sourceRepo": "pixel-point/toolcraft",
+      "isPick": false
+    },
+    {
+      "id": "toolcraft:curves",
+      "lib": "toolcraft",
+      "name": "curves",
+      "title": "Curves",
+      "kind": "component",
+      "libCategory": null,
+      "description": null,
+      "url": "https://toolcraft.sh/components#curves",
+      "install": "copy from github.com/pixel-point/toolcraft (starter/)",
+      "deps": [],
+      "spdxLicense": "MIT",
+      "sourceRepo": "pixel-point/toolcraft",
+      "isPick": false
+    },
+    {
+      "id": "toolcraft:channel-mixer",
+      "lib": "toolcraft",
+      "name": "channel-mixer",
+      "title": "Channel Mixer",
+      "kind": "component",
+      "libCategory": null,
+      "description": null,
+      "url": "https://toolcraft.sh/components#channel-mixer",
+      "install": "copy from github.com/pixel-point/toolcraft (starter/)",
+      "deps": [],
+      "spdxLicense": "MIT",
+      "sourceRepo": "pixel-point/toolcraft",
+      "isPick": false
+    },
+    {
+      "id": "toolcraft:font-picker",
+      "lib": "toolcraft",
+      "name": "font-picker",
+      "title": "Font Picker",
+      "kind": "component",
+      "libCategory": null,
+      "description": null,
+      "url": "https://toolcraft.sh/components#font-picker",
+      "install": "copy from github.com/pixel-point/toolcraft (starter/)",
+      "deps": [],
+      "spdxLicense": "MIT",
+      "sourceRepo": "pixel-point/toolcraft",
+      "isPick": false
+    },
+    {
+      "id": "toolcraft:vector",
+      "lib": "toolcraft",
+      "name": "vector",
+      "title": "Vector",
+      "kind": "component",
+      "libCategory": null,
+      "description": null,
+      "url": "https://toolcraft.sh/components#vector",
+      "install": "copy from github.com/pixel-point/toolcraft (starter/)",
+      "deps": [],
+      "spdxLicense": "MIT",
+      "sourceRepo": "pixel-point/toolcraft",
+      "isPick": false
+    },
+    {
+      "id": "toolcraft:anchor-grid",
+      "lib": "toolcraft",
+      "name": "anchor-grid",
+      "title": "Anchor Grid",
+      "kind": "component",
+      "libCategory": null,
+      "description": null,
+      "url": "https://toolcraft.sh/components#anchor-grid",
+      "install": "copy from github.com/pixel-point/toolcraft (starter/)",
+      "deps": [],
+      "spdxLicense": "MIT",
+      "sourceRepo": "pixel-point/toolcraft",
+      "isPick": false
+    },
+    {
+      "id": "toolcraft:orientation-gizmo",
+      "lib": "toolcraft",
+      "name": "orientation-gizmo",
+      "title": "Orientation Gizmo",
+      "kind": "component",
+      "libCategory": null,
+      "description": null,
+      "url": "https://toolcraft.sh/components#orientation-gizmo",
+      "install": "copy from github.com/pixel-point/toolcraft (starter/)",
+      "deps": [],
+      "spdxLicense": "MIT",
+      "sourceRepo": "pixel-point/toolcraft",
+      "isPick": false
+    },
+    {
+      "id": "toolcraft:image-picker",
+      "lib": "toolcraft",
+      "name": "image-picker",
+      "title": "Image Picker",
+      "kind": "component",
+      "libCategory": null,
+      "description": null,
+      "url": "https://toolcraft.sh/components#image-picker",
+      "install": "copy from github.com/pixel-point/toolcraft (starter/)",
+      "deps": [],
+      "spdxLicense": "MIT",
+      "sourceRepo": "pixel-point/toolcraft",
+      "isPick": false
+    },
+    {
+      "id": "toolcraft:file",
+      "lib": "toolcraft",
+      "name": "file",
+      "title": "File",
+      "kind": "component",
+      "libCategory": null,
+      "description": null,
+      "url": "https://toolcraft.sh/components#file",
+      "install": "copy from github.com/pixel-point/toolcraft (starter/)",
+      "deps": [],
+      "spdxLicense": "MIT",
+      "sourceRepo": "pixel-point/toolcraft",
+      "isPick": false
+    },
+    {
+      "id": "toolcraft:model-upload",
+      "lib": "toolcraft",
+      "name": "model-upload",
+      "title": "Model Upload",
+      "kind": "component",
+      "libCategory": null,
+      "description": null,
+      "url": "https://toolcraft.sh/components#model-upload",
+      "install": "copy from github.com/pixel-point/toolcraft (starter/)",
+      "deps": [],
+      "spdxLicense": "MIT",
+      "sourceRepo": "pixel-point/toolcraft",
+      "isPick": false
+    },
+    {
+      "id": "toolcraft:actions",
+      "lib": "toolcraft",
+      "name": "actions",
+      "title": "Actions",
+      "kind": "component",
+      "libCategory": null,
+      "description": null,
+      "url": "https://toolcraft.sh/components#actions",
+      "install": "copy from github.com/pixel-point/toolcraft (starter/)",
+      "deps": [],
+      "spdxLicense": "MIT",
+      "sourceRepo": "pixel-point/toolcraft",
+      "isPick": false
+    },
+    {
+      "id": "toolcraft:buttons",
+      "lib": "toolcraft",
+      "name": "buttons",
+      "title": "Buttons",
+      "kind": "component",
+      "libCategory": null,
+      "description": null,
+      "url": "https://toolcraft.sh/components#buttons",
+      "install": "copy from github.com/pixel-point/toolcraft (starter/)",
+      "deps": [],
+      "spdxLicense": "MIT",
+      "sourceRepo": "pixel-point/toolcraft",
+      "isPick": false
+    },
+    {
+      "id": "toolcraft:collection-actions",
+      "lib": "toolcraft",
+      "name": "collection-actions",
+      "title": "Collection Actions",
+      "kind": "component",
+      "libCategory": null,
+      "description": null,
+      "url": "https://toolcraft.sh/components#collection-actions",
+      "install": "copy from github.com/pixel-point/toolcraft (starter/)",
+      "deps": [],
+      "spdxLicense": "MIT",
+      "sourceRepo": "pixel-point/toolcraft",
+      "isPick": false
+    },
+    {
+      "id": "toolcraft:workspace",
+      "lib": "toolcraft",
+      "name": "workspace",
+      "title": "Workspace",
+      "kind": "component",
+      "libCategory": null,
+      "description": null,
+      "url": "https://toolcraft.sh/components#workspace",
+      "install": "copy from github.com/pixel-point/toolcraft (starter/)",
+      "deps": [],
+      "spdxLicense": "MIT",
+      "sourceRepo": "pixel-point/toolcraft",
+      "isPick": false
+    },
+    {
+      "id": "toolcraft:canvas",
+      "lib": "toolcraft",
+      "name": "canvas",
+      "title": "Canvas",
+      "kind": "component",
+      "libCategory": null,
+      "description": null,
+      "url": "https://toolcraft.sh/components#canvas",
+      "install": "copy from github.com/pixel-point/toolcraft (starter/)",
+      "deps": [],
+      "spdxLicense": "MIT",
+      "sourceRepo": "pixel-point/toolcraft",
+      "isPick": false
+    },
+    {
+      "id": "toolcraft:layers",
+      "lib": "toolcraft",
+      "name": "layers",
+      "title": "Layers",
+      "kind": "component",
+      "libCategory": null,
+      "description": null,
+      "url": "https://toolcraft.sh/components#layers",
+      "install": "copy from github.com/pixel-point/toolcraft (starter/)",
+      "deps": [],
+      "spdxLicense": "MIT",
+      "sourceRepo": "pixel-point/toolcraft",
+      "isPick": false
+    },
+    {
+      "id": "toolcraft:timeline",
+      "lib": "toolcraft",
+      "name": "timeline",
+      "title": "Timeline",
+      "kind": "component",
+      "libCategory": null,
+      "description": null,
+      "url": "https://toolcraft.sh/components#timeline",
+      "install": "copy from github.com/pixel-point/toolcraft (starter/)",
+      "deps": [],
+      "spdxLicense": "MIT",
+      "sourceRepo": "pixel-point/toolcraft",
+      "isPick": false
+    },
+    {
+      "id": "toolcraft:toolbar",
+      "lib": "toolcraft",
+      "name": "toolbar",
+      "title": "Toolbar",
+      "kind": "component",
+      "libCategory": null,
+      "description": null,
+      "url": "https://toolcraft.sh/components#toolbar",
+      "install": "copy from github.com/pixel-point/toolcraft (starter/)",
+      "deps": [],
+      "spdxLicense": "MIT",
+      "sourceRepo": "pixel-point/toolcraft",
+      "isPick": false
+    },
+    {
+      "id": "toolcraft:settings-transfer",
+      "lib": "toolcraft",
+      "name": "settings-transfer",
+      "title": "Settings Transfer",
+      "kind": "component",
+      "libCategory": null,
+      "description": null,
+      "url": "https://toolcraft.sh/components#settings-transfer",
+      "install": "copy from github.com/pixel-point/toolcraft (starter/)",
+      "deps": [],
+      "spdxLicense": "MIT",
+      "sourceRepo": "pixel-point/toolcraft",
+      "isPick": true
+    }
+  ],
+  "sisoOwn": [
+    {
+      "id": "siso:agent-notification-row",
+      "kind": "siso-own",
+      "since": "2026-10-07",
+      "purpose": null,
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:person-card",
+      "kind": "siso-own",
+      "since": "2026-10-07",
+      "purpose": "Who, state, what they hold, last report, plan progress:",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:type-city",
+      "kind": "siso-own",
+      "since": "2026-10-11",
+      "purpose": "Home's 3D top band:",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:page-siso-set",
+      "kind": "siso-own",
+      "since": "2026-10-11",
+      "purpose": "The SISO side:",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:ontology",
+      "kind": "siso-own",
+      "since": "2026-10-11",
+      "purpose": "The library by scale:",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:page-node",
+      "kind": "siso-own",
+      "since": "2026-10-11",
+      "purpose": "One node of the ontology at /x/<scale>/<node>:",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:pick-deck",
+      "kind": "siso-own",
+      "since": "2026-10-12",
+      "purpose": "The pick deck:",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:knowledge",
+      "kind": "siso-own",
+      "since": "2026-10-12",
+      "purpose": "No library pick loads the hub's own per-node knowledge file (variations, notes, taste, papers, use cases);",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:page-papers",
+      "kind": "siso-own",
+      "since": "2026-10-12",
+      "purpose": "No pick renders SISO's own white papers and research library;",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:start-here",
+      "kind": "siso-own",
+      "since": "2026-10-12",
+      "purpose": "Home's start-here:",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:page-ours",
+      "kind": "siso-own",
+      "since": "2026-10-12",
+      "purpose": "Our own apps' parts pictured from their real screens, by app and slot, with a pick deck;",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:page-map",
+      "kind": "siso-own",
+      "since": "2026-10-12",
+      "purpose": "The lay of the land:",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:page-vs",
+      "kind": "siso-own",
+      "since": "2026-10-12",
+      "purpose": "Two libraries like for like:",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:app-frame",
+      "kind": "siso-own",
+      "since": "2026-10-14",
+      "purpose": "One SISO app frame instead of 87 near-identical sidebars and app shells.",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:page-wire",
+      "kind": "siso-own",
+      "since": "2026-10-15",
+      "purpose": "A page type drawn as a wireframe from its recipe (shell, header, blocks, overlays), each block lit on hover;",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:page-kit-map",
+      "kind": "siso-own",
+      "since": "2026-10-15",
+      "purpose": "The kit map as one screen:",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:page-kit-pages",
+      "kind": "siso-own",
+      "since": "2026-10-15",
+      "purpose": "Page types as wire cards you click into;",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:facet-menu",
+      "kind": "siso-own",
+      "since": "2026-10-15",
+      "purpose": "One filter as one button with its value and a clear x;",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:page-kit-dashboard",
+      "kind": "siso-own",
+      "since": "2026-10-15",
+      "purpose": "Dashboard kit:",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:kit-slot",
+      "kind": "siso-own",
+      "since": "2026-10-15",
+      "purpose": "The slot a library node page is filling;",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:families",
+      "kind": "siso-own",
+      "since": "2026-10-15",
+      "purpose": "Taxonomy v2:",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:kit-dot",
+      "kind": "siso-own",
+      "since": "2026-10-15",
+      "purpose": "One mark for how full a kind is in the SISO kit (full, base picked, gap), used in the side nav, kind tiles and crumbs (spec C2)",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:stage",
+      "kind": "siso-own",
+      "since": "2026-10-15",
+      "purpose": "One part live at real size with width, reload, fullscreen and sound/image/video modes;",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:slot-strip",
+      "kind": "siso-own",
+      "since": "2026-10-15",
+      "purpose": "A kind's base and variation slots, filled or a gap, in the sisolabs landing's tab rail;",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:part-code",
+      "kind": "siso-own",
+      "since": "2026-10-15",
+      "purpose": "A part's install lines and code under the Stage on a kind page, with line counts and copy (specs C9, C10)",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:kind-tile",
+      "kind": "siso-own",
+      "since": "2026-10-15",
+      "purpose": "One kind as a tile:",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:family-band",
+      "kind": "siso-own",
+      "since": "2026-10-15",
+      "purpose": "One family on a layer page:",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:layer-band",
+      "kind": "siso-own",
+      "since": "2026-10-15",
+      "purpose": "The kit home's first row:",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:page-kit-layer",
+      "kind": "siso-own",
+      "since": "2026-10-15",
+      "purpose": "A layer of the SISO kit:",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:landing",
+      "kind": "siso-own",
+      "since": "2026-10-16",
+      "purpose": "The SISO landing's own helpers and data (glyphs, laser beam, living marks, stats JSON) that its heroes import, copied in so the heroes render in the kit",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:landing-agent-base-hero",
+      "kind": "siso-own",
+      "since": "2026-10-16",
+      "purpose": "Agent Base hero:",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:landing-blog-header",
+      "kind": "siso-own",
+      "since": "2026-10-16",
+      "purpose": "Blog header:",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:landing-brand-hero",
+      "kind": "siso-own",
+      "since": "2026-10-16",
+      "purpose": "Brand hero:",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:landing-home-hero",
+      "kind": "siso-own",
+      "since": "2026-10-16",
+      "purpose": "Home hero:",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:landing-home-hero-classic",
+      "kind": "siso-own",
+      "since": "2026-10-16",
+      "purpose": "Home hero, classic:",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:landing-industries-hero",
+      "kind": "siso-own",
+      "since": "2026-10-16",
+      "purpose": "Industries hub hero:",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:landing-industry-hero",
+      "kind": "siso-own",
+      "since": "2026-10-16",
+      "purpose": "Industry page hero:",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:landing-library-hero",
+      "kind": "siso-own",
+      "since": "2026-10-16",
+      "purpose": "Library hero:",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:landing-live-hero",
+      "kind": "siso-own",
+      "since": "2026-10-16",
+      "purpose": "Live hero:",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:landing-os-hero",
+      "kind": "siso-own",
+      "since": "2026-10-16",
+      "purpose": "SISO OS hero:",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:landing-skills-hero",
+      "kind": "siso-own",
+      "since": "2026-10-16",
+      "purpose": "Skills hero:",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:landing-stack-hero",
+      "kind": "siso-own",
+      "since": "2026-10-16",
+      "purpose": "Stack hero:",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:landing-ui-hub-hero",
+      "kind": "siso-own",
+      "since": "2026-10-16",
+      "purpose": "UI hub hero:",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:landing-voice-hero",
+      "kind": "siso-own",
+      "since": "2026-10-16",
+      "purpose": "Voice hero:",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:landing-work-with-us-hero",
+      "kind": "siso-own",
+      "since": "2026-10-16",
+      "purpose": "Work with us hero:",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:landing-labs-hero",
+      "kind": "siso-own",
+      "since": "2026-10-16",
+      "purpose": "SISO Labs hero:",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:set-phone",
+      "kind": "siso-own",
+      "since": "2026-10-16",
+      "purpose": "The phone frame the SISO set's native-app screens are shown in",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:set-comments",
+      "kind": "siso-own",
+      "since": "2026-10-16",
+      "purpose": "Comments were a gap in the SISO set (ECOSYSTEM, 15 Oct);",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:set-mobile-settings",
+      "kind": "siso-own",
+      "since": "2026-10-16",
+      "purpose": "Mobile settings were a gap in the SISO set (ECOSYSTEM, 15 Oct);",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:set-mobile-onboarding",
+      "kind": "siso-own",
+      "since": "2026-10-16",
+      "purpose": "Mobile onboarding and sign-in were a gap in the SISO set (ECOSYSTEM, 15 Oct);",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:landing-blog-card",
+      "kind": "siso-own",
+      "since": "2026-10-16",
+      "purpose": "Blog card:",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:landing-blog-index",
+      "kind": "siso-own",
+      "since": "2026-10-16",
+      "purpose": "Blog index:",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:landing-changelog-page",
+      "kind": "siso-own",
+      "since": "2026-10-16",
+      "purpose": "Changelog page:",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:landing-shipped-timeline",
+      "kind": "siso-own",
+      "since": "2026-10-16",
+      "purpose": "Shipped timeline:",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:landing-welcome-sign-in",
+      "kind": "siso-own",
+      "since": "2026-10-16",
+      "purpose": "Welcome and sign in:",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:charts",
+      "kind": "siso-own",
+      "since": "2026-10-16",
+      "purpose": "SISO chart package:",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": "derived from a third-party MIT source: keep upstream notice (LF-7)"
+    },
+    {
+      "id": "siso:landing-contribution-city",
+      "kind": "siso-own",
+      "since": "2026-10-16",
+      "purpose": "Contribution city:",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:tokens",
+      "kind": "siso-own",
+      "since": "2026-10-16",
+      "purpose": "Shared SISO theme and semantic token contract used by the standalone suite.",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:siso-atoms",
+      "kind": "siso-own",
+      "since": "2026-10-16",
+      "purpose": "35 independently authored control families selected from the Arc coverage inventory.",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:siso-blocks",
+      "kind": "siso-own",
+      "since": "2026-10-16",
+      "purpose": "Controlled interaction blocks for reusable dialogs, tables, files and conversations.",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:siso-navigation",
+      "kind": "siso-own",
+      "since": "2026-10-16",
+      "purpose": "Data-driven side navigation and page links without a product router.",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:siso-shells",
+      "kind": "siso-own",
+      "since": "2026-10-16",
+      "purpose": "Reusable UI Hub and app frames with native resizing and mobile navigation.",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:siso-widgets",
+      "kind": "siso-own",
+      "since": "2026-10-16",
+      "purpose": null,
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:ui",
+      "kind": "siso-own",
+      "since": "2026-10-16",
+      "purpose": "Private umbrella exports and one stylesheet for the SISO UI suite.",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:package-workbench",
+      "kind": "siso-own",
+      "since": "2026-10-16",
+      "purpose": "External consumer workbench verifies installed package APIs and shows release inventory.",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:atoms",
+      "kind": "siso-own",
+      "since": "2026-10-16",
+      "purpose": "Reusable independently authored core controls with native React and Radix semantics.",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:blocks",
+      "kind": "siso-own",
+      "since": "2026-10-16",
+      "purpose": "Reusable SISO controlled interaction blocks;",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:navigation",
+      "kind": "siso-own",
+      "since": "2026-10-16",
+      "purpose": null,
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:shells",
+      "kind": "siso-own",
+      "since": "2026-10-16",
+      "purpose": "The UI Hub and app frames as standalone shells with slots, resizing and responsive navigation.",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:widgets",
+      "kind": "siso-own",
+      "since": "2026-10-16",
+      "purpose": "Independent SISO dashboard widget contract, fit rules, placement, state and in-place detail.",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:site",
+      "kind": "siso-own",
+      "since": "2026-10-16",
+      "purpose": "The actual SISO Labs footer, blog parts, docs skin and product glyphs, preserving their source styles, motion and assets for reuse.",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:hub-side-nav",
+      "kind": "siso-own",
+      "since": "2026-10-16",
+      "purpose": "The approved Hub v8–v11 navigation presentation extracted with original rows, glyphs, core switcher and CSS for controlled reuse.",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:pill-switch",
+      "kind": "siso-own",
+      "since": "2026-10-16",
+      "purpose": "Original Hub page and mode pill switch, preserved with native links and controlled callbacks for reuse.",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:nav-glyph",
+      "kind": "siso-own",
+      "since": "2026-10-16",
+      "purpose": "The original Hub navigation glyph driver and animated source icon mapping retained for the extracted side nav.",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:nav-icons",
+      "kind": "siso-own",
+      "since": "2026-10-16",
+      "purpose": "Original Hub glyph selection table reused by the source side nav;",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:agent",
+      "kind": "siso-own",
+      "since": "2026-10-17",
+      "purpose": "Agent Base's composer, voice surfaces, agent face and workspace marks, 55 animated icons and OS pieces, moved into the one kit so every project takes them from @siso/ui/agent.",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    },
+    {
+      "id": "siso:markdown",
+      "kind": "siso-own",
+      "since": "2026-10-17",
+      "purpose": "Small markdown reader (headings, lists, bold, code, links) so a hub can render a pack's README instead of showing raw text;",
+      "licence": "owner-authored; MIT on absorption",
+      "attribution": null
+    }
+  ],
+  "excluded": {
+    "pendingPicksCount": 3,
+    "seeAlso": "LICENCE-FENCE.json#excludedFromCurated",
+    "sisoOwnHeldBack": 13,
+    "sisoOwnHeldBackReason": "components whose origin is client or client-adjacent app code are held back from the MIT pack (ids withheld)"
+  }
+}

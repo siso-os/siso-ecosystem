@@ -1,0 +1,30 @@
+{
+  "schema": "siso.feature-receipt/2",
+  "feature": "think.failed-experiments",
+  "verifier": "node --test packages/think/corpus-reasoner.test.ts",
+  "runs": [
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 9
+    },
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 9
+    }
+  ],
+  "inputs": {
+    "files": 23,
+    "sha256": "d39b557df4f63fe1cc08239f7eca2505ef55f0444eb3cab52f93a2e53ec868ea"
+  },
+  "planted": {
+    "mutants": [
+      "M-THINK-RECALL"
+    ],
+    "killed": [
+      "M-THINK-RECALL"
+    ]
+  },
+  "ms": 2154
+}

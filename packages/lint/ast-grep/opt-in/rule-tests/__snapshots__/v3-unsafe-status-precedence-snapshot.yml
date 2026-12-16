@@ -1,0 +1,46 @@
+id: v3-unsafe-status-precedence
+snapshots:
+  "function parse(t) { if (/offline/i.test(t)) { return 'end'; } const x = 1; if (/online|public/.test(t)) { return 'live'; } return 'unknown'; }":
+    labels:
+    - source: if (/offline/i.test(t)) { return 'end'; }
+      style: primary
+      start: 20
+      end: 61
+    - source: /offline/i.test(t)
+      style: secondary
+      start: 24
+      end: 42
+    - source: /offline/i.test(t)
+      style: secondary
+      start: 24
+      end: 42
+    - source: (/online|public/.test(t))
+      style: secondary
+      start: 78
+      end: 103
+    - source: if (/online|public/.test(t)) { return 'live'; }
+      style: secondary
+      start: 75
+      end: 122
+  "function parse(t) { if (t.includes('offline')) return 'offline'; if (t.includes('is live')) return 'live'; return 'unknown'; }":
+    labels:
+    - source: if (t.includes('offline')) return 'offline';
+      style: primary
+      start: 20
+      end: 64
+    - source: t.includes('offline')
+      style: secondary
+      start: 24
+      end: 45
+    - source: t.includes('offline')
+      style: secondary
+      start: 24
+      end: 45
+    - source: (t.includes('is live'))
+      style: secondary
+      start: 68
+      end: 91
+    - source: if (t.includes('is live')) return 'live';
+      style: secondary
+      start: 65
+      end: 106

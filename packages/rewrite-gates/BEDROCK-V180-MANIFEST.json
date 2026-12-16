@@ -1,0 +1,106 @@
+{
+  "schema": "siso-bedrock.contribution-pack/1",
+  "name": "rewrite-hardening-gates",
+  "targetVersion": "1.8.0",
+  "license": "MIT",
+  "runtime": { "node": ">=22.18", "dependencies": 0, "build": "none (Node type stripping)" },
+  "dropIn": {
+    "packageDir": "packages/rewrite-gates/",
+    "barrel": "index.ts",
+    "copy": ["types.ts", "fs-walk.ts", "wire-reachability-gate.ts", "feature-parity-gate.ts", "non-superuser-pg-gate.ts",
+      "elite-rules-coverage-gate.ts", "kit-drift-guard.ts", "oss-leak-scan.ts", "index.ts", "test-util.ts"],
+    "tests": "node --test \"packages/rewrite-gates/*.test.ts\""
+  },
+  "modules": [
+    {
+      "kind": "gate",
+      "id": "wire-reachability",
+      "file": "wire-reachability-gate.ts",
+      "entry": "checkReachabilityAt",
+      "test": "wire-reachability-gate.test.ts",
+      "failureClasses": ["FC2-built-not-wired", "FC5-null-ports-in-prod-root"],
+      "config": { "key": "rewrite.reachability", "fields": ["roots", "guardedDirs", "waivers"] },
+      "verifyStep": "after scan, before tier",
+      "defaultSeverity": "hard"
+    },
+    {
+      "kind": "gate",
+      "id": "feature-parity",
+      "file": "feature-parity-gate.ts",
+      "entry": "verifyLedger",
+      "test": "feature-parity-gate.test.ts",
+      "failureClasses": ["FC1-mounted-not-working", "FC3-jobs-outside-harvest", "FC8-vacuous-parity"],
+      "config": { "key": "rewrite.parity", "fields": ["ledger", "minimumPerKind", "failing"] },
+      "verifyStep": "rewrite repos only (kit.lock role=rewrite); ledger committed, re-verified every run",
+      "defaultSeverity": "hard"
+    },
+    {
+      "kind": "gate",
+      "id": "non-superuser-pg",
+      "file": "non-superuser-pg-gate.ts",
+      "entry": "checkConnection",
+      "test": "non-superuser-pg-gate.test.ts",
+      "failureClasses": ["FC6-superuser-tests", "FC7-no-least-privilege-role"],
+      "config": { "key": "rewrite.pg", "fields": ["allowFlags", "forbiddenRoles"] },
+      "verifyStep": "static pass in verify; runtime assertLeastPrivilege in the shared PG test harness before()",
+      "defaultSeverity": "hard"
+    },
+    {
+      "kind": "gate",
+      "id": "elite-rules-coverage",
+      "file": "elite-rules-coverage-gate.ts",
+      "entry": "checkCoverage",
+      "test": "elite-rules-coverage-gate.test.ts",
+      "failureClasses": ["FC9-prose-only-rules", "FC9b-rule-tool-did-not-run"],
+      "config": { "key": "rewrite.ruleCoverage", "fields": ["corpus", "mappings"] },
+      "verifyStep": "upstream CI on every corpus change; clients run it against their own rules.json",
+      "defaultSeverity": "hard"
+    },
+    {
+      "kind": "gate",
+      "id": "kit-drift",
+      "file": "kit-drift-guard.ts",
+      "entry": "checkDrift",
+      "test": "kit-drift-guard.test.ts",
+      "failureClasses": ["FC10-kit-drift"],
+      "config": { "key": "rewrite.kitDrift", "fields": ["maxMinorBehind"] },
+      "verifyStep": "first step of siso-kit verify (before any other gate, so a stale client cannot pass on an old rulebook)",
+      "defaultSeverity": "hard"
+    },
+    {
+      "kind": "scanner",
+      "id": "oss-leak-scan",
+      "file": "oss-leak-scan.ts",
+      "entry": "scanDirectory",
+      "test": "bedrock-feedback.test.ts",
+      "failureClasses": ["FC0-private-data-in-upstream-contribution"],
+      "config": { "key": "rewrite.leakScan", "fields": ["extraDenylist"] },
+      "verifyStep": "upstream intake: every contribution pack is scanned before merge",
+      "defaultSeverity": "hard"
+    }
+  ],
+  "graduation": [
+    { "id": "kit-drift", "since": "1.8.0" },
+    { "id": "wire-reachability", "since": "1.8.0" },
+    { "id": "non-superuser-pg", "since": "1.8.0" },
+    { "id": "elite-rules-coverage", "since": "1.8.0" },
+    { "id": "feature-parity", "since": "1.8.0", "scope": "role=rewrite" }
+  ],
+  "trialMetrics": {
+    "source": "one production monorepo rewrite (~800K LOC incumbent), sanitized; counts only",
+    "tierAtStart": "T3, 0 hard / 0 soft",
+    "parityHarvest": { "capabilities": 1137, "WIRED_REAL": 943, "METAL_BUILT_UNWIRED": 48, "STUB_503": 20, "MISSING": 126 },
+    "routesClaimedServed": "652/652 (mounted, not working)",
+    "routesHarvested": { "total": 664, "WIRED_REAL": 609, "METAL_BUILT_UNWIRED": 40, "STUB_503": 3, "MISSING": 12 },
+    "backgroundJobs": { "total": 27, "WIRED_REAL": 6, "METAL_BUILT_UNWIRED": 6, "MISSING": 15 },
+    "secondServiceRoutes": { "total": 240, "WIRED_REAL": 128, "STUB_503": 17, "MISSING": 93 },
+    "nullPortsInProdRoot": 8,
+    "externalPortsWithoutProdAdapter": 25,
+    "tests": { "green": 2460, "realIoShare": 0.12, "fakeBackedShare": 0.31, "sourceGrepShare": 0.11 },
+    "pgTestRole": "bootstrap superuser in every test cluster; sandbox initdb with trust auth",
+    "processesWithoutLeastPrivilegeRole": 1,
+    "ruleCorpus": { "rules": 20, "lintToolsThatRanInClient": "0 of 2", "rulesReimplementedInPlainTs": 23, "violationsFound": 249, "rulesWithHits": 7 },
+    "kitLock": { "pinned": "1.2.0", "upstream": "1.6.0", "minorsBehind": 4, "gateListInLock": false, "absolutePathInLock": true },
+    "moneyColumns": { "migrations": 459, "numeric": 34, "float": 0 }
+  }
+}

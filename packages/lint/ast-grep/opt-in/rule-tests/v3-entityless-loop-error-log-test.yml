@@ -1,0 +1,9 @@
+id: v3-entityless-loop-error-log
+valid:
+  - "for (const room of rooms) { try { await poll(room); } catch (err) { log.warn('poll failed', { roomId: room.id, err: err.name }); } }"
+  - "try { run(); } catch (e) { console.error(`run failed for ${req.id}: ${e.name}`); }"
+  - "try { run(); } catch (e) { console.error(e); }"
+invalid:
+  - "for (const room of rooms) { try { await poll(room); } catch (err) { log.warn(err.name); } }"
+  - "try { run(); } catch (e) { console.error('failed', e.name); }"
+  - "try { run(); } catch (error) { logger.error(`failed: ${error.name}`); }"

@@ -1,0 +1,42 @@
+{
+  "schema": "siso.feature-receipt/2",
+  "feature": "gates.engine",
+  "verifier": "node --test packages/gates/gates.test.ts packages/gates/gate-fixtures.test.ts packages/gates/migrations.test.ts",
+  "runs": [
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 35
+    },
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 35
+    }
+  ],
+  "inputs": {
+    "files": 71,
+    "sha256": "1ec59553f3f16d05436f63207412e0cb1fea8b79268d3784e91f1bcd00237e37"
+  },
+  "planted": {
+    "mutants": [
+      "M-G01",
+      "M-G02",
+      "M-G03",
+      "M-G04",
+      "M-V2142-CLAIMS-PATTERN",
+      "M-V2142-CLAIMS-NOTHING",
+      "M-V2142-CLAIMS-MISSING"
+    ],
+    "killed": [
+      "M-G01",
+      "M-G02",
+      "M-G03",
+      "M-G04",
+      "M-V2142-CLAIMS-PATTERN",
+      "M-V2142-CLAIMS-NOTHING",
+      "M-V2142-CLAIMS-MISSING"
+    ]
+  },
+  "ms": 11389
+}

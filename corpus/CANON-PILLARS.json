@@ -1,0 +1,212 @@
+{
+  "schema": "siso-canon-pillars/1",
+  "generated": "2026-12-10",
+  "reviewBy": "2027-03-10",
+  "note": "Fundamental philosophical, systems, verification, and economic pillars distilled from primary works. Every pillar names the operational mechanic and executable Bedrock gate, pack primitive, or falsifier it drives; prose without a machine hook is deleted.",
+  "pillars": [
+    {
+      "id": "CP01",
+      "title": "Exponential Organizations 2.0",
+      "work": "Exponential Organizations 2.0",
+      "authors": [
+        "Salim Ismail",
+        "Peter H. Diamandis",
+        "Michael S. Malone"
+      ],
+      "category": "business-os-economics",
+      "coreLaw": "Linear firms scale by adding headcount and fixed assets; Exponential Organizations achieve 10x unit economics and Cash Conversion Cycle compression by turning physical bottlenecks into information flows anchored by an MTP and wired through SCALE (Staff on Demand, Community, AI/Algorithms, Leveraged Assets, Engagement) and IDEAS (Interfaces, Dashboards, Experimentation, Autonomy, Social).",
+      "operationalMechanic": "Every standardized industry pack starts with P&L and Cash Conversion Cycle physics, wires >=4 SCALE and >=4 IDEAS loops into executable workflows, neutralizes corporate immune systems via shadow-to-money parallel rollouts and 10-minute atomic wins, and robs proven giant architectures clean-room under strict OSS license fences.",
+      "bedrockHook": "packages/kit (standardized pack seed) + packages/shadow (shadow-to-money parity) + packages/contract (integer minor-unit money & fail-closed cost caps)",
+      "standardizedPackRole": "Required discovery-to-pack blueprint: encode 10x unit-economics wedge, virtual/leveraged assets, event-driven agents, and shadow cutover before writing CRUD.",
+      "licenseFence": "MIT/Apache/BSD direct adoption; AGPL/GPL/SSPL network-isolated only; proprietary talks/products clean-room patterns only.",
+      "falsifier": "A client pack that cannot state its baseline vs target CCC/margin wedge and pass shadow parity before cutover fails birth review.",
+      "claim": "Linear firms scale by adding headcount and fixed assets; Exponential Organizations achieve 10x unit economics and Cash Conversion Cycle compression by turning physical bottlenecks into information flows anchored by an MTP and wired through SCALE (Staff on Demand, Community, AI/Algorithms, Leveraged Assets, Engagement) and IDEAS (Interfaces, Dashboards, Experimentation, Autonomy, Social)."
+    },
+    {
+      "id": "CP02",
+      "title": "Five-Step Design Algorithm & First Principles",
+      "work": "Five-Step Design Algorithm & First Principles",
+      "authors": [
+        "Elon Musk",
+        "Richard Feynman",
+        "John Carmack"
+      ],
+      "category": "first-principles-physics",
+      "coreLaw": "Question every requirement with a named owner, delete the part or process before simplifying, compute the physical floor before optimizing, and never fool yourself with an unseen-red test.",
+      "operationalMechanic": "Strict 5-step order: (1) make requirement less dumb, (2) delete (if you add back <10%, you did not delete enough), (3) simplify, (4) accelerate the measured dominant term, (5) automate last. Flag measured/floor ratio > 3x as a hidden bug or wasted layer.",
+      "bedrockHook": "FIRST-PRINCIPLES-OS.md + packages/radar/floors.json + bin/siso-format-check.ts (shrink-only shape budget) + bin/siso-unsourced-numbers.ts",
+      "standardizedPackRole": "Prevents bloated templates by forcing every new module and benchmark to measure against its hardware floor and name what it retires.",
+      "licenseFence": "Public engineering principles; clean-room implementation.",
+      "falsifier": "bin/siso-format-check.ts fails any unapproved source growth; bin/siso-unsourced-numbers.ts fails any ungraded multiplier.",
+      "claim": "Question every requirement with a named owner, delete the part or process before simplifying, compute the physical floor before optimizing, and never fool yourself with an unseen-red test."
+    },
+    {
+      "id": "CP03",
+      "title": "Simple Made Easy",
+      "work": "Simple Made Easy",
+      "authors": [
+        "Rich Hickey"
+      ],
+      "category": "architecture-simplicity",
+      "coreLaw": "Simple means unbraided (one role, one concept, one dimension); easy means merely near at hand. Braiding state, I/O, policy, and logic destroys parallel velocity and testability.",
+      "operationalMechanic": "Separate pure deterministic cores (*.core.ts, zero clock/RNG/I/O) from effectful shells at the edge; store truth once in Postgres with one writer per table and derive views/docs on demand.",
+      "bedrockHook": "packages/gates (pure-core gate, slice boundary doors, layer ordering) + packages/labs-gen (on-demand derived docs)",
+      "standardizedPackRole": "Every domain slice splits into pure core, boundary contract, and thin edge adapter so DST and fuzzing run at microsecond speed.",
+      "licenseFence": "Public talk principles; clean-room implementation.",
+      "falsifier": "packages/gates fails any *.core.ts that touches wall clock, Math.random, filesystem, or network.",
+      "claim": "Simple means unbraided (one role, one concept, one dimension); easy means merely near at hand. Braiding state, I/O, policy, and logic destroys parallel velocity and testability."
+    },
+    {
+      "id": "CP04",
+      "title": "Inverse Constraint Pyramid & Deterministic Harness Engineering",
+      "work": "Inverse Constraint Pyramid & Deterministic Harness Engineering",
+      "authors": [
+        "Lauren Tan",
+        "Mitchell Hashimoto",
+        "Dex Horthy",
+        "Geoffrey Huntley"
+      ],
+      "category": "agent-harness",
+      "coreLaw": "Agent = Model + Harness. Push every recurring correction down to the lowest deterministic layer (type, DB grant, AST rule, edit-time healer, fast test) and delete the prose it replaces.",
+      "operationalMechanic": "Keep agent boot context small (<2-4 KB), auto-heal mechanical violations in <50 ms with zero LLM tokens, emit exact file:line + fix directives on refusal, and prove every rule bites via a planted-bug fixture.",
+      "bedrockHook": "packages/healer + packages/gates + packages/teeth + packages/harness (compaction canary) + packages/cachelint",
+      "standardizedPackRole": "Turns every stamped industry repo into a self-checking, self-healing kitchen from commit #1.",
+      "licenseFence": "Public engineering talks; clean-room implementation.",
+      "falsifier": "packages/teeth/bin/siso-survivors.ts and evals/verify-skills.ts fail any rule without a killing fixture or bloated boot file.",
+      "claim": "Agent = Model + Harness. Push every recurring correction down to the lowest deterministic layer (type, DB grant, AST rule, edit-time healer, fast test) and delete the prose it replaces."
+    },
+    {
+      "id": "CP05",
+      "title": "TigerStyle & Deterministic Simulation Testing (FoundationDB / VOPR)",
+      "work": "TigerStyle & Deterministic Simulation Testing (FoundationDB / VOPR)",
+      "authors": [
+        "Joran Dirk Greef",
+        "Will Wilson"
+      ],
+      "category": "reliability-simulation",
+      "coreLaw": "Every loop, queue, batch, retry, and timeout carries an explicit upper bound; paired assertions and deterministic virtual-clock fault simulation find multi-step races that unit tests never reach.",
+      "operationalMechanic": "Run pure cores and state machines against virtual clocks, seeded fault injectors, differential reference models, and shortest-path BFS/ddmin counterexample shrinkers; pin every discovered scar as a permanent regression seed.",
+      "bedrockHook": "packages/dst (differential model, swarm magnitude exploration) + packages/contract/reliability.api.ts (retry budget, write guard, generation fence)",
+      "standardizedPackRole": "Standardized pack state machines ship with deterministic simulation harnesses and bounded retry/write budgets out of the box.",
+      "licenseFence": "Public engineering standards; clean-room implementation.",
+      "falsifier": "packages/dst/bin/siso-dst-explore.ts runs 2,000 fresh seeds with 0 failures; differential oracle kills 12/12 planted core mutants.",
+      "claim": "Every loop, queue, batch, retry, and timeout carries an explicit upper bound; paired assertions and deterministic virtual-clock fault simulation find multi-step races that unit tests never reach."
+    },
+    {
+      "id": "CP06",
+      "title": "Designing Data-Intensive Applications",
+      "work": "Designing Data-Intensive Applications",
+      "authors": [
+        "Martin Kleppmann"
+      ],
+      "category": "data-physics",
+      "coreLaw": "Make the relational database the single source of truth; guarantee exactly-once business effects via idempotency keys, transactional outboxes, forward-only schema evolution, and explicit concurrency fences.",
+      "operationalMechanic": "Validate SQL against live Postgres 16/18 over the wire (PREPARE/Describe without execution), enforce least-privilege pg_roles grants, use integer minor units for money, and protect concurrent writes with generation fences and EXCLUDE constraints.",
+      "bedrockHook": "packages/db (sql-prepare-check, sql-typegen, grants-matrix-check, pg-rollback-harness) + packages/formal/idempotency-ledger.qnt",
+      "standardizedPackRole": "Every business OS ledger uses immutable double-entry integer minor units, idempotency ledgers, and DB-enforced RLS/grants.",
+      "licenseFence": "Published textbook principles; clean-room implementation.",
+      "falsifier": "packages/db/sql-prepare-check.test.ts and grants-matrix-check.test.ts catch planted column drops and privilege escalations on real PG16/18.",
+      "claim": "Make the relational database the single source of truth; guarantee exactly-once business effects via idempotency keys, transactional outboxes, forward-only schema evolution, and explicit concurrency fences."
+    },
+    {
+      "id": "CP07",
+      "title": "A Philosophy of Software Design",
+      "work": "A Philosophy of Software Design",
+      "authors": [
+        "John Ousterhout"
+      ],
+      "category": "module-architecture",
+      "coreLaw": "Favor deep modules (rich functionality behind narrow, stable interfaces) over shallow pass-through wrappers, and define error cases out of existence via types and invariants.",
+      "operationalMechanic": "Enforce slice doors (import only through index.ts or *.api.ts), brand untrusted boundary values once at entry (parseJson, Minor<Currency>, TenantId), and ban circular dependencies and dead exports.",
+      "bedrockHook": "packages/contract + packages/gates (slice-door, import-cycle, dead-export) + bin/siso-ctx.ts",
+      "standardizedPackRole": "Agents orient on any slice in one siso-ctx call instead of reading sprawling shallow wrapper chains.",
+      "licenseFence": "Published textbook principles; clean-room implementation.",
+      "falsifier": "packages/gates fails any deep cross-slice import, cycle, or unparsed raw JSON entry.",
+      "claim": "Favor deep modules (rich functionality behind narrow, stable interfaces) over shallow pass-through wrappers, and define error cases out of existence via types and invariants."
+    },
+    {
+      "id": "CP08",
+      "title": "The Goal (Theory of Constraints)",
+      "work": "The Goal (Theory of Constraints)",
+      "authors": [
+        "Eliyahu M. Goldratt"
+      ],
+      "category": "throughput-optimization",
+      "coreLaw": "An hour saved at a non-bottleneck is a mirage. Identify the system constraint, exploit it to its physical floor, subordinate everything else to it, and elevate only after exhausting deletion.",
+      "operationalMechanic": "Track end-to-end cycle bottlenecks (edit-to-signal, PG16 test wall, parallel agent merge contention, client discovery-to-birth, cost per accepted change GQ-023) and forbid polishing sub-1% non-bottlenecks.",
+      "bedrockHook": "GOD-QUESTIONS/registry/GQ-023.json + packages/testloop (ftrace exact cache, pure-tier sharding) + packages/flywheel",
+      "standardizedPackRole": "Prioritizes pack engineering strictly by what lowers time-to-verified-client-OS and cost-per-accepted-change.",
+      "licenseFence": "Published management theory; clean-room implementation.",
+      "falsifier": "packages/radar/floors.json requires >=1.5x measured interleaved speedup (n>=5) or >=30% token cut before promoting any tool.",
+      "claim": "An hour saved at a non-bottleneck is a mirage. Identify the system constraint, exploit it to its physical floor, subordinate everything else to it, and elevate only after exhausting deletion."
+    },
+    {
+      "id": "CP09",
+      "title": "Continuous Delivery & Accelerate",
+      "work": "Continuous Delivery & Accelerate",
+      "authors": [
+        "Dave Farley",
+        "Jez Humble",
+        "Nicole Forsgren",
+        "Gene Kim"
+      ],
+      "category": "delivery-ci-physics",
+      "coreLaw": "High speed and high stability reinforce each other through small reversible batches, fast commit stages, trunk-based acceptance checks, automated rollbacks, and stopping the line on red or flaky builds.",
+      "operationalMechanic": "Split CI into fast PR gates and async heavy trunk verification; ban skips, retries-around-flakes, and unpinned toolchains; rehearse pull-deploy swaps and backup restores deterministically before live exposure.",
+      "bedrockHook": "packages/teeth (strict-test-assert, workflow-and-lint-lock, supply-lock) + packages/deploy (pull-deploy, release-gate, rehearsal)",
+      "standardizedPackRole": "Every newly birthed client ships with pinned CI, zero-skip test enforcement, and rehearsed rollback on day one.",
+      "licenseFence": "Published engineering books; clean-room implementation.",
+      "falsifier": "packages/teeth/strict-test-assert.ts fails any skipped/todo/empty test; deploy rehearsal verifies zero failed requests across swap and restore.",
+      "claim": "High speed and high stability reinforce each other through small reversible batches, fast commit stages, trunk-based acceptance checks, automated rollbacks, and stopping the line on red or flaky builds."
+    },
+    {
+      "id": "CP10",
+      "title": "Thinking in Systems",
+      "work": "Thinking in Systems",
+      "authors": [
+        "Donella H. Meadows"
+      ],
+      "category": "systems-dynamics",
+      "coreLaw": "Intervening at constants yields tiny gains; high leverage lies in information flows, rules of the system, self-organization, and goals. Closed negative feedback loops prevent runaway entropy.",
+      "operationalMechanic": "Replace passive rule accumulation with self-regulating feedback: rule-hygiene reapers demote noisy checks, flywheel receipts gate releases, and capability sandboxes enforce security at kernel physics rather than fragile string regexes.",
+      "bedrockHook": "packages/host/cap-box.ts + packages/flywheel + DOC-GC-POLICY.json + rules.json (90-day reviewBy)",
+      "standardizedPackRole": "Keeps client OS repos from rotting into legacy monoliths over multi-year operation.",
+      "licenseFence": "Published systems theory; clean-room implementation.",
+      "falsifier": "bin/siso-doc-gc.ts and packages/host/cap-box.test.ts enforce doc expiry and kernel egress containment.",
+      "claim": "Intervening at constants yields tiny gains; high leverage lies in information flows, rules of the system, self-organization, and goals. Closed negative feedback loops prevent runaway entropy."
+    },
+    {
+      "id": "CP11",
+      "title": "Antifragile & Inversion",
+      "work": "Antifragile & Inversion",
+      "authors": [
+        "Nassim Nicholas Taleb",
+        "Charlie Munger"
+      ],
+      "category": "resilience-security",
+      "coreLaw": "Invert every one-way door (list how it destroys money, auth, live traffic, or trust before designing) and build systems that grow stronger from every shock instead of merely surviving.",
+      "operationalMechanic": "Turn every production or drill scar into a shrunk deterministic replay test and cross-fleet vaccine so an incident discovered on Client #1 immunizes Clients #2..N automatically; seal irreversible one-way doors behind machine proofs.",
+      "bedrockHook": "packages/truth (mutants ledger, Ed25519 anti-forge receipts) + packages/contract/lockfile.ts + packages/ui-verify",
+      "standardizedPackRole": "Standardized pack upgrades distribute scar vaccines via 3-way PRs without overwriting tenant customizations.",
+      "licenseFence": "Published books/talks; clean-room implementation.",
+      "falsifier": "packages/truth/bin/siso-ach-mutate.ts refuses any change that allows a previously killed mutant to survive.",
+      "claim": "Invert every one-way door (list how it destroys money, auth, live traffic, or trust before designing) and build systems that grow stronger from every shock instead of merely surviving."
+    },
+    {
+      "id": "CP12",
+      "title": "7 Powers",
+      "work": "7 Powers",
+      "authors": [
+        "Hamilton Helmer"
+      ],
+      "category": "strategic-moats",
+      "coreLaw": "Durable enterprise value comes from structural moats: Counter-Positioning (incumbents cannot copy without cannibalizing seat-tax ARR), Switching Costs, Process Power, Network Economies, and Scale Economies.",
+      "operationalMechanic": "Embed Counter-Positioning directly into the software stack: zero-runtime-dep local/VPS + local-AI sovereignty beats seat-tax SaaS on margin, compliance, and speed, while partner-owned repos + upgrade PR streams build high-trust compounding process power.",
+      "bedrockHook": "STACK-DECISIONS.json (VPS + Cloudflare + PG16 + zero-lock-in stack) + packages/kit (upgradeable stamped ownership)",
+      "standardizedPackRole": "Ensures every industry pack builds structural economic advantage rather than cloning incumbent SaaS feature bloat.",
+      "licenseFence": "Published strategy framework; clean-room implementation.",
+      "falsifier": "bin/siso-stack.ts checks stack decisions against measured VPS/CF/PG16 cost and lock-in constraints.",
+      "claim": "Durable enterprise value comes from structural moats: Counter-Positioning (incumbents cannot copy without cannibalizing seat-tax ARR), Switching Costs, Process Power, Network Economies, and Scale Economies."
+    }
+  ]
+}

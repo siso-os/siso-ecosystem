@@ -1,0 +1,198 @@
+{
+  "contract": 1,
+  "kind": "industry",
+  "id": "law-firm-ops",
+  "version": "1.0.0",
+  "name": "Law Firm Ops",
+  "industry": "legal-services",
+  "currency": "USD",
+  "capabilities": {
+    "law-firm-ops.read": "See matters, clients, time, trust ledger and document custody",
+    "law-firm-ops.write": "Open matters, record time and register documents",
+    "law-firm-ops.conflicts": "Run and decide conflict checks before a matter opens",
+    "law-firm-ops.trust": "Request client trust deposits and disbursements",
+    "law-firm-ops.approve": "Approve trust disbursements, time write-offs and bills (four eyes)"
+  },
+  "roles": {
+    "LAW_FIRM_OPS_PARTNER": {
+      "name": "Partner", "about": "Owns conflicts, trust approvals and the firm's books",
+      "grants": ["law-firm-ops.*", "people.read", "spend.read", "docs.read", "docs.write"]
+    },
+    "LAW_FIRM_OPS_FEE_EARNER": {
+      "name": "Fee earner", "about": "Lawyer working matters and recording time",
+      "grants": ["law-firm-ops.read", "law-firm-ops.write", "law-firm-ops.trust", "chat.write", "docs.read"]
+    },
+    "LAW_FIRM_OPS_PARALEGAL": {
+      "name": "Paralegal", "about": "Runs intake, evidence custody and deadlines",
+      "grants": ["law-firm-ops.read", "law-firm-ops.write", "chat.write", "docs.read", "docs.write"]
+    },
+    "LAW_FIRM_OPS_CLIENT": {
+      "name": "Client", "about": "Sees own matters and own trust statement",
+      "grants": ["law-firm-ops.read"]
+    },
+    "LAW_FIRM_OPS_AGENT": {
+      "name": "Matter agent", "about": "Event-driven helper; prepares, never decides",
+      "grants": ["law-firm-ops.read", "chat.write"]
+    }
+  },
+  "tiers": {
+    "LAW_FIRM_OPS_PARTNER": "partner",
+    "LAW_FIRM_OPS_FEE_EARNER": "fee_earner",
+    "LAW_FIRM_OPS_PARALEGAL": "paralegal",
+    "LAW_FIRM_OPS_CLIENT": "client",
+    "LAW_FIRM_OPS_AGENT": "paralegal"
+  },
+  "objects": {
+    "matter": {
+      "name": "Matter",
+      "plural": "Matters",
+      "title": "title",
+      "subtitle": "practice_area",
+      "fields": {
+        "title": { "label": "Matter", "type": "text" },
+        "practice_area": { "label": "Practice area", "type": "text" },
+        "retainer_minor": { "label": "Retainer", "type": "currency" },
+        "opened_at": { "label": "Opened", "type": "date" }
+      },
+      "stages": [
+        { "id": "intake", "name": "Intake", "tone": "info" },
+        { "id": "conflict_hold", "name": "Conflict hold", "tone": "warn" },
+        { "id": "open", "name": "Open", "tone": "live" },
+        { "id": "on_hold", "name": "On hold", "tone": "idle" },
+        { "id": "closed", "name": "Closed", "tone": "ok" },
+        { "id": "declined", "name": "Declined", "tone": "bad" }
+      ]
+    },
+    "client": {
+      "name": "Client",
+      "plural": "Clients",
+      "title": "display_name",
+      "fields": {
+        "display_name": { "label": "Client", "type": "text" },
+        "trust_balance_minor": { "label": "Trust balance", "type": "currency" }
+      }
+    },
+    "conflict_check": {
+      "name": "Conflict check",
+      "plural": "Conflict checks",
+      "title": "status",
+      "fields": {
+        "status": { "label": "Result", "type": "text" },
+        "hit_count": { "label": "Potential hits", "type": "number" },
+        "run_at": { "label": "Run", "type": "date" }
+      },
+      "stages": [
+        { "id": "pending", "name": "Pending", "tone": "info" },
+        { "id": "clear", "name": "Clear", "tone": "ok" },
+        { "id": "potential", "name": "Potential", "tone": "warn" },
+        { "id": "conflict", "name": "Conflict", "tone": "bad" },
+        { "id": "waived", "name": "Waived (written consent)", "tone": "idle" }
+      ]
+    },
+    "time_entry": {
+      "name": "Time entry",
+      "plural": "Time entries",
+      "title": "narrative",
+      "subtitle": "amount_minor",
+      "fields": {
+        "narrative": { "label": "Work", "type": "text" },
+        "worked_on": { "label": "Day", "type": "date" },
+        "minutes": { "label": "Minutes", "type": "number" },
+        "rate_minor": { "label": "Rate", "type": "currency" },
+        "amount_minor": { "label": "Amount", "type": "currency" }
+      },
+      "stages": [
+        { "id": "draft", "name": "Draft", "tone": "idle" },
+        { "id": "submitted", "name": "Submitted", "tone": "info" },
+        { "id": "approved", "name": "Approved", "tone": "ok" },
+        { "id": "billed", "name": "Billed", "tone": "live" },
+        { "id": "written_off", "name": "Written off", "tone": "bad" }
+      ]
+    },
+    "trust": {
+      "name": "Trust entry",
+      "plural": "Trust ledger",
+      "title": "reference",
+      "subtitle": "amount_minor",
+      "fields": {
+        "reference": { "label": "Reference", "type": "text" },
+        "direction": { "label": "Direction", "type": "text" },
+        "amount_minor": { "label": "Amount", "type": "currency" },
+        "requested_at": { "label": "Requested", "type": "date" }
+      },
+      "stages": [
+        { "id": "pending", "name": "Pending approval", "tone": "warn" },
+        { "id": "approved", "name": "Approved", "tone": "info" },
+        { "id": "posted", "name": "Posted", "tone": "ok" },
+        { "id": "reversed", "name": "Reversed", "tone": "idle" },
+        { "id": "rejected", "name": "Rejected", "tone": "bad" }
+      ]
+    },
+    "document": {
+      "name": "Document",
+      "plural": "Documents",
+      "title": "title",
+      "subtitle": "custodian",
+      "fields": {
+        "title": { "label": "Document", "type": "text" },
+        "custodian": { "label": "Custodian", "type": "text" },
+        "sha256": { "label": "SHA-256", "type": "text" },
+        "byte_size": { "label": "Bytes", "type": "number" },
+        "privileged": { "label": "Privileged", "type": "boolean" },
+        "received_at": { "label": "Received", "type": "date" }
+      },
+      "stages": [
+        { "id": "received", "name": "Received", "tone": "info" },
+        { "id": "quarantined", "name": "Quarantined", "tone": "warn" },
+        { "id": "reviewed", "name": "Reviewed", "tone": "live" },
+        { "id": "released", "name": "Released", "tone": "ok" },
+        { "id": "destroyed", "name": "Destroyed (retention)", "tone": "idle" }
+      ]
+    }
+  },
+  "pages": [
+    { "id": "matters", "name": "Matters", "title": "Matters by stage", "view": "board", "object": "matter", "columns": ["title", "practice_area", "retainer_minor"] },
+    { "id": "conflicts", "name": "Conflicts", "title": "Conflict checks", "view": "board", "object": "conflict_check", "capability": "law-firm-ops.conflicts" },
+    { "id": "time", "name": "Time", "title": "Time to approve", "view": "board", "object": "time_entry", "columns": ["narrative", "minutes", "amount_minor"] },
+    { "id": "trust", "name": "Trust ledger", "title": "Client trust ledger", "view": "board", "object": "trust", "capability": "law-firm-ops.trust" },
+    { "id": "custody", "name": "Custody", "title": "Document custody", "view": "list", "object": "document", "columns": ["title", "custodian", "sha256", "privileged"] },
+    { "id": "clients", "name": "Clients", "title": "Clients", "view": "list", "object": "client", "capability": "law-firm-ops.read" },
+    { "id": "team", "name": "Team", "title": "Roles and agents", "view": "team" }
+  ],
+  "agents": [
+    {
+      "id": "conflict-screener", "name": "Conflict screener", "about": "Prepares a name-match packet for the partner; never clears a conflict",
+      "role": "LAW_FIRM_OPS_AGENT", "capabilities": ["law-firm-ops.read", "chat.write"], "on": "event:matter.created"
+    },
+    {
+      "id": "trust-approval-nudge", "name": "Trust approval nudge", "about": "Asks a partner to approve a pending trust movement",
+      "role": "LAW_FIRM_OPS_AGENT", "capabilities": ["law-firm-ops.read", "chat.write"], "on": "stage:trust.pending"
+    },
+    {
+      "id": "custody-sentinel", "name": "Custody sentinel", "about": "Flags a quarantined document to the matter team",
+      "role": "LAW_FIRM_OPS_AGENT", "capabilities": ["law-firm-ops.read", "chat.write"], "on": "stage:document.quarantined"
+    },
+    {
+      "id": "matter-helper", "name": "Matter helper", "about": "Answers staff questions about a matter's status and time",
+      "role": "LAW_FIRM_OPS_AGENT", "capabilities": ["law-firm-ops.read"], "on": "ask"
+    }
+  ],
+  "economics": {
+    "baseline": { "cccDays": 120, "grossMarginBps": 3800 },
+    "target": { "cccDays": 75, "grossMarginBps": 4300 },
+    "wedge": "Evergreen retainers held in client trust fund work before it starts; same-day time capture and four-eyes approval turn WIP into bills in days, not months.",
+    "scale": [
+      { "attribute": "staff-on-demand", "hook": "Contract paralegals and reviewers booked per matter surge, not salaried" },
+      { "attribute": "community-crowd", "hook": "Referral network of adjacent-practice firms exchanging declined matters" },
+      { "attribute": "algorithms", "hook": "Name-match conflict packets and deadline extraction prepared for human decision" },
+      { "attribute": "leveraged-assets", "hook": "Approved clause and template library reused across matters instead of redrafting" },
+      { "attribute": "engagement", "hook": "Client portal shows live matter stage and trust statement, cutting status calls" }
+    ],
+    "ideas": [
+      { "attribute": "interfaces", "hook": "Typed matter, time and trust API generated from the EDG graph" },
+      { "attribute": "dashboards", "hook": "Lockup days (WIP plus debtors) and realisation rate per fee earner" },
+      { "attribute": "experimentation", "hook": "Fixed-fee versus hourly pricing tested on one practice area at a time" },
+      { "attribute": "autonomy", "hook": "Fee earners own their matters; partners approve only trust and write-offs" }
+    ]
+  }
+}

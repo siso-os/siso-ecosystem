@@ -1,0 +1,7 @@
+{
+  "id": "SCAR-2",
+  "bugClass": "An upgrade classified locally modified bytes as unchanged.",
+  "guard": "node --test --test-name-pattern=adopt specs/conformance/cli.test.ts",
+  "repro": "scars/adopt-edit/bad.txt",
+  "clean": "scars/adopt-edit/good.txt"
+}

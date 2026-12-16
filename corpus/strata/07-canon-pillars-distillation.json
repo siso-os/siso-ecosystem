@@ -1,0 +1,193 @@
+{
+  "schema": "siso.canon-pillars/1",
+  "generated": "2026-12-10",
+  "readFirst": [
+    "Bedrock was not read in this run. Gate and pack names refer to files 01, 02, 03 and 05 in this folder.",
+    "Book laws are from recall unless a row id follows. Recall is marked with a tilde.",
+    "Every falsifier is binary and was written before any test was run."
+  ],
+  "tagLegend": {
+    "PRIMARY": "owner's page, paper or book. ✓id = literal match this run (row in _evidence/); ✓p = matched in the 9 and 10 December local runs; ~ = recall or search summary; 2° = secondary source only",
+    "MEASURED": "a command run in this run (_bench/) or a number recorded in a named local document; 'brief' = the mission brief's inventory, not re-run",
+    "DERIVED": "arithmetic on the others; formula given",
+    "HYPOTHESIS": "a design claim, with the observation that would kill it"
+  },
+  "pillars": [
+    {
+      "id": "exo-2",
+      "work": "Exponential Organizations 2.0 (2023)",
+      "authors": [
+        "Salim Ismail",
+        "Peter H. Diamandis",
+        "Michael S. Malone"
+      ],
+      "coreLaw": "Output scales faster than headcount when a massive transformative purpose is paired with ten attributes: five that reach outside the organisation (SCALE: staff on demand, community and crowd, algorithms, leveraged assets, engagement) and five that keep control inside (IDEAS: interfaces, dashboards, experimentation, autonomy, social technologies). [PRIMARY: Exponential Organizations 2.0 ~; the owner's site lists the 2.0 model beside a newer 3.0 model ✓E-12; 3.0 letters not read, E-29]",
+      "operationalMechanic": "Each attribute becomes one pack capability plus one binary probe a machine runs. The model is a versioned data file, so a newer model is a data swap. A cash-conversion-cycle number is computed beside them from the event log. [DERIVED: cash cycle = days of inventory + days of receivables - days of payables]",
+      "bedrockGateOrPack": "Pack organ 3, diag/exo-2.0.json (file 03). Probes run by the assembly command on day 7 (file 05).",
+      "falsifier": "[HYPOTHESIS: a client born with every probe green needs as many owner-minutes per week over 30 days as one born with none ⇒ the attributes buy no leverage here] Second check: two packs of visibly different maturity score within one probe of each other ⇒ the probes do not discriminate."
+    },
+    {
+      "id": "simple-made-easy",
+      "work": "Simple Made Easy (talk, 2011), read with first-principles decomposition",
+      "authors": [
+        "Rich Hickey"
+      ],
+      "coreLaw": "Simple means not interleaved; easy means near to hand. Complexity is made by braiding independent things together, and it is what limits reliability and change. [PRIMARY: Hickey, Simple Made Easy, talk transcript ✓E-41]",
+      "operationalMechanic": "One concept per module. Values and data instead of stateful objects. A vertical is data; the engine is code. Reason from a measured floor (latency, bytes, conservation), never from analogy. [HYPOTHESIS: a design choice in files 01 to 05 cannot be traced to a measured floor or a cited source ⇒ it is analogy; remove it]",
+      "bedrockGateOrPack": "Pack rule 'no code in a pack' (file 03, section 1); zero-runtime-dependency rule; module contract 'no tenant word'; gate ablation H28.",
+      "falsifier": "[HYPOTHESIS: compiling a second, unseen vertical changes any line under the compiler or module source ⇒ vertical and engine are still braided] Binary: the source diff is empty after the second vertical compiles."
+    },
+    {
+      "id": "ddia",
+      "work": "Designing Data-Intensive Applications (2017)",
+      "authors": [
+        "Martin Kleppmann"
+      ],
+      "coreLaw": "Make data flow explicit. An append-only log is the source of truth; every other store is a derived view that can be rebuilt. Exactly-once effect is at-least-once delivery plus idempotence. Old and new readers must coexist while a schema changes. [PRIMARY: Kleppmann, Designing Data-Intensive Applications ~]",
+      "operationalMechanic": "Event ledger is append-only. Derived tables are maintained from it and checked by rebuild-and-diff. Every external effect goes through an outbox with an idempotency key. Each schema change is checked against the previous release's statements. [MEASURED: brief lists PREPARE, rollback harness and wire shadow diff]",
+      "bedrockGateOrPack": "H40 derived views; organ 2 outbox and idempotency modules; U5 evolution prover; previous-release statement check on day 6.",
+      "falsifier": "[HYPOTHESIS: after a simulated year, dropping and rebuilding every derived table from the ledger changes any row ⇒ the log is not the source of truth] [HYPOTHESIS: delivering every outbox message twice changes any external effect count ⇒ not idempotent]"
+    },
+    {
+      "id": "tigerstyle",
+      "work": "TigerStyle (TIGER_STYLE.md)",
+      "authors": [
+        "TigerBeetle team"
+      ],
+      "coreLaw": "Put a limit on everything. Assert on both sides of every boundary, about two assertions per function. Functions stay under 70 lines. Allocate at start-up. Zero dependencies and zero technical debt. [PRIMARY: TIGER_STYLE.md ✓C3-01, C3-02, C3-04, C3-05, C3-06, C3-07]",
+      "operationalMechanic": "A bounds lint: every loop, queue, retry, payload and page declares a maximum. An assertion-density floor and invariant calls in emitted handlers. Simulation runs continuously on idle cores and stores failing seeds. [PRIMARY: owner newsletter, simulation 24x7 on 1024 cores ✓C3-11]",
+      "bedrockGateOrPack": "Bounds lint and invariant() (10 December dossier item 11); H30 fuzz orchestrator on day 4; zero-dependency rule; U6 page budgets.",
+      "falsifier": "[HYPOTHESIS: a planted unbounded retry or queue compiles ⇒ the lint is not enforcing] The style alone is not sufficient: an independent tester found seven crashes and two safety issues in the system that wrote it [PRIMARY: jepsen.io ✓C3-09, C3-10], so this pillar passes only if the crucible also finds nothing."
+    },
+    {
+      "id": "aposd",
+      "work": "A Philosophy of Software Design (2018)",
+      "authors": [
+        "John Ousterhout"
+      ],
+      "coreLaw": "Complexity is whatever makes a system hard to understand or change, and it arrives in small increments. Fight it with deep modules: a small interface over a large implementation. Define errors out of existence. [PRIMARY: Ousterhout, A Philosophy of Software Design ~; book page ✓E-46, existence only]",
+      "operationalMechanic": "Measure depth: implementation lines per exported symbol. The compiler is the deep module: 40 spec lines yield 1,056 emitted lines, 26x. [MEASURED: EDG compiler prototype README] Errors are defined out: a float money field cannot be declared; a secret field cannot be read through generated code. [MEASURED: same]",
+      "bedrockGateOrPack": "Organ 1 compiler; day-1 manifest reports lines and exported symbols per module; prover refusals.",
+      "falsifier": "[HYPOTHESIS: after graph v2, spec lines per entity exceed 60 on the two examples ⇒ the interface is leaking detail] [HYPOTHESIS: the manifest shows a module with more than one exported symbol per 20 implementation lines and no written reason ⇒ shallow module]"
+    },
+    {
+      "id": "toc",
+      "work": "The Goal (1984) and the theory of constraints",
+      "authors": [
+        "Eliyahu M. Goldratt",
+        "Jeff Cox"
+      ],
+      "coreLaw": "A system has one constraint and its throughput is set there. Identify it, exploit it, subordinate everything else to it, elevate it, repeat. Time saved anywhere else is not throughput. [PRIMARY: Goldratt, The Goal ~; five focusing steps 2°E-42]",
+      "operationalMechanic": "Name the constraint with data before building. Locally it is owner attention per client, not birth speed: 155 asks in 14 days, 27 waited over 4 hours. [MEASURED: 10 Dec client-factory doc] Limit work in progress: block merges when undeployed work piles up [PRIMARY: shopify.engineering ✓B-68]; cap bug age [PRIMARY: linear.app ✓A-051].",
+      "bedrockGateOrPack": "needs_human marks counted per simulated week against a pack budget (U4; organ 3 'algorithms' probe); H37 merge limit; H11 bug-age limit.",
+      "falsifier": "[HYPOTHESIS: owner decisions per client per week, read from the desk log, are not lower 14 days after day 7 than before ⇒ the week optimised a non-constraint]"
+    },
+    {
+      "id": "accelerate-cd",
+      "work": "Accelerate (2018) and Continuous Delivery (2010)",
+      "authors": [
+        "Nicole Forsgren",
+        "Jez Humble",
+        "Gene Kim",
+        "David Farley"
+      ],
+      "coreLaw": "Speed and stability rise together when small batches flow through one automated path to production. Delivery is measured by change lead time, deployment frequency, failed-deployment recovery time and change failure rate. [PRIMARY: dora.dev ✓E-40 for the first three names; Accelerate and Continuous Delivery ~]",
+      "operationalMechanic": "The signed receipt is the pipeline record: compute the four numbers per client from receipt timestamps. At most two CI rounds per change. [PRIMARY: stripe.dev ✓A-015] Edit-time gates cut the first feedback from 11 s to 794 s down to under 50 ms. [MEASURED: 10 Dec meta-lint dossier; brief]",
+      "bedrockGateOrPack": "Receipt v2 on day 1; healer; upgrade waves H34; perf floors H03.",
+      "falsifier": "[HYPOTHESIS: over 7 days of receipts, lead time falls while the share of fixes that re-fix code touched within 14 days stays above 20% ⇒ speed is being bought with instability] Baseline 15% to 49% by codebase. [MEASURED: 10 Dec client-factory doc, dated 1 Dec]"
+    },
+    {
+      "id": "thinking-in-systems",
+      "work": "Thinking in Systems (2008) and Leverage Points (1999)",
+      "authors": [
+        "Donella H. Meadows"
+      ],
+      "coreLaw": "Behaviour comes from structure: stocks, flows, feedback loops and delays. Leverage runs from constants and parameters (weakest) through feedback loops, information flows and rules up to goals and paradigms (strongest). [PRIMARY: Meadows, Leverage Points ✓E-43; Thinking in Systems ~]",
+      "operationalMechanic": "Do not tune numbers; add the missing feedback loop and shorten its delay. The healer answers in under 50 ms where a CI job took 11 s to 794 s. [MEASURED: brief; 10 Dec meta-lint dossier] Treat each gate as a balancing loop with a measured delay. The rule ledger is the loop that governs the loops. The simulator plots the stocks that matter: cash, inventory, attention. [HYPOTHESIS: the simulated year shows no stock drifting before its invariant fails on any planted bug ⇒ plotting stocks adds nothing over the invariants]",
+      "bedrockGateOrPack": "H17 rule ledger; U1 simulator outputs; H25 change-point detection; edit-time gates as delay removal.",
+      "falsifier": "[HYPOTHESIS: the manifest lists any of the ten commonest fault classes whose detecting loop is slower than the cycle that creates the fault (for example a nightly check on a per-edit fault) ⇒ the delay is in the wrong place] Binary: zero such rows."
+    },
+    {
+      "id": "seven-powers",
+      "work": "7 Powers (2016)",
+      "authors": [
+        "Hamilton Helmer"
+      ],
+      "coreLaw": "Durable returns need a power: a benefit plus a barrier that stops rivals copying it away. The seven are scale economies, network economies, counter-positioning, switching costs, branding, cornered resource and process power. [PRIMARY: Helmer, 7 Powers ~; names not string-matched, E-48]",
+      "operationalMechanic": "Build speed is not a power when rivals rent the same models. Candidates here: process power (gates and receipts as an operating method), network economies (each client's failures immunise the others), scale economies (compiler cost of 1,279 lines paid once for every entity and client). [MEASURED: EDG compiler prototype README] Clients own their source, so custody is not a switching cost. [MEASURED: 10 Dec client-factory doc, trap T8]",
+      "bedrockGateOrPack": "Organ 8 upgrade stream; U8 vaccine network; the two published numbers: pinned share and hours to all upgraded.",
+      "falsifier": "[HYPOTHESIS: with three clients pinned for 30 days, no failure found in one was fixed in another by PR ⇒ the network benefit is zero] [HYPOTHESIS: a competent outsider rebuilds a pack from a client's own repository in under a week ⇒ there is no barrier]"
+    },
+    {
+      "id": "antifragile-inversion",
+      "work": "Antifragile (2012) and inversion",
+      "authors": [
+        "Nassim Nicholas Taleb",
+        "Charlie Munger (inversion, after Carl Jacobi)"
+      ],
+      "coreLaw": "Some systems gain from stressors when failures are small, frequent and cheap. Remove fragility instead of predicting shocks. Solve backwards: list what guarantees failure and remove it. [PRIMARY: Taleb, Antifragile ~; inversion as taught by Munger ~]",
+      "operationalMechanic": "Every incident becomes a seed and a permanent test. A gate is added only with a planted fault it catches and removed when ablation shows it adds no kills. Plans are written as falsifiers first. Calm hides faults that stress shows: 22 of 65 planted bugs survived suites that were green. [MEASURED: 10 Dec meta-lint dossier]",
+      "bedrockGateOrPack": "Organ 7 crucible; U8 data-free reproducers; H28 deletion ledger; the do-not-build list in file 05.",
+      "falsifier": "[HYPOTHESIS: over 30 days any incident class recurs after being seen once, or no gate or rule has been deleted ⇒ the system only accumulates and is not gaining from stress]"
+    },
+    {
+      "id": "deming",
+      "work": "Out of the Crisis (1982)",
+      "authors": [
+        "W. Edwards Deming"
+      ],
+      "coreLaw": "Cease dependence on inspection to achieve quality; build quality into the product in the first place. Most faults belong to the system, not the worker. [PRIMARY: deming.org, the 14 points, point 3 ✓E-39; Out of the Crisis ~]",
+      "operationalMechanic": "Review is inspection. Turn every recurring review comment into a rule, type or prover cell so the fault cannot be written. Treat an agent error as a missing gate or missing context and fix the repository. A finding posted at diff time is fixed far more often than one in an offline list. [PRIMARY: Meta static-analysis report 2°E-06]",
+      "bedrockGateOrPack": "H18 finding-to-rule within 7 days; H01 remediation text on every rule; H04 oracle registry replacing review where an oracle exists; prover refusals.",
+      "falsifier": "[HYPOTHESIS: in a sample of 50 review comments over 7 days, any comment class appears twice with no rule opened ⇒ still inspecting] Binary: zero repeated classes."
+    },
+    {
+      "id": "brooks-larson",
+      "work": "The Mythical Man-Month (1975) and Staff Engineer (2021)",
+      "authors": [
+        "Frederick P. Brooks Jr.",
+        "Will Larson"
+      ],
+      "coreLaw": "Adding people to a late software project makes it later: communication paths grow as n(n-1)/2 while the work does not divide. Conceptual integrity needs few minds. Senior leverage is direction and extended attention, not typing. [PRIMARY: Brooks, The Mythical Man-Month, quotation 2°E-44, formula ~; Larson, staffeng.com ✓E-45]",
+      "operationalMechanic": "One orchestrator owns the design. Workers are isolated and do not talk to each other; coordination goes through plan rows and receipts. The law holds for agents: twenty on flat locks ran at the throughput of two or three. [PRIMARY: cursor.com ✓A-058]",
+      "bedrockGateOrPack": "H13 leases instead of locks; H14 scope check; H39 verifier-only progress bits; one orchestrator per mission.",
+      "falsifier": "[HYPOTHESIS: accepted changes per day at 16 workers are under 2x those at 4 ⇒ coordination cost dominates; stop adding workers]"
+    },
+    {
+      "id": "sre",
+      "work": "Site Reliability Engineering (2016)",
+      "authors": [
+        "Betsy Beyer",
+        "Chris Jones",
+        "Jennifer Petoff",
+        "Niall Richard Murphy"
+      ],
+      "coreLaw": "Reliability is a budget, not a target of 100%: an error budget decides when to ship and when to stop. Operational toil is kept below 50% of an engineer's time so the rest removes future toil. [PRIMARY: sre.google, Eliminating Toil ✓E-35; Embracing Risk, error budgets ✓E-36, heading only]",
+      "operationalMechanic": "One objective and one budget per client. Upgrades go to the smallest unit first, bake, then widen, and roll back on budget burn. [PRIMARY: AWS Builders' Library ✓E-21, C6-01] Toil is measured as asks that need the owner. Every postmortem yields a seed.",
+      "bedrockGateOrPack": "H34 waves and rollback on day 6; organ 8; attention budget in U4; perf floors H03.",
+      "falsifier": "[HYPOTHESIS: a planted regression in an upgrade reaches a second drill tenant, or needs a person to roll back ⇒ the budget is not wired] [HYPOTHESIS: asks needing the owner per client per fortnight do not fall after day 7 ⇒ toil is not being removed] Baseline 155 asks in 14 days across the roster. [MEASURED: 10 Dec client-factory doc]"
+    },
+    {
+      "id": "rea",
+      "work": "The REA Accounting Model (1982)",
+      "authors": [
+        "William E. McCarthy"
+      ],
+      "coreLaw": "Every economic event is one half of an exchange: a decrease in one resource is paired with an increase in another, between two agents. Books are a view over those events, not the source. [PRIMARY: McCarthy, The Accounting Review 1982 2°D1-01]",
+      "operationalMechanic": "Type each entity as resource, event with its dual, or agent. The compiler emits conservation views and refuses an event without a dual. A conservation check is one aggregate query: 0 imbalance after 311,088 orders, and 0 again under row-level security. [MEASURED: _bench/results.json]",
+      "bedrockGateOrPack": "Organ 1 exchange typing on day 2; U4 executable economics on day 4.",
+      "falsifier": "[HYPOTHESIS: of ten planted economic bugs in a simulated year, under 8 are caught with no hand-written assertion, or the typing adds over 30% to spec lines ⇒ it is not earning its lines]"
+    },
+    {
+      "id": "bitter-lesson",
+      "work": "The Bitter Lesson (2019)",
+      "authors": [
+        "Richard S. Sutton"
+      ],
+      "coreLaw": "General methods that leverage computation are ultimately the most effective, and by a large margin; hand-built knowledge helps early and then plateaus. [PRIMARY: Sutton, The Bitter Lesson ✓E-37]",
+      "operationalMechanic": "Spend effort on evaluators, simulators and search, not on hand-written domain rules, prompts or skills. Anything with a deterministic evaluator becomes a search target. [PRIMARY: deepmind.google AlphaEvolve ✓B-29, B-30] Domain knowledge lives in pack data that a model drafts and a prover checks. 92 of 98 published skills had no significant effect. [PRIMARY: arXiv 2603.15401 ✓p]",
+      "bedrockGateOrPack": "H20 evaluator-driven search; H10 delete domain skills; organ 4 synthesizer; U9 routing on receipts.",
+      "falsifier": "[HYPOTHESIS: on 20 replayed tasks a hand-written skill beats no-skill-plus-gates by 10 points ⇒ keep that skill; otherwise delete it] Binary per skill."
+    }
+  ]
+}

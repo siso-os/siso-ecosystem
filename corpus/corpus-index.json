@@ -1,0 +1,288 @@
+{
+ "schema": "siso.corpus-index/1",
+ "generatedAt": "2026-12-14",
+ "fileCount": 31,
+ "totalItems": 1122,
+ "totalBytes": 876018,
+ "entries": [
+  {
+   "id": "strata/01-coding-language-physics",
+   "path": "strata/01-coding-language-physics.json",
+   "group": "strata",
+   "schema": "siso.corpus-stratum/1",
+   "bytes": 6401,
+   "sha256": "b666dad0c5af413b6990733622c51d1f9b96348beb87e6ac495c121ab6e34096",
+   "itemCount": 12
+  },
+  {
+   "id": "strata/02-reasoning-first-principles",
+   "path": "strata/02-reasoning-first-principles.json",
+   "group": "strata",
+   "schema": "siso.corpus-stratum/1",
+   "bytes": 6955,
+   "sha256": "1f091f7c4d104a514f6ff657c78728c1c4ad2f6f20c18d38ea34b7b6e14d349e",
+   "itemCount": 12
+  },
+  {
+   "id": "strata/03-bigtech-software-factories",
+   "path": "strata/03-bigtech-software-factories.json",
+   "group": "strata",
+   "schema": "siso.corpus-stratum/1",
+   "bytes": 5808,
+   "sha256": "b40989c885559b45b7e40043b26f8a6ff40a64db76d759c969361adc02dd0b52",
+   "itemCount": 10
+  },
+  {
+   "id": "strata/04-business-economics-exo",
+   "path": "strata/04-business-economics-exo.json",
+   "group": "strata",
+   "schema": "siso.corpus-stratum/1",
+   "bytes": 6333,
+   "sha256": "54bd877f03acb7a8ede7474a007efc21e491639fa77050f74f5d28d01c0655c3",
+   "itemCount": 10
+  },
+  {
+   "id": "strata/05-human-philosophy-governance",
+   "path": "strata/05-human-philosophy-governance.json",
+   "group": "strata",
+   "schema": "siso.corpus-stratum/1",
+   "bytes": 5592,
+   "sha256": "676b04fa434506950c7b95bc8aedd6a90ca96ae52ccced47e25889d162e04ffb",
+   "itemCount": 11
+  },
+  {
+   "id": "strata/06-founder-intent-and-god-questions",
+   "path": "strata/06-founder-intent-and-god-questions.json",
+   "group": "strata",
+   "schema": "siso.corpus-stratum/1",
+   "bytes": 77502,
+   "sha256": "ac200cbeec6213ad84ee4b11b58f200c8e44f682d669b70e26af84dda934ed6e",
+   "itemCount": 118
+  },
+  {
+   "id": "strata/07-battle-train-telemetry",
+   "path": "strata/07-battle-train-telemetry.json",
+   "group": "strata",
+   "schema": "siso.corpus-stratum/1",
+   "bytes": 49088,
+   "sha256": "90fd7806755c76f78b11cacd3de0c09e0e564745803f84844b752d000d1fbb30",
+   "itemCount": 49
+  },
+  {
+   "id": "strata/07-canon-pillars-distillation",
+   "path": "strata/07-canon-pillars-distillation.json",
+   "group": "strata",
+   "schema": "siso.canon-pillars/1",
+   "bytes": 19285,
+   "sha256": "4c97fe5f3106551bf4d16392c1e908a106e76a2dca0abd26a2b0ac05966c50d9",
+   "itemCount": 1
+  },
+  {
+   "id": "strata/08-ecosystem-banks-and-sovereignty",
+   "path": "strata/08-ecosystem-banks-and-sovereignty.json",
+   "group": "strata",
+   "schema": "siso.corpus-stratum/1",
+   "bytes": 14123,
+   "sha256": "11b724922baf9d6995192ef341f15ae6b45c64b3b1048fdf82f4cdc457fd5724",
+   "itemCount": 14
+  },
+  {
+   "id": "strata/09-platform-topology-store-and-reality-gates",
+   "path": "strata/09-platform-topology-store-and-reality-gates.json",
+   "group": "strata",
+   "schema": "siso.corpus-stratum/1",
+   "bytes": 6839,
+   "sha256": "1d29abcd1318d97e849eb85bffa7c6fc1389885f31192244caaea9529f77ccd1",
+   "itemCount": 6
+  },
+  {
+   "id": "strata/10-harvested-industry-verticals",
+   "path": "strata/10-harvested-industry-verticals.json",
+   "group": "strata",
+   "schema": "siso.corpus-stratum/1",
+   "bytes": 94821,
+   "sha256": "b876228521f85ec2f6c1452ad13064966dc069a566527c935d65c55abaa00d30",
+   "itemCount": 50
+  },
+  {
+   "id": "strata/11-design-system-and-universal-knowledge",
+   "path": "strata/11-design-system-and-universal-knowledge.json",
+   "group": "strata",
+   "schema": "siso.corpus-stratum/1",
+   "bytes": 61403,
+   "sha256": "0f8ed7ee451506040d9cf4d1ee325544347cadb1291fad839a8f0c3d0eaa6413",
+   "itemCount": 129
+  },
+  {
+   "id": "strata/12-harness-ci-and-ops-patterns",
+   "path": "strata/12-harness-ci-and-ops-patterns.json",
+   "group": "strata",
+   "schema": "siso.corpus-stratum/1",
+   "bytes": 26912,
+   "sha256": "c51dbd2b8dcdc1d0d2ef38ce6d9ae262c2a9810e38475add57b009e8418f4386",
+   "itemCount": 26
+  },
+  {
+   "id": "strata/13-agent-compute-and-context-physics",
+   "path": "strata/13-agent-compute-and-context-physics.json",
+   "group": "strata",
+   "schema": "siso.corpus-stratum/1",
+   "bytes": 25582,
+   "sha256": "0dc8bacfb02f354f71f06a910139b285abfd0299b18607d1bc7c5146515d4998",
+   "itemCount": 14
+  },
+  {
+   "id": "strata/14-spells-metamagic-and-god-questions",
+   "path": "strata/14-spells-metamagic-and-god-questions.json",
+   "group": "strata",
+   "schema": "siso.corpus-stratum/1",
+   "bytes": 7484,
+   "sha256": "dad123e461c76863747c7d6b5e47add0582bd9352e7e4edf2d0ce21739ad5685",
+   "itemCount": 10
+  },
+  {
+   "id": "infra/budget-playbooks",
+   "path": "infra/budget-playbooks.json",
+   "group": "infra",
+   "schema": "siso.infra-budget-playbooks/1",
+   "bytes": 5638,
+   "sha256": "19e6dee0bac7b514ff32e7bf7ac979a86359436e5460858cc8e932f7e4792859",
+   "itemCount": 3
+  },
+  {
+   "id": "infra/oss-physics-breakers",
+   "path": "infra/oss-physics-breakers.json",
+   "group": "infra",
+   "schema": "siso.gap-breaker-candidates/1",
+   "bytes": 56922,
+   "sha256": "30aa193e62ad530c33113656d4fe707a2eeec2493f65d79dfd9644ab7aa0d562",
+   "itemCount": 57
+  },
+  {
+   "id": "infra/providers",
+   "path": "infra/providers.json",
+   "group": "infra",
+   "schema": "siso.infra-providers/1",
+   "bytes": 11699,
+   "sha256": "b6ebf300a53e176160e0cd652602ed91a30d6426bd28a10dcaafaeb5be49a83c",
+   "itemCount": 6
+  },
+  {
+   "id": "infra/radar-latest",
+   "path": "infra/radar-latest.json",
+   "group": "infra",
+   "schema": "siso.infra-model-radar/1",
+   "bytes": 9385,
+   "sha256": "9d9a07bc2a8aaffef176b945d38b9668d5e43ae95d0c4fca86ee077999e8fa4f",
+   "itemCount": 15
+  },
+  {
+   "id": "infra/startup-credits-and-tiers",
+   "path": "infra/startup-credits-and-tiers.json",
+   "group": "infra",
+   "schema": "siso.infra-credits-and-tiers/1",
+   "bytes": 7468,
+   "sha256": "9623b9bd28f0dc3c3e2959adc70dfaf6c49d3b9f2063c6a0f474fcb079ef3df7",
+   "itemCount": 1
+  },
+  {
+   "id": "vision/founder-north-star",
+   "path": "vision/founder-north-star.json",
+   "group": "vision",
+   "schema": "siso.founder-north-star/1",
+   "bytes": 5895,
+   "sha256": "5906c4d9e984411b5038fe9466ee3e7878df7f7682691f90e91c7ebfaab9a80f",
+   "itemCount": 12
+  },
+  {
+   "id": "pavement/builders",
+   "path": "pavement/builders.json",
+   "group": "pavement",
+   "schema": "siso.pavement-builders/1",
+   "bytes": 34579,
+   "sha256": "0232b4c5e48283c172c808a8f923b4878a55896824542ae1e1b79ae653bde3e9",
+   "itemCount": 30
+  },
+  {
+   "id": "pavement/verticals",
+   "path": "pavement/verticals.json",
+   "group": "pavement",
+   "schema": "siso.pavement-verticals/1",
+   "bytes": 23716,
+   "sha256": "ef505e789837dc5b92aadcf0fd8a403dbdbafda9ef388066ed2a278244bc8dd0",
+   "itemCount": 20
+  },
+  {
+   "id": "store/starter-25-blocks",
+   "path": "store/starter-25-blocks.json",
+   "group": "store",
+   "schema": "siso.software-store-catalog/1",
+   "bytes": 37865,
+   "sha256": "2a1118ed4cf47db71ce91fe936b338f6b04f183c789bbb91d03ea2db62f22560",
+   "itemCount": 25
+  },
+  {
+   "id": "store/store-schema",
+   "path": "store/store-schema.json",
+   "group": "store",
+   "schema": "unknown",
+   "bytes": 11126,
+   "sha256": "33d048a912c6d0e426cee8117c3820ff6eb8deebbb93d238260dfd2b1f7a7e02",
+   "itemCount": 1
+  },
+  {
+   "id": "drives/drives",
+   "path": "drives/drives.json",
+   "group": "drives",
+   "schema": "siso.drive-and-domain-registry/1",
+   "bytes": 5163,
+   "sha256": "7b4e4411fcde93b4dbc408e4e67daa430b980b820bdbc5bc195010b43d1e1db7",
+   "itemCount": 14
+  },
+  {
+   "id": "IMMORTAL-IDEAS",
+   "path": "IMMORTAL-IDEAS.json",
+   "group": "ledgers",
+   "schema": "siso.immortal-ideas/1",
+   "bytes": 13575,
+   "sha256": "e399c0a8ed14a5fa323debdb5fa495ccc7f2aa7e3a777a2e00f9b18550fe09a3",
+   "itemCount": 17
+  },
+  {
+   "id": "LEVERAGE-LADDER",
+   "path": "LEVERAGE-LADDER.json",
+   "group": "ledgers",
+   "schema": "siso.leverage-ladder/1",
+   "bytes": 5856,
+   "sha256": "9b3d35c969de1a232d8a60347cf09aeb9246919720f7e5c2456af6c14b3c2342",
+   "itemCount": 13
+  },
+  {
+   "id": "ui/catalogue",
+   "path": "ui/catalogue.json",
+   "group": "ui",
+   "schema": "siso.ui-curated-components/v1",
+   "bytes": 153180,
+   "sha256": "7c2b4f40944a0edfec6e9b97367fbfb9f4553111f3f3ae2aeffdcb8bbce5e52d",
+   "itemCount": 299
+  },
+  {
+   "id": "ui/planet-libraries",
+   "path": "ui/planet-libraries.json",
+   "group": "ui",
+   "schema": "siso.ui-libraries-planet/v1",
+   "bytes": 70608,
+   "sha256": "366cc747e7225086acbc673761346d4461762914a3b1f90876d22ae7a25b1ad0",
+   "itemCount": 127
+  },
+  {
+   "id": "12-compounded-discoveries",
+   "path": "12-compounded-discoveries.json",
+   "group": "ledgers",
+   "schema": "siso.corpus-stratum/1",
+   "bytes": 9215,
+   "sha256": "0550a06ebe369563c8ee72182c5fcd8839e5610f51003ec7564c1c3cbf2f7193",
+   "itemCount": 10
+  }
+ ]
+}

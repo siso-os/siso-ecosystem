@@ -1,0 +1,56 @@
+{
+  "command": [
+    "node",
+    "--test",
+    "specs/conformance/cli.test.ts"
+  ],
+  "recordedAt": "2026-12-10T14:13:26.845239+00:00",
+  "suiteSha256": "4b80000a11dd8b7f5b8847fec73c7050a7eaa384223c89d528ceec8305bc168e",
+  "total": 8,
+  "passed": 8,
+  "failed": 0,
+  "skipped": 0,
+  "cases": [
+    "kit stamps a consumer that sync accepts",
+    "grade returns its score and explains the missing vault lock",
+    "locks rejects a consumer missing the enforcement files",
+    "format check refuses a missing budget",
+    "matrix scan emits the same manifest on disk and on the wire",
+    "SCAR-2 adopt upgrade reports a conflict and preserves consumer bytes",
+    "SCAR-3 lint owners resolve installed tools for a consumer without local binaries",
+    "SCAR-1 kit doctor reports scanner exit 6 and accepts a clean scan"
+  ],
+  "runs": 3,
+  "observations": [
+    {
+      "tests": 8,
+      "pass": 8,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0,
+      "exitCode": 0,
+      "tapSha256": "5b8e6bc7a76da01ae060b913c42001416dec37a4ab2a3550b1afdb55eb6e5d89"
+    },
+    {
+      "tests": 8,
+      "pass": 8,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0,
+      "exitCode": 0,
+      "tapSha256": "adaefa901191b81c37eba061cfc87ef3c8c98cfa18b9d25aab886419ccbb0a21"
+    },
+    {
+      "tests": 8,
+      "pass": 8,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0,
+      "exitCode": 0,
+      "tapSha256": "9c2a76f81b0cdebf9fcbdd665edead12c1500890f054cd040874eeb3d08c857c"
+    }
+  ]
+}

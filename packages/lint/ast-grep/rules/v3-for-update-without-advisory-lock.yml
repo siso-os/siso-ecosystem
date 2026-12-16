@@ -1,0 +1,21 @@
+id: v3-for-update-without-advisory-lock
+language: typescript
+severity: error
+message: "SELECT ... FOR UPDATE on a submission/week row that may not exist yet locks nothing; two writers both insert."
+note: "Fix: take SELECT pg_advisory_xact_lock(hashtext($key)) in the same transaction before the read, then FOR UPDATE."
+ignores: ["**/*.test.ts", "**/*.spec.ts", "**/fixtures/**"]
+rule:
+  all:
+    - any:
+        - kind: string
+        - kind: template_string
+    - regex: "(?is)select[\\s\\S]*(submission|week)[\\s\\S]*for\\s+update"
+    - not:
+        inside:
+          stopBy: end
+          any:
+            - kind: function_declaration
+            - kind: arrow_function
+            - kind: function_expression
+            - kind: method_definition
+          regex: "pg_advisory_xact_lock"

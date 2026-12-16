@@ -1,0 +1,16 @@
+id: v2-weak-hash
+snapshots:
+  createHash("sha1");:
+    fixed: createHash('sha256');
+    labels:
+    - source: createHash("sha1")
+      style: primary
+      start: 0
+      end: 18
+  createHash('md5').update(x).digest('hex');:
+    fixed: createHash('sha256').update(x).digest('hex');
+    labels:
+    - source: createHash('md5')
+      style: primary
+      start: 0
+      end: 17

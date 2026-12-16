@@ -1,0 +1,6 @@
+id: v2-raw-use-effect-ts
+valid:
+  - "const v = useMemo(() => f(x), [x]);"
+invalid:
+  - "useEffect(() => { tick(); }, []);"
+  - "R.useEffect(() => { tick(); }, []);"

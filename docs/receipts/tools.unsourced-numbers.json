@@ -1,0 +1,30 @@
+{
+  "schema": "siso.feature-receipt/2",
+  "feature": "tools.unsourced-numbers",
+  "verifier": "node --test bin/siso-unsourced-numbers.test.ts",
+  "runs": [
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 56
+    },
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 56
+    }
+  ],
+  "inputs": {
+    "files": 11,
+    "sha256": "1cdaf9ae96c48b080fe74c65010a2e47047732a961a176c97ea3a2dd39df49ef"
+  },
+  "planted": {
+    "mutants": [
+      "M-X04"
+    ],
+    "killed": [
+      "M-X04"
+    ]
+  },
+  "ms": 3928
+}

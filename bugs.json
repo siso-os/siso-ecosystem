@@ -1,0 +1,185 @@
+{
+  "schema": "siso.bugs.v1",
+  "bugs": [
+    {
+      "id": "AUDIT-111-P06b",
+      "description": "releaseEnds, the fairness liveness property, is checked by nothing: Apalache refuses fairness, quint's y/N prompt exited 0 on CI so P06's temporal step was green without a check, and TLC does not finish on the unbounded spec",
+      "fixture": "test/bugs/releaseends-unchecked",
+      "expected_failure": true,
+      "bug": true
+    }
+  ],
+  "closed": [
+    {
+      "id": "AUDIT-111-P01",
+      "description": "verify's prove step compared input hashes only: a 6-line re-hash forged a proof",
+      "source": "hostile re-audit of v1.1.1, P01",
+      "closedBy": {
+        "test": "test/survivors-and-locks.test.ts",
+        "name": "the 6-line re-hash forgery is red"
+      }
+    },
+    {
+      "id": "AUDIT-111-P02",
+      "description": "the heavy CI job never installed gitleaks or actionlint, so verify could not run there",
+      "source": "hostile re-audit of v1.1.1, P02",
+      "closedBy": {
+        "test": "test/locks.test.ts",
+        "name": "each gate-weakening edit in ATTACKS is red"
+      }
+    },
+    {
+      "id": "AUDIT-111-P03",
+      "description": "the pull-request job ran no test, no proof and no locks",
+      "source": "hostile re-audit of v1.1.1, P03",
+      "closedBy": {
+        "test": "test/locks.test.ts",
+        "name": "bedrock HEAD holds every lock the audit named"
+      }
+    },
+    {
+      "id": "AUDIT-111-P04",
+      "description": "five deploy-path decisions (health code, smoke version, prune, app name, artifact cap) had no killing test",
+      "source": "hostile re-audit of v1.1.1, P04",
+      "closedBy": {
+        "test": "packages/deploy/pull-deploy.test.ts",
+        "name": "smoke check (P3): the served version must equal the release version exactly"
+      }
+    },
+    {
+      "id": "AUDIT-111-P05",
+      "description": "seven more decisions (secret entropy, ratchet, hook policy and others) had no killing test",
+      "source": "hostile re-audit of v1.1.1, P05",
+      "closedBy": {
+        "test": "packages/contract/secret-patterns.test.ts",
+        "name": "A2 boundary"
+      }
+    },
+    {
+      "id": "AUDIT-111-P06",
+      "description": "the liveness property and the model-check depth were checked by nothing",
+      "source": "hostile re-audit of v1.1.1, P06",
+      "closedBy": {
+        "test": "test/survivors-and-locks.test.ts",
+        "name": "every probe holds on bedrock HEAD"
+      }
+    },
+    {
+      "id": "AUDIT-111-P07",
+      "description": "the sandbox had no syscall filter, no resource limits and allowed nested user namespaces",
+      "source": "hostile re-audit of v1.1.1, P07",
+      "closedBy": {
+        "test": "packages/deploy/bwrap-sandbox.test.ts",
+        "name": "LIVE bwrap (P07): Seccomp 2 and NoNewPrivs 1"
+      }
+    },
+    {
+      "id": "AUDIT-111-P08",
+      "description": "the HAR scrubber kept every secret not on a fixed name list",
+      "source": "hostile re-audit of v1.1.1, P08",
+      "closedBy": {
+        "test": "packages/ui-verify/route-har-replay.test.ts",
+        "name": "P08: the 13 probe cases each leave no marker in the HAR"
+      }
+    },
+    {
+      "id": "AUDIT-111-P09",
+      "description": "sql-typegen kept the last of two same-named columns and typed money columns as float",
+      "source": "hostile re-audit of v1.1.1, P09",
+      "closedBy": {
+        "test": "test/sql-typegen.test.ts",
+        "name": "P09: two columns with one name"
+      }
+    },
+    {
+      "id": "AUDIT-111-P10",
+      "description": "the command guard read command text only, so indirection and Glob reached enforcement files and secrets",
+      "source": "hostile re-audit of v1.1.1, P10",
+      "closedBy": {
+        "test": "test/command-guard.test.ts",
+        "name": "P10: the Edit tool cannot reach any enforcement file"
+      }
+    },
+    {
+      "id": "AUDIT-111-P11",
+      "description": "the compaction canary passed a summary that contradicted its intact pinned block",
+      "source": "hostile re-audit of v1.1.1, P11",
+      "closedBy": {
+        "test": "packages/harness/compaction-canary.test.ts",
+        "name": "P11 HOSTILE: five summaries that contradict an intact block each fail clo"
+      }
+    },
+    {
+      "id": "AUDIT-111-P12",
+      "description": "the flywheel receipt was for an older tree, the bug register was empty and corpus files had no reader",
+      "source": "hostile re-audit of v1.1.1, P12",
+      "closedBy": {
+        "test": "bin/siso-flywheel-fresh.test.ts",
+        "name": "P12: bumping package.json without a new run receipt is red"
+      }
+    },
+    {
+      "id": "AUDIT-111-P13",
+      "description": "the private-term rule was off inside verify and the matcher saw only plain text",
+      "source": "hostile re-audit of v1.1.1, P13",
+      "closedBy": {
+        "test": "bin/siso-oss-check.test.ts",
+        "name": "P13: eight obfuscations of a private term and a binary file are findings"
+      }
+    },
+    {
+      "id": "AUDIT-111-P14",
+      "description": "the crucible asserted on wall-clock milliseconds and failed under load",
+      "source": "hostile re-audit of v1.1.1, P14",
+      "closedBy": {
+        "test": "test/crucible/crucible.test.ts",
+        "name": "the CPU budget has teeth"
+      }
+    },
+    {
+      "id": "AUDIT-111-P15",
+      "description": "the stamped launcher ran any $SISO_KIT before the kit commit pinned in kit.lock",
+      "source": "hostile re-audit of v1.1.1, P15",
+      "closedBy": {
+        "test": "bin/siso-kit.test.ts",
+        "name": "P15: a $SISO_KIT whose main() prints"
+      }
+    },
+    {
+      "id": "AUDIT-111-P16",
+      "description": "no line-width rule, no source budget and no function size rules",
+      "source": "hostile re-audit of v1.1.1, P16",
+      "closedBy": {
+        "test": "bin/siso-format-check.test.ts",
+        "name": "P16: a 161-character line is red"
+      }
+    },
+    {
+      "id": "AUDIT-111-P17",
+      "description": "the deploy traffic switch was a fake binary and the restore drill was rendered, never run",
+      "source": "hostile re-audit of v1.1.1, P17",
+      "closedBy": {
+        "test": "packages/deploy/rehearsal.test.ts",
+        "name": "P17 rehearsal: real Caddy -> kamal-proxy swap with zero refused requests"
+      }
+    },
+    {
+      "id": "AUDIT-111-P18",
+      "description": "DST drove a toy reducer, not the release ledger",
+      "source": "hostile re-audit of v1.1.1, P18",
+      "closedBy": {
+        "test": "packages/dst/release-ledger-dst.test.ts",
+        "name": "P18: a planted double-apply (no in-flight guard) is found"
+      }
+    },
+    {
+      "id": "AUDIT-111-P19",
+      "description": "the local gate cache carried no signature, so a hand-written green entry was believed",
+      "source": "hostile re-audit of v1.1.1, P19",
+      "closedBy": {
+        "test": "bin/siso-check.test.ts",
+        "name": "P19: a hand-written green entry for a red tree is ignored"
+      }
+    }
+  ]
+}

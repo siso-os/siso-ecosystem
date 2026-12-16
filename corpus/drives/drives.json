@@ -1,0 +1,149 @@
+{
+  "schema": "siso.drive-and-domain-registry/1",
+  "updatedAt": "2026-12-10",
+  "invariant":
+    "Drive/host metadata ≤256 KiB. No item rows, raw PII or credentials. GitHub Release assets or age vaults. Verify bytes/SHA-256: packages/think/locator.ts.",
+  "planes": {
+    "public": "Public siso-os repos; public-domain or open metadata only.",
+    "private": "Private repos; non-personal, licence-cleared assets/components/thumbnails.",
+    "sealed": "Private repos + age encryption before upload (owner machine keys only; listed here by id and class only, never contents).",
+    "excluded": "Regulated client personal data (Vietnam Law 91/2025/QH15 + Decree 356/2025, superseding Decree 13/2023) stays strictly on client-owned machines and never enters any drive."
+  },
+  "drives": [
+    {
+      "id": "asset-bank",
+      "repo": "siso-os/siso-asset-bank",
+      "plane": "private",
+      "licence": "per-asset-verdict-ladder",
+      "gitMiB": 10.2,
+      "releaseCount": 7,
+      "assetCount": 1571,
+      "payloadBytes": 511993814260,
+      "locator": "data/copies*.json + HTTP Range inside .tar release assets (SHA-256 verified)",
+      "status": "live"
+    },
+    {
+      "id": "book-library",
+      "repo": "siso-os/siso-book-library",
+      "plane": "public",
+      "licence": "public-domain",
+      "gitMiB": 3.3,
+      "releaseCount": 2,
+      "assetCount": 9,
+      "payloadBytes": 11323351743,
+      "items": 79071,
+      "locator": "payload-v1/locator.sqlite.gz -> (asset, offset, length, sha256)",
+      "status": "live"
+    },
+    {
+      "id": "world-graph",
+      "repo": "siso-os/siso-world-graph",
+      "plane": "public",
+      "licence": "MIT code; per-source metadata and per-asset rights verdicts",
+      "domains": [
+        "people",
+        "companies",
+        "books",
+        "podcasts",
+        "declassified-gov",
+        "ai-models",
+        "whitepapers",
+        "oss-datasets"
+      ],
+      "bridge": {
+        "id": "atlas",
+        "capability": "atlas.read",
+        "local": "read-only SQLite",
+        "remote": "read-only GET through tenant-scoped DriveReader",
+        "offline": "drive-offline"
+      },
+      "locator": "Pinned public release, asset, byte offset, byte length and range digest",
+      "status": "integration-proposed"
+    },
+    {
+      "id": "component-bank",
+      "repo": "siso-os/siso-component-bank",
+      "plane": "private",
+      "licence": "MIT",
+      "gitMiB": 237,
+      "releaseCount": 0,
+      "locator": "migrate 10.3 MiB root index.jsonl -> GitHub Release asset + locator",
+      "status": "migrate-index-to-release"
+    },
+    {
+      "id": "sealed-relationship-vault",
+      "plane": "sealed",
+      "licence": "private-encrypted",
+      "references": "Owner-local outbound references to public world-graph identifiers",
+      "status": "sealed"
+    },
+    {
+      "id": "declassified-records",
+      "repo": "siso-os/siso-declassified-records",
+      "plane": "public",
+      "licence": "Per-record rights and release verdict",
+      "locator": "Public release asset and verified locator index",
+      "status": "world-graph source"
+    }
+  ],
+  "subdomains": [
+    {
+      "host": "sisolabs.space",
+      "state": "live",
+      "dnaPreset": "labs-lamp",
+      "role": "Labs apex front door (www -> 301 apex)",
+      "dataSource": "ops/estate/os-release/repos.json"
+    },
+    {
+      "host": "ui.sisolabs.space",
+      "state": "live",
+      "dnaPreset": "hub-ember",
+      "role": "21st.dev-style curated UI Hub (default 1,650 reviewed-or-better items; hub. -> 301 ui.; thumbnails in R2/Release assets)",
+      "dataSource": "apps/ui + packages/ui/presets.ts + component-bank release assets"
+    },
+    {
+      "host": "blocks.sisolabs.space",
+      "state": "dns-pending",
+      "dnaPreset": "store-signal",
+      "role": "SISO Software Storefront (25 catalog blocks + honest adoption telemetry + site-modules)",
+      "dataSource": "corpus/store/starter-25-blocks.json + packages/store"
+    },
+    {
+      "host": "kit.sisolabs.space",
+      "state": "dns-pending",
+      "dnaPreset": "kit-terminal",
+      "role": "SISO Agent Kit & Skills browser (pinned SHAs, 3-tier global->client->slice sync, zero-drop route-check)",
+      "dataSource": "skills/ + packages/agent-kit + corpus/AGENT-KIT-SPEC.json"
+    },
+    {
+      "host": "docs.sisolabs.space",
+      "state": "live",
+      "dnaPreset": "labs-lamp",
+      "role": "Public ecosystem documentation"
+    },
+    {
+      "host": "background.sisolabs.space",
+      "state": "live",
+      "dnaPreset": "labs-lamp",
+      "role": "Standalone public showcase (siso-background)"
+    },
+    {
+      "host": "disk-os.sisolabs.space",
+      "state": "live",
+      "dnaPreset": "kit-terminal",
+      "role": "Standalone public showcase (siso-disk-os)"
+    },
+    {
+      "host": "token-lifetime.sisolabs.space",
+      "state": "live",
+      "dnaPreset": "kit-terminal",
+      "role": "Standalone public showcase (siso-token-lifetime)"
+    },
+    {
+      "host": "hub.sisolabs.space",
+      "state": "consolidate-301-to-ui",
+      "dnaPreset": "hub-ember",
+      "role": "Legacy alias to redirect 301 -> ui.sisolabs.space"
+    }
+  ]
+}

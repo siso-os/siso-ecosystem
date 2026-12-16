@@ -1,0 +1,8 @@
+id: v3-unsafe-status-precedence
+valid:
+  - "function parse(t) { if (t.includes('is live')) return 'live'; if (t.includes('offline')) return 'offline'; return 'unknown'; }"
+  - "function parse(s) { if (s === 'offline') return 'end'; if (s === 'public') return 'live'; return 'unknown'; }"
+  - "function parse(t) { if (t.includes('offline')) return 'offline'; return 'unknown'; }"
+invalid:
+  - "function parse(t) { if (t.includes('offline')) return 'offline'; if (t.includes('is live')) return 'live'; return 'unknown'; }"
+  - "function parse(t) { if (/offline/i.test(t)) { return 'end'; } const x = 1; if (/online|public/.test(t)) { return 'live'; } return 'unknown'; }"

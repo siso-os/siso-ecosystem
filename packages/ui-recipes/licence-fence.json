@@ -1,0 +1,912 @@
+{
+  "schema": "siso.ui-licence-fence/v1",
+  "generatedAt": "2026-12-10",
+  "allowedSpdx": [
+    "MIT",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "MPL-2.0",
+    "CC0-1.0"
+  ],
+  "rules": [
+    {
+      "id": "LF-1",
+      "rule": "A library may be installed or vendored only if its live GitHub licence (gh api) resolves to one allowed SPDX id."
+    },
+    {
+      "id": "LF-2",
+      "rule": "NOASSERTION, NONE, Commons Clause, Fair-Use, \"source-available\", custom/proprietary, AGPL/GPL and paid/Pro tiers are blocked: reference-only, never copied."
+    },
+    {
+      "id": "LF-3",
+      "rule": "Split-licence monorepos (MIT core + commercial or GPL packages) are blocked by default; a named community package can be allowed only by an explicit per-package review row."
+    },
+    {
+      "id": "LF-4",
+      "rule": "Registry items must carry tier=free; any tier=pro item is blocked even when the library is MIT."
+    },
+    {
+      "id": "LF-5",
+      "rule": "Every shipped component file carries a `// uihub: <id>` provenance line naming a CURATED-COMPONENTS id; missing line = finding UIHUB_PROVENANCE_MISSING (fails CI)."
+    },
+    {
+      "id": "LF-6",
+      "rule": "A provenance id whose library is not ALLOW (or whose item is not free) = finding UIHUB_LICENCE_BLOCKED (fails CI)."
+    },
+    {
+      "id": "LF-7",
+      "rule": "Derived components keep the upstream copyright notice in a NOTICE/THIRD_PARTY file (MIT/BSD/ISC attribution; Apache-2.0 NOTICE; MPL-2.0 file-level copyleft stays on modified files)."
+    }
+  ],
+  "findingCodes": {
+    "UIHUB_PROVENANCE_MISSING": "component file lacks `// uihub: <id>`",
+    "UIHUB_LICENCE_BLOCKED": "provenance id resolves to a blocked library or non-free tier",
+    "UIHUB_UNKNOWN_ID": "provenance id not present in CURATED-COMPONENTS.json"
+  },
+  "hubLibraries": [
+    {
+      "id": "arc",
+      "name": "Arc",
+      "site": "uiarc.dev",
+      "recordedLicence": "MIT (free tier); Pro is paid",
+      "items": 238,
+      "hubRole": "base",
+      "repo": "kuratlielia/uiarc",
+      "liveSpdx": "MIT",
+      "stars": 1480,
+      "pushedAt": "2026-11-01T14:16:10Z",
+      "verdict": "ALLOW",
+      "allowTiers": [
+        "free"
+      ],
+      "note": "Pro tier (109 items) is paid: excluded"
+    },
+    {
+      "id": "easyui",
+      "name": "EasyUI",
+      "site": "easyui.site",
+      "recordedLicence": "MIT",
+      "items": 108,
+      "hubRole": "pick",
+      "repo": null,
+      "liveSpdx": null,
+      "stars": null,
+      "pushedAt": null,
+      "verdict": "PENDING_LIVE_VERIFICATION",
+      "allowTiers": [],
+      "note": "hub recorded MIT, but no matching public GitHub repo could be confirmed via gh api on 2026-12-10; items stay out of the curated pack until a repo + LICENSE is verified"
+    },
+    {
+      "id": "spaceui",
+      "name": "Space UI",
+      "site": "spaceui.one",
+      "recordedLicence": "MIT",
+      "items": 200,
+      "hubRole": "pick",
+      "repo": null,
+      "liveSpdx": null,
+      "stars": null,
+      "pushedAt": null,
+      "verdict": "PENDING_LIVE_VERIFICATION",
+      "allowTiers": [],
+      "note": "hub recorded MIT, but no matching public GitHub repo could be confirmed via gh api on 2026-12-10; items stay out of the curated pack until a repo + LICENSE is verified"
+    },
+    {
+      "id": "uselayouts",
+      "name": "uselayouts",
+      "site": "uselayouts.com",
+      "recordedLicence": "MIT",
+      "items": 64,
+      "hubRole": "try",
+      "repo": "iurvish/uselayouts",
+      "liveSpdx": "MIT",
+      "stars": 727,
+      "pushedAt": "2026-11-27T04:16:32Z",
+      "verdict": "ALLOW",
+      "allowTiers": [
+        "free"
+      ],
+      "note": null
+    },
+    {
+      "id": "toolcraft",
+      "name": "Toolcraft",
+      "site": "toolcraft.sh",
+      "recordedLicence": "MIT",
+      "items": 29,
+      "hubRole": "internal",
+      "repo": "pixel-point/toolcraft",
+      "liveSpdx": "MIT",
+      "stars": 1268,
+      "pushedAt": "2026-11-30T11:32:37Z",
+      "verdict": "ALLOW",
+      "allowTiers": [
+        "free"
+      ],
+      "note": null
+    },
+    {
+      "id": "devigner",
+      "name": "Devigner",
+      "site": "ui.devigner.cc",
+      "recordedLicence": "MIT",
+      "items": 14,
+      "hubRole": "watch",
+      "repo": null,
+      "liveSpdx": null,
+      "stars": null,
+      "pushedAt": null,
+      "verdict": "PENDING_LIVE_VERIFICATION",
+      "allowTiers": [],
+      "note": "hub recorded MIT, but no matching public GitHub repo could be confirmed via gh api on 2026-12-10; items stay out of the curated pack until a repo + LICENSE is verified"
+    },
+    {
+      "id": "opensourceui",
+      "name": "OpenSourceUI",
+      "site": "opensourceui.in",
+      "recordedLicence": "MIT",
+      "items": 207,
+      "hubRole": "reference",
+      "repo": "bidyut10/opensourceui",
+      "liveSpdx": "MIT",
+      "stars": 909,
+      "pushedAt": "2026-12-05T11:48:35Z",
+      "verdict": "REFERENCE_ONLY_PERMISSIVE",
+      "allowTiers": [],
+      "note": null
+    },
+    {
+      "id": "feralui",
+      "name": "Feral UI",
+      "site": "feralui.dev",
+      "recordedLicence": "MIT (4 repos)",
+      "items": 20,
+      "hubRole": "skip",
+      "repo": null,
+      "liveSpdx": null,
+      "stars": null,
+      "pushedAt": null,
+      "verdict": "PENDING_LIVE_VERIFICATION",
+      "allowTiers": [],
+      "note": "hub recorded MIT, but no matching public GitHub repo could be confirmed via gh api on 2026-12-10; items stay out of the curated pack until a repo + LICENSE is verified"
+    },
+    {
+      "id": "kobra",
+      "name": "Kobra",
+      "site": "kobra.systems",
+      "recordedLicence": "Paid",
+      "items": 86,
+      "hubRole": "reference",
+      "repo": null,
+      "liveSpdx": null,
+      "stars": null,
+      "pushedAt": null,
+      "verdict": "BLOCKED_PAID",
+      "allowTiers": [],
+      "note": null
+    },
+    {
+      "id": "kinetics",
+      "name": "Kinetics",
+      "site": "kinetics.colorion.co",
+      "recordedLicence": "none",
+      "items": 153,
+      "hubRole": "reference",
+      "repo": null,
+      "liveSpdx": null,
+      "stars": null,
+      "pushedAt": null,
+      "verdict": "BLOCKED_NO_LICENCE",
+      "allowTiers": [],
+      "note": null
+    },
+    {
+      "id": "bencho",
+      "name": "bencho",
+      "site": "bencho.dev",
+      "recordedLicence": "none (no repo)",
+      "items": 63,
+      "hubRole": "intake",
+      "repo": null,
+      "liveSpdx": null,
+      "stars": null,
+      "pushedAt": null,
+      "verdict": "BLOCKED_NO_LICENCE",
+      "allowTiers": [],
+      "note": null
+    }
+  ],
+  "planetBlocked": [
+    {
+      "name": "React Bits",
+      "repo": "DavidHDev/react-bits",
+      "spdxLicense": "NOASSERTION",
+      "verdict": "BLOCKED_COMMONS_CLAUSE",
+      "note": "LICENSE.md = MIT + Commons Clause v1.0"
+    },
+    {
+      "name": "tldraw",
+      "repo": "tldraw/tldraw",
+      "spdxLicense": "NOASSERTION",
+      "verdict": "BLOCKED_PROPRIETARY",
+      "note": "custom \"tldraw license\" (production use needs a commercial licence/key)"
+    },
+    {
+      "name": "GSAP",
+      "repo": "greensock/GSAP",
+      "spdxLicense": "NOASSERTION",
+      "verdict": "BLOCKED_PROPRIETARY",
+      "note": "package.json license = GSAP \"Standard no-charge license\" (free to use, not OSI; no redistribution as a library)"
+    },
+    {
+      "name": "Handsontable",
+      "repo": "handsontable/handsontable",
+      "spdxLicense": "NOASSERTION",
+      "verdict": "BLOCKED_PROPRIETARY",
+      "note": "dual licensed; commercial use requires paid licence"
+    },
+    {
+      "name": "Plate",
+      "repo": "udecode/plate",
+      "spdxLicense": "NOASSERTION",
+      "verdict": "BLOCKED_UNRESOLVED",
+      "note": "root MIT but \"unless otherwise specified in a LICENSE file within an individual package directory\"; per-package licences not resolved"
+    },
+    {
+      "name": "AG Grid",
+      "repo": "ag-grid/ag-grid",
+      "spdxLicense": "NOASSERTION",
+      "verdict": "BLOCKED_SPLIT_COMMERCIAL",
+      "note": "LICENSE.txt: \"two license types: MIT and Commercial\". ag-grid-community/ag-grid-react MIT; enterprise commercial. Conditional: community packages only, by explicit review"
+    },
+    {
+      "name": "React Icons",
+      "repo": "react-icons/react-icons",
+      "spdxLicense": "NOASSERTION",
+      "verdict": "BLOCKED_MIXED_UPSTREAM",
+      "note": "wrapper MIT but bundles icon sets under many upstream licences (incl. CC-BY / OFL); use the upstream set directly"
+    },
+    {
+      "name": "Highcharts",
+      "repo": "highcharts/highcharts",
+      "spdxLicense": "NOASSERTION",
+      "verdict": "BLOCKED_PROPRIETARY",
+      "note": "license.txt points to paid shop licensing"
+    },
+    {
+      "name": "BlockNote",
+      "repo": "TypeCellOS/BlockNote",
+      "spdxLicense": "NOASSERTION",
+      "verdict": "BLOCKED_SPLIT_COPYLEFT",
+      "note": "MPL-2.0 core but packages/xl-* are GPL-3.0 (or commercial). Conditional: @blocknote/core|react|mantine MPL-2.0 only, by explicit review"
+    },
+    {
+      "name": "Preline",
+      "repo": "htmlstreamofficial/preline",
+      "spdxLicense": "NOASSERTION",
+      "verdict": "BLOCKED_DUAL_FAIR_USE",
+      "note": "dual \"MIT\" + \"Preline UI Fair Use License\"; terms ambiguous for a redistributed bank"
+    },
+    {
+      "name": "MUI X",
+      "repo": "mui/mui-x",
+      "spdxLicense": "NOASSERTION",
+      "verdict": "BLOCKED_SPLIT_COMMERCIAL",
+      "note": "no root licence; @mui/x-data-grid MIT but *-pro / *-premium \"SEE LICENSE IN LICENSE\" (commercial). Conditional: community packages only, by explicit review"
+    },
+    {
+      "name": "Animate UI",
+      "repo": "imskyleen/animate-ui",
+      "spdxLicense": "NOASSERTION",
+      "verdict": "BLOCKED_COMMONS_CLAUSE",
+      "note": "LICENSE.md = MIT + Commons Clause (no resale/redistribution as a component library)"
+    },
+    {
+      "name": "Aceternity UI",
+      "repo": null,
+      "spdxLicense": "BLOCKED_NON_PERMISSIVE",
+      "verdict": "BLOCKED_NOT_FOUND",
+      "note": "no public OSS repo found (gh api 404; search hits only unrelated repos). Free components are site copy-paste with no SPDX file; Aceternity UI Pro is paid"
+    },
+    {
+      "name": "Bundui",
+      "repo": null,
+      "spdxLicense": "BLOCKED_NON_PERMISSIVE",
+      "verdict": "BLOCKED_NOT_FOUND",
+      "note": "no public repo found (gh api 404; search empty). Paid templates on site"
+    }
+  ],
+  "planetAllowedRepos": [
+    {
+      "name": "Excalidraw",
+      "repo": "excalidraw/excalidraw",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "shadcn/ui",
+      "repo": "shadcn-ui/ui",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Three.js",
+      "repo": "mrdoob/three.js",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "D3",
+      "repo": "d3/d3",
+      "spdxLicense": "ISC"
+    },
+    {
+      "name": "Ant Design",
+      "repo": "ant-design/ant-design",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "MUI Material UI",
+      "repo": "mui/material-ui",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Tailwind CSS v4",
+      "repo": "tailwindlabs/tailwindcss",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Apache ECharts",
+      "repo": "apache/echarts",
+      "spdxLicense": "Apache-2.0"
+    },
+    {
+      "name": "Chart.js",
+      "repo": "chartjs/Chart.js",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Quill",
+      "repo": "slab/quill",
+      "spdxLicense": "BSD-3-Clause"
+    },
+    {
+      "name": "React Hook Form",
+      "repo": "react-hook-form/react-hook-form",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "daisyUI",
+      "repo": "saadeghi/daisyui",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Chakra UI",
+      "repo": "chakra-ui/chakra-ui",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "React Flow (xyflow)",
+      "repo": "xyflow/xyflow",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Tiptap",
+      "repo": "ueberdosis/tiptap",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Motion",
+      "repo": "motiondivision/motion",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "React Three Fiber",
+      "repo": "pmndrs/react-three-fiber",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Floating UI",
+      "repo": "floating-ui/floating-ui",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Lottie Web",
+      "repo": "airbnb/lottie-web",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Mantine",
+      "repo": "mantinedev/mantine",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "HeroUI",
+      "repo": "heroui-inc/heroui",
+      "spdxLicense": "Apache-2.0"
+    },
+    {
+      "name": "react-spring",
+      "repo": "pmndrs/react-spring",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Headless UI",
+      "repo": "tailwindlabs/headlessui",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "TanStack Table",
+      "repo": "TanStack/table",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Recharts",
+      "repo": "recharts/recharts",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Lucide",
+      "repo": "lucide-icons/lucide",
+      "spdxLicense": "ISC"
+    },
+    {
+      "name": "Simple Icons",
+      "repo": "simple-icons/simple-icons",
+      "spdxLicense": "CC0-1.0"
+    },
+    {
+      "name": "Magic UI",
+      "repo": "magicuidesign/magicui",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Lexical",
+      "repo": "meta/lexical",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Heroicons",
+      "repo": "tailwindlabs/heroicons",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Tabler Icons",
+      "repo": "tabler/tabler-icons",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "VueUse",
+      "repo": "vueuse/vueuse",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Blueprint",
+      "repo": "palantir/blueprint",
+      "spdxLicense": "Apache-2.0"
+    },
+    {
+      "name": "Lit",
+      "repo": "lit/lit",
+      "spdxLicense": "BSD-3-Clause"
+    },
+    {
+      "name": "visx",
+      "repo": "airbnb/visx",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "FullCalendar",
+      "repo": "fullcalendar/fullcalendar",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Fluent UI",
+      "repo": "microsoft/fluentui",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Radix Primitives",
+      "repo": "radix-ui/primitives",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "dnd kit",
+      "repo": "clauderic/dnd-kit",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Novel",
+      "repo": "steven-tey/novel",
+      "spdxLicense": "Apache-2.0"
+    },
+    {
+      "name": "Tremor (npm legacy)",
+      "repo": "tremorlabs/tremor-npm",
+      "spdxLicense": "Apache-2.0"
+    },
+    {
+      "name": "React Aria / React Spectrum",
+      "repo": "adobe/react-spectrum",
+      "spdxLicense": "Apache-2.0"
+    },
+    {
+      "name": "Uiverse",
+      "repo": "uiverse-io/galaxy",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "deck.gl",
+      "repo": "visgl/deck.gl",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "PrimeVue",
+      "repo": "primefaces/primevue",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Tamagui",
+      "repo": "tamagui/tamagui",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Nivo",
+      "repo": "plouc/nivo",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "AutoAnimate",
+      "repo": "formkit/auto-animate",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Shoelace",
+      "repo": "shoelace-style/shoelace",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Sonner",
+      "repo": "emilkowalski/sonner",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "cmdk",
+      "repo": "dip/cmdk",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Theatre.js",
+      "repo": "theatre-js/theatre",
+      "spdxLicense": "Apache-2.0"
+    },
+    {
+      "name": "Downshift",
+      "repo": "downshift-js/downshift",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "HyperUI",
+      "repo": "markmead/hyperui",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Base UI",
+      "repo": "mui/base-ui",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Origin UI",
+      "repo": "cosscom/ui",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "shadcn-vue",
+      "repo": "unovue/shadcn-vue",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "uPlot",
+      "repo": "leeoniya/uPlot",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "vanilla-extract",
+      "repo": "vanilla-extract-css/vanilla-extract",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Drei",
+      "repo": "pmndrs/drei",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "IBM Carbon",
+      "repo": "carbon-design-system/carbon",
+      "spdxLicense": "Apache-2.0"
+    },
+    {
+      "name": "Flowbite",
+      "repo": "themesberg/flowbite",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "shadcn-svelte",
+      "repo": "huntabyte/shadcn-svelte",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Vaul",
+      "repo": "emilkowalski/vaul",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "React Native Reusables",
+      "repo": "founded-labs/react-native-reusables",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "ProseMirror",
+      "repo": "ProseMirror/prosemirror",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Ariakit",
+      "repo": "ariakit/ariakit",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Embla Carousel",
+      "repo": "davidjerleke/embla-carousel",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Cult UI",
+      "repo": "nolly-studio/cult-ui",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "CodeMirror 6",
+      "repo": "codemirror/dev",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Lightning CSS",
+      "repo": "parcel-bundler/lightningcss",
+      "spdxLicense": "MPL-2.0"
+    },
+    {
+      "name": "TanStack Virtual",
+      "repo": "TanStack/virtual",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Motion Primitives",
+      "repo": "ibelick/motion-primitives",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Nuxt UI",
+      "repo": "nuxt/ui",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Reka UI",
+      "repo": "unovue/reka-ui",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "CVA",
+      "repo": "joe-bell/cva",
+      "spdxLicense": "Apache-2.0"
+    },
+    {
+      "name": "React DayPicker",
+      "repo": "gpbl/react-day-picker",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "TanStack Form",
+      "repo": "TanStack/form",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Iconify",
+      "repo": "iconify/iconify",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Panda CSS",
+      "repo": "chakra-ui/panda",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Shopify Polaris",
+      "repo": "Shopify/polaris-react-archive",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Skeleton",
+      "repo": "skeletonlabs/skeleton",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "tailwind-merge",
+      "repo": "dcastil/tailwind-merge",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Open Props",
+      "repo": "argyleink/open-props",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Ark UI",
+      "repo": "chakra-ui/ark",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "React Resizable Panels",
+      "repo": "bvaughn/react-resizable-panels",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Observable Plot",
+      "repo": "observablehq/plot",
+      "spdxLicense": "ISC"
+    },
+    {
+      "name": "gluestack-ui",
+      "repo": "gluestack/gluestack-ui",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Zag.js",
+      "repo": "chakra-ui/zag",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Style Dictionary",
+      "repo": "style-dictionary/style-dictionary",
+      "spdxLicense": "Apache-2.0"
+    },
+    {
+      "name": "Geist UI",
+      "repo": "geist-org/geist-ui",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Melt UI",
+      "repo": "melt-ui/melt-ui",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Kibo UI",
+      "repo": "shadcnblocks/kibo",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "GitHub Primer React",
+      "repo": "primer/react",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Tremor (Raw)",
+      "repo": "tremorlabs/tremor",
+      "spdxLicense": "Apache-2.0"
+    },
+    {
+      "name": "Bits UI",
+      "repo": "huntabyte/bits-ui",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "tailwind-variants",
+      "repo": "heroui-inc/tailwind-variants",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Input OTP",
+      "repo": "guilhermerodz/input-otp",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Evil Charts",
+      "repo": "legions-developer/evilcharts",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Radix Icons",
+      "repo": "radix-ui/icons",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Park UI",
+      "repo": "chakra-ui/park-ui",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Tailark",
+      "repo": "tailark/blocks",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Lion",
+      "repo": "ing-bank/lion",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Kobalte",
+      "repo": "kobaltedev/kobalte",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Phosphor Icons (React)",
+      "repo": "phosphor-icons/react",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Spectrum Web Components",
+      "repo": "adobe/spectrum-web-components",
+      "spdxLicense": "Apache-2.0"
+    },
+    {
+      "name": "Arc UI",
+      "repo": "kuratlielia/uiarc",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Web Awesome",
+      "repo": "shoelace-style/webawesome",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Toolcraft",
+      "repo": "pixel-point/toolcraft",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Rive React",
+      "repo": "rive-app/rive-react",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "OpenSourceUI",
+      "repo": "bidyut10/opensourceui",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "uselayouts",
+      "repo": "iurvish/uselayouts",
+      "spdxLicense": "MIT"
+    },
+    {
+      "name": "Tokens Studio sd-transforms",
+      "repo": "tokens-studio/sd-transforms",
+      "spdxLicense": "MIT"
+    }
+  ],
+  "excludedFromCurated": {
+    "pendingPicks": [
+      {
+        "category": "inputs/period-filter",
+        "pick": "spaceui:components-spaceui-date-selector",
+        "lib": "spaceui",
+        "reason": "library PENDING_LIVE_VERIFICATION: excluded from curated set"
+      },
+      {
+        "category": "ai-agent/run",
+        "pick": "easyui:ai-agent-activity",
+        "lib": "easyui",
+        "reason": "library PENDING_LIVE_VERIFICATION: excluded from curated set"
+      },
+      {
+        "category": "ai-agent/response",
+        "pick": "easyui:ai-response",
+        "lib": "easyui",
+        "reason": "library PENDING_LIVE_VERIFICATION: excluded from curated set"
+      }
+    ],
+    "proTierItemsExcluded": 109,
+    "note": "Pro-tier items, paid, unlicensed and unverified hub libraries (see hubLibraries[].verdict) are excluded from CURATED-COMPONENTS.json."
+  }
+}

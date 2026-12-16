@@ -1,0 +1,42 @@
+{
+  "schema": "siso.feature-receipt/2",
+  "feature": "tools.oss-check",
+  "verifier": "node --test bin/siso-oss-check.test.ts",
+  "runs": [
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 16
+    },
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 16
+    }
+  ],
+  "inputs": {
+    "files": 2,
+    "sha256": "364284864897b5c9415997cc2daa2f740907d0b28d0cae19b2e5253ed6a3b04f"
+  },
+  "planted": {
+    "mutants": [
+      "M-T02",
+      "M-W15",
+      "M-W18",
+      "M-V113-V16-ROT13",
+      "M-V113-V16-SPLIT",
+      "M-V2120-OSS-ACCEPT-TREE",
+      "M-V2120-OSS-ACCEPT-STALE"
+    ],
+    "killed": [
+      "M-T02",
+      "M-W15",
+      "M-W18",
+      "M-V113-V16-ROT13",
+      "M-V113-V16-SPLIT",
+      "M-V2120-OSS-ACCEPT-TREE",
+      "M-V2120-OSS-ACCEPT-STALE"
+    ]
+  },
+  "ms": 10829
+}

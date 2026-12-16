@@ -1,0 +1,280 @@
+// ci-supply-gate, live: REAL actionlint, zizmor, dotenv-linter, betterleaks/gitleaks and osv-scanner on fixtures written
+// here per test (the planted secret is assembled at run time, so no secret-shaped literal sits in this file).
+import assert from 'node:assert/strict'
+import { existsSync, readFileSync, renameSync, truncateSync } from 'node:fs'
+import { join } from 'node:path'
+import { describe, test } from 'node:test'
+import { fakeBin, git, makeTmp, put, requireTool } from '../../test-support/harness.ts'
+import { ENV_TEMPLATE, inventory, main, runCiSupplyGate } from './ci-supply-gate.ts'
+
+const expr = (e: string): string => ['$', '{{ ', e, ' }}'].join('')
+const CLEAN_WORKFLOW = ['name: ci', 'on:', '  push:', '    branches: [main]', 'permissions: {}', 'jobs:', '  build:', '    runs-on: ubuntu-latest',
+  '    permissions:', '      contents: read', '    steps:', '      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2',
+  '        with:', '          persist-credentials: false', '      - run: echo hello', ''].join('\n')
+const PLANTED_WORKFLOW = ['name: ci', 'on: pull_request_target', 'jobs:', '  build:', '    runs-on: ubuntu-latest', '    steps:',
+  '      - uses: actions/checkout@v4', '        with:', `          ref: ${expr('github.event.pull_request.head.sha')}`,
+  `      - run: echo "${expr('github.event.pull_request.title')}"`, ''].join('\n')
+const clean = { '.github/workflows/ci.yml': CLEAN_WORKFLOW, '.env.example': 'API_URL=x\nPORT=3000\n', 'src/config.js': 'export const port = 3000\n' }
+const fakeAwsKey = (): string => ['AKIA', 'QYLPMN5H', 'HHFPZAM2'].join('')
+const fakeAwsSecret = (): string => ['wJalrXUtnFEMI', 'K7MDENG', 'bPxRfiCYEXAMPLEKEY'].join('/')
+const planted = (): string => `const key = "${fakeAwsKey()}"\nconst aws_secret_access_key = "${fakeAwsSecret()}"\n`
+const tools = (r: { findings: ReadonlyArray<{ tool: string }> }): string[] => [...new Set(r.findings.map((f) => f.tool))].toSorted()
+const lock = (deps: Record<string, string>): Record<string, unknown> => ({ name: 'x', version: '1.0.0', lockfileVersion: 3, requires: true, packages: {
+  '': { name: 'x', version: '1.0.0', dependencies: deps },
+  ...Object.fromEntries(Object.entries(deps).map(([n, v]) => [`node_modules/${n}`,
+    { version: v, resolved: `https://registry.npmjs.org/${n}/-/${n}-${v}.tgz` }])) } })
+
+describe('ci-supply-gate', { concurrency: true }, () => {
+  for (const t of ['actionlint', 'zizmor', 'dotenv-linter', 'betterleaks', 'gitleaks', 'osv-scanner']) {
+    test(`${t} is installed (the live tests below need it)`, () => { assert.ok(requireTool(t).endsWith(`/${t}`)) })
+  }
+
+  test('clean fixtures PASS (0) with every tool run and >0 items in every class', (t) => {
+    const dir = makeTmp(t, 'supply-clean')
+    put(dir, clean)
+    const r = runCiSupplyGate({ root: dir })
+    assert.equal(r.exit, 0, JSON.stringify(r.findings))
+    assert.deepEqual(r.checked, { workflows: 1, envFiles: 1, files: 3, lockfiles: 0 })
+    assert.deepEqual(r.ran, ['actionlint', 'zizmor', 'dotenv-linter', 'betterleaks'])
+    assert.equal(runCiSupplyGate({ root: dir, secrets: 'gitleaks' }).exit, 0)
+  })
+
+  test('PLANTED: a pull_request_target workflow with template injection and an unpinned action is caught by actionlint AND zizmor (1)', (t) => {
+    const dir = makeTmp(t, 'supply-workflow')
+    put(dir, { ...clean, '.github/workflows/ci.yml': PLANTED_WORKFLOW })
+    const r = runCiSupplyGate({ root: dir })
+    assert.equal(r.exit, 1)
+    assert.deepEqual(tools(r), ['actionlint', 'zizmor'])
+    const all = r.findings.map((f) => `${f.tool}: ${f.detail}`).join('\n')
+    assert.match(all, /actionlint: \.github\/workflows\/ci\.yml:10:\d+: "github\.event\.pull_request\.title" is potentially untrusted/)
+    for (const audit of ['template-injection', 'unpinned-uses', 'dangerous-triggers']) assert.match(all, new RegExp(`zizmor: error\\[${audit}\\]`))
+  })
+
+  test('the CLI prints the verdict and counts, then each finding on its own line; a second positional is usage (2)', (t) => {
+    const dir = makeTmp(t, 'supply-cli')
+    put(dir, clean)
+    const lines: string[] = []
+    assert.equal(main([dir], (s) => lines.push(s)), 0)
+    assert.equal(lines.join(''),
+      'PASS ci-supply-gate: 1 workflows, 1 env templates, 3 files, 0 lockfiles; ran actionlint, zizmor, dotenv-linter, betterleaks\n')
+    put(dir, { 'src/config.js': planted() })
+    lines.length = 0
+    assert.equal(main([dir, '--secrets=gitleaks'], (s) => lines.push(s)), 1)
+    assert.match(lines.join(''), /^FAIL ci-supply-gate: [^\n]*; ran [^\n]*gitleaks\n {2}gitleaks: aws-access-token at src\/config\.js:1 \(redacted\)\n$/)
+    lines.length = 0
+    assert.equal(main([dir, 'extra'], (s) => lines.push(s)), 2)
+    assert.match(lines.join(''), /^usage: ci-supply-gate\.ts /)
+  })
+
+  test('PLANTED: a fake AWS key pair is caught by betterleaks and by gitleaks (1), reported redacted', (t) => {
+    const dir = makeTmp(t, 'supply-secret')
+    put(dir, { ...clean, 'src/config.js': planted() })
+    for (const secrets of ['betterleaks', 'gitleaks'] as const) {
+      const r = runCiSupplyGate({ root: dir, secrets })
+      assert.equal(r.exit, 1, secrets)
+      assert.deepEqual(tools(r), [secrets])
+      assert.match(r.findings[0]?.detail ?? '', /^aws-access-token at src\/config\.js:1 \(redacted\)$/)
+      assert.ok(!JSON.stringify(r).includes(fakeAwsKey().slice(4)), 'the secret itself never reaches the result')
+    }
+  })
+
+  test('PLANTED: a duplicate, unordered .env.example is caught by dotenv-linter (1); real .env files are not linted', (t) => {
+    const dir = makeTmp(t, 'supply-env')
+    put(dir, { ...clean, '.env.example': 'PORT=3000\nAPI_URL=x\nPORT=4000\n', '.env': 'B=1\nA=2\n' })
+    const r = runCiSupplyGate({ root: dir })
+    assert.equal(r.exit, 1)
+    assert.deepEqual(tools(r), ['dotenv-linter'])
+    assert.match(r.findings.map((f) => f.detail).join('\n'), /\.env\.example:3 DuplicatedKey: The PORT key is duplicated/)
+    assert.equal(r.checked.envFiles, 1)
+    for (const n of ['.env.example', 'app.env.sample', '.env.local.template']) assert.match(n, ENV_TEMPLATE)
+    for (const n of ['.env', '.env.local', 'environment.ts']) assert.doesNotMatch(n, ENV_TEMPLATE)
+  })
+
+  test('PLANTED --osv: a lockfile pinning lodash 4.17.4 is caught by osv-scanner (1); a clean lockfile passes (0)', (t) => {
+    const dir = makeTmp(t, 'supply-osv')
+    put(dir, { 'bad/package-lock.json': lock({ lodash: '4.17.4' }), 'good/package-lock.json': lock({ ms: '2.1.3' }) })
+    const bad = runCiSupplyGate({ root: join(dir, 'bad'), osv: true })
+    assert.equal(bad.exit, 1)
+    assert.deepEqual(tools(bad), ['osv-scanner'])
+    assert.match(bad.findings.map((f) => f.detail).join('\n'), /osv\.dev\/GHSA-[\w-]+ .*lodash +\| 4\.17\.4/)
+    const good = runCiSupplyGate({ root: join(dir, 'good'), osv: true })
+    assert.equal(good.exit, 0, JSON.stringify(good.findings))
+    assert.equal(good.checked.lockfiles, 1)
+  })
+
+  test('fail closed (2): a missing tool, both secret scanners missing, an empty dir, --osv without a lockfile, bad usage', (t) => {
+    const dir = makeTmp(t, 'supply-missing'), empty = makeTmp(t, 'supply-empty')
+    put(dir, clean)
+    const gone = join(dir, 'no-such-tool')
+    for (const bins of [{ actionlint: gone }, { zizmor: gone }, { 'dotenv-linter': gone }, { betterleaks: gone, gitleaks: gone }]) {
+      const r = runCiSupplyGate({ root: dir, bins })
+      assert.equal(r.exit, 2, JSON.stringify(bins))
+      assert.match(r.findings[0]?.detail ?? '', /MISSING/)
+    }
+    assert.equal(runCiSupplyGate({ root: dir, bins: { betterleaks: gone } }).exit, 0, 'betterleaks missing falls back to gitleaks')
+    assert.equal(runCiSupplyGate({ root: dir, secrets: 'gitleaks', bins: { gitleaks: gone } }).exit, 2)
+    assert.equal(runCiSupplyGate({ root: empty }).exit, 2)
+    assert.equal(runCiSupplyGate({ root: dir, osv: true }).exit, 2)
+    assert.deepEqual(inventory(dir).files, ['.env.example', '.github/workflows/ci.yml', 'src/config.js'])
+    assert.equal(main([dir, '--nope'], () => {}), 2)
+    assert.equal(main([join(dir, 'not-a-dir')], () => {}), 2)
+  })
+})
+
+test('ci-supply-gate ignores ignored .out/ build cache while still catching tracked secrets', (t) => {
+  const dir = makeTmp(t, 'ci-supply-out-')
+  const dummy = [65, 75, 73, 65, 73, 79, 83, 70, 79, 68, 78, 78, 55, 69, 88, 65, 77, 80, 76, 69].map((c) => String.fromCharCode(c)).join('')
+  put(dir, { '.out/cache/leaked.txt': `const k = "${dummy}"\n`, 'index.ts': 'export const ok = 1\n' })
+  const r = runCiSupplyGate({ root: dir, secrets: 'gitleaks' })
+  assert.equal(r.exit, 0, JSON.stringify(r))
+})
+
+for (const secrets of ['gitleaks', 'betterleaks'] as const) {
+  for (const tracked of [true, false]) {
+    test(`${secrets} sees ${tracked ? 'unstaged changes to a tracked file even under .out' : 'a new non-ignored file'}`, (t) => {
+      const root = makeTmp(t, 'supply-git'), env = { ...process.env, XDG_CACHE_HOME: makeTmp(t, 'supply-cache') }
+      const path = tracked ? 'app/.out/config.js' : 'src/new config.js'
+      git(root, 'init', '-q')
+      put(root, { '.gitignore': '.out/\n', [path]: 'export const ok = true\n' })
+      if (tracked) git(root, 'add', '-f', path)
+      assert.equal(runCiSupplyGate({ root, secrets, env }).exit, 0)
+      put(root, { [path]: planted() })
+      for (let i = 0; i < 2; i++) {
+        const r = runCiSupplyGate({ root, secrets, env })
+        assert.equal(r.exit, 1)
+        assert.ok(r.findings.some((f) => f.tool === secrets && f.detail.includes(` at ${path}:1 (redacted)`)))
+      }
+    })
+  }
+}
+
+test('ignored output never reaches the scanner, even outside conventional build directories', (t) => {
+  const root = makeTmp(t, 'supply-ignored'), cache = makeTmp(t, 'supply-cache')
+  git(root, 'init', '-q')
+  put(root, { '.gitignore': 'generated/\n', 'app/generated/big': '', 'app/generated/config.js': planted(), 'app/index.ts': 'export {}' })
+  truncateSync(join(root, 'app/generated/big'), 2 ** 31)
+  const gitleaks = fakeBin(cache, 'scanner', `
+    if [ "$1" = dir ]; then
+      for target do :; done
+      test ! -e "$target/app/generated/big" || exit 86
+      test -f "$target/app/index.ts" || exit 87
+    fi
+    exec gitleaks "$@"`)
+  const r = runCiSupplyGate({ root, env: { ...process.env, XDG_CACHE_HOME: cache }, secrets: 'gitleaks', bins: { gitleaks } })
+  assert.equal(r.exit, 0)
+  assert.equal(r.checked.files, 2)
+})
+
+test('clean blobs skip scanning, edits scan alone, version and config changes invalidate, paths matter', (t) => {
+  const root = makeTmp(t, 'supply-cache-git'), cache = makeTmp(t, 'supply-cache')
+  git(root, 'init', '-q')
+  put(root, { 'a.js': 'one', 'b.js': 'two' })
+  const gitleaks = fakeBin(cache, 'scanner', `
+    if [ "$1" = version ] || [ "$1" = --version ]; then echo "$VERSION"; exit 0; fi
+    for target do :; done
+    (cd "$target" && find . -name '*.js' | sort | paste -sd , -) >> "$XDG_CACHE_HOME/calls"
+    exec gitleaks "$@"`)
+  const env = { ...process.env, XDG_CACHE_HOME: cache, VERSION: '1' }
+  const check = (): void => { assert.equal(runCiSupplyGate({ root, secrets: 'gitleaks', env, bins: { gitleaks } }).exit, 0) }
+  check()
+  check()
+  put(root, { 'b.js': 'changed' })
+  check()
+  env.VERSION = '2'
+  check()
+  put(root, { '.gitleaks.toml': '[extend]\nuseDefault = true\n' })
+  check()
+  put(root, { '.gitleaks.toml': '[extend]\nuseDefault = true\n# updated\n' })
+  check()
+  renameSync(join(root, 'b.js'), join(root, 'c.js'))
+  check()
+  assert.deepEqual(readFileSync(join(cache, 'calls'), 'utf8').trim().split('\n'),
+    ['./a.js,./b.js', './b.js', './a.js,./b.js', './a.js,./b.js', './a.js,./b.js', './c.js'])
+})
+
+test('an unwritable clean-blob cache costs a rescan and says so, never the verdict', (t) => {
+  const root = makeTmp(t, 'supply-ro-cache'), home = makeTmp(t, 'supply-cache')
+  git(root, 'init', '-q')
+  put(root, { 'a.js': 'one' })
+  put(home, { 'not-a-dir': 'a file where the cache directory should be' })
+  const env = { ...process.env, XDG_CACHE_HOME: join(home, 'not-a-dir') }
+  for (let i = 0; i < 2; i++) {
+    const r = runCiSupplyGate({ root, secrets: 'gitleaks', env })
+    assert.equal(r.exit, 0)
+    assert.equal(r.notes.length, 1)
+    assert.match(r.notes[0] ?? '', /^clean-blob cache not written \(.+\): the next run scans every file again$/)
+  }
+})
+
+test('a failed scan never caches clean results or echoes scanner diagnostics', (t) => {
+  const root = makeTmp(t, 'supply-fail'), cache = makeTmp(t, 'supply-cache')
+  git(root, 'init', '-q')
+  put(root, { 'src/config.js': planted() })
+  const gitleaks = fakeBin(cache, 'scanner', `
+    if [ "$1" = dir ] && [ "$BROKEN" = yes ]; then echo private-diagnostic >&2; exit 3; fi
+    exec gitleaks "$@"`)
+  const env = { ...process.env, XDG_CACHE_HOME: cache, BROKEN: 'yes' }
+  const check = () => runCiSupplyGate({ root, secrets: 'gitleaks', env, bins: { gitleaks } })
+  const r = check()
+  assert.equal(r.exit, 2)
+  assert.doesNotMatch(JSON.stringify(r), /private-diagnostic/)
+  env.BROKEN = 'no'
+  assert.equal(check().exit, 1)
+})
+
+test('a clean verdict under a path allowlist cannot hide the same blob in another file', (t) => {
+  const root = makeTmp(t, 'supply-allowlist'), env = { ...process.env, XDG_CACHE_HOME: makeTmp(t, 'supply-cache') }
+  git(root, 'init', '-q')
+  put(root, { 'demo.js': planted(), '.gitleaks.toml': '[extend]\nuseDefault = true\n[allowlist]\npaths = ["^demo[.]js$"]\n' })
+  assert.equal(runCiSupplyGate({ root, secrets: 'gitleaks', env }).exit, 0)
+  renameSync(join(root, 'demo.js'), join(root, 'new.js'))
+  const r = runCiSupplyGate({ root, secrets: 'gitleaks', env })
+  assert.equal(r.exit, 1)
+  assert.match(r.findings[0]?.detail ?? '', /at new\.js:1/)
+})
+
+test('a plain directory is walked without tool and nested git directories; a checkout git cannot read lists nothing', (t) => {
+  const plain = makeTmp(t, 'supply-plain')
+  put(plain, { 'a.js': 'one', 'sub/.git/HEAD': 'ref: refs/heads/main\n', 'node_modules/x.js': 'dep', '.siso-kit/kit.js': 'kit' })
+  assert.deepEqual(inventory(plain).files, ['a.js'])
+  const broken = makeTmp(t, 'supply-broken-git')
+  put(broken, { '.git': 'gitdir: /nonexistent/siso-supply\n', 'a.js': 'one' })
+  assert.deepEqual(inventory(broken).files, [], 'git fails here, and a checkout it cannot read is never walked as a plain directory')
+})
+
+test('the secret scan passes its config and ignore file, caches clean blobs only under whole rules, and an empty report is broken', (t) => {
+  const root = makeTmp(t, 'supply-fake'), bin = makeTmp(t, 'supply-bin'), log = makeTmp(t, 'supply-log')
+  git(root, 'init', '-q')
+  put(root, { 'a.js': 'one', 'b.js': 'two', '.gitleaks.toml': '[extend]\nuseDefault = true\n', '.gitleaksignore': '', '.betterleaksignore': '' })
+  const ok = fakeBin(bin, 'ok', 'echo 1.0.0')
+  const gitleaks = fakeBin(bin, 'gitleaks', `
+    if [ "$1" = version ]; then echo 8.0.0; exit 0; fi
+    for target do :; done
+    echo "$*" >> "$LOG/args"
+    (cd "$target" && find . -name '*.js' | sort | paste -sd , -) >> "$LOG/calls"
+    if [ "$REPORT" = empty ]; then echo '[]'; exit 9; fi
+    if [ "$REPORT" = twice ]; then echo '[{"File":"a.js","RuleID":"r1","StartLine":1},{"File":"a.js","RuleID":"r2","StartLine":2}]'; exit 9; fi
+    echo '[]'`)
+  const env: Record<string, string | undefined> = { ...process.env, XDG_CACHE_HOME: join(log, 'cache'), LOG: log, REPORT: 'twice' }
+  const gate = (more = {}) => runCiSupplyGate({ root, secrets: 'gitleaks', env, bins: { actionlint: ok, zizmor: ok, 'dotenv-linter': ok, gitleaks, ...more } })
+  const first = gate()
+  assert.equal(first.exit, 1)
+  assert.deepEqual(first.findings.map((f) => f.detail), ['r1 at a.js:1 (redacted)', 'r2 at a.js:2 (redacted)'])
+  const args = readFileSync(join(log, 'args'), 'utf8').trim()
+  assert.ok(args.endsWith(` --config ${join(root, '.gitleaks.toml')} --gitleaks-ignore-path ${join(root, '.gitleaksignore')} .`), args)
+  env['REPORT'] = 'none'
+  assert.equal(gate().exit, 0, 'two findings in a.js keep the clean b.js cached')
+  put(root, { 'a.js': 'changed' })
+  env['REPORT'] = 'empty'
+  assert.deepEqual(gate().findings, [{ tool: 'gitleaks', detail: 'secret scan failed or report unreadable' }])
+  assert.deepEqual(readFileSync(join(log, 'calls'), 'utf8').trim().split('\n'), ['./a.js,./b.js', './a.js', './a.js'])
+  env['REPORT'] = 'none'
+  env['XDG_CACHE_HOME'] = join(log, 'cache-imported')
+  put(root, { '.gitleaks.toml': '[extend]\npath = "base.toml"\n' })
+  assert.equal(gate().exit, 0)
+  assert.equal(existsSync(join(log, 'cache-imported')), false, 'rules that import a file never write clean verdicts')
+  const failing = fakeBin(bin, 'actionlint', 'echo "w.yml:1:2: boom"; exit 1')
+  const broken = gate({ actionlint: failing })
+  assert.equal(broken.exit, 2)
+  assert.match(broken.findings[0]?.detail ?? '', /^actionlint exited 1: w\.yml:1:2: boom/, 'a version probe that fails is broken, not a finding')
+})

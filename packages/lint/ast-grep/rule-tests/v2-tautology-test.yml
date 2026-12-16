@@ -1,0 +1,8 @@
+id: v2-tautology
+valid:
+  - "assert.equal(sum(1, 2), 3);"
+  - "assert.equal(hash(plan), hash(plan));"
+  - "assert.deepEqual(run(7).trace, run(7).trace);"
+invalid:
+  - "assert.ok(true);"
+  - "assert.equal(x, x);"

@@ -1,0 +1,20 @@
+// The kit's front door: stamp a repo from siso-bedrock (init, sync), hold it to the kit (doctor, verify) and the five
+// federated laws. bin/siso-kit.ts is the command line; .agents/siso-kit.ts (stamped) launches it from a consumer repo.
+// ratchet-codemod: a new lint rule enters a client repo as a baseline that only shrinks, with its regex codemod (U22).
+export { doctor, init, KIT_ROOT, kitFiles, kitFindings, lint, LOCK, LOCK_SCHEMA, main, readLock, seedFiles, sync, typecheck, verify } from './kit.ts';
+export type { DoctorOptions, KitLock, KitParams, RepoKind, Stamp, SyncReport, VerifyOptions, VerifyResult } from './kit.ts';
+export { BOOT_FILES, checkLaws, LIMITS, repoFiles, ROLES, shardOf } from './laws.ts';
+export type { LawFinding, Role } from './laws.ts';
+export { adoptRule, BASELINE_FILE, checkRatchet, countViolations, parseBaseline, planCodemod, readTree, runSync as ratchetSync, serializeBaseline, shrinkBaseline, syncFiles, treeDigest, validateRules, writeInside } from './ratchet-codemod.ts';
+export type { Baseline as RatchetBaseline, Counts as RatchetCounts, Edit as CodemodEdit, Regression as RatchetRegression, Rule as RatchetRule, SyncInput, SyncResult } from './ratchet-codemod.ts';
+export { addGraftModule, GRAFT_LOCK, GRAFT_SCHEMA, GRAFTABLE_MODULES, scanBrownfieldRepo, upgradeGraftModules } from './adopt.ts';
+export type { AdoptScanReport, GraftLockFile, GraftModuleSpec, ScanCounts } from './adopt.ts';
+export { applyUpdate, checkUpdates, deliverEdge, deliverMain, edgeRef } from './auto-update.ts';
+export type { CheckReport, DeliverOptions, DeliverResult, EdgeRef, UpdateFinding, UpdateOptions, UpdateResult } from './auto-update.ts';
+export { main as autoupdateMain } from './bin/siso-autoupdate.ts';
+export { runCrater } from './crater.ts';
+export type { CraterCheck, CraterResult } from './crater.ts';
+export { readGoldConfig, runGoldGate, runStaticGoldChecks } from './gold-gate.ts';
+export type { GoldConfig, GoldReport, GoldRunOptions } from './gold-gate.ts';
+export { TOOLCHAIN, defaultProbe, installHint, main as toolchainMain, probeToolchain, requireTools, toolchainReport } from './toolchain.ts';
+export type { LicenseFence, ProbeResult, ToolProbeFn, ToolSpec, ToolStatus, ToolchainTrack } from './toolchain.ts';

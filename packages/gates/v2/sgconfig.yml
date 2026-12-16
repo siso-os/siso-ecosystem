@@ -1,0 +1,5 @@
+ruleDirs:
+  - ../../lint/ast-grep/rules
+  - structural
+languageGlobs:
+  typescript: ["*.mjs", "*.cjs", "*.js", "*.mts", "*.cts"]

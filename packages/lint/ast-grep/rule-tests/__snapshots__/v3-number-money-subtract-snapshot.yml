@@ -1,0 +1,42 @@
+id: v3-number-money-subtract
+snapshots:
+  const bal = parseFloat(credit) - parseFloat(debit);:
+    labels:
+    - source: parseFloat(credit) - parseFloat(debit)
+      style: primary
+      start: 12
+      end: 50
+    - source: credit
+      style: secondary
+      start: 23
+      end: 29
+  const delta = Number(net) - Number(fees);:
+    labels:
+    - source: Number(net) - Number(fees)
+      style: primary
+      start: 14
+      end: 40
+    - source: net
+      style: secondary
+      start: 21
+      end: 24
+  const diff = Number(totals.sum) - Number(prev.sum);:
+    labels:
+    - source: Number(totals.sum) - Number(prev.sum)
+      style: primary
+      start: 13
+      end: 50
+    - source: totals
+      style: secondary
+      start: 20
+      end: 26
+  const net = Number(row.inflow_minor) - Number(row.outflow_minor);:
+    labels:
+    - source: Number(row.inflow_minor) - Number(row.outflow_minor)
+      style: primary
+      start: 12
+      end: 64
+    - source: inflow_minor
+      style: secondary
+      start: 23
+      end: 35

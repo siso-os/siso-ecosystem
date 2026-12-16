@@ -1,0 +1,32 @@
+{
+  "schema": "siso.feature-receipt/2",
+  "feature": "db.sql-compat",
+  "verifier": "node --test packages/db/sql-compat.test.ts",
+  "runs": [
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 4
+    },
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 4
+    }
+  ],
+  "inputs": {
+    "files": 3,
+    "sha256": "6b4f9fd9e6c9e06e69848a3d6a670d33b8929437b0227c9b5680928b25e18cc2"
+  },
+  "planted": {
+    "mutants": [
+      "M-V130-SQLCOMPAT-PREP",
+      "M-V130-SQLCOMPAT-PERM"
+    ],
+    "killed": [
+      "M-V130-SQLCOMPAT-PREP",
+      "M-V130-SQLCOMPAT-PERM"
+    ]
+  },
+  "ms": 13265
+}

@@ -1,0 +1,59 @@
+// The test loop's door: the names bin/siso-test.ts and the tests import. Reach nothing else past it.
+export { drop, HOST, lookup, runnerHash, saltOf, store } from './cache.ts';
+export type { Platform, SaltParts } from './cache.ts';
+export { affected, changedFiles, changedPaths, metadataGroup, MANIFESTS, siblingTests } from './changed.ts';
+export { classify } from './classify.ts';
+export type { Classified, Isolation } from './classify.ts';
+export { attribute, childEnv, COMPILE_CACHE, FAST_START, invoke, isolationFlag } from './exec.ts';
+export type { FileResult, Invocation } from './exec.ts';
+export { DEFAULT_GLOBS, discover, globRx } from './glob.ts';
+export { makeGraph } from './graph.ts';
+export { manifestCore, parseEvents, parseMemory, testGlobs } from './parse.ts';
+export { lpt, plan, pool } from './plan.ts';
+export { formatHuman, slowest } from './report.ts';
+export {
+  CI_TELEMETRY_SCHEMA,
+  estimateCompactTokens,
+  formatCiTelemetry,
+  formatSuiteTelemetry,
+  formatCompactCheckResult,
+  formatCompactTestResult,
+  isCompactMode,
+  telemetryFromCheck,
+  telemetryFromSuite,
+} from './compact-out.ts';
+export type { CheckStepLike, CiTelemetry } from './compact-out.ts';
+export { eventLine } from './reporter.ts';
+export { loadMemory, saveMemory } from './memory.ts';
+export { select } from './select.ts';
+export { listTree, treeKey } from './tree-key.ts';
+export type { TreeKey } from './tree-key.ts';
+export { editedDuringRun, settle } from './settle.ts';
+export { runSuite, UsageError } from './suite.ts';
+export type { FileReport, SuiteOptions, SuiteResult } from './suite.ts';
+export { openHashes } from './state.ts';
+export { findFtraceSource, nestedTracer, parseTrace, prepareTracer } from './trace.ts';
+export { default as ndjsonReporter } from './reporter.ts';
+export { getArtifact, getSignedProof, normalizeKey, putArtifact, putSignedProof, readRemoteCacheEnv, signSigV4 } from './remote-cache.ts';
+export type { RemoteCacheConfig, SignedRequest } from './remote-cache.ts';
+export {
+  canPublishProof,
+  CI_PROOF_SCHEMA,
+  CI_SIGNER_SCHEMA,
+  keygenCiSigner,
+  readCiSigner,
+  readCiSigningKey,
+  signProofEnvelope,
+  verifyProofEnvelope,
+} from './proof-envelope.ts';
+export type { CiProofEnvelope, CiProofPayload, CiSigner } from './proof-envelope.ts';
+export { localProofStore, r2ProofStore, readProofStore } from './proof-store.ts';
+export type { ProofStore } from './proof-store.ts';
+export { signManifest, verifyManifest, CI_MANIFEST_SCHEMA } from './manifest.ts';
+export type { ProofAction, ProofActions, ManifestLookup } from './manifest.ts';
+export { assessCacheability, VOLATILITY_CLASSES } from './volatility.ts';
+export type { CacheabilityAssessment, VolatilityClass } from './volatility.ts';
+export { CI_MANIFEST_V2_SCHEMA, mintManifestV2, signManifestV2, verifyManifestV2 } from './manifest.ts';
+export type { ManifestContext, ManifestPlan, ManifestV2, InputSpec, TracedAction } from './manifest.ts';
+export { publishTrunkManifest, requireTrunkSigner } from './trunk.ts';
+export { inputDigester, manifestContext } from './cache.ts';

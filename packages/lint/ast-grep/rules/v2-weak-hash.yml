@@ -1,0 +1,11 @@
+id: v2-weak-hash
+language: typescript
+severity: error
+message: md5 and sha1 are broken for security use.
+note: "Fix (mechanical): createHash('sha256'). For passwords use a KDF (scrypt/argon2)."
+rule:
+  pattern: createHash($ALG)
+constraints:
+  ALG:
+    regex: "^['\"](md5|md4|sha1)['\"]$"
+fix: "createHash('sha256')"

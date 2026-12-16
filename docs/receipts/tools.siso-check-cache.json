@@ -1,0 +1,30 @@
+{
+  "schema": "siso.feature-receipt/2",
+  "feature": "tools.siso-check-cache",
+  "verifier": "node --test bin/siso-check.test.ts",
+  "runs": [
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 17
+    },
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 17
+    }
+  ],
+  "inputs": {
+    "files": 3,
+    "sha256": "dbac254d3db613aa28ca003273b17ac9a8bbced54251ed8fce75e4b35c81850d"
+  },
+  "planted": {
+    "mutants": [
+      "M-W24"
+    ],
+    "killed": [
+      "M-W24"
+    ]
+  },
+  "ms": 76603
+}

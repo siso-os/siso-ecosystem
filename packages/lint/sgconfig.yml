@@ -1,0 +1,9 @@
+# Bedrock v2.2 lint pack: deterministic ast-grep rules (v3-*; the id lists in ast-grep/ast-grep-rules.test.ts are the count), each compiled from a P0/P1 bug class found by
+# frontier-model audits. `ast-grep test` proves every rule catches its invalid cases and passes its valid ones;
+# `ast-grep scan -c sgconfig.yml <repo>` runs them read-only.
+ruleDirs:
+  - ast-grep/rules
+testConfigs:
+  - testDir: ast-grep/rule-tests
+languageGlobs:
+  typescript: ["*.mjs", "*.cjs", "*.js", "*.mts", "*.cts"]

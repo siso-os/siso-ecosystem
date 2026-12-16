@@ -1,0 +1,12 @@
+{
+  "id": "GQ-023",
+  "title": "Cost per accepted change (North Star)",
+  "question": "Does cost per accepted change, where accepted means merged, not reverted within 14 days and reached DEV, fall as agents and tokens are added?",
+  "state": "measuring",
+  "review_due_at": "2027-01-31",
+  "verdict": "KEEP_IN_LAST_ARCH",
+  "falsifiers": [
+    "Plot cost per accepted change against agent count over 2 weeks; falsified if it does not fall as agents rise.",
+    "Count changes that changed no product behaviour; falsified if they exceed 20% of merges."
+  ]
+}

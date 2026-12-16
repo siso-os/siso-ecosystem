@@ -1,0 +1,19 @@
+id: v2-command-injection
+language: typescript
+severity: error
+message: exec/execSync runs a shell on a built string.
+note: "Fix: execFile/spawn with an argument array and no shell."
+rule:
+  any:
+    - pattern: execSync($CMD)
+    - pattern: exec($CMD)
+    - pattern: execSync($CMD, $$$O)
+    - pattern: exec($CMD, $$$O)
+constraints:
+  CMD:
+    any:
+      - kind: template_string
+        has:
+          kind: template_substitution
+      - kind: binary_expression
+      - kind: identifier

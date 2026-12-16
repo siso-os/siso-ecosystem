@@ -1,0 +1,7 @@
+id: v2-new-function
+language: typescript
+severity: error
+message: new Function runs a string as code.
+note: "Fix: call a function."
+rule:
+  pattern: new Function($$$A)

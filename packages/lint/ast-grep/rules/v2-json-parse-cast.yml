@@ -1,0 +1,18 @@
+id: v2-json-parse-cast
+language: typescript
+severity: error
+ignores:
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - "**/*.spec.ts"
+message: JSON.parse(...) as T trusts unvalidated input, in any file (v1 skipped parse*.ts).
+note: "Fix: const v: unknown = JSON.parse(raw); then narrow with a validator."
+rule:
+  kind: as_expression
+  all:
+    - has:
+        pattern: JSON.parse($$$A)
+    - not:
+        has:
+          kind: predefined_type
+          regex: "^unknown$"

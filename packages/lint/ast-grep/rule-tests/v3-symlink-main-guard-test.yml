@@ -1,0 +1,12 @@
+id: v3-symlink-main-guard
+valid:
+  - "if (import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) main();"
+  - "if (pathToFileURL(fs.realpathSync(process.argv[1] ?? '')).href === import.meta.url) main();"
+  - "const isEntry = import.meta.url === pathToFileURL(entry).href;"
+  - "if (process.argv[1] === 'x') run();"
+invalid:
+  - "if (import.meta.url === pathToFileURL(process.argv[1]).href) main();"
+  - "if (pathToFileURL(process.argv[1]).href === import.meta.url) main();"
+  - "if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) main();"
+  - "if (import.meta.url == `file://${process.argv[1]}`) main();"
+  - "if (import.meta.filename === process.argv[1]) main();"

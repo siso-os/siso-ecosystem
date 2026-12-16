@@ -1,0 +1,21 @@
+id: v2-tautology
+language: typescript
+severity: error
+message: This assertion always passes.
+note: "Fix: assert on the value under test."
+rule:
+  any:
+    - pattern: assert.ok(true)
+    - pattern: assert(true)
+    - pattern: assert.equal($A, $A)
+    - pattern: assert.strictEqual($A, $A)
+    - pattern: assert.deepEqual($A, $A)
+    - pattern: assert.deepStrictEqual($A, $A)
+    - pattern: expect(true).toBe(true)
+# Two identical calls compared are a determinism check (same input, same output), not a tautology.
+constraints:
+  A:
+    not:
+      any:
+        - kind: call_expression
+        - has: { kind: call_expression, stopBy: end }

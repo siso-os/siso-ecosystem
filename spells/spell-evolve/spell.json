@@ -1,0 +1,75 @@
+{
+  "schema": "siso.spell/1",
+  "id": "spell-evolve",
+  "title": "Aftercast Asynchronous Self-Iterating Spell Evolver",
+  "school": "meta-magic",
+  "tier": "T1-incantation",
+  "version": "1.0.0",
+  "reviewBy": "2027-03-14",
+  "invocation": {
+    "auto": false,
+    "disableModelInvocation": true,
+    "triggers": [
+      "aftercast observation",
+      "spell friction",
+      "spell scar",
+      "improve spell",
+      "self-iterate spell"
+    ],
+    "maxActivePeers": 7
+  },
+  "mana": {
+    "maxTokens": 450,
+    "targetCastMs": 30000,
+    "preferredModelClass": "cheap-rail"
+  },
+  "reagents": {
+    "binaries": [
+      "node"
+    ],
+    "paths": [
+      "bin/siso-spell.ts"
+    ],
+    "schemas": [
+      "siso.spell/1"
+    ],
+    "forbids": [
+      "recursive-self-spawn",
+      "prose-bloat-over-120-lines",
+      "untested-core-rewrite"
+    ]
+  },
+  "counterspell": {
+    "machineGate": "packages/spells/spells.test.ts",
+    "falsifierCmd": "node --test packages/spells/spells.test.ts",
+    "exitContract": "0=pass,1=falsified,2=unmeasurable",
+    "realArtifactTier": "cli"
+  },
+  "ablation": {
+    "status": "untested",
+    "receiptPath": null,
+    "deltaPassRatePp": null,
+    "deltaCostPct": null
+  },
+  "evolution": {
+    "aftercastSubSpell": null,
+    "autoEvolve": false,
+    "maxLinesHardCap": 65,
+    "promotionPolicy": "human-or-meta-gate",
+    "recursionDepthLimit": 0
+  },
+  "lineage": {
+    "peopleGraphIds": [
+      "lauren-tan",
+      "andrej-karpathy"
+    ],
+    "upstreamRepo": null,
+    "upstreamCommit": null,
+    "license": "MIT"
+  },
+  "godQuestionIds": [
+    "GQ-023"
+  ],
+  "compilesToCantrip": false,
+  "spellSha256": "221e15d5deaed097b3189e34868e6a9778d5a782fa6a6e3bf85dde98861dab2f"
+}

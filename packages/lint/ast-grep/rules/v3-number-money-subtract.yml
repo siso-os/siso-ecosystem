@@ -1,0 +1,26 @@
+id: v3-number-money-subtract
+language: typescript
+severity: error
+message: "Money aggregates are subtracted as Number; sums above 2^53 minor units lose cents silently."
+note: "Fix: BigInt(a) - BigInt(b) on the integer minor-unit strings the database returns; format at the edge."
+utils:
+  money-name:
+    all:
+      - any:
+          - kind: identifier
+          - kind: property_identifier
+          - kind: string_fragment
+      - any:
+          - regex: "(?i)(sum|total|minor|inflow|outflow|amount|cents|balance|payout|revenue|gross|credit|debit)"
+          - regex: "(?i)^(net|net_\\w+|\\w+_net)$"
+rule:
+  kind: binary_expression
+  all:
+    - any:
+        - pattern: Number($A) - Number($B)
+        - pattern: parseFloat($A) - parseFloat($B)
+        - pattern: parseInt($A) - parseInt($B)
+        - pattern: parseInt($A, $RA) - parseInt($B, $RB)
+    - has:
+        stopBy: end
+        matches: money-name
