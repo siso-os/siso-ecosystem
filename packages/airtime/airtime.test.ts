@@ -171,7 +171,7 @@ test('breaker detects regular-cadence clone/retry storms via gap CV', () => {
   assert.equal(decision.reason, 'regular_cadence_loop');
 });
 
-test('delta-gate skips 100% of unchanged 1.08GB Đông A backups and computes 1000x delta reduction', () => {
+test('delta-gate skips 100% of unchanged 1.08GB tenant backups and computes 1000x delta reduction', () => {
   const baseEntries: readonly ManifestEntry[] = [
     { path: 'claude-seat-b/projects/a.jsonl', sizeBytes: 1_084_000_000, mtimeMs: 1_000, sha256: 'aaa111' },
     { path: 'codex-seat-b/sessions/b.jsonl', sizeBytes: 1_000_000, mtimeMs: 1_000, sha256: 'bbb222' },
@@ -229,7 +229,7 @@ test('git-coalesce deduplicates in-flight and fresh fetches and emits grokmirror
   const d4 = planGitFetch(state, 'https://github.com/openai/plugins', 'main', ms(130_000), 120_000);
   assert.equal(d4.action, 'fetch_now');
 
-  const plan = buildMirrorClonePlan('https://github.com/sisodias/siso.git', '/var/cache/git/siso.git', '/tmp/wt', 'main');
+  const plan = buildMirrorClonePlan('https://github.com/example/app.git', '/var/cache/git/app.git', '/tmp/wt', 'main');
   assert.ok(plan.cloneArgs.includes('--filter=blob:none'));
   assert.ok(plan.cloneArgs.includes('--reference-if-able'));
   assert.ok(plan.mirrorFetchArgs.includes('fetch.negotiationAlgorithm=skipping'));
