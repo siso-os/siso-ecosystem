@@ -16,3 +16,5 @@ export { BRIEF_SCHEMA, BRIEF_TOKEN_BUDGET, buildBrief, DEFAULT_CAST, estimateTok
 export type { Brief, CastRole } from './brief.ts';
 export { globToRegExp, matchesAny } from './glob.ts';
 export { main } from './cli.ts';
+export { DEFAULT_GEPA_BAR, evaluateSkillTournament, formatRlvrTracesJsonl, RLVR_TRACE_SCHEMA, TOURNAMENT_REPORT_SCHEMA } from './skill-tournament.ts';
+export type { SkillTournamentReport, SkillVariant, TournamentRunner } from './skill-tournament.ts';

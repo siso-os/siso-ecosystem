@@ -7,3 +7,5 @@ export { CHECKS, formatCounterexample, mayAccess, prove, proveArtifacts, proveSt
 export type { Counterexample, Proof } from "./prover.ts";
 export { pascal, tsType } from "./emit-http.ts";
 export { createGraphHandler } from "./http-runtime.ts";
+export { simulateDigitalTwin, TWIN_REPORT_SCHEMA, VACCINE_FIXTURE_SCHEMA } from "./twin-sim.ts";
+export type { DigitalTwinReport, SeedEntityRecord, TwinSimOptions, TwinTransition, VaccineFixture } from "./twin-sim.ts";
