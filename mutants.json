@@ -1468,6 +1468,7 @@
       "replace": ";",
       "test": "node --test test/survivors-and-locks.test.ts",
       "tier": "unit",
+      "timeout": 300,
       "author": "v2.11.23 planter: a witness receipt counts a mutant killed only by an assertion"
     },
     {
@@ -1478,6 +1479,7 @@
       "replace": "",
       "test": "node --test test/survivors-and-locks.test.ts",
       "tier": "unit",
+      "timeout": 300,
       "author": "v2.11.23 planter: a module that will not load is no kill"
     },
     {
