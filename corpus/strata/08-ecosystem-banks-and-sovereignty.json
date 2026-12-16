@@ -9,10 +9,10 @@
       "id": "S8-001",
       "status": "LIVE",
       "title": "Five-Repo Sovereign Ecosystem & Six Zero-Rewrite Banks Map",
-      "summary": "Separate engineering physics (siso-bedrock), agent skill distribution (siso-agent-stack), MIT research intelligence (siso-corpus), compiler-bound UI organs (siso-ui-bank), and private founder lab/audit memory (siso-bedrock-vault); extend reuse across six Zero-Rewrite Banks.",
+      "summary": "Separate engineering physics (siso-bedrock), agent skill distribution (siso-agent-stack), MIT research intelligence (siso-corpus), compiler-bound UI organs (siso-ui-bank), and private founder lab/audit memory (the private vault); extend reuse across six Zero-Rewrite Banks.",
       "principle": "Keep core software physics thin and orthogonal while scaling delivery across six domain banks: siso-ui-bank (screens), siso-capability-bank (auth/ledger/outbox/approvals), siso-twin-bank (offline synthetic APIs), siso-industry-packs (vertical overlays), siso-brand-asset-bank (media data repo outside the 10 MiB code limit), and siso-growth-bank (sales/demo pipelines).",
       "physics": "Clear repo boundaries eliminate 2M-LOC monorepo rot, enforce 0 B boot rent, and let every bank compound independently without creating circular dependencies.",
-      "bedrockMapping": "siso-bedrock (core) + siso-agent-stack + siso-corpus + siso-ui-bank (Pillar #4 live) + siso-bedrock-vault."
+      "bedrockMapping": "siso-bedrock (core) + siso-agent-stack + siso-corpus + siso-ui-bank (Pillar #4 live) + the private vault."
     },
     {
       "id": "S8-002",
