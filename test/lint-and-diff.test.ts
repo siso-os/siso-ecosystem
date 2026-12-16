@@ -91,9 +91,9 @@ function payRepo(t: Parameters<typeof makeTmp>[0]): string {
 const report = (stdout: string): Report => JSON.parse(stdout) as Report
 
 const SUM_SOURCE = 'export function sumTo(n: number): number {\n  let s = 0\n  let i = 0\n  while (i < n) {\n    i = i + 1\n    s = s + i\n  }\n  return s\n}\n'
-// A detached test loses the runner's 3s group timeout if the runner dies. Bound the synchronous
-// loop inside the worker too. A JS timer in this event loop could never interrupt the decrement.
-const sumTest = (deadlineMs: number): string => `import { appendFileSync } from 'node:fs'
+// A detached test loses the runner's group timeout if the runner dies: bound the synchronous loop in the worker too (a JS timer
+// could never interrupt it), at 2x the runner's exported per-mutant timeout, so the runner's clock always wins under load.
+const sumTest = (deadlineMs: number | string): string => `import { appendFileSync } from 'node:fs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { runInNewContext } from 'node:vm'
@@ -231,7 +231,7 @@ test('diff-mutants: no-coverage and timeout do not count as killed and a looping
   put(repo, {
     'src/sum.ts': SUM_SOURCE,
     'src/orphan.ts': 'export const isBig = (n: number): boolean => n > 100\n',
-    'test/sum.test.ts': sumTest(10_000),
+    'test/sum.test.ts': sumTest("2 * Number(process.env['SISO_DIFF_MUTANT_TIMEOUT_MS'] ?? 5000)"),
   })
   git(repo, 'add', '-A')
   git(repo, 'commit', '-qm', 'sum')
@@ -257,7 +257,7 @@ test('diff-mutants: no-coverage and timeout do not count as killed and a looping
   const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true } catch { return false } }
   for (let i = 0; i < 40 && seen.some(alive); i++) await sleep(50)
   assert.deepEqual(seen.filter(alive), [], 'no test process outlives its run')
-  assert.equal(rPass.status, 0, 'a score equal to the threshold passes')
+  assert.equal(rPass.status, 0, `a score equal to the threshold passes\n${rPass.stdout}`)
 })
 
 test('diff-mutants: diff parsing, operator choice and argument checks', () => {
