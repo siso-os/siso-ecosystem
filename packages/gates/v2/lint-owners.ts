@@ -68,7 +68,8 @@ export interface LintCacheOptions {
 function stampTree(p: string, out: string[]): void {
   const st = statSync(p);
   if (st.isDirectory()) { for (const name of readdirSync(p).toSorted()) stampTree(join(p, name), out); return; }
-  out.push(`${p}:${st.dev}:${st.ino}:${st.size}:${st.mtimeMs}:${st.ctimeMs}`);
+  const { dev, ino, size, mtimeMs, ctimeMs } = st;
+  out.push(`${p}:${dev}:${ino}:${size}:${mtimeMs}:${ctimeMs}`);
 }
 function hashTree(p: string, out: string[]): void {
   if (!existsSync(p)) { out.push(`${p}:absent`); return; }

@@ -36,7 +36,7 @@
 import { parseArgs } from 'node:util';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { availableParallelism, tmpdir } from 'node:os';
-import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mapBounded, parseJson } from '../../contract/contract.api.ts';
 import { DEFAULT_SKIP_COPY, fastClone, writeMutatedFile } from '../lib/fast-clone.ts';
@@ -502,7 +502,11 @@ const scored = rows.filter((r) => SCORED.has(r.status));
 const ok = scored.length > 0 && scored.every(killCounts);
 
 const out = str('out') ?? 'mutants-ledger.json';
-if (out !== '-') writeFileSync(resolve(out), `${JSON.stringify(ledger, null, 2)}\n`);
+if (out !== '-') {
+  const outPath = resolve(out);
+  mkdirSync(dirname(outPath), { recursive: true });
+  writeFileSync(outPath, `${JSON.stringify(ledger, null, 2)}\n`);
+}
 if (opt['json'] === true) console.log(JSON.stringify(ledger, null, 2));
 else {
   for (const r of rows) console.log(`${r.status.padEnd(10)} ${r.id} [${String(r.invariant)}] ${r.reason}${r.tail ? `\n${r.tail.replace(/^/gm, '           ')}` : ''}`);
