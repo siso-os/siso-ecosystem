@@ -38,7 +38,9 @@ function put(root: string, files: Record<string, string>): void {
 }
 function fixture(t: TestContext): { repo: string; log: string } {
   const repo = tmp(t, 'repo');
-  const mut = (id: string, search: string, replace: string) => ({ id, invariant: 'm.inv', file: 'src/m.ts', search, replace, test: 'node --test src/m.test.ts', tier: 'unit' });
+  const mut = (id: string, search: string, replace: string) => (
+    { id, invariant: 'm.inv', file: 'src/m.ts', search, replace, test: 'node --test src/m.test.ts', tier: 'unit' }
+  );
   put(repo, {
     'src/m.ts': SRC, 'src/m.test.ts': `${TEST}\n`,
     'INVARIANTS.json': JSON.stringify({ invariants: [{ id: 'm.inv', module: 'm', statement: 'add sums and zero is not positive', harm: 2 }] }),
@@ -98,8 +100,21 @@ describe('schemata gate: spawn vs fs closures', () => {
     put(repo, {
       'src/m.ts': SRC,
       'src/pure.test.ts': "import { test } from 'node:test';\nimport { add } from './m.ts';\ntest('a', () => { add(1, 2); });\n",
-      'src/fs.test.ts': "import { test } from 'node:test';\nimport { readFileSync } from 'node:fs';\nimport { add } from './m.ts';\ntest('a', () => { add(1, 2); readFileSync('src/m.ts'); });\n",
-      'src/spawn.test.ts': "import { test } from 'node:test';\nimport { readFileSync } from 'node:fs';\nimport { spawnSync } from 'node:child_process';\nimport { add } from './m.ts';\ntest('a', () => { add(1, 2); spawnSync('true'); readFileSync('x'); });\n",
+      'src/fs.test.ts': [
+        "import { test } from 'node:test';",
+        "import { readFileSync } from 'node:fs';",
+        "import { add } from './m.ts';",
+        "test('a', () => { add(1, 2); readFileSync('src/m.ts'); });",
+        '',
+      ].join('\n'),
+      'src/spawn.test.ts': [
+        "import { test } from 'node:test';",
+        "import { readFileSync } from 'node:fs';",
+        "import { spawnSync } from 'node:child_process';",
+        "import { add } from './m.ts';",
+        "test('a', () => { add(1, 2); spawnSync('true'); readFileSync('x'); });",
+        '',
+      ].join('\n'),
     });
     const can = (file: string, allowFs: boolean): boolean => canUseSchemata(repo, 'src/m.ts', `node --test ${file}`, { allowFs });
     assert.deepEqual([can('src/pure.test.ts', false), can('src/pure.test.ts', true)], [true, true]);

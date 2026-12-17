@@ -9,7 +9,8 @@ import { mapBounded } from '../packages/contract/contract.api.ts';
 import { listTree, treeKey } from '../packages/testloop/index.ts';
 import { KIT_ROOT, makeTmp, put, runTs } from '../test-support/support.ts';
 import {
-  CACHE_KEY_FILE, certSteps, changedFiles, ciSteps, fastSteps, innerSteps, NEVER_CACHED, pushSteps, runOnce, siblingTests, stepEnv, steps as allSteps, typecheckTool,
+  CACHE_KEY_FILE, certSteps, changedFiles, ciSteps, fastSteps, innerSteps, NEVER_CACHED,
+  pushSteps, runOnce, siblingTests, stepEnv, steps as allSteps, typecheckTool,
 } from './siso-check.ts';
 import type { Step } from './siso-check.ts';
 

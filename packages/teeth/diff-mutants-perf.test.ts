@@ -107,6 +107,6 @@ describe('diff-mutants: per-test timeouts', () => {
     const r = await runGroup([process.execPath, '-e', `process.stdout.write(${JSON.stringify(`${tap}\n`)})`], makeTmp(t, 'dm-tap'),
       process.env, 30_000, false, durations)
     assert.equal(r.code, 0)
-    assert.deepEqual([...durations].toSorted(), [['/w/src/a.test.ts', 20], ['/w/test/c.test.ts', 40]])
+    assert.deepEqual([...durations].toSorted((a, b) => a[0].localeCompare(b[0])), [['/w/src/a.test.ts', 20], ['/w/test/c.test.ts', 40]])
   })
 })

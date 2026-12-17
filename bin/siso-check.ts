@@ -182,7 +182,7 @@ export async function runOnce(repo: string, list: readonly Step[], useCache: boo
     const heavyWaiters: (() => void)[] = [];
     const acquireHeavy = async (): Promise<void> => {
       if (heavyInFlight < heavyCap) { heavyInFlight++; return; }
-      await new Promise<void>((res) => heavyWaiters.push(res));
+      await new Promise<void>((res) => { heavyWaiters.push(res); });
       heavyInFlight++;
     };
     const releaseHeavy = (): void => {
@@ -289,7 +289,12 @@ async function main(argv: string[]): Promise<number> {
   if (v.fast && fastFiles === null) { process.stderr.write('siso-check: --fast with no file needs a git work tree (or name the files)\n'); return 2; }
   const one = 'siso-check: pick one of --fast, --inner, --push, --ci, --cert, --full\n';
   if ([v.fast, v.inner, v.push, v.ci, v.cert, v.full].filter(Boolean).length > 1) { process.stderr.write(one); return 2; }
-  let list = v.fast ? fastSteps(repo, fastFiles ?? []) : v.inner ? innerSteps(repo) : v.push ? pushSteps(repo) : v.ci ? ciSteps(repo) : v.cert ? certSteps(repo) : steps(repo);
+  let list = v.fast ? fastSteps(repo, fastFiles ?? [])
+    : v.inner ? innerSteps(repo)
+    : v.push ? pushSteps(repo)
+    : v.ci ? ciSteps(repo)
+    : v.cert ? certSteps(repo)
+    : steps(repo);
   if (v['only-tests']) {
     if (!v.fast) { process.stderr.write('siso-check: --only-tests requires --fast\n'); return 2; }
     list = list.filter((s) => s.name === 'tests');

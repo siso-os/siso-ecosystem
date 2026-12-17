@@ -70,10 +70,8 @@ describe('ui-gate', { concurrency: true }, () => {
       ['browser', 'test', '--headless', '--exit-on-violation', '--time-limit', '5s', '--output-path', '/x/t.bin', 'http://127.0.0.1:1/'])
     const [bad, good] = await Promise.all([serve(t, page("throw new Error('planted uncaught')")),
       serve(t, page("document.getElementById('out').textContent = 'ok'"))])
-    // the two sessions are independent (own server, own TMPDIR and Chrome profile), so they run side by side. The clean
-    // twin keeps its full window: a shorter one explored a single state under full-suite load, and it must reach checked > 1.
-    const [red, green] = await Promise.all([runBombadil(bad, { timeLimit: process.env['CI'] ? '30s' : '20s' }),
-      runBombadil(good, { timeLimit: process.env['CI'] ? '20s' : '10s' })])
+    const red = await runBombadil(bad, { timeLimit: process.env['CI'] ? '30s' : '20s' })
+    const green = await runBombadil(good, { timeLimit: process.env['CI'] ? '20s' : '10s' })
     assert.equal(red.exit, 1, red.findings.join('\n'))
     assert.ok(red.checked > 0)
     assert.match(red.findings.join('\n'), /finding 1 violation[\s\S]*Uncaught Error: planted uncaught/)

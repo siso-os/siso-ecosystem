@@ -50,7 +50,8 @@ import type { HarnessVerdict } from '../lib/harness.ts';
 import { isTier, killCounts, TEST_TIERS } from '../lib/tiers.ts';
 import { sha256, staleReason } from '../lib/equivalence.ts';
 
-const USAGE = 'usage: siso-ach-mutate.ts --repo DIR --invariants F --mutants F [--only ID,..] [--out FILE|-] [--tree SHA] [--timeout SEC] [--kill-pattern RE] [--mode auto|clone|schemata] [--jobs N] [--cache-dir DIR | --no-cache] [--json]';
+const USAGE = 'usage: siso-ach-mutate.ts --repo DIR --invariants F --mutants F [--only ID,..] [--out FILE|-] '
+  + '[--tree SHA] [--timeout SEC] [--kill-pattern RE] [--mode auto|clone|schemata] [--jobs N] [--cache-dir DIR | --no-cache] [--json]';
 function usage(msg: string): never {
   console.error(`siso-ach-mutate: ${msg}\n${USAGE}`);
   process.exit(2);
@@ -122,7 +123,8 @@ const mutants = only ? allMutants.filter((m) => only.includes(m.id)) : allMutant
 const INFRA = INFRA_FAILURE;
 const ASSERTION = ASSERTION_FAILURE;
 const FAST_KILL = /AssertionError|ERR_ASSERTION/;
-const HEAVY_TEST = /quint|pull-deploy|lint-and-diff|oss-check|locks|gates|sql-typegen|route-har|format-check|wave2b|curator|kit-8of8|survivors-and-locks|siso-kit|siso-check|sql-safety-gate|siso-test/;const SKIP_COPY = DEFAULT_SKIP_COPY;
+const HEAVY_TEST = /quint|pull-deploy|lint-and-diff|oss-check|locks|gates|sql-typegen|route-har|format-check|wave2b|curator|kit-8of8|survivors-and-locks|siso-kit|siso-check|sql-safety-gate|siso-test/;
+const SKIP_COPY = DEFAULT_SKIP_COPY;
 
 // Classifies one finished test run. Only an assertion failure is a kill.
 function classify(r: RunResult): [Status, string] {
@@ -420,7 +422,12 @@ try {
     }
     const [status, reason] = classify(r);
     if (status === 'KILLED') killedBy.set(job.i, killerOf(r.out));
-    ran.set(job.i, { m, status, reason, exit: r.timedOut ? 'timeout' : r.status ?? r.signal ?? r.error, durationMs: r.durationMs, tail: status === 'KILLED' ? '' : tail(r.out) });
+    ran.set(job.i, {
+      m, status, reason,
+      exit: r.timedOut ? 'timeout' : r.status ?? r.signal ?? r.error,
+      durationMs: r.durationMs,
+      tail: status === 'KILLED' ? '' : tail(r.out),
+    });
   });
   // A mutant's verdict counts only when its test command was green on the unmutated copy; only such a verdict is cached.
   for (const [i, { m, v }] of vetted.entries()) {
@@ -428,13 +435,17 @@ try {
     if (!got) continue;
     const base = 'status' in v || m.equivalent === true || hits[i] ? undefined : baseline.get(v.test);
     if (base && !base.green) {
-      const why = base.r.status === 0 && !base.harness.ok ? base.harness.reason : `exit ${base.r.timedOut ? 'timeout' : String(base.r.status ?? base.r.signal ?? base.r.error)}`;
+      const why = base.r.status === 0 && !base.harness.ok
+        ? base.harness.reason
+        : `exit ${base.r.timedOut ? 'timeout' : String(base.r.status ?? base.r.signal ?? base.r.error)}`;
       results.push({ m, status: 'ERROR', reason: `baseline not green on the unmutated copy (${why})`, tail: failTail(base.r.out) });
       continue;
     }
     results.push(got);
     const key = keys[i];
-    if (base && key && (got.status === 'KILLED' || got.status === 'SURVIVED')) pending.push([key, `${JSON.stringify({ status: got.status, reason: got.reason })}\n`]);
+    if (base && key && (got.status === 'KILLED' || got.status === 'SURVIVED')) {
+      pending.push([key, `${JSON.stringify({ status: got.status, reason: got.reason })}\n`]);
+    }
     const killer = killedBy.get(i);
     if (cache && killer) cache.killers[m.id] = killer;
   }

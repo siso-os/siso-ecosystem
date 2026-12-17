@@ -405,7 +405,11 @@ function disabledJobs(file: string, text: string, jobs: ReturnType<typeof workfl
         ? "always() && github.event_name == 'workflow_dispatch' && inputs.certify"
         : "github.event_name == 'workflow_dispatch' && inputs.certify";
       if (cond[1] !== wantCert) {
-        out.push(finding('workflow-lock', 'workflow/job-disabled', file, j.line, `job ${j.name} runs only \`if: ${cond[1] ?? ''}\`: a constant or narrowed condition switches the certify job off.`, `use \`if: ${wantCert}\`.`));
+        out.push(finding(
+          'workflow-lock', 'workflow/job-disabled', file, j.line,
+          `job ${j.name} runs only \`if: ${cond[1] ?? ''}\`: a constant or narrowed condition switches the certify job off.`,
+          `use \`if: ${wantCert}\`.`,
+        ));
       }
       continue;
     }

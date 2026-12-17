@@ -8,7 +8,7 @@
 
 - `npm run verify` — `TZ=UTC node bin/siso-check.ts`
 - `npm run test` — `TZ=UTC node bin/siso-test.ts`
-- `npm run test:cold` — `TZ=UTC node bin/siso-test.ts --mode=cold`
+- `npm run test:cold` — `TZ=UTC node bin/siso-test.ts --mode=cold --trace=off`
 - `npm run typecheck` — `tsgo -p tsconfig.json --incremental --tsBuildInfoFile .out/tsgo.tsbuildinfo`
 - `npm run lint` — `oxlint -c packages/lint/oxlint.json --deny-warnings --ignore-pattern '**/fixtures/**' .`
 - `npm run gates` — `node packages/gates/bin/siso-gates.ts --repo . --fail-below T3`

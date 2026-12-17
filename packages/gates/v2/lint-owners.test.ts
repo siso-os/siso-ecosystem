@@ -163,7 +163,7 @@ test('editing 1 rule or config byte invalidates every entry; a new rule fires on
     'id: b4-planted\nlanguage: typescript\nseverity: error\nmessage: planted\nrule:\n  pattern: console.log($A)\n')
   const planted = kitRun(kit, repo, dir)
   assert.notEqual(planted.key, first.key)
-  assert.ok(planted.rules.includes('ast-grep/b4-planted'), `a new rule must not be hidden by the cache, got ${planted.rules}`)
+  assert.ok(planted.rules.includes('ast-grep/b4-planted'), `a new rule must not be hidden by the cache, got ${planted.rules.join(', ')}`)
   const ox = join(kit, 'packages/lint/oxlint.json')
   writeFileSync(ox, readFileSync(ox, 'utf8') + ' ')
   assert.notEqual(kitRun(kit, repo, dir).key, planted.key, 'a 1-byte oxlint config edit changes the key')
