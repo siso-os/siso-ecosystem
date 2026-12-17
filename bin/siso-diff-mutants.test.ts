@@ -2,11 +2,37 @@
 // --cache-dir replay. Each fast mode must give the serial uncached run's verdict for every mutant. A planted survivor
 // survives in every mode, the first failing file stops a killed mutant, and an edited test helper misses the cache.
 import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { availableParallelism } from 'node:os'
 import { join } from 'node:path'
 import { describe, test, type TestContext } from 'node:test'
 import { defaultJobs, parseArgs, type Report } from './siso-diff-mutants.ts'
-import { git, makeTmp, must, put, runTs, type Ran } from '../test-support/harness.ts'
+import { git, makeTmp, must, put, ROOT, type Ran } from '../test-support/harness.ts'
+
+// Independent CLI runs overlap (async spawn), at most SISO_INNER_JOBS at once across the whole file (each run also starts
+// its own --jobs trees), so a 2-core runner or a 16 GB laptop is never stampeded.
+const INNER_JOBS = Math.max(1, Math.floor(Number(process.env['SISO_INNER_JOBS'])) || Math.min(4, availableParallelism()))
+let active = 0
+const queued: (() => void)[] = []
+async function slot<T>(fn: () => Promise<T>): Promise<T> {
+  if (active < INNER_JOBS) active += 1
+  else await new Promise<void>((wake) => { queued.push(wake) }) // a finishing run hands its slot straight over
+  try {
+    return await fn()
+  } finally {
+    const next = queued.shift()
+    if (next === undefined) active -= 1
+    else next()
+  }
+}
+/** bin/siso-diff-mutants.ts as a child (the same env, cwd, timeout and buffer as harness runTs), without blocking the loop. */
+const runDiffMutants = (args: readonly string[], env: NodeJS.ProcessEnv): Promise<Ran> => slot(() => new Promise<Ran>((done) => {
+  const e: NodeJS.ProcessEnv = { ...process.env, ...env }
+  delete e['NODE_TEST_CONTEXT']
+  execFile(process.execPath, [join(ROOT, 'bin/siso-diff-mutants.ts'), ...args], { encoding: 'utf8', cwd: ROOT, env: e, timeout: 120_000, maxBuffer: 64 << 20 },
+    (error, stdout, stderr) => done({ status: error === null ? 0 : typeof error.code === 'number' ? error.code : -1, stdout, stderr }))
+}))
 
 const CALC = `export function clamp(n: number, lo: number, hi: number): number {
   if (n < lo) return lo
@@ -57,11 +83,11 @@ function calcRepo(t: TestContext): { repo: string; diff: string } {
 }
 
 interface Measured { readonly ran: Ran; readonly report: Report; readonly runs: readonly string[] }
-function measure(t: TestContext, repo: string, diff: string, extra: readonly string[], env: NodeJS.ProcessEnv = {}): Measured {
+async function measure(t: TestContext, repo: string, diff: string, extra: readonly string[], env: NodeJS.ProcessEnv = {}): Promise<Measured> {
   const scratch = makeTmp(t, 'fast-mutants-tmp'), runLog = join(makeTmp(t, 'fast-mutants-log'), 'runs.log')
   writeFileSync(runLog, '')
   const args = ['--repo', repo, '--diff-file', diff, '--json', ...extra]
-  const ran = runTs('bin/siso-diff-mutants.ts', args, { env: { TMPDIR: scratch, RUN_LOG: runLog, ...env } })
+  const ran = await runDiffMutants(args, { TMPDIR: scratch, RUN_LOG: runLog, ...env })
   assert.ok(ran.status === 0 || ran.status === 1, ran.stderr)
   assert.deepEqual(readdirSync(scratch), [], 'every worker tree is removed')
   return { ran, report: JSON.parse(ran.stdout) as Report, runs: readFileSync(runLog, 'utf8').split('\n').filter((l) => l !== '' && !l.startsWith('baseline ')) }
@@ -69,14 +95,17 @@ function measure(t: TestContext, repo: string, diff: string, extra: readonly str
 const verdicts = (r: Report): string[] => r.mutants.map((m) => `${m.id} ${m.status} ${m.file}:${m.line} ${m.operator}`)
 
 describe('diff-mutants fast paths', { concurrency: true }, () => {
-  test('serial, cold parallel and warm cached runs give the same verdict for every mutant, and the planted survivor survives in each', (t) => {
+  test('serial, cold parallel and warm cached runs give the same verdict for every mutant, and the planted survivor survives in each', async (t) => {
     const { repo, diff } = calcRepo(t)
     const cache = makeTmp(t, 'fast-mutants-cache')
-    const serial = measure(t, repo, diff, ['--jobs', '1', '--no-cache'])
-    const parallel = measure(t, repo, diff, ['--jobs', '4', '--no-cache'])
-    const cold = measure(t, repo, diff, ['--jobs', '4', '--cache-dir', cache])
-    const warm = measure(t, repo, diff, ['--jobs', '4', '--cache-dir', cache])
-    const fromEnv = measure(t, repo, diff, [], { SISO_MUTANT_JOBS: '3' })
+    // only the warm run depends on another (the cold run fills its cache); the rest read the same commit and overlap
+    const [serial, parallel, cold, fromEnv] = await Promise.all([
+      measure(t, repo, diff, ['--jobs', '1', '--no-cache']),
+      measure(t, repo, diff, ['--jobs', '4', '--no-cache']),
+      measure(t, repo, diff, ['--jobs', '4', '--cache-dir', cache]),
+      measure(t, repo, diff, [], { SISO_MUTANT_JOBS: '3' }),
+    ])
+    const warm = await measure(t, repo, diff, ['--jobs', '4', '--cache-dir', cache])
     const want = verdicts(serial.report)
     assert.ok(want.length >= 6, want.join('\n'))
     for (const m of [parallel, cold, warm, fromEnv]) {
@@ -96,20 +125,25 @@ describe('diff-mutants fast paths', { concurrency: true }, () => {
     // strengthen the weak test: its bytes are in the key, so the cache misses and the survivor is now killed
     const pin = 'assert.equal(isAdult(5), false); assert.equal(isAdult(18), true)'
     writeFileSync(join(repo, 'test/adult.test.ts'), ADULT_TEST.replace('assert.equal(isAdult(5), false)', pin))
-    const pinned = measure(t, repo, diff, ['--jobs', '4', '--cache-dir', cache])
+    const [pinned, pinnedTruth] = await Promise.all([
+      measure(t, repo, diff, ['--jobs', '4', '--cache-dir', cache]),
+      measure(t, repo, diff, ['--jobs', '1', '--no-cache']),
+    ])
     assert.equal(must(pinned.report.mutants.find((m) => m.line === 6)).status, 'killed')
-    assert.deepEqual(verdicts(pinned.report), verdicts(measure(t, repo, diff, ['--jobs', '1', '--no-cache']).report))
+    assert.deepEqual(verdicts(pinned.report), verdicts(pinnedTruth.report))
   })
 
-  test('an edited helper that a covering test imports only transitively misses the cache: zero stale verdicts', (t) => {
+  test('an edited helper that a covering test imports only transitively misses the cache: zero stale verdicts', async (t) => {
     const { repo, diff } = calcRepo(t)
     const cache = makeTmp(t, 'fast-mutants-cache')
-    const strict = measure(t, repo, diff, ['--jobs', '4', '--cache-dir', cache])
-    assert.deepEqual(measure(t, repo, diff, ['--jobs', '4', '--cache-dir', cache]).runs, [], 'warm before the edit')
+    const strict = await measure(t, repo, diff, ['--jobs', '4', '--cache-dir', cache])
+    assert.deepEqual((await measure(t, repo, diff, ['--jobs', '4', '--cache-dir', cache])).runs, [], 'warm before the edit')
     // weaken the helper two imports away from src/calc.test.ts (test -> expect.ts -> deep.ts): every same() passes now
     writeFileSync(join(repo, 'test/helpers/deep.ts'), DEEP_WEAK)
-    const after = measure(t, repo, diff, ['--jobs', '4', '--cache-dir', cache])
-    const truth = measure(t, repo, diff, ['--jobs', '1', '--no-cache'])
+    const [after, truth] = await Promise.all([
+      measure(t, repo, diff, ['--jobs', '4', '--cache-dir', cache]),
+      measure(t, repo, diff, ['--jobs', '1', '--no-cache']),
+    ])
     assert.deepEqual(verdicts(after.report), verdicts(truth.report), 'the cached run matches a fresh uncached run after the edit')
     assert.notDeepEqual(verdicts(after.report), verdicts(strict.report), 'the weakened helper changes verdicts')
     const runIds = new Set(after.runs.map((l) => l.split(' ')[0]))
@@ -118,9 +152,9 @@ describe('diff-mutants fast paths', { concurrency: true }, () => {
     assert.ok(after.report.counts.survived > strict.report.counts.survived, 'the clamp/total/both kills were through same() and are lost')
   })
 
-  test('a killed mutant stops at its own test file; a survivor ran every covering test file', (t) => {
+  test('a killed mutant stops at its own test file; a survivor ran every covering test file', async (t) => {
     const { repo, diff } = calcRepo(t)
-    const { report, runs } = measure(t, repo, diff, ['--jobs', '2', '--no-cache'])
+    const { report, runs } = await measure(t, repo, diff, ['--jobs', '2', '--no-cache'])
     const ranFor = (id: string): string[] => [...new Set(runs.filter((l) => l.startsWith(`${id} `)).map((l) => l.split(' ')[1] ?? ''))]
     for (const m of report.mutants) {
       assert.deepEqual(m.tests, ['src/calc.test.ts', 'test/adult.test.ts'])

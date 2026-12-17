@@ -93,6 +93,47 @@ test('P17 rehearsal: real Caddy -> kamal-proxy swap with zero refused requests, 
   const [blue = 0, green = 0, http = 0, https = 0] = await loopbackPorts(4)
   put(tmp, { 'etc/release.pub': pub, 'etc/release-config.json': JSON.stringify({ schema: 'siso.release-config/2', killSwitch: { global: false, backends: [], brands: [] }, caps: { maxCommits: 60, maxMigrations: 8 }, flags: [] }) })
   const root = join(tmp, 'srv'), store = join(tmp, 'store')
+
+  // The box's own rendered drill, run for real: PG16 dump -> restic backup -> check --read-data -> restore -> row counts.
+  // It shares nothing with the deploy half (own clusters, own restic repo, own ports), so it runs as a child while the
+  // swap is rehearsed below and is awaited and asserted after it.
+  const bin = pgBin(), restic = resticBin()
+  // The clusters live outside `tmp`: makeTmp's rm runs first among the after hooks, and a cluster whose data dir is gone
+  // can no longer be stopped by pg_ctl. One hook stops every cluster, then removes their base.
+  const pgBase = mkdtempSync(join(tmpdir(), 'bedrock-rehearsal-pg-'))
+  const clusters: TempCluster[] = []
+  const drillAbort = new AbortController()
+  t.after(() => { drillAbort.abort(); for (const c of clusters) c.stop(); rmSync(pgBase, { recursive: true, force: true }) })
+  const source = new TempCluster(bin, { baseDir: pgBase, port: 55_431 })
+  clusters.push(source)
+  source.start()
+  const psql = (cl: TempCluster, db: string, sql: string): string => {
+    const r = spawnSync(join(bin, 'psql'), ['-X', '-q', '-A', '-t', '-v', 'ON_ERROR_STOP=1', '-h', cl.socketDir, '-p', String(cl.port), '-U', 'postgres', '-d', db, '-c', sql], { encoding: 'utf8' })
+    assert.equal(r.status, 0, r.stderr)
+    return r.stdout.trim()
+  }
+  psql(source, 'postgres', 'CREATE DATABASE app')
+  psql(source, 'app', 'CREATE TABLE orders (id bigint PRIMARY KEY, total_cents bigint NOT NULL); INSERT INTO orders SELECT g, g * 100 FROM generate_series(1, 1234) g; CREATE TABLE creators (id bigint PRIMARY KEY); INSERT INTO creators SELECT generate_series(1, 56)')
+  put(tmp, { 'etc/pg_service.conf': `[app]\nhost=${source.socketDir}\nport=${source.port}\ndbname=app\nuser=postgres\n`, 'etc/restic-pass': `${randomUUID()}\n` })
+  chmodSync(join(tmp, 'etc', 'restic-pass'), 0o600)
+  const drillCfg = okv(pd.parseDeployConfig(JSON.stringify({
+    schema: pd.CONFIG_SCHEMA, app: 'acme-web', domain: DOMAIN, source: { owner: 'acme', repo: 'web' }, allowedSources: ['acme/web'], publicKeyFile: join(tmp, 'etc', 'release.pub'), root,
+    backup: { kind: 'postgres', database: 'app', minRows: { orders: 1000, creators: 50 }, repository: join(tmp, 'restic-repo'), passwordFile: join(tmp, 'etc', 'restic-pass') },
+  })))
+  const script = must(pd.renderDrill(drillCfg), 'a postgres backup config renders a drill')
+  writeFileSync(join(tmp, 'drill.sh'), script, { mode: 0o700 })
+  const PATH = `${bin}:${join(restic, '..')}:${process.env['PATH'] ?? ''}`
+  const drillEnv = { PATH, HOME: tmp, TMPDIR: tmp, PGSERVICEFILE: join(tmp, 'etc', 'pg_service.conf') }
+  const drillRun = new Promise<{ status: number | null; stdout: string; stderr: string }>((done) => {
+    execFile('bash', [join(tmp, 'drill.sh')], { env: drillEnv, encoding: 'utf8', timeout: 120_000, signal: drillAbort.signal },
+      (error, stdout, stderr) => done({ status: error === null ? 0 : typeof error.code === 'number' ? error.code : null, stdout, stderr }))
+  })
+  // the FRESH cluster the snapshot is restored into, brought up while the drill runs
+  const fresh = new TempCluster(bin, { baseDir: pgBase, port: 55_432 })
+  clusters.push(fresh)
+  fresh.start()
+  psql(fresh, 'postgres', 'CREATE DATABASE app')
+
   const cfg = okv(pd.parseDeployConfig(JSON.stringify({
     schema: pd.CONFIG_SCHEMA, app: 'acme-web', domain: DOMAIN, source: { owner: 'acme', repo: 'web' }, allowedSources: ['acme/web'],
     publicKeyFile: join(tmp, 'etc', 'release.pub'), root, slots: { blue, green }, proxy: { httpPort: http, httpsPort: https, deploySeconds: 30, drainSeconds: 2 },
@@ -173,50 +214,20 @@ test('P17 rehearsal: real Caddy -> kamal-proxy swap with zero refused requests, 
   assert.match(unsigned.detail, /signature/i)
   assert.equal((await viaCaddy()).body, 'hello from 1.1.0')
 
-  // The box's own rendered drill, run for real: PG16 dump -> restic backup -> check --read-data -> restore -> row counts.
-  const bin = pgBin(), restic = resticBin()
-  // The clusters live outside `tmp`: makeTmp's rm runs first among the after hooks, and a cluster whose data dir is gone
-  // can no longer be stopped by pg_ctl. One hook stops every cluster, then removes their base.
-  const pgBase = mkdtempSync(join(tmpdir(), 'bedrock-rehearsal-pg-'))
-  const clusters: TempCluster[] = []
-  t.after(() => { for (const c of clusters) c.stop(); rmSync(pgBase, { recursive: true, force: true }) })
-  const src = new TempCluster(bin, { baseDir: pgBase, port: 55_431 })
-  clusters.push(src)
-  src.start()
-  const psql = (cl: TempCluster, db: string, sql: string): string => {
-    const r = spawnSync(join(bin, 'psql'), ['-X', '-q', '-A', '-t', '-v', 'ON_ERROR_STOP=1', '-h', cl.socketDir, '-p', String(cl.port), '-U', 'postgres', '-d', db, '-c', sql], { encoding: 'utf8' })
-    assert.equal(r.status, 0, r.stderr)
-    return r.stdout.trim()
-  }
-  psql(src, 'postgres', 'CREATE DATABASE app')
-  psql(src, 'app', 'CREATE TABLE orders (id bigint PRIMARY KEY, total_cents bigint NOT NULL); INSERT INTO orders SELECT g, g * 100 FROM generate_series(1, 1234) g; CREATE TABLE creators (id bigint PRIMARY KEY); INSERT INTO creators SELECT generate_series(1, 56)')
-  put(tmp, { 'etc/pg_service.conf': `[app]\nhost=${src.socketDir}\nport=${src.port}\ndbname=app\nuser=postgres\n`, 'etc/restic-pass': `${randomUUID()}\n` })
-  chmodSync(join(tmp, 'etc', 'restic-pass'), 0o600)
-  const drillCfg = okv(pd.parseDeployConfig(JSON.stringify({
-    schema: pd.CONFIG_SCHEMA, app: 'acme-web', domain: DOMAIN, source: { owner: 'acme', repo: 'web' }, allowedSources: ['acme/web'], publicKeyFile: join(tmp, 'etc', 'release.pub'), root,
-    backup: { kind: 'postgres', database: 'app', minRows: { orders: 1000, creators: 50 }, repository: join(tmp, 'restic-repo'), passwordFile: join(tmp, 'etc', 'restic-pass') },
-  })))
-  const script = must(pd.renderDrill(drillCfg), 'a postgres backup config renders a drill')
-  writeFileSync(join(tmp, 'drill.sh'), script, { mode: 0o700 })
-  const PATH = `${bin}:${join(restic, '..')}:${process.env['PATH'] ?? ''}`
-  const env = { PATH, HOME: tmp, TMPDIR: tmp, PGSERVICEFILE: join(tmp, 'etc', 'pg_service.conf') }
-  const drill = spawnSync('bash', [join(tmp, 'drill.sh')], { env, encoding: 'utf8', timeout: 120_000 })
+  // The drill started above: it passed its own checks, end to end.
+  const drill = await drillRun
   assert.equal(drill.status, 0, `${drill.stdout}${drill.stderr}`)
   assert.match(drill.stdout, /drill: orders 1234 rows restored/)
   assert.match(drill.stdout, /drill: creators 56 rows restored/)
   assert.match(drill.stdout, /drill: OK snapshot [0-9a-f]{8}/)
 
-  // The snapshot restored into a FRESH cluster: same row counts as the source, table by table.
+  // The snapshot restored into the FRESH cluster: same row counts as the source, table by table.
   const out = join(tmp, 'restored')
-  const rr = spawnSync(restic, ['--no-cache', 'restore', 'latest', '--target', out], { env: { ...env, RESTIC_REPOSITORY: join(tmp, 'restic-repo'), RESTIC_PASSWORD_FILE: join(tmp, 'etc', 'restic-pass') }, encoding: 'utf8' })
+  const rr = spawnSync(restic, ['--no-cache', 'restore', 'latest', '--target', out], { env: { ...drillEnv, RESTIC_REPOSITORY: join(tmp, 'restic-repo'), RESTIC_PASSWORD_FILE: join(tmp, 'etc', 'restic-pass') }, encoding: 'utf8' })
   assert.equal(rr.status, 0, rr.stderr)
   const dump = must(spawnSync('find', [out, '-name', 'db.pgdump', '-type', 'f'], { encoding: 'utf8' }).stdout.trim().split('\n')[0], 'the snapshot holds db.pgdump')
-  const fresh = new TempCluster(bin, { baseDir: pgBase, port: 55_432 })
-  clusters.push(fresh)
-  fresh.start()
-  psql(fresh, 'postgres', 'CREATE DATABASE app')
   const restore = spawnSync(join(bin, 'pg_restore'), ['--no-owner', '-h', fresh.socketDir, '-p', String(fresh.port), '-U', 'postgres', '-d', 'app', dump], { encoding: 'utf8' })
   assert.equal(restore.status, 0, restore.stderr)
-  for (const sql of ['SELECT count(*) FROM orders', 'SELECT count(*) FROM creators']) assert.equal(psql(fresh, 'app', sql), psql(src, 'app', sql), sql)
-  assert.equal(psql(fresh, 'app', 'SELECT sum(total_cents) FROM orders'), psql(src, 'app', 'SELECT sum(total_cents) FROM orders'))
+  for (const sql of ['SELECT count(*) FROM orders', 'SELECT count(*) FROM creators']) assert.equal(psql(fresh, 'app', sql), psql(source, 'app', sql), sql)
+  assert.equal(psql(fresh, 'app', 'SELECT sum(total_cents) FROM orders'), psql(source, 'app', 'SELECT sum(total_cents) FROM orders'))
 })
