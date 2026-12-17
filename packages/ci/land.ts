@@ -190,11 +190,12 @@ export function landMain(argv: readonly string[], defaultRepo: string, out: (s: 
       if (!existsSync(fullPath)) throw new Error(`local proof not found: ${fullPath}`);
       localProof = parseLocalProof(parseJson(readFileSync(fullPath, 'utf8')));
       if (localProof === null) throw new Error(`malformed ${LOCAL_PROOF_SCHEMA} receipt: ${fullPath}`);
-      execFileSync('git', ['-C', cwd, 'fetch', '--no-tags', 'origin', pr.baseRef, `pull/${pr.number}/head`], { stdio: 'pipe', timeout: 30_000 });
+      const prRef = `refs/remotes/origin/pr/${pr.number}`;
+      execFileSync('git', ['-C', cwd, 'fetch', '--no-tags', 'origin', pr.baseRef, `+refs/pull/${pr.number}/head:${prRef}`], { stdio: 'pipe', timeout: 30_000 });
       expectedBaseSha = execFileSync('git', ['-C', cwd, 'rev-parse', `origin/${pr.baseRef}^{commit}`], { encoding: 'utf8' }).trim();
       const mt = mergeTree({
         repo: cwd, baseSha: expectedBaseSha, headSha: pr.headSha,
-        baseRef: `refs/remotes/origin/${pr.baseRef}`, headRef: 'FETCH_HEAD',
+        baseRef: `refs/remotes/origin/${pr.baseRef}`, headRef: prRef,
       });
       if (!mt.clean) throw new Error(`speculative merge conflict on: ${mt.conflicts.join(', ')}`);
       expectedMergeTree = mt.tree;
