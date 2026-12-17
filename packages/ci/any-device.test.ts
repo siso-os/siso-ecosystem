@@ -5,29 +5,15 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import {
-  bisectBatch,
-  checkDevice,
-  ciMain,
-  closeOnce,
-  createSurgicalRevert,
-  decidePool,
-  defaultDoctorSpec,
-  detectMigrationCollisions,
-  doctorMain,
-  evaluateLandReadiness,
-  LOCAL_PROOF_SCHEMA,
-  materializeMergeTree,
-  mergeTree,
-  parseLocalProof,
-  probeDevice,
-  runParallelGates,
-  scanWildcardBarrels,
-  tokenizeCommand,
-  warmDir,
-  warmTypecheckEnv,
-  wildcardIncreases,
-} from './index.ts';
+import { bisectBatch, createSurgicalRevert } from './bisect.ts';
+import { ciMain } from './cli.ts';
+import { checkDevice, defaultDoctorSpec, doctorMain, probeDevice } from './doctor.ts';
+import { runParallelGates, tokenizeCommand } from './fast-gate.ts';
+import { evaluateLandReadiness, LOCAL_PROOF_SCHEMA, parseLocalProof } from './land.ts';
+import { materializeMergeTree, mergeTree } from './merge-tree.ts';
+import { detectMigrationCollisions } from './migration-guard.ts';
+import { closeOnce, decidePool, warmDir, warmTypecheckEnv } from './warm.ts';
+import { scanWildcardBarrels, wildcardIncreases } from './wildcard-barrel.ts';
 
 function git(cwd: string, ...args: string[]): string {
   return execFileSync('git', ['-C', cwd, ...args], {
