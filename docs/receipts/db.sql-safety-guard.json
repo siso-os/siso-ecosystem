@@ -16,7 +16,7 @@
   ],
   "inputs": {
     "files": 2,
-    "sha256": "02071b7a0851e76c4762af5b9ceca290f3342fe1d562bb91e43aab7e134ea719"
+    "sha256": "e429663bbbb07e6c19a535b09b65629dde0026980b8e4eeded9abf5285e0e0e1"
   },
   "planted": {
     "mutants": [
@@ -28,5 +28,5 @@
       "M-V2121-SQL-TRUNCATE"
     ]
   },
-  "ms": 19030
+  "ms": 52253
 }
