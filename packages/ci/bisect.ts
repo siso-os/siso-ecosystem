@@ -125,16 +125,13 @@ export async function withDetachedWorktree<T>(
   parentDir?: string,
 ): Promise<T> {
   const wtDir = mkdtempSync(join(parentDir ?? tmpdir(), 'siso-ci-bisect-'));
-  let added = false;
   try {
     gitOrThrow(repoDir, ['worktree', 'add', '--detach', wtDir, ref]);
-    added = true;
     linkWorktreeDeps(repoDir, wtDir);
     return await fn(wtDir);
   } finally {
-    if (added) runGit(repoDir, ['worktree', 'remove', '--force', wtDir]);
+    runGit(repoDir, ['worktree', 'remove', '--force', wtDir]);
     rmSync(wtDir, { recursive: true, force: true });
-    runGit(repoDir, ['worktree', 'prune']);
   }
 }
 
@@ -153,6 +150,7 @@ export async function bisectBatch(
   const probes: BisectProbeRecord[] = [];
 
   const runProbe = async (sha: string, phase: BisectProbePhase): Promise<BisectProbeRecord> => {
+    if (probes.length >= maxExpectedProbes) throw new Error('bisect: probe budget exceeded');
     const probeIndex = probes.length + 1;
     const t0 = performance.now();
     const out = await withDetachedWorktree(repoDir, sha, (wt) => probeFn({ sha, worktreeDir: wt, probeIndex, phase }), worktreeParentDir);
@@ -214,11 +212,10 @@ export async function createSurgicalRevert(
   const authorEmail = options.authorEmail ?? 'ci-bisect@localhost.invalid';
   const isMerge = gitOrThrow(repoDir, ['rev-list', '--parents', '-n', '1', culpritSha]).trim().split(/\s+/).length > 2;
   const wtDir = mkdtempSync(join(options.worktreeParentDir ?? tmpdir(), 'siso-ci-revert-'));
-  let added = false, dropBranch = false;
+  let dropBranch = false;
 
   try {
     gitOrThrow(repoDir, ['worktree', 'add', '-B', revertBranch, wtDir, badSha]);
-    added = true;
     const rev = runGit(wtDir, [
       '-c', `user.name=${authorName}`, '-c', `user.email=${authorEmail}`, '-c', 'commit.gpgsign=false',
       'revert', '--no-edit', ...(isMerge ? ['-m', '1'] : []), culpritSha,
@@ -246,9 +243,8 @@ export async function createSurgicalRevert(
       revertBranch, detail: verify.detail ?? 'surgical revert verified green', durationMs,
     };
   } finally {
-    if (added) runGit(repoDir, ['worktree', 'remove', '--force', wtDir]);
+    runGit(repoDir, ['worktree', 'remove', '--force', wtDir]);
     rmSync(wtDir, { recursive: true, force: true });
-    runGit(repoDir, ['worktree', 'prune']);
     if (dropBranch) runGit(repoDir, ['branch', '-D', revertBranch]);
   }
 }

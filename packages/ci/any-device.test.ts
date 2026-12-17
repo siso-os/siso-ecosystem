@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { basename, delimiter, dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { bisectBatch, createSurgicalRevert, withDetachedWorktree } from './bisect.ts';
 import { CI_VERBS, ciMain } from './cli.ts';
@@ -136,23 +136,31 @@ test('doctor fails closed on missing tools, Node mismatch, old git, or unpinned 
   assert.equal(onPath('missing-tool'), false);
 
   const cacheFile = join(binDir, 'git-cache.json');
+  const freshCache = join(binDir, 'git-cache-missing.json');
   assert.equal(gitVersionCached(null, cacheFile, () => '2.45'), null);
-  assert.equal(gitVersionCached(join(binDir, 'nonexistent'), cacheFile, () => '2.44'), '2.44');
+  assert.equal(gitVersionCached(join(binDir, 'nonexistent'), freshCache, () => '2.44'), '2.44');
+  assert.equal(existsSync(freshCache), false);
   let spawns = 0;
   const spawnVer = (): string => { spawns += 1; return '2.45'; };
   assert.equal(gitVersionCached(execTool, cacheFile, spawnVer), '2.45');
   assert.equal(spawns, 1);
   assert.equal(gitVersionCached(execTool, cacheFile, spawnVer), '2.45');
   assert.equal(spawns, 1);
+  // A distinct executable path must NOT reuse execTool's cache entry.
+  const execTool2 = join(binDir, 'mytool2');
+  writeFileSync(execTool2, '#!/bin/sh\nexit 0\n');
+  chmodSync(execTool2, 0o755);
+  assert.equal(gitVersionCached(execTool2, cacheFile, spawnVer), '2.45');
+  assert.equal(spawns, 2);
   writeFileSync(cacheFile, '{broken');
   assert.equal(gitVersionCached(execTool, cacheFile, spawnVer), '2.45');
-  assert.equal(spawns, 2);
+  assert.equal(spawns, 3);
   writeFileSync(cacheFile, JSON.stringify('not-an-object'));
   assert.equal(gitVersionCached(execTool, cacheFile, spawnVer), '2.45');
-  assert.equal(spawns, 3);
+  assert.equal(spawns, 4);
   writeFileSync(cacheFile, JSON.stringify({ key: 'wrong-key', version: '2.45' }));
   assert.equal(gitVersionCached(execTool, cacheFile, spawnVer), '2.45');
-  assert.equal(spawns, 4);
+  assert.equal(spawns, 5);
   writeFileSync(cacheFile, JSON.stringify({ key: 'wrong-key', version: '2.45' }));
   assert.equal(gitVersionCached(execTool, cacheFile, () => null), null);
 
@@ -220,8 +228,10 @@ test('bisectBatch isolates exact culprit in O(log N), detects flakes/baseline-re
   writeFileSync(join(repo, 'package.json'), '{"name":"t"}\n');
   writeFileSync(join(repo, 'package-lock.json'), '{"lockfileVersion":3}\n');
   mkdirSync(join(repo, '.agents'), { recursive: true });
+  mkdirSync(join(repo, '.siso'), { recursive: true });
+  writeFileSync(join(repo, '.siso', 'keep'), 'ok\n');
   writeFileSync(join(repo, '.agents', 'siso-kit.ts'), `console.log(${JSON.stringify(fakeKit)});\n`);
-  git(repo, 'add', 'package.json', 'package-lock.json', '.agents/siso-kit.ts');
+  git(repo, 'add', 'package.json', 'package-lock.json', '.agents/siso-kit.ts', '.siso/keep');
   git(repo, 'commit', '-q', '-m', 'deps-setup');
   mkdirSync(join(repo, 'node_modules'), { recursive: true });
   writeFileSync(join(repo, 'node_modules', 'dep.txt'), 'dep\n');
@@ -233,11 +243,13 @@ test('bisectBatch isolates exact culprit in O(log N), detects flakes/baseline-re
     else process.env['SISO_BEDROCK'] = prevEnvBedrock;
   });
 
-  // 1) Probe via .agents/siso-kit.ts --kit-path (no .bedrock, no .siso/kit-root.local) + node_modules symlink.
+  // 1) Probe via .agents/siso-kit.ts --kit-path (with nonexistent .siso/kit-root.local ignored) + node_modules symlink.
+  writeFileSync(join(repo, '.siso', 'kit-root.local'), `${join(parentDir, 'missing-kit-pin')}\n`);
   let capturedWt = '';
   await withDetachedWorktree(repo, 'HEAD', (wt) => {
     capturedWt = wt;
-    assert.ok(wt.startsWith(parentDir));
+    assert.equal(dirname(wt), parentDir);
+    assert.ok(basename(wt).startsWith('siso-ci-bisect-'));
     assert.equal(lstatSync(join(wt, 'node_modules')).isSymbolicLink(), true);
     assert.equal(readFileSync(join(wt, 'node_modules', 'dep.txt'), 'utf8'), 'dep\n');
     assert.equal(lstatSync(join(wt, '.bedrock')).isSymbolicLink(), true);
@@ -246,11 +258,21 @@ test('bisectBatch isolates exact culprit in O(log N), detects flakes/baseline-re
   }, parentDir);
   assert.equal(existsSync(capturedWt), false);
   assert.equal(git(repo, 'worktree', 'list', '--porcelain').includes(capturedWt), false);
+  rmSync(join(repo, '.siso', 'kit-root.local'), { force: true });
+
+  // 1b) Probe script returning a nonexistent path falls through cleanly without throwing.
+  const badProbeRepo = makeTempRepo(t, 'siso-ci-badprobe-');
+  mkdirSync(join(badProbeRepo, '.agents'), { recursive: true });
+  writeFileSync(join(badProbeRepo, '.agents', 'siso-kit.ts'), `console.log(${JSON.stringify(join(parentDir, 'missing-probe'))});\n`);
+  git(badProbeRepo, 'add', '.agents/siso-kit.ts');
+  git(badProbeRepo, 'commit', '-q', '-m', 'bad-probe');
+  await withDetachedWorktree(badProbeRepo, 'HEAD', (wt) => {
+    assert.equal(existsSync(join(wt, '.bedrock')), false);
+  }, parentDir);
 
   // 2) Resolve via .siso/kit-root.local (taking precedence over --kit-path) and skip node_modules when package-lock differs.
   const fakeKit2 = mkdtempSync(join(tmpdir(), 'siso-ci-kit2-'));
   t.after(() => rmSync(fakeKit2, { recursive: true, force: true }));
-  mkdirSync(join(repo, '.siso'), { recursive: true });
   writeFileSync(join(repo, '.siso', 'kit-root.local'), `${fakeKit2}\n`);
   writeFileSync(join(repo, 'package-lock.json'), '{"lockfileVersion":3,"changed":true}\n');
   await withDetachedWorktree(repo, 'HEAD', (wt) => {
@@ -258,7 +280,7 @@ test('bisectBatch isolates exact culprit in O(log N), detects flakes/baseline-re
     assert.equal(realpathSync(join(wt, '.bedrock')), realpathSync(fakeKit2));
   }, parentDir);
   writeFileSync(join(repo, 'package-lock.json'), '{"lockfileVersion":3}\n');
-  rmSync(join(repo, '.siso'), { recursive: true, force: true });
+  rmSync(join(repo, '.siso', 'kit-root.local'), { force: true });
 
   // 3) Resolve via repoDir/.bedrock.
   mkdirSync(join(repo, '.bedrock'), { recursive: true });
@@ -292,7 +314,9 @@ test('bisectBatch isolates exact culprit in O(log N), detects flakes/baseline-re
       return { ok: true };
     }
   };
+  const tBisect = performance.now();
   const res = await bisectBatch(repo, goodSha, badSha, probe, parentDir);
+  const bisectElapsed = Math.ceil(performance.now() - tBisect) + 50;
   assert.equal(res.status, 'isolated');
   assert.equal(res.culpritSha, culpritExpected);
   assert.equal(res.culpritIndex, 3);
@@ -302,12 +326,12 @@ test('bisectBatch isolates exact culprit in O(log N), detects flakes/baseline-re
   assert.equal(res.probes[0]?.probeIndex, 1);
   assert.equal(res.probes[0]?.phase, 'confirm-bad');
   assert.equal(res.probes[0]?.detail, 'fail');
-  assert.ok((res.probes[0]?.durationMs ?? -1) >= 0 && (res.probes[0]?.durationMs ?? 9e9) < 30_000);
+  assert.ok((res.probes[0]?.durationMs ?? -1) >= 0 && (res.probes[0]?.durationMs ?? 9e9) <= bisectElapsed);
   assert.equal(res.probes[1]?.probeIndex, 2);
   assert.equal(res.probes[1]?.phase, 'confirm-good');
   assert.equal(res.probes[1]?.detail, 'pass');
   assert.equal(res.probes[2]?.phase, 'bisect');
-  assert.ok(seenWts.every((w) => w.startsWith(parentDir) && !existsSync(w)));
+  assert.ok(seenWts.every((w) => dirname(w) === parentDir && !existsSync(w)));
 
   // Culprit at final commit kills off-by-one upper bound (batchCommits.length - 1 vs + 1).
   const lastProbe = ({ worktreeDir }: { worktreeDir: string }) => ({ ok: !existsSync(join(worktreeDir, 'f4.txt')) });
@@ -328,14 +352,18 @@ test('bisectBatch isolates exact culprit in O(log N), detects flakes/baseline-re
   assert.equal(baseRed.probes.length, 2);
 
   let revWt = '';
+  const tRev = performance.now();
   const rev = await createSurgicalRevert(repo, badSha, culpritExpected, (input) => {
     revWt = input.worktreeDir;
     return probe(input);
   }, { worktreeParentDir: parentDir });
+  const revElapsed = Math.ceil(performance.now() - tRev) + 50;
   assert.equal(rev.ok, true);
   assert.equal(rev.status, 'reverted-green');
   assert.equal(rev.detail, 'surgical revert verified green');
-  assert.ok(rev.durationMs >= 0 && rev.durationMs < 30_000);
+  assert.ok(rev.durationMs >= 0 && rev.durationMs <= revElapsed);
+  assert.equal(dirname(revWt), parentDir);
+  assert.ok(basename(revWt).startsWith('siso-ci-revert-'));
   assert.equal(existsSync(revWt), false);
   assert.equal(git(repo, 'worktree', 'list', '--porcelain').includes(revWt), false);
 
