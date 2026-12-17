@@ -75,25 +75,26 @@ function hashTree(p: string, out: string[]): void {
   if (statSync(p).isDirectory()) { for (const name of readdirSync(p).toSorted()) hashTree(join(p, name), out); return; }
   out.push(`${p}:${sha256(readFileSync(p))}`);
 }
+function tryNull<T>(fn: () => T): T | null { try { return fn(); } catch { return null; } }
 /** The key every entry shares, or null when the native tools cannot be identified (then nothing is cached). */
 export function lintOwnersToolKey(repo: string, includeKitRules: boolean): string | null {
   if (process.env['NAPI_RS_NATIVE_LIBRARY_PATH']) return null;
-  try {
+  return tryNull(() => {
     const sgScope = dirname(dirname(realpathSync(resolveBin(repo, 'ast-grep')))), oxPkg = dirname(dirname(realpathSync(resolveBin(repo, 'oxlint'))));
     if (basename(sgScope) !== '@ast-grep' || basename(oxPkg) !== 'oxlint') return null;
     const tools: string[] = [], rules: string[] = [];
     for (const p of [sgScope, oxPkg, join(dirname(oxPkg), '@oxlint')]) stampTree(p, tools);
     for (const p of [SG_CFG, OX_CFG, KIT_RULE_DIR, STRUCT_DIR, SELF]) hashTree(p, rules);
-    return sha256(JSON.stringify([SCHEMA, process.version, process.platform, process.arch, realpathSync(repo), includeKitRules,
-      AST_FILTER, OX_ARGS, tools, rules]));
-  } catch { return null; }
+    const parts = [SCHEMA, process.version, process.platform, process.arch, realpathSync(repo), includeKitRules, AST_FILTER, OX_ARGS, tools, rules];
+    return sha256(JSON.stringify(parts));
+  });
 }
 const strip = (file: string): string => normalize(file).replace(/^\.\//, '');
 function entryOf(dir: string, key: string, repo: string, file: string, ignored: boolean): { path: string; id: string } | null {
-  try {
+  return tryNull(() => {
     const id = sha256(JSON.stringify([key, strip(file), ignored, sha256(readFileSync(join(repo, file)))]));
     return { path: join(dir, `lint-owners-${id}.json`), id };
-  } catch { return null; }
+  });
 }
 function exact(list: unknown): Finding[] | null {
   if (!Array.isArray(list)) return null;
@@ -107,20 +108,22 @@ function exact(list: unknown): Finding[] | null {
 }
 /** A cached entry, or null on any absence, parse error, schema or id mismatch, or malformed finding (a miss rescans). */
 export function readLintEntry(path: string, id: string): Split | null {
-  try {
+  return tryNull(() => {
     const raw = parseJson(readFileSync(path, 'utf8'));
     if (!isRecord(raw) || raw['schema'] !== SCHEMA || raw['id'] !== id) return null;
     const v2 = exact(raw['v2']), kit = exact(raw['kit']);
     return v2 && kit ? { v2, kit } : null;
-  } catch { return null; }
+  });
 }
 function writeLintEntry(path: string, id: string, split: Split): void {
   const tmp = `${path}.${process.pid}.${randomUUID()}.tmp`;
-  try {
+  const ok = tryNull(() => {
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(tmp, JSON.stringify({ schema: SCHEMA, id, v2: split.v2, kit: split.kit }), { flag: 'wx' });
     renameSync(tmp, path);
-  } catch { rmSync(tmp, { force: true }); }
+    return true;
+  });
+  if (!ok) rmSync(tmp, { force: true });
 }
 // Attribute each finding to the scanned file it names; a finding naming no scanned file means nothing is stored.
 function perFile(files: readonly string[], split: Split): Map<string, { v2: Finding[]; kit: Finding[] }> | null {
@@ -134,10 +137,8 @@ function perFile(files: readonly string[], split: Split): Map<string, { v2: Find
   }
   return out;
 }
-export async function lintOwnersSplit(
-  repo: string, files: readonly string[], includeKitRules = false, trackedIgnored: ReadonlySet<string> = new Set(),
-  cache: LintCacheOptions = {},
-): Promise<Split> {
+export async function lintOwnersSplit(repo: string, files: readonly string[], includeKitRules = false,
+  trackedIgnored: ReadonlySet<string> = new Set(), cache: LintCacheOptions = {}): Promise<Split> {
   if (files.length === 0) return { v2: [], kit: [] };
   const env = process.env, off = cache.noCache ?? (env['SISO_GATES_NO_CACHE'] === '1' || env['SISO_DOCTOR_NO_CACHE'] === '1');
   const key = off ? null : lintOwnersToolKey(repo, includeKitRules);

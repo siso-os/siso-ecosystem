@@ -287,3 +287,49 @@ test('--only-tests requires --fast and runs just existing siblings, including th
   put(repo, { 'src/a.test.ts': "throw new Error('red sibling');" });
   assert.equal(run('--fast', 'src/a.ts').status, 1);
 });
+
+test('runOnce caps concurrent heavy steps to floor(cores/2) without blocking light steps', async (t) => {
+  const repo = makeTmp(t, 'heavy-cap');
+  put(repo, { 'src/a.ts': 'export const a = 1;\n' });
+  const slots = availableParallelism();
+  const heavyCap = Math.max(1, Math.floor(slots / 2));
+  const heavyNames = ['gold-suites', 'crater', 'oss-check', 'gates', 'knip', 'knip-production', 'oxlint-typeaware', 'gitleaks']
+    .slice(0, Math.min(8, heavyCap + 3));
+  const hold = (kind: string, name: string): readonly string[] => node([
+    "const fs = require('fs'), d = 'scratch/active';",
+    `fs.mkdirSync(d, { recursive: true }); const f = d + '/${kind}-${name}'; fs.writeFileSync(f, '');`,
+    'const sample = () => {',
+    "  const cur = fs.readdirSync(d).filter((x) => x.startsWith('H-')).length;",
+    `  fs.appendFileSync('scratch/peaks.log', cur + '\\n');`,
+    '};',
+    'sample(); setTimeout(() => { sample(); fs.rmSync(f, { force: true }); }, 140);',
+  ].join('\n'));
+  const stepList: Step[] = [
+    ...heavyNames.map((name) => ({ name, cmd: hold('H', name) })),
+    { name: 'light-1', cmd: hold('L', 'light-1') },
+    { name: 'light-2', cmd: hold('L', 'light-2') },
+  ];
+  const { results } = await runOnce(repo, stepList, false);
+  assert.equal(results.every((r) => r.ok), true);
+  const peaks = readFileSync(join(repo, 'scratch/peaks.log'), 'utf8').trim().split('\n').map(Number);
+  const maxHeavy = Math.max(...peaks);
+  assert.ok(maxHeavy <= heavyCap, `heavy concurrency ${maxHeavy} exceeded cap ${heavyCap}`);
+  if (heavyCap >= 2) assert.ok(maxHeavy >= 2, `expected parallel heavy steps up to ${heavyCap}, saw ${maxHeavy}`);
+});
+
+test('cli: --help lists --cert and each preset flag dispatches its own step list', () => {
+  const help = runTs('bin/siso-check.ts', ['--help'], { cwd: KIT_ROOT });
+  assert.equal(help.status, 0);
+  assert.match(help.stdout, /--cert/);
+  const checks: readonly [string, readonly Step[]][] = [
+    ['--inner', innerSteps(KIT_ROOT)],
+    ['--push', pushSteps(KIT_ROOT)],
+    ['--ci', ciSteps(KIT_ROOT)],
+    ['--cert', certSteps(KIT_ROOT)],
+  ];
+  for (const [flag, expected] of checks) {
+    const r = runTs('bin/siso-check.ts', [flag, '--only', 'nope'], { cwd: KIT_ROOT });
+    assert.equal(r.status, 2, flag);
+    assert.ok(r.stderr.includes(`known: ${expected.map((s) => s.name).join(', ')}`), `${flag}: ${r.stderr}`);
+  }
+});

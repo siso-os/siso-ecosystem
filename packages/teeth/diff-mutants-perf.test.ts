@@ -2,11 +2,11 @@
 // with no workspace (TMPDIR points nowhere, so any mkdtemp would fail the run), the workspace's git is a clean one-commit
 // repo when a test needs it, and each mutant's timeout comes from its own tests' baseline, not the whole change's.
 import assert from 'node:assert/strict'
-import { readdirSync } from 'node:fs'
+import { readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, test } from 'node:test'
 import { git, makeTmp, put } from '../../test-support/harness.ts'
-import { FILE_START_MS, measure, mutantTimeout, ownMs, parseArgs, runGroup } from './diff-mutants.ts'
+import { coverage, FILE_START_MS, measure, mutantTimeout, ownMs, parseArgs, runGroup } from './diff-mutants.ts'
 
 const SRC = 'export const isAdult = (age: number): boolean => age >= 18\nexport const twice = (n: number): number => n * 2\n'
 const TEST = "import { test } from 'node:test'\nimport assert from 'node:assert/strict'\nimport { isAdult, twice } from './age.ts'\n"
@@ -55,6 +55,15 @@ describe('diff-mutants: no-op and warm runs make no workspace', () => {
       const warm = await measure(parseArgs(args))
       assert.equal(warm.baseline, null, 'no baseline ran')
       assert.deepEqual(warm.mutants.map((m) => [m.id, m.status, m.ms]), cold.mutants.map((m) => [m.id, m.status, 0]))
+      // Partial cache: deleting one verdict runs only the uncached mutant while settledResult replays the cached one at 0 ms.
+      process.env['TMPDIR'] = scratch
+      const cachedFiles = readdirSync(cache).toSorted()
+      assert.ok(cachedFiles.length >= 2, `expected cached verdict files, got ${JSON.stringify(cachedFiles)}`)
+      rmSync(join(cache, cachedFiles[0] ?? ''), { recursive: true, force: true })
+      const partial = await measure(parseArgs(args))
+      assert.equal(partial.mutants.filter((m) => m.ms === 0).length, cachedFiles.length - 1)
+      assert.ok(partial.mutants.every((m) => typeof m.ms === 'number' && m.ms >= 0))
+      process.env['TMPDIR'] = join(scratch, 'missing')
       await assert.rejects(measure(parseArgs([...args, '--no-cache'])), /ENOENT/, 'an uncached run needs a workspace')
     } finally {
       if (before === undefined) delete process.env['TMPDIR']
@@ -108,5 +117,47 @@ describe('diff-mutants: per-test timeouts', () => {
       process.env, 30_000, false, durations)
     assert.equal(r.code, 0)
     assert.deepEqual([...durations].toSorted((a, b) => a[0].localeCompare(b[0])), [['/w/src/a.test.ts', 20], ['/w/test/c.test.ts', 40]])
+    // Split mid-line across chunks + stray trailing duration_ms after block close (tests partial buffer and block reset).
+    const chunked = new Map<string, number>()
+    const script = [
+      `process.stdout.write(${JSON.stringify('ok 1 - a\n  ---\n  dura')});`,
+      `setTimeout(() => { process.stdout.write(${JSON.stringify("tion_ms: 15\n  location: '/w/s.test.ts:1:1'\n  ...\n  duration_ms: 999\n  ...\n")}); }, 20);`,
+    ].join('\n')
+    const r2 = await runGroup([process.execPath, '-e', script], makeTmp(t, 'dm-tap2'), process.env, 30_000, false, chunked)
+    assert.equal(r2.code, 0)
+    assert.deepEqual([...chunked], [['/w/s.test.ts', 15]])
+    // Default stopOnFail is false: emitting `not ok` does not SIGKILL the process early.
+    const r3 = await runGroup([process.execPath, '-e', "console.log('not ok 1 - x'); setTimeout(() => { console.log('after'); process.exit(0); }, 150)"],
+      makeTmp(t, 'dm-tap3'), process.env, 30_000)
+    assert.equal(r3.code, 0)
+    assert.match(r3.tail, /after/)
+  })
+
+  test('coverage matches unique source basenames only, skips duplicate basenames and test files', () => {
+    const files = ['src/unique.ts', 'a/dup.ts', 'b/dup.ts', 'src/other.test.ts', 'src/t.test.ts']
+    const texts = new Map([['src/t.test.ts', "const x = ['unique.ts', 'dup.ts', 'other.test.ts'];"]])
+    const closures = new Map<string, ReadonlySet<string>>([['src/t.test.ts', new Set()], ['src/unique.ts', new Set(['src/unique.ts'])]])
+    const hit = coverage('src/t.test.ts', files, texts, closures)
+    assert.equal(hit.has('src/unique.ts'), true)
+    assert.equal(hit.has('a/dup.ts'), false)
+    assert.equal(hit.has('b/dup.ts'), false)
+    assert.equal(hit.has('src/other.test.ts'), false)
+  })
+
+  test('diff-file mode measures working tree, catches stale diffs, and sticky fail-fast aborts slow trailing tests', async (t) => {
+    const slowTest = "import { test } from 'node:test'\nimport assert from 'node:assert/strict'\nimport { isAdult } from './age.ts'\n"
+      + "test('fast', () => { assert.equal(isAdult(21), true); assert.equal(isAdult(20), false) })\n"
+      + "test('slow', async () => { if (process.env['SISO_DIFF_MUTANT'] !== 'baseline') await new Promise((r) => setTimeout(r, 3500)) })\n"
+    const repo = repoWithChange(t, { 'src/age.test.ts': slowTest })
+    writeFileSync(join(repo, 'src/age.ts'), 'export const isAdult = (age: number): boolean => age >= 21\n')
+    const diffPath = join(makeTmp(t, 'dm-diff'), 'work.diff')
+    writeFileSync(diffPath, git(repo, 'diff', '--unified=0', '--src-prefix=a/', '--dst-prefix=b/', '--no-ext-diff'))
+    const r = await measure(parseArgs(['--repo', repo, '--diff-file', diffPath, '--no-cache']))
+    assert.equal(r.mode, 'diff-file')
+    assert.equal(r.counts.killed, 1)
+    assert.ok((r.mutants[0]?.ms ?? 9999) < 2500, `sticky stopOnFail must kill before 3.5s tail, took ${r.mutants[0]?.ms}ms`)
+    // Stale working tree line rejects cleanly with UsageError.
+    writeFileSync(join(repo, 'src/age.ts'), 'export const isAdult = (age: number): boolean => age >= 99\n')
+    await assert.rejects(measure(parseArgs(['--repo', repo, '--diff-file', diffPath, '--no-cache'])), /does not describe this tree/)
   })
 })

@@ -199,3 +199,33 @@ test('siso-ecosystem: warm equals cold and SISO_GATES_NO_CACHE=1 on every code f
   assert.ok(warmMs < coldMs, `warm ${warmMs} ms must beat cold ${coldMs} ms`)
   t.diagnostic(`lintOwnersSplit on ${files.length} files: no-cache ${bypassMs.toFixed(0)} ms, cold ${coldMs.toFixed(0)} ms, warm ${warmMs.toFixed(0)} ms`)
 })
+
+test('lint-owners: promise/catch-or-return, ./ normalization, includeKitRules isolation, partial-null entry, env cache dir', async (t) => {
+  const { repo, dir } = fixture(t)
+  writeFileSync(join(repo, 'p.ts'), 'export function run(p: Promise<void>): void { p.then(() => { return; }); }\n')
+  const prevDir = process.env['SISO_LINT_OWNERS_CACHE_DIR']
+  t.after(() => { if (prevDir === undefined) delete process.env['SISO_LINT_OWNERS_CACHE_DIR']; else process.env['SISO_LINT_OWNERS_CACHE_DIR'] = prevDir })
+  process.env['SISO_LINT_OWNERS_CACHE_DIR'] = dir
+  // Honors SISO_LINT_OWNERS_CACHE_DIR when cache.dir is omitted, and reports promise/catch-or-return.
+  const r = await lintOwnersSplit(repo, ['p.ts'], false)
+  assert.ok(r.v2.some((f) => f.rule === 'async/then-without-catch'), JSON.stringify(r.v2))
+  assert.equal(entries(dir).length, 1)
+  // Leading ./ normalizes identically to bare path, so it reuses the same entry.
+  plantSentinel(dir)
+  const dot = await lintOwnersSplit(repo, ['./p.ts'], false, new Set(), { dir })
+  assert.ok(dot.v2.some((f) => f.rule === 'sentinel/planted'), './p.ts must share entry with p.ts')
+  // includeKitRules=true uses a distinct key from includeKitRules=false (never returns false's sentinel entry).
+  writeFileSync(join(repo, 'k.ts'), 'export function go(): void { console.log(1); }\n')
+  const kDir = join(dir, 'kit-iso')
+  await lintOwnersSplit(repo, ['k.ts'], false, new Set(), { dir: kDir })
+  plantSentinel(kDir)
+  const withKit = await lintOwnersSplit(repo, ['k.ts'], true, new Set(), { dir: kDir })
+  assert.ok(!withKit.v2.some((f) => f.rule === 'sentinel/planted'), 'kit=true must not reuse kit=false entry')
+  assert.equal(entries(kDir).length, 2)
+  // readLintEntry rejects when either v2 OR kit is malformed/null (not only when both are).
+  const oneBad = join(dir, 'one-bad.json')
+  writeFileSync(oneBad, JSON.stringify({ schema: 'siso.lint-owners/1', id: 'id1', v2: [], kit: null }))
+  assert.equal(readLintEntry(oneBad, 'id1'), null)
+  writeFileSync(oneBad, JSON.stringify({ schema: 'siso.lint-owners/1', id: 'id1', v2: null, kit: [] }))
+  assert.equal(readLintEntry(oneBad, 'id1'), null)
+})

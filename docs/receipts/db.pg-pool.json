@@ -16,7 +16,7 @@
   ],
   "inputs": {
     "files": 5,
-    "sha256": "dcec812991fc9c0a8bd36dd4a4dcf9a1d24255779f12b6f3b1670946fbf999a8"
+    "sha256": "f3ab45119f9ad1545704bb428ee100ef7850e6374b8e5360698bf31a7aa4b619"
   },
   "planted": {
     "mutants": [
@@ -28,5 +28,5 @@
       "M-V130-PGPOOL-SHA"
     ]
   },
-  "ms": 98603
+  "ms": 16050
 }

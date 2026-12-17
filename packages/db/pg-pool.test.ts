@@ -222,8 +222,14 @@ test('shutdown mid-refill: no ring clone outlives stop, the postmaster and PGDAT
   const pgPid = typeof info === 'object' && info !== null ? Number(Reflect.get(info, 'pgPid')) : 0
   assert.ok(pgPid > 0 && alive(pgPid))
   const lease = await client.lease({ template: 'halt', migrationsDir: mig, tier: 'clone' })
+  // Queue additional clone leases behind the drained ring so stop() must retire templates and fail pending waiters.
+  const next = (): Promise<LeaseInfo> => client.lease({ template: 'halt', migrationsDir: mig, tier: 'clone' })
+  const queued = Promise.allSettled([next(), next(), next(), next()])
   const t0 = performance.now()
   await client.shutdown() // the 4-deep ring is still filling behind the lease; this returns once the socket refuses
+  const settled = await queued
+  assert.ok(settled.some((r) => r.status === 'rejected' && /pg-pool: stopping/i.test(String(r.reason))),
+    `pending waiters must fail with pg-pool: stopping, got ${JSON.stringify(settled.map((s) => (s.status === 'rejected' ? String(s.reason) : 'ok')))}`)
   const gone = (): boolean => !alive(pgPid) && !existsSync(join(stateDir, 'pg')) && existsSync(join(stateDir, 'daemon.json')) === false
   for (const until = Date.now() + 12_000; !gone() && Date.now() < until;) await sleep(10)
   const ms = performance.now() - t0

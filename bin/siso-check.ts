@@ -177,24 +177,25 @@ export async function runOnce(repo: string, list: readonly Step[], useCache: boo
     const work = list.filter((s) => s.name !== 'bench').toSorted((a, b) => lptRank(a.name) - lptRank(b.name));
     const slots = availableParallelism();
     // Cap heavy whole-repo steps on constrained devices so typecheck/oxlint-typeaware/knip/gates do not thrash RAM or CPU.
-    const heavyCap = Math.max(1, Math.min(slots, Math.floor(slots / 2) || 1));
+    const heavyCap = Math.max(1, Math.floor(slots / 2));
     let heavyInFlight = 0;
     const heavyWaiters: (() => void)[] = [];
-    const acquireHeavy = async (): Promise<void> => {
+    async function acquireHeavy(): Promise<void> {
       if (heavyInFlight < heavyCap) { heavyInFlight++; return; }
       await new Promise<void>((res) => { heavyWaiters.push(res); });
       heavyInFlight++;
-    };
-    const releaseHeavy = (): void => {
+    }
+    function releaseHeavy(): void {
       heavyInFlight--;
       const next = heavyWaiters.shift();
       if (next) next();
-    };
-    const par = await mapBounded(work, slots, async (s) => {
+    }
+    async function runItem(s: Step): Promise<StepResult> {
       if (!HEAVY_SET.has(s.name)) return fn(s);
       await acquireHeavy();
       try { return await fn(s); } finally { releaseHeavy(); }
-    });
+    }
+    const par = await mapBounded(work, slots, runItem);
     const solo = list.find((s) => s.name === 'bench');
     const all = solo ? [...par, await fn(solo)] : par;
     return all.toSorted((a, b) => (order.get(a.name) ?? 999) - (order.get(b.name) ?? 999));
@@ -289,12 +290,13 @@ async function main(argv: string[]): Promise<number> {
   if (v.fast && fastFiles === null) { process.stderr.write('siso-check: --fast with no file needs a git work tree (or name the files)\n'); return 2; }
   const one = 'siso-check: pick one of --fast, --inner, --push, --ci, --cert, --full\n';
   if ([v.fast, v.inner, v.push, v.ci, v.cert, v.full].filter(Boolean).length > 1) { process.stderr.write(one); return 2; }
-  let list = v.fast ? fastSteps(repo, fastFiles ?? [])
-    : v.inner ? innerSteps(repo)
-    : v.push ? pushSteps(repo)
-    : v.ci ? ciSteps(repo)
-    : v.cert ? certSteps(repo)
-    : steps(repo);
+  let list: Step[];
+  if (v.fast) list = fastSteps(repo, fastFiles ?? []);
+  else if (v.inner) list = innerSteps(repo);
+  else if (v.push) list = pushSteps(repo);
+  else if (v.ci) list = ciSteps(repo);
+  else if (v.cert) list = certSteps(repo);
+  else list = steps(repo);
   if (v['only-tests']) {
     if (!v.fast) { process.stderr.write('siso-check: --only-tests requires --fast\n'); return 2; }
     list = list.filter((s) => s.name === 'tests');
