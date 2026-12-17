@@ -93,5 +93,13 @@ For a Unix-socket pool, add `--service-daemon PATH --service-env NAME` when prov
 Derive it from the database major version, ordered migration names and bytes, and any other state that influences results.
 The test runner reads `manifest-trunk` from `SISO_CI_TRUNK_CAS_DIR` with `SISO_CI_SIGNER_PUB_FILE` and `SISO_CI_TRUNK_SHA` set.
 
-Use `siso-kit init DIR --name NAME --ci-mode local-daemon` to stamp a manual verification workflow and the Linux container policy.
-The operator provides the isolated daemon. Set the repository variable `SISO_REQUIRE_WARM=1` to fail when its pinned runner store is unhealthy.
+Use `siso-kit init DIR --name NAME --ci-mode any-device` to run CI identically on any developer or agent device (stamps a manual `verify.yml` dispatch without a centralized daemon). Use `--ci-mode local-daemon` only when a host runs a dedicated container daemon.
+
+## Any-device primitives
+
+- `siso ci doctor`: fail-closed device precheck (Node major.minor, git >= 2.38, required PATH tools, pinned Bedrock ref, required paths) with canonical `envHash`.
+- `siso ci parallel`: shell-free concurrent gate runner (refuses unquoted shell operators).
+- `siso ci barrels`: AST-verified `export *` ratchet (`--changed <base>` for fast PR checks).
+- `siso ci migrations`: pre-merge SQL migration sequence collision detector (`pr-vs-trunk`, `pr-vs-pr`, `pr-internal`).
+- `siso ci land`: cross-seat fail-closed PR merge gate requiring exact-head green checks or a verified fresh `siso.ci-local-proof/1` over speculative `merge-tree`, refusing any failed remote check on the head.
+- Exported library modules: `merge-tree.ts`, `warm.ts`, `bisect.ts` (O(log N) culprit isolation + verified surgical revert).

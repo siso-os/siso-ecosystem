@@ -16,7 +16,7 @@
   ],
   "inputs": {
     "files": 12,
-    "sha256": "843781042c85c52ae8e138da7a77c1f2ab83caa93ecec97799a3ffbc165f03cf"
+    "sha256": "e13680575055e01225ebb82b197a07ed52ea55d4202f50c91215ee021e516658"
   },
   "planted": {
     "mutants": [
@@ -28,5 +28,5 @@
       "M-V150-PACK-LEDGER-BALANCE"
     ]
   },
-  "ms": 40495
+  "ms": 18007
 }

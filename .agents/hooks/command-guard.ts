@@ -446,10 +446,14 @@ function secretGlob(pattern: string): string | null {
   if (!globChar.test(base)) return null;
   const alts = /^\{([^{}]*)\}$/.exec(base)?.[1]?.split(',') ?? [base];
   for (const alt of alts) {
+    // Pure directory-listing wildcards (`dir/*`, `.agents/**`, `*/proc/*`) do not name secret files;
+    // secret directories (`.credentials/*`, `.ssh/*`, `/run/secrets/*`) are caught by secretPath below.
+    if (/^\*+$/.test(alt)) continue;
+    const matchDot = alt.startsWith('.') || alt.startsWith('[') || alt.startsWith('{');
     const reSrc = `^${alt.replace(/[.+^$()|\\]/g, '\\$&').replace(/\*+/g, '.*').replace(/\?/g, '.').replace(/\[!/g, '[^')}$`;
     let re: RegExp;
     try { re = new RegExp(reSrc, 'i'); } catch { re = new RegExp(`^${escapeRe(alt)}$`, 'i'); }
-    const hit = SECRET_SAMPLES.find((x) => re.test(x));
+    const hit = SECRET_SAMPLES.find((x) => (matchDot || !x.startsWith('.')) && re.test(x));
     if (hit !== undefined) return `files like ${hit} (the glob ${pattern})`;
   }
   return null;

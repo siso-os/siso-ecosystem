@@ -155,6 +155,18 @@ test('daemon CLI rejects unknown modes and conflicting triggers before writing',
   assert.throws(() => sync(dir), /ciMode/);
 });
 
+test('any-device ciMode stamps manual dispatch without centralized daemon policy and passes locks', async t => {
+  const dir = makeTmp(t, 'any-device-ci');
+  assert.equal(await main(['init', dir, '--name', 'sample', '--no-git', '--ci-mode', 'any-device']), 0);
+  const lock = lockOf(dir);
+  assert.equal(lock.params.ciMode, 'any-device');
+  assert.match(readFileSync(join(dir, workflow), 'utf8'), /^on:\n  workflow_dispatch:\npermissions:/m);
+  assert.equal(existsSync(join(dir, '.siso', 'ci-daemon.json')), false);
+  assert.doesNotMatch(readFileSync(join(dir, '.gitignore'), 'utf8'), /^!\.siso\/ci-daemon\.json$/m);
+  assert.deepEqual(checkLocks(dir), []);
+  assert.throws(() => init(makeTmp(t, 'any-device-conflict'), { ...pushOnly, ciMode: 'any-device' }), /ciMode/);
+});
+
 test('stamped .gitignore allowlists .siso/agent-kit-manifest.json in default mode', t => {
   const dir = makeTmp(t, 'gitignore-manifest');
   init(dir, params, { git: false });

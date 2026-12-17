@@ -65,7 +65,12 @@ test('P10: Glob and Grep globs that reach .env, .dev.vars, keys or shell history
   assert.ok(fileTool('live-and-secret-guard', 'Grep', { pattern: 'TOKEN', glob: '.env*' }), 'Grep restricted to env files');
   assert.ok(fileTool('live-and-secret-guard', 'Read', { file_path: join(repo, '.dev.vars') }), 'Read .dev.vars');
   assert.ok(fileTool('live-and-secret-guard', 'Read', { file_path: join(repo, '.git', 'siso-cache-key') }), 'P19: Read the gate-cache key');
-  for (const pattern of ['src/**/*.ts', '**/*.test.ts', 'docs/*.md', '.env.example']) assert.ok(!fileTool('live-and-secret-guard', 'Glob', { pattern }), `Glob ${pattern} is fine`);
+  for (const pattern of ['src/**/*.ts', '**/*.test.ts', 'docs/*.md', '.env.example', '.agents/**', 'ops/ci/*', '*/proc/*']) {
+    assert.ok(!fileTool('live-and-secret-guard', 'Glob', { pattern }), `Glob ${pattern} is fine`);
+  }
+  for (const pattern of ['.credentials/*', '.ssh/*', '/run/secrets/*']) {
+    assert.ok(fileTool('live-and-secret-guard', 'Glob', { pattern }), `secret dir Glob ${pattern} stays blocked`);
+  }
 });
 
 test('runHook: a guard answers for itself, unreadable input blocks, a clean call passes, an unsandboxable runner is blocked', () => {

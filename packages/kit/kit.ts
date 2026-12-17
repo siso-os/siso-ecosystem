@@ -39,11 +39,15 @@ export const kitVersion = (): string => {
   return isRecord(v) && typeof v['version'] === 'string' ? v['version'] : '0.0.0';
 };
 
+const CI_MODES = ['local-daemon', 'any-device'] as const;
+export type CiModeParam = (typeof CI_MODES)[number];
+const isCiMode = (x: unknown): x is CiModeParam => CI_MODES.some((m) => m === x);
+
 export interface KitParams {
   readonly name: string; readonly role: RepoKind; readonly liveHosts: readonly string[]; readonly trunks: readonly string[]; readonly owners: readonly string[];
   readonly protectedPaths?: readonly string[]; // Repo-relative CODEOWNERS paths that survive sync.
   readonly prodEntrypoints?: readonly string[];
-  readonly ciMode?: 'local-daemon';
+  readonly ciMode?: CiModeParam;
   readonly verifyTriggers?: 'push-only';
   readonly strictWorkflows?: boolean;
   readonly allowedWorkflows?: readonly string[];
@@ -155,6 +159,7 @@ export function kitFiles(p: KitParams, bedrockRef: string): Stamp[] {
   // Derived from the locks' PLANE_PATHS (one list), so a stamped repo with rules.json passes siso-locks and doctor alike.
   const owned = PLANE_PATHS.map((path) => `/${path}`);
   const daemon = p.ciMode === 'local-daemon';
+  const dispatchOnly = daemon || p.ciMode === 'any-device';
   if (daemon) owned.push('/.siso/ci-daemon.json');
   const own = (p.protectedPaths ?? []).map((path) => `/${path}`);
   const ownerLines = (paths: readonly string[]): string => paths.map((o) => `${o.padEnd(20)} ${owners}`).join('\n');
@@ -190,7 +195,7 @@ to the kit's canonical render: change them in the kit and run \`node .agents/sis
     { path: '.claude/settings.json', body: kitBody(KIT_SOURCE['claude-settings.json'] ?? '') },
     { path: 'kit.rules.json', body: kitBody(KIT_SOURCE['kit.rules.json'] ?? '') },
     { path: 'gates.config.json', body: `${JSON.stringify(gates, null, 2)}\n` },
-    { path: '.github/workflows/verify.yml', body: workflow(bedrockRef, daemon || p.verifyTriggers === 'push-only', daemon) },
+    { path: '.github/workflows/verify.yml', body: workflow(bedrockRef, dispatchOnly || p.verifyTriggers === 'push-only', dispatchOnly) },
     { path: '.github/CODEOWNERS', body: `# The enforcement plane (stamped by siso-kit): an edit here needs an owner's review.\n${ownerLines(owned)}\n${repoOwned}` },
   ];
 }
@@ -231,7 +236,7 @@ export function readLock(dir: string): KitLock | string {
   }
   const str = (k: string): string => (typeof raw[k] === 'string' ? raw[k] : '');
   const { prodEntrypoints, protectedPaths, ciMode, verifyTriggers, strictWorkflows, allowedWorkflows, repoSize, proofsOff } = p;
-  if (ciMode !== undefined && (ciMode !== 'local-daemon' || verifyTriggers !== undefined)) return `${LOCK}: invalid params.ciMode or conflicting triggers`;
+  if (ciMode !== undefined && (!isCiMode(ciMode) || verifyTriggers !== undefined)) return `${LOCK}: invalid params.ciMode or conflicting triggers`;
   if (verifyTriggers !== undefined && verifyTriggers !== 'push-only') return `${LOCK}: invalid params.verifyTriggers (expected push-only)`;
   if (strictWorkflows !== undefined && typeof strictWorkflows !== 'boolean') return `${LOCK}: invalid params.strictWorkflows (expected boolean)`;
   if (allowedWorkflows !== undefined && !validEntries(allowedWorkflows)) return `${LOCK}: invalid params.allowedWorkflows`;
@@ -299,7 +304,7 @@ const validEntries = (protectedPaths: unknown): protectedPaths is readonly strin
 export function init(dir: string, params: KitParams, opts: InitOptions = {}): string[] {
   if (!/^[a-z][a-z0-9-]{0,63}$/.test(params.name)) throw new Error(`name '${params.name}' must be lowercase letters, digits and dashes`);
   if (existsSync(join(dir, LOCK))) throw new Error(`${LOCK} already exists: use siso-kit sync`);
-  if (params.ciMode !== undefined && (params.ciMode !== 'local-daemon' || params.verifyTriggers !== undefined)) {
+  if (params.ciMode !== undefined && (!isCiMode(params.ciMode) || params.verifyTriggers !== undefined)) {
     throw new Error('invalid ciMode or conflicting triggers');
   }
   if (params.verifyTriggers !== undefined && params.verifyTriggers !== 'push-only') throw new Error('invalid verifyTriggers (expected push-only)');
@@ -891,7 +896,7 @@ export async function main(argv: readonly string[]): Promise<number> {
       if (!v.name) { process.stderr.write('init needs --name <name> (lowercase letters, digits and dashes)\n'); return 2; }
       if (!isRepoKind(v.role)) { process.stderr.write(`--role must be one of ${REPO_KINDS.join('|')} (default client)\n`); return 2; }
       const ciMode = v['ci-mode'];
-      if (ciMode !== undefined && ciMode !== 'local-daemon') throw new Error('invalid --ci-mode');
+      if (ciMode !== undefined && !isCiMode(ciMode)) throw new Error('invalid --ci-mode');
       const stamped = init(dir, { name: v.name, role: v.role, liveHosts: list(v['live-hosts']), trunks: list(v.trunks), owners: list(v.owners),
         ...(ciMode ? { ciMode } : {}) }, { git: !v['no-git'] });
       process.stdout.write(`stamped ${stamped.length} files into ${relative(process.cwd(), dir) || '.'} (kit.lock holds the canonical hashes)\n`);
