@@ -89,7 +89,9 @@ test('V-08 timeouts, missing commands and signals are never assertion kills', as
   const opts = parseArgs(['--repo', root, '--base', 'HEAD^', '--test-cmd', 'node runner.cjs', '--cache-dir', makeTmp(t, 'cache')])
   for (const RESULT of ['124', '127', '1']) {
     const r = await measure(opts, { ...process.env, RESULT, T_OUT: tOut })
-    assert.equal(readFileSync(tOut, 'utf8'), String(10_000 + 5 * (r.baseline?.ms ?? NaN)), 'each mutant gets the 10 s floor plus 5x the baseline, exported')
+    // a custom --test-cmd prints no TAP locations, so the mutant's tests count as the whole baseline: 4x plus 3 s, 5 s floor
+    assert.equal(readFileSync(tOut, 'utf8'), String(Math.max(5_000, Math.ceil(4 * (r.baseline?.ms ?? NaN)) + 3_000)),
+      'each mutant gets 4x its tests\' baseline plus 3 s (5 s floor), exported')
     const expected = RESULT === '124' ? 'timeout' : RESULT === '127' ? 'infra' : 'killed'
     assert.equal(r.mutants[0]?.status, expected)
     assert.equal(r.counts[expected], 1)

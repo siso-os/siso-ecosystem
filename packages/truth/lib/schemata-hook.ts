@@ -1,7 +1,8 @@
 // In-memory mutant schemata hook via Node 22 synchronous module.registerHooks().
 // When loaded with `--import` and SISO_SCHEMATA_PATCH set, intercepts the target module URL in RAM with zero disk
-// cloning. canUseSchemata() gates `--mode=auto` so any test doing fs/child_process/dynamic-import I/O falls back to
-// fast-clone cleanly.
+// cloning. canUseSchemata() gates `--mode=auto` so any test doing child_process/worker/dynamic-import I/O (and, unless
+// the caller opts in with allowFs, fs I/O) falls back to fast-clone cleanly. A run that never loads the target (no hit
+// file) is always re-run on disk, so a test that reads the source text instead of importing it is never judged in RAM.
 import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -20,7 +21,12 @@ export interface SchemataPatch {
 
 const JS_TS = /\.[cm]?[jt]s$/;
 const SHELL_META = /[;&|<>`$\n"'\\]/;
-const IO_IMPORT = /(?:\bfrom\s*|\brequire\(\s*|\bimport\(\s*)['"](?:node:)?(fs|fs\/promises|child_process|worker_threads|cluster|module|sqlite)['"]/;
+// A closure that can start another process (or load code through `module`) is never schemata-safe: a child reads repo
+// files from disk, not from this process's module graph.
+const SPAWN_IMPORT = /(?:\bfrom\s*|\brequire\(\s*|\bimport\(\s*)['"](?:node:)?(child_process|worker_threads|cluster|module)['"]/;
+// File-system access alone is schemata-safe only on request ({ allowFs: true }): the caller runs the test in a disposable
+// copy and confirms every survivor on disk, because a test may read the target's source text instead of importing it.
+const FS_IMPORT = /(?:\bfrom\s*|\brequire\(\s*|\bimport\(\s*)['"](?:node:)?(fs|fs\/promises|sqlite)['"]/;
 const COMPUTED_IMPORT = /\bimport\s*\(\s*(?!['"])|\brequire\(\s*(?!['"])/;
 const NAMED_EDGE = /^\s*(?:import|export)\s+(?!type\b)\{([^}]+)\}\s+from\s*['"]([^'"\n]+)['"]/gm;
 const ANY_EDGE = /\bfrom\s*['"]([^'"\n]+)['"]|\bimport\s*['"]([^'"\n]+)['"]|\bimport\s*\(\s*['"]([^'"\n]+)['"]\s*\)/g;
@@ -62,12 +68,15 @@ function barrelMap(root: string, file: string, src: string): Map<string, { targe
   return map;
 }
 
-function hasIo(src: string): boolean {
+/** 'spawn' for a child process, worker, `module` or a computed import; 'fs' for file-system access only; else null. */
+function ioKind(src: string): 'spawn' | 'fs' | null {
+  let fs = false;
   for (const line of src.split('\n')) {
     if (/^\s*import\s+type\b/.test(line)) continue;
-    if (IO_IMPORT.test(line) || COMPUTED_IMPORT.test(line)) return true;
+    if (SPAWN_IMPORT.test(line) || COMPUTED_IMPORT.test(line)) return 'spawn';
+    if (FS_IMPORT.test(line)) fs = true;
   }
-  return false;
+  return fs ? 'fs' : null;
 }
 
 /** Whether `testCmd` is a plain `node --test <files>` command with no shell operators. */
@@ -77,14 +86,20 @@ export function isPlainNodeTest(testCmd: string): boolean {
   return parts[0] === 'node' && parts[1] === '--test' && !parts.some((p) => p === '-e' || p === '--eval' || p === '-p' || p === '--print');
 }
 
-/** True when a mutant over `relFile` can safely run in-memory via module.registerHooks (pure JS/TS unit closure). */
-export function canUseSchemata(repo: string, relFile: string, testCmd: string): boolean {
-  if (!JS_TS.test(relFile) || !isPlainNodeTest(testCmd)) return false;
+/** The static import closure of a plain `node --test` command: every repo file it reads to load (barrels included) and
+ *  'pure' (no I/O) or 'fs' (file-system access only). null when the command is not plain, a test file is missing, or
+ *  the closure can start a process or compute an import. By default a barrel (a file of re-exports only) is followed just
+ *  for the names taken from it; `full` follows every module a barrel loads, as a cache key must. */
+export interface TestClosure { readonly files: readonly string[]; readonly kind: 'pure' | 'fs' }
+export function testClosure(repo: string, testCmd: string, opts: { readonly full?: boolean } = {}): TestClosure | null {
+  if (!isPlainNodeTest(testCmd)) return null;
   const testFiles = testCmd.trim().split(/\s+/).slice(2).filter((tok) => !tok.startsWith('-'));
-  if (testFiles.length === 0) return false;
+  if (testFiles.length === 0) return null;
   const resolvedTests = testFiles.map((f) => relative(repo, resolve(repo, f)).split(sep).join('/'));
-  if (resolvedTests.some((f) => f.startsWith('..') || !JS_TS.test(f) || !isFile(join(repo, f)))) return false;
+  if (resolvedTests.some((f) => f.startsWith('..') || !JS_TS.test(f) || !isFile(join(repo, f)))) return null;
 
+  let fs = false;
+  const read = new Set<string>();
   const seenAll = new Set<string>();
   const seenNames = new Map<string, Set<string>>();
   const stack: { file: string; names: readonly string[] | null }[] = resolvedTests.map((file) => ({ file, names: null }));
@@ -94,7 +109,8 @@ export function canUseSchemata(repo: string, relFile: string, testCmd: string): 
     const abs = join(repo, file);
     if (!isFile(abs)) continue;
     const src = readFileSync(abs, 'utf8');
-    const barrel = names !== null ? barrelMap(repo, file, src) : null;
+    read.add(file);
+    const barrel = names !== null && opts.full !== true ? barrelMap(repo, file, src) : null;
     if (barrel !== null && names !== null) {
       let tracked = seenNames.get(file);
       if (!tracked) { tracked = new Set(); seenNames.set(file, tracked); }
@@ -107,7 +123,9 @@ export function canUseSchemata(repo: string, relFile: string, testCmd: string): 
       continue;
     }
     seenAll.add(file);
-    if (hasIo(src)) return false;
+    const io = ioKind(src);
+    if (io === 'spawn') return null;
+    if (io === 'fs') fs = true;
     const stripped = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
     const namedTargets = new Set<string>();
     for (const m of stripped.matchAll(NAMED_EDGE)) {
@@ -125,7 +143,15 @@ export function canUseSchemata(repo: string, relFile: string, testCmd: string): 
       }
     }
   }
-  return true;
+  return { files: [...read].toSorted(), kind: fs ? 'fs' : 'pure' };
+}
+
+/** True when a mutant over `relFile` can safely run in-memory via module.registerHooks: a pure JS/TS unit closure, or
+ *  with `allowFs` one that also touches the file system (never one that spawns a process or computes an import). */
+export function canUseSchemata(repo: string, relFile: string, testCmd: string, opts: { readonly allowFs?: boolean } = {}): boolean {
+  if (!JS_TS.test(relFile)) return false;
+  const c = testClosure(repo, testCmd);
+  return c !== null && (c.kind === 'pure' || opts.allowFs === true);
 }
 
 /** Builds a SchemataPatch payload pointing at both resolved and realpath URLs for symlink-safe matching. */

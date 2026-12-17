@@ -1,0 +1,112 @@
+// diff-mutants fast paths that must not touch the disk: a change with nothing to mutate and a fully cached change finish
+// with no workspace (TMPDIR points nowhere, so any mkdtemp would fail the run), the workspace's git is a clean one-commit
+// repo when a test needs it, and each mutant's timeout comes from its own tests' baseline, not the whole change's.
+import assert from 'node:assert/strict'
+import { readdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { describe, test } from 'node:test'
+import { git, makeTmp, put } from '../../test-support/harness.ts'
+import { FILE_START_MS, measure, mutantTimeout, ownMs, parseArgs, runGroup } from './diff-mutants.ts'
+
+const SRC = 'export const isAdult = (age: number): boolean => age >= 18\nexport const twice = (n: number): number => n * 2\n'
+const TEST = "import { test } from 'node:test'\nimport assert from 'node:assert/strict'\nimport { isAdult, twice } from './age.ts'\n"
+  + "test('adult', () => { assert.equal(isAdult(18), true); assert.equal(isAdult(17), false) })\n"
+  + "test('twice', () => { assert.equal(twice(3), 6) })\n"
+
+/** A repo whose last commit adds src/age.ts (and its test) on top of a README-only base. */
+function repoWithChange(t: Parameters<typeof makeTmp>[0], extra: Readonly<Record<string, string>> = {}): string {
+  const repo = makeTmp(t, 'dm-perf')
+  git(repo, 'init', '-q', '.')
+  put(repo, { 'package.json': { name: 'age', type: 'module', private: true }, 'README.md': 'x\n' })
+  git(repo, 'add', '-A'); git(repo, 'commit', '-qm', 'base')
+  put(repo, { 'src/age.ts': SRC, 'src/age.test.ts': TEST, ...extra })
+  git(repo, 'add', '-A'); git(repo, 'commit', '-qm', 'age')
+  return repo
+}
+// os.tmpdir() reads process.env.TMPDIR, so these run one at a time: each points it at a missing directory for a while.
+describe('diff-mutants: no-op and warm runs make no workspace', () => {
+  test('a docs-only change plans nothing and returns before any temp dir or git init', async (t) => {
+    const repo = repoWithChange(t)
+    put(repo, { 'README.md': 'y\n', 'docs/a.json': '{"a":1}\n' })
+    git(repo, 'add', '-A'); git(repo, 'commit', '-qm', 'docs')
+    const before = process.env['TMPDIR']
+    process.env['TMPDIR'] = join(makeTmp(t, 'dm-noop'), 'missing') // os.tmpdir() now names a directory that does not exist
+    try {
+      const r = await measure(parseArgs(['--repo', repo, '--base', 'HEAD~1']))
+      assert.deepEqual([r.mutants.length, r.score, r.baseline, r.ok], [0, null, null, true])
+      assert.equal(r.plan.otherLines, 2, 'the README and JSON lines were read, not mutated')
+    } finally {
+      if (before === undefined) delete process.env['TMPDIR']
+      else process.env['TMPDIR'] = before
+    }
+  })
+
+  test('a fully cached change replays every verdict with no workspace; --no-cache runs again', async (t) => {
+    const repo = repoWithChange(t), cache = makeTmp(t, 'dm-cache'), scratch = makeTmp(t, 'dm-scratch')
+    const args = ['--repo', repo, '--base', 'HEAD~1', '--cache-dir', cache, '--jobs', '2']
+    const before = process.env['TMPDIR']
+    process.env['TMPDIR'] = scratch
+    try {
+      const cold = await measure(parseArgs(args))
+      assert.ok(cold.mutants.length >= 2, JSON.stringify(cold.mutants))
+      assert.notEqual(cold.baseline, null)
+      assert.deepEqual(readdirSync(scratch), [], 'every tree is removed')
+      process.env['TMPDIR'] = join(scratch, 'missing')
+      const warm = await measure(parseArgs(args))
+      assert.equal(warm.baseline, null, 'no baseline ran')
+      assert.deepEqual(warm.mutants.map((m) => [m.id, m.status, m.ms]), cold.mutants.map((m) => [m.id, m.status, 0]))
+      await assert.rejects(measure(parseArgs([...args, '--no-cache'])), /ENOENT/, 'an uncached run needs a workspace')
+    } finally {
+      if (before === undefined) delete process.env['TMPDIR']
+      else process.env['TMPDIR'] = before
+    }
+  })
+
+  test('a test that reads git sees a clean one-commit repo, and kills still count', async (t) => {
+    const gitTest = "import { test } from 'node:test'\nimport assert from 'node:assert/strict'\nimport { execFileSync } from 'node:child_process'\n"
+      + "import { isAdult } from './age.ts'\n"
+      + "test('git is clean', () => {\n"
+      + "  if (process.env['SISO_DIFF_MUTANT'] === 'baseline') {\n"
+      + "    assert.equal(execFileSync('git', ['status', '--porcelain'], { encoding: 'utf8' }), '')\n"
+      + "    assert.equal(execFileSync('git', ['rev-list', '--count', 'HEAD'], { encoding: 'utf8' }).trim(), '1')\n"
+      + '  }\n'
+      + '  assert.equal(isAdult(18), true)\n'
+      + '})\n'
+    const repo = repoWithChange(t, { 'src/git.test.ts': gitTest })
+    const r = await measure(parseArgs(['--repo', repo, '--base', 'HEAD~1', '--jobs', '2', '--no-cache']))
+    assert.notEqual(r.baseline, null)
+    assert.ok(r.baseline?.tests.includes('src/git.test.ts'), 'the git-reading test was in the green baseline')
+    assert.ok(r.counts.killed >= 1, JSON.stringify(r.counts))
+  })
+})
+
+describe('diff-mutants: per-test timeouts', () => {
+  test('a mutant\'s limit is 4x its own tests\' baseline plus 3 s (5 s floor); --timeout-ms replaces the constant', () => {
+    assert.equal(mutantTimeout(null, 100), 5_000)
+    assert.equal(mutantTimeout(null, 2_000), 11_000)
+    assert.equal(mutantTimeout(3_000, 1_000), 7_000)
+    assert.equal(mutantTimeout(null, 37_000), 151_000, 'only a mutant that runs the 37 s file gets its budget')
+  })
+
+  test('own milliseconds sum the TAP durations of the mutant\'s files; an unknown file falls back to the whole baseline', () => {
+    const fileMs = new Map([['/w/src/a.test.ts', 300], ['/w/test/slow.test.ts', 37_000]])
+    assert.equal(ownMs(['src/a.test.ts'], fileMs, '/w', 40_000), 300 + FILE_START_MS)
+    assert.equal(ownMs(['src/a.test.ts', 'test/slow.test.ts'], fileMs, '/w', 40_000), 37_300 + 2 * FILE_START_MS)
+    assert.equal(ownMs(['src/b.test.ts'], fileMs, '/w', 40_000), 40_000)
+    assert.ok(mutantTimeout(null, ownMs(['src/a.test.ts'], fileMs, '/w', 40_000)) < 15_000, 'a fast file\'s looping mutant dies in seconds')
+    const twin = new Map([['/a/x/t.test.ts', 10], ['/b/x/t.test.ts', 20]])
+    assert.equal(ownMs(['x/t.test.ts'], twin, '/w', 999), 999, 'an ambiguous suffix match is no match')
+  })
+
+  test('runGroup sums top-level TAP durations per the file their location names', async (t) => {
+    const tap = ['TAP version 13', '# Subtest: a', '    ok 1 - inner', '      ---', '      duration_ms: 999', '      ...',
+      'ok 1 - a', '  ---', '  duration_ms: 12.5', "  location: '/w/src/a.test.ts:3:1'", '  ...',
+      'not ok 2 - b', '  ---', '  duration_ms: 7.5', "  location: '/w/src/a.test.ts:9:1'", '  ...',
+      'ok 3 - c', '  ---', '  duration_ms: 40', "  location: '/w/test/c.test.ts:1:1'", '  ...', '1..3'].join('\n')
+    const durations = new Map<string, number>()
+    const r = await runGroup([process.execPath, '-e', `process.stdout.write(${JSON.stringify(`${tap}\n`)})`], makeTmp(t, 'dm-tap'),
+      process.env, 30_000, false, durations)
+    assert.equal(r.code, 0)
+    assert.deepEqual([...durations].toSorted(), [['/w/src/a.test.ts', 20], ['/w/test/c.test.ts', 40]])
+  })
+})

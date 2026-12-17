@@ -10,8 +10,19 @@
 //   - Runs in a temp copy of --repo (no .git; node_modules is a read-only symlink to the live one, so a test that runs
 //     a pinned dev tool sees it); the live tree is hashed before and after and must not change. The copy is removed in
 //     finally, even on a crash.
-//   - Every baseline and every mutant runs in its own clone of that copy, --jobs at a time (default: the core count),
-//     so the wall clock is the slowest test command twice over, not the sum of them.
+//   - Baselines and mutants run --jobs at a time (default: SISO_INNER_JOBS, else the core count) in a pool of at most
+//     --jobs persistent hardlink clones of that copy: a mutant writes its target file (unlink first, so the hardlink
+//     never reaches the copy), runs with a fresh TMPDIR, and restores the original in finally; the clone's .out is
+//     dropped between runs, and a clone whose files a run added, removed or rewrote (a snapshot check) is discarded.
+//     Children run with TZ=UTC and a shared NODE_COMPILE_CACHE; the slowest commands start first.
+//   - Verdict cache (--cache-dir, default <repo>/.out/ach-cache; --no-cache turns it off): a KILLED or SURVIVED verdict
+//     whose baseline was green is replayed when node, arch, this runner, the mutant, its target file, its test closure,
+//     every non-.ts file and the UTC date hash the same. A closure that touches the file system or can start a process
+//     is keyed on every file in the tree (fail closed). A command whose mutants all replay runs no baseline. Verdicts
+//     are written only after the run, when a re-hash shows the tree did not change under it.
+//   - Killer hints (<cache-dir>/killers.json): a killed mutant's first failing test name is kept; next time a clone run
+//     tries just that test first (--test-name-pattern) and counts the kill only when the same pattern is green on the
+//     unmutated clone. A miss or a survivor falls back to the full command.
 //   - --only runs just the named mutants (the router's `kill-mutant` verify): baseline and mutant for those only.
 //   - Comment/whitespace-only mutants are REJECTED as equivalent, as are unknown invariants, paths outside the repo,
 //     and a search that is missing or ambiguous.
@@ -23,12 +34,13 @@
 //   - No rates, no thresholds (FABLE-2 I3): the ledger lists events. A kill by a `fake`-tier test is not in K.
 // Exit 0 = every scored mutant selected is in K (killed, non-fake), 1 = at least one is not, 2 = usage error.
 import { parseArgs } from 'node:util';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { availableParallelism, tmpdir } from 'node:os';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { mapBounded, parseJson } from '../../contract/contract.api.ts';
 import { DEFAULT_SKIP_COPY, fastClone, writeMutatedFile } from '../lib/fast-clone.ts';
-import { buildSchemataPatch, canUseSchemata, isPlainNodeTest, schemataEnv } from '../lib/schemata-hook.ts';
+import { buildSchemataPatch, canUseSchemata, isPlainNodeTest, schemataEnv, testClosure } from '../lib/schemata-hook.ts';
 import { failTail, runCmd, tail } from '../lib/run.ts';
 import type { RunResult } from '../lib/run.ts';
 import { normalizeSource } from '../lib/strip.ts';
@@ -38,7 +50,7 @@ import type { HarnessVerdict } from '../lib/harness.ts';
 import { isTier, killCounts, TEST_TIERS } from '../lib/tiers.ts';
 import { sha256, staleReason } from '../lib/equivalence.ts';
 
-const USAGE = 'usage: siso-ach-mutate.ts --repo DIR --invariants F --mutants F [--only ID,..] [--out FILE|-] [--tree SHA] [--timeout SEC] [--kill-pattern RE] [--mode auto|clone|schemata] [--json]';
+const USAGE = 'usage: siso-ach-mutate.ts --repo DIR --invariants F --mutants F [--only ID,..] [--out FILE|-] [--tree SHA] [--timeout SEC] [--kill-pattern RE] [--mode auto|clone|schemata] [--jobs N] [--cache-dir DIR | --no-cache] [--json]';
 function usage(msg: string): never {
   console.error(`siso-ach-mutate: ${msg}\n${USAGE}`);
   process.exit(2);
@@ -59,6 +71,7 @@ try {
       repo: { type: 'string' }, invariants: { type: 'string' }, mutants: { type: 'string' }, out: { type: 'string' },
       only: { type: 'string' }, tree: { type: 'string' }, timeout: { type: 'string', default: '120' },
       'kill-pattern': { type: 'string' }, jobs: { type: 'string' }, mode: { type: 'string', default: 'auto' }, json: { type: 'boolean', default: false },
+      'cache-dir': { type: 'string' }, 'no-cache': { type: 'boolean', default: false },
     },
   }).values;
 } catch (e) { usage(e instanceof Error ? e.message : String(e)); }
@@ -69,7 +82,9 @@ const invFile = resolve(need('invariants'));
 const mutFile = resolve(need('mutants'));
 if (!existsSync(repo) || !statSync(repo).isDirectory()) usage(`--repo ${repo} is not a directory`);
 const timeoutSec = Number(str('timeout'));
-const jobs = Math.max(1, Math.floor(Number(str('jobs') ?? availableParallelism())) || 1);
+const innerJobs = /^[1-9]\d*$/.test(process.env['SISO_INNER_JOBS'] ?? '') ? process.env['SISO_INNER_JOBS'] : undefined;
+const jobs = Math.max(1, Math.floor(Number(str('jobs') ?? innerJobs ?? availableParallelism())) || 1);
+const cacheDir = opt['no-cache'] === true ? null : resolve(str('cache-dir') ?? join(repo, '.out', 'ach-cache'));
 if (!(timeoutSec > 0)) usage('--timeout must be a positive number of seconds');
 const rawMode = str('mode') ?? 'auto';
 if (rawMode !== 'auto' && rawMode !== 'clone' && rawMode !== 'schemata') usage('--mode must be auto, clone or schemata');
@@ -107,8 +122,7 @@ const mutants = only ? allMutants.filter((m) => only.includes(m.id)) : allMutant
 const INFRA = INFRA_FAILURE;
 const ASSERTION = ASSERTION_FAILURE;
 const FAST_KILL = /AssertionError|ERR_ASSERTION/;
-const HEAVY_TEST = /quint|pull-deploy|lint-and-diff|oss-check|locks|gates|sql-typegen|route-har|format-check|wave2b|curator|kit-8of8/;
-const SKIP_COPY = DEFAULT_SKIP_COPY;
+const HEAVY_TEST = /quint|pull-deploy|lint-and-diff|oss-check|locks|gates|sql-typegen|route-har|format-check|wave2b|curator|kit-8of8|survivors-and-locks|siso-kit|siso-check|sql-safety-gate|siso-test/;const SKIP_COPY = DEFAULT_SKIP_COPY;
 
 // Classifies one finished test run. Only an assertion failure is a kill.
 function classify(r: RunResult): [Status, string] {
@@ -159,11 +173,97 @@ const liveFiles = [...new Set(allMutants.map((m) => m.file).filter((f): f is str
 const liveBefore = new Map(liveFiles.map((f) => [f, sha256(readFileSync(f))]));
 const inputsSha = sha256([sha256(readFileSync(invFile)), sha256(readFileSync(mutFile)), ...liveBefore.values()].join('\n'));
 
+// --- verdict cache and killer hints (content-keyed, fail closed)
+type Cached = { status: 'KILLED' | 'SURVIVED'; reason: string };
+const RUNNER_FILES = ['../bin/siso-ach-mutate.ts', '../lib/run.ts', '../lib/kill.ts', '../lib/harness.ts', '../lib/schemata-hook.ts',
+  '../lib/fast-clone.ts', '../lib/strip.ts', '../lib/tiers.ts', '../lib/equivalence.ts'];
+/** Every file the copy holds (the skip names count at the top level only, as in fastClone), with its content hash or
+ *  symlink target, sorted by path. */
+function treeHashes(root: string, rel = ''): [string, string][] {
+  return readdirSync(rel === '' ? root : join(root, rel)).toSorted().flatMap((name): [string, string][] => {
+    if (rel === '' && SKIP_COPY.has(name)) return [];
+    const r = rel === '' ? name : `${rel}/${name}`, st = lstatSync(join(root, r));
+    if (st.isDirectory()) return treeHashes(root, r);
+    if (st.isSymbolicLink()) return [[r, `link:${readlinkSync(join(root, r))}`]];
+    return st.isFile() ? [[r, sha256(readFileSync(join(root, r)))]] : [];
+  });
+}
+type CacheCtx = { keyOf: (m: Mutant, v: { abs: string; test: string }) => string; killers: Record<string, string>; allSha: string };
+function cacheSetup(dir: string): CacheCtx {
+  const runnerSha = sha256(RUNNER_FILES.map((f) => sha256(readFileSync(fileURLToPath(new URL(f, import.meta.url))))).join('\n'));
+  const files = treeHashes(repo), byPath = new Map(files);
+  const nonTsSha = sha256(JSON.stringify(files.filter(([f]) => !/\.[cm]?tsx?$/.test(f))));
+  const allSha = sha256(JSON.stringify(files));
+  // A verdict can turn on the date (review-by rules) and on the dev tools: both are part of the key.
+  const day = new Date().toISOString().slice(0, 10);
+  const envKey = Object.entries(process.env).filter(([k]) => /^(?:SISO_|NODE_)/.test(k) && k !== 'NODE_TEST_CONTEXT' && k !== 'SISO_INNER_JOBS')
+    .map(String).toSorted();
+  const closureKey = new Map<string, string>();
+  const reachOf = (cmd: string): string => {
+    let k = closureKey.get(cmd);
+    if (k === undefined) {
+      const c = testClosure(repo, cmd, { full: true });
+      // Only an I/O-free closure is keyed on every module it loads (barrel re-exports included); anything that may read
+      // or spawn keys on the whole tree.
+      k = c !== null && c.kind === 'pure' ? sha256(JSON.stringify([nonTsSha, c.files.map((f) => [f, byPath.get(f) ?? '?'])])) : allSha;
+      closureKey.set(cmd, k);
+    }
+    return k;
+  };
+  let killers: Record<string, string> = {};
+  try {
+    const raw: unknown = parseJson(readFileSync(join(dir, 'killers.json'), 'utf8'));
+    if (typeof raw === 'object' && raw !== null && !Array.isArray(raw)) {
+      killers = Object.fromEntries(Object.entries(raw as Record<string, unknown>).filter((e): e is [string, string] => typeof e[1] === 'string'));
+    }
+  } catch { killers = {}; } // no hints yet (or an unreadable file): every mutant runs its full command
+  const keyOf = (m: Mutant, v: { abs: string; test: string }): string => sha256(JSON.stringify([
+    'ach-verdict-v1', process.version, process.arch, runnerSha, envKey, mode, kp ?? null, day,
+    [m.id, m.file, m.search, m.replace, m.test], sha256(readFileSync(v.abs)), reachOf(v.test),
+  ]));
+  return { keyOf, killers, allSha };
+}
+/** Write `body` to `file` through a rename, so a reader never sees half a verdict. */
+function atomicWrite(file: string, body: string): void {
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, body);
+  renameSync(tmp, file);
+}
+const readCached = (file: string): Cached | null => {
+  try {
+    const raw: unknown = parseJson(readFileSync(file, 'utf8'));
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
+    const row = new Map(Object.entries(raw as Record<string, unknown>)), status = row.get('status'), reason = row.get('reason');
+    if (typeof reason !== 'string') return null;
+    return status === 'KILLED' ? { status: 'KILLED', reason } : status === 'SURVIVED' ? { status: 'SURVIVED', reason } : null;
+  } catch { return null; } // a missing or torn entry is a miss
+};
+/** The first failing subtest a TAP run names (the innermost, printed first), or null. File-level entries are skipped. */
+function killerOf(out: string): string | null {
+  for (const m of out.matchAll(/^\s*not ok \d+ - (.+?)\s*(?:#.*)?$/gm)) {
+    const name = m[1]?.trim() ?? '';
+    if (name !== '' && !/[\\/].*\.[cm]?[jt]sx?$/.test(name)) return name;
+  }
+  return null;
+}
+/** `cmd` narrowed to tests named like `killer`: every character but [A-Za-z0-9_-] becomes `.`, so the pattern needs no
+ *  shell quoting and matches at least the killer. null when `cmd` is not plain `node --test` or already names a pattern. */
+function withKiller(cmd: string, killer: string): string | null {
+  if (!isPlainNodeTest(cmd) || /--test-name-pattern/.test(cmd)) return null;
+  const pattern = killer.replace(/[^A-Za-z0-9_-]/g, '.').slice(0, 200);
+  return pattern.replace(/\./g, '') === '' ? null : cmd.replace(/^(\s*node\s+--test)(?=\s)/, `$1 --test-name-pattern=${pattern}`);
+}
+
 const results: Result[] = [];
-const work = mkdtempSync(join(tmpdir(), 'siso-ach-'));
+const pending: [string, string][] = []; // cache writes, made only after the live tree is re-checked
+let cacheAllSha: string | null = null;
+const work =mkdtempSync(join(tmpdir(), 'siso-ach-'));
 const copy = join(work, 'repo');
 try {
-  const env = { ...process.env };
+  // One V8 compile cache for every child (content-keyed by V8): persistent beside the verdicts, else for this run only;
+  // never in the caller's TMPDIR.
+  const compileCache = process.env['NODE_COMPILE_CACHE'] ?? join(cacheDir ?? work, 'node-compile-cache');
+  const env: NodeJS.ProcessEnv = { ...process.env, TZ: 'UTC', NODE_COMPILE_CACHE: compileCache };
   const timeoutMs = (m: Mutant): number => Math.max(1, Number(m.timeout) || timeoutSec) * 1000;
   let copyReady: Promise<string> | null = null;
   const ensureCopy = (): Promise<string> => {
@@ -171,15 +271,63 @@ try {
     return copyReady;
   };
   let clones = 0;
-  /** A private fast clone of the pristine copy (node_modules a read-only symlink to the live one), removed after `task`. */
-  const inClone = async <T>(task: (dir: string) => Promise<T>): Promise<T> => {
-    const base = await ensureCopy();
-    const dir = join(work, `c${++clones}`);
-    await fastClone(base, dir, { hardlink: true });
-    if (existsSync(join(repo, 'node_modules'))) symlinkSync(join(repo, 'node_modules'), join(dir, 'node_modules'), 'dir');
-    try { return await task(dir); } finally { rmSync(dir, { recursive: true, force: true }); }
+  const idle: string[] = [];
+  /** Each pooled clone's entries (path -> inode, size, mtime; 'd' for a directory), taken when it was made. */
+  const snaps = new Map<string, Map<string, string>>();
+  const sig = (abs: string): string => {
+    const st = lstatSync(abs);
+    return st.isDirectory() ? 'd' : `${st.ino}:${st.size}:${st.mtimeMs}`;
   };
+  const snapshot = (root: string, rel = '', out = new Map<string, string>()): Map<string, string> => {
+    for (const name of readdirSync(rel === '' ? root : join(root, rel))) {
+      if (rel === '' && (name === 'node_modules' || name === '.out')) continue;
+      const r = rel === '' ? name : `${rel}/${name}`, s = sig(join(root, r));
+      out.set(r, s);
+      if (s === 'd') snapshot(root, r, out);
+    }
+    return out;
+  };
+  /** The clone holds exactly what it held when it was made: no file added, removed, replaced or written. */
+  const pristine = (dir: string): boolean => {
+    const want = snaps.get(dir);
+    if (want === undefined) return false;
+    const got = snapshot(dir);
+    return got.size === want.size && [...want].every(([k, s]) => got.get(k) === s);
+  };
+  /** A pooled hardlink clone of the pristine copy (node_modules a read-only symlink to the live one). At most --jobs exist
+   *  at once, since at most --jobs tasks hold one. A clone goes back to the pool only when a snapshot shows the run left it
+   *  as it was (a fail-fast kill skips a test's cleanup); otherwise it is removed and the next task makes a fresh one. */
+  const inClone = async <T>(task: (dir: string) => Promise<T>): Promise<T> => {
+    let dir = idle.pop();
+    if (dir === undefined) {
+      const base = await ensureCopy();
+      dir = join(work, `c${++clones}`);
+      await fastClone(base, dir, { hardlink: true });
+      if (existsSync(join(repo, 'node_modules'))) symlinkSync(join(repo, 'node_modules'), join(dir, 'node_modules'), 'dir');
+      snaps.set(dir, snapshot(dir));
+    }
+    const held = dir;
+    try { return await task(held); } finally {
+      rmSync(join(held, '.out'), { recursive: true, force: true }); // generated output never carries into the next run
+      if (pristine(held)) idle.push(held);
+      else { snaps.delete(held); rmSync(held, { recursive: true, force: true }); }
+    }
+  };
+  /** Runs `task` with `rel` mutated in a pooled clone; the original is restored (and re-recorded) before reuse. */
+  const inMutatedClone = <T>(rel: string, v: { mutated: string; original: string }, task: (dir: string) => Promise<T>): Promise<T> =>
+    inClone(async (dir) => {
+      const target = join(dir, rel);
+      writeMutatedFile(target, v.mutated);
+      try { return await task(dir); } finally {
+        writeMutatedFile(target, v.original);
+        snaps.get(dir)?.set(rel.split(sep).join('/'), sig(target)); // the restored file is a new inode with the original text
+      }
+    });
+  if (cacheDir !== null) mkdirSync(cacheDir, { recursive: true });
+  const cache = cacheDir === null ? null : cacheSetup(cacheDir);
   const vetted = mutants.map((m) => ({ m, v: vet(m, repo) }));
+  const keys = vetted.map(({ m, v }) => (cache === null || 'status' in v || m.equivalent === true ? null : join(cacheDir ?? '', cache.keyOf(m, v))));
+  const hits = keys.map((k) => (k === null ? null : readCached(k)));
   const usesSchemata = (m: Mutant, v: Vetted): boolean => {
     if ('status' in v || m.equivalent === true || mode === 'clone') return false;
     const rel = relative(repo, v.abs).split(sep).join('/');
@@ -187,7 +335,8 @@ try {
     return canUseSchemata(repo, rel, v.test);
   };
   const schemataMask = vetted.map(({ m, v }) => usesSchemata(m, v));
-  const commands = [...new Set(vetted.flatMap(({ v }) => ('status' in v ? [] : [v.test])))];
+  // A command needs its baseline only while one of its scored mutants has no replayable verdict.
+  const commands = [...new Set(vetted.flatMap(({ m, v }, i) => ('status' in v || m.equivalent === true || hits[i] ? [] : [v.test])))];
   const pureCmd = (cmd: string): boolean => vetted.some(({ v }, i) => !('status' in v) && v.test === cmd && schemataMask[i] === true)
     && vetted.every(({ v }, i) => 'status' in v || v.test !== cmd || schemataMask[i] === true);
   const firstOf = (cmd: string): Mutant | undefined => vetted.find(({ v }) => !('status' in v) && v.test === cmd)?.m;
@@ -195,10 +344,24 @@ try {
   const weightOf = (cmd: string, pure: boolean): number => (HEAVY_TEST.test(cmd) ? 3 : pure ? 0 : 1);
   const queue: Job[] = [
     ...commands.map((cmd): Job => ({ kind: 'baseline', cmd, weight: weightOf(cmd, pureCmd(cmd)) + 1 })),
-    ...vetted.map(({ v }, i): Job => ({ kind: 'mutant', i, weight: 'status' in v ? -1 : weightOf(v.test, schemataMask[i] === true) })),
+    ...vetted.map(({ v }, i): Job => ({ kind: 'mutant', i, weight: 'status' in v || hits[i] ? -1 : weightOf(v.test, schemataMask[i] === true) })),
   ].toSorted((a, b) => b.weight - a.weight);
   const baseline = new Map<string, { green: boolean; harness: HarnessVerdict; r: RunResult }>();
   const ran = new Map<number, Result>();
+  const killedBy = new Map<number, string | null>();
+  const greens = new Map<string, Promise<boolean>>();
+  /** Whether a hint-narrowed command is green on an unmutated clone (once per command and run). */
+  const patternGreen = (cmd: string, ms: number): Promise<boolean> => {
+    let p = greens.get(cmd);
+    if (p === undefined) {
+      const gtmp = join(work, `g${greens.size}`);
+      mkdirSync(gtmp, { recursive: true });
+      p = inClone((dir) => runCmd(cmd, { cwd: dir, env: { ...env, TMPDIR: gtmp }, timeoutMs: ms }))
+        .then((r) => r.status === 0 && !r.timedOut && !r.error && harnessVerdict(cmd, r.out).ok);
+      greens.set(cmd, p);
+    }
+    return p;
+  };
   await mapBounded(queue, jobs, async (job) => {
     if (job.kind === 'baseline') {
       const m = firstOf(job.cmd);
@@ -217,17 +380,25 @@ try {
     const { m, v } = vetted[job.i] ?? { m: undefined, v: undefined };
     if (!m || !v) return;
     if ('status' in v) { ran.set(job.i, { m, status: v.status, reason: v.reason }); return; }
+    const hit = hits[job.i];
+    if (hit) { ran.set(job.i, { m, status: hit.status, reason: hit.reason, durationMs: 0 }); return; }
     const rel = relative(repo, v.abs);
     const mtmp = join(work, `t${job.i}`);
     mkdirSync(mtmp, { recursive: true });
     const mutEnv = { ...env, SISO_ACH_MUTANT_ID: m.id, TMPDIR: mtmp };
-    const runClone = (cmd: string, fastKill: boolean): Promise<RunResult> => inClone((dir) => {
-      writeMutatedFile(join(dir, rel), v.mutated);
-      return runCmd(cmd, {
-        cwd: dir, env: mutEnv, timeoutMs: timeoutMs(m),
-        ...(fastKill ? { stopOnMatch: FAST_KILL, abortOnMatch: INFRA } : {}),
-      });
-    });
+    const runClone = (cmd: string, fastKill: boolean): Promise<RunResult> => inMutatedClone(rel, v, (dir) => runCmd(cmd, {
+      cwd: dir, env: mutEnv, timeoutMs: timeoutMs(m),
+      ...(fastKill ? { stopOnMatch: FAST_KILL, abortOnMatch: INFRA } : {}),
+    }));
+    /** The killer hint: a kill by the remembered test alone, counted only when that test is green unmutated. */
+    const hinted = async (): Promise<RunResult | null> => {
+      const killer = cache?.killers[m.id];
+      const cmd = killer === undefined ? null : withKiller(v.test, killer);
+      if (cmd === null) return null;
+      const r = await runClone(cmd, true);
+      if (classify(r)[0] !== 'KILLED') return null;
+      return (await patternGreen(cmd, timeoutMs(m))) ? r : null;
+    };
     if (m.equivalent === true) {
       const eqCmd = String(m.equivalenceTest);
       const e = await runClone(eqCmd, false);
@@ -245,21 +416,30 @@ try {
       r = await runCmd(v.test, { cwd: repo, env: childEnv, timeoutMs: timeoutMs(m), stopOnMatch: FAST_KILL, abortOnMatch: INFRA });
       if (mode === 'auto' && r.status === 0 && !existsSync(hitFile)) r = await runClone(v.test, true);
     } else {
-      r = await runClone(v.test, true);
+      r = (await hinted()) ?? await runClone(v.test, true);
     }
     const [status, reason] = classify(r);
+    if (status === 'KILLED') killedBy.set(job.i, killerOf(r.out));
     ran.set(job.i, { m, status, reason, exit: r.timedOut ? 'timeout' : r.status ?? r.signal ?? r.error, durationMs: r.durationMs, tail: status === 'KILLED' ? '' : tail(r.out) });
   });
-  // A mutant's verdict counts only when its test command was green on the unmutated copy.
+  // A mutant's verdict counts only when its test command was green on the unmutated copy; only such a verdict is cached.
   for (const [i, { m, v }] of vetted.entries()) {
     const got = ran.get(i);
     if (!got) continue;
-    const base = 'status' in v || m.equivalent === true ? undefined : baseline.get(v.test);
+    const base = 'status' in v || m.equivalent === true || hits[i] ? undefined : baseline.get(v.test);
     if (base && !base.green) {
       const why = base.r.status === 0 && !base.harness.ok ? base.harness.reason : `exit ${base.r.timedOut ? 'timeout' : String(base.r.status ?? base.r.signal ?? base.r.error)}`;
       results.push({ m, status: 'ERROR', reason: `baseline not green on the unmutated copy (${why})`, tail: failTail(base.r.out) });
-    } else results.push(got);
+      continue;
+    }
+    results.push(got);
+    const key = keys[i];
+    if (base && key && (got.status === 'KILLED' || got.status === 'SURVIVED')) pending.push([key, `${JSON.stringify({ status: got.status, reason: got.reason })}\n`]);
+    const killer = killedBy.get(i);
+    if (cache && killer) cache.killers[m.id] = killer;
   }
+  if (cache && cacheDir !== null && killedBy.size > 0) pending.push([join(cacheDir, 'killers.json'), `${JSON.stringify(cache.killers, null, 2)}\n`]);
+  cacheAllSha = cache?.allSha ?? null;
 } finally {
   rmSync(work, { recursive: true, force: true });
 }
@@ -270,6 +450,8 @@ for (const [f, h] of liveBefore) {
     process.exit(1);
   }
 }
+// Verdicts are cached only when the tree they were keyed on is still the tree after the run (no edit raced the copy).
+if (cacheAllSha !== null && sha256(JSON.stringify(treeHashes(repo))) === cacheAllSha) for (const [file, body] of pending) atomicWrite(file, body);
 
 const SCORED: ReadonlySet<Status> = new Set<Status>(['KILLED', 'SURVIVED', 'ERROR', 'STALE']);
 const rows = results.map((r) => {
