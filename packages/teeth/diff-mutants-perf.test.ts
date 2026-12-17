@@ -86,6 +86,7 @@ describe('diff-mutants: no-op and warm runs make no workspace', () => {
     assert.notEqual(r.baseline, null)
     assert.ok(r.baseline?.tests.includes('src/git.test.ts'), 'the git-reading test was in the green baseline')
     assert.ok(r.counts.killed >= 1, JSON.stringify(r.counts))
+    assert.ok(r.mutants.every((m) => typeof m.ms === 'number' && Number.isFinite(m.ms)), 'disk-fallback records numeric ms')
   })
 })
 

@@ -326,6 +326,7 @@ test('cli: --help lists --cert and each preset flag dispatches its own step list
     ['--push', pushSteps(KIT_ROOT)],
     ['--ci', ciSteps(KIT_ROOT)],
     ['--cert', certSteps(KIT_ROOT)],
+    ['--full', allSteps(KIT_ROOT)],
   ];
   for (const [flag, expected] of checks) {
     const r = runTs('bin/siso-check.ts', [flag, '--only', 'nope'], { cwd: KIT_ROOT });

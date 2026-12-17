@@ -228,4 +228,25 @@ test('lint-owners: promise/catch-or-return, ./ normalization, includeKitRules is
   assert.equal(readLintEntry(oneBad, 'id1'), null)
   writeFileSync(oneBad, JSON.stringify({ schema: 'siso.lint-owners/1', id: 'id1', v2: null, kit: [] }))
   assert.equal(readLintEntry(oneBad, 'id1'), null)
+  // Default includeKitRules is false (2-arg call omits kit findings on k.ts).
+  const def = await lintOwnersSplit(repo, ['k.ts'])
+  assert.equal(def.kit.length, 0)
+  // Tool key stamps files under @oxlint (an edit inside @oxlint invalidates lintOwnersToolKey).
+  const { kit } = kitCopy(t)
+  rmSync(join(kit, 'node_modules'), { force: true })
+  for (const d of ['node_modules/.bin', 'node_modules/@ast-grep/cli', 'node_modules/oxlint/bin', 'node_modules/@oxlint/plugin']) {
+    mkdirSync(join(kit, d), { recursive: true })
+  }
+  writeFileSync(join(kit, 'node_modules/@ast-grep/cli/sg'), 'x')
+  writeFileSync(join(kit, 'node_modules/oxlint/bin/oxlint'), 'x')
+  writeFileSync(join(kit, 'node_modules/@oxlint/plugin/ver.txt'), 'v1')
+  symlinkSync('../@ast-grep/cli/sg', join(kit, 'node_modules/.bin/ast-grep'))
+  symlinkSync('../oxlint/bin/oxlint', join(kit, 'node_modules/.bin/oxlint'))
+  const toolKey = (): string => execFileSync(process.execPath, ['--input-type=module', '-e',
+    "import { lintOwnersToolKey } from './packages/gates/v2/lint-owners.ts'; console.log(lintOwnersToolKey('.', false) ?? '');",
+  ], { cwd: kit, encoding: 'utf8' }).trim()
+  const k1 = toolKey()
+  assert.match(k1, /^[0-9a-f]{64}$/)
+  writeFileSync(join(kit, 'node_modules/@oxlint/plugin/ver.txt'), 'v2-changed')
+  assert.notEqual(toolKey(), k1, '@oxlint file change must change tool key')
 })
