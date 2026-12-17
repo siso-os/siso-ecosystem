@@ -262,6 +262,8 @@ jobs:
         run: node packages/truth/bin/siso-every-test-runs.ts --repo . --tree "$(git rev-parse 'HEAD^{tree}')" --out .siso/receipts/every-test-runs.json
       - name: certify, pass^k at k=3
         if: ${{ !cancelled() && inputs.certify }}
+        # A loaded run (cold, 4 files at once): wall-clock budgets (timeBudget) scale as in the proofs job.
+        env: { SISO_TIME_SCALE: 4 }
         run: node packages/truth/bin/siso-pass-k.ts --k 3 --tree "$(git rev-parse 'HEAD^{tree}')" --out .siso/receipts/pass-k.json
       - name: certify, verify 3/3
         if: ${{ !cancelled() && inputs.certify }}
