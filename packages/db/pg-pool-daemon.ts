@@ -35,6 +35,8 @@ export const setInstance = (dataDir: string, socketDir: string, port: number): v
   writeFileSync(join(dataDir, 'instance.conf'), `port = ${port}\nunix_socket_directories = '${socketDir.replaceAll("'", "''")}'\n`)
 export const pgCtl = (bin: string, dataDir: string, ...args: string[]): Promise<unknown> =>
   run(join(bin, 'pg_ctl'), ['-D', dataDir, '-w', '-t', '60', '-l', join(dataDir, 'server.log'), ...args], { env: { ...process.env, LC_ALL: 'C' } })
+/** Seconds a shutdown gives the primary's fast stop before it falls back to an immediate one. */
+const FAST_STOP_S = 2
 const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true } catch { return false } }
 function onTmpfs(path: string): boolean {
   if (process.platform !== 'linux') return false
@@ -377,6 +379,12 @@ export class PoolDaemon {
       this.#log(`stopping: ${reason}`)
       if (this.#idle) clearTimeout(this.#idle)
       this.#server?.close()
+      // No new ring clone starts, and nobody waits on one that never comes: retire every template, fail its waiters.
+      const halt = new Error(`pg-pool: stopping (${reason})`)
+      for (const t of this.#tpls.values()) {
+        t.retired = true
+        for (const w of t.waiters.splice(0)) w.fail(halt)
+      }
       const clusterDirs = [...this.#leases.values()].map((l) => l.clusterDir).filter((d): d is string => d !== null)
       const stopNext = async (idx: number): Promise<void> => {
         const dir = clusterDirs[idx]
@@ -386,7 +394,12 @@ export class PoolDaemon {
       }
       await stopNext(0)
       await Promise.allSettled([this.#admin.close(), this.#cloner.close()])
-      await pgCtl(this.#o.pgBin, join(this.#pgDir, 'primary'), '-m', 'fast', 'stop').catch((e: unknown) => { this.#log(`stop primary: ${String(e)}`) })
+      // The primary is a disposable temp cluster: give a fast stop 2 s (an in-flight CREATE DATABASE can hold it far
+      // longer), then stop it immediately. pg_ctl's last -t wins over pgCtl's default 60.
+      const primary = join(this.#pgDir, 'primary')
+      await pgCtl(this.#o.pgBin, primary, '-m', 'fast', '-t', String(FAST_STOP_S), 'stop')
+        .catch(() => pgCtl(this.#o.pgBin, primary, '-m', 'immediate', 'stop'))
+        .catch((e: unknown) => { this.#log(`stop primary: ${String(e)}`) })
       rmSync(this.#pgDir, { recursive: true, force: true })
       rmSync(sockFile(this.#o.stateDir), { force: true })
       rmSync(join(this.#o.stateDir, 'daemon.json'), { force: true })
