@@ -9,7 +9,7 @@ import { mapBounded } from '../packages/contract/contract.api.ts';
 import { listTree, treeKey } from '../packages/testloop/index.ts';
 import { KIT_ROOT, makeTmp, put, runTs } from '../test-support/support.ts';
 import {
-  CACHE_KEY_FILE, changedFiles, ciSteps, fastSteps, innerSteps, NEVER_CACHED, pushSteps, runOnce, siblingTests, stepEnv, steps as allSteps, typecheckTool,
+  CACHE_KEY_FILE, certSteps, changedFiles, ciSteps, fastSteps, innerSteps, NEVER_CACHED, pushSteps, runOnce, siblingTests, stepEnv, steps as allSteps, typecheckTool,
 } from './siso-check.ts';
 import type { Step } from './siso-check.ts';
 
@@ -160,7 +160,17 @@ test('--ci: every verify wall but gold-suites (CI\'s test:cold runs them); recei
   assert.deepEqual(ci.find((s) => s.name === 'receipts-fresh')?.cmd, pushSteps(KIT_ROOT).find((s) => s.name === 'receipts-fresh')?.cmd);
   const r = runTs('bin/siso-check.ts', ['--ci', '--push']);
   assert.equal(r.status, 2, 'one clock at a time');
-  assert.match(r.stderr, /pick one of --fast, --inner, --push, --ci, --full/);
+  assert.match(r.stderr, /pick one of --fast, --inner, --push, --ci, --cert, --full/);
+});
+
+test('--cert: every verify wall but bench, flywheel-fresh and gold-suites (pass^k runs the suite); receipts checked fresh', () => {
+  const push = pushSteps(KIT_ROOT).map((s) => s.name);
+  const cert = certSteps(KIT_ROOT);
+  assert.deepEqual(cert.map((s) => s.name), push.filter((n) => n !== 'gold-suites'));
+  assert.deepEqual(cert.find((s) => s.name === 'receipts-fresh')?.cmd, pushSteps(KIT_ROOT).find((s) => s.name === 'receipts-fresh')?.cmd);
+  const r = runTs('bin/siso-check.ts', ['--cert', '--ci']);
+  assert.equal(r.status, 2, 'one clock at a time');
+  assert.match(r.stderr, /pick one of --fast, --inner, --push, --ci, --cert, --full/);
 });
 
 test('industry-gold walls are wired into verify and --push (not --inner), and every file they name exists', () => {

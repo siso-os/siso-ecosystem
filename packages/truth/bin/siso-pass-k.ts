@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 // siso-pass-k: the suite is green only if it is green k times in a row with a clean node:test summary each time.
 //   siso-pass-k.ts [--repo .] [--k 3] [--cmd "<test command>"] [--parallel] [--tree SHA] [--out FILE] [--json]
+//   siso-pass-k.ts --merge f1,f2,f3 [--k 3] [--tree SHA] [--out FILE] [--json]
 // --parallel runs the k attempts side by side, each in its own `git clone --shared` of HEAD (node_modules linked), so
 // PASS^k costs about one run of wall time on a box with the cores; the work tree must be clean (a clone is HEAD only).
+// --merge combines k separate single-run siso.pass-k/1 receipts (e.g. from parallel CI matrix VMs) fail-closed.
 // The command defaults to package.json's `test` script. Writes { schema, tree, ok, k, runs: [{ exit, ok, reason, tests }],
 // quarantine: [] }, the pass-k.json receipt packages/flywheel/bin/siso-next-work.ts reads. No retries: a red run is red.
 // Exit: 0 PASS^k, 1 a run was red or not a clean GREEN, 2 bad usage.
@@ -11,23 +13,69 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync 
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { mapBounded, readJsonFile } from '../../contract/contract.api.ts';
+import { isRecord, mapBounded, readJsonFile } from '../../contract/contract.api.ts';
 import { harnessVerdict } from '../lib/harness.ts';
 import { runCmd, tail } from '../lib/run.ts';
 
 const usage = (m: string): never => { console.error(`siso-pass-k: ${m}`); process.exit(2); };
-let v: { repo?: string; k?: string; cmd?: string; parallel?: boolean; tree?: string; out?: string; json?: boolean } = {};
+let v: { repo?: string; k?: string; cmd?: string; parallel?: boolean; merge?: string; tree?: string; out?: string; json?: boolean } = {};
 try {
   const str = { type: 'string' } as const;
-  v = parseArgs({ options: { repo: str, k: str, cmd: str, parallel: { type: 'boolean' }, tree: str, out: str, json: { type: 'boolean' } } }).values;
+  v = parseArgs({ options: { repo: str, k: str, cmd: str, parallel: { type: 'boolean' }, merge: str, tree: str, out: str, json: { type: 'boolean' } } }).values;
 } catch (e) { usage(String(e)); }
 const repo = resolve(v.repo ?? '.');
 const k = Number(v.k ?? 3);
 if (!Number.isInteger(k) || k < 1 || k > 100) usage('--k takes 1..100');
-const pkg = readJsonFile(join(repo, 'package.json')) as { scripts?: Record<string, string> };
-const cmd = v.cmd ?? pkg.scripts?.['test:cold'] ?? pkg.scripts?.['test'] ?? usage('no --cmd and no package.json test script');
 
 type Run = { exit: number | null; ok: boolean; reason: string; tests: number | null };
+
+function emitReceipt(tree: string | null, ok: boolean, wantK: number, cmd: string, runs: readonly Run[], quarantine: readonly unknown[]): never {
+  const body = { schema: 'siso.pass-k/1', tree, ok, k: wantK, cmd, runs, quarantine };
+  const text = `${JSON.stringify(body, null, 1)}\n`;
+  if (v.out) { mkdirSync(dirname(resolve(v.out)), { recursive: true }); writeFileSync(resolve(v.out), text); }
+  if (v.json) process.stdout.write(text);
+  else console.log(`${ok ? 'PASS' : 'FAIL'}^${wantK}: ${runs.length} run(s) of "${cmd}"`);
+  process.exit(ok ? 0 : 1);
+}
+
+if (v.merge !== undefined) {
+  const paths = v.merge.split(',').map((p) => p.trim()).filter(Boolean);
+  if (paths.length === 0) usage('--merge requires a comma-separated list of siso.pass-k/1 files');
+  const mergedRuns: Run[] = [];
+  const mergedQuarantine: unknown[] = [];
+  let commonTree: string | null = v.tree ?? null;
+  let commonCmd = v.cmd ?? '';
+  let valid = true;
+  for (const p of paths) {
+    const abs = resolve(p);
+    if (!existsSync(abs)) { console.error(`siso-pass-k: --merge missing receipt ${p}`); valid = false; continue; }
+    let doc: unknown;
+    try { doc = readJsonFile(abs); } catch { console.error(`siso-pass-k: --merge unreadable JSON ${p}`); valid = false; continue; }
+    if (!isRecord(doc) || doc['schema'] !== 'siso.pass-k/1' || !Array.isArray(doc['runs']) || typeof doc['cmd'] !== 'string') {
+      console.error(`siso-pass-k: --merge invalid receipt ${p}`); valid = false; continue;
+    }
+    const rTree = typeof doc['tree'] === 'string' ? doc['tree'] : null;
+    if (commonTree === null) commonTree = rTree;
+    else if (rTree !== commonTree) { console.error(`siso-pass-k: --merge tree mismatch in ${p}: ${String(rTree)} !== ${commonTree}`); valid = false; }
+    if (!commonCmd) commonCmd = doc['cmd'];
+    else if (doc['cmd'] !== commonCmd) { console.error(`siso-pass-k: --merge cmd mismatch in ${p}`); valid = false; }
+    if (doc['ok'] !== true) valid = false;
+    if (Array.isArray(doc['quarantine'])) mergedQuarantine.push(...doc['quarantine']);
+    for (const r of doc['runs']) {
+      if (!isRecord(r) || typeof r['ok'] !== 'boolean' || typeof r['reason'] !== 'string') { valid = false; continue; }
+      const exit = typeof r['exit'] === 'number' || r['exit'] === null ? r['exit'] : null;
+      const tests = typeof r['tests'] === 'number' || r['tests'] === null ? r['tests'] : null;
+      const runOk = r['ok'] === true && exit === 0 && (tests ?? 0) > 0;
+      if (!runOk) valid = false;
+      mergedRuns.push({ exit, ok: runOk, reason: r['reason'], tests });
+    }
+  }
+  const ok = valid && mergedRuns.length === k && mergedRuns.every((r) => r.ok);
+  emitReceipt(commonTree, ok, k, commonCmd || '(merged)', mergedRuns, mergedQuarantine);
+}
+
+const pkg = readJsonFile(join(repo, 'package.json')) as { scripts?: Record<string, string> };
+const cmd = v.cmd ?? pkg.scripts?.['test:cold'] ?? pkg.scripts?.['test'] ?? usage('no --cmd and no package.json test script');
 const attempt = async (i: number, cwd: string): Promise<Run> => {
   const r = await runCmd(cmd, { cwd, timeoutMs: 1_800_000 });
   const h = harnessVerdict(cmd, r.out);
@@ -56,9 +104,4 @@ const runs: Run[] = [];
 if (v.parallel) runs.push(...await mapBounded(Array.from({ length: k }, (_, i) => i), k, inClone));
 else for (let i = 0; i < k && runs.every((x) => x.ok); i++) runs.push(await attempt(i, repo));
 const ok = runs.length === k && runs.every((r) => r.ok);
-const body = { schema: 'siso.pass-k/1', tree: v.tree ?? null, ok, k, cmd, runs, quarantine: [] };
-const text = `${JSON.stringify(body, null, 1)}\n`;
-if (v.out) { mkdirSync(dirname(resolve(v.out)), { recursive: true }); writeFileSync(resolve(v.out), text); }
-if (v.json) process.stdout.write(text);
-else console.log(`${ok ? 'PASS' : 'FAIL'}^${k}: ${runs.length} run(s) of "${cmd}"`);
-process.exit(ok ? 0 : 1);
+emitReceipt(v.tree ?? null, ok, k, cmd, runs, []);

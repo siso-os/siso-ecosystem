@@ -436,8 +436,9 @@ export function check(target: string, opts: Options = {}): Report {
   let mode: 'git' | 'dir' = 'dir'
   let commitsScanned = 0
   let commitsCached = 0
-  const useCache = opts.cache !== false, cacheFile = join(root, '.out', 'oss-history-cache.json')
+  const useCache = opts.cache !== false
   const denySha = useCache ? denyListSha256(deny, excluded) : '', rulesSha = useCache ? ruleSetSha256() : ''
+  const cacheFile = join(root, '.out', 'oss-history-cache', `${denySha.slice(0, 12) || 'default'}.json`)
   let ossCache: OssCache | null = null, cacheDirty = false
   const tree = isGitRoot(root) ? lsTree(root) : null
   if (tree !== null) {

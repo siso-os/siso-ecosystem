@@ -5,6 +5,7 @@
 //   siso-check.ts --inner                 the fast clock: typecheck, oxlint, ast-grep-scan, gates (--full: default)
 //   siso-check.ts --push                  before a push: every wall but bench and flywheel-fresh; proofs checked fresh
 //   siso-check.ts --ci                    CI's heavy job: every wall but gold-suites (its test:cold runs them); proofs fresh
+//   siso-check.ts --cert                  release certify check.json: --push minus gold-suites (pass^k runs them 3x)
 // HMAC-SHA256 gate cache (.out/gate-cache.json, key in .git/siso-cache-key); NEVER_CACHED steps always run.
 // Exit: 0 every step green, 1 a step red, 2 bad usage.
 import { spawn, spawnSync } from 'node:child_process';
@@ -169,11 +170,31 @@ export async function runOnce(repo: string, list: readonly Step[], useCache: boo
   const key = useCache ? cacheKey(repo) : null;
   const cache = key ? readCache(cacheFile) : { tree: null, green: {} };
   const HEAVY_FIRST = ['gold-suites', 'crater', 'oss-check', 'gates', 'knip', 'knip-production', 'oxlint-typeaware', 'gitleaks'];
+  const HEAVY_SET = new Set(HEAVY_FIRST);
   const lptRank = (name: string): number => { const idx = HEAVY_FIRST.indexOf(name); return idx === -1 ? 99 : idx; };
   const runAll = async (fn: (s: Step) => Promise<StepResult>): Promise<StepResult[]> => {
     const order = new Map(list.map((s, i) => [s.name, i]));
     const work = list.filter((s) => s.name !== 'bench').toSorted((a, b) => lptRank(a.name) - lptRank(b.name));
-    const par = await mapBounded(work, availableParallelism(), fn);
+    const slots = availableParallelism();
+    // Cap heavy whole-repo steps on constrained devices so typecheck/oxlint-typeaware/knip/gates do not thrash RAM or CPU.
+    const heavyCap = Math.max(1, Math.min(slots, Math.floor(slots / 2) || 1));
+    let heavyInFlight = 0;
+    const heavyWaiters: (() => void)[] = [];
+    const acquireHeavy = async (): Promise<void> => {
+      if (heavyInFlight < heavyCap) { heavyInFlight++; return; }
+      await new Promise<void>((res) => heavyWaiters.push(res));
+      heavyInFlight++;
+    };
+    const releaseHeavy = (): void => {
+      heavyInFlight--;
+      const next = heavyWaiters.shift();
+      if (next) next();
+    };
+    const par = await mapBounded(work, slots, async (s) => {
+      if (!HEAVY_SET.has(s.name)) return fn(s);
+      await acquireHeavy();
+      try { return await fn(s); } finally { releaseHeavy(); }
+    });
     const solo = list.find((s) => s.name === 'bench');
     const all = solo ? [...par, await fn(solo)] : par;
     return all.toSorted((a, b) => (order.get(a.name) ?? 999) - (order.get(b.name) ?? 999));
@@ -227,6 +248,8 @@ const fresh = (repo: string, drop: readonly string[]): Step[] => steps(repo).fil
 export const pushSteps = (repo: string): Step[] => fresh(repo, ['bench', 'flywheel-fresh']);
 /** CI's heavy job: its proofs matrix re-proves every receipt live and its test:cold runs the gold suites (workflow/ci-clock). */
 export const ciSteps = (repo: string): Step[] => fresh(repo, ['gold-suites']);
+/** Release certify check.json: every static/lock/gate wall, without bench, flywheel-fresh or gold-suites (pass^k runs them 3x). */
+export const certSteps = (repo: string): Step[] => fresh(repo, ['bench', 'flywheel-fresh', 'gold-suites']);
 
 function treeSha(repo: string, given: string | undefined): string | null {
   if (given) return given;
@@ -238,13 +261,13 @@ async function main(argv: string[]): Promise<number> {
   if (argv.includes('--help') || argv.includes('-h')) {
     process.stdout.write(
       'usage: siso-check.ts [--json] [--compact] [--runs N] [--out FILE] [--tree SHA]'
-      + ' [--no-cache] [--only a,b] [--repo DIR] [--fast [--only-tests] [file...] | --inner | --push | --ci | --full]\n',
+      + ' [--no-cache] [--only a,b] [--repo DIR] [--fast [--only-tests] [file...] | --inner | --push | --ci | --cert | --full]\n',
     );
     return 0;
   }
   let v: {
     json?: boolean; compact?: boolean; runs?: string; out?: string; tree?: string; 'no-cache'?: boolean; only?: string;
-    repo?: string; fast?: boolean; 'only-tests'?: boolean; inner?: boolean; push?: boolean; ci?: boolean; full?: boolean;
+    repo?: string; fast?: boolean; 'only-tests'?: boolean; inner?: boolean; push?: boolean; ci?: boolean; cert?: boolean; full?: boolean;
   };
   let positionals: string[];
   try {
@@ -252,7 +275,7 @@ async function main(argv: string[]): Promise<number> {
       json: { type: 'boolean' }, compact: { type: 'boolean' }, runs: { type: 'string' }, out: { type: 'string' },
       tree: { type: 'string' }, 'no-cache': { type: 'boolean' }, only: { type: 'string' }, repo: { type: 'string' },
       'only-tests': { type: 'boolean' }, fast: { type: 'boolean' },
-      inner: { type: 'boolean' }, push: { type: 'boolean' }, ci: { type: 'boolean' }, full: { type: 'boolean' },
+      inner: { type: 'boolean' }, push: { type: 'boolean' }, ci: { type: 'boolean' }, cert: { type: 'boolean' }, full: { type: 'boolean' },
     } }));
   } catch (e) {
     process.stderr.write(`siso-check: ${e instanceof Error ? e.message : String(e)}\n`);
@@ -264,9 +287,9 @@ async function main(argv: string[]): Promise<number> {
   // --fast with no file checks what the work tree changed (git status): the Stop hook's `npm run check:fast`.
   const fastFiles = v.fast && !positionals.length ? changedFiles(repo) : positionals;
   if (v.fast && fastFiles === null) { process.stderr.write('siso-check: --fast with no file needs a git work tree (or name the files)\n'); return 2; }
-  const one = 'siso-check: pick one of --fast, --inner, --push, --ci, --full\n';
-  if ([v.fast, v.inner, v.push, v.ci, v.full].filter(Boolean).length > 1) { process.stderr.write(one); return 2; }
-  let list = v.fast ? fastSteps(repo, fastFiles ?? []) : v.inner ? innerSteps(repo) : v.push ? pushSteps(repo) : v.ci ? ciSteps(repo) : steps(repo);
+  const one = 'siso-check: pick one of --fast, --inner, --push, --ci, --cert, --full\n';
+  if ([v.fast, v.inner, v.push, v.ci, v.cert, v.full].filter(Boolean).length > 1) { process.stderr.write(one); return 2; }
+  let list = v.fast ? fastSteps(repo, fastFiles ?? []) : v.inner ? innerSteps(repo) : v.push ? pushSteps(repo) : v.ci ? ciSteps(repo) : v.cert ? certSteps(repo) : steps(repo);
   if (v['only-tests']) {
     if (!v.fast) { process.stderr.write('siso-check: --only-tests requires --fast\n'); return 2; }
     list = list.filter((s) => s.name === 'tests');
