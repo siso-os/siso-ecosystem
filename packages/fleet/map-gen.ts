@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // siso-map-gen: deterministic single-file <4 KB auto-generated REPO-MAP.md for any Bedrock/SISO/client repo.
 //   node map-gen.ts [--repo DIR] [--write | --check]
-// Cold-start agents read ONE generated file (REPO-MAP.md) to see every package door, CLI, skill/packet,
+// Cold-start agents read one generated file (REPO-MAP.md) to see every package door, CLI, skill/packet,
 // corpus stratum, and test command; `--check` fails CI if anything moved without regenerating the map.
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
