@@ -16,7 +16,7 @@
   ],
   "inputs": {
     "files": 3,
-    "sha256": "6b4f9fd9e6c9e06e69848a3d6a670d33b8929437b0227c9b5680928b25e18cc2"
+    "sha256": "672185c0d4c2f8074552217b6dd3cf08aeb26112a061964d7f345632daeaf355"
   },
   "planted": {
     "mutants": [
@@ -28,5 +28,5 @@
       "M-V130-SQLCOMPAT-PERM"
     ]
   },
-  "ms": 13265
+  "ms": 12681
 }
