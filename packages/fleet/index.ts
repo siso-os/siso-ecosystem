@@ -21,9 +21,7 @@ export type { DispatchCheckInput, ForbiddenModelSeatPair, PreflightIssue, Prefli
 export {
   appendFleetMetric,
   buildPreCommitHookScript,
-  fetchBranchFromRemote,
   hookFilePath,
-  mirrorRepoToRemote,
   readFleetMetrics,
   recommendedHostTier,
 } from './fleet-sync.ts';
