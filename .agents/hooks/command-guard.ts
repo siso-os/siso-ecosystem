@@ -1,7 +1,7 @@
 // Each .sh entry selects its guards independently of the untrusted payload. The five Bash checks share one shell parse.
 // Exit 0 allows, exit 2 blocks with each guard's diagnostic in settings order. A parse failure or crash blocks.
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, statSync, realpathSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync, realpathSync, type Dirent } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, posix, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -440,6 +440,9 @@ function hostIn(text: string, hosts: readonly string[]): string | null {
 /** Basenames a glob must not be able to reach: one sample of each secret family secretPath knows. */
 const SECRET_SAMPLES = ['.env', '.env.local', '.env.production', 'app.env', '.dev.vars', '.dev.vars.production', 'id_rsa', 'id_ed25519', 'server.pem', 'tls.key', 'credentials.json', 'secrets.yaml', 'client_secret.json', 'service-account.json', '.bash_history', '.zsh_history', '.netrc', '.pgpass', '.git-credentials'];
 const globChar = /[*?[{]/;
+/** A glob as a regex that matches at least what the shell matches: a bracket expression stands for any one character. */
+const globRe = (glob: string): RegExp => new RegExp(`^${glob.replace(/\[[!^]?\]?(?:\[:\w+:\]|\[([=.]).*?\1\]|[^\]])*\]/g, '\0')
+  .replace(/[.+^$()|\\{}[\]]/g, '\\$&').replace(/\*+/g, '.*').replace(/[?\0]/g, '.')}$`, 'i');
 /** A glob (`**\/.env*`, `.e*`, `*.pem`, `{.env,x}`) that can match a secret file's name: the secret it would reach. */
 function secretGlob(pattern: string): string | null {
   const base = posix.basename(pattern.replace(/\/+$/, ''));
@@ -450,13 +453,37 @@ function secretGlob(pattern: string): string | null {
     // secret directories (`.credentials/*`, `.ssh/*`, `/run/secrets/*`) are caught by secretPath below.
     if (/^\*+$/.test(alt)) continue;
     const matchDot = alt.startsWith('.') || alt.startsWith('[') || alt.startsWith('{');
-    const reSrc = `^${alt.replace(/[.+^$()|\\]/g, '\\$&').replace(/\*+/g, '.*').replace(/\?/g, '.').replace(/\[!/g, '[^')}$`;
-    let re: RegExp;
-    try { re = new RegExp(reSrc, 'i'); } catch { re = new RegExp(`^${escapeRe(alt)}$`, 'i'); }
+    const re = globRe(alt);
     const hit = SECRET_SAMPLES.find((x) => (matchDot || !x.startsWith('.')) && re.test(x));
     if (hit !== undefined) return `files like ${hit} (the glob ${pattern})`;
   }
   return null;
+}
+
+const GLOB_CAP = 10_000;
+/** The paths an absolute glob matches on disk, reading at most GLOB_CAP directory entries; null when it cannot be
+ *  expanded. Shell rules: only a leading dot in the pattern matches a leading dot, and `**` also descends (zsh, globstar). */
+function expandGlob(abs: string): string[] | null {
+  let left = GLOB_CAP;
+  const walk = (dir: string, segs: readonly string[]): string[] => {
+    const [seg, ...rest] = segs;
+    if (seg === undefined) return existsSync(dir) ? [dir] : [];
+    if (!/[*?[]/.test(seg)) return walk(join(dir, seg), rest);
+    let names: Dirent[];
+    try { names = readdirSync(dir, { withFileTypes: true }); } catch { return []; } // not a readable directory: no match
+    if ((left -= names.length) < 0) throw new RangeError(`more than ${GLOB_CAP} entries`);
+    const re = globRe(seg), deep = seg === '**' && rest.length > 0;
+    return [...(deep ? walk(dir, rest) : []), ...names.filter((d) => !d.name.startsWith('.') || seg.startsWith('.'))
+      .flatMap((d) => deep ? (d.isDirectory() ? walk(join(dir, d.name), segs) : []) : re.test(d.name) ? walk(join(dir, d.name), rest) : [])];
+  };
+  try { return abs.startsWith('/') ? walk('/', abs.split('/').filter(Boolean)) : null; } catch { return null; }
+}
+
+/** The secret a command argument reaches. A top-level unquoted glob that matches is judged by the paths it matches;
+ *  with no match, or when it cannot be expanded, the shell passes the pattern on as written, so the pattern is judged. */
+function secretArg(t: string, c: Cmd, ctx: Context): string | null {
+  const hits = c.depth === 0 && c.globs.includes(t) ? expandGlob(absPath(t, c.cwd, ctx)) : null;
+  return hits?.length ? hits.map((h) => secretPath(h)).find((why) => why !== null) ?? null : secretPath(t);
 }
 
 /** Why a path names secret material, or null. Checks the token, every `a:b` half and every `k=v` value. */
@@ -557,7 +584,7 @@ function liveAndSecret(p: Payload, n: Normalized | null, ctx: Context): Verdict 
     const tokens = [...args.filter((_, k) => args[k - 1] !== '--env-file' && !(args[k] ?? '').startsWith('--env-file=')),
       ...c.redirs.filter((r) => r.op === '<' || r.op === '<>').map((r) => r.target)];
     for (const t of [...tokens, ...c.redirs.map((r) => r.target)]) {
-      const why = secretPath(t);
+      const why = secretArg(t, c, ctx);
       if (!why) continue;
       if (why === 'a .credentials store' || (reads && tokens.includes(t))) return verdict(G, `\`${show(c)}\` reads ${why}.`, SECRET_FIX, LIVE_SEE);
     }

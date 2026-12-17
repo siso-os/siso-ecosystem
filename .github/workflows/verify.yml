@@ -562,6 +562,7 @@ jobs:
       TZ: UTC
       PG_BIN: /usr/lib/postgresql/16/bin
       SISO_PG_TMP: /dev/shm
+      SISO_TIME_SCALE: '4'
       CERTIFY_TREE: ${{ needs.certify-prepare.outputs.tree }}
       RUN_IDX: ${{ matrix.run }}
     steps:

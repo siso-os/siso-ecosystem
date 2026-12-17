@@ -73,6 +73,26 @@ test('P10: Glob and Grep globs that reach .env, .dev.vars, keys or shell history
   }
 });
 
+test('a top-level unquoted Bash glob is judged by what it matches; no match, a quoted copy, a nested script or an unknown cwd judge it as written', () => {
+  const put = (f: string, s = ''): void => { mkdirSync(join(repo, f, '..'), { recursive: true }); writeFileSync(join(repo, f), s); };
+  for (const f of ['dir/a.txt', 'dir/.env', 'build/o.js', 'src/m.ts', 'x/.keep', '.eslintrc']) put(f);
+  try {
+    for (const c of ['ls dir/*', 'rm build/*', 'cp src/* x/', 'cat dir/*', 'cd dir && cat *']) assert.ok(!blocked(c, ''), `${c} passes`);
+    const asWritten = ['cat *.pem', "find . -name '.e*' -o -name .e* -exec cat {} +", "echo 'cat .e*' | sh", 'cd "$NOWHERE" && cat .e*'];
+    for (const c of asWritten) assert.ok(blocked(c, ''), `${c} is judged as written`);
+    put('src/deep/tls.key');
+    assert.ok(blocked('cat **/*', ''), '** descends to a key');
+    put('.env', 'SECRET=1'); put('server.pem');
+    for (const c of ['cat .e*', 'cat *.pem', 'cat dir/.e*', 'cat *']) assert.ok(blocked(c, ''), `${c} reaches a secret on disk`);
+    for (let i = 0; i <= 10_000; i++) put(`big/f${i}`);
+    put('big/.eslintrc');
+    assert.ok(blocked('cat big/.e*', ''), 'over 10k entries: judged as written');
+    assert.ok(fileTool('live-and-secret-guard', 'Grep', { pattern: 'TOKEN', glob: '**/.env*' }), 'Grep restricted to env files');
+  } finally {
+    for (const f of ['dir', 'build', 'src', 'x', 'big', '.eslintrc', '.env', 'server.pem']) rmSync(join(repo, f), { recursive: true, force: true });
+  }
+});
+
 test('runHook: a guard answers for itself, unreadable input blocks, a clean call passes, an unsandboxable runner is blocked', () => {
   // No bwrap on this PATH, so a call that runs unread code cannot be routed into the sandbox here.
   const env = { PATH: join(repo, 'no-such-bin'), HOME: repo, CLAUDE_PROJECT_DIR: repo };

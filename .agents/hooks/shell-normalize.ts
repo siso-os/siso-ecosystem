@@ -45,6 +45,8 @@ export interface Cmd {
   readonly dynamicName: boolean;
   /** A host or path argument still holds an unresolved expansion. */
   readonly dynamicArgs: boolean;
+  /** Unquoted words with a glob character, never also written quoted: the shell swaps each for the paths it matches. */
+  readonly globs: readonly string[];
   /** Runs on another machine (the remote half of `ssh host cmd`). */
   readonly remote: boolean;
 }
@@ -417,7 +419,7 @@ function braces(word: string): string[] {
   return body.split(',').slice(0, MAX_ALTS).flatMap((b) => braces(`${pre}${b}${post}`));
 }
 
-interface Evaluated { readonly words: string[][]; readonly envRefs: string[]; readonly dynamic: boolean }
+interface Evaluated { readonly words: string[][]; readonly envRefs: string[]; readonly dynamic: boolean; readonly globs: string[] }
 
 class Evaluator {
   readonly cmds: Cmd[] = [];
@@ -430,7 +432,7 @@ class Evaluator {
   constructor(readScript: ScriptReader | null = null) { this.readScript = readScript; }
 
   /** Alternatives for one word: each alternative is the word's argv contribution after splitting. */
-  private word(w: Word, env: Env, depth: number, refs: string[], flags: { dynamic: boolean }): string[][] {
+  private word(w: Word, env: Env, depth: number, refs: string[], flags: { dynamic: boolean; globs: string[]; pinned: string[] }): string[][] {
     let alts: string[] = [''];
     let split = false;
     let plainLiteral = true;
@@ -466,15 +468,15 @@ class Evaluator {
       if (!p.q) split = true;
     }
     return alts.map((a) => {
-      if (plainLiteral) return braces(a);
-      if (split) return a.split(/[ \t\n]+/).filter(Boolean);
-      return [a];
+      const out = plainLiteral ? braces(a) : split ? a.split(/[ \t\n]+/).filter(Boolean) : [a];
+      for (const x of out) if (/[*?[]/.test(x)) (plainLiteral ? flags.globs : flags.pinned).push(x);
+      return out;
     });
   }
 
   private evalWords(words: readonly Word[], env: Env, depth: number): Evaluated {
     const refs: string[] = [];
-    const flags = { dynamic: false };
+    const flags = { dynamic: false, globs: [] as string[], pinned: [] as string[] };
     let variants: string[][] = [[]];
     for (const w of words) {
       const alts = this.word(w, env, depth, refs, flags);
@@ -482,7 +484,7 @@ class Evaluator {
       for (const v of variants) for (const a of alts) if (next.length < MAX_ALTS) next.push([...v, ...a]);
       variants = next;
     }
-    return { words: variants, envRefs: refs, dynamic: flags.dynamic };
+    return { words: variants, envRefs: refs, dynamic: flags.dynamic, globs: flags.globs.filter((g) => !flags.pinned.includes(g)) };
   }
 
   /** The output of `$(src)` when it is knowable without running it, else null. */
@@ -570,7 +572,7 @@ class Evaluator {
     });
     if (!words.length) {
       for (const [k, v] of assigns) if (!env.vars.has(k) || (env.vars.get(k)?.length ?? 0) <= 1) env.vars.set(k, [v]);
-      if (redirs.length) this.emit(['true'], [], new Map(), redirs, env, depth, pipe, raw.stage, redirRefs, false, false, remote);
+      if (redirs.length) this.emit(['true'], [], new Map(), redirs, env, depth, pipe, raw.stage, redirRefs, false, false, remote, []);
       return;
     }
     const ev = this.evalWords(words, env, depth);
@@ -580,7 +582,7 @@ class Evaluator {
       if (alias) argv = [...alias, ...argv.slice(1)];
       const firstPart = words[0]?.parts[0];
       const dynamicName = ev.dynamic && firstPart !== undefined && firstPart.k !== 'lit' && (argv[0] ?? '$').startsWith('$');
-      this.emit(argv, argv, assigns, redirs, env, depth, pipe, raw.stage, [...ev.envRefs, ...redirRefs], dynamicName, ev.dynamic, remote);
+      this.emit(argv, argv, assigns, redirs, env, depth, pipe, raw.stage, [...ev.envRefs, ...redirRefs], dynamicName, ev.dynamic, remote, ev.globs);
       this.effects(argv, env);
     }
     // A pipeline into a bare shell: `echo 'sleep 1' | sh`, `base64 -d x | bash`, `curl url | sh`.
@@ -632,7 +634,7 @@ class Evaluator {
   }
 
   private emit(argv: string[], full: string[], assigns: ReadonlyMap<string, string>, redirs: Redirect[], env: Env, depth: number, pipe: number,
-    stage: number, envRefs: string[], dynamicName: boolean, dynamicArgs: boolean, remote: boolean): void {
+    stage: number, envRefs: string[], dynamicName: boolean, dynamicArgs: boolean, remote: boolean, globs: readonly string[]): void {
     const u = unwrap(full);
     let cwd = env.cwd;
     const name = u.cmd[0] ?? '';
@@ -642,7 +644,7 @@ class Evaluator {
       if (dir) cwd = dir.startsWith('/') ? posix.normalize(dir) : cwd === '?' ? '?' : posix.normalize(posix.join(cwd, dir));
     }
     const cmd: Cmd = { argv, cmd: u.cmd, name, program: u.program, wrappers: u.wrappers, assigns: new Map([...assigns, ...u.assigns]), redirs, cwd, depth, pipe, stage,
-      envRefs, dynamicName, dynamicArgs, remote };
+      envRefs, dynamicName, dynamicArgs, remote, globs };
     this.cmds.push(cmd);
     this.nestedScripts(cmd, u.script, env, depth);
   }
