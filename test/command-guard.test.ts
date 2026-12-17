@@ -68,12 +68,13 @@ test('P10: Glob and Grep globs that reach .env, .dev.vars, keys or shell history
   for (const pattern of ['src/**/*.ts', '**/*.test.ts', 'docs/*.md', '.env.example']) assert.ok(!fileTool('live-and-secret-guard', 'Glob', { pattern }), `Glob ${pattern} is fine`);
 });
 
-test('a top-level unquoted Bash glob is judged by what it matches on disk; no match, a quoted copy, a nested script or an unknown cwd judge it as written', () => {
+test('a top-level unquoted Bash glob is judged by what it matches; no match, a quoted copy, a nested script or an unknown cwd judge it as written', () => {
   const put = (f: string, s = ''): void => { mkdirSync(join(repo, f, '..'), { recursive: true }); writeFileSync(join(repo, f), s); };
   for (const f of ['dir/a.txt', 'dir/.env', 'build/o.js', 'src/m.ts', 'x/.keep', '.eslintrc']) put(f);
   try {
     for (const c of ['ls dir/*', 'rm build/*', 'cp src/* x/', 'cat dir/*', 'cd dir && cat *']) assert.ok(!blocked(c, ''), `${c} passes`);
-    for (const c of ['cat *.pem', "find . -name '.e*' -o -name .e* -exec cat {} +", "echo 'cat dir/*' | sh", 'cd "$NOWHERE" && cat *']) assert.ok(blocked(c, ''), `${c} is judged as written`);
+    const asWritten = ['cat *.pem', "find . -name '.e*' -o -name .e* -exec cat {} +", "echo 'cat dir/*' | sh", 'cd "$NOWHERE" && cat *'];
+    for (const c of asWritten) assert.ok(blocked(c, ''), `${c} is judged as written`);
     put('src/deep/tls.key');
     assert.ok(blocked('cat **/*', ''), '** descends to a key');
     put('.env', 'SECRET=1'); put('server.pem');
