@@ -114,7 +114,10 @@ test('P17 rehearsal: real Caddy -> kamal-proxy swap with zero refused requests, 
   }
   psql(source, 'postgres', 'CREATE DATABASE app')
   psql(source, 'app', 'CREATE TABLE orders (id bigint PRIMARY KEY, total_cents bigint NOT NULL); INSERT INTO orders SELECT g, g * 100 FROM generate_series(1, 1234) g; CREATE TABLE creators (id bigint PRIMARY KEY); INSERT INTO creators SELECT generate_series(1, 56)')
-  put(tmp, { 'etc/pg_service.conf': `[app]\nhost=${source.socketDir}\nport=${source.port}\ndbname=app\nuser=postgres\n`, 'etc/restic-pass': `${randomUUID()}\n` })
+  put(tmp, {
+    'etc/pg_service.conf': `[app]\nhost=${source.socketDir}\nport=${source.port}\ndbname=app\nuser=postgres\n`,
+    'etc/restic-pass': `${randomUUID()}\n`,
+  })
   chmodSync(join(tmp, 'etc', 'restic-pass'), 0o600)
   const drillCfg = okv(pd.parseDeployConfig(JSON.stringify({
     schema: pd.CONFIG_SCHEMA, app: 'acme-web', domain: DOMAIN, source: { owner: 'acme', repo: 'web' }, allowedSources: ['acme/web'], publicKeyFile: join(tmp, 'etc', 'release.pub'), root,
