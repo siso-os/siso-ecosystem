@@ -17,3 +17,26 @@ export type { LocalReport } from './engine.ts';
 export type { CiAdapter, CiCommand, CiGraph, CiInput, CiMode, CiPlanner, CiSelection } from './engine.api.ts';
 export { planLanes } from './lanes.ts';
 export type { LaneChange, LanePlan, LaneConflict, LaneBarrier } from './lanes.ts';
+export { assertFresh, assertLocalFresh, listFilesAt, materializeMergeTree, mergeTree, pinMergePair, SHA_RE } from './merge-tree.ts';
+export type { MergePair, MergeTreeResult } from './merge-tree.ts';
+export { closeOnce, decidePool, livePool, queryPoolLeases, warmDir, warmTypecheckEnv } from './warm.ts';
+export type { LivePool, PoolDecision, WarmPoolHandle } from './warm.ts';
+export {
+  checkDevice, DEFAULT_GIT_MIN, DEFAULT_NODE_MAJOR_MINOR, defaultDoctorSpec,
+  deviceEnvHash, DOCTOR_SCHEMA, doctorMain, gitHeadOf, gitVersionCached,
+  onPathIn, probeDevice, realDoctorDeps,
+} from './doctor.ts';
+export type { DoctorDeps, DoctorFacts, DoctorMissing, DoctorSpec, DoctorVerdict } from './doctor.ts';
+export { formatParallelReport, parallelMain, parseParallelArgs, runParallelGates, tokenizeCommand } from './fast-gate.ts';
+export type { GateTask, GateTaskResult, ParallelSummary } from './fast-gate.ts';
+export { barrelsMain, scanWildcardBarrels, wildcardIncreases } from './wildcard-barrel.ts';
+export type { WildcardCounts } from './wildcard-barrel.ts';
+export { claimOf, describeMigrationCollision, detectMigrationCollisions, migrationsMain } from './migration-guard.ts';
+export type { MigrationClaim, MigrationCollision, PrMigrations } from './migration-guard.ts';
+export { bisectBatch, createSurgicalRevert, isAncestorCommit, resolveCommitSha, withDetachedWorktree } from './bisect.ts';
+export type {
+  BisectProbeFn, BisectProbeInput, BisectProbeOutcome, BisectProbePhase,
+  BisectProbeRecord, BisectResult, SurgicalRevertOptions, SurgicalRevertResult,
+} from './bisect.ts';
+export { evaluateLandReadiness, landMain, LOCAL_PROOF_SCHEMA, parseLocalProof } from './land.ts';
+export type { LandCheckInput, LandDecision, LocalProofReceipt, PrSnapshot } from './land.ts';

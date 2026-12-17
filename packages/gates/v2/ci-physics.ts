@@ -569,7 +569,7 @@ export const DAEMON_POLICY = {
   required: ['R1', 'R2', 'R3', 'R4', 'R5', 'R6', 'R7', 'R8', 'R9', 'missing-test', 'prove-live', 'fail-on-skip'],
 } as const;
 
-export function checkDaemonParity(repo: string, mode?: 'local-daemon'): Finding[] {
+export function checkDaemonParity(repo: string, mode?: 'local-daemon' | 'any-device'): Finding[] {
   const lock = readJsonOrNull(join(repo, 'kit.lock'));
   const config = readJsonOrNull(join(repo, 'gates.config.json'));
   const selected = mode ?? field(field(lock, 'params'), 'ciMode') ?? field(lock, 'ciMode') ?? field(config, 'ciMode');

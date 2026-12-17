@@ -269,7 +269,7 @@ function hostTools(repo: string): string[] {
 }
 
 export interface LockOptions {
-  readonly ciMode?: 'local-daemon';
+  readonly ciMode?: 'local-daemon' | 'any-device';
   readonly workflow?: string;
   readonly oxlint?: string;
   readonly lintLock?: LintLock;
