@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { describe, test } from 'node:test'
 import { must } from '../../test-support/support.ts'
 import { timeBudget } from '../../test-support/time-budget.ts'
 import { RetryBudget, type RetryOptions, type WideEventRecord } from '../contract/reliability.api.ts'
@@ -124,59 +124,63 @@ test('PsqlSession.exec gives up at its deadline when psql never answers (it used
 })
 
 const bin = findPgBin()
-test('REAL PG16: template clone per worker, per-test ROLLBACK, nothing survives, synchronous_commit off', async () => {
-  const cl = new TempCluster(must(bin, 'PG16 binaries (pg_ctl, initdb, psql 16.x; set PG_BIN): a required host tool, never a skip'))
-  try {
-    cl.start()
-    const admin = cl.open('postgres')
-    await admin.exec('CREATE DATABASE app_tpl')
-    const tpl = cl.open('app_tpl')
-    await tpl.exec('CREATE TABLE creators (id serial PRIMARY KEY, name text NOT NULL); INSERT INTO creators(name) VALUES (\'seed\')')
-    tpl.close()
-    const t0 = performance.now()
-    for (const w of [0, 1]) await cl.cloneTemplate(admin, 'app_tpl', w)
-    const cloneMs = (performance.now() - t0) / 2
-    const sessions = [0, 1].map((w) => cl.open(workerDbName('app_tpl', w)))
-    const N = 300
-    const t1 = performance.now()
-    for (let i = 0; i < N; i++) {
-      const h = new RollbackHarness(must(sessions[i % 2]))
-      const seen = await h.test(async (c) => {
-        const before = await c.exec('SELECT count(*) FROM creators')
-        await c.exec('BEGIN'); await c.exec("INSERT INTO creators(name) VALUES ('t')"); await c.exec('COMMIT') // user COMMIT -> RELEASE
-        assert.equal(await c.exec('SHOW synchronous_commit'), 'off')
-        return before
-      })
-      assert.equal(seen, '1', `test ${i} must start from the template state`)
-    }
-    const perTest = (performance.now() - t1) / N
-    assert.equal(await must(sessions[0]).exec('SELECT count(*) FROM creators'), '1')
-    assert.equal(await must(sessions[1]).exec('SELECT count(*) FROM creators'), '1')
-    // planted bug: a raw COMMIT outside the harness persists, and the same oracle catches it
-    await must(sessions[0]).exec("INSERT INTO creators(name) VALUES ('leak')")
-    assert.equal(await must(sessions[0]).exec('SELECT count(*) FROM creators'), '2')
-    assert.equal(await must(sessions[1]).exec('SELECT count(*) FROM creators'), '1', 'workers are isolated from each other')
-    assert.ok(perTest < timeBudget(5), `per-test ${perTest.toFixed(3)} ms`)
-    console.log(`# pg-rollback real PG16: clone ${cloneMs.toFixed(1)} ms/worker, ${perTest.toFixed(3)} ms/test over ${N} tests (psql pipe, 3 round trips)`)
-  } finally { cl.stop() }
-})
+// The two clusters are independent (own data dir and socket dir, no TCP listener), so they run side by side: the 5 s that
+// Postgres itself waits on a busy template overlaps the 300-test rollback run instead of following it.
+describe('REAL PG16 clusters', { concurrency: 2 }, () => {
+  test('REAL PG16: template clone per worker, per-test ROLLBACK, nothing survives, synchronous_commit off', async () => {
+    const cl = new TempCluster(must(bin, 'PG16 binaries (pg_ctl, initdb, psql 16.x; set PG_BIN): a required host tool, never a skip'))
+    try {
+      cl.start()
+      const admin = cl.open('postgres')
+      await admin.exec('CREATE DATABASE app_tpl')
+      const tpl = cl.open('app_tpl')
+      await tpl.exec('CREATE TABLE creators (id serial PRIMARY KEY, name text NOT NULL); INSERT INTO creators(name) VALUES (\'seed\')')
+      tpl.close()
+      const t0 = performance.now()
+      for (const w of [0, 1]) await cl.cloneTemplate(admin, 'app_tpl', w)
+      const cloneMs = (performance.now() - t0) / 2
+      const sessions = [0, 1].map((w) => cl.open(workerDbName('app_tpl', w)))
+      const N = 300
+      const t1 = performance.now()
+      for (let i = 0; i < N; i++) {
+        const h = new RollbackHarness(must(sessions[i % 2]))
+        const seen = await h.test(async (c) => {
+          const before = await c.exec('SELECT count(*) FROM creators')
+          await c.exec('BEGIN'); await c.exec("INSERT INTO creators(name) VALUES ('t')"); await c.exec('COMMIT') // user COMMIT -> RELEASE
+          assert.equal(await c.exec('SHOW synchronous_commit'), 'off')
+          return before
+        })
+        assert.equal(seen, '1', `test ${i} must start from the template state`)
+      }
+      const perTest = (performance.now() - t1) / N
+      assert.equal(await must(sessions[0]).exec('SELECT count(*) FROM creators'), '1')
+      assert.equal(await must(sessions[1]).exec('SELECT count(*) FROM creators'), '1')
+      // planted bug: a raw COMMIT outside the harness persists, and the same oracle catches it
+      await must(sessions[0]).exec("INSERT INTO creators(name) VALUES ('leak')")
+      assert.equal(await must(sessions[0]).exec('SELECT count(*) FROM creators'), '2')
+      assert.equal(await must(sessions[1]).exec('SELECT count(*) FROM creators'), '1', 'workers are isolated from each other')
+      assert.ok(perTest < timeBudget(5), `per-test ${perTest.toFixed(3)} ms`)
+      console.log(`# pg-rollback real PG16: clone ${cloneMs.toFixed(1)} ms/worker, ${perTest.toFixed(3)} ms/test over ${N} tests (psql pipe, 3 round trips)`)
+    } finally { cl.stop() }
+  })
 
-test('REAL PG16: a clone waits out a session still on the template through retry(); a missing template is fatal at once', async () => {
-  const cl = new TempCluster(must(bin, 'PG16 binaries (pg_ctl, initdb, psql 16.x; set PG_BIN): a required host tool, never a skip'))
-  try {
-    cl.start()
-    const admin = cl.open('postgres')
-    await admin.exec('CREATE DATABASE app_tpl')
-    const holder = cl.open('app_tpl')
-    await holder.exec('SELECT 1')
-    let busy = 0
-    // Postgres waits 5 s for the holder, then reports the template busy; the holder leaves and the next attempt clones.
-    const watched: Conn = { exec: (sql) => admin.exec(sql).catch((e: unknown) => { busy++; holder.close(); throw e }) }
-    await cl.cloneTemplate(watched, 'app_tpl', 0)
-    assert.ok(busy >= 1 && busy < 10, `the first CREATE DATABASE met the session on the template and was retried (${busy} busy)`)
-    assert.equal(await cl.open(workerDbName('app_tpl', 0)).exec('SELECT 1'), '1')
-    let calls = 0
-    await assert.rejects(cl.cloneTemplate({ exec: (sql) => { calls++; return admin.exec(sql) } }, 'no_such_tpl', 0), /does not exist/)
-    assert.equal(calls, 1, 'a missing template is not retried')
-  } finally { cl.stop() }
+  test('REAL PG16: a clone waits out a session still on the template through retry(); a missing template is fatal at once', async () => {
+    const cl = new TempCluster(must(bin, 'PG16 binaries (pg_ctl, initdb, psql 16.x; set PG_BIN): a required host tool, never a skip'))
+    try {
+      cl.start()
+      const admin = cl.open('postgres')
+      await admin.exec('CREATE DATABASE app_tpl')
+      const holder = cl.open('app_tpl')
+      await holder.exec('SELECT 1')
+      let busy = 0
+      // Postgres waits 5 s for the holder, then reports the template busy; the holder leaves and the next attempt clones.
+      const watched: Conn = { exec: (sql) => admin.exec(sql).catch((e: unknown) => { busy++; holder.close(); throw e }) }
+      await cl.cloneTemplate(watched, 'app_tpl', 0)
+      assert.ok(busy >= 1 && busy < 10, `the first CREATE DATABASE met the session on the template and was retried (${busy} busy)`)
+      assert.equal(await cl.open(workerDbName('app_tpl', 0)).exec('SELECT 1'), '1')
+      let calls = 0
+      await assert.rejects(cl.cloneTemplate({ exec: (sql) => { calls++; return admin.exec(sql) } }, 'no_such_tpl', 0), /does not exist/)
+      assert.equal(calls, 1, 'a missing template is not retried')
+    } finally { cl.stop() }
+  })
 })

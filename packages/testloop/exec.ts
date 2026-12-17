@@ -127,6 +127,9 @@ const NO_TRACE_TESTS: ReadonlySet<string> = new Set([
   'test/lint-and-diff.test.ts',
   'test/locks.test.ts',
   'specs/conformance/cli.test.ts',
+  'packages/db/sql-compat.test.ts',
+  'packages/db/pg-pool.test.ts',
+  'packages/deploy/rehearsal.test.ts',
 ]);
 export function invoke(inv: Invocation, o: InvokeOptions): Promise<Invoked> {
   const dir = mkdtempSync(join(o.scratch, 'inv-'));

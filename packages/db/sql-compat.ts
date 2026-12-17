@@ -70,6 +70,9 @@ export async function checkCompat(conn: PgConn, manifest: CompatManifest, role: 
   return { release: manifest.release, role, checked, passed: checked - failures.length, failures, ms: performance.now() - t0 }
 }
 
+/** The lookahead ring a daemon spawned by the gate keeps: none, it leases exactly one clone. */
+const COMPAT_RING = 0
+
 export interface GateOptions {
   readonly manifestPath: string; readonly migrationsDir: string; readonly role: string; readonly stateDir: string; readonly template?: string
 }
@@ -77,7 +80,9 @@ export interface GateOptions {
 /** Leases a fresh clone of the NEW schema from the pool daemon (spawning it if cold) and checks the OLD queries on it. */
 export async function runGate(o: GateOptions): Promise<CompatReport & { readonly schemaSha: string }> {
   const manifest = parseManifest(readFileSync(o.manifestPath, 'utf8'))
-  const client = await PgPoolClient.open({ stateDir: o.stateDir })
+  // One lease, one shot: a daemon this gate spawns keeps no lookahead ring (ringSize 0 clones on demand only), so it
+  // never churns 4 background CREATE DATABASE + DROP DATABASE WITH (FORCE) it will not use. A running daemon keeps its own.
+  const client = await PgPoolClient.open({ stateDir: o.stateDir, ringSize: COMPAT_RING })
   try {
     const lease = await client.lease({ template: o.template ?? 'compat', migrationsDir: o.migrationsDir, tier: 'clone' })
     try {

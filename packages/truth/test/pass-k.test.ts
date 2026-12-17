@@ -65,3 +65,31 @@ test('--parallel: k green runs side by side, each in a clone of HEAD; a dirty tr
   writeFileSync(join(dir, 't.test.ts'), "import { test } from 'node:test';\ntest('a', () => { throw new Error('x'); });\n");
   refused('uncommitted edits would not be in the clones');
 });
+
+test('--merge combines k single-run receipts fail-closed on tree/cmd/red/count mismatch', () => {
+  const dir = repo("test('a', () => {});");
+  const p1 = join(dir, 'r1.json'), p2 = join(dir, 'r2.json'), p3 = join(dir, 'r3.json');
+  assert.equal(run(dir, '--k', '1', '--tree', 'tree-m', '--out', p1).status, 0);
+  assert.equal(run(dir, '--k', '1', '--tree', 'tree-m', '--out', p2).status, 0);
+  assert.equal(run(dir, '--k', '1', '--tree', 'tree-m', '--out', p3).status, 0);
+  const ok = run(dir, '--merge', `${p1},${p2},${p3}`, '--k', '3', '--tree', 'tree-m');
+  assert.equal(ok.status, 0);
+  assert.equal(ok.body.ok, true);
+  assert.equal(ok.body.k, 3);
+  assert.equal(ok.body.tree, 'tree-m');
+  assert.equal(ok.body.runs.length, 3);
+  // Mismatched tree must fail closed
+  const badTree = run(dir, '--merge', `${p1},${p2},${p3}`, '--k', '3', '--tree', 'tree-other');
+  assert.equal(badTree.status, 1);
+  assert.equal(badTree.body.ok, false);
+  // Missing shard (count < k) must fail closed
+  const short = run(dir, '--merge', `${p1},${p2}`, '--k', '3', '--tree', 'tree-m');
+  assert.equal(short.status, 1);
+  assert.equal(short.body.ok, false);
+  // A red shard must fail closed
+  const red = join(dir, 'red.json');
+  assert.equal(run(repo("test('a', () => { throw new Error('fail'); });"), '--k', '1', '--tree', 'tree-m', '--out', red).status, 1);
+  const withRed = run(dir, '--merge', `${p1},${p2},${red}`, '--k', '3', '--tree', 'tree-m');
+  assert.equal(withRed.status, 1);
+  assert.equal(withRed.body.ok, false);
+});

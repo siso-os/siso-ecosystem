@@ -33,7 +33,7 @@ put('mutants.json', JSON.stringify({ mutants: [
   mut('A8', { test: 'node --test --test-reporter=dot src/m.test.ts' }),
   mut('A9', { invariant: 'm.nope' }),
 ] }));
-const run = (env: NodeJS.ProcessEnv, ...a: string[]) => spawnSync(process.execPath, [CLI, '--repo', repo, '--invariants', join(repo, 'INVARIANTS.json'), '--mutants', join(repo, 'mutants.json'), '--out', '-', '--json', ...a], { encoding: 'utf8', env });
+const run = (env: NodeJS.ProcessEnv, ...a: string[]) => spawnSync(process.execPath, [CLI, '--repo', repo, '--invariants', join(repo, 'INVARIANTS.json'), '--mutants', join(repo, 'mutants.json'), '--out', '-', '--json', '--no-cache', ...a], { encoding: 'utf8', env });
 const ledger = (r: { stdout: string }) => JSON.parse(r.stdout) as { K: string[]; fakeKilled: string[]; only: string[] | null; tree: string | null; mutants: { id: string; status: string; reason: string }[] } & Record<string, unknown>;
 // An isolated TMPDIR per run: parallel test files also run siso-ach-mutate, so a global /tmp snapshot would race.
 const isoTmp = join(tmp, 'iso-tmp');
@@ -117,7 +117,7 @@ describe('siso-ach-mutate (TS port): guards kept, --only added, no rates', () =>
     }
     const fsArgs = [
       CLI, '--repo', repo, '--invariants', join(repo, 'INVARIANTS.json'), '--mutants', join(repo, 'fs-mutants.json'),
-      '--mode', 'auto', '--out', '-', '--json',
+      '--mode', 'auto', '--out', '-', '--json', '--no-cache',
     ];
     const fsRun = spawnSync(process.execPath, fsArgs, { encoding: 'utf8' });
     assert.equal(fsRun.status, 0, fsRun.stdout + fsRun.stderr);

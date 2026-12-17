@@ -1,0 +1,127 @@
+// siso-ach-mutate fast paths keep the slow path's verdicts: a warm run replays every verdict and runs no test, a killed
+// mutant's killer test is remembered, pooled clones never outnumber --jobs, children run with TZ=UTC, and the schemata
+// gate splits spawn-capable closures (never in RAM) from fs-only ones (in RAM only on request).
+import { describe, it } from 'node:test';
+import type { TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { canUseSchemata, testClosure } from '../lib/schemata-hook.ts';
+
+const CLI = join(dirname(fileURLToPath(import.meta.url)), '../bin/siso-ach-mutate.ts');
+const SRC = 'export const add = (a: number, b: number): number => a + b;\nexport const isPos = (n: number): boolean => n > 0;\n';
+// Every run of the test file logs "<mutant id or base> <cwd>" (an fs closure, so --mode auto runs it on disk in a clone).
+const TEST = [
+  "import { test } from 'node:test';",
+  "import assert from 'node:assert/strict';",
+  "import { appendFileSync } from 'node:fs';",
+  "import { add, isPos } from './m.ts';",
+  "appendFileSync(process.env['RUN_LOG'] ?? '/dev/null', `${process.env['SISO_ACH_MUTANT_ID'] ?? 'base'} ${process.cwd()}\\n`);",
+  "test('utc', () => assert.equal(process.env['TZ'], 'UTC'));",
+  "test('add', () => assert.equal(add(2, 3), 5));",
+  "test('pos', () => { assert.equal(isPos(5), true); assert.equal(isPos(0), false); });",
+].join('\n');
+
+function tmp(t: TestContext, label: string): string {
+  const d = mkdtempSync(join(tmpdir(), `siso-achperf-${label}-`));
+  t.after(() => rmSync(d, { recursive: true, force: true }));
+  return d;
+}
+function put(root: string, files: Record<string, string>): void {
+  for (const [rel, body] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, rel)), { recursive: true });
+    writeFileSync(join(root, rel), body);
+  }
+}
+function fixture(t: TestContext): { repo: string; log: string } {
+  const repo = tmp(t, 'repo');
+  const mut = (id: string, search: string, replace: string) => (
+    { id, invariant: 'm.inv', file: 'src/m.ts', search, replace, test: 'node --test src/m.test.ts', tier: 'unit' }
+  );
+  put(repo, {
+    'src/m.ts': SRC, 'src/m.test.ts': `${TEST}\n`,
+    'INVARIANTS.json': JSON.stringify({ invariants: [{ id: 'm.inv', module: 'm', statement: 'add sums and zero is not positive', harm: 2 }] }),
+    'mutants.json': JSON.stringify({ mutants: [mut('P1', 'a + b', 'a - b'), mut('P2', 'n > 0', 'n >= 0'), mut('P3', 'a + b;', 'a * b;')] }),
+  });
+  const log = join(tmp(t, 'log'), 'runs.log');
+  writeFileSync(log, '');
+  return { repo, log };
+}
+type Ledger = { K: string[]; mutants: { id: string; status: string; reason: string }[] };
+function run(repo: string, log: string, iso: string, ...extra: string[]): { status: number | null; ledger: Ledger; runs: string[]; stderr: string } {
+  writeFileSync(log, '');
+  const r = spawnSync(process.execPath, [CLI, '--repo', repo, '--invariants', join(repo, 'INVARIANTS.json'), '--mutants', join(repo, 'mutants.json'),
+    '--out', '-', '--json', ...extra], { encoding: 'utf8', env: { ...process.env, TZ: 'America/New_York', RUN_LOG: log, TMPDIR: iso } });
+  return { status: r.status, ledger: JSON.parse(r.stdout) as Ledger, runs: readFileSync(log, 'utf8').split('\n').filter(Boolean), stderr: r.stderr };
+}
+const statuses = (l: Ledger): Record<string, string> => Object.fromEntries(l.mutants.map((m) => [m.id, m.status]));
+
+describe('siso-ach-mutate: verdict cache, killer hints, pooled clones', () => {
+  it('cold runs every mutant in at most --jobs clones under TZ=UTC; warm replays every verdict and runs no test', (t) => {
+    const { repo, log } = fixture(t);
+    const iso = tmp(t, 'iso');
+    const cold = run(repo, log, iso, '--jobs', '2');
+    assert.equal(cold.status, 0, cold.stderr);
+    assert.deepEqual(statuses(cold.ledger), { P1: 'KILLED', P2: 'KILLED', P3: 'KILLED' }, 'the baseline was green under TZ=UTC');
+    const mutantCwds = new Set(cold.runs.filter((l) => !l.startsWith('base ')).map((l) => l.split(' ')[1]));
+    assert.ok(mutantCwds.size >= 1 && mutantCwds.size <= 2, `at most --jobs pooled clones: ${[...mutantCwds].join(', ')}`);
+    assert.equal(readFileSync(join(repo, 'src/m.ts'), 'utf8'), SRC, 'the live tree is untouched');
+    const killers = JSON.parse(readFileSync(join(repo, '.out', 'ach-cache', 'killers.json'), 'utf8')) as Record<string, string>;
+    assert.deepEqual([killers['P1'], killers['P2']], ['add', 'pos'], 'each kill remembers its first failing test');
+    const warm = run(repo, log, iso, '--jobs', '2');
+    assert.equal(warm.status, 0, warm.stderr);
+    assert.deepEqual(statuses(warm.ledger), statuses(cold.ledger));
+    assert.deepEqual(warm.runs, [], 'no baseline and no mutant ran');
+    const again = run(repo, log, iso, '--jobs', '2', '--no-cache');
+    assert.deepEqual(statuses(again.ledger), statuses(cold.ledger));
+    assert.ok(again.runs.some((l) => l.startsWith('P1 ')), '--no-cache runs the mutants again');
+    assert.ok(!existsSync(join(iso, 'node-compile-cache')), 'nothing is left in the caller TMPDIR');
+  });
+
+  it('an edited target misses the cache and re-runs (killer hints first) to the same verdicts', (t) => {
+    const { repo, log } = fixture(t);
+    const iso = tmp(t, 'iso');
+    assert.equal(run(repo, log, iso, '--jobs', '1').status, 0);
+    put(repo, { 'src/m.ts': `${SRC}export const unused = 1;\n` });
+    const edited = run(repo, log, iso, '--jobs', '1');
+    assert.equal(edited.status, 0, edited.stderr);
+    assert.deepEqual(statuses(edited.ledger), { P1: 'KILLED', P2: 'KILLED', P3: 'KILLED' });
+    assert.ok(edited.runs.some((l) => l.startsWith('P1 ')), 'the edited file re-ran its mutants');
+    assert.equal(new Set(edited.runs.map((l) => l.split(' ')[1])).size, 1, '--jobs 1 reuses one pooled clone');
+  });
+});
+
+describe('schemata gate: spawn vs fs closures', () => {
+  it('a pure closure is in RAM; an fs-only one only with allowFs; a spawn-capable one never', (t) => {
+    const repo = tmp(t, 'sch');
+    put(repo, {
+      'src/m.ts': SRC,
+      'src/pure.test.ts': "import { test } from 'node:test';\nimport { add } from './m.ts';\ntest('a', () => { add(1, 2); });\n",
+      'src/fs.test.ts': [
+        "import { test } from 'node:test';",
+        "import { readFileSync } from 'node:fs';",
+        "import { add } from './m.ts';",
+        "test('a', () => { add(1, 2); readFileSync('src/m.ts'); });",
+        '',
+      ].join('\n'),
+      'src/spawn.test.ts': [
+        "import { test } from 'node:test';",
+        "import { readFileSync } from 'node:fs';",
+        "import { spawnSync } from 'node:child_process';",
+        "import { add } from './m.ts';",
+        "test('a', () => { add(1, 2); spawnSync('true'); readFileSync('x'); });",
+        '',
+      ].join('\n'),
+    });
+    const can = (file: string, allowFs: boolean): boolean => canUseSchemata(repo, 'src/m.ts', `node --test ${file}`, { allowFs });
+    assert.deepEqual([can('src/pure.test.ts', false), can('src/pure.test.ts', true)], [true, true]);
+    assert.deepEqual([can('src/fs.test.ts', false), can('src/fs.test.ts', true)], [false, true]);
+    assert.deepEqual([can('src/spawn.test.ts', false), can('src/spawn.test.ts', true)], [false, false]);
+    assert.deepEqual(testClosure(repo, 'node --test src/fs.test.ts'), { files: ['src/fs.test.ts', 'src/m.ts'], kind: 'fs' });
+    assert.equal(testClosure(repo, 'node --test src/spawn.test.ts'), null);
+    assert.equal(testClosure(repo, 'npm test'), null, 'not a plain node --test command');
+  });
+});

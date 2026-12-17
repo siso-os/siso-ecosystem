@@ -1,11 +1,10 @@
 # verify: two clocks. `fast` gates every pull request and merge group (typecheck, oxlint, ast-grep, gates T3, then check:fast, the
 # locks, the proof-receipt check and diff-scoped mutants on the files the PR touched); `heavy` runs the whole tree cold (PG16 +
 # postgres:18-bookworm, bwrap, pinned gitleaks and actionlint, every test, the live re-proof, the signed witness
-# receipts) beside `formal` (the JDK-backed `quint verify` of both specs) and `rehearsal` runs a real deploy
-# (Caddy, kamal-proxy, PG16, restic) only on a push to main, on demand, and once a week (plus 100,000 release-ledger DST seeds
-# from a fresh printed seed on the weekly run). Every action is
-# pinned to a commit SHA (the tag is the comment) and Node to an exact release; packages/teeth/workflow-and-lint-lock.ts
-# holds this file to those rules, so dropping a pin, a step or the strict test runner turns verify red.
+# receipts) beside `formal` (the JDK-backed `quint verify` of both specs), `rehearsal` runs a real deploy
+# (Caddy, kamal-proxy, PG16, restic) and `certify-*` fans out release certification across parallel jobs on workflow_dispatch
+# with certify=true. Every action is pinned to a commit SHA (the tag is the comment) and Node to an exact release;
+# packages/teeth/workflow-and-lint-lock.ts holds this file to those rules, so dropping a pin, a step or the strict test runner turns verify red.
 name: verify
 on:
   merge_group:
@@ -38,11 +37,11 @@ jobs:
     if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
     # Its own self-hosted label when SISO_CI_HEAVY_RUNS_ON names one: the longest job, so that runner gets every core.
     runs-on: ${{ vars.SISO_CI_HEAVY_RUNS_ON || vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
-    # A certify dispatch adds the release clock below (verify 3/3, pass^k, the mutant ledger): 30 minutes for the rest.
-    timeout-minutes: ${{ inputs.certify && 90 || 30 }}
+    timeout-minutes: 30
     env:
       TZ: UTC
       PG_BIN: /usr/lib/postgresql/16/bin
+      SISO_PG_TMP: /dev/shm
     steps:
       # runner.temp is a step context. Export it before setup or any repository code runs.
       - &trusted-compile-cache
@@ -59,54 +58,73 @@ jobs:
           node-version: 24.22.3
           # GitHub's npm cache (158 MB a job) only on hosted runners: the self-hosted host seeds each runner's npm cache.
           cache: ${{ !vars.SISO_CI_RUNS_ON && 'npm' || '' }}
-      # Both jobs run the gold gate. Keep its pinned tools and checksums in one place.
+      - &nm-cache
+        id: nm_cache
+        if: runner.environment != 'self-hosted'
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: node_modules
+          key: nm-${{ runner.os }}-${{ runner.arch }}-24.22.3-${{ hashFiles('package-lock.json') }}
+      - &tools-cache
+        id: tools_cache
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            ~/.cache/siso-ci-tools
+            ~/.quint/rust-evaluator-v0.8.0
+          key: siso-tools-v2-${{ runner.os }}-${{ runner.arch }}-gl8.30.1-al1.7.12-zm1.33.1-dl4.0.0-cd2.11.8-od1.42.0-bl1.10.1-osv2.7.1-bm0.8.1-qe0.8.0-uv0.13.13-st4.35.3-kp0.10.4-pg0.9.0-sq2.75.0-wr4.158.0-of4.5.1
+      # Both jobs run the gold gate. Keep its pinned tools and checksums in one place; warm runners reuse tools_cache.
       - &baseline-tools
         name: Install tools for the mutation baseline
         if: github.event_name != 'pull_request' || env.BASELINE_TOOLS == 'true' || env.INTEGRATION_TOOLS == 'true'
         run: |
           set -eu
-          mkdir -p "$RUNNER_TEMP/bin"
-          cd "$RUNNER_TEMP"
-          case "$(uname -m)" in
-            aarch64|arm64) arch=arm64 ;;
-            x86_64|amd64) arch=amd64 ;;
-            *) echo "Unsupported runner architecture" >&2; exit 1 ;;
-          esac
-          if [ "$arch" = arm64 ]; then
-              curl -fsSLo gitleaks.tgz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_arm64.tar.gz
-              echo 'e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080  gitleaks.tgz' | sha256sum -c -
-          else
-              curl -fsSLo gitleaks.tgz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
-              echo '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  gitleaks.tgz' | sha256sum -c -
+          CACHE="$HOME/.cache/siso-ci-tools"
+          mkdir -p "$CACHE/bin" "$CACHE/gold"
+          if [ ! -f "$CACHE/.baseline-v2" ]; then
+            cd "$RUNNER_TEMP"
+            case "$(uname -m)" in
+              aarch64|arm64) arch=arm64 ;;
+              x86_64|amd64) arch=amd64 ;;
+              *) echo "Unsupported runner architecture" >&2; exit 1 ;;
+            esac
+            if [ "$arch" = arm64 ]; then
+                curl -fsSLo gitleaks.tgz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_arm64.tar.gz
+                echo 'e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080  gitleaks.tgz' | sha256sum -c -
+            else
+                curl -fsSLo gitleaks.tgz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+                echo '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  gitleaks.tgz' | sha256sum -c -
+            fi
+            tar -xzf gitleaks.tgz -C "$CACHE/bin" gitleaks
+            if [ "$arch" = arm64 ]; then
+                curl -fsSLo actionlint.tgz https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_arm64.tar.gz
+                echo '325e971b6ba9bfa504672e29be93c24981eeb1c07576d730e9f7c8805afff0c6  actionlint.tgz' | sha256sum -c -
+            else
+                curl -fsSLo actionlint.tgz https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+                echo '8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  actionlint.tgz' | sha256sum -c -
+            fi
+            tar -xzf actionlint.tgz -C "$CACHE/bin" actionlint
+            if [ "$arch" = arm64 ]; then
+                curl -fsSLo zizmor.tgz https://github.com/zizmorcore/zizmor/releases/download/v1.33.1/zizmor-aarch64-unknown-linux-gnu.tar.gz
+                echo 'aa487c792a7cbbe86e4f8dccd3b66de33b3b51813c090aaa0842d7ea08a3fc35  zizmor.tgz' | sha256sum -c -
+            else
+                curl -fsSLo zizmor.tgz https://github.com/zizmorcore/zizmor/releases/download/v1.33.1/zizmor-x86_64-unknown-linux-gnu.tar.gz
+                echo '3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43  zizmor.tgz' | sha256sum -c -
+            fi
+            tar -xzf zizmor.tgz -C "$CACHE/bin" zizmor
+            if [ "$arch" = arm64 ]; then
+                curl -fsSLo dotenv-linter.tgz https://github.com/dotenv-linter/dotenv-linter/releases/download/v4.0.0/dotenv-linter-linux-aarch64.tar.gz
+                echo 'c4113aafd35e5f9095b2f757061d07cc8eb5cc0bcd755249877af08b7ffafb9a  dotenv-linter.tgz' | sha256sum -c -
+            else
+                curl -fsSLo dotenv-linter.tgz https://github.com/dotenv-linter/dotenv-linter/releases/download/v4.0.0/dotenv-linter-linux-x86_64.tar.gz
+                echo '9e2f1f6eb88a71ac15ef209f78f5a68644db82f132d2677112b4f80ec2bd2127  dotenv-linter.tgz' | sha256sum -c -
+            fi
+            tar -xzf dotenv-linter.tgz -C "$CACHE/bin" dotenv-linter
+            NPM_CONFIG_PREFIX="$CACHE/gold" npm install -g @flvmnt/pgfence@0.9.0 squawk-cli@2.75.0
+            touch "$CACHE/.baseline-v2"
           fi
-          tar -xzf gitleaks.tgz -C bin gitleaks
-          if [ "$arch" = arm64 ]; then
-              curl -fsSLo actionlint.tgz https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_arm64.tar.gz
-              echo '325e971b6ba9bfa504672e29be93c24981eeb1c07576d730e9f7c8805afff0c6  actionlint.tgz' | sha256sum -c -
-          else
-              curl -fsSLo actionlint.tgz https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
-              echo '8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  actionlint.tgz' | sha256sum -c -
-          fi
-          tar -xzf actionlint.tgz -C bin actionlint
-          if [ "$arch" = arm64 ]; then
-              curl -fsSLo zizmor.tgz https://github.com/zizmorcore/zizmor/releases/download/v1.33.1/zizmor-aarch64-unknown-linux-gnu.tar.gz
-              echo 'aa487c792a7cbbe86e4f8dccd3b66de33b3b51813c090aaa0842d7ea08a3fc35  zizmor.tgz' | sha256sum -c -
-          else
-              curl -fsSLo zizmor.tgz https://github.com/zizmorcore/zizmor/releases/download/v1.33.1/zizmor-x86_64-unknown-linux-gnu.tar.gz
-              echo '3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43  zizmor.tgz' | sha256sum -c -
-          fi
-          tar -xzf zizmor.tgz -C bin zizmor
-          if [ "$arch" = arm64 ]; then
-              curl -fsSLo dotenv-linter.tgz https://github.com/dotenv-linter/dotenv-linter/releases/download/v4.0.0/dotenv-linter-linux-aarch64.tar.gz
-              echo 'c4113aafd35e5f9095b2f757061d07cc8eb5cc0bcd755249877af08b7ffafb9a  dotenv-linter.tgz' | sha256sum -c -
-          else
-              curl -fsSLo dotenv-linter.tgz https://github.com/dotenv-linter/dotenv-linter/releases/download/v4.0.0/dotenv-linter-linux-x86_64.tar.gz
-              echo '9e2f1f6eb88a71ac15ef209f78f5a68644db82f132d2677112b4f80ec2bd2127  dotenv-linter.tgz' | sha256sum -c -
-          fi
-          tar -xzf dotenv-linter.tgz -C bin dotenv-linter
-          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-          NPM_CONFIG_PREFIX="$RUNNER_TEMP/gold" npm install -g @flvmnt/pgfence@0.9.0 squawk-cli@2.75.0
-          echo "$RUNNER_TEMP/gold/bin" >> "$GITHUB_PATH"
+          echo "$CACHE/bin" >> "$GITHUB_PATH"
+          echo "$CACHE/gold/bin" >> "$GITHUB_PATH"
       - &integration-tools
         name: Install integration test dependencies
         if: github.event_name != 'pull_request' || env.CONTRACT_TESTS == 'true' || env.INTEGRATION_TOOLS == 'true'
@@ -126,102 +144,96 @@ jobs:
               sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
             fi
           fi
-          mkdir -p "$RUNNER_TEMP/bin"
-          cd "$RUNNER_TEMP"
-          case "$(uname -m)" in
-            aarch64|arm64) arch=arm64 ;;
-            x86_64|amd64) arch=amd64 ;;
-            *) echo "Unsupported runner architecture" >&2; exit 1 ;;
-          esac
-          if [ "$arch" = arm64 ]; then
-              curl -fsSLo caddy.tgz https://github.com/caddyserver/caddy/releases/download/v2.11.8/caddy_2.11.8_linux_arm64.tar.gz
-              echo '6781a68e090fecda8c563b5a3b00115e18d7134084099ae804a017622471bed1  caddy.tgz' | sha256sum -c -
-          else
-              curl -fsSLo caddy.tgz https://github.com/caddyserver/caddy/releases/download/v2.11.8/caddy_2.11.8_linux_amd64.tar.gz
-              echo 'f032f8805e4df2ce5e1a8a624495c91e9ff763d8ff3ceddadd4784a07c472f40  caddy.tgz' | sha256sum -c -
+          CACHE="$HOME/.cache/siso-ci-tools"
+          mkdir -p "$CACHE/bin" "$CACHE/gold"
+          if [ ! -f "$CACHE/.integration-v2" ] || [ ! -x "$HOME/.quint/rust-evaluator-v0.8.0/quint_evaluator" ]; then
+            cd "$RUNNER_TEMP"
+            case "$(uname -m)" in
+              aarch64|arm64) arch=arm64 ;;
+              x86_64|amd64) arch=amd64 ;;
+              *) echo "Unsupported runner architecture" >&2; exit 1 ;;
+            esac
+            if [ "$arch" = arm64 ]; then
+                curl -fsSLo caddy.tgz https://github.com/caddyserver/caddy/releases/download/v2.11.8/caddy_2.11.8_linux_arm64.tar.gz
+                echo '6781a68e090fecda8c563b5a3b00115e18d7134084099ae804a017622471bed1  caddy.tgz' | sha256sum -c -
+            else
+                curl -fsSLo caddy.tgz https://github.com/caddyserver/caddy/releases/download/v2.11.8/caddy_2.11.8_linux_amd64.tar.gz
+                echo 'f032f8805e4df2ce5e1a8a624495c91e9ff763d8ff3ceddadd4784a07c472f40  caddy.tgz' | sha256sum -c -
+            fi
+            tar -xzf caddy.tgz -C "$CACHE/bin" caddy
+            if [ "$arch" = arm64 ]; then
+                curl -fsSLo oasdiff.tgz https://github.com/oasdiff/oasdiff/releases/download/v1.42.0/oasdiff_1.42.0_linux_arm64.tar.gz
+                echo '6a61b7ae41de86fd9b2dcf3ef082ac8394fc1a34e26e6ad9f047578f944d0987  oasdiff.tgz' | sha256sum -c -
+            else
+                curl -fsSLo oasdiff.tgz https://github.com/oasdiff/oasdiff/releases/download/v1.42.0/oasdiff_1.42.0_linux_amd64.tar.gz
+                echo '38e86350eac8a1cb6e0dfe2e87b0fee04ebb44f552e2db693ce7284cbaed9462  oasdiff.tgz' | sha256sum -c -
+            fi
+            tar -xzf oasdiff.tgz -C "$CACHE/bin" oasdiff
+            if [ "$arch" = arm64 ]; then
+                curl -fsSLo betterleaks.tgz https://github.com/betterleaks/betterleaks/releases/download/v1.10.1/betterleaks_1.10.1_linux_arm64.tar.gz
+                echo '62a63199f9f61a6b5e5a6f58f048493db20fbc8c770014f4d903a4d97886e1bf  betterleaks.tgz' | sha256sum -c -
+            else
+                curl -fsSLo betterleaks.tgz https://github.com/betterleaks/betterleaks/releases/download/v1.10.1/betterleaks_1.10.1_linux_x64.tar.gz
+                echo 'c174b42d7aa60caf58c0c3e555c0e4bed01fe6b0d99a412bce777b5af4ce913e  betterleaks.tgz' | sha256sum -c -
+            fi
+            tar -xzf betterleaks.tgz -C "$CACHE/bin" betterleaks
+            if [ "$arch" = arm64 ]; then
+                curl -fsSLo osv-scanner https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_arm64
+                echo '983d22fbad9724514e3fcc6acc83b5fa64c5ffa6b0d9f510028f22c1b223ff81  osv-scanner' | sha256sum -c -
+            else
+                curl -fsSLo osv-scanner https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_amd64
+                echo 'fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8  osv-scanner' | sha256sum -c -
+            fi
+            install -m 0755 osv-scanner "$CACHE/bin/osv-scanner"
+            if [ "$arch" = arm64 ]; then
+                curl -fsSLo bombadil https://github.com/antithesishq/bombadil/releases/download/v0.8.1/bombadil-aarch64-linux
+                echo '9290b443aa2bb179187a936974c9314dc00319b87c140d6de0f2127d5e41051c  bombadil' | sha256sum -c -
+            else
+                curl -fsSLo bombadil https://github.com/antithesishq/bombadil/releases/download/v0.8.1/bombadil-x86_64-linux
+                echo '5a776ff47bf7408dda3878abd13b8e7757bdf05ec3a7249fcb95b9764181023f  bombadil' | sha256sum -c -
+            fi
+            install -m 0755 bombadil "$CACHE/bin/bombadil"
+            # quint's Rust evaluator, placed where quint looks: else every parallel quint process fetches it on first use
+            # through the unauthenticated GitHub API, and the cold race failed prove and quint-verify-gate on main.
+            if [ "$arch" = arm64 ]; then
+                curl -fsSLo quint-evaluator.tgz \
+                https://github.com/quint-co/quint/releases/download/evaluator/v0.8.0/quint_evaluator-aarch64-unknown-linux-gnu.tar.gz
+                echo 'bba4edec6fc51a0491cc54add445b7204819cbcb013bd32222f5e97c00f126ef  quint-evaluator.tgz' | sha256sum -c -
+            else
+                curl -fsSLo quint-evaluator.tgz \
+                https://github.com/quint-co/quint/releases/download/evaluator/v0.8.0/quint_evaluator-x86_64-unknown-linux-gnu.tar.gz
+                echo '774020b648a887f511d040fd564a8223c62a996b80f8dc50ea24d8630235be51  quint-evaluator.tgz' | sha256sum -c -
+            fi
+            mkdir -p "$HOME/.quint/rust-evaluator-v0.8.0"
+            tar -xzf quint-evaluator.tgz -C "$HOME/.quint/rust-evaluator-v0.8.0" quint_evaluator
+            # uv (kept off PATH) builds the schemathesis venv in ~2 s; pip's serial resolve and install took ~24 s of every job.
+            if [ "$arch" = arm64 ]; then
+                curl -fsSLo uv.tgz https://github.com/astral-sh/uv/releases/download/0.13.13/uv-aarch64-unknown-linux-gnu.tar.gz
+                echo '0fde2c32458c8679c6abfd391a99a3c313527d777859ac2331aa9882bff0aa9e  uv.tgz' | sha256sum -c -
+            else
+                curl -fsSLo uv.tgz https://github.com/astral-sh/uv/releases/download/0.13.13/uv-x86_64-unknown-linux-gnu.tar.gz
+                echo 'f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9  uv.tgz' | sha256sum -c -
+            fi
+            tar -xzf uv.tgz --strip-components=1 --wildcards 'uv-*-unknown-linux-gnu/uv'
+            UV_PYTHON_DOWNLOADS=never ./uv venv -q -p python3 "$CACHE/st"
+            ./uv pip install -q --python "$CACHE/st/bin/python" schemathesis==4.35.3
+            ln -sf "$CACHE/st/bin/schemathesis" "$CACHE/bin/schemathesis"
+            # kamal-proxy ships no release binary: built from its tagged module, which the Go checksum database pins.
+            GOTOOLCHAIN=auto GOFLAGS=-mod=readonly GOBIN="$CACHE/bin" go install github.com/basecamp/kamal-proxy/cmd/kamal-proxy@v0.10.4
+            NPM_CONFIG_PREFIX="$CACHE/gold" npm install -g wrangler@4.158.0 odiff-bin@4.5.1
+            touch "$CACHE/.integration-v2"
           fi
-          tar -xzf caddy.tgz -C bin caddy
-          if [ "$arch" = arm64 ]; then
-              curl -fsSLo oasdiff.tgz https://github.com/oasdiff/oasdiff/releases/download/v1.42.0/oasdiff_1.42.0_linux_arm64.tar.gz
-              echo '6a61b7ae41de86fd9b2dcf3ef082ac8394fc1a34e26e6ad9f047578f944d0987  oasdiff.tgz' | sha256sum -c -
-          else
-              curl -fsSLo oasdiff.tgz https://github.com/oasdiff/oasdiff/releases/download/v1.42.0/oasdiff_1.42.0_linux_amd64.tar.gz
-              echo '38e86350eac8a1cb6e0dfe2e87b0fee04ebb44f552e2db693ce7284cbaed9462  oasdiff.tgz' | sha256sum -c -
-          fi
-          tar -xzf oasdiff.tgz -C bin oasdiff
-          if [ "$arch" = arm64 ]; then
-              curl -fsSLo betterleaks.tgz https://github.com/betterleaks/betterleaks/releases/download/v1.10.1/betterleaks_1.10.1_linux_arm64.tar.gz
-              echo '62a63199f9f61a6b5e5a6f58f048493db20fbc8c770014f4d903a4d97886e1bf  betterleaks.tgz' | sha256sum -c -
-          else
-              curl -fsSLo betterleaks.tgz https://github.com/betterleaks/betterleaks/releases/download/v1.10.1/betterleaks_1.10.1_linux_x64.tar.gz
-              echo 'c174b42d7aa60caf58c0c3e555c0e4bed01fe6b0d99a412bce777b5af4ce913e  betterleaks.tgz' | sha256sum -c -
-          fi
-          tar -xzf betterleaks.tgz -C bin betterleaks
-          if [ "$arch" = arm64 ]; then
-              curl -fsSLo osv-scanner https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_arm64
-              echo '983d22fbad9724514e3fcc6acc83b5fa64c5ffa6b0d9f510028f22c1b223ff81  osv-scanner' | sha256sum -c -
-          else
-              curl -fsSLo osv-scanner https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_amd64
-              echo 'fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8  osv-scanner' | sha256sum -c -
-          fi
-          install -m 0755 osv-scanner bin/osv-scanner
-          if [ "$arch" = arm64 ]; then
-              curl -fsSLo bombadil https://github.com/antithesishq/bombadil/releases/download/v0.8.1/bombadil-aarch64-linux
-              echo '9290b443aa2bb179187a936974c9314dc00319b87c140d6de0f2127d5e41051c  bombadil' | sha256sum -c -
-          else
-              curl -fsSLo bombadil https://github.com/antithesishq/bombadil/releases/download/v0.8.1/bombadil-x86_64-linux
-              echo '5a776ff47bf7408dda3878abd13b8e7757bdf05ec3a7249fcb95b9764181023f  bombadil' | sha256sum -c -
-          fi
-          install -m 0755 bombadil bin/bombadil
-          # quint's Rust evaluator, placed where quint looks: else every parallel quint process fetches it on first use
-          # through the unauthenticated GitHub API, and the cold race failed prove and quint-verify-gate on main.
-          if [ "$arch" = arm64 ]; then
-              curl -fsSLo quint-evaluator.tgz \
-              https://github.com/quint-co/quint/releases/download/evaluator/v0.8.0/quint_evaluator-aarch64-unknown-linux-gnu.tar.gz
-              echo 'bba4edec6fc51a0491cc54add445b7204819cbcb013bd32222f5e97c00f126ef  quint-evaluator.tgz' | sha256sum -c -
-          else
-              curl -fsSLo quint-evaluator.tgz \
-              https://github.com/quint-co/quint/releases/download/evaluator/v0.8.0/quint_evaluator-x86_64-unknown-linux-gnu.tar.gz
-              echo '774020b648a887f511d040fd564a8223c62a996b80f8dc50ea24d8630235be51  quint-evaluator.tgz' | sha256sum -c -
-          fi
-          mkdir -p "$HOME/.quint/rust-evaluator-v0.8.0"
-          tar -xzf quint-evaluator.tgz -C "$HOME/.quint/rust-evaluator-v0.8.0" quint_evaluator
-          # uv (kept off PATH) builds the schemathesis venv in ~2 s; pip's serial resolve and install took ~24 s of every job.
-          if [ "$arch" = arm64 ]; then
-              curl -fsSLo uv.tgz https://github.com/astral-sh/uv/releases/download/0.13.13/uv-aarch64-unknown-linux-gnu.tar.gz
-              echo '0fde2c32458c8679c6abfd391a99a3c313527d777859ac2331aa9882bff0aa9e  uv.tgz' | sha256sum -c -
-          else
-              curl -fsSLo uv.tgz https://github.com/astral-sh/uv/releases/download/0.13.13/uv-x86_64-unknown-linux-gnu.tar.gz
-              echo 'f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9  uv.tgz' | sha256sum -c -
-          fi
-          tar -xzf uv.tgz --strip-components=1 --wildcards 'uv-*-unknown-linux-gnu/uv'
-          UV_PYTHON_DOWNLOADS=never ./uv venv -q -p python3 "$RUNNER_TEMP/st"
-          ./uv pip install -q --python "$RUNNER_TEMP/st/bin/python" schemathesis==4.35.3
-          ln -sf "$RUNNER_TEMP/st/bin/schemathesis" "$RUNNER_TEMP/bin/schemathesis"
-          # kamal-proxy ships no release binary: built from its tagged module, which the Go checksum database pins.
-          GOTOOLCHAIN=auto GOFLAGS=-mod=readonly GOBIN="$RUNNER_TEMP/bin" go install github.com/basecamp/kamal-proxy/cmd/kamal-proxy@v0.10.4
+          echo "$CACHE/bin" >> "$GITHUB_PATH"
+          echo "$CACHE/gold/bin" >> "$GITHUB_PATH"
           if [[ -n "${JAVA_HOME_21_X64:-}" ]]; then echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"; fi
           docker image inspect "$PG" >/dev/null 2>&1 || docker pull "$PG" || { PG="mirror.gcr.io/library/$PG"; docker pull "$PG"; }
           docker tag "$PG" postgres:18-bookworm
-          npm install -g wrangler@4.158.0
-          NPM_CONFIG_PREFIX="$RUNNER_TEMP/gold" npm install -g odiff-bin@4.5.1
-      - run: npm ci --ignore-scripts && npm rebuild @ast-grep/cli
+      - &install-nm
+        if: steps.nm_cache.outputs.cache-hit != 'true'
+        run: npm ci --ignore-scripts && npm rebuild @ast-grep/cli
       # A quint bump that pins another evaluator turns this red, never back into the cold fetch race.
       - run: test "$(node -p "require('@informalsystems/quint/dist/src/rust/binaryManager.js').QUINT_EVALUATOR_VERSION")" = v0.8.0
       - run: npm run typecheck
-      # Release certification (a dispatch with certify=true on a release branch) re-proves the stale features here, on
-      # Linux (testloop.pure-tier's planted mutant dies only under ftrace), and commits them in this checkout (never
-      # pushed) so every later step checks that tree; .siso/certify/proofs.diff carries them back to the release owner.
-      - name: certify, re-prove the stale features
-        if: inputs.certify
-        run: |
-          set -eu
-          mkdir -p .siso/certify .siso/receipts
-          node packages/truth/bin/siso-prove.ts --repo . --stale --jobs 8
-          git add -A docs/receipts
-          git diff --cached --binary > .siso/certify/proofs.diff
-          git diff --exit-code
-          git -c user.name=siso-ecosystem -c user.email=ecosystem@localhost.invalid commit -q --allow-empty -m 'certify: re-proved stale features'
       # The CI clock: proofs checked fresh (the proofs matrix re-proves them live) and no gold-suites (test:cold runs them);
       # verify's full clock ran both here twice over (run 48753426943: prove 159 s, gold-suites 142 s). workflow/ci-clock.
       - run: npm run verify:ci
@@ -230,9 +242,9 @@ jobs:
       - id: oss_history
         uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
-          path: .out/oss-history-cache.json
-          key: oss-history-v1-${{ github.sha }}
-          restore-keys: oss-history-v1-
+          path: .out/oss-history-cache
+          key: oss-history-v2-${{ github.sha }}
+          restore-keys: oss-history-v2-
       # The private deny list (org and client names) lives only in the SISO_OSS_DENY secret, never in the repo;
       # --require-deny turns an empty list red, so a missing secret cannot pass as a clean scan (re-audit #3, V16).
       # --accept excuses only the known history findings listed there (a publish squashes them); any new one is red.
@@ -242,55 +254,6 @@ jobs:
           SISO_OSS_DENY_FILE="$RUNNER_TEMP/oss-deny.txt" node bin/siso-oss-check.ts --require-deny --accept .github/oss-accept.txt .
         env:
           SISO_OSS_DENY: ${{ secrets.SISO_OSS_DENY }}
-      # Certification, continued: the release's heavy clock stays on this runner instead of a laptop or the Mini. The six
-      # flywheel inputs (the producers the router names for an R0 refresh) and the router run on the re-proved tree, and
-      # every receipt uploads for the release owner to commit as docs/flywheel/RUN-<version>.json. Each runs even when one
-      # before it failed, so one dispatch shows every red input. verify:ci is red on a certify run by design
-      # (flywheel-fresh: the bump has no RUN receipt yet): the router's state is the verdict; a plain dispatch on the
-      # receipt commit is green.
-      - name: certify, the gates audit and 2000 DST seeds
-        if: ${{ !cancelled() && inputs.certify }}
-        run: |
-          set -eu
-          mkdir -p .siso/certify .siso/receipts
-          git diff --exit-code HEAD
-          T=$(git rev-parse 'HEAD^{tree}')
-          node packages/gates/bin/siso-gates.ts --repo . --tree "$T" --out .siso/receipts/audit.json
-          node packages/dst/bin/siso-dst-explore.ts --runs 2000 --tree "$T" --out .siso/receipts/seeds.json
-      - name: certify, every test runs
-        if: ${{ !cancelled() && inputs.certify }}
-        run: node packages/truth/bin/siso-every-test-runs.ts --repo . --tree "$(git rev-parse 'HEAD^{tree}')" --out .siso/receipts/every-test-runs.json
-      - name: certify, pass^k at k=3
-        if: ${{ !cancelled() && inputs.certify }}
-        # A loaded run (cold, 4 files at once): wall-clock budgets (timeBudget) scale as in the proofs job.
-        env: { SISO_TIME_SCALE: 4 }
-        run: node packages/truth/bin/siso-pass-k.ts --k 3 --tree "$(git rev-parse 'HEAD^{tree}')" --out .siso/receipts/pass-k.json
-      - name: certify, verify 3/3
-        if: ${{ !cancelled() && inputs.certify }}
-        # verify:push (every wall but bench and flywheel-fresh), uncached: the bench already ran in verify:ci above.
-        run: node bin/siso-check.ts --push --no-cache --runs 3 --tree "$(git rev-parse 'HEAD^{tree}')" --out .siso/receipts/check.json
-      - name: certify, the mutant ledger
-        if: ${{ !cancelled() && inputs.certify }}
-        run: |
-          node packages/truth/bin/siso-ach-mutate.ts --repo . --invariants INVARIANTS.json --mutants mutants.json \
-            --tree "$(git rev-parse 'HEAD^{tree}')" --out .siso/receipts/mutants-ledger.json
-      - name: certify, the router on that tree
-        if: ${{ !cancelled() && inputs.certify }}
-        run: |
-          set -eu
-          git diff --exit-code HEAD
-          node packages/flywheel/bin/siso-next-work.ts --repo . --tree "$(git rev-parse 'HEAD^{tree}')" --json > .siso/certify/next-work.json
-      - name: certify, upload the evidence
-        if: ${{ !cancelled() && inputs.certify }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: certify-${{ github.sha }}
-          path: |
-            .siso/receipts/
-            .siso/certify/
-          include-hidden-files: true
-          if-no-files-found: error
-          retention-days: 7
   fast:
     if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
     runs-on: ${{ github.event.pull_request.head.repo.full_name == github.repository && vars.SISO_CI_PR_RUNS_ON || 'ubuntu-24.04' }}
@@ -308,19 +271,14 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
-      - id: nm_cache
-        if: runner.environment != 'self-hosted'
-        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
-        with:
-          path: node_modules
-          key: nm-${{ runner.os }}-${{ runner.arch }}-24.22.3-${{ hashFiles('package-lock.json') }}
+      - *nm-cache
       - id: oss_history
         if: runner.environment != 'self-hosted'
         uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
-          path: .out/oss-history-cache.json
-          key: oss-history-v1-${{ github.sha }}
-          restore-keys: oss-history-v1-
+          path: .out/oss-history-cache
+          key: oss-history-v2-${{ github.sha }}
+          restore-keys: oss-history-v2-
       - id: warm_cache
         if: runner.environment != 'self-hosted'
         uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
@@ -334,8 +292,7 @@ jobs:
           restore-keys: |
             fast-warm-${{ runner.os }}-${{ runner.arch }}-24.22.3-
       # Install scripts stay off; only ast-grep's binary link step is rebuilt (skipped on exact lockfile cache hit).
-      - if: steps.nm_cache.outputs.cache-hit != 'true'
-        run: npm ci --ignore-scripts && npm rebuild @ast-grep/cli
+      - *install-nm
       - run: node bin/siso-flywheel-fresh.ts
       - run: npm run locks
       - run: node packages/truth/bin/siso-prove.ts --repo . --check
@@ -371,6 +328,13 @@ jobs:
               sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
             fi
           fi
+      - if: env.BASELINE_TOOLS == 'true' || env.INTEGRATION_TOOLS == 'true' || env.CONTRACT_TESTS == 'true'
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            ~/.cache/siso-ci-tools
+            ~/.quint/rust-evaluator-v0.8.0
+          key: siso-tools-v2-${{ runner.os }}-${{ runner.arch }}-gl8.30.1-al1.7.12-zm1.33.1-dl4.0.0-cd2.11.8-od1.42.0-bl1.10.1-osv2.7.1-bm0.8.1-qe0.8.0-uv0.13.13-st4.35.3-kp0.10.4-pg0.9.0-sq2.75.0-wr4.158.0-of4.5.1
       - *baseline-tools
       - *integration-tools
       # Parallel fast wave: full repo typecheck/lint/sg/gates + OSS deny + PR sibling tests + cached schemata diff-mutants.
@@ -396,19 +360,20 @@ jobs:
         env:
           SISO_OSS_DENY: ${{ secrets.SISO_OSS_DENY }}
   # The live re-proofs run beside heavy, not after its suite: on a 2-core runner both provers after test:cold outran
-  # heavy's 30 minutes (run 48738558761). Each shard checks its assigned features two at a time. The workflow lock
-  # keeps the matrix whole (1/4..4/4, nothing excluded), and fail-fast is off so every shard reports.
+  # heavy's 30 minutes (run 48738558761). Sharded 8 ways so wall time stays ~60 s. The workflow lock keeps the matrix
+  # whole (1/8..8/8, nothing excluded), and fail-fast is off so every shard reports.
   proofs:
     if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
     runs-on: ${{ vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
-    timeout-minutes: 30
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        shard: [1/4, 2/4, 3/4, 4/4]
+        shard: [1/8, 2/8, 3/8, 4/8, 5/8, 6/8, 7/8, 8/8]
     env:
       TZ: UTC
       PG_BIN: /usr/lib/postgresql/16/bin
+      SISO_PG_TMP: /dev/shm
       # Two verifiers and their mutants share 2 cores: wall-clock budgets (timeBudget) scale as in the cert's loaded runs.
       SISO_TIME_SCALE: 4
     steps:
@@ -422,139 +387,11 @@ jobs:
           node-version: 24.22.3
           # GitHub's npm cache (158 MB a job) only on hosted runners: the self-hosted host seeds each runner's npm cache.
           cache: ${{ !vars.SISO_CI_RUNS_ON && 'npm' || '' }}
-      # Host tools the suite requires (a missing one fails its test, never skips it). Ubuntu 24.04 restricts
-      # unprivileged user namespaces, which bwrap needs.
-      - run: |
-          set -eu
-          if ! command -v bwrap >/dev/null || [ ! -x /usr/lib/postgresql/16/bin/initdb ] ||
-             ! command -v restic >/dev/null || ! command -v sqlite3 >/dev/null || ! command -v shellcheck >/dev/null; then
-            sudo apt-get update -q
-            sudo apt-get install -y -q bubblewrap postgresql-16 restic sqlite3 python3-venv python3-yaml shellcheck
-          fi
-          userns=/proc/sys/kernel/apparmor_restrict_unprivileged_userns
-          if [ -r "$userns" ] && [ "$(cat "$userns")" != 0 ]; then
-            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          fi
-      # Every host tool bin/siso-check.ts fails closed on (missing()) is installed here at a pinned release, its archive
-      # checked against the release's own sha256 before it is unpacked onto PATH (the lock: workflow/tool-not-installed).
-      - run: |
-          set -eu
-          mkdir -p "$RUNNER_TEMP/bin"
-          cd "$RUNNER_TEMP"
-          case "$(uname -m)" in
-            aarch64|arm64) arch=arm64 ;;
-            x86_64|amd64) arch=amd64 ;;
-            *) echo "Unsupported runner architecture" >&2; exit 1 ;;
-          esac
-          if [ "$arch" = arm64 ]; then
-              curl -fsSLo gitleaks.tgz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_arm64.tar.gz
-              echo 'e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080  gitleaks.tgz' | sha256sum -c -
-          else
-              curl -fsSLo gitleaks.tgz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
-              echo '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  gitleaks.tgz' | sha256sum -c -
-          fi
-          tar -xzf gitleaks.tgz -C bin gitleaks
-          if [ "$arch" = arm64 ]; then
-              curl -fsSLo actionlint.tgz https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_arm64.tar.gz
-              echo '325e971b6ba9bfa504672e29be93c24981eeb1c07576d730e9f7c8805afff0c6  actionlint.tgz' | sha256sum -c -
-          else
-              curl -fsSLo actionlint.tgz https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
-              echo '8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  actionlint.tgz' | sha256sum -c -
-          fi
-          tar -xzf actionlint.tgz -C bin actionlint
-          if [ "$arch" = arm64 ]; then
-              curl -fsSLo caddy.tgz https://github.com/caddyserver/caddy/releases/download/v2.11.8/caddy_2.11.8_linux_arm64.tar.gz
-              echo '6781a68e090fecda8c563b5a3b00115e18d7134084099ae804a017622471bed1  caddy.tgz' | sha256sum -c -
-          else
-              curl -fsSLo caddy.tgz https://github.com/caddyserver/caddy/releases/download/v2.11.8/caddy_2.11.8_linux_amd64.tar.gz
-              echo 'f032f8805e4df2ce5e1a8a624495c91e9ff763d8ff3ceddadd4784a07c472f40  caddy.tgz' | sha256sum -c -
-          fi
-          tar -xzf caddy.tgz -C bin caddy
-          if [ "$arch" = arm64 ]; then
-              curl -fsSLo zizmor.tgz https://github.com/zizmorcore/zizmor/releases/download/v1.33.1/zizmor-aarch64-unknown-linux-gnu.tar.gz
-              echo 'aa487c792a7cbbe86e4f8dccd3b66de33b3b51813c090aaa0842d7ea08a3fc35  zizmor.tgz' | sha256sum -c -
-          else
-              curl -fsSLo zizmor.tgz https://github.com/zizmorcore/zizmor/releases/download/v1.33.1/zizmor-x86_64-unknown-linux-gnu.tar.gz
-              echo '3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43  zizmor.tgz' | sha256sum -c -
-          fi
-          tar -xzf zizmor.tgz -C bin zizmor
-          if [ "$arch" = arm64 ]; then
-              curl -fsSLo dotenv-linter.tgz https://github.com/dotenv-linter/dotenv-linter/releases/download/v4.0.0/dotenv-linter-linux-aarch64.tar.gz
-              echo 'c4113aafd35e5f9095b2f757061d07cc8eb5cc0bcd755249877af08b7ffafb9a  dotenv-linter.tgz' | sha256sum -c -
-          else
-              curl -fsSLo dotenv-linter.tgz https://github.com/dotenv-linter/dotenv-linter/releases/download/v4.0.0/dotenv-linter-linux-x86_64.tar.gz
-              echo '9e2f1f6eb88a71ac15ef209f78f5a68644db82f132d2677112b4f80ec2bd2127  dotenv-linter.tgz' | sha256sum -c -
-          fi
-          tar -xzf dotenv-linter.tgz -C bin dotenv-linter
-          if [ "$arch" = arm64 ]; then
-              curl -fsSLo oasdiff.tgz https://github.com/oasdiff/oasdiff/releases/download/v1.42.0/oasdiff_1.42.0_linux_arm64.tar.gz
-              echo '6a61b7ae41de86fd9b2dcf3ef082ac8394fc1a34e26e6ad9f047578f944d0987  oasdiff.tgz' | sha256sum -c -
-          else
-              curl -fsSLo oasdiff.tgz https://github.com/oasdiff/oasdiff/releases/download/v1.42.0/oasdiff_1.42.0_linux_amd64.tar.gz
-              echo '38e86350eac8a1cb6e0dfe2e87b0fee04ebb44f552e2db693ce7284cbaed9462  oasdiff.tgz' | sha256sum -c -
-          fi
-          tar -xzf oasdiff.tgz -C bin oasdiff
-          if [ "$arch" = arm64 ]; then
-              curl -fsSLo betterleaks.tgz https://github.com/betterleaks/betterleaks/releases/download/v1.10.1/betterleaks_1.10.1_linux_arm64.tar.gz
-              echo '62a63199f9f61a6b5e5a6f58f048493db20fbc8c770014f4d903a4d97886e1bf  betterleaks.tgz' | sha256sum -c -
-          else
-              curl -fsSLo betterleaks.tgz https://github.com/betterleaks/betterleaks/releases/download/v1.10.1/betterleaks_1.10.1_linux_x64.tar.gz
-              echo 'c174b42d7aa60caf58c0c3e555c0e4bed01fe6b0d99a412bce777b5af4ce913e  betterleaks.tgz' | sha256sum -c -
-          fi
-          tar -xzf betterleaks.tgz -C bin betterleaks
-          if [ "$arch" = arm64 ]; then
-              curl -fsSLo osv-scanner https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_arm64
-              echo '983d22fbad9724514e3fcc6acc83b5fa64c5ffa6b0d9f510028f22c1b223ff81  osv-scanner' | sha256sum -c -
-          else
-              curl -fsSLo osv-scanner https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_amd64
-              echo 'fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8  osv-scanner' | sha256sum -c -
-          fi
-          install -m 0755 osv-scanner bin/osv-scanner
-          if [ "$arch" = arm64 ]; then
-              curl -fsSLo bombadil https://github.com/antithesishq/bombadil/releases/download/v0.8.1/bombadil-aarch64-linux
-              echo '9290b443aa2bb179187a936974c9314dc00319b87c140d6de0f2127d5e41051c  bombadil' | sha256sum -c -
-          else
-              curl -fsSLo bombadil https://github.com/antithesishq/bombadil/releases/download/v0.8.1/bombadil-x86_64-linux
-              echo '5a776ff47bf7408dda3878abd13b8e7757bdf05ec3a7249fcb95b9764181023f  bombadil' | sha256sum -c -
-          fi
-          install -m 0755 bombadil bin/bombadil
-          # quint's Rust evaluator, placed where quint looks: else every parallel quint process fetches it on first use
-          # through the unauthenticated GitHub API, and the cold race failed prove and quint-verify-gate on main.
-          if [ "$arch" = arm64 ]; then
-              curl -fsSLo quint-evaluator.tgz \
-              https://github.com/quint-co/quint/releases/download/evaluator/v0.8.0/quint_evaluator-aarch64-unknown-linux-gnu.tar.gz
-              echo 'bba4edec6fc51a0491cc54add445b7204819cbcb013bd32222f5e97c00f126ef  quint-evaluator.tgz' | sha256sum -c -
-          else
-              curl -fsSLo quint-evaluator.tgz \
-              https://github.com/quint-co/quint/releases/download/evaluator/v0.8.0/quint_evaluator-x86_64-unknown-linux-gnu.tar.gz
-              echo '774020b648a887f511d040fd564a8223c62a996b80f8dc50ea24d8630235be51  quint-evaluator.tgz' | sha256sum -c -
-          fi
-          mkdir -p "$HOME/.quint/rust-evaluator-v0.8.0" && tar -xzf quint-evaluator.tgz -C "$HOME/.quint/rust-evaluator-v0.8.0" quint_evaluator
-          # uv (kept off PATH) builds the schemathesis venv in ~2 s; pip's serial resolve and install took ~24 s of every job.
-          if [ "$arch" = arm64 ]; then
-              curl -fsSLo uv.tgz https://github.com/astral-sh/uv/releases/download/0.13.13/uv-aarch64-unknown-linux-gnu.tar.gz
-              echo '0fde2c32458c8679c6abfd391a99a3c313527d777859ac2331aa9882bff0aa9e  uv.tgz' | sha256sum -c -
-          else
-              curl -fsSLo uv.tgz https://github.com/astral-sh/uv/releases/download/0.13.13/uv-x86_64-unknown-linux-gnu.tar.gz
-              echo 'f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9  uv.tgz' | sha256sum -c -
-          fi
-          tar -xzf uv.tgz --strip-components=1 --wildcards 'uv-*-unknown-linux-gnu/uv'
-          UV_PYTHON_DOWNLOADS=never ./uv venv -q -p python3 "$RUNNER_TEMP/st"
-          ./uv pip install -q --python "$RUNNER_TEMP/st/bin/python" schemathesis==4.35.3
-          ln -sf "$RUNNER_TEMP/st/bin/schemathesis" "$RUNNER_TEMP/bin/schemathesis"
-          # kamal-proxy ships no release binary: built from its tagged module, which the Go checksum database pins.
-          GOTOOLCHAIN=auto GOFLAGS=-mod=readonly GOBIN="$RUNNER_TEMP/bin" go install github.com/basecamp/kamal-proxy/cmd/kamal-proxy@v0.10.4
-          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-          if [ -n "${JAVA_HOME_21_X64:-}" ]; then echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"; fi
-      # By digest, so a host copy or Google's Docker Hub mirror (when Hub refuses the runner) is the same bytes.
-      - run: '{ docker image inspect "$PG" >/dev/null 2>&1 || docker pull "$PG" || { PG="mirror.gcr.io/library/$PG"; docker pull "$PG"; }; } && docker tag "$PG" postgres:18-bookworm'
-        env:
-          PG: postgres@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35
-      - run: npm install -g wrangler@4.158.0
-      - run: >-
-          NPM_CONFIG_PREFIX="$RUNNER_TEMP/gold" npm install -g @flvmnt/pgfence@0.9.0 squawk-cli@2.75.0 odiff-bin@4.5.1 &&
-          echo "$RUNNER_TEMP/gold/bin" >> "$GITHUB_PATH"
-      - run: npm ci --ignore-scripts && npm rebuild @ast-grep/cli
+      - *nm-cache
+      - *tools-cache
+      - *baseline-tools
+      - *integration-tools
+      - *install-nm
       # Re-run every verifier and plant, then recheck the receipts against the final tree.
       - run: npm run prove:verify-live -- --jobs 2 --shard ${{ matrix.shard }}
   # Model checks: they need only the pinned quint and the runner's JDK 21 (Apalache), so they run beside heavy rather
@@ -575,7 +412,14 @@ jobs:
           node-version: 24.22.3
           # GitHub's npm cache (158 MB a job) only on hosted runners: the self-hosted host seeds each runner's npm cache.
           cache: ${{ !vars.SISO_CI_RUNS_ON && 'npm' || '' }}
-      - run: npm ci --ignore-scripts
+      - *nm-cache
+      - id: apalache_cache
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ~/.quint/apalache-dist-0.62.4
+          key: apalache-v0.62.4-${{ runner.os }}
+      - if: steps.nm_cache.outputs.cache-hit != 'true'
+        run: npm ci --ignore-scripts
       # Both specs typecheck in seconds, so a broken spec is red before the minutes-long proofs start.
       - run: npm run formal:typecheck
       # Apalache's launcher runs the `java` on PATH (the runner's default is 17; Apalache 0.62.4 needs 21).
@@ -583,10 +427,12 @@ jobs:
       # The pinned Apalache, checked like every tool: the gate never lets quint download one, so a missing prover is red.
       - run: |
           set -eu
-          cd "$RUNNER_TEMP"
-          curl -fsSLo apalache.tgz https://github.com/apalache-mc/apalache/releases/download/v0.62.4/apalache.tgz
-          echo '8ac8488422c30d552735bae11b92a2d014d8e02e8608702acc08f9a2d8a9abb2  apalache.tgz' | sha256sum -c -
-          mkdir -p "$HOME/.quint/apalache-dist-0.62.4" && tar -xzf apalache.tgz -C "$HOME/.quint/apalache-dist-0.62.4"
+          if [ ! -d "$HOME/.quint/apalache-dist-0.62.4/apalache" ]; then
+            cd "$RUNNER_TEMP"
+            curl -fsSLo apalache.tgz https://github.com/apalache-mc/apalache/releases/download/v0.62.4/apalache.tgz
+            echo '8ac8488422c30d552735bae11b92a2d014d8e02e8608702acc08f9a2d8a9abb2  apalache.tgz' | sha256sum -c -
+            mkdir -p "$HOME/.quint/apalache-dist-0.62.4" && tar -xzf apalache.tgz -C "$HOME/.quint/apalache-dist-0.62.4"
+          fi
       # Each check through quint-verify-gate: VERIFIED only on quint's "[ok] No violation found", never on exit 0 alone.
       # Both specs' inv at every depth, by induction (seconds each; depth 8 for the ledger took 349 s, depth 12 for the
       # release machine about 270 s): the initial state satisfies indInv, and from any state indInv admits inv holds and
@@ -606,6 +452,7 @@ jobs:
     env:
       TZ: UTC
       PG_BIN: /usr/lib/postgresql/16/bin
+      SISO_PG_TMP: /dev/shm
     steps:
       - *trusted-compile-cache
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -616,6 +463,8 @@ jobs:
           node-version: 24.22.3
           # GitHub's npm cache (158 MB a job) only on hosted runners: the self-hosted host seeds each runner's npm cache.
           cache: ${{ !vars.SISO_CI_RUNS_ON && 'npm' || '' }}
+      - *nm-cache
+      - *tools-cache
       # A real deploy rehearsal: a real Caddy in front of a real kamal-proxy switching two real app versions, a real PG16
       # and a real restic repo.
       - run: |
@@ -624,27 +473,315 @@ jobs:
           fi
       - run: |
           set -eu
-          mkdir -p "$RUNNER_TEMP/bin"
-          cd "$RUNNER_TEMP"
-          case "$(uname -m)" in
-            aarch64|arm64) arch=arm64 ;;
-            x86_64|amd64) arch=amd64 ;;
-            *) echo "Unsupported runner architecture" >&2; exit 1 ;;
-          esac
-          if [ "$arch" = arm64 ]; then
-              curl -fsSLo caddy.tgz https://github.com/caddyserver/caddy/releases/download/v2.11.8/caddy_2.11.8_linux_arm64.tar.gz
-              echo '6781a68e090fecda8c563b5a3b00115e18d7134084099ae804a017622471bed1  caddy.tgz' | sha256sum -c -
-          else
-              curl -fsSLo caddy.tgz https://github.com/caddyserver/caddy/releases/download/v2.11.8/caddy_2.11.8_linux_amd64.tar.gz
-              echo 'f032f8805e4df2ce5e1a8a624495c91e9ff763d8ff3ceddadd4784a07c472f40  caddy.tgz' | sha256sum -c -
+          CACHE="$HOME/.cache/siso-ci-tools"
+          mkdir -p "$CACHE/bin"
+          if [ ! -x "$CACHE/bin/caddy" ] || [ ! -x "$CACHE/bin/kamal-proxy" ]; then
+            cd "$RUNNER_TEMP"
+            case "$(uname -m)" in
+              aarch64|arm64) arch=arm64 ;;
+              x86_64|amd64) arch=amd64 ;;
+              *) echo "Unsupported runner architecture" >&2; exit 1 ;;
+            esac
+            if [ "$arch" = arm64 ]; then
+                curl -fsSLo caddy.tgz https://github.com/caddyserver/caddy/releases/download/v2.11.8/caddy_2.11.8_linux_arm64.tar.gz
+                echo '6781a68e090fecda8c563b5a3b00115e18d7134084099ae804a017622471bed1  caddy.tgz' | sha256sum -c -
+            else
+                curl -fsSLo caddy.tgz https://github.com/caddyserver/caddy/releases/download/v2.11.8/caddy_2.11.8_linux_amd64.tar.gz
+                echo 'f032f8805e4df2ce5e1a8a624495c91e9ff763d8ff3ceddadd4784a07c472f40  caddy.tgz' | sha256sum -c -
+            fi
+            tar -xzf caddy.tgz -C "$CACHE/bin" caddy
+            # kamal-proxy ships no release binary: built from its tagged module, which the Go checksum database pins.
+            GOTOOLCHAIN=auto GOFLAGS=-mod=readonly GOBIN="$CACHE/bin" go install github.com/basecamp/kamal-proxy/cmd/kamal-proxy@v0.10.4
           fi
-          tar -xzf caddy.tgz -C bin caddy
-          # kamal-proxy ships no release binary: built from its tagged module, which the Go checksum database pins.
-          GOTOOLCHAIN=auto GOFLAGS=-mod=readonly GOBIN="$RUNNER_TEMP/bin" go install github.com/basecamp/kamal-proxy/cmd/kamal-proxy@v0.10.4
-          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          echo "$CACHE/bin" >> "$GITHUB_PATH"
           if [ -n "${JAVA_HOME_21_X64:-}" ]; then echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"; fi
-      - run: npm ci --ignore-scripts
+      - if: steps.nm_cache.outputs.cache-hit != 'true'
+        run: npm ci --ignore-scripts
       - run: node packages/teeth/strict-test-assert.ts -- packages/deploy/rehearsal.test.ts
       # The weekly deep DST pass: 100,000 seeded release-ledger runs from a fresh seed, printed so a failure reruns exactly.
       - if: github.event_name == 'schedule'
         run: node packages/dst/release-ledger-dst.ts --samples 100000
+  # Parallel release certification DAG (workflow_dispatch with certify=true):
+  # certify-prepare re-proves stale features once on Linux and exports the exact git tree SHA + proofs.diff;
+  # certify-pass-k (3-way matrix), certify-verify (--cert --runs 3), certify-mutants (cached ach-mutate) and
+  # certify-audit fan out in parallel against that exact tree; certify-assemble merges pass^3, runs siso-next-work
+  # and uploads certify-<sha>.
+  certify-prepare:
+    if: github.event_name == 'workflow_dispatch' && inputs.certify
+    runs-on: ${{ vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
+    timeout-minutes: 15
+    outputs:
+      tree: ${{ steps.prove.outputs.tree }}
+    env:
+      TZ: UTC
+      PG_BIN: /usr/lib/postgresql/16/bin
+      SISO_PG_TMP: /dev/shm
+    steps:
+      - *trusted-compile-cache
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.22.3
+          cache: ${{ !vars.SISO_CI_RUNS_ON && 'npm' || '' }}
+      - *nm-cache
+      - *tools-cache
+      - *baseline-tools
+      - *integration-tools
+      - *install-nm
+      - id: prove
+        name: Re-prove stale features and capture certified tree
+        run: |
+          set -eu
+          mkdir -p .siso/certify .siso/receipts
+          node packages/truth/bin/siso-prove.ts --repo . --stale --jobs 8
+          git add -A docs/receipts
+          git diff --cached --binary > .siso/certify/proofs.diff
+          git diff --exit-code
+          git -c user.name=siso-ecosystem -c user.email=ecosystem@localhost.invalid commit -q --allow-empty -m 'certify: re-proved stale features'
+          echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: certify-proofs-diff-${{ github.run_id }}
+          path: .siso/certify/proofs.diff
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+  certify-pass-k:
+    needs: [certify-prepare]
+    if: github.event_name == 'workflow_dispatch' && inputs.certify
+    runs-on: ${{ vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [1, 2, 3]
+    env:
+      TZ: UTC
+      PG_BIN: /usr/lib/postgresql/16/bin
+      SISO_PG_TMP: /dev/shm
+      SISO_TIME_SCALE: '4'
+      CERTIFY_TREE: ${{ needs.certify-prepare.outputs.tree }}
+      RUN_IDX: ${{ matrix.run }}
+    steps:
+      - *trusted-compile-cache
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.22.3
+          cache: ${{ !vars.SISO_CI_RUNS_ON && 'npm' || '' }}
+      - *nm-cache
+      - *tools-cache
+      - *baseline-tools
+      - *integration-tools
+      - *install-nm
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: certify-proofs-diff-${{ github.run_id }}
+          path: .siso/certify
+      - &apply-certify-tree
+        name: Apply certified receipts and assert tree SHA
+        run: |
+          set -eu
+          test -n "$CERTIFY_TREE"
+          if [ -s .siso/certify/proofs.diff ]; then
+            git apply --index .siso/certify/proofs.diff
+          fi
+          git -c user.name=siso-ecosystem -c user.email=ecosystem@localhost.invalid commit -q --allow-empty -m 'certify: apply re-proved receipts'
+          test "$(git rev-parse 'HEAD^{tree}')" = "$CERTIFY_TREE"
+      - name: Run pass-k shard
+        run: node packages/truth/bin/siso-pass-k.ts --k 1 --tree "$CERTIFY_TREE" --out ".siso/receipts/pass-k-$RUN_IDX.json"
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: certify-receipt-pass-k-${{ matrix.run }}-${{ github.run_id }}
+          path: .siso/receipts/pass-k-${{ matrix.run }}.json
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 1
+  certify-verify:
+    needs: [certify-prepare]
+    if: github.event_name == 'workflow_dispatch' && inputs.certify
+    runs-on: ${{ vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
+    timeout-minutes: 15
+    env:
+      TZ: UTC
+      PG_BIN: /usr/lib/postgresql/16/bin
+      SISO_PG_TMP: /dev/shm
+      CERTIFY_TREE: ${{ needs.certify-prepare.outputs.tree }}
+    steps:
+      - *trusted-compile-cache
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.22.3
+          cache: ${{ !vars.SISO_CI_RUNS_ON && 'npm' || '' }}
+      - *nm-cache
+      - *tools-cache
+      - *baseline-tools
+      - *integration-tools
+      - *install-nm
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: certify-proofs-diff-${{ github.run_id }}
+          path: .siso/certify
+      - *apply-certify-tree
+      - name: Run verify 3/3 (cert clock)
+        run: node bin/siso-check.ts --cert --no-cache --runs 3 --tree "$CERTIFY_TREE" --out .siso/receipts/check.json
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: certify-receipt-verify-${{ github.run_id }}
+          path: .siso/receipts/check.json
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 1
+  certify-mutants:
+    needs: [certify-prepare]
+    if: github.event_name == 'workflow_dispatch' && inputs.certify
+    runs-on: ${{ vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
+    timeout-minutes: 15
+    env:
+      TZ: UTC
+      PG_BIN: /usr/lib/postgresql/16/bin
+      SISO_PG_TMP: /dev/shm
+      CERTIFY_TREE: ${{ needs.certify-prepare.outputs.tree }}
+    steps:
+      - *trusted-compile-cache
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.22.3
+          cache: ${{ !vars.SISO_CI_RUNS_ON && 'npm' || '' }}
+      - *nm-cache
+      - *tools-cache
+      - id: ach_cache
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: .out/ach-cache
+          key: ach-cache-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
+          restore-keys: ach-cache-v1-${{ runner.os }}-${{ runner.arch }}-
+      - *baseline-tools
+      - *integration-tools
+      - *install-nm
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: certify-proofs-diff-${{ github.run_id }}
+          path: .siso/certify
+      - *apply-certify-tree
+      - name: Run ACH mutant ledger
+        run: >-
+          node packages/truth/bin/siso-ach-mutate.ts --repo . --invariants INVARIANTS.json --mutants mutants.json
+          --cache-dir .out/ach-cache --tree "$CERTIFY_TREE" --out .siso/receipts/mutants-ledger.json
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: certify-receipt-mutants-${{ github.run_id }}
+          path: .siso/receipts/mutants-ledger.json
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 1
+  certify-audit:
+    needs: [certify-prepare]
+    if: github.event_name == 'workflow_dispatch' && inputs.certify
+    runs-on: ${{ vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
+    timeout-minutes: 15
+    env:
+      TZ: UTC
+      CERTIFY_TREE: ${{ needs.certify-prepare.outputs.tree }}
+    steps:
+      - *trusted-compile-cache
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.22.3
+          cache: ${{ !vars.SISO_CI_RUNS_ON && 'npm' || '' }}
+      - *nm-cache
+      - *install-nm
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: certify-proofs-diff-${{ github.run_id }}
+          path: .siso/certify
+      - *apply-certify-tree
+      - name: Run gates audit, 2000 DST seeds, and orphan test check
+        run: |
+          set -eu
+          mkdir -p .siso/receipts
+          git diff --exit-code HEAD
+          node packages/gates/bin/siso-gates.ts --repo . --tree "$CERTIFY_TREE" --out .siso/receipts/audit.json
+          node packages/dst/bin/siso-dst-explore.ts --runs 2000 --tree "$CERTIFY_TREE" --out .siso/receipts/seeds.json
+          node packages/truth/bin/siso-every-test-runs.ts --repo . --tree "$CERTIFY_TREE" --out .siso/receipts/every-test-runs.json
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: certify-receipt-audit-${{ github.run_id }}
+          path: .siso/receipts/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 1
+  certify-assemble:
+    needs: [certify-prepare, certify-pass-k, certify-verify, certify-mutants, certify-audit]
+    if: always() && github.event_name == 'workflow_dispatch' && inputs.certify
+    runs-on: ${{ vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
+    timeout-minutes: 10
+    env:
+      TZ: UTC
+      CERTIFY_TREE: ${{ needs.certify-prepare.outputs.tree }}
+    steps:
+      - *trusted-compile-cache
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.22.3
+          cache: ${{ !vars.SISO_CI_RUNS_ON && 'npm' || '' }}
+      - *nm-cache
+      - *install-nm
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: certify-proofs-diff-${{ github.run_id }}
+          path: .siso/certify
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: certify-receipt-*-${{ github.run_id }}
+          merge-multiple: true
+          path: .siso/receipts
+      - *apply-certify-tree
+      - name: Merge pass^3 shard receipts
+        run: |
+          set -eu
+          node packages/truth/bin/siso-pass-k.ts --merge .siso/receipts/pass-k-1.json,.siso/receipts/pass-k-2.json,.siso/receipts/pass-k-3.json --k 3 --tree "$CERTIFY_TREE" --out .siso/receipts/pass-k.json
+          rm -f .siso/receipts/pass-k-1.json .siso/receipts/pass-k-2.json .siso/receipts/pass-k-3.json
+      - name: Run router on certified tree
+        if: ${{ !cancelled() }}
+        run: |
+          set -eu
+          git diff --exit-code HEAD
+          node packages/flywheel/bin/siso-next-work.ts --repo . --tree "$CERTIFY_TREE" --json > .siso/certify/next-work.json
+      - name: Upload certify evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: certify-${{ github.sha }}
+          path: |
+            .siso/receipts/
+            .siso/certify/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7

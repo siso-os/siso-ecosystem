@@ -207,3 +207,37 @@ test('pg-pool daemon on real PG16', async (t) => {
     await Promise.all([client.release(y.leaseId), client.release(z.leaseId)])
   })
 })
+
+test('shutdown mid-refill: no ring clone outlives stop, the postmaster and PGDATA are gone within the fast-stop bound', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'pgpool-halt-'))
+  const stateDir = join(root, 's'), mig = join(root, 'mig')
+  writeMigrations(mig)
+  const client = await PgPoolClient.open({ stateDir, idleMs: 120_000, ringSize: 4 })
+  const info: unknown = JSON.parse(readFileSync(join(stateDir, 'daemon.json'), 'utf8'))
+  const pids = typeof info === 'object' && info !== null ? Object.values(info).filter((p): p is number => typeof p === 'number') : []
+  t.after(() => { // the test shuts the daemon down itself; only a failed run leaves anything to kill
+    for (const pid of pids) if (alive(pid)) process.kill(pid, 'SIGKILL')
+    rmSync(root, { recursive: true, force: true })
+  })
+  const pgPid = typeof info === 'object' && info !== null ? Number(Reflect.get(info, 'pgPid')) : 0
+  assert.ok(pgPid > 0 && alive(pgPid))
+  const lease = await client.lease({ template: 'halt', migrationsDir: mig, tier: 'clone' })
+  // Queue additional clone leases behind the drained ring so stop() must retire templates and fail pending waiters.
+  const next = (): Promise<LeaseInfo> => client.lease({ template: 'halt', migrationsDir: mig, tier: 'clone' })
+  const queued = Promise.allSettled([next(), next(), next(), next()])
+  const t0 = performance.now()
+  await client.shutdown() // the 4-deep ring is still filling behind the lease; this returns once the socket refuses
+  const settled = await queued
+  assert.ok(settled.some((r) => r.status === 'rejected' && /pg-pool: stopping/i.test(String(r.reason))),
+    `pending waiters must fail with pg-pool: stopping, got ${JSON.stringify(settled.map((s) => (s.status === 'rejected' ? String(s.reason) : 'ok')))}`)
+  const gone = (): boolean => !alive(pgPid) && !existsSync(join(stateDir, 'pg')) && existsSync(join(stateDir, 'daemon.json')) === false
+  for (const until = Date.now() + 12_000; !gone() && Date.now() < until;) await sleep(10)
+  const ms = performance.now() - t0
+  assert.equal(alive(pgPid), false, `postmaster still up ${ms.toFixed(0)} ms after shutdown`)
+  assert.equal(existsSync(join(stateDir, 'pg')), false, 'PGDATA removed')
+  t.diagnostic(`shutdown mid-refill: postmaster + PGDATA gone in ${ms.toFixed(0)} ms`)
+  const log = readFileSync(join(stateDir, 'daemon.log'), 'utf8')
+  assert.match(log, /stopping: shutdown request/)
+  assert.doesNotMatch(log, /stop primary:/, 'fast or immediate stop succeeded')
+  assert.ok(lease.database.length > 0)
+})

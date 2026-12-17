@@ -6,17 +6,17 @@
     {
       "exit": 0,
       "harnessOk": true,
-      "tests": 6
+      "tests": 7
     },
     {
       "exit": 0,
       "harnessOk": true,
-      "tests": 6
+      "tests": 7
     }
   ],
   "inputs": {
     "files": 5,
-    "sha256": "414173bf2603b682f82462c9ace563c765c76df3d384d8c1233ba8b7264ecddd"
+    "sha256": "f3ab45119f9ad1545704bb428ee100ef7850e6374b8e5360698bf31a7aa4b619"
   },
   "planted": {
     "mutants": [
@@ -28,5 +28,5 @@
       "M-V130-PGPOOL-SHA"
     ]
   },
-  "ms": 16782
+  "ms": 16050
 }

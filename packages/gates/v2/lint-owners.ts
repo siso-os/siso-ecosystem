@@ -1,10 +1,13 @@
 // Use installed ast-grep & oxlint rule engines for syntax findings under stable gate IDs.
+// Both rule engines are file-local, so each file's findings are cached under a content address (tool install stamps, the
+// oxlint config, sgconfig + every rule file, this module, the file's path and bytes). Any 1-byte change is a miss.
 import { spawn } from 'node:child_process';
-import { existsSync, readdirSync } from 'node:fs';
-import { join, normalize, resolve } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { field, isRecord, parseJson } from '../../contract/contract.api.ts';
-import type { Finding } from './types.ts';
+import { field, isRecord, parseJson, sha256 } from '../../contract/contract.api.ts';
+import { asFinding, type Finding } from './types.ts';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const ast: Record<string, string> = {
@@ -51,10 +54,115 @@ function runAsync(repo: string, bin: string, args: readonly string[]): Promise<u
     });
   });
 }
-export async function lintOwnersSplit(
-  repo: string, files: readonly string[], includeKitRules = false, trackedIgnored: ReadonlySet<string> = new Set(),
-): Promise<{ readonly v2: Finding[]; readonly kit: Finding[] }> {
+const OX_ARGS = ['-c', OX_CFG, '-A', 'all', '--no-ignore', '-D', 'typescript/ban-ts-comment', '-D', 'default-case',
+  '-D', 'typescript/no-explicit-any', '-D', 'typescript/no-non-null-assertion', '-D', 'no-promise-executor-return',
+  '-D', 'promise/catch-or-return', '--format', 'json', '--'];
+const SCHEMA = 'siso.lint-owners/1', SELF = fileURLToPath(import.meta.url), STRUCT_DIR = join(root, 'packages/gates/v2/structural');
+type Split = { readonly v2: Finding[]; readonly kit: Finding[] };
+export interface LintCacheOptions {
+  /** Skip the cache (default: SISO_GATES_NO_CACHE=1 or SISO_DOCTOR_NO_CACHE=1). */ readonly noCache?: boolean;
+  /** Entry directory (default: SISO_LINT_OWNERS_CACHE_DIR, else <kit>/.out/siso-v2-cache); a shared dir lets CI reuse a scan. */
+  readonly dir?: string;
+}
+// Installed tools are identified by every file's stat stamp (a reinstall or patch changes inode, size or ctime).
+function stampTree(p: string, out: string[]): void {
+  const st = statSync(p);
+  if (st.isDirectory()) { for (const name of readdirSync(p).toSorted()) stampTree(join(p, name), out); return; }
+  const { dev, ino, size, mtimeMs, ctimeMs } = st;
+  out.push(`${p}:${dev}:${ino}:${size}:${mtimeMs}:${ctimeMs}`);
+}
+function hashTree(p: string, out: string[]): void {
+  if (!existsSync(p)) { out.push(`${p}:absent`); return; }
+  if (statSync(p).isDirectory()) { for (const name of readdirSync(p).toSorted()) hashTree(join(p, name), out); return; }
+  out.push(`${p}:${sha256(readFileSync(p))}`);
+}
+function tryNull<T>(fn: () => T): T | null { try { return fn(); } catch { return null; } }
+/** The key every entry shares, or null when the native tools cannot be identified (then nothing is cached). */
+export function lintOwnersToolKey(repo: string, includeKitRules: boolean): string | null {
+  if (process.env['NAPI_RS_NATIVE_LIBRARY_PATH']) return null;
+  return tryNull(() => {
+    const sgScope = dirname(dirname(realpathSync(resolveBin(repo, 'ast-grep')))), oxPkg = dirname(dirname(realpathSync(resolveBin(repo, 'oxlint'))));
+    if (basename(sgScope) !== '@ast-grep' || basename(oxPkg) !== 'oxlint') return null;
+    const tools: string[] = [], rules: string[] = [];
+    for (const p of [sgScope, oxPkg, join(dirname(oxPkg), '@oxlint')]) stampTree(p, tools);
+    for (const p of [SG_CFG, OX_CFG, KIT_RULE_DIR, STRUCT_DIR, SELF]) hashTree(p, rules);
+    const parts = [SCHEMA, process.version, process.platform, process.arch, realpathSync(repo), includeKitRules, AST_FILTER, OX_ARGS, tools, rules];
+    return sha256(JSON.stringify(parts));
+  });
+}
+const strip = (file: string): string => normalize(file).replace(/^\.\//, '');
+function entryOf(dir: string, key: string, repo: string, file: string, ignored: boolean): { path: string; id: string } | null {
+  return tryNull(() => {
+    const id = sha256(JSON.stringify([key, strip(file), ignored, sha256(readFileSync(join(repo, file)))]));
+    return { path: join(dir, `lint-owners-${id}.json`), id };
+  });
+}
+function exact(list: unknown): Finding[] | null {
+  if (!Array.isArray(list)) return null;
+  const out: Finding[] = [];
+  for (const item of list) {
+    const f = asFinding(item);
+    if (!f || JSON.stringify(f) !== JSON.stringify(item)) return null;
+    out.push(f);
+  }
+  return out;
+}
+/** A cached entry, or null on any absence, parse error, schema or id mismatch, or malformed finding (a miss rescans). */
+export function readLintEntry(path: string, id: string): Split | null {
+  return tryNull(() => {
+    const raw = parseJson(readFileSync(path, 'utf8'));
+    if (!isRecord(raw) || raw['schema'] !== SCHEMA || raw['id'] !== id) return null;
+    const v2 = exact(raw['v2']), kit = exact(raw['kit']);
+    return v2 && kit ? { v2, kit } : null;
+  });
+}
+function writeLintEntry(path: string, id: string, split: Split): void {
+  const tmp = `${path}.${process.pid}.${randomUUID()}.tmp`;
+  const ok = tryNull(() => {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(tmp, JSON.stringify({ schema: SCHEMA, id, v2: split.v2, kit: split.kit }), { flag: 'wx' });
+    renameSync(tmp, path);
+    return true;
+  });
+  if (!ok) rmSync(tmp, { force: true });
+}
+// Attribute each finding to the scanned file it names; a finding naming no scanned file means nothing is stored.
+function perFile(files: readonly string[], split: Split): Map<string, { v2: Finding[]; kit: Finding[] }> | null {
+  const out = new Map<string, { v2: Finding[]; kit: Finding[] }>(files.map((f) => [strip(f), { v2: [], kit: [] }]));
+  for (const [kind, list] of [['v2', split.v2], ['kit', split.kit]] as const) {
+    for (const f of list) {
+      const bucket = out.get(strip(f.file));
+      if (!bucket) return null;
+      bucket[kind].push(f);
+    }
+  }
+  return out;
+}
+export async function lintOwnersSplit(repo: string, files: readonly string[], includeKitRules = false,
+  trackedIgnored: ReadonlySet<string> = new Set(), cache: LintCacheOptions = {}): Promise<Split> {
   if (files.length === 0) return { v2: [], kit: [] };
+  const env = process.env, off = cache.noCache ?? (env['SISO_GATES_NO_CACHE'] === '1' || env['SISO_DOCTOR_NO_CACHE'] === '1');
+  const key = off ? null : lintOwnersToolKey(repo, includeKitRules);
+  if (key === null) return scanOwners(repo, files, includeKitRules, trackedIgnored);
+  const dir = cache.dir ?? (env['SISO_LINT_OWNERS_CACHE_DIR'] || join(root, '.out/siso-v2-cache'));
+  const hits: Split[] = [], miss: string[] = [], entries = new Map<string, { path: string; id: string }>();
+  for (const f of files) {
+    const entry = entryOf(dir, key, repo, f, trackedIgnored.has(strip(f))), hit = entry ? readLintEntry(entry.path, entry.id) : null;
+    if (hit) { hits.push(hit); continue; }
+    miss.push(f);
+    if (entry) entries.set(f, entry);
+  }
+  const fresh = miss.length ? await scanOwners(repo, miss, includeKitRules, trackedIgnored) : { v2: [], kit: [] };
+  const split = miss.length ? perFile(miss, fresh) : null;
+  for (const f of split ? miss : []) {
+    const before = entries.get(f), found = split?.get(strip(f));
+    // Re-address after the scan: a file edited mid-scan must not store its new findings under its old bytes.
+    const after = before ? entryOf(dir, key, repo, f, trackedIgnored.has(strip(f))) : null;
+    if (before && found && after?.id === before.id) writeLintEntry(before.path, before.id, found);
+  }
+  return { v2: [...hits.flatMap((h) => h.v2), ...fresh.v2], kit: [...hits.flatMap((h) => h.kit), ...fresh.kit] };
+}
+async function scanOwners(repo: string, files: readonly string[], includeKitRules: boolean, trackedIgnored: ReadonlySet<string>): Promise<Split> {
   const v2: Finding[] = [], kit: Finding[] = [], kitIds = includeKitRules ? kitRuleIds() : null;
   const add = (rule: string | undefined, file: unknown, line: unknown, message: unknown, fix: unknown, see: string): void => {
     if (!rule || typeof file !== 'string' || typeof line !== 'number' || typeof message !== 'string') return;
@@ -75,9 +183,7 @@ export async function lintOwnersSplit(
     if (!paths) return;
     const [matches, result] = await Promise.all([
       runAsync(repo, 'ast-grep', [...sgBase, ...paths]),
-      runAsync(repo, 'oxlint', ['-c', OX_CFG, '-A', 'all', '--no-ignore', '-D', 'typescript/ban-ts-comment', '-D', 'default-case',
-        '-D', 'typescript/no-explicit-any', '-D', 'typescript/no-non-null-assertion', '-D', 'no-promise-executor-return',
-        '-D', 'promise/catch-or-return', '--format', 'json', '--', ...paths]),
+      runAsync(repo, 'oxlint', [...OX_ARGS, ...paths]),
     ]);
     if (!Array.isArray(matches)) throw new Error('ast-grep returned invalid diagnostics');
     for (const m of matches) {

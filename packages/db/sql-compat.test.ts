@@ -72,6 +72,10 @@ test('sql-compat: previous-release queries x new schema, as the app role', async
     st.diagnostic(`T5a cold CLI (daemon spawn + build + gate): ${r.ms.toFixed(0)} ms :: ${r.out.trim()}`)
     assert.equal(r.code, 0, r.out + r.err)
     assert.match(r.out, /sql-compat PASS: 4\/4 queries of release v1\.4\.0/)
+    // The one-shot gate spawns its daemon with no lookahead ring: it clones only the database it leases.
+    const log = readFileSync(join(stateDir, 'daemon.log'), 'utf8')
+    assert.match(log, /ready pid=\d+ pg=\d+ strategy=\w+ ring=0\b/, log)
+    assert.equal(log.match(/clone \S+ failed/g), null, log)
   })
 
   await t.test('T5 killing: planted DROP COLUMN + REVOKE INSERT -> exit 1 naming each query and SQLSTATE', async (st) => {

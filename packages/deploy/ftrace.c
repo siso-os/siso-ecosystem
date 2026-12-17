@@ -53,6 +53,7 @@ static const struct sc traced[] = {
 
 static FILE *out;
 static unsigned char seen[1 << 19]; // one bit per pid, up to pid_max 4194304
+static unsigned char live[1 << 19]; // tracees seen and not yet reaped: what is left to kill once the root exits
 
 static void install_filter(void) {
   struct sock_filter f[2 * NTRACED + 3];
@@ -154,9 +155,10 @@ int main(int argc, char **argv) {
     perror("ftrace: exec");
     _exit(127);
   }
-  int st, code = 1;
+  int st, code = 1, root_exited = 0;
   waitpid(child, &st, 0);
   seen[child >> 3] |= (unsigned char)(1 << (child & 7));
+  live[child >> 3] |= (unsigned char)(1 << (child & 7));
   ptrace(PTRACE_SETOPTIONS, child, 0,
          PTRACE_O_TRACESECCOMP | PTRACE_O_TRACEFORK | PTRACE_O_TRACEVFORK | PTRACE_O_TRACECLONE |
              PTRACE_O_TRACEEXEC | PTRACE_O_EXITKILL);
@@ -165,18 +167,42 @@ int main(int argc, char **argv) {
     pid_t p = waitpid(-1, &st, __WALL);
     if (p < 0) { if (errno == EINTR) continue; break; }
     if (WIFEXITED(st) || WIFSIGNALED(st)) {
-      if (p == child) code = WIFEXITED(st) ? WEXITSTATUS(st) : 128 + WTERMSIG(st);
+      live[p >> 3] &= (unsigned char)~(1 << (p & 7));
+      if (p == child) {
+        code = WIFEXITED(st) ? WEXITSTATUS(st) : 128 + WTERMSIG(st);
+        root_exited = 1;
+        break;
+      }
       continue;
     }
     if (!WIFSTOPPED(st)) continue;
     int sig = WSTOPSIG(st), event = st >> 16, inject = 0;
     int first = !(seen[p >> 3] & (1 << (p & 7)));
     seen[p >> 3] |= (unsigned char)(1 << (p & 7));
+    live[p >> 3] |= (unsigned char)(1 << (p & 7));
     if (sig == SIGTRAP && event == PTRACE_EVENT_SECCOMP) on_syscall(p);
-    else if (sig == SIGTRAP && event) { /* fork, clone or exec notice: nothing to pass on */ }
+    else if (sig == SIGTRAP && event) {
+      // fork, clone or exec notice: nothing to pass on. A new tracee is live before its own attach stop reaches us.
+      unsigned long np = 0;
+      if ((event == PTRACE_EVENT_FORK || event == PTRACE_EVENT_VFORK || event == PTRACE_EVENT_CLONE)
+          && ptrace(PTRACE_GETEVENTMSG, p, 0, &np) == 0 && np > 0 && np < (unsigned long)sizeof live * 8)
+        live[np >> 3] |= (unsigned char)(1 << (np & 7));
+    }
     else if (sig == SIGSTOP && first) { /* a new child's attach stop */ }
     else inject = sig;
     ptrace(PTRACE_CONT, p, 0, inject);
+  }
+  // The root is gone: whatever it left behind (a detached pg-pool-daemon, a postgres postmaster) is still our tracee and
+  // would hold this loop until its own idle timeout (660 s). Kill every live tracee and stop. A pid stays in `live` until
+  // we reap its exit, and an unreaped tracee's pid cannot be reused, so the kill never reaches a stranger. EXITKILL backs
+  // this up for one that forks between the scan and our exit.
+  if (root_exited) {
+    for (size_t i = 0; i < sizeof live; i++) {
+      if (!live[i]) continue;
+      for (int b = 0; b < 8; b++) {
+        if (live[i] & (1 << b)) kill((pid_t)(i * 8 + (size_t)b), SIGKILL);
+      }
+    }
   }
   fclose(out);
   return code;

@@ -9,7 +9,7 @@ import { bisectBatch, createSurgicalRevert, withDetachedWorktree } from './bisec
 import { CI_VERBS, ciMain } from './cli.ts';
 import { checkDevice, defaultDoctorSpec, doctorMain, gitHeadOf, gitVersionCached, onPathIn, probeDevice } from './doctor.ts';
 import { runParallelGates, tokenizeCommand } from './fast-gate.ts';
-import { evaluateLandReadiness, LOCAL_PROOF_SCHEMA, parseLocalProof } from './land.ts';
+import { evaluateLandReadiness, landMain, LOCAL_PROOF_SCHEMA, parseLocalProof } from './land.ts';
 import { materializeMergeTree, mergeTree } from './merge-tree.ts';
 import { detectMigrationCollisions } from './migration-guard.ts';
 import { closeOnce, decidePool, warmDir, warmTypecheckEnv } from './warm.ts';
@@ -461,4 +461,54 @@ test('evaluateLandReadiness closes both merge-guard holes: never overrides red r
     assert.equal(code, 0, `${verb} --help failed: ${err}`);
     assert.match(out, /usage:/);
   }
+});
+
+test('landMain --local-proof fetches refs/pull/<N>/head into origin/pr/<N> and verifies speculative mergeTree', (t) => {
+  const bare = mkdtempSync(join(tmpdir(), 'siso-ci-land-bare-'));
+  const work = makeTempRepo(t, 'siso-ci-land-work-');
+  const binDir = mkdtempSync(join(tmpdir(), 'siso-ci-land-bin-'));
+  t.after(() => { rmSync(bare, { recursive: true, force: true }); rmSync(binDir, { recursive: true, force: true }); });
+  git(bare, 'init', '-q', '--bare');
+  git(work, 'remote', 'add', 'origin', bare);
+  git(work, 'push', '-q', 'origin', 'main');
+  const baseSha = git(work, 'rev-parse', 'HEAD');
+  git(work, 'checkout', '-q', '-b', 'pr-feat');
+  writeFileSync(join(work, 'pr.txt'), 'from-pr\n');
+  git(work, 'add', 'pr.txt');
+  git(work, 'commit', '-q', '-m', 'pr-commit');
+  const headSha = git(work, 'rev-parse', 'HEAD');
+  const mt = mergeTree({ repo: work, baseSha, headSha, baseRef: 'refs/heads/main', headRef: 'refs/heads/pr-feat' });
+  assert.equal(mt.clean, true);
+  git(work, 'push', '-q', 'origin', 'HEAD:refs/pull/7/head');
+  git(work, 'checkout', '-q', 'main');
+  git(work, 'branch', '-D', 'pr-feat');
+  const proofPath = join(binDir, 'proof.json');
+  writeFileSync(proofPath, JSON.stringify({
+    schema: LOCAL_PROOF_SCHEMA, ok: true, baseSha, headSha, mergeTree: mt.tree, doctorOk: true, envHash: '4'.repeat(64),
+    checks: [{ name: 'halo-ci-v3', ok: true }],
+  }));
+  const prJson = JSON.stringify({ state: 'OPEN', headRefOid: headSha, baseRefName: 'main', baseRefOid: baseSha });
+  const ghPath = join(binDir, 'gh');
+  writeFileSync(ghPath, [
+    '#!/bin/sh',
+    'case "$1 $2" in',
+    `  "pr view") printf '%s' '${prJson}' ;;`,
+    '  "api repos/org/repo/commits/' + headSha + '/check-runs"*) printf \'{"check_runs":[]}\' ;;',
+    '  "api repos/org/repo/commits/' + headSha + '/status"*) printf \'{"statuses":[]}\' ;;',
+    '  *) exit 1 ;;',
+    'esac',
+  ].join('\n'));
+  chmodSync(ghPath, 0o755);
+  const prevPath = process.env['PATH'] ?? '';
+  process.env['PATH'] = `${binDir}${delimiter}${prevPath}`;
+  t.after(() => { process.env['PATH'] = prevPath; });
+
+  let out = '', err = '';
+  const code = landMain(
+    ['--pr', '7', '--repo', 'org/repo', '--require', 'halo-ci-v3', '--local-proof', proofPath, '--dry-run', '--cwd', work],
+    work, (s) => { out += s; }, (s) => { err += s; },
+  );
+  assert.equal(code, 0, err);
+  assert.equal(JSON.parse(out).mode, 'local-proof');
+  assert.equal(git(work, 'rev-parse', 'refs/remotes/origin/pr/7'), headSha);
 });
