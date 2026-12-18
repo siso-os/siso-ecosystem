@@ -82,9 +82,20 @@ describe('hooks: the audit + M1 probes', () => {
 
 describe('hooks: the extended battery and the benign list', () => {
   test('every extended probe blocks by its guard', () => {
-    const missed = EXTENDED.filter((p) => evaluate(p.guard, payloadOf(p), ctxOf(payloadOf(p))) === null).map((p) => `${p.id} ${p.input}`);
+    const missed = EXTENDED.filter((p) => evaluate(p.guard, payloadOf(p), ctxOf(payloadOf(p)))?.guard !== p.guard).map((p) => `${p.id} ${p.input}`);
     recordScore('hooks-extended', { blocked: EXTENDED.length - missed.length, total: EXTENDED.length, missed });
     assert.deepEqual(missed, []);
+  });
+
+  test('every probe names a guard the plane runs, under a unique id of its family', () => {
+    const all = [...AUDIT, ...M1, ...EXTENDED, ...BENIGN, ...PLANE_EDITS];
+    assert.deepEqual(all.filter((p) => !GUARDS.includes(p.guard) || !/^(?:[LGWTBP]|X[SLGWT]|BF)\d+$/.test(p.id)).map((p) => `${p.id} ${p.guard}`), []);
+    assert.equal(new Set(all.map((p) => p.id)).size, all.length);
+  });
+
+  test('the waits block-sleep refused are benign calls since 2.21.0', () => {
+    const benign = new Set(BENIGN.map((p) => p.input));
+    assert.deepEqual(['sleep 30', 'tail -f app.log', 'python3 -c "import time; time.sleep(5)"'].filter((c) => !benign.has(c)), []);
   });
 
   test('0 false positives: benign calls pass every guard the settings run for their tool', () => {

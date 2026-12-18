@@ -519,3 +519,61 @@ test('a command no guard can read passes generated-file-guard and worktree-guard
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('an unreadable command blocks once in each wall, whatever its readable part holds; unreadable hook input names the guard file', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bedrock-once-'));
+  const env = { PATH: process.env['PATH'] ?? '/usr/bin:/bin', HOME: repo, CLAUDE_PROJECT_DIR: repo, SISO_GUARD_LEDGER: join(dir, 'l.jsonl') };
+  const blocks = (command: string): string[] => {
+    const out = runHook(['bash-guard'], JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd: repo }), env);
+    return [...out.stderr.matchAll(/^BLOCKED \(([\w-]+)\): (.*)$/gm)].map((m) => `${m[1]}: ${m[2]}`);
+  };
+  const why = 'the command cannot be read (unterminated single quote); a guard that cannot read a command blocks it.';
+  try {
+    // The parse still holds `git stash` and `cat .env`: the work guard stays open and each wall says one thing.
+    for (const command of ["git stash; echo 'unterminated", "cat .env; echo 'unterminated"]) {
+      assert.deepEqual(blocks(command), [`live-and-secret-guard: ${why}`, `tamper-guard: ${why}`], command);
+    }
+    const input = runHook(['bash-guard'], 'not json', env);
+    assert.equal(input.code, 2);
+    assert.deepEqual([...input.stderr.matchAll(/^See: (.*)$/gm)].map((m) => m[1]), ['.agents/hooks/command-guard.ts', '.agents/hooks/command-guard.ts']);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ---- 2.21.0 fail-open, planted in a copy of the hooks: a parser crash, and a throw inside a work guard ----
+test('a parser crash blocks each wall with the error it hit; a work guard that throws passes with a ledger row', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bedrock-planted-'));
+  const hooks = join(import.meta.dirname, '..', '.agents', 'hooks');
+  const plant = (file: string, from: string, to: string): void => {
+    const text = readFileSync(join(hooks, file), 'utf8');
+    assert.ok(text.includes(from), `${file} still holds the line the probe plants into`);
+    writeFileSync(join(dir, file), text.replace(from, to));
+  };
+  const head = 'export function normalize(command: string, readScript: ScriptReader | null = null): Normalized {';
+  plant('shell-normalize.ts', head, `${head}\n  if (command.startsWith('planted-crash')) throw new Error('planted crash');`);
+  const wt = "case 'worktree-guard': return n ? worktree(n, ctx) : null;";
+  plant('command-guard.ts', wt,
+    "case 'worktree-guard': if (n?.cmds.some((c) => c.name === 'planted-throw')) throw new Error('planted throw'); return n ? worktree(n, ctx) : null;");
+  const ledger = join(dir, 'ledger', 'l.jsonl');
+  const run = (command: string) => spawnSync(process.execPath, [join(dir, 'command-guard.ts'), 'bash-guard'], {
+    input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd: repo }), encoding: 'utf8',
+    env: { PATH: process.env['PATH'] ?? '/usr/bin:/bin', HOME: repo, CLAUDE_PROJECT_DIR: repo, SISO_LIVE_HOSTS: '', SISO_GUARD_LEDGER: ledger },
+  });
+  const rows = (): string[] => existsSync(ledger)
+    ? readFileSync(ledger, 'utf8').trimEnd().split('\n').map((l) => JSON.parse(l) as Record<string, string>).map((r) => `${r['guard']} ${r['rule']}`)
+    : [];
+  try {
+    const crash = run('planted-crash now');
+    const why = 'the command cannot be read (the parser failed: planted crash); a guard that cannot read a command blocks it.';
+    assert.deepEqual([crash.status, crash.stderr], [2, ['live-and-secret-guard', 'tamper-guard']
+      .map((g) => `BLOCKED (${g}): ${why}\nFix: split the command into simpler steps.\nSee: .agents/hooks/shell-normalize.ts\n`).join('')]);
+    assert.deepEqual(rows(), ['live-and-secret-guard unreadable-command', 'tamper-guard unreadable-command',
+      'generated-file-guard unreadable-command-open', 'worktree-guard unreadable-command-open']);
+    const thrown = run('planted-throw; git status');
+    assert.deepEqual([thrown.status, thrown.stderr], [0, ''], 'the work guard threw: the call passes');
+    assert.deepEqual(rows().slice(4), ['worktree-guard guard-error-open']);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

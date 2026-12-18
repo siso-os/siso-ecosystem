@@ -124,7 +124,7 @@ class Lexer {
       const c = this.s[j];
       if (c === '\n' && waiting.length) {
         const next = this.pastBodies(j + 1, waiting.splice(0));
-        if (next < 0) return -1;
+        if (next === -1) return -1;
         j = next - 1;
         continue;
       }
@@ -159,8 +159,8 @@ class Lexer {
       // Bounded by the input: every pass consumes at least one character.
       while (!closed && i < this.s.length) {
         const nl = this.s.indexOf('\n', i);
-        const line = this.s.slice(i, nl < 0 ? this.s.length : nl);
-        i = nl < 0 ? this.s.length : nl + 1;
+        const line = this.s.slice(i, nl === -1 ? this.s.length : nl);
+        i = nl === -1 ? this.s.length : nl + 1;
         closed = (d.strip ? line.replace(/^\t+/, '') : line) === d.delim;
       }
       if (!closed) return -1;

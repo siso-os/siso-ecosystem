@@ -1223,8 +1223,8 @@ export function runHook([name = '']: readonly string[], stdin: string, env: Env,
     const fix = 'the harness sends JSON on stdin; a guard that cannot read it blocks.';
     const walls = guards.filter((g) => !FAIL_OPEN.has(g));
     if (walls.length) return { code: 2, stderr: walls.map(g => format(verdict(g, message, fix, '.agents/hooks/command-guard.ts'))).join('') };
-    const blank: Payload = { event: '', tool: '', command: null, paths: [], cwd: '', stopHookActive: false };
-    recordBlocks([], blank, loadContext(blank, env, platform), null, new Date(), guards.map((g) => ({ guard: g, rule: 'unreadable-input-open' })));
+    const blank = parsePayload('{}');
+    recordBlocks([], blank, loadContext(blank, env), null, new Date(), guards.map((g) => ({ guard: g, rule: 'unreadable-input-open' })));
     return { code: 0, stderr: '' };
   }
   const ctx = loadContext(payload, env, platform);

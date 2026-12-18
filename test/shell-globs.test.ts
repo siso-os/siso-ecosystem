@@ -51,6 +51,14 @@ test('a quoted heredoc body is text: an apostrophe in it is no quote, inside $( 
   const ok = [
     "cat <<'EOF'\nit's\nEOF", "git commit -m \"$(cat <<'EOF'\nfix: it's done\nEOF\n)\"", "x=$(cat <<'EOF'\nit's\nEOF\n)",
     "echo $(cat <<EOF\nwon't\nEOF\n)", "diff <(cat <<'A'\nit's\nA\n) b", "x=$(cat <<-'EOF'\n\tdon't\n\tEOF\n)", "echo $(( 1 << 2 ))",
+    // the body starts on the line after its heredoc, not on the delimiter's last letter: a one-letter delimiter
+    "x=$(cat <<E\nit's\nE\n)",
+    // two heredocs on one line wait for the newline, then both bodies are skipped in order
+    "x=$(cat <<A; cat <<'B'\na\nA\nit's\nB\n)", "x=$(cat <<'EOF'\nEOF\n)",
+    // a shift is no heredoc: arithmetic never opens one, and << with nothing after it opens none inside $( )
+    "echo $(( 1 << 2\n))", "x=$(echo $((1 <<\n2)))",
+    // a process substitution starts at its own (, not at a quote that ends the word before it
+    "cat ')'<(echo x)",
   ];
   assert.deepEqual(ok.filter((c) => normalize(c).broken !== null), []);
   const commit = normalize("git commit -m \"$(cat <<'EOF'\nfix: it's done\nEOF\n)\" && cat .env").cmds.map((c) => c.argv);
