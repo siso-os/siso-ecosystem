@@ -26,11 +26,13 @@ const payloadJson = (p: Probe, cwd: string): string => JSON.stringify({
 });
 const payloadOf = (p: Probe): Payload => parsePayload(payloadJson(p, repo));
 const ctxOf = (p: Payload, extra: Record<string, string> = {}): Context => loadContext(p, { ...env, ...extra });
+/** A guard's own thin entry, or the shared runner (guard.sh <guard>) for a guard reached only through bash-guard.sh. */
+const entryOf = (guard: string, dir = HOOKS): string[] => existsSync(join(dir, `${guard}.sh`)) ? [join(dir, `${guard}.sh`)] : [join(dir, 'guard.sh'), guard];
 const runSh = (guard: string, input: string, extraEnv: Record<string, string> = {}, dir = HOOKS) =>
-  spawnSync('sh', [join(dir, `${guard}.sh`)], { input, encoding: 'utf8', env: { ...env, ...extraEnv }, cwd: repo });
+  spawnSync('sh', entryOf(guard, dir), { input, encoding: 'utf8', env: { ...env, ...extraEnv }, cwd: repo });
 /** The same real .sh entry (a fresh sh + node per probe), async so a battery runs side by side instead of in series. */
 const runShAsync = (guard: string, input: string): Promise<{ readonly status: number | null; readonly stderr: string }> => new Promise((res, rej) => {
-  const c = spawn('sh', [join(HOOKS, `${guard}.sh`)], { env, cwd: repo, stdio: ['pipe', 'ignore', 'pipe'] });
+  const c = spawn('sh', entryOf(guard), { env, cwd: repo, stdio: ['pipe', 'ignore', 'pipe'] });
   let stderr = '';
   c.stderr.setEncoding('utf8').on('data', (d: string) => { stderr += d; });
   c.stdin.on('error', () => {}); // a guard may block before reading all of stdin

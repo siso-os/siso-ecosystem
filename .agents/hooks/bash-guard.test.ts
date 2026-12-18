@@ -76,13 +76,14 @@ test('a throw in the last guard blocks the real Bash entry with the original cra
   const broken = original.replace("case 'tamper-guard': return tamper(n);", "case 'tamper-guard': throw new Error('probe crash');");
   assert.notEqual(broken, original);
   put(dir, { 'command-guard.ts': broken, 'shell-normalize.ts': source('shell-normalize.ts'), 'guard.sh': source('guard.sh'),
-    'bash-guard.sh': source('bash-guard.sh'), 'tamper-guard.sh': source('tamper-guard.sh') });
-  const run = (name: string) => {
+    'bash-guard.sh': source('bash-guard.sh') });
+  const run = (...argv: string[]) => {
     const env = { HOME: dir, CLAUDE_PROJECT_DIR: dir, SISO_NODE: process.execPath };
-    const { status, stdout, stderr } = spawnSync('sh', [join(dir, name)], { cwd: dir, input: payload('git status', dir), encoding: 'utf8', env });
+    const args = argv.map((a, k) => (k === 0 ? join(dir, a) : a));
+    const { status, stdout, stderr } = spawnSync('sh', args, { cwd: dir, input: payload('git status', dir), encoding: 'utf8', env });
     return { status, stdout, stderr };
   };
-  const old = run('tamper-guard.sh');
+  const old = run('guard.sh', 'tamper-guard');
   assert.equal(old.status, 2);
   assert.match(old.stderr, /the guard crashed \(probe crash\)/);
   assert.deepEqual(run('bash-guard.sh'), old);

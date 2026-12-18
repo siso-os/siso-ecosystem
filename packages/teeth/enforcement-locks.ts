@@ -107,10 +107,13 @@ function hookFindings(repo: string): Finding[] {
   for (const f of ['guard.sh', 'command-guard.ts', 'shell-normalize.ts']) {
     if (!existsSync(join(repo, '.agents/hooks', f))) out.push(finding('locks/hook-entry', `.agents/hooks/${f}`, 1, `.agents/hooks/${f} is missing.`, 'restore .agents/hooks from the kit (siso-kit sync).'));
   }
+  // Every entry the settings wire (bash-guard for Bash, the file-tool guards, stop-verify) must exist; a guard reached only
+  // through bash-guard (worktree-guard, tamper-guard) needs no entry of its own, but one that exists must stay thin.
+  const wired = new Set<string>([...Object.values(PLANE).flat(), 'stop-verify']);
   for (const g of GUARDS) {
     const rel = `.agents/hooks/${g}.sh`;
     const body = read(repo, rel);
-    if (body === null) out.push(finding('locks/hook-entry', rel, 1, `${rel} is missing.`, 'restore it from the kit.'));
+    if (body === null) { if (wired.has(g)) out.push(finding('locks/hook-entry', rel, 1, `${rel} is missing.`, 'restore it from the kit.')); }
     else if (!/^\s*\.\s+"\$d\/guard\.sh"/m.test(body) || !new RegExp(`^set -- ${g}$`, 'm').test(body)) out.push(finding('locks/hook-entry', rel, 1, `${rel} no longer hands its payload to guard.sh as ${g}.`, 'restore the thin entry from the kit.'));
   }
   return out;
