@@ -682,7 +682,7 @@ class Evaluator {
     const name = u.cmd[0] ?? '';
     // git's global -C options, in order, before the subcommand (`git grep -C 3` is context lines, not a directory).
     const globals = name === 'git' ? u.cmd : [];
-    for (let k = 1; globals[k]?.startsWith('-') === true; k++) {
+    for (let k = 1; k < globals.length && globals[k]?.startsWith('-') === true; k++) {
       const x = globals[k] ?? '';
       if (!GIT_VALUED.has(x)) continue;
       const dir = globals[++k] ?? '';

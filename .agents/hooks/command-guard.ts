@@ -498,7 +498,7 @@ const PLAIN_GIT_GLOBALS = new Set(['-C', '--no-pager', '-P', '--paginate', '--no
 const GIT_GREP_LONG = new Set(['--cached', '--untracked', '--exclude-standard', '--no-exclude-standard', '--text', '--ignore-case', '--max-depth',
   '--recursive', '--no-recursive', '--word-regexp', '--invert-match', '--full-name', '--extended-regexp', '--basic-regexp', '--perl-regexp',
   '--fixed-strings', '--line-number', '--column', '--files-with-matches', '--name-only', '--files-without-match', '--null', '--only-matching',
-  '--count', '--color', '--no-color', '--break', '--heading', '--show-function', '--context', '--after-context', '--before-context',
+  '--color', '--count', '--no-color', '--break', '--heading', '--show-function', '--context', '--after-context', '--before-context',
   '--function-context', '--max-count', '--threads', '--and', '--or', '--not', '--quiet', '--all-match', '--regexp', '--file']);
 /** Text that may move git's view from the guard's: a GIT_* or config-home variable, a git function, or a physical cd. */
 const GIT_VIEW_TEXT = /\bGIT_[A-Z]|\b(HOME|XDG_CONFIG_HOME)=|\bgit\s*\(\s*\)|\bfunction\s+git\b|\b(cd|pushd)\s+-[a-zA-Z]*P|\bset\s+(-[a-zA-Z]*P|-o\s+physical)/;
@@ -689,20 +689,21 @@ function namesMode(opts: readonly string[], family: string, git: boolean): boole
   if (modes === undefined) return false;
   const valued = new Set(['--regexp', '--file', ...(git ? GIT_GREP_VALUED : PATTERN_FLAGS[family] ?? [])]);
   let names = false;
-  for (let k = 0; k < opts.length; k++) {
-    const a = opts[k] ?? '';
+  let value = false; // the argument before takes this one as its value
+  for (const a of opts) {
+    if (value) { value = false; continue; }
     if (a === '--' || (git && !a.startsWith('-'))) break;
     if (CONTENT_OUT.test(a)) return false;
     if (a.startsWith('--')) {
       if (a.startsWith('--no-') && UNNAMED.some((u) => u.startsWith(a.slice(5).replace(/=.*/s, '')))) return false;
       names ||= modes.long.test(a);
-      if (valued.has(a)) k++;
+      value = valued.has(a);
     } else if (/^-[a-zA-Z]/.test(a)) {
       const v = a.slice(1).search(modes.valued);
       const set = v === -1 ? a.slice(1) : a.slice(1, v + 2);
       if (set.includes('O')) return false;
       names ||= modes.short.test(set);
-      if (v === a.length - 2) k++;
+      value = v === a.length - 2;
     }
   }
   return names;

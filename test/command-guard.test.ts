@@ -607,7 +607,9 @@ test('git grep over a data glob reads what git lists for it, in the working tree
       "git -C sub grep token HEAD -- '*.json'", "git --no-pager grep -n token -- '*.json'", "git -C sub --no-pager grep token -- '*.json'",
       "git grep -l . -- '*.json' 2>/dev/null | head -5", "cd sub && git grep token -- '*.json' | sort | uniq -c",
       "git log -1 --oneline && git grep token HEAD -- '*.json' || git status", "git cat-file -t HEAD && git grep -h token -- '*.json' | uniq -c -f 1",
-      "git grep -h token -- '*.json' | uniq -f 1 -c /dev/stdin", "git grep -n a -- '*.json' && git grep -n b HEAD -- '*.yaml'"];
+      "git grep -h token -- '*.json' | uniq -f 1 -c /dev/stdin", "git grep -n a -- '*.json' && git grep -n b HEAD -- '*.yaml'",
+      "git grep --cached token -- '*.json'", "git grep --recursive token -- '*.json'", "git grep --fixed-strings token -- '*.json'",
+      "git grep --color token -- '*.json'", "git grep --function-context token -- '*.json'"];
     assert.deepEqual(listed.filter((c) => why(c) !== 'pass'), [], 'git lists no secret here: an untracked or an ignored credentials.json is not searched');
     const asWritten = ["git grep token no-such-rev -- '*.json'", "git grep token sub '*.json'", "git -C sub grep x HEAD -- '../*.json'",
       "git grep x HEAD -- ':/*.json'", "git grep --no-index token -- '*.json'", "git grep --recurse-submodules token -- '*.json'",
@@ -682,7 +684,7 @@ test('a recursive rm resolves $HOME and a fresh mktemp name, and blocks a glob t
     ['d=$(mktemp -d); rm -rf "$d"/*', 'deletes /*, which holds'], ['d=$(mktemp -d); rm -rf "$d/../x"', 'cannot resolve'],
     ['rm -rf "$TMPDIR/x"', 'cannot resolve'], ['rm -rf ${HOME/zzz/y}', 'cannot resolve'], ['rm -rf "${HOME/zzz/y}"/*', 'cannot resolve'],
     ['rm -rf ${HOME:-/x}', `deletes ${home}, which holds`], ['rm -rf "${PWD:-.}"', 'deletes the whole working directory'],
-    ['rm -rf ~+', 'deletes the whole working directory'], ['rm -rf ~-/x', 'cannot resolve'],
+    ['rm -rf ~+', 'deletes the whole working directory'], ['rm -rf ~-/x', 'cannot resolve'], ['rm -rf "${X:-$(pwd)}"', 'cannot resolve'],
   ];
   assert.deepEqual(block.map(([c, w]) => [c, wt(c).includes(w) ? w : wt(c)]), block.map(([c, w]) => [c, w]));
   // A child shell or `unset` can clear HOME, PWD or OLDPWD, so a default is judged as well as the variable's value.
