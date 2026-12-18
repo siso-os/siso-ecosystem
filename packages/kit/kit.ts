@@ -25,8 +25,8 @@ const PINS = {
   cache: 'actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3',
   node: '22.23.5',
 } as const;
-const HOOK_FILES = ['guard.sh', 'command-guard.ts', 'shell-normalize.ts', 'bash-guard.sh', 'block-sleep.sh',
-  'live-and-secret-guard.sh', 'generated-file-guard.sh', 'worktree-guard.sh', 'tamper-guard.sh', 'stop-verify.sh'] as const;
+const HOOK_FILES = ['guard.sh', 'command-guard.ts', 'shell-normalize.ts', 'bash-guard.sh',
+  'live-and-secret-guard.sh', 'generated-file-guard.sh', 'worktree-guard.sh', 'stop-verify.sh'] as const;
 const EXCLUDE = ['node_modules/**', '.out/**', 'scratch/**', '.bedrock/**', '.siso-kit/**', '.siso/**', '.agents/**', '**/fixtures/**'] as const;
 const SEE = 'packages/kit/kit.ts';
 /** The kit is siso-bedrock itself: this checkout stamps, renders and checks; nothing is looked up at run time. */

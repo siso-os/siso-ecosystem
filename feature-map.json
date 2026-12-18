@@ -176,7 +176,7 @@
       "id": "hooks.guards",
       "module": "hooks",
       "kind": "invariant",
-      "title": "block-sleep, live-and-secret-guard and generated-file-guard block planted violations and pass clean input",
+      "title": "live-and-secret-guard, generated-file-guard, worktree-guard and tamper-guard block planted violations and pass clean input",
       "owner": "bedrock",
       "harm": 3,
       "paths": [

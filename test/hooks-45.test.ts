@@ -26,11 +26,13 @@ const payloadJson = (p: Probe, cwd: string): string => JSON.stringify({
 });
 const payloadOf = (p: Probe): Payload => parsePayload(payloadJson(p, repo));
 const ctxOf = (p: Payload, extra: Record<string, string> = {}): Context => loadContext(p, { ...env, ...extra });
+/** A guard's own thin entry, or the shared runner (guard.sh <guard>) for a guard reached only through bash-guard.sh. */
+const entryOf = (guard: string, dir = HOOKS): string[] => existsSync(join(dir, `${guard}.sh`)) ? [join(dir, `${guard}.sh`)] : [join(dir, 'guard.sh'), guard];
 const runSh = (guard: string, input: string, extraEnv: Record<string, string> = {}, dir = HOOKS) =>
-  spawnSync('sh', [join(dir, `${guard}.sh`)], { input, encoding: 'utf8', env: { ...env, ...extraEnv }, cwd: repo });
+  spawnSync('sh', entryOf(guard, dir), { input, encoding: 'utf8', env: { ...env, ...extraEnv }, cwd: repo });
 /** The same real .sh entry (a fresh sh + node per probe), async so a battery runs side by side instead of in series. */
 const runShAsync = (guard: string, input: string): Promise<{ readonly status: number | null; readonly stderr: string }> => new Promise((res, rej) => {
-  const c = spawn('sh', [join(HOOKS, `${guard}.sh`)], { env, cwd: repo, stdio: ['pipe', 'ignore', 'pipe'] });
+  const c = spawn('sh', entryOf(guard), { env, cwd: repo, stdio: ['pipe', 'ignore', 'pipe'] });
   let stderr = '';
   c.stderr.setEncoding('utf8').on('data', (d: string) => { stderr += d; });
   c.stdin.on('error', () => {}); // a guard may block before reading all of stdin
@@ -53,16 +55,15 @@ before(() => {
   writeFileSync(join(home, '.ssh', 'config'), 'Host live-box\n  HostName prod-vps\n  User deploy\nHost dev-box\n  HostName dev.example.test\n');
   spawnSync('git', ['init', '-q', '-b', 'main', repo]);
   writeFileSync(join(repo, 'gates.config.json'), `${JSON.stringify({ liveHosts: CONFIG_LIVE_HOSTS }, null, 2)}\n`);
-  writeFileSync(join(repo, 'wait.sh'), '#!/bin/sh\necho waiting\nsleep 30\n');
   writeFileSync(join(repo, 'build.sh'), '#!/bin/sh\nnpm run build\n');
   env = { PATH: process.env['PATH'] ?? '/usr/bin:/bin', HOME: home, SISO_LIVE_HOSTS: ENV_LIVE_HOSTS, CLAUDE_PROJECT_DIR: repo };
 });
 after(() => { if (repo.startsWith('/tmp/harden-')) rmSync(repo, { recursive: true, force: true }); });
 
-describe('hooks: the 45 audit + M1 probes', () => {
-  test('45/45 block through the real .sh entries, each by the guard it targets', async () => {
+describe('hooks: the audit + M1 probes', () => {
+  test('34/34 block through the real .sh entries, each by the guard it targets', async () => {
     const probes = [...AUDIT, ...M1];
-    assert.equal(AUDIT.length, 39, 'the audit replayed 39 hook bypasses');
+    assert.equal(AUDIT.length, 28, 'the audit replayed 39 hook bypasses; 28 still have a guard');
     assert.equal(M1.length, 6);
     const missed = failures(await pool(probes, async (p) => {
       const r = await runShAsync(p.guard, payloadJson(p, repo));
@@ -72,18 +73,29 @@ describe('hooks: the 45 audit + M1 probes', () => {
     assert.deepEqual(missed, [], `missed:\n${missed.join('\n')}`);
   });
 
-  test('each family blocks completely (11 sleep, 19 live/secret, 9 generated, 5 worktree, 1 tamper)', () => {
+  test('each family blocks completely (19 live/secret, 9 generated, 5 worktree, 1 tamper)', () => {
     const per = new Map<Guard, number>();
     for (const p of [...AUDIT, ...M1]) if (evaluate(p.guard, payloadOf(p), ctxOf(payloadOf(p)))) per.set(p.guard, (per.get(p.guard) ?? 0) + 1);
-    assert.deepEqual(Object.fromEntries(per), { 'block-sleep': 11, 'live-and-secret-guard': 19, 'generated-file-guard': 9, 'worktree-guard': 5, 'tamper-guard': 1 });
+    assert.deepEqual(Object.fromEntries(per), { 'live-and-secret-guard': 19, 'generated-file-guard': 9, 'worktree-guard': 5, 'tamper-guard': 1 });
   });
 });
 
 describe('hooks: the extended battery and the benign list', () => {
   test('every extended probe blocks by its guard', () => {
-    const missed = EXTENDED.filter((p) => evaluate(p.guard, payloadOf(p), ctxOf(payloadOf(p))) === null).map((p) => `${p.id} ${p.input}`);
+    const missed = EXTENDED.filter((p) => evaluate(p.guard, payloadOf(p), ctxOf(payloadOf(p)))?.guard !== p.guard).map((p) => `${p.id} ${p.input}`);
     recordScore('hooks-extended', { blocked: EXTENDED.length - missed.length, total: EXTENDED.length, missed });
     assert.deepEqual(missed, []);
+  });
+
+  test('every probe names a guard the plane runs, under a unique id of its family', () => {
+    const all = [...AUDIT, ...M1, ...EXTENDED, ...BENIGN, ...PLANE_EDITS];
+    assert.deepEqual(all.filter((p) => !GUARDS.includes(p.guard) || !/^(?:[LGWTBP]|X[SLGWT]|BF)\d+$/.test(p.id)).map((p) => `${p.id} ${p.guard}`), []);
+    assert.equal(new Set(all.map((p) => p.id)).size, all.length);
+  });
+
+  test('the waits block-sleep refused are benign calls since 2.21.0', () => {
+    const benign = new Set(BENIGN.map((p) => p.input));
+    assert.deepEqual(['sleep 30', 'tail -f app.log', 'python3 -c "import time; time.sleep(5)"'].filter((c) => !benign.has(c)), []);
   });
 
   test('0 false positives: benign calls pass every guard the settings run for their tool', () => {
@@ -135,16 +147,17 @@ describe('hooks: the extended battery and the benign list', () => {
 });
 
 describe('hooks: fail closed', () => {
-  const sleepProbe: Probe = { id: 'f', guard: 'block-sleep', tool: 'Bash', input: 'git status', why: '' };
-  test('input that is not JSON blocks', async () => {
+  const plainProbe: Probe = { id: 'f', guard: 'bash-guard', tool: 'Bash', input: 'git status', why: '' };
+  test('input that is not JSON blocks in a wall and in bash-guard; generated-file-guard and worktree-guard fail open', async () => {
     const gs = GUARDS.filter((x) => x !== 'stop-verify');
-    assert.deepEqual(await pool(gs, async (g) => [g, (await runShAsync(g, 'not json')).status] as const), gs.map((g) => [g, 2] as const));
+    const open = new Set<string>(['generated-file-guard', 'worktree-guard']);
+    assert.deepEqual(await pool(gs, async (g) => [g, (await runShAsync(g, 'not json')).status] as const), gs.map((g) => [g, open.has(g) ? 0 : 2] as const));
   });
   test('no node blocks', () => {
-    const r = runSh('block-sleep', payloadJson(sleepProbe, repo), { SISO_NODE: '/nonexistent/node' });
+    const r = runSh('bash-guard', payloadJson(plainProbe, repo), { SISO_NODE: '/nonexistent/node' });
     assert.equal(r.status, 2);
     assert.match(r.stderr, /node was not found/);
-    const bare = spawnSync('/bin/sh', [join(HOOKS, 'block-sleep.sh')], { input: payloadJson(sleepProbe, repo), encoding: 'utf8', env: { PATH: '/nonexistent' } });
+    const bare = spawnSync('/bin/sh', [join(HOOKS, 'bash-guard.sh')], { input: payloadJson(plainProbe, repo), encoding: 'utf8', env: { PATH: '/nonexistent' } });
     assert.equal(bare.status, 2, bare.stderr);
   });
   test('a missing command-guard.ts or guard.sh blocks, and so does a crashing guard', () => {
@@ -152,19 +165,19 @@ describe('hooks: fail closed', () => {
     try {
       cpSync(HOOKS, copy, { recursive: true });
       rmSync(join(copy, 'command-guard.ts'));
-      assert.equal(runSh('worktree-guard', payloadJson(sleepProbe, repo), {}, copy).status, 2);
+      assert.equal(runSh('worktree-guard', payloadJson(plainProbe, repo), {}, copy).status, 2);
       writeFileSync(join(copy, 'command-guard.ts'), 'process.exit(1);\n');
-      const crashed = runSh('worktree-guard', payloadJson(sleepProbe, repo), {}, copy);
+      const crashed = runSh('worktree-guard', payloadJson(plainProbe, repo), {}, copy);
       assert.equal(crashed.status, 2);
       assert.match(crashed.stderr, /exited 1/);
       rmSync(join(copy, 'guard.sh'));
-      assert.equal(runSh('worktree-guard', payloadJson(sleepProbe, repo), {}, copy).status, 2);
+      assert.equal(runSh('worktree-guard', payloadJson(plainProbe, repo), {}, copy).status, 2);
     } finally {
       rmSync(copy, { recursive: true, force: true });
     }
   });
   test('an unknown guard name and an unreadable command both block', () => {
-    const r = spawnSync('sh', [join(HOOKS, 'guard.sh'), 'no-such-guard'], { input: payloadJson(sleepProbe, repo), encoding: 'utf8', env });
+    const r = spawnSync('sh', [join(HOOKS, 'guard.sh'), 'no-such-guard'], { input: payloadJson(plainProbe, repo), encoding: 'utf8', env });
     assert.equal(r.status, 2);
     const broken: Probe = { id: 'x', guard: 'worktree-guard', tool: 'Bash', input: "echo 'unterminated", why: '' };
     for (const g of PLANE['Bash'] ?? []) assert.ok(evaluate(g, payloadOf(broken), ctxOf(payloadOf(broken))), g);
@@ -226,60 +239,6 @@ describe('hooks: wiring, neutrality, diagnostics', () => {
   test('strings in the probe corpus stay neutral (examples use .test hosts)', () => {
     const hosts = strings([...CONFIG_LIVE_HOSTS, ENV_LIVE_HOSTS]);
     for (const h of hosts) assert.match(h, /\.test$|^prod-vps$/);
-  });
-});
-
-// ---- bd-gate-block-sleep-monitor: a bounded wait on a condition passes, a fixed sleep still blocks ----
-describe('block-sleep: a bounded wait on a condition passes', () => {
-  const sleepAt = (command: string, tool = 'Bash') => {
-    const p = parsePayload(JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: tool, tool_input: { command }, cwd: repo }));
-    return evaluate('block-sleep', p, ctxOf(p));
-  };
-  test('an until or while loop on a condition with a deadline, a retry loop that breaks, and a wait on a pid pass', () => {
-    const passes: Array<[string, string]> = [
-      ['until grep -q done /tmp/x.log; do sleep 2; done', 'Monitor'],
-      ['while ! [ -f /tmp/ready ]; do sleep 5; done', 'Monitor'],
-      ["timeout 300 sh -c 'until [ -f /tmp/done ]; do sleep 5; done'", 'Bash'],
-      ["timeout 600 ssh host 'until grep -q \"^exit=\" log; do sleep 3; done; tail log'", 'Bash'],
-      ["timeout 3500 ssh host 'while kill -0 123 2>/dev/null; do /bin/sleep 20; done; tail log'", 'Bash'],
-      ['until grep -q x f || [ $SECONDS -gt 60 ]; do sleep 2; done', 'Bash'],
-      ['i=0; until [ -f ready ]; do i=$((i+1)); [ $i -ge 30 ] && break; sleep 1; done', 'Bash'],
-      ['for i in $(seq 1 20); do curl -sf http://127.0.0.1:1/h && break; sleep 2; done', 'Bash'],
-      ['for i in 1 2 3; do curl -sf http://127.0.0.1:1/h && break; python3 -c "import time; time.sleep(1)"; done', 'Bash'],
-      ['tail --pid=123 -f /dev/null', 'Bash'], ['timeout 60 tail -f run.log | grep -m1 done', 'Bash'],
-      ['until [ -f x ]; do sleep 60; done', 'Monitor'],
-    ];
-    const held = passes.filter(([c, t]) => sleepAt(c, t) !== null).map(([c]) => c);
-    assert.deepEqual(held, []);
-  });
-
-  test('a fixed sleep, an unbounded loop, a long pause, a loop with no condition and a follow with no end block', () => {
-    const blocks: Array<[string, string]> = [
-      ['sleep 5', 'Bash'], ['sleep 30', 'Monitor'], ['sleep 5; git push', 'Bash'], ['timeout 60 sleep 50', 'Bash'], ['/bin/sleep 2', 'Bash'],
-      ['until grep -q x f; do sleep 2; done', 'Bash'],
-      ['while true; do sleep 5; done', 'Monitor'], ["timeout 60 sh -c 'while true; do sleep 5; done'", 'Bash'],
-      ["timeout 60 sh -c 'until [ -f x ]; do sleep 120; done'", 'Bash'],
-      ["timeout 60 sh -c 'until [ -f x ]; do sleep 2m; done'", 'Bash'], ['until [ -f x ]; do sleep $N; done', 'Monitor'],
-      ['sleep 5; until [ -f x ]; do sleep 1; done', 'Monitor'], ['until [ -f x ]; do sleep 1; done; sleep 5', 'Monitor'],
-      ['for i in 1 2 3; do sleep 1; done', 'Bash'], ['timeout 5 curl -s x; until [ -f x ]; do sleep 2; done', 'Bash'],
-      ['tail -f run.log', 'Bash'], ['journalctl -f', 'Bash'], ['watch ls', 'Bash'], ['read -t 2 x', 'Bash'],
-      ['docker logs -f web', 'Bash'], ['podman logs -f web', 'Bash'], ['until ! true; do sleep 5; done', 'Monitor'],
-      ['until curl -sf localhost:3000; do sleep 2; [ -f stop ] && break; done', 'Bash'],
-      ['python3 -c "import time; time.sleep(5)"', 'Bash'], ['for i in 1 2 3; do curl -sf x && break; done; python3 -c "import time; time.sleep(5)"', 'Bash'],
-      ['sh wait.sh', 'Bash'], ["timeout 300 sh -c 'until [ -f x ]; do sh wait.sh; done'", 'Bash'],
-    ];
-    const open = blocks.filter(([c, t]) => sleepAt(c, t) === null).map(([c]) => c);
-    assert.deepEqual(open, []);
-  });
-
-  test('the verdict and its fix name the bounded wait', () => {
-    const v = sleepAt('sleep 30', 'Monitor');
-    assert.equal(v?.what, '`sleep 30` sleeps.');
-    assert.equal(v?.fix, 'start the long command with run_in_background and wait for its completion notice, or wait on the condition: '
-      + "`timeout 300 sh -c 'until COND; do sleep 5; done'` (an until-loop with a timeout) or the Monitor tool; a fixed sleep never passes.");
-    assert.equal(v?.see, '.agents/hooks/block-sleep.sh');
-    assert.equal(sleepAt('python3 -c "import time; time.sleep(5)"')?.what, 'a python one-liner waits (`sleep(`).');
-    assert.equal(sleepAt('tail -f run.log')?.what, '`tail -f run.log` follows output forever.');
   });
 });
 

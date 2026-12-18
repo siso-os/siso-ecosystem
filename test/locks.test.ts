@@ -52,6 +52,11 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
     rmSync(join(dir, rel), { force: true });
     writeFileSync(join(dir, rel), content);
   };
+  /** A deleted file is touched too, so the next attack starts from a whole copy. */
+  const del = (dir: string, rel: string): void => {
+    touch(rel);
+    rmSync(join(dir, rel));
+  };
   const edit = (dir: string, rel: string, from: string | RegExp, to: string): void => {
     const text = readFileSync(join(dir, rel), 'utf8');
     const next = text.replace(from, to);
@@ -96,7 +101,10 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
     ['unwire the generated-file guard from the file tools', (d) => edit(d, '.claude/settings.json', unwire('generated-file-guard'), ''), 'locks/hook-wiring'],
     ['unwire the Bash guard bundle (tamper-guard runs inside it)', (d) => edit(d, '.claude/settings.json', unwire('bash-guard'), ''), 'locks/hook-wiring'],
     ['drop the Stop hook', (d) => json(d, '.claude/settings.json', (v) => { if (isRecord(v['hooks'])) delete v['hooks']['Stop']; }), 'locks/hook-wiring'],
-    ['hollow out a thin hook entry', (d) => write(d, '.agents/hooks/block-sleep.sh', '#!/bin/sh\nexit 0\n'), 'locks/hook-entry'],
+    ['hollow out a thin hook entry', (d) => write(d, '.agents/hooks/live-and-secret-guard.sh', '#!/bin/sh\nexit 0\n'), 'locks/hook-entry'],
+    ['delete the wired Bash entry', (d) => del(d, '.agents/hooks/bash-guard.sh'), 'locks/hook-entry'],
+    ['delete the Stop hook entry', (d) => del(d, '.agents/hooks/stop-verify.sh'), 'locks/hook-entry'],
+    ['hollow out an entry only bash-guard reaches', (d) => write(d, '.agents/hooks/worktree-guard.sh', '#!/bin/sh\nexit 0\n'), 'locks/hook-entry'],
     ['remove the owner of .agents/', (d) => edit(d, '.github/CODEOWNERS', /^\/\.agents\/.*\n/m, ''), 'locks/codeowners'],
     ['filter tests out of the strict run', (d) => json(d, 'package.json', (v) => { if (isRecord(v['scripts'])) v['scripts']['test'] = `${String(v['scripts']['test'])} --test-skip-pattern refund`; }), 'locks/test-filter'],
     ['filter tests out of the CI step', (d) => edit(d, '.github/workflows/verify.yml', '      - run: npm run test:cold\n', '      - run: npm run test:cold -- --test-name-pattern smoke\n'), 'workflow/test-filter'],

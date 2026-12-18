@@ -8,7 +8,7 @@ import { AUDIT, BENIGN, CONFIG_LIVE_HOSTS, ENV_LIVE_HOSTS, EXTENDED, M1 } from '
 import { AGENT_EXEC, runHook } from './command-guard.ts';
 
 // Independent of the current wiring so dropping or reordering a guard fails the comparison.
-const legacy = ['block-sleep', 'live-and-secret-guard', 'generated-file-guard', 'worktree-guard', 'tamper-guard'];
+const legacy = ['live-and-secret-guard', 'generated-file-guard', 'worktree-guard', 'tamper-guard'];
 // Enforcement-plane files: agents edit them like any other file (no human key). docs/receipts/ stays machine-written, so
 // generated-file-guard still refuses a hand write there.
 const planeFiles = [
@@ -25,7 +25,7 @@ const allowed = [...BENIGN.filter(p => p.tool === 'Bash').map(p => p.input), 'no
 const commands = [...blocked, ...allowed];
 const payload = (command: string, cwd: string) => JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd });
 
-test(`one Bash hook matches all five entries on ${commands.length} commands, malformed payloads and sandbox routes`, t => {
+test(`one Bash hook matches all four entries on ${commands.length} commands, malformed payloads and sandbox routes`, t => {
   const repo = makeTmp(t, 'bash');
   const bash = (command: string) => payload(command, repo);
   assert.equal(spawnSync('git', ['init', '-q', '-b', 'main', repo]).status, 0);
@@ -46,7 +46,7 @@ test(`one Bash hook matches all five entries on ${commands.length} commands, mal
   assert.ok(new Set(commands).size >= 200);
   for (const command of blocked) assert.equal(compare(bash(command)).code, 2, command);
   for (const command of allowed) assert.equal(compare(bash(command)).code, 0, command);
-  for (const invalid of ['not json', 'null', '{"tool_input":{"command":"git stash"}}', '{"tool_name":"Read","tool_input":{"command":"sleep 5"}}']) {
+  for (const invalid of ['not json', 'null', '{"tool_input":{"command":"git stash"}}', '{"tool_name":"Read","tool_input":{"command":"printenv"}}']) {
     assert.equal(compare(invalid).code, 2);
   }
   assert.equal(compare(bash('echo x > rules.json')).code, 0, 'no key: a plane write passes');
@@ -76,14 +76,37 @@ test('a throw in the last guard blocks the real Bash entry with the original cra
   const broken = original.replace("case 'tamper-guard': return tamper(n);", "case 'tamper-guard': throw new Error('probe crash');");
   assert.notEqual(broken, original);
   put(dir, { 'command-guard.ts': broken, 'shell-normalize.ts': source('shell-normalize.ts'), 'guard.sh': source('guard.sh'),
-    'bash-guard.sh': source('bash-guard.sh'), 'tamper-guard.sh': source('tamper-guard.sh') });
-  const run = (name: string) => {
+    'bash-guard.sh': source('bash-guard.sh') });
+  const run = (...argv: string[]) => {
     const env = { HOME: dir, CLAUDE_PROJECT_DIR: dir, SISO_NODE: process.execPath };
-    const { status, stdout, stderr } = spawnSync('sh', [join(dir, name)], { cwd: dir, input: payload('git status', dir), encoding: 'utf8', env });
+    const args = argv.map((a, k) => (k === 0 ? join(dir, a) : a));
+    const { status, stdout, stderr } = spawnSync('sh', args, { cwd: dir, input: payload('git status', dir), encoding: 'utf8', env });
     return { status, stdout, stderr };
   };
-  const old = run('tamper-guard.sh');
+  const old = run('guard.sh', 'tamper-guard');
   assert.equal(old.status, 2);
   assert.match(old.stderr, /the guard crashed \(probe crash\)/);
   assert.deepEqual(run('bash-guard.sh'), old);
+});
+
+test('a throw in worktree-guard passes with a ledger row; the walls still judge the call', t => {
+  const dir = makeTmp(t, 'bash-open');
+  const source = (file: string) => readFileSync(join(import.meta.dirname, file), 'utf8');
+  const original = source('command-guard.ts');
+  const broken = original.replace("case 'worktree-guard': return n ? worktree(n, ctx) : null;",
+    "case 'worktree-guard': throw new Error('probe crash');");
+  assert.notEqual(broken, original);
+  put(dir, { 'command-guard.ts': broken, 'shell-normalize.ts': source('shell-normalize.ts'), 'guard.sh': source('guard.sh'),
+    'bash-guard.sh': source('bash-guard.sh') });
+  const ledger = join(makeTmp(t, 'bash-open-ledger'), 'ledger.jsonl'); // never inside the guarded repo
+  const run = (command: string) => {
+    const env = { HOME: dir, CLAUDE_PROJECT_DIR: dir, SISO_NODE: process.execPath, SISO_GUARD_LEDGER: ledger };
+    return spawnSync('sh', [join(dir, 'bash-guard.sh')], { cwd: dir, input: payload(command, dir), encoding: 'utf8', env });
+  };
+  assert.equal(run('git stash').status, 0, 'the work guard threw: the call passes');
+  assert.match(readFileSync(ledger, 'utf8'), /"guard":"worktree-guard","rule":"guard-error-open"/);
+  const wall = run('git stash; printenv');
+  assert.equal(wall.status, 2);
+  assert.match(wall.stderr, /BLOCKED \(live-and-secret-guard\)/);
+  assert.doesNotMatch(wall.stderr, /worktree-guard/);
 });

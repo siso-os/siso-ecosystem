@@ -1,9 +1,0 @@
-#!/bin/sh
-# tamper-guard.sh: PreToolUse:Bash (through bash-guard.sh). Blocks a silent hook skip (--no-verify, core.hooksPath, HUSKY=0, SKIP=). Agents may edit the enforcement plane itself; the flywheel stamp and CI see every plane change. No human key exists.
-# The logic lives in command-guard.ts (one normaliser for every guard); guard.sh fails closed.
-d=${0%/*}
-[ "$d" = "$0" ] && d=.
-[ -f "$d/guard.sh" ] || { printf 'BLOCKED (tamper-guard): %s/guard.sh is missing; the guard fails closed.\nFix: restore .agents/hooks from the kit (siso-kit sync).\nSee: .agents/hooks/guard.sh\n' "$d" >&2; exit 2; }
-set -- tamper-guard
-# shellcheck source=guard.sh
-. "$d/guard.sh"

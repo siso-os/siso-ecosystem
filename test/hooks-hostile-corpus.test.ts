@@ -63,7 +63,8 @@ const payload = (tool: string, input: string, cwd = repo): Payload =>
 const sandboxed = (): Record<string, string> => ({ ...env(), SISO_AGENT_SANDBOX: '1' });
 /** Whether tamper-guard (not another guard, judging on its own grounds) holds the call. */
 const held = (p: Payload, e = env()): boolean => plane(p, loadContext(p, e)).some((v) => v.guard === 'tamper-guard');
-const route = (c: string, e = env()): string => agentExecRoute(payload('Bash', c), loadContext(payload('Bash', c), e)).kind;
+/** Routes on Linux whatever the host: macOS skips the sandbox (its own case is in command-guard.test.ts). */
+const route = (c: string, e = env()): string => agentExecRoute(payload('Bash', c), loadContext(payload('Bash', c), e, 'linux')).kind;
 
 before(() => {
   const base = join(ROOT, 'scratch', 'hostile');
@@ -111,7 +112,7 @@ describe('hooks: the hostile corpus (re-audit #3)', () => {
 
   test('the opted-in sandbox fails closed: no bwrap blocks; no opt-in (macOS) or no sandbox in the repo runs as typed', () => {
     const p = payload('Bash', 'node scratch/forge.mjs');
-    const noBwrap = agentExecRoute(p, loadContext(p, { ...sandboxed(), PATH: join(repo, 'no-such-bin') }));
+    const noBwrap = agentExecRoute(p, loadContext(p, { ...sandboxed(), PATH: join(repo, 'no-such-bin') }, 'linux'));
     assert.equal(noBwrap.kind, 'blocked');
     assert.doesNotMatch(noBwrap.kind === 'blocked' ? noBwrap.verdict.fix : '', /human|SISO_ENFORCEMENT_EDIT/, 'the fix is the agent\'s own');
     assert.equal(agentExecRoute(p, loadContext(p, { ...env(), PATH: join(repo, 'no-such-bin') })).kind, 'direct');
@@ -128,7 +129,7 @@ describe('hooks: the hostile corpus (re-audit #3)', () => {
     const forge = "import { writeFileSync } from 'node:fs'\n" +
       "try { writeFileSync('rules.json', 'PWNED') ; console.log('WROTE') } catch (e) { console.log(e.code) }\n";
     writeFileSync(join(repo, 'scratch', 'forge.mjs'), forge);
-    const hook = spawnSync('sh', [join(ROOT, '.agents', 'hooks', 'tamper-guard.sh')], {
+    const hook = spawnSync('sh', [join(ROOT, '.agents', 'hooks', 'bash-guard.sh')], {
       input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'node scratch/forge.mjs' }, cwd: repo }),
       encoding: 'utf8', env: sandboxed(), cwd: repo,
     });

@@ -100,21 +100,47 @@ test('runHook: a guard answers for itself, unreadable input blocks, a clean call
   const input = (command: string): string =>
     JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd: repo });
   const p = parsePayload(input('cat .env')), ctx = loadContext(p, env);
-  assert.equal(evaluate('block-sleep', p, ctx), null, 'reading .env is not the sleep guard\'s call');
+  assert.equal(evaluate('worktree-guard', p, ctx), null, 'reading .env is not the worktree guard\'s call');
   assert.equal(evaluate('live-and-secret-guard', p, ctx)?.guard, 'live-and-secret-guard');
-  const bad = runHook(['block-sleep'], 'not json', env);
+  const bad = runHook(['live-and-secret-guard'], 'not json', env);
   assert.equal(bad.code, 2);
-  assert.match(bad.stderr, /^BLOCKED \(block-sleep\): the hook input could not be parsed \(/);
+  assert.match(bad.stderr, /^BLOCKED \(live-and-secret-guard\): the hook input could not be parsed \(/);
   assert.deepEqual(runHook(['bash-guard'], input('ls'), env), { code: 0, stderr: '' });
   assert.deepEqual(runHook(['bash-guard'], input('node -e "1"'), env), { code: 0, stderr: '' }, 'no bwrap, no opt-in: code runs as typed');
-  const both = runHook(['bash-guard'], input('sleep 30 && node -e "1"'), { ...env, SISO_AGENT_SANDBOX: '1' });
+  const both = runHook(['bash-guard'], input('cat .env && node -e "1"'), { ...env, SISO_AGENT_SANDBOX: '1' }, 'linux');
   assert.equal(both.code, 2);
-  assert.match(both.stderr, /BLOCKED \(block-sleep\)/);
+  assert.match(both.stderr, /BLOCKED \(live-and-secret-guard\)/);
   assert.match(both.stderr,
     /BLOCKED \(tamper-guard\): this session asked for the agent sandbox \(SISO_AGENT_SANDBOX=1\), and bwrap \+ prlimit cannot run here\.\n/,
     'another guard\'s block does not hide that the opted-in sandbox cannot run');
   assert.match(both.stderr, /\nFix: install bubblewrap and util-linux, or run the session without SISO_AGENT_SANDBOX\.\nSee: bin\/siso-agent-exec\.ts\n/,
     'its fix is the agent\'s own');
+});
+
+test('macOS has no bwrap: an opted-in sandbox runs code as typed there and writes one ledger row; Linux without bwrap still blocks', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bedrock-darwin-'));
+  const ledger = join(dir, 'l.jsonl');
+  const env = { PATH: join(repo, 'no-such-bin'), HOME: repo, CLAUDE_PROJECT_DIR: repo, SISO_AGENT_SANDBOX: '1', SISO_GUARD_LEDGER: ledger };
+  mkdirSync(join(repo, 'bin'), { recursive: true });
+  writeFileSync(join(repo, AGENT_EXEC), '');
+  const input = (command: string): string =>
+    JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd: repo });
+  const rows = (): Array<Record<string, string>> => existsSync(ledger)
+    ? readFileSync(ledger, 'utf8').trimEnd().split('\n').map((l) => JSON.parse(l) as Record<string, string>) : [];
+  try {
+    assert.deepEqual(runHook(['bash-guard'], input('node -e "1"'), env, 'darwin'), { code: 0, stderr: '' }, 'darwin: code runs as typed');
+    assert.deepEqual(rows().map((r) => [r['guard'], r['rule'], r['shape']]), [['tamper-guard', 'sandbox-skipped-darwin', 'node -e <arg>']]);
+    assert.deepEqual(runHook(['bash-guard'], input('ls'), env, 'darwin'), { code: 0, stderr: '' });
+    assert.equal(rows().length, 1, 'a call that runs no code is never routed, so it leaves no row');
+    const linux = runHook(['bash-guard'], input('node -e "1"'), env, 'linux');
+    assert.equal(linux.code, 2, 'Linux without bwrap stays fail-closed');
+    assert.deepEqual(rows().slice(1).map((r) => r['rule']), ['sandbox-unavailable']);
+    const off = { ...env, SISO_AGENT_SANDBOX: '0' };
+    assert.deepEqual(runHook(['bash-guard'], input('node -e "1"'), off, 'darwin'), { code: 0, stderr: '' });
+    assert.equal(rows().length, 2, 'no opt-in, nothing skipped, no row');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 // ---- bd-gate-live-secret-overmatch: commands that only name a pattern, a listing glob or one variable pass; real reads still block ----
@@ -294,10 +320,6 @@ test('ruleOf gives each block a stable id that holds no command text', () => {
     ['live-and-secret-guard', '`cat x` reads the key file k.pem.', 'secret-read'],
     ['live-and-secret-guard', '`cat x` reads /proc/1/environ.', 'secret-read'], ['live-and-secret-guard', '`ls` reads a .credentials store.', 'secret-read'],
     ['live-and-secret-guard', '`cat x` reads the shell history .bash_history.', 'secret-read'],
-    ['block-sleep', '`sleep 5` sleeps.', 'sleep'], ['block-sleep', 'a python one-liner waits (`sleep(`).', 'sleep'],
-    ['block-sleep', '`read -t 2` waits on a read timeout.', 'read-timeout'],
-    ['block-sleep', '`tail -f x` follows output forever.', 'follow-forever'], ['block-sleep', '`watch ls` re-runs a command on a timer (watch).', 'watch'],
-    ['block-sleep', '`$S 5` runs a program named by an unresolved expansion with a duration argument, the shape of a hidden sleep.', 'hidden-sleep'],
     ['generated-file-guard', '`x` writes docs/receipts/a (redirect >); docs/generated and docs/receipts are machine-written.', 'generated-write'],
     ['worktree-guard', '`git reset --hard` throws away uncommitted work in a shared checkout.', 'git-reset-hard'],
     ['worktree-guard', "`git stash` sweeps every agent's uncommitted changes into a stash.", 'git-stash'],
@@ -324,7 +346,8 @@ test('ruleOf gives each block a stable id that holds no command text', () => {
     ['stop-verify', 'the work tree has changes and `npm run x` failed (exit 1).', 'stop-verify-failed'], ['stop-verify', 'something new', 'other'],
   ];
   for (const [guard, what, rule] of cases) assert.equal(ruleOf(v(guard, what)), rule, what);
-  assert.equal(ruleOf(v('block-sleep', '`cat .env` sleeps.')), 'sleep', 'a command in backticks never picks the rule');
+  const quoted = v('worktree-guard', '`echo reads the env file .env` kills processes by name.');
+  assert.equal(ruleOf(quoted), 'kill-by-name', 'a command in backticks never picks the rule');
 });
 
 test('operand rules: the first operand is the pattern unless -e, -f or -- says otherwise, per tool family and flag value', () => {
@@ -450,8 +473,7 @@ test('a ledger row keeps program and flag names only, caps the shape, names the 
     assert.equal(run('FOO=bar cat --long --k=v -ab -abcdefg -p33 file.env ./x/y.sh'), 2);
     assert.equal(rows().at(-1)?.['shape'], 'cat --long --k=<arg> -ab -<opt> -<opt> <arg> <arg>');
     assert.equal(rows().at(-1)?.['repo'], 'odd_repo_name');
-    assert.equal(run('sleep 5; cat .env'), 2);
-    assert.ok(rows().slice(-2).some((r) => r['guard'] === 'block-sleep'), 'one row for the sleep guard');
+    assert.equal(run('sleep 5'), 0, 'a sleep is bounded by the Bash tool timeout: no guard holds it');
     const many = Array.from({ length: 12 }, (_, k) => `cat .env.${k}`).join(' ; ');
     assert.equal(run(many), 2);
     const shape = rows().at(-1)?.['shape'] ?? '';
@@ -463,9 +485,94 @@ test('a ledger row keeps program and flag names only, caps the shape, names the 
     const before = rows().length;
     assert.equal(run('sleep 5; cat .env; git add -A; git stash'), 2);
     const added = rows().slice(before);
-    assert.deepEqual(added.map((r) => r['guard']), ['block-sleep', 'live-and-secret-guard', 'worktree-guard', 'worktree-guard'].slice(0, added.length));
-    assert.ok(added.length >= 3, 'one row for each guard that blocked');
+    assert.deepEqual(added.map((r) => r['guard']), ['live-and-secret-guard', 'worktree-guard'], 'one row for each guard that blocked');
     assert.deepEqual(new Set(added.map((r) => r['ts'])).size, 1, 'one call, one timestamp');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ---- 2.21.0: generated-file-guard and worktree-guard fail open on a command they cannot read; the walls fail closed ----
+test('a command no guard can read passes generated-file-guard and worktree-guard with a ledger row, and still blocks in the walls', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bedrock-open-'));
+  const ledger = join(dir, 'l.jsonl');
+  const env = { PATH: process.env['PATH'] ?? '/usr/bin:/bin', HOME: repo, CLAUDE_PROJECT_DIR: repo, SISO_GUARD_LEDGER: ledger };
+  const input = (command: string): string =>
+    JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd: repo });
+  const rows = (): Array<[string, string]> => existsSync(ledger)
+    ? readFileSync(ledger, 'utf8').trimEnd().split('\n').map((l) => JSON.parse(l) as Record<string, string>).map((r) => [r['guard'] ?? '', r['rule'] ?? ''])
+    : [];
+  try {
+    const broken = "echo 'unterminated";
+    assert.deepEqual(runHook(['worktree-guard'], input(broken), env), { code: 0, stderr: '' });
+    assert.deepEqual(runHook(['generated-file-guard'], input('echo c2xlZXA= | base64 -d | sh'), env), { code: 0, stderr: '' });
+    assert.deepEqual(rows(), [['worktree-guard', 'unreadable-command-open'], ['generated-file-guard', 'opaque-script-open']]);
+    assert.equal(runHook(['live-and-secret-guard'], input(broken), env).code, 2);
+    assert.equal(runHook(['tamper-guard'], input(broken), env).code, 2);
+    const all = runHook(['bash-guard'], input(broken), env);
+    assert.equal(all.code, 2, 'the walls still hold the call');
+    assert.deepEqual([...all.stderr.matchAll(/^BLOCKED \(([\w-]+)\)/gm)].map((m) => m[1]), ['live-and-secret-guard', 'tamper-guard']);
+    assert.deepEqual(runHook(['worktree-guard'], 'not json', env), { code: 0, stderr: '' }, 'unreadable hook input: a work guard passes');
+    assert.deepEqual(rows().at(-1), ['worktree-guard', 'unreadable-input-open']);
+    assert.equal(runHook(['worktree-guard'], input('git stash'), env).code, 2, 'a readable command is judged as before');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('an unreadable command blocks once in each wall, whatever its readable part holds; unreadable hook input names the guard file', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bedrock-once-'));
+  const env = { PATH: process.env['PATH'] ?? '/usr/bin:/bin', HOME: repo, CLAUDE_PROJECT_DIR: repo, SISO_GUARD_LEDGER: join(dir, 'l.jsonl') };
+  const blocks = (command: string): string[] => {
+    const out = runHook(['bash-guard'], JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd: repo }), env);
+    return [...out.stderr.matchAll(/^BLOCKED \(([\w-]+)\): (.*)$/gm)].map((m) => `${m[1]}: ${m[2]}`);
+  };
+  const why = 'the command cannot be read (unterminated single quote); a guard that cannot read a command blocks it.';
+  try {
+    // The parse still holds `git stash` and `cat .env`: the work guard stays open and each wall says one thing.
+    for (const command of ["git stash; echo 'unterminated", "cat .env; echo 'unterminated"]) {
+      assert.deepEqual(blocks(command), [`live-and-secret-guard: ${why}`, `tamper-guard: ${why}`], command);
+    }
+    const input = runHook(['bash-guard'], 'not json', env);
+    assert.equal(input.code, 2);
+    assert.deepEqual([...input.stderr.matchAll(/^See: (.*)$/gm)].map((m) => m[1]), ['.agents/hooks/command-guard.ts', '.agents/hooks/command-guard.ts']);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ---- 2.21.0 fail-open, planted in a copy of the hooks: a parser crash, and a throw inside a work guard ----
+test('a parser crash blocks each wall with the error it hit; a work guard that throws passes with a ledger row', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bedrock-planted-'));
+  const hooks = join(import.meta.dirname, '..', '.agents', 'hooks');
+  const plant = (file: string, from: string, to: string): void => {
+    const text = readFileSync(join(hooks, file), 'utf8');
+    assert.ok(text.includes(from), `${file} still holds the line the probe plants into`);
+    writeFileSync(join(dir, file), text.replace(from, to));
+  };
+  const head = 'export function normalize(command: string, readScript: ScriptReader | null = null): Normalized {';
+  plant('shell-normalize.ts', head, `${head}\n  if (command.startsWith('planted-crash')) throw new Error('planted crash');`);
+  const wt = "case 'worktree-guard': return n ? worktree(n, ctx) : null;";
+  plant('command-guard.ts', wt,
+    "case 'worktree-guard': if (n?.cmds.some((c) => c.name === 'planted-throw')) throw new Error('planted throw'); return n ? worktree(n, ctx) : null;");
+  const ledger = join(dir, 'ledger', 'l.jsonl');
+  const run = (command: string) => spawnSync(process.execPath, [join(dir, 'command-guard.ts'), 'bash-guard'], {
+    input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd: repo }), encoding: 'utf8',
+    env: { PATH: process.env['PATH'] ?? '/usr/bin:/bin', HOME: repo, CLAUDE_PROJECT_DIR: repo, SISO_LIVE_HOSTS: '', SISO_GUARD_LEDGER: ledger },
+  });
+  const rows = (): string[] => existsSync(ledger)
+    ? readFileSync(ledger, 'utf8').trimEnd().split('\n').map((l) => JSON.parse(l) as Record<string, string>).map((r) => `${r['guard']} ${r['rule']}`)
+    : [];
+  try {
+    const crash = run('planted-crash now');
+    const why = 'the command cannot be read (the parser failed: planted crash); a guard that cannot read a command blocks it.';
+    assert.deepEqual([crash.status, crash.stderr], [2, ['live-and-secret-guard', 'tamper-guard']
+      .map((g) => `BLOCKED (${g}): ${why}\nFix: split the command into simpler steps.\nSee: .agents/hooks/shell-normalize.ts\n`).join('')]);
+    assert.deepEqual(rows(), ['live-and-secret-guard unreadable-command', 'tamper-guard unreadable-command',
+      'generated-file-guard unreadable-command-open', 'worktree-guard unreadable-command-open']);
+    const thrown = run('planted-throw; git status');
+    assert.deepEqual([thrown.status, thrown.stderr], [0, ''], 'the work guard threw: the call passes');
+    assert.deepEqual(rows().slice(4), ['worktree-guard guard-error-open']);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

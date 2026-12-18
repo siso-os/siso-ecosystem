@@ -1,5 +1,6 @@
-// Each .sh entry selects its guards independently of the untrusted payload. The five Bash checks share one shell parse.
-// Exit 0 allows, exit 2 blocks with each guard's diagnostic in settings order. A parse failure or crash blocks.
+// Each .sh entry selects its guards independently of the untrusted payload. The four Bash checks share one shell parse.
+// Exit 0 allows, exit 2 blocks with each guard's diagnostic in settings order. A parse failure or crash blocks in a wall
+// (live-and-secret-guard, tamper-guard) and passes with a ledger row in generated-file-guard and worktree-guard.
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, realpathSync, type Dirent } from 'node:fs';
 import { homedir } from 'node:os';
@@ -7,7 +8,7 @@ import { basename, dirname, extname, isAbsolute, join, posix, relative, resolve 
 import { fileURLToPath } from 'node:url';
 import { normalize, type Cmd, type Lang, type Normalized } from './shell-normalize.ts';
 
-const BASH = ['block-sleep', 'live-and-secret-guard', 'generated-file-guard', 'worktree-guard', 'tamper-guard'] as const;
+const BASH = ['live-and-secret-guard', 'generated-file-guard', 'worktree-guard', 'tamper-guard'] as const;
 export const GUARDS = [...BASH, 'bash-guard', 'stop-verify'] as const;
 export type Guard = (typeof GUARDS)[number];
 const isGuard = (s: string): s is Guard => GUARDS.some((g) => g === s);
@@ -41,6 +42,8 @@ export interface Context {
   readonly trunks: readonly string[];
   readonly configError: string | null;
   readonly env: Env;
+  /** process.platform, injectable so a test can stand in for macOS (no bwrap exists there). */
+  readonly platform: string;
 }
 
 // ---- small helpers ---------------------------------------------------------------------------------------------------
@@ -131,14 +134,14 @@ function sshAliases(home: string, live: readonly string[]): string[] {
 const DEFAULT_TRUNKS = ['main', 'master', 'trunk', 'develop', 'production', 'release'];
 const split = (v: string | undefined): string[] => (v ?? '').split(/[\s,;]+/).map((x) => x.trim()).filter((x) => x !== '');
 
-export function loadContext(p: Payload, env: Env = process.env): Context {
+export function loadContext(p: Payload, env: Env = process.env, platform: string = process.platform): Context {
   const cwd = resolve(p.cwd || process.cwd());
   const root = resolve(env['CLAUDE_PROJECT_DIR'] || findRoot(cwd));
   const cfg = readJson(join(root, 'gates.config.json'));
   const home = env['HOME'] || homedir();
   const liveHosts = uniq([...strs(isRecord(cfg.value) ? cfg.value['liveHosts'] : undefined), ...split(env['SISO_LIVE_HOSTS'])].map((h) => h.toLowerCase()));
   const trunks = uniq([...DEFAULT_TRUNKS, ...strs(isRecord(cfg.value) ? cfg.value['trunks'] : undefined), ...split(env['SISO_TRUNKS'])]);
-  return { root, cwd, home, liveHosts, liveAliases: sshAliases(home, liveHosts), trunks, configError: cfg.error, env };
+  return { root, cwd, home, liveHosts, liveAliases: sshAliases(home, liveHosts), trunks, configError: cfg.error, env, platform };
 }
 
 /** The reader shell-normalize uses for `sh file`, `source file` and `./file.sh`: small regular files only. */
@@ -354,82 +357,6 @@ function codeStrings(code: string): string[] {
   return out;
 }
 const CODE_WRITES = /\b(write\w*|append\w*|createWriteStream|copy\w*|cpSync|cp|rename\w*|move|replace|rm|rmSync|rmtree|unlink\w*|remove|truncate\w*|symlink\w*|chmod\w*|touch|file_put_contents|fopen|FileUtils|outputFile\w*)\b|\bopen\s*\([^)]*,\s*['"][wax]|\bopen\s*\(?\s*\w*\s*,?\s*['"]\s*\+?>|print\s*>|\bsystem\s*\(/;
-
-// ---- block-sleep -----------------------------------------------------------------------------------------------------
-const SLEEPERS = new Set(['sleep', 'usleep', 'gsleep', 'nanosleep', 'snooze']);
-const DURATION = /^\d+(\.\d+)?[smhd]?$/;
-const SLEEP_CODE: Readonly<Record<Lang, RegExp | null>> = {
-  node: /\b(setTimeout|setInterval)\s*\(|Atomics\.wait\b|\bsleep\s*\(|timers\/promises|Bun\.sleep/,
-  python: /\bsleep\s*\(/,
-  perl: /\b(u|nano)?sleep\b/,
-  ruby: /\bsleep\b/,
-  php: /\b(u|time_nano)?sleep\s*\(/,
-  lua: /\bsleep\b/,
-  awk: null,
-  osascript: /\bdelay\s+[\d.]/,
-};
-const SLEEP_FIX = 'start the long command with run_in_background and wait for its completion notice, or wait on the condition: '
-  + '`timeout 300 sh -c \'until COND; do sleep 5; done\'` (an until-loop with a timeout) or the Monitor tool; a fixed sleep never passes.';
-const SLEEP_SEE = '.agents/hooks/block-sleep.sh';
-
-/** The seconds of every literal `sleep N` in the text; a sleep of anything but a plain number is NaN (not a poll interval). */
-const sleepSeconds = (text: string): number[] => [...text.matchAll(/\b(?:\/bin\/|\/usr\/bin\/)?g?sleep\s+([^\s;&|)]+)/g)].map((m) => {
-  const v = /^(\d+(?:\.\d+)?)([smhd]?)$/.exec(m[1] ?? '');
-  return v ? Number(v[1]) * ({ s: 1, m: 60, h: 3600, d: 86400 }[v[2] || 's'] ?? 1) : Number.NaN;
-});
-const POLL_MAX_S = 60;
-const SLEEP_WORD = /\b(?:u|nano|g)?sleep\b|\bsnooze\b/;
-
-/** Whether every sleep in the source sits in a bounded wait on a condition: `until COND; do ...; done` or `while COND` with a
- *  deadline (a `timeout N` around its script, a counter, or the Monitor tool's own timeout), or a `for` loop that
- *  breaks out when its condition holds; each pause at most POLL_MAX_S. A sleep outside such a loop is a fixed sleep. */
-function pollsCondition(texts: readonly string[], tool: string): boolean {
-  const text = texts.join('\n');
-  const loops = [...text.matchAll(/\b(until|while|for)\b([^;\n]*);\s*do\b([\s\S]*?)\bdone\b/g)];
-  if (loops.length === 0) return false;
-  // The loop sits inside the quoted script of a `timeout N` command.
-  const timed = /\b(?:g?timeout)\s+(?:-\S+\s+)*\d+\S*\s+[^;|&\n]*?['"][^'"]*\b(until|while)\b/.test(text);
-  const bounded = tool === 'Monitor' || timed;
-  const ok = loops.every((m) => {
-    const [, kind = '', head = '', body = ''] = m;
-    if (kind === 'for') return /\b(break|exit|return)\b/.test(body);
-    const cond = head.replace(/^\s*!\s*/, '').trim();
-    const counted = /\bSECONDS\b|date \+%s|\s-(lt|le|gt|ge)\s/.test(cond) || (/\b(break|exit|return)\b/.test(body) && /\s-(lt|le|gt|ge)\s|\(\(/.test(body));
-    return cond !== '' && !/^(true|:|1|\[ *1 *\]|\[ *true *\])$/.test(cond) && (bounded || counted);
-  });
-  const outside = text.replace(/\b(until|while|for)\b([^;\n]*);\s*do\b([\s\S]*?)\bdone\b/g, ' ');
-  return ok && !SLEEP_WORD.test(outside) && sleepSeconds(text).every((x) => x <= POLL_MAX_S);
-}
-
-function sleepWhy(c: Cmd, polls: boolean): string | null {
-  const inside = c.wrappers.length ? ` (inside ${c.wrappers.join(', ')})` : '';
-  if (SLEEPERS.has(c.name)) return polls ? null : `\`${show(c)}\` sleeps${inside}.`;
-  if (c.wrappers.includes('watch')) return `\`${show(c)}\` re-runs a command on a timer (watch).`;
-  const args = c.cmd.slice(1);
-  if (c.name === 'read' && args.some((a) => /^-[a-zA-Z]*t/.test(a))) return `\`${show(c)}\` waits on a read timeout.`;
-  const follows = args.some((a) => a === '--follow' || a.startsWith('--follow=') || /^-[a-zA-Z0-9]*[fF]$/.test(a));
-  // `tail --pid=N -f` ends when the process does, and a `timeout N` around a follow bounds it: both wait on a condition.
-  const ends = c.name === 'tail' && (args.some((a) => a.startsWith('--pid=')) || c.wrappers.some((w) => w === 'timeout' || w === 'gtimeout'));
-  const logs = (c.name === 'docker' || c.name === 'podman' || c.name === 'kubectl') && args[0] === 'logs';
-  if (follows && !ends && (c.name === 'tail' || c.name === 'journalctl' || logs)) {
-    return `\`${show(c)}\` follows output forever.`;
-  }
-  if (c.dynamicName && DURATION.test(c.cmd[1] ?? '')) return `\`${show(c)}\` runs a program named by an unresolved expansion with a duration argument, the shape of a hidden sleep.`;
-  return null;
-}
-
-function blockSleep(n: Normalized, tool: string): Verdict | null {
-  const polls = pollsCondition(n.texts, tool);
-  for (const c of n.cmds) {
-    const why = sleepWhy(c, polls);
-    if (why) return verdict('block-sleep', why, SLEEP_FIX, SLEEP_SEE);
-  }
-  for (const i of n.inline) {
-    const m = SLEEP_CODE[i.lang]?.exec(i.code);
-    if (m && !polls) return verdict('block-sleep', `a ${i.lang} one-liner waits (\`${m[0]}\`).`, SLEEP_FIX, SLEEP_SEE);
-  }
-  return null;
-}
 
 // ---- live-and-secret-guard -------------------------------------------------------------------------------------------
 const SEARCH = new Set(['grep', 'egrep', 'fgrep', 'rg', 'ag', 'ack', 'ugrep']);
@@ -1048,7 +975,7 @@ export const ENFORCEMENT_PLANE: readonly string[] = [
   'test/bypass-75.test.ts', 'test/corpus/', 'bin/siso-agent-exec.test.ts', 'bin/siso-check.test.ts',
 ];
 const HOOKS_FIX = 'let the hooks run and fix what they report; if a hook itself is wrong, fix the hook in a commit.';
-const TAMPER_SEE = '.agents/hooks/block-sleep.sh';
+const TAMPER_SEE = '.agents/hooks/command-guard.ts';
 
 /** Only a silent hook skip blocks; plane edits pass (the flywheel stamp and CI see them). */
 function tamper(n: Normalized | null): Verdict | null {
@@ -1092,7 +1019,8 @@ function stopVerify(p: Payload, ctx: Context): Verdict | null {
 
 
 // ---- block ledger ----------------------------------------------------------------------------------------------------
-// Every block appends one JSON line to a local state file, so the weekly census reads it instead of session transcripts:
+// Every block (and each macOS sandbox skip) appends one JSON line to a local state file, so the weekly census reads it
+// instead of session transcripts:
 // {ts, guard, rule, tool, shape, repo}. It holds no command text: `shape` keeps each program's name and its flag names and
 // replaces every argument value with <arg>, so no token, path or secret reaches the file. The file lives in the XDG state
 // directory ($SISO_GUARD_LEDGER overrides it, for tests) and never inside the repo being guarded. A write that fails is
@@ -1104,8 +1032,6 @@ const LEDGER_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [/one-liner reads the whole environment/, 'env-dump-code'], [/secret-named variable/, 'secret-variable'], [/exists to print a credential/, 'token-printer'],
   [/would put .* in the transcript|reads \S*environ/, 'secret-read'],
   [/reads .*(env file|key file|credential|secrets? file|shell history|SSH private key|signing key|Wrangler|files like|\/proc|\.credentials)/, 'secret-read'],
-  [/waits on a read timeout/, 'read-timeout'], [/follows output forever/, 'follow-forever'], [/re-runs a command on a timer/, 'watch'],
-  [/hidden sleep/, 'hidden-sleep'], [/\bsleeps\b|one-liner waits/, 'sleep'],
   [/machine-written/, 'generated-write'],
   [/throws away uncommitted work/, 'git-reset-hard'],
   [/sweeps every agent's/, 'git-stash'], [/stages every change/, 'git-add-all'], [/commits every modified/, 'git-commit-all'],
@@ -1149,16 +1075,18 @@ export function ledgerPath(env: Env, home: string): string {
   return join(env['XDG_STATE_HOME'] || join(home, '.local', 'state'), 'siso-bedrock', 'guard-ledger.jsonl');
 }
 
-/** Appends the rows; false when nothing was written (no block, a path inside the repo, or a write that failed). */
-function recordBlocks(denied: readonly Verdict[], p: Payload, ctx: Context, n: Normalized | null, now: Date): boolean {
-  if (denied.length === 0) return false;
+/** Appends the rows: one per block, one per note (a rule that let a call through, such as the macOS sandbox skip); false
+ *  when nothing was written (nothing to record, a path inside the repo, or a write that failed). */
+function recordBlocks(denied: readonly Verdict[], p: Payload, ctx: Context, n: Normalized | null, now: Date, notes: readonly Note[] = []): boolean {
+  if (denied.length === 0 && notes.length === 0) return false;
   try {
     const file = resolve(ledgerPath(ctx.env, ctx.home));
     const inside = relative(ctx.root, file);
     if (inside === '' || !(inside.startsWith('..') || isAbsolute(inside))) return false; // never inside the repo being guarded
     const shape = shapeOf(p, n);
     const repo = basename(ctx.root).replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 60);
-    const rows = denied.map((v): LedgerRow => ({ ts: now.toISOString(), guard: v.guard, rule: ruleOf(v), tool: p.tool.slice(0, 30), shape, repo }));
+    const row = (guard: Guard, rule: string): LedgerRow => ({ ts: now.toISOString(), guard, rule, tool: p.tool.slice(0, 30), shape, repo });
+    const rows = [...denied.map((v) => row(v.guard, ruleOf(v))), ...notes.map((x) => row(x.guard, x.rule))];
     mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
     appendFileSync(file, rows.map((r) => `${JSON.stringify(r)}\n`).join(''), { mode: 0o600 });
     return true;
@@ -1180,8 +1108,9 @@ function unreadable(guard: Guard, n: Normalized): Verdict | null {
 // bin/siso-agent-exec.ts runs a call with the plane read-only, secrets hidden and no network. It is the agent's choice,
 // not a gate: a session launched with SISO_AGENT_SANDBOX=1 has every Bash call that runs code (an interpreter, a package
 // script, a script file, eval/source) rewritten into it. Every other session runs code as typed; macOS has no bwrap, so
-// the old always-on routing blocked all code there (46 of the census's 113 tamper blocks). An opted-in session where
-// bwrap or prlimit is missing blocks the call rather than silently run it unsandboxed. Not routed: the verify entry
+// the old always-on routing blocked all code there (46 of the census's 113 tamper blocks). An opted-in macOS session runs
+// code as typed with one ledger row per call (sandbox-skipped-darwin); an opted-in Linux session where bwrap or prlimit
+// is missing blocks the call rather than silently run it unsandboxed. Not routed: the verify entry
 // points the Stop hook runs (the sandbox cannot nest: seccomp denies unshare, so bwrap tests cannot run inside it).
 export const AGENT_EXEC = 'bin/siso-agent-exec.ts';
 const RUNNERS = new Set(['node', 'nodejs', 'deno', 'bun', 'tsx', 'ts-node', 'python', 'python3', 'perl', 'ruby', 'php', 'sh', 'bash', 'zsh',
@@ -1189,7 +1118,9 @@ const RUNNERS = new Set(['node', 'nodejs', 'deno', 'bun', 'tsx', 'ts-node', 'pyt
 const UNBOXED = /^\s*(?:npm (?:test|run (?:verify|test:cold|check:fast))(?: --(?: [\w=:./-]+)*)?|node bin\/siso-check\.ts(?: [\w=:./-]+)*)\s*$/;
 const shq = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`;
 const onPath = (bin: string, env: Env): boolean => (env['PATH'] ?? '').split(':').some((d) => d !== '' && existsSync(join(d, bin)));
-export type Route = { readonly kind: 'direct' } | { readonly kind: 'routed'; readonly command: string } | { readonly kind: 'blocked'; readonly verdict: Verdict };
+/** `note`: a ledger rule for a call that ran as typed although the session asked for the sandbox (macOS has no bwrap). */
+export type Route = { readonly kind: 'direct'; readonly note?: string } | { readonly kind: 'routed'; readonly command: string }
+  | { readonly kind: 'blocked'; readonly verdict: Verdict };
 
 /** How a Bash call runs: as typed, or (SISO_AGENT_SANDBOX=1) rewritten into the agent sandbox, or blocked where it cannot run. */
 export function agentExecRoute(p: Payload, ctx: Context): Route {
@@ -1201,6 +1132,9 @@ export function agentExecRoute(p: Payload, ctx: Context): Route {
   if (n.cmds.length === 1 && first !== undefined && first.name === 'node' && first.cmd.some((a) => a.endsWith(AGENT_EXEC))) return { kind: 'direct' };
   const runs = n.opaque.length > 0 || n.inline.length > 0 || n.cmds.some((c) => RUNNERS.has(c.name) || c.program.includes('/'));
   if (!runs) return { kind: 'direct' };
+  // bwrap never exists on macOS, so an opted-in Mac session blocked every code run (46 blocks a week on the Mac mini).
+  // There the call runs as typed and the ledger keeps one row; Linux without bwrap stays fail-closed.
+  if (ctx.platform === 'darwin') return { kind: 'direct', note: 'sandbox-skipped-darwin' };
   if (!onPath('bwrap', ctx.env) || !existsSync('/usr/bin/prlimit')) {
     return { kind: 'blocked', verdict: verdict('tamper-guard', 'this session asked for the agent sandbox (SISO_AGENT_SANDBOX=1), and bwrap + prlimit cannot run here.', 'install bubblewrap and util-linux, or run the session without SISO_AGENT_SANDBOX.', AGENT_EXEC) };
   }
@@ -1210,12 +1144,7 @@ export function agentExecRoute(p: Payload, ctx: Context): Route {
 
 function check(guard: Rule, p: Payload, ctx: Context, n: Normalized | null): Verdict | null {
   if (guard === 'stop-verify') return stopVerify(p, ctx);
-  if (n) {
-    const u = unreadable(guard, n);
-    if (u) return u;
-  }
   switch (guard) {
-    case 'block-sleep': return n ? blockSleep(n, p.tool) : null;
     case 'live-and-secret-guard': return liveAndSecret(p, n, ctx);
     case 'generated-file-guard': return generated(p, n, ctx);
     case 'worktree-guard': return n ? worktree(n, ctx) : null;
@@ -1236,14 +1165,53 @@ export function evaluate(guard: Guard, p: Payload, ctx: Context): Verdict | null
 export function plane(p: Payload, ctx: Context, entry?: Guard): Verdict[] {
   return judge(p, ctx, entry).verdicts;
 }
-function judge(p: Payload, ctx: Context, entry?: Guard): { verdicts: Verdict[]; n: Normalized | null } {
+
+// The walls (live-and-secret-guard, tamper-guard) fail closed: a command they cannot read, or a crash, blocks. The other
+// guards protect work, not secrets, so they fail open: a command they cannot read, or a throw, passes with a ledger row
+// (<rule>-open, guard-error-open), and the walls still judge the same call.
+const FAIL_OPEN: ReadonlySet<Guard> = new Set(['generated-file-guard', 'worktree-guard']);
+interface Note { readonly guard: Guard; readonly rule: string }
+interface Judged { readonly verdicts: Verdict[]; readonly n: Normalized | null; readonly notes: Note[] }
+
+function judge(p: Payload, ctx: Context, entry?: Guard): Judged {
   const guards = entry === undefined ? (PLANE[p.tool] ?? []).flatMap(expand) : expand(entry);
-  const n = p.command !== null && entry !== 'stop-verify' && guards.length ? normalize(p.command, scriptReader(ctx)) : null;
-  return { verdicts: guards.map(g => check(g, p, ctx, n)).filter(v => v !== null), n };
+  let n: Normalized | null = null;
+  let crash: string | null = null;
+  try {
+    n = p.command !== null && entry !== 'stop-verify' && guards.length ? normalize(p.command, scriptReader(ctx)) : null;
+  } catch (error) {
+    crash = errMsg(error);
+  }
+  const verdicts: Verdict[] = [];
+  const notes: Note[] = [];
+  for (const g of guards) {
+    const open = FAIL_OPEN.has(g);
+    const u = crash !== null
+      ? verdict(g, `the command cannot be read (the parser failed: ${crash}); a guard that cannot read a command blocks it.`,
+        'split the command into simpler steps.', '.agents/hooks/shell-normalize.ts')
+      : n ? unreadable(g, n) : null;
+    if (u) {
+      if (open) notes.push({ guard: g, rule: `${ruleOf(u)}-open` });
+      else verdicts.push(u);
+      continue;
+    }
+    if (!open) {
+      const v = check(g, p, ctx, n);
+      if (v) verdicts.push(v);
+      continue;
+    }
+    try {
+      const v = check(g, p, ctx, n);
+      if (v) verdicts.push(v);
+    } catch {
+      notes.push({ guard: g, rule: 'guard-error-open' });
+    }
+  }
+  return { verdicts, n, notes };
 }
 
 type Output = { code: number; stderr: string; stdout?: string };
-export function runHook([name = '']: readonly string[], stdin: string, env: Env): Output {
+export function runHook([name = '']: readonly string[], stdin: string, env: Env, platform: string = process.platform): Output {
   if (!isGuard(name)) return { code: 2, stderr: `BLOCKED (command-guard): unknown guard "${name}"; it fails closed.\n` +
     `Fix: use one of ${GUARDS.join(', ')}.\nSee: .agents/hooks/command-guard.ts\n` };
   const guards = expand(name);
@@ -1253,13 +1221,18 @@ export function runHook([name = '']: readonly string[], stdin: string, env: Env)
   } catch (error) {
     const message = `the hook input could not be parsed (${errMsg(error)}).`;
     const fix = 'the harness sends JSON on stdin; a guard that cannot read it blocks.';
-    return { code: 2, stderr: guards.map(g => format(verdict(g, message, fix, '.agents/hooks/command-guard.ts'))).join('') };
+    const walls = guards.filter((g) => !FAIL_OPEN.has(g));
+    if (walls.length) return { code: 2, stderr: walls.map(g => format(verdict(g, message, fix, '.agents/hooks/command-guard.ts'))).join('') };
+    const blank = parsePayload('{}');
+    recordBlocks([], blank, loadContext(blank, env), null, new Date(), guards.map((g) => ({ guard: g, rule: 'unreadable-input-open' })));
+    return { code: 0, stderr: '' };
   }
-  const ctx = loadContext(payload, env);
-  const { verdicts: denied, n: parsed } = judge(payload, ctx, name);
+  const ctx = loadContext(payload, env, platform);
+  const { verdicts: denied, n: parsed, notes: opened } = judge(payload, ctx, name);
   const route = guards.includes('tamper-guard') && !denied.some(v => v.guard === 'tamper-guard') ? agentExecRoute(payload, ctx) : null;
   if (route?.kind === 'blocked') denied.push(route.verdict);
-  recordBlocks(denied, payload, ctx, parsed, new Date());
+  const notes = [...opened, ...(route?.kind === 'direct' && route.note !== undefined ? [{ guard: 'tamper-guard' as const, rule: route.note }] : [])];
+  recordBlocks(denied, payload, ctx, parsed, new Date(), notes);
   if (denied.length) return { code: 2, stderr: denied.map(format).join('') };
   if (route?.kind !== 'routed') return { code: 0, stderr: '' };
   const updatedInput = { command: route.command };
