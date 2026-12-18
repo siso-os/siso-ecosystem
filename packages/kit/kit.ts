@@ -343,7 +343,9 @@ export function init(dir: string, params: KitParams, opts: InitOptions = {}): st
 const KIT_DIRS = /^\.(agents|claude|github)\//;
 /** `removed`: files the old lock stamped that this kit no longer ships, deleted as stamped. `left`: such files that are
  *  edited, outside the kit's folders or reached through a link, which stay as the repo's own (even with force). */
-export interface SyncReport { readonly updated: string[]; readonly unchanged: string[]; readonly kept: string[]; readonly removed: string[]; readonly left: string[] }
+export interface SyncReport {
+  readonly updated: string[]; readonly unchanged: string[]; readonly kept: string[]; readonly removed: string[]; readonly left: string[];
+}
 export function sync(dir: string, force = false): SyncReport {
   const lock = readLock(dir);
   if (typeof lock === 'string') throw new Error(lock);
@@ -921,7 +923,9 @@ export async function main(argv: readonly string[]): Promise<number> {
       process.stdout.write(`sync: ${r.updated.length} updated, ${r.unchanged.length} unchanged, ${r.kept.length} kept local edits\n`);
       for (const k of r.kept) process.stdout.write(`  kept ${k}: it was edited here; move the change into the kit or pass --force\n`);
       for (const k of r.removed) process.stdout.write(`  removed ${k}: the kit no longer ships it\n`);
-      for (const k of r.left) process.stdout.write(`  left ${k}: the kit no longer ships it and it is not as the kit stamped it, so it stays; delete it if nothing uses it\n`);
+      for (const k of r.left) {
+        process.stdout.write(`  left ${k}: the kit no longer ships it and it is not as the kit stamped it, so it stays; delete it if nothing uses it\n`);
+      }
       return r.kept.length ? 1 : 0;
     }
     if (cmd === 'laws') {

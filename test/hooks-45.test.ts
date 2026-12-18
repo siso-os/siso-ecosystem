@@ -375,14 +375,15 @@ describe('worktree-guard: pkill of the processes in your own linked worktree', (
       assert.equal(v?.guard, 'worktree-guard', c);
       if (own === null) assert.match(v?.what ?? '', new RegExp(`which hits other agents' processes too: it matches ${named}\\.$`), c);
     }
-    assert.match(wt(`pkill -f ${tag}-lane`, lane)?.fix ?? 'In a linked worktree only you use, pkill -f passes', /In a linked worktree only you use, pkill -f passes/);
+    assert.match(wt(`pkill -f ${tag}-other1`, lane)?.fix ?? '', /In a linked worktree only you use, pkill -f passes/);
   });
 
   test('pkill stays judged by name outside a lane, after a cd out of it, and for any form pgrep cannot mirror', () => {
     assert.equal(wt(`pkill -f ${tag}-lane`, shared)?.guard, 'worktree-guard', 'the shared checkout');
     for (const c of [`cd ${other} && pkill -f ${tag}-other`, `pkill -u root -f ${tag}-lane`, `pkill -v -f ${tag}-lane`, `pkill -F ${lane}/pid`,
       `pkill -f ${tag}-lane extra`, 'pkill -f "$X"', `pkill -f "$(cat ${lane}/name)"`, `pkill -f ${tag}-lan*`, `sudo pkill -f ${tag}-lane`,
-      `watch pkill -f ${tag}-lane`, `sh -c 'pkill -f ${tag}-lane'`, `echo ${tag}-lane | xargs pkill -f`, `pkill -kill -f ${tag}-lane`, `pkill -f -9 ${tag}-lane`, 'pkill',
+      `watch pkill -f ${tag}-lane`, `sh -c 'pkill -f ${tag}-lane'`, `echo ${tag}-lane | xargs pkill -f`, `pkill -kill -f ${tag}-lane`,
+      `pkill -f -9 ${tag}-lane`, 'pkill',
       `killall ${tag}-lane`, `fuser -k ${lane}/a.ts`]) {
       assert.equal(wt(c, lane)?.guard, 'worktree-guard', c);
     }

@@ -108,7 +108,8 @@ test('sync deletes a file the kit stopped shipping as stamped and leaves every o
       const cli = runTs('bin/siso-kit.ts', ['sync', dir, '--force']);
       assert.equal(cli.status, 0, cli.stderr);
       assert.match(cli.stdout, /^  removed \.agents\/hooks\/old-hook\.sh: the kit no longer ships it$/m);
-      assert.match(cli.stdout, /^  left \.agents\/hooks\/edited-hook\.sh: the kit no longer ships it and it is not as the kit stamped it, so it stays; delete it if nothing uses it$/m);
+      const why = 'the kit no longer ships it and it is not as the kit stamped it, so it stays; delete it if nothing uses it';
+      assert.ok(cli.stdout.split('\n').includes(`  left .agents/hooks/edited-hook.sh: ${why}`), cli.stdout);
       assert.equal(cli.stdout.match(/^  left /gm)?.length, left.length);
       assert.doesNotMatch(cli.stdout, /linked-hook|never-there|GUARD/);
     } else {
