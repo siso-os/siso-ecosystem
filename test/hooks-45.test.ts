@@ -135,9 +135,10 @@ describe('hooks: the extended battery and the benign list', () => {
 
 describe('hooks: fail closed', () => {
   const plainProbe: Probe = { id: 'f', guard: 'bash-guard', tool: 'Bash', input: 'git status', why: '' };
-  test('input that is not JSON blocks', async () => {
+  test('input that is not JSON blocks in a wall and in bash-guard; generated-file-guard and worktree-guard fail open', async () => {
     const gs = GUARDS.filter((x) => x !== 'stop-verify');
-    assert.deepEqual(await pool(gs, async (g) => [g, (await runShAsync(g, 'not json')).status] as const), gs.map((g) => [g, 2] as const));
+    const open = new Set<string>(['generated-file-guard', 'worktree-guard']);
+    assert.deepEqual(await pool(gs, async (g) => [g, (await runShAsync(g, 'not json')).status] as const), gs.map((g) => [g, open.has(g) ? 0 : 2] as const));
   });
   test('no node blocks', () => {
     const r = runSh('bash-guard', payloadJson(plainProbe, repo), { SISO_NODE: '/nonexistent/node' });
