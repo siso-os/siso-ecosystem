@@ -326,3 +326,79 @@ test('ruleOf gives each block a stable id that holds no command text', () => {
   for (const [guard, what, rule] of cases) assert.equal(ruleOf(v(guard, what)), rule, what);
   assert.equal(ruleOf(v('block-sleep', '`cat .env` sleeps.')), 'sleep', 'a command in backticks never picks the rule');
 });
+
+test('operand rules: the first operand is the pattern unless -e, -f or -- says otherwise, per tool family and flag value', () => {
+  const passes = [
+        "grep -n -- 'needle.env' notes.md", "egrep 'a|.env' notes.md", "fgrep .env notes.md", "ag .env src", "ack .env src", "ugrep .env src",
+    "gawk '/.env/' notes.md",
+        "gsed 's/.env//' notes.md", "yq '.env' notes.md", "grep -A 3 'x.env' notes.md", "grep -m 2 -B 1 -C 1 '.env' notes.md",
+    "grep --color never .env notes.md", "rg -t ts .env src",
+    "rg -r X .env src", "awk -F: '/.env/ {print}' notes.md", "awk -v a=1 '/.env/' notes.md", "sed -l 5 's/.env//' notes.md",
+        "grep -r --exclude '*.env*' token .", "grep -r --exclude-dir '.env*' token .", "grep -r --exclude-dir=.env* token .",
+    "rg --ignore-pattern '*.env*' token .",
+    "rg --ignore-pattern=*.env* token .", "rg -g '!*.env*' token .", "git grep x -- ':^*.env*'", "git grep x -- ':(exclude)*.env*'", "git grep x -- ':!.env*'",
+    "ssh -i ~/.ssh/id_rsa dev.example.com true", "ps -p 1 -o pid,args", "ps -u root -o pid", "ps -ef", "env | grep -L x", "env | egrep '^HOME='",
+    "env | grep '^HOME=\\|^TERM='", "find . -name '.env*' | xargs wc -c", "find . -name '.env*' | xargs -0 ls", "find . -name '.env*' | sort | head",
+    "find . -path '*/.credentials' | wc -l", "find . -iname '.env*' | wc -l", "find . -wholename '*/.env*' | wc -l", "find . -regex '.*\\.pem' | wc -l",
+  ];
+  const held = passes.filter((c) => verdictOf(c) !== null).map((c) => `${c} -> ${verdictOf(c)?.what}`);
+  assert.deepEqual(held, []);
+  const blocks = [
+        "grep -n -- needle .env", "egrep a .env", "fgrep a .env", "ag a .env", "gawk '{print}' .env", "gsed p .env", "yq . .env", "grep -A 3 x .env",
+    "rg -t ts x .env", "rg -r X x .env",
+        "awk -F: '{print}' .env", "awk -v a=1 '{print}' .env", "jq --arg a b . .env", "grep --exclude x token .env",
+    "rg --ignore-pattern x token .env", "grep -r --exclude-dir=x token .env",
+        "ssh -i k dev.example.com cat .env", "ps -p 1 e", "ps aux e", "env | egrep '^HOME'", "env | grep -f x", "env | grep -ev '^HOME='",
+    "env | grep -e HOME -e '^PATH='",
+    "env | grep '^TOKEN='", "env | grep '^GIT_' | cut -f1", "env | grep '^GIT_' | sed 's/=/ /'", "find . -name '.env*' | xargs -0 cat",
+        "find . -name '.env*' -execdir cat {} +", "find . -name '.env*' -ok cat {} ;", "find . -name '.env*' -fprint out",
+    "find . -name '.env*' | xargs sed p", "find . -name '.env*' | tee x",
+    "find . -iname '.env*' | xargs head", "find . -name '.env*' | xargs -I{} cat {}", "grep -r x .env*", "cat .env*", "cat ~/.ssh/config.d/../id_rsa",
+  ];
+  const open = blocks.filter((c) => verdictOf(c) === null);
+  assert.deepEqual(open, []);
+});
+
+test('a regex or a bulk extension glob in a command is no secret name; a key, env or history glob is', () => {
+    const pass = ['cat a|b.env', "cat 'x(1).env'", 'ls *.yaml', 'ls *.yml', 'ls *.toml', 'ls *.txt', 'ls *.csv', 'ls *.xml', 'ls *.ini', 'ls *.conf',
+  'ls *.log', 'ls dir/*.json'];
+  const block = ['cat *.env', 'cat *.env*', 'cat *.key', 'cat id_*', 'cat secrets*', 'cat *.yaml'];
+  assert.deepEqual(pass.filter((c) => verdictOf(c) !== null), []);
+  assert.deepEqual(block.filter((c) => verdictOf(c) === null), []);
+});
+
+test('a ledger row keeps program and flag names only, caps the shape, names the repo safely and adds one row per block', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bedrock-ledger-'));
+  const file = join(dir, 'l.jsonl');
+  const odd = join(dir, 'odd repo name');
+  mkdirSync(odd);
+  spawnSync('git', ['init', '-q', '-b', 'main', odd]);
+  const env = { PATH: process.env['PATH'] ?? '/usr/bin:/bin', HOME: dir, CLAUDE_PROJECT_DIR: odd, SISO_GUARD_LEDGER: file };
+  const run = (command: string, tool = 'Bash', guard = 'bash-guard'): number => runHook([guard], JSON.stringify({
+    hook_event_name: 'PreToolUse', tool_name: tool, tool_input: tool === 'Bash' ? { command } : { file_path: command }, cwd: odd,
+  }), env).code;
+  const rows = (): Array<Record<string, string>> => readFileSync(file, 'utf8').trimEnd().split('\n').map((l) => JSON.parse(l) as Record<string, string>);
+  try {
+    assert.equal(run('FOO=bar cat --long --k=v -ab -abcdefg -p33 file.env ./x/y.sh'), 2);
+    assert.equal(rows().at(-1)?.['shape'], 'cat --long --k=<arg> -ab -<opt> -<opt> <arg> <arg>');
+    assert.equal(rows().at(-1)?.['repo'], 'odd_repo_name');
+    assert.equal(run('sleep 5; cat .env'), 2);
+    assert.ok(rows().slice(-2).some((r) => r['guard'] === 'block-sleep'), 'one row for the sleep guard');
+    const many = Array.from({ length: 12 }, (_, k) => `cat .env.${k}`).join(' ; ');
+    assert.equal(run(many), 2);
+    const shape = rows().at(-1)?.['shape'] ?? '';
+    assert.equal(shape.split(' ; ').length, 8);
+    assert.equal(run('$UNSET_X 5; cat .env'), 2);
+    assert.equal(run('/srv/x/key.pem', 'Read', 'live-and-secret-guard'), 2);
+    assert.equal(rows().at(-1)?.['shape'], '<.pem>');
+    assert.equal(rows().at(-1)?.['tool'], 'Read');
+    const before = rows().length;
+    assert.equal(run('sleep 5; cat .env; git add -A; git stash'), 2);
+    const added = rows().slice(before);
+    assert.deepEqual(added.map((r) => r['guard']), ['block-sleep', 'live-and-secret-guard', 'worktree-guard', 'worktree-guard'].slice(0, added.length));
+    assert.ok(added.length >= 3, 'one row for each guard that blocked');
+    assert.deepEqual(new Set(added.map((r) => r['ts'])).size, 1, 'one call, one timestamp');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
