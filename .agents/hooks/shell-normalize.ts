@@ -153,19 +153,14 @@ class Lexer {
 
   /** Index of the line after the last of these heredoc bodies, which start at `at`; -1 when the input ends inside one. */
   private pastBodies(at: number, docs: ReadonlyArray<{ readonly delim: string; readonly strip: boolean }>): number {
-    let i = at;
+    const lines = this.s.slice(at).split('\n');
+    let k = 0;
     for (const d of docs) {
-      let closed = false;
-      // Bounded by the input: every pass consumes at least one character.
-      while (!closed && i < this.s.length) {
-        const nl = this.s.indexOf('\n', i);
-        const line = this.s.slice(i, nl === -1 ? this.s.length : nl);
-        i = nl === -1 ? this.s.length : nl + 1;
-        closed = (d.strip ? line.replace(/^\t+/, '') : line) === d.delim;
-      }
-      if (!closed) return -1;
+      // each body ends at the first line after the previous one that is its delimiter (tabs stripped for <<-)
+      k = lines.findIndex((line, x) => x >= k && (d.strip ? line.replace(/^\t+/, '') : line) === d.delim) + 1;
+      if (k === 0) return -1;
     }
-    return i;
+    return at + lines.slice(0, k).join('\n').length + 1;
   }
 
   private dollar(q: boolean): void {
