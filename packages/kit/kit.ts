@@ -1,7 +1,7 @@
 // Stamp canonical files, check their content and run the consumer's verification suite.
 // Init seeds missing app files once. Sync preserves client edits unless explicitly forced.
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { ciMain } from '../ci/index.ts';
@@ -339,11 +339,13 @@ export function init(dir: string, params: KitParams, opts: InitOptions = {}): st
   return [...kit, ...seeded].map((s) => s.path).concat(LOCK);
 }
 
-export interface SyncReport { readonly updated: string[]; readonly unchanged: string[]; readonly kept: string[] }
+/** `removed`: files the old lock stamped that this kit no longer ships, deleted as stamped. `left`: such files edited here,
+ *  which stay as the repo's own (even with force: the kit owns them no longer). */
+export interface SyncReport { readonly updated: string[]; readonly unchanged: string[]; readonly kept: string[]; readonly removed: string[]; readonly left: string[] }
 export function sync(dir: string, force = false): SyncReport {
   const lock = readLock(dir);
   if (typeof lock === 'string') throw new Error(lock);
-  const report: SyncReport = { updated: [], unchanged: [], kept: [] };
+  const report: SyncReport = { updated: [], unchanged: [], kept: [], removed: [], left: [] };
   // sync re-pins: the stamped launcher refuses any kit whose commit is not kit.lock's bedrockRef, so keeping in step records this kit's HEAD.
   const bedrockRef = gitHead(KIT_ROOT) || lock.bedrockRef;
   const kit = kitFiles(lock.params, bedrockRef);
@@ -353,6 +355,15 @@ export function sync(dir: string, force = false): SyncReport {
     if (have === sha256(s.body)) report.unchanged.push(s.path);
     else if (have !== null && have !== lock.files[s.path] && !force) report.kept.push(s.path);
     else { write(dir, s); report.updated.push(s.path); }
+  }
+  const shipped = new Set(kit.map((s) => s.path));
+  const top = realpathSync(dir);
+  for (const [path, hash] of Object.entries(lock.files)) {
+    const p = join(dir, path);
+    // Only a plain file inside the repo: never a symlink, a directory or a path that leaves it (also through a linked directory).
+    if (shipped.has(path) || !(existsSync(p) && lstatSync(p).isFile()) || /^\.\.(\/|$)/.test(relative(top, realpathSync(p)))) continue;
+    if (sha256(readFileSync(p)) === hash) { unlinkSync(p); report.removed.push(path); }
+    else report.left.push(path);
   }
   // A sibling kitRoot hint (../siso-ecosystem) survives a sync run from a kit elsewhere (a worktree, the kit store): the
   // launcher finds the pinned commit by search either way, so the lock line does not churn with whoever ran the sync.
@@ -906,6 +917,8 @@ export async function main(argv: readonly string[]): Promise<number> {
       const r = sync(dir, v.force);
       process.stdout.write(`sync: ${r.updated.length} updated, ${r.unchanged.length} unchanged, ${r.kept.length} kept local edits\n`);
       for (const k of r.kept) process.stdout.write(`  kept ${k}: it was edited here; move the change into the kit or pass --force\n`);
+      for (const k of r.removed) process.stdout.write(`  removed ${k}: the kit no longer ships it\n`);
+      for (const k of r.left) process.stdout.write(`  left ${k}: the kit no longer ships it and it was edited here, so it is the repo's own file now\n`);
       return r.kept.length ? 1 : 0;
     }
     if (cmd === 'laws') {

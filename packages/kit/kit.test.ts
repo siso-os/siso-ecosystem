@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, symlinkSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { test } from 'node:test';
-import { parseJson } from '../contract/contract.api.ts';
-import { makeTmp, put } from '../../test-support/support.ts';
+import { isRecord, parseJson, sha256 } from '../contract/contract.api.ts';
+import { makeTmp, put, runTs } from '../../test-support/support.ts';
 import { doctor, init, readLock, sync } from './kit.ts';
 
 const params = { name: 'adopt', role: 'client', liveHosts: [], trunks: ['main'], owners: [] } as const;
@@ -77,6 +77,43 @@ test('stamp and sync preserve both prior and explicit app roots, layout, starter
   assert.deepEqual(sync(dir).updated, []);
   assert.deepEqual(read(dir, 'gates.config.json'), config);
   for (const file of ['index.ts', 'index.test.ts']) assert.equal(existsSync(join(dir, 'packages/app', file)), false);
+});
+
+test('sync deletes a file the kit stopped shipping as stamped, keeps an edited one, and never leaves the repo', t => {
+  const body = '#!/bin/sh\nexit 0\n';
+  for (const force of [false, true]) {
+    const dir = makeTmp(t, 'sync-prune');
+    const outside = makeTmp(t, 'sync-prune-outside');
+    init(dir, params, { git: false });
+    put(dir, { '.agents/hooks/old-hook.sh': body, '.agents/hooks/edited-hook.sh': `${body}# local\n` });
+    put(outside, { 'victim.sh': body });
+    symlinkSync(join(outside, 'victim.sh'), join(dir, '.agents/hooks/linked-hook.sh'));
+    symlinkSync(outside, join(dir, 'linked-dir'));
+    const dropped = ['.agents/hooks/old-hook.sh', '.agents/hooks/edited-hook.sh', '.agents/hooks/linked-hook.sh', 'linked-dir/victim.sh',
+      `../${basename(outside)}/victim.sh`, join(outside, 'victim.sh'), '.agents/hooks/never-there.sh'];
+    const lock = parseJson(readFileSync(join(dir, 'kit.lock'), 'utf8'));
+    const files = isRecord(lock) ? lock['files'] : null;
+    assert.ok(isRecord(lock) && isRecord(files));
+    put(dir, { 'kit.lock': { ...lock, files: { ...files, ...Object.fromEntries(dropped.map((p) => [p, sha256(body)])) } } });
+    if (force) {
+      // The CLI says what went and what stayed; a left file is no conflict, so the exit stays 0.
+      const cli = runTs('bin/siso-kit.ts', ['sync', dir, '--force']);
+      assert.equal(cli.status, 0, cli.stderr);
+      assert.match(cli.stdout, /^  removed \.agents\/hooks\/old-hook\.sh: the kit no longer ships it$/m);
+      assert.match(cli.stdout, /^  left \.agents\/hooks\/edited-hook\.sh: the kit no longer ships it and it was edited here/m);
+      assert.doesNotMatch(cli.stdout, /linked|victim|never-there/);
+    } else {
+      const r = sync(dir);
+      assert.deepEqual([r.removed, r.left], [['.agents/hooks/old-hook.sh'], ['.agents/hooks/edited-hook.sh']]);
+    }
+    assert.equal(existsSync(join(dir, '.agents/hooks/old-hook.sh')), false);
+    assert.equal(readFileSync(join(dir, '.agents/hooks/edited-hook.sh'), 'utf8'), `${body}# local\n`, 'an edited file stays, even with force');
+    assert.equal(readFileSync(join(outside, 'victim.sh'), 'utf8'), body, 'never through a link or a path out of the repo');
+    const after = readLock(dir);
+    assert.ok(typeof after !== 'string');
+    for (const p of dropped) assert.equal(p in after.files, false);
+    assert.deepEqual([sync(dir).removed, sync(dir).left], [[], []]);
+  }
 });
 
 test('a default stamp still supplies the app and a malformed client configuration is rejected before writing', t => {
