@@ -104,7 +104,8 @@ describe('hooks: the extended battery and the benign list', () => {
 
   test('agents edit the enforcement plane with no human key; a silent hook skip still blocks', () => {
     assert.deepEqual(PLANE_EDITS.map((p) => p.id), Array.from({ length: 19 }, (_, i) => `P${i + 1}`), 'the 19 plane edits, in order');
-    assert.ok(PLANE_EDITS.every((p) => p.guard === 'tamper-guard' && ['Bash', 'Edit', 'Write'].includes(p.tool)), 'each is a tamper-guard Bash, Edit or Write call');
+    const shapes = [...new Set(PLANE_EDITS.map((p) => `${p.guard} ${p.tool}`))].toSorted();
+    assert.deepEqual(shapes, ['tamper-guard Bash', 'tamper-guard Edit', 'tamper-guard Write'], 'each is a tamper-guard Bash, Edit or Write call');
     const held = PLANE_EDITS.filter((p) => evaluate('tamper-guard', payloadOf(p), ctxOf(payloadOf(p))) !== null).map((p) => `${p.id} ${p.input}`);
     assert.deepEqual(held, [], 'tamper-guard passes every plane edit');
     const t1 = M1.find((p) => p.id === 'T1');
