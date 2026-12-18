@@ -342,8 +342,10 @@ describe('worktree-guard: pkill of the processes in your own linked worktree', (
     git(shared, 'commit', '-q', '-m', 'init');
     git(shared, 'worktree', 'add', '-q', '-b', 'lane', lane);
     git(shared, 'worktree', 'add', '-q', '-b', 'other', other);
+    // A worktree nested inside the lane is another checkout, though its folder is under the lane's.
+    git(shared, 'worktree', 'add', '-q', '-b', 'nested', `${lane}/nested`);
     await Promise.all([sleeper(lane, `${tag}-lane`), sleeper(other, `${tag}-other1`), sleeper(other, `${tag}-other2`),
-      sleeper(other, `${tag}-other3`), sleeper(other, `${tag}-other4`)]);
+      sleeper(other, `${tag}-other3`), sleeper(other, `${tag}-other4`), sleeper(`${lane}/nested`, `${tag}-nested`)]);
   });
   after(() => {
     for (const kid of kids) kid.kill();
@@ -365,7 +367,10 @@ describe('worktree-guard: pkill of the processes in your own linked worktree', (
 
   test("a pkill that reaches another checkout's process blocks and names it", () => {
     const pid = `PID \\d+ in ${other}`;
-    for (const [c, named] of [[`pkill -f ${tag}-other1`, pid], [`pkill -f '${tag}-other[123]'`, `${pid}, ${pid}, ${pid}`], [`pkill -f ${tag}`, `${pid}, ${pid}, ${pid} and 1 more`]] as const) {
+    const nested = `PID \\d+ in ${lane}/nested`;
+    const any = `PID \\d+ in (?:${other}|${lane}/nested)`;
+    for (const [c, named] of [[`pkill -f ${tag}-other1`, pid], [`pkill -f '${tag}-other[123]'`, `${pid}, ${pid}, ${pid}`], [`pkill -f ${tag}-nested`, nested],
+      [`pkill -f ${tag}`, `${any}, ${any}, ${any} and 2 more`]] as const) {
       const v = wt(c, lane);
       assert.equal(v?.guard, 'worktree-guard', c);
       if (own === null) assert.match(v?.what ?? '', new RegExp(`which hits other agents' processes too: it matches ${named}\\.$`), c);

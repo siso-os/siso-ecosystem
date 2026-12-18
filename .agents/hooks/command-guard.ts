@@ -999,11 +999,18 @@ function killReach(c: Cmd, ctx: Context): string | null | undefined {
   const found = spawnSync('pgrep', [...[...flags].map((f) => `-${f}`), '--', pattern], { encoding: 'utf8', timeout: 5_000 });
   if (found.status === 1) return null;
   if (found.status !== 0) return undefined;
+  // A directory under the lane can be a checkout of its own (a nested worktree or clone): its git top level decides.
+  const tops = new Map<string, string>();
+  const topOf = (d: string): string => {
+    const r = tops.get(d) ?? spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd: d, encoding: 'utf8', timeout: 5_000 }).stdout.trim();
+    tops.set(d, r);
+    return r;
+  };
   const away: string[] = [];
   for (const pid of found.stdout.split('\n').filter((x) => /^\d+$/.test(x) && Number(x) !== process.pid)) {
     let where: string;
     try { where = realpathSync(`/proc/${pid}/cwd`); } catch { return undefined; } // another user's, or gone: cannot know
-    if (!inTree(where)) away.push(`PID ${pid} in ${where}`);
+    if (!inTree(where) || topOf(where) !== tree) away.push(`PID ${pid} in ${where}`);
   }
   return away.length ? away.slice(0, 3).join(', ') + (away.length > 3 ? ` and ${away.length - 3} more` : '') : null;
 }
