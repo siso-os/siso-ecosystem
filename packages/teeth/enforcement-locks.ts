@@ -1,7 +1,7 @@
 // Locks on the enforcement plane itself (audit sections 5.2 and 5.4): the T3 floor and --deny-warnings in the check
 // runner, the hook wiring in .claude/settings.json, the hook entry points, CODEOWNERS over every plane path, and a
 // `test` script that goes through strict-test-assert and filters nothing out. These are statements about content, not hashes, so re-hashing
-// a lock file cannot satisfy them: weakening one means editing this file, which CODEOWNERS and the tamper guard cover.
+// a lock file cannot satisfy them: weakening one means editing this file, which CODEOWNERS and the flywheel stamp cover.
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -17,7 +17,7 @@ const finding = (rule: string, file: string, line: number, message: string, fix:
 
 /**
  * Paths whose edit changes what the checks check. Each one that exists needs an owner in CODEOWNERS. One source: the
- * hooks' ENFORCEMENT_PLANE minus what git never tracks (.git/, .out/), so the tamper guard, the agent sandbox, the
+ * hooks' ENFORCEMENT_PLANE minus what git never tracks (.git/, .out/), so the flywheel stamp, the agent sandbox, the
  * CODEOWNERS lock and the kit's stamped CODEOWNERS (packages/kit/kit.ts) can never disagree (re-audit #3, E6: the kit
  * stamped eight owners, the lock demanded fifteen, and a stamped repo with a rules.json failed one or the other).
  */
@@ -144,7 +144,7 @@ const LEDGER_SPEC = 'packages/formal/idempotency-ledger.qnt';
 /**
  * sha256 of each definition, whitespace collapsed (re-audit #2, P06: Q2 turned `releaseEnds` into a tautology and Q4
  * weakened `releaseCanEnd`, and only a stale receipt hash noticed). Changing a property means changing its pin here,
- * in the same reviewed change: CODEOWNERS and the tamper guard cover this file.
+ * in the same reviewed change: CODEOWNERS and the flywheel stamp cover this file.
  */
 const PROPERTY_PINS: Readonly<Record<string, string>> = {
   releaseEnds: '2cae194d7ebd92fea40b26f69824efc9c606a2fdfc7d7256a6f5d88ba7e64023',

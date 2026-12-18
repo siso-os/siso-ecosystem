@@ -25,7 +25,7 @@ claim. Throughput scales with agents only if landing stays green and auditing st
 - `packages/fleet/scope.ts`, `leaf-guard.ts` and `dispatch-preflight.ts`: an out-of-scope write fails
   `packages/fleet/fleet.test.ts`. [exists]
 - `.agents/hooks/command-guard.ts` `worktree-guard`: refuses trunk force-push, `reset --hard`, `stash` and `add -A`.
-  Its fixtures are guarded by `tamper-guard`. [exists]
+  Its fixtures sit in the enforcement plane, so the flywheel stamp shows every change to them. [exists]
 - `bin/siso-land.ts` (merge-queue driver over `git worktree`): rebases, runs `npm run verify` and
   `npm run prove -- --check`, and fast-forwards trunk only on exit 0. Planted fixture: two branches that are green alone
   and red together must not both land. Test: `bin/siso-land.test.ts`. [new (planned): not built yet]
