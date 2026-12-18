@@ -829,19 +829,27 @@ function unwrap(argv: readonly string[]): Unwrapped {
     }
     if (name === 'env' || name === 'genv') {
       wrappers.push(name);
+      const args = [...rest];
       let k = 0;
-      const out: string[] = [];
-      for (; k < rest.length; k++) {
-        const a = rest[k] ?? '';
-        if (a === '-u' || a === '-C' || a === '--unset' || a === '--chdir') { k++; continue; }
-        if (a === '-S' || a === '--split-string') { out.push(...(rest[k + 1] ?? '').split(/\s+/).filter(Boolean)); k++; continue; }
-        if (a.startsWith('--split-string=')) { out.push(...a.slice(15).split(/\s+/).filter(Boolean)); continue; }
+      for (; k < args.length; k++) {
+        const a = args[k] ?? '';
+        // -u, -C and -S take a value, attached (`-uX`, `-iS"cat x"`, `--chdir=d`) or the next word. -S splits its value into
+        // words that take its place, options included, as env does (`env -S"-i cat x"`); quotes in it only group.
+        const short = /^-[0iv]*([uCS])(.*)$/s.exec(a);
+        const long = /^--(unset|chdir|split-string)(?:=(.*))?$/s.exec(a);
+        const opt = short?.[1] ?? ({ unset: 'u', chdir: 'C', 'split-string': 'S' } as Readonly<Record<string, string>>)[long?.[1] ?? ''];
+        if (opt !== undefined) {
+          const attached = short ? short[2] : long?.[2];
+          const value = attached ? attached : args[++k] ?? '';
+          if (opt === 'S') args.splice(k + 1, 0, ...value.split(/\s+/).filter(Boolean).map((w) => w.replace(/["'\\]/g, '')));
+          continue;
+        }
         if (a.startsWith('-')) continue;
         const m = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/s.exec(a);
         if (m) { assigns.set(m[1] ?? '', m[2] ?? ''); continue; }
         break;
       }
-      cmd = [...out, ...rest.slice(k)];
+      cmd = args.slice(k);
       if (!cmd.length) { cmd = [name, ...rest.filter((a) => a.startsWith('-'))]; wrappers.pop(); break; }
       continue;
     }

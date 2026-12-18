@@ -692,3 +692,12 @@ test('a recursive rm resolves $HOME and a fresh mktemp name, and blocks a glob t
     assert.match(verdictOf(c)?.what ?? 'pass', /reads \/etc\/shadow/, c);
   }
 });
+
+// env -S splits one word into the command env runs, options included; a value-taking option keeps its value out of the command.
+test('a command hidden in env -S, or after an env option that takes a value, is judged like any other', () => {
+  for (const c of ['env -S"cat .env"', 'env -iS"cat .env"', 'env -S"-i cat .env"', 'env --split-string="cat .env"', "env -S 'cat .env'",
+    'env -uHOME cat .env', `env -S"cat '.env'"`, 'env -u HOME -S "cat .env"', 'env --unset=HOME cat .env', 'env -C . cat .env']) {
+    assert.match(verdictOf(c)?.what ?? 'pass', /reads the env file \.env/, c);
+  }
+  for (const c of ['env -S"cat notes.md"', 'env -uFOO cat notes.md', 'env -S "echo hi"', 'env -C src ls']) assert.equal(verdictOf(c), null, c);
+});
