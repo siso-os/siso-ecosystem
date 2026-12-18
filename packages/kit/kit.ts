@@ -2,7 +2,7 @@
 // Init seeds missing app files once. Sync preserves client edits unless explicitly forced.
 import { spawn, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { dirname, isAbsolute, join, posix, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { ciMain } from '../ci/index.ts';
 import { DAEMON_POLICY, astGrepOwner, formatV2Finding as formatFinding, runV2, type V2Finding as Finding } from '../gates/index.ts';
@@ -339,8 +339,10 @@ export function init(dir: string, params: KitParams, opts: InitOptions = {}): st
   return [...kit, ...seeded].map((s) => s.path).concat(LOCK);
 }
 
-/** `removed`: files the old lock stamped that this kit no longer ships, deleted as stamped. `left`: such files edited here,
- *  which stay as the repo's own (even with force: the kit owns them no longer). */
+/** The folders the kit stamps files into: the only places a sync deletes a file the kit stopped shipping. */
+const KIT_DIRS = /^\.(agents|claude|github)\//;
+/** `removed`: files the old lock stamped that this kit no longer ships, deleted as stamped. `left`: such files that are
+ *  edited, outside the kit's folders or reached through a link, which stay as the repo's own (even with force). */
 export interface SyncReport { readonly updated: string[]; readonly unchanged: string[]; readonly kept: string[]; readonly removed: string[]; readonly left: string[] }
 export function sync(dir: string, force = false): SyncReport {
   const lock = readLock(dir);
@@ -356,13 +358,14 @@ export function sync(dir: string, force = false): SyncReport {
     else if (have !== null && have !== lock.files[s.path] && !force) report.kept.push(s.path);
     else { write(dir, s); report.updated.push(s.path); }
   }
-  const shipped = new Set(kit.map((s) => s.path));
+  const shipped = new Set(kit.map((s) => s.path.toLowerCase())); // a case-only rename is the same file on macOS
   const top = realpathSync(dir);
   for (const [path, hash] of Object.entries(lock.files)) {
     const p = join(dir, path);
-    // Only a plain file inside the repo: never a symlink, a directory or a path that leaves it (also through a linked directory).
-    if (shipped.has(path) || !(existsSync(p) && lstatSync(p).isFile()) || /^\.\.(\/|$)/.test(relative(top, realpathSync(p)))) continue;
-    if (sha256(readFileSync(p)) === hash) { unlinkSync(p); report.removed.push(path); }
+    if (shipped.has(path.toLowerCase()) || !existsSync(p) || !lstatSync(p).isFile()) continue;
+    // The kit's to delete: a key as the kit writes it, in the kit's own folders, reached through no link, with the bytes it stamped.
+    const stamped = KIT_DIRS.test(path) && posix.normalize(path) === path && realpathSync(p) === join(top, path);
+    if (stamped && sha256(readFileSync(p)) === hash) { unlinkSync(p); report.removed.push(path); }
     else report.left.push(path);
   }
   // A sibling kitRoot hint (../siso-ecosystem) survives a sync run from a kit elsewhere (a worktree, the kit store): the
@@ -918,7 +921,7 @@ export async function main(argv: readonly string[]): Promise<number> {
       process.stdout.write(`sync: ${r.updated.length} updated, ${r.unchanged.length} unchanged, ${r.kept.length} kept local edits\n`);
       for (const k of r.kept) process.stdout.write(`  kept ${k}: it was edited here; move the change into the kit or pass --force\n`);
       for (const k of r.removed) process.stdout.write(`  removed ${k}: the kit no longer ships it\n`);
-      for (const k of r.left) process.stdout.write(`  left ${k}: the kit no longer ships it and it was edited here, so it is the repo's own file now\n`);
+      for (const k of r.left) process.stdout.write(`  left ${k}: the kit no longer ships it and it is not as the kit stamped it, so it stays; delete it if nothing uses it\n`);
       return r.kept.length ? 1 : 0;
     }
     if (cmd === 'laws') {

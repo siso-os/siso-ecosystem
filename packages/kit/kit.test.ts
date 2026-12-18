@@ -79,39 +79,52 @@ test('stamp and sync preserve both prior and explicit app roots, layout, starter
   for (const file of ['index.ts', 'index.test.ts']) assert.equal(existsSync(join(dir, 'packages/app', file)), false);
 });
 
-test('sync deletes a file the kit stopped shipping as stamped, keeps an edited one, and never leaves the repo', t => {
+test('sync deletes a file the kit stopped shipping as stamped and leaves every other one in place', t => {
   const body = '#!/bin/sh\nexit 0\n';
   for (const force of [false, true]) {
     const dir = makeTmp(t, 'sync-prune');
     const outside = makeTmp(t, 'sync-prune-outside');
     init(dir, params, { git: false });
-    put(dir, { '.agents/hooks/old-hook.sh': body, '.agents/hooks/edited-hook.sh': `${body}# local\n` });
+    const shipped = readFileSync(join(dir, '.agents/hooks/guard.sh'));
+    put(dir, { '.agents/hooks/old-hook.sh': body, '.agents/hooks/edited-hook.sh': `${body}# local\n`, '.agents/real/f': body, 'src.ts': body,
+      '.git/x/y': body, '.agents/hooks/GUARD.sh': shipped.toString() });
     put(outside, { 'victim.sh': body });
     symlinkSync(join(outside, 'victim.sh'), join(dir, '.agents/hooks/linked-hook.sh'));
     symlinkSync(outside, join(dir, 'linked-dir'));
-    const dropped = ['.agents/hooks/old-hook.sh', '.agents/hooks/edited-hook.sh', '.agents/hooks/linked-hook.sh', 'linked-dir/victim.sh',
-      `../${basename(outside)}/victim.sh`, join(outside, 'victim.sh'), '.agents/hooks/never-there.sh'];
+    symlinkSync('real', join(dir, '.agents/lnk'));
+    // Left in place, as named: edited; reached through a link out of the repo or inside it; a key no kit writes (`./`, `..`);
+    // outside the kit's folders. Skipped: a symlink, a missing file, and a case-only twin of a file the kit still ships.
+    const left = ['.agents/hooks/edited-hook.sh', 'linked-dir/victim.sh', `../${basename(outside)}/victim.sh`, './.agents/hooks/guard.sh',
+      '.agents/lnk/f', 'src.ts', '.git/x/y'];
+    const dropped = ['.agents/hooks/old-hook.sh', ...left, '.agents/hooks/linked-hook.sh', join(outside, 'victim.sh'), '.agents/hooks/never-there.sh',
+      '.agents/hooks/GUARD.sh'];
     const lock = parseJson(readFileSync(join(dir, 'kit.lock'), 'utf8'));
     const files = isRecord(lock) ? lock['files'] : null;
     assert.ok(isRecord(lock) && isRecord(files));
-    put(dir, { 'kit.lock': { ...lock, files: { ...files, ...Object.fromEntries(dropped.map((p) => [p, sha256(body)])) } } });
+    const hashOf = (k: string): string => (k.startsWith('./') || k.endsWith('GUARD.sh') ? sha256(shipped) : sha256(body));
+    put(dir, { 'kit.lock': { ...lock, files: { ...files, ...Object.fromEntries(dropped.map((k) => [k, hashOf(k)])) } } });
     if (force) {
       // The CLI says what went and what stayed; a left file is no conflict, so the exit stays 0.
       const cli = runTs('bin/siso-kit.ts', ['sync', dir, '--force']);
       assert.equal(cli.status, 0, cli.stderr);
       assert.match(cli.stdout, /^  removed \.agents\/hooks\/old-hook\.sh: the kit no longer ships it$/m);
-      assert.match(cli.stdout, /^  left \.agents\/hooks\/edited-hook\.sh: the kit no longer ships it and it was edited here/m);
-      assert.doesNotMatch(cli.stdout, /linked|victim|never-there/);
+      assert.match(cli.stdout, /^  left \.agents\/hooks\/edited-hook\.sh: the kit no longer ships it and it is not as the kit stamped it, so it stays; delete it if nothing uses it$/m);
+      assert.equal(cli.stdout.match(/^  left /gm)?.length, left.length);
+      assert.doesNotMatch(cli.stdout, /linked-hook|never-there|GUARD/);
     } else {
       const r = sync(dir);
-      assert.deepEqual([r.removed, r.left], [['.agents/hooks/old-hook.sh'], ['.agents/hooks/edited-hook.sh']]);
+      assert.deepEqual([r.removed, r.left], [['.agents/hooks/old-hook.sh'], left]);
     }
     assert.equal(existsSync(join(dir, '.agents/hooks/old-hook.sh')), false);
     assert.equal(readFileSync(join(dir, '.agents/hooks/edited-hook.sh'), 'utf8'), `${body}# local\n`, 'an edited file stays, even with force');
-    assert.equal(readFileSync(join(outside, 'victim.sh'), 'utf8'), body, 'never through a link or a path out of the repo');
+    for (const kept of [join(outside, 'victim.sh'), join(dir, '.agents/real/f'), join(dir, 'src.ts'), join(dir, '.git/x/y')]) {
+      assert.equal(readFileSync(kept, 'utf8'), body, kept);
+    }
+    assert.deepEqual(readFileSync(join(dir, '.agents/hooks/guard.sh')), shipped, 'a file the kit still ships stays');
+    assert.equal(existsSync(join(dir, '.agents/hooks/GUARD.sh')), true);
     const after = readLock(dir);
     assert.ok(typeof after !== 'string');
-    for (const p of dropped) assert.equal(p in after.files, false);
+    for (const k of dropped) assert.equal(k in after.files, false);
     assert.deepEqual([sync(dir).removed, sync(dir).left], [[], []]);
   }
 });
