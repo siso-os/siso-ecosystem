@@ -124,7 +124,8 @@ class Lexer {
       const c = this.s[j];
       if (c === '\n' && waiting.length) {
         const next = this.pastBodies(j + 1, waiting.splice(0));
-        if (next === -1) return -1;
+        // -1 when a body never closes; a closed body ends past this newline, so the scan only ever moves forward
+        if (next < j + 2) return -1;
         j = next - 1;
         continue;
       }
