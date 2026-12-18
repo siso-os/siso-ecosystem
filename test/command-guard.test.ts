@@ -110,6 +110,6 @@ test('runHook: a guard answers for itself, unreadable input blocks, a clean call
   const both = runHook(['bash-guard'], input('sleep 30 && node -e "1"'), { ...env, SISO_AGENT_SANDBOX: '1' });
   assert.equal(both.code, 2);
   assert.match(both.stderr, /BLOCKED \(block-sleep\)/);
-  assert.match(both.stderr, /BLOCKED \(tamper-guard\): this session asked for the agent sandbox \(SISO_AGENT_SANDBOX=1\), and bwrap \+ prlimit cannot run here/,
-    'another guard\'s block does not hide that the opted-in sandbox cannot run');
+  assert.match(both.stderr, /BLOCKED \(tamper-guard\): this session asked for the agent sandbox \(SISO_AGENT_SANDBOX=1\), and bwrap \+ prlimit cannot run here\.\nFix: install bubblewrap and util-linux, or run the session without SISO_AGENT_SANDBOX\.\nSee: bin\/siso-agent-exec\.ts\n/,
+    'another guard\'s block does not hide that the opted-in sandbox cannot run, and its fix is the agent\'s own');
 });

@@ -39,7 +39,10 @@ test('P16: adding 100 source lines without lowering anything is red; --write ref
   assert.equal(run(repo, '--write'), 0);
   assert.equal(readBudget(repo).sourceLines, 4, 'cutting code lowers the budget');
   writeFileSync(join(repo, BUDGET_FILE), renderBudget({ ...readBudget(repo), sourceLines: 400 }));
-  assert.equal(run(repo), 1, 'an allowance far above the tree is slack');
+  let out = '';
+  const mOut = t.mock.method(process.stdout, 'write', (chunk: string | Uint8Array) => { out += String(chunk); return true; });
+  try { assert.equal(run(repo), 1, 'an allowance far above the tree is slack'); } finally { mOut.mock.restore(); }
+  assert.match(out, /: shape\/budget-slack: /, 'the open finding is printed, not just counted');
   assert.equal(run(repo, '--write'), 0, 'slack alone never refuses the --write that cures it');
   assert.equal(readBudget(repo).sourceLines, 4, 'the cure lowered the slack allowance');
   const b = { lineLength: 160, sourceLines: 50, overLong: { 'x.ts': 3, 'y.ts': 1 } };
