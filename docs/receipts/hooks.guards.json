@@ -6,17 +6,17 @@
     {
       "exit": 0,
       "harnessOk": true,
-      "tests": 26
+      "tests": 28
     },
     {
       "exit": 0,
       "harnessOk": true,
-      "tests": 26
+      "tests": 28
     }
   ],
   "inputs": {
     "files": 23,
-    "sha256": "7233c4fed110f7e757d79239eb99a002ce72e0672ae82d0918f6f22e9f903255"
+    "sha256": "7e93b20f8ce9a9be4e08f8c96b9952d590570c865561e6cb9b30c4dedfe4f214"
   },
   "planted": {
     "mutants": [
@@ -28,5 +28,5 @@
       "M-W14"
     ]
   },
-  "ms": 7990
+  "ms": 6703
 }
