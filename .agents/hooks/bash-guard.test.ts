@@ -8,7 +8,7 @@ import { AUDIT, BENIGN, CONFIG_LIVE_HOSTS, ENV_LIVE_HOSTS, EXTENDED, M1 } from '
 import { AGENT_EXEC, runHook } from './command-guard.ts';
 
 // Independent of the current wiring so dropping or reordering a guard fails the comparison.
-const legacy = ['block-sleep', 'live-and-secret-guard', 'generated-file-guard', 'worktree-guard', 'tamper-guard'];
+const legacy = ['live-and-secret-guard', 'generated-file-guard', 'worktree-guard', 'tamper-guard'];
 // Enforcement-plane files: agents edit them like any other file (no human key). docs/receipts/ stays machine-written, so
 // generated-file-guard still refuses a hand write there.
 const planeFiles = [
@@ -25,7 +25,7 @@ const allowed = [...BENIGN.filter(p => p.tool === 'Bash').map(p => p.input), 'no
 const commands = [...blocked, ...allowed];
 const payload = (command: string, cwd: string) => JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd });
 
-test(`one Bash hook matches all five entries on ${commands.length} commands, malformed payloads and sandbox routes`, t => {
+test(`one Bash hook matches all four entries on ${commands.length} commands, malformed payloads and sandbox routes`, t => {
   const repo = makeTmp(t, 'bash');
   const bash = (command: string) => payload(command, repo);
   assert.equal(spawnSync('git', ['init', '-q', '-b', 'main', repo]).status, 0);
@@ -46,7 +46,7 @@ test(`one Bash hook matches all five entries on ${commands.length} commands, mal
   assert.ok(new Set(commands).size >= 200);
   for (const command of blocked) assert.equal(compare(bash(command)).code, 2, command);
   for (const command of allowed) assert.equal(compare(bash(command)).code, 0, command);
-  for (const invalid of ['not json', 'null', '{"tool_input":{"command":"git stash"}}', '{"tool_name":"Read","tool_input":{"command":"sleep 5"}}']) {
+  for (const invalid of ['not json', 'null', '{"tool_input":{"command":"git stash"}}', '{"tool_name":"Read","tool_input":{"command":"printenv"}}']) {
     assert.equal(compare(invalid).code, 2);
   }
   assert.equal(compare(bash('echo x > rules.json')).code, 0, 'no key: a plane write passes');

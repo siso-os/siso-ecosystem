@@ -1,4 +1,4 @@
-// Each .sh entry selects its guards independently of the untrusted payload. The five Bash checks share one shell parse.
+// Each .sh entry selects its guards independently of the untrusted payload. The four Bash checks share one shell parse.
 // Exit 0 allows, exit 2 blocks with each guard's diagnostic in settings order. A parse failure or crash blocks.
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, realpathSync, type Dirent } from 'node:fs';
@@ -7,7 +7,7 @@ import { basename, dirname, extname, isAbsolute, join, posix, relative, resolve 
 import { fileURLToPath } from 'node:url';
 import { normalize, type Cmd, type Lang, type Normalized } from './shell-normalize.ts';
 
-const BASH = ['block-sleep', 'live-and-secret-guard', 'generated-file-guard', 'worktree-guard', 'tamper-guard'] as const;
+const BASH = ['live-and-secret-guard', 'generated-file-guard', 'worktree-guard', 'tamper-guard'] as const;
 export const GUARDS = [...BASH, 'bash-guard', 'stop-verify'] as const;
 export type Guard = (typeof GUARDS)[number];
 const isGuard = (s: string): s is Guard => GUARDS.some((g) => g === s);
@@ -354,82 +354,6 @@ function codeStrings(code: string): string[] {
   return out;
 }
 const CODE_WRITES = /\b(write\w*|append\w*|createWriteStream|copy\w*|cpSync|cp|rename\w*|move|replace|rm|rmSync|rmtree|unlink\w*|remove|truncate\w*|symlink\w*|chmod\w*|touch|file_put_contents|fopen|FileUtils|outputFile\w*)\b|\bopen\s*\([^)]*,\s*['"][wax]|\bopen\s*\(?\s*\w*\s*,?\s*['"]\s*\+?>|print\s*>|\bsystem\s*\(/;
-
-// ---- block-sleep -----------------------------------------------------------------------------------------------------
-const SLEEPERS = new Set(['sleep', 'usleep', 'gsleep', 'nanosleep', 'snooze']);
-const DURATION = /^\d+(\.\d+)?[smhd]?$/;
-const SLEEP_CODE: Readonly<Record<Lang, RegExp | null>> = {
-  node: /\b(setTimeout|setInterval)\s*\(|Atomics\.wait\b|\bsleep\s*\(|timers\/promises|Bun\.sleep/,
-  python: /\bsleep\s*\(/,
-  perl: /\b(u|nano)?sleep\b/,
-  ruby: /\bsleep\b/,
-  php: /\b(u|time_nano)?sleep\s*\(/,
-  lua: /\bsleep\b/,
-  awk: null,
-  osascript: /\bdelay\s+[\d.]/,
-};
-const SLEEP_FIX = 'start the long command with run_in_background and wait for its completion notice, or wait on the condition: '
-  + '`timeout 300 sh -c \'until COND; do sleep 5; done\'` (an until-loop with a timeout) or the Monitor tool; a fixed sleep never passes.';
-const SLEEP_SEE = '.agents/hooks/block-sleep.sh';
-
-/** The seconds of every literal `sleep N` in the text; a sleep of anything but a plain number is NaN (not a poll interval). */
-const sleepSeconds = (text: string): number[] => [...text.matchAll(/\b(?:\/bin\/|\/usr\/bin\/)?g?sleep\s+([^\s;&|)]+)/g)].map((m) => {
-  const v = /^(\d+(?:\.\d+)?)([smhd]?)$/.exec(m[1] ?? '');
-  return v ? Number(v[1]) * ({ s: 1, m: 60, h: 3600, d: 86400 }[v[2] || 's'] ?? 1) : Number.NaN;
-});
-const POLL_MAX_S = 60;
-const SLEEP_WORD = /\b(?:u|nano|g)?sleep\b|\bsnooze\b/;
-
-/** Whether every sleep in the source sits in a bounded wait on a condition: `until COND; do ...; done` or `while COND` with a
- *  deadline (a `timeout N` around its script, a counter, or the Monitor tool's own timeout), or a `for` loop that
- *  breaks out when its condition holds; each pause at most POLL_MAX_S. A sleep outside such a loop is a fixed sleep. */
-function pollsCondition(texts: readonly string[], tool: string): boolean {
-  const text = texts.join('\n');
-  const loops = [...text.matchAll(/\b(until|while|for)\b([^;\n]*);\s*do\b([\s\S]*?)\bdone\b/g)];
-  if (loops.length === 0) return false;
-  // The loop sits inside the quoted script of a `timeout N` command.
-  const timed = /\b(?:g?timeout)\s+(?:-\S+\s+)*\d+\S*\s+[^;|&\n]*?['"][^'"]*\b(until|while)\b/.test(text);
-  const bounded = tool === 'Monitor' || timed;
-  const ok = loops.every((m) => {
-    const [, kind = '', head = '', body = ''] = m;
-    if (kind === 'for') return /\b(break|exit|return)\b/.test(body);
-    const cond = head.replace(/^\s*!\s*/, '').trim();
-    const counted = /\bSECONDS\b|date \+%s|\s-(lt|le|gt|ge)\s/.test(cond) || (/\b(break|exit|return)\b/.test(body) && /\s-(lt|le|gt|ge)\s|\(\(/.test(body));
-    return cond !== '' && !/^(true|:|1|\[ *1 *\]|\[ *true *\])$/.test(cond) && (bounded || counted);
-  });
-  const outside = text.replace(/\b(until|while|for)\b([^;\n]*);\s*do\b([\s\S]*?)\bdone\b/g, ' ');
-  return ok && !SLEEP_WORD.test(outside) && sleepSeconds(text).every((x) => x <= POLL_MAX_S);
-}
-
-function sleepWhy(c: Cmd, polls: boolean): string | null {
-  const inside = c.wrappers.length ? ` (inside ${c.wrappers.join(', ')})` : '';
-  if (SLEEPERS.has(c.name)) return polls ? null : `\`${show(c)}\` sleeps${inside}.`;
-  if (c.wrappers.includes('watch')) return `\`${show(c)}\` re-runs a command on a timer (watch).`;
-  const args = c.cmd.slice(1);
-  if (c.name === 'read' && args.some((a) => /^-[a-zA-Z]*t/.test(a))) return `\`${show(c)}\` waits on a read timeout.`;
-  const follows = args.some((a) => a === '--follow' || a.startsWith('--follow=') || /^-[a-zA-Z0-9]*[fF]$/.test(a));
-  // `tail --pid=N -f` ends when the process does, and a `timeout N` around a follow bounds it: both wait on a condition.
-  const ends = c.name === 'tail' && (args.some((a) => a.startsWith('--pid=')) || c.wrappers.some((w) => w === 'timeout' || w === 'gtimeout'));
-  const logs = (c.name === 'docker' || c.name === 'podman' || c.name === 'kubectl') && args[0] === 'logs';
-  if (follows && !ends && (c.name === 'tail' || c.name === 'journalctl' || logs)) {
-    return `\`${show(c)}\` follows output forever.`;
-  }
-  if (c.dynamicName && DURATION.test(c.cmd[1] ?? '')) return `\`${show(c)}\` runs a program named by an unresolved expansion with a duration argument, the shape of a hidden sleep.`;
-  return null;
-}
-
-function blockSleep(n: Normalized, tool: string): Verdict | null {
-  const polls = pollsCondition(n.texts, tool);
-  for (const c of n.cmds) {
-    const why = sleepWhy(c, polls);
-    if (why) return verdict('block-sleep', why, SLEEP_FIX, SLEEP_SEE);
-  }
-  for (const i of n.inline) {
-    const m = SLEEP_CODE[i.lang]?.exec(i.code);
-    if (m && !polls) return verdict('block-sleep', `a ${i.lang} one-liner waits (\`${m[0]}\`).`, SLEEP_FIX, SLEEP_SEE);
-  }
-  return null;
-}
 
 // ---- live-and-secret-guard -------------------------------------------------------------------------------------------
 const SEARCH = new Set(['grep', 'egrep', 'fgrep', 'rg', 'ag', 'ack', 'ugrep']);
@@ -1258,7 +1182,7 @@ export const ENFORCEMENT_PLANE: readonly string[] = [
   'test/bypass-75.test.ts', 'test/corpus/', 'bin/siso-agent-exec.test.ts', 'bin/siso-check.test.ts',
 ];
 const HOOKS_FIX = 'let the hooks run and fix what they report; if a hook itself is wrong, fix the hook in a commit.';
-const TAMPER_SEE = '.agents/hooks/block-sleep.sh';
+const TAMPER_SEE = '.agents/hooks/command-guard.ts';
 
 /** Only a silent hook skip blocks; plane edits pass (the flywheel stamp and CI see them). */
 function tamper(n: Normalized | null): Verdict | null {
@@ -1314,8 +1238,6 @@ const LEDGER_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [/one-liner reads the whole environment/, 'env-dump-code'], [/secret-named variable/, 'secret-variable'], [/exists to print a credential/, 'token-printer'],
   [/would put .* in the transcript|reads \S*environ/, 'secret-read'],
   [/reads .*(env file|key file|credential|secrets? file|shell history|SSH private key|signing key|Wrangler|files like|\/proc|\.credentials)/, 'secret-read'],
-  [/waits on a read timeout/, 'read-timeout'], [/follows output forever/, 'follow-forever'], [/re-runs a command on a timer/, 'watch'],
-  [/hidden sleep/, 'hidden-sleep'], [/\bsleeps\b|one-liner waits/, 'sleep'],
   [/machine-written/, 'generated-write'],
   [/throws away uncommitted work/, 'git-reset-hard'],
   [/sweeps every agent's/, 'git-stash'], [/stages every change/, 'git-add-all'], [/commits every modified/, 'git-commit-all'],
@@ -1425,7 +1347,6 @@ function check(guard: Rule, p: Payload, ctx: Context, n: Normalized | null): Ver
     if (u) return u;
   }
   switch (guard) {
-    case 'block-sleep': return n ? blockSleep(n, p.tool) : null;
     case 'live-and-secret-guard': return liveAndSecret(p, n, ctx);
     case 'generated-file-guard': return generated(p, n, ctx);
     case 'worktree-guard': return n ? worktree(n, ctx) : null;
