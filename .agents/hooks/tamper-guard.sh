@@ -1,5 +1,5 @@
 #!/bin/sh
-# tamper-guard.sh: PreToolUse:Bash|Write|Edit|MultiEdit|NotebookEdit. Blocks a silent hook skip (--no-verify, core.hooksPath, HUSKY=0, SKIP=). Agents may edit the enforcement plane itself; the flywheel stamp and CI see every plane change. No human key exists.
+# tamper-guard.sh: PreToolUse:Bash (through bash-guard.sh). Blocks a silent hook skip (--no-verify, core.hooksPath, HUSKY=0, SKIP=). Agents may edit the enforcement plane itself; the flywheel stamp and CI see every plane change. No human key exists.
 # The logic lives in command-guard.ts (one normaliser for every guard); guard.sh fails closed.
 d=${0%/*}
 [ "$d" = "$0" ] && d=.

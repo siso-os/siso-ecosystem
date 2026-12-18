@@ -2,11 +2,11 @@
 // last, a DEV host passes, and with no host configured nothing is blocked by name. Fast enough to guard mutants.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { AGENT_EXEC, evaluate, loadContext, parsePayload, runHook } from '../.agents/hooks/command-guard.ts';
+import { AGENT_EXEC, evaluate, ledgerPath, loadContext, parsePayload, ruleOf, runHook, type Verdict } from '../.agents/hooks/command-guard.ts';
 
 const repo = mkdtempSync(join(tmpdir(), 'bedrock-command-guard-'));
 spawnSync('git', ['init', '-q', '-b', 'main', repo]);
@@ -115,4 +115,214 @@ test('runHook: a guard answers for itself, unreadable input blocks, a clean call
     'another guard\'s block does not hide that the opted-in sandbox cannot run');
   assert.match(both.stderr, /\nFix: install bubblewrap and util-linux, or run the session without SISO_AGENT_SANDBOX\.\nSee: bin\/siso-agent-exec\.ts\n/,
     'its fix is the agent\'s own');
+});
+
+// ---- bd-gate-live-secret-overmatch: commands that only name a pattern, a listing glob or one variable pass; real reads still block ----
+const verdictOf = (command: string, extra: Record<string, string> = {}): Verdict | null => {
+  const p = parsePayload(JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd: repo }));
+  const base = { PATH: process.env['PATH'] ?? '/usr/bin:/bin', HOME: repo, CLAUDE_PROJECT_DIR: repo, SISO_LIVE_HOSTS: '' };
+  return evaluate('live-and-secret-guard', p, loadContext(p, { ...base, ...extra }));
+};
+
+test('listing, search and pattern arguments that name no secret file pass', () => {
+  const passes = [
+    "git grep -n token -- '*.ts' '*.json'", "git grep -ln needle origin/main -- '*.json' ':!*.test.ts'", "rg -n foo -g '*.json' -g '*.md' .",
+    "rg -n foo --glob '!node_modules/**' .",
+    "ls docs/*.json | head", "wc -l data/*.json", "find . -name '*.json' | head", "find . -name '.env*' | wc -l",
+    "find . -path '*/.credentials' -prune -o -name '*.md' -print | sort",
+    "fd -t f . --exclude node_modules -E '*.env*'", "grep -rn 'process\\.env' src", "grep -rn 'spawn\\|process.env' src", "grep -n 'RELEASE.env' notes.md",
+    "grep -rn --exclude='*.env' token src",
+    "git grep -l 'RELEASE.env' -- ':!*.test.*'", "rg -n -e 'a|b' -e '.env' notes.md", "sed -n 's/.*\\.env//p' notes.md", "sed -e 's/.*\\.env//' notes.md",
+    "awk '/\\.env/ {print}' notes.md",
+    "jq '.env' package.json", "for f in *.json; do echo $f; done", "grep -n x ~/.ssh/config.d", "ssh -i ~/.ssh/id_ed25519 dev.example.com true",
+    "ssh -o IdentityFile=~/.ssh/id_ed25519 dev.example.com true",
+    "ps -C node -o pid,args", "ps -o pid,args -p 123", "ps -eo pid,etimes,args", "env | grep -c HOME", "env | grep -q '^HOME='", "env | grep '^HOME='",
+    "env | grep '^GIT_' | sed 's/=.*//'",
+    "env | grep -E '^GIT_' | cut -d= -f1", "env | grep -l x",
+    `node -e "require('child_process').spawnSync('ls', { env: { ...process.env, A: '1' } })"`,
+    `node -e "require('child_process').spawnSync('ls', { env: process.env })"`,
+    `python3 -c "import subprocess, os; subprocess.run(['ls'], env=os.environ.copy())"`,
+    `python3 -c "import subprocess, os; subprocess.run(['ls'], env={**os.environ, 'A': '1'})"`,
+    `python3 -c "import glob; print(glob.glob('data/*.json'))"`, `python3 -c "import re; print(re.sub(r'.*?', '', 'a'))"`,
+    `python3 -c "import re; print(re.sub('//.*', '', 'a'))"`,
+    `python3 -c "print('x *.*')"`,
+  ];
+  const held = passes.filter((c) => verdictOf(c) !== null).map((c) => `${c} -> ${verdictOf(c)?.what}`);
+  assert.deepEqual(held, []);
+});
+
+test('a real read of a secret file, a key, shell history or the whole environment still blocks', () => {
+  const put = (f: string): void => { mkdirSync(join(repo, f, '..'), { recursive: true }); writeFileSync(join(repo, f), ''); };
+  put('cfg/credentials.json');
+  try {
+    const blocks = [
+      'cat .env', 'cat .env.production', 'head -3 ~/.ssh/id_ed25519', 'cat ~/.bash_history', 'cat server.pem', 'cat *.pem', 'cat .e*', "grep -rn token .env",
+      "grep -e token .env", "rg -e token .env.local",
+      "grep -f patterns.txt .env", "sed -n p .env", "sed -e p .env", "awk '{print}' .env", "jq . credentials.json", 'cat cfg/*.json', 'cat $UNKNOWN/*.json',
+      "cat '*.pem'", "head $DIR/*.json",
+      "bash -c 'cat *.json'", "git grep x -- '.env*'", "git grep x -- '*.pem'", "rg -g '.env*' token .", "rg --glob '*.pem' x .",
+      "grep -r --include='*.env' x .", "grep -rn --include '.env*' x .",
+      "ssh host cat ~/.ssh/id_ed25519", "ssh -i key host cat .env", "grep x ~/.ssh/id_rsa", "cat ~/.ssh/config.d/../id_rsa",
+      "find . -name '.env*' -exec cat {} +", "find . -name '.env*' | xargs cat", "find . -name '*.pem' -print0 | xargs -0 cat",
+      "find . -name 'id_rsa' | while read f; do cat $f; done",
+      'env', 'printenv', 'env | sort', 'env | grep -i sandbox', "env | grep '^GIT'", "env | grep '^GITHUB_TOKEN='", "env | grep -v '^PATH='",
+      "env | grep -f names.txt", "env | grep -o 'sk-[a-z0-9]*'",
+      "env | grep '^GIT_' | cat", 'export', 'ps eww', 'ps axe', 'ps -C node eww', 'cat /proc/self/environ',
+      `node -e "console.log(process.env)"`, `node -e "const e = process.env; console.log(e)"`,
+      `node -e "spawnSync('x', { env: { ...process.env, a: console.log(process.env) } })"`,
+      `node -e "console.log(process.env.GITHUB_TOKEN)"`, `python3 -c "import os; print(os.environ)"`, `python3 -c "import os; print(dict(os.environ))"`,
+      `python3 -c "import os, subprocess; subprocess.run(['x'], env=os.environ.copy()); print(os.environ)"`, `python3 -c "print(open('.env').read())"`,
+      `python3 -c "print(open('/tmp/My Dir/.env').read())"`,
+      `python3 -c "import glob; print(glob.glob('.env*'))"`, `python3 -c "import glob; print(glob.glob('cfg/*.json'))"`,
+      `python3 -c "import glob; print(glob.glob('*.pem'))"`,
+      `python3 -c "import glob; print(glob.glob('/tmp/My Dir/.e*'))"`, 'gh auth token', 'echo "$GITHUB_TOKEN"',
+    ];
+    const open = blocks.filter((c) => verdictOf(c) === null);
+    assert.deepEqual(open, []);
+  } finally {
+    rmSync(join(repo, 'cfg'), { recursive: true, force: true });
+  }
+});
+
+test('the verdict names the file or the dump, with the one fix the agent can use', () => {
+  assert.equal(verdictOf('cat .env')?.what, '`cat .env` reads the env file .env.');
+  assert.equal(verdictOf('cat *.pem')?.what, '`cat *.pem` reads files like server.pem (the glob *.pem).');
+  assert.equal(verdictOf('env | sort')?.what, '`env` prints the whole environment; the environment holds tokens.');
+  assert.equal(verdictOf('ps eww')?.what, '`ps eww` prints process environments; the environment holds tokens.');
+  assert.equal(verdictOf('cat $UNKNOWN/*.json')?.what, '`cat $UNKNOWN/*.json` reads files like credentials.json (the glob $UNKNOWN/*.json).');
+  assert.equal(verdictOf(`node -e "console.log(process.env)"`)?.what, 'a node one-liner reads the whole environment (`process.env`), which holds tokens.');
+  assert.equal(verdictOf('cat .env')?.fix,
+    'never read or print it; test that it is set with [ -n "$NAME" ] && echo set, reference files by path in config, or ask the user through request_secret.');
+});
+
+test('a listing glob that expands to a secret on disk is judged by the file it reaches', () => {
+  const put = (f: string): void => { mkdirSync(join(repo, f, '..'), { recursive: true }); writeFileSync(join(repo, f), ''); };
+  put('data/a.json');
+  try {
+    assert.equal(verdictOf('cat data/*.json'), null, 'no secret among the matches');
+    assert.equal(verdictOf('ls data/*.json'), null);
+    put('data/credentials.json');
+    assert.equal(verdictOf('cat data/*.json')?.what, '`cat data/*.json` reads the secrets file credentials.json.');
+    assert.equal(verdictOf(`python3 -c "import glob; print(glob.glob('data/*.json'))"`)?.what, 'a python one-liner reads the secrets file credentials.json.');
+  } finally {
+    rmSync(join(repo, 'data'), { recursive: true, force: true });
+  }
+});
+
+// ---- bd-gate-block-ledger ----
+test('every block appends one redacted JSON line to the ledger, and nothing else does', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bedrock-ledger-'));
+  const file = join(dir, 'state', 'guard-ledger.jsonl');
+  const env = { PATH: process.env['PATH'] ?? '/usr/bin:/bin', HOME: dir, CLAUDE_PROJECT_DIR: repo, SISO_GUARD_LEDGER: file, SISO_LIVE_HOSTS: '' };
+  const input = (command: string, tool = 'Bash'): string => JSON.stringify({
+    hook_event_name: 'PreToolUse', tool_name: tool, tool_input: tool === 'Bash' ? { command } : { file_path: command }, cwd: repo,
+  });
+  try {
+    assert.equal(runHook(['bash-guard'], input('ls -la src'), env).code, 0);
+    assert.equal(existsSync(file), false, 'a pass writes nothing');
+    const secret = ['ghp', '0123456789'.repeat(3)].join('_'); // built at run time: no token-shaped literal in the source
+    const curl = `curl -H "Authorization: Bearer ${secret}" --user admin:${secret} -p${secret} https://example.test/x --data-raw=${secret}`;
+    assert.equal(runHook(['bash-guard'], input(`${curl} && cat /home/someone/.env`), env).code, 2);
+    assert.equal(runHook(['live-and-secret-guard'], input('/home/someone/.aws/credentials', 'Read'), env).code, 2);
+    const lines = readFileSync(file, 'utf8').trimEnd().split('\n');
+    assert.equal(lines.length, 2);
+    const rows = lines.map((l) => JSON.parse(l) as Record<string, string>);
+    assert.deepEqual(Object.keys(rows[0] ?? {}), ['ts', 'guard', 'rule', 'tool', 'shape', 'repo']);
+    assert.match(rows[0]?.['ts'] ?? '', /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
+    const [bash, read] = rows;
+    const bashRow = [bash?.['guard'], bash?.['rule'], bash?.['tool'], bash?.['repo']];
+    assert.deepEqual(bashRow, ['live-and-secret-guard', 'secret-read', 'Bash', require_basename(repo)]);
+    assert.equal(bash?.['shape'], 'curl -H <arg> --user <arg> -<opt> <arg> --data-raw=<arg> ; cat <arg>');
+    assert.deepEqual([read?.['guard'], read?.['rule'], read?.['tool'], read?.['shape']], ['live-and-secret-guard', 'secret-read', 'Read', '<file>']);
+    const text = readFileSync(file, 'utf8');
+    for (const leak of [secret, 'someone', 'Bearer', 'admin', dir, '.aws']) assert.ok(!text.includes(leak), `the ledger holds no ${leak}`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+const require_basename = (p: string): string => p.slice(p.lastIndexOf('/') + 1);
+
+test('the ledger lives in the XDG state dir, never inside the guarded repo, and a failed append never changes the verdict', () => {
+  assert.equal(ledgerPath({ SISO_GUARD_LEDGER: '/x/l.jsonl' }, '/h'), '/x/l.jsonl');
+  assert.equal(ledgerPath({ XDG_STATE_HOME: '/xdg' }, '/h'), '/xdg/siso-bedrock/guard-ledger.jsonl');
+  assert.equal(ledgerPath({ XDG_STATE_HOME: '' }, '/h'), '/h/.local/state/siso-bedrock/guard-ledger.jsonl');
+  const dir = mkdtempSync(join(tmpdir(), 'bedrock-ledger-'));
+  const input = JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'cat .env' }, cwd: repo });
+  const base = { PATH: process.env['PATH'] ?? '/usr/bin:/bin', HOME: dir, CLAUDE_PROJECT_DIR: repo };
+  try {
+    const inside = join(repo, 'ledger-inside.jsonl');
+    assert.equal(runHook(['bash-guard'], input, { ...base, SISO_GUARD_LEDGER: inside }).code, 2);
+    assert.equal(existsSync(inside), false, 'a path inside the repo is refused');
+    const home = runHook(['bash-guard'], input, { ...base, HOME: repo });
+    assert.equal(home.code, 2);
+    assert.equal(existsSync(join(repo, '.local')), false, 'the default state dir under a repo-rooted HOME is refused too');
+    writeFileSync(join(dir, 'file'), '');
+    const stuck = runHook(['bash-guard'], input, { ...base, SISO_GUARD_LEDGER: join(dir, 'file', 'nested', 'l.jsonl') });
+    assert.equal(stuck.code, 2, 'an append that cannot happen still blocks');
+    assert.match(stuck.stderr, /^BLOCKED \(live-and-secret-guard\): `cat \.env` reads the env file \.env\.\n/);
+    const ls = JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'ls' }, cwd: repo });
+    const ok = runHook(['bash-guard'], ls, { ...base, SISO_GUARD_LEDGER: join(dir, 'file', 'nested', 'l.jsonl') });
+    assert.deepEqual(ok, { code: 0, stderr: '' }, 'and a pass is still a pass');
+    chmodSync(dir, 0o500);
+    assert.equal(runHook(['bash-guard'], input, { ...base, SISO_GUARD_LEDGER: join(dir, 'ro', 'l.jsonl') }).code, 2);
+  } finally {
+    chmodSync(dir, 0o700);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('ruleOf gives each block a stable id that holds no command text', () => {
+  const v = (guard: Verdict['guard'], what: string): Verdict => ({ guard, what, fix: '', see: '', detail: '' });
+  const cases: Array<[Verdict['guard'], string, string]> = [
+    ['live-and-secret-guard', 'gates.config.json cannot be read, so the LIVE host list is unknown (x).', 'live-config-unreadable'],
+    ['live-and-secret-guard', '`ssh h` targets the LIVE host h; LIVE is frozen.', 'live-host'],
+    ['live-and-secret-guard', 'a node one-liner targets the LIVE host h; LIVE is frozen.', 'live-host'],
+    ['live-and-secret-guard', '`ssh $H` sends to $H, which the guard cannot resolve, so it cannot rule out a LIVE host.', 'live-host-unresolved'],
+    ['live-and-secret-guard', '`env` prints the whole environment; the environment holds tokens.', 'env-dump'],
+    ['live-and-secret-guard', '`ps e` prints process environments; the environment holds tokens.', 'env-dump'],
+    ['live-and-secret-guard', '`export` prints every exported variable; the environment holds tokens.', 'env-dump'],
+    ['live-and-secret-guard', '`set` prints every variable; the environment holds tokens.', 'env-dump'],
+    ['live-and-secret-guard', "`docker exec x env` prints a container's environment; the environment holds tokens.", 'env-dump'],
+    ['live-and-secret-guard', 'a python one-liner reads the whole environment (`os.environ`), which holds tokens.', 'env-dump-code'],
+    ['live-and-secret-guard', '`echo $X` prints the secret-named variable X.', 'secret-variable'],
+    ['live-and-secret-guard', 'a node one-liner reads the secret-named variable X.', 'secret-variable'],
+    ['live-and-secret-guard', '`gh auth token` exists to print a credential.', 'token-printer'],
+    ['live-and-secret-guard', 'Read of x would put the env file .env in the transcript.', 'secret-read'],
+    ['live-and-secret-guard', '`cat x` reads files like .env (the glob x).', 'secret-read'],
+    ['live-and-secret-guard', '`cat x` reads an SSH private key.', 'secret-read'],
+    ['live-and-secret-guard', '`cat x` reads the key file k.pem.', 'secret-read'],
+    ['live-and-secret-guard', '`cat x` reads /proc/1/environ.', 'secret-read'], ['live-and-secret-guard', '`ls` reads a .credentials store.', 'secret-read'],
+    ['live-and-secret-guard', '`cat x` reads the shell history .bash_history.', 'secret-read'],
+    ['block-sleep', '`sleep 5` sleeps.', 'sleep'], ['block-sleep', 'a python one-liner waits (`sleep(`).', 'sleep'],
+    ['block-sleep', '`read -t 2` waits on a read timeout.', 'read-timeout'],
+    ['block-sleep', '`tail -f x` follows output forever.', 'follow-forever'], ['block-sleep', '`watch ls` re-runs a command on a timer (watch).', 'watch'],
+    ['block-sleep', '`$S 5` runs a program named by an unresolved expansion with a duration argument, the shape of a hidden sleep.', 'hidden-sleep'],
+    ['generated-file-guard', '`x` writes docs/receipts/a (redirect >); docs/generated and docs/receipts are machine-written.', 'generated-write'],
+    ['worktree-guard', '`git reset --hard` throws away uncommitted work in a shared checkout.', 'git-reset-hard'],
+    ['worktree-guard', "`git stash` sweeps every agent's uncommitted changes into a stash.", 'git-stash'],
+    ['worktree-guard', "`git add -A` stages every change in the checkout, including other agents' work.", 'git-add-all'],
+    ['worktree-guard', "`git commit -a` commits every modified file, including other agents' work.", 'git-commit-all'],
+    ['worktree-guard', "`git clean -f` deletes untracked files other agents may be writing.", 'git-clean'],
+    ['worktree-guard', '`git checkout .` discards uncommitted changes across the whole checkout.', 'git-discard-all'],
+    ['worktree-guard', '`git push -f` force-pushes a trunk branch (main, ...).', 'git-trunk'],
+    ['worktree-guard', '`git branch -D main` deletes a trunk branch.', 'git-trunk'],
+    ['worktree-guard', '`rm -rf *` deletes everything under *.', 'rm-wide'],
+    ['worktree-guard', '`rm -rf .` deletes the whole working directory.', 'rm-wide'],
+    ['worktree-guard', '`rm -rf $X` deletes $X, a path the guard cannot resolve (x).', 'rm-wide'],
+    ['worktree-guard', '`rm -rf /h` deletes /h, which holds the repository or home.', 'rm-wide'],
+    ['worktree-guard', '`find / -delete` deletes across the whole repository.', 'rm-wide'],
+    ['worktree-guard', "`pkill x` kills processes by name, which hits other agents' processes too.", 'kill-by-name'],
+    ['tamper-guard', '`HUSKY=0` switches the commit hooks off.', 'hooks-env-skip'],
+    ['tamper-guard', '`git -c core.hooksPath=x` points git at another hooks directory, which skips the verify hooks.', 'hooks-path'],
+    ['tamper-guard', '`git commit -n` skips the git hooks (--no-verify).', 'no-verify'],
+    ['tamper-guard', 'this session asked for the agent sandbox (SISO_AGENT_SANDBOX=1), and bwrap + prlimit cannot run here.', 'sandbox-unavailable'],
+    ['bash-guard', '`x | sh` pipes a decoded or downloaded script into a shell, which no guard can read.', 'opaque-script'],
+    ['bash-guard', 'the command cannot be read (unterminated single quote); a guard that cannot read a command blocks it.', 'unreadable-command'],
+    ['bash-guard', 'the hook input could not be parsed (x).', 'unreadable-input'],
+    ['bash-guard', 'no rule is wired for the guard x; a guard with no rule blocks.', 'unwired-guard'],
+    ['stop-verify', 'the work tree has changes and `npm run x` failed (exit 1).', 'stop-verify-failed'], ['stop-verify', 'something new', 'other'],
+  ];
+  for (const [guard, what, rule] of cases) assert.equal(ruleOf(v(guard, what)), rule, what);
+  assert.equal(ruleOf(v('block-sleep', '`cat .env` sleeps.')), 'sleep', 'a command in backticks never picks the rule');
 });

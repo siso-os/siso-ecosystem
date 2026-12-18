@@ -16,8 +16,7 @@
       {
         "matcher": "Write|Edit|MultiEdit|NotebookEdit",
         "hooks": [
-          { "type": "command", "command": "sh \"$CLAUDE_PROJECT_DIR/.agents/hooks/generated-file-guard.sh\"" },
-          { "type": "command", "command": "sh \"$CLAUDE_PROJECT_DIR/.agents/hooks/tamper-guard.sh\"" }
+          { "type": "command", "command": "sh \"$CLAUDE_PROJECT_DIR/.agents/hooks/generated-file-guard.sh\"" }
         ]
       }
     ],
