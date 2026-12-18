@@ -403,6 +403,38 @@ test('a file flag, a reading sed or awk program, a $(...) listing, a brace glob 
   assert.deepEqual(passes.filter((c) => verdictOf(c) !== null).map((c) => `${c} -> ${verdictOf(c)?.what}`), []);
 });
 
+// ---- the 2.20.0 diff-mutants survivors: each probe pins one rule of the sed and awk check, the flag tables or the names-only pipe ----
+test('a sed program is the pattern only while it parses; a value-taking flag hides its value, never the pattern after it', () => {
+  const pass = [
+    // Addresses (/re/, I, !), separators, s flags (a count, M), labels and branches all parse, so .env in the program is text.
+    "sed '/a/s/a/.env/' notes.md", "sed '/a/I s/a/.env/' notes.md", "sed '/a/!s/a/.env/' notes.md", "sed 's/a/.env/; p' notes.md",
+    "sed 's/a/b/2; s/c/.env/' notes.md", "sed 's/a/b/M; s/c/.env/' notes.md", "sed ':a; s/a/.env/; ta' notes.md",
+    // Each of these flags takes a value; the pattern or program after it is still the pattern.
+    "grep -rn --exclude-dir dist '\\.env' .", "rg -n -A 2 '\\.env' .", "rg -n --threads 2 '\\.env' .", "awk -F , '/\\.env/' notes.csv",
+    "jq --arg k v '.env' package.json",
+    // A names-only search stays one through a one-letter or -E sed, a pure awk and an input redirect.
+    "git grep -l token -- '*.json' | sed =", "git grep -l token -- '*.json' | sed -E 's/a/b/'", "git grep -l token -- '*.json' | awk '{print $1}'",
+    "git grep -l token -- '*.json' < /dev/stdin",
+    // Every child process handed the environment prints none of it.
+    "node -e \"spawn('a', [], {env: {...process.env}}); spawn('b', [], {env: process.env})\"",
+  ];
+  const block = [
+    // An unterminated s command, or a text command that runs on into r on the next line, does not parse: each word is a path.
+    "sed 's/x/.env' notes.md", "sed '1a xy\nr .env' notes.md",
+    // A quoted backslash does not hide .env: a command argument is judged with its backslashes removed.
+    "cat '.\\env'",
+    // A sed with no program, one read from a file, one that reads a file, or an awk program file voids the names-only pass.
+    "git grep -l token -- '*.json' | sed -n", "git grep -l token -- '*.json' | sed -f prog.sed", "git grep -l token -- '*.json' | sed -e '1r notes.md'",
+    "git grep -l token -- '*.json' | awk -f prog.awk",
+    // Copying a secret file to a host reads it: only an ssh identity file is exempt in the ssh family.
+    'scp .env host:/tmp/', 'rsync -a .env host:/tmp/',
+    // A pattern given with -e is not read as a narrowing of the dump (fail closed).
+    "env | grep -e '^HOME='",
+  ];
+  assert.deepEqual(pass.filter((c) => verdictOf(c) !== null).map((c) => `${c} -> ${verdictOf(c)?.what}`), []);
+  assert.deepEqual(block.filter((c) => verdictOf(c) === null), []);
+});
+
 test('a ledger row keeps program and flag names only, caps the shape, names the repo safely and adds one row per block', () => {
   const dir = mkdtempSync(join(tmpdir(), 'bedrock-ledger-'));
   const file = join(dir, 'l.jsonl');

@@ -247,6 +247,7 @@ describe('block-sleep: a bounded wait on a condition passes', () => {
       ['for i in $(seq 1 20); do curl -sf http://127.0.0.1:1/h && break; sleep 2; done', 'Bash'],
       ['for i in 1 2 3; do curl -sf http://127.0.0.1:1/h && break; python3 -c "import time; time.sleep(1)"; done', 'Bash'],
       ['tail --pid=123 -f /dev/null', 'Bash'], ['timeout 60 tail -f run.log | grep -m1 done', 'Bash'],
+      ['until [ -f x ]; do sleep 60; done', 'Monitor'],
     ];
     const held = passes.filter(([c, t]) => sleepAt(c, t) !== null).map(([c]) => c);
     assert.deepEqual(held, []);
@@ -262,6 +263,8 @@ describe('block-sleep: a bounded wait on a condition passes', () => {
       ['sleep 5; until [ -f x ]; do sleep 1; done', 'Monitor'], ['until [ -f x ]; do sleep 1; done; sleep 5', 'Monitor'],
       ['for i in 1 2 3; do sleep 1; done', 'Bash'], ['timeout 5 curl -s x; until [ -f x ]; do sleep 2; done', 'Bash'],
       ['tail -f run.log', 'Bash'], ['journalctl -f', 'Bash'], ['watch ls', 'Bash'], ['read -t 2 x', 'Bash'],
+      ['docker logs -f web', 'Bash'], ['podman logs -f web', 'Bash'], ['until ! true; do sleep 5; done', 'Monitor'],
+      ['until curl -sf localhost:3000; do sleep 2; [ -f stop ] && break; done', 'Bash'],
       ['python3 -c "import time; time.sleep(5)"', 'Bash'], ['for i in 1 2 3; do curl -sf x && break; done; python3 -c "import time; time.sleep(5)"', 'Bash'],
       ['sh wait.sh', 'Bash'], ["timeout 300 sh -c 'until [ -f x ]; do sh wait.sh; done'", 'Bash'],
     ];
@@ -326,6 +329,17 @@ describe('worktree-guard: git add -A in a worktree only one session uses', () =>
     assert.equal(wt('cd "$NOWHERE" && git add -A', lane)?.fix, `stage your own files by name: git add path/to/file.ts. ${lane1} git add -A passes.`);
   });
 
+  test('the shared checkout verdict names at most five changed paths', () => {
+    const more = ['b1.ts', 'b2.ts', 'b3.ts', 'b4.ts', 'b5.ts'];
+    for (const f of more) writeFileSync(join(shared, f), 'b\n');
+    try {
+      const named = 'a.ts b1.ts b2.ts b3.ts b4.ts (the paths changed here now; keep the ones you wrote)';
+      assert.equal(wt('git add -A', shared)?.fix, `stage your own files by name: git add ${named}. ${lane1} git add -A passes.`);
+    } finally {
+      for (const f of more) rmSync(join(shared, f), { force: true });
+    }
+  });
+
   test('a lane that others share, an unknown directory and every other shared-checkout damage still block', () => {
     assert.equal(wt('git add -A', lane, { SISO_SHARED_CHECKOUT: '1' })?.guard, 'worktree-guard');
     assert.equal(wt('git add -A', lane, { SISO_SHARED_CHECKOUT: '0' }), null);
@@ -333,6 +347,7 @@ describe('worktree-guard: git add -A in a worktree only one session uses', () =>
     assert.equal(wt(`git -C ${lane} add -A`, shared), null, '-C into the lane');
     assert.equal(wt(`git -C ${shared} add -A`, lane)?.guard, 'worktree-guard', '-C into the shared checkout');
     assert.equal(wt('git -C "$X" add -A', lane)?.guard, 'worktree-guard');
+    assert.equal(wt('git -C "$HOME" add -A', lane, { HOME: lane })?.guard, 'worktree-guard', 'a variable directory is unknown, even one that names the lane');
     assert.equal(wt('git -C /tmp/not-a-repo-at-all add -A', lane)?.guard, 'worktree-guard', 'not a repository: no proof of a private lane');
     for (const c of ['git reset --hard', 'git stash', 'git clean -fd', 'git checkout .', 'git push --force origin main']) {
       assert.equal(wt(c, lane)?.guard, 'worktree-guard', `${c} in the lane`);
