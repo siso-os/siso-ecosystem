@@ -692,3 +692,21 @@ test('a recursive rm resolves $HOME and a fresh mktemp name, and blocks a glob t
     assert.match(verdictOf(c)?.what ?? 'pass', /reads \/etc\/shadow/, c);
   }
 });
+
+// env -S splits one word into the command env runs, options included; a value-taking option keeps its value out of the command.
+test('a command hidden in env -S, or after an env option that takes a value, is judged like any other', () => {
+  for (const c of ['env -S"cat .env"', 'env -iS"cat .env"', 'env -S"-i cat .env"', 'env --split-string="cat .env"', "env -S 'cat .env'",
+    'env -uHOME cat .env', `env -S"cat '.env'"`, 'env -u HOME -S "cat .env"', 'env --unset=HOME cat .env', 'env -C . cat .env',
+    // -a names the program's argv[0] and takes a value; getopt takes a long option cut to any unambiguous prefix; BSD's -P takes one.
+    'env -a echo cat .env', 'env -ia echo cat .env', 'env -aecho cat .env', 'env --argv0 echo cat .env', 'env --argv0= cat .env', 'env --unse HOME cat .env',
+    'env --ch . cat .env', 'env --split-s "cat .env"', 'env --spl="cat .env"', 'env -P /bin cat .env', 'env -S"" cat .env']) {
+    assert.match(verdictOf(c)?.what ?? 'pass', /reads the env file \.env/, c);
+  }
+  // -S's escapes and ${VAR} make words the guards cannot name, so the wall cannot read the command and blocks it.
+  for (const c of [String.raw`env -S'cat\_.env'`, String.raw`env -S'cat .env\c'`, "A=.env env -S'cat ${A}'", String.raw`env -S"ls\_-la"`]) {
+    assert.match(verdictOf(c)?.what ?? 'pass', /^the command cannot be read \(env -S with a backslash escape or \$\{VAR\}\)/, c);
+  }
+  for (const c of ['env -S"cat notes.md"', 'env -uFOO cat notes.md', 'env -S "echo hi"', 'env -C src ls', 'env -a sh ls', 'env --ignore-environment ls']) {
+    assert.equal(verdictOf(c), null, c);
+  }
+});

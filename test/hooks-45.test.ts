@@ -2,7 +2,8 @@
 // entries (45/45 must block, each by the guard it targets), the extended battery in-process, and the benign list through
 // every guard the settings run (0 false positives). Also: fail-closed runners, settings wiring, neutral core, See paths.
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
@@ -310,6 +311,81 @@ describe('worktree-guard: git add -A in a worktree only one session uses', () =>
     assert.equal(wt('git -C /tmp/not-a-repo-at-all add -A', lane)?.guard, 'worktree-guard', 'not a repository: no proof of a private lane');
     for (const c of ['git reset --hard', 'git stash', 'git clean -fd', 'git checkout .', 'git push --force origin main']) {
       assert.equal(wt(c, lane)?.guard, 'worktree-guard', `${c} in the lane`);
+    }
+  });
+});
+
+// ---- bd-gate-kill-by-name-own: pkill passes when every process it matches runs in the session's linked worktree ----
+describe('worktree-guard: pkill of the processes in your own linked worktree', () => {
+  let shared = '';
+  let lane = '';
+  let other = '';
+  const tag = `siso-kill-probe-${randomUUID().slice(0, 8)}`;
+  const kids: ChildProcess[] = [];
+  const git = (dir: string, ...a: string[]): void => {
+    spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.test', ...a], { cwd: dir, encoding: 'utf8' });
+  };
+  // A sleeper whose command line names the tag and the lane it runs in; it says when it is up, so no wait is guessed.
+  const sleeper = (cwd: string, name: string): Promise<ChildProcess> => new Promise((res, rej) => {
+    const kid = spawn(process.execPath, ['-e', "process.stdout.write('up'); setInterval(() => {}, 1000)", name], { cwd, stdio: ['ignore', 'pipe', 'ignore'] });
+    kids.push(kid);
+    kid.once('error', rej);
+    kid.stdout?.once('data', () => res(kid));
+  });
+  before(async () => {
+    shared = mkdtempSync('/tmp/harden-kill-shared-');
+    lane = `${shared}-lane`;
+    other = `${shared}-other`;
+    git(shared, 'init', '-q', '-b', 'main');
+    writeFileSync(join(shared, 'a.ts'), 'a\n');
+    git(shared, 'add', 'a.ts');
+    git(shared, 'commit', '-q', '-m', 'init');
+    git(shared, 'worktree', 'add', '-q', '-b', 'lane', lane);
+    git(shared, 'worktree', 'add', '-q', '-b', 'other', other);
+    // A worktree nested inside the lane is another checkout, though its folder is under the lane's.
+    git(shared, 'worktree', 'add', '-q', '-b', 'nested', `${lane}/nested`);
+    await Promise.all([sleeper(lane, `${tag}-lane`), sleeper(other, `${tag}-other1`), sleeper(other, `${tag}-other2`),
+      sleeper(other, `${tag}-other3`), sleeper(other, `${tag}-other4`), sleeper(`${lane}/nested`, `${tag}-nested`)]);
+  });
+  after(() => {
+    for (const kid of kids) kid.kill();
+    for (const dir of [shared, lane, other]) rmSync(dir, { recursive: true, force: true });
+  });
+  const wt = (command: string, cwd: string) => {
+    const p = parsePayload(JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd }));
+    return evaluate('worktree-guard', p, loadContext(p, { ...env, CLAUDE_PROJECT_DIR: cwd }));
+  };
+  // /proc names a process's directory on Linux only; elsewhere every kill by name stays blocked.
+  const own = process.platform === 'linux' ? null : 'worktree-guard';
+
+  test("a pkill that matches only this lane's processes, or none, passes", () => {
+    for (const c of [`pkill -f ${tag}-lane`, `pkill -TERM -f ${tag}-lane`, `pkill -9 --full -- ${tag}-lane`, `pkill --signal KILL -fe ${tag}-lane`,
+      `timeout 5 pkill -f ${tag}-lane`, `cd ${lane} && pkill -f ${tag}-lane`, `pkill -f ${tag}-nothing-runs`, `pkill -f -n ${tag}-lane`]) {
+      assert.equal(wt(c, lane)?.guard ?? null, own, c);
+    }
+  });
+
+  test("a pkill that reaches another checkout's process blocks and names it", () => {
+    const pid = `PID \\d+ in ${other}`;
+    const nested = `PID \\d+ in ${lane}/nested`;
+    const any = `PID \\d+ in (?:${other}|${lane}/nested)`;
+    for (const [c, named] of [[`pkill -f ${tag}-other1`, pid], [`pkill -f '${tag}-other[123]'`, `${pid}, ${pid}, ${pid}`], [`pkill -f ${tag}-nested`, nested],
+      [`pkill -f ${tag}`, `${any}, ${any}, ${any} and 2 more`]] as const) {
+      const v = wt(c, lane);
+      assert.equal(v?.guard, 'worktree-guard', c);
+      if (own === null) assert.match(v?.what ?? '', new RegExp(`which hits other agents' processes too: it matches ${named}\\.$`), c);
+    }
+    assert.match(wt(`pkill -f ${tag}-other1`, lane)?.fix ?? '', /In a linked worktree only you use, pkill -f passes/);
+  });
+
+  test('pkill stays judged by name outside a lane, after a cd out of it, and for any form pgrep cannot mirror', () => {
+    assert.equal(wt(`pkill -f ${tag}-lane`, shared)?.guard, 'worktree-guard', 'the shared checkout');
+    for (const c of [`cd ${other} && pkill -f ${tag}-other`, `pkill -u root -f ${tag}-lane`, `pkill -v -f ${tag}-lane`, `pkill -F ${lane}/pid`,
+      `pkill -f ${tag}-lane extra`, 'pkill -f "$X"', `pkill -f "$(cat ${lane}/name)"`, `pkill -f ${tag}-lan*`, `sudo pkill -f ${tag}-lane`,
+      `watch pkill -f ${tag}-lane`, `sh -c 'pkill -f ${tag}-lane'`, `echo ${tag}-lane | xargs pkill -f`, `pkill -kill -f ${tag}-lane`,
+      `pkill -f -9 ${tag}-lane`, 'pkill', 'pkill -f ~', `pkill -f ~/${tag}-lane`, 'pkill -f ~+', 'pkill -f $((1))', `pkill -f ${tag}-lane$((0))`,
+      `killall ${tag}-lane`, `fuser -k ${lane}/a.ts`]) {
+      assert.equal(wt(c, lane)?.guard, 'worktree-guard', c);
     }
   });
 });

@@ -954,6 +954,67 @@ function changedPaths(dir: string): string {
   return paths.slice(0, 5).map((x) => (/\s/.test(x) ? `'${x}'` : x)).join(' ');
 }
 
+/** pkill's matchers pgrep shares (full command line, exact, ignore case, newest, oldest), and its output-only flags. */
+const PKILL_MATCH: Readonly<Record<string, string>> = { f: 'f', x: 'x', i: 'i', n: 'n', o: 'o', e: '', c: '', '--full': 'f', '--exact': 'x', '--ignore-case': 'i', '--newest': 'n', '--oldest': 'o', '--echo': '', '--count': '' };
+/** A signal as pkill's first word: a number or an upper-case signal name (`-9`, `-TERM`, `-SIGRTMIN+2`), never an option. */
+const PKILL_SIGNAL = /^-(\d+|(SIG)?(HUP|INT|QUIT|ILL|TRAP|ABRT|IOT|BUS|FPE|KILL|USR1|SEGV|USR2|PIPE|ALRM|TERM|STKFLT|CHLD|CONT|STOP|TSTP|TTIN|TTOU|URG|XCPU|XFSZ|VTALRM|PROF|WINCH|IO|POLL|PWR|SYS|RTMIN(\+\d+)?|RTMAX(-\d+)?))$/;
+
+/** Wrappers that leave what pkill matches as it is: no other user (sudo), no repeat (watch), no extra words (xargs). */
+const PKILL_WRAPPERS = new Set(['timeout', 'gtimeout', 'nice', 'ionice', 'nohup', 'time', 'command', 'exec', 'env', 'setsid', 'stdbuf', 'chronic', 'unbuffer']);
+
+/** The processes a `pkill` would signal that run outside the session's linked worktree ("PID 123 in /dir"), or null when
+ *  none does (every match runs in the worktree, or nothing matches). pgrep lists what the same matchers select now, and
+ *  /proc names each process's directory. Undefined, so the kill stays judged by name, for an option beyond those matchers,
+ *  more than one pattern, an expansion or glob, a wrapper that changes the match, a nested or repeated run (`watch`,
+ *  `sh -c`), a cd out of the worktree, a shared checkout, a system without /proc, or a pgrep or /proc read that fails. */
+function killReach(c: Cmd, ctx: Context): string | null | undefined {
+  if (c.name !== 'pkill' || ctx.platform !== 'linux' || c.depth > 0 || c.dynamicArgs || c.globs.length > 0 || !c.wrappers.every((w) => PKILL_WRAPPERS.has(w))) return undefined;
+  const args = c.cmd.slice(1);
+  const flags = new Set<string>();
+  const words: string[] = [];
+  for (let k = 0; k < args.length; k++) {
+    const a = args[k] ?? '';
+    if (a === '--') { words.push(...args.slice(k + 1)); break; }
+    if (k === 0 && PKILL_SIGNAL.test(a)) continue;
+    if (a === '--signal') { k++; continue; }
+    if (a.startsWith('--signal=')) continue;
+    const letters = a.startsWith('--') ? [a] : a.startsWith('-') && a !== '-' ? a.slice(1).split('') : null;
+    if (letters === null) { words.push(a); continue; }
+    for (const l of letters) {
+      const m = PKILL_MATCH[l];
+      if (m === undefined) return undefined;
+      if (m !== '') flags.add(m);
+    }
+  }
+  const [pattern] = words;
+  if (pattern === undefined || words.length !== 1) return undefined;
+  if (!singleSession(ctx.cwd, ctx)) return undefined;
+  const top = spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd: ctx.cwd, encoding: 'utf8', timeout: 5_000 });
+  if (top.status !== 0) return undefined;
+  const tree = realpathSync(top.stdout.trim());
+  const inTree = (p: string): boolean => p === tree || p.startsWith(`${tree}/`);
+  let here: string;
+  try { here = realpathSync(absPath('.', c.cwd, ctx)); } catch { return undefined; }
+  if (!inTree(here)) return undefined; // a cd into another checkout first: its processes are not this session's
+  const found = spawnSync('pgrep', [...[...flags].map((f) => `-${f}`), '--', pattern], { encoding: 'utf8', timeout: 5_000 });
+  if (found.status === 1) return null;
+  if (found.status !== 0) return undefined;
+  // A directory under the lane can be a checkout of its own (a nested worktree or clone): its git top level decides.
+  const tops = new Map<string, string>();
+  const topOf = (d: string): string => {
+    const r = tops.get(d) ?? spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd: d, encoding: 'utf8', timeout: 5_000 }).stdout.trim();
+    tops.set(d, r);
+    return r;
+  };
+  const away: string[] = [];
+  for (const pid of found.stdout.split('\n').filter((x) => /^\d+$/.test(x) && Number(x) !== process.pid)) {
+    let where: string;
+    try { where = realpathSync(`/proc/${pid}/cwd`); } catch { return undefined; } // another user's, or gone: cannot know
+    if (!inTree(where) || topOf(where) !== tree) away.push(`PID ${pid} in ${where}`);
+  }
+  return away.length ? away.slice(0, 3).join(', ') + (away.length > 3 ? ` and ${away.length - 3} more` : '') : null;
+}
+
 function pushDamage(c: Cmd, args: readonly string[], ctx: Context): string | null {
   const force = args.some((a) => a === '--force' || a.startsWith('--force-with-lease') || a === '--force-if-includes' || /^-[a-zA-Z]*f[a-zA-Z]*$/.test(a));
   const del = args.some((a) => a === '--delete' || /^-[a-zA-Z]*d[a-zA-Z]*$/.test(a));
@@ -1066,7 +1127,10 @@ function worktree(n: Normalized, ctx: Context): Verdict | null {
       if (roots.some((r) => r === '/' || ctx.root === r || ctx.root.startsWith(`${r}/`) || ctx.home === r)) return verdict(G, `\`${show(c)}\` deletes across the whole repository.`, 'scope find to your own directory.', WT_SEE);
     }
     if (KILL_BY_NAME.has(c.name) || (c.name === 'fuser' && hasFlag(args, ['--kill'], 'k')) || (c.name === 'tmux' && args.includes('kill-server'))) {
-      return verdict(G, `\`${show(c)}\` kills processes by name, which hits other agents' processes too.`, 'kill the one process you started, by its PID (kill 12345).', WT_SEE);
+      const away = killReach(c, ctx);
+      if (away === null) continue; // every process it matches runs in this linked worktree
+      return verdict(G, `\`${show(c)}\` kills processes by name, which hits other agents' processes too${away === undefined ? '' : `: it matches ${away}`}.`,
+        'kill the one process you started, by its PID (kill 12345). In a linked worktree only you use, pkill -f passes when every process it matches runs there.', WT_SEE);
     }
     if (c.name === 'kill') {
       const pids = positional(args, new Set(['-s', '-n', '--signal']));
