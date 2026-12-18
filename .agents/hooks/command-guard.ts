@@ -481,10 +481,17 @@ function dataGlob(t: string): boolean {
 
 /** git grep's options that take the next word as their value. */
 const GIT_GREP_VALUED = new Set(['-A', '-B', '-C', '-m', '-e', '-f', '--max-count', '--context', '--after-context', '--before-context', '--threads', '--max-depth']);
-/** For a pathspec glob given to `git grep` over the working tree, the secret among the files git itself lists for it here
- *  (tracked, plus untracked with --untracked, plus ignored with --no-exclude-standard), or null when none is: the files a
- *  glob reaches decide, not the names it could match (`git grep x -- '*.json'` reads no credentials.json git does not list).
- *  Undefined when git cannot say: another command, --no-index, a revision to search, another repository, or a git error. */
+/** git's empty tree (SHA-1): diffing a revision against it lists the revision's files. A SHA-256 repository fails the diff,
+ *  and a failed listing judges the glob as written. */
+const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
+/** Bytes of file names a git listing may print (256 MiB) before it counts as failed. */
+const LIST_MAX = 268_435_456;
+/** For a pathspec glob given to `git grep`, the secret among the files git itself lists for it here, or null when none is:
+ *  the files a glob reaches decide, not the names it could match (`git grep x -- '*.json'` reads no credentials.json git
+ *  does not list). Over the working tree git lists tracked files, plus untracked with --untracked, plus ignored with
+ *  --no-exclude-standard. For each revision to search (a word before `--`, past the pattern, that is no glob) it lists the
+ *  files of that revision's tree. Undefined when git cannot say: another command, --no-index, another repository, a word
+ *  that names no revision, or a git error. */
 function gitGrepReach(c: Cmd, spec: string, ctx: Context): string | null | undefined {
   if (c.name !== 'git' || c.remote || c.cwd.startsWith('?')) return undefined;
   const g = gitArgs(c);
@@ -493,13 +500,16 @@ function gitGrepReach(c: Cmd, spec: string, ctx: Context): string | null | undef
   if (c.cmd.some((x) => /^--(git-dir|work-tree)(=|$)/.test(x)) || c.assigns.has('GIT_DIR') || c.assigns.has('GIT_WORK_TREE')) return undefined;
   const dash = a.indexOf('--');
   const given = a.some((x) => (/^-[a-zA-Z]*[ef]/.test(x) && !x.startsWith('--')) || /^--(regexp|file)(=|$)/.test(x));
-  // Before `--`, any word past the pattern that is not a glob may be a revision, whose files git ls-files does not list.
-  if (positional(dash === -1 ? a : a.slice(0, dash), GIT_GREP_VALUED).slice(given ? 0 : 1).some((x) => !globChar.test(x))) return undefined;
+  const revs = positional(dash === -1 ? a : a.slice(0, dash), GIT_GREP_VALUED).slice(given ? 0 : 1).filter((x) => !globChar.test(x));
+  // `git diff --relative` lists a revision's files under the cwd only: a pathspec that leaves it is judged as written.
+  if (revs.length > 0 && /^[:/]|(^|\/)\.\.(\/|$)/.test(spec)) return undefined;
   const dir = absPath('.', c.cwd, ctx);
   const others = a.includes('--untracked') ? ['--others', ...(a.includes('--no-exclude-standard') ? [] : ['--exclude-standard'])] : [];
-  const r = spawnSync('git', ['ls-files', '-z', '--cached', ...others, '--', spec], { cwd: dir, encoding: 'utf8', timeout: 10_000, maxBuffer: 256 * 1024 * 1024 });
-  if (r.status !== 0) return undefined;
-  return r.stdout.split('\0').filter((f) => f !== '').map((f) => secretPath(join(dir, f))).find((why) => why !== null) ?? null;
+  const lists = revs.length === 0 ? [['ls-files', '-z', '--cached', ...others, '--', spec]]
+    : revs.map((rev) => ['diff', '--name-only', '--relative', '--no-renames', '--no-color', '-z', EMPTY_TREE, rev, '--', spec]);
+  const runs = lists.map((args) => spawnSync('git', args, { cwd: dir, encoding: 'utf8', timeout: 10_000, maxBuffer: LIST_MAX }));
+  if (runs.some((r) => r.status !== 0)) return undefined;
+  return runs.flatMap((r) => r.stdout.split('\0')).filter((f) => f !== '').map((f) => secretPath(join(dir, f))).find((why) => why !== null) ?? null;
 }
 
 /** Why a path names secret material, or null. Checks the token, every `a:b` half and every `k=v` value. A command argument

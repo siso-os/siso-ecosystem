@@ -580,9 +580,10 @@ test('a parser crash blocks each wall with the error it hit; a work guard that t
 });
 
 // ---- 2.22.0: a git grep data glob is judged by the files git lists for it; a recursive rm by what it can take out ----
-test('git grep over a data glob reads what git lists for it: a listed secret blocks, none passes, and where git cannot say the glob is judged as written', () => {
+test('git grep over a data glob reads what git lists for it, in the working tree or a revision: a listed secret blocks, none passes, and where git cannot say the glob is judged as written', () => {
   const dir = mkdtempSync(join(tmpdir(), 'bedrock-git-grep-'));
-  const git = (...a: string[]): void => { spawnSync('git', a, { cwd: dir }); };
+  const GIT = ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null'];
+  const git = (...a: string[]): void => { spawnSync('git', [...GIT, ...a], { cwd: dir }); };
   const put = (f: string): void => { mkdirSync(join(dir, f, '..'), { recursive: true }); writeFileSync(join(dir, f), '{}\n'); };
   const why = (command: string): string => {
     const p = parsePayload(JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd: dir }));
@@ -593,21 +594,27 @@ test('git grep over a data glob reads what git lists for it: a listed secret blo
     for (const f of ['a.json', 'sub/b.json', 'credentials.json', 'ignored/credentials.json']) put(f);
     writeFileSync(join(dir, '.gitignore'), 'ignored/\n');
     git('add', 'a.json', 'sub/b.json', '.gitignore');
+    git('commit', '-qm', 'data');
     const listed = ["git grep . -- '*.json'", "git grep -h '' -- '*.yaml'", "git grep -n token -- '*.ts' '*.json'", "git grep token '*.json'",
       "git grep -e token -- '*.json'", "git grep -n -A 2 --threads 2 token -- 'sub/*.json'", "git grep token -- sub/b.json '*.json'",
-      "git -C sub grep -n -C 3 token -- '*.json'", "git grep -l . -- '*.json' | xargs cat", "git grep --untracked token -- 'ignored/*.json'"];
+      "git -C sub grep -n -C 3 token -- '*.json'", "git grep -l . -- '*.json' | xargs cat", "git grep --untracked token -- 'ignored/*.json'",
+      "git grep token HEAD -- '*.json'", "git grep -n token main HEAD -- '*.json' '*.yaml'", "git grep token HEAD '*.json'", "git -C sub grep token HEAD -- '*.json'"];
     assert.deepEqual(listed.filter((c) => why(c) !== 'pass'), [], 'git lists no secret here: an untracked or an ignored credentials.json is not searched');
-    const asWritten = ["git grep token HEAD -- '*.json'", "git grep token sub '*.json'", "git grep --no-index token -- '*.json'",
-      "git grep --recurse-submodules token -- '*.json'", "git --git-dir=.git grep token -- '*.json'", "GIT_DIR=.git git grep token -- '*.json'",
-      "cd \"$X\" && git grep token -- '*.json'", "cd a.json && git grep token -- '*.json'", `ssh dev-box "cd ${dir} && git grep token -- '*.json'"`,
-      "grep -r grep -- '*.json'", "git grep x -- '.env*'"];
+    const asWritten = ["git grep token no-such-rev -- '*.json'", "git grep token sub '*.json'", "git -C sub grep x HEAD -- '../*.json'", "git grep x HEAD -- ':/*.json'",
+      "git grep --no-index token -- '*.json'", "git grep --recurse-submodules token -- '*.json'", "git --git-dir=.git grep token -- '*.json'",
+      "GIT_DIR=.git git grep token -- '*.json'", "cd \"$X\" && git grep token -- '*.json'", "cd a.json && git grep token -- '*.json'",
+      `ssh dev-box "cd ${dir} && git grep token -- '*.json'"`, "grep -r grep -- '*.json'", "git grep x -- '.env*'"];
     assert.deepEqual(asWritten.filter((c) => !why(c).includes('files like')), [],
-      'a revision, another repository, an unknown or unusable cwd, a remote host, another tool or a secret family: the glob is judged as written');
+      'no revision, a pathspec that leaves the cwd, another repository, an unknown or unusable cwd, a remote host, another tool or a secret family: the glob is judged as written');
     assert.match(why("git grep --untracked token -- '*.json'"), /reads the secrets file credentials\.json/, '--untracked lists the untracked file');
     assert.match(why("git grep --untracked --no-exclude-standard token -- 'ignored/*.json'"), /reads the secrets file credentials\.json/,
       '--no-exclude-standard lists the ignored one too');
     git('add', 'credentials.json');
     for (const c of ["git grep . -- '*.json'", "git -C sub grep x -- '../*.json'"]) assert.match(why(c), /reads the secrets file credentials\.json/, c);
+    assert.equal(why("git grep x HEAD -- '*.json'"), 'pass', 'the index holds it, HEAD does not');
+    git('commit', '-qm', 'secret');
+    for (const c of ["git grep x HEAD -- '*.json'", "git grep x main~1 HEAD -- '*.json'"]) assert.match(why(c), /reads the secrets file credentials\.json/, c);
+    assert.equal(why("git grep x HEAD~1 -- '*.json'"), 'pass', 'the revision before it holds none');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
