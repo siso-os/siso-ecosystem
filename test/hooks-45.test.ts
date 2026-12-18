@@ -383,7 +383,7 @@ describe('worktree-guard: pkill of the processes in your own linked worktree', (
     for (const c of [`cd ${other} && pkill -f ${tag}-other`, `pkill -u root -f ${tag}-lane`, `pkill -v -f ${tag}-lane`, `pkill -F ${lane}/pid`,
       `pkill -f ${tag}-lane extra`, 'pkill -f "$X"', `pkill -f "$(cat ${lane}/name)"`, `pkill -f ${tag}-lan*`, `sudo pkill -f ${tag}-lane`,
       `watch pkill -f ${tag}-lane`, `sh -c 'pkill -f ${tag}-lane'`, `echo ${tag}-lane | xargs pkill -f`, `pkill -kill -f ${tag}-lane`,
-      `pkill -f -9 ${tag}-lane`, 'pkill',
+      `pkill -f -9 ${tag}-lane`, 'pkill', 'pkill -f ~', `pkill -f ~/${tag}-lane`, 'pkill -f ~+', 'pkill -f $((1))', `pkill -f ${tag}-lane$((0))`,
       `killall ${tag}-lane`, `fuser -k ${lane}/a.ts`]) {
       assert.equal(wt(c, lane)?.guard, 'worktree-guard', c);
     }
