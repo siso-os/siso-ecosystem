@@ -319,21 +319,20 @@ function writeTargets(c: Cmd): Target[] {
   return out;
 }
 
-/** git's subcommand and its arguments, past global options (-C dir, -c k=v, --git-dir=...). */
-function gitArgs(c: Cmd): { sub: string; args: string[]; config: string[]; dirs: string[] } {
+/** git's subcommand and its arguments, past global options (-C dir, -c k=v, --git-dir=...). The normaliser already moved
+ *  c.cwd into each -C directory. */
+function gitArgs(c: Cmd): { sub: string; args: string[]; config: string[] } {
   const a = c.cmd.slice(1);
   const config: string[] = [];
-  const dirs: string[] = [];
   let k = 0;
   for (; k < a.length; k++) {
     const x = a[k] ?? '';
-    if (x === '-C') dirs.push(a[k + 1] ?? '');
     if (x === '-C' || x === '--git-dir' || x === '--work-tree' || x === '--namespace' || x === '--super-prefix' || x === '--config-env') { k++; continue; }
     if (x === '-c') { config.push(a[k + 1] ?? ''); k++; continue; }
     if (x.startsWith('-')) continue;
     break;
   }
-  return { sub: a[k] ?? '', args: a.slice(k + 1), config, dirs };
+  return { sub: a[k] ?? '', args: a.slice(k + 1), config };
 }
 
 // ---- string literals inside one-liners -------------------------------------------------------------------------------
@@ -467,7 +466,40 @@ function expandGlob(abs: string): string[] | null {
  *  `bulkOk`: the command only lists or counts, so a generic data glob (`*.json`) prints no file's content. */
 function secretArg(t: string, c: Cmd, ctx: Context, bulkOk: boolean): string | null {
   const hits = c.depth === 0 && c.globs.includes(t) ? expandGlob(absPath(t, c.cwd, ctx)) : null;
-  return hits?.length ? hits.map((h) => secretPath(h)).find((why) => why !== null) ?? null : secretPath(t, bulkOk);
+  if (hits?.length) return hits.map((h) => secretPath(h)).find((why) => why !== null) ?? null;
+  const why = secretPath(t, bulkOk);
+  const listed = why !== null && dataGlob(t) ? gitGrepReach(c, t, ctx) : undefined;
+  return listed === undefined ? why : listed;
+}
+
+/** A glob whose name part only selects generic data files (`*.json`, `cfg/**\/*.yaml`, `{*.json,*.toml}`): it names no
+ *  secret family, so the files it reaches decide. A secret family (`.env*`, `*.pem`) is judged by name wherever it goes. */
+function dataGlob(t: string): boolean {
+  const base = posix.basename(t);
+  return (/^\{([^{}]*)\}$/.exec(base)?.[1]?.split(',') ?? [base]).every(bulkAlt);
+}
+
+/** git grep's options that take the next word as their value. */
+const GIT_GREP_VALUED = new Set(['-A', '-B', '-C', '-m', '-e', '-f', '--max-count', '--context', '--after-context', '--before-context', '--threads', '--max-depth']);
+/** For a pathspec glob given to `git grep` over the working tree, the secret among the files git itself lists for it here
+ *  (tracked, plus untracked with --untracked, plus ignored with --no-exclude-standard), or null when none is: the files a
+ *  glob reaches decide, not the names it could match (`git grep x -- '*.json'` reads no credentials.json git does not list).
+ *  Undefined when git cannot say: another command, --no-index, a revision to search, another repository, or a git error. */
+function gitGrepReach(c: Cmd, spec: string, ctx: Context): string | null | undefined {
+  if (c.name !== 'git' || c.remote || c.cwd.startsWith('?')) return undefined;
+  const g = gitArgs(c);
+  const a = g.args;
+  if (g.sub !== 'grep' || a.some((x) => x === '--no-index' || x.startsWith('--recurse-submodules'))) return undefined;
+  if (c.cmd.some((x) => /^--(git-dir|work-tree)(=|$)/.test(x)) || c.assigns.has('GIT_DIR') || c.assigns.has('GIT_WORK_TREE')) return undefined;
+  const dash = a.indexOf('--');
+  const given = a.some((x) => (/^-[a-zA-Z]*[ef]/.test(x) && !x.startsWith('--')) || /^--(regexp|file)(=|$)/.test(x));
+  // Before `--`, any word past the pattern that is not a glob may be a revision, whose files git ls-files does not list.
+  if (positional(dash === -1 ? a : a.slice(0, dash), GIT_GREP_VALUED).slice(given ? 0 : 1).some((x) => !globChar.test(x))) return undefined;
+  const dir = absPath('.', c.cwd, ctx);
+  const others = a.includes('--untracked') ? ['--others', ...(a.includes('--no-exclude-standard') ? [] : ['--exclude-standard'])] : [];
+  const r = spawnSync('git', ['ls-files', '-z', '--cached', ...others, '--', spec], { cwd: dir, encoding: 'utf8', timeout: 10_000, maxBuffer: 256 * 1024 * 1024 });
+  if (r.status !== 0) return undefined;
+  return r.stdout.split('\0').filter((f) => f !== '').map((f) => secretPath(join(dir, f))).find((why) => why !== null) ?? null;
 }
 
 /** Why a path names secret material, or null. Checks the token, every `a:b` half and every `k=v` value. A command argument
@@ -869,6 +901,28 @@ function pushDamage(c: Cmd, args: readonly string[], ctx: Context): string | nul
   return null;
 }
 
+/** An exact `$(mktemp ...)`: a fresh name that holds nothing of anyone's (no nested substitution or separator adds output). */
+const MKTEMP = /\$\(mktemp(?:[ \t][^()\x60;|&<>\n]*)?\)/g;
+
+/** Whether the path glob `pat` can name the path `p`, segment by segment (`**` stands for any number of them). */
+function globNames(pat: readonly string[], p: readonly string[]): boolean {
+  const [seg, ...rest] = pat;
+  if (seg === undefined) return p.length === 0;
+  if (seg === '**') return globNames(rest, p) || (p.length > 0 && globNames(pat, p.slice(1)));
+  return p[0] !== undefined && globRe(seg).test(p[0]) && globNames(rest, p.slice(1));
+}
+
+/** `abs` when a recursive delete of it takes out what the repository or home needs, else null: /, the repository, home, a
+ *  directory above them, or .git, named literally or by a glob. Trailing segments of wildcards and dots only (`./*`,
+ *  `~/.*`, `./*\/*`, `[!.]*`) empty the directory they start from, so that directory is what they delete. */
+function vitalHit(abs: string, ctx: Context): string | null {
+  const above = (p: string): string[] => (p === '/' ? ['/'] : [p, ...above(posix.dirname(p))]);
+  const segs = (p: string): string[] => p.split('/').filter((s) => s !== '');
+  const path = segs(abs);
+  const kept = path.slice(0, path.findLastIndex((s) => !globChar.test(s) || !/^\.*$/.test(s.replace(/\[[^\]]*\]|[*?]/g, ''))) + 1);
+  return [...above(resolve(ctx.root)), ...above(resolve(ctx.home)), join(ctx.root, '.git')].some((v) => globNames(kept, segs(v))) ? abs : null;
+}
+
 function rmDamage(c: Cmd, ctx: Context): string | null {
   const args = c.cmd.slice(1);
   if (args.includes('--no-preserve-root')) return `\`${show(c)}\` disables rm's root protection`;
@@ -877,12 +931,17 @@ function rmDamage(c: Cmd, ctx: Context): string | null {
   for (const t of targets) {
     if (t === '*' || t === '.*' || t === '/*' || t === '~/*') return `\`${show(c)}\` deletes everything under ${t}`;
     if (!recursive) continue;
-    if (/\$[A-Za-z_{(]/.test(t)) return `\`${show(c)}\` deletes ${t}, a path the guard cannot resolve (an empty variable makes it /)`;
-    if (t === '.' || t === '..' || t === './' || t === '../') return `\`${show(c)}\` deletes the whole working directory`;
-    const abs = absPath(t, c.cwd, ctx);
+    // $HOME is the guard's own home. A fresh mktemp name is anyone's to delete, so what is left decides: the path rm gets
+    // when mktemp fails and prints nothing ("$d/x" is /x, "$d"/* is /*), unless it climbs back out with `..`.
+    const t1 = expandHome(t, ctx.home);
+    const left = t1.replace(MKTEMP, '');
+    if (/\$[A-Za-z_{(]/.test(left) || (left !== t1 && /(^|\/)\.\.(\/|$)/.test(left))) return `\`${show(c)}\` deletes ${t}, a path the guard cannot resolve (an empty variable makes it /)`;
+    if (left === '') continue;
+    if (left === '.' || left === '..' || left === './' || left === '../') return `\`${show(c)}\` deletes the whole working directory`;
+    const abs = absPath(left, c.cwd, ctx);
     if (abs.startsWith('?')) continue;
-    const isAncestor = (a: string, b: string): boolean => b === a || b.startsWith(a === '/' ? '/' : `${a}/`);
-    if (abs === '/' || isAncestor(abs, ctx.root) || isAncestor(abs, ctx.home) || abs === join(ctx.root, '.git')) return `\`${show(c)}\` deletes ${abs}, which holds the repository or home`;
+    const hit = vitalHit(abs, ctx);
+    if (hit) return `\`${show(c)}\` deletes ${hit}, which holds the repository or home`;
   }
   return null;
 }
@@ -904,8 +963,7 @@ function worktree(n: Normalized, ctx: Context): Verdict | null {
         if (why) return verdict(G, `${why}.`, 'push a feature branch (git push --force-with-lease origin <your-branch> is fine) and land it through a PR.', WT_SEE);
       }
       if (g.sub === 'stash' && !['list', 'show'].includes(pos[0] ?? 'push')) return verdict(G, `\`${show(c)}\` sweeps every agent's uncommitted changes into a stash.`, `${shared} Commit your own paths on a branch instead.`, WT_SEE);
-      const unknown = c.cwd.startsWith('?') || g.dirs.some((d) => /\$|^\?/.test(d));
-      const dir = unknown ? null : g.dirs.reduce((at, d) => absPath(d, at, ctx), absPath('.', c.cwd, ctx));
+      const dir = c.cwd.startsWith('?') ? null : absPath('.', c.cwd, ctx);
       const alone = dir !== null && singleSession(dir, ctx);
       if (g.sub === 'add' && !alone && (hasFlag(a, ['--all', '--update', '--no-ignore-removal'], 'Au') || everything(pos))) {
         const names = dir === null ? '' : changedPaths(dir);

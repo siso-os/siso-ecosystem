@@ -126,9 +126,10 @@ export class PoolDaemon {
       sock.on('error', () => undefined)
       sock.on('close', () => { this.#orphaned(sock) })
     })
+    // Written before the socket accepts: a client that has connected can always read it (stop() removes it).
+    writeFileSync(join(this.#o.stateDir, 'daemon.json'), JSON.stringify({ pid: process.pid, pgPid: this.pgPid }))
     await new Promise<void>((r, j) => { server.once('error', j); server.listen(path, r) })
     this.#server = server
-    writeFileSync(join(this.#o.stateDir, 'daemon.json'), JSON.stringify({ pid: process.pid, pgPid: this.pgPid }))
     this.#touch()
     this.#log(`ready pid=${process.pid} pg=${this.pgPid} strategy=${this.#strategy} ring=${this.#o.ringSize}`)
   }

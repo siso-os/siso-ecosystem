@@ -66,3 +66,19 @@ test('a quoted heredoc body is text: an apostrophe in it is no quote, inside $( 
   assert.equal(normalize("x=$(cat <<'EOF'\nit's\n)").broken, 'unterminated $( )', 'a heredoc that never closes is still unreadable');
   assert.ok(blocked("git commit -m \"$(cat <<'EOF'\nit's\nEOF\n)\" && cat .env"), 'what follows the heredoc is still judged');
 });
+
+test("git's global -C moves the command into each directory in turn; a subcommand's own -C is not a directory", () => {
+  const cwdOf = (command: string): string[] => normalize(command).cmds.map((c) => c.cwd);
+  assert.deepEqual(cwdOf('git -C sub grep x'), ['sub']);
+  assert.deepEqual(cwdOf('git -C a -C b status'), ['a/b'], 'each -C is taken from the one before');
+  assert.deepEqual(cwdOf('git -c core.pager=cat -C /abs --no-pager log'), ['/abs'], "-c's value is no subcommand, an absolute -C replaces the cwd");
+  assert.deepEqual(cwdOf('git -C ~/w status'), ['~/w'], 'home stays home, not a directory under the cwd');
+  assert.deepEqual(cwdOf('cd x && git -C y status'), ['.', 'x/y']);
+  assert.deepEqual(cwdOf('cd "$X" && git -C y status'), ['.', '?'], 'an unknown cwd stays unknown');
+  assert.deepEqual(cwdOf('git -C "$X" status'), ['?'], 'a variable directory is unknown');
+  assert.deepEqual(cwdOf('git -C "$(pwd)" status'), ['.', '?'], 'so is a substituted one (pwd itself runs in the cwd)');
+  assert.deepEqual(cwdOf("git -C '' status"), ['.'], 'an empty -C is no move');
+  assert.deepEqual(cwdOf('git grep -C 3 x'), ['.'], 'grep context lines');
+  assert.deepEqual(cwdOf('git commit -C HEAD -m x'), ['.'], 'a reused commit message');
+  assert.deepEqual(cwdOf('ls -C sub'), ['.'], 'only git moves');
+});

@@ -408,11 +408,12 @@ test('a file flag, a reading sed or awk program, a $(...) listing, a brace glob 
     // A reader or a content search over a generic data glob can print a secrets file the glob reaches.
     "find . -name '*.json' -exec cat {} +", "find . -name '*.json' | xargs cat", "find . -name '*.yaml' -exec cat {} \\;",
     "find . -name '*.*' -exec cat {} \\;", "find . -name '*.*' | xargs cat", "find . -name '*.json' -exec grep . {} \\;",
-    "git grep . -- '*.json'", "git grep -h '' -- '*.yaml'", "git log -p -- '*.json'", "git log -p -- '*.*'", "git diff --no-index /dev/null '*.json'",
-    "rg . -g '*.json'", "rg -g '*.json' -uu .", "rg -g '*.yaml' -uu .", "rg -uu --hidden -g '*.*' .", "git grep -n token -- '*.ts' '*.json'",
+    // git grep over a data glob is judged by the files git lists for it (its own test, below).
+    "git log -p -- '*.json'", "git log -p -- '*.*'", "git diff --no-index /dev/null '*.json'",
+    "rg . -g '*.json'", "rg -g '*.json' -uu .", "rg -g '*.yaml' -uu .", "rg -uu --hidden -g '*.*' .",
     "rg -n foo -g '*.json' -g '*.md' .", "fd -g '*.json' -X cat",
     // A names-only search or a lister counts as one only while its names reach no reader and no content output is asked.
-    "rg --files -g '*.json' | xargs cat", "git grep -l . -- '*.json' | xargs cat", "tree -P '*.json' -f -i --noreport | xargs cat",
+    "rg --files -g '*.json' | xargs cat", "tree -P '*.json' -f -i --noreport | xargs cat",
     "rg -l . -g '*.json' --passthru", "sed '1{r .env\n}' notes.md",
   ];
   assert.deepEqual(blocks.filter((c) => verdictOf(c) === null), []);
@@ -436,8 +437,8 @@ test('a sed program is the pattern only while it parses; a value-taking flag hid
     "grep -rn --exclude-dir dist '\\.env' .", "rg -n -A 2 '\\.env' .", "rg -n --threads 2 '\\.env' .", "awk -F , '/\\.env/' notes.csv",
     "jq --arg k v '.env' package.json",
     // A names-only search stays one through a one-letter or -E sed, a pure awk and an input redirect.
-    "git grep -l token -- '*.json' | sed =", "git grep -l token -- '*.json' | sed -E 's/a/b/'", "git grep -l token -- '*.json' | awk '{print $1}'",
-    "git grep -l token -- '*.json' < /dev/stdin",
+    "rg -l token -g '*.json' | sed =", "rg -l token -g '*.json' | sed -E 's/a/b/'", "rg -l token -g '*.json' | awk '{print $1}'",
+    "rg -l token -g '*.json' < /dev/stdin",
     // Every child process handed the environment prints none of it.
     "node -e \"spawn('a', [], {env: {...process.env}}); spawn('b', [], {env: process.env})\"",
   ];
@@ -447,8 +448,8 @@ test('a sed program is the pattern only while it parses; a value-taking flag hid
     // A quoted backslash does not hide .env: a command argument is judged with its backslashes removed.
     "cat '.\\env'",
     // A sed with no program, one read from a file, one that reads a file, or an awk program file voids the names-only pass.
-    "git grep -l token -- '*.json' | sed -n", "git grep -l token -- '*.json' | sed -f prog.sed", "git grep -l token -- '*.json' | sed -e '1r notes.md'",
-    "git grep -l token -- '*.json' | awk -f prog.awk",
+    "rg -l token -g '*.json' | sed -n", "rg -l token -g '*.json' | sed -f prog.sed", "rg -l token -g '*.json' | sed -e '1r notes.md'",
+    "rg -l token -g '*.json' | awk -f prog.awk",
     // Copying a secret file to a host reads it: only an ssh identity file is exempt in the ssh family.
     'scp .env host:/tmp/', 'rsync -a .env host:/tmp/',
     // A pattern given with -e is not read as a narrowing of the dump (fail closed).
@@ -576,4 +577,58 @@ test('a parser crash blocks each wall with the error it hit; a work guard that t
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// ---- 2.22.0: a git grep data glob is judged by the files git lists for it; a recursive rm by what it can take out ----
+test('git grep over a data glob reads what git lists for it: a listed secret blocks, none passes, and where git cannot say the glob is judged as written', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bedrock-git-grep-'));
+  const git = (...a: string[]): void => { spawnSync('git', a, { cwd: dir }); };
+  const put = (f: string): void => { mkdirSync(join(dir, f, '..'), { recursive: true }); writeFileSync(join(dir, f), '{}\n'); };
+  const why = (command: string): string => {
+    const p = parsePayload(JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd: dir }));
+    return evaluate('live-and-secret-guard', p, loadContext(p, { PATH: process.env['PATH'] ?? '/usr/bin:/bin', HOME: dir, CLAUDE_PROJECT_DIR: dir, SISO_LIVE_HOSTS: '' }))?.what ?? 'pass';
+  };
+  try {
+    git('init', '-q', '-b', 'main');
+    for (const f of ['a.json', 'sub/b.json', 'credentials.json', 'ignored/credentials.json']) put(f);
+    writeFileSync(join(dir, '.gitignore'), 'ignored/\n');
+    git('add', 'a.json', 'sub/b.json', '.gitignore');
+    const listed = ["git grep . -- '*.json'", "git grep -h '' -- '*.yaml'", "git grep -n token -- '*.ts' '*.json'", "git grep token '*.json'",
+      "git grep -e token -- '*.json'", "git grep -n -A 2 --threads 2 token -- 'sub/*.json'", "git grep token -- sub/b.json '*.json'",
+      "git -C sub grep -n -C 3 token -- '*.json'", "git grep -l . -- '*.json' | xargs cat", "git grep --untracked token -- 'ignored/*.json'"];
+    assert.deepEqual(listed.filter((c) => why(c) !== 'pass'), [], 'git lists no secret here: an untracked or an ignored credentials.json is not searched');
+    const asWritten = ["git grep token HEAD -- '*.json'", "git grep token sub '*.json'", "git grep --no-index token -- '*.json'",
+      "git grep --recurse-submodules token -- '*.json'", "git --git-dir=.git grep token -- '*.json'", "GIT_DIR=.git git grep token -- '*.json'",
+      "cd \"$X\" && git grep token -- '*.json'", "cd a.json && git grep token -- '*.json'", `ssh dev-box "cd ${dir} && git grep token -- '*.json'"`,
+      "grep -r grep -- '*.json'", "git grep x -- '.env*'"];
+    assert.deepEqual(asWritten.filter((c) => !why(c).includes('files like')), [],
+      'a revision, another repository, an unknown or unusable cwd, a remote host, another tool or a secret family: the glob is judged as written');
+    assert.match(why("git grep --untracked token -- '*.json'"), /reads the secrets file credentials\.json/, '--untracked lists the untracked file');
+    assert.match(why("git grep --untracked --no-exclude-standard token -- 'ignored/*.json'"), /reads the secrets file credentials\.json/,
+      '--no-exclude-standard lists the ignored one too');
+    git('add', 'credentials.json');
+    for (const c of ["git grep . -- '*.json'", "git -C sub grep x -- '../*.json'"]) assert.match(why(c), /reads the secrets file credentials\.json/, c);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a recursive rm resolves $HOME and a fresh mktemp name, and blocks a glob that empties or names the repository, home or a directory above them', () => {
+  const home = join(repo, '.home');
+  const wt = (command: string): string => {
+    const p = parsePayload(JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd: repo }));
+    return evaluate('worktree-guard', p, loadContext(p, { PATH: process.env['PATH'] ?? '/usr/bin:/bin', HOME: home, CLAUDE_PROJECT_DIR: repo }))?.what ?? 'pass';
+  };
+  const pass = ['rm -rf "$HOME/.cache/x"', 'rm -rf "${XDG_CACHE_HOME:-$HOME/.cache}/x"', 'rm -rf ~/.cache/*', 'd=$(mktemp -d); rm -rf "$d"',
+    'd=$(mktemp -d -t x.XXXXXX); rm -rf "$d/out"', 'rm -rf "$(mktemp -u)"', 'rm -rf src/*', 'rm -rf .out/*/*', 'rm -rf ./build*', 'rm -rf ../other/build', 'rm -rf ""'];
+  assert.deepEqual(pass.map((c) => `${c} -> ${wt(c)}`).filter((x) => !x.endsWith('-> pass')), []);
+  const block: ReadonlyArray<readonly [string, string]> = [
+    ['rm -rf ./*', `deletes ${repo}/*, which holds`], ['rm -rf ./*/*', `deletes ${repo}/*/*, which holds`], ['rm -rf ./.*', `deletes ${repo}/.*, which holds`],
+    ['rm -rf ./[!.]*', `deletes ${repo}/[!.]*, which holds`], ['rm -rf ./**', `deletes ${repo}/**, which holds`],
+    ['rm -rf ../*', `deletes ${join(repo, '..')}/*, which holds`], ['rm -rf ../*/.git', `deletes ${join(repo, '..')}/*/.git, which holds`],
+    ['rm -rf /**/.git', 'deletes /**/.git, which holds'], [`rm -rf ${repo}/*`, `deletes ${repo}/*, which holds`],
+    ['rm -rf "$HOME"', `deletes ${home}, which holds`], ['rm -rf "$HOME"/*', `deletes ${home}/*, which holds`], ['rm -rf ~/*/*', `deletes ${home}/*/*, which holds`],
+    ['d=$(mktemp -d); rm -rf "$d"/*', 'deletes /*, which holds'], ['d=$(mktemp -d); rm -rf "$d/../x"', 'cannot resolve'], ['rm -rf "$TMPDIR/x"', 'cannot resolve'],
+  ];
+  assert.deepEqual(block.map(([c, w]) => [c, wt(c).includes(w) ? w : wt(c)]), block.map(([c, w]) => [c, w]));
 });
