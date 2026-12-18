@@ -114,11 +114,28 @@ class Lexer {
     return '';
   }
 
-  /** Index just past the `close` that balances the `open` at `start`, honouring quotes; -1 when unbalanced. */
-  private balanced(start: number, open: string, close: string): number {
+  /** Index just past the `close` that balances the `open` at `start`, honouring quotes; -1 when unbalanced. With `docs`
+   *  (a command substitution, not arithmetic) a heredoc's body is skipped whole: `$(cat <<'EOF'` / `it's` / `EOF` / `)`
+   *  holds no quote, as in the shell. */
+  private balanced(start: number, open: string, close: string, docs = false): number {
     let depth = 0;
+    const waiting: Array<{ readonly delim: string; readonly strip: boolean }> = [];
     for (let j = start; j < this.s.length; j++) {
       const c = this.s[j];
+      if (c === '\n' && waiting.length) {
+        const next = this.pastBodies(j + 1, waiting.splice(0));
+        if (next < 0) return -1;
+        j = next - 1;
+        continue;
+      }
+      if (docs && c === '<' && this.s[j + 1] === '<' && this.s[j + 2] !== '<') {
+        const m = /^<<(-?)[ \t]*(?:'([^'\n]*)'|"([^"\n]*)"|\\?([^\s;&|()<>'"]+))/.exec(this.s.slice(j));
+        if (m) {
+          waiting.push({ delim: m[2] ?? m[3] ?? m[4] ?? '', strip: m[1] === '-' });
+          j += m[0].length - 1;
+          continue;
+        }
+      }
       if (c === '\\') { j++; continue; }
       if (c === "'") { const e = this.s.indexOf("'", j + 1); if (e < 0) return -1; j = e; continue; }
       if (c === '"') {
@@ -134,6 +151,23 @@ class Lexer {
     return -1;
   }
 
+  /** Index of the line after the last of these heredoc bodies, which start at `at`; -1 when the input ends inside one. */
+  private pastBodies(at: number, docs: ReadonlyArray<{ readonly delim: string; readonly strip: boolean }>): number {
+    let i = at;
+    for (const d of docs) {
+      let closed = false;
+      // Bounded by the input: every pass consumes at least one character.
+      while (!closed && i < this.s.length) {
+        const nl = this.s.indexOf('\n', i);
+        const line = this.s.slice(i, nl < 0 ? this.s.length : nl);
+        i = nl < 0 ? this.s.length : nl + 1;
+        closed = (d.strip ? line.replace(/^\t+/, '') : line) === d.delim;
+      }
+      if (!closed) return -1;
+    }
+    return i;
+  }
+
   private dollar(q: boolean): void {
     const s = this.s;
     const next = s[this.i + 1] ?? '';
@@ -146,7 +180,7 @@ class Lexer {
       return;
     }
     if (next === '(') {
-      const end = this.balanced(this.i + 1, '(', ')');
+      const end = this.balanced(this.i + 1, '(', ')', true);
       if (end < 0) { this.broken = 'unterminated $( )'; this.i = s.length; return; }
       this.part({ k: 'sub', src: s.slice(this.i + 2, end - 1), q });
       this.i = end;
@@ -304,7 +338,7 @@ class Lexer {
       if (c === '$') { this.dollar(false); continue; }
       if (c === '`') { this.backtick(false); continue; }
       if ((c === '<' || c === '>') && s[this.i + 1] === '(' ) {
-        const end = this.balanced(this.i + 1, '(', ')');
+        const end = this.balanced(this.i + 1, '(', ')', true);
         if (end < 0) { this.broken = 'unterminated process substitution'; break; }
         this.part({ k: 'proc', src: s.slice(this.i + 2, end - 1) });
         this.i = end;

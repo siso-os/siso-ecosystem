@@ -575,3 +575,31 @@ describe('a quoted glob git grep, rg or find expands is judged by the files it r
     assert.ok(judge("rg -n foo -g 'id_*' ~/.ssh") !== null, 'a glob inside a secret directory stays a wall');
   });
 });
+
+// ---- 2.21.0: generated-file-guard and worktree-guard fail open on a command they cannot read; the walls fail closed ----
+test('a command no guard can read passes generated-file-guard and worktree-guard with a ledger row, and still blocks in the walls', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bedrock-open-'));
+  const ledger = join(dir, 'l.jsonl');
+  const env = { PATH: process.env['PATH'] ?? '/usr/bin:/bin', HOME: repo, CLAUDE_PROJECT_DIR: repo, SISO_GUARD_LEDGER: ledger };
+  const input = (command: string): string =>
+    JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd: repo });
+  const rows = (): Array<[string, string]> => existsSync(ledger)
+    ? readFileSync(ledger, 'utf8').trimEnd().split('\n').map((l) => JSON.parse(l) as Record<string, string>).map((r) => [r['guard'] ?? '', r['rule'] ?? ''])
+    : [];
+  try {
+    const broken = "echo 'unterminated";
+    assert.deepEqual(runHook(['worktree-guard'], input(broken), env), { code: 0, stderr: '' });
+    assert.deepEqual(runHook(['generated-file-guard'], input('echo c2xlZXA= | base64 -d | sh'), env), { code: 0, stderr: '' });
+    assert.deepEqual(rows(), [['worktree-guard', 'unreadable-command-open'], ['generated-file-guard', 'opaque-script-open']]);
+    assert.equal(runHook(['live-and-secret-guard'], input(broken), env).code, 2);
+    assert.equal(runHook(['tamper-guard'], input(broken), env).code, 2);
+    const all = runHook(['bash-guard'], input(broken), env);
+    assert.equal(all.code, 2, 'the walls still hold the call');
+    assert.deepEqual([...all.stderr.matchAll(/^BLOCKED \(([\w-]+)\)/gm)].map((m) => m[1]), ['live-and-secret-guard', 'tamper-guard']);
+    assert.deepEqual(runHook(['worktree-guard'], 'not json', env), { code: 0, stderr: '' }, 'unreadable hook input: a work guard passes');
+    assert.deepEqual(rows().at(-1), ['worktree-guard', 'unreadable-input-open']);
+    assert.equal(runHook(['worktree-guard'], input('git stash'), env).code, 2, 'a readable command is judged as before');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

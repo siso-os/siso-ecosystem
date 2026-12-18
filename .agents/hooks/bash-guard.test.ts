@@ -87,3 +87,25 @@ test('a throw in the last guard blocks the real Bash entry with the original cra
   assert.match(old.stderr, /the guard crashed \(probe crash\)/);
   assert.deepEqual(run('bash-guard.sh'), old);
 });
+
+test('a throw in worktree-guard passes with a ledger row; the walls still judge the call', t => {
+  const dir = makeTmp(t, 'bash-open');
+  const source = (file: string) => readFileSync(join(import.meta.dirname, file), 'utf8');
+  const original = source('command-guard.ts');
+  const broken = original.replace("case 'worktree-guard': return n ? worktree(n, ctx) : null;",
+    "case 'worktree-guard': throw new Error('probe crash');");
+  assert.notEqual(broken, original);
+  put(dir, { 'command-guard.ts': broken, 'shell-normalize.ts': source('shell-normalize.ts'), 'guard.sh': source('guard.sh'),
+    'bash-guard.sh': source('bash-guard.sh') });
+  const ledger = join(makeTmp(t, 'bash-open-ledger'), 'ledger.jsonl'); // never inside the guarded repo
+  const run = (command: string) => {
+    const env = { HOME: dir, CLAUDE_PROJECT_DIR: dir, SISO_NODE: process.execPath, SISO_GUARD_LEDGER: ledger };
+    return spawnSync('sh', [join(dir, 'bash-guard.sh')], { cwd: dir, input: payload(command, dir), encoding: 'utf8', env });
+  };
+  assert.equal(run('git stash').status, 0, 'the work guard threw: the call passes');
+  assert.match(readFileSync(ledger, 'utf8'), /"guard":"worktree-guard","rule":"guard-error-open"/);
+  const wall = run('git stash; printenv');
+  assert.equal(wall.status, 2);
+  assert.match(wall.stderr, /BLOCKED \(live-and-secret-guard\)/);
+  assert.doesNotMatch(wall.stderr, /worktree-guard/);
+});

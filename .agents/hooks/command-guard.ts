@@ -1,5 +1,6 @@
 // Each .sh entry selects its guards independently of the untrusted payload. The four Bash checks share one shell parse.
-// Exit 0 allows, exit 2 blocks with each guard's diagnostic in settings order. A parse failure or crash blocks.
+// Exit 0 allows, exit 2 blocks with each guard's diagnostic in settings order. A parse failure or crash blocks in a wall
+// (live-and-secret-guard, tamper-guard) and passes with a ledger row in generated-file-guard and worktree-guard.
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, realpathSync, type Dirent } from 'node:fs';
 import { homedir } from 'node:os';
@@ -1286,8 +1287,7 @@ export function ledgerPath(env: Env, home: string): string {
 
 /** Appends the rows: one per block, one per note (a rule that let a call through, such as the macOS sandbox skip); false
  *  when nothing was written (nothing to record, a path inside the repo, or a write that failed). */
-function recordBlocks(denied: readonly Verdict[], p: Payload, ctx: Context, n: Normalized | null, now: Date,
-  notes: ReadonlyArray<{ readonly guard: Guard; readonly rule: string }> = []): boolean {
+function recordBlocks(denied: readonly Verdict[], p: Payload, ctx: Context, n: Normalized | null, now: Date, notes: readonly Note[] = []): boolean {
   if (denied.length === 0 && notes.length === 0) return false;
   try {
     const file = resolve(ledgerPath(ctx.env, ctx.home));
@@ -1354,10 +1354,6 @@ export function agentExecRoute(p: Payload, ctx: Context): Route {
 
 function check(guard: Rule, p: Payload, ctx: Context, n: Normalized | null): Verdict | null {
   if (guard === 'stop-verify') return stopVerify(p, ctx);
-  if (n) {
-    const u = unreadable(guard, n);
-    if (u) return u;
-  }
   switch (guard) {
     case 'live-and-secret-guard': return liveAndSecret(p, n, ctx);
     case 'generated-file-guard': return generated(p, n, ctx);
@@ -1379,10 +1375,49 @@ export function evaluate(guard: Guard, p: Payload, ctx: Context): Verdict | null
 export function plane(p: Payload, ctx: Context, entry?: Guard): Verdict[] {
   return judge(p, ctx, entry).verdicts;
 }
-function judge(p: Payload, ctx: Context, entry?: Guard): { verdicts: Verdict[]; n: Normalized | null } {
+
+// The walls (live-and-secret-guard, tamper-guard) fail closed: a command they cannot read, or a crash, blocks. The other
+// guards protect work, not secrets, so they fail open: a command they cannot read, or a throw, passes with a ledger row
+// (<rule>-open, guard-error-open), and the walls still judge the same call.
+const FAIL_OPEN: ReadonlySet<Guard> = new Set(['generated-file-guard', 'worktree-guard']);
+interface Note { readonly guard: Guard; readonly rule: string }
+interface Judged { readonly verdicts: Verdict[]; readonly n: Normalized | null; readonly notes: Note[] }
+
+function judge(p: Payload, ctx: Context, entry?: Guard): Judged {
   const guards = entry === undefined ? (PLANE[p.tool] ?? []).flatMap(expand) : expand(entry);
-  const n = p.command !== null && entry !== 'stop-verify' && guards.length ? normalize(p.command, scriptReader(ctx)) : null;
-  return { verdicts: guards.map(g => check(g, p, ctx, n)).filter(v => v !== null), n };
+  let n: Normalized | null = null;
+  let crash: string | null = null;
+  try {
+    n = p.command !== null && entry !== 'stop-verify' && guards.length ? normalize(p.command, scriptReader(ctx)) : null;
+  } catch (error) {
+    crash = errMsg(error);
+  }
+  const verdicts: Verdict[] = [];
+  const notes: Note[] = [];
+  for (const g of guards) {
+    const open = FAIL_OPEN.has(g);
+    const u = crash !== null
+      ? verdict(g, `the command cannot be read (the parser failed: ${crash}); a guard that cannot read a command blocks it.`,
+        'split the command into simpler steps.', '.agents/hooks/shell-normalize.ts')
+      : n ? unreadable(g, n) : null;
+    if (u) {
+      if (open) notes.push({ guard: g, rule: `${ruleOf(u)}-open` });
+      else verdicts.push(u);
+      continue;
+    }
+    if (!open) {
+      const v = check(g, p, ctx, n);
+      if (v) verdicts.push(v);
+      continue;
+    }
+    try {
+      const v = check(g, p, ctx, n);
+      if (v) verdicts.push(v);
+    } catch {
+      notes.push({ guard: g, rule: 'guard-error-open' });
+    }
+  }
+  return { verdicts, n, notes };
 }
 
 type Output = { code: number; stderr: string; stdout?: string };
@@ -1396,13 +1431,17 @@ export function runHook([name = '']: readonly string[], stdin: string, env: Env,
   } catch (error) {
     const message = `the hook input could not be parsed (${errMsg(error)}).`;
     const fix = 'the harness sends JSON on stdin; a guard that cannot read it blocks.';
-    return { code: 2, stderr: guards.map(g => format(verdict(g, message, fix, '.agents/hooks/command-guard.ts'))).join('') };
+    const walls = guards.filter((g) => !FAIL_OPEN.has(g));
+    if (walls.length) return { code: 2, stderr: walls.map(g => format(verdict(g, message, fix, '.agents/hooks/command-guard.ts'))).join('') };
+    const blank: Payload = { event: '', tool: '', command: null, paths: [], cwd: '', stopHookActive: false };
+    recordBlocks([], blank, loadContext(blank, env, platform), null, new Date(), guards.map((g) => ({ guard: g, rule: 'unreadable-input-open' })));
+    return { code: 0, stderr: '' };
   }
   const ctx = loadContext(payload, env, platform);
-  const { verdicts: denied, n: parsed } = judge(payload, ctx, name);
+  const { verdicts: denied, n: parsed, notes: opened } = judge(payload, ctx, name);
   const route = guards.includes('tamper-guard') && !denied.some(v => v.guard === 'tamper-guard') ? agentExecRoute(payload, ctx) : null;
   if (route?.kind === 'blocked') denied.push(route.verdict);
-  const notes = route?.kind === 'direct' && route.note !== undefined ? [{ guard: 'tamper-guard' as const, rule: route.note }] : [];
+  const notes = [...opened, ...(route?.kind === 'direct' && route.note !== undefined ? [{ guard: 'tamper-guard' as const, rule: route.note }] : [])];
   recordBlocks(denied, payload, ctx, parsed, new Date(), notes);
   if (denied.length) return { code: 2, stderr: denied.map(format).join('') };
   if (route?.kind !== 'routed') return { code: 0, stderr: '' };
