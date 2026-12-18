@@ -107,7 +107,7 @@ test('runHook: a guard answers for itself, unreadable input blocks, a clean call
   assert.match(bad.stderr, /^BLOCKED \(live-and-secret-guard\): the hook input could not be parsed \(/);
   assert.deepEqual(runHook(['bash-guard'], input('ls'), env), { code: 0, stderr: '' });
   assert.deepEqual(runHook(['bash-guard'], input('node -e "1"'), env), { code: 0, stderr: '' }, 'no bwrap, no opt-in: code runs as typed');
-  const both = runHook(['bash-guard'], input('cat .env && node -e "1"'), { ...env, SISO_AGENT_SANDBOX: '1' });
+  const both = runHook(['bash-guard'], input('cat .env && node -e "1"'), { ...env, SISO_AGENT_SANDBOX: '1' }, 'linux');
   assert.equal(both.code, 2);
   assert.match(both.stderr, /BLOCKED \(live-and-secret-guard\)/);
   assert.match(both.stderr,
@@ -115,6 +115,32 @@ test('runHook: a guard answers for itself, unreadable input blocks, a clean call
     'another guard\'s block does not hide that the opted-in sandbox cannot run');
   assert.match(both.stderr, /\nFix: install bubblewrap and util-linux, or run the session without SISO_AGENT_SANDBOX\.\nSee: bin\/siso-agent-exec\.ts\n/,
     'its fix is the agent\'s own');
+});
+
+test('macOS has no bwrap: an opted-in sandbox runs code as typed there and writes one ledger row; Linux without bwrap still blocks', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bedrock-darwin-'));
+  const ledger = join(dir, 'l.jsonl');
+  const env = { PATH: join(repo, 'no-such-bin'), HOME: repo, CLAUDE_PROJECT_DIR: repo, SISO_AGENT_SANDBOX: '1', SISO_GUARD_LEDGER: ledger };
+  mkdirSync(join(repo, 'bin'), { recursive: true });
+  writeFileSync(join(repo, AGENT_EXEC), '');
+  const input = (command: string): string =>
+    JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd: repo });
+  const rows = (): Array<Record<string, string>> => existsSync(ledger)
+    ? readFileSync(ledger, 'utf8').trimEnd().split('\n').map((l) => JSON.parse(l) as Record<string, string>) : [];
+  try {
+    assert.deepEqual(runHook(['bash-guard'], input('node -e "1"'), env, 'darwin'), { code: 0, stderr: '' }, 'darwin: code runs as typed');
+    assert.deepEqual(rows().map((r) => [r['guard'], r['rule'], r['shape']]), [['tamper-guard', 'sandbox-skipped-darwin', 'node -e <arg>']]);
+    assert.deepEqual(runHook(['bash-guard'], input('ls'), env, 'darwin'), { code: 0, stderr: '' });
+    assert.equal(rows().length, 1, 'a call that runs no code is never routed, so it leaves no row');
+    const linux = runHook(['bash-guard'], input('node -e "1"'), env, 'linux');
+    assert.equal(linux.code, 2, 'Linux without bwrap stays fail-closed');
+    assert.deepEqual(rows().slice(1).map((r) => r['rule']), ['sandbox-unavailable']);
+    const off = { ...env, SISO_AGENT_SANDBOX: '0' };
+    assert.deepEqual(runHook(['bash-guard'], input('node -e "1"'), off, 'darwin'), { code: 0, stderr: '' });
+    assert.equal(rows().length, 2, 'no opt-in, nothing skipped, no row');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 // ---- bd-gate-live-secret-overmatch: commands that only name a pattern, a listing glob or one variable pass; real reads still block ----
