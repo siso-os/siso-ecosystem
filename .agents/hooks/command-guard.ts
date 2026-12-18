@@ -41,6 +41,8 @@ export interface Context {
   readonly trunks: readonly string[];
   readonly configError: string | null;
   readonly env: Env;
+  /** process.platform, injectable so a test can stand in for macOS (no bwrap exists there). */
+  readonly platform: string;
 }
 
 // ---- small helpers ---------------------------------------------------------------------------------------------------
@@ -131,14 +133,14 @@ function sshAliases(home: string, live: readonly string[]): string[] {
 const DEFAULT_TRUNKS = ['main', 'master', 'trunk', 'develop', 'production', 'release'];
 const split = (v: string | undefined): string[] => (v ?? '').split(/[\s,;]+/).map((x) => x.trim()).filter((x) => x !== '');
 
-export function loadContext(p: Payload, env: Env = process.env): Context {
+export function loadContext(p: Payload, env: Env = process.env, platform: string = process.platform): Context {
   const cwd = resolve(p.cwd || process.cwd());
   const root = resolve(env['CLAUDE_PROJECT_DIR'] || findRoot(cwd));
   const cfg = readJson(join(root, 'gates.config.json'));
   const home = env['HOME'] || homedir();
   const liveHosts = uniq([...strs(isRecord(cfg.value) ? cfg.value['liveHosts'] : undefined), ...split(env['SISO_LIVE_HOSTS'])].map((h) => h.toLowerCase()));
   const trunks = uniq([...DEFAULT_TRUNKS, ...strs(isRecord(cfg.value) ? cfg.value['trunks'] : undefined), ...split(env['SISO_TRUNKS'])]);
-  return { root, cwd, home, liveHosts, liveAliases: sshAliases(home, liveHosts), trunks, configError: cfg.error, env };
+  return { root, cwd, home, liveHosts, liveAliases: sshAliases(home, liveHosts), trunks, configError: cfg.error, env, platform };
 }
 
 /** The reader shell-normalize uses for `sh file`, `source file` and `./file.sh`: small regular files only. */
@@ -1016,7 +1018,8 @@ function stopVerify(p: Payload, ctx: Context): Verdict | null {
 
 
 // ---- block ledger ----------------------------------------------------------------------------------------------------
-// Every block appends one JSON line to a local state file, so the weekly census reads it instead of session transcripts:
+// Every block (and each macOS sandbox skip) appends one JSON line to a local state file, so the weekly census reads it
+// instead of session transcripts:
 // {ts, guard, rule, tool, shape, repo}. It holds no command text: `shape` keeps each program's name and its flag names and
 // replaces every argument value with <arg>, so no token, path or secret reaches the file. The file lives in the XDG state
 // directory ($SISO_GUARD_LEDGER overrides it, for tests) and never inside the repo being guarded. A write that fails is
@@ -1071,16 +1074,19 @@ export function ledgerPath(env: Env, home: string): string {
   return join(env['XDG_STATE_HOME'] || join(home, '.local', 'state'), 'siso-bedrock', 'guard-ledger.jsonl');
 }
 
-/** Appends the rows; false when nothing was written (no block, a path inside the repo, or a write that failed). */
-function recordBlocks(denied: readonly Verdict[], p: Payload, ctx: Context, n: Normalized | null, now: Date): boolean {
-  if (denied.length === 0) return false;
+/** Appends the rows: one per block, one per note (a rule that let a call through, such as the macOS sandbox skip); false
+ *  when nothing was written (nothing to record, a path inside the repo, or a write that failed). */
+function recordBlocks(denied: readonly Verdict[], p: Payload, ctx: Context, n: Normalized | null, now: Date,
+  notes: ReadonlyArray<{ readonly guard: Guard; readonly rule: string }> = []): boolean {
+  if (denied.length === 0 && notes.length === 0) return false;
   try {
     const file = resolve(ledgerPath(ctx.env, ctx.home));
     const inside = relative(ctx.root, file);
     if (inside === '' || !(inside.startsWith('..') || isAbsolute(inside))) return false; // never inside the repo being guarded
     const shape = shapeOf(p, n);
     const repo = basename(ctx.root).replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 60);
-    const rows = denied.map((v): LedgerRow => ({ ts: now.toISOString(), guard: v.guard, rule: ruleOf(v), tool: p.tool.slice(0, 30), shape, repo }));
+    const row = (guard: Guard, rule: string): LedgerRow => ({ ts: now.toISOString(), guard, rule, tool: p.tool.slice(0, 30), shape, repo });
+    const rows = [...denied.map((v) => row(v.guard, ruleOf(v))), ...notes.map((x) => row(x.guard, x.rule))];
     mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
     appendFileSync(file, rows.map((r) => `${JSON.stringify(r)}\n`).join(''), { mode: 0o600 });
     return true;
@@ -1102,8 +1108,9 @@ function unreadable(guard: Guard, n: Normalized): Verdict | null {
 // bin/siso-agent-exec.ts runs a call with the plane read-only, secrets hidden and no network. It is the agent's choice,
 // not a gate: a session launched with SISO_AGENT_SANDBOX=1 has every Bash call that runs code (an interpreter, a package
 // script, a script file, eval/source) rewritten into it. Every other session runs code as typed; macOS has no bwrap, so
-// the old always-on routing blocked all code there (46 of the census's 113 tamper blocks). An opted-in session where
-// bwrap or prlimit is missing blocks the call rather than silently run it unsandboxed. Not routed: the verify entry
+// the old always-on routing blocked all code there (46 of the census's 113 tamper blocks). An opted-in macOS session runs
+// code as typed with one ledger row per call (sandbox-skipped-darwin); an opted-in Linux session where bwrap or prlimit
+// is missing blocks the call rather than silently run it unsandboxed. Not routed: the verify entry
 // points the Stop hook runs (the sandbox cannot nest: seccomp denies unshare, so bwrap tests cannot run inside it).
 export const AGENT_EXEC = 'bin/siso-agent-exec.ts';
 const RUNNERS = new Set(['node', 'nodejs', 'deno', 'bun', 'tsx', 'ts-node', 'python', 'python3', 'perl', 'ruby', 'php', 'sh', 'bash', 'zsh',
@@ -1111,7 +1118,9 @@ const RUNNERS = new Set(['node', 'nodejs', 'deno', 'bun', 'tsx', 'ts-node', 'pyt
 const UNBOXED = /^\s*(?:npm (?:test|run (?:verify|test:cold|check:fast))(?: --(?: [\w=:./-]+)*)?|node bin\/siso-check\.ts(?: [\w=:./-]+)*)\s*$/;
 const shq = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`;
 const onPath = (bin: string, env: Env): boolean => (env['PATH'] ?? '').split(':').some((d) => d !== '' && existsSync(join(d, bin)));
-export type Route = { readonly kind: 'direct' } | { readonly kind: 'routed'; readonly command: string } | { readonly kind: 'blocked'; readonly verdict: Verdict };
+/** `note`: a ledger rule for a call that ran as typed although the session asked for the sandbox (macOS has no bwrap). */
+export type Route = { readonly kind: 'direct'; readonly note?: string } | { readonly kind: 'routed'; readonly command: string }
+  | { readonly kind: 'blocked'; readonly verdict: Verdict };
 
 /** How a Bash call runs: as typed, or (SISO_AGENT_SANDBOX=1) rewritten into the agent sandbox, or blocked where it cannot run. */
 export function agentExecRoute(p: Payload, ctx: Context): Route {
@@ -1123,6 +1132,9 @@ export function agentExecRoute(p: Payload, ctx: Context): Route {
   if (n.cmds.length === 1 && first !== undefined && first.name === 'node' && first.cmd.some((a) => a.endsWith(AGENT_EXEC))) return { kind: 'direct' };
   const runs = n.opaque.length > 0 || n.inline.length > 0 || n.cmds.some((c) => RUNNERS.has(c.name) || c.program.includes('/'));
   if (!runs) return { kind: 'direct' };
+  // bwrap never exists on macOS, so an opted-in Mac session blocked every code run (46 blocks a week on the Mac mini).
+  // There the call runs as typed and the ledger keeps one row; Linux without bwrap stays fail-closed.
+  if (ctx.platform === 'darwin') return { kind: 'direct', note: 'sandbox-skipped-darwin' };
   if (!onPath('bwrap', ctx.env) || !existsSync('/usr/bin/prlimit')) {
     return { kind: 'blocked', verdict: verdict('tamper-guard', 'this session asked for the agent sandbox (SISO_AGENT_SANDBOX=1), and bwrap + prlimit cannot run here.', 'install bubblewrap and util-linux, or run the session without SISO_AGENT_SANDBOX.', AGENT_EXEC) };
   }
@@ -1164,7 +1176,7 @@ function judge(p: Payload, ctx: Context, entry?: Guard): { verdicts: Verdict[]; 
 }
 
 type Output = { code: number; stderr: string; stdout?: string };
-export function runHook([name = '']: readonly string[], stdin: string, env: Env): Output {
+export function runHook([name = '']: readonly string[], stdin: string, env: Env, platform: string = process.platform): Output {
   if (!isGuard(name)) return { code: 2, stderr: `BLOCKED (command-guard): unknown guard "${name}"; it fails closed.\n` +
     `Fix: use one of ${GUARDS.join(', ')}.\nSee: .agents/hooks/command-guard.ts\n` };
   const guards = expand(name);
@@ -1176,11 +1188,12 @@ export function runHook([name = '']: readonly string[], stdin: string, env: Env)
     const fix = 'the harness sends JSON on stdin; a guard that cannot read it blocks.';
     return { code: 2, stderr: guards.map(g => format(verdict(g, message, fix, '.agents/hooks/command-guard.ts'))).join('') };
   }
-  const ctx = loadContext(payload, env);
+  const ctx = loadContext(payload, env, platform);
   const { verdicts: denied, n: parsed } = judge(payload, ctx, name);
   const route = guards.includes('tamper-guard') && !denied.some(v => v.guard === 'tamper-guard') ? agentExecRoute(payload, ctx) : null;
   if (route?.kind === 'blocked') denied.push(route.verdict);
-  recordBlocks(denied, payload, ctx, parsed, new Date());
+  const notes = route?.kind === 'direct' && route.note !== undefined ? [{ guard: 'tamper-guard' as const, rule: route.note }] : [];
+  recordBlocks(denied, payload, ctx, parsed, new Date(), notes);
   if (denied.length) return { code: 2, stderr: denied.map(format).join('') };
   if (route?.kind !== 'routed') return { code: 0, stderr: '' };
   const updatedInput = { command: route.command };
