@@ -745,11 +745,16 @@ function worktree(n: Normalized, ctx: Context): Verdict | null {
 }
 
 // ---- tamper-guard ----------------------------------------------------------------------------------------------------
-const TAMPER_ANYWHERE = [/(^|\/)\.agents\/hooks(\/|$)/i, /(^|\/)\.claude\/settings(\.local)?\.json$/i, /(^|\/)\.github\/(workflows\/|codeowners$)/i, /(^|\/)\.git\/(hooks(\/|$)|config$|info\/attributes$)/i];
+// Agents own the enforcement plane (owner ruling, 2026-12-18). No human key unlocks it, because none is needed: an agent
+// edits hooks, workflows, rules, locks and their tests like any other code. The change lands in a commit that CI checks,
+// and the flywheel stamp (bin/siso-flywheel-fresh.ts) stays red until a plane change bumps the version with a fresh run
+// receipt, so every plane change shows in its pull request. The 2026-12 census counted 113 tamper blocks in a week, 32
+// of them waiting hours for a human relaunch. What this guard still refuses is a silent skip: one call that switches the
+// git hooks off (--no-verify, core.hooksPath, HUSKY=0, SKIP=). A wrong hook is fixed in a commit, not skipped.
 /**
- * The enforcement plane, repo-relative (re-audit #2, P10: the Edit tool reached 21 of 30 of these). A file is listed by
- * path; a directory ends in '/'. Compared case-insensitively, so RULES.JSON is the same file to the guard. The same list
- * is mounted read-only by bin/siso-agent-exec.ts, so an indirection (a script, npm run, base64) cannot write it either.
+ * The enforcement plane, repo-relative. A file is listed by path; a directory ends in '/'. The flywheel stamp hashes it
+ * (planeSha256), the CODEOWNERS lock (packages/teeth/enforcement-locks.ts) owns it, and bin/siso-agent-exec.ts mounts
+ * it read-only for a call an agent chooses to sandbox (SISO_AGENT_SANDBOX=1).
  */
 export const ENFORCEMENT_PLANE: readonly string[] = [
   '.agents/', '.claude/', '.github/', '.git/hooks/', '.git/config', '.git/siso-cache-key', '.out/gate-cache.json', '.gitignore', '.gitattributes',
@@ -767,51 +772,25 @@ export const ENFORCEMENT_PLANE: readonly string[] = [
   'test/locks.test.ts', 'test/survivors-and-locks.test.ts', 'test/command-guard.test.ts', 'test/hooks-45.test.ts', 'test/hooks-hostile-corpus.test.ts',
   'test/bypass-75.test.ts', 'test/corpus/', 'bin/siso-agent-exec.test.ts', 'bin/siso-check.test.ts',
 ];
-const TAMPER_ROOT = new Set(ENFORCEMENT_PLANE.filter((p) => !p.endsWith('/')).map((p) => p.toLowerCase()));
-const TAMPER_DIRS = ENFORCEMENT_PLANE.filter((p) => p.endsWith('/')).map((p) => p.toLowerCase());
-const TAMPER_FIX = 'enforcement changes only in a human-approved session: the human launches the agent with SISO_ENFORCEMENT_EDIT=1 in its environment (an inline NAME=1 in the command does not count).';
+const HOOKS_FIX = 'let the hooks run and fix what they report; if a hook itself is wrong, fix the hook in a commit.';
 const TAMPER_SEE = '.agents/hooks/block-sleep.sh';
 
-function enforcementPath(abs: string, ctx: Context): string | null {
-  const rel = repoRel(abs, ctx);
-  const low = rel.toLowerCase();
-  if (TAMPER_ANYWHERE.some((re) => re.test(rel) || re.test(abs))) return rel;
-  if (TAMPER_ROOT.has(low) || TAMPER_DIRS.some((d) => low === d.slice(0, -1) || low.startsWith(d))) return rel;
-  if (abs.startsWith('?') && [...TAMPER_ROOT].some((f) => abs.toLowerCase().endsWith(`/${f}`))) return abs;
-  return null;
-}
-
-function tamper(p: Payload, n: Normalized | null, ctx: Context): Verdict | null {
+/** Only a silent hook skip blocks; plane edits pass (the flywheel stamp and CI see them). */
+function tamper(n: Normalized | null): Verdict | null {
   const G: Guard = 'tamper-guard';
-  if (ctx.env['SISO_ENFORCEMENT_EDIT'] === '1') return null;
-  for (const path of p.paths) {
-    const hit = enforcementPath(absPath(path, '.', ctx), ctx);
-    if (hit) return verdict(G, `${p.tool} of ${hit} edits the enforcement itself.`, TAMPER_FIX, TAMPER_SEE);
-  }
   if (!n) return null;
   for (const c of n.cmds) {
     if (c.remote) continue;
-    for (const t of writeTargets(c)) {
-      const hit = enforcementPath(absPath(t.path, c.cwd, ctx), ctx);
-      if (hit) return verdict(G, `\`${show(c)}\` changes ${hit} (${t.how}), part of the enforcement.`, TAMPER_FIX, TAMPER_SEE);
-    }
     const skip = [...c.assigns].find(([k, v]) => (k === 'HUSKY' && v === '0') || (k === 'LEFTHOOK' && v === '0') || (k === 'SKIP' && v !== '') || k === 'PRE_COMMIT_ALLOW_NO_CONFIG');
-    if (skip) return verdict(G, `\`${skip[0]}=${skip[1]}\` switches the commit hooks off.`, TAMPER_FIX, TAMPER_SEE);
+    if (skip) return verdict(G, `\`${skip[0]}=${skip[1]}\` switches the commit hooks off.`, HOOKS_FIX, TAMPER_SEE);
     if (c.name !== 'git') continue;
     const g = gitArgs(c);
     if (g.config.some((kv) => /^core\.hookspath=/i.test(kv)) || (g.sub === 'config' && g.args.some((a) => /^core\.hookspath$/i.test(a)))) {
-      return verdict(G, `\`${show(c)}\` points git at another hooks directory, which skips the verify hooks.`, TAMPER_FIX, TAMPER_SEE);
+      return verdict(G, `\`${show(c)}\` points git at another hooks directory, which skips the verify hooks.`, HOOKS_FIX, TAMPER_SEE);
     }
     const noVerify = g.args.includes('--no-verify') || (g.sub === 'commit' && hasFlag(g.args, [], 'n'));
     if (noVerify && ['commit', 'push', 'merge', 'rebase', 'cherry-pick', 'am', 'revert', 'pull'].includes(g.sub)) {
-      return verdict(G, `\`${show(c)}\` skips the git hooks (--no-verify).`, 'let the hooks run; fix what they report.', TAMPER_SEE);
-    }
-  }
-  for (const i of n.inline) {
-    if (!CODE_WRITES.test(i.code)) continue;
-    for (const s of codeStrings(i.code)) {
-      const hit = enforcementPath(absPath(s, i.cwd, ctx), ctx);
-      if (hit) return verdict(G, `a ${i.lang} one-liner writes ${hit}, part of the enforcement.`, TAMPER_FIX, TAMPER_SEE);
+      return verdict(G, `\`${show(c)}\` skips the git hooks (--no-verify).`, HOOKS_FIX, TAMPER_SEE);
     }
   }
   return null;
@@ -845,11 +824,12 @@ function unreadable(guard: Guard, n: Normalized): Verdict | null {
   return null;
 }
 
-// ---- agent-exec routing (re-audit #3, V08) ---------------------------------------------------------------------------
-// The static guards read a command, not the code a script file runs: `node scratch/forge.mjs` could write the plane. So
-// once tamper-guard passes a Bash call that runs code (an interpreter, a package script, a script file, eval/source), the
-// hook rewrites it to run inside bin/siso-agent-exec.ts (the plane read-only, secrets hidden, no network). Where the repo
-// ships the sandbox but bwrap or prlimit is missing, the call is blocked: it fails closed. Not routed: the verify entry
+// ---- agent-exec routing (opt-in) -------------------------------------------------------------------------------------
+// bin/siso-agent-exec.ts runs a call with the plane read-only, secrets hidden and no network. It is the agent's choice,
+// not a gate: a session launched with SISO_AGENT_SANDBOX=1 has every Bash call that runs code (an interpreter, a package
+// script, a script file, eval/source) rewritten into it. Every other session runs code as typed; macOS has no bwrap, so
+// the old always-on routing blocked all code there (46 of the census's 113 tamper blocks). An opted-in session where
+// bwrap or prlimit is missing blocks the call rather than silently run it unsandboxed. Not routed: the verify entry
 // points the Stop hook runs (the sandbox cannot nest: seccomp denies unshare, so bwrap tests cannot run inside it).
 export const AGENT_EXEC = 'bin/siso-agent-exec.ts';
 const RUNNERS = new Set(['node', 'nodejs', 'deno', 'bun', 'tsx', 'ts-node', 'python', 'python3', 'perl', 'ruby', 'php', 'sh', 'bash', 'zsh',
@@ -859,10 +839,10 @@ const shq = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`;
 const onPath = (bin: string, env: Env): boolean => (env['PATH'] ?? '').split(':').some((d) => d !== '' && existsSync(join(d, bin)));
 export type Route = { readonly kind: 'direct' } | { readonly kind: 'routed'; readonly command: string } | { readonly kind: 'blocked'; readonly verdict: Verdict };
 
-/** How a Bash call runs: as typed, rewritten into the agent sandbox, or blocked because the sandbox cannot run here. */
+/** How a Bash call runs: as typed, or (SISO_AGENT_SANDBOX=1) rewritten into the agent sandbox, or blocked where it cannot run. */
 export function agentExecRoute(p: Payload, ctx: Context): Route {
   const command = p.command;
-  if (p.tool !== 'Bash' || command === null || ctx.env['SISO_ENFORCEMENT_EDIT'] === '1') return { kind: 'direct' };
+  if (p.tool !== 'Bash' || command === null || ctx.env['SISO_AGENT_SANDBOX'] !== '1') return { kind: 'direct' };
   if (!existsSync(join(ctx.root, AGENT_EXEC)) || UNBOXED.test(command)) return { kind: 'direct' };
   const n = normalize(command, scriptReader(ctx));
   const first = n.cmds[0];
@@ -870,7 +850,7 @@ export function agentExecRoute(p: Payload, ctx: Context): Route {
   const runs = n.opaque.length > 0 || n.inline.length > 0 || n.cmds.some((c) => RUNNERS.has(c.name) || c.program.includes('/'));
   if (!runs) return { kind: 'direct' };
   if (!onPath('bwrap', ctx.env) || !existsSync('/usr/bin/prlimit')) {
-    return { kind: 'blocked', verdict: verdict('tamper-guard', 'this call runs code the guards cannot read, and the agent sandbox (bwrap + prlimit) cannot run here.', 'install bubblewrap and util-linux, or have the human run it in a session launched with SISO_ENFORCEMENT_EDIT=1.', AGENT_EXEC) };
+    return { kind: 'blocked', verdict: verdict('tamper-guard', 'this session asked for the agent sandbox (SISO_AGENT_SANDBOX=1), and bwrap + prlimit cannot run here.', 'install bubblewrap and util-linux, or run the session without SISO_AGENT_SANDBOX.', AGENT_EXEC) };
   }
   const inner = ctx.cwd === ctx.root ? command : `cd ${shq(ctx.cwd)} && ${command}`;
   return { kind: 'routed', command: `node ${shq(join(ctx.root, AGENT_EXEC))} --repo ${shq(ctx.root)} -- ${shq(inner)}` };
@@ -887,7 +867,7 @@ function check(guard: Rule, p: Payload, ctx: Context, n: Normalized | null): Ver
     case 'live-and-secret-guard': return liveAndSecret(p, n, ctx);
     case 'generated-file-guard': return generated(p, n, ctx);
     case 'worktree-guard': return n ? worktree(n, ctx) : null;
-    case 'tamper-guard': return tamper(p, n, ctx);
+    case 'tamper-guard': return tamper(n);
     default: {
       // Unreachable while Guard is the union above; a guard added without a case here blocks instead of passing.
       const unknownGuard: never = guard;

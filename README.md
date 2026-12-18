@@ -39,7 +39,7 @@ Host tools some checks need (each one missing is a failing step, never a skip): 
 | `packages/truth` | Mutants, `prove` receipts, every-test-runs, scores |
 | `packages/harness` | Agent-harness self-tests: a compaction canary for pinned invariants and trace replay of a policy change |
 | `packages/ui-verify` | UI and API locks, and `siso-ui`: ARIA snapshot, exact-name click and same-origin GET on DEV or loopback only, with HAR record and replay that strips credentials |
-| `.agents/hooks` | Agent guards: destructive commands, LIVE hosts and secrets, generated files, worktrees, tamper |
+| `.agents/hooks` | Agent guards: destructive commands, LIVE hosts and secrets, generated files, worktrees, silent hook skips |
 | `corpus/` | Graded primary sources (`SOURCES.json`), thinkers (`PEOPLE-GRAPH.json`), physical floor breakers (`PHYSICS-BREAKERS.json`), and distilled philosophical/ExO 2.0 canon (`CANON-PILLARS.json`) |
 | `skills/` | Machine-checked operating skills (`evals/verify-skills.ts`), including `siso-bedrock-owner` (cross-repo doctrine skills live solely in `siso-agent-stack`) |
 | `bin/` | Repo CLIs: `siso-check`, `siso-oss-check`, `siso-doc-gc`, `siso-kb`, `siso-cache-lint`, `siso-log-extract`, `siso-kit-sync-safe` and more |

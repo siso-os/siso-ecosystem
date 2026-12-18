@@ -48,14 +48,13 @@ const fileTool = (guard: 'tamper-guard' | 'live-and-secret-guard', tool: string,
   return evaluate(guard, p, loadContext(p, { PATH: process.env['PATH'] ?? '/usr/bin:/bin', HOME: repo, CLAUDE_PROJECT_DIR: repo, ...env })) !== null;
 };
 
-test('P10: the Edit tool cannot reach any enforcement file, whatever its case; an ordinary file passes', () => {
+test('agents own the plane: the Edit tool reaches every enforcement file with no human key, like an ordinary file', () => {
   const plane = ['package.json', 'tsconfig.json', 'packages/lint/oxlint.json', 'packages/gates/bin/siso-gates.ts', 'packages/teeth/enforcement-locks.ts', 'feature-map.json',
     'INVARIANTS.json', 'kit.rules.json', 'gates.local.json', 'RULES.JSON', 'Package.Json', '.git/hooks/pre-commit', '.git/config', 'proof.features.json', 'docs/receipts/x.json',
     'packages/formal/live-promotion.qnt', 'packages/testloop/cache.ts', 'bin/siso-test.ts', '.github/CODEOWNERS', 'bin/fixtures/oss-canary-deny.txt'];
-  const open = plane.filter((f) => !fileTool('tamper-guard', 'Edit', { file_path: join(repo, f) }));
-  assert.deepEqual(open, [], 'every enforcement path is guarded');
+  const held = plane.filter((f) => fileTool('tamper-guard', 'Edit', { file_path: join(repo, f) }));
+  assert.deepEqual(held, [], 'tamper-guard holds no enforcement path');
   assert.ok(!fileTool('tamper-guard', 'Edit', { file_path: join(repo, 'src', 'app.ts') }));
-  assert.ok(!fileTool('tamper-guard', 'Edit', { file_path: join(repo, 'package.json') }, { SISO_ENFORCEMENT_EDIT: '1' }), 'a human-approved session may edit it');
 });
 
 test('P10: Glob and Grep globs that reach .env, .dev.vars, keys or shell history are blocked; source globs pass', () => {
@@ -93,8 +92,8 @@ test('a top-level unquoted Bash glob is judged by what it matches; no match, a q
   }
 });
 
-test('runHook: a guard answers for itself, unreadable input blocks, a clean call passes, an unsandboxable runner is blocked', () => {
-  // No bwrap on this PATH, so a call that runs unread code cannot be routed into the sandbox here.
+test('runHook: a guard answers for itself, unreadable input blocks, a clean call passes, an opted-in sandbox that cannot run blocks', () => {
+  // No bwrap on this PATH (as on macOS): code runs as typed, unless the session opted into the sandbox.
   const env = { PATH: join(repo, 'no-such-bin'), HOME: repo, CLAUDE_PROJECT_DIR: repo };
   mkdirSync(join(repo, 'bin'), { recursive: true });
   writeFileSync(join(repo, AGENT_EXEC), '');
@@ -107,9 +106,13 @@ test('runHook: a guard answers for itself, unreadable input blocks, a clean call
   assert.equal(bad.code, 2);
   assert.match(bad.stderr, /^BLOCKED \(block-sleep\): the hook input could not be parsed \(/);
   assert.deepEqual(runHook(['bash-guard'], input('ls'), env), { code: 0, stderr: '' });
-  const both = runHook(['bash-guard'], input('sleep 30 && node -e "1"'), env);
+  assert.deepEqual(runHook(['bash-guard'], input('node -e "1"'), env), { code: 0, stderr: '' }, 'no bwrap, no opt-in: code runs as typed');
+  const both = runHook(['bash-guard'], input('sleep 30 && node -e "1"'), { ...env, SISO_AGENT_SANDBOX: '1' });
   assert.equal(both.code, 2);
   assert.match(both.stderr, /BLOCKED \(block-sleep\)/);
-  assert.match(both.stderr, /BLOCKED \(tamper-guard\): this call runs code the guards cannot read, and the agent sandbox/,
-    'another guard\'s block does not hide that the runner cannot be sandboxed');
+  assert.match(both.stderr,
+    /BLOCKED \(tamper-guard\): this session asked for the agent sandbox \(SISO_AGENT_SANDBOX=1\), and bwrap \+ prlimit cannot run here\.\n/,
+    'another guard\'s block does not hide that the opted-in sandbox cannot run');
+  assert.match(both.stderr, /\nFix: install bubblewrap and util-linux, or run the session without SISO_AGENT_SANDBOX\.\nSee: bin\/siso-agent-exec\.ts\n/,
+    'its fix is the agent\'s own');
 });

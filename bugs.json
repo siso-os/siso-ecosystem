@@ -93,11 +93,11 @@
     },
     {
       "id": "AUDIT-111-P10",
-      "description": "the command guard read command text only, so indirection and Glob reached enforcement files and secrets",
+      "description": "the command guard read command text only, so indirection and Glob reached secrets (its enforcement-file half was retired on 2026-12-18: agents own the enforcement plane)",
       "source": "hostile re-audit of v1.1.1, P10",
       "closedBy": {
         "test": "test/command-guard.test.ts",
-        "name": "P10: the Edit tool cannot reach any enforcement file"
+        "name": "P10: Glob and Grep globs that reach .env, .dev.vars, keys or shell history are blocked"
       }
     },
     {

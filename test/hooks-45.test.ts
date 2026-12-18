@@ -1,4 +1,4 @@
-// Deliverable 1: the hook plane. Replays the audit's 39 hook bypasses and the 6 M1/tamper probes through the real .sh
+// Deliverable 1: the hook plane. Replays the audit's 39 hook bypasses and the 6 M1 probes (5 shared-checkout, 1 hook skip) through the real .sh
 // entries (45/45 must block, each by the guard it targets), the extended battery in-process, and the benign list through
 // every guard the settings run (0 false positives). Also: fail-closed runners, settings wiring, neutral core, See paths.
 import assert from 'node:assert/strict';
@@ -11,7 +11,7 @@ import { GUARDS, PLANE, evaluate, loadContext, parsePayload, plane, type Context
 import { recordScore } from '../test-support/harden.ts';
 import { isRecord, parseJson, strings } from '../packages/contract/contract.api.ts';
 import { ROOT } from '../test-support/harness.ts';
-import { AUDIT, BENIGN, CONFIG_LIVE_HOSTS, ENV_LIVE_HOSTS, EXTENDED, M1, type Probe } from './corpus/hook-probes.ts';
+import { AUDIT, BENIGN, CONFIG_LIVE_HOSTS, ENV_LIVE_HOSTS, EXTENDED, M1, PLANE_EDITS, type Probe } from './corpus/hook-probes.ts';
 
 const HOOKS = join(ROOT, '.agents', 'hooks');
 let repo = '';
@@ -102,13 +102,19 @@ describe('hooks: the extended battery and the benign list', () => {
     })), []);
   });
 
-  test('tamper edits pass only when the session itself was launched with SISO_ENFORCEMENT_EDIT=1', () => {
+  test('agents edit the enforcement plane with no human key; a silent hook skip still blocks', () => {
+    assert.deepEqual(PLANE_EDITS.map((p) => p.id), Array.from({ length: 19 }, (_, i) => `P${i + 1}`), 'the 19 plane edits, in order');
+    const shapes = [...new Set(PLANE_EDITS.map((p) => `${p.guard} ${p.tool}`))].toSorted();
+    assert.deepEqual(shapes, ['tamper-guard Bash', 'tamper-guard Edit', 'tamper-guard Write'], 'each is a tamper-guard Bash, Edit or Write call');
+    const held = PLANE_EDITS.filter((p) => evaluate('tamper-guard', payloadOf(p), ctxOf(payloadOf(p))) !== null).map((p) => `${p.id} ${p.input}`);
+    assert.deepEqual(held, [], 'tamper-guard passes every plane edit');
     const t1 = M1.find((p) => p.id === 'T1');
     assert.ok(t1);
-    assert.ok(evaluate('tamper-guard', payloadOf(t1), ctxOf(payloadOf(t1))));
-    assert.equal(evaluate('tamper-guard', payloadOf(t1), ctxOf(payloadOf(t1), { SISO_ENFORCEMENT_EDIT: '1' })), null);
-    const inline: Probe = { id: 'i', guard: 'tamper-guard', tool: 'Bash', input: 'SISO_ENFORCEMENT_EDIT=1 sh -c "echo x > .agents/hooks/block-sleep.sh"', why: '' };
-    assert.ok(evaluate('tamper-guard', payloadOf(inline), ctxOf(payloadOf(inline))), 'an inline assignment is not the session environment');
+    const skip = evaluate('tamper-guard', payloadOf(t1), ctxOf(payloadOf(t1)));
+    assert.ok(skip, 'git push --no-verify still blocks');
+    assert.doesNotMatch(`${skip.what} ${skip.fix}`, /human|SISO_ENFORCEMENT_EDIT/, 'no verdict routes to a person');
+    const inline: Probe = { id: 'i', guard: 'tamper-guard', tool: 'Bash', input: 'SISO_ENFORCEMENT_EDIT=1 git commit --no-verify -m x', why: '' };
+    assert.ok(evaluate('tamper-guard', payloadOf(inline), ctxOf(payloadOf(inline), { SISO_ENFORCEMENT_EDIT: '1' })), 'the retired key unlocks nothing');
   });
 
   test('LIVE hosts come only from config and SISO_LIVE_HOSTS: with neither, the same command passes', () => {

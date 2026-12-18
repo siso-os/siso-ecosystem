@@ -9,18 +9,19 @@ import { AGENT_EXEC, runHook } from './command-guard.ts';
 
 // Independent of the current wiring so dropping or reordering a guard fails the comparison.
 const legacy = ['block-sleep', 'live-and-secret-guard', 'generated-file-guard', 'worktree-guard', 'tamper-guard'];
-const protectedFiles = [
+// Enforcement-plane files: agents edit them like any other file (no human key). docs/receipts/ stays machine-written, so
+// generated-file-guard still refuses a hand write there.
+const planeFiles = [
   'package.json', 'tsconfig.json', 'packages/lint/oxlint.json', 'packages/gates/bin/siso-gates.ts', 'packages/teeth/enforcement-locks.ts',
   'feature-map.json', 'INVARIANTS.json', 'kit.rules.json', 'gates.local.json', 'RULES.JSON', 'Package.Json', '.git/hooks/pre-commit', '.git/config',
-  'proof.features.json', 'docs/receipts/x.json', 'packages/formal/live-promotion.qnt', 'packages/testloop/cache.ts', 'bin/siso-test.ts',
+  'proof.features.json', 'packages/formal/live-promotion.qnt', 'packages/testloop/cache.ts', 'bin/siso-test.ts',
   '.github/CODEOWNERS', 'bin/fixtures/oss-canary-deny.txt',
 ];
 const blocked = [
-  ...[...AUDIT, ...M1, ...EXTENDED].filter(p => p.tool === 'Bash').map(p => p.input),
-  ...protectedFiles.map(path => `echo x > ${path}`),
+  ...[...AUDIT, ...M1, ...EXTENDED].filter(p => p.tool === 'Bash').map(p => p.input), 'echo x > docs/receipts/x.json',
   'sleep 2; printenv; echo x > docs/generated/x; git stash; echo x > rules.json', "echo 'unterminated",
 ];
-const allowed = [...BENIGN.filter(p => p.tool === 'Bash').map(p => p.input), 'node scratch/run.mjs'];
+const allowed = [...BENIGN.filter(p => p.tool === 'Bash').map(p => p.input), 'node scratch/run.mjs', ...planeFiles.map(path => `echo x > ${path}`)];
 const commands = [...blocked, ...allowed];
 const payload = (command: string, cwd: string) => JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd });
 
@@ -48,10 +49,15 @@ test(`one Bash hook matches all five entries on ${commands.length} commands, mal
   for (const invalid of ['not json', 'null', '{"tool_input":{"command":"git stash"}}', '{"tool_name":"Read","tool_input":{"command":"sleep 5"}}']) {
     assert.equal(compare(invalid).code, 2);
   }
-  assert.equal(compare(bash('echo x > rules.json'), { SISO_ENFORCEMENT_EDIT: '1' }).code, 0);
+  assert.equal(compare(bash('echo x > rules.json')).code, 0, 'no key: a plane write passes');
   put(repo, { [AGENT_EXEC]: '' });
-  for (const command of ['node scratch/run.mjs', 'sleep 5; node x.js', 'npm test', 'git status']) compare(bash(command));
-  assert.equal(compare(bash('node scratch/run.mjs'), { PATH: '' }).code, 2);
+  const sandbox = { SISO_AGENT_SANDBOX: '1' };
+  for (const command of ['node scratch/run.mjs', 'sleep 5; node x.js', 'npm test', 'git status']) {
+    compare(bash(command));
+    compare(bash(command), sandbox);
+  }
+  assert.equal(compare(bash('node scratch/run.mjs'), { PATH: '' }).code, 0, 'without bwrap (macOS) code runs as typed');
+  assert.equal(compare(bash('node scratch/run.mjs'), { PATH: '', ...sandbox }).code, 2, 'an opted-in sandbox that cannot run blocks');
 });
 
 test('unknown and missing guard names fail closed', () => {
@@ -67,7 +73,7 @@ test('a throw in the last guard blocks the real Bash entry with the original cra
   const dir = makeTmp(t, 'bash-crash');
   const source = (file: string) => readFileSync(join(import.meta.dirname, file), 'utf8');
   const original = source('command-guard.ts');
-  const broken = original.replace("case 'tamper-guard': return tamper(p, n, ctx);", "case 'tamper-guard': throw new Error('probe crash');");
+  const broken = original.replace("case 'tamper-guard': return tamper(n);", "case 'tamper-guard': throw new Error('probe crash');");
   assert.notEqual(broken, original);
   put(dir, { 'command-guard.ts': broken, 'shell-normalize.ts': source('shell-normalize.ts'), 'guard.sh': source('guard.sh'),
     'bash-guard.sh': source('bash-guard.sh'), 'tamper-guard.sh': source('tamper-guard.sh') });
