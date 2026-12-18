@@ -433,8 +433,13 @@ function blockSleep(n: Normalized, tool: string): Verdict | null {
 
 // ---- live-and-secret-guard -------------------------------------------------------------------------------------------
 const SEARCH = new Set(['grep', 'egrep', 'fgrep', 'rg', 'ag', 'ack', 'ugrep']);
-/** Commands that list, count or search, so a bulk glob (`*.json`) they cannot expand is no read of a secrets file. A reader (cat, head) keeps it. */
-const LISTERS = new Set(['ls', 'find', 'wc', 'du', 'stat', 'file', 'fd', 'fdfind', 'tree', 'for', 'git', ...SEARCH]);
+/** Commands that only list, count or describe files: a bulk glob (`*.json`) they are given prints no file's content. */
+const LISTERS = new Set(['ls', 'wc', 'du', 'stat', 'file', 'tree']);
+/** Per search family, the options that print only file names, counts or an exit status, never a matching line. */
+const NAMES_ONLY: Readonly<Record<string, { short: RegExp; long: RegExp }>> = {
+  grep: { short: /^-[a-zA-Z]*[lLcq][a-zA-Z]*$/, long: /^--(files-with(out)?-matches?|count|quiet|silent)$/ },
+  rg: { short: /^-[a-zA-Z]*[lcq][a-zA-Z]*$/, long: /^--(files|files-with(out)?-matches?|count|count-matches|quiet)$/ },
+};
 const SSH_FAMILY = new Set(['ssh', 'scp', 'sftp', 'rsync', 'mosh', 'sshpass', 'autossh']);
 const SECRET_NAME = /TOKEN|SECRET|PASSW(OR)?D|(^|_)PASS(_|$)|(^|_)PAT(_|$)|API_?KEY|ACCESS_?KEY|PRIVATE_?KEY|SIGNING_?KEY|MASTER_?KEY|ENCRYPTION_?KEY|CREDENTIAL|(^|_)AUTH(_|$)|COOKIE|(^|_)DSN$|DATABASE_URL|CONN(ECTION)?_?STR|WEBHOOK|(^|_)JWT(_|$)|BEARER|_KEY$/i;
 const PRINTERS = new Set(['echo', 'printf', 'print', 'cat', 'tee', 'logger', 'wall', 'xxd', 'od', 'hexdump', 'base64', 'base32', 'basenc', 'rev', 'tr', 'sed', 'awk',
@@ -483,9 +488,10 @@ function hostIn(text: string, hosts: readonly string[]): string | null {
 /** Basenames a glob must not be able to reach: one sample of each secret family secretPath knows. */
 const SECRET_SAMPLES = ['.env', '.env.local', '.env.production', 'app.env', '.dev.vars', '.dev.vars.production', 'id_rsa', 'id_ed25519', 'server.pem', 'tls.key', 'credentials.json', 'secrets.yaml', 'client_secret.json', 'service-account.json', '.bash_history', '.zsh_history', '.netrc', '.pgpass', '.git-credentials'];
 const globChar = /[*?[{]/;
-/** Text that is a regex, not a path glob: it holds a group, an alternation, an escape or a leading anchor (an extglob
- *  opener such as @( or !( stays a glob). `[^s,()]*d` and `(a|b).*` are regexes; `.e*` and `{.env,x}` are globs. */
-const regexy = (t: string): boolean => /[()|\\]|^\^/.test(t) && !/[@!?*+]\(/.test(t);
+/** A string in code that is a regex, not a path glob: it holds a group, an alternation, an escape or a leading anchor (an
+ *  extglob opener such as @( or !( stays a glob, and a brace form is always a glob). Only code strings are read this way:
+ *  a command argument is a path whatever it looks like. `[^s,()]*d` and `(a|b).*` are regexes; `.e*` and `{.env,x}` are globs. */
+const regexy = (t: string): boolean => /[()|\\]|^\^/.test(t) && !/[@!?*+]\(/.test(t) && !t.includes('{');
 /** Alternatives that only select by a generic data extension (`*.json`, `*.*`): they name no secret family, so the disk decides. */
 const bulkAlt = (alt: string): boolean => /^\*+\.(\*+|json|ya?ml|toml|txt|csv|xml|ini|conf|cfg|log)$/i.test(alt);
 /** A glob as a regex that matches at least what the shell matches: a bracket expression stands for any one character. */
@@ -528,22 +534,25 @@ function expandGlob(abs: string): string[] | null {
 }
 
 /** The secret a command argument reaches. A top-level unquoted glob that matches is judged by the paths it matches;
- *  with no match, or when it cannot be expanded, the shell passes the pattern on as written, so the pattern is judged. */
-function secretArg(t: string, c: Cmd, ctx: Context): string | null {
+ *  with no match, or when it cannot be expanded, the shell passes the pattern on as written, so the pattern is judged.
+ *  `bulkOk`: the command only lists or counts, so a generic data glob (`*.json`) prints no file's content. */
+function secretArg(t: string, c: Cmd, ctx: Context, bulkOk: boolean): string | null {
   const hits = c.depth === 0 && c.globs.includes(t) ? expandGlob(absPath(t, c.cwd, ctx)) : null;
-  return hits?.length ? hits.map((h) => secretPath(h)).find((why) => why !== null) ?? null : secretPath(t, LISTERS.has(c.name));
+  return hits?.length ? hits.map((h) => secretPath(h)).find((why) => why !== null) ?? null : secretPath(t, bulkOk);
 }
 
-/** Why a path names secret material, or null. Checks the token, every `a:b` half and every `k=v` value. */
-function secretPath(token: string, bulkOk = false): string | null {
-  const glob = regexy(token) ? null : secretGlob(token, bulkOk);
+/** Why a path names secret material, or null. Checks the token, every `a:b` half and every `k=v` value. A command argument
+ *  is judged with its backslashes and quotes removed (`.\env`, `{.env,a\|b}`); only a string in `code` may read as a regex. */
+function secretPath(token: string, bulkOk = false, code = false): string | null {
+  const t = code ? token : token.replace(/\\(.)/gs, '$1').replace(/['"]/g, '');
+  const glob = code && regexy(t) ? null : secretGlob(t, bulkOk);
   if (glob) return glob;
-  const cands = new Set([token, ...token.split(':').slice(1), ...token.split('=').slice(1)]);
+  const cands = new Set([t, ...t.split(':').slice(1), ...t.split('=').slice(1)]);
   for (const raw of cands) {
     const p = raw.replace(/\/+$/, '');
     if (p === '') continue;
     const base = posix.basename(p);
-    if (/[()|\\]/.test(base)) continue; // `process\.env` or `a|b.env` is a regex, not the name of a file
+    if (code && /[()|\\]/.test(base)) continue; // `process\.env` or `a|b.env` in code is a regex, not the name of a file
     if (/(^|\/)\.credentials(\/|$)/.test(p)) return 'a .credentials store';
     if ((base === '.env' || base.startsWith('.env.') || base.endsWith('.env')) && !SAFE_ENV.test(base) && base !== '.envrc.example') return `the env file ${base}`;
     if (base === 'siso-cache-key') return 'the gate-cache signing key';
@@ -565,27 +574,109 @@ const PATTERN_FLAGS: Readonly<Record<string, readonly string[]>> = {
     '--exclude-dir', '--color', '--colour', '--label'],
   rg: ['-A', '-B', '-C', '-m', '-g', '-t', '-T', '-j', '-M', '-r', '-E', '--glob', '--type', '--type-not', '--max-count', '--context', '--replace',
     '--threads', '--max-depth', '--color'],
-  awk: ['-F', '-v'], sed: ['-l'], jq: ['--arg', '--argjson', '--slurpfile', '--rawfile'],
+  awk: ['-F', '-v'], sed: ['-l'], jq: [],
 };
+/** Flags that take two values (`--rawfile NAME FILE`): the second can be a file the tool reads, and neither is the filter. */
+const PAIR_FLAGS: Readonly<Record<string, readonly string[]>> = { jq: ['--arg', '--argjson', '--slurpfile', '--rawfile', '--argfile'] };
 const FLAG_FAMILY: Readonly<Record<string, string>> = { egrep: 'grep', fgrep: 'grep', ag: 'rg', ack: 'rg', ugrep: 'grep', gawk: 'awk', gsed: 'sed', yq: 'jq' };
 /** An option whose value drops files from a search or listing: it names no file to read. */
 const EXCLUDERS = new Set(['--exclude', '--exclude-dir', '--ignore-pattern']);
 const NEGATED = /^(!|:!|:\^|:\(exclude\))/;
+/** find and fd actions that read, run or write what they match: with one, the command is no listing. */
+const FIND_ACTS = /^-(exec|execdir|ok|okdir|fprint0?|fprintf|fls)$/;
+const FD_ACTS = /^(-x|-X|--exec|--exec-batch)(=|$)/;
 
-/** Every later stage of c's pipeline only counts, trims or filters the names it is sent: no xargs reader, no loop body. */
+/** A sed script of s///, y///, print, delete, branch, label, text and quit commands only: no r, R, w, W or e command and no
+ *  s///e or s///w flag, so it reads no file and runs nothing. A script this cannot parse is not pure. */
+function sedPure(s: string): boolean {
+  let i = 0;
+  const until = (d: string): boolean => { // past the next unescaped d
+    for (; i < s.length; i++) {
+      if (s[i] === '\\') i++;
+      else if (s[i] === d) { i++; return true; }
+    }
+    return false;
+  };
+  const address = (): boolean => {
+    const ch = s[i] ?? '';
+    if (ch === '/' || ch === '\\') {
+      if (ch === '\\') i++;
+      const d = s[i++] ?? '';
+      if (d === '' || d === '\n' || !until(d)) return false;
+    } else if (/[\d$+~]/.test(ch)) while (/[\d$+~]/.test(s[i] ?? '')) i++;
+    while (/[IM]/.test(s[i] ?? '')) i++;
+    return true;
+  };
+  for (let pass = 0; pass <= s.length; pass++) { // every pass consumes at least one character
+    while (/[\s;}]/.test(s[i] ?? '')) i++;
+    if (i >= s.length) return true;
+    if (s[i] === '#') { while (i < s.length && s[i] !== '\n') i++; continue; }
+    if (!address() || (s[i] === ',' && (++i, !address()))) return false;
+    while (/[\s!]/.test(s[i] ?? '')) i++;
+    const cmd = s[i++] ?? '';
+    if (cmd === '{') continue;
+    if (cmd === 's' || cmd === 'y') {
+      const d = s[i++] ?? '';
+      if (d === '' || d === '\\' || d === '\n' || !until(d) || !until(d)) return false;
+      if (cmd === 's') while (/[gpiImM\d]/.test(s[i] ?? '')) i++;
+    } else if (cmd !== '' && 'pPdDnNgGhHxzlqQ=F'.includes(cmd)) while (/\d/.test(s[i] ?? '')) i++;
+    else if (cmd !== '' && 'btT:'.includes(cmd)) while (i < s.length && !/[;\n}]/.test(s[i] ?? '')) i++;
+    else if (cmd !== '' && 'aic'.includes(cmd)) while (i < s.length && s[i] !== '\n') i += s[i] === '\\' ? 2 : 1;
+    else return false;
+  }
+  return false;
+}
+/** An awk program that opens no file and runs no command: no getline, system(), pipe, ARGV edit, @include or @load. */
+const awkPure = (s: string): boolean => !/\bgetline\b|\bsystem\s*\(|(?<!\|)\|(?!\|)|\bARGV\b|@(include|load)\b/.test(s);
+const anyScript = (): boolean => true;
+
+/** Whether every sed or awk program x runs is pure; a program read from a file (-f, @include) cannot be checked. */
+function scriptPure(x: Cmd): boolean {
+  const family = FLAG_FAMILY[x.name] ?? x.name;
+  const args = x.cmd.slice(1);
+  if (family === 'sed') {
+    if (args.some((a) => /^(-[a-zA-Z]*f|--file(=|$))/.test(a))) return false;
+    const es = args.flatMap((a, k) => /^(-[a-zA-Z]*e|--expression)$/.test(a) ? [args[k + 1] ?? ''] : a.startsWith('--expression=') ? [a.slice(13)] : []);
+    if (es.length > 0) return es.every(sedPure);
+  } else if (args.some((a) => /^(-[a-zA-Z]*[fiEel]|--(file|include|exec|source|load))/.test(a))) return false;
+  const first = firstOperand(args, new Set(PATTERN_FLAGS[family] ?? []));
+  return first >= 0 && (family === 'sed' ? sedPure : awkPure)(args[first] ?? '');
+}
+
+/** Every later stage of c's pipeline only counts, trims or filters the names it is sent (a sed or awk program that opens no
+ *  file and runs nothing), and nothing keeps the list for later: no xargs reader, no loop body, no `$(...)`, no file. */
 function namesOnly(c: Cmd, all: readonly Cmd[]): boolean {
+  if (c.depth > 0) return false; // `cat $(find ...)`, `for f in $(find ...)`: the names become another command's operands
   const later = all.filter((x) => x.pipe === c.pipe && x.stage > c.stage);
-  const plain = new Set(['head', 'tail', 'wc', 'sort', 'uniq', 'cut', 'tr', 'nl', 'grep', 'egrep', 'fgrep', 'sed', 'awk', 'column', 'ls', 'stat', 'du', 'file']);
-  return later.every((x) => plain.has(x.name)
+  const plain = new Set(['head', 'tail', 'wc', 'sort', 'uniq', 'cut', 'tr', 'nl', 'grep', 'egrep', 'fgrep', 'column', 'ls', 'stat', 'du', 'file']);
+  const kept = (x: Cmd): boolean => x.redirs.some((r) => r.op.includes('>') && !/^(\/dev\/null|&?[0-9]|-)$/.test(r.target));
+  const filters = (x: Cmd): boolean => plain.has(x.name) || (['sed', 'awk'].includes(FLAG_FAMILY[x.name] ?? x.name) && scriptPure(x));
+  // An option that reads a list or a magic file (`xargs file -f`, `wc --files0-from`) prints each line it cannot open: the content.
+  const readsList = (x: Cmd): boolean => x.cmd.slice(1).some((a) => /^--(files0?-from|magic-file|exclude-from)/.test(a)
+    || (x.name === 'file' && /^-[a-zA-Z]*[fm]$/.test(a)) || (x.name === 'du' && /^-[a-zA-Z]*X$/.test(a)));
+  return ![c, ...later].some(kept) && later.every((x) => filters(x) && !readsList(x)
     && (x.wrappers.length === 0 || (x.wrappers.every((w) => w === 'xargs') && ['wc', 'ls', 'stat', 'du', 'file'].includes(x.name))));
 }
 
-/** Index of the first operand (past options and the values of `valued` flags), or -1. */
-function firstOperand(args: readonly string[], valued: ReadonlySet<string>): number {
+/** Whether c prints only names, counts or sizes, so a generic data glob it is given (`*.json`) puts no file's content in
+ *  the transcript: a lister, a find or fd that only lists (namesOnly), or a search in a names-only mode (`-l`, `-c`, `--files`). */
+function listOnly(c: Cmd, all: readonly Cmd[]): boolean {
+  if (LISTERS.has(c.name)) return true;
+  const args = c.cmd.slice(1);
+  if (c.name === 'find') return !args.some((a) => FIND_ACTS.test(a)) && namesOnly(c, all);
+  if (c.name === 'fd' || c.name === 'fdfind') return !args.some((a) => FD_ACTS.test(a)) && namesOnly(c, all);
+  const git = c.name === 'git' ? gitArgs(c) : null;
+  if (git ? git.sub !== 'grep' : !SEARCH.has(c.name)) return false;
+  const modes = NAMES_ONLY[git ? 'grep' : FLAG_FAMILY[c.name] ?? c.name];
+  return modes !== undefined && (git ? git.args : args).some((a) => modes.short.test(a) || modes.long.test(a));
+}
+
+/** Index of the first operand (past options, the values of `valued` flags and both values of `pairs` flags), or -1. */
+function firstOperand(args: readonly string[], valued: ReadonlySet<string>, pairs: ReadonlySet<string> = new Set()): number {
   for (let k = 0; k < args.length; k++) {
     const a = args[k] ?? '';
     if (a === '--') return k + 1 < args.length ? k + 1 : -1;
-    if (a.startsWith('-') && a !== '-') { if (valued.has(a)) k++; continue; }
+    if (a.startsWith('-') && a !== '-') { k += pairs.has(a) ? 2 : valued.has(a) ? 1 : 0; continue; }
     return k;
   }
   return -1;
@@ -602,15 +693,17 @@ function nonPathArgs(c: Cmd, args: readonly string[], all: readonly Cmd[]): Set<
   if (body) {
     const at = args.length - body.length;
     const valued = new Set(PATTERN_FLAGS[git ? 'grep' : family] ?? []);
+    // A sed or awk program that can read a file or run a command (`r .env`, `s/^/cat /e`, getline) is judged like a path.
+    const pure = family === 'sed' ? sedPure : family === 'awk' ? awkPure : anyScript;
     const given = body.some((a) => is(a, /^--(regexp|expression|file|from-file)(=|$)/, 'ef') || (/^-[a-zA-Z]*[ef]./.test(a) && !a.startsWith('--')));
     for (const [k, a] of body.entries()) {
-      if (is(a, /^--(regexp|expression)$/, 'e')) out.add(at + k + 1);
-      else if (/^--(regexp|expression)=/.test(a)) out.add(at + k);
+      if (is(a, /^--(regexp|expression)$/, 'e') && pure(body[k + 1] ?? '')) out.add(at + k + 1);
+      else if (/^--(regexp|expression)=/.test(a) && pure(a.replace(/^[^=]*=/, ''))) out.add(at + k);
     }
-    const first = given ? -1 : firstOperand(body, valued);
-    if (first >= 0) out.add(at + first);
+    const first = given ? -1 : firstOperand(body, valued, new Set(PAIR_FLAGS[family] ?? []));
+    if (first >= 0 && pure(body[first] ?? '')) out.add(at + first);
   }
-  const lists = c.name === 'find' && !args.some((a) => /^-(exec|execdir|ok|okdir|fprint0?|fls)$/.test(a)) && namesOnly(c, all);
+  const lists = c.name === 'find' && !args.some((a) => FIND_ACTS.test(a)) && namesOnly(c, all);
   for (const [k, a] of args.entries()) {
     if (lists && /^-(i?name|i?path|i?wholename|i?regex)$/.test(a)) out.add(k + 1);
     if (EXCLUDERS.has(a) || (c.name.startsWith('fd') && a === '-E') || (/^(-g|--glob)$/.test(a) && NEGATED.test(args[k + 1] ?? ''))) out.add(k + 1);
@@ -726,10 +819,13 @@ function liveAndSecret(p: Payload, n: Normalized | null, ctx: Context): Verdict 
     const reads = !NO_READ.has(c.name) && !(c.name === 'git' && ['check-ignore', 'rm', 'status', 'ls-files'].includes(g));
     const args = c.cmd.slice(1);
     const idle = nonPathArgs(c, args, n.cmds);
-    const tokens = [...args.filter((_, k) => !idle.has(k) && args[k - 1] !== '--env-file' && !(args[k] ?? '').startsWith('--env-file=')),
-      ...c.redirs.filter((r) => r.op === '<' || r.op === '<>').map((r) => r.target)];
+    const operands = args.filter((_, k) => !idle.has(k) && args[k - 1] !== '--env-file' && !(args[k] ?? '').startsWith('--env-file='));
+    // Each word of a sed program that reads or runs (`r .env.local`, `e cat key.pem`) is a path that program can open.
+    const sedWords = (FLAG_FAMILY[c.name] ?? c.name) === 'sed' ? operands.filter((t) => /\s/.test(t)).flatMap((t) => t.split(/[\s;]+/)).filter(Boolean) : [];
+    const tokens = [...operands, ...sedWords, ...c.redirs.filter((r) => r.op === '<' || r.op === '<>').map((r) => r.target)];
+    const bulk = listOnly(c, n.cmds);
     for (const t of [...tokens, ...c.redirs.map((r) => r.target)]) {
-      const why = secretArg(t, c, ctx);
+      const why = secretArg(t, c, ctx, bulk);
       if (!why) continue;
       if (why === 'a .credentials store' || (reads && tokens.includes(t))) return verdict(G, `\`${show(c)}\` reads ${why}.`, SECRET_FIX, LIVE_SEE);
     }
@@ -745,7 +841,7 @@ function liveAndSecret(p: Payload, n: Normalized | null, ctx: Context): Verdict 
     }
     for (const s of codeStrings(i.code)) {
       if ((/^[^/]*\s[^/]*$/.test(s) || /^\/*\.\*\??$/.test(s)) && secretGlob(s) !== null) continue; // text or a regex (`.*?`), not a glob of paths
-      const why = bulkCode(s, i.cwd, ctx) ?? secretPath(s, true);
+      const why = bulkCode(s, i.cwd, ctx) ?? secretPath(s, true, true);
       if (why) return verdict(G, `a ${i.lang} one-liner reads ${why}.`, SECRET_FIX, LIVE_SEE);
     }
   }

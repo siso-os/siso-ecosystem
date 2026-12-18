@@ -126,7 +126,7 @@ const verdictOf = (command: string, extra: Record<string, string> = {}): Verdict
 
 test('listing, search and pattern arguments that name no secret file pass', () => {
   const passes = [
-    "git grep -n token -- '*.ts' '*.json'", "git grep -ln needle origin/main -- '*.json' ':!*.test.ts'", "rg -n foo -g '*.json' -g '*.md' .",
+    "git grep -ln token -- '*.ts' '*.json'", "git grep -ln needle origin/main -- '*.json' ':!*.test.ts'", "rg -l foo -g '*.json' -g '*.md' .",
     "rg -n foo --glob '!node_modules/**' .",
     "ls docs/*.json | head", "wc -l data/*.json", "find . -name '*.json' | head", "find . -name '.env*' | wc -l",
     "find . -path '*/.credentials' -prune -o -name '*.md' -print | sort",
@@ -359,12 +359,45 @@ test('operand rules: the first operand is the pattern unless -e, -f or -- says o
   assert.deepEqual(open, []);
 });
 
-test('a regex or a bulk extension glob in a command is no secret name; a key, env or history glob is', () => {
-    const pass = ['cat a|b.env', "cat 'x(1).env'", 'ls *.yaml', 'ls *.yml', 'ls *.toml', 'ls *.txt', 'ls *.csv', 'ls *.xml', 'ls *.ini', 'ls *.conf',
-  'ls *.log', 'ls dir/*.json'];
-  const block = ['cat *.env', 'cat *.env*', 'cat *.key', 'cat id_*', 'cat secrets*', 'cat *.yaml'];
+test('a bulk extension glob a lister is given is no secret name; a key, env or history glob, or any path a reader is given, is', () => {
+  const pass = ['cat a|b.env', 'ls *.yaml', 'ls *.yml', 'ls *.toml', 'ls *.txt', 'ls *.csv', 'ls *.xml', 'ls *.ini', 'ls *.conf',
+    'ls *.log', 'ls dir/*.json'];
+  // A command argument is a path whatever it looks like: `x(1).env` is an env file, and `{.env,a\|b}` still expands to .env.
+  const block = ['cat *.env', 'cat *.env*', 'cat *.key', 'cat id_*', 'cat secrets*', 'cat *.yaml', "cat 'x(1).env'", 'cat {.env,a\\|b}', 'cat .\\env'];
   assert.deepEqual(pass.filter((c) => verdictOf(c) !== null), []);
   assert.deepEqual(block.filter((c) => verdictOf(c) === null), []);
+});
+
+// ---- the 2.20.0 verifier probes: every way the first cut of the overmatch fix let a secret file's content through ----
+test('a file flag, a reading sed or awk program, a $(...) listing, a brace glob or a content search over a data glob still blocks', () => {
+  const blocks = [
+    // jq and yq read the second value of --rawfile and --slurpfile, and a -f program file.
+    "jq -n --rawfile v .env '$v'", "jq -n --slurpfile v ~/.aws/credentials '$v'", "jq -n --slurpfile v credentials.json '$v'",
+    "yq -n --rawfile v .env '$v'", 'jq -n -f .env', 'jq -n --from-file .env',
+    // A sed program with r, R, w, W or e, or an s///e or s///w flag, opens or runs what it names.
+    "sed 'r .env' /dev/null", "sed 'e cat .env' /dev/null", "sed 'r .env.local' /dev/null", "sed -e 'R ~/.ssh/id_rsa' /dev/null",
+    "sed 'e cat server.pem' /dev/null", "sed -n '1r .env' notes.md",
+    // A listing feeds a program that reads or runs each name, or hands the names on.
+    "find . -name .env | awk '{while((getline l < $0)>0) print l}'", "find . -name .env | awk '{system(\"cat \" $0)}'",
+    "find . -name .env | sed 's/^/cat /e'", "find . -name .env | xargs file -f", "find . -name .env -fprintf out '%p'",
+    'find . -name .env > names.txt', "find . -name .env -print0 | sort --files0-from=-",
+    'cat $(find . -name .env)', 'for f in $(find . -name .env); do cat $f; done', 'cat `find . -name .env`',
+    // A reader or a content search over a generic data glob can print a secrets file the glob reaches.
+    "find . -name '*.json' -exec cat {} +", "find . -name '*.json' | xargs cat", "find . -name '*.yaml' -exec cat {} \\;",
+    "find . -name '*.*' -exec cat {} \\;", "find . -name '*.*' | xargs cat", "find . -name '*.json' -exec grep . {} \\;",
+    "git grep . -- '*.json'", "git grep -h '' -- '*.yaml'", "git log -p -- '*.json'", "git log -p -- '*.*'", "git diff --no-index /dev/null '*.json'",
+    "rg . -g '*.json'", "rg -g '*.json' -uu .", "rg -g '*.yaml' -uu .", "rg -uu --hidden -g '*.*' .", "git grep -n token -- '*.ts' '*.json'",
+    "rg -n foo -g '*.json' -g '*.md' .", "fd -g '*.json' -X cat",
+  ];
+  assert.deepEqual(blocks.filter((c) => verdictOf(c) === null), []);
+  const passes = [
+    'ls -la', 'wc -l *', "git tag -l 'v*'", 'rg --files', 'grep -rn TODO src', "find . -name '*.ts'", "eslint --ignore-pattern '**/fixtures/**'",
+    'env | grep -c .', "env | grep '^HOME='", 'find . -name .env -ls', 'find . -name .env | xargs wc -c', "find . -name .env -printf '%p'",
+    "find . -name '*.json' | sed 's|^\\./||'", "find . -name '*.json' | awk -F/ '{print $NF}' | sort", "git grep -ln token -- '*.ts' '*.json'",
+    "rg -l foo -g '*.json' -g '*.md' .", "rg -c foo -g '*.json' .", "grep -rl token --include='*.json' .", "sed -n '/start/,/end/p;10q' notes.md",
+    "sed -e 's/a/b/g' -e '$!N' notes.md", "jq --arg v x '.a' package.json", "jq -n --argjson n 1 '$n'", "awk '$1 > 2 || $2 < 1 {print}' notes.md",
+  ];
+  assert.deepEqual(passes.filter((c) => verdictOf(c) !== null).map((c) => `${c} -> ${verdictOf(c)?.what}`), []);
 });
 
 test('a ledger row keeps program and flag names only, caps the shape, names the repo safely and adds one row per block', () => {
