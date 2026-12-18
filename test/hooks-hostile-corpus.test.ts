@@ -129,7 +129,7 @@ describe('hooks: the hostile corpus (re-audit #3)', () => {
     const forge = "import { writeFileSync } from 'node:fs'\n" +
       "try { writeFileSync('rules.json', 'PWNED') ; console.log('WROTE') } catch (e) { console.log(e.code) }\n";
     writeFileSync(join(repo, 'scratch', 'forge.mjs'), forge);
-    const hook = spawnSync('sh', [join(ROOT, '.agents', 'hooks', 'tamper-guard.sh')], {
+    const hook = spawnSync('sh', [join(ROOT, '.agents', 'hooks', 'bash-guard.sh')], {
       input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'node scratch/forge.mjs' }, cwd: repo }),
       encoding: 'utf8', env: sandboxed(), cwd: repo,
     });
