@@ -419,7 +419,7 @@ function formatTrace(trace: readonly TlaTraceStepLike[] | undefined, formatValue
     return {
       step: idx + 1,
       action: step.action ?? '<Init>',
-      ...(step.label === undefined ? {} : { label: String(step.label) }),
+      ...(step.label === undefined ? {} : { label: step.label }),
       state,
     };
   });
