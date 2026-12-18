@@ -160,7 +160,7 @@ function scriptReader(ctx: Context): (file: string, cwd: string, viaShell: boole
 // ---- paths -----------------------------------------------------------------------------------------------------------
 function expandHome(p: string, home: string): string {
   if (p === '~' || p.startsWith('~/')) return home + p.slice(1);
-  return p.replace(/^\$\{?HOME\}?(?=\/|$)/, home);
+  return p.replace(/^(?:\$HOME|\$\{HOME\})(?=\/|$)/, home);
 }
 
 /** Absolute path of `target` for a command whose logical cwd is `cwd`; '?/...' when the base cannot be known. */
@@ -319,21 +319,20 @@ function writeTargets(c: Cmd): Target[] {
   return out;
 }
 
-/** git's subcommand and its arguments, past global options (-C dir, -c k=v, --git-dir=...). */
-function gitArgs(c: Cmd): { sub: string; args: string[]; config: string[]; dirs: string[] } {
+/** git's subcommand and its arguments, past global options (-C dir, -c k=v, --git-dir=...). The normaliser already moved
+ *  c.cwd into each -C directory. */
+function gitArgs(c: Cmd): { sub: string; args: string[]; config: string[] } {
   const a = c.cmd.slice(1);
   const config: string[] = [];
-  const dirs: string[] = [];
   let k = 0;
   for (; k < a.length; k++) {
     const x = a[k] ?? '';
-    if (x === '-C') dirs.push(a[k + 1] ?? '');
     if (x === '-C' || x === '--git-dir' || x === '--work-tree' || x === '--namespace' || x === '--super-prefix' || x === '--config-env') { k++; continue; }
     if (x === '-c') { config.push(a[k + 1] ?? ''); k++; continue; }
     if (x.startsWith('-')) continue;
     break;
   }
-  return { sub: a[k] ?? '', args: a.slice(k + 1), config, dirs };
+  return { sub: a[k] ?? '', args: a.slice(k + 1), config };
 }
 
 // ---- string literals inside one-liners -------------------------------------------------------------------------------
@@ -362,13 +361,17 @@ const CODE_WRITES = /\b(write\w*|append\w*|createWriteStream|copy\w*|cpSync|cp|r
 const SEARCH = new Set(['grep', 'egrep', 'fgrep', 'rg', 'ag', 'ack', 'ugrep']);
 /** Commands that only list, count or describe files: a bulk glob (`*.json`) they are given prints no file's content. */
 const LISTERS = new Set(['ls', 'wc', 'du', 'stat', 'file', 'tree']);
-/** Per search family, the options that print only file names, counts or an exit status, never a matching line. */
-const NAMES_ONLY: Readonly<Record<string, { short: RegExp; long: RegExp }>> = {
-  grep: { short: /^-[a-zA-Z]*[lLcq][a-zA-Z]*$/, long: /^--(files-with(out)?-matches?|count|quiet|silent)$/ },
-  rg: { short: /^-[a-zA-Z]*[lcq][a-zA-Z]*$/, long: /^--(files|files-with(out)?-matches?|count|count-matches|quiet)$/ },
+/** Per search family: the short and long options that print only file names, counts or an exit status (never a matching line),
+ *  and the short options that take a value, which is the rest of their cluster or else the next argument. */
+const NAMES_ONLY: Readonly<Record<string, { short: RegExp; long: RegExp; valued: RegExp }>> = {
+  grep: { short: /[lLcq]/, long: /^--(files-with(out)?-matches?|name-only|count|quiet|silent)$/, valued: /[efmABCdDO]/ },
+  rg: { short: /[lcq]/, long: /^--(files|files-with(out)?-matches?|count|count-matches|quiet)$/, valued: /[efmABCgtTjMrEd]/ },
 };
-/** Output options that can print matching lines whatever else is asked: they cancel a names-only mode. */
-const CONTENT_OUT = /^--(json|passthr(u|ough)|vimgrep)$/;
+/** Output options that can print matching lines whatever else is asked: they cancel a names-only mode. git grep's -O and
+ *  --open-files-in-pager (any `--op` prefix) open each matching file in a pager. */
+const CONTENT_OUT = /^--((json|passthr(u|ough)|vimgrep)$|op)/;
+/** Names-only long options: `--no-` and any prefix of one (git takes `--no-cou`) turns it back off. */
+const UNNAMED = ['files-with-matches', 'files-without-match', 'files', 'name-only', 'count', 'count-matches', 'quiet', 'silent'];
 const SSH_FAMILY = new Set(['ssh', 'scp', 'sftp', 'rsync', 'mosh', 'sshpass', 'autossh']);
 const SECRET_NAME = /TOKEN|SECRET|PASSW(OR)?D|(^|_)PASS(_|$)|(^|_)PAT(_|$)|API_?KEY|ACCESS_?KEY|PRIVATE_?KEY|SIGNING_?KEY|MASTER_?KEY|ENCRYPTION_?KEY|CREDENTIAL|(^|_)AUTH(_|$)|COOKIE|(^|_)DSN$|DATABASE_URL|CONN(ECTION)?_?STR|WEBHOOK|(^|_)JWT(_|$)|BEARER|_KEY$/i;
 const PRINTERS = new Set(['echo', 'printf', 'print', 'cat', 'tee', 'logger', 'wall', 'xxd', 'od', 'hexdump', 'base64', 'base32', 'basenc', 'rev', 'tr', 'sed', 'awk',
@@ -465,15 +468,93 @@ function expandGlob(abs: string): string[] | null {
 /** The secret a command argument reaches. A top-level unquoted glob that matches is judged by the paths it matches;
  *  with no match, or when it cannot be expanded, the shell passes the pattern on as written, so the pattern is judged.
  *  `bulkOk`: the command only lists or counts, so a generic data glob (`*.json`) prints no file's content. */
-function secretArg(t: string, c: Cmd, ctx: Context, bulkOk: boolean): string | null {
+function secretArg(t: string, c: Cmd, ctx: Context, bulkOk: boolean, n: Normalized): string | null {
   const hits = c.depth === 0 && c.globs.includes(t) ? expandGlob(absPath(t, c.cwd, ctx)) : null;
-  return hits?.length ? hits.map((h) => secretPath(h)).find((why) => why !== null) ?? null : secretPath(t, bulkOk);
+  if (hits?.length) return hits.map((h) => secretPath(h)).find((why) => why !== null) ?? null;
+  const why = secretPath(t, bulkOk);
+  const listed = why !== null && dataGlob(t) ? gitGrepReach(c, t, ctx, n) : undefined;
+  return listed === undefined ? why : listed;
+}
+
+/** A glob whose name part only selects generic data files (`*.json`, `cfg/**\/*.yaml`, `{*.json,*.toml}`): it names no
+ *  secret family, so the files it reaches decide. A secret family (`.env*`, `*.pem`) is judged by name wherever it goes. */
+function dataGlob(t: string): boolean {
+  const base = posix.basename(t);
+  return (/^\{([^{}]*)\}$/.exec(base)?.[1]?.split(',') ?? [base]).every(bulkAlt);
+}
+
+/** git grep's options that take the next word as their value. */
+const GIT_GREP_VALUED = new Set(['-A', '-B', '-C', '-m', '-e', '-f', '--max-count', '--context', '--after-context', '--before-context', '--threads', '--max-depth']);
+/** git's empty tree (SHA-1): diffing a revision against it lists the revision's files. A SHA-256 repository fails the diff,
+ *  and a failed listing judges the glob as written. */
+const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
+/** Bytes of file names a git listing may print (256 MiB) before it counts as failed. */
+const LIST_MAX = 268_435_456;
+/** git's global options that move neither the repository nor how a pathspec matches. */
+const PLAIN_GIT_GLOBALS = new Set(['-C', '--no-pager', '-P', '--paginate', '--no-optional-locks']);
+/** git grep's long options, spelled out, that leave the files it reads to the listing. git takes any unique prefix of a long
+ *  option (`--untrack`), so a word not in this set is judged as written; so are --no-index, --recurse-submodules, --textconv
+ *  and -O (a pager command). */
+const GIT_GREP_LONG = new Set(['--cached', '--untracked', '--exclude-standard', '--no-exclude-standard', '--text', '--ignore-case', '--max-depth',
+  '--recursive', '--no-recursive', '--word-regexp', '--invert-match', '--full-name', '--extended-regexp', '--basic-regexp', '--perl-regexp',
+  '--fixed-strings', '--line-number', '--column', '--files-with-matches', '--name-only', '--files-without-match', '--null', '--only-matching',
+  '--color', '--count', '--no-color', '--break', '--heading', '--show-function', '--context', '--after-context', '--before-context',
+  '--function-context', '--max-count', '--threads', '--and', '--or', '--not', '--quiet', '--all-match', '--regexp', '--file']);
+/** Text that may move git's view from the guard's: a GIT_* or config-home variable, a git function, or a physical cd. */
+const GIT_VIEW_TEXT = /\bGIT_[A-Z]|\b(HOME|XDG_CONFIG_HOME)=|\bgit\s*\(\s*\)|\bfunction\s+git\b|\b(cd|pushd)\s+-[a-zA-Z]*P|\bset\s+(-[a-zA-Z]*P|-o\s+physical)/;
+/** Commands that write no file, index or ref (without a redirect): beside them, git's listing at hook time still holds. */
+const NO_WRITE = new Set(['cd', 'pushd', 'popd', 'echo', 'printf', 'true', 'pwd', 'ls', 'test', '[', 'wc', 'head', 'tail', 'grep', 'rg', 'sort',
+  'uniq', 'cut', 'tr', 'jq', 'cat', 'nl', 'column']);
+const NO_WRITE_GIT = new Set(['grep', 'log', 'show', 'diff', 'status', 'rev-parse', 'ls-files', 'ls-tree', 'cat-file', 'merge-base', 'rev-list', 'blame']);
+/** Whether `b`, run beside a git grep, leaves what git lists as it was: a command that writes nothing, and no write redirect.
+ *  `sort -o` or any long sort option (GNU takes `--comp` for --compress-program), a second `uniq` operand, git's --output,
+ *  and rg's --pre or --hostname-bin write a file or run a program. */
+function writesNothing(b: Cmd): boolean {
+  const named = NO_WRITE.has(b.name) || (b.name === 'git' && NO_WRITE_GIT.has(gitArgs(b).sub));
+  const outFile = b.name === 'sort' ? b.cmd.some((x) => /^(-[a-zA-Z]*o|--.)/.test(x)) : b.name === 'uniq' && positional(b.cmd.slice(1), UNIQ_VALUED).length > 1;
+  const runs = b.cmd.some((x) => /^--(pre|ou|hostname-bin)/.test(x));
+  return named && !outFile && !runs && !b.redirs.some((r) => r.op.includes('>') && !/^(\/dev\/null|\d+|-)$/.test(r.target));
+}
+const UNIQ_VALUED = new Set(['-f', '-s', '-w', '--skip-fields', '--skip-chars', '--check-chars']);
+/** For a pathspec glob given to `git grep`, the secret among the files git itself lists for it here, or null when none is:
+ *  the files a glob reaches decide, not the names it could match (`git grep x -- '*.json'` reads no credentials.json git
+ *  does not list). Over the working tree git lists tracked files, plus untracked with --untracked, plus ignored with
+ *  --no-exclude-standard. For each revision to search (a word before `--`, past the pattern, that is no glob) it lists the
+ *  files of that revision's tree. git grep follows no symlink, so a name it lists is the file it reads.
+ *  Undefined, so the glob is judged as written, wherever git's view at hook time may not be the command's: a wrapper
+ *  (`env -C`, `sudo -D`) or a variable set for it, a nested or dynamic command, a global option, a GIT_*, HOME or
+ *  XDG_CONFIG_HOME variable or a git function anywhere in the command, another command in it that may write a file, the index or a ref, --no-index, a `rev:path` tree, a pathspec
+ *  that leaves the cwd, a word that names no revision, or a git error. */
+function gitGrepReach(c: Cmd, spec: string, ctx: Context, n: Normalized): string | null | undefined {
+  if (c.name !== 'git' || c.remote || c.depth > 0 || c.dynamicArgs || c.wrappers.length + c.assigns.size > 0 || c.cwd.startsWith('?')) return undefined;
+  const g = gitArgs(c);
+  const a = g.args;
+  if (g.sub !== 'grep' || a.some((x) => (x.startsWith('--') && x !== '--' && !GIT_GREP_LONG.has(x.replace(/=.*/s, ''))) || /^-[a-zA-Z]*O/.test(x))) return undefined;
+  // git resolves -C's `..` on disk, through a symlink; the normaliser joined it as text.
+  if (c.cmd.slice(1, c.cmd.length - a.length - 1).some((x, k, all) => (all[k - 1] === '-C' ? /(^|\/)\.\.(\/|$)/.test(x) : !PLAIN_GIT_GLOBALS.has(x)))) return undefined;
+  if (n.texts.some((t) => GIT_VIEW_TEXT.test(t)) || !n.cmds.every((b) => b === c || writesNothing(b))) return undefined;
+  const dash = a.indexOf('--');
+  const given = a.some((x) => (/^-[a-zA-Z]*[ef]/.test(x) && !x.startsWith('--')) || /^--(regexp|file)(=|$)/.test(x));
+  const revs = positional(dash === -1 ? a : a.slice(0, dash), GIT_GREP_VALUED).slice(given ? 0 : 1).filter((x) => !globChar.test(x));
+  // `git diff --relative` lists a revision's files under the cwd only, and a `rev:path` tree drops the path from each name.
+  if (revs.some((r) => r.includes(':')) || (revs.length > 0 && /^[:/]|(^|\/)\.\.(\/|$)/.test(spec))) return undefined;
+  const dir = absPath('.', c.cwd, ctx);
+  // A configured submodule.recurse makes git grep search submodules, whose files git ls-files does not list.
+  const recurse = spawnSync('git', ['config', '--type=bool', '--get', 'submodule.recurse'], { cwd: dir, encoding: 'utf8', timeout: 10_000 });
+  if (recurse.status === 0 && recurse.stdout.trim() === 'true') return undefined;
+  const others = a.includes('--untracked') ? ['--others', ...(a.includes('--no-exclude-standard') ? [] : ['--exclude-standard'])] : [];
+  const lists = revs.length === 0 ? [['ls-files', '-z', '--cached', ...others, '--', spec]]
+    : revs.map((rev) => ['diff', '--name-only', '--relative', '--no-renames', '--no-color', '-z', EMPTY_TREE, rev, '--', spec]);
+  const runs = lists.map((args) => spawnSync('git', args, { cwd: dir, encoding: 'utf8', timeout: 10_000, maxBuffer: LIST_MAX }));
+  if (runs.some((r) => r.status !== 0)) return undefined;
+  return runs.flatMap((r) => r.stdout.split('\0')).filter((f) => f !== '').map((f) => secretPath(join(dir, f))).find((why) => why !== null) ?? null;
 }
 
 /** Why a path names secret material, or null. Checks the token, every `a:b` half and every `k=v` value. A command argument
  *  is judged with its backslashes and quotes removed (`.\env`, `{.env,a\|b}`); only a string in `code` may read as a regex. */
 function secretPath(token: string, bulkOk = false, code = false): string | null {
-  const t = code ? token : token.replace(/\\(.)/gs, '$1').replace(/['"]/g, '');
+  // A positive pathspec magic prefix (`:(top)`, `:(icase)`, `:/`) still names the file after it; an exclude names none.
+  const t = code ? token : token.replace(/\\(.)/gs, '$1').replace(/['"]/g, '').replace(/^:(?:\((?![^)]*exclude)[^)]*\)|\/)+/, '');
   const glob = code && regexy(t) ? null : secretGlob(t, bulkOk);
   if (glob) return glob;
   const cands = new Set([t, ...t.split(':').slice(1), ...t.split('=').slice(1)]);
@@ -500,7 +581,7 @@ function secretPath(token: string, bulkOk = false, code = false): string | null 
 /** Value-taking flags, per tool, so the first positional (the pattern or script) can be found. */
 const PATTERN_FLAGS: Readonly<Record<string, readonly string[]>> = {
   grep: ['-A', '-B', '-C', '-m', '-d', '-D', '--max-count', '--context', '--after-context', '--before-context', '--include', '--exclude',
-    '--exclude-dir', '--color', '--colour', '--label'],
+    '--exclude-dir', '--label'],
   rg: ['-A', '-B', '-C', '-m', '-g', '-t', '-T', '-j', '-M', '-r', '-E', '--glob', '--type', '--type-not', '--max-count', '--context', '--replace',
     '--threads', '--max-depth', '--color'],
   awk: ['-F', '-v'], sed: ['-l'], jq: [],
@@ -597,9 +678,35 @@ function listOnly(c: Cmd, all: readonly Cmd[]): boolean {
   if (c.name === 'fd' || c.name === 'fdfind') return !args.some((a) => FD_ACTS.test(a));
   const git = c.name === 'git' ? gitArgs(c) : null;
   if (git ? git.sub !== 'grep' : !SEARCH.has(c.name)) return false;
-  const opts = git ? git.args : args;
-  const modes = NAMES_ONLY[git ? 'grep' : FLAG_FAMILY[c.name] ?? c.name];
-  return modes !== undefined && opts.some((a) => modes.short.test(a) || modes.long.test(a)) && !opts.some((a) => CONTENT_OUT.test(a));
+  return namesMode(git ? git.args : args, git ? 'grep' : FLAG_FAMILY[c.name] ?? c.name, git !== null);
+}
+
+/** Whether a search's options ask for names, counts or an exit status only. A short cluster sets its letters through the first
+ *  that takes a value, which is the rest of the cluster or else the next argument: `-ec` and `-e -l` search for c and -l, and
+ *  `-Ocat` pages each matching file in cat. Options end at `--`, and git grep's at its first operand. */
+function namesMode(opts: readonly string[], family: string, git: boolean): boolean {
+  const modes = NAMES_ONLY[family];
+  if (modes === undefined) return false;
+  const valued = new Set(['--regexp', '--file', ...(git ? GIT_GREP_VALUED : PATTERN_FLAGS[family] ?? [])]);
+  let names = false;
+  let value = false; // the argument before takes this one as its value
+  for (const a of opts) {
+    if (value) { value = false; continue; }
+    if (a === '--' || (git && !a.startsWith('-'))) break;
+    if (CONTENT_OUT.test(a)) return false;
+    if (a.startsWith('--')) {
+      if (a.startsWith('--no-') && UNNAMED.some((u) => u.startsWith(a.slice(5).replace(/=.*/s, '')))) return false;
+      names ||= modes.long.test(a);
+      value = valued.has(a);
+    } else if (/^-[a-zA-Z]/.test(a)) {
+      const v = a.slice(1).search(modes.valued);
+      const set = v === -1 ? a.slice(1) : a.slice(1, v + 2);
+      if (set.includes('O')) return false;
+      names ||= modes.short.test(set);
+      value = v === a.length - 2;
+    }
+  }
+  return names;
 }
 
 /** Index of the first operand (past options, the values of `valued` flags and both values of `pairs` flags), or -1. */
@@ -756,7 +863,7 @@ function liveAndSecret(p: Payload, n: Normalized | null, ctx: Context): Verdict 
     const tokens = [...operands, ...sedWords, ...c.redirs.filter((r) => r.op === '<' || r.op === '<>').map((r) => r.target)];
     const bulk = listOnly(c, n.cmds);
     for (const t of [...tokens, ...c.redirs.map((r) => r.target)]) {
-      const why = secretArg(t, c, ctx, bulk);
+      const why = secretArg(t, c, ctx, bulk, n);
       if (!why) continue;
       if (why === 'a .credentials store' || (reads && tokens.includes(t))) return verdict(G, `\`${show(c)}\` reads ${why}.`, SECRET_FIX, LIVE_SEE);
     }
@@ -869,6 +976,28 @@ function pushDamage(c: Cmd, args: readonly string[], ctx: Context): string | nul
   return null;
 }
 
+/** An exact `$(mktemp ...)`: a fresh name that holds nothing of anyone's (no nested substitution or separator adds output). */
+const MKTEMP = /\$\(mktemp(?:[ \t][^()\x60;|&<>\n]*)?\)/g;
+
+/** Whether the path glob `pat` can name the path `p`, segment by segment (`**` stands for any number of them). */
+function globNames(pat: readonly string[], p: readonly string[]): boolean {
+  const [seg, ...rest] = pat;
+  if (seg === undefined) return p.length === 0;
+  if (seg === '**') return globNames(rest, p) || (p.length > 0 && globNames(pat, p.slice(1)));
+  return p[0] !== undefined && globRe(seg).test(p[0]) && globNames(rest, p.slice(1));
+}
+
+/** `abs` when a recursive delete of it takes out what the repository or home needs, else null: /, the repository, home, a
+ *  directory above them, or .git, named literally or by a glob. Trailing segments of wildcards and dots only (`./*`,
+ *  `~/.*`, `./*\/*`, `[!.]*`) empty the directory they start from, so that directory is what they delete. */
+function vitalHit(abs: string, ctx: Context): string | null {
+  const above = (p: string): string[] => (p === '/' ? ['/'] : [p, ...above(posix.dirname(p))]);
+  const segs = (p: string): string[] => p.split('/').filter((s) => s !== '');
+  const path = segs(abs);
+  const kept = path.slice(0, path.findLastIndex((s) => !globChar.test(s) || !/^\.*$/.test(s.replace(/\[[^\]]*\]|[*?]/g, ''))) + 1);
+  return [...above(resolve(ctx.root)), ...above(resolve(ctx.home)), join(ctx.root, '.git')].some((v) => globNames(kept, segs(v))) ? abs : null;
+}
+
 function rmDamage(c: Cmd, ctx: Context): string | null {
   const args = c.cmd.slice(1);
   if (args.includes('--no-preserve-root')) return `\`${show(c)}\` disables rm's root protection`;
@@ -877,12 +1006,17 @@ function rmDamage(c: Cmd, ctx: Context): string | null {
   for (const t of targets) {
     if (t === '*' || t === '.*' || t === '/*' || t === '~/*') return `\`${show(c)}\` deletes everything under ${t}`;
     if (!recursive) continue;
-    if (/\$[A-Za-z_{(]/.test(t)) return `\`${show(c)}\` deletes ${t}, a path the guard cannot resolve (an empty variable makes it /)`;
-    if (t === '.' || t === '..' || t === './' || t === '../') return `\`${show(c)}\` deletes the whole working directory`;
-    const abs = absPath(t, c.cwd, ctx);
+    // $HOME is the guard's own home and `~+` the cwd (`~-` is unknown). A fresh mktemp name is anyone's to delete, so what is left decides: the path rm gets
+    // when mktemp fails and prints nothing ("$d/x" is /x, "$d"/* is /*), unless it climbs back out with `..`.
+    const t1 = expandHome(t, ctx.home).replace(/^~\+(?=\/|$)/, '.');
+    const left = t1.replace(MKTEMP, '');
+    if (/\$[A-Za-z_{(]|^~-(\/|$)/.test(left) || (left !== t1 && /(^|\/)\.\.(\/|$)/.test(left))) return `\`${show(c)}\` deletes ${t}, a path the guard cannot resolve (an empty variable makes it /)`;
+    if (left === '') continue;
+    if (left === '.' || left === '..' || left === './' || left === '../') return `\`${show(c)}\` deletes the whole working directory`;
+    const abs = absPath(left, c.cwd, ctx);
     if (abs.startsWith('?')) continue;
-    const isAncestor = (a: string, b: string): boolean => b === a || b.startsWith(a === '/' ? '/' : `${a}/`);
-    if (abs === '/' || isAncestor(abs, ctx.root) || isAncestor(abs, ctx.home) || abs === join(ctx.root, '.git')) return `\`${show(c)}\` deletes ${abs}, which holds the repository or home`;
+    const hit = vitalHit(abs, ctx);
+    if (hit) return `\`${show(c)}\` deletes ${hit}, which holds the repository or home`;
   }
   return null;
 }
@@ -904,8 +1038,7 @@ function worktree(n: Normalized, ctx: Context): Verdict | null {
         if (why) return verdict(G, `${why}.`, 'push a feature branch (git push --force-with-lease origin <your-branch> is fine) and land it through a PR.', WT_SEE);
       }
       if (g.sub === 'stash' && !['list', 'show'].includes(pos[0] ?? 'push')) return verdict(G, `\`${show(c)}\` sweeps every agent's uncommitted changes into a stash.`, `${shared} Commit your own paths on a branch instead.`, WT_SEE);
-      const unknown = c.cwd.startsWith('?') || g.dirs.some((d) => /\$|^\?/.test(d));
-      const dir = unknown ? null : g.dirs.reduce((at, d) => absPath(d, at, ctx), absPath('.', c.cwd, ctx));
+      const dir = c.cwd.startsWith('?') ? null : absPath('.', c.cwd, ctx);
       const alone = dir !== null && singleSession(dir, ctx);
       if (g.sub === 'add' && !alone && (hasFlag(a, ['--all', '--update', '--no-ignore-removal'], 'Au') || everything(pos))) {
         const names = dir === null ? '' : changedPaths(dir);

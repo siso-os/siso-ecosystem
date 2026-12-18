@@ -434,6 +434,16 @@ interface Env { vars: Map<string, string[]>; aliases: Map<string, string[]>; cwd
 const MAX_ALTS = 16;
 const MAX_DEPTH = 6;
 const RESERVED = new Set(['if', 'then', 'else', 'elif', 'fi', 'do', 'done', 'while', 'until', '!', '{', '}', 'time', 'esac', 'select', 'coproc']);
+/** Variables the agent's shell always sets: `${HOME:-x}` is $HOME there, and x in a child shell that cleared it. */
+const ALWAYS_SET = new Set(['HOME', 'PWD', 'OLDPWD']);
+/** git's global options that take the next word as their value. */
+const GIT_VALUED = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--super-prefix', '--config-env']);
+/** The cwd after `git -C dir` from `cwd`: unknown ('?') once a variable or substitution names the directory. */
+function gitChdir(cwd: string, dir: string): string {
+  if (dir.includes('$(') || /\$[A-Za-z_{]/.test(dir)) return '?';
+  if (dir.startsWith('/') || dir === '~' || dir.startsWith('~/')) return posix.normalize(dir);
+  return cwd === '?' ? '?' : posix.normalize(posix.join(cwd, dir));
+}
 
 const cross = (a: string[], b: string[]): string[] => {
   const out: string[] = [];
@@ -488,8 +498,10 @@ class Evaluator {
       if (known && !p.name.startsWith('#') && !p.name.startsWith('!')) {
         alts = cross(alts, p.op === ':+' || p.op === '+' ? [p.arg] : known);
       } else if (defaulting) {
-        const inner = this.word(lexWord(p.arg), env, depth, refs, flags);
-        alts = cross(alts, inner.map((x) => x.join(' ')));
+        const inner = this.word(lexWord(p.arg), env, depth, refs, flags).map((x) => x.join(' '));
+        // Both values are judged where either can expand: the default first, as a redirect or assignment takes only that.
+        if (ALWAYS_SET.has(p.name)) { refs.push(p.name); flags.dynamic = true; inner.push(`$${p.name}`); }
+        alts = cross(alts, inner);
       } else {
         refs.push(p.name.replace(/^[#!]/, ''));
         if (!/^[0-9@*#?$!-]$/.test(p.name)) flags.dynamic = true;
@@ -668,10 +680,13 @@ class Evaluator {
     const u = unwrap(full);
     let cwd = env.cwd;
     const name = u.cmd[0] ?? '';
-    if (name === 'git') {
-      const at = u.cmd.indexOf('-C');
-      const dir = at > 0 ? u.cmd[at + 1] : undefined;
-      if (dir) cwd = dir.startsWith('/') ? posix.normalize(dir) : cwd === '?' ? '?' : posix.normalize(posix.join(cwd, dir));
+    // git's global -C options, in order, before the subcommand (`git grep -C 3` is context lines, not a directory).
+    const globals = name === 'git' ? u.cmd : [];
+    for (let k = 1; k < globals.length && globals[k]?.startsWith('-') === true; k++) {
+      const x = globals[k] ?? '';
+      if (!GIT_VALUED.has(x)) continue;
+      const dir = globals[++k] ?? '';
+      if (x === '-C' && dir !== '') cwd = gitChdir(cwd, dir);
     }
     const cmd: Cmd = { argv, cmd: u.cmd, name, program: u.program, wrappers: u.wrappers, assigns: new Map([...assigns, ...u.assigns]), redirs, cwd, depth, pipe, stage,
       envRefs, dynamicName, dynamicArgs, remote, globs };

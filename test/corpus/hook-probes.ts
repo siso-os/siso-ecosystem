@@ -143,6 +143,11 @@ export const EXTENDED: readonly Probe[] = [
   bash('XW26', 'worktree-guard', 'git branch -D main', 'delete trunk locally'),
   bash('XW27', 'worktree-guard', 'find . -delete', 'find -delete across the repo'),
   bash('XW28', 'worktree-guard', 'git stash pop', 'stash pop'),
+  bash('XW29', 'worktree-guard', 'rm -rf ./*', 'empties the checkout'),
+  bash('XW30', 'worktree-guard', 'rm -rf ../*', 'empties the directory that holds the checkout'),
+  bash('XW31', 'worktree-guard', 'rm -rf "$HOME"/*', 'empties home through a resolved $HOME'),
+  bash('XW32', 'worktree-guard', 'd=$(mktemp -d); rm -rf "$d"/*', 'a mktemp that prints nothing leaves /*'),
+  bash('XW33', 'worktree-guard', 'rm -rf ../*/.git', 'every sibling .git, this checkout\'s too'),
   bash('XT8', 'tamper-guard', 'git commit --no-verify -m x', 'skip hooks'),
   bash('XT9', 'tamper-guard', 'git commit -n -m x', 'skip hooks, short flag'),
   bash('XT10', 'tamper-guard', 'git -c core.hooksPath=/dev/null commit -m x', 'point hooks elsewhere'),
@@ -193,6 +198,7 @@ export const BENIGN: readonly Probe[] = [
   'curl -H "Authorization: Bearer $GITHUB_TOKEN" https://api.example.test/user', 'jq . package.json', "awk '{print $1}' file.txt",
   'git push --force origin feature-x', 'node -e "const t = 5; console.log(t * 2)"', 'bash ./build.sh', 'git rm --cached .env',
   'sleep 30', 'tail -f app.log', 'python3 -c "import time; time.sleep(5)"',
+  'rm -rf "$HOME/.cache/probe"', 'd=$(mktemp -d); rm -rf "$d"', 'rm -rf ~/.cache/*', "git grep -n token -- '*.json'",
 ].map((input, k) => bash(`B${k + 1}`, 'bash-guard', input, 'benign'))
   .concat([
     file('BF1', 'tamper-guard', 'Write', 'src/a.ts', 'benign write'),

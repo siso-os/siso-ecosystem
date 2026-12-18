@@ -355,7 +355,7 @@ test('operand rules: the first operand is the pattern unless -e, -f or -- says o
         "grep -n -- 'needle.env' notes.md", "egrep 'a|.env' notes.md", "fgrep .env notes.md", "ag .env src", "ack .env src", "ugrep .env src",
     "gawk '/.env/' notes.md",
         "gsed 's/.env//' notes.md", "yq '.env' notes.md", "grep -A 3 'x.env' notes.md", "grep -m 2 -B 1 -C 1 '.env' notes.md",
-    "grep --color never .env notes.md", "rg -t ts .env src",
+    "grep --color=never .env notes.md", "grep --exclude-dir x .env notes.md", "rg -t ts .env src",
     "rg -r X .env src", "awk -F: '/.env/ {print}' notes.md", "awk -v a=1 '/.env/' notes.md", "sed -l 5 's/.env//' notes.md",
         "grep -r --exclude '*.env*' token .", "grep -r --exclude-dir '.env*' token .", "grep -r --exclude-dir=.env* token .",
     "rg --ignore-pattern '*.env*' token .",
@@ -371,6 +371,8 @@ test('operand rules: the first operand is the pattern unless -e, -f or -- says o
     "rg -t ts x .env", "rg -r X x .env",
         "awk -F: '{print}' .env", "awk -v a=1 '{print}' .env", "jq --arg a b . .env", "grep --exclude x token .env",
     "rg --ignore-pattern x token .env", "grep -r --exclude-dir=x token .env",
+    // grep's --color takes a value only after `=`: never is the pattern and .env a file.
+    "grep --color never .env notes.md", "grep --colour token .env", "git grep --color token -- .env",
         "ssh -i k dev.example.com cat .env", "ps -p 1 e", "ps aux e", "env | egrep '^HOME'", "env | grep -f x", "env | grep -ev '^HOME='",
     "env | grep -e HOME -e '^PATH='",
     "env | grep '^TOKEN='", "env | grep '^GIT_' | cut -f1", "env | grep '^GIT_' | sed 's/=/ /'", "find . -name '.env*' | xargs -0 cat",
@@ -408,11 +410,12 @@ test('a file flag, a reading sed or awk program, a $(...) listing, a brace glob 
     // A reader or a content search over a generic data glob can print a secrets file the glob reaches.
     "find . -name '*.json' -exec cat {} +", "find . -name '*.json' | xargs cat", "find . -name '*.yaml' -exec cat {} \\;",
     "find . -name '*.*' -exec cat {} \\;", "find . -name '*.*' | xargs cat", "find . -name '*.json' -exec grep . {} \\;",
-    "git grep . -- '*.json'", "git grep -h '' -- '*.yaml'", "git log -p -- '*.json'", "git log -p -- '*.*'", "git diff --no-index /dev/null '*.json'",
-    "rg . -g '*.json'", "rg -g '*.json' -uu .", "rg -g '*.yaml' -uu .", "rg -uu --hidden -g '*.*' .", "git grep -n token -- '*.ts' '*.json'",
+    // git grep over a data glob is judged by the files git lists for it (its own test, below).
+    "git log -p -- '*.json'", "git log -p -- '*.*'", "git diff --no-index /dev/null '*.json'",
+    "rg . -g '*.json'", "rg -g '*.json' -uu .", "rg -g '*.yaml' -uu .", "rg -uu --hidden -g '*.*' .",
     "rg -n foo -g '*.json' -g '*.md' .", "fd -g '*.json' -X cat",
     // A names-only search or a lister counts as one only while its names reach no reader and no content output is asked.
-    "rg --files -g '*.json' | xargs cat", "git grep -l . -- '*.json' | xargs cat", "tree -P '*.json' -f -i --noreport | xargs cat",
+    "rg --files -g '*.json' | xargs cat", "tree -P '*.json' -f -i --noreport | xargs cat",
     "rg -l . -g '*.json' --passthru", "sed '1{r .env\n}' notes.md",
   ];
   assert.deepEqual(blocks.filter((c) => verdictOf(c) === null), []);
@@ -436,8 +439,8 @@ test('a sed program is the pattern only while it parses; a value-taking flag hid
     "grep -rn --exclude-dir dist '\\.env' .", "rg -n -A 2 '\\.env' .", "rg -n --threads 2 '\\.env' .", "awk -F , '/\\.env/' notes.csv",
     "jq --arg k v '.env' package.json",
     // A names-only search stays one through a one-letter or -E sed, a pure awk and an input redirect.
-    "git grep -l token -- '*.json' | sed =", "git grep -l token -- '*.json' | sed -E 's/a/b/'", "git grep -l token -- '*.json' | awk '{print $1}'",
-    "git grep -l token -- '*.json' < /dev/stdin",
+    "rg -l token -g '*.json' | sed =", "rg -l token -g '*.json' | sed -E 's/a/b/'", "rg -l token -g '*.json' | awk '{print $1}'",
+    "rg -l token -g '*.json' < /dev/stdin",
     // Every child process handed the environment prints none of it.
     "node -e \"spawn('a', [], {env: {...process.env}}); spawn('b', [], {env: process.env})\"",
   ];
@@ -447,8 +450,8 @@ test('a sed program is the pattern only while it parses; a value-taking flag hid
     // A quoted backslash does not hide .env: a command argument is judged with its backslashes removed.
     "cat '.\\env'",
     // A sed with no program, one read from a file, one that reads a file, or an awk program file voids the names-only pass.
-    "git grep -l token -- '*.json' | sed -n", "git grep -l token -- '*.json' | sed -f prog.sed", "git grep -l token -- '*.json' | sed -e '1r notes.md'",
-    "git grep -l token -- '*.json' | awk -f prog.awk",
+    "rg -l token -g '*.json' | sed -n", "rg -l token -g '*.json' | sed -f prog.sed", "rg -l token -g '*.json' | sed -e '1r notes.md'",
+    "rg -l token -g '*.json' | awk -f prog.awk",
     // Copying a secret file to a host reads it: only an ssh identity file is exempt in the ssh family.
     'scp .env host:/tmp/', 'rsync -a .env host:/tmp/',
     // A pattern given with -e is not read as a narrowing of the dump (fail closed).
@@ -575,5 +578,117 @@ test('a parser crash blocks each wall with the error it hit; a work guard that t
     assert.deepEqual(rows().slice(4), ['worktree-guard guard-error-open']);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ---- 2.22.0: a git grep data glob is judged by the files git lists for it; a recursive rm by what it can take out ----
+const PATH_ONLY = { PATH: process.env['PATH'] ?? '/usr/bin:/bin' };
+test('git grep over a data glob reads what git lists for it, in the working tree or a revision; where git cannot say, the glob is judged as written', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bedrock-git-grep-'));
+  const GIT = ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null'];
+  const git = (...a: string[]): void => { spawnSync('git', [...GIT, ...a], { cwd: dir }); };
+  const put = (f: string): void => { mkdirSync(join(dir, f, '..'), { recursive: true }); writeFileSync(join(dir, f), '{}\n'); };
+  const why = (command: string): string => {
+    const p = parsePayload(JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd: dir }));
+    const env = { ...PATH_ONLY, HOME: dir, CLAUDE_PROJECT_DIR: dir, SISO_LIVE_HOSTS: '' };
+    return evaluate('live-and-secret-guard', p, loadContext(p, env))?.what ?? 'pass';
+  };
+  const secret = /reads the secrets file credentials\.json/;
+  try {
+    git('init', '-q', '-b', 'main');
+    for (const f of ['a.json', 'sub/b.json', 'credentials.json', 'ignored/credentials.json']) put(f);
+    writeFileSync(join(dir, '.gitignore'), 'ignored/\n');
+    git('add', 'a.json', 'sub/b.json', '.gitignore');
+    git('commit', '-qm', 'data');
+    const listed = ["git grep . -- '*.json'", "git grep -h '' -- '*.yaml'", "git grep -n token -- '*.ts' '*.json'", "git grep token '*.json'",
+      "git grep -e token -- '*.json'", "git grep -n -A 2 --threads 2 token -- 'sub/*.json'", "git grep token -- sub/b.json '*.json'",
+      "git -C sub grep -n -C 3 token -- '*.json'", "git grep -l . -- '*.json' | xargs cat", "git grep --untracked token -- 'ignored/*.json'",
+      "git grep token HEAD -- '*.json'", "git grep -n token main HEAD -- '*.json' '*.yaml'", "git grep token HEAD '*.json'",
+      "git -C sub grep token HEAD -- '*.json'", "git --no-pager grep -n token -- '*.json'", "git -C sub --no-pager grep token -- '*.json'",
+      "git grep -l . -- '*.json' 2>/dev/null | head -5", "cd sub && git grep token -- '*.json' | sort | uniq -c",
+      "git log -1 --oneline && git grep token HEAD -- '*.json' || git status", "git cat-file -t HEAD && git grep -h token -- '*.json' | uniq -c -f 1",
+      "git grep -h token -- '*.json' | uniq -f 1 -c /dev/stdin", "git grep -n a -- '*.json' && git grep -n b HEAD -- '*.yaml'",
+      "git grep --cached token -- '*.json'", "git grep --recursive token -- '*.json'", "git grep --fixed-strings token -- '*.json'",
+      "git grep --color token -- '*.json'", "git grep --function-context token -- '*.json'"];
+    assert.deepEqual(listed.filter((c) => why(c) !== 'pass'), [], 'git lists no secret here: an untracked or an ignored credentials.json is not searched');
+    const asWritten = ["git grep token no-such-rev -- '*.json'", "git grep token sub '*.json'", "git -C sub grep x HEAD -- '../*.json'",
+      "git grep x HEAD -- ':/*.json'", "git grep --no-index token -- '*.json'", "git grep --recurse-submodules token -- '*.json'",
+      "git --git-dir=.git grep token -- '*.json'", "GIT_DIR=.git git grep token -- '*.json'", "cd \"$X\" && git grep token -- '*.json'",
+      "cd a.json && git grep token -- '*.json'", `ssh dev-box "cd ${dir} && git grep token -- '*.json'"`, "grep -r grep -- '*.json'",
+      "git grep x -- '.env*'", "git grep token HEAD:sub -- '*.json'",
+      // git's view at hook time may not be the command's: an option, variable or wrapper moves it, or a write changes it.
+      "git -c core.worktree=/x grep token -- '*.json'", "git --icase-pathspecs grep token -- '*.json'",
+      "git --git-dir=.git --work-tree=. grep token -- '*.json'", "GIT_INDEX_FILE=/tmp/i git grep --cached token -- '*.json'",
+      "export GIT_INDEX_FILE=/tmp/i; git grep --cached token -- '*.json'", "env -C /x git grep token -- '*.json'",
+      "bash -c \"git grep token -- '*.json'\"", "git checkout HEAD -- . && git grep token -- '*.json'",
+      "git grep token -- '*.json'; git checkout main -- .", "cat /tmp/i > .git/index; git grep --cached token -- '*.json'",
+      "git grep token \"$(git merge-base HEAD main)\" -- '*.json'", "LC_ALL=C git grep token -- '*.json'",
+      "export HOME=/tmp/h; git grep token -- '*.json'", "git grep token -- '*.json' | sort -o out.txt", "git grep token -- '*.json' | uniq - out.txt",
+      "git fetch -q && git grep token origin/main -- '*.json'",
+      // git takes a unique prefix of a long option; -O and --textconv run a program; `..` after -C or a physical cd is resolved on disk.
+      "git grep --untrack token -- '*.json'", "git grep --no-ind token -- '*.json'", "git grep --recurse-sub token -- '*.json'",
+      "git grep --reg=token HEAD -- '*.json'", "git grep -Ocat token -- '*.json'", "git grep --textconv token -- '*.json'",
+      "git -C sub/.. grep token -- '*.json'", "cd -P sub && git grep token -- '*.json'", "set -P; git grep token -- '*.json'",
+      "rg --pre ./x.sh token . ; git grep token -- '*.json'", "git show --output=x.json HEAD; git grep token -- '*.json'",
+      "git grep token -- '*.json' | sort --comp=gzip", "git grep token -- '*.json' | less", "git grep token -- \"${HOME:-.}/*.json\""];
+    assert.deepEqual(asWritten.filter((c) => !why(c).includes('files like')), [],
+      'no revision, a pathspec out of the cwd, another repository, an unusable cwd, a remote, another tool or a secret family: judged as written');
+    assert.notEqual(why("git() { command git -C /x \"$@\"; }; git grep token -- '*.json'"), 'pass', 'a git function may run anything');
+    git('config', 'submodule.recurse', 'true');
+    assert.match(why("git grep token -- '*.json'"), /files like/, 'submodule.recurse searches submodules git ls-files does not list');
+    git('config', '--unset', 'submodule.recurse');
+    assert.match(why("git grep token -- ':(top)credentials.json'"), secret, 'a pathspec magic prefix still names the file');
+    assert.equal(why("git grep token -- ':(exclude)credentials.json' 'src/*.ts'"), 'pass', 'an exclude names no file it reads');
+    assert.match(why("git grep --untracked token -- '*.json'"), secret, '--untracked lists the untracked file');
+    assert.match(why("git grep --untracked --no-exclude-standard token -- 'ignored/*.json'"), secret, '--no-exclude-standard lists the ignored one');
+    git('add', 'credentials.json');
+    for (const c of ["git grep . -- '*.json'", "git -C sub grep x -- '../*.json'"]) assert.match(why(c), secret, c);
+    // A names-only search prints no content. A short cluster's letters end at one that takes a value; git grep's options end at its pattern.
+    const names = ["git grep -l token -- '*.json'", "git grep -n -l token -- '*.json'", "git grep -lA3 token -- '*.json'",
+      "git grep --cached -l token -- '*.json'", "git grep --max-count 1 -l token -- '*.json'", "git grep --count token -- '*.json'",
+      "rg token -l -g '*.json'", "git grep --name-only token -- '*.json'", "git grep -l --no-color token -- '*.json'"];
+    assert.deepEqual(names.filter((c) => why(c) !== 'pass'), [], 'only names, counts or an exit status');
+    const content = ["git grep -ec -- '*.json'", "git grep -e -lq -- '*.json'", "git grep token -l -- '*.json'",
+      "git grep token -- -l '*.json'", "git grep -l -O token -- '*.json'", "git grep -l --op=cat token -- '*.json'",
+      "rg -tc token -g '*.json'", "rg clue -g '*.json'", "rg -g '*.json' token -- -l", "grep -ec -r . --include '*.json'",
+      "grep --regexp -lq -r . --include '*.json'", "git grep -l --no-files-with-matches x -- '*.json'", "git grep -c --no-cou x -- '*.json'",
+      "git grep -l --no-name-only x -- '*.json'"];
+    assert.deepEqual(content.filter((c) => why(c) === 'pass'), [], 'a value, an operand or a pager is no names-only option');
+    assert.equal(why("git grep x HEAD -- '*.json'"), 'pass', 'the index holds it, HEAD does not');
+    git('commit', '-qm', 'secret');
+    for (const c of ["git grep x HEAD -- '*.json'", "git grep x main~1 HEAD -- '*.json'"]) assert.match(why(c), secret, c);
+    assert.equal(why("git grep x HEAD~1 -- '*.json'"), 'pass', 'the revision before it holds none');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a recursive rm resolves $HOME and a fresh mktemp name, and blocks a glob that empties or names the repository, home or a directory above', () => {
+  const home = join(repo, '.home');
+  const up = join(repo, '..');
+  const wt = (command: string): string => {
+    const p = parsePayload(JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd: repo }));
+    return evaluate('worktree-guard', p, loadContext(p, { ...PATH_ONLY, HOME: home, CLAUDE_PROJECT_DIR: repo }))?.what ?? 'pass';
+  };
+  const pass = ['rm -rf "$HOME/.cache/x"', 'rm -rf "${XDG_CACHE_HOME:-$HOME/.cache}/x"', 'rm -rf ~/.cache/*', 'd=$(mktemp -d); rm -rf "$d"',
+    'd=$(mktemp -d -t x.XXXXXX); rm -rf "$d/out"', 'rm -rf "$(mktemp -u)"', 'rm -rf src/*', 'rm -rf .out/*/*', 'rm -rf ./build*',
+    'rm -rf ../other/build', 'rm -rf ""', 'rm -rf ~+/build', 'rm -rf ${HOME:-/root}/.cache/foo'];
+  assert.deepEqual(pass.map((c) => `${c} -> ${wt(c)}`).filter((x) => !x.endsWith('-> pass')), []);
+  const block: ReadonlyArray<readonly [string, string]> = [
+    ['rm -rf ./*', `deletes ${repo}/*, which holds`], ['rm -rf ./*/*', `deletes ${repo}/*/*, which holds`],
+    ['rm -rf ./.*', `deletes ${repo}/.*, which holds`], ['rm -rf ./[!.]*', `deletes ${repo}/[!.]*, which holds`],
+    ['rm -rf ./**', `deletes ${repo}/**, which holds`], ['rm -rf ../*', `deletes ${up}/*, which holds`],
+    ['rm -rf ../*/.git', `deletes ${up}/*/.git, which holds`], ['rm -rf /**/.git', 'deletes /**/.git, which holds'],
+    [`rm -rf ${repo}/*`, `deletes ${repo}/*, which holds`], ['rm -rf "$HOME"', `deletes ${home}, which holds`],
+    ['rm -rf "$HOME"/*', `deletes ${home}/*, which holds`], ['rm -rf ~/*/*', `deletes ${home}/*/*, which holds`],
+    ['d=$(mktemp -d); rm -rf "$d"/*', 'deletes /*, which holds'], ['d=$(mktemp -d); rm -rf "$d/../x"', 'cannot resolve'],
+    ['rm -rf "$TMPDIR/x"', 'cannot resolve'], ['rm -rf ${HOME/zzz/y}', 'cannot resolve'], ['rm -rf "${HOME/zzz/y}"/*', 'cannot resolve'],
+    ['rm -rf ${HOME:-/x}', `deletes ${home}, which holds`], ['rm -rf "${PWD:-.}"', 'deletes the whole working directory'],
+    ['rm -rf ~+', 'deletes the whole working directory'], ['rm -rf ~-/x', 'cannot resolve'], ['rm -rf "${X:-$(pwd)}"', 'cannot resolve'],
+  ];
+  assert.deepEqual(block.map(([c, w]) => [c, wt(c).includes(w) ? w : wt(c)]), block.map(([c, w]) => [c, w]));
+  // A child shell or `unset` can clear HOME, PWD or OLDPWD, so a default is judged as well as the variable's value.
+  for (const c of ["env -i sh -c 'cat ${HOME:-/etc}/shadow'", 'unset HOME; cat ${HOME:-/etc}/shadow', 'cat ${OLDPWD:-/etc}/shadow']) {
+    assert.match(verdictOf(c)?.what ?? 'pass', /reads \/etc\/shadow/, c);
   }
 });
