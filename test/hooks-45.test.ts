@@ -271,7 +271,9 @@ describe('worktree-guard: git add -A in a linked worktree and in the shared chec
   };
 
   test('git add -A, ., --all, -u and git commit -a block in a linked worktree as in the primary checkout', () => {
-    for (const c of ['git add -A', 'git add .', 'git add --all', 'git add -u', 'git commit -a -m x', 'git commit --all -m x', 'git commit -am wip', 'cd . && git add -A']) {
+    const all = ['git add -A', 'git add .', 'git add --all', 'git add -u', 'git commit -a -m x', 'git commit --all -m x',
+      'git commit -am wip', 'cd . && git add -A'];
+    for (const c of all) {
       assert.equal(wt(c, lane)?.guard, 'worktree-guard', `${c} in the lane`);
       assert.equal(wt(c, shared)?.guard, 'worktree-guard', `${c} in the shared checkout`);
     }

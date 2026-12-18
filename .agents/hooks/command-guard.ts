@@ -1041,7 +1041,10 @@ const MKTEMP = /\$\(mktemp(?:[ \t][^()\x60;|&<>\n]*)?\)/g;
 
 /** What lets a command make `$(mktemp ...)` print something other than a fresh name: a function, alias, hash entry or
  *  loaded builtin named mktemp, an exported bash function, or any touch of PATH, BASH_ENV or ENV (the lookup itself). */
-const MKTEMP_SHADOW = /(?:^|[\s;&|(){}])mktemp\s*\(\s*\)|\bfunction\s+mktemp\b|\b(?:alias|hash|enable)\b[^;&|\n]*\bmktemp\b|BASH_FUNC_|(?<!\w)(?:PATH|BASH_ENV|ENV)(?!\w)/;
+const MKTEMP_SHADOW = new RegExp([
+  String.raw`(?:^|[\s;&|(){}])mktemp\s*\(\s*\)`, String.raw`\bfunction\s+mktemp\b`, String.raw`\b(?:alias|hash|enable)\b[^;&|\n]*\bmktemp\b`,
+  'BASH_FUNC_', String.raw`(?<!\w)(?:PATH|BASH_ENV|ENV)(?!\w)`,
+].join('|'));
 
 /** Whether the command, or a file it sources or a string it evals (either can hold anything), can swap mktemp. */
 function mktempShadowed(n: Normalized): boolean {
@@ -1079,7 +1082,10 @@ function rmDamage(c: Cmd, ctx: Context, shadowed: boolean): string | null {
     // when mktemp fails and prints nothing ("$d/x" is /x, "$d"/* is /*), unless it climbs back out with `..`. A mktemp the
     // same command can replace (`mktemp(){ echo "$HOME"; }`, `PATH=/x:$PATH`) prints any path, so it is no fresh name.
     const t1 = expandHome(t, ctx.home).replace(/^~\+(?=\/|$)/, '.');
-    if (shadowed && t1.search(MKTEMP) !== -1) return `\`${show(c)}\` deletes ${t}, but the same command can swap mktemp for another program (a function, alias, PATH, sourced file or eval), so the name may not be fresh`;
+    if (shadowed && t1.search(MKTEMP) !== -1) {
+      return `\`${show(c)}\` deletes ${t}, but the same command can swap mktemp for another program (a function, alias, PATH, sourced file or eval), `
+        + 'so the name may not be fresh';
+    }
     const left = t1.replace(MKTEMP, '');
     if (/\$[A-Za-z_{(]|^~-(\/|$)/.test(left) || (left !== t1 && /(^|\/)\.\.(\/|$)/.test(left))) return `\`${show(c)}\` deletes ${t}, a path the guard cannot resolve (an empty variable makes it /)`;
     if (left === '') continue;

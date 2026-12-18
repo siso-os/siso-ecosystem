@@ -706,6 +706,7 @@ test('rm -rf "$(mktemp ...)" blocks when the same command can swap mktemp; a pla
     'read -r PATH <<< /tmp/fake; rm -rf "$(mktemp -d)"', 'mktemp() { echo ~; }; d=$(mktemp -d); rm -rf "$d"',
     'source ./env.sh; rm -rf "$(mktemp -d)"', '. ./env.sh && d=$(mktemp -d) && rm -rf "$d"', 'eval "$SETUP"; rm -rf "$(mktemp -d)"',
     `BASH_ENV=./x.sh bash -c 'rm -rf "$(mktemp -d)"'`, `env 'BASH_FUNC_mktemp%%=() { echo ~; }' bash -c 'rm -rf "$(mktemp -d)"'`,
+    'enable -f ./mk.so mktemp; rm -rf "$(mktemp -d)"', `ENV=./x.sh sh -c 'rm -rf "$(mktemp -d)"'`,
   ];
   assert.deepEqual(swapped.map((c) => `${c} -> ${wt(c)}`).filter((x) => x.endsWith('-> pass')), []);
   assert.match(wt(swapped[0] ?? ''), /the same command can swap mktemp for another program/);
@@ -725,7 +726,9 @@ test('each hook skip, rm --no-preserve-root, a bare rm * and an unreadable gates
   ];
   assert.deepEqual(skips.map(([c]) => [c, guard('tamper-guard', c)]), skips.map(([c, w]) => [c, w]));
   for (const c of ['LEFTHOOK=1 git commit -m x', 'SKIP= git commit -m x', 'git config core.editor vim']) assert.equal(guard('tamper-guard', c), 'pass', c);
-  for (const c of ['rm --no-preserve-root -rf scratch/x', 'rm --no-preserve-root build.log']) assert.match(guard('worktree-guard', c), /disables rm's root protection/, c);
+  for (const c of ['rm --no-preserve-root -rf scratch/x', 'rm --no-preserve-root build.log']) {
+    assert.match(guard('worktree-guard', c), /disables rm's root protection/, c);
+  }
   for (const c of ['rm *', 'rm -f .*', 'rm /*']) assert.match(guard('worktree-guard', c), /deletes everything under/, c);
   assert.equal(guard('worktree-guard', 'rm -f build.log'), 'pass');
   const broken = mkdtempSync(join(tmpdir(), 'bedrock-broken-config-'));
