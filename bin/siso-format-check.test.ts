@@ -38,6 +38,10 @@ test('P16: adding 100 source lines without lowering anything is red; --write ref
   put(repo, { 'src/a.ts': lines(4, 'a') });
   assert.equal(run(repo, '--write'), 0);
   assert.equal(readBudget(repo).sourceLines, 4, 'cutting code lowers the budget');
+  writeFileSync(join(repo, BUDGET_FILE), renderBudget({ ...readBudget(repo), sourceLines: 400 }));
+  assert.equal(run(repo), 1, 'an allowance far above the tree is slack');
+  assert.equal(run(repo, '--write'), 0, 'slack alone never refuses the --write that cures it');
+  assert.equal(readBudget(repo).sourceLines, 4, 'the cure lowered the slack allowance');
   const b = { lineLength: 160, sourceLines: 50, overLong: { 'x.ts': 3, 'y.ts': 1 } };
   const measured = { sourceLines: 80, overLong: { 'x.ts': [1, 2, 3, 4, 5], 'z.ts': [9] } };
   assert.deepEqual(shrink(b, measured), { lineLength: 160, sourceLines: 50, overLong: { 'x.ts': 3 } },

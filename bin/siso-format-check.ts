@@ -184,8 +184,10 @@ export function main(argv: readonly string[]): number {
     version = typeof pkg === 'object' && pkg !== null && 'version' in pkg && typeof pkg.version === 'string' ? pkg.version : '';
   } catch (e) { process.stderr.write(`siso-format-check: ${e instanceof Error ? e.message : String(e)}\n`); return 2; }
   const findings = [...checkShape(m, budget), ...checkBudget(m, budget, version, base)];
-  for (const f of findings) process.stdout.write(`${f.file}:${f.line}: ${f.rule}: ${f.message}\n`);
-  if (findings.length > 0) {
+  // --write is the cure for shape/budget-slack, so slack alone never refuses it (it only ever lowers the baseline).
+  const open = write ? findings.filter((f) => f.rule !== 'shape/budget-slack') : findings;
+  for (const f of open) process.stdout.write(`${f.file}:${f.line}: ${f.rule}: ${f.message}\n`);
+  if (open.length > 0) {
     if (write) process.stdout.write('siso-format-check: --write refused: the baseline only shrinks; fix the findings first\n');
     return 1;
   }
