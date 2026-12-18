@@ -180,14 +180,16 @@ export interface EntryHints { readonly visible?: readonly string[]; readonly dec
 const WRANGLER = /(^|\/)wrangler(\.[\w-]+)?\.(toml|json|jsonc)$/, WRANGLER_MAIN = /^\s*main\s*=\s*["']([^"'\n]+)["']|"main"\s*:\s*"([^"\n]+)"/gm;
 function entryTest(repo: string, hints: EntryHints): (f: string) => boolean {
   const declared = (hints.declared ?? []).map((d) => posix.normalize(d));
-  const globs = ['**/index.ts', '**/index.tsx', '**/index.js', 'bin/**', '**/bin/**', '**/*.config.ts', '**/*.config.js', ...declared].map(globTest);
+  const globs = [
+    '**/index.ts', '**/index.tsx', '**/index.js', 'bin/**', '**/bin/**', '**/*.config.ts', '**/*.config.js', '**/*.tla.ts', ...declared,
+  ].map(globTest);
   const named = new Set<string>(), pkg = existsSync(join(repo, 'package.json')) ? parseJson(readFileSync(join(repo, 'package.json'), 'utf8')) : null;
   const collect = (v: unknown): void => {
     if (typeof v === 'string') for (const m of v.matchAll(/[\w./-]+\.(?:ts|tsx|js|mjs|cjs)\b/g)) named.add(posix.normalize(m[0]));
     else if (Array.isArray(v)) for (const x of v) collect(x); else if (isRecord(v)) for (const x of Object.values(v)) collect(x);
   };
   if (isRecord(pkg)) for (const k of ['main', 'module', 'bin', 'exports', 'scripts']) collect(pkg[k]);
-  for (const f of (hints.visible ?? []).filter((x) => WRANGLER.test(x))) // a Worker's main: wrangler starts it, relative to its config
+  for (const f of (hints.visible ?? []).filter((x) => WRANGLER.test(x))) // Worker main from wrangler config
     for (const m of readFileSync(join(repo, f), 'utf8').matchAll(WRANGLER_MAIN)) named.add(posix.join(posix.dirname(f), m[1] ?? m[2] ?? ''));
   return (f) => isTestFile(f) || named.has(f) || globs.some((t) => t(f)) || dirname(f) === '.';
 }

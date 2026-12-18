@@ -56,6 +56,7 @@ For each audit finding write one row: finding, layer, artifact, check that prove
   the fix, green with it. A test that passes on the buggy code proves nothing.
 - **Scar**: an entry in `$FLEET/SCARS.json` with the pattern, the incident and its `safeToDeleteWhen` condition.
 - **Boundary proof**: a gate or test that runs the real binary or contract and checks the output.
+- **Formal model** (`.tla.ts` or `.qnt`): for pure state machines, leases, locks or retry protocols, hand off to `skills/siso-formal-audit/SKILL.md` (`siso-formal`).
 - **Lint rule**: only after section 2.
 
 A finding with no row is not done. "Consider", "should", "be careful to" with no artifact is rejected at review.
