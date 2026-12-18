@@ -628,7 +628,7 @@ test('git grep over a data glob reads what git lists for it, in the working tree
       "git grep --reg=token HEAD -- '*.json'", "git grep -Ocat token -- '*.json'", "git grep --textconv token -- '*.json'",
       "git -C sub/.. grep token -- '*.json'", "cd -P sub && git grep token -- '*.json'", "set -P; git grep token -- '*.json'",
       "rg --pre ./x.sh token . ; git grep token -- '*.json'", "git show --output=x.json HEAD; git grep token -- '*.json'",
-      "git grep token -- '*.json' | sort --comp=gzip", "git grep token -- '*.json' | less"];
+      "git grep token -- '*.json' | sort --comp=gzip", "git grep token -- '*.json' | less", "git grep token -- \"${HOME:-.}/*.json\""];
     assert.deepEqual(asWritten.filter((c) => !why(c).includes('files like')), [],
       'no revision, a pathspec out of the cwd, another repository, an unusable cwd, a remote, another tool or a secret family: judged as written');
     assert.notEqual(why("git() { command git -C /x \"$@\"; }; git grep token -- '*.json'"), 'pass', 'a git function may run anything');
@@ -644,12 +644,13 @@ test('git grep over a data glob reads what git lists for it, in the working tree
     // A names-only search prints no content. A short cluster's letters end at one that takes a value; git grep's options end at its pattern.
     const names = ["git grep -l token -- '*.json'", "git grep -n -l token -- '*.json'", "git grep -lA3 token -- '*.json'",
       "git grep --cached -l token -- '*.json'", "git grep --max-count 1 -l token -- '*.json'", "git grep --count token -- '*.json'",
-      "rg token -l -g '*.json'"];
+      "rg token -l -g '*.json'", "git grep --name-only token -- '*.json'", "git grep -l --no-color token -- '*.json'"];
     assert.deepEqual(names.filter((c) => why(c) !== 'pass'), [], 'only names, counts or an exit status');
     const content = ["git grep -ec -- '*.json'", "git grep -e -lq -- '*.json'", "git grep token -l -- '*.json'",
       "git grep token -- -l '*.json'", "git grep -l -O token -- '*.json'", "git grep -l --op=cat token -- '*.json'",
       "rg -tc token -g '*.json'", "rg clue -g '*.json'", "rg -g '*.json' token -- -l", "grep -ec -r . --include '*.json'",
-      "grep --regexp -lq -r . --include '*.json'"];
+      "grep --regexp -lq -r . --include '*.json'", "git grep -l --no-files-with-matches x -- '*.json'", "git grep -c --no-cou x -- '*.json'",
+      "git grep -l --no-name-only x -- '*.json'"];
     assert.deepEqual(content.filter((c) => why(c) === 'pass'), [], 'a value, an operand or a pager is no names-only option');
     assert.equal(why("git grep x HEAD -- '*.json'"), 'pass', 'the index holds it, HEAD does not');
     git('commit', '-qm', 'secret');
@@ -669,7 +670,7 @@ test('a recursive rm resolves $HOME and a fresh mktemp name, and blocks a glob t
   };
   const pass = ['rm -rf "$HOME/.cache/x"', 'rm -rf "${XDG_CACHE_HOME:-$HOME/.cache}/x"', 'rm -rf ~/.cache/*', 'd=$(mktemp -d); rm -rf "$d"',
     'd=$(mktemp -d -t x.XXXXXX); rm -rf "$d/out"', 'rm -rf "$(mktemp -u)"', 'rm -rf src/*', 'rm -rf .out/*/*', 'rm -rf ./build*',
-    'rm -rf ../other/build', 'rm -rf ""', 'rm -rf ~+/build'];
+    'rm -rf ../other/build', 'rm -rf ""', 'rm -rf ~+/build', 'rm -rf ${HOME:-/root}/.cache/foo'];
   assert.deepEqual(pass.map((c) => `${c} -> ${wt(c)}`).filter((x) => !x.endsWith('-> pass')), []);
   const block: ReadonlyArray<readonly [string, string]> = [
     ['rm -rf ./*', `deletes ${repo}/*, which holds`], ['rm -rf ./*/*', `deletes ${repo}/*/*, which holds`],
@@ -680,8 +681,12 @@ test('a recursive rm resolves $HOME and a fresh mktemp name, and blocks a glob t
     ['rm -rf "$HOME"/*', `deletes ${home}/*, which holds`], ['rm -rf ~/*/*', `deletes ${home}/*/*, which holds`],
     ['d=$(mktemp -d); rm -rf "$d"/*', 'deletes /*, which holds'], ['d=$(mktemp -d); rm -rf "$d/../x"', 'cannot resolve'],
     ['rm -rf "$TMPDIR/x"', 'cannot resolve'], ['rm -rf ${HOME/zzz/y}', 'cannot resolve'], ['rm -rf "${HOME/zzz/y}"/*', 'cannot resolve'],
-    ['rm -rf ${HOME:-/x}', 'cannot resolve'], ['rm -rf "${PWD:-.}"', 'cannot resolve'], ['rm -rf ~+', 'deletes the whole working directory'],
-    ['rm -rf ~-/x', 'cannot resolve'],
+    ['rm -rf ${HOME:-/x}', `deletes ${home}, which holds`], ['rm -rf "${PWD:-.}"', 'deletes the whole working directory'],
+    ['rm -rf ~+', 'deletes the whole working directory'], ['rm -rf ~-/x', 'cannot resolve'],
   ];
   assert.deepEqual(block.map(([c, w]) => [c, wt(c).includes(w) ? w : wt(c)]), block.map(([c, w]) => [c, w]));
+  // A child shell or `unset` can clear HOME, PWD or OLDPWD, so a default is judged as well as the variable's value.
+  for (const c of ["env -i sh -c 'cat ${HOME:-/etc}/shadow'", 'unset HOME; cat ${HOME:-/etc}/shadow', 'cat ${OLDPWD:-/etc}/shadow']) {
+    assert.match(verdictOf(c)?.what ?? 'pass', /reads \/etc\/shadow/, c);
+  }
 });

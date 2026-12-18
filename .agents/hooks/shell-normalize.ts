@@ -434,7 +434,7 @@ interface Env { vars: Map<string, string[]>; aliases: Map<string, string[]>; cwd
 const MAX_ALTS = 16;
 const MAX_DEPTH = 6;
 const RESERVED = new Set(['if', 'then', 'else', 'elif', 'fi', 'do', 'done', 'while', 'until', '!', '{', '}', 'time', 'esac', 'select', 'coproc']);
-/** Variables a shell always has: `${HOME:-x}` is $HOME, never its default. */
+/** Variables the agent's shell always sets: `${HOME:-x}` is $HOME there, and x in a child shell that cleared it. */
 const ALWAYS_SET = new Set(['HOME', 'PWD', 'OLDPWD']);
 /** git's global options that take the next word as their value. */
 const GIT_VALUED = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--super-prefix', '--config-env']);
@@ -497,9 +497,11 @@ class Evaluator {
       const defaulting = p.op === ':-' || p.op === '-' || p.op === ':=' || p.op === '=';
       if (known && !p.name.startsWith('#') && !p.name.startsWith('!')) {
         alts = cross(alts, p.op === ':+' || p.op === '+' ? [p.arg] : known);
-      } else if (defaulting && !ALWAYS_SET.has(p.name)) {
-        const inner = this.word(lexWord(p.arg), env, depth, refs, flags);
-        alts = cross(alts, inner.map((x) => x.join(' ')));
+      } else if (defaulting) {
+        const inner = this.word(lexWord(p.arg), env, depth, refs, flags).map((x) => x.join(' '));
+        // Both values are judged where either can expand: the default first, as a redirect or assignment takes only that.
+        if (ALWAYS_SET.has(p.name)) { refs.push(p.name); flags.dynamic = true; inner.push(`$${p.name}`); }
+        alts = cross(alts, inner);
       } else {
         refs.push(p.name.replace(/^[#!]/, ''));
         if (!/^[0-9@*#?$!-]$/.test(p.name)) flags.dynamic = true;

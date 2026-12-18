@@ -364,12 +364,14 @@ const LISTERS = new Set(['ls', 'wc', 'du', 'stat', 'file', 'tree']);
 /** Per search family: the short and long options that print only file names, counts or an exit status (never a matching line),
  *  and the short options that take a value, which is the rest of their cluster or else the next argument. */
 const NAMES_ONLY: Readonly<Record<string, { short: RegExp; long: RegExp; valued: RegExp }>> = {
-  grep: { short: /[lLcq]/, long: /^--(files-with(out)?-matches?|count|quiet|silent)$/, valued: /[efmABCdDO]/ },
+  grep: { short: /[lLcq]/, long: /^--(files-with(out)?-matches?|name-only|count|quiet|silent)$/, valued: /[efmABCdDO]/ },
   rg: { short: /[lcq]/, long: /^--(files|files-with(out)?-matches?|count|count-matches|quiet)$/, valued: /[efmABCgtTjMrEd]/ },
 };
 /** Output options that can print matching lines whatever else is asked: they cancel a names-only mode. git grep's -O and
  *  --open-files-in-pager (any `--op` prefix) open each matching file in a pager. */
 const CONTENT_OUT = /^--((json|passthr(u|ough)|vimgrep)$|op)/;
+/** Names-only long options: `--no-` and any prefix of one (git takes `--no-cou`) turns it back off. */
+const UNNAMED = ['files-with-matches', 'files-without-match', 'files', 'name-only', 'count', 'count-matches', 'quiet', 'silent'];
 const SSH_FAMILY = new Set(['ssh', 'scp', 'sftp', 'rsync', 'mosh', 'sshpass', 'autossh']);
 const SECRET_NAME = /TOKEN|SECRET|PASSW(OR)?D|(^|_)PASS(_|$)|(^|_)PAT(_|$)|API_?KEY|ACCESS_?KEY|PRIVATE_?KEY|SIGNING_?KEY|MASTER_?KEY|ENCRYPTION_?KEY|CREDENTIAL|(^|_)AUTH(_|$)|COOKIE|(^|_)DSN$|DATABASE_URL|CONN(ECTION)?_?STR|WEBHOOK|(^|_)JWT(_|$)|BEARER|_KEY$/i;
 const PRINTERS = new Set(['echo', 'printf', 'print', 'cat', 'tee', 'logger', 'wall', 'xxd', 'od', 'hexdump', 'base64', 'base32', 'basenc', 'rev', 'tr', 'sed', 'awk',
@@ -692,6 +694,7 @@ function namesMode(opts: readonly string[], family: string, git: boolean): boole
     if (a === '--' || (git && !a.startsWith('-'))) break;
     if (CONTENT_OUT.test(a)) return false;
     if (a.startsWith('--')) {
+      if (a.startsWith('--no-') && UNNAMED.some((u) => u.startsWith(a.slice(5).replace(/=.*/s, '')))) return false;
       names ||= modes.long.test(a);
       if (valued.has(a)) k++;
     } else if (/^-[a-zA-Z]/.test(a)) {
