@@ -464,11 +464,11 @@ function expandGlob(abs: string): string[] | null {
 /** The secret a command argument reaches. A top-level unquoted glob that matches is judged by the paths it matches;
  *  with no match, or when it cannot be expanded, the shell passes the pattern on as written, so the pattern is judged.
  *  `bulkOk`: the command only lists or counts, so a generic data glob (`*.json`) prints no file's content. */
-function secretArg(t: string, c: Cmd, ctx: Context, bulkOk: boolean): string | null {
+function secretArg(t: string, c: Cmd, ctx: Context, bulkOk: boolean, n: Normalized): string | null {
   const hits = c.depth === 0 && c.globs.includes(t) ? expandGlob(absPath(t, c.cwd, ctx)) : null;
   if (hits?.length) return hits.map((h) => secretPath(h)).find((why) => why !== null) ?? null;
   const why = secretPath(t, bulkOk);
-  const listed = why !== null && dataGlob(t) ? gitGrepReach(c, t, ctx) : undefined;
+  const listed = why !== null && dataGlob(t) ? gitGrepReach(c, t, ctx, n) : undefined;
   return listed === undefined ? why : listed;
 }
 
@@ -486,23 +486,41 @@ const GIT_GREP_VALUED = new Set(['-A', '-B', '-C', '-m', '-e', '-f', '--max-coun
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 /** Bytes of file names a git listing may print (256 MiB) before it counts as failed. */
 const LIST_MAX = 268_435_456;
+/** git's global options that move neither the repository nor how a pathspec matches. */
+const PLAIN_GIT_GLOBALS = new Set(['-C', '--no-pager', '-P', '--paginate', '--no-optional-locks']);
+/** Commands that write no file, index or ref (without a redirect): beside them, git's listing at hook time still holds. */
+const NO_WRITE = new Set(['cd', 'pushd', 'popd', 'echo', 'printf', 'true', 'pwd', 'ls', 'test', '[', 'wc', 'head', 'tail', 'grep', 'rg', 'sort',
+  'uniq', 'cut', 'tr', 'jq', 'cat', 'less', 'nl', 'column']);
+const NO_WRITE_GIT = new Set(['grep', 'log', 'show', 'diff', 'status', 'rev-parse', 'ls-files', 'ls-tree', 'cat-file', 'merge-base', 'rev-list', 'blame']);
+/** Whether `b`, run beside a git grep, leaves what git lists as it was: a command that writes nothing (`sort -o` and a second
+ *  `uniq` operand write a file), and no write redirect. */
+function writesNothing(b: Cmd): boolean {
+  const named = NO_WRITE.has(b.name) || (b.name === 'git' && NO_WRITE_GIT.has(gitArgs(b).sub));
+  const outFile = b.name === 'sort' ? b.cmd.some((x) => /^(-[a-zA-Z]*o|--output)/.test(x)) : b.name === 'uniq' && positional(b.cmd.slice(1), UNIQ_VALUED).length > 1;
+  return named && !outFile && !b.redirs.some((r) => r.op.includes('>') && !/^(\/dev\/null|\d+|-)$/.test(r.target));
+}
+const UNIQ_VALUED = new Set(['-f', '-s', '-w', '--skip-fields', '--skip-chars', '--check-chars']);
 /** For a pathspec glob given to `git grep`, the secret among the files git itself lists for it here, or null when none is:
  *  the files a glob reaches decide, not the names it could match (`git grep x -- '*.json'` reads no credentials.json git
  *  does not list). Over the working tree git lists tracked files, plus untracked with --untracked, plus ignored with
  *  --no-exclude-standard. For each revision to search (a word before `--`, past the pattern, that is no glob) it lists the
- *  files of that revision's tree. Undefined when git cannot say: another command, --no-index, another repository, a word
- *  that names no revision, or a git error. */
-function gitGrepReach(c: Cmd, spec: string, ctx: Context): string | null | undefined {
-  if (c.name !== 'git' || c.remote || c.cwd.startsWith('?')) return undefined;
+ *  files of that revision's tree. git grep follows no symlink, so a name it lists is the file it reads.
+ *  Undefined, so the glob is judged as written, wherever git's view at hook time may not be the command's: a wrapper
+ *  (`env -C`, `sudo -D`) or a variable set for it, a nested or dynamic command, a global option, a GIT_*, HOME or
+ *  XDG_CONFIG_HOME variable or a git function anywhere in the command, another command in it that may write a file, the index or a ref, --no-index, a `rev:path` tree, a pathspec
+ *  that leaves the cwd, a word that names no revision, or a git error. */
+function gitGrepReach(c: Cmd, spec: string, ctx: Context, n: Normalized): string | null | undefined {
+  if (c.name !== 'git' || c.remote || c.depth > 0 || c.dynamicArgs || c.wrappers.length + c.assigns.size > 0 || c.cwd.startsWith('?')) return undefined;
   const g = gitArgs(c);
   const a = g.args;
   if (g.sub !== 'grep' || a.some((x) => x === '--no-index' || x.startsWith('--recurse-submodules'))) return undefined;
-  if (c.cmd.some((x) => /^--(git-dir|work-tree)(=|$)/.test(x)) || c.assigns.has('GIT_DIR') || c.assigns.has('GIT_WORK_TREE')) return undefined;
+  if (c.cmd.slice(1, c.cmd.length - a.length - 1).some((x, k, all) => all[k - 1] !== '-C' && !PLAIN_GIT_GLOBALS.has(x))) return undefined;
+  if (n.texts.some((t) => /\bGIT_[A-Z]|\b(HOME|XDG_CONFIG_HOME)=|\bgit\s*\(\s*\)|\bfunction\s+git\b/.test(t)) || !n.cmds.every((b) => b === c || writesNothing(b))) return undefined;
   const dash = a.indexOf('--');
   const given = a.some((x) => (/^-[a-zA-Z]*[ef]/.test(x) && !x.startsWith('--')) || /^--(regexp|file)(=|$)/.test(x));
   const revs = positional(dash === -1 ? a : a.slice(0, dash), GIT_GREP_VALUED).slice(given ? 0 : 1).filter((x) => !globChar.test(x));
-  // `git diff --relative` lists a revision's files under the cwd only: a pathspec that leaves it is judged as written.
-  if (revs.length > 0 && /^[:/]|(^|\/)\.\.(\/|$)/.test(spec)) return undefined;
+  // `git diff --relative` lists a revision's files under the cwd only, and a `rev:path` tree drops the path from each name.
+  if (revs.some((r) => r.includes(':')) || (revs.length > 0 && /^[:/]|(^|\/)\.\.(\/|$)/.test(spec))) return undefined;
   const dir = absPath('.', c.cwd, ctx);
   const others = a.includes('--untracked') ? ['--others', ...(a.includes('--no-exclude-standard') ? [] : ['--exclude-standard'])] : [];
   const lists = revs.length === 0 ? [['ls-files', '-z', '--cached', ...others, '--', spec]]
@@ -798,7 +816,7 @@ function liveAndSecret(p: Payload, n: Normalized | null, ctx: Context): Verdict 
     const tokens = [...operands, ...sedWords, ...c.redirs.filter((r) => r.op === '<' || r.op === '<>').map((r) => r.target)];
     const bulk = listOnly(c, n.cmds);
     for (const t of [...tokens, ...c.redirs.map((r) => r.target)]) {
-      const why = secretArg(t, c, ctx, bulk);
+      const why = secretArg(t, c, ctx, bulk, n);
       if (!why) continue;
       if (why === 'a .credentials store' || (reads && tokens.includes(t))) return verdict(G, `\`${show(c)}\` reads ${why}.`, SECRET_FIX, LIVE_SEE);
     }
