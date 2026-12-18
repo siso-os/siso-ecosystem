@@ -1,6 +1,6 @@
 ---
 name: siso-dispatch-brief
-description: Write a worker dispatch brief that cannot burn tokens silently - a return contract, a stop bound, a constraints line, no fan-out or session-reuse poison - lint it before sending, then confirm delivery by reading the target back (with the agent, stranded, or unreachable). Use before handing any task to another agent, pane or headless worker.
+description: Write a worker dispatch brief that builds and cannot burn tokens silently - a landing deliverable, an explicit model and effort, only Opus writing code, a return contract, a stop bound, a constraints line, no fan-out or session-reuse poison - lint it with brief-lint.py before sending, then confirm delivery by reading the target back (with the agent, stranded, or unreachable). Use before handing any task to another agent, pane or headless worker.
 reviewBy: "2027-03-09"
 disable-model-invocation: true
 ---
@@ -16,32 +16,32 @@ when the message is with the agent. Corpus atoms S11-K07 and S11-K08 in
 ```text
 TASK: <stable id, e.g. T-0412>
 GOAL: <one sentence: the outcome, not the steps>
+MODEL: claude-opus-5-5, effort: high
+TEAM: only Opus writes code; Haiku and Sonnet read, scout and check
 CONSTRAINTS: read-only on <paths>; write only <paths>; no new deps
+DELIVERABLE: <merged PR | deployed change | measured proof>
 RETURN: <exact output shape or result path>, first line PASS or FAIL
 STOP: after <N> turns or <M> files, or when <completion condition> holds
 VERIFY: <the command whose output proves it>
 ```
+
+A brief builds by default: the work lands as a merged PR, a deployed change or a measured proof. A read-only audit or
+research brief says so with a line `MODE: research` in place of `DELIVERABLE:`. Name the model and the effort.
 
 Only the dispatcher fans out. A worker never spawns workers. An unrelated follow-up gets a fresh worker and its
 own brief; a continuation carries `CONTINUES: <same TASK id>`.
 
 ## 2. Lint it before it costs anything
 
+`brief-lint.py` in this skill's folder is the one canonical lint (stdlib Python; rules and ids in its docstring).
+
 ```sh
-brief_lint() {   # usage: brief_lint brief.md   -> exit 64 when rejected
-  f="$1"; rc=0
-  grep -Eq '\bRETURN\b|[Rr]eturn only|\bOUTPUT\b|PASS ?\| ?FAIL' "$f" || { echo "FAIL: no return contract"; rc=64; }
-  grep -Eqi '\bSTOP\b|stop after|one[- ]shot|budget of [0-9]+|at most [0-9]+ (files|turns)' "$f" || { echo "FAIL: no stop bound"; rc=64; }
-  grep -Eqi 'fan it wide|spawn (haiku )?sub-?agents|fan out (more|further|recursively)' "$f" && { echo "FAIL: fan-out poison"; rc=64; }
-  grep -Eqi 'next task *:' "$f" && { echo "FAIL: unrelated next task, start a fresh worker"; rc=64; }
-  t=$(grep -Ec '^TASK: *[^ ]+ *$' "$f"); c=$(grep -E '^CONTINUES:' "$f" | awk '{print $2}')
-  if [ -n "$c" ] && { [ "$t" != 1 ] || ! grep -Eq "^TASK: *$c *$" "$f"; }; then echo "FAIL: CONTINUES must match the single TASK"; rc=64; fi
-  grep -Eqi 'CONSTRAINTS|read-?only|write only' "$f" || echo "WARN: no CONSTRAINTS line"
-  [ "$(wc -c <"$f")" -le 24000 ] || echo "WARN: brief over 24000 bytes"
-  return $rc
-}
-brief_lint brief.md && echo "brief-lint: OK"
+python3 -I brief-lint.py brief.md      # or: ... | python3 -I brief-lint.py -
 ```
+
+`FAIL <rule-id>` rejects with exit 64: return-contract, stop-bound, fan-out-poison, reuse-poison, continues-match.
+`WARN <rule-id>` advises with exit 0: constraints, size, no-landing, model-effort, opus-writes. Fix warnings before
+sending. `--warn-only` or `BRIEF_LINT_WARN=1` turns failures into advice; a dispatcher never uses it to send a brief.
 
 ## 3. Preflight the target
 
@@ -95,3 +95,4 @@ worker's summary, before you call the task done.
 - Put more than one task in a brief, or reuse a session for unrelated work.
 - Dispatch a brief that failed lint by switching the lint to advisory.
 - Count a dispatch as sent because the send command exited 0.
+- Hand code writing to Haiku or Sonnet, or mark a build task `MODE: research` to skip its deliverable.
