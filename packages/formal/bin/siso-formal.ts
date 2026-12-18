@@ -40,7 +40,7 @@ function parseIntFlag(flag: string, raw: string | undefined): number {
   return n;
 }
 
-function parseArgs(argv: readonly string[]): ParsedArgs | { readonly usageError: string } {
+export function parseArgs(argv: readonly string[]): ParsedArgs | { readonly usageError: string } {
   const verb = argv[0] ?? '';
   if (!['scan', 'check', 'status', 'self-test'].includes(verb)) {
     return { usageError: verb === '' || verb === '--help' || verb === '-h' ? USAGE : `unknown verb "${verb}"\n${USAGE}` };
@@ -93,7 +93,7 @@ function parseArgs(argv: readonly string[]): ParsedArgs | { readonly usageError:
   return { verb, repoDir, files, tlaPath, polarity, checkDeadlock, maxStoredValues, workers, allowModifiedLicense, json };
 }
 
-function renderCheckText(r: FormalCheckReport): string {
+export function renderCheckText(r: FormalCheckReport): string {
   const lines: string[] = [];
   if (r.error !== undefined) {
     lines.push(`UNVERIFIED (${r.exitCode}): ${r.error}`);
