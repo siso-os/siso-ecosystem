@@ -243,14 +243,13 @@ describe('hooks: wiring, neutrality, diagnostics', () => {
   });
 });
 
-// ---- bd-gate-worktree-add-all-private: git add -A passes in a linked worktree one session uses, blocks in a shared checkout ----
-describe('worktree-guard: git add -A in a worktree only one session uses', () => {
+// ---- 2.23.1 (halo-v3 #457 review, F2): git add -A blocks in a linked worktree too; native sub-agents share their parent's ----
+describe('worktree-guard: git add -A in a linked worktree and in the shared checkout', () => {
   let shared = '';
   let lane = '';
   const git = (dir: string, ...a: string[]): void => {
     spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.test', ...a], { cwd: dir, encoding: 'utf8' });
   };
-  const lane1 = 'In a linked worktree only you use,';
   before(() => {
     shared = mkdtempSync('/tmp/harden-wt-shared-');
     lane = `${shared}-lane`;
@@ -271,22 +270,23 @@ describe('worktree-guard: git add -A in a worktree only one session uses', () =>
     return evaluate('worktree-guard', p, loadContext(p, { ...env, CLAUDE_PROJECT_DIR: cwd, ...extra }));
   };
 
-  test('a linked worktree passes git add -A, ., --all and git commit -a; the primary checkout blocks them', () => {
-    for (const c of ['git add -A', 'git add .', 'git add --all', 'git add -u', 'git commit -a -m x', 'git commit --all -m x', 'cd . && git add -A']) {
-      assert.equal(wt(c, lane), null, `${c} in the lane`);
+  test('git add -A, ., --all, -u and git commit -a block in a linked worktree as in the primary checkout', () => {
+    for (const c of ['git add -A', 'git add .', 'git add --all', 'git add -u', 'git commit -a -m x', 'git commit --all -m x', 'git commit -am wip', 'cd . && git add -A']) {
+      assert.equal(wt(c, lane)?.guard, 'worktree-guard', `${c} in the lane`);
       assert.equal(wt(c, shared)?.guard, 'worktree-guard', `${c} in the shared checkout`);
     }
-    assert.equal(wt('git add a.ts', shared), null, 'adding a file by name is always fine');
+    for (const dir of [shared, lane]) assert.equal(wt('git add a.ts', dir), null, 'adding a file by name is always fine');
   });
 
-  test('the shared checkout verdict names the paths to add, never a secret file, and says where add -A passes', () => {
+  test('the verdict names the paths to add, never a secret file', () => {
     const v = wt('git add -A', shared);
     assert.equal(v?.what, "`git add -A` stages every change in the checkout, including other agents' work.");
     const named = "a.ts 'new file.ts' (the paths changed here now; keep the ones you wrote)";
-    assert.equal(v?.fix, `stage your own files by name: git add ${named}. ${lane1} git add -A passes.`);
+    assert.equal(v?.fix, `stage your own files by name: git add ${named}.`);
+    assert.equal(wt('git add -A', lane)?.fix, `stage your own files by name: git add ${named}.`, 'the lane names its own paths');
     assert.equal(v?.see, 'AGENTS.md');
-    assert.equal(wt('git commit -a -m x', shared)?.fix, `stage your own files by name, then git commit without -a. ${lane1} git commit -a passes.`);
-    assert.equal(wt('cd "$NOWHERE" && git add -A', lane)?.fix, `stage your own files by name: git add path/to/file.ts. ${lane1} git add -A passes.`);
+    assert.equal(wt('git commit -a -m x', shared)?.fix, 'stage your own files by name, then git commit without -a.');
+    assert.equal(wt('cd "$NOWHERE" && git add -A', lane)?.fix, 'stage your own files by name: git add path/to/file.ts.');
   });
 
   test('the shared checkout verdict names at most five changed paths', () => {
@@ -294,17 +294,16 @@ describe('worktree-guard: git add -A in a worktree only one session uses', () =>
     for (const f of more) writeFileSync(join(shared, f), 'b\n');
     try {
       const named = 'a.ts b1.ts b2.ts b3.ts b4.ts (the paths changed here now; keep the ones you wrote)';
-      assert.equal(wt('git add -A', shared)?.fix, `stage your own files by name: git add ${named}. ${lane1} git add -A passes.`);
+      assert.equal(wt('git add -A', shared)?.fix, `stage your own files by name: git add ${named}.`);
     } finally {
       for (const f of more) rmSync(join(shared, f), { force: true });
     }
   });
 
-  test('a lane that others share, an unknown directory and every other shared-checkout damage still block', () => {
-    assert.equal(wt('git add -A', lane, { SISO_SHARED_CHECKOUT: '1' })?.guard, 'worktree-guard');
-    assert.equal(wt('git add -A', lane, { SISO_SHARED_CHECKOUT: '0' }), null);
+  test('no setting or directory unlocks stage-all, and every other shared-checkout damage still blocks in the lane', () => {
+    for (const v of ['1', '0']) assert.equal(wt('git add -A', lane, { SISO_SHARED_CHECKOUT: v })?.guard, 'worktree-guard', `SISO_SHARED_CHECKOUT=${v}`);
     assert.equal(wt('cd "$NOWHERE" && git add -A', lane)?.guard, 'worktree-guard');
-    assert.equal(wt(`git -C ${lane} add -A`, shared), null, '-C into the lane');
+    assert.equal(wt(`git -C ${lane} add -A`, shared)?.guard, 'worktree-guard', '-C into the lane');
     assert.equal(wt(`git -C ${shared} add -A`, lane)?.guard, 'worktree-guard', '-C into the shared checkout');
     assert.equal(wt('git -C "$X" add -A', lane)?.guard, 'worktree-guard');
     assert.equal(wt('git -C "$HOME" add -A', lane, { HOME: lane })?.guard, 'worktree-guard', 'a variable directory is unknown, even one that names the lane');

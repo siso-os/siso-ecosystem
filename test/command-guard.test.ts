@@ -693,6 +693,52 @@ test('a recursive rm resolves $HOME and a fresh mktemp name, and blocks a glob t
   }
 });
 
+// ---- 2.23.1 (halo-v3 #457 review, F1): a mktemp the same command can replace prints any path, so its name is not fresh ----
+test('rm -rf "$(mktemp ...)" blocks when the same command can swap mktemp; a plain or assigned mktemp still passes', () => {
+  const wt = (command: string): string => {
+    const p = parsePayload(JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd: repo }));
+    return evaluate('worktree-guard', p, loadContext(p, { ...PATH_ONLY, HOME: join(repo, '.home'), CLAUDE_PROJECT_DIR: repo }))?.what ?? 'pass';
+  };
+  const swapped = [
+    'mktemp(){ echo "$HOME"; }; rm -rf "$(mktemp -d)"', `function mktemp { echo ${repo}; }; rm -rf "$(mktemp -d)"`,
+    'PATH=/tmp/fake:$PATH; rm -rf "$(mktemp -d)"', 'export PATH=/tmp/fake:$PATH && rm -rf "$(mktemp)"',
+    'alias mktemp="echo $HOME"; rm -rf "$(mktemp -d)"', 'hash -p /tmp/fake/mktemp mktemp; rm -rf "$(mktemp -d)"',
+    'read -r PATH <<< /tmp/fake; rm -rf "$(mktemp -d)"', 'mktemp() { echo ~; }; d=$(mktemp -d); rm -rf "$d"',
+    'source ./env.sh; rm -rf "$(mktemp -d)"', '. ./env.sh && d=$(mktemp -d) && rm -rf "$d"', 'eval "$SETUP"; rm -rf "$(mktemp -d)"',
+    `BASH_ENV=./x.sh bash -c 'rm -rf "$(mktemp -d)"'`, `env 'BASH_FUNC_mktemp%%=() { echo ~; }' bash -c 'rm -rf "$(mktemp -d)"'`,
+  ];
+  assert.deepEqual(swapped.map((c) => `${c} -> ${wt(c)}`).filter((x) => x.endsWith('-> pass')), []);
+  assert.match(wt(swapped[0] ?? ''), /the same command can swap mktemp for another program/);
+  for (const c of ['rm -rf "$(mktemp -d)"', 'd=$(mktemp -d); rm -rf "$d"', 'd="$(mktemp -d -t x.XXXXXX)"; rm -rf "$d/out"']) assert.equal(wt(c), 'pass', c);
+});
+
+// ---- 2.23.1 (halo-v3 #457 review, mutation survivors): each rule the guard still holds has a probe of its own ----
+test('each hook skip, rm --no-preserve-root, a bare rm * and an unreadable gates.config.json block (a parser crash is pinned above)', () => {
+  const guard = (g: Verdict['guard'], command: string, cwd = repo, extra: Record<string, string> = {}): string => {
+    const p = parsePayload(JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd }));
+    return evaluate(g, p, loadContext(p, { ...PATH_ONLY, HOME: join(cwd, '.home'), CLAUDE_PROJECT_DIR: cwd, SISO_LIVE_HOSTS: '', ...extra }))?.what ?? 'pass';
+  };
+  const skips: ReadonlyArray<readonly [string, string]> = [
+    ['LEFTHOOK=0 git commit -m x', '`LEFTHOOK=0` switches the commit hooks off.'], ['SKIP=lint git commit -m x', '`SKIP=lint` switches the commit hooks off.'],
+    ['PRE_COMMIT_ALLOW_NO_CONFIG=1 git commit -m x', '`PRE_COMMIT_ALLOW_NO_CONFIG=1` switches the commit hooks off.'],
+    ['git config core.hooksPath /dev/null', '`git config core.hooksPath /dev/null` points git at another hooks directory, which skips the verify hooks.'],
+  ];
+  assert.deepEqual(skips.map(([c]) => [c, guard('tamper-guard', c)]), skips.map(([c, w]) => [c, w]));
+  for (const c of ['LEFTHOOK=1 git commit -m x', 'SKIP= git commit -m x', 'git config core.editor vim']) assert.equal(guard('tamper-guard', c), 'pass', c);
+  for (const c of ['rm --no-preserve-root -rf scratch/x', 'rm --no-preserve-root build.log']) assert.match(guard('worktree-guard', c), /disables rm's root protection/, c);
+  for (const c of ['rm *', 'rm -f .*', 'rm /*']) assert.match(guard('worktree-guard', c), /deletes everything under/, c);
+  assert.equal(guard('worktree-guard', 'rm -f build.log'), 'pass');
+  const broken = mkdtempSync(join(tmpdir(), 'bedrock-broken-config-'));
+  try {
+    spawnSync('git', ['init', '-q', '-b', 'main', broken]);
+    writeFileSync(join(broken, 'gates.config.json'), '{ not json');
+    assert.match(guard('live-and-secret-guard', 'ls', broken), /^gates\.config\.json cannot be read, so the LIVE host list is unknown/);
+    assert.equal(guard('live-and-secret-guard', 'ls', broken, { SISO_LIVE_HOSTS: 'live.example.com' }), 'pass', 'hosts from the environment are known');
+  } finally {
+    rmSync(broken, { recursive: true, force: true });
+  }
+});
+
 // env -S splits one word into the command env runs, options included; a value-taking option keeps its value out of the command.
 test('a command hidden in env -S, or after an env option that takes a value, is judged like any other', () => {
   for (const c of ['env -S"cat .env"', 'env -iS"cat .env"', 'env -S"-i cat .env"', 'env --split-string="cat .env"', "env -S 'cat .env'",
