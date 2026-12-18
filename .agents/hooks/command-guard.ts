@@ -1,9 +1,9 @@
 // Each .sh entry selects its guards independently of the untrusted payload. The five Bash checks share one shell parse.
 // Exit 0 allows, exit 2 blocks with each guard's diagnostic in settings order. A parse failure or crash blocks.
 import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, statSync, realpathSync, type Dirent } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, realpathSync, type Dirent } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, isAbsolute, join, posix, relative, resolve } from 'node:path';
+import { basename, dirname, extname, isAbsolute, join, posix, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { normalize, type Cmd, type Lang, type Normalized } from './shell-normalize.ts';
 
@@ -15,7 +15,7 @@ const isGuard = (s: string): s is Guard => GUARDS.some((g) => g === s);
 type Rule = Exclude<Guard, 'bash-guard'>;
 const expand = (guard: Guard): readonly Rule[] => guard === 'bash-guard' ? BASH : [guard];
 const read = ['live-and-secret-guard'] as const;
-const write = ['generated-file-guard', 'tamper-guard'] as const;
+const write = ['generated-file-guard'] as const;
 /** Shell entries wired in .claude/settings.json, checked by locks and the hook tests. */
 export const PLANE: Readonly<Record<string, readonly Guard[]>> = {
   Bash: ['bash-guard'], Read: read, Grep: read, Glob: read, Write: write, Edit: write, MultiEdit: write, NotebookEdit: write,
@@ -317,18 +317,20 @@ function writeTargets(c: Cmd): Target[] {
 }
 
 /** git's subcommand and its arguments, past global options (-C dir, -c k=v, --git-dir=...). */
-function gitArgs(c: Cmd): { sub: string; args: string[]; config: string[] } {
+function gitArgs(c: Cmd): { sub: string; args: string[]; config: string[]; dirs: string[] } {
   const a = c.cmd.slice(1);
   const config: string[] = [];
+  const dirs: string[] = [];
   let k = 0;
   for (; k < a.length; k++) {
     const x = a[k] ?? '';
+    if (x === '-C') dirs.push(a[k + 1] ?? '');
     if (x === '-C' || x === '--git-dir' || x === '--work-tree' || x === '--namespace' || x === '--super-prefix' || x === '--config-env') { k++; continue; }
     if (x === '-c') { config.push(a[k + 1] ?? ''); k++; continue; }
     if (x.startsWith('-')) continue;
     break;
   }
-  return { sub: a[k] ?? '', args: a.slice(k + 1), config };
+  return { sub: a[k] ?? '', args: a.slice(k + 1), config, dirs };
 }
 
 // ---- string literals inside one-liners -------------------------------------------------------------------------------
@@ -366,37 +368,80 @@ const SLEEP_CODE: Readonly<Record<Lang, RegExp | null>> = {
   awk: null,
   osascript: /\bdelay\s+[\d.]/,
 };
-const SLEEP_FIX = 'start the long command with run_in_background and wait for its completion notice, or wait on the condition with the harness wait/Monitor tool; never poll with sleep.';
+const SLEEP_FIX = 'start the long command with run_in_background and wait for its completion notice, or wait on the condition: '
+  + '`timeout 300 sh -c \'until COND; do sleep 5; done\'` (an until-loop with a timeout) or the Monitor tool; a fixed sleep never passes.';
 const SLEEP_SEE = '.agents/hooks/block-sleep.sh';
 
-function sleepWhy(c: Cmd): string | null {
+/** The seconds of every literal `sleep N` in the text; a sleep of anything but a plain number is NaN (not a poll interval). */
+const sleepSeconds = (text: string): number[] => [...text.matchAll(/\b(?:\/bin\/|\/usr\/bin\/)?g?sleep\s+([^\s;&|)]+)/g)].map((m) => {
+  const v = /^(\d+(?:\.\d+)?)([smhd]?)$/.exec(m[1] ?? '');
+  return v ? Number(v[1]) * ({ s: 1, m: 60, h: 3600, d: 86400 }[v[2] || 's'] ?? 1) : Number.NaN;
+});
+const POLL_MAX_S = 60;
+const SLEEP_WORD = /\b(?:u|nano|g)?sleep\b|\bsnooze\b/;
+
+/** Whether every sleep in the source sits in a bounded wait on a condition: `until COND; do ...; done` or `while COND` with a
+ *  deadline (a `timeout N` around its script, a counter, or the Monitor tool's own timeout), or a `for` loop that
+ *  breaks out when its condition holds; each pause at most POLL_MAX_S. A sleep outside such a loop is a fixed sleep. */
+function pollsCondition(texts: readonly string[], tool: string): boolean {
+  const text = texts.join('\n');
+  const loops = [...text.matchAll(/\b(until|while|for)\b([^;\n]*);\s*do\b([\s\S]*?)\bdone\b/g)];
+  if (loops.length === 0) return false;
+  // The loop sits inside the quoted script of a `timeout N` command.
+  const timed = /\b(?:g?timeout)\s+(?:-\S+\s+)*\d+\S*\s+[^;|&\n]*?['"][^'"]*\b(until|while)\b/.test(text);
+  const bounded = tool === 'Monitor' || timed;
+  const ok = loops.every((m) => {
+    const [, kind = '', head = '', body = ''] = m;
+    if (kind === 'for') return /\b(break|exit|return)\b/.test(body);
+    const cond = head.replace(/^\s*!\s*/, '').trim();
+    const counted = /\bSECONDS\b|date \+%s|\s-(lt|le|gt|ge)\s/.test(cond) || (/\b(break|exit|return)\b/.test(body) && /\s-(lt|le|gt|ge)\s|\(\(/.test(body));
+    return cond !== '' && !/^(true|:|1|\[ *1 *\]|\[ *true *\])$/.test(cond) && (bounded || counted);
+  });
+  const outside = text.replace(/\b(until|while|for)\b([^;\n]*);\s*do\b([\s\S]*?)\bdone\b/g, ' ');
+  return ok && !SLEEP_WORD.test(outside) && sleepSeconds(text).every((x) => x <= POLL_MAX_S);
+}
+
+function sleepWhy(c: Cmd, polls: boolean): string | null {
   const inside = c.wrappers.length ? ` (inside ${c.wrappers.join(', ')})` : '';
-  if (SLEEPERS.has(c.name)) return `\`${show(c)}\` sleeps${inside}.`;
+  if (SLEEPERS.has(c.name)) return polls ? null : `\`${show(c)}\` sleeps${inside}.`;
   if (c.wrappers.includes('watch')) return `\`${show(c)}\` re-runs a command on a timer (watch).`;
   const args = c.cmd.slice(1);
   if (c.name === 'read' && args.some((a) => /^-[a-zA-Z]*t/.test(a))) return `\`${show(c)}\` waits on a read timeout.`;
   const follows = args.some((a) => a === '--follow' || a.startsWith('--follow=') || /^-[a-zA-Z0-9]*[fF]$/.test(a));
-  if (follows && (c.name === 'tail' || c.name === 'journalctl' || ((c.name === 'docker' || c.name === 'podman' || c.name === 'kubectl') && args[0] === 'logs'))) {
+  // `tail --pid=N -f` ends when the process does, and a `timeout N` around a follow bounds it: both wait on a condition.
+  const ends = c.name === 'tail' && (args.some((a) => a.startsWith('--pid=')) || c.wrappers.some((w) => w === 'timeout' || w === 'gtimeout'));
+  const logs = (c.name === 'docker' || c.name === 'podman' || c.name === 'kubectl') && args[0] === 'logs';
+  if (follows && !ends && (c.name === 'tail' || c.name === 'journalctl' || logs)) {
     return `\`${show(c)}\` follows output forever.`;
   }
   if (c.dynamicName && DURATION.test(c.cmd[1] ?? '')) return `\`${show(c)}\` runs a program named by an unresolved expansion with a duration argument, the shape of a hidden sleep.`;
   return null;
 }
 
-function blockSleep(n: Normalized): Verdict | null {
+function blockSleep(n: Normalized, tool: string): Verdict | null {
+  const polls = pollsCondition(n.texts, tool);
   for (const c of n.cmds) {
-    const why = sleepWhy(c);
+    const why = sleepWhy(c, polls);
     if (why) return verdict('block-sleep', why, SLEEP_FIX, SLEEP_SEE);
   }
   for (const i of n.inline) {
     const m = SLEEP_CODE[i.lang]?.exec(i.code);
-    if (m) return verdict('block-sleep', `a ${i.lang} one-liner waits (\`${m[0]}\`).`, SLEEP_FIX, SLEEP_SEE);
+    if (m && !polls) return verdict('block-sleep', `a ${i.lang} one-liner waits (\`${m[0]}\`).`, SLEEP_FIX, SLEEP_SEE);
   }
   return null;
 }
 
 // ---- live-and-secret-guard -------------------------------------------------------------------------------------------
 const SEARCH = new Set(['grep', 'egrep', 'fgrep', 'rg', 'ag', 'ack', 'ugrep']);
+/** Commands that only list, count or describe files: a bulk glob (`*.json`) they are given prints no file's content. */
+const LISTERS = new Set(['ls', 'wc', 'du', 'stat', 'file', 'tree']);
+/** Per search family, the options that print only file names, counts or an exit status, never a matching line. */
+const NAMES_ONLY: Readonly<Record<string, { short: RegExp; long: RegExp }>> = {
+  grep: { short: /^-[a-zA-Z]*[lLcq][a-zA-Z]*$/, long: /^--(files-with(out)?-matches?|count|quiet|silent)$/ },
+  rg: { short: /^-[a-zA-Z]*[lcq][a-zA-Z]*$/, long: /^--(files|files-with(out)?-matches?|count|count-matches|quiet)$/ },
+};
+/** Output options that can print matching lines whatever else is asked: they cancel a names-only mode. */
+const CONTENT_OUT = /^--(json|passthr(u|ough)|vimgrep)$/;
 const SSH_FAMILY = new Set(['ssh', 'scp', 'sftp', 'rsync', 'mosh', 'sshpass', 'autossh']);
 const SECRET_NAME = /TOKEN|SECRET|PASSW(OR)?D|(^|_)PASS(_|$)|(^|_)PAT(_|$)|API_?KEY|ACCESS_?KEY|PRIVATE_?KEY|SIGNING_?KEY|MASTER_?KEY|ENCRYPTION_?KEY|CREDENTIAL|(^|_)AUTH(_|$)|COOKIE|(^|_)DSN$|DATABASE_URL|CONN(ECTION)?_?STR|WEBHOOK|(^|_)JWT(_|$)|BEARER|_KEY$/i;
 const PRINTERS = new Set(['echo', 'printf', 'print', 'cat', 'tee', 'logger', 'wall', 'xxd', 'od', 'hexdump', 'base64', 'base32', 'basenc', 'rev', 'tr', 'sed', 'awk',
@@ -425,6 +470,11 @@ const ENV_DUMP_CODE: Readonly<Record<Lang, RegExp | null>> = {
   awk: /\bENVIRON\b(?!\s*\[)/,
   osascript: null,
 };
+/** The environment handed to a child as its env option (`env: {...process.env, X: 1}`, `env=os.environ.copy()`): nothing prints it. */
+const CHILD_ENV = new RegExp([
+  String.raw`\benv\s*[:=]\s*(?:\{\s*(?:\.\.\.\s*process\.env|\*\*\s*os\.environ)(?=\s*[,}])`, String.raw`process\.env(?=\s*[,})])`,
+  String.raw`os\.environ(?:\.copy\(\))?(?=\s*[,)])`, String.raw`dict\(\s*os\.environ\s*\)(?=\s*[,)]))`,
+].join('|'), 'g');
 const ENV_NAMED_CODE = /(?:process\.env|Bun\.env|os\.environ|\bENV|\bENVIRON|\$_ENV|\$_SERVER|\$ENV)\s*(?:\.\s*([A-Za-z_]\w*)|\[\s*['"]([A-Za-z_]\w*)['"]\s*\]|\{\s*['"]?([A-Za-z_]\w*)['"]?\s*\})|(?:getenv|environ\.get|Deno\.env\.get|ENV\.fetch)\s*\(\s*['"]([A-Za-z_]\w*)['"]/g;
 const LIVE_FIX = 'use DEV or a sandbox; LIVE moves only on an order through the release queue. Hosts come from gates.config.json liveHosts and $SISO_LIVE_HOSTS.';
 const SECRET_FIX = 'never read or print it; test that it is set with [ -n "$NAME" ] && echo set, reference files by path in config, or ask the user through request_secret.';
@@ -440,18 +490,24 @@ function hostIn(text: string, hosts: readonly string[]): string | null {
 /** Basenames a glob must not be able to reach: one sample of each secret family secretPath knows. */
 const SECRET_SAMPLES = ['.env', '.env.local', '.env.production', 'app.env', '.dev.vars', '.dev.vars.production', 'id_rsa', 'id_ed25519', 'server.pem', 'tls.key', 'credentials.json', 'secrets.yaml', 'client_secret.json', 'service-account.json', '.bash_history', '.zsh_history', '.netrc', '.pgpass', '.git-credentials'];
 const globChar = /[*?[{]/;
+/** A string in code that is a regex, not a path glob: it holds a group, an alternation, an escape or a leading anchor (an
+ *  extglob opener such as @( or !( stays a glob, and a brace form is always a glob). Only code strings are read this way:
+ *  a command argument is a path whatever it looks like. `[^s,()]*d` and `(a|b).*` are regexes; `.e*` and `{.env,x}` are globs. */
+const regexy = (t: string): boolean => /[()|\\]|^\^/.test(t) && !/[@!?*+]\(/.test(t) && !t.includes('{');
+/** Alternatives that only select by a generic data extension (`*.json`, `*.*`): they name no secret family, so the disk decides. */
+const bulkAlt = (alt: string): boolean => /^\*+\.(\*+|json|ya?ml|toml|txt|csv|xml|ini|conf|cfg|log)$/i.test(alt);
 /** A glob as a regex that matches at least what the shell matches: a bracket expression stands for any one character. */
 const globRe = (glob: string): RegExp => new RegExp(`^${glob.replace(/\[[!^]?\]?(?:\[:\w+:\]|\[([=.]).*?\1\]|[^\]])*\]/g, '\0')
   .replace(/[.+^$()|\\{}[\]]/g, '\\$&').replace(/\*+/g, '.*').replace(/[?\0]/g, '.')}$`, 'i');
 /** A glob (`**\/.env*`, `.e*`, `*.pem`, `{.env,x}`) that can match a secret file's name: the secret it would reach. */
-function secretGlob(pattern: string): string | null {
+function secretGlob(pattern: string, bulkOk = false): string | null {
   const base = posix.basename(pattern.replace(/\/+$/, ''));
   if (!globChar.test(base)) return null;
   const alts = /^\{([^{}]*)\}$/.exec(base)?.[1]?.split(',') ?? [base];
   for (const alt of alts) {
     // Pure directory-listing wildcards (`dir/*`, `.agents/**`, `*/proc/*`) do not name secret files;
     // secret directories (`.credentials/*`, `.ssh/*`, `/run/secrets/*`) are caught by secretPath below.
-    if (/^\*+$/.test(alt)) continue;
+    if (/^\*+$/.test(alt) || (bulkOk && bulkAlt(alt))) continue;
     const matchDot = alt.startsWith('.') || alt.startsWith('[') || alt.startsWith('{');
     const re = globRe(alt);
     const hit = SECRET_SAMPLES.find((x) => (matchDot || !x.startsWith('.')) && re.test(x));
@@ -480,27 +536,32 @@ function expandGlob(abs: string): string[] | null {
 }
 
 /** The secret a command argument reaches. A top-level unquoted glob that matches is judged by the paths it matches;
- *  with no match, or when it cannot be expanded, the shell passes the pattern on as written, so the pattern is judged. */
-function secretArg(t: string, c: Cmd, ctx: Context): string | null {
+ *  with no match, or when it cannot be expanded, the shell passes the pattern on as written, so the pattern is judged.
+ *  `bulkOk`: the command only lists or counts, so a generic data glob (`*.json`) prints no file's content. */
+function secretArg(t: string, c: Cmd, ctx: Context, bulkOk: boolean): string | null {
   const hits = c.depth === 0 && c.globs.includes(t) ? expandGlob(absPath(t, c.cwd, ctx)) : null;
-  return hits?.length ? hits.map((h) => secretPath(h)).find((why) => why !== null) ?? null : secretPath(t);
+  return hits?.length ? hits.map((h) => secretPath(h)).find((why) => why !== null) ?? null : secretPath(t, bulkOk);
 }
 
-/** Why a path names secret material, or null. Checks the token, every `a:b` half and every `k=v` value. */
-function secretPath(token: string): string | null {
-  const glob = secretGlob(token);
+/** Why a path names secret material, or null. Checks the token, every `a:b` half and every `k=v` value. A command argument
+ *  is judged with its backslashes and quotes removed (`.\env`, `{.env,a\|b}`); only a string in `code` may read as a regex. */
+function secretPath(token: string, bulkOk = false, code = false): string | null {
+  const t = code ? token : token.replace(/\\(.)/gs, '$1').replace(/['"]/g, '');
+  const glob = code && regexy(t) ? null : secretGlob(t, bulkOk);
   if (glob) return glob;
-  const cands = new Set([token, ...token.split(':').slice(1), ...token.split('=').slice(1)]);
+  const cands = new Set([t, ...t.split(':').slice(1), ...t.split('=').slice(1)]);
   for (const raw of cands) {
     const p = raw.replace(/\/+$/, '');
     if (p === '') continue;
     const base = posix.basename(p);
+    if (code && /[()|\\]/.test(base)) continue; // `process\.env` or `a|b.env` in code is a regex, not the name of a file
     if (/(^|\/)\.credentials(\/|$)/.test(p)) return 'a .credentials store';
     if ((base === '.env' || base.startsWith('.env.') || base.endsWith('.env')) && !SAFE_ENV.test(base) && base !== '.envrc.example') return `the env file ${base}`;
     if (base === 'siso-cache-key') return 'the gate-cache signing key';
     if (/^\.dev\.vars(\.[\w-]+)?$/.test(base) && !/\.(example|sample|template)$/i.test(base)) return `the Wrangler secrets file ${base}`;
     if (/^\.(?:bash|zsh|sh|ksh|fish|python|node_repl|psql|mysql|sqlite|lesshst|rediscli)_history$|^\.history$|^fish_history$/.test(base)) return `the shell history ${base}`;
-    if (/^id_(rsa|dsa|ecdsa|ed25519)(_sk)?$/.test(base) || /(^|\/)\.ssh\/(?!.*\.pub$)(?!known_hosts)(?!config$)(?!authorized_keys)[^/]+$/.test(p)) return 'an SSH private key';
+    const sshFile = /(^|\/)\.ssh\/(?!.*\.pub$)(?!known_hosts)(?!config(\.d(\/|$)|$))(?!authorized_keys)[^/]+$/;
+    if (/^id_(rsa|dsa|ecdsa|ed25519)(_sk)?$/.test(base) || sshFile.test(p)) return 'an SSH private key';
     if (/\.(pem|p12|pfx|key|keystore|jks|kdbx|ppk)$/i.test(base)) return `the key file ${base}`;
     if (SECRET_DIRS.test(p)) return `the credential file ${p}`;
     if (/^(credentials|client_secrets?[\w-]*|service[-_]?account[\w-]*|secrets?)\.(json|ya?ml|toml|env|txt)$/i.test(base)) return `the secrets file ${base}`;
@@ -509,11 +570,182 @@ function secretPath(token: string): string | null {
   return null;
 }
 
-function envDump(c: Cmd): string | null {
+/** Value-taking flags, per tool, so the first positional (the pattern or script) can be found. */
+const PATTERN_FLAGS: Readonly<Record<string, readonly string[]>> = {
+  grep: ['-A', '-B', '-C', '-m', '-d', '-D', '--max-count', '--context', '--after-context', '--before-context', '--include', '--exclude',
+    '--exclude-dir', '--color', '--colour', '--label'],
+  rg: ['-A', '-B', '-C', '-m', '-g', '-t', '-T', '-j', '-M', '-r', '-E', '--glob', '--type', '--type-not', '--max-count', '--context', '--replace',
+    '--threads', '--max-depth', '--color'],
+  awk: ['-F', '-v'], sed: ['-l'], jq: [],
+};
+/** Flags that take two values (`--rawfile NAME FILE`): the second can be a file the tool reads, and neither is the filter. */
+const PAIR_FLAGS: Readonly<Record<string, readonly string[]>> = { jq: ['--arg', '--argjson', '--slurpfile', '--rawfile', '--argfile'] };
+const FLAG_FAMILY: Readonly<Record<string, string>> = { egrep: 'grep', fgrep: 'grep', ag: 'rg', ack: 'rg', ugrep: 'grep', gawk: 'awk', gsed: 'sed', yq: 'jq' };
+/** An option whose value drops files from a search or listing: it names no file to read. */
+const EXCLUDERS = new Set(['--exclude', '--exclude-dir', '--ignore-pattern']);
+const NEGATED = /^(!|:!|:\^|:\(exclude\))/;
+/** find and fd actions that read, run or write what they match: with one, the command is no listing. */
+const FIND_ACTS = /^-(exec|execdir|ok|okdir|fprint0?|fprintf|fls)$/;
+const FD_ACTS = /^(-x|-X|--exec|--exec-batch)(=|$)/;
+
+/** A sed script of s///, y///, print, delete, branch, label, text and quit commands only: no r, R, w, W or e command and no
+ *  s///e or s///w flag, so it reads no file and runs nothing. A script this cannot parse is not pure. */
+function sedPure(s: string): boolean {
+  let i = 0;
+  const until = (d: string): boolean => { // past the next unescaped d
+    for (; i < s.length; i++) {
+      if (s[i] === '\\') i++;
+      else if (s[i] === d) { i++; return true; }
+    }
+    return false;
+  };
+  const address = (): boolean => {
+    const ch = s[i] ?? '';
+    if (ch === '/' || ch === '\\') {
+      if (ch === '\\') i++;
+      const d = s[i++] ?? '';
+      if (d === '' || d === '\n' || !until(d)) return false;
+    } else if (/[\d$+~]/.test(ch)) while (/[\d$+~]/.test(s[i] ?? '')) i++;
+    while (/[IM]/.test(s[i] ?? '')) i++;
+    return true;
+  };
+  for (let pass = 0; pass <= s.length; pass++) { // every pass consumes at least one character
+    while (/[\s;}]/.test(s[i] ?? '')) i++;
+    if (i >= s.length) return true;
+    if (s[i] === '#') { while (i < s.length && s[i] !== '\n') i++; continue; }
+    if (!address() || (s[i] === ',' && (++i, !address()))) return false;
+    while (/[\s!]/.test(s[i] ?? '')) i++;
+    const cmd = s[i++] ?? '';
+    if (cmd === '{') continue;
+    if (cmd === 's' || cmd === 'y') {
+      const d = s[i++] ?? '';
+      if (d === '' || d === '\\' || d === '\n' || !until(d) || !until(d)) return false;
+      if (cmd === 's') while (/[gpiImM\d]/.test(s[i] ?? '')) i++;
+    } else if (cmd !== '' && 'pPdDnNgGhHxzlqQ=F'.includes(cmd)) while (/\d/.test(s[i] ?? '')) i++;
+    else if (cmd !== '' && 'btT:'.includes(cmd)) while (i < s.length && !/[;\n}]/.test(s[i] ?? '')) i++;
+    else if (cmd !== '' && 'aic'.includes(cmd)) while (i < s.length && s[i] !== '\n') i += s[i] === '\\' ? 2 : 1;
+    else return false;
+  }
+  return false;
+}
+/** An awk program that opens no file and runs no command: no getline, system(), pipe, ARGV edit, @include or @load. */
+const awkPure = (s: string): boolean => !/\bgetline\b|\bsystem\s*\(|(?<!\|)\|(?!\|)|\bARGV\b|@(include|load)\b/.test(s);
+const anyScript = (): boolean => true;
+
+/** Whether every sed or awk program x runs is pure; a program read from a file (-f, @include) cannot be checked. */
+function scriptPure(x: Cmd): boolean {
+  const family = FLAG_FAMILY[x.name] ?? x.name;
+  const args = x.cmd.slice(1);
+  if (family === 'sed') {
+    if (args.some((a) => /^(-[a-zA-Z]*f|--file(=|$))/.test(a))) return false;
+    const es = args.flatMap((a, k) => /^(-[a-zA-Z]*e|--expression)$/.test(a) ? [args[k + 1] ?? ''] : a.startsWith('--expression=') ? [a.slice(13)] : []);
+    if (es.length > 0) return es.every(sedPure);
+  } else if (args.some((a) => /^(-[a-zA-Z]*[fiEel]|--(file|include|exec|source|load))/.test(a))) return false;
+  const first = firstOperand(args, new Set(PATTERN_FLAGS[family] ?? []));
+  return first >= 0 && (family === 'sed' ? sedPure : awkPure)(args[first] ?? '');
+}
+
+/** Every later stage of c's pipeline only counts, trims or filters the names it is sent (a sed or awk program that opens no
+ *  file and runs nothing), and nothing keeps the list for later: no xargs reader, no loop body, no `$(...)`, no file. */
+function namesOnly(c: Cmd, all: readonly Cmd[]): boolean {
+  if (c.depth > 0) return false; // `cat $(find ...)`, `for f in $(find ...)`: the names become another command's operands
+  const later = all.filter((x) => x.pipe === c.pipe && x.stage > c.stage);
+  const plain = new Set(['head', 'tail', 'wc', 'sort', 'uniq', 'cut', 'tr', 'nl', 'grep', 'egrep', 'fgrep', 'column', 'ls', 'stat', 'du', 'file']);
+  const kept = (x: Cmd): boolean => x.redirs.some((r) => r.op.includes('>') && !/^(\/dev\/null|&?[0-9]|-)$/.test(r.target));
+  const filters = (x: Cmd): boolean => plain.has(x.name) || (['sed', 'awk'].includes(FLAG_FAMILY[x.name] ?? x.name) && scriptPure(x));
+  // An option that reads a list or a magic file (`xargs file -f`, `wc --files0-from`) prints each line it cannot open: the content.
+  const readsList = (x: Cmd): boolean => x.cmd.slice(1).some((a) => /^--(files0?-from|magic-file|exclude-from)/.test(a)
+    || (x.name === 'file' && /^-[a-zA-Z]*[fm]$/.test(a)) || (x.name === 'du' && /^-[a-zA-Z]*X$/.test(a)));
+  return ![c, ...later].some(kept) && later.every((x) => filters(x) && !readsList(x)
+    && (x.wrappers.length === 0 || (x.wrappers.every((w) => w === 'xargs') && ['wc', 'ls', 'stat', 'du', 'file'].includes(x.name))));
+}
+
+/** Whether c prints only names, counts or sizes, so a generic data glob it is given (`*.json`) puts no file's content in
+ *  the transcript: a lister, a find or fd that only lists (namesOnly), or a search in a names-only mode (`-l`, `-c`, `--files`). */
+function listOnly(c: Cmd, all: readonly Cmd[]): boolean {
+  if (!namesOnly(c, all)) return false; // `rg --files | xargs cat`, `tree -fi | xargs cat`: the names reach a reader
+  if (LISTERS.has(c.name)) return true;
+  const args = c.cmd.slice(1);
+  if (c.name === 'find') return !args.some((a) => FIND_ACTS.test(a));
+  if (c.name === 'fd' || c.name === 'fdfind') return !args.some((a) => FD_ACTS.test(a));
+  const git = c.name === 'git' ? gitArgs(c) : null;
+  if (git ? git.sub !== 'grep' : !SEARCH.has(c.name)) return false;
+  const opts = git ? git.args : args;
+  const modes = NAMES_ONLY[git ? 'grep' : FLAG_FAMILY[c.name] ?? c.name];
+  return modes !== undefined && opts.some((a) => modes.short.test(a) || modes.long.test(a)) && !opts.some((a) => CONTENT_OUT.test(a));
+}
+
+/** Index of the first operand (past options, the values of `valued` flags and both values of `pairs` flags), or -1. */
+function firstOperand(args: readonly string[], valued: ReadonlySet<string>, pairs: ReadonlySet<string> = new Set()): number {
+  for (let k = 0; k < args.length; k++) {
+    const a = args[k] ?? '';
+    if (a === '--') return k + 1 < args.length ? k + 1 : -1;
+    if (a.startsWith('-') && a !== '-') { k += pairs.has(a) ? 2 : valued.has(a) ? 1 : 0; continue; }
+    return k;
+  }
+  return -1;
+}
+
+/** Indexes of `args` that hold no path: the pattern or script of a search tool (unless -e/-f/--regexp gives it), the values
+ *  of -e, exclusion options and negated globs, and an ssh identity file (ssh reads a key, it never prints one). */
+function nonPathArgs(c: Cmd, args: readonly string[], all: readonly Cmd[]): Set<number> {
+  const out = new Set<number>();
+  const is = (a: string | undefined, long: RegExp, short: string): boolean => a !== undefined && (long.test(a) || new RegExp(`^-[a-zA-Z]*[${short}]$`).test(a));
+  const git = c.name === 'git' ? gitArgs(c) : null;
+  const family = FLAG_FAMILY[c.name] ?? c.name;
+  const body = git ? (git.sub === 'grep' ? git.args : null) : family in PATTERN_FLAGS || SEARCH.has(c.name) ? args : null;
+  if (body) {
+    const at = args.length - body.length;
+    const valued = new Set(PATTERN_FLAGS[git ? 'grep' : family] ?? []);
+    // A sed or awk program that can read a file or run a command (`r .env`, `s/^/cat /e`, getline) is judged like a path.
+    const pure = family === 'sed' ? sedPure : family === 'awk' ? awkPure : anyScript;
+    const given = body.some((a) => is(a, /^--(regexp|expression|file|from-file)(=|$)/, 'ef') || (/^-[a-zA-Z]*[ef]./.test(a) && !a.startsWith('--')));
+    for (const [k, a] of body.entries()) {
+      if (is(a, /^--(regexp|expression)$/, 'e') && pure(body[k + 1] ?? '')) out.add(at + k + 1);
+      else if (/^--(regexp|expression)=/.test(a) && pure(a.replace(/^[^=]*=/, ''))) out.add(at + k);
+    }
+    const first = given ? -1 : firstOperand(body, valued, new Set(PAIR_FLAGS[family] ?? []));
+    if (first >= 0 && pure(body[first] ?? '')) out.add(at + first);
+  }
+  const lists = c.name === 'find' && !args.some((a) => FIND_ACTS.test(a)) && namesOnly(c, all);
+  for (const [k, a] of args.entries()) {
+    if (lists && /^-(i?name|i?path|i?wholename|i?regex)$/.test(a)) out.add(k + 1);
+    if (EXCLUDERS.has(a) || (c.name.startsWith('fd') && a === '-E') || (/^(-g|--glob)$/.test(a) && NEGATED.test(args[k + 1] ?? ''))) out.add(k + 1);
+    if (/^--(exclude|exclude-dir|ignore-pattern)=/.test(a) || NEGATED.test(a) || (SSH_FAMILY.has(c.name) && /^IdentityFile=/i.test(a))) out.add(k);
+    if (SSH_FAMILY.has(c.name) && a === '-i') out.add(k + 1);
+  }
+  return out;
+}
+
+/** ps words that are BSD option clusters (`ps eww`): not the value of -C, -p, -o, -u ... (`ps -C node`). */
+function psOperands(args: readonly string[]): string[] {
+  const out: string[] = [];
+  for (let k = 0; k < args.length; k++) {
+    const a = args[k] ?? '';
+    if (a.startsWith('-')) { if (/^-[a-zA-Z]*[CpPuUoOtgGsqNdD]$/.test(a)) k++; } else out.push(a);
+  }
+  return out;
+}
+
+/** A bare environment dump whose pipe narrows it to named non-secret variables (`env | grep '^GIT_'`) or only counts them. */
+function narrowed(c: Cmd, all: readonly Cmd[]): boolean {
+  const rest = all.filter((x) => x.pipe === c.pipe && x.stage > c.stage && x.depth === c.depth);
+  const next = rest.find((x) => x.stage === c.stage + 1);
+  if (next?.name !== 'grep' && next?.name !== 'egrep') return false;
+  const args = next.cmd.slice(1);
+  if (args.some((a) => /^-[a-zA-Z]*[cqlL]$/.test(a)) && !args.some((a) => /^-[a-zA-Z]*[ofe]/.test(a))) return true;
+  const pats = positional(args, new Set(['-e', '--regexp']));
+  const bare = rest.some((x) => (x.name === 'cut' && x.cmd.some((a) => /^-f1$|^-f 1$/.test(a)) && x.cmd.some((a) => /^-d ?=$/.test(a)))
+    || (x.name === 'sed' && x.cmd.some((a) => /^s\/=\.\*\/\/g?$/.test(a))));
+  const named = (pat: string): boolean => /^\^[A-Za-z0-9_]+=?$/.test(pat) && !SECRET_NAME.test(pat) && (bare || pat.endsWith('='));
+  return args.every((a) => !/^-[a-zA-Z]*[vf]|^--(invert|file)/.test(a)) && pats.length === 1 && (pats[0] ?? '').split(/\\\||\|/).every(named);
+}
+
+function envDump(c: Cmd, all: readonly Cmd[] = []): string | null {
   const args = c.cmd.slice(1);
   const names = args.filter((a) => !a.startsWith('-'));
   switch (c.name) {
-    case 'env': case 'genv': return names.length === 0 ? `\`${show(c)}\` prints the whole environment` : null;
+    case 'env': case 'genv': return names.length === 0 && !narrowed(c, all) ? `\`${show(c)}\` prints the whole environment` : null;
     case 'printenv': {
       if (names.length === 0) return `\`${show(c)}\` prints the whole environment`;
       const secret = names.find((n) => SECRET_NAME.test(n));
@@ -526,7 +758,10 @@ function envDump(c: Cmd): string | null {
       return secret && args.some((a) => /^-[a-zA-Z]*p/.test(a)) ? `\`${show(c)}\` prints the secret-named variable ${secret}` : null;
     }
     case 'set': return args.length === 0 ? `\`${show(c)}\` prints every variable` : null;
-    case 'ps': return args.some((a) => /^[a-zA-Z]*e[a-zA-Z]*$/.test(a)) || args.some((a) => a.includes('environ')) ? `\`${show(c)}\` prints process environments` : null;
+    case 'ps': {
+      const shows = psOperands(args).some((a) => /^[a-zA-Z]*e[a-zA-Z]*$/.test(a)) || args.some((a) => a.includes('environ'));
+      return shows ? `\`${show(c)}\` prints process environments` : null;
+    }
     case 'docker': case 'podman': case 'kubectl': case 'nerdctl':
       return (args[0] === 'exec' || args[0] === 'run') && args.some((a) => a === 'env' || a === 'printenv') ? `\`${show(c)}\` prints a container's environment` : null;
     default: return null;
@@ -556,6 +791,12 @@ function dynamicDestination(c: Cmd): string | null {
   return c.cmd.slice(1).find((a) => unresolved(a) && /[:@]/.test(a)) ?? null;
 }
 
+/** A bulk glob in code (`glob('data/*.json')`) is judged by the files it matches on disk, as an unquoted shell glob is. */
+function bulkCode(s: string, cwd: string, ctx: Context): string | null {
+  if (!globChar.test(s) || !bulkAlt(posix.basename(s))) return null;
+  return expandGlob(absPath(s, cwd, ctx))?.map((h) => secretPath(h)).find((why) => why !== null) ?? null;
+}
+
 function liveAndSecret(p: Payload, n: Normalized | null, ctx: Context): Verdict | null {
   const G: Guard = 'live-and-secret-guard';
   for (const path of p.paths) {
@@ -569,7 +810,7 @@ function liveAndSecret(p: Payload, n: Normalized | null, ctx: Context): Verdict 
     if (host) return verdict(G, `\`${show(c)}\` targets the LIVE host ${host}; LIVE is frozen.`, LIVE_FIX, LIVE_SEE);
     const dyn = dynamicDestination(c);
     if (dyn) return verdict(G, `\`${show(c)}\` sends to ${dyn}, which the guard cannot resolve, so it cannot rule out a LIVE host.`, 'write the destination literally so it can be checked against liveHosts.', LIVE_SEE);
-    const dump = envDump(c);
+    const dump = envDump(c, n.cmds);
     if (dump) return verdict(G, `${dump}; the environment holds tokens.`, 'print the one non-secret variable you need, for example echo "$HOME".', LIVE_SEE);
     const line = c.cmd.join(' ').toLowerCase();
     const printer = TOKEN_PRINTERS.find((re) => re.test(line));
@@ -581,10 +822,14 @@ function liveAndSecret(p: Payload, n: Normalized | null, ctx: Context): Verdict 
     const g = c.name === 'git' ? gitArgs(c).sub : '';
     const reads = !NO_READ.has(c.name) && !(c.name === 'git' && ['check-ignore', 'rm', 'status', 'ls-files'].includes(g));
     const args = c.cmd.slice(1);
-    const tokens = [...args.filter((_, k) => args[k - 1] !== '--env-file' && !(args[k] ?? '').startsWith('--env-file=')),
-      ...c.redirs.filter((r) => r.op === '<' || r.op === '<>').map((r) => r.target)];
+    const idle = nonPathArgs(c, args, n.cmds);
+    const operands = args.filter((_, k) => !idle.has(k) && args[k - 1] !== '--env-file' && !(args[k] ?? '').startsWith('--env-file='));
+    // Each word of a sed program that reads or runs (`r .env.local`, `e cat key.pem`) is a path that program can open.
+    const sedWords = (FLAG_FAMILY[c.name] ?? c.name) === 'sed' ? operands.filter((t) => /\s/.test(t)).flatMap((t) => t.split(/[\s;]+/)).filter(Boolean) : [];
+    const tokens = [...operands, ...sedWords, ...c.redirs.filter((r) => r.op === '<' || r.op === '<>').map((r) => r.target)];
+    const bulk = listOnly(c, n.cmds);
     for (const t of [...tokens, ...c.redirs.map((r) => r.target)]) {
-      const why = secretArg(t, c, ctx);
+      const why = secretArg(t, c, ctx, bulk);
       if (!why) continue;
       if (why === 'a .credentials store' || (reads && tokens.includes(t))) return verdict(G, `\`${show(c)}\` reads ${why}.`, SECRET_FIX, LIVE_SEE);
     }
@@ -592,14 +837,15 @@ function liveAndSecret(p: Payload, n: Normalized | null, ctx: Context): Verdict 
   for (const i of n.inline) {
     const host = hostIn(i.code, ctx.liveHosts);
     if (host) return verdict(G, `a ${i.lang} one-liner targets the LIVE host ${host}; LIVE is frozen.`, LIVE_FIX, LIVE_SEE);
-    const dump = ENV_DUMP_CODE[i.lang]?.exec(i.code);
+    const dump = ENV_DUMP_CODE[i.lang]?.exec(i.code.replace(CHILD_ENV, 'env: null'));
     if (dump) return verdict(G, `a ${i.lang} one-liner reads the whole environment (\`${dump[0]}\`), which holds tokens.`, 'read the one non-secret variable you need, for example process.env.HOME.', LIVE_SEE);
     for (const m of i.code.matchAll(ENV_NAMED_CODE)) {
       const name = m[1] ?? m[2] ?? m[3] ?? m[4] ?? '';
       if (SECRET_NAME.test(name)) return verdict(G, `a ${i.lang} one-liner reads the secret-named variable ${name}.`, SECRET_FIX, LIVE_SEE);
     }
     for (const s of codeStrings(i.code)) {
-      const why = secretPath(s);
+      if ((/^[^/]*\s[^/]*$/.test(s) || /^\/*\.\*\??$/.test(s)) && secretGlob(s) !== null) continue; // text or a regex (`.*?`), not a glob of paths
+      const why = bulkCode(s, i.cwd, ctx) ?? secretPath(s, true, true);
       if (why) return verdict(G, `a ${i.lang} one-liner reads ${why}.`, SECRET_FIX, LIVE_SEE);
     }
   }
@@ -650,10 +896,28 @@ function generated(p: Payload, n: Normalized | null, ctx: Context): Verdict | nu
 // ---- worktree-guard --------------------------------------------------------------------------------------------------
 const KILL_BY_NAME = new Set(['pkill', 'killall', 'killall5', 'skill', 'slay', 'pgrep-kill']);
 const WT_SEE = 'AGENTS.md';
+const PRIVATE_LANE = 'In a linked worktree only you use,';
 
 function currentBranch(dir: string): string | null {
   const r = spawnSync('git', ['symbolic-ref', '--short', '-q', 'HEAD'], { cwd: dir, encoding: 'utf8' });
   return r.status === 0 ? r.stdout.trim() || null : null;
+}
+
+/** Whether `dir` is a linked git worktree (its git dir sits under <common>/worktrees/): one lane, one session. The primary
+ *  checkout is shared, and so is any session that sets SISO_SHARED_CHECKOUT=1. */
+function singleSession(dir: string, ctx: Context): boolean {
+  if (ctx.env['SISO_SHARED_CHECKOUT'] === '1') return false;
+  const r = spawnSync('git', ['rev-parse', '--git-dir', '--git-common-dir'], { cwd: dir, encoding: 'utf8' });
+  const [gitDir = '', common = ''] = r.status === 0 ? r.stdout.trim().split('\n') : [];
+  return gitDir !== '' && common !== '' && resolve(dir, gitDir) !== resolve(dir, common) && /(^|\/)worktrees\/[^/]+$/.test(resolve(dir, gitDir));
+}
+
+/** Up to five changed paths of the checkout at `dir` that name no secret file, as `git add` arguments. */
+function changedPaths(dir: string): string {
+  const r = spawnSync('git', ['status', '--porcelain', '--untracked-files=normal'], { cwd: dir, encoding: 'utf8' });
+  const lines = r.status === 0 ? r.stdout.split('\n') : [];
+  const paths = lines.map((l) => l.slice(3).replace(/^"|"$/g, '').replace(/^.* -> /, '')).filter((x) => x !== '' && secretPath(x) === null);
+  return paths.slice(0, 5).map((x) => (/\s/.test(x) ? `'${x}'` : x)).join(' ');
 }
 
 function pushDamage(c: Cmd, args: readonly string[], ctx: Context): string | null {
@@ -713,8 +977,19 @@ function worktree(n: Normalized, ctx: Context): Verdict | null {
         if (why) return verdict(G, `${why}.`, 'push a feature branch (git push --force-with-lease origin <your-branch> is fine) and land it through a PR.', WT_SEE);
       }
       if (g.sub === 'stash' && !['list', 'show'].includes(pos[0] ?? 'push')) return verdict(G, `\`${show(c)}\` sweeps every agent's uncommitted changes into a stash.`, `${shared} Commit your own paths on a branch instead.`, WT_SEE);
-      if (g.sub === 'add' && (hasFlag(a, ['--all', '--update', '--no-ignore-removal'], 'Au') || everything(pos))) return verdict(G, `\`${show(c)}\` stages every change in the checkout, including other agents' work.`, 'stage your own files by name: git add path/to/file.ts.', WT_SEE);
-      if (g.sub === 'commit' && hasFlag(a, ['--all'], 'a')) return verdict(G, `\`${show(c)}\` commits every modified file, including other agents' work.`, 'stage your own files by name, then git commit without -a.', WT_SEE);
+      const unknown = c.cwd.startsWith('?') || g.dirs.some((d) => /\$|^\?/.test(d));
+      const dir = unknown ? null : g.dirs.reduce((at, d) => absPath(d, at, ctx), absPath('.', c.cwd, ctx));
+      const alone = dir !== null && singleSession(dir, ctx);
+      if (g.sub === 'add' && !alone && (hasFlag(a, ['--all', '--update', '--no-ignore-removal'], 'Au') || everything(pos))) {
+        const names = dir === null ? '' : changedPaths(dir);
+        const list = names ? `${names} (the paths changed here now; keep the ones you wrote)` : 'path/to/file.ts';
+        return verdict(G, `\`${show(c)}\` stages every change in the checkout, including other agents' work.`,
+          `stage your own files by name: git add ${list}. ${PRIVATE_LANE} git add -A passes.`, WT_SEE);
+      }
+      if (g.sub === 'commit' && !alone && hasFlag(a, ['--all'], 'a')) {
+        return verdict(G, `\`${show(c)}\` commits every modified file, including other agents' work.`,
+          `stage your own files by name, then git commit without -a. ${PRIVATE_LANE} git commit -a passes.`, WT_SEE);
+      }
       if (g.sub === 'clean' && hasFlag(a, ['--force'], 'f') && !hasFlag(a, ['--dry-run'], 'n')) return verdict(G, `\`${show(c)}\` deletes untracked files other agents may be writing.`, 'remove your own files by name; git clean -n shows what would go.', WT_SEE);
       if ((g.sub === 'checkout' || g.sub === 'restore' || g.sub === 'switch') && (everything(pos) || (g.sub !== 'restore' && hasFlag(a, ['--force', '--discard-changes'], 'f')))) {
         return verdict(G, `\`${show(c)}\` discards uncommitted changes across the whole checkout.`, `${shared} Restore the files you changed by name.`, WT_SEE);
@@ -815,6 +1090,83 @@ function stopVerify(p: Payload, ctx: Context): Verdict | null {
   return verdict('stop-verify', `the work tree has changes and \`npm run ${script}\` ${how}.`, 'fix what it reports, then finish; it runs again on the next stop.', 'bin/siso-check.ts', tail);
 }
 
+
+// ---- block ledger ----------------------------------------------------------------------------------------------------
+// Every block appends one JSON line to a local state file, so the weekly census reads it instead of session transcripts:
+// {ts, guard, rule, tool, shape, repo}. It holds no command text: `shape` keeps each program's name and its flag names and
+// replaces every argument value with <arg>, so no token, path or secret reaches the file. The file lives in the XDG state
+// directory ($SISO_GUARD_LEDGER overrides it, for tests) and never inside the repo being guarded. A write that fails is
+// dropped: the ledger can never change a verdict or crash a hook.
+const LEDGER_RULES: ReadonlyArray<readonly [RegExp, string]> = [
+  [/gates\.config\.json cannot be read/, 'live-config-unreadable'], [/targets the LIVE host/, 'live-host'],
+  [/sends to .* cannot rule out/, 'live-host-unresolved'],
+  [/prints a container|prints process environments|prints (the whole environment|every exported|every variable)/, 'env-dump'],
+  [/one-liner reads the whole environment/, 'env-dump-code'], [/secret-named variable/, 'secret-variable'], [/exists to print a credential/, 'token-printer'],
+  [/would put .* in the transcript|reads \S*environ/, 'secret-read'],
+  [/reads .*(env file|key file|credential|secrets? file|shell history|SSH private key|signing key|Wrangler|files like|\/proc|\.credentials)/, 'secret-read'],
+  [/waits on a read timeout/, 'read-timeout'], [/follows output forever/, 'follow-forever'], [/re-runs a command on a timer/, 'watch'],
+  [/hidden sleep/, 'hidden-sleep'], [/\bsleeps\b|one-liner waits/, 'sleep'],
+  [/machine-written/, 'generated-write'],
+  [/throws away uncommitted work/, 'git-reset-hard'],
+  [/sweeps every agent's/, 'git-stash'], [/stages every change/, 'git-add-all'], [/commits every modified/, 'git-commit-all'],
+  [/deletes untracked files/, 'git-clean'], [/discards uncommitted changes/, 'git-discard-all'], [/trunk branch/, 'git-trunk'],
+  [/deletes across the whole repository|deletes everything|deletes the whole working directory|which holds the repository/, 'rm-wide'],
+  [/a path the guard cannot resolve|disables rm/, 'rm-wide'],
+  [/kills processes/, 'kill-by-name'], [/switches the commit hooks off/, 'hooks-env-skip'], [/another hooks directory/, 'hooks-path'],
+  [/skips the git hooks/, 'no-verify'],
+  [/agent sandbox/, 'sandbox-unavailable'], [/pipes a decoded or downloaded script/, 'opaque-script'], [/cannot be read \(/, 'unreadable-command'],
+  [/could not be parsed/, 'unreadable-input'], [/no rule is wired/, 'unwired-guard'], [/work tree has changes/, 'stop-verify-failed'],
+];
+/** A stable, secret-free id for the rule that produced a block (the command text in backticks is dropped first). */
+export function ruleOf(v: Verdict): string {
+  const what = v.what.replace(/`[^`]*`/g, '`_`');
+  return LEDGER_RULES.find(([re]) => re.test(what))?.[1] ?? 'other';
+}
+
+const SHAPE_MAX = 400;
+/** One command as its program name and flag names only: every value, path and operand becomes <arg>. */
+function cmdShape(c: Cmd): string {
+  const prog = /^[a-z0-9][a-z0-9._+-]{0,30}$/.test(c.name) ? c.name : '<prog>';
+  const parts = c.cmd.slice(1).map((a) => {
+    if (/^--[a-zA-Z][a-zA-Z0-9-]{0,30}$/.test(a) || /^-[a-zA-Z]{1,3}$/.test(a)) return a;
+    const long = /^(--[a-zA-Z][a-zA-Z0-9-]{0,30})=/.exec(a);
+    return long ? `${long[1] ?? ''}=<arg>` : a.startsWith('-') ? '-<opt>' : '<arg>';
+  });
+  return [prog, ...parts].join(' ');
+}
+function shapeOf(p: Payload, n: Normalized | null): string {
+  if (n === null) return `<${(extname(p.paths[0] ?? '') || 'file').replace(/[^.a-zA-Z0-9]/g, '').slice(0, 12)}>`;
+  return n.cmds.slice(0, 8).map(cmdShape).join(' ; ').slice(0, SHAPE_MAX);
+}
+
+export interface LedgerRow {
+  readonly ts: string; readonly guard: string; readonly rule: string; readonly tool: string; readonly shape: string; readonly repo: string;
+}
+/** Where the ledger lives: $SISO_GUARD_LEDGER, else <XDG state dir>/siso-bedrock/guard-ledger.jsonl. */
+export function ledgerPath(env: Env, home: string): string {
+  const override = env['SISO_GUARD_LEDGER'];
+  if (override) return override;
+  return join(env['XDG_STATE_HOME'] || join(home, '.local', 'state'), 'siso-bedrock', 'guard-ledger.jsonl');
+}
+
+/** Appends the rows; false when nothing was written (no block, a path inside the repo, or a write that failed). */
+function recordBlocks(denied: readonly Verdict[], p: Payload, ctx: Context, n: Normalized | null, now: Date): boolean {
+  if (denied.length === 0) return false;
+  try {
+    const file = resolve(ledgerPath(ctx.env, ctx.home));
+    const inside = relative(ctx.root, file);
+    if (inside === '' || !(inside.startsWith('..') || isAbsolute(inside))) return false; // never inside the repo being guarded
+    const shape = shapeOf(p, n);
+    const repo = basename(ctx.root).replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 60);
+    const rows = denied.map((v): LedgerRow => ({ ts: now.toISOString(), guard: v.guard, rule: ruleOf(v), tool: p.tool.slice(0, 30), shape, repo }));
+    mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+    appendFileSync(file, rows.map((r) => `${JSON.stringify(r)}\n`).join(''), { mode: 0o600 });
+    return true;
+  } catch {
+    return false; // logging fails open: a full disk or a read-only home must not turn a verdict into a crash or hide it
+  }
+}
+
 // ---- entry -----------------------------------------------------------------------------------------------------------
 function unreadable(guard: Guard, n: Normalized): Verdict | null {
   const see = '.agents/hooks/shell-normalize.ts';
@@ -863,7 +1215,7 @@ function check(guard: Rule, p: Payload, ctx: Context, n: Normalized | null): Ver
     if (u) return u;
   }
   switch (guard) {
-    case 'block-sleep': return n ? blockSleep(n) : null;
+    case 'block-sleep': return n ? blockSleep(n, p.tool) : null;
     case 'live-and-secret-guard': return liveAndSecret(p, n, ctx);
     case 'generated-file-guard': return generated(p, n, ctx);
     case 'worktree-guard': return n ? worktree(n, ctx) : null;
@@ -882,9 +1234,12 @@ export function evaluate(guard: Guard, p: Payload, ctx: Context): Verdict | null
 
 /** All verdicts in settings order. A shell entry pins the guard list even if tool_name is missing or wrong. */
 export function plane(p: Payload, ctx: Context, entry?: Guard): Verdict[] {
+  return judge(p, ctx, entry).verdicts;
+}
+function judge(p: Payload, ctx: Context, entry?: Guard): { verdicts: Verdict[]; n: Normalized | null } {
   const guards = entry === undefined ? (PLANE[p.tool] ?? []).flatMap(expand) : expand(entry);
   const n = p.command !== null && entry !== 'stop-verify' && guards.length ? normalize(p.command, scriptReader(ctx)) : null;
-  return guards.map(g => check(g, p, ctx, n)).filter(v => v !== null);
+  return { verdicts: guards.map(g => check(g, p, ctx, n)).filter(v => v !== null), n };
 }
 
 type Output = { code: number; stderr: string; stdout?: string };
@@ -901,9 +1256,10 @@ export function runHook([name = '']: readonly string[], stdin: string, env: Env)
     return { code: 2, stderr: guards.map(g => format(verdict(g, message, fix, '.agents/hooks/command-guard.ts'))).join('') };
   }
   const ctx = loadContext(payload, env);
-  const denied = plane(payload, ctx, name);
+  const { verdicts: denied, n: parsed } = judge(payload, ctx, name);
   const route = guards.includes('tamper-guard') && !denied.some(v => v.guard === 'tamper-guard') ? agentExecRoute(payload, ctx) : null;
   if (route?.kind === 'blocked') denied.push(route.verdict);
+  recordBlocks(denied, payload, ctx, parsed, new Date());
   if (denied.length) return { code: 2, stderr: denied.map(format).join('') };
   if (route?.kind !== 'routed') return { code: 0, stderr: '' };
   const updatedInput = { command: route.command };

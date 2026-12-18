@@ -181,6 +181,7 @@ test('stamped .gitignore allowlists .siso/agent-kit-manifest.json in default mod
 test('every hook file the stamped .claude/settings.json runs is stamped too', () => {
   const stamps = kitFiles(params, 'a'.repeat(40));
   const run = [...must(stamps.find((s) => s.path === '.claude/settings.json')).body.matchAll(/\$CLAUDE_PROJECT_DIR\/([^"\\ ]+)/g)].map((m) => m[1]);
-  assert.ok(run.length >= 5, `hook files run: ${run.join(', ')}`);
+  // bash-guard, live-and-secret-guard, generated-file-guard, stop-verify: 2.20.0 unwired tamper-guard from the file tools.
+  assert.ok(run.length >= 4, `hook files run: ${run.join(', ')}`);
   assert.deepEqual(run.filter((f) => !stamps.some((s) => s.path === f)), []);
 });

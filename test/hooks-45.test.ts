@@ -7,7 +7,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
-import { GUARDS, PLANE, evaluate, loadContext, parsePayload, plane, type Context, type Guard, type Payload } from '../.agents/hooks/command-guard.ts';
+import { GUARDS, PLANE, evaluate, loadContext, parsePayload, plane, runHook, type Context, type Guard, type Payload } from '../.agents/hooks/command-guard.ts';
 import { recordScore } from '../test-support/harden.ts';
 import { isRecord, parseJson, strings } from '../packages/contract/contract.api.ts';
 import { ROOT } from '../test-support/harness.ts';
@@ -226,5 +226,163 @@ describe('hooks: wiring, neutrality, diagnostics', () => {
   test('strings in the probe corpus stay neutral (examples use .test hosts)', () => {
     const hosts = strings([...CONFIG_LIVE_HOSTS, ENV_LIVE_HOSTS]);
     for (const h of hosts) assert.match(h, /\.test$|^prod-vps$/);
+  });
+});
+
+// ---- bd-gate-block-sleep-monitor: a bounded wait on a condition passes, a fixed sleep still blocks ----
+describe('block-sleep: a bounded wait on a condition passes', () => {
+  const sleepAt = (command: string, tool = 'Bash') => {
+    const p = parsePayload(JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: tool, tool_input: { command }, cwd: repo }));
+    return evaluate('block-sleep', p, ctxOf(p));
+  };
+  test('an until or while loop on a condition with a deadline, a retry loop that breaks, and a wait on a pid pass', () => {
+    const passes: Array<[string, string]> = [
+      ['until grep -q done /tmp/x.log; do sleep 2; done', 'Monitor'],
+      ['while ! [ -f /tmp/ready ]; do sleep 5; done', 'Monitor'],
+      ["timeout 300 sh -c 'until [ -f /tmp/done ]; do sleep 5; done'", 'Bash'],
+      ["timeout 600 ssh host 'until grep -q \"^exit=\" log; do sleep 3; done; tail log'", 'Bash'],
+      ["timeout 3500 ssh host 'while kill -0 123 2>/dev/null; do /bin/sleep 20; done; tail log'", 'Bash'],
+      ['until grep -q x f || [ $SECONDS -gt 60 ]; do sleep 2; done', 'Bash'],
+      ['i=0; until [ -f ready ]; do i=$((i+1)); [ $i -ge 30 ] && break; sleep 1; done', 'Bash'],
+      ['for i in $(seq 1 20); do curl -sf http://127.0.0.1:1/h && break; sleep 2; done', 'Bash'],
+      ['for i in 1 2 3; do curl -sf http://127.0.0.1:1/h && break; python3 -c "import time; time.sleep(1)"; done', 'Bash'],
+      ['tail --pid=123 -f /dev/null', 'Bash'], ['timeout 60 tail -f run.log | grep -m1 done', 'Bash'],
+      ['until [ -f x ]; do sleep 60; done', 'Monitor'],
+    ];
+    const held = passes.filter(([c, t]) => sleepAt(c, t) !== null).map(([c]) => c);
+    assert.deepEqual(held, []);
+  });
+
+  test('a fixed sleep, an unbounded loop, a long pause, a loop with no condition and a follow with no end block', () => {
+    const blocks: Array<[string, string]> = [
+      ['sleep 5', 'Bash'], ['sleep 30', 'Monitor'], ['sleep 5; git push', 'Bash'], ['timeout 60 sleep 50', 'Bash'], ['/bin/sleep 2', 'Bash'],
+      ['until grep -q x f; do sleep 2; done', 'Bash'],
+      ['while true; do sleep 5; done', 'Monitor'], ["timeout 60 sh -c 'while true; do sleep 5; done'", 'Bash'],
+      ["timeout 60 sh -c 'until [ -f x ]; do sleep 120; done'", 'Bash'],
+      ["timeout 60 sh -c 'until [ -f x ]; do sleep 2m; done'", 'Bash'], ['until [ -f x ]; do sleep $N; done', 'Monitor'],
+      ['sleep 5; until [ -f x ]; do sleep 1; done', 'Monitor'], ['until [ -f x ]; do sleep 1; done; sleep 5', 'Monitor'],
+      ['for i in 1 2 3; do sleep 1; done', 'Bash'], ['timeout 5 curl -s x; until [ -f x ]; do sleep 2; done', 'Bash'],
+      ['tail -f run.log', 'Bash'], ['journalctl -f', 'Bash'], ['watch ls', 'Bash'], ['read -t 2 x', 'Bash'],
+      ['docker logs -f web', 'Bash'], ['podman logs -f web', 'Bash'], ['until ! true; do sleep 5; done', 'Monitor'],
+      ['until curl -sf localhost:3000; do sleep 2; [ -f stop ] && break; done', 'Bash'],
+      ['python3 -c "import time; time.sleep(5)"', 'Bash'], ['for i in 1 2 3; do curl -sf x && break; done; python3 -c "import time; time.sleep(5)"', 'Bash'],
+      ['sh wait.sh', 'Bash'], ["timeout 300 sh -c 'until [ -f x ]; do sh wait.sh; done'", 'Bash'],
+    ];
+    const open = blocks.filter(([c, t]) => sleepAt(c, t) === null).map(([c]) => c);
+    assert.deepEqual(open, []);
+  });
+
+  test('the verdict and its fix name the bounded wait', () => {
+    const v = sleepAt('sleep 30', 'Monitor');
+    assert.equal(v?.what, '`sleep 30` sleeps.');
+    assert.equal(v?.fix, 'start the long command with run_in_background and wait for its completion notice, or wait on the condition: '
+      + "`timeout 300 sh -c 'until COND; do sleep 5; done'` (an until-loop with a timeout) or the Monitor tool; a fixed sleep never passes.");
+    assert.equal(v?.see, '.agents/hooks/block-sleep.sh');
+    assert.equal(sleepAt('python3 -c "import time; time.sleep(5)"')?.what, 'a python one-liner waits (`sleep(`).');
+    assert.equal(sleepAt('tail -f run.log')?.what, '`tail -f run.log` follows output forever.');
+  });
+});
+
+// ---- bd-gate-worktree-add-all-private: git add -A passes in a linked worktree one session uses, blocks in a shared checkout ----
+describe('worktree-guard: git add -A in a worktree only one session uses', () => {
+  let shared = '';
+  let lane = '';
+  const git = (dir: string, ...a: string[]): void => {
+    spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.test', ...a], { cwd: dir, encoding: 'utf8' });
+  };
+  const lane1 = 'In a linked worktree only you use,';
+  before(() => {
+    shared = mkdtempSync('/tmp/harden-wt-shared-');
+    lane = `${shared}-lane`;
+    git(shared, 'init', '-q', '-b', 'main');
+    writeFileSync(join(shared, 'a.ts'), 'a\n');
+    git(shared, 'add', 'a.ts');
+    git(shared, 'commit', '-q', '-m', 'init');
+    git(shared, 'worktree', 'add', '-q', '-b', 'lane', lane);
+    for (const dir of [shared, lane]) {
+      writeFileSync(join(dir, 'a.ts'), 'changed\n');
+      writeFileSync(join(dir, 'new file.ts'), 'n\n');
+      writeFileSync(join(dir, '.env'), 'SECRET=1\n');
+    }
+  });
+  after(() => { rmSync(shared, { recursive: true, force: true }); rmSync(lane, { recursive: true, force: true }); });
+  const wt = (command: string, cwd: string, extra: Record<string, string> = {}) => {
+    const p = parsePayload(JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd }));
+    return evaluate('worktree-guard', p, loadContext(p, { ...env, CLAUDE_PROJECT_DIR: cwd, ...extra }));
+  };
+
+  test('a linked worktree passes git add -A, ., --all and git commit -a; the primary checkout blocks them', () => {
+    for (const c of ['git add -A', 'git add .', 'git add --all', 'git add -u', 'git commit -a -m x', 'git commit --all -m x', 'cd . && git add -A']) {
+      assert.equal(wt(c, lane), null, `${c} in the lane`);
+      assert.equal(wt(c, shared)?.guard, 'worktree-guard', `${c} in the shared checkout`);
+    }
+    assert.equal(wt('git add a.ts', shared), null, 'adding a file by name is always fine');
+  });
+
+  test('the shared checkout verdict names the paths to add, never a secret file, and says where add -A passes', () => {
+    const v = wt('git add -A', shared);
+    assert.equal(v?.what, "`git add -A` stages every change in the checkout, including other agents' work.");
+    const named = "a.ts 'new file.ts' (the paths changed here now; keep the ones you wrote)";
+    assert.equal(v?.fix, `stage your own files by name: git add ${named}. ${lane1} git add -A passes.`);
+    assert.equal(v?.see, 'AGENTS.md');
+    assert.equal(wt('git commit -a -m x', shared)?.fix, `stage your own files by name, then git commit without -a. ${lane1} git commit -a passes.`);
+    assert.equal(wt('cd "$NOWHERE" && git add -A', lane)?.fix, `stage your own files by name: git add path/to/file.ts. ${lane1} git add -A passes.`);
+  });
+
+  test('the shared checkout verdict names at most five changed paths', () => {
+    const more = ['b1.ts', 'b2.ts', 'b3.ts', 'b4.ts', 'b5.ts'];
+    for (const f of more) writeFileSync(join(shared, f), 'b\n');
+    try {
+      const named = 'a.ts b1.ts b2.ts b3.ts b4.ts (the paths changed here now; keep the ones you wrote)';
+      assert.equal(wt('git add -A', shared)?.fix, `stage your own files by name: git add ${named}. ${lane1} git add -A passes.`);
+    } finally {
+      for (const f of more) rmSync(join(shared, f), { force: true });
+    }
+  });
+
+  test('a lane that others share, an unknown directory and every other shared-checkout damage still block', () => {
+    assert.equal(wt('git add -A', lane, { SISO_SHARED_CHECKOUT: '1' })?.guard, 'worktree-guard');
+    assert.equal(wt('git add -A', lane, { SISO_SHARED_CHECKOUT: '0' }), null);
+    assert.equal(wt('cd "$NOWHERE" && git add -A', lane)?.guard, 'worktree-guard');
+    assert.equal(wt(`git -C ${lane} add -A`, shared), null, '-C into the lane');
+    assert.equal(wt(`git -C ${shared} add -A`, lane)?.guard, 'worktree-guard', '-C into the shared checkout');
+    assert.equal(wt('git -C "$X" add -A', lane)?.guard, 'worktree-guard');
+    assert.equal(wt('git -C "$HOME" add -A', lane, { HOME: lane })?.guard, 'worktree-guard', 'a variable directory is unknown, even one that names the lane');
+    assert.equal(wt('git -C /tmp/not-a-repo-at-all add -A', lane)?.guard, 'worktree-guard', 'not a repository: no proof of a private lane');
+    for (const c of ['git reset --hard', 'git stash', 'git clean -fd', 'git checkout .', 'git push --force origin main']) {
+      assert.equal(wt(c, lane)?.guard, 'worktree-guard', `${c} in the lane`);
+    }
+  });
+});
+
+// ---- bd-gate-tamper-file-tool-wiring: tamper-guard runs on Bash only ----
+describe('tamper-guard is wired for Bash only', () => {
+  test('the file tools run generated-file-guard alone, in PLANE and in settings', () => {
+    for (const tool of ['Write', 'Edit', 'MultiEdit', 'NotebookEdit']) assert.deepEqual(PLANE[tool], ['generated-file-guard'], tool);
+    assert.deepEqual(PLANE['Bash'], ['bash-guard']);
+    const settings = parseJson(readFileSync(join(ROOT, '.claude', 'settings.json'), 'utf8'));
+    assert.ok(isRecord(settings) && isRecord(settings['hooks']));
+    const pre = settings['hooks']['PreToolUse'];
+    assert.ok(Array.isArray(pre));
+    const commandsOf = (e: Record<string, unknown>): string[] => {
+      const hooks: unknown[] = Array.isArray(e['hooks']) ? e['hooks'] : [];
+      return hooks.filter(isRecord).map((h) => String(h['command']));
+    };
+    const wired = pre.filter(isRecord).map((e) => ({ matcher: String(e['matcher']), commands: commandsOf(e) }));
+    const files = wired.find((e) => e.matcher === 'Write|Edit|MultiEdit|NotebookEdit');
+    assert.deepEqual(files?.commands, ['sh "$CLAUDE_PROJECT_DIR/.agents/hooks/generated-file-guard.sh"']);
+    assert.deepEqual(wired.find((e) => e.matcher === 'Bash')?.commands, ['sh "$CLAUDE_PROJECT_DIR/.agents/hooks/bash-guard.sh"']);
+    const alone = wired.filter((e) => e.commands.some((c) => c.includes('tamper-guard')));
+    assert.equal(alone.length, 0, 'tamper-guard has no entry of its own: bash-guard.sh runs it');
+  });
+
+  test('an edit of the enforcement plane passes every guard the file tools run; a hook skip in Bash still blocks', () => {
+    const target = join(repo, '.agents', 'hooks', 'command-guard.ts');
+    const edit = parsePayload(JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Edit', tool_input: { file_path: target }, cwd: repo }));
+    assert.deepEqual(plane(edit, ctxOf(edit)), []);
+    const bash = JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'git commit --no-verify -m x' }, cwd: repo });
+    const r = runHook(['bash-guard'], bash, env);
+    assert.equal(r.code, 2);
+    assert.match(r.stderr, /^BLOCKED \(tamper-guard\): `git commit --no-verify -m x` skips the git hooks \(--no-verify\)\.\n/);
   });
 });

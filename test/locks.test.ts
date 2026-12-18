@@ -58,6 +58,8 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
     assert.notEqual(next, text, `${rel}: the attack did not apply`);
     write(dir, rel, next);
   };
+  /** The settings.json line that runs one hook, with its separator. */
+  const unwire = (hook: string): RegExp => new RegExp(`\\s*\\{ "type": "command", "command": "sh \\\\"\\$CLAUDE_PROJECT_DIR/\\.agents/hooks/${hook}\\.sh\\\\"" \\},?`, 'g');
   const json = (dir: string, rel: string, change: (v: Record<string, unknown>) => void): void => {
     const v = parseJson(readFileSync(join(dir, rel), 'utf8'));
     assert.ok(isRecord(v));
@@ -91,7 +93,8 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
       edit(d, '.github/workflows/verify.yml', /      - run: npm run prove:verify-live.*\n/, '');
     }, 'workflow/prove-live'],
     ['give the token write-all', (d) => edit(d, '.github/workflows/verify.yml', 'permissions:\n  contents: read\n', 'permissions: write-all\n'), 'workflow/permissions'],
-    ['unwire the tamper guard', (d) => edit(d, '.claude/settings.json', /\s*\{ "type": "command", "command": "sh \\"\$CLAUDE_PROJECT_DIR\/\.agents\/hooks\/tamper-guard\.sh\\"" \},?/g, ''), 'locks/hook-wiring'],
+    ['unwire the generated-file guard from the file tools', (d) => edit(d, '.claude/settings.json', unwire('generated-file-guard'), ''), 'locks/hook-wiring'],
+    ['unwire the Bash guard bundle (tamper-guard runs inside it)', (d) => edit(d, '.claude/settings.json', unwire('bash-guard'), ''), 'locks/hook-wiring'],
     ['drop the Stop hook', (d) => json(d, '.claude/settings.json', (v) => { if (isRecord(v['hooks'])) delete v['hooks']['Stop']; }), 'locks/hook-wiring'],
     ['hollow out a thin hook entry', (d) => write(d, '.agents/hooks/block-sleep.sh', '#!/bin/sh\nexit 0\n'), 'locks/hook-entry'],
     ['remove the owner of .agents/', (d) => edit(d, '.github/CODEOWNERS', /^\/\.agents\/.*\n/m, ''), 'locks/codeowners'],
