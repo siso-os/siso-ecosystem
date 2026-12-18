@@ -2,10 +2,10 @@
 // last, a DEV host passes, and with no host configured nothing is blocked by name. Fast enough to guard mutants.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { after, test } from 'node:test';
+import { after, describe, test } from 'node:test';
 import { AGENT_EXEC, evaluate, ledgerPath, loadContext, parsePayload, ruleOf, runHook, type Verdict } from '../.agents/hooks/command-guard.ts';
 
 const repo = mkdtempSync(join(tmpdir(), 'bedrock-command-guard-'));
@@ -123,6 +123,16 @@ const verdictOf = (command: string, extra: Record<string, string> = {}): Verdict
   const base = { PATH: process.env['PATH'] ?? '/usr/bin:/bin', HOME: repo, CLAUDE_PROJECT_DIR: repo, SISO_LIVE_HOSTS: '' };
   return evaluate('live-and-secret-guard', p, loadContext(p, { ...base, ...extra }));
 };
+/** Plants empty files in the shared repo and stages them, so git grep reaches them as rg and find do; returns the cleanup.
+ *  A glob a search or a find expands itself is judged by what it reaches (2.21.0), so a block needs a file to reach. */
+const plant = (files: readonly string[]): (() => void) => {
+  for (const f of files) { mkdirSync(join(repo, f, '..'), { recursive: true }); writeFileSync(join(repo, f), ''); }
+  spawnSync('git', ['add', '-f', '--', ...files], { cwd: repo });
+  return () => {
+    spawnSync('git', ['rm', '-q', '--cached', '-f', '--', ...files], { cwd: repo });
+    for (const f of files) rmSync(join(repo, f), { force: true });
+  };
+};
 
 test('listing, search and pattern arguments that name no secret file pass', () => {
   const passes = [
@@ -152,8 +162,7 @@ test('listing, search and pattern arguments that name no secret file pass', () =
 });
 
 test('a real read of a secret file, a key, shell history or the whole environment still blocks', () => {
-  const put = (f: string): void => { mkdirSync(join(repo, f, '..'), { recursive: true }); writeFileSync(join(repo, f), ''); };
-  put('cfg/credentials.json');
+  const unplant = plant(['cfg/credentials.json', '.env.local', 'server.pem']);
   try {
     const blocks = [
       'cat .env', 'cat .env.production', 'head -3 ~/.ssh/id_ed25519', 'cat ~/.bash_history', 'cat server.pem', 'cat *.pem', 'cat .e*', "grep -rn token .env",
@@ -180,6 +189,7 @@ test('a real read of a secret file, a key, shell history or the whole environmen
     const open = blocks.filter((c) => verdictOf(c) === null);
     assert.deepEqual(open, []);
   } finally {
+    unplant();
     rmSync(join(repo, 'cfg'), { recursive: true, force: true });
   }
 });
@@ -355,8 +365,12 @@ test('operand rules: the first operand is the pattern unless -e, -f or -- says o
     "find . -name '.env*' | xargs sed p", "find . -name '.env*' | tee x",
     "find . -iname '.env*' | xargs head", "find . -name '.env*' | xargs -I{} cat {}", "grep -r x .env*", "cat .env*", "cat ~/.ssh/config.d/../id_rsa",
   ];
-  const open = blocks.filter((c) => verdictOf(c) === null);
-  assert.deepEqual(open, []);
+  const unplant = plant(['.env.local']);
+  try {
+    assert.deepEqual(blocks.filter((c) => verdictOf(c) === null), []);
+  } finally {
+    unplant();
+  }
 });
 
 test('a bulk extension glob a lister is given is no secret name; a key, env or history glob, or any path a reader is given, is', () => {
@@ -392,7 +406,13 @@ test('a file flag, a reading sed or awk program, a $(...) listing, a brace glob 
     "rg --files -g '*.json' | xargs cat", "git grep -l . -- '*.json' | xargs cat", "tree -P '*.json' -f -i --noreport | xargs cat",
     "rg -l . -g '*.json' --passthru", "sed '1{r .env\n}' notes.md",
   ];
-  assert.deepEqual(blocks.filter((c) => verdictOf(c) === null), []);
+  const unplant = plant(['cfg/credentials.json', 'cfg/secrets.yaml']);
+  try {
+    assert.deepEqual(blocks.filter((c) => verdictOf(c) === null), []);
+  } finally {
+    unplant();
+    rmSync(join(repo, 'cfg'), { recursive: true, force: true });
+  }
   const passes = [
     'ls -la', 'wc -l *', "git tag -l 'v*'", 'rg --files', 'grep -rn TODO src', "find . -name '*.ts'", "eslint --ignore-pattern '**/fixtures/**'",
     'env | grep -c .', "env | grep '^HOME='", 'find . -name .env -ls', 'find . -name .env | xargs wc -c', "find . -name .env -printf '%p'",
@@ -437,4 +457,100 @@ test('a ledger row keeps program and flag names only, caps the shape, names the 
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// ---- 2.21.0 reach: a glob a search or a find expands itself is judged by what the tool would open, not by its shape ----
+describe('a quoted glob git grep, rg or find expands is judged by the files it reaches', () => {
+  const box = mkdtempSync(join(tmpdir(), 'bedrock-reach-'));
+  const root = join(box, 'r');
+  const git = (...args: string[]): void => {
+    const r = spawnSync('git', ['-c', 'user.email=t@example.com', '-c', 'user.name=t', ...args], { cwd: root, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+  };
+  const put = (f: string, s = 'x\n'): void => { mkdirSync(join(root, f, '..'), { recursive: true }); writeFileSync(join(root, f), s); };
+  mkdirSync(root);
+  git('init', '-q', '-b', 'main');
+  for (const f of ['src/a.ts', 'src/a.json', 'src/a.yaml']) put(f);
+  git('add', '-A');
+  git('commit', '-qm', 'base');
+  after(() => rmSync(box, { recursive: true, force: true }));
+  const judge = (command: string, env: Record<string, string> = {}): string | null => {
+    const p = parsePayload(JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd: root }));
+    // A loaded test host can take longer than the 300 ms a hook allows a listing; the timeout has its own case below.
+    const base = { PATH: process.env['PATH'] ?? '/usr/bin:/bin', HOME: box, CLAUDE_PROJECT_DIR: root, SISO_LIVE_HOSTS: '', SISO_GUARD_REACH_MS: '20000' };
+    return evaluate('live-and-secret-guard', p, loadContext(p, { ...base, ...env }))?.what ?? null;
+  };
+  const shapes = ["git grep -n token -- '*.ts' '*.json'", "rg -n foo -g '*.json' .", "find . -name '*.json' -exec cat {} +",
+    "find . -name '*.yaml' | xargs cat"];
+  const held = (cmds: readonly string[]): string[] => cmds.filter((c) => judge(c) !== null);
+  const open = (cmds: readonly string[]): string[] => cmds.filter((c) => judge(c) === null);
+  const drop = (...fs: string[]): void => { for (const f of fs) rmSync(join(root, f), { force: true }); };
+
+  test('each shape passes when no secret-shaped file is reachable, and a revision is listed from its own tree', () => {
+    assert.deepEqual(held([...shapes, "git grep -n token HEAD -- '*.json'", "rg -g '.env*' token .", "git grep x -- '*.pem'"]), []);
+  });
+
+  test('each shape blocks when a tracked cfg/credentials file exists, naming the file it reaches', () => {
+    put('cfg/credentials.json', '{}\n');
+    put('cfg/credentials.yaml', 'k: v\n');
+    git('add', 'cfg');
+    git('commit', '-qm', 'cfg');
+    try {
+      assert.deepEqual(open([...shapes, "git grep -n token HEAD -- '*.json'"]), []);
+      assert.equal(judge(shapes[0] ?? ''), "`git grep -n token -- *.ts *.json` reads the secrets file credentials.json.");
+      assert.equal(judge("git grep -n token -- 'src/*.json'"), null, 'a pathspec that excludes cfg/ reaches nothing secret');
+      assert.equal(judge("git grep -n token HEAD -- 'src/*.json'"), null, 'the same pathspec over a revision');
+    } finally {
+      git('rm', '-q', '-r', 'cfg');
+      git('commit', '-qm', 'drop cfg');
+    }
+  });
+
+  test('an untracked env file blocks every tool that would read it; git grep reads tracked files only', () => {
+    put('.env.json');
+    put('.env.yaml');
+    try {
+      assert.deepEqual(open(shapes.slice(1)), [], 'rg (its -g glob also lifts the hidden and ignore filters) and find read it');
+      assert.equal(judge(shapes[0] ?? ''), null, 'git grep never opens an untracked file');
+      assert.ok(judge("git grep --untracked -n token -- '*.json'") !== null, '--untracked is not listed: the shape decides');
+      put('.gitignore', '.env.json\n');
+      assert.ok(judge("rg -n foo -g '*.json' .") !== null, 'a gitignored file an rg glob names is still listed by rg');
+      assert.equal(judge("rg -n foo -t json ."), null, 'a type filter is no glob');
+    } finally {
+      drop('.env.json', '.env.yaml', '.gitignore');
+    }
+  });
+
+  test('a symlink with a harmless name that points at a key file blocks', () => {
+    writeFileSync(join(box, 'deploy.pem'), 'k\n');
+    symlinkSync(join(box, 'deploy.pem'), join(root, 'x.json'));
+    symlinkSync(join(box, 'deploy.pem'), join(root, 'x.yaml'));
+    git('add', 'x.json', 'x.yaml');
+    try {
+      assert.deepEqual(open(shapes), []);
+      assert.equal(judge(shapes[2] ?? ''), '`find . -name *.json -exec cat {} +` reads the key file deploy.pem.');
+    } finally {
+      git('rm', '-q', '--cached', 'x.json', 'x.yaml');
+      drop('x.json', 'x.yaml', '../deploy.pem');
+    }
+  });
+
+  test('what cannot be listed the same way keeps the shape judgment', () => {
+    const fallback = [
+      "rg -n foo -g '*.json' $DIR", 'cd "$NOWHERE" && rg -n foo -g \'*.json\' .', "git grep -n token nosuchrev -- '*.json'",
+      "git grep --no-index token -- '*.json'", "git grep x HEAD -- ':(glob)**/*.json'",
+      "find . -name '*.json' -files0-from list -exec cat {} +",
+    ];
+    assert.deepEqual(open(fallback), []);
+    assert.ok(judge("rg -n foo -g '*.json' .", { PATH: '/nonexistent' }) !== null, 'a missing tool cannot list, so the shape decides');
+    assert.ok(judge("git grep -n token -- '*.ts' '*.json'", { SISO_GUARD_REACH_CAP: '1' }) !== null, 'more paths than the cap: the shape decides');
+    assert.equal(judge("git grep -n token -- '*.ts' '*.json'", { SISO_GUARD_REACH_CAP: '5' }), null, 'within the cap the listing decides');
+    const bin = join(box, 'bin');
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, 'rg'), '#!/bin/sh\nwhile :; do :; done\n');
+    chmodSync(join(bin, 'rg'), 0o755);
+    const hung = { PATH: `${bin}:${process.env['PATH'] ?? '/usr/bin:/bin'}`, SISO_GUARD_REACH_MS: '100' };
+    assert.ok(judge("rg -n foo -g '*.json' .", hung) !== null, 'a listing that never ends is cut at the budget: the shape decides');
+    assert.ok(judge("rg -n foo -g 'id_*' ~/.ssh") !== null, 'a glob inside a secret directory stays a wall');
+  });
 });

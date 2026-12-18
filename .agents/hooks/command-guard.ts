@@ -548,7 +548,11 @@ function secretArg(t: string, c: Cmd, ctx: Context, bulkOk: boolean): string | n
 function secretPath(token: string, bulkOk = false, code = false): string | null {
   const t = code ? token : token.replace(/\\(.)/gs, '$1').replace(/['"]/g, '');
   const glob = code && regexy(t) ? null : secretGlob(t, bulkOk);
-  if (glob) return glob;
+  return glob ?? secretName(t, code);
+}
+
+/** Why a literal path (no glob reading: `[id].json` is a file name here) names secret material, or null. */
+function secretName(t: string, code = false): string | null {
   const cands = new Set([t, ...t.split(':').slice(1), ...t.split('=').slice(1)]);
   for (const raw of cands) {
     const p = raw.replace(/\/+$/, '');
@@ -569,6 +573,205 @@ function secretPath(token: string, bulkOk = false, code = false): string | null 
   }
   return null;
 }
+
+// ---- reach: the files a search or a find can open, by the tool's own listing ------------------------------------------
+// A quoted glob the tool expands itself (`git grep x -- '*.json'`, `rg x -g '*.json'`, `find . -name '*.json' -exec cat`)
+// was judged by its shape: `*.json` could match credentials.json, so it blocked even where no such file exists (the
+// census's largest cost). Now git grep, rg and find are asked what they would open (git ls-files or ls-tree, rg --files,
+// find -print0: argv only, no shell, REACH_MS, REACH_CAP), and the command blocks only when a listed path or its realpath
+// names a secret. Anything that cannot be listed the same way keeps the shape judgment.
+const REACH_MS = 300;
+const REACH_CAP = 20_000;
+/** A positive integer from the environment ($SISO_GUARD_REACH_MS, $SISO_GUARD_REACH_CAP: tests on a loaded host), else `dflt`. */
+const knob = (v: string | undefined, dflt: number): number => (v !== undefined && /^[1-9]\d{0,8}$/.test(v) ? Number(v) : dflt);
+/** The secret a reached path names ('' for none); null when the reach could not be listed. */
+type Reach = string | null;
+const UNRESOLVED_ARG = /\$[A-Za-z_{(]|`/;
+
+/** NUL-separated names a listing prints, or null when it could not run, failed, timed out or listed more than REACH_CAP. */
+function listing(bin: string, args: readonly string[], cwd: string, env: Env, okCodes: readonly number[] = [0]): string[] | null {
+  const timeout = knob(env['SISO_GUARD_REACH_MS'], REACH_MS);
+  const r = spawnSync(bin, args, { cwd, env, encoding: 'utf8', timeout, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
+  if (r.error || r.status === null || !okCodes.includes(r.status)) return null;
+  const names = r.stdout.split('\0').filter((x) => x !== '');
+  return names.length > knob(env['SISO_GUARD_REACH_CAP'], REACH_CAP) ? null : names;
+}
+
+/** Where a path really leads, or null for a dangling link or a path only in another revision (it opens nothing on disk). */
+function realOf(abs: string): string | null {
+  try {
+    return realpathSync.native(abs);
+  } catch {
+    return null;
+  }
+}
+
+/** The first listed path (relative to `dir`) that names a secret, by its name or, for a symlink, by the file it points at. */
+function firstSecret(names: readonly string[], dir: string): string {
+  for (const name of names) {
+    const abs = resolve(dir, name);
+    const real = realOf(abs);
+    const why = secretName(name.replace(/^\.\//, '')) ?? (real !== null && real !== abs ? secretName(real) : null);
+    if (why !== null) return why;
+  }
+  return '';
+}
+
+/** A git pathspec (relative to the cwd) as a test on cwd-relative names, git's default: `*` crosses `/`, a match on a
+ *  leading directory counts. null for magic (`:(...)`, `:/`) or a path above the cwd, which this does not model. */
+function pathspecTest(spec: string): ((name: string) => boolean) | null {
+  const s = spec.replace(/^\.\/+/, '').replace(/\/+$/, '');
+  if (s.startsWith(':') || s.split('/').includes('..')) return null;
+  if (s === '' || s === '.') return () => true;
+  if (!/[*?[]/.test(s)) return (name) => name === s || name.startsWith(`${s}/`);
+  const re = new RegExp(`^${s.replace(/\[[!^]?\]?[^\]]*\]/g, '\0').replace(/[.+^$()|\\{}[\]]/g, '\\$&').replace(/\*+/g, '.*').replace(/[?\0]/g, '.')}(/.*)?$`);
+  return (name) => re.test(name);
+}
+
+const GIT_GREP_VALUED = new Set(['--max-count', '--max-depth', '--threads', '--context', '--after-context', '--before-context']);
+function gitGrepReach(c: Cmd, dir: string, ctx: Context): Reach {
+  const g = gitArgs(c);
+  const a = g.args;
+  if (c.cmd.some((x) => /^--(git-dir|work-tree|namespace)(=|$)/.test(x))) return null;
+  if (a.some((x) => /^--(untracked|no-index|recurse-submodules|no-exclude-standard|exclude-standard)$/.test(x))) return null;
+  const at = g.dirs.reduce((d, x) => resolve(d, x), dir);
+  const before: string[] = [];
+  const after: string[] = [];
+  let given = false, dashed = false;
+  for (let k = 0; k < a.length; k++) {
+    const x = a[k] ?? '';
+    if (x === '--') { dashed = true; after.push(...a.slice(k + 1)); break; }
+    if (x.startsWith('--')) { if (GIT_GREP_VALUED.has(x)) k++; continue; }
+    if (x.startsWith('-') && x !== '-') {
+      const m = /^-[a-zA-Z]*?([efABCm])(.*)$/.exec(x);
+      if (m) { if (m[1] === 'e' || m[1] === 'f') given = true; if ((m[2] ?? '') === '') k++; }
+      continue;
+    }
+    if (x === '(' || x === ')') continue;
+    before.push(x);
+  }
+  if (!given && before.shift() === undefined) return null; // no pattern before `--`: not a search this models
+  const revs: string[] = [];
+  const specs = [...after];
+  for (const w of before) {
+    const isRev = !/[*?[]/.test(w) && listing('git', ['rev-parse', '--verify', '-q', '--end-of-options', `${w}^{tree}`], at, ctx.env) !== null;
+    if (isRev) revs.push(w);
+    else if (dashed) return null; // before `--` git takes revisions only: a word that is none fails the real command
+    else specs.push(w);
+  }
+  if (revs.length === 0) {
+    const names = listing('git', ['ls-files', '-z', '--', ...specs], at, ctx.env);
+    return names === null ? null : firstSecret(names, at);
+  }
+  const keep = specs.filter((s) => !NEGATED.test(s));
+  const tests = keep.map(pathspecTest);
+  if (tests.some((t) => t === null)) return null;
+  for (const rev of revs) {
+    const names = listing('git', ['ls-tree', '-r', '-z', '--name-only', rev], at, ctx.env);
+    if (names === null) return null;
+    const hit = firstSecret(tests.length === 0 ? names : names.filter((n) => tests.some((t) => t?.(n))), at);
+    if (hit) return hit;
+  }
+  return '';
+}
+
+/** rg options kept for `rg --files`: they choose which files rg opens. Every other option only shapes the output. */
+const RG_KEEP_VALUED = new Set(['-g', '--glob', '--iglob', '-t', '--type', '-T', '--type-not', '--type-add', '--type-clear', '-d', '--max-depth', '--maxdepth',
+  '--ignore-file', '--max-filesize']);
+const RG_KEEP = new RegExp(`^(${['-u+', '-\\.', '--(no-)?hidden', '--no-ignore[\\w-]*', '--ignore[\\w-]*', '--(no-)?follow', '-L', '--one-file-system', '--(no-)?require-git',
+  '--(no-)?glob-case-insensitive', '--ignore-file-case-insensitive'].join('|')})$`);
+const RG_VALUED = new Set([...RG_KEEP_VALUED, '-e', '--regexp', '-f', '--file', '-A', '-B', '-C', '-m', '-M', '-j', '-r', '-E', '--max-count', '--context',
+  '--after-context', '--before-context', '--replace', '--threads', '--color', '--colors', '--max-columns', '--pre', '--pre-glob', '--encoding', '--engine',
+  '--sort', '--sortr', '--path-separator', '--context-separator', '--field-match-separator', '--field-context-separator', '--dfa-size-limit',
+  '--regex-size-limit', '--hyperlink-format']);
+function rgReach(c: Cmd, dir: string, ctx: Context): Reach {
+  const a = c.cmd.slice(1);
+  const kept: string[] = [];
+  const words: string[] = [];
+  let given = a.includes('--files') || a.includes('--type-list');
+  for (let k = 0; k < a.length; k++) {
+    const x = a[k] ?? '';
+    if (x === '--') { words.push(...a.slice(k + 1)); break; }
+    if (x.startsWith('--')) {
+      const [flag = '', value] = x.split(/=(.*)/s);
+      if (/^--(regexp|file)$/.test(flag)) given = true;
+      if (RG_KEEP_VALUED.has(flag)) kept.push(...(value === undefined ? [flag, a[k + 1] ?? ''] : [x]));
+      else if (RG_KEEP.test(x)) kept.push(x);
+      if (value === undefined && RG_VALUED.has(flag)) k++;
+      continue;
+    }
+    if (x.startsWith('-') && x !== '-') {
+      // A short cluster (`-nuL`, `-g*.json`): flags up to the first that takes a value, which owns the rest or the next word.
+      for (let i = 1; i < x.length; i++) {
+        const f = `-${x[i] ?? ''}`;
+        if (RG_VALUED.has(f)) {
+          if (f === '-e' || f === '-f') given = true;
+          const value = x.slice(i + 1);
+          if (value === '') k++;
+          if (RG_KEEP_VALUED.has(f)) kept.push(f, value === '' ? a[k] ?? '' : value);
+          break;
+        }
+        if (RG_KEEP.test(f)) kept.push(f);
+      }
+      continue;
+    }
+    words.push(x);
+  }
+  const roots = (given ? words : words.slice(1)).filter((r) => r !== '-');
+  const names = listing('rg', ['--files', '-0', '-L', ...kept, '--', ...(roots.length ? roots : ['./'])], dir, ctx.env, [0, 1]);
+  return names === null ? null : firstSecret(names, dir);
+}
+
+/** find actions that run, print or write: each becomes -true, so the listing keeps every path the expression reaches. */
+const FIND_ACTION_ARGS: Readonly<Record<string, number>> = {
+  '-delete': 0, '-print': 0, '-print0': 0, '-ls': 0, '-fls': 1, '-fprint': 1, '-fprint0': 1, '-printf': 1, '-fprintf': 2,
+};
+function findReach(c: Cmd, dir: string, ctx: Context): Reach {
+  const a = c.cmd.slice(1);
+  const lead: string[] = [];
+  let k = 0;
+  for (; k < a.length; k++) {
+    const x = a[k] ?? '';
+    if (x === '-H' || x === '-L' || x === '-P' || /^-O\d$/.test(x)) lead.push(x);
+    else if (x === '-D') { lead.push(x, a[k + 1] ?? ''); k++; }
+    else break;
+  }
+  const roots: string[] = [];
+  for (; k < a.length && !/^[-(!,]/.test(a[k] ?? ''); k++) roots.push(a[k] ?? '');
+  const expr: string[] = [];
+  for (; k < a.length; k++) {
+    const x = a[k] ?? '';
+    if (x === '-files0-from') return null;
+    if (/^-(exec|execdir|ok|okdir)$/.test(x)) {
+      let end = k + 1;
+      while (end < a.length && a[end] !== ';' && !(a[end] === '+' && a[end - 1] === '{}')) end++;
+      if (end >= a.length) return null;
+      expr.push('-true');
+      k = end;
+      continue;
+    }
+    const skip = FIND_ACTION_ARGS[x];
+    if (skip !== undefined) { expr.push('-true'); k += skip; continue; }
+    expr.push(x);
+  }
+  const names = listing('find', [...lead, ...(roots.length ? roots : ['.']), ...(expr.length ? ['(', ...expr, ')'] : []), '-print0'], dir, ctx.env);
+  return names === null ? null : firstSecret(names, dir);
+}
+
+/** What c can open, by its own listing: the secret it reaches, '' for none, or null to fall back to the glob's shape. */
+function reachOf(c: Cmd, ctx: Context): Reach {
+  if (c.remote || c.cwd.startsWith('?') || c.dynamicName || c.dynamicArgs || c.argv.some((x) => UNRESOLVED_ARG.test(x))) return null;
+  const dir = absPath('.', c.cwd, ctx);
+  if (!existsSync(dir)) return null;
+  if (c.name === 'git' && gitArgs(c).sub === 'grep') return gitGrepReach(c, dir, ctx);
+  if (c.name === 'rg') return rgReach(c, dir, ctx);
+  if (c.name === 'find') return findReach(c, dir, ctx);
+  return null;
+}
+
+/** A glob verdict judged by shape alone ('files like X'), outside a secret directory (`~/.ssh/id_*` stays a wall). */
+const shapeOnly = (why: string, t: string): boolean => why.startsWith('files like ')
+  && secretName(posix.join(posix.dirname(t.replace(/\\(.)/gs, '$1').replace(/['"]/g, '')), 'x')) === null;
 
 /** Value-taking flags, per tool, so the first positional (the pattern or script) can be found. */
 const PATTERN_FLAGS: Readonly<Record<string, readonly string[]>> = {
@@ -828,10 +1031,17 @@ function liveAndSecret(p: Payload, n: Normalized | null, ctx: Context): Verdict 
     const sedWords = (FLAG_FAMILY[c.name] ?? c.name) === 'sed' ? operands.filter((t) => /\s/.test(t)).flatMap((t) => t.split(/[\s;]+/)).filter(Boolean) : [];
     const tokens = [...operands, ...sedWords, ...c.redirs.filter((r) => r.op === '<' || r.op === '<>').map((r) => r.target)];
     const bulk = listOnly(c, n.cmds);
+    let reach: Reach | undefined;
     for (const t of [...tokens, ...c.redirs.map((r) => r.target)]) {
       const why = secretArg(t, c, ctx, bulk);
-      if (!why) continue;
-      if (why === 'a .credentials store' || (reads && tokens.includes(t))) return verdict(G, `\`${show(c)}\` reads ${why}.`, SECRET_FIX, LIVE_SEE);
+      if (!why || !(why === 'a .credentials store' || (reads && tokens.includes(t)))) continue;
+      if (shapeOnly(why, t)) {
+        // A glob the tool expands itself: judged by what the tool would open, when its own listing can say.
+        reach ??= reachOf(c, ctx);
+        if (reach === '') continue;
+        if (reach !== null) return verdict(G, `\`${show(c)}\` reads ${reach}.`, SECRET_FIX, LIVE_SEE);
+      }
+      return verdict(G, `\`${show(c)}\` reads ${why}.`, SECRET_FIX, LIVE_SEE);
     }
   }
   for (const i of n.inline) {
