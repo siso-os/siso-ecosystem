@@ -434,6 +434,8 @@ interface Env { vars: Map<string, string[]>; aliases: Map<string, string[]>; cwd
 const MAX_ALTS = 16;
 const MAX_DEPTH = 6;
 const RESERVED = new Set(['if', 'then', 'else', 'elif', 'fi', 'do', 'done', 'while', 'until', '!', '{', '}', 'time', 'esac', 'select', 'coproc']);
+/** Variables a shell always has: `${HOME:-x}` is $HOME, never its default. */
+const ALWAYS_SET = new Set(['HOME', 'PWD', 'OLDPWD']);
 /** git's global options that take the next word as their value. */
 const GIT_VALUED = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--super-prefix', '--config-env']);
 /** The cwd after `git -C dir` from `cwd`: unknown ('?') once a variable or substitution names the directory. */
@@ -495,7 +497,7 @@ class Evaluator {
       const defaulting = p.op === ':-' || p.op === '-' || p.op === ':=' || p.op === '=';
       if (known && !p.name.startsWith('#') && !p.name.startsWith('!')) {
         alts = cross(alts, p.op === ':+' || p.op === '+' ? [p.arg] : known);
-      } else if (defaulting) {
+      } else if (defaulting && !ALWAYS_SET.has(p.name)) {
         const inner = this.word(lexWord(p.arg), env, depth, refs, flags);
         alts = cross(alts, inner.map((x) => x.join(' ')));
       } else {
