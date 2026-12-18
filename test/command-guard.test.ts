@@ -100,16 +100,16 @@ test('runHook: a guard answers for itself, unreadable input blocks, a clean call
   const input = (command: string): string =>
     JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd: repo });
   const p = parsePayload(input('cat .env')), ctx = loadContext(p, env);
-  assert.equal(evaluate('block-sleep', p, ctx), null, 'reading .env is not the sleep guard\'s call');
+  assert.equal(evaluate('worktree-guard', p, ctx), null, 'reading .env is not the worktree guard\'s call');
   assert.equal(evaluate('live-and-secret-guard', p, ctx)?.guard, 'live-and-secret-guard');
-  const bad = runHook(['block-sleep'], 'not json', env);
+  const bad = runHook(['live-and-secret-guard'], 'not json', env);
   assert.equal(bad.code, 2);
-  assert.match(bad.stderr, /^BLOCKED \(block-sleep\): the hook input could not be parsed \(/);
+  assert.match(bad.stderr, /^BLOCKED \(live-and-secret-guard\): the hook input could not be parsed \(/);
   assert.deepEqual(runHook(['bash-guard'], input('ls'), env), { code: 0, stderr: '' });
   assert.deepEqual(runHook(['bash-guard'], input('node -e "1"'), env), { code: 0, stderr: '' }, 'no bwrap, no opt-in: code runs as typed');
-  const both = runHook(['bash-guard'], input('sleep 30 && node -e "1"'), { ...env, SISO_AGENT_SANDBOX: '1' });
+  const both = runHook(['bash-guard'], input('cat .env && node -e "1"'), { ...env, SISO_AGENT_SANDBOX: '1' });
   assert.equal(both.code, 2);
-  assert.match(both.stderr, /BLOCKED \(block-sleep\)/);
+  assert.match(both.stderr, /BLOCKED \(live-and-secret-guard\)/);
   assert.match(both.stderr,
     /BLOCKED \(tamper-guard\): this session asked for the agent sandbox \(SISO_AGENT_SANDBOX=1\), and bwrap \+ prlimit cannot run here\.\n/,
     'another guard\'s block does not hide that the opted-in sandbox cannot run');
@@ -294,10 +294,6 @@ test('ruleOf gives each block a stable id that holds no command text', () => {
     ['live-and-secret-guard', '`cat x` reads the key file k.pem.', 'secret-read'],
     ['live-and-secret-guard', '`cat x` reads /proc/1/environ.', 'secret-read'], ['live-and-secret-guard', '`ls` reads a .credentials store.', 'secret-read'],
     ['live-and-secret-guard', '`cat x` reads the shell history .bash_history.', 'secret-read'],
-    ['block-sleep', '`sleep 5` sleeps.', 'sleep'], ['block-sleep', 'a python one-liner waits (`sleep(`).', 'sleep'],
-    ['block-sleep', '`read -t 2` waits on a read timeout.', 'read-timeout'],
-    ['block-sleep', '`tail -f x` follows output forever.', 'follow-forever'], ['block-sleep', '`watch ls` re-runs a command on a timer (watch).', 'watch'],
-    ['block-sleep', '`$S 5` runs a program named by an unresolved expansion with a duration argument, the shape of a hidden sleep.', 'hidden-sleep'],
     ['generated-file-guard', '`x` writes docs/receipts/a (redirect >); docs/generated and docs/receipts are machine-written.', 'generated-write'],
     ['worktree-guard', '`git reset --hard` throws away uncommitted work in a shared checkout.', 'git-reset-hard'],
     ['worktree-guard', "`git stash` sweeps every agent's uncommitted changes into a stash.", 'git-stash'],
@@ -324,7 +320,8 @@ test('ruleOf gives each block a stable id that holds no command text', () => {
     ['stop-verify', 'the work tree has changes and `npm run x` failed (exit 1).', 'stop-verify-failed'], ['stop-verify', 'something new', 'other'],
   ];
   for (const [guard, what, rule] of cases) assert.equal(ruleOf(v(guard, what)), rule, what);
-  assert.equal(ruleOf(v('block-sleep', '`cat .env` sleeps.')), 'sleep', 'a command in backticks never picks the rule');
+  const quoted = v('worktree-guard', '`echo reads the env file .env` kills processes by name.');
+  assert.equal(ruleOf(quoted), 'kill-by-name', 'a command in backticks never picks the rule');
 });
 
 test('operand rules: the first operand is the pattern unless -e, -f or -- says otherwise, per tool family and flag value', () => {
@@ -450,8 +447,7 @@ test('a ledger row keeps program and flag names only, caps the shape, names the 
     assert.equal(run('FOO=bar cat --long --k=v -ab -abcdefg -p33 file.env ./x/y.sh'), 2);
     assert.equal(rows().at(-1)?.['shape'], 'cat --long --k=<arg> -ab -<opt> -<opt> <arg> <arg>');
     assert.equal(rows().at(-1)?.['repo'], 'odd_repo_name');
-    assert.equal(run('sleep 5; cat .env'), 2);
-    assert.ok(rows().slice(-2).some((r) => r['guard'] === 'block-sleep'), 'one row for the sleep guard');
+    assert.equal(run('sleep 5'), 0, 'a sleep is bounded by the Bash tool timeout: no guard holds it');
     const many = Array.from({ length: 12 }, (_, k) => `cat .env.${k}`).join(' ; ');
     assert.equal(run(many), 2);
     const shape = rows().at(-1)?.['shape'] ?? '';
@@ -463,8 +459,7 @@ test('a ledger row keeps program and flag names only, caps the shape, names the 
     const before = rows().length;
     assert.equal(run('sleep 5; cat .env; git add -A; git stash'), 2);
     const added = rows().slice(before);
-    assert.deepEqual(added.map((r) => r['guard']), ['block-sleep', 'live-and-secret-guard', 'worktree-guard', 'worktree-guard'].slice(0, added.length));
-    assert.ok(added.length >= 3, 'one row for each guard that blocked');
+    assert.deepEqual(added.map((r) => r['guard']), ['live-and-secret-guard', 'worktree-guard'], 'one row for each guard that blocked');
     assert.deepEqual(new Set(added.map((r) => r['ts'])).size, 1, 'one call, one timestamp');
   } finally {
     rmSync(dir, { recursive: true, force: true });
