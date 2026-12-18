@@ -16,7 +16,7 @@
   ],
   "inputs": {
     "files": 22,
-    "sha256": "be0f44b58945a8db142968c1c4d23dbd30a87d0672541ba5f560b343a0306a24"
+    "sha256": "a665f6ba06f57082e0adad082a6d902cdb9a1d43c2c04436d89c3e9fd3cf44f6"
   },
   "planted": {
     "mutants": [
@@ -26,5 +26,5 @@
       "M-X06"
     ]
   },
-  "ms": 12256
+  "ms": 8434
 }
