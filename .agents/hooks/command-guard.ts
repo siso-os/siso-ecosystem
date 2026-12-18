@@ -440,6 +440,8 @@ const NAMES_ONLY: Readonly<Record<string, { short: RegExp; long: RegExp }>> = {
   grep: { short: /^-[a-zA-Z]*[lLcq][a-zA-Z]*$/, long: /^--(files-with(out)?-matches?|count|quiet|silent)$/ },
   rg: { short: /^-[a-zA-Z]*[lcq][a-zA-Z]*$/, long: /^--(files|files-with(out)?-matches?|count|count-matches|quiet)$/ },
 };
+/** Output options that can print matching lines whatever else is asked: they cancel a names-only mode. */
+const CONTENT_OUT = /^--(json|passthr(u|ough)|vimgrep)$/;
 const SSH_FAMILY = new Set(['ssh', 'scp', 'sftp', 'rsync', 'mosh', 'sshpass', 'autossh']);
 const SECRET_NAME = /TOKEN|SECRET|PASSW(OR)?D|(^|_)PASS(_|$)|(^|_)PAT(_|$)|API_?KEY|ACCESS_?KEY|PRIVATE_?KEY|SIGNING_?KEY|MASTER_?KEY|ENCRYPTION_?KEY|CREDENTIAL|(^|_)AUTH(_|$)|COOKIE|(^|_)DSN$|DATABASE_URL|CONN(ECTION)?_?STR|WEBHOOK|(^|_)JWT(_|$)|BEARER|_KEY$/i;
 const PRINTERS = new Set(['echo', 'printf', 'print', 'cat', 'tee', 'logger', 'wall', 'xxd', 'od', 'hexdump', 'base64', 'base32', 'basenc', 'rev', 'tr', 'sed', 'awk',
@@ -661,14 +663,16 @@ function namesOnly(c: Cmd, all: readonly Cmd[]): boolean {
 /** Whether c prints only names, counts or sizes, so a generic data glob it is given (`*.json`) puts no file's content in
  *  the transcript: a lister, a find or fd that only lists (namesOnly), or a search in a names-only mode (`-l`, `-c`, `--files`). */
 function listOnly(c: Cmd, all: readonly Cmd[]): boolean {
+  if (!namesOnly(c, all)) return false; // `rg --files | xargs cat`, `tree -fi | xargs cat`: the names reach a reader
   if (LISTERS.has(c.name)) return true;
   const args = c.cmd.slice(1);
-  if (c.name === 'find') return !args.some((a) => FIND_ACTS.test(a)) && namesOnly(c, all);
-  if (c.name === 'fd' || c.name === 'fdfind') return !args.some((a) => FD_ACTS.test(a)) && namesOnly(c, all);
+  if (c.name === 'find') return !args.some((a) => FIND_ACTS.test(a));
+  if (c.name === 'fd' || c.name === 'fdfind') return !args.some((a) => FD_ACTS.test(a));
   const git = c.name === 'git' ? gitArgs(c) : null;
   if (git ? git.sub !== 'grep' : !SEARCH.has(c.name)) return false;
+  const opts = git ? git.args : args;
   const modes = NAMES_ONLY[git ? 'grep' : FLAG_FAMILY[c.name] ?? c.name];
-  return modes !== undefined && (git ? git.args : args).some((a) => modes.short.test(a) || modes.long.test(a));
+  return modes !== undefined && opts.some((a) => modes.short.test(a) || modes.long.test(a)) && !opts.some((a) => CONTENT_OUT.test(a));
 }
 
 /** Index of the first operand (past options, the values of `valued` flags and both values of `pairs` flags), or -1. */

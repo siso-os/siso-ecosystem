@@ -388,6 +388,9 @@ test('a file flag, a reading sed or awk program, a $(...) listing, a brace glob 
     "git grep . -- '*.json'", "git grep -h '' -- '*.yaml'", "git log -p -- '*.json'", "git log -p -- '*.*'", "git diff --no-index /dev/null '*.json'",
     "rg . -g '*.json'", "rg -g '*.json' -uu .", "rg -g '*.yaml' -uu .", "rg -uu --hidden -g '*.*' .", "git grep -n token -- '*.ts' '*.json'",
     "rg -n foo -g '*.json' -g '*.md' .", "fd -g '*.json' -X cat",
+    // A names-only search or a lister counts as one only while its names reach no reader and no content output is asked.
+    "rg --files -g '*.json' | xargs cat", "git grep -l . -- '*.json' | xargs cat", "tree -P '*.json' -f -i --noreport | xargs cat",
+    "rg -l . -g '*.json' --passthru", "sed '1{r .env\n}' notes.md",
   ];
   assert.deepEqual(blocks.filter((c) => verdictOf(c) === null), []);
   const passes = [
