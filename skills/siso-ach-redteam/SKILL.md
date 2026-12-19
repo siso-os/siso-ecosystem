@@ -57,6 +57,7 @@ and poor at inventing the right invariants.
    node "${FLEET:-$PWD}/packages/truth/bin/siso-ach-mutate.ts" --repo . --invariants INVARIANTS.json --mutants mutants.json --only <MUTANT-ID>
    ```
    A survivor that is a real live bug goes to the owner as a bug, not a test.
+   For stateful protocol or concurrency survivors in pure TS reducers, hand off to `skills/siso-formal-audit/SKILL.md` (`siso-formal`) to search interleavings exhaustively.
 
 ## Grade (real-tier kills / non-equivalent mutants)
 

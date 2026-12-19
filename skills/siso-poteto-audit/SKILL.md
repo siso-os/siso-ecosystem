@@ -62,6 +62,7 @@ When the same correction appears twice, ask in order and stop at the first yes:
    ```sh
    node "$FLEET/packages/truth/bin/siso-ach-mutate.ts" --repo . --invariants INVARIANTS.json --mutants mutants.json --only <MUTANT-ID>
    ```
+   For pure TS state machines, leases or protocol reducers, hand off to `skills/siso-formal-audit/SKILL.md` (`siso-formal`) for bounded exhaustive checking.
 4. Can a **CI ratchet** hold the count at today's number and let it only fall?
 5. Only then **prose**: one line, the reason the layers above could not do it, and `reviewBy` 90 days out.
 

@@ -727,6 +727,20 @@
       "evidence": "claimed",
       "status": "candidate",
       "distilledIn": "strata/12-harness-ci-and-ops-patterns.json"
+    },
+    {
+      "id": "S45",
+      "title": "ligurio/practical-fm: curated list of real-world formal methods deployments in industry",
+      "kind": "repo",
+      "ref": "https://github.com/ligurio/practical-fm",
+      "bottlenecks": [
+        "B05",
+        "B09"
+      ],
+      "claim": "production case studies across AWS, PingCAP TiDB, ClickHouse, NServiceBus and OCamlPro show model checking and protocol specs catch high-severity concurrency bugs in real systems when paired with implementation replay and narrow scope.",
+      "evidence": "claimed",
+      "status": "adopted",
+      "distilledIn": "internal notes (not vendored): 2026-12-18 formal-verification landscape audit"
     }
   ],
   "failedExperiments": [

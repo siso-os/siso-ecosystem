@@ -23,7 +23,7 @@ export const TURN0_FILES = ['AGENTS.md', 'CLAUDE.md'];
 export const EXPECTED_SKILLS = ['siso-poteto-audit', 'siso-poteto-mode', 'siso-ach-redteam',
   'siso-research-scout', 'siso-benchmark-promoter', 'siso-v3-harvester', 'siso-release-rehearse', 'siso-bedrock-owner',
   'siso-dispatch-brief', 'siso-stop-word-audit', 'siso-evidence-audit', 'siso-deletion-pass', 'siso-reuse-intake', 'siso-audit-to-bedrock',
-  'siso-benchmark'];
+  'siso-benchmark', 'siso-formal-audit'];
 export const SKILL_EVAL_SCHEMA = 'siso.skill-eval/1';
 const MANIFEST_KEYS = ['schema', 'machineGate', 'skillSha256'];
 const GATE_EXT = /\.(?:[cm]?[jt]s|sh|bash|py)$/;
