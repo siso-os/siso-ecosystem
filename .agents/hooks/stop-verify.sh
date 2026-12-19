@@ -1,5 +1,5 @@
 #!/bin/sh
-# stop-verify.sh: Stop. When the work tree has changes, npm run check:fast must pass before the agent finishes (SISO_STOP_VERIFY_SCRIPT overrides the script).
+# stop-verify.sh: Stop. When the work tree has changes, npm run check:fast must pass before the agent finishes (SISO_STOP_VERIFY_SCRIPT overrides the script). Skipped for a standing-owner seat (SISO_SEAT_KIND=standing-owner); workers keep it.
 # The logic lives in command-guard.ts (one normaliser for every guard); guard.sh fails closed.
 d=${0%/*}
 [ "$d" = "$0" ] && d=.
