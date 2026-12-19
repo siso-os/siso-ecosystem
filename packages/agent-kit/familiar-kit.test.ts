@@ -296,9 +296,12 @@ test('sync keeps a skill whose own skill.json says "audience": "bedrock" upstrea
     'skills/deep/SKILL.md': '# deep\n', 'skills/deep/notes/skill.json': '{"audience":"bedrock"}\n',
   });
   put(target, { 'README.md': '# demo\n' });
-  const r = syncAgentKit({ targetDir: target, globalSourceDir: pack, kitVersion: '2.13.1', layers: [...KIT_LAYERS], harnessTargets: [...HARNESS_TARGETS], enabledAdapters: [] });
+  const r = syncAgentKit({
+    targetDir: target, globalSourceDir: pack, kitVersion: '2.13.1', layers: [...KIT_LAYERS], harnessTargets: [...HARNESS_TARGETS], enabledAdapters: [],
+  });
   assert.equal(r.ok, true, r.errors.join('; '));
   assert.equal(existsSync(join(target, '.claude/skills/global-inner')), false, 'bedrock-only skill stays upstream');
   assert.equal(readFileSync(join(target, '.claude/skills/global-outer/SKILL.md'), 'utf8'), '# outer\n');
-  assert.equal(readFileSync(join(target, '.claude/skills/global-deep/notes/skill.json'), 'utf8'), '{"audience":"bedrock"}\n', 'only skills/<name>/skill.json decides');
+  const deep = readFileSync(join(target, '.claude/skills/global-deep/notes/skill.json'), 'utf8');
+  assert.equal(deep, '{"audience":"bedrock"}\n', 'only skills/<name>/skill.json decides');
 });
