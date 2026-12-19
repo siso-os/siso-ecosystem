@@ -271,10 +271,17 @@ export function checkLint(file: string, text: string, lock: LintLock): Finding[]
   }
   for (const [r, ceiling] of Object.entries(lock.ceilings ?? {})) {
     // A ceiling rule may be advisory (warn) but never missing or off: removing it lifts the ceiling entirely.
-    if (!(r in rules)) { if (!lock.rules.includes(r)) add('lint/rule-removed', lineOf('rules'), `ceiling rule ${r} was removed from the config.`, `restore "${r}": ["warn", { "max": ${ceiling} }] or stricter.`); continue; }
-    if (isOff(rules[r]) && !lock.rules.includes(r)) { add('lint/rule-lowered', lineOf(r), `ceiling rule ${r} is ${JSON.stringify(severityOf(rules[r]))}: no size limit applies.`, `set "${r}" to ["warn", { "max": ${ceiling} }] or stricter.`); continue; }
+    const restore = `set "${r}" to ["warn", { "max": ${ceiling} }] or stricter.`;
+    if (!(r in rules)) {
+      if (!lock.rules.includes(r)) add('lint/rule-removed', lineOf('rules'), `ceiling rule ${r} was removed from the config.`, restore);
+      continue;
+    }
+    if (isOff(rules[r]) && !lock.rules.includes(r)) {
+      add('lint/rule-lowered', lineOf(r), `ceiling rule ${r} is ${JSON.stringify(severityOf(rules[r]))}: no size limit applies.`, restore);
+      continue;
+    }
     const max = maxOf(rules[r]);
-    if (max === null || max > ceiling) add('lint/ceiling-raised', lineOf(r), `${r} allows ${max ?? 'any size'}, above its shrink-only ceiling ${ceiling}.`, `set "${r}" back to ["error", { "max": ${ceiling} }] or lower (max-lines-per-function: ["warn", ...]); split the function rather than raise the ceiling.`);
+    if (max === null || max > ceiling) add('lint/ceiling-raised', lineOf(r), `${r} allows ${max ?? 'any size'}, above its shrink-only ceiling ${ceiling}.`, `set "${r}" back to ["error", { "max": ${ceiling} }] or lower; split the function rather than raise the ceiling.`);
   }
   const overrides = Array.isArray(cfg['overrides']) ? cfg['overrides'] : [];
   for (const o of overrides) {
@@ -285,8 +292,15 @@ export function checkLint(file: string, text: string, lock: LintLock): Finding[]
       }
       const ceiling = lock.ceilings[r];
       if (ceiling === undefined || lock.rules.includes(r)) continue;
-      if (isOff(v)) add('lint/override-disables', lineOf(r), `an override turns ceiling rule ${r} off for ${strings(o['files']).join(', ')}.`, 'remove the override; a ceiling rule is never relaxed per path.');
-      else if ((maxOf(v) ?? 0) > ceiling) add('lint/ceiling-raised', lineOf(r), `an override lets ${r} reach ${maxOf(v) ?? 0}, above its shrink-only ceiling ${ceiling}.`, 'remove the override; split the function rather than raise the ceiling.');
+      const files = strings(o['files']).join(', ');
+      if (isOff(v)) {
+        add('lint/override-disables', lineOf(r), `an override turns ceiling rule ${r} off for ${files}.`,
+          'remove the override; a ceiling rule is never relaxed per path.');
+      }
+      else if ((maxOf(v) ?? 0) > ceiling) {
+        add('lint/ceiling-raised', lineOf(r), `an override lets ${r} reach ${maxOf(v) ?? 0} for ${files}, above its shrink-only ceiling ${ceiling}.`,
+          'remove the override; split the function rather than raise the ceiling.');
+      }
     }
   }
   return out;

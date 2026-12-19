@@ -220,7 +220,8 @@ export function loadConfig(path: string | null): EngineConfig {
 const LOCAL_CONFIG = 'gates.local.json';
 const WEAKENING = new Set(['exclude', 'claims.skip', 'docLinks.skip', 'layout.pureAllowImports', 'money.notAmountWords', 'audit.fakeClockMarkers']);
 /** Numbers where a SMALLER value is stricter; every other number is stricter when larger. */
-const LOWER_IS_STRICTER = new Set(['bundleBytes', 'maxTextBytes', 'layout.sliceBudgetBytes', 'layout.sliceBudgetCodeLoc', 'audit.sleepMinMs', 'audit.reviewMaxDays', 'audit.factoryRatioFail', 'exemptions.max']);
+const LOWER_IS_STRICTER = new Set(['bundleBytes', 'maxTextBytes', 'layout.sliceBudgetBytes', 'layout.sliceBudgetCodeLoc',
+  'audit.sleepMinMs', 'audit.reviewMaxDays', 'audit.factoryRatioFail', 'exemptions.max']);
 /** Booleans and the value that is strict. */
 const STRICT_BOOL: Readonly<Record<string, boolean>> = { 'layout.testsMayReachInternals': false, 'migrations.discover': true, 'docLinks.tracked': true, 'secrets.allFiles': true };
 

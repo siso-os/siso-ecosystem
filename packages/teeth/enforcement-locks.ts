@@ -9,7 +9,8 @@ import { ENFORCEMENT_PLANE, GUARDS, PLANE } from '../../.agents/hooks/index.ts';
 import { isRecord, parseJson, readJsonOrNull } from '../contract/contract.api.ts';
 import { checkDaemonParity, type V2Finding as Finding } from '../gates/index.ts';
 import { FEATURES_FILE, deriveFeatures, render } from './proof-features.ts';
-import { STRICT_RUNNER, TEST_FILTER, checkLint, checkPlaneWorkflow, checkWorkflow, checkWorkflowScripts, readLintLock, type LintLock } from './workflow-and-lint-lock.ts';
+import { STRICT_RUNNER, TEST_FILTER, checkLint, checkPlaneWorkflow, checkWorkflow, checkWorkflowScripts, readLintLock, type LintLock }
+  from './workflow-and-lint-lock.ts';
 
 const SEE = 'packages/teeth/enforcement-locks.ts';
 const finding = (rule: string, file: string, line: number, message: string, fix: string): Finding =>
@@ -64,7 +65,10 @@ function codeownersFindings(repo: string, allowPlaceholder: boolean): Finding[] 
   for (const p of present) {
     // The last matching line wins, as on GitHub; it must name at least one owner.
     const last = rules.findLast((r) => covers(r.pattern, p));
-    if (!last || last.owners.length === 0) out.push(finding('locks/codeowners', file, 1, `${p} has no owner: an agent can weaken it without a review.`, `add a line: /${p} @<your-org>/enforcement-owners`));
+    if (!last || last.owners.length === 0) {
+      out.push(finding('locks/codeowners', file, 1, `${p} has no owner: an agent can weaken it without a review.`,
+        `add a line: /${p} @<your-org>/enforcement-owners`));
+    }
   }
   // The kit's stand-in owner names no real team: GitHub requests no review, so every plane path is unowned in practice.
   const lines = (read(repo, file) ?? '').split('\n');
@@ -304,13 +308,19 @@ export function checkLocks(repo: string, opts: LockOptions = {}): Finding[] {
     // is error-only, so it keeps --deny-warnings.
     const ox = /\{\s*name:\s*'oxlint'[^\n]*/.exec(check);
     if (ox && (!ox[0].includes("'-c', 'packages/lint/oxlint.json'") || RELAXING_OX_FLAG.test(ox[0]))) {
-      out.push(finding('locks/oxlint-step', 'bin/siso-check.ts', lineAt(check, ox.index), 'the oxlint step no longer lints with packages/lint/oxlint.json as written: a flag or another config relaxes it.',
+      out.push(finding('locks/oxlint-step', 'bin/siso-check.ts', lineAt(check, ox.index),
+        'the oxlint step no longer lints with packages/lint/oxlint.json as written: a flag or another config relaxes it.',
         "run oxlint with '-c', 'packages/lint/oxlint.json' and no -A/--allow/-W/--warn/--quiet/--disable-* flag."));
     }
     const typeaware = /\{\s*name:\s*'oxlint-typeaware'[^\n]*/.exec(check);
-    if (typeaware && !typeaware[0].includes("'--deny-warnings'")) out.push(finding('locks/deny-warnings', 'bin/siso-check.ts', lineAt(check, typeaware.index), 'the type-aware oxlint step lost --deny-warnings: warnings pass.', "put '--deny-warnings' back in the oxlint-typeaware step."));
+    if (typeaware && !typeaware[0].includes("'--deny-warnings'")) {
+      out.push(finding('locks/deny-warnings', 'bin/siso-check.ts', lineAt(check, typeaware.index),
+        'the type-aware oxlint step lost --deny-warnings: warnings pass.',
+        "put '--deny-warnings' back in the oxlint-typeaware step."));
+    }
   }
-  out.push(...scriptFindings(repo), ...hookFindings(repo), ...codeownersFindings(repo, opts.allowKitPlaceholderOwners === true), ...propertyFindings(repo), ...proofFeatureFindings(repo));
+  out.push(...scriptFindings(repo), ...hookFindings(repo), ...codeownersFindings(repo, opts.allowKitPlaceholderOwners === true));
+  out.push(...propertyFindings(repo), ...proofFeatureFindings(repo));
   out.push(...checkDaemonParity(repo, opts.ciMode));
   const wf = opts.workflow ?? '.github/workflows/verify.yml';
   const wfText = read(repo, wf);

@@ -750,7 +750,8 @@ function parseLint(r: ToolRun): { ok: boolean; findings: Finding[] } {
   const findings: Finding[] = [];
   for (const m of text.matchAll(/^(.+?):(\d+):\d+: (.*?)(?: \[(\w+)\/(\S+)\])?$/gm)) {
     findings.push({ gate: 'lint', rule: `lint/${m[5] ?? 'oxlint'}`, file: m[1] ?? '.', line: Number(m[2]), message: m[3] ?? '',
-      fix: 'fix the lint finding; the kit lint config is strict on purpose.', see: 'packages/lint/oxlint.json', severity: m[4] === 'Warning' ? 'warn' : 'error', kind: 'safety' });
+      fix: 'fix the lint finding; the kit lint config is strict on purpose.', see: 'packages/lint/oxlint.json',
+      severity: m[4] === 'Warning' ? 'warn' : 'error', kind: 'safety' });
   }
   if (r.status !== 0 && findings.length === 0) return failed(`oxlint exited ${String(r.status)} with no finding it could name: ${brief(text) || 'no output'}`);
   return { ok: r.status === 0, findings };
