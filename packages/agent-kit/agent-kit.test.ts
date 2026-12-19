@@ -704,10 +704,14 @@ test('8. security hardening: traversal version, symlink aliases, dir collision, 
 test('9. dogfood: syncing the REAL skills/ into a fresh consumer passes doctor and route-check; one tampered byte fails both closed', (t) => {
   const consumer = makeTmp(t, 'dogfood-consumer');
   put(consumer, { 'README.md': '# consumer\n' });
-  const real = readdirSync(join(KIT_ROOT, 'skills')).toSorted();
+  const BEDROCK_ONLY = ['siso-bedrock-owner', 'siso-benchmark-promoter', 'siso-gold-miner', 'siso-research-scout'];
+  const real = readdirSync(join(KIT_ROOT, 'skills')).toSorted().filter((n) => !BEDROCK_ONLY.includes(n));
   assert.ok(real.length >= 14, `real fleet has ${real.length} skills`);
   const synced = syncAgentKit(opts(consumer, KIT_ROOT, '2.3.0'));
   assert.equal(synced.ok && synced.applied, true, JSON.stringify(synced.errors));
+  for (const n of BEDROCK_ONLY) {
+    for (const h of ['.claude', '.codex', '.agents']) assert.equal(existsSync(join(consumer, h, 'skills', `global-${n}`)), false, `${h} ${n} stays upstream`);
+  }
   const installed = real.flatMap((n) => ['.claude', '.codex', '.agents'].map((h) => `${h}/skills/global-${n}/SKILL.md`));
   for (const p of installed) {
     assert.equal(read(consumer, p), read(KIT_ROOT, `skills/${p.split('/')[2]?.slice('global-'.length) ?? ''}/SKILL.md`), p);
@@ -866,4 +870,16 @@ test('runRouteCheck fails closed when .siso/claims.json has a fabricated claim',
   mkdirSync(join(dir, '.siso'), { recursive: true });
   writeFileSync(join(dir, '.siso/claims.json'), JSON.stringify({ claims: [{ kind: 'file', path: 'ghost.ts' }] }));
   assert.ok(runRouteCheck(dir, { nowMs: Date.now() }).findings.some((f) => f.code === 'GUARD_CLAIMS_FAILED'));
+});
+
+test('a skill marked "audience": "bedrock" never lands in a client, and marking an installed one removes it on the next sync', (t) => {
+  const s = stage(t);
+  assert.equal(syncAgentKit(opts(s.clientB, s.v1, '1.0.0')).applied, true);
+  assert.equal(existsSync(join(s.clientB, '.claude/skills/global-eval-first/SKILL.md')), true);
+  put(s.v11, { 'skills/eval-first/skill.json': { machineGate: 'gate.sh', audience: 'bedrock' } });
+  const r = syncAgentKit(opts(s.clientB, s.v11, '1.1.0'));
+  assert.equal(r.ok && r.applied, true, JSON.stringify(r.errors));
+  for (const h of ['.claude', '.codex', '.agents']) assert.equal(existsSync(join(s.clientB, h, 'skills/global-eval-first')), false, h);
+  assert.equal(existsSync(join(s.clientB, '.claude/skills/global-route-discipline/SKILL.md')), true, 'client-facing skills still sync');
+  assert.equal(doctorAgentKit(s.clientB, '1.1.0').ok, true);
 });

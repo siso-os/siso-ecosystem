@@ -345,7 +345,9 @@ test('every skill ships a skill.json pinned to its exact SKILL.md bytes and an e
   for (const skill of Object.keys(SPECIFIC_GATES)) assert.ok(FLEET.includes(skill), skill);
   for (const name of FLEET) {
     const m = readJsonFile(join(ROOT, 'skills', name, 'skill.json')) as Obj;
-    assert.deepEqual(Object.keys(m), ['schema', 'machineGate', 'skillSha256'], name);
+    const bedrockOnly = ['siso-bedrock-owner', 'siso-benchmark-promoter', 'siso-gold-miner', 'siso-research-scout'].includes(name);
+    assert.deepEqual(Object.keys(m), ['schema', 'machineGate', 'skillSha256', ...(bedrockOnly ? ['audience'] : [])], name);
+    if (bedrockOnly) assert.equal(m['audience'], 'bedrock', name);
     assert.equal(m['schema'], 'siso.skill-eval/1', name);
     const expectedGate = SPECIFIC_GATES[name] ?? 'evals/verify-skills.ts';
     assert.equal(m['machineGate'], expectedGate, name);

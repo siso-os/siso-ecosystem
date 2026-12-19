@@ -1,4 +1,4 @@
-// Tests for any-device distributed CI primitives promoted from HALO into Bedrock packages/ci.
+// Tests for any-device distributed CI primitives promoted from a client repo into Bedrock packages/ci.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -72,11 +72,11 @@ test('warm controller enforces trunk-only buildinfo writes (E1) and deterministi
   const repo = makeTempRepo(t, 'siso-ci-warm-');
   const sha = git(repo, 'rev-parse', 'HEAD');
   const dir = warmDir(repo, join(repo, '.cache'));
-  const trunkEnv = warmTypecheckEnv({ baseSha: sha, headSha: sha }, dir, 'HALO');
-  const prEnv = warmTypecheckEnv({ baseSha: sha, headSha: 'b'.repeat(40) }, dir, 'HALO');
-  assert.equal(trunkEnv['HALO_TSBUILDINFO_WRITE'], '1');
-  assert.equal(prEnv['HALO_TSBUILDINFO_WRITE'], '0');
-  assert.equal(trunkEnv['HALO_TSBUILDINFO_DIR'], prEnv['HALO_TSBUILDINFO_DIR']);
+  const trunkEnv = warmTypecheckEnv({ baseSha: sha, headSha: sha }, dir, 'CLIENT');
+  const prEnv = warmTypecheckEnv({ baseSha: sha, headSha: 'b'.repeat(40) }, dir, 'CLIENT');
+  assert.equal(trunkEnv['CLIENT_TSBUILDINFO_WRITE'], '1');
+  assert.equal(prEnv['CLIENT_TSBUILDINFO_WRITE'], '0');
+  assert.equal(trunkEnv['CLIENT_TSBUILDINFO_DIR'], prEnv['CLIENT_TSBUILDINFO_DIR']);
 
   assert.deepEqual(decidePool(null, 'k1', null), { start: 'cold' });
   assert.deepEqual(decidePool({ socket: '/s', snapshotKey: 'k1', pid: 1 }, 'k1', null), { reuse: { socket: '/s', snapshotKey: 'k1', pid: 1 } });
@@ -421,35 +421,35 @@ test('evaluateLandReadiness closes both merge-guard holes: never overrides red r
   };
   const goodProof = parseLocalProof({
     schema: LOCAL_PROOF_SCHEMA, ok: true, baseSha, headSha, mergeTree: treeSha, doctorOk: true, envHash,
-    checks: [{ name: 'halo-ci-v3', ok: true }],
+    checks: [{ name: 'client-ci-v3', ok: true }],
   });
   assert.ok(goodProof !== null);
 
   // Local proof + remote green covers all required checks cleanly.
   const pass = evaluateLandReadiness({
-    pr, requiredChecks: ['v3 gate', 'halo-ci-v3'], localProof: goodProof, expectedMergeTree: treeSha, expectedBaseSha: baseSha,
+    pr, requiredChecks: ['v3 gate', 'client-ci-v3'], localProof: goodProof, expectedMergeTree: treeSha, expectedBaseSha: baseSha,
   });
   assert.equal(pass.ok, true);
   assert.equal(pass.mode, 'local-proof');
 
   // Hole B closed: red remote check on exact head MUST refuse even with green local proof!
   const redRemote = evaluateLandReadiness({
-    pr: { ...pr, remoteChecks: new Map([['v3 gate', 'success'], ['halo-ci-v3', 'failure']]) },
-    requiredChecks: ['v3 gate', 'halo-ci-v3'], localProof: goodProof, expectedMergeTree: treeSha, expectedBaseSha: baseSha,
+    pr: { ...pr, remoteChecks: new Map([['v3 gate', 'success'], ['client-ci-v3', 'failure']]) },
+    requiredChecks: ['v3 gate', 'client-ci-v3'], localProof: goodProof, expectedMergeTree: treeSha, expectedBaseSha: baseSha,
   });
   assert.equal(redRemote.ok, false);
   assert.match(redRemote.reasons[0] ?? '', /failure/);
 
   // Stale base SHA refused.
   const staleBase = evaluateLandReadiness({
-    pr, requiredChecks: ['halo-ci-v3'], localProof: goodProof, expectedMergeTree: treeSha, expectedBaseSha: '9'.repeat(40),
+    pr, requiredChecks: ['client-ci-v3'], localProof: goodProof, expectedMergeTree: treeSha, expectedBaseSha: '9'.repeat(40),
   });
   assert.equal(staleBase.ok, false);
   assert.match(staleBase.reasons[0] ?? '', /stale base/);
 
   // Unverified device (doctorOk=false) refused.
   const badDoctor = evaluateLandReadiness({
-    pr, requiredChecks: ['halo-ci-v3'], localProof: { ...goodProof, doctorOk: false }, expectedMergeTree: treeSha, expectedBaseSha: baseSha,
+    pr, requiredChecks: ['client-ci-v3'], localProof: { ...goodProof, doctorOk: false }, expectedMergeTree: treeSha, expectedBaseSha: baseSha,
   });
   assert.equal(badDoctor.ok, false);
 
@@ -485,7 +485,7 @@ test('landMain --local-proof fetches refs/pull/<N>/head into origin/pr/<N> and v
   const proofPath = join(binDir, 'proof.json');
   writeFileSync(proofPath, JSON.stringify({
     schema: LOCAL_PROOF_SCHEMA, ok: true, baseSha, headSha, mergeTree: mt.tree, doctorOk: true, envHash: '4'.repeat(64),
-    checks: [{ name: 'halo-ci-v3', ok: true }],
+    checks: [{ name: 'client-ci-v3', ok: true }],
   }));
   const prJson = JSON.stringify({ state: 'OPEN', headRefOid: headSha, baseRefName: 'main', baseRefOid: baseSha });
   const ghPath = join(binDir, 'gh');
@@ -505,7 +505,7 @@ test('landMain --local-proof fetches refs/pull/<N>/head into origin/pr/<N> and v
 
   let out = '', err = '';
   const code = landMain(
-    ['--pr', '7', '--repo', 'org/repo', '--require', 'halo-ci-v3', '--local-proof', proofPath, '--dry-run', '--cwd', work],
+    ['--pr', '7', '--repo', 'org/repo', '--require', 'client-ci-v3', '--local-proof', proofPath, '--dry-run', '--cwd', work],
     work, (s) => { out += s; }, (s) => { err += s; },
   );
   assert.equal(code, 0, err);
