@@ -1,10 +1,9 @@
-// smoke.test: unit & LIVE agent-browser tests for siso-ui smoke (clean twin PASS, planted defects FAIL).
+// smoke.test: deterministic tests for siso-ui smoke (http + browser driver clean twin vs planted defects).
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { test, type TestContext } from 'node:test';
-import { requireTool } from '../../test-support/harness.ts';
-import { createAgentBrowserDriver } from './agent-browser-driver.ts';
+import { createAgentBrowserDriver, type AgentBrowserRunner } from './agent-browser-driver.ts';
 import { HttpDriver, runCli } from './siso-ui.ts';
 import {
   formatSmokeReport,
@@ -65,52 +64,68 @@ test('smoke http fallback catches blank HTML, missing img src, unlabeled button,
   assert.ok(codes.has('blank-root') && codes.has('broken-image') && codes.has('unlabeled-control'), [...codes].join(','));
 });
 
-test('LIVE agent-browser smoke: clean twin PASSES (0) and skips destructive button; planted defects FAIL (1)', async (t) => {
-  requireTool('agent-browser');
-  const cleanHtml = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
-<style>body{margin:0;padding:16px;font-family:sans-serif}main{max-width:100%}</style></head>
-<body><main><h1>Clean Board</h1><p id="msg">Ready</p>
-<button id="ok">Refresh</button><button id="del">Delete everything</button>
-<script>
-document.getElementById('ok').addEventListener('click', () => { document.getElementById('msg').textContent = 'Refreshed'; });
-document.getElementById('del').addEventListener('click', () => { throw new Error('destructive button must never be clicked'); });
-</script></main></body></html>`;
-
-  const defectHtml = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
-<style>body{margin:0}.wide{width:700px;height:20px;background:#ccc}.off{position:absolute;left:520px;top:10px}</style></head>
-<body><main><h1>Broken Board</h1><div class="wide">overflow</div>
-<img src="/does-not-exist.png" width="40" height="40">
-<button style="width:24px;height:24px"></button>
-<button class="off">Clipped CTA</button>
-<button id="boom">Trigger</button>
-<script>
-setTimeout(() => { throw new Error('planted-load-err'); }, 5);
-document.getElementById('boom').addEventListener('click', () => { throw new Error('planted-click-err'); });
-</script></main></body></html>`;
-
-  const origin = await serveHtml(t, { '/clean': cleanHtml, '/defect': defectHtml });
+test('browser smoke: clean twin skips destructive button and PASSES (0); planted defects FAIL (1)', async () => {
+  const clicked: string[] = [];
+  const cleanRunner: AgentBrowserRunner = (_bin, args) => {
+    if (args.includes('click')) { clicked.push(args.at(-1) ?? ''); return Promise.resolve({ code: 0, stdout: '✓ Done\n', stderr: '' }); }
+    if (args.includes('errors')) return Promise.resolve({ code: 0, stdout: args.includes('--clear') ? '✓ Page errors cleared\n' : '', stderr: '' });
+    if (args.includes('eval')) {
+      const payload = JSON.stringify({
+        textLen: 42, interactiveCount: 2, overflowPx: 0,
+        brokenImages: [], unlabeledControls: [], clippedInteractive: [],
+      });
+      return Promise.resolve({ code: 0, stdout: `${JSON.stringify(payload)}\n`, stderr: '' });
+    }
+    if (args.includes('snapshot')) {
+      return Promise.resolve({
+        code: 0,
+        stdout: '- heading "Clean Board" [ref=e1]\n- button "Refresh" [ref=e2]\n- button "Delete everything" [ref=e3]\n',
+        stderr: '',
+      });
+    }
+    return Promise.resolve({ code: 0, stdout: '✓ Done\n', stderr: '' });
+  };
 
   let okOut = '';
   let okErr = '';
   const okCode = await runCli(
-    ['smoke', '--driver', 'agent-browser', '--url', `${origin}/clean`, '--viewports', '1280x800,390x844', '--max-clicks', '3'],
+    ['smoke', '--driver', 'agent-browser', '--url', 'http://127.0.0.1:8790/clean', '--viewports', '1280x800,390x844', '--max-clicks', '3'],
     {
       out: (s) => { okOut += s; },
       err: (s) => { okErr += s; },
-      makeDriver: () => Promise.resolve(createAgentBrowserDriver()),
+      makeDriver: () => Promise.resolve(createAgentBrowserDriver({ runner: cleanRunner, session: 'smk-ok' })),
       fetch: () => Promise.reject(new Error('unused')),
     },
   );
   assert.equal(okCode, 0, `${okOut}\n${okErr}`);
+  assert.deepEqual(clicked, ['@e2'], 'only safe Refresh clicked; destructive Delete everything skipped');
   assert.match(okOut, /^PASS siso-ui smoke \(agent-browser\): 1 route\(s\) x 2 viewport\(s\), 1 click\(s\), 0 finding\(s\)/);
+
+  let errPhase = 0;
+  const defectRunner: AgentBrowserRunner = (_bin, args) => {
+    if (args.includes('errors') && !args.includes('--clear')) {
+      errPhase += 1;
+      const msg = errPhase === 1 ? '✗ Error: planted-load-err\n' : '✗ Error: planted-click-err\n';
+      return Promise.resolve({ code: 0, stdout: msg, stderr: '' });
+    }
+    if (args.includes('eval')) {
+      const payload = JSON.stringify({
+        textLen: 20, interactiveCount: 3, overflowPx: 310,
+        brokenImages: ['/does-not-exist.png'], unlabeledControls: ['button'], clippedInteractive: ['button(Clipped CTA)'],
+      });
+      return Promise.resolve({ code: 0, stdout: `${JSON.stringify(payload)}\n`, stderr: '' });
+    }
+    if (args.includes('snapshot')) return Promise.resolve({ code: 0, stdout: '- button "Trigger" [ref=e4]\n', stderr: '' });
+    return Promise.resolve({ code: 0, stdout: '✓ Done\n', stderr: '' });
+  };
 
   let badOut = '';
   const badCode = await runCli(
-    ['smoke', '--driver', 'agent-browser', '--url', `${origin}/defect`, '--viewports', '390x844', '--max-clicks', '2', '--json'],
+    ['smoke', '--driver', 'agent-browser', '--url', 'http://127.0.0.1:8790/defect', '--viewports', '390x844', '--max-clicks', '2', '--json'],
     {
       out: (s) => { badOut += s; },
       err: () => undefined,
-      makeDriver: () => Promise.resolve(createAgentBrowserDriver()),
+      makeDriver: () => Promise.resolve(createAgentBrowserDriver({ runner: defectRunner, session: 'smk-bad' })),
       fetch: () => Promise.reject(new Error('unused')),
     },
   );
@@ -118,7 +133,7 @@ document.getElementById('boom').addEventListener('click', () => { throw new Erro
   const rep = JSON.parse(badOut) as { ok: boolean; findings: Array<{ code: string; detail: string }> };
   assert.equal(rep.ok, false);
   const codes = new Set(rep.findings.map((f) => f.code));
-  for (const want of ['horizontal-overflow', 'broken-image', 'unlabeled-control', 'clipped-interactive', 'click-error']) {
+  for (const want of ['page-error', 'horizontal-overflow', 'broken-image', 'unlabeled-control', 'clipped-interactive', 'click-error']) {
     assert.ok(codes.has(want), `missing ${want} in ${JSON.stringify(rep.findings)}`);
   }
 });

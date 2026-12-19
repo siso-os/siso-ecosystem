@@ -108,9 +108,9 @@ interface DomProbe {
 
 const DOM_PROBE_JS = `(() => {
   const vis = (el) => {
+    if (el.closest('[aria-hidden="true"], [hidden], [inert]')) return false;
     const cs = getComputedStyle(el);
-    if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0) return false;
-    return !el.hidden && el.getAttribute('aria-hidden') !== 'true';
+    return cs.display !== 'none' && cs.visibility !== 'hidden' && Number(cs.opacity) !== 0;
   };
   const labelOf = (el) => {
     const al = (el.getAttribute('aria-label') || '').trim();
@@ -147,6 +147,7 @@ const DOM_PROBE_JS = `(() => {
   const interSel = 'button, a[href], input:not([type="hidden"]), select, textarea, [role="button"], [role="tab"]';
   const inter = [...document.querySelectorAll(interSel)].filter(vis);
   for (const el of inter) {
+    if (el.tabIndex < 0) continue;
     const r = el.getBoundingClientRect();
     if (r.width === 0 || r.height === 0) continue;
     if (r.right > iw + 1 || r.left < -1) {

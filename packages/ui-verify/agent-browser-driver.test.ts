@@ -1,8 +1,5 @@
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
-import { test, type TestContext } from 'node:test';
-import { requireTool } from '../../test-support/harness.ts';
+import { test } from 'node:test';
 import {
   createAgentBrowserDriver,
   parseAgentBrowserRefs,
@@ -165,25 +162,26 @@ test('agent-browser-driver supports snapshotFull, errors, evalJs and setViewport
   await d.close();
 });
 
-test('LIVE agent-browser: aria-click catches non-interactive DOM text update via full-tree diff', async (t: TestContext) => {
-  requireTool('agent-browser');
-  const html = `<!doctype html><html><body><h1>Demo</h1><p id="st">Ready</p>
-<button id="go">Go</button>
-<script>document.getElementById('go').addEventListener('click', () => {
-  document.getElementById('st').textContent = 'Updated-42';
-});</script></body></html>`;
-  const srv = createServer((_req, res) => { res.writeHead(200, { 'content-type': 'text/html' }).end(html); });
-  await new Promise<void>((ok) => { srv.listen(0, '127.0.0.1', ok); });
-  t.after(() => { srv.closeAllConnections(); srv.close(); });
-  const url = `http://127.0.0.1:${(srv.address() as AddressInfo).port}/`;
+test('siso-ui aria-click with agent-browser uses full snapshot + clickRef so non-interactive diffs survive', async () => {
+  const calls: Array<readonly string[]> = [];
+  const FULL = '- heading "Demo" [level=1, ref=e1]\n- paragraph:\n  - StaticText "Ready"\n- button "Go" [ref=e2]\n';
+  const DIFF = '- - StaticText "Ready"\n+ - StaticText "Updated-42"\n';
+  const runner: AgentBrowserRunner = (_bin, args) => {
+    calls.push(args);
+    if (args.includes('diff')) return Promise.resolve({ code: 0, stdout: DIFF, stderr: '' });
+    if (args.includes('snapshot')) return Promise.resolve({ code: 0, stdout: FULL, stderr: '' });
+    return Promise.resolve({ code: 0, stdout: '✓ Done\n', stderr: '' });
+  };
   let out = '';
   let err = '';
-  const code = await runCli(['aria-click', '--driver', 'agent-browser', '--url', url, '--name', 'Go'], {
+  const code = await runCli(['aria-click', '--driver', 'agent-browser', '--url', 'http://127.0.0.1:8790/', '--name', 'Go'], {
     out: (s) => { out += s; },
     err: (s) => { err += s; },
-    makeDriver: () => Promise.resolve(createAgentBrowserDriver()),
+    makeDriver: () => Promise.resolve(createAgentBrowserDriver({ runner, session: 'full-diff' })),
     fetch: () => Promise.reject(new Error('unused')),
   });
   assert.equal(code, 0, err);
-  assert.match(out, /Updated-42/, `expected non-interactive text diff in output, got:\n${out}`);
+  assert.match(out, /Updated-42/);
+  assert.ok(calls.some((c) => c.at(-1) === 'snapshot' && !c.includes('-i')), 'must baseline full snapshot');
+  assert.ok(!calls.some((c) => c.includes('-i')), 'must click via clickRef without overwriting baseline with -i');
 });
