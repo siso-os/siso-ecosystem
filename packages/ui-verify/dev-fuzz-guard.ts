@@ -11,20 +11,29 @@ import { pathToFileURL } from 'node:url'
 export type OriginKind = 'loopback' | 'dev' | 'live' | 'other' | 'invalid'
 export interface Verdict { allowed: boolean; kind: OriginKind; host: string; reason: string }
 
-export function classifyOrigin(raw: string): Verdict {
+const parseHostList = (raw: string | undefined): Set<string> =>
+  new Set((raw ?? '').split(',').map((h) => h.trim().toLowerCase().replace(/\.+$/, '')).filter(Boolean))
+
+const isDevLabelHost = (host: string): boolean => /^dev(?:\.|-)/.test(host) && host.includes('.')
+
+export function classifyOrigin(raw: string, env: NodeJS.ProcessEnv = process.env): Verdict {
   let u: URL
   try { u = new URL(raw) } catch { return { allowed: false, kind: 'invalid', host: '', reason: `"${raw}" is not an absolute URL` } }
   const host = u.hostname.toLowerCase().replace(/\.+$/, '')
   const no = (kind: OriginKind, reason: string): Verdict => ({ allowed: false, kind, host, reason })
   if (u.protocol !== 'http:' && u.protocol !== 'https:') return no('invalid', `protocol ${u.protocol} is not http(s)`)
   if (u.username || u.password) return no('invalid', 'credentials in the URL are refused (userinfo can disguise the real host)')
+  const liveHosts = parseHostList(env['SISO_LIVE_HOSTS'])
+  if (liveHosts.has(host)) return no('live', `${host} is listed in SISO_LIVE_HOSTS: fuzzing LIVE is forbidden`)
   if (host === 'example.com' || host.endsWith('.example.com')) {
     if (host === 'dev.example.com' || host.endsWith('.dev.example.com')) return { allowed: true, kind: 'dev', host, reason: 'dev drill host' }
     return no('live', `${host} is LIVE or a non-dev product host: fuzzing it is forbidden`)
   }
   const v4 = /^127\.\d+\.\d+\.\d+$/.test(host)
   if (v4 || host === 'localhost' || host.endsWith('.localhost') || host === '[::1]') return { allowed: true, kind: 'loopback', host, reason: 'loopback' }
-  return no('other', `${host || '(empty host)'} is neither loopback nor dev.example.com`)
+  const devHosts = parseHostList(env['SISO_DEV_HOSTS'])
+  if (devHosts.has(host) && isDevLabelHost(host)) return { allowed: true, kind: 'dev', host, reason: 'allowlisted SISO_DEV_HOSTS dev host' }
+  return no('other', `${host || '(empty host)'} is neither loopback nor dev.* (allowlist via SISO_DEV_HOSTS)`)
 }
 
 export const assertDrillOrigin = (url: string): Verdict => {

@@ -2,7 +2,7 @@
 // clean twin), REAL odiff on PNGs generated here (identical pair, one shifted pixel), and the CSP lint on bad vs clean.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { writeFileSync } from 'node:fs'
+import { chmodSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
@@ -100,5 +100,35 @@ describe('ui-gate', { concurrency: true }, () => {
     assert.equal(lintCsp('').exit, 1)
     assert.deepEqual(lintCsp("default-src 'self'; script-src 'self' 'nonce-r4nd0m'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'"),
       { exit: 0, tool: 'csp', checked: 5, findings: [], launched: false })
+  })
+
+  test('bombadilArgs forwards viewport/spec/reproduce/cookies/headers; cookie-file enforces 0600; --help exits 0', async (t) => {
+    assert.deepEqual(
+      bombadilArgs('http://127.0.0.1:1/', '10s', '/x/t.bin', {
+        width: 390, height: 844, spec: '/x/spec.ts', cookies: ['sid=1'], headers: ['X-Test=1'],
+      }),
+      [
+        'browser', 'test', '--headless', '--exit-on-violation', '--time-limit', '10s',
+        '--width', '390', '--height', '844', '--cookie', 'sid=1', '--header', 'X-Test=1',
+        '--output-path', '/x/t.bin', 'http://127.0.0.1:1/', '/x/spec.ts',
+      ],
+    )
+    assert.deepEqual(
+      bombadilArgs('http://127.0.0.1:1/', '10s', '/x/t.bin', { reproduce: '/x/old.bin' }),
+      ['browser', 'test', '--headless', '--reproduce', '/x/old.bin', '--output-path', '/x/t.bin', 'http://127.0.0.1:1/'],
+    )
+    const dir = makeTmp(t, 'ui-cookie')
+    const wide = join(dir, 'cookies.txt')
+    writeFileSync(wide, 'sid=test\n')
+    chmodSync(wide, 0o644)
+    const badPerm = await runBombadil('http://127.0.0.1:9/', { cookieFile: wide, bin: join(dir, 'never') })
+    assert.equal(badPerm.exit, 2)
+    assert.match(badPerm.findings[0] ?? '', /mode 0600/)
+    const badDim = await runBombadil('http://127.0.0.1:9/', { width: 100, bin: join(dir, 'never') })
+    assert.equal(badDim.exit, 2)
+    assert.match(badDim.findings[0] ?? '', /--width/)
+    let help = ''
+    assert.equal(await main(['--help'], (s) => { help += s }), 0)
+    assert.match(help, /--width=W/)
   })
 })

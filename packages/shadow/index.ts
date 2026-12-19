@@ -5,5 +5,9 @@ export { flatten, isOpaqueId, isSacred, learnNoise, MONEY_KEY, shadowDiff, shape
 export type { DiffFinding, DiffKind, Exchange, ShadowReport, WireResponse } from './diff.ts'
 export { parseTrace } from './trace.ts'
 // The wire-contract gate: oasdiff breaking-change check and the Schemathesis v2-vs-v3 differential (api-parity-gate.ts).
-export { main as apiParityMain, runOasDiff, runSchemathesisDiff } from './api-parity-gate.ts'
-export type { GateResult as ApiParityResult } from './api-parity-gate.ts'
+export { main as apiParityMain, runOasDiff, runSchemathesisDiff, runSchemathesisSingle } from './api-parity-gate.ts'
+export type {
+  GateResult as ApiParityResult,
+  SchemathesisDiffOptions,
+  SchemathesisSingleOptions,
+} from './api-parity-gate.ts'

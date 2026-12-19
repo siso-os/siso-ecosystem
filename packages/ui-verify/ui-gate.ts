@@ -1,12 +1,12 @@
 // ui-gate: three UI walls on real tools, each failing closed.
-//   node ui-gate.ts bombadil <url> [--time-limit=10s]   Bombadil random exploration (behind dev-fuzz-guard: loopback/dev only)
+//   node ui-gate.ts bombadil <url> [--time-limit=10s] [--width=W] [--height=H] [--spec=F] [--reproduce=T] [--cookie-file=F] [--header=K=V]
 //   node ui-gate.ts odiff <base.png> <candidate.png>    odiff pixel comparison, any changed pixel or layout fails
 //   node ui-gate.ts csp '<Content-Security-Policy>'     built-in lint: unsafe-inline/eval, bare schemes, *, frame-ancestors, object-src
 // Exit: 0 clean over >0 checked items, 1 a finding (violation, pixel diff, weak CSP), 2 tool missing, refused URL or 0 checked.
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { classifyOrigin } from './dev-fuzz-guard.ts'
 
@@ -14,22 +14,89 @@ export type GateExit = 0 | 1 | 2
 export interface UiGateResult {
   readonly exit: GateExit; readonly tool: string; readonly checked: number; readonly findings: readonly string[]; readonly launched: boolean
 }
+export interface BombadilRunOptions {
+  readonly timeLimit?: string | undefined
+  readonly spec?: string | undefined
+  readonly width?: number | undefined
+  readonly height?: number | undefined
+  readonly reproduce?: string | undefined
+  readonly cookieFile?: string | undefined
+  readonly headers?: readonly string[] | undefined
+  readonly bin?: string
+  readonly env?: NodeJS.ProcessEnv
+}
 const fail2 = (tool: string, why: string, launched = false): UiGateResult => ({ exit: 2, tool, checked: 0, findings: [why], launched })
 const isMissing = (e: unknown): boolean => typeof e === 'object' && e !== null && 'code' in e && e.code === 'ENOENT'
 
-/** The exact Bombadil 0.8 command: headless, first violation ends the run, trace kept in `trace` (a temp file). */
-export const bombadilArgs = (url: string, timeLimit: string, trace: string): string[] =>
-  ['browser', 'test', '--headless', '--exit-on-violation', '--time-limit', timeLimit, '--output-path', trace, url]
+const readCookieLines = (cookieFile: string): { readonly cookies: readonly string[] } | { readonly error: string } => {
+  if (!existsSync(cookieFile)) return { error: `--cookie-file not found: ${cookieFile}` }
+  const mode = statSync(cookieFile).mode & 0o777
+  if (process.platform !== 'win32' && (mode & 0o077) !== 0) {
+    return { error: `--cookie-file ${cookieFile} must be mode 0600 (got ${mode.toString(8)})` }
+  }
+  const cookies = readFileSync(cookieFile, 'utf8')
+    .split('\n').map((l) => l.trim()).filter((l) => l !== '' && !l.startsWith('#'))
+  if (cookies.length === 0) return { error: `--cookie-file ${cookieFile} contains no cookies` }
+  return { cookies }
+}
+
+/** The exact Bombadil 0.8 command: headless, optional viewport/spec/cookies/headers/reproduce, trace kept in `trace`. */
+export const bombadilArgs = (
+  url: string,
+  timeLimit: string,
+  trace: string,
+  opts: {
+    readonly spec?: string | undefined
+    readonly width?: number | undefined
+    readonly height?: number | undefined
+    readonly reproduce?: string | undefined
+    readonly cookies?: readonly string[] | undefined
+    readonly headers?: readonly string[] | undefined
+  } = {},
+): string[] => {
+  const args = ['browser', 'test', '--headless']
+  if (opts.reproduce !== undefined) {
+    args.push('--reproduce', opts.reproduce)
+  } else {
+    args.push('--exit-on-violation', '--time-limit', timeLimit)
+  }
+  if (opts.width !== undefined) args.push('--width', String(opts.width))
+  if (opts.height !== undefined) args.push('--height', String(opts.height))
+  for (const c of opts.cookies ?? []) args.push('--cookie', c)
+  for (const h of opts.headers ?? []) args.push('--header', h)
+  args.push('--output-path', trace, url)
+  if (opts.spec !== undefined) args.push(opts.spec)
+  return args
+}
 
 /** Bombadil against `url`. dev-fuzz-guard judges the origin first: a refused URL never launches a browser. */
-export async function runBombadil(url: string, opts: { timeLimit?: string | undefined; bin?: string; env?: NodeJS.ProcessEnv } = {}): Promise<UiGateResult> {
-  const tool = 'bombadil', verdict = classifyOrigin(url)
+export async function runBombadil(url: string, opts: BombadilRunOptions = {}): Promise<UiGateResult> {
+  const tool = 'bombadil', verdict = classifyOrigin(url, opts.env)
   if (!verdict.allowed) return fail2(tool, `dev-fuzz-guard: REFUSED ${url}: ${verdict.reason}`)
   const limit = opts.timeLimit ?? '10s'
-  if (!/^\d{1,3}s$/.test(limit) || Number.parseInt(limit, 10) > 300) return fail2(tool, `--time-limit "${limit}" must be like 10s, at most 300s`)
+  if (opts.reproduce === undefined && (!/^\d{1,3}s$/.test(limit) || Number.parseInt(limit, 10) > 300)) {
+    return fail2(tool, `--time-limit "${limit}" must be like 10s, at most 300s`)
+  }
+  for (const [label, val] of [['--width', opts.width], ['--height', opts.height]] as const) {
+    if (val !== undefined && (!Number.isInteger(val) || val < 240 || val > 4096)) {
+      return fail2(tool, `${label} must be an integer 240..4096 (got ${String(val)})`)
+    }
+  }
+  const spec = opts.spec === undefined ? undefined : resolve(opts.spec)
+  if (spec !== undefined && !existsSync(spec)) return fail2(tool, `--spec not found: ${opts.spec}`)
+  const reproduce = opts.reproduce === undefined ? undefined : resolve(opts.reproduce)
+  if (reproduce !== undefined && !existsSync(reproduce)) return fail2(tool, `--reproduce trace not found: ${opts.reproduce}`)
+  let cookies: readonly string[] | undefined
+  if (opts.cookieFile !== undefined) {
+    const parsed = readCookieLines(resolve(opts.cookieFile))
+    if ('error' in parsed) return fail2(tool, parsed.error)
+    cookies = parsed.cookies
+  }
   const dir = mkdtempSync(join(tmpdir(), 'bedrock-bombadil-')), trace = join(dir, 'trace.bin'), bin = opts.bin ?? 'bombadil'
   try {
-    const args = bombadilArgs(url, limit, trace)
+    const args = bombadilArgs(url, limit, trace, {
+      spec, width: opts.width, height: opts.height, reproduce, cookies, headers: opts.headers,
+    })
     const r = await new Promise<{ status: number | null; out: string; missing: boolean }>((done) => {
       const p = spawn(bin, args, { env: { ...(opts.env ?? process.env), TMPDIR: dir }, cwd: dir, stdio: ['ignore', 'pipe', 'pipe'] }) // Chrome's profile too
       let out = ''
@@ -83,12 +150,31 @@ export function lintCsp(header: string): UiGateResult {
   return { exit: findings.length > 0 ? 1 : 0, tool: 'csp', checked: dirs.size, findings, launched: false }
 }
 
+const UI_GATE_USAGE = [
+  'usage: ui-gate.ts bombadil <url> [--time-limit=10s] [--width=W] [--height=H] [--spec=F] [--reproduce=T] [--cookie-file=F] [--header=K=V]',
+  '     | ui-gate.ts odiff <base.png> <candidate.png>',
+  '     | ui-gate.ts csp <policy>',
+].join('\n')
+
 export async function main(argv: readonly string[], out: (s: string) => void = (s) => void process.stdout.write(s)): Promise<GateExit> {
+  if (argv.includes('--help') || argv.includes('-h')) {
+    out(`${UI_GATE_USAGE}\n`)
+    return 0
+  }
   const pos = argv.filter((a) => !a.startsWith('--')), [cmd, a = '', b = ''] = pos
-  const r = cmd === 'bombadil' && pos.length === 2 ? await runBombadil(a, { timeLimit: argv.find((x) => x.startsWith('--time-limit='))?.slice(13) })
+  const flag = (k: string): string | undefined => argv.find((x) => x.startsWith(`--${k}=`))?.slice(k.length + 3)
+  const intFlag = (k: string): number | undefined => {
+    const raw = flag(k)
+    return raw === undefined ? undefined : Number(raw)
+  }
+  const headers = argv.filter((x) => x.startsWith('--header=')).map((x) => x.slice(9))
+  const r = cmd === 'bombadil' && pos.length === 2 ? await runBombadil(a, {
+    timeLimit: flag('time-limit'), spec: flag('spec'), width: intFlag('width'), height: intFlag('height'),
+    reproduce: flag('reproduce'), cookieFile: flag('cookie-file'), headers: headers.length > 0 ? headers : undefined,
+  })
     : cmd === 'odiff' && pos.length === 3 ? runOdiff([[a, b]])
       : cmd === 'csp' && pos.length === 2 ? lintCsp(a)
-        : fail2('usage', 'usage: ui-gate.ts bombadil <url> [--time-limit=10s] | odiff <base.png> <candidate.png> | csp <policy>')
+        : fail2('usage', UI_GATE_USAGE)
   out(`${r.exit === 0 ? 'PASS' : r.exit === 1 ? 'FAIL' : 'ERROR'} ${r.tool}: ${r.checked} checked${r.findings.map((f) => `\n  ${f}`).join('')}\n`)
   return r.exit
 }

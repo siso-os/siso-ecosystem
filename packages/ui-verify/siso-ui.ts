@@ -1,13 +1,12 @@
 #!/usr/bin/env node
 // siso-ui: one small CLI an agent uses to LOOK at a built UI and poke it, DEV and loopback only.
-//   siso-ui.ts snapshot   --url <page> [--json] [--html]        compact ARIA YAML of the page (>= 5x smaller than its HTML)
-//   siso-ui.ts aria-click --url <page> --name <label> [--role r] [--nth n]   click the ONE control whose accessible name is exactly <label>
-//   siso-ui.ts screenshot --url <page> --out <file.png>         needs a real browser: --driver playwright
-//   siso-ui.ts api-get    <path> --url <origin>                 GET <origin><path>, same-origin only, status + body
-// Safety: the DEV-only blocklist (dev-fuzz-guard) runs BEFORE any driver starts and again on every redirect hop and every
-// sub-request: a LIVE / production / unknown host exits 1 with REFUSED and nothing is fetched. There is no flag to bypass it.
-// Drivers: the built-in http driver (fetch + the zero-dependency HTML->ARIA serializer below; no JS runs, so it is for SSR
-// and API checks and unit tests) or --driver playwright, a thin adapter over real Chromium when `playwright` is installed.
+//   siso-ui.ts snapshot   --url <page> [--full] [--json] [--html]  compact ARIA YAML (>= 5x smaller than HTML)
+//   siso-ui.ts smoke      --url <page> [--routes /a,/b] [--viewports 1280x800,390x844] [--max-clicks 3] [--json]
+//   siso-ui.ts aria-click --url <page> --name <label> [--role r] [--nth n]  click one control + diff snapshot
+//   siso-ui.ts screenshot --url <page> --out <file.png>  needs --driver agent-browser or --driver playwright
+//   siso-ui.ts api-get    <path> --url <origin>          GET <origin><path>, same-origin only, status + body
+// Safety: dev-fuzz-guard runs BEFORE any driver starts and on every redirect hop / sub-request. No bypass flag.
+// Drivers: http (zero-dep fetch + HTML->ARIA), agent-browser (real Chromium + @e refs), or playwright.
 // `snapshot --json` also emits the controls in ui-structure-lock's shape, so `lockFeature` / `verifyLock` take them directly.
 import { mkdirSync, realpathSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -16,6 +15,7 @@ import { parseArgs } from 'node:util';
 import { createAgentBrowserDriver, parseAgentBrowserRefs } from './agent-browser-driver.ts';
 import { assertDrillOrigin, classifyOrigin } from './dev-fuzz-guard.ts';
 import { diffAria } from './route-har-replay.ts';
+import { formatSmokeReport, parseRoutes, parseViewports, runSmoke } from './smoke.ts';
 import { auditMatrixReceiptFile, auditRepoUi } from './ui-parity-vaccines.ts';
 import { controlsOf, type Control } from './ui-structure-lock.ts';
 
@@ -196,7 +196,12 @@ export interface UiDriver {
   screenshot(path: string): Promise<void>;
   close(): Promise<void>;
   snapshotInteractive?(): Promise<string>;
+  snapshotFull?(): Promise<string>;
   diffSnapshot?(): Promise<string>;
+  errors?(opts?: { readonly clear?: boolean }): Promise<string>;
+  evalJs?(expression: string): Promise<string>;
+  setViewport?(width: number, height: number): Promise<void>;
+  clickRef?(ref: string): Promise<void>;
 }
 
 export type FetchFn = (input: string, init?: RequestInit) => Promise<Response>;
@@ -344,18 +349,29 @@ const realDeps: CliDeps = {
   fetch: timedFetch,
 };
 
+const SISO_UI_USAGE = [
+  'usage: siso-ui.ts snapshot|smoke|aria-click|screenshot|api-get --url <url>',
+  '     | siso-ui.ts audit --repo <dir> | matrix --trace <file>',
+  'flags: --driver http|agent-browser|playwright --full --json --html',
+  '       --routes /a,/b --viewports 1280x800,390x844 --max-clicks 3',
+].join('\n');
+
 export async function runCli(argv: readonly string[], deps: CliDeps = realDeps): Promise<number> {
   let parsed;
   try {
     const cliOptions = {
       url: { type: 'string' }, name: { type: 'string' }, role: { type: 'string' }, nth: { type: 'string' },
       out: { type: 'string' }, repo: { type: 'string' }, trace: { type: 'string' },
-      driver: { type: 'string', default: 'http' }, json: { type: 'boolean', default: false },
-      html: { type: 'boolean', default: false }, 'require-embedded': { type: 'boolean', default: false },
+      routes: { type: 'string' }, viewports: { type: 'string' }, 'max-clicks': { type: 'string' },
+      driver: { type: 'string' }, json: { type: 'boolean', default: false },
+      html: { type: 'boolean', default: false }, full: { type: 'boolean', default: false },
+      help: { type: 'boolean', short: 'h', default: false },
+      'require-embedded': { type: 'boolean', default: false },
     } as const;
     parsed = parseArgs({ args: [...argv], allowPositionals: true, strict: true, options: cliOptions });
   } catch (e) { deps.err(`siso-ui: ${e instanceof Error ? e.message : String(e)}\n`); return 2; }
   const { values, positionals } = parsed;
+  if (values.help) { deps.out(`${SISO_UI_USAGE}\n`); return 0; }
   const cmd = positionals[0];
   if (cmd === 'audit') {
     const repo = values.repo ?? '.';
@@ -373,10 +389,11 @@ export async function runCli(argv: readonly string[], deps: CliDeps = realDeps):
     return report.ok ? 0 : 1;
   }
   const url = values.url;
-  if (cmd === undefined || !['snapshot', 'aria-click', 'screenshot', 'api-get'].includes(cmd) || url === undefined) {
-    deps.err('usage: siso-ui.ts snapshot|aria-click|screenshot|api-get --url <url> | audit --repo <dir> | matrix --trace <file>\n');
+  if (cmd === undefined || !['snapshot', 'smoke', 'aria-click', 'screenshot', 'api-get'].includes(cmd) || url === undefined) {
+    deps.err(`${SISO_UI_USAGE}\n`);
     return 2;
   }
+  const driverName = values.driver ?? (cmd === 'smoke' ? 'agent-browser' : 'http');
   let driver: UiDriver | null = null;
   try {
     guardOrigin(url); // before any driver exists
@@ -387,17 +404,35 @@ export async function runCli(argv: readonly string[], deps: CliDeps = realDeps):
       deps.out(`HTTP ${r.status} ${r.contentType}\n${r.body}\n`);
       return r.status >= 400 ? 1 : 0;
     }
-    driver = await deps.makeDriver(values.driver);
+    if (cmd === 'smoke') {
+      const routes = parseRoutes(values.routes);
+      const viewports = parseViewports(values.viewports);
+      const maxClicks = values['max-clicks'] === undefined ? 3 : Number(values['max-clicks']);
+      if (!Number.isInteger(maxClicks) || maxClicks < 0 || maxClicks > 20) {
+        deps.err(`siso-ui smoke: --max-clicks must be an integer 0..20 (got ${values['max-clicks']})\n`);
+        return 2;
+      }
+      driver = await deps.makeDriver(driverName);
+      const report = await runSmoke({ url, driver, routes, viewports, maxClicks });
+      deps.out(formatSmokeReport(report, values.json));
+      return report.ok ? 0 : 1;
+    }
+    driver = await deps.makeDriver(driverName);
     await driver.goto(url);
     if (cmd === 'snapshot') {
       if (values.html) { deps.out(await driver.content()); return 0; }
-      if (driver.snapshotInteractive !== undefined && !values.json) {
-        const snap = await driver.snapshotInteractive();
-        deps.out(`# ${driver.url()}\n${snap.endsWith('\n') ? snap : `${snap}\n`}`);
+      const d = driver;
+      const hasSnap = values.full ? d.snapshotFull !== undefined : d.snapshotInteractive !== undefined;
+      const takeSnap = (): Promise<string> => (values.full && d.snapshotFull !== undefined
+        ? d.snapshotFull()
+        : (d.snapshotInteractive !== undefined ? d.snapshotInteractive() : Promise.resolve('')));
+      if ((hasSnap || d.snapshotInteractive !== undefined) && !values.json) {
+        const snap = await takeSnap();
+        deps.out(`# ${d.url()}\n${snap.endsWith('\n') ? snap : `${snap}\n`}`);
         return 0;
       }
-      const html = await driver.content();
-      const aria = driver.snapshotInteractive !== undefined ? await driver.snapshotInteractive() : ariaSnapshot(html);
+      const html = await d.content();
+      const aria = (hasSnap || d.snapshotInteractive !== undefined) ? await takeSnap() : ariaSnapshot(html);
       const outObj = {
         url: driver.url(),
         bytesHtml: Buffer.byteLength(html),
@@ -416,10 +451,15 @@ export async function runCli(argv: readonly string[], deps: CliDeps = realDeps):
     }
     // aria-click
     if (values.name === undefined) { deps.err('siso-ui: aria-click needs --name <label>\n'); return 2; }
-    if (driver.snapshotInteractive !== undefined && driver.diffSnapshot !== undefined) {
-      const snap = await driver.snapshotInteractive();
+    if ((driver.snapshotFull !== undefined || driver.snapshotInteractive !== undefined) && driver.diffSnapshot !== undefined) {
+      const snap = driver.snapshotFull !== undefined
+        ? await driver.snapshotFull()
+        : (driver.snapshotInteractive !== undefined ? await driver.snapshotInteractive() : '');
       const refs = parseAgentBrowserRefs(snap);
-      const hits = refs.filter((r) => r.name === values.name && (values.role === undefined || r.role === values.role.toLowerCase()));
+      const byName = refs.filter((r) => r.name === values.name);
+      const hits = values.role !== undefined
+        ? byName.filter((r) => r.role === values.role?.toLowerCase())
+        : (byName.some((r) => INTERACTIVE.has(r.role)) ? byName.filter((r) => INTERACTIVE.has(r.role)) : byName);
       if (hits.length === 0) {
         const have = refs.map((r) => `  ${r.role} ${JSON.stringify(r.name)} (${r.ref})`);
         deps.err(`siso-ui: no control named ${JSON.stringify(values.name)} on ${driver.url()}.\nControls:\n${have.join('\n') || '  (none)'}\n`);
@@ -432,7 +472,11 @@ export async function runCli(argv: readonly string[], deps: CliDeps = realDeps):
       }
       const hit = hits[nth];
       if (hit === undefined) { deps.err(`siso-ui: --nth ${values.nth} out of range (0-${hits.length - 1})\n`); return 1; }
-      await driver.click({ role: hit.role, name: hit.name, index: hits.slice(0, nth).filter((h) => h.role === hit.role).length });
+      if (driver.clickRef !== undefined) {
+        await driver.clickRef(hit.ref);
+      } else {
+        await driver.click({ role: hit.role, name: hit.name, index: hits.slice(0, nth).filter((h) => h.role === hit.role).length });
+      }
       const delta = await driver.diffSnapshot();
       deps.out(`clicked ${hit.role} ${JSON.stringify(hit.name)} (${hit.ref}) -> ${driver.url()}\n${delta.trim() || '(snapshot unchanged)'}\n`);
       return 0;

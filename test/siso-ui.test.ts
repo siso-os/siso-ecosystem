@@ -404,3 +404,10 @@ test('U2 boundary: a 5-hop redirect chain is followed; the 6th hop throws before
   await assert.rejects(new HttpDriver(chain).goto(`${origin}/r/6`), /more than 5 redirects/);
   assert.equal(seen.length, 6, 'the hop past the cap is never requested');
 });
+
+test('siso-ui --help exits 0 and documents smoke and --full', async () => {
+  const r = await cli(['--help']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /snapshot\|smoke\|aria-click/);
+  assert.match(r.stdout, /--full/);
+});

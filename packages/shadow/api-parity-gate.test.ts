@@ -6,7 +6,7 @@ import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { describe, test, type TestContext } from 'node:test'
 import { makeTmp, put, requireTool } from '../../test-support/harness.ts'
-import { countOperations, isLoopbackUrl, main, runOasDiff, runSchemathesisDiff } from './api-parity-gate.ts'
+import { countOperations, isLoopbackUrl, main, runOasDiff, runSchemathesisDiff, runSchemathesisSingle } from './api-parity-gate.ts'
 
 const order = { type: 'object', required: ['id', 'totalCents', 'status'],
   properties: { id: { type: 'integer' }, totalCents: { type: 'integer' }, status: { type: 'string' } } }
@@ -116,5 +116,68 @@ describe('api-parity-gate', { concurrency: true }, () => {
     assert.match(all, /shape \$\.totalCents int vs str/)
     assert.match(all, /value \$\.(?:status|totalCents) /)
     assert.doesNotMatch(all, /125\d|PAID|paid/, 'zero-PII: findings name paths and types, never values')
+  })
+
+  test('shadow hook caches per response (1x shadow replay, not 3x) and fuzz-single checks clean vs broken twin + --help', async (t) => {
+    requireTool('schemathesis')
+    const dir = makeTmp(t, 'st-single')
+    const singleSpec = spec((s) => {
+      const get = (s.paths['/orders/{id}'] as { get: { responses: Record<number, unknown> } }).get
+      get.responses[404] = { description: 'not found' }
+    })
+    put(dir, { 'v2.json': spec(), 'single.json': singleSpec })
+    const specFile = join(dir, 'v2.json')
+    const singleSpecFile = join(dir, 'single.json')
+    let baseHits = 0
+    let shadowHits = 0
+    const countTwin = async (onHit: () => void): Promise<string> => {
+      const s: Server = createServer((req, res) => {
+        onHit()
+        if (req.url === '/health') { res.writeHead(200).end(); return }
+        const m = /^\/orders\/(-?\d+)$/.exec((req.url ?? '').split('?')[0] ?? '')
+        const id = Number(m?.[1] ?? -1)
+        if (!m || id < 0 || id > 9) { res.writeHead(404, { 'content-type': 'application/json' }).end('{"error":"nf"}'); return }
+        res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ id, totalCents: 1250 + id, status: 'PAID' }))
+      })
+      await new Promise<void>((ok) => { s.listen(0, '127.0.0.1', ok) })
+      t.after(() => { s.closeAllConnections(); s.close() })
+      return `http://127.0.0.1:${(s.address() as AddressInfo).port}`
+    }
+    const [bUrl, sUrl, brokenUrl] = await Promise.all([
+      countTwin(() => { baseHits += 1 }),
+      countTwin(() => { shadowHits += 1 }),
+      twin(t, true),
+    ])
+    const diffRes = await runSchemathesisDiff({ specPath: specFile, baseUrl: bUrl, shadowUrl: sUrl, maxExamples: 10 })
+    assert.equal(diffRes.exit, 0, diffRes.findings.join('\n'))
+    assert.ok(baseHits > 0 && shadowHits <= baseHits, `expected 1x shadow replay: base=${baseHits}, shadow=${shadowHits}`)
+
+    const singleOk = await runSchemathesisSingle({ specPath: singleSpecFile, url: bUrl, maxExamples: 10 })
+    assert.equal(singleOk.exit, 0, singleOk.findings.join('\n'))
+    assert.ok(singleOk.checked > 0)
+
+    const singleBad = await runSchemathesisSingle({ specPath: singleSpecFile, url: brokenUrl, maxExamples: 15 })
+    assert.equal(singleBad.exit, 1, singleBad.findings.join('\n'))
+    assert.ok(singleBad.findings.length > 0)
+
+    const ref = await runSchemathesisSingle({ specPath: specFile, url: 'https://api.example.com', bin: join(dir, 'never') })
+    assert.equal(ref.exit, 2)
+    assert.match(ref.findings[0] ?? '', /^REFUSED/)
+
+    const miss = await runSchemathesisSingle({ specPath: singleSpecFile, url: bUrl, bin: join(dir, 'no-such-st') })
+    assert.equal(miss.exit, 2)
+    assert.match(miss.findings[0] ?? '', /schemathesis is MISSING/)
+
+    let cliOk = ''
+    assert.equal(await main(['fuzz-single', singleSpecFile, bUrl, '--max-examples=5'], (s) => { cliOk += s }), 0, cliOk)
+    assert.match(cliOk, /^PASS schemathesis:/)
+
+    let badUsage = ''
+    assert.equal(await main(['bogus', singleSpecFile, bUrl], (s) => { badUsage += s }), 2)
+    assert.match(badUsage, /^ERROR usage:/)
+
+    let help = ''
+    assert.equal(await main(['--help'], (s) => { help += s }), 0)
+    assert.match(help, /fuzz-single/)
   })
 })

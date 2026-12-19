@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { test, type TestContext } from 'node:test';
+import { requireTool } from '../../test-support/harness.ts';
 import {
   createAgentBrowserDriver,
   parseAgentBrowserRefs,
@@ -137,4 +140,50 @@ test('probeAgentBrowser and real subprocess runner report version, missing binar
   await assert.rejects(() => missingDriver.goto('http://127.0.0.1:9/'), /agent-browser is MISSING/);
   const badExitDriver = createAgentBrowserDriver({ bin: process.execPath, session: 'bad-flag' });
   await assert.rejects(() => badExitDriver.goto('http://127.0.0.1:9/'), /siso-ui\(agent-browser\):/);
+});
+
+test('agent-browser-driver supports snapshotFull, errors, evalJs and setViewport', async () => {
+  const calls: Array<readonly string[]> = [];
+  const runner: AgentBrowserRunner = (_bin, args) => {
+    calls.push(args);
+    if (args.includes('errors') && args.includes('--clear')) return Promise.resolve({ code: 0, stdout: '✓ Page errors cleared\n', stderr: '' });
+    if (args.includes('errors')) return Promise.resolve({ code: 0, stdout: '✗ Error: boom\n', stderr: '' });
+    if (args.includes('eval')) return Promise.resolve({ code: 0, stdout: '"{\\"ok\\":true}"\n', stderr: '' });
+    if (args.includes('snapshot') && !args.includes('-i')) return Promise.resolve({ code: 0, stdout: '- heading "Hi" [ref=e1]\n', stderr: '' });
+    return Promise.resolve({ code: 0, stdout: '✓ Done\n', stderr: '' });
+  };
+  const d = createAgentBrowserDriver({ runner, session: 'ext-1' });
+  await d.goto('http://127.0.0.1:8790/');
+  assert.equal(await d.snapshotFull(), '- heading "Hi" [ref=e1]\n');
+  assert.deepEqual(calls.at(-1), ['--session', 'ext-1', 'snapshot']);
+  await d.setViewport(390, 844);
+  assert.deepEqual(calls.at(-1), ['--session', 'ext-1', 'set', 'viewport', '390', '844']);
+  assert.equal(await d.evalJs('JSON.stringify({ok:true})'), '{"ok":true}');
+  assert.equal(await d.errors(), '✗ Error: boom\n');
+  await d.errors({ clear: true });
+  assert.deepEqual(calls.at(-1), ['--session', 'ext-1', 'errors', '--clear']);
+  await d.close();
+});
+
+test('LIVE agent-browser: aria-click catches non-interactive DOM text update via full-tree diff', async (t: TestContext) => {
+  requireTool('agent-browser');
+  const html = `<!doctype html><html><body><h1>Demo</h1><p id="st">Ready</p>
+<button id="go">Go</button>
+<script>document.getElementById('go').addEventListener('click', () => {
+  document.getElementById('st').textContent = 'Updated-42';
+});</script></body></html>`;
+  const srv = createServer((_req, res) => { res.writeHead(200, { 'content-type': 'text/html' }).end(html); });
+  await new Promise<void>((ok) => { srv.listen(0, '127.0.0.1', ok); });
+  t.after(() => { srv.closeAllConnections(); srv.close(); });
+  const url = `http://127.0.0.1:${(srv.address() as AddressInfo).port}/`;
+  let out = '';
+  let err = '';
+  const code = await runCli(['aria-click', '--driver', 'agent-browser', '--url', url, '--name', 'Go'], {
+    out: (s) => { out += s; },
+    err: (s) => { err += s; },
+    makeDriver: () => Promise.resolve(createAgentBrowserDriver()),
+    fetch: () => Promise.reject(new Error('unused')),
+  });
+  assert.equal(code, 0, err);
+  assert.match(out, /Updated-42/, `expected non-interactive text diff in output, got:\n${out}`);
 });
