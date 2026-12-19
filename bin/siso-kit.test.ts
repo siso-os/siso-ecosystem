@@ -377,7 +377,8 @@ test('verify --no-typecheck --no-test skips only those two phases, still runs li
 
   // Plant a type error, a lint error, and a failing test simultaneously.
   put(dir, {
-    'packages/app/index.ts': 'export const greet = (who: string): number => { if (who.length > 0) {} return who; };\n',
+    'packages/app/index.ts': 'export const greet = (who: string): number => { if (who.length > 0) {} return who; };\n'
+      + 'export const loose = (v: any): number => Number(v);\n',
     'packages/app/index.test.ts': "import assert from 'node:assert/strict';\nimport { test } from 'node:test';\n"
       + "test('fails', () => { assert.equal(1, 2); });\n",
   });
@@ -387,6 +388,14 @@ test('verify --no-typecheck --no-test skips only those two phases, still runs li
   assert.equal(skippedLintRed.typecheck, true);
   assert.equal(skippedLintRed.tests.code, 0);
   assert.ok(skippedLintRed.findings.some((f) => f.rule === 'lint/eslint(no-empty)'), 'lint still runs under --no-typecheck --no-test');
+  const empty = skippedLintRed.findings.find((f) => f.rule === 'lint/eslint(no-empty)');
+  assert.equal(empty?.severity, 'error', 'an oxlint Error stays an error');
+  assert.match(empty?.fix ?? '', /kit lint config is strict on purpose/);
+  // The kit's own lint and the lint-owners gate both see the any on line 2: verify reports it once.
+  const anyHits = skippedLintRed.findings.filter((f) => f.file === 'packages/app/index.ts' && f.line === 2
+    && (f.rule === 'lint/typescript(no-explicit-any)' || f.rule === 'types/explicit-any'));
+  assert.equal(anyHits.length, 1, JSON.stringify(anyHits.map((f) => f.rule)));
+  assert.match(anyHits[0]?.message ?? '', /\(also (?:types\/explicit-any|lint\/typescript\(no-explicit-any\))\)/, 'both saw it; one stands');
   assert.ok(!skippedLintRed.findings.some((f) => f.rule.startsWith('typecheck/')), 'typecheck skipped');
 
   // Fix lint; leave type error + failing test.

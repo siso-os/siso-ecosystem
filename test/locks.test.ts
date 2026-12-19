@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { isRecord, parseJson } from '../packages/contract/contract.api.ts';
 import { checkLocks } from '../packages/teeth/enforcement-locks.ts';
-import { checkPlaneWorkflow, checkWorkflow, checkWorkflowScripts } from '../packages/teeth/workflow-and-lint-lock.ts';
+import { checkLint, checkPlaneWorkflow, checkWorkflow, checkWorkflowScripts, readLintLock } from '../packages/teeth/workflow-and-lint-lock.ts';
 import { fastCloneSync } from '../packages/truth/index.ts';
 import { recordScore } from '../test-support/harden.ts';
 import { ROOT } from '../test-support/harness.ts';
@@ -16,6 +16,11 @@ import { ROOT } from '../test-support/harness.ts';
 const BEDROCK = ROOT;
 const TL = join(ROOT, 'packages', 'teeth');
 const WF = '.github/workflows/verify.yml';
+/** What a lock's message must say for the attacks whose rule alone does not name the cause. */
+const ATTACK_SAYS: Readonly<Record<string, RegExp>> = {
+  'relax the oxlint step with -A all': /a flag or another config relaxes it/,
+  'drop --deny-warnings from the type-aware oxlint step': /type-aware oxlint step lost --deny-warnings/,
+};
 const dirs: string[] = [];
 const scratch = (tag: string): string => { const d = mkdtempSync(`/tmp/harden-${tag}-`); dirs.push(d); return d; };
 after(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
@@ -251,6 +256,8 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
         assert.match(diagnostic.message, name.startsWith('drop pre-merge') ? /enforcement tree/ : /docs\/receipts/);
         assert.match(diagnostic.fix, name.startsWith('drop pre-merge') ? /siso-flywheel-fresh/ : /prove:verify-live/);
       }
+      const says = ATTACK_SAYS[name];
+      if (says) assert.match(checkLocks(dir).find((f) => f.rule === rule)?.message ?? '', says, `${name}: the finding names the cause`);
       restoreTouched(dir);
       assert.ok(got.includes(rule), `${name}: expected ${rule}, got [${got.join(', ')}]`);
       caught.push(name);
@@ -400,10 +407,12 @@ test('workflow/missing-script: only npm in command position is a call; comments,
     '          env CI=1 npm run ghost',
     '          out=$(npm run ghost)',
     '          out=`npm run ghost`',
+    '          npm run -- ghost --if-present',
     '',
   ].join('\n');
   const lines = checkWorkflowScripts('wf.yml', wf, new Set(['lint'])).map((f) => f.line);
-  assert.deepEqual(lines, [10, 11, 12, 13, 14], 'the five real calls fire, the five non-calls on lines 5-9 do not');
+  assert.deepEqual(lines, [10, 11, 12, 13, 14, 15], 'the six real calls fire, the five non-calls on lines 5-9 do not');
+  // After `--` the words are the script's: `npm run -- ghost --if-present` still calls ghost and is not optional.
 });
 
 test('locks/codeowners-placeholder: siso-locks flags the kit stand-in team; kit doctor allows it only for a stamp with no owners', () => {
@@ -417,9 +426,44 @@ test('locks/codeowners-placeholder: siso-locks flags the kit stand-in team; kit 
   assert.deepEqual(placeholder({ allowKitPlaceholderOwners: true }), []);
   writeFileSync(join(dir, '.github/CODEOWNERS'), '# plane\n/.github/   @YOUR-ORG\n');
   assert.deepEqual(placeholder(), ['.github/CODEOWNERS:2'], 'the bare org, any case');
+  writeFileSync(join(dir, '.github/CODEOWNERS'), '/.github/ @your-org/enforcement-owners\n');
+  assert.deepEqual(placeholder(), ['.github/CODEOWNERS:1'], 'the first line counts');
   // Negative controls: a real team, a team merely containing the word, and the placeholder in a comment are clean.
   for (const text of ['/.github/ @example-org/enforcement-owners\n', '/.github/ @your-org-platform/owners\n', '# @your-org/x\n/.github/ @acme/owners\n']) {
     writeFileSync(join(dir, '.github/CODEOWNERS'), text);
     assert.deepEqual(placeholder(), [], text);
   }
+});
+
+test('lint ceilings: a removed or switched-off ceiling rule is one finding, and an override at the ceiling is allowed', () => {
+  const lock = readLintLock();
+  const base = parseJson(readFileSync(join(ROOT, 'packages/lint/oxlint.json'), 'utf8'));
+  assert.ok(isRecord(base) && isRecord(base['rules']) && Array.isArray(base['overrides']));
+  const ceiling = lock.ceilings?.['max-lines-per-function'];
+  assert.equal(ceiling, 360);
+  const about = (edit: (rules: Record<string, unknown>, overrides: unknown[]) => void): string[] => {
+    const cfg = structuredClone(base);
+    if (isRecord(cfg) && isRecord(cfg['rules']) && Array.isArray(cfg['overrides'])) edit(cfg['rules'], cfg['overrides']);
+    return checkLint('packages/lint/oxlint.json', JSON.stringify(cfg, null, 2), lock)
+      .filter((f) => f.message.includes('max-lines-per-function')).map((f) => f.rule);
+  };
+  assert.deepEqual(about(() => undefined), [], 'the shipped config holds');
+  assert.deepEqual(about((r) => { delete r['max-lines-per-function']; }), ['lint/rule-removed']);
+  assert.deepEqual(about((r) => { r['max-lines-per-function'] = 'off'; }), ['lint/rule-lowered']);
+  assert.deepEqual(about((_, o) => { o.push({ files: ['src/**'], rules: { 'max-lines-per-function': ['warn', { max: 360 }] } }); }), [],
+    'an override exactly at the ceiling is not a raise');
+  assert.deepEqual(about((_, o) => { o.push({ files: ['src/**'], rules: { 'max-lines-per-function': ['warn', { max: 361 }] } }); }),
+    ['lint/ceiling-raised']);
+});
+
+test('workflow/missing-script needs a package.json object: an unreadable one is not "every script is missing"', () => {
+  const dir = mkdtempSync('/tmp/harden-scripts-');
+  dirs.push(dir);
+  mkdirSync(join(dir, '.github/workflows'), { recursive: true });
+  writeFileSync(join(dir, WF), 'jobs:\n  a:\n    steps:\n      - run: npm run ghost\n');
+  const missing = (): string[] => checkLocks(dir).filter((f) => f.rule === 'workflow/missing-script').map((f) => f.message);
+  writeFileSync(join(dir, 'package.json'), '[]\n');
+  assert.deepEqual(missing(), []);
+  writeFileSync(join(dir, 'package.json'), '{ "scripts": {} }\n');
+  assert.equal(missing().length, 1, 'a real package.json without the script is red');
 });

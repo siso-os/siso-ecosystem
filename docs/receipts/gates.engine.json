@@ -6,17 +6,17 @@
     {
       "exit": 0,
       "harnessOk": true,
-      "tests": 41
+      "tests": 42
     },
     {
       "exit": 0,
       "harnessOk": true,
-      "tests": 41
+      "tests": 42
     }
   ],
   "inputs": {
     "files": 71,
-    "sha256": "e7799d1a6f1477fad5b818372ee2139c4766dde1723ff5d4a384e4de6cbccc4f"
+    "sha256": "6a88606bdb4458ecff0dfc6de9bc17a6c6b5464353f3c151d477ac298068e387"
   },
   "planted": {
     "mutants": [
@@ -38,5 +38,5 @@
       "M-V2142-CLAIMS-MISSING"
     ]
   },
-  "ms": 61009
+  "ms": 53790
 }

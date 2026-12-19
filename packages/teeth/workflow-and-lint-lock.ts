@@ -195,9 +195,8 @@ function shellCommands(line: string): string[] {
 export function checkWorkflowScripts(file: string, text: string, scripts: ReadonlySet<string>): Finding[] {
   const out: Finding[] = [];
   for (const run of runCommands(text)) {
-    const body = run.text.split('\n');
-    for (let k = 0; k < body.length; k++) {
-      for (const segment of shellCommands(body[k] ?? '')) {
+    for (const [k, line] of run.text.split('\n').entries()) {
+      for (const segment of shellCommands(line)) {
         const words = segment.trim().split(/\s+/);
         let at = 0;
         while (/^[A-Za-z_]\w*=/.test(words[at] ?? '') || (words[at] === 'env' && at === 0)) at++;
@@ -206,7 +205,8 @@ export function checkWorkflowScripts(file: string, text: string, scripts: Readon
         const stop = rest.indexOf('--');
         const own = stop < 0 ? rest : rest.slice(0, stop);
         if (own.some((w) => w === '--if-present' || w === '-w' || w.startsWith('--workspace') || w.startsWith('--prefix'))) continue;
-        const name = own.find((w) => !w.startsWith('-'));
+        // `npm run -- x` still runs x: the name is the first word that is not an option, before or after `--`.
+        const name = rest.find((w) => !w.startsWith('-'));
         if (name === undefined || /[$`{}()'"]/.test(name) || scripts.has(name)) continue;
         out.push(finding('workflow-lock', 'workflow/missing-script', file, run.line + (run.text.includes('\n') ? k + 1 : 0),
           `CI runs "npm run ${name}", but package.json has no "${name}" script: the step fails with "Missing script".`,

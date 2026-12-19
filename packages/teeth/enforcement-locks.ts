@@ -72,7 +72,8 @@ function codeownersFindings(repo: string, allowPlaceholder: boolean): Finding[] 
   }
   // The kit's stand-in owner names no real team: GitHub requests no review, so every plane path is unowned in practice.
   const lines = (read(repo, file) ?? '').split('\n');
-  const at = lines.findIndex((l) => l.replace(/#.*$/, '').trim().split(/\s+/).slice(1).some((o) => PLACEHOLDER_OWNER.test(o)));
+  const owners = (l: string): string[] => { const hash = l.indexOf('#'); return (hash < 0 ? l : l.slice(0, hash)).trim().split(/\s+/).slice(1); };
+  const at = lines.findIndex((l) => owners(l).some((o) => PLACEHOLDER_OWNER.test(o)));
   if (at >= 0 && !allowPlaceholder) {
     out.push(finding('locks/codeowners-placeholder', file, at + 1, `${file} names the placeholder owner ${PLACEHOLDER_SAMPLE}: no review is ever requested.`,
       'stamp the repo with a real team (siso-kit init --owners @<org>/<team>, or kit.lock params.owners) and re-sync.'));

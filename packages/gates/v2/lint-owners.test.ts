@@ -275,6 +275,9 @@ test('one config: the six ox-owned rules fire from packages/lint/oxlint.json at 
   const fromOx = v2.filter((f) => f.see === 'packages/lint/oxlint.json')
   assert.equal(fromOx.length, 6, JSON.stringify(fromOx.map((f) => f.rule)))
   assert.deepEqual([...new Set(fromOx.map((f) => f.severity))], ['error'])
+  // oxlint's help text is the fix; a finding without help falls back to its message, never to nothing.
+  const anyHit = fromOx.find((f) => f.rule === 'types/explicit-any')
+  assert.ok(anyHit && anyHit.fix !== anyHit.message && anyHit.fix.length > 0, JSON.stringify(anyHit))
   assert.equal(new Set(v2.map((f) => `${f.rule}@${f.line}`)).size, v2.length, 'no duplicate finding per rule and line')
 })
 

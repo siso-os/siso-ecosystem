@@ -214,3 +214,31 @@ test('cloud-box: builds zero-IAM SPOT plan with auto-shutdown and blocks prod an
   assert.throws(() => assertSafeSandboxProject('client-prod-main'), /FORBIDDEN_PROJECT_FENCE/);
   assert.throws(() => assertSafeSandboxProject('live-ops'), /FORBIDDEN_PROJECT_FENCE/);
 });
+
+test('rule-hygiene edges: minObservations exactly, reasons, formal/ is Tier 0, suppressions never refresh activity', () => {
+  // Exactly minObservations (5) responses is enough for a verdict, and each verdict says why.
+  const dis = verdictOf(evaluateRuleHygiene([], [...evs('style/d', 'suppress', 2), ...evs('style/d', 'fix', 3)], HNOW), 'style/d');
+  assert.equal(dis?.verdict, 'DISABLE');
+  assert.match(dis?.reason ?? '', /effective FP rate 40\.0% exceeds 25\.0% over 5 responses/);
+  const pro = verdictOf(evaluateRuleHygiene([], [...evs('style/p', 'suppress', 1), ...evs('style/p', 'fix', 4)], HNOW), 'style/p');
+  assert.equal(pro?.verdict, 'PROBATION');
+  assert.match(pro?.reason ?? '', /effective FP rate 20\.0% at or above 10\.0% over 5 responses/);
+  // No responses yet: the rate is 0, never NaN.
+  const quiet = verdictOf(evaluateRuleHygiene([], evs('style/q', 'fire', 3), HNOW), 'style/q');
+  assert.equal(quiet?.effectiveFpRate, 0);
+  assert.equal(quiet?.verdict, 'HEALTHY');
+  // formal/ rules are Tier 0: noisy, yet only flagged for manual review.
+  const formal = verdictOf(evaluateRuleHygiene([], [...evs('formal/inv', 'suppress', 9), ...evs('formal/inv', 'fix', 1)], HNOW), 'formal/inv');
+  assert.equal(formal?.tier, 0);
+  assert.equal(formal?.verdict, 'HEALTHY');
+  assert.match(formal?.reason ?? '', /manual review/);
+  // A Tier-0 rule last active exactly maxIdleDays ago is not idle yet; a day later it is (and still never reaped).
+  const at90 = verdictOf(evaluateRuleHygiene([], evs('secret/k', 'fire', 1, 90), HNOW), 'secret/k');
+  assert.doesNotMatch(at90?.reason ?? '', /idle/);
+  const at91 = verdictOf(evaluateRuleHygiene([], evs('secret/k', 'fire', 1, 91), HNOW), 'secret/k');
+  assert.match(at91?.reason ?? '', /Tier 0: idle, but never reaped/);
+  // A fix 200 days ago is the last activity; a suppression yesterday does not make the rule live again.
+  const stale = verdictOf(evaluateRuleHygiene([], [...evs('style/s', 'fix', 1, 200), ...evs('style/s', 'suppress', 1, 1)], HNOW), 'style/s');
+  assert.equal(stale?.daysSinceLastFire, 200);
+  assert.equal(stale?.verdict, 'REAP_IDLE');
+});

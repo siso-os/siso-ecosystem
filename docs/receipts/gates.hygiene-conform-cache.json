@@ -6,17 +6,17 @@
     {
       "exit": 0,
       "harnessOk": true,
-      "tests": 6
+      "tests": 7
     },
     {
       "exit": 0,
       "harnessOk": true,
-      "tests": 6
+      "tests": 7
     }
   ],
   "inputs": {
     "files": 5,
-    "sha256": "a138fcdb87c90f9ec1de8250c210b4a88e91c11f61caf90933025b47200d980b"
+    "sha256": "c7a2b9850351f1544aec945035b374ea3de75266376fe12becdefe550f1d9a75"
   },
   "planted": {
     "mutants": [
@@ -32,5 +32,5 @@
       "M-V2119-CLOUDBOX-ORG"
     ]
   },
-  "ms": 16420
+  "ms": 9771
 }

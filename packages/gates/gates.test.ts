@@ -5,9 +5,11 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
+import { isRecord, parseJson } from '../contract/contract.api.ts';
 import { ConfigError, DEFAULTS, loadConfig, loadRepoConfig, parseConfig } from './config.ts';
 import type { EngineConfig } from './config.ts';
 import { check, GATE_IDS, runGates } from './engine.ts';
+import { sliceLayout } from './gates/slice-layout.ts';
 import { ENGINE_ROOT } from './report.ts';
 import { readClaims } from './prepare.ts';
 import { trustTier } from './tier.ts';
@@ -226,6 +228,10 @@ test('gates.local.json: the repo vocabulary merges on top of the kit config, and
   assert.throws(() => load({ migrations: { reasonMin: 4 } }), /weaker than the kit's 12/);
   assert.throws(() => load({ migrations: { discover: false } }), /strict value/);
   assert.throws(() => load({ migrations: { allowMarker: 'ok:' } }), /cannot be changed locally/);
+  // Lower is stricter for these: raising them locally is a weakening.
+  assert.throws(() => load({ bundleBytes: DEFAULTS.bundleBytes + 1 }), /weaker than the kit's/);
+  assert.throws(() => load({ audit: { sleepMinMs: DEFAULTS.audit.sleepMinMs + 1 } }), /weaker than the kit's/);
+  assert.throws(() => load({ layout: { sliceBudgetCodeLoc: DEFAULTS.layout.sliceBudgetCodeLoc + 1 } }), /weaker than the kit's/);
   assert.deepEqual(loadRepoConfig(repo({ 'gates.config.json': kit })).layout.slices, ['apps/*'], 'no local file: the kit config alone');
 });
 
@@ -319,6 +325,27 @@ test('slice budget over sliceBudgetCodeLoc is advisory info: reported, never dro
   assert.equal(cli.status, 0, cli.stdout + cli.stderr);
   assert.match(cli.stdout, /Trust Tier T3: 0 hard, 0 soft/);
   assert.match(cli.stdout, /PASS slice-layout: 0 error\(s\), 0 warning\(s\), 1 advisory/);
+  // At the budget exactly is within it.
+  const at = repo({ 'packages/big/index.ts': codeLines(20), 'cfg.json': JSON.stringify({ layout: { sliceBudgetCodeLoc: 20 } }) });
+  assert.deepEqual((await sliceBudgetHits(at, loadConfig(join(at, 'cfg.json')))).findings.filter((f) => f.rule === 'layout/slice-budget'), []);
+  assert.equal(sliceLayout.id, GATE_IDS[0], 'the budget is the slice-layout gate the engine runs');
+});
+
+test('the report counts errors, warnings and advisories apart, and the --out receipt keeps only warnings as soft', () => {
+  const root = repo({
+    'packages/p/index.ts': "import { q } from '../q/internal.ts';\nexport const p = q;\n",
+    'packages/q/index.ts': 'export const door = 1;\n',
+    'packages/q/internal.ts': 'export const q = 1;\n',
+    'packages/big/index.ts': codeLines(30),
+    'loose.ts': 'export const loose = 1;\n',
+    'cfg.json': JSON.stringify({ layout: { sliceBudgetCodeLoc: 20 } }),
+  });
+  const out = join(root, 'audit.json');
+  const cli = gatesCli(root, '--config', join(root, 'cfg.json'), '--out', out);
+  assert.match(cli.stdout, /FAIL slice-layout: 1 error\(s\), 1 warning\(s\), 1 advisory, 1 new/, cli.stdout + cli.stderr);
+  const receipt = parseJson(readFileSync(out, 'utf8'));
+  assert.ok(isRecord(receipt) && Array.isArray(receipt['findings']));
+  assert.deepEqual(receipt['findings'].map((f) => (isRecord(f) ? `${String(f['severity'])} ${String(f['rule'])}` : '')), ['soft layout/outside-slice']);
 });
 
 test('slice budget skips test helpers (test-util.ts, *.test-util.ts)', async () => {
