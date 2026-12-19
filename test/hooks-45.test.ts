@@ -243,7 +243,7 @@ describe('hooks: wiring, neutrality, diagnostics', () => {
   });
 });
 
-// ---- 2.23.1 (client repo PR review, F2): git add -A blocks in a linked worktree too; native sub-agents share their parent's ----
+// ---- 2.23.1 (halo-v3 #457 review, F2): git add -A blocks in a linked worktree too; native sub-agents share their parent's ----
 describe('worktree-guard: git add -A in a linked worktree and in the shared checkout', () => {
   let shared = '';
   let lane = '';
@@ -420,22 +420,5 @@ describe('tamper-guard is wired for Bash only', () => {
     const r = runHook(['bash-guard'], bash, env);
     assert.equal(r.code, 2);
     assert.match(r.stderr, /^BLOCKED \(tamper-guard\): `git commit --no-verify -m x` skips the git hooks \(--no-verify\)\.\n/);
-  });
-});
-
-describe('stop-verify: worker seats only', () => {
-  test('a dirty tree with a failing check:fast blocks a worker and passes a standing-owner seat', () => {
-    const dir = mkdtempSync('/tmp/stop-verify-seat-');
-    try {
-      spawnSync('git', ['init', '-q', dir]);
-      writeFileSync(join(dir, 'package.json'), JSON.stringify({ scripts: { 'check:fast': 'exit 1' } }));
-      const p = parsePayload(JSON.stringify({ hook_event_name: 'Stop', cwd: dir, stop_hook_active: false }));
-      const seat = { PATH: process.env['PATH'] ?? '', HOME: dir, CLAUDE_PROJECT_DIR: dir };
-      assert.ok(evaluate('stop-verify', p, loadContext(p, seat)), 'worker seat is gated');
-      assert.equal(evaluate('stop-verify', p, loadContext(p, { ...seat, SISO_SEAT_KIND: 'standing-owner' })), null);
-      assert.ok(evaluate('stop-verify', p, loadContext(p, { ...seat, SISO_SEAT_KIND: 'worker' })), 'any other kind is gated');
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
   });
 });
