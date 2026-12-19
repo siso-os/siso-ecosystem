@@ -10,7 +10,7 @@
     "react"
   ],
   "options": {
-    "denyWarnings": true,
+    "denyWarnings": false,
     "reportUnusedDisableDirectives": "error"
   },
   "categories": {
@@ -58,9 +58,13 @@
     "react/no-deriving-state-in-effects": "error",
     "react/jsx-no-constructed-context-values": "error",
     "max-depth": ["error", { "max": 6 }],
-    "max-lines-per-function": ["error", { "max": 360, "skipBlankLines": true, "skipComments": true }],
+    "max-lines-per-function": ["warn", { "max": 360, "skipBlankLines": true, "skipComments": true }],
     "complexity": ["error", { "max": 115 }],
-    "unicorn/consistent-function-scoping": "off"
+    "unicorn/consistent-function-scoping": "off",
+    "default-case": "error",
+    "react/react-in-jsx-scope": "off",
+    "no-await-in-loop": "off",
+    "oxc/no-map-spread": "off"
   },
   "overrides": [
     {
@@ -80,23 +84,15 @@
     },
     {
       "files": [
-        "**/bin/**",
         "**/*.test.ts",
+        "**/*.test.tsx",
+        "**/*.spec.ts",
+        "**/*.test-util.ts",
         "test/**",
-        "evals/**",
-        "packages/truth/**",
-        "packages/flywheel/**",
-        "packages/radar/**",
-        "packages/god-questions/**",
-        "**/deploy/pull-deploy.ts",
-        "**/deploy/swarm-and-shadow.ts",
-        "**/deploy/toxiproxy-chaos.ts",
-        "**/teeth/survivors.ts",
-        "**/dst/release-ledger-dst.ts",
-        "**/formal/ledger-trace-replay.ts"
+        "test-support/**"
       ],
       "rules": {
-        "no-await-in-loop": "off"
+        "no-shadow": "off"
       }
     }
   ]

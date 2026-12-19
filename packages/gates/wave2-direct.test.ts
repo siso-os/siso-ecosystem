@@ -10,24 +10,90 @@ import { runBurnIn } from './burn-in.ts';
 import { getArtifact, putArtifact, signSigV4 } from '../testloop/remote-cache.ts';
 import { assertSafeSandboxProject, buildCloudBoxPlan, FENCED_ORG_SEGMENTS } from '../host/cloud-box.ts';
 
-test('rule-hygiene: demotes noisy rules (>10% suppression) and reaps idle rules (>90d)', () => {
+test('rule-hygiene: puts noisy rules on probation (>=10% effective FP) and reaps idle rules (>90d)', () => {
   const now = Date.UTC(2026, 11, 10);
   const day = 86_400_000;
   const jsonl = [
     JSON.stringify({ ruleId: 'money/float', kind: 'fire', tsMs: now - 2 * day }),
     JSON.stringify({ ruleId: 'money/float', kind: 'fix', tsMs: now - day }),
-    JSON.stringify({ ruleId: 'style/noisy', kind: 'fire', tsMs: now - 5 * day }),
-    JSON.stringify({ ruleId: 'style/noisy', kind: 'fire', tsMs: now - 4 * day }),
-    JSON.stringify({ ruleId: 'style/noisy', kind: 'fire', tsMs: now - 3 * day }),
-    JSON.stringify({ ruleId: 'style/noisy', kind: 'fire', tsMs: now - 2 * day }),
+    JSON.stringify({ ruleId: 'style/noisy', kind: 'fix', tsMs: now - 5 * day }),
+    JSON.stringify({ ruleId: 'style/noisy', kind: 'fix', tsMs: now - 4 * day }),
+    JSON.stringify({ ruleId: 'style/noisy', kind: 'fix', tsMs: now - 3 * day }),
+    JSON.stringify({ ruleId: 'style/noisy', kind: 'fix', tsMs: now - 2 * day }),
     JSON.stringify({ ruleId: 'style/noisy', kind: 'suppress', tsMs: now - day }),
     JSON.stringify({ ruleId: 'legacy/ancient', kind: 'fire', tsMs: now - 120 * day }),
   ].join('\n');
   const events = parseLedger(jsonl);
   const report = evaluateRuleHygiene(['money/float', 'style/noisy', 'legacy/ancient', 'never/fired'], events, now);
   assert.equal(report.healthy, 1);
-  assert.deepEqual(report.demoteNoisy.map((r) => r.ruleId), ['style/noisy']);
+  assert.deepEqual(report.probation.map((r) => r.ruleId), ['style/noisy']);
+  assert.deepEqual(report.disable, []);
+  assert.deepEqual(report.demoteNoisy.map((r) => r.ruleId), ['style/noisy'], 'demoteNoisy keeps PROBATION + DISABLE');
   assert.deepEqual(report.reapIdle.map((r) => r.ruleId), ['legacy/ancient', 'never/fired']);
+  const noisy = report.rules.find((r) => r.ruleId === 'style/noisy');
+  assert.equal(noisy?.effectiveFpRate, 0.2);
+  assert.equal(noisy?.suppressionRate, noisy?.effectiveFpRate);
+});
+
+const HDAY = 86_400_000;
+const HNOW = Date.UTC(2026, 11, 10);
+const evs = (ruleId: string, kind: 'fire' | 'suppress' | 'fix' | 'ignore', n: number, ageDays = 1) =>
+  Array.from({ length: n }, () => ({ ruleId, kind, tsMs: HNOW - ageDays * HDAY }));
+const verdictOf = (report: ReturnType<typeof evaluateRuleHygiene>, id: string) => report.rules.find((r) => r.ruleId === id);
+
+test('rule-hygiene: the FP denominator is fixed + suppressed + ignored; fire events never dilute it', () => {
+  // 3 suppressed of 10 responses = 30% > 25%: DISABLE, even with 100 extra fire events that the old denominator counted.
+  const loud = [...evs('style/loud', 'fire', 100), ...evs('style/loud', 'fix', 7), ...evs('style/loud', 'suppress', 3)];
+  const r = evaluateRuleHygiene(['style/loud'], loud, HNOW);
+  assert.equal(verdictOf(r, 'style/loud')?.verdict, 'DISABLE');
+  assert.equal(verdictOf(r, 'style/loud')?.effectiveFpRate, 0.3);
+  assert.deepEqual(r.disable.map((x) => x.ruleId), ['style/loud']);
+  assert.deepEqual(r.demoteNoisy.map((x) => x.ruleId), ['style/loud']);
+  // Exactly 25% is probation, not disable (strictly greater disables).
+  const edge = evaluateRuleHygiene(['style/edge'], [...evs('style/edge', 'fix', 6), ...evs('style/edge', 'suppress', 2)], HNOW);
+  assert.equal(verdictOf(edge, 'style/edge')?.verdict, 'PROBATION');
+  // Exactly 10%: probation. Just under: healthy.
+  const ten = evaluateRuleHygiene(['style/ten'], [...evs('style/ten', 'fix', 9), ...evs('style/ten', 'suppress', 1)], HNOW);
+  assert.equal(verdictOf(ten, 'style/ten')?.verdict, 'PROBATION');
+  assert.deepEqual(ten.probation.map((x) => x.ruleId), ['style/ten']);
+  const nine = evaluateRuleHygiene(['style/nine'], [...evs('style/nine', 'fix', 10), ...evs('style/nine', 'suppress', 1)], HNOW);
+  assert.equal(verdictOf(nine, 'style/nine')?.verdict, 'HEALTHY');
+  // `ignore` responses count in the denominator: 1 suppressed of 1+9 ignored = 10%.
+  const ign = evaluateRuleHygiene([], [...evs('style/ign', 'ignore', 9), ...evs('style/ign', 'suppress', 1)], HNOW);
+  assert.equal(verdictOf(ign, 'style/ign')?.ignored, 9);
+  assert.equal(verdictOf(ign, 'style/ign')?.effectiveFpRate, 0.1);
+  assert.equal(verdictOf(ign, 'style/ign')?.verdict, 'PROBATION');
+  // Below minObservations no verdict on noise, however high the rate.
+  const thin = evaluateRuleHygiene(['style/thin'], evs('style/thin', 'suppress', 4), HNOW);
+  assert.notEqual(verdictOf(thin, 'style/thin')?.verdict, 'DISABLE');
+  assert.notEqual(verdictOf(thin, 'style/thin')?.verdict, 'PROBATION');
+  assert.equal(parseLedger(JSON.stringify({ ruleId: 'a/b', kind: 'ignore', tsMs: 1 }))[0]?.kind, 'ignore');
+  assert.throws(() => parseLedger(JSON.stringify({ ruleId: 'a/b', kind: 'shrug', tsMs: 1 })), /bad kind/);
+});
+
+test('rule-hygiene: Tier-0 rules are never reaped and never auto-disabled; Tier-1 idle rules are reaped', () => {
+  const events = [
+    ...evs('secret/aws-key', 'fix', 2, 400), ...evs('secret/aws-key', 'suppress', 8, 400),
+    ...evs('money/float-arith', 'fire', 1, 200),
+    ...evs('local/custom-guard', 'fix', 1, 300), ...evs('local/custom-guard', 'suppress', 9, 300),
+    ...evs('style/old', 'fire', 1, 200),
+  ];
+  const r = evaluateRuleHygiene(['locks/floor', 'secret/aws-key', 'money/float-arith', 'local/custom-guard', 'style/old', 'style/never'], events, HNOW,
+    { tier0RuleIds: ['local/custom-guard'], isTier0: (id) => id === 'locks/floor' });
+  for (const id of ['locks/floor', 'secret/aws-key', 'money/float-arith', 'local/custom-guard']) {
+    assert.equal(verdictOf(r, id)?.tier, 0, id);
+    assert.equal(verdictOf(r, id)?.verdict, 'HEALTHY', id);
+  }
+  assert.match(verdictOf(r, 'secret/aws-key')?.reason ?? '', /manual review/);
+  assert.match(verdictOf(r, 'local/custom-guard')?.reason ?? '', /manual review/);
+  assert.match(verdictOf(r, 'money/float-arith')?.reason ?? '', /never reaped/);
+  assert.deepEqual(r.reapIdle.map((x) => x.ruleId), ['style/never', 'style/old']);
+  assert.deepEqual(r.disable, []);
+  assert.equal(verdictOf(r, 'style/old')?.tier, 1);
+  assert.equal(r.healthy, 4);
+  // Without the policy hook the same custom id is Tier 1: 90% FP over 10 responses disables it.
+  const plain = evaluateRuleHygiene(['local/custom-guard'], events, HNOW);
+  assert.equal(verdictOf(plain, 'local/custom-guard')?.verdict, 'DISABLE');
 });
 
 test('burn-in: passes 20x clean runs and flags a 1-in-N flaky test immediately', async (t) => {

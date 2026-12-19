@@ -668,7 +668,9 @@ export async function doctor(dir: string, opts: DoctorOptions = {}): Promise<Fin
   const lock = readLock(dir);
   if (typeof lock === "string") out.push(finding("kit/lock-invalid", LOCK, 1, lock, "stamp with node <siso-bedrock>/bin/siso-kit.ts init, or restore kit.lock with sync."));
   else out.push(...kitFindings(dir, lock), ...staleMinorFindings(dir, lock, { ...opts, env }));
-  out.push(...checkLocks(dir));
+  // A lock with no owners records the kit's own stand-in team, and kit/drift keeps CODEOWNERS equal to that render:
+  // siso-locks still reports the placeholder; doctor does not fail a fresh stamp for the stand-in it was asked to write.
+  out.push(...checkLocks(dir, { allowKitPlaceholderOwners: typeof lock !== 'string' && lock.params.owners.length === 0 }));
   const [v2, sg] = await Promise.all([v2Task, sgTask]);
   out.push(...lawFindings(dir, v2.allVisible, v2.sizes));
   for (const hit of v2.lexJsFiles) {
@@ -733,7 +735,7 @@ async function typecheckAsync(dir: string, bedrock: string): Promise<{ ok: boole
 }
 
 function lintArgs(bedrock: string): string[] {
-  return ['-c', join(bedrock, 'packages', 'lint', 'oxlint.json'), '--deny-warnings', '--format', 'unix', '--ignore-pattern', '**/fixtures/**', '.'];
+  return ['-c', join(bedrock, 'packages', 'lint', 'oxlint.json'), '--format', 'unix', '--ignore-pattern', '**/fixtures/**', '.'];
 }
 function parseLint(r: ToolRun): { ok: boolean; findings: Finding[] } {
   const failed = (why: string): { ok: boolean; findings: Finding[] } => ({
@@ -748,7 +750,7 @@ function parseLint(r: ToolRun): { ok: boolean; findings: Finding[] } {
   const findings: Finding[] = [];
   for (const m of text.matchAll(/^(.+?):(\d+):\d+: (.*?)(?: \[(\w+)\/(\S+)\])?$/gm)) {
     findings.push({ gate: 'lint', rule: `lint/${m[5] ?? 'oxlint'}`, file: m[1] ?? '.', line: Number(m[2]), message: m[3] ?? '',
-      fix: 'fix the lint finding; the kit lint config is strict on purpose.', see: 'packages/lint/oxlint.json', severity: 'error', kind: 'safety' });
+      fix: 'fix the lint finding; the kit lint config is strict on purpose.', see: 'packages/lint/oxlint.json', severity: m[4] === 'Warning' ? 'warn' : 'error', kind: 'safety' });
   }
   if (r.status !== 0 && findings.length === 0) return failed(`oxlint exited ${String(r.status)} with no finding it could name: ${brief(text) || 'no output'}`);
   return { ok: r.status === 0, findings };

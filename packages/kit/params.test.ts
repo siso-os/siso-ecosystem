@@ -8,7 +8,8 @@ import { checkLocks } from '../teeth/index.ts';
 import { init, main, kitFiles, kitFindings, NO_PROOFS_YET, readLock, sync } from './kit.ts';
 import { checkLaws, LIMITS } from './laws.ts';
 
-const params = { name: 'client', role: 'client', liveHosts: [], trunks: [], owners: [] } as const;
+// A real-looking team: siso-locks flags the kit's stand-in owner (locks/codeowners-placeholder).
+const params = { name: 'client', role: 'client', liveHosts: [], trunks: [], owners: ['@example-org/enforcement-owners'] } as const;
 const workflow = '.github/workflows/verify.yml';
 const pushOnly = { ...params, verifyTriggers: 'push-only' } as const;
 const repoSize = { bytes: 30_000_000, reason: 'Checked-in reference fixtures for the replay suite' };
@@ -157,7 +158,7 @@ test('daemon CLI rejects unknown modes and conflicting triggers before writing',
 
 test('any-device ciMode stamps manual dispatch without centralized daemon policy and passes locks', async t => {
   const dir = makeTmp(t, 'any-device-ci');
-  assert.equal(await main(['init', dir, '--name', 'sample', '--no-git', '--ci-mode', 'any-device']), 0);
+  assert.equal(await main(['init', dir, '--name', 'sample', '--no-git', '--owners', '@example-org/enforcement-owners', '--ci-mode', 'any-device']), 0);
   const lock = lockOf(dir);
   assert.equal(lock.params.ciMode, 'any-device');
   assert.match(readFileSync(join(dir, workflow), 'utf8'), /^on:\n  workflow_dispatch:\npermissions:/m);

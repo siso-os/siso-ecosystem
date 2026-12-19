@@ -20,9 +20,11 @@ export function formatText(r: CheckResult, cwd: string, limit = 200): string {
   for (const g of r.gates) {
     const mine = r.findings.filter((f) => f.gate === g);
     const errors = mine.filter((f) => f.severity === 'error').length;
+    const warnings = mine.filter((f) => f.severity === 'warn').length;
+    const advisory = mine.length - errors - warnings;
     const regress = r.comparison.regressions.filter((f) => f.gate === g).length;
     const ms = r.timings.perGate.find((t) => t.gate === g)?.ms ?? 0;
-    lines.push(`${regress ? 'FAIL' : 'PASS'} ${g}: ${errors} error(s), ${mine.length - errors} warning(s), ${regress} new; ${ms} ms`);
+    lines.push(`${regress ? 'FAIL' : 'PASS'} ${g}: ${errors} error(s), ${warnings} warning(s)${advisory ? `, ${advisory} advisory` : ''}, ${regress} new; ${ms} ms`);
   }
   if (r.write) lines.push(r.write.written ? 'baseline written' : `baseline NOT written (shrink-only):\n  ${r.write.refused.slice(0, 20).join('\n  ')}`);
   if (r.comparison.improved) lines.push(`${r.comparison.improved} baseline entr${r.comparison.improved === 1 ? 'y' : 'ies'} can shrink: run with --write-baseline`);

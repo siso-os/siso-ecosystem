@@ -180,6 +180,35 @@ function npmInstallFindings(file: string, text: string): Finding[] {
   return out;
 }
 
+/**
+ * `workflow/missing-script`: a `run:` step calls `npm run <name>` (without --if-present) for a script package.json lacks.
+ * npm exits 1 on a missing script, so CI goes red for a reason no local check saw; a step in a skipped job would hide it.
+ * Steps that pick another package (-w, --workspace, --prefix) or a dynamic name (${{ }}, $VAR) are not judged here.
+ */
+export function checkWorkflowScripts(file: string, text: string, scripts: ReadonlySet<string>): Finding[] {
+  const out: Finding[] = [];
+  for (const run of runCommands(text)) {
+    const body = run.text.split('\n');
+    for (let k = 0; k < body.length; k++) {
+      for (const segment of (body[k] ?? '').split(/&&|\|\||[;|&]/)) {
+        const words = segment.trim().split(/\s+/);
+        const at = words.findIndex((w, i) => w === 'npm' && (words[i + 1] === 'run' || words[i + 1] === 'run-script'));
+        if (at < 0) continue;
+        const rest = words.slice(at + 2);
+        const stop = rest.indexOf('--');
+        const own = stop < 0 ? rest : rest.slice(0, stop);
+        if (own.some((w) => w === '--if-present' || w === '-w' || w.startsWith('--workspace') || w.startsWith('--prefix'))) continue;
+        const name = own.find((w) => !w.startsWith('-'));
+        if (name === undefined || /[$`{}()]/.test(name) || scripts.has(name)) continue;
+        out.push(finding('workflow-lock', 'workflow/missing-script', file, run.line + (run.text.includes('\n') ? k + 1 : 0),
+          `CI runs "npm run ${name}", but package.json has no "${name}" script: the step fails with "Missing script".`,
+          `add "${name}" to package.json scripts, fix the step's script name, or pass --if-present if it is optional.`));
+      }
+    }
+  }
+  return out;
+}
+
 export interface LintLock {
   readonly plugins: readonly string[];
   readonly categories: Readonly<Record<string, string>>;
@@ -208,6 +237,7 @@ export function readLintLock(path = join(dirname(fileURLToPath(import.meta.url))
 const severityOf = (v: unknown): unknown => (Array.isArray(v) ? v[0] : v);
 const isError = (v: unknown): boolean => { const s = severityOf(v); return s === 'error' || s === 'deny' || s === 2; };
 const maxOf = (v: unknown): number | null => { const o: unknown = Array.isArray(v) ? v[1] : undefined; return isRecord(o) && typeof o['max'] === 'number' ? o['max'] : null; };
+const isOff = (v: unknown): boolean => { const s = severityOf(v); return s === 'off' || s === 'allow' || s === 0; };
 const isOffOrWarn = (v: unknown): boolean => { const s = severityOf(v); return s === 'off' || s === 'allow' || s === 'warn' || s === 0 || s === 1; };
 
 /** The lint lock: every locked rule, category, option and plugin still at error in the oxlint config. */
@@ -240,9 +270,11 @@ export function checkLint(file: string, text: string, lock: LintLock): Finding[]
     else if (!isError(rules[r])) add('lint/rule-lowered', lineOf(r), `locked rule ${r} is ${JSON.stringify(severityOf(rules[r]))}, locked at error.`, `set "${r}" back to "error".`);
   }
   for (const [r, ceiling] of Object.entries(lock.ceilings ?? {})) {
-    if (!(r in rules)) continue;
+    // A ceiling rule may be advisory (warn) but never missing or off: removing it lifts the ceiling entirely.
+    if (!(r in rules)) { if (!lock.rules.includes(r)) add('lint/rule-removed', lineOf('rules'), `ceiling rule ${r} was removed from the config.`, `restore "${r}": ["warn", { "max": ${ceiling} }] or stricter.`); continue; }
+    if (isOff(rules[r]) && !lock.rules.includes(r)) { add('lint/rule-lowered', lineOf(r), `ceiling rule ${r} is ${JSON.stringify(severityOf(rules[r]))}: no size limit applies.`, `set "${r}" to ["warn", { "max": ${ceiling} }] or stricter.`); continue; }
     const max = maxOf(rules[r]);
-    if (max === null || max > ceiling) add('lint/ceiling-raised', lineOf(r), `${r} allows ${max ?? 'any size'}, above its shrink-only ceiling ${ceiling}.`, `set "${r}" back to ["error", { "max": ${ceiling} }] or lower; split the function rather than raise the ceiling.`);
+    if (max === null || max > ceiling) add('lint/ceiling-raised', lineOf(r), `${r} allows ${max ?? 'any size'}, above its shrink-only ceiling ${ceiling}.`, `set "${r}" back to ["error", { "max": ${ceiling} }] or lower (max-lines-per-function: ["warn", ...]); split the function rather than raise the ceiling.`);
   }
   const overrides = Array.isArray(cfg['overrides']) ? cfg['overrides'] : [];
   for (const o of overrides) {
@@ -251,6 +283,10 @@ export function checkLint(file: string, text: string, lock: LintLock): Finding[]
       if (lock.rules.includes(r) && isOffOrWarn(v) && !lock.overridesMayTurnOff.includes(r)) {
         add('lint/override-disables', lineOf(r), `an override turns locked rule ${r} ${JSON.stringify(severityOf(v))} for ${strings(o['files']).join(', ')}.`, 'remove the override; only the rules in lint-lock.json overridesMayTurnOff may be relaxed per path.');
       }
+      const ceiling = lock.ceilings[r];
+      if (ceiling === undefined || lock.rules.includes(r)) continue;
+      if (isOff(v)) add('lint/override-disables', lineOf(r), `an override turns ceiling rule ${r} off for ${strings(o['files']).join(', ')}.`, 'remove the override; a ceiling rule is never relaxed per path.');
+      else if ((maxOf(v) ?? 0) > ceiling) add('lint/ceiling-raised', lineOf(r), `an override lets ${r} reach ${maxOf(v) ?? 0}, above its shrink-only ceiling ${ceiling}.`, 'remove the override; split the function rather than raise the ceiling.');
     }
   }
   return out;

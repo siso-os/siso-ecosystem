@@ -1,5 +1,5 @@
-// Locks on the enforcement plane itself (audit sections 5.2 and 5.4): the T3 floor and --deny-warnings in the check
-// runner, the hook wiring in .claude/settings.json, the hook entry points, CODEOWNERS over every plane path, and a
+// Locks on the enforcement plane itself (audit sections 5.2 and 5.4): the T3 floor and an unrelaxed oxlint step in the
+// check runner, the hook wiring in .claude/settings.json, the hook entry points, CODEOWNERS over every plane path, and a
 // `test` script that goes through strict-test-assert and filters nothing out. These are statements about content, not hashes, so re-hashing
 // a lock file cannot satisfy them: weakening one means editing this file, which CODEOWNERS and the flywheel stamp cover.
 import { createHash } from 'node:crypto';
@@ -9,7 +9,7 @@ import { ENFORCEMENT_PLANE, GUARDS, PLANE } from '../../.agents/hooks/index.ts';
 import { isRecord, parseJson, readJsonOrNull } from '../contract/contract.api.ts';
 import { checkDaemonParity, type V2Finding as Finding } from '../gates/index.ts';
 import { FEATURES_FILE, deriveFeatures, render } from './proof-features.ts';
-import { STRICT_RUNNER, TEST_FILTER, checkLint, checkPlaneWorkflow, checkWorkflow, readLintLock, type LintLock } from './workflow-and-lint-lock.ts';
+import { STRICT_RUNNER, TEST_FILTER, checkLint, checkPlaneWorkflow, checkWorkflow, checkWorkflowScripts, readLintLock, type LintLock } from './workflow-and-lint-lock.ts';
 
 const SEE = 'packages/teeth/enforcement-locks.ts';
 const finding = (rule: string, file: string, line: number, message: string, fix: string): Finding =>
@@ -52,7 +52,7 @@ function covers(pattern: string, path: string): boolean {
   return path.replace(/\/$/, '') === p || (!pattern.startsWith('/') && path.split('/').at(-1) === p);
 }
 
-function codeownersFindings(repo: string): Finding[] {
+function codeownersFindings(repo: string, allowPlaceholder: boolean): Finding[] {
   const file = CODEOWNERS_FILES.find((f) => existsSync(join(repo, f)));
   const present = PLANE_PATHS.filter((p) => existsSync(join(repo, p.replace(/\/$/, ''))));
   if (file === undefined) {
@@ -64,10 +64,20 @@ function codeownersFindings(repo: string): Finding[] {
   for (const p of present) {
     // The last matching line wins, as on GitHub; it must name at least one owner.
     const last = rules.findLast((r) => covers(r.pattern, p));
-    if (!last || last.owners.length === 0) out.push(finding('locks/codeowners', file, 1, `${p} has no owner: an agent can weaken it without a review.`, `add a line: /${p} @your-org/enforcement-owners`));
+    if (!last || last.owners.length === 0) out.push(finding('locks/codeowners', file, 1, `${p} has no owner: an agent can weaken it without a review.`, `add a line: /${p} @<your-org>/enforcement-owners`));
+  }
+  // The kit's stand-in owner names no real team: GitHub requests no review, so every plane path is unowned in practice.
+  const lines = (read(repo, file) ?? '').split('\n');
+  const at = lines.findIndex((l) => l.replace(/#.*$/, '').trim().split(/\s+/).slice(1).some((o) => PLACEHOLDER_OWNER.test(o)));
+  if (at >= 0 && !allowPlaceholder) {
+    out.push(finding('locks/codeowners-placeholder', file, at + 1, `${file} names the placeholder owner ${PLACEHOLDER_SAMPLE}: no review is ever requested.`,
+      'stamp the repo with a real team (siso-kit init --owners @<org>/<team>, or kit.lock params.owners) and re-sync.'));
   }
   return out;
 }
+/** The stand-in CODEOWNERS team siso-kit writes when no --owners is given. */
+const PLACEHOLDER_OWNER = /^@your-org(?:\/|$)/i;
+const PLACEHOLDER_SAMPLE = '@your-org/...';
 
 interface HookEntry { readonly matcher: string; readonly commands: readonly string[] }
 function hookEntries(settings: unknown, event: string): HookEntry[] {
@@ -271,11 +281,16 @@ function hostTools(repo: string): string[] {
   return [...new Set(names)].filter((n) => !dev.includes(n) && !existsSync(join(repo, 'node_modules', '.bin', n))).toSorted();
 }
 
+/** CLI flags that turn rules off or down, or hide findings, on top of the config. */
+const RELAXING_OX_FLAG = /'(?:-A|--allow|-W|--warn|--quiet|--disable-[a-z-]+)'/;
+
 export interface LockOptions {
   readonly ciMode?: 'local-daemon' | 'any-device';
   readonly workflow?: string;
   readonly oxlint?: string;
   readonly lintLock?: LintLock;
+  /** kit doctor on a stamp whose kit.lock names no owners: the kit's stand-in team is expected there, not a finding. */
+  readonly allowKitPlaceholderOwners?: boolean;
 }
 
 /** Every lock over one repo. */
@@ -284,10 +299,18 @@ export function checkLocks(repo: string, opts: LockOptions = {}): Finding[] {
   const check = read(repo, 'bin/siso-check.ts');
   if (check !== null) {
     out.push(...floorFindings('bin/siso-check.ts', check, true));
+    // Path A (2.25.0): the main oxlint step honours oxlint.json's own denyWarnings (false: `warn` is advisory, every locked
+    // rule is error), so it must lint with that config and carry no flag that relaxes it. The type-aware step's config
+    // is error-only, so it keeps --deny-warnings.
     const ox = /\{\s*name:\s*'oxlint'[^\n]*/.exec(check);
-    if (ox && !ox[0].includes("'--deny-warnings'")) out.push(finding('locks/deny-warnings', 'bin/siso-check.ts', lineAt(check, ox.index), 'the oxlint step lost --deny-warnings: warnings pass.', "put '--deny-warnings' back in the oxlint step."));
+    if (ox && (!ox[0].includes("'-c', 'packages/lint/oxlint.json'") || RELAXING_OX_FLAG.test(ox[0]))) {
+      out.push(finding('locks/oxlint-step', 'bin/siso-check.ts', lineAt(check, ox.index), 'the oxlint step no longer lints with packages/lint/oxlint.json as written: a flag or another config relaxes it.',
+        "run oxlint with '-c', 'packages/lint/oxlint.json' and no -A/--allow/-W/--warn/--quiet/--disable-* flag."));
+    }
+    const typeaware = /\{\s*name:\s*'oxlint-typeaware'[^\n]*/.exec(check);
+    if (typeaware && !typeaware[0].includes("'--deny-warnings'")) out.push(finding('locks/deny-warnings', 'bin/siso-check.ts', lineAt(check, typeaware.index), 'the type-aware oxlint step lost --deny-warnings: warnings pass.', "put '--deny-warnings' back in the oxlint-typeaware step."));
   }
-  out.push(...scriptFindings(repo), ...hookFindings(repo), ...codeownersFindings(repo), ...propertyFindings(repo), ...proofFeatureFindings(repo));
+  out.push(...scriptFindings(repo), ...hookFindings(repo), ...codeownersFindings(repo, opts.allowKitPlaceholderOwners === true), ...propertyFindings(repo), ...proofFeatureFindings(repo));
   out.push(...checkDaemonParity(repo, opts.ciMode));
   const wf = opts.workflow ?? '.github/workflows/verify.yml';
   const wfText = read(repo, wf);
@@ -296,6 +319,7 @@ export function checkLocks(repo: string, opts: LockOptions = {}): Finding[] {
   if (wfText === null) out.push(finding('workflow/missing', wf, 1, 'no CI workflow: nothing runs on a pull request.', 'add .github/workflows/verify.yml from packages/teeth/templates/verify.yml.'));
   else {
     out.push(...checkWorkflow(wf, wfText, testScript));
+    if (isRecord(pkg)) out.push(...checkWorkflowScripts(wf, wfText, new Set(isRecord(pkg['scripts']) ? Object.keys(pkg['scripts']) : [])));
     out.push(...floorFindings(wf, wfText, false));
     if (check !== null) {
       out.push(...checkPlaneWorkflow(wf, wfText, {

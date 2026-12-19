@@ -38,8 +38,14 @@ export function secretPaths(repo: string): string[] {
   return out.toSorted()
 }
 
+/**
+ * Project files that left ENFORCEMENT_PLANE in 2.25.0 (no CODEOWNERS or flywheel churn on a dependency bump) but still
+ * steer what runs: a sandboxed call must not rewrite package.json scripts or tsconfig strictness behind the locks' back.
+ */
+const SANDBOX_READ_ONLY = ['package.json', 'package-lock.json', 'tsconfig.json', '.gitignore'] as const
 /** The enforcement paths that exist under `repo`, absolute: each is mounted read-only over itself. */
-export const planePaths = (repo: string): string[] => ENFORCEMENT_PLANE.map((p) => join(repo, p.replace(/\/$/, ''))).filter((p) => existsSync(p))
+export const planePaths = (repo: string): string[] =>
+  [...ENFORCEMENT_PLANE, ...SANDBOX_READ_ONLY].map((p) => join(repo, p.replace(/\/$/, ''))).filter((p) => existsSync(p))
 
 export interface ExecResult { readonly code: number; readonly stdout: string; readonly stderr: string; readonly timedOut: boolean }
 

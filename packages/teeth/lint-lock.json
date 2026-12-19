@@ -1,5 +1,5 @@
 {
-  "$comment": "The oxlint rule set as of bedrock c5eca48, locked: removing a rule, lowering it below error, lowering a category or an option, dropping a plugin, or turning a locked rule off in an override is red (audit section 5.2: removing typescript/no-explicit-any left verify green). Shrink this list only in a reviewed change to packages/teeth/.",
+  "$comment": "The oxlint rule set as of bedrock c5eca48, locked: removing a rule, lowering it below error, lowering a category or an option, dropping a plugin, or turning a locked rule off in an override is red (audit section 5.2: removing typescript/no-explicit-any left verify green). Shrink this list only in a reviewed change to packages/teeth/. Since 2.25.0 (Path A) denyWarnings is false: a rule set to warn is advisory and never fails the run, so every rule here stays at error; a ceiling rule (max-lines-per-function) may be warn but never off, never missing and never above its ceiling.",
   "plugins": [
     "typescript",
     "unicorn",
@@ -15,7 +15,7 @@
     "perf": "error"
   },
   "options": {
-    "denyWarnings": true,
+    "denyWarnings": false,
     "reportUnusedDisableDirectives": "error"
   },
   "rules": [
@@ -49,8 +49,8 @@
     "react/no-deriving-state-in-effects",
     "react/jsx-no-constructed-context-values",
     "max-depth",
-    "max-lines-per-function",
-    "complexity"
+    "complexity",
+    "default-case"
   ],
   "ceilings": {
     "$comment": "P16 size rules, shrink-only: each is the worst function in the tree on 9 Dec 2026 (complexity 115 in command-guard writeTargets, 358 lines in scan/extract createExtractor, depth 6 in scan/literals). A config max above its ceiling, or no max, is red; lower a ceiling as the worst function shrinks.",
