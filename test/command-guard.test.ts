@@ -693,7 +693,7 @@ test('a recursive rm resolves $HOME and a fresh mktemp name, and blocks a glob t
   }
 });
 
-// ---- 2.23.1 (halo-v3 #457 review, F1): a mktemp the same command can replace prints any path, so its name is not fresh ----
+// ---- 2.23.1 (client repo PR review, F1): a mktemp the same command can replace prints any path, so its name is not fresh ----
 test('rm -rf "$(mktemp ...)" blocks when the same command can swap mktemp; a plain or assigned mktemp still passes', () => {
   const wt = (command: string): string => {
     const p = parsePayload(JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd: repo }));
@@ -713,7 +713,7 @@ test('rm -rf "$(mktemp ...)" blocks when the same command can swap mktemp; a pla
   for (const c of ['rm -rf "$(mktemp -d)"', 'd=$(mktemp -d); rm -rf "$d"', 'd="$(mktemp -d -t x.XXXXXX)"; rm -rf "$d/out"']) assert.equal(wt(c), 'pass', c);
 });
 
-// ---- 2.23.1 (halo-v3 #457 review, mutation survivors): each rule the guard still holds has a probe of its own ----
+// ---- 2.23.1 (client repo PR review, mutation survivors): each rule the guard still holds has a probe of its own ----
 test('each hook skip, rm --no-preserve-root, a bare rm * and an unreadable gates.config.json block (a parser crash is pinned above)', () => {
   const guard = (g: Verdict['guard'], command: string, cwd = repo, extra: Record<string, string> = {}): string => {
     const p = parsePayload(JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd }));

@@ -1214,6 +1214,9 @@ function tamper(n: Normalized | null): Verdict | null {
 // ---- stop-verify -----------------------------------------------------------------------------------------------------
 function stopVerify(p: Payload, ctx: Context): Verdict | null {
   if (p.stopHookActive) return null;
+  // The gate is for worker seats. A standing owner (agent.json kind) coordinates across many checkouts and must never sit
+  // behind a 600 s check:fast on every turn; its workers still run the gate. The seat sets this in its harness env.
+  if (ctx.env['SISO_SEAT_KIND'] === 'standing-owner') return null;
   const st = spawnSync('git', ['status', '--porcelain'], { cwd: ctx.root, encoding: 'utf8' });
   if (st.status !== 0 || st.stdout.trim() === '') return null;
   const script = ctx.env['SISO_STOP_VERIFY_SCRIPT'] || 'check:fast';
