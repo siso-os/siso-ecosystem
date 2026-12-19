@@ -1,5 +1,6 @@
 {
   "schema": "siso.skill-eval/1",
   "machineGate": "evals/verify-skills.ts",
-  "skillSha256": "37c645cd65c809929a4b5dbe141c67f49f43ac4442381fd227ad187305744412"
+  "skillSha256": "37c645cd65c809929a4b5dbe141c67f49f43ac4442381fd227ad187305744412",
+  "audience": "bedrock"
 }

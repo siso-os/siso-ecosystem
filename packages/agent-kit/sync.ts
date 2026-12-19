@@ -56,6 +56,12 @@ export const isPortableRel = (rel: string): boolean =>
   rel !== '' && !rel.startsWith('/') && !rel.startsWith('~') && !/^[A-Za-z]:/.test(rel) && !rel.includes('\\')
   && rel.split('/').every((s) => s !== '' && s !== '.' && s !== '..');
 
+/** A skill whose skill.json says `"audience": "bedrock"` runs Bedrock itself (owner cockpit, promoter, miner, scout): it stays upstream. */
+function bedrockOnly(manifest: string): boolean {
+  const parsed = parseStrictJson(readFileSync(manifest, 'utf8'));
+  return parsed.ok && isRecord(parsed.value) && parsed.value['audience'] === 'bedrock';
+}
+
 /** True only for paths the global kit owns. Client skills, slice skills and local hooks never match. */
 export const isManagedPath = (rel: string): boolean => isPortableRel(rel) && (rel === T3_MANIFEST || MANAGED.some((re) => re.test(rel)));
 
@@ -188,9 +194,12 @@ function buildDesired(source: string, o: SyncOptions, visibility: RepoVisibility
     if (idx === 0 && !existsSync(skillDir)) errors.push('global source has no skills/ directory');
     const skillFiles = existsSync(skillDir) ? listFiles(skillDir) : [];
     const localSkills = new Set<string>();
+    const internal = new Set(skillFiles.filter((rel) => rel.endsWith('/skill.json') && rel.split('/').length === 2)
+      .map((rel) => rel.split('/')[0] ?? '').filter((name) => bedrockOnly(join(skillDir, name, 'skill.json'))));
     for (const rel of skillFiles) {
       const [name, ...rest] = rel.split('/');
       if (name === undefined || rest.length === 0) { errors.push(`skills/${rel}: a skill is a directory, not a loose file`); continue; }
+      if (internal.has(name)) { localSkills.add(name); continue; } // Bedrock's own runbooks never reach a client repo.
       const badName = !/^[a-z0-9][a-z0-9-]*$/.test(name) || name.startsWith(GLOBAL_PREFIX);
       if (badName) { errors.push(`skills/${name}: name must be kebab-case without the global- prefix`); continue; }
       const path = rest.join('/');
