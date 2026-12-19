@@ -16,7 +16,7 @@
   ],
   "inputs": {
     "files": 5,
-    "sha256": "7395990f754e2492909226b79df555d87589822e9e616d67fecb21805c8670dc"
+    "sha256": "a138fcdb87c90f9ec1de8250c210b4a88e91c11f61caf90933025b47200d980b"
   },
   "planted": {
     "mutants": [
@@ -32,5 +32,5 @@
       "M-V2119-CLOUDBOX-ORG"
     ]
   },
-  "ms": 21182
+  "ms": 16420
 }

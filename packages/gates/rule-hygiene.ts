@@ -1,7 +1,8 @@
 // Tricorder-style Rule Hygiene Reaper: derives rule health verdicts from raw fire/fix/suppress/ignore events.
-// The effective false-positive rate is suppressed / (fixed + suppressed + ignored): a developer's response to a finding
-// is the signal, so raw `fire` events track activity (lastFireMs) only and never dilute the denominator. With no
-// `ignore` events it is exactly Tricorder's suppressed / (fixed + suppressed).
+// The effective false-positive rate is (suppressed + ignored) / (fixed + suppressed + ignored): a finding nobody acted
+// on is an effective false positive, as in Tricorder. Raw `fire` events track activity (lastFireMs) only and never dilute
+// the denominator. With no `ignore` events it is exactly Tricorder's suppressed / (fixed + suppressed). Thresholds
+// compare the unrounded rate; the 4-decimal effectiveFpRate is for display.
 //   Tier 1  >= minObservations responses and FP > disableRate (25%)  -> DISABLE
 //           FP >= probationRate (10%)                                  -> PROBATION
 //           un-fired for > maxIdleDays (90)                            -> REAP_IDLE
@@ -29,7 +30,7 @@ export interface RuleHealth {
   readonly suppressed: number;
   readonly fixed: number;
   readonly ignored: number;
-  /** suppressed / (fixed + suppressed + ignored); 0 with no responses. */
+  /** (suppressed + ignored) / (fixed + suppressed + ignored), 4 decimals; 0 with no responses. */
   readonly effectiveFpRate: number;
   /** Same value as effectiveFpRate, kept for API compatibility. */
   readonly suppressionRate: number;
@@ -122,15 +123,16 @@ export function evaluateRuleHygiene(
   for (const [ruleId, s] of [...stats.entries()].toSorted(([a], [b]) => a.localeCompare(b))) {
     const tier = tierOf(ruleId);
     const denom = s.fixed + s.suppressed + s.ignored;
-    const effectiveFpRate = denom > 0 ? Number((s.suppressed / denom).toFixed(4)) : 0;
+    const rawFpRate = denom > 0 ? (s.suppressed + s.ignored) / denom : 0;
+    const effectiveFpRate = Number(rawFpRate.toFixed(4));
     const daysSinceLastFire = s.lastFireMs > 0 ? Number(((nowMs - s.lastFireMs) / MS_PER_DAY).toFixed(1)) : Number.POSITIVE_INFINITY;
-    const noisy = denom >= minObs && effectiveFpRate >= probationRate;
+    const noisy = denom >= minObs && rawFpRate >= probationRate;
     let verdict: RuleVerdict = 'HEALTHY';
     let reason = 'within noise and activity thresholds';
     if (tier === 0) {
       if (noisy) reason = `Tier 0: effective FP rate ${pct(effectiveFpRate)} over ${denom} responses needs manual review (never auto-disabled)`;
       else if (daysSinceLastFire > maxIdle) reason = 'Tier 0: idle, but never reaped';
-    } else if (denom >= minObs && effectiveFpRate > disableRate) {
+    } else if (denom >= minObs && rawFpRate > disableRate) {
       verdict = 'DISABLE';
       reason = `effective FP rate ${pct(effectiveFpRate)} exceeds ${pct(disableRate)} over ${denom} responses`;
     } else if (noisy) {

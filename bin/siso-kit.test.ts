@@ -222,6 +222,18 @@ test('doctor folds an ast-grep twin into the finding on its line, keeps the erro
   ]);
 });
 
+test('verify reports one explicit-any once: the kit lint twin of a lint-owners rule folds into it on the same line', () => {
+  const at = (rule: string, line: number, severity: 'error' | 'warn' = 'error') =>
+    ({ gate: 'g', rule, file: 'a.ts', line, message: rule, fix: '', see: '', severity, kind: 'safety' }) as const;
+  const folded = foldTwins([at('lint/typescript(no-explicit-any)', 4), at('types/explicit-any', 4),
+    at('lint/eslint(default-case)', 6, 'warn'), at('types/switch-no-default', 6), at('lint/eslint(no-console)', 4)]);
+  assert.deepEqual(folded.map((f) => `${f.line} ${f.rule} ${f.severity}: ${f.message}`), [
+    '4 lint/typescript(no-explicit-any) error: lint/typescript(no-explicit-any) (also types/explicit-any)',
+    '6 types/switch-no-default error: types/switch-no-default (also lint/eslint(default-case))',
+    '4 lint/eslint(no-console) error: lint/eslint(no-console)',
+  ]);
+});
+
 // P15: the stamped launcher pins the kit commit in kit.lock. A kit that just prints GREEN is refused before it is imported.
 test('P15: a $SISO_KIT whose main() prints "verify: GREEN" makes the stamped verify exit 2 with "kit commit mismatch"', (t) => {
   const root = makeTmp(t, 'pin');

@@ -8,7 +8,7 @@ export { formatFinding } from './report.ts';
 // gates v2: everything v1 let through, in the same finding shape and one tier (packages/gates/v2).
 export { checkWorkflowPhysics, ciPhysicsFindings, checkDaemonParity, DAEMON_POLICY } from './v2/ci-physics.ts';
 export { runV2 } from './v2/engine.ts';
-export { astGrepOwner } from './v2/lint-owners.ts';
+export { astGrepOwner, oxOwner } from './v2/lint-owners.ts';
 export type { V2Options, V2Result } from './v2/engine.ts';
 export { formatFinding as formatV2Finding, tierOf } from './v2/types.ts';
 export type { Finding as V2Finding, TierResult } from './v2/types.ts';

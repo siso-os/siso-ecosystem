@@ -6,17 +6,17 @@
     {
       "exit": 0,
       "harnessOk": true,
-      "tests": 13
+      "tests": 14
     },
     {
       "exit": 0,
       "harnessOk": true,
-      "tests": 13
+      "tests": 14
     }
   ],
   "inputs": {
     "files": 105,
-    "sha256": "7636f526b8571ad1f644e411d1ddb842336324163c9251df9cfc5c37e9878405"
+    "sha256": "511e0b9f2753238db930a37b729cf2870b0beb1d7e31d6057eb570dce9e8d183"
   },
   "planted": {
     "mutants": [
@@ -64,5 +64,5 @@
       "M-V2129-DOCTOR-TWIN-NAMED"
     ]
   },
-  "ms": 66242
+  "ms": 107858
 }

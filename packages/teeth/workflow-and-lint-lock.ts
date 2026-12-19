@@ -180,26 +180,34 @@ function npmInstallFindings(file: string, text: string): Finding[] {
   return out;
 }
 
+/** The simple commands of one shell line: quoted text masked, `#` comments dropped, split at list and subshell starts. */
+function shellCommands(line: string): string[] {
+  const masked = line.replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, '""').replace(/(^|\s)#.*$/, '$1');
+  return masked.split(/&&|\|\||\$\(|[;|&()`]/);
+}
+
 /**
  * `workflow/missing-script`: a `run:` step calls `npm run <name>` (without --if-present) for a script package.json lacks.
  * npm exits 1 on a missing script, so CI goes red for a reason no local check saw; a step in a skipped job would hide it.
  * Steps that pick another package (-w, --workspace, --prefix) or a dynamic name (${{ }}, $VAR) are not judged here.
+ * Only `npm` in command position counts: comments and quoted text (`echo "npm run x"`, `echo npm run x`) are not calls.
  */
 export function checkWorkflowScripts(file: string, text: string, scripts: ReadonlySet<string>): Finding[] {
   const out: Finding[] = [];
   for (const run of runCommands(text)) {
     const body = run.text.split('\n');
     for (let k = 0; k < body.length; k++) {
-      for (const segment of (body[k] ?? '').split(/&&|\|\||[;|&]/)) {
+      for (const segment of shellCommands(body[k] ?? '')) {
         const words = segment.trim().split(/\s+/);
-        const at = words.findIndex((w, i) => w === 'npm' && (words[i + 1] === 'run' || words[i + 1] === 'run-script'));
-        if (at < 0) continue;
+        let at = 0;
+        while (/^[A-Za-z_]\w*=/.test(words[at] ?? '') || (words[at] === 'env' && at === 0)) at++;
+        if (words[at] !== 'npm' || (words[at + 1] !== 'run' && words[at + 1] !== 'run-script')) continue;
         const rest = words.slice(at + 2);
         const stop = rest.indexOf('--');
         const own = stop < 0 ? rest : rest.slice(0, stop);
         if (own.some((w) => w === '--if-present' || w === '-w' || w.startsWith('--workspace') || w.startsWith('--prefix'))) continue;
         const name = own.find((w) => !w.startsWith('-'));
-        if (name === undefined || /[$`{}()]/.test(name) || scripts.has(name)) continue;
+        if (name === undefined || /[$`{}()'"]/.test(name) || scripts.has(name)) continue;
         out.push(finding('workflow-lock', 'workflow/missing-script', file, run.line + (run.text.includes('\n') ? k + 1 : 0),
           `CI runs "npm run ${name}", but package.json has no "${name}" script: the step fails with "Missing script".`,
           `add "${name}" to package.json scripts, fix the step's script name, or pass --if-present if it is optional.`));

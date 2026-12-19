@@ -29,6 +29,8 @@ const ox: Record<string, string> = {
   'eslint(no-promise-executor-return)': 'async/executor-return', 'promise(catch-or-return)': 'async/then-without-catch',
   'typescript(ban-ts-comment)': 'types/ts-suppression', 'eslint(default-case)': 'types/switch-no-default',
 };
+/** The gate id that reports this oxlint code (`typescript(no-explicit-any)`); the kit's own lint reports it as lint/<code>. */
+export const oxOwner = (code: string): string | undefined => (Object.hasOwn(ox, code) ? ox[code] : undefined);
 /** The gate id that reports this ast-grep rule's matches (the kit's own run reports them again as ast-grep/<id>). */
 export const astGrepOwner = (ruleId: string): string | undefined => (Object.hasOwn(ast, ruleId) ? ast[ruleId] : undefined);
 const AST_FILTER = '^(' + Object.keys(ast).join('|') + ')$', SG_CFG = resolve(root, 'packages/gates/v2/sgconfig.yml');

@@ -6,17 +6,17 @@
     {
       "exit": 0,
       "harnessOk": true,
-      "tests": 9
+      "tests": 10
     },
     {
       "exit": 0,
       "harnessOk": true,
-      "tests": 9
+      "tests": 10
     }
   ],
   "inputs": {
     "files": 29,
-    "sha256": "784d419948eac5898a414e6627dc2a0bca21f93cd94c0f2affe024cf9d68c9d3"
+    "sha256": "062acde2917986f1553002660eb2bc1d55451f9e8c67275088de6ec2b67e18a1"
   },
   "planted": {
     "mutants": [
@@ -42,5 +42,5 @@
       "M-V2124-LOCK-PROMO-INDINIT-PIN"
     ]
   },
-  "ms": 54968
+  "ms": 65530
 }

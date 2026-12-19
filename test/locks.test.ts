@@ -384,6 +384,28 @@ test('workflow/missing-script: names the step; --if-present, other packages, dyn
   assert.deepEqual(checkWorkflowScripts('wf.yml', wf, new Set(['lint', 'gone', 'also-gone', 'typo'])), []);
 });
 
+test('workflow/missing-script: only npm in command position is a call; comments, echo and quoted text are not', () => {
+  const wf = [
+    'jobs:',
+    '  a:',
+    '    steps:',
+    '      - run: |',
+    '          # npm run ghost',
+    '          echo npm run ghost',
+    '          echo "npm run ghost && npm run ghost"',
+    "          printf '%s' 'npm run ghost'",
+    '          npm run lint # npm run ghost',
+    '          TZ=UTC npm run ghost',
+    '          foo && npm run ghost',
+    '          env CI=1 npm run ghost',
+    '          out=$(npm run ghost)',
+    '          out=`npm run ghost`',
+    '',
+  ].join('\n');
+  const lines = checkWorkflowScripts('wf.yml', wf, new Set(['lint'])).map((f) => f.line);
+  assert.deepEqual(lines, [10, 11, 12, 13, 14], 'the five real calls fire, the five non-calls on lines 5-9 do not');
+});
+
 test('locks/codeowners-placeholder: siso-locks flags the kit stand-in team; kit doctor allows it only for a stamp with no owners', () => {
   const dir = mkdtempSync('/tmp/harden-placeholder-');
   dirs.push(dir);

@@ -58,16 +58,24 @@ test('rule-hygiene: the FP denominator is fixed + suppressed + ignored; fire eve
   assert.deepEqual(ten.probation.map((x) => x.ruleId), ['style/ten']);
   const nine = evaluateRuleHygiene(['style/nine'], [...evs('style/nine', 'fix', 10), ...evs('style/nine', 'suppress', 1)], HNOW);
   assert.equal(verdictOf(nine, 'style/nine')?.verdict, 'HEALTHY');
-  // `ignore` responses count in the denominator: 1 suppressed of 1+9 ignored = 10%.
-  const ign = evaluateRuleHygiene([], [...evs('style/ign', 'ignore', 9), ...evs('style/ign', 'suppress', 1)], HNOW);
-  assert.equal(verdictOf(ign, 'style/ign')?.ignored, 9);
-  assert.equal(verdictOf(ign, 'style/ign')?.effectiveFpRate, 0.1);
+  // An `ignore` is an effective false positive: it counts in the numerator and the denominator (2 of 2+8 = 20%).
+  const ign = evaluateRuleHygiene([], [...evs('style/ign', 'ignore', 2), ...evs('style/ign', 'fix', 8)], HNOW);
+  assert.equal(verdictOf(ign, 'style/ign')?.ignored, 2);
+  assert.equal(verdictOf(ign, 'style/ign')?.effectiveFpRate, 0.2);
   assert.equal(verdictOf(ign, 'style/ign')?.verdict, 'PROBATION');
+  const mixed = evaluateRuleHygiene([], [...evs('style/mix', 'ignore', 2), ...evs('style/mix', 'suppress', 2),
+    ...evs('style/mix', 'fix', 6)], HNOW);
+  assert.equal(verdictOf(mixed, 'style/mix')?.verdict, 'DISABLE', 'suppressed + ignored = 40% > 25%');
   // Below minObservations no verdict on noise, however high the rate.
   const thin = evaluateRuleHygiene(['style/thin'], evs('style/thin', 'suppress', 4), HNOW);
   assert.notEqual(verdictOf(thin, 'style/thin')?.verdict, 'DISABLE');
   assert.notEqual(verdictOf(thin, 'style/thin')?.verdict, 'PROBATION');
   assert.equal(parseLedger(JSON.stringify({ ruleId: 'a/b', kind: 'ignore', tsMs: 1 }))[0]?.kind, 'ignore');
+  // Thresholds compare the unrounded rate: 0.09999 would round to 10% and 0.25001 to 25%.
+  const under = evaluateRuleHygiene([], [...evs('style/u', 'suppress', 9_999), ...evs('style/u', 'fix', 90_001)], HNOW);
+  assert.equal(verdictOf(under, 'style/u')?.verdict, 'HEALTHY', '9.999% is under the 10% probation line');
+  const over = evaluateRuleHygiene([], [...evs('style/o', 'suppress', 25_001), ...evs('style/o', 'fix', 74_999)], HNOW);
+  assert.equal(verdictOf(over, 'style/o')?.verdict, 'DISABLE', '25.001% is over the 25% disable line');
   assert.throws(() => parseLedger(JSON.stringify({ ruleId: 'a/b', kind: 'shrug', tsMs: 1 })), /bad kind/);
 });
 
