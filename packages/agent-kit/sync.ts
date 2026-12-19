@@ -6,7 +6,7 @@
 import { randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
-import { isRecord, parseStrictJson, sha256, unknownKeys } from '../contract/contract.api.ts';
+import { isRecord, parseStrictJson, readJsonFile, sha256, unknownKeys } from '../contract/contract.api.ts';
 import { checkDrift, compareSemver, finding, listFiles, parseSemver, report } from '../rewrite-gates/index.ts';
 import type { Finding, GateReport } from '../rewrite-gates/index.ts';
 import { ADAPTERS, validateAdapterPolicy } from './adapters.ts';
@@ -58,8 +58,8 @@ export const isPortableRel = (rel: string): boolean =>
 
 /** A skill whose skill.json says `"audience": "bedrock"` runs Bedrock itself (owner cockpit, promoter, miner, scout): it stays upstream. */
 function bedrockOnly(manifest: string): boolean {
-  const parsed = parseStrictJson(readFileSync(manifest, 'utf8'));
-  return parsed.ok && isRecord(parsed.value) && parsed.value['audience'] === 'bedrock';
+  const v = readJsonFile(manifest);
+  return isRecord(v) && v['audience'] === 'bedrock';
 }
 
 /** True only for paths the global kit owns. Client skills, slice skills and local hooks never match. */
