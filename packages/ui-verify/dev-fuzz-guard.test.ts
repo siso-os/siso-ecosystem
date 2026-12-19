@@ -59,3 +59,19 @@ test('CLI end to end: a fake bombadil on PATH is never started for LIVE (exit 1)
     assert.equal(ok.status, 0, ok.stderr); assert.equal(existsSync(marker), true)
   } finally { rmSync(d, { recursive: true, force: true }) }
 })
+
+test('SISO_DEV_HOSTS allows only explicit dev.* hosts; apex/non-dev still refused; SISO_LIVE_HOSTS always wins', () => {
+  const env = {
+    SISO_DEV_HOSTS: 'dev.tenant.net,dev-staging.tenant.net,app.tenant.net,tenant.net,dev.live.net',
+    SISO_LIVE_HOSTS: 'dev.live.net,dev.example.com',
+  }
+  assert.equal(classifyOrigin('https://dev.tenant.net/board', env).allowed, true)
+  assert.equal(classifyOrigin('https://dev.tenant.net/board', env).kind, 'dev')
+  assert.equal(classifyOrigin('https://dev-staging.tenant.net/', env).allowed, true)
+  assert.equal(classifyOrigin('https://app.tenant.net/', env).allowed, false, 'non-dev host refused even if listed in SISO_DEV_HOSTS')
+  assert.equal(classifyOrigin('https://tenant.net/', env).allowed, false, 'apex refused even if listed in SISO_DEV_HOSTS')
+  assert.equal(classifyOrigin('https://dev.live.net/', env).allowed, false, 'SISO_LIVE_HOSTS beats SISO_DEV_HOSTS')
+  assert.equal(classifyOrigin('https://dev.live.net/', env).kind, 'live')
+  assert.equal(classifyOrigin('https://dev.example.com/', env).allowed, false, 'SISO_LIVE_HOSTS beats built-in dev.example.com')
+  assert.equal(classifyOrigin('https://dev.tenant.net/', {}).allowed, false, 'unlisted external dev host refused by default')
+})

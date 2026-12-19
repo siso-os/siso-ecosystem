@@ -25,7 +25,7 @@ export const EXPECTED_SKILLS = ['siso-poteto-audit', 'siso-poteto-mode', 'siso-a
   'siso-dispatch-brief', 'siso-stop-word-audit', 'siso-evidence-audit', 'siso-deletion-pass', 'siso-reuse-intake', 'siso-audit-to-bedrock',
   'siso-benchmark', 'siso-formal-audit'];
 export const SKILL_EVAL_SCHEMA = 'siso.skill-eval/1';
-const MANIFEST_KEYS = ['schema', 'machineGate', 'skillSha256'];
+const MANIFEST_KEYS = ['schema', 'machineGate', 'skillSha256', 'audience'];
 const GATE_EXT = /\.(?:[cm]?[jt]s|sh|bash|py)$/;
 export const REQUIRED_PEOPLE = ['lauren-tan', 'joran-dirk-greef', 'dex-horthy', 'geoffrey-huntley', 'mitchell-hashimoto',
   'hillel-wayne', 'charity-majors', 'kent-beck', 'simon-willison', 'theo-browne', 'garry-tan'];
@@ -163,6 +163,7 @@ function checkSkillManifest(root: string, name: string, skillBytes: Buffer, err:
   const gate = m['machineGate'];
   if (typeof gate !== 'string' || !portable(gate) || !GATE_EXT.test(gate)) err(file, 'machineGate must be a repo-relative script path');
   else if (!existsSync(join(root, gate)) || !statSync(join(root, gate)).isFile()) err(file, `machineGate $FLEET/${gate} does not exist`);
+  if ('audience' in m && m['audience'] !== 'bedrock') err(file, 'audience must be "bedrock" when present (Bedrock-only skills are never synced to clients)');
   const want = sha256(skillBytes);
   if (m['skillSha256'] !== want) err(file, `skillSha256 ${text(m['skillSha256'])} does not match SKILL.md (${want}): stale or tampered`);
 }

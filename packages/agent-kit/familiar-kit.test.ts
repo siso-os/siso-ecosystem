@@ -286,3 +286,19 @@ test('spawn supports --template familiar in 1 command (text, --json, --dry-run, 
   assert.equal(readlinkSync(join(home, '.codex/skills/demo')), join(dir, 'roots/demo'));
   assert.equal(readlinkSync(join(home, '.agents/skills/demo')), join(dir, 'roots/demo'));
 });
+
+test('sync keeps a skill whose own skill.json says "audience": "bedrock" upstream; a nested or other-valued one still ships', (t) => {
+  const root = makeTmp(t, 'sync-audience');
+  const pack = join(root, 'pack'), target = join(root, 'repo');
+  put(pack, {
+    'skills/inner/SKILL.md': '# inner\n', 'skills/inner/skill.json': '{"audience":"bedrock"}\n',
+    'skills/outer/SKILL.md': '# outer\n', 'skills/outer/skill.json': '{"audience":"client"}\n',
+    'skills/deep/SKILL.md': '# deep\n', 'skills/deep/notes/skill.json': '{"audience":"bedrock"}\n',
+  });
+  put(target, { 'README.md': '# demo\n' });
+  const r = syncAgentKit({ targetDir: target, globalSourceDir: pack, kitVersion: '2.13.1', layers: [...KIT_LAYERS], harnessTargets: [...HARNESS_TARGETS], enabledAdapters: [] });
+  assert.equal(r.ok, true, r.errors.join('; '));
+  assert.equal(existsSync(join(target, '.claude/skills/global-inner')), false, 'bedrock-only skill stays upstream');
+  assert.equal(readFileSync(join(target, '.claude/skills/global-outer/SKILL.md'), 'utf8'), '# outer\n');
+  assert.equal(readFileSync(join(target, '.claude/skills/global-deep/notes/skill.json'), 'utf8'), '{"audience":"bedrock"}\n', 'only skills/<name>/skill.json decides');
+});

@@ -2,10 +2,19 @@
 export { assertDrillOrigin, buildCommand, classifyOrigin } from './dev-fuzz-guard.ts';
 export type { OriginKind, Plan as FuzzPlan, Verdict as OriginVerdict } from './dev-fuzz-guard.ts';
 export { bombadilArgs, lintCsp, main as uiGateMain, runBombadil, runOdiff } from './ui-gate.ts';
-export type { GateExit as UiGateExit, UiGateResult } from './ui-gate.ts';
+export type { BombadilRunOptions, GateExit as UiGateExit, UiGateResult } from './ui-gate.ts';
 export { createAgentBrowserDriver, parseAgentBrowserRefs, probeAgentBrowser } from './agent-browser-driver.ts';
 export type { AgentBrowserDriver, AgentBrowserDriverOptions, AgentBrowserRef, AgentBrowserRunner } from './agent-browser-driver.ts';
 export { ariaSnapshot, runCli as sisoUiCli } from './siso-ui.ts';
+export {
+  DEFAULT_SMOKE_VIEWPORTS,
+  formatSmokeReport,
+  isDestructiveLabel,
+  parseRoutes,
+  parseViewports,
+  runSmoke,
+} from './smoke.ts';
+export type { SmokeDriver, SmokeFinding, SmokeOptions, SmokeReport, SmokeViewport } from './smoke.ts';
 export { auditHtmlLayerOrder, auditResetCascadeRegression } from './css-layer-order-guard.ts';
 export type {
   ComputedControlSample,

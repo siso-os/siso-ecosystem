@@ -410,7 +410,7 @@ test('ingestion: verbatim copy, path citation, same name and missing are told ap
 
 test('forensic: a synthetic v2/v3 pair maps every docs byte and finds the missing god source', () => {
   const v2 = tree({
-    'docs/streaming/failure-classes.md': '# Classes\n## One\n', 'docs/cam-handover/x/a.jpg': Buffer.alloc(3000, 2),
+    'docs/streaming/failure-classes.md': '# Classes\n## One\n', 'docs/client-handover/x/a.jpg': Buffer.alloc(3000, 2),
     'docs/hub/book/site/i.html': '<p>i</p>', 'MAP.md': '# Map\n', 'SAUCE-INDEX.json': JSON.stringify({ atlas: { commit: 'c0ffee' }, entries: [{ id: 'lake',
       what: 'w', count: 815, unit: 'platforms', home: 'acme/lake:x', updated: TODAY }] }),
   });
