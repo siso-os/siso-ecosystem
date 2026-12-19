@@ -2,7 +2,8 @@
 import type { ScanResult } from '../scan/index.ts';
 import type { EngineConfig } from './config.ts';
 
-export type Severity = 'error' | 'warn';
+/** `info` is advisory: shown, never counted against the Trust Tier. */
+export type Severity = 'error' | 'warn' | 'info';
 /** `rewrite` findings ask for code to move or change, and are skipped inside frozen files; `safety` ones never are. */
 export type FindingKind = 'rewrite' | 'safety';
 

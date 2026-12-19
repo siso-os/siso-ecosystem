@@ -6,7 +6,9 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { AGENT_EXEC, evaluate, ledgerPath, loadContext, parsePayload, ruleOf, runHook, type Verdict } from '../.agents/hooks/command-guard.ts';
+import {
+  AGENT_EXEC, ENFORCEMENT_PLANE, evaluate, ledgerPath, loadContext, parsePayload, ruleOf, runHook, type Verdict,
+} from '../.agents/hooks/command-guard.ts';
 
 const repo = mkdtempSync(join(tmpdir(), 'bedrock-command-guard-'));
 spawnSync('git', ['init', '-q', '-b', 'main', repo]);
@@ -758,4 +760,12 @@ test('a command hidden in env -S, or after an env option that takes a value, is 
   for (const c of ['env -S"cat notes.md"', 'env -uFOO cat notes.md', 'env -S "echo hi"', 'env -C src ls', 'env -a sh ls', 'env --ignore-environment ls']) {
     assert.equal(verdictOf(c), null, c);
   }
+});
+
+test('the enforcement plane keeps the hooks and gate config, and leaves ordinary project files to the content locks', () => {
+  for (const p of ['.agents/', '.claude/', '.github/', '.gitattributes', 'rules.json', 'mutants.json', 'bin/siso-check.ts']) {
+    assert.ok(ENFORCEMENT_PLANE.includes(p), `${p} stays on the plane`);
+  }
+  // package.json scripts stay locked by packages/teeth/enforcement-locks.ts; the agent sandbox still mounts these read-only.
+  for (const p of ['package.json', 'package-lock.json', 'tsconfig.json', '.gitignore']) assert.ok(!ENFORCEMENT_PLANE.includes(p), p);
 });

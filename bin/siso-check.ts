@@ -68,7 +68,9 @@ export function steps(repo: string): Step[] {
   const incremental = basename(tsc) === 'tsgo' ? ['--incremental', '--tsBuildInfoFile', '.out/tsgo.tsbuildinfo'] : [];
   return [
     { name: 'typecheck', cmd: [tsc, '-p', 'tsconfig.json', ...incremental] },
-    { name: 'oxlint', cmd: [oxlint, '-c', 'packages/lint/oxlint.json', '--deny-warnings', ...OX] },
+    // Path A: oxlint.json sets denyWarnings false, so its few `warn` rules (max-lines-per-function) are advisory;
+    // every locked rule stays at error (packages/teeth/lint-lock.json).
+    { name: 'oxlint', cmd: [oxlint, '-c', 'packages/lint/oxlint.json', ...OX] },
     { name: 'oxlint-typeaware', cmd: [oxlint, '-c', 'packages/lint/oxlint.typeaware.json', '--type-aware', '--deny-warnings', ...OX] },
     { name: 'knip', cmd: knip ? [knip, '--no-progress', '--cache', '--cache-location', '.out/knip-cache/full'] : missing('knip', 'npm ci') },
     { name: 'actionlint', cmd: actionlint && shellcheck

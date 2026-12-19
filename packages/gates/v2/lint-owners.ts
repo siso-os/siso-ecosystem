@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameS
 import { basename, dirname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { field, isRecord, parseJson, sha256 } from '../../contract/contract.api.ts';
-import { asFinding, type Finding } from './types.ts';
+import { asFinding, type Finding, type Severity } from './types.ts';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const ast: Record<string, string> = {
@@ -29,6 +29,8 @@ const ox: Record<string, string> = {
   'eslint(no-promise-executor-return)': 'async/executor-return', 'promise(catch-or-return)': 'async/then-without-catch',
   'typescript(ban-ts-comment)': 'types/ts-suppression', 'eslint(default-case)': 'types/switch-no-default',
 };
+/** The gate id that reports this oxlint code (`typescript(no-explicit-any)`); the kit's own lint reports it as lint/<code>. */
+export const oxOwner = (code: string): string | undefined => (Object.hasOwn(ox, code) ? ox[code] : undefined);
 /** The gate id that reports this ast-grep rule's matches (the kit's own run reports them again as ast-grep/<id>). */
 export const astGrepOwner = (ruleId: string): string | undefined => (Object.hasOwn(ast, ruleId) ? ast[ruleId] : undefined);
 const AST_FILTER = '^(' + Object.keys(ast).join('|') + ')$', SG_CFG = resolve(root, 'packages/gates/v2/sgconfig.yml');
@@ -54,9 +56,11 @@ function runAsync(repo: string, bin: string, args: readonly string[]): Promise<u
     });
   });
 }
-const OX_ARGS = ['-c', OX_CFG, '-A', 'all', '--no-ignore', '-D', 'typescript/ban-ts-comment', '-D', 'default-case',
-  '-D', 'typescript/no-explicit-any', '-D', 'typescript/no-non-null-assertion', '-D', 'no-promise-executor-return',
-  '-D', 'promise/catch-or-return', '--format', 'json', '--'];
+// One oxlint config for `npm run lint` and this gate: the `ox` rules above run at the severity oxlint.json gives them (all
+// error today; default-case is locked there in packages/teeth/lint-lock.json). Every other diagnostic is the lint step's.
+const OX_ARGS = ['-c', OX_CFG, '--no-ignore', '--format', 'json', '--'];
+/** oxlint's JSON severity: `warning` is a warn finding, anything else (error, or a future level) stays an error. */
+export const oxSeverity = (s: unknown): Severity => (s === 'warning' ? 'warn' : 'error');
 const SCHEMA = 'siso.lint-owners/1', SELF = fileURLToPath(import.meta.url), STRUCT_DIR = join(root, 'packages/gates/v2/structural');
 type Split = { readonly v2: Finding[]; readonly kit: Finding[] };
 export interface LintCacheOptions {
@@ -164,10 +168,10 @@ export async function lintOwnersSplit(repo: string, files: readonly string[], in
 }
 async function scanOwners(repo: string, files: readonly string[], includeKitRules: boolean, trackedIgnored: ReadonlySet<string>): Promise<Split> {
   const v2: Finding[] = [], kit: Finding[] = [], kitIds = includeKitRules ? kitRuleIds() : null;
-  const add = (rule: string | undefined, file: unknown, line: unknown, message: unknown, fix: unknown, see: string): void => {
+  const add = (rule: string | undefined, file: unknown, line: unknown, message: unknown, fix: unknown, see: string, severity: Severity = 'error'): void => {
     if (!rule || typeof file !== 'string' || typeof line !== 'number' || typeof message !== 'string') return;
     v2.push({ gate: 'v2/' + rule.split('/')[0], rule, file: normalize(file), line, message,
-      fix: typeof fix === 'string' ? fix : message, see, severity: 'error', kind: 'safety' });
+      fix: typeof fix === 'string' ? fix : message, see, severity, kind: 'safety' });
   };
   const chunks: (readonly string[])[] = [];
   for (let i = 0; i < files.length;) {
@@ -206,7 +210,7 @@ async function scanOwners(repo: string, files: readonly string[], includeKitRule
       if (!isRecord(d)) throw new Error('invalid oxlint finding');
       if (typeof d['code'] !== 'string') continue; // a suppression comment that suppresses nothing: oxlint gives it no rule code
       const labels: readonly unknown[] = Array.isArray(d['labels']) ? d['labels'] : []; const first: unknown = labels[0];
-      add(ox[d['code']], d['filename'], field(field(first, 'span'), 'line'), d['message'], d['help'], 'packages/lint/oxlint.json');
+      add(ox[d['code']], d['filename'], field(field(first, 'span'), 'line'), d['message'], d['help'], 'packages/lint/oxlint.json', oxSeverity(d['severity']));
     }
     return runChunk();
   };
