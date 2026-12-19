@@ -312,7 +312,7 @@ jobs:
             if [[ -d /usr/lib/postgresql/16/bin ]]; then echo "PG_BIN=/usr/lib/postgresql/16/bin"; fi
             echo "SISO_TIME_SCALE=4"
           fi >> "$GITHUB_ENV"
-          if grep -qE '^packages/(contract/|deploy/|teeth/ci-supply)' .pr-files; then
+          if grep -qE '^packages/(contract/|deploy/|shadow/|ui-verify/|teeth/ci-supply)' .pr-files; then
             echo "INTEGRATION_TOOLS=true" >> "$GITHUB_ENV"
           fi
       - if: env.BWRAP_TESTS == 'true'

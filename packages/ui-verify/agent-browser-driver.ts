@@ -38,7 +38,11 @@ export interface AgentBrowserDriver {
   content(): Promise<string>;
   url(): string;
   snapshotInteractive(): Promise<string>;
+  snapshotFull(): Promise<string>;
   diffSnapshot(): Promise<string>;
+  errors(opts?: { readonly clear?: boolean }): Promise<string>;
+  evalJs(expression: string): Promise<string>;
+  setViewport(width: number, height: number): Promise<void>;
   clickRef(ref: string): Promise<void>;
   click(target: { role: string; name: string; index: number }): Promise<void>;
   screenshot(path: string): Promise<void>;
@@ -116,8 +120,7 @@ export function createAgentBrowserDriver(opts: AgentBrowserDriverOptions = {}): 
     opened = true;
   };
 
-  const content = async (): Promise<string> => {
-    const raw = await exec(['eval', 'document.documentElement.outerHTML']);
+  const unwrapJsonString = (raw: string): string => {
     const trimmed = raw.trim();
     if (trimmed.startsWith('"') && trimmed.endsWith('"')) {
       try {
@@ -128,6 +131,17 @@ export function createAgentBrowserDriver(opts: AgentBrowserDriverOptions = {}): 
       }
     }
     return raw;
+  };
+
+  const content = async (): Promise<string> => unwrapJsonString(await exec(['eval', 'document.documentElement.outerHTML']));
+
+  const evalJs = async (expression: string): Promise<string> => unwrapJsonString(await exec(['eval', expression]));
+
+  const errors = async (eOpts: { readonly clear?: boolean } = {}): Promise<string> =>
+    exec(eOpts.clear ? ['errors', '--clear'] : ['errors']);
+
+  const setViewport = async (width: number, height: number): Promise<void> => {
+    await exec(['set', 'viewport', String(width), String(height)]);
   };
 
   const clickRef = async (ref: string): Promise<void> => {
@@ -161,7 +175,11 @@ export function createAgentBrowserDriver(opts: AgentBrowserDriverOptions = {}): 
     content,
     url: () => currentUrl,
     snapshotInteractive: () => exec(['snapshot', '-i']),
+    snapshotFull: () => exec(['snapshot']),
     diffSnapshot: () => exec(['diff', 'snapshot']),
+    errors,
+    evalJs,
+    setViewport,
     clickRef,
     click,
     screenshot,

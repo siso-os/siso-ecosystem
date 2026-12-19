@@ -2,7 +2,7 @@
 # schemathesis-diff-hook: zero-PII v2-vs-v3 differential checks, loaded with SCHEMATHESIS_HOOKS=<this file>.
 # Every GENERATED GET case (no recorded traffic, no customer data) is replayed at SHADOW_URL; one check per difference
 # kind, each naming only the first differing JSON path and the value TYPES there (never the values themselves).
-import json, os, schemathesis
+import collections, json, os, threading, schemathesis
 SHADOW = os.environ["SHADOW_URL"]
 
 def body(r):
@@ -24,9 +24,22 @@ def first_diff(a, b, p="$", types=False):
     elif a != b and not types: return f"{p} value differs ({type(a).__name__})"
     return None
 
+_SHADOW_CACHE = collections.OrderedDict()
+_SHADOW_LOCK = threading.Lock()
+
 def shadow(case, response):
     if case.method.upper() != "GET": return None  # never replay a write at the candidate
-    return case.call(base_url=SHADOW, timeout=10), body(response)
+    key = id(response)
+    with _SHADOW_LOCK:
+        cached = _SHADOW_CACHE.get(key)
+        if cached is not None and cached[0] is response:
+            return cached[1], cached[2]
+    pair = (case.call(base_url=SHADOW, timeout=10), body(response))
+    with _SHADOW_LOCK:
+        _SHADOW_CACHE[key] = (response, pair[0], pair[1])
+        while len(_SHADOW_CACHE) > 32:
+            _SHADOW_CACHE.popitem(last=False)
+    return pair
 
 @schemathesis.check
 def parity_status(ctx, response, case):

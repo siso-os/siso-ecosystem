@@ -1,9 +1,11 @@
-// api-parity-gate: the wire-contract gate for a v2 -> v3 cutover, two real tools and no recorded traffic.
+// api-parity-gate: wire-contract & OpenAPI fuzz gate on two real tools, no recorded traffic.
 //   node api-parity-gate.ts oasdiff <old.json> <new.json>              breaking spec change (type, removed path) -> 1
 //   node api-parity-gate.ts fuzz <spec.json> <v2-url> <v3-url> [--max-examples=N] [--seed=N]
+//   node api-parity-gate.ts fuzz-single <spec.json> <url> [--max-examples=N] [--seed=N]
 // `fuzz` runs Schemathesis on generated GET cases against v2 and replays each at v3 (schemathesis-diff-hook.py):
-// status, shape and value drift each fail by kind, naming a JSON path, never a value. Both URLs must be loopback.
-// Exit: 0 parity held over >0 checked items, 1 a finding, 2 the tool is missing, unreadable input or 0 items checked.
+// status, shape and value drift each fail by kind, naming a JSON path, never a value.
+// `fuzz-single` fuzzes one loopback app against its own OpenAPI spec (5xx, status & response schema conformance).
+// Exit: 0 clean over >0 checked items, 1 a finding, 2 the tool is missing, unreadable input or 0 items checked.
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -97,7 +99,41 @@ export async function runSchemathesisDiff(o: SchemathesisDiffOptions): Promise<G
   } finally { rmSync(cwd, { recursive: true, force: true }) }
 }
 
+export interface SchemathesisSingleOptions {
+  readonly specPath: string; readonly url: string
+  readonly maxExamples?: number | undefined; readonly seed?: number | undefined; readonly bin?: string; readonly env?: NodeJS.ProcessEnv
+}
+
+/** Schemathesis against one loopback app: fails on 5xx, undeclared status codes, or response schema drift. */
+export async function runSchemathesisSingle(o: SchemathesisSingleOptions): Promise<GateResult> {
+  const tool = 'schemathesis'
+  if (!isLoopbackUrl(o.url)) return fail2(tool, `REFUSED ${o.url}: only loopback targets are fuzzed`)
+  const ops = countOperations(o.specPath)
+  if (ops === null || ops === 0) return fail2(tool, `${o.specPath} is not an OpenAPI JSON with operations`)
+  const cwd = mkdtempSync(join(tmpdir(), 'bedrock-st-'))
+  try {
+    const env = { ...(o.env ?? process.env), NO_COLOR: '1', PYTHONDONTWRITEBYTECODE: '1' }
+    const r = await spawnToolAsync(o.bin ?? 'schemathesis', ['run', resolve(o.specPath), '--url', o.url,
+      '--checks', 'not_a_server_error,status_code_conformance,response_schema_conformance',
+      '--phases', 'examples,coverage,fuzzing', '--max-examples', String(o.maxExamples ?? 50), '--seed', String(o.seed ?? 1), '--no-color'], env, cwd, 300_000)
+    if (r.missing) return fail2(tool, 'schemathesis is MISSING: install it (uv tool install schemathesis); this gate never passes unrun')
+    const checked = Number(/(\d+) generated/.exec(r.out)?.[1] ?? 0)
+    if (checked === 0) return fail2(tool, `schemathesis generated 0 cases (exit ${r.status}): ${r.out.slice(-400)}`)
+    if (r.status === 0) return { exit: 0, tool, checked, findings: [] }
+    const hits = r.out.matchAll(/^(?:[0-9]+\.\s+|-\s+|Server error|Undocumented HTTP status code|Response violates schema|Runtime Error).*$/gm)
+    const findings = [...new Set([...hits].map((m) => m[0].trim()))]
+    return r.status === 1 && findings.length > 0 ? { exit: 1, tool, checked, findings } : fail2(tool, `schemathesis exited ${r.status}: ${r.out.slice(-400)}`)
+  } finally { rmSync(cwd, { recursive: true, force: true }) }
+}
+
+const API_GATE_USAGE =
+  'usage: api-parity-gate.ts oasdiff <old.json> <new.json> | fuzz <spec.json> <v2-url> <v3-url> | fuzz-single <spec.json> <url>'
+
 export async function main(argv: readonly string[], out: (s: string) => void = (s) => void process.stdout.write(s)): Promise<GateExit> {
+  if (argv.includes('--help') || argv.includes('-h')) {
+    out(`${API_GATE_USAGE}\n`)
+    return 0
+  }
   const pos = argv.filter((a) => !a.startsWith('--')), num = (k: string): number | undefined => {
     const v = argv.find((a) => a.startsWith(`--${k}=`))?.split('=')[1]
     return v === undefined ? undefined : Number(v)
@@ -106,7 +142,9 @@ export async function main(argv: readonly string[], out: (s: string) => void = (
   const r = cmd === 'oasdiff' && pos.length === 3 ? runOasDiff(a, b)
     : cmd === 'fuzz' && pos.length === 4
       ? await runSchemathesisDiff({ specPath: a, baseUrl: b, shadowUrl: c, maxExamples: num('max-examples'), seed: num('seed') })
-      : fail2('usage', 'usage: api-parity-gate.ts oasdiff <old.json> <new.json> | fuzz <spec.json> <v2-url> <v3-url>')
+      : cmd === 'fuzz-single' && pos.length === 3
+        ? await runSchemathesisSingle({ specPath: a, url: b, maxExamples: num('max-examples'), seed: num('seed') })
+        : fail2('usage', API_GATE_USAGE)
   out(`${r.exit === 0 ? 'PASS' : r.exit === 1 ? 'FAIL' : 'ERROR'} ${r.tool}: ${r.checked} checked${r.findings.map((f) => `\n  ${f}`).join('')}\n`)
   return r.exit
 }
