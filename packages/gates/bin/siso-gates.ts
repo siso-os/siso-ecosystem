@@ -128,14 +128,17 @@ async function main(argv: readonly string[]): Promise<number> {
     }
   }
   const v2Cmp = v2Base === null || writeMode ? null : compare(v2Errors, loadBaseline(v2Base), v2Gates);
-  const v2Hard = writeMode && v2Base !== null ? [] : v2Cmp ? [...v2Cmp.regressions] : v2Errors;
+  // compare() returns the same objects it was given, so keep v2's own Finding type (no `info` severity) by identity.
+  const v2Regressed = new Set<unknown>(v2Cmp?.regressions ?? []);
+  const v2Hard = writeMode && v2Base !== null ? [] : v2Cmp ? v2Errors.filter((f) => v2Regressed.has(f)) : v2Errors;
   const v2Baselined = v2Errors.length - v2Hard.length;
-  const v2Soft = v2.filter((f) => f.severity !== 'error');
+  // Soft is `warn` only: `info` findings are advisory and never lower the Trust Tier.
+  const v2Soft = v2.filter((f) => f.severity === 'warn');
   const v1Reg = r.comparison.regressions;
   const v1All = r.findings;
   const v1RegHard = v1Reg.filter((f) => f.severity === 'error').length;
   const hard = v1RegHard + v2Hard.length;
-  const soft = v1All.filter((f) => f.severity !== 'error').length + v2Soft.length;
+  const soft = v1All.filter((f) => f.severity === 'warn').length + v2Soft.length;
   const baselinedHard = Math.max(0, v1All.filter((f) => f.severity === 'error').length - v1RegHard) + v2Baselined;
   const { tier, reason } = trustTier({ files: scoped ? Math.max(1, scoped.size) : r.scan.files.length, hard, soft, baselinedHard });
   const belowFloor = floor !== undefined && isTier(floor) && tierBelow(tier, floor);
@@ -143,7 +146,7 @@ async function main(argv: readonly string[]): Promise<number> {
   const cwd = process.cwd();
   const out = opt('--out');
   if (out !== undefined) {
-    const findings = r.findings.filter((f) => f.severity !== 'error')
+    const findings = r.findings.filter((f) => f.severity === 'warn')
       .map((f) => ({ severity: 'soft', rule: f.rule, file: f.file, line: f.line, module: f.file.split('/').slice(0, 2).join('/') }))
       .concat(v2Soft.map((f) => ({ severity: 'soft', rule: f.rule, file: f.file, line: f.line, module: f.file.split('/').slice(0, 2).join('/') })));
     const regressions = [...v1Reg, ...v2Hard].map(f => `${f.rule}:${f.file}:${f.line}`);

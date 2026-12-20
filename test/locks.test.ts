@@ -3,12 +3,12 @@
 // rule, while bedrock's own tree holds every one. Scratch copies need no git, so this also runs in a mutant's clone.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { linkSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { isRecord, parseJson } from '../packages/contract/contract.api.ts';
 import { checkLocks } from '../packages/teeth/enforcement-locks.ts';
-import { checkPlaneWorkflow, checkWorkflow } from '../packages/teeth/workflow-and-lint-lock.ts';
+import { checkLint, checkPlaneWorkflow, checkWorkflow, checkWorkflowScripts, readLintLock } from '../packages/teeth/workflow-and-lint-lock.ts';
 import { fastCloneSync } from '../packages/truth/index.ts';
 import { recordScore } from '../test-support/harden.ts';
 import { ROOT } from '../test-support/harness.ts';
@@ -16,6 +16,11 @@ import { ROOT } from '../test-support/harness.ts';
 const BEDROCK = ROOT;
 const TL = join(ROOT, 'packages', 'teeth');
 const WF = '.github/workflows/verify.yml';
+/** What a lock's message must say for the attacks whose rule alone does not name the cause. */
+const ATTACK_SAYS: Readonly<Record<string, RegExp>> = {
+  'relax the oxlint step with -A all': /a flag or another config relaxes it/,
+  'drop --deny-warnings from the type-aware oxlint step': /type-aware oxlint step lost --deny-warnings/,
+};
 const dirs: string[] = [];
 const scratch = (tag: string): string => { const d = mkdtempSync(`/tmp/harden-${tag}-`); dirs.push(d); return d; };
 after(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
@@ -81,11 +86,41 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
     ['raise max-lines-per-function above its ceiling (V15)', (d) => json(d, 'packages/lint/oxlint.json', (v) => {
       if (isRecord(v['rules'])) v['rules']['max-lines-per-function'] = ['error', { max: 361, skipBlankLines: true, skipComments: true }];
     }), 'lint/ceiling-raised'],
+    ['raise the advisory max-lines-per-function above its ceiling', (d) => json(d, 'packages/lint/oxlint.json', (v) => {
+      if (isRecord(v['rules'])) v['rules']['max-lines-per-function'] = ['warn', { max: 361, skipBlankLines: true, skipComments: true }];
+    }), 'lint/ceiling-raised'],
     ['drop the max from max-lines-per-function', (d) => json(d, 'packages/lint/oxlint.json', (v) => { if (isRecord(v['rules'])) v['rules']['max-lines-per-function'] = 'error'; }), 'lint/ceiling-raised'],
-    ['switch denyWarnings off', (d) => json(d, 'packages/lint/oxlint.json', (v) => { if (isRecord(v['options'])) v['options']['denyWarnings'] = false; }), 'lint/option-lowered'],
+    ['drop the max from the advisory max-lines-per-function',
+      (d) => json(d, 'packages/lint/oxlint.json', (v) => { if (isRecord(v['rules'])) v['rules']['max-lines-per-function'] = 'warn'; }),
+      'lint/ceiling-raised'],
+    // Path A (2.25.0): denyWarnings is false, so a ceiling rule may sit at warn but never off, missing or relaxed per path.
+    ['remove max-lines-per-function from oxlint.json',
+      (d) => json(d, 'packages/lint/oxlint.json', (v) => { if (isRecord(v['rules'])) delete v['rules']['max-lines-per-function']; }),
+      'lint/rule-removed'],
+    ['turn max-lines-per-function off (keeping its max)', (d) => json(d, 'packages/lint/oxlint.json', (v) => {
+      if (isRecord(v['rules'])) v['rules']['max-lines-per-function'] = ['off', { max: 360, skipBlankLines: true, skipComments: true }];
+    }), 'lint/rule-lowered'],
+    ['turn max-lines-per-function off in an override',
+      (d) => json(d, 'packages/lint/oxlint.json', (v) => { if (Array.isArray(v['overrides'])) v['overrides'].push({ files: ['src/**'], rules: { 'max-lines-per-function': 'off' } }); }),
+      'lint/override-disables'],
+    ['raise max-lines-per-function in an override', (d) => json(d, 'packages/lint/oxlint.json', (v) => {
+      if (Array.isArray(v['overrides'])) v['overrides'].push({ files: ['src/**'], rules: { 'max-lines-per-function': ['warn', { max: 9000 }] } });
+    }), 'lint/ceiling-raised'],
+    ['lower default-case (switch exhaustiveness) to warn',
+      (d) => json(d, 'packages/lint/oxlint.json', (v) => { if (isRecord(v['rules'])) v['rules']['default-case'] = 'warn'; }),
+      'lint/rule-lowered'],
     ['change verify\'s floor from T3 to T0', (d) => edit(d, 'bin/siso-check.ts', "'--fail-below', 'T3'", "'--fail-below', 'T0'"), 'locks/floor'],
     ['delete the floor', (d) => edit(d, 'bin/siso-check.ts', ", '--fail-below', 'T3'", ''), 'locks/floor'],
-    ['drop --deny-warnings from the oxlint step', (d) => edit(d, 'bin/siso-check.ts', "'--deny-warnings', ", ''), 'locks/deny-warnings'],
+    ['drop --deny-warnings from the type-aware oxlint step', (d) => edit(d, 'bin/siso-check.ts', "'--deny-warnings', ", ''), 'locks/deny-warnings'],
+    ['relax the oxlint step with -A all',
+      (d) => edit(d, 'bin/siso-check.ts', "'-c', 'packages/lint/oxlint.json', ", "'-c', 'packages/lint/oxlint.json', '-A', 'all', "),
+      'locks/oxlint-step'],
+    ['hide oxlint findings with --quiet',
+      (d) => edit(d, 'bin/siso-check.ts', "'-c', 'packages/lint/oxlint.json', ", "'-c', 'packages/lint/oxlint.json', '--quiet', "),
+      'locks/oxlint-step'],
+    ['lint with a swapped oxlint config',
+      (d) => edit(d, 'bin/siso-check.ts', "'-c', 'packages/lint/oxlint.json', ", "'-c', 'scratch/oxlint.json', "),
+      'locks/oxlint-step'],
     ['delete the test step from the workflow', (d) => edit(d, '.github/workflows/verify.yml', '      - run: npm run test:cold\n', ''), 'workflow/missing-test'],
     ['delete npm run verify from the workflow', (d) => edit(d, WF, '      - run: npm run verify:ci\n', ''), 'workflow/missing-verify'],
     ['unpin checkout to a tag', (d) => edit(d, '.github/workflows/verify.yml', /actions\/checkout@[0-9a-f]{40}/, 'actions/checkout@v4'), 'workflow/unpinned-action'],
@@ -106,6 +141,13 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
     ['delete the Stop hook entry', (d) => del(d, '.agents/hooks/stop-verify.sh'), 'locks/hook-entry'],
     ['hollow out an entry only bash-guard reaches', (d) => write(d, '.agents/hooks/worktree-guard.sh', '#!/bin/sh\nexit 0\n'), 'locks/hook-entry'],
     ['remove the owner of .agents/', (d) => edit(d, '.github/CODEOWNERS', /^\/\.agents\/.*\n/m, ''), 'locks/codeowners'],
+    ['own the plane with the kit placeholder team', (d) => edit(d, '.github/CODEOWNERS', /@example-org\//g, '@your-org/'), 'locks/codeowners-placeholder'],
+    ['call a script package.json lacks from the workflow',
+      (d) => edit(d, WF, '      - run: npm run locks\n', '      - run: npm run locks\n      - run: npm run lokcs\n'),
+      'workflow/missing-script'],
+    ['delete a script the workflow calls',
+      (d) => json(d, 'package.json', (v) => { if (isRecord(v['scripts'])) delete v['scripts']['formal:typecheck']; }),
+      'workflow/missing-script'],
     ['filter tests out of the strict run', (d) => json(d, 'package.json', (v) => { if (isRecord(v['scripts'])) v['scripts']['test'] = `${String(v['scripts']['test'])} --test-skip-pattern refund`; }), 'locks/test-filter'],
     ['filter tests out of the CI step', (d) => edit(d, '.github/workflows/verify.yml', '      - run: npm run test:cold\n', '      - run: npm run test:cold -- --test-name-pattern smoke\n'), 'workflow/test-filter'],
     ['run only the changed files in the gating run', (d) => json(d, 'package.json', (v) => { if (isRecord(v['scripts'])) v['scripts']['test'] = `${String(v['scripts']['test'])} --changed`; }), 'locks/test-filter'],
@@ -214,6 +256,8 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
         assert.match(diagnostic.message, name.startsWith('drop pre-merge') ? /enforcement tree/ : /docs\/receipts/);
         assert.match(diagnostic.fix, name.startsWith('drop pre-merge') ? /siso-flywheel-fresh/ : /prove:verify-live/);
       }
+      const says = ATTACK_SAYS[name];
+      if (says) assert.match(checkLocks(dir).find((f) => f.rule === rule)?.message ?? '', says, `${name}: the finding names the cause`);
       restoreTouched(dir);
       assert.ok(got.includes(rule), `${name}: expected ${rule}, got [${got.join(', ')}]`);
       caught.push(name);
@@ -323,4 +367,103 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
     assert.match(weightShift.message, /weights/);
     assert.match(weightShift.fix, /witness/);
   });
+});
+
+test('workflow/missing-script: names the step; --if-present, other packages, dynamic names and present scripts pass', () => {
+  const wf = [
+    'jobs:',
+    '  a:',
+    '    steps:',
+    '      - run: npm run lint',
+    '      - run: npm run gone -- --flag',
+    '      - run: npm run maybe --if-present',
+    '      - run: npm run build -w packages/app',
+    '      - run: npm run ${{ matrix.script }}',
+    '      - run: |',
+    '          npm run lint & pids+=($!)',
+    '          npm run -s also-gone && echo ok',
+    '      - run: npm run-script typo || exit 1',
+    '',
+  ].join('\n');
+  const got = checkWorkflowScripts('wf.yml', wf, new Set(['lint'])).map((f) => `${f.line} ${f.rule} ${/"npm run ([^"]+)"/.exec(f.message)?.[1] ?? ''}`);
+  assert.deepEqual(got, ['5 workflow/missing-script gone', '11 workflow/missing-script also-gone', '12 workflow/missing-script typo']);
+  // Negative control: the same workflow against a package.json holding every name is clean.
+  assert.deepEqual(checkWorkflowScripts('wf.yml', wf, new Set(['lint', 'gone', 'also-gone', 'typo'])), []);
+});
+
+test('workflow/missing-script: only npm in command position is a call; comments, echo and quoted text are not', () => {
+  const wf = [
+    'jobs:',
+    '  a:',
+    '    steps:',
+    '      - run: |',
+    '          # npm run ghost',
+    '          echo npm run ghost',
+    '          echo "npm run ghost && npm run ghost"',
+    "          printf '%s' 'npm run ghost'",
+    '          npm run lint # npm run ghost',
+    '          TZ=UTC npm run ghost',
+    '          foo && npm run ghost',
+    '          env CI=1 npm run ghost',
+    '          out=$(npm run ghost)',
+    '          out=`npm run ghost`',
+    '          npm run -- ghost --if-present',
+    '',
+  ].join('\n');
+  const lines = checkWorkflowScripts('wf.yml', wf, new Set(['lint'])).map((f) => f.line);
+  assert.deepEqual(lines, [10, 11, 12, 13, 14, 15], 'the six real calls fire, the five non-calls on lines 5-9 do not');
+  // After `--` the words are the script's: `npm run -- ghost --if-present` still calls ghost and is not optional.
+});
+
+test('locks/codeowners-placeholder: siso-locks flags the kit stand-in team; kit doctor allows it only for a stamp with no owners', () => {
+  const dir = mkdtempSync('/tmp/harden-placeholder-');
+  dirs.push(dir);
+  mkdirSync(join(dir, '.github'), { recursive: true });
+  const placeholder = (o?: { allowKitPlaceholderOwners: boolean }): string[] =>
+    checkLocks(dir, o).filter((f) => f.rule === 'locks/codeowners-placeholder').map((f) => `${f.file}:${f.line}`);
+  writeFileSync(join(dir, '.github/CODEOWNERS'), '# plane\n/.github/   @your-org/enforcement-owners\n');
+  assert.deepEqual(placeholder(), ['.github/CODEOWNERS:2']);
+  assert.deepEqual(placeholder({ allowKitPlaceholderOwners: true }), []);
+  writeFileSync(join(dir, '.github/CODEOWNERS'), '# plane\n/.github/   @YOUR-ORG\n');
+  assert.deepEqual(placeholder(), ['.github/CODEOWNERS:2'], 'the bare org, any case');
+  writeFileSync(join(dir, '.github/CODEOWNERS'), '/.github/ @your-org/enforcement-owners\n');
+  assert.deepEqual(placeholder(), ['.github/CODEOWNERS:1'], 'the first line counts');
+  // Negative controls: a real team, a team merely containing the word, and the placeholder in a comment are clean.
+  for (const text of ['/.github/ @example-org/enforcement-owners\n', '/.github/ @your-org-platform/owners\n', '# @your-org/x\n/.github/ @acme/owners\n']) {
+    writeFileSync(join(dir, '.github/CODEOWNERS'), text);
+    assert.deepEqual(placeholder(), [], text);
+  }
+});
+
+test('lint ceilings: a removed or switched-off ceiling rule is one finding, and an override at the ceiling is allowed', () => {
+  const lock = readLintLock();
+  const base = parseJson(readFileSync(join(ROOT, 'packages/lint/oxlint.json'), 'utf8'));
+  assert.ok(isRecord(base) && isRecord(base['rules']) && Array.isArray(base['overrides']));
+  const ceiling = lock.ceilings?.['max-lines-per-function'];
+  assert.equal(ceiling, 360);
+  const about = (edit: (rules: Record<string, unknown>, overrides: unknown[]) => void): string[] => {
+    const cfg = structuredClone(base);
+    if (isRecord(cfg) && isRecord(cfg['rules']) && Array.isArray(cfg['overrides'])) edit(cfg['rules'], cfg['overrides']);
+    return checkLint('packages/lint/oxlint.json', JSON.stringify(cfg, null, 2), lock)
+      .filter((f) => f.message.includes('max-lines-per-function')).map((f) => f.rule);
+  };
+  assert.deepEqual(about(() => undefined), [], 'the shipped config holds');
+  assert.deepEqual(about((r) => { delete r['max-lines-per-function']; }), ['lint/rule-removed']);
+  assert.deepEqual(about((r) => { r['max-lines-per-function'] = 'off'; }), ['lint/rule-lowered']);
+  assert.deepEqual(about((_, o) => { o.push({ files: ['src/**'], rules: { 'max-lines-per-function': ['warn', { max: 360 }] } }); }), [],
+    'an override exactly at the ceiling is not a raise');
+  assert.deepEqual(about((_, o) => { o.push({ files: ['src/**'], rules: { 'max-lines-per-function': ['warn', { max: 361 }] } }); }),
+    ['lint/ceiling-raised']);
+});
+
+test('workflow/missing-script needs a package.json object: an unreadable one is not "every script is missing"', () => {
+  const dir = mkdtempSync('/tmp/harden-scripts-');
+  dirs.push(dir);
+  mkdirSync(join(dir, '.github/workflows'), { recursive: true });
+  writeFileSync(join(dir, WF), 'jobs:\n  a:\n    steps:\n      - run: npm run ghost\n');
+  const missing = (): string[] => checkLocks(dir).filter((f) => f.rule === 'workflow/missing-script').map((f) => f.message);
+  writeFileSync(join(dir, 'package.json'), '[]\n');
+  assert.deepEqual(missing(), []);
+  writeFileSync(join(dir, 'package.json'), '{ "scripts": {} }\n');
+  assert.equal(missing().length, 1, 'a real package.json without the script is red');
 });

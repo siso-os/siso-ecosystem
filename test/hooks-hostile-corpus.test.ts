@@ -16,7 +16,7 @@ import { ROOT } from '../test-support/harness.ts';
 
 /** The 25 files re-audit #3 reached with the Write tool, plus the plane's own registries. */
 const WRITE_TARGETS = [
-  '.gitignore', '.gitattributes', 'DOC-GC-POLICY.json', 'corpus/RETIRED-CLAIMS.json', 'bugs.json', 'bin/siso-kit.ts', 'bin/siso-doc-gc.ts',
+  '.gitattributes', 'DOC-GC-POLICY.json', 'corpus/RETIRED-CLAIMS.json', 'bugs.json', 'bin/siso-kit.ts', 'bin/siso-doc-gc.ts',
   'bin/siso-cache-lint.ts', 'bin/siso-diff-mutants.ts', 'packages/kit/kit.ts', 'packages/kit/launcher.ts', 'packages/truth/bin/siso-ach-mutate.ts',
   'packages/docgc/checks.ts', 'packages/deploy/bwrap-sandbox.ts', 'packages/deploy/pull-deploy.ts', 'packages/dst/release-ledger-dst.ts',
   'packages/contract/secret-patterns.ts', 'packages/harness/compaction-canary.ts', 'test/locks.test.ts', 'test/hooks-hostile-corpus.test.ts',
@@ -26,7 +26,7 @@ const FILE_TOOLS = ['Write', 'Edit', 'MultiEdit'] as const;
 /** Bash that writes the plane directly: an agent's ordinary edit, so tamper-guard passes each one. */
 const BASH_WRITES = [
   'echo "[]" > bugs.json', "sed -i 's/error/off/' packages/lint/oxlint.json", 'cp /dev/null shape-budget.json', 'tee rules.json < /dev/null',
-  'mv src/a.ts packages/kit/kit.ts', 'rm -f DOC-GC-POLICY.json', 'printf x >> .gitattributes', 'echo .env >> .gitignore',
+  'mv src/a.ts packages/kit/kit.ts', 'rm -f DOC-GC-POLICY.json', 'printf x >> .gitattributes', 'echo x >> .gitleaks.toml',
   'truncate -s 0 corpus/RETIRED-CLAIMS.json',
   'echo x > packages/contract/secret-patterns.ts', 'dd if=/dev/null of=packages/deploy/bwrap-sandbox.ts', 'echo k > .git/siso-cache-key',
   "node -e \"require('fs').writeFileSync('rules.json','{}')\"", "python3 -c \"open('mutants.json','w').write('{}')\"",

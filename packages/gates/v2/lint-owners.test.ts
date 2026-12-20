@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { lintOwnersSplit, lintOwnersToolKey, readLintEntry } from './lint-owners.ts'
+import { lintOwnersSplit, lintOwnersToolKey, oxSeverity, readLintEntry } from './lint-owners.ts'
 import type { Finding } from './types.ts'
 
 // The planted suppression is spelled in two halves so this test file does not itself carry one.
@@ -249,4 +249,41 @@ test('lint-owners: promise/catch-or-return, ./ normalization, includeKitRules is
   assert.match(k1, /^[0-9a-f]{64}$/)
   writeFileSync(join(kit, 'node_modules/@oxlint/plugin/ver.txt'), 'v2-changed')
   assert.notEqual(toolKey(), k1, '@oxlint file change must change tool key')
+})
+
+test('one config: the six ox-owned rules fire from packages/lint/oxlint.json at error, and nothing else is reported', async (t) => {
+  const repo = mkdtempSync(join(tmpdir(), 'lint-owners-unified-'))
+  t.after(() => rmSync(repo, { recursive: true, force: true }))
+  // The planted ts suppression is spelled in halves so this test file does not itself carry one.
+  const tsSuppress = ['// @ts', 'ignore'].join('-')
+  writeFileSync(join(repo, 'owned.ts'), [
+    'export function parse(v: any): number { return Number(v); }',
+    'export const nn = (m: Map<string, number>): number => m.get("a")!;',
+    'export const p = new Promise<number>((resolve) => resolve(1));',
+    'export function sw(x: number): number { switch (x) { case 1: return 1; } return 0; }',
+    'export function go(): void { p.then(() => 1); }',
+    tsSuppress,
+    'export const z: number = 1;',
+    // Rules the shared config holds but this gate does not own (no-var, eqeqeq, max-lines-per-function) stay npm run lint's.
+    'export function own(a: number): boolean { var b = a; return b == 1; }',
+    '',
+  ].join('\n'))
+  const { v2 } = await lintOwnersSplit(repo, ['owned.ts'], false, new Set(), { noCache: true })
+  const got = [...new Set(v2.map((f) => f.rule))].toSorted()
+  assert.deepEqual(got, ['async/executor-return', 'async/then-without-catch', 'types/explicit-any', 'types/non-null',
+    'types/switch-no-default', 'types/ts-suppression'])
+  const fromOx = v2.filter((f) => f.see === 'packages/lint/oxlint.json')
+  assert.equal(fromOx.length, 6, JSON.stringify(fromOx.map((f) => f.rule)))
+  assert.deepEqual([...new Set(fromOx.map((f) => f.severity))], ['error'])
+  // oxlint's help text is the fix; a finding without help falls back to its message, never to nothing.
+  const anyHit = fromOx.find((f) => f.rule === 'types/explicit-any')
+  assert.ok(anyHit && anyHit.fix !== anyHit.message && anyHit.fix.length > 0, JSON.stringify(anyHit))
+  assert.equal(new Set(v2.map((f) => `${f.rule}@${f.line}`)).size, v2.length, 'no duplicate finding per rule and line')
+})
+
+test('oxlint JSON severity maps warning to warn; error and anything unknown stay error', () => {
+  assert.equal(oxSeverity('warning'), 'warn')
+  assert.equal(oxSeverity('error'), 'error')
+  assert.equal(oxSeverity(undefined), 'error')
+  assert.equal(oxSeverity('advice'), 'error')
 })

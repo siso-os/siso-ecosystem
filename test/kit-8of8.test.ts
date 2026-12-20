@@ -70,9 +70,11 @@ async function doctorJson(repo: string): Promise<{ code: number | null; findings
   const list = isRecord(v) && Array.isArray(v['findings']) ? v['findings'] : [];
   return { code: r.code, findings: list.filter(isRecord).map((f) => ({ file: String(f['file']), line: Number(f['line']), rule: String(f['rule']), fix: String(f['fix']) })) };
 }
+/** A real-looking team: the kit's own stand-in (@your-org/...) is red in siso-locks and doctor (locks/codeowners-placeholder). */
+const OWNERS = '@example-org/enforcement-owners';
 async function stamp(tag: string): Promise<string> {
   const repo = join(scratch(tag), 'app');
-  const r = await run(BEDROCK, [KIT, 'init', repo, '--name', 'kit-probe', '--role', 'client', '--live-hosts', 'app.live-example.test,stream.live-example.test']);
+  const r = await run(BEDROCK, [KIT, 'init', repo, '--name', 'kit-probe', '--role', 'client', '--owners', OWNERS, '--live-hosts', 'app.live-example.test,stream.live-example.test']);
   assert.equal(r.code, 0, r.out);
   git(repo, ['add', '-A']);
   git(repo, ['commit', '-q', '-m', 'commit 1', '--no-gpg-sign']);
@@ -125,8 +127,8 @@ describe('the 8 planted bugs', () => {
     const v1 = join(scratch('kit-v1'), 'app');
     const env = { ...bareEnv(), SISO_BEDROCK: BEDROCK };
     const [init, v1Init] = await Promise.all([
-      run(BEDROCK, [KIT, 'init', r, '--name', 'kit-probe', '--role', 'client', '--live-hosts', 'app.live-example.test']),
-      run(BEDROCK, [join(BEDROCK, 'bin', 'siso-kit.ts'), 'init', v1, '--name', 'kit-probe', '--role', 'client'], env),
+      run(BEDROCK, [KIT, 'init', r, '--name', 'kit-probe', '--role', 'client', '--owners', OWNERS, '--live-hosts', 'app.live-example.test']),
+      run(BEDROCK, [join(BEDROCK, 'bin', 'siso-kit.ts'), 'init', v1, '--name', 'kit-probe', '--role', 'client', '--owners', OWNERS], env),
     ]);
     assert.equal(init.code, 0, init.out);
     assert.equal(v1Init.code, 0);

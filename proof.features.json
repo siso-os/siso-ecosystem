@@ -2087,8 +2087,8 @@
     {
      "id": "M-V130-HYGIENE-NOISY",
      "file": "packages/gates/rule-hygiene.ts",
-     "from": "if (denom >= minObs && suppressionRate > maxSupp) {",
-     "to": "if (denom >= minObs && suppressionRate > 99) {"
+     "from": "} else if (denom >= minObs && rawFpRate > disableRate) {",
+     "to": "} else if (denom >= minObs && rawFpRate > 99) {"
     },
     {
      "id": "M-V130-R2-SHA",

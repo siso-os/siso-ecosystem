@@ -5,7 +5,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync
 import { dirname, isAbsolute, join, posix, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { ciMain } from '../ci/index.ts';
-import { DAEMON_POLICY, astGrepOwner, formatV2Finding as formatFinding, runV2, type V2Finding as Finding } from '../gates/index.ts';
+import { DAEMON_POLICY, astGrepOwner, formatV2Finding as formatFinding, oxOwner, runV2, type V2Finding as Finding } from '../gates/index.ts';
 import { fileURLToPath } from 'node:url';
 import { isRecord, parseJson, readJsonOrNull, sha256, strings } from '../contract/contract.api.ts';
 import { checkLaws, LOCK, LOCK_SCHEMA, type RepoSize, validRepoSize } from './laws.ts';
@@ -637,8 +637,10 @@ export interface DoctorOptions extends UpstreamOptions {
   /** Where the kit's tools (node_modules/.bin/ast-grep, oxlint) live; the running kit by default. */
   readonly toolRoot?: string;
 }
-/** The gate id an ast-grep finding is also reported under: the gates engine runs the kit's ast-grep rules too. */
-const twinOf = (rule: string): string => (rule.startsWith('ast-grep/') ? astGrepOwner(rule.slice('ast-grep/'.length)) : undefined) ?? rule;
+/** The gate id an ast-grep or oxlint finding is also reported under: the gates engine runs the kit's ast-grep rules and
+ *  owns six oxlint rules (lint-owners), so `verify` sees each of those twice. */
+const twinOf = (rule: string): string => (rule.startsWith('ast-grep/') ? astGrepOwner(rule.slice('ast-grep/'.length))
+  : rule.startsWith('lint/') ? oxOwner(rule.slice('lint/'.length)) : undefined) ?? rule;
 /** One finding per issue: an exact repeat goes, and an ast-grep match its gate also reported on that file:line folds into
  *  the one that stands (an error over a warning), whose message names the other rule. Only the second report goes. */
 export function foldTwins(found: readonly Finding[]): Finding[] {
@@ -668,7 +670,9 @@ export async function doctor(dir: string, opts: DoctorOptions = {}): Promise<Fin
   const lock = readLock(dir);
   if (typeof lock === "string") out.push(finding("kit/lock-invalid", LOCK, 1, lock, "stamp with node <siso-bedrock>/bin/siso-kit.ts init, or restore kit.lock with sync."));
   else out.push(...kitFindings(dir, lock), ...staleMinorFindings(dir, lock, { ...opts, env }));
-  out.push(...checkLocks(dir));
+  // A lock with no owners records the kit's own stand-in team, and kit/drift keeps CODEOWNERS equal to that render:
+  // siso-locks still reports the placeholder; doctor does not fail a fresh stamp for the stand-in it was asked to write.
+  out.push(...checkLocks(dir, { allowKitPlaceholderOwners: typeof lock !== 'string' && lock.params.owners.length === 0 }));
   const [v2, sg] = await Promise.all([v2Task, sgTask]);
   out.push(...lawFindings(dir, v2.allVisible, v2.sizes));
   for (const hit of v2.lexJsFiles) {
@@ -733,7 +737,7 @@ async function typecheckAsync(dir: string, bedrock: string): Promise<{ ok: boole
 }
 
 function lintArgs(bedrock: string): string[] {
-  return ['-c', join(bedrock, 'packages', 'lint', 'oxlint.json'), '--deny-warnings', '--format', 'unix', '--ignore-pattern', '**/fixtures/**', '.'];
+  return ['-c', join(bedrock, 'packages', 'lint', 'oxlint.json'), '--format', 'unix', '--ignore-pattern', '**/fixtures/**', '.'];
 }
 function parseLint(r: ToolRun): { ok: boolean; findings: Finding[] } {
   const failed = (why: string): { ok: boolean; findings: Finding[] } => ({
@@ -748,7 +752,8 @@ function parseLint(r: ToolRun): { ok: boolean; findings: Finding[] } {
   const findings: Finding[] = [];
   for (const m of text.matchAll(/^(.+?):(\d+):\d+: (.*?)(?: \[(\w+)\/(\S+)\])?$/gm)) {
     findings.push({ gate: 'lint', rule: `lint/${m[5] ?? 'oxlint'}`, file: m[1] ?? '.', line: Number(m[2]), message: m[3] ?? '',
-      fix: 'fix the lint finding; the kit lint config is strict on purpose.', see: 'packages/lint/oxlint.json', severity: 'error', kind: 'safety' });
+      fix: 'fix the lint finding; the kit lint config is strict on purpose.', see: 'packages/lint/oxlint.json',
+      severity: m[4] === 'Warning' ? 'warn' : 'error', kind: 'safety' });
   }
   if (r.status !== 0 && findings.length === 0) return failed(`oxlint exited ${String(r.status)} with no finding it could name: ${brief(text) || 'no output'}`);
   return { ok: r.status === 0, findings };
@@ -872,7 +877,7 @@ export async function verify(dir: string, opts: VerifyOptions = {}): Promise<Ver
   ]);
   const allDoc = [...doc, ...reality];
   const tests = opts.noTest ? { code: 0, out: '' } : runTests(dir, testArgs(dir));
-  return { ok: tc.ok && lt.ok && allDoc.length === 0 && tests.code === 0, typecheck: tc.ok, lint: lt.ok, findings: [...tc.findings, ...lt.findings, ...allDoc], tests };
+  return { ok: tc.ok && lt.ok && allDoc.length === 0 && tests.code === 0, typecheck: tc.ok, lint: lt.ok, findings: [...tc.findings, ...foldTwins([...lt.findings, ...allDoc])], tests };
 }
 
 const print = (findings: readonly Finding[]): void => { for (const f of findings) process.stdout.write(`${formatFinding(f)}\n`); };

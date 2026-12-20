@@ -1334,8 +1334,8 @@
       "id": "M-V130-HYGIENE-NOISY",
       "invariant": "gates.hygiene-conform-cache",
       "file": "packages/gates/rule-hygiene.ts",
-      "search": "if (denom >= minObs && suppressionRate > maxSupp) {",
-      "replace": "if (denom >= minObs && suppressionRate > 99) {",
+      "search": "} else if (denom >= minObs && rawFpRate > disableRate) {",
+      "replace": "} else if (denom >= minObs && rawFpRate > 99) {",
       "test": "node --test packages/gates/wave2-direct.test.ts",
       "tier": "unit",
       "author": "v1.3.0 planter"

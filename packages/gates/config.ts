@@ -39,7 +39,10 @@ export interface EngineConfig {
     readonly sharedRoots: readonly string[];
     readonly pureGlobs: readonly string[];
     readonly pureAllowImports: readonly string[];
+    /** Kept for config compatibility; the slice budget now counts `sliceBudgetCodeLoc` (see slice-layout.ts). */
     readonly sliceBudgetBytes: number;
+    /** Advisory: comment-stripped, non-blank logical lines of non-test source per slice. */
+    readonly sliceBudgetCodeLoc: number;
     readonly testsMayReachInternals: boolean;
   };
   readonly money: { readonly words: readonly string[]; readonly notAmountWords: readonly string[]; readonly exemptMarker: string; readonly allow: readonly string[] };
@@ -85,7 +88,7 @@ export const DEFAULTS: EngineConfig = {
   trunks: [],
   prodEntrypoints: [],
   exemptions: { max: 0 },
-  testPattern: String.raw`(?:^|/)(?:test|tests|__tests__|fixtures?|e2e|testdata)/|\.(?:test|spec)\.[a-z]+$|(?:^|/)test_[^/]+\.py$|fixture[^/]*$`,
+  testPattern: String.raw`(?:^|/)(?:test|tests|__tests__|fixtures?|e2e|testdata)/|\.(?:test|spec|test-util)\.[a-z]+$|(?:^|/)test-util\.[a-z]+$|(?:^|/)test_[^/]+\.py$|fixture[^/]*$`,
   bundleBytes: 400_000,
   maxTextBytes: 1_000_000,
   workers: null,
@@ -100,6 +103,7 @@ export const DEFAULTS: EngineConfig = {
     pureGlobs: ['**/core/**', '**/plan.ts', '**/*-core.ts', '**/*.core.ts'],
     pureAllowImports: [],
     sliceBudgetBytes: 240_000,
+    sliceBudgetCodeLoc: 12_000,
     testsMayReachInternals: true,
   },
   money: {
@@ -216,7 +220,8 @@ export function loadConfig(path: string | null): EngineConfig {
 const LOCAL_CONFIG = 'gates.local.json';
 const WEAKENING = new Set(['exclude', 'claims.skip', 'docLinks.skip', 'layout.pureAllowImports', 'money.notAmountWords', 'audit.fakeClockMarkers']);
 /** Numbers where a SMALLER value is stricter; every other number is stricter when larger. */
-const LOWER_IS_STRICTER = new Set(['bundleBytes', 'maxTextBytes', 'layout.sliceBudgetBytes', 'audit.sleepMinMs', 'audit.reviewMaxDays', 'audit.factoryRatioFail', 'exemptions.max']);
+const LOWER_IS_STRICTER = new Set(['bundleBytes', 'maxTextBytes', 'layout.sliceBudgetBytes', 'layout.sliceBudgetCodeLoc',
+  'audit.sleepMinMs', 'audit.reviewMaxDays', 'audit.factoryRatioFail', 'exemptions.max']);
 /** Booleans and the value that is strict. */
 const STRICT_BOOL: Readonly<Record<string, boolean>> = { 'layout.testsMayReachInternals': false, 'migrations.discover': true, 'docLinks.tracked': true, 'secrets.allFiles': true };
 
