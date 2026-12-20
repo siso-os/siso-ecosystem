@@ -49,6 +49,7 @@ const COMMANDS = ['sync', 'diff', 'rollback', 'doctor', 'route-check', 'harvest-
 const KIT_ROOT = resolve(import.meta.dirname, '../..');
 const USAGE = [
   'usage: siso-agent-kit.ts <sync|diff> <target> --source <dir> --kit-version <v> [--targets claude,codex,antigravity,t3]',
+  '         [--client-source <dir> --client-prefix <slug>]',
   '         [--layers global,client,slice] [--visibility private|public-mit] [--adapters beads,openspec,...] [--protect-missing] [--force] [--json]',
   '       siso-agent-kit.ts rollback <target> [--force] [--json]',
   '       siso-agent-kit.ts doctor <target> --upstream <v> [--max-minor-behind n] [--json]',
@@ -101,6 +102,7 @@ const emitReport = (io: Io, r: GateReport, json: boolean): number => {
 const parse = (argv: readonly string[]) => parseArgs({
   args: [...argv], allowPositionals: true, strict: true,
   options: {
+    'client-source': { type: 'string' }, 'client-prefix': { type: 'string' },
     source: { type: 'string', multiple: true }, 'kit-version': { type: 'string' }, targets: { type: 'string' }, layers: { type: 'string' },
     visibility: { type: 'string' }, adapters: { type: 'string' }, templates: { type: 'string' }, template: { type: 'string' },
     'dry-run': { type: 'boolean', default: false }, force: { type: 'boolean', default: false }, 'protect-missing': { type: 'boolean', default: false },
@@ -207,6 +209,8 @@ function run(argv: readonly string[], io: Io): number {
     const [firstSource, ...extraSources] = sources;
     const opts: SyncOptions = {
       targetDir: dir, globalSourceDir: firstSource ?? '', ...(extraSources.length > 0 ? { extraSourceDirs: extraSources } : {}),
+      ...(values['client-source'] === undefined ? {} : { clientSourceDir: values['client-source'] }),
+      ...(values['client-prefix'] === undefined ? {} : { clientPrefix: values['client-prefix'] }),
       kitVersion: values['kit-version'], force: values.force, protectMissing: values['protect-missing'],
       layers: listFlag(KIT_LAYERS, values.layers, 'layers') ?? [...KIT_LAYERS],
       harnessTargets: listFlag(HARNESS_TARGETS, values.targets, 'targets') ?? [...HARNESS_TARGETS],

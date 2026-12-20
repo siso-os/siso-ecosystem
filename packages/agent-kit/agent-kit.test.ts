@@ -149,6 +149,125 @@ test('1. initial sync installs v1.0.0 across claude/codex/antigravity/t3 with a 
   assert.equal(read(s.clientB, '.claude/skills/client-invoicing/SKILL.md'), CLIENT_FILES['.claude/skills/client-invoicing/SKILL.md']);
 });
 
+test('client sync extends a global-only lock, keeps global auto-updates safe and prunes only removed pins', (t) => {
+  const { root, clientB: dir, v1 } = stage(t);
+  const clientSourceDir = join(root, 'client-pack');
+  const global = opts(dir, v1, '1.0.0');
+  const both = { ...global, clientSourceDir, clientPrefix: 'demo' };
+  put(clientSourceDir, {
+    'skills/invoice/SKILL.md': '# invoice', 'skills/invoice/ref/example.md': 'example',
+    'skills/retired/SKILL.md': 'old', 'hooks/local.sh': 'local',
+  });
+  assert.ok(syncAgentKit(global).applied);
+  const legacy = read(dir, LOCK_FILE);
+  assert.doesNotMatch(legacy, /clientPrefix/);
+  assert.ok(doctorAgentKit(dir, '1.0.0').ok);
+  assert.equal(syncAgentKit(global).snapshotDir, null);
+  assert.equal(read(dir, LOCK_FILE), legacy);
+  const local = clientHashes(dir);
+  const added = syncAgentKit(both);
+  assert.ok(added.applied, JSON.stringify(added.errors));
+  assert.equal(added.added.length, 9);
+  assert.deepEqual(added.updated, [T3_MANIFEST]);
+  assert.match(read(dir, LOCK_FILE), /"clientPrefix": "demo"/);
+  assert.ok(!read(dir, LOCK_FILE).includes(clientSourceDir));
+  assert.match(read(dir, T3_MANIFEST), /"clientSkills":[^]*"demo-invoice"/);
+  assert.equal(existsSync(join(dir, '.claude/hooks/demo-local.sh')), false);
+  for (const h of ['.claude', '.codex', '.agents']) {
+    assert.equal(read(dir, `${h}/skills/demo-invoice/SKILL.md`), '# invoice');
+    assert.equal(read(dir, `${h}/skills/demo-invoice/ref/example.md`), 'example');
+  }
+  assert.ok(doctorAgentKit(dir, '1.0.0').ok);
+  assert.equal(syncAgentKit(both).snapshotDir, null);
+  const automatic = syncAgentKit(global);
+  assert.ok(automatic.applied);
+  assert.equal(automatic.snapshotDir, null, 'global updates retain the client pins');
+  const before = tree(dir);
+  rmSync(join(clientSourceDir, 'skills/retired'), { recursive: true });
+  rmSync(join(clientSourceDir, 'skills/invoice/ref/example.md'));
+  const next = { ...both, kitVersion: '1.1.0' };
+  const plan = diffAgentKit(next);
+  assert.equal(plan.removed.length, 6);
+  assert.ok(plan.removed.every((p) => p.includes('/demo-')));
+  assert.ok(plan.preservedClientFiles.every((p) => !p.includes('/demo-')));
+  assert.deepEqual(plan.updated, [T3_MANIFEST]);
+  assert.ok(syncAgentKit(next).applied);
+  assert.ok(plan.removed.every((p) => !existsSync(join(dir, p))));
+  assert.equal(existsSync(join(dir, '.agents/skills/demo-retired')), false);
+  assert.ok(doctorAgentKit(dir, '1.1.0').ok);
+  assert.deepEqual(clientHashes(dir), local);
+  assert.ok(rollbackAgentKit(dir).ok);
+  assert.deepEqual(tree(dir), before);
+});
+
+test('T3-only client skills survive automatic global upgrades and reject a tampered manifest', (t) => {
+  const { root, tenant0: dir, v1, v11 } = stage(t);
+  const clientSourceDir = join(root, 'pack');
+  put(clientSourceDir, { 'skills/invoice/SKILL.md': 'invoice' });
+  const first = opts(dir, v1, '1.0.0', { clientSourceDir, clientPrefix: 'demo', harnessTargets: ['t3'] });
+  assert.ok(syncAgentKit(first).applied);
+  const next = opts(dir, v11, '1.1.0', { harnessTargets: ['t3'] });
+  assert.ok(syncAgentKit(next).applied);
+  assert.match(read(dir, T3_MANIFEST), /"demo-invoice"/);
+  writeFileSync(join(dir, T3_MANIFEST), '{}');
+  assert.equal(syncAgentKit({ ...next, force: true }).applied, false);
+});
+
+test('client namespaces and skill collisions fail before writing, even under force', (t) => {
+  const { root, tenant0: dir, v1 } = stage(t);
+  const clientSourceDir = join(root, 'pack');
+  put(clientSourceDir, { 'skills/invoice/SKILL.md': 'invoice' });
+  const base = opts(dir, v1, '1.0.0', { force: true });
+  const both = { ...base, clientSourceDir, clientPrefix: 'demo' };
+  const before = tree(dir);
+  for (const clientPrefix of ['global', 'global-sub', 'Demo', '', 'a--b', '../demo', 'a.b', 'demo-']) {
+    assert.equal(syncAgentKit({ ...both, clientPrefix }).applied, false, clientPrefix);
+  }
+  assert.equal(syncAgentKit({ ...base, clientSourceDir }).applied, false);
+  assert.equal(syncAgentKit({ ...base, clientPrefix: 'demo' }).applied, false);
+  assert.equal(syncAgentKit({ ...both, layers: ['global'] }).applied, false);
+  assert.equal(syncAgentKit({ ...both, clientSourceDir: join(root, 'missing') }).applied, false);
+  put(clientSourceDir, { 'skills/eval-first/SKILL.md': read(v1, 'skills/eval-first/SKILL.md') });
+  const collision = syncAgentKit(both);
+  assert.equal(collision.applied, false);
+  assert.match(collision.errors.join(' '), /cross-layer collision/);
+  assert.deepEqual(tree(dir), before);
+  assert.equal(existsSync(join(dir, '.out')), false);
+});
+
+test('client CLI, doctor and sync enforce the declared skill prefix and reject forged lock entries', (t) => {
+  const { root, tenant0: dir, v1 } = stage(t);
+  const clientSourceDir = join(root, 'pack');
+  put(clientSourceDir, { 'skills/invoice/SKILL.md': 'invoice' });
+  const args = [dir, '--source', v1, '--kit-version', '1.0.0', '--client-source', clientSourceDir, '--client-prefix', 'demo'];
+  assert.equal(runTs(CLI, ['diff', ...args]).status, 0);
+  assert.equal(existsSync(join(dir, LOCK_FILE)), false);
+  assert.equal(runTs(CLI, ['sync', ...args]).status, 0);
+  assert.equal(runTs(CLI, ['doctor', dir, '--upstream', '1.0.0']).status, 0);
+  const path = join(dir, '.claude/skills/demo-invoice/SKILL.md');
+  const check = (): string[] => codes(doctorAgentKit(dir, '1.0.0'));
+  writeFileSync(path, 'modified');
+  assert.deepEqual(check(), ['MANAGED_TAMPERED']);
+  rmSync(path);
+  assert.deepEqual(check(), ['MANAGED_MISSING']);
+  writeFileSync(path, 'invoice');
+  const lock = parseStrictJson(read(dir, LOCK_FILE));
+  assert.ok(lock.ok && isRecord(lock.value) && isRecord(lock.value['files']));
+  const files = lock.value['files'];
+  for (const foreign of ['.claude/skills/other-invoice/SKILL.md', '.codex/skills/demox-a/SKILL.md', '.claude/hooks/demo-hook.sh', 'src/demo-x']) {
+    put(dir, { [foreign]: 'keep', [LOCK_FILE]: { ...lock.value, files: { ...files, [foreign]: sha256('keep') } } });
+    assert.ok(check().includes('LOCK_FOREIGN_PATH'), foreign);
+    assert.equal(syncAgentKit(opts(dir, v1, '1.0.0', { clientSourceDir, clientPrefix: 'demo', force: true })).applied, false);
+    assert.equal(read(dir, foreign), 'keep');
+  }
+  put(dir, { [LOCK_FILE]: { ...lock.value, files: { ...files, '.agents/skills/demo-eval-first/SKILL.md': sha256('x') } } });
+  assert.ok(check().includes('LOCK_LAYER_COLLISION'));
+  put(dir, { [LOCK_FILE]: { ...lock.value, clientPrefix: 'global' } });
+  assert.ok(check().includes('LOCK_INVALID'));
+  put(dir, { [LOCK_FILE]: { ...lock.value, clientPrefix: undefined } });
+  assert.ok(check().includes('LOCK_FOREIGN_PATH'));
+});
+
 // ---- 2. upgrade ----------------------------------------------------------------------------------------------------------------------------
 test('2. v1.0.0 -> v1.1.0: diff shows the exact delta first, then sync updates both tenants with 0 client overwrites', (t) => {
   const s = stage(t);

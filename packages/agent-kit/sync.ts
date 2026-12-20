@@ -1,6 +1,5 @@
-// sync: the auto-updating global -> client -> slice layer engine. The global kit owns an exact, namespaced set of files
-// (`global-*` skills, hooks and wrappers plus the T3 manifest), each pinned by SHA-256 in a portable `agent-kit.lock`.
-// Everything else is the client's: a client skill, a slice skill or a local hook is never written, moved or deleted.
+// One portable agent-kit.lock pins the global kit and optionally one client's prefixed skills.
+// Local skills, slice files and hooks outside these namespaces remain untouched.
 // diff plans; sync applies, snapshotting the bytes it replaces under `.out/agent-kit-snapshots/<prevVersion>/` first; rollback
 // restores that snapshot byte for byte; doctor fails closed on a stale or tampered lock or file, or a privacy wall breach.
 import { randomBytes } from 'node:crypto';
@@ -19,9 +18,11 @@ import type { AdapterId, AgentKitLock, HarnessTarget, KitLayer, RepoVisibility }
 const GATE = 'agent-kit-doctor';
 
 /** globalSourceDir holds `skills/<name>/**`, `hooks/<file>`, `wrappers/<file>`. Visibility and adapters default to the lock (else private, none).
+ *  Pair clientSourceDir (skills/<name>/** only) with clientPrefix. Omitting both retains previously installed client skills.
  *  `force` overwrites edits and adopts collisions after snapshot. `protectMissing` blocks repair of missing pinned files even with `force`. */
 export interface SyncOptions {
   readonly targetDir: string; readonly globalSourceDir: string; readonly extraSourceDirs?: readonly string[]
+  readonly clientSourceDir?: string; readonly clientPrefix?: string
   readonly kitVersion: string; readonly layers: readonly KitLayer[]; readonly harnessTargets: readonly HarnessTarget[]
   readonly repoVisibility?: RepoVisibility; readonly enabledAdapters?: readonly AdapterId[]
   readonly force?: boolean; readonly protectMissing?: boolean
@@ -62,8 +63,33 @@ function bedrockOnly(manifest: string): boolean {
   return isRecord(v) && v['audience'] === 'bedrock';
 }
 
-/** True only for paths the global kit owns. Client skills, slice skills and local hooks never match. */
-export const isManagedPath = (rel: string): boolean => isPortableRel(rel) && (rel === T3_MANIFEST || MANAGED.some((re) => re.test(rel)));
+const validPrefix = (s: unknown): s is string => typeof s === 'string' && /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(s)
+  && s !== 'global' && !s.startsWith(GLOBAL_PREFIX);
+
+const skillName = (rel: string): string | undefined => /^\.(?:claude|codex|agents)\/skills\/([^/]+)\/[^/].*$/.exec(rel)?.[1];
+
+function clientSkill(rel: string, prefix: string): string | undefined {
+  const name = skillName(rel);
+  if (!name?.startsWith(`${prefix}-`)) return undefined;
+  const slug = name.slice(prefix.length + 1);
+  return /^[a-z0-9][a-z0-9-]*$/.test(slug) && !slug.startsWith(GLOBAL_PREFIX) ? slug : undefined;
+}
+
+function collidingSkills(lock: AgentKitLock): string[] {
+  if (lock.clientPrefix === undefined) return [];
+  const paths = Object.keys(lock.files);
+  const names = new Set(paths.map(skillName));
+  const collisions = new Set<string>();
+  for (const path of paths) {
+    const slug = clientSkill(path, lock.clientPrefix);
+    if (slug !== undefined && names.has(GLOBAL_PREFIX + slug)) collisions.add(slug);
+  }
+  return [...collisions];
+}
+
+/** Only a declared client prefix extends ownership, and only under skill roots. */
+export const isManagedPath = (rel: string, prefix?: string): boolean => isPortableRel(rel) && (rel === T3_MANIFEST
+  || MANAGED.some((re) => re.test(rel)) || (validPrefix(prefix) && clientSkill(rel, prefix) !== undefined));
 
 const modeFor = (rel: string): number => (rel.startsWith(`${HOOK_ROOT}/`) || rel.startsWith(`${WRAPPER_ROOT}/`) ? 0o755 : 0o644);
 
@@ -94,10 +120,10 @@ export function safeAtomicWrite(target: string, targetReal: string, rel: string,
   try { chmodSync(tmp, mode); renameSync(tmp, abs); } catch (e) { rmSync(tmp, { force: true }); throw e; }
 }
 
-/** Removes empty directories left by a deleted managed file: `global-*` chains and the kit's own wrapper root, nothing above. */
+/** Removes empty directories left by a deleted managed file: skill directories and the kit's own wrapper root, nothing above. */
 function pruneEmpty(target: string, rel: string): void {
   let dir = dirname(rel);
-  while (dir !== '.' && (dir === WRAPPER_ROOT || dir.split('/').some((s) => s.startsWith(GLOBAL_PREFIX)))) {
+  while (dir !== '.' && (dir === WRAPPER_ROOT || dir.split('/').length >= 3)) {
     const abs = join(target, dir);
     if (!existsSync(abs) || readdirSync(abs).length > 0) return;
     rmdirSync(abs);
@@ -125,9 +151,11 @@ const listOf = <T extends string>(all: readonly T[], v: unknown): T[] | null => 
 /** Narrows a parsed lock; any missing or mistyped field is an error (an unknown key is an error too). */
 export function parseLock(raw: unknown): { readonly lock: AgentKitLock } | { readonly error: string } {
   if (!isRecord(raw)) return { error: 'lock is not a JSON object' };
-  const extra = unknownKeys(raw, ['schema', 'kitVersion', 'ref', 'previousVersion', 'layers', 'harnessTargets', 'repoVisibility', 'enabledAdapters', 'files']);
+  const extra = unknownKeys(raw, [
+    'schema', 'kitVersion', 'ref', 'previousVersion', 'clientPrefix', 'layers', 'harnessTargets', 'repoVisibility', 'enabledAdapters', 'files',
+  ]);
   if (extra.length > 0) return { error: `unknown key(s): ${extra.join(', ')}` };
-  const { schema, kitVersion, ref, previousVersion, repoVisibility, files } = raw;
+  const { schema, kitVersion, ref, previousVersion, clientPrefix, repoVisibility, files } = raw;
   if (schema !== LOCK_SCHEMA) return { error: `schema must be ${LOCK_SCHEMA}` };
   if (typeof kitVersion !== 'string' || !STRICT_SEMVER.test(kitVersion) || parseSemver(kitVersion) === undefined) {
     return { error: 'kitVersion is not strict semver' };
@@ -139,6 +167,9 @@ export function parseLock(raw: unknown): { readonly lock: AgentKitLock } | { rea
   const harnessTargets = listOf(HARNESS_TARGETS, raw['harnessTargets']);
   const enabledAdapters = listOf(ADAPTER_IDS, raw['enabledAdapters']);
   if (layers === null) return { error: 'layers must list global | client | slice' };
+  if (clientPrefix !== undefined && (!validPrefix(clientPrefix) || !layers.includes('client'))) {
+    return { error: 'clientPrefix requires the client layer and a non-global lowercase slug' };
+  }
   if (harnessTargets === null) return { error: 'harnessTargets must list claude | codex | antigravity | t3' };
   if (enabledAdapters === null) return { error: 'enabledAdapters must list adopted adapter ids' };
   if (!isOneOf(REPO_VISIBILITIES, repoVisibility)) return { error: 'repoVisibility must be private | public-mit' };
@@ -148,7 +179,8 @@ export function parseLock(raw: unknown): { readonly lock: AgentKitLock } | { rea
     if (typeof v !== 'string' || !/^[0-9a-f]{64}$/.test(v)) return { error: `files["${k}"] is not a sha256` };
     pinned[k] = v;
   }
-  const base = { schema: LOCK_SCHEMA, kitVersion, ref, layers, harnessTargets, repoVisibility, enabledAdapters, files: pinned } as const;
+  const base = { schema: LOCK_SCHEMA, kitVersion, ref, layers, harnessTargets, repoVisibility, enabledAdapters,
+    ...(clientPrefix === undefined ? {} : { clientPrefix }), files: pinned } as const;
   return { lock: previousVersion === undefined ? base : { ...base, previousVersion } };
 }
 
@@ -167,6 +199,7 @@ export function renderLock(lock: AgentKitLock): string {
   const ordered = {
     schema: lock.schema, kitVersion: lock.kitVersion, ref: lock.ref,
     ...(lock.previousVersion === undefined ? {} : { previousVersion: lock.previousVersion }),
+    ...(lock.clientPrefix === undefined ? {} : { clientPrefix: lock.clientPrefix }),
     layers: lock.layers, harnessTargets: lock.harnessTargets, repoVisibility: lock.repoVisibility, enabledAdapters: lock.enabledAdapters, files,
   };
   return `${JSON.stringify(ordered, null, 2)}\n`;
@@ -177,22 +210,27 @@ export const refOf = (files: ReadonlyMap<string, string>): string =>
 
 interface Desired { readonly files: Map<string, ReturnType<typeof content>>; readonly errors: string[] }
 
-function buildDesired(source: string, o: SyncOptions, visibility: RepoVisibility, adapters: readonly AdapterId[]): Desired {
+function buildDesired(source: string, o: SyncOptions, visibility: RepoVisibility, adapters: readonly AdapterId[], previous: AgentKitLock | null): Desired {
   const files: Desired['files'] = new Map();
   const targets = o.harnessTargets.filter((t) => t !== 't3');
   const errors: string[] = [];
-  const sources = [source, ...(o.extraSourceDirs ?? [])];
-  const skills = new Map<string, string>();
+  const sources = [source, ...(o.extraSourceDirs ?? [])].map((src) => ({ src, prefix: GLOBAL_PREFIX }));
+  const clientPrefix = o.clientPrefix ?? previous?.clientPrefix;
+  if (o.clientSourceDir?.trim() && validPrefix(o.clientPrefix)) sources.push({ src: o.clientSourceDir, prefix: `${o.clientPrefix}-` });
+  const globalSkills = new Map<string, string>();
+  const clientSkills = new Map<string, string>();
   const hooks: string[] = [], wrappers: string[] = [], workflows: string[] = [];
   const setFile = (dest: string, file: ReturnType<typeof content>): void => {
     const prev = files.get(dest);
     if (prev !== undefined && prev.sha !== file.sha) errors.push(`${dest}: conflicting file across multiple --source packs`);
     else files.set(dest, file);
   };
-  for (const [idx, src] of sources.entries()) {
+  for (const [idx, { src, prefix }] of sources.entries()) {
+    const client = prefix !== GLOBAL_PREFIX;
     const skillDir = join(src, 'skills');
-    if (idx === 0 && !existsSync(skillDir)) errors.push('global source has no skills/ directory');
-    const skillFiles = existsSync(skillDir) ? listFiles(skillDir) : [];
+    const hasSkills = client ? lstatSync(skillDir, { throwIfNoEntry: false })?.isDirectory() : existsSync(skillDir);
+    if ((idx === 0 || client) && !hasSkills) errors.push(`${client ? 'client' : 'global'} source has no skills/ directory`);
+    const skillFiles = hasSkills ? listFiles(skillDir) : [];
     const localSkills = new Set<string>();
     const internal = new Set(skillFiles.filter((rel) => rel.endsWith('/skill.json') && rel.split('/').length === 2)
       .map((rel) => rel.split('/')[0] ?? '').filter((name) => bedrockOnly(join(skillDir, name, 'skill.json'))));
@@ -205,12 +243,16 @@ function buildDesired(source: string, o: SyncOptions, visibility: RepoVisibility
       const path = rest.join('/');
       if (!targets.length && path !== 'SKILL.md') continue;
       const file = content(readFileSync(join(skillDir, rel)));
-      if (path === 'SKILL.md') { skills.set(`${GLOBAL_PREFIX}${name}`, file.sha); localSkills.add(name); }
-      for (const t of targets) setFile(`${SKILL_ROOTS[t]}/${GLOBAL_PREFIX}${name}/${path}`, file);
+      if (path === 'SKILL.md') {
+        (client ? clientSkills : globalSkills).set(name, file.sha);
+        localSkills.add(name);
+      }
+      for (const t of targets) setFile(`${SKILL_ROOTS[t]}/${prefix}${name}/${path}`, file);
     }
     for (const name of new Set(skillFiles.map((f) => f.split('/')[0] ?? ''))) {
       if (name !== '' && !localSkills.has(name)) errors.push(`skills/${name}: missing SKILL.md`);
     }
+    if (client) continue;
     const loose = (dir: string, root: string, wanted: boolean, acc: string[]): void => {
       if (!existsSync(join(src, dir))) return;
       for (const rel of listFiles(join(src, dir))) {
@@ -223,19 +265,49 @@ function buildDesired(source: string, o: SyncOptions, visibility: RepoVisibility
     loose('wrappers', WRAPPER_ROOT, true, wrappers);
     loose('workflows', WORKFLOW_ROOT, o.harnessTargets.includes('t3'), workflows);
   }
+  // The automatic global updater has no client source. Carry forward only verified pins, never adopt local edits.
+  if (previous?.clientPrefix !== undefined && o.clientSourceDir === undefined) {
+    for (const [rel, sha] of Object.entries(previous.files)) {
+      const slug = clientSkill(rel, previous.clientPrefix);
+      if (slug === undefined || !isPortableRel(rel)) continue;
+      const file = readRegular(join(o.targetDir, rel));
+      if (file?.sha !== sha) errors.push(`${rel}: supply --client-source to repair a missing or modified client skill`);
+      else files.set(rel, file);
+      if (rel.endsWith(`/${previous.clientPrefix}-${slug}/SKILL.md`)) clientSkills.set(slug, sha);
+    }
+    // A T3-only install records skills in the manifest without a harness copy.
+    if (previous.harnessTargets.length === 1 && previous.harnessTargets[0] === 't3') {
+      const path = join(o.targetDir, T3_MANIFEST);
+      const manifest = fileSha(path) === previous.files[T3_MANIFEST] ? readJsonFile(path) : null;
+      if (!isRecord(manifest)) errors.push('supply --client-source to restore the T3 client manifest');
+      else if (Array.isArray(manifest['clientSkills'])) {
+        for (const skill of manifest['clientSkills']) {
+          if (isRecord(skill) && typeof skill['name'] === 'string' && typeof skill['sha256'] === 'string') {
+            clientSkills.set(skill['name'].slice(previous.clientPrefix.length + 1), skill['sha256']);
+          }
+        }
+      }
+    }
+  }
+  for (const slug of clientSkills.keys()) {
+    if (globalSkills.has(slug)) errors.push(`skills/${slug}: cross-layer collision`);
+  }
   if (o.harnessTargets.includes('t3')) {
+    const entries = (prefix: string, map: Map<string, string>) => [...map.entries()].toSorted(([a], [b]) => byCodeUnit(a, b))
+      .map(([slug, sha]) => ({ name: prefix + slug, sha256: sha }));
     const manifest = {
       schema: MANIFEST_SCHEMA, kitVersion: o.kitVersion, precedence: [...o.layers].toReversed(), harnessTargets: o.harnessTargets,
       repoVisibility: visibility,
       adapters: ADAPTERS.filter((a) => adapters.includes(a.id))
         .map((a) => ({ id: a.id, upstream: a.upstream, license: a.license, cli: a.cli, artifacts: a.artifacts })),
-      globalSkills: [...skills.entries()].toSorted(([a], [b]) => byCodeUnit(a, b)).map(([name, sha]) => ({ name, sha256: sha })),
+      globalSkills: entries(GLOBAL_PREFIX, globalSkills),
+      ...(clientSkills.size ? { clientSkills: entries(`${clientPrefix}-`, clientSkills) } : {}),
       hooks: [...new Set(hooks)].toSorted(), wrappers: [...new Set(wrappers)].toSorted(),
       ...(workflows.length > 0 ? { workflows: [...new Set(workflows)].toSorted() } : {}),
     };
     files.set(T3_MANIFEST, content(Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`)));
   }
-  for (const p of files.keys()) if (!isManagedPath(p)) errors.push(`${p}: kit would write outside its namespace`);
+  for (const p of files.keys()) if (!isManagedPath(p, clientPrefix)) errors.push(`${p}: kit would write outside its namespace`);
   return { files, errors };
 }
 
@@ -246,10 +318,10 @@ interface Computed {
 const sameOrder = <T extends string>(all: readonly T[], xs: readonly T[]): boolean =>
   new Set(xs).size === xs.length && xs.every((x, i) => i === 0 || all.indexOf(x) > all.indexOf(xs[i - 1] ?? x));
 
-const preservedFiles = (target: string): string[] => CLIENT_ROOTS
+const preservedFiles = (target: string, managed: ReadonlySet<string>): string[] => CLIENT_ROOTS
   .filter((root) => existsSync(join(target, root)) && lstatSync(join(target, root)).isDirectory())
   .flatMap((root) => listFiles(join(target, root)).map((rel) => `${root}/${rel}`))
-  .filter((p) => !isManagedPath(p) && !p.endsWith('.agent-kit-tmp')).toSorted();
+  .filter((p) => !isManagedPath(p) && !managed.has(p) && !p.endsWith('.agent-kit-tmp')).toSorted();
 
 function compute(o: SyncOptions): Computed {
   const errors: string[] = [];
@@ -262,6 +334,13 @@ function compute(o: SyncOptions): Computed {
   const prev = readLockState(target);
   if (prev.kind === 'invalid') errors.push(`${LOCK_FILE} is invalid (${prev.error}); repair or remove it before syncing`);
   const prevLock = prev.kind === 'ok' ? prev.lock : null;
+  const clientPrefix = o.clientPrefix ?? prevLock?.clientPrefix;
+  if ((o.clientSourceDir === undefined) !== (o.clientPrefix === undefined) || o.clientSourceDir?.trim() === '') {
+    errors.push('--client-source and --client-prefix must be supplied together');
+  }
+  if (clientPrefix !== undefined && (!validPrefix(clientPrefix) || !o.layers.includes('client'))) {
+    errors.push('clientPrefix requires the client layer and a non-global lowercase slug');
+  }
   const visibility = o.repoVisibility ?? prevLock?.repoVisibility ?? 'private';
   const adapters = o.enabledAdapters ?? prevLock?.enabledAdapters ?? [];
   for (const f of validateAdapterPolicy(visibility, adapters).findings) errors.push(`${f.code} ${f.subject}: ${f.message}`);
@@ -270,10 +349,14 @@ function compute(o: SyncOptions): Computed {
     errors.push(`refusing to downgrade ${prevLock?.kitVersion ?? '?'} -> ${o.kitVersion} by sync; use rollback (or --force)`);
   }
   const source = resolve(o.globalSourceDir);
-  const desired: Desired = existsSync(source) ? buildDesired(source, o, visibility, adapters) : { files: new Map(), errors: ['no global source dir'] };
+  const desired: Desired = existsSync(source) ? buildDesired(source, o, visibility, adapters, prevLock)
+    : { files: new Map(), errors: ['no global source dir'] };
   errors.push(...desired.errors);
   const prevFiles = prevLock?.files ?? {};
-  for (const p of Object.keys(prevFiles)) if (!isManagedPath(p)) errors.push(`${LOCK_FILE} pins "${p}", which the kit does not own; refusing to touch it`);
+  if (prevLock) for (const slug of collidingSkills(prevLock)) errors.push(`${LOCK_FILE}: cross-layer collision on ${slug}`);
+  for (const p of Object.keys(prevFiles)) {
+    if (!isManagedPath(p, prevLock?.clientPrefix)) errors.push(`${LOCK_FILE} pins "${p}", which the kit does not own; refusing to touch it`);
+  }
   const added: string[] = [], updated: string[] = [], unchanged: string[] = [], removed: string[] = [], localConflict: Conflict[] = [];
   const hashes = new Map<string, string>();
   for (const [p, { sha: want }] of [...desired.files.entries()].toSorted(([a], [b]) => byCodeUnit(a, b))) {
@@ -289,7 +372,7 @@ function compute(o: SyncOptions): Computed {
     else updated.push(p);
   }
   for (const [p, pinnedSha] of Object.entries(prevFiles).toSorted(([a], [b]) => byCodeUnit(a, b))) {
-    if (desired.files.has(p) || !isManagedPath(p)) continue;
+    if (desired.files.has(p) || !isManagedPath(p, prevLock?.clientPrefix)) continue;
     const onDisk = fileSha(join(target, p));
     if (onDisk === null) continue;
     if (onDisk === pinnedSha) removed.push(p);
@@ -300,13 +383,15 @@ function compute(o: SyncOptions): Computed {
   const nextLock: AgentKitLock = {
     schema: LOCK_SCHEMA, kitVersion: o.kitVersion, ref: refOf(hashes),
     ...(back === undefined ? {} : { previousVersion: back }),
+    ...(clientPrefix === undefined ? {} : { clientPrefix }),
     layers: [...o.layers], harnessTargets: [...o.harnessTargets], repoVisibility: visibility, enabledAdapters: [...adapters],
     files: Object.fromEntries(hashes),
   };
   const plan: AgentKitPlan = {
     ok: errors.length === 0 && (localConflict.length === 0 || o.force === true),
     kitVersion: o.kitVersion, previousVersion: prevLock?.kitVersion ?? null,
-    added, updated, unchanged, removed, localConflict, preservedClientFiles: preservedFiles(target), errors,
+    added, updated, unchanged, removed, localConflict, errors,
+    preservedClientFiles: preservedFiles(target, new Set([...hashes.keys(), ...Object.keys(prevFiles)])),
   };
   return { plan, target, desired: desired.files, nextLock, prev };
 }
@@ -394,20 +479,22 @@ export function rollbackAgentKit(targetDir: string, opts: { readonly force?: boo
   const hasLock = meta.value['hasLock'] === true;
   const snap = meta.value['files'];
   const errors: string[] = [], writes: string[] = [], deletes: string[] = [];
-  for (const p of Object.keys(snap).toSorted()) {
-    if (!isManagedPath(p)) errors.push(`snapshot names "${p}", which the kit does not own`);
-    else if (snap[p] === null) deletes.push(p);
-    else if (typeof snap[p] === 'string') writes.push(p);
-    else errors.push(`snapshot entry ${p} is malformed`);
-  }
   const prevLockBytes = hasLock && existsSync(savedLock) ? readFileSync(savedLock) : null;
   const prevLockState = prevLockBytes === null ? null : readLockBytes(prevLockBytes);
   if (hasLock && (prevLockState === null || prevLockState.kind !== 'ok')) errors.push('snapshot lock is missing or invalid');
   const was = prevLockState?.kind === 'ok' ? prevLockState.lock : null;
+  for (const p of Object.keys(snap).toSorted()) {
+    const owned = (lock.files[p] !== undefined && isManagedPath(p, lock.clientPrefix))
+      || (was?.files[p] !== undefined && isManagedPath(p, was.clientPrefix));
+    if (!owned) errors.push(`snapshot names "${p}", which the kit does not own`);
+    else if (snap[p] === null) deletes.push(p);
+    else if (typeof snap[p] === 'string') writes.push(p);
+    else errors.push(`snapshot entry ${p} is malformed`);
+  }
   const restoredPolicy = was === null ? [] : validateAdapterPolicy(was.repoVisibility, was.enabledAdapters).findings;
   for (const f of restoredPolicy) errors.push(`restored lock violates policy: ${f.code} ${f.subject}: ${f.message}`);
   for (const p of new Set([...Object.keys(lock.files), ...deletes])) {
-    if (!isManagedPath(p)) { errors.push(`${LOCK_FILE} pins "${p}", which the kit does not own`); continue; }
+    if (!isManagedPath(p, lock.clientPrefix)) { errors.push(`${LOCK_FILE} pins "${p}", which the kit does not own`); continue; }
     if (opts.force === true) continue;
     const onDisk = fileSha(join(target, p));
     if (onDisk === null || onDisk === lock.files[p]) continue;
@@ -459,11 +546,12 @@ export function doctorAgentKit(targetDir: string, upstreamVersion: string, opts:
   if (state.kind === 'invalid') return report(GATE, [...findings, finding(GATE, 'LOCK_INVALID', 'hard', LOCK_FILE, state.error)], { files: 0 });
   const lock = state.lock;
   const add = (code: string, at: string, message: string): void => { findings.push(finding(GATE, code, 'hard', at, message)); };
+  for (const slug of collidingSkills(lock)) add('LOCK_LAYER_COLLISION', slug, 'skill is pinned by both global and client layers');
   if (lock.ref !== refOf(new Map(Object.entries(lock.files)))) add('LOCK_REF_MISMATCH', LOCK_FILE, 'lock ref digest does not match files map (tampered lock)');
   for (const [p, sha] of Object.entries(lock.files).toSorted(([a], [b]) => byCodeUnit(a, b))) {
-    const onDisk = isManagedPath(p) ? fileSha(join(target, p)) : '';
+    const onDisk = isManagedPath(p, lock.clientPrefix) ? fileSha(join(target, p)) : '';
     if (!isPortableRel(p)) add('LOCK_ABSOLUTE_PATH', `${LOCK_FILE}:files`, 'machine-specific or escaping path; a lock must be portable');
-    else if (!isManagedPath(p)) add('LOCK_FOREIGN_PATH', p, 'lock pins a path outside the global namespace');
+    else if (!isManagedPath(p, lock.clientPrefix)) add('LOCK_FOREIGN_PATH', p, 'lock pins a path outside its declared namespaces');
     else if (onDisk === null) add('MANAGED_MISSING', p, 'managed file is missing: re-run sync');
     else if (onDisk !== sha) add('MANAGED_TAMPERED', p, 'sha256 differs from the lock: hand edit or tamper');
   }
