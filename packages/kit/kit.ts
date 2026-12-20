@@ -156,13 +156,13 @@ ${proveLiveStep}`;
 /** Kit-owned files, rendered from the lock's params alone: doctor re-renders them and compares bytes. */
 export function kitFiles(p: KitParams, bedrockRef: string): Stamp[] {
   const owners = (p.owners.length ? p.owners : ['@your-org/enforcement-owners']).join(' ');
-  // Derived from the locks' PLANE_PATHS (one list), so a stamped repo with rules.json passes siso-locks and doctor alike.
-  const owned = PLANE_PATHS.map((path) => `/${path}`);
+  // A repo can also weaken verification through its ignore rules, scripts, dependencies or compiler settings.
+  const owned = new Set([...PLANE_PATHS, '.gitignore', 'package.json', 'package-lock.json', 'tsconfig.json']);
   const daemon = p.ciMode === 'local-daemon';
   const dispatchOnly = daemon || p.ciMode === 'any-device';
-  if (daemon) owned.push('/.siso/ci-daemon.json');
-  const own = (p.protectedPaths ?? []).map((path) => `/${path}`);
-  const ownerLines = (paths: readonly string[]): string => paths.map((o) => `${o.padEnd(20)} ${owners}`).join('\n');
+  if (daemon) owned.add('.siso/ci-daemon.json');
+  const own = [...new Set(p.protectedPaths)].filter(path => !owned.has(path));
+  const ownerLines = (paths: Iterable<string>): string => Array.from(paths, path => `${('/' + path).padEnd(20)} ${owners}`).join('\n');
   const repoOwned = own.length ? `\n# This repo's own protected paths (kit.lock params.protectedPaths).\n${ownerLines(own)}\n` : '';
   const gates = {
     exclude: [...EXCLUDE], layout: { slices: ['packages/*'], processRoots: [], sharedRoots: ['packages/*'] },

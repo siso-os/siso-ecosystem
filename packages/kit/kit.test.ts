@@ -4,11 +4,27 @@ import { existsSync, readFileSync, symlinkSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { test } from 'node:test';
 import { isRecord, parseJson, sha256 } from '../contract/contract.api.ts';
+import { checkLocks } from '../teeth/index.ts';
 import { makeTmp, put, runTs } from '../../test-support/support.ts';
 import { doctor, init, readLock, sync } from './kit.ts';
 
 const params = { name: 'adopt', role: 'client', liveHosts: [], trunks: ['main'], owners: [] } as const;
 const read = (dir: string, name: string) => parseJson(readFileSync(join(dir, name), 'utf8'));
+
+test('CODEOWNERS protects root config and manifests once, even when protectedPaths overlaps', async t => {
+  const owner = '@example-org/owners';
+  const config = ['.gitignore', 'package.json', 'package-lock.json', 'tsconfig.json'];
+  for (const protectedPaths of [[], [...config, 'kit.lock', 'db/', 'db/']]) {
+    const dir = makeTmp(t, 'kit-owners');
+    init(dir, { ...params, owners: [owner], protectedPaths });
+    const rules = readFileSync(join(dir, '.github/CODEOWNERS'), 'utf8').split('\n').map(line => line.split(/\s+/));
+    for (const path of new Set([...config, ...protectedPaths])) {
+      assert.deepEqual(rules.filter(([pattern]) => pattern === `/${path}`), [[`/${path}`, owner]], path);
+    }
+    assert.deepEqual(checkLocks(dir), []);
+    assert.deepEqual(await doctor(dir), []);
+  }
+});
 
 const scar = (id: string, machineGuard: string) => ({ id, machineGuard, safeToDeleteWhen: 'covered by the compiler' });
 const ledger = (...scars: readonly (ReturnType<typeof scar> & { fast?: boolean })[]) => ({ schema: 'siso.scars/1', scars });

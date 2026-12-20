@@ -1,5 +1,5 @@
 {
-  "version": "2.26.0",
+  "version": "2.27.0",
   "grade100": 83.72,
   "benchP50Ms": {
     "ast-grep-1f": 57,
