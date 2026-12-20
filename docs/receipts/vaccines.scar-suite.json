@@ -16,7 +16,7 @@
   ],
   "inputs": {
     "files": 7,
-    "sha256": "855274e8470a58195d52c3b0595c93d898edea562c113a03d17cff7a79ddf8c0"
+    "sha256": "a50fc893acc09a518d452a409e2b2367b61a36bdc12ff7393834cf535c483d9d"
   },
   "planted": {
     "mutants": [
@@ -26,5 +26,5 @@
       "M-V140-VACCINE-SELFTEST"
     ]
   },
-  "ms": 7279
+  "ms": 5632
 }

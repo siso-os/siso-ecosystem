@@ -6,17 +6,17 @@
     {
       "exit": 0,
       "harnessOk": true,
-      "tests": 12
+      "tests": 13
     },
     {
       "exit": 0,
       "harnessOk": true,
-      "tests": 12
+      "tests": 13
     }
   ],
   "inputs": {
     "files": 5,
-    "sha256": "1b9dd166ba38d27cb842dd39be14746669debb13e1542b3ddb802fc64099058f"
+    "sha256": "b155ffaf9a34b04e772074e7dc719353bfba12829f14e949ee5244111ffac072"
   },
   "planted": {
     "mutants": [
@@ -26,5 +26,5 @@
       "M-A2-SCAR-GUARD-SKIP"
     ]
   },
-  "ms": 36630
+  "ms": 41897
 }

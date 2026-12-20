@@ -44,8 +44,11 @@ function parseScarsFile(repoRoot: string): ScarsFile {
     const item: unknown = raw['scars'][idx], row = isRecord(item) ? item : {};
     const missing = (['id', 'title', 'machineGuard'] as const).filter((k) => !nonEmpty(row[k]));
     const { id, title, machineGuard } = row;
-    if (missing.length === 0 && nonEmpty(id) && nonEmpty(title) && nonEmpty(machineGuard)) entries.push({ id, title, machineGuard });
-    else errors.push(`scars[${String(idx)}]${nonEmpty(id) ? ` (${id})` : ''} lacks ${missing.join(', ')}`);
+    const label = `scars[${String(idx)}]${nonEmpty(id) ? ` (${id})` : ''}`;
+    if (!nonEmpty(id) || !nonEmpty(title) || !nonEmpty(machineGuard)) errors.push(`${label} lacks ${missing.join(', ')}`);
+    else if (machineGuard !== machineGuard.trim() || /\p{Cc}/u.test(machineGuard)) {
+      errors.push(`${label} has invalid machineGuard whitespace or control characters`);
+    } else entries.push({ id, title, machineGuard });
   }
   return { entries, errors };
 }
@@ -151,7 +154,7 @@ const HARNESS = join(dirname(fileURLToPath(import.meta.url)), 'bin', 'scar-guard
 export interface GuardCounts {
   readonly tests: number; readonly pass: number; readonly fail: number;
   readonly skipped: number; readonly todo: number; readonly cancelled: number;
-  /** node reported the file itself as failed: it crashed while loading, before or between its tests. */
+  /** A suite, file or runner failed outside the individual test counts. */
   readonly fileFailed: boolean;
 }
 
@@ -210,14 +213,17 @@ function containedGuard(rootReal: string, guard: string): string | null {
 /** Run one contained guard through the harness; the verdict comes back in a fresh temp file, never on stdout. */
 interface GuardRun { readonly exit: number | null; readonly counts: GuardCounts | null; readonly error: string | null }
 function runGuard(rootReal: string, target: string, base: NodeJS.ProcessEnv, timeoutMs: number): GuardRun {
-  const dir = mkdtempSync(join(tmpdir(), 'siso-scar-verdict-')), verdict = join(dir, 'verdict.json');
   const env: NodeJS.ProcessEnv = { ...base, TZ: 'UTC', [SCAR_GUARD_ENV]: '1' };
   delete env['NODE_TEST_CONTEXT'];
   const opts = { cwd: rootReal, env, stdio: 'ignore', timeout: timeoutMs + 10_000, killSignal: 'SIGKILL' } as const;
-  const r = spawnSync(process.execPath, [HARNESS, verdict, target, String(timeoutMs)], opts);
-  const run = { exit: r.status, counts: r.error ? null : readVerdict(verdict), error: r.error ? r.error.message : null };
-  rmSync(dir, { recursive: true, force: true });
-  return run;
+  const dir = mkdtempSync(join(tmpdir(), 'siso-scar-verdict-'));
+  try {
+    const verdict = join(dir, 'verdict.json');
+    const r = spawnSync(process.execPath, [HARNESS, verdict, target, String(timeoutMs)], opts);
+    return { exit: r.status, counts: r.error ? null : readVerdict(verdict), error: r.error ? r.error.message : null };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 /** Run each distinct `.test.ts` machineGuard in SCARS.json; fails closed when one exists and none executed. */
