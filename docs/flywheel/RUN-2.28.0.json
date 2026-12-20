@@ -1,9 +1,9 @@
 {
   "schema": "siso.flywheel-run/1",
   "version": "2.28.0",
-  "tree": "d6dc0c2d9485af6362faf52e1e1be2e6a53e089c",
-  "planeSha256": "5d28f99813b33327348bc8bf9b2a0953d92c2344f20e5c05e0f4f6fdc3bb7be5",
-  "now": "2026-12-20T06:24:33.060Z",
+  "tree": "47d7e23433e575c927e94e1c23aa3ae0b2203e7b",
+  "planeSha256": "64bd204774829df9e05ec8d80a1c403effe47bc5b8af27bdd74d60c2c024b400",
+  "now": "2026-12-20T06:49:35.583Z",
   "router": "packages/flywheel/bin/siso-next-work.ts",
   "state": "work",
   "counts": {
@@ -21,32 +21,32 @@
   "inputs": [
     {
       "name": "check.json",
-      "sha256": "243fbb9565b81bd043557b7c304a26b0d9d76aaabcfb8515f239c33255b2e6d3",
+      "sha256": "926711c8872b4b23c9f82fbff75882e910ceca6e5b0427f04319eba43fdc0b0d",
       "state": "fresh"
     },
     {
       "name": "pass-k.json",
-      "sha256": "899a40ca30e635689b698babfeff29b1380b1ab392a3b0ca4dc3ab8d2009bfdc",
+      "sha256": "f20bceb9a9d39e9334838da087e280d39c27c0c2931e222d84101221d2534d25",
       "state": "fresh"
     },
     {
       "name": "audit.json",
-      "sha256": "367e06c49ce2c9d9926922214bb02dfe9fb353c33ea980db8e3428c078ccf8e8",
+      "sha256": "c3da011e164a972c492f9d4d89c4369939a859ad7dfa45705f1ec412a85d4865",
       "state": "fresh"
     },
     {
       "name": "every-test-runs.json",
-      "sha256": "835a9942e2a368079c632c5bc5fe46d8037529ba5531afaf80ef2165da963642",
+      "sha256": "cd89108c1665b78de52d2dcf9a1a5fa2d2c46b269872832d564b3be6b9cd6bdc",
       "state": "fresh"
     },
     {
       "name": "mutants-ledger.json",
-      "sha256": "9c1b4ba001533fa7f81146004e1ce63a97c7f812d0aaf34259c649f99e03e55d",
+      "sha256": "d7713680a0818846463056186d039ab80c177f53ac34f5ddb9ec54f482b3c3d0",
       "state": "fresh"
     },
     {
       "name": "seeds.json",
-      "sha256": "4146f8477a79eb802c38f0745a94cd5ba0f1dcbe9638fad9ce4dc0b22005f862",
+      "sha256": "537d0eb4dccb1f8ff4f717d71b09ebf512d93901562b9990a6f56496c5498a12",
       "state": "fresh"
     },
     {
@@ -72,7 +72,7 @@
     "check.json": {
       "ok": true,
       "runs": 3,
-      "steps": "GitHub Actions verify.yml certify run 50590274671, siso-check --cert --no-cache, pass-k matrix, audit, every-test-runs, seeds, mutant ledger and router on this tree."
+      "steps": "GitHub Actions verify.yml certify run 50592344096, siso-check --cert --no-cache, pass-k matrix, audit, every-test-runs, seeds, mutant ledger and router on this tree."
     },
     "mutants-ledger.json": {
       "K": 197,
@@ -82,7 +82,7 @@
     "seeds.json": {
       "freshRuns": 2000,
       "failures": 0,
-      "ops": 98113
+      "ops": 98194
     }
   },
   "held": [
@@ -444,7 +444,7 @@
     },
     {
       "id": "R4:bench:oxc-tsrs-wasm",
-      "why": "not-bottleneck f=0.087"
+      "why": "not-bottleneck f=0.102"
     },
     {
       "id": "R4:bench:p-org-pchecker",
