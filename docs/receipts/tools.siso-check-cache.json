@@ -16,7 +16,7 @@
   ],
   "inputs": {
     "files": 3,
-    "sha256": "759ceb292a35cc9608ee7e3d5b650db6e3bc2fcf12a5584855b3d64fb0c7f8b8"
+    "sha256": "ee666e20fcc313c7d70361317df433dff6e686dfa2138f014f5434ff9c846317"
   },
   "planted": {
     "mutants": [
@@ -26,5 +26,5 @@
       "M-W24"
     ]
   },
-  "ms": 184686
+  "ms": 104747
 }
