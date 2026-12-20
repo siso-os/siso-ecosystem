@@ -14,6 +14,7 @@ export interface SmokeFinding {
   readonly viewport: string;
   readonly code:
     | 'page-error'
+    | 'console-error'
     | 'blank-root'
     | 'horizontal-overflow'
     | 'broken-image'
@@ -30,6 +31,7 @@ export interface SmokeDriver {
   snapshotFull?(): Promise<string>;
   snapshotInteractive?(): Promise<string>;
   errors?(opts?: { readonly clear?: boolean }): Promise<string>;
+  console?(opts?: { readonly clear?: boolean }): Promise<string>;
   evalJs?(expression: string): Promise<string>;
   setViewport?(width: number, height: number): Promise<void>;
   clickRef?(ref: string): Promise<void>;
@@ -104,6 +106,7 @@ interface DomProbe {
   readonly brokenImages: readonly string[];
   readonly unlabeledControls: readonly string[];
   readonly clippedInteractive: readonly string[];
+  readonly unclickableLabels: readonly string[];
 }
 
 const DOM_PROBE_JS = `(() => {
@@ -156,6 +159,20 @@ const DOM_PROBE_JS = `(() => {
       clippedInteractive.push(tag + '(' + lbl + ')');
     }
   }
+  const visibleClickLabels = new Set();
+  const hiddenClickLabels = new Set();
+  const clickSel = 'button, [role="button"], [role="tab"], [role="switch"], input[type="checkbox"], input[type="radio"]';
+  for (const el of document.querySelectorAll(clickSel)) {
+    const lbl = labelOf(el);
+    if (!lbl) continue;
+    const cs = getComputedStyle(el);
+    const r = el.getBoundingClientRect();
+    const clickable = vis(el) && !el.disabled && el.getAttribute('aria-disabled') !== 'true'
+      && el.tabIndex >= 0 && cs.pointerEvents !== 'none' && r.width > 0 && r.height > 0;
+    if (clickable) visibleClickLabels.add(lbl);
+    else hiddenClickLabels.add(lbl);
+  }
+  const unclickableLabels = [...hiddenClickLabels].filter((l) => !visibleClickLabels.has(l));
   const textLen = (document.body?.innerText || '').trim().length;
   return JSON.stringify({
     textLen,
@@ -164,6 +181,7 @@ const DOM_PROBE_JS = `(() => {
     brokenImages: brokenImages.slice(0, 10),
     unlabeledControls: unlabeledControls.slice(0, 10),
     clippedInteractive: clippedInteractive.slice(0, 10),
+    unclickableLabels: unclickableLabels.slice(0, 50),
   });
 })()`;
 
@@ -171,6 +189,18 @@ const parseErrorLines = (raw: string): readonly string[] => raw
   .split('\n')
   .map((l) => l.trim())
   .filter((l) => l !== '' && !l.startsWith('✓') && !/^\(?no (?:page )?errors\)?$/i.test(l));
+
+const CONSOLE_ERR_RE = /^\[error\]\s*(.*)$/i;
+
+const parseConsoleErrorLines = (raw: string): readonly string[] => raw
+  .split('\n')
+  .map((l) => l.trim())
+  .flatMap((l) => {
+    const m = CONSOLE_ERR_RE.exec(l);
+    if (m === null) return [];
+    const body = (m[1] ?? '').trim();
+    return [body === '' ? l : body];
+  });
 
 const runSerial = async <T>(items: readonly T[], step: (item: T) => Promise<void>): Promise<void> => {
   await items.reduce<Promise<void>>((chain, item) => chain.then(() => step(item)), Promise.resolve());
@@ -180,6 +210,13 @@ const drainPageErrors = async (driver: SmokeDriver): Promise<readonly string[]> 
   if (driver.errors === undefined) return [];
   const errs = parseErrorLines(await driver.errors());
   await driver.errors({ clear: true });
+  return errs;
+};
+
+const drainConsoleErrors = async (driver: SmokeDriver): Promise<readonly string[]> => {
+  if (driver.console === undefined) return [];
+  const errs = parseConsoleErrorLines(await driver.console());
+  await driver.console({ clear: true });
   return errs;
 };
 
@@ -195,6 +232,7 @@ const parseDomProbe = (raw: string): DomProbe => {
     brokenImages: strList(parsed['brokenImages']),
     unlabeledControls: strList(parsed['unlabeledControls']),
     clippedInteractive: strList(parsed['clippedInteractive']),
+    unclickableLabels: strList(parsed['unclickableLabels']),
   };
 };
 
@@ -203,16 +241,20 @@ const checkViewport = async (
   routeLabel: string,
   vp: SmokeViewport,
   findings: SmokeFinding[],
-): Promise<void> => {
+): Promise<ReadonlySet<string>> => {
   const vpLabel = `${vp.width}x${vp.height}`;
   if (driver.evalJs === undefined) {
     findings.push(...auditStaticHtml(await driver.content(), routeLabel, vpLabel));
-    return;
+    return new Set();
   }
   if (driver.setViewport !== undefined) await driver.setViewport(vp.width, vp.height);
   const errs = await drainPageErrors(driver);
   if (errs.length > 0) {
     findings.push({ route: routeLabel, viewport: vpLabel, code: 'page-error', detail: errs.slice(0, 3).join(' | ') });
+  }
+  const consoleErrs = await drainConsoleErrors(driver);
+  if (consoleErrs.length > 0) {
+    findings.push({ route: routeLabel, viewport: vpLabel, code: 'console-error', detail: consoleErrs.slice(0, 3).join(' | ') });
   }
   const probe = parseDomProbe(await driver.evalJs(DOM_PROBE_JS));
   if (probe.textLen === 0 && probe.interactiveCount === 0) {
@@ -224,6 +266,7 @@ const checkViewport = async (
   for (const src of probe.brokenImages) findings.push({ route: routeLabel, viewport: vpLabel, code: 'broken-image', detail: src });
   for (const ctl of probe.unlabeledControls) findings.push({ route: routeLabel, viewport: vpLabel, code: 'unlabeled-control', detail: ctl });
   for (const ctl of probe.clippedInteractive) findings.push({ route: routeLabel, viewport: vpLabel, code: 'clipped-interactive', detail: ctl });
+  return new Set(probe.unclickableLabels);
 };
 
 const runSafeClicks = async (
@@ -231,6 +274,7 @@ const runSafeClicks = async (
   routeLabel: string,
   vp: SmokeViewport,
   maxClicks: number,
+  unclickableLabels: ReadonlySet<string>,
   findings: SmokeFinding[],
 ): Promise<number> => {
   if (maxClicks <= 0 || driver.evalJs === undefined || driver.clickRef === undefined) return 0;
@@ -240,14 +284,14 @@ const runSafeClicks = async (
   if (snap === null) return 0;
   const clickVp = `${vp.width}x${vp.height}`;
   const targets = parseAgentBrowserRefs(snap)
-    .filter((r) => CLICKABLE_WIDGETS.has(r.role) && r.name !== '' && !isDestructiveLabel(r.name))
+    .filter((r) => CLICKABLE_WIDGETS.has(r.role) && r.name !== '' && !isDestructiveLabel(r.name) && !unclickableLabels.has(r.name))
     .slice(0, maxClicks);
   let clicks = 0;
   await runSerial(targets, async (target) => {
     try {
       await driver.clickRef?.(target.ref);
       clicks += 1;
-      const errs = await drainPageErrors(driver);
+      const errs = [...(await drainPageErrors(driver)), ...(await drainConsoleErrors(driver))];
       if (errs.length > 0) {
         findings.push({
           route: routeLabel,
@@ -314,11 +358,17 @@ export async function runSmoke(opts: SmokeOptions): Promise<SmokeReport> {
     const routeLabel = route === '' ? (base.pathname || '/') : route;
     guardUrl(targetUrl, opts.env);
     await opts.driver.goto(targetUrl);
-    await runSerial(effectiveViewports, (vp) => checkViewport(opts.driver, routeLabel, vp, findings));
+    let firstVpUnclickable: ReadonlySet<string> = new Set();
+    let vpIdx = 0;
+    await runSerial(effectiveViewports, async (vp) => {
+      const unclickable = await checkViewport(opts.driver, routeLabel, vp, findings);
+      if (vpIdx === 0) firstVpUnclickable = unclickable;
+      vpIdx += 1;
+    });
     if (isBrowser && maxClicks > 0 && effectiveViewports.length > 1 && opts.driver.setViewport !== undefined) {
       await opts.driver.setViewport(firstVp.width, firstVp.height);
     }
-    clicksRun += await runSafeClicks(opts.driver, routeLabel, firstVp, maxClicks, findings);
+    clicksRun += await runSafeClicks(opts.driver, routeLabel, firstVp, maxClicks, firstVpUnclickable, findings);
   });
 
   return {

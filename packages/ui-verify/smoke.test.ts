@@ -1,8 +1,11 @@
 // smoke.test: deterministic tests for siso-ui smoke (http + browser driver clean twin vs planted defects).
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { dirname, join, resolve } from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { createAgentBrowserDriver, type AgentBrowserRunner } from './agent-browser-driver.ts';
 import { HttpDriver, runCli } from './siso-ui.ts';
@@ -74,8 +77,9 @@ interface FakeNode {
   complete?: boolean;
   naturalWidth?: number;
   tabIndex?: number;
+  disabled?: boolean;
   rect?: { left: number; right: number; width: number; height: number };
-  style?: { display?: string; visibility?: string; opacity?: string };
+  style?: { display?: string; visibility?: string; opacity?: string; pointerEvents?: string };
   hiddenAncestor?: boolean;
   childImgAlt?: string | undefined;
   getAttribute: (k: string) => string | null;
@@ -93,8 +97,9 @@ function makeFakeNode(spec: {
   complete?: boolean;
   naturalWidth?: number;
   tabIndex?: number;
+  disabled?: boolean;
   rect?: { left: number; right: number; width: number; height: number };
-  style?: { display?: string; visibility?: string; opacity?: string };
+  style?: { display?: string; visibility?: string; opacity?: string; pointerEvents?: string };
   hiddenAncestor?: boolean;
   childImgAlt?: string;
 }): FakeNode {
@@ -108,6 +113,7 @@ function makeFakeNode(spec: {
     complete: spec.complete ?? true,
     naturalWidth: spec.naturalWidth ?? 0,
     tabIndex: spec.tabIndex ?? 0,
+    disabled: spec.disabled ?? false,
     rect: spec.rect ?? { left: 10, right: 110, width: 100, height: 32 },
     style: spec.style ?? {},
     hiddenAncestor: spec.hiddenAncestor ?? false,
@@ -139,6 +145,7 @@ function evalProbeInFakeDom(
       display: el.style?.display ?? 'block',
       visibility: el.style?.visibility ?? 'visible',
       opacity: el.style?.opacity ?? '1',
+      pointerEvents: el.style?.pointerEvents ?? 'auto',
     }),
     document: {
       documentElement: { clientWidth: dom.innerWidth, scrollWidth: dom.scrollWidth },
@@ -332,4 +339,98 @@ test('browser smoke: DOM_PROBE_JS + clean twin PASS (0) & skip destructive; plan
   assert.deepEqual(byCode.get('broken-image'), ['/does-not-exist.png', '(no-src)']);
   assert.deepEqual(byCode.get('unlabeled-control'), ['button#no-lbl', 'button']);
   assert.deepEqual(byCode.get('clipped-interactive'), ['button(Clipped CTA)', 'input(#off-left)', 'button(button)']);
+});
+
+test('browser smoke: drains console [error] on load & click, and skips hidden/unclickable buttons', async () => {
+  const clicked: string[] = [];
+  let consoleClears = 0;
+  let consoleReads = 0;
+  const runner: AgentBrowserRunner = (_bin, args) => {
+    if (args.includes('console')) {
+      if (args.includes('--clear')) {
+        consoleClears += 1;
+        return Promise.resolve({ code: 0, stdout: '✓ Console logs cleared\n', stderr: '' });
+      }
+      consoleReads += 1;
+      const out = consoleReads === 1
+        ? '[log] boot ok\n[warn] minor\n  [error] stand-in: broken mode  \n  [error] err-2\n  [error] err-3\n  [error] err-4\n'
+        : '  [error] click console boom  \n';
+      return Promise.resolve({ code: 0, stdout: out, stderr: '' });
+    }
+    if (args.includes('errors')) return Promise.resolve({ code: 0, stdout: '', stderr: '' });
+    if (args.includes('click')) {
+      clicked.push(args.at(-1) ?? '');
+      return Promise.resolve({ code: 0, stdout: '✓ Done\n', stderr: '' });
+    }
+    if (args.includes('eval')) {
+      const expr = args.at(-1) ?? '';
+      const controls = [
+        makeFakeNode({ tag: 'button', style: { opacity: '0' } }),
+        makeFakeNode({ tag: 'button', text: 'New comments', tabIndex: -1, style: { opacity: '0', pointerEvents: 'none' } }),
+        makeFakeNode({ tag: 'button', text: 'Pointer none', style: { opacity: '1', pointerEvents: 'none' } }),
+        makeFakeNode({ tag: 'button', text: 'Neg tabindex', tabIndex: -1 }),
+        makeFakeNode({ tag: 'button', text: 'Disabled btn', disabled: true }),
+        makeFakeNode({ tag: 'button', text: 'Aria disabled', attrs: { 'aria-disabled': 'true' } }),
+        makeFakeNode({ tag: 'button', text: 'Shared label', style: { opacity: '0' } }),
+        makeFakeNode({ tag: 'button', text: 'Shared label' }),
+      ];
+      const payload = evalProbeInFakeDom(expr, {
+        innerWidth: 1280,
+        scrollWidth: 1280,
+        bodyText: 'Stand-in board',
+        imgs: [],
+        controls,
+        interactive: controls,
+      });
+      const parsed = JSON.parse(payload) as { unclickableLabels: string[] };
+      assert.equal(parsed.unclickableLabels.includes(''), false, 'empty labels must never enter unclickableLabels');
+      return Promise.resolve({ code: 0, stdout: `${JSON.stringify(payload)}\n`, stderr: '' });
+    }
+    if (args.includes('snapshot')) {
+      return Promise.resolve({
+        code: 0,
+        stdout: [
+          '- button "New comments" [ref=e1]',
+          '- button "Pointer none" [ref=e5]',
+          '- button "Neg tabindex" [ref=e6]',
+          '- button "Disabled btn" [ref=e2]',
+          '- button "Aria disabled" [ref=e3]',
+          '- button "Shared label" [ref=e4]',
+        ].join('\n'),
+        stderr: '',
+      });
+    }
+    return Promise.resolve({ code: 0, stdout: '✓ Done\n', stderr: '' });
+  };
+
+  let out = '';
+  const code = await runCli(
+    ['smoke', '--driver', 'agent-browser', '--url', 'http://127.0.0.1:8790/broken', '--viewports', '1280x800', '--max-clicks', '5', '--json'],
+    {
+      out: (s) => { out += s; },
+      err: () => undefined,
+      makeDriver: () => Promise.resolve(createAgentBrowserDriver({ runner, session: 'smk-console' })),
+      fetch: () => Promise.reject(new Error('unused')),
+    },
+  );
+  assert.equal(code, 1, out);
+  assert.deepEqual(clicked, ['@e4'], 'must skip opacity:0/pointer-events:none/tabIndex<0/disabled/aria-disabled and still click Shared label');
+  assert.equal(consoleClears, 2, 'must clear console buffer after load and after click');
+  const rep = JSON.parse(out) as { ok: boolean; findings: Array<{ code: string; detail: string }> };
+  assert.equal(rep.ok, false);
+  const consoleFinding = rep.findings.find((f) => f.code === 'console-error');
+  const clickFinding = rep.findings.find((f) => f.code === 'click-error');
+  assert.equal(consoleFinding?.detail, 'stand-in: broken mode | err-2 | err-3');
+  assert.match(clickFinding?.detail ?? '', /click console boom/);
+});
+
+test('package.json exposes all deterministic testing CLIs with node shebangs', () => {
+  const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+  const pkg = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8')) as { bin: Record<string, string> };
+  for (const name of ['siso-ui', 'siso-ui-fuzz', 'siso-api-fuzz', 'siso-formal', 'siso-tools-doctor']) {
+    const rel = pkg.bin[name];
+    assert.ok(typeof rel === 'string' && rel.length > 0, `missing bin ${name}`);
+    const head = readFileSync(join(repoRoot, rel), 'utf8').split('\n')[0];
+    assert.equal(head, '#!/usr/bin/env node', `${name} (${rel}) must start with #!/usr/bin/env node`);
+  }
 });

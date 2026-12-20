@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 // toolchain: declarative catalog and doctor for external OSS CLI binaries Bedrock invokes across a PROCESS boundary.
 // Keeps Bedrock's MIT core at `dependencies: {}` while giving every stamped repo first-class access to maintained OSS tools.
 import { spawnSync } from 'node:child_process';

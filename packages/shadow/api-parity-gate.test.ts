@@ -1,10 +1,12 @@
 // api-parity-gate, live: REAL oasdiff on planted breaking specs and REAL Schemathesis + the differential hook against
 // two loopback Node HTTP twins in this process (a clean v2, and a v3 that is identical or silently broken).
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { describe, test, type TestContext } from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { makeTmp, put, requireTool } from '../../test-support/harness.ts'
 import { countOperations, isLoopbackUrl, main, runOasDiff, runSchemathesisDiff, runSchemathesisSingle } from './api-parity-gate.ts'
 
@@ -179,5 +181,6 @@ describe('api-parity-gate', { concurrency: true }, () => {
     let help = ''
     assert.equal(await main(['--help'], (s) => { help += s }), 0)
     assert.match(help, /fuzz-single/)
+    assert.equal(readFileSync(fileURLToPath(new URL('./api-parity-gate.ts', import.meta.url)), 'utf8').split('\n')[0], '#!/usr/bin/env node')
   })
 })

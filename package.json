@@ -47,6 +47,7 @@
   "bin": {
     "siso": "./bin/siso.ts",
     "siso-agent-kit": "./bin/siso-agent-kit.ts",
+    "siso-api-fuzz": "./packages/shadow/api-parity-gate.ts",
     "siso-autoupdate": "./bin/siso-autoupdate.ts",
     "siso-bench": "./bin/siso-bench.ts",
     "siso-cap-box": "./bin/siso-cap-box.ts",
@@ -65,7 +66,9 @@
     "siso-shadow-diff": "./bin/siso-shadow-diff.ts",
     "siso-sql-typegen": "./packages/db/sql-typegen.ts",
     "siso-sync-meta": "./bin/siso-sync-meta.ts",
+    "siso-tools-doctor": "./packages/kit/toolchain.ts",
     "siso-ui": "./packages/ui-verify/siso-ui.ts",
+    "siso-ui-fuzz": "./packages/ui-verify/ui-gate.ts",
     "siso-vault": "./bin/siso-vault.ts"
   },
   "scripts": {

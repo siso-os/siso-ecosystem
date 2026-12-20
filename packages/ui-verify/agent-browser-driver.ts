@@ -41,6 +41,7 @@ export interface AgentBrowserDriver {
   snapshotFull(): Promise<string>;
   diffSnapshot(): Promise<string>;
   errors(opts?: { readonly clear?: boolean }): Promise<string>;
+  console(opts?: { readonly clear?: boolean }): Promise<string>;
   evalJs(expression: string): Promise<string>;
   setViewport(width: number, height: number): Promise<void>;
   clickRef(ref: string): Promise<void>;
@@ -140,6 +141,9 @@ export function createAgentBrowserDriver(opts: AgentBrowserDriverOptions = {}): 
   const errors = async (eOpts: { readonly clear?: boolean } = {}): Promise<string> =>
     exec(eOpts.clear ? ['errors', '--clear'] : ['errors']);
 
+  const consoleLogs = async (cOpts: { readonly clear?: boolean } = {}): Promise<string> =>
+    exec(cOpts.clear ? ['console', '--clear'] : ['console']);
+
   const setViewport = async (width: number, height: number): Promise<void> => {
     await exec(['set', 'viewport', String(width), String(height)]);
   };
@@ -178,6 +182,7 @@ export function createAgentBrowserDriver(opts: AgentBrowserDriverOptions = {}): 
     snapshotFull: () => exec(['snapshot']),
     diffSnapshot: () => exec(['diff', 'snapshot']),
     errors,
+    console: consoleLogs,
     evalJs,
     setViewport,
     clickRef,
