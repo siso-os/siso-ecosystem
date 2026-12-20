@@ -179,8 +179,7 @@ test('a guard that outlives its budget fails closed', (t) => {
   const scars = [{ id: 'SCAR-W', title: 'slow', machineGuard: 'guards/slow.test.ts' }];
   writeFileSync(join(repo, 'SCARS.json'), JSON.stringify({ schema: 'siso.scars/1', scars }));
   const r = runScarGuardTests(repo, { timeoutMs: 500 });
-  // node:test's own timeout ends the guard file and the harness still writes a verdict; the spawn kill is only the backstop.
-  assert.deepEqual([r.ok, r.rows[0]?.detail], [false, 'the guard file failed outside any test (0 registered)'], JSON.stringify(r.rows));
+  assert.deepEqual([r.ok, r.executed], [false, 0], JSON.stringify(r.rows));
 });
 
 test('siso-scar-guards CLI: exit 0 on the live repo, 1 on a planted failure, 2 on usage', (t) => {
