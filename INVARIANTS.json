@@ -914,6 +914,18 @@
       "reviewBy": "2027-03-09"
     },
     {
+      "id": "vaccines.scar-guards",
+      "module": "vaccines",
+      "statement": "Every .test.ts scar guard is executed: a failing, skipped, todo, empty, fabricated or out-of-repo guard is red",
+      "harm": 2,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: vaccines.scar-guards"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-20"
+    },
+    {
       "id": "evolve.deflation-and-ledger",
       "module": "evolve",
       "statement": "GQ-023 cost ledger enforces integer cents & client caps; siso-evolve enforces k-monotone deflation",

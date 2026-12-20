@@ -1,13 +1,13 @@
 // api-parity-gate: wire-contract & OpenAPI fuzz gate on two real tools, no recorded traffic.
 //   node api-parity-gate.ts oasdiff <old.json> <new.json>              breaking spec change (type, removed path) -> 1
-//   node api-parity-gate.ts fuzz <spec.json> <v2-url> <v3-url> [--max-examples=N] [--seed=N]
-//   node api-parity-gate.ts fuzz-single <spec.json> <url> [--max-examples=N] [--seed=N]
+//   node api-parity-gate.ts fuzz <spec.json> <v2-url> <v3-url> [--max-examples=N] [--seed=N] [--header=K:V] [--crash-dir=D]
+//   node api-parity-gate.ts fuzz-single <spec.json> <url> [--max-examples=N] [--seed=N] [--stateful] [--header=K:V] [--crash-dir=D]
 // `fuzz` runs Schemathesis on generated GET cases against v2 and replays each at v3 (schemathesis-diff-hook.py):
 // status, shape and value drift each fail by kind, naming a JSON path, never a value.
 // `fuzz-single` fuzzes one loopback app against its own OpenAPI spec (5xx, status & response schema conformance).
 // Exit: 0 clean over >0 checked items, 1 a finding, 2 the tool is missing, unreadable input or 0 items checked.
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -72,9 +72,47 @@ export function isLoopbackUrl(raw: string): boolean {
   return /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(u.hostname) || u.hostname === 'localhost' || u.hostname === '[::1]'
 }
 
+const HEADER_NAME_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/
+const SENSITIVE_VCR_LIST_RE = /^([ \t]*["']?(?:authorization|cookie|set-cookie|x-api-key|proxy-authorization)["']?[ \t]*:[ \t]*\n[ \t]*-[ \t]+)([^\n]+)$/gim
+const SENSITIVE_VCR_INLINE_RE = /^([ \t]*["']?(?:authorization|cookie|set-cookie|x-api-key|proxy-authorization)["']?[ \t]*:[ \t]+)([^\n]+)$/gim
+
+/** Normalize `--header` (`Name:Value` or `Name=Value`) into `Name: Value` for Schemathesis `-H`; fail closed on bad input. */
+export function normalizeSchemathesisHeaders(raw?: readonly string[]):
+  { readonly args: readonly string[]; readonly values: readonly string[] } | { readonly error: string } {
+  const args: string[] = [], values: string[] = []
+  for (const h of raw ?? []) {
+    if (/[\r\n]/.test(h)) return { error: 'invalid --header: CR/LF characters are not allowed' }
+    const colon = h.indexOf(':'), eq = h.indexOf('=')
+    const sep = colon !== -1 && (eq === -1 || colon < eq) ? colon : eq
+    if (sep < 0) return { error: 'invalid --header: expected Name:Value or Name=Value' }
+    const name = h.slice(0, sep).trim(), value = h.slice(sep + 1).trim()
+    if (!HEADER_NAME_RE.test(name)) return { error: `invalid --header name "${name}"` }
+    args.push('-H', `${name}: ${value}`)
+    if (value !== '') values.push(value)
+  }
+  return { args, values }
+}
+
+/** Save a redacted VCR replay cassette out of tmpdir into `crashDir` when a fuzz finding fires. */
+export function persistRedactedCassette(tmpVcr: string, crashDir: string, headerValues: readonly string[]): string | null {
+  if (!existsSync(tmpVcr)) return null
+  const dir = resolve(crashDir)
+  mkdirSync(dir, { recursive: true })
+  let redacted = readFileSync(tmpVcr, 'utf8')
+    .replace(SENSITIVE_VCR_LIST_RE, '$1"[REDACTED]"')
+    .replace(SENSITIVE_VCR_INLINE_RE, '$1"[REDACTED]"')
+  for (const v of headerValues) redacted = redacted.replaceAll(v, '[REDACTED]')
+  const dest = join(dir, 'schemathesis-replay.yaml')
+  writeFileSync(dest, redacted, 'utf8')
+  if (process.platform !== 'win32' && headerValues.length > 0) chmodSync(dest, 0o600)
+  return dest
+}
+
 export interface SchemathesisDiffOptions {
   readonly specPath: string; readonly baseUrl: string; readonly shadowUrl: string
-  readonly maxExamples?: number | undefined; readonly seed?: number | undefined; readonly bin?: string; readonly env?: NodeJS.ProcessEnv
+  readonly maxExamples?: number | undefined; readonly seed?: number | undefined
+  readonly headers?: readonly string[] | undefined; readonly crashDir?: string | undefined
+  readonly bin?: string; readonly env?: NodeJS.ProcessEnv
 }
 
 /** Schemathesis with the differential hook: v2 at baseUrl is the oracle, v3 at shadowUrl the candidate. */
@@ -83,25 +121,36 @@ export async function runSchemathesisDiff(o: SchemathesisDiffOptions): Promise<G
   for (const u of [o.baseUrl, o.shadowUrl]) if (!isLoopbackUrl(u)) return fail2(tool, `REFUSED ${u}: only loopback targets are fuzzed`)
   const ops = countOperations(o.specPath)
   if (ops === null || ops === 0) return fail2(tool, `${o.specPath} is not an OpenAPI JSON with operations`)
+  const hdrs = normalizeSchemathesisHeaders(o.headers)
+  if ('error' in hdrs) return fail2(tool, hdrs.error)
   const cwd = mkdtempSync(join(tmpdir(), 'bedrock-st-')) // Schemathesis keeps replay state in its cwd: never the repo
+  const tmpVcr = join(cwd, 'replay.yaml')
+  const vcrArgs = o.crashDir !== undefined ? ['--report', 'vcr', '--report-vcr-path', tmpVcr] : []
   try {
     const env = { ...(o.env ?? process.env), SCHEMATHESIS_HOOKS: HOOK, SHADOW_URL: o.shadowUrl, NO_COLOR: '1', PYTHONDONTWRITEBYTECODE: '1' }
     const r = await spawnToolAsync(o.bin ?? 'schemathesis', ['run', resolve(o.specPath), '--url', o.baseUrl,
       '--checks', 'parity_status,parity_shape,parity_value',
-      '--phases', 'examples,coverage,fuzzing', '--max-examples', String(o.maxExamples ?? 50), '--seed', String(o.seed ?? 1), '--no-color'], env, cwd, 300_000)
+      '--phases', 'examples,coverage,fuzzing', '--max-examples', String(o.maxExamples ?? 50), '--seed', String(o.seed ?? 1),
+      ...hdrs.args, ...vcrArgs, '--no-color'], env, cwd, 300_000)
     if (r.missing) return fail2(tool, 'schemathesis is MISSING: install it (uv tool install schemathesis); this gate never passes unrun')
     const checked = Number(/(\d+) generated/.exec(r.out)?.[1] ?? 0)
     if (checked === 0) return fail2(tool, `schemathesis generated 0 cases (exit ${r.status}): ${r.out.slice(-400)}`)
     const hits = r.out.matchAll(/Custom check failed: `parity_\w+`|^\s+(?:status v2|shape \$|value \$)\S*.*$|Runtime Error/gm)
     const findings = [...new Set([...hits].map((m) => m[0].trim()))]
     if (r.status === 0) return { exit: 0, tool, checked, findings: [] }
-    return r.status === 1 && findings.length > 0 ? { exit: 1, tool, checked, findings } : fail2(tool, `schemathesis exited ${r.status}: ${r.out.slice(-400)}`)
+    if (r.status === 1 && findings.length > 0) {
+      const saved = o.crashDir !== undefined ? persistRedactedCassette(tmpVcr, o.crashDir, hdrs.values) : null
+      return { exit: 1, tool, checked, findings: saved ? [...findings, `replay saved: ${saved}`] : findings }
+    }
+    return fail2(tool, `schemathesis exited ${r.status}: ${r.out.slice(-400)}`)
   } finally { rmSync(cwd, { recursive: true, force: true }) }
 }
 
 export interface SchemathesisSingleOptions {
   readonly specPath: string; readonly url: string
-  readonly maxExamples?: number | undefined; readonly seed?: number | undefined; readonly bin?: string; readonly env?: NodeJS.ProcessEnv
+  readonly maxExamples?: number | undefined; readonly seed?: number | undefined
+  readonly stateful?: boolean | undefined; readonly headers?: readonly string[] | undefined; readonly crashDir?: string | undefined
+  readonly bin?: string; readonly env?: NodeJS.ProcessEnv
 }
 
 /** Schemathesis against one loopback app: fails on 5xx, undeclared status codes, or response schema drift. */
@@ -110,40 +159,62 @@ export async function runSchemathesisSingle(o: SchemathesisSingleOptions): Promi
   if (!isLoopbackUrl(o.url)) return fail2(tool, `REFUSED ${o.url}: only loopback targets are fuzzed`)
   const ops = countOperations(o.specPath)
   if (ops === null || ops === 0) return fail2(tool, `${o.specPath} is not an OpenAPI JSON with operations`)
+  const hdrs = normalizeSchemathesisHeaders(o.headers)
+  if ('error' in hdrs) return fail2(tool, hdrs.error)
   const cwd = mkdtempSync(join(tmpdir(), 'bedrock-st-'))
+  const tmpVcr = join(cwd, 'replay.yaml')
+  const vcrArgs = o.crashDir !== undefined ? ['--report', 'vcr', '--report-vcr-path', tmpVcr] : []
+  const phases = o.stateful ? 'examples,coverage,fuzzing,stateful' : 'examples,coverage,fuzzing'
   try {
     const env = { ...(o.env ?? process.env), NO_COLOR: '1', PYTHONDONTWRITEBYTECODE: '1' }
     const r = await spawnToolAsync(o.bin ?? 'schemathesis', ['run', resolve(o.specPath), '--url', o.url,
       '--checks', 'not_a_server_error,status_code_conformance,response_schema_conformance',
-      '--phases', 'examples,coverage,fuzzing', '--max-examples', String(o.maxExamples ?? 50), '--seed', String(o.seed ?? 1), '--no-color'], env, cwd, 300_000)
+      '--phases', phases, '--max-examples', String(o.maxExamples ?? 50), '--seed', String(o.seed ?? 1),
+      ...hdrs.args, ...vcrArgs, '--no-color'], env, cwd, 300_000)
     if (r.missing) return fail2(tool, 'schemathesis is MISSING: install it (uv tool install schemathesis); this gate never passes unrun')
     const checked = Number(/(\d+) generated/.exec(r.out)?.[1] ?? 0)
     if (checked === 0) return fail2(tool, `schemathesis generated 0 cases (exit ${r.status}): ${r.out.slice(-400)}`)
     if (r.status === 0) return { exit: 0, tool, checked, findings: [] }
     const hits = r.out.matchAll(/^(?:[0-9]+\.\s+|-\s+|Server error|Undocumented HTTP status code|Response violates schema|Runtime Error).*$/gm)
     const findings = [...new Set([...hits].map((m) => m[0].trim()))]
-    return r.status === 1 && findings.length > 0 ? { exit: 1, tool, checked, findings } : fail2(tool, `schemathesis exited ${r.status}: ${r.out.slice(-400)}`)
+    if (r.status === 1 && findings.length > 0) {
+      const saved = o.crashDir !== undefined ? persistRedactedCassette(tmpVcr, o.crashDir, hdrs.values) : null
+      return { exit: 1, tool, checked, findings: saved ? [...findings, `replay saved: ${saved}`] : findings }
+    }
+    return fail2(tool, `schemathesis exited ${r.status}: ${r.out.slice(-400)}`)
   } finally { rmSync(cwd, { recursive: true, force: true }) }
 }
 
 const API_GATE_USAGE =
-  'usage: api-parity-gate.ts oasdiff <old.json> <new.json> | fuzz <spec.json> <v2-url> <v3-url> | fuzz-single <spec.json> <url>'
+  'usage: api-parity-gate.ts oasdiff <old.json> <new.json> | fuzz <spec.json> <v2-url> <v3-url> [--header=K:V] [--crash-dir=D]'
+  + ' | fuzz-single <spec.json> <url> [--stateful] [--header=K:V] [--crash-dir=D]'
 
 export async function main(argv: readonly string[], out: (s: string) => void = (s) => void process.stdout.write(s)): Promise<GateExit> {
   if (argv.includes('--help') || argv.includes('-h')) {
     out(`${API_GATE_USAGE}\n`)
     return 0
   }
-  const pos = argv.filter((a) => !a.startsWith('--')), num = (k: string): number | undefined => {
-    const v = argv.find((a) => a.startsWith(`--${k}=`))?.split('=')[1]
+  const pos = argv.filter((a) => !a.startsWith('--'))
+  const flag = (k: string): string | undefined => argv.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3)
+  const num = (k: string): number | undefined => {
+    const v = flag(k)
     return v === undefined ? undefined : Number(v)
   }
+  const headers = argv.filter((a) => a.startsWith('--header=')).map((a) => a.slice(9))
+  const crashDir = flag('crash-dir')
+  const stateful = argv.includes('--stateful')
   const [cmd, a = '', b = '', c = ''] = pos
   const r = cmd === 'oasdiff' && pos.length === 3 ? runOasDiff(a, b)
     : cmd === 'fuzz' && pos.length === 4
-      ? await runSchemathesisDiff({ specPath: a, baseUrl: b, shadowUrl: c, maxExamples: num('max-examples'), seed: num('seed') })
+      ? await runSchemathesisDiff({
+          specPath: a, baseUrl: b, shadowUrl: c, maxExamples: num('max-examples'), seed: num('seed'),
+          headers, crashDir,
+        })
       : cmd === 'fuzz-single' && pos.length === 3
-        ? await runSchemathesisSingle({ specPath: a, url: b, maxExamples: num('max-examples'), seed: num('seed') })
+        ? await runSchemathesisSingle({
+            specPath: a, url: b, maxExamples: num('max-examples'), seed: num('seed'),
+            stateful, headers, crashDir,
+          })
         : fail2('usage', API_GATE_USAGE)
   out(`${r.exit === 0 ? 'PASS' : r.exit === 1 ? 'FAIL' : 'ERROR'} ${r.tool}: ${r.checked} checked${r.findings.map((f) => `\n  ${f}`).join('')}\n`)
   return r.exit

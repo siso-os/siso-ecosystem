@@ -2,7 +2,7 @@
 // clean twin), REAL odiff on PNGs generated here (identical pair, one shifted pixel), and the CSP lint on bad vs clean.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
@@ -70,13 +70,20 @@ describe('ui-gate', { concurrency: true }, () => {
       ['browser', 'test', '--headless', '--exit-on-violation', '--time-limit', '5s', '--output-path', '/x/t.bin', 'http://127.0.0.1:1/'])
     const [bad, good] = await Promise.all([serve(t, page("throw new Error('planted uncaught')")),
       serve(t, page("document.getElementById('out').textContent = 'ok'"))])
-    const red = await runBombadil(bad, { timeLimit: process.env['CI'] ? '30s' : '20s' })
-    const green = await runBombadil(good, { timeLimit: process.env['CI'] ? '20s' : '10s' })
+    const traceDir = makeTmp(t, 'bombadil-traces')
+    const cleanTraceDir = makeTmp(t, 'bombadil-clean-traces')
+    const red = await runBombadil(bad, { timeLimit: process.env['CI'] ? '30s' : '20s', traceDir, headers: ['X-Trace-Test=1'] })
+    const green = await runBombadil(good, { timeLimit: process.env['CI'] ? '20s' : '10s', traceDir: cleanTraceDir })
     assert.equal(red.exit, 1, red.findings.join('\n'))
     assert.ok(red.checked > 0)
     assert.match(red.findings.join('\n'), /finding 1 violation[\s\S]*Uncaught Error: planted uncaught/)
+    assert.match(red.findings.join('\n'), /trace saved: .*bombadil-trace\.bin \(reproduce with --reproduce=/)
+    const savedTrace = join(traceDir, 'bombadil-trace.bin')
+    assert.equal(existsSync(savedTrace), true)
+    if (process.platform !== 'win32') assert.equal(statSync(savedTrace).mode & 0o777, 0o600)
     assert.equal(green.exit, 0, green.findings.join('\n'))
     assert.ok(green.checked > 1, `explored ${green.checked} states`)
+    assert.equal(existsSync(join(cleanTraceDir, 'bombadil-trace.bin')), false, 'clean run must not write a failure trace')
     assert.deepEqual(strayBrowsers(), [])
   })
 
@@ -130,5 +137,7 @@ describe('ui-gate', { concurrency: true }, () => {
     let help = ''
     assert.equal(await main(['--help'], (s) => { help += s }), 0)
     assert.match(help, /--width=W/)
+    assert.match(help, /--trace-dir=D/)
+    assert.ok(statSync(wide).size > 0)
   })
 })

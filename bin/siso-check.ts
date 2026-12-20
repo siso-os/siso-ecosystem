@@ -89,6 +89,8 @@ export function steps(repo: string): Step[] {
     { name: 'ast-grep-scan', cmd: [sg, 'scan', '--error', '--globs', '!**/fixtures/**', '--globs', '!node_modules/**', '.', '.agents'] },
     { name: 'gates', cmd: [NODE, 'packages/gates/bin/siso-gates.ts', '--repo', '.', '--fail-below', 'T3'] },
     { name: 'every-test-runs', cmd: [NODE, 'packages/truth/bin/siso-every-test-runs.ts', '--repo', '.'] },
+    // A repo with SCARS.json executes each `.test.ts` machineGuard it names (every-test-runs only proves something runs it).
+    ...(existsSync(join(repo, 'SCARS.json')) ? [{ name: 'scar-guards', cmd: [NODE, 'packages/vaccines/bin/siso-scar-guards.ts', '--repo', '.'] }] : []),
     { name: 'fixtures-immutability', cmd: [NODE, '.agents/hooks/fixtures-immutability.ts', '--', NODE, '--test', 'packages/gates/gate-fixtures.test.ts'] },
     { name: 'unsourced-numbers', cmd: [NODE, 'bin/siso-unsourced-numbers.ts', '--check', '--retired',
       'corpus/RETIRED-CLAIMS.json', 'AGENTS.md', 'GOALS', 'GOD-QUESTIONS', 'FIRST-PRINCIPLES-OS.md'] },
@@ -114,7 +116,7 @@ export function steps(repo: string): Step[] {
 interface Cache { tree: TreeKey | null; green: Record<string, string> }
 /** Steps that always run: a forged cache entry (the key is readable by the same user) must not stand in for them. */
 export const NEVER_CACHED: ReadonlySet<string> = new Set([
-  'receipts-fresh', 'locks', 'gates', 'flywheel-fresh', 'bench', 'crater', 'wiring-audit', 'gold-suites',
+  'receipts-fresh', 'locks', 'gates', 'flywheel-fresh', 'bench', 'crater', 'wiring-audit', 'gold-suites', 'scar-guards',
 ]);
 
 function readCache(file: string): Cache {

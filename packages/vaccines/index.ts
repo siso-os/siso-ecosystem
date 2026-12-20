@@ -1,7 +1,7 @@
 export { runVaccineSuite } from './vaccine.ts';
 export type { ScarVaccine, VaccineAuditRow, VaccineSuiteReport } from './vaccine.ts';
-export { loadRepoVaccines, runRepoVaccines, scanRepoVaccineState } from './repo-vaccines.ts';
-export type { RepoVaccineState } from './repo-vaccines.ts';
+export { judgeGuardRun, loadRepoVaccines, runRepoVaccines, runScarGuardTests, scanRepoVaccineState, SCAR_GUARD_ENV } from './repo-vaccines.ts';
+export type { GuardCounts, RepoVaccineState, ScarGuardReport, ScarGuardRow } from './repo-vaccines.ts';
 export { businessVaccines, releasePassed } from './business.ts';
 export type { BusinessEvidence, ReleaseRun } from './business.ts';
 export { multistreamVaccines, runMultistreamGate } from './multistream-gate.ts';

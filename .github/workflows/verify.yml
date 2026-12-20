@@ -433,6 +433,9 @@ jobs:
             echo '8ac8488422c30d552735bae11b92a2d014d8e02e8608702acc08f9a2d8a9abb2  apalache.tgz' | sha256sum -c -
             mkdir -p "$HOME/.quint/apalache-dist-0.62.4" && tar -xzf apalache.tgz -C "$HOME/.quint/apalache-dist-0.62.4"
           fi
+      # The checker's own fail-closed controls (zero targets, silent skips, polarity, deadlock) bite before any proof
+      # is trusted; a self-test that does not pass exits 2 and the proofs below never run.
+      - run: node packages/formal/bin/siso-formal.ts self-test --json
       # Each check through quint-verify-gate: VERIFIED only on quint's "[ok] No violation found", never on exit 0 alone.
       # Both specs' inv at every depth, by induction (seconds each; depth 8 for the ledger took 349 s, depth 12 for the
       # release machine about 270 s): the initial state satisfies indInv, and from any state indInv admits inv holds and

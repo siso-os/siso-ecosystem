@@ -341,6 +341,7 @@ export function checkLocks(repo: string, opts: LockOptions = {}): Finding[] {
         ledger: existsSync(join(repo, LEDGER_SPEC)) ? LEDGER_SPEC : null, 
         inductions: Object.fromEntries(Object.entries(INDUCTIONS).filter(([spec]) => existsSync(join(repo, spec)))),
         rehearsal: existsSync(join(repo, 'packages/deploy/rehearsal.test.ts')), ossDeny: existsSync(join(repo, 'bin/siso-oss-check.ts')),
+        formalSelfTest: existsSync(join(repo, 'packages/formal/bin/siso-formal.ts')),
       }));
     }
   }
