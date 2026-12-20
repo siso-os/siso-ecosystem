@@ -352,13 +352,17 @@ export interface PlaneWorkflowOptions {
   readonly rehearsal?: boolean;
   /** The repo has siso-oss-check: CI must run it with the private deny list from a secret (--require-deny). */
   readonly ossDeny?: boolean;
+  /** The repo has siso-formal: every job that model-checks must run its self-test before the first proof. */
+  readonly formalSelfTest?: boolean;
 }
+/** The formal checker's adversarial self-test, which proves its fail-closed controls bite. */
+const FORMAL_SELF_TEST = /siso-formal\.ts\s+self-test\b/;
 /** The diff-scoped mutant floor in CI: a lower --threshold lets an unpinned change merge. */
 const MIN_MUTANT_THRESHOLD = 80;
 /** Paths a pull_request/push filter must keep: narrowing them (to docs/** say) means no check runs on code. */
 const REQUIRED_TRIGGER_PATHS = ['**/*.ts', '**/*.json', '**/*.yml', '**/*.sh', '**/*.qnt', '.agents/**', '.claude/**', '.github/**'];
 /** A step the release depends on; a step-level `if:` in front of one switches it off. */
-const REQUIRED_STEP = /\bnpm\s+run\s+(?:verify|test(?::cold)?|locks|check:fast|typecheck|prove:verify-live)\b|quint\s+verify|quint-verify-gate\.ts|prove-anti-forge\.ts\s+check\b|siso-flywheel-fresh\.ts|siso-prove\.ts\b[^\n]*--check\b|siso-diff-mutants|rehearsal\.test|siso-oss-check/;
+const REQUIRED_STEP = /\bnpm\s+run\s+(?:verify|test(?::cold)?|locks|check:fast|typecheck|prove:verify-live)\b|quint\s+verify|quint-verify-gate\.ts|prove-anti-forge\.ts\s+check\b|siso-flywheel-fresh\.ts|siso-prove\.ts\b[^\n]*--check\b|siso-diff-mutants|rehearsal\.test|siso-oss-check|siso-formal\.ts\s+self-test\b/;
 /** A run block without its comment lines and trailing comments: a tool named in a comment installs nothing. */
 const uncommented = (text: string): string => text.split('\n').filter((l) => !/^\s*#/.test(l)).map((l) => l.replace(/\s+#.*$/, '')).join('\n');
 const MIN_MODEL_DEPTH = 12;
@@ -558,6 +562,11 @@ export function checkPlaneWorkflow(file: string, text: string, o: PlaneWorkflowO
       if (at >= 0 && !j.runs.slice(0, at).some((r) => /JAVA_HOME_21_X64\}?\/bin"?\s*>>\s*"?\$\{?GITHUB_PATH/.test(uncommented(r.text)))) {
         add('workflow/model-check-jdk', j.runs[at]?.line ?? j.line, `job ${j.name} runs quint verify with the runner's default java (17) on PATH: Apalache needs 21.`,
           'add `- run: echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"` before the first quint verify step.');
+      }
+      if (o.formalSelfTest && at >= 0 && !j.runs.slice(0, at).some((r) => FORMAL_SELF_TEST.test(uncommented(r.text)))) {
+        add('workflow/formal-self-test', j.runs[at]?.line ?? j.line,
+          `job ${j.name} model-checks before siso-formal's self-test: a checker whose skip or zero-target refusal stopped biting is still trusted.`,
+          'add `- run: node packages/formal/bin/siso-formal.ts self-test --json` before the first quint verify step.');
       }
     }
     const pinned = o.pinned ?? [];

@@ -175,6 +175,14 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
       '--inductive=indInv,indInit packages/formal/live-promotion.qnt', '--inductive=indInv,init packages/formal/live-promotion.qnt'), 'workflow/model-check-property'],
     ['the release-machine indInit builds one-element sets: the induction misses states',
       (d) => edit(d, 'packages/formal/live-promotion.qnt', 'State = apalache::generate(4)', 'State = apalache::generate(1)'), 'formal/property-changed'],
+    ['drop the formal self-test before the proofs',
+      (d) => edit(d, WF, '      - run: node packages/formal/bin/siso-formal.ts self-test --json\n', ''), 'workflow/formal-self-test'],
+    ['run the formal self-test only after the proofs', (d) => {
+      edit(d, WF, '      - run: node packages/formal/bin/siso-formal.ts self-test --json\n', '');
+      edit(d, WF, '  rehearsal:\n', '      - run: node packages/formal/bin/siso-formal.ts self-test --json\n  rehearsal:\n');
+    }, 'workflow/formal-self-test'],
+    ['gate the formal self-test behind if: false', (d) => edit(d, WF, '      - run: node packages/formal/bin/siso-formal.ts self-test',
+      '      - if: false\n        run: node packages/formal/bin/siso-formal.ts self-test'), 'workflow/job-disabled'],
     ['model-check on the default JDK', (d) => edit(d, '.github/workflows/verify.yml', '      - run: echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"\n', ''),
       'workflow/model-check-jdk'],
     ['prove the ledger with a bare quint verify',
