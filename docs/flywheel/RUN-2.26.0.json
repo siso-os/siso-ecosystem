@@ -1,9 +1,9 @@
 {
   "schema": "siso.flywheel-run/1",
   "version": "2.26.0",
-  "tree": "5cedc2bc8c4e5990921b88fb0e5ec21a392efa47",
-  "planeSha256": "953f89cd68ff530485a9feee0ed9f1f99d781c4defd63317256723f353b81170",
-  "now": "2026-12-20T01:43:07.921Z",
+  "tree": "5efa54c0b3ab9768c0ebd25286bdaba6d90ec4da",
+  "planeSha256": "f229454573b712196676cfea37c50c53e4d5a133b42875081942bd29329168b0",
+  "now": "2026-12-20T04:47:00.462Z",
   "router": "packages/flywheel/bin/siso-next-work.ts",
   "state": "work",
   "counts": {
@@ -21,32 +21,32 @@
   "inputs": [
     {
       "name": "check.json",
-      "sha256": "236186c51bb08668f9d87de25ee7c04fa26855b0951310eaaff5b7a591f57fca",
+      "sha256": "de4338f96c704b47f5878f90f6be5172b566c7e76eb70b031991787da388b59c",
       "state": "fresh"
     },
     {
       "name": "pass-k.json",
-      "sha256": "611e012841ac57f4ad0a6524d9ab4ea8721faf99c526aa6dd67fb415c89e2625",
+      "sha256": "abf1d94b422a7f37bddb7982f903d347263409d6b34695f9ba7f2f77da54ba7d",
       "state": "fresh"
     },
     {
       "name": "audit.json",
-      "sha256": "e11651979549b62e800e6652318a7acd9b8bd69d6714e76cb4dc5a0741431a42",
+      "sha256": "0ae016efda54c030b99d1f4fceca6b9dc4c06270457b4269ff0e0cd26015096e",
       "state": "fresh"
     },
     {
       "name": "every-test-runs.json",
-      "sha256": "10e33b13e88d140df1b01233f43ffc958bd09405c128727fed671091cf7a5ce4",
+      "sha256": "77f5cae89b9241b92148d71ac549383987ba74bb8f1c34e713086f7e653f087a",
       "state": "fresh"
     },
     {
       "name": "mutants-ledger.json",
-      "sha256": "8f7fddb455e0b10e314904cdafec5d124f7b2af6ecef9ba347400f15b75b2c92",
+      "sha256": "80312aad19c7e745e3d5a58b90192dafee1aeaab03ef1a7453ee8c660889595a",
       "state": "fresh"
     },
     {
       "name": "seeds.json",
-      "sha256": "87c1e77c6b84ce6121d2df35f3b505c8d4150605316fd81fd191382b8a116bb8",
+      "sha256": "21eed2ca8297868ea39f116675c5ef874a4cb1386cf5cec0f2ad1118465ab9a1",
       "state": "fresh"
     },
     {
@@ -68,10 +68,10 @@
     "check.json": {
       "ok": true,
       "runs": 3,
-      "steps": "Cloud check, pass-k (3-way parallel matrix), audit, every-test-runs, seeds, mutant ledger and router from ubuntu-24.04 certify run 50565632282 on this tree."
+      "steps": "Cloud check, pass-k (3-way parallel matrix), audit, every-test-runs, seeds, mutant ledger and router from ubuntu-24.04 certify run 50581793083 on this tree."
     },
     "every-test-runs.json": {
-      "testFiles": 273,
+      "testFiles": 276,
       "orphans": 0
     },
     "mutants-ledger.json": {
@@ -82,7 +82,7 @@
     "seeds.json": {
       "freshRuns": 2000,
       "failures": 0,
-      "ops": 98449
+      "ops": 98022
     }
   },
   "held": [
@@ -444,7 +444,7 @@
     },
     {
       "id": "R4:bench:oxc-tsrs-wasm",
-      "why": "not-bottleneck f=0.113"
+      "why": "not-bottleneck f=0.114"
     },
     {
       "id": "R4:bench:p-org-pchecker",
