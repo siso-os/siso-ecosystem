@@ -1,20 +1,50 @@
 id: v3-mutating-array-sort
 snapshots:
+  arr.sort();:
+    labels:
+    - source: arr.sort()
+      style: primary
+      start: 0
+      end: 10
   const back = rows.reverse();:
     labels:
     - source: rows.reverse()
       style: primary
       start: 13
       end: 27
-  "const ids = [...set].sort();":
+  getShared().sort();:
     labels:
-    - source: "[...set].sort()"
+    - source: getShared().sort()
       style: primary
-      start: 12
-      end: 27
+      start: 0
+      end: 18
+  obj.list.sort(compare);:
+    labels:
+    - source: obj.list.sort(compare)
+      style: primary
+      start: 0
+      end: 22
+  "rows.slice()[0].items.sort();":
+    labels:
+    - source: rows.slice()[0].items.sort()
+      style: primary
+      start: 0
+      end: 28
   "rows.sort((a, b) => a.n - b.n);":
     labels:
     - source: rows.sort((a, b) => a.n - b.n)
       style: primary
       start: 0
       end: 30
+  this.items.reverse();:
+    labels:
+    - source: this.items.reverse()
+      style: primary
+      start: 0
+      end: 20
+  this.items.sort();:
+    labels:
+    - source: this.items.sort()
+      style: primary
+      start: 0
+      end: 17

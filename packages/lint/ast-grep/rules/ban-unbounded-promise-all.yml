@@ -22,3 +22,12 @@ rule:
       has:
         field: condition
         kind: empty_statement
+# Mapping preserves the input length. Keep spreads and variable slice limits reportable.
+constraints:
+  ARR:
+    not:
+      any:
+        - kind: array
+          not: { has: { kind: spread_element } }
+        - pattern: $_.slice(0, $_)
+          has: { field: arguments, regex: '^\(\s*0\s*,\s*\d+\s*,?\s*\)$' }

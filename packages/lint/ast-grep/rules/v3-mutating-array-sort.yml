@@ -8,3 +8,18 @@ rule:
   any:
     - pattern: $ARR.sort($$$ARGS)
     - pattern: $ARR.reverse()
+# Only the immediate receiver matters. A property of a copied array can still be shared.
+constraints:
+  ARR:
+    not:
+      any:
+        - kind: array
+        - pattern: Array.from($$$)
+        - pattern: Object.keys($$$)
+        - pattern: Object.values($$$)
+        - pattern: Object.entries($$$)
+        - pattern: $_.slice($$$)
+        - pattern: $_.split($$$)
+        - pattern: $_.filter($$$)
+        - pattern: $_.map($$$)
+        - pattern: $_.concat($$$)

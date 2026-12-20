@@ -2,8 +2,16 @@ id: ban-ambient-clock-in-core
 valid:
   - "const next = reduce(state, { ...cmd, at });"
   - "const n = rng.int(0, 9);"
+  - "const parsed = new Date(iso);"
+  - "const copy = new Date(ms);"
+  - "const epoch = new Date(0);"
+  - "const calendar = new Date(y, m, d);"
+  - "const date = new Date(Date.UTC(y, m, d));"
 invalid:
   - "const at = Date.now();"
   - "const d = new Date();"
+  - "const d = new Date;"
+  - "const d = new Date( /* now */ );"
+  - "const d = new Date(Date.now());"
   - "const r = Math.random();"
   - "const id = crypto.randomUUID();"

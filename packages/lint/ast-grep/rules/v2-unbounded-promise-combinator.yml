@@ -17,3 +17,14 @@ constraints:
                 has:
                   kind: spread_element
         - pattern: "Array.from({ length: Math.min($$$A) }, $$$B)"
+        # The gate also scans mapped inputs covered by ban-unbounded-promise-all.
+        - pattern: $_.map($$$)
+          has:
+            field: function
+            has:
+              field: object
+              any:
+                - kind: array
+                  not: { has: { kind: spread_element } }
+                - pattern: $_.slice(0, $_)
+                  has: { field: arguments, regex: '^\(\s*0\s*,\s*\d+\s*,?\s*\)$' }

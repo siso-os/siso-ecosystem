@@ -1,9 +1,14 @@
 id: v2-unbounded-promise-combinator
 valid:
   - "await Promise.all([a(), b()]);"
+  - "await Promise.all([a, b].map(run));"
+  - "await Promise.allSettled(items.slice(0, 4).map(run));"
   - "await Promise.all(Array.from({ length: Math.min(limit, items.length) }, () => worker()));"
 invalid:
   - "await Promise.all(jobs);"
+  - "await Promise.all(items.map(run));"
+  - "await Promise.allSettled([a, ...jobs].map(run));"
+  - "await Promise.all(items.slice(0, n).map(run));"
   - "await Promise.race(xs.map((x) => ping(x)));"
   - "await Promise.allSettled(tasks);"
   - "await Promise.all([...jobs]);"
