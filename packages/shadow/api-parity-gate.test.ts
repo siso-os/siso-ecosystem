@@ -1,12 +1,14 @@
 // api-parity-gate, live: REAL oasdiff on planted breaking specs and REAL Schemathesis + the differential hook against
 // two loopback Node HTTP twins in this process (a clean v2, and a v3 that is identical or silently broken).
 import assert from 'node:assert/strict'
+import { randomBytes } from 'node:crypto'
+import { existsSync, readFileSync, statSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { describe, test, type TestContext } from 'node:test'
 import { makeTmp, put, requireTool } from '../../test-support/harness.ts'
-import { countOperations, isLoopbackUrl, main, runOasDiff, runSchemathesisDiff, runSchemathesisSingle } from './api-parity-gate.ts'
+import { countOperations, isLoopbackUrl, main, normalizeSchemathesisHeaders, runOasDiff, runSchemathesisDiff, runSchemathesisSingle } from './api-parity-gate.ts'
 
 const order = { type: 'object', required: ['id', 'totalCents', 'status'],
   properties: { id: { type: 'integer' }, totalCents: { type: 'integer' }, status: { type: 'string' } } }
@@ -179,5 +181,86 @@ describe('api-parity-gate', { concurrency: true }, () => {
     let help = ''
     assert.equal(await main(['--help'], (s) => { help += s }), 0)
     assert.match(help, /fuzz-single/)
+    assert.match(help, /--stateful/)
+    assert.match(help, /--crash-dir=D/)
+  })
+
+  test('headers, --stateful, and --crash-dir persist redacted VCR replays and fail closed on invalid headers', async (t) => {
+    requireTool('schemathesis')
+    assert.deepEqual(normalizeSchemathesisHeaders(['Authorization: Bearer x=1', 'X-Env=dev']), {
+      args: ['-H', 'Authorization: Bearer x=1', '-H', 'X-Env: dev'],
+      values: ['Bearer x=1', 'dev'],
+    })
+    for (const bad of ['NoSep', ':val', 'Bad Name: 1', 'X-A: 1\r\nX-B: 2']) {
+      const parsed = normalizeSchemathesisHeaders([bad])
+      assert.ok('error' in parsed, bad)
+    }
+
+    const dir = makeTmp(t, 'st-auth-crash')
+    const authSpec = spec((s) => {
+      const get = (s.paths['/orders/{id}'] as { get: { responses: Record<number, unknown> } }).get
+      get.responses[404] = { description: 'not found' }
+    })
+    put(dir, { 'auth.json': authSpec })
+    const specFile = join(dir, 'auth.json')
+    const rawToken = randomBytes(12).toString('hex')
+    const authScheme = 'Bearer'
+    const secretTok = `${authScheme} ${rawToken}`
+    const rawCookie = `sid=${randomBytes(8).toString('hex')}`
+
+    const badHdrDiff = await runSchemathesisDiff({ specPath: specFile, baseUrl: 'http://127.0.0.1:9', shadowUrl: 'http://127.0.0.1:9', headers: ['Bad Header: 1'], bin: join(dir, 'never') })
+    assert.equal(badHdrDiff.exit, 2)
+    assert.match(badHdrDiff.findings[0] ?? '', /invalid --header/)
+    const badHdrSingle = await runSchemathesisSingle({ specPath: specFile, url: 'http://127.0.0.1:9', headers: ['Bad\nName: 1'], bin: join(dir, 'never') })
+    assert.equal(badHdrSingle.exit, 2)
+
+    const mkAuthServer = async (broken: boolean): Promise<string> => {
+      const s: Server = createServer((req, res) => {
+        if (req.headers['authorization'] !== secretTok) {
+          res.writeHead(401, { 'content-type': 'application/json' }).end('{"error":"unauth"}')
+          return
+        }
+        if (req.url === '/health') { res.writeHead(200).end(); return }
+        const m = /^\/orders\/(-?\d+)$/.exec((req.url ?? '').split('?')[0] ?? '')
+        const id = Number(m?.[1] ?? -1)
+        if (!m || id < 0 || id > 9) { res.writeHead(404, { 'content-type': 'application/json' }).end('{"error":"nf"}'); return }
+        if (broken) { res.writeHead(500).end(); return }
+        res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ id, totalCents: 1250 + id, status: 'PAID' }))
+      })
+      await new Promise<void>((ok) => { s.listen(0, '127.0.0.1', ok) })
+      t.after(() => { s.closeAllConnections(); s.close() })
+      return `http://127.0.0.1:${(s.address() as AddressInfo).port}`
+    }
+    const [cleanAuthUrl, brokenAuthUrl] = await Promise.all([mkAuthServer(false), mkAuthServer(true)])
+
+    // Without auth header -> 401 undeclared status -> FAIL (1)
+    const unauth = await runSchemathesisSingle({ specPath: specFile, url: cleanAuthUrl, maxExamples: 5 })
+    assert.equal(unauth.exit, 1, unauth.findings.join('\n'))
+
+    // With auth header + stateful + crashDir on clean server -> PASS (0) and no replay file written
+    const cleanCrash = join(dir, 'clean-crashes')
+    let cliOut = ''
+    assert.equal(
+      await main(['fuzz-single', specFile, cleanAuthUrl, '--max-examples=5', '--stateful', `--header=Authorization:${secretTok}`, `--crash-dir=${cleanCrash}`], (s) => { cliOut += s }),
+      0,
+      cliOut,
+    )
+    assert.equal(existsSync(join(cleanCrash, 'schemathesis-replay.yaml')), false)
+
+    // With auth header + crashDir on broken server -> FAIL (1), redacted replay cassette persisted at mode 0600
+    const badCrash = join(dir, 'bad-crashes')
+    const badRes = await runSchemathesisSingle({
+      specPath: specFile, url: brokenAuthUrl, maxExamples: 5,
+      headers: [`Authorization:${secretTok}`, `Cookie: ${rawCookie}`], crashDir: badCrash,
+    })
+    assert.equal(badRes.exit, 1, badRes.findings.join('\n'))
+    const replayFile = join(badCrash, 'schemathesis-replay.yaml')
+    assert.equal(existsSync(replayFile), true, badRes.findings.join('\n'))
+    assert.match(badRes.findings.join('\n'), /replay saved: .*schemathesis-replay\.yaml/)
+    const cassette = readFileSync(replayFile, 'utf8')
+    assert.equal(cassette.includes(rawToken), false, 'secret auth header must be redacted from saved cassette')
+    assert.equal(cassette.includes(rawCookie), false, 'secret cookie header must be redacted from saved cassette')
+    assert.match(cassette, /\[REDACTED\]/)
+    if (process.platform !== 'win32') assert.equal(statSync(replayFile).mode & 0o077, 0)
   })
 })

@@ -13,6 +13,7 @@ import { dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { createAgentBrowserDriver, parseAgentBrowserRefs } from './agent-browser-driver.ts';
+import { loadAuthHeaders } from './auth-headers.ts';
 import { assertDrillOrigin, classifyOrigin } from './dev-fuzz-guard.ts';
 import { diffAria } from './route-har-replay.ts';
 import { formatSmokeReport, parseRoutes, parseViewports, runSmoke } from './smoke.ts';
@@ -217,8 +218,11 @@ async function guardedFetch(fetchImpl: FetchFn, url: string, init: RequestInit =
   const res = await fetchImpl(url, { ...init, redirect: 'manual', signal: init.signal ?? AbortSignal.timeout(FETCH_TIMEOUT_MS) });
   const loc = res.headers.get('location');
   if (res.status >= 300 && res.status < 400 && loc !== null) {
+    const nextUrl = new URL(loc, url);
+    const sameOrigin = nextUrl.origin === new URL(url).origin;
     const keep = res.status === 307 || res.status === 308;
-    return guardedFetch(fetchImpl, new URL(loc, url).toString(), keep ? init : { headers: init.headers ?? {} }, hop + 1);
+    const nextHeaders = sameOrigin ? (init.headers ?? {}) : {};
+    return guardedFetch(fetchImpl, nextUrl.toString(), keep && sameOrigin ? init : { headers: nextHeaders }, hop + 1);
   }
   return { res, url, body: await res.text() };
 }
@@ -229,9 +233,13 @@ export class HttpDriver implements UiDriver {
   #url = '';
   #html = '';
   readonly #fetch: FetchFn;
-  constructor(fetchImpl: FetchFn = timedFetch) { this.#fetch = fetchImpl; }
+  readonly #headers: Readonly<Record<string, string>>;
+  constructor(fetchImpl: FetchFn = timedFetch, headers: Readonly<Record<string, string>> = {}) {
+    this.#fetch = fetchImpl;
+    this.#headers = headers;
+  }
   async goto(url: string): Promise<void> {
-    const r = await guardedFetch(this.#fetch, url);
+    const r = await guardedFetch(this.#fetch, url, Object.keys(this.#headers).length > 0 ? { headers: this.#headers } : {});
     this.#url = r.url;
     this.#html = r.body;
   }
@@ -271,7 +279,7 @@ export class HttpDriver implements UiDriver {
       await this.goto(action.toString());
       return;
     }
-    const r = await guardedFetch(this.#fetch, action.toString(), { method, headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: params.toString() });
+    const r = await guardedFetch(this.#fetch, action.toString(), { method, headers: { ...this.#headers, 'content-type': 'application/x-www-form-urlencoded' }, body: params.toString() });
     this.#url = r.url;
     this.#html = r.body;
   }
@@ -319,11 +327,16 @@ export async function createPlaywrightDriver(load: () => Promise<PwModule> = loa
 // ---- api-get ----------------------------------------------------------------------------------------------------------------
 const MAX_API_BYTES = 16384;
 /** GET <origin><path>. The path must be origin-relative: a scheme or `//host` would be a second, unchecked destination. */
-export async function apiGet(origin: string, path: string, fetchImpl: FetchFn = timedFetch): Promise<{ status: number; contentType: string; body: string; truncated: boolean }> {
+export async function apiGet(
+  origin: string,
+  path: string,
+  fetchImpl: FetchFn = timedFetch,
+  headers: Readonly<Record<string, string>> = {},
+): Promise<{ status: number; contentType: string; body: string; truncated: boolean }> {
   if (!path.startsWith('/') || path.startsWith('//') || path.includes('\\') || /^\/*[a-z][a-z0-9+.-]*:/i.test(path)) throw new RefusedError(`siso-ui: REFUSED api-get path "${path}": it must be an origin-relative path like /v2/board`);
   const target = new URL(path, origin);
   if (target.origin !== new URL(origin).origin) throw new RefusedError(`siso-ui: REFUSED api-get path "${path}": it leaves ${new URL(origin).origin}`);
-  const r = await guardedFetch(fetchImpl, target.toString(), { headers: { accept: 'application/json' } });
+  const r = await guardedFetch(fetchImpl, target.toString(), { headers: { accept: 'application/json', ...headers } });
   const ct = r.res.headers.get('content-type') ?? '';
   let body = r.body;
   if (/json/.test(ct)) {
@@ -337,14 +350,19 @@ export async function apiGet(origin: string, path: string, fetchImpl: FetchFn = 
 
 // ---- CLI ------------------------------------------------------------------------------------------------------------------
 const MAX_DIFF_LINES = 30;
-export interface CliDeps { out: (s: string) => void; err: (s: string) => void; makeDriver: (name: string) => Promise<UiDriver>; fetch: FetchFn }
+export interface CliDeps {
+  out: (s: string) => void;
+  err: (s: string) => void;
+  makeDriver: (name: string, headers?: Readonly<Record<string, string>>) => Promise<UiDriver>;
+  fetch: FetchFn;
+}
 const realDeps: CliDeps = {
   out: (s) => void process.stdout.write(s),
   err: (s) => void process.stderr.write(s),
-  makeDriver: async (name) => {
-    if (name === 'agent-browser') return createAgentBrowserDriver();
+  makeDriver: async (name, headers) => {
+    if (name === 'agent-browser') return createAgentBrowserDriver({ headers });
     if (name === 'playwright') return createPlaywrightDriver();
-    if (name === 'http') return new HttpDriver();
+    if (name === 'http') return new HttpDriver(timedFetch, headers);
     throw new Error(`unknown --driver "${name}" (http | playwright | agent-browser)`);
   },
   fetch: timedFetch,
@@ -355,6 +373,7 @@ const SISO_UI_USAGE = [
   '     | siso-ui.ts audit --repo <dir> | matrix --trace <file>',
   'flags: --driver http|agent-browser|playwright --full --json --html',
   '       --routes /a,/b --viewports 1280x800,390x844 --max-clicks 3',
+  '       --header Name:Value --cookie-file <0600-file> --expect-status <N>',
 ].join('\n');
 
 export async function runCli(argv: readonly string[], deps: CliDeps = realDeps): Promise<number> {
@@ -364,6 +383,7 @@ export async function runCli(argv: readonly string[], deps: CliDeps = realDeps):
       url: { type: 'string' }, name: { type: 'string' }, role: { type: 'string' }, nth: { type: 'string' },
       out: { type: 'string' }, repo: { type: 'string' }, trace: { type: 'string' },
       routes: { type: 'string' }, viewports: { type: 'string' }, 'max-clicks': { type: 'string' },
+      header: { type: 'string', multiple: true }, 'cookie-file': { type: 'string' }, 'expect-status': { type: 'string' },
       driver: { type: 'string' }, json: { type: 'boolean', default: false },
       html: { type: 'boolean', default: false }, full: { type: 'boolean', default: false },
       help: { type: 'boolean', short: 'h', default: false },
@@ -395,15 +415,23 @@ export async function runCli(argv: readonly string[], deps: CliDeps = realDeps):
     return 2;
   }
   const driverName = values.driver ?? (cmd === 'smoke' ? 'agent-browser' : 'http');
+  let authHeaders: Record<string, string> = {};
+  try {
+    authHeaders = loadAuthHeaders({ headers: values.header, cookieFile: values['cookie-file'] });
+  } catch (e) { deps.err(`siso-ui: ${e instanceof Error ? e.message : String(e)}\n`); return 2; }
   let driver: UiDriver | null = null;
   try {
     guardOrigin(url); // before any driver exists
     if (cmd === 'api-get') {
       const path = positionals[1];
       if (path === undefined) { deps.err('siso-ui: api-get needs a path, e.g. api-get /v2/board --url http://127.0.0.1:3000\n'); return 2; }
-      const r = await apiGet(url, path, deps.fetch);
+      const expectStatus = values['expect-status'] === undefined ? undefined : Number(values['expect-status']);
+      if (expectStatus !== undefined && (!Number.isInteger(expectStatus) || expectStatus < 100 || expectStatus > 599)) {
+        deps.err(`siso-ui: --expect-status must be an integer 100..599 (got ${values['expect-status']})\n`); return 2;
+      }
+      const r = await apiGet(url, path, deps.fetch, authHeaders);
       deps.out(`HTTP ${r.status} ${r.contentType}\n${r.body}\n`);
-      return r.status >= 400 ? 1 : 0;
+      return expectStatus !== undefined ? (r.status === expectStatus ? 0 : 1) : (r.status >= 400 ? 1 : 0);
     }
     if (cmd === 'smoke') {
       const routes = parseRoutes(values.routes);
@@ -413,12 +441,12 @@ export async function runCli(argv: readonly string[], deps: CliDeps = realDeps):
         deps.err(`siso-ui smoke: --max-clicks must be an integer 0..20 (got ${values['max-clicks']})\n`);
         return 2;
       }
-      driver = await deps.makeDriver(driverName);
+      driver = await deps.makeDriver(driverName, authHeaders);
       const report = await runSmoke({ url, driver, routes, viewports, maxClicks });
       deps.out(formatSmokeReport(report, values.json));
       return report.ok ? 0 : 1;
     }
-    driver = await deps.makeDriver(driverName);
+    driver = await deps.makeDriver(driverName, authHeaders);
     await driver.goto(url);
     if (cmd === 'snapshot') {
       if (values.html) { deps.out(await driver.content()); return 0; }
