@@ -28,6 +28,7 @@ export type AgentBrowserRunner = (bin: string, args: readonly string[]) => Promi
 export interface AgentBrowserDriverOptions {
   readonly bin?: string;
   readonly session?: string;
+  readonly headers?: Readonly<Record<string, string>> | undefined;
   readonly runner?: AgentBrowserRunner;
   readonly env?: NodeJS.ProcessEnv;
 }
@@ -111,8 +112,11 @@ export function createAgentBrowserDriver(opts: AgentBrowserDriverOptions = {}): 
     if (!verdict.allowed) throw new Error(`siso-ui: REFUSED ${url}: ${verdict.reason}`);
     assertDrillOrigin(url);
     const host = new URL(url).hostname;
+    const headerArgs = opts.headers !== undefined && Object.keys(opts.headers).length > 0
+      ? ['--headers', JSON.stringify(opts.headers)]
+      : [];
     try {
-      await exec(['--allowed-domains', host, 'open', url]);
+      await exec(['--allowed-domains', host, ...headerArgs, 'open', url]);
     } catch (e) {
       await run(bin, ['--session', session, 'close']);
       throw e;

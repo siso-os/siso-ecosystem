@@ -1,13 +1,14 @@
 // ui-gate: three UI walls on real tools, each failing closed.
-//   node ui-gate.ts bombadil <url> [--time-limit=10s] [--width=W] [--height=H] [--spec=F] [--reproduce=T] [--cookie-file=F] [--header=K=V]
+//   node ui-gate.ts bombadil <url> [--time-limit=10s] [--width=W] [--height=H] [--spec=F] [--reproduce=T] [--trace-dir=D] [--cookie-file=F] [--header=K=V]
 //   node ui-gate.ts odiff <base.png> <candidate.png>    odiff pixel comparison, any changed pixel or layout fails
 //   node ui-gate.ts csp '<Content-Security-Policy>'     built-in lint: unsafe-inline/eval, bare schemes, *, frame-ancestors, object-src
 // Exit: 0 clean over >0 checked items, 1 a finding (violation, pixel diff, weak CSP), 2 tool missing, refused URL or 0 checked.
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { readCookieFileLines } from './auth-headers.ts'
 import { classifyOrigin } from './dev-fuzz-guard.ts'
 
 export type GateExit = 0 | 1 | 2
@@ -20,6 +21,7 @@ export interface BombadilRunOptions {
   readonly width?: number | undefined
   readonly height?: number | undefined
   readonly reproduce?: string | undefined
+  readonly traceDir?: string | undefined
   readonly cookieFile?: string | undefined
   readonly headers?: readonly string[] | undefined
   readonly bin?: string
@@ -27,18 +29,6 @@ export interface BombadilRunOptions {
 }
 const fail2 = (tool: string, why: string, launched = false): UiGateResult => ({ exit: 2, tool, checked: 0, findings: [why], launched })
 const isMissing = (e: unknown): boolean => typeof e === 'object' && e !== null && 'code' in e && e.code === 'ENOENT'
-
-const readCookieLines = (cookieFile: string): { readonly cookies: readonly string[] } | { readonly error: string } => {
-  if (!existsSync(cookieFile)) return { error: `--cookie-file not found: ${cookieFile}` }
-  const mode = statSync(cookieFile).mode & 0o777
-  if (process.platform !== 'win32' && (mode & 0o077) !== 0) {
-    return { error: `--cookie-file ${cookieFile} must be mode 0600 (got ${mode.toString(8)})` }
-  }
-  const cookies = readFileSync(cookieFile, 'utf8')
-    .split('\n').map((l) => l.trim()).filter((l) => l !== '' && !l.startsWith('#'))
-  if (cookies.length === 0) return { error: `--cookie-file ${cookieFile} contains no cookies` }
-  return { cookies }
-}
 
 /** The exact Bombadil 0.8 command: headless, optional viewport/spec/cookies/headers/reproduce, trace kept in `trace`. */
 export const bombadilArgs = (
@@ -88,9 +78,9 @@ export async function runBombadil(url: string, opts: BombadilRunOptions = {}): P
   if (reproduce !== undefined && !existsSync(reproduce)) return fail2(tool, `--reproduce trace not found: ${opts.reproduce}`)
   let cookies: readonly string[] | undefined
   if (opts.cookieFile !== undefined) {
-    const parsed = readCookieLines(resolve(opts.cookieFile))
-    if ('error' in parsed) return fail2(tool, parsed.error)
-    cookies = parsed.cookies
+    try { cookies = readCookieFileLines(opts.cookieFile) } catch (e) {
+      return fail2(tool, e instanceof Error ? e.message : String(e))
+    }
   }
   const dir = mkdtempSync(join(tmpdir(), 'bedrock-bombadil-')), trace = join(dir, 'trace.bin'), bin = opts.bin ?? 'bombadil'
   try {
@@ -114,6 +104,14 @@ export async function runBombadil(url: string, opts: BombadilRunOptions = {}): P
     if (r.status === 0 && !violations) return { exit: 0, tool, checked: states, findings: [], launched: true }
     if (!violations) return fail2(tool, `bombadil exited ${r.status}: ${r.out.slice(-400)}`, true)
     const findings = [violations[0], ...r.out.split('\n').filter((l) => /^\s+- "/.test(l)).map((l) => l.trim())]
+    if (opts.traceDir !== undefined && existsSync(trace)) {
+      const destDir = resolve(opts.traceDir)
+      mkdirSync(destDir, { recursive: true })
+      const saved = join(destDir, 'bombadil-trace.bin')
+      copyFileSync(trace, saved)
+      if (process.platform !== 'win32' && (cookies !== undefined || (opts.headers?.length ?? 0) > 0)) chmodSync(saved, 0o600)
+      findings.push(`trace saved: ${saved} (reproduce with --reproduce=${saved})`)
+    }
     return { exit: 1, tool, checked: states, findings, launched: true }
   } finally { rmSync(dir, { recursive: true, force: true }) }
 }
@@ -151,7 +149,7 @@ export function lintCsp(header: string): UiGateResult {
 }
 
 const UI_GATE_USAGE = [
-  'usage: ui-gate.ts bombadil <url> [--time-limit=10s] [--width=W] [--height=H] [--spec=F] [--reproduce=T] [--cookie-file=F] [--header=K=V]',
+  'usage: ui-gate.ts bombadil <url> [--time-limit=10s] [--width=W] [--height=H] [--spec=F] [--reproduce=T] [--trace-dir=D] [--cookie-file=F] [--header=K=V]',
   '     | ui-gate.ts odiff <base.png> <candidate.png>',
   '     | ui-gate.ts csp <policy>',
 ].join('\n')
@@ -170,7 +168,7 @@ export async function main(argv: readonly string[], out: (s: string) => void = (
   const headers = argv.filter((x) => x.startsWith('--header=')).map((x) => x.slice(9))
   const r = cmd === 'bombadil' && pos.length === 2 ? await runBombadil(a, {
     timeLimit: flag('time-limit'), spec: flag('spec'), width: intFlag('width'), height: intFlag('height'),
-    reproduce: flag('reproduce'), cookieFile: flag('cookie-file'), headers: headers.length > 0 ? headers : undefined,
+    reproduce: flag('reproduce'), traceDir: flag('trace-dir'), cookieFile: flag('cookie-file'), headers,
   })
     : cmd === 'odiff' && pos.length === 3 ? runOdiff([[a, b]])
       : cmd === 'csp' && pos.length === 2 ? lintCsp(a)
