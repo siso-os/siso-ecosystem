@@ -222,6 +222,18 @@ test('doctor folds an ast-grep twin into the finding on its line, keeps the erro
   ]);
 });
 
+test('verify reports one explicit-any once: the kit lint twin of a lint-owners rule folds into it on the same line', () => {
+  const at = (rule: string, line: number, severity: 'error' | 'warn' = 'error') =>
+    ({ gate: 'g', rule, file: 'a.ts', line, message: rule, fix: '', see: '', severity, kind: 'safety' }) as const;
+  const folded = foldTwins([at('lint/typescript(no-explicit-any)', 4), at('types/explicit-any', 4),
+    at('lint/eslint(default-case)', 6, 'warn'), at('types/switch-no-default', 6), at('lint/eslint(no-console)', 4)]);
+  assert.deepEqual(folded.map((f) => `${f.line} ${f.rule} ${f.severity}: ${f.message}`), [
+    '4 lint/typescript(no-explicit-any) error: lint/typescript(no-explicit-any) (also types/explicit-any)',
+    '6 types/switch-no-default error: types/switch-no-default (also lint/eslint(default-case))',
+    '4 lint/eslint(no-console) error: lint/eslint(no-console)',
+  ]);
+});
+
 // P15: the stamped launcher pins the kit commit in kit.lock. A kit that just prints GREEN is refused before it is imported.
 test('P15: a $SISO_KIT whose main() prints "verify: GREEN" makes the stamped verify exit 2 with "kit commit mismatch"', (t) => {
   const root = makeTmp(t, 'pin');
@@ -365,7 +377,8 @@ test('verify --no-typecheck --no-test skips only those two phases, still runs li
 
   // Plant a type error, a lint error, and a failing test simultaneously.
   put(dir, {
-    'packages/app/index.ts': 'export const greet = (who: string): number => { if (who.length > 0) {} return who; };\n',
+    'packages/app/index.ts': 'export const greet = (who: string): number => { if (who.length > 0) {} return who; };\n'
+      + 'export const loose = (v: any): number => Number(v);\n',
     'packages/app/index.test.ts': "import assert from 'node:assert/strict';\nimport { test } from 'node:test';\n"
       + "test('fails', () => { assert.equal(1, 2); });\n",
   });
@@ -375,6 +388,14 @@ test('verify --no-typecheck --no-test skips only those two phases, still runs li
   assert.equal(skippedLintRed.typecheck, true);
   assert.equal(skippedLintRed.tests.code, 0);
   assert.ok(skippedLintRed.findings.some((f) => f.rule === 'lint/eslint(no-empty)'), 'lint still runs under --no-typecheck --no-test');
+  const empty = skippedLintRed.findings.find((f) => f.rule === 'lint/eslint(no-empty)');
+  assert.equal(empty?.severity, 'error', 'an oxlint Error stays an error');
+  assert.match(empty?.fix ?? '', /kit lint config is strict on purpose/);
+  // The kit's own lint and the lint-owners gate both see the any on line 2: verify reports it once.
+  const anyHits = skippedLintRed.findings.filter((f) => f.file === 'packages/app/index.ts' && f.line === 2
+    && (f.rule === 'lint/typescript(no-explicit-any)' || f.rule === 'types/explicit-any'));
+  assert.equal(anyHits.length, 1, JSON.stringify(anyHits.map((f) => f.rule)));
+  assert.match(anyHits[0]?.message ?? '', /\(also (?:types\/explicit-any|lint\/typescript\(no-explicit-any\))\)/, 'both saw it; one stands');
   assert.ok(!skippedLintRed.findings.some((f) => f.rule.startsWith('typecheck/')), 'typecheck skipped');
 
   // Fix lint; leave type error + failing test.

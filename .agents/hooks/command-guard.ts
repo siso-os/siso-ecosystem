@@ -1172,8 +1172,10 @@ function worktree(n: Normalized, ctx: Context): Verdict | null {
  * it read-only for a call an agent chooses to sandbox (SISO_AGENT_SANDBOX=1).
  */
 export const ENFORCEMENT_PLANE: readonly string[] = [
-  '.agents/', '.claude/', '.github/', '.git/hooks/', '.git/config', '.git/siso-cache-key', '.out/gate-cache.json', '.gitignore', '.gitattributes',
-  'package.json', 'package-lock.json', 'tsconfig.json', 'rules.json', 'mutants.json', 'feature-map.json', 'feature-map.schema.json',
+  // package.json, package-lock.json, tsconfig.json and .gitignore are ordinary project files (2.25.0): package.json's
+  // scripts stay content-locked by packages/teeth/enforcement-locks.ts (scriptFindings), and hook skips still block.
+  '.agents/', '.claude/', '.github/', '.git/hooks/', '.git/config', '.git/siso-cache-key', '.out/gate-cache.json', '.gitattributes',
+  'rules.json', 'mutants.json', 'feature-map.json', 'feature-map.schema.json',
   'INVARIANTS.json', 'kit.rules.json', 'kit.lock', 'gates.config.json', 'gates.local.json', 'layers.json', 'sgconfig.yml', 'knip.json',
   'proof.features.json', 'shape-budget.json', '.gitleaks.toml', 'DOC-GC-POLICY.json', 'corpus/RETIRED-CLAIMS.json', 'bugs.json',
   'bin/siso-check.ts', 'bin/siso-test.ts', 'bin/siso-oss-check.ts', 'bin/siso-format-check.ts', 'bin/siso-agent-exec.ts', 'bin/siso-flywheel-fresh.ts',

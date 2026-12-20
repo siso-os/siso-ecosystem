@@ -10,7 +10,8 @@
 //   layout/layer-order        suffix order contract < core < store < shell < ui: a lower layer imports a higher one
 //   layout/unresolved-import  a relative or workspace import that names no file (warn)
 //   layout/outside-slice      a source file in no slice (warn): extend `layout.slices` or add a manifest
-//   layout/slice-budget       a slice's non-test source passes `layout.sliceBudgetBytes` (warn): split the slice
+//   layout/slice-budget       a slice's non-test code lines (comments and blanks stripped) pass `layout.sliceBudgetCodeLoc`
+//                             (info: advisory, never lowers the Trust Tier): consider splitting the slice by capability
 // Colocated tests may reach their own and (with testsMayReachInternals) other slices' internals. Findings here are
 // rewrite-kind, so frozen files are skipped.
 import { existsSync } from 'node:fs';
@@ -108,18 +109,20 @@ export const sliceLayout: Gate = {
       if (sf) {
         inSlice++;
         if (manifestDirs.has(sf) || ancestors(f.path).some((d) => manifestDirs.has(d))) inManifest++;
-        if (!f.isTest) budget.set(sf, (budget.get(sf) ?? 0) + f.bytes);
+        if (!f.isTest) budget.set(sf, (budget.get(sf) ?? 0) + f.codeLoc);
       } else {
         findings.push(find({ rule: 'layout/outside-slice', file: f.path, line: 1, severity: 'warn', message: 'this source file is in no slice',
           fix: 'Move it into a slice directory, add a slice.json beside it, or add its directory to layout.slices.' }));
       }
       checkFile(f, sf);
     }
-    for (const [slice, bytes] of budget) {
-      if (bytes > layout.sliceBudgetBytes) {
-        findings.push(find({ rule: 'layout/slice-budget', file: slice, line: 1, severity: 'warn',
-          message: `slice holds ${bytes} bytes of non-test source (budget ${layout.sliceBudgetBytes})`,
-          fix: 'Split the slice by capability; never split a file only to pass a size line.' }));
+    let maxSliceCodeLoc = 0;
+    for (const [slice, codeLoc] of budget) {
+      maxSliceCodeLoc = Math.max(maxSliceCodeLoc, codeLoc);
+      if (codeLoc > layout.sliceBudgetCodeLoc) {
+        findings.push(find({ rule: 'layout/slice-budget', file: slice, line: 1, severity: 'info',
+          message: `slice holds ${codeLoc} code lines of non-test source (advisory budget ${layout.sliceBudgetCodeLoc})`,
+          fix: 'Consider splitting the slice by capability; never split a file only to pass a size line.' }));
       }
     }
     return {
@@ -134,6 +137,7 @@ export const sliceLayout: Gate = {
         resolvedEdges: resolved,
         externalEdges: external,
         unresolvedEdges: missing,
+        maxSliceCodeLoc,
       },
     };
 

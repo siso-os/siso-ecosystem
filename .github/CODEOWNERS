@@ -4,11 +4,7 @@
 /.agents/                                @example-org/enforcement-owners
 /.claude/                                @example-org/enforcement-owners
 /.github/                                @example-org/enforcement-owners
-/.gitignore                              @example-org/enforcement-owners
 /.gitattributes                          @example-org/enforcement-owners
-/package.json                            @example-org/enforcement-owners
-/package-lock.json                       @example-org/enforcement-owners
-/tsconfig.json                           @example-org/enforcement-owners
 /rules.json                              @example-org/enforcement-owners
 /mutants.json                            @example-org/enforcement-owners
 /feature-map.json                        @example-org/enforcement-owners
