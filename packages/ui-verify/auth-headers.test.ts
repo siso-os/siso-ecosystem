@@ -66,7 +66,7 @@ test('parseHeaderSpec, readCookieFileLines and loadAuthHeaders validate syntax, 
   assert.throws(() => readCookieFileLines(malformed), /malformed cookie/);
 
   const good = join(dir, 'cookies.txt');
-  writeFileSync(good, '# session\nsid=ok123\ntheme=dark\n');
+  writeFileSync(good, '# session\n  sid=ok123  \ntheme=dark\n');
   chmodSync(good, 0o600);
   assert.deepEqual(readCookieFileLines(good), ['sid=ok123', 'theme=dark']);
 
@@ -162,22 +162,69 @@ test('siso-ui CLI forwards --header and 0600 --cookie-file to api-get, http driv
     '--session', 'auth-s', '--allowed-domains', '127.0.0.1',
     '--headers', '{"Authorization":"Bearer t1"}', 'open', 'http://127.0.0.1:8790/board/',
   ]);
+
+  // --help advertises --header, --cookie-file, and --expect-status
+  let helpOut = '';
+  assert.equal(await runCli(['--help'], {
+    out: (s) => { helpOut += s; },
+    err: () => {},
+    makeDriver: () => Promise.reject(new Error('no driver')),
+    fetch,
+  }), 0);
+  assert.match(helpOut, /--expect-status/);
+
+  // runCli forwards loaded authHeaders to makeDriver for both snapshot and smoke
+  const driverHeaders: Array<Readonly<Record<string, string>> | undefined> = [];
+  const snapCode = await runCli(
+    ['snapshot', '--url', `${origin}/page`, '--header', 'Authorization: Bearer secret-loopback-tok'],
+    {
+      out: () => {},
+      err: () => {},
+      makeDriver: (_name, hdrs) => {
+        driverHeaders.push(hdrs);
+        return Promise.resolve(new HttpDriver(fetch, hdrs));
+      },
+      fetch,
+    },
+  );
+  assert.equal(snapCode, 0);
+  const smokeCode = await runCli(
+    ['smoke', '--url', `${origin}/page`, '--header', 'Authorization: Bearer secret-loopback-tok', '--viewports', '1280x800'],
+    {
+      out: () => {},
+      err: () => {},
+      makeDriver: (_name, hdrs) => {
+        driverHeaders.push(hdrs);
+        return Promise.resolve(new HttpDriver(fetch, hdrs));
+      },
+      fetch,
+    },
+  );
+  assert.equal(smokeCode, 0);
+  assert.deepEqual(driverHeaders, [
+    { Authorization: 'Bearer secret-loopback-tok' },
+    { Authorization: 'Bearer secret-loopback-tok' },
+  ]);
 });
 
-test('HttpDriver strips auth headers when a redirect changes origin', async () => {
-  const seenHeaders: Array<{ url: string; auth: string | null }> = [];
+test('HttpDriver keeps headers on same-origin redirect and strips all custom headers on cross-origin 307 redirect', async () => {
+  const seenHeaders: Array<{ url: string; auth: string | null; role: string | null }> = [];
   const fakeFetch = (url: string, init?: RequestInit): Promise<Response> => {
     const h = new Headers(init?.headers);
-    seenHeaders.push({ url, auth: h.get('authorization') });
+    seenHeaders.push({ url, auth: h.get('authorization'), role: h.get('x-role') });
     if (url === 'http://127.0.0.1:1001/start') {
-      return Promise.resolve(new Response('', { status: 302, headers: { location: 'http://127.0.0.1:1002/landed' } }));
+      return Promise.resolve(new Response('', { status: 302, headers: { location: 'http://127.0.0.1:1001/same' } }));
+    }
+    if (url === 'http://127.0.0.1:1001/same') {
+      return Promise.resolve(new Response('', { status: 307, headers: { location: 'http://127.0.0.1:1002/landed' } }));
     }
     return Promise.resolve(new Response('<html><body>ok</body></html>', { status: 200, headers: { 'content-type': 'text/html' } }));
   };
-  const d = new HttpDriver(fakeFetch, { Authorization: 'Bearer keep-same-origin-only' });
+  const d = new HttpDriver(fakeFetch, { Authorization: 'Bearer keep-same-origin-only', 'X-Role': 'ops' });
   await d.goto('http://127.0.0.1:1001/start');
   assert.deepEqual(seenHeaders, [
-    { url: 'http://127.0.0.1:1001/start', auth: 'Bearer keep-same-origin-only' },
-    { url: 'http://127.0.0.1:1002/landed', auth: null },
+    { url: 'http://127.0.0.1:1001/start', auth: 'Bearer keep-same-origin-only', role: 'ops' },
+    { url: 'http://127.0.0.1:1001/same', auth: 'Bearer keep-same-origin-only', role: 'ops' },
+    { url: 'http://127.0.0.1:1002/landed', auth: null, role: null },
   ]);
 });

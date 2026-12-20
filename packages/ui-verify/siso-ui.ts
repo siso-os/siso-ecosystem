@@ -239,7 +239,7 @@ export class HttpDriver implements UiDriver {
     this.#headers = headers;
   }
   async goto(url: string): Promise<void> {
-    const r = await guardedFetch(this.#fetch, url, Object.keys(this.#headers).length > 0 ? { headers: this.#headers } : {});
+    const r = await guardedFetch(this.#fetch, url, { headers: this.#headers });
     this.#url = r.url;
     this.#html = r.body;
   }

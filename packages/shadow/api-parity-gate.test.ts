@@ -2,13 +2,13 @@
 // two loopback Node HTTP twins in this process (a clean v2, and a v3 that is identical or silently broken).
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
-import { existsSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { describe, test, type TestContext } from 'node:test'
 import { makeTmp, put, requireTool } from '../../test-support/harness.ts'
-import { countOperations, isLoopbackUrl, main, normalizeSchemathesisHeaders, runOasDiff, runSchemathesisDiff, runSchemathesisSingle } from './api-parity-gate.ts'
+import { countOperations, isLoopbackUrl, main, normalizeSchemathesisHeaders, persistRedactedCassette, runOasDiff, runSchemathesisDiff, runSchemathesisSingle } from './api-parity-gate.ts'
 
 const order = { type: 'object', required: ['id', 'totalCents', 'status'],
   properties: { id: { type: 'integer' }, totalCents: { type: 'integer' }, status: { type: 'string' } } }
@@ -246,6 +246,42 @@ describe('api-parity-gate', { concurrency: true }, () => {
       cliOut,
     )
     assert.equal(existsSync(join(cleanCrash, 'schemathesis-replay.yaml')), false)
+
+    // Unit test persistRedactedCassette across nested dirs + list/inline/literal redaction + 0600 perms
+    const rawVcr = join(dir, 'raw.yaml')
+    const nestedOut = join(dir, 'nested', 'replays')
+    const litVal = `lit-${randomBytes(6).toString('hex')}`
+    writeFileSync(
+      rawVcr,
+      `command: "schemathesis run -H X-Lit: ${litVal}"\nheaders:\n  "Authorization":\n  - "Tok-A"\n  x-api-key: "Key-B"\n  X-Lit: ${litVal}\n`,
+    )
+    const persisted = persistRedactedCassette(rawVcr, nestedOut, [litVal])
+    assert.ok(persisted !== null && existsSync(persisted))
+    const pText = readFileSync(persisted, 'utf8')
+    assert.equal(pText.includes('Tok-A'), false)
+    assert.equal(pText.includes('Key-B'), false)
+    assert.equal(pText.includes(litVal), false)
+    assert.equal(pText.includes('undefined'), false)
+    assert.match(pText, /"Authorization":\n  - "\[REDACTED\]"/)
+    assert.match(pText, /x-api-key: "\[REDACTED\]"/)
+    assert.match(pText, /-H X-Lit: \[REDACTED\]/)
+    if (process.platform !== 'win32') assert.equal(statSync(persisted).mode & 0o777, 0o600)
+
+    // Differential fuzz with crashDir on broken shadow persists redacted replay cassette and reports it
+    const diffCrash = join(dir, 'diff-crashes')
+    let diffCliOut = ''
+    assert.equal(
+      await main(
+        ['fuzz', specFile, cleanAuthUrl, brokenAuthUrl, '--max-examples=5', '--seed=1', `--header=Authorization:${secretTok}`, `--crash-dir=${diffCrash}`],
+        (s) => { diffCliOut += s },
+      ),
+      1,
+      diffCliOut,
+    )
+    assert.match(diffCliOut, /replay saved: .*schemathesis-replay\.yaml/)
+    const diffReplay = join(diffCrash, 'schemathesis-replay.yaml')
+    assert.equal(existsSync(diffReplay), true)
+    assert.equal(readFileSync(diffReplay, 'utf8').includes(rawToken), false)
 
     // With auth header + crashDir on broken server -> FAIL (1), redacted replay cassette persisted at mode 0600
     const badCrash = join(dir, 'bad-crashes')

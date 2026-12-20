@@ -15,8 +15,8 @@ export function parseHeaderSpec(raw: string): ParsedHeader {
   if (/[\r\n]/.test(raw)) throw new Error('invalid --header: CR/LF characters are not allowed');
   const colon = raw.indexOf(':');
   const eq = raw.indexOf('=');
-  const sep = colon >= 0 && (eq < 0 || colon < eq) ? colon : eq;
-  if (sep <= 0) throw new Error('invalid --header: expected Name:Value or Name=Value');
+  const sep = colon !== -1 && (eq === -1 || colon < eq) ? colon : eq;
+  if (sep < 0) throw new Error('invalid --header: expected Name:Value or Name=Value');
   const name = raw.slice(0, sep).trim();
   const value = raw.slice(sep + 1).trim();
   if (!HEADER_NAME_RE.test(name)) throw new Error(`invalid --header name "${name}"`);

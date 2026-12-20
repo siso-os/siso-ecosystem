@@ -168,7 +168,7 @@ export async function main(argv: readonly string[], out: (s: string) => void = (
   const headers = argv.filter((x) => x.startsWith('--header=')).map((x) => x.slice(9))
   const r = cmd === 'bombadil' && pos.length === 2 ? await runBombadil(a, {
     timeLimit: flag('time-limit'), spec: flag('spec'), width: intFlag('width'), height: intFlag('height'),
-    reproduce: flag('reproduce'), traceDir: flag('trace-dir'), cookieFile: flag('cookie-file'), headers: headers.length > 0 ? headers : undefined,
+    reproduce: flag('reproduce'), traceDir: flag('trace-dir'), cookieFile: flag('cookie-file'), headers,
   })
     : cmd === 'odiff' && pos.length === 3 ? runOdiff([[a, b]])
       : cmd === 'csp' && pos.length === 2 ? lintCsp(a)

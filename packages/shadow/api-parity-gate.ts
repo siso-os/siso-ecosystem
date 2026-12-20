@@ -73,8 +73,8 @@ export function isLoopbackUrl(raw: string): boolean {
 }
 
 const HEADER_NAME_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/
-const SENSITIVE_VCR_LIST_RE = /^(\s*["']?(?:authorization|cookie|set-cookie|x-api-key|proxy-authorization)["']?\s*:\s*\n\s*-\s+)([^\n]+)$/gim
-const SENSITIVE_VCR_INLINE_RE = /^(\s*["']?(?:authorization|cookie|set-cookie|x-api-key|proxy-authorization)["']?\s*:\s+)([^\n]+)$/gim
+const SENSITIVE_VCR_LIST_RE = /^([ \t]*["']?(?:authorization|cookie|set-cookie|x-api-key|proxy-authorization)["']?[ \t]*:[ \t]*\n[ \t]*-[ \t]+)([^\n]+)$/gim
+const SENSITIVE_VCR_INLINE_RE = /^([ \t]*["']?(?:authorization|cookie|set-cookie|x-api-key|proxy-authorization)["']?[ \t]*:[ \t]+)([^\n]+)$/gim
 
 /** Normalize `--header` (`Name:Value` or `Name=Value`) into `Name: Value` for Schemathesis `-H`; fail closed on bad input. */
 export function normalizeSchemathesisHeaders(raw?: readonly string[]): { readonly args: readonly string[]; readonly values: readonly string[] } | { readonly error: string } {
@@ -82,8 +82,8 @@ export function normalizeSchemathesisHeaders(raw?: readonly string[]): { readonl
   for (const h of raw ?? []) {
     if (/[\r\n]/.test(h)) return { error: 'invalid --header: CR/LF characters are not allowed' }
     const colon = h.indexOf(':'), eq = h.indexOf('=')
-    const sep = colon >= 0 && (eq < 0 || colon < eq) ? colon : eq
-    if (sep <= 0) return { error: 'invalid --header: expected Name:Value or Name=Value' }
+    const sep = colon !== -1 && (eq === -1 || colon < eq) ? colon : eq
+    if (sep < 0) return { error: 'invalid --header: expected Name:Value or Name=Value' }
     const name = h.slice(0, sep).trim(), value = h.slice(sep + 1).trim()
     if (!HEADER_NAME_RE.test(name)) return { error: `invalid --header name "${name}"` }
     args.push('-H', `${name}: ${value}`)
@@ -93,7 +93,7 @@ export function normalizeSchemathesisHeaders(raw?: readonly string[]): { readonl
 }
 
 /** Save a redacted VCR replay cassette out of tmpdir into `crashDir` when a fuzz finding fires. */
-function persistRedactedCassette(tmpVcr: string, crashDir: string, headerValues: readonly string[]): string | null {
+export function persistRedactedCassette(tmpVcr: string, crashDir: string, headerValues: readonly string[]): string | null {
   if (!existsSync(tmpVcr)) return null
   const dir = resolve(crashDir)
   mkdirSync(dir, { recursive: true })
@@ -206,12 +206,12 @@ export async function main(argv: readonly string[], out: (s: string) => void = (
     : cmd === 'fuzz' && pos.length === 4
       ? await runSchemathesisDiff({
           specPath: a, baseUrl: b, shadowUrl: c, maxExamples: num('max-examples'), seed: num('seed'),
-          headers: headers.length > 0 ? headers : undefined, crashDir,
+          headers, crashDir,
         })
       : cmd === 'fuzz-single' && pos.length === 3
         ? await runSchemathesisSingle({
             specPath: a, url: b, maxExamples: num('max-examples'), seed: num('seed'),
-            stateful, headers: headers.length > 0 ? headers : undefined, crashDir,
+            stateful, headers, crashDir,
           })
         : fail2('usage', API_GATE_USAGE)
   out(`${r.exit === 0 ? 'PASS' : r.exit === 1 ? 'FAIL' : 'ERROR'} ${r.tool}: ${r.checked} checked${r.findings.map((f) => `\n  ${f}`).join('')}\n`)
