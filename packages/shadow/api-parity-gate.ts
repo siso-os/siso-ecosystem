@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 // api-parity-gate: wire-contract & OpenAPI fuzz gate on two real tools, no recorded traffic.
 //   node api-parity-gate.ts oasdiff <old.json> <new.json>              breaking spec change (type, removed path) -> 1
 //   node api-parity-gate.ts fuzz <spec.json> <v2-url> <v3-url> [--max-examples=N] [--seed=N]

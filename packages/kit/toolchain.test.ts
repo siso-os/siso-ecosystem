@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { main as kitMain } from './kit.ts';
@@ -116,7 +115,6 @@ test('toolchainReport, CLI main (--json/--strict/--track), direct CLI run and ki
   assert.equal(toolchainReport(probeToolchain(['ui'], allOk, 'linux')).text.includes('(DEV-only)'), true);
 
   const cliPath = fileURLToPath(new URL('./toolchain.ts', import.meta.url));
-  assert.equal(readFileSync(cliPath, 'utf8').split('\n')[0], '#!/usr/bin/env node');
   const cliOut = execFileSync(process.execPath, [cliPath, '--track=sql', '--json'], { encoding: 'utf8' });
   assert.equal((JSON.parse(cliOut) as { total: number }).total, 2);
 

@@ -2,12 +2,11 @@
 // clean twin), REAL odiff on PNGs generated here (identical pair, one shifted pixel), and the CSP lint on bad vs clean.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { describe, test, type TestContext } from 'node:test'
-import { fileURLToPath } from 'node:url'
 import { crc32, deflateSync } from 'node:zlib'
 import { makeTmp, requireTool } from '../../test-support/harness.ts'
 import { bombadilArgs, lintCsp, main, runBombadil, runOdiff } from './ui-gate.ts'
@@ -131,6 +130,5 @@ describe('ui-gate', { concurrency: true }, () => {
     let help = ''
     assert.equal(await main(['--help'], (s) => { help += s }), 0)
     assert.match(help, /--width=W/)
-    assert.equal(readFileSync(fileURLToPath(new URL('./ui-gate.ts', import.meta.url)), 'utf8').split('\n')[0], '#!/usr/bin/env node')
   })
 })

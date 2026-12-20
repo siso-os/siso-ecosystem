@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 // ui-gate: three UI walls on real tools, each failing closed.
 //   node ui-gate.ts bombadil <url> [--time-limit=10s] [--width=W] [--height=H] [--spec=F] [--reproduce=T] [--cookie-file=F] [--header=K=V]
 //   node ui-gate.ts odiff <base.png> <candidate.png>    odiff pixel comparison, any changed pixel or layout fails

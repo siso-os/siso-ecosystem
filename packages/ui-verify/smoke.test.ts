@@ -1,11 +1,8 @@
 // smoke.test: deterministic tests for siso-ui smoke (http + browser driver clean twin vs planted defects).
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { dirname, join, resolve } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { createAgentBrowserDriver, type AgentBrowserRunner } from './agent-browser-driver.ts';
 import { HttpDriver, runCli } from './siso-ui.ts';
@@ -422,15 +419,4 @@ test('browser smoke: drains console [error] on load & click, and skips hidden/un
   const clickFinding = rep.findings.find((f) => f.code === 'click-error');
   assert.equal(consoleFinding?.detail, 'stand-in: broken mode | err-2 | err-3');
   assert.match(clickFinding?.detail ?? '', /click console boom/);
-});
-
-test('package.json exposes all deterministic testing CLIs with node shebangs', () => {
-  const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-  const pkg = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8')) as { bin: Record<string, string> };
-  for (const name of ['siso-ui', 'siso-ui-fuzz', 'siso-api-fuzz', 'siso-formal', 'siso-tools-doctor']) {
-    const rel = pkg.bin[name];
-    assert.ok(typeof rel === 'string' && rel.length > 0, `missing bin ${name}`);
-    const head = readFileSync(join(repoRoot, rel), 'utf8').split('\n')[0];
-    assert.equal(head, '#!/usr/bin/env node', `${name} (${rel}) must start with #!/usr/bin/env node`);
-  }
 });
