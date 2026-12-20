@@ -199,6 +199,7 @@ export interface UiDriver {
   snapshotFull?(): Promise<string>;
   diffSnapshot?(): Promise<string>;
   errors?(opts?: { readonly clear?: boolean }): Promise<string>;
+  console?(opts?: { readonly clear?: boolean }): Promise<string>;
   evalJs?(expression: string): Promise<string>;
   setViewport?(width: number, height: number): Promise<void>;
   clickRef?(ref: string): Promise<void>;
