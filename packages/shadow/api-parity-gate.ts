@@ -77,7 +77,8 @@ const SENSITIVE_VCR_LIST_RE = /^([ \t]*["']?(?:authorization|cookie|set-cookie|x
 const SENSITIVE_VCR_INLINE_RE = /^([ \t]*["']?(?:authorization|cookie|set-cookie|x-api-key|proxy-authorization)["']?[ \t]*:[ \t]+)([^\n]+)$/gim
 
 /** Normalize `--header` (`Name:Value` or `Name=Value`) into `Name: Value` for Schemathesis `-H`; fail closed on bad input. */
-export function normalizeSchemathesisHeaders(raw?: readonly string[]): { readonly args: readonly string[]; readonly values: readonly string[] } | { readonly error: string } {
+export function normalizeSchemathesisHeaders(raw?: readonly string[]):
+  { readonly args: readonly string[]; readonly values: readonly string[] } | { readonly error: string } {
   const args: string[] = [], values: string[] = []
   for (const h of raw ?? []) {
     if (/[\r\n]/.test(h)) return { error: 'invalid --header: CR/LF characters are not allowed' }
@@ -185,7 +186,8 @@ export async function runSchemathesisSingle(o: SchemathesisSingleOptions): Promi
 }
 
 const API_GATE_USAGE =
-  'usage: api-parity-gate.ts oasdiff <old.json> <new.json> | fuzz <spec.json> <v2-url> <v3-url> [--header=K:V] [--crash-dir=D] | fuzz-single <spec.json> <url> [--stateful] [--header=K:V] [--crash-dir=D]'
+  'usage: api-parity-gate.ts oasdiff <old.json> <new.json> | fuzz <spec.json> <v2-url> <v3-url> [--header=K:V] [--crash-dir=D]'
+  + ' | fuzz-single <spec.json> <url> [--stateful] [--header=K:V] [--crash-dir=D]'
 
 export async function main(argv: readonly string[], out: (s: string) => void = (s) => void process.stdout.write(s)): Promise<GateExit> {
   if (argv.includes('--help') || argv.includes('-h')) {

@@ -1523,6 +1523,16 @@
       "author": "v1.4.0 planter"
     },
     {
+      "id": "M-A2-SCAR-GUARD-SKIP",
+      "invariant": "vaccines.scar-guards",
+      "file": "packages/vaccines/repo-vaccines.ts",
+      "search": "const bad = (['fail', 'skipped', 'todo', 'cancelled'] as const).filter((k) => c[k] > 0);",
+      "replace": "const bad = (['fail'] as const).filter((k) => c[k] > 0);",
+      "test": "node --test packages/vaccines/scar-guards.test.ts",
+      "tier": "unit",
+      "author": "A2 planter"
+    },
+    {
       "id": "M-V140-LEDGER-INT",
       "invariant": "evolve.deflation-and-ledger",
       "file": "packages/flywheel/cost-ledger.ts",
