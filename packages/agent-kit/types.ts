@@ -17,6 +17,7 @@ export interface AdapterSpec {
 }
 export interface AgentKitLock {
   readonly schema: typeof LOCK_SCHEMA; readonly kitVersion: string; readonly ref: string; readonly previousVersion?: string
+  readonly clientPrefix?: string
   readonly layers: readonly KitLayer[]; readonly harnessTargets: readonly HarnessTarget[]; readonly repoVisibility: RepoVisibility
   readonly enabledAdapters: readonly AdapterId[]; readonly files: Readonly<Record<string, string>>
 }

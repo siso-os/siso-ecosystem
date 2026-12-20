@@ -28,6 +28,7 @@ export interface Payload {
   readonly tool: string;
   readonly command: string | null;
   readonly paths: readonly string[];
+  readonly filter?: { readonly glob: string; readonly path: string };
   readonly cwd: string;
   readonly stopHookActive: boolean;
 }
@@ -93,12 +94,14 @@ export function parsePayload(text: string): Payload {
   const input = isRecord(v['tool_input']) ? v['tool_input'] : {};
   const s = (x: unknown): string => (typeof x === 'string' ? x : '');
   const command = input['command'];
+  const tool = s(v['tool_name']);
+  const glob = tool === 'Glob' ? s(input['pattern']) : tool === 'Grep' ? s(input['glob']) : '';
   return {
     event: s(v['hook_event_name']),
-    tool: s(v['tool_name']),
+    tool,
     command: typeof command === 'string' ? command : null,
-    // Glob's pattern and Grep's glob name files too: `**/.env*` must meet the same secret-path check as Read .env.
-    paths: [s(input['file_path']), s(input['notebook_path']), s(input['path']), ...(s(v['tool_name']) === 'Glob' ? [s(input['pattern'])] : []), s(input['glob'])].filter((x) => x !== ''),
+    paths: [s(input['file_path']), s(input['notebook_path']), s(input['path'])].filter(Boolean),
+    ...(glob === '' ? {} : { filter: { glob, path: s(input['path']) } }),
     cwd: s(v['cwd']),
     stopHookActive: v['stop_hook_active'] === true,
   };
@@ -831,11 +834,51 @@ function bulkCode(s: string, cwd: string, ctx: Context): string | null {
   return expandGlob(absPath(s, cwd, ctx))?.map((h) => secretPath(h)).find((why) => why !== null) ?? null;
 }
 
+/** Grep applies a bare filename filter recursively. Inspect names only, including hidden directories, without following links. */
+function grepSecret(root: string, glob: string): string | null {
+  const base = posix.basename(glob);
+  const names = (/^\{([^{}]*)\}$/.exec(base)?.[1]?.split(',') ?? [base]).map(globRe);
+  const dirs = posix.dirname(glob).split('/').filter((s) => s !== '.' && s !== '');
+  const walk = (dir: string): string | null => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name === '.git' || entry.name === 'node_modules') continue;
+      const file = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        const hit = walk(file);
+        if (hit) return hit;
+      } else if (names.some((re) => re.test(entry.name))) {
+        const why = secretPath(file);
+        if (why && (!glob.includes('/') || globNames(dirs, relative(root, dir).split('/').filter(Boolean)))) return why;
+      }
+    }
+    return null;
+  };
+  try {
+    return statSync(root, { throwIfNoEntry: false })?.isDirectory() ? walk(root) : null;
+  } catch { return 'files the guard could not check for secrets'; }
+}
+
+function filterSecret(tool: string, pattern: string, root: string): string | null {
+  // Normalize ripgrep's extension list to the basename alternatives secretGlob and dataGlob already understand.
+  const glob = pattern.replace(/\*\.\{([a-z0-9,]+)\}$/i, (_, extensions: string) =>
+    `{${extensions.split(',').map((ext) => `*.${ext}`).join(',')}}`);
+  const why = secretPath(glob, true);
+  if (why) return why;
+  const base = posix.basename(glob);
+  if (globChar.test(base) && /credential|secret|token/i.test(base)) return 'secret files';
+  return tool === 'Grep' && dataGlob(glob) ? grepSecret(root, glob) : null;
+}
+
 function liveAndSecret(p: Payload, n: Normalized | null, ctx: Context): Verdict | null {
   const G: Guard = 'live-and-secret-guard';
   for (const path of p.paths) {
     const why = secretPath(path);
     if (why) return verdict(G, `${p.tool} of ${path} would put ${why} in the transcript.`, SECRET_FIX, LIVE_SEE);
+  }
+  if (p.filter) {
+    const { glob, path } = p.filter;
+    const why = filterSecret(p.tool, glob, absPath(path, ctx.cwd, ctx));
+    if (why) return verdict(G, `${p.tool} of ${glob} would put ${why} in the transcript.`, SECRET_FIX, LIVE_SEE);
   }
   if (!n) return null;
   if (ctx.configError && ctx.liveHosts.length === 0) return verdict(G, `gates.config.json cannot be read, so the LIVE host list is unknown (${ctx.configError}).`, 'fix the JSON (a human edit: the file is enforcement config).', 'gates.config.json');
@@ -1350,9 +1393,7 @@ export function agentExecRoute(p: Payload, ctx: Context): Route {
   if (n.cmds.length === 1 && first !== undefined && first.name === 'node' && first.cmd.some((a) => a.endsWith(AGENT_EXEC))) return { kind: 'direct' };
   const runs = n.opaque.length > 0 || n.inline.length > 0 || n.cmds.some((c) => RUNNERS.has(c.name) || c.program.includes('/'));
   if (!runs) return { kind: 'direct' };
-  // bwrap never exists on macOS, so an opted-in Mac session blocked every code run (46 blocks a week on the Mac mini).
-  // There the call runs as typed and the ledger keeps one row; Linux without bwrap stays fail-closed.
-  if (ctx.platform === 'darwin') return { kind: 'direct', note: 'sandbox-skipped-darwin' };
+  if (ctx.platform !== 'linux') return { kind: 'direct', note: `sandbox-skipped-${ctx.platform}` };
   if (!onPath('bwrap', ctx.env) || !existsSync('/usr/bin/prlimit')) {
     return { kind: 'blocked', verdict: verdict('tamper-guard', 'this session asked for the agent sandbox (SISO_AGENT_SANDBOX=1), and bwrap + prlimit cannot run here.', 'install bubblewrap and util-linux, or run the session without SISO_AGENT_SANDBOX.', AGENT_EXEC) };
   }

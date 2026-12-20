@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import {
-  AGENT_EXEC, ENFORCEMENT_PLANE, evaluate, ledgerPath, loadContext, parsePayload, ruleOf, runHook, type Verdict,
+  AGENT_EXEC, ENFORCEMENT_PLANE, agentExecRoute, evaluate, ledgerPath, loadContext, parsePayload, ruleOf, runHook, type Verdict,
 } from '../.agents/hooks/command-guard.ts';
 
 const repo = mkdtempSync(join(tmpdir(), 'bedrock-command-guard-'));
@@ -74,6 +74,44 @@ test('P10: Glob and Grep globs that reach .env, .dev.vars, keys or shell history
   }
 });
 
+test('Glob lists generic filenames, Grep checks only matching files below its search path, and reads stay strict', (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), 'bedrock-file-tools-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const env = { HOME: cwd, CLAUDE_PROJECT_DIR: cwd, SISO_GUARD_LEDGER: join(cwd, 'ledger.jsonl') };
+  const code = (tool: string, input: Record<string, string>): number =>
+    runHook(['live-and-secret-guard'], JSON.stringify({ tool_name: tool, tool_input: input, cwd }), env).code;
+  const grep = (glob: string, path = ''): number => code('Grep', { pattern: 'foo', glob, path });
+  const put = (file: string): void => {
+    mkdirSync(join(cwd, file, '..'), { recursive: true });
+    writeFileSync(join(cwd, file), '');
+  };
+  for (const file of ['packages/foo/package.json', 'docs/notes.yaml', 'apps/.git/credentials.json', 'node_modules/secrets.yaml']) put(file);
+  for (const glob of ['*.json', '**/*.json', '*.yaml', '*.toml']) assert.equal(grep(glob), 0, glob);
+  for (const glob of ['**/.env*', '**/credentials*', '**/secrets*', '**/*.pem', '**/*.key', '**/*secret*', '**/*token*', '*credentials*', '*.{pem,key}']) {
+    assert.equal(code('Glob', { pattern: glob }), 2, glob);
+    assert.equal(grep(glob), 2, glob);
+  }
+  put('apps/api/credentials.json');
+  put('docs/secrets.yaml');
+  for (const glob of ['*.json', '**/*.json', '*.yaml', 'apps/**/*.json', '{*.yaml,*.json}', '*.{json,yaml}']) {
+    assert.equal(code('Glob', { pattern: glob }), 0, glob);
+    assert.equal(grep(glob), 2, glob);
+  }
+  assert.equal(code('Grep', { pattern: 'foo', glob: '*.json' }), 2, 'omitted path uses cwd');
+  assert.equal(grep('*.json', 'apps'), 2);
+  assert.equal(grep('*.yaml', join(cwd, 'docs')), 2);
+  assert.equal(grep('*.json', 'docs'), 0);
+  assert.equal(grep('docs/*.json'), 0);
+  assert.equal(grep('*.yaml', 'apps'), 0);
+  assert.equal(grep('*.json', 'packages/foo/package.json'), 0);
+  assert.equal(grep('*.yaml', 'apps/api/credentials.json'), 2);
+  for (const file of ['apps/api/credentials.json', 'docs/secrets.yaml', '.env', '*.pem', '*.key', '*.json']) {
+    assert.equal(code('Read', { file_path: file }), 2, file);
+    assert.equal(code('Bash', { command: `cat ${file}` }), 2, file);
+  }
+  for (const file of ['packages/foo/package.json', '.env.example']) assert.equal(code('Read', { file_path: file }), 0, file);
+});
+
 test('a top-level unquoted Bash glob is judged by what it matches; no match, a quoted copy, a nested script or an unknown cwd judge it as written', () => {
   const put = (f: string, s = ''): void => { mkdirSync(join(repo, f, '..'), { recursive: true }); writeFileSync(join(repo, f), s); };
   for (const f of ['dir/a.txt', 'dir/.env', 'build/o.js', 'src/m.ts', 'x/.keep', '.eslintrc']) put(f);
@@ -130,6 +168,11 @@ test('macOS has no bwrap: an opted-in sandbox runs code as typed there and write
   const rows = (): Array<Record<string, string>> => existsSync(ledger)
     ? readFileSync(ledger, 'utf8').trimEnd().split('\n').map((l) => JSON.parse(l) as Record<string, string>) : [];
   try {
+    const p = parsePayload(input('node -e "1"'));
+    for (const platform of ['darwin', 'freebsd']) {
+      assert.deepEqual(agentExecRoute(p, loadContext(p, env, platform)), { kind: 'direct', note: `sandbox-skipped-${platform}` });
+    }
+    assert.equal(agentExecRoute(p, loadContext(p, env, 'linux')).kind, 'blocked');
     assert.deepEqual(runHook(['bash-guard'], input('node -e "1"'), env, 'darwin'), { code: 0, stderr: '' }, 'darwin: code runs as typed');
     assert.deepEqual(rows().map((r) => [r['guard'], r['rule'], r['shape']]), [['tamper-guard', 'sandbox-skipped-darwin', 'node -e <arg>']]);
     assert.deepEqual(runHook(['bash-guard'], input('ls'), env, 'darwin'), { code: 0, stderr: '' });
