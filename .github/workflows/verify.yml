@@ -301,7 +301,7 @@ jobs:
         run: |
           git diff --name-only --diff-filter=d "$DIFF_BASE...HEAD" -- '*.ts' '*.tsx' '.github/**' > .pr-files-all
           git diff --name-only --diff-filter=d "$DIFF_BASE...HEAD" -- '*.ts' '*.tsx' > .pr-files
-          if grep -qE '^(packages/(deploy|teeth)/|bin/siso-agent-exec|\.agents/hooks/)' .pr-files-all; then
+          if grep -qE '^(packages/(deploy|gates|teeth)/|bin/siso-agent-exec|\.agents/hooks/)' .pr-files-all; then
             echo "BWRAP_TESTS=true" >> "$GITHUB_ENV"
           fi
           if grep -qE '^(packages/(db/sql-safety|kit/|teeth/ci-supply)|\.github/workflows/)' .pr-files-all; then
