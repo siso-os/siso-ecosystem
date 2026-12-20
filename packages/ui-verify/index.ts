@@ -1,4 +1,6 @@
 // Front door for UI verification gates: dev-fuzz-guard (origin safety), Bombadil, odiff, CSP lint, and agent-browser.
+export { loadAuthHeaders, parseHeaderSpec, readCookieFileLines } from './auth-headers.ts';
+export type { ParsedHeader } from './auth-headers.ts';
 export { assertDrillOrigin, buildCommand, classifyOrigin } from './dev-fuzz-guard.ts';
 export type { OriginKind, Plan as FuzzPlan, Verdict as OriginVerdict } from './dev-fuzz-guard.ts';
 export { bombadilArgs, lintCsp, main as uiGateMain, runBombadil, runOdiff } from './ui-gate.ts';
