@@ -12,7 +12,7 @@ import { analyzeFilesParallel } from './js-worker.ts';
 import {
   buildGraphFromFacts, cycleFindings, deadExportFindings, layerFindings, readLayers, trackedIgnoredFindings, type FileGraphFacts,
 } from './layer-order.ts';
-import { lintOwnersSplit } from './lint-owners.ts';
+import { astGrepOwner, lintOwnersSplit } from './lint-owners.ts';
 import { appendRuleEvents } from './rule-events.ts';
 import { listSources } from './source.ts';
 import { asFinding, tierOf, type Finding, type TierResult } from './types.ts';
@@ -149,7 +149,11 @@ export async function runV2(opts: V2Options): Promise<V2Result> {
     const k = `${f.file}:${f.line}:${f.rule}`; return seen.has(k) ? false : (seen.add(k), true);
   })
     .toSorted((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.rule.localeCompare(b.rule));
-  if (opts.recordRuleEvents ?? env['SISO_RULE_EVENTS'] === '1') appendRuleEvents(repo, opts.today, unique, suppressed);
+  if (opts.recordRuleEvents ?? env['SISO_RULE_EVENTS'] === '1') {
+    // Doctor also runs kit-only rules. Owned matches already have a gate outcome, including exemptions.
+    const kitOnly = kitAstGrep.filter(f => astGrepOwner(f.rule.slice('ast-grep/'.length)) === undefined);
+    appendRuleEvents(repo, opts.today, [...unique, ...kitOnly], suppressed);
+  }
   return { findings: unique, suppressed, exemptions, tier: tierOf(unique), files: src.files.length, trackedIgnored: src.trackedIgnored,
     v1Findings: v1FindingsList.length, kitAstGrep, lexJsFiles, allVisible: src.allVisible, sizes: src.sizes, scannedSet: new Set(src.files) };
 }

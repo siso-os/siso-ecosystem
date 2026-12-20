@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -45,6 +46,19 @@ test('the ledger appends one outcome per reported line and rule, omitting unmatc
   assert.deepEqual(report.rules.map(r => [r.ruleId, r.fired, r.suppressed, r.effectiveFpRate, r.verdict]), [
     [fanout, 1, 0, 0, 'HEALTHY'], [clock, 0, 2, 0.4, 'DISABLE'], [cast, 0, 1, 0.2, 'PROBATION'],
   ]);
+});
+
+test('doctor records kit-only rules and counts each gate-owned match once, including on a warm scan', async (t) => {
+  const { repo, opts, ledger } = fixture(t, ['items.sort();', '[...items].sort();', 'new Date();', ...waived]);
+  const scan = { ...opts, env: { SISO_GATES_CACHE_DIR: join(repo, '.out'), SISO_RULE_EVENTS: '1' }, noCache: false, includeKitAstGrep: true };
+  const expected = [
+    { ruleId: 'ast-grep/v3-mutating-array-sort', kind: 'fire', tsMs },
+    { ruleId: clock, kind: 'fire', tsMs },
+    { ruleId: cast, kind: 'suppress', tsMs },
+  ];
+  await runV2(scan);
+  await runV2(scan);
+  assert.deepEqual(parseLedger(readFileSync(ledger, 'utf8')), [...expected, ...expected]);
 });
 
 test('recording is opt-in, an explicit false wins, and a blocked .siso leaves the verdict unchanged', async (t) => {
@@ -100,4 +114,27 @@ test('the CLI records both engines once and limits fires and suppressions to the
     { ruleId: 'money/parse-float', kind: 'fire', tsMs },
     { ruleId: cast, kind: 'suppress', tsMs },
   ]);
+});
+
+test('CLI usage advertises recording and rejects invalid requests before writing', async (t) => {
+  const { repo, dir } = fixture(t, [dynamic]);
+  const flags = ['--repo', repo, '--record-events'];
+  let error = '';
+  t.mock.method(process.stderr, 'write', (chunk: string | Uint8Array) => { error += String(chunk); return true; });
+  assert.equal(await main([...flags, '--unknown']), 2);
+  assert.match(error, /usage: .*\[--record-events\]/);
+  error = '';
+  assert.equal(await main([...flags, '--write-baseline']), 2);
+  assert.match(error, /need --baseline PATH/);
+  assert.equal(existsSync(dir), false);
+});
+
+test('importing the CLI never runs gates or records events for the caller', (t) => {
+  const { repo, dir } = fixture(t, [dynamic]);
+  const cli = new URL('../bin/siso-gates.ts', import.meta.url);
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', `import "${cli.href}"`, '--', 'caller', '--record-events'],
+    { cwd: repo, encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, '');
+  assert.equal(existsSync(dir), false);
 });
