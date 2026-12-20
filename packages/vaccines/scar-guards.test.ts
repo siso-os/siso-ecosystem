@@ -5,11 +5,12 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { judgeGuardRun, runRepoVaccines, runScarGuardTests, SCAR_GUARD_ENV } from './index.ts';
-import type { GuardCounts, ScarGuardReport } from './index.ts';
+import { judgeGuardRun, loadRepoVaccines, runRepoVaccines, runScarGuardTests, SCAR_GUARD_ENV } from './repo-vaccines.ts';
+import type { GuardCounts, ScarGuardReport } from './repo-vaccines.ts';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const CLI = join(REPO_ROOT, 'packages/vaccines/bin/siso-scar-guards.ts');
+const HARNESS = join(REPO_ROOT, 'packages/vaccines/bin/scar-guard-harness.ts');
 const PASS_GUARD = "import test from 'node:test';\ntest('holds', () => {});\n";
 const GUARDS: Readonly<Record<string, string>> = {
   'guards/pass.test.ts': PASS_GUARD,
@@ -111,7 +112,8 @@ test('an in-repo symlink to a passing test outside the repo fails closed and nev
   symlinkSync(join(outside, 'pass.test.ts'), join(repo, 'guards', 'link.test.ts'));
   const r = runScarGuardTests(repo);
   assert.deepEqual([r.ok, r.executed, row(r, 'guards/link.test.ts').detail], [false, 0, 'missing guard file, or it resolves outside the repo']);
-  const escape = runScarGuardTests(fixtureRepo(t, { 'SCAR-U': '../outside.test.ts', 'SCAR-B': '/etc/passwd.test.ts' }));
+  // '/guards/pass.test.ts' would join onto the repo's passing guard: an absolute path is refused before it is joined.
+  const escape = runScarGuardTests(fixtureRepo(t, { 'SCAR-U': '../outside.test.ts', 'SCAR-B': '/etc/passwd.test.ts', 'SCAR-A': '/guards/pass.test.ts' }));
   assert.equal(escape.ok, false);
   assert.ok(escape.rows.every((x) => x.detail === 'missing guard file, or it resolves outside the repo'));
 });
@@ -135,6 +137,9 @@ test('a malformed SCARS.json entry is a failure, never silently dropped', (t) =>
     'malformed: scars[0] (SCAR-F) lacks title', 'malformed: scars[2] lacks id, machineGuard', 'malformed: scars[3] lacks id, title, machineGuard',
   ]);
   assert.deepEqual([row(r, 'guards/pass.test.ts').ok, r.executed], [true, 1]);
+  const valid = loadRepoVaccines(fixtureRepo(t, [{ id: 'SCAR-P', title: 'ok', machineGuard: 'guards/pass.test.ts' }])).vaccines
+    .find((v) => v.id === 'VAC-SCARS-ENTRIES-VALID');
+  assert.deepEqual([valid?.scarOrigin, valid?.invariant], ['R-W4', 'every SCARS.json entry names a non-empty id, title and machineGuard']);
   const vac = runRepoVaccines(fixtureRepo(t, [{ id: 'SCAR-F', machineGuard: 'guards/fail.test.ts' }]));
   assert.ok(vac.rows.some((x) => x.id === 'VAC-SCARS-ENTRIES-VALID' && x.selfTestPassed && !x.targetPassed), JSON.stringify(vac.rows));
 });
@@ -174,12 +179,13 @@ test('a guard that outlives its budget fails closed', (t) => {
   const scars = [{ id: 'SCAR-W', title: 'slow', machineGuard: 'guards/slow.test.ts' }];
   writeFileSync(join(repo, 'SCARS.json'), JSON.stringify({ schema: 'siso.scars/1', scars }));
   const r = runScarGuardTests(repo, { timeoutMs: 500 });
-  assert.equal(r.ok, false, JSON.stringify(r.rows));
+  // node:test's own timeout ends the guard file and the harness still writes a verdict; the spawn kill is only the backstop.
+  assert.deepEqual([r.ok, r.rows[0]?.detail], [false, 'the guard file failed outside any test (0 registered)'], JSON.stringify(r.rows));
 });
 
 test('siso-scar-guards CLI: exit 0 on the live repo, 1 on a planted failure, 2 on usage', (t) => {
-  const run = (args: readonly string[]): { status: number | null; stdout: string } =>
-    spawnSync(process.execPath, [CLI, ...args], { cwd: REPO_ROOT, encoding: 'utf8', env: { ...process.env, TZ: 'UTC' }, timeout: 120_000 });
+  const run = (args: readonly string[], cli = CLI): { status: number | null; stdout: string; stderr: string } =>
+    spawnSync(process.execPath, [cli, ...args], { cwd: REPO_ROOT, encoding: 'utf8', env: { ...process.env, TZ: 'UTC' }, timeout: 120_000 });
   const live = run(['--repo', REPO_ROOT, '--json']);
   assert.equal(live.status, 0, live.stdout);
   const report: unknown = JSON.parse(live.stdout);
@@ -189,5 +195,8 @@ test('siso-scar-guards CLI: exit 0 on the live repo, 1 on a planted failure, 2 o
   assert.match(bad.stdout, /^FAIL guards\/fail\.test\.ts \(SCAR-F\): fail 1 of 1$/m);
   assert.match(bad.stdout, /^PASS guards\/pass\.test\.ts \(SCAR-P\): pass 1 of 1$/m);
   assert.match(bad.stdout, /^FAIL scar guards: 2\/2 executed$/m);
-  assert.equal(run(['--bogus']).status, 2);
+  const usage = run(['--bogus']);
+  assert.deepEqual([usage.status, /^siso-scar-guards: .*--bogus.*\nusage: siso-scar-guards\.ts/.test(usage.stderr)], [2, true], usage.stderr);
+  const harness = run([], HARNESS);
+  assert.deepEqual([harness.status, harness.stderr], [2, 'usage: scar-guard-harness.ts <verdict.json> <guard file> <timeout ms>\n']);
 });

@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { runRepoVaccines, runVaccineSuite } from './index.ts';
+import { runVaccineSuite } from './index.ts';
+import { runRepoVaccines } from './repo-vaccines.ts';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 

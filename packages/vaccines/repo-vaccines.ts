@@ -40,8 +40,8 @@ function parseScarsFile(repoRoot: string): ScarsFile {
     return { entries: [], errors: ['SCARS.json is not { "schema": "siso.scars/1", "scars": [...] }'] };
   }
   const entries: ScarEntry[] = [], errors: string[] = [];
-  for (const [idx, item] of raw['scars'].entries()) {
-    const row = isRecord(item) ? item : {};
+  for (let idx = 0; idx < raw['scars'].length; idx++) {
+    const item: unknown = raw['scars'][idx], row = isRecord(item) ? item : {};
     const missing = (['id', 'title', 'machineGuard'] as const).filter((k) => !nonEmpty(row[k]));
     const { id, title, machineGuard } = row;
     if (missing.length === 0 && nonEmpty(id) && nonEmpty(title) && nonEmpty(machineGuard)) entries.push({ id, title, machineGuard });
@@ -85,16 +85,14 @@ export function loadRepoVaccines(repoRoot: string): {
   if (scars.length === 0 && errors.length === 0) return { vaccines: [], guardPaths: [], scarCount: 0, malformedScars: 0 };
 
   const guardPaths = scars.map((s) => s.machineGuard);
+  const fixture = (guard: string, bytes: number): RepoVaccineState =>
+    ({ scarCount: scars.length, malformedScars: 0, guardBytes: { [guard]: bytes }, statusBytes: 240, statusHowToUpdate: 'node bin/siso.ts route <task>' });
   const scarVaccines: ScarVaccine<RepoVaccineState>[] = scars.map((s) => ({
     id: `VAC-${s.id}`,
     scarOrigin: s.id,
     invariant: `${s.machineGuard} enforces ${s.title}`,
-    brokenFixture: {
-      scarCount: scars.length, malformedScars: 0, guardBytes: { [s.machineGuard]: 0 }, statusBytes: 240, statusHowToUpdate: 'node bin/siso.ts route <task>',
-    },
-    fixedFixture: {
-      scarCount: scars.length, malformedScars: 0, guardBytes: { [s.machineGuard]: 256 }, statusBytes: 240, statusHowToUpdate: 'node bin/siso.ts route <task>',
-    },
+    brokenFixture: fixture(s.machineGuard, 0),
+    fixedFixture: fixture(s.machineGuard, 256),
     check: (state) => {
       const bytes = state.guardBytes[s.machineGuard] ?? 0;
       return bytes > 0 ? { ok: true } : { ok: false, detail: `missing or empty machineGuard ${s.machineGuard}` };
@@ -204,27 +202,22 @@ function readVerdict(file: string): GuardCounts | null {
 
 /** The guard's real path when it is a file inside the repo's real path (symlinks resolved on both sides), else null. */
 function containedGuard(rootReal: string, guard: string): string | null {
-  if (isAbsolute(guard)) return null;
-  try {
-    const target = realpathSync(join(rootReal, guard));
-    const rel = relative(rootReal, target);
-    return rel !== '' && !isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${sep}`) && statSync(target).isFile() ? target : null;
-  } catch { return null; }
+  if (isAbsolute(guard) || !existsSync(join(rootReal, guard))) return null;
+  const target = realpathSync(join(rootReal, guard)), rel = relative(rootReal, target);
+  return rel !== '' && !isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${sep}`) && statSync(target).isFile() ? target : null;
 }
 
 /** Run one contained guard through the harness; the verdict comes back in a fresh temp file, never on stdout. */
 interface GuardRun { readonly exit: number | null; readonly counts: GuardCounts | null; readonly error: string | null }
 function runGuard(rootReal: string, target: string, base: NodeJS.ProcessEnv, timeoutMs: number): GuardRun {
-  const dir = mkdtempSync(join(tmpdir(), 'siso-scar-verdict-'));
-  try {
-    const verdict = join(dir, 'verdict.json');
-    const env: NodeJS.ProcessEnv = { ...base, TZ: 'UTC', [SCAR_GUARD_ENV]: '1' };
-    delete env['NODE_TEST_CONTEXT'];
-    const r = spawnSync(process.execPath, [HARNESS, verdict, target, String(timeoutMs)], {
-      cwd: rootReal, env, stdio: 'ignore', timeout: timeoutMs + 10_000, killSignal: 'SIGKILL',
-    });
-    return { exit: r.status, counts: r.error ? null : readVerdict(verdict), error: r.error ? r.error.message : null };
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+  const dir = mkdtempSync(join(tmpdir(), 'siso-scar-verdict-')), verdict = join(dir, 'verdict.json');
+  const env: NodeJS.ProcessEnv = { ...base, TZ: 'UTC', [SCAR_GUARD_ENV]: '1' };
+  delete env['NODE_TEST_CONTEXT'];
+  const opts = { cwd: rootReal, env, stdio: 'ignore', timeout: timeoutMs + 10_000, killSignal: 'SIGKILL' } as const;
+  const r = spawnSync(process.execPath, [HARNESS, verdict, target, String(timeoutMs)], opts);
+  const run = { exit: r.status, counts: r.error ? null : readVerdict(verdict), error: r.error ? r.error.message : null };
+  rmSync(dir, { recursive: true, force: true });
+  return run;
 }
 
 /** Run each distinct `.test.ts` machineGuard in SCARS.json; fails closed when one exists and none executed. */
