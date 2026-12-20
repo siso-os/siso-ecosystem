@@ -1,17 +1,41 @@
 id: ban-unbounded-promise-all
 snapshots:
+  "await Promise.all([a, ...items].map(fn));":
+    labels:
+    - source: Promise.all([a, ...items].map(fn))
+      style: primary
+      start: 6
+      end: 40
+  await Promise.all(items.filter(keep).map(fn));:
+    labels:
+    - source: Promise.all(items.filter(keep).map(fn))
+      style: primary
+      start: 6
+      end: 45
   await Promise.all(items.map(fn));:
     labels:
     - source: Promise.all(items.map(fn))
       style: primary
       start: 6
       end: 32
+  await Promise.all(items.slice(0).map(fn));:
+    labels:
+    - source: Promise.all(items.slice(0).map(fn))
+      style: primary
+      start: 6
+      end: 41
   await Promise.allSettled(items.map((x) => go(x)));:
     labels:
     - source: Promise.allSettled(items.map((x) => go(x)))
       style: primary
       start: 6
       end: 49
+  "await Promise.allSettled(items.slice(0, items.length).map(fn));":
+    labels:
+    - source: Promise.allSettled(items.slice(0, items.length).map(fn))
+      style: primary
+      start: 6
+      end: 62
   "for (;;) { step(); }":
     labels:
     - source: for (;;) { step(); }
@@ -31,6 +55,12 @@ snapshots:
     - source: ;
       style: secondary
       start: 16
+      end: 17
+  while (1) step();:
+    labels:
+    - source: while (1) step();
+      style: primary
+      start: 0
       end: 17
   "while (true) { step(); }":
     labels:

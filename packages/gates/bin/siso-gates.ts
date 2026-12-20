@@ -2,6 +2,7 @@
 // node packages/gates/bin/siso-gates.ts [check] [--repo DIR] [--config FILE] [--baseline FILE.json|DIR]
 //   [--write-baseline | --init-baseline] [--only gate,gate] [--workers N] [--json] [--today YYYY-MM-DD] [--fail-below T0..T3] [--no-v2]
 //   [--tree SHA --out FILE.json]: also writes the audit receipt the next-work router reads (tier, hard, soft findings).
+//   [--record-events]: append gate outcomes to .siso/rule-events.jsonl (also SISO_RULE_EVENTS=1).
 // Exit 0: no error finding beyond the baseline (and the tier is at or above --fail-below). 1: a new finding, a baseline
 // that would grow, or a tier below the floor. 2: bad usage. `--root` is an alias of `--repo`.
 // The tier is a grade, not the regression check (audit G2): error findings a --baseline holds still count, as
@@ -21,10 +22,11 @@ import { isRecord } from '../../contract/contract.api.ts';
 import { formatText, toJson } from '../report.ts';
 import { isTier, tierBelow, trustTier } from '../tier.ts';
 import { runV2 } from '../v2/engine.ts';
+import { appendRuleEvents } from '../v2/rule-events.ts';
 import { formatFinding as formatV2 } from '../v2/types.ts';
 
 const USAGE = 'usage: siso-gates.ts [check] [--repo DIR] [--config FILE] [--baseline PATH] [--write-baseline|--init-baseline] '
-  + '[--only a,b] [--workers N] [--json] [--fail-below T3] [--changed [--base REF]] [--tree SHA --out FILE] [--no-v2] [--] [FILE ...]\n';
+  + '[--only a,b] [--workers N] [--json] [--fail-below T3] [--changed [--base REF]] [--tree SHA --out FILE] [--record-events] [--no-v2] [--] [FILE ...]\n';
 
 function changedFilesOf(root: string, base: string): string[] {
   const git = (args: string[]) => spawnSync('git', ['-C', root, ...args], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
@@ -38,14 +40,14 @@ function changedFilesOf(root: string, base: string): string[] {
   return [...tracked, ...list(['ls-files', '-o', '-z', '--exclude-standard'])];
 }
 
-async function main(argv: readonly string[]): Promise<number> {
+export async function main(argv: readonly string[]): Promise<number> {
   const rest = argv[0] === 'check' ? argv.slice(1) : argv;
   const separator = rest.indexOf('--');
   const flags = separator < 0 ? rest : rest.slice(0, separator);
   const positional = separator < 0 ? [] : rest.slice(separator + 1);
   // An unknown flag is a usage error (exit 2), never a silently weaker run.
   const VALUED = new Set(['--repo', '--root', '--config', '--baseline', '--only', '--workers', '--today', '--fail-below', '--base', '--tree', '--out']);
-  const BARE = new Set(['--write-baseline', '--init-baseline', '--json', '--no-v2', '--changed']);
+  const BARE = new Set(['--write-baseline', '--init-baseline', '--json', '--no-v2', '--changed', '--record-events']);
   for (let i = 0; i < flags.length; i++) {
     const a = flags[i] ?? '';
     if (!a.startsWith('-')) { positional.push(a); continue; }
@@ -105,7 +107,7 @@ async function main(argv: readonly string[]): Promise<number> {
   const withV2 = !flags.includes('--no-v2') && (writeMode === undefined || v2Base !== null)
     && (only === undefined || only.split(',').includes('v2'));
   const scoped = writeMode ? null : changed;
-  const [r, v2Raw] = await Promise.all([
+  const [r, result] = await Promise.all([
     check(root, config, {
       today, ...paths,
       ...(full && changed && !writeMode ? { reportPaths: changed } : {}),
@@ -114,9 +116,15 @@ async function main(argv: readonly string[]): Promise<number> {
       ...(writeMode ? { writeBaseline: writeMode } : {}),
       ...(selected ? { only: selected.filter(g => g !== 'v2') } : {}),
     }),
-    withV2 ? runV2({ repo: root, today, v1: false, ...paths }).then((res) => res.findings) : Promise.resolve([]),
+    withV2 ? runV2({ repo: root, today, v1: false, recordRuleEvents: false, ...paths }) : null,
   ]);
+  const v2Raw = result?.findings ?? [];
   const v2 = full && scoped ? v2Raw.filter(f => scoped.has(f.file)) : v2Raw;
+  // The CLI runs v1 separately. Record both engines once, after applying the reporting scope.
+  if (flags.includes('--record-events') || process.env['SISO_RULE_EVENTS'] === '1') {
+    const suppressed = result?.suppressed ?? [];
+    appendRuleEvents(root, today, [...r.findings, ...v2], scoped ? suppressed.filter(f => scoped.has(f.file)) : suppressed);
+  }
   const v2Errors = v2.filter((f) => f.severity === 'error');
   const v2Gates = v2Base === null ? [] : [...new Set([...v2Errors.map((f) => f.gate),
     ...Object.keys(loadBaseline(v2Base) ?? {}).filter((g) => g.startsWith('v2/'))])].toSorted();
@@ -177,4 +185,4 @@ async function main(argv: readonly string[]): Promise<number> {
   return belowFloor || v2Hard.length > 0 ? 1 : r.exitCode;
 }
 
-process.exitCode = await main(process.argv.slice(2));
+if (import.meta.main) process.exitCode = await main(process.argv.slice(2));

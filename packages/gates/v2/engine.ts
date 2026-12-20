@@ -13,6 +13,7 @@ import {
   buildGraphFromFacts, cycleFindings, deadExportFindings, layerFindings, readLayers, trackedIgnoredFindings, type FileGraphFacts,
 } from './layer-order.ts';
 import { lintOwnersSplit } from './lint-owners.ts';
+import { appendRuleEvents } from './rule-events.ts';
 import { listSources } from './source.ts';
 import { asFinding, tierOf, type Finding, type TierResult } from './types.ts';
 
@@ -20,6 +21,8 @@ type Env = Readonly<Record<string, string | undefined>>;
 export interface V2Options {
   readonly repo: string; readonly today: string; readonly env?: Env; readonly paths?: ReadonlySet<string>;
   readonly v1?: boolean; readonly workers?: number; readonly includeKitAstGrep?: boolean; readonly noCache?: boolean;
+  /** Append gate outcomes at UTC midnight of today. Defaults to SISO_RULE_EVENTS=1. */
+  readonly recordRuleEvents?: boolean;
   /** Only doctor executes guards. Return null on a strict pass, otherwise a short failure reason. */
   readonly runFastScar?: (file: string) => string | null;
 }
@@ -146,6 +149,7 @@ export async function runV2(opts: V2Options): Promise<V2Result> {
     const k = `${f.file}:${f.line}:${f.rule}`; return seen.has(k) ? false : (seen.add(k), true);
   })
     .toSorted((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.rule.localeCompare(b.rule));
+  if (opts.recordRuleEvents ?? env['SISO_RULE_EVENTS'] === '1') appendRuleEvents(repo, opts.today, unique, suppressed);
   return { findings: unique, suppressed, exemptions, tier: tierOf(unique), files: src.files.length, trackedIgnored: src.trackedIgnored,
     v1Findings: v1FindingsList.length, kitAstGrep, lexJsFiles, allVisible: src.allVisible, sizes: src.sizes, scannedSet: new Set(src.files) };
 }

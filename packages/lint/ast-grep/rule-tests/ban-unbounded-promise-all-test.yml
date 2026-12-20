@@ -1,12 +1,22 @@
 id: ban-unbounded-promise-all
 valid:
   - "await Promise.all([a(), b()]);"
+  - "await Promise.allSettled([a(), b()]);"
+  - "await Promise.all([a, b].map(run));"
+  - "await Promise.allSettled([a, b].map(x => run(x)));"
+  - "await Promise.all(items.slice(0, 4).map(run));"
   - "await mapBounded(items, 4, fn);"
   - "for (let i = 0; i < MAX; i++) step(i);"
+  - "for (const x of [a, b]) step(x);"
   - "while (i < MAX) i++;"
 invalid:
   - "await Promise.all(items.map(fn));"
   - "await Promise.allSettled(items.map((x) => go(x)));"
+  - "await Promise.all([a, ...items].map(fn));"
+  - "await Promise.allSettled(items.slice(0, items.length).map(fn));"
+  - "await Promise.all(items.slice(0).map(fn));"
+  - "await Promise.all(items.filter(keep).map(fn));"
+  - "while (1) step();"
   - "while (true) { step(); }"
   - "for (;;) { step(); }"
   - "for (let i = 0; ; i++) { step(i); }"

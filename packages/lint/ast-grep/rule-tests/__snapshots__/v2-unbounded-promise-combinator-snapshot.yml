@@ -12,12 +12,30 @@ snapshots:
       style: primary
       start: 6
       end: 42
+  await Promise.all(items.map(run));:
+    labels:
+    - source: Promise.all(items.map(run))
+      style: primary
+      start: 6
+      end: 33
+  "await Promise.all(items.slice(0, n).map(run));":
+    labels:
+    - source: Promise.all(items.slice(0, n).map(run))
+      style: primary
+      start: 6
+      end: 45
   await Promise.all(jobs);:
     labels:
     - source: Promise.all(jobs)
       style: primary
       start: 6
       end: 23
+  "await Promise.allSettled([a, ...jobs].map(run));":
+    labels:
+    - source: Promise.allSettled([a, ...jobs].map(run))
+      style: primary
+      start: 6
+      end: 47
   await Promise.allSettled(tasks);:
     labels:
     - source: Promise.allSettled(tasks)
