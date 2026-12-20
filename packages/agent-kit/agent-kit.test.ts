@@ -13,8 +13,9 @@ import { listFiles } from '../rewrite-gates/index.ts';
 import { KIT_ROOT, makeTmp, put, runTs } from '../../test-support/support.ts';
 import {
   ADAPTERS, HARNESS_TARGETS, KIT_LAYERS, LOCK_FILE, ROUTE_CLASSES, T3_MANIFEST, checkHarvestBundle, diffAgentKit, doctorAgentKit, nodeExec,
-  probeAdapters, rollbackAgentKit, skillEvalProblem, SPAWN_SCHEMA, spawnAgent, syncAgentKit, validateAdapterDeclarations, validateAdapterPolicy,
+  probeAdapters, rollbackAgentKit, skillEvalProblem, SPAWN_SCHEMA, spawnAgent, validateAdapterDeclarations, validateAdapterPolicy,
 } from './index.ts';
+import { syncAgentKit } from './sync.ts';
 import { runRouteCheck } from './route-check.ts';
 import type { AdapterSpec, GateReport, SyncOptions } from './index.ts';
 
