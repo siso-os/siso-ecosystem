@@ -74,3 +74,25 @@ test('script and workflow checks ignore nested decoys and attribute real calls t
   assert.deepEqual(checkWorkflowScripts('w.yml', workflow('run: >-\n          # check\n          npm run fake'), new Set()), []);
   assert.deepEqual(checkWorkflowScripts('w.yml', workflow('run: |\n          # check\n          npm run real'), new Set()).map((f) => f.line), [6]);
 });
+
+test('a first-step proof needs its own preflight even when the preceding job ran one', () => {
+  const text = [
+    'jobs:', '  fast:', '    steps:', `      - run: ${selfTest}`,
+    '  heavy:', '    steps:', `      - run: ${proof}`, '',
+  ].join('\r\n');
+  const findings = inspect(text);
+  assert.deepEqual(findings.map((f) => [f.rule, f.line]), [['workflow/formal-self-test', 7]]);
+  assert.match(findings[0]?.message ?? '', /job heavy model-checks before/);
+  const fast = checkPlaneWorkflow('verify.yml', text, { hostTools: [], quint: false, proof: false })
+    .filter((f) => f.rule === 'workflow/fast-job');
+  assert.ok(fast.length > 0 && fast.every((f) => f.line === 2));
+});
+
+test('escaped continuations form one command and diagnostics report decoded controls', () => {
+  const continued = selfTest.replace('formal.ts', 'for\\\n          mal.ts');
+  assert.deepEqual(rules(`run: "${continued}"`), []);
+  const disabled = inspect(workflow(`run: ${selfTest}\n        "continue-on-error" : "\\x74rue"`));
+  assert.match(disabled[0]?.message ?? '', /continue-on-error: true/);
+  const custom = inspect(workflow(`'shell': "true\\_{0}"\n        'run': ${selfTest}`));
+  assert.match(custom[0]?.message ?? '', /shell: true\u00a0\{0\}/);
+});
