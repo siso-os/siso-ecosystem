@@ -1,0 +1,30 @@
+{
+  "schema": "siso.feature-receipt/2",
+  "feature": "vaccines.scar-guards",
+  "verifier": "node --test packages/vaccines/scar-guards.test.ts",
+  "runs": [
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 12
+    },
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 12
+    }
+  ],
+  "inputs": {
+    "files": 5,
+    "sha256": "208823a056cb6c7c24d7b7cc2167f5fcb1907335dc5002be32c200d8a91742e2"
+  },
+  "planted": {
+    "mutants": [
+      "M-A2-SCAR-GUARD-SKIP"
+    ],
+    "killed": [
+      "M-A2-SCAR-GUARD-SKIP"
+    ]
+  },
+  "ms": 30531
+}
