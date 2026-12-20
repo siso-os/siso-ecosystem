@@ -1,13 +1,20 @@
 // Repository Scar Vaccine Loader: compiles SCARS.json + built-in structural repo invariants into
 // executable, self-testing ScarVaccine suites so `siso vaccines` runs real checks and fails on 0 vaccines.
-import { existsSync, readFileSync, statSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+// runScarGuardTests executes every `.test.ts` machineGuard, so a guard that exists but fails, skips or registers
+// nothing is red, not merely present.
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { isRecord, parseJson } from '../contract/contract.api.ts';
 import { runVaccineSuite } from './vaccine.ts';
 import type { ScarVaccine, VaccineSuiteReport } from './vaccine.ts';
 
 export interface RepoVaccineState {
   readonly scarCount: number;
+  /** SCARS.json entries (or the file itself) that could not be read as { id, title, machineGuard }. */
+  readonly malformedScars: number;
   readonly guardBytes: Readonly<Record<string, number>>;
   readonly statusBytes: number | null;
   readonly statusHowToUpdate: string | null;
@@ -19,25 +26,34 @@ interface ScarEntry {
   readonly machineGuard: string;
 }
 
-function parseScarsFile(repoRoot: string): readonly ScarEntry[] {
+interface ScarsFile { readonly entries: readonly ScarEntry[]; readonly errors: readonly string[] }
+
+const nonEmpty = (v: unknown): v is string => typeof v === 'string' && v.trim() !== '';
+
+/** Every SCARS.json entry, strictly: an entry without a non-empty string id, title and machineGuard is an error, not skipped. */
+function parseScarsFile(repoRoot: string): ScarsFile {
   const path = join(repoRoot, 'SCARS.json');
-  if (!existsSync(path)) return [];
-  const raw = parseJson(readFileSync(path, 'utf8'));
-  if (!isRecord(raw) || raw['schema'] !== 'siso.scars/1' || !Array.isArray(raw['scars'])) return [];
-  const out: ScarEntry[] = [];
-  for (const item of raw['scars']) {
-    if (!isRecord(item)) continue;
-    const id = item['id'];
-    const title = item['title'];
-    const machineGuard = item['machineGuard'];
-    if (typeof id === 'string' && id !== '' && typeof title === 'string' && typeof machineGuard === 'string' && machineGuard !== '') {
-      out.push({ id, title, machineGuard });
-    }
+  if (!existsSync(path)) return { entries: [], errors: [] };
+  let raw: unknown;
+  try { raw = parseJson(readFileSync(path, 'utf8')); } catch { return { entries: [], errors: ['SCARS.json is not valid JSON'] }; }
+  if (!isRecord(raw) || raw['schema'] !== 'siso.scars/1' || !Array.isArray(raw['scars'])) {
+    return { entries: [], errors: ['SCARS.json is not { "schema": "siso.scars/1", "scars": [...] }'] };
   }
-  return out;
+  const entries: ScarEntry[] = [], errors: string[] = [];
+  for (let idx = 0; idx < raw['scars'].length; idx++) {
+    const item: unknown = raw['scars'][idx], row = isRecord(item) ? item : {};
+    const missing = (['id', 'title', 'machineGuard'] as const).filter((k) => !nonEmpty(row[k]));
+    const { id, title, machineGuard } = row;
+    const label = `scars[${String(idx)}]${nonEmpty(id) ? ` (${id})` : ''}`;
+    if (!nonEmpty(id) || !nonEmpty(title) || !nonEmpty(machineGuard)) errors.push(`${label} lacks ${missing.join(', ')}`);
+    else if (machineGuard !== machineGuard.trim() || /\p{Cc}/u.test(machineGuard)) {
+      errors.push(`${label} has invalid machineGuard whitespace or control characters`);
+    } else entries.push({ id, title, machineGuard });
+  }
+  return { entries, errors };
 }
 
-export function scanRepoVaccineState(repoRoot: string, guardPaths: readonly string[], scarCount: number): RepoVaccineState {
+export function scanRepoVaccineState(repoRoot: string, guardPaths: readonly string[], scarCount: number, malformedScars = 0): RepoVaccineState {
   const root = resolve(repoRoot);
   const guardBytes: Record<string, number> = {};
   for (const rel of guardPaths) {
@@ -57,7 +73,7 @@ export function scanRepoVaccineState(repoRoot: string, guardPaths: readonly stri
       statusHowToUpdate = null;
     }
   }
-  return { scarCount, guardBytes, statusBytes, statusHowToUpdate };
+  return { scarCount, malformedScars, guardBytes, statusBytes, statusHowToUpdate };
 }
 
 /** Build real, self-tested ScarVaccines from the repo's SCARS.json registry plus built-in repo invariants. */
@@ -65,18 +81,21 @@ export function loadRepoVaccines(repoRoot: string): {
   readonly vaccines: readonly ScarVaccine<RepoVaccineState>[];
   readonly guardPaths: readonly string[];
   readonly scarCount: number;
+  readonly malformedScars: number;
 } {
   const root = resolve(repoRoot);
-  const scars = parseScarsFile(root);
-  if (scars.length === 0) return { vaccines: [], guardPaths: [], scarCount: 0 };
+  const { entries: scars, errors } = parseScarsFile(root);
+  if (scars.length === 0 && errors.length === 0) return { vaccines: [], guardPaths: [], scarCount: 0, malformedScars: 0 };
 
   const guardPaths = scars.map((s) => s.machineGuard);
+  const fixture = (guard: string, bytes: number): RepoVaccineState =>
+    ({ scarCount: scars.length, malformedScars: 0, guardBytes: { [guard]: bytes }, statusBytes: 240, statusHowToUpdate: 'node bin/siso.ts route <task>' });
   const scarVaccines: ScarVaccine<RepoVaccineState>[] = scars.map((s) => ({
     id: `VAC-${s.id}`,
     scarOrigin: s.id,
     invariant: `${s.machineGuard} enforces ${s.title}`,
-    brokenFixture: { scarCount: scars.length, guardBytes: { [s.machineGuard]: 0 }, statusBytes: 240, statusHowToUpdate: 'node bin/siso.ts route <task>' },
-    fixedFixture: { scarCount: scars.length, guardBytes: { [s.machineGuard]: 256 }, statusBytes: 240, statusHowToUpdate: 'node bin/siso.ts route <task>' },
+    brokenFixture: fixture(s.machineGuard, 0),
+    fixedFixture: fixture(s.machineGuard, 256),
     check: (state) => {
       const bytes = state.guardBytes[s.machineGuard] ?? 0;
       return bytes > 0 ? { ok: true } : { ok: false, detail: `missing or empty machineGuard ${s.machineGuard}` };
@@ -85,19 +104,27 @@ export function loadRepoVaccines(repoRoot: string): {
 
   const builtinVaccines: ScarVaccine<RepoVaccineState>[] = [
     {
+      id: 'VAC-SCARS-ENTRIES-VALID',
+      scarOrigin: 'R-W4',
+      invariant: 'every SCARS.json entry names a non-empty id, title and machineGuard',
+      brokenFixture: { scarCount: 1, malformedScars: 1, guardBytes: {}, statusBytes: 240, statusHowToUpdate: 'node bin/siso.ts route <task>' },
+      fixedFixture: { scarCount: 1, malformedScars: 0, guardBytes: {}, statusBytes: 240, statusHowToUpdate: 'node bin/siso.ts route <task>' },
+      check: (state) => (state.malformedScars === 0 ? { ok: true } : { ok: false, detail: `${String(state.malformedScars)} malformed SCARS.json entries` }),
+    },
+    {
       id: 'VAC-SCARS-REGISTRY-NONEMPTY',
       scarOrigin: 'FORENSIC-1',
       invariant: 'SCARS.json must declare >= 1 machine-guarded scar',
-      brokenFixture: { scarCount: 0, guardBytes: {}, statusBytes: 240, statusHowToUpdate: 'node bin/siso.ts route <task>' },
-      fixedFixture: { scarCount: 1, guardBytes: {}, statusBytes: 240, statusHowToUpdate: 'node bin/siso.ts route <task>' },
+      brokenFixture: { scarCount: 0, malformedScars: 0, guardBytes: {}, statusBytes: 240, statusHowToUpdate: 'node bin/siso.ts route <task>' },
+      fixedFixture: { scarCount: 1, malformedScars: 0, guardBytes: {}, statusBytes: 240, statusHowToUpdate: 'node bin/siso.ts route <task>' },
       check: (state) => (state.scarCount > 0 ? { ok: true } : { ok: false, detail: 'SCARS.json contains 0 scars' }),
     },
     {
       id: 'VAC-STATUS-ROUTE-VALID',
       scarOrigin: 'FORENSIC-1',
       invariant: 'BEDROCK-STATUS.json <= 400 bytes with valid route verb',
-      brokenFixture: { scarCount: 1, guardBytes: {}, statusBytes: 512, statusHowToUpdate: 'node bin/siso.ts ctx <task>' },
-      fixedFixture: { scarCount: 1, guardBytes: {}, statusBytes: 240, statusHowToUpdate: 'node bin/siso.ts route <task>' },
+      brokenFixture: { scarCount: 1, malformedScars: 0, guardBytes: {}, statusBytes: 512, statusHowToUpdate: 'node bin/siso.ts ctx <task>' },
+      fixedFixture: { scarCount: 1, malformedScars: 0, guardBytes: {}, statusBytes: 240, statusHowToUpdate: 'node bin/siso.ts route <task>' },
       check: (state) => {
         if (state.statusBytes === null) return { ok: false, detail: 'BEDROCK-STATUS.json missing' };
         if (state.statusBytes > 400) return { ok: false, detail: `BEDROCK-STATUS.json is ${state.statusBytes}B > 400B` };
@@ -109,12 +136,117 @@ export function loadRepoVaccines(repoRoot: string): {
     },
   ];
 
-  return { vaccines: [...scarVaccines, ...builtinVaccines], guardPaths, scarCount: scars.length };
+  return { vaccines: [...scarVaccines, ...builtinVaccines], guardPaths, scarCount: scars.length, malformedScars: errors.length };
 }
 
 /** Load and execute all repo scar vaccines against `repoRoot`; fails closed if 0 vaccines load. */
 export function runRepoVaccines(repoRoot: string): VaccineSuiteReport {
-  const { vaccines, guardPaths, scarCount } = loadRepoVaccines(repoRoot);
-  const state = scanRepoVaccineState(repoRoot, guardPaths, scarCount);
+  const { vaccines, guardPaths, scarCount, malformedScars } = loadRepoVaccines(repoRoot);
+  const state = scanRepoVaccineState(repoRoot, guardPaths, scarCount, malformedScars);
   return runVaccineSuite(vaccines, state);
+}
+
+/** Set in each guard's environment: a guard that re-enters runScarGuardTests is refused, never recursed. */
+export const SCAR_GUARD_ENV = 'SISO_SCAR_GUARD_RUN';
+const HARNESS = join(dirname(fileURLToPath(import.meta.url)), 'bin', 'scar-guard-harness.ts');
+
+/** What node:test's own events counted for one guard (scar-guard-harness.ts), never parsed from the guard's output. */
+export interface GuardCounts {
+  readonly tests: number; readonly pass: number; readonly fail: number;
+  readonly skipped: number; readonly todo: number; readonly cancelled: number;
+  /** A suite, file or runner failed outside the individual test counts. */
+  readonly fileFailed: boolean;
+}
+
+export interface ScarGuardRow {
+  readonly guard: string;
+  readonly scars: readonly string[];
+  readonly ok: boolean;
+  readonly counts: GuardCounts | null;
+  readonly detail: string;
+}
+
+export interface ScarGuardReport {
+  readonly schema: 'siso.scar-guards/1';
+  /** Distinct `.test.ts` machineGuards SCARS.json names, plus one row per malformed entry. */
+  readonly guards: number;
+  /** Guards that registered at least one real test (a missing, crashed, empty or refused guard executed nothing). */
+  readonly executed: number;
+  readonly ok: boolean;
+  readonly rows: readonly ScarGuardRow[];
+}
+
+/** A guard passes only when >= 1 real test registered and every one passed: none failed, skipped, todo or cancelled. */
+export function judgeGuardRun(exit: number | null, c: GuardCounts | null): { readonly ok: boolean; readonly detail: string } {
+  if (c === null) return { ok: false, detail: `no verdict (harness exit ${String(exit)}): the guard never ran to the end` };
+  if (c.fileFailed) return { ok: false, detail: `the guard file failed outside any test (${String(c.tests)} registered)` };
+  if (c.tests === 0) return { ok: false, detail: 'registered 0 tests: an empty guard proves nothing' };
+  const bad = (['fail', 'skipped', 'todo', 'cancelled'] as const).filter((k) => c[k] > 0);
+  if (bad.length > 0) return { ok: false, detail: `${bad.map((k) => `${k} ${String(c[k])}`).join(', ')} of ${String(c.tests)}` };
+  if (c.pass !== c.tests) return { ok: false, detail: `pass ${String(c.pass)} of ${String(c.tests)}` };
+  if (exit !== 0) return { ok: false, detail: `harness exit ${String(exit)} with ${String(c.pass)} passing` };
+  return { ok: true, detail: `pass ${String(c.pass)} of ${String(c.tests)}` };
+}
+
+const count = (v: unknown): number | null => (typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : null);
+
+/** The harness's verdict file, strictly: any missing or mistyped field is no verdict. */
+function readVerdict(file: string): GuardCounts | null {
+  if (!existsSync(file)) return null;
+  let parsed: unknown;
+  try { parsed = parseJson(readFileSync(file, 'utf8')); } catch { return null; }
+  const raw = parsed;
+  if (!isRecord(raw) || raw['schema'] !== 'siso.scar-guard-verdict/1' || typeof raw['fileFailed'] !== 'boolean') return null;
+  const tests = count(raw['tests']), pass = count(raw['pass']), fail = count(raw['fail']);
+  const skipped = count(raw['skipped']), todo = count(raw['todo']), cancelled = count(raw['cancelled']);
+  if (tests === null || pass === null || fail === null || skipped === null || todo === null || cancelled === null) return null;
+  return { tests, pass, fail, skipped, todo, cancelled, fileFailed: raw['fileFailed'] };
+}
+
+/** The guard's real path when it is a file inside the repo's real path (symlinks resolved on both sides), else null. */
+function containedGuard(rootReal: string, guard: string): string | null {
+  if (isAbsolute(guard) || !existsSync(join(rootReal, guard))) return null;
+  const target = realpathSync(join(rootReal, guard)), rel = relative(rootReal, target);
+  return rel !== '' && !isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${sep}`) && statSync(target).isFile() ? target : null;
+}
+
+/** Run one contained guard through the harness; the verdict comes back in a fresh temp file, never on stdout. */
+interface GuardRun { readonly exit: number | null; readonly counts: GuardCounts | null; readonly error: string | null }
+function runGuard(rootReal: string, target: string, base: NodeJS.ProcessEnv, timeoutMs: number): GuardRun {
+  const env: NodeJS.ProcessEnv = { ...base, TZ: 'UTC', [SCAR_GUARD_ENV]: '1' };
+  delete env['NODE_TEST_CONTEXT'];
+  const opts = { cwd: rootReal, env, stdio: 'ignore', timeout: timeoutMs + 10_000, killSignal: 'SIGKILL' } as const;
+  const dir = mkdtempSync(join(tmpdir(), 'siso-scar-verdict-'));
+  try {
+    const verdict = join(dir, 'verdict.json');
+    const r = spawnSync(process.execPath, [HARNESS, verdict, target, String(timeoutMs)], opts);
+    return { exit: r.status, counts: r.error ? null : readVerdict(verdict), error: r.error ? r.error.message : null };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** Run each distinct `.test.ts` machineGuard in SCARS.json; fails closed when one exists and none executed. */
+export function runScarGuardTests(repoRoot: string, opts: { readonly timeoutMs?: number; readonly env?: NodeJS.ProcessEnv } = {}): ScarGuardReport {
+  const rootReal = realpathSync(resolve(repoRoot));
+  const base = opts.env ?? process.env;
+  const nested = process.env[SCAR_GUARD_ENV] === '1' || opts.env?.[SCAR_GUARD_ENV] === '1';
+  const { entries, errors } = parseScarsFile(rootReal);
+  const rows: ScarGuardRow[] = errors.map((e) => ({ guard: 'SCARS.json', scars: [], ok: false, counts: null, detail: `malformed: ${e}` }));
+  const byGuard = new Map<string, string[]>();
+  for (const s of entries) {
+    if (!s.machineGuard.endsWith('.test.ts')) continue;
+    byGuard.set(s.machineGuard, [...(byGuard.get(s.machineGuard) ?? []), s.id]);
+  }
+  for (const [guard, scars] of byGuard) {
+    const fail = (detail: string): ScarGuardRow => ({ guard, scars, ok: false, counts: null, detail });
+    if (nested) { rows.push(fail('refused: a scar guard re-entered runScarGuardTests')); continue; }
+    const target = containedGuard(rootReal, guard);
+    if (target === null) { rows.push(fail('missing guard file, or it resolves outside the repo')); continue; }
+    const r = runGuard(rootReal, target, base, opts.timeoutMs ?? 120_000);
+    const verdict = r.error !== null ? { ok: false, detail: `did not finish: ${r.error}` } : judgeGuardRun(r.exit, r.counts);
+    rows.push({ guard, scars, ok: verdict.ok, counts: r.counts, detail: verdict.detail });
+  }
+  const executed = rows.filter((r) => (r.counts?.tests ?? 0) > 0).length;
+  return { schema: 'siso.scar-guards/1', guards: rows.length, executed, ok: rows.every((r) => r.ok) && (byGuard.size === 0 || executed > 0), rows };
 }

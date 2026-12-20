@@ -2168,6 +2168,10 @@
    "paths": [
     "packages/vaccines/vaccine.ts",
     "packages/vaccines/index.ts",
+    "packages/vaccines/repo-vaccines.ts",
+    "packages/vaccines/scar-guards.test.ts",
+    "packages/vaccines/bin/siso-scar-guards.ts",
+    "packages/vaccines/bin/scar-guard-harness.ts",
     "packages/evolve/wave2b-direct.test.ts"
    ],
    "verifier": [
@@ -2181,6 +2185,29 @@
      "file": "packages/vaccines/vaccine.ts",
      "from": "const selfTestPassed = !broken.ok && fixed.ok;",
      "to": "const selfTestPassed = true;"
+    }
+   ]
+  },
+  {
+   "id": "vaccines.scar-guards",
+   "paths": [
+    "packages/vaccines/repo-vaccines.ts",
+    "packages/vaccines/index.ts",
+    "packages/vaccines/bin/siso-scar-guards.ts",
+    "packages/vaccines/bin/scar-guard-harness.ts",
+    "packages/vaccines/scar-guards.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/vaccines/scar-guards.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-A2-SCAR-GUARD-SKIP",
+     "file": "packages/vaccines/repo-vaccines.ts",
+     "from": "const bad = (['fail', 'skipped', 'todo', 'cancelled'] as const).filter((k) => c[k] > 0);",
+     "to": "const bad = (['fail'] as const).filter((k) => c[k] > 0);"
     }
    ]
   },

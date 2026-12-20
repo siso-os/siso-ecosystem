@@ -8,7 +8,10 @@ import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { describe, test, type TestContext } from 'node:test'
 import { makeTmp, put, requireTool } from '../../test-support/harness.ts'
-import { countOperations, isLoopbackUrl, main, normalizeSchemathesisHeaders, persistRedactedCassette, runOasDiff, runSchemathesisDiff, runSchemathesisSingle } from './api-parity-gate.ts'
+import {
+  countOperations, isLoopbackUrl, main, normalizeSchemathesisHeaders, persistRedactedCassette,
+  runOasDiff, runSchemathesisDiff, runSchemathesisSingle,
+} from './api-parity-gate.ts'
 
 const order = { type: 'object', required: ['id', 'totalCents', 'status'],
   properties: { id: { type: 'integer' }, totalCents: { type: 'integer' }, status: { type: 'string' } } }
@@ -208,7 +211,9 @@ describe('api-parity-gate', { concurrency: true }, () => {
     const secretTok = `${authScheme} ${rawToken}`
     const rawCookie = `sid=${randomBytes(8).toString('hex')}`
 
-    const badHdrDiff = await runSchemathesisDiff({ specPath: specFile, baseUrl: 'http://127.0.0.1:9', shadowUrl: 'http://127.0.0.1:9', headers: ['Bad Header: 1'], bin: join(dir, 'never') })
+    const badHdrDiff = await runSchemathesisDiff({
+      specPath: specFile, baseUrl: 'http://127.0.0.1:9', shadowUrl: 'http://127.0.0.1:9', headers: ['Bad Header: 1'], bin: join(dir, 'never'),
+    })
     assert.equal(badHdrDiff.exit, 2)
     assert.match(badHdrDiff.findings[0] ?? '', /invalid --header/)
     const badHdrSingle = await runSchemathesisSingle({ specPath: specFile, url: 'http://127.0.0.1:9', headers: ['Bad\nName: 1'], bin: join(dir, 'never') })
@@ -241,7 +246,9 @@ describe('api-parity-gate', { concurrency: true }, () => {
     const cleanCrash = join(dir, 'clean-crashes')
     let cliOut = ''
     assert.equal(
-      await main(['fuzz-single', specFile, cleanAuthUrl, '--max-examples=5', '--stateful', `--header=Authorization:${secretTok}`, `--crash-dir=${cleanCrash}`], (s) => { cliOut += s }),
+      await main([
+        'fuzz-single', specFile, cleanAuthUrl, '--max-examples=5', '--stateful', `--header=Authorization:${secretTok}`, `--crash-dir=${cleanCrash}`,
+      ], (s) => { cliOut += s }),
       0,
       cliOut,
     )

@@ -11,30 +11,6 @@ const finding = (gate: string, rule: string, file: string, line: number, message
 
 export interface RunCommand { readonly line: number; readonly text: string }
 
-/** Every `run:` command with its line, block scalars (`run: |`) joined. */
-function runCommands(text: string): RunCommand[] {
-  const lines = text.split('\n');
-  const out: RunCommand[] = [];
-  for (let i = 0; i < lines.length; i++) {
-    const m = /^(\s*)(-\s+)?run:\s*(.*)$/.exec(lines[i] ?? '');
-    if (!m) continue;
-    const keyIndent = (m[1] ?? '').length + (m[2] ?? '').length;
-    let body = (m[3] ?? '').trim();
-    if (/^[|>][-+]?$/.test(body)) {
-      const block: string[] = [];
-      for (let j = i + 1; j < lines.length; j++) {
-        const l = lines[j] ?? '';
-        if (l.trim() === '') continue;
-        if (l.length - l.trimStart().length <= keyIndent) break;
-        block.push(l.trim());
-      }
-      body = block.join('\n');
-    }
-    out.push({ line: i + 1, text: body.replace(/^(['"])(.*)\1$/s, '$2') });
-  }
-  return out;
-}
-
 const PIN = /^[0-9a-f]{40}$/;
 /** `npm test`, or `npm run test:cold` (the same strict runner with its cache off). */
 const TEST_CMD = /(^|[\s;&|(])npm\s+(?:(?:run\s+|run-script\s+)?(?:test|t)|(?:run\s+|run-script\s+)test:cold)(?=$|[\s;&|)])/m;
@@ -78,7 +54,6 @@ export function checkWorkflow(file: string, text: string, testScript: string | n
     if (nodeVersion?.[1] !== undefined && !/^\d+\.\d+\.\d+$/.test(nodeVersion[1])) {
       add('workflow/node-not-exact', i + 1, `node-version ${nodeVersion[1]} floats: CI and laptops can run different Node releases.`, 'pin the exact release, e.g. node-version: 22.23.5.');
     }
-    if (/^\s*continue-on-error:\s*['"]?true\b/.test(l)) add('workflow/swallowed-failure', i + 1, 'continue-on-error: true keeps the job green when the step fails.', 'delete it; a red step must fail the job.');
     if (/\bpull_request_target\b/.test(l)) add('workflow/pull-request-target', i + 1, 'pull_request_target runs fork code with the base repo\'s secrets.', 'use pull_request.');
   }
   if (/setup-node@/.test(text) && !/^\s*node-version:/m.test(text)) add('workflow/node-not-exact', 1, 'setup-node has no node-version.', 'pin node-version to an exact release.');
@@ -89,13 +64,24 @@ export function checkWorkflow(file: string, text: string, testScript: string | n
     for (let j = perm + 1; j < lines.length && /^\s+\S/.test(lines[j] ?? ''); j++) block.push(lines[j] ?? '');
     if (/write-all|:\s*write\b/.test(block.join('\n'))) add('workflow/permissions', perm + 1, 'the top-level token can write.', 'use `permissions: contents: read`; grant write per job only where needed.');
   }
-  const runs = runCommands(text);
+  const jobs = workflowJobs(text);
+  for (const job of jobs) {
+    for (const field of [...job.fields, ...job.steps.flatMap((s) => s.fields)]) {
+      if (field.key !== 'continue-on-error') continue;
+      const value = scalar(field);
+      if (value !== 'false') {
+        add('workflow/swallowed-failure', field.line, `continue-on-error: ${value} can keep the job green when the step fails.`,
+          'delete it; a red step must fail the job.');
+      }
+    }
+  }
+  const runs = jobs.flatMap((j) => j.runs);
   const has = (re: RegExp): boolean => runs.some((r) => re.test(r.text));
   if (!has(TEST_CMD)) add('workflow/missing-test', 1, 'no step runs `npm test`: the suite never runs in CI.', 'add `- run: npm test`.');
   if (!has(VERIFY_CMD)) add('workflow/missing-verify', 1, 'no step runs `npm run verify`.', 'add `- run: npm run verify`.');
   if (!has(TYPECHECK_CMD)) add('workflow/missing-typecheck', 1, 'no step typechecks: .ts and .tsx errors reach main.', 'add `- run: npm run typecheck`.');
   if (!has(/--verify-live\b|\bprove:verify-live\b/)) add('workflow/prove-live', 1, 'receipts are compared by hash only; a re-hashed receipt passes (the 154 ms forgery).', 'add `- run: npm run prove:verify-live` (prove-anti-forge.ts check --verify-live).');
-  out.push(...npmInstallFindings(file, text));
+  out.push(...npmInstallFindings(file, jobs));
   const strictScript = testScript !== null && STRICT_RUNNER.test(testScript);
   for (const r of runs) {
     if (TEST_CMD.test(r.text) && !strictScript && !STRICT_RUNNER.test(r.text)) {
@@ -111,7 +97,7 @@ export function checkWorkflow(file: string, text: string, testScript: string | n
       add('workflow/swallowed-failure', r.line, `\`${r.text.split('\n')[0] ?? ''}\` hides a failing exit code.`, 'drop the `|| true` (or set +e); a red command must fail the step.');
     }
   }
-  for (const j of workflowJobs(text)) {
+  for (const j of jobs) {
     const cmds = j.runs.map((r) => uncommented(r.text));
     for (const r of j.runs) {
       const cmd = uncommented(r.text);
@@ -136,11 +122,11 @@ const RUNS_AST_GREP = /\bnpm\s+run\s+(?:verify|sg|check:fast)\b|\bsiso-check\.ts
 const NPM_CI = /(?<![\w-])npm\s+ci\b[^\n;&|]*/g;
 const NPM_INSTALL = /(?<![\w-])npm\s+(?:install|i|add|isntall)(?![\w-])([^\n;&|]*)/g;
 /** Require locked installs without lifecycle scripts. Rebuild the pinned ast-grep binary explicitly. */
-function npmInstallFindings(file: string, text: string): Finding[] {
+function npmInstallFindings(file: string, jobs: ReturnType<typeof workflowJobs>): Finding[] {
   const out: Finding[] = [];
   const add = (rule: string, line: number, message: string, fix: string): void => { out.push(finding('workflow-lock', rule, file, line, message, fix)); };
   const SAFE_CI = 'npm ci --ignore-scripts && npm rebuild @ast-grep/cli';
-  for (const r of runCommands(text)) {
+  for (const r of jobs.flatMap((j) => j.runs)) {
     const body = uncommented(r.text);
     for (const m of body.matchAll(NPM_INSTALL)) {
       const args = (m[1] ?? '').trim().split(/\s+/).filter(Boolean);
@@ -161,7 +147,7 @@ function npmInstallFindings(file: string, text: string): Finding[] {
       }
     }
   }
-  for (const job of workflowJobs(text)) {
+  for (const job of jobs) {
     const bodies = job.runs.map((r) => ({ line: r.line, text: uncommented(r.text) }));
     const ci = bodies.findIndex((b) => /(?<![\w-])npm\s+ci\b[^\n;&|]*--ignore-scripts/.test(b.text));
     if (ci < 0) continue;
@@ -194,7 +180,7 @@ function shellCommands(line: string): string[] {
  */
 export function checkWorkflowScripts(file: string, text: string, scripts: ReadonlySet<string>): Finding[] {
   const out: Finding[] = [];
-  for (const run of runCommands(text)) {
+  for (const run of workflowJobs(text).flatMap((j) => j.runs)) {
     for (const [k, line] of run.text.split('\n').entries()) {
       for (const segment of shellCommands(line)) {
         const words = segment.trim().split(/\s+/);
@@ -314,22 +300,110 @@ export function checkLint(file: string, text: string, lock: LintLock): Finding[]
   return out;
 }
 
-/** The workflow's jobs: name, first line and every `run:` command inside the job, in order. */
-function workflowJobs(text: string): { readonly name: string; readonly line: number; readonly body: string; readonly runs: readonly RunCommand[] }[] {
-  const lines = text.split('\n');
-  const start = lines.findIndex((l) => /^jobs:\s*$/.test(l));
-  if (start < 0) return [];
-  const heads: { name: string; line: number }[] = [];
-  for (let i = start + 1; i < lines.length; i++) {
-    const l = lines[i] ?? '';
-    if (/^\S/.test(l)) break;
-    const m = /^ {2}([\w-]+):\s*$/.exec(l);
-    if (m?.[1] !== undefined) heads.push({ name: m[1], line: i + 1 });
+interface Field {
+  readonly key: string;
+  readonly line: number;
+  readonly indent: number;
+  readonly head: string;
+  readonly body: string[];
+}
+
+const escapes: Readonly<Record<string, string>> = {
+  '0': '\0', a: '\x07', b: '\b', t: '\t', n: '\n', v: '\v', f: '\f', r: '\r', e: '\x1b',
+  N: '\u0085', _: '\u00a0', L: '\u2028', P: '\u2029',
+};
+
+function unquote(value: string): string {
+  if (value.startsWith("'")) return value.slice(1, -1).replaceAll("''", "'");
+  if (!value.startsWith('"')) return value;
+  return value.slice(1, -1).replace(/\\(x[\da-fA-F]{2}|u[\da-fA-F]{4}|U[\da-fA-F]{8}|.)/g, (_, code: string) => {
+    if (code.length === 1) return escapes[code] ?? code;
+    const point = Number.parseInt(code.slice(1), 16);
+    return point <= 0x10ffff ? String.fromCodePoint(point) : '\ufffd';
+  });
+}
+
+/** One block mapping. Only the first key's column can introduce siblings. Deeper lines belong to its value. */
+function mapping(lines: readonly string[], offset = 0): Field[] {
+  const fields: Field[] = [];
+  let current: Field | undefined;
+  for (const [i, raw] of lines.entries()) {
+    const key = /^( *)('(?:[^']|'')*'|"(?:[^"\\]|\\.)*"|[\w-]+)[ \t]*:(?:[ \t]+(.*)|$)/.exec(raw);
+    const indent = key?.[1]?.length;
+    if (key?.[2] !== undefined && indent !== undefined && (!current || indent === current.indent)) {
+      current = { key: unquote(key[2]), line: offset + i + 1, indent, head: (key[3] ?? '').trimEnd(), body: [] };
+      fields.push(current);
+    } else current?.body.push(raw);
   }
-  const all = runCommands(text);
-  return heads.map((h, i) => {
-    const end = heads[i + 1]?.line ?? lines.length + 1;
-    return { name: h.name, line: h.line, body: lines.slice(h.line - 1, end - 1).join('\n'), runs: all.filter((r) => r.line > h.line && r.line < end) };
+  return fields;
+}
+
+/** YAML folds a single break to a space, and N blank lines to N breaks. More-indented lines keep both breaks. */
+function fold(value: string): string {
+  return value.replace(/^(\S.*)(\n+)(?=\S)/gm, (_, line: string, breaks: string) =>
+    line + (breaks.length === 1 ? ' ' : breaks.slice(1)));
+}
+
+function scalar(field: Field): string {
+  const { head, indent, body } = field;
+  const block = /^([|>])([+-]?[1-9]?|[1-9][+-])(?:[ \t]+#.*)?$/.exec(head);
+  const lines: string[] = [];
+  const indicators = block?.[2] ?? '';
+  let column = indent + Number(indicators.match(/\d/)?.[0] ?? 0);
+  for (const raw of body) {
+    if (raw.trim() === '') { lines.push(''); continue; }
+    const spaces = raw.length - raw.trimStart().length;
+    if (spaces <= indent) break;
+    if (column === indent) column = spaces;
+    if (block && spaces < column) break;
+    lines.push(block ? raw.slice(column) : raw.trim());
+  }
+  if (block) {
+    const text = lines.join('\n') + '\n';
+    const value = block[1] === '>' ? fold(text) : text;
+    if (indicators.includes('+')) return value;
+    return value.replace(/\n+$/, indicators.includes('-') ? '' : '\n');
+  }
+  // Quoted flow scalars keep embedded hashes. Plain scalars end at a separated YAML comment.
+  const value = [head, ...lines].join('\n').trim();
+  const quoted = /^('(?:[^']|'')*'|"(?:[^"\\]|\\[\s\S])*")/.exec(value)?.[1];
+  if (quoted) return unquote(fold(quoted.startsWith('"') ? quoted.replace(/\\\n/g, '') : quoted));
+  return fold(value.replace(/(?:^|[ \t]+)#.*$/gm, '').trim());
+}
+
+const fieldValue = (fields: readonly Field[], key: string): string | null => {
+  const field = fields.find((f) => f.key === key);
+  return field ? scalar(field) : null;
+};
+
+interface Step { readonly line: number; readonly fields: readonly Field[]; readonly runs: readonly RunCommand[] }
+
+/** Preserve the column of the first key, including extra spacing after a dash and a dash on its own line. */
+function workflowSteps(steps: Field): Step[] {
+  const items: { line: number; lines: string[] }[] = [];
+  let dash: number | undefined;
+  for (const [i, raw] of steps.body.entries()) {
+    const item = /^( *)-(?=[ \t]|$)/.exec(raw);
+    if (item) dash ??= item[1]?.length;
+    if (item && item[1]?.length === dash) {
+      items.push({ line: steps.line + i + 1, lines: [raw.replace('-', ' ')] });
+    } else items.at(-1)?.lines.push(raw);
+  }
+  return items.map(({ line, lines }) => {
+    const fields = mapping(lines, line - 1);
+    const runs = fields.filter((f) => f.key === 'run').map((f) => ({ line: f.line, text: scalar(f) }));
+    return { line, fields, runs };
+  });
+}
+
+/** Walk jobs -> steps -> keys once so command and disabling-condition checks see the same scalars. */
+function workflowJobs(text: string) {
+  const jobs = mapping(text.split(/\r?\n/)).find((f) => f.key === 'jobs');
+  if (!jobs) return [];
+  return mapping(jobs.body, jobs.line).map((job) => {
+    const fields = mapping(job.body, job.line);
+    const steps = fields.filter((f) => f.key === 'steps').flatMap(workflowSteps);
+    return { name: job.key, line: job.line, body: job.body.join('\n'), fields, steps, runs: steps.flatMap((s) => s.runs) };
   });
 }
 
@@ -352,13 +426,17 @@ export interface PlaneWorkflowOptions {
   readonly rehearsal?: boolean;
   /** The repo has siso-oss-check: CI must run it with the private deny list from a secret (--require-deny). */
   readonly ossDeny?: boolean;
+  /** The repo has siso-formal: every job that model-checks must run its self-test before the first proof. */
+  readonly formalSelfTest?: boolean;
 }
+/** The formal checker's adversarial self-test, as the whole of its step: no echo, `false &&`, `|| true` or wrapper. */
+const FORMAL_SELF_TEST = /^node packages\/formal\/bin\/siso-formal\.ts self-test(?: --json)?$/;
 /** The diff-scoped mutant floor in CI: a lower --threshold lets an unpinned change merge. */
 const MIN_MUTANT_THRESHOLD = 80;
 /** Paths a pull_request/push filter must keep: narrowing them (to docs/** say) means no check runs on code. */
 const REQUIRED_TRIGGER_PATHS = ['**/*.ts', '**/*.json', '**/*.yml', '**/*.sh', '**/*.qnt', '.agents/**', '.claude/**', '.github/**'];
 /** A step the release depends on; a step-level `if:` in front of one switches it off. */
-const REQUIRED_STEP = /\bnpm\s+run\s+(?:verify|test(?::cold)?|locks|check:fast|typecheck|prove:verify-live)\b|quint\s+verify|quint-verify-gate\.ts|prove-anti-forge\.ts\s+check\b|siso-flywheel-fresh\.ts|siso-prove\.ts\b[^\n]*--check\b|siso-diff-mutants|rehearsal\.test|siso-oss-check/;
+const REQUIRED_STEP = /\bnpm\s+run\s+(?:verify|test(?::cold)?|locks|check:fast|typecheck|prove:verify-live)\b|quint\s+verify|quint-verify-gate\.ts|prove-anti-forge\.ts\s+check\b|siso-flywheel-fresh\.ts|siso-prove\.ts\b[^\n]*--check\b|siso-diff-mutants|rehearsal\.test|siso-oss-check|siso-formal\.ts\s+self-test\b/;
 /** A run block without its comment lines and trailing comments: a tool named in a comment installs nothing. */
 const uncommented = (text: string): string => text.split('\n').filter((l) => !/^\s*#/.test(l)).map((l) => l.replace(/\s+#.*$/, '')).join('\n');
 const MIN_MODEL_DEPTH = 12;
@@ -370,9 +448,9 @@ const INSTALL = /\b(?:apt-get|apt|brew|curl|wget|go\s+install|npm\s+install|pip\
 const word = (w: string): RegExp => new RegExp(`(?<![\\w-])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`);
 
 /** Every downloaded release is a fixed version whose archive is checked against a written sha256/sha512 (V04). */
-function pinnedDownloads(file: string, text: string): Finding[] {
+function pinnedDownloads(file: string, runs: readonly RunCommand[]): Finding[] {
   const out: Finding[] = [];
-  for (const r of runCommands(text)) {
+  for (const r of runs) {
     const lines = uncommented(r.text).split('\n');
     for (const [k, l] of lines.entries()) {
       const at = r.line + (r.text.includes('\n') ? k + 1 : 0);
@@ -456,16 +534,16 @@ function ciClock(file: string, jobs: ReturnType<typeof workflowJobs>): Finding[]
 function disabledJobs(file: string, text: string, jobs: ReturnType<typeof workflowJobs>, fastName: string | null): Finding[] {
   const out: Finding[] = [];
   for (const j of jobs) {
-    const cond = /^ {4}if:\s*(.*?)\s*$/m.exec(j.body);
+    const cond = fieldValue(j.fields, 'if');
     if (cond === null) continue;
     if (j.name.startsWith('certify-')) {
       const wantCert = j.name === 'certify-assemble'
         ? "always() && github.event_name == 'workflow_dispatch' && inputs.certify"
         : "github.event_name == 'workflow_dispatch' && inputs.certify";
-      if (cond[1] !== wantCert) {
+      if (cond !== wantCert) {
         out.push(finding(
           'workflow-lock', 'workflow/job-disabled', file, j.line,
-          `job ${j.name} runs only \`if: ${cond[1] ?? ''}\`: a constant or narrowed condition switches the certify job off.`,
+          `job ${j.name} runs only \`if: ${cond}\`: a constant or narrowed condition switches the certify job off.`,
           `use \`if: ${wantCert}\`.`,
         ));
       }
@@ -474,19 +552,19 @@ function disabledJobs(file: string, text: string, jobs: ReturnType<typeof workfl
     const pr = j.name === fastName ? "github.event_name == 'pull_request'" : "github.event_name != 'pull_request'";
     const queue = j.name === fastName ? " || github.event_name == 'merge_group'" : " && github.event_name != 'merge_group'";
     const want = /^on:\n  merge_group:$/m.test(text) ? pr + queue : pr;
-    if (cond[1] !== want) {
-      out.push(finding('workflow-lock', 'workflow/job-disabled', file, j.line, `job ${j.name} runs only \`if: ${cond[1] ?? ''}\`: a constant or narrowed condition switches the job off.`, `use \`if: ${want}\` or drop the condition.`));
+    if (cond !== want) {
+      out.push(finding('workflow-lock', 'workflow/job-disabled', file, j.line, `job ${j.name} runs only \`if: ${cond}\`: a constant or narrowed condition switches the job off.`, `use \`if: ${want}\` or drop the condition.`));
     }
   }
-  const lines = text.split('\n');
-  for (const [i, l] of lines.entries()) {
-    const m = /^(\s*)-\s+if:\s*(.*)$|^(\s+)if:\s*(.*)$/.exec(l);
-    if (m === null || /^ {4}if:/.test(l)) continue;
-    const step = [l];
-    for (let k = i + 1; k < lines.length && !/^\s*-\s/.test(lines[k] ?? '') && /^\s{6,}\S/.test(lines[k] ?? ''); k++) step.push(lines[k] ?? '');
-    for (let k = i - 1; k >= 0 && !/^\s*-\s/.test(lines[k + 1] ?? '') && /^\s{6,}\S/.test(lines[k] ?? ''); k--) step.unshift(lines[k] ?? '');
-    const body = uncommented(step.join('\n'));
-    if (REQUIRED_STEP.test(body)) out.push(finding('workflow-lock', 'workflow/job-disabled', file, i + 1, `a required step runs only \`if: ${(m[2] ?? m[4] ?? '').trim()}\`.`, 'drop the step condition; a required step always runs in its job.'));
+  for (const step of jobs.flatMap((j) => j.steps)) {
+    if (!step.runs.some((r) => REQUIRED_STEP.test(uncommented(r.text)))) continue;
+    const cond = fieldValue(step.fields, 'if'), coe = fieldValue(step.fields, 'continue-on-error'), shell = fieldValue(step.fields, 'shell');
+    const off = (message: string, fix: string): void => { out.push(finding('workflow-lock', 'workflow/job-disabled', file, step.line, message, fix)); };
+    if (cond !== null) off(`a required step runs only \`if: ${cond}\`.`, 'drop the step condition; a required step always runs in its job.');
+    if (coe !== null && coe !== 'false') {
+      off(`a required step sets \`continue-on-error: ${coe}\`: its failure can leave the job green.`, 'drop continue-on-error from the step.');
+    }
+    if (shell !== null) off(`a required step runs under \`shell: ${shell}\`: a custom shell can run nothing and exit 0.`, 'drop shell: from the step; the default is bash -e.');
   }
   return out;
 }
@@ -530,7 +608,7 @@ export function checkPlaneWorkflow(file: string, text: string, o: PlaneWorkflowO
       if (!before.some((s) => s.split('\n').some((l) => word(t).test(l) && (INSTALL.test(l) || /\btar\s+-x|\bunzip\b|sha(?:256|512)sum\s+-c/.test(l))))) add('workflow/tool-not-installed', verifyJob.line, `job ${verifyJob.name} runs \`npm run verify\`, which fails closed without ${t}, but no step before it installs ${t}: the first CI run is red.`, `add an install step for a pinned ${t} release (download, sha256sum -c, onto $GITHUB_PATH) before npm run verify.`);
     }
   }
-  const fast = jobs.find((j) => /^\s*if:.*github\.event_name\s*==\s*'pull_request'/m.test(j.body)) ?? jobs.find((j) => j.name === 'fast');
+  const fast = jobs.find((j) => /github\.event_name\s*==\s*'pull_request'/.test(fieldValue(j.fields, 'if') ?? '')) ?? jobs.find((j) => j.name === 'fast');
   if (!fast) add('workflow/fast-job', 1, 'no job runs on pull requests: a change reaches main with no check.', 'add a `fast` job with `if: github.event_name == \'pull_request\'`.');
   else {
     const has = (re: RegExp): boolean => fast.runs.some((r) => re.test(r.text));
@@ -545,7 +623,7 @@ export function checkPlaneWorkflow(file: string, text: string, o: PlaneWorkflowO
     }
     if (!has(/siso-diff-mutants\.ts\b|\bdiff-mutants\b/)) add('workflow/fast-job', fast.line, `job ${fast.name} runs no diff-scoped mutants: a changed line no test pins merges.`, 'add `node bin/siso-diff-mutants.ts --base origin/$GITHUB_BASE_REF --merge-base` to the pull-request job.');
   }
-  const runs = runCommands(text);
+  const runs = jobs.flatMap((j) => j.runs);
   if (o.quint) {
     const verifies = runs.filter((r) => MODEL_CHECK.test(r.text));
     for (const r of verifies.filter((v) => !/quint-verify-gate\.ts\b[^\n]*--require-proof\b/.test(uncommented(v.text)))) {
@@ -558,6 +636,11 @@ export function checkPlaneWorkflow(file: string, text: string, o: PlaneWorkflowO
       if (at >= 0 && !j.runs.slice(0, at).some((r) => /JAVA_HOME_21_X64\}?\/bin"?\s*>>\s*"?\$\{?GITHUB_PATH/.test(uncommented(r.text)))) {
         add('workflow/model-check-jdk', j.runs[at]?.line ?? j.line, `job ${j.name} runs quint verify with the runner's default java (17) on PATH: Apalache needs 21.`,
           'add `- run: echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"` before the first quint verify step.');
+      }
+      if (o.formalSelfTest && at >= 0 && !j.runs.slice(0, at).some((r) => FORMAL_SELF_TEST.test(uncommented(r.text).trim()))) {
+        add('workflow/formal-self-test', j.runs[at]?.line ?? j.line,
+          `job ${j.name} model-checks before siso-formal's self-test: a checker whose skip or zero-target refusal stopped biting is still trusted.`,
+          'add `- run: node packages/formal/bin/siso-formal.ts self-test --json` before the first quint verify step.');
       }
     }
     const pinned = o.pinned ?? [];
@@ -588,7 +671,7 @@ export function checkPlaneWorkflow(file: string, text: string, o: PlaneWorkflowO
       add('workflow/model-check-property', 1, `no quint verify step checks --temporal=${o.temporal}: the liveness property is checked by nothing.`, `add \`npx quint verify --temporal=${o.temporal} --max-steps=${MIN_MODEL_DEPTH}\` to the heavy job.`);
     }
   }
-  out.push(...pinnedDownloads(file, text), ...disabledJobs(file, text, jobs, fast?.name ?? null), ...triggerPaths(file, text), ...shardedSteps(file, jobs));
+  out.push(...pinnedDownloads(file, runs), ...disabledJobs(file, text, jobs, fast?.name ?? null), ...triggerPaths(file, text), ...shardedSteps(file, jobs));
   out.push(...ciClock(file, jobs));
   if (o.rehearsal && !runs.some((r) => /(?:strict-test-assert|siso-test)\.ts\b[^\n]*packages\/deploy\/rehearsal\.test\.ts/.test(uncommented(r.text)))) {
     add('workflow/rehearsal-step', 1, 'no step runs packages/deploy/rehearsal.test.ts: the real deploy rehearsal never runs in CI.', 'add `node packages/teeth/strict-test-assert.ts -- packages/deploy/rehearsal.test.ts` to the rehearsal job.');

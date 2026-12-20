@@ -1340,11 +1340,34 @@
       "paths": [
         "packages/vaccines/vaccine.ts",
         "packages/vaccines/index.ts",
+        "packages/vaccines/repo-vaccines.ts",
+        "packages/vaccines/scar-guards.test.ts",
+        "packages/vaccines/bin/siso-scar-guards.ts",
+        "packages/vaccines/bin/scar-guard-harness.ts",
         "packages/evolve/wave2b-direct.test.ts"
       ],
       "verifier": "node --test packages/evolve/wave2b-direct.test.ts",
       "planted": [
         "M-V140-VACCINE-SELFTEST"
+      ]
+    },
+    {
+      "id": "vaccines.scar-guards",
+      "module": "vaccines",
+      "kind": "invariant",
+      "title": "Every .test.ts scar guard is executed: a failing, skipped, todo, empty, fabricated or out-of-repo guard is red",
+      "owner": "bedrock",
+      "harm": 2,
+      "paths": [
+        "packages/vaccines/repo-vaccines.ts",
+        "packages/vaccines/index.ts",
+        "packages/vaccines/bin/siso-scar-guards.ts",
+        "packages/vaccines/bin/scar-guard-harness.ts",
+        "packages/vaccines/scar-guards.test.ts"
+      ],
+      "verifier": "node --test packages/vaccines/scar-guards.test.ts",
+      "planted": [
+        "M-A2-SCAR-GUARD-SKIP"
       ]
     },
     {
