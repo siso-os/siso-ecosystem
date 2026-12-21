@@ -38,7 +38,7 @@ executable formal tool that binds to shipped TypeScript.
    - Export invariants as pure boolean functions (or JSDoc `@always`, `@eventually`, `@leadsTo`).
    - Prefer models with an explicit reset or non-stuttering step so deadlock checking stays enabled.
      Only add `// @siso-formal-step-capped` when a finite step budget intentionally halts exploration.
-4. **Run fail-closed checking.** Pin pure-MIT `tla@0.0.22` unless written permission for a newer
+4. **Run fail-closed checking.** Pin pure-MIT `tla` version `0.0.22` unless written permission for a newer
    modified LICENSE is archived (the runner inspects `LICENSE`, not just `package.json`).
    ```sh
    node "$FLEET/packages/formal/bin/siso-formal.ts" check --repo . --json
