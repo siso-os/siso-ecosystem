@@ -99,7 +99,7 @@ The parts exist. They were built separately and are not joined yet.
 | Part | Today | What is missing |
 |---|---|---|
 | God Questions | The eleven above, broken into 113 problems. 5 experiments run in `GOD-QUESTIONS/registry/`. A bank of more than 1,600 questions is kept outside this repo | Most of the bank is about AI agents, and little of it is about everyday software |
-| The map | `GOALS/map/`: every problem has its ideal, and 36 have an answer with its proof | The other 77 answers. What was asked is written down on each machine, in `~/.siso/asked.jsonl`, and not yet brought together |
+| The map | `GOALS/map/`: every problem has its ideal, and 47 have an answer with its proof | The other 66 answers. What was asked is written down on each machine, in `~/.siso/asked.jsonl`, and not yet brought together |
 | Knowledge | `corpus/`, `FIRST-PRINCIPLES-OS.md`, `docs/adr/`, searched with `node bin/siso.ts ask`. It also shows what people outside say, as leads, from `~/.siso/ask-feeds/*.jsonl` (row format: `packages/kb/feeds.ts`) | Most ordinary software questions are not covered yet, and new research does not always arrive |
 | Experiments | `packages/radar`, `packages/bench`, `IMPOSSIBLE-GOALS.json` | Most questions have no experiment yet |
 | Checks | `rules.json`, `packages/gates`, `packages/truth` | The strongest part so far |

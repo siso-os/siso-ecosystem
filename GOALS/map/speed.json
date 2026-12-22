@@ -16,7 +16,36 @@
    "ideal": "Only what a change can affect runs, at once, and the answer arrives before you look away.",
    "needs": [
     "truth/flaky-tests"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Run the tests nearest the change first. At Google very few tests ever fail, and those that do are mostly close to the code they test.",
+     "sure": "shown",
+     "from": "https://research.google/pubs/taming-google-scale-continuous-testing/"
+    },
+    {
+     "says": "Learn from the past which tests a change can break. That halved the cost at Facebook, and still caught over 99.9% of the faulty changes.",
+     "sure": "shown",
+     "from": "https://arxiv.org/abs/1810.05286"
+    },
+    {
+     "says": "Keep a test's answer until something it reads has changed. Ours runs that way.",
+     "sure": "held",
+     "from": "packages/testloop/index.ts"
+    },
+    {
+     "says": "Prefer many small tests. A big one is slow, and when it fails the fault could be anywhere.",
+     "sure": "said",
+     "from": "https://testing.googleblog.com/2015/04/just-say-no-to-more-end-to-end-tests.html"
+    },
+    {
+     "says": "Prepare one database and give each test its own copy. That cut our full run from 335 seconds to 54.",
+     "sure": "shown",
+     "from": "corpus/strata/07-battle-train-telemetry.json#HB-039"
+    }
+   ],
+   "gap": "A change to the checks themselves still runs everything, and that takes minutes.",
+   "next": "List what every test waited for this week, and take away the longest wait first."
   },
   {
    "id": "speed/fast-builds",

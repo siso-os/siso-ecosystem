@@ -73,7 +73,45 @@
    "ideal": "It is there before they ask, it is one screen long, and it changes what they do.",
    "needs": [
     "memory/letting-go"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Put a short index where the agent always sees it. In one test that passed everything, and guides it had to open itself reached 79% at best.",
+     "sure": "shown",
+     "from": "https://vercel.com/blog/agents-md-outperforms-skills-in-our-agent-evals"
+    },
+    {
+     "says": "Name the tool in one line that the agent reads at the start. With that line all 32 runs used it, and without it 21 of 32.",
+     "sure": "shown",
+     "from": "corpus/strata/19-agents-at-work.json#S19-003"
+    },
+    {
+     "says": "Do not count on an agent to look. In 56% of the same tests it never opened the guide.",
+     "sure": "shown",
+     "from": "https://vercel.com/blog/agents-md-outperforms-skills-in-our-agent-evals"
+    },
+    {
+     "says": "Search by meaning and by exact word together, and say with every piece where it came from. That cut the misses by 49%.",
+     "sure": "shown",
+     "from": "https://www.anthropic.com/engineering/contextual-retrieval"
+    },
+    {
+     "says": "Put what matters first or last. In the middle of a long text it is missed more often.",
+     "sure": "shown",
+     "from": "https://arxiv.org/abs/2307.03172"
+    }
+   ],
+   "gap": "Our knowledge waits to be asked, and most agents never ask. When it holds nothing, it still offers something close.",
+   "failed": [
+    "Ordering agents to search our own library first. It held nothing on 14 of 20 questions, and they lost to a plain web search 12 times and won 4: corpus/strata/19-agents-at-work.json#S19-007",
+    "Loading every tool at the start. One of our sessions began with 32,745 tokens, and many of the tools were never used: ASSUMPTIONS.json#A12-CTX-SESSIONSTART"
+   ],
+   "disagree": {
+    "one": "A page that is always loaded helps: https://vercel.com/blog/agents-md-outperforms-skills-in-our-agent-evals",
+    "other": "Such pages do not generally help, and they cost over 20% more: https://arxiv.org/abs/2602.11988",
+    "settle": "Do the same tasks with the page, without it, and with only what the agent could not have known."
+   },
+   "next": "Put the names of all these questions on the page every agent reads, and see whether its answers get better."
   },
   {
    "id": "memory/long-jobs",
@@ -165,7 +203,36 @@
    "needs": [
     "form/api-contracts",
     "truth/same-as-before"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Let those who made the change bring it to everybody. Asking each team to learn it for itself wastes the most time.",
+     "sure": "said",
+     "from": "https://abseil.io/resources/swe-book/html/ch22.html"
+    },
+    {
+     "says": "Bring it in small pieces, each tested alone. One huge change can no longer land once the code has grown.",
+     "sure": "said",
+     "from": "https://abseil.io/resources/swe-book/html/ch22.html"
+    },
+    {
+     "says": "Every repo that takes our shared files has a lock that says which ones. A change made by hand is refused.",
+     "sure": "held",
+     "from": "rules.json#kit-lock-integrity"
+    },
+    {
+     "says": "A mistake that was fixed stays on a list, with the test that keeps it away.",
+     "sure": "held",
+     "from": "bin/siso-bugs.ts"
+    }
+   ],
+   "gap": "A fix made here still waits days before the other repos have it. On 22 December 2026 none of them ran the newest release.",
+   "disagree": {
+    "one": "Keep everything in one repository, so that one change can cover it all: https://danluu.com/monorepo/",
+    "other": "Give each product its own repository and send it the shared part: GOALS/BUILD-ON-BEDROCK.md",
+    "settle": "Time the same fix from the first edit until the last product has it, done each way."
+   },
+   "next": "Measure the hours from a fix here until the last product has it, and make that the number we work on."
   }
  ]
 }

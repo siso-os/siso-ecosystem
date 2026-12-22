@@ -246,7 +246,29 @@
    "ideal": "We hear about a failure before the person it happened to has finished reading the message.",
    "needs": [
     "foundations/seeing-inside"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Give a change to a few people first, and look before the rest get it.",
+     "sure": "said",
+     "from": "https://sre.google/workbook/canarying-releases/"
+    },
+    {
+     "says": "Let the page itself report what broke. A site can copy ours in, and nothing the visitor wrote is sent.",
+     "sure": "held",
+     "from": "packages/hear-users/hear-users.ts"
+    },
+    {
+     "says": "Working is not the same as useful. At Microsoft only about a third of tested ideas improved what they were meant to improve.",
+     "sure": "shown",
+     "from": "https://www.exp-platform.com/Documents/ExPThinkWeek2009Public.pdf"
+    }
+   ],
+   "gap": "Our report is new. We have not yet seen it catch a failure for somebody outside.",
+   "failed": [
+    "Sending even a small update to every machine at once. One in July 2024 stopped 8.5 million Windows computers: https://blogs.microsoft.com/blog/2024/07/20/helping-our-customers-through-the-crowdstrike-outage/"
+   ],
+   "next": "Break a page on purpose on a real site, and time how long it takes until somebody knows."
   },
   {
    "id": "truth/facts-or-guesses",

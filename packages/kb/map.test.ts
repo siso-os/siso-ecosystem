@@ -56,7 +56,7 @@ describe('the map of problems', () => {
 
   it('says how sure each answer is, points it at a real source, and leaves a gap and a next step', () => {
     const solved = MAP.filter((p) => p.today.length > 0);
-    assert.ok(solved.length >= 36);
+    assert.ok(solved.length >= 47);
     const split = solved.flatMap((p) => p.disagree ?? []);
     assert.ok(split.length >= 3 && split.every((d) => d.one !== '' && d.other !== '' && d.settle !== ''), 'both sides, and what would settle it');
     for (const p of solved) {
@@ -85,7 +85,7 @@ describe('the map of problems', () => {
   it('knows everyday words too, and shows the three nearest problems when it is not sure', () => {
     const rows = objs(SET['questions']), homes = rows.map((r) => ({ want: str(r['problem']), ...place(MAP, [str(r['q'])]) }));
     const right = homes.filter((h) => h.problem?.id === h.want), wrong = homes.filter((h) => h.problem && h.problem.id !== h.want);
-    assert.ok(right.length >= 20 && wrong.length <= 1, `${right.length} right, ${wrong.length} wrong`);
+    assert.ok(right.length >= 20 && wrong.length === 0, `${right.length} right, ${wrong.length} wrong`);
     assert.ok(right.length + homes.filter((h) => h.near.some((p) => p.id === h.want)).length >= 30, 'the right one is there to pick');
     assert.ok(homes.every((h) => h.near.length <= 3 && (h.problem === null || h.near.length === 0)));
   });
