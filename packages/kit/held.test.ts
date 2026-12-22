@@ -96,6 +96,16 @@ test('held findings pass doctor and siso-gates, counted beside the tier; one mor
   assert.equal(gates(dir).status, 0);
 });
 
+test('doctor and siso-gates agree on one list, also for the slice budget, an error to doctor and a note to siso-gates', async (t) => {
+  const { dir } = moved(t);
+  put(dir, { 'gates.local.json': { layout: { slices: ['screens'] } }, 'screens/big.ts': 'void 0;\n'.repeat(12_100) });
+  assert.ok((await doctorRules(dir)).includes('layout/slice-budget'));
+  assert.equal(held(dir, '--init').status, 0);
+  assert.deepEqual(await doctorRules(dir), []);
+  const cli = gates(dir);
+  assert.equal(cli.status, 0, cli.stdout);
+});
+
 test('a raised list is red when already committed: on a branch, on the trunk, and in a clone too shallow to tell', async (t) => {
   const dir = landed(t);
   assert.deepEqual(await doctorRules(dir), [], 'the landed folder is green');

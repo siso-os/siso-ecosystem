@@ -52,6 +52,8 @@ export function movedInProblem(v: unknown): string | null {
 }
 export const validMovedIn = (v: unknown): v is readonly MovedIn[] => movedInProblem(v) === null;
 
+/** A finding on the folder itself (the slice budget) names it without its last slash. */
+const within = (file: string, dir: string): boolean => `${file}/`.startsWith(dir);
 const problem = (rule: string, file: string, message: string, fix: string): Finding =>
   ({ gate: 'held', rule, file, line: 1, message, fix, see: 'packages/gates/held.ts', severity: 'error', kind: 'safety' });
 const some = (xs: readonly string[]): string => `${xs.slice(0, 3).join('; ')}${xs.length > 3 ? `; and ${xs.length - 3} more` : ''}`;
@@ -176,10 +178,11 @@ export interface HeldResult<T> {
 const byFolder = <T extends AnyFinding>(findings: readonly T[], dirs: readonly string[]): Map<AnyFinding, T> => {
   const out = new Map<AnyFinding, T>(), seen = new Set<string>();
   for (const f of findings) {
-    const dir = dirs.find((d) => f.file.startsWith(d)), k = `${f.file}:${f.line}:${f.rule}`;
-    if (dir === undefined || f.severity === 'info' || !mayHold(f.rule) || seen.has(k)) continue;
+    const dir = dirs.find((d) => within(f.file, d)), k = `${f.file}:${f.line}:${f.rule}`;
+    if (dir === undefined || !mayHold(f.rule) || seen.has(k)) continue;
     seen.add(k);
-    out.set({ ...f, gate: dir, severity: 'error' }, f); // the baseline counts errors per gate: here the folder is the gate
+    // The baseline counts errors per gate: here the folder is the gate, and a warning or a note counts too (doctor makes a note an error).
+    out.set({ ...f, gate: dir, severity: 'error' }, f);
   }
   return out;
 };
@@ -204,7 +207,7 @@ export function applyHeld<T extends AnyFinding>(
   }
   const usable: Counts = {}, never = new Set<string>(), outside: string[] = [];
   for (const [dir, files] of Object.entries(list)) for (const [file, rules] of Object.entries(files)) {
-    if (!dirs.includes(dir) || !file.startsWith(dir) || posix.normalize(file) !== file) { outside.push(file); continue; }
+    if (!dirs.includes(dir) || !within(file, dir) || posix.normalize(file) !== file) { outside.push(file); continue; }
     for (const [rule, n] of Object.entries(rules)) {
       if (!mayHold(rule)) never.add(rule);
       else if (opts.sees?.(rule) !== false) ((usable[dir] ??= {})[file] ??= {})[rule] = n;
@@ -219,8 +222,8 @@ export function applyHeld<T extends AnyFinding>(
   const mine = byFolder(findings, dirs), c = compare([...mine.keys()], usable, dirs);
   const over = new Set(c.regressions.map((f) => `${f.file}\0${f.rule}`));
   const taken = (f: T): boolean => {
-    const dir = dirs.find((d) => f.file.startsWith(d));
-    return dir !== undefined && f.severity !== 'info' && usable[dir]?.[f.file]?.[f.rule] !== undefined && !over.has(`${f.file}\0${f.rule}`);
+    const dir = dirs.find((d) => within(f.file, d));
+    return dir !== undefined && usable[dir]?.[f.file]?.[f.rule] !== undefined && !over.has(`${f.file}\0${f.rule}`);
   };
   if (c.improved && !opts.part) {
     problems.push(problem('held/lower', HELD_FILE, `${c.improved} held count(s) are higher than what is left: good, some were fixed.`,
@@ -229,7 +232,7 @@ export function applyHeld<T extends AnyFinding>(
   const lines: string[] = [];
   let held = 0;
   for (const dir of dirs) {
-    const n = [...mine.values()].filter((f) => f.file.startsWith(dir) && taken(f)).length;
+    const n = [...mine.values()].filter((f) => within(f.file, dir) && taken(f)).length;
     held += n;
     if (n) lines.push(`held: ${n} old finding(s) in ${dir}, on ${HELD_FILE}, which only goes down`);
   }
@@ -253,7 +256,7 @@ export async function heldMain(repo: string, mode: string | undefined, raw: () =
   if (!w.written) { say(`refused, these are new and need fixing first: ${some(w.refused)}`); return 1; }
   say(`${mine.size} finding(s) held in ${dirs.join(', ')} (${HELD_FILE})`);
   const left = new Map<string, number>();
-  for (const f of all) if (dirs.some((d) => f.file.startsWith(d)) && !mayHold(f.rule)) left.set(f.rule, (left.get(f.rule) ?? 0) + 1);
+  for (const f of all) if (dirs.some((d) => within(f.file, d)) && !mayHold(f.rule)) left.set(f.rule, (left.get(f.rule) ?? 0) + 1);
   if (left.size) say(`never held, fix these: ${[...left].toSorted(([a], [b]) => (a < b ? -1 : 1)).map(([rule, n]) => `${rule} ${n}`).join(', ')}`);
   return 0;
 }
