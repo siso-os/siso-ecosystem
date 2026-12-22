@@ -10,10 +10,8 @@ name: verify
 on:
   merge_group:
   pull_request:
-    paths: ['**/*.ts', '**/*.tsx', '**/*.json', '**/*.yml', '**/*.sh', '**/*.qnt', '**/*.md', '.agents/**', '.claude/**', '.github/**']
   push:
     branches: [main]
-    paths: ['**/*.ts', '**/*.tsx', '**/*.json', '**/*.yml', '**/*.sh', '**/*.qnt', '**/*.md', '.agents/**', '.claude/**', '.github/**']
   workflow_dispatch:
     inputs:
       certify:
@@ -297,7 +295,6 @@ jobs:
       # Install scripts stay off; only ast-grep's binary link step is rebuilt (skipped on exact lockfile cache hit).
       - *install-nm
       - run: npm run locks
-      - run: node packages/truth/bin/siso-prove.ts --repo . --check
       # Detect changed surfaces so bwrap and scanner installs only run when a PR touches those surfaces.
       - name: Detect changed integration-tool surfaces
         run: |
@@ -364,23 +361,23 @@ jobs:
           exit "$fail"
         env:
           SISO_OSS_DENY: ${{ secrets.SISO_OSS_DENY }}
-  # The live re-proofs run beside heavy, not after its suite: on a 2-core runner both provers after test:cold outran
-  # heavy's 30 minutes (run 48738558761). Sharded 8 ways so wall time stays ~60 s. The workflow lock keeps the matrix
-  # whole (1/8..8/8, nothing excluded), and fail-fast is off so every shard reports.
+  # Every feature proven live, on every event: choosing which ones a change touched missed the change that moved another
+  # feature's planted mutant or fixture. The workflow lock keeps the matrix whole (1/5..5/5, nothing excluded), and
+  # fail-fast is off so every shard reports.
   proofs:
-    if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
-    runs-on: ${{ vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-24.04' || vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        shard: [1/8, 2/8, 3/8, 4/8, 5/8, 6/8, 7/8, 8/8]
+        shard: [1/5, 2/5, 3/5, 4/5, 5/5]
     env:
       TZ: UTC
       PG_BIN: /usr/lib/postgresql/16/bin
       SISO_PG_TMP: /dev/shm
       # Two verifiers and their mutants share 2 cores: wall-clock budgets (timeBudget) scale as in the cert's loaded runs.
       SISO_TIME_SCALE: 4
+      INTEGRATION_TOOLS: 'true'
     steps:
       - *trusted-compile-cache
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -399,6 +396,14 @@ jobs:
       - *install-nm
       # Re-run every verifier and plant, then recheck the receipts against the final tree.
       - run: npm run prove:verify-live -- --jobs 2 --shard ${{ matrix.shard }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: feature-receipts-${{ strategy.job-index }}-${{ github.run_id }}
+          path: .siso/receipts/features/
+          include-hidden-files: true
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 1
   # Model checks: they need only the pinned quint and the runner's JDK 21 (Apalache), so they run beside heavy rather
   # than after its suite.
   formal:
@@ -504,11 +509,17 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact_id/zip" > "$RUNNER_TEMP/cert.zip"
           python3 -I -c "import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" "$RUNNER_TEMP/cert.zip" "$RUNNER_TEMP/cert"
           node bin/siso-flywheel-fresh.ts verify-artifact --repo . --dir "$RUNNER_TEMP/cert" --sha "$GITHUB_SHA"
+          # Every feature proven on this very tree, or no tag.
+          mkdir -p .siso/receipts
+          cp -R "$RUNNER_TEMP/cert/receipts/features" .siso/receipts/features
+          node packages/truth/bin/siso-prove.ts --repo . --check
+          tar -czf "$RUNNER_TEMP/feature-receipts-$v.tar.gz" -C .siso/receipts features
           gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/v$v" -f sha="$GITHUB_SHA" --jq .ref
           assets=("$RUNNER_TEMP/cert/certify/RUN-$v.json" "$RUNNER_TEMP/cert/certify/next-work.json")
           for f in "$RUNNER_TEMP/cert/receipts/"*.json; do
             if [ -f "$f" ]; then assets+=("$f"); fi
           done
+          assets+=("$RUNNER_TEMP/feature-receipts-$v.tar.gz")
           gh release create "v$v" --repo "$GITHUB_REPOSITORY" --verify-tag --title "v$v" \
             --notes "Certified by merge_group run $run_id ($GITHUB_SHA)." "${assets[@]}"
   rehearsal:
@@ -570,7 +581,6 @@ jobs:
   # Decides whether a merge needs release certification (plane or version differs from the merge base). A change that the
   # queue would refuse, because it carries no new version, is already red on its pull request.
   plan:
-    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -590,24 +600,21 @@ jobs:
         with:
           node-version: 24.22.3
       - id: decide
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
         run: node bin/siso-flywheel-fresh.ts plan --repo . --base "$DIFF_BASE" --github-output "$GITHUB_OUTPUT"
-  # Parallel release certification DAG (merge_group when plan says certify=true, or workflow_dispatch with certify=true):
-  # certify-prepare re-proves stale features once on Linux and exports the exact git tree SHA + proofs.diff;
-  # certify-pass-k (3-way matrix), certify-verify (--cert --runs 3), certify-mutants (cached ach-mutate) and
-  # certify-audit fan out in parallel against that exact tree; certify-assemble merges pass^3, runs siso-next-work,
-  # writes RUN-<version>.json and uploads certify-<sha>.
-  certify-prepare:
+  # Every test, on every pull request: a red one shows here, beside `fast`, not minutes into the merge queue. A merge that
+  # is certified runs the suite three times instead (certify-pass-k).
+  tests:
     needs: [plan]
-    if: ${{ !cancelled() && ((github.event_name == 'workflow_dispatch' && inputs.certify) || (github.event_name == 'merge_group' && needs.plan.result == 'success' && needs.plan.outputs.certify == 'true')) }}
-    runs-on: ${{ vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
+    if: ${{ github.event_name == 'pull_request' || (github.event_name == 'merge_group' && needs.plan.outputs.certify != 'true') }}
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-24.04' || vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 15
-    outputs:
-      tree: ${{ steps.prove.outputs.tree }}
     env:
       TZ: UTC
       PG_BIN: /usr/lib/postgresql/16/bin
       SISO_PG_TMP: /dev/shm
       INTEGRATION_TOOLS: 'true'
+      SISO_TIME_SCALE: '4'
     steps:
       - *trusted-compile-cache
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -623,28 +630,14 @@ jobs:
       - *baseline-tools
       - *integration-tools
       - *install-nm
-      - id: prove
-        name: Re-prove stale features and capture certified tree
-        run: |
-          set -eu
-          mkdir -p .siso/certify .siso/receipts
-          node packages/truth/bin/siso-prove.ts --repo . --stale --jobs 8
-          git add -A docs/receipts
-          git diff --cached --binary > .siso/certify/proofs.diff
-          git diff --exit-code
-          git -c user.name=siso-ecosystem -c user.email=ecosystem@localhost.invalid commit -q --allow-empty -m 'certify: re-proved stale features'
-          echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: certify-proofs-diff-${{ github.run_id }}
-          path: .siso/certify/proofs.diff
-          include-hidden-files: true
-          if-no-files-found: error
-          retention-days: 1
-  # A manual run skips `plan`, and GitHub then skips every job further down unless its condition names a status function.
+      - run: npm run test:cold
+  # Parallel release certification DAG (merge_group when plan says certify=true, or workflow_dispatch with certify=true):
+  # proofs proves every feature live; certify-pass-k (3-way matrix), certify-verify (--cert --runs 3), certify-mutants
+  # (cached ach-mutate) and certify-audit run beside it, all on the commit that lands; certify-assemble checks the receipts
+  # against that commit, merges pass^3, runs siso-next-work, writes RUN-<version>.json and uploads certify-<sha>.
   certify-pass-k:
-    needs: [certify-prepare]
-    if: ${{ !cancelled() && needs.certify-prepare.result == 'success' && ((github.event_name == 'workflow_dispatch' && inputs.certify) || github.event_name == 'merge_group') }}
+    needs: [plan]
+    if: ${{ ((github.event_name == 'workflow_dispatch' && inputs.certify) || (github.event_name == 'merge_group' && needs.plan.outputs.certify == 'true')) }}
     runs-on: ${{ vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 15
     strategy:
@@ -657,7 +650,6 @@ jobs:
       SISO_PG_TMP: /dev/shm
       INTEGRATION_TOOLS: 'true'
       SISO_TIME_SCALE: '4'
-      CERTIFY_TREE: ${{ needs.certify-prepare.outputs.tree }}
       RUN_IDX: ${{ matrix.run }}
     steps:
       - *trusted-compile-cache
@@ -674,20 +666,9 @@ jobs:
       - *baseline-tools
       - *integration-tools
       - *install-nm
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
-        with:
-          name: certify-proofs-diff-${{ github.run_id }}
-          path: .siso/certify
-      - &apply-certify-tree
-        name: Apply certified receipts and assert tree SHA
-        run: |
-          set -eu
-          test -n "$CERTIFY_TREE"
-          if [ -s .siso/certify/proofs.diff ]; then
-            git apply --index .siso/certify/proofs.diff
-          fi
-          git -c user.name=siso-ecosystem -c user.email=ecosystem@localhost.invalid commit -q --allow-empty -m 'certify: apply re-proved receipts'
-          test "$(git rev-parse 'HEAD^{tree}')" = "$CERTIFY_TREE"
+      - &certify-tree
+        name: Name the tree under certification
+        run: echo "CERTIFY_TREE=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_ENV"
       - name: Run pass-k shard
         run: node packages/truth/bin/siso-pass-k.ts --k 1 --tree "$CERTIFY_TREE" --out ".siso/receipts/pass-k-$RUN_IDX.json"
       - if: ${{ !cancelled() }}
@@ -696,11 +677,12 @@ jobs:
           name: certify-receipt-pass-k-${{ matrix.run }}-${{ github.run_id }}
           path: .siso/receipts/pass-k-${{ matrix.run }}.json
           include-hidden-files: true
+          overwrite: true
           if-no-files-found: ignore
           retention-days: 1
   certify-verify:
-    needs: [certify-prepare]
-    if: ${{ !cancelled() && needs.certify-prepare.result == 'success' && ((github.event_name == 'workflow_dispatch' && inputs.certify) || github.event_name == 'merge_group') }}
+    needs: [plan]
+    if: ${{ ((github.event_name == 'workflow_dispatch' && inputs.certify) || (github.event_name == 'merge_group' && needs.plan.outputs.certify == 'true')) }}
     runs-on: ${{ vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 15
     env:
@@ -708,7 +690,6 @@ jobs:
       PG_BIN: /usr/lib/postgresql/16/bin
       SISO_PG_TMP: /dev/shm
       INTEGRATION_TOOLS: 'true'
-      CERTIFY_TREE: ${{ needs.certify-prepare.outputs.tree }}
     steps:
       - *trusted-compile-cache
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -724,11 +705,7 @@ jobs:
       - *baseline-tools
       - *integration-tools
       - *install-nm
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
-        with:
-          name: certify-proofs-diff-${{ github.run_id }}
-          path: .siso/certify
-      - *apply-certify-tree
+      - *certify-tree
       - name: Run verify 3/3 (cert clock)
         run: node bin/siso-check.ts --cert --no-cache --runs 3 --tree "$CERTIFY_TREE" --out .siso/receipts/check.json
       - if: ${{ !cancelled() }}
@@ -737,11 +714,12 @@ jobs:
           name: certify-receipt-verify-${{ github.run_id }}
           path: .siso/receipts/check.json
           include-hidden-files: true
+          overwrite: true
           if-no-files-found: ignore
           retention-days: 1
   certify-mutants:
-    needs: [certify-prepare]
-    if: ${{ !cancelled() && needs.certify-prepare.result == 'success' && ((github.event_name == 'workflow_dispatch' && inputs.certify) || github.event_name == 'merge_group') }}
+    needs: [plan]
+    if: ${{ ((github.event_name == 'workflow_dispatch' && inputs.certify) || (github.event_name == 'merge_group' && needs.plan.outputs.certify == 'true')) }}
     runs-on: ${{ vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 15
     env:
@@ -749,7 +727,6 @@ jobs:
       PG_BIN: /usr/lib/postgresql/16/bin
       SISO_PG_TMP: /dev/shm
       INTEGRATION_TOOLS: 'true'
-      CERTIFY_TREE: ${{ needs.certify-prepare.outputs.tree }}
     steps:
       - *trusted-compile-cache
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -771,11 +748,7 @@ jobs:
       - *baseline-tools
       - *integration-tools
       - *install-nm
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
-        with:
-          name: certify-proofs-diff-${{ github.run_id }}
-          path: .siso/certify
-      - *apply-certify-tree
+      - *certify-tree
       - name: Run ACH mutant ledger
         run: >-
           node packages/truth/bin/siso-ach-mutate.ts --repo . --invariants INVARIANTS.json --mutants mutants.json
@@ -786,16 +759,16 @@ jobs:
           name: certify-receipt-mutants-${{ github.run_id }}
           path: .siso/receipts/mutants-ledger.json
           include-hidden-files: true
+          overwrite: true
           if-no-files-found: ignore
           retention-days: 1
   certify-audit:
-    needs: [certify-prepare]
-    if: ${{ !cancelled() && needs.certify-prepare.result == 'success' && ((github.event_name == 'workflow_dispatch' && inputs.certify) || github.event_name == 'merge_group') }}
+    needs: [plan]
+    if: ${{ ((github.event_name == 'workflow_dispatch' && inputs.certify) || (github.event_name == 'merge_group' && needs.plan.outputs.certify == 'true')) }}
     runs-on: ${{ vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 15
     env:
       TZ: UTC
-      CERTIFY_TREE: ${{ needs.certify-prepare.outputs.tree }}
     steps:
       - *trusted-compile-cache
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -808,11 +781,7 @@ jobs:
           cache: ${{ !vars.SISO_CI_RUNS_ON && 'npm' || '' }}
       - *nm-cache
       - *install-nm
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
-        with:
-          name: certify-proofs-diff-${{ github.run_id }}
-          path: .siso/certify
-      - *apply-certify-tree
+      - *certify-tree
       - name: Run gates audit, 2000 DST seeds, and orphan test check
         run: |
           set -eu
@@ -827,18 +796,18 @@ jobs:
           name: certify-receipt-audit-${{ github.run_id }}
           path: .siso/receipts/
           include-hidden-files: true
+          overwrite: true
           if-no-files-found: ignore
           retention-days: 1
   certify-assemble:
-    needs: [certify-prepare, certify-pass-k, certify-verify, certify-mutants, certify-audit]
-    if: always() && ((github.event_name == 'workflow_dispatch' && inputs.certify) || (github.event_name == 'merge_group' && needs.certify-prepare.result == 'success'))
+    needs: [plan, proofs, certify-pass-k, certify-verify, certify-mutants, certify-audit]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && ((github.event_name == 'workflow_dispatch' && inputs.certify) || (github.event_name == 'merge_group' && needs.plan.outputs.certify == 'true')) }}
     runs-on: ${{ vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 10
     outputs:
       state: ${{ steps.record.outputs.state }}
     env:
       TZ: UTC
-      CERTIFY_TREE: ${{ needs.certify-prepare.outputs.tree }}
     steps:
       - *trusted-compile-cache
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -853,14 +822,17 @@ jobs:
       - *install-nm
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
-          name: certify-proofs-diff-${{ github.run_id }}
-          path: .siso/certify
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
-        with:
           pattern: certify-receipt-*-${{ github.run_id }}
           merge-multiple: true
           path: .siso/receipts
-      - *apply-certify-tree
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: feature-receipts-*-${{ github.run_id }}
+          merge-multiple: true
+          path: .siso/receipts/features
+      - *certify-tree
+      - name: Every feature proven on this tree
+        run: node packages/truth/bin/siso-prove.ts --repo . --check
       - name: Merge pass^3 shard receipts
         run: |
           set -eu
@@ -871,6 +843,7 @@ jobs:
         run: |
           set -eu
           git diff --exit-code HEAD
+          mkdir -p .siso/certify
           node packages/flywheel/bin/siso-next-work.ts --repo . --tree "$CERTIFY_TREE" --json > .siso/certify/next-work.json
       - id: record
         name: Write RUN record
@@ -885,12 +858,13 @@ jobs:
             .siso/receipts/
             .siso/certify/
           include-hidden-files: true
+          overwrite: true
           if-no-files-found: error
           retention-days: 7
-  # Single required check for pull_request and merge_group: on a PR it needs only the plan; on merge_group green only when
-  # plan says no certification is needed (and not blocked), or every certify-* job succeeded and router state != blocked.
+  # Single required check. Every pull request and merge needs every feature proven, and every test: run once, or three
+  # times by the certify-* jobs a release also needs, with a router state that is not blocked.
   certified:
-    needs: [plan, certify-prepare, certify-pass-k, certify-verify, certify-mutants, certify-audit, certify-assemble]
+    needs: [plan, proofs, tests, certify-pass-k, certify-verify, certify-mutants, certify-audit, certify-assemble]
     if: always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -903,7 +877,8 @@ jobs:
           PLAN_BLOCKED: ${{ needs.plan.outputs.blocked }}
           PLAN_REASON: ${{ needs.plan.outputs.reason }}
           PLAN_FIX: ${{ needs.plan.outputs.fix }}
-          PREPARE_RESULT: ${{ needs.certify-prepare.result }}
+          PROOFS_RESULT: ${{ needs.proofs.result }}
+          TESTS_RESULT: ${{ needs.tests.result }}
           PASS_K_RESULT: ${{ needs.certify-pass-k.result }}
           VERIFY_RESULT: ${{ needs.certify-verify.result }}
           MUTANTS_RESULT: ${{ needs.certify-mutants.result }}
@@ -916,7 +891,7 @@ jobs:
             pull_request|merge_group) ;;
             *) echo "FAIL certified: unexpected event '$EVENT_NAME'"; exit 1 ;;
           esac
-          if [ "$PLAN_RESULT" != "success" ]; then
+          if [ "$PLAN_RESULT" != success ]; then
             echo "FAIL certified: plan job result is '$PLAN_RESULT'"
             exit 1
           fi
@@ -925,21 +900,30 @@ jobs:
             echo "  fix: $PLAN_FIX"
             exit 1
           fi
+          case "$PLAN_BLOCKED:$PLAN_CERTIFY" in
+            false:true|false:false) ;;
+            *) echo "FAIL certified: the plan decided nothing (blocked='$PLAN_BLOCKED', certify='$PLAN_CERTIFY')"; exit 1 ;;
+          esac
+          if [ "$PROOFS_RESULT" != success ]; then
+            echo "FAIL certified: proofs is '$PROOFS_RESULT'"
+            exit 1
+          fi
+          if [ "$EVENT_NAME" = "pull_request" ] || [ "$PLAN_CERTIFY" = "false" ]; then
+            if [ "$TESTS_RESULT" != success ]; then
+              echo "FAIL certified: tests is '$TESTS_RESULT'"
+              exit 1
+            fi
+          fi
           if [ "$EVENT_NAME" = "pull_request" ]; then
-            echo "certified: certification runs in the merge queue"
+            echo "certified: every test passed and every feature is proven; certification runs in the merge queue"
             exit 0
           fi
           if [ "$PLAN_CERTIFY" = "false" ]; then
             echo "certified: not needed ($PLAN_REASON)"
             exit 0
           fi
-          if [ "$PLAN_CERTIFY" != "true" ]; then
-            echo "FAIL certified: unexpected plan certify='$PLAN_CERTIFY'"
-            exit 1
-          fi
           fail=0
           for pair in \
-            "certify-prepare:$PREPARE_RESULT" \
             "certify-pass-k:$PASS_K_RESULT" \
             "certify-verify:$VERIFY_RESULT" \
             "certify-mutants:$MUTANTS_RESULT" \

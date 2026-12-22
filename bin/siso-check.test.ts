@@ -124,6 +124,9 @@ test('--fast: typecheck, oxlint and ast-grep on the named files plus their sibli
   assert.deepEqual(steps.map((s) => s.name), ['typecheck', 'oxlint', 'ast-grep-scan', 'tests']);
   assert.equal(steps[1]?.cmd.at(-1), 'p/x.ts');
   assert.deepEqual(steps[3]?.cmd.slice(1), ['--test', 'p/x.test.ts']);
+  put(repo, { 'p/data.json': {} });
+  assert.deepEqual(fastSteps(repo, ['p/data.json']).map((s) => s.name), ['typecheck', 'ast-grep-scan'], 'oxlint cannot lint only JSON');
+  assert.deepEqual(fastSteps(repo, ['p/data.json', 'p/x.ts'])[1]?.cmd.slice(-1), ['p/x.ts'], 'beside code, the JSON is left out');
 });
 
 test('--fast with no file: the code files git status names (added, modified, both rename paths), nothing else', (t) => {
@@ -143,33 +146,27 @@ test('--fast with no file: the code files git status names (added, modified, bot
   assert.deepEqual(fastSteps(repo, []).map((s) => s.name), ['typecheck'], 'no changed code: typecheck only');
 });
 
-test('--push: every verify wall but bench; receipts are checked for freshness', () => {
+test('--push: every verify wall but bench', () => {
   const full = allSteps(KIT_ROOT).map((s) => s.name);
-  const push = pushSteps(KIT_ROOT);
-  assert.deepEqual(push.map((s) => s.name), full.filter((n) => n !== 'bench'));
-  for (const list of [allSteps(KIT_ROOT), push]) {
-    assert.deepEqual(list.find((s) => s.name === 'receipts-fresh')?.cmd.slice(1), ['packages/truth/bin/siso-prove.ts', '--check']);
-  }
-  assert.ok(NEVER_CACHED.has('receipts-fresh'), 'receipts-fresh is never served from cache');
+  assert.deepEqual(pushSteps(KIT_ROOT).map((s) => s.name), full.filter((n) => n !== 'bench'));
+  assert.ok(NEVER_CACHED.has('locks'), 'the locks are never served from cache');
 });
 
-test('--ci: every verify wall but gold-suites (CI\'s test:cold runs them); receipts checked fresh (its proofs matrix re-proves live)', () => {
+test('--ci: every verify wall but gold-suites (CI\'s test:cold runs them)', () => {
   const full = allSteps(KIT_ROOT).map((s) => s.name);
   const ci = ciSteps(KIT_ROOT);
   assert.deepEqual(ci.map((s) => s.name), full.filter((n) => n !== 'gold-suites'));
   assert.ok(ci.some((s) => s.name === 'bench'), 'CI keeps bench which --push leaves out');
   assert.ok(!full.includes('flywheel-fresh'), 'flywheel-fresh was replaced by merge-queue certification');
-  assert.deepEqual(ci.find((s) => s.name === 'receipts-fresh')?.cmd, pushSteps(KIT_ROOT).find((s) => s.name === 'receipts-fresh')?.cmd);
   const r = runTs('bin/siso-check.ts', ['--ci', '--push']);
   assert.equal(r.status, 2, 'one clock at a time');
   assert.match(r.stderr, /pick one of --fast, --inner, --push, --ci, --cert, --pr, --full/);
 });
 
-test('--cert: every verify wall but bench and gold-suites (pass^k runs the suite); receipts checked fresh', () => {
+test('--cert: every verify wall but bench and gold-suites (pass^k runs the suite)', () => {
   const push = pushSteps(KIT_ROOT).map((s) => s.name);
   const cert = certSteps(KIT_ROOT);
   assert.deepEqual(cert.map((s) => s.name), push.filter((n) => n !== 'gold-suites'));
-  assert.deepEqual(cert.find((s) => s.name === 'receipts-fresh')?.cmd, pushSteps(KIT_ROOT).find((s) => s.name === 'receipts-fresh')?.cmd);
   const r = runTs('bin/siso-check.ts', ['--cert', '--ci']);
   assert.equal(r.status, 2, 'one clock at a time');
   assert.match(r.stderr, /pick one of --fast, --inner, --push, --ci, --cert, --pr, --full/);
@@ -182,7 +179,7 @@ test('--pr: with the pull request job\'s own lines, a pull request meets every w
   const job = yml.slice(yml.indexOf('\n  fast:'), yml.indexOf('\n  proofs:'));
   assert.match(job, /node bin\/siso-check\.ts --pr &/);
   const own: Record<string, string> = { typecheck: 'npm run typecheck', oxlint: 'npm run lint', 'ast-grep-scan': 'npm run sg', gates: 'npm run gates',
-    'oss-check (practice list)': 'bin/siso-oss-check.ts', locks: 'npm run locks', 'receipts-fresh': 'siso-prove.ts --repo . --check' };
+    'oss-check (practice list)': 'bin/siso-oss-check.ts', locks: 'npm run locks' };
   const left = certSteps(KIT_ROOT).map((s) => s.name).filter((n) => !pr.has(n) && !job.includes(own[n] ?? '\0'));
   assert.deepEqual(left, ['actionlint', 'shellcheck', 'gitleaks'], 'only the walls that need a scanner the job does not install');
 });

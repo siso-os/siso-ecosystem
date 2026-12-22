@@ -11,7 +11,7 @@ export { NOODLE_CLASSES, createFailureTaxonomy } from './failure.ts';
 export type { Failure } from './failure.ts';
 export { logEffects } from './step.ts';
 export type { Step } from './step.ts';
-export { featureProven, parseFeatureMap, parseInvariants, parseReceipt, verifierPaths } from './feature-map.ts';
+export { featureProven, parseFeatureMap, parseInvariants, parseReceipt, RECEIPTS_DIR, verifierPaths } from './feature-map.ts';
 export type { Feature, FeatureMap, Invariant, Receipt } from './feature-map.ts';
 export { readJsonFile } from './json.ts';
 export { JSON_LIMITS, isRecord, parseStrictJson, unknownKeys } from './strict-json.ts';

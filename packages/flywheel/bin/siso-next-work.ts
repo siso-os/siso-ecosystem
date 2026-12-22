@@ -16,7 +16,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, realpathSync } from 'nod
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
-import { featureProven, field, parseFeatureMap, parseJson, parseReceipt } from '../../contract/contract.api.ts';
+import { featureProven, field, parseFeatureMap, parseJson, parseReceipt, RECEIPTS_DIR } from '../../contract/contract.api.ts';
 import { arr, inputsSha, isObj, type Json, readJson, sha256 } from '../lib/util.ts';
 import type { Item as GateItem } from './siso-curator-gate.ts';
 export type Opts = {
@@ -120,9 +120,9 @@ export function nextWork(o: Opts): { out: Json; exit: number } {
   if (fm.ok) {
     for (const f of fm.value.features) {
       const inSha = inputsSha(o.repo, f.paths).sha256;
-      const r = parseReceipt(readJson(join(o.repo, 'docs/receipts', `${f.id}.json`)));
+      const r = parseReceipt(readJson(join(o.repo, RECEIPTS_DIR, `${f.id}.json`)));
       const p = featureProven(f, r.ok ? r.value : null, inSha);
-      if (!p.proven) add('R3', 'prove-feature', f.id, 'feature-map.json', { weight: f.harm * o.consumers, hash: inSha, paths: [`docs/receipts/${f.id}.json`], verify: `node packages/truth/bin/siso-prove.ts --repo . --only ${f.id}` });
+      if (!p.proven) add('R3', 'prove-feature', f.id, 'feature-map.json', { weight: f.harm * o.consumers, hash: inSha, paths: [`${RECEIPTS_DIR}/${f.id}.json`], verify: `node packages/truth/bin/siso-prove.ts --repo . --only ${f.id}` });
     }
   }
   const steps = arr(runs[0]?.['steps']).filter(isObj);

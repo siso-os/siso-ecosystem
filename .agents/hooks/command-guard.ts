@@ -729,8 +729,12 @@ function firstOperand(args: readonly string[], valued: ReadonlySet<string>, pair
   return -1;
 }
 
+/** git listings whose operands name a remote or a pattern of refs, never a file (`git ls-remote <url> 'fix/server*'`). */
+const GIT_REF_LISTS = new Set(['ls-remote', 'for-each-ref', 'show-ref']);
+
 /** Indexes of `args` that hold no path: the pattern or script of a search tool (unless -e/-f/--regexp gives it), the values
- *  of -e, exclusion options and negated globs, and an ssh identity file (ssh reads a key, it never prints one). */
+ *  of -e, exclusion options and negated globs, git's ref patterns, and an ssh identity file (ssh reads a key, it never
+ *  prints one). */
 function nonPathArgs(c: Cmd, args: readonly string[], all: readonly Cmd[]): Set<number> {
   const out = new Set<number>();
   const is = (a: string | undefined, long: RegExp, short: string): boolean => a !== undefined && (long.test(a) || new RegExp(`^-[a-zA-Z]*[${short}]$`).test(a));
@@ -749,6 +753,9 @@ function nonPathArgs(c: Cmd, args: readonly string[], all: readonly Cmd[]): Set<
     }
     const first = given ? -1 : firstOperand(body, valued, new Set(PAIR_FLAGS[family] ?? []));
     if (first >= 0 && pure(body[first] ?? '')) out.add(at + first);
+  }
+  if (git && GIT_REF_LISTS.has(git.sub)) {
+    for (const [k, a] of git.args.entries()) if (!a.startsWith('-')) out.add(args.length - git.args.length + k);
   }
   const lists = c.name === 'find' && !args.some((a) => FIND_ACTS.test(a)) && namesOnly(c, all);
   for (const [k, a] of args.entries()) {
