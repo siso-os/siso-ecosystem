@@ -368,6 +368,46 @@
    ],
    "gap": "Nothing here reads the words on a screen before people do.",
    "next": "Take our own busiest screen, halve its words, and time people doing the same task on both."
+  },
+  {
+   "id": "beauty/every-language",
+   "question": "How does one product speak to everybody in their own language?",
+   "also": "internationalization localization i18n translation plural rules locale right to left currency format",
+   "asked": [
+    "translate a page",
+    "support two languages",
+    "the German text does not fit the button",
+    "show prices in another currency",
+    "a site in Arabic, right to left"
+   ],
+   "ideal": "It reads as if it had been written there, for them, by somebody who lives next door.",
+   "needs": [
+    "beauty/words"
+   ],
+   "today": [
+    {
+     "says": "It decides who can buy. Of 8,709 people asked in 29 countries, 40% said that they never buy from a site in another language.",
+     "sure": "shown",
+     "from": "https://csa-research.com/Blogs-Events/CSA-in-the-Media/Press-Releases/Consumers-Prefer-their-Own-Language"
+    },
+    {
+     "says": "Keep whole sentences together. Words come in another order elsewhere, so a sentence glued from pieces cannot be translated.",
+     "sure": "said",
+     "from": "https://www.w3.org/International/articles/composite-messages/"
+    },
+    {
+     "says": "Leave room. A short English label can take two to three times the space in another language.",
+     "sure": "said",
+     "from": "https://www.w3.org/International/articles/article-text-size"
+    },
+    {
+     "says": "Let a library pick the plural. English has two forms, Arabic has six.",
+     "sure": "said",
+     "from": "https://www.unicode.org/cldr/charts/latest/supplemental/language_plural_rules.html"
+    }
+   ],
+   "gap": "A model translates a whole product in minutes. We have not measured how often somebody who grew up with the language would have said it differently.",
+   "next": "Let an agent translate ten of our screens, let a native speaker mark every line they would change, and count."
   }
  ]
 }

@@ -11,8 +11,6 @@
     "every app needs users, billing and settings",
     "which features does every business need",
     "build the same thing again for each client",
-    "send email from an app",
-    "store uploaded files",
     "the parts every app needs"
    ],
    "ideal": "It is known, built once, and fits a new business in a day.",
@@ -115,14 +113,13 @@
   },
   {
    "id": "purpose/the-messy-world",
-   "question": "How does software cope with real names, dates, addresses and time zones?",
-   "also": "falsehoods programmers believe time zone daylight saving names addresses",
+   "question": "How does software cope with real names, addresses and phone numbers?",
+   "also": "falsehoods programmers believe names addresses unicode encoding phone format",
    "asked": [
-    "time zones and daylight saving",
     "names with strange characters",
     "unicode, UTF-8 and encoding",
     "phone number and address formats",
-    "leap years and dates"
+    "what if somebody has no last name"
    ],
    "ideal": "Nobody is told that their own name or birthday is invalid.",
    "needs": [
@@ -135,22 +132,12 @@
      "from": "https://www.kalzumeus.com/2010/06/17/falsehoods-programmers-believe-about-names/"
     },
     {
-     "says": "Store a moment in world time. For something in the future, keep the local time and the place, because countries change their clocks.",
-     "sure": "said",
-     "from": "https://codeblog.jonskeet.uk/2019/03/27/storing-utc-is-not-a-silver-bullet/"
-    },
-    {
      "says": "Accept what people type and tidy it up yourself.",
      "sure": "said",
      "from": "corpus/strata/11-design-system-and-universal-knowledge.json#S11-UI-P0034"
-    },
-    {
-     "says": "Every check here runs on world time, so that no test depends on where it runs.",
-     "sure": "held",
-     "from": "rules.json#federated-laws"
     }
    ],
-   "gap": "We keep no collection of difficult names, addresses and dates to try on every form.",
+   "gap": "We keep no collection of difficult names, addresses and phone numbers to try on every form.",
    "next": "Build that collection from real reports, and put every form through it before it ships."
   },
   {
@@ -161,7 +148,8 @@
     "search returns nothing useful",
     "typo in the search box",
     "filter and sort a long list",
-    "full text search"
+    "full text search",
+    "add search to a shop or website"
    ],
    "ideal": "It is the first result, however they put it.",
    "needs": [],
@@ -280,6 +268,56 @@
    ],
    "gap": "We know who can sign in to our products. We do not know who would miss them.",
    "next": "A week after each launch, ask everybody that one question, and talk to the ones who would not mind."
+  },
+  {
+   "id": "purpose/reaching-people",
+   "question": "How does a message reach a person, once, where they will read it?",
+   "also": "transactional email deliverability spf dkim dmarc sms push notification unsubscribe reminder",
+   "asked": [
+    "send an email to a customer",
+    "send email from an app",
+    "our emails go to spam",
+    "send a text message or a push notification",
+    "the customer got the same message twice",
+    "remind people before their booking",
+    "how often may we message somebody"
+   ],
+   "ideal": "It arrives once, at the right moment, where they look, and they are glad that it came.",
+   "needs": [
+    "foundations/doing-it-twice"
+   ],
+   "today": [
+    {
+     "says": "Give every message its own key, so that a second try cannot reach the person twice. When nobody knows whether it went out, stop and say so.",
+     "sure": "held",
+     "from": "packages/store/whatsapp-inbox-adapter.ts"
+    },
+    {
+     "says": "Check that it arrives where the customer reads it. That the code said sent proves nothing.",
+     "sure": "said",
+     "from": "corpus/strata/20-paid-for-once.json#S20-010"
+    },
+    {
+     "says": "Prove that the mail is yours. Gmail wants SPF, DKIM and DMARC from anybody who sends it more than 5,000 a day, and complaints below 0.3%.",
+     "sure": "said",
+     "from": "https://support.google.com/a/answer/81126"
+    },
+    {
+     "says": "Send receipts and advertising from two addresses, so that complaints about the one do not sink the other.",
+     "sure": "said",
+     "from": "https://postmarkapp.com/guides/transactional-email-best-practices"
+    },
+    {
+     "says": "Send less. In a trial with 237 people, those who got their notifications three times a day felt better and more attentive than those who got each one at once.",
+     "sure": "shown",
+     "from": "https://doi.org/10.1016/j.chb.2019.07.016"
+    }
+   ],
+   "gap": "Nothing stops the next product from writing its emails to a file and reporting success, as one of ours did.",
+   "failed": [
+    "Leaving out messages altogether: in the same trial, people who got none were more anxious: https://doi.org/10.1016/j.chb.2019.07.016"
+   ],
+   "next": "Refuse a live build whose mail sender only writes a log, and send one real message to ourselves after every release."
   }
  ]
 }
