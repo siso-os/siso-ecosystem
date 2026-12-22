@@ -306,7 +306,7 @@ jobs:
              grep -qFf .pr-files test/hooks-hostile-corpus.test.ts; then
             echo "BWRAP_TESTS=true" >> "$GITHUB_ENV"
           fi
-          if grep -qE '^(packages/(db/sql-safety|kit/|teeth/ci-supply)|\.github/workflows/)' .pr-files-all; then
+          if grep -qE '^(packages/(db/sql-safety|kit/|teeth/ci-supply)|bin/siso-basics|\.github/workflows/)' .pr-files-all; then
             echo "BASELINE_TOOLS=true" >> "$GITHUB_ENV"
           fi
           if grep -q '^packages/contract/' .pr-files; then

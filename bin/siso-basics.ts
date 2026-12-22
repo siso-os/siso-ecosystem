@@ -5,13 +5,13 @@
 // Exit 0 = clean (or findings in --mode report), 1 = blocking findings, 2 = could not check.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { field, parseJson } from '../packages/contract/contract.api.ts';
-import { checkWorkflowPhysics } from '../packages/gates/v2/ci-physics.ts';
-import { LIMITS } from '../packages/kit/laws.ts';
-import { inspect as inspectTests } from '../packages/truth/bin/siso-every-test-runs.ts';
+import { checkWorkflowPhysics } from '../packages/gates/index.ts';
+import { LIMITS } from '../packages/kit/index.ts';
+import { inspectEveryTestRuns as inspectTests } from '../packages/truth/index.ts';
 
 export type CheckId = 'secrets' | 'tests' | 'workflows' | 'hygiene';
 export type Severity = 'error' | 'warning' | 'info';
@@ -47,6 +47,11 @@ export interface RunOptions {
 
 const DEFAULT_GITLEAKS_CONFIG = join(dirname(fileURLToPath(import.meta.url)), '..', '.github', 'basics-gitleaks.toml');
 const PIN_SHA40 = /^[0-9a-f]{40}$/;
+/** Written by a package manager, so their size is not a choice the pull request made. */
+const LOCKFILES: ReadonlySet<string> = new Set([
+  'package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock', 'pnpm-lock.yaml', 'bun.lock', 'bun.lockb',
+  'uv.lock', 'poetry.lock', 'Cargo.lock', 'go.sum', 'Package.resolved',
+]);
 const WF_RE = /^\.github\/workflows\/[^/]+\.ya?ml$/;
 const NOT_PR_IF_RE = /github\.event_name\s*!=\s*['"]pull_request['"]/;
 const USAGE = 'usage: siso-basics.ts --repo DIR --base SHA [--blob-cap BYTES] [--mode block|report] [--gitleaks-config FILE] [--summary FILE] [--json]';
@@ -108,9 +113,10 @@ function checkSecrets(
   try { doc = parseJson(r.stdout.slice(idx)); } catch (e) { errors.push(`secrets: invalid gitleaks JSON (${lineStr(e)})`); return; }
   if (!Array.isArray(doc) || doc.length === 0) { errors.push('secrets: gitleaks returned empty/invalid findings array'); return; }
   for (const item of doc) {
-    const file = String(field(item, 'File') ?? 'unknown');
+    const text = (key: string, otherwise: string): string => { const v = field(item, key); return typeof v === 'string' ? v : otherwise; };
+    const file = text('File', 'unknown');
     const line = Number(field(item, 'StartLine') ?? 1);
-    const rule = String(field(item, 'RuleID') ?? 'secret');
+    const rule = text('RuleID', 'secret');
     findings.push({
       check: 'secrets', severity: 'error', rule: `secrets/${rule}`, file, line: Number.isFinite(line) && line > 0 ? line : 1,
       message: `possible secret (${rule}) in PR commit (value redacted)`,
@@ -312,7 +318,7 @@ function checkHygiene(
     const abs = join(repo, file);
     if (!existsSync(abs) || !statSync(abs).isFile()) continue;
     const size = statSync(abs).size;
-    if (size <= blobCap) continue;
+    if (size <= blobCap || LOCKFILES.has(basename(file))) continue;
     const isNew = addedFiles.has(file);
     let oldSize = 0;
     if (!isNew) {

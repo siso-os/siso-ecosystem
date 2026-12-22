@@ -216,6 +216,7 @@ test('hygiene: conflict markers and blob cap catch bad and ignore markdown headi
   commit(dir, {
     'doc.md': 'Heading\n=======\n\nBody.\n',
     'small.txt': 'ok\n',
+    'web/package-lock.json': big,
   });
   const good = runBasics({ repo: dir, base, blobCap: 1000 });
   assert.equal(good.exit, 0, formatReport(good));
