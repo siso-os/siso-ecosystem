@@ -2,9 +2,10 @@
 # locks, the proof-receipt check and diff-scoped mutants on the files the PR touched); `heavy` runs the whole tree cold (PG16 +
 # postgres:18-bookworm, bwrap, pinned gitleaks and actionlint, every test, the live re-proof, the signed witness
 # receipts) beside `formal` (the JDK-backed `quint verify` of both specs), `rehearsal` runs a real deploy
-# (Caddy, kamal-proxy, PG16, restic) and `certify-*` fans out release certification across parallel jobs on workflow_dispatch
-# with certify=true. Every action is pinned to a commit SHA (the tag is the comment) and Node to an exact release;
-# packages/teeth/workflow-and-lint-lock.ts holds this file to those rules, so dropping a pin, a step or the strict test runner turns verify red.
+# (Caddy, kamal-proxy, PG16, restic), `plan` checks whether a merge group changed the enforcement plane or version,
+# `certify-*` fans out release certification on those merge groups (and on workflow_dispatch with certify=true), and
+# `certified` always reports on pull_request and merge_group. Every action is pinned to a commit SHA (the tag is the comment)
+# and Node to an exact release; packages/teeth/workflow-and-lint-lock.ts holds this file to those rules.
 name: verify
 on:
   merge_group:
@@ -236,8 +237,7 @@ jobs:
       - run: npm run typecheck
       # The CI clock: proofs checked fresh (the proofs matrix re-proves them live) and no gold-suites (test:cold runs them);
       # verify's full clock ran both here twice over (run 48753426943: prove 159 s, gold-suites 142 s). workflow/ci-clock.
-      # A certification run writes the flywheel receipt, so only that run leaves the receipt check out.
-      - run: npm run verify:ci ${{ github.event_name == 'workflow_dispatch' && inputs.certify && '-- --certifying' || '' }}
+      - run: npm run verify:ci
       - run: npm run test:cold
       # Seed the default-branch cache that new PR refs can restore. Scanner checks rule and deny digests.
       - id: oss_history
@@ -294,9 +294,6 @@ jobs:
             fast-warm-${{ runner.os }}-${{ runner.arch }}-24.22.3-
       # Install scripts stay off; only ast-grep's binary link step is rebuilt (skipped on exact lockfile cache hit).
       - *install-nm
-      # First: the merge queue refuses an uncertified change in seconds. On a pull request that state is only a warning (a
-      # branch has to be pushed before CI can certify it), so the author still sees what the real checks find.
-      - run: node bin/siso-flywheel-fresh.ts
       - run: npm run locks
       - run: node packages/truth/bin/siso-prove.ts --repo . --check
       # Detect changed surfaces so bwrap and scanner installs only run when a PR touches those surfaces.
@@ -455,28 +452,63 @@ jobs:
       # releaseEnds (nothing hangs in `watching`) is checked by nothing yet, and says so (bugs.json AUDIT-111-P06b): Apalache
       # refuses its fairness, and the old bare step here was green only because quint's y/N prompt exits 0 on a closed stdin.
   tag:
-    # Clients compare their pin with the newest tag, so a certified version tags itself once main passes the whole tree.
+    # Clients compare their pin with the newest tag, so main tags and releases only when merge_group certified this exact SHA.
     needs: [heavy, formal]
     if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
+      actions: read
       contents: write
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.22.3
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::notice::no tag: $GITHUB_REF is not refs/heads/main"
+            exit 0
+          fi
           v=$(jq -er '.version | select(test("^[0-9]+[.][0-9]+[.][0-9]+$"))' package.json)
           tagged=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v$v" --jq "[.[] | select(.ref == \"refs/tags/v$v\")] | length")
-          if [ "$GITHUB_REF" = refs/heads/main ] && [ -f "docs/flywheel/RUN-$v.json" ] && [ "$tagged" = 0 ]; then
-            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/v$v" -f sha="$GITHUB_SHA" --jq .ref
-          else
-            echo "nothing to tag: v$v is tagged already, has no certification record, or this is not main"
+          if [ "$tagged" != 0 ]; then
+            echo "::notice::no tag: v$v is already tagged"
+            exit 0
           fi
+          candidates=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=certify-$GITHUB_SHA&per_page=100" \
+            --jq '[.artifacts[] | select(.expired == false and .workflow_run.head_sha == env.GITHUB_SHA)] | sort_by(.created_at) | reverse | .[] | "\(.id) \(.workflow_run.id)"')
+          artifact_id=""
+          run_id=""
+          while read -r aid rid; do
+            [ -n "${aid:-}" ] || continue
+            meta=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$rid" --jq '"\(.event) \(.conclusion)"')
+            if [ "$meta" = "merge_group success" ]; then
+              artifact_id="$aid"
+              run_id="$rid"
+              break
+            fi
+          done <<< "$candidates"
+          if [ -z "$artifact_id" ]; then
+            echo "::notice::no tag: no passing merge_group certify-$GITHUB_SHA artifact for v$v"
+            exit 0
+          fi
+          mkdir -p "$RUNNER_TEMP/cert"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact_id/zip" > "$RUNNER_TEMP/cert.zip"
+          python3 -I -c "import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" "$RUNNER_TEMP/cert.zip" "$RUNNER_TEMP/cert"
+          node bin/siso-flywheel-fresh.ts verify-artifact --repo . --dir "$RUNNER_TEMP/cert" --sha "$GITHUB_SHA"
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/v$v" -f sha="$GITHUB_SHA" --jq .ref
+          assets=("$RUNNER_TEMP/cert/certify/RUN-$v.json" "$RUNNER_TEMP/cert/certify/next-work.json")
+          for f in "$RUNNER_TEMP/cert/receipts/"*.json; do
+            if [ -f "$f" ]; then assets+=("$f"); fi
+          done
+          gh release create "v$v" --repo "$GITHUB_REPOSITORY" --verify-tag --title "v$v" \
+            --notes "Certified by merge_group run $run_id ($GITHUB_SHA)." "${assets[@]}"
   rehearsal:
     if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
     runs-on: ${{ vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
@@ -533,13 +565,38 @@ jobs:
       # The weekly deep DST pass: 100,000 seeded release-ledger runs from a fresh seed, printed so a failure reruns exactly.
       - if: github.event_name == 'schedule'
         run: node packages/dst/release-ledger-dst.ts --samples 100000
-  # Parallel release certification DAG (workflow_dispatch with certify=true):
+  # Decides whether a merge needs release certification (plane or version differs from the merge base). A change that the
+  # queue would refuse, because it carries no new version, is already red on its pull request.
+  plan:
+    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      certify: ${{ steps.decide.outputs.certify }}
+      blocked: ${{ steps.decide.outputs.blocked }}
+      reason: ${{ steps.decide.outputs.reason }}
+      fix: ${{ steps.decide.outputs.fix }}
+    env:
+      TZ: UTC
+      DIFF_BASE: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.22.3
+      - id: decide
+        run: node bin/siso-flywheel-fresh.ts plan --repo . --base "$DIFF_BASE" --github-output "$GITHUB_OUTPUT"
+  # Parallel release certification DAG (merge_group when plan says certify=true, or workflow_dispatch with certify=true):
   # certify-prepare re-proves stale features once on Linux and exports the exact git tree SHA + proofs.diff;
   # certify-pass-k (3-way matrix), certify-verify (--cert --runs 3), certify-mutants (cached ach-mutate) and
-  # certify-audit fan out in parallel against that exact tree; certify-assemble merges pass^3, runs siso-next-work
-  # and uploads certify-<sha>.
+  # certify-audit fan out in parallel against that exact tree; certify-assemble merges pass^3, runs siso-next-work,
+  # writes RUN-<version>.json and uploads certify-<sha>.
   certify-prepare:
-    if: github.event_name == 'workflow_dispatch' && inputs.certify
+    needs: [plan]
+    if: ${{ !cancelled() && ((github.event_name == 'workflow_dispatch' && inputs.certify) || (github.event_name == 'merge_group' && needs.plan.result == 'success' && needs.plan.outputs.certify == 'true')) }}
     runs-on: ${{ vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 15
     outputs:
@@ -548,6 +605,7 @@ jobs:
       TZ: UTC
       PG_BIN: /usr/lib/postgresql/16/bin
       SISO_PG_TMP: /dev/shm
+      INTEGRATION_TOOLS: 'true'
     steps:
       - *trusted-compile-cache
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -581,9 +639,10 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 1
+  # A manual run skips `plan`, and GitHub then skips every job further down unless its condition names a status function.
   certify-pass-k:
     needs: [certify-prepare]
-    if: github.event_name == 'workflow_dispatch' && inputs.certify
+    if: ${{ !cancelled() && needs.certify-prepare.result == 'success' && ((github.event_name == 'workflow_dispatch' && inputs.certify) || github.event_name == 'merge_group') }}
     runs-on: ${{ vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 15
     strategy:
@@ -594,6 +653,7 @@ jobs:
       TZ: UTC
       PG_BIN: /usr/lib/postgresql/16/bin
       SISO_PG_TMP: /dev/shm
+      INTEGRATION_TOOLS: 'true'
       SISO_TIME_SCALE: '4'
       CERTIFY_TREE: ${{ needs.certify-prepare.outputs.tree }}
       RUN_IDX: ${{ matrix.run }}
@@ -638,13 +698,14 @@ jobs:
           retention-days: 1
   certify-verify:
     needs: [certify-prepare]
-    if: github.event_name == 'workflow_dispatch' && inputs.certify
+    if: ${{ !cancelled() && needs.certify-prepare.result == 'success' && ((github.event_name == 'workflow_dispatch' && inputs.certify) || github.event_name == 'merge_group') }}
     runs-on: ${{ vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 15
     env:
       TZ: UTC
       PG_BIN: /usr/lib/postgresql/16/bin
       SISO_PG_TMP: /dev/shm
+      INTEGRATION_TOOLS: 'true'
       CERTIFY_TREE: ${{ needs.certify-prepare.outputs.tree }}
     steps:
       - *trusted-compile-cache
@@ -678,13 +739,14 @@ jobs:
           retention-days: 1
   certify-mutants:
     needs: [certify-prepare]
-    if: github.event_name == 'workflow_dispatch' && inputs.certify
+    if: ${{ !cancelled() && needs.certify-prepare.result == 'success' && ((github.event_name == 'workflow_dispatch' && inputs.certify) || github.event_name == 'merge_group') }}
     runs-on: ${{ vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 15
     env:
       TZ: UTC
       PG_BIN: /usr/lib/postgresql/16/bin
       SISO_PG_TMP: /dev/shm
+      INTEGRATION_TOOLS: 'true'
       CERTIFY_TREE: ${{ needs.certify-prepare.outputs.tree }}
     steps:
       - *trusted-compile-cache
@@ -726,7 +788,7 @@ jobs:
           retention-days: 1
   certify-audit:
     needs: [certify-prepare]
-    if: github.event_name == 'workflow_dispatch' && inputs.certify
+    if: ${{ !cancelled() && needs.certify-prepare.result == 'success' && ((github.event_name == 'workflow_dispatch' && inputs.certify) || github.event_name == 'merge_group') }}
     runs-on: ${{ vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 15
     env:
@@ -767,9 +829,11 @@ jobs:
           retention-days: 1
   certify-assemble:
     needs: [certify-prepare, certify-pass-k, certify-verify, certify-mutants, certify-audit]
-    if: always() && github.event_name == 'workflow_dispatch' && inputs.certify
+    if: always() && ((github.event_name == 'workflow_dispatch' && inputs.certify) || (github.event_name == 'merge_group' && needs.certify-prepare.result == 'success'))
     runs-on: ${{ vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 10
+    outputs:
+      state: ${{ steps.record.outputs.state }}
     env:
       TZ: UTC
       CERTIFY_TREE: ${{ needs.certify-prepare.outputs.tree }}
@@ -806,6 +870,10 @@ jobs:
           set -eu
           git diff --exit-code HEAD
           node packages/flywheel/bin/siso-next-work.ts --repo . --tree "$CERTIFY_TREE" --json > .siso/certify/next-work.json
+      - id: record
+        name: Write RUN record
+        if: ${{ !cancelled() }}
+        run: node bin/siso-flywheel-fresh.ts record --repo . --dir .siso --run-id "$GITHUB_RUN_ID" --sha "$GITHUB_SHA" --github-output "$GITHUB_OUTPUT"
       - name: Upload certify evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -817,3 +885,76 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 7
+  # Single required check for pull_request and merge_group: on a PR it needs only the plan; on merge_group green only when
+  # plan says no certification is needed (and not blocked), or every certify-* job succeeded and router state != blocked.
+  certified:
+    needs: [plan, certify-prepare, certify-pass-k, certify-verify, certify-mutants, certify-audit, certify-assemble]
+    if: always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Enforce certification result
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PLAN_RESULT: ${{ needs.plan.result }}
+          PLAN_CERTIFY: ${{ needs.plan.outputs.certify }}
+          PLAN_BLOCKED: ${{ needs.plan.outputs.blocked }}
+          PLAN_REASON: ${{ needs.plan.outputs.reason }}
+          PLAN_FIX: ${{ needs.plan.outputs.fix }}
+          PREPARE_RESULT: ${{ needs.certify-prepare.result }}
+          PASS_K_RESULT: ${{ needs.certify-pass-k.result }}
+          VERIFY_RESULT: ${{ needs.certify-verify.result }}
+          MUTANTS_RESULT: ${{ needs.certify-mutants.result }}
+          AUDIT_RESULT: ${{ needs.certify-audit.result }}
+          ASSEMBLE_RESULT: ${{ needs.certify-assemble.result }}
+          ROUTER_STATE: ${{ needs.certify-assemble.outputs.state }}
+        run: |
+          set -eu
+          case "$EVENT_NAME" in
+            pull_request|merge_group) ;;
+            *) echo "FAIL certified: unexpected event '$EVENT_NAME'"; exit 1 ;;
+          esac
+          if [ "$PLAN_RESULT" != "success" ]; then
+            echo "FAIL certified: plan job result is '$PLAN_RESULT'"
+            exit 1
+          fi
+          if [ "$PLAN_BLOCKED" = "true" ]; then
+            echo "FAIL certified: $PLAN_REASON"
+            echo "  fix: $PLAN_FIX"
+            exit 1
+          fi
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            echo "certified: certification runs in the merge queue"
+            exit 0
+          fi
+          if [ "$PLAN_CERTIFY" = "false" ]; then
+            echo "certified: not needed ($PLAN_REASON)"
+            exit 0
+          fi
+          if [ "$PLAN_CERTIFY" != "true" ]; then
+            echo "FAIL certified: unexpected plan certify='$PLAN_CERTIFY'"
+            exit 1
+          fi
+          fail=0
+          for pair in \
+            "certify-prepare:$PREPARE_RESULT" \
+            "certify-pass-k:$PASS_K_RESULT" \
+            "certify-verify:$VERIFY_RESULT" \
+            "certify-mutants:$MUTANTS_RESULT" \
+            "certify-audit:$AUDIT_RESULT" \
+            "certify-assemble:$ASSEMBLE_RESULT"; do
+            name="${pair%%:*}"
+            res="${pair#*:}"
+            if [ "$res" != "success" ]; then
+              echo "FAIL certified: $name is '$res'"
+              fail=1
+            fi
+          done
+          case "$ROUTER_STATE" in
+            work|idle|drain) ;;
+            *) echo "FAIL certified: router state is '${ROUTER_STATE:-missing}'"; fail=1 ;;
+          esac
+          if [ "$fail" = 0 ]; then
+            echo "certified: all certify-* jobs passed (state=$ROUTER_STATE)"
+          fi
+          exit "$fail"

@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { classifyPlanted, judge, judgeSpike, type JudgeInput } from '../src/judge.ts';
 import { checkRadar, loadRadar, type RetiredClaim } from '../src/registry.ts';
 import { parseJson, field, readJsonFile } from '../../contract/contract.api.ts';
-import { trialReceipt, parseTrial } from '../src/trial.ts';
+import { lockfileInputsSha256, trialReceipt, parseTrial } from '../src/trial.ts';
 import { main } from '../src/cli.ts';
 import { compareInterleaved, timeCommand, type Runner } from '../src/run.ts';
 import { choose, median, separation } from '../src/stats.ts';
@@ -345,6 +345,24 @@ describe('GitHub trials', () => {
       assert.equal(field(observed, 'replay'), 'npm run radar -- --trial ' + row.id);
       assert.equal(field(observed, 'machine'), process.platform + '/' + process.arch + ' node ' + process.version);
     }
+  });
+
+  test('lockfileInputsSha256 ignores repo version bumps but shifts when a dependency changes', () => {
+    const base = {
+      name: 'demo', version: '3.1.2', lockfileVersion: 3,
+      packages: { '': { name: 'demo', version: '3.1.2' }, 'node_modules/a': { version: '1.0.0' } },
+    };
+    const bumped = {
+      ...base, version: '3.1.3',
+      packages: { ...base.packages, '': { name: 'demo', version: '3.1.3' } },
+    };
+    const depChanged = {
+      ...base,
+      packages: { ...base.packages, 'node_modules/a': { version: '1.0.1' } },
+    };
+    const h = (v: unknown): string => lockfileInputsSha256(Buffer.from(JSON.stringify(v), 'utf8'));
+    assert.equal(h(base), h(bumped));
+    assert.notEqual(h(base), h(depChanged));
   });
 
   test('clean paired improvement promotes only at integrated scope, any regression rejects', () => {

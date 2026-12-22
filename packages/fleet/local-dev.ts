@@ -60,7 +60,7 @@ export function runFastTests(root: string, rest: readonly string[]): number {
   return r.status ?? 1;
 }
 
-/** Prove stale receipts and check a fix for shipping. The flywheel reports any release requirement. */
+/** Prove stale receipts and check a fix for shipping. The merge queue certifies releases. */
 export async function runShip(root: string): Promise<number> {
   // Only the private scan accepts historical findings. Keep its deny list out of the push canary.
   const { SISO_OSS_DENY_FILE: given, ...base } = process.env, env = { SISO_TIME_SCALE: '4', ...base, TZ: 'UTC' }, at = (rel: string): string => join(root, rel);
@@ -68,7 +68,6 @@ export async function runShip(root: string): Promise<number> {
   if (!deny) { process.stderr.write('siso ship: no private deny list: set SISO_OSS_DENY_FILE (default $XDG_STATE_HOME/siso-oss/deny.txt)\n'); return 1; }
   const node = (args: string[]): Promise<number> =>
     new Promise((done) => { spawn(process.execPath, args, { cwd: root, stdio: 'inherit', env }).once('close', (c) => { done(c ?? 1); }); });
-  if (await node([at('bin/siso-flywheel-fresh.ts')]) !== 0) return 1;
   const prove = at('packages/truth/bin/siso-prove.ts');
   const stale = spawnSync(process.execPath, [prove, '--check'], { cwd: root, stdio: 'ignore', env }).status !== 0;
   if (stale && await node([prove, '--repo', '.', '--stale', '--jobs', '4']) !== 0) return 1;

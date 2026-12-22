@@ -1938,8 +1938,7 @@
    "id": "tools.flywheel-fresh",
    "paths": [
     "bin/siso-flywheel-fresh.ts",
-    "bin/siso-flywheel-fresh.test.ts",
-    "docs/flywheel/"
+    "bin/siso-flywheel-fresh.test.ts"
    ],
    "verifier": [
     "node",
@@ -1950,26 +1949,26 @@
     {
      "id": "M-V113-V14-TREE",
      "file": "bin/siso-flywheel-fresh.ts",
-     "from": "  if (commit === null) {",
-     "to": "  if (commit === null && Date.now() < 0) {"
+     "from": "  if (recordedSha !== opts.sha) return [`artifact sha ${recordedSha.slice(0, 12)} does not match ${opts.sha.slice(0, 12)}`];",
+     "to": "  if (recordedSha !== opts.sha && Date.now() < 0) return [`artifact sha ${recordedSha.slice(0, 12)} does not match ${opts.sha.slice(0, 12)}`];"
     },
     {
      "id": "M-V113-V14-CHANGED",
      "file": "bin/siso-flywheel-fresh.ts",
-     "from": "  if (names.length > 0) {",
-     "to": "  if (names.length > 99) {"
+     "from": "  const planeChanged = computePlaneSha256At(repo, headRef) !== computePlaneSha256At(repo, base);",
+     "to": "  const planeChanged = false;"
     },
     {
      "id": "M-UNCERTIFIED-ONLY-WARNS-ON-PR",
      "file": "bin/siso-flywheel-fresh.ts",
-     "from": "  if (uncertified && process.env['GITHUB_EVENT_NAME'] === 'pull_request') {",
-     "to": "  if (uncertified) {"
+     "from": "  const why = planeChanged && !versionChanged ? `enforcement plane changed, but main is already at ${version}`",
+     "to": "  const why = false ? `enforcement plane changed, but main is already at ${version}`"
     },
     {
      "id": "M-BAD-EVIDENCE-ONLY-WARNS",
      "file": "bin/siso-flywheel-fresh.ts",
-     "from": "uncertified: signed && livePlane !== plane",
-     "to": "uncertified: true"
+     "from": "  if (typeof o['state'] !== 'string' || !OK_STATES.has(o['state'])) out.push(`${file}: the run ended ${JSON.stringify(o['state'])} (must be work, idle or drain)`);",
+     "to": "  if (typeof o['state'] !== 'string') out.push(`${file}: the run ended ${JSON.stringify(o['state'])} (must be work, idle or drain)`);"
     }
    ]
   },

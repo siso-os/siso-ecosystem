@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const TOOLS: ReadonlySet<string> = new Set(['bench', 'disk', 'grade', 'vault', 'promote-gate', 'sync-meta', 'autoupdate']);
 const USAGE = 'usage: siso <new|check|map|query|ctx|route|reason|store|cockpit|agent-kit|adopt|reality|'
-  + 'compound|fix|evolve|knowledge|try|deliver|test-fast|speed-audit|ci|vaccines|merkle|guard|spell|gq023|ship|'
+  + 'compound|fix|evolve|knowledge|try|deliver|test-fast|speed-audit|ci|vaccines|merkle|guard|spell|gq023|ship|release|'
   + `${[...TOOLS].join('|')}|collect-labs|x> [args...]\n`;
 
 function runNode(relScript: string, args: readonly string[]): number {
@@ -218,6 +218,7 @@ async function main(argv: readonly string[]): Promise<number> {
     }
     case 'merkle': return handleMerkle(rest);
     case 'ship': return (await import('../packages/fleet/index.ts')).runShip(ROOT);
+    case 'release': return (await import('../packages/fleet/index.ts')).runRelease(ROOT, rest);
     case 'x': {
       const [tool, ...toolArgs] = rest;
       if (!tool || !/^[a-z0-9-]+$/.test(tool)) { process.stderr.write('usage: siso x <tool-slug> [args...]\n'); return 2; }

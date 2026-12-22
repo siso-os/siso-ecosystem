@@ -1151,13 +1151,12 @@
       "id": "tools.flywheel-fresh",
       "module": "tools",
       "kind": "invariant",
-      "title": "The newest flywheel receipt names this version, a commit tree in this history and its run evidence; enforcement code changed since that tree is red",
+      "title": "Merge-queue certification plan, RUN record writer and tag-job artifact verifier fail closed on wrong sha, tampered evidence, plane drift or blocked state",
       "owner": "bedrock",
       "harm": 2,
       "paths": [
         "bin/siso-flywheel-fresh.ts",
-        "bin/siso-flywheel-fresh.test.ts",
-        "docs/flywheel/"
+        "bin/siso-flywheel-fresh.test.ts"
       ],
       "verifier": "node --test bin/siso-flywheel-fresh.test.ts",
       "planted": [

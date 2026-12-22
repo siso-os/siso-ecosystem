@@ -6,17 +6,17 @@
     {
       "exit": 0,
       "harnessOk": true,
-      "tests": 7
+      "tests": 6
     },
     {
       "exit": 0,
       "harnessOk": true,
-      "tests": 7
+      "tests": 6
     }
   ],
   "inputs": {
     "files": 2,
-    "sha256": "69922247c8bbecf7b74149377d3268ba73dab2afd62a74474207a7abf31d2de0"
+    "sha256": "6aae8923134dbfb74662c39d5116ad2fd0e3df69319e0ae7e1725ab5679eeb6b"
   },
   "planted": {
     "mutants": [
@@ -32,5 +32,5 @@
       "M-BAD-EVIDENCE-ONLY-WARNS"
     ]
   },
-  "ms": 100408
+  "ms": 16473
 }

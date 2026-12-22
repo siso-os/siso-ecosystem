@@ -12,8 +12,9 @@ Start any task: `npm run ctx <slice>` -> edit -> `npm run check:fast -- <files>`
 - `npm ci`: install pinned dev tools.
 - `npm run ctx <slice>`: read doors, signatures and tests before opening files.
 - `npm run verify`: parallel static checks with a tree cache.
-- `npm run verify:push`: before main pushes. Checks fresh proofs, omits bench and flywheel-fresh.
-- `node bin/siso.ts ship`: refresh proofs and verify a commit. Enforcement changes need a release.
+- `npm run verify:push`: before main pushes. Checks fresh proofs, omits bench.
+- `node bin/siso.ts ship`: refresh proofs and verify a commit. Enforcement changes certify in the merge queue.
+- `node bin/siso.ts release <patch|minor>`: prepare a release bump, metadata and stale receipts idempotently.
 - `npm run check:fast -- <file>...`: typecheck, lint and ast-grep on those files, then their sibling tests.
 - `npm test`: changed suites. `npm run test:cold` runs all. Require zero failed, skipped or todo.
 - `npm run scaffold:slice <name> [--rubric]`: stamp API, core, tests and optional rubric.

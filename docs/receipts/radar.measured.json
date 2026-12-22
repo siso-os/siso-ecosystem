@@ -6,17 +6,17 @@
     {
       "exit": 0,
       "harnessOk": true,
-      "tests": 45
+      "tests": 46
     },
     {
       "exit": 0,
       "harnessOk": true,
-      "tests": 45
+      "tests": 46
     }
   ],
   "inputs": {
     "files": 22,
-    "sha256": "e9a7e30cc1d29e19c50d5171b93fcb65298b96d175d0ded20b2e5a9999933120"
+    "sha256": "b337c6940ae66e84fb35df87e8043fb925cf88078ba71f1123ea3a8f993791ef"
   },
   "planted": {
     "mutants": [
@@ -26,5 +26,5 @@
       "M-X06"
     ]
   },
-  "ms": 32901
+  "ms": 24198
 }

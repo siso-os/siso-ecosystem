@@ -1044,8 +1044,8 @@
       "id": "M-V113-V14-TREE",
       "invariant": "tools.flywheel-fresh",
       "file": "bin/siso-flywheel-fresh.ts",
-      "search": "  if (commit === null) {",
-      "replace": "  if (commit === null && Date.now() < 0) {",
+      "search": "  if (recordedSha !== opts.sha) return [`artifact sha ${recordedSha.slice(0, 12)} does not match ${opts.sha.slice(0, 12)}`];",
+      "replace": "  if (recordedSha !== opts.sha && Date.now() < 0) return [`artifact sha ${recordedSha.slice(0, 12)} does not match ${opts.sha.slice(0, 12)}`];",
       "test": "node --test bin/siso-flywheel-fresh.test.ts",
       "tier": "unit",
       "author": "re-audit #3 planter (V14; the killing test is a separate family)"
@@ -1054,8 +1054,8 @@
       "id": "M-V113-V14-CHANGED",
       "invariant": "tools.flywheel-fresh",
       "file": "bin/siso-flywheel-fresh.ts",
-      "search": "  if (names.length > 0) {",
-      "replace": "  if (names.length > 99) {",
+      "search": "  const planeChanged = computePlaneSha256At(repo, headRef) !== computePlaneSha256At(repo, base);",
+      "replace": "  const planeChanged = false;",
       "test": "node --test bin/siso-flywheel-fresh.test.ts",
       "tier": "unit",
       "author": "re-audit #3 planter (V14; the killing test is a separate family)"
@@ -1064,8 +1064,8 @@
       "id": "M-UNCERTIFIED-ONLY-WARNS-ON-PR",
       "invariant": "tools.flywheel-fresh",
       "file": "bin/siso-flywheel-fresh.ts",
-      "search": "  if (uncertified && process.env['GITHUB_EVENT_NAME'] === 'pull_request') {",
-      "replace": "  if (uncertified) {",
+      "search": "  const why = planeChanged && !versionChanged ? `enforcement plane changed, but main is already at ${version}`",
+      "replace": "  const why = false ? `enforcement plane changed, but main is already at ${version}`",
       "test": "node --test bin/siso-flywheel-fresh.test.ts",
       "tier": "unit",
       "author": "CI-100x (an uncertified change the merge queue lets in)"
@@ -1074,8 +1074,8 @@
       "id": "M-BAD-EVIDENCE-ONLY-WARNS",
       "invariant": "tools.flywheel-fresh",
       "file": "bin/siso-flywheel-fresh.ts",
-      "search": "uncertified: signed && livePlane !== plane",
-      "replace": "uncertified: true",
+      "search": "  if (typeof o['state'] !== 'string' || !OK_STATES.has(o['state'])) out.push(`${file}: the run ended ${JSON.stringify(o['state'])} (must be work, idle or drain)`);",
+      "replace": "  if (typeof o['state'] !== 'string') out.push(`${file}: the run ended ${JSON.stringify(o['state'])} (must be work, idle or drain)`);",
       "test": "node --test bin/siso-flywheel-fresh.test.ts",
       "tier": "unit",
       "author": "CI-100x (forged or missing evidence shown as only waiting)"
