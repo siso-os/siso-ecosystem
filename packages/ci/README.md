@@ -128,7 +128,7 @@ Five lessons no static check can see:
 - **Skipping is worth more than speeding up.** Replaying 90 landings on main, rerunning only tests whose imports changed needed 412 of
   3,610 processor minutes. `siso-test` does that from what each test really read. Make tests cheaper for the ones that remain.
 - **A stopped run must keep what it proved.** Jobs are cut off by time limits and cancelled by newer commits. `siso-test` saves each pass as its
-  job ends, so the next run starts from there; until 3.4.2 it saved them all at the end, and a stopped run started over.
+  job ends, so the next run starts from there; until 3.7.0 it saved them all at the end, and a stopped run started over.
 - **Cap the file cache of a runner's virtual machine.** Left alone, one 8 GB guest filled with cached files while its 16 GB host swapped. With
   `MemoryHigh=4G` on the jobs and `vm.swappiness=60`, the guest got 2.6 cores of work instead of 2.0 (ten four-minute slots, taking turns).
 
