@@ -9,9 +9,9 @@
 // (the check was red or could not run before anything was taken out), no-check, no-code (nothing there to empty).
 // Exit 0 = every check tried went red, 1 = at least one is blind or unjudged, 2 = usage, or the runner could not start.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { inShard, isRecord, parseJson, parseShard } from '../../contract/contract.api.ts';
@@ -81,7 +81,7 @@ const rows = takeOutRows(features, plan, run()), counts: Record<string, number> 
 for (const r of rows) counts[r.answer] = (counts[r.answer] ?? 0) + 1;
 const report = JSON.stringify({ schema: 'siso.take-out/1', counts, features: rows }, null, 2);
 const out = text('out');
-if (out !== undefined) writeFileSync(resolve(out), `${report}\n`);
+if (out !== undefined) { mkdirSync(dirname(resolve(out)), { recursive: true }); writeFileSync(resolve(out), `${report}\n`); }
 if (v['json'] === true) console.log(report);
 else {
   for (const r of rows) {

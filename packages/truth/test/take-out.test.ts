@@ -75,8 +75,10 @@ test('on a real repo: each kind of check gets its own answer, and the repo is no
   const report = JSON.parse(r.stdout) as { features: { id: string; answer: string }[]; counts: object };
   assert.deepEqual(report.features.map((f) => [f.id, f.answer]), [['good', 'notices'], ['blind', 'blind'], ['loads', 'only-starts'], ['red', 'unjudged'], ['bare', 'no-check']]);
   assert.deepEqual(readdirSync(dir).map((f) => [f, readFileSync(join(dir, f), 'utf8')]), before);
-  const one = run('--features', join(dir, 'list.json'), '--only', 'good');
+  const kept = join(makeTmp(t, 'take-out-report'), 'new', 'folder', 'report.json');
+  const one = run('--features', join(dir, 'list.json'), '--only', 'good', '--out', kept);
   assert.equal(one.status, 0, one.stderr); assert.match(one.stdout, /notices {5}good {2}the good feature\ntake-out: 1 notices/);
+  assert.match(readFileSync(kept, 'utf8'), /"notices": 1/, 'a report for a folder that is not there yet is kept, not lost');
   assert.equal(run('--features', join(dir, 'list.json'), '--only', 'red').status, 1, 'a check nobody could judge is no pass');
   const pairs = run('--pairs', '{good,blind}.ts');
   assert.equal(pairs.status, 2, 'braces are not a glob here, and an empty set is no pass'); assert.match(pairs.stderr, /has its own test beside it/);
