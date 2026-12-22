@@ -16,6 +16,7 @@ test('a script on standard input is read wherever a shell takes it', () => {
     `echo '${INNER}' | sh`, `echo '${INNER}' | bash -s one`, `printf '${INNER}' | bash -euo pipefail`, `cat <<'E' | bash\n${INNER}\nE`,
     `cat <<'E' | tee run.sh | bash\n${INNER}\nE`,
     `{ bash -s; } <<'E'\n${INNER}\nE`, `(bash -s) <<'E'\n${INNER}\nE`,
+    fed('su - deploy'), `su -l deploy -c '${INNER}'`, `echo '${INNER}' | bash > out.txt`,
   ];
   assert.deepEqual(forms.filter((f) => !seen(f)), []);
 });
@@ -31,6 +32,13 @@ test('the same script sent through ssh or into a container is read', () => {
   assert.deepEqual(forms.filter((f) => !seen(f)), []);
 });
 
+test('what runs on the other machine is marked remote, however it got there', () => {
+  const remote = (command: string): boolean | undefined => normalize(command).cmds.find((c) => c.cmd.join(' ') === INNER)?.remote;
+  assert.deepEqual([`ssh box '${INNER}'`, fed('ssh box'), fed("ssh box 'bash -s'"), `echo '${INNER}' | ssh box sh`].map(remote), [true, true, true, true]);
+  assert.equal(remote(fed('bash -s')), false);
+  assert.ok(normalize(`ssh box '${INNER}'`).texts.includes(INNER), 'the remote command line is kept as text too');
+});
+
 test('what a shell is given after its options, and what trap runs later, is read', () => {
   const forms = [`bash -euo pipefail -c '${INNER}'`, `bash -o pipefail -ec '${INNER}'`, `trap '${INNER}' EXIT`, `trap -- '${INNER}' EXIT INT`,
     `trap '${INNER}' EXIT; echo hi`];
@@ -42,6 +50,7 @@ test('text that never reaches a shell is not a command', () => {
     fed('cat > notes.md'), fed("ssh box 'cat > notes.md'"), fed('ssh box python3 -'), fed('ssh box tee bash'), fed('ssh -n box bash -s'),
     fed('grep bash'), fed('bash run.sh'),
     `echo '${INNER}'`, 'trap - EXIT', 'trap -p',
+    fed('bash -e run.sh'), `{ cat; } <<'E'\n${INNER}\nE`, `echo '${INNER}'; cat | bash`,
   ];
   assert.deepEqual(forms.filter(seen), []);
 });
@@ -64,17 +73,18 @@ test('brace lists multiply: past the cap the word is broken at once, and the com
   const small = normalize(`echo ${'{a,b}'.repeat(8)}`);
   assert.equal(small.broken, null);
   assert.equal(small.cmds[0]?.cmd.length, 257, 'every one of the 256 words is there');
+  assert.equal(normalize(`echo ${'{a,b}'.repeat(10)}`).broken, null, '1,024 words are still read');
   const large = normalize(`echo ${'{a,b}'.repeat(40)}; ${INNER}`);
   assert.match(large.broken ?? '', /brace list/);
   assert.ok(large.cmds.some((c) => c.cmd.join(' ') === INNER));
 });
 
-test('a script that multiplies its own commands is broken, not read for ever', () => {
-  const twice = (inner: string): string => `x=$(${inner}); y=$(${inner})`;
-  let command = 'true';
-  for (let i = 0; i < 5; i++) command = twice(command);
-  assert.equal(normalize(command).broken, null, 'ordinary nesting is followed');
-  assert.match(normalize(Array.from({ length: 10_001 }, () => 'a').join(';')).broken ?? '', /more than 10000 commands/);
+test('a command limit covers the whole call, with what runs in substitutions and on other machines', () => {
+  const many = (n: number): string => Array.from({ length: n }, () => 'a').join(';');
+  assert.equal(normalize(many(10_000)).broken, null);
+  for (const command of [many(10_001), `ssh box '${many(6000)}'; ${many(6000)}`, `x=$(${many(6000)}); a`]) {
+    assert.match(normalize(command).broken ?? '', /more than 10000 commands/);
+  }
 });
 
 test('a substitution nobody can work out stays one word when it is unquoted', () => {
