@@ -1,6 +1,6 @@
 // Cross-seat fail-closed PR landing gate (`siso ci land`).
 // Works identically on Claude, Codex, Gemini, and human devices without paid branch protection:
-// refuses red, pending, stale, or mismatched proofs, and merges atomically with --match-head-commit.
+// refuses red, pending, stale, or mismatched proofs, and merges only the exact commit it checked.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -12,6 +12,7 @@ export const LOCAL_PROOF_SCHEMA = 'siso.ci-local-proof/1';
 const succeeded = (state: string | undefined): boolean => state?.toLowerCase() === 'success';
 const FAILED_STATES = new Set(['failure', 'timed_out', 'cancelled', 'action_required', 'error', 'startup_failure']);
 const STRATEGIES = new Set(['squash', 'merge', 'rebase']);
+const STACK_MERGE_WAIT_MS = 120_000;
 
 export interface LocalProofReceipt {
   readonly schema: 'siso.ci-local-proof/1';
@@ -31,6 +32,8 @@ export interface PrSnapshot {
   readonly headSha: string;
   readonly baseRef: string;
   readonly baseSha: string;
+  /** The branch this PR's stack lands on, or null when no other open PR is stacked with it. */
+  readonly stackBase: string | null;
   readonly remoteChecks: ReadonlyMap<string, string>;
 }
 
@@ -73,6 +76,10 @@ export function evaluateLandReadiness(input: LandCheckInput): LandDecision {
   const { pr, requiredChecks, localProof, expectedMergeTree, expectedBaseSha } = input;
   if (pr.state.toUpperCase() !== 'OPEN') reasons.push(`PR #${pr.number} is ${pr.state}, not OPEN`);
   if (!SHA_RE.test(pr.headSha)) reasons.push('PR head SHA is invalid');
+  // GitHub merges a stack from the bottom up to the PR you name, so landing an upper one would land unchecked PRs with it.
+  if (pr.stackBase !== null && pr.stackBase !== pr.baseRef) {
+    reasons.push(`PR #${pr.number} is stacked on ${pr.baseRef}, and merging it would merge every open PR below it too: land those first`);
+  }
 
   // Any failed remote check on this exact head blocks landing unconditionally (closes the 15/17 local-override hole).
   for (const [name, state] of pr.remoteChecks.entries()) {
@@ -123,12 +130,14 @@ function asStr(v: unknown, fallback: string): string {
 }
 
 function fetchPrSnapshot(repo: string, prNumber: number, cwd: string): PrSnapshot {
-  const view = parseJson(runGh(['pr', 'view', String(prNumber), '-R', repo, '--json', 'number,state,headRefOid,baseRefName,baseRefOid'], cwd));
-  if (!isRecord(view) || typeof view['headRefOid'] !== 'string' || typeof view['baseRefName'] !== 'string') {
+  const view = parseJson(runGh(['api', `repos/${repo}/pulls/${prNumber}`], cwd));
+  const head = isRecord(view) ? view['head'] : null, base = isRecord(view) ? view['base'] : null;
+  if (!isRecord(view) || !isRecord(head) || !isRecord(base) || typeof head['sha'] !== 'string' || typeof base['ref'] !== 'string') {
     throw new Error(`could not read PR #${prNumber} metadata from GitHub`);
   }
-  const headSha = view['headRefOid'].toLowerCase();
-  const baseSha = typeof view['baseRefOid'] === 'string' ? view['baseRefOid'].toLowerCase() : '';
+  const headSha = head['sha'].toLowerCase();
+  const baseSha = asStr(base['sha'], '').toLowerCase();
+  const stack = view['stack'], under = isRecord(stack) ? stack['base'] : null;
   const runsRaw = parseJson(runGh(['api', `repos/${repo}/commits/${headSha}/check-runs?per_page=100`], cwd));
   const statusRaw = parseJson(runGh(['api', `repos/${repo}/commits/${headSha}/status?per_page=100`], cwd));
   const seen = new Map<string, { at: string; state: string }>();
@@ -152,10 +161,30 @@ function fetchPrSnapshot(repo: string, prNumber: number, cwd: string): PrSnapsho
     repo,
     state: asStr(view['state'], 'UNKNOWN'),
     headSha,
-    baseRef: view['baseRefName'],
+    baseRef: base['ref'],
     baseSha,
+    stackBase: isRecord(stack) ? asStr(isRecord(under) ? under['ref'] : null, 'an unknown branch') : null,
     remoteChecks: new Map([...seen].map(([k, v]) => [k, v.state])),
   };
+}
+
+/** GitHub refuses `gh pr merge` for a PR in a stack. Ask for its background merge instead, and wait for the real answer. */
+function mergeStacked(pr: PrSnapshot, strategy: string, cwd: string): void {
+  const path = `repos/${pr.repo}/pulls/${pr.number}/merge-async`, giveUpAt = Date.now() + STACK_MERGE_WAIT_MS;
+  let reply = runGh(['api', '-X', 'PUT', path, '-f', `sha=${pr.headSha}`, '-f', `merge_method=${strategy}`, '-f', 'merge_action=direct_merge'], cwd);
+  for (let pause = 250; ; pause = Math.min(pause * 2, 5000)) {
+    const raw = parseJson(reply), details = isRecord(raw) ? raw['details'] : null;
+    const status = isRecord(raw) ? asStr(raw['status'], 'unreadable') : 'unreadable';
+    if (status === 'merged') return;
+    const uuid = isRecord(details) ? asStr(details['uuid'], '') : '';
+    if (status !== 'pending' || uuid === '') {
+      const why = asStr(isRecord(details) ? details['message'] : null, 'no reason given');
+      throw new Error(`GitHub did not merge PR #${pr.number} (${status}): ${why}`);
+    }
+    if (Date.now() >= giveUpAt) throw new Error(`GitHub is still merging PR #${pr.number}: look at the PR before landing it again`);
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, pause);
+    reply = runGh(['api', `${path}/${uuid}`], cwd);
+  }
 }
 
 export function landMain(argv: readonly string[], defaultRepo: string, out: (s: string) => void, err: (s: string) => void): number {
@@ -213,7 +242,8 @@ export function landMain(argv: readonly string[], defaultRepo: string, out: (s: 
       out(`${JSON.stringify({ ok: true, dryRun: true, mode: verdict.mode, repo: repoSlug, pr: pr.number, headSha: pr.headSha, strategy })}\n`);
       return 0;
     }
-    runGh(['pr', 'merge', String(pr.number), '-R', repoSlug, `--${strategy}`, '--match-head-commit', pr.headSha], cwd);
+    if (pr.stackBase === null) runGh(['pr', 'merge', String(pr.number), '-R', repoSlug, `--${strategy}`, '--match-head-commit', pr.headSha], cwd);
+    else mergeStacked(pr, strategy, cwd);
     out(`${JSON.stringify({ ok: true, merged: true, mode: verdict.mode, repo: repoSlug, pr: pr.number, headSha: pr.headSha, strategy })}\n`);
     return 0;
   } catch (e) {
