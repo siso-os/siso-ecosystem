@@ -155,7 +155,8 @@ const nearestFolder = (folder: string): string => (existsSync(folder) ? folder :
 export function writeInside(root: string, rel: string, text: string): void {
   const target = resolve(root, rel)
   if (relative(resolve(root), target).startsWith('..')) throw new Error(`refusing to write outside the repo: ${rel}`)
-  if (relative(realpathSync(root), realpathSync(nearestFolder(dirname(target)))).startsWith('..')) throw new Error(`refusing to write outside the repo (linked folder): ${rel}`)
+  const folder = relative(realpathSync(root), realpathSync(nearestFolder(dirname(target))))
+  if (folder.startsWith('..')) throw new Error(`refusing to write outside the repo (linked folder): ${rel}`)
   writeFileWhole(target, text)
 }
 
