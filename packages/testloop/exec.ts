@@ -112,25 +112,8 @@ export function attribute(inv: Invocation, root: string, events: readonly TestEv
     return { file, ok: errors.length === 0, counts: s.counts, ms: Math.round(inv.files.length === 1 ? wallMs : s.ms), errors };
   });
 }
-/** Nested-runner meta-tests spawn child test/prover processes where ptrace ftrace causes 40x+ slowdown. */
-const NO_TRACE_TESTS: ReadonlySet<string> = new Set([
-  'test/survivors-and-locks.test.ts',
-  'packages/truth/test/self-mutants.test.ts',
-  'test/siso-test.test.ts',
-  'packages/deploy/traced-cache.test.ts',
-  'packages/truth/test/prove.test.ts',
-  'bin/siso-diff-mutants.test.ts',
-  'packages/packs/packs.test.ts',
-  'packages/formal/release-quint.test.ts',
-  'packages/formal/ledger-quint.test.ts',
-  'test/kit-8of8.test.ts',
-  'test/lint-and-diff.test.ts',
-  'test/locks.test.ts',
-  'specs/conformance/cli.test.ts',
-  'packages/db/sql-compat.test.ts',
-  'packages/db/pg-pool.test.ts',
-  'packages/deploy/rehearsal.test.ts',
-]);
+/** These start the tracer themselves, and only one tracer can follow a program: running them traced first would be a wasted run. */
+const NO_TRACE_TESTS: ReadonlySet<string> = new Set(['test/siso-test.test.ts', 'packages/deploy/traced-cache.test.ts']);
 export function invoke(inv: Invocation, o: InvokeOptions): Promise<Invoked> {
   const dir = mkdtempSync(join(o.scratch, 'inv-'));
   const eventsFile = join(dir, 'events.ndjson');

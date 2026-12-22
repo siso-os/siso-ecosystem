@@ -251,7 +251,7 @@ export async function runSuite(o: SuiteOptions): Promise<SuiteResult> {
         if (row.legacy && clean && s.stored && (inputs === row.graphInputs || covers(root, row.graphInputs, inputs))) {
           greens.push({ actionId: sha256(row.file), key: portable(row).key, salt: row.salt, ms: res.ms });
         }
-        const why = nested ? `ran untraced: it execs ${nested} and ptrace does not nest under ftrace` : untraced ? `untraced: it execs ${untraced}` : '';
+        const why = nested ? `ran untraced: it execs ${nested} itself, and tracers do not nest` : untraced ? `untraced: it execs ${untraced}` : '';
         results.set(res.file, { result: res, settled: { ...s, note: [why, s.note].filter(Boolean).join('; ') } });
       }
     }
