@@ -25,7 +25,6 @@ const FILLER = new Set((
 const SAME: readonly string[] = [
   'flaky flake flakiness intermittent randomly', 'postgres postgresql pg', 'typescript ts', 'javascript js', 'pr prs', 'price money currency cent',
   'idempotent idempotency', 'monolith microservice', 'timeout deadline', 'permission authorization authorisation', 'login auth authentication',
-  
   'judge grader grade evaluator', 'invalid illegal bad', 'impossible unrepresentable', 'cost expensive spend bill',
   'licence license', 'colour color', 'delete remove', 'fast quick speed', 'slow latency', 'doc documentation', 'screen page',
   'agent subagent', 'kubernetes k8s', 'secret credential', 'verify proof prove',
@@ -48,7 +47,7 @@ const ALIAS = new Map(SAME.flatMap((group) => {
 const canonical = new Map<string, string>();
 const canon = (word: string): string => {
   const known = canonical.get(word), found = known ?? ALIAS.get(stem(word)) ?? stem(word);
-  if (known === undefined) canonical.set(word, found);
+  canonical.set(word, found);
   return found;
 };
 const spoken = (text: string): string[] => text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').split(' ').filter((w) => w.length > 1 && !FILLER.has(w));
@@ -114,10 +113,12 @@ function shelf(records: readonly KbRecord[]): Shelf {
   }));
   const sources = { corpusSha256: '', claimsSha256: '' };
   const engine = searcher({ schema: 'knowledge-compiler.index/1', compiledFor: '', sources, areas: {}, entries, claims: [] }, normalize);
-  const titled = records.map((r) => new Set(words(`${r.title} ${r.handles.join(' ')}`)));
-  const held = records.map((r) => new Set(words(`${r.title} ${r.handles.join(' ')} ${prose(r)}`)));
+  const cards = records.map((r) => {
+    const name = `${r.title} ${r.handles.join(' ')}`;
+    return { record: r, title: new Set(words(name)), held: new Set(words(`${name} ${prose(r)}`)) };
+  });
   const seen = new Map<string, number>();
-  for (const set of held) for (const w of set) seen.set(w, (seen.get(w) ?? 0) + 1);
+  for (const { held } of cards) for (const w of held) seen.set(w, (seen.get(w) ?? 0) + 1);
   const sum = (list: readonly string[]): number => list.reduce((n, w) => n + Math.log(1 + records.length / ((seen.get(w) ?? 0) + 0.5)), 0);
   return {
     records,
@@ -129,10 +130,11 @@ function shelf(records: readonly KbRecord[]): Shelf {
       const wanted = phrasings.map((said) => [...new Set(said.map(canon))]).filter((asked) => asked.length > 0);
       const share = (has: ReadonlySet<string>, asked: readonly string[]): number => sum(asked.filter((w) => has.has(w))) / sum(asked);
       const answers = engine.search([...phrasings.flat(), ...joined].join(' '), 40).flatMap((h): Answer[] => {
-        const i = Number(h.entry.id), r = records[i], has = held[i], title = titled[i];
-        if (!r || !has || !title) return [];
-        const cover = Math.max(0, ...wanted.map((asked) => share(has, asked)));
-        return [{ record: r, score: h.score * Math.sqrt(cover), cover, answers: cover >= KNOWN && share(title, [...new Set(wanted.flat())]) >= TITLE_TOUCH }];
+        const card = cards[Number(h.entry.id)];
+        if (!card) return [];
+        const cover = Math.max(0, ...wanted.map((asked) => share(card.held, asked)));
+        const touches = share(card.title, [...new Set(wanted.flat())]) >= TITLE_TOUCH;
+        return [{ record: card.record, score: h.score * Math.sqrt(cover), cover, answers: cover >= KNOWN && touches }];
       }).toSorted((a, b) => b.score - a.score).slice(0, limit);
       return { question, known: answers.slice(0, 3).some((a) => a.answers), answers, records: records.length, missing };
     },
