@@ -45,7 +45,6 @@ export interface RunOptions {
 }
 
 const DEFAULT_GITLEAKS_CONFIG = join(dirname(fileURLToPath(import.meta.url)), '..', '.github', 'basics-gitleaks.toml');
-const PIN_SHA40 = /^[0-9a-f]{40}$/;
 /** Written by a package manager, so their size is not a choice the pull request made. */
 const LOCKFILES: ReadonlySet<string> = new Set([
   'package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock', 'pnpm-lock.yaml', 'bun.lock', 'bun.lockb',
@@ -62,33 +61,21 @@ const git = (repo: string, args: string[]) =>
 
 const lineStr = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
-function parseAddedLines(diffText: string): { lines: Map<string, Set<number>>; text: Map<string, Array<{ line: number; text: string }>> } {
-  const lines = new Map<string, Set<number>>();
-  const text = new Map<string, Array<{ line: number; text: string }>>();
-  let file = '';
-  let newLine = 0;
-  for (const raw of diffText.split('\n')) {
-    if (raw.startsWith('+++ ')) {
-      const target = raw.slice(4);
-      file = target === '/dev/null' ? '' : target.replace(/^b\//, '');
-      continue;
-    }
-    if (!file) continue;
-    const h = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(raw);
-    if (h) { newLine = Number(h[1]); continue; }
-    if (raw.startsWith('+') && !raw.startsWith('+++')) {
-      let s = lines.get(file);
-      if (!s) { s = new Set(); lines.set(file, s); }
-      s.add(newLine);
-      let arr = text.get(file);
-      if (!arr) { arr = []; text.set(file, arr); }
-      arr.push({ line: newLine, text: raw.slice(1) });
-      newLine++;
-    } else if (!raw.startsWith('-') && !raw.startsWith('\\') && newLine > 0) {
-      newLine++;
-    }
+interface AddedLine { readonly line: number; readonly text: string }
+
+/** Every added line of a -U0 diff, by file. What starts with + is a header until the file's first @@, and content after it. */
+function parseAddedLines(diff: string): Map<string, AddedLine[]> {
+  const files = new Map<string, AddedLine[]>();
+  let added: AddedLine[] = [];
+  let next = 0; // the next added line's number; 0 in a file's header
+  for (const raw of diff.split('\n')) {
+    const hunk = /^@@ -\S+ \+(\d+)/.exec(raw);
+    if (raw.startsWith('diff --git ')) next = 0;
+    else if (hunk) next = Number(hunk[1]);
+    else if (next === 0 && raw.startsWith('+++ b/')) files.set(raw.slice(6).replace(/\t$/, ''), added = []);
+    else if (next > 0 && raw.startsWith('+')) added.push({ line: next++, text: raw.slice(1) });
   }
-  return { lines, text };
+  return files;
 }
 
 function checkSecrets(
@@ -116,24 +103,17 @@ function checkSecrets(
   for (const item of doc) {
     const text = (key: string, otherwise: string): string => { const v = field(item, key); return typeof v === 'string' ? v : otherwise; };
     const file = text('File', 'unknown');
-    const line = Number(field(item, 'StartLine') ?? 1);
     const rule = text('RuleID', 'secret');
     findings.push({
-      check: 'secrets', severity: 'error', rule: `secrets/${rule}`, file, line: Number.isFinite(line) && line > 0 ? line : 1,
+      check: 'secrets', severity: 'error', rule: `secrets/${rule}`, file, line: Number(field(item, 'StartLine') ?? 1),
       message: `possible secret (${rule}) in PR commit (value redacted)`,
       fix: 'Remove it from the PR, rotate it if real, and read credentials from environment/secrets instead.',
     });
   }
 }
 
-function checkTests(repo: string, addedFiles: ReadonlySet<string>, findings: BasicFinding[], errors: string[]): void {
-  let rep;
-  try {
-    rep = inspectTests({ repo, manifests: [], runs: [], strict: false, today: new Date().toISOString().slice(0, 10) });
-  } catch (e) {
-    errors.push(`tests: failed to scan test files (${lineStr(e)})`);
-    return;
-  }
+function checkTests(repo: string, addedFiles: ReadonlySet<string>, findings: BasicFinding[]): void {
+  const rep = inspectTests({ repo, manifests: [], runs: [], strict: false, today: new Date().toISOString().slice(0, 10) });
   for (const o of rep.orphans) {
     const isNew = addedFiles.has(o);
     findings.push({
@@ -161,15 +141,10 @@ function checkTests(repo: string, addedFiles: ReadonlySet<string>, findings: Bas
   }
 }
 
-function isTsRepo(repo: string): boolean {
-  if (existsSync(join(repo, 'tsconfig.json'))) return true;
-  const r = git(repo, ['ls-files', '--', '*.ts', '*.tsx', '*.mts', '*.cts']);
-  return r.status === 0 && r.stdout.trim() !== '';
-}
+const isTsRepo = (repo: string): boolean => git(repo, ['ls-files', '--', '*.ts', '*.tsx', '*.mts', '*.cts']).stdout !== '';
 
 function workflowReadable(absPath: string): { ok: true; text: string } | { ok: false; error: string } {
-  let buf: Buffer;
-  try { buf = readFileSync(absPath); } catch (e) { return { ok: false, error: lineStr(e) }; }
+  const buf = readFileSync(absPath);
   if (buf.includes(0)) return { ok: false, error: 'binary content (contains NUL byte)' };
   let text: string;
   try { text = new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { return { ok: false, error: 'invalid UTF-8 encoding' }; }
@@ -179,100 +154,60 @@ function workflowReadable(absPath: string): { ok: true; text: string } | { ok: f
   return { ok: true, text };
 }
 
+interface Job { readonly name: string; readonly line: number; onPr: boolean; timeout: boolean; touched: boolean; readonly writes: number[] }
+
+/** What the physics rules leave out, read line by line: `key` is the block a line is in (top level, or four deep in a job). */
 function checkExtraWorkflowRules(
-  file: string, text: string, added: boolean, touched: ReadonlySet<number>, findings: BasicFinding[], coveredLines: ReadonlySet<number>,
+  file: string, text: string, touched: (line: number) => boolean, findings: BasicFinding[], covered: ReadonlySet<number>,
 ): void {
-  const lines = text.split('\n');
-  const inTouch = (line: number): boolean => added || touched.has(line);
-  const hasPrTrigger = /^\s{2}pull_request(?::|\s|$)|^on:.*\bpull_request\b/m.test(text);
-  const hasPrTarget = /^\s{2}pull_request_target(?::|\s|$)|^on:.*\bpull_request_target\b/m.test(text);
-  const jobsIdx = lines.findIndex((l) => /^jobs:\s*(?:#.*)?$/.test(l));
-  const topLines = jobsIdx >= 0 ? lines.slice(0, jobsIdx) : lines;
-  for (let i = 0; i < topLines.length; i++) {
-    const raw = (topLines[i] ?? '').replace(/\s+#.*$/, '');
-    const ln = i + 1;
-    if (!inTouch(ln)) continue;
-    if (/\bpull_request_target\b/.test(raw)) {
-      findings.push({
-        check: 'workflows', severity: 'error', rule: 'workflows/pull-request-target', file, line: ln,
-        message: 'pull_request_target runs with write access and repository secrets near pull request code',
-        fix: 'Use pull_request with permissions: contents: read instead.',
-      });
+  const say = (line: number, rule: string, message: string, fix: string, severity: Severity = 'error'): void => {
+    findings.push({ check: 'workflows', severity, rule: `workflows/${rule}`, file, line, message, fix });
+  };
+  const jobs: Job[] = [];
+  const topWrites: number[] = [];
+  let onPr = false;
+  let job: Job | undefined;
+  let key = '';
+  for (const [i, commented] of text.split('\n').entries()) {
+    const l = commented.replace(/(?:^|\s+)#.*$/, '');
+    const line = i + 1;
+    const top = /^["']?([\w-]+)["']?:/.exec(l)?.[1];
+    const head = job || key === 'jobs' ? /^ {2}([\w-]+):\s*$/.exec(l)?.[1] : undefined;
+    if (top) { key = top; job = undefined; }
+    else if (head) { job = { name: head, line, onPr: true, timeout: false, touched: false, writes: [] }; jobs.push(job); key = ''; }
+    else if (job) key = /^ {4}([\w-]+):/.exec(l)?.[1] ?? key;
+    if (job && key === 'timeout-minutes') job.timeout = true;
+    if (job && key === 'if' && NOT_PR_IF_RE.test(l)) job.onPr = false;
+    if (key === 'on' && !job && /\bpull_request(?:_target)?\b/.test(l)) onPr = true;
+    if (!touched(line)) continue;
+    if (job) job.touched = true;
+    if (key === 'on' && !job && /\bpull_request_target\b/.test(l)) {
+      say(line, 'pull-request-target', 'pull_request_target runs with write access and repository secrets near pull request code',
+        'Use pull_request with permissions: contents: read instead.');
     }
-    if (/^permissions:\s*write-all\b/.test(raw) || /^\s+[a-z-]+:\s*write\b/.test(raw)) {
-      if (hasPrTrigger || hasPrTarget) {
-        findings.push({
-          check: 'workflows', severity: 'error', rule: 'workflows/pr-write-permission', file, line: ln,
-          message: 'workflow triggered by pull request grants write permission',
-          fix: 'Set top-level permissions: contents: read and grant write only on trusted push jobs.',
-        });
-      }
-    }
-  }
-  for (let i = 0; i < lines.length; i++) {
-    const ln = i + 1;
-    if (!inTouch(ln)) continue;
-    const raw = (lines[i] ?? '').replace(/\s+#.*$/, '');
-    const uses = /^\s*(?:-\s+)?uses:\s*['"]?([^'"\s]+)['"]?\s*$/.exec(raw);
-    if (uses?.[1]) {
-      const ref = uses[1];
-      const local = ref.startsWith('./') || /^docker:\/\/[^@]+@sha256:[0-9a-f]{64}$/.test(ref);
-      const at = ref.lastIndexOf('@');
-      if (!local && (at < 0 || !PIN_SHA40.test(ref.slice(at + 1))) && !coveredLines.has(ln)) {
-        findings.push({
-          check: 'workflows', severity: 'error', rule: 'workflows/unpinned-action', file, line: ln,
-          message: `action "${ref}" is not pinned to a full 40-character commit SHA`,
-          fix: 'Pin to owner/action@<40-hex-sha> # vX.Y.Z.',
-        });
-      }
+    if (key === 'permissions' && /:.*\bwrite(?:-all)?\b/.test(l)) (job?.writes ?? topWrites).push(line);
+    const ref = /^\s*(?:-\s+)?uses:\s*['"]?([^'"\s]+)/.exec(l)?.[1];
+    if (ref && !/^\.\/|@(?:[0-9a-f]{40}|sha256:[0-9a-f]{64})$/.test(ref) && !covered.has(line)) {
+      say(line, 'unpinned-action', `action "${ref}" is not pinned to a full 40-character commit SHA`, 'Pin to owner/action@<40-hex-sha> # vX.Y.Z.');
     }
   }
-  if (jobsIdx < 0) return;
-  const heads: Array<{ name: string; idx: number }> = [];
-  for (let i = jobsIdx + 1; i < lines.length; i++) {
-    const l = lines[i] ?? '';
-    if (!l.trim() || /^\s*#/.test(l)) continue;
-    if (!l.startsWith(' ')) break;
-    const m = /^ {2}([A-Za-z0-9_-]+):\s*(?:#.*)?$/.exec(l);
-    if (m?.[1]) heads.push({ name: m[1], idx: i });
+  for (const line of onPr ? topWrites : []) {
+    say(line, 'pr-write-permission', 'workflow triggered by pull request grants write permission',
+      'Set top-level permissions: contents: read and grant write only on trusted push jobs.');
   }
-  for (const [hi, h] of heads.entries()) {
-    const endIdx = heads[hi + 1]?.idx ?? lines.length;
-    const block = lines.slice(h.idx + 1, endIdx);
-    const hasTimeout = block.some((l) => /^ {4}timeout-minutes:\s*/.test(l.replace(/\s+#.*$/, '')));
-    const jobIf = block.find((l) => /^ {4}if:\s*/.test(l)) ?? '';
-    const prJob = (hasPrTrigger || hasPrTarget) && !NOT_PR_IF_RE.test(jobIf);
-    const jobTouched = added || [...touched].some((ln) => ln >= h.idx + 1 && ln <= endIdx);
-    if (!hasTimeout && jobTouched) {
-      const headTouched = added || touched.has(h.idx + 1);
-      if (!coveredLines.has(h.idx + 1)) {
-        findings.push({
-          check: 'workflows', severity: headTouched ? 'error' : 'warning', rule: 'workflows/missing-timeout',
-          file, line: h.idx + 1,
-          message: `job "${h.name}" omits timeout-minutes (defaults to 360 min)`,
-          fix: 'Add `timeout-minutes: 15` (or <= 30) to the job.',
-        });
-      }
+  for (const j of jobs) {
+    if (!j.timeout && j.touched && !covered.has(j.line)) {
+      say(j.line, 'missing-timeout', `job "${j.name}" omits timeout-minutes (defaults to 360 min)`,
+        'Add `timeout-minutes: 15` (or <= 30) to the job.', touched(j.line) ? 'error' : 'warning');
     }
-    if (prJob) {
-      for (let j = h.idx + 1; j < endIdx; j++) {
-        const ln = j + 1;
-        if (!inTouch(ln)) continue;
-        const raw = (lines[j] ?? '').replace(/\s+#.*$/, '');
-        if (/^ {4}permissions:\s*write-all\b/.test(raw) || /^ {6}[a-z-]+:\s*write\b/.test(raw)) {
-          findings.push({
-            check: 'workflows', severity: 'error', rule: 'workflows/pr-write-permission', file, line: ln,
-            message: `pull_request job "${h.name}" grants write permission`,
-            fix: 'Use permissions: contents: read for pull request jobs.',
-          });
-        }
-      }
+    for (const line of onPr && j.onPr ? j.writes : []) {
+      say(line, 'pr-write-permission', `pull_request job "${j.name}" grants write permission`, 'Use permissions: contents: read for pull request jobs.');
     }
   }
 }
 
 function checkWorkflows(
-  repo: string, base: string, addedFiles: ReadonlySet<string>, addedMap: ReadonlyMap<string, Set<number>>,
+  repo: string, base: string, addedFiles: ReadonlySet<string>, added: ReadonlyMap<string, readonly AddedLine[]>,
   findings: BasicFinding[], errors: string[],
 ): void {
   const diff = git(repo, ['diff', '--name-only', '--diff-filter=AMR', '-z', base, 'HEAD', '--', '.github/workflows']);
@@ -284,26 +219,26 @@ function checkWorkflows(
     const abs = join(repo, rel);
     const read = workflowReadable(abs);
     if (!read.ok) { errors.push(`workflows: unreadable workflow ${rel}: ${read.error}`); continue; }
-    const isNew = addedFiles.has(rel);
-    const touched = addedMap.get(rel) ?? new Set<number>();
+    const lines = new Set(added.get(rel)?.map((l) => l.line));
+    const touched = (line: number): boolean => addedFiles.has(rel) || lines.has(line);
     const coveredLines = new Set<number>();
     for (const f of checkWorkflowPhysics(rel, read.text)) {
       if (!tsRepo && f.rule === 'ci-physics/missing-compile-cache') continue;
-      if (!isNew && !touched.has(f.line)) continue;
+      if (!touched(f.line)) continue;
       if (f.rule === 'ci-physics/floating-action-ref' || f.rule === 'ci-physics/pr-slow-tier') coveredLines.add(f.line);
       // How slow a repo's own checks are is its owner's call: say it, do not block on it.
       const severity = f.rule === 'ci-physics/pr-slow-tier' ? 'warning' : 'error';
       findings.push({ check: 'workflows', severity, rule: f.rule, file: f.file, line: f.line, message: f.message, fix: f.fix });
     }
-    checkExtraWorkflowRules(rel, read.text, isNew, touched, findings, coveredLines);
+    checkExtraWorkflowRules(rel, read.text, touched, findings, coveredLines);
   }
 }
 
 function checkHygiene(
-  repo: string, base: string, blobCap: number, addedFiles: ReadonlySet<string>,
-  addedText: ReadonlyMap<string, Array<{ line: number; text: string }>>, findings: BasicFinding[], errors: string[],
+  repo: string, base: string, blobCap: number,
+  added: ReadonlyMap<string, readonly AddedLine[]>, findings: BasicFinding[], errors: string[],
 ): void {
-  for (const [file, entries] of addedText) {
+  for (const [file, entries] of added) {
     const hasOpen = entries.some((e) => /^(?:<{7} |>{7} )/.test(e.text));
     for (const e of entries) {
       if (/^(?:<{7} |>{7} |\|{7} )/.test(e.text) || (hasOpen && /^={7}$/.test(e.text))) {
@@ -318,16 +253,9 @@ function checkHygiene(
   const changed = git(repo, ['diff', '--name-only', '--diff-filter=AM', '-z', base, 'HEAD']);
   if (changed.status !== 0) { errors.push(`hygiene: git diff failed: ${changed.stderr.trim()}`); return; }
   for (const file of changed.stdout.split('\0').filter(Boolean)) {
-    const abs = join(repo, file);
-    if (!existsSync(abs) || !statSync(abs).isFile()) continue;
-    const size = statSync(abs).size;
+    const size = statSync(join(repo, file), { throwIfNoEntry: false })?.size ?? 0; // a link to nowhere has no size
     if (size <= blobCap || LOCKFILES.has(basename(file))) continue;
-    const isNew = addedFiles.has(file);
-    let oldSize = 0;
-    if (!isNew) {
-      const sz = git(repo, ['cat-file', '-s', `${base}:${file}`]);
-      if (sz.status === 0) oldSize = Number(sz.stdout.trim()) || 0;
-    }
+    const oldSize = Number(git(repo, ['cat-file', '-s', `${base}:${file}`]).stdout); // nothing on stdout, so 0, for a new file
     const grew = size - oldSize > blobCap;
     findings.push({
       check: 'hygiene', severity: grew ? 'error' : 'warning', rule: grew ? 'hygiene/blob-size' : 'hygiene/existing-blob-size',
@@ -361,51 +289,51 @@ export function runBasics(opts: RunOptions): BasicReport {
   const addedR = git(repo, ['diff', '--name-only', '--diff-filter=A', '-z', base, head]);
   if (addedR.status !== 0) return fail(`git diff --diff-filter=A failed: ${addedR.stderr.trim()}`);
   const addedFiles = new Set(addedR.stdout.split('\0').filter(Boolean));
-  const diffU0 = git(repo, ['diff', '-U0', '--no-color', '--no-ext-diff', '--diff-filter=AM', base, head]);
+  const diffU0 = git(repo, ['-c', 'core.quotePath=false', 'diff', '-U0', '--no-color', '--no-ext-diff', '--no-renames',
+    '--src-prefix=a/', '--dst-prefix=b/', '--diff-filter=AM', base, head]);
   if (diffU0.status !== 0) return fail(`git diff -U0 failed: ${diffU0.stderr.trim()}`);
-  const { lines: addedMap, text: addedText } = parseAddedLines(diffU0.stdout);
-  checkSecrets(repo, base, head, opts.gitleaksConfig ?? DEFAULT_GITLEAKS_CONFIG, opts.gitleaksBin ?? 'gitleaks', findings, errors);
-  checkTests(repo, addedFiles, findings, errors);
-  checkWorkflows(repo, base, addedFiles, addedMap, findings, errors);
-  checkHygiene(repo, base, blobCap, addedFiles, addedText, findings, errors);
+  const added = parseAddedLines(diffU0.stdout);
+  const checks: Readonly<Record<CheckId, () => void>> = {
+    secrets: () => { checkSecrets(repo, base, head, opts.gitleaksConfig ?? DEFAULT_GITLEAKS_CONFIG, opts.gitleaksBin ?? 'gitleaks', findings, errors); },
+    tests: () => { checkTests(repo, addedFiles, findings); },
+    workflows: () => { checkWorkflows(repo, base, addedFiles, added, findings, errors); },
+    hygiene: () => { checkHygiene(repo, base, blobCap, added, findings, errors); },
+  };
+  // A check that crashes has not passed, and it must not read as "problems found" either.
+  for (const [name, check] of Object.entries(checks)) try { check(); } catch (e) { errors.push(`${name}: crashed: ${lineStr(e)}`); }
   const blocking = findings.some((f) => f.severity === 'error');
   const exit: 0 | 1 | 2 = errors.length > 0 ? 2 : blocking && mode === 'block' ? 1 : 0;
   return { schema: 'siso.basics/1', repo, base, head, mode, blobCap, exit, errors, findings, durationMs: Date.now() - start };
 }
 
+const TAG = { error: 'FAIL', warning: 'WARN', info: 'INFO' } as const;
+const count = (r: BasicReport, severity: Severity): number => r.findings.filter((f) => f.severity === severity).length;
+const verdict = (r: BasicReport): string => {
+  if (r.exit === 2) return 'COULD-NOT-CHECK';
+  if (count(r, 'error') === 0) return 'PASS';
+  return r.mode === 'report' ? 'REPORT-FINDINGS' : 'FAIL';
+};
+
 export function formatReport(r: BasicReport): string {
-  const out: string[] = [];
-  for (const e of r.errors) out.push(`ERROR [could-not-check]: ${e}`);
-  for (const f of r.findings) {
-    const tag = f.severity === 'error' ? 'FAIL' : f.severity === 'warning' ? 'WARN' : 'INFO';
-    out.push(`${tag} [${f.rule}] ${f.file}:${f.line}: ${f.message}\n  fix: ${f.fix}`);
-  }
-  const nErr = r.findings.filter((f) => f.severity === 'error').length;
-  const nWarn = r.findings.filter((f) => f.severity === 'warning').length;
-  const nInfo = r.findings.filter((f) => f.severity === 'info').length;
-  const label = r.exit === 2 ? 'COULD-NOT-CHECK' : nErr > 0 ? (r.mode === 'report' ? 'REPORT-FINDINGS' : 'FAIL') : 'PASS';
-  out.push(`siso-basics: ${label} (${nErr} error, ${nWarn} warning, ${nInfo} cannot-tell, ${r.errors.length} checker error, ${r.durationMs} ms)`);
-  return `${out.join('\n')}\n`;
+  return [
+    ...r.errors.map((e) => `ERROR [could-not-check]: ${e}`),
+    ...r.findings.map((f) => `${TAG[f.severity]} [${f.rule}] ${f.file}:${f.line}: ${f.message}\n  fix: ${f.fix}`),
+    `siso-basics: ${verdict(r)} (${count(r, 'error')} error, ${count(r, 'warning')} warning, ${count(r, 'info')} cannot-tell, `
+      + `${r.errors.length} checker error, ${r.durationMs} ms)`, '',
+  ].join('\n');
 }
 
+/** For the page GitHub shows on the run; the log has the full list. */
 function formatSummary(r: BasicReport): string {
-  const nErr = r.findings.filter((f) => f.severity === 'error').length;
-  const nWarn = r.findings.filter((f) => f.severity === 'warning').length;
-  const nInfo = r.findings.filter((f) => f.severity === 'info').length;
-  const status = r.exit === 2 ? 'COULD NOT CHECK' : nErr > 0 ? (r.mode === 'report' ? 'FINDINGS (report mode)' : 'FAILED') : 'PASSED';
-  const rows = r.findings.slice(0, 50).map((f) => `| ${f.severity} | \`${f.rule}\` | \`${f.file}:${f.line}\` | ${f.message} | ${f.fix} |`);
-  const lines = [
-    `## siso-basics: ${status}`,
-    '',
-    `Errors: **${nErr}** · Warnings: **${nWarn}** · Cannot tell: **${nInfo}** · Checker errors: **${r.errors.length}** · Time: **${r.durationMs} ms**`,
-    '',
-  ];
-  for (const e of r.errors) lines.push(`- **ERROR:** ${e}`);
-  if (rows.length) {
-    lines.push('| Level | Rule | Location | Problem | Fix |', '|---|---|---|---|---|', ...rows);
-    if (r.findings.length > 50) lines.push('', `...and ${r.findings.length - 50} more findings in the job log.`);
-  }
-  return `${lines.join('\n')}\n`;
+  const table = r.findings.slice(0, 50).map((f) => `| ${f.severity} | \`${f.rule}\` | \`${f.file}:${f.line}\` | ${f.message} | ${f.fix} |`);
+  return [
+    `## siso-basics: ${verdict(r)}`, '',
+    `Errors: **${count(r, 'error')}** · Warnings: **${count(r, 'warning')}** · Cannot tell: **${count(r, 'info')}** · `
+      + `Could not check: **${r.errors.length}**`, '',
+    ...r.errors.map((e) => `- **ERROR:** ${e}`),
+    ...(table.length > 0 ? ['| Level | Rule | Location | Problem | Fix |', '|---|---|---|---|---|', ...table] : []),
+    ...(r.findings.length > 50 ? ['', `...and ${r.findings.length - 50} more in the job log.`] : []), '',
+  ].join('\n');
 }
 
 function main(): void {
