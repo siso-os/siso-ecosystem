@@ -1721,6 +1721,12 @@
      "file": "packages/kit/adopt.ts",
      "from": "if (clash.length > (opts?.markers === true ? marked : 0)) continue;",
      "to": "if (clash.length > 99) continue;"
+    },
+    {
+     "id": "M-V320-ADOPT-OWN-FILES",
+     "file": "packages/kit/adopt.ts",
+     "from": "!safeRepoPath(path) || !path.startsWith(`${targetDir}/`)",
+     "to": "path === ''"
     }
    ]
   },

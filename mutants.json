@@ -2181,6 +2181,16 @@
       "test": "node --test packages/kit/adopt.test.ts",
       "tier": "unit",
       "author": "v3.2.0 planter"
+    },
+    {
+      "id": "M-V320-ADOPT-OWN-FILES",
+      "invariant": "kit.adopt",
+      "file": "packages/kit/adopt.ts",
+      "search": "!safeRepoPath(path) || !path.startsWith(`${targetDir}/`)",
+      "replace": "path === ''",
+      "test": "node --test packages/kit/adopt.test.ts",
+      "tier": "unit",
+      "author": "v3.2.0 planter"
     }
   ]
 }

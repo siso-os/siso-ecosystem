@@ -34,7 +34,7 @@ function kit(bench: Bench, ttlMs = 60_000): Kit {
   const limit = { minor: 100_00 };
   const approvals = createApprovals({
     needs: (ask, proposer) => (ask.kind === 'note' && proposer.human ? 0 : twoAbove({ USD: limit.minor })(ask)),
-    mayApprove: (person) => may.has(person),
+    mayApprove: (person, asked) => may.has(person) || may.has(`${person}:${asked.kind}`),
     ttlMs,
   });
   const [scope, other] = bench.scopes?.() ?? [`s-${randomUUID()}`, `s-${randomUUID()}`];
@@ -116,6 +116,7 @@ export const APPROVAL_CASES: readonly ApprovalCase[] = [
       assert.equal(await state(p), 'waiting');
       const note: Ask = { scope: ask.scope, kind: 'note', subject: ask.subject, body: 'my own words' };
       assert.equal((await bench.run(approvals.propose(note, ann))).state, 'approved', 'a person may need nobody, when the policy says so');
+      assert.equal((await bench.run(approvals.start(note, agent))).again, false, 'who proposed it sets the rule, not who carries it out');
     },
   },
   {
@@ -149,6 +150,10 @@ export const APPROVAL_CASES: readonly ApprovalCase[] = [
       const again = await bench.run(approvals.propose(same, agent));
       assert.deepEqual([again.id, again.state], [p.id, 'approved']);
       assert.deepEqual((await approve(p, ann)).approvers, ['ann'], 'a second click is not a second approver');
+      const big: Ask = { ...ask, subject: `${ask.subject}-big`, amountMinor: 500_00 };
+      const half = await approve(await bench.run(approvals.propose(big, agent)), ann);
+      const retried = await bench.run(approvals.propose(big, agent));
+      assert.deepEqual([retried.id, retried.state, retried.approvers], [half.id, 'waiting', ['ann']], 'half way there is kept too');
     },
   },
   {
@@ -186,6 +191,20 @@ export const APPROVAL_CASES: readonly ApprovalCase[] = [
       may.delete('ann');
       await refused(approvals.start(ask, agent), 'NOT_ALLOWED');
       await refused(approvals.decide({ scope: ask.scope, id: p.id, digest: p.digest, by: ann, verdict: 'reject', reason: 'x' }), 'NOT_ALLOWED');
+    },
+  },
+  {
+    name: 'the right to approve can depend on what is asked, and nothing starts that nobody proposed',
+    async check(bench) {
+      const { approvals, ask, approve, may, refused } = kit(bench);
+      may.clear();
+      may.add('ann:pay');
+      const gift: Ask = { ...ask, kind: 'gift' };
+      await refused(approvals.start(ask, agent), 'UNKNOWN');
+      const [pay, other] = [await bench.run(approvals.propose(ask, agent)), await bench.run(approvals.propose(gift, agent))];
+      await refused(approvals.decide({ scope: gift.scope, id: other.id, digest: other.digest, by: ann, verdict: 'approve' }), 'NOT_ALLOWED');
+      await approve(pay, ann);
+      assert.equal((await bench.run(approvals.start(ask, agent))).proposal.state, 'started');
     },
   },
   {

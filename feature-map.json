@@ -1011,7 +1011,8 @@
         "M-V310-ADOPT-NAMES-TEST",
         "M-V310-ADOPT-KEEPS-CLIENT-FILE",
         "M-V320-ADOPT-MERGES",
-        "M-V320-ADOPT-NO-HALF"
+        "M-V320-ADOPT-NO-HALF",
+        "M-V320-ADOPT-OWN-FILES"
       ]
     },
     {

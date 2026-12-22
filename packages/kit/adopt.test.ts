@@ -1,9 +1,10 @@
 // Tests for Brownfield Adoption Kit (`siso adopt --scan | --add | --upgrade`) + white-label compliance.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { isRecord, parseJson } from '../contract/contract.api.ts';
 import { addGraftModule, GRAFT_LOCK, GRAFTABLE_MODULES, offerGraftEdits, scanBrownfieldRepo, upgradeGraftModules } from './adopt.ts';
@@ -193,4 +194,37 @@ test("a client's fix goes back into the upstream source, without undoing what up
   assert.deepEqual(offerGraftEdits(client, up), { offered: ['packages/vaccines/vaccine.ts'], conflicts: [] });
   const both = V1.replace('first = 1', 'first = 2').replace('last = 1', 'last = 3');
   assert.equal(readFileSync(join(up, 'packages/vaccines/vaccine.ts'), 'utf8'), both, 'the brand line is untouched');
+});
+
+test('a file upstream dropped is removed only while it is still the copy, and nothing outside the module goes', (t) => {
+  const { up, client } = upstreamAndClient(t);
+  const lockPath = join(client, GRAFT_LOCK), dropped = join(client, 'ops/graft/vaccines/old.ts'), beside = join(client, 'ops/graft/vaccines/own.ts');
+  const withDropped = (path: string, body: string): void => {
+    addGraftModule('vaccines', client, up);
+    const hash = createHash('sha256').update(body).digest('hex');
+    writeFileSync(lockPath, readFileSync(lockPath, 'utf8').replace('"files": {', `"files": {\n        ${JSON.stringify(path)}: "${hash}",`));
+  };
+  writeFileSync(beside, '// the client wrote this\n');
+  writeFileSync(dropped, 'export {};\n');
+  withDropped('ops/graft/vaccines/old.ts', 'export {};\n');
+  assert.deepEqual(upgradeGraftModules(client, up).upgraded, ['vaccines']);
+  assert.deepEqual([existsSync(dropped), existsSync(beside)], [false, true]);
+  assert.doesNotMatch(readFileSync(lockPath, 'utf8'), /old\.ts/);
+
+  writeFileSync(dropped, 'export const edited = 1;\n');
+  withDropped('ops/graft/vaccines/old.ts', 'export {};\n');
+  for (const opts of [undefined, { markers: true }]) {
+    assert.deepEqual(upgradeGraftModules(client, up, opts).conflicts.map((c) => c.reason), ['removed upstream but edited here']);
+    assert.equal(readFileSync(dropped, 'utf8'), 'export const edited = 1;\n');
+  }
+  assert.deepEqual([upgradeGraftModules(client, up, { force: true }).conflicts, existsSync(dropped)], [[], false]);
+
+  // A lock is a file in the client's repo: it must not be able to name a file outside its own module.
+  const outside = join(up, 'package.json'), body = readFileSync(outside, 'utf8');
+  for (const path of [relative(client, outside), 'README.md']) {
+    writeFileSync(join(client, 'README.md'), body);
+    withDropped(path, body);
+    assert.throws(() => upgradeGraftModules(client, up), /outside/, path);
+    assert.deepEqual([existsSync(outside), existsSync(join(client, 'README.md'))], [true, true], path);
+  }
 });

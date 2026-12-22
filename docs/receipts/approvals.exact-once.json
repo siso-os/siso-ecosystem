@@ -6,17 +6,17 @@
     {
       "exit": 0,
       "harnessOk": true,
-      "tests": 66
+      "tests": 69
     },
     {
       "exit": 0,
       "harnessOk": true,
-      "tests": 66
+      "tests": 69
     }
   ],
   "inputs": {
     "files": 5,
-    "sha256": "804ea6071389ceb31446cc1bb8abcc8b5f4dd6856d9c4b2e1410a2a527b5a81e"
+    "sha256": "e82134b1d82ab2f4a3fd2e9e5442105e14aba49141bf8be9d408aaaef7038b68"
   },
   "planted": {
     "mutants": [
@@ -48,5 +48,5 @@
       "M-V320-LITE-HISTORY"
     ]
   },
-  "ms": 16988
+  "ms": 23231
 }

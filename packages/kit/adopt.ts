@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isRecord, parseJson } from '../contract/contract.api.ts';
+import { safeRepoPath } from '../host/index.ts';
 
 export const GRAFT_LOCK = '.upstream-graft.json';
 export const GRAFT_SCHEMA = 'upstream.graft-lock/1';
@@ -297,6 +298,12 @@ export function upgradeGraftModules(targetRepo: string, upstreamRoot = ROOT, opt
   const lock = readGraftLock(absRepo);
   const ids = Object.keys(lock.modules).toSorted();
   if (ids.length === 0) throw new Error(`No grafted modules found in ${GRAFT_LOCK}; run adopt --add first.`);
+  // The lock is the client's file, and an upgrade deletes what upstream dropped: a path in it may only name the module's own files.
+  for (const id of ids) {
+    const { targetDir } = specOf(id);
+    const stray = Object.keys(lock.modules[id]?.files ?? {}).find((path) => !safeRepoPath(path) || !path.startsWith(`${targetDir}/`));
+    if (stray !== undefined) throw new Error(`${GRAFT_LOCK} names ${stray}, which is outside ${targetDir}`);
+  }
   const to = upstreamAt(upstreamRoot);
   const upgraded: string[] = [], unchanged: string[] = [], kept: string[] = [], conflicts: GraftConflict[] = [];
   for (const id of ids) {
