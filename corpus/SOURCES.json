@@ -285,12 +285,12 @@
       "id": "S13",
       "title": "tsc-rs (Rust tsc port, Theo Browne)",
       "kind": "repo",
-      "ref": "unverified: repo URL not opened",
+      "ref": "https://github.com/pingdotgg/ts-rust",
       "bottlenecks": [
         "B01"
       ],
-      "claim": "12.5x faster than tsc, 2-4x faster than tsgo",
-      "evidence": "claimed",
+      "claim": "About 3x faster than tsgo on this kit with a third of the memory, same errors (STACK-DECISIONS.json D05)",
+      "evidence": "measured",
       "status": "candidate",
       "distilledIn": "internal notes (not vendored): 02-frontier-breakthroughs-whitepapers.md"
     },

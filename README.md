@@ -1,8 +1,11 @@
 # siso-ecosystem (Bedrock Core Kernel + SISO Blocks + UI Layer + Cyto Cockpit + Corpus)
 
-**Category:** Software-Physics OS & Autonomous Business-OS Factory (powered by the **Bedrock** core physics kernel).
+**Bedrock is the shared code every client product starts from.** A package is built once, made hard to break, reused by
+every client and improved by every client. To use it in a client or send an improvement back, start with
+[Build on Bedrock](GOALS/BUILD-ON-BEDROCK.md).
 
-A zero-dependency deterministic substrate (scanner, gates, kernel capability sandbox, edit-time healer, traced test cache, DB/formal/DST verification, and a Universal Standardized Industry Pack foundation) that changes the physical floors of building, verifying, deploying, and evolving AI-authored business operating systems. Every rule is a machine check rather than prose advice.
+It holds the foundation (contracts, database, deploy, tests and gates), generators for new client products, business
+blocks, and the tools agents work with. Every rule is a machine check rather than prose advice.
 
 Node >= 22.18 runs every `.ts` file directly (type stripping). There is no build step and no runtime dependency;
 `npm ci` installs only exact-pinned dev tools (TypeScript and tsgo, oxlint, ast-grep, knip, Quint).
@@ -70,9 +73,9 @@ import { replay, verifyPostCompaction } from '@siso/ecosystem/harness';
 ## Kit upgrades
 
 ```sh
-node bin/siso-kit-sync-safe.ts ../my-app                                          # dry run: the exact diff and new rules, 0 bytes written
-node bin/siso-kit-sync-safe.ts ../my-app --apply --verify-cmd "npm run verify"     # on a PR branch; refused on main
-node bin/siso-kit-sync-safe.ts check ../my-app                                    # the baseline ratchet: a new hit is red
+node bin/siso-kit-sync-safe.ts ../my-app --kit .                                  # dry run: the exact diff and new rules, 0 bytes written
+node bin/siso-kit-sync-safe.ts ../my-app --kit . --apply --verify-cmd "npm run verify" # on a PR branch; refused on main
+node bin/siso-kit-sync-safe.ts check ../my-app --kit .                            # the baseline ratchet: a new hit is red
 ```
 
 A rule the upgrade introduces (an optional `kit.rules.json` in the kit) has its existing hits recorded in
