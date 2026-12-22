@@ -71,9 +71,19 @@ describe('feeds beside siso ask', () => {
 
   it('counts a rare word for more than a common one, wherever each is written', (t) => {
     const common = Array.from({ length: 40 }, (_, i) => said(`Deploy note ${i}`, { words: 'on friday' }));
-    const dir = feed(t, ...common, said('Deploy walrus'), said('Friday walrus', { who: crowd(2) }), said('Walrus facts'));
-    assert.deepEqual(heard(dir, 'deploy walrus friday', [], 9), ['Friday walrus', 'Deploy walrus', 'Walrus facts'],
-      'the walrus alone carries the question; both common words together do not');
+    const dir = feed(t, ...common, said('Deploy walrus'), said('Friday walrus', { who: crowd(2) }), said('Deploy friday'));
+    assert.deepEqual(heard(dir, 'deploy walrus friday', [], 9), ['Friday walrus', 'Deploy walrus'], 'two common words together do not carry it');
+  });
+
+  it('needs two of the words in the claim, unless the question has only one', (t) => {
+    const dir = feed(t, said('Walrus facts', { words: 'feeding a zebrafinch' }));
+    assert.deepEqual([heard(dir, 'walrus zebrafinch'), heard(dir, 'walrus')], [[], ['Walrus facts']]);
+  });
+
+  it('lets a fuller phrasing win over a question that is only one word', (t) => {
+    const dir = feed(t, said('Log everything', { who: crowd(8) }), said('Exclude sensitive data'), said('Exclude sensitive data from a log'));
+    assert.deepEqual(heard(dir, 'what should I log', ['exclude sensitive data']),
+      ['Exclude sensitive data', 'Exclude sensitive data from a log', 'Log everything']);
   });
 
   it('gives each speaker one turn, with their closest claim', (t) => {
