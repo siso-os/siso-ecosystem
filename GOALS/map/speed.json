@@ -61,7 +61,34 @@
    "ideal": "Nothing is ever built twice, by anyone, on any machine.",
    "needs": [
     "foundations/same-everywhere"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Give every result a name made from everything that went into it. The same name means there is nothing to do.",
+     "sure": "held",
+     "from": "packages/deploy/traced-cache.ts"
+    },
+    {
+     "says": "Share the results, so that what one machine has built no other builds again.",
+     "sure": "said",
+     "from": "https://bazel.build/remote/caching"
+    },
+    {
+     "says": "Watch what a step really reads. A list written by hand forgets something.",
+     "sure": "held",
+     "from": "packages/deploy/traced-cache.ts"
+    },
+    {
+     "says": "Often the best build is none. The code here runs as it was written.",
+     "sure": "held",
+     "from": "AGENTS.md"
+    }
+   ],
+   "gap": "Our machines share little of what they have built. The same work is done on each of them.",
+   "failed": [
+    "Trusting an old result whose list of parts was incomplete. It passes, and the fault is in the part nobody listed: https://bazel.build/remote/caching"
+   ],
+   "next": "Let all our machines share one store of results, and count how much of a day's work was done twice."
   },
   {
    "id": "speed/many-changes",
@@ -331,7 +358,31 @@
    "needs": [
     "memory/right-moment",
     "form/simple"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Give it the few doors of the part it will work on, and their tests, with one command.",
+     "sure": "held",
+     "from": "AGENTS.md"
+    },
+    {
+     "says": "Keep the page that everybody reads very short. In one study such pages did not make agents succeed more often, and raised the cost by over 20%.",
+     "sure": "shown",
+     "from": "https://arxiv.org/abs/2602.11988"
+    },
+    {
+     "says": "Name the right tool in one line. Then it gets used.",
+     "sure": "shown",
+     "from": "corpus/strata/19-agents-at-work.json#S19-003"
+    },
+    {
+     "says": "Keep the code simple and in the places people expect. That helps a new agent more than any guide.",
+     "sure": "held",
+     "from": "rules.json#slice-layout"
+    }
+   ],
+   "gap": "We have not measured how long an agent takes to its first right edit, so we do not know if any of this helps.",
+   "next": "Time it: the same ten small jobs in each of our repos, from the first word to the first right edit."
   },
   {
    "id": "speed/versions-of-code",

@@ -58,7 +58,31 @@
    "ideal": "It picks the design that a great designer would, and can say why.",
    "needs": [
     "truth/models-as-judges"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Not yet well enough to decide. We tried it on 139 real choices of one owner, and no model did better than calling everything good.",
+     "sure": "shown",
+     "from": "corpus/strata/19-agents-at-work.json#S19-015"
+    },
+    {
+     "says": "Let machines throw out what is broken, and let the person choose between a few finished ones.",
+     "sure": "shown",
+     "from": "corpus/strata/19-agents-at-work.json#S19-015"
+    },
+    {
+     "says": "Teach it with the choices of real designers. A small model trained on such rankings agreed with 12 designers more than the larger ones did.",
+     "sure": "shown",
+     "from": "https://arxiv.org/abs/2404.12500"
+    },
+    {
+     "says": "Write down what good means here in points that can be checked.",
+     "sure": "said",
+     "from": "https://www.youtube.com/watch?v=onAFbxq21Ck&t=2980s"
+    }
+   ],
+   "gap": "A machine sees that a page is tidy. It does not see that a page is forgettable.",
+   "next": "Keep every choice our owners make between two designs. At a thousand, try to teach it again."
   },
   {
    "id": "beauty/sameness",
@@ -72,7 +96,34 @@
    "ideal": "Every product looks as if it could only be itself.",
    "needs": [
     "beauty/seeing-taste"
-   ]
+   ],
+   "today": [
+    {
+     "says": "They look alike because a model picks what is most common. Without guidance you get the same letters, the same purple and the same white.",
+     "sure": "said",
+     "from": "https://claude.com/blog/improving-frontend-design-through-skills"
+    },
+    {
+     "says": "Name a direction, and name what you do not want.",
+     "sure": "said",
+     "from": "https://claude.com/blog/improving-frontend-design-through-skills"
+    },
+    {
+     "says": "Bring something of your own: real pictures, real words, the character of this one company.",
+     "sure": "said",
+     "from": "https://www.youtube.com/watch?v=01zAtSYNlvY&t=1134s"
+    },
+    {
+     "says": "Ask for several that are far apart, and let a person choose.",
+     "sure": "said",
+     "from": "corpus/strata/19-agents-at-work.json#S19-015"
+    }
+   ],
+   "gap": "Our own products share their parts, and so they begin to look like one another.",
+   "failed": [
+    "Asking another model for a fresh idea. Different models come up with much the same: https://arxiv.org/abs/2510.22954"
+   ],
+   "next": "Cover the name on ten of our pages and ask people whose they are. Rework the ones nobody can tell apart."
   },
   {
    "id": "beauty/everyone",

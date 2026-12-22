@@ -181,7 +181,31 @@
    "ideal": "Years of bad luck are replayed in minutes, and any failure can be repeated exactly.",
    "needs": [
     "truth/flaky-tests"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Run the whole system in a pretend world where time, network and chance are yours. Then any failure can be played again exactly.",
+     "sure": "held",
+     "from": "packages/dst/explore.ts"
+    },
+    {
+     "says": "Do it on a large scale. The makers of FoundationDB run tens of thousands of such worlds every night, and count about one trillion hours in all.",
+     "sure": "said",
+     "from": "https://apple.github.io/foundationdb/testing.html"
+    },
+    {
+     "says": "Change the order on purpose. Most such bugs need only a few steps in the wrong order, so a clever choice finds them far sooner than waiting.",
+     "sure": "shown",
+     "from": "https://www.microsoft.com/en-us/research/publication/a-randomized-scheduler-with-probabilistic-guarantees-of-finding-bugs/"
+    },
+    {
+     "says": "For the small heart of a design, try every order there is.",
+     "sure": "held",
+     "from": "packages/dst/exhaustive.ts"
+    }
+   ],
+   "gap": "It works only for code that lets us hold its clock and its network. Most of our products do not.",
+   "next": "Write one real product's hardest part so that it can live in the pretend world, and count what a night finds."
   },
   {
    "id": "truth/unread-changes",

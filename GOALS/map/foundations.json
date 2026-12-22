@@ -322,7 +322,31 @@
    "ideal": "A person is woken only when users are hurt and only they can help.",
    "needs": [
     "foundations/seeing-inside"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Wake somebody only when it is urgent, a visitor feels it, and there is something to do.",
+     "sure": "said",
+     "from": "https://sre.google/sre-book/monitoring-distributed-systems/"
+    },
+    {
+     "says": "If the answer is always the same, let the machine do it.",
+     "sure": "said",
+     "from": "https://sre.google/sre-book/monitoring-distributed-systems/"
+    },
+    {
+     "says": "Watch how fast you are using up the failures you allow yourself, not each single error.",
+     "sure": "said",
+     "from": "https://sre.google/workbook/alerting-on-slos/"
+    },
+    {
+     "says": "At most 2 incidents in a shift of 12 hours. More than that cannot be dealt with properly.",
+     "sure": "said",
+     "from": "https://sre.google/sre-book/being-on-call/"
+    }
+   ],
+   "gap": "Our agents could handle most alarms first. Nobody has set down which ones they may, and which must reach a person.",
+   "next": "For a month, let an agent answer every alarm before the person does, and compare what each of them did."
   },
   {
    "id": "foundations/running-cost",
@@ -336,7 +360,36 @@
     "do we need a server"
    ],
    "ideal": "Cost follows use exactly, and no use costs nothing.",
-   "needs": []
+   "needs": [],
+   "today": [
+    {
+     "says": "Use a machine you already own for as long as it is enough. One company left the cloud and expected to save at least $1.5 million a year, with the same number of people.",
+     "sure": "said",
+     "from": "https://world.hey.com/dhh/we-have-left-the-cloud-251760fb"
+    },
+    {
+     "says": "Rent by the moment what is seldom used, so that no use costs nothing.",
+     "sure": "held",
+     "from": "STACK-DECISIONS.json#D11"
+    },
+    {
+     "says": "Set a limit on spending that stops by itself.",
+     "sure": "held",
+     "from": "packages/packs/pack-contract.ts"
+    },
+    {
+     "says": "With agents, most of the bill is the same conversation being read again. Keep it short.",
+     "sure": "shown",
+     "from": "corpus/strata/19-agents-at-work.json#S19-008"
+    }
+   ],
+   "gap": "Nobody can say today what one visitor, or one finished change, costs us.",
+   "disagree": {
+    "one": "Own the machines, because steady work is cheaper on your own: https://world.hey.com/dhh/we-have-left-the-cloud-251760fb",
+    "other": "Rent them, because work that comes and goes is cheaper by the moment: STACK-DECISIONS.json#D11",
+    "settle": "Write down the load of each product for a month, and price it both ways, with the hours of the people included."
+   },
+   "next": "Put the cost of one visit and one finished change on the same page as the speed, and watch both."
   },
   {
    "id": "foundations/machines-agreeing",
@@ -351,7 +404,31 @@
    "ideal": "They agree when they must, and nobody waits when they need not.",
    "needs": [
     "form/one-truth"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Avoid the need. Let one place decide each fact, and the question goes away.",
+     "sure": "held",
+     "from": "STACK-DECISIONS.json#D04"
+    },
+    {
+     "says": "When you do need it, take a method that is proven, and do not invent one. Five machines that vote can go on when two are down.",
+     "sure": "said",
+     "from": "https://raft.github.io/"
+    },
+    {
+     "says": "No answer does not mean no. It may have happened, so ask again in a way that is safe to repeat.",
+     "sure": "said",
+     "from": "https://aws.amazon.com/builders-library/challenges-with-distributed-systems/"
+    },
+    {
+     "says": "Do not trust the label on a database. Tests of dozens of them turned up lost data and old answers.",
+     "sure": "shown",
+     "from": "https://jepsen.io/analyses"
+    }
+   ],
+   "gap": "We know of no test that cuts the network while two of our own machines hold the same lock.",
+   "next": "Cut the line between two of our machines while both hold the same job, a thousand times in a simulation."
   },
   {
    "id": "foundations/same-everywhere",
