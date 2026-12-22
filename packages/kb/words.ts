@@ -13,7 +13,7 @@ const FILLER = new Set((
 /** Different words for one idea. Each group is stemmed, and the first word stands for the rest. */
 const SAME: readonly string[] = [
   'flaky flake flakiness intermittent randomly', 'postgres postgresql pg', 'typescript ts', 'javascript js', 'pr prs', 'price money currency cent',
-  'idempotent idempotency', 'monolith microservice', 'timeout deadline', 'permission authorization authorisation', 'login auth authentication',
+  'idempotent idempotency', 'monolith microservice', 'timeout deadline', 'permission authorization authorisation', 'login logout signin signout signup auth authentication',
   'judge grader grade evaluator', 'invalid illegal bad', 'impossible unrepresentable', 'cost expensive spend bill',
   'licence license', 'colour color', 'delete remove', 'fast quick speed', 'slow latency', 'doc documentation', 'screen page',
   'agent subagent', 'secure security safe', 'kubernetes k8s', 'secret credential', 'verify proof prove',
@@ -41,7 +41,20 @@ export const canon = (word: string): string => {
   canonical.set(word, found);
   return found;
 };
+/** Two words that are one: "logged out" is about logging in, and not about logs. */
+const PAIRED = 'login logout signin signout signup setup backup rollback rollout timeout shutdown startup cleanup lookup fallback handover';
+const PAIRS = new Map(PAIRED.split(' ').map((one) => [one.replace(/^(.+)(in|out|up|down|back|over)$/, (_, a: string, b: string) => `${stem(a)} ${b}`), one]));
+const SECOND = new Set([...PAIRS.keys()].map((pair) => pair.split(' ')[1]));
+/** "The logs in production" are logs, so a first word that ends in s stays as it is. */
+const paired = (first = '', second = ''): string | undefined =>
+  SECOND.has(second) && !first.endsWith('s') ? PAIRS.get(`${stem(first)} ${second}`) : undefined;
 /** The words of a text that carry a topic, as written. */
-export const spoken = (text: string): string[] =>
-  (text.toLowerCase().match(/[a-z0-9]{2,}/g) ?? []).filter((w) => !FILLER.has(w) && !FILLER.has(w.replace(/s$/, '')));
+export const spoken = (text: string): string[] => {
+  const said = text.toLowerCase().match(/[a-z0-9]{2,}/g) ?? [];
+  return said.flatMap((w, i) => {
+    const one = paired(w, said[i + 1]);
+    if (one !== undefined) return [one];
+    return FILLER.has(w) || FILLER.has(w.replace(/s$/, '')) || paired(said[i - 1], w) !== undefined ? [] : [w];
+  });
+};
 export const words = (text: string): string[] => spoken(text).map(canon);

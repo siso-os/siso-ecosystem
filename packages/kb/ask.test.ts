@@ -126,6 +126,13 @@ describe('siso ask', () => {
     assert.ok(ask('--limit', '20', 'flaky tests quarantine').some((a) => str(a['ref']).startsWith('corpus:')));
   });
 
+  it('reads two words that are one, and leaves real logs alone', () => {
+    assert.deepEqual(spoken('People get logged out, then the page timed out while I set up a roll back'), ['people', 'logout', 'page', 'timeout', 'setup', 'rollback']);
+    assert.deepEqual(spoken('errors in the logs in production, and the log format'), ['errors', 'logs', 'production', 'log', 'format']);
+    assert.deepEqual(spoken('move it back, then roll'), ['move', 'back', 'roll'], 'the second word counts only after its first');
+    assert.deepEqual([...new Set(words('login, log in, signing up and authentication'))], words('login'));
+  });
+
   it('leaves a short word alone', () => {
     assert.deepEqual(['ties', 'aws', 'use'].map(stem), ['tie', 'aws', 'use']);
   });

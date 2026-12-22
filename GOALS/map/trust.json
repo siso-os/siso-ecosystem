@@ -12,7 +12,8 @@
     "sessions or JWT",
     "forgot password",
     "stay signed in",
-    "store passwords, which hash"
+    "store passwords, which hash",
+    "how should people log in to our app"
    ],
    "ideal": "Proving who you are takes one touch, and cannot be stolen or forgotten.",
    "needs": [],
