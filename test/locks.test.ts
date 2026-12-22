@@ -19,6 +19,7 @@ const WF = '.github/workflows/verify.yml';
 /** What a lock's message must say for the attacks whose rule alone does not name the cause. */
 const ATTACK_SAYS: Readonly<Record<string, RegExp>> = {
   'relax the oxlint step with -A all': /a flag or another config relaxes it/,
+  'point the Stop hook at a script that does not exist': /npm run check:none/,
   'drop --deny-warnings from the type-aware oxlint step': /type-aware oxlint step lost --deny-warnings/,
 };
 const dirs: string[] = [];
@@ -136,6 +137,8 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
     ['unwire the generated-file guard from the file tools', (d) => edit(d, '.claude/settings.json', unwire('generated-file-guard'), ''), 'locks/hook-wiring'],
     ['unwire the Bash guard bundle (tamper-guard runs inside it)', (d) => edit(d, '.claude/settings.json', unwire('bash-guard'), ''), 'locks/hook-wiring'],
     ['drop the Stop hook', (d) => json(d, '.claude/settings.json', (v) => { if (isRecord(v['hooks'])) delete v['hooks']['Stop']; }), 'locks/hook-wiring'],
+    ['delete the script the Stop hook runs', (d) => json(d, 'package.json', (v) => { if (isRecord(v['scripts'])) delete v['scripts']['check:fast']; }), 'locks/hook-wiring'],
+    ['point the Stop hook at a script that does not exist', (d) => json(d, '.claude/settings.json', (v) => { v['env'] = { SISO_STOP_VERIFY_SCRIPT: 'check:none' }; }), 'locks/hook-wiring'],
     ['hollow out a thin hook entry', (d) => write(d, '.agents/hooks/live-and-secret-guard.sh', '#!/bin/sh\nexit 0\n'), 'locks/hook-entry'],
     ['delete the wired Bash entry', (d) => del(d, '.agents/hooks/bash-guard.sh'), 'locks/hook-entry'],
     ['delete the Stop hook entry', (d) => del(d, '.agents/hooks/stop-verify.sh'), 'locks/hook-entry'],
@@ -295,6 +298,13 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
       caught.push(name);
     }
     recordScore('locks', { attacks: ATTACKS.length, caught: caught.length, names: caught });
+  });
+
+  test('the Stop hook may run another script: the one settings.json names is the one that must exist', () => {
+    const dir = overlay();
+    json(dir, '.claude/settings.json', (v) => { v['env'] = { SISO_STOP_VERIFY_SCRIPT: 'check:mine' }; });
+    json(dir, 'package.json', (v) => { if (isRecord(v['scripts'])) v['scripts']['check:mine'] = 'node bin/siso-check.ts --fast'; });
+    assert.deepEqual(rules(dir), []);
   });
 
   test('the CLI exits 0 on bedrock HEAD, 1 with file:line and Fix on an attacked copy; the template alone is clean', () => {

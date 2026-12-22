@@ -119,6 +119,14 @@ function hookFindings(repo: string): Finding[] {
   if (!hookEntries(settings, 'Stop').some((e) => e.commands.some((c) => c.includes('/stop-verify.sh')))) {
     out.push(finding('locks/hook-wiring', settingsFile, 1, 'no Stop hook runs check:fast: a session can end on a red tree.', 'wire .agents/hooks/stop-verify.sh under Stop.'));
   }
+  // The Stop hook passes in silence when package.json lacks the script it runs (check:fast, or the one settings.json names).
+  const env = isRecord(settings) && isRecord(settings['env']) ? settings['env']['SISO_STOP_VERIFY_SCRIPT'] : undefined;
+  const script = typeof env === 'string' && env !== '' ? env : 'check:fast';
+  const pkg = readJsonOrNull(join(repo, 'package.json'));
+  if (isRecord(pkg) && !(isRecord(pkg['scripts']) && typeof pkg['scripts'][script] === 'string')) {
+    out.push(finding('locks/hook-wiring', 'package.json', 1, `the Stop hook runs \`npm run ${script}\` and package.json has no such script, so it checks nothing.`,
+      `add a ${script} script: your lint, types and rules on the files that changed, in under 30 s.`));
+  }
   for (const f of ['guard.sh', 'command-guard.ts', 'shell-normalize.ts']) {
     if (!existsSync(join(repo, '.agents/hooks', f))) out.push(finding('locks/hook-entry', `.agents/hooks/${f}`, 1, `.agents/hooks/${f} is missing.`, 'restore .agents/hooks from the kit (siso-kit sync).'));
   }
