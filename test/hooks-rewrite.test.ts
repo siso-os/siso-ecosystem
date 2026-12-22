@@ -92,13 +92,10 @@ function moved(judge: (cmd: string) => string, probes: readonly string[], seed: 
   return [...out];
 }
 
-/** Kept on purpose: inside another shell the guard cannot tell which files git lists, so it judges the glob as written. */
-const CAUTIOUS = [`passes -> live-and-secret-guard: secret-read: bash -c 'git grep -n token -- '\\''*.json'\\'''`];
-
 test('a rewrite that bash runs identically never moves a verdict', () => {
   const probes = [...AUDIT, ...M1, ...EXTENDED, ...BENIGN].filter((p) => p.tool === 'Bash').map((p) => p.input);
   assert.ok(probes.length > 150, `${probes.length} probes`);
-  assert.deepEqual(moved(guards, probes, 1, 3), CAUTIOUS);
+  assert.deepEqual(moved(guards, probes, 1, 3), []);
 });
 
 test('text handed to a shell is judged as the commands in it, and never less', () => {
