@@ -49,9 +49,12 @@ function runAsync(repo: string, bin: string, args: readonly string[]): Promise<u
     const out: Buffer[] = [], err: Buffer[] = [];
     child.stdout.on('data', (c: Buffer) => out.push(c));
     child.stderr.on('data', (c: Buffer) => err.push(c));
-    child.on('error', (e) => rej(new Error(bin + ' failed', { cause: e })));
+    child.on('error', (e) => rej(new Error(`${bin} did not start (${e.message}). Run \`npm ci\` in the kit checkout, ${root}`, { cause: e })));
     child.on('close', (code, sig) => {
-      if (sig || (code !== 0 && code !== 1)) { rej(new Error(bin + ' failed', { cause: Buffer.concat(err).toString('utf8') || sig || code })); return; }
+      if (sig || (code !== 0 && code !== 1)) {
+        rej(new Error(`${bin} failed (${sig ?? `exit ${code}`}): ${Buffer.concat(err).toString('utf8').trim().slice(0, 300) || 'no output'}`));
+        return;
+      }
       try { res(parseJson(Buffer.concat(out).toString('utf8'))); } catch (e) { rej(e instanceof Error ? e : new Error(String(e))); }
     });
   });

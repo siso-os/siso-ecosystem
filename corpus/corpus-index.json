@@ -3,7 +3,7 @@
  "generatedAt": "2026-12-14",
  "fileCount": 31,
  "totalItems": 1122,
- "totalBytes": 876128,
+ "totalBytes": 876021,
  "entries": [
   {
    "id": "strata/01-coding-language-physics",
@@ -127,8 +127,8 @@
    "path": "strata/13-agent-compute-and-context-physics.json",
    "group": "strata",
    "schema": "siso.corpus-stratum/1",
-   "bytes": 25553,
-   "sha256": "f5be987ce0ac3e9deda4637b71fc1a0a5e7d9aff36e88e565cd916c9f104b4c5",
+   "bytes": 25457,
+   "sha256": "a2c35f9b636ff4d9378f47e8320edb3ea2352b017b2f9f5303251145dba3bada",
    "itemCount": 14
   },
   {
@@ -154,8 +154,8 @@
    "path": "infra/oss-physics-breakers.json",
    "group": "infra",
    "schema": "siso.gap-breaker-candidates/1",
-   "bytes": 56908,
-   "sha256": "ba19c3901771854045f6a33828514f6da8873480eca5c71f62ea1b8bbb40631c",
+   "bytes": 56922,
+   "sha256": "df52b1636083d1b539baa06391d4993ff35c6d76ce31230a7938ce4fb1524ba1",
    "itemCount": 57
   },
   {
@@ -235,8 +235,8 @@
    "path": "drives/drives.json",
    "group": "drives",
    "schema": "siso.drive-and-domain-registry/1",
-   "bytes": 5163,
-   "sha256": "7b4e4411fcde93b4dbc408e4e67daa430b980b820bdbc5bc195010b43d1e1db7",
+   "bytes": 5138,
+   "sha256": "466944a12ab6de83d8a4b3a6805ef915073bba1c3f736f91165ca766ea2a80b8",
    "itemCount": 14
   },
   {

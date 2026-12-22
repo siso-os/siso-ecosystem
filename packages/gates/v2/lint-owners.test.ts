@@ -3,7 +3,7 @@
 //   TZ=UTC node --test packages/gates/v2/lint-owners.test.ts
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
@@ -152,6 +152,30 @@ function kitRun(kit: string, repo: string, dir: string): { key: string; rules: s
   `, repo, dir], { cwd: kit, encoding: 'utf8', env: { ...process.env, SISO_GATES_NO_CACHE: '0', SISO_DOCTOR_NO_CACHE: '0' } })
   return JSON.parse(out)
 }
+
+/** The message a copied kit without the real tools fails with; `stubs` stand in for them, by name. */
+async function toolError(t: TestContext, stubs: Readonly<Record<string, string>>): Promise<{ kit: string; message: string }> {
+  const { kit, repo } = kitCopy(t)
+  rmSync(join(kit, 'node_modules'))
+  mkdirSync(join(kit, 'node_modules/.bin'), { recursive: true })
+  for (const [name, body] of Object.entries(stubs)) writeFileSync(join(kit, 'node_modules/.bin', name), `#!/bin/sh\n${body}\n`, { mode: 0o755 })
+  const message = execFileSync(process.execPath, ['--input-type=module', '-e', `
+    import { lintOwnersSplit } from './packages/gates/v2/lint-owners.ts';
+    await lintOwnersSplit(process.argv[1], ['a.ts'], new Set(), { noCache: true }).then(() => console.log('no error'), (e) => console.log(e.message));
+  `, repo], { cwd: kit, encoding: 'utf8', env: { ...process.env, PATH: '/nonexistent' } }).trim()
+  return { kit: realpathSync(kit), message }
+}
+
+test('a kit whose tools were never installed says which one, and where to run npm ci', async (t) => {
+  const { kit, message } = await toolError(t, { 'ast-grep': 'echo "[]"' })
+  assert.match(message, /^oxlint did not start \(spawn oxlint ENOENT\)\. Run `npm ci` in the kit checkout, /)
+  assert.ok(message.includes(kit), message)
+})
+
+test('a tool that crashes reports its exit code and its own words', async (t) => {
+  const { message } = await toolError(t, { 'ast-grep': 'echo "[]"', oxlint: 'echo "no native binding" >&2; exit 2' })
+  assert.equal(message, 'oxlint failed (exit 2): no native binding')
+})
 
 test('editing 1 rule or config byte invalidates every entry; a new rule fires on a warm cache', (t) => {
   const { kit, repo, dir } = kitCopy(t)
