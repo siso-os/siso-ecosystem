@@ -6,6 +6,8 @@ import { ENTITIES, FIELDS } from "../types.ts";
 import type { EntityName, Tier } from "../types.ts";
 import { PII_MASK, displayValue, formFields, get, listColumns, readForm } from "../fields.ts";
 
+const BUTTON = "inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60";
+
 const cx = (...parts: readonly string[]): string => parts.filter((p) => p !== "").join(" ");
 
 function Cell(props: { readonly entity: EntityName; readonly field: string; readonly row: unknown; readonly tier: Tier }): ReactElement {
@@ -19,17 +21,39 @@ function Cell(props: { readonly entity: EntityName; readonly field: string; read
   );
 }
 
-export function EntityTable(props: {
-  readonly entity: EntityName;
-  readonly rows: readonly unknown[];
+/** What a list knows: it is still asking, it could not ask, or the rows it got. So an empty list can only mean "there are none". */
+export type Rows<T> = readonly T[] | "waiting" | "failed";
+
+export interface ListProps<T> {
+  readonly rows: Rows<T>;
   readonly tier: Tier;
-  readonly className: string;
-}): ReactElement {
+  readonly className?: string;
+  /** Asks again. With it, a list that failed shows a "Try again" button. */
+  readonly onRetry?: () => void;
+}
+type AnyList = ListProps<unknown> & { readonly entity: EntityName };
+
+const NOTE = "p-6 text-center text-sm text-muted-foreground";
+
+function NoRows(props: AnyList): ReactElement {
+  const what = ENTITIES[props.entity].plural.toLowerCase();
+  if (props.rows === "waiting") return <p role="status" className={cx(NOTE, props.className ?? "")}>Getting the {what}…</p>;
+  if (props.rows !== "failed") return <p className={cx(NOTE, props.className ?? "")}>No {what} yet.</p>;
+  return (
+    <div role="alert" className={cx(NOTE, props.className ?? "")}>
+      <p>We could not get the {what}.</p>
+      {props.onRetry === undefined ? null : <button type="button" onClick={props.onRetry} className={cx(BUTTON, "mt-3")}>Try again</button>}
+    </div>
+  );
+}
+
+export function EntityTable(props: AnyList): ReactElement {
   const { entity, rows, tier } = props;
+  if (typeof rows === "string" || rows.length === 0) return <NoRows {...props} />;
   const cols = listColumns(entity, tier);
   const pk = ENTITIES[entity].primaryKey;
   return (
-    <div className={cx("relative w-full overflow-auto rounded-md border", props.className)}>
+    <div className={cx("relative w-full overflow-auto rounded-md border", props.className ?? "")}>
       <table className="w-full caption-bottom text-sm">
         <caption className="sr-only">{ENTITIES[entity].plural}</caption>
         <thead className="[&_tr]:border-b">
@@ -57,18 +81,14 @@ export function EntityTable(props: {
   );
 }
 
-export function EntityBoard(props: {
-  readonly entity: EntityName;
-  readonly rows: readonly unknown[];
-  readonly tier: Tier;
-  readonly className: string;
-}): ReactElement {
+export function EntityBoard(props: AnyList): ReactElement {
   const { entity, rows, tier } = props;
+  if (typeof rows === "string") return <NoRows {...props} />; // no lanes: a lane would say (0)
   const by = ENTITIES[entity].board;
   const lanes = by === null ? [] : FIELDS[entity][by]?.values ?? [];
   const pk = ENTITIES[entity].primaryKey;
   return (
-    <div role="group" aria-label={`${ENTITIES[entity].plural} board`} className={cx("grid gap-4 md:grid-cols-3", props.className)}>
+    <div role="group" aria-label={`${ENTITIES[entity].plural} board`} className={cx("grid gap-4 md:grid-cols-3", props.className ?? "")}>
       {lanes.map((lane) => {
         const laneRows = rows.filter((r) => by !== null && get(r, by) === lane);
         const headingId = `${entity}-lane-${lane}`;
@@ -96,19 +116,20 @@ const INPUT = cx(
   "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
 );
 
-const BUTTON = "inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground";
-
 export function EntityForm(props: {
   readonly entity: EntityName;
   readonly tier: Tier;
   readonly mode: "create" | "update";
   readonly errors: { readonly [field: string]: string };
+  readonly busy: boolean;
+  readonly problem: string;
   readonly onSubmit: (values: Record<string, unknown>) => void;
 }): ReactElement {
   const { entity, tier, mode, errors } = props;
   const fields = formFields(entity, tier, mode);
   const submit = (e: FormEvent<HTMLFormElement>): void => {
     e.preventDefault();
+    if (props.busy || !e.currentTarget.reportValidity()) return; // "12.50" where whole cents belong is said at the field, never dropped
     props.onSubmit(readForm(entity, fields, new FormData(e.currentTarget)));
   };
   return (
@@ -157,8 +178,9 @@ export function EntityForm(props: {
           </div>
         );
       })}
-      <button type="submit" className={BUTTON}>
-        {mode === "create" ? "Create" : "Save"}
+      {props.problem === "" ? null : <p role="alert" className="text-sm text-destructive">{props.problem}</p>}
+      <button type="submit" disabled={props.busy} className={BUTTON}>
+        {props.busy ? "Saving…" : mode === "create" ? "Create" : "Save"}
       </button>
     </form>
   );

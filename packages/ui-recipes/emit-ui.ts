@@ -153,6 +153,7 @@ function clientTs(gp: GraphPlan, header: string): string {
 import { ENTITIES } from "./types.ts";
 import type { EntityInputs, EntityName, EntityRows } from "./types.ts";
 
+/** Every way a request can fail. Status 0 with code "no_answer": nothing came back in time. Code "bad_answer": something did, but not what was asked for. */
 export class EdgClientError extends Error {
   readonly status: number;
   readonly code: string;
@@ -178,6 +179,8 @@ function field(o: unknown, k: string): unknown {
 
 export function createEdgClient(opts: ClientOptions) {
   const timeoutMs = opts.timeoutMs ?? 10_000;
+  const badAnswer = (json: unknown, missing: string): EdgClientError =>
+    new EdgClientError(200, "bad_answer", String(field(json, "unreadable") ?? missing));
   async function call(method: string, path: string, body: unknown, key: string | null): Promise<unknown> {
     const headers: Record<string, string> = { accept: "application/json" };
     if (body !== undefined) headers["content-type"] = "application/json";
@@ -186,8 +189,8 @@ export function createEdgClient(opts: ClientOptions) {
     if (csrf !== null) headers["x-csrf-token"] = csrf;
     const res = await fetch(new URL(path, opts.baseUrl), {
       method, headers, credentials: "include", body: body === undefined ? null : JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs),
-    });
-    const json: unknown = await res.json();
+    }).catch((e: unknown) => { throw new EdgClientError(0, "no_answer", e instanceof Error ? e.message : "no answer"); });
+    const json: unknown = await res.json().catch((e: unknown) => ({ unreadable: String(e) })); // a proxy's page is not JSON; its status counts
     if (!res.ok) {
       const err = field(json, "error");
       throw new EdgClientError(res.status, String(field(err, "code") ?? "http_error"), String(field(err, "message") ?? res.statusText));
@@ -197,7 +200,11 @@ export function createEdgClient(opts: ClientOptions) {
   function entityClient<E extends EntityName>(entity: E) {
     const base = ENTITIES[entity].path;
     const decode = DECODE[entity];
-    const one = (json: unknown): EntityRows[E] => decode(field(json, "data"));
+    const one = (json: unknown): EntityRows[E] => {
+      const data = field(json, "data");
+      if (typeof data !== "object" || data === null) throw badAnswer(json, "the answer holds no row");
+      return decode(data);
+    };
     return {
       async list(q: { readonly cursor?: string; readonly limit?: number } = {}): Promise<Page<EntityRows[E]>> {
         const params = new URLSearchParams();
@@ -206,8 +213,9 @@ export function createEdgClient(opts: ClientOptions) {
         const qs = params.toString();
         const json = await call("GET", qs === "" ? base : \`\${base}?\${qs}\`, undefined, null);
         const data = field(json, "data");
+        if (!Array.isArray(data)) throw badAnswer(json, "the answer holds no list"); // never "no rows"
         const next = field(field(json, "meta"), "nextCursor");
-        return { rows: Array.isArray(data) ? data.map((r: unknown) => decode(r)) : [], nextCursor: typeof next === "string" ? next : null };
+        return { rows: data.map((r: unknown) => decode(r)), nextCursor: typeof next === "string" ? next : null };
       },
       async get(id: string): Promise<EntityRows[E]> {
         return one(await call("GET", \`\${base}/\${encodeURIComponent(id)}\`, undefined, null));
@@ -237,17 +245,18 @@ function entityViews(gp: GraphPlan, header: string): ReadonlyMap<string, string>
     const N = pascal(e);
     const hasBoard = clientFields(p.spec).some((f) => f.type === "enum");
     const board = hasBoard ? `
-export function ${N}Board(props: { readonly rows: readonly ${N}[]; readonly tier: Tier; readonly className?: string }): ReactElement {
-  return <EntityBoard entity=${q(e)} rows={props.rows} tier={props.tier} className={props.className ?? ""} />;
+export function ${N}Board(props: ListProps<${N}>): ReactElement {
+  return <EntityBoard {...props} entity=${q(e)} />;
 }
 ` : "";
     out.set(`views/${N}Views.tsx`, `${header}import type { ReactElement } from "react";
 import type { ${N}, ${N}Input, Tier } from "../types.ts";
 import { DECODE_INPUT } from "../fields.ts";
 import { ${hasBoard ? "EntityBoard, " : ""}EntityForm, EntityTable } from "./primitives.tsx";
+import type { ListProps } from "./primitives.tsx";
 
-export function ${N}List(props: { readonly rows: readonly ${N}[]; readonly tier: Tier; readonly className?: string }): ReactElement {
-  return <EntityTable entity=${q(e)} rows={props.rows} tier={props.tier} className={props.className ?? ""} />;
+export function ${N}List(props: ListProps<${N}>): ReactElement {
+  return <EntityTable {...props} entity=${q(e)} />;
 }
 ${board}
 export function ${N}Form(props: {
@@ -255,6 +264,10 @@ export function ${N}Form(props: {
   readonly mode: "create" | "update";
   readonly onSubmit: (input: ${N}Input) => void;
   readonly errors?: { readonly [field: string]: string };
+  /** True while the answer is awaited: the button cannot be pressed twice. */
+  readonly busy?: boolean;
+  /** Why saving failed, in words for the person. What they typed stays in the form. */
+  readonly problem?: string;
 }): ReactElement {
   return (
     <EntityForm
@@ -262,6 +275,8 @@ export function ${N}Form(props: {
       tier={props.tier}
       mode={props.mode}
       errors={props.errors ?? {}}
+      busy={props.busy ?? false}
+      problem={props.problem ?? ""}
       onSubmit={(values) => props.onSubmit(DECODE_INPUT.${e}(values))}
     />
   );

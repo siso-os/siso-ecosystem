@@ -6,6 +6,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createServer } from "node:http";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -79,6 +80,20 @@ declare module "react/jsx-runtime" {
 }
 `;
 
+/** Just enough of React's runtime to call the emitted components and read what they would show. */
+const REACT_RUNTIME = "export const jsx = (type, props) => ({ type, props }); export const jsxs = jsx; export const Fragment = 'fragment';";
+
+/** What a visitor would read: the text, with [role] or [button] before the parts that carry one. */
+function read(el: unknown): string {
+  if (Array.isArray(el)) return el.map(read).join("");
+  if (!isJson(el)) return typeof el === "string" || typeof el === "number" ? String(el) : "";
+  const { type, props } = el;
+  if (typeof type === "function") return read(callable(type)(props));
+  if (!isJson(props)) return "";
+  const mark = type === "button" ? `[button${props["disabled"] === true ? " off" : ""}] ` : typeof props["role"] === "string" ? `[${props["role"]}] ` : "";
+  return `${mark}${read(props["children"])}`;
+}
+
 describe("ui-recipes: compiled UI / auth / sync bundle", () => {
   it("is deterministic and refuses to exist for a graph the EDG prover refuses", () => {
     const a = emitUiRecipe(SPEC);
@@ -104,7 +119,7 @@ describe("ui-recipes: compiled UI / auth / sync bundle", () => {
     assert.ok(isJson(api) && typeof api["createEdgClient"] === "function" && !("useEntityRows" in api));
   });
 
-  it("emitted TS/TSX compiles under strict tsc --noEmit", (t) => {
+  it("emitted TS/TSX compiles under strict tsc, and a list that waits, failed or is empty reads differently", async (t) => {
     const dir = mkdtempSync(join(tmpdir(), "ui-recipe-tsc-"));
     t.after(() => rmSync(dir, { recursive: true, force: true }));
     write(dir, emitUiRecipe(SPEC).files);
@@ -120,9 +135,12 @@ describe("ui-recipes: compiled UI / auth / sync bundle", () => {
     }
     const base: unknown = JSON.parse(readFileSync(join(HERE, "../../tsconfig.json"), "utf8"));
     assert.ok(isJson(base) && isJson(base["compilerOptions"]));
-    const compilerOptions = { ...base["compilerOptions"], lib: ["es2023", "dom", "dom.iterable"], types: [], jsx: "react-jsx", noEmit: true };
+    const compilerOptions = {
+      ...base["compilerOptions"], lib: ["es2023", "dom", "dom.iterable"], types: [], jsx: "react-jsx",
+      noEmit: false, outDir: "js", rootDir: ".", rewriteRelativeImportExtensions: true,
+    };
     writeFileSync(join(dir, "package.json"), JSON.stringify({ private: true, type: "module" }));
-    writeFileSync(join(dir, "tsconfig.json"), JSON.stringify({ compilerOptions, include: ["**/*.ts", "**/*.tsx"], exclude: ["node_modules"] }));
+    writeFileSync(join(dir, "tsconfig.json"), JSON.stringify({ compilerOptions, include: ["**/*.ts", "**/*.tsx"], exclude: ["node_modules", "js"] }));
     const out = (() => {
       try {
         return execFileSync(tsc, ["-p", join(dir, "tsconfig.json")], { encoding: "utf8" });
@@ -132,6 +150,84 @@ describe("ui-recipes: compiled UI / auth / sync bundle", () => {
       }
     })();
     assert.equal(out.trim(), "");
+
+    const react = join(dir, "node_modules/react");
+    mkdirSync(react, { recursive: true });
+    writeFileSync(join(react, "package.json"), JSON.stringify({ name: "react", type: "module", exports: { "./jsx-runtime": "./jsx-runtime.js" } }));
+    writeFileSync(join(react, "jsx-runtime.js"), REACT_RUNTIME);
+    const views: unknown = await import(pathToFileURL(join(dir, "js/views/OrderViews.js")).href);
+    assert.ok(isJson(views));
+    const show = (view: string, props: Json): string => read(callable(views[view])({ tier: "owner", ...props }));
+    const onRetry = (): undefined => undefined;
+    for (const view of ["OrderList", "OrderBoard"]) {
+      assert.equal(show(view, { rows: "waiting" }), "[status] Getting the orders…");
+      assert.equal(show(view, { rows: "failed" }), "[alert] We could not get the orders.");
+      assert.equal(show(view, { rows: "failed", onRetry }), "[alert] We could not get the orders.[button] Try again");
+    }
+    assert.equal(show("OrderList", { rows: [] }), "No orders yet.");
+    assert.match(show("OrderBoard", { rows: [] }), /\(0\)/, "an empty board is a true zero, so its lanes may say so");
+    assert.match(show("OrderList", { rows: [{ id: "o1", status: "ready", total_minor: 780, currency: "GBP" }] }), /ready.*7\.80 GBP/);
+
+    const sent: unknown[] = [];
+    const form = { mode: "create", onSubmit: (v: unknown) => { sent.push(v); } };
+    assert.match(show("OrderForm", form), /\[button\] Create$/);
+    assert.match(show("OrderForm", { ...form, busy: true }), /\[button off\] Saving…$/);
+    assert.match(show("OrderForm", { ...form, problem: "The shop is closed." }), /\[alert\] The shop is closed\.\[button\] Create$/);
+    const press = (props: Json, valid: boolean): number => {
+      const outer: unknown = callable(views["OrderForm"])({ tier: "owner", ...form, ...props });
+      assert.ok(isJson(outer) && isJson(outer["props"]));
+      const inner: unknown = callable(outer["type"])(outer["props"]);
+      assert.ok(isJson(inner) && isJson(inner["props"]));
+      let asked = 0;
+      const currentTarget = { reportValidity: () => { asked++; return valid; } };
+      callable(inner["props"]["onSubmit"])({ preventDefault: () => undefined, currentTarget });
+      return asked;
+    };
+    assert.equal(press({}, false), 1, "a value that does not fit is said at its field");
+    assert.equal(press({ busy: true }, false), 0, "a second press while saving does nothing");
+    assert.deepEqual(sent, []);
+  });
+
+  it("the client says how a request failed, and never turns a bad answer into an empty list", async (t) => {
+    const dir = mkdtempSync(join(tmpdir(), "ui-recipe-client-"));
+    let answer: readonly [number, string] | null = null;
+    let why = "";
+    const server = createServer((_req, res) => {
+      if (answer !== null) res.writeHead(answer[0]).end(answer[1]); // null: never answered
+    });
+    await new Promise<void>((ok) => { server.listen(0, "127.0.0.1", ok); });
+    t.after(() => { server.closeAllConnections(); server.close(); rmSync(dir, { recursive: true, force: true }); });
+    const at = server.address();
+    assert.ok(typeof at === "object" && at !== null);
+    write(dir, emitUiRecipe(SPEC, { react: false }).files);
+    const c: unknown = await import(pathToFileURL(join(dir, "client.ts")).href);
+    assert.ok(isJson(c));
+    const orders = (baseUrl: string, timeoutMs: number): Json => {
+      const client: unknown = callable(c["createEdgClient"])({ baseUrl, timeoutMs });
+      assert.ok(isJson(client) && isJson(client["order"]));
+      return client["order"];
+    };
+    const here = `http://127.0.0.1:${at.port}`;
+    const ask = async (what: string, given: readonly [number, string] | null, args: readonly unknown[] = [], timeoutMs = 5000): Promise<unknown> => {
+      answer = given;
+      try {
+        return await callable(orders(here, timeoutMs)[what])(...args);
+      } catch (e) {
+        if (!isJson(e)) return assert.fail(String(e));
+        why = String(e["message"]);
+        return `${String(e["status"])} ${String(e["code"])}`;
+      }
+    };
+    assert.deepEqual(await ask("list", [200, '{"data":[],"meta":{"nextCursor":null}}']), { rows: [], nextCursor: null });
+    assert.equal(await ask("list", [200, '{"message":"welcome to the cafe wifi"}']), "200 bad_answer");
+    assert.equal(await ask("list", [200, "<h1>Sign in to the wifi</h1>"]), "200 bad_answer");
+    assert.match(why, /SyntaxError/, "the reason it could not be read is kept");
+    assert.equal(await ask("list", [502, "<h1>Bad gateway</h1>"]), "502 http_error");
+    assert.equal(await ask("list", [403, '{"error":{"code":"forbidden","message":"not yours"}}']), "403 forbidden");
+    assert.equal(await ask("list", null, [], 60), "0 no_answer");
+    assert.equal(await ask("get", [200, '{"data":null}'], ["o1"]), "200 bad_answer");
+    assert.deepEqual(await ask("get", [200, '{"data":{"id":"o1","status":"ready"}}'], ["o1"]), { id: "o1", status: "ready" });
+    assert.equal(await ask("remove", [204, ""], ["o1", { idempotencyKey: "k1" }]), undefined);
   });
 
   it("a planted secret field never appears in any emitted file (nor do the spec's own secrets)", () => {
@@ -173,7 +269,7 @@ describe("ui-recipes: compiled UI / auth / sync bundle", () => {
     let push: (c: Json) => void = () => assert.fail("transport not opened");
     let channel: unknown = null;
     const transport = { open: (ch: unknown, on: (c: Json) => void) => { channel = ch; push = on; return () => undefined; } };
-    const store: unknown = callable(s["subscribeEntity"])(transport, "order", "tenant-1");
+    const store: unknown = callable(s["subscribeEntity"])(transport, "order", "tenant-1", []);
     assert.ok(isJson(store) && typeof store["subscribe"] === "function" && typeof store["getSnapshot"] === "function");
     const snapshot = (): unknown[] => {
       const v: unknown = callable(store["getSnapshot"])();

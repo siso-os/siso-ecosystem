@@ -31,12 +31,14 @@ export function lsnValue(lsn: string): bigint {
  * Subscribe to one entity's WAL stream for a tenant. Changes at or below the last applied LSN are
  * dropped (replays and duplicates are idempotent); every row goes through the entity decoder, so a
  * key the UI contract does not know (a secret column, say) can never reach a component.
+ * `initial` is what the first request brought. There is no default: until that answer is in, a list
+ * is "waiting", and an empty store would show it as having no rows.
  */
 export function subscribeEntity<E extends EntityName>(
   transport: SyncTransport,
   entity: E,
   tenantId: string,
-  initial: readonly (readonly [string, EntityRows[E]])[] = [],
+  initial: readonly (readonly [string, EntityRows[E]])[],
   fromLsn: string | null = null,
 ): EntityStore<E> {
   const decode = DECODE[entity];

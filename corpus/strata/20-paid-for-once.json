@@ -379,6 +379,22 @@
     "processes",
     "database"
    ]
+  },
+  {
+   "id": "S20-028",
+   "status": "CANDIDATE",
+   "title": "The Page Said There Was Nothing, and the Truth Was That It Had Not Been Told",
+   "summary": "With its data cut off, one of our pages said \"No industry by that name\" above a list of 3,665, and another counted \"0 components\". Seven stayed on \"Opening…\", because the sign-in service did not answer. The sign-in page was blank.",
+   "principle": "A list has three states: waiting, failed, and the rows it got. Give each its own words, and make the type refuse a list that says \"none\" before the answer is in. Put what people came to read into the page itself, and never let a page that needs no sign-in wait for the sign-in service.",
+   "physics": "Measured 22 Dec 2026 on 63 public pages of 13 of our sites, in a phone-sized browser. 49 of them ask for data after they open. We refused every such request and compared the words. 35 pages read the same, because their text was already there. 14 did not: seven stayed on \"Opening…\" (we watched one for a minute), three left the space empty and said nothing, two claimed there was nothing, one was blank, and one said the data could not load, then told the visitor to \"run the snapshot pull and rebuild\". When the requests were held without an answer, no page said that it was slow. With scripts refused as well, 3 of the 13 home pages were blank. The false \"none\" came from one line, a loader that turns every failure into null. Our rule against that finds the line, but the site did not run our rules. The client that every app started from Bedrock receives had the same fault: an answer it could not read became an empty list. What limits it: only the first look at each page, nothing was tapped, up to six inside pages for each site, and a clean cut is kinder than a slow line that drops things.",
+   "bedrockMapping": "packages/ui-recipes: `Rows` is \"waiting\", \"failed\" or the rows, the client throws `no_answer` or `bad_answer`, and ui-recipes.test.ts reads every state. packages/gates, rule errors/swallowed-promise-catch. GOALS/map/beauty.json, beauty/waiting-and-failing.",
+   "tags": [
+    "screens",
+    "failure",
+    "loading",
+    "empty states",
+    "our own mistakes"
+   ]
   }
  ]
 }
