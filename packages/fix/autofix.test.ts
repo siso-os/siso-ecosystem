@@ -6,8 +6,9 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, syml
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, test } from 'node:test';
-import { applyEdits, mask, matchBracket, planFixes, runAutofix, sourceFiles, writeAtomic } from './index.ts';
-import type { RuleId } from './index.ts';
+import { applyEdits, mask, matchBracket, planFixes } from './autofix.core.ts';
+import type { RuleId } from './autofix.core.ts';
+import { runAutofix, sourceFiles, writeAtomic } from './autofix.ts';
 
 const fix = (src: string, file = 'src/a.ts', rules?: readonly RuleId[]): string =>
   applyEdits(src, planFixes(file, src, rules ? new Set(rules) : undefined).edits);
