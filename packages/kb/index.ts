@@ -1,5 +1,5 @@
 // The knowledge base's door: the names bin/siso-kb.ts and the tests import. Reach nothing else past it.
-export { answerLines, formatAnswer, loadShelf, stem } from './ask.ts';
+export { answerLines, formatAnswer, loadShelf } from './ask.ts';
 export type { AnswerLine, AskResult, Shelf } from './ask.ts';
 export { loadCold, loadExternalCorpus, searchResearch } from './cold.ts';
 export { loadHot, RADAR } from './hot.ts';

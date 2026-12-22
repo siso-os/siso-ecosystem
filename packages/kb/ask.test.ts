@@ -6,8 +6,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, it, type TestContext } from 'node:test';
-import { answerLines, formatAnswer, loadShelf, stem, type Shelf } from './ask.ts';
+import { answerLines, formatAnswer, loadShelf, type Shelf } from './ask.ts';
 import { objs, parseJsonText, readJson, str, type Json } from './parse.ts';
+import { spoken, stem, words } from './words.ts';
 
 const ROOT = resolve(import.meta.dirname, '../..');
 const SHELF = loadShelf(ROOT, join(ROOT, 'corpus'));
@@ -85,6 +86,8 @@ describe('siso ask', () => {
       assert.equal(new Set(forms.map(stem)).size, 1, forms.map((f) => `${f}=${stem(f)}`).join(' '));
     }
     for (const word of ['status', 'process', 'analysis', 'bus']) assert.equal(stem(word), word);
+    assert.deepEqual(words('Postgres, pg & a postgresql index'), ['postgr', 'postgr', 'postgr', 'index']);
+    assert.deepEqual(spoken('How do things get worse in a CI job? The thing uses 9 jobs'), ['ci', 'job', 'jobs'], 'filler goes, in either number');
   });
 
   it('finds a corpus file the index does not list yet, and titles a record by what it says', (t) => {
