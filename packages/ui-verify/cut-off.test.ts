@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { runInNewContext } from 'node:vm';
 import { judgeCut, type Seen } from './cut-off.core.ts';
 import { formatCutReport, mayVisit, runCutOff, type CutBrowser, type CutPage, type CutRoute } from './cut-off.ts';
 import { runCli } from './siso-ui.ts';
@@ -19,6 +20,10 @@ test('judgeCut: what the page said when its data did not arrive', () => {
       seen('Every project and its parts, read each night / 0 / components read / All picked / 0 / Reading the census…'), 'claims-nothing', '0 components read'],
     ['it admits it', trades, seen(`${top} / The list did not load.`), 'says-so', 'The list did not load.'],
     ['it admits it in another language', trades, seen(`${top} / ${LOST_VI}`, LOST_VI), 'says-so', LOST_VI],
+    ...['Something went wrong', 'You are offline', 'The service is unavailable', 'Failed to load the list', 'We could not get the list.', 'Please try again']
+      .map((l) => [l, trades, seen(`${top} / ${l}`), 'says-so', l] as const),
+    ...['Loading', 'Reading the list', 'Please wait', 'Almost…'].map((l) => [l, trades, seen(`${top} / ${l}`), 'stuck', l] as const),
+    ...['0 found', 'There is nothing here', 'None'].map((l) => [l, trades, seen(`${top} / ${l}`), 'claims-nothing', l] as const),
     ['it waits for ever', trades, seen('Opening the hub…'), 'stuck', 'Opening the hub…'],
     ['nothing is left', trades, seen(''), 'blank', ''],
     ['a hole', trades, seen(top), 'silent', ''],
@@ -66,7 +71,15 @@ function fake(site: Site, fail = ''): Fake {
         }
       },
       waitForTimeout: () => { f.looks[at] = (f.looks[at] ?? 0) + 1; return Promise.resolve(); },
-      evaluate: () => Promise.resolve(seen(site.shows(f.looks[at] ?? 0, whole))),
+      // The real script runs, against a page of this text: its lines are untidy, and a line starting with "!" is an alert.
+      evaluate: (script) => {
+        const lines = site.shows(f.looks[at] ?? 0, whole).split(' / ');
+        const alerts = lines.filter((l) => l.startsWith('!')).map((l) => ({ innerText: `\n${l.slice(1)}  \n` }));
+        const innerText = lines.map((l) => ` ${l.replace(/^!/, '').replaceAll(' ', '   ')} `).join('\n\n');
+        const document = { body: { innerText }, querySelectorAll: () => alerts };
+        const got: unknown = runInNewContext(script, { document });
+        return Promise.resolve(JSON.parse(JSON.stringify(got)) as unknown);
+      },
       close: () => { f.open--; return Promise.resolve(); },
     };
   }
@@ -78,12 +91,27 @@ const OTHER = ['https://sign-in.example.net/key.js', 'GET', 'script'] as const;
 const verdicts = async (f: Fake, urls: readonly string[] = [`${HERE}/`]): Promise<string[]> =>
   (await runCutOff({ browser: f.browser, urls, env: {} })).findings.map((x) => `${x.cut} ${x.verdict}`);
 
+test('forty letters are a page, thirty-nine are not', () => {
+  const says = (normal: number, cut: number): string => judgeCut(seen('ab '.repeat(20).slice(0, normal)), seen('x'.repeat(cut))).verdict;
+  assert.deepEqual([says(39, 40), says(40, 40), says(40, 39)], ['unopened', 'same', 'same']);
+  const trades = seen('Bread Cakes Pies Rolls Buns Tarts Scones Loaves Flans');
+  assert.deepEqual([40, 39].map((n) => judgeCut(trades, seen('x'.repeat(n))).verdict), ['silent', 'blank']);
+});
+
 test('each cut is tried where the page has something to refuse, and only there', async () => {
   const shows = (_look: number, whole: boolean): string => (whole ? WORDS : 'Nothing baked today');
   assert.deepEqual(await verdicts(fake({ asks: [DATA], shows })), ['data claims-nothing']);
   assert.deepEqual(await verdicts(fake({ asks: [OTHER], shows })), ['others claims-nothing']);
   assert.deepEqual(await verdicts(fake({ asks: [DATA, OTHER], shows: () => WORDS })), ['data same', 'others same']);
   assert.deepEqual(await verdicts(fake({ asks: [[`${HERE}/app.js`, 'GET', 'script']], shows })), []);
+});
+
+test('what the page script reads: tidy lines, and alerts in any language', async () => {
+  const f = fake({ asks: [DATA], shows: (_look, whole) => (whole ? WORDS : `Order before noon / !${LOST_VI}`) });
+  const { findings } = await runCutOff({ browser: f.browser, urls: [`${HERE}/`], env: {} });
+  assert.deepEqual(findings, [{ url: `${HERE}/`, cut: 'data', refused: 1, verdict: 'says-so', ok: true, lost: 11, line: LOST_VI }]);
+  const zero = fake({ asks: [DATA], shows: (_look, whole) => (whole ? `${WORDS} / 12 / loaves left` : `${WORDS} / 0 / loaves left`) });
+  assert.equal((await runCutOff({ browser: zero.browser, urls: [`${HERE}/`], env: {} })).findings[0]?.line, '0 loaves left');
 });
 
 test('a page that opens slowly is not judged by its waiting words', async () => {
@@ -129,6 +157,7 @@ test('mayVisit: loopback, dev and our own named sites; a live host is refused wh
   const f = fake({ asks: [DATA], shows: () => WORDS });
   await assert.rejects(runCutOff({ browser: f.browser, urls: [`${HERE}/`, 'https://shop.example.org/'], env: {} }), /REFUSED https:\/\/shop/);
   assert.deepEqual(f.looks, [], 'refused before the first page opens');
+  assert.equal((await runCutOff({ browser: f.browser, urls: ['https://shop.example.org/'], env })).ok, true, 'our own site, named');
 });
 
 test('the command: 0 when every page is honest, 1 when one is not, 2 when it could not look', async () => {
@@ -152,6 +181,25 @@ test('the command: 0 when every page is honest, 1 when one is not, 2 when it cou
   const refused = await run(null, '--url', 'https://shop.example.org/');
   assert.equal(refused.code, 2);
   assert.match(refused.err, /REFUSED/);
+});
+
+test('the command starts a hidden browser of its own, the one it is told to', async (t) => {
+  const module = `data:text/javascript,export const chromium = { launch: async (o) => { throw new Error('asked for ' + JSON.stringify(o)); } }`;
+  const before = { ...process.env };
+  t.after(() => { process.env = before; });
+  const start = async (env: NodeJS.ProcessEnv): Promise<string> => {
+    process.env = { ...before, ...env };
+    let err = '';
+    const code = await runCli(['cut-off', '--url', `${HERE}/`], {
+      out: () => assert.fail('nothing to report'), err: (s) => { err += s; }, fetch: () => assert.fail('no fetch'), makeDriver: () => assert.fail('no driver'),
+    });
+    assert.equal(code, 2);
+    return err;
+  };
+  assert.equal(await start({ SISO_PLAYWRIGHT_MODULE: module, SISO_CHROMIUM_PATH: '' }), 'asked for {"headless":true}\n');
+  assert.equal(await start({ SISO_PLAYWRIGHT_MODULE: module, SISO_CHROMIUM_PATH: '/opt/chromium' }),
+    'asked for {"headless":true,"executablePath":"/opt/chromium"}\n');
+  assert.match(await start({ SISO_PLAYWRIGHT_MODULE: 'no-such-browser-package' }), /needs the playwright package/);
 });
 
 test('the report names the bad page, the cut and its words', () => {
