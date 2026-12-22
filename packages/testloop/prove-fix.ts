@@ -122,9 +122,8 @@ async function runSide(repo: string, ref: string, sha: string, headSha: string, 
     const r = await runCapped(cmd, args, tree, spec.timeoutMs);
     return { ref, sha, outcome: classifyRun(r, tap), detail: tail(r.out), ...(tap ? tapNames(r.out) : NONE) };
   } finally {
-    git(repo, 'worktree', 'remove', '--force', tree);
+    git(repo, 'worktree', 'remove', '--force', tree); // never `worktree prune`: it would drop other people's records too
     rmSync(dir, { recursive: true, force: true });
-    git(repo, 'worktree', 'prune');
   }
 }
 

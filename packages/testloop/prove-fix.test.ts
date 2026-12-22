@@ -1,23 +1,24 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { classifyRun, proveFix, tapNames, verdict, type Outcome, type Side } from './prove-fix.ts';
 
 const side = (outcome: Outcome): Side => ({ ref: 'r', sha: '0'.repeat(40), outcome, detail: '', failed: [], passed: [] });
 
 describe('verdict', () => {
   test('only an assertion on base and a pass on head prove a fix', () => {
-    assert.deepEqual(verdict(side('assertion'), side('pass')).exit, 0);
-    assert.equal(verdict(side('pass'), side('pass')).exit, 1);
-    assert.equal(verdict(side('assertion'), side('assertion')).exit, 1);
-    for (const broken of ['crash', 'timeout', 'missing', 'empty'] as const) {
-      const v = verdict(side(broken), side('pass'));
-      assert.equal(v.proven, false, broken);
-      assert.equal(v.exit, 2, broken);
-      assert.match(v.why, /never "failed on base"/);
+    const said = (base: Outcome, head: Outcome): unknown[] => { const v = verdict(side(base), side(head)); return [v.proven, v.exit, v.why]; };
+    assert.deepEqual(said('assertion', 'pass'), [true, 0, 'fails on base on an assertion, passes on head']);
+    assert.deepEqual(said('pass', 'pass'), [false, 1, 'not proven: the test passes on base, so it does not catch the bug']);
+    assert.deepEqual(said('assertion', 'assertion'), [false, 1, 'not proven: the test fails on head, so the fix does not make it pass']);
+    for (const [broken, how] of [['crash', 'crashed before any assertion'], ['timeout', 'timed out'],
+      ['missing', 'has no such test'], ['empty', 'ran no test']] as const) {
+      assert.deepEqual(said(broken, 'pass'), [false, 2, `not proven: base ${how}; a dead run is never "failed on base"`]);
+      assert.deepEqual(said('assertion', broken), [false, 2, `not proven: head ${how}; a dead run is never "failed on base"`]);
     }
   });
 });
@@ -96,18 +97,18 @@ describe('proveFix on real commits', () => {
 
   const OPEN = "import assert from 'node:assert/strict';\nimport { test } from 'node:test';\nimport { fixed, sum } from './sum.ts';\n";
   const CHECK = 'assert.equal(sum(2, 3), 5);';
-  for (const [name, body] of [
-    ['skipped', `test('sum', { skip: fixed }, () => { ${CHECK} });`],
-    ['skipped from inside', `test('sum', (t) => { if (fixed) { t.skip(); return; } ${CHECK} });`],
-    ['todo', `test('sum', { todo: fixed }, () => { ${CHECK} });`],
-    ['skipped beside a test that passes', `test('other', () => {});\ntest('sum', { skip: fixed }, () => { ${CHECK} });`],
-    ['gone', `test('other', () => {});\nif (!fixed) test('sum', () => { ${CHECK} });`],
+  for (const [name, exit, body] of [
+    ['skipped', 2, `test('sum', { skip: fixed }, () => { ${CHECK} });`],
+    ['skipped from inside', 2, `test('sum', (t) => { if (fixed) { t.skip(); return; } ${CHECK} });`],
+    ['todo', 2, `test('sum', { todo: fixed }, () => { ${CHECK} });`],
+    ['skipped beside a test that passes', 1, `test('other', () => {});\ntest('sum', { skip: fixed }, () => { ${CHECK} });`],
+    ['gone', 1, `test('other', () => {});\nif (!fixed) test('sum', () => { ${CHECK} });`],
   ] as const) {
     test(`planted: the bug is still there and its test is ${name} on head, so nothing is proven`, async () => {
       const dir = repo({ 'sum.ts': `export const fixed = false;\n${BUGGY}` },
         { 'sum.ts': `export const fixed = true;\n${BUGGY}`, 'sum.test.ts': `${OPEN}${body}\n` });
       const p = await proveFix(dir, 'HEAD~1', 'HEAD', spec);
-      assert.deepEqual([p.base.outcome, p.proven], ['assertion', false], p.why);
+      assert.deepEqual([p.base.outcome, p.proven, p.exit], ['assertion', false, exit], p.why);
     });
   }
 
@@ -143,8 +144,65 @@ describe('proveFix on real commits', () => {
     assert.deepEqual([p.base.outcome, p.head.outcome, p.exit], ['assertion', 'pass', 0]);
   });
 
+  test('both sides see the installed packages, linked when they are ignored and as committed when they are not', async () => {
+    const uses = "import assert from 'node:assert/strict';\nimport { test } from 'node:test';\nimport { five } from 'five';\n"
+      + "import { sum } from './sum.ts';\ntest('sum', () => { assert.equal(sum(2, 3), five); });\n";
+    const five = { 'node_modules/five/index.js': 'export const five = 5;\n', 'node_modules/five/package.json': '{ "type": "module", "main": "index.js" }\n' };
+    const committed = repo({ ...five, 'sum.ts': BUGGY }, { 'sum.ts': FIXED, 'sum.test.ts': uses });
+    const ignored = repo({ '.gitignore': 'node_modules\n', ...five, 'sum.ts': BUGGY }, { 'sum.ts': FIXED, 'sum.test.ts': uses });
+    for (const dir of [committed, ignored]) assert.equal((await proveFix(dir, 'HEAD~1', 'HEAD', spec)).why, 'fails on base on an assertion, passes on head');
+  });
+
   test('the same commit on both sides is refused', async () => {
     const dir = repo({ 'sum.ts': FIXED }, {});
     await assert.rejects(proveFix(dir, 'HEAD', 'HEAD', spec), /same commit/);
+  });
+
+  describe('the command', { concurrency: true }, () => {
+    const CLI = fileURLToPath(new URL('./prove-fix.ts', import.meta.url));
+    const run = (...args: string[]): Promise<{ code: unknown; out: string; err: string }> => new Promise((done) => {
+      execFile(process.execPath, [CLI, ...args], (e, out, err) => { done({ code: e === null ? 0 : e.code, out, err }); });
+    });
+    const check = "import assert from 'node:assert/strict';\nimport { sum } from './sum.ts';\nassert.equal(sum(2, 3), 5);\n";
+    const good = repo({ 'sum.ts': BUGGY, 'check.ts': check },
+      { 'sum.ts': FIXED, 'sum.test.ts': SUM_TEST });
+    const crash = repo({ 'other.ts': 'export {};\n' }, { 'sum.ts': FIXED, 'sum.test.ts': SUM_TEST });
+
+    test('says what each side did and exits 0 when the fix is proven', async () => {
+      const r = await run('--base', 'HEAD~1', '--repo', good, '--test', 'sum.test.ts');
+      assert.match(r.out, /^HEAD~1 [0-9a-f]{12}: assertion\nHEAD [0-9a-f]{12}: pass\nprove-fix: PROVEN: fails on base on an assertion, passes on head\n$/);
+      assert.deepEqual([r.code, r.err], [0, '']);
+    });
+
+    test('takes a plain command after --, and a named head', async () => {
+      const r = await run('--base', 'HEAD~1', '--head', 'main', '--repo', good, '--', process.execPath, 'check.ts');
+      assert.match(r.out, /^HEAD~1 .*: assertion\nmain .*: pass\nprove-fix: PROVEN/);
+      assert.equal(r.code, 0);
+    });
+
+    test('shows the output of the side that went wrong, and exits with the verdict', async () => {
+      const r = await run('--base', 'HEAD~1', '--repo', crash, '--test', 'sum.test.ts');
+      assert.match(r.out, /^HEAD~1 .*: crash\n[^]*^ {2}# fail 1$[^]*^prove-fix: NOT PROVEN: not proven: base crashed/m);
+      assert.equal(r.code, 2);
+    });
+
+    test('--json prints the whole proof and nothing else', async () => {
+      const r = await run('--base', 'HEAD~1', '--repo', good, '--test', 'sum.test.ts', '--json');
+      const proof: unknown = JSON.parse(r.out);
+      assert.partialDeepStrictEqual(proof, { schema: 'siso.prove-fix/1', proven: true, exit: 0,
+        base: { outcome: 'assertion', failed: ['sum'] }, head: { passed: ['sum'] } });
+    });
+
+    test('refuses a call it cannot judge: exit 3, and nothing on stdout', async () => {
+      const base = ['--base', 'HEAD~1', '--repo', good];
+      for (const args of [['--repo', good, '--test', 'sum.test.ts'], base, [...base, '--test', 'sum.test.ts', '--', 'true'],
+        [...base, '--test', 'sum.test.ts', '--timeout-ms', '0'], [...base, '--test', 'sum.test.ts', '--timeout-ms', 'soon']]) {
+        const r = await run(...args);
+        assert.deepEqual([r.code, r.out], [3, ''], args.join(' '));
+        assert.match(r.err, /^usage: prove-fix --base REF/);
+      }
+      const r = await run('--base', 'nope', '--repo', good, '--test', 'sum.test.ts');
+      assert.deepEqual([r.code, r.out, r.err], [3, '', 'prove-fix: unknown commit nope\n']);
+    });
   });
 });
