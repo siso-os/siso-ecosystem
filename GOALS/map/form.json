@@ -169,7 +169,7 @@
    ],
    "gap": "The check reads the SQL. It does not know how big the table is or how busy the database will be.",
    "failed": [
-    "Letting a small bug fix deploy carry a database upgrade: https://blog.etsy.com/news/2012/demystifying-site-outages/"
+    "Letting a small bug fix deploy carry a database upgrade: https://web.archive.org/web/20201214102416/https://blog.etsy.com/news/2012/demystifying-site-outages/"
    ],
    "next": "Run every migration on a copy as big as the real one, with traffic, and report how long people would have waited."
   },
@@ -347,7 +347,39 @@
    "ideal": "Somebody new reads it once and can say what it does, why, and where to change it.",
    "needs": [
     "form/simple"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Use whole words as names. In one study people understood such code 19% faster than code with single letters or short forms.",
+     "sure": "shown",
+     "from": "https://www.se.cs.uni-saarland.de/publications/docs/HoSeHo17.pdf"
+    },
+    {
+     "says": "A comment says why. If it has to say what the code does, make the code simpler.",
+     "sure": "said",
+     "from": "https://google.github.io/eng-practices/review/reviewer/looking-for.html"
+    },
+    {
+     "says": "Let a tool judge style, and let no warning stand. Then nobody argues about it.",
+     "sure": "held",
+     "from": "rules.json#strict-lint"
+    },
+    {
+     "says": "Clear names help models too. Unusual ones are broken into fragments.",
+     "sure": "said",
+     "from": "https://www.youtube.com/watch?v=UsB70Tf5zcE&t=1414s"
+    }
+   ],
+   "gap": "We can count lines and warnings. We cannot yet measure whether somebody new understood.",
+   "failed": [
+    "Cutting code into pieces so small that you must read several to understand one: https://github.com/johnousterhout/aposd-vs-clean-code"
+   ],
+   "disagree": {
+    "one": "A function should be a few lines long and do one thing. Robert Martin argues it here: https://github.com/johnousterhout/aposd-vs-clean-code",
+    "other": "A few deep parts that hide a lot are easier than many tiny ones. John Ousterhout answers in the same place.",
+    "settle": "Give the same change to agents who have never seen the code, once in each style. Compare what they read and how often they get it right."
+   },
+   "next": "Run that comparison on one of our own parts, and keep the style that wins."
   },
   {
    "id": "form/when-it-goes-wrong",
@@ -365,7 +397,39 @@
    "ideal": "No failure is hidden, and each one says what happened, where, and what to do next.",
    "needs": [
     "form/data-shape"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Never swallow a failure. An empty catch is refused here.",
+     "sure": "held",
+     "from": "rules.json#empty-catch"
+    },
+    {
+     "says": "A refused read is not an empty answer. Say that it was refused, by which limit, and when to try again.",
+     "sure": "shown",
+     "from": "corpus/strata/12-harness-ci-and-ops-patterns.json#S12-031"
+    },
+    {
+     "says": "Treat an error as an ordinary result that the code has to deal with.",
+     "sure": "said",
+     "from": "https://go.dev/blog/errors-are-values"
+    },
+    {
+     "says": "Make \"nothing there\" something the code cannot forget to handle. The inventor of the null reference called it his billion dollar mistake.",
+     "sure": "said",
+     "from": "https://www.infoq.com/presentations/Null-References-The-Billion-Dollar-Mistake-Tony-Hoare/"
+    },
+    {
+     "says": "Tell people exactly what happened, in plain words, and what they can do now.",
+     "sure": "said",
+     "from": "https://www.nngroup.com/articles/error-message-guidelines/"
+    }
+   ],
+   "gap": "The code that handles failures runs least often, so that is where faults hide. Nothing here makes sure it ever ran.",
+   "failed": [
+    "Shipping new code with no error handling and no switch to turn it on slowly. Blank fields in one policy then crashed a control system at Google: https://status.cloud.google.com/incidents/ow5i3PPK96RduMcb1SsW"
+   ],
+   "next": "In the tests, make every call to the outside fail once, and check that a person would know what to do."
   },
   {
    "id": "form/when-to-generalise",
@@ -387,7 +451,29 @@
    "ideal": "Nothing is made general before a second real use, and no real use is copied a third time.",
    "needs": [
     "form/simple"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Wait until the shape is clear. Copying is far cheaper than sharing the wrong thing.",
+     "sure": "said",
+     "from": "https://sandimetz.com/blog/2016/1/20/the-wrong-abstraction"
+    },
+    {
+     "says": "Do not build for a need you only expect. At least two in three such guesses turn out wrong.",
+     "sure": "said",
+     "from": "https://martinfowler.com/bliki/Yagni.html"
+    },
+    {
+     "says": "Something offered to other files that none of them uses is refused here.",
+     "sure": "held",
+     "from": "packages/gates/bin/siso-gates.ts"
+    }
+   ],
+   "gap": "We can find copies when somebody looks. Nothing speaks up by itself when the third one appears.",
+   "failed": [
+    "Adding one more option to a shared piece for every new user, until nobody can follow it. Put the code back where it is used and start again: https://sandimetz.com/blog/2016/1/20/the-wrong-abstraction"
+   ],
+   "next": "Count how many products really use each piece we share. Put the ones with a single user back into that product."
   },
   {
    "id": "form/what-may-change",
@@ -405,7 +491,29 @@
    "ideal": "Everything stays fixed unless one named owner changes it, and every change can be seen.",
    "needs": [
     "form/boundaries"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Keep as little changing state as you can. It is the biggest single cause of complexity in most large systems.",
+     "sure": "said",
+     "from": "https://curtclifton.net/papers/MoseleyMarks06a.pdf"
+    },
+    {
+     "says": "A core file reads no clock, no chance and nothing from outside, so the same input always gives the same answer.",
+     "sure": "held",
+     "from": "rules.json#pure-core"
+    },
+    {
+     "says": "What a person sees causes no change by being shown. Changes live in one place.",
+     "sure": "held",
+     "from": "rules.json#views-hold-no-effects"
+    }
+   ],
+   "gap": "Those checks cover files marked as core and as views. What a server remembers between two requests is not covered.",
+   "failed": [
+    "Testing from one starting point and trusting the rest. There are far more states than anybody can try: https://curtclifton.net/papers/MoseleyMarks06a.pdf"
+   ],
+   "next": "In one product, list everything that can change while it runs, and name the one part allowed to change each."
   },
   {
    "id": "form/messy-code",
@@ -423,7 +531,34 @@
    "needs": [
     "truth/same-as-before",
     "form/simple"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Replace it bit by bit. New parts grow beside the old ones and take over, while people keep working.",
+     "sure": "said",
+     "from": "https://martinfowler.com/bliki/StranglerFigApplication.html"
+    },
+    {
+     "says": "First write tests that pin down what it does today, once you have checked that it does the right thing.",
+     "sure": "said",
+     "from": "https://www.youtube.com/watch?v=ajfQWhGQGLE&t=3220s"
+    },
+    {
+     "says": "A rewrite is proven on real requests, not by its own tests.",
+     "sure": "shown",
+     "from": "corpus/LAB-PAPERS-INDEX.json#S52"
+    }
+   ],
+   "gap": "Nobody here measures what messy code costs us, so the choice is still a feeling.",
+   "failed": [
+    "Stopping to write everything again. Netscape did, and almost three years passed between two big versions: https://www.joelonsoftware.com/2000/04/06/things-you-should-never-do-part-i/"
+   ],
+   "disagree": {
+    "one": "Never start again from nothing. You throw away every fault you already fixed: https://www.joelonsoftware.com/2000/04/06/things-you-should-never-do-part-i/",
+    "other": "A new version can be right, if the old one keeps running for the people who like it: https://signalvnoise.com/posts/3856-the-big-rewrite-revisited",
+    "settle": "Take our own rewrites and repairs of similar size. Compare the time they took and the faults users met afterwards."
+   },
+   "next": "For every file, count how often it changes and how often that breaks something. Repair the worst ones first."
   },
   {
    "id": "form/which-language",
@@ -441,7 +576,29 @@
    "ideal": "The choice follows from the job, the people and the agents who will work on it, and is tested before it is made.",
    "needs": [
     "growth/new-tools"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Start from what you already run well. A team can carry only a few new things at a time.",
+     "sure": "said",
+     "from": "https://mcfunley.com/choose-boring-technology"
+    },
+    {
+     "says": "Choose one that makes a whole kind of mistake impossible. Memory faults fell from 76% to 24% of Android's security holes in six years, as new code moved to memory-safe languages.",
+     "sure": "shown",
+     "from": "https://security.googleblog.com/2024/09/eliminating-memory-safety-vulnerabilities-Android.html"
+    },
+    {
+     "says": "Checked types catch some faults and not most. In one study they would have caught 15% of the public bugs in JavaScript projects.",
+     "sure": "shown",
+     "from": "https://earlbarr.com/publications/typestudy.pdf"
+    }
+   ],
+   "gap": "We have not measured which language agents write best for our kind of work.",
+   "failed": [
+    "Trusting a famous ranking of languages by faults. When others repeated the study, much of it did not hold: https://arxiv.org/abs/1901.10220"
+   ],
+   "next": "Give agents the same ten tasks in two languages, and count the tokens, the time and the faults."
   }
  ]
 }

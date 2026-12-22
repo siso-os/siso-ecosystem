@@ -183,7 +183,29 @@
    "ideal": "Any past state comes back in seconds, and bringing work together is never a job of its own.",
    "needs": [
     "speed/small-steps"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Bring work together at least once a day, and keep three or fewer branches alive. Teams that do so deliver faster and break less.",
+     "sure": "shown",
+     "from": "https://dora.dev/capabilities/trunk-based-development/"
+    },
+    {
+     "says": "Line changes up and test each one together with those ahead of it.",
+     "sure": "shown",
+     "from": "STACK-DECISIONS.json#D10"
+    },
+    {
+     "says": "Tie a passed test to the content of the files and not to the commit. Then bringing a branch up to date does not test everything again.",
+     "sure": "shown",
+     "from": "corpus/strata/12-harness-ci-and-ops-patterns.json#S12-002"
+    }
+   ],
+   "gap": "With many agents at work, every merge puts the others out of date. We have far more than three branches alive.",
+   "failed": [
+    "Freezing the code and joining everything at the end: https://dora.dev/capabilities/trunk-based-development/"
+   ],
+   "next": "Measure how old each branch is when it lands, and what every extra day costs in conflicts and repeated tests."
   },
   {
    "id": "speed/how-long",
@@ -201,7 +223,29 @@
    "ideal": "The answer is a range taken from what really happened to work like it.",
    "needs": [
     "truth/facts-or-guesses"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Answer with a range, taken from how long similar work really took.",
+     "sure": "said",
+     "from": "https://www.joelonsoftware.com/2007/10/26/evidence-based-scheduling/"
+    },
+    {
+     "says": "Fear the worst case more than the average. Over 1,471 computer projects the average ran 27% over budget, but one in six cost three times its plan.",
+     "sure": "shown",
+     "from": "https://arxiv.org/abs/1304.0265"
+    },
+    {
+     "says": "With agents, plan by what has to wait for what, and not by human hours.",
+     "sure": "said",
+     "from": "corpus/strata/07-battle-train-telemetry.json#HB-011"
+    }
+   ],
+   "gap": "We do not write down what we expected, so we never learn how wrong we were.",
+   "failed": [
+    "Estimating a big piece as a whole. If a step takes more than 16 hours, nobody has worked out what is in it: https://www.joelonsoftware.com/2007/10/26/evidence-based-scheduling/"
+   ],
+   "next": "Write down the expected time before each job, and compare it when the job is done."
   }
  ]
 }

@@ -19,9 +19,9 @@
    ],
    "today": [
     {
-     "says": "Change the code so that the mistake cannot be written at all. That beats a rule against it.",
+     "says": "Each time an agent makes a mistake, change the check or the surroundings so that it cannot happen again.",
      "sure": "said",
-     "from": "https://www.youtube.com/watch?v=V7COOvcvuGI&t=1014s"
+     "from": "https://www.youtube.com/watch?v=kGXnNfmvhv4&t=4934s"
     },
     {
      "says": "Fix a mistake in the lowest layer that can stop it: the type, then the lint rule, the check, the test. Prose comes last.",
@@ -124,6 +124,11 @@
      "says": "Give every rule a date by which somebody must look at it again, at most 90 days away.",
      "sure": "held",
      "from": "rules.json"
+    },
+    {
+     "says": "Before deleting, count how often it was really run. Searching for its name misleads in both directions.",
+     "sure": "shown",
+     "from": "corpus/strata/12-harness-ci-and-ops-patterns.json#S12-029"
     },
     {
      "says": "A warning that people keep ignoring is a bad warning. Put it on trial, then switch it off.",

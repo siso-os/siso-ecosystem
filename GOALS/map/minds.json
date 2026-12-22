@@ -248,7 +248,34 @@
    "ideal": "The best argument wins whoever makes it, and both people want to work together again.",
    "needs": [
     "truth/facts-or-guesses"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Facts and measurements beat opinions. On style, the written guide decides.",
+     "sure": "said",
+     "from": "https://google.github.io/eng-practices/review/reviewer/standard.html"
+    },
+    {
+     "says": "Be kind, and give your reason.",
+     "sure": "said",
+     "from": "https://google.github.io/eng-practices/review/reviewer/comments.html"
+    },
+    {
+     "says": "Not everybody has to agree. Every real objection has to be answered.",
+     "sure": "said",
+     "from": "https://www.rfc-editor.org/rfc/rfc7282.html"
+    },
+    {
+     "says": "If a change clearly makes the code better, let it through. It does not have to be perfect.",
+     "sure": "said",
+     "from": "https://google.github.io/eng-practices/review/reviewer/standard.html"
+    }
+   ],
+   "gap": "Nobody looks back to see who was right, so the same argument comes round again.",
+   "failed": [
+    "Settling it with a vote. The majority wins, and the real problem one person saw is lost: https://www.rfc-editor.org/rfc/rfc7282.html"
+   ],
+   "next": "Write both sides on this map with the test that would settle it, run the test, and record the answer."
   }
  ]
 }

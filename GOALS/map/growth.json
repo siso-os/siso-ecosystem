@@ -139,7 +139,29 @@
     "how to stay productive and focused"
    ],
    "ideal": "Anyone willing can see the next skill worth learning, practise it on real work and know that they improved.",
-   "needs": []
+   "needs": [],
+   "today": [
+    {
+     "says": "It takes years of doing the work and correcting it. Studies in many fields found about ten.",
+     "sure": "said",
+     "from": "https://norvig.com/21-days.html"
+    },
+    {
+     "says": "Look at your own mistakes. Even people in the top 5% keep making ones that are easy to see and to fix.",
+     "sure": "said",
+     "from": "https://danluu.com/p95-skill/"
+    },
+    {
+     "says": "It is more than code. 59 experienced engineers at Microsoft named 53 qualities, among them how you decide and how you treat the people you work with.",
+     "sure": "shown",
+     "from": "https://faculty.washington.edu/ajko/papers/Li2015GreatEngineers.pdf"
+    }
+   ],
+   "gap": "Agents now write much of the code. Nobody knows yet how a beginner gets the practice that made today's experts.",
+   "failed": [
+    "Learning a language in a day. You learn its words and not the craft: https://norvig.com/21-days.html"
+   ],
+   "next": "Collect what the great engineers do that others do not, one habit at a time. Test which habits make an agent's work better."
   }
  ]
 }
