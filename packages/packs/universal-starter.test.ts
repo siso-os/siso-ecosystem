@@ -113,6 +113,13 @@ describe("universal-starter pack (Layer 2 Day-0 kit)", () => {
     assert.equal(graph.tiers.filter((t) => t.privileged).length, 1);
   });
 
+  test("a bill is written once: its number is taken for good, and nobody may change its amount or delete it", () => {
+    const { schemaSql, policySql } = compile(readText(PACK_DIR, "edg.json")).sql;
+    assert.match(schemaSql, /CONSTRAINT invoices_number_key UNIQUE \(org_id, number\)/);
+    const granted = [...policySql.matchAll(/^GRANT (UPDATE|DELETE)(?: \((.*)\))? ON biz\.invoices TO \w+_(\w+);$/gm)].map((m) => m.slice(1, 4));
+    assert.deepEqual(granted, [["UPDATE", "status", "owner"], ["UPDATE", "status", "approver"]]);
+  });
+
   test("universal discovery intake is valid against the real store catalog", () => {
     const intake = loadIntake();
     assert.equal(intake["schema"], DISCOVERY_INTAKE_SCHEMA);

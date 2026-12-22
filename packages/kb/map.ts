@@ -55,11 +55,23 @@ const SURE_LEAD = 1.25;
 /** Another way of asking that points at the same place counts for this much. On our 69 questions 0.5 and 1 both put 67 right, and 0 put 65. */
 const AGREES = 0.5;
 const NEAR = 3;
+/** Two ways to see that a question was asked before: the same sentence, or the same words that carry its topic, two at least. */
+const marks = (question: string): string[] => {
+  const topic = [...new Set(words(question))].toSorted();
+  return [(question.toLowerCase().match(/[a-z0-9]+/g) ?? []).join(' '), ...(topic.length > 1 ? [`= ${topic.join(' ')}`] : [])];
+};
 
-/** Where a question belongs. Asking with a problem's own name goes straight to it. Rare words weigh more than common ones. */
+/**
+ * Where a question belongs. Asking with a problem's own name goes straight to it, and so does a way of asking that is on the
+ * map already: when those were weighed like any other, 87 of our own 727 led nowhere. For the rest, rare words weigh more
+ * than common ones.
+ */
 export function place(problems: readonly Problem[], phrasings: readonly string[]): Place {
   const named = problems.find((p) => phrasings.includes(p.id));
   if (named) return { problem: named, near: [] };
+  const said = new Set(phrasings.flatMap(marks));
+  const [asked, ...others] = problems.filter((p) => [p.question, ...p.asked].some((q) => marks(q).some((m) => said.has(m))));
+  if (asked && others.length === 0) return { problem: asked, near: [] };
   const homes = problems.map((p) => ({ problem: p, held: new Set(words([p.question, p.also, ...p.asked].join(' '))) }));
   const seen = new Map<string, number>();
   for (const { held } of homes) for (const w of held) seen.set(w, (seen.get(w) ?? 0) + 1);

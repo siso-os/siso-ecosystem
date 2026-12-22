@@ -53,7 +53,7 @@
         "contact_id":   "uuid internal required ref=contacts",
         "work_item_id": "uuid internal nullable ref=work_items",
         "status":       "enum internal default=draft values=draft|issued|paid|void",
-        "number":       "text internal required max=40",
+        "number":       "text internal required unique max=40",
         "total_minor":  "bigint minor_money required min=0",
         "tax_minor":    "bigint minor_money default=0 min=0",
         "currency":     "text internal default=GBP min=3 max=3",
@@ -63,7 +63,8 @@
       },
       "scopes": { "org": "" },
       "rules": [
-        "allow owner * * @org",
+        "allow owner list,get,create * @org",
+        "allow owner update status @org",
         "allow staff list,get id,contact_id,work_item_id,status,number,total_minor,tax_minor,currency,due_on,issued_at @org",
         "allow staff create contact_id,work_item_id,number,total_minor,tax_minor,currency,due_on @org",
         "allow approver list,get id,contact_id,work_item_id,status,number,total_minor,tax_minor,currency,due_on,issued_at @org",
