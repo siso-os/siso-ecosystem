@@ -513,6 +513,21 @@ test('workflow/missing-script needs a package.json object: an unreadable one is 
   assert.equal(missing().length, 1, 'a real package.json without the script is red');
 });
 
+test('the required check waits for the plan, the proofs, the tests and each certify job, and names the one it lost', () => {
+  const base = readFileSync(join(BEDROCK, WF), 'utf8');
+  const all = ['plan', 'proofs', 'tests', 'certify-pass-k', 'certify-verify', 'certify-mutants', 'certify-audit', 'certify-assemble'];
+  const list = `    needs: [${all.join(', ')}]\n`;
+  assert.equal(base.split(list).length, 2, 'one job needs them all');
+  const why = (text: string): string[] => checkPlaneWorkflow(WF, text, { hostTools: [], quint: false, proof: false }).map((f) => `${f.rule} ${f.message}`);
+  assert.deepEqual(why(base), []);
+  for (const lost of all) {
+    assert.deepEqual(why(base.replace(list, `    needs: [${all.filter((n) => n !== lost).join(', ')}]\n`)),
+      [`workflow/certify-gate job certified is missing needs: ${lost}.`]);
+  }
+  const off = why(base.replace(/( {2}certify-audit:\n {4}needs: \[plan\]\n {4}if: )[^\n]*/, '$1false'));
+  assert.match(off.join(), /^workflow\/job-disabled job certify-audit runs only `if: false`/);
+});
+
 test('the certified job script enforces every merge_group rule and passes pull_request', () => {
   const wf = readFileSync(join(BEDROCK, WF), 'utf8');
   const block = wf.slice(wf.indexOf('\n  certified:'));
