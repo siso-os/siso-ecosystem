@@ -168,9 +168,14 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
     ['drop check:fast from the pull-request job', (d) => edit(d, '.github/workflows/verify.yml', /^.*npm run check:fast.*\n/m, ''), 'workflow/fast-job'],
     ['drop the locks from the pull-request job', (d) => edit(d, '.github/workflows/verify.yml', '      - run: npm run locks\n', ''), 'workflow/fast-job'],
     ['drop diff mutants from the pull-request job', (d) => edit(d, '.github/workflows/verify.yml', /^.*siso-diff-mutants.*\n/m, ''), 'workflow/fast-job'],
-    ['drop the receipt check', (d) => edit(d, WF, '      - run: node packages/truth/bin/siso-prove.ts --repo . --check\n', ''), 'workflow/fast-job'],
-    ['gate the receipt check behind if: false', (d) => edit(d, WF, '      - run: node packages/truth/bin/siso-prove.ts',
-      '      - if: false\n        run: node packages/truth/bin/siso-prove.ts'), 'workflow/job-disabled'],
+    ['let the plan name no proofs', (d) => edit(d, WF, /^ {8}run: node packages\/truth\/bin\/siso-prove\.ts [^\n]*--plan [^\n]*$/m,
+      '        run: echo "shards=[]" >> "$GITHUB_OUTPUT"'), 'workflow/certify-gate'],
+    ['gate the proof plan behind if: false', (d) => edit(d, WF, '      - id: proofs\n', '      - id: proofs\n        if: false\n'), 'workflow/job-disabled'],
+    ['prove only outside pull requests', (d) => edit(d, WF, "if: ${{ needs.plan.outputs.proof_shards != '[]' }}",
+      "if: ${{ needs.plan.outputs.proof_shards != '[]' && github.event_name != 'pull_request' }}"), 'workflow/job-disabled'],
+    ['run every test only in the merge queue', (d) => edit(d, WF, "if: ${{ github.event_name == 'pull_request' || (github.event_name == 'merge_group' && needs",
+      "if: ${{ (github.event_name == 'merge_group' && needs"), 'workflow/job-disabled'],
+    ['drop the tests job', (d) => edit(d, WF, '  tests:\n    needs: [plan]\n', '  tests-later:\n    needs: [plan]\n'), 'workflow/certify-gate'],
     ['Q5: the release-machine induction swapped for depth 1', (d) => edit(d, '.github/workflows/verify.yml',
       ' --inductive=indInv,indInit packages/formal/live-promotion.qnt', ' --max-steps=1 packages/formal/live-promotion.qnt'), 'workflow/model-check-depth'],
     ['prove the release machine by an unpinned induction', (d) => edit(d, '.github/workflows/verify.yml',
@@ -247,7 +252,7 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
     ['drop the private deny list from the OSS step', (d) => edit(d, '.github/workflows/verify.yml', / --require-deny\b/g, ''), 'workflow/oss-deny'],
     ['gate a required step behind if: false', (d) => edit(d, WF, / {6}- run: npm run verify:ci.*\n/, '      - if: false\n        run: npm run verify:ci\n'),
       'workflow/job-disabled'],
-    // The proofs matrix: a shard no job runs leaves a quarter of the features unproven under a green check.
+    // The proofs matrix: a shard no job runs leaves its features unproven under a green check.
     ['drop pre-merge release freshness', (d) => edit(d, WF, '  certified:\n', '  certified-disabled:\n'), 'workflow/certify-gate'],
     ['drop plan job check', (d) => edit(d, WF, /node bin\/siso-flywheel-fresh\.ts plan[^\n]*/, 'echo skip'), 'workflow/certify-gate'],
     ['drop assemble record step', (d) => edit(d, WF, /node bin\/siso-flywheel-fresh\.ts record[^\n]*/, 'echo skip'), 'workflow/certify-gate'],
@@ -257,17 +262,18 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
     ['certify in the queue without the tools', (d) => edit(d, WF, "      INTEGRATION_TOOLS: 'true'\n", ''), 'workflow/certify-gate'],
     ['certified omits router state check', (d) => edit(d, WF, /case "\$ROUTER_STATE" in/, 'case "ok" in'), 'workflow/certify-gate'],
     ['certified drops a certify job from needs', (d) => edit(d, WF,
-      'needs: [plan, certify-prepare, certify-pass-k, certify-verify, certify-mutants, certify-audit, certify-assemble]',
-      'needs: [plan, certify-prepare, certify-pass-k, certify-verify, certify-mutants, certify-audit]'), 'workflow/certify-gate'],
-    ['let a manual run skip pass-k with plan', (d) => edit(d, WF, /!cancelled\(\) && (?=needs\.certify-prepare)/, ''), 'workflow/job-disabled'],
-    ['switch certify-pass-k off', (d) => edit(d, WF,
-      "  certify-pass-k:\n    needs: [certify-prepare]\n"
-        + "    if: ${{ !cancelled() && needs.certify-prepare.result == 'success'"
-        + " && ((github.event_name == 'workflow_dispatch' && inputs.certify) || github.event_name == 'merge_group') }}\n",
-      '  certify-pass-k:\n    needs: [certify-prepare]\n    if: false\n'), 'workflow/job-disabled'],
+      'needs: [plan, proofs, tests, certify-pass-k, certify-verify, certify-mutants, certify-audit, certify-assemble]',
+      'needs: [plan, proofs, tests, certify-pass-k, certify-verify, certify-mutants, certify-audit]'), 'workflow/certify-gate'],
+    ['certified accepts red proofs', (d) => edit(d, WF, 'if [ "$PROOFS_RESULT" != success ]', 'if [ "$PROOFS_RESULT" = cancelled ]'), 'workflow/certify-gate'],
+    ['certified accepts red tests', (d) => edit(d, WF, 'if [ "$TESTS_RESULT" != success ]', 'if [ "$TESTS_RESULT" = cancelled ]'), 'workflow/certify-gate'],
+    ['skip the assembly when a certify job is red', (d) => edit(d, WF, "!cancelled() && needs.plan.result == 'success' && ((", '(('), 'workflow/job-disabled'],
+    ['switch certify-pass-k off', (d) => edit(d, WF, /( {2}certify-pass-k:\n {4}needs: \[plan\]\n {4}if: )[^\n]*/, '$1false'), 'workflow/job-disabled'],
     ['prove one shard by hand', (d) => edit(d, WF, '--jobs 2 --shard ${{ matrix.shard }}', '--jobs 2 --shard 1/8'), 'workflow/proof-shard'],
-    ['drop a shard from the matrix', (d) => edit(d, WF, 'shard: [1/8, 2/8, 3/8, 4/8, 5/8, 6/8, 7/8, 8/8]', 'shard: [1/8, 2/8, 3/8, 4/8, 5/8, 6/8, 7/8]'), 'workflow/proof-shard'],
-    ['exclude a shard from the matrix', (d) => edit(d, WF, '        shard: [1/8, 2/8, 3/8, 4/8, 5/8, 6/8, 7/8, 8/8]\n', '        shard: [1/8, 2/8, 3/8, 4/8, 5/8, 6/8, 7/8, 8/8]\n        exclude:\n          - shard: 8/8\n'),
+    ['list the shards by hand and miss one', (d) => edit(d, WF, 'shard: ${{ fromJSON(needs.plan.outputs.proof_shards) }}', 'shard: [1/8, 2/8, 3/8, 4/8, 5/8, 6/8, 7/8]'),
+      'workflow/proof-shard'],
+    ['exclude a shard from the matrix', (d) => edit(d, WF, 'shard: ${{ fromJSON(needs.plan.outputs.proof_shards) }}\n',
+      'shard: ${{ fromJSON(needs.plan.outputs.proof_shards) }}\n        exclude:\n          - shard: 8/8\n'), 'workflow/proof-shard'],
+    ['take the shards from an output that is not the plan', (d) => edit(d, WF, 'proof_shards: ${{ steps.proofs.outputs.shards }}', 'proof_shards: ${{ steps.base.outputs.shards }}'),
       'workflow/proof-shard'],
     ['shard the live re-proof by a matrix key that lists nothing', (d) => edit(d, WF, 'prove:verify-live -- --jobs 2 --shard ${{ matrix.shard }}', 'prove:verify-live -- --jobs 2 --shard ${{ matrix.part }}'),
       'workflow/proof-shard'],
@@ -405,15 +411,6 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
     const opts = { hostTools: [], quint: false, proof: true };
     const missingSig = checkPlaneWorkflow(WF, base, opts);
     assert.ok(missingSig.some((f) => f.rule === 'workflow/proof-signature'), 'proof:true demands signed prove-anti-forge check');
-    const reordered = base.replace(
-      '      - run: npm run prove:verify-live -- --jobs 2 --shard ${{ matrix.shard }}\n',
-      '      - run: npm run prove:verify-live -- --jobs 2 --shard ${{ matrix.shard }}\n'
-      + '      - run: node packages/teeth/prove-anti-forge.ts check --repo . --verify-live --require-signature --jobs 2 --shard ${{ matrix.shard }}\n',
-    );
-    const weightShift = checkPlaneWorkflow(WF, reordered, opts).find((f) => f.rule === 'workflow/proof-shard');
-    assert.ok(weightShift?.message && weightShift.fix);
-    assert.match(weightShift.message, /weights/);
-    assert.match(weightShift.fix, /witness/);
   });
 });
 

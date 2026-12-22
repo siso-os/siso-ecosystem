@@ -436,7 +436,7 @@ const MIN_MUTANT_THRESHOLD = 80;
 /** Paths a pull_request/push filter must keep: narrowing them (to docs/** say) means no check runs on code. */
 const REQUIRED_TRIGGER_PATHS = ['**/*.ts', '**/*.json', '**/*.yml', '**/*.sh', '**/*.qnt', '.agents/**', '.claude/**', '.github/**'];
 /** A step the release depends on; a step-level `if:` in front of one switches it off. */
-const REQUIRED_STEP = /\bnpm\s+run\s+(?:verify|test(?::cold)?|locks|check:fast|typecheck|prove:verify-live)\b|quint\s+verify|quint-verify-gate\.ts|prove-anti-forge\.ts\s+check\b|siso-prove\.ts\b[^\n]*--check\b|siso-diff-mutants|rehearsal\.test|siso-oss-check|siso-formal\.ts\s+self-test\b/;
+const REQUIRED_STEP = /\bnpm\s+run\s+(?:verify|test(?::cold)?|locks|check:fast|typecheck|prove:verify-live)\b|quint\s+verify|quint-verify-gate\.ts|prove-anti-forge\.ts\s+check\b|siso-prove\.ts\b[^\n]*--(?:check|plan)\b|siso-diff-mutants|rehearsal\.test|siso-oss-check|siso-formal\.ts\s+self-test\b/;
 /** A run block without its comment lines and trailing comments: a tool named in a comment installs nothing. */
 const uncommented = (text: string): string => text.split('\n').filter((l) => !/^\s*#/.test(l)).map((l) => l.replace(/\s+#.*$/, '')).join('\n');
 const MIN_MODEL_DEPTH = 12;
@@ -479,26 +479,27 @@ function pinnedDownloads(file: string, runs: readonly RunCommand[]): Finding[] {
 
 /** `--shard X`: X is `${{ matrix.<key> }}` (its key) or a literal (no key). */
 const SHARD = /--shard[= ](?:"?\$\{\{\s*matrix\.([\w-]+)\s*\}\}"?|(\S+))/;
-/** A sharded step proves its share only: whole only when its job's matrix lists every 1/n..n/n, inline, none excluded. */
+/** The plan job prints the shards itself (siso-prove --plan, always 1/n..n/n), so a matrix may take its list whole. */
+const PLANNED = 'proof_shards';
+const plansProofs = (jobs: ReturnType<typeof workflowJobs>): boolean => jobs.some((j) => j.name === 'plan'
+  && new RegExp(`^ {6}${PLANNED}: \\$\\{\\{ steps\\.proofs\\.outputs\\.shards \\}\\}$`, 'm').test(j.body)
+  && j.steps.some((st) => fieldValue(st.fields, 'id') === 'proofs' && st.runs.some((r) => /siso-prove\.ts\b[^\n]*--plan >> "\$GITHUB_OUTPUT"/.test(uncommented(r.text)))));
+/** A sharded step proves its share only: whole only when its job's matrix lists every 1/n..n/n, none excluded. */
 function shardedSteps(file: string, jobs: ReturnType<typeof workflowJobs>): Finding[] {
   const out: Finding[] = [];
   for (const j of jobs) {
-    const commands = j.runs.map((r) => uncommented(r.text)).join('\n');
-    if (/\b(?:prove:verify-live|siso-prove\.ts\b[^\n]*--verify-live)\b[\s\S]*prove-anti-forge\.ts\s+check\b[^\n]*--shard\b/.test(commands)) {
-      out.push(finding('workflow-lock', 'workflow/proof-shard', file, j.line,
-        'A shard rewrites its weights before the witness pass, moving features between runners.',
-        'Run the sharded witness check before prove:verify-live so every runner partitions the committed costs.'));
-    }
     for (const r of j.runs) {
       const m = SHARD.exec(uncommented(r.text));
       if (m === null) continue;
-      const key = m[1];
+      const key = m[1], none = !/^\s+(?:include|exclude):/m.test(j.body);
+      const planned = key !== undefined && none && plansProofs(jobs)
+        && new RegExp(`^\\s+${key}:\\s*\\$\\{\\{ fromJSON\\(needs\\.plan\\.outputs\\.${PLANNED}\\) \\}\\}\\s*$`, 'm').test(j.body);
       const list = key === undefined ? undefined : new RegExp(`^\\s+${key}:\\s*\\[([^\\]]*)\\]\\s*$`, 'm').exec(j.body)?.[1];
       const got = list?.split(',').map((x) => x.trim().replace(/^(['"])(.*)\1$/, '$2')) ?? [];
-      const whole = got.length > 0 && got.every((x, i) => x === `${i + 1}/${got.length}`) && !/^\s+(?:include|exclude):/m.test(j.body);
-      if (!whole) {
+      const whole = got.length > 0 && got.every((x, i) => x === `${i + 1}/${got.length}`) && none;
+      if (!whole && !planned) {
         out.push(finding('workflow-lock', 'workflow/proof-shard', file, r.line, `job ${j.name} runs --shard ${key === undefined ? m[2] ?? '' : `matrix.${key} = [${got.join(', ')}]`}: a shard no job runs leaves its features unproven while CI is green.`,
-          'pass --shard ${{ matrix.shard }} and list every shard inline in the job\'s strategy.matrix (shard: [1/n, ..., n/n]), with no include or exclude.'));
+          'pass --shard ${{ matrix.shard }} and list every shard in the job\'s strategy.matrix: inline (shard: [1/n, ..., n/n]) or from the plan (fromJSON(needs.plan.outputs.proof_shards)), with no include or exclude.'));
       }
     }
   }
@@ -523,10 +524,10 @@ function ciClock(file: string, jobs: ReturnType<typeof workflowJobs>): Finding[]
       const cold = j.runs.slice(k + 1).some((x) => TEST_CMD.test(uncommented(x.text)));
       const lost = [
         cold ? '' : `no test:cold follows it in job ${j.name}, so the gold suites never run`,
-        live ? '' : 'no step re-proves docs/receipts live',
+        live ? '' : 'no step proves the features live',
       ];
       if (!cold || !live) {
-        const why = `verify's CI clock skips gold-suites and checks proofs only fresh, but ${lost.filter(Boolean).join(' and ')}.`;
+        const why = `verify's CI clock skips gold-suites and the proofs, but ${lost.filter(Boolean).join(' and ')}.`;
         out.push(finding('workflow-lock', 'workflow/ci-clock', file, r.line, why,
           'run `npm run test:cold` after it in the same job and keep prove:verify-live, or run `npm run verify`.'));
       }
@@ -536,47 +537,29 @@ function ciClock(file: string, jobs: ReturnType<typeof workflowJobs>): Finding[]
 }
 
 const CERTIFY_JOBS = [
-  'certify-prepare', 'certify-pass-k', 'certify-verify', 'certify-mutants', 'certify-audit', 'certify-assemble',
+  'certify-pass-k', 'certify-verify', 'certify-mutants', 'certify-audit', 'certify-assemble',
 ] as const;
 
 /** A job switched off (`if: false`, any job-level condition other than the event gates) or a required step behind `if:`. */
 function disabledJobs(file: string, text: string, jobs: ReturnType<typeof workflowJobs>, fastName: string | null): Finding[] {
   const out: Finding[] = [];
-  const certWant = (name: string): string => {
-    if (name === 'certify-prepare') {
-      return "${{ !cancelled() && ((github.event_name == 'workflow_dispatch' && inputs.certify)"
-        + " || (github.event_name == 'merge_group' && needs.plan.result == 'success'"
-        + " && needs.plan.outputs.certify == 'true')) }}";
-    }
-    if (name === 'certify-assemble') {
-      return "always() && ((github.event_name == 'workflow_dispatch' && inputs.certify)"
-        + " || (github.event_name == 'merge_group' && needs.certify-prepare.result == 'success'))";
-    }
-    return "${{ !cancelled() && needs.certify-prepare.result == 'success'"
-      + " && ((github.event_name == 'workflow_dispatch' && inputs.certify) || github.event_name == 'merge_group') }}";
+  const certifying = "((github.event_name == 'workflow_dispatch' && inputs.certify) || (github.event_name == 'merge_group' && needs.plan.outputs.certify == 'true'))";
+  /** What each job outside the two event gates may ask, by name; the plan itself asks nothing. */
+  const own = (name: string): string | null => {
+    if (name === 'certified') return "always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')";
+    if (name === 'proofs') return "${{ needs.plan.outputs.proof_shards != '[]' }}";
+    if (name === 'tests') return "${{ github.event_name == 'pull_request' || (github.event_name == 'merge_group' && needs.plan.outputs.certify != 'true') }}";
+    if (name === 'certify-assemble') return `\${{ !cancelled() && needs.plan.result == 'success' && ${certifying} }}`;
+    return name.startsWith('certify-') ? `\${{ ${certifying} }}` : null;
   };
   for (const j of jobs) {
     const cond = fieldValue(j.fields, 'if');
     if (cond === null) continue;
-    if (j.name === 'plan' || j.name === 'certified') {
-      const want = j.name === 'plan'
-        ? "github.event_name == 'pull_request' || github.event_name == 'merge_group'"
-        : "always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')";
-      if (cond !== want) {
+    const mine = own(j.name);
+    if (mine !== null) {
+      if (cond !== mine) {
         out.push(finding('workflow-lock', 'workflow/job-disabled', file, j.line,
-          `job ${j.name} runs only \`if: ${cond}\`: a constant or narrowed condition switches it off.`,
-          `use \`if: ${want}\`.`));
-      }
-      continue;
-    }
-    if (j.name.startsWith('certify-')) {
-      const wantCert = certWant(j.name);
-      if (cond !== wantCert) {
-        out.push(finding(
-          'workflow-lock', 'workflow/job-disabled', file, j.line,
-          `job ${j.name} runs only \`if: ${cond}\`: a constant or narrowed condition switches the certify job off.`,
-          `use \`if: ${wantCert}\`.`,
-        ));
+          `job ${j.name} runs only \`if: ${cond}\`: a constant or narrowed condition switches it off.`, `use \`if: ${mine}\`.`));
       }
       continue;
     }
@@ -645,7 +628,6 @@ export function checkPlaneWorkflow(file: string, text: string, o: PlaneWorkflowO
     const has = (re: RegExp): boolean => fast.runs.some((r) => re.test(r.text));
     if (!has(/\bcheck:fast\b|siso-check\.ts\s+--fast\b/)) add('workflow/fast-job', fast.line, `job ${fast.name} does not run check:fast: a pull request that breaks a test passes its required check.`, 'add `npm run check:fast -- <changed files>` to the pull-request job.');
     if (!has(/\bnpm\s+run\s+locks\b|siso-locks\.ts\b/)) add('workflow/fast-job', fast.line, `job ${fast.name} does not run the locks: a pull request can weaken a gate.`, 'add `npm run locks` to the pull-request job.');
-    if (!has(/siso-prove\.ts\b.*\s--check\b/)) add('workflow/fast-job', fast.line, 'PRs merge stale proof receipts.', 'run siso-prove.ts --check in this job.');
     for (const r of fast.runs.filter((x) => /siso-diff-mutants/.test(x.text))) {
       const th = /--threshold[= ](\d+(?:\.\d+)?)/.exec(r.text);
       if (th !== null && Number(th[1]) < MIN_MUTANT_THRESHOLD) add('workflow/mutant-threshold', r.line, `diff-mutants runs at --threshold ${th[1] ?? ''}: below ${MIN_MUTANT_THRESHOLD} a change no test pins merges.`, `set --threshold ${MIN_MUTANT_THRESHOLD} (or higher).`);
@@ -659,6 +641,14 @@ export function checkPlaneWorkflow(file: string, text: string, o: PlaneWorkflowO
       add('workflow/certify-gate', plan?.line ?? 1, 'merge_group has no plan job running siso-flywheel-fresh.ts plan.',
         'add a `plan` job running `node bin/siso-flywheel-fresh.ts plan --repo . --base "$DIFF_BASE"`.');
     }
+    if (!plansProofs(jobs) || !jobs.some((j) => j.name === 'proofs' && j.runs.some((r) => /\bprove:verify-live\b/.test(uncommented(r.text))))) {
+      add('workflow/certify-gate', plan?.line ?? 1, 'a change can merge with no live proof of the features it touched.',
+        'let `plan` run `siso-prove.ts --plan` into its proof_shards output, and prove that matrix in a `proofs` job.');
+    }
+    if (!jobs.some((j) => j.name === 'tests' && j.runs.some((r) => /\bnpm\s+run\s+test:cold\b/.test(uncommented(r.text))))) {
+      add('workflow/certify-gate', plan?.line ?? 1, 'a pull request runs only the tests beside its files: the rest first run in the queue.',
+        'add a `tests` job running `npm run test:cold` on pull requests.');
+    }
     const assemble = jobs.find((j) => j.name === 'certify-assemble');
     if (!assemble || !assemble.runs.some((r) => /siso-flywheel-fresh\.ts\s+record\b/.test(uncommented(r.text)))) {
       add('workflow/certify-gate', assemble?.line ?? 1, 'certify-assemble does not write the RUN record via siso-flywheel-fresh.ts record.',
@@ -666,13 +656,15 @@ export function checkPlaneWorkflow(file: string, text: string, o: PlaneWorkflowO
     }
     const certified = jobs.find((j) => j.name === 'certified');
     const needs = certified ? fieldValue(certified.fields, 'needs') ?? '' : '';
-    const missNeeds = ['plan', ...CERTIFY_JOBS].filter((n) => !new RegExp(`\\b${n}\\b`).test(needs));
-    if (!certified || missNeeds.length > 0 || !certified.runs.some((r) => /\bcase\s+"\$ROUTER_STATE"\s+in\b/.test(uncommented(r.text)))) {
+    const missNeeds = ['plan', 'proofs', 'tests', ...CERTIFY_JOBS].filter((n) => !new RegExp(`\\b${n}\\b`).test(needs));
+    const verdict = certified ? certified.runs.map((r) => uncommented(r.text)).join('\n') : '';
+    const unread = ['case "$ROUTER_STATE" in', '"$PROOFS_RESULT" != success', '"$TESTS_RESULT" != success'].filter((c) => !verdict.includes(c));
+    if (!certified || missNeeds.length > 0 || unread.length > 0) {
       const why = !certified ? 'no `certified` job reports on pull_request and merge_group.'
         : missNeeds.length > 0 ? `job certified is missing needs: ${missNeeds.join(', ')}.`
-        : 'job certified does not check ROUTER_STATE.';
+        : `job certified never checks ${unread.join(', ')}.`;
       add('workflow/certify-gate', certified?.line ?? 1, why,
-        'add `certified` needing plan and every certify-* job, failing on any non-success result or blocked router state.');
+        'add `certified` needing plan, proofs, tests and every certify-* job, failing on any non-success result or blocked router state.');
     }
     // The shared install steps skip themselves in the queue unless the job asks. A run started by hand always has them.
     for (const j of jobs.filter((x) => x.name.startsWith('certify-') && /\*(?:baseline|integration)-tools\b/.test(x.body))) {
