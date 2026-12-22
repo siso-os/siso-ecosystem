@@ -12,7 +12,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { runScarGuardTests } from '../repo-vaccines.ts';
-import { lastRelease, LEDGER, readLedgers, replantScars, touchedSince, unplantedNews } from '../replant.ts';
+import { askedFor, lastRelease, LEDGER, readLedgers, replantScars, touchedSince, unplantedNews } from '../replant.ts';
 
 const USAGE = 'usage: siso-scar-guards.ts [--repo DIR] [--json]\n'
   + '       siso-scar-guards.ts --replant [--repo DIR] [--ledger FILE]... [--base REF [--touched [--direct]]] [--only ID,..] [--jobs N]'
@@ -39,13 +39,11 @@ function flags(argv: readonly string[]): Flags | string {
 
 function replantMain(v: Flags): number {
   const repo = resolve(v.repo ?? '.'), ledgers = v.ledger ?? [LEDGER];
-  const all = readLedgers(repo, ledgers), only = v.only?.split(',');
-  const unknown = only?.find((id) => !all.some((s) => s.key === id));
-  if (unknown !== undefined) throw new Error(`--only ${unknown}: no such row`);
+  const all = readLedgers(repo, ledgers), only = v.only === undefined ? all : askedFor(all, v.only.split(','));
   const base = v.base === 'last-release' ? lastRelease(repo) : v.base;
   const debts = base === undefined ? [] : unplantedNews(repo, base, ledgers);
   const near = base === undefined || v.touched !== true ? all : touchedSince(repo, base, all, ledgers, v.direct === true);
-  const report = replantScars(repo, only ? near.filter((s) => only.includes(s.key)) : near, all, {
+  const report = replantScars(repo, near.filter((s) => only.includes(s)), all, {
     ...(v.jobs === undefined ? {} : { jobs: Number(v.jobs) }), ...(v.timeout === undefined ? {} : { timeoutSec: Number(v.timeout) }) });
   const ok = report.ok && debts.length === 0;
   const scope = v.touched === true ? `; only what changed since ${String(base)} was run` : '';
