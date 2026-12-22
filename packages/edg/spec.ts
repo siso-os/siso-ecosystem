@@ -12,7 +12,7 @@ export type Claim = (typeof CLAIMS)[number];
 export type Scalar = string | number | boolean | null;
 export interface FieldSpec {
   readonly name: string; readonly type: FieldType; readonly tag: Sensitivity;
-  readonly required: boolean; readonly nullable: boolean; readonly generated: boolean;
+  readonly required: boolean; readonly nullable: boolean; readonly generated: boolean; readonly unique?: boolean;
   readonly max?: number; readonly min?: number; readonly values?: readonly string[]; readonly default?: Scalar; readonly ref?: string;
 }
 export interface ScopeSpec {
@@ -108,7 +108,10 @@ function parseDefault(raw: string, type: FieldType, field: string): Scalar {
   }
 }
 
-interface FieldOpts { required: boolean; nullable: boolean; generated: boolean; max?: number; min?: number; values?: string[]; def?: Scalar; ref?: string }
+interface FieldOpts {
+  required: boolean; nullable: boolean; generated: boolean; unique?: boolean;
+  max?: number; min?: number; values?: string[]; def?: Scalar; ref?: string;
+}
 
 function fieldOptions(name: string, type: FieldType, rest: readonly string[]): FieldOpts {
   const o: FieldOpts = { required: false, nullable: false, generated: false };
@@ -120,6 +123,7 @@ function fieldOptions(name: string, type: FieldType, rest: readonly string[]): F
       case "required": o.required = true; break;
       case "nullable": o.nullable = true; break;
       case "generated": o.generated = true; break;
+      case "unique": o.unique = true; break;
       case "max": o.max = int(val, `max of ${name}`); break;
       case "min": o.min = int(val, `min of ${name}`); break;
       case "values": o.values = val.split("|").map((v) => {
@@ -154,6 +158,7 @@ function parseField(name: string, dsl: string): FieldSpec {
   if (o.ref !== undefined && (type !== "uuid" || o.generated)) throw new EdgSpecError("EDG_FIELD", `${name}: ref needs a non-generated uuid field`);
   return {
     name, type, tag, required: o.required, nullable: o.nullable, generated: o.generated,
+    ...(o.unique ? { unique: true } : {}),
     ...(o.max === undefined ? {} : { max: o.max }),
     ...(o.min === undefined ? {} : { min: o.min }),
     ...(o.values === undefined ? {} : { values: o.values }),

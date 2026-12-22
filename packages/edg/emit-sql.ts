@@ -256,10 +256,16 @@ export function tenantKeyDdl(spec: Spec): string {
   return `  CONSTRAINT ${objName(`${spec.short}_tenant_key`)} UNIQUE (${spec.tenant}, ${spec.primaryKey})`;
 }
 
+/** One tenant never holds the same value twice; another tenant may have it too. */
+export function uniqueKeyDdl(spec: Spec, f: FieldSpec): string {
+  return `  CONSTRAINT ${objName(`${spec.short}_${f.name}_key`)} UNIQUE (${spec.tenant}, ${f.name})`;
+}
+
 function schemaFor(spec: Spec): string[] {
   const lines = [`-- entity ${spec.entity} (${spec.table})`, `CREATE TABLE IF NOT EXISTS ${spec.table} (`];
   const cols = [`  ${spec.tenant} uuid NOT NULL`, ...spec.fields.map((f) => columnDdl(spec, f))];
   if (spec.referenced) cols.push(tenantKeyDdl(spec));
+  for (const f of spec.fields) if (f.unique) cols.push(uniqueKeyDdl(spec, f));
   for (const r of spec.relations) cols.push(foreignKeyDdl(spec, r));
   lines.push(cols.join(",\n"), ");");
   lines.push(`CREATE INDEX IF NOT EXISTS ${objName(`${spec.short}_${spec.tenant}_idx`)} ON ${spec.table} (${spec.tenant}, ${spec.primaryKey});`);

@@ -1,5 +1,6 @@
 // The Universal Day-0 kit every birth ships at commit #1, whatever the industry pack:
-//   modules.json            siso.modules/2 starter bundle (ledger, auth-capabilities, audit-trail, support-inbox), twin mode
+//   modules.json            siso.modules/2 starter bundle (ledger, auth-capabilities, audit-trail, support-inbox, approvals), twin mode
+//   db/approvals.sql        one person asks, another says yes: the rules live in the business's own database (packages/approvals)
 //   cockpit/*               client-owned roles.json + rendered T3 policy, Claude settings, Bifrost keys, upstream.lock
 //   gates.config.json       prodEntrypoints, so wire-reachability and T4-REALITY run from the first commit
 //   DISCOVERY-INTAKE.json   the 20-minute new-industry intake (pack's own, else the universal-starter default)
@@ -20,6 +21,7 @@ import { isRec } from "./pack-contract.ts";
 /** Module id -> store block id. `auth-capabilities` is the catalog's capability-rbac block. */
 export const STARTER_MODULES: readonly (readonly [string, string])[] = [
   ["ledger", "ledger"], ["auth-capabilities", "capability-rbac"], ["audit-trail", "audit-trail"], ["support-inbox", "support-inbox"],
+  ["approvals", "approvals"],
 ];
 export const STARTER_EXPORTS = { "./handler": "./edg/out/handler.ts", "./ui": "./ui/index.ts" };
 export const PROD_ENTRYPOINTS: readonly string[] = Object.values(STARTER_EXPORTS).map((path) => path.slice(2));
@@ -28,6 +30,7 @@ const DEFAULT_CATALOG = fileURLToPath(new URL("../../corpus/store/starter-25-blo
 const json = (v: unknown): string => `${JSON.stringify(v, null, 2)}\n`;
 export const SELF_CHECK = "test/day0.test.ts";
 
+const APPROVALS_SQL = readFileSync(new URL("../approvals/approvals.pg.sql", import.meta.url), "utf8");
 /** Runs in the client repo with plain `node --test`: it must never import the kit. */
 const SELF_CHECK_SOURCE = readFileSync(new URL("./templates/day0.test.ts.tpl", import.meta.url), "utf8");
 
@@ -89,6 +92,7 @@ export function dayZeroFiles(client: string, caps: DayZeroCaps, inputs: DayZeroI
   files.set("DISCOVERY-INTAKE.json", json(inputs.intake));
   files.set("ui/design-dna.css", emitDnaCss(OPS_DNA));
   files.set(SELF_CHECK, SELF_CHECK_SOURCE);
+  files.set("db/approvals.sql", APPROVALS_SQL);
   files.set("gates.local.json", json({ layout: { slices: ["edg/out", "ui", "test"] } }));
   return files;
 }
@@ -115,6 +119,7 @@ export function verifyDayZero(show: (rel: string) => string, committed: readonly
   }
   errs.push(...validateDiscoveryIntake(parse("DISCOVERY-INTAKE.json")).map((e) => `HEAD DISCOVERY-INTAKE.json: ${e}`));
   if (show("ui/design-dna.css") !== emitDnaCss(OPS_DNA)) errs.push("HEAD ui/design-dna.css differs from the ops Design DNA");
+  if (show("db/approvals.sql") !== APPROVALS_SQL) errs.push("HEAD db/approvals.sql is not the approvals part");
   if (show(SELF_CHECK) !== SELF_CHECK_SOURCE) errs.push(`HEAD ${SELF_CHECK} differs from the Day-0 self-check`);
   return errs;
 }
