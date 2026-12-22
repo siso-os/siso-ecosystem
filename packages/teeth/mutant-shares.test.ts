@@ -1,0 +1,71 @@
+// Shares of one change's mutants add up to the same score one runner would give, and anything less is refused.
+import assert from 'node:assert/strict'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { git, makeTmp, put } from '../../test-support/harness.ts'
+import { main, measure, mergeMain, parseArgs, type Report } from './mutants.api.ts'
+
+const SRC = ['export const isAdult = (age: number): boolean => age >= 18', 'export const twice = (n: number): number => n * 2',
+  'export const isChild = (age: number): boolean => age < 13', 'export const half = (n: number): number => n / 2', ''].join('\n')
+const TEST = ["import { test } from 'node:test'", "import assert from 'node:assert/strict'", "import { half, isAdult, isChild, twice } from './age.ts'",
+  "test('ages', () => { assert.equal(isAdult(18), true); assert.equal(isAdult(17), false); assert.equal(isChild(13), false) })",
+  "test('numbers', () => { assert.equal(twice(3), 6); assert.equal(typeof half(4), 'number') })", ''].join('\n')
+
+test('two shares score the change as one run does; a lost, doubled, foreign or unreadable share is refused', async (t) => {
+  const repo = makeTmp(t, 'dm-share'), out = makeTmp(t, 'dm-share-out')
+  git(repo, 'init', '-q', '.')
+  put(repo, { 'package.json': { name: 'age', type: 'module', private: true } })
+  git(repo, 'add', '-A'); git(repo, 'commit', '-qm', 'base')
+  put(repo, { 'src/age.ts': SRC, 'src/age.test.ts': TEST })
+  git(repo, 'add', '-A'); git(repo, 'commit', '-qm', 'age')
+  const args = ['--repo', repo, '--base', 'HEAD~1', '--jobs', '2'], cli = (argv: readonly string[]): { code: number; out: string; err: string } => {
+    const io = { out: '', err: '' }
+    return { code: mergeMain(argv, { out: (s) => { io.out += `${s}\n` }, err: (s) => { io.err += `${s}\n` } }), ...io }
+  }
+  const whole = await measure(parseArgs(args))
+  assert.deepEqual([whole.counts.killed, whole.counts.survived, whole.score, whole.ok], [3, 1, 75, false], 'half() is only checked for its type')
+  const share = async (i: string): Promise<string> => {
+    let text = ''
+    const code = await main([...args, '--shard', i, '--json'], { out: (s) => { text += s }, err: (s) => { assert.fail(s) } })
+    assert.equal(code, 0, 'a share is measured, never judged')
+    const file = join(out, `${i.replace('/', '-')}.json`)
+    writeFileSync(file, text)
+    return file
+  }
+  const one = await share('1/2'), two = await share('2/2')
+  const read = (f: string): Report => JSON.parse(readFileSync(f, 'utf8'))
+  assert.deepEqual([read(one).mutants.length, read(two).mutants.length, read(one).shard], [2, 2, { index: 1, count: 2, mutants: 4 }])
+
+  const merged = cli(['--merge', `${two},${one}`, '--json']), report: Report = JSON.parse(merged.out)
+  assert.deepEqual([merged.code, report.score, report.counts, report.shard], [1, 75, whole.counts, null], 'below the bar together')
+  assert.deepEqual(report.mutants.map((m) => m.id).toSorted(), whole.mutants.map((m) => m.id).toSorted())
+  assert.equal(cli(['--merge', `${one},${two}`, '--threshold', '75']).code, 0)
+  assert.match(cli(['--merge', `${one},${two}`]).out, /score: 75\.0% \(3 of 4 killed\) is below the 80% threshold/)
+
+  const edited = (from: string, change: (r: Record<string, unknown>) => void): string => {
+    const r: Record<string, unknown> = JSON.parse(readFileSync(from, 'utf8'))
+    change(r)
+    const file = join(out, 'edited.json')
+    writeFileSync(file, JSON.stringify(r))
+    return file
+  }
+  const refused: readonly (readonly [string, readonly string[], RegExp])[] = [
+    ['one share is missing', [one], /shares 1 of 2: every share must be there once/],
+    ['one share came twice', [one, one], /shares 1, 1 of 2/],
+    ['a share of another commit', [one, edited(two, (r) => { r['head'] = '0'.repeat(40) })], /measured another change or split/],
+    ['no file at all', [], /no report to merge/],
+    ['a file that is not there', [one, join(out, 'gone.json')], /ENOENT/],
+  ]
+  for (const [why, files, says] of refused) {
+    const r = cli(['--merge', files.join(',')])
+    assert.equal(r.code, 2, why)
+    assert.match(r.err, says, why)
+  }
+  const short = cli(['--merge', `${one},${edited(two, (r) => { r['mutants'] = [] })}`])
+  assert.deepEqual([short.code, short.err], [2, 'diff-mutants: 2 of 4 mutants measured, in 2 results\n'], 'a share that dropped its mutants')
+  const whole2 = cli(['--merge', edited(two, (r) => { r['shard'] = null })])
+  assert.match(whole2.err, /not the --json report of a --shard run/)
+  assert.equal(cli(['--merge', one, '--threshold', 'high']).code, 2)
+  assert.throws(() => parseArgs([...args, '--shard', '3/2']), /--shard takes i\/n/)
+})
