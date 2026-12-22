@@ -2,7 +2,7 @@
 // npm ci there. Offline: the public repo is a local one, and npm is a script that writes down how it was called.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, lstatSync, readFileSync, readdirSync, rmSync, symlinkSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, readFileSync, readdirSync, readlinkSync, rmSync, symlinkSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { makeTmp, put as putIn } from '../../test-support/support.ts';
@@ -33,7 +33,8 @@ function machine(t: TestContext): Machine {
   put('work/app/.agents/siso-kit.ts', readFileSync(join(import.meta.dirname, '../..', 'packages/kit/launcher.ts'), 'utf8'));
   // Like npm: it needs both files, and an install that fails has already written half a folder.
   put('path/npm', ['#!/bin/sh', `echo "$*" >> ${join(root, 'npm.log')}`, '[ -f package.json ] && [ -f package-lock.json ] || exit 1',
-    '[ -n "$NPM_EMPTY" ] || mkdir -p node_modules', '[ -z "$NPM_FAILS" ] || exit 1', '[ -n "$NPM_EMPTY" ] || mkdir -p node_modules/.bin', ''].join('\n'));
+    '[ -n "$NPM_EMPTY" ] || mkdir -p node_modules', '[ -z "$NPM_FAILS" ] || exit 1',
+    '[ -n "$NPM_EMPTY" ] || { mkdir -p node_modules/.bin; echo mine > node_modules/.package-lock.json; }', ''].join('\n'));
   chmodSync(join(root, 'path/npm'), 0o755);
   const base: NodeJS.ProcessEnv = {
     ...process.env, PATH: `${join(root, 'path')}:${process.env['PATH'] ?? ''}`, SISO_KIT_STORE: join(root, 'store'), SISO_KIT_ORIGIN: join(root, 'public'),
@@ -101,4 +102,67 @@ test('a checkout beside the repo that has not seen the commit yet fetches it, be
   putIn(m.client, { 'kit.lock': JSON.stringify({ schema: 'siso.kit-lock/2', bedrockRef: later }) });
   const r = m.run({ SISO_KIT_ORIGIN: join(m.client, 'no-such-repo') });
   assert.deepEqual([r.code, r.out], [0, 'ran the kit\n'], r.err);
+});
+
+/** A second release on the same machine: the same packages unless `dependency` says otherwise. */
+function release(m: Machine, version: string, dependency = '1.0.0'): string {
+  const source = join(m.client, '../../public');
+  const lock = { version, packages: { '': { version }, 'node_modules/linter': { version: dependency } } };
+  putIn(source, { 'package-lock.json': JSON.stringify(lock, null, 2) });
+  git(source, 'commit', '-q', '-am', version);
+  const ref = git(source, 'rev-parse', 'HEAD');
+  putIn(m.client, { 'kit.lock': JSON.stringify({ schema: 'siso.kit-lock/2', bedrockRef: ref }) });
+  return join(dirname(m.kit), ref);
+}
+const installs = (m: Machine): number => m.calls().filter((c) => c.startsWith('ci ')).length;
+
+test('a release that wants the same packages copies them from the version before it, and npm is not asked', (t) => {
+  const m = machine(t);
+  const one = release(m, '1.0.0');
+  assert.equal(m.run().code, 0);
+  putIn(one, { 'node_modules/linter/index.js': 'the linter' });
+  symlinkSync('../linter/index.js', join(one, 'node_modules/.bin/lint'));
+  const two = release(m, '1.0.1');
+  const r = m.run();
+  assert.deepEqual([r.code, r.out], [0, 'ran the kit\n'], r.err);
+  assert.equal(readFileSync(join(two, 'node_modules/linter/index.js'), 'utf8'), 'the linter');
+  assert.equal(readlinkSync(join(two, 'node_modules/.bin/lint')), '../linter/index.js', 'a link stays inside its own version');
+  assert.equal(installs(m), 1);
+  rmSync(one, { recursive: true });
+  assert.equal(readFileSync(join(two, 'node_modules/.bin/lint'), 'utf8'), 'the linter', 'the copy does not need the version it came from');
+});
+
+test('npm installs when the packages differ, or when the other version has half an install or a link', (t) => {
+  const m = machine(t);
+  const one = release(m, '1.0.0');
+  m.run();
+  release(m, '1.0.1', '2.0.0');
+  m.run();
+  assert.equal(installs(m), 2, 'another linter version is another install');
+  rmSync(join(one, 'node_modules/.package-lock.json'));
+  const three = release(m, '1.0.2');
+  m.run();
+  assert.equal(installs(m), 3, 'half an install is not copied');
+  rmSync(join(one, 'node_modules'), { recursive: true });
+  rmSync(three, { recursive: true });
+  putIn(m.client, { 'checkout/.package-lock.json': 'moved on' });
+  symlinkSync(join(m.client, 'checkout'), join(one, 'node_modules'));
+  const four = release(m, '1.0.3');
+  m.run();
+  assert.equal(installs(m), 4, 'packages behind a link are not copied');
+  assert.ok(lstatSync(join(four, 'node_modules')).isDirectory());
+});
+
+test('the copy asks the disk to share the files, and one that fails leaves the install to npm', (t) => {
+  const m = machine(t);
+  release(m, '1.0.0');
+  m.run();
+  const path = join(m.client, '../../path');
+  putIn(path, { cp: ['#!/bin/sh', 'echo "$*" > "$0.log"', 'mkdir -p "$4/half"', 'exit 1', ''].join('\n') });
+  chmodSync(join(path, 'cp'), 0o755);
+  const two = release(m, '1.0.1');
+  assert.equal(m.run().code, 0);
+  assert.match(readFileSync(join(path, 'cp.log'), 'utf8'), process.platform === 'darwin' ? /^-c -R / : /^-a --reflink=auto /);
+  assert.equal(installs(m), 2);
+  assert.ok(existsSync(join(two, 'node_modules/.bin')) && !existsSync(join(two, 'node_modules/half')), 'nothing of the failed copy is left');
 });
