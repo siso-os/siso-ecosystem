@@ -211,7 +211,8 @@
     "every page looks different",
     "design system",
     "reuse the same button",
-    "css is a mess"
+    "css is a mess",
+    "keep a design the same across many screens"
    ],
    "ideal": "A wrong colour, size or space cannot be typed.",
    "needs": [],
@@ -408,6 +409,56 @@
    ],
    "gap": "A model translates a whole product in minutes. We have not measured how often somebody who grew up with the language would have said it differently.",
    "next": "Let an agent translate ten of our screens, let a native speaker mark every line they would change, and count."
+  },
+  {
+   "id": "beauty/asking-for-things",
+   "question": "How do you ask people to fill something in, so that they finish it?",
+   "also": "web form fields inline validation autofill error message multi step sign up completion rate",
+   "asked": [
+    "make a form that people finish",
+    "people give up halfway through the form",
+    "when should a form show an error",
+    "one long form or several pages",
+    "how many questions may a form ask",
+    "the sign-up form has too many fields"
+   ],
+   "ideal": "You are asked only what nobody could know, you never have to say it twice, and you cannot get it wrong.",
+   "needs": [
+    "beauty/words",
+    "beauty/obvious"
+   ],
+   "today": [
+    {
+     "says": "Know why you ask each question, and leave out the ones that nobody can give a reason for.",
+     "sure": "said",
+     "from": "https://www.gov.uk/service-manual/design/form-structure"
+    },
+    {
+     "says": "Start with one thing on each page.",
+     "sure": "said",
+     "from": "https://www.gov.uk/service-manual/design/form-structure"
+    },
+    {
+     "says": "Say what is wrong when a person has finished an answer, not at the very end. In a test with 22 people, the best form that did so had 22% more successes and took 42% less time.",
+     "sure": "shown",
+     "from": "https://alistapart.com/article/inline-validation-in-web-forms/"
+    },
+    {
+     "says": "Tell the browser what each field is for, so that it can fill it in and bring up the right keyboard.",
+     "sure": "said",
+     "from": "https://web.dev/articles/sign-up-form-best-practices"
+    },
+    {
+     "says": "Do not ask for the same thing twice. Fill it in, or let the person choose what they said before.",
+     "sure": "said",
+     "from": "https://www.w3.org/WAI/WCAG22/Understanding/redundant-entry.html"
+    }
+   ],
+   "gap": "We do not count where people give up in our own forms.",
+   "failed": [
+    "Finding fault while somebody is still typing: in the same test it made people 7 to 10 seconds slower: https://alistapart.com/article/inline-validation-in-web-forms/"
+   ],
+   "next": "Take our longest form, drop every question that nobody can give a reason for, and compare how many people finish the old one and the new one."
   }
  ]
 }
