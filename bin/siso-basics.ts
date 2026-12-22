@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // siso-basics: diff-scoped checks for any repository in any language (zero npm dependencies, Node >= 22.18).
 // Checks: (1) secrets via pinned gitleaks (redacted), (2) new unrun test files via siso-every-test-runs,
-// (3) workflow physics on touched workflows, (4) merge-conflict markers and blob size cap.
+// (3) short limits on elapsed time in added test lines, (4) workflow physics on touched workflows,
+// (5) merge-conflict markers and blob size cap.
 // Exit 0 = clean (or findings in --mode report), 1 = blocking findings, 2 = could not check.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
@@ -54,6 +55,15 @@ const LOCKFILES: ReadonlySet<string> = new Set([
 const BLOB_CAP = 2 * 1024 * 1024;
 const WF_RE = /^\.github\/workflows\/[^/]+\.ya?ml$/;
 const NOT_PR_IF_RE = /github\.event_name\s*!=\s*['"]pull_request['"]/;
+/** A limit this long only ever catches a hang; a shorter one also catches a busy machine. */
+const HANG_LIMIT_MS = 20_000;
+const TIMED_TEST_RE = /(?:[._-](?:test|spec)\.[cm]?[jt]sx?|(?:^|\/)test_[^/]*\.py|_test\.py)$/;
+/** An elapsed time (a clock minus a start, or a name that says so), then the number it must stay under. */
+const TIME_LIMIT_RE = new RegExp([
+  String.raw`(?:(?:(?:Date|performance)\.now|time\.(?:monotonic|perf_counter|time))\(\)\s*-\s*[\w.]+`,
+  String.raw`|\b(?:took(?:_?ms)?|\w*elapsed(?:_?ms|_?s|_?seconds)?|wall_?ms|duration_?ms)\b['"]?\]?)`,
+  String.raw`[\s)]*(?:\*\s*1000)?[\s)]*(?:<=?|\.toBeLessThan(?:OrEqual)?\(|,)\s*(\d[\d_]*(?:\.\d+)?)\s*(?=[^\w.\s*]|$|and\b)`,
+].join(''), 'i');
 const USAGE = 'usage: siso-basics.ts --repo DIR --base SHA [--blob-cap BYTES] [--mode block|report] [--gitleaks-config FILE] [--summary FILE] [--json]';
 
 const git = (repo: string, args: string[]) =>
@@ -112,7 +122,28 @@ function checkSecrets(
   }
 }
 
-function checkTests(repo: string, addedFiles: ReadonlySet<string>, findings: BasicFinding[]): void {
+/** True when one line of a test fails on a slow machine whatever the code did: it holds elapsed time to a short limit. */
+export function timesTheMachine(file: string, line: string): boolean {
+  if (!TIMED_TEST_RE.test(file) || !/\b(?:assert|expect)|\.assert/.test(line)) return false;
+  const code = line.replace(/(?<!\[)(["'`])(?:\\.|(?!\1).)*\1/g, "''");
+  const m = TIME_LIMIT_RE.exec(code);
+  if (!m?.[1] || (m[0].includes(',') && !/assertLess(?:Equal)?\(/.test(code))) return false;
+  const inSeconds = file.endsWith('.py') && !/ms\b|\* *1000/i.test(m[0]);
+  return Number(m[1].replaceAll('_', '')) * (inSeconds ? 1000 : 1) < HANG_LIMIT_MS;
+}
+
+function checkTests(
+  repo: string, addedFiles: ReadonlySet<string>, added: ReadonlyMap<string, readonly AddedLine[]>, findings: BasicFinding[],
+): void {
+  for (const [file, lines] of added) {
+    for (const l of lines) if (timesTheMachine(file, l.text)) {
+      findings.push({
+        check: 'tests', severity: 'error', rule: 'tests/short-time-limit', file, line: l.line,
+        message: 'a short limit on elapsed time fails on a busy machine, whatever the code does',
+        fix: 'Check what happened, or count processor time or operations. To catch a hang, allow 20 seconds or more.',
+      });
+    }
+  }
   const rep = inspectTests({ repo, manifests: [], runs: [], strict: false, today: new Date().toISOString().slice(0, 10) });
   for (const o of rep.orphans) {
     const isNew = addedFiles.has(o);
@@ -295,7 +326,7 @@ export function runBasics(opts: RunOptions): BasicReport {
   const added = parseAddedLines(diffU0.stdout);
   const checks: Readonly<Record<CheckId, () => void>> = {
     secrets: () => { checkSecrets(repo, base, head, opts.gitleaksConfig ?? DEFAULT_GITLEAKS_CONFIG, opts.gitleaksBin ?? 'gitleaks', findings, errors); },
-    tests: () => { checkTests(repo, addedFiles, findings); },
+    tests: () => { checkTests(repo, addedFiles, added, findings); },
     workflows: () => { checkWorkflows(repo, base, addedFiles, added, findings, errors); },
     hygiene: () => { checkHygiene(repo, base, blobCap, added, findings, errors); },
   };

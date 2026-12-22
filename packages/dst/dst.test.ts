@@ -140,7 +140,7 @@ it('10,000 seeded webhook histories preserve double entry and exactly one postin
   assert.equal(report.runs, 10_000);
   assert.deepEqual(report.failures, []);
   assert.ok(report.events > 90_000);
-  assert.ok(elapsed < 3_000, `10,000 seeds took ${elapsed} ms`);
+  assert.ok(elapsed < 20_000, `10,000 seeds took ${elapsed} ms`);
 });
 
 it('a planted duplicate posting replays from its 64-bit seed and shrinks to two matching webhooks', () => {

@@ -2,7 +2,7 @@
 // with no workspace (TMPDIR points nowhere, so any mkdtemp would fail the run), the workspace's git is a clean one-commit
 // repo when a test needs it, and each mutant's timeout comes from its own tests' baseline, not the whole change's.
 import assert from 'node:assert/strict'
-import { readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, test } from 'node:test'
 import { git, makeTmp, put } from '../../test-support/harness.ts'
@@ -146,9 +146,12 @@ describe('diff-mutants: per-test timeouts', () => {
   })
 
   test('diff-file mode measures working tree, catches stale diffs, and sticky fail-fast aborts slow trailing tests', async (t) => {
-    const slowTest = "import { test } from 'node:test'\nimport assert from 'node:assert/strict'\nimport { isAdult } from './age.ts'\n"
+    const tailRan = join(makeTmp(t, 'dm-tail'), 'ran')
+    const slowTest = "import { writeFileSync } from 'node:fs'\nimport { test } from 'node:test'\n"
+      + "import assert from 'node:assert/strict'\nimport { isAdult } from './age.ts'\n"
       + "test('fast', () => { assert.equal(isAdult(21), true); assert.equal(isAdult(20), false) })\n"
-      + "test('slow', async () => { if (process.env['SISO_DIFF_MUTANT'] !== 'baseline') await new Promise((r) => setTimeout(r, 3500)) })\n"
+      + "test('slow', async () => { if (process.env['SISO_DIFF_MUTANT'] === 'baseline') return\n"
+      + `  await new Promise((r) => setTimeout(r, 4000)); writeFileSync(${JSON.stringify(tailRan)}, '') })\n`
     const repo = repoWithChange(t, { 'src/age.test.ts': slowTest })
     writeFileSync(join(repo, 'src/age.ts'), 'export const isAdult = (age: number): boolean => age >= 21\n')
     const diffPath = join(makeTmp(t, 'dm-diff'), 'work.diff')
@@ -156,7 +159,7 @@ describe('diff-mutants: per-test timeouts', () => {
     const r = await measure(parseArgs(['--repo', repo, '--diff-file', diffPath, '--no-cache']))
     assert.equal(r.mode, 'diff-file')
     assert.equal(r.counts.killed, 1)
-    assert.ok((r.mutants[0]?.ms ?? 9999) < 2500, `sticky stopOnFail must kill before 3.5s tail, took ${r.mutants[0]?.ms}ms`)
+    assert.equal(existsSync(tailRan), false, 'the first failure ends the run, so the slow test after it never finishes')
     // Stale working tree line rejects cleanly with UsageError.
     writeFileSync(join(repo, 'src/age.ts'), 'export const isAdult = (age: number): boolean => age >= 99\n')
     await assert.rejects(measure(parseArgs(['--repo', repo, '--diff-file', diffPath, '--no-cache'])), /does not describe this tree/)
