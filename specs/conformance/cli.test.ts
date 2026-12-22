@@ -81,7 +81,7 @@ test('SCAR-1 kit doctor reports scanner exit 6 and accepts a clean scan', t => {
   const kit = join(root, 'candidate');
   const consumer = join(root, 'consumer');
   mkdirSync(kit);
-  for (const name of ['bin', 'packages', '.agents', '.claude', 'node_modules', 'package.json', 'gates.config.json', 'kit.rules.json', 'tsconfig.json']) {
+  for (const name of ['bin', 'packages', '.agents', '.claude', 'node_modules', 'package.json', 'gates.config.json', 'tsconfig.json']) {
     symlinkSync(join(process.cwd(), name), join(kit, name));
   }
   wire(['bin/siso-kit.ts', 'init', consumer, '--name', 'scar-consumer']);

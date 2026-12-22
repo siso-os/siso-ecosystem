@@ -118,8 +118,8 @@
       "id": "no-console-in-product",
       "rule": "Product code writes no raw console output; CLIs, tests and tooling may",
       "incident": "unredacted payloads in logs",
-      "gate": "node_modules/.bin/ast-grep scan --error -r packages/lint/ast-grep/rules/ban-console-log-in-prod.yml",
-      "fixture": "packages/lint/fixtures/ban-console-log-in-prod",
+      "gate": "node_modules/.bin/oxlint -c packages/lint/oxlint.json --deny-warnings",
+      "fixture": "packages/lint/fixtures/no-console",
       "reviewBy": "2027-03-09"
     },
     {
@@ -134,8 +134,8 @@
       "id": "views-hold-no-effects",
       "rule": "A view holds no raw useEffect; effects live in the shell",
       "incident": "effect timing races in UI tests",
-      "gate": "node_modules/.bin/ast-grep scan --error -r packages/lint/ast-grep/rules/ban-raw-use-effect.yml",
-      "fixture": "packages/lint/fixtures/ban-raw-use-effect",
+      "gate": "node_modules/.bin/ast-grep scan --error -r packages/lint/ast-grep/rules/v2-raw-use-effect-tsx.yml",
+      "fixture": "packages/lint/fixtures/raw-use-effect",
       "reviewBy": "2027-03-09"
     },
     {

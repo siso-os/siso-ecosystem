@@ -18,7 +18,7 @@ const LIVE: Readonly<Record<string, Live>> = {
   'jpl-no-empty-catch-blocks': { file: `${AST}/ban-empty-catch.yml`, marker: 'catch' },
   'tiger-bounded-loops-and-concurrency': { file: `${AST}/ban-unbounded-promise-all.yml`, marker: 'Promise' },
   'boundary-unvalidated-json-parse': { file: `${AST}/ban-floating-json-parse-unvalidated.yml`, marker: 'JSON.parse' },
-  'prod-structured-logs-no-console': { file: `${AST}/ban-console-log-in-prod.yml`, marker: 'console' },
+  'prod-structured-logs-no-console': { file: 'packages/lint/oxlint.json', marker: '"no-console": "error"' },
   'jpl-zero-warnings-and-ts-strict-plus': { file: 'tsconfig.json', marker: 'noUncheckedSideEffectImports' },
   'jpl-google-no-floating-or-misused-promises': { file: 'packages/lint/oxlint.typeaware.json', marker: 'no-floating-promises' },
   'meta-react-compiler-purity-rules': { file: 'packages/lint/oxlint.json', marker: 'react/purity' },

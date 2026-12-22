@@ -577,7 +577,7 @@ test('ast-grep rule-tests: an untested or one-sided rule is red, a two-sided pac
   const real = runRuleTests(ROOT, ['sgconfig.yml', 'packages/lint/ast-grep/opt-in/sgconfig.yml'])
   assert.deepEqual(real.findings, [])
   assert.equal(real.exit, 0)
-  assert.ok(Number(/^(\d+) ast-grep rule/.exec(real.notes[0] ?? '')?.[1] ?? 0) >= 41, real.notes.join(' '))
+  assert.ok(Number(/^(\d+) ast-grep rule/.exec(real.notes[0] ?? '')?.[1] ?? 0) >= 40, real.notes.join(' '))
 })
 
 test('migrations: a planted ALTER without lock_timeout is caught; squawk is wrapped, required or fails closed', async (t) => {
