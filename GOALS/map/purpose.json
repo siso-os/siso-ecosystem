@@ -62,7 +62,31 @@
    "ideal": "Nobody is told that their own name or birthday is invalid.",
    "needs": [
     "form/data-shape"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Ask for one name, the way the person writes it, and do not take it apart. Most rules about names are wrong for somebody.",
+     "sure": "said",
+     "from": "https://www.kalzumeus.com/2010/06/17/falsehoods-programmers-believe-about-names/"
+    },
+    {
+     "says": "Store a moment in world time. For something in the future, keep the local time and the place, because countries change their clocks.",
+     "sure": "said",
+     "from": "https://codeblog.jonskeet.uk/2019/03/27/storing-utc-is-not-a-silver-bullet/"
+    },
+    {
+     "says": "Accept what people type and tidy it up yourself.",
+     "sure": "said",
+     "from": "corpus/strata/11-design-system-and-universal-knowledge.json#S11-UI-P0034"
+    },
+    {
+     "says": "Every check here runs on world time, so that no test depends on where it runs.",
+     "sure": "held",
+     "from": "rules.json#federated-laws"
+    }
+   ],
+   "gap": "We keep no collection of difficult names, addresses and dates to try on every form.",
+   "next": "Build that collection from real reports, and put every form through it before it ships."
   },
   {
    "id": "purpose/finding-things",

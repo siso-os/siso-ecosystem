@@ -17,7 +17,41 @@
    "needs": [
     "foundations/seeing-inside",
     "foundations/too-much"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Test what happens when something fails. 92% of the worst failures in five big systems came from errors that were noticed and then handled wrongly.",
+     "sure": "shown",
+     "from": "https://www.usenix.org/system/files/conference/osdi14/osdi14-paper-yuan.pdf"
+    },
+    {
+     "says": "Simple tests of the error handling would have found 58% of them.",
+     "sure": "shown",
+     "from": "https://www.usenix.org/system/files/conference/osdi14/osdi14-paper-yuan.pdf"
+    },
+    {
+     "says": "An error handler that does nothing is refused here.",
+     "sure": "held",
+     "from": "rules.json#empty-catch"
+    },
+    {
+     "says": "Have enough running already. A system that must start something new to survive will find that it cannot.",
+     "sure": "said",
+     "from": "https://aws.amazon.com/builders-library/static-stability-using-availability-zones/"
+    },
+    {
+     "says": "Every call has a time limit, and only one layer tries again.",
+     "sure": "held",
+     "from": "rules.json#one-retry-layer"
+    },
+    {
+     "says": "Do not let everybody try again at once. That is how one failing part takes the others with it.",
+     "sure": "said",
+     "from": "https://sre.google/sre-book/addressing-cascading-failures/"
+    }
+   ],
+   "gap": "Our tools can cut and slow a connection in a test. No product here does that on purpose every week.",
+   "next": "Switch off one part at random in DEV every day, and let the only question be whether a visitor noticed."
   },
   {
    "id": "foundations/too-much",
@@ -30,7 +64,39 @@
     "too many requests"
    ],
    "ideal": "It serves what it can at full speed, and turns the rest away politely and at once.",
-   "needs": []
+   "needs": [],
+   "today": [
+    {
+     "says": "Turn away what you cannot handle, early and cheaply. Then the rest is still answered in time.",
+     "sure": "said",
+     "from": "https://aws.amazon.com/builders-library/using-load-shedding-to-avoid-overload/"
+    },
+    {
+     "says": "Count only the answers that came in time. A server can be very busy and help nobody.",
+     "sure": "said",
+     "from": "https://aws.amazon.com/builders-library/using-load-shedding-to-avoid-overload/"
+    },
+    {
+     "says": "Give a simpler answer before you give none.",
+     "sure": "said",
+     "from": "https://sre.google/sre-book/handling-overload/"
+    },
+    {
+     "says": "Keep queues short. A long one makes everybody wait, and fills the memory.",
+     "sure": "said",
+     "from": "https://sre.google/sre-book/addressing-cascading-failures/"
+    },
+    {
+     "says": "Nothing here may start an unlimited number of jobs at once.",
+     "sure": "held",
+     "from": "rules.json#bounded-fan-out"
+    }
+   ],
+   "gap": "We limit what we start ourselves. How our products behave at ten times the visitors is not known.",
+   "failed": [
+    "Trying again at every layer. Each layer multiplies the calls to a server that is already too busy: https://sre.google/sre-book/addressing-cascading-failures/"
+   ],
+   "next": "Push each product in DEV until it breaks. Write down the number, and what a visitor saw at that moment."
   },
   {
    "id": "foundations/doing-it-twice",
@@ -90,7 +156,34 @@
    "ideal": "It survives every restart, runs once, and anybody can see where it is.",
    "needs": [
     "foundations/doing-it-twice"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Save the order for the job together with the change that caused it. Then neither exists without the other.",
+     "sure": "said",
+     "from": "https://brandur.org/job-drain"
+    },
+    {
+     "says": "Write down each finished step. After a crash the work carries on from there.",
+     "sure": "said",
+     "from": "https://temporal.io/blog/building-reliable-distributed-systems-in-node"
+    },
+    {
+     "says": "Expect every step to run twice, and make the second time harmless.",
+     "sure": "held",
+     "from": "packages/contract/reliability.api.ts"
+    },
+    {
+     "says": "Show how far it is, and let people stop it, once it takes more than 10 seconds.",
+     "sure": "said",
+     "from": "corpus/strata/11-design-system-and-universal-knowledge.json#S11-UI-P0036"
+    }
+   ],
+   "gap": "We have the parts. We have not chosen one way to run long jobs, so each product has its own.",
+   "failed": [
+    "Starting the job in the middle of a change. A fast worker begins before the data is there: https://brandur.org/job-drain"
+   ],
+   "next": "Take one real job, kill it after every step in turn, and see whether the end result is always the same."
   },
   {
    "id": "foundations/which-database",
@@ -105,7 +198,34 @@
    "ideal": "One plain choice fits nearly everything, and the few exceptions are known by their numbers.",
    "needs": [
     "form/data-shape"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Start with Postgres, and let one part of the code write to each table.",
+     "sure": "held",
+     "from": "STACK-DECISIONS.json#D04"
+    },
+    {
+     "says": "It goes much further than people think. ChatGPT serves 800 million users with one main Postgres server for the writing and nearly 50 copies for the reading.",
+     "sure": "shown",
+     "from": "https://openai.com/index/scaling-postgresql/"
+    },
+    {
+     "says": "For an app on one machine, SQLite is enough. Its makers say any site that gets fewer than 100,000 requests a day should be fine.",
+     "sure": "said",
+     "from": "https://www.sqlite.org/whentouse.html"
+    },
+    {
+     "says": "Do not keep the same fact in two databases. There will be two answers.",
+     "sure": "held",
+     "from": "STACK-DECISIONS.json#D04"
+    }
+   ],
+   "gap": "We know the answer for ordinary products. For very many writes at once we have no numbers of our own.",
+   "failed": [
+    "Letting everything new go into the one big database for ever. OpenAI now sends new work to databases that are split up: https://openai.com/index/scaling-postgresql/"
+   ],
+   "next": "Find the number of writes a second at which our own setup stops being fine, before a product gets there."
   },
   {
    "id": "foundations/bringing-it-back",
@@ -118,7 +238,31 @@
     "how often to back up"
    ],
    "ideal": "Everything can be put back as it was a minute ago, and that was rehearsed today.",
-   "needs": []
+   "needs": [],
+   "today": [
+    {
+     "says": "Bring it back for real, as a test. People do not want backups. They want to get their data back.",
+     "sure": "said",
+     "from": "https://sre.google/sre-book/data-integrity/"
+    },
+    {
+     "says": "We rehearse it: a copy is restored into an empty database, and the rows are counted.",
+     "sure": "held",
+     "from": "packages/deploy/rehearsal.test.ts"
+    },
+    {
+     "says": "A second live copy is no backup. It repeats the mistake at once.",
+     "sure": "said",
+     "from": "https://sre.google/sre-book/data-integrity/"
+    },
+    {
+     "says": "Expect several safety nets to fail together. GitLab found out during its outage that its backups had not been working.",
+     "sure": "shown",
+     "from": "https://about.gitlab.com/blog/postmortem-of-database-outage-of-january-31/"
+    }
+   ],
+   "gap": "The rehearsal uses made-up data. Each product still has to bring back its own real copy, and nobody checks whether it does.",
+   "next": "Let a robot restore last night's copy of every product each morning, and shout if a number looks wrong."
   },
   {
    "id": "foundations/seeing-inside",
@@ -267,7 +411,36 @@
    "ideal": "Everything is answered from close by, and nobody ever acts on an old fact that matters.",
    "needs": [
     "form/one-truth"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Decide it for each fact. Ask how much harm an old value does there, and how fast the thing changes.",
+     "sure": "said",
+     "from": "https://aws.amazon.com/builders-library/caching-challenges-and-strategies/"
+    },
+    {
+     "says": "Show the old answer at once and fetch the new one behind it.",
+     "sure": "said",
+     "from": "https://www.rfc-editor.org/rfc/rfc5861"
+    },
+    {
+     "says": "When the source is down, an old answer often beats an error.",
+     "sure": "said",
+     "from": "https://www.rfc-editor.org/rfc/rfc5861"
+    },
+    {
+     "says": "Let one visitor fetch the new value while the others wait a moment. At Facebook this cut the load on the database from 17,000 questions a second to 1,300.",
+     "sure": "shown",
+     "from": "https://www.usenix.org/system/files/conference/nsdi13/nsdi13-final170_update.pdf"
+    },
+    {
+     "says": "Say how old a number is.",
+     "sure": "said",
+     "from": "corpus/strata/11-design-system-and-universal-knowledge.json#S11-UI-P0058"
+    }
+   ],
+   "gap": "Nothing in our code says which facts may be old. It is decided again for each screen.",
+   "next": "Write the greatest allowed age next to every fact, and let a check refuse any that has none."
   },
   {
    "id": "foundations/the-machine-below",

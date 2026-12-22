@@ -272,7 +272,31 @@
    "needs": [
     "truth/same-as-before",
     "form/boundaries"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Replace it piece by piece while it runs. Each small piece is a small risk, and is useful at once.",
+     "sure": "said",
+     "from": "https://martinfowler.com/bliki/StranglerFigApplication.html"
+    },
+    {
+     "says": "Run the old and the new side by side on real traffic, give people the old answer, and compare the two.",
+     "sure": "said",
+     "from": "https://github.blog/developer-skills/application-development/scientist/"
+    },
+    {
+     "says": "Our tool compares the two, and never excuses a difference in money, access or success.",
+     "sure": "held",
+     "from": "packages/shadow/diff.ts"
+    },
+    {
+     "says": "Keep the way back open. Our stop switch never blocks a step back.",
+     "sure": "held",
+     "from": "packages/deploy/release-gate.ts"
+    }
+   ],
+   "gap": "Comparing answers is easy. Comparing what each one changed in the world, such as mail sent or money moved, is not.",
+   "next": "Record a week of real questions to an old system, and let an agent build the new one until every answer is equal."
   },
   {
    "id": "form/many-customers",
@@ -286,7 +310,31 @@
    "ideal": "One customer's data cannot be reached from another's session, even when the code has a bug.",
    "needs": [
     "trust/what-may-you-do"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Let the database hold the wall. With row security switched on and no rule written, nobody sees anything.",
+     "sure": "said",
+     "from": "https://www.postgresql.org/docs/current/ddl-rowsecurity.html"
+    },
+    {
+     "says": "Never let the app sign in as the owner of the tables. Owners and administrators walk straight through that wall.",
+     "sure": "said",
+     "from": "https://www.postgresql.org/docs/current/ddl-rowsecurity.html"
+    },
+    {
+     "says": "Our test stops if the app signs in as an administrator.",
+     "sure": "held",
+     "from": "packages/db/non-superuser-guard.ts"
+    },
+    {
+     "says": "Compare what each role can really do with the list of what it may do.",
+     "sure": "held",
+     "from": "packages/db/grants-matrix-check.ts"
+    }
+   ],
+   "gap": "The wall covers the database. Files, caches, search and what an agent remembers need the same one.",
+   "next": "Create two customers in every test, let one try to fetch everything that belongs to the other, and demand nothing each time."
   },
   {
    "id": "form/simple",

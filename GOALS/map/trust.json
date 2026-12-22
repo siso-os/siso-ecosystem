@@ -111,7 +111,31 @@
     "execute code the AI wrote"
    ],
    "ideal": "The worst it can do is waste its own time.",
-   "needs": []
+   "needs": [],
+   "today": [
+    {
+     "says": "Give it a box with no network and one folder it may write to.",
+     "sure": "held",
+     "from": "packages/deploy/bwrap-sandbox.ts"
+    },
+    {
+     "says": "A plain box still shares the heart of the machine. Put another layer between the two when the code may be hostile.",
+     "sure": "said",
+     "from": "https://gvisor.dev/docs/architecture_guide/security/"
+    },
+    {
+     "says": "For code from strangers use a tiny machine of its own. It starts in a moment and shares very little.",
+     "sure": "said",
+     "from": "https://firecracker-microvm.github.io/"
+    },
+    {
+     "says": "Treat what it gives back as untrusted too.",
+     "sure": "held",
+     "from": "rules.json#json-at-the-door"
+    }
+   ],
+   "gap": "Our box is for our own agents' mistakes. Nobody has tried to break out of it for money.",
+   "next": "Offer an agent a prize for reading one file outside the box, and repeat it with every new model."
   },
   {
    "id": "trust/lying-text",
@@ -210,7 +234,46 @@
    "ideal": "Every piece is known, checked and held still until someone looks.",
    "needs": [
     "form/other-peoples-tools"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Install less. What you do not install cannot turn on you. This repo runs without any outside package.",
+     "sure": "held",
+     "from": "package.json"
+    },
+    {
+     "says": "Wait a day before you take a new version. Most bad ones are found within hours.",
+     "sure": "said",
+     "from": "https://pnpm.io/supply-chain-security"
+    },
+    {
+     "says": "Do not let a package run its own code while it is being installed.",
+     "sure": "said",
+     "from": "https://pnpm.io/supply-chain-security"
+    },
+    {
+     "says": "Hold every version still, down to the exact copy.",
+     "sure": "held",
+     "from": "rules.json#enforcement-locks"
+    },
+    {
+     "says": "Expect clever attacks. One worm took over more than 500 npm packages by itself.",
+     "sure": "shown",
+     "from": "https://www.cisa.gov/news-events/alerts/2025/09/23/widespread-supply-chain-compromise-impacting-npm-ecosystem"
+    },
+    {
+     "says": "Look into small oddities. The back door in xz was found because logging in had become a little slow.",
+     "sure": "shown",
+     "from": "https://www.openwall.com/lists/oss-security/2024/03/29/4"
+    }
+   ],
+   "gap": "We know which version we have. We do not know that anybody honest has read it.",
+   "disagree": {
+    "one": "Update at once, because known holes are being used: https://www.cisa.gov/known-exploited-vulnerabilities",
+    "other": "Wait, because new versions are how bad code gets in: https://pnpm.io/supply-chain-security",
+    "settle": "For a year of updates, count how many closed a hole that was already in use, and how many were bad themselves."
+   },
+   "next": "Let an agent read the difference on every update and say in one line what the new version can now do that the old one could not."
   },
   {
    "id": "trust/attacks",
@@ -225,7 +288,41 @@
    "ideal": "The dangerous way cannot be written.",
    "needs": [
     "form/data-shape"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Take the dangerous way out of the language. When most new Android code moved to safer languages, memory faults fell from 76% of all security faults in 2019 to 24% in 2024.",
+     "sure": "shown",
+     "from": "https://security.googleblog.com/2024/09/eliminating-memory-safety-vulnerabilities-Android.html"
+    },
+    {
+     "says": "Never glue text into a database query. Send the question and the values apart.",
+     "sure": "said",
+     "from": "https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html"
+    },
+    {
+     "says": "A query glued together from text is refused here before it ships.",
+     "sure": "held",
+     "from": "packages/lint/ast-grep/rules/v2-sql-concat.yml"
+    },
+    {
+     "says": "Tell the browser which code may run. It is the second wall, for the day the first one fails.",
+     "sure": "said",
+     "from": "https://cheatsheetseries.owasp.org/cheatsheets/Content_Security_Policy_Cheat_Sheet.html"
+    },
+    {
+     "says": "A weak version of that rule fails our check.",
+     "sure": "held",
+     "from": "packages/ui-verify/ui-gate.ts"
+    },
+    {
+     "says": "Work through the ten most common weaknesses. Broken access rights are first on the list.",
+     "sure": "said",
+     "from": "https://owasp.org/Top10/2025/"
+    }
+   ],
+   "gap": "We close the attacks that have a pattern. A wrong idea about who may do what has none.",
+   "next": "Give an agent one evening and a copy of an app, pay it for every way in, and turn each one into a check."
   },
   {
    "id": "trust/private-data",
@@ -240,7 +337,31 @@
    "ideal": "We hold only what we need, and can show and erase all of it on request.",
    "needs": [
     "foundations/seeing-inside"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Keep only what you need for a purpose you can name, and only for as long as you need it. In Europe that is the law.",
+     "sure": "said",
+     "from": "https://gdpr-info.eu/art-5-gdpr/"
+    },
+    {
+     "says": "Be able to erase one person everywhere. They may ask for it, and it has to happen without undue delay.",
+     "sure": "said",
+     "from": "https://gdpr-info.eu/art-17-gdpr/"
+    },
+    {
+     "says": "Ask for it when you need it, after the person has got something from you, and say why.",
+     "sure": "said",
+     "from": "corpus/strata/11-design-system-and-universal-knowledge.json#S11-UI-P0069"
+    },
+    {
+     "says": "Keep personal data out of code, logs and test data. A publish that holds an email address is refused.",
+     "sure": "held",
+     "from": "rules.json#publish-ready"
+    }
+   ],
+   "gap": "Nothing here can list everything that a product holds about one person, or prove that it is gone.",
+   "next": "Invent a person, use a product as them for a day, ask it to forget them, and then search every table, log and backup for the name."
   },
   {
    "id": "trust/money",
@@ -256,7 +377,31 @@
    "needs": [
     "foundations/doing-it-twice",
     "form/data-shape"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Count in whole pennies. A sum with a floating point is refused here.",
+     "sure": "held",
+     "from": "rules.json#float-money"
+    },
+    {
+     "says": "When you split an amount, the parts must add up to the whole again, down to the last penny.",
+     "sure": "held",
+     "from": "packages/contract/money.ts"
+    },
+    {
+     "says": "Write every movement twice, once where it leaves and once where it arrives. If the two sides differ, something is wrong.",
+     "sure": "said",
+     "from": "https://www.moderntreasury.com/journal/accounting-for-developers-part-i"
+    },
+    {
+     "says": "Doing the same payment twice must have the effect of doing it once.",
+     "sure": "held",
+     "from": "packages/contract/reliability.api.ts"
+    }
+   ],
+   "gap": "Nothing compares our books with the bank's every day. And our amounts do not say which currency they are in, so nothing stops you adding pounds to dollars.",
+   "next": "Break the connection to the payment company at every possible moment in a test, and check each time that both sides still agree."
   },
   {
    "id": "trust/undo",

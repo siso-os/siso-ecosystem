@@ -15,7 +15,36 @@
    "ideal": "Nobody ever needs to be told how.",
    "needs": [
     "beauty/words"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Do it the way people already know from elsewhere.",
+     "sure": "said",
+     "from": "corpus/strata/11-design-system-and-universal-knowledge.json#S11-UI-P0017"
+    },
+    {
+     "says": "One main action on each view.",
+     "sure": "said",
+     "from": "corpus/strata/11-design-system-and-universal-knowledge.json#S11-UI-P0014"
+    },
+    {
+     "says": "Say what it is for at once. People decide within the first 10 seconds whether to stay.",
+     "sure": "shown",
+     "from": "https://www.nngroup.com/articles/how-long-do-users-stay-on-web-pages/"
+    },
+    {
+     "says": "Looks are judged first, within 50 milliseconds, and the verdict hardly changes later.",
+     "sure": "shown",
+     "from": "https://www.nngroup.com/articles/first-impressions-human-automaticity/"
+    },
+    {
+     "says": "Say where people are, and how to leave.",
+     "sure": "said",
+     "from": "corpus/strata/11-design-system-and-universal-knowledge.json#S11-UI-P0005"
+    }
+   ],
+   "gap": "Those who build it can never see it for the first time again.",
+   "next": "Show each new screen for five seconds to an agent that has never seen it, and ask what it is for and what to press."
   },
   {
    "id": "beauty/seeing-taste",
@@ -58,7 +87,31 @@
    "ideal": "It works by touch, key, voice or ear, and nobody gets a lesser version.",
    "needs": [
     "beauty/one-system"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Start with contrast, labels and names for pictures. 95.9% of a million home pages fail such simple checks, and too little contrast is on 83.9% of them.",
+     "sure": "shown",
+     "from": "https://webaim.org/projects/million/"
+    },
+    {
+     "says": "Use the plain parts of the web first. A real button already works by key and by voice.",
+     "sure": "said",
+     "from": "corpus/strata/11-design-system-and-universal-knowledge.json#S11-UI-P0074"
+    },
+    {
+     "says": "Everything has to work from the keyboard.",
+     "sure": "said",
+     "from": "corpus/strata/11-design-system-and-universal-knowledge.json#S11-UI-P0010"
+    },
+    {
+     "says": "Never say it with colour alone.",
+     "sure": "said",
+     "from": "corpus/strata/11-design-system-and-universal-knowledge.json#S11-UI-P0022"
+    }
+   ],
+   "gap": "A machine finds the simple faults. Whether a blind person can really finish the task, only trying it shows.",
+   "next": "Let an agent do every main task with a screen reader and no picture, and count the places where it gets stuck."
   },
   {
    "id": "beauty/any-screen",
@@ -73,7 +126,31 @@
    "ideal": "It looks made for the screen in your hand.",
    "needs": [
     "beauty/one-system"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Start from the smallest screen, and change the layout where the content needs it, not where some device is.",
+     "sure": "said",
+     "from": "https://web.dev/articles/responsive-web-design-basics"
+    },
+    {
+     "says": "Let things flow. Nothing may be lost, and nobody should have to scroll sideways.",
+     "sure": "said",
+     "from": "corpus/strata/11-design-system-and-universal-knowledge.json#S11-UI-P0015"
+    },
+    {
+     "says": "Make everything big enough for a thumb.",
+     "sure": "said",
+     "from": "corpus/strata/11-design-system-and-universal-knowledge.json#S11-UI-P0026"
+    },
+    {
+     "says": "Let a robot press everything on every size, and look for what breaks.",
+     "sure": "held",
+     "from": "packages/ui-verify/ui-gate.ts"
+    }
+   ],
+   "gap": "It fits every screen. It is seldom at its best on any but the one it was drawn for.",
+   "next": "Look at each screen at twenty widths between a watch and a wall, and let a judge pick the ugliest. Fix that one."
   },
   {
    "id": "beauty/one-system",
@@ -129,7 +206,31 @@
    "ideal": "Movement only ever explains what just happened.",
    "needs": [
     "beauty/one-system"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Use it to explain a change: where something came from and where it went.",
+     "sure": "said",
+     "from": "corpus/strata/11-design-system-and-universal-knowledge.json#S11-UI-P0045"
+    },
+    {
+     "says": "Keep it short, and let it slow down at the end.",
+     "sure": "said",
+     "from": "corpus/strata/11-design-system-and-universal-knowledge.json#S11-UI-P0043"
+    },
+    {
+     "says": "Some people get dizzy or sick from it. Their device tells you, so listen.",
+     "sure": "said",
+     "from": "https://web.dev/articles/prefers-reduced-motion"
+    },
+    {
+     "says": "Never flash.",
+     "sure": "said",
+     "from": "corpus/strata/11-design-system-and-universal-knowledge.json#S11-UI-P0044"
+    }
+   ],
+   "gap": "We have rules of taste here and no measurement of our own.",
+   "next": "Show the same screen with and without its movement, and ask people afterwards what had changed on it."
   },
   {
    "id": "beauty/waiting-and-failing",
@@ -144,7 +245,36 @@
    "needs": [
     "beauty/words",
     "truth/real-users"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Answer the tap at once. After 1 second show that it is working, and after 10 seconds how far it is.",
+     "sure": "said",
+     "from": "https://www.nngroup.com/articles/response-times-3-important-limits/"
+    },
+    {
+     "says": "Never say there is nothing while it is still loading.",
+     "sure": "said",
+     "from": "corpus/strata/11-design-system-and-universal-knowledge.json#S11-UI-P0040"
+    },
+    {
+     "says": "Say what happened and what to do now, in plain words.",
+     "sure": "said",
+     "from": "corpus/strata/11-design-system-and-universal-knowledge.json#S11-UI-P0039"
+    },
+    {
+     "says": "Keep what the person typed.",
+     "sure": "said",
+     "from": "corpus/strata/11-design-system-and-universal-knowledge.json#S11-UI-P0033"
+    },
+    {
+     "says": "Offer a way to undo, and you need fewer warnings.",
+     "sure": "said",
+     "from": "corpus/strata/11-design-system-and-universal-knowledge.json#S11-UI-P0041"
+    }
+   ],
+   "gap": "These states are seldom looked at, because they are hard to call up.",
+   "next": "Cut the connection behind every screen in turn, take a picture of each, and read them as a visitor would."
   },
   {
    "id": "beauty/words",
