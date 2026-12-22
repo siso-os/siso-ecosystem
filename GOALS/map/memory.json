@@ -100,9 +100,9 @@
    ],
    "today": [
     {
-     "says": "Put it in a check that runs with the tests, whenever a script can see the mistake. Agents went from 7 of 24 hard tickets to 19.",
+     "says": "Put it in a check that runs with the tests, whenever a script can see the mistake. On a project the rules had never seen, agents went from 0 of 32 such tickets to 27.",
      "sure": "shown",
-     "from": "corpus/strata/19-agents-at-work.json#S19-039"
+     "from": "corpus/strata/19-agents-at-work.json#S19-041"
     },
     {
      "says": "Put a short index where the agent always sees it. In one test that passed everything, and guides it had to open itself reached 79% at best.",
@@ -125,7 +125,7 @@
      "from": "https://www.anthropic.com/engineering/contextual-retrieval"
     }
    ],
-   "gap": "A check only knows mistakes we have already met, and we have shown it on one project with one model. For what no script can see, an answer still has to be asked for, and most agents never ask.",
+   "gap": "A check only knows mistakes we have already met, in the shapes we have met them, and we have shown it with one model. For what no script can see, an answer still has to be asked for, and most agents never ask.",
    "failed": [
     "Ordering agents to search our own library first. It held nothing on 14 of 20 questions, and they lost to a plain web search 12 times and won 4: corpus/strata/19-agents-at-work.json#S19-007",
     "Printing the closest records when none of them answers. Of 24 questions that made 9 answers worse and 1 better: corpus/strata/19-agents-at-work.json#S19-036",
@@ -137,7 +137,7 @@
     "other": "Such pages do not generally help, and they cost over 20% more: https://arxiv.org/abs/2602.11988",
     "settle": "Do the same tasks with the page, without it, and with only what the agent could not have known."
    },
-   "next": "Turn the next ten mistakes from our own logs into rules, and test them on a project the rules were not written from."
+   "next": "Do the same with a model from another maker, on tickets that somebody else wrote."
   },
   {
    "id": "memory/long-jobs",

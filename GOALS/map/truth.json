@@ -82,6 +82,11 @@
      "says": "Agents make this practical: half an hour instead of a night, and the agent writes the tests that were missing.",
      "sure": "said",
      "from": "https://www.youtube.com/watch?v=zcLPGC-tvgk&t=498s"
+    },
+    {
+     "says": "Do not take an agent's own tests as proof. In seven runs they all passed, and each time at least eight known mistakes were in the code.",
+     "sure": "shown",
+     "from": "corpus/strata/19-agents-at-work.json#S19-040"
     }
    ],
    "gap": "Planted bugs are small slips. Real ones are often a missing rule, or two parts that disagree.",
@@ -377,7 +382,8 @@
    ],
    "gap": "Our report is new. We have not yet seen it catch a failure for somebody outside.",
    "failed": [
-    "Sending even a small update to every machine at once. One in July 2024 stopped 8.5 million Windows computers: https://blogs.microsoft.com/blog/2024/07/20/helping-our-customers-through-the-crowdstrike-outage/"
+    "Sending even a small update to every machine at once. One in July 2024 stopped 8.5 million Windows computers: https://blogs.microsoft.com/blog/2024/07/20/helping-our-customers-through-the-crowdstrike-outage/",
+    "Letting a stand-in run on the live site. Every step said the email was sent, and the emails went into a file: corpus/strata/20-paid-for-once.json#S20-010"
    ],
    "next": "Break a page on purpose on a real site, and time how long it takes until somebody knows."
   },

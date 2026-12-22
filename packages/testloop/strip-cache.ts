@@ -54,7 +54,8 @@ if (import.meta.url.startsWith('data:') && cache && process.features.typescript 
   const dir = join(cache, `stripped-${process.version}`);
   registerHooks({
     load(url, context, nextLoad) {
-      if (context.format !== 'module-typescript' || !url.startsWith('file:') || url.includes('/node_modules/')) return nextLoad(url, context);
+      // An address with a query is not simply its file: mock.module gives a replaced module one, and Node answers it.
+      if (context.format !== 'module-typescript' || !url.startsWith('file:') || /[?]|\/node_modules\//.test(url)) return nextLoad(url, context);
       try {
         // Node names the file on the stripped text's last line, so a stack trace reads as it always did.
         const source = `${stripped(readFileSync(fileURLToPath(url), 'utf8'), dir)}\n\n//# sourceURL=${url}`;

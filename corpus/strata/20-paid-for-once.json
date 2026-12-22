@@ -1,0 +1,147 @@
+{
+ "schema": "siso.corpus-stratum/1",
+ "stratum": 20,
+ "id": "paid-for-once",
+ "title": "Paid For Once: Mistakes Our Own Products Made, in General Words",
+ "updatedAt": "2026-12-22",
+ "atoms": [
+  {
+   "id": "S20-001",
+   "status": "CANDIDATE",
+   "title": "Close the Payment Page When Your Hold Ends",
+   "summary": "When you keep a place or an item for somebody while they pay, end their payment page at the same moment as the hold.",
+   "principle": "Two clocks that must agree need one owner.",
+   "physics": "Stripe keeps a payment page open for 24 hours unless it is told otherwise, and 30 minutes is the shortest it accepts. A hold of ten minutes with a page of a day means somebody can pay for what has already gone to another person. Where the hold is shorter than 30 minutes, expire the page yourself when the hold ends. Source: https://docs.stripe.com/payments/checkout/managing-limited-inventory",
+   "bedrockMapping": "GOALS/map/trust.json, trust/money.",
+   "tags": [
+    "payments",
+    "holds",
+    "checkout"
+   ]
+  },
+  {
+   "id": "S20-002",
+   "status": "CANDIDATE",
+   "title": "Finished at the Checkout Is Not Paid",
+   "summary": "Hand over the goods when the payment company says paid, not when the customer reaches the end of the page.",
+   "principle": "Ask for the fact you need, not for one that usually comes with it.",
+   "physics": "Bank payments finish the page first and pay, or fail, days later. Stripe asks for four things: listen for its messages as well as the return page, look at the payment status, expect the same message several times and at the same moment, and hand over once. Source: https://docs.stripe.com/checkout/fulfillment",
+   "bedrockMapping": "GOALS/map/trust.json, trust/money.",
+   "tags": [
+    "payments",
+    "webhook",
+    "fulfilment"
+   ]
+  },
+  {
+   "id": "S20-003",
+   "status": "CANDIDATE",
+   "title": "Write the Order Down Before You Call the Payment Company",
+   "summary": "Save your own order first, with its own number, and send that number along. Whatever comes back later then belongs to something.",
+   "principle": "Never let the only record of a promise live at somebody else's.",
+   "physics": "If the call goes out first and your side stops before saving, money can arrive that nothing on your side explains. Our shared payment code does it in this order, with tests. No product runs that code yet, and we have no outside measurement.",
+   "bedrockMapping": "GOALS/map/trust.json, trust/money.",
+   "tags": [
+    "payments",
+    "crash safety"
+   ]
+  },
+  {
+   "id": "S20-004",
+   "status": "CANDIDATE",
+   "title": "Money That Arrives After a Cancellation Needs a Person",
+   "summary": "A customer can pay in the same minute as the order is cancelled. Keep the payment on record and tell somebody, who then gives it back or honours the order.",
+   "principle": "A case the program cannot decide is handed over, never dropped.",
+   "physics": "The two messages cross on the way, so no order of checks removes this case. Our shared payment code keeps it and raises it, with tests. No product runs that code yet.",
+   "bedrockMapping": "GOALS/map/trust.json, trust/money.",
+   "tags": [
+    "payments",
+    "cancellation",
+    "hand over"
+   ]
+  },
+  {
+   "id": "S20-005",
+   "status": "CANDIDATE",
+   "title": "The Same Key With a Different Request Is a Mistake",
+   "summary": "Keep a fingerprint of the request beside the key that marks it as a repeat. Same key and same fingerprint gives the first answer again. Same key and another fingerprint is refused.",
+   "principle": "A repeat is the same request, not only the same label.",
+   "physics": "Without the fingerprint, a second and different order quietly gets the answer of the first one, and nobody notices that it was never placed. Claim the key, do the work and save the answer in one database transaction, so that a crash leaves all three or none. The server code Bedrock generates does this, and a test holds it, with two requests racing. Stripe refuses it too: https://docs.stripe.com/api/idempotent_requests",
+   "bedrockMapping": "packages/edg/http-runtime.ts, held by packages/edg/edg.test.ts. Still missing: the same thing as a part that a hand-written server can use.",
+   "tags": [
+    "idempotency",
+    "postgres",
+    "transactions"
+   ]
+  },
+  {
+   "id": "S20-006",
+   "status": "CANDIDATE",
+   "title": "The Same Three Statements, Written by Hand in 61 Files",
+   "summary": "Code that keeps an action from happening twice belongs in one place that everything calls.",
+   "principle": "What must be right every time should be written once.",
+   "physics": "Counted 8 Dec 2026 in one of our products: 61 files each held their own copy of the statements that claim, look up and finish a key. Each copy is one more chance to leave out the fingerprint or the transaction. Copying is cheaper than sharing the wrong thing, but here everybody needed the same thing.",
+   "bedrockMapping": "GOALS/map/foundations.json, foundations/doing-it-twice.",
+   "tags": [
+    "idempotency",
+    "copies",
+    "reuse"
+   ]
+  },
+  {
+   "id": "S20-007",
+   "status": "CANDIDATE",
+   "title": "Two Numbers in the Session Make Removing Somebody Work at Once",
+   "summary": "Keep two counters with each person: one for who they are, one for what they may do. Copy both into the session. Refuse the session when either has moved on.",
+   "principle": "A long session is safe when it can be ended from the other side.",
+   "physics": "Our staff sign-in first ended every session after a day, and people had to sign in again daily. It now lasts 30 days and is renewed while in use. The counters keep that safe: raise one, and every session of that person stops at the next request, instead of living on for the rest of the 30 days. In use.",
+   "bedrockMapping": "GOALS/map/trust.json, trust/who-are-you.",
+   "tags": [
+    "sessions",
+    "sign-in",
+    "revocation"
+   ]
+  },
+  {
+   "id": "S20-008",
+   "status": "CANDIDATE",
+   "title": "One Shared Count of Failed Sign-Ins Locks Everybody Out",
+   "summary": "Count failed attempts for each account. Never keep one count for the whole sign-in page.",
+   "principle": "A limit must be counted against the one who can trip it.",
+   "physics": "It happened to us: one person's wrong passwords filled the shared count, and nobody could sign in. OWASP gives the same advice, and adds that counting by internet address does not stop an attacker who has many: https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html",
+   "bedrockMapping": "GOALS/map/trust.json, trust/who-are-you.",
+   "tags": [
+    "sign-in",
+    "rate limits"
+   ]
+  },
+  {
+   "id": "S20-009",
+   "status": "CANDIDATE",
+   "title": "A Pass Between Two Apps: One Minute, One Use, Not in the Address",
+   "summary": "To carry a sign-in from one app to another, make a pass that lasts a minute and works once. Send it in the body of a form, because servers write addresses into their logs.",
+   "principle": "What opens a door should stop working as soon as the door has been opened.",
+   "physics": "Spend the pass with an insert on a unique column, in the same statement that makes the session. A list in memory of used passes is empty again after a restart, and the pass works twice. Allow 30 seconds of difference between the clocks of two machines. Tested, not yet in daily use.",
+   "bedrockMapping": "GOALS/map/trust.json, trust/who-are-you.",
+   "tags": [
+    "sign-in",
+    "single use",
+    "clocks"
+   ]
+  },
+  {
+   "id": "S20-010",
+   "status": "CANDIDATE",
+   "title": "The Code Said Sent, and the Email Went Into a File",
+   "summary": "Check that the message arrives where the customer reads it. A stand-in for the mail company must refuse to run on the live site.",
+   "principle": "A stand-in that succeeds quietly is worse than a part that is missing.",
+   "physics": "Found 3 Sep 2026: the only live copy of a ticket shop wrote its emails to a log file, and every step reported success. A password reset with no mail company behind it has the same fault. It should say so loudly, not claim that the email went out.",
+   "bedrockMapping": "GOALS/map/truth.json. The first rule for it could refuse a log-only mail sender in a production build.",
+   "tags": [
+    "stand-ins",
+    "email",
+    "live"
+   ]
+  }
+ ]
+}
