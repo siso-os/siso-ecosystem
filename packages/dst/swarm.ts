@@ -5,6 +5,7 @@
 // to first failure): a 12-tip streak bug fixed 35,442 / coin-flip 774 / swarm+magnitude 53 (669x); a 20-id dedup
 // window bug 9,732 / 11,253 / 48 (203x). Coin flips alone can be worse than fixed (0.3x on the dedup bug), and fixed
 // was as good or better on shallow bugs, so a fixed-config batch stays beside it.
+import { requireRuns } from '../contract/contract.api.ts';
 import { SeededRng } from './rng.ts';
 import { DEFAULT_SIM, KINDS, planSession, runPlan } from './simulate.ts';
 import type { Command } from './demo-session-core.ts';
@@ -35,6 +36,7 @@ export interface HuntResult { readonly sessions: number; readonly failingSeed: n
 
 /** Runs sessions base, base+1, ... until one violates a property or `budget` sessions have run. */
 export function hunt(budget: number, base: number, mode: SwarmMode, config: SimConfig = DEFAULT_SIM): HuntResult {
+  requireRuns('hunt budget', budget);
   for (let i = 0; i < budget; i++) {
     const seed = base + i;
     const cfg = drawConfig(seed, mode, config);

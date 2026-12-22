@@ -16,7 +16,7 @@
     ".agents/hooks/*.ts!",
     "packages/formal/{release,ledger}-trace-replay.ts!",
     "packages/gates/strictness-ratchet.ts!",
-    "packages/lint/{rule-pruner,typeaware-and-deadcode}.ts!",
+    "packages/lint/{rule-pruner,typeaware-and-deadcode,mock-ratchet}.ts!",
     "packages/dst/release-ledger-dst.ts!",
     "packages/ui-verify/ui-hub-provenance.ts!",
     "packages/rewrite-gates/v22/kit/index.ts!",

@@ -1,0 +1,12 @@
+id: t3-elapsed-time-assert
+valid:
+  - "const deadline = Date.now() + 5000; while (Date.now() < deadline) await tick();"
+  - "const at = new Date(Date.now() - 60_000).toISOString(); assert.equal(age(at), 'stale');"
+  - "assert.ok(result.timedOut);"
+  - "assert.ok(Date.now() - t0 >= 700, 'waited for the lock holder');"
+  - "await assert.rejects(signed.record({ at: new Date(Date.now() - 5000), ttlMs: 1000 }), /expired/);"
+  - "expect(isKeyExpired(new Date(Date.now() - 1000))).toBe(true);"
+invalid:
+  - "test('fast', () => { const t0 = performance.now(); expect(performance.now() - t0).toBeLessThan(50); });"
+  - "assert.ok(Date.now() - started < 5000, 'cut off inside the hook timeout');"
+  - "assert.ok(performance.now() - t0 <= 100);"

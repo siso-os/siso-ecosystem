@@ -6,8 +6,9 @@ lines. Each project's licence is reproduced once below.
 ## pingdotgg/t3code (MIT)
 
 Source: https://github.com/pingdotgg/t3code at commit 2df0ccd63f1e80619529578fdbe7e84dac593873.
-Adapted in: `packages/teeth/workflow-credentials.ts` (from `.github/scripts/workflow-credentials.test.cjs`), `packages/testloop/verify-hits.ts`
-(from `scripts/test-cached.ts`).
+Adapted in: `packages/lint/ast-grep/opt-in/rules/t3-*.yml`, `packages/lint/mock-ratchet.ts`,
+`packages/teeth/workflow-credentials.ts` (from `.github/scripts/workflow-credentials.test.cjs`),
+`packages/testloop/verify-hits.ts` (from `scripts/test-cached.ts`).
 
 ```text
 MIT License

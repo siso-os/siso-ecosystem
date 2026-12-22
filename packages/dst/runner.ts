@@ -1,4 +1,5 @@
 import { invariant as requireThat } from '../contract/index.ts';
+import { VACUOUS } from '../contract/contract.api.ts';
 import { VClock } from './clock.ts';
 import { ddmin } from './explore.ts';
 import { Xoshiro256 } from './rng.ts';
@@ -54,6 +55,7 @@ export function runChaosSweep<S, E = unknown>(options: SweepOptions<S, E>) {
       events++;
     }
   }
+  if (runs === 0) throw new RangeError(`runChaosSweep got no seeds: ${VACUOUS}`);
   return { runs, events, failures };
 }
 

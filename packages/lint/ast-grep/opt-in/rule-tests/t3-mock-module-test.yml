@@ -1,0 +1,10 @@
+id: t3-mock-module
+valid:
+  - "const spy = mock.method(store, 'save'); await run(store); assert.equal(spy.mock.callCount(), 1);"
+  - "const clock = { now: () => 0 }; assert.equal(stamp(clock), '1970-01-01');"
+  - "vi.fn();"
+invalid:
+  - "vi.mock('./db', () => ({ query: vi.fn() }));"
+  - "vi.mock('react', () => ({ useState: (v) => [v, () => {}] }));"
+  - "jest.mock('../billing');"
+  - "test('x', async (t) => { t.mock.module('node:fs', { namedExports: {} }); });"
