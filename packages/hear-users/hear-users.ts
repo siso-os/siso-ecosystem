@@ -121,6 +121,13 @@ export function reportOf(heard: readonly Counted[], pages: readonly string[]): R
   return [...lines.values()].toSorted((a, b) => b.times - a.times || b.last - a.last).map((l) => ({ ...l, first: when(l.first), last: when(l.last) }));
 }
 
+/** What was posted, or null when it is not JSON: `faultsOf` refuses null. */
+function parsed(text: string): unknown {
+  try {
+    const message: unknown = JSON.parse(text);
+    return message;
+  } catch { return null; }
+}
 /** The body as text, or null once it passes `most` bytes: the length a visitor states can be missing or wrong. */
 async function bodyOf(req: Request, most: number): Promise<string | null> {
   const reader = (req.body as ReadableStream<Uint8Array> | null)?.getReader(), words = new TextDecoder();
@@ -146,9 +153,7 @@ export function hearUsers(store: FaultStore, site: Site): (req: Request) => Prom
     if (req.headers.get('sec-fetch-site') === 'cross-site') return answer(403, { error: 'another site' });
     const text = Number(req.headers.get('content-length') ?? 0) > MAX_BYTES ? null : await bodyOf(req, MAX_BYTES);
     if (text === null) return answer(413, { error: 'too long' });
-    let message: unknown = null;
-    try { message = JSON.parse(text); } catch { /* null is refused below */ }
-    const faults = faultsOf(message, site, now());
+    const faults = faultsOf(parsed(text), site, now());
     if (faults === null) return answer(422, { error: 'not a fault message' });
     // The page cannot help it if we lost them, and an error would only make it ask again.
     try { await store.add(faults); } catch { site.onLost?.(faults.length); }
@@ -255,7 +260,7 @@ function askedFor(input: unknown, init: RequestInit | undefined, here: Page['loc
 }
 
 /** The page's half. Call it before anything else on the page runs. Returns a function that sends what it holds now. */
-export function listen(site: Pick<Site, 'privacyPage' | 'path'>, page: Page = globalThis as unknown as Page): () => Promise<void> {
+export function listen(site: Pick<Site, 'privacyPage' | 'path'>, page: Page = globalThis as typeof globalThis & Page): () => Promise<void> {
   if (!isOn(site.privacyPage)) return async () => {};
   const already = page[LISTENING];
   if (already !== undefined) return already;

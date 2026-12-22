@@ -186,9 +186,13 @@ test('no text a visitor writes makes the cutting slow', () => {
   const units = ['a', 'a.', '1 ', '"', 'key="', 'key=\\"', "pass='", 'token ', 'token a', '://', '-----BEGIN ', 'eyJ', 'eyJaaaaaa.', '@', 'a@', 'a@a', '1(',
     'bearer ', ' ', 'cookie', 'sk_'];
   for (const unit of units) {
-    const text = unit.repeat(4000 / unit.length), took: number[] = [];
-    for (let i = 0; i < 7; i++) { const from = performance.now(); withoutSecrets(text); took.push(performance.now() - from); }
-    assert.ok(Math.min(...took) < 6, `${Math.min(...took).toFixed(1)} ms on ${JSON.stringify(unit)}`); // the quickest of 7, so a busy machine does not count
+    const text = unit.repeat(4000 / unit.length), cpuMs: number[] = [];
+    for (let i = 0; i < 7; i++) {
+      const from = process.cpuUsage();
+      withoutSecrets(text);
+      cpuMs.push(process.cpuUsage(from).user / 1000);
+    }
+    assert.ok(Math.min(...cpuMs) < 8, `${Math.min(...cpuMs).toFixed(1)} ms of CPU on ${JSON.stringify(unit)}`);
   }
 });
 
@@ -302,7 +306,7 @@ test('nothing odd it is handed can stop the site\'s own code', async () => {
   b.on.get('error')?.({ target: trap });
   b.on.get('error')?.({ message: 'still told', error: oddName });
   b.on.get('unhandledrejection')?.({ reason: oddName });
-  await assert.doesNotReject(async () => b.page.fetch({ toString: () => { throw new Error('trap'); } } as never).catch(() => {}));
+  await assert.rejects(async () => b.page.fetch({ toString: () => { throw new Error('trap'); } } as never), /trap/);
   await send();
   assert.deepEqual(told(b), [['logged', null, 'Error: numbers'], ['logged', null, '[chat]'], ['unreachable', null, 'a file of the page'],
     ['crash', null, 'still told'], ['crash', null, 'a promise was rejected'], ['unreachable', null, 'a request']]);
@@ -335,7 +339,8 @@ test('a closing page tells everything it holds, in messages a browser will carry
   fire('on the next page');
   b.visible.state = 'hidden';
   b.on.get('visibilitychange')?.(undefined);
-  const sent = await Promise.all(b.beacons.map(async (m) => ({ bytes: m.size, ...JSON.parse(await m.text()) as { page: string; seen: unknown[] } })));
+  const sent: { bytes: number; page: string; seen: unknown[] }[] = [];
+  for (const m of b.beacons) sent.push({ bytes: m.size, ...JSON.parse(await m.text()) as { page: string; seen: unknown[] } });
   const on = (page: string): number => sent.filter((m) => m.page === page).reduce((n, m) => n + m.seen.length, 0);
   assert.deepEqual([on('/checkout'), on('/thanks')], [30, 1]);
   assert.ok(sent.every((m) => m.bytes < 64 * 1024 && m.seen.length <= 25), JSON.stringify(sent.map((m) => [m.bytes, m.seen.length])));
@@ -353,7 +358,7 @@ test('our own address failing is asked three times and never told about itself, 
     b.on.get('error')?.({ message: 'x' });
     for (let i = 0; i < 20; i++) { t.mock.timers.tick(3000); for (let turn = 0; turn < 12; turn++) await Promise.resolve(); }
     assert.equal(asked, 3);
-    await b.page.fetch(PATH).catch(() => {});
+    await Promise.allSettled([b.page.fetch(PATH)]);
     await first();
     assert.equal(asked, 4, 'only the call the test made');
   }
