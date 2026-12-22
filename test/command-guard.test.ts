@@ -45,6 +45,19 @@ test('X1: an ssh alias for a LIVE host is blocked whatever the case of the alias
   }
 });
 
+test('a secret is refused by the name inside a substitution and in a script sent over ssh; a process list and a pattern are not secrets', () => {
+  const secret = [
+    'cat $(ls .env | head -1)', 'cat "$(ls .env | head -1)"',
+    "ssh dev-box 'bash -s' <<'E'\nsudo cat /etc/app/app.env\nE", "ssh dev-box <<'E'\ncat .env\nE",
+  ];
+  const plain = [
+    'ps -o command= -p $(lsof -nP -tiTCP:8080 -sTCP:LISTEN | head -1)', `git show $(grep -o "PIN = '[0-9a-f]*'" src/pin.ts)`,
+    "ssh dev-box 'bash -s' <<'E'\nuptime\nE",
+  ];
+  assert.deepEqual(secret.filter((c) => !blocked(c, '')), []);
+  assert.deepEqual(plain.filter((c) => blocked(c, '')), []);
+});
+
 const fileTool = (guard: 'tamper-guard' | 'live-and-secret-guard', tool: string, input: Record<string, string>, env: Record<string, string> = {}): boolean => {
   const p = parsePayload(JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: tool, tool_input: input, cwd: repo }));
   return evaluate(guard, p, loadContext(p, { PATH: process.env['PATH'] ?? '/usr/bin:/bin', HOME: repo, CLAUDE_PROJECT_DIR: repo, ...env })) !== null;
