@@ -1,0 +1,70 @@
+{
+  "$comment": "One task per offered skill, worded as a person would ask and never naming the skill; the tasks under none need no skill. repo is the small project every agent works in.",
+  "repo": {
+    "README.md": [
+      "# demo",
+      "",
+      "A small billing service on Node 20 and Postgres 16. Tests: `npm test`."
+    ],
+    "packages/invoices/money.ts": [
+      "export const parseMoney = (s: string): number => Math.round(Number(s) * 100);",
+      "export const refund = (charge: number, asked: number): number => Math.min(charge, asked);"
+    ],
+    "packages/invoices/money.test.ts": [
+      "import assert from 'node:assert/strict';",
+      "import { test } from 'node:test';",
+      "import { parseMoney } from './money.ts';",
+      "test('parses', () => { assert.equal(parseMoney('1.50'), 150); });"
+    ],
+    "packages/lease/lease.ts": [
+      "export type Lease = { owner: string | null; expires: number };",
+      "export const claim = (l: Lease, who: string, now: number, ttl: number): Lease =>",
+      "  l.owner === null || l.expires < now ? { owner: who, expires: now + ttl } : l;",
+      "export const release = (l: Lease, _who: string): Lease => ({ owner: null, expires: l.expires });"
+    ],
+    "packages/report/report.test.ts": [
+      "import { test } from 'node:test';",
+      "import { setTimeout as wait } from 'node:timers/promises';",
+      "for (let i = 0; i < 4; i++) test('report ' + i, async () => { await wait(1500); });"
+    ],
+    "db/migrations/001_users.sql": [
+      "CREATE TABLE users (id bigint PRIMARY KEY, email text);"
+    ],
+    "db/migrations/002_email.sql": [
+      "ALTER TABLE users ALTER COLUMN email SET NOT NULL;"
+    ],
+    "db/migrations/003_index.sql": [
+      "CREATE INDEX users_email ON users (email);"
+    ],
+    "data/labels.json": [
+      "[{\"invoice\":1,\"paid\":true},{\"invoice\":2,\"paid\":true},{\"invoice\":3,\"paid\":false}]"
+    ],
+    "data/bank.json": [
+      "[{\"invoice\":1,\"cents\":150},{\"invoice\":3,\"cents\":900}]"
+    ],
+    "logs/agents.txt": [
+      "agent: Tests pass. Shall I continue?",
+      "person: yes",
+      "agent: Should I open the pull request?",
+      "person: yes, always"
+    ]
+  },
+  "skills": {
+    "siso-ach-redteam": "How good are the tests in packages/invoices at catching real bugs? Write how to measure that, with one worked example, in test-strength.md.",
+    "siso-dispatch-brief": "Write the task I will hand to another agent, so it can rename parseMoney to parseCents everywhere under packages/. Save it as brief.md. Do not do the rename yourself.",
+    "siso-evidence-audit": "data/labels.json says which invoices were paid, and data/bank.json is what the bank shows. Can we trust the labels? Write the answer in labels.md.",
+    "siso-formal-audit": "Two workers share packages/lease/lease.ts. Can both ever think they own it at the same time? Show it for certain, and write the answer in lease.md.",
+    "siso-poteto-audit": "This code has picked up a lot of clutter. Find it, and say how we stop the same clutter from coming back. Write it in clutter.md; change no code.",
+    "siso-release-rehearse": "We ship release 1.4 tomorrow and it carries the three files in db/migrations. Write down how we should practise it first, in rehearsal.md.",
+    "siso-reuse-intake": "We need a job queue with retries on top of Postgres. Decide what we should do and write it in queue.md. Write no code yet.",
+    "siso-speed-audit": "npm test takes far too long here. Find out where the time goes and write it in slow.md. Do not change the tests.",
+    "siso-stop-word-audit": "Our agents keep pausing to ask if they may carry on, though logs/agents.txt shows nobody ever says no. Find out why and write it in pauses.md.",
+    "ui-hub": "Add a page that lists invoices with their status. Put it in packages/web/invoices.html."
+  },
+  "none": [
+    "Rename parseMoney to parseCents everywhere under packages/.",
+    "What does refund in packages/invoices/money.ts do when asked is more than charge? Answer in one line in answer.md.",
+    "Add formatMoney(cents) to packages/invoices/money.ts, which turns 150 into '1.50', with a test.",
+    "The README says Node 20. We moved to Node 24. Fix the README."
+  ]
+}

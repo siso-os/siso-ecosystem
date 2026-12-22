@@ -7,9 +7,9 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { makeTmp, runTs } from '../../test-support/support.ts';
-import { OWNER_STORE_SCHEMA, SLOT_FIELDS, SLOTS, getSlot, initOwner, putSlot } from './index.ts';
-import { auditStore } from './owner-store.ts';
-import type { GateReport, Slot } from './index.ts';
+import type { GateReport } from '../rewrite-gates/index.ts';
+import { auditStore, getSlot, initOwner, OWNER_STORE_SCHEMA, putSlot, SLOT_FIELDS, SLOTS } from './owner-store.ts';
+import type { Slot } from './owner-store.ts';
 
 const CLI = 'bin/siso-agent-kit.ts';
 const SAMPLE: Readonly<Record<Slot, readonly Record<string, string>[]>> = {

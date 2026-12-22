@@ -206,5 +206,4 @@ test('the CLI: spawn --upgrade [--from] [--dry-run] [--json]; --from alone and -
   const refused = cli('spawn', join(dir, 'agent.json'), '--upgrade', '--templates', join(dir, 'nowhere'));
   assert.match(refused.out, /^REFUSED spawn --upgrade: 0 upgraded/m);
   assert.equal(cli('spawn', join(dir, 'agent.json'), '--from', v1).status, 2);
-  assert.match(cli('doctor', dir, '--upgrade').err, /--upgrade and --from apply only to spawn/);
 });

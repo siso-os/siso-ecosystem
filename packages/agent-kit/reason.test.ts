@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { makeTmp, put, runTs } from '../../test-support/support.ts';
-import { AXIOM_IDS, AXIOMS, checkReasonCard, plainProblem } from './index.ts';
+import { AXIOM_IDS, AXIOMS, checkReasonCard, plainProblem } from './reason.ts';
 
 const CLI = 'bin/siso-agent-kit.ts';
 const GOOD = {

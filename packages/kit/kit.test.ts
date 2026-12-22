@@ -124,7 +124,8 @@ test('sync deletes a file the kit stopped shipping as stamped and leaves every o
       const cli = runTs('bin/siso-kit.ts', ['sync', dir, '--force']);
       assert.equal(cli.status, 0, cli.stderr);
       assert.match(cli.stdout, /^  removed \.agents\/hooks\/old-hook\.sh: the kit no longer ships it$/m);
-      const why = 'the kit no longer ships it and it is not as the kit stamped it, so it stays; delete it if nothing uses it';
+      const why = "the kit no longer ships it, but it was edited here or sits outside the kit's own folders, so it stays;"
+        + ' delete it if nothing uses it';
       assert.ok(cli.stdout.split('\n').includes(`  left .agents/hooks/edited-hook.sh: ${why}`), cli.stdout);
       assert.equal(cli.stdout.match(/^  left /gm)?.length, left.length);
       assert.doesNotMatch(cli.stdout, /linked-hook|never-there|GUARD/);
@@ -171,4 +172,18 @@ test('an independent checkout is pinned identically by the launcher and hosted w
   const workflow = readFileSync(join(dir, '.github/workflows/verify.yml'), 'utf8');
   assert.ok(workflow.includes('ref: ' + head + '\n'));
   assert.ok(!workflow.includes('UNPINNED'));
+});
+
+test('sync moves the old engine commit to the new one in the repo\'s own workflows and bedrock.pin, and nowhere else', (t) => {
+  const dir = makeTmp(t, 'sync-repin'), old = 'a'.repeat(40), other = 'b'.repeat(40);
+  init(dir, params, { git: false });
+  const lock = readFileSync(join(dir, 'kit.lock'), 'utf8');
+  const now = (parseJson(lock) as { bedrockRef: string }).bedrockRef;
+  const own = (ref: string): string => `# uses ${ref} twice: ${ref}, and ${other}\n`;
+  put(dir, { 'kit.lock': lock.replaceAll(now, old), '.github/workflows/own.yml': own(old), 'bedrock.pin': `${old}\n`, 'docs/log.md': own(old) });
+  assert.deepEqual(sync(dir).repinned.toSorted(), ['.github/workflows/own.yml', 'bedrock.pin']);
+  assert.equal(readFileSync(join(dir, '.github/workflows/own.yml'), 'utf8'), own(now));
+  assert.equal(readFileSync(join(dir, 'bedrock.pin'), 'utf8'), `${now}\n`);
+  assert.equal(readFileSync(join(dir, 'docs/log.md'), 'utf8'), own(old), 'history keeps the commit it was written with');
+  assert.deepEqual(sync(dir).repinned, []);
 });

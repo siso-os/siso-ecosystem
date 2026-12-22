@@ -1,17 +1,15 @@
-// Machine gate for skills/agent-compute-ecosystem: build.py --check & deny filter, offline find.py, sync & spawn.
+// Machine gate for skills/agent-compute-ecosystem: build.py --check & deny filter, offline find.py and spawn.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { isRecord, parseJson } from '../contract/contract.api.ts';
-import { KIT_ROOT, makeTmp, put, runTs } from '../../test-support/support.ts';
-import { HARNESS_TARGETS, KIT_LAYERS, SPAWN_SCHEMA, doctorAgentKit, rollbackAgentKit, spawnAgent, syncAgentKit } from './index.ts';
-import { runRouteCheck } from './route-check.ts';
+import { KIT_ROOT, makeTmp, put } from '../../test-support/support.ts';
+import { SPAWN_SCHEMA, spawnAgent } from './spawn.ts';
 
 const PACK = join(KIT_ROOT, 'skills', 'agent-compute-ecosystem');
 const [BUILD_PY, FIND_PY, CAT] = ['build.py', 'find.py', 'catalogue.json'].map((f) => join(PACK, f)) as [string, string, string];
-const NOW = Date.UTC(2026, 11, 13);
 const py = (args: readonly string[], cwd: string) => spawnSync('python3', ['-I', ...args], { cwd, encoding: 'utf8' });
 const rec = (v: unknown): Record<string, unknown> => { assert.ok(isRecord(v)); return v; };
 const arr = (v: unknown): unknown[] => { assert.ok(Array.isArray(v)); return v; };
@@ -89,30 +87,7 @@ test('2. find.py works standalone offline for all flags and keywords', (t) => {
   assert.equal(run('zzyxqwplm').status, 1);
 });
 
-test('3. siso-agent-kit sync installs global-agent-compute-ecosystem cleanly and rolls back', (t) => {
-  const consumer = makeTmp(t, 'cp-sync');
-  put(consumer, { 'README.md': '# consumer\n', '.claude/skills/agent-compute-ecosystem/SKILL.md': '# local\n' });
-  const synced = syncAgentKit({ targetDir: consumer, globalSourceDir: KIT_ROOT, kitVersion: '2.11.41', layers: [...KIT_LAYERS], harnessTargets: [...HARNESS_TARGETS], enabledAdapters: ['beads', 'git-ai', 'openspec'] });
-  assert.equal(synced.ok && synced.applied, true, JSON.stringify(synced.errors));
-  for (const h of ['.claude', '.codex', '.agents']) {
-    for (const f of ['SKILL.md', 'skill.json', 'catalogue.json', 'find.py']) assert.ok(synced.added.includes(`${h}/skills/global-agent-compute-ecosystem/${f}`));
-  }
-  const inst = join(consumer, '.claude/skills/global-agent-compute-ecosystem/find.py');
-  assert.match(py([inst, '--multipliers'], consumer).stdout, /M1-self-accelerating-verifier/);
-  assert.equal(doctorAgentKit(consumer, '2.11.41').ok, true);
-  assert.equal(runRouteCheck(consumer, { nowMs: NOW }).ok, true);
-  assert.equal(rollbackAgentKit(consumer).ok, true);
-  assert.equal(existsSync(inst), false);
-  assert.equal(readFileSync(join(consumer, '.claude/skills/agent-compute-ecosystem/SKILL.md'), 'utf8'), '# local\n');
-
-  const cliDir = makeTmp(t, 'cp-cli');
-  put(cliDir, { 'README.md': '# cli\n' });
-  const cli = runTs('bin/siso-agent-kit.ts', ['sync', cliDir, '--source', KIT_ROOT, '--kit-version', '2.11.41', '--adapters', 'beads,git-ai,openspec']);
-  assert.equal(cli.status, 0, cli.stdout + cli.stderr);
-  assert.equal(existsSync(join(cliDir, '.agents/skills/global-agent-compute-ecosystem/catalogue.json')), true);
-});
-
-test('4. siso-agent-kit spawn loads agent-compute-ecosystem and runs find.py offline', (t) => {
+test('3. siso-agent-kit spawn loads agent-compute-ecosystem and runs find.py offline', (t) => {
   const world = makeTmp(t, 'cp-spawn');
   put(world, { 'tpl/desk/AGENTS.md.tmpl': '# {{id}}\n' });
   const home = join(world, 'homes/desk');

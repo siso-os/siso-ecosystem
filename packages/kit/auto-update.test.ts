@@ -6,12 +6,17 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { applyUpdate, checkUpdates, defaultSyncs, deliverEdge, edgeRef } from './auto-update.ts';
+import { applyUpdate, checkUpdates, deliverEdge, edgeRef } from './auto-update.ts';
 
 const git = (cwd: string, ...args: string[]): string => spawnSync('git', args, { cwd, encoding: 'utf8' }).stdout.trim();
 const node = (code: string): string[] => [process.execPath, '-e', code];
 const WRITE_KIT = node("require('fs').writeFileSync('kit-file.txt', 'v9\\n')");
 
+const writeLock = (dir: string, bedrockRef: string): void => {
+  const params = { name: 'c', role: 'client', liveHosts: [], trunks: [], owners: [] };
+  const where = { kitRoot: '../siso-ecosystem', bedrock: '../siso-ecosystem' };
+  writeFileSync(join(dir, 'kit.lock'), JSON.stringify({ schema: 'siso.kit-lock/2', kitVersion: '1.0.0', ...where, bedrockRef, params, files: {} }));
+};
 function repo(t: TestContext): string {
   const dir = mkdtempSync(join(tmpdir(), 'siso-autoupdate-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -19,18 +24,18 @@ function repo(t: TestContext): string {
   git(dir, 'config', 'user.email', '');
   git(dir, 'config', 'user.name', 'kit');
   writeFileSync(join(dir, 'kit-file.txt'), 'v1\n');
-  writeFileSync(join(dir, 'agent-kit.lock'), JSON.stringify({ kitVersion: '1.0.0' }));
+  writeLock(dir, 'a'.repeat(40));
   git(dir, 'add', '-A');
   git(dir, 'commit', '-q', '-m', 'init');
   return dir;
 }
 
-test('checkUpdates: agent-kit.lock drift fails closed with a structured report; in step is up to date', (t) => {
+test('checkUpdates: kit.lock drift fails closed with a structured report; in step is up to date', (t) => {
   const dir = repo(t);
   const drift = checkUpdates(dir, { upstreamVersion: '9.0.0', minFreeGb: 0 });
   assert.equal(drift.schema, 'siso.autoupdate-check/1');
   assert.equal(drift.upToDate, false);
-  assert.deepEqual(drift.findings.map((f) => f.code), ['AGENT_KIT_DRIFT']);
+  assert.deepEqual(drift.findings.map((f) => f.code), ['KIT_DRIFT']);
   assert.equal(checkUpdates(dir, { upstreamVersion: '1.0.0', minFreeGb: 0 }).upToDate, true);
   assert.deepEqual(checkUpdates(dir, { upstreamVersion: '1.0.0', minFreeGb: 1e9 }).findings.map((f) => f.code), ['DISK_BELOW_FLOOR']);
 });
@@ -87,20 +92,6 @@ test('a sync that writes a frozen LIVE path is blocked and rolled back', (t) => 
   assert.match(blocked.reason ?? '', /^FROZEN_PATH_BLOCKED: ops\/keep\.txt/);
 });
 
-test('defaultSyncs passes explicit --source and --kit-version to agent-kit and supports initial enrollment', (t) => {
-  const dir = repo(t);
-  const withLock = defaultSyncs(dir, '2.4.0');
-  assert.equal(withLock.length, 1);
-  assert.ok(withLock[0]?.includes('--source'));
-  assert.ok(withLock[0]?.includes('--kit-version'));
-  assert.ok(withLock[0]?.includes('2.4.0'));
-  rmSync(join(dir, 'agent-kit.lock'));
-  assert.equal(defaultSyncs(dir, '2.4.0', false).length, 0);
-  const enrolled = defaultSyncs(dir, '2.4.0', true);
-  assert.equal(enrolled.length, 1);
-  assert.ok(enrolled[0]?.includes('--kit-version'));
-});
-
 // ---- edge channel ----------------------------------------------------------------------------------------------------
 /** A kit checkout with a bare remote: `push` publishes HEAD so it is on a remote-tracking branch. */
 function kitRepo(t: TestContext): { dir: string; head: () => string; push: () => void } {
@@ -120,12 +111,9 @@ function kitRepo(t: TestContext): { dir: string; head: () => string; push: () =>
 }
 const clientAt = (t: TestContext, pin: string): string => {
   const dir = repo(t);
-  const params = { name: 'c', role: 'client', liveHosts: [], trunks: [], owners: [] };
-  const where = { kitRoot: '../siso-ecosystem', bedrock: '../siso-ecosystem' };
-  const lock = { schema: 'siso.kit-lock/2', kitVersion: '1.0.0', ...where, bedrockRef: pin, params, files: {} };
-  writeFileSync(join(dir, 'kit.lock'), JSON.stringify(lock));
+  writeLock(dir, pin);
   git(dir, 'add', '-A');
-  git(dir, 'commit', '-q', '-m', 'pin');
+  git(dir, 'commit', '-q', '--allow-empty', '-m', 'pin');
   return dir;
 };
 const pinTo = (ref: string): string[] =>
@@ -182,7 +170,7 @@ test('deliverEdge rolls back on a crashed doctor or a failed sync, and is a no-o
 
 test('missing locks and a remote with no release cannot claim freshness', (t) => {
   const dir = repo(t);
-  rmSync(join(dir, 'agent-kit.lock'));
+  rmSync(join(dir, 'kit.lock'));
   const result = checkUpdates(dir, { remote: dir, minFreeGb: 0 });
   assert.equal(result.upToDate, false);
   git(dir, 'add', '-A');

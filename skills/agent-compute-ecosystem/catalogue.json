@@ -3,11 +3,11 @@
  "source": {
   "repo": "sisodias/siso-ecosystem",
   "inputs": {
-   "corpus/strata/13-agent-compute-and-context-physics.json": "f5be987ce0ac3e9d",
+   "corpus/strata/13-agent-compute-and-context-physics.json": "a2c35f9b636ff4d9",
    "corpus/infra/oss-physics-breakers.json": "df52b1636083d1b5",
    "corpus/infra/providers.json": "b6ebf300a53e1761",
    "packages/radar/candidates.json": "d40e5bcc9a26ddf8",
-   "packages/radar/benchmarks.json": "6ac1408237617303",
+   "packages/radar/benchmarks.json": "ed9fce3a0e751402",
    "IMPOSSIBLE-GOALS.json": "4a07b0844e53605a"
   },
   "stratum13Atoms": 14
@@ -57,7 +57,6 @@
     "packages/radar/collect-labs.ts",
     "packages/radar/bin/siso-radar-harvest.ts",
     "packages/flywheel/bin/siso-next-work.ts",
-    "packages/agent-kit/flywheel.ts",
     "packages/kit/auto-update.ts"
    ],
    "rule": "SPDX fence + n=5 cap-box falsifier + cross-family review before promotion."
@@ -130,7 +129,6 @@
    "repoPaths": [
     "packages/radar/bin/siso-radar-harvest.ts",
     "packages/flywheel/bin/siso-next-work.ts",
-    "packages/agent-kit/flywheel.ts",
     "packages/kit/auto-update.ts"
    ]
   }
