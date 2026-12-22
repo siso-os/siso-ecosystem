@@ -122,7 +122,9 @@ function bundle(o: BirthOptions, pre: ReturnType<typeof preflight>): Bundle {
     + `- UI Recipes: \`ui/\` (typed SDK, WAL sync, Better Auth adapter)\n`
     + "- To add React hooks and accessible views, run `emitUiRecipe` with `react: true` and import `ui/react.ts` in a React project.\n"
     + `- Guardrails: \`cost-cap.json\`, \`SCARS.json\`, \`AGENTS.md\`, \`gates.config.json\` (prodEntrypoints)\n`
-    + "- Day-0 kit: `modules.json` (siso.modules/2), `cockpit/` (roles.json + rendered policy), `DISCOVERY-INTAKE.json`, `ui/design-dna.css`\n";
+    + "- Day-0 kit: `modules.json` (siso.modules/2), `cockpit/` (roles.json + rendered policy), `DISCOVERY-INTAKE.json`, `ui/design-dna.css`\n"
+    + "- Approvals: `db/approvals.sql`, in the schema of the business. Its rules hold in the database: nobody approves their own request, and a decision is\n"
+    + "  never edited. The app role gets SELECT and INSERT, an agent's role no INSERT on `approval_decision`. `siso adopt approvals` adds the TypeScript.\n";
   const files = new Map<string, string>([
     ["MAP.md", clientGuide],
     ["REPO-MAP.md", clientMap],

@@ -117,7 +117,8 @@
     "same idempotency key with a different body",
     "should I retry when they refuse",
     "which errors are worth another try",
-    "it says done but nothing happened on the other side"
+    "it says done but nothing happened on the other side",
+    "charge a card without charging twice"
    ],
    "ideal": "Doing it a hundred times has the same effect as doing it once.",
    "needs": [],

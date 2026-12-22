@@ -420,7 +420,8 @@
     "when should a form show an error",
     "one long form or several pages",
     "how many questions may a form ask",
-    "the sign-up form has too many fields"
+    "the sign-up form has too many fields",
+    "a form that checks what people type"
    ],
    "ideal": "You are asked only what nobody could know, you never have to say it twice, and you cannot get it wrong.",
    "needs": [
