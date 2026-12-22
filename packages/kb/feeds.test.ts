@@ -81,6 +81,11 @@ describe('feeds beside siso ask', () => {
     assert.deepEqual([heard(dir, 'walrus zebrafinch'), heard(dir, 'walrus')], [[], ['Walrus facts']]);
   });
 
+  it('leaves out a long claim that only touches the question in passing', (t) => {
+    const nine = 'Ada ships quickly because small sandbox teams review generated code', ten = `${nine} daily`;
+    assert.deepEqual(heard(feed(t, said(nine), said(ten)), 'sandbox code'), [nine], 'two words of nine are enough, two of ten are not');
+  });
+
   it('lets a fuller phrasing win over a question that is only one word', (t) => {
     const dir = feed(t, said('Log everything', { who: crowd(8) }), said('Exclude sensitive data'), said('Exclude sensitive data from a log'));
     assert.deepEqual(heard(dir, 'what should I log', ['exclude sensitive data']),

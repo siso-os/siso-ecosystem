@@ -170,7 +170,8 @@ describe('siso ask and the map', () => {
     assert.deepEqual(loadAsked(file), [...[1, 2].map(() => ({ question: QUESTION[0], known: said.known, problem: 'truth/flaky-tests' })),
       { question: 'configure a bgp route reflector', known: false, problem: '' }]);
     assert.equal(statSync(file).mode & 0o777, 0o600);
-    const unsure = run(file, 'is haiku good enough for this job').stdout;
+    assert.doesNotMatch(run(file, 'is haiku good enough for this job').stdout, /nearest problems/);
+    const unsure = run(file, 'is haiku good enough for this job', '--near').stdout;
     assert.match(unsure, /\nThe nearest problems on our map\. [^\n]*:\n(- [a-z]+\/[a-z-]+: [^\n]+\?\n){1,3}/);
     const chosen = run(file, 'is haiku good enough for this job', '--also', 'minds/which-model', '--json').stdout;
     const picked = JSON.parse(chosen) as { problem: Problem; near: Json[] };

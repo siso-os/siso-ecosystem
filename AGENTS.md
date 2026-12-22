@@ -9,7 +9,7 @@ Bedrock is the search for the perfect form of software: `GOALS/BEDROCK.md`. Clie
 Start any task: `npm run ctx <slice>` -> edit -> `npm run check:fast -- <files>` -> `npm run verify`.
 
 - `node bin/siso.ts <new|check|map|ask|store|cockpit|adopt|reality|spell|ship|x>`: one entry to every CLI.
-- `node bin/siso.ts ask "<question>" --also "<expert words>"`: what we know. Ask before you design or research.
+- `node bin/siso.ts ask "<question>" --also "<expert words>"`: what we know, or silence. Give the expert words.
 - `npm ci`: install pinned dev tools.
 - `npm run ctx <slice>`: read doors and tests first.
 - `npm run verify`: parallel static checks with a tree cache.
