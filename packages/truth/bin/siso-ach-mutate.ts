@@ -49,7 +49,7 @@ import { failTail, runCmd, tail } from '../lib/run.ts';
 import type { RunResult } from '../lib/run.ts';
 import { normalizeSource } from '../lib/strip.ts';
 import { harnessVerdict, pinTap } from '../lib/harness.ts';
-import { failedOnAssertion, INFRA_FAILURE, killedByAssertion } from '../lib/kill.ts';
+import { failedOnAssertion, INFRA_FAILURE, killedByAssertion, killReason, ON_ASSERTION } from '../lib/kill.ts';
 import type { HarnessVerdict } from '../lib/harness.ts';
 import { isTier, killCounts, TEST_TIERS } from '../lib/tiers.ts';
 import { sha256, staleReason } from '../lib/equivalence.ts';
@@ -139,14 +139,14 @@ const SKIP_COPY = DEFAULT_SKIP_COPY;
 function classify(r: RunResult): [Status, string] {
   if (r.timedOut) return ['ERROR', `timeout after ${timeoutSec}s (a hang is not a kill)`];
   if (r.error) return ['ERROR', `could not run: ${r.error}`];
-  if (r.stoppedEarly === true) return ['KILLED', 'a test assertion failed'];
+  if (r.stoppedEarly === true) return ['KILLED', ON_ASSERTION];
   if (r.signal) return ['ERROR', `killed by ${r.signal}`];
   if (r.status === 0) return ['SURVIVED', 'tests stayed green with the fault in place'];
   if (r.status === 126 || r.status === 127) return ['ERROR', `command could not run (exit ${r.status})`];
-  if (killedByAssertion(r.out)) return ['KILLED', 'a test assertion failed'];
+  if (killedByAssertion(r.out)) return ['KILLED', killReason(r.out)];
   const infra = r.out.match(INFRA_FAILURE);
   if (infra) return ['ERROR', `infra/syntax failure, not an assertion: ${infra[0]}`];
-  if (killExtra?.test(r.out)) return ['KILLED', 'a test assertion failed'];
+  if (killExtra?.test(r.out)) return ['KILLED', ON_ASSERTION];
   return ['ERROR', `exit ${r.status} without assertion evidence`];
 }
 
