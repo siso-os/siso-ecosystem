@@ -125,7 +125,7 @@ function runGh(args: readonly string[], cwd: string): string {
   return execFileSync('gh', [...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 20_000 });
 }
 
-function asStr(v: unknown, fallback: string): string {
+function asStr(v: unknown, fallback = ''): string {
   return typeof v === 'string' ? v : fallback;
 }
 
@@ -136,7 +136,7 @@ function fetchPrSnapshot(repo: string, prNumber: number, cwd: string): PrSnapsho
     throw new Error(`could not read PR #${prNumber} metadata from GitHub`);
   }
   const headSha = head['sha'].toLowerCase();
-  const baseSha = asStr(base['sha'], '').toLowerCase();
+  const baseSha = asStr(base['sha']).toLowerCase();
   const stack = view['stack'], under = isRecord(stack) ? stack['base'] : null;
   const runsRaw = parseJson(runGh(['api', `repos/${repo}/commits/${headSha}/check-runs?per_page=100`], cwd));
   const statusRaw = parseJson(runGh(['api', `repos/${repo}/commits/${headSha}/status?per_page=100`], cwd));
@@ -176,7 +176,7 @@ function mergeStacked(pr: PrSnapshot, strategy: string, cwd: string): void {
     const raw = parseJson(reply), details = isRecord(raw) ? raw['details'] : null;
     const status = isRecord(raw) ? asStr(raw['status'], 'unreadable') : 'unreadable';
     if (status === 'merged') return;
-    const uuid = isRecord(details) ? asStr(details['uuid'], '') : '';
+    const uuid = isRecord(details) ? asStr(details['uuid']) : '';
     if (status !== 'pending' || uuid === '') {
       const why = asStr(isRecord(details) ? details['message'] : null, 'no reason given');
       throw new Error(`GitHub did not merge PR #${pr.number} (${status}): ${why}`);

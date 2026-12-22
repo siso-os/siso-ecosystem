@@ -555,7 +555,7 @@ test('landMain lands a stacked PR through the background merge, only from the bo
   // A stand-in `gh` that answers from files and records what it was asked to change.
   writeFileSync(join(dir, 'gh'), [
     '#!/bin/sh',
-    `cd '${dir}'`,
+    `[ "$(pwd -P)" = "$(cd '${dir}' && pwd -P)" ] || { echo "ran in $(pwd)" >&2; exit 1; }`,
     'case "$*" in',
     '  "api repos/org/repo/pulls/7") cat pr.json ;;',
     '  *check-runs*) printf \'{"check_runs":[{"name":"gate","status":"completed","conclusion":"success"}]}\' ;;',
@@ -599,4 +599,20 @@ test('landMain lands a stacked PR through the background merge, only from the bo
   assert.equal(refused.code, 1);
   assert.match(refused.err, /did not merge PR #7 \(failed\): a required check is red/);
   assert.equal(refused.out, '', 'never reports a merge that did not happen');
+
+  const odds = [[{ details: {} }, /\(unreadable\): no reason given/], [['?'], /\(unreadable\)/], [{ status: 'pending' }, /\(pending\)/]] as const;
+  for (const [answer, why] of odds) {
+    const odd = land('main', stack, answer);
+    assert.deepEqual([odd.code, odd.out], [1, ''], 'an answer it cannot read is not a merge');
+    assert.match(odd.err, why);
+  }
+  assert.match(land('main', { size: 2 }, merged).err, /stacked on main/, 'a stack whose base is not given is refused');
+
+  // GitHub never finishes: at the limit it says so, and does not ask for the merge again.
+  const clock = [0, 120_000];
+  t.mock.method(Date, 'now', () => clock.shift() ?? 120_000);
+  const stuck = land('main', stack, merged);
+  assert.equal(stuck.code, 1);
+  assert.match(stuck.err, /still merging PR #7: look at the PR before landing it again/);
+  assert.equal(stuck.calls.length, 1);
 });

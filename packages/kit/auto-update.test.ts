@@ -267,6 +267,11 @@ test('8: proven and testCount reflect proofsOff and test count; 0 tests blocks r
     const r = deliverEdge(c.dir, { kitRoot: k.dir, syncCmds: [pinTo(ref)], doctorCmd: DOCTOR_OK });
     assert.deepEqual([r.ok, r.readyToAutoMerge, r.proven, r.testCount], [true, ready, proven, tests], label);
     if (tests === 0) assert.match(r.verifyReason ?? '', /^VERIFY_NO_TESTS:/);
+    // Asked to skip them, it runs no test, says so, and never calls the result ready.
+    git(c.dir, 'branch', '-D', '-q', r.branch ?? '');
+    const s = deliverEdge(c.dir, { kitRoot: k.dir, syncCmds: [pinTo(ref)], doctorCmd: DOCTOR_OK, skipVerify: true });
+    assert.deepEqual([s.ok, s.findings, s.readyToAutoMerge, s.proven, s.testCount], [true, 0, false, false, 0], label);
+    assert.match(s.verifyReason ?? '', /^VERIFY_SKIPPED:/);
   }
 });
 

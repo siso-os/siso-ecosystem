@@ -19,6 +19,8 @@ export interface EdgeRef { readonly ref: string; readonly findings: UpdateFindin
 export interface DeliverOptions {
   readonly kitRoot?: string; readonly ref?: string; readonly dryRun?: boolean; readonly syncCmds?: readonly (readonly string[])[]
   readonly doctorCmd?: readonly string[]; readonly frozen?: readonly string[]
+  /** Leave the client's own tests to its pull request: the result is then never `readyToAutoMerge` by itself. */
+  readonly skipVerify?: boolean
 }
 export interface DeliverResult {
   readonly ok: boolean; readonly reason?: string; readonly ref?: string; readonly from?: string; readonly base?: string
@@ -210,7 +212,8 @@ export function deliverEdge(repo: string, opts: DeliverOptions = {}): DeliverRes
       if (!existing && git(repo, 'symbolic-ref', '--quiet', '--short', 'HEAD').out === branch) return fail(`BRANCH_CHECKED_OUT: ${branch} is checked out`);
       const cand = readLock(stage), proofsOff = typeof cand === 'string' ? lock.params.proofsOff !== undefined : cand.params.proofsOff !== undefined;
       let readyToAutoMerge = false, testCount = 0, proven = false, verifyReason: string | undefined;
-      if (clean && typeof cand !== 'string' && cand.bedrockRef === kit.ref) {
+      if (clean && opts.skipVerify === true) verifyReason = "VERIFY_SKIPPED: left to the pull request's checks";
+      else if (clean && typeof cand !== 'string' && cand.bedrockRef === kit.ref) {
         const v = run(stage, ['npm', 'run', 'verify'], env, { timeout: 300_000, maxBuffer: 1 << 26 });
         const st = git(stage, 'status', '--porcelain', '--', '.', ':!node_modules');
         const cleanTree = st.ok && st.out === '' && git(stage, 'rev-parse', 'HEAD').out === newCommit;
@@ -231,18 +234,20 @@ export function deliverEdge(repo: string, opts: DeliverOptions = {}): DeliverRes
     } catch (err) { return fail(`UNEXPECTED_ERROR: ${err instanceof Error ? err.message : String(err)}`); }
   } finally { kit.cleanup(); }
 }
-/** `siso deliver <client-dir> [--ref <40-hex|vX.Y.Z>] [--dry-run]`: prints DeliverResult JSON; exit 0 ok, 1 refused, 2 usage. */
+/** `siso deliver <client-dir> [--ref <40-hex|vX.Y.Z>] [--dry-run] [--skip-verify]`: prints DeliverResult JSON; exit 0 ok, 1 refused, 2 usage. */
 export function deliverMain(args: readonly string[]): number {
   let parsed;
-  try { parsed = parseArgs({ args: [...args], allowPositionals: true, options: { 'dry-run': { type: 'boolean' }, ref: { type: 'string' } } }); }
+  const flag = { type: 'boolean' } as const;
+  try { parsed = parseArgs({ args: [...args], allowPositionals: true, options: { 'dry-run': flag, 'skip-verify': flag, ref: { type: 'string' } } }); }
   catch (e) { process.stderr.write(`siso deliver: ${e instanceof Error ? e.message : String(e)}\n`); return 2; }
   const target = parsed.positionals[0];
   if (target === undefined) {
-    process.stderr.write('usage: siso deliver <client-dir> [--ref <40-hex|vX.Y.Z>] [--dry-run]\n'
+    process.stderr.write('usage: siso deliver <client-dir> [--ref <40-hex|vX.Y.Z>] [--dry-run] [--skip-verify]\n'
       + '  env: SISO_DELIVER_ENV=VAR1,VAR2 adds allowlisted env vars for child commands\n');
     return 2;
   }
-  const opts: DeliverOptions = { dryRun: parsed.values['dry-run'] === true, ...(parsed.values.ref === undefined ? {} : { ref: parsed.values.ref }) };
+  const { ref, 'dry-run': dryRun = false, 'skip-verify': skipVerify = false } = parsed.values;
+  const opts: DeliverOptions = { dryRun, skipVerify, ...(ref === undefined ? {} : { ref }) };
   const res = deliverEdge(resolve(target), opts);
   process.stdout.write(`${JSON.stringify(res, null, 2)}\n`);
   return res.ok ? 0 : 1;
