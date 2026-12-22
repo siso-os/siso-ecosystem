@@ -1618,7 +1618,7 @@
       "file": "packages/packs/pack-contract.ts",
       "search": "if (CLOCK_WORD.test(t) || CRON_EXPR.test(t) || ISO_DURATION.test(t)) {",
       "replace": "if (false) {",
-      "test": "node --test packages/packs/packs.test.ts",
+      "test": "node --test packages/packs/packs.test.ts packages/packs/horizontal-physics.test.ts",
       "tier": "unit",
       "author": "v1.5.0 planter"
     },
@@ -1628,7 +1628,7 @@
       "file": "packages/packs/horizontal-physics.ts",
       "search": "if (debits !== credits) throw new UnbalancedEntryError(",
       "replace": "if (debits < -1) throw new UnbalancedEntryError(",
-      "test": "node --test packages/packs/horizontal-physics.test.ts",
+      "test": "node --test packages/packs/packs.test.ts packages/packs/horizontal-physics.test.ts",
       "tier": "unit",
       "author": "v1.5.0 planter"
     },
@@ -1638,7 +1638,7 @@
       "file": "packages/packs/horizontal-physics.ts",
       "search": "if (defs.some((d) => (d.denies ?? []).some((p) => matches(p, capability)))) return false;",
       "replace": "if (defs.length < 0) return false;",
-      "test": "node --test packages/packs/horizontal-physics.test.ts",
+      "test": "node --test packages/packs/packs.test.ts packages/packs/horizontal-physics.test.ts",
       "tier": "unit",
       "author": "adopt-business-core"
     },
@@ -1648,7 +1648,7 @@
       "file": "packages/packs/horizontal-physics.ts",
       "search": "if (actor.id === a.requester) return refuse(\"four-eyes",
       "replace": "if (actor.id === \"\") return refuse(\"four-eyes",
-      "test": "node --test packages/packs/horizontal-physics.test.ts",
+      "test": "node --test packages/packs/packs.test.ts packages/packs/horizontal-physics.test.ts",
       "tier": "unit",
       "author": "adopt-business-core"
     },
