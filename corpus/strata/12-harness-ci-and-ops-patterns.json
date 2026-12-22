@@ -428,6 +428,74 @@
           "always permanent forever ignored exceeded raise raising expired nobody fixes keep remove useless"
         ]
       ]
+    },
+    {
+      "id": "S12-031",
+      "status": "PROVEN",
+      "title": "An Empty Answer After a Failed Read Is Not Zero: Say the Rate Limit Was Hit",
+      "summary": "A script that hides a refused request prints nothing, and nothing reads as an empty queue or no findings. Print the refusal, the limit and when it resets, and exit non-zero. Count how many requests a loop will make before starting it, because every agent on one login shares the same hourly limit.",
+      "principle": "Nothing found and could not look are different answers. Give them different words.",
+      "physics": "Measured 22 Dec 2026: a merge-queue query returned nothing and was read as an empty queue. The real answer was a rate-limit refusal. The login allows 5,000 REST requests an hour, shared by every agent that uses it.",
+      "bedrockMapping": "Test each reader of a remote service with a refused request (403 or 429). It must fail loudly and never print an empty list.",
+      "tags": [
+        "rate limit",
+        "hourly limit",
+        "429",
+        "403",
+        "quota",
+        "empty result",
+        "swallowed error"
+      ],
+      "topicPairs": [
+        [
+          "github gh api rate limit limits limited hourly quota requests 429 403 refused exhausted throttled",
+          "hit reached empty nothing none zero queue looks error errors hidden swallowed silent exceeded shared agents out used reset"
+        ]
+      ]
+    },
+    {
+      "id": "S12-032",
+      "status": "PROVEN",
+      "title": "Compare Like With Like: Cold With Cold, Warm With Warm, on the Same Load",
+      "summary": "A before figure from a cold cache against an after figure from a warm one credits the change with the cache's work. Record cache state and machine load beside every timing, and compare matching pairs. On a busy machine report processor time as well as elapsed time.",
+      "principle": "A speed-up is a claim about one change. Everything else has to stay the same.",
+      "physics": "Measured 22 Dec 2026: a type check was first reported as 60 s down to 1.4 s. The matching pairs were 3.9 s to 1.4 s warm and 60.8 s to 4.4 s cold.",
+      "bedrockMapping": "Take the before and after figures in one run on one machine, and store cache state with each.",
+      "tags": [
+        "benchmark",
+        "cold cache",
+        "warm cache",
+        "before and after",
+        "cpu time"
+      ],
+      "topicPairs": [
+        [
+          "benchmark benchmarks timing timings measure measured measurement speedup faster compare comparison before after fair",
+          "cold warm cache cached load loaded busy processor cpu elapsed misleading unfair wrong honest"
+        ]
+      ]
+    },
+    {
+      "id": "S12-033",
+      "status": "PROVEN",
+      "title": "Confirm the Planted Fault Is in the File, and Was Caught for the Reason You Planted It",
+      "summary": "A fault that never reached the file proves nothing when the test stays green. A fault caught by a different rule proves nothing about the rule under test. Show the diff before the run, and match the rule's name in the output after it.",
+      "principle": "A red result is evidence only when it names what you broke.",
+      "physics": "Measured 22 Dec 2026, twice. One fault was mangled by the separator used to plant it, so its miss meant nothing. A planted type error looked caught by a check that has no type checker: the line was also an unused export. Planted without the export, it passed.",
+      "bedrockMapping": "Assert the rule id in the output, not only the exit code.",
+      "tags": [
+        "planted fault",
+        "mutation test",
+        "false catch",
+        "killing test",
+        "exit code"
+      ],
+      "topicPairs": [
+        [
+          "planted plant fault faults mutant mutants mutation bug seeded killing",
+          "applied apply missed miss caught wrong reason proves nothing false confirm really exit"
+        ]
+      ]
     }
   ]
 }
