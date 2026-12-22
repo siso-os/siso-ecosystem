@@ -2,7 +2,7 @@
 import { ACTIONS, WRITE_ACTIONS, isObject } from "./spec.ts";
 import type { Action, FieldSpec, GraphPlan, Plan, RelationSpec, ScopeSpec, Sensitivity, Spec, TierPlan, TierSpec } from "./spec.ts";
 import {
-  foreignKeyDdl, refPredicate, rowPredicate, scopePredicate, tenantKeyDdl, tenantPredicate, viewName, writeCheck, writtenRelations,
+  foreignKeyDdl, refPredicate, rowPredicate, scopePredicate, tenantKeyDdl, tenantPredicate, uniqueKeyDdl, viewName, writeCheck, writtenRelations,
 } from "./emit-sql.ts";
 import { extractSlice } from "./emit-http.ts";
 export interface Counterexample {
@@ -431,6 +431,10 @@ function checkSchema(gp: GraphPlan, schemaSql: string, fail: Fail): void {
       }
     }
     for (const f of spec.fields) {
+      if (f.unique && !has(uniqueKeyDdl(spec, f))) {
+        fail({ ...base, check: CHECKS.P9, field: f.name,
+          evidence: uniqueKeyDdl(spec, f).trim(), message: `two rows of one tenant can hold the same ${f.name}` });
+      }
       if (f.tag !== "minor_money") continue;
       if (!lines.some((l) => l.startsWith(`  ${f.name} bigint`) || l.startsWith(`  ${f.name} integer`))) {
         fail({ ...base, check: CHECKS.P7, field: f.name, sensitivity: f.tag,

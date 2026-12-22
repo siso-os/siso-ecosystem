@@ -16,6 +16,7 @@ import { performance } from "node:perf_hooks";
 import { findPoolPgBin, PgConn, PgWireError as PgError } from "../db/index.ts";
 import { buildPlan, checkSpec, compile, EdgRefusal, EdgSpecError, emitPlatformSql, parseSpecText, proveStatic, verifyEmitted } from "./index.ts";
 import type { Proof } from "./index.ts";
+import { emitSql } from "./emit-sql.ts";
 import type { Actor, Db, Handler, HandlerDeps, HttpRequest, Row, Sql } from "./http-runtime.ts";
 
 interface EdgPgConn {
@@ -141,6 +142,16 @@ describe("EDG v2 static prover: 2-entity relational graph", () => {
     assert.match(c.sql.schemaSql, /CONSTRAINT orders_customer_id_fk FOREIGN KEY \(cafe_id, customer_id\) REFERENCES cafe\.customers \(cafe_id, id\)/);
     assert.match(c.sql.schemaSql, /CONSTRAINT customers_tenant_key UNIQUE \(cafe_id, id\)/);
     assert.match(c.sql.policySql, new RegExp(`customer_insert ON cafe\\.orders .*WITH CHECK \\(.* AND ${EXISTS_RE}\\);`));
+  });
+
+  it("a unique field holds a value once in each tenant, and a schema that lost the key is refused", () => {
+    const once = setField("order", "status", "text internal required unique max=40");
+    const keys = (text: string): string[] => emitSql(buildPlan(parseSpecText(text))).schemaSql.match(/ UNIQUE \(.*\)/g) ?? [];
+    assert.match(emitSql(buildPlan(parseSpecText(once))).schemaSql, /^  CONSTRAINT orders_status_key UNIQUE \(cafe_id, status\),?$/m);
+    assert.deepEqual(keys(once).filter((k) => !keys(SPEC).includes(k)), [" UNIQUE (cafe_id, status)"], "no other field got one");
+    const p = refusal(once, { schemaSql: (s) => s.replace("UNIQUE (cafe_id, status)", "UNIQUE (cafe_id, status, id)") });
+    assert.deepEqual(p.violations.map((v) => [v.check.slice(0, 6), v.field, v.message]),
+      [["EDG-P9", "status", "two rows of one tenant can hold the same status"]]);
   });
 
   const noBaristaOnCustomers = rulesEdit("customer", (r) => r.filter((x) => !x.startsWith("allow barista")));

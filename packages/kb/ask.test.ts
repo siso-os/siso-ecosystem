@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, it, type TestContext } from 'node:test';
 import { answerLines, askSure, formatAnswer, loadShelf, type Shelf } from './ask.ts';
+import { loadMap, place, type Problem } from './map.ts';
 import { objs, parseJsonText, readJson, str, type Json } from './parse.ts';
 import { spoken, stem, words } from './words.ts';
 
@@ -92,6 +93,15 @@ describe('siso ask', () => {
     assert.match(text, /move[\s\S]*\nClosest records, which may not answer it:\n1\. Pelican ponds[\s\S]*\nToo broad\?/);
     const both = small(t, { atoms: [{ id: 'N-1', mechanism: 'Keep a pelican pond clean' }] }).ask('keep a pelican pond clean');
     assert.deepEqual([both.known, both.mapped], [true, false], 'a record that answers it needs no map');
+  });
+
+  it('leads every way of asking that is on the map to its own answer, and is not sure when two problems share one', () => {
+    const map = loadMap(ROOT), lost = map.flatMap((p) => [p.question, ...p.asked].filter((q) => place(map, [q]).problem?.id !== p.id));
+    assert.deepEqual([map.length > 100, lost], [true, []]);
+    const [first = assert.fail(), second = assert.fail()] = map.map((p) => ({ ...p, asked: ['Is the heron late?', 'a newt'] }));
+    const home = (problems: readonly Problem[], question: string): string => place(problems, [question]).problem?.id ?? '';
+    assert.equal(home([first, second], 'is the heron late'), '', 'both have it');
+    assert.equal(home([first, map[1] ?? second], 'late, that heron'), first.id, 'the same words in another order');
   });
 
   it('misleads nobody: with an expert\'s words the records answer, for a plain question only the map does', () => {

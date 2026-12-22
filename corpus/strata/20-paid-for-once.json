@@ -349,6 +349,21 @@
     "claims",
     "sampling"
    ]
+  },
+  {
+   "id": "S20-026",
+   "status": "CANDIDATE",
+   "title": "The Starting App Made Two Promises That Nobody Had Tried to Break",
+   "summary": "When a part promises that something cannot happen, try to make it happen, on the real database and with the real role. A test that reads the names of the fields proves nothing.",
+   "principle": "A promise is what the system refuses, not what its description says.",
+   "physics": "Found 22 Dec 2026 on a real Postgres. The app that a new business of ours starts from promised that two people approve a payment. One person could ask, say yes twice in the name of others, and raise the amount from 250 to 99,000 afterwards. It also let the owner change a bill that had been sent, delete it, and use its number again. The tests were green: they checked that the fields were there. A right version of the approvals had been in the same repo all along. No business had been started from the app yet.",
+   "bedrockMapping": "The weak copy is gone, and every new app gets packages/approvals/approvals.pg.sql. Nobody is given the right to change or delete a bill: packages/packs/universal-starter.test.ts. GOALS/map/trust.json, trust/second-person and trust/sending-a-bill.",
+   "tags": [
+    "approvals",
+    "invoices",
+    "claims",
+    "starting app"
+   ]
   }
  ]
 }

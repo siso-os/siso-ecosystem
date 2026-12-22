@@ -16,7 +16,8 @@
     "how should people log in to our app",
     "log a staff member out everywhere at once",
     "failed logins lock everyone out",
-    "log out of all devices"
+    "log out of all devices",
+    "which login library should I use"
    ],
    "ideal": "Proving who you are takes one touch, and cannot be stolen or forgotten.",
    "needs": [],
@@ -118,6 +119,51 @@
     "Letting a program use its own power for whoever asks. It cannot tell its two masters apart: http://cap-lore.com/CapTheory/ConfusedDeputy.html"
    ],
    "next": "Take every route from the route list, call it as somebody with no rights, and demand a refusal."
+  },
+  {
+   "id": "trust/second-person",
+   "question": "How do you make sure that a second person really agreed?",
+   "also": "approval workflow four eyes maker checker dual control sign-off segregation of duties",
+   "asked": [
+    "two people have to sign off",
+    "approval before a payment goes out",
+    "nobody may approve their own request",
+    "the manager must approve it first",
+    "somebody changed the amount after it was approved",
+    "build an approval workflow"
+   ],
+   "ideal": "Somebody else looked at exactly what is going to happen and said yes in their own name, and then only that happens.",
+   "needs": [
+    "trust/what-may-you-do"
+   ],
+   "today": [
+    {
+     "says": "Let the database refuse a yes from the person who asked, a second yes from the same person, and a yes from a program.",
+     "sure": "held",
+     "from": "packages/approvals/approvals.pg.sql"
+    },
+    {
+     "says": "A yes belongs to one exact request. When the amount changes, everybody says yes again.",
+     "sure": "held",
+     "from": "packages/approvals/approvals.ts"
+    },
+    {
+     "says": "Write each yes on a line of its own that nobody can edit. A box on the request can be filled in by the wrong person, and changed.",
+     "sure": "held",
+     "from": "packages/approvals/approvals-pg.test.ts"
+    },
+    {
+     "says": "Show the amount and who gets it, not only \"do you want to continue?\". In 2020 three people at Citibank agreed to a payment that sent out 894 million dollars by mistake. The warning on the screen named no amount.",
+     "sure": "shown",
+     "from": "https://caselaw.findlaw.com/court/us-2nd-circuit/1911624.html"
+    }
+   ],
+   "gap": "Our rules know that a second person said yes. They cannot know whether that person looked.",
+   "failed": [
+    "Two boxes on the request, for a first and a second name. Our starting app had them until 22 December 2026. One person could ask, fill in both, and raise the amount afterwards: corpus/strata/20-paid-for-once.json"
+   ],
+   "disagree": null,
+   "next": "Let people approve made-up payments of which one in twenty is wrong. Count how many they stop, with the amount in large type and without."
   },
   {
    "id": "trust/strange-code",
@@ -641,6 +687,63 @@
    ],
    "gap": "No check here refuses a payment message whose signature nobody checked.",
    "next": "Pay in every product of ours with a test card that needs the bank to confirm, with one that is refused, and with one whose message arrives twice. Write down what the customer sees and what the books say."
+  },
+  {
+   "id": "trust/sending-a-bill",
+   "question": "How do you send a bill that is right, and get it paid?",
+   "also": "invoice billing credit note vat tax sequential number void overdue reminder e-invoice",
+   "asked": [
+    "send an invoice",
+    "make an invoice for a customer",
+    "the invoice is wrong and the customer already has it",
+    "can I delete an invoice",
+    "which number should the next invoice have",
+    "what has to be on an invoice",
+    "a customer has not paid the invoice"
+   ],
+   "ideal": "The bill is right the first time, nobody can change it quietly, and it is paid without anybody having to chase.",
+   "needs": [
+    "trust/money",
+    "purpose/reaching-people"
+   ],
+   "today": [
+    {
+     "says": "A bill that was sent stays as it was. Send a second paper that names the first one and puts it right. The starting app gives nobody the right to change an amount or delete a bill.",
+     "sure": "held",
+     "from": "packages/packs/universal-starter.test.ts"
+    },
+    {
+     "says": "Give each bill the next number in a row, and never the same one twice. Tax offices in the EU and the UK ask for it when there is VAT on the bill.",
+     "sure": "said",
+     "from": "https://www.gov.uk/guidance/record-keeping-for-vat-notice-70021"
+    },
+    {
+     "says": "Do not take that number from the counter inside the database. It skips one each time a save fails.",
+     "sure": "said",
+     "from": "https://www.postgresql.org/docs/current/functions-sequence.html"
+    },
+    {
+     "says": "Send a reminder soon after the day has passed. In a trial with Australian businesses that owed tax, a letter raised the share that paid by 25 points. Waiting longer brought nothing extra, and above 7,500 dollars the letter changed nothing.",
+     "sure": "shown",
+     "from": "https://docs.iza.org/dp11599.pdf"
+    },
+    {
+     "says": "Ask for which country the bill is. In Vietnam the tax office wants many of them as data, and a wrong one is replaced or corrected there, not cancelled.",
+     "sure": "said",
+     "from": "https://assets.kpmg.com/content/dam/kpmgsites/vn/pdf/2025/04/decree70-amending-decree-123-en.pdf"
+    },
+    {
+     "says": "Between businesses in two EU countries, a bill has to reach the tax office as data from 1 July 2030.",
+     "sure": "said",
+     "from": "https://taxation-customs.ec.europa.eu/taxation/vat/vat-digital-age-vida_en"
+    }
+   ],
+   "gap": "The starting app refuses a number that was used before, but nothing hands out the next one, and it has no paper that corrects a bill. Nothing of ours writes a bill in the form that a tax office reads.",
+   "failed": [
+    "Letting the owner of the business change everything. Until 22 December 2026 the starting app took two bills with one number, changed the amount of one that was already sent, and deleted it."
+   ],
+   "disagree": null,
+   "next": "Hand out the number at the moment a bill is sent, from a row that is locked while it is used. Then send two hundred bills at once, break some of the saves, and look for holes."
   },
   {
    "id": "trust/who-sent-this",
