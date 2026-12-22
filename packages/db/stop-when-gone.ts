@@ -3,10 +3,11 @@
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 
-const STOP = 'cat >/dev/null; "$0" -D "$1" -m immediate -w stop; rm -rf "$2"';
+const STOP = 'cat >/dev/null; "$0" -D "$1" -m immediate -w stop 2>/dev/null; rm -rf "$2"';
 
 /** Stops the throwaway server in `data` and deletes `root` once this process is gone, however it went. */
 export function stopWhenGone(bin: string, data: string, root: string): void {
   // The watcher waits for the end of a pipe that only this process holds. The kernel closes it when the process dies.
-  spawn('/bin/sh', ['-c', STOP, join(bin, 'pg_ctl'), data, root], { detached: true, stdio: ['pipe', 'ignore', 'ignore'] }).unref();
+  // It keeps our stderr open until it is done, so whoever waits for our output to end waits for the clean-up too.
+  spawn('/bin/sh', ['-c', STOP, join(bin, 'pg_ctl'), data, root], { detached: true, stdio: ['pipe', 'ignore', 'inherit'] }).unref();
 }
