@@ -246,7 +246,7 @@ export function seedFiles(name: string, starter?: InitOptions['starter']): Stamp
   return [
     { path: 'package.json', body: `${JSON.stringify({
       name, version: '0.0.0', private: true, type: 'module', engines: { node: '>=22.18' },
-      scripts: { verify: 'node .agents/siso-kit.ts verify .', typecheck: 'node .agents/siso-kit.ts typecheck .', test, 'check:fast': 'node .agents/siso-kit.ts doctor .', 'prove:verify-live': 'node .agents/siso-kit.ts prove . check --verify-live' },
+      scripts: { verify: 'node .agents/siso-kit.ts verify .', typecheck: 'node .agents/siso-kit.ts typecheck .', test, 'check:fast': 'node .agents/siso-kit.ts verify . --no-test', 'prove:verify-live': 'node .agents/siso-kit.ts prove . check --verify-live' },
       exports: starter?.exports, dependencies: {}, devDependencies: { '@types/node': '22.20.7', typescript: '6.0.3' },
     }, null, 2)}\n` },
     { path: 'tsconfig.json', body: `${JSON.stringify({ compilerOptions, include: ['**/*.ts', '**/*.tsx'], exclude: ['node_modules', '.out', 'scratch', '.bedrock', '.siso-kit', '**/fixtures/**'] }, null, 2)}\n` },

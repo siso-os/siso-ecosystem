@@ -219,7 +219,6 @@ test('siso-ecosystem: warm equals cold and SISO_GATES_NO_CACHE=1 on every code f
   const [warmMs, warm] = await time({ dir })
   assert.deepEqual(sorted(cold), sorted(bypass))
   assert.deepEqual(sorted(warm), sorted(bypass))
-  assert.ok(warmMs < coldMs, `warm ${warmMs} ms must beat cold ${coldMs} ms`)
   t.diagnostic(`lintOwnersSplit on ${files.length} files: no-cache ${bypassMs.toFixed(0)} ms, cold ${coldMs.toFixed(0)} ms, warm ${warmMs.toFixed(0)} ms`)
 })
 

@@ -313,6 +313,23 @@ test('kit.lock never leaks developer /home/ or /Users/ paths while local launche
   assert.doesNotMatch(raw, /\/(?:home|Users)\/[A-Za-z0-9._-]+/, `kit.lock leaked a local home path: ${raw}`);
 });
 
+test("a new repo's check:fast, which the end-of-turn hook runs, is green as stamped and red on a type error", (t) => {
+  const dir = makeTmp(t, 'kit-check-fast');
+  init(dir, { name: 'check-fast', role: 'client', liveHosts: [], trunks: ['main'], owners: ['@acme/ci'] }, { git: true });
+  const pkg = parseJson(readFileSync(join(dir, 'package.json'), 'utf8'));
+  const script = isRecord(pkg) && isRecord(pkg['scripts']) ? String(pkg['scripts']['check:fast']) : '';
+  const [node, launcher, ...args] = script.split(' ');
+  assert.deepEqual([node, launcher], ['node', '.agents/siso-kit.ts'], script);
+  // The launcher refuses a kit with uncommitted changes, so run the script's own arguments on this checkout.
+  const fast = () => spawnSync(process.execPath, [join(import.meta.dirname, 'siso-kit.ts'), ...args], { cwd: dir, encoding: 'utf8' });
+  const clean = fast();
+  assert.equal(clean.status, 0, clean.stdout + clean.stderr);
+  put(dir, { 'packages/app/index.ts': 'export const greet = (who: string): number => who;\n' });
+  const broken = fast();
+  assert.equal(broken.status, 1, broken.stdout + broken.stderr);
+  assert.match(broken.stdout + broken.stderr, /typecheck\/TS2322/);
+});
+
 const stampWith = (dir: string, version: string): ReturnType<typeof readLock> => {
   init(dir, { name: 'drift-alarm-probe', role: 'client', liveHosts: [], trunks: [], owners: [] }, { git: false });
   const raw = parseJson(readFileSync(join(dir, 'kit.lock'), 'utf8'));

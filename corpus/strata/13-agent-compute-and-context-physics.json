@@ -63,6 +63,53 @@
           "existing already exists reuse built tool tools module modules repo repos command commands ours have missed"
         ]
       ]
+    },
+    {
+      "id": "S13-017",
+      "status": "PROVEN",
+      "title": "Check Types Once at the End of a Turn, Not After Every Edit",
+      "summary": "Run types, lint and rules on the changed work once, when the agent says it is done. Stay silent on success and block with the file and line on failure. Do not add a check after every edit: agents already check soon after editing, and a diagnostic on half-finished code sends them after errors that would have gone away. Plant a type error now and then to prove the end-of-turn check still looks at types.",
+      "principle": "A gate belongs where work is handed over.",
+      "physics": "One small public study (12 seeded pairs, one seed, github.com/ianbarber/lsps-for-llms): bad work was accepted 11 of 12 times with no checker, 11 of 12 with a diagnostic after every edit, and 1 of 12 with a gate at submission. Measured 22 Dec 2026: all 287 sampled TypeScript edits were already followed by a check, half of them within 20 seconds. In two repositories the end-of-turn check had no type check, so a planted type error passed. Adding one took the check from about 1 s to between 1 and 4 s.",
+      "bedrockMapping": "The Stop hook runs npm run check:fast. The kit's template runs siso-kit verify . --no-test there: types, lint and doctor together.",
+      "tags": [
+        "typecheck",
+        "stop hook",
+        "end of turn",
+        "post-edit hook",
+        "diagnostics",
+        "lsp"
+      ],
+      "topicPairs": [
+        [
+          "typecheck typechecks type types check checks lint diagnostics lsp compiler hook hooks verify",
+          "every each edit edits after end turn stop finish finishing done submission when agent agents"
+        ]
+      ]
+    },
+    {
+      "id": "S13-018",
+      "status": "PROVEN",
+      "title": "Agents Lose More Time Waiting Than Checking: Measure the Loop Before Buying a Faster Compiler",
+      "summary": "Add up where the time goes before speeding up a tool. Sleeping and polling cost far more than type checks, so a faster compiler alone barely moves the loop. Replace a wait with an event that wakes the agent, and give it other work meanwhile. Read the largest value beside each total, because one forgotten call can double it.",
+      "principle": "Speeding up the smallest slice leaves the loop as it was.",
+      "physics": "Measured 22 Dec 2026 over 32,709 tool calls in 408 agent sessions: sleeping and polling 687 minutes, tests 261, verify 200, type checks 95. The raw waiting total was 1,386 minutes, but one call accounted for 699 of them.",
+      "bedrockMapping": "Subscribe to the merge or the finished job instead of sleeping in a loop. Judge a faster tool by its share of the whole loop.",
+      "tags": [
+        "waiting",
+        "polling",
+        "sleep loop",
+        "iteration loop",
+        "bottleneck",
+        "tsc-rs",
+        "tsgo"
+      ],
+      "topicPairs": [
+        [
+          "agent agents loop iteration session sessions compiler typescript tsgo tsc typecheck",
+          "slow slower waiting wait waits polling poll sleep sleeping idle faster speed bottleneck worth"
+        ]
+      ]
     }
   ]
 }

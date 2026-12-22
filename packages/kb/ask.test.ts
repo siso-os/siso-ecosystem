@@ -1,0 +1,173 @@
+// ask over the real corpus: the right record comes near the top, an uncovered question gets "we do not know yet", and
+// every corpus file is searchable whether or not the index has caught up with it.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { describe, it, type TestContext } from 'node:test';
+import { answerLines, formatAnswer, loadShelf, stem, type Shelf } from './ask.ts';
+import { objs, parseJsonText, readJson, str, type Json } from './parse.ts';
+
+const ROOT = resolve(import.meta.dirname, '../..');
+const SHELF = loadShelf(ROOT, join(ROOT, 'corpus'));
+const SET = readJson(join(import.meta.dirname, 'fixtures/ask-questions.json')) as Json;
+const answerable = objs(SET['answerable']), unanswerable = objs(SET['unanswerable']);
+
+/** Rank of the first accepted record, from 1; 0 when none came back. A bare `#id` must match the whole id. */
+function rank(row: Json, also: readonly string[]): number {
+  const accept = (Array.isArray(row['accept']) ? row['accept'] : []).map((a) => str(a).toLowerCase())
+    .map((a) => (a.startsWith('#') && !a.includes(' ') ? `${a} ` : a));
+  return 1 + SHELF.ask(str(row['q']), 5, also).answers.findIndex(({ record: r }) => accept.some((a) => `${r.ref} ${r.title} `.toLowerCase().includes(a)));
+}
+const inTopThree = (also: (row: Json) => string[]): number => answerable.map((q) => rank(q, also(q))).filter((n) => n >= 1 && n <= 3).length;
+
+/** A shelf of made-up records, so a test can say exactly what comes back. */
+function small(t: TestContext, corpus: Json, files: Readonly<Record<string, string>> = {}): Shelf {
+  const dir = mkdtempSync(join(tmpdir(), 'siso-ask-'));
+  t.after(() => { rmSync(dir, { recursive: true, force: true }); });
+  for (const sub of ['corpus/strata', 'docs/adr']) mkdirSync(join(dir, sub), { recursive: true });
+  writeFileSync(join(dir, 'corpus/corpus-index.json'), JSON.stringify({ entries: [] }));
+  writeFileSync(join(dir, 'corpus/strata/new.json'), JSON.stringify(corpus));
+  for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text);
+  return loadShelf(dir, join(dir, 'corpus'));
+}
+
+describe('siso ask', () => {
+  it('finds a right record in the first three, more often when the asker adds expert words', () => {
+    assert.equal(answerable.length, 44);
+    const plain = inTopThree(() => []), expert = inTopThree((q) => [str(q['also'])]);
+    assert.ok(plain >= 28, `plain questions: ${plain} of 44`);
+    assert.ok(expert >= 40, `with expert words: ${expert} of 44`);
+  });
+
+  it('says it does not know instead of offering a neighbour as the answer', () => {
+    const claimed = unanswerable.filter((q) => SHELF.ask(str(q['q'])).known || SHELF.ask(str(q['q']), 5, [str(q['also'])]).known).map((q) => str(q['q']));
+    assert.deepEqual(claimed, []);
+    const text = formatAnswer(SHELF.ask('configure a bgp route reflector'));
+    assert.match(text, /^We do not know yet/);
+    assert.match(text, /--also/);
+    assert.equal(SHELF.ask('how do we').known, false, 'a question with no topic has no answer');
+  });
+
+  it('answers the question that first showed the old searches were blind', () => {
+    const r = SHELF.ask('how do I add a column to a big postgres table without locking it', 3, ['schema migration lock_timeout blocking lock']);
+    assert.equal(r.known, true);
+    assert.equal(r.answers[0]?.record.ref, 'rules.json#migrations-forward');
+  });
+
+  it('marks a dead end as one', () => {
+    assert.match(formatAnswer(SHELF.ask('should a small team use bazel or nix', 3)), /DO NOT: Bazel/);
+  });
+
+  it('lists a record once when two loaders read the same file', () => {
+    const ids = SHELF.records.map((r) => `${r.ref.replace('corpus:', 'corpus/')} ${r.title}`);
+    assert.equal(new Set(ids).size, ids.length);
+  });
+
+  it('reads one word in its different forms as the same word', () => {
+    for (const forms of [
+      ['cache', 'cached', 'caching', 'caches'], ['migrate', 'migration', 'migrations', 'migrating'], ['retry', 'retries'], ['run', 'running'],
+    ]) {
+      assert.equal(new Set(forms.map(stem)).size, 1, forms.map((f) => `${f}=${stem(f)}`).join(' '));
+    }
+    for (const word of ['status', 'process', 'analysis', 'bus']) assert.equal(stem(word), word);
+  });
+
+  it('finds a corpus file the index does not list yet, and titles a record by what it says', (t) => {
+    const shelf = small(t, { atoms: [{ id: 'N-1', mechanism: 'Pelican queue drains slowly under backpressure', physics: 'one consumer holds the lease' }] });
+    const r = shelf.ask('why does the pelican queue drain slowly');
+    assert.equal(r.known, true);
+    assert.equal(r.answers[0]?.record.title, 'Pelican queue drains slowly under backpressure');
+  });
+
+  it('exits 0 with an answer, 1 without one, 2 on bad usage; JSON says `known` and exits 0', () => {
+    const run = (...args: string[]) => spawnSync(process.execPath, [join(ROOT, 'bin/siso-kb.ts'), 'ask', '--repo', ROOT, ...args], { encoding: 'utf8' });
+    const hit = run('--json', 'our tests fail randomly and pass when rerun', '--also', 'flaky tests quarantine'), body = parseJsonText(hit.stdout) as Json;
+    assert.equal(hit.status, 0, hit.stderr);
+    assert.equal(body['schema'], 'siso.kb-ask/1');
+    assert.ok(objs(body['answers']).every((a) => str(a['ref']) !== '' && str(a['title']) !== ''));
+    assert.equal(run('configure a bgp route reflector').status, 1);
+    const miss = run('--json', 'configure a bgp route reflector');
+    assert.deepEqual([miss.status, (parseJsonText(miss.stdout) as Json)['known']], [0, false]);
+    assert.equal(run('--limit', '0', 'anything').status, 2);
+    const bare = run();
+    assert.equal(bare.status, 2);
+    assert.match(bare.stderr, /ask <question.*\| query <term/s);
+  });
+
+  it('takes one answer or several phrasings through the one `siso` command, and reads the corpus', () => {
+    const ask = (...args: string[]): Json[] => {
+      const r = spawnSync(process.execPath, [join(ROOT, 'bin/siso.ts'), 'ask', '--json', ...args], { encoding: 'utf8' });
+      assert.equal(r.status, 0, r.stderr);
+      return objs((parseJsonText(r.stdout) as Json)['answers']);
+    };
+    const phrasings = ['--also', 'schema migration lock_timeout blocking lock', '--also', 'forward only database migration'];
+    const [first, ...rest] = ask('--limit', '1', 'how do I add a column', ...phrasings);
+    assert.deepEqual([str(first?.['ref']), rest.length], ['rules.json#migrations-forward', 0]);
+    assert.ok(ask('--limit', '20', 'flaky tests quarantine').some((a) => str(a['ref']).startsWith('corpus:')));
+  });
+
+  it('leaves a short word alone', () => {
+    assert.deepEqual(['ties', 'aws', 'use'].map(stem), ['tie', 'aws', 'use']);
+  });
+
+  it('finds a record through another word for the same idea', (t) => {
+    const pairs = [
+      ['flaky', 'intermittent'], ['idempotent', 'idempotency'], ['judge', 'evaluator'], ['licence', 'license'], ['agent', 'subagent'],
+    ] as const;
+    const shelf = small(t, { atoms: pairs.map(([word], i) => ({ id: `N-${i}`, mechanism: `${word} pelican number ${i}` })) });
+    for (const [i, [, asked]] of pairs.entries()) assert.equal(shelf.ask(asked).answers[0]?.record.ref, `corpus:strata/new.json#N-${i}`, asked);
+  });
+
+  it('weighs a rare word above a common one, and names the words nobody has written about', (t) => {
+    const shelf = small(t, { atoms: [{ id: 'N-1', mechanism: 'Pelican queue' }, { id: 'N-2', mechanism: 'Heron queue' }] });
+    const r = shelf.ask('x pelican zebra mechanism undefined');
+    assert.deepEqual(r.missing, ['zebra', 'mechanism', 'undefined'], 'field names and stray letters are not words of a record');
+    const found = Math.log(1 + 2 / 1.5), absent = Math.log(1 + 2 / 0.5);
+    assert.equal(shelf.ask('pelican zebra').answers[0]?.cover.toFixed(6), (found / (found + absent)).toFixed(6));
+    assert.equal(shelf.ask('pelican queue', 5, ['how do we']).answers[0]?.cover, 1, 'a phrasing with no topic changes nothing');
+  });
+
+  it('returns as many answers as asked for, best first', (t) => {
+    const shelf = small(t, { atoms: Array.from({ length: 30 }, (_, i) => ({ id: `N-${i}`, mechanism: `Pelican fact ${i}` })) });
+    assert.equal(shelf.ask('pelican', 30).answers.length, 30);
+    for (const q of answerable) {
+      const scores = SHELF.ask(str(q['q']), 10).answers.map((a) => a.score);
+      assert.deepEqual(scores, scores.toSorted((a, b) => b - a), str(q['q']));
+    }
+  });
+
+  it('says what a record says: its reason, or else its longest sentence', (t) => {
+    const reason = 'one consumer has a lease.', longest = 'the longest sentence this record holds';
+    assert.equal(reason.length, 25);
+    const shelf = small(t, { atoms: [
+      { id: 'N-1', mechanism: 'Pelican queue', finding: reason, remark: `${longest}, by far` },
+      { id: 'N-2', mechanism: 'Heron nests are tall', aside: 'two words', remark: longest },
+    ] });
+    assert.equal(answerLines(shelf.ask('pelican', 1))[0]?.says, reason);
+    assert.equal(answerLines(shelf.ask('heron', 1))[0]?.says, longest);
+  });
+
+  it('prints rules, decisions and dead ends in full, and only a dead end says when to look again', (t) => {
+    const sentence = `Herons ${'wade slowly and '.repeat(20)}stop.`;
+    const shelf = small(t, { archivedDoNotBuildOn: ['toucan-router is archived upstream'] }, {
+      'rules.json': JSON.stringify({
+        rules: [{ id: 'pelican-first', rule: 'Feed the birds in order', incident: 'Two birds fought over one fish in the pond' }],
+      }),
+      'docs/adr/0001-heron.md': `# Herons go second\n\n${sentence}\n`,
+    });
+    assert.equal(formatAnswer(shelf.ask('pelican', 1)), [
+      '1. Feed the birds in order [ENFORCED]', '   Two birds fought over one fish in the pond', '   from: rules.json#pelican-first', '',
+    ].join('\n'));
+    assert.equal(formatAnswer(shelf.ask('toucan', 1)), [
+      '1. DO NOT: toucan-router is archived upstream [ARCHIVED]', '   toucan-router is archived upstream',
+      '   reopen if: evidence upstream is maintained and license-safe', '   from: corpus:strata/new.json#toucan-router', '',
+    ].join('\n'));
+    const [heron] = answerLines(shelf.ask('heron', 1));
+    assert.deepEqual([heron?.title, heron?.status, heron?.ref, heron?.reopen], ['Herons go second', 'DECIDED', 'docs/adr/0001-heron.md', '']);
+    assert.ok(heron?.says.startsWith('Herons wade') && heron.says.length <= 200, `${heron?.says.length} characters`);
+    assert.equal(formatAnswer(shelf.ask('how do we')), 'We do not know yet: none of 3 records clearly answers this.\n'
+      + 'Ask again with --also "<the words an expert would use>". Still nothing? It is a gap: research it and add what you learn to corpus/.\n');
+  });
+});

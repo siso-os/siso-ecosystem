@@ -2,7 +2,7 @@
 // tombstones.jsonl rows and rejected attempts are dead ends; other attempts and the research dossiers are corpus.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
-import { isObj, objs, readJson, readJsonl, str } from './parse.ts';
+import { isObj, objs, readJson, readJsonl, str, type Json } from './parse.ts';
 import { clip, record } from './record.ts';
 import type { KbRecord } from './record.ts';
 
@@ -42,16 +42,32 @@ export function searchResearch(vault: string, terms: readonly string[]): KbRecor
   return out;
 }
 
-const CORPUS_KEYS = ['atoms', 'blocks', 'builders', 'verticals', 'theses', 'tiers', 'layers', 'questions', 'freeModels', 'candidates', 'landmines', 'archivedDoNotBuildOn'] as const;
+const CORPUS_KEYS = [
+  'atoms', 'blocks', 'builders', 'verticals', 'theses', 'tiers', 'layers', 'questions', 'freeModels', 'candidates', 'landmines', 'archivedDoNotBuildOn',
+  'pillars', 'picks', 'libraryItems', 'permissiveEntries', 'blockedEntries', 'entries', 'sources',
+] as const;
+const ID_KEYS = ['id', 'name', 'slug', 'vertical', 'pick', 'layer'];
+/** Strata name their fields differently. A record is titled by what it says; its bare id is the last resort. */
+const TITLE_KEYS = ['title', 'name', 'vertical', 'work', 'pick', 'mechanism', 'question', 'law', 'whatHappened', 'principle', 'rule', 'claim'];
+const WHY_KEYS = [
+  'thesis', 'finding', 'doctrine', 'summary', 'claim', 'mechanism', 'question', 'rule', 'reason', 'detail', 'trap', 'steal', 'note', 'physicsFloor',
+  'principle', 'coreLaw', 'concreteFixImplemented', 'operationalRule', 'law', 'physics', 'description', 'why', 'decisionGate',
+];
+const pick = (item: Json, keys: readonly string[], not = ''): string => keys.map((k) => str(item[k])).find((v) => v !== '' && v !== not) ?? '';
+
+/** Every corpus file: the ones the index lists, plus any on disk it has not caught up with, so a new file is never invisible. */
+function corpusFiles(corpusDir: string, idx: Json): string[] {
+  const listed = objs(idx['entries']).map((e) => str(e['path'])).filter(Boolean);
+  const nested = files(corpusDir).filter((f) => f.endsWith('.json')).map((f) => relative(corpusDir, f).split(sep).join('/')).filter((f) => f.includes('/'));
+  return [...new Set([...listed, ...nested])];
+}
 
 /** Indexed entries from an external siso-corpus repo (corpus-index.json), loaded on demand. */
 export function loadExternalCorpus(corpusDir: string): KbRecord[] {
   const idx = readJson(join(corpusDir, 'corpus-index.json'));
   if (!isObj(idx)) return [];
   const out: KbRecord[] = [];
-  for (const entry of objs(idx['entries'])) {
-    const rel = str(entry['path']);
-    if (!rel) continue;
+  for (const rel of corpusFiles(corpusDir, idx)) {
     const doc = readJson(join(corpusDir, rel));
     if (!isObj(doc)) continue;
     for (const key of CORPUS_KEYS) {
@@ -62,12 +78,9 @@ export function loadExternalCorpus(corpusDir: string): KbRecord[] {
         }
       }
       for (const item of objs(doc[key])) {
-        const id = str(item['id']) || str(item['name']) || str(item['slug']) || str(item['vertical']);
+        const id = pick(item, ID_KEYS);
         if (!id) continue;
-        const title = str(item['title']) || str(item['name']) || str(item['vertical']) || id;
-        const why = str(item['thesis']) || str(item['finding']) || str(item['doctrine']) || str(item['summary']) || str(item['claim'])
-          || str(item['mechanism']) || str(item['question']) || str(item['rule']) || str(item['reason'])
-          || str(item['detail']) || str(item['trap']) || str(item['steal']) || str(item['note']) || str(item['physicsFloor']);
+        const title = clip(pick(item, TITLE_KEYS), 160) || id, why = pick(item, WHY_KEYS, title) || pick(item, WHY_KEYS);
         const status = str(item['status']) || str(item['tier']) || key.toUpperCase();
         out.push(record({ section: 'corpus', tier: 'cold', ref: `corpus:${rel}#${id}`, title, status, why: clip(why, 200), raw: item }));
       }

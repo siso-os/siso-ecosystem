@@ -3,7 +3,7 @@
  "generatedAt": "2026-12-14",
  "fileCount": 31,
  "totalItems": 1122,
- "totalBytes": 884671,
+ "totalBytes": 891730,
  "entries": [
   {
    "id": "strata/01-coding-language-physics",
@@ -118,8 +118,8 @@
    "path": "strata/12-harness-ci-and-ops-patterns.json",
    "group": "strata",
    "schema": "siso.corpus-stratum/1",
-   "bytes": 32403,
-   "sha256": "cc506ba478c76b172d683badedec7e9b33150075a462a493bb2bdbcad064dd3e",
+   "bytes": 36325,
+   "sha256": "ff5d59c1b8f3f9c96518f99f625c21ce98552bf15921197c249f689ce46bb14e",
    "itemCount": 26
   },
   {
@@ -127,8 +127,8 @@
    "path": "strata/13-agent-compute-and-context-physics.json",
    "group": "strata",
    "schema": "siso.corpus-stratum/1",
-   "bytes": 28519,
-   "sha256": "87bbb6130ce2a487d9e3ebf609fa203f01433299171e7b9fa0a6ebf892a433a1",
+   "bytes": 31656,
+   "sha256": "0638b1b12ede4ce9ee11aea9c74898293826258faa9f7ba754c196c0f6de52bd",
    "itemCount": 14
   },
   {

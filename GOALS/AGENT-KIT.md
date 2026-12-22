@@ -7,8 +7,33 @@ ten commands. The goal is to give each agent whatever makes it more capable, and
 The skills and instructions an agent loads are the output. Creating agents (`packages/agent-kit`) is one tool. Neither is
 the whole of it.
 
-[Bedrock](BEDROCK.md) is the same idea for building software. Agent Kit is for the agents who build it, and for every
-other job an agent does.
+## The big picture
+
+Everyone can rent the same models, and they get smarter every few months. What nobody can rent is what goes around the
+model: a real problem worth solving, the knowledge to solve it well, the tools, proof that it worked, and a memory of every
+mistake. That is what we build. Businesses bring the problems. Agents do the work.
+
+**A company has people. We have agents. Agent Kit is everything a company would do for its people:** who to pick for which
+job, what they know on day one, the tools they get, how teams work together, how we tell good work from bad, and how
+everyone learns from one person's mistake.
+
+```
+   a business with a real problem  ──asks, pays, corrects──▶  AGENTS DO THE WORK
+                 ▲                                            Agent Kit ........ makes the worker good
+                 │                                            Bedrock .......... makes the software good
+        a better result, for less                             Knowledge graphs . hold what the world knows
+                 │                                            UI hub ........... hands over finished parts
+                 │                                                    │
+   the next job starts better  ◀──sorted to the part that can──  what happened: what worked, what broke,
+                                  stop it happening again        what a person had to correct
+```
+
+**Why this part matters so much:** agents build all of it. A better agent distils the knowledge better, improves Bedrock
+faster and serves a business for less. It also improves Agent Kit, which makes the next agent better. No other part lifts
+every part, including itself.
+
+**What breaks the loop:** something good gets made, written down and never used. So nothing here counts as built until the
+agents it was made for use it. Before you make something new, get something we already have used.
 
 ## What belongs here
 
@@ -83,11 +108,29 @@ uses the kit may improve it, and says why.
 
 ## How it fits with the rest
 
-- **The knowledge graphs** hold what the world knows, about everything. Agent Kit distils the part about agents.
-- **Bedrock** holds how to build software. An agent's mistake in code is usually fixed there. An agent's mistake in how
-  it worked is fixed here.
-- **The UI hub** holds the interface parts that agents pull from.
-- **The runtime** is where agents run. Agent Kit says how to run them well.
+| Part | What it is for | What Agent Kit takes from it | What Agent Kit gives it |
+|---|---|---|---|
+| **Clients and our own products** | Real problems, and the money that pays for the work | What people asked for, what they corrected, what worked | Agents that need less correcting |
+| **[Bedrock](BEDROCK.md)** | The best way to build software | Checks and shared code its agents can lean on | Agents who build it well, and who bring back what they hit |
+| **Knowledge graphs** | What the world knows, about everything | The part about agents, models and the people who use them best | Agents who read, check and distil it |
+| **UI hub** | Finished interface parts | Parts to use in place of building again | Agents who know it is there and reach for it |
+| **The runtime** | Where agents run: machines, logins, plans | What was slow, stuck or expensive | How many to run, on which model, and when to stop |
+| **Open source** | Shows strangers what we can do | What outsiders find useful or broken | The tools worth giving away |
+
+## Where a lesson goes
+
+Something went wrong, or went very well. Ask what would have to change so it never depends on luck again.
+
+| What happened | It belongs in |
+|---|---|
+| The code was wrong, and a machine could have caught it | Bedrock, as a check |
+| The agent worked badly: did the wrong thing, stopped early, asked when it could act, forgot, used the wrong model, or collided with another agent | Agent Kit |
+| Nobody knew a fact about the outside world | The knowledge graphs |
+| A part was built again that we already had | The UI hub if it is interface, Bedrock if it is code. If the agent never looked, Agent Kit too |
+| It is only true for one client | That client's own project, and nowhere else |
+| The machine was full, slow or signed out | The runtime |
+
+Often it is two of these. Fix both. A lesson with no home on this list is a gap worth reporting.
 
 ## How we know it is working
 
