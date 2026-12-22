@@ -1,6 +1,6 @@
 ---
 name: siso-bedrock-owner
-description: Owner cockpit for siso-ecosystem (Bedrock) - walls, the fix loop (siso ship, about 45 s to main), when a change is a release instead, and what to reject. Load before changing or shipping Bedrock.
+description: Owner cockpit for siso-ecosystem (Bedrock) - walls, the fix loop (`node bin/siso.ts ship`, about 45 s to main), when a change is a release instead, and what to reject. Load before changing or shipping Bedrock.
 reviewBy: 2027-03-09
 disable-model-invocation: false
 ---
@@ -35,13 +35,13 @@ Export `SISO_OSS_DENY_FILE` (the private term list, kept outside the repo) so sh
 
 ## A release (enforcement change)
 
-`siso ship` refuses a change to enforcement code (`PLANE_PATHS` in `packages/teeth`, minus `docs/`); the refusal comes
+`node bin/siso.ts ship` refuses a change to enforcement code (`PLANE_PATHS` in `packages/teeth`, minus `docs/`); the refusal comes
 from `node bin/siso-flywheel-fresh.ts`, which prints the fix line. Then:
 
 1. Bump `version` in `package.json`.
 2. Run the flywheel router on that tree on a build host (`npm run next` after its R0 refreshes: verify 3/3, pass^k, the
    mutant ledger, DST seeds).
-3. Commit `docs/flywheel/RUN-<version>.json`, then `siso ship` and push as for a fix.
+3. Commit `docs/flywheel/RUN-<version>.json`, then `node bin/siso.ts ship` and push as for a fix.
 
 Batch enforcement changes into one release; each costs a full flywheel run.
 
