@@ -1,0 +1,171 @@
+// Chrome over its own pipe: no package to install, and no port that anything else on the machine could reach.
+//   SISO_CHROMIUM=<path> names the browser. Without it: an installed one, then the newest one T3 Code keeps under ~/.t3.
+import { spawn } from 'node:child_process';
+import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Readable, Writable } from 'node:stream';
+import { isRecord, parseJson } from '../contract/contract.api.ts';
+
+export interface PageRequest { readonly url: string; readonly method: string; /** fetch, xhr, script, image, … */ readonly kind: string }
+export interface Page {
+  /** Every request passes here first. Answer false and it is refused, as if the network were gone. */
+  guard(pass: (r: PageRequest) => boolean): Promise<void>;
+  /** null when it opened, else why it did not. */
+  open(url: string, limitMs: number): Promise<string | null>;
+  wait(ms: number): Promise<void>;
+  /** What the expression gives; undefined while the page is moving to another address. */
+  read(expression: string): Promise<unknown>;
+  close(): Promise<void>;
+}
+export interface Browser { newPage(size: { readonly width: number; readonly height: number }): Promise<Page>; close(): Promise<void> }
+
+const INSTALLED = [
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Chromium.app/Contents/MacOS/Chromium',
+  '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser',
+];
+export function findChrome(env: NodeJS.ProcessEnv = process.env, home = homedir(), there: (p: string) => boolean = existsSync): string {
+  const named = env['SISO_CHROMIUM'] ?? '';
+  if (named !== '') return named;
+  const shells = join(home, '.t3/tools/chrome-headless-shell');
+  const kept = existsSync(shells) ? readdirSync(shells).flatMap((cpu) => readdirSync(join(shells, cpu)).map((v) => ({ cpu, v }))) : [];
+  const newest = kept.toSorted((a, b) => b.v.localeCompare(a.v, 'en', { numeric: true })).map((k) => join(shells, k.cpu, k.v, 'chrome-headless-shell'));
+  const found = [...INSTALLED, ...newest].find(there);
+  if (found === undefined) throw new Error('no Chrome or Chromium found: name one in SISO_CHROMIUM');
+  return found;
+}
+
+type Fields = Readonly<Record<string, unknown>>;
+interface Wire {
+  /** Ask, and wait for the answer. */
+  ask(method: string, params?: Fields, session?: string): Promise<Fields>;
+  /** Say, and do not wait: the page may have dropped the request by itself, and then there is no answer worth having. */
+  say(method: string, params: Fields, session: string): void;
+  readonly ears: Map<string, (method: string, params: Fields) => void>;
+  end(why: string): void;
+}
+const text = (v: unknown): string => (typeof v === 'string' ? v : '');
+const fields = (v: unknown): Fields => (isRecord(v) ? v : {});
+
+function wire(write: Writable, read: Readable, limitMs: number): Wire {
+  let next = 0;
+  let ended = '';
+  let rest = '';
+  const waiting = new Map<number, { readonly ok: (v: Fields) => void; readonly no: (e: Error) => void }>();
+  const ears: Wire['ears'] = new Map();
+  const end = (why: string): void => {
+    ended ||= why;
+    for (const w of waiting.values()) w.no(new Error(ended));
+    waiting.clear();
+  };
+  const hear = (line: string): void => {
+    const m = fields(parseJson(line));
+    if (typeof m['id'] !== 'number') { ears.get(text(m['sessionId']))?.(text(m['method']), fields(m['params'])); return; }
+    const w = waiting.get(m['id']);
+    waiting.delete(m['id']);
+    if (isRecord(m['error'])) w?.no(new Error(text(m['error']['message'])));
+    else w?.ok(fields(m['result']));
+  };
+  read.setEncoding('utf8').on('data', (chunk: string) => {
+    const lines = `${rest}${chunk}`.split('\0');
+    rest = lines.pop() ?? '';
+    for (const line of lines) hear(line);
+  });
+  write.on('error', (e) => { end(`Chrome does not listen: ${e.message}`); });
+  const send = (id: number, method: string, params: Fields, sessionId?: string): void => {
+    write.write(`${JSON.stringify({ id, method, params, sessionId })}\0`);
+  };
+  return {
+    ears, end,
+    say(method, params, session) { if (ended === '') send(++next, method, params, session); },
+    ask: (method, params = {}, session) => new Promise((resolve, reject) => {
+      if (ended !== '') { reject(new Error(ended)); return; }
+      const id = ++next;
+      const limit = setTimeout(() => { waiting.delete(id); reject(new Error(`Chrome did not answer ${method} in ${limitMs} ms`)); }, limitMs);
+      waiting.set(id, {
+        ok: (v) => { clearTimeout(limit); resolve(v); },
+        no: (e) => { clearTimeout(limit); reject(e); },
+      });
+      send(id, method, params, session);
+    }),
+  };
+}
+
+const NO_WORKERS = 'if (navigator.serviceWorker) navigator.serviceWorker.register = () => new Promise(() => {});';
+
+async function openPage(w: Wire, size: Parameters<Browser['newPage']>[0]): Promise<Page> {
+  const { browserContextId } = await w.ask('Target.createBrowserContext');
+  const { targetId } = await w.ask('Target.createTarget', { url: 'about:blank', browserContextId });
+  const session = text((await w.ask('Target.attachToTarget', { targetId, flatten: true }))['sessionId']);
+  const ready = new Set<string>();
+  let opened: () => void = () => {};
+  let pass: (r: PageRequest) => boolean = () => true;
+  w.ears.set(session, (method, p) => {
+    if (method === 'Fetch.requestPaused') {
+      const r = fields(p['request']);
+      const through = pass({ url: text(r['url']), method: text(r['method']), kind: text(p['resourceType']).toLowerCase() });
+      if (through) w.say('Fetch.continueRequest', { requestId: p['requestId'] }, session);
+      else w.say('Fetch.failRequest', { requestId: p['requestId'], errorReason: 'ConnectionFailed' }, session);
+    } else if (method === 'Page.lifecycleEvent' && p['name'] === 'DOMContentLoaded') { ready.add(text(p['loaderId'])); opened(); }
+    else if (method === 'Page.javascriptDialogOpening') w.say('Page.handleJavaScriptDialog', { accept: false }, session); // it stops the whole page
+  });
+  await w.ask('Page.enable', {}, session);
+  await Promise.all([
+    w.ask('Page.setLifecycleEventsEnabled', { enabled: true }, session),
+    w.ask('Page.addScriptToEvaluateOnNewDocument', { source: NO_WORKERS }, session),
+    w.ask('Emulation.setDeviceMetricsOverride', { ...size, deviceScaleFactor: 1, mobile: false }, session),
+  ]);
+  return {
+    async guard(decide) {
+      pass = decide;
+      await w.ask('Fetch.enable', { patterns: [{ urlPattern: '*' }] }, session);
+    },
+    async open(url, limitMs) {
+      const { errorText, loaderId } = await w.ask('Page.navigate', { url }, session);
+      if (text(errorText) !== '') return text(errorText);
+      return new Promise((resolve) => {
+        const limit = setTimeout(() => { resolve(`not open after ${limitMs} ms`); }, limitMs);
+        opened = () => { if (ready.has(text(loaderId))) { clearTimeout(limit); resolve(null); } };
+        opened(); // it may have been quicker than the answer to our question
+      });
+    },
+    wait: (ms) => new Promise((resolve) => { setTimeout(resolve, ms); }),
+    async read(expression) {
+      const { result, exceptionDetails } = await w.ask('Runtime.evaluate', { expression, returnByValue: true }, session)
+        .catch((e: unknown): Fields => { if (e instanceof Error && /context|navigated/.test(e.message)) return {}; throw e; });
+      if (exceptionDetails !== undefined) throw new Error(`the page could not be read: ${text(fields(exceptionDetails)['text'])}`);
+      return fields(result)['value'];
+    },
+    async close() {
+      w.ears.delete(session);
+      await w.ask('Target.disposeBrowserContext', { browserContextId });
+    },
+  };
+}
+
+const FLAGS = [
+  '--headless', '--remote-debugging-pipe', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-sync', '--mute-audio',
+  '--disable-background-networking', '--disable-component-update', '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
+  '--disable-site-isolation-trials', // a frame from another company then stays in the page's own process, where its requests are seen
+];
+/** Starts a hidden Chrome with an empty profile of its own. Closing it, or this program ending, ends Chrome. */
+export async function openChrome(path: string = findChrome(), limitMs = 30_000): Promise<Browser> {
+  const profile = mkdtempSync(join(tmpdir(), 'siso-ui-chrome-'));
+  const child = spawn(path, [...FLAGS, `--user-data-dir=${profile}`], { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'] });
+  const [, , , write, read] = child.stdio;
+  if (!(write instanceof Writable && read instanceof Readable)) throw new Error('Chrome has no pipe');
+  const w = wire(write, read, limitMs);
+  let last = '';
+  child.stderr?.setEncoding('utf8').on('data', (s: string) => { last = s.trim().split('\n').at(-1) ?? last; });
+  const gone = new Promise<void>((resolve) => {
+    child.once('error', (e) => { w.end(`Chrome did not start: ${e.message}`); resolve(); });
+    child.once('exit', (code) => { w.end(`Chrome stopped (${code ?? 'killed'}): ${last}`); resolve(); });
+  });
+  const close = async (): Promise<void> => {
+    child.kill('SIGKILL'); // it holds nothing worth saving
+    await gone;
+    rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); // its helpers may still be writing
+  };
+  try { await w.ask('Browser.getVersion'); } catch (e) { await close(); throw e; }
+  return { newPage: (size) => openPage(w, size), close };
+}

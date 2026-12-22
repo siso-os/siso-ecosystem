@@ -4,6 +4,7 @@
 //   siso-ui.ts smoke      --url <page> [--routes /a,/b] [--viewports 1280x800,390x844] [--max-clicks 3] [--json]
 //   siso-ui.ts aria-click --url <page> --name <label> [--role r] [--nth n]  click one control + diff snapshot
 //   siso-ui.ts screenshot --url <page> --out <file.png>  needs --driver agent-browser or --driver playwright
+//   siso-ui.ts cut-off    --url <page> [--routes /a,/b] [<page>...] [--json]  opens it with its data refused: does it admit it? (cut-off.ts)
 //   siso-ui.ts api-get    <path> --url <origin>          GET <origin><path>, same-origin only, status + body
 // Safety: dev-fuzz-guard runs BEFORE any driver starts and on every redirect hop / sub-request. No bypass flag.
 // Drivers: http (zero-dep fetch + HTML->ARIA), agent-browser (real Chromium + @e refs), or playwright.
@@ -14,6 +15,8 @@ import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { createAgentBrowserDriver, parseAgentBrowserRefs } from './agent-browser-driver.ts';
 import { loadAuthHeaders } from './auth-headers.ts';
+import type { Browser } from './chrome.ts';
+import { formatCutReport, runCutOff } from './cut-off.ts';
 import { assertDrillOrigin, classifyOrigin } from './dev-fuzz-guard.ts';
 import { diffAria } from './route-har-replay.ts';
 import { formatSmokeReport, parseRoutes, parseViewports, runSmoke } from './smoke.ts';
@@ -355,6 +358,18 @@ export interface CliDeps {
   err: (s: string) => void;
   makeDriver: (name: string, headers?: Readonly<Record<string, string>>) => Promise<UiDriver>;
   fetch: FetchFn;
+  openBrowser?: () => Promise<Browser>;
+}
+async function cutOff(url: string, routes: string | undefined, more: readonly string[], json: boolean, deps: CliDeps): Promise<number> {
+  try {
+    const urls = [...parseRoutes(routes).map((r) => (r === '' ? url : new URL(r, url).toString())), ...more];
+    const report = await runCutOff({ urls, ...(deps.openBrowser && { openBrowser: deps.openBrowser }) });
+    deps.out(json ? `${JSON.stringify(report, null, 2)}\n` : formatCutReport(report));
+    return report.ok ? 0 : 1;
+  } catch (e) {
+    deps.err(`${e instanceof Error ? e.message : String(e)}\n`);
+    return 2; // not the page's fault: never read as "a bad page"
+  }
 }
 const realDeps: CliDeps = {
   out: (s) => void process.stdout.write(s),
@@ -369,7 +384,7 @@ const realDeps: CliDeps = {
 };
 
 const SISO_UI_USAGE = [
-  'usage: siso-ui.ts snapshot|smoke|aria-click|screenshot|api-get --url <url>',
+  'usage: siso-ui.ts snapshot|smoke|aria-click|cut-off|screenshot|api-get --url <url>',
   '     | siso-ui.ts audit --repo <dir> | matrix --trace <file>',
   'flags: --driver http|agent-browser|playwright --full --json --html',
   '       --routes /a,/b --viewports 1280x800,390x844 --max-clicks 3',
@@ -410,10 +425,11 @@ export async function runCli(argv: readonly string[], deps: CliDeps = realDeps):
     return report.ok ? 0 : 1;
   }
   const url = values.url;
-  if (cmd === undefined || !['snapshot', 'smoke', 'aria-click', 'screenshot', 'api-get'].includes(cmd) || url === undefined) {
+  if (cmd === undefined || !['snapshot', 'smoke', 'cut-off', 'aria-click', 'screenshot', 'api-get'].includes(cmd) || url === undefined) {
     deps.err(`${SISO_UI_USAGE}\n`);
     return 2;
   }
+  if (cmd === 'cut-off') return cutOff(url, values.routes, positionals.slice(1), values.json, deps);
   const driverName = values.driver ?? (cmd === 'smoke' ? 'agent-browser' : 'http');
   let authHeaders: Record<string, string> = {};
   try {

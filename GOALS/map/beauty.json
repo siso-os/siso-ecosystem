@@ -307,6 +307,11 @@
      "from": "packages/ui-recipes/ui-recipes.test.ts"
     },
     {
+     "says": "Run `siso-ui cut-off` on a page. It opens it again with its data refused, and fails it when it stays blank, waits for ever or claims there is nothing.",
+     "sure": "held",
+     "from": "packages/ui-verify/cut-off.test.ts"
+    },
+    {
      "says": "Put what people came to read into the page itself. We cut the data off on 49 of our pages, and the 35 built that way read the same.",
      "sure": "shown",
      "from": "corpus/strata/20-paid-for-once.json#S20-028"
@@ -343,10 +348,11 @@
     }
    ],
    "gap": "We cut the line cleanly. What people really have is a slow line that drops things, and nobody has looked at our pages on one.",
-   "next": "Mend the 14 pages, cut the data off again, and keep that as a check every site of ours has to pass.",
+   "next": "Mend the pages that still fail, run the cut every day on every site of ours, and then try a slow line that drops things.",
    "failed": [
     "Waiting for the sign-in service before showing a page that needs no sign-in: when that service did not answer, every page of the site stayed shut. (corpus/strata/20-paid-for-once.json#S20-028)",
-    "A loader that turns every failure into nothing: the page then told people that nothing matched. (corpus/strata/20-paid-for-once.json#S20-028)"
+    "A loader that turns every failure into nothing: the page then told people that nothing matched. (corpus/strata/20-paid-for-once.json#S20-028)",
+    "Comparing the two openings too early: both still said \"Opening…\", so a page that never opened passed. (packages/ui-verify/cut-off.test.ts)"
    ]
   },
   {

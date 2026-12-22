@@ -17,6 +17,9 @@ export {
   runSmoke,
 } from './smoke.ts';
 export type { SmokeDriver, SmokeFinding, SmokeOptions, SmokeReport, SmokeViewport } from './smoke.ts';
+export { formatCutReport, mayVisit, runCutOff } from './cut-off.ts';
+export type { Cut, CutFinding, CutReport } from './cut-off.ts';
+export type { Browser, Page, PageRequest } from './chrome.ts';
 export { auditHtmlLayerOrder, auditResetCascadeRegression } from './css-layer-order-guard.ts';
 export type {
   ComputedControlSample,
