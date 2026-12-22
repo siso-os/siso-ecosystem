@@ -1,0 +1,145 @@
+// The map holds together, its answers point at something real, and a question lands on the right problem or on none.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { describe, it, type TestContext } from 'node:test';
+import { formatNext, formatProblem, loadAsked, loadMap, nextUp, place, type Problem } from './map.ts';
+import { objs, readJson, str, type Json } from './parse.ts';
+
+const ROOT = resolve(import.meta.dirname, '../..');
+const MAP = loadMap(ROOT), IDS = new Set(MAP.map((p) => p.id));
+const SET = readJson(join(import.meta.dirname, 'fixtures/map-questions.json')) as Json;
+
+const problem = (id: string, more: Partial<Problem> = {}): Problem => ({
+  id, question: `What about ${id}?`, also: '', ideal: 'It is perfect.', needs: [], today: [], gap: '', failed: [], disagree: null, next: '', ...more,
+});
+const answered: Partial<Problem> = { today: [{ says: 'Do it well.', sure: 'said', from: 'https://example.org' }] };
+function folder(t: TestContext): string {
+  const dir = mkdtempSync(join(tmpdir(), 'siso-map-'));
+  t.after(() => { rmSync(dir, { recursive: true, force: true }); });
+  return dir;
+}
+
+describe('the map of problems', () => {
+  it('has one file for each God Question on the purpose page, asking the same question', () => {
+    const page = readFileSync(join(ROOT, 'GOALS/BEDROCK.md'), 'utf8');
+    const areas = [...page.matchAll(/^\| \*\*(\w+)\*\* \| (.+) \|$/gm)].filter((m) => m[2]?.endsWith('?')).map((m) => [(m[1] ?? '').toLowerCase(), m[2]]);
+    const dir = join(ROOT, 'GOD-QUESTIONS/map');
+    const files = readdirSync(dir).map((f) => readJson(join(dir, f)) as Json).map((a) => [str(a['area']), str(a['question'])]);
+    assert.deepEqual(files.toSorted(), areas.toSorted());
+    for (const [area] of areas) assert.ok(MAP.some((p) => p.id.startsWith(`${area}/`)), `${area} has problems`);
+  });
+
+  it('names each problem once, says what perfect would be, and waits only for problems that exist, never in a circle', () => {
+    assert.equal(IDS.size, MAP.length);
+    const done = new Set<string>();
+    const walk = (p: Problem, path: readonly string[]): void => {
+      assert.ok(!path.includes(p.id), `a circle: ${[...path, p.id].join(' > ')}`);
+      if (done.has(p.id)) return;
+      for (const id of p.needs) {
+        const need = MAP.find((x) => x.id === id);
+        assert.ok(need, `${p.id} waits for ${id}`);
+        walk(need, [...path, p.id]);
+      }
+      done.add(p.id);
+    };
+    for (const p of MAP) {
+      walk(p, []);
+      assert.ok(p.question.endsWith('?') && p.also !== '' && p.ideal.endsWith('.'), p.id);
+    }
+  });
+
+  it('says how sure each answer is, points it at a real source, and leaves a gap and a next step', () => {
+    const solved = MAP.filter((p) => p.today.length > 0);
+    assert.ok(solved.length >= 14);
+    for (const p of solved) {
+      assert.ok(p.gap !== '' && p.next !== '', `${p.id} is never finished`);
+      for (const { says, sure, from } of p.today) {
+        assert.ok(says.endsWith('.'), `${p.id}: ${says}`);
+        if (from.startsWith('https://')) assert.notEqual(sure, 'held', `${p.id}: only a check in this repo holds an answer`);
+        else {
+          const [file = '', anchor = ''] = from.split('#');
+          assert.ok(existsSync(join(ROOT, file)), `${p.id}: ${from}`);
+          if (anchor) assert.ok(readFileSync(join(ROOT, file), 'utf8').includes(`"${anchor}"`), `${p.id}: ${from}`);
+        }
+      }
+    }
+  });
+
+  it('puts a question on the right problem when the asker adds expert words, and never on a wrong one', () => {
+    const rows = objs(SET['questions']);
+    const home = rows.map((r) => place(MAP, [str(r['q']), str(r['also'])])?.id ?? '');
+    assert.ok(home.filter((id, i) => id === str(rows[i]?.['problem'])).length >= 40);
+    assert.deepEqual(rows.filter((r, i) => home[i] !== '' && home[i] !== str(r['problem'])).map((r) => str(r['q'])), []);
+    const elsewhere = Array.isArray(SET['elsewhere']) ? SET['elsewhere'].map(str) : [];
+    assert.deepEqual([elsewhere.length, elsewhere.filter((q) => place(MAP, [q]))], [5, []]);
+  });
+
+  it('reads a missing map as empty and unsure answers as one view', (t) => {
+    assert.deepEqual(loadMap(folder(t)), []);
+    assert.equal(place([], ['anything at all']), null);
+    assert.equal(formatProblem(null), '');
+  });
+
+  it('tells the asker the ideal, the best answer and how sure it is, what failed, both sides, the gap and the next step', () => {
+    const p = problem('truth/walrus', {
+      today: [{ says: 'Count them.', sure: 'held', from: 'rules.json#count' }, { says: 'Weigh them.', sure: 'shown', from: 'a.json' }, { says: 'Ask them.', sure: 'said', from: 'b.json' }],
+      gap: 'They hide.', failed: ['Guessing.'], next: 'Use a net.', disagree: { one: 'Few.', other: 'Many.', settle: 'A count.' },
+    });
+    assert.deepEqual(formatProblem(p).split('\n'), ['', 'The bigger problem: What about truth/walrus? (truth/walrus)', 'Perfect would be: It is perfect.',
+      'Best answer today:', '- Count them. [held here by a check: rules.json#count]', '- Weigh them. [measured or in use: a.json]', '- Ask them. [one view: b.json]',
+      'Tried and failed: Guessing.', 'People disagree: Few.', '  or: Many.', '  what would settle it: A count.', 'Still open: They hide.', 'Try next: Use a net.', '']);
+    assert.match(formatProblem(problem('x')), /Best answer today: none here yet\.\n$/);
+  });
+});
+
+describe('what to work on next', () => {
+  const map = [problem('a', answered), problem('b', { needs: ['a'] }), problem('c', { needs: ['b'] }), problem('d')];
+  const ask = (id: string, known = false) => ({ question: `about ${id || 'nothing'}`, known, problem: id });
+
+  it('is what was asked most without an answer, then what most other problems wait for', () => {
+    const ids = (asked: ReturnType<typeof ask>[]) => nextUp(map, asked, 9).next.map((n) => [n.problem.id, n.asked, n.unlocks]);
+    assert.deepEqual(ids([]), [['b', 0, 1], ['c', 0, 0], ['d', 0, 0]], 'an answered problem nobody missed is left out');
+    assert.deepEqual(ids([ask('d'), ask('a'), ask('a'), ask('b', true)]), [['a', 2, 2], ['d', 1, 0], ['b', 0, 1], ['c', 0, 0]]);
+    assert.equal(nextUp(map, [], 1).next.length, 1);
+  });
+
+  it('lists the questions that belong to no problem yet, once each', () => {
+    const r = nextUp(map, [ask(''), ask(''), { question: 'known one', known: true, problem: '' }], 2);
+    assert.deepEqual(r.homeless, ['about nothing']);
+    assert.match(formatNext(r), /^What to work on next:\n1\. What about b\? \(b\)\n {3}asked without an answer: 0\. Problems that wait for it: 1\. Nothing written down yet\.\n2\. /);
+    assert.match(formatNext(r), /\nAsked, and on no part of the map yet:\n- about nothing\n$/);
+    assert.doesNotMatch(formatNext(nextUp(map, [], 2)), /no part of the map/);
+  });
+});
+
+describe('siso ask and the map', () => {
+  const run = (asked: string, ...args: string[]) =>
+    spawnSync(process.execPath, [join(ROOT, 'bin/siso-kb.ts'), 'ask', '--repo', ROOT, '--feeds', join(ROOT, 'nowhere'), ...args], { encoding: 'utf8', env: { ...process.env, SISO_ASKED: asked } });
+  const QUESTION = ['test passes then fails then passes again', '--also', 'flaky test'];
+
+  it('names the problem, and writes the question down on this machine only', (t) => {
+    const file = join(folder(t), 'asked.jsonl');
+    assert.match(run(file, ...QUESTION).stdout, /\nThe bigger problem: Why do tests fail at random.*\(truth\/flaky-tests\)\n/);
+    const said = JSON.parse(run(file, ...QUESTION, '--json').stdout) as { known: boolean; problem: Problem };
+    assert.equal(said.problem.id, 'truth/flaky-tests');
+    run(file, 'configure a bgp route reflector');
+    assert.deepEqual(loadAsked(file), [...[1, 2].map(() => ({ question: QUESTION[0], known: said.known, problem: 'truth/flaky-tests' })),
+      { question: 'configure a bgp route reflector', known: false, problem: '' }]);
+    assert.equal(statSync(file).mode & 0o777, 0o600);
+    assert.match(run(file, '--next').stdout, /^What to work on next:\n1\. [\s\S]*- configure a bgp route reflector\n$/);
+  });
+
+  it('still answers when it may not write: switched off, no folder, or a folder in the way', (t) => {
+    const dir = folder(t);
+    mkdirSync(join(dir, 'taken'));
+    for (const [asked, complaint] of [['', /^$/], [join(dir, 'missing', 'asked.jsonl'), /^$/], [join(dir, 'taken'), /the question was not written down/]] as const) {
+      const r = run(asked, ...QUESTION);
+      assert.match(r.stdout, /The bigger problem/);
+      assert.match(r.stderr, complaint);
+    }
+    assert.deepEqual(readdirSync(dir), ['taken']);
+  });
+});

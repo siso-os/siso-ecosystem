@@ -46,6 +46,12 @@ work on. They are connected: a better answer to one lifts the ones that depend o
 - **Where people disagree,** with both sides, and what would settle it.
 - **What to try next.**
 
+The map lives in `GOD-QUESTIONS/map/`, one file for each question above. `node bin/siso.ts ask` names the problem behind
+what you asked, with the ideal, the best answer today and what to try next. `node bin/siso.ts ask --next` lists what to
+work on: the problems agents asked about and got no answer to, then those that most other problems wait for. Found a
+better answer? Change it there, say how sure you are (`held` by a check, `shown` by a measurement, or `said` by
+somebody) and link the proof.
+
 Everything else in Bedrock serves that map.
 
 | Part | What it is for |
@@ -91,8 +97,8 @@ The parts exist. They were built separately and are not joined yet.
 
 | Part | Today | What is missing |
 |---|---|---|
-| God Questions | 5 active in `GOD-QUESTIONS/registry/`, a sample of 12 in `GOD-QUESTIONS/moonshot-pack/`, and a bank of more than 1,600 kept outside this repo | They are not linked to the problems, answers and code here |
-| The map | The engine is in `packages/think/problem-graph.core.ts`. A first draft of 62 problems is still a test fixture | A live map that agents use and update |
+| God Questions | The eleven above, broken into 101 problems. 5 experiments run in `GOD-QUESTIONS/registry/`. A bank of more than 1,600 questions is kept outside this repo | Most of the bank is about AI agents, and little of it is about everyday software |
+| The map | `GOD-QUESTIONS/map/`: every problem has its ideal, and 14 have an answer with its proof | The other 87 answers. What was asked is written down on each machine, in `~/.siso/asked.jsonl`, and not yet brought together |
 | Knowledge | `corpus/`, `FIRST-PRINCIPLES-OS.md`, `docs/adr/`, searched with `node bin/siso.ts ask`. It also shows what people outside say, as leads, from `~/.siso/ask-feeds/*.jsonl` (row format: `packages/kb/feeds.ts`) | Most ordinary software questions are not covered yet, and new research does not always arrive |
 | Experiments | `packages/radar`, `packages/bench`, `IMPOSSIBLE-GOALS.json` | Most questions have no experiment yet |
 | Checks | `rules.json`, `packages/gates`, `packages/truth` | The strongest part so far |

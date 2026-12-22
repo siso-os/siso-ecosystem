@@ -1,0 +1,66 @@
+{
+ "schema": "siso.problem-map/1",
+ "area": "growth",
+ "question": "How does Bedrock get better at making itself better?",
+ "problems": [
+  {
+   "id": "growth/improving-itself",
+   "question": "How does a system improve itself without fooling itself?",
+   "also": "recursive self improvement eval holdout ratchet goodhart",
+   "ideal": "Each round is really better, on tests that it could not see.",
+   "needs": [
+    "growth/fair-tests",
+    "truth/passing-without-doing"
+   ]
+  },
+  {
+   "id": "growth/stronger-models",
+   "question": "What should be thrown away when a stronger model arrives?",
+   "also": "model upgrade ablation harness obsolete prompt removal",
+   "ideal": "The same day, everything that only helped a weaker model is gone.",
+   "needs": [
+    "growth/fair-tests",
+    "memory/letting-go"
+   ]
+  },
+  {
+   "id": "growth/new-tools",
+   "question": "How do you take up a better tool without falling for hype?",
+   "also": "technology adoption benchmark evaluation trial radar",
+   "ideal": "Every better tool is in use the week it appears, and no worse one ever is.",
+   "needs": [
+    "growth/fair-tests",
+    "form/other-peoples-tools"
+   ]
+  },
+  {
+   "id": "growth/fair-tests",
+   "question": "How do you run a comparison you can trust?",
+   "also": "experiment design controlled comparison ab test ablation sample size",
+   "ideal": "The answer would be the same if someone who hoped for the opposite ran it.",
+   "needs": [
+    "truth/facts-or-guesses"
+   ]
+  },
+  {
+   "id": "growth/whole-field",
+   "question": "How do you keep up with everything the world already knows?",
+   "also": "literature review research distillation expert opinion disagreement",
+   "ideal": "Nothing is solved here that was already solved elsewhere.",
+   "needs": [
+    "memory/right-moment",
+    "truth/facts-or-guesses"
+   ]
+  },
+  {
+   "id": "growth/better-with-use",
+   "question": "How does every use make it better for the next person?",
+   "also": "feedback loop telemetry data flywheel learning from usage",
+   "ideal": "Each question asked and each failure met leaves the answer better.",
+   "needs": [
+    "memory/never-twice",
+    "truth/real-users"
+   ]
+  }
+ ]
+}

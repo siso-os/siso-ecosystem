@@ -1,0 +1,112 @@
+{
+ "schema": "siso.problem-map/1",
+ "area": "speed",
+ "question": "How close to instant can the step from an idea to a proven change become?",
+ "problems": [
+  {
+   "id": "speed/fast-tests",
+   "question": "How can every test that matters run in seconds?",
+   "also": "test selection caching sharding parallel tests ci speed",
+   "ideal": "Only what a change can affect runs, at once, and the answer arrives before you look away.",
+   "needs": [
+    "truth/flaky-tests"
+   ]
+  },
+  {
+   "id": "speed/fast-builds",
+   "question": "How can a build cost only what changed?",
+   "also": "incremental build cache remote cache compile time",
+   "ideal": "Nothing is ever built twice, by anyone, on any machine.",
+   "needs": [
+    "foundations/same-everywhere"
+   ]
+  },
+  {
+   "id": "speed/many-changes",
+   "question": "How do hundreds of changes land in a day without breaking main?",
+   "also": "merge queue trunk based development ci batching conflicts",
+   "ideal": "Every change that is right lands within minutes, main is always right, and nobody waits in line.",
+   "needs": [
+    "speed/fast-tests",
+    "minds/same-files"
+   ],
+   "today": [
+    {
+     "says": "Test each change together with the ones ahead of it, not only by itself. Two changes can both pass and still break main.",
+     "sure": "said",
+     "from": "https://www.youtube.com/watch?v=hX140a5klW0&t=131s"
+    },
+    {
+     "says": "Queue them and test several at once, splitting the group only when it fails.",
+     "sure": "shown",
+     "from": "STACK-DECISIONS.json#D10"
+    },
+    {
+     "says": "Do not test again what has already passed on exactly the same files.",
+     "sure": "held",
+     "from": "packages/testloop"
+    }
+   ],
+   "gap": "The queue itself becomes the slow part when agents send many changes, and one unreliable test holds up everybody behind it.",
+   "failed": [
+    "Adding agents before fixing slow checks. Backed-up queues already limit delivery: https://www.youtube.com/watch?v=dpY7YzZo4kE&t=4339s"
+   ],
+   "next": "Measure the time from ready to merged, and how much of it is waiting for a machine."
+  },
+  {
+   "id": "speed/going-live",
+   "question": "How does a finished change reach users in a minute, safely?",
+   "also": "continuous deployment canary rollback feature flag progressive delivery",
+   "ideal": "It is live in a minute, on a few people first, and takes itself back when they are worse off.",
+   "needs": [
+    "truth/real-users",
+    "trust/undo"
+   ]
+  },
+  {
+   "id": "speed/small-steps",
+   "question": "How small should one change be?",
+   "also": "pull request size small batches stacked changes",
+   "ideal": "One idea per change, each one safe to ship alone.",
+   "needs": []
+  },
+  {
+   "id": "speed/feels-instant",
+   "question": "What makes an app feel instant?",
+   "also": "web performance latency core web vitals prefetch optimistic update",
+   "ideal": "Every tap answers within a tenth of a second, on an old phone with a poor connection.",
+   "needs": [
+    "speed/slow-queries",
+    "foundations/stale-answers"
+   ]
+  },
+  {
+   "id": "speed/slow-queries",
+   "question": "Why is the database slow, and how do you find out?",
+   "also": "query plan index n+1 queries connection pool postgres",
+   "ideal": "A slow query is caught before it ships, by the same data sizes it will meet.",
+   "needs": [
+    "form/data-shape"
+   ]
+  },
+  {
+   "id": "speed/finding-the-slow-part",
+   "question": "How do you find what is really slow?",
+   "also": "profiling flame graph latency percentiles tracing benchmark",
+   "ideal": "The machine names the one part that is worth fixing, and says how much you would gain.",
+   "needs": [
+    "foundations/seeing-inside"
+   ]
+  },
+  {
+   "id": "speed/agents-starting",
+   "question": "How can an agent begin useful work at once in code it has never seen?",
+   "also": "agent onboarding repo map codebase context orientation",
+   "ideal": "Its first edit is in the right place, after reading almost nothing.",
+   "needs": [
+    "memory/right-moment",
+    "form/simple"
+   ]
+  }
+ ]
+}

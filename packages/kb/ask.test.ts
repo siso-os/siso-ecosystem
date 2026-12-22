@@ -10,6 +10,7 @@ import { answerLines, formatAnswer, loadShelf, type Shelf } from './ask.ts';
 import { objs, parseJsonText, readJson, str, type Json } from './parse.ts';
 import { spoken, stem, words } from './words.ts';
 
+process.env['SISO_ASKED'] = ''; // a test's question is nobody's question
 const ROOT = resolve(import.meta.dirname, '../..');
 const SHELF = loadShelf(ROOT, join(ROOT, 'corpus'));
 const SET = readJson(join(import.meta.dirname, 'fixtures/ask-questions.json')) as Json;

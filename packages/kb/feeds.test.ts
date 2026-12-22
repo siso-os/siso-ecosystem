@@ -10,6 +10,7 @@ import { formatAnswer, loadShelf } from './ask.ts';
 import { listen, loadFeeds } from './feeds.ts';
 import { objs, parseJsonText, str, type Json } from './parse.ts';
 
+process.env['SISO_ASKED'] = ''; // a test's question is nobody's question
 const ROOT = resolve(import.meta.dirname, '../..');
 const LINK = 'https://example.org/talk';
 const crowd = (n: number): string[] => Array.from({ length: n }, (_, i) => `Person ${i + 1}`);

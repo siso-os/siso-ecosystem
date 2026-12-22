@@ -1,0 +1,98 @@
+{
+ "schema": "siso.problem-map/1",
+ "area": "memory",
+ "question": "How does a mistake made once become impossible everywhere?",
+ "problems": [
+  {
+   "id": "memory/never-twice",
+   "question": "How does a mistake made once become impossible everywhere?",
+   "also": "postmortem root cause regression test guardrail lint rule",
+   "ideal": "The first time is the last, in every project, the same day.",
+   "needs": [
+    "memory/across-projects"
+   ],
+   "today": [
+    {
+     "says": "Change the code so that the mistake cannot be written at all. That beats a rule against it.",
+     "sure": "said",
+     "from": "https://www.youtube.com/watch?v=V7COOvcvuGI&t=1014s"
+    },
+    {
+     "says": "Fix a mistake in the lowest layer that can stop it: the type, then the lint rule, the check, the test. Prose comes last.",
+     "sure": "held",
+     "from": "AGENTS.md"
+    },
+    {
+     "says": "Every rule keeps an example of the mistake, and has to catch it again each time it runs.",
+     "sure": "held",
+     "from": "rules.json#poteto-t3"
+    },
+    {
+     "says": "Find the root cause first, your own tools included, then turn it into a check that is scored.",
+     "sure": "said",
+     "from": "https://www.youtube.com/watch?v=iK9gmxXyBR0&t=661s"
+    }
+   ],
+   "gap": "It stops the same mistake, and not the next one like it. Someone still has to see that two failures belong together.",
+   "failed": [
+    "Writing the lesson in a document and hoping that it gets read."
+   ],
+   "next": "Group our own past failures by cause, and build one guard for each group."
+  },
+  {
+   "id": "memory/why-we-chose",
+   "question": "Where do the reasons live, so that nobody undoes them by accident?",
+   "also": "architecture decision record rationale chesterton fence",
+   "ideal": "Whoever is about to undo a choice is shown why it was made.",
+   "needs": [
+    "memory/right-moment"
+   ]
+  },
+  {
+   "id": "memory/right-moment",
+   "question": "How does the right knowledge reach a worker at the moment it is needed?",
+   "also": "retrieval context engineering search rag skills",
+   "ideal": "It is there before they ask, it is one screen long, and it changes what they do.",
+   "needs": [
+    "memory/letting-go"
+   ]
+  },
+  {
+   "id": "memory/long-jobs",
+   "question": "How does an agent keep hold of the goal through a very long job?",
+   "also": "context compaction long horizon checkpoint resume memory",
+   "ideal": "Hour one hundred follows the same intent as minute one.",
+   "needs": [
+    "minds/handing-over"
+   ]
+  },
+  {
+   "id": "memory/true-docs",
+   "question": "How do documents stay true when the code moves?",
+   "also": "documentation drift generated docs stale docs",
+   "ideal": "A page that has become false fails like a test.",
+   "needs": [
+    "form/one-truth"
+   ]
+  },
+  {
+   "id": "memory/letting-go",
+   "question": "What should be forgotten, and when?",
+   "also": "stale rules pruning deprecation deleting instructions",
+   "ideal": "Only what still changes a result is kept.",
+   "needs": [
+    "growth/fair-tests"
+   ]
+  },
+  {
+   "id": "memory/across-projects",
+   "question": "How does a lesson learned in one project reach all the others?",
+   "also": "shared library template upgrade automation platform team",
+   "ideal": "A fix made once is in every product the same day, and breaks none of them.",
+   "needs": [
+    "form/api-contracts",
+    "truth/same-as-before"
+   ]
+  }
+ ]
+}

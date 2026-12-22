@@ -1,0 +1,164 @@
+{
+ "schema": "siso.problem-map/1",
+ "area": "form",
+ "question": "What is the right shape for a system, so that any part can change without disturbing the rest?",
+ "problems": [
+  {
+   "id": "form/boundaries",
+   "question": "Where should one part of a system end and the next begin?",
+   "also": "module boundaries coupling cohesion bounded context",
+   "ideal": "Any part can be rewritten from its contract alone, and nothing else notices.",
+   "needs": [
+    "form/api-contracts"
+   ]
+  },
+  {
+   "id": "form/one-service-or-many",
+   "question": "Should this be one program or many services?",
+   "also": "monolith microservices modular monolith service boundaries",
+   "ideal": "Parts are split only where they must scale, fail or be owned apart, and the choice can be reversed in a day.",
+   "needs": [
+    "form/boundaries"
+   ],
+   "today": [
+    {
+     "says": "Start with one program. Starting with many services means choosing the borders before you know where they belong.",
+     "sure": "said",
+     "from": "https://www.youtube.com/watch?v=5qG6yDO5lUM&t=3240s"
+    },
+    {
+     "says": "Keep firm borders inside the one program, so a part can be taken out later.",
+     "sure": "held",
+     "from": "rules.json#slice-layout"
+    },
+    {
+     "says": "Shopify runs a very large shop platform as one program with borders inside it.",
+     "sure": "said",
+     "from": "corpus/pavement/builders.json#B-025"
+    }
+   ],
+   "gap": "No agreed measure says when a part has earned being split out.",
+   "failed": [
+    "Splitting by guesswork at the start. Every wrong border becomes a call over the network."
+   ],
+   "next": "Write down the three numbers that would justify a split: load, failures that spread, and teams that wait for each other."
+  },
+  {
+   "id": "form/data-shape",
+   "question": "How should data be modelled so that a wrong state cannot be stored?",
+   "also": "schema design constraints illegal states normalization",
+   "ideal": "A wrong fact has nowhere to be written.",
+   "needs": []
+  },
+  {
+   "id": "form/changing-data",
+   "question": "How do you change a live database without stopping anyone?",
+   "also": "schema migration expand contract backfill lock timeout",
+   "ideal": "Every change is invisible to users, can be undone, and was proven on a copy of the real data first.",
+   "needs": [
+    "form/data-shape",
+    "trust/undo"
+   ],
+   "today": [
+    {
+     "says": "Go forward only, and never take a lock that blocks people without saying so.",
+     "sure": "held",
+     "from": "rules.json#migrations-forward"
+    },
+    {
+     "says": "Add the new shape, fill it, switch the reads, then remove the old one. At most two versions are live at once.",
+     "sure": "shown",
+     "from": "corpus/LAB-PAPERS-INDEX.json#LP07"
+    },
+    {
+     "says": "Filling in old rows is its own later step, rehearsed on a copy of the real data, with rules checked afterwards.",
+     "sure": "shown",
+     "from": "corpus/LAB-PAPERS-INDEX.json#PG11"
+    },
+    {
+     "says": "A migration can bring down a healthy database through its load alone.",
+     "sure": "shown",
+     "from": "https://github.blog/news-insights/the-library/github-availability-this-week/"
+    }
+   ],
+   "gap": "The check reads the SQL. It does not know how big the table is or how busy the database will be.",
+   "failed": [
+    "Letting a small bug fix deploy carry a database upgrade: https://blog.etsy.com/news/2012/demystifying-site-outages/"
+   ],
+   "next": "Run every migration on a copy as big as the real one, with traffic, and report how long people would have waited."
+  },
+  {
+   "id": "form/one-truth",
+   "question": "How do you keep one source of truth when many places need the same fact?",
+   "also": "single source of truth derived data event sourcing replication",
+   "ideal": "Every fact is written once, and every copy can be thrown away and rebuilt.",
+   "needs": [
+    "form/data-shape"
+   ]
+  },
+  {
+   "id": "form/api-contracts",
+   "question": "How do two programs keep agreeing while both of them change?",
+   "also": "api versioning backward compatibility contract testing schema evolution",
+   "ideal": "A change that would break the other side cannot be merged, and nobody has to coordinate a release.",
+   "needs": [
+    "truth/same-as-before"
+   ]
+  },
+  {
+   "id": "form/old-systems",
+   "question": "How do you replace an old system while people are still using it?",
+   "also": "legacy migration strangler fig parity shadow traffic cutover",
+   "ideal": "The new one takes over piece by piece, each piece proven equal, and going back takes one switch.",
+   "needs": [
+    "truth/same-as-before",
+    "form/boundaries"
+   ]
+  },
+  {
+   "id": "form/many-customers",
+   "question": "How does one system serve many customers without ever mixing them up?",
+   "also": "multi tenancy tenant isolation row level security",
+   "ideal": "One customer's data cannot be reached from another's session, even when the code has a bug.",
+   "needs": [
+    "trust/what-may-you-do"
+   ]
+  },
+  {
+   "id": "form/simple",
+   "question": "What makes code simple, and what keeps it that way?",
+   "also": "simplicity complexity deep modules cognitive load deleting code",
+   "ideal": "A newcomer changes it correctly after reading only the part they change.",
+   "needs": [
+    "form/boundaries"
+   ]
+  },
+  {
+   "id": "form/other-peoples-tools",
+   "question": "When should you use somebody else's code or service, and how do you stay free to leave?",
+   "also": "build versus buy vendor lock-in dependency wrapper exit",
+   "ideal": "Anything we depend on can be swapped in a day, and the swap has been rehearsed.",
+   "needs": [
+    "form/boundaries"
+   ]
+  },
+  {
+   "id": "form/description-as-code",
+   "question": "Can the description of the software be the software?",
+   "also": "specification code generation domain model executable spec compiler",
+   "ideal": "You state what must be true, and correct software follows from it.",
+   "needs": [
+    "truth/proving"
+   ]
+  },
+  {
+   "id": "form/where-it-runs",
+   "question": "What should run on the device, near the user or in one central place?",
+   "also": "edge cloud local-first offline sync latency",
+   "ideal": "It works with no connection, answers at once, and the central copy is still right.",
+   "needs": [
+    "form/one-truth"
+   ]
+  }
+ ]
+}

@@ -1,0 +1,70 @@
+{
+ "schema": "siso.problem-map/1",
+ "area": "purpose",
+ "question": "What does every business need from software, and what is truly different about each one?",
+ "problems": [
+  {
+   "id": "purpose/what-is-shared",
+   "question": "What does every business need from software?",
+   "also": "common business modules booking billing crm inventory",
+   "ideal": "It is known, built once, and fits a new business in a day.",
+   "needs": [
+    "form/data-shape"
+   ]
+  },
+  {
+   "id": "purpose/what-is-different",
+   "question": "What is truly different about each industry, and how should software bend to it?",
+   "also": "industry vertical domain customization configuration",
+   "ideal": "The differences are data, and the code does not change.",
+   "needs": [
+    "purpose/what-is-shared",
+    "form/description-as-code"
+   ]
+  },
+  {
+   "id": "purpose/the-real-need",
+   "question": "How do you find out what a customer really needs?",
+   "also": "user interview requirements discovery prototype feedback",
+   "ideal": "They see it working before they can describe it.",
+   "needs": [
+    "speed/going-live"
+   ]
+  },
+  {
+   "id": "purpose/the-messy-world",
+   "question": "How does software cope with real names, dates, addresses and time zones?",
+   "also": "falsehoods programmers believe time zone daylight saving names addresses",
+   "ideal": "Nobody is told that their own name or birthday is invalid.",
+   "needs": [
+    "form/data-shape"
+   ]
+  },
+  {
+   "id": "purpose/finding-things",
+   "question": "How does a person find what they want in a product?",
+   "also": "full text search ranking relevance autocomplete semantic search",
+   "ideal": "It is the first result, however they put it.",
+   "needs": []
+  },
+  {
+   "id": "purpose/own-or-rent",
+   "question": "When is building your own better than paying for a product?",
+   "also": "build versus buy saas replacement cost of ownership",
+   "ideal": "Every business owns the software it runs on, for less than it paid to rent it.",
+   "needs": [
+    "leverage/second-product"
+   ]
+  },
+  {
+   "id": "purpose/people-using-it",
+   "question": "How does new software get used in a busy workplace?",
+   "also": "adoption onboarding training change management rollout",
+   "ideal": "They would be upset if you took it away after a week.",
+   "needs": [
+    "beauty/obvious",
+    "purpose/the-real-need"
+   ]
+  }
+ ]
+}
