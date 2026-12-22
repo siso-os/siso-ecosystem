@@ -26,19 +26,19 @@ const kept = (at: string): string[] => {
 interface Run { readonly status: number | null; readonly stdout: string; readonly stderr: string }
 
 /** One node run in `dir`: with the preload when `at` (its cache folder) is given, else as Node alone. */
-function node(file: string, at?: string): Run {
+function node(file: string, at?: string, ...flags: string[]): Run {
   const env: NodeJS.ProcessEnv = { ...process.env };
   for (const name of ['NODE_OPTIONS', 'NODE_COMPILE_CACHE', 'NODE_TEST_CONTEXT']) delete env[name];
   if (at !== undefined) Object.assign(env, { NODE_OPTIONS: flag, NODE_COMPILE_CACHE: at });
-  const { status, stdout, stderr } = spawnSync(process.execPath, [file], { cwd: dir, encoding: 'utf8', env });
+  const { status, stdout, stderr } = spawnSync(process.execPath, [...flags, file], { cwd: dir, encoding: 'utf8', env });
   return { status, stdout, stderr };
 }
 /** The same run three ways: Node alone, first with an empty cache, then from it. All must agree. */
-function same(file: string): Run & { readonly at: string } {
+function same(file: string, ...flags: string[]): Run & { readonly at: string } {
   const at = cache();
-  const plain = node(file);
-  assert.deepEqual(node(file, at), plain, 'the run that fills the cache');
-  assert.deepEqual(node(file, at), plain, 'the run that reads it');
+  const plain = node(file, undefined, ...flags);
+  assert.deepEqual(node(file, at, ...flags), plain, 'the run that fills the cache');
+  assert.deepEqual(node(file, at, ...flags), plain, 'the run that reads it');
   return { ...plain, at };
 }
 
@@ -66,6 +66,12 @@ test('a warning the program gives itself is still shown, in the run that strips'
   assert.equal(status, 0);
   assert.match(stderr, /Warning: planted warning/);
   assert.doesNotMatch(stderr, /ExperimentalWarning/);
+});
+
+test('a module a test replaced stays replaced', () => {
+  put('mocks.mjs', "import { mock } from 'node:test'\nmock.module('./shape.ts', { namedExports: { named: () => 'the stand-in' } })\n"
+    + "const { named } = await import('./shape.ts')\nconsole.log(named(1))\n");
+  assert.equal(same('mocks.mjs', '--no-warnings', '--experimental-test-module-mocks').stdout, 'the stand-in\n');
 });
 
 test('a stack trace names the same file, line and column', () => {
