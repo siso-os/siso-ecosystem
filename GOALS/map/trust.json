@@ -15,7 +15,39 @@
     "store passwords, which hash"
    ],
    "ideal": "Proving who you are takes one touch, and cannot be stolen or forgotten.",
-   "needs": []
+   "needs": [],
+   "today": [
+    {
+     "says": "Offer a passkey first: a touch or a look instead of a password. In Google's figures 63.8% of tries got in, against 13.8% with a password, and in half the time.",
+     "sure": "shown",
+     "from": "https://security.googleblog.com/2023/05/making-authentication-faster-than-ever.html"
+    },
+    {
+     "says": "If a password is all there is, ask for at least 15 characters and for nothing else. No forced symbols, and no new password unless the old one leaked.",
+     "sure": "said",
+     "from": "https://pages.nist.gov/800-63-4/sp800-63b.html"
+    },
+    {
+     "says": "Give a new session number at sign-in and whenever somebody gains more power.",
+     "sure": "said",
+     "from": "https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html"
+    },
+    {
+     "says": "Do not write this part yourself. Take a library that keeps the accounts in your own database.",
+     "sure": "said",
+     "from": "STACK-DECISIONS.json"
+    }
+   ],
+   "gap": "A stolen session works for whoever holds it. Nothing here checks how long one lives, or what a thief could do with it.",
+   "failed": [
+    "Thinking the second step stops everything. At CircleCI a thief took a session after that step was passed, and used it from somewhere else: https://circleci.com/blog/jan-4-2023-incident-report/"
+   ],
+   "disagree": {
+    "one": "A code by text message is well worth having. It stopped 96% of bulk phishing: https://security.googleblog.com/2019/05/new-research-how-effective-is-basic.html",
+    "other": "The phone network is the one way of proving yourself that the American standard restricts: https://pages.nist.gov/800-63-4/sp800-63b.html",
+    "settle": "Offer each way to the same kind of people. Count the accounts stolen and the people locked out."
+   },
+   "next": "Steal a session on purpose on a test site, use it from another machine, and time how long it keeps working."
   },
   {
    "id": "trust/what-may-you-do",
@@ -29,7 +61,44 @@
    "ideal": "Everyone can do exactly their job, and a forgotten check refuses instead of allowing.",
    "needs": [
     "trust/who-are-you"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Refuse unless something says yes. A forgotten rule then locks somebody out and lets nobody in.",
+     "sure": "said",
+     "from": "https://www.cs.virginia.edu/~evans/cs551/saltzer/"
+    },
+    {
+     "says": "Ask on the server, at every request, whoever sent it.",
+     "sure": "said",
+     "from": "https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html"
+    },
+    {
+     "says": "Ask what somebody may do, and never what their job is called.",
+     "sure": "held",
+     "from": "rules.json#capability-not-role"
+    },
+    {
+     "says": "Write the rights down next to the data. Every route we generate from that list then asks by itself.",
+     "sure": "held",
+     "from": "packages/edg/http-runtime.ts"
+    },
+    {
+     "says": "The rights on paper can be compared with those in the running database. Any extra one is named.",
+     "sure": "held",
+     "from": "packages/db/grants-matrix-check.ts"
+    },
+    {
+     "says": "Expect to find holes. Every application tested for the OWASP list of 2025 had some form of this fault.",
+     "sure": "shown",
+     "from": "https://owasp.org/Top10/2025/A01_2025-Broken_Access_Control/"
+    }
+   ],
+   "gap": "Our check sees code that asks for a job title. It does not see a route written by hand that forgot to ask at all.",
+   "failed": [
+    "Letting a program use its own power for whoever asks. It cannot tell its two masters apart: http://cap-lore.com/CapTheory/ConfusedDeputy.html"
+   ],
+   "next": "Take every route from the route list, call it as somebody with no rights, and demand a refusal."
   },
   {
    "id": "trust/strange-code",

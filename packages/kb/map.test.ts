@@ -56,7 +56,7 @@ describe('the map of problems', () => {
 
   it('says how sure each answer is, points it at a real source, and leaves a gap and a next step', () => {
     const solved = MAP.filter((p) => p.today.length > 0);
-    assert.ok(solved.length >= 36);
+    assert.ok(solved.length >= 47);
     const split = solved.flatMap((p) => p.disagree ?? []);
     assert.ok(split.length >= 3 && split.every((d) => d.one !== '' && d.other !== '' && d.settle !== ''), 'both sides, and what would settle it');
     for (const p of solved) {
