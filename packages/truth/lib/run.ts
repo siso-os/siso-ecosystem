@@ -4,10 +4,21 @@
 // pipes open; a detached group plus kill(-pid) is what makes a timeout a real stop.
 // NODE_TEST_CONTEXT is removed from the child's env: when a CLI runs under node:test, a nested `node --test`
 // that inherits it skips every file and exits 0, a vacuous GREEN that would fake survivors and baselines.
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 
 const MAX_OUT = 1 << 20;
+/** Kills one process, or with a minus in front its whole group. False when it had already ended. */
+const kill = (pid: number): boolean => { try { return process.kill(pid, 'SIGKILL'); } catch { return false; } };
+/** The process groups running now, so a run that is stopped can take them with it. */
+const running = new Set<number>();
+export const stopRunning = (): void => { for (const pid of running) kill(-pid); };
+/** Stops every process whose command line names this folder, which one run made for itself: what a test started outside its
+ *  own group (a browser) and left behind. `name` is letters, digits and dashes. */
+export function reapNaming(name: string): number {
+  const found = spawnSync('pgrep', ['-f', '--', name], { encoding: 'utf8' }).stdout ?? '';
+  return found.split('\n').map(Number).filter((pid) => pid > 1 && pid !== process.pid && kill(pid)).length;
+}
 
 export type RunResult = {
   readonly status: number | null;
@@ -60,6 +71,7 @@ export function runCmd(
       finish({ error: e instanceof Error ? e.message : String(e) });
       return;
     }
+    if (child.pid !== undefined) running.add(child.pid);
     const killGroup = (): void => {
       try { if (child.pid !== undefined) process.kill(-child.pid, 'SIGKILL'); } catch { child.kill('SIGKILL'); }
     };
@@ -76,6 +88,7 @@ export function runCmd(
     child.on('error', (e: NodeJS.ErrnoException) => { clearTimeout(timer); finish({ error: e.code ?? e.message }); });
     child.on('close', (status, signal) => {
       clearTimeout(timer);
+      if (child.pid !== undefined) running.delete(child.pid);
       killGroup(); // reap anything the command left running in its group
       finish({ status, signal });
     });

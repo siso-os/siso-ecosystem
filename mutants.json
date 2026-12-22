@@ -1626,8 +1626,8 @@
       "id": "M-V340-REPLANT-IN-PLACE",
       "invariant": "vaccines.old-bug-replant",
       "file": "packages/vaccines/replant.ts",
-      "search": "'--no-cache', '--mode', 'clone',",
-      "replace": "'--no-cache', '--mode', 'auto',",
+      "search": "'--no-cache', '--with-parent', '--mode', 'clone',",
+      "replace": "'--no-cache', '--with-parent', '--mode', 'auto',",
       "test": "node --test packages/vaccines/replant.test.ts",
       "tier": "unit",
       "author": "v3.4.0 planter"

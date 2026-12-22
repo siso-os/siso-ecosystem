@@ -287,6 +287,17 @@ function proofFeatureFindings(repo: string): Finding[] {
   return have === render(deriveFeatures(repo)) ? [] : [finding('proof/features-drift', FEATURES_FILE, 1, `${FEATURES_FILE} is not what feature-map.json and mutants.json derive: a feature, verifier or planted mutant was edited by hand.`, 'run node packages/teeth/proof-features.ts write, then re-mint the receipts it changes.')];
 }
 
+/** A planted break is one exact edit. When the line it aims at moves, nothing is planted, and only certification used to say so. */
+function breakFitFindings(repo: string): Finding[] {
+  const list = readJsonOrNull(join(repo, 'mutants.json'));
+  return (isRecord(list) && Array.isArray(list['mutants']) ? list['mutants'].filter(isRecord) : []).flatMap((m) => {
+    const { id, file, search } = m;
+    if (typeof file !== 'string' || typeof search !== 'string' || search === '') return [];
+    const times = (read(repo, file) ?? '').split(search).length - 1;
+    return times === 1 ? [] : [finding('proof/break-misfit', 'mutants.json', 1, `${String(id)} edits a line that is in ${file} ${String(times)} times, not once: nothing is planted, so nothing is proven.`, `aim its search and replace at the line that does the job now, then run node packages/teeth/proof-features.ts write.`)];
+  });
+}
+
 /** Host tools bin/siso-check.ts fails closed on (its missing() calls), minus the pinned npm devDependencies. */
 function hostTools(repo: string): string[] {
   const check = read(repo, 'bin/siso-check.ts') ?? '';
@@ -331,7 +342,7 @@ export function checkLocks(repo: string, opts: LockOptions = {}): Finding[] {
     }
   }
   out.push(...scriptFindings(repo), ...hookFindings(repo), ...codeownersFindings(repo, opts.allowKitPlaceholderOwners === true));
-  out.push(...propertyFindings(repo), ...proofFeatureFindings(repo));
+  out.push(...propertyFindings(repo), ...proofFeatureFindings(repo), ...breakFitFindings(repo));
   out.push(...checkDaemonParity(repo, opts.ciMode));
   const wf = opts.workflow ?? '.github/workflows/verify.yml';
   const wfText = read(repo, wf);

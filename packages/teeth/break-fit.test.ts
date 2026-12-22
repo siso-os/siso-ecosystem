@@ -1,0 +1,22 @@
+// A planted break is one exact edit. When the line it aims at has moved, or is there twice, nothing is planted and the proof is
+// empty: the locks say so in the first job, not the certification that comes minutes later.
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { checkLocks } from './index.ts';
+
+const aims = (id: string, search: string, file = 'pay.ts'): Record<string, string> => ({ id, file, search, replace: '', test: 'node --test pay.test.ts' });
+
+test('a planted break whose line has moved, is there twice or lost its file is named; one that fits is not', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'siso-break-fit-'));
+  try {
+    writeFileSync(join(dir, 'pay.ts'), 'if (paid) return 0;\nreturn 100;\n');
+    writeFileSync(join(dir, 'mutants.json'), JSON.stringify({ mutants: [aims('FITS', 'if (paid) return 0;'), aims('MOVED', 'if (settled) return 0;'),
+      aims('TWICE', 'return'), aims('NO-FILE', 'return 100;', 'gone.ts')] }));
+    const said = checkLocks(dir).filter((f) => f.rule === 'proof/break-misfit').map((f) => f.message.split(':')[0]);
+    assert.deepEqual(said, ['MOVED edits a line that is in pay.ts 0 times, not once', 'TWICE edits a line that is in pay.ts 2 times, not once',
+      'NO-FILE edits a line that is in gone.ts 0 times, not once']);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

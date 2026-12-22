@@ -2511,8 +2511,8 @@
     {
      "id": "M-V340-REPLANT-IN-PLACE",
      "file": "packages/vaccines/replant.ts",
-     "from": "'--no-cache', '--mode', 'clone',",
-     "to": "'--no-cache', '--mode', 'auto',"
+     "from": "'--no-cache', '--with-parent', '--mode', 'clone',",
+     "to": "'--no-cache', '--with-parent', '--mode', 'auto',"
     },
     {
      "id": "M-V340-REPLANT-NESTS",

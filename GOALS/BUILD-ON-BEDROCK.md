@@ -103,15 +103,24 @@ CI. It fails if the test file is ever deleted.
 ```
 
 ```sh
-node packages/vaccines/bin/siso-scar-guards.ts --replant --repo <client>                                 # every night: all of them
-node packages/vaccines/bin/siso-scar-guards.ts --replant --repo <client> --base origin/main --touched    # on a pull request
+node .agents/siso-kit.ts old-bugs . --only PAY-007    # in the client's repo, right after writing the row
+npm run verify                                        # does it from then on: every row in CI, the ones you touched at your desk
 ```
 
 It puts each bug back in a throwaway copy and runs its guard. `MISSED` means the guard stayed green with its own bug in the
 code, so it guards nothing. `BROKEN` means nothing was proved: the edit only crashed the code, or the search text is no longer
 found because the code moved (aim it at the line that holds the bug shut now).
 
-With `--base`, a new row without its bug is refused, and so is a row that lost it. When a bug can no longer happen, remove its row
+A row without its bug is refused too, so write one only for a mistake that code and a test can show.
+
+A repo with a long older list, or several lists, calls the check directly:
+
+```sh
+node packages/vaccines/bin/siso-scar-guards.ts --replant --repo <client>                                 # every night: all of them
+node packages/vaccines/bin/siso-scar-guards.ts --replant --repo <client> --base origin/main --touched    # on a pull request
+```
+
+With `--base`, only a new row must bring its bug, and no row may lose it. When a bug can no longer happen, remove its row
 and say why in the ledger: `"retired": { "<id>": "<why>" }`.
 
 `--touched` follows what a guard imports, not what a program it starts loads, so run all of them before a release. Where guards

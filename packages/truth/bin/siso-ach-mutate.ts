@@ -34,18 +34,20 @@
 //   - Harness lie guard (lib/harness.ts): a node:test baseline is green only when its summary shows every test
 //     passed with nothing skipped, todo or cancelled; a missing (truncated) summary is not green.
 //   - A declared-equivalent mutant needs an equivalenceTest that passes with the mutant applied and a matching targetHash.
+//   - Stopped (ctrl-C, SIGTERM, or with --with-parent the end of the program that started it), it takes every test it started
+//     and its copies with it.
 //   - No rates, no thresholds (FABLE-2 I3): the ledger lists events. A kill by a `fake`-tier test is not in K.
 // Exit 0 = every scored mutant selected is in K (killed, non-fake), 1 = at least one is not, 2 = usage error.
 import { parseArgs } from 'node:util';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { availableParallelism, tmpdir } from 'node:os';
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inShard, mapBounded, parseJson, parseShard } from '../../contract/contract.api.ts';
 import { testCosts } from '../../testloop/index.ts';
 import { DEFAULT_SKIP_COPY, fastClone, writeMutatedFile } from '../lib/fast-clone.ts';
 import { buildSchemataPatch, canUseSchemata, isPlainNodeTest, schemataEnv, testClosure } from '../lib/schemata-hook.ts';
-import { failTail, runCmd, tail } from '../lib/run.ts';
+import { failTail, reapNaming, runCmd, stopRunning, tail } from '../lib/run.ts';
 import type { RunResult } from '../lib/run.ts';
 import { normalizeSource } from '../lib/strip.ts';
 import { harnessVerdict, pinTap } from '../lib/harness.ts';
@@ -57,7 +59,7 @@ import { mergeShares, SHARE_SCHEMA } from '../lib/ledger-shares.ts';
 import type { Status } from '../lib/ledger-shares.ts';
 
 const USAGE = 'usage: siso-ach-mutate.ts --repo DIR --invariants F --mutants F [--only ID,.. | --shard i/n | --merge F,..] [--out FILE|-] '
-  + '[--tree SHA] [--timeout SEC] [--kill-pattern RE] [--mode auto|clone|schemata] [--jobs N] [--cache-dir DIR | --no-cache] [--json]';
+  + '[--tree SHA] [--timeout SEC] [--kill-pattern RE] [--mode auto|clone|schemata] [--jobs N] [--cache-dir DIR | --no-cache] [--with-parent] [--json]';
 function usage(msg: string): never {
   console.error(`siso-ach-mutate: ${msg}\n${USAGE}`);
   process.exit(2);
@@ -77,7 +79,7 @@ try {
       repo: { type: 'string' }, invariants: { type: 'string' }, mutants: { type: 'string' }, out: { type: 'string' },
       only: { type: 'string' }, shard: { type: 'string' }, merge: { type: 'string' }, tree: { type: 'string' }, timeout: { type: 'string', default: '120' },
       'kill-pattern': { type: 'string' }, jobs: { type: 'string' }, mode: { type: 'string', default: 'auto' }, json: { type: 'boolean', default: false },
-      'cache-dir': { type: 'string' }, 'no-cache': { type: 'boolean', default: false },
+      'cache-dir': { type: 'string' }, 'no-cache': { type: 'boolean', default: false }, 'with-parent': { type: 'boolean', default: false },
     },
   }).values;
 } catch (e) { usage(e instanceof Error ? e.message : String(e)); }
@@ -133,7 +135,9 @@ const myCommands = share && new Set(inShard([...new Set(allMutants.map((m) => St
 const mutants = merge ? [] : allMutants.filter((m) => (only?.includes(m.id) ?? true) && (myCommands?.has(String(m.test)) ?? true));
 
 const HEAVY_TEST = /quint|pull-deploy|lint-and-diff|oss-check|locks|gates|sql-typegen|route-har|format-check|wave2b|curator|kit-8of8|survivors-and-locks|siso-kit|siso-check|sql-safety-gate|siso-test/;
-const SKIP_COPY = DEFAULT_SKIP_COPY;
+/** Tools a repo keeps beside its code (a CI checkout of the kit is a whole repo): linked into each copy, never copied. */
+const LINKED = ['node_modules', '.bedrock', '.siso-kit'] as const;
+const SKIP_COPY: ReadonlySet<string> = new Set([...DEFAULT_SKIP_COPY, ...LINKED]);
 
 // Classifies one finished test run. Only an assertion failure is a kill.
 function classify(r: RunResult): [Status, string] {
@@ -272,7 +276,15 @@ if (merge) {
 }
 const pending: [string, string][] = []; // cache writes, made only after the live tree is re-checked
 let cacheAllSha: string | null = null;
-const work =mkdtempSync(join(tmpdir(), 'siso-ach-'));
+const work = mkdtempSync(join(tmpdir(), 'siso-ach-'));
+/** Stopped from outside: the tests it started, what they started and the copies all go with it. */
+const stop = (code: number): never => { stopRunning(); reapNaming(basename(work)); rmSync(work, { recursive: true, force: true }); process.exit(code); };
+process.once('SIGINT', () => stop(130));
+process.once('SIGTERM', () => stop(143));
+if (opt['with-parent'] === true) {
+  const parent = process.ppid;
+  setInterval(() => { if (process.ppid !== parent) stop(143); }, 500).unref();
+}
 const copy = join(work, 'repo');
 try {
   // One V8 compile cache for every child (content-keyed by V8): persistent beside the verdicts, else for this run only;
@@ -295,7 +307,7 @@ try {
   };
   const snapshot = (root: string, rel = '', out = new Map<string, string>()): Map<string, string> => {
     for (const name of readdirSync(rel === '' ? root : join(root, rel))) {
-      if (rel === '' && (name === 'node_modules' || name === '.out')) continue;
+      if (rel === '' && (name === '.out' || LINKED.some((l) => l === name))) continue;
       const r = rel === '' ? name : `${rel}/${name}`, s = sig(join(root, r));
       out.set(r, s);
       if (s === 'd') snapshot(root, r, out);
@@ -318,7 +330,7 @@ try {
       const base = await ensureCopy();
       dir = join(work, `c${++clones}`);
       await fastClone(base, dir, { hardlink: true });
-      if (existsSync(join(repo, 'node_modules'))) symlinkSync(join(repo, 'node_modules'), join(dir, 'node_modules'), 'dir');
+      for (const name of LINKED) if (existsSync(join(repo, name))) symlinkSync(join(repo, name), join(dir, name), 'dir');
       snaps.set(dir, snapshot(dir));
     }
     const held = dir;
@@ -465,6 +477,7 @@ try {
   if (cache && cacheDir !== null && killedBy.size > 0) pending.push([join(cacheDir, 'killers.json'), `${JSON.stringify(cache.killers, null, 2)}\n`]);
   cacheAllSha = cache?.allSha ?? null;
 } finally {
+  reapNaming(basename(work));
   rmSync(work, { recursive: true, force: true });
 }
 

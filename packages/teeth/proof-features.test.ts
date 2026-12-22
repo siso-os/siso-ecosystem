@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { makeTmp, put } from '../../test-support/support.ts';
-import { mapProofWriters, type Feature } from './prove-anti-forge.ts';
+import { check, mapProofWriters, RECEIPT_DIR, SCHEMA, testsWitness, treeOf, witnessOf, type Feature } from './prove-anti-forge.ts';
 import { deriveFeatures } from './proof-features.ts';
 
 test('the witness registry covers standalone verifier files and preserves their command order', t => {
@@ -34,4 +35,53 @@ test('mint and live signing isolate repository inventory checks before concurren
     });
     assert.deepEqual(results, ['inventory', 'math.add', 'other']);
   }
+});
+
+test('SCAR-005: re-hashed receipt with stale witness is rejected offline', t => {
+  const repo = makeTmp(t, 'scar-005-witness');
+  const tap = [
+    'TAP version 13',
+    'ok 1 - adds',
+    '# tests 1',
+    '# suites 0',
+    '# pass 1',
+    '# fail 0',
+    '# cancelled 0',
+    '# skipped 0',
+    '# todo 0',
+    '',
+  ].join('\n');
+  const sha = (s: string): string => createHash('sha256').update(s).digest('hex');
+  const summary = { tests: 1, suites: 0, pass: 1, fail: 0, cancelled: 0, skipped: 0, todo: 0 };
+  const f: Feature = {
+    id: 'math.add',
+    paths: ['src/add.ts'],
+    verifier: ['node', '--test', 'src/add.test.ts'],
+    planted: [{ id: 'p1', file: 'src/add.ts', from: 'a + b', to: 'a - b' }],
+  };
+  put(repo, {
+    'src/add.ts': 'export const add = (a: number, b: number): number => a + b;\n',
+    [`${RECEIPT_DIR}/${f.id}/run-1.tap`]: tap,
+    [`${RECEIPT_DIR}/${f.id}/run-2.tap`]: tap,
+    [`${RECEIPT_DIR}/${f.id}/planted-p1.tap`]: tap,
+  });
+  const base = {
+    schema: SCHEMA,
+    feature: f.id,
+    verifier: f.verifier,
+    tree: treeOf(repo, f.paths),
+    runs: [1, 2].map(() => ({ exit: 0, outputSha256: sha(tap), summary, testsSha256: testsWitness(tap) })),
+    planted: [{ id: 'p1', killed: true, exit: 1, outputSha256: sha(tap) }],
+    node: process.version,
+  };
+  const valid = { ...base, witness: witnessOf(base), sig: null, ed25519: null };
+  put(repo, { [`${RECEIPT_DIR}/${f.id}.json`]: valid });
+  assert.equal(check(repo, f).proven, true);
+
+  put(repo, { 'src/add.ts': 'export const add = (a: number, b: number): number => a + b + 1;\n' });
+  const forged = { ...valid, tree: treeOf(repo, f.paths) };
+  put(repo, { [`${RECEIPT_DIR}/${f.id}.json`]: forged });
+  const verdict = check(repo, f);
+  assert.equal(verdict.proven, false);
+  assert.ok(verdict.why.some((w) => w.includes('witness does not recompute')));
 });
