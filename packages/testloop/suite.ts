@@ -214,9 +214,11 @@ export async function runSuite(o: SuiteOptions): Promise<SuiteResult> {
       const nested = nestedTracer(first.trace ?? '');
       return nested ? { run: await invoke(job.inv, { ...base, tracer: null }), traced: null, nested } : { run: first, traced: 'ftrace', nested: null };
     };
-    const completed = await pool(jobs, Math.max(1, o.concurrency), runJob);
-    if (store) hashes.refresh();
-    for (const { run, traced, nested } of completed) {
+    // A pass is saved the moment its job ends, so a run that is stopped (a time limit, Ctrl-C, a cancelled job) loses only what was
+    // still going. The whole-tree key is taken before anything runs: an edit made meanwhile leaves the pass under the old bytes.
+    if (toRun.some((r) => r.closure.io)) hashes.tree();
+    const shareable: { row: (typeof rows)[number]; ms: number }[] = [];
+    const save = ({ run, traced, nested }: Ran): void => {
       for (const res of run.results) {
         const row = byFile.get(res.file);
         if (!row) continue;
@@ -248,13 +250,14 @@ export async function runSuite(o: SuiteOptions): Promise<SuiteResult> {
           }
           o.collectTrace(res.file, { inputs: specs, ms: res.ms, result: 'pass' });
         }
-        if (row.legacy && clean && s.stored && (inputs === row.graphInputs || covers(root, row.graphInputs, inputs))) {
-          greens.push({ actionId: sha256(row.file), key: portable(row).key, salt: row.salt, ms: res.ms });
-        }
+        if (row.legacy && clean && s.stored && (inputs === row.graphInputs || covers(root, row.graphInputs, inputs))) shareable.push({ row, ms: res.ms });
         const why = nested ? `ran untraced: it execs ${nested} itself, and tracers do not nest` : untraced ? `untraced: it execs ${untraced}` : '';
         results.set(res.file, { result: res, settled: { ...s, note: [why, s.note].filter(Boolean).join('; ') } });
       }
-    }
+    };
+    await pool(jobs, Math.max(1, o.concurrency), async (job) => { save(await runJob(job)); });
+    if (store) hashes.refresh();
+    for (const { row, ms } of shareable) greens.push({ actionId: sha256(row.file), key: portable(row).key, salt: row.salt, ms });
   } finally {
     if (svc) svcClean = await svc.stop();
     rmSync(scratch, { recursive: true, force: true });
