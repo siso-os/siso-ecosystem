@@ -1,0 +1,34 @@
+{
+  "schema": "siso.feature-receipt/2",
+  "feature": "kit.adopt",
+  "verifier": "node --test packages/kit/adopt.test.ts",
+  "runs": [
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 8
+    },
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 8
+    }
+  ],
+  "inputs": {
+    "files": 12,
+    "sha256": "1a3bcf0052ea412e646cf1f968ca3c0928613e09b88d2a81584c87a7f2048932"
+  },
+  "planted": {
+    "mutants": [
+      "M-V310-ADOPT-SHIPS-TEST",
+      "M-V310-ADOPT-NAMES-TEST",
+      "M-V310-ADOPT-KEEPS-CLIENT-FILE"
+    ],
+    "killed": [
+      "M-V310-ADOPT-SHIPS-TEST",
+      "M-V310-ADOPT-NAMES-TEST",
+      "M-V310-ADOPT-KEEPS-CLIENT-FILE"
+    ]
+  },
+  "ms": 4280
+}
