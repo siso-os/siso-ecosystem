@@ -60,7 +60,7 @@ export function runFastTests(root: string, rest: readonly string[]): number {
   return r.status ?? 1;
 }
 
-/** Prove stale receipts and check a fix for shipping. The merge queue certifies releases. */
+/** Check a fix for shipping. Its pull request proves every feature live; the merge queue certifies releases. */
 export async function runShip(root: string): Promise<number> {
   // Only the private scan accepts historical findings. Keep its deny list out of the push canary.
   const { SISO_OSS_DENY_FILE: given, ...base } = process.env, env = { SISO_TIME_SCALE: '4', ...base, TZ: 'UTC' }, at = (rel: string): string => join(root, rel);
@@ -68,13 +68,7 @@ export async function runShip(root: string): Promise<number> {
   if (!deny) { process.stderr.write('siso ship: no private deny list: set SISO_OSS_DENY_FILE (default $XDG_STATE_HOME/siso-oss/deny.txt)\n'); return 1; }
   const node = (args: string[]): Promise<number> =>
     new Promise((done) => { spawn(process.execPath, args, { cwd: root, stdio: 'inherit', env }).once('close', (c) => { done(c ?? 1); }); });
-  const prove = at('packages/truth/bin/siso-prove.ts');
-  const stale = spawnSync(process.execPath, [prove, '--check'], { cwd: root, stdio: 'ignore', env }).status !== 0;
-  if (stale && await node([prove, '--repo', '.', '--stale', '--jobs', '4']) !== 0) return 1;
-  const oss = ['--repo', '.', '--accept', '.github/oss-accept.txt', '--require-deny', '--deny-file', deny], receipts = ['--', 'docs/receipts'];
+  const oss = ['--repo', '.', '--accept', '.github/oss-accept.txt', '--require-deny', '--deny-file', deny];
   const walls = await Promise.all([node([at('bin/siso-check.ts'), '--push']), node([at('bin/siso-oss-check.ts'), ...oss])]);
-  if (walls.some((c) => c !== 0)) return 1;
-  spawnSync('git', ['add', ...receipts], { cwd: root });
-  if (spawnSync('git', ['diff', '--cached', '--quiet', ...receipts], { cwd: root }).status === 0) return 0;
-  return spawnSync('git', ['commit', '-qm', 'chore: refresh receipts', ...receipts], { cwd: root, stdio: 'inherit' }).status ?? 1;
+  return walls.some((c) => c !== 0) ? 1 : 0;
 }

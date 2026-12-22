@@ -96,7 +96,6 @@ export function steps(repo: string): Step[] {
     { name: 'fixtures-immutability', cmd: [NODE, '.agents/hooks/fixtures-immutability.ts', '--', NODE, '--test', 'packages/gates/gate-fixtures.test.ts'] },
     { name: 'unsourced-numbers', cmd: [NODE, 'bin/siso-unsourced-numbers.ts', '--check', '--retired',
       'corpus/RETIRED-CLAIMS.json', 'AGENTS.md', 'GOALS', 'GOD-QUESTIONS', 'FIRST-PRINCIPLES-OS.md'] },
-    { name: 'receipts-fresh', cmd: [NODE, 'packages/truth/bin/siso-prove.ts', '--check'] },
     { name: 'stack', cmd: [NODE, 'bin/siso-stack.ts', 'check'] },
     { name: 'bugs', cmd: [NODE, 'bin/siso-bugs.ts', '--check'] },
     { name: 'god-questions', cmd: [NODE, 'packages/god-questions/bin/siso-gq-project.ts', '--registry', 'GOD-QUESTIONS/registry', '--check'] },
@@ -119,7 +118,7 @@ export function steps(repo: string): Step[] {
 interface Cache { tree: TreeKey | null; green: Record<string, string> }
 /** Steps that always run: a forged cache entry (the key is readable by the same user) must not stand in for them. */
 export const NEVER_CACHED: ReadonlySet<string> = new Set([
-  'receipts-fresh', 'locks', 'gates', 'bench', 'crater', 'wiring-audit', 'gold-suites', 'scar-guards',
+  'locks', 'gates', 'bench', 'crater', 'wiring-audit', 'gold-suites', 'scar-guards',
 ]);
 
 function readCache(file: string): Cache {
@@ -239,7 +238,8 @@ export function fastSteps(repo: string, files: readonly string[]): Step[] {
   const out: Step[] = [];
   const scanFiles = files.filter((f) => !/(?:^|\/)fixtures\//.test(f) && existsSync(join(repo, f)));
   if (tsc) out.push(tsc);
-  if (ox && scanFiles.length) out.push({ name: 'oxlint', cmd: [...ox.cmd.slice(0, ox.cmd.indexOf('.')), ...scanFiles] });
+  const code = scanFiles.filter((f) => /\.[cm]?[jt]sx?$/.test(f)); // oxlint fails when it is given nothing it can lint
+  if (ox && code.length) out.push({ name: 'oxlint', cmd: [...ox.cmd.slice(0, ox.cmd.indexOf('.')), ...code] });
   if (sg && scanFiles.length) out.push({ name: 'ast-grep-scan', cmd: [...sg.cmd.slice(0, sg.cmd.indexOf('.')), ...scanFiles] });
   const tests = [...new Set(files.flatMap((f) => siblingTests(repo, f)))].filter((f) => existsSync(join(repo, f)));
   if (tests.length) out.push({ name: 'tests', cmd: [NODE, '--test', ...tests] });
@@ -259,7 +259,7 @@ export const ciSteps = (repo: string): Step[] => fresh(repo, ['gold-suites']);
 /** Release certify check.json: every static/lock/gate wall, without bench or gold-suites (pass^k runs them 3x). */
 export const certSteps = (repo: string): Step[] => fresh(repo, ['bench', 'gold-suites']);
 /** Walls the pull request job runs on lines of its own, then the three that need a scanner it does not install. */
-const PR_ELSEWHERE = new Set(['typecheck', 'oxlint', 'ast-grep-scan', 'gates', 'oss-check (practice list)', 'locks', 'receipts-fresh',
+const PR_ELSEWHERE = new Set(['typecheck', 'oxlint', 'ast-grep-scan', 'gates', 'oss-check (practice list)', 'locks',
   'gitleaks', 'actionlint', 'shellcheck']);
 /** A pull request meets certification's other walls here, not minutes into a certification run. */
 export const prSteps = (repo: string): Step[] => certSteps(repo).filter((s) => !PR_ELSEWHERE.has(s.name));

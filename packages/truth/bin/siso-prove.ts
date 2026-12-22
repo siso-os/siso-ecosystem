@@ -1,19 +1,20 @@
 #!/usr/bin/env node
-// siso-prove: writes docs/receipts/<id>.json (feature-map.schema.json $defs/receipt) for each feature. The ONE prover.
-//   siso-prove.ts [--repo .] [--only ID | --shard i/n] [--stale] [--jobs N] [--check | --verify-live]
+// siso-prove: writes .siso/receipts/features/<id>.json (feature-map.schema.json $defs/receipt) for each feature. The ONE prover.
+//   siso-prove.ts [--repo .] [--only ID] [--shard i/n] [--jobs N] [--check | --verify-live]
 // A receipt records two verifier runs (exit + node:test harness verdict), the inputs hash of the feature's paths, and
 // which planted mutants (feature.planted, ids in mutants.json whose test must equal the verifier) were KILLED by
-// siso-ach-mutate --only. `proven` is never written: featureProven derives it. --check runs no verifier and writes
-// nothing: it only compares hashes, and exits 1 when any feature is unproven (no receipt, stale hash, red run, or a
-// planted mutant alive). --verify-live proves, then (every run done) checks each receipt against the tree once more, so
-// a verifier that rewrote another feature's inputs leaves that feature red. --jobs N proves N features at once;
-// --shard i/n proves every nth feature from the ith (a CI matrix lists 1/n..n/n; workflow/proof-shard holds it). --stale
-// proves only features whose committed receipt --check would fail (missing, stale or red): the cert's refresh. Exit 2 = usage.
+// siso-ach-mutate --only. `proven` is never written: featureProven derives it. No receipt is committed: every
+// pull request and merge proves every feature live, and a release carries its receipts.
+// --check runs no verifier and writes nothing: it only compares the receipts on disk with the tree, and exits 1 when any
+// feature is unproven (no receipt, stale hash, red run, or a planted mutant alive). --verify-live proves, then (every run
+// done) checks each receipt against the tree once more, so a verifier that rewrote another feature's inputs leaves that
+// feature red. --jobs N proves N features at once; --shard i/n proves one share (workflow/proof-shard keeps a matrix
+// whole). Exit 2 = usage.
 import { parseArgs } from 'node:util';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { featureProven, parseFeatureMap, parseReceipt } from '../../contract/contract.api.ts';
+import { featureProven, parseFeatureMap, parseReceipt, RECEIPTS_DIR } from '../../contract/contract.api.ts';
 import type { Feature, Receipt } from '../../contract/contract.api.ts';
 import { inShard, isRecord, mapBounded, parseJson, parseShard, readJsonFile } from '../../contract/contract.api.ts';
 import { inputsSha, walk } from '../lib/inputs.ts';
@@ -63,16 +64,17 @@ function runsTest(verifier: string, test: unknown): boolean {
   return ran !== null && killer !== null && killer.every((x) => ran.includes(x));
 }
 
-type Opts = { repo?: string; only?: string; check?: boolean; 'verify-live'?: boolean; jobs?: string; shard?: string; stale?: boolean };
+type Opts = {
+  repo?: string; only?: string; check?: boolean; 'verify-live'?: boolean; jobs?: string; shard?: string;
+};
 let v: Opts = {};
 try {
   v = parseArgs({ options: {
     repo: { type: 'string', default: '.' }, only: { type: 'string' }, check: { type: 'boolean' }, 'verify-live': { type: 'boolean' },
-    jobs: { type: 'string', default: '1' }, shard: { type: 'string' }, stale: { type: 'boolean' },
+    jobs: { type: 'string', default: '1' }, shard: { type: 'string' },
   } }).values;
 } catch (e) { usage(String(e)); }
-if (v.check && v['verify-live']) usage('--check runs nothing; --verify-live runs every verifier: pick one');
-if (v.check && v.stale) usage('--check runs nothing; --stale re-proves what --check fails: pick one');
+if (v.check && v['verify-live']) usage('--check runs nothing, --verify-live runs every verifier: pick one');
 const jobs = Number(v.jobs ?? '1');
 if (!Number.isInteger(jobs) || jobs < 1 || jobs > 16) usage(`--jobs ${v.jobs ?? ''}: a whole number from 1 to 16`);
 const shard = v.shard === undefined ? null : parseShard(v.shard) ?? usage(`--shard ${v.shard}: i/n with 1 <= i <= n <= 64`);
@@ -82,7 +84,7 @@ const fm = parseFeatureMap(readOrNull(join(repo, 'feature-map.json')));
 if (!fm.ok) usage(fm.error);
 const listed = fm.ok ? fm.value.features.filter((f) => !v.only || f.id === v.only) : [];
 if (v.only && !listed.length) usage(`--only ${v.only}: no such feature`);
-// CI's shards balance on what each live re-proof cost last time (the receipt's ms), not on position in the map.
+// CI's shards balance on what each live proof is known to cost, not on position in the map.
 const cost = proveCosts(repo, listed.map((f) => f.id));
 const sharded = shard ? inShard(listed, shard, (f) => cost(f.id)) : listed;
 const mutantFile = readOrNull(join(repo, 'mutants.json'));
@@ -90,7 +92,7 @@ const mutantRows = typeof mutantFile === 'object' && mutantFile !== null && 'mut
 const mutantTest = new Map<string, unknown>();
 for (const m of mutantRows) if (typeof m === 'object' && m !== null && 'id' in m && 'test' in m && typeof m.id === 'string') mutantTest.set(m.id, m.test);
 
-const receiptFile = (f: Feature): string => join(repo, 'docs/receipts', `${f.id}.json`);
+const receiptFile = (f: Feature): string => join(repo, RECEIPTS_DIR, `${f.id}.json`);
 /** The verdict line for `f` given its receipt and the tree's current inputs hash. */
 function verdict(f: Feature, receipt: Receipt | null, now: string): { readonly proven: boolean; readonly line: string } {
   const p = featureProven(f, receipt, now);
@@ -131,19 +133,16 @@ async function proveOne(f: Feature): Promise<ReturnType<typeof verdict> & { read
   return { ...judged, receipt, line: judged.proven || red === '' ? judged.line : `${judged.line}\n${red.replace(/^/gm, '    ')}` };
 }
 
-// --stale: only what --check would fail, judged against the tree before any verifier runs.
-const before = v.stale ? walk(repo) : [];
-const features = v.stale ? sharded.filter((f) => !checkOne(f, before).proven) : sharded;
 const red = new Set<string>();
 if (v.check) {
   const tree = walk(repo);
-  for (const f of features) {
+  for (const f of sharded) {
     const c = checkOne(f, tree);
     if (!c.proven) red.add(f.id);
     console.log(c.line);
   }
 } else {
-  const proved = await mapBounded(features, jobs, async (f) => {
+  const proved = await mapBounded(sharded, jobs, async (f) => {
     const p = await proveOne(f);
     if (!p.proven) red.add(f.id);
     console.log(p.line);
@@ -151,11 +150,11 @@ if (v.check) {
   });
   // Every receipt lands after the last run: a receipt written mid-run changed the tree under a verifier still running
   // beside it (tools.kb's own check that the live repo is untouched went red at --jobs 2).
-  mkdirSync(join(repo, 'docs/receipts'), { recursive: true });
-  for (const r of proved) writeFileSync(join(repo, 'docs/receipts', `${r.feature}.json`), `${JSON.stringify(r, null, 2)}\n`);
+  mkdirSync(join(repo, RECEIPTS_DIR), { recursive: true });
+  for (const r of proved) writeFileSync(join(repo, RECEIPTS_DIR, `${r.feature}.json`), `${JSON.stringify(r, null, 2)}\n`);
   if (v['verify-live']) {
     const tree = walk(repo);
-    for (const f of features) {
+    for (const f of sharded) {
       const c = checkOne(f, tree);
       if (c.proven || red.has(f.id)) continue;
       red.add(f.id);

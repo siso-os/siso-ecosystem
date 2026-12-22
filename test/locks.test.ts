@@ -123,7 +123,7 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
     ['lint with a swapped oxlint config',
       (d) => edit(d, 'bin/siso-check.ts', "'-c', 'packages/lint/oxlint.json', ", "'-c', 'scratch/oxlint.json', "),
       'locks/oxlint-step'],
-    ['delete the test step from the workflow', (d) => edit(d, '.github/workflows/verify.yml', '      - run: npm run test:cold\n', ''), 'workflow/missing-test'],
+    ['delete the test steps from the workflow', (d) => edit(d, WF, / {6}- run: npm run test:cold\n/g, ''), 'workflow/missing-test'],
     ['delete npm run verify from the workflow', (d) => edit(d, WF, / {6}- run: npm run verify:ci.*\n/, ''), 'workflow/missing-verify'],
     ['unpin checkout to a tag', (d) => edit(d, '.github/workflows/verify.yml', /actions\/checkout@[0-9a-f]{40}/, 'actions/checkout@v4'), 'workflow/unpinned-action'],
     ['float Node to 24', (d) => edit(d, '.github/workflows/verify.yml', 'node-version: 24.22.3', 'node-version: 24'), 'workflow/node-not-exact'],
@@ -168,9 +168,9 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
     ['drop check:fast from the pull-request job', (d) => edit(d, '.github/workflows/verify.yml', /^.*npm run check:fast.*\n/m, ''), 'workflow/fast-job'],
     ['drop the locks from the pull-request job', (d) => edit(d, '.github/workflows/verify.yml', '      - run: npm run locks\n', ''), 'workflow/fast-job'],
     ['drop diff mutants from the pull-request job', (d) => edit(d, '.github/workflows/verify.yml', /^.*siso-diff-mutants.*\n/m, ''), 'workflow/fast-job'],
-    ['drop the receipt check', (d) => edit(d, WF, '      - run: node packages/truth/bin/siso-prove.ts --repo . --check\n', ''), 'workflow/fast-job'],
-    ['gate the receipt check behind if: false', (d) => edit(d, WF, '      - run: node packages/truth/bin/siso-prove.ts',
-      '      - if: false\n        run: node packages/truth/bin/siso-prove.ts'), 'workflow/job-disabled'],
+    ['run every test only in the merge queue', (d) => edit(d, WF, "if: ${{ github.event_name == 'pull_request' || (github.event_name == 'merge_group' && needs",
+      "if: ${{ (github.event_name == 'merge_group' && needs"), 'workflow/job-disabled'],
+    ['drop the tests job', (d) => edit(d, WF, '  tests:\n    needs: [plan]\n', '  tests-later:\n    needs: [plan]\n'), 'workflow/certify-gate'],
     ['Q5: the release-machine induction swapped for depth 1', (d) => edit(d, '.github/workflows/verify.yml',
       ' --inductive=indInv,indInit packages/formal/live-promotion.qnt', ' --max-steps=1 packages/formal/live-promotion.qnt'), 'workflow/model-check-depth'],
     ['prove the release machine by an unpinned induction', (d) => edit(d, '.github/workflows/verify.yml',
@@ -243,11 +243,11 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
     ['skip fast on queue', (d) => edit(d, WF, " || github.event_name == 'merge_group'", ''), 'workflow/job-disabled'],
     ['switch the heavy job off', (d) => edit(d, '.github/workflows/verify.yml', "  heavy:\n    if: github.event_name != 'pull_request' && github.event_name != 'merge_group'\n", '  heavy:\n    if: false\n'), 'workflow/job-disabled'],
     ['drop the rehearsal test step', (d) => edit(d, '.github/workflows/verify.yml', /^.*packages\/deploy\/rehearsal\.test\.ts\n/m, ''), 'workflow/rehearsal-step'],
-    ['narrow the pull-request paths to docs', (d) => edit(d, '.github/workflows/verify.yml', /(pull_request:\n {4}paths: )\[[^\]]*\]/, "$1['docs/**']"), 'workflow/paths-narrowed'],
+    ['narrow the pull-request paths to docs', (d) => edit(d, WF, '  pull_request:\n', "  pull_request:\n    paths: ['docs/**']\n"), 'workflow/paths-narrowed'],
     ['drop the private deny list from the OSS step', (d) => edit(d, '.github/workflows/verify.yml', / --require-deny\b/g, ''), 'workflow/oss-deny'],
     ['gate a required step behind if: false', (d) => edit(d, WF, / {6}- run: npm run verify:ci.*\n/, '      - if: false\n        run: npm run verify:ci\n'),
       'workflow/job-disabled'],
-    // The proofs matrix: a shard no job runs leaves a quarter of the features unproven under a green check.
+    // The proofs matrix: a shard no job runs leaves its features unproven under a green check.
     ['drop pre-merge release freshness', (d) => edit(d, WF, '  certified:\n', '  certified-disabled:\n'), 'workflow/certify-gate'],
     ['drop plan job check', (d) => edit(d, WF, /node bin\/siso-flywheel-fresh\.ts plan[^\n]*/, 'echo skip'), 'workflow/certify-gate'],
     ['drop assemble record step', (d) => edit(d, WF, /node bin\/siso-flywheel-fresh\.ts record[^\n]*/, 'echo skip'), 'workflow/certify-gate'],
@@ -257,18 +257,16 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
     ['certify in the queue without the tools', (d) => edit(d, WF, "      INTEGRATION_TOOLS: 'true'\n", ''), 'workflow/certify-gate'],
     ['certified omits router state check', (d) => edit(d, WF, /case "\$ROUTER_STATE" in/, 'case "ok" in'), 'workflow/certify-gate'],
     ['certified drops a certify job from needs', (d) => edit(d, WF,
-      'needs: [plan, certify-prepare, certify-pass-k, certify-verify, certify-mutants, certify-audit, certify-assemble]',
-      'needs: [plan, certify-prepare, certify-pass-k, certify-verify, certify-mutants, certify-audit]'), 'workflow/certify-gate'],
-    ['let a manual run skip pass-k with plan', (d) => edit(d, WF, /!cancelled\(\) && (?=needs\.certify-prepare)/, ''), 'workflow/job-disabled'],
-    ['switch certify-pass-k off', (d) => edit(d, WF,
-      "  certify-pass-k:\n    needs: [certify-prepare]\n"
-        + "    if: ${{ !cancelled() && needs.certify-prepare.result == 'success'"
-        + " && ((github.event_name == 'workflow_dispatch' && inputs.certify) || github.event_name == 'merge_group') }}\n",
-      '  certify-pass-k:\n    needs: [certify-prepare]\n    if: false\n'), 'workflow/job-disabled'],
-    ['prove one shard by hand', (d) => edit(d, WF, '--jobs 2 --shard ${{ matrix.shard }}', '--jobs 2 --shard 1/8'), 'workflow/proof-shard'],
-    ['drop a shard from the matrix', (d) => edit(d, WF, 'shard: [1/8, 2/8, 3/8, 4/8, 5/8, 6/8, 7/8, 8/8]', 'shard: [1/8, 2/8, 3/8, 4/8, 5/8, 6/8, 7/8]'), 'workflow/proof-shard'],
-    ['exclude a shard from the matrix', (d) => edit(d, WF, '        shard: [1/8, 2/8, 3/8, 4/8, 5/8, 6/8, 7/8, 8/8]\n', '        shard: [1/8, 2/8, 3/8, 4/8, 5/8, 6/8, 7/8, 8/8]\n        exclude:\n          - shard: 8/8\n'),
-      'workflow/proof-shard'],
+      'needs: [plan, proofs, tests, certify-pass-k, certify-verify, certify-mutants, certify-audit, certify-assemble]',
+      'needs: [plan, proofs, tests, certify-pass-k, certify-verify, certify-mutants, certify-audit]'), 'workflow/certify-gate'],
+    ['certified accepts red proofs', (d) => edit(d, WF, 'if [ "$PROOFS_RESULT" != success ]', 'if [ "$PROOFS_RESULT" = cancelled ]'), 'workflow/certify-gate'],
+    ['certified accepts red tests', (d) => edit(d, WF, 'if [ "$TESTS_RESULT" != success ]', 'if [ "$TESTS_RESULT" = cancelled ]'), 'workflow/certify-gate'],
+    ['skip the assembly when a certify job is red', (d) => edit(d, WF, "!cancelled() && needs.plan.result == 'success' && ((", '(('), 'workflow/job-disabled'],
+    ['switch certify-pass-k off', (d) => edit(d, WF, /( {2}certify-pass-k:\n {4}needs: \[plan\]\n {4}if: )[^\n]*/, '$1false'), 'workflow/job-disabled'],
+    ['prove one shard by hand', (d) => edit(d, WF, '--jobs 2 --shard ${{ matrix.shard }}', '--jobs 2 --shard 1/5'), 'workflow/proof-shard'],
+    ['leave a shard out of the matrix', (d) => edit(d, WF, 'shard: [1/5, 2/5, 3/5, 4/5, 5/5]', 'shard: [1/5, 2/5, 3/5, 4/5]'), 'workflow/proof-shard'],
+    ['exclude a shard from the matrix', (d) => edit(d, WF, 'shard: [1/5, 2/5, 3/5, 4/5, 5/5]\n',
+      'shard: [1/5, 2/5, 3/5, 4/5, 5/5]\n        exclude:\n          - shard: 5/5\n'), 'workflow/proof-shard'],
     ['shard the live re-proof by a matrix key that lists nothing', (d) => edit(d, WF, 'prove:verify-live -- --jobs 2 --shard ${{ matrix.shard }}', 'prove:verify-live -- --jobs 2 --shard ${{ matrix.part }}'),
       'workflow/proof-shard'],
     ['run the CI clock with no test:cold after it', (d) => edit(d, WF, '      - run: npm run test:cold\n', ''), 'workflow/ci-clock'],
@@ -301,7 +299,7 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
       if (name === 'drop pre-merge release freshness' || name === 'drop the live re-proof under the CI clock') {
         const diagnostic = checkLocks(dir).find(f => f.rule === rule);
         assert.ok(diagnostic?.message && diagnostic.fix, 'the failed workflow must show the problem and a repair');
-        assert.match(diagnostic.message, name.startsWith('drop pre-merge') ? /certified/ : /docs\/receipts/);
+        assert.match(diagnostic.message, name.startsWith('drop pre-merge') ? /certified/ : /proves the features live/);
         assert.match(diagnostic.fix, name.startsWith('drop pre-merge') ? /certified/ : /prove:verify-live/);
       }
       const says = ATTACK_SAYS[name];
@@ -405,15 +403,6 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
     const opts = { hostTools: [], quint: false, proof: true };
     const missingSig = checkPlaneWorkflow(WF, base, opts);
     assert.ok(missingSig.some((f) => f.rule === 'workflow/proof-signature'), 'proof:true demands signed prove-anti-forge check');
-    const reordered = base.replace(
-      '      - run: npm run prove:verify-live -- --jobs 2 --shard ${{ matrix.shard }}\n',
-      '      - run: npm run prove:verify-live -- --jobs 2 --shard ${{ matrix.shard }}\n'
-      + '      - run: node packages/teeth/prove-anti-forge.ts check --repo . --verify-live --require-signature --jobs 2 --shard ${{ matrix.shard }}\n',
-    );
-    const weightShift = checkPlaneWorkflow(WF, reordered, opts).find((f) => f.rule === 'workflow/proof-shard');
-    assert.ok(weightShift?.message && weightShift.fix);
-    assert.match(weightShift.message, /weights/);
-    assert.match(weightShift.fix, /witness/);
   });
 });
 
@@ -516,6 +505,47 @@ test('workflow/missing-script needs a package.json object: an unreadable one is 
   assert.equal(missing().length, 1, 'a real package.json without the script is red');
 });
 
+test('the required check waits for the plan, the proofs, the tests and each certify job, and names the one it lost', () => {
+  const base = readFileSync(join(BEDROCK, WF), 'utf8');
+  const all = ['plan', 'proofs', 'tests', 'certify-pass-k', 'certify-verify', 'certify-mutants', 'certify-audit', 'certify-assemble'];
+  const list = `    needs: [${all.join(', ')}]\n`;
+  assert.equal(base.split(list).length, 2, 'one job needs them all');
+  const why = (text: string): string[] => checkPlaneWorkflow(WF, text, { hostTools: [], quint: false, proof: false }).map((f) => `${f.rule} ${f.message}`);
+  assert.deepEqual(why(base), []);
+  for (const lost of all) {
+    assert.deepEqual(why(base.replace(list, `    needs: [${all.filter((n) => n !== lost).join(', ')}]\n`)),
+      [`workflow/certify-gate job certified is missing needs: ${lost}.`]);
+  }
+  const off = why(base.replace(/( {2}certify-audit:\n {4}needs: \[plan\]\n {4}if: )[^\n]*/, '$1false'));
+  assert.match(off.join(), /^workflow\/job-disabled job certify-audit runs only `if: false`/);
+});
+
+test('the road to a merge and a tag: no step can be switched off, cut short, narrowed or answered by hand', () => {
+  const base = readFileSync(join(BEDROCK, WF), 'utf8');
+  const found = (text: string): string[] => [...checkWorkflow(WF, text, null), ...checkPlaneWorkflow(WF, text, { hostTools: [], quint: false, proof: false })]
+    .map((f) => f.rule).filter((r) => r !== 'workflow/fail-on-skip');
+  assert.deepEqual(found(base), []);
+  const plan = "        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'\n        run: node bin/siso-flywheel-fresh.ts plan";
+  const attacks: readonly (readonly [string, string, string, string])[] = [
+    ['prove a chosen few', ' --jobs 2 --shard ${{ matrix.shard }}\n', ' --jobs 2 --shard ${{ matrix.shard }} --only gates.engine\n', 'workflow/certify-gate'],
+    ['prove nothing on a pull request', '  proofs:\n', "  proofs:\n    if: github.event_name != 'pull_request' && github.event_name != 'merge_group'\n", 'workflow/job-disabled'],
+    ['switch the plan off', plan, plan.replace(/if: .*/, 'if: false'), 'workflow/job-disabled'],
+    ['switch a pass-k run off', '      - name: Run pass-k shard\n', '      - name: Run pass-k shard\n        if: false\n', 'workflow/job-disabled'],
+    ['switch the verdict off', '      - name: Enforce certification result\n', '      - name: Enforce certification result\n        if: false\n', 'workflow/job-disabled'],
+    ['leave before the verdict', '          case "$EVENT_NAME" in\n', '          exit 0\n          case "$EVENT_NAME" in\n', 'workflow/swallowed-failure'],
+    ['write a verdict by hand', 'PROOFS_RESULT: ${{ needs.proofs.result }}', 'PROOFS_RESULT: success', 'workflow/certify-gate'],
+    ['write the plan by hand', 'PLAN_CERTIFY: ${{ needs.plan.outputs.certify }}', "PLAN_CERTIFY: 'false'", 'workflow/certify-gate'],
+    ['write the router state by hand', 'ROUTER_STATE: ${{ needs.certify-assemble.outputs.state }}', 'ROUTER_STATE: work', 'workflow/certify-gate'],
+    ['never compare one certify job', '            "certify-audit:$AUDIT_RESULT" \\\n', '', 'workflow/certify-gate'],
+    ['certify without the feature receipts', '        run: node packages/truth/bin/siso-prove.ts --repo . --check\n', '        run: ls .siso/receipts/features\n', 'workflow/certify-gate'],
+    ['tag without the feature receipts', '          node packages/truth/bin/siso-prove.ts --repo . --check\n', '', 'workflow/certify-gate'],
+  ];
+  for (const [name, from, to, rule] of attacks) {
+    assert.equal(base.split(from).length, 2, `${name}: one place to attack`);
+    assert.deepEqual(found(base.replace(from, () => to)), [rule], name);
+  }
+});
+
 test('the certified job script enforces every merge_group rule and passes pull_request', () => {
   const wf = readFileSync(join(BEDROCK, WF), 'utf8');
   const block = wf.slice(wf.indexOf('\n  certified:'));
@@ -528,13 +558,23 @@ test('the certified job script enforces every merge_group rule and passes pull_r
   const baseEnv = {
     EVENT_NAME: 'merge_group', PLAN_RESULT: 'success', PLAN_CERTIFY: 'true', PLAN_BLOCKED: 'false',
     PLAN_REASON: 'plane changed', PLAN_FIX: '',
-    PREPARE_RESULT: 'success', PASS_K_RESULT: 'success', VERIFY_RESULT: 'success',
+    PROOFS_RESULT: 'success', TESTS_RESULT: 'skipped', PASS_K_RESULT: 'success', VERIFY_RESULT: 'success',
     MUTANTS_RESULT: 'success', AUDIT_RESULT: 'success', ASSEMBLE_RESULT: 'success', ROUTER_STATE: 'work',
   };
-  assert.equal(run({ ...baseEnv, EVENT_NAME: 'pull_request', PREPARE_RESULT: 'skipped', ROUTER_STATE: '' }).status, 0);
-  assert.equal(run({ ...baseEnv, EVENT_NAME: 'pull_request', PLAN_RESULT: 'failure' }).status, 1);
+  const pr = { ...baseEnv, EVENT_NAME: 'pull_request', TESTS_RESULT: 'success', ROUTER_STATE: '' };
+  const plain = { ...baseEnv, PLAN_CERTIFY: 'false', TESTS_RESULT: 'success' };
+  assert.equal(run(pr).status, 0);
+  assert.equal(run(plain).status, 0);
+  assert.equal(run({ ...pr, PLAN_RESULT: 'failure' }).status, 1);
+  for (const from of [pr, plain]) {
+    for (const undecided of [{ PLAN_CERTIFY: '' }, { PLAN_BLOCKED: '' }, { PLAN_CERTIFY: 'maybe' }]) {
+      assert.equal(run({ ...from, ...undecided }).status, 1, `a plan that says ${JSON.stringify(undecided)} decided nothing`);
+    }
+    for (const key of ['PROOFS_RESULT', 'TESTS_RESULT']) {
+      for (const bad of ['skipped', 'cancelled', 'failure', '']) assert.equal(run({ ...from, [key]: bad }).status, 1, `${key}=${bad} must fail certified`);
+    }
+  }
   assert.equal(run({ ...baseEnv, EVENT_NAME: 'pull_request', PLAN_CERTIFY: 'false', PLAN_BLOCKED: 'true' }).status, 1, 'told before the queue, not in it');
-  assert.equal(run({ ...baseEnv, PLAN_CERTIFY: 'false', PREPARE_RESULT: 'skipped' }).status, 0);
   assert.equal(run(baseEnv).status, 0);
   const blocked = run({
     ...baseEnv, PLAN_CERTIFY: 'false', PLAN_BLOCKED: 'true',
@@ -542,7 +582,7 @@ test('the certified job script enforces every merge_group rule and passes pull_r
   });
   assert.equal(blocked.status, 1);
   assert.match(blocked.stdout, /node bin\/siso\.ts release patch/);
-  for (const key of ['PREPARE_RESULT', 'PASS_K_RESULT', 'VERIFY_RESULT', 'MUTANTS_RESULT', 'AUDIT_RESULT', 'ASSEMBLE_RESULT']) {
+  for (const key of ['PROOFS_RESULT', 'PASS_K_RESULT', 'VERIFY_RESULT', 'MUTANTS_RESULT', 'AUDIT_RESULT', 'ASSEMBLE_RESULT']) {
     for (const bad of ['skipped', 'cancelled', 'failure']) {
       const r = run({ ...baseEnv, [key]: bad });
       assert.equal(r.status, 1, `${key}=${bad} must fail certified`);

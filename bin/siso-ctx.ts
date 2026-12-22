@@ -108,7 +108,7 @@ export function context(repo: string, slice: string): string {
     const features = typeof fm === 'object' && fm !== null && Array.isArray((fm as { features?: unknown }).features) ? (fm as { features: unknown[] }).features : [];
     const mine = features.filter((f): f is { id: string; verifier: string; paths: string[] } => typeof f === 'object' && f !== null
       && Array.isArray((f as { paths?: unknown }).paths) && (f as { paths: unknown[] }).paths.some((p) => typeof p === 'string' && p.startsWith(`${slice}/`)));
-    if (mine.length) lines.push('', 'features (proof: docs/receipts/<id>.json):', ...mine.map((f) => `  ${f.id}: ${f.verifier}`));
+    if (mine.length) lines.push('', 'features (proof: .siso/receipts/features/<id>.json):', ...mine.map((f) => `  ${f.id}: ${f.verifier}`));
   }
   const tests = filesUnder(abs, (n) => n.endsWith('.test.ts'));
   lines.push('', tests.length ? `test: node --test "${slice}/**/*.test.ts"   (${tests.length} file${tests.length === 1 ? '' : 's'})` : 'test: none (add <name>.test.ts beside the code)');

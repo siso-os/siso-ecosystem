@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://siso.dev/schemas/feature-map.schema.json",
   "title": "SISO feature map v2 (the one truth schema)",
-  "description": "Replaces three incompatible shapes: LA's features[] with proven/evidence, kit-cli's features{id:{owner,paths}}, and siso-truth-score's flows[] with provenAt/generatedAt. `proven` is never written by hand: a feature is proven iff docs/receipts/<id>.json exists, every verifier run passed a clean node:test summary, every planted mutant was killed on an assertion, and receipt.inputs.sha256 equals the current hash of the feature's paths (a tree fact is fresh by hash, never by date). INVARIANTS.json rows use $defs/invariant; receipts use $defs/receipt. Parsed by packages/contract/feature-map.ts.",
+  "description": "Replaces three incompatible shapes: LA's features[] with proven/evidence, kit-cli's features{id:{owner,paths}}, and siso-truth-score's flows[] with provenAt/generatedAt. `proven` is never written by hand: a feature is proven iff .siso/receipts/features/<id>.json exists, every verifier run passed a clean node:test summary, every planted mutant was killed on an assertion, and receipt.inputs.sha256 equals the current hash of the feature's paths (a tree fact is fresh by hash, never by date). INVARIANTS.json rows use $defs/invariant; receipts use $defs/receipt. Parsed by packages/contract/feature-map.ts.",
   "type": "object",
   "additionalProperties": false,
   "required": ["version", "features"],

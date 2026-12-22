@@ -8,7 +8,7 @@ import test from 'node:test';
 test('SCAR-4 repository hygiene rejects an uppercase ADR amendment and accepts the corrected filename', t => {
   const root = mkdtempSync(join(tmpdir(), 'bedrock-adr-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  for (const dir of ['test', 'docs/adr', 'docs/flywheel', 'docs/receipts']) mkdirSync(join(root, dir), { recursive: true });
+  for (const dir of ['test', 'docs/adr', 'docs/flywheel']) mkdirSync(join(root, dir), { recursive: true });
   for (const name of ['bin', 'packages', '.gitignore']) symlinkSync(join(process.cwd(), name), join(root, name));
   const guard = join(root, 'test/repo.test.ts');
   copyFileSync('test/repo.test.ts', guard);

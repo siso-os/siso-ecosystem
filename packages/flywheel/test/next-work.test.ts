@@ -33,7 +33,7 @@ function fixture(over: Record<string, unknown> = {}, repoOver: Record<string, un
   put(join(repo, 'INVARIANTS.json'), { invariants: [{ id: 'm.ok', module: 'm', statement: 's', harm: 2, door: { kind: 'contract', ref: 'x' } }] });
   const feature = { id: 'm.feature', module: 'm', kind: 'flow', title: 't', harm: 2, paths: ['src/*.ts'], verifier: 'node --test x', planted: ['M-1'] };
   put(join(repo, 'feature-map.json'), { version: 2, features: [feature] });
-  put(join(repo, 'docs/receipts/m.feature.json'), { schema: 'siso.feature-receipt/2', feature: 'm.feature', verifier: 'node --test x', runs: [{ exit: 0, harnessOk: true, tests: 2 }, { exit: 0, harnessOk: true, tests: 2 }], inputs: inputsSha(repo, ['src/*.ts']), planted: { mutants: ['M-1'], killed: ['M-1'] } });
+  put(join(repo, '.siso/receipts/features/m.feature.json'), { schema: 'siso.feature-receipt/2', feature: 'm.feature', verifier: 'node --test x', runs: [{ exit: 0, harnessOk: true, tests: 2 }, { exit: 0, harnessOk: true, tests: 2 }], inputs: inputsSha(repo, ['src/*.ts']), planted: { mutants: ['M-1'], killed: ['M-1'] } });
   for (const [f, d] of Object.entries(repoOver)) put(join(repo, f), d);
   const steps = [{ name: 'typecheck', ok: true, ms: 100 }, { name: 'test', ok: true, ms: 900 }];
   const base: Record<string, unknown> = {
