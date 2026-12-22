@@ -3,7 +3,7 @@
  "source": {
   "repo": "sisodias/siso-ecosystem",
   "inputs": {
-   "corpus/strata/13-agent-compute-and-context-physics.json": "0638b1b12ede4ce9",
+   "corpus/strata/13-agent-compute-and-context-physics.json": "caf27bc97d83e1ae",
    "corpus/infra/oss-physics-breakers.json": "df52b1636083d1b5",
    "corpus/infra/providers.json": "b6ebf300a53e1761",
    "packages/radar/candidates.json": "d40e5bcc9a26ddf8",
