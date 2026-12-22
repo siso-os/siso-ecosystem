@@ -91,7 +91,7 @@ The parts exist. They were built separately and are not joined yet.
 |---|---|---|
 | God Questions | 5 active in `GOD-QUESTIONS/registry/`, a sample of 12 in `GOD-QUESTIONS/moonshot-pack/`, and a bank of more than 1,600 kept outside this repo | They are not linked to the problems, answers and code here |
 | The map | The engine is in `packages/think/problem-graph.core.ts`. A first draft of 62 problems is still a test fixture | A live map that agents use and update |
-| Knowledge | `corpus/`, `FIRST-PRINCIPLES-OS.md`, `docs/adr/` | A search that finds what is there, and new research that always arrives |
+| Knowledge | `corpus/`, `FIRST-PRINCIPLES-OS.md`, `docs/adr/`, searched with `node bin/siso.ts ask` | Most ordinary software questions are not covered yet, and new research does not always arrive |
 | Experiments | `packages/radar`, `packages/bench`, `IMPOSSIBLE-GOALS.json` | Most questions have no experiment yet |
 | Checks | `rules.json`, `packages/gates`, `packages/truth` | The strongest part so far |
 | Packages and infrastructure | `packages/`, with the client guide in [Build on Bedrock](BUILD-ON-BEDROCK.md) | Few products run them yet |

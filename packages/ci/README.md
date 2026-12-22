@@ -127,6 +127,7 @@ It checks only what the pull request adds:
 
 - secrets, with the pinned `gitleaks`; values are never printed
 - new test files that nothing runs (JS, TS, Python, Go, Swift, shell)
+- test lines that hold elapsed time to under 20 seconds (JS, TS, Python): a busy machine fails them, whatever the code does
 - workflow lines it touches: actions pinned to a commit, `timeout-minutes`, read-only permissions, no `pull_request_target`
 - merge-conflict markers, and more than the size cap (2 MiB) added to one file
 
