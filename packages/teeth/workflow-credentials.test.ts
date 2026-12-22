@@ -1,7 +1,10 @@
 // The planted bugs are the ones the t3code test was written for: a write token on a job that installs, and a deploy secret
 // moved from its step's env to the job's env.
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { checkWorkflowCredentials } from './workflow-credentials.ts';
@@ -73,9 +76,33 @@ test('a job with no permissions anywhere takes the repository default and is red
   assert.deepEqual(rules(CLEAN.replace('permissions:\n  contents: read\njobs:', 'permissions: write-all\njobs:')), ['ci/write-token-runs-code']);
 });
 
+test('planted: a workflow or job the parser cannot read is red, not clean', () => {
+  assert.deepEqual(rules('name: x\non: [push]\njobs: { build: { runs-on: ubuntu-24.04, steps: [{ run: npm ci }] } }\n'), ['ci/unread-workflow']);
+  assert.deepEqual(rules('name: x\non: [push]\n'), ['ci/unread-workflow']);
+  const flowSteps = 'permissions: {}\njobs:\n  build:\n    runs-on: ubuntu-24.04\n    steps: [{ run: npm ci }]\n';
+  assert.deepEqual(rules(flowSteps), ['ci/unread-job']);
+  const reusable = 'permissions: {}\njobs:\n  call:\n    uses: ./.github/workflows/other.yml\n';
+  assert.deepEqual(rules(reusable), [], 'a call to a reusable workflow has no steps of its own');
+});
+
+test('planted: the CLI with no workflow to read exits 2, never 0', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'wf-cred-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const cli = fileURLToPath(new URL('./workflow-credentials.ts', import.meta.url));
+  const run = () => spawnSync(process.execPath, [cli, dir], { encoding: 'utf8' });
+  assert.equal(run().status, 2, 'no .github/workflows');
+  mkdirSync(join(dir, '.github', 'workflows'), { recursive: true });
+  writeFileSync(join(dir, '.github', 'workflows', 'README.md'), 'not a workflow');
+  assert.match(run().stderr, /vacuous green is red/);
+  writeFileSync(join(dir, '.github', 'workflows', 'ok.yml'), CLEAN);
+  assert.equal(run().status, 0);
+});
+
 test("Bedrock's own workflows hold only the one write token we know of, on main after certification", () => {
   const dir = fileURLToPath(new URL('../../.github/workflows/', import.meta.url));
-  const found = readdirSync(dir).filter((f) => f.endsWith('.yml')).toSorted()
+  const read = readdirSync(dir).filter((f) => f.endsWith('.yml'));
+  assert.ok(read.length >= 2, 'the workflows were found and read');
+  const found = read.toSorted()
     .flatMap((f) => checkWorkflowCredentials(f, readFileSync(`${dir}${f}`, 'utf8')).map((x) => `${f} ${x.rule} ${x.message.split(' ')[1] ?? ''}`));
   // `tag` pushes the release tag and runs bin/ and truth/ provers from main after the merge queue certified that commit.
   // Splitting it so the provers run read-only is a follow-up for verify.yml's owner; any new finding is red here.

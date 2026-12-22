@@ -38,9 +38,19 @@ export function checkWorkflowCredentials(file: string, text: string): Finding[] 
     out.push(finding(file, topEnv?.line ?? 1, 'secret-in-workflow-env', `secret ${name} is in the workflow's env, so every step of every job can read it.`,
       `move ${name} into the env of the one step that needs it.`));
   }
-  for (const job of workflowJobs(text)) {
+  const jobs = workflowJobs(text);
+  if (jobs.length === 0) {
+    out.push(finding(file, 1, 'unread-workflow', 'no job could be read from this workflow, so nothing in it was checked.',
+      'write `jobs:` as a block mapping (one job per indented key); a vacuous green is red.'));
+  }
+  for (const job of jobs) {
     const field = (key: string) => job.fields.find((f) => f.key === key);
     if (field('uses') !== undefined) continue; // a reusable workflow declares its own jobs
+    if (job.steps.length === 0) {
+      out.push(finding(file, job.line, 'unread-job', `no step of job ${job.name} could be read, so nothing in it was checked.`,
+        'write `steps:` as a block list (`- run: ...`, `- uses: ...`); a vacuous green is red.'));
+      continue;
+    }
     const perms = field('permissions'), env = field('env');
     const permText = perms ? [perms.head, ...perms.body].join('\n') : topPerms?.text ?? null;
     const runs = job.steps.flatMap((s) => s.runs.map((r) => r.text)).join('\n');
