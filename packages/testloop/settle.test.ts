@@ -9,7 +9,9 @@ import { makeTmp, put, ROOT } from '../../test-support/harness.ts';
 import { runSuite } from './suite.ts';
 
 const run = async (root: string): Promise<Record<string, string>> => {
-  const { files } = await runSuite({ root, mode: 'cached', changed: false, base: 'HEAD', concurrency: 2, timeoutMs: 60_000, isolation: 'process', trace: 'off' });
+  const { files } = await runSuite({
+    root, mode: 'cached', changed: false, base: 'HEAD', concurrency: 2, timeoutMs: 60_000, isolation: 'process', trace: 'off',
+  });
   return Object.fromEntries(files.map((f) => [f.file, f.status]));
 };
 async function until(what: string, done: () => boolean): Promise<void> {
@@ -29,7 +31,8 @@ test('a run that is killed keeps every pass it had already proved', async (t) =>
   const repo = makeTmp(t, 'killed'), out = makeTmp(t, 'signals');
   const [quick = '', slow = '', go = ''] = ['quick', 'slow', 'go'].map((name) => join(out, name));
   put(repo, { 'test/quick.test.ts': held(quick, slow), 'test/slow.test.ts': held(slow, go) }); // the quick one ends once both run
-  const child = spawn(process.execPath, [join(ROOT, 'bin/siso-test.ts'), '--repo', repo, '--trace=off', '--concurrency=2', '--isolation=process', '--timeout-ms=60000'], { stdio: 'ignore' });
+  const flags = ['--trace=off', '--concurrency=2', '--isolation=process', '--timeout-ms=60000']; // as run() above, so its passes are found
+  const child = spawn(process.execPath, [join(ROOT, 'bin/siso-test.ts'), '--repo', repo, ...flags], { stdio: 'ignore' });
   const gone = once(child, 'exit');
   t.after(() => { child.kill('SIGKILL'); });
   const entries = join(repo, '.out/test-cache/entries');
