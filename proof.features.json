@@ -1667,6 +1667,80 @@
    ]
   },
   {
+   "id": "hear-users.walls",
+   "paths": [
+    "packages/hear-users/hear-users.ts",
+    "packages/hear-users/hear-users.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/hear-users/hear-users.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-V330-HEAR-ADDRESS",
+     "file": "packages/hear-users/hear-users.ts",
+     "from": "?? pages.find(same) ?? OTHER_PAGE;",
+     "to": "?? pages.find(same) ?? address;"
+    },
+    {
+     "id": "M-V330-HEAR-STORED-PAGE",
+     "file": "packages/hear-users/hear-users.ts",
+     "from": "const page = pages.includes(c.page) ? c.page : OTHER_PAGE,",
+     "to": "const page = c.page,"
+    },
+    {
+     "id": "M-V330-HEAR-WORDS",
+     "file": "packages/hear-users/hear-users.ts",
+     "from": "?? { page, kind, status, times: 0,",
+     "to": "?? { ...c, page, kind, status, times: 0,"
+    },
+    {
+     "id": "M-V330-HEAR-SERVER-OFF",
+     "file": "packages/hear-users/hear-users.ts",
+     "from": "if (!isOn(site.privacyPage) || url.pathname",
+     "to": "if (url.pathname"
+    },
+    {
+     "id": "M-V330-HEAR-PAGE-OFF",
+     "file": "packages/hear-users/hear-users.ts",
+     "from": "  if (!isOn(site.privacyPage)) return async () => {};\n",
+     "to": ""
+    },
+    {
+     "id": "M-V330-HEAR-SHORT-KEY",
+     "file": "packages/hear-users/hear-users.ts",
+     "from": "typeof key !== 'string' || key.length < MIN_KEY || ",
+     "to": "typeof key === 'string' && "
+    },
+    {
+     "id": "M-V330-HEAR-SECRETS",
+     "file": "packages/hear-users/hear-users.ts",
+     "from": "visitorWords: withoutSecrets(s['words'])",
+     "to": "visitorWords: s['words']"
+    },
+    {
+     "id": "M-V330-HEAR-FLOOD",
+     "file": "packages/hear-users/hear-users.ts",
+     "from": "count(*) >= ?10 and",
+     "to": "count(*) < 0 * ?10 and"
+    },
+    {
+     "id": "M-V330-HEAR-SLOW",
+     "file": "packages/hear-users/hear-users.ts",
+     "from": "/(^|[^\\w.%+-])[\\w.%+-]+@",
+     "to": "/()[\\w.%+-]+@"
+    },
+    {
+     "id": "M-V330-HEAR-OWN-LOOP",
+     "file": "packages/hear-users/hear-users.ts",
+     "from": "if (!res.ok) throw new Error(String(res.status));",
+     "to": ""
+    }
+   ]
+  },
+  {
    "id": "kit.adopt",
    "paths": [
     "packages/kit/adopt.ts",
@@ -1684,7 +1758,9 @@
     "packages/approvals/approvals.ts",
     "packages/approvals/approvals.pg.sql",
     "packages/approvals/approvals.sqlite.sql",
-    "packages/approvals/approvals.test.ts"
+    "packages/approvals/approvals.test.ts",
+    "packages/hear-users/hear-users.ts",
+    "packages/hear-users/hear-users.test.ts"
    ],
    "verifier": [
     "node",
