@@ -169,7 +169,8 @@ describe('siso ask and the map', () => {
     assert.equal(statSync(file).mode & 0o777, 0o600);
     const unsure = run(file, 'is haiku good enough for this job').stdout;
     assert.match(unsure, /\nThe nearest problems on our map\. [^\n]*:\n(- [a-z]+\/[a-z-]+: [^\n]+\?\n){1,3}/);
-    const picked = JSON.parse(run(file, 'is haiku good enough for this job', '--also', 'minds/which-model', '--json').stdout) as { problem: Problem; near: Json[] };
+    const chosen = run(file, 'is haiku good enough for this job', '--also', 'minds/which-model', '--json').stdout;
+    const picked = JSON.parse(chosen) as { problem: Problem; near: Json[] };
     assert.deepEqual([picked.problem.id, picked.near, loadAsked(file).at(-1)?.problem], ['minds/which-model', [], 'minds/which-model']);
     assert.match(run(file, 'form/readable').stdout, /\nThe bigger problem: What makes code easy/);
     const next = run(file, '--next');
