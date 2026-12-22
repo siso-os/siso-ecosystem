@@ -252,7 +252,9 @@ const fresh = (repo: string, drop: readonly string[]): Step[] => steps(repo).fil
 /** The pre-push clock: every wall but bench and the release-only flywheel receipt; receipts are checked fresh. */
 export const pushSteps = (repo: string): Step[] => fresh(repo, ['bench', 'flywheel-fresh']);
 /** CI's heavy job: its proofs matrix re-proves every receipt live and its test:cold runs the gold suites (workflow/ci-clock). */
-export const ciSteps = (repo: string): Step[] => fresh(repo, ['gold-suites']);
+export const ciSteps = (repo: string, certifying = false): Step[] =>
+  // A certification run is what writes the flywheel receipt, so it cannot require one first.
+  fresh(repo, certifying ? ['gold-suites', 'flywheel-fresh'] : ['gold-suites']);
 /** Release certify check.json: every static/lock/gate wall, without bench, flywheel-fresh or gold-suites (pass^k runs them 3x). */
 export const certSteps = (repo: string): Step[] => fresh(repo, ['bench', 'flywheel-fresh', 'gold-suites']);
 
@@ -266,13 +268,13 @@ async function main(argv: string[]): Promise<number> {
   if (argv.includes('--help') || argv.includes('-h')) {
     process.stdout.write(
       'usage: siso-check.ts [--json] [--compact] [--runs N] [--out FILE] [--tree SHA]'
-      + ' [--no-cache] [--only a,b] [--repo DIR] [--fast [--only-tests] [file...] | --inner | --push | --ci | --cert | --full]\n',
+      + ' [--no-cache] [--only a,b] [--repo DIR] [--fast [--only-tests] [file...] | --inner | --push | --ci [--certifying] | --cert | --full]\n',
     );
     return 0;
   }
   let v: {
     json?: boolean; compact?: boolean; runs?: string; out?: string; tree?: string; 'no-cache'?: boolean; only?: string;
-    repo?: string; fast?: boolean; 'only-tests'?: boolean; inner?: boolean; push?: boolean; ci?: boolean; cert?: boolean; full?: boolean;
+    repo?: string; fast?: boolean; 'only-tests'?: boolean; inner?: boolean; push?: boolean; ci?: boolean; certifying?: boolean; cert?: boolean; full?: boolean;
   };
   let positionals: string[];
   try {
@@ -280,7 +282,7 @@ async function main(argv: string[]): Promise<number> {
       json: { type: 'boolean' }, compact: { type: 'boolean' }, runs: { type: 'string' }, out: { type: 'string' },
       tree: { type: 'string' }, 'no-cache': { type: 'boolean' }, only: { type: 'string' }, repo: { type: 'string' },
       'only-tests': { type: 'boolean' }, fast: { type: 'boolean' },
-      inner: { type: 'boolean' }, push: { type: 'boolean' }, ci: { type: 'boolean' }, cert: { type: 'boolean' }, full: { type: 'boolean' },
+      inner: { type: 'boolean' }, push: { type: 'boolean' }, ci: { type: 'boolean' }, certifying: { type: 'boolean' }, cert: { type: 'boolean' }, full: { type: 'boolean' },
     } }));
   } catch (e) {
     process.stderr.write(`siso-check: ${e instanceof Error ? e.message : String(e)}\n`);
@@ -294,11 +296,12 @@ async function main(argv: string[]): Promise<number> {
   if (v.fast && fastFiles === null) { process.stderr.write('siso-check: --fast with no file needs a git work tree (or name the files)\n'); return 2; }
   const one = 'siso-check: pick one of --fast, --inner, --push, --ci, --cert, --full\n';
   if ([v.fast, v.inner, v.push, v.ci, v.cert, v.full].filter(Boolean).length > 1) { process.stderr.write(one); return 2; }
+  if (v.certifying && !v.ci) { process.stderr.write('siso-check: --certifying only goes with --ci\n'); return 2; }
   let list: Step[];
   if (v.fast) list = fastSteps(repo, fastFiles ?? []);
   else if (v.inner) list = innerSteps(repo);
   else if (v.push) list = pushSteps(repo);
-  else if (v.ci) list = ciSteps(repo);
+  else if (v.ci) list = ciSteps(repo, v.certifying);
   else if (v.cert) list = certSteps(repo);
   else list = steps(repo);
   if (v['only-tests']) {
