@@ -8,11 +8,12 @@
 //     ../siso-ecosystem, ../siso-bedrock) and the first CLEAN one AT the pinned commit runs. When none is (a shared
 //     checkout moved on, or carries an uncommitted edit: re-audit #3, E5), the pinned commit is materialized once into
 //     the kit store ($SISO_KIT_STORE, default ~/.cache/siso-kit/<bedrockRef>) by a local clone of whichever checkout
-//     has it (fetching it from that checkout's origin when none does), and that runs. The dirty or moved checkout is
-//     never imported and never touched. So re-pinning a client is one kit.lock edit; no checkout is kept in step by hand.
+//     has it, or from the public repo ($SISO_KIT_ORIGIN) when none does, with its packages, and that runs. The dirty or
+//     moved checkout is never imported and never touched. So re-pinning a client is one kit.lock edit; no checkout is
+//     kept in step by hand and no machine is set up by hand.
 //   `node .agents/siso-kit.ts --kit-path` prints the resolved pinned kit directory (for package.json scripts).
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -61,30 +62,50 @@ const git = (dir: string, ...args: string[]): { ok: boolean; out: string } => {
 const cacheHome = process.env['XDG_CACHE_HOME'] || join(homedir(), '.cache');
 const STORE = process.env['SISO_KIT_STORE'] ? resolve(process.env['SISO_KIT_STORE']) : join(cacheHome, 'siso-kit');
 const stored = lock.ref === '' ? null : join(STORE, lock.ref);
+const ORIGIN = process.env['SISO_KIT_ORIGIN'] || 'https://github.com/siso-os/siso-ecosystem';
 
-/** Clone the pinned commit out of the first checkout that has it into the store (atomic rename), reusing that checkout's
- *  node_modules when its package-lock.json is byte-equal to the pinned one. Returns the store dir, or null. */
+/** The kit's own packages (its linters), installed as the stamped CI job installs them. They are built beside the kit and
+ *  moved in, so two launchers never write one folder. A failure is said and left for the next run: most commands need none. */
+function install(kit: string): void {
+  if (!existsSync(join(kit, 'package-lock.json')) || existsSync(join(kit, 'node_modules'))) return;
+  const tmp = `${kit}.npm-${process.pid}`;
+  mkdirSync(tmp, { recursive: true });
+  for (const f of ['package.json', 'package-lock.json']) copyFileSync(join(kit, f), join(tmp, f));
+  const npm = (...args: string[]): boolean => spawnSync('npm', args, { cwd: tmp, encoding: 'utf8', timeout: 180_000 }).status === 0;
+  let ok = npm('ci', '--ignore-scripts', '--prefer-offline', '--no-audit', '--no-fund') && npm('rebuild', '@ast-grep/cli');
+  try {
+    if (ok) {
+      rmSync(join(kit, 'node_modules'), { force: true }); // a link an older launcher left, whose target is gone
+      renameSync(join(tmp, 'node_modules'), join(kit, 'node_modules'));
+    }
+  } catch {
+    ok = existsSync(join(kit, 'node_modules')); // another launcher finished first: its copy is the same
+  }
+  rmSync(tmp, { recursive: true, force: true });
+  if (!ok) {
+    process.stderr.write("siso-kit: the kit's packages did not install; the next run tries again.\n"
+      + `Fix: run npm ci in ${kit} to see why.\nSee: package-lock.json there\n`);
+  }
+}
+
+/** Put the pinned commit into the store (atomic rename): from the first checkout that has it, else from the public repo.
+ *  A commit id names its content, so where it came from cannot change what runs. Returns the store dir, or null. */
 function materialize(ref: string, sources: readonly string[]): string | null {
   const dest = join(STORE, ref);
   const repos = sources.filter((src) => existsSync(src) && git(src, 'rev-parse', '--git-dir').ok);
   const has = (src: string): boolean => git(src, 'cat-file', '-e', `${ref}^{commit}`).ok;
-  const from = repos.find(has) ?? repos.find((src) => git(src, 'fetch', '-q', 'origin', ref).ok && has(src));
-  if (from === undefined) return null;
+  const from = repos.find(has) ?? repos.find((src) => git(src, 'fetch', '-q', 'origin', ref).ok && has(src)) ?? ORIGIN;
+  process.stderr.write(`siso-kit: getting the pinned kit ${ref.slice(0, 12)}, once for this machine.\n`);
   mkdirSync(STORE, { recursive: true });
   const tmp = `${dest}.tmp-${process.pid}`;
   // Hardlinked objects when the store shares a filesystem with the checkout, a plain copy when it does not.
   const clone = (mode: string): boolean => {
     rmSync(tmp, { recursive: true, force: true });
-    return spawnSync('git', ['clone', '-q', mode, '--no-checkout', from, tmp], { encoding: 'utf8' }).status === 0;
+    const env = { ...process.env, GIT_TERMINAL_PROMPT: '0' };
+    return spawnSync('git', ['clone', '-q', mode, '--no-checkout', from, tmp], { encoding: 'utf8', timeout: 120_000, env }).status === 0;
   };
   const cloned = (clone('--local') || clone('--no-hardlinks')) && git(tmp, '-c', 'advice.detachedHead=false', 'checkout', '-q', '--detach', ref).ok;
   if (!cloned) { rmSync(tmp, { recursive: true, force: true }); return null; }
-  const srcLock = join(from, 'package-lock.json');
-  const pinnedLock = spawnSync('git', ['-C', tmp, 'show', 'HEAD:package-lock.json'], { encoding: 'utf8' });
-  if (pinnedLock.status === 0 && existsSync(srcLock) && existsSync(join(from, 'node_modules')) && readFileSync(srcLock, 'utf8') === pinnedLock.stdout) {
-    symlinkSync(join(from, 'node_modules'), join(tmp, 'node_modules'));
-    appendFileSync(join(tmp, '.git', 'info', 'exclude'), '/node_modules\n');
-  }
   try { renameSync(tmp, dest); } catch (error) {
     rmSync(tmp, { recursive: true, force: true });
     if (!existsSync(dest)) throw error; // another launcher won the race to the same commit: use its copy
@@ -113,8 +134,8 @@ const pinnedClean = (p: string): boolean => { const o = ownHead(p); return lock.
 const searched = (): string => found.find(pinnedClean) ?? (lock.ref === '' ? null : materialize(lock.ref, tried.filter((p) => p !== stored))) ?? first ?? '';
 const kit = explicit.length > 0 ? (first ?? '') : searched();
 if (kit === '') {
-  process.stderr.write(`siso-kit: the pinned kit ${lock.ref} is in no checkout (tried ${tried.join(', ')}) and could not be fetched.\n`
-    + 'Fix: fetch it into a kit checkout, or re-pin with node <kit>/bin/siso-kit.ts sync . and commit kit.lock.\nSee: kit.lock bedrockRef\n');
+  process.stderr.write(`siso-kit: the pinned kit ${lock.ref} is in no checkout (tried ${tried.join(', ')}) and could not be fetched from ${ORIGIN}.\n`
+    + 'Fix: check the network and run it again, or re-pin with node <kit>/bin/siso-kit.ts sync . and commit kit.lock.\nSee: kit.lock bedrockRef\n');
   process.exit(2);
 }
 if (kit !== first && first !== undefined && explicit.length === 0) {
@@ -132,6 +153,7 @@ if (own.dirty !== '') {
     + `Fix: commit or discard the kit's changes (git -C ${kit} status), then re-pin with sync if you committed.\nSee: kit.lock bedrockRef\n`);
   process.exit(2);
 }
+if (kit === stored) install(kit);
 if (process.argv[2] === '--kit-path') { process.stdout.write(`${kit}\n`); process.exit(0); }
 const mod: unknown = await import(pathToFileURL(join(kit, ENTRY)).href);
 const main: unknown = typeof mod === 'object' && mod !== null ? Reflect.get(mod, 'main') : undefined;
