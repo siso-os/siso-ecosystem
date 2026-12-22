@@ -30,9 +30,11 @@ export function loadFeeds(dir: string): Row[] {
   });
 }
 
-/** A voice speaks to a question when it holds this share of the question's word weight, and its claim alone this much. */
+/** A voice speaks to a question when it holds this share of the question's word weight, its claim alone this much, and */
 const COVER = 0.6;
-const IN_CLAIM = 0.5;
+const IN_CLAIM = 0.3;
+/** its claim this many of the question's words, or all of them when there are fewer. One shared word is a coincidence. */
+const WORDS_IN_CLAIM = 2;
 /** Backing lifts a claim up to here: past a handful of people, what it says about the question counts for more. */
 const ENOUGH_PEOPLE = 8;
 
@@ -46,8 +48,10 @@ export function listen(rows: readonly Row[], phrasings: readonly string[], limit
   const spoke = new Set<string>();
   return cards.flatMap(({ voice, title, rest }) => {
     const best = Math.max(0, ...wanted.map((list) => {
-      const all = weigh(list), inTitle = weigh(list.filter((w) => title.has(w))) / all, cover = weigh(list.filter((w) => title.has(w) || rest.has(w))) / all;
-      return cover >= COVER && inTitle >= IN_CLAIM ? cover + inTitle : 0;
+      const claimed = list.filter((w) => title.has(w)), all = weigh(list), inClaim = weigh(claimed);
+      const covered = weigh(list.filter((w) => title.has(w) || rest.has(w)));
+      const speaks = covered >= COVER * all && inClaim >= IN_CLAIM * all && claimed.length >= Math.min(WORDS_IN_CLAIM, list.length);
+      return speaks ? covered + inClaim : 0; // a weight, not a share: matching four rare words says more than matching the only word
     }));
     return best > 0 ? [{ voice, score: best * (1 + Math.log2(Math.min(voice.who.length, ENOUGH_PEOPLE)) / 4) }] : [];
   }).toSorted((a, b) => b.score - a.score).map((x) => x.voice).filter(({ who }) => {

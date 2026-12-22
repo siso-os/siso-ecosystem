@@ -3,7 +3,7 @@
 const FILLER = new Set((
   'a about actually after again all already also am an and another any anyone anything are as ask at avoid away be because been before being best '
   + 'better between big both but by can come correct could did do does doing done each else ever every find for from get give go going good got had '
-  + 'happen has have he help her here him his how i if in into is it its just keep kind know let like long look lot made make many may me might more '
+  + 'handle happen has have he help her here him his how i if in into is it its just keep kind know let like long look lot made make many may me might more '
   + 'most much must my need never new no not now of off ok on once one only or other our out over own pick please put really right same say see set should '
   + 'show so some someone something still stop such take tell than that the their them then there these they thing think this those to too true try two '
   + 'under up us use used using very want was way we well were what when where whether which while who why will with without work worse would yes yet you '
@@ -16,7 +16,7 @@ const SAME: readonly string[] = [
   'idempotent idempotency', 'monolith microservice', 'timeout deadline', 'permission authorization authorisation', 'login auth authentication',
   'judge grader grade evaluator', 'invalid illegal bad', 'impossible unrepresentable', 'cost expensive spend bill',
   'licence license', 'colour color', 'delete remove', 'fast quick speed', 'slow latency', 'doc documentation', 'screen page',
-  'agent subagent', 'kubernetes k8s', 'secret credential', 'verify proof prove',
+  'agent subagent', 'secure security safe', 'kubernetes k8s', 'secret credential', 'verify proof prove',
 ];
 
 /** One spelling per word: caching, cached and cache are the same word. */
@@ -24,6 +24,7 @@ export function stem(word: string): string {
   let w = word;
   if (w.length > 4 && w.endsWith('ies')) w = `${w.slice(0, -3)}y`;
   else if (w.length > 3 && w.endsWith('s') && !/(ss|us|is)$/.test(w)) w = w.slice(0, -1);
+  if (w.length > 5 && w.endsWith('ly')) w = w.slice(0, -2);
   const cut = /^(.{3,})(?:ing|ed|ion)$/.exec(w)?.[1];
   if (cut !== undefined && /[aeiouy]/.test(cut)) w = cut.replace(/([^aeiouls])\1$/, '$1');
   return w.length > 3 && w.endsWith('e') ? w.slice(0, -1) : w;
