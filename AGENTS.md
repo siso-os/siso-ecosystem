@@ -5,12 +5,12 @@ A mistake is fixed in the lowest layer that can stop it (type, lint rule, gate, 
 
 ## Commands
 
-Client work, or sending code back: read `GOALS/BUILD-ON-BEDROCK.md`.
+Bedrock is all we know about building software: `GOALS/BEDROCK.md`. Clients: `GOALS/BUILD-ON-BEDROCK.md`.
 Start any task: `npm run ctx <slice>` -> edit -> `npm run check:fast -- <files>` -> `npm run verify`.
 
-- `node bin/siso.ts <new|check|map|query|reason|store|cockpit|adopt|reality|gq023|spell|ship|x>`: unified 1-command DX surface over all CLIs.
+- `node bin/siso.ts <new|check|map|query|reason|store|cockpit|adopt|reality|gq023|spell|ship|x>`: one entry to every CLI.
 - `npm ci`: install pinned dev tools.
-- `npm run ctx <slice>`: read doors, signatures and tests before opening files.
+- `npm run ctx <slice>`: read doors, signatures and tests first.
 - `npm run verify`: parallel static checks with a tree cache.
 - `npm run verify:push`: before main pushes. Checks fresh proofs, omits bench.
 - `node bin/siso.ts ship`: refresh proofs and verify a commit. Enforcement changes certify in the merge queue.

@@ -1,11 +1,10 @@
 # Build on Bedrock
 
-**Bedrock is the shared code every client product starts from.** We build a package once and make it as hard to break
-as we can. Every client reuses it, and every client's improvements go back into it. The next client starts from the
-better version, and so do the existing ones when they upgrade.
+**This is the guide to Bedrock's shared code.** [What Bedrock is](BEDROCK.md) covers the whole of it: everything we know
+about building software, distilled for agents. Code is the part of that a client product can run.
 
-It covers code, infrastructure and the way agents work. Checks are one part of it: they are how a package stays good
-after the hundredth change. They are not the point of it.
+We build a package once and make it as hard to break as we can. Every client reuses it, and every client's improvements
+go back into it. The next client starts from the better version, and so do the existing ones when they upgrade.
 
 **The rule:** if a second client would need it, build or fix it in Bedrock, then bring it into the client. Never fix a
 shared thing only in the client.
