@@ -7,13 +7,14 @@ import { test } from 'node:test';
 import { makeTmp, put } from '../../test-support/harness.ts';
 import { parseJson } from '../contract/contract.api.ts';
 import { inputDigester, manifestContext } from './cache.ts';
+import { invoke } from './exec.ts';
 import { makeGraph } from './graph.ts';
 import { mintManifestV2, signManifestV2, verifyManifestV2, type InputSpec, type ManifestContext } from './manifest.ts';
 import { keygenCiSigner } from './proof-envelope.ts';
 import { localProofStore } from './proof-store.ts';
 import { sha256 } from './state.ts';
 import { runSuite } from './suite.ts';
-import { parseTrace, traceEffects } from './trace.ts';
+import { nestedTracer, parseTrace, traceEffects } from './trace.ts';
 import { publishTrunkManifest } from './trunk.ts';
 import { closureVolatility, traceShareable } from './volatility.ts';
 
@@ -92,6 +93,20 @@ test('Ftrace effects block network and in-tree writes, lexer ignores inert prose
   assert.equal(traceShareable(classify(), clean, []), false);
 });
 
+test('only a test that starts the tracer itself runs untraced; strace and gdb do not count', async t => {
+  assert.equal(nestedTracer('O /r/a.ts\nX /usr/bin/strace\nX /usr/bin/gdb\nX /opt/tools/ftrace\n'), '/opt/tools/ftrace');
+  assert.equal(nestedTracer('O /opt/ftrace\nX /opt/ftracer\nS /opt/ftrace\n'), null);
+  const root = makeTmp(t, 'own-tracer'), own = ['test/siso-test.test.ts', 'packages/deploy/traced-cache.test.ts'], files = [...own, 'test/other.test.ts'];
+  put(root, Object.fromEntries(files.map(f => [f, "import {test} from 'node:test'; test('ok',()=>{});"])));
+  // The tracer here only fails, so a file is green exactly when it was started without one.
+  const green: string[] = [];
+  for (const f of files) {
+    const run = await invoke({ files: [f], isolation: 'process' },
+      { root, scratch: root, tracer: join(root, 'no-such-tracer'), timeoutMs: 30_000, reporter: join(import.meta.dirname, 'reporter.ts') });
+    if (run.results[0]?.ok) green.push(f);
+  }
+  assert.deepEqual(green, own);
+});
 test('preload records sorted unique keys for read, has, descriptor and enumeration without values', t => {
   const file = join(makeTmp(t, 'env'), 'keys');
   const src = "void process.env.A; void process.env.A; void ('B' in process.env); "
