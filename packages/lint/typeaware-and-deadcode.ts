@@ -117,7 +117,8 @@ export function runOxlint(o: OxlintOptions): LintResult {
     const untrusted = `oxlint printed an error, so its report is not trusted: ${errLine?.slice(0, 300) ?? ''}`
     if (errLine !== undefined) return result('oxlint', false, [], [...notes, untrusted], true)
     // Every path ignored or mistyped: oxlint exits 0 having read nothing, which is not a pass.
-    if (parsed.files === 0) return result('oxlint', false, [], [...notes, `oxlint read 0 files from ${o.paths.join(' ') || '.'}: nothing was checked`], true)
+    const nothing = `oxlint read 0 files from ${o.paths.join(' ') || '.'}: nothing was checked`
+    if (parsed.files === 0) return result('oxlint', false, [], [...notes, nothing], true)
     return result('oxlint', true, parsed.findings, [...notes, `oxlint ${tsgolint === null ? 'syntactic-only' : 'type-aware'} run over ${parsed.files ?? '?'} files`])
   } finally {
     if (tmp !== null) rmSync(tmp, { recursive: true, force: true })

@@ -124,7 +124,8 @@ function hookFindings(repo: string): Finding[] {
   const script = typeof env === 'string' && env !== '' ? env : 'check:fast';
   const pkg = readJsonOrNull(join(repo, 'package.json'));
   if (isRecord(pkg) && !(isRecord(pkg['scripts']) && typeof pkg['scripts'][script] === 'string')) {
-    out.push(finding('locks/hook-wiring', 'package.json', 1, `the Stop hook runs \`npm run ${script}\` and package.json has no such script, so it checks nothing.`,
+    out.push(finding('locks/hook-wiring', 'package.json', 1,
+      `the Stop hook runs \`npm run ${script}\` and package.json has no such script, so it checks nothing.`,
       `add a ${script} script: your lint, types and rules on the files that changed, in under 30 s.`));
   }
   for (const f of ['guard.sh', 'command-guard.ts', 'shell-normalize.ts']) {
