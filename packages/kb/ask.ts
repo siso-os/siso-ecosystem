@@ -60,7 +60,7 @@ export interface Shelf { readonly records: readonly KbRecord[]; /** `also` holds
 const PARTS = /corpus:(?:ui\/|raw\/|infra\/radar-latest)/;
 
 /** An answer holds this share of the question's word weight, and its title touches the question. Anything less is a neighbour. */
-export const KNOWN = 0.6;
+const KNOWN = 0.6;
 const TITLE_TOUCH = 0.05;
 
 function rules(repo: string): KbRecord[] {
@@ -89,7 +89,7 @@ export function loadShelf(repo: string, corpus: string | null): Shelf {
   return shelf([...unique.values()]);
 }
 
-export function shelf(records: readonly KbRecord[]): Shelf {
+function shelf(records: readonly KbRecord[]): Shelf {
   const entries = records.map((r, i): CompiledEntry => ({
     id: String(i), topic: r.title, aliases: r.handles.map((h) => h.trim()), area: r.section, status: PARTS.test(r.ref) ? 'stale' : 'current', verifiedDate: '', expires: null, settled: false,
     summary: prose(r), home: r.ref, also: [], supersededBy: null,
