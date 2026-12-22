@@ -7,8 +7,8 @@
 // the same one the mutation provers use. With --test, each test that failed on base must itself run and pass on head: one
 // that is skipped, todo, renamed or gone there leaves the bug untested. A plain command is judged by its exit alone.
 //   node packages/testloop/prove-fix.ts --base REF [--head REF] [--repo DIR] [--timeout-ms N] [--json] (--test FILE... | -- CMD ARG...)
-//   exit 0 proven; 1 not proven (base passed, head failed on an assertion, or a test that failed on base did not pass on head); 2 not proven (a side crashed, timed out,
-//   lacked the test or ran no test); 3 bad usage
+//   exit 0 proven; 1 not proven (base passed, head failed on an assertion, or a test that failed on base did not pass on
+//   head); 2 not proven (a side crashed, timed out, lacked the test or ran no test); 3 bad usage
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, existsSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -59,7 +59,10 @@ export function tapNames(out: string): { readonly failed: readonly string[]; rea
 export function verdict(base: Side, head: Side): Pick<Proof, 'proven' | 'exit' | 'why'> {
   if (base.outcome === 'assertion' && head.outcome === 'pass') {
     const lost = base.failed.filter((name) => !head.passed.includes(name));
-    if (lost.length > 0) return { proven: false, exit: 1, why: `not proven: ${lost.map((n) => `"${n}"`).join(', ')} failed on base but did not run and pass on head (skipped, todo, renamed or gone)` };
+    if (lost.length > 0) {
+      const names = lost.map((n) => `"${n}"`).join(', ');
+      return { proven: false, exit: 1, why: `not proven: ${names} failed on base but did not run and pass on head (skipped, todo, renamed or gone)` };
+    }
     return { proven: true, exit: 0, why: 'fails on base on an assertion, passes on head' };
   }
   for (const [name, s] of [['base', base], ['head', head]] as const) {
@@ -89,7 +92,9 @@ function runCapped(cmd: string, args: readonly string[], cwd: string, timeoutMs:
     child.stderr.on('data', keep);
     const timer = setTimeout(() => {
       timedOut = true;
-      try { if (child.pid !== undefined) process.kill(-child.pid, 'SIGKILL'); } catch (e) { out += `\nprove-fix could not stop the timed-out run: ${String(e)}`; }
+      try {
+        if (child.pid !== undefined) process.kill(-child.pid, 'SIGKILL');
+      } catch (e) { out += `\nprove-fix could not stop the timed-out run: ${String(e)}`; }
     }, timeoutMs);
     child.on('error', (e) => { out += String(e); });
     child.on('close', (status) => { clearTimeout(timer); done({ status, timedOut, out }); });

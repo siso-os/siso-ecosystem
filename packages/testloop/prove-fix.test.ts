@@ -23,7 +23,8 @@ describe('verdict', () => {
 });
 
 test('tapNames reads every depth, and a skipped or todo test neither passed nor failed', () => {
-  const out = ['# Subtest: suite', '    ok 1 - ran', '    ok 2 - later # SKIP', '    not ok 3 - someday # TODO', '    not ok 4 - broke \\# 2', 'not ok 1 - suite'].join('\n');
+  const out = ['# Subtest: suite', '    ok 1 - ran', '    ok 2 - later # SKIP', '    not ok 3 - someday # TODO',
+    '    not ok 4 - broke \\# 2', 'not ok 1 - suite'].join('\n');
   assert.deepEqual(tapNames(out), { failed: ['broke \\# 2', 'suite'], passed: ['ran'] });
 });
 
@@ -103,7 +104,8 @@ describe('proveFix on real commits', () => {
     ['gone', `test('other', () => {});\nif (!fixed) test('sum', () => { ${CHECK} });`],
   ] as const) {
     test(`planted: the bug is still there and its test is ${name} on head, so nothing is proven`, async () => {
-      const dir = repo({ 'sum.ts': `export const fixed = false;\n${BUGGY}` }, { 'sum.ts': `export const fixed = true;\n${BUGGY}`, 'sum.test.ts': `${OPEN}${body}\n` });
+      const dir = repo({ 'sum.ts': `export const fixed = false;\n${BUGGY}` },
+        { 'sum.ts': `export const fixed = true;\n${BUGGY}`, 'sum.test.ts': `${OPEN}${body}\n` });
       const p = await proveFix(dir, 'HEAD~1', 'HEAD', spec);
       assert.deepEqual([p.base.outcome, p.proven], ['assertion', false], p.why);
     });
