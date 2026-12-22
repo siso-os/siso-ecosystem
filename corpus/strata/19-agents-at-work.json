@@ -254,7 +254,7 @@
    "title": "Tell a Helper the Goal, the Shape of the Answer, Where to Look and When to Stop",
    "summary": "A helper knows only what you write. Give it one goal and why it matters, what you have already ruled out, the files or sources to use, what is out of bounds, and what to hand back. Ask for proof beside each claim.",
    "principle": "If you cannot write the brief clearly, you do not understand the job well enough to hand it off.",
-   "physics": "Anthropic reports the same four parts from building its research system (June 2025, corpus/LAB-PAPERS-INDEX.json LP14): short briefs made helpers repeat work or leave gaps. In use here on every helper. We have not run a test with and without.",
+   "physics": "Anthropic reports the same four parts from building its research system (June 2025, corpus/LAB-PAPERS-INDEX.json LP14): short briefs made helpers repeat work or leave gaps. In use here on every helper. We have not run a test with and without. A test on half-done work found that a summary loses what only the owner knew (S19-047), so put the owner's message in the brief as well.",
    "bedrockMapping": "Keep one brief template, and refuse to start a helper without a goal and a return shape.",
    "tags": [
     "delegation",
@@ -280,15 +280,45 @@
    "id": "S19-020",
    "status": "PROVEN",
    "title": "A Handover Note Says What Was Asked, What Is Proven Done, What Is Left and What Failed",
-   "summary": "Write it in a file in the project, not in the chat. Give the goal in the owner's words, what is done with its link, the next step, the decisions and why, and what was tried and did not work. A new agent must be able to go on from the file alone.",
+   "summary": "Write it in a file in the project, not in the chat. Begin with the owner's messages, copied whole by a command. Then what is done with its link, the next step, the decisions and why, and what was tried and did not work. A new agent must be able to go on from the file alone.",
    "principle": "The next agent can read the code. It cannot read why.",
-   "physics": "In use since September 2026, when a whole fleet was restarted from such notes and carried on from the main line. No controlled test has been run.",
+   "physics": "In use since September 2026, when a whole fleet was restarted from such notes and carried on from the main line. Tested on 22 Dec 2026 for one part: the owner's own words decide whether the next agent builds the right thing, and agents leave them out (S19-047, S19-048). What the other parts add is not tested yet.",
    "bedrockMapping": "Update it when something real changes, not after every step.",
    "tags": [
     "handover",
     "handoff",
     "state file",
     "long jobs"
+   ]
+  },
+  {
+   "id": "S19-047",
+   "status": "CANDIDATE",
+   "title": "With the Owner's Own Words Every Wish Was Built, With a Handover Note 6 of 15",
+   "summary": "Give whoever goes on with a job the owner's message itself, whole. A note from the agent before is no substitute. In our test it was worth no more than nothing at all.",
+   "principle": "An agent writes down what it did. What it was asked for stays behind in the conversation.",
+   "physics": "Measured 22 Dec 2026 with one OpenAI model. An owner talks for 540 words about weekly flowers and changes her mind three times. One agent builds the first four functions and leaves a note, knowing that the next one cannot see her message and cannot ask her. A fresh agent does the rest. A hidden script asks for 15 wishes. Three first halves, each finished four ways. With her message: 15, 15, 15. With her message and the note: 15, 15, 15. With only the note: 4, 6, 6. With only the project, which names every function: 6, 6, 5. The notes were 91 to 174 words. Two held none of the wishes for the second half and one held two, and none said that something was left out. The wishes that came true without her message are what anybody would build. The lost ones are what only she knew: which days are closed, how late one may change, what never to put in a mail. All six runs with her message also repaired a mistake of the first agent, and nobody without it could. Our own notes do the same: of twelve handover pages from one night, eight have no eight words in a row from the owner. What limits it: one job, one model, and nothing in this job had been tried and failed, which is where a note should help.",
+   "bedrockMapping": "GOALS/map/minds.json, minds/handing-over. Let a command copy the owner's messages out of the conversation into the note, and into the brief for a helper.",
+   "tags": [
+    "handover",
+    "delegation",
+    "requirements",
+    "controlled comparison"
+   ]
+  },
+  {
+   "id": "S19-048",
+   "status": "CANDIDATE",
+   "title": "Told to Copy the Owner's Message Word for Word, Agents Copied the Last Paragraph",
+   "summary": "Do not ask an agent to pass on what was asked. Copy it with a command, or attach the message yourself.",
+   "principle": "What must arrive whole should not pass through anybody who sums things up.",
+   "physics": "Measured 22 Dec 2026, right after S19-047, with the same job and model. One line was added to the project's rules: when you hand work over, leave a note with the owner's message word for word, what is proven done, what is left, and what you tried that did not work. Three of three notes then had a part called the owner's message, two of them marked verbatim, and all three held only its last paragraph, the one that says what to do today. None of the wishes were in it. The agents that went on from these notes built 11, 3 and 3 of 15. The 11 comes from a first agent that had already built most of the second half itself. One run also undid a wish that the first half had right. What limits it: three runs, one model, one wording of the rule.",
+   "bedrockMapping": "A command that prints what the owner typed in a conversation, whole and in order, is some twenty lines on top of a transcript store. See S19-027: what must always happen is a check or a tool, not a sentence.",
+   "tags": [
+    "handover",
+    "instructions",
+    "tools",
+    "controlled comparison"
    ]
   },
   {

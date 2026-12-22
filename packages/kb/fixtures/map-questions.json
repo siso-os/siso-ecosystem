@@ -345,6 +345,16 @@
    "q": "how should our app get its settings",
    "also": "app settings per environment",
    "problem": "foundations/settings"
+  },
+  {
+   "q": "should I brief the helper with my own summary",
+   "also": "delegation context",
+   "problem": "minds/handing-over"
+  },
+  {
+   "q": "what goes in the note for the agent that takes over",
+   "also": "handoff",
+   "problem": "minds/handing-over"
   }
  ],
  "elsewhere": [
