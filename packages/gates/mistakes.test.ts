@@ -1,4 +1,4 @@
-// The three mistakes, each as an agent wrote it, beside the ways of writing it that are fine.
+// The eight mistakes, each as an agent wrote it, beside the ways of writing it that are fine.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -41,7 +41,7 @@ describe('mistakes we have already paid for', () => {
   });
 
   it('finds a body read without a cap, in both ways of reading one', () => {
-    each(['no-cap'], 'for await (const c of req) text += c;', 'for await (const chunk of request) {\n  chunks.push(chunk);\n}',
+    each(['no-cap'], "req.on('data',\n  (c) => { body += c; });", 'for await (const c of req) text += c;', 'for await (const chunk of request) {\n  chunks.push(chunk);\n}',
       "req.on('data', (c) => { body += c; });", 'req.on("data", (c) => chunks.push(c));', 'for await (const c of ctx.req) parts.push(c)');
     each([], 'for await (const c of req) { n += c.length; if (n > MOST) throw tooLarge(); parts.push(c); }', 'for await (const line of file) text += line;',
       "req.on('data', (c) => { size += c.length; if (size > MOST) req.destroy(); else parts.push(c); });", "req.on('end', () => { done += 1; });",
@@ -122,6 +122,25 @@ describe('mistakes we have already paid for', () => {
     assert.deepEqual(found.map((m) => [m.rule, m.file, m.line, m.end]), [['no-bound', 'src/a.ts', 2, 4], ['no-time-limit', 'src/a.ts', 6, 8]]);
     assert.ok(found.every((m) => m.message.length > 20 && m.fix.length > 20));
     assert.deepEqual(rules('fetch(url'), [], 'half a file is not a finding');
+  });
+
+  it('points each finding at its own lines, says what can happen, and says what to write instead', () => {
+    const cases: readonly (readonly [text: string, rule: string, what: RegExp, instead: readonly RegExp[]])[] = [
+      ["\nlet b = '';\nreq.on(\n'data', (c) => { b += c; });", 'no-cap', /everything the caller sends in memory/, [/413/]],
+      ['\nlet n;\nsetInterval(async () => {\nawait send(); });', 'overlaps-itself', /while the last one is still busy/,
+        [/if \(busy\) return/, /next timer when the work is done/]],
+      ['\nlet n;\nlog(`${JSON.stringify(\nheaders)}`);', 'secrets-in-text', /cookie, the token and the API key/,
+        [/headers you need by name/, /body and the address/]],
+      ["\nconst to = q\n.get(\n'next');", 'open-redirect', /also to another site/, [/\.origin/]],
+      ["// csv\nconst c = v\n.replace(/\"/g,\n'\"\"');", 'csv-formula', /run as a formula/, [/= \+ - @/]],
+    ];
+    for (const [text, rule, what, instead] of cases) {
+      const [one, ...others] = knownMistakes('src/a.ts', text);
+      assert.deepEqual([one?.rule, one?.line, one?.end, others.length], [rule, 3, 4, 0], text);
+      assert.match(one?.message ?? '', what);
+      for (const words of instead) assert.match(one?.fix ?? '', words);
+      assert.doesNotMatch(one?.fix ?? '', /NaN|undefined/);
+    }
   });
 
   it('reads only what people write', () => {

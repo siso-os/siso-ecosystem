@@ -115,7 +115,7 @@ function inCode(file: string, text: string): Mistake[] {
   const reads = /\bfor\s+await\s*\(\s*(?:const|let|var)\s+\w+\s+of\s+(?:\w+\.)?(?:req|request)\s*\)|\b(?:req|request)\.on\(\s*(['"])data\1\s*,/g;
   for (const m of LOCAL_ONLY.test(text) ? [] : text.matchAll(reads)) {
     if (/^\s/.test(code.slice(m.index))) continue; // in a comment or a string
-    const from = m.index + m[0].length, after = code.slice(from), block = /^[^;\n]*\{/.exec(after);
+    const from = m.index + m[0].length, after = code.slice(from).trimStart(), block = /^[^;\n]*\{/.exec(after);
     const body = block ? after.slice(0, args(after, block[0].length - 1).close) : after.slice(0, after.search(/[;\n]|$/));
     if (!/\+=|\.push\(/.test(body) || /[<>]/.test(body.replaceAll('=>', ''))) continue;
     add('no-cap', m.index, m.index + m[0].length, 'this keeps everything the caller sends in memory, however much that is',
