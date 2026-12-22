@@ -641,6 +641,55 @@
    ],
    "gap": "No check here refuses a payment message whose signature nobody checked.",
    "next": "Pay in every product of ours with a test card that needs the bank to confirm, with one that is refused, and with one whose message arrives twice. Write down what the customer sees and what the books say."
+  },
+  {
+   "id": "trust/who-sent-this",
+   "question": "How do you know that a message really came from who it says?",
+   "also": "webhook signature verification hmac callback authenticity forged request replay attack signing secret rotation service to service",
+   "asked": [
+    "verify a webhook",
+    "is this webhook really from the payment company",
+    "anybody could post to this address",
+    "a company calls our address and does not sign its calls",
+    "one of our own services calls another one",
+    "replace the signing secret without losing a message"
+   ],
+   "ideal": "Nobody can speak in the name of another, and nobody can say again what was said once.",
+   "needs": [
+    "trust/secrets"
+   ],
+   "today": [
+    {
+     "says": "An address that takes messages is open to the whole internet until you check who is calling. Check the signature over the exact bytes that came in, before you read them. Turning them into data and back changes them.",
+     "sure": "said",
+     "from": "https://cheatsheetseries.owasp.org/cheatsheets/Webhook_Security_Cheat_Sheet.html"
+    },
+    {
+     "says": "Build the signature that you expect and compare the two as text, with a comparison that always takes the same time. If you turn theirs into bytes first, one signature can be written in many ways.",
+     "sure": "shown",
+     "from": "corpus/strata/20-paid-for-once.json#S20-011"
+    },
+    {
+     "says": "Refuse a message that is more than five minutes old. Remember the number inside each one that you took, for at least twice that long.",
+     "sure": "said",
+     "from": "https://cheatsheetseries.owasp.org/cheatsheets/Webhook_Security_Cheat_Sheet.html"
+    },
+    {
+     "says": "Take a message when any one of its signatures is right. That is how both sides replace the secret without losing a message.",
+     "sure": "said",
+     "from": "https://github.com/standard-webhooks/standard-webhooks/blob/main/spec/standard-webhooks.md"
+    },
+    {
+     "says": "When they cannot sign, let them send a long secret of yours in a header. Their network address is an extra wall and proves nothing by itself.",
+     "sure": "said",
+     "from": "https://cheatsheetseries.owasp.org/cheatsheets/Webhook_Security_Cheat_Sheet.html"
+    }
+   ],
+   "gap": "Nothing here refuses an address that takes messages without asking who sent them.",
+   "failed": [
+    "Keeping a list of the signatures that were used. The same message came through four times out of five, because its signature was written another way each time: corpus/strata/20-paid-for-once.json#S20-011"
+   ],
+   "next": "Send every address in our products that takes messages one without a signature, an old one, and one that was signed with an empty secret. Count those that say yes."
   }
  ]
 }

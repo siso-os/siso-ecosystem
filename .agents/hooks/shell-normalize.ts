@@ -822,6 +822,12 @@ function lexWord(src: string): Word {
 const quoteArg = (a: string): string => (/^[A-Za-z0-9_./:=@%+-]+$/.test(a) ? a : `'${a.replace(/'/g, `'\\''`)}'`);
 
 // ---- wrappers --------------------------------------------------------------------------------------------------------
+/** The script in `sh -c '<script>'`, or null. Its commands are in `cmds` as their own, so a check of this command's words
+ *  leaves it out: `bash -c 'git grep x'` is a search. fish is kept whole, since its script is not read by fish's rules. */
+export function scriptOf(c: Cmd): string | null {
+  return SHELLS.has(c.name) && c.name !== 'fish' ? shellCall(c.name, c.cmd.slice(1))?.script ?? null : null;
+}
+
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'mksh', 'ash', 'fish', 'yash', 'posh', 'rbash']);
 
 /** Programs that run a shell somewhere else and hand it their standard input. */

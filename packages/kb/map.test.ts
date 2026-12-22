@@ -56,7 +56,7 @@ describe('the map of problems', () => {
 
   it('says how sure each answer is, points it at a real source, and leaves a gap and a next step', () => {
     const solved = MAP.filter((p) => p.today.length > 0);
-    assert.ok(solved.length >= 118);
+    assert.ok(solved.length >= 121);
     const split = solved.flatMap((p) => p.disagree ?? []);
     assert.ok(split.length >= 3 && split.every((d) => d.one !== '' && d.other !== '' && d.settle !== ''), 'both sides, and what would settle it');
     for (const p of solved) {
@@ -76,7 +76,7 @@ describe('the map of problems', () => {
   it('puts a question on the right problem when the asker adds expert words, and never on a wrong one', () => {
     const rows = objs(SET['questions']);
     const home = rows.map((r) => place(MAP, [str(r['q']), str(r['also'])]).problem?.id ?? '');
-    assert.ok(home.filter((id, i) => id === str(rows[i]?.['problem'])).length >= 42);
+    assert.ok(home.filter((id, i) => id === str(rows[i]?.['problem'])).length >= 64);
     assert.deepEqual(rows.filter((r, i) => home[i] !== '' && home[i] !== str(r['problem'])).map((r) => str(r['q'])), []);
     const elsewhere = Array.isArray(SET['elsewhere']) ? SET['elsewhere'].map(str) : [];
     assert.deepEqual([elsewhere.length, elsewhere.filter((q) => place(MAP, [q]).problem)], [5, []]);
