@@ -10,8 +10,10 @@ import { formatV2Finding, type V2Finding as Finding } from '../gates/index.ts';
 import { workflowJobs } from './workflow-and-lint-lock.ts';
 
 const SEE = 'packages/teeth/workflow-credentials.ts';
-/** A run line that executes the repo's own code or its dependencies' scripts. */
+/** A run line that executes the repo's own code or its dependencies' scripts: a known runner ... */
 const PROJECT_CODE = /(?:^|[\s;&|(])(?:npm|npx|pnpm|yarn|bun|bunx|vp|node|deno|tsx|make|cargo|go|pip3?|uv|poetry|python3?|pytest|eas)\s/m;
+/** ... or a script named by its path. */
+const SCRIPT = /(?:^|[\s;&|(])(?:(?:ba|z)?sh\s+(?:-\w+\s+)*[\w./-]+\.sh|\.\/[\w./-]+)(?=[\s;&|)]|$)/m;
 /** A dependency install that runs lifecycle scripts. */
 const INSTALL = /(?:^|[\s;&|(])(?:npm (?:ci|install|i)|pnpm (?:install|i)|yarn(?: install)?|bun (?:install|i)|pip3? install|uv sync|poetry install)(?=\s|$)/m;
 const SECRET = /\$\{\{[^}]*\bsecrets\.(?!GITHUB_TOKEN\b)([\w-]+)/g;
@@ -67,7 +69,7 @@ export function checkWorkflowCredentials(file: string, text: string): Finding[] 
     const permText = (perms ? [perms.head, ...perms.body].join('\n') : topPerms?.text ?? null)?.replace(/(^|\s)#.*$/gm, '') ?? null;
     const runs = job.steps.flatMap((s) => s.runs.map((r) => r.text)).join('\n');
     const localAction = job.steps.some((s) => s.fields.some((f) => f.key === 'uses' && /^\s*['"]?\.\//.test(f.head)));
-    const runsCode = PROJECT_CODE.test(runs) || localAction;
+    const runsCode = PROJECT_CODE.test(runs) || SCRIPT.test(runs) || localAction;
     if (permText === null) {
       out.push(finding(file, job.line, 'undeclared-permissions',
         `job ${job.name} declares no permissions, so its token gets the repository default, which may write.`,

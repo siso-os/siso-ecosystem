@@ -126,6 +126,14 @@ jobs:
   assert.deepEqual(rules(last), ['ci/write-token-runs-code'], 'permissions may be the last block of the file');
 });
 
+test('planted: a script run by its path is project code; a path that is only an argument is not', () => {
+  const run = (line: string): string[] => rules(CLEAN.replace('- run: git tag "v$VERSION" && git push origin "v$VERSION"', `- run: ${line}`));
+  for (const line of ['./scripts/build.sh', 'cd app && ./gradlew assemble', 'bash scripts/build.sh --fast', 'sh -eu build.sh']) {
+    assert.deepEqual(run(line), ['ci/write-token-runs-code'], line);
+  }
+  for (const line of ['git push origin main', 'gh release create v1 dist/app.tgz', 'echo build.sh']) assert.deepEqual(run(line), [], line);
+});
+
 test('planted: a workflow or job the parser cannot read is red, not clean', () => {
   assert.deepEqual(rules('name: x\non: [push]\njobs: { build: { runs-on: ubuntu-24.04, steps: [{ run: npm ci }] } }\n'), ['ci/unread-workflow']);
   assert.deepEqual(rules('name: x\non: [push]\n'), ['ci/unread-workflow']);
