@@ -347,6 +347,122 @@
    "ideal": "Somebody new reads it once and can say what it does, why, and where to change it.",
    "needs": [
     "form/simple"
+   ]
+  },
+  {
+   "id": "form/when-it-goes-wrong",
+   "question": "How should a program say that something went wrong?",
+   "also": "error handling exceptions null result type fail fast error messages",
+   "asked": [
+    "should I throw an exception or return an error",
+    "return null or an empty list",
+    "is try catch everywhere bad practice",
+    "are null references a mistake",
+    "what should an error message say",
+    "catch early or late",
+    "using exceptions for normal flow"
+   ],
+   "ideal": "No failure is hidden, and each one says what happened, where, and what to do next.",
+   "needs": [
+    "form/data-shape"
+   ]
+  },
+  {
+   "id": "form/when-to-generalise",
+   "question": "When should code be made general, and when should it stay plain?",
+   "also": "abstraction interfaces inheritance composition dependency injection design patterns SOLID duplication reuse",
+   "asked": [
+    "do I need an interface when there is only one class",
+    "when is a design pattern worth it",
+    "composition or inheritance",
+    "what is wrong with singletons",
+    "is dependency injection overkill",
+    "copy and paste or make a shared function",
+    "too many classes and layers",
+    "should I use a factory",
+    "single responsibility principle meaning",
+    "how reusable should this method be",
+    "do we really need object oriented code"
+   ],
+   "ideal": "Nothing is made general before a second real use, and no real use is copied a third time.",
+   "needs": [
+    "form/simple"
+   ]
+  },
+  {
+   "id": "form/what-may-change",
+   "question": "What should be allowed to change while a program runs, and who may change it?",
+   "also": "mutable state immutability global variables side effects encapsulation private",
+   "asked": [
+    "why are global variables bad",
+    "should fields be private",
+    "are getters and setters good",
+    "mutable or immutable objects",
+    "what is a side effect",
+    "should I use final or const everywhere",
+    "two modules that refer to each other in a circle"
+   ],
+   "ideal": "Everything stays fixed unless one named owner changes it, and every change can be seen.",
+   "needs": [
+    "form/boundaries"
+   ]
+  },
+  {
+   "id": "form/messy-code",
+   "question": "When should messy code be left alone, repaired or written again?",
+   "also": "legacy code refactoring technical debt rewrite maintainability",
+   "asked": [
+    "I inherited a huge spaghetti code base, what now",
+    "rewrite it or keep fixing it",
+    "how do I explain technical debt to my boss",
+    "refactor now or finish first",
+    "keep a big old project maintainable for years",
+    "code nobody dares to touch"
+   ],
+   "ideal": "The cost of leaving it and the cost of changing it are both known, and the choice follows from them.",
+   "needs": [
+    "truth/same-as-before",
+    "form/simple"
+   ]
+  },
+  {
+   "id": "form/which-language",
+   "question": "Which language or framework should this be written in?",
+   "also": "programming language choice static dynamic typing framework comparison ecosystem",
+   "asked": [
+    "which language should I learn or use for this",
+    "is this framework worth using",
+    "why does everyone use Java, Python, C or JavaScript",
+    "drawbacks of a language",
+    "static types or dynamic types",
+    "what is the difference between these two frameworks",
+    "choosing a web framework"
+   ],
+   "ideal": "The choice follows from the job, the people and the agents who will work on it, and is tested before it is made.",
+   "needs": [
+    "growth/new-tools"
+   ]
+  },
+  {
+   "id": "form/readable",
+   "question": "What makes code easy for the next person to read?",
+   "also": "readability naming comments function length style conventions clean code",
+   "asked": [
+    "is this variable name too short",
+    "how long should a function or method be",
+    "should I comment every line, or let the code explain itself",
+    "early return or one return at the end",
+    "nested if else is hard to read",
+    "coding style, braces, tabs and line length",
+    "is this clever one-liner bad practice",
+    "naming conventions for files, tables and packages",
+    "singular or plural names",
+    "how do I know my code is readable",
+    "are regions a code smell"
+   ],
+   "ideal": "Somebody new reads it once and can say what it does, why, and where to change it.",
+   "needs": [
+    "form/simple"
    ],
    "today": [
     {
