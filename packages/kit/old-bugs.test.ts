@@ -1,0 +1,146 @@
+// What `verify` says about a repo's own past bugs, on throwaway repos: silence when each one would be noticed, a named row when not.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { SCAR_GUARD_ENV } from '../vaccines/index.ts';
+import { kitFiles, main, verify } from './index.ts';
+import { oldBugs, oldBugsFor } from './old-bugs.ts';
+
+delete process.env[SCAR_GUARD_ENV]; // these repos are the test's own, so it may put bugs back in them when it runs as a guard
+const IN_CI = { CI: '1' }, AT_A_DESK = { CI: 'false' };
+const HEAD = "import assert from 'node:assert/strict';\nimport test from 'node:test';\n";
+const plant = { file: 'src/pay.ts', search: 'paid ? 0 : 100', replace: '100' };
+type Row = Readonly<Record<string, unknown>>;
+const row = (id: string, machineGuard: string, more: Row = { plant }): Row => ({ id, title: `old bug ${id}`, machineGuard, ...more });
+
+function withRepo(scars: unknown, check: (dir: string) => void): void {
+  const dir = mkdtempSync(join(tmpdir(), 'siso-old-bugs-'));
+  try {
+    mkdirSync(join(dir, 'src'));
+    writeFileSync(join(dir, 'package.json'), '{"type":"module"}\n');
+    writeFileSync(join(dir, 'src/pay.ts'), 'export const charge = (paid: boolean): number => (paid ? 0 : 100);\n');
+    writeFileSync(join(dir, 'src/good.test.ts'), `${HEAD}import { charge } from './pay.ts';\ntest('paid', () => { assert.equal(charge(true), 0); });\n`);
+    writeFileSync(join(dir, 'src/hollow.test.ts'), `${HEAD}test('paid', () => { assert.equal(0, 0); });\n`);
+    writeFileSync(join(dir, 'SCARS.json'), typeof scars === 'string' ? scars : JSON.stringify({ schema: 'siso.scars/1', scars }));
+    check(dir);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+const names = (list: readonly { readonly rule: string; readonly message: string }[]): string[] =>
+  list.map((f) => `${f.rule} ${f.message.split(/[ :]/)[0] ?? ''}`);
+const said = (dir: string, env: NodeJS.ProcessEnv, only?: readonly string[]): string[] =>
+  names(oldBugs(dir, env, only === undefined ? {} : { only }).findings);
+const git = (dir: string, ...args: readonly string[]): void => {
+  const who = ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false'];
+  const r = spawnSync('git', ['-C', dir, ...who, ...args], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+};
+const save = (dir: string, more: unknown): void => writeFileSync(join(dir, 'SCARS.json'), JSON.stringify(more));
+/** Commits what is there and calls it the trunk. */
+const asTrunk = (dir: string, trunk = 'origin/HEAD'): void => {
+  for (const args of [['init', '-q'], ['add', '.'], ['commit', '-qm', 'base'], ['update-ref', `refs/remotes/${trunk}`, 'HEAD']]) git(dir, ...args);
+};
+
+test('in CI every recorded bug is put back: noticed is silent, unnoticed and unplanted are findings', () => {
+  withRepo([row('GOOD', 'src/good.test.ts')], (dir) => assert.deepEqual(said(dir, IN_CI), []));
+  withRepo([row('GOOD', 'src/good.test.ts'), row('HOLLOW', 'src/hollow.test.ts'), row('BARE', 'src/good.test.ts', {}),
+    row('MOVED', 'src/good.test.ts', { plant: { ...plant, search: 'no such line' } }), row('SHAPE', 'src/good.test.ts', { plant: 'x' })], (dir) => {
+    assert.deepEqual(said(dir, IN_CI), ['scars/no-plant BARE', 'scars/missed HOLLOW', 'scars/broken MOVED', 'scars/broken SHAPE']);
+    assert.match(oldBugs(dir, IN_CI).findings[1]?.fix ?? '', /make that test fail while the bug is in/);
+  });
+});
+
+test('no list and an empty list say nothing; a list that cannot be read is not an empty one', () => {
+  withRepo([], (dir) => { assert.deepEqual(said(dir, IN_CI), []); rmSync(join(dir, 'SCARS.json')); assert.deepEqual(said(dir, IN_CI), []); });
+  withRepo('{"scars":', (dir) => assert.deepEqual(said(dir, IN_CI), ['scars/unreadable SCARS.json']));
+});
+
+test('at a desk only the bugs a change can reach are put back, and a repo with no trunk to compare with runs them all', () => {
+  withRepo([row('HOLLOW', 'src/hollow.test.ts')], (dir) => {
+    assert.deepEqual(said(dir, AT_A_DESK), ['scars/missed HOLLOW'], 'no git history');
+    asTrunk(dir);
+    assert.deepEqual(said(dir, AT_A_DESK), [], 'nothing changed since the trunk');
+    assert.deepEqual(said(dir, AT_A_DESK, ['HOLLOW']), ['scars/missed HOLLOW'], 'asked for by name it runs all the same');
+    assert.deepEqual(said(dir, IN_CI), ['scars/missed HOLLOW'], 'CI still runs it');
+    writeFileSync(join(dir, 'src/pay.ts'), 'export const charge = (paid: boolean): number => (paid ? 0 : 100); // edited\n');
+    assert.deepEqual(said(dir, AT_A_DESK), ['scars/missed HOLLOW'], 'the planted file changed');
+  });
+});
+
+test('a bug that leaves the list is named, at a desk and in CI, until the list says why it cannot come back', () => {
+  for (const trunk of ['origin/HEAD', 'origin/main', 'origin/master']) {
+    withRepo([row('GOOD', 'src/good.test.ts'), row('BARE', 'src/good.test.ts', {})], (dir) => {
+      asTrunk(dir, trunk);
+      save(dir, { scars: [] });
+      assert.deepEqual(said(dir, AT_A_DESK), ['scars/gone GOOD'], trunk);
+    });
+  }
+  withRepo([row('GOOD', 'src/good.test.ts')], (dir) => {
+    asTrunk(dir);
+    assert.deepEqual(said(dir, IN_CI), [], 'one commit deep there is nothing to compare with');
+    rmSync(join(dir, 'SCARS.json'));
+    assert.deepEqual([said(dir, AT_A_DESK), names(oldBugsFor(dir, AT_A_DESK, true))], [['scars/gone GOOD'], ['scars/gone GOOD']], 'the whole list went');
+    git(dir, 'commit', '-qam', 'drop it');
+    assert.deepEqual(said(dir, IN_CI), ['scars/gone GOOD'], 'CI looks at the commit before');
+    save(dir, { scars: [], retired: { GOOD: 'the bill is a type of its own now' } });
+    assert.deepEqual([said(dir, AT_A_DESK), said(dir, IN_CI)], [[], []]);
+  });
+  withRepo('{"scars":', (dir) => {
+    asTrunk(dir);
+    save(dir, { scars: [row('GOOD', 'src/good.test.ts')] });
+    assert.deepEqual(said(dir, AT_A_DESK), [], 'the change that mends a list nobody could read');
+  });
+});
+
+test('told to run no tests, a desk only reads the list and the lines it names; CI runs the guards all the same', () => {
+  withRepo([row('HOLLOW', 'src/hollow.test.ts'), row('MOVED', 'src/good.test.ts', { plant: { ...plant, search: 'no such line' } }),
+    row('TWICE', 'src/good.test.ts', { plant: { ...plant, search: 'paid' } }), row('BARE', 'src/good.test.ts', {})], (dir) => {
+    const read = ['scars/no-plant BARE', 'scars/broken MOVED', 'scars/broken TWICE'];
+    assert.deepEqual(names(oldBugsFor(dir, AT_A_DESK, true)), read);
+    const ran = [...read, 'scars/missed HOLLOW'].toSorted();
+    for (const all of [oldBugsFor(dir, IN_CI, true), oldBugsFor(dir, AT_A_DESK)]) assert.deepEqual(names(all).toSorted(), ran);
+  });
+});
+
+test('asked for one bug it runs that one alone, and an id or a list that is not there is never a pass', () => {
+  withRepo([row('GOOD', 'src/good.test.ts'), row('HOLLOW', 'src/hollow.test.ts')], (dir) => {
+    assert.deepEqual([said(dir, AT_A_DESK, ['GOOD']), said(dir, AT_A_DESK, ['HOLLOW'])], [[], ['scars/missed HOLLOW']]);
+    assert.equal(oldBugs(dir, IN_CI, { only: ['GOOD'] }).ran, 1);
+    assert.deepEqual(said(dir, IN_CI, ['GOOD', 'TYPO']), ['scars/unknown TYPO']);
+    rmSync(join(dir, 'SCARS.json'));
+    assert.deepEqual(said(dir, IN_CI, ['GOOD']), ['scars/unknown there']);
+  });
+});
+
+test('the command says what it put back, and exits 0 only when every bug asked for was noticed', () => {
+  const kit = join(resolve(fileURLToPath(import.meta.url), '../../..'), 'bin/siso-kit.ts');
+  withRepo([row('GOOD', 'src/good.test.ts'), row('HOLLOW', 'src/hollow.test.ts')], (dir) => {
+    const run = (...args: readonly string[]): readonly [number | null, string] => {
+      const r = spawnSync(process.execPath, [kit, 'old-bugs', ...args], { encoding: 'utf8' });
+      return [r.status, r.stdout.trimEnd().split('\n').at(-1) ?? ''];
+    };
+    assert.deepEqual(run(dir, '--only', 'GOOD'), [0, 'old bugs: 1 put back, 1 noticed']);
+    assert.deepEqual(run(dir), [1, 'old bugs: 1 not noticed or not shown']);
+    assert.deepEqual(run(dir, '--only', ' GOOD , HOLLOW')[0], 1, 'spaces in the list are no part of a name');
+    assert.deepEqual([run()[0], run(dir, '--nope')[0], run(dir, '--only', ' ,')[0]], [2, 2, 2]);
+  });
+});
+
+test('verify, which every stamped repo runs on each change, asks it too, and the stamp tells an agent how', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'siso-old-bugs-verify-'));
+  try {
+    writeFileSync(join(dir, 'SCARS.json'), JSON.stringify({ schema: 'siso.scars/1', scars: [row('BARE', 'src/good.test.ts', {})] }));
+    const { ok, findings } = await verify(dir, { noTypecheck: true, noTest: true });
+    assert.deepEqual([ok, findings.filter((f) => f.rule === 'scars/no-plant').length], [false, 1]);
+    assert.equal(await main(['old-bugs', dir]), 1);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+  const params = { name: 'shop', role: 'client', liveHosts: [], trunks: ['main'], owners: [], protectedPaths: [], skills: [] } as const;
+  const stamped = (path: string): string => kitFiles(params, '').find((f) => f.path === path)?.body ?? '';
+  const told = stamped('AGENTS.md');
+  assert.match(stamped('.github/workflows/verify.yml'), /with:\n {10}fetch-depth: 2\n {10}persist-credentials: false\n {6}- id: bedrock_store/);
+  assert.match(told, /row in SCARS\.json: `\{ id, title, machineGuard: <its test>, plant: \{ file, search, replace \},\n {2}safeToDeleteWhen \}`/);
+  assert.match(told, /`node \.agents\/siso-kit\.ts old-bugs \. --only <id>` plants it in a\n {2}copy, where the test must fail/);
+});

@@ -4,122 +4,222 @@
     {
       "id": "SCAR-001",
       "title": "Blind remote dispatch without repo synced on target host",
-      "machineGuard": "packages/fleet/dispatch-preflight.ts",
-      "safeToDeleteWhen": "Orchestrator runtime natively verifies remote checkout HEAD before spawning any worker."
+      "machineGuard": "packages/fleet/fleet.test.ts",
+      "safeToDeleteWhen": "Orchestrator runtime natively verifies remote checkout HEAD before spawning any worker.",
+      "plant": {
+        "file": "packages/fleet/dispatch-preflight.ts",
+        "search": "if (!hasPath(p)) {",
+        "replace": "if (false && !hasPath(p)) {"
+      }
     },
     {
       "id": "SCAR-002",
       "title": "Mega-prompts and scratch-folder double-work burning 3x-8x tokens",
-      "machineGuard": "packages/fleet/scope.ts",
-      "safeToDeleteWhen": "Harness enforces <=12-file worktree isolation by default across all builders."
+      "machineGuard": "packages/fleet/fleet.test.ts",
+      "safeToDeleteWhen": "Harness enforces <=12-file worktree isolation by default across all builders.",
+      "plant": {
+        "file": "packages/fleet/scope.ts",
+        "search": "if (g.includes('_data/scratch') || g.startsWith('/') || g.includes('..')) {",
+        "replace": "if (g.startsWith('/') || g.includes('..')) {"
+      }
     },
     {
       "id": "SCAR-003",
       "title": "Non-auth topology role enums tripping capability-not-role gate",
-      "machineGuard": "packages/scan/extract.ts",
-      "safeToDeleteWhen": "Type-aware auth-boundary taint analysis replaces lexical identifier matching."
+      "machineGuard": "packages/fleet/v140-guards.test.ts",
+      "safeToDeleteWhen": "Type-aware auth-boundary taint analysis replaces lexical identifier matching.",
+      "plant": {
+        "file": "packages/scan/extract.ts",
+        "search": "&& !parts.flatMap(wordsOf).some((w) => NON_AUTH_ROLE_PREFIXES.has(w));",
+        "replace": ";"
+      }
     },
     {
       "id": "SCAR-004",
       "title": "Cold-start agents re-grepping repo instead of reading one auto-generated map",
-      "machineGuard": "packages/fleet/map-gen.ts",
-      "safeToDeleteWhen": "Native IDE/harness injects live symbol graph automatically at 0 boot bytes."
+      "machineGuard": "packages/fleet/fleet.test.ts",
+      "safeToDeleteWhen": "Native IDE/harness injects live symbol graph automatically at 0 boot bytes.",
+      "plant": {
+        "file": "packages/fleet/map-gen.ts",
+        "search": "return { ok: actual === expected, bytes: Buffer.byteLength(expected), path };",
+        "replace": "return { ok: actual !== '', bytes: Buffer.byteLength(expected), path };"
+      }
     },
     {
       "id": "SCAR-005",
       "title": "Self-reported audit scores masking unverified or forged feature proofs",
-      "machineGuard": "packages/teeth/prove-anti-forge.ts",
-      "safeToDeleteWhen": "CI hardware attestation signs every build and test transcript automatically."
+      "machineGuard": "packages/teeth/proof-features.test.ts",
+      "safeToDeleteWhen": "CI hardware attestation signs every build and test transcript automatically.",
+      "plant": {
+        "file": "packages/teeth/prove-anti-forge.ts",
+        "search": "if (!sameHex(witnessOf(r), r.witness))",
+        "replace": "if (!r.witness)"
+      }
     },
     {
       "id": "SCAR-006",
       "title": "Git rename detection dropping old paths in changed-file test selectors",
-      "machineGuard": "packages/testloop/changed.ts",
-      "safeToDeleteWhen": "Test runner receives exact VCS base/head path maps directly from the forge."
+      "machineGuard": "packages/testloop/soundness.test.ts",
+      "safeToDeleteWhen": "Test runner receives exact VCS base/head path maps directly from the forge.",
+      "plant": {
+        "file": "packages/testloop/changed.ts",
+        "search": "const diff = git(['diff', '--no-renames', '--name-only', '-z', '--relative', base, '--']);",
+        "replace": "const diff = git(['diff', '--name-only', '-z', '--relative', base, '--']);"
+      }
     },
     {
       "id": "SCAR-007",
       "title": "Deleted, unresolved, type-only or comment-regex imports silently skipped by test graph",
-      "machineGuard": "packages/testloop/graph.ts",
-      "safeToDeleteWhen": "Runtime module-graph tracing replaces static import scanning with zero blind spots."
+      "machineGuard": "packages/testloop/soundness.test.ts",
+      "safeToDeleteWhen": "Runtime module-graph tracing replaces static import scanning with zero blind spots.",
+      "plant": {
+        "file": "packages/testloop/graph.ts",
+        "search": "if (!target && /^\\.{1,2}\\//.test(spec)) missing.add(spec);",
+        "replace": ""
+      }
     },
     {
       "id": "SCAR-008",
       "title": "PR write credentials or world-shared /tmp compile cache poisoning trunk proof trust boundary",
-      "machineGuard": "packages/gates/v2/ci-physics.ts",
-      "safeToDeleteWhen": "Every CI job runs in an ephemeral single-tenant microVM with hardware-isolated signing."
+      "machineGuard": "packages/gates/v2/ci-physics.test.ts",
+      "safeToDeleteWhen": "Every CI job runs in an ephemeral single-tenant microVM with hardware-isolated signing.",
+      "plant": {
+        "file": "packages/gates/v2/ci-physics.ts",
+        "search": "out.push(makeFinding('ci-physics/shared-trunk-compile-cache', file, reportLine, msg, fix));",
+        "replace": ""
+      }
     },
     {
       "id": "SCAR-009",
       "title": "Mutation gate counting timeouts or infra crashes as kills or running full suites per mutant",
-      "machineGuard": "packages/teeth/diff-mutants.ts",
-      "safeToDeleteWhen": "Runtime mutant coverage maps execute only killing subtests with typed infra verdicts."
+      "machineGuard": "packages/teeth/diff-mutants.test.ts",
+      "safeToDeleteWhen": "Runtime mutant coverage maps execute only killing subtests with typed infra verdicts.",
+      "plant": {
+        "file": "packages/teeth/diff-mutants.ts",
+        "search": "if (r.timedOut || r.code === 124) return 'timeout'",
+        "replace": "if (r.timedOut || r.code === 124) return 'killed'"
+      }
     },
     {
       "id": "SCAR-010",
       "title": "Uncollapsed per-SHA verify concurrency starving trunk runners in multi-hour zombie queues",
-      "machineGuard": "packages/gates/v2/ci-physics.ts",
-      "safeToDeleteWhen": "Warm persistent verification daemon supersedes GitHub Actions per-commit scheduling."
+      "machineGuard": "packages/gates/v2/ci-physics.test.ts",
+      "safeToDeleteWhen": "Warm persistent verification daemon supersedes GitHub Actions per-commit scheduling.",
+      "plant": {
+        "file": "packages/gates/v2/ci-physics.ts",
+        "search": "const bareSha = /\\bgithub\\.sha\\b/.test(groupVal) && !/\\bgithub\\.event\\.pull_request\\.number\\b/.test(groupVal);",
+        "replace": "const bareSha = false;"
+      }
     },
     {
       "id": "SCAR-011",
       "title": "Duplicate static checks (check:fast + standalone typecheck/lint/sg) burning 2x PR wall time",
-      "machineGuard": "packages/gates/v2/ci-physics.ts",
-      "safeToDeleteWhen": "Single unified DAG verifier schedules every static and test action exactly once."
+      "machineGuard": "packages/gates/v2/ci-physics.test.ts",
+      "safeToDeleteWhen": "Single unified DAG verifier schedules every static and test action exactly once.",
+      "plant": {
+        "file": "packages/gates/v2/ci-physics.ts",
+        "search": "out.push(makeFinding('ci-physics/duplicate-fast-checks', file, s.runLine, msg, fix));",
+        "replace": ""
+      }
     },
     {
       "id": "BOS-012",
       "title": "Retention succeeds with nothing eligible to prune",
-      "machineGuard": "packages/vaccines/business.ts",
-      "safeToDeleteWhen": "A mandatory platform control enforces this invariant and rejects the same broken fixture."
+      "machineGuard": "packages/vaccines/business.test.ts",
+      "safeToDeleteWhen": "A mandatory platform control enforces this invariant and rejects the same broken fixture.",
+      "plant": {
+        "file": "packages/vaccines/business.ts",
+        "search": "({ retention: r }) => r.recent >= 4 && r.removed === 0 && r.exit === 0),",
+        "replace": "({ retention: r }) => r.recent >= 4 && r.removed === 0),"
+      }
     },
     {
       "id": "BOS-013",
       "title": "Outbound links and deploy settings agree with PUBLIC_HOST",
-      "machineGuard": "packages/vaccines/business.ts",
-      "safeToDeleteWhen": "A mandatory platform control enforces this invariant and rejects the same broken fixture."
+      "machineGuard": "packages/vaccines/business.test.ts",
+      "safeToDeleteWhen": "A mandatory platform control enforces this invariant and rejects the same broken fixture.",
+      "plant": {
+        "file": "packages/vaccines/business.ts",
+        "search": "Object.entries(s.settings).every(([key, value]) => !/_(HOST|PUBLIC)_URL$/.test(key) || sameOrigin(value, s.origin))",
+        "replace": "true"
+      }
     },
     {
       "id": "BOS-014",
       "title": "Only failures after the latest clean start halt imports",
-      "machineGuard": "packages/vaccines/business.ts",
-      "safeToDeleteWhen": "A mandatory platform control enforces this invariant and rejects the same broken fixture."
+      "machineGuard": "packages/vaccines/business.test.ts",
+      "safeToDeleteWhen": "A mandatory platform control enforces this invariant and rejects the same broken fixture.",
+      "plant": {
+        "file": "packages/vaccines/business.ts",
+        "search": "s.halted === (s.failures.filter(t => t > watermark).length >= s.threshold);",
+        "replace": "s.halted === (s.failures.length >= s.threshold);"
+      }
     },
     {
       "id": "BOS-015",
       "title": "Newest poll, strict schema, fresh briefing and two link gates",
-      "machineGuard": "packages/vaccines/business.ts",
-      "safeToDeleteWhen": "A mandatory platform control enforces this invariant and rejects the same broken fixture."
+      "machineGuard": "packages/vaccines/business.test.ts",
+      "safeToDeleteWhen": "A mandatory platform control enforces this invariant and rejects the same broken fixture.",
+      "plant": {
+        "file": "packages/vaccines/business.ts",
+        "search": "const newest = s.polls.toSorted((a, b) => b.timestamp - a.timestamp)[0];",
+        "replace": "const newest = s.polls.toSorted((a, b) => a.timestamp - b.timestamp)[0];"
+      }
     },
     {
       "id": "BOS-016",
       "title": "Real PostgreSQL kills thirty distinct mutants across seven ledger rules",
-      "machineGuard": "packages/vaccines/business.ts",
-      "safeToDeleteWhen": "A mandatory platform control enforces this invariant and rejects the same broken fixture."
+      "machineGuard": "packages/vaccines/business.test.ts",
+      "safeToDeleteWhen": "A mandatory platform control enforces this invariant and rejects the same broken fixture.",
+      "plant": {
+        "file": "packages/vaccines/business.ts",
+        "search": "new Set(s.mutants.map(m => m.id)).size >= 30",
+        "replace": "new Set(s.mutants.map(m => m.id)).size >= 1"
+      }
     },
     {
       "id": "BOS-017",
       "title": "One writer per external field and no sheet-wide clears",
-      "machineGuard": "packages/vaccines/business.ts",
-      "safeToDeleteWhen": "A mandatory platform control enforces this invariant and rejects the same broken fixture."
+      "machineGuard": "packages/vaccines/business.test.ts",
+      "safeToDeleteWhen": "A mandatory platform control enforces this invariant and rejects the same broken fixture.",
+      "plant": {
+        "file": "packages/vaccines/business.ts",
+        "search": "if (owners.has(key)) return owners.get(key) === w.writer;",
+        "replace": "if (owners.has(key)) return true;"
+      }
     },
     {
       "id": "BOS-018",
       "title": "Release verdict requires clean exit, valid workers, suite coverage and completed viewports",
-      "machineGuard": "packages/vaccines/business.ts",
-      "safeToDeleteWhen": "A mandatory platform control enforces this invariant and rejects the same broken fixture."
+      "machineGuard": "packages/vaccines/business.test.ts",
+      "safeToDeleteWhen": "A mandatory platform control enforces this invariant and rejects the same broken fixture.",
+      "plant": {
+        "file": "packages/vaccines/business.ts",
+        "search": "return run.rc === 0 && run.failed === 0 && Number.isSafeInteger(run.passed) && run.passed > 0 &&",
+        "replace": "return run.failed === 0 && Number.isSafeInteger(run.passed) &&"
+      }
     },
     {
       "id": "BOS-019",
       "title": "Per-line cumulative reversals and exact opening and daily balances",
-      "machineGuard": "packages/vaccines/business.ts",
-      "safeToDeleteWhen": "A mandatory platform control enforces this invariant and rejects the same broken fixture."
+      "machineGuard": "packages/vaccines/business.test.ts",
+      "safeToDeleteWhen": "A mandatory platform control enforces this invariant and rejects the same broken fixture.",
+      "plant": {
+        "file": "packages/vaccines/business.ts",
+        "search": "row.reversed[i] === amount * used / book.quantity - amount * previous / book.quantity);",
+        "replace": "row.reversed[i] === amount * row.units / book.quantity);"
+      }
     },
     {
       "id": "BOS-020",
       "title": "Lease rechecks, error cleanup, reset fingerprints and serialized bundle publication",
-      "machineGuard": "packages/vaccines/business.ts",
-      "safeToDeleteWhen": "A mandatory platform control enforces this invariant and rejects the same broken fixture."
+      "machineGuard": "packages/vaccines/business.test.ts",
+      "safeToDeleteWhen": "A mandatory platform control enforces this invariant and rejects the same broken fixture.",
+      "plant": {
+        "file": "packages/vaccines/business.ts",
+        "search": "['pg_sequence', 'pg_rewrite', 'pg_db_role_setting'].every(name => c.catalogs.includes(name)) &&",
+        "replace": "true &&"
+      }
     },
     {
       "id": "STREAM-021",
@@ -232,53 +332,115 @@
     {
       "id": "SCAR-027",
       "title": "macOS test Postgres churn leaking fseventsd to tens of GiB RAM and terabytes of swap writes",
-      "machineGuard": "packages/vaccines/host-scars.ts",
-      "safeToDeleteWhen": "Every macOS disposable test DB mounts on a .fseventsd/no_log APFS sparseimage or kernel FSEvents exempts PGDATA."
+      "machineGuard": "packages/vaccines/host-scars.test.ts",
+      "safeToDeleteWhen": "Every macOS disposable test DB mounts on a .fseventsd/no_log APFS sparseimage or kernel FSEvents exempts PGDATA.",
+      "plant": {
+        "file": "packages/vaccines/host-scars.ts",
+        "search": "s.platform === 'darwin' && !s.testPgNoLogMarker",
+        "replace": "s.platform === 'linux' && !s.testPgNoLogMarker"
+      }
     },
     {
       "id": "SCAR-028",
       "title": "Static Linux VM pinning half of unified RAM on <=32 GiB Apple Silicon hosts and starving services/builders",
-      "machineGuard": "packages/vaccines/host-scars.ts",
-      "safeToDeleteWhen": "Apple Silicon Business OS hosts run native services dynamically with live fseventsd and swap-rate telemetry."
+      "machineGuard": "packages/vaccines/host-scars.test.ts",
+      "safeToDeleteWhen": "Apple Silicon Business OS hosts run native services dynamically with live fseventsd and swap-rate telemetry.",
+      "plant": {
+        "file": "packages/vaccines/host-scars.ts",
+        "search": "s.staticVmRamGiB / s.hostRamGiB >= 0.4",
+        "replace": "s.staticVmRamGiB / s.hostRamGiB >= 0.8"
+      }
     },
     {
       "id": "SCAR-029",
       "title": "In-place truncation of non-O_APPEND daemon logs creating multi-GB sparse null holes that hang stops",
-      "machineGuard": "packages/vaccines/host-scars.ts",
-      "safeToDeleteWhen": "All daemon log rotation uses atomic rename+reopen or O_APPEND-enforced log pipes."
+      "machineGuard": "packages/vaccines/host-scars.test.ts",
+      "safeToDeleteWhen": "All daemon log rotation uses atomic rename+reopen or O_APPEND-enforced log pipes.",
+      "plant": {
+        "file": "packages/vaccines/host-scars.ts",
+        "search": "const UNSAFE_TRUNC_RE = /(?:^|[;&|]\\s*)(?:(?::\\s*)?>>?\\s*\\S+\\.log\\b|truncate\\s+-s\\s*0\\b)/m;",
+        "replace": "const UNSAFE_TRUNC_RE = /(?:^|[;&|]\\s*)(?:(?::\\s*)?>>?\\s*\\S+\\.log\\b)/m;"
+      }
     },
     {
       "id": "SCAR-030",
       "title": "Shell-sourcing Docker-style .env files failing on unquoted spaces and evaluating tokens",
-      "machineGuard": "packages/vaccines/host-scars.ts",
-      "safeToDeleteWhen": "Every native service launcher parses .env via a non-eval env-exec loader or node --env-file."
+      "machineGuard": "packages/vaccines/host-scars.test.ts",
+      "safeToDeleteWhen": "Every native service launcher parses .env via a non-eval env-exec loader or node --env-file.",
+      "plant": {
+        "file": "packages/vaccines/host-scars.ts",
+        "search": "const UNSAFE_ENV_SOURCE_RE = /(?:^|[;&|]\\s*)(?:source|\\.)\\s+[\"']?\\S*\\.env\\b/m;",
+        "replace": "const UNSAFE_ENV_SOURCE_RE = /(?:^|[;&|]\\s*)source\\s+[\"']?\\S*\\.env\\b/m;"
+      }
     },
     {
       "id": "SCAR-031",
       "title": "Disposable browser user-data .db cache files deadlocking worktree retirement guards",
-      "machineGuard": "packages/vaccines/host-scars.ts",
-      "safeToDeleteWhen": "Worktree cleanup recognizes secret-free browser profiles while rejecting standalone DBs and credential files."
+      "machineGuard": "packages/vaccines/host-scars.test.ts",
+      "safeToDeleteWhen": "Worktree cleanup recognizes secret-free browser profiles while rejecting standalone DBs and credential files.",
+      "plant": {
+        "file": "packages/vaccines/host-scars.ts",
+        "search": "if (isDisposable && !w.allowedCleanup) return { ok: false, detail: 'disposable browser profile deadlocked cleanup' };",
+        "replace": ""
+      }
     },
     {
       "id": "SCAR-032",
       "date": "2026-12-13",
       "title": "Native cutover leaving orphaned LaunchAgents and helper scripts polling deleted Lima docker.sock",
-      "machineGuard": "packages/vaccines/host-scars.ts",
-      "safeToDeleteWhen": "All host daemons route through a single native/Docker adapter (box.sh/env-exec) verified by unit tests."
+      "machineGuard": "packages/vaccines/host-scars.test.ts",
+      "safeToDeleteWhen": "All host daemons route through a single native/Docker adapter (box.sh/env-exec) verified by unit tests.",
+      "plant": {
+        "file": "packages/vaccines/host-scars.ts",
+        "search": "const UNGUARDED_DOCKER_RE = /\\b(?:docker\\s+(?:exec|ps|compose)|limactl)\\b|lima\\/[^/\\s]+\\/sock\\/docker\\.sock/;",
+        "replace": "const UNGUARDED_DOCKER_RE = /\\blimactl\\b/;"
+      }
     },
     {
       "id": "SCAR-033",
       "date": "2026-12-13",
       "title": "Silent LaunchAgent/daemon failures and stale heartbeats going undetected until staff report broken mic/feedback",
-      "machineGuard": "packages/vaccines/host-scars.ts",
-      "safeToDeleteWhen": "60s probes and health checks alert on any non-zero periodic daemon exit or stale voice heartbeat."
+      "machineGuard": "packages/vaccines/host-scars.test.ts",
+      "safeToDeleteWhen": "60s probes and health checks alert on any non-zero periodic daemon exit or stale voice heartbeat.",
+      "plant": {
+        "file": "packages/vaccines/host-scars.ts",
+        "search": "if (w.maxHeartbeatAgeSec > 90) {",
+        "replace": "if (w.maxHeartbeatAgeSec > 86400) {"
+      }
     },
     {
       "id": "SCAR-034",
       "date": "2026-12-13",
       "title": "Release/land gates proceeding after rejected git push or ignoring a broken journey gate on main",
-      "machineGuard": "packages/vaccines/host-scars.ts",
-      "safeToDeleteWhen": "Land gates fail closed on push errors and broken main journeys are repaired before landing further PRs."
+      "machineGuard": "packages/vaccines/host-scars.test.ts",
+      "safeToDeleteWhen": "Land gates fail closed on push errors and broken main journeys are repaired before landing further PRs.",
+      "plant": {
+        "file": "packages/vaccines/host-scars.ts",
+        "search": "if ((g.checksExitCode !== 0 || g.pushExitCode !== 0) && g.allowedMergeOrSkip) {",
+        "replace": "if (g.checksExitCode !== 0 && g.allowedMergeOrSkip) {"
+      }
+    },
+    {
+      "id": "SCAR-035",
+      "title": "A stopped check left browsers and copies of the repo running on a shared machine",
+      "machineGuard": "packages/truth/test/ach-stop.test.ts",
+      "plant": {
+        "file": "packages/truth/bin/siso-ach-mutate.ts",
+        "search": "stopRunning(); reapNaming(basename(work)); rmSync(",
+        "replace": "rmSync("
+      },
+      "safeToDeleteWhen": "Every test runs in a container that ends with the run."
+    },
+    {
+      "id": "SCAR-036",
+      "title": "A planted break whose line had moved was only told minutes later, in certification",
+      "machineGuard": "packages/teeth/break-fit.test.ts",
+      "plant": {
+        "file": "packages/teeth/enforcement-locks.ts",
+        "search": "...breakFitFindings(repo), ",
+        "replace": ""
+      },
+      "safeToDeleteWhen": "Planted breaks name a symbol the compiler resolves, not a line of text."
     }
   ]
 }

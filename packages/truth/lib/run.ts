@@ -4,10 +4,28 @@
 // pipes open; a detached group plus kill(-pid) is what makes a timeout a real stop.
 // NODE_TEST_CONTEXT is removed from the child's env: when a CLI runs under node:test, a nested `node --test`
 // that inherits it skips every file and exits 0, a vacuous GREEN that would fake survivors and baselines.
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 
 const MAX_OUT = 1 << 20;
+/** Kills one process, or with a minus in front its whole group. False when it had already ended. */
+const kill = (pid: number): boolean => { try { return process.kill(pid, 'SIGKILL'); } catch { return false; } };
+/** The process groups running now, so a run that is stopped can take them with it. */
+const running = new Set<number>();
+export const stopRunning = (): void => { for (const pid of running) kill(-pid); };
+/** Stops every process of this user whose command line names this folder, which one run made for itself: what a test started
+ *  outside its own group (a browser) and left behind. pgrep reads the name as a pattern, so only a name that can match nothing
+ *  but itself is taken: `siso-<word>-<six or more letters and digits>`, as mkdtemp makes it. */
+export function reapNaming(name: string): number {
+  if (!/^siso-[a-z]+-[A-Za-z0-9]{6,}$/.test(name)) throw new Error(`not a folder one run made for itself: ${name}`);
+  const mine = process.geteuid === undefined ? [] : ['-u', String(process.geteuid())];
+  const found = spawnSync('pgrep', [...mine, '-f', name], { encoding: 'utf8' }).stdout ?? '';
+  return found.split('\n').map(Number).filter((pid) => pid > 1 && pid !== process.pid && pid !== process.ppid && kill(pid)).length;
+}
+/** Whether any process of this group is left. Until the last one ends, its number cannot be given to another program. */
+const groupLeft = (pid: number): boolean => {
+  try { return process.kill(-pid, 0); } catch (e) { return (e as NodeJS.ErrnoException).code !== 'ESRCH'; }
+};
 
 export type RunResult = {
   readonly status: number | null;
@@ -60,9 +78,15 @@ export function runCmd(
       finish({ error: e instanceof Error ? e.message : String(e) });
       return;
     }
+    if (child.pid !== undefined) running.add(child.pid);
+    let gone = false; // the whole group ended: its number may be another program's by now, so it is never signalled again
     const killGroup = (): void => {
-      try { if (child.pid !== undefined) process.kill(-child.pid, 'SIGKILL'); } catch { child.kill('SIGKILL'); }
+      try { if (child.pid !== undefined && !gone) process.kill(-child.pid, 'SIGKILL'); } catch { child.kill('SIGKILL'); }
     };
+    child.on('exit', () => {
+      gone = child.pid === undefined || !groupLeft(child.pid);
+      if (gone && child.pid !== undefined) running.delete(child.pid);
+    });
     const add = (b: Buffer): void => {
       if (out.length < MAX_OUT) out += b.toString('utf8');
       if (stopWhen && !stoppedEarly && !timedOut && stopWhen(out)) {
@@ -76,6 +100,7 @@ export function runCmd(
     child.on('error', (e: NodeJS.ErrnoException) => { clearTimeout(timer); finish({ error: e.code ?? e.message }); });
     child.on('close', (status, signal) => {
       clearTimeout(timer);
+      if (child.pid !== undefined) running.delete(child.pid);
       killGroup(); // reap anything the command left running in its group
       finish({ status, signal });
     });

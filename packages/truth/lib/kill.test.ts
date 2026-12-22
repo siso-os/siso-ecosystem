@@ -1,5 +1,8 @@
 // What counts as a kill, on the TAP node --test prints. The verdict must not depend on where the pipe cut the output.
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { failedOnAssertion, killedByAssertion, killReason, ON_ASSERTION } from './kill.ts';
 import { runCmd } from './run.ts';
@@ -43,10 +46,36 @@ test('a kill says whether an assertion failed or the test only crashed', () => {
   assert.deepEqual([killReason(ASSERTED), killReason(crashed) === ON_ASSERTION, killedByAssertion(crashed)], [ON_ASSERTION, false, true]);
 });
 
+test('only the report of the test that failed says what it failed on: a word elsewhere, or in a crash, is no assertion', () => {
+  const crash = (error: string, more: readonly string[] = []): string => ['not ok 1 - t', '  ---', "  failureType: 'testCodeFailure'", '  error: |-',
+    ...error.split('\n').map((l) => `    ${l}`), "  code: 'ERR_TEST_FAILURE'", ...more, '  ...', ''].join('\n');
+  const inNode = crash('Expected values to be strictly deep-equal:\n+ actual - expected\n\n+ [Function: a]');
+  assert.deepEqual([failedOnAssertion(inNode), killReason(inNode)], [true, ON_ASSERTION]);
+  for (const out of [
+    crash('diff failed:\n+ actual - expected\nbad', ["  name: 'TypeError'", '  stack: |-', '    x (a.ts:1:1)']),
+    crash('wrapped:\n+ actual - expected\nbad', ['  stack: |-', '    x (a.ts:1:1)']),
+    crash('null deref', ["  name: 'TypeError'", '  stack: |-', '    formatAssertionError (a.ts:1:1)']),
+    crash("it said\ncode: 'ERR_ASSERTION'\nname: 'AssertionError'", ["  name: 'TypeError'"]),
+    `# Subtest: handles AssertionError\nok 1 - handles AssertionError\n# AssertionError [ERR_ASSERTION]: printed\n`
+      + crash('boom is not defined', ["  name: 'ReferenceError'"]),
+  ]) assert.deepEqual([failedOnAssertion(out), killReason(out) === ON_ASSERTION], [false, false], out);
+});
+
 test('a run ends at the first finished kill, and not before', async () => {
   const say = (s: string): string => `process.stdout.write(${JSON.stringify(s)})`;
   const script = `${say(NO_FILE)};setTimeout(()=>${say(ASSERTED)},50);setInterval(()=>{},1000)`;
   const r = await runCmd(`"${process.execPath}" -e '${script.replaceAll("'", "'\\''")}'`, { stopWhen: failedOnAssertion });
   assert.equal(r.stoppedEarly, true);
   assert.equal(r.out, NO_FILE + ASSERTED);
+});
+
+test('an assertion about a value that holds a function is still an assertion, though Node drops its name', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'siso-kill-test-'));
+  try {
+    writeFileSync(join(dir, 'a.test.mjs'), "import assert from 'node:assert/strict';\nimport { test } from 'node:test';\n"
+      + "test('fn', () => { assert.deepEqual({ a: () => 1, b: 1 }, { a: 2, b: 1 }); });\n");
+    const { out } = await runCmd('node --test --test-reporter=tap a.test.mjs', { cwd: dir });
+    assert.doesNotMatch(out, /ERR_ASSERTION|AssertionError/, 'Node names it now: this rule can go');
+    assert.deepEqual([failedOnAssertion(out), killReason(out)], [true, ON_ASSERTION], out);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
