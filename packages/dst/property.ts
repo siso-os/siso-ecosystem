@@ -1,4 +1,5 @@
 // forAll: a zero-dependency property runner on SeededRng. A failure names the seed that reproduces it.
+import { requireRuns } from '../contract/contract.api.ts';
 import { SeededRng } from './rng.ts';
 
 export type Gen<T> = (rng: SeededRng) => T;
@@ -10,6 +11,7 @@ class PropertyFailure extends Error {
 }
 
 export function forAll<T>(gen: Gen<T>, property: (value: T) => boolean | void, options: PropertyOptions): void {
+  requireRuns('forAll runs', options.runs);
   for (let run = 0; run < options.runs; run++) {
     const seed = options.seed + run;
     const value = gen(new SeededRng(seed));

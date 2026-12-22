@@ -245,6 +245,21 @@
    "q": "my colleague overwrote what I was typing",
    "also": "collaborative editing realtime",
    "problem": "foundations/live-screens"
+  },
+  {
+   "q": "customers should be able to pay with their card on our website",
+   "also": "payment gateway checkout",
+   "problem": "trust/taking-a-payment"
+  },
+  {
+   "q": "half of the visitors stop while filling in the registration",
+   "also": "form abandonment inline validation",
+   "problem": "beauty/asking-for-things"
+  },
+  {
+   "q": "the picture freezes when she walks outside with her phone during the broadcast",
+   "also": "live streaming packet loss adaptive bitrate",
+   "problem": "foundations/live-video"
   }
  ],
  "elsewhere": [

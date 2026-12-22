@@ -3,7 +3,7 @@ export type { ActorId, Brand, NonEmptyString } from './brand.ts';
 export { DEFAULT_GRAMMAR } from './capability.ts';
 export type { CapabilityGrammar } from './capability.ts';
 export { MAX_CENTS, parseActorId, parseNonEmptyString, parseNonNegativeCents } from './parse.ts';
-export { InvariantError, boundedLoop, unreachable } from './assert.ts';
+export { InvariantError, boundedLoop, requireRuns, unreachable, VACUOUS } from './assert.ts';
 export { ZERO_CENTS, addCents, splitCents, subCents, sumCents } from './money.ts';
 export { parseBoundaryEnum, parseBoundaryList } from './boundary.ts';
 export type { BoundaryValue } from './boundary.ts';

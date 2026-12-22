@@ -1,0 +1,29 @@
+# Adapted from pingdotgg/t3code @ 2df0ccd6 oxlint-plugin-t3code/rules/no-wall-clock-in-tests.ts (MIT, (c) 2026 T3 Tools Inc.; THIRD_PARTY_NOTICES.md).
+# Narrowed to the assertion itself: Bedrock reads the clock in tests for deadlines and fixture dates on purpose.
+# Opt-in: Bedrock keeps deliberate speed budgets (packages/*, test/crucible) that a floor rule would block.
+id: t3-elapsed-time-assert
+language: typescript
+severity: error
+files: ["**/*.test.*", "**/*.spec.*", "**/test/**", "**/tests/**", "**/__tests__/**"]
+message: A test asserts an upper bound on elapsed wall-clock time, so it passes or fails with how busy the machine is.
+note: "Fix: assert the outcome (the timeout fired, the cache was hit), inject a clock, or move the budget to a bench run behind an env gate."
+utils:
+  elapsed:
+    any:
+      - pattern: Date.now() - $T
+      - pattern: performance.now() - $T
+      - pattern: process.hrtime.bigint() - $T
+rule:
+  any:
+    - all:
+        - kind: binary_expression
+        - any:
+            - all: [has: { field: left, matches: elapsed }, has: { field: operator, regex: '^<=?$' }]
+            - all: [has: { field: right, matches: elapsed }, has: { field: operator, regex: '^>=?$' }]
+        - inside: { kind: arguments, inside: { kind: call_expression, has: { field: function, regex: '^(?:assert(?:\.\w+)?|t\.assert\.\w+)$' } } }
+    - all:
+        - kind: call_expression
+        - has: { field: function, regex: '\.toBeLessThan(?:OrEqual)?$' }
+        - has: { field: function, has: { field: object, pattern: expect($E) } }
+constraints:
+  E: { matches: elapsed }
