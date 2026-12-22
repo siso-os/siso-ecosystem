@@ -1061,14 +1061,14 @@
       "author": "re-audit #3 planter (V14; the killing test is a separate family)"
     },
     {
-      "id": "M-UNCERTIFIED-ONLY-WARNS-ON-PR",
+      "id": "M-TAKEN-VERSION-CERTIFIED",
       "invariant": "tools.flywheel-fresh",
       "file": "bin/siso-flywheel-fresh.ts",
-      "search": "  const why = planeChanged && !versionChanged ? `enforcement plane changed, but main is already at ${version}`",
-      "replace": "  const why = false ? `enforcement plane changed, but main is already at ${version}`",
+      "search": "  if (versionChanged && alreadyTagged) {",
+      "replace": "  if (versionChanged && alreadyTagged && Date.now() < 0) {",
       "test": "node --test bin/siso-flywheel-fresh.test.ts",
       "tier": "unit",
-      "author": "CI-100x (an uncertified change the merge queue lets in)"
+      "author": "issue #116 (a number that is already out, given to another commit)"
     },
     {
       "id": "M-BAD-EVIDENCE-ONLY-WARNS",

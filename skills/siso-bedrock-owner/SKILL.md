@@ -35,16 +35,14 @@ Export `SISO_OSS_DENY_FILE` (the private term list, kept outside the repo) so sh
 
 ## A release (enforcement change)
 
-A change to enforcement code (`PLANE_PATHS` in `packages/teeth`, minus `docs/`) needs a version of its own. Without one its
-pull request is red, and names the command.
+A change to enforcement code (`PLANE_PATHS` in `packages/teeth`, minus `docs/`) merges like any other and carries no version. Put
+`Release: minor` on a line of its own in a commit message when it adds a check; everything else is a patch.
 
-1. `node bin/siso.ts release patch` (or `minor`): moves the version, the metadata and the stale proofs. Commit what it changed.
-2. Open the pull request and merge it as usual. The merge queue certifies that exact commit in about 10 minutes and refuses it if
-   anything fails. There is no record to commit.
-3. `main` tags and publishes the version by itself, from the evidence the queue made.
-
-If another change reached `main` with the same version first, run step 1 again. Batch small enforcement changes: each release then
-goes out to every client on its own.
+1. After it lands, a job opens one release pull request for all that landed since the last tag: `node bin/siso.ts release due` says
+   what that is, and `release patch` or `release minor` makes it by hand if the job is down.
+2. The merge queue certifies that exact commit in about 10 minutes and refuses it if anything fails. There is no record to commit.
+3. `main` tags and publishes the version by itself, from the evidence the queue made. Repos follow tags, so nothing reaches a
+   client before that.
 
 ## Compounding loop
 

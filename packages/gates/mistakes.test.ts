@@ -1,4 +1,4 @@
-// The nine mistakes, each as an agent wrote it, beside the ways of writing it that are fine.
+// The ten mistakes, each as an agent wrote it, beside the ways of writing it that are fine.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -111,6 +111,48 @@ describe('mistakes we have already paid for', () => {
       `${open}\nconsole.log(API_KEY ? 'closed' : 'open');`, `if (API_KEY) { log('closed'); } else { log('OPEN: set API_KEY'); }\n${open}`,
       `${open}\nserver.listen(PORT, '127.0.0.1');`, `${open}\nserver.listen(PORT, "localhost");`);
     each(['open-when-unset'], `if (!API_KEY_OLD) stop();\n${open}`, `${open}\n// if (!API_KEY) stop();`, `${open}\nconst n = MY_API_KEY ? 1 : 2;`);
+  });
+
+  it('finds a check that turns real people away, wherever the name of the field stands', () => {
+    each(['turns-people-away'], 'const nameRegex = /^[A-Za-z\\s]+$/;', 'const LAST_NAME: RegExp = /^[a-z]{2,20}$/i;',
+      "if (!/^[a-zA-Z' ]+$/.test(form.firstName.trim())) no();", 'const ok = String(fullName).trim().match(/^[A-Za-z ]+$/);',
+      "z.object({ firstName: z.string().min(2, 'Too short, sorry').regex(/^[A-Za-z]+$/) })",
+      "register('lastName', { required: true, pattern: { value: /^[A-Za-z]+$/i, message: 'Letters only' } })",
+      'const rules = { surname: { pattern: /^[a-z]+$/i } };', 'const nameRe = /^[\\p{L} -]+$/u;', 'const emailRegex = /^[\\w.-]+@([\\w-]+\\.)+[\\w-]{2,4}$/g;',
+      'if (/^[a-z]+@[a-z]+\\.[a-z]+$/.exec(user.email)) go();', 'const ukPostcode = /^[A-Z]{2}\\d{1,2} ?\\d[A-Z]{2}$/i;',
+      '/^[A-Z]{2}\\d \\d[A-Z]{2}$/.test(postcode)', "const form = { firstName: { rules: { pattern: { value: /^[a-z]+$/i } } } };",
+      'const city = /^[a-z]+$/i\nconst firstName = /^[a-z]+$/i\nconst street = /^[a-z]+$/i');
+    const said = (text: string): string | undefined => knownMistakes('src/a.ts', text)[0]?.message;
+    assert.equal(said('const nameRegex = /^[A-Za-z ]+$/;'), "this refuses people called Zoë, O'Brien, Anne-Marie");
+    assert.equal(said("const nameRegex = /^[A-Za-z '-]+$/;"), 'this refuses people called Zoë, Nguyễn, 毛泽东');
+    assert.equal(said("const nameRegex = /^[A-Za-zÀ-ÿ '-]+$/;"), 'this refuses people called Nguyễn, 毛泽东');
+    assert.equal(said('const email = /^[\\w.-]+@[\\w.-]+\\.\\w+$/;'), 'this refuses the address ann+home@example.com');
+    assert.equal(said('const postcode = /^[A-Z]{2}\\d{1,2} ?\\d[A-Z]{2}$/;'), 'this refuses the postcode M1 1AE, B33 8TH, W1A 0AX');
+  });
+
+  it('says what to ask for instead, and that lets everybody in', () => {
+    const fix = (text: string): string => knownMistakes('src/a.ts', text)[0]?.fix ?? '';
+    assert.match(fix('const firstName = /^[a-z]+$/i;'), /only that it is not empty.*where it is shown or stored/);
+    for (const field of ['email = /^[a-z]+@[a-z]+\\.[a-z]+$/', 'postcode = /^[A-Z]{2}\\d \\d[A-Z]{2}$/']) {
+      const better = /`(\/.*?\/i?)`/.exec(fix(`const ${field};`))?.[1] ?? '';
+      assert.match(better, /^\/\^/);
+      assert.deepEqual(rules(`const ${field.split(' ')[0] ?? ''} = ${better};`), [], better);
+    }
+    assert.deepEqual(knownMistakes('src/a.ts', '\n\nconst firstName =\n  /^[a-z]+$/i;').map((m) => [m.line, m.end]), [[4, 4]]);
+  });
+
+  it('leaves alone a check that lets everybody in, and a name that is not a person', () => {
+    each([], "const lastName = /^[\\p{L}'’ .-]+$/u;", "const lastName = /^[\\p{Script=Latin}'’ .-]+$/u;",
+      'const name = /^[a-z][a-z0-9-]{0,23}$/;', 'const nameRe = /^[A-Za-z0-9 _-]+$/;',
+      'const nameRegex = /^[a-z]+$/;',
+      'const username = /^[a-z]+$/;', 'const firstName = /[A-Za-z]+/;', 'const firstName = /^Mr/;', '// const firstName = /^[a-z]+$/i;',
+      "const s = 'firstName: /^[a-z]+$/i';", 'const city = /^[A-Za-z]+$/;', 'const firstName = 1, tag = /^[a-z]+$/i;', 'const firstName = 1; go(/^[a-z]+$/i);',
+      'const email = /^[a-z]+@ours\\.example$/;', 'const postcode = /^\\d{5}$/;', 'const firstName = /^[a-z$/;',
+      'const a = { firstName: 1 }, b = { pattern: /^[a-z]+$/i };');
+  });
+
+  it('gives up on a pattern that would keep it busy for hours', () => {
+    assert.deepEqual(rules('const email = /^(([a-z.@+]+)+)+!$|^ann@example\\.com$/;'), []);
   });
 
   it('finds an export that Excel would run', () => {

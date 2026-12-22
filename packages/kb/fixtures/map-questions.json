@@ -357,6 +357,16 @@
    "problem": "minds/handing-over"
   },
   {
+   "q": "a customer called Zoë cannot sign up, our form says her name is invalid",
+   "also": "name validation regex",
+   "problem": "purpose/the-messy-world"
+  },
+  {
+   "q": "which regex do I use for phone numbers",
+   "also": "phone format validation",
+   "problem": "purpose/the-messy-world"
+  },
+  {
    "q": "we sent a bill with the wrong amount, how do I fix it",
    "also": "invoice credit note",
    "problem": "trust/sending-a-bill"
