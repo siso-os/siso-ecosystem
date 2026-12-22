@@ -591,7 +591,9 @@ function disabledJobs(file: string, text: string, jobs: ReturnType<typeof workfl
     if (!step.runs.some((r) => REQUIRED_STEP.test(uncommented(r.text)))) continue;
     const cond = fieldValue(step.fields, 'if'), coe = fieldValue(step.fields, 'continue-on-error'), shell = fieldValue(step.fields, 'shell');
     const off = (message: string, fix: string): void => { out.push(finding('workflow-lock', 'workflow/job-disabled', file, step.line, message, fix)); };
-    if (cond !== null && cond !== '${{ !cancelled() }}') off(`a required step runs only \`if: ${cond}\`.`, 'drop the step condition; a required step always runs in its job.');
+    if (cond !== null && cond !== '${{ !cancelled() }}') {
+      off(`a required step runs only \`if: ${cond}\`.`, 'drop the step condition; a required step always runs in its job.');
+    }
     if (coe !== null && coe !== 'false') {
       off(`a required step sets \`continue-on-error: ${coe}\`: its failure can leave the job green.`, 'drop continue-on-error from the step.');
     }
