@@ -58,7 +58,31 @@
    "ideal": "Whoever is about to undo a choice is shown why it was made.",
    "needs": [
     "memory/right-moment"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Write one short page for each big choice: what was going on, what you chose and what follows from it.",
+     "sure": "said",
+     "from": "https://cognitect.com/blog/2011/11/15/documenting-architecture-decisions"
+    },
+    {
+     "says": "Without the reason, the next person can only obey blindly or change it blindly.",
+     "sure": "said",
+     "from": "https://cognitect.com/blog/2011/11/15/documenting-architecture-decisions"
+    },
+    {
+     "says": "Write down what would prove the choice wrong, and a date to look again.",
+     "sure": "held",
+     "from": "STACK-DECISIONS.json"
+    },
+    {
+     "says": "When a belief turns out to be false, a check stops it from coming back.",
+     "sure": "held",
+     "from": "rules.json#retired-claims"
+    }
+   ],
+   "gap": "The reasons are written down. Nobody is shown them at the moment they are about to undo one.",
+   "next": "When a change touches something a decision is about, print that decision. Then count how often the change is dropped."
   },
   {
    "id": "memory/right-moment",
@@ -141,7 +165,31 @@
    "ideal": "A page that has become false fails like a test.",
    "needs": [
     "form/one-truth"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Write less. Our check complains when the pages grow by more than a tenth in a month.",
+     "sure": "held",
+     "from": "packages/docgc/growth.ts"
+    },
+    {
+     "says": "A link to something that is gone fails like a test.",
+     "sure": "held",
+     "from": "rules.json#doc-links"
+    },
+    {
+     "says": "A number without a source fails too.",
+     "sure": "held",
+     "from": "rules.json#sourced-numbers"
+    },
+    {
+     "says": "Look for names that no longer exist in the code. A tool that does this found old ones in real projects.",
+     "sure": "shown",
+     "from": "https://arxiv.org/abs/2212.01479"
+    }
+   ],
+   "gap": "We catch dead links and bare numbers. A sentence that has quietly become false gets through.",
+   "next": "Let an agent read each page after a change, try to prove one sentence wrong by running the code, and report only what it proved."
   },
   {
    "id": "memory/letting-go",

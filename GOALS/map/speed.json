@@ -163,7 +163,31 @@
     "break a project into tasks"
    ],
    "ideal": "One idea per change, each one safe to ship alone.",
-   "needs": []
+   "needs": [],
+   "today": [
+    {
+     "says": "About 100 lines is a good size for one change, and 1,000 is usually too much.",
+     "sure": "said",
+     "from": "https://google.github.io/eng-practices/review/developer/small-cls.html"
+    },
+    {
+     "says": "People stop finding faults in long changes. At Cisco the best reviews covered 200 to 400 lines in 60 to 90 minutes, and found 70 to 90% of the faults.",
+     "sure": "shown",
+     "from": "https://smartbear.com/learn/code-review/best-practices-for-peer-code-review/"
+    },
+    {
+     "says": "If it takes more than a week to finish and check, cut it up.",
+     "sure": "said",
+     "from": "https://dora.dev/capabilities/working-in-small-batches/"
+    },
+    {
+     "says": "Ship the unfinished parts switched off.",
+     "sure": "said",
+     "from": "https://dora.dev/capabilities/working-in-small-batches/"
+    }
+   ],
+   "gap": "These sizes come from people reading for people. Nobody has shown the best size when agents write and agents check.",
+   "next": "Give the same faults to the same checker in changes of 50, 200, 800 and 3,000 lines, and count what it finds."
   },
   {
    "id": "speed/feels-instant",
@@ -179,7 +203,34 @@
    "needs": [
     "speed/slow-queries",
     "foundations/stale-answers"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Answer within 0.1 seconds and it feels like touching the thing itself. Up to 1 second people keep their train of thought. After 10 seconds they leave.",
+     "sure": "said",
+     "from": "https://www.nngroup.com/articles/response-times-3-important-limits/"
+    },
+    {
+     "says": "Show the main thing within 2.5 seconds, and answer each tap within 200 milliseconds, for three visits out of four.",
+     "sure": "said",
+     "from": "https://web.dev/articles/vitals"
+    },
+    {
+     "says": "It pays. Vodafone made the main thing appear 31% sooner and sold 8% more.",
+     "sure": "shown",
+     "from": "https://web.dev/case-studies/vodafone"
+    },
+    {
+     "says": "Load the frame once, and let each part fill in by itself.",
+     "sure": "said",
+     "from": "corpus/strata/11-design-system-and-universal-knowledge.json#S11-UI-P0002"
+    }
+   ],
+   "gap": "We measure on our own fast machines. The person with the old phone is not in the test.",
+   "failed": [
+    "Judging by the average. It hides the people who wait longest, which is why the limits count three visits out of four: https://web.dev/articles/vitals"
+   ],
+   "next": "Run every screen on the slowest phone we can buy, on a slow line, for each release."
   },
   {
    "id": "speed/slow-queries",
@@ -195,7 +246,34 @@
    "ideal": "A slow query is caught before it ships, by the same data sizes it will meet.",
    "needs": [
     "form/data-shape"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Find out which ones cost the most in total. It may be a quick one that runs all the time.",
+     "sure": "said",
+     "from": "https://www.postgresql.org/docs/current/pgstatstatements.html"
+    },
+    {
+     "says": "Ask the database what it really did, and compare that with what it expected.",
+     "sure": "said",
+     "from": "https://www.postgresql.org/docs/current/using-explain.html"
+    },
+    {
+     "says": "Then give it the right index. That is a job for the developer, because only they know how the data is asked for.",
+     "sure": "said",
+     "from": "https://use-the-index-luke.com/sql/preface"
+    },
+    {
+     "says": "Every query in the code is checked against the real tables before it ships.",
+     "sure": "held",
+     "from": "packages/db/sql-prepare-check.ts"
+    }
+   ],
+   "gap": "That check finds queries that are wrong. It cannot see that one will be slow.",
+   "failed": [
+    "Trying a query on a small test database. Everything is fast with a hundred rows, and the database even picks another way: https://www.postgresql.org/docs/current/using-explain.html"
+   ],
+   "next": "Fill a test database to next year's size, run every query in the code, and refuse any that reads far more than it returns."
   },
   {
    "id": "speed/finding-the-slow-part",
@@ -210,7 +288,34 @@
    "ideal": "The machine names the one part that is worth fixing, and says how much you would gain.",
    "needs": [
     "foundations/seeing-inside"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Measure before you change anything.",
+     "sure": "held",
+     "from": "skills/siso-speed-audit/SKILL.md"
+    },
+    {
+     "says": "For every part of the machine, look at how busy it is, what is queueing and what failed. The author says this solves about 80% of server problems with 5% of the effort.",
+     "sure": "said",
+     "from": "https://www.brendangregg.com/usemethod.html"
+    },
+    {
+     "says": "Ask what you would gain. A tool that slows everything else down shows how much faster the whole would be if one line were quicker. It found gains of up to 68% in well-known programs.",
+     "sure": "shown",
+     "from": "https://arxiv.org/abs/1608.03676"
+    },
+    {
+     "says": "Let a site tell you what was slow for real visitors.",
+     "sure": "said",
+     "from": "https://web.dev/articles/vitals"
+    }
+   ],
+   "gap": "The tools name a slow line. Whether the work was needed at all is still a question for a person.",
+   "failed": [
+    "Trusting the part that takes the most time. Making it quicker may change nothing, because something else was the wait: https://arxiv.org/abs/1608.03676"
+   ],
+   "next": "Before every speed fix write down the gain you expect. After fifty, see which kind of guess was right."
   },
   {
    "id": "speed/agents-starting",
