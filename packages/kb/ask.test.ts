@@ -71,13 +71,15 @@ describe('siso ask', () => {
     assert.equal(r.answers[0]?.record.title, 'Pelican queue drains slowly under backpressure');
   });
 
-  it('exits 0 with an answer, 1 without one, 2 on bad usage', () => {
+  it('exits 0 with an answer, 1 without one, 2 on bad usage; JSON says `known` and exits 0', () => {
     const run = (...args: string[]) => spawnSync(process.execPath, [join(ROOT, 'bin/siso-kb.ts'), 'ask', '--repo', ROOT, ...args], { encoding: 'utf8' });
     const hit = run('--json', 'our tests fail randomly and pass when rerun', '--also', 'flaky tests quarantine'), body = parseJsonText(hit.stdout) as Json;
     assert.equal(hit.status, 0, hit.stderr);
     assert.equal(body['schema'], 'siso.kb-ask/1');
     assert.ok(objs(body['answers']).every((a) => str(a['ref']) !== '' && str(a['title']) !== ''));
     assert.equal(run('configure a bgp route reflector').status, 1);
+    const miss = run('--json', 'configure a bgp route reflector');
+    assert.deepEqual([miss.status, (parseJsonText(miss.stdout) as Json)['known']], [0, false]);
     assert.equal(run('--limit', '0', 'anything').status, 2);
     assert.equal(run().status, 2);
   });

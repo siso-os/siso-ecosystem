@@ -8,9 +8,10 @@ A mistake is fixed in the lowest layer that can stop it (type, lint rule, gate, 
 Bedrock is the search for the perfect form of software: `GOALS/BEDROCK.md`. Clients: `GOALS/BUILD-ON-BEDROCK.md`.
 Start any task: `npm run ctx <slice>` -> edit -> `npm run check:fast -- <files>` -> `npm run verify`.
 
-- `node bin/siso.ts <new|check|map|query|reason|store|cockpit|adopt|reality|gq023|spell|ship|x>`: one entry to every CLI.
+- `node bin/siso.ts <new|check|map|ask|store|cockpit|adopt|reality|spell|ship|x>`: one entry to every CLI.
+- `node bin/siso.ts ask "<question>" --also "<expert words>"`: what we know. Ask before you design or research.
 - `npm ci`: install pinned dev tools.
-- `npm run ctx <slice>`: read doors, signatures and tests first.
+- `npm run ctx <slice>`: read doors and tests first.
 - `npm run verify`: parallel static checks with a tree cache.
 - `npm run verify:push`: before main pushes. Checks fresh proofs, omits bench.
 - `node bin/siso.ts ship`: refresh proofs and verify a commit. Enforcement changes certify in the merge queue.
@@ -20,7 +21,6 @@ Start any task: `npm run ctx <slice>` -> edit -> `npm run check:fast -- <files>`
 - `npm run scaffold:slice <name> [--rubric]`: stamp API, core, tests and optional rubric.
 - `npm run gates`: require Trust Tier T3. `npm run oss-check`: publish check with external `SISO_OSS_DENY_FILE`.
 - `npm run prove`: verify features and mutants into `docs/receipts/`.
-- `npm run docs`: generate `.out/docs`.
 - `npm run kit -- init|sync|doctor|laws <dir>`: stamp, sync and check `kit.lock`.
 - `CRUCIBLE_REPO=<checkout> npm run crucible`: read-only cold run, 5 s budget. Use `test/crucible/preset.json` or `CRUCIBLE_CONFIG` [PRIMARY: test/crucible/crucible.test.ts].
 
@@ -50,5 +50,5 @@ Start any task: `npm run ctx <slice>` -> edit -> `npm run check:fast -- <files>`
 ## Spells & Living God Questions
 
 - Run `node bin/siso.ts spell validate` before `spell compile <target>`. Add `--verify` to check links and seals.
-- Use `spell cast superintelligence general` for hard decisions and `spell gq-lookup GQ-023` for the metric.
+- Use `spell cast superintelligence general` for hard decisions.
 - Send evidence via `spell echo` or `spell gq-echo`. Inspect `spell steward-check <id>`. Keep raw traces out of git.
