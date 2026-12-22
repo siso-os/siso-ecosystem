@@ -56,7 +56,9 @@
     "is code coverage useful",
     "test driven development, write the test first",
     "plant a bug to see if tests notice",
-    "take the fix out and see whether anything notices"
+    "take the fix out and see whether anything notices",
+    "only a sample of the checks ran",
+    "the report says everything was checked"
    ],
    "ideal": "Any bug planted in the code turns a test red.",
    "needs": [
@@ -87,6 +89,11 @@
      "says": "Do not take an agent's own tests as proof. In seven runs they all passed, and each time at least eight known mistakes were in the code.",
      "sure": "shown",
      "from": "corpus/strata/19-agents-at-work.json#S19-040"
+    },
+    {
+     "says": "Let the report say how much really ran. A gate of ours tried 1 in 100 planted faults, while the release claimed all of them.",
+     "sure": "shown",
+     "from": "corpus/strata/20-paid-for-once.json#S20-025"
     }
    ],
    "gap": "Planted bugs are small slips. Real ones are often a missing rule, or two parts that disagree.",
@@ -353,11 +360,13 @@
   {
    "id": "truth/real-users",
    "question": "How do we know it works for real people, and not only in tests?",
-   "also": "production monitoring synthetic checks real user errors canary",
+   "also": "production monitoring synthetic checks real user errors canary wiring reachable user journey",
    "asked": [
     "works in tests but users say it is broken",
     "how do I know it works in production",
-    "test the real page in a browser"
+    "test the real page in a browser",
+    "it was built and tested but never switched on",
+    "every machine is up but people cannot finish"
    ],
    "ideal": "We hear about a failure before the person it happened to has finished reading the message.",
    "needs": [
@@ -378,6 +387,16 @@
      "says": "Working is not the same as useful. At Microsoft only about a third of tested ideas improved what they were meant to improve.",
      "sure": "shown",
      "from": "https://www.exp-platform.com/Documents/ExPThinkWeek2009Public.pdf"
+    },
+    {
+     "says": "Follow the program from where it really starts. Parts of ours had passing tests, and nothing ever called them.",
+     "sure": "shown",
+     "from": "corpus/strata/20-paid-for-once.json#S20-020"
+    },
+    {
+     "says": "Watch the way that people go: sign up, pay, open. One step failed ten times in a row, and nobody was called because every machine was up.",
+     "sure": "shown",
+     "from": "corpus/strata/20-paid-for-once.json#S20-018"
     }
    ],
    "gap": "Our report is new. We have not yet seen it catch a failure for somebody outside.",
