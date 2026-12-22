@@ -176,7 +176,7 @@
     "packages/think/corpus-reasoner.test.ts": 1,
     "packages/think/corpus-reasoner.ts": 1,
     "packages/truth/bin/siso-ach-mutate.ts": 7,
-    "packages/truth/bin/siso-every-test-runs.ts": 7,
+    "packages/truth/bin/siso-every-test-runs.ts": 6,
     "packages/truth/bin/siso-mutants-on-diff.ts": 4,
     "packages/truth/bin/siso-prove.ts": 2,
     "packages/truth/bin/siso-truth-score.ts": 5,
