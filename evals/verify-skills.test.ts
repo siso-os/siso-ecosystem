@@ -346,7 +346,7 @@ test('every skill ships a skill.json pinned to its exact SKILL.md bytes and an e
   for (const name of FLEET) {
     const m = readJsonFile(join(ROOT, 'skills', name, 'skill.json')) as Obj;
     const bedrockOnly = ['siso-bedrock-owner', 'siso-benchmark-promoter', 'siso-gold-miner', 'siso-research-scout'].includes(name);
-    assert.deepEqual(Object.keys(m), ['schema', 'machineGate', 'skillSha256', ...(bedrockOnly ? ['audience'] : [])], name);
+    assert.deepEqual(Object.keys(m), ['schema', 'machineGate', 'skillSha256', ...(bedrockOnly ? ['audience'] : []), ...('when' in m ? ['when'] : [])], name);
     if (bedrockOnly) assert.equal(m['audience'], 'bedrock', name);
     assert.equal(m['schema'], 'siso.skill-eval/1', name);
     const expectedGate = SPECIFIC_GATES[name] ?? 'evals/verify-skills.ts';
@@ -380,6 +380,19 @@ test('planted: a missing skill.json, a dangling machineGate, a bad schema and an
   assert.match(r.out, /siso-reuse-intake\/skill\.json: key blindedEval not allowed/);
   assert.match(r.out, /siso-reuse-intake\/skill\.json: schema must be "siso\.skill-eval\/1"/);
   assert.match(r.out, /siso-audit-to-bedrock\/skill\.json: machineGate must be a repo-relative script path/);
+});
+
+test('planted: a when that is too long, not one plain line, or on a Bedrock-only skill fails', (t) => {
+  const set = (d: string, name: string, when: unknown) => editJson(d, `skills/${name}/skill.json`, (j) => ({ ...j, when }));
+  const r = verifyCopy(t, (d) => {
+    set(d, 'siso-ach-redteam', `${'x'.repeat(90)}.`);
+    set(d, 'siso-reuse-intake', 'two\nlines.');
+    set(d, 'siso-bedrock-owner', 'running this repo.');
+  });
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /siso-ach-redteam\/skill\.json: when must be one line of at most 90 bytes/);
+  assert.match(r.out, /siso-reuse-intake\/skill\.json: when must be one line/);
+  assert.match(r.out, /siso-bedrock-owner\/skill\.json: when offers the skill to other repos/);
 });
 
 test('the audit-to-bedrock skill encodes the three-part lint bar and artifact-only findings', () => {

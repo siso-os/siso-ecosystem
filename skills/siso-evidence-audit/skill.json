@@ -1,1 +1,1 @@
-{"schema":"siso.skill-eval/1","machineGate":"evals/verify-skills.ts","skillSha256":"35d8b441c0d40c78bb40cafa4ae106db8ec902fd48c89c3aa30a039828e0410e"}
+{"schema":"siso.skill-eval/1","machineGate":"evals/verify-skills.ts","skillSha256":"0d30b24bdcdf1f288ac7d63c9c2455080856e83b11936f67063e31de063e6719","when":"checking stored labels, numbers or claims against their evidence."}

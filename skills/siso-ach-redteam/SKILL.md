@@ -18,7 +18,7 @@ and poor at inventing the right invariants.
 ```json
 { "invariants": [{ "id": "contract.integer-cents", "module": "contract", "harm": 3,
    "statement": "money is integer minor units; a refund never exceeds its charge",
-   "door": { "kind": "contract", "ref": "packages/contract/money.ts" } }] }
+   "door": { "kind": "contract", "ref": "src/money.ts" } }] }
 ```
 
 ## Procedure
@@ -40,7 +40,7 @@ and poor at inventing the right invariants.
    either is missing or the file has changed since.
 4. **Run.** Apply each mutant alone, run the suite, revert.
    ```sh
-   node packages/truth/bin/siso-ach-mutate.ts --repo . --invariants INVARIANTS.json --mutants mutants.json --only <MUTANT-ID> ; echo "exit=$?"   # applies in a temp copy, never in the live tree
+   node "${FLEET:-$PWD}/packages/truth/bin/siso-ach-mutate.ts" --repo . --invariants INVARIANTS.json --mutants mutants.json --only <MUTANT-ID> ; echo "exit=$?"   # applies in a temp copy, never in the live tree
    ```
 5. **Judge a kill honestly.**
    - A kill = a test fails **on an assertion**, re-run **alone**. Timeouts under load are not kills.
@@ -57,7 +57,7 @@ and poor at inventing the right invariants.
    node "${FLEET:-$PWD}/packages/truth/bin/siso-ach-mutate.ts" --repo . --invariants INVARIANTS.json --mutants mutants.json --only <MUTANT-ID>
    ```
    A survivor that is a real live bug goes to the owner as a bug, not a test.
-   For stateful protocol or concurrency survivors in pure TS reducers, hand off to `skills/siso-formal-audit/SKILL.md` (`siso-formal`) to search interleavings exhaustively.
+   For stateful protocol or concurrency survivors in pure TS reducers, hand off to the `siso-formal-audit` skill to search interleavings exhaustively.
 
 ## Grade (real-tier kills / non-equivalent mutants)
 

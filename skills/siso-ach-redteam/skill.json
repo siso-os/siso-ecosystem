@@ -1,1 +1,1 @@
-{"schema":"siso.skill-eval/1","machineGate":"evals/verify-skills.ts","skillSha256":"973f93431976ef8400f53054c83cd968dd095a0ca4908f79d1da7037af018d06"}
+{"schema":"siso.skill-eval/1","machineGate":"evals/verify-skills.ts","skillSha256":"5a3fd0c0aaf42a5fad40c7d9cd51ea48922810957198c7be2c965bd24970fec5","when":"finding out how many real bugs a test suite catches (money, auth, on-air, migrations)."}

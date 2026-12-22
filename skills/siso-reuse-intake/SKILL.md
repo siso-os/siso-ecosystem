@@ -41,7 +41,7 @@ gh api "repos/$REPO/license?ref=$SHA" --jq '.license.spdx_id + " " + .html_url'
 | TAKE-CODE | MIT, BSD, Apache-2.0, Zlib, ISC, CC0, Unlicense, BSL-1.0 | copy or port | keep the header; credit in THIRD_PARTY |
 | TAKE-CODE-SEPARATE | MPL-2.0, EPL-2.0 | keep-separate | their files unchanged, under their licence |
 | TAKE-ART | CC0, CC-BY, CC-BY-SA, OFL-1.1 | copy | CC-BY: credit; CC-BY-SA: derived stays CC-BY-SA |
-| RUN-CLI | GPL, AGPL, LGPL, ELv2, BUSL (CLI binary only) | external process | invoke standalone via `execFile` (`packages/kit/toolchain.ts`); never copy or link code into MIT source |
+| RUN-CLI | GPL, AGPL, LGPL, ELv2, BUSL (CLI binary only) | external process | invoke standalone via `execFile` (`$FLEET/packages/kit/toolchain.ts`); never copy or link code into MIT source |
 | READ-ONLY | GPL, AGPL, LGPL, none, source-available, non-commercial | read-only (source) | learn the idea; never paste code or art into MIT source |
 | NEVER | commercial files, DMCA takedowns, NoAI art in AI tools | never | do not download, ship or train on it |
 | SKIP | no public source, dead | none | keep the link only |

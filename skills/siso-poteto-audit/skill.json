@@ -1,1 +1,1 @@
-{"schema":"siso.skill-eval/1","machineGate":"evals/verify-skills.ts","skillSha256":"534d938d85f2ab06a41f66dbe32ebee38ad49704f5873aa8f60a9caaf74f1c3f"}
+{"schema":"siso.skill-eval/1","machineGate":"evals/verify-skills.ts","skillSha256":"1911640ce9b0b81fdf82a77404d145137afeb17c4e7aff16657399edbe4b3dfe","when":"auditing a repo for code slop and turning repeated fixes into checks."}

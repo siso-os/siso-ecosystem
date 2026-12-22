@@ -15,7 +15,7 @@ executable formal tool that binds to shipped TypeScript.
 
 | Target | Tool | When |
 |---|---|---|
-| Pure TypeScript reducer / state machine (`*.core.ts`, `plan.ts`, lock, lease, queue) | `tla-ts` (`*.tla.ts`) via `packages/formal/bin/siso-formal.ts` | Direct TS import with zero JVM; verifies shipped functions without a manual translation layer |
+| Pure TypeScript reducer / state machine (`*.core.ts`, `plan.ts`, lock, lease, queue) | `tla-ts` (`*.tla.ts`) via `$FLEET/packages/formal/bin/siso-formal.ts` | Direct TS import with zero JVM; verifies shipped functions without a manual translation layer |
 | Distributed / multi-process protocol with async steps or `node:*` I/O | Quint (`*.qnt`) + ITF trace replay (or split-step `*.tla.ts`) | When `scan` flags `node:*` imports or `async` interleavings that must be split across `await` points |
 | CRUD, SQL queries, UI styling, static config | None | Use types, Postgres tests, and `siso-gates` instead |
 
@@ -67,4 +67,4 @@ executable formal tool that binds to shipped TypeScript.
 - Always record the pre-run `sourceSha256`, `exportCounts`, `checkDeadlock`, and state counts from
   the JSON receipt. A run with `0` targets, `0` invariants, or `called < functions` is red (`exit 2`).
 - For Quint specs (`*.qnt`), bind every spec to shipped code through an ITF trace replay test
-  (see `packages/formal/ledger-trace-replay.ts` and `packages/formal/release-trace-replay.ts`).
+  (see `$FLEET/packages/formal/ledger-trace-replay.ts` and `$FLEET/packages/formal/release-trace-replay.ts`).
