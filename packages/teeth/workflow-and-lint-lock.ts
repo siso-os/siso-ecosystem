@@ -531,10 +531,14 @@ function ciClock(file: string, jobs: ReturnType<typeof workflowJobs>): Finding[]
   return out;
 }
 
+/** What a pull request needs, beside `fast`; `certified` reads each of them, and of the certify jobs. */
+const GATING_JOBS = ['plan', 'proofs', 'tests', 'mutation-score'] as const;
 const CERTIFY_JOBS = [
   'certify-pass-k', 'certify-verify', 'certify-mutants', 'certify-audit', 'certify-assemble',
 ] as const;
 
+/** This job's share of a mutant on every changed line: no cap, no chosen base. */
+const MEASURES_ALL = /^node bin\/siso-diff-mutants\.ts --base "\$DIFF_BASE" --merge-base --direct --json --shard \$\{\{ matrix\.shard \}\} "\$\{opts\[@\]\}" > /m;
 const PROVES_ALL = /\bprove:verify-live -- --jobs \d+ --shard \$\{\{ matrix\.shard \}\}$/m;
 const PROVE_CHECK = /^node packages\/truth\/bin\/siso-prove\.ts --repo \. --check$/m;
 /** A tag comes only after the certify artifact, then every feature receipt in it, was checked against this tree. */
@@ -544,7 +548,7 @@ const CHECKED_TAG = /siso-flywheel-fresh\.ts\s+verify-artifact\b[\s\S]*\nnode pa
 function unreadVerdicts(body: string, verdict: string): string[] {
   const variable = (ref: string): string | undefined =>
     new RegExp(`^ +(\\w+): \\$\\{\\{ needs\\.${ref.replaceAll('.', '\\.')} \\}\\}$`, 'm').exec(body)?.[1];
-  const jobs = ['plan', 'proofs', 'tests', ...CERTIFY_JOBS].filter((job) => {
+  const jobs = [...GATING_JOBS, ...CERTIFY_JOBS].filter((job) => {
     const name = variable(`${job}.result`);
     return name === undefined || !(verdict.includes(`"$${name}" != success`) || verdict.includes(`"${job}:$${name}"`));
   });
@@ -581,8 +585,9 @@ function disabledJobs(file: string, text: string, jobs: ReturnType<typeof workfl
       }
       continue;
     }
-    const pr = j.name === fastName ? "github.event_name == 'pull_request'" : "github.event_name != 'pull_request'";
-    const queue = j.name === fastName ? " || github.event_name == 'merge_group'" : " && github.event_name != 'merge_group'";
+    const gating = j.name === fastName || j.name === 'mutants' || j.name === 'mutation-score';
+    const pr = gating ? "github.event_name == 'pull_request'" : "github.event_name != 'pull_request'";
+    const queue = gating ? " || github.event_name == 'merge_group'" : " && github.event_name != 'merge_group'";
     const want = /^on:\n  merge_group:$/m.test(text) ? pr + queue : pr;
     if (cond !== want) {
       out.push(finding('workflow-lock', 'workflow/job-disabled', file, j.line, `job ${j.name} runs only \`if: ${cond}\`: a constant or narrowed condition switches the job off.`, `use \`if: ${want}\` or drop the condition.`));
@@ -647,13 +652,15 @@ export function checkPlaneWorkflow(file: string, text: string, o: PlaneWorkflowO
   if (!fast) add('workflow/fast-job', 1, 'no job runs on pull requests: a change reaches main with no check.', 'add a `fast` job with `if: github.event_name == \'pull_request\'`.');
   else {
     const has = (re: RegExp): boolean => fast.runs.some((r) => re.test(r.text));
-    if (!has(/\bcheck:fast\b|siso-check\.ts\s+--fast\b/)) add('workflow/fast-job', fast.line, `job ${fast.name} does not run check:fast: a pull request that breaks a test passes its required check.`, 'add `npm run check:fast -- <changed files>` to the pull-request job.');
     if (!has(/\bnpm\s+run\s+locks\b|siso-locks\.ts\b/)) add('workflow/fast-job', fast.line, `job ${fast.name} does not run the locks: a pull request can weaken a gate.`, 'add `npm run locks` to the pull-request job.');
-    for (const r of fast.runs.filter((x) => /siso-diff-mutants/.test(x.text))) {
-      const th = /--threshold[= ](\d+(?:\.\d+)?)/.exec(r.text);
-      if (th !== null && Number(th[1]) < MIN_MUTANT_THRESHOLD) add('workflow/mutant-threshold', r.line, `diff-mutants runs at --threshold ${th[1] ?? ''}: below ${MIN_MUTANT_THRESHOLD} a change no test pins merges.`, `set --threshold ${MIN_MUTANT_THRESHOLD} (or higher).`);
-    }
-    if (!has(/siso-diff-mutants\.ts\b|\bdiff-mutants\b/)) add('workflow/fast-job', fast.line, `job ${fast.name} runs no diff-scoped mutants: a changed line no test pins merges.`, 'add `node bin/siso-diff-mutants.ts --base origin/$GITHUB_BASE_REF --merge-base` to the pull-request job.');
+  }
+  const ran = (name: string): string => jobs.filter((j) => j.name === name).flatMap((j) => j.runs.map((r) => uncommented(r.text))).join('\n');
+  const bar = /siso-diff-mutants\.ts --merge [^\n]* --threshold (\d+(?:\.\d+)?)$/m.exec(ran('mutation-score'))?.[1];
+  if (!MEASURES_ALL.test(ran('mutants')) || bar === undefined) {
+    add('workflow/fast-job', 1, 'a pull request measures no mutants of its change, or scores no share of them: a changed line no test pins merges.',
+      'run `siso-diff-mutants.ts --base "$DIFF_BASE" --merge-base --direct --json --shard ${{ matrix.shard }}` in `mutants` and `--merge <shares> --threshold 80` in `mutation-score`.');
+  } else if (Number(bar) < MIN_MUTANT_THRESHOLD) {
+    add('workflow/mutant-threshold', 1, `the mutants are scored at --threshold ${bar}: below ${MIN_MUTANT_THRESHOLD} a change no test pins merges.`, `set --threshold ${MIN_MUTANT_THRESHOLD} (or higher).`);
   }
   const hasQueue = /^on:\n  merge_group:$/m.test(text);
   if (hasQueue) {
@@ -666,9 +673,9 @@ export function checkPlaneWorkflow(file: string, text: string, o: PlaneWorkflowO
       add('workflow/certify-gate', plan?.line ?? 1, 'a change can merge with a feature unproven.',
         'add a `proofs` job that runs `npm run prove:verify-live -- --jobs 2 --shard ${{ matrix.shard }}`, nothing narrower.');
     }
-    if (!jobs.some((j) => j.name === 'tests' && j.runs.some((r) => /\bnpm\s+run\s+test:cold\b/.test(uncommented(r.text))))) {
-      add('workflow/certify-gate', plan?.line ?? 1, 'a pull request runs only the tests beside its files: the rest first run in the queue.',
-        'add a `tests` job running `npm run test:cold` on pull requests.');
+    if (!/^npm run test:cold -- --shard \$\{\{ matrix\.shard \}\}$/m.test(ran('tests'))) {
+      add('workflow/certify-gate', plan?.line ?? 1, 'a pull request leaves tests to the merge queue.',
+        'add a `tests` job whose matrix runs `npm run test:cold -- --shard ${{ matrix.shard }}`, nothing narrower.');
     }
     const assemble = jobs.find((j) => j.name === 'certify-assemble');
     if (!assemble || !assemble.runs.some((r) => /siso-flywheel-fresh\.ts\s+record\b/.test(uncommented(r.text)))) {
@@ -681,7 +688,7 @@ export function checkPlaneWorkflow(file: string, text: string, o: PlaneWorkflowO
     }
     const certified = jobs.find((j) => j.name === 'certified');
     const needs = certified ? fieldValue(certified.fields, 'needs') ?? '' : '';
-    const missNeeds = ['plan', 'proofs', 'tests', ...CERTIFY_JOBS].filter((n) => !new RegExp(`\\b${n}\\b`).test(needs));
+    const missNeeds = [...GATING_JOBS, ...CERTIFY_JOBS].filter((n) => !new RegExp(`\\b${n}\\b`).test(needs));
     const verdict = certified ? certified.runs.map((r) => uncommented(r.text)).join('\n') : '';
     const unread = certified ? unreadVerdicts(certified.body, verdict) : [];
     if (!certified || missNeeds.length > 0 || unread.length > 0) {
@@ -689,13 +696,7 @@ export function checkPlaneWorkflow(file: string, text: string, o: PlaneWorkflowO
         : missNeeds.length > 0 ? `job certified is missing needs: ${missNeeds.join(', ')}.`
         : `job certified never fails on ${unread.join(', ')}.`;
       add('workflow/certify-gate', certified?.line ?? 1, why,
-        'add `certified` needing plan, proofs, tests and every certify-* job, failing on any non-success result or blocked router state.');
-    }
-    // The shared install steps skip themselves in the queue unless the job asks. A run started by hand always has them.
-    for (const j of jobs.filter((x) => /^(?:certify-.*|proofs|tests)$/.test(x.name) && /\*(?:baseline|integration)-tools\b/.test(x.body))) {
-      if (!/^ {6}INTEGRATION_TOOLS: 'true'$/m.test(j.body)) {
-        add('workflow/certify-gate', j.line, `job ${j.name} runs in the merge queue without its tools.`, "set `INTEGRATION_TOOLS: 'true'` in its env.");
-      }
+        'add `certified` needing plan, proofs, tests, mutation-score and every certify-* job, failing on any non-success result or blocked router state.');
     }
     const tag = jobs.find((j) => j.name === 'tag');
     if (!tag || !/actions:\s*read\b/.test(tag.body) || !tag.runs.some((r) => CHECKED_TAG.test(uncommented(r.text)))) {

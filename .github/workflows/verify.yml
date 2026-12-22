@@ -1,11 +1,12 @@
-# verify: two clocks. `fast` gates every pull request and merge group (typecheck, oxlint, ast-grep, gates T3, then check:fast, the
-# locks, the proof-receipt check and diff-scoped mutants on the files the PR touched); `heavy` runs the whole tree cold (PG16 +
-# postgres:18-bookworm, bwrap, pinned gitleaks and actionlint, every test, the live re-proof, the signed witness
-# receipts) beside `formal` (the JDK-backed `quint verify` of both specs), `rehearsal` runs a real deploy
-# (Caddy, kamal-proxy, PG16, restic), `plan` checks whether a merge group changed the enforcement plane or version,
-# `certify-*` fans out release certification on those merge groups (and on workflow_dispatch with certify=true), and
-# `certified` always reports on pull_request and merge_group. Every action is pinned to a commit SHA (the tag is the comment)
-# and Node to an exact release; packages/teeth/workflow-and-lint-lock.ts holds this file to those rules.
+# verify: two clocks. A pull request and a merge group run every wall side by side: `fast` (typecheck, oxlint, ast-grep, gates T3,
+# the locks and the other walls that need no scanner), `tests` (the whole suite), `proofs` (every feature proven live) and
+# `mutants` (a planted mistake on each changed line; `mutation-score` holds the 80% bar). `heavy` runs the whole tree cold
+# on main (PG16 + postgres:18-bookworm, bwrap, pinned gitleaks and actionlint, every test) beside `formal` (the JDK-backed
+# `quint verify` of both specs), `rehearsal` runs a real deploy (Caddy, kamal-proxy, PG16, restic), `plan` checks whether a
+# merge group changed the enforcement plane or version, `certify-*` fans out release certification on those merge groups
+# (and on workflow_dispatch with certify=true), and `certified` always reports on pull_request and merge_group. Every
+# action is pinned to a commit SHA (the tag is the comment) and Node to an exact release;
+# packages/teeth/workflow-and-lint-lock.ts holds this file to those rules.
 name: verify
 on:
   merge_group:
@@ -71,11 +72,10 @@ jobs:
           path: |
             ~/.cache/siso-ci-tools
             ~/.quint/rust-evaluator-v0.8.0
-          key: siso-tools-v2-${{ runner.os }}-${{ runner.arch }}-gl8.30.1-al1.7.12-zm1.33.1-dl4.0.0-cd2.11.8-od1.42.0-bl1.10.1-osv2.7.1-bm0.8.1-qe0.8.0-uv0.13.13-st4.35.3-kp0.10.4-pg0.9.0-sq2.75.0-wr4.158.0-of4.5.1
+          key: siso-tools-v3-${{ runner.os }}-${{ runner.arch }}-gl8.30.1-al1.7.12-zm1.33.1-dl4.0.0-cd2.11.8-od1.42.0-bl1.10.1-osv2.7.1-bm0.8.1-qe0.8.0-uv0.13.13-st4.35.3-kp0.10.4-pg0.9.0-sq2.75.0-wr4.158.0-of4.5.1
       # Both jobs run the gold gate. Keep its pinned tools and checksums in one place; warm runners reuse tools_cache.
       - &baseline-tools
         name: Install tools for the mutation baseline
-        if: (github.event_name != 'pull_request' && github.event_name != 'merge_group') || env.BASELINE_TOOLS == 'true' || env.INTEGRATION_TOOLS == 'true'
         run: |
           set -eu
           CACHE="$HOME/.cache/siso-ci-tools"
@@ -126,7 +126,6 @@ jobs:
           echo "$CACHE/gold/bin" >> "$GITHUB_PATH"
       - &integration-tools
         name: Install integration test dependencies
-        if: (github.event_name != 'pull_request' && github.event_name != 'merge_group') || env.CONTRACT_TESTS == 'true' || env.INTEGRATION_TOOLS == 'true'
         env:
           PG: postgres@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35
         run: |
@@ -287,7 +286,6 @@ jobs:
           path: |
             .out/tsgo.tsbuildinfo
             .out/siso-v2-cache
-            .out/dm-cache
             /tmp/siso-node-compile-cache
           key: fast-warm-${{ runner.os }}-${{ runner.arch }}-24.22.3-${{ github.sha }}
           restore-keys: |
@@ -295,58 +293,11 @@ jobs:
       # Install scripts stay off; only ast-grep's binary link step is rebuilt (skipped on exact lockfile cache hit).
       - *install-nm
       - run: npm run locks
-      # Detect changed surfaces so bwrap and scanner installs only run when a PR touches those surfaces.
-      - name: Detect changed integration-tool surfaces
-        run: |
-          git diff --name-only --diff-filter=d "$DIFF_BASE...HEAD" -- '*.ts' '*.tsx' '.github/**' > .pr-files-all
-          git diff --name-only --diff-filter=d "$DIFF_BASE...HEAD" -- '*.ts' '*.tsx' > .pr-files
-          # The hostile corpus runs the sandbox and is a covering test of every file it names, so those count too.
-          if grep -qE '^(packages/(deploy|gates|teeth)/|bin/siso-agent-exec|\.agents/hooks/)' .pr-files-all ||
-             grep -qFf .pr-files test/hooks-hostile-corpus.test.ts; then
-            echo "BWRAP_TESTS=true" >> "$GITHUB_ENV"
-          fi
-          if grep -qE '^(packages/(db/sql-safety|kit/|teeth/ci-supply)|bin/siso-basics|\.github/workflows/)' .pr-files-all; then
-            echo "BASELINE_TOOLS=true" >> "$GITHUB_ENV"
-          fi
-          if grep -q '^packages/contract/' .pr-files; then
-            echo "CONTRACT_TESTS=true"
-            if [[ -d /usr/lib/postgresql/16/bin ]]; then echo "PG_BIN=/usr/lib/postgresql/16/bin"; fi
-            echo "SISO_TIME_SCALE=4"
-          fi >> "$GITHUB_ENV"
-          if grep -qE '^packages/(contract/|deploy/|shadow/|ui-verify/|teeth/ci-supply)' .pr-files; then
-            echo "INTEGRATION_TOOLS=true" >> "$GITHUB_ENV"
-          fi
-      - if: env.BWRAP_TESTS == 'true'
-        run: |
-          set -eu
-          if sudo -n true 2>/dev/null; then
-            if ! command -v bwrap >/dev/null; then
-              sudo apt-get update -q
-              sudo apt-get install -y -q bubblewrap
-            fi
-            userns=/proc/sys/kernel/apparmor_restrict_unprivileged_userns
-            if [ -r "$userns" ] && [ "$(cat "$userns")" != 0 ]; then
-              sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-            fi
-          fi
-      - if: env.BASELINE_TOOLS == 'true' || env.INTEGRATION_TOOLS == 'true' || env.CONTRACT_TESTS == 'true'
-        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
-        with:
-          path: |
-            ~/.cache/siso-ci-tools
-            ~/.quint/rust-evaluator-v0.8.0
-          key: siso-tools-v2-${{ runner.os }}-${{ runner.arch }}-gl8.30.1-al1.7.12-zm1.33.1-dl4.0.0-cd2.11.8-od1.42.0-bl1.10.1-osv2.7.1-bm0.8.1-qe0.8.0-uv0.13.13-st4.35.3-kp0.10.4-pg0.9.0-sq2.75.0-wr4.158.0-of4.5.1
-      - *baseline-tools
-      - *integration-tools
-      # Parallel fast wave: full repo typecheck/lint/sg/gates + OSS deny + PR sibling tests + cached schemata diff-mutants.
-      - name: Parallel PR checks (typecheck, lint, sg, gates, the other certification walls, oss-check, check:fast, diff-mutants)
+      # Every wall of a certification that needs no scanner; the tests and the mutants run beside this job.
+      - name: Parallel PR checks (typecheck, lint, sg, gates, the other certification walls, oss-check)
         run: |
           set -eu
           printf '%s\n' "$SISO_OSS_DENY" > "$RUNNER_TEMP/oss-deny.txt"
-          opts=(--cache-dir .out/dm-cache)
-          if [[ "${CONTRACT_TESTS:-}" == true ]]; then
-            opts+=(--jobs 4 --timeout-ms 1200000 --test-cmd "bash .github/mutation-tests.sh packages/teeth/strict-test-assert.ts {tests}")
-          fi
           pids=()
           npm run typecheck & pids+=($!)
           npm run lint & pids+=($!)
@@ -354,13 +305,81 @@ jobs:
           npm run gates & pids+=($!)
           node bin/siso-check.ts --pr & pids+=($!)
           SISO_OSS_DENY_FILE="$RUNNER_TEMP/oss-deny.txt" node bin/siso-oss-check.ts --require-deny --accept .github/oss-accept.txt . & pids+=($!)
-          xargs -r -a .pr-files npm run check:fast -- --only-tests & pids+=($!)
-          node bin/siso-diff-mutants.ts --base "$DIFF_BASE" --merge-base --threshold 80 --direct "${opts[@]}" & pids+=($!)
           fail=0
           for p in "${pids[@]}"; do wait "$p" || fail=1; done
           exit "$fail"
         env:
           SISO_OSS_DENY: ${{ secrets.SISO_OSS_DENY }}
+  # Would the tests notice a mistake on each line this change touched? One planted mistake per line, a third to each runner.
+  mutants:
+    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-24.04' || vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1/3, 2/3, 3/3]
+    env:
+      DIFF_BASE: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
+      TZ: UTC
+      PG_BIN: /usr/lib/postgresql/16/bin
+      SISO_PG_TMP: /dev/shm
+    steps:
+      - *trusted-compile-cache
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.22.3
+          cache: ${{ !vars.SISO_CI_RUNS_ON && 'npm' || '' }}
+      - *nm-cache
+      - *tools-cache
+      - *baseline-tools
+      - *integration-tools
+      - *install-nm
+      - name: Measure this share of the change
+        run: |
+          set -eu
+          git diff --name-only --diff-filter=d "$DIFF_BASE...HEAD" -- '*.ts' '*.tsx' > .pr-files
+          opts=()
+          # The contract is under everything: its tests run in groups, the changed modules' own first.
+          if grep -q '^packages/contract/' .pr-files; then
+            export SISO_TIME_SCALE=4
+            opts+=(--jobs 4 --timeout-ms 1200000 --test-cmd "bash .github/mutation-tests.sh packages/teeth/strict-test-assert.ts {tests}")
+          fi
+          mkdir -p .siso/mutants
+          node bin/siso-diff-mutants.ts --base "$DIFF_BASE" --merge-base --direct --json --shard ${{ matrix.shard }} "${opts[@]}" > ".siso/mutants/${{ strategy.job-index }}.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutants-${{ strategy.job-index }}-${{ github.run_id }}
+          path: .siso/mutants/
+          include-hidden-files: true
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 1
+  # The shares are scored as one change: a lost share is red, never a smaller change.
+  mutation-score:
+    needs: [mutants]
+    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.22.3
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: mutants-*-${{ github.run_id }}
+          merge-multiple: true
+          path: .siso/mutants
+      - run: |
+          shares=(.siso/mutants/*.json)
+          node bin/siso-diff-mutants.ts --merge "$(IFS=,; echo "${shares[*]}")" --threshold 80
   # Every feature proven live, on every event: choosing which ones a change touched missed the change that moved another
   # feature's planted mutant or fixture. The workflow lock keeps the matrix whole (1/5..5/5, nothing excluded), and
   # fail-fast is off so every shard reports.
@@ -377,7 +396,6 @@ jobs:
       SISO_PG_TMP: /dev/shm
       # Two verifiers and their mutants share 2 cores: wall-clock budgets (timeBudget) scale as in the cert's loaded runs.
       SISO_TIME_SCALE: 4
-      INTEGRATION_TOOLS: 'true'
     steps:
       - *trusted-compile-cache
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -541,7 +559,13 @@ jobs:
           # GitHub's npm cache (158 MB a job) only on hosted runners: the self-hosted host seeds each runner's npm cache.
           cache: ${{ !vars.SISO_CI_RUNS_ON && 'npm' || '' }}
       - *nm-cache
-      - *tools-cache
+      # Restored only: this job installs two of the tools, and a cache saved by it would lack the rest for everyone.
+      - uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            ~/.cache/siso-ci-tools
+            ~/.quint/rust-evaluator-v0.8.0
+          key: siso-tools-v3-${{ runner.os }}-${{ runner.arch }}-gl8.30.1-al1.7.12-zm1.33.1-dl4.0.0-cd2.11.8-od1.42.0-bl1.10.1-osv2.7.1-bm0.8.1-qe0.8.0-uv0.13.13-st4.35.3-kp0.10.4-pg0.9.0-sq2.75.0-wr4.158.0-of4.5.1
       # A real deploy rehearsal: a real Caddy in front of a real kamal-proxy switching two real app versions, a real PG16
       # and a real restic repo.
       - run: |
@@ -609,11 +633,14 @@ jobs:
     if: ${{ github.event_name == 'pull_request' || (github.event_name == 'merge_group' && needs.plan.outputs.certify != 'true') }}
     runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-24.04' || vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1/3, 2/3, 3/3]
     env:
       TZ: UTC
       PG_BIN: /usr/lib/postgresql/16/bin
       SISO_PG_TMP: /dev/shm
-      INTEGRATION_TOOLS: 'true'
       SISO_TIME_SCALE: '4'
     steps:
       - *trusted-compile-cache
@@ -630,9 +657,9 @@ jobs:
       - *baseline-tools
       - *integration-tools
       - *install-nm
-      - run: npm run test:cold
+      - run: npm run test:cold -- --shard ${{ matrix.shard }}
   # Parallel release certification DAG (merge_group when plan says certify=true, or workflow_dispatch with certify=true):
-  # proofs proves every feature live; certify-pass-k (3-way matrix), certify-verify (--cert --runs 3), certify-mutants
+  # proofs proves every feature live; certify-pass-k (three whole runs, each in two halves), certify-verify (--cert --runs 3), certify-mutants
   # (cached ach-mutate) and certify-audit run beside it, all on the commit that lands; certify-assemble checks the receipts
   # against that commit, merges pass^3, runs siso-next-work, writes RUN-<version>.json and uploads certify-<sha>.
   certify-pass-k:
@@ -644,13 +671,13 @@ jobs:
       fail-fast: false
       matrix:
         run: [1, 2, 3]
+        shard: [1/2, 2/2]
     env:
       TZ: UTC
       PG_BIN: /usr/lib/postgresql/16/bin
       SISO_PG_TMP: /dev/shm
-      INTEGRATION_TOOLS: 'true'
       SISO_TIME_SCALE: '4'
-      RUN_IDX: ${{ matrix.run }}
+      PART: ${{ strategy.job-index }}
     steps:
       - *trusted-compile-cache
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -670,12 +697,12 @@ jobs:
         name: Name the tree under certification
         run: echo "CERTIFY_TREE=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_ENV"
       - name: Run pass-k shard
-        run: node packages/truth/bin/siso-pass-k.ts --k 1 --tree "$CERTIFY_TREE" --out ".siso/receipts/pass-k-$RUN_IDX.json"
+        run: node packages/truth/bin/siso-pass-k.ts --k 1 --shard ${{ matrix.shard }} --tree "$CERTIFY_TREE" --out ".siso/receipts/pass-k-$PART.json"
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: certify-receipt-pass-k-${{ matrix.run }}-${{ github.run_id }}
-          path: .siso/receipts/pass-k-${{ matrix.run }}.json
+          name: certify-receipt-pass-k-${{ strategy.job-index }}-${{ github.run_id }}
+          path: .siso/receipts/pass-k-${{ strategy.job-index }}.json
           include-hidden-files: true
           overwrite: true
           if-no-files-found: ignore
@@ -689,7 +716,6 @@ jobs:
       TZ: UTC
       PG_BIN: /usr/lib/postgresql/16/bin
       SISO_PG_TMP: /dev/shm
-      INTEGRATION_TOOLS: 'true'
     steps:
       - *trusted-compile-cache
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -726,7 +752,6 @@ jobs:
       TZ: UTC
       PG_BIN: /usr/lib/postgresql/16/bin
       SISO_PG_TMP: /dev/shm
-      INTEGRATION_TOOLS: 'true'
     steps:
       - *trusted-compile-cache
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -836,8 +861,9 @@ jobs:
       - name: Merge pass^3 shard receipts
         run: |
           set -eu
-          node packages/truth/bin/siso-pass-k.ts --merge .siso/receipts/pass-k-1.json,.siso/receipts/pass-k-2.json,.siso/receipts/pass-k-3.json --k 3 --tree "$CERTIFY_TREE" --out .siso/receipts/pass-k.json
-          rm -f .siso/receipts/pass-k-1.json .siso/receipts/pass-k-2.json .siso/receipts/pass-k-3.json
+          halves=(.siso/receipts/pass-k-[0-9]*.json)
+          node packages/truth/bin/siso-pass-k.ts --merge "$(IFS=,; echo "${halves[*]}")" --k 3 --tree "$CERTIFY_TREE" --out .siso/receipts/pass-k.json
+          rm -f .siso/receipts/pass-k-[0-9]*.json
       - name: Run router on certified tree
         if: ${{ !cancelled() }}
         run: |
@@ -864,7 +890,7 @@ jobs:
   # Single required check. Every pull request and merge needs every feature proven, and every test: run once, or three
   # times by the certify-* jobs a release also needs, with a router state that is not blocked.
   certified:
-    needs: [plan, proofs, tests, certify-pass-k, certify-verify, certify-mutants, certify-audit, certify-assemble]
+    needs: [plan, proofs, tests, mutation-score, certify-pass-k, certify-verify, certify-mutants, certify-audit, certify-assemble]
     if: always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -879,6 +905,7 @@ jobs:
           PLAN_FIX: ${{ needs.plan.outputs.fix }}
           PROOFS_RESULT: ${{ needs.proofs.result }}
           TESTS_RESULT: ${{ needs.tests.result }}
+          SCORE_RESULT: ${{ needs.mutation-score.result }}
           PASS_K_RESULT: ${{ needs.certify-pass-k.result }}
           VERIFY_RESULT: ${{ needs.certify-verify.result }}
           MUTANTS_RESULT: ${{ needs.certify-mutants.result }}
@@ -906,6 +933,10 @@ jobs:
           esac
           if [ "$PROOFS_RESULT" != success ]; then
             echo "FAIL certified: proofs is '$PROOFS_RESULT'"
+            exit 1
+          fi
+          if [ "$SCORE_RESULT" != success ]; then
+            echo "FAIL certified: mutation-score is '$SCORE_RESULT'"
             exit 1
           fi
           if [ "$EVENT_NAME" = "pull_request" ] || [ "$PLAN_CERTIFY" = "false" ]; then
