@@ -1,0 +1,453 @@
+{
+ "about": "Ordinary software questions, the words an expert would add, and the records that answer them. 'accept' holds substrings of 'ref title'. The ranking was tuned on these, so they are a floor that must not drop, not a measure of how good the search is.",
+ "answerable": [
+  {
+   "q": "our tests fail randomly and pass when rerun, what do we do",
+   "accept": [
+    "#PG14",
+    "#LP03",
+    "#S43",
+    "#S44",
+    "#S46"
+   ],
+   "also": "flaky tests quarantine nondeterminism"
+  },
+  {
+   "q": "how do I add a column to a big postgres table without locking it",
+   "accept": [
+    "rules.json#migrations-forward",
+    "#D04 squawk",
+    "#squawk",
+    "#D04 pgroll",
+    "forward-only timestamp-named"
+   ],
+   "also": "schema migration lock_timeout blocking lock NOT NULL concurrently"
+  },
+  {
+   "q": "should we split our app into microservices or keep one codebase",
+   "accept": [
+    "builders.json#B-025"
+   ],
+   "also": "modular monolith service boundaries"
+  },
+  {
+   "q": "a webhook gets delivered twice, how do we avoid processing it twice",
+   "accept": [
+    "#outbox-events",
+    "#LP04",
+    "#S47",
+    "#S48",
+    "#S10-005"
+   ],
+   "also": "idempotency key deduplication outbox exactly once"
+  },
+  {
+   "q": "what type should I store prices in",
+   "accept": [
+    "#S1-002",
+    "#float-money",
+    "#S12-014"
+   ],
+   "also": "integer minor units money decimal float"
+  },
+  {
+   "q": "where should retries live when several layers all retry",
+   "accept": [
+    "one-retry-layer",
+    "#retry-budget",
+    "#D08 One retry layer",
+    "#BP-009",
+    "#LP09"
+   ],
+   "also": "retry budget exponential backoff retry amplification"
+  },
+  {
+   "q": "can I trust an LLM to grade another model's work",
+   "accept": [
+    "Judge calibration",
+    "#PG03",
+    "#xLxhT2ZI7UM",
+    "#X4dEHRzBLmc"
+   ],
+   "also": "LLM as judge calibration agreement kappa"
+  },
+  {
+   "q": "how to stop pull requests breaking main when many merge at once",
+   "accept": [
+    "#speculative-batching-merge-queues",
+    "#merge-queue-batching",
+    "#D10 Speculative",
+    "#II-016",
+    "#LX09",
+    "#BP-007"
+   ],
+   "also": "merge queue speculative batching trunk"
+  },
+  {
+   "q": "typescript type checking is too slow",
+   "accept": [
+    "#tsgo-typecheck",
+    "#D05 TypeScript 7",
+    "#S12 microsoft",
+    "#A05-CI-COMPILER"
+   ],
+   "also": "tsgo tsc typecheck native compiler"
+  },
+  {
+   "q": "keep one customer's rows invisible to another customer in the database",
+   "accept": [
+    "#postgrest-rls-pattern",
+    "#LX04"
+   ],
+   "also": "row level security tenant isolation RLS"
+  },
+  {
+   "q": "how do we test for race conditions and crashes we cannot reproduce",
+   "accept": [
+    "#CP05",
+    "#II-009",
+    "#LP02",
+    "#S38",
+    "#S39",
+    "#dst-swarm-guided",
+    "Swarm and magnitude",
+    "Simulation property catalog"
+   ],
+   "also": "deterministic simulation testing fault injection"
+  },
+  {
+   "q": "is line coverage a good measure of test quality",
+   "accept": [
+    "#S1-012",
+    "#LP01",
+    "#mutants-on-diff",
+    "Diff-scoped mutants",
+    "Risk-guided LLM mutants"
+   ],
+   "also": "mutation testing mutants killed"
+  },
+  {
+   "q": "only run the tests that a change could break",
+   "accept": [
+    "#S42",
+    "#S43",
+    "#S14",
+    "#S29",
+    "#S12-006",
+    "affected-only impact",
+    "#LP03"
+   ],
+   "also": "test impact analysis affected test selection"
+  },
+  {
+   "q": "should a small team use bazel or nix",
+   "accept": [
+    "#trap-bazel-buck2-nix-for-ai-monorepo"
+   ],
+   "also": "bazel buck2 nix monorepo build system"
+  },
+  {
+   "q": "do we need kubernetes on a small server",
+   "accept": [
+    "#trap-cilium-k8s-mesh-on-lean-vps"
+   ],
+   "also": "kubernetes k8s service mesh lean vps"
+  },
+  {
+   "q": "how long should an http call wait before giving up",
+   "accept": [
+    "#stripe-mandatory-outbound-timeout",
+    "#fetch-timeout"
+   ],
+   "also": "outbound timeout deadline AbortSignal"
+  },
+  {
+   "q": "safely replace an old system with a rewrite",
+   "accept": [
+    "#rewrite-parity",
+    "Rewrite parity",
+    "#BP-005",
+    "#II-008",
+    "#LP06",
+    "#readonly-shadow-traffic-tusk-drift"
+   ],
+   "also": "strangler fig shadow traffic parity rewrite"
+  },
+  {
+   "q": "which job queue should we use with postgres",
+   "accept": [
+    "#pg-boss",
+    "pg-boss 12"
+   ],
+   "also": "pg-boss job queue SKIP LOCKED"
+  },
+  {
+   "q": "cut the cost of prompt tokens by reusing the cached part",
+   "accept": [
+    "Prompt-cache prefix",
+    "#PG06",
+    "#LP14"
+   ],
+   "also": "prompt caching prefix stability cache hit"
+  },
+  {
+   "q": "how do I run code written by an agent without risking the machine",
+   "accept": [
+    "#bwrap-sandbox",
+    "bubblewrap",
+    "#S13-002",
+    "#anthropics-sandbox-runtime",
+    "#microsandbox-oci",
+    "#pydantic-monty",
+    "#opensandbox-microvm"
+   ],
+   "also": "sandbox isolation microVM bubblewrap untrusted code"
+  },
+  {
+   "q": "are you sure popups or undo",
+   "accept": [
+    "#S11-UI-P0041"
+   ],
+   "also": "confirmation dialog undo destructive action"
+  },
+  {
+   "q": "what should a list show when there is nothing in it",
+   "accept": [
+    "#S11-UI-P0038",
+    "#S11-UI-P0040"
+   ],
+   "also": "empty state design"
+  },
+  {
+   "q": "how big should a button be on a phone",
+   "accept": [
+    "#S11-UI-P0026"
+   ],
+   "also": "touch target size minimum"
+  },
+  {
+   "q": "which chart type should I pick",
+   "accept": [
+    "#S11-UI-P0051"
+   ],
+   "also": "data visualisation chart selection encoding"
+  },
+  {
+   "q": "what makes a dashboard useful",
+   "accept": [
+    "#S11-UI-P0048",
+    "#S11-UI-P0049"
+   ],
+   "also": "dashboard design key metric audience"
+  },
+  {
+   "q": "minimum colour contrast for text",
+   "accept": [
+    "#S11-UI-P0021",
+    "#S11-UI-P0074"
+   ],
+   "also": "WCAG AA contrast ratio"
+  },
+  {
+   "q": "should the agent instructions file be long or short",
+   "accept": [
+    "#S15",
+    "#A12-CTX-SESSIONSTART",
+    "#F23"
+   ],
+   "also": "AGENTS.md CLAUDE.md context file length"
+  },
+  {
+   "q": "two processes both think they are the leader and write the same row",
+   "accept": [
+    "#LP10",
+    "single writer",
+    "one writer per table"
+   ],
+   "also": "fencing token split brain single writer lease"
+  },
+  {
+   "q": "how do permissions scale to sharing documents with groups",
+   "accept": [
+    "#S67",
+    "#LP12",
+    "#capability-not-role"
+   ],
+   "also": "Zanzibar relationship-based access control ReBAC"
+  },
+  {
+   "q": "find accidental api keys in a commit",
+   "accept": [
+    "#secret-scan",
+    "entropy secret scanner",
+    "#A17-LOCAL-MICROMODEL"
+   ],
+   "also": "secret scanning entropy gitleaks"
+  },
+  {
+   "q": "fast isolated database for every test",
+   "accept": [
+    "#pg16-rollback-per-test",
+    "#A01-DB-ROLLBACK",
+    "ROLLBACK per test"
+   ],
+   "also": "transaction rollback per test template database savepoint"
+  },
+  {
+   "q": "how do we know a skill or prompt rule actually helps",
+   "accept": [
+    "no-prose 3-arm",
+    "#BP-025",
+    "#skills-hooks-eval"
+   ],
+   "also": "ablation eval blinded lift skill"
+  },
+  {
+   "q": "should I build my own realtime sync engine",
+   "accept": [
+    "Hand-rolled CRDT",
+    "#LP13"
+   ],
+   "also": "CRDT sync engine local-first"
+  },
+  {
+   "q": "limit the damage when one part of the fleet goes down",
+   "accept": [
+    "#LP11",
+    "#S64",
+    "#S65"
+   ],
+   "also": "blast radius cell-based architecture bulkhead shuffle sharding"
+  },
+  {
+   "q": "what should we log for each request",
+   "accept": [
+    "Wide events"
+   ],
+   "also": "wide events structured logging canonical log line observability"
+  },
+  {
+   "q": "prove a protocol correct before writing code",
+   "accept": [
+    "Quint protocol",
+    "tla-ts",
+    "#tla-ts",
+    "#quint-veil-mbt",
+    "#LL-4"
+   ],
+   "also": "formal methods TLA+ model checking Quint"
+  },
+  {
+   "q": "how to check that a backup can really be restored",
+   "accept": [
+    "#S28"
+   ],
+   "also": "restore drill disaster recovery"
+  },
+  {
+   "q": "can someone run a second model to review the first model's diff",
+   "accept": [
+    "One-directional cross-family",
+    "#A13-REV-CROSSFAMILY",
+    "#LX06"
+   ],
+   "also": "cross-model code review reviewer"
+  },
+  {
+   "q": "why do agents get expensive in long sessions",
+   "accept": [
+    "#S12-017",
+    "#B08",
+    "#S13-005",
+    "#S74"
+   ],
+   "also": "context window growth cache reads token cost compaction"
+  },
+  {
+   "q": "maximum length of a function",
+   "accept": [
+    "#tiger-jpl-function-and-file-budget"
+   ],
+   "also": "function length limit lines file size budget"
+  },
+  {
+   "q": "test an api automatically from its openapi file",
+   "accept": [
+    "#schemathesis",
+    "Schemathesis"
+   ],
+   "also": "schemathesis property-based API fuzzing"
+  },
+  {
+   "q": "what to check before copying open source code into our product",
+   "accept": [
+    "#CA-2YR-056",
+    "#S11-K03",
+    "#S13-012"
+   ],
+   "also": "licence compatibility SPDX copyleft attribution"
+  },
+  {
+   "q": "make bad values impossible to construct in typescript",
+   "accept": [
+    "#S1-001",
+    "#II-013"
+   ],
+   "also": "make illegal states unrepresentable branded types parse don't validate"
+  },
+  {
+   "q": "avoid running the same check twice in ci",
+   "accept": [
+    "#S1-009",
+    "proof store",
+    "#S19",
+    "#S12-003",
+    "#A06-CI-PROOFCACHE",
+    "#traced-input-cache"
+   ],
+   "also": "content-addressed cache remote cache proof reuse"
+  }
+ ],
+ "unanswerable": [
+  {
+   "q": "how do I centre a view in swiftui",
+   "also": "SwiftUI HStack alignment frame"
+  },
+  {
+   "q": "best way to parse pdf invoices in python",
+   "also": "pdfplumber OCR invoice extraction python"
+  },
+  {
+   "q": "configure a bgp route reflector",
+   "also": "BGP route reflector iBGP cluster"
+  },
+  {
+   "q": "tune garbage collection pauses in the jvm",
+   "also": "JVM G1 ZGC GC pause tuning heap"
+  },
+  {
+   "q": "write a linux kernel driver for a usb device",
+   "also": "linux kernel module usb driver probe"
+  },
+  {
+   "q": "optimise shader compilation in unity",
+   "also": "Unity shader variants compilation SRP"
+  },
+  {
+   "q": "how to do blue green deploys on aws ecs",
+   "also": "AWS ECS blue green CodeDeploy target group"
+  },
+  {
+   "q": "rust borrow checker error with async closures",
+   "also": "Rust async closure lifetime borrow"
+  },
+  {
+   "q": "pick a colour grading lut for video",
+   "also": "3D LUT colour grading rec709"
+  },
+  {
+   "q": "sizing kafka partitions for a consumer group",
+   "also": "Kafka partition count consumer lag throughput"
+  }
+ ]
+}

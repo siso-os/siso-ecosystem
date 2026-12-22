@@ -51,4 +51,14 @@ describe('loadExternalCorpus: candidates, landmines, archivedDoNotBuildOn', () =
     assert.equal(rows.find((r) => r.ref === 'corpus:infra/oss-physics-breakers.json#daytonaio/daytona')?.section, 'dead');
     assert.ok(refs.has('corpus:strata/13-agent-compute-and-context-physics.json#S13-014'));
   });
+
+  it('titles a record by its title, then its id, and takes the reason from another field', (t) => {
+    const dir = mkdtempSync(join(tmpdir(), 'siso-cold-'));
+    t.after(() => { rmSync(dir, { recursive: true, force: true }); });
+    writeFileSync(join(dir, 'corpus-index.json'), JSON.stringify({ entries: [{ path: 'pillars.json' }] }));
+    writeFileSync(join(dir, 'pillars.json'), JSON.stringify({
+      pillars: [{ id: 'P-1', title: 'Feed birds first', name: 'birds', principle: 'Hungry birds stop the queue' }, { id: 'P-2', note: 'No title here' }],
+    }));
+    assert.deepEqual(loadExternalCorpus(dir).map((r) => [r.title, r.why]), [['Feed birds first', 'Hungry birds stop the queue'], ['P-2', 'No title here']]);
+  });
 });

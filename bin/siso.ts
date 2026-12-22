@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const TOOLS: ReadonlySet<string> = new Set(['bench', 'disk', 'grade', 'vault', 'promote-gate', 'sync-meta', 'autoupdate']);
-const USAGE = 'usage: siso <new|check|map|query|ctx|route|reason|store|cockpit|agent-kit|adopt|reality|'
+const USAGE = 'usage: siso <new|check|map|ask|query|ctx|route|reason|store|cockpit|agent-kit|adopt|reality|'
   + 'compound|fix|evolve|knowledge|try|deliver|test-fast|speed-audit|ci|vaccines|merkle|guard|spell|gq023|ship|release|'
   + `${[...TOOLS].join('|')}|collect-labs|x> [args...]\n`;
 
@@ -150,6 +150,7 @@ async function main(argv: readonly string[]): Promise<number> {
     case 'speed-audit': return (await import('../packages/bench/index.ts')).speedAuditMain(rest, ROOT);
     case 'collect-labs': return runNode('packages/radar/collect-labs.ts', rest);
     case 'map': return runNode('packages/fleet/map-gen.ts', rest.length ? rest : ['--repo', '.', '--check']);
+    case 'ask': return runNode('bin/siso-kb.ts', ['ask', '--repo', ROOT, ...rest]);
     case 'query': return runNode('bin/siso-kb.ts', ['query', ...rest]);
     case 'ctx': return runNode('bin/siso-ctx.ts', rest);
     case 'route': {
