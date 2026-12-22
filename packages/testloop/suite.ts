@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { ok } from '../contract/index.ts';
 import { parseJson } from '../contract/contract.api.ts';
 import { verifyManifestV2, type TracedAction, type InputSpec } from './manifest.ts';
 import { inputDigester, manifestContext, lookup, persist, runnerHash, saltOf, snapshot } from './cache.ts';
@@ -22,6 +23,7 @@ import { proofReader, publishGreens, readProofStore, type Green, type ProofStore
 import { assessCacheability, closureVolatility, traceShareable } from './volatility.ts';
 import { readCiSigner } from './proof-envelope.ts';
 import { select } from './select.ts';
+import { shardFiles } from './shard.ts';
 import { settle } from './settle.ts';
 import type { Settled } from './settle.ts';
 import { covers, openHashes, sha256 } from './state.ts';
@@ -34,6 +36,8 @@ export interface SuiteOptions {
   readonly serviceDigest?: string; readonly trunkSha?: string; readonly todayUtc?: string;
   readonly collectTrace?: (file: string, action: TracedAction) => void;
   readonly serviceDaemon?: string; readonly serviceEnv?: string;
+  /** `i/n`: run only this runner's share of the files. */
+  readonly shard?: string;
 }
 export type Status = 'cached' | 'pass' | 'fail' | 'unaffected';
 export interface FileReport {
@@ -99,8 +103,11 @@ export async function runSuite(o: SuiteOptions): Promise<SuiteResult> {
   }
   const cacheDir = join(root, '.out', 'test-cache');
   const globs = testGlobs(readJson(join(root, 'package.json')));
-  const files = o.files?.length ? [...o.files] : discover(root, globs.length ? globs : DEFAULT_GLOBS);
-  if (!files.length) throw new UsageError(`no test files match ${(globs.length ? globs : DEFAULT_GLOBS).join(' ')} under ${root}`);
+  const all = o.files?.length ? [...o.files] : discover(root, globs.length ? globs : DEFAULT_GLOBS);
+  if (!all.length) throw new UsageError(`no test files match ${(globs.length ? globs : DEFAULT_GLOBS).join(' ')} under ${root}`);
+  const share = o.shard === undefined ? ok(all) : shardFiles(root, all, o.shard);
+  if (!share.ok) throw new UsageError(share.error);
+  const files = share.value;
   if (o.serviceDigest !== undefined && !/^[a-f0-9]{64}$/.test(o.serviceDigest)) throw new UsageError('invalid service digest');
   const store = o.collectTrace ? null : o.proofStore ?? readProofStore();
   const local = Boolean(o.proofStore || process.env['SISO_CI_TRUNK_CAS_DIR']);
