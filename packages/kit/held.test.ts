@@ -1,0 +1,196 @@
+// A moved-in folder's held list (packages/gates/held.ts), through doctor and the real CLIs in real git clones.
+//   TZ=UTC node --test packages/kit/held.test.ts
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { test, type TestContext } from 'node:test';
+import { field, isRecord, parseJson } from '../contract/contract.api.ts';
+import { movedInProblem, type V2Finding } from '../gates/index.ts';
+import { makeTmp, put, type Ran, runTs } from '../../test-support/support.ts';
+import { doctorReport, init, kitFiles, readLock, sync } from './kit.ts';
+
+const HOST = 'live.example.com', LIST = 'gates.held.json', DIR = 'screens/', PAGE = 'screens/page.ts';
+const movedIn = [{ dir: DIR, reason: 'the old app, written to looser rules' }];
+const params = { name: 'held', role: 'client', liveHosts: [HOST], trunks: ['main'], owners: [] } as const;
+const page = (n: number): string => Array.from({ length: n }, (_, i) => `export const at${i} = (xs: string[]): string => xs[${i}]!;\n`).join('');
+const read = (dir: string, name: string): Record<string, unknown> => {
+  const v = parseJson(readFileSync(join(dir, name), 'utf8'));
+  assert.ok(isRecord(v));
+  return v;
+};
+const ID = ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false'];
+const git = (dir: string, ...args: string[]): string =>
+  execFileSync('git', [...ID, '-C', dir, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+const commit = (dir: string, why: string): void => { git(dir, 'add', '.'); git(dir, 'commit', '-qm', why); };
+const setLock = (dir: string, change: Record<string, unknown>): void => {
+  const lock = read(dir, 'kit.lock'), was = lock['params'];
+  assert.ok(isRecord(was));
+  put(dir, { 'kit.lock': { ...lock, params: { ...was, ...change } } });
+};
+const held = (dir: string, mode: string): Ran => runTs('bin/siso-kit.ts', ['held', dir, mode]);
+const gates = (dir: string): Ran => runTs('packages/gates/bin/siso-gates.ts', ['--repo', dir, '--fail-below', 'T3']);
+const rules = (fs: readonly V2Finding[]): string[] => [...new Set(fs.map((f) => f.rule))].toSorted();
+const doctorRules = async (dir: string): Promise<string[]> => rules((await doctorReport(dir)).findings);
+const countOf = (dir: string, file: string, rule: string): unknown => field(field(field(read(dir, LIST)['gates'], DIR), file), rule);
+/** One count on the list, changed by hand as someone would who wants a new fault through. */
+const edit = (dir: string, file: string, rule: string, n: number): void => {
+  const doc = read(dir, LIST), all = doc['gates'], files = field(all, DIR), rows = field(files, file);
+  assert.ok(isRecord(all) && isRecord(files));
+  put(dir, { [LIST]: { ...doc, gates: { ...all, [DIR]: { ...files, [file]: { ...(isRecord(rows) ? rows : {}), [rule]: n } } } } });
+};
+
+/** A clone of a clean trunk with the folder brought in on a branch, its list written and everything committed. */
+function moved(t: TestContext): { dir: string; hub: string } {
+  const seed = makeTmp(t, 'held-seed'), hub = makeTmp(t, 'held-hub'), dir = makeTmp(t, 'held');
+  init(seed, params);
+  commit(seed, 'trunk');
+  git(hub, 'clone', '-q', '--bare', seed, '.');
+  git(dir, 'clone', '-q', hub, '.');
+  git(dir, 'checkout', '-qb', 'move');
+  put(dir, { [PAGE]: page(2), 'screens/tsconfig.json': { include: ['**/*.ts'] } });
+  setLock(dir, { movedIn });
+  const ts = read(dir, 'tsconfig.json'), exclude = ts['exclude'];
+  assert.ok(Array.isArray(exclude));
+  put(dir, { 'tsconfig.json': { ...ts, exclude: [...exclude, 'screens'] } });
+  sync(dir);
+  const r = held(dir, '--init');
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  commit(dir, 'move the folder in');
+  return { dir, hub };
+}
+/** The trunk after that branch landed, in a fresh clone on a new branch. */
+function landed(t: TestContext): string {
+  const { dir, hub } = moved(t), next = makeTmp(t, 'held-next');
+  git(dir, 'push', '-q', 'origin', 'move:main');
+  git(next, 'clone', '-q', hub, '.');
+  git(next, 'checkout', '-qb', 'work');
+  return next;
+}
+
+test('held findings pass doctor and siso-gates, counted beside the tier; one more is red, one fewer is red until lowered', async (t) => {
+  const { dir } = moved(t);
+  assert.equal(countOf(dir, PAGE, 'types/non-null'), 2);
+  const r = await doctorReport(dir);
+  assert.deepEqual(r.findings, []);
+  assert.ok(r.held >= 4 && r.heldLines.length === 1 && r.heldLines[0]?.includes(`${r.held} old finding(s) in ${DIR}`), r.heldLines.join());
+  const cli = gates(dir);
+  assert.equal(cli.status, 0, cli.stdout);
+  assert.match(cli.stdout, /Trust Tier T3: 0 hard, 0 soft, \d+ held and not counted/);
+
+  put(dir, { [PAGE]: page(3) });
+  const more = (await doctorReport(dir)).findings.filter((f) => f.rule === 'types/non-null');
+  assert.deepEqual(more.map((f) => [f.file, f.line]), [[PAGE, 1], [PAGE, 2], [PAGE, 3]]);
+  assert.equal(gates(dir).status, 1);
+  assert.equal(held(dir, '--lower').status, 1, 'lowering refuses while something is new');
+
+  put(dir, { [PAGE]: page(1) });
+  const fewer = (await doctorReport(dir)).findings;
+  assert.deepEqual(rules(fewer), ['held/lower']);
+  assert.match(fewer[0]?.fix ?? '', /held \. --lower/);
+  assert.equal(gates(dir).status, 1);
+  assert.equal(held(dir, '--lower').status, 0);
+  assert.equal(countOf(dir, PAGE, 'types/non-null'), 1);
+  assert.deepEqual((await doctorReport(dir)).findings, []);
+  assert.equal(gates(dir).status, 0);
+});
+
+test('a raised list is red when already committed: on a branch, on the trunk, and in a clone too shallow to tell', async (t) => {
+  const dir = landed(t);
+  assert.deepEqual(await doctorRules(dir), [], 'the landed folder is green');
+  assert.equal(held(dir, '--init').status, 1, 'the first list is written once');
+  put(dir, { [PAGE]: page(3) });
+  edit(dir, PAGE, 'types/non-null', 3);
+  edit(dir, PAGE, 'dead/unused-export', 3);
+  commit(dir, 'raise the list');
+  assert.ok((await doctorRules(dir)).includes('held/raised'));
+  const cli = gates(dir);
+  assert.equal(cli.status, 1);
+  assert.match(cli.stdout, /types\/non-null: 2 -> 3/);
+
+  git(dir, 'push', '-q', 'origin', 'work:main');
+  const hub = git(dir, 'remote', 'get-url', 'origin'), onTrunk = makeTmp(t, 'held-trunk'), shallow = makeTmp(t, 'held-shallow');
+  git(onTrunk, 'clone', '-q', hub, '.');
+  assert.ok((await doctorRules(onTrunk)).includes('held/raised'));
+  git(shallow, 'clone', '-q', '--depth', '1', `file://${hub}`, '.');
+  assert.ok((await doctorRules(shallow)).includes('held/no-base'));
+  git(onTrunk, 'update-ref', '-d', 'refs/remotes/origin/main');
+  assert.ok((await doctorRules(onTrunk)).includes('held/no-base'), 'a local main is no stand-in for the remote one');
+});
+
+test('a name, a secret, a LIVE host or money in the folder is red even when listed', async (t) => {
+  const { dir } = moved(t);
+  const name = 'zzqqdrillname', salt = 'drill:', key = ['sk', 'live', 'a1B2c3D4e5F6g7H8i9J0k1L2'].join('_');
+  put(dir, {
+    'creators.json': { hashes: [createHash('sha256').update(salt + name).digest('hex')] },
+    'gates.local.json': { secrets: { realCreators: { listFile: 'creators.json', salt } } },
+    'screens/page.test.ts': "import assert from 'node:assert/strict';\nimport { test } from 'node:test';\n"
+      + `test('x', () => { assert.equal('${name}', 'b'); });\n`,
+    'screens/net.ts': `export const host = 'https://${HOST}/x';\nexport const key = '${key}';\n`
+      + `export const priceCents = 5;\nexport const half = priceCents / 2;\n`,
+  });
+  const never = (await doctorReport(dir)).findings.filter((f) => /^(secret|live|money)\//.test(f.rule));
+  for (const kind of ['live', 'money', 'secret']) assert.ok(never.some((f) => f.rule.startsWith(kind)), `${kind}: ${rules(never).join()}`);
+  assert.ok(never.some((f) => f.rule === 'secret/real-creator'), rules(never).join());
+  for (const f of never) edit(dir, f.file, f.rule, 1);
+  const after = await doctorRules(dir);
+  for (const rule of [...rules(never), 'held/never']) assert.ok(after.includes(rule), `${rule} is still red: ${after.join()}`);
+  assert.equal(gates(dir).status, 1);
+});
+
+test('only a new folder named in movedIn can be held, and it brings its own tsconfig.json', async (t) => {
+  const { dir } = moved(t);
+  put(dir, { 'packages/app/old.ts': 'export const at = (xs: string[]): string => xs[0]!;\n' });
+  edit(dir, 'packages/app/old.ts', 'types/non-null', 1);
+  const found = await doctorRules(dir);
+  assert.ok(found.includes('held/outside') && found.includes('types/non-null'), found.join());
+  rmSync(join(dir, 'packages/app/old.ts'));
+  assert.equal(held(dir, '--init').status, 0, 'the change that brings the folder may write its list again');
+
+  setLock(dir, { movedIn: [...movedIn, { dir: 'packages/', reason: 'an attempt to excuse our own code' }] });
+  assert.ok((await doctorRules(dir)).includes('held/not-new'));
+  setLock(dir, { movedIn });
+  put(dir, { 'screens/tsconfig.json': { include: ['src'] }, 'tsconfig.json': { include: ['**/*.ts'] } });
+  const ts = await doctorRules(dir);
+  assert.ok(ts.includes('held/tsconfig') && ts.includes('held/root-tsconfig'), ts.join());
+
+  setLock(dir, { movedIn: undefined });
+  const gone = await doctorRules(dir);
+  assert.ok(gone.includes('held/no-folder') && gone.includes('types/non-null'), gone.join());
+});
+
+test('movedIn takes plain separate folders with a reason, and sync keeps it', (t) => {
+  const reason = 'the old app, written to looser rules';
+  for (const dir of ['', '.', './', '/', '../x/', 'a/../b/', '/a/', 'a', '.agents/', 'a//b/', '*/']) {
+    assert.notEqual(movedInProblem([{ dir, reason }]), null, dir);
+  }
+  for (const bad of [{}, [], 'a/', [{ dir: 'a/' }], [{ dir: 'a/', reason: ' ' }], [{ dir: 'a/', reason }, { dir: 'a/b/', reason }],
+    [{ dir: 'a/', reason }, { dir: 'A/', reason }]]) assert.notEqual(movedInProblem(bad), null, JSON.stringify(bad));
+  assert.equal(movedInProblem([{ dir: 'a/', reason }, { dir: 'ab/c/', reason }]), null);
+  const dir = makeTmp(t, 'held-params');
+  init(dir, { ...params, movedIn }, { git: false });
+  sync(dir);
+  const lock = readLock(dir);
+  assert.ok(typeof lock !== 'string');
+  assert.deepEqual(lock.params.movedIn, movedIn);
+  const exclude = field(read(dir, 'tsconfig.json'), 'exclude');
+  assert.ok(Array.isArray(exclude) && exclude.includes('screens'));
+  assert.match(readFileSync(join(dir, '.github/CODEOWNERS'), 'utf8'), /^\/gates\.held\.json /m);
+  assert.match(readFileSync(join(dir, '.github/workflows/verify.yml'), 'utf8'), /fetch-depth: 0$/m);
+  setLock(dir, { movedIn: [{ dir: '../x/', reason }] });
+  const bad = readLock(dir);
+  assert.ok(typeof bad === 'string' && bad.includes('movedIn'));
+});
+
+test('a repo without movedIn is stamped and checked as before', async (t) => {
+  const dir = makeTmp(t, 'held-absent');
+  init(dir, params);
+  assert.equal(existsSync(join(dir, LIST)), false);
+  for (const s of kitFiles(params, '')) assert.doesNotMatch(s.body, /gates\.held|movedIn|held \. --lower/, s.path);
+  assert.match(readFileSync(join(dir, '.github/workflows/verify.yml'), 'utf8'), /fetch-depth: 2$/m);
+  put(dir, { [PAGE]: page(1) });
+  const r = await doctorReport(dir);
+  assert.ok(rules(r.findings).includes('types/non-null') && r.held === 0 && r.heldLines.length === 0);
+  assert.doesNotMatch(gates(dir).stdout, /held/);
+});
