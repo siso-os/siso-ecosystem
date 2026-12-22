@@ -84,8 +84,46 @@ test('the finding names each scope the job holds and what it lets that code do; 
   assert.deepEqual(held(' { contents: "write", pull-requests: write }'),
     ['job test runs project code while it holds contents (can push commits and tags), pull-requests (can edit and approve pull requests).']);
   assert.deepEqual(held('\n      attestations: write'), ['job test runs project code while it holds attestations (can write there).']);
+  for (const [scope, can] of [['issues', 'edit issues and comments'], ['id-token', 'sign in to a cloud account as this repository']]) {
+    assert.deepEqual(held(`\n      ${scope}: write`), [`job test runs project code while it holds ${scope} (can ${can}).`]);
+  }
   assert.deepEqual(held(' write-all'), ['job test runs project code while it holds write-all (can change anything in the repository).']);
   assert.deepEqual(held('\n      contents: read # never `contents: write` here'), []);
+});
+
+test('findings come in line order, say what is wrong, and a local action counts as project code', () => {
+  const wf = `permissions: { contents: write }
+env:
+  A_TOKEN: \${{ secrets.A_TOKEN }}
+jobs:
+  local:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: ./.github/actions/build
+  pinned:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+  setup:
+    permissions: {}
+    env:
+      B_TOKEN: \${{ secrets.B_TOKEN }}
+    steps:
+      - run: npm ci
+        env:
+          C_TOKEN: \${{ secrets.C_TOKEN }}
+`;
+  assert.deepEqual(checkWorkflowCredentials('wf.yml', wf).map((f) => [f.line, f.message]), [
+    [1, 'job local runs project code while it holds contents (can push commits and tags).'],
+    [2, "secret A_TOKEN is in the workflow's env, so every step of every job can read it."],
+    [15, "secret B_TOKEN is in job setup's env, so every step of it can read it."],
+    [18, 'a step in setup holds C_TOKEN while `npm ci` runs dependency scripts.'],
+  ]);
+  const undeclared = checkWorkflowCredentials('wf.yml', wf.replace('permissions: { contents: write }\n', ''));
+  assert.deepEqual(undeclared.filter((f) => f.rule === 'ci/undeclared-permissions').map((f) => f.message), ['local', 'pinned'].map((job) =>
+    `job ${job} declares no permissions, so its token gets the repository default, which may write.`));
+  const last = `${CLEAN}permissions:\n  contents: write\n`.replace('permissions:\n  contents: read\njobs:', 'jobs:');
+  assert.deepEqual(rules(last), ['ci/write-token-runs-code'], 'permissions may be the last block of the file');
 });
 
 test('planted: a workflow or job the parser cannot read is red, not clean', () => {
@@ -101,7 +139,7 @@ test('planted: the CLI with no workflow to read exits 2, never 0', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'wf-cred-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const cli = fileURLToPath(new URL('./workflow-credentials.ts', import.meta.url));
-  const run = () => spawnSync(process.execPath, [cli, dir], { encoding: 'utf8' });
+  const run = (...dirs: string[]) => spawnSync(process.execPath, [cli, ...dirs], { cwd: dir, encoding: 'utf8' });
   assert.equal(run().status, 2, 'no .github/workflows');
   mkdirSync(join(dir, '.github', 'workflows'), { recursive: true });
   writeFileSync(join(dir, '.github', 'workflows', 'README.md'), 'not a workflow');
@@ -112,6 +150,7 @@ test('planted: the CLI with no workflow to read exits 2, never 0', (t) => {
   writeFileSync(join(dir, '.github', 'workflows', 'bad.yaml'), CLEAN.replace('permissions:\n  contents: read\njobs:', 'permissions: write-all\njobs:'));
   const bad = run();
   assert.equal(bad.status, 1);
+  assert.match(run(dir, dir).stdout, new RegExp(`^${dir}: \\.github[^]*4 workflow\\(s\\), 2 finding\\(s\\)\\n$`));
   assert.match(bad.stdout, /^\.github\/workflows\/bad\.yaml:\d+ .*ci\/write-token-runs-code[^]*workflow-credentials: 2 workflow\(s\), 1 finding\(s\)\n$/);
 });
 
