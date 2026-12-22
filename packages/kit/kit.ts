@@ -80,6 +80,7 @@ function workflow(bedrockRef: string, pushOnly: boolean, daemon: boolean): strin
     # fork, only on their own opt-in: SISO_CI_PR_RUNS_ON), else GitHub's ubuntu-24.04.
     runs-on: \${{ github.event_name == 'pull_request' && (vars.SISO_CI_PR_RUNS_ON || 'ubuntu-24.04') || (vars.SISO_CI_RUNS_ON || 'ubuntu-24.04') }}
 `;
+  const labels = pushOnly ? 'SISO_CI_RUNS_ON' : 'SISO_CI_RUNS_ON and SISO_CI_PR_RUNS_ON';
   const proveLiveStep = pushOnly
     ? '      - run: node .agents/siso-kit.ts prove . check --verify-live\n'
     : "      - if: github.event_name != 'pull_request'\n        run: node .agents/siso-kit.ts prove . check --verify-live\n";
@@ -103,6 +104,8 @@ ${runner}    timeout-minutes: 20
       SISO_PG_TMP: /dev/shm
       NODE_COMPILE_CACHE: \${{ github.workspace }}/../.siso-node-compile-cache
     steps:
+      - if: runner.environment == 'github-hosted' && github.event.repository.private
+        run: echo "::warning::this private repo spends GitHub minutes; to use your own runner, set its label in ${labels}"
       # The kernel's owner/repo is the repo variable SISO_BEDROCK_REPO. Unset, checkout read this repo: "not our ref".
       - run: test -n "$REPO" || { echo "::error::set the repo variable SISO_BEDROCK_REPO (owner/repo of the kernel)"; exit 1; }
         env:
