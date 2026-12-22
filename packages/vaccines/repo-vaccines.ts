@@ -204,7 +204,7 @@ function readVerdict(file: string): GuardCounts | null {
 }
 
 /** The guard's real path when it is a file inside the repo's real path (symlinks resolved on both sides), else null. */
-function containedGuard(rootReal: string, guard: string): string | null {
+export function containedGuard(rootReal: string, guard: string): string | null {
   if (isAbsolute(guard) || !existsSync(join(rootReal, guard))) return null;
   const target = realpathSync(join(rootReal, guard)), rel = relative(rootReal, target);
   return rel !== '' && !isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${sep}`) && statSync(target).isFile() ? target : null;
