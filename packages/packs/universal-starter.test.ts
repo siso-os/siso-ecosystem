@@ -119,6 +119,16 @@ describe("universal-starter pack (Layer 2 Day-0 kit)", () => {
     assert.deepEqual(granted, [["UPDATE", "status", "owner"], ["UPDATE", "status", "approver"]]);
   });
 
+  test("money that was posted, or stands on a bill that was issued, is written once in every starting app", () => {
+    const loose = (id: string, change = (s: string): string => s): string[] =>
+      crossCheckPackGraph(readRec(join(INDUSTRIES, id), "pack.json"), parseSpecText(change(readText(join(INDUSTRIES, id), "edg.json"))));
+    for (const id of ["universal-starter", "law-firm-ops", "retail-pos-ops"]) assert.deepEqual(loose(id), [], id);
+    assert.deepEqual(loose("law-firm-ops", (s) => s.replace("minor_money required once", "minor_money required")),
+      ["trust.amount_minor can still change when the record is posted: mark it once, and correct it with a new record"]);
+    assert.deepEqual(loose("universal-starter", (s) => s.replace("minor_money once", "minor_money")),
+      ["invoices.tax_minor can still change when the record is issued: mark it once, and correct it with a new record"]);
+  });
+
   test("universal discovery intake is valid against the real store catalog", () => {
     const intake = loadIntake();
     assert.equal(intake["schema"], DISCOVERY_INTAKE_SCHEMA);

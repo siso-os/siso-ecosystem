@@ -154,6 +154,28 @@ describe("EDG v2 static prover: 2-entity relational graph", () => {
       [["EDG-P9", "status", "two rows of one tenant can hold the same status"]]);
   });
 
+  it("a once field is written with the row and never again: nobody may update it, and nobody may delete the row", () => {
+    const total = "bigint minor_money required once min=0";
+    const owner = (rule: string) => rulesEdit("order", (r) => r.map((x) => x === "allow owner * * @cafe" ? rule : x));
+    const spec = (rule: string): string => edit((g, e) => {
+      const f = e("order")["fields"];
+      assert.ok(isJson(f));
+      f["total_minor"] = total;
+      owner(rule)(g, e);
+    });
+    const plan = buildPlan(parseSpecText(spec("allow owner list,get,create,update * @cafe"))).entities.find((x) => x.spec.entity === "order");
+    const may = (action: "get" | "create" | "update"): boolean | undefined =>
+      plan?.tiers.find((x) => x.tier.name === "owner")?.grants[action]?.fields.includes("total_minor");
+    assert.deepEqual([may("get"), may("create"), may("update")], [true, true, false], "update * leaves it out");
+    const refusals: readonly (readonly [string, RegExp])[] = [
+      ["allow owner * * @cafe", /order rule #\d+: total_minor is written once, so nobody may delete it; add a row that corrects it/],
+      ["allow owner update status,total_minor @cafe", /total_minor is written once, so nobody may update it/],
+    ];
+    for (const [rule, why] of refusals) {
+      assert.throws(() => compile(spec(rule)), (e: unknown) => e instanceof EdgSpecError && e.code === "EDG_ONCE" && why.test(e.message), rule);
+    }
+  });
+
   const noBaristaOnCustomers = rulesEdit("customer", (r) => r.filter((x) => !x.startsWith("allow barista")));
   const cases: readonly (readonly [string, string, string, string | undefined])[] = [
     ["barista granted customer phone (pii)", addRule("customer", "allow barista get phone @cafe"), "EDG-P1", "phone"],
