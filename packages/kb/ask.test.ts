@@ -56,6 +56,13 @@ describe('siso ask', () => {
     assert.equal(r.answers[0]?.record.ref, 'rules.json#migrations-forward');
   });
 
+  it('gives the same verdict however many answers are asked for', () => {
+    for (const q of [...answerable, ...unanswerable]) {
+      const verdicts = [1, 2, 3, 5, 20].map((limit) => SHELF.ask(str(q['q']), limit, [str(q['also'])]).known);
+      assert.equal(new Set(verdicts).size, 1, `${str(q['q'])}: ${verdicts.join(' ')}`);
+    }
+  });
+
   it('marks a dead end as one', () => {
     assert.match(formatAnswer(SHELF.ask('should a small team use bazel or nix', 3)), /DO NOT: Bazel/);
   });
