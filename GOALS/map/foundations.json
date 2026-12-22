@@ -72,6 +72,11 @@
      "from": "https://aws.amazon.com/builders-library/using-load-shedding-to-avoid-overload/"
     },
     {
+     "says": "Count what a stranger sends you while it comes in, and stop above a limit. Code that takes any amount is found here.",
+     "sure": "held",
+     "from": "packages/gates/mistakes.ts"
+    },
+    {
      "says": "Count only the answers that came in time. A server can be very busy and help nobody.",
      "sure": "said",
      "from": "https://aws.amazon.com/builders-library/using-load-shedding-to-avoid-overload/"
@@ -172,6 +177,11 @@
      "says": "Expect every step to run twice, and make the second time harmless.",
      "sure": "held",
      "from": "packages/contract/reliability.api.ts"
+    },
+    {
+     "says": "A job on a timer must skip its turn while the last run is still busy. One that does not is found here.",
+     "sure": "held",
+     "from": "packages/gates/mistakes.ts"
     },
     {
      "says": "Show how far it is, and let people stop it, once it takes more than 10 seconds.",

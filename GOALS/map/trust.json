@@ -197,6 +197,11 @@
      "from": "rules.json#secret-scan"
     },
     {
+     "says": "Keep them out of the log too. A line that writes all headers of a request is found here, because the login is in them.",
+     "sure": "held",
+     "from": "packages/gates/mistakes.ts"
+    },
+    {
      "says": "Change a leaked key at once. Taking it out of the code is not enough: 70% of the keys leaked in 2022 still worked in 2024.",
      "sure": "shown",
      "from": "https://www.gitguardian.com/state-of-secrets-sprawl-report-2025"
@@ -314,6 +319,11 @@
      "says": "A weak version of that rule fails our check.",
      "sure": "held",
      "from": "packages/ui-verify/ui-gate.ts"
+    },
+    {
+     "says": "Never follow an address out of a link to another site, and never let a typed cell run as a formula in a spreadsheet. Both are found here.",
+     "sure": "held",
+     "from": "packages/gates/mistakes.ts"
     },
     {
      "says": "Work through the ten most common weaknesses. Broken access rights are first on the list.",

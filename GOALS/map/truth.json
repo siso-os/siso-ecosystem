@@ -82,6 +82,11 @@
      "says": "Agents make this practical: half an hour instead of a night, and the agent writes the tests that were missing.",
      "sure": "said",
      "from": "https://www.youtube.com/watch?v=zcLPGC-tvgk&t=498s"
+    },
+    {
+     "says": "Do not take an agent's own tests as proof. In seven runs they all passed, and each time at least eight known mistakes were in the code.",
+     "sure": "shown",
+     "from": "corpus/strata/19-agents-at-work.json#S19-040"
     }
    ],
    "gap": "Planted bugs are small slips. Real ones are often a missing rule, or two parts that disagree.",

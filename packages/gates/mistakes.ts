@@ -1,11 +1,12 @@
 // Mistakes we have already paid for, found in any repo's JavaScript, TypeScript and Postgres migrations. Nothing to install:
-// the kit's own rules need its toolchain, and most repos do not carry the kit. Asked beforehand, agents did not look these
-// up, and all of them made the same three (S19-038). So the code is read instead.
+// the kit's own rules need its toolchain, and most repos do not carry the kit. Agents do not look these up, and they make the
+// same ones every time (S19-038, S19-040). So the code is read instead, and that works on a project we never saw (S19-041).
 import { lexJs, lineAt, lineStarts } from '../scan/scan.api.ts';
 import { lintMigration, statements } from './gates/migrations-forward.ts';
 
 export interface Mistake {
-  readonly rule: 'no-time-limit' | 'no-bound' | 'locks-the-table'; readonly file: string;
+  readonly rule: 'no-time-limit' | 'no-bound' | 'no-cap' | 'overlaps-itself' | 'secrets-in-text' | 'open-redirect' | 'csv-formula' | 'locks-the-table';
+  readonly file: string;
   /** First and last line of the call or statement, so a caller can keep to the lines a change touched. */
   readonly line: number; readonly end: number;
   readonly message: string; readonly fix: string;
@@ -44,6 +45,55 @@ function unbounded(argument: string): boolean {
   return !(/^\[[^]*\]$/.test(list) && !list.includes('...')) && !/\.slice\(\s*0\s*,\s*\d+\s*\)$/.test(list);
 }
 
+/** The function `name` written in this file, from its name to its last `}`. Empty when it comes from somewhere else. */
+function local(code: string, name: string): string {
+  const at = new RegExp(`\\b(?:function\\s+${name}\\b|(?:const|let|var)\\s+${name}\\s*=)`).exec(code);
+  if (!at) return '';
+  const open = code.indexOf('{', code.indexOf('(', at.index));
+  return open < 0 ? '' : code.slice(at.index, args(code, open).close + 1);
+}
+
+/** It looks at a flag, or at the run before it, that it also sets: `if (busy) return; busy = true;` */
+function takesTurns(body: string): boolean {
+  const asked = [...body.matchAll(/\bif\s*\(([^{};]*)\)/g)].flatMap((m) => (m[1] ?? '').match(/[A-Za-z_$][\w$]*/g) ?? []);
+  return asked.some((name) => new RegExp(`(?<![\\w$.])${name.replaceAll('$', '\\$')}\\s*=(?!=|>)`).test(body));
+}
+
+/** A timer that starts async work again without waiting for the last run. A name from another file may take turns by itself. */
+function overlaps(code: string, callback: string): boolean {
+  if (/^async\b/.test(callback)) return !takesTurns(callback);
+  const name = /\bvoid\s+([A-Za-z_$][\w$]*)\s*\(/.exec(callback) ?? /\bPromise\.resolve\(\)\.then\(\s*([A-Za-z_$][\w$]*)\s*\)/.exec(callback)
+    ?? /(?<![\w$.])([A-Za-z_$][\w$]*)\s*\([^()]*\)\s*\.(?:catch|then|finally)\b/.exec(callback);
+  if (!name?.[1] || takesTurns(callback)) return false;
+  const body = local(code, name[1]);
+  return body === '' ? new RegExp(`\\((?:[^()]*,)?\\s*${name[1]}\\s*[,):?]`).test(code.slice(0, code.indexOf(callback))) : !takesTurns(body);
+}
+
+/** All headers as text: by themselves, or as one field beside others of a request that came in. */
+const HEADERS = /\bJSON\.stringify\(\s*(?:(?:\w+\.)*headers\s*[,)]|\{[^{}]*?(?:\bheaders\s*:\s*|\.\.\.)(?:\w+\.)*req(?:uest)?\.headers\s*[,}])/g;
+const LOCAL_ONLY = /127\.0\.0\.1|localhost|loopback/;
+const NEXT = /\.get\(\s*(['"])(?:next|back|return|return_?to|redirect|redirect_?(?:to|uri|url)|continue|callback_?url)\1\s*\)/gi;
+
+/** What only the raw text shows, because it sits in strings. `code` says where a comment or a string begins. */
+function inText(text: string, code: string, add: (rule: Mistake['rule'], from: number, to: number, message: string, fix: string) => void): void {
+  for (const m of text.matchAll(NEXT)) {
+    // `safe(params.get('next'))`: some other function has the last word. `new URL(...)` around the address itself does not count.
+    const before = (code.slice(0, m.index).split('\n').at(-1) ?? '').replace(/\bnew\s+\w+\s*\((?:[^()]|\([^()]*\))*\)/g, ''), open = before.lastIndexOf('(');
+    const caller = before.slice(0, open);
+    const wrapped = open > before.lastIndexOf(')') && /[\w$]\s*$/.test(caller) && !/\b(?:if|while|switch|return)\s*$/.test(caller);
+    if (code[m.index] !== '.' || wrapped || /\.origin\b/.test(code)) continue;
+    add('open-redirect', m.index, m.index + m[0].length, 'whoever wrote the link decides where the browser goes next, also to another site',
+      'Resolve it with `new URL(next, home)` and send the browser there only when `.origin` is still ours. '
+      + 'A test for a leading `/` lets `/\\evil.example` through.');
+  }
+  const quotes = /\.replace(?:All)?\(\s*(?:\/"\/g|'"'|"\\"")\s*,\s*(?:'""'|"\\"\\""|`""`)\s*\)/.exec(text);
+  if (quotes && /csv/i.test(text) && !/\[[^\]\n]*=[^\]\n]*@[^\]\n]*\]|\[[^\]\n]*@[^\]\n]*=[^\]\n]*\]/.test(text)) {
+    add('csv-formula', quotes.index, quotes.index + quotes[0].length,
+      'a cell that begins with =, +, - or @ is run as a formula when a person opens this in Excel',
+      "When a person may open it, put a `'` before any typed value that begins with one of `= + - @`, a tab or a line break.");
+  }
+}
+
 function inCode(file: string, text: string): Mistake[] {
   const { code } = lexJs(text, file.endsWith('x')), starts = lineStarts(text), found: Mistake[] = [];
   const add = (rule: Mistake['rule'], from: number, to: number, message: string, fix: string): void => {
@@ -62,6 +112,31 @@ function inCode(file: string, text: string): Mistake[] {
     add('no-bound', m.index, close, 'this sends one request for every item at the same time, however many there are',
       'Work through the list with a fixed number at once, such as 10.');
   }
+  const reads = /\bfor\s+await\s*\(\s*(?:const|let|var)\s+\w+\s+of\s+(?:\w+\.)?(?:req|request)\s*\)|\b(?:req|request)\.on\(\s*(['"])data\1\s*,/g;
+  for (const m of LOCAL_ONLY.test(text) ? [] : text.matchAll(reads)) {
+    if (/^\s/.test(code.slice(m.index))) continue; // in a comment or a string
+    const from = m.index + m[0].length, after = code.slice(from), block = /^[^;\n]*\{/.exec(after);
+    const body = block ? after.slice(0, args(after, block[0].length - 1).close) : after.slice(0, after.search(/[;\n]|$/));
+    if (!/\+=|\.push\(/.test(body) || /[<>]/.test(body.replaceAll('=>', ''))) continue;
+    add('no-cap', m.index, m.index + m[0].length, 'this keeps everything the caller sends in memory, however much that is',
+      'Count the bytes as they come in, and stop with status 413 above a size that suits the route, such as 1 MB.');
+  }
+  for (const m of code.matchAll(/\bsetInterval\s*\(/g)) {
+    const { list, close } = args(code, m.index + m[0].length - 1);
+    if (!list[0] || !overlaps(code, list[0])) continue;
+    add('overlaps-itself', m.index, close, 'the timer starts the next run while the last one is still busy, so slow work is done twice at the same time',
+      'Skip a turn while the last run is busy (`if (busy) return; busy = true;` and `finally { busy = false; }`), '
+      + 'or start the next timer when the work is done.');
+  }
+  for (const m of code.matchAll(HEADERS)) {
+    const before = code.slice(0, m.index); // an argument or a field may go to a program that needs them. A sentence or a log does not.
+    if (!m[0].includes('{') && !/(?:\$\{|\+)\s*$/.test(before) && !/\b(?:console|log|logger)\.\w+\([^;]*$/.test(before)) continue;
+    add('secrets-in-text', m.index, m.index + m[0].length,
+      'all headers go into the text, and with them the cookie, the token and the API key of whoever called',
+      'Write only the headers you need by name, or hide the value of authorization, cookie and every name with token, key or secret in it. '
+      + 'Do the same for the body and the address.');
+  }
+  inText(text, code, add);
   return found;
 }
 
