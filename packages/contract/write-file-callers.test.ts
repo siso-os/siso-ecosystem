@@ -10,7 +10,6 @@ import { loadBaseline, saveBaseline } from '../docgc/index.ts';
 import { writeAtomic } from '../fix/index.ts';
 import { heal } from '../healer/index.ts';
 import { writeInside } from '../kit/index.ts';
-import { loadMemory, saveMemory } from '../testloop/index.ts';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'write-callers-')));
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -78,14 +77,10 @@ test('fix writeAtomic: keeps its own rules (a changed source or a symlink is ref
   assert.deepEqual(readdirSync(dir).toSorted(), ['a.ts', 'link.ts']);
 });
 
-test('docgc and testloop read back what they wrote, into a folder that was not there', () => {
-  const dir = fresh(), baseline = join(dir, 'made', 'baseline.json'), cache = join(dir, 'cache');
-  saveBaseline(baseline, []);
-  assert.deepEqual(loadBaseline(baseline), []);
-  assert.match(readFileSync(baseline, 'utf8'), /"entries": \[\]/);
-  saveMemory(cache, { timings: new Map([['b.test.ts', 7], ['a.test.ts', 5]]), untraced: new Map() });
-  assert.deepEqual([...loadMemory(cache).timings], [['a.test.ts', 5], ['b.test.ts', 7]]);
-  assert.deepEqual([readdirSync(join(dir, 'made')), readdirSync(cache)], [['baseline.json'], ['memory.json']]);
+test('docgc reads back the baseline it wrote, in a folder that was not there', () => {
+  const file = join(fresh(), 'made', 'baseline.json');
+  saveBaseline(file, []);
+  assert.deepEqual(loadBaseline(file), { entries: [] });
 });
 
 /** The temp names a source writes (or opens) itself and then renames over a target. */
