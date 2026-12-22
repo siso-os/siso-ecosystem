@@ -89,11 +89,10 @@ function workflow(bedrockRef: string, pushOnly: boolean, daemon: boolean, movedI
     ? '      - run: node .agents/siso-kit.ts prove . check --verify-live\n'
     : "      - if: github.event_name != 'pull_request'\n        run: node .agents/siso-kit.ts prove . check --verify-live\n";
   // Without pull requests there is nothing to cancel.
-  const oneAtATime = pushOnly ? '' : `# A pull request needs its newest commit checked. On main each commit keeps its own check: no other run may cancel it.
-concurrency:
-  group: verify-\${{ github.workflow }}-\${{ github.event.pull_request.number || github.sha }}
-  cancel-in-progress: \${{ github.event_name == 'pull_request' }}
-`;
+  const why = '# A pull request needs its newest commit checked. On main each commit keeps its own check: no other run may cancel it.';
+  const group = '  group: verify-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}';
+  const cancel = "  cancel-in-progress: ${{ github.event_name == 'pull_request' }}";
+  const oneAtATime = pushOnly ? '' : `${why}\nconcurrency:\n${group}\n${cancel}\n`;
   return `# verify (stamped by siso-kit): pinned actions, exact Node, pre-baked runner-store + cached bedrock at a
 # pinned commit, NODE_COMPILE_CACHE, single-pass typecheck + verify + strict-test-assert, live receipt re-proof on trunk. Kit-owned: edit it in the kit.
 name: verify
