@@ -207,6 +207,13 @@ test('against a base, only a changed row, planted file or file the guard loads i
     assert.deepEqual(near(), []);
     writeFileSync(join(repo, 'src/deep.ts'), 'export const same = 2;\n');
     assert.deepEqual(near(), ['A'], 'a file its guard loads through another');
+    const direct = (): readonly string[] =>
+      touchedSince(repo, base, readLedgers(repo, ['SCARS.json']), ['SCARS.json'], true).map((s) => s.key);
+    assert.deepEqual(direct(), [], 'direct leaves that to the full run');
+    writeFileSync(join(repo, 'src/other.ts'), `${PAY}// touched\n`);
+    assert.deepEqual(direct(), ['B'], 'a planted file');
+    writeFileSync(join(repo, 'src/catches.test.ts'), `${CATCHES}// touched\n`);
+    assert.deepEqual(direct(), ['A', 'B'], 'a guard');
   });
 });
 
@@ -241,16 +248,16 @@ test('the command: 0 when every bug is caught, 1 on a hollow guard or a debt, 2 
     git(repo, 'tag', 'v1.0.0');
     assert.match(run('--replant', '--base', 'last-release', '--jobs', '1').stdout, /PASS old bugs put back: 1 of 1 .* rows carry their bug\n$/);
     save(repo, [row('REAL', 'src/catches.test.ts', BUG), row('NEW', 'src/catches.test.ts')]);
-    const since = run('--replant', '--base', 'last-release', '--touched', '--json');
+    const since = run('--replant', '--base', 'last-release', '--touched', '--direct', '--json');
     assert.deepEqual([since.status, /"debts": \[\n {4}"NEW: new, with no plant/.test(since.stdout)], [1, true], since.stdout + since.stderr);
     writeFileSync(join(repo, 'more.json'), ledger([row('REAL', 'src/hollow.test.ts', BUG)]));
     const both = run('--replant', '--ledger', 'SCARS.json', '--ledger', 'more.json', '--only', 'more.json#REAL', '--timeout', '60');
     assert.match(both.stdout, /^MISSED more\.json#REAL .*\nFAIL old bugs put back: 0 of 1 caught by their guard; 2 of 3 rows/);
-    for (const [flag, ...value] of [['--ledger', 'x'], ['--base', 'x'], ['--touched'], ['--only', 'x'], ['--jobs', '1'], ['--timeout', '1']]) {
+    for (const [flag, ...value] of [['--ledger', 'x'], ['--base', 'x'], ['--touched'], ['--direct'], ['--only', 'x'], ['--jobs', '1'], ['--timeout', '1']]) {
       const alone = run(String(flag), ...value);
       assert.deepEqual([alone.status, alone.stderr.split('\n')[0]], [2, `siso-scar-guards: ${String(flag)} needs --replant`]);
     }
-    for (const args of [['--touched'], ['--jobs', '0'], ['--only', 'NOPE'], ['--base', 'nope'], ['--ledger', 'none.json']]) {
+    for (const args of [['--touched'], ['--base', base, '--direct'], ['--jobs', '0'], ['--only', 'NOPE'], ['--base', 'nope'], ['--ledger', 'none.json']]) {
       assert.equal(run('--replant', ...args).status, 2, args.join(' '));
     }
   });

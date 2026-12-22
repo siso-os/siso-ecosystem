@@ -112,8 +112,10 @@ code, so it guards nothing. `BROKEN` means nothing was proved: the edit only cra
 found because the code moved (aim it at the line that holds the bug shut now).
 
 With `--base`, a new row without its bug is refused, and so is a row that lost it. When a bug can no longer happen, remove its row
-and say why in the ledger: `"retired": { "<id>": "<why>" }`. `--touched` follows what a guard imports, not what a program it
-starts loads, so run all of them before a release.
+and say why in the ledger: `"retired": { "<id>": "<why>" }`.
+
+`--touched` follows what a guard imports, not what a program it starts loads, so run all of them before a release. Where guards
+import most of the repo, add `--direct`: only a change to the row, its planted file or its guard counts.
 
 ## Send an improvement back
 

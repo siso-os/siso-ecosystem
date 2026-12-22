@@ -1,9 +1,10 @@
 // siso-scar-guards: run every `.test.ts` machineGuard SCARS.json names, so a scar's guard is executed, not just present.
 //   siso-scar-guards.ts [--repo DIR] [--json]
 // With --replant it asks the harder question: with the old bug put back, does its guard go red? (../replant.ts)
-//   siso-scar-guards.ts --replant [--repo DIR] [--ledger FILE]... [--base REF [--touched]] [--only ID,..] [--jobs N] [--timeout SEC] [--json]
+//   siso-scar-guards.ts --replant [--repo DIR] [--ledger FILE]... [--base REF [--touched [--direct]]] [--only ID,..] [--jobs N] [--timeout SEC] [--json]
 //   --base REF  a row that is new since REF needs its bug, and none may lose it (last-release: the newest v* tag)
-//   --touched   run only the plants whose row, file or guard changed since then
+//   --touched   run only the plants whose row, file or guard changed since then, or a file the guard loads
+//   --direct    not for a file the guard loads: for a repo whose guards load most of it, beside a full run elsewhere
 // Exit 0 = every guard ran >= 1 test and all passed (or SCARS.json names no .test.ts guard), 1 = a guard failed,
 // skipped, registered nothing, is missing, none executed or missed its own bug, 2 = usage.
 import { realpathSync } from 'node:fs';
@@ -14,12 +15,14 @@ import { runScarGuardTests } from '../repo-vaccines.ts';
 import { lastRelease, LEDGER, readLedgers, replantScars, touchedSince, unplantedNews } from '../replant.ts';
 
 const USAGE = 'usage: siso-scar-guards.ts [--repo DIR] [--json]\n'
-  + '       siso-scar-guards.ts --replant [--repo DIR] [--ledger FILE]... [--base REF [--touched]] [--only ID,..] [--jobs N] [--timeout SEC] [--json]';
-const REPLANT_ONLY = ['ledger', 'base', 'touched', 'only', 'jobs', 'timeout'] as const;
+  + '       siso-scar-guards.ts --replant [--repo DIR] [--ledger FILE]... [--base REF [--touched [--direct]]] [--only ID,..] [--jobs N]'
+  + ' [--timeout SEC] [--json]';
+const REPLANT_ONLY = ['ledger', 'base', 'touched', 'direct', 'only', 'jobs', 'timeout'] as const;
 
 const parse = (argv: readonly string[]) => parseArgs({ args: [...argv], options: {
   repo: { type: 'string' }, json: { type: 'boolean' }, replant: { type: 'boolean' }, ledger: { type: 'string', multiple: true },
-  base: { type: 'string' }, touched: { type: 'boolean' }, only: { type: 'string' }, jobs: { type: 'string' }, timeout: { type: 'string' } } }).values;
+  base: { type: 'string' }, touched: { type: 'boolean' }, direct: { type: 'boolean' },
+  only: { type: 'string' }, jobs: { type: 'string' }, timeout: { type: 'string' } } }).values;
 type Flags = ReturnType<typeof parse>;
 
 /** The parsed flags, or the parse error's message. */
@@ -29,6 +32,7 @@ function flags(argv: readonly string[]): Flags | string {
   const stray = v.replant === true ? undefined : REPLANT_ONLY.find((k) => v[k] !== undefined);
   if (stray !== undefined) return `--${stray} needs --replant`;
   if (v.touched === true && v.base === undefined) return '--touched needs --base';
+  if (v.direct === true && v.touched !== true) return '--direct needs --touched';
   for (const k of ['jobs', 'timeout'] as const) if (v[k] !== undefined && !/^[1-9]\d{0,4}$/.test(v[k])) return `--${k} must be a whole number above 0`;
   return v;
 }
@@ -40,7 +44,7 @@ function replantMain(v: Flags): number {
   if (unknown !== undefined) throw new Error(`--only ${unknown}: no such row`);
   const base = v.base === 'last-release' ? lastRelease(repo) : v.base;
   const debts = base === undefined ? [] : unplantedNews(repo, base, ledgers);
-  const near = base === undefined || v.touched !== true ? all : touchedSince(repo, base, all, ledgers);
+  const near = base === undefined || v.touched !== true ? all : touchedSince(repo, base, all, ledgers, v.direct === true);
   const report = replantScars(repo, only ? near.filter((s) => only.includes(s.key)) : near, all, {
     ...(v.jobs === undefined ? {} : { jobs: Number(v.jobs) }), ...(v.timeout === undefined ? {} : { timeoutSec: Number(v.timeout) }) });
   const ok = report.ok && debts.length === 0;

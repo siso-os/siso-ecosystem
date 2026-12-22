@@ -105,8 +105,9 @@ export function unplantedNews(repo: string, base: string, ledgers: readonly stri
 }
 
 /** The rows a change can have reached: the row itself, the planted file, or any file the guard loads differs from the base. What
- *  only a program the guard starts would load is not followed: a run of every row is what covers that. */
-export function touchedSince(repo: string, base: string, scars: readonly PlantedScar[], ledgers: readonly string[]): readonly PlantedScar[] {
+ *  only a program the guard starts would load is not followed: a run of every row is what covers that. `direct` leaves out what the
+ *  guard loads, for a repo whose guards each load most of it. */
+export function touchedSince(repo: string, base: string, scars: readonly PlantedScar[], ledgers: readonly string[], direct = false): readonly PlantedScar[] {
   const names = git(repo, ['diff', '--name-only', '--relative', '-z', base]);
   if (names === null) throw new Error(`cannot compare with ${base}`);
   const changed = new Set(names.split('\0'));
@@ -114,9 +115,9 @@ export function touchedSince(repo: string, base: string, scars: readonly Planted
     const before = git(repo, ['show', `${base}:./${l}`]);
     return before === null ? [] : readPlants(before, l).map((s): [string, string] => [s.key, JSON.stringify(s)]);
   }));
-  const graph = makeGraph(repo);
-  const near = (s: PlantedScar): boolean => s.plant !== null && (changed.has(s.plant.file) || old.get(s.key) !== JSON.stringify(s)
-    || graph.closure(s.guard).files.some((f) => changed.has(f)));
+  const graph = direct ? null : makeGraph(repo);
+  const near = (s: PlantedScar): boolean => s.plant !== null && (changed.has(s.plant.file) || changed.has(s.guard)
+    || old.get(s.key) !== JSON.stringify(s) || graph?.closure(s.guard).files.some((f) => changed.has(f)) === true);
   return scars.filter((s) => s.problem !== null || near(s));
 }
 
