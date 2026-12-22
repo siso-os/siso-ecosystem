@@ -41,7 +41,8 @@ describe('mistakes we have already paid for', () => {
   });
 
   it('finds a body read without a cap, in both ways of reading one', () => {
-    each(['no-cap'], "req.on('data',\n  (c) => { body += c; });", 'for await (const c of req) text += c;', 'for await (const chunk of request) {\n  chunks.push(chunk);\n}',
+    each(['no-cap'], "req.on('data',\n  (c) => { body += c; });",
+      'for await (const c of req) text += c;', 'for await (const chunk of request) {\n  chunks.push(chunk);\n}',
       "req.on('data', (c) => { body += c; });", 'req.on("data", (c) => chunks.push(c));', 'for await (const c of ctx.req) parts.push(c)');
     each([], 'for await (const c of req) { n += c.length; if (n > MOST) throw tooLarge(); parts.push(c); }', 'for await (const line of file) text += line;',
       "req.on('data', (c) => { size += c.length; if (size > MOST) req.destroy(); else parts.push(c); });", "req.on('end', () => { done += 1; });",
