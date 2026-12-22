@@ -291,7 +291,9 @@
    "asked": [
     "spinner or skeleton",
     "empty page when there is no data",
-    "what to show when it fails"
+    "what to show when it fails",
+    "the page is stuck on loading",
+    "the list looks empty because the request failed"
    ],
    "ideal": "They always know what is happening and what they can do about it.",
    "needs": [
@@ -299,6 +301,21 @@
     "truth/real-users"
    ],
    "today": [
+    {
+     "says": "A list is waiting, failed, or has its rows. In an app started here each reads differently, so \"none yet\" can only mean none.",
+     "sure": "held",
+     "from": "packages/ui-recipes/ui-recipes.test.ts"
+    },
+    {
+     "says": "Put what people came to read into the page itself. We cut the data off on 49 of our pages, and the 35 built that way read the same.",
+     "sure": "shown",
+     "from": "corpus/strata/20-paid-for-once.json#S20-028"
+    },
+    {
+     "says": "The other 14 broke, and one of them said so. Two claimed there was nothing, and seven said \"Opening…\" without end.",
+     "sure": "shown",
+     "from": "corpus/strata/20-paid-for-once.json#S20-028"
+    },
     {
      "says": "Answer the tap at once. After 1 second show that it is working, and after 10 seconds how far it is.",
      "sure": "said",
@@ -325,8 +342,12 @@
      "from": "corpus/strata/11-design-system-and-universal-knowledge.json#S11-UI-P0041"
     }
    ],
-   "gap": "These states are seldom looked at, because they are hard to call up.",
-   "next": "Cut the connection behind every screen in turn, take a picture of each, and read them as a visitor would."
+   "gap": "We cut the line cleanly. What people really have is a slow line that drops things, and nobody has looked at our pages on one.",
+   "next": "Mend the 14 pages, cut the data off again, and keep that as a check every site of ours has to pass.",
+   "failed": [
+    "Waiting for the sign-in service before showing a page that needs no sign-in: when that service did not answer, every page of the site stayed shut. (corpus/strata/20-paid-for-once.json#S20-028)",
+    "A loader that turns every failure into nothing: the page then told people that nothing matched. (corpus/strata/20-paid-for-once.json#S20-028)"
+   ]
   },
   {
    "id": "beauty/words",
