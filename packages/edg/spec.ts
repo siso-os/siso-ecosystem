@@ -13,6 +13,8 @@ export type Scalar = string | number | boolean | null;
 export interface FieldSpec {
   readonly name: string; readonly type: FieldType; readonly tag: Sensitivity;
   readonly required: boolean; readonly nullable: boolean; readonly generated: boolean; readonly unique?: boolean;
+  /** Written when the row is made and never again: no tier may update it, and nobody may delete the row. */
+  readonly once?: boolean;
   readonly max?: number; readonly min?: number; readonly values?: readonly string[]; readonly default?: Scalar; readonly ref?: string;
 }
 export interface ScopeSpec {
@@ -109,7 +111,7 @@ function parseDefault(raw: string, type: FieldType, field: string): Scalar {
 }
 
 interface FieldOpts {
-  required: boolean; nullable: boolean; generated: boolean; unique?: boolean;
+  required: boolean; nullable: boolean; generated: boolean; unique?: boolean; once?: boolean;
   max?: number; min?: number; values?: string[]; def?: Scalar; ref?: string;
 }
 
@@ -124,6 +126,7 @@ function fieldOptions(name: string, type: FieldType, rest: readonly string[]): F
       case "nullable": o.nullable = true; break;
       case "generated": o.generated = true; break;
       case "unique": o.unique = true; break;
+      case "once": o.once = true; break;
       case "max": o.max = int(val, `max of ${name}`); break;
       case "min": o.min = int(val, `min of ${name}`); break;
       case "values": o.values = val.split("|").map((v) => {
@@ -159,6 +162,7 @@ function parseField(name: string, dsl: string): FieldSpec {
   return {
     name, type, tag, required: o.required, nullable: o.nullable, generated: o.generated,
     ...(o.unique ? { unique: true } : {}),
+    ...(o.once ? { once: true } : {}),
     ...(o.max === undefined ? {} : { max: o.max }),
     ...(o.min === undefined ? {} : { min: o.min }),
     ...(o.values === undefined ? {} : { values: o.values }),
@@ -366,9 +370,14 @@ interface Acc { fields: Set<string>; scopes: Set<string>; rules: Set<number> }
 
 function expand(spec: Spec, rule: RuleSpec, action: Action): readonly string[] {
   const isRead = READ_ACTIONS.has(action);
+  const once = action === "update" || action === "delete" ? spec.fields.filter((f) => f.once).map((f) => f.name) : [];
+  const broken = action === "delete" ? once[0] : once.find((f) => rule.fields !== "*" && rule.fields.includes(f));
+  if (broken !== undefined) {
+    throw new EdgSpecError("EDG_ONCE", `${spec.entity} rule #${rule.index}: ${broken} is written once, so nobody may ${action} it; add a row that corrects it`);
+  }
   if (action === "delete") return [];
   if (rule.fields !== "*") return rule.fields;
-  return isRead ? spec.fields.filter((f) => f.tag !== "secret").map((f) => f.name) : writableFields(spec);
+  return isRead ? spec.fields.filter((f) => f.tag !== "secret").map((f) => f.name) : writableFields(spec).filter((f) => !once.includes(f));
 }
 
 function tierPlan(spec: Spec, tier: TierSpec, role: string): TierPlan {

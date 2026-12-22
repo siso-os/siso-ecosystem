@@ -450,7 +450,10 @@
     "refund and double entry",
     "totals do not add up",
     "customer paid but the order was cancelled",
-    "checkout completed but the payment has not arrived"
+    "checkout completed but the payment has not arrived",
+    "can we edit a transaction after the money moved",
+    "how do I correct a wrong ledger entry",
+    "somebody changed the amount after the payment was posted"
    ],
    "ideal": "The books balance after every event, and any penny can be traced.",
    "needs": [
@@ -467,6 +470,11 @@
      "says": "When you split an amount, the parts must add up to the whole again, down to the last penny.",
      "sure": "held",
      "from": "packages/contract/money.ts"
+    },
+    {
+     "says": "Write an amount with its row and never again. When it was wrong, a second row corrects it, and both stay. In our starting apps the database gives nobody the right to change or delete money that was posted.",
+     "sure": "held",
+     "from": "packages/packs/universal-starter.test.ts"
     },
     {
      "says": "Write every movement twice, once where it leaves and once where it arrives. If the two sides differ, something is wrong.",
