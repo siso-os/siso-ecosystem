@@ -15,7 +15,7 @@ const git = (cwd: string, ...args: string[]): string => {
 };
 
 interface Ran { readonly code: number | null; readonly out: string; readonly err: string }
-interface Machine { readonly app: string; readonly kit: string; readonly calls: () => string[]; readonly run: (env?: NodeJS.ProcessEnv) => Ran }
+interface Machine { readonly client: string; readonly kit: string; readonly calls: () => string[]; readonly run: (env?: NodeJS.ProcessEnv) => Ran }
 
 /** A machine that has never seen the kit: a client repo, the public repo, an empty store and no checkout beside it. */
 function machine(t: TestContext): Machine {
@@ -40,7 +40,7 @@ function machine(t: TestContext): Machine {
   };
   for (const k of ['SISO_KIT', 'SISO_BEDROCK', 'NODE_TEST_CONTEXT']) delete base[k];
   return {
-    app: join(root, 'work/app'), kit: join(root, 'store', ref),
+    client: join(root, 'work/app'), kit: join(root, 'store', ref),
     calls: () => (existsSync(join(root, 'npm.log')) ? readFileSync(join(root, 'npm.log'), 'utf8').trim().split('\n') : []),
     run: (env = {}) => {
       const opts = { cwd: join(root, 'work/app'), env: { ...base, ...env }, encoding: 'utf8' } as const;
@@ -80,25 +80,25 @@ test('a dead link where the packages should be is replaced', (t) => {
   const m = machine(t);
   m.run();
   rmSync(join(m.kit, 'node_modules'), { recursive: true });
-  symlinkSync(join(m.app, 'gone'), join(m.kit, 'node_modules'));
+  symlinkSync(join(m.client, 'gone'), join(m.kit, 'node_modules'));
   assert.equal(m.run().code, 0);
   assert.ok(lstatSync(join(m.kit, 'node_modules')).isDirectory());
 });
 
 test('a kit that can be had from nowhere is refused, and the message names the place it asked', (t) => {
   const m = machine(t);
-  const r = m.run({ SISO_KIT_ORIGIN: join(m.app, 'no-such-repo') });
+  const r = m.run({ SISO_KIT_ORIGIN: join(m.client, 'no-such-repo') });
   assert.equal(r.code, 2);
   assert.match(r.err, /in no checkout .* could not be fetched from .*no-such-repo/);
 });
 
 test('a checkout beside the repo that has not seen the commit yet fetches it, before the public repo is asked', (t) => {
   const m = machine(t);
-  const beside = join(m.app, '..', 'siso-ecosystem'), source = join(m.app, '../../public');
-  git(join(m.app, '..'), 'clone', '-q', source, beside); // before the commit: a local clone copies every object there is
+  const beside = join(m.client, '..', 'siso-ecosystem'), source = join(m.client, '../../public');
+  git(join(m.client, '..'), 'clone', '-q', source, beside); // before the commit: a local clone copies every object there is
   git(source, 'commit', '-q', '--allow-empty', '-m', 'later');
   const later = git(source, 'rev-parse', 'HEAD');
-  putIn(m.app, { 'kit.lock': JSON.stringify({ schema: 'siso.kit-lock/2', bedrockRef: later }) });
-  const r = m.run({ SISO_KIT_ORIGIN: join(m.app, 'no-such-repo') });
+  putIn(m.client, { 'kit.lock': JSON.stringify({ schema: 'siso.kit-lock/2', bedrockRef: later }) });
+  const r = m.run({ SISO_KIT_ORIGIN: join(m.client, 'no-such-repo') });
   assert.deepEqual([r.code, r.out], [0, 'ran the kit\n'], r.err);
 });
