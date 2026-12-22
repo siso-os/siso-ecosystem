@@ -60,6 +60,14 @@ test('a file runs as it does under Node alone, and the second process takes it f
   assert.match(node('main.ts', at).stdout, /^🎬/, 'read from the cache, not stripped again');
 });
 
+test('a warning the program gives itself is still shown, in the run that strips', () => {
+  put('warns.ts', "const said: string = 'planted warning'\nprocess.emitWarning(said)\n");
+  const { status, stderr } = node('warns.ts', cache());
+  assert.equal(status, 0);
+  assert.match(stderr, /Warning: planted warning/);
+  assert.doesNotMatch(stderr, /ExperimentalWarning/);
+});
+
 test('a stack trace names the same file, line and column', () => {
   put('throws.ts', "import { fails } from './shape.ts'\ntype Unused = { a: string }\n\nfails('from line four' as string)\n");
   const { status, stderr } = same('throws.ts');
