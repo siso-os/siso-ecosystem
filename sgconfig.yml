@@ -1,4 +1,4 @@
-# ast-grep: the v1 rules (ban-*), the v2 bypass-family rules (v2-*, five with a mechanical `fix:`) and the nine v3
+# ast-grep: the v1 rules (ban-*), the v2 bypass-family rules (v2-*, five with a mechanical `fix:`) and the eight v3
 # floor rules (audit-compiled bug classes); gates v2 (packages/gates/v2/expanded-rules.ts) is the authority for v1/v2,
 # these run in the editor, in `ast-grep scan`, and as codemods (`ast-grep scan --update-all`). Opt-in v3 rules live in
 # packages/lint/ast-grep/opt-in/sgconfig.yml; the floor obeys packages/lint/rule-pruner.ts (2 strikes, cap 60).

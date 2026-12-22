@@ -1,4 +1,4 @@
-// Proves the fourteen v3 ast-grep rules (nine in the default floor, five opt-in): structure (ids, files, cases,
+// Proves the thirteen v3 ast-grep rules (eight in the default floor, five opt-in): structure (ids, files, cases,
 // snapshots), `ast-grep test` for both configs (every invalid case caught, every valid case clean, snapshots equal) and
 // a real `ast-grep scan` over planted files that proves `files:` scoping and that the opt-in rule stays out of the floor.
 // The binary is required: the locator fails closed, so a missing ast-grep fails this test instead of skipping it.
@@ -18,7 +18,6 @@ const optInRoot = join(packRoot, 'ast-grep', 'opt-in');
 export const V3_RULE_IDS: readonly string[] = [
   'v3-symlink-main-guard', 'v3-prod-null-port-stub', 'v3-delete-before-await', 'v3-mutating-array-sort',
   'v3-dynamic-regex-redos', 'v3-number-money-subtract', 'v3-hardcoded-export-limit', 'v3-for-update-without-advisory-lock',
-  'v3-handwritten-atomic-write',
 ];
 /** Opt-in only (ast-grep/opt-in/sgconfig.yml): Layer-1 types own the first two, the last three are not zero-FP yet. */
 export const V3_OPT_IN_RULE_IDS: readonly string[] = [
@@ -47,8 +46,8 @@ export function caseCounts(yml: string): { readonly valid: number; readonly inva
 }
 
 describe('v3 ast-grep rules', () => {
-  test('exactly the fourteen v3 rules ship (nine floor + five opt-in), each with a message, note and severity', () => {
-    assert.equal(V3_RULE_IDS.length + V3_OPT_IN_RULE_IDS.length, 14);
+  test('exactly the thirteen v3 rules ship (eight floor + five opt-in), each with a message, note and severity', () => {
+    assert.equal(V3_RULE_IDS.length + V3_OPT_IN_RULE_IDS.length, 13);
     for (const { ids, root } of RULE_SETS) {
       const files = readdirSync(join(root, 'rules')).filter((f) => f.startsWith('v3-') && f.endsWith('.yml')).toSorted();
       assert.deepEqual(files, ids.map((id) => `${id}.yml`).toSorted());

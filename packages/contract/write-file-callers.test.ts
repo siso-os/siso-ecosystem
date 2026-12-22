@@ -5,6 +5,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathS
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { writeAtomic } from '../fix/index.ts';
 import { heal } from '../healer/index.ts';
 import { writeInside } from '../kit/index.ts';
@@ -73,4 +74,22 @@ test('fix writeAtomic: keeps its own rules (a changed source or a symlink is ref
   assert.throws(() => writeAtomic(join(dir, 'link.ts'), 'two', 'four'), /source changed since it was planned/);
   assert.equal(readFileSync(file, 'utf8'), 'two');
   assert.deepEqual(readdirSync(dir).toSorted(), ['a.ts', 'link.ts']);
+});
+
+/** The temp names a source writes (or opens) itself and then renames over a target. */
+const handWritten = (source: string): string[] => [...source.matchAll(/\brenameSync\(([^,\n]+),/g)].map((m) => m[1] ?? '')
+  .filter((tmp) => source.includes(`writeFileSync(${tmp},`) || source.includes(`openSync(${tmp},`));
+
+test('Bedrock keeps one writer: no other file writes a temp and renames it over the target', () => {
+  assert.deepEqual(handWritten("writeFileSync(tmp, src)\nrenameSync(tmp, file)"), ['tmp'], 'the old healer copy is caught');
+  assert.deepEqual(handWritten("const fd = openSync(part, 'wx'); renameSync(part, file)"), ['part']);
+  assert.deepEqual(handWritten('writeFileSync(`${to}.new`, b); renameSync(`${to}.new`, to)'), ['`${to}.new`']);
+  assert.deepEqual(handWritten('writeFileSync(a, b)\nrenameSync(oldDir, newDir)'), [], 'a plain write beside a folder rename is not one');
+  const root = fileURLToPath(new URL('../../', import.meta.url));
+  const files = ['bin', 'packages'].flatMap((d) => readdirSync(join(root, d), { recursive: true, encoding: 'utf8' }).map((f) => join(d, f)))
+    .filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts') && !f.includes('node_modules'));
+  assert.ok(files.length > 200, `read ${String(files.length)} files`);
+  // strip-cache.ts loads as a data: URL and cannot import; siso-ach-mutate.ts converts once the branch that holds it has landed.
+  const known = ['packages/contract/write-file.ts', 'packages/testloop/strip-cache.ts', 'packages/truth/bin/siso-ach-mutate.ts'];
+  assert.deepEqual(files.filter((f) => handWritten(readFileSync(join(root, f), 'utf8')).length > 0).toSorted(), known, 'call writeFileWhole instead');
 });
