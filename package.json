@@ -45,7 +45,7 @@
     "./package.json": "./package.json"
   },
   "bin": {
-    "siso": "./bin/siso.ts",
+    "siso-bedrock": "./bin/siso.ts",
     "siso-agent-kit": "./bin/siso-agent-kit.ts",
     "siso-autoupdate": "./bin/siso-autoupdate.ts",
     "siso-bench": "./bin/siso-bench.ts",

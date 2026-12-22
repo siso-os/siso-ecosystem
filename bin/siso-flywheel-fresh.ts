@@ -145,7 +145,8 @@ export function flywheelState(repo: string, opts: { readonly requireSignature?: 
   const commit = commitOfTree(repo, tree);
   if (commit === null) {
     const shallow = git(repo, ['rev-parse', '--is-shallow-repository']).out.trim() === 'true';
-    return bad([`${file}: tree ${tree.slice(0, 12)} is no commit's tree in this history${shallow ? ' (a shallow clone: fetch-depth: 0)' : ''}: a made-up receipt`]);
+    const why = shallow ? ' (a shallow clone: fetch-depth: 0)' : '';
+    return bad([`${file}: tree ${tree.slice(0, 12)} is no commit's tree in this history${why}: a made-up receipt`]);
   }
   out.push(...evidenceProblems(repo, file, o, commit));
   const changed = [...git(repo, ['diff', '--name-only', commit, '--']).out.split('\n'),
