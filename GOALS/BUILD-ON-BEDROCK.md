@@ -31,7 +31,7 @@ except the final `--apply`.
 | Tables, access rules and typed handlers | `packages/edg`, compiled from one `graph.edg.json` | Generated into its own repo |
 | Quality checks, agent rules, CI | `bin/siso-kit.ts` | Stamped in, pinned by `kit.lock` |
 | Regression runner, anti-fake checks, parity ledger, database role guard | `bin/siso.ts adopt` | Copied in, pinned by `.upstream-graft.json` |
-| Rules for a ledger, permissions and approvals | `packages/packs/horizontal-physics.ts` | **Not yet:** import from a checkout only |
+| Rules for a ledger, permissions and approvals | `bin/siso.ts adopt --add business-core` | Copied to `packages/business-core`, pinned by `.upstream-graft.json` |
 | Money, parsing, retries, safe logging | `packages/contract` | **Not yet:** import from a checkout only |
 | Postgres test cluster, migration safety, query types | `packages/db` | Development only, from a checkout |
 | Signed pull deploys with rollback | `packages/deploy` | From a checkout |
@@ -76,6 +76,13 @@ node bin/siso-kit.ts init <client> --name <name>    # add the full kit
 ```
 
 Copied code runs without Bedrock on the server. That matters: a live product must not depend on this checkout.
+
+`--add` copies the module's test as well and prints a `ciHook`: the command that runs it. Put that line in the client's
+CI. It fails if the test file is ever deleted.
+
+- `adopt` never replaces a file the client wrote or edited. It names the file and stops, unless you pass `--force`.
+- The modules use `import`. A client whose `package.json` says `"type": "commonjs"` sees the `ciHook` fail, so change
+  that setting first.
 
 ## Send an improvement back
 

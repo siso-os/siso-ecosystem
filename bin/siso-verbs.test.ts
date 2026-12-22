@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
@@ -110,6 +110,13 @@ test('siso adopt --upgrade exits 1 on conflict, siso merkle rejects JSON 42 and 
   assert.equal(upConflict.status, 1, 'adopt --upgrade must exit 1 on conflicts');
   const upForce = runSiso(['adopt', '--upgrade', dir, '--force']);
   assert.equal(upForce.status, 0, upForce.stderr);
+  const own = join(dir, 'ops/graft/feature-parity/feature-parity.ts');
+  mkdirSync(join(own, '..'), { recursive: true });
+  writeFileSync(own, '// the client wrote this\n');
+  const refused = runSiso(['adopt', '--add', 'feature-parity', dir]);
+  assert.equal(refused.status, 1, 'adopt --add must refuse a file the client wrote');
+  assert.equal(readFileSync(own, 'utf8'), '// the client wrote this\n');
+  assert.equal(runSiso(['adopt', '--add', 'feature-parity', dir, '--force']).status, 0, '--force is the way through it offers');
 
   const badNum = join(dir, 'num.json');
   writeFileSync(badNum, '42\n');

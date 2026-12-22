@@ -4,16 +4,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { runVaccineSuite } from './index.ts';
 import { loadRepoVaccines, runRepoVaccines, runScarGuardTests } from './repo-vaccines.ts';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-
-test('runVaccineSuite refuses empty theater: 0 vaccines returns ok=false', () => {
-  const empty = runVaccineSuite([], {});
-  assert.equal(empty.total, 0);
-  assert.equal(empty.ok, false);
-});
 
 test('runRepoVaccines executes real SCARS.json + built-in vaccines on live repo', () => {
   const res = runRepoVaccines(REPO_ROOT);

@@ -951,6 +951,34 @@
       ]
     },
     {
+      "id": "kit.adopt",
+      "module": "kit",
+      "kind": "invariant",
+      "title": "siso adopt copies a module with its test, prints a command that runs it, and never overwrites a client's own file",
+      "owner": "bedrock",
+      "harm": 2,
+      "paths": [
+        "packages/kit/adopt.ts",
+        "packages/kit/adopt.test.ts",
+        "packages/vaccines/vaccine.ts",
+        "packages/vaccines/vaccine.test.ts",
+        "packages/truth/reality-gates.ts",
+        "packages/truth/test/reality-gates.test.ts",
+        "packages/truth/feature-parity.ts",
+        "packages/truth/test/feature-parity.test.ts",
+        "packages/db/non-superuser-guard.ts",
+        "packages/db/non-superuser-guard.test.ts",
+        "packages/packs/horizontal-physics.ts",
+        "packages/packs/horizontal-physics.test.ts"
+      ],
+      "verifier": "node --test packages/kit/adopt.test.ts",
+      "planted": [
+        "M-V310-ADOPT-SHIPS-TEST",
+        "M-V310-ADOPT-NAMES-TEST",
+        "M-V310-ADOPT-KEEPS-CLIENT-FILE"
+      ]
+    },
+    {
       "id": "kit.ratchet-codemod",
       "module": "kit",
       "kind": "invariant",

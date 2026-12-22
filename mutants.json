@@ -1683,6 +1683,36 @@
       "author": "adopt-business-core"
     },
     {
+      "id": "M-V310-ADOPT-SHIPS-TEST",
+      "invariant": "kit.adopt",
+      "file": "packages/kit/adopt.ts",
+      "search": "[...spec.sourceFiles, spec.testFile]",
+      "replace": "[...spec.sourceFiles]",
+      "test": "node --test packages/kit/adopt.test.ts",
+      "tier": "unit",
+      "author": "adopt-business-core"
+    },
+    {
+      "id": "M-V310-ADOPT-NAMES-TEST",
+      "invariant": "kit.adopt",
+      "file": "packages/kit/adopt.ts",
+      "search": "${targetDir}/${basename(testFile)}`",
+      "replace": "${targetDir}/*.test.ts`",
+      "test": "node --test packages/kit/adopt.test.ts",
+      "tier": "unit",
+      "author": "adopt-business-core"
+    },
+    {
+      "id": "M-V310-ADOPT-KEEPS-CLIENT-FILE",
+      "invariant": "kit.adopt",
+      "file": "packages/kit/adopt.ts",
+      "search": "if (have === body || sha256(have) === locked[path]) continue;",
+      "replace": "if (have === body || sha256(have) === locked[path] || locked[path] === undefined) continue;",
+      "test": "node --test packages/kit/adopt.test.ts",
+      "tier": "unit",
+      "author": "adopt-business-core"
+    },
+    {
       "id": "M-V160-GQ023-REMOTE",
       "invariant": "think.problem-graph-and-meter",
       "file": "packages/think/gq023-meter.ts",
