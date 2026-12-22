@@ -1,0 +1,510 @@
+{
+ "schema": "siso.corpus-stratum/1",
+ "stratum": 19,
+ "id": "agents-at-work",
+ "title": "Agents at Work: What We Have Tested About Models, Instructions, Skills, Cost and Teamwork",
+ "updatedAt": "2026-12-22",
+ "atoms": [
+  {
+   "id": "S19-001",
+   "status": "CANDIDATE",
+   "title": "Which Model Should Do Which Job: Middle for Features, Small for Reading, Largest for One-Way Doors",
+   "summary": "Give a normal feature or fix to the middle model. Give reading, searching and checking to the small one. Keep the largest for security, money, data changes and design, or for a job that has failed twice.",
+   "principle": "Match the model to what a mistake would cost, not to how important the job feels.",
+   "physics": "Measured 16 Oct 2026 on 3 real jobs, one run each: the middle and the largest model both passed, and the middle one cost 47% to 59% less. On 72 reasoning puzzles (28 Nov) the small, middle and largest models got 71, 70 and 70 right. Few runs, and newer models have come out since.",
+   "bedrockMapping": "Name the model on every job you hand out. Test again on your own finished jobs when a new model arrives.",
+   "tags": [
+    "model choice",
+    "routing",
+    "cost",
+    "delegation"
+   ]
+  },
+  {
+   "id": "S19-002",
+   "status": "CANDIDATE",
+   "title": "Low or Medium Effort Passed the Same Jobs for Less",
+   "summary": "Start at low or medium reasoning effort and raise it only when a job fails its check. High effort on every job mostly buys a bigger bill.",
+   "principle": "Effort is a dial you turn up after a failure, not a mark of how much you care.",
+   "physics": "Measured 16 Oct 2026 on a few real jobs: the largest model passed at both low and medium effort, and low cost 12% to 45% less. In a two-day fleet run in September, the highest effort was not what made the difference. High effort was not tested on the same jobs.",
+   "bedrockMapping": "Set the effort on each job, and write down when a higher one was needed.",
+   "tags": [
+    "reasoning effort",
+    "cost",
+    "model settings"
+   ]
+  },
+  {
+   "id": "S19-003",
+   "status": "PROVEN",
+   "title": "One Short Line Naming the Right Tool Gets Agents to Use It",
+   "summary": "Agents skip a tool nobody names. Put one line in what they read at the start: the job, the command, and what it is good for. Better wording inside the tool itself did not help.",
+   "principle": "An agent uses what it is told about at the moment it starts, not what is installed.",
+   "physics": "Measured 22 Dec 2026 on 8 real questions about our own code, 64 runs: with the line, agents used the tool 32 of 32 times and were fully right 31 times. Without it, 21 and 25 of 32. The gain in use is clear, the gain in right answers is borderline. The small model needed about half the tokens. An earlier test: 0 of 64 without, 57 of 61 with.",
+   "bedrockMapping": "Give each tool that must be used one line in the shared start page, and test it with and without.",
+   "tags": [
+    "tool adoption",
+    "login text",
+    "code search"
+   ]
+  },
+  {
+   "id": "S19-004",
+   "status": "CANDIDATE",
+   "title": "Long How-To Guides Have Not Made Agents Better",
+   "summary": "Do not hand an agent a long guide and expect better work. A short fact it lacks, a tool that does the step, or a check that catches the mistake is worth more.",
+   "principle": "A strong model already knows how. Tell it what is only true here.",
+   "physics": "Measured 14 Dec 2026: the small model passed 6 of 9 jobs with no guide and 5, 4 and 3 of 9 with three different sets. The largest passed 6 of 7 either way, at a slightly higher cost. 64 runs, too few to see a small effect. Outside, SkillsBench (arXiv 2602.12670) found that hand-picked short skills do help: 33.9% to 50.5%.",
+   "bedrockMapping": "Test a skill with and without before it goes to every agent, and keep it short.",
+   "tags": [
+    "skills",
+    "long prompts",
+    "ablation"
+   ]
+  },
+  {
+   "id": "S19-005",
+   "status": "PROVEN",
+   "title": "The Page Every Agent Reads Holds Only What a Strong Model Gets Wrong Without It",
+   "summary": "Keep the start page to house rules a model cannot guess: where work may ship, what is off limits, which machine to use, when to act without asking. Everything it would do right anyway comes out. Anything that must always happen is a check, not a sentence.",
+   "principle": "Every line there is read again on every call, so it has to change what the agent does.",
+   "physics": "Measured 22 Dec 2026, 131 runs: with a rewritten short page the small model followed two house rules 5 of 5 times instead of 0 of 5. The largest did everything right with both the old and the new page. The same person wrote the tasks and the text.",
+   "bedrockMapping": "One short shared page with links to the rest. Remove a line, run the test again, and leave it out if nothing changes.",
+   "tags": [
+    "agents.md",
+    "claude.md",
+    "system prompt",
+    "instructions"
+   ]
+  },
+  {
+   "id": "S19-006",
+   "status": "CANDIDATE",
+   "title": "Skills Need a Description: Names Alone Miss a Third",
+   "summary": "Give each skill one plain sentence that says when to use it. A name alone is not enough for an agent to pick the right one.",
+   "principle": "An agent chooses a skill from its label, so the label has to say when, not only what.",
+   "physics": "Measured 22 Dec 2026 on one model family: with names only it chose the right skill 17 of 24 times, with descriptions 24 of 24. The descriptions cost about 3,000 more tokens a session. It measured which skill the agent said it would open, not the work that followed.",
+   "bedrockMapping": "Keep the list short enough that the descriptions are affordable.",
+   "tags": [
+    "skills",
+    "skill listing",
+    "descriptions"
+   ]
+  },
+  {
+   "id": "S19-007",
+   "status": "CANDIDATE",
+   "title": "Searching Our Own Library First Made Answers Worse",
+   "summary": "Let an agent search its own library when the library is known to cover the subject, and search the web otherwise. Do not order it to look inside first.",
+   "principle": "A library that holds nothing on the question still returns something, and the agent believes it.",
+   "physics": "Measured 17 Dec 2026 on 20 real product questions, judged blind in both orders: made to search our library first, agents won 4, lost 12 and tied 4 against plain web search. Only offered the library, they won 6, lost 8 and tied 6. In 14 of the 20 the library held nothing on the subject.",
+   "bedrockMapping": "A knowledge tool must say that it does not know, and say what it covers.",
+   "tags": [
+    "knowledge base",
+    "retrieval",
+    "web search"
+   ]
+  },
+  {
+   "id": "S19-008",
+   "status": "PROVEN",
+   "title": "Most of the Token Bill Is Reading the Same Conversation Again",
+   "summary": "Every call reads the whole conversation again, so cost is the number of calls times how much is being carried. Plan your reads and run them in one call. Keep the conversation short. Cutting long tool output helps much less.",
+   "principle": "Fewer trips beat smaller parcels.",
+   "physics": "Measured on one full day, 14 Oct 2026, 7,365 calls by the largest model: reading back what was already there was 49% of the bill. 38% of calls only read something, and 95% of those read a single thing. The typical command result was 131 tokens.",
+   "bedrockMapping": "Batch reads into one call, and count calls per finished job as well as tokens.",
+   "tags": [
+    "token cost",
+    "cache reads",
+    "batching"
+   ]
+  },
+  {
+   "id": "S19-009",
+   "status": "PROVEN",
+   "title": "Start a Fresh Session Once the Conversation Is Long, With the Plan in a File",
+   "summary": "Write the goal, the decisions and what is left into a file in the project, then start a fresh session from it. Do it at a natural break, before the conversation gets very long.",
+   "principle": "Memory in a chat fades and costs money on every call. Memory in a file is cheap and any agent can pick it up.",
+   "physics": "Measured over 72 hours in October 2026: starting fresh at 80,000 tokens was the largest single saving found in one busy login. On another day, calls carrying more than 200,000 tokens were 43% of all spend. What earlier restarts cost in quality was not measured.",
+   "bedrockMapping": "Keep a short state file in each project that a new agent can start from.",
+   "tags": [
+    "context window",
+    "handover",
+    "compaction",
+    "long jobs"
+   ]
+  },
+  {
+   "id": "S19-010",
+   "status": "CANDIDATE",
+   "title": "The Expensive Model Should Not Do the Reading",
+   "summary": "When an answer needs three or more reads, send one cheap helper with one exact question and keep only its answer. The strong model spends its room on judgement.",
+   "principle": "Whatever the strong model reads, it pays for again on every later call.",
+   "physics": "Measured on one day, 14 Oct 2026: the largest model reading files one after another was 17% of spend. Priced on the same calls, a small helper for each run of reads would have cost about a fiftieth of what it saved. That is a calculation, not a trial.",
+   "bedrockMapping": "Give the helper one question, where to look, and the shape of the answer. Ask for file and line.",
+   "tags": [
+    "subagents",
+    "scouts",
+    "delegation",
+    "cost"
+   ]
+  },
+  {
+   "id": "S19-011",
+   "status": "CANDIDATE",
+   "title": "Agents Should Look at Shared State, Not Message Each Other",
+   "summary": "Let agents read what is true now: the task list, the open changes, the files. Do not have them send each other notes, thanks or alarms. Send a message only when someone must act and nothing else would show it.",
+   "principle": "A message is lost when nobody is awake to read it, and wakes an expensive model when somebody is. State waits.",
+   "physics": "From one two-day fleet run in September 2026: receipts and thank-you notes were the fifth largest waste, and messages failed silently while agents sat waiting. No controlled test has been run.",
+   "bedrockMapping": "Put progress where the next agent already looks. Let scripts do the waiting.",
+   "tags": [
+    "agent messages",
+    "events",
+    "polling",
+    "coordination"
+   ]
+  },
+  {
+   "id": "S19-012",
+   "status": "PROVEN",
+   "title": "An Agent Asks the Owner Only for Money, a Sign-In, Speaking in Their Name, or Deleting for Good",
+   "summary": "Everything else that can be undone, the agent decides, does and reports. While one step waits for a person, it carries on with the rest. When it does ask, it asks once, with a recommendation.",
+   "principle": "A question about something reversible costs more than the mistake would.",
+   "physics": "In use on every agent since December 2026. An audit of one fleet found that all 72 times agents stopped, a sentence we had written ourselves caused it. In September, holds that only a person could release helped keep 75 agent-hours of work from landing.",
+   "bedrockMapping": "List the few things that need a person by name, and say that everything else goes ahead.",
+   "tags": [
+    "autonomy",
+    "human in the loop",
+    "approval"
+   ]
+  },
+  {
+   "id": "S19-013",
+   "status": "PROVEN",
+   "title": "To Prove a Skill or Prompt Helps, Run the Same Jobs With and Without It",
+   "summary": "Write the jobs and the right answers first. Run each job both ways, several times, and score the result, not the style. Keep the answers off the machine the agents run on, and check your own answer key.",
+   "principle": "If you did not run it without, you do not know that it helps.",
+   "physics": "On 22 Dec 2026 our first run of such a test had two faults: two agents came across the file holding the answers, and one of the eight right answers was wrong. The clean second run is the one we use. 16 runs each way show a big effect and hide a small one.",
+   "bedrockMapping": "Keep the runner, the jobs and the results together so the next change is tested on the same jobs.",
+   "tags": [
+    "evaluation",
+    "ablation",
+    "with and without"
+   ]
+  },
+  {
+   "id": "S19-014",
+   "status": "PROVEN",
+   "title": "More Agents Do Not Help When Finished Work Cannot Land",
+   "summary": "When many agents are busy and nothing is finished, stop adding agents. Look at the last step: a check nothing can pass, a hold only a person can lift, or one slow queue. Fix that, then count things finished, not things started.",
+   "principle": "Making work is cheap and runs side by side. Landing it goes through one door.",
+   "physics": "September 2026: about 75 agent-hours landed nothing, because the rule was that every test must pass and 148 test files were already failing. The rule became no new failures, and the next 15 hours landed 44 changes. The model was the same. In October, 93 builders landed 119 changes in a day and the launch list did not move.",
+   "bedrockMapping": "Run a gate on the main line first. If main fails it, measure new work against main.",
+   "tags": [
+    "throughput",
+    "merge queue",
+    "fleet size"
+   ]
+  },
+  {
+   "id": "S19-015",
+   "status": "PROVEN",
+   "title": "The Owner's Taste Cannot Be Guessed: Show Finished Options Side by Side",
+   "summary": "Do not let a model approve taste. Let it throw out what is broken, then show the owner a few finished options side by side.",
+   "principle": "Checks can say that something is wrong. Only the person can say that it is right.",
+   "physics": "Measured 13 Dec 2026 on 139 real choices by one owner, with the bar set before the first run: no model beat calling every design good, which is right 53% of the time.",
+   "bedrockMapping": "Machines reject what fails a rule. The owner chooses between what is left.",
+   "tags": [
+    "taste",
+    "design judge",
+    "preference"
+   ]
+  },
+  {
+   "id": "S19-016",
+   "status": "PROVEN",
+   "title": "Building More Agent Tools Is Rarely the Next Win: Use the Ones You Have",
+   "summary": "Before you build a tool, a skill or a guide for agents, count what they already ignore. Name the best unused one in the right place, make it fast, and remove the rest.",
+   "principle": "A tool nobody uses costs upkeep and hides the good ones.",
+   "physics": "Counted over two weeks to 22 Dec 2026: of 395 commands we had built, agents ran 170, and 68 of them regularly. Of about 350 skills, they opened 30. One good tool made agents wait 6 to 27 seconds and answered from an index up to 5 days old. A rewrite answers in 0.15 seconds.",
+   "bedrockMapping": "Count use from the session logs before adding, and again two weeks after.",
+   "tags": [
+    "adoption",
+    "simplify",
+    "unused tools"
+   ]
+  },
+  {
+   "id": "S19-017",
+   "status": "PROVEN",
+   "title": "How Many Agents at Once: One Writer per Codebase, and No More Than You Can Land",
+   "summary": "Let one agent write in a codebase at a time. Others may read, research or check beside it. Add another writer only for a separate project, and only while finished work is landing as fast as it is made.",
+   "principle": "Writers who cannot see each other's choices make choices that do not fit.",
+   "physics": "Measured on one day, 16 Oct 2026: 93 parallel builders landed 119 changes, 21 of them repairs of the others, and the launch list stayed at 5 of 30 done. 97.5% of the tokens were old conversation being read again.",
+   "bedrockMapping": "Before starting more agents, look at the queue, the machine's free memory and what the plan has left.",
+   "tags": [
+    "parallel agents",
+    "fleet size",
+    "one writer"
+   ]
+  },
+  {
+   "id": "S19-018",
+   "status": "PROVEN",
+   "title": "Tell a Helper the Goal, the Shape of the Answer, Where to Look and When to Stop",
+   "summary": "A helper knows only what you write. Give it one goal and why it matters, what you have already ruled out, the files or sources to use, what is out of bounds, and what to hand back. Ask for proof beside each claim.",
+   "principle": "If you cannot write the brief clearly, you do not understand the job well enough to hand it off.",
+   "physics": "Anthropic reports the same four parts from building its research system (June 2025, corpus/LAB-PAPERS-INDEX.json LP14): short briefs made helpers repeat work or leave gaps. In use here on every helper. We have not run a test with and without.",
+   "bedrockMapping": "Keep one brief template, and refuse to start a helper without a goal and a return shape.",
+   "tags": [
+    "delegation",
+    "brief",
+    "subagents"
+   ]
+  },
+  {
+   "id": "S19-019",
+   "status": "CANDIDATE",
+   "title": "Use a Helper for Wide Reading or Separate Work, and Do Small Jobs Yourself",
+   "summary": "Do it yourself when it takes a handful of steps or you already know where to look. Start a helper when the job is reading many places for one answer, or a separate piece that can run while you go on.",
+   "principle": "A helper starts from nothing and you see only its summary, so both ends lose detail.",
+   "physics": "Anthropic measured about 15 times the tokens of a chat for many agents together, against 4 times for one (corpus/LAB-PAPERS-INDEX.json S73). Where the line falls for our own jobs has not been measured.",
+   "bedrockMapping": "Default to one agent. Name the reason each time you split.",
+   "tags": [
+    "subagents",
+    "delegation",
+    "splitting work"
+   ]
+  },
+  {
+   "id": "S19-020",
+   "status": "PROVEN",
+   "title": "A Handover Note Says What Was Asked, What Is Proven Done, What Is Left and What Failed",
+   "summary": "Write it in a file in the project, not in the chat. Give the goal in the owner's words, what is done with its link, the next step, the decisions and why, and what was tried and did not work. A new agent must be able to go on from the file alone.",
+   "principle": "The next agent can read the code. It cannot read why.",
+   "physics": "In use since September 2026, when a whole fleet was restarted from such notes and carried on from the main line. No controlled test has been run.",
+   "bedrockMapping": "Update it when something real changes, not after every step.",
+   "tags": [
+    "handover",
+    "handoff",
+    "state file",
+    "long jobs"
+   ]
+  },
+  {
+   "id": "S19-021",
+   "status": "CANDIDATE",
+   "title": "Remember Only What the Files Do Not Say, One Fact to a File",
+   "summary": "Save a correction from the owner, a decision and its reason, or a trap that cost time. Skip anything the code, the history or a document already shows. When the same lesson comes up again, turn it into a check and delete the note.",
+   "principle": "Memory should shrink as the system learns.",
+   "physics": "From a review of what the labs ship, 4 Oct 2026: plain files with a short index do as well as databases at the size of one company. Graph memory gained about 2% in its own maker's paper. We have not measured which notes get used.",
+   "bedrockMapping": "Plain files in the repository, a one-line index, and a date on each.",
+   "tags": [
+    "agent memory",
+    "notes",
+    "forgetting"
+   ]
+  },
+  {
+   "id": "S19-022",
+   "status": "PROVEN",
+   "title": "Let a Script Wait for a Long Job, Not an Agent",
+   "summary": "Start the job in the background and let its end wake you. Do other work or stop. If nothing can wake you, book one look at the time it should be done.",
+   "principle": "Every look costs a whole reading of the conversation, and tells you nothing until the job ends.",
+   "physics": "Measured in October 2026: in one long session about 650 of 1,484 calls were checks on another machine, each result kept and paid for again. In September an agent polled one status command for over two hours while nothing moved.",
+   "bedrockMapping": "Give every long command a way to report its own end.",
+   "tags": [
+    "polling",
+    "background jobs",
+    "waiting"
+   ]
+  },
+  {
+   "id": "S19-023",
+   "status": "PROVEN",
+   "title": "How Many Test Runs to Trust: Five Each Way Only for a Huge Effect, Forty for a Fair One",
+   "summary": "If the change flips almost every run, five runs each way are enough. To see a pass rate move from 70% to 95%, use about 40 each way. A smaller effect needs hundreds, so ask whether it matters.",
+   "principle": "A small test can show that something works. It cannot show that it does not.",
+   "physics": "Calculated with Fisher's exact test, two-sided at 5%: 5 of 5 against 0 of 5 is convincing, 3 of 3 against 0 of 3 is not, and 15 of 16 against 11 of 16 is not either. For 70% against 95%, 20 runs each way find it 45% of the time and 40 runs 81%.",
+   "bedrockMapping": "Say how many runs stand behind each result, and never average away the failures.",
+   "tags": [
+    "evaluation",
+    "sample size",
+    "statistics"
+   ]
+  },
+  {
+   "id": "S19-024",
+   "status": "PROVEN",
+   "title": "Review Where a Mistake Cannot Be Undone, and Show the Reviewer the Change, Not Your Reasons",
+   "summary": "Let checks clear ordinary changes. Ask a fresh reviewer for sign-ins, money, deletion, deploys and data changes. Give it the goal and the change. Your reasons and your conclusion pull it towards agreeing.",
+   "principle": "A second opinion is only worth having when it can differ.",
+   "physics": "September 2026: a reviewer on every ordinary change was the third largest waste in a fleet that landed nothing for two days. In another run open changes grew from 47 to 60 while one landed (corpus/strata/07-battle-train-telemetry.json HB-007). Hiding the reasons is a practice, not something we have tested.",
+   "bedrockMapping": "List the few kinds of change that need a reviewer. A machine decides the rest.",
+   "tags": [
+    "review",
+    "second opinion",
+    "fresh eyes"
+   ]
+  },
+  {
+   "id": "S19-025",
+   "status": "CANDIDATE",
+   "title": "Start Page, Skill, Script or Check: Put a Lesson Where It Costs Least",
+   "summary": "If a machine can do the step, write a script. If it must never happen, write a check. If only some jobs need it, make it a skill. Put it in the start page only when every agent needs it on every job.",
+   "principle": "The page everyone reads is the most expensive place for a sentence, so it is the last choice.",
+   "physics": "In use across our agents. Written rules hold for some models and fade for others: the small model ignored two of our old written rules 5 times out of 5, and followed them once they were rewritten (22 Dec 2026).",
+   "bedrockMapping": "When adding a line, first ask which cheaper place would work.",
+   "tags": [
+    "skills",
+    "instructions",
+    "checks",
+    "where a lesson goes"
+   ]
+  },
+  {
+   "id": "S19-026",
+   "status": "PROVEN",
+   "title": "A Helper Saying It Is Done Is a Claim: Check It in the Real Place",
+   "summary": "Open the live page, run the command or read the row yourself. Ask the helper for the exact proof, and look at one item it called fine and one it called broken.",
+   "principle": "A model's answer becomes a fact only when something outside the model confirms it.",
+   "physics": "On 22 Dec 2026 an agent reported 10 dead links between our tools. Checking each by hand found 3, because running services had been counted as dead. The wrong number had already been passed on.",
+   "bedrockMapping": "A finished job carries the command that proves it, so anyone can run it again.",
+   "tags": [
+    "verification",
+    "done",
+    "false claims"
+   ]
+  },
+  {
+   "id": "S19-027",
+   "status": "PROVEN",
+   "title": "A Mistake Made Twice Becomes a Check, Not Another Note",
+   "summary": "The first time, fix it and write one line. The second time, stop it for good: change the design so it cannot happen, or add a type, a lint rule or a test that fails on the old mistake. A written rule is the last resort.",
+   "principle": "A note works only if the next agent reads it at the right moment. A check does not need to be remembered.",
+   "physics": "In use here: every check keeps the old mistake and must catch it again. Since 22 Dec 2026 a daily count of what people had to correct is set up to turn the most repeated cause into one open job.",
+   "bedrockMapping": "Put the check in the shared kit when more than one project can make the mistake.",
+   "tags": [
+    "learning from mistakes",
+    "corrections",
+    "checks"
+   ]
+  },
+  {
+   "id": "S19-028",
+   "status": "CANDIDATE",
+   "title": "The Same Change in Many Files: Write a Script, Do Not Edit by Hand",
+   "summary": "For a rename or an import change across many files, have an agent write a script (a codemod or ast-grep rule), run it, then check the result with the type checker and tests. A small model is enough. Give only the files the script could not handle to a stronger one.",
+   "principle": "A script makes the same edit every time, and costs nothing per file.",
+   "physics": "Two builders who do this for a living say the same, one of them in three talks and a guide (2026): migrations go to scripts, and agents write the script and take the exceptions. We have not measured it on our own code.",
+   "bedrockMapping": "When a job says 'in every file', ask for the script first.",
+   "tags": [
+    "codemod",
+    "rename",
+    "bulk edit",
+    "model choice"
+   ]
+  },
+  {
+   "id": "S19-029",
+   "status": "CANDIDATE",
+   "title": "Nothing Stops a Long Run From Using Up the Limit: Set the Limit Before You Start",
+   "summary": "Do not count on anyone noticing. Before a long or overnight run, write down the most steps, time or tokens it may use, and have a script stop it there. Look at spend for each job, not only the total. Switching to an account with more room keeps work going, but it does not tell you the work was worth it.",
+   "principle": "A limit that a script holds works while everyone is asleep.",
+   "physics": "Checked 22 Dec 2026: our tools move new work to the account with the most room and skip one that is 95% used, and they can show spend for each job after the fact. We found nothing that stops a single run for costing too much.",
+   "bedrockMapping": "Put the limit in the command that starts the run, and end with what was used.",
+   "tags": [
+    "budget",
+    "usage limit",
+    "cost",
+    "overnight"
+   ]
+  },
+  {
+   "id": "S19-030",
+   "status": "PROVEN",
+   "title": "When Two Rule Files Disagree, the Model May Follow Either One: Fix the Clash",
+   "summary": "No file wins by itself. Follow what the owner said last; if they have not said, follow the rule closest to the files you are changing and say which one you chose. Then fix the clash at once, so one file owns that rule and the other points to it or drops it.",
+   "principle": "A rule kept in two places will one day say two things.",
+   "physics": "The Claude Code guide (read 22 Dec 2026) says a user rule and a project rule do not override each other, that Claude may follow either, and that it may pick one arbitrarily. It has a check that lists clashes: `/doctor prompt-audit`.",
+   "bedrockMapping": "Keep each rule in one file. Run the clash check after changing a rules file.",
+   "tags": [
+    "instructions",
+    "rules",
+    "conflict",
+    "AGENTS.md"
+   ]
+  },
+  {
+   "id": "S19-031",
+   "status": "CANDIDATE",
+   "title": "Capital Letters Do Not Make Agents Obey: Say It Plainly, Once, and Say Why",
+   "summary": "Write 'Use this tool when...' and not 'CRITICAL: you MUST'. Say what to do, not only what to avoid. If a rule is still missed, shorten the file it sits in. If it must never be broken, make it a check that blocks the mistake.",
+   "principle": "Shouting makes a model apply a rule in the wrong places as well as the right ones.",
+   "physics": "The maker's guides (read 22 Dec 2026) say current Claude models follow a plain line, that capitals mostly make them over-apply it, and that older models sometimes needed them. One well-known builder reports the opposite for a GPT model. We have not tested it ourselves.",
+   "bedrockMapping": "When you edit a rules file, replace shouting with a reason or a check.",
+   "tags": [
+    "prompting",
+    "instructions",
+    "emphasis"
+   ]
+  },
+  {
+   "id": "S19-032",
+   "status": "CANDIDATE",
+   "title": "A Tool That Keeps Failing the Same Way: Change Something or Go Another Way",
+   "summary": "Try once more only if the failure could be chance. After the second same failure, stop and find out why: read the error, try the smallest version of the call, check that the service is up. Then use another tool that does the job, and say which one failed. Before repeating anything that writes, check whether the first try worked.",
+   "principle": "The same call with nothing changed gives the same answer.",
+   "physics": "The Claude Code guide (read 22 Dec 2026) puts the limit at two failed corrections: each failed try stays in the conversation and is read again on every step. We have not counted this in our own runs.",
+   "bedrockMapping": "Put a time limit on slow calls, and name the second-choice tool next to the first.",
+   "tags": [
+    "tools",
+    "retries",
+    "errors"
+   ]
+  },
+  {
+   "id": "S19-033",
+   "status": "CANDIDATE",
+   "title": "How Many Tools Is Too Many: Past About Ten, Let the Agent Look Them Up",
+   "summary": "Load only the tools the job needs. Once tool descriptions pass about ten tools or 10,000 tokens, load names only and let the agent search for the rest. Before that, shorten the descriptions: say what the tool does and when to use it.",
+   "principle": "Every description is read on every step, used or not.",
+   "physics": "Published by Anthropic (2025): letting the agent search for tools raised accuracy from 79.5% to 88.1% for one large model and from 49% to 74% for an older one; tool descriptions alone had reached 134,000 tokens. One app cut token use by 52% by trimming descriptions, and by 78% with search on. Ten is a rule of thumb, not a measured edge.",
+   "bedrockMapping": "Count the tokens of your tool descriptions before adding another server.",
+   "tags": [
+    "tools",
+    "MCP",
+    "context",
+    "tool search"
+   ]
+  },
+  {
+   "id": "S19-034",
+   "status": "CANDIDATE",
+   "title": "A Saved Note That Is Out of Date: Check It, Then Correct or Delete It Now",
+   "summary": "Treat a saved note as a claim about the past. Before acting on one, check it against the file, the command or the live page. If it is wrong, fix it in the same turn, or delete it if the files already say the right thing. If a fault in it has since been fixed, never keep the fault without the fix.",
+   "principle": "A wrong note is worse than none, because the next agent believes it.",
+   "physics": "One clean-up of our own notes in October 2026 retired 38 that were stale or already covered; four of those had been overruled by a later decision. Several builders report the same: a tool changes, the note does not.",
+   "bedrockMapping": "Put a date and a source on every note, and correct it when you find it wrong.",
+   "tags": [
+    "memory",
+    "notes",
+    "stale"
+   ]
+  },
+  {
+   "id": "S19-035",
+   "status": "CANDIDATE",
+   "title": "Have I Drifted? Read the Original Ask Again and Compare It With What Changed",
+   "summary": "Keep the ask in the owner's own words, and the list of what done means, in a file. At each finished step, and after every summary of the conversation, read it again and put it next to what you have really changed. Drop work nobody asked for. For a long run, have a fresh agent or a script judge whether it is done.",
+   "principle": "You cannot see drift from inside the conversation that caused it.",
+   "physics": "Builders name goal drift as one of three common ways a lone agent fails (Oct 2026) and say long sessions drift as errors add up (May 2026); their fix is to write the goal once and copy it unchanged into each helper's job. Claude Code's `/goal` has a separate model check the goal after every turn. We have no count of our own.",
+   "bedrockMapping": "Start long jobs with a file holding the ask and the checks for done.",
+   "tags": [
+    "long jobs",
+    "drift",
+    "goal"
+   ]
+  }
+ ]
+}
