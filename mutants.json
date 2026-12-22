@@ -1204,8 +1204,8 @@
       "id": "M-V120-CAP-META",
       "invariant": "host.cap-box",
       "file": "packages/host/cap-proxy.ts",
-      "search": "if (a === 169 && b === 254) return 'metadata'",
-      "replace": "if (a === 169 && b === 254 && a < 0) return 'metadata'",
+      "search": "if (METADATA_RANGES.check(address, family)) return 'metadata'",
+      "replace": "if (METADATA_RANGES.check(address, family) && version < 0) return 'metadata'",
       "test": "node --test packages/host/cap-box.test.ts",
       "tier": "unit",
       "author": "v1.2.0 planter (the killing test is a separate family)"

@@ -11,7 +11,7 @@ export interface WireResponse { readonly status: number; readonly body: unknown 
 export interface Exchange {
   readonly route: string; readonly a: WireResponse; readonly b: WireResponse; readonly c: WireResponse
 }
-export type DiffKind = 'status' | 'sacred' | 'value' | 'missing' | 'extra' | 'alpha'
+export type DiffKind = 'status' | 'sacred' | 'value' | 'missing' | 'extra' | 'alpha' | 'empty'
 export interface DiffFinding {
   readonly step: number; readonly route: string; readonly path: string; readonly kind: DiffKind
   readonly a: string; readonly c: string; readonly detail: string
@@ -86,6 +86,10 @@ function bind(fwd: Map<string, string>, back: Map<string, string>, a: string, c:
 
 /** Compare the candidate with the baseline over a whole trace: status, sacred leaves, values, shape and ids. */
 export function shadowDiff(trace: readonly Exchange[]): ShadowReport {
+  if (trace.length === 0) {
+    const detail = 'the trace has no exchanges: nothing was compared, and a vacuous green is red'
+    return { ok: false, findings: [{ step: 0, route: '', path: '#trace', kind: 'empty', a: '', c: '', detail }], masked: [], idPairs: 0 }
+  }
   const noise = learnNoise(trace)
   const findings: DiffFinding[] = []
   const fwd = new Map<string, string>(), back = new Map<string, string>()

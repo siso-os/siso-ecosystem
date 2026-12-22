@@ -1,0 +1,26 @@
+id: t3-mock-module
+snapshots:
+  jest.mock('../billing');:
+    labels:
+    - source: jest.mock('../billing')
+      style: primary
+      start: 0
+      end: 23
+  "test('x', async (t) => { t.mock.module('node:fs', { namedExports: {} }); });":
+    labels:
+    - source: "t.mock.module('node:fs', { namedExports: {} })"
+      style: primary
+      start: 25
+      end: 71
+  "vi.mock('./db', () => ({ query: vi.fn() }));":
+    labels:
+    - source: "vi.mock('./db', () => ({ query: vi.fn() }))"
+      style: primary
+      start: 0
+      end: 43
+  "vi.mock('react', () => ({ useState: (v) => [v, () => {}] }));":
+    labels:
+    - source: "vi.mock('react', () => ({ useState: (v) => [v, () => {}] }))"
+      style: primary
+      start: 0
+      end: 60

@@ -1,0 +1,10 @@
+id: t3-polling-loop-in-test
+valid:
+  - "for (let i = 0; i < 3; i++) await Promise.resolve();"
+  - "await once(child, 'exit');"
+  - "while (queue.length) handle(queue.shift());"
+  - "while (n < 3) { items.forEach(async () => { await sleep(1); }); n++; }"
+invalid:
+  - "while (!ready) { await new Promise((r) => setTimeout(r, 10)); }"
+  - "for (let i = 0; i < 20; i++) { if (ready) break; await new Promise((r) => setTimeout(r, 10)); }"
+  - "do { await sleep(50); } while (!existsSync(pidFile));"

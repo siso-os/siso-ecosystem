@@ -1,0 +1,4 @@
+{
+  "$comment": "Frozen whole-module mocks in tests (packages/lint/mock-ratchet.ts). Delete entries as you fix them; never add.",
+  "files": []
+}

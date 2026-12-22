@@ -5,6 +5,7 @@
 // The oracle is either the model (compare outcome and state every step) or the invariants alone, so a test can show
 // what the model catches that the invariants never see.
 import { must, parseCents } from '../contract/index.ts';
+import { requireRuns, VACUOUS } from '../contract/contract.api.ts';
 import { newSession, stamp, violations } from './demo-session-core.ts';
 import { divergence, modelReduce } from './model.ts';
 import type { MonotonicMs } from '../contract/index.ts';
@@ -42,6 +43,8 @@ interface Node { readonly sut: Session; readonly model: Session; readonly last: 
 /** Walks depth 1, then 2, ... so the first failure found is a shortest one. */
 export function exhaustive(sut: Reducer, opts: { readonly depth: number; readonly oracle: Oracle; readonly alphabet?: readonly Action[] }): ExhaustiveResult {
   const alphabet = opts.alphabet ?? ALPHABET;
+  requireRuns('exhaustive depth', opts.depth);
+  if (alphabet.length === 0) throw new RangeError(`exhaustive has no actions to try: ${VACUOUS}`);
   let frontier: Node[] = [{ sut: newSession(['r0', 'r1']), model: newSession(['r0', 'r1']), last: null, path: [] }];
   let steps = 0;
   for (let d = 1; d <= opts.depth; d++) {

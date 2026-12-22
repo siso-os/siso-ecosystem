@@ -1,0 +1,16 @@
+# Adapted from pingdotgg/t3code @ 2df0ccd6 oxlint-plugin-t3code/rules/no-mock-soup-in-tests.ts (MIT, (c) 2026 T3 Tools Inc.; THIRD_PARTY_NOTICES.md).
+# Matcher only: packages/lint/mock-ratchet.ts enforces it against a shrink-only allowlist, so old debt is frozen and new mocks fail.
+id: t3-mock-module
+language: typescript
+severity: error
+files: ["**/*.test.*", "**/*.spec.*", "**/test/**", "**/tests/**", "**/__tests__/**", "**/test-support/**"]
+message: A test swaps a whole module for a stand-in, so it proves the stand-in works, not the code it imports.
+note: "Fix: run the real module, and inject the one edge you need to control (a port, a clock, a fetch) through its parameters."
+rule:
+  any:
+    - pattern: vi.mock($$$)
+    - pattern: vi.doMock($$$)
+    - pattern: jest.mock($$$)
+    - pattern: jest.doMock($$$)
+    - pattern: mock.module($$$)
+    - pattern: $T.mock.module($$$)

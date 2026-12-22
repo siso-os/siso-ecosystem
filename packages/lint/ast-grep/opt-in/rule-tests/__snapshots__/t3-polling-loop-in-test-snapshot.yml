@@ -1,0 +1,50 @@
+id: t3-polling-loop-in-test
+snapshots:
+  "do { await sleep(50); } while (!existsSync(pidFile));":
+    labels:
+    - source: do { await sleep(50); } while (!existsSync(pidFile));
+      style: primary
+      start: 0
+      end: 53
+    - source: await sleep(50)
+      style: secondary
+      start: 5
+      end: 20
+  "for (let i = 0; i < 20; i++) { if (ready) break; await new Promise((r) => setTimeout(r, 10)); }":
+    labels:
+    - source: >-
+        for (let i = 0; i < 20; i++) { if (ready) break; await new Promise((r) =>
+        setTimeout(r, 10)); }
+      style: primary
+      start: 0
+      end: 95
+    - source: break;
+      style: secondary
+      start: 42
+      end: 48
+    - source: if (ready) break;
+      style: secondary
+      start: 31
+      end: 48
+    - source: setTimeout
+      style: secondary
+      start: 74
+      end: 84
+    - source: await new Promise((r) => setTimeout(r, 10))
+      style: secondary
+      start: 49
+      end: 92
+  "while (!ready) { await new Promise((r) => setTimeout(r, 10)); }":
+    labels:
+    - source: while (!ready) { await new Promise((r) => setTimeout(r, 10)); }
+      style: primary
+      start: 0
+      end: 63
+    - source: setTimeout
+      style: secondary
+      start: 42
+      end: 52
+    - source: await new Promise((r) => setTimeout(r, 10))
+      style: secondary
+      start: 17
+      end: 60
