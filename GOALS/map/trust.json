@@ -7,6 +7,13 @@
    "id": "trust/who-are-you",
    "question": "How should people sign in, and stay signed in?",
    "also": "authentication session password passkey login timeout",
+   "asked": [
+    "how should login work",
+    "sessions or JWT",
+    "forgot password",
+    "stay signed in",
+    "store passwords, which hash"
+   ],
    "ideal": "Proving who you are takes one touch, and cannot be stolen or forgotten.",
    "needs": []
   },
@@ -14,6 +21,11 @@
    "id": "trust/what-may-you-do",
    "question": "How do you decide who may do what?",
    "also": "authorization permission capability least privilege access control",
+   "asked": [
+    "only admins should see this",
+    "roles or permissions",
+    "user can open somebody else's page by changing the id"
+   ],
    "ideal": "Everyone can do exactly their job, and a forgotten check refuses instead of allowing.",
    "needs": [
     "trust/who-are-you"
@@ -23,6 +35,11 @@
    "id": "trust/strange-code",
    "question": "How do you run code that you do not trust?",
    "also": "sandbox isolation untrusted code container microvm",
+   "asked": [
+    "run user code safely",
+    "sandbox a plugin",
+    "execute code the AI wrote"
+   ],
    "ideal": "The worst it can do is waste its own time.",
    "needs": []
   },
@@ -30,6 +47,11 @@
    "id": "trust/lying-text",
    "question": "How does an agent read text from strangers without obeying it?",
    "also": "prompt injection data exfiltration untrusted content",
+   "asked": [
+    "prompt injection",
+    "a web page told the agent to do something",
+    "email tricks the assistant"
+   ],
    "ideal": "Nothing it reads can change what it is allowed to do.",
    "needs": [
     "trust/agents-with-power"
@@ -66,6 +88,12 @@
    "id": "trust/secrets",
    "question": "How do you keep passwords and keys from leaking?",
    "also": "secret management credential rotation leaked api key",
+   "asked": [
+    "where do I keep API keys",
+    "password was committed to git",
+    "environment variables for secrets",
+    "rotate a leaked key"
+   ],
    "ideal": "No person or program ever holds a key that would be worth stealing.",
    "needs": []
   },
@@ -73,6 +101,13 @@
    "id": "trust/what-we-install",
    "question": "How do you know that the code you install is safe?",
    "also": "supply chain attack dependency lockfile provenance",
+   "asked": [
+    "is this npm package safe",
+    "supply chain attack",
+    "dependency has a vulnerability",
+    "sign commits",
+    "pin versions"
+   ],
    "ideal": "Every piece is known, checked and held still until someone looks.",
    "needs": [
     "form/other-peoples-tools"
@@ -82,6 +117,12 @@
    "id": "trust/attacks",
    "question": "How do you stop the common attacks on an app?",
    "also": "sql injection xss csrf ssrf input validation file upload",
+   "asked": [
+    "prevent SQL injection",
+    "XSS and CSRF",
+    "is my site secure",
+    "someone is trying to hack the login"
+   ],
    "ideal": "The dangerous way cannot be written.",
    "needs": [
     "form/data-shape"
@@ -91,6 +132,12 @@
    "id": "trust/private-data",
    "question": "What may you keep about a person, and for how long?",
    "also": "privacy personal data retention deletion gdpr logging sensitive data",
+   "asked": [
+    "are we allowed to store this",
+    "delete a user's data",
+    "GDPR",
+    "personal data in logs"
+   ],
    "ideal": "We hold only what we need, and can show and erase all of it on request.",
    "needs": [
     "foundations/seeing-inside"
@@ -100,6 +147,12 @@
    "id": "trust/money",
    "question": "How do you handle money without ever losing a penny?",
    "also": "payment ledger double entry reconciliation integer minor units refund",
+   "asked": [
+    "store money as float or integer",
+    "rounding is off by a cent",
+    "refund and double entry",
+    "totals do not add up"
+   ],
    "ideal": "The books balance after every event, and any penny can be traced.",
    "needs": [
     "foundations/doing-it-twice",
@@ -110,6 +163,13 @@
    "id": "trust/undo",
    "question": "How do you make every action safe to take back?",
    "also": "irreversible action dry run rollback audit log soft delete",
+   "asked": [
+    "I deleted it by accident",
+    "add an undo button",
+    "ask are you sure before deleting",
+    "roll it back",
+    "dry run first"
+   ],
    "ideal": "Anything can be undone, and the few things that cannot be ask first.",
    "needs": [],
    "today": [
@@ -155,6 +215,12 @@
    "id": "trust/agents-with-power",
    "question": "What should an agent be allowed to do alone?",
    "also": "agent permissions approval blast radius production access",
+   "asked": [
+    "can the agent push to main",
+    "let the AI send email",
+    "give it access to production",
+    "agent deleted files"
+   ],
    "ideal": "It can do everything that can be undone, and nothing that cannot.",
    "needs": [
     "trust/undo",
@@ -187,6 +253,23 @@
     "Giving an agent your own login. It can then do everything that you can: https://www.youtube.com/watch?v=mBNVKkyfnE0&t=907s"
    ],
    "next": "List every action our agents can take, mark which can be undone, and make the others ask."
+  },
+  {
+   "id": "trust/whose-code",
+   "question": "Whose code may you use, and what do you owe them for it?",
+   "also": "open source licence MIT GPL AGPL Apache copyright attribution commercial",
+   "asked": [
+    "can I use GPL code in a commercial product",
+    "what does the MIT licence mean",
+    "which licence should I pick",
+    "do I need a licence notice in every file",
+    "is it legal to copy this code",
+    "selling software that contains open source"
+   ],
+   "ideal": "Every borrowed line has a known owner and licence, and what it asks for is done by itself.",
+   "needs": [
+    "trust/what-we-install"
+   ]
   }
  ]
 }

@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, it, type TestContext } from 'node:test';
-import { formatNext, formatProblem, loadAsked, loadMap, nextUp, place, type Asked, type Problem } from './map.ts';
+import { formatNear, formatNext, formatProblem, loadAsked, loadMap, nextUp, place, type Asked, type Problem } from './map.ts';
 import { objs, readJson, str, type Json } from './parse.ts';
 
 const ROOT = resolve(import.meta.dirname, '../..');
@@ -13,7 +13,7 @@ const MAP = loadMap(ROOT), IDS = new Set(MAP.map((p) => p.id));
 const SET = readJson(join(import.meta.dirname, 'fixtures/map-questions.json')) as Json;
 
 const problem = (id: string, more: Partial<Problem> = {}): Problem => ({
-  id, question: `What about ${id}?`, also: '', ideal: 'It is perfect.', needs: [], today: [], gap: '', failed: [], disagree: null, next: '', ...more,
+  id, question: `What about ${id}?`, also: '', asked: [], ideal: 'It is perfect.', needs: [], today: [], gap: '', failed: [], disagree: null, next: '', ...more,
 });
 const byName = (a: readonly [string, string], b: readonly [string, string]): number => a[0].localeCompare(b[0]);
 const answered: Partial<Problem> = { today: [{ says: 'Do it well.', sure: 'said', from: 'https://example.org' }] };
@@ -50,13 +50,13 @@ describe('the map of problems', () => {
     };
     for (const p of MAP) {
       walk(p, []);
-      assert.ok(p.question.endsWith('?') && p.also !== '' && p.ideal.endsWith('.'), p.id);
+      assert.ok(p.question.endsWith('?') && p.also !== '' && p.asked.length >= 3 && p.ideal.endsWith('.'), p.id);
     }
   });
 
   it('says how sure each answer is, points it at a real source, and leaves a gap and a next step', () => {
     const solved = MAP.filter((p) => p.today.length > 0);
-    assert.ok(solved.length >= 14);
+    assert.ok(solved.length >= 24);
     const split = solved.flatMap((p) => p.disagree ?? []);
     assert.ok(split.length >= 3 && split.every((d) => d.one !== '' && d.other !== '' && d.settle !== ''), 'both sides, and what would settle it');
     for (const p of solved) {
@@ -75,16 +75,40 @@ describe('the map of problems', () => {
 
   it('puts a question on the right problem when the asker adds expert words, and never on a wrong one', () => {
     const rows = objs(SET['questions']);
-    const home = rows.map((r) => place(MAP, [str(r['q']), str(r['also'])])?.id ?? '');
-    assert.ok(home.filter((id, i) => id === str(rows[i]?.['problem'])).length >= 40);
+    const home = rows.map((r) => place(MAP, [str(r['q']), str(r['also'])]).problem?.id ?? '');
+    assert.ok(home.filter((id, i) => id === str(rows[i]?.['problem'])).length >= 42);
     assert.deepEqual(rows.filter((r, i) => home[i] !== '' && home[i] !== str(r['problem'])).map((r) => str(r['q'])), []);
     const elsewhere = Array.isArray(SET['elsewhere']) ? SET['elsewhere'].map(str) : [];
-    assert.deepEqual([elsewhere.length, elsewhere.filter((q) => place(MAP, [q]))], [5, []]);
+    assert.deepEqual([elsewhere.length, elsewhere.filter((q) => place(MAP, [q]).problem)], [5, []]);
+  });
+
+  it('knows everyday words too, and shows the three nearest problems when it is not sure', () => {
+    const rows = objs(SET['questions']), homes = rows.map((r) => ({ want: str(r['problem']), ...place(MAP, [str(r['q'])]) }));
+    const right = homes.filter((h) => h.problem?.id === h.want), wrong = homes.filter((h) => h.problem && h.problem.id !== h.want);
+    assert.ok(right.length >= 20 && wrong.length <= 1, `${right.length} right, ${wrong.length} wrong`);
+    assert.ok(right.length + homes.filter((h) => h.near.some((p) => p.id === h.want)).length >= 30, 'the right one is there to pick');
+    assert.ok(homes.every((h) => h.near.length <= 3 && (h.problem === null || h.near.length === 0)));
+  });
+
+  it('is sure only with half the words, two of them, and a clear lead', () => {
+    const map = [problem('a', { question: 'walrus tusk?' }), problem('b', { question: 'walrus otter seal?' }), problem('c', { asked: ['a newt in a pond'] })];
+    const home = (...said: string[]) => { const r = place(map, said); return [r.problem?.id ?? '', r.near.map((p) => p.id)]; };
+    assert.deepEqual(home('walrus tusk'), ['a', []]);
+    assert.deepEqual(home('walrus tusk heron stork egret'), ['', ['a', 'b']], 'less than half');
+    assert.deepEqual(home('walrus'), ['', ['a', 'b']], 'no lead');
+    assert.deepEqual(home('newt heron'), ['', ['c']], 'one word of two');
+    assert.deepEqual(home('newt'), ['c', []], 'the only word there is');
+    assert.deepEqual(home('heron', 'newt pond'), ['c', []], 'another way of asking');
+    assert.deepEqual(home('walrus tusk', 'b'), ['b', []], 'its own name');
+    assert.deepEqual(home('heron'), ['', []]);
+    assert.equal(formatNear([]), '');
+    assert.equal(formatNear(map.slice(0, 1)),
+      '\nThe nearest problems on our map. If one fits, ask again with --also "<its name>":\n- a: walrus tusk?\n');
   });
 
   it('reads a missing map as empty and unsure answers as one view', (t) => {
     assert.deepEqual(loadMap(folder(t)), []);
-    assert.equal(place([], ['anything at all']), null);
+    assert.deepEqual(place([], ['anything at all']), { problem: null, near: [] });
     assert.equal(formatProblem(null), '');
   });
 
@@ -119,6 +143,7 @@ describe('what to work on next', () => {
   it('lists the questions that belong to no problem yet, once each', () => {
     const r = nextUp(map, [ask(''), ask(''), { question: 'known one', known: true, problem: '' }], 2);
     assert.deepEqual(r.homeless, ['about nothing']);
+    assert.deepEqual(nextUp(map, [ask(''), { ...ask('b'), question: 'about nothing' }], 2).homeless, [], 'somebody found it a home');
     assert.equal(formatNext(r), ['What to work on next:',
       '1. What about b? (b)', '   asked without an answer: 0. Problems that wait for it: 1. Nothing written down yet.',
       '2. What about c? (c)', '   asked without an answer: 0. Problems that wait for it: 0. Nothing written down yet.',
@@ -142,6 +167,12 @@ describe('siso ask and the map', () => {
     assert.deepEqual(loadAsked(file), [...[1, 2].map(() => ({ question: QUESTION[0], known: said.known, problem: 'truth/flaky-tests' })),
       { question: 'configure a bgp route reflector', known: false, problem: '' }]);
     assert.equal(statSync(file).mode & 0o777, 0o600);
+    const unsure = run(file, 'is haiku good enough for this job').stdout;
+    assert.match(unsure, /\nThe nearest problems on our map\. [^\n]*:\n(- [a-z]+\/[a-z-]+: [^\n]+\?\n){1,3}/);
+    const chosen = run(file, 'is haiku good enough for this job', '--also', 'minds/which-model', '--json').stdout;
+    const picked = JSON.parse(chosen) as { problem: Problem; near: Json[] };
+    assert.deepEqual([picked.problem.id, picked.near, loadAsked(file).at(-1)?.problem], ['minds/which-model', [], 'minds/which-model']);
+    assert.match(run(file, 'form/readable').stdout, /\nThe bigger problem: What makes code easy/);
     const next = run(file, '--next');
     assert.match(next.stdout, /^What to work on next:\n1\. [\s\S]*\n10\. [\s\S]*- configure a bgp route reflector\n$/);
     assert.deepEqual([next.status, next.stderr], [0, '']);

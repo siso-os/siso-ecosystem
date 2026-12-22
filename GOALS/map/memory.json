@@ -7,6 +7,12 @@
    "id": "memory/never-twice",
    "question": "How does a mistake made once become impossible everywhere?",
    "also": "postmortem root cause regression test guardrail lint rule",
+   "asked": [
+    "the same bug came back",
+    "how do we stop repeating this mistake",
+    "write a rule so it never happens again",
+    "incident review with no blame"
+   ],
    "ideal": "The first time is the last, in every project, the same day.",
    "needs": [
     "memory/across-projects"
@@ -43,6 +49,12 @@
    "id": "memory/why-we-chose",
    "question": "Where do the reasons live, so that nobody undoes them by accident?",
    "also": "architecture decision record rationale chesterton fence",
+   "asked": [
+    "why was it done like this",
+    "who decided this and when",
+    "write down a decision",
+    "comment says do not change this"
+   ],
    "ideal": "Whoever is about to undo a choice is shown why it was made.",
    "needs": [
     "memory/right-moment"
@@ -52,6 +64,12 @@
    "id": "memory/right-moment",
    "question": "How does the right knowledge reach a worker at the moment it is needed?",
    "also": "retrieval context engineering search rag skills",
+   "asked": [
+    "the agent did not know about our helper",
+    "we already had that code",
+    "find the right document in time",
+    "nobody reads the wiki"
+   ],
    "ideal": "It is there before they ask, it is one screen long, and it changes what they do.",
    "needs": [
     "memory/letting-go"
@@ -61,6 +79,12 @@
    "id": "memory/long-jobs",
    "question": "How does an agent keep hold of the goal through a very long job?",
    "also": "context compaction long horizon checkpoint resume memory",
+   "asked": [
+    "agent forgets the goal half way",
+    "context window is full",
+    "conversation got too long",
+    "summary lost the details"
+   ],
    "ideal": "Hour one hundred follows the same intent as minute one.",
    "needs": [
     "minds/handing-over"
@@ -70,6 +94,12 @@
    "id": "memory/true-docs",
    "question": "How do documents stay true when the code moves?",
    "also": "documentation drift generated docs stale docs",
+   "asked": [
+    "the docs are out of date",
+    "keep the README correct",
+    "document functions in the code or somewhere else",
+    "comments that lie"
+   ],
    "ideal": "A page that has become false fails like a test.",
    "needs": [
     "form/one-truth"
@@ -79,6 +109,12 @@
    "id": "memory/letting-go",
    "question": "What should be forgotten, and when?",
    "also": "stale rules pruning deprecation deleting instructions",
+   "asked": [
+    "delete old rules",
+    "is this file still used",
+    "dead code",
+    "how long do we keep old logs and notes"
+   ],
    "ideal": "Only what still changes a result is kept.",
    "needs": [
     "growth/fair-tests"
@@ -115,6 +151,11 @@
    "id": "memory/across-projects",
    "question": "How does a lesson learned in one project reach all the others?",
    "also": "shared library template upgrade automation platform team",
+   "asked": [
+    "fix it in one repo and the others still have it",
+    "share a lesson with every team",
+    "same bug in another product"
+   ],
    "ideal": "A fix made once is in every product the same day, and breaks none of them.",
    "needs": [
     "form/api-contracts",

@@ -7,6 +7,11 @@
    "id": "leverage/better-not-more",
    "question": "How does ten times more compute become better software, and not just more of it?",
    "also": "best of n search test-time compute verification",
+   "asked": [
+    "we write more code and it is not better",
+    "what do we do with extra compute",
+    "AI slop"
+   ],
    "ideal": "Quality rises with every unit spent, and we know the point where it stops.",
    "needs": [
     "truth/unread-changes"
@@ -16,6 +21,12 @@
    "id": "leverage/token-bill",
    "question": "Where do the tokens go, and which of them are wasted?",
    "also": "prompt caching kv cache context size tool output compression",
+   "asked": [
+    "why is my AI bill so high",
+    "use fewer tokens",
+    "prompt caching",
+    "hit the usage limit"
+   ],
    "ideal": "Every token a model reads changes what it does next.",
    "needs": [
     "memory/right-moment"
@@ -47,6 +58,11 @@
    "id": "leverage/no-model-needed",
    "question": "What should be plain code instead of a model?",
    "also": "deterministic workflow script automation llm not needed",
+   "asked": [
+    "do I need an LLM for this",
+    "replace the model with a script",
+    "regex or AI"
+   ],
    "ideal": "A model is used only where judgement is needed, and each judgement made twice becomes code.",
    "needs": []
   },
@@ -54,6 +70,12 @@
    "id": "leverage/what-next",
    "question": "What should be built next, and what should be stopped?",
    "also": "prioritization experiments opportunity cost kill criteria",
+   "asked": [
+    "what should we build next",
+    "which feature matters most",
+    "should we stop this project",
+    "decide priorities"
+   ],
    "ideal": "The next thing built is the one that makes the most other things easier.",
    "needs": [
     "leverage/getting-better"
@@ -63,6 +85,11 @@
    "id": "leverage/getting-better",
    "question": "How do we know that people and agents together are getting better at this?",
    "also": "developer productivity dora metrics cycle time cost per change",
+   "asked": [
+    "are we getting faster",
+    "how do you measure developer productivity",
+    "does AI really help the team"
+   ],
    "ideal": "A few numbers that cannot be gamed say so every day.",
    "needs": [
     "truth/facts-or-guesses"
@@ -72,6 +99,11 @@
    "id": "leverage/one-person-many-agents",
    "question": "How does one person steer a hundred agents?",
    "also": "attention delegation manager of agents dashboard",
+   "asked": [
+    "manage many agents at once",
+    "I am the bottleneck",
+    "keep track of what every agent is doing"
+   ],
    "ideal": "They spend their time on taste and direction, and never on chasing.",
    "needs": [
     "minds/when-to-ask"
@@ -81,6 +113,11 @@
    "id": "leverage/second-product",
    "question": "How does the second product cost a fraction of the first?",
    "also": "code reuse shared modules platform component library",
+   "asked": [
+    "reuse it for the next client",
+    "start a new project from a template",
+    "white label the same app"
+   ],
    "ideal": "What is common is already there and proven, and only what is new gets built.",
    "needs": [
     "memory/across-projects",

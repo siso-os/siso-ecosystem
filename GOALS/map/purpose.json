@@ -7,6 +7,11 @@
    "id": "purpose/what-is-shared",
    "question": "What does every business need from software?",
    "also": "common business modules booking billing crm inventory",
+   "asked": [
+    "every app needs users, billing and settings",
+    "which features does every business need",
+    "build the same thing again for each client"
+   ],
    "ideal": "It is known, built once, and fits a new business in a day.",
    "needs": [
     "form/data-shape"
@@ -16,6 +21,11 @@
    "id": "purpose/what-is-different",
    "question": "What is truly different about each industry, and how should software bend to it?",
    "also": "industry vertical domain customization configuration",
+   "asked": [
+    "software for a hotel, a clinic or a shop",
+    "does this industry need something special",
+    "rules for one customer"
+   ],
    "ideal": "The differences are data, and the code does not change.",
    "needs": [
     "purpose/what-is-shared",
@@ -26,6 +36,13 @@
    "id": "purpose/the-real-need",
    "question": "How do you find out what a customer really needs?",
    "also": "user interview requirements discovery prototype feedback",
+   "asked": [
+    "customer does not know what they want",
+    "requirements keep changing",
+    "gather requirements",
+    "they asked for the wrong feature",
+    "what does the user really want"
+   ],
    "ideal": "They see it working before they can describe it.",
    "needs": [
     "speed/going-live"
@@ -35,6 +52,13 @@
    "id": "purpose/the-messy-world",
    "question": "How does software cope with real names, dates, addresses and time zones?",
    "also": "falsehoods programmers believe time zone daylight saving names addresses",
+   "asked": [
+    "time zones and daylight saving",
+    "names with strange characters",
+    "unicode, UTF-8 and encoding",
+    "phone number and address formats",
+    "leap years and dates"
+   ],
    "ideal": "Nobody is told that their own name or birthday is invalid.",
    "needs": [
     "form/data-shape"
@@ -44,6 +68,12 @@
    "id": "purpose/finding-things",
    "question": "How does a person find what they want in a product?",
    "also": "full text search ranking relevance autocomplete semantic search",
+   "asked": [
+    "search returns nothing useful",
+    "typo in the search box",
+    "filter and sort a long list",
+    "full text search"
+   ],
    "ideal": "It is the first result, however they put it.",
    "needs": []
   },
@@ -51,6 +81,11 @@
    "id": "purpose/own-or-rent",
    "question": "When is building your own better than paying for a product?",
    "also": "build versus buy saas replacement cost of ownership",
+   "asked": [
+    "buy a SaaS or build it",
+    "is Salesforce worth it",
+    "cancel the subscription and make our own"
+   ],
    "ideal": "Every business owns the software it runs on, for less than it paid to rent it.",
    "needs": [
     "leverage/second-product"
@@ -60,6 +95,11 @@
    "id": "purpose/people-using-it",
    "question": "How does new software get used in a busy workplace?",
    "also": "adoption onboarding training change management rollout",
+   "asked": [
+    "staff do not use the new app",
+    "train people on it",
+    "they went back to the spreadsheet"
+   ],
    "ideal": "They would be upset if you took it away after a week.",
    "needs": [
     "beauty/obvious",

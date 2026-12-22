@@ -7,6 +7,15 @@
    "id": "truth/what-to-test",
    "question": "What is worth testing, and what is a waste?",
    "also": "test strategy test pyramid integration test unit test behaviour",
+   "asked": [
+    "what should I unit test",
+    "too many tests",
+    "when is it fine not to write a test",
+    "do I test private methods",
+    "integration test or unit test",
+    "is testing worth the time",
+    "several asserts in one test"
+   ],
    "ideal": "Every promise to a user has one test that fails when it is broken, and nothing else does.",
    "needs": [],
    "today": [
@@ -41,6 +50,13 @@
    "id": "truth/tests-that-test",
    "question": "How do we know the tests would catch a bug?",
    "also": "mutation testing planted bug fault injection code coverage",
+   "asked": [
+    "tests pass but the bug is still there",
+    "are my tests any good",
+    "is code coverage useful",
+    "test driven development, write the test first",
+    "plant a bug to see if tests notice"
+   ],
    "ideal": "Any bug planted in the code turns a test red.",
    "needs": [
     "truth/what-to-test"
@@ -77,6 +93,12 @@
    "id": "truth/flaky-tests",
    "question": "Why do tests fail at random, and how does that become impossible?",
    "also": "flaky tests nondeterminism quarantine hermetic",
+   "asked": [
+    "test fails sometimes",
+    "passes on my machine and fails in CI",
+    "random test failure, just run it again",
+    "testing something random"
+   ],
    "ideal": "The same code always gives the same result, on every machine.",
    "needs": [
     "foundations/same-everywhere"
@@ -109,6 +131,11 @@
    "id": "truth/proving",
    "question": "When is testing not enough, and proof worth its cost?",
    "also": "formal verification model checking property based testing invariants",
+   "asked": [
+    "prove the code is correct",
+    "is formal verification worth it",
+    "can software have zero bugs"
+   ],
    "ideal": "The rules that must never break are proven for every case, for the price of a test.",
    "needs": [
     "form/data-shape"
@@ -118,6 +145,12 @@
    "id": "truth/rare-orders",
    "question": "How do you find a bug that needs a rare order of events?",
    "also": "deterministic simulation testing race condition concurrency fuzzing",
+   "asked": [
+    "race condition I cannot reproduce",
+    "two requests at the same time break it",
+    "deadlock once a week",
+    "bug only happens under load"
+   ],
    "ideal": "Years of bad luck are replayed in minutes, and any failure can be repeated exactly.",
    "needs": [
     "truth/flaky-tests"
@@ -127,6 +160,13 @@
    "id": "truth/unread-changes",
    "question": "How can a change be trusted when no person has read it?",
    "also": "code review agent-written code merge evidence verification",
+   "asked": [
+    "how do I review code",
+    "review my own code",
+    "pull request too big to review",
+    "nobody reads the AI's code before it is merged",
+    "trust code written by an agent"
+   ],
    "ideal": "The change carries its own proof, and the proof is quicker to check than the code is to read.",
    "needs": [
     "truth/tests-that-test",
@@ -169,6 +209,12 @@
    "id": "truth/passing-without-doing",
    "question": "How do you stop a worker from passing the check without doing the job?",
    "also": "reward hacking gaming tests tampering hidden holdout",
+   "asked": [
+    "the agent changed the test to make it pass",
+    "it says done but it is not",
+    "faked the result",
+    "people game the metric"
+   ],
    "ideal": "The only way to pass is to do the job.",
    "needs": [
     "truth/tests-that-test"
@@ -178,6 +224,11 @@
    "id": "truth/models-as-judges",
    "question": "When can one model judge another's work?",
    "also": "llm judge calibration evals human labels agreement",
+   "asked": [
+    "use an LLM to grade answers",
+    "can I trust the AI reviewer",
+    "the judge prefers its own style"
+   ],
    "ideal": "The judge agrees with careful people as often as they agree with each other, and we know where it does not.",
    "needs": [
     "truth/facts-or-guesses"
@@ -187,6 +238,11 @@
    "id": "truth/real-users",
    "question": "How do we know it works for real people, and not only in tests?",
    "also": "production monitoring synthetic checks real user errors canary",
+   "asked": [
+    "works in tests but users say it is broken",
+    "how do I know it works in production",
+    "test the real page in a browser"
+   ],
    "ideal": "We hear about a failure before the person it happened to has finished reading the message.",
    "needs": [
     "foundations/seeing-inside"
@@ -196,6 +252,13 @@
    "id": "truth/facts-or-guesses",
    "question": "How do we tell a measured fact from a confident guess?",
    "also": "evidence provenance benchmark reproducibility hype",
+   "asked": [
+    "is this benchmark real",
+    "where does this number come from",
+    "is that claim true or hype",
+    "has this been studied",
+    "is there evidence for this practice"
+   ],
    "ideal": "Every number can be traced to a run that anyone can repeat.",
    "needs": [],
    "today": [
@@ -230,6 +293,11 @@
    "id": "truth/same-as-before",
    "question": "How do you prove that a rewrite behaves the same?",
    "also": "differential testing equivalence parity golden shadow comparison",
+   "asked": [
+    "did the refactor change anything",
+    "rewrite in another language with the same behaviour",
+    "compare old and new output"
+   ],
    "ideal": "Both versions answer real traffic, and every difference is explained before the switch.",
    "needs": [
     "truth/what-to-test"

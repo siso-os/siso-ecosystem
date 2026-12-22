@@ -7,6 +7,14 @@
    "id": "form/boundaries",
    "question": "Where should one part of a system end and the next begin?",
    "also": "module boundaries coupling cohesion bounded context",
+   "asked": [
+    "where should this logic live",
+    "where do I put business logic, in the service or the model",
+    "how do I organise a project into folders and modules",
+    "module A imports the inside of module B",
+    "what is MVC and which layer does what",
+    "draw the line between two parts"
+   ],
    "ideal": "Any part can be rewritten from its contract alone, and nothing else notices.",
    "needs": [
     "form/api-contracts"
@@ -43,6 +51,11 @@
    "id": "form/one-service-or-many",
    "question": "Should this be one program or many services?",
    "also": "monolith microservices modular monolith service boundaries",
+   "asked": [
+    "do we need a separate service for this",
+    "split the monolith into microservices",
+    "one big app or several small ones"
+   ],
    "ideal": "Parts are split only where they must scale, fail or be owned apart, and the choice can be reversed in a day.",
    "needs": [
     "form/boundaries"
@@ -74,6 +87,14 @@
    "id": "form/data-shape",
    "question": "How should data be modelled so that a wrong state cannot be stored?",
    "also": "schema design constraints illegal states normalization",
+   "asked": [
+    "how should I design this table",
+    "should every table have an id as primary key",
+    "use an enum or a boolean",
+    "store it as JSON or in columns",
+    "foreign keys and constraints",
+    "stop bad data getting into the database"
+   ],
    "ideal": "A wrong fact has nowhere to be written.",
    "needs": [],
    "today": [
@@ -113,6 +134,12 @@
    "id": "form/changing-data",
    "question": "How do you change a live database without stopping anyone?",
    "also": "schema migration expand contract backfill lock timeout",
+   "asked": [
+    "add a column to a huge table without downtime",
+    "the migration locked the table",
+    "rename a column in production",
+    "backfill old rows"
+   ],
    "ideal": "Every change is invisible to users, can be undone, and was proven on a copy of the real data first.",
    "needs": [
     "form/data-shape",
@@ -150,6 +177,12 @@
    "id": "form/one-truth",
    "question": "How do you keep one source of truth when many places need the same fact?",
    "also": "single source of truth derived data event sourcing replication",
+   "asked": [
+    "the same value is stored in two places and they disagree",
+    "which copy is right",
+    "keep two systems in sync",
+    "where does the real data live"
+   ],
    "ideal": "Every fact is written once, and every copy can be thrown away and rebuilt.",
    "needs": [
     "form/data-shape"
@@ -159,6 +192,14 @@
    "id": "form/api-contracts",
    "question": "How do two programs keep agreeing while both of them change?",
    "also": "api versioning backward compatibility contract testing schema evolution",
+   "asked": [
+    "how should I design a REST API",
+    "which HTTP verb or method, PUT, POST or GET",
+    "how do I version an API",
+    "the backend changed and the frontend broke",
+    "add a field without breaking clients",
+    "what should this endpoint return"
+   ],
    "ideal": "A change that would break the other side cannot be merged, and nobody has to coordinate a release.",
    "needs": [
     "truth/same-as-before"
@@ -200,6 +241,11 @@
    "id": "form/old-systems",
    "question": "How do you replace an old system while people are still using it?",
    "also": "legacy migration strangler fig parity shadow traffic cutover",
+   "asked": [
+    "move off the old system without a big bang",
+    "run the old and the new side by side",
+    "replace a legacy app bit by bit"
+   ],
    "ideal": "The new one takes over piece by piece, each piece proven equal, and going back takes one switch.",
    "needs": [
     "truth/same-as-before",
@@ -210,6 +256,11 @@
    "id": "form/many-customers",
    "question": "How does one system serve many customers without ever mixing them up?",
    "also": "multi tenancy tenant isolation row level security",
+   "asked": [
+    "one customer saw another customer's data",
+    "separate database for each client",
+    "tenant id in every query"
+   ],
    "ideal": "One customer's data cannot be reached from another's session, even when the code has a bug.",
    "needs": [
     "trust/what-may-you-do"
@@ -219,6 +270,13 @@
    "id": "form/simple",
    "question": "What makes code simple, and what keeps it that way?",
    "also": "simplicity complexity deep modules cognitive load deleting code",
+   "asked": [
+    "the code is too complicated",
+    "how do I keep it simple",
+    "too much abstraction for a small job",
+    "delete code we do not need",
+    "premature optimisation or keep it plain"
+   ],
    "ideal": "A newcomer changes it correctly after reading only the part they change.",
    "needs": [
     "form/boundaries"
@@ -228,6 +286,12 @@
    "id": "form/other-peoples-tools",
    "question": "When should you use somebody else's code or service, and how do you stay free to leave?",
    "also": "build versus buy vendor lock-in dependency wrapper exit",
+   "asked": [
+    "use a library or write it myself",
+    "are we locked in to this vendor",
+    "the package we rely on is abandoned",
+    "wrap a third party library"
+   ],
    "ideal": "Anything we depend on can be swapped in a day, and the swap has been rehearsed.",
    "needs": [
     "form/boundaries"
@@ -237,6 +301,12 @@
    "id": "form/description-as-code",
    "question": "Can the description of the software be the software?",
    "also": "specification code generation domain model executable spec compiler",
+   "asked": [
+    "generate code from a spec",
+    "is code generation bad",
+    "low code or no code",
+    "write the requirements and get the program"
+   ],
    "ideal": "You state what must be true, and correct software follows from it.",
    "needs": [
     "truth/proving"
@@ -246,9 +316,131 @@
    "id": "form/where-it-runs",
    "question": "What should run on the device, near the user or in one central place?",
    "also": "edge cloud local-first offline sync latency",
+   "asked": [
+    "do this in the browser or on the server",
+    "run it at the edge",
+    "render on the client or the server",
+    "put logic in the database or stored procedures"
+   ],
    "ideal": "It works with no connection, answers at once, and the central copy is still right.",
    "needs": [
     "form/one-truth"
+   ]
+  },
+  {
+   "id": "form/readable",
+   "question": "What makes code easy for the next person to read?",
+   "also": "readability naming comments function length style conventions clean code",
+   "asked": [
+    "is this variable name too short",
+    "how long should a function or method be",
+    "should I comment every line, or let the code explain itself",
+    "early return or one return at the end",
+    "nested if else is hard to read",
+    "coding style, braces, tabs and line length",
+    "is this clever one-liner bad practice",
+    "naming conventions for files, tables and packages",
+    "singular or plural names",
+    "how do I know my code is readable",
+    "are regions a code smell"
+   ],
+   "ideal": "Somebody new reads it once and can say what it does, why, and where to change it.",
+   "needs": [
+    "form/simple"
+   ]
+  },
+  {
+   "id": "form/when-it-goes-wrong",
+   "question": "How should a program say that something went wrong?",
+   "also": "error handling exceptions null result type fail fast error messages",
+   "asked": [
+    "should I throw an exception or return an error",
+    "return null or an empty list",
+    "is try catch everywhere bad practice",
+    "are null references a mistake",
+    "what should an error message say",
+    "catch early or late",
+    "using exceptions for normal flow"
+   ],
+   "ideal": "No failure is hidden, and each one says what happened, where, and what to do next.",
+   "needs": [
+    "form/data-shape"
+   ]
+  },
+  {
+   "id": "form/when-to-generalise",
+   "question": "When should code be made general, and when should it stay plain?",
+   "also": "abstraction interfaces inheritance composition dependency injection design patterns SOLID duplication reuse",
+   "asked": [
+    "do I need an interface when there is only one class",
+    "when is a design pattern worth it",
+    "composition or inheritance",
+    "what is wrong with singletons",
+    "is dependency injection overkill",
+    "copy and paste or make a shared function",
+    "too many classes and layers",
+    "should I use a factory",
+    "single responsibility principle meaning",
+    "how reusable should this method be",
+    "do we really need object oriented code"
+   ],
+   "ideal": "Nothing is made general before a second real use, and no real use is copied a third time.",
+   "needs": [
+    "form/simple"
+   ]
+  },
+  {
+   "id": "form/what-may-change",
+   "question": "What should be allowed to change while a program runs, and who may change it?",
+   "also": "mutable state immutability global variables side effects encapsulation private",
+   "asked": [
+    "why are global variables bad",
+    "should fields be private",
+    "are getters and setters good",
+    "mutable or immutable objects",
+    "what is a side effect",
+    "should I use final or const everywhere",
+    "two modules that refer to each other in a circle"
+   ],
+   "ideal": "Everything stays fixed unless one named owner changes it, and every change can be seen.",
+   "needs": [
+    "form/boundaries"
+   ]
+  },
+  {
+   "id": "form/messy-code",
+   "question": "When should messy code be left alone, repaired or written again?",
+   "also": "legacy code refactoring technical debt rewrite maintainability",
+   "asked": [
+    "I inherited a huge spaghetti code base, what now",
+    "rewrite it or keep fixing it",
+    "how do I explain technical debt to my boss",
+    "refactor now or finish first",
+    "keep a big old project maintainable for years",
+    "code nobody dares to touch"
+   ],
+   "ideal": "The cost of leaving it and the cost of changing it are both known, and the choice follows from them.",
+   "needs": [
+    "truth/same-as-before",
+    "form/simple"
+   ]
+  },
+  {
+   "id": "form/which-language",
+   "question": "Which language or framework should this be written in?",
+   "also": "programming language choice static dynamic typing framework comparison ecosystem",
+   "asked": [
+    "which language should I learn or use for this",
+    "is this framework worth using",
+    "why does everyone use Java, Python, C or JavaScript",
+    "drawbacks of a language",
+    "static types or dynamic types",
+    "what is the difference between these two frameworks",
+    "choosing a web framework"
+   ],
+   "ideal": "The choice follows from the job, the people and the agents who will work on it, and is tested before it is made.",
+   "needs": [
+    "growth/new-tools"
    ]
   }
  ]
