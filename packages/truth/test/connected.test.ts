@@ -18,8 +18,8 @@ function shop(t: TestContext): string {
   put(dir, {
     'package.json': { type: 'module' },
     'gates.config.json': { prodEntrypoints: ['main.ts', 'README.md'] },
-    'main.ts': "import { AUDIT_LIMIT, pay } from './till/index.ts';\nimport './page.css';\nconsole.log(pay(AUDIT_LIMIT));\n",
-    'page.css': 'p { color: red }\n',
+    'main.ts': "import { AUDIT_LIMIT, pay } from './till/index.ts';\nimport './page.css';\nimport './tables.sql';\nconsole.log(pay(AUDIT_LIMIT));\n",
+    'page.css': 'p { color: red }\n', 'tables.sql': 'SELECT 1;\n',
     'till/index.ts': [
       "export { pay } from './pay.ts';", "export { refund } from './refund.ts';", "export { AUDIT_LIMIT, audit } from './audit.ts';",
       "export type { Coin } from './types.ts';", ''].join('\n'),

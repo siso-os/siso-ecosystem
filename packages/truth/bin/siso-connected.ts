@@ -44,10 +44,10 @@ try { weights = await weighPrograms(o.repo, programs); } catch (e) { fail(`the p
 const found = unconnected(fresh === null ? source : source.filter((p) => fresh.has(p)), weights, (p) => statSync(join(o.repo, p)).size);
 const loadedOnly = found.filter((f) => f.reach === 'loaded-only'), notLoaded = found.length - loadedOnly.length;
 const shown = o.all ? found : loadedOnly;
-if (o.json) console.log(JSON.stringify({ schema: 'siso.connected/1', programs, files: weights.size, unconnected: shown, notLoaded }, null, 2));
-else {
-  for (const f of shown) console.log(`${f.reach.padEnd(12)} ${String(f.bytes).padStart(7)} bytes  ${f.file}`);
-  console.log(`connected: ${programs.length} program(s) load ${weights.size} files; they use nothing of ${loadedOnly.length}${fresh === null ? '' : ' new'}`
-    + `, and ${notLoaded} more${fresh === null ? '' : ' new'} are loaded by none`);
-}
+const ofNew = fresh === null ? '' : ' new';
+console.log(o.json ? JSON.stringify({ schema: 'siso.connected/1', programs, files: weights.size, unconnected: shown, notLoaded }, null, 2) : [
+  ...shown.map((f) => `${f.reach.padEnd(12)} ${String(f.bytes).padStart(7)} bytes  ${f.file}`),
+  `connected: ${programs.length} program(s) load ${weights.size} files; they use nothing of ${loadedOnly.length}${ofNew}, `
+    + `and ${notLoaded} more${ofNew} are loaded by none`,
+].join('\n'));
 process.exitCode = fresh !== null && loadedOnly.length > 0 ? 1 : 0;
