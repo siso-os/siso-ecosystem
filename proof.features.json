@@ -1114,6 +1114,26 @@
    ]
   },
   {
+   "id": "tools.ask",
+   "paths": [
+    "bin/siso-kb.ts",
+    "packages/kb/**"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/kb/ask.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-T13",
+     "file": "packages/kb/ask.ts",
+     "from": "answers: cover >= KNOWN && ",
+     "to": "answers: cover >= 0 && "
+    }
+   ]
+  },
+  {
    "id": "tools.cache-lint",
    "paths": [
     "bin/siso-cache-lint.ts",

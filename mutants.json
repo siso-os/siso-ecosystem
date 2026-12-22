@@ -511,6 +511,16 @@
       "author": "bedrock planter (the future killer must be another family)"
     },
     {
+      "id": "M-T13",
+      "invariant": "tools.ask",
+      "file": "packages/kb/ask.ts",
+      "search": "answers: cover >= KNOWN && ",
+      "replace": "answers: cover >= 0 && ",
+      "test": "node --test packages/kb/ask.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
       "id": "M-T05",
       "invariant": "tools.cache-lint",
       "file": "packages/cachelint/rules.ts",
