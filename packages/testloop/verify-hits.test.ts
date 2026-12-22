@@ -66,7 +66,7 @@ test('planted: a runner that cannot start makes the audit throw, never pass', as
 
 test('no cache hit audits nothing and says every file ran fresh', async () => {
   let called = false;
-  const audit = await auditHits(OPTS, result([report('a.test.ts', 'pass')]), 3, 's', async (o) => { called = true; return result([]); });
+  const audit = await auditHits(OPTS, result([report('a.test.ts', 'pass')]), 3, 's', async () => { called = true; return result([]); });
   assert.deepEqual([audit.picked, audit.failed, called], [[], [], false]);
   assert.match(formatAudit(audit), /every file ran fresh/);
 });
