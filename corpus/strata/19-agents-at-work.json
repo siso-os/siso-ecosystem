@@ -565,6 +565,36 @@
     "feedback at the right moment",
     "controlled comparison"
    ]
+  },
+  {
+   "id": "S19-040",
+   "status": "CANDIDATE",
+   "title": "Agents Make the Same Mistakes Every Time, and Their Own Tests Pass",
+   "summary": "Do not take an agent's own tests as proof that a known danger is gone. Look for the danger itself.",
+   "principle": "A test holds what its writer thought of. The mistake is in what nobody thought of.",
+   "physics": "Measured 22 Dec 2026 on two small projects that we wrote for this, with one OpenAI model, a fresh start for every run and hidden scripts as the judge. Each ticket gave the need and the facts, and never named the danger. On the first project all three runs made the same eight of eleven mistakes: a list without an end, a request body without a limit, memory that grows for ever, a timer that overtakes itself, formulas in a spreadsheet export, a link that leads to any site after login, an index that blocks everybody who writes, and inner errors shown to a stranger. On the second project four runs without a check failed all eight tickets that have a rule today. In all seven runs the agent's own tests passed. What limits it: the tickets were built to hold these dangers, and three of them half ask for the mistake (the list, the error text and the log).",
+   "bedrockMapping": "packages/gates/mistakes.ts looks for eight of them in any repo. The list without an end, the memory that grows and the index have no rule: in our own code the same shape is mostly fine.",
+   "tags": [
+    "coding agents",
+    "base rates",
+    "tests written by the author",
+    "unknown unknowns"
+   ]
+  },
+  {
+   "id": "S19-041",
+   "status": "CANDIDATE",
+   "title": "On a Project the Rules Had Never Seen, a Check Took Agents From 0 of 32 to 27",
+   "summary": "Run the rules together with the tests, and let each finding say how to fix it. Agents then repair the mistake in the same sitting, without being told about the check.",
+   "principle": "One mistake, turned into a rule, is stopped in projects that have nothing to do with the first one.",
+   "physics": "Measured 22 Dec 2026 on a third project, in another field and in other words, written before any rule was tried on it. The rule for what counts as help was written down first. Eight runs of one OpenAI model, side by side in turn, same task text. Eight of the fifteen tickets hold a mistake that has a rule. Without the check 0 of 32 passed, with it 27 of 32. On the seven other tickets it was 15 and 14 of 28, so the check did not get in the way and did not help with anything else. The five it missed were shapes the rules did not know: all four runs wrote the same log line with every header in it, and one hid a timer behind a resolved promise. Both rules know those shapes now, and that is not tested on a fresh project. What limits it: we wrote the tickets and the rules ourselves, the tickets were built to hold these dangers, and it is one model.",
+   "bedrockMapping": "packages/gates/mistakes.ts, in the shared check any repo can run (bin/siso-basics.ts) and alone (bin/siso-mistakes.ts). See S19-039 for the first project.",
+   "tags": [
+    "checks",
+    "coding agents",
+    "held-out project",
+    "controlled comparison"
+   ]
   }
  ]
 }

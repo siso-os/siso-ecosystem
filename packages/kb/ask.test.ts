@@ -59,17 +59,24 @@ describe('siso ask', () => {
   });
 
   it('gives the same verdict however many answers are asked for, from the first three', () => {
-    let deeper = 0;
-    for (const q of [...answerable, ...unanswerable, { q: 'How do you keep passwords and keys from leaking?', also: 'secret scanning' }]) {
+    for (const q of [...answerable, ...unanswerable]) {
       for (const also of [[], [str(q['also'])]]) {
         const top = SHELF.ask(str(q['q']), 20, also), expected = top.answers.slice(0, 3).some((x) => x.answers);
-        if (!expected && top.answers.some((x) => x.answers)) deeper += 1;
         const verdicts = [1, 2, 3, 5, 20].map((limit) => SHELF.ask(str(q['q']), limit, also));
         assert.deepEqual(verdicts.map((r) => r.known && !r.mapped), verdicts.map(() => expected), str(q['q']));
         assert.deepEqual(verdicts.map((r) => r.known), verdicts.map(() => top.known), str(q['q']));
       }
     }
-    assert.ok(deeper > 0, 'some question has its only match below the first three, or this proves nothing about them');
+  });
+
+  it('does not count a match that comes fourth', (t) => {
+    const loud = 'Pelican ponds, pelican ponds and shade, shade.';
+    const louder = ['one', 'two', 'three'].map((n) => ({ id: `N-${n}`, mechanism: `Lesson ${n}`, principle: loud }));
+    const match = { id: 'N-match', mechanism: 'Shade for a pelican', principle: `Ponds do well with it. ${'Plant willows along the south bank. '.repeat(9)}` };
+    const verdict = (atoms: readonly Json[], limit: number): boolean => small(t, { atoms }).ask('pelican ponds shade', limit).known;
+    assert.deepEqual(small(t, { atoms: [...louder, match] }).ask('pelican ponds shade', 20).answers.map((x) => x.answers), [false, false, false, true]);
+    assert.deepEqual([1, 3, 4, 20].map((limit) => verdict([...louder, match], limit)), [false, false, false, false]);
+    assert.deepEqual([1, 3, 4, 20].map((limit) => verdict([...louder.slice(1), match], limit)), [true, true, true, true], 'third is still counted');
   });
 
   it('lets the map answer first when no record does, and only when the map holds an answer', (t) => {

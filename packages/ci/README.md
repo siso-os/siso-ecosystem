@@ -120,13 +120,17 @@ or gave the same findings. Times are processor seconds on one arm64 laptop, so c
 
 Start on a slow repository with `node bin/siso.ts speed-audit --repo "$repo" --scan-suite`: it runs no tests and names these.
 
-Three lessons no static check can see:
+Five lessons no static check can see:
 
 - **Count jobs against cores.** On one six-core runner machine, 8 jobs at once got 2.08 cores of work done and 6 got 3.04. A longer queue
   is the cost, so first take checks that run for half an hour off the runners that quick ones wait for.
 - **Processor time inside a virtual machine is not work.** When the host is short, the guest's clock still counts. Compare two versions back to back on a quiet machine.
 - **Skipping is worth more than speeding up.** Replaying 90 landings on main, rerunning only tests whose imports changed needed 412 of
   3,610 processor minutes. `siso-test` does that from what each test really read. Make tests cheaper for the ones that remain.
+- **A stopped run must keep what it proved.** Jobs are cut off by time limits and cancelled by newer commits. `siso-test` saves each pass as its
+  job ends, so the next run starts from there; until 3.4.2 it saved them all at the end, and a stopped run started over.
+- **Cap the file cache of a runner's virtual machine.** Left alone, one 8 GB guest filled with cached files while its 16 GB host swapped. With
+  `MemoryHigh=4G` on the jobs and `vm.swappiness=60`, the guest got 2.6 cores of work instead of 2.0 (ten four-minute slots, taking turns).
 
 ## Basics for any repository
 
@@ -154,10 +158,12 @@ It checks only what the pull request adds:
 - test lines that hold elapsed time to under 20 seconds (JS, TS, Python): a busy machine fails them, whatever the code does
 - workflow lines it touches: actions pinned to a commit, `timeout-minutes`, read-only permissions, no `pull_request_target`
 - merge-conflict markers, and more than the size cap (2 MiB) added to one file
-- three mistakes we have already paid for, as warnings (JS, TS, Postgres migrations): a request with no time limit, one request for
-  every item of a list at once, and a migration that locks a live table
+- eight mistakes we have already paid for, as warnings (JS, TS, Postgres migrations): a request with no time limit, one request for
+  every item of a list at once, a body read without a size limit, a timer that starts again while it is still busy, every header
+  written into the log, an address from a link that is followed to any site, formulas in a CSV export, and a migration that locks a
+  live table
 
-The last three on a whole project, in any git repo: `node bin/siso-mistakes.ts <folder>`. Put it in `npm test` and it stops them for good.
+The last eight on a whole project, in any git repo: `node bin/siso-mistakes.ts <folder>`. Put it in `npm test` and it stops them for good.
 
 To waive an intentionally manual test, add `manual-tools.json`: `[{"path":"tests/manual.py","owner":"qa","reason":"needs hardware"}]`.
 
