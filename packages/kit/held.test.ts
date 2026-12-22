@@ -7,7 +7,7 @@ import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { field, isRecord, parseJson } from '../contract/contract.api.ts';
-import { movedInProblem, type V2Finding } from '../gates/index.ts';
+import { applyHeld, heldMain, movedInProblem, tsconfigProblems, type V2Finding } from '../gates/index.ts';
 import { makeTmp, put, type Ran, runTs } from '../../test-support/support.ts';
 import { doctorReport, init, kitFiles, readLock, sync } from './kit.ts';
 
@@ -42,7 +42,7 @@ const edit = (dir: string, file: string, rule: string, n: number): void => {
 };
 
 /** A clone of a clean trunk with the folder brought in on a branch, its list written and everything committed. */
-function moved(t: TestContext): { dir: string; hub: string } {
+function moved(t: TestContext): { dir: string; hub: string; said: string } {
   const seed = makeTmp(t, 'held-seed'), hub = makeTmp(t, 'held-hub'), dir = makeTmp(t, 'held');
   init(seed, params);
   commit(seed, 'trunk');
@@ -58,7 +58,7 @@ function moved(t: TestContext): { dir: string; hub: string } {
   const r = held(dir, '--init');
   assert.equal(r.status, 0, r.stdout + r.stderr);
   commit(dir, 'move the folder in');
-  return { dir, hub };
+  return { dir, hub, said: r.stdout };
 }
 /** The trunk after that branch landed, in a fresh clone on a new branch. */
 function landed(t: TestContext): string {
@@ -70,14 +70,19 @@ function landed(t: TestContext): string {
 }
 
 test('held findings pass doctor and siso-gates, counted beside the tier; one more is red, one fewer is red until lowered', async (t) => {
-  const { dir } = moved(t);
+  const { dir, said } = moved(t);
+  assert.match(said, /^held: \d+ finding\(s\) held in screens\/ \(gates\.held\.json\)\n$/);
   assert.equal(countOf(dir, PAGE, 'types/non-null'), 2);
   const r = await doctorReport(dir);
   assert.deepEqual(r.findings, []);
   assert.ok(r.held >= 4 && r.heldLines.length === 1 && r.heldLines[0]?.includes(`${r.held} old finding(s) in ${DIR}`), r.heldLines.join());
   const cli = gates(dir);
   assert.equal(cli.status, 0, cli.stdout);
+  assert.match(cli.stdout, /^held: \d+ old finding\(s\) in screens\/, on gates\.held\.json, which only goes down$/m);
   assert.match(cli.stdout, /Trust Tier T3: 0 hard, 0 soft, \d+ held and not counted/);
+  assert.equal(runTs('packages/gates/bin/siso-gates.ts', ['--repo', dir, '--out', join(dir, '.out/audit.json')]).status, 0);
+  const receipt = read(dir, '.out/audit.json');
+  assert.deepEqual([receipt['schema'], receipt['tier'], receipt['held']], ['siso.audit/1', 'T3', r.held]);
 
   put(dir, { [PAGE]: page(3) });
   const more = (await doctorReport(dir)).findings.filter((f) => f.rule === 'types/non-null');
@@ -203,4 +208,89 @@ test('a repo without movedIn is stamped and checked as before', async (t) => {
   const r = await doctorReport(dir);
   assert.ok(rules(r.findings).includes('types/non-null') && r.held === 0 && r.heldLines.length === 0);
   assert.doesNotMatch(gates(dir).stdout, /held/);
+});
+
+const hit = (file: string, rule: string, line = 1): V2Finding =>
+  ({ gate: 'g', rule, file, line, message: 'm', fix: 'f', see: 's', severity: 'error', kind: 'safety' });
+/** A small repo whose trunk has nothing yet, with these folders and this list beside it. */
+function small(t: TestContext, folders: unknown, list: string | Record<string, unknown>): string {
+  const dir = makeTmp(t, 'held-small');
+  git(dir, 'init', '-q', '-b', 'main');
+  git(dir, 'commit', '-q', '--allow-empty', '-m', 'trunk');
+  put(dir, { 'kit.lock': { params: { movedIn: folders } }, [LIST]: list });
+  return dir;
+}
+
+test('exactly these rules may be held: a rule joins them only together with this test', (t) => {
+  const may = `layout/ cross-process deep-import layer-order outside-slice pure-ambient pure-imports-impure pure-io-import slice-budget unresolved-import
+    imports/ cycle
+    layers/ inversion
+    dead/ unused-export
+    types/ banned-type double-cast explicit-any json-parse-cast non-null switch-no-default
+    suppress/ as-any
+    async/ executor-return fetch-alias fetch-no-timeout floating-promise poll-recursion retry-loop retry-recursion then-without-catch unbounded-promise
+    errors/ swallowed-catch swallowed-promise-catch
+    react/ raw-use-effect
+    flaky/ fixed-sleep retry
+    tests/ early-return no-assertion
+    ast-grep/ ban-empty-catch ban-floating-json-parse-unvalidated ban-handrolled-retry-loop ban-unbounded-fetch-no-timeout ban-unbounded-promise-all
+      v2-double-cast v2-fetch-alias v2-fetch-init-unseen v2-fetch-no-signal v2-json-parse-cast v2-raw-use-effect-ts v2-raw-use-effect-tsx
+      v2-swallowed-promise-catch v2-unbounded-promise-combinator v2-void-catch v3-mutating-array-sort v3-symlink-main-guard`;
+  let family = '';
+  const wanted = may.split(/\s+/).flatMap((w) => { if (w.endsWith('/')) { family = w; return []; } return [family + w]; });
+  const never = ['secret/real-creator', 'secret/generic', 'live/host-literal', 'money/division', 'role-check', 'migrations/gap', 'exemptions/legacy-marker',
+    'suppress/lint-disable', 'suppress/skipped-test', 'security/plain-http', 'scars/missing-guard', 'ci-physics/pr-write-creds', 'config/exclude-grew',
+    'law/blob-size', 'source/tracked-ignored', 'kit/drift', 'tool/failed', 'types/a-rule-added-later'];
+  const folders = [...movedIn, { dir: 'old/', reason: 'a second folder that moved in' }], ones = Object.fromEntries([...wanted, ...never].map((r) => [r, 1]));
+  const dir = small(t, folders, { version: 1, gates: { [DIR]: { [PAGE]: ones }, 'old/': { 'old/a.ts': { 'types/non-null': 1 } } } });
+  // The repeat of one finding is one finding, as in the report.
+  const found = [...[...wanted, ...never].map((r) => hit(PAGE, r)),
+    hit(PAGE, 'types/non-null'), hit('old/a.ts', 'types/non-null'), hit('src/a.ts', 'types/non-null')];
+  const r = applyHeld(dir, found);
+  assert.deepEqual(r.findings.map((f) => `${f.file} ${f.rule}`), [...never.map((x) => `${PAGE} ${x}`), 'src/a.ts types/non-null']);
+  assert.deepEqual(rules(r.problems), ['held/never']);
+  assert.equal(r.held, wanted.length + 1);
+  assert.deepEqual(r.lines.map((l) => l.replace(/, on.*/, '')), [`held: ${wanted.length} old finding(s) in screens/`, 'held: 1 old finding(s) in old/']);
+});
+
+test('a list or folder that cannot be read holds nothing and is red', (t) => {
+  const found = [hit(PAGE, 'types/non-null')];
+  const one = (n: unknown): Record<string, unknown> => ({ version: 1, gates: { [DIR]: { [PAGE]: { 'types/non-null': n } } } });
+  for (const list of ['{', '[]', { version: 2, gates: {} }, { version: 1 }, one(0), one(1.5), one('1'), { version: 1, gates: { [DIR]: 1 } },
+    { version: 1, gates: { [DIR]: { [PAGE]: 1 } } }]) {
+    const r = applyHeld(small(t, movedIn, list), found);
+    assert.deepEqual([r.findings, r.held, r.problems.map((p) => [p.rule, p.file])], [found, 0, [['held/bad-list', LIST]]], JSON.stringify(list));
+  }
+  const r = applyHeld(small(t, [{ dir: '../x/', reason: 'long enough to count' }], one(1)), found);
+  assert.deepEqual([r.findings, r.held, r.problems.map((p) => [p.rule, p.file])], [found, 0, [['held/bad-folder', 'kit.lock']]]);
+});
+
+test('held --init names what it can never hold in the folder, and refuses when a check did not run', async (t) => {
+  const dir = small(t, movedIn, { version: 1, gates: {} }), said: string[] = [];
+  t.mock.method(process.stdout, 'write', (text: string) => { said.push(text); return true; });
+  const run = (...found: V2Finding[]): Promise<number> => { said.length = 0; return heldMain(dir, '--init', () => Promise.resolve(found)); };
+  const first = await run(hit(PAGE, 'types/non-null'),
+    hit(PAGE, 'money/division'), hit(PAGE, 'money/division', 2), hit(PAGE, 'live/host-literal'), hit('src/a.ts', 'role-check'));
+  const lines = said.join('');
+  const second = await run(hit(PAGE, 'tool/failed'));
+  const refused = said.join('');
+  t.mock.restoreAll();
+  assert.deepEqual([first, second], [0, 1]);
+  assert.equal(lines, 'held: 1 finding(s) held in screens/ (gates.held.json)\nheld: never held, fix these: live/host-literal 1, money/division 2\n');
+  assert.match(refused, /refused: a check did not run/);
+  assert.equal(held(dir, '--raise').status, 2);
+});
+
+test('a tsconfig.json covers what its files, include and exclude say', (t) => {
+  const dir = small(t, movedIn, { version: 1, gates: {} }), code = ['screens/a.ts', 'screens/lib/b.tsx', 'screens/c.d.mts'];
+  const bare = (own: Record<string, unknown>, root: Record<string, unknown> = { include: ['src'] }): string[] => {
+    put(dir, { 'screens/tsconfig.json': own, 'tsconfig.json': root });
+    return tsconfigProblems(dir, [...code, 'screens/tsconfig.json', 'screens/x.css', 'src/a.ts'])
+      .map((p) => `${p.rule} ${p.file} ${/(\d+) file/.exec(p.message)?.[1] ?? ''}`);
+  };
+  assert.deepEqual(bare({}), []);
+  assert.deepEqual(bare({ files: ['./a.ts', 'c.d.mts'], include: ['lib'] }), []);
+  assert.deepEqual(bare({ files: ['a.ts'] }), ['held/tsconfig screens/tsconfig.json 2']);
+  assert.deepEqual(bare({ exclude: ['lib/'] }), ['held/tsconfig screens/tsconfig.json 1']);
+  assert.deepEqual(bare({}, {}), ['held/root-tsconfig tsconfig.json 3']);
 });
