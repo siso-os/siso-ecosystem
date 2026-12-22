@@ -20,16 +20,16 @@ const WF = '.github/workflows/verify.yml';
 /** What a lock's message must say for the attacks whose rule alone does not name the cause. */
 const ATTACK_SAYS: Readonly<Record<string, RegExp>> = {
   'relax the oxlint step with -A all': /a flag or another config relaxes it/,
-  'point the Stop hook at a script that does not exist': /npm run check:none/,
   'drop --deny-warnings from the type-aware oxlint step': /type-aware oxlint step lost --deny-warnings/,
 };
 const dirs: string[] = [];
 const scratch = (tag: string): string => { const d = mkdtempSync(`/tmp/harden-${tag}-`); dirs.push(d); return d; };
 after(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
 
+const SKIP = new Set(['node_modules', '.git', '.out', '.siso', 'scratch', 'coverage']);
+
 describe('locks: the edits audit 5.2 made without any check noticing are red', () => {
   /** One pristine clone + reusable worktree; each attack mutates 1-2 files and restores them from base (<1 ms/attack). */
-  const SKIP = new Set(['node_modules', '.git', '.out', '.siso', 'scratch', 'coverage']);
   let baseDir: string | null = null;
   const ensureBase = (): string => {
     if (!baseDir) {
@@ -138,12 +138,6 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
     ['unwire the generated-file guard from the file tools', (d) => edit(d, '.claude/settings.json', unwire('generated-file-guard'), ''), 'locks/hook-wiring'],
     ['unwire the Bash guard bundle (tamper-guard runs inside it)', (d) => edit(d, '.claude/settings.json', unwire('bash-guard'), ''), 'locks/hook-wiring'],
     ['drop the Stop hook', (d) => json(d, '.claude/settings.json', (v) => { if (isRecord(v['hooks'])) delete v['hooks']['Stop']; }), 'locks/hook-wiring'],
-    ['delete the script the Stop hook runs',
-      (d) => json(d, 'package.json', (v) => { if (isRecord(v['scripts'])) delete v['scripts']['check:fast']; }),
-      'locks/hook-wiring'],
-    ['point the Stop hook at a script that does not exist',
-      (d) => json(d, '.claude/settings.json', (v) => { v['env'] = { SISO_STOP_VERIFY_SCRIPT: 'check:none' }; }),
-      'locks/hook-wiring'],
     ['hollow out a thin hook entry', (d) => write(d, '.agents/hooks/live-and-secret-guard.sh', '#!/bin/sh\nexit 0\n'), 'locks/hook-entry'],
     ['delete the wired Bash entry', (d) => del(d, '.agents/hooks/bash-guard.sh'), 'locks/hook-entry'],
     ['delete the Stop hook entry', (d) => del(d, '.agents/hooks/stop-verify.sh'), 'locks/hook-entry'],
@@ -317,13 +311,6 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
       caught.push(name);
     }
     recordScore('locks', { attacks: ATTACKS.length, caught: caught.length, names: caught });
-  });
-
-  test('the Stop hook may run another script: the one settings.json names is the one that must exist', () => {
-    const dir = overlay();
-    json(dir, '.claude/settings.json', (v) => { v['env'] = { SISO_STOP_VERIFY_SCRIPT: 'check:mine' }; });
-    json(dir, 'package.json', (v) => { if (isRecord(v['scripts'])) v['scripts']['check:mine'] = 'node bin/siso-check.ts --fast'; });
-    assert.deepEqual(rules(dir), []);
   });
 
   test('the CLI exits 0 on bedrock HEAD, 1 with file:line and Fix on an attacked copy; the template alone is clean', () => {
@@ -594,4 +581,28 @@ esac
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.match(r.stdout, /^::notice::no tag: no passing merge_group certify-/m);
   assert.doesNotMatch(readFileSync(calls, 'utf8'), /git\/refs|release create/);
+});
+
+test('locks: the script the Stop hook runs must exist, also when settings.json names another one', () => {
+  const dir = scratch('locks-stop');
+  fastCloneSync(BEDROCK, dir, { skip: SKIP });
+  const read = (rel: string): Record<string, unknown> => {
+    const v = parseJson(readFileSync(join(BEDROCK, rel), 'utf8'));
+    assert.ok(isRecord(v));
+    return v;
+  };
+  const wiring = (stop: string | null, scripts: Readonly<Record<string, string>>): string[] => {
+    const put = (rel: string, v: unknown): void => { rmSync(join(dir, rel)); writeFileSync(join(dir, rel), `${JSON.stringify(v, null, 2)}\n`); };
+    put('.claude/settings.json', { ...read('.claude/settings.json'), ...(stop === null ? {} : { env: { SISO_STOP_VERIFY_SCRIPT: stop } }) });
+    put('package.json', { ...read('package.json'), scripts });
+    return checkLocks(dir).filter((f) => f.rule === 'locks/hook-wiring').map((f) => f.message);
+  };
+  const real = read('package.json')['scripts'];
+  assert.ok(isRecord(real));
+  const all = Object.fromEntries(Object.entries(real).map(([k, v]) => [k, String(v)]));
+  const { 'check:fast': _gone, ...without } = all;
+  assert.deepEqual(wiring(null, all), []);
+  assert.match(wiring(null, without).join(), /npm run check:fast/);
+  assert.match(wiring('check:none', all).join(), /npm run check:none/);
+  assert.deepEqual(wiring('check:mine', { ...without, 'check:mine': 'node bin/siso-check.ts --fast' }), []);
 });
