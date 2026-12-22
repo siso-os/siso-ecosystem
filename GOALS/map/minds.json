@@ -1,0 +1,281 @@
+{
+ "schema": "siso.problem-map/1",
+ "area": "minds",
+ "question": "How do many agents think and build together better than the best one alone?",
+ "problems": [
+  {
+   "id": "minds/splitting-work",
+   "question": "When should work be split between many agents, and when should one do it all?",
+   "also": "multi agent orchestration subagents parallel decomposition",
+   "asked": [
+    "use several agents or one",
+    "run agents in parallel",
+    "is a multi agent system worth it",
+    "more people on a late project"
+   ],
+   "ideal": "Many agents beat the best one alone, at any size of task.",
+   "needs": [
+    "minds/handing-over",
+    "minds/same-files"
+   ],
+   "today": [
+    {
+     "says": "Get one agent to do the job reliably first. Helpers that often fail turn sharing work into doing it again.",
+     "sure": "said",
+     "from": "https://www.youtube.com/watch?v=-uWnHG5E1-g&t=3622s"
+    },
+    {
+     "says": "Give each helper a goal, the shape of the answer, its sources and its limits. It hands back a short result and a link to the rest.",
+     "sure": "shown",
+     "from": "corpus/LAB-PAPERS-INDEX.json#LP14"
+    },
+    {
+     "says": "It costs far more: about 15 times the tokens of a chat, against 4 times for one agent. How much was spent explained most of the difference in results.",
+     "sure": "shown",
+     "from": "corpus/LAB-PAPERS-INDEX.json#S73"
+    },
+    {
+     "says": "Let the strongest model lead and cheaper ones help.",
+     "sure": "said",
+     "from": "https://www.youtube.com/watch?v=ZJjRgvjhq3M&t=2617s"
+    }
+   ],
+   "gap": "Nobody can say in advance which task will gain from being split.",
+   "failed": [
+    "Splitting work whose parts depend on each other. The time saved goes on fitting the pieces together."
+   ],
+   "disagree": {
+    "one": "Many agents do hard tasks more reliably, because each takes a part: https://www.youtube.com/watch?v=9ueDd5-NZco",
+    "other": "One agent first, and helpers only once it is reliable: https://www.youtube.com/watch?v=-uWnHG5E1-g&t=3622s",
+    "settle": "The same tasks with the same total spend, once with one agent and once with several."
+   },
+   "next": "Run that comparison on our own finished tasks, and write down which kinds gained."
+  },
+  {
+   "id": "minds/handing-over",
+   "question": "What should one agent hand to the next?",
+   "also": "handoff context structured output summary artifact",
+   "asked": [
+    "what should the agent report back",
+    "hand the task to another agent",
+    "lost information between two workers"
+   ],
+   "ideal": "Nothing that matters is lost, and nothing else is passed on.",
+   "needs": []
+  },
+  {
+   "id": "minds/same-files",
+   "question": "How do many agents change the same code without colliding?",
+   "also": "worktree isolation merge conflict file ownership concurrent edits",
+   "asked": [
+    "two agents edited the same file",
+    "agents overwrite each other",
+    "git worktree for each agent"
+   ],
+   "ideal": "A thousand work at once, and none can tell that the others are there.",
+   "needs": [
+    "form/boundaries"
+   ],
+   "today": [
+    {
+     "says": "Avoid files that everyone must add to. One file for each thing means two agents rarely touch the same one.",
+     "sure": "shown",
+     "from": "corpus/strata/01-coding-language-physics.json#S1-010"
+    },
+    {
+     "says": "Claim the files before editing, and commit only those.",
+     "sure": "said",
+     "from": "corpus/strata/06-founder-intent-and-god-questions.json#CA-2YR-008"
+    },
+    {
+     "says": "Separate copies of the code keep edits apart. They still share logins, local services and the network.",
+     "sure": "said",
+     "from": "https://addyosmani.com/blog/brownfield-agentic-engineering/"
+    }
+   ],
+   "gap": "Two changes can touch different files and still disagree. That shows up only when they are tested together.",
+   "failed": [
+    "A full copy of the code for every agent on one small machine: 24 copies took 16.7 GB (corpus/strata/06-founder-intent-and-god-questions.json#CA-2YR-008)."
+   ],
+   "disagree": {
+    "one": "Give every agent its own copy of the code: https://www.youtube.com/watch?v=AgBAOXVxt4A&t=1870s",
+    "other": "Separate copies still share one machine, so give every agent its own sandbox: https://www.youtube.com/watch?v=F8rc-ULd4_4&t=1878s",
+    "settle": "Count collisions, disk and waiting for the same work done each way."
+   },
+   "next": "Count how often agents collide, and which files they collide in. Then split those files."
+  },
+  {
+   "id": "minds/different-views",
+   "question": "How do you get truly different opinions from models that think alike?",
+   "also": "ensemble diversity debate correlated errors cross-model review",
+   "asked": [
+    "all the models say the same thing",
+    "get a second opinion",
+    "ask the model to argue against it"
+   ],
+   "ideal": "What one misses, another sees, and being wrong together is rare and measured.",
+   "needs": [
+    "truth/models-as-judges"
+   ]
+  },
+  {
+   "id": "minds/when-to-ask",
+   "question": "When should an agent stop and ask a person?",
+   "also": "human in the loop escalation approval autonomy",
+   "asked": [
+    "the agent keeps asking me",
+    "the agent guessed when it should have asked",
+    "when should it stop for approval"
+   ],
+   "ideal": "It asks only what a person alone can decide, once, with a recommendation.",
+   "needs": [
+    "trust/agents-with-power"
+   ]
+  },
+  {
+   "id": "minds/good-tools",
+   "question": "What tools should an agent have, and what shape should they be?",
+   "also": "tool design mcp function calling agent computer interface",
+   "asked": [
+    "which tools should I give the agent",
+    "how do I design a command line tool",
+    "too many MCP tools",
+    "tool output is too long"
+   ],
+   "ideal": "The obvious use of a tool is the right one, and a wrong use says how to fix it.",
+   "needs": []
+  },
+  {
+   "id": "minds/how-much-harness",
+   "question": "How much should be built around a model, and how much left to it?",
+   "also": "agent harness scaffolding bitter lesson loop",
+   "asked": [
+    "do we need an agent framework",
+    "how much scaffolding around the model",
+    "simple loop or a complex workflow"
+   ],
+   "ideal": "The frame holds what must be certain, and shrinks with every better model.",
+   "needs": [
+    "growth/stronger-models"
+   ]
+  },
+  {
+   "id": "minds/instructions",
+   "question": "How do you write instructions that agents really follow?",
+   "also": "system prompt agents.md rules skills instruction following",
+   "asked": [
+    "how do I write a good prompt",
+    "agent ignores my rules",
+    "what goes in CLAUDE.md or AGENTS.md",
+    "system prompt is too long"
+   ],
+   "ideal": "A few words change the behaviour, every time, and we can show that they do.",
+   "needs": [
+    "memory/letting-go"
+   ],
+   "today": [
+    {
+     "says": "Say why. Reasons work better than capital letters, long lists of bans and old examples.",
+     "sure": "said",
+     "from": "https://www.youtube.com/watch?v=vlfCjWuv4es&t=53s"
+    },
+    {
+     "says": "Keep the page that is always loaded very short, because it is read again with every message.",
+     "sure": "said",
+     "from": "https://www.youtube.com/watch?v=DAaw7Ao_zUc&t=679s"
+    },
+    {
+     "says": "When an agent keeps stopping, look in your own instructions first. In one audit all 72 stops came from sentences we had written.",
+     "sure": "shown",
+     "from": "corpus/strata/06-founder-intent-and-god-questions.json#CA-2YR-019"
+    },
+    {
+     "says": "If a rule must never be broken, do not write it down. Build it, because instructions fade in a long run.",
+     "sure": "said",
+     "from": "https://www.youtube.com/watch?v=yBcmIoA-vGs&t=566s"
+    }
+   ],
+   "gap": "We rarely know which sentences still change anything.",
+   "failed": [
+    "Keeping every rule from the last model. Best practice outlives the weakness it was made for: https://www.youtube.com/watch?v=HDdbU10r7Js&t=2417s"
+   ],
+   "next": "Take one instruction file, remove it, add it back a line at a time, and keep the lines that change a result."
+  },
+  {
+   "id": "minds/which-model",
+   "question": "Which model should do which job?",
+   "also": "model routing cascade cost quality small models",
+   "asked": [
+    "which model is best for coding",
+    "cheap model or expensive one",
+    "when to use the small model"
+   ],
+   "ideal": "Each job goes to the cheapest model that will get it right, and we know before we start.",
+   "needs": [
+    "growth/fair-tests"
+   ]
+  },
+  {
+   "id": "minds/nobody-watching",
+   "question": "How can agents work for days with nobody watching?",
+   "also": "autonomous agents overnight supervision recovery stuck loop",
+   "asked": [
+    "run an agent overnight",
+    "it stopped in the night and nobody noticed",
+    "agent stuck in a loop"
+   ],
+   "ideal": "They finish, or stop safely and say why, and the morning holds no surprises.",
+   "needs": [
+    "memory/long-jobs",
+    "trust/agents-with-power"
+   ]
+  },
+  {
+   "id": "minds/disagreeing",
+   "question": "How do people who disagree about code decide well and stay on good terms?",
+   "also": "code review feedback team conflict manager standards bikeshedding culture",
+   "asked": [
+    "my boss or manager wants something bad",
+    "how do I say no",
+    "a colleague refuses to follow the standard",
+    "arguing in code review",
+    "how do I give feedback without being rude",
+    "team wastes time on trivial arguments",
+    "convince management",
+    "working with a difficult developer",
+    "who is to blame for a bug"
+   ],
+   "ideal": "The best argument wins whoever makes it, and both people want to work together again.",
+   "needs": [
+    "truth/facts-or-guesses"
+   ],
+   "today": [
+    {
+     "says": "Facts and measurements beat opinions. On style, the written guide decides.",
+     "sure": "said",
+     "from": "https://google.github.io/eng-practices/review/reviewer/standard.html"
+    },
+    {
+     "says": "Be kind, and give your reason.",
+     "sure": "said",
+     "from": "https://google.github.io/eng-practices/review/reviewer/comments.html"
+    },
+    {
+     "says": "Not everybody has to agree. Every real objection has to be answered.",
+     "sure": "said",
+     "from": "https://www.rfc-editor.org/rfc/rfc7282.html"
+    },
+    {
+     "says": "If a change clearly makes the code better, let it through. It does not have to be perfect.",
+     "sure": "said",
+     "from": "https://google.github.io/eng-practices/review/reviewer/standard.html"
+    }
+   ],
+   "gap": "Nobody looks back to see who was right, so the same argument comes round again.",
+   "failed": [
+    "Settling it with a vote. The majority wins, and the real problem one person saw is lost: https://www.rfc-editor.org/rfc/rfc7282.html"
+   ],
+   "next": "Write both sides on this map with the test that would settle it, run the test, and record the answer."
+  }
+ ]
+}

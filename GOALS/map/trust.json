@@ -1,0 +1,372 @@
+{
+ "schema": "siso.problem-map/1",
+ "area": "trust",
+ "question": "How is a system safe when some of the agents, code or people around it are not?",
+ "problems": [
+  {
+   "id": "trust/who-are-you",
+   "question": "How should people sign in, and stay signed in?",
+   "also": "authentication session password passkey login timeout",
+   "asked": [
+    "how should login work",
+    "sessions or JWT",
+    "forgot password",
+    "stay signed in",
+    "store passwords, which hash",
+    "how should people log in to our app"
+   ],
+   "ideal": "Proving who you are takes one touch, and cannot be stolen or forgotten.",
+   "needs": [],
+   "today": [
+    {
+     "says": "Offer a passkey first: a touch or a look instead of a password. In Google's figures 63.8% of tries got in, against 13.8% with a password, and in half the time.",
+     "sure": "shown",
+     "from": "https://security.googleblog.com/2023/05/making-authentication-faster-than-ever.html"
+    },
+    {
+     "says": "If a password is all there is, ask for at least 15 characters and for nothing else. No forced symbols, and no new password unless the old one leaked.",
+     "sure": "said",
+     "from": "https://pages.nist.gov/800-63-4/sp800-63b.html"
+    },
+    {
+     "says": "Give a new session number at sign-in and whenever somebody gains more power.",
+     "sure": "said",
+     "from": "https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html"
+    },
+    {
+     "says": "Do not write this part yourself. Take a library that keeps the accounts in your own database.",
+     "sure": "said",
+     "from": "STACK-DECISIONS.json"
+    }
+   ],
+   "gap": "A stolen session works for whoever holds it. Nothing here checks how long one lives, or what a thief could do with it.",
+   "failed": [
+    "Thinking the second step stops everything. At CircleCI a thief took a session after that step was passed, and used it from somewhere else: https://circleci.com/blog/jan-4-2023-incident-report/"
+   ],
+   "disagree": {
+    "one": "A code by text message is well worth having. It stopped 96% of bulk phishing: https://security.googleblog.com/2019/05/new-research-how-effective-is-basic.html",
+    "other": "The phone network is the one way of proving yourself that the American standard restricts: https://pages.nist.gov/800-63-4/sp800-63b.html",
+    "settle": "Offer each way to the same kind of people. Count the accounts stolen and the people locked out."
+   },
+   "next": "Steal a session on purpose on a test site, use it from another machine, and time how long it keeps working."
+  },
+  {
+   "id": "trust/what-may-you-do",
+   "question": "How do you decide who may do what?",
+   "also": "authorization permission capability least privilege access control",
+   "asked": [
+    "only admins should see this",
+    "roles or permissions",
+    "user can open somebody else's page by changing the id"
+   ],
+   "ideal": "Everyone can do exactly their job, and a forgotten check refuses instead of allowing.",
+   "needs": [
+    "trust/who-are-you"
+   ],
+   "today": [
+    {
+     "says": "Refuse unless something says yes. A forgotten rule then locks somebody out and lets nobody in.",
+     "sure": "said",
+     "from": "https://www.cs.virginia.edu/~evans/cs551/saltzer/"
+    },
+    {
+     "says": "Ask on the server, at every request, whoever sent it.",
+     "sure": "said",
+     "from": "https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html"
+    },
+    {
+     "says": "Ask what somebody may do, and never what their job is called.",
+     "sure": "held",
+     "from": "rules.json#capability-not-role"
+    },
+    {
+     "says": "Write the rights down next to the data. Every route we generate from that list then asks by itself.",
+     "sure": "held",
+     "from": "packages/edg/http-runtime.ts"
+    },
+    {
+     "says": "The rights on paper can be compared with those in the running database. Any extra one is named.",
+     "sure": "held",
+     "from": "packages/db/grants-matrix-check.ts"
+    },
+    {
+     "says": "Expect to find holes. Every application tested for the OWASP list of 2025 had some form of this fault.",
+     "sure": "shown",
+     "from": "https://owasp.org/Top10/2025/A01_2025-Broken_Access_Control/"
+    }
+   ],
+   "gap": "Our check sees code that asks for a job title. It does not see a route written by hand that forgot to ask at all.",
+   "failed": [
+    "Letting a program use its own power for whoever asks. It cannot tell its two masters apart: http://cap-lore.com/CapTheory/ConfusedDeputy.html"
+   ],
+   "next": "Take every route from the route list, call it as somebody with no rights, and demand a refusal."
+  },
+  {
+   "id": "trust/strange-code",
+   "question": "How do you run code that you do not trust?",
+   "also": "sandbox isolation untrusted code container microvm",
+   "asked": [
+    "run user code safely",
+    "sandbox a plugin",
+    "execute code the AI wrote"
+   ],
+   "ideal": "The worst it can do is waste its own time.",
+   "needs": []
+  },
+  {
+   "id": "trust/lying-text",
+   "question": "How does an agent read text from strangers without obeying it?",
+   "also": "prompt injection data exfiltration untrusted content",
+   "asked": [
+    "prompt injection",
+    "a web page told the agent to do something",
+    "email tricks the assistant"
+   ],
+   "ideal": "Nothing it reads can change what it is allowed to do.",
+   "needs": [
+    "trust/agents-with-power"
+   ],
+   "today": [
+    {
+     "says": "The cause is that orders and information arrive through the same channel, so a model cannot be sure which is which.",
+     "sure": "said",
+     "from": "https://www.youtube.com/watch?v=ti6yPE2VPZc&t=3417s"
+    },
+    {
+     "says": "Assume it will be fooled, and limit what it can reach. Enforce that in the sandbox and not in the prompt.",
+     "sure": "said",
+     "from": "https://www.youtube.com/watch?v=UwxxlTNPjWo&t=2660s"
+    },
+    {
+     "says": "Return only the data the task needs. Anything a tool returns can be carried out again.",
+     "sure": "said",
+     "from": "https://www.youtube.com/watch?v=BurJvbqFr4c&t=430s"
+    },
+    {
+     "says": "Let a person see and confirm data before it leaves.",
+     "sure": "said",
+     "from": "https://www.youtube.com/watch?v=o4scJaQgnFA&t=948s"
+    }
+   ],
+   "gap": "No known method separates orders from information inside a model with certainty.",
+   "failed": [
+    "Telling the model to ignore bad instructions, and relying on that."
+   ],
+   "next": "Never let one task hold all three at once: private data, text from strangers, and a way to send things out."
+  },
+  {
+   "id": "trust/secrets",
+   "question": "How do you keep passwords and keys from leaking?",
+   "also": "secret management credential rotation leaked api key",
+   "asked": [
+    "where do I keep API keys",
+    "password was committed to git",
+    "environment variables for secrets",
+    "rotate a leaked key"
+   ],
+   "ideal": "No person or program ever holds a key that would be worth stealing.",
+   "needs": []
+  },
+  {
+   "id": "trust/what-we-install",
+   "question": "How do you know that the code you install is safe?",
+   "also": "supply chain attack dependency lockfile provenance",
+   "asked": [
+    "is this npm package safe",
+    "supply chain attack",
+    "dependency has a vulnerability",
+    "sign commits",
+    "pin versions"
+   ],
+   "ideal": "Every piece is known, checked and held still until someone looks.",
+   "needs": [
+    "form/other-peoples-tools"
+   ]
+  },
+  {
+   "id": "trust/attacks",
+   "question": "How do you stop the common attacks on an app?",
+   "also": "sql injection xss csrf ssrf input validation file upload",
+   "asked": [
+    "prevent SQL injection",
+    "XSS and CSRF",
+    "is my site secure",
+    "someone is trying to hack the login"
+   ],
+   "ideal": "The dangerous way cannot be written.",
+   "needs": [
+    "form/data-shape"
+   ]
+  },
+  {
+   "id": "trust/private-data",
+   "question": "What may you keep about a person, and for how long?",
+   "also": "privacy personal data retention deletion gdpr logging sensitive data",
+   "asked": [
+    "are we allowed to store this",
+    "delete a user's data",
+    "GDPR",
+    "personal data in logs"
+   ],
+   "ideal": "We hold only what we need, and can show and erase all of it on request.",
+   "needs": [
+    "foundations/seeing-inside"
+   ]
+  },
+  {
+   "id": "trust/money",
+   "question": "How do you handle money without ever losing a penny?",
+   "also": "payment ledger double entry reconciliation integer minor units refund",
+   "asked": [
+    "store money as float or integer",
+    "rounding is off by a cent",
+    "refund and double entry",
+    "totals do not add up"
+   ],
+   "ideal": "The books balance after every event, and any penny can be traced.",
+   "needs": [
+    "foundations/doing-it-twice",
+    "form/data-shape"
+   ]
+  },
+  {
+   "id": "trust/undo",
+   "question": "How do you make every action safe to take back?",
+   "also": "irreversible action dry run rollback audit log soft delete",
+   "asked": [
+    "I deleted it by accident",
+    "add an undo button",
+    "ask are you sure before deleting",
+    "roll it back",
+    "dry run first"
+   ],
+   "ideal": "Anything can be undone, and the few things that cannot be ask first.",
+   "needs": [],
+   "today": [
+    {
+     "says": "Offer undo before you ask \"are you sure?\". People learn to press yes without reading.",
+     "sure": "said",
+     "from": "https://www.nngroup.com/articles/confirmation-dialog/"
+    },
+    {
+     "says": "Delete in two steps. Hide it, keep it for a time such as 30 days, then remove it for good.",
+     "sure": "said",
+     "from": "https://google.aip.dev/164"
+    },
+    {
+     "says": "Hold back what cannot come back. Gmail can wait up to 30 seconds before an email really leaves.",
+     "sure": "shown",
+     "from": "https://support.google.com/mail/answer/2819488"
+    },
+    {
+     "says": "For the rest, a person approves that exact action, not the agent in general.",
+     "sure": "said",
+     "from": "https://www.youtube.com/watch?v=w_D81Ii1HK0&t=1046s"
+    },
+    {
+     "says": "Refuse an empty choice. To many programs, nothing chosen means everything.",
+     "sure": "held",
+     "from": "packages/contract/write-guard.ts"
+    },
+    {
+     "says": "Practise going back. Google found that about 70% of outages come from changing a live system.",
+     "sure": "shown",
+     "from": "https://sre.google/sre-book/introduction/"
+    }
+   ],
+   "gap": "Undo covers what we store. It does not bring back an email, a payment or something a person has already read.",
+   "failed": [
+    "Trusting a backup nobody has restored. GitLab found its backups missing on the day it needed them: https://about.gitlab.com/blog/postmortem-of-database-outage-of-january-31/",
+    "Taking any id without saying what it would delete. Atlassian meant to remove one app and removed whole customer sites: https://www.atlassian.com/blog/atlassian-engineering/post-incident-review-april-2022-outage"
+   ],
+   "next": "Give every action that changes something a matching undo, and test the two together: do it, undo it, compare."
+  },
+  {
+   "id": "trust/agents-with-power",
+   "question": "What should an agent be allowed to do alone?",
+   "also": "agent permissions approval blast radius production access",
+   "asked": [
+    "can the agent push to main",
+    "let the AI send email",
+    "give it access to production",
+    "agent deleted files"
+   ],
+   "ideal": "It can do everything that can be undone, and nothing that cannot.",
+   "needs": [
+    "trust/undo",
+    "trust/what-may-you-do"
+   ],
+   "today": [
+    {
+     "says": "Let agents do freely what is small and easy to undo. Ask a person before anything that is hard to undo or could lose data.",
+     "sure": "said",
+     "from": "https://www.youtube.com/watch?v=f1TgMHRos30&t=781s"
+    },
+    {
+     "says": "Give each task only the tools and access it needs.",
+     "sure": "said",
+     "from": "https://www.youtube.com/watch?v=ZUZVNKFSmTM&t=267s"
+    },
+    {
+     "says": "Put the limits where the code runs. A model's judgement alone cannot be relied on to keep data in.",
+     "sure": "said",
+     "from": "https://www.youtube.com/watch?v=UwxxlTNPjWo&t=2660s"
+    },
+    {
+     "says": "Permissions are written as single abilities, never as job titles.",
+     "sure": "held",
+     "from": "rules.json#capability-not-role"
+    }
+   ],
+   "gap": "Useful work reaches outside the sandbox, and standing access comes back in with it.",
+   "failed": [
+    "Giving an agent your own login. It can then do everything that you can: https://www.youtube.com/watch?v=mBNVKkyfnE0&t=907s"
+   ],
+   "next": "List every action our agents can take, mark which can be undone, and make the others ask."
+  },
+  {
+   "id": "trust/whose-code",
+   "question": "Whose code may you use, and what do you owe them for it?",
+   "also": "open source licence MIT GPL AGPL Apache copyright attribution commercial",
+   "asked": [
+    "can I use GPL code in a commercial product",
+    "what does the MIT licence mean",
+    "which licence should I pick",
+    "do I need a licence notice in every file",
+    "is it legal to copy this code",
+    "selling software that contains open source"
+   ],
+   "ideal": "Every borrowed line has a known owner and licence, and what it asks for is done by itself.",
+   "needs": [
+    "trust/what-we-install"
+   ],
+   "today": [
+    {
+     "says": "No licence means no permission, even when anybody can read the code.",
+     "sure": "said",
+     "from": "https://choosealicense.com/no-permission/"
+    },
+    {
+     "says": "Know what each licence asks. Some want the author named, some want your changes published, and some even when people only use it over a network.",
+     "sure": "said",
+     "from": "https://choosealicense.com/appendix/"
+    },
+    {
+     "says": "Nothing is published from here while it pulls in code whose licence we refuse.",
+     "sure": "held",
+     "from": "packages/radar/license-deny.api.ts"
+    },
+    {
+     "says": "Nor without a licence of its own.",
+     "sure": "held",
+     "from": "rules.json#publish-ready"
+    }
+   ],
+   "gap": "The refused list holds traps we already know. A licence nobody has looked at still gets through.",
+   "failed": [
+    "Taking a public snippet as free to use. Being allowed to see it is not being allowed to use it: https://choosealicense.com/no-permission/"
+   ],
+   "next": "Turn it around: list the licences we accept, and stop on every other one until a person has looked."
+  }
+ ]
+}

@@ -1,0 +1,238 @@
+{
+ "schema": "siso.problem-map/1",
+ "area": "memory",
+ "question": "How does a mistake made once become impossible everywhere?",
+ "problems": [
+  {
+   "id": "memory/never-twice",
+   "question": "How does a mistake made once become impossible everywhere?",
+   "also": "postmortem root cause regression test guardrail lint rule",
+   "asked": [
+    "the same bug came back",
+    "how do we stop repeating this mistake",
+    "write a rule so it never happens again",
+    "incident review with no blame"
+   ],
+   "ideal": "The first time is the last, in every project, the same day.",
+   "needs": [
+    "memory/across-projects"
+   ],
+   "today": [
+    {
+     "says": "Each time an agent makes a mistake, change the check or the surroundings so that it cannot happen again.",
+     "sure": "said",
+     "from": "https://www.youtube.com/watch?v=kGXnNfmvhv4&t=4934s"
+    },
+    {
+     "says": "Fix a mistake in the lowest layer that can stop it: the type, then the lint rule, the check, the test. Prose comes last.",
+     "sure": "held",
+     "from": "AGENTS.md"
+    },
+    {
+     "says": "Every rule keeps an example of the mistake, and has to catch it again each time it runs.",
+     "sure": "held",
+     "from": "rules.json#poteto-t3"
+    },
+    {
+     "says": "Find the root cause first, your own tools included, then turn it into a check that is scored.",
+     "sure": "said",
+     "from": "https://www.youtube.com/watch?v=iK9gmxXyBR0&t=661s"
+    }
+   ],
+   "gap": "It stops the same mistake, and not the next one like it. Someone still has to see that two failures belong together.",
+   "failed": [
+    "Writing the lesson in a document and hoping that it gets read."
+   ],
+   "next": "Group our own past failures by cause, and build one guard for each group."
+  },
+  {
+   "id": "memory/why-we-chose",
+   "question": "Where do the reasons live, so that nobody undoes them by accident?",
+   "also": "architecture decision record rationale chesterton fence",
+   "asked": [
+    "why was it done like this",
+    "who decided this and when",
+    "write down a decision",
+    "comment says do not change this"
+   ],
+   "ideal": "Whoever is about to undo a choice is shown why it was made.",
+   "needs": [
+    "memory/right-moment"
+   ]
+  },
+  {
+   "id": "memory/right-moment",
+   "question": "How does the right knowledge reach a worker at the moment it is needed?",
+   "also": "retrieval context engineering search rag skills",
+   "asked": [
+    "the agent did not know about our helper",
+    "we already had that code",
+    "find the right document in time",
+    "nobody reads the wiki"
+   ],
+   "ideal": "It is there before they ask, it is one screen long, and it changes what they do.",
+   "needs": [
+    "memory/letting-go"
+   ],
+   "today": [
+    {
+     "says": "Put a short index where the agent always sees it. In one test that passed everything, and guides it had to open itself reached 79% at best.",
+     "sure": "shown",
+     "from": "https://vercel.com/blog/agents-md-outperforms-skills-in-our-agent-evals"
+    },
+    {
+     "says": "Name the tool in one line that the agent reads at the start. With that line all 32 runs used it, and without it 21 of 32.",
+     "sure": "shown",
+     "from": "corpus/strata/19-agents-at-work.json#S19-003"
+    },
+    {
+     "says": "Do not count on an agent to look. In 56% of the same tests it never opened the guide.",
+     "sure": "shown",
+     "from": "https://vercel.com/blog/agents-md-outperforms-skills-in-our-agent-evals"
+    },
+    {
+     "says": "Search by meaning and by exact word together, and say with every piece where it came from. That cut the misses by 49%.",
+     "sure": "shown",
+     "from": "https://www.anthropic.com/engineering/contextual-retrieval"
+    },
+    {
+     "says": "Put what matters first or last. In the middle of a long text it is missed more often.",
+     "sure": "shown",
+     "from": "https://arxiv.org/abs/2307.03172"
+    }
+   ],
+   "gap": "Our knowledge waits to be asked, and most agents never ask. When it holds nothing, it still offers something close.",
+   "failed": [
+    "Ordering agents to search our own library first. It held nothing on 14 of 20 questions, and they lost to a plain web search 12 times and won 4: corpus/strata/19-agents-at-work.json#S19-007",
+    "Loading every tool at the start. One of our sessions began with 32,745 tokens, and many of the tools were never used: ASSUMPTIONS.json#A12-CTX-SESSIONSTART"
+   ],
+   "disagree": {
+    "one": "A page that is always loaded helps: https://vercel.com/blog/agents-md-outperforms-skills-in-our-agent-evals",
+    "other": "Such pages do not generally help, and they cost over 20% more: https://arxiv.org/abs/2602.11988",
+    "settle": "Do the same tasks with the page, without it, and with only what the agent could not have known."
+   },
+   "next": "Put the names of all these questions on the page every agent reads, and see whether its answers get better."
+  },
+  {
+   "id": "memory/long-jobs",
+   "question": "How does an agent keep hold of the goal through a very long job?",
+   "also": "context compaction long horizon checkpoint resume memory",
+   "asked": [
+    "agent forgets the goal half way",
+    "context window is full",
+    "conversation got too long",
+    "summary lost the details"
+   ],
+   "ideal": "Hour one hundred follows the same intent as minute one.",
+   "needs": [
+    "minds/handing-over"
+   ]
+  },
+  {
+   "id": "memory/true-docs",
+   "question": "How do documents stay true when the code moves?",
+   "also": "documentation drift generated docs stale docs",
+   "asked": [
+    "the docs are out of date",
+    "keep the README correct",
+    "document functions in the code or somewhere else",
+    "comments that lie"
+   ],
+   "ideal": "A page that has become false fails like a test.",
+   "needs": [
+    "form/one-truth"
+   ]
+  },
+  {
+   "id": "memory/letting-go",
+   "question": "What should be forgotten, and when?",
+   "also": "stale rules pruning deprecation deleting instructions",
+   "asked": [
+    "delete old rules",
+    "is this file still used",
+    "dead code",
+    "how long do we keep old logs and notes"
+   ],
+   "ideal": "Only what still changes a result is kept.",
+   "needs": [
+    "growth/fair-tests"
+   ],
+   "today": [
+    {
+     "says": "Give every rule a date by which somebody must look at it again, at most 90 days away.",
+     "sure": "held",
+     "from": "rules.json"
+    },
+    {
+     "says": "Before deleting, count how often it was really run. Searching for its name misleads in both directions.",
+     "sure": "shown",
+     "from": "corpus/strata/12-harness-ci-and-ops-patterns.json#S12-029"
+    },
+    {
+     "says": "A warning that people keep ignoring is a bad warning. Put it on trial, then switch it off.",
+     "sure": "shown",
+     "from": "packages/gates/rule-hygiene.ts"
+    },
+    {
+     "says": "Instructions are not free. In one study, instruction files did not generally improve results and raised the cost by over 20%.",
+     "sure": "shown",
+     "from": "https://arxiv.org/abs/2602.11988"
+    },
+    {
+     "says": "Remove rules one at a time and test. A more capable model makes many old ones unnecessary.",
+     "sure": "said",
+     "from": "https://www.youtube.com/watch?v=hMEQ4rdaOLw&t=764s"
+    }
+   ],
+   "gap": "We can count how often something is used. We cannot yet say whether the result would have been worse without it.",
+   "failed": [
+    "Leaving dead code where it is. At Knight Capital a reused switch woke code that had been unused for eight years, and 45 minutes of wrong trades cost $460 million: https://dougseven.com/2014/04/17/knightmare-a-devops-cautionary-tale/"
+   ],
+   "next": "Take away one rule at a time, run the same tasks again, and delete every rule whose absence changes nothing."
+  },
+  {
+   "id": "memory/across-projects",
+   "question": "How does a lesson learned in one project reach all the others?",
+   "also": "shared library template upgrade automation platform team",
+   "asked": [
+    "fix it in one repo and the others still have it",
+    "share a lesson with every team",
+    "same bug in another product"
+   ],
+   "ideal": "A fix made once is in every product the same day, and breaks none of them.",
+   "needs": [
+    "form/api-contracts",
+    "truth/same-as-before"
+   ],
+   "today": [
+    {
+     "says": "Let those who made the change bring it to everybody. Asking each team to learn it for itself wastes the most time.",
+     "sure": "said",
+     "from": "https://abseil.io/resources/swe-book/html/ch22.html"
+    },
+    {
+     "says": "Bring it in small pieces, each tested alone. One huge change can no longer land once the code has grown.",
+     "sure": "said",
+     "from": "https://abseil.io/resources/swe-book/html/ch22.html"
+    },
+    {
+     "says": "Every repo that takes our shared files has a lock that says which ones. A change made by hand is refused.",
+     "sure": "held",
+     "from": "rules.json#kit-lock-integrity"
+    },
+    {
+     "says": "A mistake that was fixed stays on a list, with the test that keeps it away.",
+     "sure": "held",
+     "from": "bin/siso-bugs.ts"
+    }
+   ],
+   "gap": "A fix made here still waits days before the other repos have it. On 22 December 2026 none of them ran the newest release.",
+   "disagree": {
+    "one": "Keep everything in one repository, so that one change can cover it all: https://danluu.com/monorepo/",
+    "other": "Give each product its own repository and send it the shared part: GOALS/BUILD-ON-BEDROCK.md",
+    "settle": "Time the same fix from the first edit until the last product has it, done each way."
+   },
+   "next": "Measure the hours from a fix here until the last product has it, and make that the number we work on."
+  }
+ ]
+}

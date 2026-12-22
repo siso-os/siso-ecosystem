@@ -1,6 +1,6 @@
 ---
 name: siso-speed-audit
-description: Audit any repo's build, verify, and test latency with `node bin/siso.ts speed-audit`, run a zero-RAM static `--scan-suite` X-ray, diagnose why any step or test exceeds 100ms or 1000ms using 13 structural physics killers, rearrange clocks and execution (tsgo --incremental, barrel-pruned siso-test, lazy --service-daemon, tmpfs/APFS DB pools, incremental doctor cache, fail-fast cached mutation gates), and ratchet timings across versions. Use whenever a build, check, or test suite takes seconds or minutes, or before tagging a release on Bedrock or any client repo.
+description: Audit any repo's build, verify, and test latency with `node bin/siso.ts speed-audit`, run a zero-RAM static `--scan-suite` X-ray, diagnose why any step or test exceeds 100ms or 1000ms using 16 structural physics killers, rearrange clocks and execution (tsgo --incremental, barrel-pruned siso-test, lazy --service-daemon, tmpfs/APFS DB pools, incremental doctor cache, fail-fast cached mutation gates), and ratchet timings across versions. Use whenever a build, check, or test suite takes seconds or minutes, or before tagging a release on Bedrock or any client repo.
 reviewBy: "2027-03-09"
 ---
 
@@ -39,7 +39,7 @@ node "$FLEET/bin/siso.ts" ci preflight --repo "$PWD" --mode plan
 
 Default thresholds flag `< 100 ms` as `FAST`, `100..999 ms` as `SLOW`, and `>= 1000 ms` as `HOT`.
 
-## 2. Diagnose with the 13 physics killers
+## 2. Diagnose with the 16 physics killers
 
 | Root cause | What is wasting time | Structural cut |
 |---|---|---|
@@ -56,6 +56,9 @@ Default thresholds flag `< 100 ms` as `FAST`, `100..999 ms` as `SLOW`, and `>= 1
 | `IMMUTABLE_REHASH_LOOP` | Repeatedly hashing unchanged git commits or calling full `verifyTree` per test | Memoize hashes once per immutable commit SHA (byte-budgeted), hoist cross-file token hash memos into a `WeakMap`, and skip unused log formatting when tracing is off |
 | `SELF_RATE_LIMIT_OR_RETRY_SLEEP` | Route sweepers or tests sleeping on local 429 rate-limiter cooldowns or running serial `scrypt` loops | Assign RFC 2544 (`198.18.0.0/15`) per-op client IPs in sweeps (plus a positive single-IP 429 control) and batch rate-limit `scrypt` probes in parallel |
 | `HEAVY_IN_FAST_CLOCK` | Chromium E2E, ffmpeg encoders, multi-hundred-run sims, or full-mount hashes in default `npm test` | Partition into `test:fast` (pure + pooled) and `test:heavy` (browser/sim/compiler/hash on trunk) with a manifest partition test |
+| `TYPES_STRIPPED_EVERY_PROCESS` | Node 22 strips every `.ts` file again in each test process; its compile cache does not keep the result | `siso-test` keeps the result; elsewhere set `NODE_OPTIONS` to what `node "$FLEET/packages/testloop/strip-cache.ts"` prints and give `NODE_COMPILE_CACHE` a folder that outlives the job, or move to Node 24 |
+| `FAKE_PROGRAM_BOOTS_NODE` | A test's stand-in for `git` or `ssh` starts Node on every call | Answer from a shell `case` or a prepared reply file |
+| `PROMISES_TRACKED_BY_TEST_RUNNER` | `node:test` follows every promise on its own thread, so a simulation with many awaits pays for each one | Run the scenarios in a `worker_thread` and assert on what it returns; include a planted failure and a crash in the test |
 | `CHATTERBOX_DB_OR_PROCESS_MUTANTS` | Multi-statement read-check-write SQL loops, serial per-route session INSERTs, or 1 OS process per pure mutant | Collapse read-check-write SQL into 1 atomic writable CTE, bulk-insert sessions via `unnest`, and run pure mutants in `worker_threads` + Node 22 `module.registerHooks()` with zero-baseline warm tree-SHA cache (confirming survivors/timeouts via subprocess) |
 | `UNTRACED_FS_OR_SHARD_POISON` | Non-Linux `siso-test` falling back to `wholeTree` on `node:fs` tests, or root `before()` hooks poisoning `--experimental-test-isolation=none` shards | Bundle `ftrace.c` fallback on Linux, run pure-JS `--import fs-trace-hook.ts` (`syncBuiltinESMExports`) on macOS, isolate top-level `before()`/`after()` hooks, and use single-pass comment stripping (`//` before `/*`) |
 
@@ -90,11 +93,7 @@ Never weaken assertions, drop test cases, or disable gates to win speed. Delete 
 
 ## Diagnose full-suite latency with real dependencies
 
-Measure hook-inclusive file duration, worker occupancy, acquisition and teardown separately.
-In Vitest JSON, startTime can begin at the first test body. Reconcile with a hook-inclusive
-reporter before blaming idle workers. Time a file with slow beforeAll and afterAll to calibrate.
-Keep setupFiles dependency-free. Trace transitive imports to catch barrels loading the database
-driver or application core into every DOM, shell and pure unit worker.
+Measure hook-inclusive file duration, worker occupancy, acquisition and teardown separately. In Vitest JSON, startTime can begin at the first test body. Reconcile with a hook-inclusive reporter before blaming idle workers. Time a file with slow beforeAll and afterAll to calibrate. Keep setupFiles dependency-free. Trace transitive imports to catch barrels loading the database driver or application core into every DOM, shell and pure unit worker.
 
 ### Lease real PostgreSQL 16 databases
 
