@@ -125,8 +125,10 @@ test('scanSuite names types stripped in every process, stand-ins that start Node
     put('package.json', JSON.stringify({ name: 'c', version: '1.0.0', engines: { node: engines }, scripts: { test: 'node --test' } }));
     return found().includes('TYPES_STRIPPED_EVERY_PROCESS');
   };
-  assert.deepEqual([says('.nvmrc', '', '>=24'), says('.node-version', '', '>=24'), says('', '', '>=22.18')], [true, true, true], 'each place a version is said');
-  assert.deepEqual([says('', "    with: { node-version: '24' }\n", '>=22.18'), says('', '', 'any')], [false, false], 'what CI runs wins; unsaid is not 22');
+  const places = [says('.nvmrc', '', '>=24'), says('.node-version', '', '>=24'), says('', '', '>=22.18')];
+  assert.deepEqual(places, [true, true, true], 'each place a version is said');
+  const ci24 = says('', "    with: { node-version: '24' }\n", '>=22.18');
+  assert.deepEqual([ci24, says('', '', 'any')], [false, false], 'what CI runs wins; unsaid is not 22');
 });
 
 test('scanSuite (--scan-suite) classifies buckets, barrel rescues, and structural killers statically', () => {
