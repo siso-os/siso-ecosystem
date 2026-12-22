@@ -20,7 +20,7 @@ node "$GATES" --repo . --only poteto-audit --json > gates.json
 node -e 'const r=require("./gates.json");console.log(r.tier,r.hard,r.soft);for(const f of r.regressions)console.log(f.rule,f.file+":"+f.line)'
 ```
 
-## What the poteto-audit gate checks (`packages/gates/gates/poteto-audit.ts`)
+## What the poteto-audit gate checks (`$FLEET/packages/gates/gates/poteto-audit.ts`)
 
 | Rule family | Hard | Soft |
 |---|---|---|
@@ -29,7 +29,7 @@ node -e 'const r=require("./gates.json");console.log(r.tier,r.hard,r.soft);for(c
 | `audit/factory-ratio` | tooling code over factory plus product code above the limit | none |
 | `teeth/*` | a doctrine rule with no gate, no planted-bug fixture, or a `reviewBy` expired or past the maximum | none |
 
-The other gates in `packages/gates/gates/` (layout, money, capability, migrations, retired claims, doc links, secret
+The other gates in `$FLEET/packages/gates/gates/` (layout, money, capability, migrations, retired claims, doc links, secret
 scan) feed the same tier. English words are never banned: a comment that explains a site quirk is the program's theory.
 
 ## Procedure
@@ -62,13 +62,13 @@ When the same correction appears twice, ask in order and stop at the first yes:
    ```sh
    node "$FLEET/packages/truth/bin/siso-ach-mutate.ts" --repo . --invariants INVARIANTS.json --mutants mutants.json --only <MUTANT-ID>
    ```
-   For pure TS state machines, leases or protocol reducers, hand off to `skills/siso-formal-audit/SKILL.md` (`siso-formal`) for bounded exhaustive checking.
+   For pure TS state machines, leases or protocol reducers, hand off to the `siso-formal-audit` skill for bounded exhaustive checking.
 4. Can a **CI ratchet** hold the count at today's number and let it only fall?
 5. Only then **prose**: one line, the reason the layers above could not do it, and `reviewBy` 90 days out.
 
 Source notes: the "70% of tokens on verification" figure is a third party's, quoted in the talk at 12:05 and
-said to track with the speaker's own use; it is not the speaker's number [PRIMARY: corpus/SOURCES.json S33]. The talk's figures: "ban 99% of comments"
-(slide: 65,824 on Jul 31 to 1,227), reverts steady at about 0.5%. Sources S33 and S34 in `corpus/SOURCES.json` [PRIMARY: corpus/SOURCES.json S33, S34].
+said to track with the speaker's own use; it is not the speaker's number [PRIMARY: $FLEET/corpus/SOURCES.json S33]. The talk's figures: "ban 99% of comments"
+(slide: 65,824 on Jul 31 to 1,227), reverts steady at about 0.5%. Sources S33 and S34 in `$FLEET/corpus/SOURCES.json` [PRIMARY: $FLEET/corpus/SOURCES.json S33, S34].
 
 ## Do not
 

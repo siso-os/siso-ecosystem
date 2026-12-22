@@ -1,5 +1,10 @@
 id: v2-raw-use-effect-tsx
 valid:
   - "const v = React.useMemo(() => f(x), [x]);"
+  - "const v = useSessionQuery(id);"
+  - "const total = rooms.reduce((a, r) => a + r.earned, 0);"
 invalid:
   - "R.useEffect(() => { tick(); }, []);"
+  - "useEffect(() => { fetch('/x'); }, []);"
+  - "React.useEffect(() => {});"
+  - "useLayoutEffect(() => measure());"

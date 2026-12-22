@@ -23,11 +23,8 @@ Adapt to the project's tokens; never paste a component unchanged.
 
 ## Use it
 
-The folder name depends on the harness: Agent Kit installs it as `global-ui-hub` under `.claude/skills/`,
-`.codex/skills/` or `.agents/skills/`.
-
 ```bash
-U=$(ls -d .claude/skills/global-ui-hub .agents/skills/global-ui-hub .codex/skills/global-ui-hub 2>/dev/null | head -1)
+U="${FLEET:-$PWD}/skills/ui-hub"
 python3 -I "$U/find.py" --rules                 # the 15 house rules
 python3 -I "$U/find.py" --decided               # category -> pick -> install line
 python3 -I "$U/find.py" notification            # decided picks first, then bank rows by signal
@@ -54,7 +51,7 @@ rest, use the hub itself (`siso-ui`, `ui-bank`, `ui-pick` in the skills hub):
 `catalogue.json` is generated. In a siso-ecosystem checkout, pointing at a `sisodias/siso` checkout:
 
 ```bash
-python3 -I skills/ui-hub/build.py --repo "$SISO_UI_REPO" --ref origin/main   # rewrites catalogue.json, prints counts and the ref
+python3 -I "$FLEET/skills/ui-hub/build.py" --repo "$SISO_UI_REPO" --ref origin/main   # rewrites catalogue.json, prints counts and the ref
 ```
 
 Then refresh `skill.json` (`skillSha256` is the sha256 of SKILL.md) if SKILL.md changed, and ship through the kit's

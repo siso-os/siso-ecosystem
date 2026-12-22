@@ -1,7 +1,7 @@
 {
   "schema": "siso.feature-receipt/2",
   "feature": "packs.universal-birth",
-  "verifier": "node --test packages/packs/packs.test.ts packages/packs/horizontal-physics.test.ts",
+  "verifier": "node --test packages/packs/packs.test.ts",
   "runs": [
     {
       "exit": 0,
@@ -15,22 +15,18 @@
     }
   ],
   "inputs": {
-    "files": 13,
-    "sha256": "79ff74d312387fa9fe0445bb85c50fd963bf1f84c30ffbb1e0d4c170272742c7"
+    "files": 12,
+    "sha256": "fe7e25bea158b98b0300789eee3a3693391dc218d23c6972a51503a3aecfa248"
   },
   "planted": {
     "mutants": [
       "M-V150-PACK-CLOCK-BAN",
-      "M-V150-PACK-LEDGER-BALANCE",
-      "M-V231-PACK-DENY-WINS",
-      "M-V231-PACK-FOUR-EYES"
+      "M-V150-PACK-LEDGER-BALANCE"
     ],
     "killed": [
       "M-V150-PACK-CLOCK-BAN",
-      "M-V150-PACK-LEDGER-BALANCE",
-      "M-V231-PACK-DENY-WINS",
-      "M-V231-PACK-FOUR-EYES"
+      "M-V150-PACK-LEDGER-BALANCE"
     ]
   },
-  "ms": 24223
+  "ms": 66780
 }

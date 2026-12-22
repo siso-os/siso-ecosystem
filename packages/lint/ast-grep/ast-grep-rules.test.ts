@@ -109,14 +109,8 @@ function scanPlanted(bin: string): void {
   plant('api/search.ts', 'export const find = (q: string) => new RegExp(q);\n');
   plant('tools/glob.ts', 'export const glob = (g: string) => new RegExp(g);\n');
   plant('lib/pool.ts', 'export interface PoolOptions { memoryMb?: number }\n');
-  plant('edge/workers.log-sink.ts', 'export function workersLogSink(line: string): void { console.log(line); }\n');
-  plant('edge/cron-worker.ts', `import { workersLogSink } from './workers.log-sink.ts';
-    function logEvent(write: (line: string) => void) { write(JSON.stringify({ outcome: 'ok' })); }
-    export default { scheduled() { logEvent(workersLogSink); } };`);
-  plant('lib/js-worker.ts', "import { parentPort } from 'node:worker_threads'; parentPort?.on('message', (line) => console.log(line));\n");
-  plant('lib/orders.ts', 'export function logOrder(line: string): void { console.log(line); }\n');
   const scan = (config: string): string[] => {
-    const r = spawnSync(bin, ['scan', '-c', config, '--filter', '^(v3-|ban-console-log-in-prod$)', '--json=compact', dir], { encoding: 'utf8' });
+    const r = spawnSync(bin, ['scan', '-c', config, '--filter', '^v3-', '--json=compact', dir], { encoding: 'utf8' });
     const parsed: unknown = JSON.parse(r.stdout);
     assert.ok(Array.isArray(parsed));
     return parsed
@@ -125,7 +119,6 @@ function scanPlanted(bin: string): void {
       .toSorted();
   };
   assert.deepEqual(scan(join(packRoot, 'sgconfig.yml')), [
-    'ban-console-log-in-prod lib/js-worker.ts', 'ban-console-log-in-prod lib/orders.ts',
     'v3-dynamic-regex-redos api/search.ts', 'v3-hardcoded-export-limit reports/csv-export.ts', 'v3-mutating-array-sort lib/plain.ts',
     'v3-prod-null-port-stub bin/server.ts',
   ]);

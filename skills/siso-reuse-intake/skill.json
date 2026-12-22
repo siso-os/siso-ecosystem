@@ -1,5 +1,6 @@
 {
   "schema": "siso.skill-eval/1",
   "machineGate": "evals/verify-skills.ts",
-  "skillSha256": "f80a51822de023e1cdf51a4fac92e1bb15a5130c1502cb2b6c99d5e86a65cfb0"
+  "skillSha256": "c6fe11b00aa9c3f2d837ccdecae2bbdc856e57059fc4287e1e3d7d61a14cd117",
+  "when": "before building something an open-source project may already do."
 }

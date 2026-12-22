@@ -214,10 +214,10 @@ test('lint-owners: promise/catch-or-return, ./ normalization, includeKitRules is
   const dot = await lintOwnersSplit(repo, ['./p.ts'], new Set(), { dir })
   assert.ok(dot.v2.some((f) => f.rule === 'sentinel/planted'), './p.ts must share entry with p.ts')
   // One scan serves siso-gates (v2) and doctor (v2 and kit): the second asker reads the first one's entry.
-  writeFileSync(join(repo, 'k.ts'), 'export function go(): void { console.log(1); }\n')
+  writeFileSync(join(repo, 'k.ts'), 'export function go(s: string): void { JSON.parse(s); }\n')
   const kDir = join(dir, 'kit-iso')
   const first = await lintOwnersSplit(repo, ['k.ts'], new Set(), { dir: kDir })
-  assert.deepEqual(first.kit.map((f) => f.rule), ['ast-grep/ban-console-log-in-prod'])
+  assert.deepEqual(first.kit.map((f) => f.rule), ['ast-grep/ban-floating-json-parse-unvalidated'])
   plantSentinel(kDir)
   const second = await lintOwnersSplit(repo, ['k.ts'], new Set(), { dir: kDir })
   assert.ok(second.v2.some((f) => f.rule === 'sentinel/planted'), 'the second asker must not scan again')

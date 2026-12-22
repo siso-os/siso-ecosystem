@@ -55,6 +55,7 @@ boot file; `GOALS/INTENT.md` says what is built, partial or not wired yet.
 
 ```sh
 node bin/siso-kit.ts init ../my-app --name my-app      # kit-owned files, kit.lock, MAP.md and gates.local.json
+node bin/siso-kit.ts sync ../my-app --skills ui-hub     # one AGENTS.md line per kit skill; `skill` alone lists them
 node bin/siso-kit.ts doctor ../my-app                   # every kit file byte-equal to its render, laws, gates at T3
 node bin/siso-kit.ts verify ../my-app                   # typecheck, oxlint, doctor, then the tests
 ```
@@ -78,7 +79,7 @@ node bin/siso-kit-sync-safe.ts ../my-app --kit . --apply --verify-cmd "npm run v
 node bin/siso-kit-sync-safe.ts check ../my-app --kit .                            # the baseline ratchet: a new hit is red
 ```
 
-A rule the upgrade introduces (`kit.rules.json`, kit-owned) has its existing hits recorded in
+A rule the upgrade introduces (an optional `kit.rules.json` in the kit) has its existing hits recorded in
 `.siso/sync-baseline.json`, which is committed and only shrinks. Every managed file is backed up first; a failed
 verify restores each one byte for byte, and `recover` finishes a restore a crash interrupted. The stamped
 `.gitignore` ignores `.siso/*` but keeps the baseline.

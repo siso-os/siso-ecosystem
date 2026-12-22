@@ -1473,7 +1473,6 @@
    "id": "tools.kit-sync-safe",
    "paths": [
     "bin/siso-kit-sync-safe.ts",
-    "kit.rules.json",
     "test/siso-kit-sync-safe.test.ts"
    ],
    "verifier": [

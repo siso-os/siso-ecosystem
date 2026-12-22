@@ -36,7 +36,8 @@ own brief; a continuation carries `CONTINUES: <same TASK id>`.
 `brief-lint.py` in this skill's folder is the one canonical lint (stdlib Python; rules and ids in its docstring).
 
 ```sh
-python3 -I brief-lint.py brief.md      # or: ... | python3 -I brief-lint.py -
+LINT="${FLEET:-$PWD}/skills/siso-dispatch-brief/brief-lint.py"
+python3 -I "$LINT" brief.md            # or: ... | python3 -I "$LINT" -
 ```
 
 `FAIL <rule-id>` rejects with exit 64: return-contract, stop-bound, fan-out-poison, reuse-poison, continues-match.

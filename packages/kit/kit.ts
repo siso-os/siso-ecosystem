@@ -9,6 +9,7 @@ import { DAEMON_POLICY, astGrepOwner, formatV2Finding as formatFinding, oxOwner,
 import { fileURLToPath } from 'node:url';
 import { isRecord, parseJson, readJsonOrNull, sha256, strings } from '../contract/contract.api.ts';
 import { checkLaws, LOCK, LOCK_SCHEMA, type RepoSize, validRepoSize } from './laws.ts';
+import { skillIndex, skillMain, skillsProblem } from './skills.ts';
 import { goldNotConfigured, readGoldConfig, runGoldGate, runStaticGoldChecks } from './gold-gate.ts';
 import { main as toolchainMain } from './toolchain.ts';
 import { checkDrift, checkReachabilityAt, scanHarnessSources } from '../rewrite-gates/index.ts';
@@ -32,7 +33,7 @@ const SEE = 'packages/kit/kit.ts';
 /** The kit is siso-bedrock itself: this checkout stamps, renders and checks; nothing is looked up at run time. */
 export const KIT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 /** Where a kit file's canonical body lives in this checkout. */
-const KIT_SOURCE: Readonly<Record<string, string>> = { 'launcher.ts': 'packages/kit/launcher.ts', 'claude-settings.json': '.claude/settings.json', 'kit.rules.json': 'kit.rules.json' };
+const KIT_SOURCE: Readonly<Record<string, string>> = { 'launcher.ts': 'packages/kit/launcher.ts', 'claude-settings.json': '.claude/settings.json' };
 
 export const kitVersion = (): string => {
   const v = readJsonOrNull(join(KIT_ROOT, 'package.json'));
@@ -52,6 +53,7 @@ export interface KitParams {
   readonly strictWorkflows?: boolean;
   readonly allowedWorkflows?: readonly string[];
   readonly repoSize?: RepoSize;
+  readonly skills?: readonly string[]; // Kit skills this repo uses: one line each in AGENTS.md, printed by `siso-kit skill <name>`.
   readonly proofsOff?: string; // Why this repo has no proof.features.json: prove passes without one only on this reason.
 }
 const validReason = (v: unknown): v is string => typeof v === 'string' && v.trim().length > 0;
@@ -183,7 +185,7 @@ to the kit's canonical render: change them in the kit and run \`node .agents/sis
 - This repo's own map (modules, owners, routes) is [MAP.md](MAP.md): repo-owned, never written by the kit. Its own
   gates vocabulary (slices, process roots, money and role words, frozen lists) is gates.local.json, merged on top of
   gates.config.json; it may only add or tighten.
-` },
+${skillIndex(KIT_ROOT, p.skills ?? [])}` },
     { path: 'CLAUDE.md', body: '@AGENTS.md\n' },
     { path: '.gitattributes', body: '* text=auto eol=lf\n' },
     // .siso/* and not .siso/: git cannot re-include a file under an ignored directory, and siso-kit-sync-safe's baseline + agent-kit manifest are committed
@@ -193,7 +195,6 @@ to the kit's canonical render: change them in the kit and run \`node .agents/sis
     { path: '.agents/siso-kit.ts', body: kitBody(KIT_SOURCE['launcher.ts'] ?? ''), mode: 0o755 },
     ...HOOK_FILES.map((f): Stamp => (f.endsWith('.sh') ? { path: `.agents/hooks/${f}`, body: kitBody(`.agents/hooks/${f}`), mode: 0o755 } : { path: `.agents/hooks/${f}`, body: kitBody(`.agents/hooks/${f}`) })),
     { path: '.claude/settings.json', body: kitBody(KIT_SOURCE['claude-settings.json'] ?? '') },
-    { path: 'kit.rules.json', body: kitBody(KIT_SOURCE['kit.rules.json'] ?? '') },
     { path: 'gates.config.json', body: `${JSON.stringify(gates, null, 2)}\n` },
     { path: '.github/workflows/verify.yml', body: workflow(bedrockRef, dispatchOnly || p.verifyTriggers === 'push-only', dispatchOnly) },
     { path: '.github/CODEOWNERS', body: `# The enforcement plane (stamped by siso-kit): an edit here needs an owner's review.\n${ownerLines(owned)}\n${repoOwned}` },
@@ -235,13 +236,15 @@ export function readLock(dir: string): KitLock | string {
     hashes[k] = v;
   }
   const str = (k: string): string => (typeof raw[k] === 'string' ? raw[k] : '');
-  const { prodEntrypoints, protectedPaths, ciMode, verifyTriggers, strictWorkflows, allowedWorkflows, repoSize, proofsOff } = p;
+  const { prodEntrypoints, protectedPaths, ciMode, verifyTriggers, strictWorkflows, allowedWorkflows, repoSize, proofsOff, skills } = p;
   if (ciMode !== undefined && (!isCiMode(ciMode) || verifyTriggers !== undefined)) return `${LOCK}: invalid params.ciMode or conflicting triggers`;
   if (verifyTriggers !== undefined && verifyTriggers !== 'push-only') return `${LOCK}: invalid params.verifyTriggers (expected push-only)`;
   if (strictWorkflows !== undefined && typeof strictWorkflows !== 'boolean') return `${LOCK}: invalid params.strictWorkflows (expected boolean)`;
   if (allowedWorkflows !== undefined && !validEntries(allowedWorkflows)) return `${LOCK}: invalid params.allowedWorkflows`;
   if (repoSize !== undefined && !validRepoSize(repoSize)) return `${LOCK}: params.repoSize needs positive integer bytes and a non-empty reason`;
   if (proofsOff !== undefined && !validReason(proofsOff)) return `${LOCK}: params.proofsOff needs a reason (a non-empty string)`;
+  const badSkills = skills === undefined ? null : skillsProblem(KIT_ROOT, skills);
+  if (badSkills !== null) return `${LOCK}: ${badSkills}`;
   if (prodEntrypoints !== undefined && !validEntries(prodEntrypoints)) return `${LOCK}: invalid params.prodEntrypoints`;
   if (protectedPaths !== undefined && !validEntries(protectedPaths)) {
     return `${LOCK}: params.protectedPaths must be repo-relative CODEOWNERS paths ("db/migrations/"): no leading /, .., spaces or #`;
@@ -257,6 +260,7 @@ export function readLock(dir: string): KitLock | string {
       ...(strictWorkflows === undefined ? {} : { strictWorkflows }),
       ...(allowedWorkflows === undefined ? {} : { allowedWorkflows }),
       ...(repoSize === undefined ? {} : { repoSize }),
+      ...(skills === undefined ? {} : { skills: strings(skills) }),
       ...(proofsOff === undefined ? {} : { proofsOff }),
     },
   };
@@ -312,6 +316,8 @@ export function init(dir: string, params: KitParams, opts: InitOptions = {}): st
   if (params.allowedWorkflows !== undefined && !validEntries(params.allowedWorkflows)) throw new Error('invalid allowedWorkflows');
   if (params.repoSize !== undefined && !validRepoSize(params.repoSize)) throw new Error('repoSize needs positive integer bytes and a non-empty reason');
   if (params.proofsOff !== undefined && !validReason(params.proofsOff)) throw new Error('proofsOff needs a reason (a non-empty string)');
+  const badSkills = params.skills === undefined ? null : skillsProblem(KIT_ROOT, params.skills);
+  if (badSkills !== null) throw new Error(badSkills);
   const badPath = (params.protectedPaths ?? []).find((x): boolean => !isProtectedPath(x));
   if (badPath !== undefined) throw new Error(`protected path '${badPath}' must be repo-relative ("db/migrations/"): no leading /, .., spaces or #`);
   const bedrock = opts.bedrock ?? KIT_ROOT;
@@ -346,9 +352,12 @@ const KIT_DIRS = /^\.(agents|claude|github)\//;
 export interface SyncReport {
   readonly updated: string[]; readonly unchanged: string[]; readonly kept: string[]; readonly removed: string[]; readonly left: string[];
 }
-export function sync(dir: string, force = false): SyncReport {
-  const lock = readLock(dir);
-  if (typeof lock === 'string') throw new Error(lock);
+export function sync(dir: string, force = false, skills?: readonly string[]): SyncReport {
+  const current = readLock(dir);
+  if (typeof current === 'string') throw new Error(current);
+  const badSkills = skills === undefined ? null : skillsProblem(KIT_ROOT, skills);
+  if (badSkills !== null) throw new Error(badSkills);
+  const lock = skills === undefined ? current : { ...current, params: { ...current.params, skills } };
   const report: SyncReport = { updated: [], unchanged: [], kept: [], removed: [], left: [] };
   // sync re-pins: the stamped launcher refuses any kit whose commit is not kit.lock's bedrockRef, so keeping in step records this kit's HEAD.
   const bedrockRef = gitHead(KIT_ROOT) || lock.bedrockRef;
@@ -884,6 +893,7 @@ const print = (findings: readonly Finding[]): void => { for (const f of findings
 
 export async function main(argv: readonly string[]): Promise<number> {
   if (argv[0] === 'tools') return toolchainMain(argv.slice(1));
+  if (argv[0] === 'skill') return skillMain(KIT_ROOT, argv.slice(1));
   if (argv[0] === 'ci') return ciMain(argv.slice(1), { kitRoot: KIT_ROOT });
   const dd = argv.indexOf('--');
   const head = dd >= 0 ? argv.slice(0, dd) : [...argv];
@@ -892,7 +902,7 @@ export async function main(argv: readonly string[]): Promise<number> {
   try {
     parsed = parseArgs({ args: head, allowPositionals: true, options: {
       name: { type: 'string' }, role: { type: 'string', default: 'client' }, 'live-hosts': { type: 'string', default: '' }, trunks: { type: 'string', default: '' },
-      owners: { type: 'string', default: '' }, 'no-git': { type: 'boolean', default: false }, force: { type: 'boolean', default: false }, json: { type: 'boolean', default: false },
+      owners: { type: 'string', default: '' }, skills: { type: 'string' }, 'no-git': { type: 'boolean', default: false }, force: { type: 'boolean', default: false }, json: { type: 'boolean', default: false },
       'ci-mode': { type: 'string' }, 'verify-live': { type: 'boolean', default: false }, today: { type: 'string' },
       'no-typecheck': { type: 'boolean', default: false }, 'no-test': { type: 'boolean', default: false },
       sql: { type: 'boolean', default: false }, ci: { type: 'boolean', default: false }, license: { type: 'boolean', default: false },
@@ -906,11 +916,12 @@ export async function main(argv: readonly string[]): Promise<number> {
   const { values: v, positionals: [cmd, target, sub] } = parsed;
   const COMMANDS = ['init', 'sync', 'doctor', 'laws', 'typecheck', 'verify', 'strict-test-assert', 'prove', 'gold'];
   if (!cmd || !target || !COMMANDS.includes(cmd)) {
-    process.stderr.write('usage: siso-kit.ts init|sync|doctor|laws|typecheck|verify|gold|prove <dir> ...\n');
+    process.stderr.write('usage: siso-kit.ts init|sync|doctor|laws|typecheck|verify|gold|prove <dir> ... | skill [name]\n');
     return 2;
   }
   const dir = resolve(target);
   const list = (s: string): string[] => s.split(',').map((x) => x.trim()).filter(Boolean);
+  const skills = v.skills === undefined ? undefined : list(v.skills);
   const opts: DoctorOptions = v.today === undefined ? {} : { today: v.today };
   try {
     if (cmd === 'init') {
@@ -919,12 +930,12 @@ export async function main(argv: readonly string[]): Promise<number> {
       const ciMode = v['ci-mode'];
       if (ciMode !== undefined && !isCiMode(ciMode)) throw new Error('invalid --ci-mode');
       const stamped = init(dir, { name: v.name, role: v.role, liveHosts: list(v['live-hosts']), trunks: list(v.trunks), owners: list(v.owners),
-        ...(ciMode ? { ciMode } : {}) }, { git: !v['no-git'] });
+        ...(ciMode ? { ciMode } : {}), ...(skills ? { skills } : {}) }, { git: !v['no-git'] });
       process.stdout.write(`stamped ${stamped.length} files into ${relative(process.cwd(), dir) || '.'} (kit.lock holds the canonical hashes)\n`);
       return 0;
     }
     if (cmd === 'sync') {
-      const r = sync(dir, v.force);
+      const r = sync(dir, v.force, skills);
       process.stdout.write(`sync: ${r.updated.length} updated, ${r.unchanged.length} unchanged, ${r.kept.length} kept local edits\n`);
       for (const k of r.kept) process.stdout.write(`  kept ${k}: it was edited here; move the change into the kit or pass --force\n`);
       for (const k of r.removed) process.stdout.write(`  removed ${k}: the kit no longer ships it\n`);

@@ -19,13 +19,15 @@ export const MAX_REVIEW_DAYS = 90;
 export const AGENTS_MD_MAX_BYTES = 4096;
 /** Byte ceiling on the sum of every skill's frontmatter description: the skill index every turn 0 carries. */
 export const DESCRIPTIONS_MAX_BYTES = 8192;
+/** Byte ceiling on a skill.json `when`: the line a repo that picks the skill carries in its AGENTS.md. */
+export const WHEN_MAX_BYTES = 90;
 export const TURN0_FILES = ['AGENTS.md', 'CLAUDE.md'];
 export const EXPECTED_SKILLS = ['siso-poteto-audit', 'siso-poteto-mode', 'siso-ach-redteam',
   'siso-research-scout', 'siso-benchmark-promoter', 'siso-v3-harvester', 'siso-release-rehearse', 'siso-bedrock-owner',
   'siso-dispatch-brief', 'siso-stop-word-audit', 'siso-evidence-audit', 'siso-deletion-pass', 'siso-reuse-intake', 'siso-audit-to-bedrock',
   'siso-benchmark', 'siso-formal-audit'];
 export const SKILL_EVAL_SCHEMA = 'siso.skill-eval/1';
-const MANIFEST_KEYS = ['schema', 'machineGate', 'skillSha256', 'audience'];
+const MANIFEST_KEYS = ['schema', 'machineGate', 'skillSha256', 'audience', 'when'];
 const GATE_EXT = /\.(?:[cm]?[jt]s|sh|bash|py)$/;
 export const REQUIRED_PEOPLE = ['lauren-tan', 'joran-dirk-greef', 'dex-horthy', 'geoffrey-huntley', 'mitchell-hashimoto',
   'hillel-wayne', 'charity-majors', 'kent-beck', 'simon-willison', 'theo-browne', 'garry-tan'];
@@ -164,6 +166,11 @@ function checkSkillManifest(root: string, name: string, skillBytes: Buffer, err:
   if (typeof gate !== 'string' || !portable(gate) || !GATE_EXT.test(gate)) err(file, 'machineGate must be a repo-relative script path');
   else if (!existsSync(join(root, gate)) || !statSync(join(root, gate)).isFile()) err(file, `machineGate $FLEET/${gate} does not exist`);
   if ('audience' in m && m['audience'] !== 'bedrock') err(file, 'audience must be "bedrock" when present (Bedrock-only skills are never synced to clients)');
+  const when = m['when'];
+  if ('when' in m && (typeof when !== 'string' || !/^[a-z][^\n]*\.$/.test(when) || Buffer.byteLength(when) > WHEN_MAX_BYTES)) {
+    err(file, `when must be one line of at most ${WHEN_MAX_BYTES} bytes, lower case, ending with a full stop (it goes in a repo's AGENTS.md)`);
+  }
+  if ('when' in m && 'audience' in m) err(file, 'when offers the skill to other repos, so audience must be absent');
   const want = sha256(skillBytes);
   if (m['skillSha256'] !== want) err(file, `skillSha256 ${text(m['skillSha256'])} does not match SKILL.md (${want}): stale or tampered`);
 }
