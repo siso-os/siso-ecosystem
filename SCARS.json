@@ -132,7 +132,12 @@
       ],
       "machineGuard": "packages/vaccines/multistream-gate.test.ts",
       "fast": true,
-      "safeToDeleteWhen": "The launcher closes inherited descriptors and the build service guarantees disk storage and cleanup on termination."
+      "safeToDeleteWhen": "The launcher closes inherited descriptors and the build service guarantees disk storage and cleanup on termination.",
+      "plant": {
+        "file": "packages/vaccines/multistream-gate.ts",
+        "search": "[3, 4, 5, 6, 7, 8, 9].every(fd => l.closedBeforeSetsid.includes(fd))",
+        "replace": "[3, 4, 5, 6, 7, 8].every(fd => l.closedBeforeSetsid.includes(fd))"
+      }
     },
     {
       "id": "STREAM-022",
@@ -147,7 +152,12 @@
       ],
       "machineGuard": "packages/vaccines/multistream-gate.test.ts",
       "fast": true,
-      "safeToDeleteWhen": "Every provider request goes through a metered reader that rejects idle, overlapping and paused sends."
+      "safeToDeleteWhen": "Every provider request goes through a metered reader that rejects idle, overlapping and paused sends.",
+      "plant": {
+        "file": "packages/vaccines/multistream-gate.ts",
+        "search": "if (!r.reader || (prior && prior.reader !== r.reader)) return false;",
+        "replace": "if (!r.reader) return false;"
+      }
     },
     {
       "id": "STREAM-023",
@@ -158,7 +168,12 @@
       ],
       "machineGuard": "packages/vaccines/multistream-gate.test.ts",
       "fast": true,
-      "safeToDeleteWhen": "The storage boundary enforces provider identity and monotone updates for both save and restore."
+      "safeToDeleteWhen": "The storage boundary enforces provider identity and monotone updates for both save and restore.",
+      "plant": {
+        "file": "packages/vaccines/multistream-gate.ts",
+        "search": "i.cookies.some(c => i.loginOnly.includes(c.name) && c.expires > i.now)",
+        "replace": "i.cookies.some(c => c.expires > i.now)"
+      }
     },
     {
       "id": "STREAM-024",
@@ -169,7 +184,12 @@
       ],
       "machineGuard": "packages/vaccines/multistream-gate.test.ts",
       "fast": true,
-      "safeToDeleteWhen": "The browser runtime verifies target removal and revokes publication even with a frozen controller."
+      "safeToDeleteWhen": "The browser runtime verifies target removal and revokes publication even with a frozen controller.",
+      "plant": {
+        "file": "packages/vaccines/multistream-gate.ts",
+        "search": "c.acknowledgedFor === c.target && ",
+        "replace": ""
+      }
     },
     {
       "id": "STREAM-025",
@@ -181,7 +201,12 @@
       ],
       "machineGuard": "packages/vaccines/multistream-gate.test.ts",
       "fast": true,
-      "safeToDeleteWhen": "The mutation boundary issues a completion fence and the store preserves absent deadline keys."
+      "safeToDeleteWhen": "The mutation boundary issues a completion fence and the store preserves absent deadline keys.",
+      "plant": {
+        "file": "packages/vaccines/multistream-gate.ts",
+        "search": "Object.hasOwn(m.patch, 'testUntil') ? m.patch.testUntil : m.rearmedUntil",
+        "replace": "m.patch.testUntil"
+      }
     },
     {
       "id": "STREAM-026",
@@ -197,7 +222,12 @@
       ],
       "machineGuard": "packages/vaccines/multistream-gate.test.ts",
       "fast": true,
-      "safeToDeleteWhen": "A mandatory transport drill proves tenant isolation, pause bounds and timely recovery with unreadable blind siblings."
+      "safeToDeleteWhen": "A mandatory transport drill proves tenant isolation, pause bounds and timely recovery with unreadable blind siblings.",
+      "plant": {
+        "file": "packages/vaccines/multistream-gate.ts",
+        "search": "(t.readAt) && t.readAt >= t.cutAt &&\n      s.tunnels.every(peer => peer.tenant !== t.tenant || t.readAt <= peer.resumedAt));",
+        "replace": "(t.readAt) && t.readAt >= t.cutAt);"
+      }
     },
     {
       "id": "SCAR-027",
