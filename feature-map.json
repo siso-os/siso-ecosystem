@@ -1097,7 +1097,9 @@
       "verifier": "node --test bin/siso-flywheel-fresh.test.ts",
       "planted": [
         "M-V113-V14-TREE",
-        "M-V113-V14-CHANGED"
+        "M-V113-V14-CHANGED",
+        "M-UNCERTIFIED-ONLY-WARNS-ON-PR",
+        "M-BAD-EVIDENCE-ONLY-WARNS"
       ]
     },
     {
