@@ -183,44 +183,6 @@
    "ideal": "Any past state comes back in seconds, and bringing work together is never a job of its own.",
    "needs": [
     "speed/small-steps"
-   ]
-  },
-  {
-   "id": "speed/how-long",
-   "question": "How long will it take, and how do you say so honestly?",
-   "also": "estimation story points deadline planning scope quality tradeoff",
-   "asked": [
-    "my boss wants an estimate",
-    "how do I estimate a task",
-    "story points or days",
-    "do it right or do it fast",
-    "the project is late, what do we do",
-    "how much time should tests take",
-    "what is an epic, a story and a feature"
-   ],
-   "ideal": "The answer is a range taken from what really happened to work like it.",
-   "needs": [
-    "truth/facts-or-guesses"
-   ]
-  },
-  {
-   "id": "speed/versions-of-code",
-   "question": "How should versions of the code be kept and brought together?",
-   "also": "git version control branch merge rebase commit monorepo release tag",
-   "asked": [
-    "how should we use git branches",
-    "squash or keep commits",
-    "merge or rebase",
-    "one repository or several",
-    "should large files or images go in git",
-    "version numbers and release tags",
-    "my branch depends on another branch",
-    "merge conflicts all the time",
-    "git or another version control system"
-   ],
-   "ideal": "Any past state comes back in seconds, and bringing work together is never a job of its own.",
-   "needs": [
-    "speed/small-steps"
    ],
    "today": [
     {

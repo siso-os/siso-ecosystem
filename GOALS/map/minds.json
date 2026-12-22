@@ -248,26 +248,6 @@
    "ideal": "The best argument wins whoever makes it, and both people want to work together again.",
    "needs": [
     "truth/facts-or-guesses"
-   ]
-  },
-  {
-   "id": "minds/disagreeing",
-   "question": "How do people who disagree about code decide well and stay on good terms?",
-   "also": "code review feedback team conflict manager standards bikeshedding culture",
-   "asked": [
-    "my boss or manager wants something bad",
-    "how do I say no",
-    "a colleague refuses to follow the standard",
-    "arguing in code review",
-    "how do I give feedback without being rude",
-    "team wastes time on trivial arguments",
-    "convince management",
-    "working with a difficult developer",
-    "who is to blame for a bug"
-   ],
-   "ideal": "The best argument wins whoever makes it, and both people want to work together again.",
-   "needs": [
-    "truth/facts-or-guesses"
    ],
    "today": [
     {
