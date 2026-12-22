@@ -44,7 +44,7 @@ export function readRemoteCacheEnv(env: Readonly<Record<string, string | undefin
 
 export function request(cfg: RemoteCacheConfig, path: string, now: Date, content?: Buffer): Promise<Response> {
   const { url, method, headers } = signSigV4(cfg, content ? 'PUT' : 'GET', normalizeKey(path, cfg.prefix), content ?? Buffer.alloc(0), now);
-  return fetch(url, { method, redirect: 'error', signal: AbortSignal.timeout(cfg.timeoutMs ?? 15_000),
+  return fetch(url, { method, redirect: 'manual', signal: AbortSignal.timeout(cfg.timeoutMs ?? 15_000),
     ...content ? { headers: { ...headers, 'content-type': 'application/octet-stream' }, body: new Uint8Array(content) } : { headers } });
 }
 
