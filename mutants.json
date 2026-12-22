@@ -1064,8 +1064,8 @@
       "id": "M-UNCERTIFIED-ONLY-WARNS-ON-PR",
       "invariant": "tools.flywheel-fresh",
       "file": "bin/siso-flywheel-fresh.ts",
-      "search": "  if ((planeChanged || versionChanged) && alreadyTagged) {",
-      "replace": "  if (false && alreadyTagged) {",
+      "search": "  const why = planeChanged && !versionChanged ? `enforcement plane changed, but main is already at ${version}`",
+      "replace": "  const why = false ? `enforcement plane changed, but main is already at ${version}`",
       "test": "node --test bin/siso-flywheel-fresh.test.ts",
       "tier": "unit",
       "author": "CI-100x (an uncertified change the merge queue lets in)"

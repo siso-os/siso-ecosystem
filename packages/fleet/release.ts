@@ -61,6 +61,13 @@ function isTagged(repo: string, version: string): boolean {
   return r.status === 0 && r.stdout.trim() !== '';
 }
 
+/** Main already carries this version, so another change under it would never get its own tag. */
+function onMain(repo: string, version: string): boolean {
+  const r = spawnSync('git', ['-C', repo, 'show', 'origin/main:package.json'], { encoding: 'utf8' });
+  const pkg = r.status === 0 ? parseJson(r.stdout) : null;
+  return isRecord(pkg) && pkg['version'] === version;
+}
+
 function runCmd(cmd: string, args: readonly string[], cwd: string): { ok: boolean; out: string } {
   const r = spawnSync(cmd, [...args], { cwd, encoding: 'utf8', env: { ...process.env, TZ: 'UTC' } });
   return { ok: r.status === 0, out: `${r.stdout ?? ''}${r.stderr ?? ''}` };
@@ -117,7 +124,7 @@ function recordIfChanged(repo: string, rel: string, before: string, changed: Set
   if (existsSync(abs) && readFileSync(abs, 'utf8') !== before) changed.add(rel);
 }
 
-/** Prepare a release idempotently: bump (only if current version is tagged), sync-meta, prove stale, radar, catalogue. */
+/** Prepare a release idempotently: bump (only when the current version is tagged or already on origin/main), sync-meta, prove stale, radar, catalogue. */
 export function prepareRelease(repo: string, kind: BumpKind): { readonly version: string; readonly bumped: boolean; readonly changed: string[] } {
   const changed = new Set<string>();
   const pkgPath = join(repo, 'package.json');
@@ -127,7 +134,7 @@ export function prepareRelease(repo: string, kind: BumpKind): { readonly version
   if (!SEMVER.test(current)) throw new Error(`package.json version is not X.Y.Z: ${current}`);
 
   let version = current, bumped = false;
-  if (isTagged(repo, current)) {
+  if (isTagged(repo, current) || onMain(repo, current)) {
     version = nextVersion(current, kind);
     writeFileSync(pkgPath, replacePackageVersion(pkgText, current, version));
     changed.add('package.json');

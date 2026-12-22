@@ -78,7 +78,7 @@ test('computePlaneSha256At matches worktree computePlaneSha256 and skips symlink
   assert.notEqual(computePlaneSha256(dir), expected);
 });
 
-test('planCertification: ordinary PR skips; plane+tagged blocks with fix; untagged bump or plane certifies', (t) => {
+test('planCertification: ordinary PR skips; a plane change under a version main already has, or a tagged one, is blocked; a bump certifies', (t) => {
   const { dir, sha: base } = makeRepo(t, '1.0.0');
   git(dir, 'tag', 'v1.0.0', base);
 
@@ -95,7 +95,7 @@ test('planCertification: ordinary PR skips; plane+tagged blocks with fix; untagg
   assert.equal(blocked.certify, false);
   assert.equal(blocked.blocked, true);
   assert.equal(blocked.fix, 'node bin/siso.ts release patch');
-  assert.match(blocked.reason, /v1\.0\.0 is already tagged/);
+  assert.match(blocked.reason, /main is already at 1\.0\.0/);
 
   write(dir, 'package.json', { version: '1.0.1' });
   const planeAndBump = commit(dir, 'plane with bump');
@@ -104,6 +104,14 @@ test('planCertification: ordinary PR skips; plane+tagged blocks with fix; untagg
   assert.equal(cert.blocked, false);
   assert.equal(cert.planeChanged, true);
   assert.equal(cert.versionChanged, true);
+
+  // 1.0.1 is on main and its tag has not appeared yet: a second change under it would land and never be released.
+  write(dir, 'packages/teeth/rule.ts', 'export const RULE = 3;\n');
+  const second = planCertification(dir, planeAndBump.sha, commit(dir, 'a second change under 1.0.1').sha);
+  assert.deepEqual([second.blocked, second.alreadyTagged, second.fix], [true, false, 'node bin/siso.ts release patch']);
+  git(dir, 'tag', 'v1.0.2', base);
+  write(dir, 'package.json', { version: '1.0.2' });
+  assert.match(planCertification(dir, planeAndBump.sha, commit(dir, 'a taken version').sha).reason, /v1\.0\.2 is already tagged/);
 
   const outFile = join(dir, 'gh-out');
   assert.equal(main(['plan', '--repo', dir, '--base', base, '--head', planeAndBump.sha, '--github-output', outFile]), 0);

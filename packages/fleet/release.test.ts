@@ -69,4 +69,9 @@ test('prepareRelease is idempotent: first call bumps tagged version, second call
   assert.equal(readFileSync(join(dir, 'package.json'), 'utf8'), afterFirstPkg);
   assert.equal(readFileSync(join(dir, 'package-lock.json'), 'utf8'), afterFirstLock);
   assert.equal(runRelease(dir, ['bad']), 2);
+
+  // Another agent's 1.0.1 reached main first and is not tagged yet: this change needs a version of its own.
+  git(dir, 'commit', '-qam', '1.0.1');
+  git(dir, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+  assert.equal(prepareRelease(dir, 'patch').version, '1.0.2');
 });

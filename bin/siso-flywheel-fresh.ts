@@ -99,11 +99,10 @@ export function planCertification(repo: string, baseRef: string, headRef = 'HEAD
   const versionChanged = version !== baseVersion;
   const alreadyTagged = gitText(repo, ['tag', '--list', `v${version}`]).out !== '';
   const fix = 'node bin/siso.ts release patch';
-  if ((planeChanged || versionChanged) && alreadyTagged) {
-    const what = planeChanged ? 'enforcement plane changed' : `version changed to ${version}`;
-    return { certify: false, blocked: true, planeChanged, versionChanged, alreadyTagged, version,
-      reason: `${what}, but v${version} is already tagged`, fix };
-  }
+  // One version, one release: a second change under a version main already has would land and never be tagged.
+  const why = planeChanged && !versionChanged ? `enforcement plane changed, but main is already at ${version}`
+    : versionChanged && alreadyTagged ? `version changed to ${version}, but v${version} is already tagged` : '';
+  if (why) return { certify: false, blocked: true, planeChanged, versionChanged, alreadyTagged, version, reason: why, fix };
   if (planeChanged || versionChanged) {
     const parts = [planeChanged ? 'enforcement plane changed' : '', versionChanged ? `version ${baseVersion} -> ${version}` : ''];
     return { certify: true, blocked: false, planeChanged, versionChanged, alreadyTagged, version,

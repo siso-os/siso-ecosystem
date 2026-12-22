@@ -565,9 +565,10 @@ jobs:
       # The weekly deep DST pass: 100,000 seeded release-ledger runs from a fresh seed, printed so a failure reruns exactly.
       - if: github.event_name == 'schedule'
         run: node packages/dst/release-ledger-dst.ts --samples 100000
-  # Decides whether a merge_group commit needs full release certification (plane or version differs from merge base).
+  # Decides whether a merge needs release certification (plane or version differs from the merge base). A change that the
+  # queue would refuse, because it carries no new version, is already red on its pull request.
   plan:
-    if: github.event_name == 'merge_group'
+    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -577,7 +578,7 @@ jobs:
       fix: ${{ steps.decide.outputs.fix }}
     env:
       TZ: UTC
-      DIFF_BASE: ${{ github.event.merge_group.base_sha }}
+      DIFF_BASE: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -879,7 +880,7 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 7
-  # Single required check for pull_request and merge_group: green immediately on PRs; on merge_group green only when
+  # Single required check for pull_request and merge_group: on a PR it needs only the plan; on merge_group green only when
   # plan says no certification is needed (and not blocked), or every certify-* job succeeded and router state != blocked.
   certified:
     needs: [plan, certify-prepare, certify-pass-k, certify-verify, certify-mutants, certify-audit, certify-assemble]
@@ -904,14 +905,10 @@ jobs:
           ROUTER_STATE: ${{ needs.certify-assemble.outputs.state }}
         run: |
           set -eu
-          if [ "$EVENT_NAME" = "pull_request" ]; then
-            echo "certified: pull_request — certification runs in the merge queue"
-            exit 0
-          fi
-          if [ "$EVENT_NAME" != "merge_group" ]; then
-            echo "FAIL certified: unexpected event '$EVENT_NAME'"
-            exit 1
-          fi
+          case "$EVENT_NAME" in
+            pull_request|merge_group) ;;
+            *) echo "FAIL certified: unexpected event '$EVENT_NAME'"; exit 1 ;;
+          esac
           if [ "$PLAN_RESULT" != "success" ]; then
             echo "FAIL certified: plan job result is '$PLAN_RESULT'"
             exit 1
@@ -920,6 +917,10 @@ jobs:
             echo "FAIL certified: $PLAN_REASON"
             echo "  fix: $PLAN_FIX"
             exit 1
+          fi
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            echo "certified: certification runs in the merge queue"
+            exit 0
           fi
           if [ "$PLAN_CERTIFY" = "false" ]; then
             echo "certified: not needed ($PLAN_REASON)"

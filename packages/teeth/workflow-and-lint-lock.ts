@@ -559,7 +559,7 @@ function disabledJobs(file: string, text: string, jobs: ReturnType<typeof workfl
     if (cond === null) continue;
     if (j.name === 'plan' || j.name === 'certified') {
       const want = j.name === 'plan'
-        ? "github.event_name == 'merge_group'"
+        ? "github.event_name == 'pull_request' || github.event_name == 'merge_group'"
         : "always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')";
       if (cond !== want) {
         out.push(finding('workflow-lock', 'workflow/job-disabled', file, j.line,
@@ -666,7 +666,7 @@ export function checkPlaneWorkflow(file: string, text: string, o: PlaneWorkflowO
     const certified = jobs.find((j) => j.name === 'certified');
     const needs = certified ? fieldValue(certified.fields, 'needs') ?? '' : '';
     const missNeeds = ['plan', ...CERTIFY_JOBS].filter((n) => !new RegExp(`\\b${n}\\b`).test(needs));
-    if (!certified || missNeeds.length > 0 || !certified.runs.some((r) => /ROUTER_STATE/.test(uncommented(r.text)))) {
+    if (!certified || missNeeds.length > 0 || !certified.runs.some((r) => /\bcase\s+"\$ROUTER_STATE"\s+in\b/.test(uncommented(r.text)))) {
       const why = !certified ? 'no `certified` job reports on pull_request and merge_group.'
         : missNeeds.length > 0 ? `job certified is missing needs: ${missNeeds.join(', ')}.`
         : 'job certified does not check ROUTER_STATE.';

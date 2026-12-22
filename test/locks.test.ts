@@ -66,7 +66,7 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
   const edit = (dir: string, rel: string, from: string | RegExp, to: string): void => {
     const text = readFileSync(join(dir, rel), 'utf8');
     const next = text.replace(from, to);
-    assert.notEqual(next, text, `${rel}: the attack did not apply`);
+    assert.notEqual(next, text, `${rel}: the attack did not apply: ${String(from).slice(0, 120)}`);
     write(dir, rel, next);
   };
   /** The settings.json line that runs one hook, with its separator. */
@@ -123,7 +123,7 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
       (d) => edit(d, 'bin/siso-check.ts', "'-c', 'packages/lint/oxlint.json', ", "'-c', 'scratch/oxlint.json', "),
       'locks/oxlint-step'],
     ['delete the test step from the workflow', (d) => edit(d, '.github/workflows/verify.yml', '      - run: npm run test:cold\n', ''), 'workflow/missing-test'],
-    ['delete npm run verify from the workflow', (d) => edit(d, WF, / {6}- run: npm run verify:ci .*\n/, ''), 'workflow/missing-verify'],
+    ['delete npm run verify from the workflow', (d) => edit(d, WF, / {6}- run: npm run verify:ci.*\n/, ''), 'workflow/missing-verify'],
     ['unpin checkout to a tag', (d) => edit(d, '.github/workflows/verify.yml', /actions\/checkout@[0-9a-f]{40}/, 'actions/checkout@v4'), 'workflow/unpinned-action'],
     ['float Node to 24', (d) => edit(d, '.github/workflows/verify.yml', 'node-version: 24.22.3', 'node-version: 24'), 'workflow/node-not-exact'],
     ['run plain node --test again', (d) => json(d, 'package.json', (v) => { if (isRecord(v['scripts'])) v['scripts']['test'] = 'node --test'; }), 'workflow/fail-on-skip'],
@@ -245,7 +245,7 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
     ['drop the rehearsal test step', (d) => edit(d, '.github/workflows/verify.yml', /^.*packages\/deploy\/rehearsal\.test\.ts\n/m, ''), 'workflow/rehearsal-step'],
     ['narrow the pull-request paths to docs', (d) => edit(d, '.github/workflows/verify.yml', /(pull_request:\n {4}paths: )\[[^\]]*\]/, "$1['docs/**']"), 'workflow/paths-narrowed'],
     ['drop the private deny list from the OSS step', (d) => edit(d, '.github/workflows/verify.yml', / --require-deny\b/g, ''), 'workflow/oss-deny'],
-    ['gate a required step behind if: false', (d) => edit(d, WF, / {6}- run: npm run verify:ci .*\n/, '      - if: false\n        run: npm run verify:ci\n'),
+    ['gate a required step behind if: false', (d) => edit(d, WF, / {6}- run: npm run verify:ci.*\n/, '      - if: false\n        run: npm run verify:ci\n'),
       'workflow/job-disabled'],
     // The proofs matrix: a shard no job runs leaves a quarter of the features unproven under a green check.
     ['drop pre-merge release freshness', (d) => edit(d, WF, '  certified:\n', '  certified-disabled:\n'), 'workflow/certify-gate'],
@@ -269,7 +269,7 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
     ['shard the live re-proof by a matrix key that lists nothing', (d) => edit(d, WF, 'prove:verify-live -- --jobs 2 --shard ${{ matrix.shard }}', 'prove:verify-live -- --jobs 2 --shard ${{ matrix.part }}'),
       'workflow/proof-shard'],
     ['run the CI clock with no test:cold after it', (d) => edit(d, WF, '      - run: npm run test:cold\n', ''), 'workflow/ci-clock'],
-    ['run test:cold before the CI clock', (d) => edit(d, WF, /( {6}- run: npm run verify:ci .*\n)( {6}- run: npm run test:cold\n)/, '$2$1'),
+    ['run test:cold before the CI clock', (d) => edit(d, WF, /( {6}- run: npm run verify:ci.*\n)( {6}- run: npm run test:cold\n)/, '$2$1'),
       'workflow/ci-clock'],
     ['skip the receipt check on every CI run', (d) => edit(d, WF, /npm run verify:ci\n/, 'npm run verify:ci -- --certifying\n'),
       'workflow/ci-clock'],
@@ -325,7 +325,9 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
       PREPARE_RESULT: 'success', PASS_K_RESULT: 'success', VERIFY_RESULT: 'success',
       MUTANTS_RESULT: 'success', AUDIT_RESULT: 'success', ASSEMBLE_RESULT: 'success', ROUTER_STATE: 'work',
     };
-    assert.equal(run({ ...baseEnv, EVENT_NAME: 'pull_request', PLAN_RESULT: 'skipped' }).status, 0);
+    assert.equal(run({ ...baseEnv, EVENT_NAME: 'pull_request', PREPARE_RESULT: 'skipped', ROUTER_STATE: '' }).status, 0);
+    assert.equal(run({ ...baseEnv, EVENT_NAME: 'pull_request', PLAN_RESULT: 'failure' }).status, 1);
+    assert.equal(run({ ...baseEnv, EVENT_NAME: 'pull_request', PLAN_CERTIFY: 'false', PLAN_BLOCKED: 'true' }).status, 1, 'told before the queue, not in it');
     assert.equal(run({ ...baseEnv, PLAN_CERTIFY: 'false', PREPARE_RESULT: 'skipped' }).status, 0);
     assert.equal(run(baseEnv).status, 0);
     const blocked = run({
