@@ -10,15 +10,14 @@ export interface WriteFileOptions {
   readonly mode?: number;
   /** Flush the bytes and the directory entry before returning. */
   readonly fsync?: boolean;
-  readonly mkdir?: boolean;
   /** Runs with the new bytes on disk and the target untouched; a throw leaves the target as it was. */
   readonly beforeRename?: () => void;
 }
 
-/** Replace `path` with `data` through a unique temp beside it; on any failure the temp is gone and the target unchanged. */
+/** Replace `path` with `data` through a unique temp beside it, making its folder if missing; on any failure the temp is gone and the target unchanged. */
 export function writeFileWhole(path: string, data: string | Uint8Array, o: WriteFileOptions = {}): void {
   const folder = dirname(path);
-  if (o.mkdir === true) mkdirSync(folder, { recursive: true });
+  mkdirSync(folder, { recursive: true });
   const old = statSync(path, { throwIfNoEntry: false });
   const mode = o.mode ?? (old && old.mode & 0o7777);
   const tmp = `${folder}/.${basename(path)}.${randomBytes(6).toString('hex')}.tmp`; // not join(): it would trim `linkedFolder/..`

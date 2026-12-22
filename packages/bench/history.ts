@@ -81,7 +81,7 @@ function validate(v: unknown): asserts v is Snapshot {
   throw new Error('invalid snapshot schema, provenance or readings');
 }
 
-export const atomic = (path: string, data: string): void => writeFileWhole(path, data, { mkdir: true });
+export const atomic = (path: string, data: string): void => writeFileWhole(path, data);
 export const json = (v: unknown): string => JSON.stringify(v, null, 2) + '\n';
 const reference = (s: string) => Buffer.from(hash(s), 'hex').toString('base64url');
 

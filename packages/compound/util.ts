@@ -98,7 +98,7 @@ function redactSample(value: string): string {
 }
 
 /** Write whole (contract's writeFileWhole), creating the directory. */
-export const atomicWrite = (path: string, content: string): void => writeFileWhole(path, content, { mkdir: true });
+export const atomicWrite = (path: string, content: string): void => writeFileWhole(path, content);
 
 const DEFAULT_SKIP_DIRS: ReadonlySet<string> = new Set(['node_modules', '.git', 'dist', 'build', '.next', '.turbo', 'coverage']);
 

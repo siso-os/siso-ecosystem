@@ -71,7 +71,7 @@ export function snapshot(root: string, e: Verdict, hashes: Hashes): Entry {
 }
 
 export function persist(cacheDir: string, entry: Entry): void {
-  writeFileWhole(entryPath(cacheDir, entry.file), `${JSON.stringify({ schema: ENTRY_SCHEMA, ...entry })}\n`, { mkdir: true });
+  writeFileWhole(entryPath(cacheDir, entry.file), `${JSON.stringify({ schema: ENTRY_SCHEMA, ...entry })}\n`);
 }
 
 export const store = (cacheDir: string, root: string, e: Verdict, hashes: Hashes): void => persist(cacheDir, snapshot(root, e, hashes));

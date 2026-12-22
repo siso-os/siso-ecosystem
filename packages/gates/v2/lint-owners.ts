@@ -123,7 +123,7 @@ export function readLintEntry(path: string, id: string): Split | null {
   });
 }
 function writeLintEntry(path: string, id: string, split: Split): void {
-  tryNull(() => writeFileWhole(path, JSON.stringify({ schema: SCHEMA, id, v2: split.v2, kit: split.kit }), { mkdir: true }));
+  tryNull(() => writeFileWhole(path, JSON.stringify({ schema: SCHEMA, id, v2: split.v2, kit: split.kit })));
 }
 // Attribute each finding to the scanned file it names; a finding naming no scanned file means nothing is stored.
 function perFile(files: readonly string[], split: Split): Map<string, { v2: Finding[]; kit: Finding[] }> | null {

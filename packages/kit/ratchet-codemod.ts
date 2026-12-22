@@ -149,13 +149,14 @@ export function readTree(root: string, exts: readonly string[] = ['.ts', '.tsx',
 }
 export const treeDigest = (files: Readonly<Record<string, string>>): string => createHash('sha256').update(JSON.stringify(Object.entries(files).toSorted(([a], [b]) => (a < b ? -1 : 1)))).digest('hex')
 
+/** `folder`, or its closest parent that exists. */
+const nearestFolder = (folder: string): string => (existsSync(folder) ? folder : nearestFolder(dirname(folder)))
+
 export function writeInside(root: string, rel: string, text: string): void {
   const target = resolve(root, rel)
   if (relative(resolve(root), target).startsWith('..')) throw new Error(`refusing to write outside the repo: ${rel}`)
-  let folder = dirname(target)
-  while (!existsSync(folder)) folder = dirname(folder)
-  if (relative(realpathSync(root), realpathSync(folder)).startsWith('..')) throw new Error(`refusing to write outside the repo (linked folder): ${rel}`)
-  writeFileWhole(target, text, { mkdir: true })
+  if (relative(realpathSync(root), realpathSync(nearestFolder(dirname(target)))).startsWith('..')) throw new Error(`refusing to write outside the repo (linked folder): ${rel}`)
+  writeFileWhole(target, text)
 }
 
 /** Against a real directory. Missing baseline file = empty baseline (so every violated rule is "unbaselined" until adopted). A dry run writes 0 files. */

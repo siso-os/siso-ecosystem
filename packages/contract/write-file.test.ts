@@ -108,12 +108,12 @@ test('planted: the temp name is unique beside the target, so a stray or concurre
   for (const s of strays) assert.equal(readFileSync(join(dir, s), 'utf8'), 'someone else');
 });
 
-test('mkdir creates the directory; without it a missing directory throws and nothing is created', () => {
+test('a missing folder is made; one that cannot be made reports that, and nothing is left', () => {
   const dir = fresh();
-  assert.throws(() => writeFileWhole(join(dir, 'no', 'f'), 'x'), { code: 'ENOENT', syscall: 'open' }, 'the write failed, not the clean-up');
-  assert.deepEqual(readdirSync(dir), []);
-  writeFileWhole(join(dir, 'no', 'such', 'f'), 'x', { mkdir: true });
+  writeFileWhole(join(dir, 'no', 'such', 'f'), 'x');
   assert.equal(readFileSync(join(dir, 'no', 'such', 'f'), 'utf8'), 'x');
+  assert.throws(() => writeFileWhole(join(dir, 'no', 'such', 'f', 'g'), 'x'), { syscall: 'mkdir' });
+  assert.deepEqual(readdirSync(join(dir, 'no', 'such')), ['f']);
 });
 
 test('fsync flushes the file before the swap and its folder after; without it nothing is flushed', (t) => {

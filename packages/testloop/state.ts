@@ -51,7 +51,7 @@ export function openHashes(root: string, storeFile: string, portable = false): H
     return treeKey;
   };
   const save = (): void => {
-    writeFileWhole(storeFile, `${JSON.stringify({ schema: 'siso.test-hashes/1', files: Object.fromEntries(stamps) })}\n`, { mkdir: true });
+    writeFileWhole(storeFile, `${JSON.stringify({ schema: 'siso.test-hashes/1', files: Object.fromEntries(stamps) })}\n`);
   };
   return { file, tree, save, refresh: () => { treeKey = null; } };
 }
