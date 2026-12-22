@@ -76,7 +76,7 @@ jobs:
       # Both jobs run the gold gate. Keep its pinned tools and checksums in one place; warm runners reuse tools_cache.
       - &baseline-tools
         name: Install tools for the mutation baseline
-        if: github.event_name != 'pull_request' || env.BASELINE_TOOLS == 'true' || env.INTEGRATION_TOOLS == 'true'
+        if: (github.event_name != 'pull_request' && github.event_name != 'merge_group') || env.BASELINE_TOOLS == 'true' || env.INTEGRATION_TOOLS == 'true'
         run: |
           set -eu
           CACHE="$HOME/.cache/siso-ci-tools"
@@ -127,7 +127,7 @@ jobs:
           echo "$CACHE/gold/bin" >> "$GITHUB_PATH"
       - &integration-tools
         name: Install integration test dependencies
-        if: github.event_name != 'pull_request' || env.CONTRACT_TESTS == 'true' || env.INTEGRATION_TOOLS == 'true'
+        if: (github.event_name != 'pull_request' && github.event_name != 'merge_group') || env.CONTRACT_TESTS == 'true' || env.INTEGRATION_TOOLS == 'true'
         env:
           PG: postgres@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35
         run: |
@@ -294,6 +294,9 @@ jobs:
             fast-warm-${{ runner.os }}-${{ runner.arch }}-24.22.3-
       # Install scripts stay off; only ast-grep's binary link step is rebuilt (skipped on exact lockfile cache hit).
       - *install-nm
+      # First: the merge queue refuses an uncertified change in seconds. On a pull request that state is only a warning (a
+      # branch has to be pushed before CI can certify it), so the author still sees what the real checks find.
+      - run: node bin/siso-flywheel-fresh.ts
       - run: npm run locks
       - run: node packages/truth/bin/siso-prove.ts --repo . --check
       # Detect changed surfaces so bwrap and scanner installs only run when a PR touches those surfaces.
@@ -361,8 +364,6 @@ jobs:
           exit "$fail"
         env:
           SISO_OSS_DENY: ${{ secrets.SISO_OSS_DENY }}
-      # Last: an uncertified change still cannot merge, but its author first sees what the real checks found.
-      - run: node bin/siso-flywheel-fresh.ts
   # The live re-proofs run beside heavy, not after its suite: on a 2-core runner both provers after test:cold outran
   # heavy's 30 minutes (run 48738558761). Sharded 8 ways so wall time stays ~60 s. The workflow lock keeps the matrix
   # whole (1/8..8/8, nothing excluded), and fail-fast is off so every shard reports.

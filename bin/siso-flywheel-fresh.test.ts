@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { SIGNER_FILE } from '../packages/teeth/index.ts';
-import { RUN_INPUTS, computePlaneSha256, flywheelProblems, flywheelWitness, main } from './siso-flywheel-fresh.ts';
+import { RUN_INPUTS, computePlaneSha256, flywheelProblems, flywheelState, flywheelWitness, main } from './siso-flywheel-fresh.ts';
 
 const ID = ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false'];
 const git = (dir: string, ...args: string[]): string => {
@@ -164,4 +164,59 @@ test('planeSha256 survives squash-merge, fails closed on edits/bad hex, and veri
   assert.notEqual(computePlaneSha256(dir), plane2, 'deleted tracked file does not throw and shifts planeSha256');
   write(dir, 'packages/teeth/rule.ts', 'export const FLOOR = 0\n');
   assert.match(flywheelProblems(dir).join('\n'), /enforcement code changed since the run's plane/);
+});
+
+/** `main` as a GitHub event sees it: exit code and stdout. */
+function under(event: string, dir: string): { code: number; out: string } {
+  const gate = new URL('./siso-flywheel-fresh.ts', import.meta.url).pathname;
+  const r = spawnSync(process.execPath, [gate, '--repo', dir], { encoding: 'utf8', env: { ...process.env, GITHUB_EVENT_NAME: event } });
+  return { code: r.status ?? -1, out: r.stdout };
+}
+
+test('an uncertified tree only warns on a pull request; the queue, main, a dispatch and a local run refuse it', (t) => {
+  const { dir, tree } = repo(t, '4.0.0');
+  write(dir, 'docs/flywheel/RUN-4.0.0.json', run('4.0.0', tree, { planeSha256: computePlaneSha256(dir) }));
+  commit(dir, 'certified');
+  assert.deepEqual(flywheelState(dir), { problems: [], uncertified: false });
+  assert.doesNotMatch(under('pull_request', dir).out, /::warning/);
+  const refusedEverywhereElse = (): void => {
+    assert.equal(flywheelState(dir).uncertified, true);
+    const pr = under('pull_request', dir);
+    assert.equal(pr.code, 0, pr.out);
+    assert.match(pr.out, /^::warning title=Not certified yet::.*gh workflow run verify\.yml/m);
+    for (const event of ['merge_group', 'push', 'workflow_dispatch', 'schedule', '']) {
+      const r = under(event, dir);
+      assert.equal(r.code, 1, `${event}: ${r.out}`);
+      assert.match(r.out, /^FAIL flywheel-fresh: /m);
+    }
+  };
+  write(dir, 'packages/teeth/rule.ts', 'export const RULE = 2\n');
+  refusedEverywhereElse(); // enforcement code changed, no bump
+  write(dir, 'package.json', { version: '4.1.0' });
+  refusedEverywhereElse(); // bumped, not run yet
+});
+
+test('bad evidence is red on a pull request too', (t) => {
+  const { dir, tree } = repo(t, '5.0.0');
+  const file = 'docs/flywheel/RUN-5.0.0.json', planeSha256 = computePlaneSha256(dir);
+  const refused = (name: string): void => {
+    assert.equal(flywheelState(dir).uncertified, false, name);
+    assert.equal(under('pull_request', dir).code, 1, name);
+  };
+  refused('the flywheel never ran');
+  write(dir, file, 'not json');
+  refused('not JSON');
+  write(dir, file, run('5.0.0', tree, { planeSha256, state: 'blocked' }));
+  refused('a blocked run');
+  write(dir, file, run('5.0.0', 'a'.repeat(40)));
+  refused('a made-up tree');
+  write(dir, file, run('5.0.0', tree, { planeSha256: 'bad' }));
+  refused('a bad plane hash');
+  write(dir, file, run('5.0.0', tree, { planeSha256, refreshed: {} }));
+  refused('no evidence on the certified plane');
+  write(dir, file, run('5.0.0', tree, { planeSha256: 'b'.repeat(64), ed25519: 'AAAA' }));
+  refused('a forged signature, whatever the plane says');
+  write(dir, file, run('5.0.0', tree, { planeSha256 }));
+  write(dir, 'package.json', { version: '4.9.9' });
+  refused('a version older than the newest run');
 });
