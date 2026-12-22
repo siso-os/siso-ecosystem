@@ -120,7 +120,7 @@ describe('feeds beside siso ask', () => {
       const r = spawnSync(process.execPath, [join(ROOT, 'bin/siso-kb.ts'), 'ask', '--json', '--repo', ROOT, 'feed a zebrafinch', ...args],
         { encoding: 'utf8', env: { ...process.env, ...env } });
       assert.equal(r.status, 0, r.stderr);
-      return objs((parseJsonText(r.stdout) as Json)['heard']).map((v) => str(v['title']));
+      return objs((parseJsonText(r.stdout) as Json)['leads']).map((v) => str(v['title']));
     };
     const nowhere = join(dir, 'missing');
     assert.deepEqual(run({ SISO_ASK_FEEDS: dir }), ['Feed the zebrafinch twice a day']);
