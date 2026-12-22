@@ -382,7 +382,8 @@
    ],
    "gap": "Our report is new. We have not yet seen it catch a failure for somebody outside.",
    "failed": [
-    "Sending even a small update to every machine at once. One in July 2024 stopped 8.5 million Windows computers: https://blogs.microsoft.com/blog/2024/07/20/helping-our-customers-through-the-crowdstrike-outage/"
+    "Sending even a small update to every machine at once. One in July 2024 stopped 8.5 million Windows computers: https://blogs.microsoft.com/blog/2024/07/20/helping-our-customers-through-the-crowdstrike-outage/",
+    "Letting a stand-in run on the live site. Every step said the email was sent, and the emails went into a file: corpus/strata/20-paid-for-once.json#S20-010"
    ],
    "next": "Break a page on purpose on a real site, and time how long it takes until somebody knows."
   },

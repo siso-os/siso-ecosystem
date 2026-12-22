@@ -13,7 +13,10 @@
     "forgot password",
     "stay signed in",
     "store passwords, which hash",
-    "how should people log in to our app"
+    "how should people log in to our app",
+    "log a staff member out everywhere at once",
+    "failed logins lock everyone out",
+    "log out of all devices"
    ],
    "ideal": "Proving who you are takes one touch, and cannot be stolen or forgotten.",
    "needs": [],
@@ -37,6 +40,16 @@
      "says": "Do not write this part yourself. Take a library that keeps the accounts in your own database.",
      "sure": "said",
      "from": "STACK-DECISIONS.json"
+    },
+    {
+     "says": "Keep a number with each person and copy it into their session. Change the number, and every session they had stops at the next request.",
+     "sure": "shown",
+     "from": "corpus/strata/20-paid-for-once.json#S20-007"
+    },
+    {
+     "says": "Count failed sign-ins for each account. With one shared count, one person's mistakes lock everybody out.",
+     "sure": "shown",
+     "from": "corpus/strata/20-paid-for-once.json#S20-008"
     }
    ],
    "gap": "A stolen session works for whoever holds it. Nothing here checks how long one lives, or what a thief could do with it.",
@@ -92,6 +105,11 @@
     {
      "says": "Expect to find holes. Every application tested for the OWASP list of 2025 had some form of this fault.",
      "sure": "shown",
+     "from": "https://owasp.org/Top10/2025/A01_2025-Broken_Access_Control/"
+    },
+    {
+     "says": "Being allowed to do something is not being allowed to do it to every record. Check whose record it is as well.",
+     "sure": "said",
      "from": "https://owasp.org/Top10/2025/A01_2025-Broken_Access_Control/"
     }
    ],
@@ -384,7 +402,9 @@
     "store money as float or integer",
     "rounding is off by a cent",
     "refund and double entry",
-    "totals do not add up"
+    "totals do not add up",
+    "customer paid but the order was cancelled",
+    "checkout completed but the payment has not arrived"
    ],
    "ideal": "The books balance after every event, and any penny can be traced.",
    "needs": [
@@ -411,6 +431,26 @@
      "says": "Doing the same payment twice must have the effect of doing it once.",
      "sure": "held",
      "from": "packages/contract/reliability.api.ts"
+    },
+    {
+     "says": "Finished at the checkout is not the same as paid. A bank payment can arrive days later, or fail. Ask whether it was paid before you hand anything over.",
+     "sure": "said",
+     "from": "https://docs.stripe.com/checkout/fulfillment"
+    },
+    {
+     "says": "When you hold something while a person pays, close the payment page when the hold ends. Left alone, Stripe keeps it open for 24 hours.",
+     "sure": "said",
+     "from": "https://docs.stripe.com/payments/checkout/managing-limited-inventory"
+    },
+    {
+     "says": "Write your own order down before you call the payment company. Whatever arrives later then belongs to something.",
+     "sure": "said",
+     "from": "corpus/strata/20-paid-for-once.json#S20-003"
+    },
+    {
+     "says": "Money can arrive after a cancellation. Keep it on record and tell a person.",
+     "sure": "said",
+     "from": "corpus/strata/20-paid-for-once.json#S20-004"
     }
    ],
    "gap": "Nothing compares our books with the bank's every day. And our amounts do not say which currency they are in, so nothing stops you adding pounds to dollars.",
