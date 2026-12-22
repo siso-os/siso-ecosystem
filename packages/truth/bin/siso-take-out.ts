@@ -31,7 +31,9 @@ function listed(raw: unknown): Listed[] {
     const { id, title, fn, verifier = '' } = f, code = words(f['code'] ?? f['paths']);
     if (seen.has(id)) fail(`${id} is listed twice`);
     seen.add(id);
-    if (typeof title !== 'string' || code === null || typeof verifier !== 'string' || (fn !== undefined && typeof fn !== 'string')) return fail(`${id} needs a title, code (or paths) and a verifier, all text`);
+    if (typeof title !== 'string' || code === null || typeof verifier !== 'string' || (fn !== undefined && typeof fn !== 'string')) {
+      return fail(`${id} needs a title, code (or paths) and a verifier, all text`);
+    }
     return { id, title, code, verifier: verifier.trim(), ...(fn === undefined ? {} : { fn }) };
   });
 }
@@ -39,7 +41,8 @@ function listed(raw: unknown): Listed[] {
 let v: Record<string, string | boolean | undefined> = {};
 try {
   v = parseArgs({ options: {
-    repo: { type: 'string', default: '.' }, features: { type: 'string' }, pairs: { type: 'string' }, only: { type: 'string' }, shard: { type: 'string' }, jobs: { type: 'string' },
+    repo: { type: 'string', default: '.' }, features: { type: 'string' }, pairs: { type: 'string' }, only: { type: 'string' },
+    shard: { type: 'string' }, jobs: { type: 'string' },
     timeout: { type: 'string', default: '150' }, out: { type: 'string' }, json: { type: 'boolean', default: false },
   } }).values;
 } catch (e) { fail(e instanceof Error ? e.message : String(e)); }
@@ -66,9 +69,10 @@ function run(): Ran[] {
   try {
     writeFileSync(file('invariants.json'), JSON.stringify({ invariants: features.map((f) => ({ id: f.id, statement: f.title || f.id })) }));
     writeFileSync(file('mutants.json'), JSON.stringify({ mutants: plan }));
-    const jobs = text('jobs'), r = spawnSync(process.execPath, [fileURLToPath(new URL('./siso-ach-mutate.ts', import.meta.url)), '--repo', repo,
-      '--invariants', file('invariants.json'), '--mutants', file('mutants.json'), '--out', file('ledger.json'), '--no-cache', '--mode', 'clone',
-      '--timeout', text('timeout') ?? '150', '--with-parent', String(process.pid), ...(jobs === undefined ? [] : ['--jobs', jobs])], { stdio: ['ignore', 'ignore', 'inherit'] });
+    const jobs = text('jobs'), runner = fileURLToPath(new URL('./siso-ach-mutate.ts', import.meta.url));
+    const args = ['--repo', repo, '--invariants', file('invariants.json'), '--mutants', file('mutants.json'), '--out', file('ledger.json'),
+      '--no-cache', '--mode', 'clone', '--timeout', text('timeout') ?? '150', '--with-parent', String(process.pid)];
+    const r = spawnSync(process.execPath, [runner, ...args, ...(jobs === undefined ? [] : ['--jobs', jobs])], { stdio: ['ignore', 'ignore', 'inherit'] });
     exit = r.status ?? r.signal ?? exit;
     if (existsSync(file('ledger.json'))) ledger = parseJson(readFileSync(file('ledger.json'), 'utf8'));
   } finally { rmSync(dir, { recursive: true, force: true }); }

@@ -16,15 +16,16 @@ export type Answer = PartAnswer | 'no-check' | 'no-code';
 export interface Part { readonly file: string; readonly answer: PartAnswer; readonly reason: string }
 export interface Row { readonly id: string; readonly title: string; readonly answer: Answer; readonly parts: readonly Part[] }
 
-const CODE = /\.[cm]?[jt]sx?$/, NOT_CODE = /\.d\.[cm]?ts$|\.(?:test|spec|bench|stories)\.[cm]?[jt]sx?$|(?:^|\/)(?:tests?|__tests__|fixtures?|node_modules)\//;
+const CODE = /\.[cm]?[jt]sx?$/;
+const NOT_CODE = /\.d\.[cm]?ts$|\.(?:test|spec|bench|stories)\.[cm]?[jt]sx?$|(?:^|\/)(?:tests?|__tests__|fixtures?|node_modules)\//;
 export const canEmpty = (path: string): boolean => CODE.test(path) && !NOT_CODE.test(path);
 
 const GONE = "{ throw Object.assign(new Error('this feature was taken out'), { name: 'AssertionError', code: 'ERR_ASSERTION' }); }";
 
 /** The name a reader would call it by: its own, or the variable, property or field that holds it. */
 function nameOf(fn: ts.SignatureDeclaration, file: ts.SourceFile): string {
-  const holder = fn.name ?? (ts.isVariableDeclaration(fn.parent) || ts.isPropertyAssignment(fn.parent) || ts.isPropertyDeclaration(fn.parent) ? fn.parent.name : undefined);
-  return holder?.getText(file) ?? '';
+  const held = fn.parent, holds = ts.isVariableDeclaration(held) || ts.isPropertyAssignment(held) || ts.isPropertyDeclaration(held);
+  return (fn.name ?? (holds ? held.name : undefined))?.getText(file) ?? '';
 }
 
 /** One edit that empties a file's outermost functions, or every function called `fn`. Null when there is none to empty. */

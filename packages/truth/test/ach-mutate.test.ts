@@ -60,11 +60,13 @@ describe('siso-ach-mutate (TS port): guards kept, --only added, no rates', () =>
     put('src/lock.test.ts', [
       "import { test } from 'node:test'; import assert from 'node:assert/strict'; import { chmodSync, mkdirSync, mkdtempSync } from 'node:fs';",
       "import { tmpdir } from 'node:os'; import { join } from 'node:path'; import { add } from './m.ts';",
-      "const dir = mkdtempSync(join(tmpdir(), 'locked-')); mkdirSync(join(dir, 'a', 'inner'), { recursive: true }); chmodSync(join(dir, 'a', 'inner'), 0); chmodSync(join(dir, 'a'), 0);",
+      "const dir = mkdtempSync(join(tmpdir(), 'locked-')), a = join(dir, 'a'); mkdirSync(join(a, 'inner'), { recursive: true });",
+      "chmodSync(join(a, 'inner'), 0); chmodSync(a, 0);",
       "test('add', () => assert.equal(add(2, 3), 5));", ''].join('\n'));
     put('lock-mutants.json', JSON.stringify({ mutants: [mut('L1', { test: 'node --test src/lock.test.ts' })] }));
-    const args = [CLI, '--repo', repo, '--invariants', join(repo, 'INVARIANTS.json'), '--mutants', join(repo, 'lock-mutants.json'), '--mode', 'clone', '--out', '-', '--json', '--no-cache'];
-    const r = spawnSync(process.execPath, args, { encoding: 'utf8', env: { ...process.env, TMPDIR: isoTmp } });
+    const files = ['--repo', repo, '--invariants', join(repo, 'INVARIANTS.json'), '--mutants', join(repo, 'lock-mutants.json')];
+    const env = { ...process.env, TMPDIR: isoTmp };
+    const r = spawnSync(process.execPath, [CLI, ...files, '--mode', 'clone', '--out', '-', '--json', '--no-cache'], { encoding: 'utf8', env });
     assert.equal(r.status, 0, r.stderr);
     assert.deepEqual(ledger(r).K, ['L1']);
     assert.deepEqual(readdirSync(isoTmp), [], 'a temp copy was left behind');

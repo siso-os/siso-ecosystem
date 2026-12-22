@@ -16,10 +16,12 @@ const gone = (s: string): number => s.split('this feature was taken out').length
 test('every outermost function loses its body, and everything else stays', () => {
   const src = [
     "import { x } from './x.ts';", 'export const RATE = 3;', 'export function pay(n: number): number { const f = () => n; return f() * RATE; }',
-    'export const tip = (n: number) => ({ n });', 'export class Till { #n = 0; add(n: number): void { this.#n += n; } get n() { return this.#n; } }', 'declare function later(): void;', 'export { x };', ''].join('\n');
+    'export const tip = (n: number) => ({ n });', 'export class Till { #n = 0; add(n: number): void { this.#n += n; } get n() { return this.#n; } }',
+    'declare function later(): void;', 'export { x };', ''].join('\n');
   const out = after(src);
   assert.equal(gone(out), 4, 'pay, tip, add and the getter; the arrow inside pay goes with it');
-  for (const kept of ["import { x } from './x.ts';", 'export const RATE = 3;', '#n = 0;', 'declare function later(): void;', 'export { x };']) assert.ok(out.includes(kept), kept);
+  const stays = ["import { x } from './x.ts';", 'export const RATE = 3;', '#n = 0;', 'declare function later(): void;', 'export { x };'];
+  for (const kept of stays) assert.ok(out.includes(kept), kept);
   assert.ok(!out.includes('return f()') && !out.includes('({ n })'));
   assert.equal(emptied('a.ts', 'export const RATE = 3;\n'), null, 'a file with no function has nothing to empty');
   assert.equal(gone(after('export const App = () => <p>if (x) {"}"}</p>;\n', undefined, 'a.tsx')), 1, 'page text is not code');
@@ -44,7 +46,8 @@ test('tests, fixtures and types are never taken out', () => {
 });
 
 test('with no list, a file and the test beside it are a feature and its check', () => {
-  assert.deepEqual(filePairs(['a.ts', 'a.test.ts', 'b.ts', 'c.tsx', 'c.test.ts', 'd.test.ts']).map((f) => [f.id, f.verifier]), [['a.ts', 'node --test a.test.ts'], ['c.tsx', 'node --test c.test.ts']]);
+  const pairs = filePairs(['a.ts', 'a.test.ts', 'b.ts', 'c.tsx', 'c.test.ts', 'd.test.ts']);
+  assert.deepEqual(pairs.map((f) => [f.id, f.verifier]), [['a.ts', 'node --test a.test.ts'], ['c.tsx', 'node --test c.test.ts']]);
 });
 
 const F = (id: string, over: Partial<Listed> = {}): Listed => ({ id, title: id, code: ['a.ts'], verifier: 'node --test a.test.ts', ...over });
@@ -53,17 +56,23 @@ test('a missing verdict is unjudged, never a pass, and a feature keeps the best 
   const plan = planTakeOuts(list, (code) => code, (p) => (p === 'd.ts' ? 'export const D = 1;' : 'export const f = () => 1;'));
   assert.deepEqual(plan.map((p) => [p.id, p.file]), [['f~0', 'a.ts'], ['f~1', 'b.ts'], ['f~2', 'c.ts']]);
   const rows = takeOutRows(list, plan, [{ id: 'f~0', status: 'SURVIVED', reason: '' }, { id: 'f~1', status: 'KILLED', reason: 'a test assertion failed' }]);
-  assert.deepEqual(rows.map((r) => [r.id, r.answer, r.parts.map((p) => p.answer)]), [['f', 'notices', ['blind', 'notices', 'unjudged']], ['unchecked', 'no-check', []], ['data', 'no-code', []]]);
+  assert.deepEqual(rows.map((r) => [r.id, r.answer, r.parts.map((p) => p.answer)]), [
+    ['f', 'notices', ['blind', 'notices', 'unjudged']], ['unchecked', 'no-check', []], ['data', 'no-code', []]]);
 });
 
-const T = (name: string, body: string): string => `import assert from 'node:assert/strict'; import { test } from 'node:test'; import { ${name} } from './${name}.ts';\n${body}\n`;
+const T = (name: string, body: string): string =>
+  `import assert from 'node:assert/strict'; import { test } from 'node:test'; import { ${name} } from './${name}.ts';\n${body}\n`;
 test('on a real repo: each kind of check gets its own answer, and the repo is not touched', (t) => {
-  const dir = makeTmp(t, 'take-out'), feature = (id: string, over: object = {}): object => ({ id, title: `the ${id} feature`, code: [`${id}.ts`], verifier: `node --test ${id}.test.ts`, ...over });
+  const dir = makeTmp(t, 'take-out');
+  const feature = (id: string, over: Partial<Listed> = {}): Listed =>
+    ({ id, title: `the ${id} feature`, code: [`${id}.ts`], verifier: `node --test ${id}.test.ts`, ...over });
   put(dir, {
     'package.json': { type: 'module' },
     'good.ts': 'export const good = (n: number): number => n + 1;\n', 'good.test.ts': T('good', "test('adds', () => assert.equal(good(1), 2));"),
-    'blind.ts': 'export const blind = (n: number): number => n + 1;\n', 'blind.test.ts': T('blind', "test('is there', () => assert.equal(typeof blind, 'function'));"),
-    'loads.ts': 'const make = (): number => 1;\nexport const loads = make();\n', 'loads.test.ts': T('loads', "test('is one', () => assert.equal(loads, 1));"),
+    'blind.ts': 'export const blind = (n: number): number => n + 1;\n',
+    'blind.test.ts': T('blind', "test('is there', () => assert.equal(typeof blind, 'function'));"),
+    'loads.ts': 'const make = (): number => 1;\nexport const loads = make();\n',
+    'loads.test.ts': T('loads', "test('is one', () => assert.equal(loads, 1));"),
     'red.ts': 'export const red = (): number => 1;\n', 'red.test.ts': T('red', "test('already red', () => assert.equal(red(), 2));"),
     'list.json': { features: [feature('good'), feature('blind'), feature('loads'), feature('red'), feature('bare', { code: ['good.ts'], verifier: '' })] },
     'gone.json': { features: [feature('good', { code: ['moved.ts'] })] },
@@ -72,8 +81,9 @@ test('on a real repo: each kind of check gets its own answer, and the repo is no
   const before = readdirSync(dir).map((f) => [f, readFileSync(join(dir, f), 'utf8')]);
   const r = run('--features', join(dir, 'list.json'), '--json');
   assert.equal(r.status, 1, r.stderr);
-  const report = JSON.parse(r.stdout) as { features: { id: string; answer: string }[]; counts: object };
-  assert.deepEqual(report.features.map((f) => [f.id, f.answer]), [['good', 'notices'], ['blind', 'blind'], ['loads', 'only-starts'], ['red', 'unjudged'], ['bare', 'no-check']]);
+  const report = JSON.parse(r.stdout) as { features: { id: string; answer: string }[] };
+  assert.deepEqual(report.features.map((f) => [f.id, f.answer]),
+    [['good', 'notices'], ['blind', 'blind'], ['loads', 'only-starts'], ['red', 'unjudged'], ['bare', 'no-check']]);
   assert.deepEqual(readdirSync(dir).map((f) => [f, readFileSync(join(dir, f), 'utf8')]), before);
   const kept = join(makeTmp(t, 'take-out-report'), 'new', 'folder', 'report.json');
   const one = run('--features', join(dir, 'list.json'), '--only', 'good', '--out', kept);

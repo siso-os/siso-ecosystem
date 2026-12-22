@@ -44,6 +44,8 @@ node --test "$PACK"/*.test.ts ; echo "exit=$?"     # must be 0 against the old t
 
 Then prove each oracle can fail: plant one bug per oracle in a scratch copy and confirm RED
 (`packages/truth/bin/siso-ach-mutate.ts`). An oracle that cannot fail is removed from the pack, not counted.
+To find those without writing a single bug, let `packages/truth/bin/siso-take-out.ts --repo . --pairs '**'` empty each file
+that has its own test: `blind` means the test stays green with the code gone. `--features` does the same for a feature list.
 
 ## 3. Rebuild one module at a time
 
