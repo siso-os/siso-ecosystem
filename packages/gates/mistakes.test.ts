@@ -91,18 +91,21 @@ describe('mistakes we have already paid for', () => {
     each(['open-when-unset'], `if (API_KEY && req.headers['x-api-key'] !== API_KEY) { ${no} }`,
       `if (process.env.JOB_TOKEN && given !== process.env.JOB_TOKEN) ${no}`, `if (config.token && given !== \`Bearer \${config.token}\`) ${no}`,
       `const hook = 1, hookKey: string =\n  process.env.HOOK_KEY ?? '';\nif (hookKey && !signed(body, hookKey)) ${no}`,
-      "if (env['PARTNER_KEY'] && given !== env['PARTNER_KEY']) throw new Error('no');", 'if (this.options?.apiKey && given !== this.options?.apiKey) return false;',
+      "if (env['PARTNER_KEY'] && given !== env['PARTNER_KEY']) throw new Error('no');",
+      'if (this.options?.apiKey && given !== this.options?.apiKey) return false;',
       `let key = env.STOCK_KEY;\nif (key) {\n  const given = req.headers.get('x-key');\n  if (!given || given !== key) {\n    ${no}\n  }\n}`,
-      'if (SYNC_TOKEN && given !== SYNC_TOKEN) {\n  // no key\n  res.status(403).end();\n}', "if (ADMIN_KEY && given !== ADMIN_KEY) json({ error: 'Unauthorized' });",
+      'if (SYNC_TOKEN && given !== SYNC_TOKEN) {\n  // no key\n  res.status(403).end();\n}',
+      "if (ADMIN_KEY && given !== ADMIN_KEY) json({ error: 'Unauthorized' });",
       `if (API_KEY && given !== API_KEY) ${no}\nconst site = 'http://localhost:3000', next = API_KEY ?? '', size = API_KEY?.length;`);
   });
 
   it('leaves alone a key that the caller sends, an address that is closed, and one that says it is open', () => {
     const open = 'if (API_KEY && given !== API_KEY) { return send(res, 401); }';
     each([], 'const token = req.headers.authorization, port = env.PORT\nconst at = env.AT\nif (token && token !== API_KEY) return send(res, 401);',
-'if (!API_KEY || given !== API_KEY) return send(res, 401);',
+      'if (!API_KEY || given !== API_KEY) return send(res, 401);',
       'if (PAGE && given !== PAGE) return send(res, 401);', 'if (API_KEY) { headers.set(API_KEY); }', 'if (API_KEY && ready !== true) return send(res, 401);',
-      'if (API_KEY && given === API_KEY) return send(res, 401);', 'if (API_KEY && given !== API_KEY) { count += 1; }', 'if (API_KEY && given !== OLD_API_KEY) return send(res, 401);',
+      'if (API_KEY && given === API_KEY) return send(res, 401);', 'if (API_KEY && given !== API_KEY) { count += 1; }',
+      'if (API_KEY && given !== OLD_API_KEY) return send(res, 401);',
       'if (API_KEY && given !== API_KEY) {\n  // return send(res, 401);\n}', 'if (API_KEY && given !== API_KEY) log(given);\nreturn send(res, 401);',
       '// if (API_KEY && given !== API_KEY) return send(res, 401);', `if (!API_KEY) throw new Error('API_KEY is not set');\n${open}`,
       `${open}\nconsole.log(API_KEY ? 'closed' : 'open');`, `if (API_KEY) { log('closed'); } else { log('OPEN: set API_KEY'); }\n${open}`,
