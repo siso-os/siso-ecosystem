@@ -1,0 +1,118 @@
+# Build on Bedrock
+
+**Bedrock is the shared code every client product starts from.** We build a package once and make it as hard to break
+as we can. Every client reuses it, and every client's improvements go back into it. The next client starts from the
+better version, and so do the existing ones when they upgrade.
+
+It covers code, infrastructure and the way agents work. Checks are one part of it: they are how a package stays good
+after the hundredth change. They are not the point of it.
+
+**The rule:** if a second client would need it, build or fix it in Bedrock, then bring it into the client. Never fix a
+shared thing only in the client.
+
+## The three layers
+
+| Layer | What lives here | Role in `ECOSYSTEM.json` |
+|---|---|---|
+| Foundation | What any software needs: money, permissions, data, deploys, tests, agent tools | `core` (this repo) |
+| Business packs | What many businesses need: ledger, approvals, inbox, booking, invoices, industry starters | `pack` |
+| Client | Only what makes this client different: brand, data, rules, their own workflow | `client` |
+
+Code moves up a layer when a second client needs it. Client data, names and secrets never move up.
+
+## What you can reuse today
+
+`<client>` is a path to the client's repo. The commands on this page were run on 22 Dec 2026 against a trial client,
+except the final `--apply`.
+
+| You need | Use | How the client gets it |
+|---|---|---|
+| A new client product | `bin/siso-new.ts` with a pack from `packages/packs/industries` | Generated into its own repo |
+| Tables, access rules and typed handlers | `packages/edg`, compiled from one `graph.edg.json` | Generated into its own repo |
+| Quality checks, agent rules, CI | `bin/siso-kit.ts` | Stamped in, pinned by `kit.lock` |
+| Regression runner, anti-fake checks, parity ledger, database role guard | `bin/siso.ts adopt` | Copied in, pinned by `.upstream-graft.json` |
+| Ledger, permissions, outbox, approvals | `packages/packs/horizontal-physics.ts` | **Not yet:** import from a checkout only |
+| Money, parsing, retries, safe logging | `packages/contract` | **Not yet:** import from a checkout only |
+| Postgres test cluster, migration safety, query types | `packages/db` | Development only, from a checkout |
+| Signed pull deploys with rollback | `packages/deploy` | From a checkout |
+| Business screens | The separate `siso-os/siso-ui-bank` repo | Compiled from small spec files |
+
+`node bin/siso.ts store search <word>` searches the catalog of business blocks. Read each block's `status` before you
+promise it: `built` has code, `partial` has some, `net-new` is only a plan.
+
+## Start a new client
+
+```sh
+node bin/siso-new.ts <name> --pack universal-starter --out-dir <client>   # makes the repo and its first commit
+(cd <client> && node --test)                                             # the client's own first tests
+node bin/siso-kit.ts doctor <client>                                     # the kit files and checks are intact
+```
+
+1. Fill in `DISCOVERY-INTAKE.json` with the client.
+2. Describe their business in `edg/graph.edg.json`. Never edit `edg/out/*` by hand.
+3. Recompile: `node packages/edg/bin/edg-compile.ts <client>/edg/graph.edg.json --out <client>/edg/out`.
+4. Add a block with `node bin/siso.ts store hire <block> --mode twin`. It prints an entry for `modules.json`. It does
+   not install code, and `twin` means a stand-in, not the live service.
+
+Industry packs today: `universal-starter`, `cafe-ops`, `clinic-ops`, `law-firm-ops`, `retail-pos-ops`.
+
+## Use it in a product that already exists
+
+```sh
+node bin/siso.ts adopt --scan <client>              # read-only: what would help
+node bin/siso.ts adopt --add <module> <client>      # copy one module in, with its hash
+node bin/siso.ts adopt --upgrade <client>           # later: bring in the newer version
+node bin/siso-kit.ts init <client> --name <name>    # add the full kit
+```
+
+Copied code runs without Bedrock on the server. That matters: a live product must not depend on this checkout.
+
+## Send an improvement back
+
+This is what makes Bedrock better with each client. Do it in the same week as the client fix.
+
+1. **Spot it.** The client fixed or built something a second client would need.
+2. **Strip it.** Remove every client name, id and rule. What differs between clients becomes a parameter.
+3. **Prove it.** Add the bug that prompted it as a failing test, then the fix that makes it pass.
+4. **Check it.** A lint rule goes through `node bin/siso-promote-gate.ts <dir>`. Ordinary code goes through a pull
+   request here, with `npm run verify` and `npm test` green.
+5. **Release it.** Ship it in a tagged version, with one line on what clients gain.
+6. **Spread it.** Each client upgrades on its own branch and runs its own tests:
+   `node bin/siso-kit-sync-safe.ts <client> --kit .` shows the change first. Add `--apply --verify-cmd "npm run verify"`
+   to apply it. A failed check puts every file back.
+7. **Delete the copy.** Replace the client's own version with the shared one. Until then there are two versions to fix.
+
+## What "perfect" means here
+
+No one can promise code with no bugs. We can promise that a known mistake is not repeated. A package is Bedrock grade
+when all of these are true:
+
+- It does one job behind one door (`index.ts`), with no client's name in it.
+- Bad input is refused at the edge: no floating-point money, no unchecked JSON, no role-name checks.
+- It has been broken on purpose, and its tests noticed every time.
+- It has run against the real thing it talks to, such as a real Postgres, not only a fake.
+- It can be upgraded and rolled back without hand edits.
+- At least two client products run it in production.
+
+The last line matters most. A package no client runs is a draft, however clean it looks.
+
+## What is missing
+
+1. **The foundation cannot travel yet.** `adopt` carries four modules and all four are checks. Installing this repo as a
+   package fails too: Node refuses to run `.ts` files inside `node_modules`. Money, permissions, the ledger, outbox and
+   approvals need to be on the `adopt` list, so a live product can own a pinned copy.
+2. **No block has a client.** In `corpus/store/starter-25-blocks.json`, 8 of 25 blocks are `built`, 2 `partial` and 15
+   `net-new`, and every `adoptedHousesCount` is 0.
+3. **There is no gate for shared code.** `siso-promote-gate` admits lint rules only.
+4. **Parts sit in several repos.** The foundation, screens and business blocks do not share one money type.
+5. **Upgrades are by hand.** Nothing opens the upgrade pull request in each client when Bedrock releases.
+
+## How we know it is working
+
+| Measure | On 22 Dec 2026 | Goal |
+|---|---|---|
+| Built blocks running in at least two clients | 0 of 8 | 8 of 8 |
+| Foundation packages a live product can take with one command | 0 | Money, permissions, ledger, outbox, approvals |
+| Improvements sent back per client each month | Not counted | At least one |
+| Clients on the latest version within a week of release | Not counted | All |
+| A mistake fixed in one client that later hits another | Not counted | 0 |
