@@ -626,8 +626,8 @@ jobs:
       # The weekly deep DST pass: 100,000 seeded release-ledger runs from a fresh seed, printed so a failure reruns exactly.
       - if: github.event_name == 'schedule'
         run: node packages/dst/release-ledger-dst.ts --samples 100000
-  # Decides whether a merge needs release certification (plane or version differs from the merge base). A change that the
-  # queue would refuse, because it carries no new version, is already red on its pull request.
+  # Decides whether a merge is a release, and so needs certification: only one that sets a new version does. A version whose
+  # tag is already out is red here, on the pull request, before the queue would refuse it.
   plan:
     runs-on: ubuntu-24.04
     timeout-minutes: 5

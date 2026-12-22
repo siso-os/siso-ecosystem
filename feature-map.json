@@ -1189,7 +1189,7 @@
       "planted": [
         "M-V113-V14-TREE",
         "M-V113-V14-CHANGED",
-        "M-UNCERTIFIED-ONLY-WARNS-ON-PR",
+        "M-TAKEN-VERSION-CERTIFIED",
         "M-BAD-EVIDENCE-ONLY-WARNS"
       ]
     },

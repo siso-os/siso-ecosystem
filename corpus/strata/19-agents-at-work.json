@@ -322,6 +322,21 @@
    ]
   },
   {
+   "id": "S19-049",
+   "status": "CANDIDATE",
+   "title": "Public Code Refuses Zoë and O'Brien, a New Agent Lets Them In",
+   "summary": "Never judge a person's name by its letters. Ask only that it is not empty. Older code does judge, so look for it in every project you take over.",
+   "principle": "A form that is strict about people loses people, and nobody hears of it. The one who was refused is gone.",
+   "physics": "Measured 22 Dec 2026. First public code: 446 JavaScript and TypeScript files that a search for name and mail patterns had brought up. Of 90 patterns for a person's name 76 refuse somebody real. O'Brien is refused by 60, Zoë by 73. Of 176 patterns for a mail address 24 refuse a real one, mostly for the plus in ann+home@example.com. Then ten forms by one OpenAI model, for a plumber who wants the rubbish out, tried with 79 values that real people type and 22 pieces of rubbish. No form refused a name, a mail address, a street or a birthday. What they did refuse: a phone number pasted with a space that does not break (5 of 10), a postcode with two spaces (2), a phone number with brackets (1) and every postcode shaped like M1 1AE, the middle of Manchester (1). Five of the ten had a list of 30 such values in the project and an order to try them all. On values that were not in the list they did no better, so we do not ship the list. A rule now finds these patterns by trying real names on them. We fixed it on 242 of the files and then ran it on 204 others: 73 found, 69 of them clearly wrong. Our own tests then showed two lines that nothing guarded. Behind one was a fault: in code without semicolons the rule read the wrong name. With that put right, and with Nguyễn counted as well, it finds 84 there, and 80 are clearly wrong. One of them takes Thai, Hebrew and Korean letters and still refuses Nguyễn. In 15,643 files of our own it finds none. What limits it: the files were found by the names of their patterns, and it was one form and one model.",
+   "bedrockMapping": "packages/gates/mistakes.ts, rule turns-people-away, in the shared check any repo can run. GOALS/map/purpose.json, purpose/the-messy-world.",
+   "tags": [
+    "forms",
+    "names",
+    "validation",
+    "controlled comparison"
+   ]
+  },
+  {
    "id": "S19-021",
    "status": "CANDIDATE",
    "title": "Remember Only What the Files Do Not Say, One Fact to a File",

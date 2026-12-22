@@ -119,7 +119,12 @@
     "names with strange characters",
     "unicode, UTF-8 and encoding",
     "phone number and address formats",
-    "what if somebody has no last name"
+    "what if somebody has no last name",
+    "regex to validate a first name",
+    "is this phone number valid",
+    "the form refuses a real postcode",
+    "should I check an email address with a regex",
+    "customers say the form does not accept their name"
    ],
    "ideal": "Nobody is told that their own name or birthday is invalid.",
    "needs": [
@@ -132,13 +137,31 @@
      "from": "https://www.kalzumeus.com/2010/06/17/falsehoods-programmers-believe-about-names/"
     },
     {
+     "says": "Never judge a name by its letters, ask only that it is there. Of 90 patterns for names in public code, 76 refuse somebody real, such as O'Brien. A check finds them now.",
+     "sure": "shown",
+     "from": "corpus/strata/19-agents-at-work.json#S19-049"
+    },
+    {
+     "says": "Take a phone number with any kind of space, brackets, dots and dashes, and tidy it up yourself. Half of ten new forms refused a number pasted with a space that does not break.",
+     "sure": "shown",
+     "from": "corpus/strata/19-agents-at-work.json#S19-049"
+    },
+    {
+     "says": "Do not count on an example next to the box. In one study 89% of the people typed another format than the one that was shown.",
+     "sure": "shown",
+     "from": "https://baymard.com/blog/input-masking-form-field"
+    },
+    {
      "says": "Accept what people type and tidy it up yourself.",
      "sure": "said",
      "from": "corpus/strata/11-design-system-and-universal-knowledge.json#S11-UI-P0034"
     }
    ],
-   "gap": "We keep no collection of difficult names, addresses and phone numbers to try on every form.",
-   "next": "Build that collection from real reports, and put every form through it before it ships."
+   "gap": "We have only tried the form itself. We do not know what our products do with such a name afterwards: in the search, the mail, the invoice and the export. One thing we have seen: a download named after a customer called 毛泽东 makes Node answer with an error (ERR_INVALID_CHAR), unless the name goes into the header as filename*=UTF-8''... .",
+   "failed": [
+    "Giving agents a list of 30 real values to try. On values that were not in the list their forms did no better: corpus/strata/19-agents-at-work.json#S19-049"
+   ],
+   "next": "Send one customer called 毛泽东 and one called O'Brien through every product of ours, from the form to the invoice and the export, and look at what comes out."
   },
   {
    "id": "purpose/finding-things",

@@ -321,7 +321,11 @@ test('runOnce caps concurrent heavy steps to floor(cores/2) without blocking lig
     "  const cur = fs.readdirSync(d).filter((x) => x.startsWith('H-')).length;",
     `  fs.appendFileSync('scratch/peaks.log', cur + '\\n');`,
     '};',
-    'sample(); setTimeout(() => { sample(); fs.rmSync(f, { force: true }); }, 140);',
+    // A heavy step stays until it has met another, so a slow runner cannot miss the overlap; only a cap of one runs out the clock.
+    `const met = () => ${kind === 'L' || heavyCap < 2} || fs.readFileSync('scratch/peaks.log', 'utf8').split('\\n').some((n) => Number(n) >= 2);`,
+    'const end = Date.now() + 10_000; sample();',
+    'const leave = () => { if (!met() && Date.now() < end) return setTimeout(leave, 20); sample(); fs.rmSync(f, { force: true }); };',
+    'setTimeout(leave, 140);',
   ].join('\n'));
   const stepList: Step[] = [
     ...heavyNames.map((name) => ({ name, cmd: hold('H', name) })),

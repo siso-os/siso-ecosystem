@@ -41,5 +41,5 @@ export type { StatusFreshnessResult } from './sync-meta.ts';
 export { formatTaskRoute, formatTaskRouteList, getTaskRoute, runTaskRouteCli, TASK_ROUTES } from './task-router.ts';
 export type { TaskRoute } from './task-router.ts';
 export { runFastTests, runLocalTry, runShip } from './local-dev.ts';
-export { nextVersion, prepareRelease, replaceLockfileVersion, replacePackageVersion, runRelease } from './release.ts';
-export type { BumpKind } from './release.ts';
+export { nextVersion, prepareRelease, releaseDue, replaceLockfileVersion, replacePackageVersion, runRelease } from './release.ts';
+export type { BumpKind, ReleaseDue } from './release.ts';
