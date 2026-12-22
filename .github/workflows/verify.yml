@@ -67,12 +67,12 @@ jobs:
           key: nm-${{ runner.os }}-${{ runner.arch }}-24.22.3-${{ hashFiles('package-lock.json') }}
       - &tools-cache
         id: tools_cache
-        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: |
             ~/.cache/siso-ci-tools
             ~/.quint/rust-evaluator-v0.8.0
-          key: siso-tools-v4-${{ runner.os }}-${{ runner.arch }}-gl8.30.1-al1.7.12-zm1.33.1-dl4.0.0-cd2.11.8-od1.42.0-bl1.10.1-osv2.7.1-bm0.8.1-qe0.8.0-uv0.13.13-st4.35.3-kp0.10.4-pg0.9.0-sq2.75.0-wr4.158.0-of4.5.1
+          key: siso-tools-v4-${{ runner.environment }}-${{ runner.os }}-${{ runner.arch }}-gl8.30.1-al1.7.12-zm1.33.1-dl4.0.0-cd2.11.8-od1.42.0-rs0.16.4-bw0.9.0-bl1.10.1-osv2.7.1-bm0.8.1-qe0.8.0-uv0.13.13-st4.35.3-kp0.10.4-pg0.9.0-sq2.75.0-wr4.158.0-of4.5.1
       # Both jobs run the gold gate. Keep its pinned tools and checksums in one place; warm runners reuse tools_cache.
       - &baseline-tools
         name: Install tools for the mutation baseline
@@ -131,15 +131,8 @@ jobs:
         run: |
           set -eu
           CACHE="$HOME/.cache/siso-ci-tools"
-          mkdir -p "$CACHE/bin" "$CACHE/gold" "$CACHE/debs"
+          mkdir -p "$CACHE/bin" "$CACHE/gold"
           if sudo -n true 2>/dev/null; then
-            # A hosted runner lacks only these two. Kept with the tools: a slow mirror cost every job up to 75 s (run 51057799317).
-            if [ ! -f "$CACHE/.debs-v1" ]; then
-              sudo apt-get update -q
-              (cd "$CACHE/debs" && apt-get download -q bubblewrap restic)
-              touch "$CACHE/.debs-v1"
-            fi
-            if ! command -v bwrap >/dev/null || ! command -v restic >/dev/null; then sudo dpkg -i "$CACHE"/debs/*.deb; fi
             if [ ! -x /usr/lib/postgresql/16/bin/initdb ] || ! command -v sqlite3 >/dev/null || ! command -v shellcheck >/dev/null; then
               sudo apt-get update -q
               sudo apt-get install -y -q postgresql-16 sqlite3 python3-venv python3-yaml shellcheck
@@ -150,7 +143,7 @@ jobs:
               sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
             fi
           fi
-          if [ ! -f "$CACHE/.integration-v2" ] || [ ! -x "$HOME/.quint/rust-evaluator-v0.8.0/quint_evaluator" ]; then
+          if [ ! -f "$CACHE/.integration-v3" ] || [ ! -x "$HOME/.quint/rust-evaluator-v0.8.0/quint_evaluator" ]; then
             cd "$RUNNER_TEMP"
             case "$(uname -m)" in
               aarch64|arm64) arch=arm64 ;;
@@ -173,6 +166,20 @@ jobs:
                 echo '38e86350eac8a1cb6e0dfe2e87b0fee04ebb44f552e2db693ce7284cbaed9462  oasdiff.tgz' | sha256sum -c -
             fi
             tar -xzf oasdiff.tgz -C "$CACHE/bin" oasdiff
+            # A hosted runner lacks bwrap and restic. From apt they cost every job a package index: up to 75 s on a slow mirror.
+            if [ "$arch" = arm64 ]; then
+                curl -fsSLo restic.bz2 https://github.com/restic/restic/releases/download/v0.16.4/restic_0.16.4_linux_arm64.bz2
+                echo '9d2f44538ea0c6309426cb290d3a6b8b0b85de5de7f1496ff40c843b36bf8a8d  restic.bz2' | sha256sum -c -
+                curl -fsSLo bwrap.deb https://launchpad.net/ubuntu/+archive/primary/+files/bubblewrap_0.9.0-1ubuntu0.3_arm64.deb
+                echo 'dce3a2e5f0302eab717a64fe9c9411fe2d40469e2a7946e0f2ce1420a61025c3  bwrap.deb' | sha256sum -c -
+            else
+                curl -fsSLo restic.bz2 https://github.com/restic/restic/releases/download/v0.16.4/restic_0.16.4_linux_amd64.bz2
+                echo '3d4d43c169a9e28ea76303b1e8b810f0dcede7478555fdaa8959971ad499e324  restic.bz2' | sha256sum -c -
+                curl -fsSLo bwrap.deb https://launchpad.net/ubuntu/+archive/primary/+files/bubblewrap_0.9.0-1ubuntu0.3_amd64.deb
+                echo '2461f1beee9cb04c8942739fe1a2b37e7b7c2a3d518f0779dc75f9245baa3094  bwrap.deb' | sha256sum -c -
+            fi
+            bunzip2 -c restic.bz2 > restic && dpkg -x bwrap.deb bwrap-deb
+            install -m 0755 restic bwrap-deb/usr/bin/bwrap "$CACHE/bin/"
             if [ "$arch" = arm64 ]; then
                 curl -fsSLo betterleaks.tgz https://github.com/betterleaks/betterleaks/releases/download/v1.10.1/betterleaks_1.10.1_linux_arm64.tar.gz
                 echo '62a63199f9f61a6b5e5a6f58f048493db20fbc8c770014f4d903a4d97886e1bf  betterleaks.tgz' | sha256sum -c -
@@ -225,13 +232,22 @@ jobs:
             # kamal-proxy ships no release binary: built from its tagged module, which the Go checksum database pins.
             GOTOOLCHAIN=auto GOFLAGS=-mod=readonly GOBIN="$CACHE/bin" go install github.com/basecamp/kamal-proxy/cmd/kamal-proxy@v0.10.4
             NPM_CONFIG_PREFIX="$CACHE/gold" npm install -g wrangler@4.158.0 odiff-bin@4.5.1
-            touch "$CACHE/.integration-v2"
+            touch "$CACHE/.integration-v3"
           fi
           echo "$CACHE/bin" >> "$GITHUB_PATH"
           echo "$CACHE/gold/bin" >> "$GITHUB_PATH"
           if [[ -n "${JAVA_HOME_21_X64:-}" ]]; then echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"; fi
           docker image inspect "$PG" >/dev/null 2>&1 || docker pull "$PG" || { PG="mirror.gcr.io/library/$PG"; docker pull "$PG"; }
           docker tag "$PG" postgres:18-bookworm
+      # Saved here, before a test runs: nothing a test writes reaches the next job's tools.
+      - &tools-save
+        if: steps.tools_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            ~/.cache/siso-ci-tools
+            ~/.quint/rust-evaluator-v0.8.0
+          key: ${{ steps.tools_cache.outputs.cache-primary-key }}
       - &install-nm
         if: steps.nm_cache.outputs.cache-hit != 'true'
         run: npm ci --ignore-scripts && npm rebuild @ast-grep/cli
@@ -344,6 +360,7 @@ jobs:
       - *tools-cache
       - *baseline-tools
       - *integration-tools
+      - *tools-save
       - *install-nm
       - name: Measure this share of the change
         run: |
@@ -417,6 +434,7 @@ jobs:
       - *tools-cache
       - *baseline-tools
       - *integration-tools
+      - *tools-save
       - *install-nm
       # Re-run every verifier and plant, then recheck the receipts against the final tree.
       - run: npm run prove:verify-live -- --jobs 2 --shard ${{ matrix.shard }}
@@ -571,7 +589,7 @@ jobs:
           path: |
             ~/.cache/siso-ci-tools
             ~/.quint/rust-evaluator-v0.8.0
-          key: siso-tools-v4-${{ runner.os }}-${{ runner.arch }}-gl8.30.1-al1.7.12-zm1.33.1-dl4.0.0-cd2.11.8-od1.42.0-bl1.10.1-osv2.7.1-bm0.8.1-qe0.8.0-uv0.13.13-st4.35.3-kp0.10.4-pg0.9.0-sq2.75.0-wr4.158.0-of4.5.1
+          key: siso-tools-v4-${{ runner.environment }}-${{ runner.os }}-${{ runner.arch }}-gl8.30.1-al1.7.12-zm1.33.1-dl4.0.0-cd2.11.8-od1.42.0-rs0.16.4-bw0.9.0-bl1.10.1-osv2.7.1-bm0.8.1-qe0.8.0-uv0.13.13-st4.35.3-kp0.10.4-pg0.9.0-sq2.75.0-wr4.158.0-of4.5.1
       # A real deploy rehearsal: a real Caddy in front of a real kamal-proxy switching two real app versions, a real PG16
       # and a real restic repo.
       - run: |
@@ -662,6 +680,7 @@ jobs:
       - *tools-cache
       - *baseline-tools
       - *integration-tools
+      - *tools-save
       - *install-nm
       - run: npm run test:cold -- --shard ${{ matrix.shard }}
   # Parallel release certification DAG (merge_group when plan says certify=true, or workflow_dispatch with certify=true):
@@ -698,6 +717,7 @@ jobs:
       - *tools-cache
       - *baseline-tools
       - *integration-tools
+      - *tools-save
       - *install-nm
       - &certify-tree
         name: Name the tree under certification
@@ -707,7 +727,7 @@ jobs:
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: certify-receipt-pass-k-${{ strategy.job-index }}-${{ github.run_id }}
+          name: certify-receipt-pass-k-${{ strategy.job-index }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: .siso/receipts/pass-k-${{ strategy.job-index }}.json
           include-hidden-files: true
           overwrite: true
@@ -736,6 +756,7 @@ jobs:
       - *tools-cache
       - *baseline-tools
       - *integration-tools
+      - *tools-save
       - *install-nm
       - *certify-tree
       - name: Run verify 3/3 (cert clock)
@@ -743,7 +764,7 @@ jobs:
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: certify-receipt-verify-${{ github.run_id }}
+          name: certify-receipt-verify-${{ github.run_id }}-${{ github.run_attempt }}
           path: .siso/receipts/check.json
           include-hidden-files: true
           overwrite: true
@@ -778,6 +799,7 @@ jobs:
           restore-keys: ach-cache-v1-${{ runner.os }}-${{ runner.arch }}-
       - *baseline-tools
       - *integration-tools
+      - *tools-save
       - *install-nm
       - *certify-tree
       - name: Run ACH mutant ledger
@@ -787,7 +809,7 @@ jobs:
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: certify-receipt-mutants-${{ github.run_id }}
+          name: certify-receipt-mutants-${{ github.run_id }}-${{ github.run_attempt }}
           path: .siso/receipts/mutants-ledger.json
           include-hidden-files: true
           overwrite: true
@@ -824,7 +846,7 @@ jobs:
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: certify-receipt-audit-${{ github.run_id }}
+          name: certify-receipt-audit-${{ github.run_id }}-${{ github.run_attempt }}
           path: .siso/receipts/
           include-hidden-files: true
           overwrite: true
@@ -853,7 +875,8 @@ jobs:
       - *install-nm
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
-          pattern: certify-receipt-*-${{ github.run_id }}
+          # Of this attempt only: "re-run failed jobs" would hide the flake that three repeats are there to find.
+          pattern: certify-receipt-*-${{ github.run_id }}-${{ github.run_attempt }}
           merge-multiple: true
           path: .siso/receipts
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
@@ -893,10 +916,10 @@ jobs:
           overwrite: true
           if-no-files-found: error
           retention-days: 7
-  # Single required check. Every pull request and merge needs every feature proven, and every test: run once, or three
+  # The one check that waits for all the others. Every pull request and merge needs the walls, every feature proven, and every test: run once, or three
   # times by the certify-* jobs a release also needs, with a router state that is not blocked.
   certified:
-    needs: [plan, proofs, tests, mutation-score, certify-pass-k, certify-verify, certify-mutants, certify-audit, certify-assemble]
+    needs: [fast, plan, proofs, tests, mutation-score, certify-pass-k, certify-verify, certify-mutants, certify-audit, certify-assemble]
     if: always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -909,6 +932,7 @@ jobs:
           PLAN_BLOCKED: ${{ needs.plan.outputs.blocked }}
           PLAN_REASON: ${{ needs.plan.outputs.reason }}
           PLAN_FIX: ${{ needs.plan.outputs.fix }}
+          FAST_RESULT: ${{ needs.fast.result }}
           PROOFS_RESULT: ${{ needs.proofs.result }}
           TESTS_RESULT: ${{ needs.tests.result }}
           SCORE_RESULT: ${{ needs.mutation-score.result }}
@@ -937,6 +961,10 @@ jobs:
             false:true|false:false) ;;
             *) echo "FAIL certified: the plan decided nothing (blocked='$PLAN_BLOCKED', certify='$PLAN_CERTIFY')"; exit 1 ;;
           esac
+          if [ "$FAST_RESULT" != success ]; then
+            echo "FAIL certified: fast is '$FAST_RESULT'"
+            exit 1
+          fi
           if [ "$PROOFS_RESULT" != success ]; then
             echo "FAIL certified: proofs is '$PROOFS_RESULT'"
             exit 1

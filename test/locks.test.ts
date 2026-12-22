@@ -257,8 +257,8 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
     ['drop tag artifact verification', (d) => edit(d, WF, /node bin\/siso-flywheel-fresh\.ts verify-artifact[^\n]*/, 'echo skip'), 'workflow/certify-gate'],
     ['certified omits router state check', (d) => edit(d, WF, /case "\$ROUTER_STATE" in/, 'case "ok" in'), 'workflow/certify-gate'],
     ['certified drops a certify job from needs', (d) => edit(d, WF,
-      'needs: [plan, proofs, tests, mutation-score, certify-pass-k, certify-verify, certify-mutants, certify-audit, certify-assemble]',
-      'needs: [plan, proofs, tests, mutation-score, certify-pass-k, certify-verify, certify-mutants, certify-audit]'), 'workflow/certify-gate'],
+      'needs: [fast, plan, proofs, tests, mutation-score, certify-pass-k, certify-verify, certify-mutants, certify-audit, certify-assemble]',
+      'needs: [fast, plan, proofs, tests, mutation-score, certify-pass-k, certify-verify, certify-mutants, certify-audit]'), 'workflow/certify-gate'],
     ['certified accepts red proofs', (d) => edit(d, WF, 'if [ "$PROOFS_RESULT" != success ]', 'if [ "$PROOFS_RESULT" = cancelled ]'), 'workflow/certify-gate'],
     ['certified accepts red tests', (d) => edit(d, WF, 'if [ "$TESTS_RESULT" != success ]', 'if [ "$TESTS_RESULT" = cancelled ]'), 'workflow/certify-gate'],
     ['skip the assembly when a certify job is red', (d) => edit(d, WF, "!cancelled() && needs.plan.result == 'success' && ((", '(('), 'workflow/job-disabled'],
@@ -505,9 +505,9 @@ test('workflow/missing-script needs a package.json object: an unreadable one is 
   assert.equal(missing().length, 1, 'a real package.json without the script is red');
 });
 
-test('the required check waits for the plan, the proofs, the tests and each certify job, and names the one it lost', () => {
+test('the required check waits for the walls, the plan, the proofs, the tests and each certify job, and names the one it lost', () => {
   const base = readFileSync(join(BEDROCK, WF), 'utf8');
-  const all = ['plan', 'proofs', 'tests', 'mutation-score', 'certify-pass-k', 'certify-verify', 'certify-mutants', 'certify-audit', 'certify-assemble'];
+  const all = ['fast', 'plan', 'proofs', 'tests', 'mutation-score', 'certify-pass-k', 'certify-verify', 'certify-mutants', 'certify-audit', 'certify-assemble'];
   const list = `    needs: [${all.join(', ')}]\n`;
   assert.equal(base.split(list).length, 2, 'one job needs them all');
   const why = (text: string): string[] => checkPlaneWorkflow(WF, text, { hostTools: [], quint: false, proof: false }).map((f) => `${f.rule} ${f.message}`);
@@ -562,7 +562,7 @@ test('the certified job script enforces every merge_group rule and passes pull_r
   const baseEnv = {
     EVENT_NAME: 'merge_group', PLAN_RESULT: 'success', PLAN_CERTIFY: 'true', PLAN_BLOCKED: 'false',
     PLAN_REASON: 'plane changed', PLAN_FIX: '',
-    PROOFS_RESULT: 'success', SCORE_RESULT: 'success', TESTS_RESULT: 'skipped', PASS_K_RESULT: 'success', VERIFY_RESULT: 'success',
+    FAST_RESULT: 'success', PROOFS_RESULT: 'success', SCORE_RESULT: 'success', TESTS_RESULT: 'skipped', PASS_K_RESULT: 'success', VERIFY_RESULT: 'success',
     MUTANTS_RESULT: 'success', AUDIT_RESULT: 'success', ASSEMBLE_RESULT: 'success', ROUTER_STATE: 'work',
   };
   const pr = { ...baseEnv, EVENT_NAME: 'pull_request', TESTS_RESULT: 'success', ROUTER_STATE: '' };
@@ -574,7 +574,7 @@ test('the certified job script enforces every merge_group rule and passes pull_r
     for (const undecided of [{ PLAN_CERTIFY: '' }, { PLAN_BLOCKED: '' }, { PLAN_CERTIFY: 'maybe' }]) {
       assert.equal(run({ ...from, ...undecided }).status, 1, `a plan that says ${JSON.stringify(undecided)} decided nothing`);
     }
-    for (const key of ['PROOFS_RESULT', 'TESTS_RESULT', 'SCORE_RESULT']) {
+    for (const key of ['FAST_RESULT', 'PROOFS_RESULT', 'TESTS_RESULT', 'SCORE_RESULT']) {
       for (const bad of ['skipped', 'cancelled', 'failure', '']) assert.equal(run({ ...from, [key]: bad }).status, 1, `${key}=${bad} must fail certified`);
     }
   }
@@ -586,7 +586,7 @@ test('the certified job script enforces every merge_group rule and passes pull_r
   });
   assert.equal(blocked.status, 1);
   assert.match(blocked.stdout, /node bin\/siso\.ts release patch/);
-  for (const key of ['PROOFS_RESULT', 'SCORE_RESULT', 'PASS_K_RESULT', 'VERIFY_RESULT', 'MUTANTS_RESULT', 'AUDIT_RESULT', 'ASSEMBLE_RESULT']) {
+  for (const key of ['FAST_RESULT', 'PROOFS_RESULT', 'SCORE_RESULT', 'PASS_K_RESULT', 'VERIFY_RESULT', 'MUTANTS_RESULT', 'AUDIT_RESULT', 'ASSEMBLE_RESULT']) {
     for (const bad of ['skipped', 'cancelled', 'failure']) {
       const r = run({ ...baseEnv, [key]: bad });
       assert.equal(r.status, 1, `${key}=${bad} must fail certified`);

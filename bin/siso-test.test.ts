@@ -32,7 +32,8 @@ test('siso-test advertises the service flags and keeps opt-in byte and token tel
 test('siso-test --shard runs this runner\'s files and no others, and refuses a share that is none', (t) => {
   const repo = makeTmp(t, 'shard'), green = "import { test } from 'node:test'; test('green', () => {});";
   put(repo, { 'test/a.test.ts': green, 'test/b.test.ts': green, 'test/c.test.ts': green });
-  const run = (shard: string) => runTs('bin/siso-test.ts', ['--repo', repo, '--trace=off', '--json', '--shard', shard], { env: { CI: 'true', SISO_COMPACT: '0' } });
+  const run = (shard: string) => runTs('bin/siso-test.ts', ['--repo', repo, '--trace=off', '--json', '--shard', shard],
+    { env: { CI: 'true', SISO_COMPACT: '0' } });
   const ran = ['1/2', '2/2'].map((shard) => {
     const r = run(shard);
     assert.equal(r.status, 0, r.stderr);

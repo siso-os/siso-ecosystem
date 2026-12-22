@@ -397,7 +397,7 @@ function workflowSteps(steps: Field): Step[] {
 }
 
 /** Walk jobs -> steps -> keys once so command and disabling-condition checks see the same scalars. */
-function workflowJobs(text: string) {
+export function workflowJobs(text: string) {
   const jobs = mapping(text.split(/\r?\n/)).find((f) => f.key === 'jobs');
   if (!jobs) return [];
   return mapping(jobs.body, jobs.line).map((job) => {
@@ -531,8 +531,8 @@ function ciClock(file: string, jobs: ReturnType<typeof workflowJobs>): Finding[]
   return out;
 }
 
-/** What a pull request needs, beside `fast`; `certified` reads each of them, and of the certify jobs. */
-const GATING_JOBS = ['plan', 'proofs', 'tests', 'mutation-score'] as const;
+/** What a pull request needs; `certified` reads each of them, and of the certify jobs. */
+const GATING_JOBS = ['fast', 'plan', 'proofs', 'tests', 'mutation-score'] as const;
 const CERTIFY_JOBS = [
   'certify-pass-k', 'certify-verify', 'certify-mutants', 'certify-audit', 'certify-assemble',
 ] as const;
@@ -697,7 +697,7 @@ export function checkPlaneWorkflow(file: string, text: string, o: PlaneWorkflowO
         : missNeeds.length > 0 ? `job certified is missing needs: ${missNeeds.join(', ')}.`
         : `job certified never fails on ${unread.join(', ')}.`;
       add('workflow/certify-gate', certified?.line ?? 1, why,
-        'add `certified` needing plan, proofs, tests, mutation-score and every certify-* job, failing on any non-success result or blocked router state.');
+        'add `certified` needing each of those jobs and every certify-* job, failing on any non-success result or blocked router state.');
     }
     const tag = jobs.find((j) => j.name === 'tag');
     if (!tag || !/actions:\s*read\b/.test(tag.body) || !tag.runs.some((r) => CHECKED_TAG.test(uncommented(r.text)))) {

@@ -86,6 +86,14 @@ test('--merge combines k single-run receipts fail-closed on tree/cmd/red/count m
   const short = run(dir, '--merge', `${p1},${p2}`, '--k', '3', '--tree', 'tree-m');
   assert.equal(short.status, 1);
   assert.equal(short.body.ok, false);
+  // One receipt named twice is one run, and a receipt that names no tree or command does not match one that does
+  const twice = spawnSync(process.execPath, [BIN, '--merge', `${p1},${p2},${p2}`, '--k', '3', '--tree', 'tree-m'], { encoding: 'utf8' });
+  assert.equal(twice.status, 2);
+  assert.match(twice.stderr, /names a receipt twice/);
+  for (const part of [{ tree: null }, { cmd: '' }]) {
+    writeFileSync(p3, JSON.stringify({ ...JSON.parse(readFileSync(p2, 'utf8')), ...part }));
+    for (const files of [`${p3},${p1}`, `${p1},${p3}`]) assert.equal(run(dir, '--merge', files, '--k', '2').status, 1, JSON.stringify(part));
+  }
   // A red shard must fail closed
   const red = join(dir, 'red.json');
   assert.equal(run(repo("test('a', () => { throw new Error('fail'); });"), '--k', '1', '--tree', 'tree-m', '--out', red).status, 1);

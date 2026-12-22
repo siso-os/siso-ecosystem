@@ -59,11 +59,11 @@ function wholeRuns(parts: ReadonlyMap<string, readonly Run[]>): Run[] | null {
 if (v.merge !== undefined) {
   const paths = v.merge.split(',').map((p) => p.trim()).filter(Boolean);
   if (paths.length === 0) usage('--merge requires a comma-separated list of siso.pass-k/1 files');
+  if (new Set(paths.map((p) => resolve(p))).size !== paths.length) usage('--merge names a receipt twice: one run would count as two');
   let mergedRuns: Run[] = [];
   const parts = new Map<string, Run[]>();
   const mergedQuarantine: unknown[] = [];
-  let commonTree: string | null = v.tree ?? null;
-  let commonCmd = v.cmd ?? '';
+  let commonTree: string | null | undefined = v.tree, commonCmd = v.cmd;
   let valid = true;
   for (const p of paths) {
     const abs = resolve(p);
@@ -74,10 +74,10 @@ if (v.merge !== undefined) {
       console.error(`siso-pass-k: --merge invalid receipt ${p}`); valid = false; continue;
     }
     const rTree = typeof doc['tree'] === 'string' ? doc['tree'] : null;
-    if (commonTree === null) commonTree = rTree;
-    else if (rTree !== commonTree) { console.error(`siso-pass-k: --merge tree mismatch in ${p}: ${String(rTree)} !== ${commonTree}`); valid = false; }
-    if (!commonCmd) commonCmd = doc['cmd'];
-    else if (doc['cmd'] !== commonCmd) { console.error(`siso-pass-k: --merge cmd mismatch in ${p}`); valid = false; }
+    if (commonTree === undefined) commonTree = rTree;
+    if (rTree !== commonTree) { console.error(`siso-pass-k: --merge tree mismatch in ${p}: ${String(rTree)} !== ${String(commonTree)}`); valid = false; }
+    commonCmd ??= doc['cmd'];
+    if (doc['cmd'] !== commonCmd) { console.error(`siso-pass-k: --merge cmd mismatch in ${p}`); valid = false; }
     if (doc['ok'] !== true) valid = false;
     if (Array.isArray(doc['quarantine'])) mergedQuarantine.push(...doc['quarantine']);
     const share = doc['shard'] === undefined ? mergedRuns : typeof doc['shard'] === 'string' ? parts.get(doc['shard']) ?? [] : null;
@@ -102,7 +102,7 @@ if (v.merge !== undefined) {
     mergedRuns = whole ?? [...mergedRuns, ...[...parts.values()].flat()];
   }
   const ok = valid && mergedRuns.length === k && mergedRuns.every((r) => r.ok);
-  emitReceipt(commonTree, ok, k, commonCmd || '(merged)', mergedRuns, mergedQuarantine);
+  emitReceipt(commonTree ?? null, ok, k, commonCmd || '(merged)', mergedRuns, mergedQuarantine);
 }
 
 const pkg = readJsonFile(join(repo, 'package.json')) as { scripts?: Record<string, string> };
