@@ -1,6 +1,6 @@
 ---
 name: siso-first-principles
-description: Before a design or kit change, write a five-axiom reasoning card and pass reason-check; log every kit edit with evolve; keep your plan, corrections and decisions in your own owner store. Use for any decision you would have to defend later.
+description: Before a design or kit change, write a five-axiom reasoning card and pass reason-check; keep your plan, corrections and decisions in your own owner store. Use for any decision you would have to defend later.
 reviewBy: "2027-03-09"
 disable-model-invocation: true
 ---
@@ -30,18 +30,7 @@ Answer each axiom in your own words, at least one full sentence each. `yes`, `n/
 node bin/siso-agent-kit.ts reason-check <card.json>   # exit 0 pass, 1 refused (each gap named)
 ```
 
-## 2. Change the kit, then log why
-
-Edit the file with your normal tools, then log it. A boot file over its cap (AGENTS.md or CLAUDE.md 4096 bytes,
-SKILL.md 120 lines) is refused: move the detail into a gate or a doc.
-
-```sh
-node bin/siso-agent-kit.ts evolve --dir <kit> --who <agent-id> --target <rel-path> \
-  --why "<plain English>" --evidence "<scar or receipt>" --falsifier "<what proves it wrong>" --rollback "<how to undo>"
-node bin/siso-agent-kit.ts evolve-verify --dir <kit>   # chain intact, no file moved without an entry
-```
-
-## 3. Your own store
+## 2. Your own store
 
 One directory per owner id (lowercase letters, digits, dashes). Slots: plan, corrections, failure-tree,
 active-lanes, decisions. Tokens, passwords and emails are refused; another owner's file is never read.

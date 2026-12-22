@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { isRecord, parseJson, sha256 } from '../contract/contract.api.ts';
+import { isRecord, parseJson } from '../contract/contract.api.ts';
 import { makeTmp, put } from '../../test-support/support.ts';
 import {
   astGrepFindings, doctor, init, kitFiles, kitFindings, KIT_ROOT, kitVersion, lint, readLock, resolveUpstream,
@@ -220,26 +220,22 @@ test('ASTRA: no prodEntrypoints with app code under apps/ fails closed; a librar
   assert.deepEqual(runClientRealityChecks(lib), [], 'a library with no app code (tests alone are not app code)');
 });
 
-test('V2.4 DUAL-LOCK & W7: agent-kit.lock plane files pass doctor, tampering fails, and rendered verify.yml has no secrets.*', (t) => {
+test('a copied skill fails doctor, an old agent-kit.lock says how to leave, and rendered verify.yml has no secrets.*', (t) => {
   const wf = kitFiles(PARAMS, 'a'.repeat(40)).find((s) => s.path === '.github/workflows/verify.yml');
   assert.ok(wf !== undefined);
   assert.doesNotMatch(wf.body, /\$\{\{\s*secrets\./, 'rendered verify.yml must pass secret-free W7 workflow lint');
 
-  const dir = makeTmp(t, 'dual-lock');
+  const dir = makeTmp(t, 'copied-skill');
   init(dir, PARAMS, { git: true });
-  const body = '# skill\n';
-  put(dir, {
-    '.claude/skills/demo/SKILL.md': body,
-    'agent-kit.lock': { schema: 'siso.agent-kit-lock/1', files: { '.claude/skills/demo/SKILL.md': sha256(body) } },
-  });
   const lock = lockOf(readLock(dir));
-  assert.deepEqual(kitFindings(dir, lock), [], 'verified agent-kit plane file must not fail core doctor');
-
-  put(dir, { '.claude/skills/demo/SKILL.md': '# tampered\n' });
-  assert.deepEqual(kitFindings(dir, lock).map((f) => f.rule), ['kit/agent-plane-drift']);
-
-  put(dir, { '.claude/skills/demo/SKILL.md': body, '.claude/evil.sh': 'echo pwn\n' });
+  assert.deepEqual(kitFindings(dir, lock), []);
+  put(dir, { '.claude/skills/demo/SKILL.md': '# skill\n' });
   assert.deepEqual(kitFindings(dir, lock).map((f) => f.rule), ['kit/unowned-plane-file']);
+  put(dir, { 'agent-kit.lock': { schema: 'siso.agent-kit-lock/1', files: { '.claude/skills/demo/SKILL.md': '0'.repeat(64) } } });
+  const [old, ...rest] = kitFindings(dir, lock);
+  assert.equal(old?.rule, 'kit/copied-skills');
+  assert.match(old.fix, /sync \. --skills/);
+  assert.deepEqual(rest.map((f) => f.rule), ['kit/unowned-plane-file'], 'the old lock no longer vouches for a copy');
 });
 
 test('SPEED: typecheck prefers tsgo --incremental (with tsc fallback) and verify.yml sets SISO_PG_TMP', (t) => {
@@ -257,4 +253,12 @@ test('SPEED: typecheck prefers tsgo --incremental (with tsc fallback) and verify
   const wf = kitFiles(PARAMS, 'a'.repeat(40)).find((s) => s.path === '.github/workflows/verify.yml');
   assert.match(wf?.body ?? '', /SISO_PG_TMP: \/dev\/shm/);
   assert.match(wf?.body ?? '', /if \[ -f package-lock\.json \]; then npm ci --ignore-scripts; fi/);
+});
+
+test('a repo git cannot read still has its plane checked: a stray file is reported, not skipped', (t) => {
+  const dir = makeTmp(t, 'broken-git');
+  init(dir, PARAMS, { git: false });
+  const lock = lockOf(readLock(dir));
+  put(dir, { '.git': 'gitdir: /nowhere\n', '.claude/evil.sh': 'echo pwn\n' });
+  assert.ok(kitFindings(dir, lock).some((f) => f.rule === 'kit/unowned-plane-file' && f.file === '.claude/evil.sh'));
 });

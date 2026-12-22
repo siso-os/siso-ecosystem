@@ -1,1 +1,1 @@
-{"schema":"siso.skill-eval/1","machineGate":"evals/verify-skills.ts","skillSha256":"5526bcee04e0ff0f3579183fe4faa67247d4c0429bb75f44d50d9674cc8ba8b3"}
+{"schema":"siso.skill-eval/1","machineGate":"evals/verify-skills.ts","skillSha256":"07764eeba3f8479ddaa03ab42e34c9974181f44b01de95fb8c0cb8ec76c56e25","when":"finding why agents keep stopping to ask permission."}

@@ -112,8 +112,8 @@
       "host": "kit.sisolabs.space",
       "state": "dns-pending",
       "dnaPreset": "kit-terminal",
-      "role": "SISO Agent Kit & Skills browser (pinned SHAs, 3-tier global->client->slice sync, zero-drop route-check)",
-      "dataSource": "skills/ + packages/agent-kit + corpus/AGENT-KIT-SPEC.json"
+      "role": "SISO Agent Kit & Skills browser (skills by name from the pinned kit)",
+      "dataSource": "skills/ + packages/kit + docs/adr/ADR-007-one-kit-skills-by-name.md"
     },
     {
       "host": "docs.sisolabs.space",

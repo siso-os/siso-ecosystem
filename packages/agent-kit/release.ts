@@ -16,8 +16,6 @@ const SAFE_REF = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const IMPORT = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)'(\.{1,2}\/[^']+)'/g;
 const isTest = (rel: string): boolean => rel.endsWith('.test.ts');
 
-export type ReleaseResult = ReturnType<typeof packRelease>;
-
 /** The package dirs (`packages/<name>`) the entry reaches through relative imports, followed through whole packages to a fixpoint. */
 export function importClosure(kitRoot: string, entry = CLI_ENTRY): { readonly packages: string[]; readonly errors: string[] } {
   const root = resolve(kitRoot), packages = new Set<string>(), errors: string[] = [];

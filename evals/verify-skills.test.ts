@@ -23,7 +23,7 @@ const SPECIFIC_GATES: Readonly<Record<string, string>> = {
   'siso-benchmark': 'bin/siso-bench.ts',
   'siso-speed-audit': 'packages/bench/speed-audit.ts',
   'siso-first-principles': 'packages/agent-kit/reason.test.ts',
-  'ui-hub': 'packages/agent-kit/agent-kit.test.ts',
+  'ui-hub': 'packages/agent-kit/ui-pack.test.ts',
   'agent-compute-ecosystem': 'packages/agent-kit/compute-pack.test.ts',
   'siso-formal-audit': 'packages/formal/bin/siso-formal.ts',
   'siso-dispatch-brief': 'evals/brief-lint.test.ts',

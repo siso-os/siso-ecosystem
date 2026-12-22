@@ -53,7 +53,7 @@ export const TASK_ROUTES: readonly TaskRoute[] = [
   },
   {
     task: 'upgrade-consumer',
-    edit: ['packages/kit/adopt.ts', 'packages/kit/auto-update.ts', 'packages/agent-kit/sync.ts'],
+    edit: ['packages/kit/adopt.ts', 'packages/kit/auto-update.ts', 'packages/kit/skills.ts'],
     example: 'packages/kit/adopt.ts',
     verify: 'TZ=UTC node --test packages/kit/adopt.test.ts',
     budget: 'node bin/siso.ts adopt --upgrade <repo> (0 conflicts)',
