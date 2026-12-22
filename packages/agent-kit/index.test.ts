@@ -22,9 +22,11 @@ test('a usage problem exits 2 and shows every command', () => {
   assert.deepEqual(shown, ['spawn', 'spawn', 'store', 'reason-check', 'release', 'release-check']);
   for (const [argv, why] of [
     [['adopt'], /unknown command "adopt"/], [['store', 'list', '--nope'], /'--nope'/],
-    [['store', 'list', '--upgrade', '--root', '/x'], /--upgrade and --from apply only to spawn/], [['spawn', 'a.json', '--from', 'v1'], /--from needs --upgrade/],
+    [['store', 'list', '--upgrade', '--root', '/x'], /--upgrade and --from apply only to spawn/],
+    [['spawn', 'a.json', '--from', 'v1'], /--from needs --upgrade/],
     [['reason-check', 'a', 'b'], /takes at most one positional/], [['reason-check'], /needs a JSON file or --stdin/],
-    [['release-check'], /takes exactly one directory/], [['store', 'list', '--owner', 'desk'], /needs --root/], [['store', 'list', '--root', '/x'], /needs --owner/],
+    [['release-check'], /takes exactly one directory/], [['store', 'list', '--owner', 'desk'], /needs --root/],
+    [['store', 'list', '--root', '/x'], /needs --owner/],
   ] as const) {
     const r = cli(...argv);
     assert.equal(r.code, 2, argv.join(' '));

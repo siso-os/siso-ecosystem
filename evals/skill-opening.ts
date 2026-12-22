@@ -36,7 +36,8 @@ export function readTasks(): Tasks {
     throw new Error('skill-opening.json needs "repo", "skills" and "none"');
   }
   const repo = Object.entries(d['repo']).map(([path, lines]) => [path, Array.isArray(lines) ? `${lines.join('\n')}\n` : String(lines)]);
-  return { repo: Object.fromEntries(repo), skills: Object.fromEntries(Object.entries(d['skills']).map(([k, v]) => [k, String(v)])), none: d['none'].map(String) };
+  const skills = Object.entries(d['skills']).map(([name, task]) => [name, String(task)]);
+  return { repo: Object.fromEntries(repo), skills: Object.fromEntries(skills), none: d['none'].map(String) };
 }
 
 /** The kit skills one line of an agent's JSON output opens: the launcher's `skill <name>`, or the skill file itself. */

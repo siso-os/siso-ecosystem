@@ -54,10 +54,14 @@ ${act}`;
   const r = runTs('evals/skill-opening.ts', args, { env: { PATH: `${bin}${delimiter}${process.env['PATH'] ?? ''}`, TMPDIR: tmp }, timeoutMs: 60_000 });
   return { ...r, calls: readFileSync(log, 'utf8'), left: readdirSync(tmp) };
 }
+// Claude's line arrives in two pieces, as a real pipe may cut it.
 const opens = (name: string): string => `case "$0" in
-*claude) printf '{"type":"assistant","message":{"content":[{"type":"tool_use","input":{"command":"node .agents/siso-kit.ts sk'; sleep 0.05; printf 'ill %s"}}]}}\\n' "${name}";;
+*claude) printf '{"type":"assistant","message":{"content":[{"type":"tool_use","input":{"command":"node .agents/siso-kit.ts sk'
+  sleep 0.05; printf 'ill %s"}}]}}\\n' "${name}";;
 *) printf '{"item":{"type":"command_execution","command":"node .agents/siso-kit.ts skill %s"}}\\n' "${name}";; esac`;
-const EDITS = `case "$0" in *claude) echo '{"type":"assistant","message":{"content":[{"type":"tool_use","input":{}}]}}';; *) echo '{"item":{"type":"file_change"}}';; esac`;
+const EDITS = `case "$0" in
+*claude) echo '{"type":"assistant","message":{"content":[{"type":"tool_use","input":{}}]}}';;
+*) echo '{"item":{"type":"file_change"}}';; esac`;
 
 test('the whole command: each agent gets every task in its own copy of the repo and is stopped once the right skill is open', (t) => {
   const r = withStandIns(t, `if [ -n "$skill" ]; then ${opens('$skill')}; exec sleep 300; fi\n${EDITS}`, '--jobs', '8');
