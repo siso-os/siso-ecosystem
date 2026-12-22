@@ -13,7 +13,8 @@ const FILLER = new Set((
 /** Different words for one idea. Each group is stemmed, and the first word stands for the rest. */
 const SAME: readonly string[] = [
   'flaky flake flakiness intermittent randomly', 'postgres postgresql pg', 'typescript ts', 'javascript js', 'pr prs', 'price money currency cent',
-  'idempotent idempotency', 'monolith microservice', 'timeout deadline', 'permission authorization authorisation', 'login logout signin signout signup auth authentication',
+  'idempotent idempotency', 'monolith microservice', 'timeout deadline', 'permission authorization authorisation',
+  'login logout signin signout signup auth authentication',
   'judge grader grade evaluator', 'invalid illegal bad', 'impossible unrepresentable', 'cost expensive spend bill',
   'licence license', 'colour color', 'delete remove', 'fast quick speed', 'slow latency', 'doc documentation', 'screen page',
   'agent subagent', 'secure security safe', 'kubernetes k8s', 'secret credential', 'verify proof prove',
@@ -43,7 +44,8 @@ export const canon = (word: string): string => {
 };
 /** Two words that are one: "logged out" is about logging in, and not about logs. */
 const PAIRED = 'login logout signin signout signup setup backup rollback rollout timeout shutdown startup cleanup lookup fallback handover';
-const PAIRS = new Map(PAIRED.split(' ').map((one) => [one.replace(/^(.+)(in|out|up|down|back|over)$/, (_, a: string, b: string) => `${stem(a)} ${b}`), one]));
+const split = (one: string): string => one.replace(/^(.+)(in|out|up|down|back|over)$/, (_, first: string, second: string) => `${stem(first)} ${second}`);
+const PAIRS = new Map(PAIRED.split(' ').map((one) => [split(one), one]));
 const SECOND = new Set([...PAIRS.keys()].map((pair) => pair.split(' ')[1]));
 /** "The logs in production" are logs, so a first word that ends in s stays as it is. */
 const paired = (first = '', second = ''): string | undefined =>
