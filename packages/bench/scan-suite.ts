@@ -18,6 +18,8 @@ export interface SuiteScanReport {
   readonly samples: Readonly<Record<SuiteBucket, readonly string[]>>;
   readonly findings: readonly SuiteFinding[];
 }
+/** Measured 22 Dec 2026 on 22 tests of one deploy script, 167 -> 47 CPU-s with the same assertions. */
+export const FAKE_PROGRAM_FIX = 'Answer from a shell `case` or a prepared reply file: a stand-in for git or ssh that starts Node pays its start on every call.';
 const PROC_TAINT = /\b(?:process\.(?:chdir|exit|umask)|mock\.module|child_process)\b|\b(?:spawn|spawnSync|execFile|execFileSync|execSync)\s*\(/;
 const RX = {
   browser: /\b(?:chromium|playwright|puppeteer|launchBrowser|chrome-e2e)\b/i,
@@ -27,7 +29,16 @@ const RX = {
   dbPooled: /\b(?:leaseDb|withDb|createTestDb|pg\.Pool|CREATE\s+DATABASE|postgres|pgPool)\b/i,
   rateSleep: new RegExp('\\b(?:429|retry-after|rate[_-]?limit(?:er|ed)?)\\b[\\s\\S]{0,160}\\b(?:sleep|setTimeout|wait|delay)\\b'
     + '|\\b(?:sleep|setTimeout)\\s*\\(\\s*(?:[1-9]\\d{3,}|60_?000)\\b', 'i'),
+  fakeNode: /#!\/usr\/bin\/env node\b|#!\$\{\s*process\.execPath\s*\}/,
+  promiseSim: /\b(?:simulat\w*|fuzz\w*|chaos|scenarios?|every(?:Ordered)?Pair\w*)\b/i, awaitLoop: /\bfor\s*(?:await\s*)?\([^)]*\)\s*\{?[^}]*\bawait\b/,
 } as const;
+/** The oldest Node major a repository says it runs on (its version files and workflows, else package.json engines), else Infinity. */
+function nodeMajor(repo: string, workflows: string, pkg: unknown): number {
+  const pins = ['.nvmrc', '.node-version'].map((f) => join(repo, f)).filter((f) => existsSync(f)).map((f) => String(readFileSync(f)));
+  const said = [...pins, ...[...workflows.matchAll(/node-version:\s*['"]?([\w.]+)/g)].map((m) => m[1] ?? '')];
+  const engines = isRecord(pkg) && isRecord(pkg['engines']) ? String(pkg['engines']['node']) : '';
+  return Math.min(...(said.length > 0 ? said : [engines]).flatMap((v) => /\d+/.exec(v)?.[0] ?? []).map(Number));
+}
 function readPkg(repo: string): { pkg: unknown; scripts: Record<string, string> } {
   const p = join(repo, 'package.json');
   if (!existsSync(p)) return { pkg: null, scripts: {} };
@@ -57,7 +68,7 @@ export function scanSuite(repo: string): SuiteScanReport {
     pureFastUnit: [], dbPooled: [], dbUnpooled: [], browserE2e: [], compilerSpawn: [], heavySim: [], immutableHash: [], otherIo: [],
   };
   let isoNone = 0, isoProc = 0, barrelRescued = 0;
-  const barrelSamples: string[] = [], rateSleepSamples: string[] = [];
+  const barrelSamples: string[] = [], rateSleepSamples: string[] = [], fakeNode: string[] = [], promiseSims: string[] = [];
   for (const f of files) {
     const src = graph.text(f), cls = classify(graph, f);
     if (cls.isolation === 'none') {
@@ -68,6 +79,8 @@ export function scanSuite(repo: string): SuiteScanReport {
     const b = bucketOf(src, cls.isolation === 'none');
     buckets[b]++;
     if (samples[b].length < 5) samples[b].push(f);
+    if (RX.fakeNode.test(src)) fakeNode.push(f);
+    if (RX.promiseSim.test(src) && RX.awaitLoop.test(src) && !/\bWorker\s*\(|\bworker_threads\b/.test(src)) promiseSims.push(f);
     if (RX.rateSleep.test(src) && rateSleepSamples.length < 5) rateSleepSamples.push(f);
   }
   const findings: SuiteFinding[] = [];
@@ -107,6 +120,23 @@ export function scanSuite(repo: string): SuiteScanReport {
     push('SELF_RATE_LIMIT_OR_RETRY_SLEEP', 'medium', rateSleepSamples.length,
       `${rateSleepSamples.length}+ file(s) contain 429/rate-limit or multi-second wall sleeps.`,
       'Inject fake clocks or disable local rate-limiter sleeps under test mode.', rateSleepSamples);
+  }
+  const typed = files.filter((f) => /\.[mc]?tsx?$/.test(f)), flow = wfText(repo), major = nodeMajor(repo, flow, pkg);
+  const called = new Set([...flow.matchAll(/(?<![\w./-])(?:\.\/)?([\w-][\w./-]*\.sh)\b/g)].map((m) => join(repo, m[1] ?? '')));
+  const setup = [flow, scripts['test'] ?? '', ...[...called].filter((f) => existsSync(f)).map((f) => String(readFileSync(f)))].join('\n');
+  const preloads = setup.includes('strip-cache') || /\bsiso-test\b|\btsx\b|\bvitest\b|\bbun\b/.test(scripts['test'] ?? '');
+  if (typed.length >= 20 && major < 24 && !preloads) {
+    push('TYPES_STRIPPED_EVERY_PROCESS', 'high', typed.length, `Node ${major} strips every .ts file again in each of ${typed.length} test processes.`,
+      'Run them with siso-test, or set NODE_OPTIONS to what packages/testloop/strip-cache.ts prints, or move to Node 24.', typed);
+  }
+  if (fakeNode.length > 0) {
+    push('FAKE_PROGRAM_BOOTS_NODE', 'medium', fakeNode.length, `${fakeNode.length} test file(s) write a stand-in program that starts Node.`,
+      FAKE_PROGRAM_FIX, fakeNode);
+  }
+  if (promiseSims.length > 0) {
+    push('PROMISES_TRACKED_BY_TEST_RUNNER', 'medium', promiseSims.length,
+      `${promiseSims.length} simulation test file(s) await in a loop on the test thread, where node:test follows every promise.`,
+      'Profile one; if async_hooks is high, run the scenarios in a worker_thread and assert on what it returns.', promiseSims);
   }
   return { schema: SUITE_SCAN_SCHEMA, repo, defaultTestFiles: files.length, buckets,
     isolation: { none: isoNone, process: isoProc, barrelRescued }, samples, findings };

@@ -6,12 +6,13 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { isRecord, parseJson } from '../contract/contract.api.ts';
-import { formatSuiteScan, scanSuite } from './scan-suite.ts';
+import { FAKE_PROGRAM_FIX, formatSuiteScan, scanSuite } from './scan-suite.ts';
 export const SPEED_AUDIT_SCHEMA = 'siso.speed-audit/1';
 export type CauseId = 'NESTED_META_RUNNER' | 'SPAWN_STORM' | 'EXTERNAL_INFRA_BOOT' | 'RECURSIVE_TREE_COPY'
   | 'FULL_REPO_WALK' | 'COLD_COMPILER_OR_NPM' | 'UNSIGNED_REPROOF' | 'SLEEP_OR_SERIAL_WAIT'
   | 'BARREL_TAINT_ISOLATION' | 'UNPOOLED_DB_OR_DISK_TMP' | 'IMMUTABLE_REHASH_LOOP'
-  | 'SELF_RATE_LIMIT_OR_RETRY_SLEEP' | 'HEAVY_IN_FAST_CLOCK';
+  | 'SELF_RATE_LIMIT_OR_RETRY_SLEEP' | 'HEAVY_IN_FAST_CLOCK'
+  | 'TYPES_STRIPPED_EVERY_PROCESS' | 'FAKE_PROGRAM_BOOTS_NODE' | 'PROMISES_TRACKED_BY_TEST_RUNNER';
 export interface CauseFinding { readonly id: CauseId; readonly evidence: string; readonly fix: string; readonly estFloorMs: number }
 export interface AuditedItem {
   readonly id: string; readonly kind: 'test' | 'check' | 'cmd'; readonly ms: number; readonly exit: number;
@@ -60,6 +61,7 @@ const RULES: readonly RuleSpec[] = [
     fix: 'Inject test-mode clocks or bypass local rate-limiter sleeps in test sweeps (20x-100x).' },
   { id: 'HEAVY_IN_FAST_CLOCK', rx: /\b(?:chromium|playwright|puppeteer|launchBrowser|crucible|chaos|fuzz|negative-compile|must-fail)\b/gi, floorMs: 200,
     fix: 'Move browser E2E, large sims, and compiler negative-tests into test:heavy on trunk (10x-100x).' },
+  { id: 'FAKE_PROGRAM_BOOTS_NODE', rx: /#!\/usr\/bin\/env node\b|#!\$\{\s*process\.execPath\s*\}/g, floorMs: 60, fix: FAKE_PROGRAM_FIX },
 ];
 export function diagnoseText(text: string, ms: number): CauseFinding[] {
   const out: CauseFinding[] = [];
