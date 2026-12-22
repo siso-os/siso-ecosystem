@@ -3,7 +3,7 @@
   "stratum": 12,
   "id": "harness-ci-and-ops-patterns",
   "title": "Harness CI, Disk Governance & Token Economics: Prove Only What Changed, Delete Only What Is Proved, Price Every Token Honestly",
-  "updatedAt": "2026-12-12",
+  "updatedAt": "2026-12-22",
   "atoms": [
     {
       "id": "S12-001",
@@ -338,6 +338,94 @@
         [
           "compute cost costs expensive spend budget usage tokens token price bill wasted wasting throughput efficiency resources",
           "merged shipped completed accepted change changes task tasks feature outcome result pr pull request review useful delivered throughput agent agents retries per measure measuring average productivity"
+        ]
+      ]
+    },
+    {
+      "id": "S12-027",
+      "status": "PROVEN",
+      "title": "Deploy the Newest Commit That Passed, Not the Tip; Never Cancel a Trunk Run",
+      "summary": "Machines that wait for a green tip stop moving when merges arrive faster than checks finish. Cancel superseded runs on pull requests only, let every trunk run finish, and move to the newest first-parent commit with a real pass. A commit whose checks were all skipped has not passed. Say so when a machine stops short of the tip.",
+      "principle": "A busy trunk always has an untested tip, so 'wait for the tip' means 'wait for a quiet day'.",
+      "physics": "Measured 22 Dec 2026: 164 updater runs in one day ended in 'waiting', about 5.5 hours of polling. In one 15-minute window no trunk commit had passed, so either half of the fix alone would have failed.",
+      "bedrockMapping": "The cancel half is the code grader's ci-no-cancel signal. The deploy half belongs in the updater, tested with a red tip, a running tip and a skipped-only commit.",
+      "tags": [
+        "rollout",
+        "updater",
+        "concurrency group",
+        "cancelled run",
+        "newest green"
+      ],
+      "topicPairs": [
+        [
+          "deploy deploys rollout updater update machines servers fleet merged merge merges trunk main tip latest commit release reach live",
+          "green passed waiting stuck behind stale cancelled cancel cancels checks slow never arrives old version pending"
+        ]
+      ]
+    },
+    {
+      "id": "S12-028",
+      "status": "PROVEN",
+      "title": "A Short Limit on Elapsed Time Tests the Machine, Not the Code",
+      "summary": "An assertion such as 'finished in under 500 ms' is green on a quiet machine and red on a busy one, whatever the code does. Assert what happened, or count processor time or operations. Keep an elapsed-time limit only to catch a hang, at 20 seconds or more, or scale it with timeBudget(). Refuse new short limits by check.",
+      "principle": "A test may depend only on what it is testing.",
+      "physics": "Measured 22 Dec 2026: one batch of good changes had 15 red suites on a squeezed runner, and only two needed a code change. A one-line pattern check then found every short limit left in the repository.",
+      "bedrockMapping": "timeBudget() for TypeScript. For another language, one test that scans the test files for short limits on elapsed time.",
+      "tags": [
+        "flaky test",
+        "elapsed time",
+        "timeout",
+        "busy runner",
+        "wall clock"
+      ],
+      "topicPairs": [
+        [
+          "test tests testing suite assertion asserts flaky flake flakes intermittent benchmark limit limits budget timing time timed elapsed milliseconds seconds",
+          "busy slow loaded machine runner fails failing red randomly sometimes ci only passes locally rerun wall clock duration"
+        ]
+      ]
+    },
+    {
+      "id": "S12-029",
+      "status": "PROVEN",
+      "title": "Prove Nobody Uses It Before Deleting: Count Runs, Not Mentions",
+      "summary": "Before removing a command, count how often it was really run in the session logs of every machine, then look for timers, services and code that call it. A text search is misleading in both directions: docs and tests mention dead commands, and a dispatcher runs live ones under another name. If one machine cannot be read, give no verdict. Archive first and delete in the same commit as the test and the docs line.",
+      "principle": "Usage is evidence, and a name in a file is not.",
+      "physics": "Measured 22 Dec 2026: 6,376 agent session logs over 14 days on three machines, read in under a minute after filtering with ripgrep. 22 of about 170 commands had not run once. The first version of the count missed a command that is run through a dispatcher.",
+      "bedrockMapping": "A usage counter that deletes nothing. Its tests plant commands that are only read, searched for or echoed.",
+      "tags": [
+        "dead code",
+        "unused command",
+        "usage count",
+        "deletion",
+        "tool sprawl"
+      ],
+      "topicPairs": [
+        [
+          "delete deleting remove removing retire clean cleanup unused dead old stale tools commands scripts skills code sprawl",
+          "nobody uses used usage safe safely prove who needs still running calls callers logs telemetry"
+        ]
+      ]
+    },
+    {
+      "id": "S12-030",
+      "status": "PROVEN",
+      "title": "A Permanent Exception Is a Deleted Rule",
+      "summary": "A limit that is listed as a known failure stops protecting anything, but everyone still pays to run it and explain it. Give each exception an owner and an end date. When the date passes, fix the cause or delete the rule. Do not raise the number.",
+      "principle": "A rule that has been red for weeks has already been decided. Write the decision down.",
+      "physics": "Measured 22 Dec 2026: a 510-file limit had been marked known-red while the repository held 1,308 files. The limit was deleted instead of raised.",
+      "bedrockMapping": "reviewBy of 90 days or less on every row in rules.json.",
+      "tags": [
+        "known red",
+        "waiver",
+        "ratchet",
+        "file limit",
+        "exception"
+      ],
+      "topicPairs": [
+        [
+          "rule limit cap gate check ratchet exception waiver allowlist known red failure baseline",
+          "always permanent forever ignored exceeded raise raising expired nobody fixes keep remove useless"
         ]
       ]
     }
