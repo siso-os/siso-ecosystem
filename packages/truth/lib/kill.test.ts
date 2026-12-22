@@ -1,0 +1,47 @@
+// What counts as a kill, on the TAP node --test prints. The verdict must not depend on where the pipe cut the output.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { failedOnAssertion, killedByAssertion } from './kill.ts';
+import { runCmd } from './run.ts';
+
+const failed = (n: number, error: string, code: string, pad = ''): string =>
+  [`not ok ${n} - t${n}`, '  ---', "  failureType: 'testCodeFailure'", '  error: |-', `    ${error}`, '    ...', `  code: '${code}'`, '  ...', '']
+    .map((l) => (l === '' ? l : pad + l)).join('\n');
+const ASSERTED = failed(1, 'Expected values to be strictly equal', 'ERR_ASSERTION');
+const NO_FILE = failed(2, "ENOENT: no such file or directory, open 'old.ts'", 'ENOENT');
+
+test('one test that failed on an assertion is a kill, whatever another test tripped over before or after it', () => {
+  for (const out of [ASSERTED, ASSERTED + NO_FILE, NO_FILE + ASSERTED, failed(1, 'a !== b', 'ERR_ASSERTION', '    ') + NO_FILE]) {
+    assert.equal(failedOnAssertion(out), true, out);
+    assert.equal(killedByAssertion(out), true, out);
+  }
+});
+
+test('a missing file is no kill: alone, or named in the report of the assertion that failed', () => {
+  const about = failed(1, 'ENOENT: no such file, open x', 'ERR_ASSERTION');
+  for (const out of [NO_FILE, about, about + NO_FILE, failed(3, 'EACCES: permission denied', 'ERR_ASSERTION')]) {
+    assert.equal(failedOnAssertion(out), false, out);
+    assert.equal(killedByAssertion(out), false, out);
+  }
+});
+
+test('code that will not load is no kill, even where another test failed on an assertion', () => {
+  for (const load of ['SyntaxError: Unexpected token', "Cannot find module './x.ts'", 'ERR_MODULE_NOT_FOUND', 'sh: quint: command not found']) {
+    assert.equal(killedByAssertion(`${ASSERTED}# ${load}\n`), false, load);
+    assert.equal(killedByAssertion(`# ${load}\n${ASSERTED}`), false, load);
+  }
+});
+
+test('a report still arriving decides nothing; one that names no code counts only once the run is over', () => {
+  assert.equal(failedOnAssertion(ASSERTED.slice(0, ASSERTED.lastIndexOf('  ...'))), false, 'the report is not finished');
+  const plain = 'not ok 1 - t1\n';
+  assert.deepEqual([failedOnAssertion(plain), killedByAssertion(plain), killedByAssertion('ok 1 - t1\n')], [false, true, false]);
+});
+
+test('a run ends at the first finished kill, and not before', async () => {
+  const say = (s: string): string => `process.stdout.write(${JSON.stringify(s)})`;
+  const script = `${say(NO_FILE)};setTimeout(()=>${say(ASSERTED)},50);setInterval(()=>{},1000)`;
+  const r = await runCmd(`"${process.execPath}" -e '${script.replaceAll("'", "'\\''")}'`, { stopWhen: failedOnAssertion });
+  assert.equal(r.stoppedEarly, true);
+  assert.equal(r.out, NO_FILE + ASSERTED);
+});

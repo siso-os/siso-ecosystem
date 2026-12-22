@@ -45,7 +45,7 @@ import { failTail, runCmd, tail } from '../lib/run.ts';
 import type { RunResult } from '../lib/run.ts';
 import { normalizeSource } from '../lib/strip.ts';
 import { harnessVerdict, pinTap } from '../lib/harness.ts';
-import { ASSERTION_FAILURE, INFRA_FAILURE } from '../lib/kill.ts';
+import { failedOnAssertion, INFRA_FAILURE, killedByAssertion } from '../lib/kill.ts';
 import type { HarnessVerdict } from '../lib/harness.ts';
 import { isTier, killCounts, TEST_TIERS } from '../lib/tiers.ts';
 import { sha256, staleReason } from '../lib/equivalence.ts';
@@ -120,9 +120,6 @@ const only = str('only')?.split(',').map((s) => s.trim()).filter(Boolean) ?? nul
 for (const id of only ?? []) if (!mutIds.has(id)) usage(`--only ${id}: no such mutant in ${mutFile}`);
 const mutants = only ? allMutants.filter((m) => only.includes(m.id)) : allMutants;
 
-const INFRA = INFRA_FAILURE;
-const ASSERTION = ASSERTION_FAILURE;
-const FAST_KILL = /AssertionError|ERR_ASSERTION/;
 const HEAVY_TEST = /quint|pull-deploy|lint-and-diff|oss-check|locks|gates|sql-typegen|route-har|format-check|wave2b|curator|kit-8of8|survivors-and-locks|siso-kit|siso-check|sql-safety-gate|siso-test/;
 const SKIP_COPY = DEFAULT_SKIP_COPY;
 
@@ -130,15 +127,14 @@ const SKIP_COPY = DEFAULT_SKIP_COPY;
 function classify(r: RunResult): [Status, string] {
   if (r.timedOut) return ['ERROR', `timeout after ${timeoutSec}s (a hang is not a kill)`];
   if (r.error) return ['ERROR', `could not run: ${r.error}`];
-  const infra = r.out.match(INFRA);
-  if (r.stoppedEarly === true) {
-    return infra ? ['ERROR', `infra/syntax failure, not an assertion: ${infra[0]}`] : ['KILLED', 'a test assertion failed'];
-  }
+  if (r.stoppedEarly === true) return ['KILLED', 'a test assertion failed'];
   if (r.signal) return ['ERROR', `killed by ${r.signal}`];
   if (r.status === 0) return ['SURVIVED', 'tests stayed green with the fault in place'];
   if (r.status === 126 || r.status === 127) return ['ERROR', `command could not run (exit ${r.status})`];
+  if (killedByAssertion(r.out)) return ['KILLED', 'a test assertion failed'];
+  const infra = r.out.match(INFRA_FAILURE);
   if (infra) return ['ERROR', `infra/syntax failure, not an assertion: ${infra[0]}`];
-  if (ASSERTION.test(r.out) || killExtra?.test(r.out)) return ['KILLED', 'a test assertion failed'];
+  if (killExtra?.test(r.out)) return ['KILLED', 'a test assertion failed'];
   return ['ERROR', `exit ${r.status} without assertion evidence`];
 }
 
@@ -390,7 +386,7 @@ try {
     const mutEnv = { ...env, SISO_ACH_MUTANT_ID: m.id, TMPDIR: mtmp };
     const runClone = (cmd: string, fastKill: boolean): Promise<RunResult> => inMutatedClone(rel, v, (dir) => runCmd(cmd, {
       cwd: dir, env: mutEnv, timeoutMs: timeoutMs(m),
-      ...(fastKill ? { stopOnMatch: FAST_KILL, abortOnMatch: INFRA } : {}),
+      ...(fastKill ? { stopWhen: failedOnAssertion } : {}),
     }));
     /** The killer hint: a kill by the remembered test alone, counted only when that test is green unmutated. */
     const hinted = async (): Promise<RunResult | null> => {
@@ -415,7 +411,7 @@ try {
       const hitFile = join(work, `h${job.i}.hit`);
       writeFileSync(patchFile, JSON.stringify(buildSchemataPatch(v.abs, v.mutated, hitFile)));
       const childEnv = schemataEnv(mutEnv, patchFile);
-      r = await runCmd(v.test, { cwd: repo, env: childEnv, timeoutMs: timeoutMs(m), stopOnMatch: FAST_KILL, abortOnMatch: INFRA });
+      r = await runCmd(v.test, { cwd: repo, env: childEnv, timeoutMs: timeoutMs(m), stopWhen: failedOnAssertion });
       if (mode === 'auto' && r.status === 0 && !existsSync(hitFile)) r = await runClone(v.test, true);
     } else {
       r = (await hinted()) ?? await runClone(v.test, true);
