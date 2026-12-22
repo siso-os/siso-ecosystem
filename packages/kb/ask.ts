@@ -6,53 +6,12 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { searcher, type CompiledEntry } from '../knowledge/index.ts';
 import { loadExternalCorpus } from './cold.ts';
+import { listen, loadFeeds, type Voice } from './feeds.ts';
 import { loadHot } from './hot.ts';
 import { isObj, objs, readJson, str } from './parse.ts';
 import { clip, record, type KbRecord } from './record.ts';
+import { canon, spoken, stem, words } from './words.ts';
 
-/** Words that carry no topic in a question about software. */
-const FILLER = new Set((
-  'a about actually after again all already also am an and another any anyone anything are as ask at avoid away be because been before being best '
-  + 'better between big both but by can come correct could did do does doing done each else ever every find for from get give go going good got had '
-  + 'happen has have he help her here him his how i if in into is it its just keep kind know let like long look lot make many may me might more most '
-  + 'much must my need never new no not now of off ok on once one only or other our out over own pick please put really right same say see set should '
-  + 'show so some someone something still stop such take tell than that the their them then there these they thing think this those to too true try two '
-  + 'under up us use used using very want was way we well were what when where whether which while who why will with without work would yes yet you '
-  + 'your'
-).split(' '));
-
-/** Different words for one idea. Each group is stemmed, and the first word stands for the rest. */
-const SAME: readonly string[] = [
-  'flaky flake flakiness intermittent randomly', 'postgres postgresql pg', 'typescript ts', 'javascript js', 'pr prs', 'price money currency cent',
-  'idempotent idempotency', 'monolith microservice', 'timeout deadline', 'permission authorization authorisation', 'login auth authentication',
-  'judge grader grade evaluator', 'invalid illegal bad', 'impossible unrepresentable', 'cost expensive spend bill',
-  'licence license', 'colour color', 'delete remove', 'fast quick speed', 'slow latency', 'doc documentation', 'screen page',
-  'agent subagent', 'kubernetes k8s', 'secret credential', 'verify proof prove',
-];
-
-/** One spelling per word: caching, cached and cache are the same word. */
-export function stem(word: string): string {
-  let w = word;
-  if (w.length > 4 && w.endsWith('ies')) w = `${w.slice(0, -3)}y`;
-  else if (w.length > 3 && w.endsWith('s') && !/(ss|us|is)$/.test(w)) w = w.slice(0, -1);
-  const cut = /^(.{3,})(?:ing|ed|ion)$/.exec(w)?.[1];
-  if (cut !== undefined && /[aeiouy]/.test(cut)) w = cut.replace(/([^aeiouls])\1$/, '$1');
-  return w.length > 3 && w.endsWith('e') ? w.slice(0, -1) : w;
-}
-
-const ALIAS = new Map(SAME.flatMap((group) => {
-  const words = group.split(' ').map(stem);
-  return words.map((w) => [w, words[0] ?? w] as const);
-}));
-const canonical = new Map<string, string>();
-const canon = (word: string): string => {
-  const known = canonical.get(word), found = known ?? ALIAS.get(stem(word)) ?? stem(word);
-  canonical.set(word, found);
-  return found;
-};
-const spoken = (text: string): string[] => text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').split(' ').filter((w) => w.length > 1 && !FILLER.has(w));
-const words = (text: string): string[] => spoken(text).map(canon);
-const normalize = (text: string): string => words(text).join(' ');
 /** A record's own words, without the JSON field names every record shares. */
 const prose = (r: KbRecord): string => r.text.replace(/"[a-z0-9_]+":/g, ' ');
 
@@ -61,14 +20,16 @@ export interface Answer {
   /** Share of the question's word weight this record holds, 0 to 1. */
   readonly cover: number;
 }
-export interface AskResult {
+interface Ranked {
   readonly question: string; readonly known: boolean; readonly answers: readonly Answer[]; readonly records: number; readonly missing: readonly string[];
 }
-export interface Shelf {
-  readonly records: readonly KbRecord[];
-  /** `also` holds the same question in an expert's words: records are written in those. */
-  ask(question: string, limit?: number, also?: readonly string[]): AskResult;
+export interface AskResult extends Ranked {
+  /** What people and papers outside say about it: leads, never counted in `known`. */
+  readonly heard: readonly Voice[];
 }
+/** `also` holds the same question in an expert's words: records are written in those. */
+type Ask<T> = (question: string, limit?: number, also?: readonly string[]) => T;
+export interface Shelf { readonly records: readonly KbRecord[]; readonly ask: Ask<AskResult> }
 
 /** Lists of third-party parts. They rank below what we have learned, or a question about a database table finds a table widget. */
 const PARTS = /corpus:(?:ui\/|raw\/|infra\/radar-latest)/;
@@ -94,25 +55,30 @@ function decisions(repo: string): KbRecord[] {
   });
 }
 
-/** Everything the repo and its corpus know, once each: a corpus file read through two doors is one record. */
-export function loadShelf(repo: string, corpus: string | null): Shelf {
+/** At most this many outside voices beside an answer, so they never crowd out our own records. */
+const VOICES = 3;
+
+/** Everything the repo and its corpus know, once each: a corpus file read through two doors is one record. `feeds` adds what others say. */
+export function loadShelf(repo: string, corpus: string | null, feeds: string | null = null): Shelf {
   const all = [...loadHot(repo).records, ...rules(repo), ...decisions(repo), ...(corpus ? loadExternalCorpus(corpus) : [])];
   const unique = new Map<string, KbRecord>();
   for (const r of all) {
     const id = `${r.ref.replace('corpus:', 'corpus/')} ${r.title}`;
     if (!unique.has(id)) unique.set(id, r);
   }
-  return shelf([...unique.values()]);
+  const own = shelf([...unique.values()]), voices = feeds ? loadFeeds(feeds) : [];
+  const ask: Ask<AskResult> = (question, limit, also = []) => ({ ...own.ask(question, limit, also), heard: listen(voices, [question, ...also], VOICES) });
+  return { records: own.records, ask };
 }
 
-function shelf(records: readonly KbRecord[]): Shelf {
+function shelf(records: readonly KbRecord[]): { readonly records: readonly KbRecord[]; readonly ask: Ask<Ranked> } {
   const entries = records.map((r, i): CompiledEntry => ({
     id: String(i), topic: r.title, aliases: r.handles.map((h) => h.trim()), area: r.section, status: PARTS.test(r.ref) ? 'stale' : 'current',
     verifiedDate: '', expires: null, settled: false,
     summary: prose(r), home: r.ref, also: [], supersededBy: null,
   }));
   const sources = { corpusSha256: '', claimsSha256: '' };
-  const engine = searcher({ schema: 'knowledge-compiler.index/1', compiledFor: '', sources, areas: {}, entries, claims: [] }, normalize);
+  const engine = searcher({ schema: 'knowledge-compiler.index/1', compiledFor: '', sources, areas: {}, entries, claims: [] }, (text) => words(text).join(' '));
   const cards = records.map((r) => {
     const name = `${r.title} ${r.handles.join(' ')}`;
     return { record: r, title: new Set(words(name)), held: new Set(words(`${name} ${prose(r)}`)) };
@@ -151,6 +117,16 @@ function says(r: KbRecord): string {
   return sentences.toSorted((x, y) => y.length - x.length)[0] ?? r.why;
 }
 
+const few = (people: readonly string[]): string => people.length > 4 ? `${people.slice(0, 3).join(', ')} and ${people.length - 3} more` : people.join(', ');
+/** What people outside say, under a heading that says it is not proven here. Empty when nobody said anything close. */
+function formatHeard(r: AskResult): string {
+  const rows = r.heard.map((x) => [
+    `- ${clip(x.title, 240)}`, ...(x.says ? [`  ${x.says}`] : []), `  said by: ${few(x.who)}${x.date ? ` (${x.date})` : ''}`,
+    ...(x.against.length > 0 ? [`  disagrees: ${few(x.against)}`] : []), `  from: ${x.url}`,
+  ].join('\n'));
+  return rows.length === 0 ? '' : `\nWhat others say. Leads to test, not proven here:\n${rows.join('\n')}\n`;
+}
+
 export interface AnswerLine {
   readonly title: string; readonly status: string; readonly dead: boolean; readonly says: string;
   readonly reopen: string; readonly ref: string; readonly answers: boolean;
@@ -165,8 +141,9 @@ export function formatAnswer(r: AskResult): string {
     `${i + 1}. ${x.dead ? 'DO NOT: ' : ''}${clip(x.title, 160)} [${x.status}]`,
     ...(x.says ? [`   ${x.says}`] : []), ...(x.reopen ? [`   reopen if: ${x.reopen}`] : []), `   from: ${x.ref}`,
   ].join('\n'));
-  if (r.known) return `${rows.join('\n')}\n`;
+  if (r.known) return `${rows.join('\n')}\n${formatHeard(r)}`;
   const closest = rows.length > 0 ? `\nClosest records, which may not answer it:\n${rows.slice(0, 2).join('\n')}` : '';
   return `We do not know yet: none of ${r.records} records clearly answers this.${closest}\n`
-    + 'Ask again with --also "<the words an expert would use>". Still nothing? It is a gap: research it and add what you learn to corpus/.\n';
+    + 'Ask again with --also "<the words an expert would use>". Still nothing? It is a gap: research it and add what you learn to corpus/.\n'
+    + formatHeard(r);
 }
