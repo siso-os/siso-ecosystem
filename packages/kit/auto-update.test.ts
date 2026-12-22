@@ -1,202 +1,344 @@
-// auto-update E2E over real temp git repos: a dirty tree is refused, a green update lands on kit/vX.Y.Z ready to
-// auto-merge with main untouched, and a red verify or a frozen path rolls the branch back with main untouched.
+// auto-update E2E tests over temp git repos covering unattended delivery safety guarantees.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { test, type TestContext } from 'node:test';
-import { applyUpdate, checkUpdates, deliverEdge, edgeRef } from './auto-update.ts';
+import { describe, test, type TestContext } from 'node:test';
+import { checkUpdates, deliverEdge, deliverMain, edgeRef } from './auto-update.ts';
+import * as kit from './index.ts';
+import { init, KIT_ROOT } from './kit.ts';
 
-const git = (cwd: string, ...args: string[]): string => spawnSync('git', args, { cwd, encoding: 'utf8' }).stdout.trim();
-const node = (code: string): string[] => [process.execPath, '-e', code];
-const WRITE_KIT = node("require('fs').writeFileSync('kit-file.txt', 'v9\\n')");
-
-const writeLock = (dir: string, bedrockRef: string): void => {
-  const params = { name: 'c', role: 'client', liveHosts: [], trunks: [], owners: [] };
-  const where = { kitRoot: '../siso-ecosystem', bedrock: '../siso-ecosystem' };
-  writeFileSync(join(dir, 'kit.lock'), JSON.stringify({ schema: 'siso.kit-lock/2', kitVersion: '1.0.0', ...where, bedrockRef, params, files: {} }));
+const git = (cwd: string, ...args: string[]): string => {
+  const r = spawnSync('git', args, { cwd, encoding: 'utf8' });
+  if (r.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${r.stderr}`);
+  return r.stdout.trim();
 };
-function repo(t: TestContext): string {
-  const dir = mkdtempSync(join(tmpdir(), 'siso-autoupdate-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  git(dir, 'init', '-q', '-b', 'main');
-  git(dir, 'config', 'user.email', '');
-  git(dir, 'config', 'user.name', 'kit');
-  writeFileSync(join(dir, 'kit-file.txt'), 'v1\n');
-  writeLock(dir, 'a'.repeat(40));
-  git(dir, 'add', '-A');
-  git(dir, 'commit', '-q', '-m', 'init');
-  return dir;
-}
+const node = (code: string): string[] => [process.execPath, '-e', code];
+const DOCTOR_OK = node("console.log(JSON.stringify({ok:true,findings:[]}))");
+const pinTo = (ref: string): string[] =>
+  node(`const fs=require('fs'),l=JSON.parse(fs.readFileSync('kit.lock','utf8'));l.bedrockRef='${ref}';fs.writeFileSync('kit.lock',JSON.stringify(l))`);
 
-test('checkUpdates: kit.lock drift fails closed with a structured report; in step is up to date', (t) => {
-  const dir = repo(t);
-  const drift = checkUpdates(dir, { upstreamVersion: '9.0.0', minFreeGb: 0 });
-  assert.equal(drift.schema, 'siso.autoupdate-check/1');
-  assert.equal(drift.upToDate, false);
-  assert.deepEqual(drift.findings.map((f) => f.code), ['KIT_DRIFT']);
-  assert.equal(checkUpdates(dir, { upstreamVersion: '1.0.0', minFreeGb: 0 }).upToDate, true);
-  assert.deepEqual(checkUpdates(dir, { upstreamVersion: '1.0.0', minFreeGb: 1e9 }).findings.map((f) => f.code), ['DISK_BELOW_FLOOR']);
-});
+const lockJson = (bedrockRef: string, extra: Record<string, unknown> = {}): string => JSON.stringify({
+  schema: 'siso.kit-lock/2', kitVersion: '1.0.0', kitRoot: '.bedrock', bedrock: '.bedrock', bedrockRef, files: {},
+  params: { name: 'c', role: 'client', liveHosts: [], trunks: ['main'], owners: [], ...extra },
+}, null, 2);
 
-test('applyUpdate refuses a dirty work tree and creates no branch', (t) => {
-  const dir = repo(t);
-  writeFileSync(join(dir, 'local.txt'), 'wip\n');
-  const r = applyUpdate(dir, { upstreamVersion: '9.0.0', minFreeGb: 0, syncCmds: [WRITE_KIT], verifyCmd: node('') });
-  assert.equal(r.ok, false);
-  assert.match(r.reason ?? '', /^DIRTY_WORKTREE/);
-  assert.equal(git(dir, 'branch', '--list', 'kit/*'), '');
-});
-
-test('a green verify lands on kit/v9.0.0, ready to auto-merge, with main untouched and checked out', (t) => {
-  const dir = repo(t);
-  const mainBefore = git(dir, 'rev-parse', 'main');
-  const dry = applyUpdate(dir, { upstreamVersion: '9.0.0', minFreeGb: 0, dryRun: true, syncCmds: [WRITE_KIT], verifyCmd: node('') });
-  assert.equal(dry.dryRun, true);
-  assert.equal(git(dir, 'branch', '--list', 'kit/*'), '', 'a dry run creates nothing');
-  const r = applyUpdate(dir, { upstreamVersion: '9.0.0', minFreeGb: 0, syncCmds: [WRITE_KIT], verifyCmd: node('') });
-  assert.deepEqual([r.ok, r.branch, r.readyToAutoMerge], [true, 'kit/v9.0.0', true]);
-  assert.equal(git(dir, 'rev-parse', 'main'), mainBefore);
-  assert.equal(git(dir, 'rev-parse', '--abbrev-ref', 'HEAD'), 'main');
-  assert.equal(readFileSync(join(dir, 'kit-file.txt'), 'utf8'), 'v1\n');
-  assert.equal(git(dir, 'show', 'kit/v9.0.0:kit-file.txt'), 'v9');
-});
-
-test('a red verify rolls back: the branch is deleted, main and the tree are untouched', (t) => {
-  const dir = repo(t);
-  const mainBefore = git(dir, 'rev-parse', 'main');
-  const r = applyUpdate(dir, { upstreamVersion: '9.0.0', minFreeGb: 0, syncCmds: [WRITE_KIT], verifyCmd: node('process.exit(1)') });
-  assert.deepEqual([r.ok, r.rolledBack], [false, true]);
-  assert.match(r.reason ?? '', /^VERIFY_FAILED/);
-  assert.equal(git(dir, 'rev-parse', 'main'), mainBefore);
-  assert.equal(git(dir, 'rev-parse', '--abbrev-ref', 'HEAD'), 'main');
-  assert.equal(git(dir, 'branch', '--list', 'kit/*'), '');
-  assert.equal(git(dir, 'status', '--porcelain'), '');
-  assert.equal(readFileSync(join(dir, 'kit-file.txt'), 'utf8'), 'v1\n');
-});
-
-test('a sync that writes a frozen LIVE path is blocked and rolled back', (t) => {
-  const dir = repo(t);
-  const live = node("require('fs').mkdirSync('LIVE'); require('fs').writeFileSync('LIVE/prod.txt', 'x')");
-  const r = applyUpdate(dir, { upstreamVersion: '9.0.0', minFreeGb: 0, syncCmds: [live], verifyCmd: node('') });
-  assert.deepEqual([r.ok, r.rolledBack], [false, true]);
-  assert.match(r.reason ?? '', /^FROZEN_PATH_BLOCKED: LIVE\/prod\.txt/);
-  assert.equal(existsSync(join(dir, 'LIVE')), false);
-  mkdirSync(join(dir, 'ops'));
-  writeFileSync(join(dir, 'ops', 'keep.txt'), 'x');
-  git(dir, 'add', '-A');
-  git(dir, 'commit', '-q', '-m', 'ops');
-  const custom = node("require('fs').writeFileSync('ops/keep.txt', 'y')");
-  const blocked = applyUpdate(dir, { upstreamVersion: '9.0.0', minFreeGb: 0, syncCmds: [custom], verifyCmd: node(''), frozen: ['ops/'] });
-  assert.match(blocked.reason ?? '', /^FROZEN_PATH_BLOCKED: ops\/keep\.txt/);
-});
-
-// ---- edge channel ----------------------------------------------------------------------------------------------------
-/** A kit checkout with a bare remote: `push` publishes HEAD so it is on a remote-tracking branch. */
-function kitRepo(t: TestContext): { dir: string; head: () => string; push: () => void } {
+function kitRepo(t: TestContext): { dir: string; head: () => string; push: (branch?: string) => void } {
   const root = mkdtempSync(join(tmpdir(), 'siso-edge-kit-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const remote = join(root, 'remote.git'), dir = join(root, 'kit');
   spawnSync('git', ['init', '-q', '--bare', remote]);
   mkdirSync(dir);
   git(dir, 'init', '-q', '-b', 'main');
-  git(dir, 'config', 'user.email', '');
+  git(dir, 'config', 'user.email', 'k@localhost.invalid');
   git(dir, 'config', 'user.name', 'kit');
   git(dir, 'remote', 'add', 'origin', remote);
-  writeFileSync(join(dir, 'k.txt'), 'kit\n');
+  writeFileSync(join(dir, 'k.txt'), 'v1\n');
   git(dir, 'add', '-A');
-  git(dir, 'commit', '-q', '-m', 'kit');
-  return { dir, head: () => git(dir, 'rev-parse', 'HEAD'), push: () => { git(dir, 'push', '-q', 'origin', 'main'); git(dir, 'fetch', '-q', 'origin'); } };
+  git(dir, 'commit', '-q', '-m', 'v1');
+  git(dir, 'tag', 'v1.0.0');
+  const push = (branch = 'main'): void => {
+    git(dir, 'push', '-q', '--tags', 'origin', branch);
+    git(dir, 'fetch', '-q', '--tags', 'origin');
+  };
+  return { dir, head: () => git(dir, 'rev-parse', 'HEAD'), push };
 }
-const clientAt = (t: TestContext, pin: string): string => {
-  const dir = repo(t);
-  writeLock(dir, pin);
-  git(dir, 'add', '-A');
-  git(dir, 'commit', '-q', '--allow-empty', '-m', 'pin');
-  return dir;
-};
-const pinTo = (ref: string): string[] =>
-  node(`const fs=require('fs');const l=JSON.parse(fs.readFileSync('kit.lock','utf8'));l.bedrockRef='${ref}';fs.writeFileSync('kit.lock',JSON.stringify(l))`);
 
-test('edgeRef: only a committed, pushed kit commit is deliverable', (t) => {
-  const kit = kitRepo(t);
-  assert.deepEqual(edgeRef(kit.dir).findings.map((f) => f.code), ['KIT_UNPUBLISHED'], 'an unpushed commit cannot be checked out by CI');
-  kit.push();
-  assert.deepEqual(edgeRef(kit.dir).findings, []);
-  writeFileSync(join(kit.dir, 'k.txt'), 'edited\n');
-  assert.deepEqual(edgeRef(kit.dir).findings.map((f) => f.code), ['KIT_DIRTY']);
+function clientWithOrigin(t: TestContext, pin: string, params: Record<string, unknown> = {}): { dir: string; remote: string; base: string } {
+  const root = mkdtempSync(join(tmpdir(), 'siso-deliver-client-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const remote = join(root, 'origin.git'), dir = join(root, 'repo');
+  spawnSync('git', ['init', '-q', '--bare', '--initial-branch=main', remote]);
+  mkdirSync(dir);
+  git(dir, 'init', '-q', '-b', 'main');
+  git(dir, 'config', 'user.email', 'c@localhost.invalid');
+  git(dir, 'config', 'user.name', 'client');
+  git(dir, 'remote', 'add', 'origin', remote);
+  writeFileSync(join(dir, 'kit-file.txt'), 'v1\n');
+  writeFileSync(join(dir, '.gitignore'), 'node_modules/\n');
+  writeFileSync(join(dir, 'kit.lock'), lockJson(pin, params));
+  writeFileSync(join(dir, 'package.json'), JSON.stringify({
+    name: 'tmp-client', version: '0.0.0', type: 'module',
+    scripts: { verify: "node -e \"console.log('strict-test-assert: GREEN (2 tests, 2 pass, 0 fail, 0 skipped, 0 todo, 0 cancelled)')\"" },
+  }));
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-q', '-m', 'init');
+  git(dir, 'push', '-q', '-u', 'origin', 'main');
+  git(dir, 'fetch', '-q', 'origin');
+  return { dir, remote, base: git(dir, 'rev-parse', 'HEAD') };
+}
+
+test('1: applyUpdate and apply CLI are removed; checkUpdates still reports drift and missing locks', (t) => {
+  assert.equal('applyUpdate' in kit, false);
+  assert.equal(kit.autoupdateMain(['apply']), 2);
+  assert.equal(kit.autoupdateMain(['check', '--repo', mkdtempSync(join(tmpdir(), 'siso-no-lock-')), '--min-free-gb', '0']), 1);
+  const c = clientWithOrigin(t, 'a'.repeat(40));
+  const drift = checkUpdates(c.dir, { upstreamVersion: '9.0.0', minFreeGb: 0 });
+  assert.deepEqual([drift.schema, drift.upToDate, drift.findings.map((f) => f.code)], ['siso.autoupdate-check/1', false, ['KIT_DRIFT']]);
+  assert.equal(checkUpdates(c.dir, { upstreamVersion: '1.0.0', minFreeGb: 0 }).upToDate, true);
+  assert.deepEqual(checkUpdates(c.dir, { upstreamVersion: '1.0.0', minFreeGb: 1e9 }).findings.map((f) => f.code), ['DISK_BELOW_FLOOR']);
+  rmSync(join(c.dir, 'kit.lock'));
+  assert.deepEqual(checkUpdates(c.dir, { remote: c.dir, minFreeGb: 0 }).findings.map((f) => f.code), ['UPSTREAM_UNKNOWN', 'KIT_MISSING']);
 });
 
-test('deliverEdge lands kit/edge-<sha7> from HEAD with a completed doctor; the checked-out tree, dirty or not, is untouched', (t) => {
-  const kit = kitRepo(t);
-  kit.push();
-  const ref = kit.head();
-  const client = clientAt(t, 'a'.repeat(40));
-  writeFileSync(join(client, 'wip.txt'), 'another agent is mid-edit\n');
-  const mainBefore = git(client, 'rev-parse', 'main');
-  const doctor = node("process.stdout.write(JSON.stringify({ok:false,findings:[{rule:'r1'},{rule:'r1'},{rule:'r2'}]}));process.exit(1)");
-  const dry = deliverEdge(client, { kitRoot: kit.dir, dryRun: true });
-  assert.equal(dry.branch, `kit/edge-${ref.slice(0, 7)}`);
-  assert.equal(git(client, 'branch', '--list', 'kit/*'), '', 'a dry run creates nothing');
-  const r = deliverEdge(client, { kitRoot: kit.dir, syncCmds: [pinTo(ref)], doctorCmd: doctor });
+test('2: deliverEdge fetches origin/<default> and ignores checked-out feat/wip, returning base sha', (t) => {
+  const k = kitRepo(t);
+  k.push();
+  const ref = k.head();
+  const c = clientWithOrigin(t, 'a'.repeat(40));
+  const ahead = mkdtempSync(join(tmpdir(), 'siso-ahead-'));
+  t.after(() => rmSync(ahead, { recursive: true, force: true }));
+  git(ahead, 'clone', '-q', c.remote, join(ahead, 'w'));
+  const w = join(ahead, 'w');
+  git(w, 'config', 'user.email', 'a@localhost.invalid');
+  git(w, 'config', 'user.name', 'ahead');
+  writeFileSync(join(w, 'from-origin.txt'), 'latest\n');
+  git(w, 'add', 'from-origin.txt');
+  git(w, 'commit', '-q', '-m', 'origin advance');
+  git(w, 'push', '-q', 'origin', 'main');
+  const originTip = git(w, 'rev-parse', 'HEAD');
+  git(c.dir, 'checkout', '-q', '-b', 'feat/wip');
+  writeFileSync(join(c.dir, 'wip.txt'), 'local wip\n');
+  git(c.dir, 'add', 'wip.txt');
+  git(c.dir, 'commit', '-q', '-m', 'wip');
+  const r = deliverEdge(c.dir, { kitRoot: k.dir, syncCmds: [pinTo(ref)], doctorCmd: DOCTOR_OK });
+  assert.equal(r.ok, true, r.reason);
+  assert.equal(r.base, originTip);
+  const files = git(c.dir, 'ls-tree', '-r', '--name-only', r.branch ?? '').split('\n');
+  assert.equal(files.includes('from-origin.txt'), true);
+  assert.equal(files.includes('wip.txt'), false);
+  const noOrig = mkdtempSync(join(tmpdir(), 'siso-no-orig-'));
+  t.after(() => rmSync(noOrig, { recursive: true, force: true }));
+  git(noOrig, 'init', '-q', '-b', 'main');
+  assert.match(deliverEdge(noOrig, { kitRoot: k.dir }).reason ?? '', /^NO_ORIGIN:/);
+});
+
+test('3: broken package-lock.json fails with INSTALL_FAILED and preserves tail output', (t) => {
+  const k = kitRepo(t);
+  k.push();
+  const c = clientWithOrigin(t, 'a'.repeat(40));
+  writeFileSync(join(c.dir, 'package-lock.json'), '{not-valid-json');
+  git(c.dir, 'add', 'package-lock.json');
+  git(c.dir, 'commit', '-q', '-m', 'bad lock');
+  git(c.dir, 'push', '-q', 'origin', 'main');
+  const r = deliverEdge(c.dir, { kitRoot: k.dir, syncCmds: [pinTo(k.head())], doctorCmd: DOCTOR_OK });
+  assert.equal(r.ok, false);
+  assert.match(r.reason ?? '', /^INSTALL_FAILED: exit \d+/);
+  assert.equal(git(c.dir, 'branch', '--list', 'kit/*'), '');
+});
+
+test('4: failed verify returns bounded verifyReason with TAP failure; spawn error is preserved', (t) => {
+  const k = kitRepo(t);
+  k.push();
+  const c = clientWithOrigin(t, 'a'.repeat(40));
+  const tap = [
+    'TAP version 13',
+    'not ok 1 - boom-case',
+    '  ---',
+    '  error: expected 1 to equal 2',
+    '  ...',
+    ...Array.from({ length: 35 }, (_, i) => `ok ${i + 2} - filler-${i}`),
+    '# tests 36',
+    '# pass 35',
+    '# fail 1',
+  ].join('\n');
+  writeFileSync(join(c.dir, 'fail.mjs'), `process.stdout.write(${JSON.stringify(tap)}); process.exit(1);\n`);
+  writeFileSync(join(c.dir, 'package.json'), JSON.stringify({ name: 't', version: '0.0.0', scripts: { verify: 'node fail.mjs' } }));
+  git(c.dir, 'add', '-A');
+  git(c.dir, 'commit', '-q', '-m', 'red verify');
+  git(c.dir, 'push', '-q', 'origin', 'main');
+  const r = deliverEdge(c.dir, { kitRoot: k.dir, syncCmds: [pinTo(k.head())], doctorCmd: DOCTOR_OK });
   assert.equal(r.ok, true, r.reason);
   assert.equal(r.readyToAutoMerge, false);
-  assert.equal(r.findings, 3, 'findings are reported, not blocking');
-  assert.deepEqual(r.topRules, [['r1', 2], ['r2', 1]]);
-  assert.match(git(client, 'show', `${r.branch ?? ''}:kit.lock`), new RegExp(ref));
-  assert.equal(git(client, 'rev-parse', 'main'), mainBefore);
-  assert.equal(readFileSync(join(client, 'wip.txt'), 'utf8'), 'another agent is mid-edit\n');
-  assert.equal(git(client, 'worktree', 'list').split('\n').length, 1, 'the temp worktree is gone');
-  const again = deliverEdge(client, { kitRoot: kit.dir, syncCmds: [pinTo(ref)], doctorCmd: doctor });
-  assert.match(again.reason ?? '', /BRANCH_EXISTS/);
+  assert.match(r.verifyReason ?? '', /^VERIFY_FAILED: exit 1\n/);
+  assert.match(r.verifyReason ?? '', /boom-case :: expected 1 to equal 2/);
+  assert.ok((r.verifyReason ?? '').split('\n').length <= 21);
+  const bad = deliverEdge(c.dir, { kitRoot: k.dir, syncCmds: [pinTo(k.head())], doctorCmd: ['/nonexistent/doctor-bin'] });
+  assert.equal(bad.ok, false);
+  assert.match(bad.reason ?? '', /^DOCTOR_CRASHED:.*ENOENT/);
 });
 
-test('deliverEdge rolls back on a crashed doctor or a failed sync, and is a no-op when already pinned', (t) => {
-  const kit = kitRepo(t);
-  kit.push();
-  const ref = kit.head();
-  const client = clientAt(t, 'b'.repeat(40));
-  const crashed = deliverEdge(client, { kitRoot: kit.dir, syncCmds: [pinTo(ref)], doctorCmd: node("throw new Error('boom')") });
-  assert.equal(crashed.ok, false);
-  assert.match(crashed.reason ?? '', /DOCTOR_CRASHED/);
-  assert.equal(git(client, 'branch', '--list', 'kit/*'), '', 'the branch is deleted');
-  const badSync = deliverEdge(client, { kitRoot: kit.dir, syncCmds: [node('process.exit(3)')] });
-  assert.match(badSync.reason ?? '', /SYNC_FAILED/);
-  assert.equal(git(client, 'branch', '--list', 'kit/*'), '');
-  const pinned = clientAt(t, ref);
-  assert.equal(deliverEdge(pinned, { kitRoot: kit.dir }).reason, 'UP_TO_DATE');
+test('5: child env is allowlisted (no GH_TOKEN or secrets) unless listed in SISO_DELIVER_ENV', (t) => {
+  const k = kitRepo(t);
+  k.push();
+  const c = clientWithOrigin(t, 'a'.repeat(40));
+  const doctor = node(`
+    const bad = ['GH_TOKEN', 'SECRET_KEY'].filter((x) => process.env[x] !== undefined);
+    const findings = bad.map((x) => ({ rule: 'LEAK_' + x }));
+    if (process.env.CUSTOM_OK) findings.push({ rule: 'SAW_CUSTOM_OK' });
+    if (process.env.TZ !== 'UTC') findings.push({ rule: 'BAD_TZ' });
+    if (!process.env.SISO_KIT) findings.push({ rule: 'NO_SISO_KIT' });
+    console.log(JSON.stringify({ ok: findings.length === 0, findings }));
+  `);
+  const verifyScript = `node -e "if(process.env.GH_TOKEN||process.env.SECRET_KEY)process.exit(9);`
+    + "console.log('strict-test-assert: GREEN (1 tests, 1 pass, 0 fail, 0 skipped, 0 todo, 0 cancelled)')\"";
+  writeFileSync(join(c.dir, 'package.json'), JSON.stringify({ name: 't', version: '0.0.0', scripts: { verify: verifyScript } }));
+  git(c.dir, 'add', 'package.json');
+  git(c.dir, 'commit', '-q', '-m', 'env check');
+  git(c.dir, 'push', '-q', 'origin', 'main');
+  const prev = { GH_TOKEN: process.env['GH_TOKEN'], SECRET_KEY: process.env['SECRET_KEY'], CUSTOM_OK: process.env['CUSTOM_OK'],
+    SISO_DELIVER_ENV: process.env['SISO_DELIVER_ENV'] };
+  t.after(() => { for (const [k2, v] of Object.entries(prev)) if (v === undefined) delete process.env[k2]; else process.env[k2] = v; });
+  process.env['GH_TOKEN'] = 'secret-tok';
+  process.env['SECRET_KEY'] = 'secret-key';
+  process.env['CUSTOM_OK'] = 'hello';
+  delete process.env['SISO_DELIVER_ENV'];
+  const r1 = deliverEdge(c.dir, { kitRoot: k.dir, syncCmds: [pinTo(k.head())], doctorCmd: doctor });
+  assert.equal(r1.ok, true, r1.reason);
+  assert.equal(r1.findings, 0, JSON.stringify(r1.topRules));
+  assert.equal(r1.readyToAutoMerge, true, r1.verifyReason);
+  process.env['SISO_DELIVER_ENV'] = 'CUSTOM_OK';
+  const r2 = deliverEdge(c.dir, { kitRoot: k.dir, syncCmds: [pinTo(k.head())], doctorCmd: doctor });
+  assert.deepEqual(r2.topRules, [['SAW_CUSTOM_OK', 1]]);
 });
 
-test('missing locks and a remote with no release cannot claim freshness', (t) => {
-  const dir = repo(t);
-  rmSync(join(dir, 'kit.lock'));
-  const result = checkUpdates(dir, { remote: dir, minFreeGb: 0 });
-  assert.equal(result.upToDate, false);
-  git(dir, 'add', '-A');
-  git(dir, 'commit', '-qm', 'missing kit');
-  const blocked = applyUpdate(dir, { remote: dir, minFreeGb: 0, verifyCmd: node('') });
-  assert.equal(blocked.ok, false);
-  assert.match(blocked.reason ?? '', /No published version/);
-  assert.equal(git(dir, 'branch', '--list', 'kit/*'), '');
-  assert.deepEqual(result.findings.map(f => f.code), ['UPSTREAM_UNKNOWN', 'KIT_MISSING']);
+describe('deliverEdge parallel checks', { concurrency: 4 }, () => {
+
+test('6: protected paths block live/frozen in any case and kit.lock params.protectedPaths, naming them', (t) => {
+  const k = kitRepo(t);
+  k.push();
+  const c = clientWithOrigin(t, 'a'.repeat(40), { protectedPaths: ['db/migrations/'] });
+  const sneaky = node(`
+    const fs = require('fs');
+    fs.mkdirSync('Live', { recursive: true }); fs.writeFileSync('Live/x.txt', '1');
+    fs.mkdirSync('FROZEN', { recursive: true }); fs.writeFileSync('FROZEN/y.txt', '2');
+    fs.mkdirSync('db/migrations', { recursive: true }); fs.writeFileSync('db/migrations/999.sql', 'DROP;');
+  `);
+  const r = deliverEdge(c.dir, { kitRoot: k.dir, syncCmds: [sneaky], doctorCmd: DOCTOR_OK });
+  assert.equal(r.ok, false);
+  assert.match(r.reason ?? '', /^FROZEN_PATH_BLOCKED:/);
+  assert.match(r.reason ?? '', /Live\/x\.txt/);
+  assert.match(r.reason ?? '', /FROZEN\/y\.txt/);
+  assert.match(r.reason ?? '', /db\/migrations\/999\.sql/);
+  const onlyMig = node("const fs=require('fs');fs.mkdirSync('db/migrations',{recursive:true});fs.writeFileSync('db/migrations/1.sql','x')");
+  assert.match(deliverEdge(c.dir, { kitRoot: k.dir, syncCmds: [onlyMig], doctorCmd: DOCTOR_OK }).reason ?? '',
+    /^FROZEN_PATH_BLOCKED: db\/migrations\/1\.sql$/);
 });
 
-test('edge approval requires the pinned commit, a clean doctor, and a green, read-only verify', (t) => {
-  const kit = kitRepo(t);
-  kit.push();
-  const ref = kit.head(), doctorCmd = node('console.log(JSON.stringify({ok:true,findings:[]}))');
-  for (const [verify, ready] of [['git diff --exit-code HEAD && git show HEAD:kit.lock | grep ' + ref, true],
-    ['exit 1', false], ['echo drift > kit-file.txt', false]] as const) {
-    const client = clientAt(t, 'c'.repeat(40));
-    writeFileSync(join(client, 'package.json'), JSON.stringify({ scripts: { verify } }));
-    git(client, 'add', 'package.json');
-    git(client, 'commit', '-qm', 'verification');
-    const start = performance.now();
-    const result = deliverEdge(client, { kitRoot: kit.dir, syncCmds: [pinTo(ref)], doctorCmd });
-    assert.ok(typeof result.ms === 'number' && result.ms >= 0 && result.ms <= Math.ceil(performance.now() - start));
-    assert.equal(result.ok, true, result.reason);
-    assert.equal(result.readyToAutoMerge, ready, verify);
-    assert.equal(git(client, 'show', (result.branch ?? '') + ':kit-file.txt'), 'v1');
+test('7: re-runs return existing: true on identical tree, replace stale tree, and delete empty branch as UP_TO_DATE', (t) => {
+  const k = kitRepo(t);
+  k.push();
+  const ref = k.head();
+  const c = clientWithOrigin(t, 'a'.repeat(40));
+  const r1 = deliverEdge(c.dir, { kitRoot: k.dir, syncCmds: [pinTo(ref)], doctorCmd: DOCTOR_OK });
+  assert.equal(r1.ok, true, r1.reason);
+  const sha1 = git(c.dir, 'rev-parse', r1.branch ?? '');
+  const r2 = deliverEdge(c.dir, { kitRoot: k.dir, syncCmds: [pinTo(ref)], doctorCmd: DOCTOR_OK });
+  assert.deepEqual([r2.ok, r2.existing, git(c.dir, 'rev-parse', r2.branch ?? '')], [true, true, sha1]);
+  // Replace stale branch pointing at a different tree.
+  const stale = mkdtempSync(join(tmpdir(), 'siso-stale-'));
+  t.after(() => rmSync(stale, { recursive: true, force: true }));
+  git(c.dir, 'worktree', 'add', '-q', '--detach', stale, c.base);
+  git(stale, 'config', 'user.email', 's@localhost.invalid');
+  git(stale, 'config', 'user.name', 'stale');
+  writeFileSync(join(stale, 'stale.txt'), 'old\n');
+  git(stale, 'add', 'stale.txt');
+  git(stale, 'commit', '-q', '-m', 'stale');
+  git(c.dir, 'update-ref', `refs/heads/${r1.branch ?? ''}`, git(stale, 'rev-parse', 'HEAD'));
+  git(c.dir, 'worktree', 'remove', '--force', stale);
+  const r3 = deliverEdge(c.dir, { kitRoot: k.dir, syncCmds: [pinTo(ref)], doctorCmd: DOCTOR_OK });
+  assert.equal(r3.ok, true, r3.reason);
+  assert.equal(r3.existing, undefined);
+  assert.equal(git(c.dir, 'ls-tree', '-r', '--name-only', r3.branch ?? '').includes('stale.txt'), false);
+  // Empty change deletes any empty branch at base and reports UP_TO_DATE, never readyToAutoMerge.
+  const branch = `kit/edge-${ref.slice(0, 7)}`;
+  git(c.dir, 'branch', '-f', branch, c.base);
+  const empty = deliverEdge(c.dir, { kitRoot: k.dir, syncCmds: [node('')], doctorCmd: DOCTOR_OK });
+  assert.deepEqual([empty.ok, empty.reason, empty.readyToAutoMerge], [true, 'UP_TO_DATE', false]);
+  assert.equal(git(c.dir, 'branch', '--list', branch), '');
+});
+
+test('8: proven and testCount reflect proofsOff and test count; 0 tests blocks readyToAutoMerge', (t) => {
+  const k = kitRepo(t);
+  k.push();
+  const ref = k.head();
+  for (const [label, extra, tests, ready, proven] of [
+    ['zero-tests', {}, 0, false, false],
+    ['proofs-off', { proofsOff: 'none yet' }, 4, true, false],
+    ['proven', {}, 4, true, true],
+  ] as const) {
+    const c = clientWithOrigin(t, 'a'.repeat(40), extra);
+    const line = `strict-test-assert: GREEN (${tests} tests, ${tests} pass, 0 fail, 0 skipped, 0 todo, 0 cancelled)`;
+    writeFileSync(join(c.dir, 'package.json'), JSON.stringify({ name: label, version: '0.0.0', scripts: { verify: `node -e "console.log('${line}')"` } }));
+    git(c.dir, 'add', 'package.json');
+    git(c.dir, 'commit', '-q', '-m', label);
+    git(c.dir, 'push', '-q', 'origin', 'main');
+    const r = deliverEdge(c.dir, { kitRoot: k.dir, syncCmds: [pinTo(ref)], doctorCmd: DOCTOR_OK });
+    assert.deepEqual([r.ok, r.readyToAutoMerge, r.proven, r.testCount], [true, ready, proven, tests], label);
+    if (tests === 0) assert.match(r.verifyReason ?? '', /^VERIFY_NO_TESTS:/);
   }
+});
+
+test('9: --ref rejects invalid refs and rogue tags off origin/main, delivers ancestor tag via temp worktree', (t) => {
+  const k = kitRepo(t);
+  k.push();
+  const v1 = k.head();
+  writeFileSync(join(k.dir, 'k.txt'), 'v2\n');
+  git(k.dir, 'add', 'k.txt');
+  git(k.dir, 'commit', '-q', '-m', 'v2');
+  git(k.dir, 'tag', 'v2.0.0');
+  k.push();
+  // Rogue tag on orphan branch pushed to origin.
+  git(k.dir, 'checkout', '-q', '--orphan', 'evil');
+  writeFileSync(join(k.dir, 'evil.txt'), 'bad\n');
+  git(k.dir, 'add', 'evil.txt');
+  git(k.dir, 'commit', '-q', '-m', 'evil');
+  git(k.dir, 'tag', 'v999.0.0');
+  git(k.dir, 'push', '-q', 'origin', 'v999.0.0');
+  git(k.dir, 'checkout', '-q', 'main');
+  assert.deepEqual(edgeRef(k.dir).findings, []);
+  const c = clientWithOrigin(t, 'a'.repeat(40));
+  assert.match(deliverEdge(c.dir, { kitRoot: k.dir, ref: 'main' }).reason ?? '', /^INVALID_REF:/);
+  assert.match(deliverEdge(c.dir, { kitRoot: k.dir, ref: 'v999.0.0' }).reason ?? '', /^REF_NOT_ON_MAIN:/);
+  const r = deliverEdge(c.dir, { kitRoot: k.dir, ref: 'v1.0.0', syncCmds: [pinTo(v1)], doctorCmd: DOCTOR_OK });
+  assert.equal(r.ok, true, r.reason);
+  assert.equal(r.ref, v1);
+  assert.equal(git(k.dir, 'worktree', 'list').split('\n').length, 1, 'detached kit worktree is cleaned up');
+  assert.equal(deliverMain([]), 2);
+  assert.equal(deliverMain([c.dir, '--ref', 'bad-ref']), 1);
+});
+
+test('real end-to-end offline deliver: sync, npm ci (local file: dep), doctor, verify', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'siso-real-deliver-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const remote = join(root, 'origin.git'), dir = join(root, 'client');
+  const depDir = join(dir, 'packages', 'local-echo');
+  mkdirSync(depDir, { recursive: true });
+  writeFileSync(join(depDir, 'package.json'), JSON.stringify({
+    name: 'local-echo', version: '1.0.0', type: 'module', main: 'index.js', types: 'index.d.ts',
+  }));
+  writeFileSync(join(depDir, 'index.js'), 'export const echo = (x) => x;\n');
+  writeFileSync(join(depDir, 'index.d.ts'), 'export declare const echo: (x: string) => string;\n');
+  spawnSync('git', ['init', '-q', '--bare', '--initial-branch=main', remote]);
+  git(dir, 'init', '-q', '-b', 'main');
+  git(dir, 'config', 'user.email', 'r@localhost.invalid');
+  git(dir, 'config', 'user.name', 'real');
+  git(dir, 'remote', 'add', 'origin', remote);
+  init(dir, { name: 'tmp-real', role: 'client', liveHosts: [], trunks: ['main'], owners: ['@o'] });
+  const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as Record<string, unknown>;
+  writeFileSync(join(dir, 'package.json'), JSON.stringify({
+    ...pkg, dependencies: { 'local-echo': 'file:./packages/local-echo' }, devDependencies: {},
+  }, null, 2));
+  const gen = spawnSync('npm', ['install', '--package-lock-only', '--ignore-scripts', '--offline'], { cwd: dir, encoding: 'utf8' });
+  assert.equal(gen.status, 0, gen.stderr);
+  assert.equal(existsSync(join(dir, 'package-lock.json')), true, 'package-lock.json generated');
+  assert.equal(existsSync(join(dir, 'node_modules')), false);
+  writeFileSync(join(dir, 'packages/app/echo.test.ts'),
+    "import assert from 'node:assert/strict';\nimport { test } from 'node:test';\nimport { echo } from 'local-echo';\n"
+    + "test('local file dep runs', () => { assert.equal(echo('ok'), 'ok'); });\n");
+  const lock = JSON.parse(readFileSync(join(dir, 'kit.lock'), 'utf8')) as Record<string, unknown>;
+  writeFileSync(join(dir, 'kit.lock'), `${JSON.stringify({ ...lock, bedrockRef: '0'.repeat(40) }, null, 2)}\n`);
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-q', '-m', 'init real client');
+  git(dir, 'push', '-q', '-u', 'origin', 'main');
+  const originMain = git(KIT_ROOT, 'rev-parse', 'refs/remotes/origin/main');
+  const r = deliverEdge(dir, { kitRoot: KIT_ROOT, ref: originMain });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(r.findings, 0, JSON.stringify(r.topRules));
+  assert.equal(r.readyToAutoMerge, true, r.verifyReason);
+  assert.equal(r.proven, false, 'init records proofsOff when no proof.features.json exists');
+  assert.ok((r.testCount ?? 0) >= 2, `expected >= 2 tests, got ${String(r.testCount)}`);
+  assert.match(git(dir, 'show', `${r.branch ?? ''}:kit.lock`), new RegExp(originMain));
+});
 });

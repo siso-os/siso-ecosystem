@@ -1,46 +1,83 @@
-// Verify a staged kit on a separate branch. Only a verified candidate may advertise merge readiness.
+// Deliver a staged kit commit onto a client branch from origin/<default>.
+// Child commands (sync, install, doctor, verify) get PATH, HOME, TMPDIR, LANG, TZ=UTC, SISO_KIT + SISO_DELIVER_ENV.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync, statfsSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, statfsSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
 import { isRecord, parseJson } from '../contract/contract.api.ts';
-import { KIT_ROOT, readLock, resolveUpstream, staleMinorFindings } from './kit.ts';
+import { tapFailures } from '../teeth/index.ts';
+import { KIT_ROOT, readLock, resolveUpstream, staleMinorFindings, type KitLock } from './kit.ts';
 
-const CHECK_SCHEMA = 'siso.autoupdate-check/1';
-const NATIVE = ['tsgo', 'oxlint', 'ast-grep'];
-/** Paths an update may never write: LIVE/frozen trees, plus $SISO_FROZEN_PATHS (comma-separated prefixes). */
-const FROZEN = /(?:^|\/)(?:live|LIVE|frozen)(?:\/|$)/;
-
+const CHECK_SCHEMA = 'siso.autoupdate-check/1', NATIVE = ['tsgo', 'oxlint', 'ast-grep'], BASE_ENV = ['PATH', 'HOME', 'TMPDIR', 'LANG'] as const;
+/** Paths an update may never write: live/frozen (any case), kit.lock params.protectedPaths, SISO_FROZEN_PATHS. */
+const FROZEN = /(?:^|\/)(?:live|frozen)(?:\/|$)/i, SHA40 = /^[0-9a-f]{40}$/, VER_TAG = /^v\d+\.\d+\.\d+$/;
 export interface UpdateFinding { readonly code: string; readonly message: string }
 export interface CheckReport { readonly schema: string; readonly upToDate: boolean; readonly upstream: string; readonly findings: UpdateFinding[] }
-export interface UpdateOptions {
-  readonly upstreamVersion?: string; readonly remote?: string; readonly minFreeGb?: number; readonly dryRun?: boolean
-  readonly syncCmds?: readonly (readonly string[])[]; readonly verifyCmd?: readonly string[]
-  readonly frozen?: readonly string[]
+export interface UpdateOptions { readonly upstreamVersion?: string; readonly remote?: string; readonly minFreeGb?: number }
+export interface EdgeRef { readonly ref: string; readonly findings: UpdateFinding[] }
+export interface DeliverOptions {
+  readonly kitRoot?: string; readonly ref?: string; readonly dryRun?: boolean; readonly syncCmds?: readonly (readonly string[])[]
+  readonly doctorCmd?: readonly string[]; readonly frozen?: readonly string[]
 }
-export interface UpdateResult {
-  readonly ok: boolean; readonly reason?: string; readonly branch?: string; readonly rolledBack?: boolean
-  readonly readyToAutoMerge?: boolean; readonly dryRun?: boolean; readonly check?: CheckReport
+export interface DeliverResult {
+  readonly ok: boolean; readonly reason?: string; readonly ref?: string; readonly from?: string; readonly base?: string
+  readonly branch?: string; readonly ms?: number; readonly findings?: number; readonly topRules?: readonly (readonly [string, number])[]
+  readonly kept?: readonly string[]; readonly readyToAutoMerge?: boolean; readonly existing?: boolean
+  readonly proven?: boolean; readonly testCount?: number; readonly verifyReason?: string; readonly dryRun?: boolean
 }
-
-const run = (cwd: string, cmd: readonly string[]): { ok: boolean; out: string } => {
-  const [bin, ...args] = cmd;
-  const r = spawnSync(bin ?? '', args, { cwd, encoding: 'utf8', env: { ...process.env, TZ: 'UTC' } });
-  return { ok: r.status === 0, out: `${r.stdout ?? ''}${r.stderr ?? ''}${r.error ? String(r.error) : ''}`.trim() };
+interface CmdRun { ok: boolean; status: number | null; signal: NodeJS.Signals | null; error?: Error; out: string; stdout: string }
+const run = (cwd: string, cmd: readonly string[], env: NodeJS.ProcessEnv = { ...process.env, TZ: 'UTC' },
+  opts: { timeout?: number; maxBuffer?: number } = {}): CmdRun => {
+  const r = spawnSync(cmd[0] ?? '', cmd.slice(1), { cwd, encoding: 'utf8', env, maxBuffer: opts.maxBuffer ?? 1 << 26, timeout: opts.timeout });
+  const stdout = r.stdout ?? '', extra = [r.error ? String(r.error) : '', r.signal ? `signal ${r.signal}` : ''].filter(Boolean).join(' ');
+  const out = `${stdout}${r.stderr ?? ''}${extra ? `\n${extra}` : ''}`.trim();
+  return { ok: r.status === 0 && r.error === undefined, status: r.status, signal: r.signal, ...(r.error ? { error: r.error } : {}), out, stdout };
 };
-const git = (cwd: string, ...args: string[]): { ok: boolean; out: string } => run(cwd, ['git', ...args]);
-
-/** The newest vX.Y.Z tag on `remote` (git ls-remote --tags), or null when unreachable. */
+const git = (cwd: string, ...args: string[]): CmdRun => run(cwd, ['git', ...args]);
+const revOk = (cwd: string, r: string): CmdRun => git(cwd, 'rev-parse', '--verify', '--quiet', r);
+const removeWt = (repo: string, dir: string): void => {
+  git(repo, 'worktree', 'remove', '--force', dir); rmSync(dir, { recursive: true, force: true });
+};
+const deliverEnv = (kitRoot: string, base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv => {
+  const env: NodeJS.ProcessEnv = { TZ: 'UTC', SISO_KIT: kitRoot };
+  const extra = (base['SISO_DELIVER_ENV'] ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+  for (const k of [...BASE_ENV, ...extra]) if (k !== 'TZ' && k !== 'SISO_KIT' && base[k] !== undefined) env[k] = base[k];
+  return env;
+};
+const formatFailure = (label: string, r: CmdRun, limit = 20): string => {
+  const code = r.error ? String(r.error) : `exit ${String(r.status)}${r.signal ? ` (${r.signal})` : ''}`;
+  const fails = tapFailures(r.out, 12), seen = new Set(fails), budget = Math.max(0, limit - fails.length);
+  const tail = budget > 0 ? r.out.split('\n').map((l) => l.trimEnd()).filter((l) => l && !seen.has(l)).slice(-budget) : [];
+  return `${label}: ${code}${fails.length + tail.length > 0 ? `\n${[...fails, ...tail].join('\n')}` : ''}`;
+};
+const parseTestCount = (text: string): number => {
+  const m = [...text.matchAll(/verify: (?:GREEN|RED) \([^)]*tests (?:GREEN|RED): (\d+) tests\b/gm)].at(-1)
+    ?? [...text.matchAll(/strict-test-assert: (?:GREEN|RED) \((\d+) tests\b/gm)].at(-1)
+    ?? [...text.matchAll(/^(?:#|ℹ) tests (\d+)$/gm)].at(-1);
+  return m?.[1] === undefined ? 0 : Number(m[1]);
+};
+const matchesProtected = (p: string, e: string): boolean => {
+  const n = e.replace(/^\.\//, '').replace(/\/+$/, '');
+  return n !== '' && (p === n || p.startsWith(`${n}/`));
+};
+const readJsonText = (t: string): unknown => {
+  try { return parseJson(t.slice(Math.max(0, t.indexOf('{')))); } catch (e) { if (e instanceof SyntaxError) return null; throw e; }
+};
+const readLockAt = (repo: string, rev: string): KitLock | string => {
+  const raw = git(repo, 'show', `${rev}:kit.lock`);
+  if (!raw.ok) return `kit.lock missing at ${rev.slice(0, 12)}: ${raw.out}`;
+  const tmp = mkdtempSync(join(tmpdir(), 'siso-lock-'));
+  try { writeFileSync(join(tmp, 'kit.lock'), raw.stdout); return readLock(tmp); } finally { rmSync(tmp, { recursive: true, force: true }); }
+};
 function remoteVersion(repo: string, remote: string): string | null {
   const r = git(repo, 'ls-remote', '--tags', '--refs', remote);
   const tags = r.ok ? [...r.out.matchAll(/refs\/tags\/v(\d+\.\d+\.\d+)$/gm)].map((m) => m[1] ?? '') : [];
   const key = (v: string): number => v.split('.').reduce((n, p) => n * 1e6 + Number(p), 0);
   return tags.toSorted((a, b) => key(a) - key(b)).at(-1) ?? null;
 }
-
 export function checkUpdates(repo: string, opts: UpdateOptions = {}): CheckReport {
-  const findings: UpdateFinding[] = [];
-  const add = (code: string, message: string): void => { findings.push({ code, message }); };
+  const findings: UpdateFinding[] = [], add = (code: string, message: string): void => { findings.push({ code, message }); };
   const fromRemote = opts.remote === undefined ? null : remoteVersion(repo, opts.remote);
   const upstream = opts.upstreamVersion ?? fromRemote ?? resolveUpstream(repo).version;
   if (opts.remote !== undefined && fromRemote === null) add('UPSTREAM_UNKNOWN', 'No published version resolved from the requested remote.');
@@ -51,151 +88,155 @@ export function checkUpdates(repo: string, opts: UpdateOptions = {}): CheckRepor
   } else add('KIT_MISSING', 'No kit.lock. Run siso-kit init before checking for updates.');
   for (const name of NATIVE) {
     const bin = join(repo, 'node_modules', '.bin', name);
-    const where = `${process.platform}-${process.arch}`;
-    if (existsSync(bin) && !run(repo, [bin, '--version']).ok) add('NATIVE_BINARY_BROKEN', `${name} --version fails on ${where}: npm ci`);
+    if (existsSync(bin) && !run(repo, [bin, '--version']).ok) {
+      add('NATIVE_BINARY_BROKEN', `${name} --version fails on ${process.platform}-${process.arch}: npm ci`);
+    }
   }
-  const floor = opts.minFreeGb ?? 15;
-  const fs = statfsSync(repo);
-  const freeGb = (fs.bavail * fs.bsize) / 1024 ** 3;
+  const floor = opts.minFreeGb ?? 15, fs = statfsSync(repo), freeGb = (fs.bavail * fs.bsize) / 1024 ** 3;
   if (freeGb < floor) add('DISK_BELOW_FLOOR', `${freeGb.toFixed(1)} GiB free, floor ${floor} GiB (siso disk status)`);
   return { schema: CHECK_SCHEMA, upToDate: findings.length === 0, upstream, findings };
 }
-
-/** Cut `branch` from `base` in a temp worktree, run the syncs, refuse a frozen path, run `gate` (a reason fails it), and
- *  commit with `message` (null: nothing to commit). Any failure deletes the branch; the checked-out tree is never touched. */
-function landOnBranch(repo: string, branch: string, base: string, syncs: readonly (readonly string[])[], frozenPrefixes: readonly string[],
-  gate: (stage: string) => string | null, message: (touched: number) => string | null,
-  synced: (r: { ok: boolean; out: string }) => boolean = (r) => r.ok,
-  afterCommit?: (stage: string) => void): { ok: boolean; reason?: string; rolledBack?: boolean } {
-  const stage = mkdtempSync(join(tmpdir(), 'siso-land-wt-'));
-  const made = git(repo, 'worktree', 'add', '-q', '-b', branch, stage, base);
-  if (!made.ok) { rmSync(stage, { recursive: true, force: true }); return { ok: false, reason: `BRANCH_EXISTS: ${made.out}` }; }
-  const cleanup = (): void => { git(repo, 'worktree', 'remove', '--force', stage); rmSync(stage, { recursive: true, force: true }); };
-  const fail = (reason: string): { ok: false; reason: string; rolledBack: true } => {
-    cleanup(); git(repo, 'branch', '-D', '-q', branch); return { ok: false, reason, rolledBack: true };
-  };
-  try {
-    for (const cmd of syncs) {
-      const r = run(stage, cmd);
-      if (!synced(r)) return fail(`SYNC_FAILED: ${r.out.split('\n').slice(-3).join(' ')}`);
-    }
-    const prefixes = [...frozenPrefixes, ...(process.env['SISO_FROZEN_PATHS'] ?? '').split(',').filter(Boolean)];
-    const touched = [...new Set(git(stage, 'ls-files', '-m', '-d', '-o', '--exclude-standard').out.split('\n').filter(Boolean))];
-    const frozen = touched.filter((p) => FROZEN.test(p) || prefixes.some((f) => p.startsWith(f)));
-    if (frozen.length > 0) return fail(`FROZEN_PATH_BLOCKED: ${frozen.slice(0, 5).join(', ')}`);
-    const refused = gate(stage);
-    if (refused !== null) return fail(refused);
-    const msg = message(touched.length);
-    if (msg !== null) {
-      git(stage, 'add', '-A');
-      const c = git(stage, '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', msg);
-      if (!c.ok) return fail(`COMMIT_FAILED: ${c.out}`);
-      afterCommit?.(stage);
-    }
-    cleanup();
-    return { ok: true };
-  } catch (err) { return fail(`UNEXPECTED_ERROR: ${err instanceof Error ? err.message : String(err)}`); }
-}
-
-export function applyUpdate(repo: string, opts: UpdateOptions = {}): UpdateResult {
-  const status = git(repo, 'status', '--porcelain');
-  if (!status.ok) return { ok: false, reason: `NOT_A_GIT_REPO: ${status.out}` };
-  if (status.out !== '') return { ok: false, reason: 'DIRTY_WORKTREE: commit or stash first; an update never mixes with local edits' };
-  const check = checkUpdates(repo, opts);
-  const branch = `kit/v${check.upstream}`;
-  if (opts.dryRun === true) return { ok: true, dryRun: true, branch, check };
-  const blocked = check.findings.find(f => f.code === 'UPSTREAM_UNKNOWN' || f.code === 'KIT_MISSING');
-  if (blocked) return { ok: false, reason: blocked.message, check };
-  const prior = git(repo, 'rev-parse', '--abbrev-ref', 'HEAD').out;
-  if (prior === 'HEAD' || prior === '') return { ok: false, reason: 'DETACHED_HEAD: check out a branch first' };
-  const verify = opts.verifyCmd ?? ['npm', 'run', 'verify'];
-  const syncs = opts.syncCmds ?? [[process.execPath, join(KIT_ROOT, 'bin/siso-kit.ts'), 'sync', '.']];
-  const r = landOnBranch(repo, branch, prior, syncs, opts.frozen ?? [], (stage) => {
-    const v = run(stage, verify);
-    return v.ok ? null : `VERIFY_FAILED: ${verify.join(' ')}: ${v.out.split('\n').slice(-3).join(' ')}`;
-  }, (touched) => (touched > 0 ? `kit: update to v${check.upstream} (siso autoupdate, verify green)` : null));
-  return r.ok ? { ok: true, branch, readyToAutoMerge: true, check } : { ok: false, rolledBack: r.rolledBack === true, reason: r.reason ?? '', branch, check };
-}
-
-// ---- edge channel: any committed, pushed kit commit reaches a client in seconds -----------------------------------
-// The client still pins an exact commit (kit.lock bedrockRef; the launcher materializes it anywhere). No tag and no
-// certification wait on the critical path: the heavy tier runs after merge (DECISIONS row 223).
-export interface EdgeRef { readonly ref: string; readonly findings: UpdateFinding[] }
 /** The kit's HEAD when deliverable: committed (clean tree) and pushed (on a remote-tracking branch, so CI can fetch it). */
 export function edgeRef(kitRoot: string = KIT_ROOT): EdgeRef {
-  const findings: UpdateFinding[] = [];
-  const ref = git(kitRoot, 'rev-parse', 'HEAD').out;
-  if (!/^[0-9a-f]{40}$/.test(ref)) return { ref: '', findings: [{ code: 'KIT_NO_HEAD', message: `${kitRoot} is not a git checkout` }] };
+  const findings: UpdateFinding[] = [], ref = git(kitRoot, 'rev-parse', 'HEAD').out;
+  if (!SHA40.test(ref)) return { ref: '', findings: [{ code: 'KIT_NO_HEAD', message: `${kitRoot} is not a git checkout` }] };
   if (git(kitRoot, 'status', '--porcelain').out !== '') findings.push({ code: 'KIT_DIRTY', message: 'uncommitted changes: deliver only a committed kit' });
   if (git(kitRoot, 'branch', '-r', '--contains', ref).out === '') {
     findings.push({ code: 'KIT_UNPUBLISHED', message: `${ref.slice(0, 12)} is on no remote branch: push it first (CI checks bedrockRef out of the remote)` });
   }
   return { ref, findings };
 }
-
-export interface DeliverOptions {
-  readonly kitRoot?: string; readonly dryRun?: boolean; readonly syncCmds?: readonly (readonly string[])[]
-  readonly doctorCmd?: readonly string[]; readonly frozen?: readonly string[]
+function resolveTargetKit(kitRoot: string, requested?: string):
+  { ok: true; ref: string; root: string; cleanup: () => void } | { ok: false; reason: string; ref?: string } {
+  if (requested === undefined) {
+    const edge = edgeRef(kitRoot);
+    return edge.findings.length > 0 ? { ok: false, reason: edge.findings.map((f) => `${f.code}: ${f.message}`).join('; '), ref: edge.ref }
+      : { ok: true, ref: edge.ref, root: kitRoot, cleanup: () => {} };
+  }
+  if (!SHA40.test(requested) && !VER_TAG.test(requested)) return { ok: false, reason: `INVALID_REF: expected 40-hex commit or vX.Y.Z, got ${requested}` };
+  if (git(kitRoot, 'remote', 'get-url', 'origin').ok) {
+    const f = git(kitRoot, 'fetch', '--quiet', '--tags', 'origin');
+    if (!f.ok) return { ok: false, reason: formatFailure('KIT_FETCH_FAILED', f, 5) };
+  }
+  if (!revOk(kitRoot, 'refs/remotes/origin/main^{commit}').ok) return { ok: false, reason: 'KIT_NO_ORIGIN_MAIN: kit has no origin/main' };
+  const sha = revOk(kitRoot, VER_TAG.test(requested) ? `refs/tags/${requested}^{commit}` : `${requested}^{commit}`).out;
+  if (!SHA40.test(sha)) return { ok: false, reason: `REF_NOT_FOUND: ${requested}` };
+  if (!git(kitRoot, 'merge-base', '--is-ancestor', sha, 'refs/remotes/origin/main').ok) {
+    return { ok: false, reason: `REF_NOT_ON_MAIN: ${requested} (${sha.slice(0, 12)}) is not an ancestor of origin/main`, ref: sha };
+  }
+  if (sha === git(kitRoot, 'rev-parse', 'HEAD').out && git(kitRoot, 'status', '--porcelain').out === '') {
+    return { ok: true, ref: sha, root: kitRoot, cleanup: () => {} };
+  }
+  const kitStage = mkdtempSync(join(tmpdir(), 'siso-kit-wt-')), added = git(kitRoot, 'worktree', 'add', '-q', '--detach', kitStage, sha);
+  const cleanup = (): void => removeWt(kitRoot, kitStage);
+  if (!added.ok) { rmSync(kitStage, { recursive: true, force: true }); return { ok: false, reason: formatFailure('KIT_WORKTREE_FAILED', added, 5), ref: sha }; }
+  if (existsSync(join(kitStage, 'package-lock.json'))) {
+    const inst = run(kitStage, ['npm', 'ci', '--ignore-scripts'], deliverEnv(kitStage));
+    if (!inst.ok) { cleanup(); return { ok: false, reason: formatFailure('KIT_INSTALL_FAILED', inst), ref: sha }; }
+  }
+  return { ok: true, ref: sha, root: kitStage, cleanup };
 }
-export interface DeliverResult {
-  readonly ok: boolean; readonly reason?: string; readonly ref?: string; readonly from?: string; readonly branch?: string; readonly ms?: number
-  readonly findings?: number; readonly topRules?: readonly (readonly [string, number])[]; readonly kept?: readonly string[]
-  readonly readyToAutoMerge?: boolean; readonly dryRun?: boolean
+function resolveClientBase(repo: string): { ok: true; sha: string } | { ok: false; reason: string } {
+  const fetched = git(repo, 'fetch', '--quiet', 'origin');
+  if (!fetched.ok) {
+    const origin = git(repo, 'remote', 'get-url', 'origin');
+    return { ok: false, reason: !origin.ok ? `NO_ORIGIN: ${origin.out || 'client has no origin remote'}` : formatFailure('FETCH_FAILED', fetched, 5) };
+  }
+  let ref = git(repo, 'symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD').out;
+  if (!ref) {
+    const m = /^ref: refs\/heads\/(\S+)\tHEAD$/m.exec(git(repo, 'ls-remote', '--symref', 'origin', 'HEAD').stdout);
+    ref = m?.[1] ? `origin/${m[1]}` : ['origin/main', 'origin/master'].find((r) => revOk(repo, `refs/remotes/${r}^{commit}`).ok) ?? '';
+  }
+  const sha = ref ? revOk(repo, `refs/remotes/${ref}^{commit}`).out : '';
+  return SHA40.test(sha) ? { ok: true, sha } : { ok: false, reason: 'BASE_NOT_FOUND: cannot resolve origin default branch' };
 }
-
-/** Preserve reviewable findings on the edge branch. Verify only clean candidates, against their committed pin. */
+/** Stage a kit commit from client origin/<default> in a detached worktree, install, run doctor and verify, update branch idempotently. */
 export function deliverEdge(repo: string, opts: DeliverOptions = {}): DeliverResult {
-  const t0 = performance.now(), kitRoot = opts.kitRoot ?? KIT_ROOT, edge = edgeRef(kitRoot);
-  if (edge.findings.length > 0) return { ok: false, reason: edge.findings.map((f) => `${f.code}: ${f.message}`).join('; '), ref: edge.ref };
-  const lock = readLock(repo);
-  if (typeof lock === 'string') return { ok: false, reason: `KIT_LOCK_INVALID: ${lock}` };
-  if (lock.bedrockRef === edge.ref) return { ok: true, reason: 'UP_TO_DATE', ref: edge.ref, from: lock.bedrockRef };
-  const branch = `kit/edge-${edge.ref.slice(0, 7)}`, node = process.execPath, base = { ref: edge.ref, from: lock.bedrockRef, branch };
-  if (opts.dryRun === true) return { ok: true, dryRun: true, ...base };
-  const syncs = opts.syncCmds ?? [[node, join(kitRoot, 'bin/siso-kit.ts'), 'sync', '.']];
-  const counts = new Map<string, number>();
-  let total = 0, readyToAutoMerge = false, clean = false;
-  // siso-kit sync exits 1 when it kept a client's local edit to a kit file: delivered all the same (the edit survives,
-  // doctor reports the drift); only a sync that never printed its summary failed.
-  const kept: string[] = [];
-  const synced = (x: { ok: boolean; out: string }): boolean => {
-    kept.push(...[...x.out.matchAll(/^ {2}kept (\S+):/gm)].map((m) => m[1] ?? ''));
-    return x.ok || (opts.syncCmds === undefined && /^sync: \d+ updated, \d+ unchanged, \d+ kept local edits$/m.test(x.out));
-  };
-  const r = landOnBranch(repo, branch, 'HEAD', syncs, opts.frozen ?? [], (stage) => {
-    const cmd = opts.doctorCmd ?? [node, join(stage, '.agents', 'siso-kit.ts'), 'doctor', '.', '--json'];
-    const env = { ...process.env, TZ: 'UTC', SISO_KIT: kitRoot };
-    const d = spawnSync(cmd[0] ?? '', cmd.slice(1), { cwd: stage, encoding: 'utf8', maxBuffer: 1 << 28, env });
-    const report = readJsonText(d.stdout ?? '');
-    const found: unknown[] | null = isRecord(report) && Array.isArray(report['findings']) ? report['findings'] : null;
-    const tail = (d.stderr ?? '').trim().split('\n').slice(-3).join(' ');
-    if (found === null || (d.status !== 0 && d.status !== 1)) return `DOCTOR_CRASHED: exit ${String(d.status)}: ${tail}`;
-    for (const f of found) { const rule = isRecord(f) && typeof f['rule'] === 'string' ? f['rule'] : '?'; counts.set(rule, (counts.get(rule) ?? 0) + 1); }
-    total = found.length;
-    clean = d.status === 0 && isRecord(report) && report['ok'] === true && total === 0 && kept.length === 0;
-    return null;
-  }, () => `kit: edge ${edge.ref.slice(0, 12)} (siso deliver; doctor completed, ${total} finding(s))`, synced, (stage) => {
-    if (!clean) return;
-    const candidate = readLock(stage), before = git(stage, 'rev-parse', 'HEAD');
-    if (typeof candidate === 'string' || candidate.bedrockRef !== edge.ref || !before.ok) return;
-    const v = spawnSync('npm', ['run', 'verify'], { cwd: stage, env: { ...process.env, TZ: 'UTC', SISO_KIT: kitRoot }, stdio: 'ignore', timeout: 300_000 });
-    const status = git(stage, 'status', '--porcelain');
-    readyToAutoMerge = v.status === 0 && status.ok && status.out === '' && git(stage, 'rev-parse', 'HEAD').out === before.out;
-  });
-  if (!r.ok) return { ok: false, reason: r.reason ?? '', ...base };
-  const topRules = [...counts].toSorted((x, y) => y[1] - x[1]).slice(0, 5);
-  return { ok: true, ...base, findings: total, topRules, kept, ms: Math.round(performance.now() - t0), readyToAutoMerge };
+  const t0 = performance.now(), kit = resolveTargetKit(opts.kitRoot ?? KIT_ROOT, opts.ref);
+  if (!kit.ok) return { ok: false, reason: kit.reason, ...(kit.ref ? { ref: kit.ref } : {}) };
+  try {
+    const baseRes = resolveClientBase(repo);
+    if (!baseRes.ok) return { ok: false, reason: baseRes.reason, ref: kit.ref };
+    const lock = readLockAt(repo, baseRes.sha);
+    if (typeof lock === 'string') return { ok: false, reason: `KIT_LOCK_INVALID: ${lock}`, ref: kit.ref, base: baseRes.sha };
+    const branch = `kit/edge-${kit.ref.slice(0, 7)}`, meta = { ref: kit.ref, from: lock.bedrockRef, base: baseRes.sha, branch };
+    const upToDate = { ok: true, reason: 'UP_TO_DATE', ref: kit.ref, from: lock.bedrockRef, base: baseRes.sha, readyToAutoMerge: false };
+    if (lock.bedrockRef === kit.ref) return upToDate;
+    if (opts.dryRun === true) return { ok: true, dryRun: true, ...meta };
+    const env = deliverEnv(kit.root), node = process.execPath, stage = mkdtempSync(join(tmpdir(), 'siso-land-wt-'));
+    const made = git(repo, 'worktree', 'add', '-q', '--detach', stage, baseRes.sha);
+    if (!made.ok) { rmSync(stage, { recursive: true, force: true }); return { ok: false, reason: formatFailure('WORKTREE_FAILED', made, 5), ...meta }; }
+    const kept: string[] = [], counts = new Map<string, number>();
+    const done = (r: DeliverResult): DeliverResult => { removeWt(repo, stage); return r; };
+    const fail = (reason: string): DeliverResult => done({ ok: false, reason, ...meta });
+    try {
+      for (const cmd of opts.syncCmds ?? [[node, join(kit.root, 'bin/siso-kit.ts'), 'sync', '.']]) {
+        const x = run(stage, cmd, env);
+        kept.push(...[...x.out.matchAll(/^ {2}kept (\S+):/gm)].map((m) => m[1] ?? ''));
+        if (!x.ok && !(opts.syncCmds === undefined && /^sync: \d+ updated, \d+ unchanged, \d+ kept local edits$/m.test(x.out))) {
+          return fail(formatFailure('SYNC_FAILED', x, 10));
+        }
+      }
+      const prefixes = [...(opts.frozen ?? []), ...(lock.params.protectedPaths ?? []), ...(process.env['SISO_FROZEN_PATHS'] ?? '').split(',').filter(Boolean)];
+      const touched = [...new Set([...git(stage, 'ls-files', '-m', '-d', '-o', '--exclude-standard').out.split('\n'),
+        ...git(stage, 'diff', '--cached', '--name-only').out.split('\n')].filter(Boolean))];
+      const blocked = touched.filter((p) => FROZEN.test(p) || prefixes.some((f) => matchesProtected(p, f)));
+      if (blocked.length > 0) return fail(`FROZEN_PATH_BLOCKED: ${blocked.slice(0, 5).join(', ')}`);
+      if (touched.length === 0) {
+        if (revOk(repo, `refs/heads/${branch}^{tree}`).out === git(repo, 'rev-parse', `${baseRes.sha}^{tree}`).out) git(repo, 'branch', '-D', '-q', branch);
+        return done(upToDate);
+      }
+      if (existsSync(join(stage, 'package-lock.json')) && !existsSync(join(stage, 'node_modules'))) {
+        const inst = run(stage, ['npm', 'ci', '--ignore-scripts'], env);
+        if (!inst.ok) return fail(formatFailure('INSTALL_FAILED', inst));
+      }
+      const d = run(stage, opts.doctorCmd ?? [node, join(stage, '.agents', 'siso-kit.ts'), 'doctor', '.', '--json'], env, { maxBuffer: 1 << 28 });
+      const report = readJsonText(d.stdout), found = isRecord(report) && Array.isArray(report['findings']) ? report['findings'] : null;
+      if (found === null || (d.status !== 0 && d.status !== 1) || d.error !== undefined) return fail(formatFailure('DOCTOR_CRASHED', d));
+      for (const f of found) { const r = isRecord(f) && typeof f['rule'] === 'string' ? f['rule'] : '?'; counts.set(r, (counts.get(r) ?? 0) + 1); }
+      const total = found.length, clean = d.status === 0 && isRecord(report) && report['ok'] === true && total === 0 && kept.length === 0;
+      git(stage, 'add', '-A', '--', '.', ':!node_modules');
+      const c = git(stage, '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', `kit: edge ${kit.ref.slice(0, 12)} (siso deliver; ${total} finding(s))`);
+      if (!c.ok) return fail(formatFailure('COMMIT_FAILED', c, 5));
+      const newCommit = git(stage, 'rev-parse', 'HEAD').out, newTree = git(stage, 'rev-parse', 'HEAD^{tree}').out;
+      const oldTree = revOk(repo, `refs/heads/${branch}^{tree}`), existing = oldTree.ok && oldTree.out === newTree;
+      if (!existing && git(repo, 'symbolic-ref', '--quiet', '--short', 'HEAD').out === branch) return fail(`BRANCH_CHECKED_OUT: ${branch} is checked out`);
+      const cand = readLock(stage), proofsOff = typeof cand === 'string' ? lock.params.proofsOff !== undefined : cand.params.proofsOff !== undefined;
+      let readyToAutoMerge = false, testCount = 0, proven = false, verifyReason: string | undefined;
+      if (clean && typeof cand !== 'string' && cand.bedrockRef === kit.ref) {
+        const v = run(stage, ['npm', 'run', 'verify'], env, { timeout: 300_000, maxBuffer: 1 << 26 });
+        const st = git(stage, 'status', '--porcelain', '--', '.', ':!node_modules');
+        const cleanTree = st.ok && st.out === '' && git(stage, 'rev-parse', 'HEAD').out === newCommit;
+        testCount = parseTestCount(v.out);
+        proven = !proofsOff && testCount > 0;
+        readyToAutoMerge = v.ok && cleanTree && testCount > 0;
+        verifyReason = !v.ok ? formatFailure('VERIFY_FAILED', v)
+          : !cleanTree ? 'VERIFY_DIRTY: verify modified the working tree or HEAD'
+          : testCount === 0 ? 'VERIFY_NO_TESTS: verify passed but ran 0 tests' : undefined;
+      }
+      if (!existing) {
+        const upd = git(repo, 'update-ref', `refs/heads/${branch}`, newCommit);
+        if (!upd.ok) return fail(formatFailure('UPDATE_REF_FAILED', upd, 5));
+      }
+      const topRules = [...counts].toSorted((x, y) => y[1] - x[1]).slice(0, 5);
+      return done({ ok: true, ...meta, findings: total, topRules, kept, ms: Math.round(performance.now() - t0),
+        readyToAutoMerge, proven, testCount, ...(existing ? { existing: true } : {}), ...(verifyReason ? { verifyReason } : {}) });
+    } catch (err) { return fail(`UNEXPECTED_ERROR: ${err instanceof Error ? err.message : String(err)}`); }
+  } finally { kit.cleanup(); }
 }
-
-const readJsonText = (text: string): unknown => {
-  try { return parseJson(text.slice(Math.max(0, text.indexOf('{')))); } catch (error) { if (error instanceof SyntaxError) return null; throw error; }
-};
-
-/** `siso deliver <client-dir> [--dry-run]`: prints the DeliverResult as JSON; exit 0 delivered or up to date, 1 refused, 2 usage. */
+/** `siso deliver <client-dir> [--ref <40-hex|vX.Y.Z>] [--dry-run]`: prints DeliverResult JSON; exit 0 ok, 1 refused, 2 usage. */
 export function deliverMain(args: readonly string[]): number {
-  const target = args.find((a) => !a.startsWith('-'));
-  if (target === undefined) { process.stderr.write('usage: siso deliver <client-dir> [--dry-run]: re-pin it to this committed, pushed kit\n'); return 2; }
-  const res = deliverEdge(resolve(target), { dryRun: args.includes('--dry-run') });
+  let parsed;
+  try { parsed = parseArgs({ args: [...args], allowPositionals: true, options: { 'dry-run': { type: 'boolean' }, ref: { type: 'string' } } }); }
+  catch (e) { process.stderr.write(`siso deliver: ${e instanceof Error ? e.message : String(e)}\n`); return 2; }
+  const target = parsed.positionals[0];
+  if (target === undefined) {
+    process.stderr.write('usage: siso deliver <client-dir> [--ref <40-hex|vX.Y.Z>] [--dry-run]\n'
+      + '  env: SISO_DELIVER_ENV=VAR1,VAR2 adds allowlisted env vars for child commands\n');
+    return 2;
+  }
+  const opts: DeliverOptions = { dryRun: parsed.values['dry-run'] === true, ...(parsed.values.ref === undefined ? {} : { ref: parsed.values.ref }) };
+  const res = deliverEdge(resolve(target), opts);
   process.stdout.write(`${JSON.stringify(res, null, 2)}\n`);
   return res.ok ? 0 : 1;
 }

@@ -9,8 +9,8 @@ export { adoptRule, BASELINE_FILE, checkRatchet, countViolations, parseBaseline,
 export type { Baseline as RatchetBaseline, Counts as RatchetCounts, Edit as CodemodEdit, Regression as RatchetRegression, Rule as RatchetRule, SyncInput, SyncResult } from './ratchet-codemod.ts';
 export { addGraftModule, GRAFT_LOCK, GRAFT_SCHEMA, GRAFTABLE_MODULES, scanBrownfieldRepo, upgradeGraftModules } from './adopt.ts';
 export type { AdoptScanReport, GraftLockFile, GraftModuleSpec, ScanCounts } from './adopt.ts';
-export { applyUpdate, checkUpdates, deliverEdge, deliverMain, edgeRef } from './auto-update.ts';
-export type { CheckReport, DeliverOptions, DeliverResult, EdgeRef, UpdateFinding, UpdateOptions, UpdateResult } from './auto-update.ts';
+export { checkUpdates, deliverEdge, deliverMain, edgeRef } from './auto-update.ts';
+export type { CheckReport, DeliverOptions, DeliverResult, EdgeRef, UpdateFinding, UpdateOptions } from './auto-update.ts';
 export { main as autoupdateMain } from './bin/siso-autoupdate.ts';
 export { runCrater } from './crater.ts';
 export type { CraterCheck, CraterResult } from './crater.ts';
