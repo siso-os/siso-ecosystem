@@ -5,14 +5,11 @@ would it look like? Bedrock works backwards from there. It takes every problem i
 would be, finds the best answer anyone has today, and keeps closing the distance.
 
 - **God Questions** are the biggest of those problems. They are never closed, only answered better.
-- **The raw material is everything:** white papers, philosophy, first principles, debates, new inventions, other teams'
-  code, and every mistake we have made.
-- **Answers become real things:** checks that refuse a mistake for good, benchmarks, infrastructure, shared code, and
-  knowledge any agent can use.
+- **The raw material is everything:** white papers, philosophy, first principles, debates, other teams' code, our mistakes.
+- **Answers become real things:** checks that refuse a mistake for good, benchmarks, infrastructure, shared code, knowledge.
 - **It compounds.** A better answer lifts everything built on it, and each stronger model attacks the questions again.
 
-Read [What Bedrock is](GOALS/BEDROCK.md) first. For the shared code client products run, read
-[Build on Bedrock](GOALS/BUILD-ON-BEDROCK.md).
+Read [What Bedrock is](GOALS/BEDROCK.md) first, then [Build on Bedrock](GOALS/BUILD-ON-BEDROCK.md) for the shared code.
 
 **Agent Kit is the same idea for agents**: everything we know about making them capable. Start with
 [What Agent Kit is](GOALS/AGENT-KIT.md).
