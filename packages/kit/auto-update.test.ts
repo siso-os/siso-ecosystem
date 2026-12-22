@@ -1,7 +1,7 @@
 // auto-update E2E tests over temp git repos covering unattended delivery safety guarantees.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, test, type TestContext } from 'node:test';
@@ -267,6 +267,11 @@ test('8: proven and testCount reflect proofsOff and test count; 0 tests blocks r
     const r = deliverEdge(c.dir, { kitRoot: k.dir, syncCmds: [pinTo(ref)], doctorCmd: DOCTOR_OK });
     assert.deepEqual([r.ok, r.readyToAutoMerge, r.proven, r.testCount], [true, ready, proven, tests], label);
     if (tests === 0) assert.match(r.verifyReason ?? '', /^VERIFY_NO_TESTS:/);
+    // Asked to skip them, it runs no test, says so, and never calls the result ready.
+    git(c.dir, 'branch', '-D', '-q', r.branch ?? '');
+    const s = deliverEdge(c.dir, { kitRoot: k.dir, syncCmds: [pinTo(ref)], doctorCmd: DOCTOR_OK, skipVerify: true });
+    assert.deepEqual([s.ok, s.findings, s.readyToAutoMerge, s.proven, s.testCount], [true, 0, false, false, 0], label);
+    assert.match(s.verifyReason ?? '', /^VERIFY_SKIPPED:/);
   }
 });
 
@@ -344,13 +349,20 @@ test('real end-to-end offline deliver: sync, npm ci (local file: dep), doctor, v
   git(dir, 'add', '-A');
   git(dir, 'commit', '-q', '-m', 'init real client');
   git(dir, 'push', '-q', '-u', 'origin', 'main');
-  const originMain = git(KIT_ROOT, 'rev-parse', 'refs/remotes/origin/main');
-  const r = deliverEdge(dir, { kitRoot: KIT_ROOT, ref: originMain });
+  // This commit's own kit, released on a main of its own: a checkout under test need not have an origin/main.
+  const kitRoot = join(root, 'kit');
+  assert.equal(spawnSync('git', ['clone', '-q', '--shared', KIT_ROOT, kitRoot]).status, 0);
+  const released = git(kitRoot, 'rev-parse', 'HEAD');
+  git(kitRoot, 'remote', 'remove', 'origin');
+  git(kitRoot, 'update-ref', 'refs/remotes/origin/main', released);
+  writeFileSync(join(kitRoot, '.git/info/exclude'), 'node_modules\n');
+  symlinkSync(join(KIT_ROOT, 'node_modules'), join(kitRoot, 'node_modules'));
+  const r = deliverEdge(dir, { kitRoot, ref: released });
   assert.equal(r.ok, true, JSON.stringify(r));
   assert.equal(r.findings, 0, JSON.stringify(r.topRules));
   assert.equal(r.readyToAutoMerge, true, r.verifyReason);
   assert.equal(r.proven, false, 'init records proofsOff when no proof.features.json exists');
   assert.ok((r.testCount ?? 0) >= 2, `expected >= 2 tests, got ${String(r.testCount)}`);
-  assert.match(git(dir, 'show', `${r.branch ?? ''}:kit.lock`), new RegExp(originMain));
+  assert.match(git(dir, 'show', `${r.branch ?? ''}:kit.lock`), new RegExp(released));
 });
 });

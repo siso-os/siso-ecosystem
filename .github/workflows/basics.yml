@@ -1,0 +1,90 @@
+# Reusable baseline check for any repository in any language.
+# Checks PR diff for: secrets (pinned gitleaks, redacted), new unrun tests, workflow safety, conflict markers, blob cap.
+name: basics
+on:
+  workflow_call:
+    inputs:
+      runs-on:
+        description: Runner label for the check job
+        type: string
+        default: ubuntu-24.04
+      blob-cap:
+        description: Most bytes one pull request may add to one file
+        type: number
+        default: 2097152
+      mode:
+        description: 'block (fail on findings) or report (warn on findings, still fail if a check cannot run)'
+        type: string
+        default: block
+permissions:
+  contents: read
+jobs:
+  basics:
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: 5
+    env:
+      TZ: UTC
+      NODE_COMPILE_CACHE: ${{ github.workspace }}/../.siso-node-compile-cache
+    steps:
+      - name: Isolate Node compile cache
+        env:
+          NODE_COMPILE_CACHE: ${{ runner.temp }}/siso-node-compile-cache
+        run: echo "NODE_COMPILE_CACHE=$NODE_COMPILE_CACHE" >> "$GITHUB_ENV"
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .siso-basics-engine
+          persist-credentials: false
+          fetch-depth: 1
+          fetch-tags: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.22.3
+      - name: Install pinned gitleaks
+        run: |
+          set -eu
+          CACHE="$HOME/.cache/siso-basics-tools/gitleaks-8.30.1"
+          mkdir -p "$CACHE/bin"
+          if [ ! -x "$CACHE/bin/gitleaks" ]; then
+            cd "$RUNNER_TEMP"
+            case "$(uname -s)-$(uname -m)" in
+              Linux-x86_64) build=linux_x64 sum=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb ;;
+              Linux-aarch64) build=linux_arm64 sum=e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080 ;;
+              Darwin-arm64) build=darwin_arm64 sum=b40ab0ae55c505963e365f271a8d3846efbc170aa17f2607f13df610a9aeb6a5 ;;
+              Darwin-x86_64) build=darwin_x64 sum=dfe101a4db2255fc85120ac7f3d25e4342c3c20cf749f2c20a18081af1952709 ;;
+              *) echo "gitleaks has no build for this runner" >&2; exit 2 ;;
+            esac
+            curl -fsSLo gitleaks.tgz "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_$build.tar.gz"
+            echo "$sum  gitleaks.tgz" | shasum -a 256 -c -
+            tar -xzf gitleaks.tgz -C "$CACHE/bin" gitleaks
+          fi
+          echo "$CACHE/bin" >> "$GITHUB_PATH"
+      - name: Run siso-basics
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BLOB_CAP: ${{ inputs.blob-cap }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          set -eu
+          if [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ]; then
+            if git rev-parse --verify --quiet HEAD~1 >/dev/null; then
+              BASE_SHA="$(git rev-parse HEAD~1)"
+            else
+              echo "siso-basics: cannot determine base commit SHA" >&2
+              exit 2
+            fi
+          fi
+          # Out of the checked-out repo first: the scan for tests nothing runs would read the engine's own scripts as the caller's.
+          rm -rf "$RUNNER_TEMP/siso-basics-engine"
+          mv .siso-basics-engine "$RUNNER_TEMP/siso-basics-engine"
+          node "$RUNNER_TEMP/siso-basics-engine/bin/siso-basics.ts" \
+            --repo . \
+            --base "$BASE_SHA" \
+            --blob-cap "$BLOB_CAP" \
+            --mode "$MODE" \
+            --summary "$GITHUB_STEP_SUMMARY"
