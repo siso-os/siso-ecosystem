@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, it } from 'node:test';
-import { formatAnswer, loadShelf, stem } from './index.ts';
+import { formatAnswer, loadShelf, stem } from './ask.ts';
 import { objs, parseJsonText, readJson, str, type Json } from './parse.ts';
 
 const ROOT = resolve(import.meta.dirname, '../..');
