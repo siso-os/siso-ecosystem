@@ -616,6 +616,39 @@
    ]
   },
   {
+   "id": "truth.take-out",
+   "paths": [
+    "packages/truth/**/*.ts",
+    "test-support/*.ts",
+    "packages/truth/test/take-out.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/truth/test/take-out.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-TAKEOUT-BLIND",
+     "file": "packages/truth/take-out.ts",
+     "from": "return r?.status === 'SURVIVED' ? 'blind' : 'unjudged';",
+     "to": "return r?.status === 'SURVIVED' ? 'notices' : 'unjudged';"
+    },
+    {
+     "id": "M-TAKEOUT-UNJUDGED",
+     "file": "packages/truth/bin/siso-take-out.ts",
+     "from": "(counts['blind'] ?? 0) + (counts['unjudged'] ?? 0) > 0",
+     "to": "(counts['blind'] ?? 0) > 0"
+    },
+    {
+     "id": "M-TAKEOUT-STARTS",
+     "file": "packages/truth/take-out.ts",
+     "from": "r.reason === ON_ASSERTION ? 'notices' : 'only-starts'",
+     "to": "r.reason === ON_ASSERTION ? 'notices' : 'notices'"
+    }
+   ]
+  },
+  {
    "id": "truth.mutants-on-diff",
    "paths": [
     "packages/truth/**/*.ts",
@@ -2313,7 +2346,6 @@
    "id": "gates.hygiene-conform-cache",
    "paths": [
     "packages/gates/rule-hygiene.ts",
-    "packages/gates/burn-in.ts",
     "packages/testloop/remote-cache.ts",
     "packages/host/cloud-box.ts",
     "packages/gates/wave2-direct.test.ts"

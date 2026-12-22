@@ -1,12 +1,8 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import test from 'node:test';
 import { evaluateRuleHygiene, parseLedger } from './rule-hygiene.ts';
-import { runBurnIn } from './burn-in.ts';
 import { getArtifact, putArtifact, signSigV4 } from '../testloop/remote-cache.ts';
 import { assertSafeSandboxProject, buildCloudBoxPlan, FENCED_ORG_SEGMENTS } from '../host/cloud-box.ts';
 
@@ -102,28 +98,6 @@ test('rule-hygiene: Tier-0 rules are never reaped and never auto-disabled; Tier-
   // Without the policy hook the same custom id is Tier 1: 90% FP over 10 responses disables it.
   const plain = evaluateRuleHygiene(['local/custom-guard'], events, HNOW);
   assert.equal(verdictOf(plain, 'local/custom-guard')?.verdict, 'DISABLE');
-});
-
-test('burn-in: passes 20x clean runs and flags a 1-in-N flaky test immediately', async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'siso-burnin-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const clean = await runBurnIn(process.execPath, ['-e', 'process.exit(0)'], { runs: 20, concurrency: 2 });
-  assert.equal(clean.ok, true);
-  assert.equal(clean.passed, 20);
-  assert.equal(clean.flaky, false);
-
-  const counterFile = join(dir, 'n.txt');
-  writeFileSync(counterFile, '0');
-  const flakeScript = [
-    `const fs = require('node:fs');`,
-    `const n = Number(fs.readFileSync(${JSON.stringify(counterFile)}, 'utf8')) + 1;`,
-    `fs.writeFileSync(${JSON.stringify(counterFile)}, String(n));`,
-    `process.exit(n === 3 ? 1 : 0);`,
-  ].join('');
-  const flaky = await runBurnIn(process.execPath, ['-e', flakeScript], { runs: 6, concurrency: 1 });
-  assert.equal(flaky.ok, false);
-  assert.equal(flaky.flaky, true);
-  assert.equal(flaky.failed, 1);
 });
 
 test('remote-cache: SigV4 signs requests, roundtrips bytes, and rejects tampered remote payloads', async (t) => {

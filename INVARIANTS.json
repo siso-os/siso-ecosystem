@@ -350,6 +350,18 @@
       "reviewBy": "2027-03-09"
     },
     {
+      "id": "truth.take-out",
+      "module": "truth",
+      "statement": "A check counts for a feature only when it goes red with the feature's code gone; blind and unjudged checks fail the run",
+      "harm": 2,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: truth.take-out"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
       "id": "truth.mutants-on-diff",
       "module": "truth",
       "statement": "Only changed, non-arid lines get a mutant, and every suppression names its rule",

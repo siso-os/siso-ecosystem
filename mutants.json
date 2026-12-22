@@ -311,6 +311,36 @@
       "author": "bedrock planter (the future killer must be another family)"
     },
     {
+      "id": "M-TAKEOUT-BLIND",
+      "invariant": "truth.take-out",
+      "file": "packages/truth/take-out.ts",
+      "search": "return r?.status === 'SURVIVED' ? 'blind' : 'unjudged';",
+      "replace": "return r?.status === 'SURVIVED' ? 'notices' : 'unjudged';",
+      "test": "node --test packages/truth/test/take-out.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-TAKEOUT-UNJUDGED",
+      "invariant": "truth.take-out",
+      "file": "packages/truth/bin/siso-take-out.ts",
+      "search": "(counts['blind'] ?? 0) + (counts['unjudged'] ?? 0) > 0",
+      "replace": "(counts['blind'] ?? 0) > 0",
+      "test": "node --test packages/truth/test/take-out.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-TAKEOUT-STARTS",
+      "invariant": "truth.take-out",
+      "file": "packages/truth/take-out.ts",
+      "search": "r.reason === ON_ASSERTION ? 'notices' : 'only-starts'",
+      "replace": "r.reason === ON_ASSERTION ? 'notices' : 'notices'",
+      "test": "node --test packages/truth/test/take-out.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
       "id": "M-V05",
       "invariant": "truth.mutants-on-diff",
       "file": "packages/truth/lib/mutants-on-diff.ts",
