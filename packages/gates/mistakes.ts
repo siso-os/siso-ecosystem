@@ -1,12 +1,13 @@
 // Mistakes we have already paid for, found in any repo's JavaScript, TypeScript and Postgres migrations. Nothing to install:
 // the kit's own rules need its toolchain, and most repos do not carry the kit. Agents do not look these up, and they make the
 // same ones every time (S19-038, S19-040). So the code is read instead, and that works on a project we never saw (S19-041).
+import { runInNewContext } from 'node:vm';
 import { blank, lexJs, lineAt, lineStarts } from '../scan/scan.api.ts';
 import { lintMigration, statements } from './gates/migrations-forward.ts';
 
 export interface Mistake {
   readonly rule: 'no-time-limit' | 'no-bound' | 'no-cap' | 'overlaps-itself' | 'secrets-in-text' | 'open-redirect' | 'csv-formula' | 'locks-the-table'
-    | 'open-when-unset';
+    | 'open-when-unset' | 'turns-people-away';
   readonly file: string;
   /** First and last line of the call or statement, so a caller can keep to the lines a change touched. */
   readonly line: number; readonly end: number;
@@ -117,6 +118,56 @@ function openWhenUnset(said: string, code: string, open: number, close: number):
   return considered(said, name) ? null : key;
 }
 
+/** What people really type. A British postcode has six shapes. */
+const REAL = {
+  email: ['ann+home@example.com', 'ann@mail.example.com', 'ann@shop.example'],
+  postcode: ['M1 1AE', 'B33 8TH', 'CR2 6XH', 'DN55 1PT', 'W1A 0AX', 'EC1A 1BB'],
+  name: ['Zoë', "O'Brien", 'Anne-Marie', 'Nguyễn', '毛泽东'],
+};
+const ASK = {
+  email: 'Ask for an @ with something before it and a dot after it (`/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/`), and send a mail to find out whether it works.',
+  postcode: 'One or two letters, a digit, perhaps one more digit or letter, a space, a digit and two letters: `/^[A-Z]{1,2}\\d[A-Z\\d]? ?\\d[A-Z]{2}$/i`.',
+  name: 'Take a name as it was typed and ask only that it is not empty. Make it safe where it is shown or stored, not here.',
+};
+const WHO = { email: 'the address', postcode: 'the postcode', name: 'people called' };
+
+/** Which of these a pattern takes. Some patterns need hours to refuse 23 letters, so it gets a tenth of a second. */
+function takes(source: string, flags: string, all: readonly string[]): readonly string[] {
+  try {
+    const does: unknown = runInNewContext('all.map((one) => new RegExp(source, flags).test(one))', { source, flags, all }, { timeout: 100 });
+    return Array.isArray(does) ? all.filter((_, i) => does[i] === true) : [];
+  } catch { return []; }
+}
+
+/** What a pattern is for: the name of the field or the constant that holds it, or of what it is tried on. */
+function judges(code: string, said: string, from: number, to: number): string {
+  const tried = /^\.(?:test|exec)\(\s*(?:String\()?([\w$.?]+)/.exec(said.slice(to, to + 80))?.[1]?.replace(/(?:\?*\.(?:trim|to\w+Case|normalize))+$/, '')
+    ?? /([\w$]+)\)?(?:\?*\.(?:trim|to\w+Case)\(\))*\?*\.match\(\s*$/.exec(said.slice(Math.max(0, from - 80), from))?.[1];
+  if (tried !== undefined) return tried.split('.').at(-1) ?? '';
+  for (let at = from, up = 0; up < 3; up++) { // `firstName: { pattern: { value: /.../ } }` and `register('firstName', { pattern: /.../ })`
+    let before = code.slice(Math.max(0, at - 300), at);
+    for (let last = ''; last !== before;) { last = before; before = before.replace(/\([^()]*\)|\{[^{}]*\}/g, (s) => blank(s)); }
+    const own = /([\w$]+)['"]?\]?\s*(?::\s*RegExp\s*=|:|=(?![=>]))[^,;{}]*$/.exec(before)?.[1];
+    if (own !== undefined && !/^(?:pattern|value|regexp?|re|matches|format|rules?)$/i.test(own)) return own;
+    at = Math.max(0, at - 300) + before.lastIndexOf('{');
+    const field = /(['"])([\w.]+)\1\s*,\s*$/.exec(said.slice(Math.max(0, at - 80), at))?.[2];
+    if (field !== undefined || before.lastIndexOf('{') < 0) return field ?? '';
+  }
+  return '';
+}
+
+/** Who a pattern refuses although it takes a plain one, and of what kind. A pattern for anything else refuses the plain one too. */
+function turnedAway(what: string, source: string, flags: string): { readonly kind: keyof typeof REAL; readonly away: readonly string[] } | null {
+  const alone = /^name_?(?:re|regexp?|pattern)?$/i.test(what); // of a person, a file or a room
+  const kind = /e-?mail/i.test(what) ? 'email' : /post_?code/i.test(what) ? 'postcode'
+    : alone || /(?:first|last|full|given|family|middle|sur|customer|person|contact|legal)_?name/i.test(what) ? 'name' : null;
+  if (kind === null) return null;
+  const plain = { email: 'ann@example.com', postcode: 'LS1 4DY', name: alone ? 'Ann Lee' : 'Ann' }[kind];
+  const taken = takes(source, flags, [plain, 'Room 12', ...REAL[kind]]), away = REAL[kind].filter((one) => !taken.includes(one));
+  if (!taken.includes(plain) || (alone && taken.includes('Room 12'))) return null;
+  return away.length > 0 && (kind !== 'name' || REAL.name.indexOf(away[0] ?? '') < 3) ? { kind, away } : null;
+}
+
 /** All headers as text: by themselves, or as one field beside others of a request that came in. */
 const HEADERS = /\bJSON\.stringify\(\s*(?:(?:\w+\.)*headers\s*[,)]|\{[^{}]*?(?:\bheaders\s*:\s*|\.\.\.)(?:\w+\.)*req(?:uest)?\.headers\s*[,}])/g;
 const LOCAL_ONLY = /127\.0\.0\.1|localhost|loopback/;
@@ -185,6 +236,13 @@ function inCode(file: string, text: string): Mistake[] {
     add('open-when-unset', m.index, close, `while ${key} is not set, this lets everybody in, and nothing says so`,
       'Refuse when the key is missing (`if (!key || given !== key)`), or stop the program at the start and name the setting that is missing. '
       + 'When it is meant to be open without a key, print that at the start.');
+  }
+  for (const m of code.matchAll(/\/( +)\/([a-z]*)/g)) {
+    const from = m.index + 1, source = text.slice(from, from + (m[1] ?? '').length);
+    if (!/^\^[^]*\$$/.test(source)) continue; // it judges the whole text, not a part of it
+    const it = turnedAway(judges(code, said, m.index, m.index + m[0].length), source, m[2] ?? '');
+    if (it === null) continue;
+    add('turns-people-away', m.index, m.index + m[0].length, `this refuses ${WHO[it.kind]} ${it.away.slice(0, 3).join(', ')}`, ASK[it.kind]);
   }
   for (const m of code.matchAll(HEADERS)) {
     const before = code.slice(0, m.index); // an argument or a field may go to a program that needs them. A sentence or a log does not.

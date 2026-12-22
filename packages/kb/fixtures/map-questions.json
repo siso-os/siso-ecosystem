@@ -355,6 +355,16 @@
    "q": "what goes in the note for the agent that takes over",
    "also": "handoff",
    "problem": "minds/handing-over"
+  },
+  {
+   "q": "a customer called Zoë cannot sign up, our form says her name is invalid",
+   "also": "name validation regex",
+   "problem": "purpose/the-messy-world"
+  },
+  {
+   "q": "which regex do I use for phone numbers",
+   "also": "phone format validation",
+   "problem": "purpose/the-messy-world"
   }
  ],
  "elsewhere": [

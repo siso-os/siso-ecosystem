@@ -158,12 +158,12 @@ It checks only what the pull request adds:
 - test lines that hold elapsed time to under 20 seconds (JS, TS, Python): a busy machine fails them, whatever the code does
 - workflow lines it touches: actions pinned to a commit, `timeout-minutes`, read-only permissions, no `pull_request_target`
 - merge-conflict markers, and more than the size cap (2 MiB) added to one file
-- nine mistakes we have already paid for, as warnings (JS, TS, Postgres migrations): a request with no time limit, one request for
+- ten mistakes we have already paid for, as warnings (JS, TS, Postgres migrations): a request with no time limit, one request for
   every item of a list at once, a body read without a size limit, a timer that starts again while it is still busy, every header
   written into the log, an address from a link that is followed to any site, formulas in a CSV export, a migration that locks a live
-  table, and an address that lets everybody in while its key is not set
+  table, an address that lets everybody in while its key is not set, and a check that refuses real names, mail addresses or postcodes
 
-The last nine on a whole project, in any git repo: `node bin/siso-mistakes.ts <folder>`. Put it in `npm test` and it stops them for good.
+The last ten on a whole project, in any git repo: `node bin/siso-mistakes.ts <folder>`. Put it in `npm test` and it stops them for good.
 
 To waive an intentionally manual test, add `manual-tools.json`: `[{"path":"tests/manual.py","owner":"qa","reason":"needs hardware"}]`.
 
