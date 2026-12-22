@@ -28,7 +28,7 @@ const inTopThree = (also: (row: Json) => string[]): number => answerable.map((q)
 function small(t: TestContext, corpus: Json, files: Readonly<Record<string, string>> = {}): Shelf {
   const dir = mkdtempSync(join(tmpdir(), 'siso-ask-'));
   t.after(() => { rmSync(dir, { recursive: true, force: true }); });
-  for (const sub of ['corpus/strata', 'docs/adr']) mkdirSync(join(dir, sub), { recursive: true });
+  for (const sub of ['corpus/strata', 'docs/adr', 'GOALS/map']) mkdirSync(join(dir, sub), { recursive: true });
   writeFileSync(join(dir, 'corpus/corpus-index.json'), JSON.stringify({ entries: [] }));
   writeFileSync(join(dir, 'corpus/strata/new.json'), JSON.stringify(corpus));
   for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text);
@@ -64,11 +64,27 @@ describe('siso ask', () => {
       for (const also of [[], [str(q['also'])]]) {
         const top = SHELF.ask(str(q['q']), 20, also), expected = top.answers.slice(0, 3).some((x) => x.answers);
         if (!expected && top.answers.some((x) => x.answers)) deeper += 1;
-        const verdicts = [1, 2, 3, 5, 20].map((limit) => SHELF.ask(str(q['q']), limit, also).known);
-        assert.deepEqual(verdicts, verdicts.map(() => expected), str(q['q']));
+        const verdicts = [1, 2, 3, 5, 20].map((limit) => SHELF.ask(str(q['q']), limit, also));
+        assert.deepEqual(verdicts.map((r) => r.known && !r.mapped), verdicts.map(() => expected), str(q['q']));
+        assert.deepEqual(verdicts.map((r) => r.known), verdicts.map(() => top.known), str(q['q']));
       }
     }
     assert.ok(deeper > 0, 'some question has its only match below the first three, or this proves nothing about them');
+  });
+
+  it('lets the map answer first when no record does, and only when the map holds an answer', (t) => {
+    const pond = { id: 'x/pond', question: 'How do you keep a pelican pond clean?', ideal: 'It cleans itself.' };
+    const asks = (today: readonly Json[]) => small(t, { atoms: [{ id: 'N-1', mechanism: 'Pelican ponds need shade' }] }, {
+      'GOALS/map/x.json': JSON.stringify({ problems: [{ ...pond, today }] }),
+    }).ask('how do you keep a pelican pond clean');
+    const empty = asks([]), full = asks([{ says: 'Let the water move.', sure: 'shown', from: 'https://example.org' }]);
+    assert.deepEqual([empty.problem?.id, empty.known, empty.mapped, full.known, full.mapped], ['x/pond', false, false, true, true]);
+    assert.match(formatAnswer(empty), /^We do not know yet/);
+    const text = formatAnswer(full);
+    assert.match(text, /^The bigger problem: How do you keep[\s\S]*Let the water move/);
+    assert.match(text, /move[\s\S]*\nClosest records, which may not answer it:\n1\. Pelican ponds[\s\S]*\nToo broad\?/);
+    const both = small(t, { atoms: [{ id: 'N-1', mechanism: 'Keep a pelican pond clean' }] }).ask('keep a pelican pond clean');
+    assert.deepEqual([both.known, both.mapped], [true, false], 'a record that answers it needs no map');
   });
 
   it('marks a dead end as one', () => {

@@ -133,13 +133,13 @@ describe('what to work on next', () => {
   const map = [problem('a', answered), problem('b', { needs: ['a'] }), problem('c', { needs: ['b'] }), problem('d')];
   const ask = (id: string, known = false) => ({ question: `about ${id || 'nothing'}`, known, problem: id });
 
-  it('is what was asked most without an answer, then the weakest proof, then what most other problems wait for', () => {
+  it('is the weakest proof, then what was asked most, then what most other problems wait for', () => {
     const ids = (asked: readonly Asked[]) => nextUp(map, asked, 9).next.map((n) => [n.problem.id, n.asked, n.unlocks]);
     assert.deepEqual(ids([]), [['b', 0, 1], ['c', 0, 0], ['d', 0, 0], ['a', 0, 2]], 'an answered problem comes last, however many wait for it');
     const sure = (id: string, ...how: readonly Sure[]) => problem(id, { today: how.map((s) => ({ says: 'x', sure: s, from: 'y' })) });
     const proven = [sure('held', 'said', 'held'), sure('shown', 'shown', 'said'), sure('none'), sure('said', 'said')];
     assert.deepEqual(nextUp(proven, [], 9).next.map((n) => n.problem.id), ['none', 'said', 'shown', 'held'], 'the best proof counts');
-    assert.deepEqual(ids([ask('d'), ask('a'), ask('a'), ask('b', true)]), [['a', 2, 2], ['d', 1, 0], ['b', 0, 1], ['c', 0, 0]]);
+    assert.deepEqual(ids([ask('d'), ask('a'), ask('a'), ask('b', true)]), [['b', 1, 1], ['d', 1, 0], ['c', 0, 0], ['a', 2, 2]]);
     assert.equal(nextUp(map, [], 1).next.length, 1);
   });
 
@@ -148,8 +148,8 @@ describe('what to work on next', () => {
     assert.deepEqual(r.homeless, ['about nothing']);
     assert.deepEqual(nextUp(map, [ask(''), { ...ask('b'), question: 'about nothing' }], 2).homeless, [], 'somebody found it a home');
     assert.equal(formatNext(r), ['What to work on next:',
-      '1. What about b? (b)', '   asked without an answer: 0. Problems that wait for it: 1. Best proof so far: none.',
-      '2. What about c? (c)', '   asked without an answer: 0. Problems that wait for it: 0. Best proof so far: none.',
+      '1. What about b? (b)', '   Times asked: 0. Problems that wait for it: 1. Best proof so far: none.',
+      '2. What about c? (c)', '   Times asked: 0. Problems that wait for it: 0. Best proof so far: none.',
       '', 'Asked, and on no part of the map yet:', '- about nothing', ''].join('\n'));
     assert.doesNotMatch(formatNext(nextUp(map, [], 2)), /no part of the map/);
   });
@@ -175,7 +175,7 @@ describe('siso ask and the map', () => {
     const chosen = run(file, 'is haiku good enough for this job', '--also', 'minds/which-model', '--json').stdout;
     const picked = JSON.parse(chosen) as { problem: Problem; near: Json[] };
     assert.deepEqual([picked.problem.id, picked.near, loadAsked(file).at(-1)?.problem], ['minds/which-model', [], 'minds/which-model']);
-    assert.match(run(file, 'form/readable').stdout, /\nThe bigger problem: What makes code easy/);
+    assert.match(run(file, 'form/readable').stdout, /^The bigger problem: What makes code easy/);
     const next = run(file, '--next');
     assert.match(next.stdout, /^What to work on next:\n1\. [\s\S]*\n10\. [\s\S]*- configure a bgp route reflector\n$/);
     assert.deepEqual([next.status, next.stderr], [0, '']);

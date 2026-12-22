@@ -55,7 +55,8 @@
     "are my tests any good",
     "is code coverage useful",
     "test driven development, write the test first",
-    "plant a bug to see if tests notice"
+    "plant a bug to see if tests notice",
+    "take the fix out and see whether anything notices"
    ],
    "ideal": "Any bug planted in the code turns a test red.",
    "needs": [
