@@ -47,6 +47,9 @@ export const GRAFTABLE_MODULES: readonly GraftModuleSpec[] = [
     'packages/approvals/approvals.test.ts',
     'Someone else approves exactly what they read, and it happens once: rules in PostgreSQL or SQLite, with cases to run on your own database',
     'packages/approvals'),
+  graftSpec('hear-users', 'packages/hear-users/hear-users.ts', 'packages/hear-users/hear-users.test.ts',
+    'Hear when something fails for a real visitor: the page, the kind, the status, how many and when. Off until you name your privacy page',
+    'packages/hear-users'),
 ];
 
 export interface ScanCounts {
