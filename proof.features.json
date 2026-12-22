@@ -616,6 +616,39 @@
    ]
   },
   {
+   "id": "truth.connected",
+   "paths": [
+    "packages/truth/**/*.ts",
+    "test-support/*.ts",
+    "packages/truth/test/connected.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/truth/test/connected.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-CONNECTED-WHOLE",
+     "file": "packages/truth/connected.ts",
+     "from": "whole = await bundle([...kept.keys()]",
+     "to": "whole = await bundle([...programs]"
+    },
+    {
+     "id": "M-CONNECTED-NEW",
+     "file": "packages/truth/bin/siso-connected.ts",
+     "from": "loadedOnly.length > 0 ? 1 : 0",
+     "to": "loadedOnly.length > 0 ? 0 : 0"
+    },
+    {
+     "id": "M-CONNECTED-SPARE",
+     "file": "packages/truth/take-out.ts",
+     "from": "spare ? 'spare' : best",
+     "to": "best"
+    }
+   ]
+  },
+  {
    "id": "truth.take-out",
    "paths": [
     "packages/truth/**/*.ts",
@@ -637,8 +670,8 @@
     {
      "id": "M-TAKEOUT-UNJUDGED",
      "file": "packages/truth/bin/siso-take-out.ts",
-     "from": "(counts['blind'] ?? 0) + (counts['unjudged'] ?? 0) > 0",
-     "to": "(counts['blind'] ?? 0) > 0"
+     "from": "['blind', 'spare', 'unjudged']",
+     "to": "['blind', 'spare']"
     },
     {
      "id": "M-TAKEOUT-STARTS",

@@ -350,6 +350,18 @@
       "reviewBy": "2027-03-09"
     },
     {
+      "id": "truth.connected",
+      "module": "truth",
+      "statement": "Code counts as connected only when a program that runs keeps it after unreachable code is dropped",
+      "harm": 2,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: truth.connected"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
       "id": "truth.take-out",
       "module": "truth",
       "statement": "A check counts for a feature only when it goes red with the feature's code gone; blind and unjudged checks fail the run",
