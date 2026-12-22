@@ -23,7 +23,7 @@ function lockOf(dir: string) {
 test('default verify pins the ref-scoped single-pass workflow at a fixed revision', () => {
   const body = must(kitFiles(params, 'a'.repeat(40)).find(s => s.path === workflow)).body;
   // The stamp binds trigger, concurrency and command order together.
-  assert.equal(sha256(body), '8f5ffad73809ac9b55a467ccde848663a046f80add7cd61afa0d72dc2d76e9e8');
+  assert.equal(sha256(body), 'b96db331122ecba136bfd117b3270a501d98d2e78cb5e2de2a9f02e3ef102c21');
   assert.match(body, /^on:\n  pull_request:\n  push:\n    branches: \[main\]$/m);
   assert.match(body, /^ {6}- run: npm run typecheck\n {6}- run: npm run verify -- --no-typecheck --no-test\n {6}- run: npm test$/m);
 });
@@ -47,6 +47,7 @@ for (const config of [params, pushOnly]) {
       assert.match(body, /^on:\n  push:\n    branches: \[main\]\npermissions:/m);
       assert.ok(body.includes("vars.SISO_CI_RUNS_ON || 'ubuntu-24.04'"));
     } else assert.match(body, /^  pull_request:$/m);
+    assert.match(body, /- if: runner\.environment == 'github-hosted' && github\.event\.repository\.private\n +run: echo "::warning::this private repo spends/);
     assert.deepEqual(lockOf(dir).params, { ...config, proofsOff: NO_PROOFS_YET });
     put(dir, { [workflow]: body.replace('      - run: npm test\n', '') });
     assert.ok(checkLocks(dir).some(f => f.rule === 'workflow/missing-test'));

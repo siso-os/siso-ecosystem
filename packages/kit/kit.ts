@@ -102,6 +102,8 @@ ${runner}    timeout-minutes: 20
       SISO_PG_TMP: /dev/shm
       NODE_COMPILE_CACHE: \${{ github.workspace }}/../.siso-node-compile-cache
     steps:
+      - if: runner.environment == 'github-hosted' && github.event.repository.private
+        run: echo "::warning::this private repo spends GitHub minutes; to use your own runner, set its label in ${pushOnly ? 'SISO_CI_RUNS_ON' : 'SISO_CI_RUNS_ON and SISO_CI_PR_RUNS_ON'}"
       # The kernel's owner/repo is the repo variable SISO_BEDROCK_REPO. Unset, checkout read this repo: "not our ref".
       - run: test -n "$REPO" || { echo "::error::set the repo variable SISO_BEDROCK_REPO (owner/repo of the kernel)"; exit 1; }
         env:
