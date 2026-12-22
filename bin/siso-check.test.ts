@@ -182,7 +182,7 @@ test('--pr: with the pull request job\'s own lines, a pull request meets every w
   const job = yml.slice(yml.indexOf('\n  fast:'), yml.indexOf('\n  proofs:'));
   assert.match(job, /node bin\/siso-check\.ts --pr &/);
   const own: Record<string, string> = { typecheck: 'npm run typecheck', oxlint: 'npm run lint', 'ast-grep-scan': 'npm run sg', gates: 'npm run gates',
-    'oss-check': 'bin/siso-oss-check.ts', locks: 'npm run locks', 'receipts-fresh': 'siso-prove.ts --repo . --check' };
+    'oss-check (practice list)': 'bin/siso-oss-check.ts', locks: 'npm run locks', 'receipts-fresh': 'siso-prove.ts --repo . --check' };
   const left = certSteps(KIT_ROOT).map((s) => s.name).filter((n) => !pr.has(n) && !job.includes(own[n] ?? '\0'));
   assert.deepEqual(left, ['actionlint', 'shellcheck', 'gitleaks'], 'only the walls that need a scanner the job does not install');
 });
@@ -306,7 +306,7 @@ test('runOnce caps concurrent heavy steps to floor(cores/2) without blocking lig
   put(repo, { 'src/a.ts': 'export const a = 1;\n' });
   const slots = availableParallelism();
   const heavyCap = Math.max(1, Math.floor(slots / 2));
-  const heavyNames = ['gold-suites', 'crater', 'oss-check', 'gates', 'knip', 'knip-production', 'oxlint-typeaware', 'gitleaks']
+  const heavyNames = ['gold-suites', 'crater', 'oss-check (practice list)', 'gates', 'knip', 'knip-production', 'oxlint-typeaware', 'gitleaks']
     .slice(0, Math.min(8, heavyCap + 3));
   const hold = (kind: string, name: string): readonly string[] => node([
     "const fs = require('fs'), d = 'scratch/active';",
