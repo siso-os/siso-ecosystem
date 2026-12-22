@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { performance } from "node:perf_hooks";
-import { findPoolPgBin, PgConn, PgWireError as PgError } from "../db/index.ts";
+import { findPoolPgBin, PgConn, PgWireError as PgError, stopWhenGone } from "../db/index.ts";
 import { buildPlan, checkSpec, compile, EdgRefusal, EdgSpecError, emitPlatformSql, parseSpecText, proveStatic, verifyEmitted } from "./index.ts";
 import type { Proof } from "./index.ts";
 import { emitSql } from "./emit-sql.ts";
@@ -59,6 +59,7 @@ function startCluster(superuser = "edg_super"): Cluster {
   const data = join(dir, "data");
   const port = randomInt(40000, 60000);
   const env = { ...process.env, LC_ALL: "C", LANG: "C", TZ: "UTC" };
+  stopWhenGone(bin, data, dir);
   try {
     execFileSync(join(bin, "initdb"), ["-D", data, "-U", superuser, "--auth=trust", "-E", "UTF8", "--no-locale"], { stdio: "ignore", env });
     const opts = `-k ${dir} -p ${port} -c listen_addresses=''`;

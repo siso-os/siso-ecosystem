@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { findPgBin } from './pg-rollback-harness.ts';
+import { stopWhenGone } from './stop-when-gone.ts';
 export type PgTool = 'initdb' | 'pg_ctl' | 'psql';
 export type PgExec = (tool: PgTool, args: readonly string[], input?: string) => string;
 export type CloneStrategy = 'FILE_COPY' | 'WAL_LOG';
@@ -59,14 +60,16 @@ export class TemplatePool {
     const names = Object.keys(schemas).map(templateIdent);
     if (names.length === 0) throw new Error('pg-template-pool: at least one template schema is required');
     let exec = o.exec;
+    let bin: string | null = null;
     if (exec === undefined) {
-      const bin = o.bin ?? findPgBin();
+      bin = o.bin ?? findPgBin();
       if (bin === null) throw new Error('pg-template-pool: PostgreSQL 16 not found; set PG_BIN to its bin directory');
       exec = defaultExec(bin);
     }
     const pool = new TemplatePool(mkdtempSync(join(o.baseDir ?? tmpdir(), 'pg-tpl-')), names, exec, o.port ?? 5432, o.strategy ?? 'FILE_COPY');
     try {
       const args = clusterArgs(pool.root, pool.#port);
+      if (bin !== null) stopWhenGone(bin, join(pool.root, 'data'), pool.root);
       pool.#exec('initdb', args.initdb);
       pool.#exec('pg_ctl', args.start);
       pool.#started = true;

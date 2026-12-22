@@ -364,6 +364,21 @@
     "claims",
     "starting app"
    ]
+  },
+  {
+   "id": "S20-027",
+   "status": "CANDIDATE",
+   "title": "The Test Was Killed, and Its Database Lived On",
+   "summary": "Let whatever a test starts end by itself when the test does, however it ends. Hang it on a pipe that the system closes, not on the test's last lines.",
+   "principle": "What you start must not outlive you by accident.",
+   "physics": "Found 22 Dec 2026 on one of our Macs. Run after run plants a fault, starts the tests and kills them at the first red one. Five database servers of one such run were still going, and servers that were long dead held 24 of the 32 shared-memory slots a Mac has. With all 32 gone, no test on it can start a database. Killing the whole process group does not help: the server is started in a session of its own. Tried afterwards: of four of our tests, each killed halfway, three left their server running.",
+   "bedrockMapping": "packages/db/stop-when-gone.ts, in all five places that start a server for a test. With it none of them was left. GOALS/map/foundations.json, foundations/what-is-left-behind.",
+   "tags": [
+    "tests",
+    "cleanup",
+    "processes",
+    "database"
+   ]
   }
  ]
 }
