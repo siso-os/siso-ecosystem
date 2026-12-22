@@ -293,6 +293,28 @@ test('verification retains its scan roots, fixture fence, and host tool diagnost
   assert.match(text.stdout, /PASS run 1\/1: 1 steps \(0 cached\)/);
 });
 
+test('--fast refuses a file that never existed, and still takes one that was deleted', (t) => {
+  const repo = makeTmp(t, 'no-such-file');
+  const git = (...args: string[]): void => {
+    const argsWithId = ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@localhost.invalid', '-c', 'commit.gpgsign=false', ...args];
+    assert.equal(spawnSync('git', argsWithId, { encoding: 'utf8' }).status, 0, args.join(' '));
+  };
+  const run = (...args: string[]) => runTs('bin/siso-check.ts', ['--only-tests', '--fast', '--repo', repo, ...args], { env: { SISO_COMPACT: '0' } });
+  put(repo, { 'src/a.ts': '', 'src/a.test.ts': "import { test } from 'node:test'; test('a', () => {});" });
+  assert.equal(run('src/slip.ts').status, 2, 'without git nobody can say that it was ever there');
+  git('init', '-q');
+  git('add', '.');
+  git('commit', '-qm', 'base');
+  const slip = run('src/a.ts', 'src/slip.ts', 'src/other.ts');
+  assert.equal(slip.status, 2);
+  assert.equal(slip.stderr, 'siso-check: no such file: src/slip.ts, src/other.ts\n');
+  assert.doesNotMatch(slip.stdout, /PASS/);
+  git('rm', '-q', 'src/a.ts');
+  assert.match(run('src/a.ts').stdout, /PASS tests/, 'deleted in the work tree');
+  git('commit', '-qm', 'gone');
+  assert.match(run('src/a.ts').stdout, /PASS tests/, 'deleted in an earlier commit');
+});
+
 test('--only-tests requires --fast and runs just existing siblings, including the empty set', (t) => {
   const repo = makeTmp(t, 'only-tests');
   put(repo, { 'src/a.ts': '', 'src/a.test.ts': "import { test } from 'node:test'; test('a', () => {});", 'src/b.ts': '' });
