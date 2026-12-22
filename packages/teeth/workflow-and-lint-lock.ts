@@ -674,6 +674,12 @@ export function checkPlaneWorkflow(file: string, text: string, o: PlaneWorkflowO
       add('workflow/certify-gate', certified?.line ?? 1, why,
         'add `certified` needing plan and every certify-* job, failing on any non-success result or blocked router state.');
     }
+    // The shared install steps skip themselves in the queue unless the job asks. A run started by hand always has them.
+    for (const j of jobs.filter((x) => x.name.startsWith('certify-') && /\*(?:baseline|integration)-tools\b/.test(x.body))) {
+      if (!/^ {6}INTEGRATION_TOOLS: 'true'$/m.test(j.body)) {
+        add('workflow/certify-gate', j.line, `job ${j.name} certifies in the merge queue without its tools.`, "set `INTEGRATION_TOOLS: 'true'` in its env.");
+      }
+    }
     const tag = jobs.find((j) => j.name === 'tag');
     if (!tag || !/actions:\s*read\b/.test(tag.body) || !tag.runs.some((r) => /siso-flywheel-fresh\.ts\s+verify-artifact\b/.test(uncommented(r.text)))) {
       add('workflow/certify-gate', tag?.line ?? 1, 'tag job must hold actions: read and validate the certify artifact via verify-artifact.',

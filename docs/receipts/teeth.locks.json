@@ -16,7 +16,7 @@
   ],
   "inputs": {
     "files": 30,
-    "sha256": "1eec087259986215db74132a24476bc84891aee2b20907236f0fa512c204ba58"
+    "sha256": "695077ac67cad9cab2dad8b5abe103855faf6e864de20815b20092b41cd9328d"
   },
   "planted": {
     "mutants": [
@@ -42,5 +42,5 @@
       "M-V2124-LOCK-PROMO-INDINIT-PIN"
     ]
   },
-  "ms": 11434
+  "ms": 9926
 }
