@@ -116,6 +116,16 @@ test('other paths are left alone; a bad message, a long one, another site and an
   for (const days of ['0', '31', '1.5', 'x']) assert.equal((await ask(get(`?days=${days}`)))?.status, 422, days);
 });
 
+test('a message of exactly the longest length is taken, and a letter split over two parts stays whole', async () => {
+  const { ask, db } = bench(), text = (words: string): string => JSON.stringify(crash(words)), room = 64 * 1024 - text('').length;
+  assert.equal((await ask(post(text('x'.repeat(room)), { 'content-length': String(64 * 1024) })))?.status, 204);
+  assert.equal((await ask(post(text('x'.repeat(room + 1)))))?.status, 413);
+  const bytes = new TextEncoder().encode(text('5 \u20AC')), cut = bytes.indexOf(0xE2) + 1;
+  const parts = new ReadableStream<Uint8Array>({ start: (c) => { c.enqueue(bytes.slice(0, cut)); c.enqueue(bytes.slice(cut)); c.close(); } });
+  assert.equal((await ask(new Request(`https://site.test${PATH}`, { method: 'POST', body: parts, duplex: 'half' })))?.status, 204);
+  assert.match(String(db.prepare('select visitor_words as w from visitor_fault').get()?.['w']), /\n5 \u20AC$/);
+});
+
 test('a store that fails is the owner\'s news, never the visitor\'s', async () => {
   const lost: number[] = [];
   const down = { add: () => Promise.reject(new Error('disk full')), since: () => Promise.resolve([]) };
@@ -165,6 +175,7 @@ test('secrets are cut from the words before anything keeps them', () => {
   for (const s of secrets) assert.equal(clean.includes(s), false, `${s} is still in: ${clean}`);
   assert.match(clean, /password: \[cut\].*db\.test\/\?token=\[cut\]&x=1/);
   assert.equal(withoutSecrets('y'.repeat(5000)).length, 1001);
+  assert.equal(withoutSecrets('y'.repeat(1000)), 'y'.repeat(1000));
   assert.equal(faultsOf(crash('token=hunter2'), { pages: PAGES }, T0)?.[0]?.visitorWords, 'token=[cut]');
 });
 
@@ -247,6 +258,7 @@ test('the page tells of a crash, a rejected promise, a file that did not load an
     ['crash', null, 'Error: no stock'], ['logged', null, '[sign-in] Error: origin is not allowed']]);
   assert.equal(b.errors.length, 2, 'the console still says everything');
   assert.equal(b.sent[0]?.page, '/pricing');
+  assert.match(b.sent[0]?.seen[0]?.words ?? '', /^TypeError: a\.b\n.*\n +at .*hear-users\.test\.ts/, 'where it broke, for the person who mends it');
   await send();
   assert.equal(b.sent.length, 1, 'nothing new, nothing sent');
 });
@@ -284,6 +296,12 @@ test('the site\'s own fetch is called just as it was asked, and gives back the v
   assert.equal(await b.page.fetch(elsewhere as never), res);
   await send();
   assert.equal(b.sent.length, 0);
+  const other = browser(), tell = listen(ON, other.page);
+  other.page.fetch = other.page.fetch.bind(other.page);
+  other.reply = () => Promise.resolve(new Response('', { status: 403 }));
+  await other.page.fetch(new Request('https://pay.test/v1/keys'));
+  await tell();
+  assert.deepEqual(told(other), [['refused', 403, 'pay.test/v1/keys']]);
 });
 
 test('a request the page itself stopped is no fault, whatever reason it gives', async () => {
@@ -344,6 +362,30 @@ test('a closing page tells everything it holds, in messages a browser will carry
   const on = (page: string): number => sent.filter((m) => m.page === page).reduce((n, m) => n + m.seen.length, 0);
   assert.deepEqual([on('/checkout'), on('/thanks')], [30, 1]);
   assert.ok(sent.every((m) => m.bytes < 64 * 1024 && m.seen.length <= 25), JSON.stringify(sent.map((m) => [m.bytes, m.seen.length])));
+});
+
+test('one timer for many faults, 200 at most from one page, and a server that comes back is told again', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const b = browser(), fire = (message: string): void => { b.on.get('error')?.({ message }); };
+  let down = 0, asked = 0;
+  const answers = b.page.fetch;
+  b.page.fetch = (...args) => { asked++; return down-- > 0 ? Promise.resolve(new Response('', { status: 503 })) : answers(...args); };
+  listen(ON, b.page);
+  const timers = t.mock.method(globalThis, 'setTimeout'), wait = async (): Promise<void> => {
+    t.mock.timers.tick(3000);
+    for (let turn = 0; turn < 40; turn++) await Promise.resolve();
+  };
+  fire('one'); fire('two'); fire('three');
+  assert.equal(timers.mock.callCount(), 1);
+  for (const n of [2, 2]) { // twice down for two sends: never three in a row, so it is still asked
+    down = n;
+    fire(`down ${asked}`);
+    for (let i = 0; i < 3; i++) await wait();
+  }
+  assert.equal(b.sent.flatMap((m) => m.seen).length, 5);
+  for (let i = 0; i < 300; i++) fire(`fault ${i}`);
+  await wait();
+  assert.equal(b.sent.flatMap((m) => m.seen).length, 200);
 });
 
 test('our own address failing is asked three times and never told about itself, also when the site logs every request', async (t) => {
