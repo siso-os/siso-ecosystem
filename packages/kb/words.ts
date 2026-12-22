@@ -26,7 +26,7 @@ export function stem(word: string): string {
   if (w.length > 4 && w.endsWith('ies')) w = `${w.slice(0, -3)}y`;
   else if (w.length > 3 && w.endsWith('s') && !/(ss|us|is)$/.test(w)) w = w.slice(0, -1);
   if (w.length > 5 && w.endsWith('ly')) w = w.slice(0, -2);
-  const cut = /^(.{3,})(?:ing|ed|ion)$/.exec(w)?.[1];
+  const cut = /^(?:(.{3,})(?:ing|ed)|(.{4,})ion)$/.exec(w)?.slice(1).find(Boolean);
   if (cut !== undefined && /[aeiouy]/.test(cut)) w = cut.replace(/([^aeiouls])\1$/, '$1');
   return w.length > 3 && w.endsWith('e') ? w.slice(0, -1) : w;
 }

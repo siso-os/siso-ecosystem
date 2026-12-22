@@ -220,6 +220,31 @@
    "q": "form cannot be filled in with a keyboard",
    "also": "accessibility keyboard",
    "problem": "beauty/everyone"
+  },
+  {
+   "q": "people say they never got our confirmation",
+   "also": "email deliverability",
+   "problem": "purpose/reaching-people"
+  },
+  {
+   "q": "the photo on the home page takes ages on my phone",
+   "also": "responsive image srcset",
+   "problem": "foundations/pictures-and-files"
+  },
+  {
+   "q": "a German version of the shop",
+   "also": "localization translation",
+   "problem": "beauty/every-language"
+  },
+  {
+   "q": "appointments are an hour off since March",
+   "also": "daylight saving time zone",
+   "problem": "form/dates-and-times"
+  },
+  {
+   "q": "my colleague overwrote what I was typing",
+   "also": "collaborative editing realtime",
+   "problem": "foundations/live-screens"
   }
  ],
  "elsewhere": [

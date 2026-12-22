@@ -575,6 +575,100 @@
     "Trusting a speed result from another machine. The best setting on one processor is often not the best on the next: https://users.cs.northwestern.edu/~robby/courses/322-2013-spring/mytkowicz-wrong-data.pdf"
    ],
    "next": "Show an agent the time, memory and disk used by everything it just ran, and see whether it writes leaner code."
+  },
+  {
+   "id": "foundations/pictures-and-files",
+   "question": "How should pictures, videos and files be taken in, stored and shown?",
+   "also": "file upload object storage presigned url image resize responsive srcset webp avif video transcoding cdn",
+   "asked": [
+    "resize images for the web",
+    "let users upload a photo",
+    "store uploaded files",
+    "images load slowly",
+    "is it safe to accept files from anybody",
+    "play a video on the site"
+   ],
+   "ideal": "Everybody gets exactly the pixels that their screen can show, at once, and no file can do harm.",
+   "needs": [],
+   "today": [
+    {
+     "says": "Look at the bytes to see what a file is. Never believe its name, or what the sender calls it.",
+     "sure": "held",
+     "from": "packages/store/whatsapp-inbox-adapter.ts"
+    },
+    {
+     "says": "Limit the size, give the file a new name yourself, and keep it on another server than the one that runs your code.",
+     "sure": "said",
+     "from": "https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html"
+    },
+    {
+     "says": "Let the browser send the file straight to the storage, with a link that soon stops working. Your own server never has to carry it.",
+     "sure": "said",
+     "from": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/PresignedUrlUploadObject.html"
+    },
+    {
+     "says": "Send each screen the size that it can show. A phone that gets the picture made for a desktop downloads 2 to 4 times too much.",
+     "sure": "said",
+     "from": "https://web.dev/articles/serve-responsive-images"
+    },
+    {
+     "says": "Load the pictures further down later, and never the main one. In 2024, 16% of the mobile pages with a picture as their main part held that one back too.",
+     "sure": "shown",
+     "from": "https://almanac.httparchive.org/en/2024/performance"
+    }
+   ],
+   "gap": "We have no shared part for files yet, so each product takes them in its own way.",
+   "next": "Send a harmful file, an enormous one and one with a false name to every product of ours that takes files, and write down what each did."
+  },
+  {
+   "id": "foundations/live-screens",
+   "question": "How does a screen stay right while other people change things?",
+   "also": "realtime websocket server sent events polling sync engine crdt collaborative editing local first presence",
+   "asked": [
+    "update the page without a refresh",
+    "two people edit the same document",
+    "websocket or polling",
+    "show new messages at once",
+    "keep working offline and sync later"
+   ],
+   "ideal": "Everybody sees the same thing at the same moment, and nobody ever loses what they typed.",
+   "needs": [
+    "form/one-truth"
+   ],
+   "today": [
+    {
+     "says": "If news only flows from the server to the screen, a plain stream is enough. The browser connects again by itself and says what it saw last.",
+     "sure": "said",
+     "from": "https://html.spec.whatwg.org/multipage/server-sent-events.html"
+    },
+    {
+     "says": "Let the server decide the order, and keep each change small. Figma keeps the last value of each property, so two people only collide on the very same one.",
+     "sure": "shown",
+     "from": "https://www.figma.com/blog/how-figmas-multiplayer-technology-works/"
+    },
+    {
+     "says": "Show a person their own change at once, and pass over older news about it until the server has confirmed it.",
+     "sure": "shown",
+     "from": "https://www.figma.com/blog/how-figmas-multiplayer-technology-works/"
+    },
+    {
+     "says": "After a break, fetch everything fresh and put the changes made meanwhile on top.",
+     "sure": "shown",
+     "from": "https://www.figma.com/blog/how-figmas-multiplayer-technology-works/"
+    },
+    {
+     "says": "Distance is no excuse. Slack reaches people across the world within 500 ms.",
+     "sure": "shown",
+     "from": "https://slack.engineering/real-time-messaging/"
+    }
+   ],
+   "gap": "We have no shared part for this, and nobody has tested what our own screens do when the line drops in the middle of a change.",
+   "disagree": {
+    "one": "One server decides. That is far simpler, and Figma runs on it: https://www.figma.com/blog/how-figmas-multiplayer-technology-works/",
+    "other": "Every device holds the whole truth, so that it works offline and nobody can take your work away: https://www.inkandswitch.com/essay/local-first/",
+    "settle": "Cut the line of both kinds for a day while people work, and count what was lost and what they noticed."
+   },
+   "next": "Open one record on two devices, change both, cut the line and join it again. Do that for each of our products with such a screen."
   }
  ]
 }

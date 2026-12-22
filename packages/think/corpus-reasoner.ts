@@ -267,26 +267,3 @@ export function buildCorpusSlices(brief: CorpusBrief): readonly ContextSlice[] {
   }
   return slices;
 }
-
-export function formatCorpusBrief(brief: CorpusBrief): string {
-  const out = [
-    `siso reason "${brief.goal}" (${brief.elapsedMs}ms | corpus@${brief.corpusSha} | ${brief.indexedItems} items)`,
-    `LAUREN LAYER ${brief.laurenPyramidLayer.layer} (${brief.laurenPyramidLayer.name}): ${brief.laurenPyramidLayer.rule}`,
-    `PROTOCOLS: ${brief.recommendedProtocols.join(', ')}`,
-    'PRINCIPLES:',
-    ...(brief.principles.length ? brief.principles.map((p) => `  [${p.id}] ${p.title} — ${p.summary}`) : ['  (none matched)']),
-  ];
-  if (brief.tombstones.length > 0) {
-    out.push('TOMBSTONES (DEAD ENDS — DO NOT REPEAT):');
-    for (const t of brief.tombstones) out.push(`  [${t.id}] ${t.title} — ${t.summary}`);
-  }
-  if (brief.godQuestions.length > 0) {
-    out.push('GOD QUESTIONS:');
-    for (const q of brief.godQuestions) out.push(`  [${q.id}] ${q.title}`);
-  }
-  if (brief.pavement.length > 0) {
-    out.push('BUILDERS / VERTICALS:');
-    for (const b of brief.pavement) out.push(`  [${b.id}] ${b.title} — ${b.summary}`);
-  }
-  return `${out.join('\n')}\n`;
-}
