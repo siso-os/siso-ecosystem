@@ -25,6 +25,7 @@ Each row is something the founder asked for that must survive context loss. Ever
 | 19 | No wasted CI minutes. | BUILT | `.github/workflows/verify.yml`: a fast pull-request job, the heavy job only on main, on demand and weekly; path filters and cancel-in-progress; `packages/teeth/workflow-and-lint-lock.ts` holds it there. |
 | 20 | Rules and skills that update themselves from evidence. | NOT WIRED | Next. `packages/flywheel` and `packages/radar` promote on evidence, but nothing rewrites `rules.json` or `skills/` on its own. |
 | 21 | Type-aware lint at the strictest level the tools allow. | PARTIAL | `packages/lint/oxlint.typeaware.json` runs in verify; next: `no-unsafe-type-assertion` and `no-unnecessary-type-parameters`, held back until the tree is clean under them. |
+| 22 | Bedrock is a set of code packages reused across clients, infrastructure and products. Each client improves the packages, and every client gets the better version. | PARTIAL | `GOALS/BUILD-ON-BEDROCK.md` is the guide. Creating a client (`bin/siso-new.ts`) and copying checks in (`packages/kit/adopt.ts`) work. Not wired: taking money, permissions or the ledger into a client, a gate for shared code, and any block with a client (`corpus/store/starter-25-blocks.json`). |
 
 ## Scale & leverage principle
 

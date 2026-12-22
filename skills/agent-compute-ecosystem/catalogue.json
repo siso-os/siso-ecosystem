@@ -4,7 +4,7 @@
   "repo": "sisodias/siso-ecosystem",
   "inputs": {
    "corpus/strata/13-agent-compute-and-context-physics.json": "f5be987ce0ac3e9d",
-   "corpus/infra/oss-physics-breakers.json": "ba19c39017718540",
+   "corpus/infra/oss-physics-breakers.json": "df52b1636083d1b5",
    "corpus/infra/providers.json": "b6ebf300a53e1761",
    "packages/radar/candidates.json": "d40e5bcc9a26ddf8",
    "packages/radar/benchmarks.json": "6ac1408237617303",
@@ -553,11 +553,11 @@
   },
   {
    "id": "pingdotgg-ts-rust",
-   "name": "pingdotgg/ts-rust (tsc-rs) initia…",
+   "name": "pingdotgg/ts-rust (tsc-rs) Rust T…",
    "status": "RADAR",
-   "license": "Apache-2.0 (mer…",
+   "license": "MIT",
    "fence": "DIRECT",
-   "falsifier": "Superseded by oxc-project/tsrs; gov…",
+   "falsifier": "Kill on any verdict that differs fr…",
    "repo": "gh:pingdotgg/ts-rust"
   },
   {
