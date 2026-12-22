@@ -193,17 +193,21 @@ test('the shapes a real log has are cut too: no end quote, a quote in a quote, m
   assert.deepEqual(plain.map(withoutSecrets), plain);
 });
 
+/** CPU time, not the clock, so a busy machine changes nothing. */
+const cpuOf = (text: string, times: number): number => {
+  const from = process.cpuUsage();
+  for (let i = 0; i < times; i++) withoutSecrets(text);
+  const { user, system } = process.cpuUsage(from);
+  return user + system;
+};
+
 test('no text a visitor writes makes the cutting slow', () => {
   const units = ['a', 'a.', '1 ', '"', 'key="', 'key=\\"', "pass='", 'token ', 'token a', '://', '-----BEGIN ', 'eyJ', 'eyJaaaaaa.', '@', 'a@', 'a@a', '1(',
     'bearer ', ' ', 'cookie', 'sk_'];
   for (const unit of units) {
-    const text = unit.repeat(4000 / unit.length), cpuMs: number[] = [];
-    for (let i = 0; i < 7; i++) {
-      const from = process.cpuUsage();
-      withoutSecrets(text);
-      cpuMs.push(process.cpuUsage(from).user / 1000);
-    }
-    assert.ok(Math.min(...cpuMs) < 8, `${Math.min(...cpuMs).toFixed(1)} ms of CPU on ${JSON.stringify(unit)}`);
+    // The same characters in pieces eight times longer: about 1 when time grows with length, about 8 when it grows with its square.
+    const growth = Math.min(...[1, 2, 3].map(() => cpuOf(unit.repeat(4000 / unit.length), 20) / cpuOf(unit.repeat(500 / unit.length), 160)));
+    assert.ok(growth < 3, `${growth.toFixed(1)} times the work for the same text in longer pieces of ${JSON.stringify(unit)}`);
   }
 });
 
