@@ -52,6 +52,8 @@ const SURE_COVER = 0.5;
 const SURE_WORDS = 2;
 /** and the runner-up is this far behind. */
 const SURE_LEAD = 1.25;
+/** Another way of asking that points at the same place counts for this much. On our 69 questions 0.5 and 1 both put 67 right, and 0 put 65. */
+const AGREES = 0.5;
 const NEAR = 3;
 
 /** Where a question belongs. Asking with a problem's own name goes straight to it. Rare words weigh more than common ones. */
@@ -68,7 +70,8 @@ export function place(problems: readonly Problem[], phrasings: readonly string[]
       const shared = list.filter((w) => held.has(w)), score = weigh(shared);
       return { score, enough: score >= SURE_COVER * weigh(list) && shared.length >= Math.min(SURE_WORDS, list.length) };
     });
-    return { problem, score: 0, enough: false, ...tries.toSorted((a, b) => b.score - a.score)[0] };
+    const [best, ...rest] = tries.toSorted((a, b) => b.score - a.score);
+    return { problem, enough: best?.enough ?? false, score: (best?.score ?? 0) + AGREES * rest.reduce((n, t) => n + t.score, 0) };
   }).filter((x) => x.score > 0).toSorted((a, b) => b.score - a.score);
   const [first, second] = ranked;
   const sure = first !== undefined && first.enough && first.score >= SURE_LEAD * (second?.score ?? 0);

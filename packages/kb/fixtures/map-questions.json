@@ -280,6 +280,71 @@
    "q": "the courier sends the same message again, how do I skip it",
    "also": "webhook deduplication event id",
    "problem": "foundations/doing-it-twice"
+  },
+  {
+   "q": "the monitor said the stream was healthy but viewers saw a black screen",
+   "also": "synthetic monitoring health check",
+   "problem": "foundations/seeing-inside"
+  },
+  {
+   "q": "one bad message stopped the queue and nothing after it was read",
+   "also": "poison message dead letter queue",
+   "problem": "foundations/long-work"
+  },
+  {
+   "q": "the monitoring was dead for a week and nobody noticed",
+   "also": "watchdog heartbeat alerting",
+   "problem": "foundations/waking-people"
+  },
+  {
+   "q": "an old alert stayed open so the next outage looked like a repeat",
+   "also": "alert deduplication incident paging",
+   "problem": "foundations/waking-people"
+  },
+  {
+   "q": "all tests passed but the other company had changed their api",
+   "also": "contract testing stale mocks",
+   "problem": "form/api-contracts"
+  },
+  {
+   "q": "the password setting was empty and the server started anyway",
+   "also": "configuration validation fail closed",
+   "problem": "foundations/settings"
+  },
+  {
+   "q": "we released while a customer was in the middle of signing up",
+   "also": "graceful shutdown drain deployment",
+   "problem": "speed/going-live"
+  },
+  {
+   "q": "it keeps trying again after they refused for good",
+   "also": "permanent versus transient error retry",
+   "problem": "foundations/doing-it-twice"
+  },
+  {
+   "q": "the feature was finished and tested but nobody had switched it on",
+   "also": "wiring reachable production",
+   "problem": "truth/real-users"
+  },
+  {
+   "q": "we rewrote the app and lost what the old one had learned",
+   "also": "rewrite legacy migration",
+   "problem": "form/old-systems"
+  },
+  {
+   "q": "events were thrown away because their clock was a few seconds behind",
+   "also": "clock skew timestamp",
+   "problem": "form/dates-and-times"
+  },
+  {
+   "q": "where should I put configuration",
+   "also": "environment variables",
+   "problem": "foundations/settings"
+  },
+  {
+   "q": "how should our app get its settings",
+   "also": "app settings per environment",
+   "problem": "foundations/settings"
   }
  ],
  "elsewhere": [

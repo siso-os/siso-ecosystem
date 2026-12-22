@@ -132,14 +132,16 @@
   {
    "id": "speed/going-live",
    "question": "How does a finished change reach users in a minute, safely?",
-   "also": "continuous deployment canary rollback feature flag progressive delivery release evidence",
+   "also": "continuous deployment canary rollback feature flag progressive delivery release evidence graceful shutdown drain connections",
    "asked": [
     "how do we deploy",
     "release without downtime",
     "deploy on Friday",
     "roll out to a few users first",
     "feature flags",
-    "how do we check that a release was really tested"
+    "how do we check that a release was really tested",
+    "we released while a customer was busy",
+    "restart without cutting people off"
    ],
    "ideal": "It is live in a minute, on a few people first, and takes itself back when they are worse off.",
    "needs": [
@@ -176,6 +178,11 @@
      "says": "Let nothing out without a signed record that its tests ran on that very commit. The gate reads the record, not the word of whoever ships it.",
      "sure": "held",
      "from": "packages/deploy/release-receipt.ts"
+    },
+    {
+     "says": "Ask whether somebody is in the middle of something before you restart. A release of ours cut off a customer who was being signed up.",
+     "sure": "shown",
+     "from": "corpus/strata/20-paid-for-once.json#S20-018"
     }
    ],
    "gap": "With few visitors the numbers stay silent, and a slow start tells us nothing.",
