@@ -30,17 +30,17 @@ This page is written by a script from one data file, so a change made here is lo
 
 ## What each one hands to the next
 
-Of 10 links, 5 are joined, 1 depend on someone moving things by hand, and 4 are not built yet.
+Of 10 links, 6 are joined, 1 depend on someone moving things by hand, 1 are half built, and 2 are not built yet.
 
 | From | To | What it hands over | Today | How we know |
 |---|---|---|---|---|
 | Bedrock | UI Bank | The data model a screen is compiled from | joined | UI Bank compiles Bedrock's EDG v2 |
 | Bedrock | Agent stack | Answers an agent can look up while it works | joined | `spell_query` with domain `corpus` reads Bedrock |
 | Agent stack | Agent Kit | A way into other projects | joined | Its README shows how to add both to one project |
+| People Graph | Bedrock | What the best engineers think, in their own words | joined | Every morning 24,440 claims go into Bedrock's search, which quotes them as leads to test |
 | People Graph | Software Hub | The people and companies behind each product | joined | Shown on its `/makers` page |
 | People Graph | Great Library | The people collection | joined | Listed as one of its collections |
 | Agent Kit | Bedrock | Better agents to build it, who bring back what they hit | by hand | Same repo; lessons are moved by whoever finds them |
-| People Graph | Bedrock | What the best engineers think, in their own words | not yet | Bedrock's list of people was typed from memory on 12 December |
-| People Graph | UI Hub | The best designers and what they say | not yet | Barely started |
-| Software Hub | Bedrock | Which kinds of software to build next, and for which industry | not yet | 352 jobs on one side, 25 business blocks on the other, no link between them |
+| Software Hub | Bedrock | The open source that replaces each paid product, and which kinds of software to build next | half built | A daily job puts 254 jobs and 2,759 compared products into Bedrock's search. Its 25 business blocks aren't matched to those jobs yet |
+| People Graph | UI Hub | The best designers and what they say | not yet | The hub lists 67 designers, typed in by hand, with nothing they said |
 | UI Hub | UI Bank | The look and the rules for a compiled screen | not yet | UI Bank still ships its own design presets |
