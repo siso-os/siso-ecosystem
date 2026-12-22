@@ -4,7 +4,7 @@
 //   siso-ui.ts smoke      --url <page> [--routes /a,/b] [--viewports 1280x800,390x844] [--max-clicks 3] [--json]
 //   siso-ui.ts aria-click --url <page> --name <label> [--role r] [--nth n]  click one control + diff snapshot
 //   siso-ui.ts screenshot --url <page> --out <file.png>  needs --driver agent-browser or --driver playwright
-//   siso-ui.ts cut-off    --url <page> [--routes /a,/b] [--json]  opens it with its data refused: does it admit it? (cut-off.ts)
+//   siso-ui.ts cut-off    --url <page> [--routes /a,/b] [<page>...] [--json]  opens it with its data refused: does it admit it? (cut-off.ts)
 //   siso-ui.ts api-get    <path> --url <origin>          GET <origin><path>, same-origin only, status + body
 // Safety: dev-fuzz-guard runs BEFORE any driver starts and on every redirect hop / sub-request. No bypass flag.
 // Drivers: http (zero-dep fetch + HTML->ARIA), agent-browser (real Chromium + @e refs), or playwright.
@@ -15,7 +15,8 @@ import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { createAgentBrowserDriver, parseAgentBrowserRefs } from './agent-browser-driver.ts';
 import { loadAuthHeaders } from './auth-headers.ts';
-import { formatCutReport, mayVisit, runCutOff, type CutBrowser } from './cut-off.ts';
+import type { Browser } from './chrome.ts';
+import { formatCutReport, runCutOff } from './cut-off.ts';
 import { assertDrillOrigin, classifyOrigin } from './dev-fuzz-guard.ts';
 import { diffAria } from './route-har-replay.ts';
 import { formatSmokeReport, parseRoutes, parseViewports, runSmoke } from './smoke.ts';
@@ -296,9 +297,9 @@ export interface PwPage { goto(url: string): Promise<unknown>; content(): Promis
 export interface PwBrowser { newPage(): Promise<PwPage>; close(): Promise<void> }
 export interface PwModule { chromium: { launch(o?: { headless: boolean }): Promise<PwBrowser> } }
 
-const loadPlaywright = async <M = PwModule>(): Promise<M> => {
+const loadPlaywright = async (): Promise<PwModule> => {
   const spec = process.env['SISO_PLAYWRIGHT_MODULE'] ?? 'playwright';
-  try { return (await import(spec)) as M; } catch (e) { throw new ControlError(`siso-ui: --driver playwright needs the playwright package (npm i -D playwright && npx playwright install chromium): ${e instanceof Error ? e.message : String(e)}`); }
+  try { return (await import(spec)) as PwModule; } catch (e) { throw new ControlError(`siso-ui: --driver playwright needs the playwright package (npm i -D playwright && npx playwright install chromium): ${e instanceof Error ? e.message : String(e)}`); }
 };
 
 /** Real Chromium behind the same interface. Every request the page makes is checked against the DEV-only guard. */
@@ -357,28 +358,18 @@ export interface CliDeps {
   err: (s: string) => void;
   makeDriver: (name: string, headers?: Readonly<Record<string, string>>) => Promise<UiDriver>;
   fetch: FetchFn;
-  openBrowser?: () => Promise<CutBrowser>;
+  openBrowser?: () => Promise<Browser>;
 }
-/** A real Chromium for cut-off. SISO_CHROMIUM_PATH names one that is installed, when Playwright has none of its own. */
-async function openChromium(): Promise<CutBrowser> {
-  const pw = await loadPlaywright<{ chromium: { launch(o: { headless: boolean; executablePath?: string }): Promise<CutBrowser> } }>();
-  const executablePath = process.env['SISO_CHROMIUM_PATH'];
-  return pw.chromium.launch({ headless: true, ...(executablePath ? { executablePath } : {}) });
-}
-async function cutOff(url: string, routes: string | undefined, json: boolean, deps: CliDeps): Promise<number> {
-  let browser: CutBrowser | null = null;
+async function cutOff(url: string, routes: string | undefined, more: readonly string[], json: boolean, deps: CliDeps): Promise<number> {
   try {
-    const urls = parseRoutes(routes).map((r) => (r === '' ? url : new URL(r, url).toString()));
-    const no = mayVisit(url); // before a browser starts; every route is on the same host
-    if (no !== null) throw new RefusedError(`siso-ui: REFUSED ${url}: ${no}`);
-    browser = await (deps.openBrowser ?? openChromium)();
-    const report = await runCutOff({ browser, urls });
+    const urls = [...parseRoutes(routes).map((r) => (r === '' ? url : new URL(r, url).toString())), ...more];
+    const report = await runCutOff({ urls, ...(deps.openBrowser && { openBrowser: deps.openBrowser }) });
     deps.out(json ? `${JSON.stringify(report, null, 2)}\n` : formatCutReport(report));
     return report.ok ? 0 : 1;
   } catch (e) {
     deps.err(`${e instanceof Error ? e.message : String(e)}\n`);
     return 2; // not the page's fault: never read as "a bad page"
-  } finally { await browser?.close(); }
+  }
 }
 const realDeps: CliDeps = {
   out: (s) => void process.stdout.write(s),
@@ -438,7 +429,7 @@ export async function runCli(argv: readonly string[], deps: CliDeps = realDeps):
     deps.err(`${SISO_UI_USAGE}\n`);
     return 2;
   }
-  if (cmd === 'cut-off') return cutOff(url, values.routes, values.json, deps);
+  if (cmd === 'cut-off') return cutOff(url, values.routes, positionals.slice(1), values.json, deps);
   const driverName = values.driver ?? (cmd === 'smoke' ? 'agent-browser' : 'http');
   let authHeaders: Record<string, string> = {};
   try {

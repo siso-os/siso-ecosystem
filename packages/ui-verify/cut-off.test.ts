@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
+import type { Browser, Page, PageRequest } from './chrome.ts';
 import { judgeCut, type Seen } from './cut-off.core.ts';
-import { formatCutReport, mayVisit, runCutOff, type CutBrowser, type CutPage, type CutRoute } from './cut-off.ts';
+import { formatCutReport, mayVisit, runCutOff } from './cut-off.ts';
 import { runCli } from './siso-ui.ts';
 
 const seen = (text: string, alert = ''): Seen => ({ lines: text.split('/').map((l) => l.trim()), alerts: alert === '' ? [] : [alert] });
@@ -47,32 +48,34 @@ interface Site {
   /** What it shows at each look, given whether every request was let through. */
   readonly shows: (look: number, whole: boolean) => string;
 }
-interface Fake { readonly browser: CutBrowser; readonly sent: string[]; readonly looks: number[]; open: number; most: number }
+interface Fake { readonly openBrowser: () => Promise<Browser>; readonly sent: string[]; readonly looks: number[]; open: number; most: number; closed: number }
 const WORDS = 'Bread, cakes and pies for the whole week / Order before noon / Collect after three';
 
-function fake(site: Site, fail = ''): Fake {
-  const f: Fake = { sent: [], looks: [], open: 0, most: 0, browser: { newPage: () => Promise.resolve(page()), close: () => Promise.resolve() } };
-  function page(): CutPage {
-    let handler: (r: CutRoute) => Promise<void> = () => assert.fail('no route set before the page was opened');
+function fake(site: Site, fail: string | null = null): Fake {
+  const browser: Browser = {
+    newPage(size) { assert.deepEqual(size, { width: 390, height: 844 }); return Promise.resolve(page()); },
+    close() { f.closed++; return Promise.resolve(); },
+  };
+  const f: Fake = { sent: [], looks: [], open: 0, most: 0, closed: 0, openBrowser: () => Promise.resolve(browser) };
+  function page(): Page {
+    let pass: (r: PageRequest) => boolean = () => assert.fail('nothing guards the page');
     let whole = true;
     const at = f.looks.push(0) - 1;
     f.open++;
     f.most = Math.max(f.most, f.open);
     return {
-      route: (_glob, h) => { handler = h; return Promise.resolve(); },
-      async goto() {
-        if (fail !== '') throw new Error(fail);
-        for (const [url, method, kind] of site.asks) {
-          await handler({
-            request: () => ({ url: () => url, method: () => method, resourceType: () => kind }),
-            abort: () => { if (method === 'GET') whole = false; return Promise.resolve(); },
-            continue: () => { f.sent.push(`${method} ${url}`); return Promise.resolve(); },
-          });
+      guard: (decide) => { pass = decide; return Promise.resolve(); },
+      open(_url, limitMs) {
+        assert.equal(limitMs, 20_000);
+        for (const [url, method, kind] of fail === null ? site.asks : []) {
+          if (pass({ url, method, kind })) f.sent.push(`${method} ${url}`);
+          else if (method === 'GET') whole = false;
         }
+        return Promise.resolve(fail);
       },
-      waitForTimeout: () => { f.looks[at] = (f.looks[at] ?? 0) + 1; return Promise.resolve(); },
+      wait: () => { f.looks[at] = (f.looks[at] ?? 0) + 1; return Promise.resolve(); },
       // The real script runs, against a page of this text: its lines are untidy, and a line starting with "!" is an alert.
-      evaluate: (script) => {
+      read(script) {
         const lines = site.shows(f.looks[at] ?? 0, whole).split(' / ');
         const alerts = lines.filter((l) => l.startsWith('!')).map((l) => ({ innerText: `\n${l.slice(1)}  \n` }));
         const innerText = lines.map((l) => ` ${l.replace(/^!/, '').replaceAll(' ', '   ')} `).join('\n\n');
@@ -89,7 +92,7 @@ const HERE = 'http://127.0.0.1:4000';
 const DATA = [`${HERE}/list.json`, 'GET', 'fetch'] as const;
 const OTHER = ['https://sign-in.example.net/key.js', 'GET', 'script'] as const;
 const verdicts = async (f: Fake, urls: readonly string[] = [`${HERE}/`]): Promise<string[]> =>
-  (await runCutOff({ browser: f.browser, urls, env: {} })).findings.map((x) => `${x.cut} ${x.verdict}`);
+  (await runCutOff({ openBrowser: f.openBrowser, urls, env: {} })).findings.map((x) => `${x.cut} ${x.verdict}`);
 
 test('forty letters are a page, thirty-nine are not', () => {
   const says = (normal: number, cut: number): string => judgeCut(seen('ab '.repeat(20).slice(0, normal)), seen('x'.repeat(cut))).verdict;
@@ -108,17 +111,19 @@ test('each cut is tried where the page has something to refuse, and only there',
 
 test('what the page script reads: tidy lines, and alerts in any language', async () => {
   const f = fake({ asks: [DATA], shows: (_look, whole) => (whole ? WORDS : `Order before noon / !${LOST_VI}`) });
-  const { findings } = await runCutOff({ browser: f.browser, urls: [`${HERE}/`], env: {} });
+  const { findings } = await runCutOff({ openBrowser: f.openBrowser, urls: [`${HERE}/`], env: {} });
   assert.deepEqual(findings, [{ url: `${HERE}/`, cut: 'data', refused: 1, verdict: 'says-so', ok: true, lost: 11, line: LOST_VI }]);
   const zero = fake({ asks: [DATA], shows: (_look, whole) => (whole ? `${WORDS} / 12 / loaves left` : `${WORDS} / 0 / loaves left`) });
-  assert.equal((await runCutOff({ browser: zero.browser, urls: [`${HERE}/`], env: {} })).findings[0]?.line, '0 loaves left');
+  assert.equal((await runCutOff({ openBrowser: zero.openBrowser, urls: [`${HERE}/`], env: {} })).findings[0]?.line, '0 loaves left');
 });
 
 test('a page that opens slowly is not judged by its waiting words', async () => {
   // Both openings start with "Opening…". Read too early they look the same, and a page that never opens would pass.
   const slow = fake({ asks: [DATA], shows: (look, whole) => (whole && look > 7 ? WORDS : 'Opening the shop…') });
   assert.deepEqual(await verdicts(slow), ['data stuck']);
-  assert.deepEqual(await verdicts(fake({ asks: [DATA], shows: () => 'Opening the shop…' })), ['data unopened']);
+  const never = fake({ asks: [DATA, OTHER], shows: () => 'Opening the shop…' });
+  assert.deepEqual(await verdicts(never), ['data unopened'], 'said once, and not tried again without its data');
+  assert.equal(never.looks.length, 1);
 });
 
 test('a page that gives up after some seconds is given that long, and no longer', async () => {
@@ -137,13 +142,23 @@ test('it only reads: anything but GET and HEAD is refused, with or without the c
   assert.deepEqual([...new Set(f.sent)].toSorted(), [`GET ${HERE}/list.json`, `HEAD ${HERE}/ping`]);
 });
 
-test('pages are closed when opening fails, and six are open at most', async () => {
+test('a page that goes empty after a moment is caught', async () => {
+  const f = fake({ asks: [DATA], shows: (look, whole) => (whole || look < 4 ? WORDS : 'Nothing here yet') });
+  assert.deepEqual(await verdicts(f), ['data claims-nothing']);
+});
+
+test('an address that does not open is a finding, and the others are still looked at', async () => {
   const broken = fake({ asks: [DATA], shows: () => WORDS }, 'net::ERR_CONNECTION_REFUSED');
-  await assert.rejects(verdicts(broken), /ERR_CONNECTION_REFUSED/);
+  const report = await runCutOff({ openBrowser: broken.openBrowser, urls: [`${HERE}/a`, `${HERE}/b`], env: {} });
+  assert.deepEqual(report.findings.map((x) => [x.url, x.verdict, x.line, x.ok]),
+    ['a', 'b'].map((p) => [`${HERE}/${p}`, 'unopened', 'net::ERR_CONNECTION_REFUSED', false]));
+  assert.deepEqual([report.ok, broken.open, broken.closed], [false, 0, 1]);
+});
+
+test('ten pages are open at most, and the browser is closed at the end', async () => {
   const many = fake({ asks: [DATA], shows: () => WORDS });
-  await verdicts(many, Array.from({ length: 9 }, (_, i) => `${HERE}/${i}`));
-  assert.equal(many.open, 0);
-  assert.equal(many.most, 6);
+  await verdicts(many, Array.from({ length: 14 }, (_, i) => `${HERE}/${i}`));
+  assert.deepEqual([many.open, many.most, many.closed, many.looks.length], [0, 10, 1, 28]);
 });
 
 test('mayVisit: loopback, dev and our own named sites; a live host is refused whatever names it', async () => {
@@ -155,9 +170,9 @@ test('mayVisit: loopback, dev and our own named sites; a live host is refused wh
   assert.match(mayVisit('https://me:pw@shop.example.org/', env) ?? '', /credentials/);
   assert.match(mayVisit('not an address', { SISO_OWN_SITES: '' }) ?? '', /not an absolute URL/);
   const f = fake({ asks: [DATA], shows: () => WORDS });
-  await assert.rejects(runCutOff({ browser: f.browser, urls: [`${HERE}/`, 'https://shop.example.org/'], env: {} }), /REFUSED https:\/\/shop/);
+  await assert.rejects(runCutOff({ openBrowser: f.openBrowser, urls: [`${HERE}/`, 'https://shop.example.org/'], env: {} }), /REFUSED https:\/\/shop/);
   assert.deepEqual(f.looks, [], 'refused before the first page opens');
-  assert.equal((await runCutOff({ browser: f.browser, urls: ['https://shop.example.org/'], env })).ok, true, 'our own site, named');
+  assert.equal((await runCutOff({ openBrowser: f.openBrowser, urls: ['https://shop.example.org/'], env })).ok, true, 'our own site, named');
 });
 
 test('the command: 0 when every page is honest, 1 when one is not, 2 when it could not look', async () => {
@@ -166,7 +181,7 @@ test('the command: 0 when every page is honest, 1 when one is not, 2 when it cou
     let err = '';
     const code = await runCli(['cut-off', ...args], {
       out: (s) => { out += s; }, err: (s) => { err += s; }, fetch: () => assert.fail('no fetch'), makeDriver: () => assert.fail('no driver'),
-      openBrowser: () => (site === null ? assert.fail('a browser was started') : Promise.resolve(fake(site).browser)),
+      openBrowser: () => (site === null ? assert.fail('a browser was started') : fake(site).openBrowser()),
     });
     return { code, out, err };
   };
@@ -183,29 +198,11 @@ test('the command: 0 when every page is honest, 1 when one is not, 2 when it cou
   assert.match(refused.err, /REFUSED/);
 });
 
-test('the command starts a hidden browser of its own, the one it is told to', async (t) => {
-  const module = `data:text/javascript,export const chromium = { launch: async (o) => { throw new Error('asked for ' + JSON.stringify(o)); } }`;
-  const before = { ...process.env };
-  t.after(() => { process.env = before; });
-  const start = async (env: NodeJS.ProcessEnv): Promise<string> => {
-    process.env = { ...before, ...env };
-    let err = '';
-    const code = await runCli(['cut-off', '--url', `${HERE}/`], {
-      out: () => assert.fail('nothing to report'), err: (s) => { err += s; }, fetch: () => assert.fail('no fetch'), makeDriver: () => assert.fail('no driver'),
-    });
-    assert.equal(code, 2);
-    return err;
-  };
-  assert.equal(await start({ SISO_PLAYWRIGHT_MODULE: module, SISO_CHROMIUM_PATH: '' }), 'asked for {"headless":true}\n');
-  assert.equal(await start({ SISO_PLAYWRIGHT_MODULE: module, SISO_CHROMIUM_PATH: '/opt/chromium' }),
-    'asked for {"headless":true,"executablePath":"/opt/chromium"}\n');
-  assert.match(await start({ SISO_PLAYWRIGHT_MODULE: 'no-such-browser-package' }), /needs the playwright package/);
-});
-
 test('the report names the bad page, the cut and its words', () => {
   const finding = { url: `${HERE}/`, cut: 'others', refused: 2, verdict: 'stuck', ok: false, lost: 9, line: 'Opening…' } as const;
-  assert.equal(formatCutReport({ ok: false, checked: 1, findings: [finding] }),
-    `BAD  ${HERE}/ without other companies' servers: STAYS ON ITS WAITING WORDS ("Opening…")\nFAIL: 1 page(s), 1 bad\n`);
+  const line = (what: string): string => `BAD  ${HERE}/ without ${what}: STAYS ON ITS WAITING WORDS ("Opening…")\n`;
+  assert.equal(formatCutReport({ ok: false, checked: 3, findings: [{ ...finding, cut: 'data' }, finding] }),
+    `${line('its data')}${line("other companies' servers")}FAIL: 3 page(s), 1 bad\n`);
   assert.match(formatCutReport({ ok: false, checked: 1, findings: [{ ...finding, verdict: 'unopened', line: '' }] }),
-    /servers: DID NOT OPEN EVEN WITH EVERYTHING THERE\nFAIL/);
+    /^BAD {2}http:\/\/127\.0\.0\.1:4000\/: DID NOT OPEN EVEN WITH EVERYTHING THERE\nFAIL/);
 });

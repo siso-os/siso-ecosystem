@@ -95,7 +95,7 @@ verify restores each one byte for byte, and `recover` finishes a restore a crash
 ## Agent CLIs
 
 - `siso-ui snapshot|aria-click|api-get|screenshot|cut-off --url <page>`: looks at a built UI. Hosts other than loopback or
-  `dev.<product domain>` are refused. `cut-off` refuses the page its data, and reads our own public sites (`SISO_OWN_SITES`) too.
+  `dev.<product domain>` are refused. `cut-off` refuses the page its data. It needs only a Chrome, and also reads `SISO_OWN_SITES`.
 - `siso-log-extract [--file log]`: cuts a long log to its failure window (<= 8 KB) and spills the full log to a named
   file. `.agents/hooks/tool-output-cap.ts` is the same cut as an opt-in `PostToolUse` hook for `Bash`; it is not in the
   stamped `.claude/settings.json`, because the host may ignore `updatedToolOutput`.
