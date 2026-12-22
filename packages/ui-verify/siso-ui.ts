@@ -393,7 +393,7 @@ const realDeps: CliDeps = {
 };
 
 const SISO_UI_USAGE = [
-  'usage: siso-ui.ts snapshot|smoke|cut-off|aria-click|screenshot|api-get --url <url>',
+  'usage: siso-ui.ts snapshot|smoke|aria-click|cut-off|screenshot|api-get --url <url>',
   '     | siso-ui.ts audit --repo <dir> | matrix --trace <file>',
   'flags: --driver http|agent-browser|playwright --full --json --html',
   '       --routes /a,/b --viewports 1280x800,390x844 --max-clicks 3',

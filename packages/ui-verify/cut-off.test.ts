@@ -6,6 +6,8 @@ import { runCli } from './siso-ui.ts';
 
 const seen = (text: string, alert = ''): Seen => ({ lines: text.split('/').map((l) => l.trim()), alerts: alert === '' ? [] : [alert] });
 
+const LOST_VI = 'Không tải được danh sách';
+
 test('judgeCut: what the page said when its data did not arrive', () => {
   const top = 'Software by industry / 3,665 kinds of business, each with its own list';
   const trades = seen(`${top} / Shops / Nail salon / Law firm / Brewery`);
@@ -16,7 +18,7 @@ test('judgeCut: what the page said when its data did not arrive', () => {
     ['a zero that was a number', seen('Every project and its parts, read each night / 173 / components read / All picked / 0'),
       seen('Every project and its parts, read each night / 0 / components read / All picked / 0 / Reading the census…'), 'claims-nothing', '0 components read'],
     ['it admits it', trades, seen(`${top} / The list did not load.`), 'says-so', 'The list did not load.'],
-    ['it admits it in another language', trades, seen('Software by industry / Không tải được danh sách', 'Không tải được danh sách'), 'says-so', 'Không tải được danh sách'],
+    ['it admits it in another language', trades, seen(`${top} / ${LOST_VI}`, LOST_VI), 'says-so', LOST_VI],
     ['it waits for ever', trades, seen('Opening the hub…'), 'stuck', 'Opening the hub…'],
     ['nothing is left', trades, seen(''), 'blank', ''],
     ['a hole', trades, seen(top), 'silent', ''],
