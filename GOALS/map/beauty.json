@@ -86,7 +86,36 @@
     "css is a mess"
    ],
    "ideal": "A wrong colour, size or space cannot be typed.",
-   "needs": []
+   "needs": [],
+   "today": [
+    {
+     "says": "Give every colour a name that says what it is for, and use only the names.",
+     "sure": "said",
+     "from": "corpus/strata/11-design-system-and-universal-knowledge.json#S11-UI-P0025"
+    },
+    {
+     "says": "Look for a finished part before making a new one. Change it in one place, and every screen follows.",
+     "sure": "said",
+     "from": "corpus/strata/11-design-system-and-universal-knowledge.json#S11-UI-P0075"
+    },
+    {
+     "says": "Work the way other sites do. People spend most of their time there, and expect the same of you.",
+     "sure": "said",
+     "from": "https://www.nngroup.com/articles/consistency-and-standards/"
+    },
+    {
+     "says": "A ready set of parts saves time. In a test by Figma, which sells such tools, designers were 34% faster.",
+     "sure": "shown",
+     "from": "https://www.figma.com/blog/measuring-the-value-of-design-systems/"
+    },
+    {
+     "says": "A finished screen can be locked. The check then fails when a button is removed, renamed or moved.",
+     "sure": "held",
+     "from": "packages/ui-verify/ui-structure-lock.ts"
+    }
+   ],
+   "gap": "A check catches only some of the loose colours. Whether a part was used again is still left to somebody's eye.",
+   "next": "Refuse any colour, size or space without a name, and count how much has to change."
   },
   {
    "id": "beauty/motion",

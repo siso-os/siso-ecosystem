@@ -220,7 +220,39 @@
     "different versions on each machine"
    ],
    "ideal": "A new machine is ready in a minute and cannot differ.",
-   "needs": []
+   "needs": [],
+   "today": [
+    {
+     "says": "Build a machine from a written recipe and replace it often. A repair by hand is a change nobody wrote down.",
+     "sure": "said",
+     "from": "https://martinfowler.com/bliki/PhoenixServer.html"
+    },
+    {
+     "says": "Name exact versions in the recipe. With Nix over 99% of packages could be built again, and 69 to 91% came out the same to the last bit.",
+     "sure": "shown",
+     "from": "https://arxiv.org/abs/2501.15919"
+    },
+    {
+     "says": "Measure on the kind of machine it will run on. One job took 57 to 79 seconds on one processor and 151 to 163 on another.",
+     "sure": "shown",
+     "from": "corpus/SOURCES.json#F06"
+    },
+    {
+     "says": "Give every agent you compare the same machine. More room alone moved one test score by 6 points.",
+     "sure": "shown",
+     "from": "https://www.anthropic.com/engineering/infrastructure-noise"
+    },
+    {
+     "says": "Every check here runs on one exact version of Node.",
+     "sure": "held",
+     "from": "rules.json#enforcement-locks"
+    }
+   ],
+   "gap": "Our own computers are still partly set up by hand, and they drift apart.",
+   "failed": [
+    "Writing the build date into the result. That alone caused about 15% of the differences in one large study: https://arxiv.org/abs/2501.15919"
+   ],
+   "next": "Build one machine again from the recipe alone, and write down everything that is missing."
   },
   {
    "id": "foundations/stale-answers",
