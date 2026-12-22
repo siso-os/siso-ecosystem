@@ -15,7 +15,19 @@ const PROJECT_CODE = /(?:^|[\s;&|(])(?:npm|npx|pnpm|yarn|bun|bunx|vp|node|deno|t
 /** A dependency install that runs lifecycle scripts. */
 const INSTALL = /(?:^|[\s;&|(])(?:npm (?:ci|install|i)|pnpm (?:install|i)|yarn(?: install)?|bun (?:install|i)|pip3? install|uv sync|poetry install)(?=\s|$)/m;
 const SECRET = /\$\{\{[^}]*\bsecrets\.(?!GITHUB_TOKEN\b)([\w-]+)/g;
-const WRITES = /\bwrite-all\b|:\s*write\b|create-github-app-token/;
+/** What a write scope lets the code in that job do. A scope not named here is still reported, by its name. */
+const CAN: Readonly<Record<string, string>> = {
+  'write-all': 'change anything in the repository', contents: 'push commits and tags', 'an app token': 'do whatever that app may',
+  statuses: 'report a passing status', checks: 'report a passing check', 'pull-requests': 'edit and approve pull requests',
+  issues: 'edit issues and comments', actions: 'cancel and re-run workflows', packages: 'publish packages', deployments: 'report a deployment',
+  'id-token': 'sign in to a cloud account as this repository',
+};
+/** The write scopes a job holds: named in its permissions, or taken from an app token one of its steps mints. */
+const writesIn = (permissions: string, job: string): string[] => [
+  ...(/\bwrite-all\b/.test(permissions) ? ['write-all'] : []),
+  ...[...permissions.matchAll(/([\w-]+)['"]?\s*:\s*['"]?write\b/g)].map((m) => m[1] ?? ''),
+  ...(job.includes('create-github-app-token') ? ['an app token'] : []),
+];
 
 const finding = (file: string, line: number, rule: string, message: string, fix: string): Finding => ({
   gate: 'workflow-credentials', rule: `ci/${rule}`, file, line, message, fix, see: SEE, severity: 'error', kind: 'safety',
@@ -52,7 +64,7 @@ export function checkWorkflowCredentials(file: string, text: string): Finding[] 
       continue;
     }
     const perms = field('permissions'), env = field('env');
-    const permText = perms ? [perms.head, ...perms.body].join('\n') : topPerms?.text ?? null;
+    const permText = (perms ? [perms.head, ...perms.body].join('\n') : topPerms?.text ?? null)?.replace(/(^|\s)#.*$/gm, '') ?? null;
     const runs = job.steps.flatMap((s) => s.runs.map((r) => r.text)).join('\n');
     const localAction = job.steps.some((s) => s.fields.some((f) => f.key === 'uses' && /^\s*['"]?\.\//.test(f.head)));
     const runsCode = PROJECT_CODE.test(runs) || localAction;
@@ -60,10 +72,13 @@ export function checkWorkflowCredentials(file: string, text: string): Finding[] 
       out.push(finding(file, job.line, 'undeclared-permissions',
         `job ${job.name} declares no permissions, so its token gets the repository default, which may write.`,
         `give ${job.name} (or the workflow) a permissions block naming only what it reads and writes.`));
-    } else if (runsCode && WRITES.test(job.body.includes('create-github-app-token') ? `${permText}\ncreate-github-app-token` : permText)) {
-      out.push(finding(file, perms?.line ?? topPerms?.line ?? job.line, 'write-token-runs-code',
-        `job ${job.name} can write to the repository and runs project code: an install script or a test can push with its token.`,
-        `split ${job.name}: build and test in a read-only job, and push or publish from a job that runs only pinned actions and git.`));
+    } else if (runsCode) {
+      const writes = writesIn(permText, job.body);
+      if (writes.length > 0) {
+        out.push(finding(file, perms?.line ?? topPerms?.line ?? job.line, 'write-token-runs-code',
+          `job ${job.name} runs project code while it holds ${writes.map((w) => `${w} (can ${CAN[w] ?? 'write there'})`).join(', ')}.`,
+          `split ${job.name}: build and test in a read-only job, and write from a job that runs only pinned actions and git.`));
+      }
     }
     for (const name of secretsIn(env ? [env.head, ...env.body].join('\n') : '')) {
       out.push(finding(file, env?.line ?? job.line, 'secret-in-job-env', `secret ${name} is in job ${job.name}'s env, so every step of it can read it.`,

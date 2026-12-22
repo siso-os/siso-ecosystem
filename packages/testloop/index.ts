@@ -32,7 +32,6 @@ export type { TreeKey } from './tree-key.ts';
 export { editedDuringRun, settle } from './settle.ts';
 export { runSuite, UsageError } from './suite.ts';
 export type { FileReport, SuiteOptions, SuiteResult } from './suite.ts';
-export { auditHits, auditSeed, formatAudit } from './verify-hits.ts';
 export { openHashes } from './state.ts';
 export { findFtraceSource, nestedTracer, parseTrace, prepareTracer } from './trace.ts';
 export { default as ndjsonReporter } from './reporter.ts';

@@ -76,6 +76,18 @@ test('a job with no permissions anywhere takes the repository default and is red
   assert.deepEqual(rules(CLEAN.replace('permissions:\n  contents: read\njobs:', 'permissions: write-all\njobs:')), ['ci/write-token-runs-code']);
 });
 
+test('the finding names each scope the job holds and what it lets that code do; a comment grants nothing', () => {
+  const held = (permissions: string): string[] => checkWorkflowCredentials('wf.yml',
+    CLEAN.replace('  test:\n    runs-on: ubuntu-24.04\n', `  test:\n    runs-on: ubuntu-24.04\n    permissions:${permissions}\n`)).map((f) => f.message);
+  assert.deepEqual(held('\n      statuses: write\n      contents: read'),
+    ['job test runs project code while it holds statuses (can report a passing status).']);
+  assert.deepEqual(held(' { contents: "write", pull-requests: write }'),
+    ['job test runs project code while it holds contents (can push commits and tags), pull-requests (can edit and approve pull requests).']);
+  assert.deepEqual(held('\n      attestations: write'), ['job test runs project code while it holds attestations (can write there).']);
+  assert.deepEqual(held(' write-all'), ['job test runs project code while it holds write-all (can change anything in the repository).']);
+  assert.deepEqual(held('\n      contents: read # never `contents: write` here'), []);
+});
+
 test('planted: a workflow or job the parser cannot read is red, not clean', () => {
   assert.deepEqual(rules('name: x\non: [push]\njobs: { build: { runs-on: ubuntu-24.04, steps: [{ run: npm ci }] } }\n'), ['ci/unread-workflow']);
   assert.deepEqual(rules('name: x\non: [push]\n'), ['ci/unread-workflow']);
@@ -95,7 +107,12 @@ test('planted: the CLI with no workflow to read exits 2, never 0', (t) => {
   writeFileSync(join(dir, '.github', 'workflows', 'README.md'), 'not a workflow');
   assert.match(run().stderr, /vacuous green is red/);
   writeFileSync(join(dir, '.github', 'workflows', 'ok.yml'), CLEAN);
-  assert.equal(run().status, 0);
+  const clean = run();
+  assert.deepEqual([clean.status, clean.stdout], [0, 'workflow-credentials: 1 workflow(s), 0 finding(s)\n']);
+  writeFileSync(join(dir, '.github', 'workflows', 'bad.yaml'), CLEAN.replace('permissions:\n  contents: read\njobs:', 'permissions: write-all\njobs:'));
+  const bad = run();
+  assert.equal(bad.status, 1);
+  assert.match(bad.stdout, /^\.github\/workflows\/bad\.yaml:\d+ .*ci\/write-token-runs-code[^]*workflow-credentials: 2 workflow\(s\), 1 finding\(s\)\n$/);
 });
 
 test("Bedrock's own workflows hold only the one write token we know of, on main after certification", () => {

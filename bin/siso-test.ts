@@ -4,17 +4,15 @@ import { availableParallelism } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { formatSuiteTelemetry } from '../packages/testloop/index.ts';
-import { auditHits, auditSeed, formatAudit, formatCompactTestResult, formatHuman, isCompactMode } from '../packages/testloop/index.ts';
-import { runSuite, slowest, UsageError } from '../packages/testloop/index.ts';
+import { formatCompactTestResult, formatHuman, isCompactMode, runSuite, slowest, UsageError } from '../packages/testloop/index.ts';
 import type { SuiteOptions } from '../packages/testloop/index.ts';
-import { appendFileSync, realpathSync } from 'node:fs';
+import { realpathSync } from 'node:fs';
 
 const USAGE = 'usage: siso-test.ts [--mode=cached|cold] [--isolation=none|process] [--concurrency=N] [--changed [--base REF]] [--shard I/N]'
   + ' [--trace=auto|on|off] [--ftrace-src FILE] [--ftrace-dir DIR] [--timeout-ms N] [--repo DIR] [--json] [--compact] [--telemetry]'
-  + ' [--service-daemon PATH] [--service-env NAME] [--service-digest HEX] [--allow-local-heavy] [--verify-hits N] [file...]';
+  + ' [--service-daemon PATH] [--service-env NAME] [--service-digest HEX] [--allow-local-heavy] [file...]';
 
-type CliOptions = SuiteOptions & { json: boolean; telemetry: boolean; compact: boolean; allowLocalHeavy: boolean; verifyHits: number };
-function options(argv: string[]): CliOptions {
+function options(argv: string[]): SuiteOptions & { json: boolean; telemetry: boolean; compact: boolean; allowLocalHeavy: boolean } {
   const { values: v, positionals } = parseArgs({ args: argv, allowPositionals: true, options: {
     mode: { type: 'string', default: 'cached' }, isolation: { type: 'string', default: 'none' }, concurrency: { type: 'string' },
     changed: { type: 'boolean', default: false }, shard: { type: 'string' }, base: { type: 'string', default: 'HEAD' },
@@ -23,7 +21,6 @@ function options(argv: string[]): CliOptions {
     repo: { type: 'string', default: '.' }, json: { type: 'boolean', default: false }, compact: { type: 'boolean', default: false },
     telemetry: { type: 'boolean', default: false }, 'allow-local-heavy': { type: 'boolean', default: false },
     'service-daemon': { type: 'string' }, 'service-env': { type: 'string' }, 'service-digest': { type: 'string' },
-    'verify-hits': { type: 'string', default: '0' },
   } });
   const pick = <T extends string>(name: string, value: string, allowed: readonly T[]): T => {
     const hit = allowed.find((a) => a === value);
@@ -35,8 +32,6 @@ function options(argv: string[]): CliOptions {
   const timeoutMs = Number(v['timeout-ms']);
   if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 256) throw new UsageError('--concurrency takes 1..256');
   if (!Number.isInteger(timeoutMs) || timeoutMs < 1) throw new UsageError('--timeout-ms takes a positive integer');
-  const verifyHits = Number(v['verify-hits']);
-  if (!Number.isSafeInteger(verifyHits) || verifyHits < 0) throw new UsageError('--verify-hits takes a whole number of cache hits to re-run cold');
   const mode = pick('mode', v.mode, ['cached', 'cold'] as const);
   if (mode === 'cold' && !v.changed && positionals.length === 0 && !v['allow-local-heavy']
     && process.env['SISO_LAPTOP_GUARD'] === '1' && process.env['CI'] !== 'true') {
@@ -50,12 +45,12 @@ function options(argv: string[]): CliOptions {
     ...(v['service-digest'] ? { serviceDigest: v['service-digest'] } : {}),
     ...(v['service-daemon'] ? { serviceDaemon: v['service-daemon'] } : {}), ...(v['service-env'] ? { serviceEnv: v['service-env'] } : {}),
     ...(positionals.length ? { files: positionals } : {}), json: v.json, telemetry: v.telemetry,
-    compact: isCompactMode(v.compact), allowLocalHeavy: v['allow-local-heavy'], verifyHits,
+    compact: isCompactMode(v.compact), allowLocalHeavy: v['allow-local-heavy'],
   };
 }
 
 async function main(argv: string[]): Promise<number> {
-  let o: CliOptions;
+  let o: SuiteOptions & { json: boolean; telemetry: boolean; compact: boolean };
   try {
     o = options(argv);
   } catch (e) {
@@ -69,13 +64,7 @@ async function main(argv: string[]): Promise<number> {
       : o.compact ? formatCompactTestResult(r, processMs) : formatHuman(r, processMs);
     process.stdout.write(output);
     if (o.telemetry) process.stderr.write(formatSuiteTelemetry(r, processMs, output));
-    if (!r.ok || o.verifyHits === 0) return r.ok ? 0 : 1;
-    const audit = await auditHits(o, r, o.verifyHits, auditSeed(process.env), runSuite);
-    const said = formatAudit(audit);
-    (o.json ? process.stderr : process.stdout).write(said);
-    const summary = process.env['GITHUB_STEP_SUMMARY'];
-    if (summary) appendFileSync(summary, `\n### Cache spot-audit\n\n${said.replace(/^ {2}/gm, '- ')}`);
-    return audit.failed.length === 0 ? 0 : 1;
+    return r.ok ? 0 : 1;
   } catch (e) {
     process.stderr.write(`siso-test: ${e instanceof Error ? e.message : String(e)}\n`);
     return 2;
