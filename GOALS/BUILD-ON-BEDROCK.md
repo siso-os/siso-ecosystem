@@ -31,6 +31,7 @@ except the final `--apply`.
 | Quality checks, agent rules, CI | `bin/siso-kit.ts` | Stamped in, pinned by `kit.lock` |
 | Regression runner, anti-fake checks, parity ledger, database role guard | `bin/siso.ts adopt` | Copied in, pinned by `.upstream-graft.json` |
 | Approvals: one person proposes, another approves exactly that, it happens once | `bin/siso.ts adopt --add approvals` | Copied to `packages/approvals` with its database tables, pinned by `.upstream-graft.json` |
+| Hear when something fails for a real visitor | `bin/siso.ts adopt --add hear-users` | Copied to `packages/hear-users`, pinned by `.upstream-graft.json` |
 | Rules for a ledger and permissions | `bin/siso.ts adopt --add business-core` | Copied to `packages/business-core`, pinned by `.upstream-graft.json` |
 | Money, parsing, retries, safe logging | `packages/contract` | **Not yet:** import from a checkout only |
 | Postgres test cluster, migration safety, query types | `packages/db` | Development only, from a checkout |
@@ -42,13 +43,15 @@ it. The ledger and permissions are rules with no storage: the client saves the r
 in the same file keeps everything in memory. It shows the correct behaviour, but a live client needs one that
 writes to Postgres.
 
-Three rules to follow when you use them:
+Rules to follow when you use them:
 
 - Give `validateRoles` the list of every permission your app checks. A misspelt "deny" is then an error, not a hole.
 - Build the approval's `ask` from what is about to happen, not from what was stored, and `start` it right before you act.
   If anything changed since the person read it, `start` refuses.
 - When the act leaves your database (a payment, a post, an email), commit `start` first, act, then `finish`. A crash in
   between leaves it `started`: check whether it happened before anyone tries again. It is never repeated by itself.
+- `hear-users` collects something new from visitors. Say so on the site's privacy page first, then turn it on by naming that
+  page. An agent may read its report, which holds nothing a visitor wrote. The `visitor_words` column is for people only.
 - Never start a `commit` inside another `commit`. It is refused, because one of the two would be lost.
 
 `node bin/siso.ts store search <word>` searches the catalog of business blocks. Read each block's `status` before you
@@ -90,6 +93,29 @@ CI. It fails if the test file is ever deleted.
   the module alone; with `--pr` it opens a draft with both versions marked, for a person to settle.
 - The modules use `import`. A client whose `package.json` says `"type": "commonjs"` sees the `ciHook` fail, so change
   that setting first.
+
+## Keep an old bug from coming back
+
+`SCARS.json` lists the bugs a product has had, each with the test that guards it. Give each row the bug itself, as one exact edit:
+
+```json
+"plant": { "file": "src/pay.ts", "search": "  if (paid) return 0;\n", "replace": "" }
+```
+
+```sh
+node packages/vaccines/bin/siso-scar-guards.ts --replant --repo <client>                                 # every night: all of them
+node packages/vaccines/bin/siso-scar-guards.ts --replant --repo <client> --base origin/main --touched    # on a pull request
+```
+
+It puts each bug back in a throwaway copy and runs its guard. `MISSED` means the guard stayed green with its own bug in the
+code, so it guards nothing. `BROKEN` means nothing was proved: the edit only crashed the code, or the search text is no longer
+found because the code moved (aim it at the line that holds the bug shut now).
+
+With `--base`, a new row without its bug is refused, and so is a row that lost it. When a bug can no longer happen, remove its row
+and say why in the ledger: `"retired": { "<id>": "<why>" }`.
+
+`--touched` follows what a guard imports, not what a program it starts loads, so run all of them before a release. Where guards
+import most of the repo, add `--direct`: only a change to the row, its planted file or its guard counts.
 
 ## Send an improvement back
 

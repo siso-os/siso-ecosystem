@@ -6,9 +6,11 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, it, type TestContext } from 'node:test';
-import { answerLines, formatAnswer, loadShelf, stem, type Shelf } from './ask.ts';
+import { answerLines, formatAnswer, loadShelf, type Shelf } from './ask.ts';
 import { objs, parseJsonText, readJson, str, type Json } from './parse.ts';
+import { spoken, stem, words } from './words.ts';
 
+process.env['SISO_ASKED'] = ''; // a test's question is nobody's question
 const ROOT = resolve(import.meta.dirname, '../..');
 const SHELF = loadShelf(ROOT, join(ROOT, 'corpus'));
 const SET = readJson(join(import.meta.dirname, 'fixtures/ask-questions.json')) as Json;
@@ -85,6 +87,9 @@ describe('siso ask', () => {
       assert.equal(new Set(forms.map(stem)).size, 1, forms.map((f) => `${f}=${stem(f)}`).join(' '));
     }
     for (const word of ['status', 'process', 'analysis', 'bus']) assert.equal(stem(word), word);
+    assert.deepEqual(['securely', 'slowly', 'apply', 'safely'].map(stem), ['secur', 'slow', 'apply', 'saf']);
+    assert.deepEqual(words('Postgres, pg & a postgresql index'), ['postgr', 'postgr', 'postgr', 'index']);
+    assert.deepEqual(spoken('How do things get worse in a CI job? The thing uses 9 jobs'), ['ci', 'job', 'jobs'], 'filler goes, in either number');
   });
 
   it('finds a corpus file the index does not list yet, and titles a record by what it says', (t) => {
@@ -140,6 +145,20 @@ describe('siso ask', () => {
     const found = Math.log(1 + 2 / 1.5), absent = Math.log(1 + 2 / 0.5);
     assert.equal(shelf.ask('pelican zebra').answers[0]?.cover.toFixed(6), (found / (found + absent)).toFixed(6));
     assert.equal(shelf.ask('pelican queue', 5, ['how do we']).answers[0]?.cover, 1, 'a phrasing with no topic changes nothing');
+  });
+
+  it('does not call one shared word an answer when the asker said more', (t) => {
+    const shelf = small(t, { atoms: [{ id: 'N-1', mechanism: 'Pelican queue' }, { id: 'N-2', mechanism: 'Heron nest' }] });
+    assert.equal(shelf.ask('pelican').known, true, 'one word was all that was asked');
+    assert.equal(shelf.ask('pelican', 5, ['heron zebra']).known, false, 'the expert words say the question is about something else');
+    assert.equal(shelf.ask('pelican', 5, ['pelican queue']).known, true);
+  });
+
+  it('does not call one shared word an answer when the asker said more', (t) => {
+    const shelf = small(t, { atoms: [{ id: 'N-1', mechanism: 'Pelican queue' }, { id: 'N-2', mechanism: 'Heron nest' }] });
+    assert.equal(shelf.ask('pelican').known, true, 'one word was all that was asked');
+    assert.equal(shelf.ask('pelican', 5, ['heron zebra']).known, false, 'the expert words say the question is about something else');
+    assert.equal(shelf.ask('pelican', 5, ['pelican queue']).known, true);
   });
 
   it('returns as many answers as asked for, best first', (t) => {

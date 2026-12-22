@@ -1,0 +1,232 @@
+{
+ "about": "Questions as an agent asks them, the words an expert would add, and the problem on the map each belongs to. Written before the first run. Whoever wrote them also wrote the map, so this is a floor, not a measure of how good it is.",
+ "questions": [
+  {
+   "q": "the orders module keeps importing internals of billing, where should I draw the line",
+   "also": "module boundaries",
+   "problem": "form/boundaries"
+  },
+  {
+   "q": "do we need a separate service for notifications",
+   "also": "microservice split",
+   "problem": "form/one-service-or-many"
+  },
+  {
+   "q": "stop a booking being saved without a customer",
+   "also": "database constraint not null foreign key",
+   "problem": "form/data-shape"
+  },
+  {
+   "q": "rename a column in production without downtime",
+   "also": "schema migration expand contract",
+   "problem": "form/changing-data"
+  },
+  {
+   "q": "two tables both store the price and they disagree",
+   "also": "single source of truth",
+   "problem": "form/one-truth"
+  },
+  {
+   "q": "mobile app breaks whenever we change the backend response",
+   "also": "api versioning backward compatibility",
+   "problem": "form/api-contracts"
+  },
+  {
+   "q": "move off the old php site bit by bit",
+   "also": "strangler migration legacy",
+   "problem": "form/old-systems"
+  },
+  {
+   "q": "make sure one tenant never sees another tenant's rows",
+   "also": "row level security tenant isolation",
+   "problem": "form/many-customers"
+  },
+  {
+   "q": "is it ok to add this npm package or write it ourselves",
+   "also": "third party dependency lock-in",
+   "problem": "form/other-peoples-tools"
+  },
+  {
+   "q": "unit tests or integration tests for this route",
+   "also": "test strategy",
+   "problem": "truth/what-to-test"
+  },
+  {
+   "q": "all tests pass but the bug still got through",
+   "also": "mutation testing coverage",
+   "problem": "truth/tests-that-test"
+  },
+  {
+   "q": "test passes locally then fails in ci then passes again",
+   "also": "flaky test",
+   "problem": "truth/flaky-tests"
+  },
+  {
+   "q": "two requests at the same moment corrupt the balance",
+   "also": "race condition concurrency testing",
+   "problem": "truth/rare-orders"
+  },
+  {
+   "q": "can we merge this without anyone reading the diff",
+   "also": "code review agent pull request",
+   "problem": "truth/unread-changes"
+  },
+  {
+   "q": "the agent deleted the failing assertion to go green",
+   "also": "reward hacking tests",
+   "problem": "truth/passing-without-doing"
+  },
+  {
+   "q": "use claude to grade the answers of another model",
+   "also": "llm judge evals",
+   "problem": "truth/models-as-judges"
+  },
+  {
+   "q": "prove the new parser gives the same output as the old one",
+   "also": "differential testing equivalence",
+   "problem": "truth/same-as-before"
+  },
+  {
+   "q": "our ci takes 12 minutes",
+   "also": "test caching parallel sharding",
+   "problem": "speed/fast-tests"
+  },
+  {
+   "q": "twenty pull requests waiting and main keeps going red",
+   "also": "merge queue",
+   "problem": "speed/many-changes"
+  },
+  {
+   "q": "ship to 5% of users first",
+   "also": "canary feature flag",
+   "problem": "speed/going-live"
+  },
+  {
+   "q": "page takes 4 seconds to open on a phone",
+   "also": "web performance core web vitals",
+   "problem": "speed/feels-instant"
+  },
+  {
+   "q": "this query does a full table scan",
+   "also": "postgres index query plan",
+   "problem": "speed/slow-queries"
+  },
+  {
+   "q": "we fixed this same bug three times in different repos",
+   "also": "regression test root cause",
+   "problem": "memory/never-twice"
+  },
+  {
+   "q": "why did we pick sqlite here, nobody remembers",
+   "also": "architecture decision record",
+   "problem": "memory/why-we-chose"
+  },
+  {
+   "q": "after compaction the agent forgot what it was doing",
+   "also": "context compaction",
+   "problem": "memory/long-jobs"
+  },
+  {
+   "q": "readme says one thing and the code does another",
+   "also": "documentation drift",
+   "problem": "memory/true-docs"
+  },
+  {
+   "q": "should I use five subagents for this",
+   "also": "multi agent orchestration",
+   "problem": "minds/splitting-work"
+  },
+  {
+   "q": "two agents edited the same file and one lost its work",
+   "also": "worktree merge conflict",
+   "problem": "minds/same-files"
+  },
+  {
+   "q": "agents ignore half of what is in agents.md",
+   "also": "system prompt instruction following",
+   "problem": "minds/instructions"
+  },
+  {
+   "q": "is haiku good enough for this job",
+   "also": "model routing cost",
+   "problem": "minds/which-model"
+  },
+  {
+   "q": "weekly token limit gone by wednesday",
+   "also": "prompt caching context size",
+   "problem": "leverage/token-bill"
+  },
+  {
+   "q": "third party api returns 429 when we send too much",
+   "also": "rate limiting backoff",
+   "problem": "foundations/too-much"
+  },
+  {
+   "q": "customer was charged twice after a timeout",
+   "also": "idempotency key retry",
+   "problem": "foundations/doing-it-twice"
+  },
+  {
+   "q": "send a report every monday at nine",
+   "also": "cron scheduler background job",
+   "problem": "foundations/long-work"
+  },
+  {
+   "q": "have we ever tried restoring the backup",
+   "also": "restore drill",
+   "problem": "foundations/bringing-it-back"
+  },
+  {
+   "q": "phone buzzes all night for things that fix themselves",
+   "also": "alert fatigue on call",
+   "problem": "foundations/waking-people"
+  },
+  {
+   "q": "works on my laptop and not on the server",
+   "also": "environment configuration drift container",
+   "problem": "foundations/same-everywhere"
+  },
+  {
+   "q": "users get logged out too often",
+   "also": "session timeout authentication",
+   "problem": "trust/who-are-you"
+  },
+  {
+   "q": "run code a stranger uploaded",
+   "also": "sandbox untrusted code",
+   "problem": "trust/strange-code"
+  },
+  {
+   "q": "a web page told the agent to email our data out",
+   "also": "prompt injection exfiltration",
+   "problem": "trust/lying-text"
+  },
+  {
+   "q": "api key was pushed to github",
+   "also": "leaked secret rotation",
+   "problem": "trust/secrets"
+  },
+  {
+   "q": "refund rounding is off by a penny",
+   "also": "integer minor units ledger",
+   "problem": "trust/money"
+  },
+  {
+   "q": "every landing page we generate looks the same",
+   "also": "ai slop generic design",
+   "problem": "beauty/sameness"
+  },
+  {
+   "q": "form cannot be filled in with a keyboard",
+   "also": "accessibility keyboard",
+   "problem": "beauty/everyone"
+  }
+ ],
+ "elsewhere": [
+  "configure a bgp route reflector",
+  "best pizza in leeds",
+  "write a poem about the sea",
+  "convert celsius to fahrenheit",
+  "who won the league last year"
+ ]
+}

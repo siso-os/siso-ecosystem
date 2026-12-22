@@ -76,7 +76,7 @@ export function parseStamps(v: unknown): Map<string, Stamp> {
 }
 
 /** What earlier runs taught the runner, never a verdict: each file's last wall ms (the LPT schedule) and the files that
- *  cannot run under ftrace, with the ptrace tool they exec (ptrace does not nest). */
+ *  cannot run under ftrace, with the tracer they exec themselves (it does not nest). */
 export interface Memory { readonly timings: Map<string, number>; readonly untraced: Map<string, string> }
 export const MEMORY_SCHEMA = 'siso.test-memory/1';
 export function parseMemory(v: unknown): Memory {

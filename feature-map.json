@@ -981,6 +981,31 @@
       ]
     },
     {
+      "id": "hear-users.walls",
+      "module": "hear-users",
+      "kind": "invariant",
+      "title": "A site's owner hears what failed for a visitor and nothing the visitor sent, and it is off until the site says where it tells them",
+      "owner": "bedrock",
+      "harm": 3,
+      "paths": [
+        "packages/hear-users/hear-users.ts",
+        "packages/hear-users/hear-users.test.ts"
+      ],
+      "verifier": "node --test packages/hear-users/hear-users.test.ts",
+      "planted": [
+        "M-V330-HEAR-ADDRESS",
+        "M-V330-HEAR-STORED-PAGE",
+        "M-V330-HEAR-WORDS",
+        "M-V330-HEAR-SERVER-OFF",
+        "M-V330-HEAR-PAGE-OFF",
+        "M-V330-HEAR-SHORT-KEY",
+        "M-V330-HEAR-SECRETS",
+        "M-V330-HEAR-FLOOD",
+        "M-V330-HEAR-SLOW",
+        "M-V330-HEAR-OWN-LOOP"
+      ]
+    },
+    {
       "id": "kit.adopt",
       "module": "kit",
       "kind": "invariant",
@@ -1003,7 +1028,9 @@
         "packages/approvals/approvals.ts",
         "packages/approvals/approvals.pg.sql",
         "packages/approvals/approvals.sqlite.sql",
-        "packages/approvals/approvals.test.ts"
+        "packages/approvals/approvals.test.ts",
+        "packages/hear-users/hear-users.ts",
+        "packages/hear-users/hear-users.test.ts"
       ],
       "verifier": "node --test packages/kit/adopt.test.ts",
       "planted": [
@@ -1433,6 +1460,36 @@
       "verifier": "node --test packages/vaccines/scar-guards.test.ts",
       "planted": [
         "M-A2-SCAR-GUARD-SKIP"
+      ]
+    },
+    {
+      "id": "vaccines.old-bug-replant",
+      "module": "vaccines",
+      "kind": "invariant",
+      "title": "An old bug whose row carries it is put back, and a guard that stays green, a plant that cannot be tried or a new row without one is red",
+      "owner": "bedrock",
+      "harm": 2,
+      "paths": [
+        "packages/vaccines/replant.ts",
+        "packages/vaccines/bin/siso-scar-guards.ts",
+        "packages/vaccines/index.ts",
+        "packages/vaccines/replant.test.ts",
+        "packages/truth/lib/kill.ts"
+      ],
+      "verifier": "node --test packages/vaccines/replant.test.ts",
+      "planted": [
+        "M-V340-REPLANT-MISSED",
+        "M-V340-REPLANT-BROKEN",
+        "M-V340-REPLANT-DEBT",
+        "M-V340-REPLANT-LOST",
+        "M-V340-REPLANT-EDITS-TEST",
+        "M-V340-REPLANT-CRASH",
+        "M-V340-REPLANT-GONE",
+        "M-V340-REPLANT-IN-PLACE",
+        "M-V340-REPLANT-NESTS",
+        "M-V340-REPLANT-LOADED",
+        "M-V340-REPLANT-STRAY",
+        "M-V340-REPLANT-TWICE"
       ]
     },
     {

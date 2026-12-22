@@ -1553,6 +1553,126 @@
       "author": "A2 planter"
     },
     {
+      "id": "M-V340-REPLANT-MISSED",
+      "invariant": "vaccines.old-bug-replant",
+      "file": "packages/vaccines/replant.ts",
+      "search": "ok: caught === rows.length, rows };",
+      "replace": "ok: rows.every((r) => r.status !== 'broken'), rows };",
+      "test": "node --test packages/vaccines/replant.test.ts",
+      "tier": "unit",
+      "author": "v3.4.0 planter"
+    },
+    {
+      "id": "M-V340-REPLANT-BROKEN",
+      "invariant": "vaccines.old-bug-replant",
+      "file": "packages/vaccines/replant.ts",
+      "search": "if (s.problem !== null) return { ...base, status: 'broken', detail: s.problem };",
+      "replace": "if (s.problem !== null) return { ...base, status: 'caught', detail: s.problem };",
+      "test": "node --test packages/vaccines/replant.test.ts",
+      "tier": "unit",
+      "author": "v3.4.0 planter"
+    },
+    {
+      "id": "M-V340-REPLANT-DEBT",
+      "invariant": "vaccines.old-bug-replant",
+      "file": "packages/vaccines/bin/siso-scar-guards.ts",
+      "search": "const ok = report.ok && debts.length === 0;",
+      "replace": "const ok = report.ok;",
+      "test": "node --test packages/vaccines/replant.test.ts",
+      "tier": "unit",
+      "author": "v3.4.0 planter"
+    },
+    {
+      "id": "M-V340-REPLANT-LOST",
+      "invariant": "vaccines.old-bug-replant",
+      "file": "packages/vaccines/replant.ts",
+      "search": "return was.plant === null ? [] : [",
+      "replace": "return was.plant === null || was.plant ? [] : [",
+      "test": "node --test packages/vaccines/replant.test.ts",
+      "tier": "unit",
+      "author": "v3.4.0 planter"
+    },
+    {
+      "id": "M-V340-REPLANT-EDITS-TEST",
+      "invariant": "vaccines.old-bug-replant",
+      "file": "packages/vaccines/replant.ts",
+      "search": "if (TEST_FILE.test(file)) return `",
+      "replace": "if (file === '') return `",
+      "test": "node --test packages/vaccines/replant.test.ts",
+      "tier": "unit",
+      "author": "v3.4.0 planter"
+    },
+    {
+      "id": "M-V340-REPLANT-CRASH",
+      "invariant": "vaccines.old-bug-replant",
+      "file": "packages/vaccines/replant.ts",
+      "search": "v?.status === 'KILLED' && v.reason === ON_ASSERTION)",
+      "replace": "v?.status === 'KILLED')",
+      "test": "node --test packages/vaccines/replant.test.ts",
+      "tier": "unit",
+      "author": "v3.4.0 planter"
+    },
+    {
+      "id": "M-V340-REPLANT-GONE",
+      "invariant": "vaccines.old-bug-replant",
+      "file": "packages/vaccines/replant.ts",
+      "search": "    return [...gone, ...now.filter(",
+      "replace": "    return [...gone.slice(0, 0), ...now.filter(",
+      "test": "node --test packages/vaccines/replant.test.ts",
+      "tier": "unit",
+      "author": "v3.4.0 planter"
+    },
+    {
+      "id": "M-V340-REPLANT-IN-PLACE",
+      "invariant": "vaccines.old-bug-replant",
+      "file": "packages/vaccines/replant.ts",
+      "search": "'--no-cache', '--mode', 'clone',",
+      "replace": "'--no-cache', '--mode', 'auto',",
+      "test": "node --test packages/vaccines/replant.test.ts",
+      "tier": "unit",
+      "author": "v3.4.0 planter"
+    },
+    {
+      "id": "M-V340-REPLANT-NESTS",
+      "invariant": "vaccines.old-bug-replant",
+      "file": "packages/vaccines/replant.ts",
+      "search": "  if (process.env[SCAR_GUARD_ENV] === '1') throw",
+      "replace": "  if (process.env[SCAR_GUARD_ENV] === 'never') throw",
+      "test": "node --test packages/vaccines/replant.test.ts",
+      "tier": "unit",
+      "author": "v3.4.0 planter"
+    },
+    {
+      "id": "M-V340-REPLANT-LOADED",
+      "invariant": "vaccines.old-bug-replant",
+      "file": "packages/vaccines/replant.ts",
+      "search": "graph?.closure(s.guard).files.some((f) => changed.has(f)) === true",
+      "replace": "false",
+      "test": "node --test packages/vaccines/replant.test.ts",
+      "tier": "unit",
+      "author": "v3.4.0 planter"
+    },
+    {
+      "id": "M-V340-REPLANT-STRAY",
+      "invariant": "vaccines.old-bug-replant",
+      "file": "packages/vaccines/replant.ts",
+      "search": "problem: strays(repo, s) }",
+      "replace": "problem: null }",
+      "test": "node --test packages/vaccines/replant.test.ts",
+      "tier": "unit",
+      "author": "v3.4.0 planter"
+    },
+    {
+      "id": "M-V340-REPLANT-TWICE",
+      "invariant": "vaccines.old-bug-replant",
+      "file": "packages/vaccines/replant.ts",
+      "search": "    if (seen.has(key)) return",
+      "replace": "    if (seen.has(`${key} `)) return",
+      "test": "node --test packages/vaccines/replant.test.ts",
+      "tier": "unit",
+      "author": "v3.4.0 planter"
+    },
+    {
       "id": "M-V140-LEDGER-INT",
       "invariant": "evolve.deflation-and-ledger",
       "file": "packages/flywheel/cost-ledger.ts",
@@ -2161,6 +2281,106 @@
       "test": "node --test packages/approvals/approvals.test.ts packages/approvals/approvals-pg.test.ts",
       "tier": "unit",
       "author": "v3.2.0 planter"
+    },
+    {
+      "id": "M-V330-HEAR-ADDRESS",
+      "invariant": "hear-users.walls",
+      "file": "packages/hear-users/hear-users.ts",
+      "search": "?? pages.find(same) ?? OTHER_PAGE;",
+      "replace": "?? pages.find(same) ?? address;",
+      "test": "node --test packages/hear-users/hear-users.test.ts",
+      "tier": "unit",
+      "author": "v3.3.0 planter"
+    },
+    {
+      "id": "M-V330-HEAR-STORED-PAGE",
+      "invariant": "hear-users.walls",
+      "file": "packages/hear-users/hear-users.ts",
+      "search": "const page = pages.includes(c.page) ? c.page : OTHER_PAGE,",
+      "replace": "const page = c.page,",
+      "test": "node --test packages/hear-users/hear-users.test.ts",
+      "tier": "unit",
+      "author": "v3.3.0 planter"
+    },
+    {
+      "id": "M-V330-HEAR-WORDS",
+      "invariant": "hear-users.walls",
+      "file": "packages/hear-users/hear-users.ts",
+      "search": "?? { page, kind, status, times: 0,",
+      "replace": "?? { ...c, page, kind, status, times: 0,",
+      "test": "node --test packages/hear-users/hear-users.test.ts",
+      "tier": "unit",
+      "author": "v3.3.0 planter"
+    },
+    {
+      "id": "M-V330-HEAR-SERVER-OFF",
+      "invariant": "hear-users.walls",
+      "file": "packages/hear-users/hear-users.ts",
+      "search": "if (!isOn(site.privacyPage) || url.pathname",
+      "replace": "if (url.pathname",
+      "test": "node --test packages/hear-users/hear-users.test.ts",
+      "tier": "unit",
+      "author": "v3.3.0 planter"
+    },
+    {
+      "id": "M-V330-HEAR-PAGE-OFF",
+      "invariant": "hear-users.walls",
+      "file": "packages/hear-users/hear-users.ts",
+      "search": "  if (!isOn(site.privacyPage)) return async () => {};\n",
+      "replace": "",
+      "test": "node --test packages/hear-users/hear-users.test.ts",
+      "tier": "unit",
+      "author": "v3.3.0 planter"
+    },
+    {
+      "id": "M-V330-HEAR-SHORT-KEY",
+      "invariant": "hear-users.walls",
+      "file": "packages/hear-users/hear-users.ts",
+      "search": "typeof key !== 'string' || key.length < MIN_KEY || ",
+      "replace": "typeof key === 'string' && ",
+      "test": "node --test packages/hear-users/hear-users.test.ts",
+      "tier": "unit",
+      "author": "v3.3.0 planter"
+    },
+    {
+      "id": "M-V330-HEAR-SECRETS",
+      "invariant": "hear-users.walls",
+      "file": "packages/hear-users/hear-users.ts",
+      "search": "visitorWords: withoutSecrets(s['words'])",
+      "replace": "visitorWords: s['words']",
+      "test": "node --test packages/hear-users/hear-users.test.ts",
+      "tier": "unit",
+      "author": "v3.3.0 planter"
+    },
+    {
+      "id": "M-V330-HEAR-FLOOD",
+      "invariant": "hear-users.walls",
+      "file": "packages/hear-users/hear-users.ts",
+      "search": "count(*) >= ?10 and",
+      "replace": "count(*) < 0 * ?10 and",
+      "test": "node --test packages/hear-users/hear-users.test.ts",
+      "tier": "unit",
+      "author": "v3.3.0 planter"
+    },
+    {
+      "id": "M-V330-HEAR-SLOW",
+      "invariant": "hear-users.walls",
+      "file": "packages/hear-users/hear-users.ts",
+      "search": "/(^|[^\\w.%+-])[\\w.%+-]+@",
+      "replace": "/()[\\w.%+-]+@",
+      "test": "node --test packages/hear-users/hear-users.test.ts",
+      "tier": "unit",
+      "author": "v3.3.0 planter"
+    },
+    {
+      "id": "M-V330-HEAR-OWN-LOOP",
+      "invariant": "hear-users.walls",
+      "file": "packages/hear-users/hear-users.ts",
+      "search": "if (!res.ok) throw new Error(String(res.status));",
+      "replace": "",
+      "test": "node --test packages/hear-users/hear-users.test.ts",
+      "tier": "unit",
+      "author": "v3.3.0 planter"
     },
     {
       "id": "M-V320-ADOPT-MERGES",

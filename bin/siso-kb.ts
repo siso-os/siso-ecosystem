@@ -1,17 +1,21 @@
 #!/usr/bin/env node
 // siso-kb: one door to what the stack already knows, hot (the repo's registries) and cold (the vault).
 import { parseStrictJson } from '../packages/contract/contract.api.ts';
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { appendFileSync, existsSync, readFileSync, realpathSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { answerLines, formatAnswer, formatQuery, formatStatus, loadShelf, propose, query, status } from '../packages/kb/index.ts';
+import {
+  answerLines, formatAnswer, formatNext, formatQuery, formatStatus, loadAsked, loadMap, loadShelf, nextUp, propose, query, status, type Asked,
+} from '../packages/kb/index.ts';
 
-const USAGE = 'usage: siso-kb.ts ask <question...> [--also "<the words an expert would use>"] [--limit N]'
+const USAGE = 'usage: siso-kb.ts ask <question...> [--also "<the words an expert would use>"] [--limit N] [--feeds DIR]'
+  + ' | ask --next'
   + ' | query <term...> | propose --id --title --claim --falsifier --category [--bottleneck] [--reopen-evidence REF] [--trial FILE]'
   + ' | status [--now YYYY-MM-DD] [--repo DIR] [--vault DIR] [--corpus DIR] [--json]';
 const OPTIONS = {
-  limit: { type: 'string', default: '5' }, also: { type: 'string', multiple: true },
+  limit: { type: 'string', default: '5' }, also: { type: 'string', multiple: true }, feeds: { type: 'string' }, next: { type: 'boolean', default: false },
   repo: { type: 'string', default: '.' }, vault: { type: 'string' }, corpus: { type: 'string' }, json: { type: 'boolean', default: false }, now: { type: 'string' },
   id: { type: 'string', default: '' }, title: { type: 'string', default: '' }, claim: { type: 'string', default: '' }, falsifier: { type: 'string', default: '' },
   trial: { type: 'string' }, category: { type: 'string', default: '' }, bottleneck: { type: 'string' }, 'reopen-evidence': { type: 'string' },
@@ -19,6 +23,18 @@ const OPTIONS = {
 
 class Usage extends Error {}
 const out = (s: string): void => { process.stdout.write(s); };
+
+/** What was asked on this machine, one line each. It never leaves the machine. An empty SISO_ASKED switches it off. */
+const askedFile = (): string => process.env['SISO_ASKED'] ?? join(homedir(), '.siso', 'asked.jsonl');
+function remember(row: Asked): void {
+  const file = askedFile();
+  if (file === '' || !existsSync(dirname(file))) return;
+  try {
+    appendFileSync(file, `${JSON.stringify({ at: new Date().toISOString(), ...row })}\n`, { mode: 0o600 });
+  } catch (e) {
+    process.stderr.write(`siso-kb: the question was not written down: ${e instanceof Error ? e.message : String(e)}\n`); // the answer still counts
+  }
+}
 
 function main(argv: string[]): number {
   const { values: v, positionals: [cmd, ...rest] } = parseArgs({ args: argv, allowPositionals: true, options: OPTIONS });
@@ -36,10 +52,18 @@ function main(argv: string[]): number {
   if (corpusDir && !existsSync(corpusDir)) throw new Usage(`--corpus ${corpusDir} does not exist`);
   if (cmd === 'ask') {
     const limit = Number(v.limit), own = v.corpus === undefined && existsSync(join(localCorpus, 'corpus-index.json')) ? localCorpus : corpusDir;
+    if (v.next) {
+      out(formatNext(nextUp(loadMap(repo), loadAsked(askedFile()), 10)));
+      return 0;
+    }
     if (!rest.length) throw new Usage('ask needs a question');
     if (!Number.isInteger(limit) || limit < 1 || limit > 20) throw new Usage('--limit takes a whole number from 1 to 20');
-    const r = loadShelf(repo, own).ask(rest.join(' '), limit, v.also ?? []);
-    const body = { schema: 'siso.kb-ask/1', question: r.question, known: r.known, records: r.records, answers: answerLines(r) };
+    // What other systems collected about building software. Private to each machine, so it lives outside the repo.
+    const feeds = resolve(v.feeds ?? process.env['SISO_ASK_FEEDS'] ?? join(homedir(), '.siso', 'ask-feeds'));
+    const r = loadShelf(repo, own, feeds).ask(rest.join(' '), limit, v.also ?? []);
+    const { question, known, records, problem, heard: leads } = r;
+    const body = { schema: 'siso.kb-ask/1', question, known, records, answers: answerLines(r), problem, leads };
+    remember({ question, known, problem: problem?.id ?? '' });
     out(v.json ? `${JSON.stringify(body, null, 1)}\n` : formatAnswer(r));
     return r.known || v.json ? 0 : 1; // JSON carries `known`; a caller reading it should not also have to catch an exit code
   }
