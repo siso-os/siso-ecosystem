@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import { SIGNER_FILE } from '../packages/teeth/index.ts';
 import { RUN_INPUTS, computePlaneSha256, flywheelProblems, flywheelState, flywheelWitness, main } from './siso-flywheel-fresh.ts';
 
+delete process.env['GITHUB_EVENT_NAME']; // CI runs this file inside a pull request, where main() only warns; `under` names its event
 const ID = ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false'];
 const git = (dir: string, ...args: string[]): string => {
   const r = spawnSync('git', ['-C', dir, ...ID, ...args], { encoding: 'utf8' });
