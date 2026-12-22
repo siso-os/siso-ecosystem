@@ -332,6 +332,9 @@
     }
    ],
    "gap": "We close the attacks that have a pattern. A wrong idea about who may do what has none.",
+   "failed": [
+    "Refusing an address that begins with two slashes. A browser reads a slash and a backslash the same way, so the visitor still ends up on another site: packages/gates/mistakes.test.ts"
+   ],
    "next": "Give an agent one evening and a copy of an app, pay it for every way in, and turn each one into a check."
   },
   {
