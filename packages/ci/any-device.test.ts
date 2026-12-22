@@ -608,11 +608,13 @@ test('landMain lands a stacked PR through the background merge, only from the bo
   }
   assert.match(land('main', { size: 2 }, merged).err, /stacked on main/, 'a stack whose base is not given is refused');
 
-  // GitHub never finishes: at the limit it says so, and does not ask for the merge again.
-  const clock = [0, 120_000];
-  t.mock.method(Date, 'now', () => clock.shift() ?? 120_000);
-  const stuck = land('main', stack, merged);
+  // GitHub never finishes: after about two minutes it says so, having asked for the merge once.
+  const wait = t.mock.method(Atomics, 'wait', () => 'timed-out');
+  const stuck = land('main', stack, { status: 'pending', details: { uuid: 'u-1' } });
   assert.equal(stuck.code, 1);
   assert.match(stuck.err, /still merging PR #7: look at the PR before landing it again/);
-  assert.equal(stuck.calls.length, 1);
+  assert.equal(stuck.calls.filter((c) => c !== 'poll').length, 1);
+  const waited = wait.mock.calls.map((c) => Number(c.arguments[3]));
+  assert.deepEqual(waited.slice(0, 6), [250, 500, 1000, 2000, 4000, 5000]);
+  assert.ok(waited.reduce((a, b) => a + b, 0) >= 120_000, 'gives GitHub two minutes');
 });

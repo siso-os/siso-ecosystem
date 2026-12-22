@@ -12,7 +12,7 @@ export const LOCAL_PROOF_SCHEMA = 'siso.ci-local-proof/1';
 const succeeded = (state: string | undefined): boolean => state?.toLowerCase() === 'success';
 const FAILED_STATES = new Set(['failure', 'timed_out', 'cancelled', 'action_required', 'error', 'startup_failure']);
 const STRATEGIES = new Set(['squash', 'merge', 'rebase']);
-const STACK_MERGE_WAIT_MS = 120_000;
+const STACK_MERGE_POLLS = 30; // a quarter of a second at first, then five: about two minutes
 
 export interface LocalProofReceipt {
   readonly schema: 'siso.ci-local-proof/1';
@@ -170,9 +170,9 @@ function fetchPrSnapshot(repo: string, prNumber: number, cwd: string): PrSnapsho
 
 /** GitHub refuses `gh pr merge` for a PR in a stack. Ask for its background merge instead, and wait for the real answer. */
 function mergeStacked(pr: PrSnapshot, strategy: string, cwd: string): void {
-  const path = `repos/${pr.repo}/pulls/${pr.number}/merge-async`, giveUpAt = Date.now() + STACK_MERGE_WAIT_MS;
+  const path = `repos/${pr.repo}/pulls/${pr.number}/merge-async`;
   let reply = runGh(['api', '-X', 'PUT', path, '-f', `sha=${pr.headSha}`, '-f', `merge_method=${strategy}`, '-f', 'merge_action=direct_merge'], cwd);
-  for (let pause = 250; ; pause = Math.min(pause * 2, 5000)) {
+  for (let poll = 0; poll < STACK_MERGE_POLLS; poll++) {
     const raw = parseJson(reply), details = isRecord(raw) ? raw['details'] : null;
     const status = isRecord(raw) ? asStr(raw['status'], 'unreadable') : 'unreadable';
     if (status === 'merged') return;
@@ -181,10 +181,10 @@ function mergeStacked(pr: PrSnapshot, strategy: string, cwd: string): void {
       const why = asStr(isRecord(details) ? details['message'] : null, 'no reason given');
       throw new Error(`GitHub did not merge PR #${pr.number} (${status}): ${why}`);
     }
-    if (Date.now() >= giveUpAt) throw new Error(`GitHub is still merging PR #${pr.number}: look at the PR before landing it again`);
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, pause);
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Math.min(250 * 2 ** poll, 5000));
     reply = runGh(['api', `${path}/${uuid}`], cwd);
   }
+  throw new Error(`GitHub is still merging PR #${pr.number}: look at the PR before landing it again`);
 }
 
 export function landMain(argv: readonly string[], defaultRepo: string, out: (s: string) => void, err: (s: string) => void): number {
