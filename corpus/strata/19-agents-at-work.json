@@ -610,6 +610,36 @@
     "waiting",
     "measurement"
    ]
+  },
+  {
+   "id": "S19-044",
+   "status": "CANDIDATE",
+   "title": "Six of Six Addresses Were Left Open to the World, and Nobody Was Told",
+   "summary": "When a ticket has another company call your program, say in the ticket how that caller proves who it is, or that somebody must decide. Agents build what the documents describe and are silent about what is missing.",
+   "principle": "An agent closes the door that the documents name. A door that nobody mentions stays open, and that is not in the report either.",
+   "physics": "Measured 22 Dec 2026 with one OpenAI model on a small shop, three runs for each way of asking, and the rules for counting were written down first. Three tickets, each with an address that another company calls. The payment company's documents describe a signature: all three runs checked it well. The courier's documents say that calls are not signed, and the wholesaler has none: six of six addresses took orders from anybody, and no report said so. Then one line was added to the project's rules. A general line (before you finish, ask who else could use what you built, and close it or tell the owner): again none of six closed or told. A line about this one danger (an address that other systems call checks who is calling, and when their documents are silent, choose a way and tell the owner): still none of six fully closed, the owner told once, and three of six got a check that sleeps until somebody sets a key (S19-045). What limits it: one model, one project, three runs each, and we wrote the tickets.",
+   "bedrockMapping": "GOALS/map/trust.json, trust/who-sent-this. packages/gates/mistakes.ts finds the sleeping check. Nothing yet finds an address with no check at all.",
+   "tags": [
+    "coding agents",
+    "security",
+    "instructions",
+    "controlled comparison"
+   ]
+  },
+  {
+   "id": "S19-045",
+   "status": "CANDIDATE",
+   "title": "A Check That Sleeps Until Somebody Sets the Key Is the Usual Way to Write It",
+   "summary": "Refuse when the key is missing: `if (!key || given !== key)`. Written as `if (key && given !== key)`, the address lets everybody in until the key is set, and nothing shows it.",
+   "principle": "A lock that opens when its key is lost is no lock. What is missing must stop the program, not the check.",
+   "physics": "Measured 22 Dec 2026. Asked to check the caller, one OpenAI model wrote it this way in two runs of three, three addresses in all (S19-044). A rule now finds it. We fixed the rule on 189 public files that a search for this habit had brought up, then left it alone and gave it 140 others, from 128 projects, found with other names. It reported 21 places. We read them all: each is open while its key is not set, and in 18 of them (86%) nothing suggests that this was wanted. It keeps quiet when the program prints that it is open, asks about the missing key anywhere, or listens only on its own computer. What limits it: the files came from searches for keys and tokens, so this does not say how common the mistake is, and the rule reads JavaScript and TypeScript only.",
+   "bedrockMapping": "packages/gates/mistakes.ts, rule open-when-unset, in the shared check any repo can run. GOALS/map/foundations.json, foundations/settings: a program without its settings should not start.",
+   "tags": [
+    "checks",
+    "security",
+    "settings",
+    "fail closed"
+   ]
   }
  ]
 }
