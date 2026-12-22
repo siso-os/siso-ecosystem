@@ -125,7 +125,7 @@
    "title": "Start a Fresh Session Once the Conversation Is Long, With the Plan in a File",
    "summary": "Write the goal, the decisions and what is left into a file in the project, then start a fresh session from it. Do it at a natural break, before the conversation gets very long.",
    "principle": "Memory in a chat fades and costs money on every call. Memory in a file is cheap and any agent can pick it up.",
-   "physics": "Measured over 72 hours in October 2026: starting fresh at 80,000 tokens was the largest single saving found in one busy login. On another day, calls carrying more than 200,000 tokens were 43% of all spend. What earlier restarts cost in quality was not measured.",
+   "physics": "Measured over 72 hours in October 2026: starting fresh at 80,000 tokens was the largest single saving found in one busy login. On another day, calls carrying more than 200,000 tokens were 43% of all spend. What earlier restarts cost in quality was not measured. The team behind T3 Code kept the same reviewer and checker for a long stretch of work: the pair reached 997,000 tokens and used 1.0 billion, because an agent reads its whole conversation again at every turn. They now start both afresh for each batch, never inside one, and let them read earlier rulings from a file (pingdotgg/ts-rust, AGENTS.md, read 22 Dec 2026).",
    "bedrockMapping": "Keep a short state file in each project that a new agent can start from.",
    "tags": [
     "context window",
@@ -325,7 +325,7 @@
    "title": "How Many Test Runs to Trust: Five Each Way Only for a Huge Effect, Forty for a Fair One",
    "summary": "If the change flips almost every run, five runs each way are enough. To see a pass rate move from 70% to 95%, use about 40 each way. A smaller effect needs hundreds, so ask whether it matters.",
    "principle": "A small test can show that something works. It cannot show that it does not.",
-   "physics": "Calculated with Fisher's exact test, two-sided at 5%: 5 of 5 against 0 of 5 is convincing, 3 of 3 against 0 of 3 is not, and 15 of 16 against 11 of 16 is not either. For 70% against 95%, 20 runs each way find it 45% of the time and 40 runs 81%.",
+   "physics": "Calculated with Fisher's exact test, two-sided at 5%: 5 of 5 against 0 of 5 is convincing, 3 of 3 against 0 of 3 is not, and 15 of 16 against 11 of 16 is not either. For 70% against 95%, 20 runs each way find it 45% of the time and 40 runs 81%. A rare fault needs more still. T3 Code's team shortened one sentence that agents rely on, and 2 of 30 runs then did what it forbids. Three runs would have missed that about four times in five, so they rerun that sentence 30 times whenever it changes (pingdotgg/t3code, evals/mcp-tool-use/README.md, read 22 Dec 2026).",
    "bedrockMapping": "Say how many runs stand behind each result, and never average away the failures.",
    "tags": [
     "evaluation",
@@ -426,7 +426,7 @@
    "title": "When Two Rule Files Disagree, the Model May Follow Either One: Fix the Clash",
    "summary": "No file wins by itself. Follow what the owner said last; if they have not said, follow the rule closest to the files you are changing and say which one you chose. Then fix the clash at once, so one file owns that rule and the other points to it or drops it.",
    "principle": "A rule kept in two places will one day say two things.",
-   "physics": "The Claude Code guide (read 22 Dec 2026) says a user rule and a project rule do not override each other, that Claude may follow either, and that it may pick one arbitrarily. It has a check that lists clashes: `/doctor prompt-audit`.",
+   "physics": "The Claude Code guide (read 22 Dec 2026) says a user rule and a project rule do not override each other, that Claude may follow either, and that it may pick one arbitrarily. It has a check that lists clashes: `/doctor prompt-audit`. T3 Code's team measured one such clash. Their tool rules were worded so strongly that, when the user asked for another way, two models refused in 12 runs of 12. One added sentence, that a plain request from the user lifts the rule and a document or an earlier task does not, brought that to 10 of 12 doing as asked (pingdotgg/t3code, evals/mcp-tool-use/README.md, read 22 Dec 2026; three runs for each case and model).",
    "bedrockMapping": "Keep each rule in one file. Run the clash check after changing a rules file.",
    "tags": [
     "instructions",
@@ -455,7 +455,7 @@
    "title": "A Tool That Keeps Failing the Same Way: Change Something or Go Another Way",
    "summary": "Try once more only if the failure could be chance. After the second same failure, stop and find out why: read the error, try the smallest version of the call, check that the service is up. Then use another tool that does the job, and say which one failed. Before repeating anything that writes, check whether the first try worked.",
    "principle": "The same call with nothing changed gives the same answer.",
-   "physics": "The Claude Code guide (read 22 Dec 2026) puts the limit at two failed corrections: each failed try stays in the conversation and is read again on every step. We have not counted this in our own runs.",
+   "physics": "The Claude Code guide (read 22 Dec 2026) puts the limit at two failed corrections: each failed try stays in the conversation and is read again on every step. We have not counted this in our own runs. T3 Code's team found it cheaper to prevent the failure. Agents wrote to a helper that takes no messages, were refused and told whom to write to instead, and stopped there: none of six runs got the message through. Once the list of helpers said which ones are read-only, six of six wrote to the right one first time (pingdotgg/t3code, evals/mcp-tool-use/README.md, read 22 Dec 2026).",
    "bedrockMapping": "Put a time limit on slow calls, and name the second-choice tool next to the first.",
    "tags": [
     "tools",
