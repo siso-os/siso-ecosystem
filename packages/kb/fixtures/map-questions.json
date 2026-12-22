@@ -375,6 +375,21 @@
    "q": "can the person who asked also approve it",
    "also": "segregation of duties approval",
    "problem": "trust/second-person"
+  },
+  {
+   "q": "a test was killed and its postgres server is still running",
+   "also": "orphan process cleanup",
+   "problem": "foundations/what-is-left-behind"
+  },
+  {
+   "q": "our job crashed and the lock file is still there",
+   "also": "stale lock lease",
+   "problem": "foundations/what-is-left-behind"
+  },
+  {
+   "q": "the temp folder keeps growing",
+   "also": "temp files cleanup",
+   "problem": "foundations/what-is-left-behind"
   }
  ],
  "elsewhere": [
