@@ -1,4 +1,4 @@
-// release: one idempotent command to prepare a release (`node bin/siso.ts release <patch|minor>`).
+// release: one idempotent command to prepare a release (`node bin/siso.ts release <patch|minor>`), and `release due`: is one needed?
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -158,7 +158,30 @@ export function prepareRelease(repo: string, kind: BumpKind): { readonly version
   return { version, bumped, changed: [...changed].toSorted() };
 }
 
-export function runRelease(defaultRoot: string, rest: readonly string[]): number {
+export interface ReleaseDue {
+  readonly due: boolean; readonly version: string; readonly kind: BumpKind; readonly changes: readonly string[]; readonly why: string;
+}
+
+/** Whether `ref` holds changes to `plane`, the enforcement code, that no tag carries yet. A change merges without a number, so that two of them never
+ *  want the same one; everything that landed then gets one number together. `Release: minor` in a commit message asks for a minor. */
+export function releaseDue(repo: string, plane: readonly string[], ref = 'origin/main'): ReleaseDue {
+  const git = (...args: string[]): string => {
+    const r = spawnSync('git', ['-C', repo, ...args], { encoding: 'utf8', maxBuffer: 1 << 26 });
+    if (r.status !== 0) throw new Error(`git ${args[0] ?? ''} failed: ${r.stderr.trim()}`);
+    return r.stdout.trim();
+  };
+  const pkg = parseJson(git('show', `${ref}:package.json`));
+  const current = isRecord(pkg) && typeof pkg['version'] === 'string' ? pkg['version'] : '';
+  const none = { due: false, version: current, kind: 'patch', changes: [] } as const;
+  if (!isTagged(repo, current)) return { ...none, why: `v${current} is on its way: it has no tag yet` };
+  const since = `v${current}..${ref}`;
+  const changes = git('log', '--first-parent', '--format=%s', since, '--', ...plane).split('\n').filter(Boolean);
+  if (git('diff', '--name-only', `v${current}`, ref, '--', ...plane) === '') return { ...none, why: `v${current} carries every check on ${ref}` };
+  const kind = /^Release: minor$/m.test(git('log', '--first-parent', '--format=%B', since)) ? 'minor' : 'patch';
+  return { due: true, version: nextVersion(current, kind), kind, changes, why: `${changes.length} change(s) landed since v${current}` };
+}
+
+export function runRelease(defaultRoot: string, rest: readonly string[], plane: readonly string[]): number {
   try {
     const { values, positionals } = parseArgs({
       args: [...rest],
@@ -166,8 +189,12 @@ export function runRelease(defaultRoot: string, rest: readonly string[]): number
       options: { repo: { type: 'string', default: defaultRoot } },
     });
     const kind = positionals[0];
+    if (kind === 'due') {
+      process.stdout.write(`${JSON.stringify(releaseDue(resolve(values.repo), plane), null, 2)}\n`);
+      return 0;
+    }
     if (kind !== 'patch' && kind !== 'minor') {
-      process.stderr.write('usage: siso release <patch|minor> [--repo DIR]\n');
+      process.stderr.write('usage: siso release <due|patch|minor> [--repo DIR]\n');
       return 2;
     }
     const res = prepareRelease(resolve(values.repo), kind);

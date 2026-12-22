@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { nextVersion, prepareRelease, replaceLockfileVersion, replacePackageVersion, runRelease } from './release.ts';
+import { nextVersion, prepareRelease, releaseDue, replaceLockfileVersion, replacePackageVersion, runRelease } from './release.ts';
 import { statusText } from './sync-meta.ts';
 
 const ID = ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false'];
@@ -73,10 +73,43 @@ test('prepareRelease is idempotent: first call bumps tagged version, second call
   assert.deepEqual(second.changed, []);
   assert.equal(readFileSync(join(dir, 'package.json'), 'utf8'), afterFirstPkg);
   assert.equal(readFileSync(join(dir, 'package-lock.json'), 'utf8'), afterFirstLock);
-  assert.equal(runRelease(dir, ['bad']), 2);
+  assert.equal(runRelease(dir, ['bad'], []), 2);
 
   // Another agent's 1.0.1 reached main first and is not tagged yet: this change needs a version of its own.
   git(dir, 'commit', '-qam', '1.0.1');
   git(dir, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
   assert.equal(prepareRelease(dir, 'patch').version, '1.0.2');
+});
+
+const PLANE = ['packages/teeth/'];
+test('a release is due once a change to a check has landed, however many did, and never while the last one has no tag', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'siso-due-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  git(dir, 'init', '-q', '-b', 'main');
+  mkdirSync(join(dir, 'packages/teeth'), { recursive: true });
+  const land = (path: string, text: string, message: string): void => {
+    writeFileSync(join(dir, path), text);
+    git(dir, 'add', path);
+    git(dir, 'commit', '-q', '-m', message);
+  };
+  land('packages/teeth/rule.ts', '1', 'start');
+  land('package.json', '{\n  "name": "demo",\n  "version": "1.0.0"\n}\n', '1.0.0');
+  const notDue = { due: false, version: '1.0.0', kind: 'patch', changes: [] };
+  assert.deepEqual(releaseDue(dir, PLANE, 'main'), { ...notDue, why: 'v1.0.0 is on its way: it has no tag yet' });
+  git(dir, 'tag', 'v1.0.0');
+  land('app.ts', '1', 'the app only');
+  assert.deepEqual(releaseDue(dir, PLANE, 'main'), { ...notDue, why: 'v1.0.0 carries every check on main' });
+
+  land('packages/teeth/rule.ts', '2', 'The rule reads one more file');
+  assert.deepEqual(releaseDue(dir, PLANE, 'main'), {
+    due: true, version: '1.0.1', kind: 'patch', changes: ['The rule reads one more file'], why: '1 change(s) landed since v1.0.0',
+  });
+  land('packages/teeth/other.ts', '1', 'A new check\n\nRelease: minor');
+  assert.deepEqual(releaseDue(dir, PLANE, 'main'), {
+    due: true, version: '1.1.0', kind: 'minor', changes: ['A new check', 'The rule reads one more file'], why: '2 change(s) landed since v1.0.0',
+  });
+
+  git(dir, 'update-ref', 'refs/remotes/origin/main', 'main');
+  assert.equal(runRelease(dir, ['due'], PLANE), 0);
+  assert.equal(runRelease(join(dir, 'nowhere'), ['due'], PLANE), 1);
 });

@@ -222,7 +222,7 @@ async function main(argv: readonly string[]): Promise<number> {
     }
     case 'merkle': return handleMerkle(rest);
     case 'ship': return (await import('../packages/fleet/index.ts')).runShip(ROOT);
-    case 'release': return (await import('../packages/fleet/index.ts')).runRelease(ROOT, rest);
+    case 'release': return (await import('../packages/fleet/index.ts')).runRelease(ROOT, rest, (await import('../packages/teeth/index.ts')).PLANE_PATHS);
     case 'x': {
       const [tool, ...toolArgs] = rest;
       if (!tool || !/^[a-z0-9-]+$/.test(tool)) { process.stderr.write('usage: siso x <tool-slug> [args...]\n'); return 2; }
