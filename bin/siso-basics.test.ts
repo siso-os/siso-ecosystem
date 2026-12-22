@@ -173,6 +173,17 @@ test('tests: recognizes pytest, unittest discover, go test, swift test, make, sh
   const ct = runBasics({ repo: dyn.dir, base: dyn.base });
   assert.equal(ct.exit, 0, formatReport(ct));
   assert.ok(ct.findings.some((f) => f.rule === 'tests/cannot-tell'));
+
+  // A runner with a JSON list: the list settles it, unless the runner also walks folders (the list is then its exceptions).
+  for (const [body, exit] of [['json.load(open("list.json"))', 1], ['json.load(open("list.json")); Path("t").glob("test_*.py")', 0]] as const) {
+    const inv = makeRepo(t, {
+      '.github/workflows/ci.yml': GOOD_WF.replace('python3 -m pytest', 'python3 run_all.py'),
+      'run_all.py': `${body}\n`, 'list.json': '["t/test_known.py"]', 't/test_known.py': 'def test_k(): pass\n',
+    });
+    commit(inv.dir, { 't/test_new.py': 'def test_n(): pass\n' });
+    const r = runBasics({ repo: inv.dir, base: inv.base });
+    assert.equal(r.exit, exit, formatReport(r));
+  }
 });
 
 test('workflows: catches bad workflow rules, allows clean non-TS workflow, exits 2 on unreadable', (t) => {
@@ -181,6 +192,13 @@ test('workflows: catches bad workflow rules, allows clean non-TS workflow, exits
   const good = runBasics({ repo: dir, base });
   assert.equal(good.exit, 0, formatReport(good));
   assert.ok(!good.findings.some((f) => f.rule === 'ci-physics/missing-compile-cache'));
+
+  // A slow job is named, not blocked.
+  const slow = makeRepo(t, {});
+  commit(slow.dir, { '.github/workflows/slow.yml': GOOD_WF.replace(/timeout-minutes: \d+/, 'timeout-minutes: 45') });
+  const s = runBasics({ repo: slow.dir, base: slow.base });
+  assert.equal(s.exit, 0, formatReport(s));
+  assert.ok(s.findings.some((f) => f.rule === 'ci-physics/pr-slow-tier' && f.severity === 'warning'));
 
   const badWf = `name: bad
 on:
@@ -229,6 +247,13 @@ test('hygiene: conflict markers and blob cap catch bad and ignore markdown headi
   assert.equal(bad.exit, 1, formatReport(bad));
   assert.ok(bad.findings.some((f) => f.rule === 'hygiene/conflict-marker' && f.file === 'conflict.txt'));
   assert.ok(bad.findings.some((f) => f.rule === 'hygiene/blob-size' && f.file === 'new.bin'));
+
+  // A file already over the cap may grow a little; it may not gain a cap's worth in one pull request.
+  const { dir: d2, base: b2 } = makeRepo(t, { 'map.tsv': big });
+  commit(d2, { 'map.tsv': `${big}one more row\n` });
+  assert.equal(runBasics({ repo: d2, base: b2, blobCap: 1000 }).exit, 0);
+  commit(d2, { 'map.tsv': big + big });
+  assert.equal(runBasics({ repo: d2, base: b2, blobCap: 1000 }).exit, 1);
 });
 
 test('mode=report exits 0 on findings but still exits 2 on bad --base', (t) => {

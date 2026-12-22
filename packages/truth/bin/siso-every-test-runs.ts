@@ -57,7 +57,8 @@ const SCRIPT = /\.[cm]?[jt]sx?$/;
 const TEST_EXT = /\.(?:[cm]?[jt]sx?|py|go|swift|sh)$/;
 const REGISTERS = /(^|[^\w.])(test|it|describe|suite)(\.\w+)?\s*\(/;
 const DYNAMIC_RE = /\$(?:\{|\(|[A-Za-z_])|`[^`]+`/;
-const DYNAMIC_SCRIPT_RE = /\b(?:os\.walk|rglob|iglob|glob\.glob|listdir|scandir|find\s+|pytest\b|unittest\b)\b|\$\{|\$\(/;
+const WALKS_RE = /\b(?:os\.walk|rglob|iglob|listdir|scandir|readdir(?:Sync)?|find\s+)\b|\bglob(?:Sync)?\(/;
+const DYNAMIC_SCRIPT_RE = new RegExp(`${WALKS_RE.source}|\\b(?:pytest|unittest)\\b|\\$\\{|\\$\\(`);
 const toPosix = (p: string): string => p.split(sep).join('/');
 const esc = (s: string): string => s.replace(/[.+^$()|[\]\\]/g, '\\$&');
 const normalize = (p: string): string => posix.normalize(p).replace(/^\.$/, '');
@@ -234,7 +235,7 @@ function readRunnerScript(
   if (seenScripts.has(scriptRel) || !fileSet.has(scriptRel)) return;
   seenScripts.add(scriptRel);
   const abs = join(repo, scriptRel);
-  if (statSync(abs).size > 128 * 1024) return;
+  if (statSync(abs).size > 128 * 1024) { uncertainScripts.set(scriptRel, `${source} runs ${scriptRel} (too large to read)`); return; }
   const text = readFileSync(abs, 'utf8');
   if (text.includes('\0')) return;
   const dir = posix.dirname(scriptRel) === '.' ? '' : posix.dirname(scriptRel);
@@ -264,7 +265,8 @@ function readRunnerScript(
       commands.push({ cmd: l, cwd: dir, source: `${source} -> ${scriptRel}` });
     }
   }
-  if (!foundInv && DYNAMIC_SCRIPT_RE.test(text)) {
+  // A JSON list settles which tests run, unless the script also walks folders: then the list may be only its exceptions.
+  if ((foundInv ? WALKS_RE : DYNAMIC_SCRIPT_RE).test(text)) {
     uncertainScripts.set(scriptRel, `${source} runs ${scriptRel} (dynamic runner)`);
   }
 }

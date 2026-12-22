@@ -10,7 +10,6 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { field, parseJson } from '../packages/contract/contract.api.ts';
 import { checkWorkflowPhysics } from '../packages/gates/index.ts';
-import { LIMITS } from '../packages/kit/index.ts';
 import { inspectEveryTestRuns as inspectTests } from '../packages/truth/index.ts';
 
 export type CheckId = 'secrets' | 'tests' | 'workflows' | 'hygiene';
@@ -52,6 +51,8 @@ const LOCKFILES: ReadonlySet<string> = new Set([
   'package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock', 'pnpm-lock.yaml', 'bun.lock', 'bun.lockb',
   'uv.lock', 'poetry.lock', 'Cargo.lock', 'go.sum', 'Package.resolved',
 ]);
+/** Per file, bytes added by one pull request. Pictures and bundles fit; a database dump or build output does not. */
+const BLOB_CAP = 2 * 1024 * 1024;
 const WF_RE = /^\.github\/workflows\/[^/]+\.ya?ml$/;
 const NOT_PR_IF_RE = /github\.event_name\s*!=\s*['"]pull_request['"]/;
 const USAGE = 'usage: siso-basics.ts --repo DIR --base SHA [--blob-cap BYTES] [--mode block|report] [--gitleaks-config FILE] [--summary FILE] [--json]';
@@ -290,7 +291,9 @@ function checkWorkflows(
       if (!tsRepo && f.rule === 'ci-physics/missing-compile-cache') continue;
       if (!isNew && !touched.has(f.line)) continue;
       if (f.rule === 'ci-physics/floating-action-ref' || f.rule === 'ci-physics/pr-slow-tier') coveredLines.add(f.line);
-      findings.push({ check: 'workflows', severity: 'error', rule: f.rule, file: f.file, line: f.line, message: f.message, fix: f.fix });
+      // How slow a repo's own checks are is its owner's call: say it, do not block on it.
+      const severity = f.rule === 'ci-physics/pr-slow-tier' ? 'warning' : 'error';
+      findings.push({ check: 'workflows', severity, rule: f.rule, file: f.file, line: f.line, message: f.message, fix: f.fix });
     }
     checkExtraWorkflowRules(rel, read.text, isNew, touched, findings, coveredLines);
   }
@@ -325,11 +328,11 @@ function checkHygiene(
       const sz = git(repo, ['cat-file', '-s', `${base}:${file}`]);
       if (sz.status === 0) oldSize = Number(sz.stdout.trim()) || 0;
     }
-    const grew = isNew || oldSize <= blobCap || size > oldSize;
+    const grew = size - oldSize > blobCap;
     findings.push({
       check: 'hygiene', severity: grew ? 'error' : 'warning', rule: grew ? 'hygiene/blob-size' : 'hygiene/existing-blob-size',
       file, line: 1,
-      message: `${size} bytes exceeds the ${blobCap}-byte cap${!isNew && oldSize > 0 ? ` (was ${oldSize})` : ''}`,
+      message: `${size} bytes, ${size - oldSize} of them added here; the cap is ${blobCap}`,
       fix: 'Store large assets/data outside git or raise the caller blob-cap input with a reason.',
     });
   }
@@ -338,7 +341,7 @@ function checkHygiene(
 export function runBasics(opts: RunOptions): BasicReport {
   const start = Date.now();
   const repo = resolve(opts.repo);
-  const blobCap = opts.blobCap ?? LIMITS.blobBytes;
+  const blobCap = opts.blobCap ?? BLOB_CAP;
   const mode = opts.mode ?? 'block';
   const errors: string[] = [];
   const findings: BasicFinding[] = [];
