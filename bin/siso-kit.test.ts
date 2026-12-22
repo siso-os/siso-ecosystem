@@ -179,7 +179,8 @@ test('prove passes without a proof list only on a reason in kit.lock: init and s
   assert.deepEqual(switchedOff(dir, lock()), ['params.proofsOff is set but proof.features.json exists, so prove runs it; delete proofsOff from kit.lock']);
 });
 
-test('stamped verify cancels superseded pushes and keeps distinct PR refs independent', (t) => {
+// 22 Dec 2026: somebody ran an older check on main again, GitHub cancelled the newer one, and a release stopped for six repos.
+test('stamped verify: a pull request checks its newest commit, and on main no run can cancel another', (t) => {
   let runId = 0;
   const run = (commit: string, pr?: number): RunContext => ({
     'github.workflow': 'verify', 'github.event_name': pr === undefined ? 'push' : 'pull_request', 'github.sha': commit,
@@ -193,11 +194,10 @@ test('stamped verify cancels superseded pushes and keeps distinct PR refs indepe
     const dir = makeTmp(t, `kit-queue-${mode}`);
     init(dir, mode === 'push-only' ? { ...params, verifyTriggers: mode } : params, { git: false });
     const text = readFileSync(join(dir, '.github/workflows/verify.yml'), 'utf8');
-    const a = concurrencyOf(text, run(A));
-    const b = concurrencyOf(text, run(B));
-    assert.deepEqual(a, { key: 'verify-verify-refs/heads/main', cancel: 'true' });
-    assert.deepEqual(a, b);
-    if (mode === 'push-only') continue;
+    if (mode === 'push-only') { assert.doesNotMatch(text, /concurrency/, 'without pull requests there is nothing to cancel'); continue; }
+    const a = concurrencyOf(text, run(A)), b = concurrencyOf(text, run(B));
+    assert.deepEqual(a, { key: `verify-verify-${A}`, cancel: "${{ github.event_name == 'pull_request' }}" });
+    assert.notEqual(a.key, b.key, 'each commit on main keeps its own check');
     const p = concurrencyOf(text, run(C, 7));
     assert.notEqual(p.key, concurrencyOf(text, run(D, 8)).key);
     assert.equal(p.key, concurrencyOf(text, run(D, 7)).key, 'the newest head of a PR takes its pending run');

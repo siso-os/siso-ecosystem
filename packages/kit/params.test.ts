@@ -23,7 +23,7 @@ function lockOf(dir: string) {
 test('default verify pins the ref-scoped single-pass workflow at a fixed revision', () => {
   const body = must(kitFiles(params, 'a'.repeat(40)).find(s => s.path === workflow)).body;
   // The stamp binds trigger, concurrency and command order together.
-  assert.equal(sha256(body), '17aead58c93b9282e0fea9c7827e9cb977b3e062683dee4329c056a673f0903f');
+  assert.equal(sha256(body), 'ccb429abde83be981c1ba50186aade224fd4c03f4efdcca9b8dd6cd6f44a54b3');
   assert.match(body, /^on:\n  pull_request:\n  push:\n    branches: \[main\]$/m);
   assert.match(body, /^ {6}- run: npm run typecheck\n {6}- run: npm run verify -- --no-typecheck --no-test\n {6}- run: npm test$/m);
 });
