@@ -34,7 +34,7 @@ import {
   validateProblemDecomposition,
 } from './reasoning.core.ts';
 import { measureGq023 } from './gq023-meter.ts';
-import { buildCorpusSlices, compileCorpusBrief, formatCorpusBrief } from './corpus-reasoner.ts';
+import { buildCorpusSlices, compileCorpusBrief } from './corpus-reasoner.ts';
 import { timeBudget } from '../../test-support/time-budget.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -404,7 +404,6 @@ test('Corpus Reasoner: compiles strata, tombstones, God Questions, and Lauren la
   const slower = buildCorpusSlices({ ...brief, elapsedMs: brief.elapsedMs + 1234.5 });
   assert.deepEqual(slower, slices, 'corpus slices are byte-identical across runs with different elapsedMs');
   assert.ok(slices.every((s) => !/\d+(?:\.\d+)?ms\b/.test(s.text)), 'no millisecond timing in stable prompt text');
-  assert.match(formatCorpusBrief(brief), /TOMBSTONES/);
 
   const compiled = compilePrompt({
     schema: 'siso.prompt-ir/1',

@@ -52,7 +52,7 @@ export type {
 } from './reasoning.core.ts';
 export { gq023Cli, isMetaOnlyPath, measureGq023 } from './gq023-meter.ts';
 export type { Gq023Report } from './gq023-meter.ts';
-export { buildCorpusSlices, compileCorpusBrief, formatCorpusBrief, resolveCorpusDir } from './corpus-reasoner.ts';
+export { buildCorpusSlices, compileCorpusBrief, resolveCorpusDir } from './corpus-reasoner.ts';
 export type { CorpusBrief, CorpusBriefOptions, CorpusHitItem } from './corpus-reasoner.ts';
 export {
   EMPTY_LEDGER, LedgerError, appendDailyUsage, computeUtilisation, costPerAcceptedChange,

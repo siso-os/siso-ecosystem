@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { isRecord, parseJson, sha256 } from '../contract/contract.api.ts';
-import { buildCorpusSlices, compileCorpusBrief, formatCorpusBrief, resolveCorpusDir } from './corpus-reasoner.ts';
+import { buildCorpusSlices, compileCorpusBrief, resolveCorpusDir } from './corpus-reasoner.ts';
 
 const repoDir = resolve(import.meta.dirname, '../..');
 const corpusDir = join(repoDir, 'corpus');
@@ -31,7 +31,6 @@ test('bundled decision briefs give agents the applicable check and a resolvable 
     assert.ok(hit.summary.length > 40 && !hit.summary.endsWith('…'), goal);
     const refs = hit.summary.match(/\bS\d{2,3}\b/g);
     assert.ok(refs && refs.every(ref => ids.has(ref)), goal);
-    assert.ok(formatCorpusBrief(brief).includes(hit.summary), goal);
     assert.ok(buildCorpusSlices(brief).some(slice => slice.text.includes(hit.summary)), goal);
   }
 });
@@ -48,7 +47,6 @@ test('each registered failed approach surfaces its own ID and lesson in the defa
     assert.equal(hit.id, row['id']);
     assert.equal(hit.source, 'SOURCES.json');
     assert.equal(hit.summary, row['lesson']);
-    assert.ok(formatCorpusBrief(brief).includes(`[${hit.id}] ${hit.title} — ${hit.summary}`));
     assert.ok(buildCorpusSlices(brief).some(s => s.text.includes(`DO NOT REBUILD [${hit.id}] ${hit.title}: ${hit.summary}`)));
   }
 });
