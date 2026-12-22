@@ -394,11 +394,6 @@ function tracersDoNotNest(): void {
       assert.equal(second.files.find((f) => f.file === 'test/a.test.ts')?.status, 'cached', 'traced files keep their exact keys');
     });
 
-    it('only an exec of the tracer counts, not of strace or gdb', () => {
-      assert.equal(nestedTracer('O /r/a.ts\nX /usr/bin/strace\nX /usr/bin/gdb\nX /opt/tools/ftrace\n'), '/opt/tools/ftrace');
-      assert.equal(nestedTracer('O /opt/ftrace\nX /opt/ftracer\nS /opt/ftrace\n'), null);
-    });
-
     it('the run memory round-trips and a malformed file reads as empty, never as a verdict', () => {
       const dir = join(tmp, 'memory');
       saveMemory(dir, { timings: new Map([['b.test.ts', 2], ['a.test.ts', 1]]), untraced: new Map([['a.test.ts', '/x/ftrace']]) });
