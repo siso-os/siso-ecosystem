@@ -1,4 +1,4 @@
-// ftrace: seccomp-filtered ptrace (packages/deploy/ftrace.c), compiled once per hash & smoke-tested per kernel.
+// ftrace: a seccomp listener on path calls (packages/deploy/ftrace.c), compiled once per hash & smoke-tested per kernel.
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { release } from 'node:os';
@@ -56,12 +56,12 @@ export function parseTrace(text: string, root: string, skip: (rel: string) => bo
   return [...seen.values()].toSorted((a, b) => (a.path === b.path ? (a.kind < b.kind ? -1 : 1) : a.path < b.path ? -1 : 1));
 }
 
-// ptrace does not nest: files exec'ing a ptrace tool void their traced run and re-run untraced.
-const PTRACE_TOOL = /\/(?:ftrace|strace|ltrace|gdb|rr)$/;
+// One program, one listener: a file that execs ftrace itself voids its traced run and re-runs untraced. strace and gdb are fine.
+const OWN_TRACER = /\/ftrace$/;
 
-/** The first ptrace-based tool a traced run exec'd, or null. */
+/** The tracer a traced run exec'd itself, or null. */
 export function nestedTracer(text: string): string | null {
-  for (const line of text.split('\n')) if (line.startsWith('X ') && PTRACE_TOOL.test(line)) return line.slice(2);
+  for (const line of text.split('\n')) if (line.startsWith('X ') && OWN_TRACER.test(line)) return line.slice(2);
   return null;
 }
 
