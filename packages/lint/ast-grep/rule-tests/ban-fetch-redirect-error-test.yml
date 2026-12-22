@@ -1,0 +1,10 @@
+id: ban-fetch-redirect-error
+valid:
+  - "await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(5_000) });"
+  - "await fetch(url, { signal });"
+  - "interface Init { readonly redirect: 'error' }"
+  - "const level = { log: 'error' };"
+invalid:
+  - "await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(5_000) });"
+  - "const init = { headers, redirect: \"error\" };"
+  - "await ports.fetch(url, { 'redirect': 'error' });"

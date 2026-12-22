@@ -62,7 +62,7 @@ const errv = (p: { ok: boolean; error?: string }): string => {
   return p.error ?? ''
 }
 
-/** The release app: /up = liveness, /healthz = smoke with its version, / = page. Drains on SIGTERM. */
+/** The release app: /up = liveness, /healthz = smoke with its version, / = page. Says when it listens. Drains on SIGTERM. */
 const SERVER = `import { createServer } from 'node:http'
 import { readFileSync } from 'node:fs'
 const meta = JSON.parse(readFileSync(new URL('./meta.json', import.meta.url), 'utf8'))
@@ -71,7 +71,7 @@ const server = createServer((req, res) => {
   if (req.url === '/healthz') { res.writeHead(meta.smoke, { 'content-type': 'application/json' }); res.end(JSON.stringify({ version: meta.smokeVersion ?? meta.version })); return }
   res.writeHead(200, { 'content-type': 'text/plain' }); res.end('hello from ' + meta.version)
 })
-server.listen(Number(process.env.PORT), '127.0.0.1')
+server.listen(Number(process.env.PORT), '127.0.0.1', () => console.log('listening'))
 process.on('SIGTERM', () => { server.close(() => process.exit(0)); server.closeIdleConnections() })
 `
 
@@ -154,7 +154,10 @@ async function rig(t: TestContext, k: { pub: string }, extra: Readonly<Record<st
       await stopSlot(slot)
       const env: NodeJS.ProcessEnv = { ...process.env, PORT: String(cfg.slots[slot]) }
       delete env['NODE_TEST_CONTEXT']
-      children.set(slot, spawn(process.execPath, [join(root, `slot-${slot}`, 'server.mjs')], { env, stdio: 'ignore' }))
+      const app = spawn(process.execPath, [join(root, `slot-${slot}`, 'server.mjs')], { env, stdio: ['ignore', 'pipe', 'ignore'] })
+      children.set(slot, app)
+      // Until it listens (or dies): on a busy machine Node alone can take longer to start than the gate's 40 x 25 ms.
+      await new Promise<void>((r) => { app.stdout.once('data', () => r()); app.once('exit', () => r()) })
     },
     stopSlot,
     switchTraffic: async (_slot, port) => {

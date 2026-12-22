@@ -4,10 +4,11 @@
 //   expanded; $(which X), $(command -v X), $(echo X), $(printf ..) and `..` resolved; {a,b} brace lists expanded;
 //   wrappers unwrapped (/usr/bin/x, \x, command, exec, env, timeout, nice, ionice, nohup, sudo, doas, xargs, stdbuf, setsid,
 //   flock, busybox, uv run ...); nested scripts read recursively (bash -c, sh -c, eval, su -c, ssh host cmd, find -exec,
-//   $(..), <(..), heredocs and here-strings into a shell, `echo '..' | sh`); cd/pushd tracked so relative paths resolve.
+//   trap, $(..), <(..)), and so is a script that reaches a shell on its standard input (a heredoc, a here-string or a pipe,
+//   also through ssh, docker exec or another shell); cd/pushd tracked so relative paths resolve.
 // Interpreter one-liners (node -e, python -c, perl -e, ruby -e, php -r, deno eval, awk programs) come back as `inline`
 // code; strings they hand to system/exec/spawn are read as shell again. Input it cannot read (an unterminated quote or
-// substitution) sets `broken`, and the guards fail closed on it.
+// substitution, a brace list or a script too long to follow) sets `broken`, and the guards fail closed on it.
 import { posix } from 'node:path';
 
 type Part =
@@ -430,8 +431,15 @@ function group(toks: readonly Tok[]): RawCmd[] {
 }
 
 // ---- evaluation ------------------------------------------------------------------------------------------------------
-interface Env { vars: Map<string, string[]>; aliases: Map<string, string[]>; cwd: string; caseDepth: number }
+/** What a command reads on standard input: a script's text, or null when `from` made it and it cannot be known. */
+interface Stdin { readonly body: string | null; readonly from: string; readonly remote: boolean }
+/** `stdin` is asked only by a shell that reads one: a producer is evaluated for that and nothing else. */
+interface Env { vars: Map<string, string[]>; aliases: Map<string, string[]>; cwd: string; caseDepth: number; stdin: () => Stdin | null }
+const NO_STDIN = (): null => null;
 const MAX_ALTS = 16;
+/** Past these the reader stops and says so: a hook that is still reading when it times out lets the command run. */
+const MAX_BRACE_WORDS = 1024;
+const MAX_COMMANDS = 10_000;
 const MAX_DEPTH = 6;
 const RESERVED = new Set(['if', 'then', 'else', 'elif', 'fi', 'do', 'done', 'while', 'until', '!', '{', '}', 'time', 'esac', 'select', 'coproc']);
 /** Variables the agent's shell always sets: `${HOME:-x}` is $HOME there, and x in a child shell that cleared it. */
@@ -451,12 +459,32 @@ const cross = (a: string[], b: string[]): string[] => {
   return out;
 };
 
-/** `pre{a,b}post` -> prepost words; one level, no nesting, numeric ranges left alone. */
-function braces(word: string): string[] {
-  const m = /^(.*?)\{([^{}]*,[^{}]*)\}(.*)$/s.exec(word);
-  if (!m) return [word];
-  const [, pre = '', body = '', post = ''] = m;
-  return body.split(',').slice(0, MAX_ALTS).flatMap((b) => braces(`${pre}${b}${post}`));
+/** `pre{a,b}post` -> prepost words; numeric ranges left alone. Null past MAX_BRACE_WORDS: each list multiplies the words. */
+function braces(word: string): string[] | null {
+  const out: string[] = [];
+  const todo = [word];
+  for (let w = todo.pop(); w !== undefined; w = todo.pop()) {
+    const m = /^(.*?)\{([^{}]*,[^{}]*)\}(.*)$/s.exec(w);
+    if (!m) { out.push(w); continue; }
+    const [, pre = '', body = '', post = ''] = m;
+    todo.push(...body.split(',').map((x) => `${pre}${x}${post}`).toReversed());
+    if (out.length + todo.length > MAX_BRACE_WORDS) return null;
+  }
+  return out;
+}
+
+/** Splits an unquoted value into words, keeping the text of a substitution nobody could work out (`$(pgrep -f x)`) whole. */
+function fields(value: string): string[] {
+  const out: string[] = [];
+  let word = '';
+  let open = 0;
+  for (let i = 0; i < value.length; i++) {
+    const ch = value.charAt(i);
+    if (ch === '(' && (open > 0 || value[i - 1] === '$')) open++;
+    else if (ch === ')' && open > 0) open--;
+    if (open === 0 && /[ \t\n]/.test(ch)) { out.push(word); word = ''; } else word += ch;
+  }
+  return (open > 0 ? value.split(/[ \t\n]+/) : [...out, word]).filter(Boolean);
 }
 
 interface Evaluated { readonly words: string[][]; readonly envRefs: string[]; readonly dynamic: boolean; readonly globs: string[] }
@@ -468,8 +496,11 @@ class Evaluator {
   readonly opaque: string[] = [];
   broken: string | null = null;
   private pipes = 0;
+  /** A shell read a standard input nothing had given it yet: `{ bash; } <<E` hands it over after the group closes. */
+  private unfed = false;
   private readonly readScript: ScriptReader | null;
-  constructor(readScript: ScriptReader | null = null) { this.readScript = readScript; }
+  private readonly budget: { left: number };
+  constructor(readScript: ScriptReader | null = null, budget: { left: number } = { left: MAX_COMMANDS }) { this.readScript = readScript; this.budget = budget; }
 
   /** Alternatives for one word: each alternative is the word's argv contribution after splitting. */
   private word(w: Word, env: Env, depth: number, refs: string[], flags: { dynamic: boolean; globs: string[]; pinned: string[] }): string[][] {
@@ -511,7 +542,9 @@ class Evaluator {
       if (!p.q) split = true;
     }
     return alts.map((a) => {
-      const out = plainLiteral ? braces(a) : split ? a.split(/[ \t\n]+/).filter(Boolean) : [a];
+      const listed = plainLiteral ? braces(a) : null;
+      if (plainLiteral && listed === null) this.broken = `a brace list of over ${String(MAX_BRACE_WORDS)} words`;
+      const out = listed ?? (split ? fields(a) : [a]);
       for (const x of out) if (/[*?[]/.test(x)) (plainLiteral ? flags.globs : flags.pinned).push(x);
       return out;
     });
@@ -533,7 +566,7 @@ class Evaluator {
   /** The output of `$(src)` when it is knowable without running it, else null. */
   private staticOutput(src: string, env: Env, depth: number): string | null {
     if (depth > MAX_DEPTH) return null;
-    const sub = new Evaluator(this.readScript);
+    const sub = new Evaluator(this.readScript, this.budget);
     sub.run(src, { ...env, vars: new Map(env.vars) }, depth);
     const top = sub.cmds.filter((c) => c.depth === depth);
     if (top.length !== 1) return null;
@@ -554,9 +587,34 @@ class Evaluator {
     return null;
   }
 
-  private nested(src: string, env: Env, depth: number): void {
+  private nested(src: string, env: Env, depth: number, remote = false): void {
     if (depth > MAX_DEPTH) { this.broken = 'nesting deeper than 6 levels'; return; }
-    this.run(src, { ...env, vars: new Map(env.vars), aliases: new Map(env.aliases) }, depth);
+    this.run(src, { ...env, vars: new Map(env.vars), aliases: new Map(env.aliases) }, depth, remote);
+  }
+
+  /** `shell` takes its commands from standard input: read them, or say that nobody can. */
+  private feed(stdin: Stdin | null, shell: string, env: Env, depth: number): void {
+    if (stdin === null) this.unfed = true;
+    else if (stdin.body === null) this.opaque.push(`${stdin.from} | ${shell}`);
+    else this.nested(stdin.body, { ...env, stdin: NO_STDIN }, depth, stdin.remote);
+  }
+
+  /** What the command before raws[idx] in its pipeline writes. */
+  private piped(raws: readonly RawCmd[], idx: number, env: Env, depth: number): Stdin | null {
+    const producer = raws[idx - 1];
+    if (!producer) return null;
+    const argv = this.evalWords(producer.words, env, depth).words[0] ?? [];
+    const [name = '', ...args] = unwrap(argv).cmd;
+    const plain = args.filter((a) => !/^-[neE]+$/.test(a));
+    if (name === 'echo' || name === 'printf') return { body: plain.join(' '), from: name, remote: false };
+    // cat and tee hand on what they read.
+    if (name === 'tee' || (name === 'cat' && args.every((a) => a.startsWith('-')))) {
+      const own = producer.redirs.find((r) => r.body !== null)?.body ?? null;
+      if (own !== null) return { body: own, from: name, remote: false };
+      const before = producer.stage > 0 ? this.piped(raws, idx - 1, env, depth) : env.stdin();
+      if (before !== null) return before;
+    }
+    return { body: null, from: argv.join(' '), remote: false };
   }
 
   run(src: string, env: Env, depth: number, remote = false): void {
@@ -568,6 +626,7 @@ class Evaluator {
     for (let idx = 0; idx < raws.length; idx++) {
       const raw = raws[idx];
       if (!raw) continue;
+      if (--this.budget.left < 0) { this.broken = `more than ${String(MAX_COMMANDS)} commands`; return; }
       const after = raws[idx + 1];
       this.pipes = Math.max(this.pipes, pipeBase + raw.pipe + 1);
       // `name ( )` is a function definition header, not a call.
@@ -616,30 +675,21 @@ class Evaluator {
     if (!words.length) {
       for (const [k, v] of assigns) if (!env.vars.has(k) || (env.vars.get(k)?.length ?? 0) <= 1) env.vars.set(k, [v]);
       if (redirs.length) this.emit(['true'], [], new Map(), redirs, env, depth, pipe, raw.stage, redirRefs, false, false, remote, []);
+      const late = ownStdin(redirs);
+      if (late && this.unfed) { this.unfed = false; this.feed(late, '', env, depth + 1); }
       return;
     }
     const ev = this.evalWords(words, env, depth);
+    const own = ownStdin(redirs);
+    const here: Env = own !== undefined ? { ...env, stdin: () => own } : raw.stage > 0 ? { ...env, stdin: () => this.piped(raws, idx, env, depth) } : env;
     for (const argv0 of ev.words) {
       let argv = argv0;
       const alias = env.aliases.get(argv[0] ?? '');
       if (alias) argv = [...alias, ...argv.slice(1)];
       const firstPart = words[0]?.parts[0];
       const dynamicName = ev.dynamic && firstPart !== undefined && firstPart.k !== 'lit' && (argv[0] ?? '$').startsWith('$');
-      this.emit(argv, argv, assigns, redirs, env, depth, pipe, raw.stage, [...ev.envRefs, ...redirRefs], dynamicName, ev.dynamic, remote, ev.globs);
+      this.emit(argv, argv, assigns, redirs, here, depth, pipe, raw.stage, [...ev.envRefs, ...redirRefs], dynamicName, ev.dynamic, remote, ev.globs);
       this.effects(argv, env);
-    }
-    // A pipeline into a bare shell: `echo 'sleep 1' | sh`, `base64 -d x | bash`, `curl url | sh`.
-    const into = unwrap(ev.words[0] ?? []).cmd;
-    if (raw.stage > 0 && SHELLS.has(into[0] ?? '') && !into.some((a, k) => k > 0 && /^-[a-zA-Z]*c[a-zA-Z]*$/.test(a)) && into.filter((a, k) => k > 0 && !a.startsWith('-')).length === 0) {
-      const producer = raws[idx - 1];
-      if (producer) {
-        const prodEval = this.evalWords(producer.words, env, depth).words[0] ?? [];
-        const p = unwrap(prodEval).cmd;
-        const pn = p[0] ?? '';
-        if (pn === 'echo' || pn === 'printf') this.nested(p.slice(1).filter((a) => !/^-[neE]+$/.test(a)).join(' '), env, depth + 1);
-        else if (pn === 'cat' && producer.redirs.some((r) => r.body !== null)) this.nested(producer.redirs.find((r) => r.body !== null)?.body ?? '', env, depth + 1);
-        else this.opaque.push(`${prodEval.join(' ')} | ${into.join(' ')}`);
-      }
     }
   }
 
@@ -701,24 +751,28 @@ class Evaluator {
     const next = depth + 1;
     if (wrapperScript !== null) this.nested(wrapperScript, env, next);
     const [name = '', ...args] = c.cmd;
-    const stdinBody = c.redirs.find((r) => r.op === '<<<')?.target ?? c.redirs.find((r) => r.body !== null)?.body ?? null;
-    if (SHELLS.has(name) || name === 'su' || name === 'script') {
-      const script = shellScript(args);
-      if (script !== null) this.nested(script, env, next);
-      else if (stdinBody !== null && !args.some((a) => !a.startsWith('-'))) this.nested(stdinBody, env, next);
-    }
+    const how = shellCall(name, args);
+    if (how?.script !== undefined && how.script !== null) this.nested(how.script, env, next);
+    else if (how?.stdin === true) this.feed(env.stdin(), c.cmd.join(' '), env, next);
+    if (name === 'trap') { const act = args.find((a) => a !== '--') ?? '-'; if (!act.startsWith('-')) this.nested(act, { ...env, stdin: NO_STDIN }, next); }
     if (name === 'eval') this.nested(args.join(' '), env, next);
     // Script files: `sh deploy.sh`, `source env.sh`, `./deploy.sh`. A script written by one call and run by the next is
     // read like an inline one, so writing the command to a file first does not hide it.
     if (this.readScript) {
-      const viaShell = SHELLS.has(name) && shellScript(args) === null && stdinBody === null ? args.find((a) => !a.startsWith('-') && !a.startsWith('+')) : undefined;
+      const viaShell = SHELLS.has(name) ? how?.file : undefined;
       const file = viaShell ?? (name === 'source' || name === '.' ? args[0] : c.program.includes('/') ? c.program : undefined);
       const body = file === undefined ? null : this.readScript(file, c.cwd, viaShell !== undefined || name === 'source' || name === '.');
       if (body !== null) this.nested(body, env, next);
     }
     if (name === 'ssh' || name === 'mosh') {
       const remoteCmd = sshRemote(args);
-      if (remoteCmd) { this.texts.push(remoteCmd); const sub = new Evaluator(this.readScript); sub.run(remoteCmd, { ...env, vars: new Map(env.vars), cwd: '?' }, next, true); this.absorb(sub); }
+      const there: Env = { ...env, cwd: '?', stdin: () => { const got = sshStdin(args) ? env.stdin() : null; return got === null ? null : { ...got, remote: true }; } };
+      if (remoteCmd) {
+        this.texts.push(remoteCmd);
+        const sub = new Evaluator(this.readScript, this.budget);
+        sub.run(remoteCmd, { ...there, vars: new Map(env.vars) }, next, true);
+        this.absorb(sub);
+      } else if (name === 'ssh') this.feed(there.stdin(), c.cmd.join(' '), there, next); // the login shell reads it
     }
     if (name === 'find') {
       for (let k = 0; k < args.length; k++) {
@@ -732,14 +786,16 @@ class Evaluator {
     for (let k = 1; k < c.cmd.length; k++) {
       if (!SHELLS.has(posix.basename(c.cmd[k] ?? ''))) continue;
       if (k === 0) continue;
-      const script = shellScript(c.cmd.slice(k + 1));
-      if (script !== null && name !== 'ssh') this.nested(script, env, next);
+      const inner = name === 'ssh' ? null : shellCall(posix.basename(c.cmd[k] ?? ''), c.cmd.slice(k + 1));
+      if (inner !== null && inner.script !== null) this.nested(inner.script, env, next);
+      else if (inner?.stdin === true && CARRIERS.has(name)) this.feed(env.stdin(), c.cmd.join(' '), env, next);
       break;
     }
-    const code = inlineCode(c.cmd, stdinBody);
+    const code = inlineCode(c.cmd, INTERPRETERS.test(name) ? env.stdin()?.body ?? null : null);
     if (code) {
       this.inline.push({ lang: code.lang, code: code.code, cwd: c.cwd, depth: next });
-      for (const s of execStrings(code.code, code.lang)) this.nested(s, env, next);
+      // The program was read from standard input, or it owns it: what it starts cannot read that text again.
+      for (const s of execStrings(code.code, code.lang)) this.nested(s, { ...env, stdin: NO_STDIN }, next);
     }
   }
 
@@ -768,15 +824,42 @@ const quoteArg = (a: string): string => (/^[A-Za-z0-9_./:=@%+-]+$/.test(a) ? a :
 // ---- wrappers --------------------------------------------------------------------------------------------------------
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'mksh', 'ash', 'fish', 'yash', 'posh', 'rbash']);
 
-/** The script after a shell's `-c` (also inside clusters like -lc, -ec), or null. */
-function shellScript(args: readonly string[]): string | null {
-  for (let k = 0; k < args.length; k++) {
-    const a = args[k] ?? '';
-    if (a === '-o' || a === '-O' || a === '+O' || a === '--rcfile' || a === '--init-file') { k++; continue; }
-    if (/^-[a-zA-Z]*c[a-zA-Z]*$/.test(a) && !a.startsWith('--')) return args[k + 1] ?? '';
-    if (!a.startsWith('-') && !a.startsWith('+')) return null;
+/** Programs that run a shell somewhere else and hand it their standard input. */
+const CARRIERS = new Set(['docker', 'podman', 'nerdctl', 'kubectl', 'oc', 'lxc', 'incus', 'limactl', 'multipass', 'orb', 'machinectl', 'chroot']);
+const INTERPRETERS = /^(?:node|nodejs|bun|tsx|ts-node|esno|vite-node|deno|python[\d.]*|pypy[\d.]*|perl|ruby|php|lua|osascript)$/;
+
+/** A redirect's own standard input: its text, null when it is a file nobody read, undefined when nothing redirects it. */
+function ownStdin(redirs: readonly Redirect[]): Stdin | null | undefined {
+  const text = redirs.find((r) => r.op === '<<<')?.target ?? redirs.find((r) => r.body !== null)?.body ?? null;
+  if (text !== null) return { body: text, from: 'a heredoc', remote: false };
+  return redirs.some((r) => r.op === '<' && (r.fd === '' || r.fd === '0')) ? null : undefined;
+}
+
+/** Where a shell started with `args` takes its commands from: -c's script, standard input, or a file. Null: not a shell. */
+interface ShellCall { readonly script: string | null; readonly stdin: boolean; readonly file: string | undefined }
+function shellCall(name: string, args: readonly string[]): ShellCall | null {
+  if (name === 'su' || name === 'runuser' || name === 'script') {
+    const k = args.findIndex((a) => /^-[a-zA-Z]*c$/.test(a) || a === '--command');
+    return { script: k < 0 ? null : args[k + 1] ?? '', stdin: k < 0 && (name !== 'script' || args.every((a) => a.startsWith('-'))), file: undefined };
   }
-  return null;
+  if (!SHELLS.has(name)) return null;
+  let c = false;
+  let s = false;
+  let k = 0;
+  for (; k < args.length; k++) {
+    const a = args[k] ?? '';
+    if (a === '--' || a === '-') { k++; break; }
+    if (a === '--rcfile' || a === '--init-file') { k++; continue; }
+    if (a.startsWith('--')) continue;
+    if (!/^[-+][a-zA-Z]/.test(a)) break;
+    if (a.startsWith('-') && a.includes('c')) c = true;
+    if (a.startsWith('-') && a.includes('s')) s = true;
+    if (/[oO]$/.test(a)) k++; // `-o pipefail`, `-euo pipefail`, `+O extglob`: the option's name is the next word
+  }
+  const first = args[k];
+  if (c) return { script: first ?? '', stdin: false, file: undefined };
+  const stdin = s || first === undefined || first === '/dev/stdin' || first === '/dev/fd/0';
+  return { script: null, stdin, file: stdin ? undefined : first };
 }
 
 /** The remote command of `ssh [opts] host cmd...`. */
@@ -791,6 +874,9 @@ function sshRemote(args: readonly string[]): string {
   }
   return args.slice(k + 1).join(' ');
 }
+
+/** Whether ssh passes its standard input on: -n and -f (alone or in a cluster) take it from /dev/null. */
+const sshStdin = (args: readonly string[]): boolean => !args.slice(0, Math.max(0, args.findIndex((a) => !a.startsWith('-')))).some((a) => /^-[a-zA-Z]*[nf]/.test(a));
 
 /** `unreadable`: why the program that runs cannot be named from the words (an `env -S` escape), which makes the command unreadable. */
 interface Unwrapped { cmd: string[]; program: string; wrappers: string[]; assigns: Map<string, string>; script: string | null; unreadable: string | null }
@@ -975,6 +1061,6 @@ function execStrings(code: string, lang: Lang): string[] {
 /** Normalise one Bash command (the `command` field of a Bash tool call). */
 export function normalize(command: string, readScript: ScriptReader | null = null): Normalized {
   const ev = new Evaluator(readScript);
-  ev.run(command, { vars: new Map(), aliases: new Map(), cwd: '.', caseDepth: 0 }, 0);
+  ev.run(command, { vars: new Map(), aliases: new Map(), cwd: '.', caseDepth: 0, stdin: NO_STDIN }, 0);
   return { cmds: ev.cmds, inline: ev.inline, texts: ev.texts, opaque: ev.opaque, broken: ev.broken };
 }

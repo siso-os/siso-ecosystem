@@ -80,8 +80,9 @@ export function steps(repo: string): Step[] {
     { name: 'shellcheck', cmd: shellcheck ? [shellcheck, '-x', '-s', 'sh', '-P', 'SCRIPTDIR', ...hookScripts(repo)]
       : missing('shellcheck', 'install it (or set SHELLCHECK)') },
     { name: 'gitleaks', cmd: gitleaks ? [gitleaks, 'dir', '--no-banner', '--redact', '.'] : missing('gitleaks', 'install it (or set GITLEAKS)') },
-    // The private-term rule is always on: the canary list here, plus $SISO_OSS_DENY_FILE (CI's secret list) when set.
-    { name: 'oss-check', cmd: [NODE, 'bin/siso-oss-check.ts', '--repo', '.', '--require-deny', '--deny-file', 'bin/fixtures/oss-canary-deny.txt'] },
+    // Named for what it proves: that the scanner works, on a list of made-up words. The private list is siso ship's and CI's own step.
+    { name: 'oss-check (practice list)',
+      cmd: [NODE, 'bin/siso-oss-check.ts', '--repo', '.', '--require-deny', '--deny-file', 'bin/fixtures/oss-canary-deny.txt'] },
     { name: 'locks', cmd: [NODE, 'packages/teeth/bin/siso-locks.ts', '--repo', '.'] },
     { name: 'shape', cmd: [NODE, 'bin/siso-format-check.ts'] },
     { name: 'doc-gc', cmd: [NODE, 'bin/siso-doc-gc.ts'] },
@@ -175,7 +176,7 @@ export async function runOnce(repo: string, list: readonly Step[], useCache: boo
   const cacheFile = join(repo, '.out', 'gate-cache.json');
   const key = useCache ? cacheKey(repo) : null;
   const cache = key ? readCache(cacheFile) : { tree: null, green: {} };
-  const HEAVY_FIRST = ['gold-suites', 'crater', 'oss-check', 'gates', 'knip', 'knip-production', 'oxlint-typeaware', 'gitleaks'];
+  const HEAVY_FIRST = ['gold-suites', 'crater', 'oss-check (practice list)', 'gates', 'knip', 'knip-production', 'oxlint-typeaware', 'gitleaks'];
   const HEAVY_SET = new Set(HEAVY_FIRST);
   const lptRank = (name: string): number => { const idx = HEAVY_FIRST.indexOf(name); return idx === -1 ? 99 : idx; };
   const runAll = async (fn: (s: Step) => Promise<StepResult>): Promise<StepResult[]> => {
@@ -258,7 +259,7 @@ export const ciSteps = (repo: string): Step[] => fresh(repo, ['gold-suites']);
 /** Release certify check.json: every static/lock/gate wall, without bench or gold-suites (pass^k runs them 3x). */
 export const certSteps = (repo: string): Step[] => fresh(repo, ['bench', 'gold-suites']);
 /** Walls the pull request job runs on lines of its own, then the three that need a scanner it does not install. */
-const PR_ELSEWHERE = new Set(['typecheck', 'oxlint', 'ast-grep-scan', 'gates', 'oss-check', 'locks', 'receipts-fresh',
+const PR_ELSEWHERE = new Set(['typecheck', 'oxlint', 'ast-grep-scan', 'gates', 'oss-check (practice list)', 'locks', 'receipts-fresh',
   'gitleaks', 'actionlint', 'shellcheck']);
 /** A pull request meets certification's other walls here, not minutes into a certification run. */
 export const prSteps = (repo: string): Step[] => certSteps(repo).filter((s) => !PR_ELSEWHERE.has(s.name));

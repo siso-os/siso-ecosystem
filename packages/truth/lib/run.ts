@@ -22,8 +22,8 @@ export type RunOptions = {
   readonly cwd?: string;
   readonly env?: NodeJS.ProcessEnv;
   readonly timeoutMs?: number;
-  readonly stopOnMatch?: RegExp;
-  readonly abortOnMatch?: RegExp;
+  /** Asked after each piece of output; true ends the run there (`stoppedEarly`). */
+  readonly stopWhen?: (out: string) => boolean;
 };
 
 const SHELL_META = /[;&|<>`$\n"'\\*?]/;
@@ -37,7 +37,7 @@ function spawnSpec(cmd: string): [string, string[]] {
 
 export function runCmd(
   cmd: string,
-  { cwd = process.cwd(), env = process.env, timeoutMs = 120_000, stopOnMatch, abortOnMatch }: RunOptions = {},
+  { cwd = process.cwd(), env = process.env, timeoutMs = 120_000, stopWhen }: RunOptions = {},
 ): Promise<RunResult> {
   return new Promise((resolve) => {
     const t0 = Date.now();
@@ -65,7 +65,7 @@ export function runCmd(
     };
     const add = (b: Buffer): void => {
       if (out.length < MAX_OUT) out += b.toString('utf8');
-      if (stopOnMatch && !stoppedEarly && !timedOut && stopOnMatch.test(out) && !(abortOnMatch?.test(out) ?? false)) {
+      if (stopWhen && !stoppedEarly && !timedOut && stopWhen(out)) {
         stoppedEarly = true;
         killGroup();
       }

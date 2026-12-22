@@ -1,14 +1,14 @@
 {
-  "version": "3.2.2",
+  "version": "3.2.3",
   "grade100": 79,
   "benchP50Ms": {
-    "ast-grep-1f": 66.4,
-    "oxlint-1f": 39.9,
-    "tsgo-warm": 260.8,
-    "unit-test-1f": 107.3
+    "ast-grep-1f": 75.9,
+    "oxlint-1f": 144.9,
+    "tsgo-warm": 632.7,
+    "unit-test-1f": 214.9
   },
   "lintBudget": {
-    "sourceLines": 74198,
+    "sourceLines": 76829,
     "lineLength": 160
   },
   "skillsCount": 21,
