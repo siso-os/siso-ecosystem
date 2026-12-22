@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { chmodSync, existsSync, readdirSync, readFileSync, statSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { makeTmp, must, put, runTs } from '../../../test-support/support.ts';
+import { removeCopy } from '../lib/fast-clone.ts';
 import { canEmpty, emptied, filePairs, planTakeOuts, takeOutRows } from '../take-out.ts';
 import type { Listed } from '../take-out.ts';
 
@@ -60,6 +61,42 @@ test('a missing verdict is unjudged, never a pass, and a feature keeps the best 
     ['f', 'notices', ['blind', 'notices', 'unjudged']], ['unchecked', 'no-check', []], ['data', 'no-code', []]]);
 });
 
+test('a function the list names and the file does not have is no code, not a cut of the whole file', () => {
+  assert.deepEqual(planTakeOuts([F('f', { fn: 'nobody' })], (code) => code, () => 'export const f = () => 1;'), []);
+});
+
+test('a copy a test locked is still removed, and nothing a link points at is touched', (t) => {
+  const outside = makeTmp(t, 'take-out-outside'), dir = makeTmp(t, 'take-out-copy');
+  put(outside, { 'kept.txt': 'kept' }); put(dir, { 'locked/deep/a.txt': 'a' });
+  symlinkSync(outside, join(dir, 'link'), 'dir');
+  chmodSync(outside, 0o755); chmodSync(join(dir, 'locked', 'deep'), 0); chmodSync(join(dir, 'locked'), 0);
+  removeCopy(dir);
+  assert.equal(existsSync(dir), false);
+  assert.equal(readFileSync(join(outside, 'kept.txt'), 'utf8'), 'kept'); assert.equal(statSync(outside).mode & 0o777, 0o755);
+});
+
+test('a list or a flag that cannot be right is refused, in words, before anything runs', (t) => {
+  const dir = makeTmp(t, 'take-out-refused'), list = (...features: unknown[]) => ({ features });
+  const bare = (id: string) => ({ id, title: id, code: ['a.ts'], verifier: '' });
+  put(dir, { 'a.ts': 'export const a = (): number => 1;\n', 'ok.json': list(...['p', 'q', 'r'].map(bare)), 'twice.json': list(bare('p'), bare('p')),
+    'untitled.json': list({ ...bare('p'), title: 7 }), 'fn.json': list({ ...bare('p'), fn: 'nobody', verifier: 'node --test a.test.ts' }) });
+  const run = (file: string, ...args: string[]) =>
+    runTs('packages/truth/bin/siso-take-out.ts', ['--repo', dir, '--features', join(dir, file), '--json', ...args], { cwd: dir });
+  for (const [file, why, ...args] of [
+    ['twice.json', /p is listed twice/], ['untitled.json', /p needs a title, code \(or paths\) and a verifier/],
+    ['ok.json', /no feature nobody on the list/, '--only', 'nobody'], ['ok.json', /--shard 3\/2: i\/n/, '--shard', '3/2'],
+    ['ok.json', /do not combine/, '--only', 'p', '--shard', '1/2'],
+  ] as const) {
+    const r = run(file, ...args);
+    assert.equal(r.status, 2, `${file} ${args.join(' ')}`); assert.match(r.stderr, why);
+  }
+  const report = (...args: Parameters<typeof run>) => JSON.parse(run(...args).stdout) as { schema: string; counts: object; features: { id: string; answer: string }[] };
+  const shares = ['1/2', '2/2'].map((s) => report('ok.json', '--shard', s).features.map((f) => f.id));
+  assert.deepEqual(shares.flat().toSorted(), ['p', 'q', 'r']); assert.ok(shares.every((s) => s.length > 0), 'two shares, both with work');
+  const whole = report('fn.json');
+  assert.deepEqual([whole.schema, whole.counts], ['siso.take-out/1', { 'no-code': 1 }]);
+});
+
 const T = (name: string, body: string): string =>
   `import assert from 'node:assert/strict'; import { test } from 'node:test'; import { ${name} } from './${name}.ts';\n${body}\n`;
 test('on a real repo: each kind of check gets its own answer, and the repo is not touched', (t) => {
@@ -74,7 +111,7 @@ test('on a real repo: each kind of check gets its own answer, and the repo is no
     'loads.ts': 'const make = (): number => 1;\nexport const loads = make();\n',
     'loads.test.ts': T('loads', "test('is one', () => assert.equal(loads, 1));"),
     'red.ts': 'export const red = (): number => 1;\n', 'red.test.ts': T('red', "test('already red', () => assert.equal(red(), 2));"),
-    'list.json': { features: [feature('good'), feature('blind'), feature('loads'), feature('red'), feature('bare', { code: ['good.ts'], verifier: '' })] },
+    'list.json': { features: [feature('good'), feature('blind'), feature('loads', { title: '' }), feature('red'), feature('bare', { code: ['good.ts'], verifier: '' })] },
     'gone.json': { features: [feature('good', { code: ['moved.ts'] })] },
   });
   const run = (...args: string[]) => runTs('packages/truth/bin/siso-take-out.ts', ['--repo', dir, ...args], { cwd: dir });
@@ -90,6 +127,8 @@ test('on a real repo: each kind of check gets its own answer, and the repo is no
   assert.equal(one.status, 0, one.stderr); assert.match(one.stdout, /notices {5}good {2}the good feature\ntake-out: 1 notices/);
   assert.match(readFileSync(kept, 'utf8'), /"notices": 1/, 'a report for a folder that is not there yet is kept, not lost');
   assert.equal(run('--features', join(dir, 'list.json'), '--only', 'red').status, 1, 'a check nobody could judge is no pass');
+  const unread = run('--features', join(dir, 'list.json'), '--only', 'good', '--timeout', 'soon');
+  assert.equal(unread.status, 2); assert.match(unread.stderr, /stopped with no verdicts \(exit 2\)/);
   const pairs = run('--pairs', '{good,blind}.ts');
   assert.equal(pairs.status, 2, 'braces are not a glob here, and an empty set is no pass'); assert.match(pairs.stderr, /has its own test beside it/);
   const beside = run('--pairs', '*.ts');

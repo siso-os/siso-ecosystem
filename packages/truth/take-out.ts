@@ -40,13 +40,14 @@ export function emptied(path: string, source: string, fn?: string): Edit | null 
   visit(file);
   const first = spans[0], last = spans.at(-1);
   if (first === undefined || last === undefined) return null;
-  let start = first[0], end = last[1], replace = '', from = start;
-  for (const [a, b] of spans) { replace += source.slice(from, a) + GONE; from = b; }
+  let start = first[0], end = last[1];
   // The runner wants a passage that is in the file exactly once: widen it until it is.
   while (source.indexOf(source.slice(start, end)) !== source.lastIndexOf(source.slice(start, end))) {
-    if (start > 0) { start--; replace = source.charAt(start) + replace; }
-    if (end < source.length) { replace += source.charAt(end); end++; }
+    start = Math.max(0, start - 1); end = Math.min(source.length, end + 1);
   }
+  let replace = '', from = start;
+  for (const [a, b] of spans) { replace += source.slice(from, a) + GONE; from = b; }
+  replace += source.slice(from, end);
   return { search: source.slice(start, end), replace };
 }
 
