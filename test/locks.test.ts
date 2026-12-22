@@ -123,7 +123,7 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
     ['lint with a swapped oxlint config',
       (d) => edit(d, 'bin/siso-check.ts', "'-c', 'packages/lint/oxlint.json', ", "'-c', 'scratch/oxlint.json', "),
       'locks/oxlint-step'],
-    ['delete the test step from the workflow', (d) => edit(d, '.github/workflows/verify.yml', '      - run: npm run test:cold\n', ''), 'workflow/missing-test'],
+    ['delete the test steps from the workflow', (d) => edit(d, WF, / {6}- run: npm run test:cold\n/g, ''), 'workflow/missing-test'],
     ['delete npm run verify from the workflow', (d) => edit(d, WF, / {6}- run: npm run verify:ci.*\n/, ''), 'workflow/missing-verify'],
     ['unpin checkout to a tag', (d) => edit(d, '.github/workflows/verify.yml', /actions\/checkout@[0-9a-f]{40}/, 'actions/checkout@v4'), 'workflow/unpinned-action'],
     ['float Node to 24', (d) => edit(d, '.github/workflows/verify.yml', 'node-version: 24.22.3', 'node-version: 24'), 'workflow/node-not-exact'],
@@ -307,7 +307,7 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
       if (name === 'drop pre-merge release freshness' || name === 'drop the live re-proof under the CI clock') {
         const diagnostic = checkLocks(dir).find(f => f.rule === rule);
         assert.ok(diagnostic?.message && diagnostic.fix, 'the failed workflow must show the problem and a repair');
-        assert.match(diagnostic.message, name.startsWith('drop pre-merge') ? /certified/ : /docs\/receipts/);
+        assert.match(diagnostic.message, name.startsWith('drop pre-merge') ? /certified/ : /proves the features live/);
         assert.match(diagnostic.fix, name.startsWith('drop pre-merge') ? /certified/ : /prove:verify-live/);
       }
       const says = ATTACK_SAYS[name];
@@ -525,13 +525,23 @@ test('the certified job script enforces every merge_group rule and passes pull_r
   const baseEnv = {
     EVENT_NAME: 'merge_group', PLAN_RESULT: 'success', PLAN_CERTIFY: 'true', PLAN_BLOCKED: 'false',
     PLAN_REASON: 'plane changed', PLAN_FIX: '',
-    PREPARE_RESULT: 'success', PASS_K_RESULT: 'success', VERIFY_RESULT: 'success',
+    PLAN_SHARDS: '["1/2","2/2"]', PROOFS_RESULT: 'success', TESTS_RESULT: 'skipped', PASS_K_RESULT: 'success', VERIFY_RESULT: 'success',
     MUTANTS_RESULT: 'success', AUDIT_RESULT: 'success', ASSEMBLE_RESULT: 'success', ROUTER_STATE: 'work',
   };
-  assert.equal(run({ ...baseEnv, EVENT_NAME: 'pull_request', PREPARE_RESULT: 'skipped', ROUTER_STATE: '' }).status, 0);
-  assert.equal(run({ ...baseEnv, EVENT_NAME: 'pull_request', PLAN_RESULT: 'failure' }).status, 1);
+  const pr = { ...baseEnv, EVENT_NAME: 'pull_request', TESTS_RESULT: 'success', ROUTER_STATE: '' };
+  const plain = { ...baseEnv, PLAN_CERTIFY: 'false', TESTS_RESULT: 'success' };
+  assert.equal(run(pr).status, 0);
+  assert.equal(run(plain).status, 0);
+  assert.equal(run({ ...pr, PLAN_RESULT: 'failure' }).status, 1);
+  for (const from of [pr, plain]) {
+    assert.equal(run({ ...from, PLAN_SHARDS: '[]', PROOFS_RESULT: 'skipped' }).status, 0, 'it touched no feature, and the plan says so');
+    assert.equal(run({ ...from, PLAN_SHARDS: '', PROOFS_RESULT: 'skipped' }).status, 1, 'a plan that says nothing proves nothing');
+    assert.equal(run({ ...from, PLAN_SHARDS: '[]', PROOFS_RESULT: 'failure' }).status, 1);
+    for (const key of ['PROOFS_RESULT', 'TESTS_RESULT']) {
+      for (const bad of ['skipped', 'cancelled', 'failure', '']) assert.equal(run({ ...from, [key]: bad }).status, 1, `${key}=${bad} must fail certified`);
+    }
+  }
   assert.equal(run({ ...baseEnv, EVENT_NAME: 'pull_request', PLAN_CERTIFY: 'false', PLAN_BLOCKED: 'true' }).status, 1, 'told before the queue, not in it');
-  assert.equal(run({ ...baseEnv, PLAN_CERTIFY: 'false', PREPARE_RESULT: 'skipped' }).status, 0);
   assert.equal(run(baseEnv).status, 0);
   const blocked = run({
     ...baseEnv, PLAN_CERTIFY: 'false', PLAN_BLOCKED: 'true',
@@ -539,7 +549,7 @@ test('the certified job script enforces every merge_group rule and passes pull_r
   });
   assert.equal(blocked.status, 1);
   assert.match(blocked.stdout, /node bin\/siso\.ts release patch/);
-  for (const key of ['PREPARE_RESULT', 'PASS_K_RESULT', 'VERIFY_RESULT', 'MUTANTS_RESULT', 'AUDIT_RESULT', 'ASSEMBLE_RESULT']) {
+  for (const key of ['PROOFS_RESULT', 'PASS_K_RESULT', 'VERIFY_RESULT', 'MUTANTS_RESULT', 'AUDIT_RESULT', 'ASSEMBLE_RESULT']) {
     for (const bad of ['skipped', 'cancelled', 'failure']) {
       const r = run({ ...baseEnv, [key]: bad });
       assert.equal(r.status, 1, `${key}=${bad} must fail certified`);

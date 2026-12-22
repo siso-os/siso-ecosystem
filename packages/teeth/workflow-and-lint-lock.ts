@@ -667,9 +667,9 @@ export function checkPlaneWorkflow(file: string, text: string, o: PlaneWorkflowO
         'add `certified` needing plan, proofs, tests and every certify-* job, failing on any non-success result or blocked router state.');
     }
     // The shared install steps skip themselves in the queue unless the job asks. A run started by hand always has them.
-    for (const j of jobs.filter((x) => x.name.startsWith('certify-') && /\*(?:baseline|integration)-tools\b/.test(x.body))) {
+    for (const j of jobs.filter((x) => /^(?:certify-.*|proofs|tests)$/.test(x.name) && /\*(?:baseline|integration)-tools\b/.test(x.body))) {
       if (!/^ {6}INTEGRATION_TOOLS: 'true'$/m.test(j.body)) {
-        add('workflow/certify-gate', j.line, `job ${j.name} certifies in the merge queue without its tools.`, "set `INTEGRATION_TOOLS: 'true'` in its env.");
+        add('workflow/certify-gate', j.line, `job ${j.name} runs in the merge queue without its tools.`, "set `INTEGRATION_TOOLS: 'true'` in its env.");
       }
     }
     const tag = jobs.find((j) => j.name === 'tag');
