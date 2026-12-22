@@ -128,6 +128,10 @@ gates). A push to `main`, a manual dispatch and a weekly schedule run the heavy 
 check and a live re-proof of every receipt. Actions are pinned to commit SHAs, Node to an exact release, and runs on
 the same ref cancel each other.
 
+## Basics for any repository
+
+Any repo, in any language, can call `.github/workflows/basics.yml` pinned to a commit: see [the CI guide](packages/ci/README.md#basics-for-any-repository).
+
 ## Versioning
 
 The version is in `package.json`; a stamped repo records the bedrock version it was stamped from in `kit.lock`.

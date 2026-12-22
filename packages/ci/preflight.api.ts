@@ -105,6 +105,7 @@ const CATEGORY_MATCHERS: readonly (readonly [GateCategory, RegExp])[] = [
 
 const SKIP_CMD_RE = new RegExp(String.raw`^(?:curl|tar|sudo|apt-get|npm\s+(?:ci|install|rebuild)|go\s+install|docker|mkdir|cd|ln|echo|printf`
   + String.raw`|install|set\s+-|if\s+|elif\s+|else|fi|for\s+|done|wait\b|pids=|fail=|exit\s+|export\s+|git\s+diff|opts=)`);
+const CALLED_RE = /^ {2}workflow_call:/m, STARTED_RE = /^ {2}(?:pull_request|merge_group|push):/m;
 const NON_PR_COND_RE = /github\.event_name\s*(?:!=\s*['"]pull_request['"]|==\s*['"](?:schedule|workflow_dispatch|push)['"])/;
 
 const elapsedMs = (start: number): number => Math.round((performance.now() - start) * 100) / 100;
@@ -242,13 +243,15 @@ export function runPreflight(options: PreflightOptions): PreflightReport {
   const wfFiles = readdirSync(wfDir).filter((f) => /\.(?:yml|yaml)$/.test(f)).toSorted();
   if (wfFiles.length === 0) return deoptReport(mode, repoRoot, [], 'no .yml/.yaml workflow files found in .github/workflows', started);
 
-  const rawGates: RawGate[] = [];
+  const rawGates: RawGate[] = [], planned: string[] = [];
   for (const name of wfFiles) {
     const rel = `.github/workflows/${name}`;
     let content = '';
     try { content = readFileSync(join(wfDir, name), 'utf8'); } catch (e: unknown) {
       return deoptReport(mode, repoRoot, wfFiles, `${rel}: unreadable (${e instanceof Error ? e.message : String(e)})`, started);
     }
+    if (CALLED_RE.test(content) && !STARTED_RE.test(content)) continue; // only another workflow starts it: no gate of this repo's own
+    planned.push(name);
     const parsed = parseWorkflowFastGates(rel, content);
     if (!parsed.ok) return deoptReport(mode, repoRoot, wfFiles, parsed.reason, started);
     rawGates.push(...parsed.gates);
@@ -275,7 +278,7 @@ export function runPreflight(options: PreflightOptions): PreflightReport {
 
   const planReport: PreflightReport = {
     schema: CAST_ABI_SCHEMA, tool: PREFLIGHT_TOOL, mode, repo: repoRoot, ok: true, exitCode: EXIT_OK, deopt: false, deoptReason: null,
-    workflows: wfFiles, steps: plannedSteps, failedSteps: [], emittedScript: null, wallMs: elapsedMs(started), tokens: 0, costUsd: 0,
+    workflows: planned, steps: plannedSteps, failedSteps: [], emittedScript: null, wallMs: elapsedMs(started), tokens: 0, costUsd: 0,
   };
   const emittedScript = options.emitScript ? emitPreflightScript(planReport, options.emitScript) : null;
   if (mode === 'plan') return { ...planReport, emittedScript, wallMs: elapsedMs(started) };

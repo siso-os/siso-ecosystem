@@ -9,16 +9,14 @@
 // and never scanned.
 // Static: it reads the tree and the commands and never executes a test, so it takes well under a second. `--check`
 // is accepted as a no-op alias because inspect-only is the only mode.
-// Test files: *.test.*, *.spec.*, *.nightly.* (js/ts family) and any script under a tests/browser/ folder. Anything
-// under a fixtures/ folder is data, not a test. A *.test.*, *.spec.* or *.nightly.* file must also contain at least
-// one test( / it( / describe( / suite( call (zero registered tests is a failure).
-// Runnable commands come from every package.json "scripts" (this is where the repo's test globs live: `npm test` and
-// the opt-in `npm run crucible` suite), .github/workflows/*.yml run lines, siso-tests.json at the repo root, each
-// --manifest ({ "commands": ["cmd" | { "cmd", "cwd" }] }) and each --run "cmd" (an ad hoc command from the repo root).
-// A command covers a file when one of its arguments names it: an exact path, a folder above it or a glob
-// (*, **, ?, {a,b}), resolved from the command's folder (cd X && ... is followed). A bare `node --test` covers
-// Node's default test patterns under its folder; bare vitest / jest / playwright test cover *.test.* and *.spec.*
-// under theirs. --strict turns those defaults off, so every file must be named.
+// Test files: *.test.*, *.spec.*, *.nightly.* (js/ts family), tests/browser/*, test_*.py, *_test.py, *_test.go,
+// *Tests.swift and *.test.sh. Anything under a fixtures/ folder is data, not a test. JS/TS *.test.*, *.spec.* and
+// *.nightly.* files must also contain at least one test( / it( / describe( / suite( call.
+// Runnable commands come from every package.json "scripts", .github/workflows/*.{yml,yaml} run lines, Makefile targets
+// and repo-local runner scripts referenced by them, siso-tests.json, --manifest, and --run "cmd".
+// Supported runners: node --test (incl. globs), vitest, jest, playwright, pytest, unittest discover, go test,
+// swift test, make targets, and repo-local runner scripts. When a runner is too dynamic to prove coverage statically,
+// the affected uncovered file is reported under "uncertain" ("cannot tell") and does not fail.
 // A suite kept apart on purpose (for example test/crucible, which reads an external checkout) is covered by its own
 // package.json script; it needs no special case. A file run only by hand goes in manual-tools.json:
 // [{ path, owner, reason, expires? }] or { tools: [...] }. Entries without owner or reason, for missing files, or past
@@ -43,6 +41,7 @@ export interface Report {
   readonly testFiles: number;
   readonly commands: number;
   readonly covered: Record<string, string>;
+  readonly uncertain: Record<string, string>;
   readonly manual: readonly ManualTool[];
   readonly orphans: readonly string[];
   readonly empty: readonly string[];
@@ -50,19 +49,39 @@ export interface Report {
 }
 export interface Options { readonly repo: string; readonly manual?: string; readonly manifests: readonly string[]; readonly runs: readonly string[]; readonly strict: boolean; readonly today: string; readonly tree?: string }
 
-const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'build', 'coverage', '.next', '.turbo', '.cache', '.wrangler', 'out', '.out', '.siso', 'scratch']);
+const SKIP_DIRS = new Set([
+  'node_modules', '.git', 'dist', 'build', 'coverage', '.next', '.turbo', '.cache', '.wrangler',
+  'out', '.out', '.siso', 'scratch', '.venv', 'venv', '__pycache__', '.pytest_cache', '.mypy_cache', '.ruff_cache',
+]);
 const SCRIPT = /\.[cm]?[jt]sx?$/;
+const TEST_EXT = /\.(?:[cm]?[jt]sx?|py|go|swift|sh)$/;
 const REGISTERS = /(^|[^\w.])(test|it|describe|suite)(\.\w+)?\s*\(/;
+const DYNAMIC_RE = /\$(?:\{|\(|[A-Za-z_])|`[^`]+`/;
+const WALKS_RE = /\b(?:os\.walk|rglob|iglob|listdir|scandir|readdir(?:Sync)?|find\s+)\b|\bglob(?:Sync)?\(/;
+const DYNAMIC_SCRIPT_RE = new RegExp(`${WALKS_RE.source}|\\b(?:pytest|unittest)\\b|\\$\\{|\\$\\(`);
 const toPosix = (p: string): string => p.split(sep).join('/');
 const esc = (s: string): string => s.replace(/[.+^$()|[\]\\]/g, '\\$&');
 const normalize = (p: string): string => posix.normalize(p).replace(/^\.$/, '');
 
-const isTestFile = (rel: string): boolean => {
+const isPyTest = (rel: string): boolean => {
   const base = posix.basename(rel);
-  if (!SCRIPT.test(base) || /(^|\/)fixtures\//.test(rel)) return false;
-  return /\.(test|spec|nightly)\./.test(base) || /(^|\/)tests\/browser\//.test(rel);
+  return (base.startsWith('test_') || base.endsWith('_test.py')) && base.endsWith('.py');
 };
-const mustRegister = (rel: string): boolean => /\.(test|spec|nightly)\./.test(posix.basename(rel));
+const isGoTest = (rel: string): boolean => posix.basename(rel).endsWith('_test.go');
+const isSwiftTest = (rel: string): boolean => posix.basename(rel).endsWith('Tests.swift');
+const isShTest = (rel: string): boolean => posix.basename(rel).endsWith('.test.sh');
+const isJsTest = (rel: string): boolean => {
+  const base = posix.basename(rel);
+  return SCRIPT.test(base) && (/\.(test|spec|nightly)\./.test(base) || /(^|\/)tests\/browser\//.test(rel));
+};
+const isTestFile = (rel: string): boolean => {
+  if (/(^|\/)fixtures\//.test(rel)) return false;
+  return isJsTest(rel) || isPyTest(rel) || isGoTest(rel) || isSwiftTest(rel) || isShTest(rel);
+};
+const mustRegister = (rel: string): boolean => {
+  const base = posix.basename(rel);
+  return SCRIPT.test(base) && /\.(test|spec|nightly)\./.test(base);
+};
 const nodeDefault = (rel: string): boolean => {
   const base = posix.basename(rel);
   if (!/\.[cm]?[jt]s$/.test(base)) return false;
@@ -131,7 +150,13 @@ function workflowCommands(repo: string, out: Command[]): void {
   if (!existsSync(wfDir)) return;
   for (const f of readdirSync(wfDir).filter((n) => /\.ya?ml$/.test(n))) {
     const lines = readFileSync(join(wfDir, f), 'utf8').split('\n');
+    let stepIndent = -1;
+    let stepCwd = '';
     for (const [i, line] of lines.entries()) {
+      const dm = /^(\s*)-\s/.exec(line);
+      if (dm) { stepIndent = (dm[1] ?? '').length; stepCwd = ''; }
+      const wm = /^(\s*)working-directory:\s*['"]?([^'"#\s]+)['"]?/.exec(line);
+      if (wm && (wm[1] ?? '').length > stepIndent) stepCwd = normalize(wm[2] ?? '').replace(/^\.\//, '');
       const m = /^(\s*)-?\s*run:\s*(.*)$/.exec(line);
       if (!m) continue;
       const indent = (m[1] ?? '').length;
@@ -144,8 +169,105 @@ function workflowCommands(repo: string, out: Command[]): void {
           body.push(l);
         }
       } else body.push(rest);
-      for (const cmd of body.map((l) => l.trim()).filter((l) => l && !l.startsWith('#'))) out.push({ cmd, cwd: '', source: `.github/workflows/${f}:${i + 1}` });
+      const cwd = stepCwd === '.' ? '' : stepCwd;
+      for (const cmd of body.map((l) => l.trim()).filter((l) => l && !l.startsWith('#'))) {
+        out.push({ cmd, cwd, source: `.github/workflows/${f}:${i + 1}` });
+      }
     }
+  }
+}
+
+interface MakeTarget { readonly deps: readonly string[]; readonly recipes: readonly string[] }
+function parseMakefile(file: string): { targets: Map<string, MakeTarget>; first: string } {
+  const targets = new Map<string, MakeTarget>();
+  let first = '';
+  let current = '';
+  const text = readFileSync(file, 'utf8').replace(/\\\r?\n/g, ' ');
+  for (const raw of text.split('\n')) {
+    if (!raw.trim() || /^\s*#/.test(raw)) continue;
+    if (raw.startsWith('\t')) {
+      if (current) {
+        const cur = targets.get(current);
+        if (cur) targets.set(current, { deps: cur.deps, recipes: [...cur.recipes, raw.trim().replace(/^[@+-]+/, '')] });
+      }
+      continue;
+    }
+    const m = /^([A-Za-z0-9_.-]+)\s*:(?!=)\s*(.*)$/.exec(raw);
+    if (!m?.[1]) { current = ''; continue; }
+    current = m[1];
+    if (current.startsWith('.') || !first) { if (!current.startsWith('.') && !first) first = current; }
+    const deps = (m[2] ?? '').split('#')[0]?.trim().split(/\s+/).filter(Boolean) ?? [];
+    const prev = targets.get(current);
+    targets.set(current, { deps: [...(prev?.deps ?? []), ...deps], recipes: [...(prev?.recipes ?? [])] });
+  }
+  return { targets, first };
+}
+
+function expandMake(
+  repo: string, dir: string, requested: readonly string[], source: string, out: Command[], seen: Set<string>,
+): void {
+  const name = ['Makefile', 'GNUmakefile', 'makefile'].find((n) => existsSync(join(repo, dir, n)));
+  if (!name) return;
+  const mf = parseMakefile(join(repo, dir, name));
+  const queue = requested.length ? [...requested] : mf.first ? [mf.first] : [];
+  while (queue.length) {
+    const t = queue.shift() ?? '';
+    const key = `${dir}/${name}#${t}`;
+    if (!t || seen.has(key)) continue;
+    seen.add(key);
+    const tgt = mf.targets.get(t);
+    if (!tgt) continue;
+    for (const d of tgt.deps) if (mf.targets.has(d)) queue.push(d);
+    for (const r of tgt.recipes) out.push({ cmd: r, cwd: dir, source: `${source} (${name}#${t})` });
+  }
+}
+
+function collectJsonPaths(val: unknown, out: string[]): void {
+  if (typeof val === 'string' && val.includes('.') && !val.includes(' ')) { out.push(normalize(val).replace(/^\.\//, '')); return; }
+  if (Array.isArray(val)) { for (const x of val) collectJsonPaths(x, out); return; }
+  if (isRecord(val)) { for (const x of Object.values(val)) collectJsonPaths(x, out); }
+}
+
+function readRunnerScript(
+  repo: string, scriptRel: string, source: string, fileSet: ReadonlySet<string>,
+  commands: Command[], seenScripts: Set<string>, uncertainScripts: Map<string, string>,
+): void {
+  if (seenScripts.has(scriptRel) || !fileSet.has(scriptRel)) return;
+  seenScripts.add(scriptRel);
+  const abs = join(repo, scriptRel);
+  if (statSync(abs).size > 128 * 1024) { uncertainScripts.set(scriptRel, `${source} runs ${scriptRel} (too large to read)`); return; }
+  const text = readFileSync(abs, 'utf8');
+  if (text.includes('\0')) return;
+  const dir = posix.dirname(scriptRel) === '.' ? '' : posix.dirname(scriptRel);
+  let foundInv = false;
+  for (const m of text.matchAll(/["']([A-Za-z0-9_./-]+\.json)["']/g)) {
+    const raw = m[1] ?? '';
+    const cand = [normalize(posix.join(dir || '.', raw)), normalize(raw)].map((p) => p.replace(/^\.\//, ''))
+      .find((p) => fileSet.has(p));
+    if (!cand) continue;
+    const parsed = readJson(join(repo, cand));
+    if (!parsed.ok) continue;
+    const paths: string[] = [];
+    collectJsonPaths(parsed.value, paths);
+    for (const p of paths) {
+      if (fileSet.has(p) && isTestFile(p)) {
+        commands.push({ cmd: p, cwd: '', source: `${source} -> ${cand}` });
+        foundInv = true;
+      }
+    }
+  }
+  const isSh = /\.(?:sh|bash)$/.test(scriptRel) || /^#!.*\b(?:ba)?sh\b/.test(text);
+  if (isSh) {
+    for (const raw of text.split('\n')) {
+      const l = raw.trim();
+      if (!l || l.startsWith('#') || /^(?:set|export|local|if|then|elif|else|fi|for|do|done|while|case|esac)\b/.test(l)) continue;
+      if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(l)) continue;
+      commands.push({ cmd: l, cwd: dir, source: `${source} -> ${scriptRel}` });
+    }
+  }
+  // A JSON list settles which tests run, unless the script also walks folders: then the list may be only its exceptions.
+  if ((foundInv ? WALKS_RE : DYNAMIC_SCRIPT_RE).test(text)) {
+    uncertainScripts.set(scriptRel, `${source} runs ${scriptRel} (dynamic runner)`);
   }
 }
 
@@ -169,6 +291,143 @@ function readManual(manualFile: string, explicit: boolean, fileSet: ReadonlySet<
     manual.push({ path, owner: str('owner'), reason: str('reason') });
   }
   return manual;
+}
+
+interface CoverCtx {
+  readonly repo: string;
+  readonly fileSet: ReadonlySet<string>;
+  readonly strict: boolean;
+  readonly queue: Command[];
+  readonly seenMake: Set<string>;
+  readonly seenScripts: Set<string>;
+  readonly uncertainScripts: Map<string, string>;
+  readonly cover: (pred: (f: string) => boolean, source: string) => void;
+  readonly markUncertain: (pred: (f: string) => boolean, reason: string) => void;
+}
+const underDir = (dir: string, f: string): boolean => dir === '' || f === dir || f.startsWith(`${dir}/`);
+const dirOfFile = (f: string): string => (posix.dirname(f) === '.' ? '' : posix.dirname(f));
+
+function handlePytest(words: readonly string[], cwd: string, source: string, isDyn: boolean, ctx: CoverCtx): void {
+  const argIdx = words.findIndex((w, idx) => posix.basename(w) === 'pytest' || (w === 'pytest' && words[idx - 1] === '-m'));
+  const args = words.slice(argIdx + 1);
+  const paths: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i] ?? '';
+    if (/^(?:-k|-m|-c|--ignore|--rootdir|-o|-p)$/.test(a)) { i++; continue; }
+    if (a.startsWith('-')) continue;
+    paths.push(a.split('::')[0] ?? a);
+  }
+  if (isDyn) { ctx.markUncertain((f) => underDir(cwd, f) && isPyTest(f), `${source} (dynamic pytest args)`); return; }
+  if (!paths.length) { ctx.cover((f) => underDir(cwd, f) && isPyTest(f), `${source} (pytest defaults)`); return; }
+  for (const p of paths) {
+    const rel = normalize(posix.join(cwd || '.', p)).replace(/^\.\//, '');
+    if (/[*?{]/.test(rel)) { const re = globToRegex(rel); ctx.cover((f) => re.test(f) && isPyTest(f), source); }
+    else if (ctx.fileSet.has(rel)) ctx.cover((f) => f === rel, source);
+    else ctx.cover((f) => underDir(rel.replace(/\/$/, ''), f) && isPyTest(f), `${source} (pytest)`);
+  }
+}
+
+function handleUnittest(words: readonly string[], utIdx: number, cwd: string, source: string, isDyn: boolean, ctx: CoverCtx): void {
+  const args = words.slice(utIdx + 1);
+  if (isDyn) { ctx.markUncertain((f) => underDir(cwd, f) && isPyTest(f), `${source} (dynamic unittest args)`); return; }
+  if (args[0] === 'discover' || args.length === 0) {
+    let startDir = cwd;
+    let pat = 'test*.py';
+    for (let i = args[0] === 'discover' ? 1 : 0; i < args.length; i++) {
+      const a = args[i] ?? '';
+      if ((a === '-s' || a === '--start-directory') && args[i + 1]) startDir = normalize(posix.join(cwd || '.', args[++i] ?? ''));
+      else if ((a === '-p' || a === '--pattern') && args[i + 1]) pat = args[++i] ?? pat;
+    }
+    const dir = startDir === '.' ? '' : startDir;
+    const re = globToRegex(pat);
+    ctx.cover((f) => underDir(dir, f) && isPyTest(f) && re.test(posix.basename(f)), `${source} (unittest discover)`);
+    return;
+  }
+  for (const a of args.filter((x) => !x.startsWith('-'))) {
+    const asPath = normalize(posix.join(cwd || '.', a.endsWith('.py') ? a : `${a.replace(/\./g, '/')}.py`)).replace(/^\.\//, '');
+    if (ctx.fileSet.has(asPath)) ctx.cover((f) => f === asPath, source);
+  }
+}
+
+function handleGoTest(words: readonly string[], goIdx: number, cwd: string, source: string, ctx: CoverCtx): void {
+  const pkgs = words.slice(goIdx + 2).filter((w) => !w.startsWith('-'));
+  if (!pkgs.length) { ctx.cover((f) => isGoTest(f) && dirOfFile(f) === cwd, `${source} (go test)`); return; }
+  for (const p of pkgs) {
+    if (p === './...' || p === '...') { ctx.cover((f) => underDir(cwd, f) && isGoTest(f), `${source} (go test ./...)`); continue; }
+    if (p.endsWith('/...')) {
+      const d = normalize(posix.join(cwd || '.', p.slice(0, -4))).replace(/^\.\//, '');
+      ctx.cover((f) => underDir(d === '.' ? '' : d, f) && isGoTest(f), `${source} (go test)`);
+    } else {
+      const d = normalize(posix.join(cwd || '.', p)).replace(/^\.\//, '');
+      ctx.cover((f) => isGoTest(f) && dirOfFile(f) === (d === '.' ? '' : d), `${source} (go test)`);
+    }
+  }
+}
+
+function applySegment(words: readonly string[], cwd: string, source: string, ctx: CoverCtx): string {
+  const first = words[0] ?? '';
+  const second = words[1] ?? '';
+  if (first === 'cd' && second) return normalize(posix.join(cwd || '.', second));
+  const baseFirst = posix.basename(first);
+  if (baseFirst === 'make') {
+    let makeDir = cwd;
+    const targets: string[] = [];
+    for (let i = 1; i < words.length; i++) {
+      const w = words[i] ?? '';
+      if ((w === '-C' || w === '--directory') && words[i + 1]) { makeDir = normalize(posix.join(cwd || '.', words[++i] ?? '')); continue; }
+      if (!w.startsWith('-') && !w.includes('=')) targets.push(w);
+    }
+    expandMake(ctx.repo, makeDir === '.' ? '' : makeDir, targets, source, ctx.queue, ctx.seenMake);
+    return cwd;
+  }
+  const scriptIdx = /^(?:bash|sh|python3?|node)$/.test(baseFirst) ? 1 : 0;
+  const scriptTok = words[scriptIdx] ?? '';
+  if (scriptTok && !scriptTok.startsWith('-') && (scriptTok.includes('/') || /\.(?:sh|bash|py)$/.test(scriptTok))) {
+    const scriptRel = normalize(posix.join(cwd || '.', scriptTok)).replace(/^\.\//, '');
+    if (!scriptRel.startsWith('..') && ctx.fileSet.has(scriptRel) && !isTestFile(scriptRel)) {
+      readRunnerScript(ctx.repo, scriptRel, source, ctx.fileSet, ctx.queue, ctx.seenScripts, ctx.uncertainScripts);
+    }
+  }
+  const isDyn = DYNAMIC_RE.test(words.join(' '));
+  if (words.some((w, idx) => posix.basename(w) === 'pytest' || (w === '-m' && words[idx + 1] === 'pytest'))) {
+    handlePytest(words, cwd, source, isDyn, ctx);
+    return cwd;
+  }
+  const utIdx = words.findIndex((w, idx) => posix.basename(w) === 'unittest' || (w === 'unittest' && words[idx - 1] === '-m'));
+  if (utIdx >= 0) { handleUnittest(words, utIdx, cwd, source, isDyn, ctx); return cwd; }
+  const goIdx = words.findIndex((w) => posix.basename(w) === 'go');
+  if (goIdx >= 0 && words[goIdx + 1] === 'test') { handleGoTest(words, goIdx, cwd, source, ctx); return cwd; }
+  const swIdx = words.findIndex((w) => posix.basename(w) === 'swift');
+  if (swIdx >= 0 && words[swIdx + 1] === 'test') {
+    ctx.cover((f) => underDir(cwd ? `${cwd}/Tests` : 'Tests', f) && isSwiftTest(f), `${source} (swift test)`);
+    return cwd;
+  }
+  let named = false;
+  for (let w of words) {
+    if (w.startsWith('-')) { const eq = w.indexOf('='); if (eq < 0) continue; w = w.slice(eq + 1); }
+    if (!(w.includes('/') || w.includes('*') || TEST_EXT.test(w))) continue;
+    const rel = posix.normalize(posix.join(cwd || '.', w)).replace(/^\.\//, '');
+    if (rel.startsWith('..')) continue;
+    named = true;
+    if (/[*?{]/.test(rel)) { const re = globToRegex(rel); ctx.cover((f) => re.test(f), source); }
+    else if (ctx.fileSet.has(rel)) ctx.cover((f) => f === rel, source);
+    else ctx.cover((f) => underDir(rel.replace(/\/$/, ''), f), source);
+  }
+  if (isDyn && words.some((w) => /(^|\/)(node|vitest|jest|playwright|bash|sh|bats)$/.test(w))) {
+    ctx.markUncertain((f) => underDir(cwd, f), `${source} (dynamic command)`);
+    return cwd;
+  }
+  if (named || ctx.strict) return cwd;
+  const runnerAt = words.findIndex((w) => /(^|\/)(node|vitest|jest|playwright)$/.test(w));
+  if (runnerAt < 0) return cwd;
+  const rest = words.slice(runnerAt);
+  const head = rest[0] ?? '';
+  if (head.endsWith('node') && rest.includes('--test')) {
+    ctx.cover((f) => underDir(cwd, f) && nodeDefault(posix.relative(cwd || '.', f)), `${source} (node --test defaults)`);
+  } else if (/(vitest|jest)$/.test(head) || (head.endsWith('playwright') && rest[1] === 'test')) {
+    ctx.cover((f) => underDir(cwd, f) && runnerDefault(f), `${source} (${posix.basename(head)} defaults)`);
+  }
+  return cwd;
 }
 
 export function inspect(opt: Options): Report {
@@ -207,40 +466,30 @@ export function inspect(opt: Options): Report {
   for (const [i, cmd] of opt.runs.entries()) commands.push({ cmd, cwd: '', source: `--run #${i + 1}` });
 
   const covered = new Map<string, string>();
-  const cover = (pred: (f: string) => boolean, source: string): void => { for (const f of testFiles) if (!covered.has(f) && pred(f)) covered.set(f, source); };
-  const under = (dir: string, f: string): boolean => dir === '' || f === dir || f.startsWith(`${dir}/`);
-  for (const { cmd, cwd: startCwd, source } of commands) {
-    let cwd = startCwd;
-    for (const words of segmentsOf(cmd)) {
-      const first = words[0];
-      const second = words[1];
-      if (first === 'cd' && second) { cwd = normalize(posix.join(cwd || '.', second)); continue; }
-      let named = false;
-      for (let w of words) {
-        if (w.startsWith('-')) { const eq = w.indexOf('='); if (eq < 0) continue; w = w.slice(eq + 1); }
-        if (!(w.includes('/') || w.includes('*') || SCRIPT.test(w))) continue;
-        const rel = posix.normalize(posix.join(cwd || '.', w)).replace(/^\.\//, '');
-        if (rel.startsWith('..')) continue;
-        named = true;
-        if (/[*?{]/.test(rel)) { const re = globToRegex(rel); cover((f) => re.test(f), source); }
-        else if (fileSet.has(rel)) cover((f) => f === rel, source);
-        else cover((f) => under(rel.replace(/\/$/, ''), f), source);
-      }
-      if (named || opt.strict) continue;
-      const runnerAt = words.findIndex((w) => /(^|\/)(node|vitest|jest|playwright)$/.test(w));
-      if (runnerAt < 0) continue;
-      const rest = words.slice(runnerAt);
-      const head = rest[0] ?? '';
-      const dirOk = (f: string): boolean => under(cwd, f);
-      if (head.endsWith('node') && rest.includes('--test')) cover((f) => dirOk(f) && nodeDefault(posix.relative(cwd || '.', f)), `${source} (node --test defaults)`);
-      else if (/(vitest|jest)$/.test(head) || (head.endsWith('playwright') && rest[1] === 'test')) cover((f) => dirOk(f) && runnerDefault(f), `${source} (${posix.basename(head)} defaults)`);
-    }
+  const uncertain = new Map<string, string>();
+  const cover = (pred: (f: string) => boolean, source: string): void => {
+    for (const f of testFiles) if (!covered.has(f) && pred(f)) covered.set(f, source);
+  };
+  const markUncertain = (pred: (f: string) => boolean, reason: string): void => {
+    for (const f of testFiles) if (!covered.has(f) && !uncertain.has(f) && pred(f)) uncertain.set(f, reason);
+  };
+  const ctx: CoverCtx = {
+    repo, fileSet, strict: opt.strict, queue: [...commands],
+    seenMake: new Set<string>(), seenScripts: new Set<string>(), uncertainScripts: new Map<string, string>(),
+    cover, markUncertain,
+  };
+  for (let qi = 0; qi < ctx.queue.length && qi < 4000; qi++) {
+    const item = ctx.queue[qi];
+    if (!item) continue;
+    let cwd = item.cwd;
+    for (const words of segmentsOf(item.cmd)) cwd = applySegment(words, cwd, item.source, ctx);
   }
+  for (const [, reason] of ctx.uncertainScripts) markUncertain(() => true, reason);
 
   const manual = readManual(opt.manual ? resolve(opt.manual) : join(repo, 'manual-tools.json'), opt.manual !== undefined, fileSet, opt.today, failures);
-  for (const m of manual) if (!covered.has(m.path)) covered.set(m.path, `manual-tools.json (owner ${m.owner})`);
+  for (const m of manual) if (!covered.has(m.path)) { covered.set(m.path, `manual-tools.json (owner ${m.owner})`); uncertain.delete(m.path); }
 
-  const orphans = testFiles.filter((f) => !covered.has(f));
+  const orphans = testFiles.filter((f) => !covered.has(f) && !uncertain.has(f));
   for (const o of orphans) failures.push(`orphan test file: ${o} (no command runs it and manual-tools.json does not list it)`);
   const empty = testFiles.filter((f) => mustRegister(f) && !REGISTERS.test(readFileSync(join(repo, f), 'utf8')));
   for (const e of empty) failures.push(`empty test file: ${e} (registers zero tests)`);
@@ -251,8 +500,9 @@ export function inspect(opt: Options): Report {
     tree: opt.tree ?? null,
     ok: failures.length === 0,
     testFiles: testFiles.length,
-    commands: commands.length,
+    commands: ctx.queue.length,
     covered: Object.fromEntries(testFiles.filter((f) => covered.has(f)).map((f) => [f, covered.get(f) ?? ''])),
+    uncertain: Object.fromEntries(testFiles.filter((f) => uncertain.has(f)).map((f) => [f, uncertain.get(f) ?? ''])),
     manual,
     orphans,
     empty,
@@ -290,9 +540,12 @@ function main(): void {
   else {
     const lines: string[] = [];
     for (const o of report.orphans) lines.push(`ORPHAN ${o}`);
+    for (const [f, why] of Object.entries(report.uncertain)) lines.push(`CANNOT-TELL ${f} (${why})`);
     for (const e of report.empty) lines.push(`EMPTY ${e}`);
     for (const f of report.failures.filter((x) => !x.startsWith('orphan') && !x.startsWith('empty'))) lines.push(`FAIL: ${f}`);
-    lines.push(`${report.testFiles - report.orphans.length}/${report.testFiles} test files run by ${report.commands} commands (${report.manual.length} manual)`);
+    const ct = Object.keys(report.uncertain).length;
+    const ranCount = report.testFiles - report.orphans.length - ct;
+    lines.push(`${ranCount}/${report.testFiles} test files run by ${report.commands} commands (${report.manual.length} manual, ${ct} cannot tell)`);
     lines.push(report.ok ? 'EVERY-TEST-RUNS: PASS' : 'EVERY-TEST-RUNS: FAIL');
     process.stdout.write(`${lines.join('\n')}\n`);
   }

@@ -284,6 +284,14 @@ test('runPreflight plans real repo verify.yml fast, deduplicates, emits executab
     assert.equal(rNoWf.tokens, 0);
     assert.equal(rNoWf.costUsd, 0);
 
+    // A workflow only another workflow starts is no gate here; one that pull requests start too still is.
+    const shared = join(dir, 'shared', '.github', 'workflows');
+    mkdirSync(shared, { recursive: true });
+    const job = 'jobs:\n  fast:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: npm run lint\n';
+    writeFileSync(join(shared, 'called.yml'), `on:\n  workflow_call:\n${job}`);
+    writeFileSync(join(shared, 'both.yml'), `on:\n  workflow_call:\n  pull_request:\n${job}`);
+    assert.deepEqual(runPreflight({ repo: join(dir, 'shared'), envPath: TEST_ENV_PATH }).workflows, ['both.yml']);
+
     // Empty .github/workflows -> exit 75 deopt
     const emptyWf = join(dir, 'empty-wf');
     mkdirSync(join(emptyWf, '.github', 'workflows'), { recursive: true });
