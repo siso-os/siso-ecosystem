@@ -610,6 +610,21 @@
     "waiting",
     "measurement"
    ]
+  },
+  {
+   "id": "S19-043",
+   "status": "CANDIDATE",
+   "title": "Writing a Rule a Second Time, Plainly, Found Two Faults That 118 Tests Had Missed",
+   "summary": "For a rule that matters, write it once more in its simplest form and compare the two on thousands of random inputs. You get much of what a proof gives, for the price of a test.",
+   "principle": "Two ways of saying the same rule seldom have the same fault.",
+   "physics": "Tried 18 Dec 2026 on the working money rules of one live service, after reading how Rattle, a language that proves its own programs, tests its compiler. The comparison ran in 1.3 seconds. 12 of 1,122 random menus and 370 of 2,000 random goal lists broke: cutting a text at its length limit could split an emoji in two, and the database then refused the whole save; and a cut could leave a space at the end, so the text changed again at every save. After the fix none broke. Rattle itself was no use there: it cannot be called from JavaScript, needs a large Intel Linux machine for hours to build, and its authors say not to use it in production. What limits it: one service, one kind of rule, and the random inputs were written by the same agent as the plain copy.",
+   "bedrockMapping": "GOALS/map/truth.json, truth/proving. packages/dst holds the seeded random inputs.",
+   "tags": [
+    "property testing",
+    "formal verification",
+    "money",
+    "measurement"
+   ]
   }
  ]
 }

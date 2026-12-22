@@ -56,7 +56,9 @@
     "is code coverage useful",
     "test driven development, write the test first",
     "plant a bug to see if tests notice",
-    "take the fix out and see whether anything notices"
+    "take the fix out and see whether anything notices",
+    "only a sample of the checks ran",
+    "the report says everything was checked"
    ],
    "ideal": "Any bug planted in the code turns a test red.",
    "needs": [
@@ -87,6 +89,11 @@
      "says": "Do not take an agent's own tests as proof. In seven runs they all passed, and each time at least eight known mistakes were in the code.",
      "sure": "shown",
      "from": "corpus/strata/19-agents-at-work.json#S19-040"
+    },
+    {
+     "says": "Let the report say how much really ran. A gate of ours tried 1 in 100 planted faults, while the release claimed all of them.",
+     "sure": "shown",
+     "from": "corpus/strata/20-paid-for-once.json#S20-025"
     }
    ],
    "gap": "Planted bugs are small slips. Real ones are often a missing rule, or two parts that disagree.",
@@ -140,7 +147,8 @@
    "asked": [
     "prove the code is correct",
     "is formal verification worth it",
-    "can software have zero bugs"
+    "can software have zero bugs",
+    "should we use Rattle or another language that proves its code"
    ],
    "ideal": "The rules that must never break are proven for every case, for the price of a test.",
    "needs": [
@@ -166,11 +174,17 @@
      "says": "Only what you wrote down is proven. Three proven systems still had 16 faults, all in what had been taken for granted.",
      "sure": "shown",
      "from": "https://www.cs.purdue.edu/homes/pfonseca/papers/eurosys2017-dsbugs.pdf"
+    },
+    {
+     "says": "Short of a proof, write the rule a second time in its plainest form and compare the two on thousands of random inputs. In working money code that found two faults in 1.3 seconds.",
+     "sure": "shown",
+     "from": "corpus/strata/19-agents-at-work.json#S19-043"
     }
    ],
    "gap": "We have proven two designs: writing once when something is repeated, and going live. Money and access rights have none.",
    "failed": [
-    "Believing that proven means free of faults: https://www.cs.purdue.edu/homes/pfonseca/papers/eurosys2017-dsbugs.pdf"
+    "Believing that proven means free of faults: https://www.cs.purdue.edu/homes/pfonseca/papers/eurosys2017-dsbugs.pdf",
+    "Rattle, a language that proves its own programs. JavaScript cannot call it, and its authors say not to use it in production: https://github.com/anthropics/rattle"
    ],
    "next": "Let an agent write the design of our access rights in a form that can be proven, and see what it finds."
   },
@@ -353,11 +367,13 @@
   {
    "id": "truth/real-users",
    "question": "How do we know it works for real people, and not only in tests?",
-   "also": "production monitoring synthetic checks real user errors canary",
+   "also": "production monitoring synthetic checks real user errors canary wiring reachable user journey",
    "asked": [
     "works in tests but users say it is broken",
     "how do I know it works in production",
-    "test the real page in a browser"
+    "test the real page in a browser",
+    "it was built and tested but never switched on",
+    "every machine is up but people cannot finish"
    ],
    "ideal": "We hear about a failure before the person it happened to has finished reading the message.",
    "needs": [
@@ -378,6 +394,16 @@
      "says": "Working is not the same as useful. At Microsoft only about a third of tested ideas improved what they were meant to improve.",
      "sure": "shown",
      "from": "https://www.exp-platform.com/Documents/ExPThinkWeek2009Public.pdf"
+    },
+    {
+     "says": "Follow the program from where it really starts. Parts of ours had passing tests, and nothing ever called them.",
+     "sure": "shown",
+     "from": "corpus/strata/20-paid-for-once.json#S20-020"
+    },
+    {
+     "says": "Watch the way that people go: sign up, pay, open. One step failed ten times in a row, and nobody was called because every machine was up.",
+     "sure": "shown",
+     "from": "corpus/strata/20-paid-for-once.json#S20-018"
     }
    ],
    "gap": "Our report is new. We have not yet seen it catch a failure for somebody outside.",

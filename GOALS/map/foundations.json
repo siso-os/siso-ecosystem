@@ -106,13 +106,18 @@
   {
    "id": "foundations/doing-it-twice",
    "question": "How do you repeat an action safely when you cannot tell whether it worked?",
-   "also": "retry backoff idempotency key exactly once duplicate webhook",
+   "also": "retry backoff idempotency key exactly once duplicate webhook permanent transient error",
    "asked": [
     "customer was charged twice",
     "retry after a timeout",
     "webhook arrives twice",
+    "ignore a message that we already handled",
+    "the same webhook came twice",
     "double click sends the form twice",
-    "same idempotency key with a different body"
+    "same idempotency key with a different body",
+    "should I retry when they refuse",
+    "which errors are worth another try",
+    "it says done but nothing happened on the other side"
    ],
    "ideal": "Doing it a hundred times has the same effect as doing it once.",
    "needs": [],
@@ -146,6 +151,16 @@
      "says": "The same key with a different request is a mistake. Refuse it, and never give back the old answer.",
      "sure": "held",
      "from": "packages/edg/http-runtime.ts"
+    },
+    {
+     "says": "Do not repeat what was refused. The same request will be refused again. A breakdown on their side may be over in a minute.",
+     "sure": "said",
+     "from": "https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/"
+    },
+    {
+     "says": "Read it back before you say that it is done. Three times a screen of ours said so because we had asked.",
+     "sure": "shown",
+     "from": "corpus/strata/20-paid-for-once.json#S20-024"
     }
    ],
    "gap": "Nothing here proves that every action which changes something carries a key. The check covers how we retry, not what we retry. And only the servers we generate refuse a changed request; one written by hand has no part to use.",
@@ -158,12 +173,15 @@
   {
    "id": "foundations/long-work",
    "question": "How should work that takes minutes or days be run?",
-   "also": "background job queue durable workflow scheduler cron",
+   "also": "background job queue durable workflow scheduler cron poison message dead letter",
    "asked": [
     "run a job in the background",
     "the task takes ten minutes",
     "cron job or queue",
-    "job died half way, continue it"
+    "job died half way, continue it",
+    "one bad message blocks the queue",
+    "a message that always fails",
+    "dead letter queue"
    ],
    "ideal": "It survives every restart, runs once, and anybody can see where it is.",
    "needs": [
@@ -194,6 +212,16 @@
      "says": "Show how far it is, and let people stop it, once it takes more than 10 seconds.",
      "sure": "said",
      "from": "corpus/strata/11-design-system-and-universal-knowledge.json#S11-UI-P0036"
+    },
+    {
+     "says": "Put a message that can never be handled aside, count it, and go on. One such row kept every later event of ours unread.",
+     "sure": "shown",
+     "from": "corpus/strata/20-paid-for-once.json#S20-013"
+    },
+    {
+     "says": "Give each message a number of tries. After that it goes to a separate line, where a person can look at it.",
+     "sure": "said",
+     "from": "https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-dead-letter-queues.html"
     }
    ],
    "gap": "We have the parts. We have not chosen one way to run long jobs, so each product has its own.",
@@ -284,13 +312,15 @@
   {
    "id": "foundations/seeing-inside",
    "question": "How do you know what a system is doing right now?",
-   "also": "logging metrics tracing observability structured logs",
+   "also": "logging metrics tracing observability structured logs synthetic check health check black box",
    "asked": [
     "what should I log",
     "log levels, debug or trace",
     "find out what happened in production",
     "structured logging",
-    "add monitoring"
+    "add monitoring",
+    "the monitor says it is healthy but users see nothing",
+    "is it really working for the visitor"
    ],
    "ideal": "Any question about what happened can be answered without shipping new code.",
    "needs": [],
@@ -319,6 +349,11 @@
      "says": "Let agents read the same records, so that they can find the cause themselves.",
      "sure": "said",
      "from": "https://www.youtube.com/watch?v=_0SQh8a1Osk&t=693s"
+    },
+    {
+     "says": "Look at what the visitor gets. One of ours called live video healthy because bytes were going out, while the picture could be black.",
+     "sure": "shown",
+     "from": "corpus/strata/20-paid-for-once.json#S20-012"
     }
    ],
    "gap": "A job that quietly fails every time looks the same as a job with nothing to do.",
@@ -330,11 +365,14 @@
   {
    "id": "foundations/waking-people",
    "question": "When should something wake a person?",
-   "also": "alert fatigue paging on call symptom based alerting",
+   "also": "alert fatigue paging on call symptom based alerting watchdog heartbeat dead man switch incident",
    "asked": [
     "too many alerts",
     "what should page me at night",
-    "nobody noticed it was down"
+    "nobody noticed it was down",
+    "the monitoring itself was down",
+    "the alarm never closed",
+    "who watches the watchdog"
    ],
    "ideal": "A person is woken only when users are hurt and only they can help.",
    "needs": [
@@ -360,6 +398,16 @@
      "says": "At most 2 incidents in a shift of 12 hours. More than that cannot be dealt with properly.",
      "sure": "said",
      "from": "https://sre.google/sre-book/being-on-call/"
+    },
+    {
+     "says": "Watch the watcher from somewhere else. When its report is late, that is the alarm.",
+     "sure": "shown",
+     "from": "corpus/strata/20-paid-for-once.json#S20-014"
+    },
+    {
+     "says": "Close an alarm when its cause is gone. One that stays open turns the next failure into a repeat, and nobody is called.",
+     "sure": "shown",
+     "from": "corpus/strata/20-paid-for-once.json#S20-015"
     }
    ],
    "gap": "Our agents could handle most alarms first. Nobody has set down which ones they may, and which must reach a person.",
@@ -715,6 +763,50 @@
    ],
    "gap": "The checks here replay a recorded video on one machine. None of them plays a whole show over a bad phone line.",
    "next": "Stream for an hour from a real phone while the line gets slow, loses packets and changes from Wi-Fi to mobile. Count the seconds that a viewer lost."
+  },
+  {
+   "id": "foundations/settings",
+   "question": "How should a program get its settings, and what should it do when one is missing?",
+   "also": "configuration environment variables config file validation startup fail closed default value precedence dotenv",
+   "asked": [
+    "environment variables or a config file",
+    "where do I put the configuration",
+    "the settings of an app per environment",
+    "a setting was missing and nobody noticed",
+    "should a setting have a default value",
+    "it works on my machine but not on the server",
+    "check the settings when the program starts",
+    "which config file wins"
+   ],
+   "ideal": "A program with a wrong setting does not start, and says which one it is and why.",
+   "needs": [],
+   "today": [
+    {
+     "says": "Keep settings out of the code. Ask yourself whether you could publish the code today without giving anything away.",
+     "sure": "said",
+     "from": "https://12factor.net/config"
+    },
+    {
+     "says": "Check every setting at the start. In widely used server programs between 14% and 93% of the most important settings were not checked then, so a wrong one came out later, when it did more harm.",
+     "sure": "shown",
+     "from": "https://www.usenix.org/conference/osdi16/technical-sessions/presentation/xu"
+    },
+    {
+     "says": "Whatever guards a door has no default. A program of ours started with an empty key, reported success, and stood open.",
+     "sure": "shown",
+     "from": "corpus/strata/20-paid-for-once.json#S20-017"
+    },
+    {
+     "says": "Say at the start which value is used and which file it came from, for everything that is not secret. With two files, the wrong one won.",
+     "sure": "shown",
+     "from": "corpus/strata/20-paid-for-once.json#S20-017"
+    }
+   ],
+   "gap": "Nothing here checks that a program stops when a setting is missing.",
+   "failed": [
+    "Switching something off without a word when its setting is missing. One cache of ours stayed off for every run: corpus/strata/20-paid-for-once.json#S20-017"
+   ],
+   "next": "Start each of our products once for every setting, with that one left out. Count those that start anyway and say nothing."
   }
  ]
 }

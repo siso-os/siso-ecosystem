@@ -142,6 +142,213 @@
     "email",
     "live"
    ]
+  },
+  {
+   "id": "S20-011",
+   "status": "CANDIDATE",
+   "title": "One Signature, Many Spellings",
+   "summary": "Compare signatures as text. To stop a repeat, remember the number inside the signed message, never the signature itself.",
+   "principle": "Two things that mean the same are not always written the same.",
+   "physics": "A review of one of our services found this. Measured again 22 Dec 2026 in Node: the usual check turns the signature into bytes and compares those. It also takes a hex signature in capitals, and one with junk behind it, because the decoder stops at the first character it does not know. A base64url signature of 32 bytes has four spellings of its last character. One message sent five times, with a list of used signatures in front, was acted on four times. With the number from the signed message in that list, once.",
+   "bedrockMapping": "GOALS/map/trust.json. The rule for it could ask that a list of used messages holds a number from the signed part.",
+   "tags": [
+    "webhooks",
+    "signatures",
+    "replay"
+   ]
+  },
+  {
+   "id": "S20-012",
+   "status": "CANDIDATE",
+   "title": "The Monitor Counted Bytes, and the Picture Was Black",
+   "summary": "Look at what the visitor gets, from the place where the visitor is. Data that moves does not prove that anything works.",
+   "principle": "A healthy machine can serve something worthless.",
+   "physics": "Found 17 Dec 2026 in a product with live video: a show counted as healthy because bytes were going out. Viewers could be looking at a black, frozen or silent picture, and no step looked at the picture or the sound. It now counts as healthy only when a separate viewer sees it move and hears it.",
+   "bedrockMapping": "GOALS/map/foundations.json. A check could refuse a health test that never reads what the visitor gets.",
+   "tags": [
+    "monitoring",
+    "health",
+    "live"
+   ]
+  },
+  {
+   "id": "S20-013",
+   "status": "CANDIDATE",
+   "title": "One Row Refused for Good, and Nothing Behind It Was Read",
+   "summary": "Put a message that can never be handled aside, count it, and go on with the next. Sound an alarm for the count.",
+   "principle": "A line moves as fast as the one who will never move.",
+   "physics": "Found 18 Dec 2026: a reader of events went on only when no row had been lost. The database refused one row and would always refuse it. So the reader took the same page again and again, every later event stayed unread, and no alarm went off.",
+   "bedrockMapping": "GOALS/map/foundations.json. A test for each reader: one message that always fails, then a good one. The good one must arrive.",
+   "tags": [
+    "queues",
+    "poison-message",
+    "events"
+   ]
+  },
+  {
+   "id": "S20-014",
+   "status": "CANDIDATE",
+   "title": "Nobody Was Watching the Watcher",
+   "summary": "Let the watcher report that it is alive, to something that runs elsewhere. A report that is late or missing is an alarm.",
+   "principle": "Silence looks the same whether all is well or the bell is broken.",
+   "physics": "Found Dec 2026: a watchdog that had died, or had never run at all, alarmed nobody. Its silence was read as good news.",
+   "bedrockMapping": "GOALS/map/foundations.json. A test for each alarm: stop the watcher, and somebody must hear of it.",
+   "tags": [
+    "monitoring",
+    "alarms"
+   ]
+  },
+  {
+   "id": "S20-015",
+   "status": "CANDIDATE",
+   "title": "An Alarm That Stayed Open Hid the Next One",
+   "summary": "Whatever opens an alarm must also close it when the cause is gone. Otherwise the next failure counts as a repeat.",
+   "principle": "An alarm that never ends says nothing new.",
+   "physics": "Found Dec 2026: an alarm stayed open after the thing had come back. It went on ringing for nothing. When the same thing broke again that night, it was taken for a repeat, and nobody was called.",
+   "bedrockMapping": "GOALS/map/foundations.json. A test for each alarm: break it, repair it, break it again, and count two calls.",
+   "tags": [
+    "alarms",
+    "incidents"
+   ]
+  },
+  {
+   "id": "S20-016",
+   "status": "CANDIDATE",
+   "title": "Green Against Our Own Copy of Their System",
+   "summary": "Also run a small check against the real thing, on a timer. When it disagrees with your copy, the copy is out of date.",
+   "principle": "A copy stays as it was on the day you made it.",
+   "physics": "Found Dec 2026: every test ran against answers that we had written ourselves, and all passed. The real sites had changed how a page is found and how messages arrive, so in the real world nothing came in.",
+   "bedrockMapping": "GOALS/map/form.json. A recorded answer could carry its date, and a check could refuse one that is too old.",
+   "tags": [
+    "tests",
+    "outside-services",
+    "contracts"
+   ]
+  },
+  {
+   "id": "S20-017",
+   "status": "CANDIDATE",
+   "title": "Started With an Empty Password, and Said That All Was Well",
+   "summary": "Stop at the start when a setting is missing, and name it. Whatever guards a door must never have an empty default.",
+   "principle": "A setting that nobody made is still a decision.",
+   "physics": "Three times in one night, 17 Dec 2026, while a service moved to a new machine. A program wrote an empty access key into a settings file and ended with success, so its control address stood open. An address that only works on the machine itself won from the right one, because another file was read first, and viewers could not connect. A folder that nobody had set switched a cache off for every run, and nothing said so.",
+   "bedrockMapping": "GOALS/map/foundations.json. A test for each program: leave one setting out, and it must stop and name it.",
+   "tags": [
+    "settings",
+    "fail-closed",
+    "moving"
+   ]
+  },
+  {
+   "id": "S20-018",
+   "status": "CANDIDATE",
+   "title": "A Release in the Middle of Somebody's Sign-Up",
+   "summary": "Ask whether somebody is in the middle of something before you restart. And watch the way that people go, not only the machines.",
+   "principle": "Up is not the same as usable.",
+   "physics": "On 18 Nov 2026 everything that was merged went live by itself, up to 60 times in one day. A release restarted a server while a customer was being signed up by hand, and seven screens failed for about a minute. In that same session one step failed ten times and another page was missing, and nobody was called, because every check looked at the machines.",
+   "bedrockMapping": "GOALS/map/speed.json. A release could wait while a sign-up or a payment is open, up to a limit.",
+   "tags": [
+    "releases",
+    "monitoring",
+    "customers"
+   ]
+  },
+  {
+   "id": "S20-019",
+   "status": "CANDIDATE",
+   "title": "A No Is Not a Breakdown",
+   "summary": "Tell a refusal from a breakdown. After a refusal, stop and tell somebody. After a breakdown, try again later.",
+   "principle": "Asking again does not change an answer that was meant.",
+   "physics": "Found 18 Dec 2026: another service refused a start, and meant it. Our code could not tell that from a line that was down, so it could go on knocking every 15 seconds. It could also take a real breakdown for a refusal, and give up on something that would have worked a minute later.",
+   "bedrockMapping": "GOALS/map/foundations.json. The shared retry already takes a list of what is worth another try. Nothing asks for that list.",
+   "tags": [
+    "retries",
+    "errors",
+    "outside-services"
+   ]
+  },
+  {
+   "id": "S20-020",
+   "status": "CANDIDATE",
+   "title": "Built, Tested and Never Switched On",
+   "summary": "Follow the program from the place where it really starts. Every part that you promised must be reached from there.",
+   "principle": "A test calls the part. That does not mean that anybody else does.",
+   "physics": "Found Dec 2026 while a product was written again: parts with passing tests were merged, and nothing in the running program ever called them. The email that invites a new person was one of them. A check now starts at the real entry points and fails when a promised part cannot be reached.",
+   "bedrockMapping": "GOALS/map/truth.json. The same walk could become a shared check.",
+   "tags": [
+    "tests",
+    "wiring",
+    "releases"
+   ]
+  },
+  {
+   "id": "S20-021",
+   "status": "CANDIDATE",
+   "title": "The Rewrite Forgot 21 Lessons",
+   "summary": "Before you write something again, turn each lesson in the old code into a test that the new code must pass.",
+   "principle": "Old code looks ugly where it has learned something.",
+   "physics": "Counted Dec 2026: a product was written again from a clean start. 21 things that the old one had learned the hard way were gone, and nothing said so. Each had to be brought back by hand, now with a test of its own.",
+   "bedrockMapping": "GOALS/map/form.json. Before a rewrite, a script could list every repair in the old history that has no test.",
+   "tags": [
+    "rewrites",
+    "tests",
+    "memory"
+   ]
+  },
+  {
+   "id": "S20-022",
+   "status": "CANDIDATE",
+   "title": "The Rule Stood at One Door, and There Were Two",
+   "summary": "Put a rule where every way in must pass, which is mostly the database. A check in one function guards that function only.",
+   "principle": "A wall with a second door is not a wall.",
+   "physics": "Found 18 Nov 2026: something that had belonged to one customer must never go to another. The code checked that when a new one was added, and not when an old one was handed out again. The second way was used. The rule now sits in the database.",
+   "bedrockMapping": "GOALS/map/form.json. A test for each such rule: list every statement that can break it, and try them all.",
+   "tags": [
+    "rules",
+    "database",
+    "customers"
+   ]
+  },
+  {
+   "id": "S20-023",
+   "status": "CANDIDATE",
+   "title": "Thrown Away for Being Five Seconds Old",
+   "summary": "Never compare the clock of another machine with yours as if they were one. Go by the order of arrival, or measure the difference first.",
+   "principle": "Two clocks never agree.",
+   "physics": "Found Dec 2026: live messages carried the time of the machine that sent them, which was between 5 and 60 seconds behind ours. We took them for old ones and dropped them.",
+   "bedrockMapping": "GOALS/map/form.json. A test for each reader: a sender whose clock is a minute behind, and one whose clock is a minute ahead.",
+   "tags": [
+    "clocks",
+    "events"
+   ]
+  },
+  {
+   "id": "S20-024",
+   "status": "CANDIDATE",
+   "title": "Asked Is Not Done",
+   "summary": "Say that something is done only after you have read it back from the other side. Until then, say that you asked.",
+   "principle": "You know what you sent. You do not know what they did.",
+   "physics": "Three times in Dec 2026 a screen of ours said that something had ended or had been set, because we had asked for it. The video was still going out, a setting had not been kept, and a field had been missed.",
+   "bedrockMapping": "GOALS/map/foundations.json. A test for each outside action: let the other side say yes and do nothing.",
+   "tags": [
+    "outside-services",
+    "state",
+    "honesty"
+   ]
+  },
+  {
+   "id": "S20-025",
+   "status": "CANDIDATE",
+   "title": "The Check Ran on One in a Hundred, and the Report Said All",
+   "summary": "Let the report say how much was really checked. A sample is fine as long as nobody reads it as the whole.",
+   "principle": "What you did not look at is not green.",
+   "physics": "Found 17 Dec 2026: a gate that plants faults had been set to try 1% of them, to save time. The claim made at the release assumed all of them, so most of the planted faults had never been tried.",
+   "bedrockMapping": "GOALS/map/truth.json. Our own report on planted faults already carries the number that ran.",
+   "tags": [
+    "tests",
+    "claims",
+    "sampling"
+   ]
   }
  ]
 }

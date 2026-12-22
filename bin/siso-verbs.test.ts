@@ -182,3 +182,9 @@ test('siso ci separates manifest verification errors from the local planner', t 
   assert.equal(help.status, 0);
   assert.match(help.stdout, /--trust-adapter/);
 });
+
+test('siso prove-fix reaches the command, and passes its refusal and exit code through', () => {
+  const r = runSiso(['prove-fix']);
+  assert.deepEqual([r.status, r.stdout], [3, '']);
+  assert.match(r.stderr, /^usage: prove-fix --base REF/);
+});

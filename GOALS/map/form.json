@@ -86,14 +86,16 @@
   {
    "id": "form/data-shape",
    "question": "How should data be modelled so that a wrong state cannot be stored?",
-   "also": "schema design constraints illegal states normalization",
+   "also": "schema design constraints illegal states normalization invariant",
    "asked": [
     "how should I design this table",
     "should every table have an id as primary key",
     "use an enum or a boolean",
     "store it as JSON or in columns",
     "foreign keys and constraints",
-    "stop bad data getting into the database"
+    "stop bad data getting into the database",
+    "the rule is checked in one place and not in another",
+    "enforce a rule in the database or in the code"
    ],
    "ideal": "A wrong fact has nowhere to be written.",
    "needs": [],
@@ -122,6 +124,11 @@
      "says": "Keep one true record. Everything else is a copy that can be built again from it.",
      "sure": "said",
      "from": "corpus/CANON-PILLARS.json#CP06"
+    },
+    {
+     "says": "Put a rule where every way in must pass. One of ours was checked when something was added, and not when it was handed out again.",
+     "sure": "shown",
+     "from": "corpus/strata/20-paid-for-once.json#S20-022"
     }
    ],
    "gap": "A rule across many rows, such as two sides that must balance, is still left to the code.",
@@ -213,14 +220,17 @@
   {
    "id": "form/api-contracts",
    "question": "How do two programs keep agreeing while both of them change?",
-   "also": "api versioning backward compatibility contract testing schema evolution",
+   "also": "api versioning backward compatibility contract testing schema evolution mocks recorded fixtures",
    "asked": [
     "how should I design a REST API",
     "which HTTP verb or method, PUT, POST or GET",
     "how do I version an API",
     "the backend changed and the frontend broke",
     "add a field without breaking clients",
-    "what should this endpoint return"
+    "what should this endpoint return",
+    "the tests pass but the real service has changed",
+    "our mock is out of date",
+    "the other company changed what they send"
    ],
    "ideal": "A change that would break the other side cannot be merged, and nobody has to coordinate a release.",
    "needs": [
@@ -251,6 +261,11 @@
      "says": "With enough users, somebody depends on everything they can see, whatever you promised.",
      "sure": "said",
      "from": "https://www.hyrumslaw.com/"
+    },
+    {
+     "says": "Check the real service on a timer, not only your copy of it. All our tests passed against answers that we had written ourselves, after the real ones had changed.",
+     "sure": "shown",
+     "from": "corpus/strata/20-paid-for-once.json#S20-016"
     }
    ],
    "gap": "The machine compares the shape and not the meaning. A field can keep its name and begin to mean something else.",
@@ -262,11 +277,13 @@
   {
    "id": "form/old-systems",
    "question": "How do you replace an old system while people are still using it?",
-   "also": "legacy migration strangler fig parity shadow traffic cutover",
+   "also": "legacy migration strangler fig parity shadow traffic cutover rewrite",
    "asked": [
     "move off the old system without a big bang",
     "run the old and the new side by side",
-    "replace a legacy app bit by bit"
+    "replace a legacy app bit by bit",
+    "the rewrite lost what the old one had learned",
+    "what must a rewrite keep"
    ],
    "ideal": "The new one takes over piece by piece, each piece proven equal, and going back takes one switch.",
    "needs": [
@@ -293,6 +310,11 @@
      "says": "Keep the way back open. Our stop switch never blocks a step back.",
      "sure": "held",
      "from": "packages/deploy/release-gate.ts"
+    },
+    {
+     "says": "Turn each lesson in the old code into a test before you begin. One rewrite of ours silently lost 21 of them.",
+     "sure": "shown",
+     "from": "corpus/strata/20-paid-for-once.json#S20-021"
     }
    ],
    "gap": "Comparing answers is easy. Comparing what each one changed in the world, such as mail sent or money moved, is not.",
@@ -797,14 +819,16 @@
   {
    "id": "form/dates-and-times",
    "question": "How should a program deal with dates and times?",
-   "also": "time zone timezone utc daylight saving dst calendar recurring event datetime temporal leap year",
+   "also": "time zone timezone utc daylight saving dst calendar recurring event datetime temporal leap year clock skew timestamp",
    "asked": [
     "time zones and daylight saving",
     "leap years and dates",
     "it shows the wrong hour",
     "the clocks went back and everything is an hour off",
     "how do I store a date in the database",
-    "customers in another time zone"
+    "customers in another time zone",
+    "the clock of the other machine is wrong",
+    "messages arrive with a time in the past"
    ],
    "ideal": "Everybody sees the right moment in their own time, even after a country changes its clocks.",
    "needs": [
@@ -835,6 +859,11 @@
      "says": "Run every check with the clock set to UTC, so that it gives the same answer on every machine.",
      "sure": "held",
      "from": "rules.json#federated-laws"
+    },
+    {
+     "says": "Never compare the clock of another machine with yours. We dropped live messages because their sender was 5 to 60 seconds behind.",
+     "sure": "shown",
+     "from": "corpus/strata/20-paid-for-once.json#S20-023"
     }
    ],
    "gap": "No check here catches a booking that is stored without its place.",
