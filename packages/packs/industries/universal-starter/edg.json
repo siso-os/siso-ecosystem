@@ -53,7 +53,7 @@
         "contact_id":   "uuid internal required ref=contacts",
         "work_item_id": "uuid internal nullable ref=work_items",
         "status":       "enum internal default=draft values=draft|issued|paid|void",
-        "number":       "text internal required max=40",
+        "number":       "text internal required unique max=40",
         "total_minor":  "bigint minor_money required min=0",
         "tax_minor":    "bigint minor_money default=0 min=0",
         "currency":     "text internal default=GBP min=3 max=3",
@@ -63,35 +63,12 @@
       },
       "scopes": { "org": "" },
       "rules": [
-        "allow owner * * @org",
+        "allow owner list,get,create * @org",
+        "allow owner update status @org",
         "allow staff list,get id,contact_id,work_item_id,status,number,total_minor,tax_minor,currency,due_on,issued_at @org",
         "allow staff create contact_id,work_item_id,number,total_minor,tax_minor,currency,due_on @org",
         "allow approver list,get id,contact_id,work_item_id,status,number,total_minor,tax_minor,currency,due_on,issued_at @org",
         "allow approver update status @org"
-      ]
-    },
-    "approvals": {
-      "path": "/approvals", "table": "approvals", "primaryKey": "id",
-      "fields": {
-        "id":                 "uuid public generated",
-        "subject_kind":       "enum internal default=spend values=spend|invoice|work_item|document",
-        "subject_id":         "uuid internal required",
-        "amount_minor":       "bigint minor_money default=0 min=0",
-        "currency":           "text internal default=GBP min=3 max=3",
-        "status":             "enum internal default=draft values=draft|pending|approved|rejected|cancelled",
-        "requested_by":       "uuid internal required",
-        "first_approver_id":  "uuid internal nullable",
-        "second_approver_id": "uuid internal nullable",
-        "reason":             "text internal nullable max=280",
-        "created_at":         "timestamptz internal generated"
-      },
-      "scopes": { "org": "", "mine": "requested_by = claim:subject_id" },
-      "rules": [
-        "allow owner * * @org",
-        "allow staff list,get * @mine",
-        "allow staff create subject_kind,subject_id,amount_minor,currency,reason,requested_by @mine",
-        "allow approver list,get * @org",
-        "allow approver update status,first_approver_id,second_approver_id @org"
       ]
     },
     "documents": {
