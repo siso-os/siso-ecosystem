@@ -108,7 +108,9 @@ export function evaluateLandReadiness(input: LandCheckInput): LandDecision {
     const state = pr.remoteChecks.get(name);
     if (!succeeded(state)) reasons.push(`required check "${name}" is ${state ?? 'missing'}`);
   }
-  if (reasons.length > 0 && requiredChecks.length === 0) reasons.push('no --require list, so every reported check must succeed: name the checks that must pass with --require');
+  if (reasons.length > 0 && requiredChecks.length === 0) {
+    reasons.push('no --require list, so every reported check must succeed: name the checks that must pass with --require');
+  }
   return reasons.length === 0 ? { ok: true, mode: 'remote', reasons: [] } : { ok: false, mode: 'refused', reasons };
 }
 

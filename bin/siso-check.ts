@@ -282,7 +282,8 @@ async function main(argv: string[]): Promise<number> {
       json: { type: 'boolean' }, compact: { type: 'boolean' }, runs: { type: 'string' }, out: { type: 'string' },
       tree: { type: 'string' }, 'no-cache': { type: 'boolean' }, only: { type: 'string' }, repo: { type: 'string' },
       'only-tests': { type: 'boolean' }, fast: { type: 'boolean' },
-      inner: { type: 'boolean' }, push: { type: 'boolean' }, ci: { type: 'boolean' }, certifying: { type: 'boolean' }, cert: { type: 'boolean' }, full: { type: 'boolean' },
+      inner: { type: 'boolean' }, push: { type: 'boolean' }, ci: { type: 'boolean' }, certifying: { type: 'boolean' },
+      cert: { type: 'boolean' }, full: { type: 'boolean' },
     } }));
   } catch (e) {
     process.stderr.write(`siso-check: ${e instanceof Error ? e.message : String(e)}\n`);
