@@ -1961,8 +1961,8 @@
     {
      "id": "M-UNCERTIFIED-ONLY-WARNS-ON-PR",
      "file": "bin/siso-flywheel-fresh.ts",
-     "from": "  if ((planeChanged || versionChanged) && alreadyTagged) {",
-     "to": "  if (false && alreadyTagged) {"
+     "from": "  const why = planeChanged && !versionChanged ? `enforcement plane changed, but main is already at ${version}`",
+     "to": "  const why = false ? `enforcement plane changed, but main is already at ${version}`"
     },
     {
      "id": "M-BAD-EVIDENCE-ONLY-WARNS",

@@ -638,9 +638,10 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 1
+  # A manual run skips `plan`, and GitHub then skips every job further down unless its condition names a status function.
   certify-pass-k:
     needs: [certify-prepare]
-    if: (github.event_name == 'workflow_dispatch' && inputs.certify) || github.event_name == 'merge_group'
+    if: ${{ !cancelled() && needs.certify-prepare.result == 'success' && ((github.event_name == 'workflow_dispatch' && inputs.certify) || github.event_name == 'merge_group') }}
     runs-on: ${{ vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 15
     strategy:
@@ -695,7 +696,7 @@ jobs:
           retention-days: 1
   certify-verify:
     needs: [certify-prepare]
-    if: (github.event_name == 'workflow_dispatch' && inputs.certify) || github.event_name == 'merge_group'
+    if: ${{ !cancelled() && needs.certify-prepare.result == 'success' && ((github.event_name == 'workflow_dispatch' && inputs.certify) || github.event_name == 'merge_group') }}
     runs-on: ${{ vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 15
     env:
@@ -735,7 +736,7 @@ jobs:
           retention-days: 1
   certify-mutants:
     needs: [certify-prepare]
-    if: (github.event_name == 'workflow_dispatch' && inputs.certify) || github.event_name == 'merge_group'
+    if: ${{ !cancelled() && needs.certify-prepare.result == 'success' && ((github.event_name == 'workflow_dispatch' && inputs.certify) || github.event_name == 'merge_group') }}
     runs-on: ${{ vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 15
     env:
@@ -783,7 +784,7 @@ jobs:
           retention-days: 1
   certify-audit:
     needs: [certify-prepare]
-    if: (github.event_name == 'workflow_dispatch' && inputs.certify) || github.event_name == 'merge_group'
+    if: ${{ !cancelled() && needs.certify-prepare.result == 'success' && ((github.event_name == 'workflow_dispatch' && inputs.certify) || github.event_name == 'merge_group') }}
     runs-on: ${{ vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 15
     env:

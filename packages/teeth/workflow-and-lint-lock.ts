@@ -552,7 +552,8 @@ function disabledJobs(file: string, text: string, jobs: ReturnType<typeof workfl
       return "always() && ((github.event_name == 'workflow_dispatch' && inputs.certify)"
         + " || (github.event_name == 'merge_group' && needs.certify-prepare.result == 'success'))";
     }
-    return "(github.event_name == 'workflow_dispatch' && inputs.certify) || github.event_name == 'merge_group'";
+    return "${{ !cancelled() && needs.certify-prepare.result == 'success'"
+      + " && ((github.event_name == 'workflow_dispatch' && inputs.certify) || github.event_name == 'merge_group') }}";
   };
   for (const j of jobs) {
     const cond = fieldValue(j.fields, 'if');
