@@ -24,3 +24,5 @@ export { evaluateLedgerFile, evaluateRuleHygiene, parseLedger, TIER0_PREFIXES } 
 export type { HygienePolicy, HygieneReport, RuleEvent, RuleEventKind, RuleHealth, RuleVerdict } from './rule-hygiene.ts';
 export { runBurnIn } from './burn-in.ts';
 export type { BurnInOptions, BurnInReceipt, BurnInRun } from './burn-in.ts';
+export { knownMistakes } from './mistakes.ts';
+export type { Mistake } from './mistakes.ts';

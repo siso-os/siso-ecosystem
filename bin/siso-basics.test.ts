@@ -15,7 +15,7 @@ const PINNED = `actions/checkout@${'1'.repeat(40)}`;
 const TOKEN = ['ghp', '_', 'A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8'].join('');
 const HASH = 'a3f1c9e0b4d278651234567890abcdef1234567890abcdef1234567890abcdef';
 const WF = '.github/workflows/w.yml';
-const CHECKS = new Set<string>(['secrets', 'tests', 'workflows', 'hygiene']);
+const CHECKS = new Set<string>(['secrets', 'tests', 'workflows', 'hygiene', 'mistakes']);
 type Files = Readonly<Record<string, string | Buffer>>;
 
 const ME = ['-c', 'user.name=test', '-c', 'user.email=test@localhost.invalid'];
@@ -227,6 +227,16 @@ test('secrets: a scanner that is missing, breaks or answers nonsense is "could n
   const crash = said({ ...pullRequest({}, { 'test_new.py': '' }), gitleaksBin: 'not\0a path' });
   assert.match(String(crash[1]), /^secrets: crashed: /);
   assert.deepEqual([crash[0], ...crash.slice(2)], [2, 'error tests/new-orphan test_new.py:1'], 'the other checks still ran');
+});
+
+test('a mistake we already paid for is a warning, and only where this change touched it', () => {
+  const lock = 'ALTER TABLE a ALTER COLUMN b SET NOT NULL;\n', old = 'await fetch(\n  one,\n  { method },\n);\n';
+  const pr = pullRequest({ 'src/a.js': old, 'src/b.js': old }, {
+    'src/a.js': `${old}\nawait fetch(two);\n`, 'src/b.js': old.replace('one', 'other'), 'src/ok.js': 'await fetch(url, { signal });\n',
+    'db/migrations/2.sql': lock,
+  });
+  assert.deepEqual(said(pr), [0, 'warning mistakes/locks-the-table db/migrations/2.sql:1',
+    'warning mistakes/no-time-limit src/a.js:6', 'warning mistakes/no-time-limit src/b.js:1']);
 });
 
 test('a repo, base or history that cannot be read is "could not check", also in report mode', () => {
