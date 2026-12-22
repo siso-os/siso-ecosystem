@@ -58,13 +58,23 @@
    "asked": [
     "what should the agent report back",
     "hand the task to another agent",
-    "lost information between two workers"
+    "lost information between two workers",
+    "what do I write in a handover note",
+    "the next agent does not know what I asked for",
+    "what do I put in the brief for a helper",
+    "the new agent did not know what the owner wanted",
+    "a note for the agent that takes over"
    ],
    "ideal": "Nothing that matters is lost, and nothing else is passed on.",
    "needs": [],
    "today": [
     {
-     "says": "Leave a file in the project: the goal in the owner's own words, what is proven done, the next step, the choices made and why, and what failed.",
+     "says": "Give the next one the owner's message, word for word, and let a command copy it. With it every wish was built. With only a note from the one before, 4 to 6 of 15.",
+     "sure": "shown",
+     "from": "corpus/strata/19-agents-at-work.json#S19-047"
+    },
+    {
+     "says": "Below it, in a file in the project: what is proven done, the next step, the choices made and why, and what failed.",
      "sure": "said",
      "from": "corpus/strata/19-agents-at-work.json#S19-020"
     },
@@ -79,11 +89,12 @@
      "from": "https://www.youtube.com/watch?v=DxP5aW4VknQ&t=384s"
     }
    ],
-   "gap": "We have never tested whether the next agent does better with a note than by reading the project itself.",
+   "gap": "We do not know what a note adds to the owner's words when something was tried and failed, or when the one before was cut off without warning.",
    "failed": [
-    "Passing on a result nobody looked at again. One agent reported 10 dead links, and only 3 were dead: corpus/strata/19-agents-at-work.json#S19-026"
+    "Passing on a result nobody looked at again. One agent reported 10 dead links, and only 3 were dead: corpus/strata/19-agents-at-work.json#S19-026",
+    "A rule to put the owner's message in the note word for word. Three agents of three copied its last paragraph and none of the wishes: corpus/strata/19-agents-at-work.json#S19-048"
    ],
-   "next": "Stop the same half-done job many times. Let some agents go on from a note and some from the project alone, and compare."
+   "next": "Give the first agent a road that looks right and fails late. Let others go on with the owner's words alone, and with the words and a note, and count who walks it again."
   },
   {
    "id": "minds/same-files",
