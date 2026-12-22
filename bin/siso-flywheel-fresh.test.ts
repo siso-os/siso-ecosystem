@@ -117,6 +117,23 @@ test('planCertification: a change without a version merges and is certified by t
   assert.match(readFileSync(outFile, 'utf8'), /^blocked=false$/m);
 });
 
+test('a release that lands on main while a change is open is not the change’s own', (t) => {
+  const { dir, sha: opened } = makeRepo(t, '1.0.0');
+  git(dir, 'checkout', '-q', '-b', 'change');
+  write(dir, 'docs/note.md', 'the change\n');
+  commit(dir, 'the change');
+  git(dir, 'checkout', '-q', 'main');
+  write(dir, 'package.json', { version: '1.0.1' });
+  write(dir, 'packages/teeth/rule.ts', 'export const RULE = 2;\n');
+  git(dir, 'tag', 'v1.0.1', commit(dir, 'a release by somebody else').sha);
+  git(dir, 'merge', '-q', '--no-ff', '-m', 'as GitHub checks it out', 'change');
+  const plan = planCertification(dir, 'HEAD^1');
+  assert.deepEqual([plan.blocked, plan.versionChanged, plan.planeChanged], [false, false, false]);
+  assert.match(planCertification(dir, opened).reason, /already tagged/, 'the old question blamed the change');
+  const workflow = readFileSync(new URL('../.github/workflows/verify.yml', import.meta.url), 'utf8');
+  assert.deepEqual([...new Set(workflow.match(/(?<=DIFF_BASE: )\$\{\{[^}]*\}\}/g))], ["${{ github.event.merge_group.base_sha || 'HEAD^1' }}"]);
+});
+
 test('buildRunRecord and verifyArtifact: valid passes; wrong sha, tampered record/receipt, blocked, plane or sig fail', (t) => {
   const { dir, sha, tree } = makeRepo(t, '2.0.0');
   const certDir = mkdtempSync(join(tmpdir(), 'siso-cert-out-'));
