@@ -5,6 +5,7 @@ A mistake is fixed in the lowest layer that can stop it (type, lint rule, gate, 
 
 ## Commands
 
+Client work, or sending code back: read `GOALS/BUILD-ON-BEDROCK.md`.
 Start any task: `npm run ctx <slice>` -> edit -> `npm run check:fast -- <files>` -> `npm run verify`.
 
 - `node bin/siso.ts <new|check|map|query|reason|store|cockpit|adopt|reality|gq023|spell|ship|x>`: unified 1-command DX surface over all CLIs.
