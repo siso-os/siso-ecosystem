@@ -1,11 +1,12 @@
 // Mistakes we have already paid for, found in any repo's JavaScript, TypeScript and Postgres migrations. Nothing to install:
 // the kit's own rules need its toolchain, and most repos do not carry the kit. Agents do not look these up, and they make the
 // same ones every time (S19-038, S19-040). So the code is read instead, and that works on a project we never saw (S19-041).
-import { lexJs, lineAt, lineStarts } from '../scan/scan.api.ts';
+import { blank, lexJs, lineAt, lineStarts } from '../scan/scan.api.ts';
 import { lintMigration, statements } from './gates/migrations-forward.ts';
 
 export interface Mistake {
-  readonly rule: 'no-time-limit' | 'no-bound' | 'no-cap' | 'overlaps-itself' | 'secrets-in-text' | 'open-redirect' | 'csv-formula' | 'locks-the-table';
+  readonly rule: 'no-time-limit' | 'no-bound' | 'no-cap' | 'overlaps-itself' | 'secrets-in-text' | 'open-redirect' | 'csv-formula' | 'locks-the-table'
+    | 'open-when-unset';
   readonly file: string;
   /** First and last line of the call or statement, so a caller can keep to the lines a change touched. */
   readonly line: number; readonly end: number;
@@ -71,6 +72,51 @@ function overlaps(code: string, callback: string): boolean {
   return body === '' ? new RegExp(`\\((?:[^()]*,)?\\s*${name[1]}\\s*[,):?]`).test(code.slice(0, code.indexOf(callback))) : !takesTurns(body);
 }
 
+const KEY = /(?:token|secret|key|password|passwd|bearer|credential)s?['"]?\]?$/i;
+const REFUSES = /\b40[13]\b|unauthori[sz]ed|forbidden|\bthrow\b|\breturn\s+false\b/i;
+
+const literal = (name: string): string => name.replaceAll(/[^\w\s'"]/g, '\\$&');
+
+/** A key that whoever runs the program sets, not one that the caller sends along. */
+function isSetting(text: string, name: string): boolean {
+  if (!KEY.test(name)) return false;
+  return /\benv\b/.test(name) || /^[A-Z][A-Z0-9_]*$/.test(name) || /^(?:this\.)?_?(?:config|cfg|settings|options|opts)\??\./.test(name)
+    || new RegExp(`(?<![\\w$.])${literal(name)}\\s*(?::[^=;]*)?=(?!=)\\s*[^;,\\n]*\\benv\\b`).test(text);
+}
+
+/** The text with its comments gone and everything else in its place: a refusal in a comment refuses nobody. */
+function without(text: string, spans: readonly number[]): string {
+  let out = '', from = 0;
+  for (let i = 0; i + 1 < spans.length; i += 2) {
+    const start = spans[i] ?? 0, end = spans[i + 1] ?? 0;
+    out += text.slice(from, start) + blank(text.slice(start, end));
+    from = end;
+  }
+  return out + text.slice(from);
+}
+
+/** What an `if` does, whose `)` is at `close`: its block, or its one statement. */
+function branch(said: string, code: string, close: number): string {
+  const block = /^\s*\{/.exec(code.slice(close + 1, close + 100)), line = /^[^;\n]*/.exec(code.slice(close + 1));
+  return said.slice(close + 1, block ? args(code, close + block[0].length).close : close + 1 + (line?.[0].length ?? 0));
+}
+
+/** The file asks what to do without the key (`!KEY`, `KEY ? 'on' : 'off'`, `if (KEY) … else`), or only this computer can reach it. */
+function considered(said: string, name: string): boolean {
+  return new RegExp(`!\\s*${name}(?![\\w$])|(?<![\\w$.])${name}\\s*\\?(?![.?])|\\bif\\s*\\(\\s*${name}\\s*\\)\\s*\\{[^{}]*\\}\\s*else\\b`).test(said)
+    || /(['"`])(?:127\.0\.0\.1|localhost|::1)\1/.test(said);
+}
+
+/** `if (KEY && given !== KEY) refuse`, or the same in two steps. While nobody has set the key, nobody is refused. Gives the name of the key. */
+function openWhenUnset(said: string, code: string, open: number, close: number): string | null {
+  const [, key = '', more = ''] = /^\s*([\w$.?]+(?:\[['"]\w+['"]\])?)\s*(?:&&\s*([^]+))?$/.exec(said.slice(open + 1, close)) ?? [];
+  if (!isSetting(said, key)) return null;
+  const then = branch(said, code, close), inner = more === '' ? /\bif\s*\(([^{};]*)\)([^]*)$/.exec(then) : null;
+  const asks = inner?.[1] ?? more, name = literal(key);
+  if (!/!==?|!\s*[\w$.]+\s*\(/.test(asks) || !new RegExp(`(?<![\\w$.])${name}(?![\\w$])`).test(asks) || !REFUSES.test(inner?.[2] ?? then)) return null;
+  return considered(said, name) ? null : key;
+}
+
 /** All headers as text: by themselves, or as one field beside others of a request that came in. */
 const HEADERS = /\bJSON\.stringify\(\s*(?:(?:\w+\.)*headers\s*[,)]|\{[^{}]*?(?:\bheaders\s*:\s*|\.\.\.)(?:\w+\.)*req(?:uest)?\.headers\s*[,}])/g;
 const LOCAL_ONLY = /127\.0\.0\.1|localhost|loopback/;
@@ -99,7 +145,8 @@ function inText(text: string, code: string, add: (rule: Mistake['rule'], from: n
 }
 
 function inCode(file: string, text: string): Mistake[] {
-  const { code } = lexJs(text, file.endsWith('x')), starts = lineStarts(text), found: Mistake[] = [];
+  const { code, comments } = lexJs(text, file.endsWith('x')), starts = lineStarts(text), found: Mistake[] = [];
+  const said = without(text, comments);
   const add = (rule: Mistake['rule'], from: number, to: number, message: string, fix: string): void => {
     found.push({ rule, file, line: lineAt(starts, from), end: lineAt(starts, to), message, fix });
   };
@@ -131,6 +178,13 @@ function inCode(file: string, text: string): Mistake[] {
     add('overlaps-itself', m.index, close, 'the timer starts the next run while the last one is still busy, so slow work is done twice at the same time',
       'Skip a turn while the last run is busy (`if (busy) return; busy = true;` and `finally { busy = false; }`), '
       + 'or start the next timer when the work is done.');
+  }
+  for (const m of code.matchAll(/\bif\s*\(/g)) {
+    const open = m.index + m[0].length - 1, { close } = args(code, open), key = openWhenUnset(said, code, open, close);
+    if (key === null) continue;
+    add('open-when-unset', m.index, close, `while ${key} is not set, this lets everybody in, and nothing says so`,
+      'Refuse when the key is missing (`if (!key || given !== key)`), or stop the program at the start and name the setting that is missing. '
+      + 'When it is meant to be open without a key, print that at the start.');
   }
   for (const m of code.matchAll(HEADERS)) {
     const before = code.slice(0, m.index); // an argument or a field may go to a program that needs them. A sentence or a log does not.
