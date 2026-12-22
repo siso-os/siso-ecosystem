@@ -37,6 +37,8 @@ const PARTS = /corpus:(?:ui\/|raw\/|infra\/radar-latest)/;
 /** An answer holds this share of the question's word weight, and its title touches the question. Anything less is a neighbour. */
 const KNOWN = 0.6;
 const TITLE_TOUCH = 0.05;
+/** It shares this many of the asked words, unless every way of asking is shorter. "Log" alone finds a log file for "what should I never log". */
+const WORDS_SHARED = 2;
 
 function rules(repo: string): KbRecord[] {
   const file = readJson(join(repo, 'rules.json'));
@@ -99,7 +101,9 @@ function shelf(records: readonly KbRecord[]): { readonly records: readonly KbRec
         const card = cards[Number(h.entry.id)];
         if (!card) return [];
         const cover = Math.max(0, ...wanted.map((asked) => share(card.held, asked)));
-        const touches = share(card.title, [...new Set(wanted.flat())]) >= TITLE_TOUCH;
+        const asked = [...new Set(wanted.flat())], shared = asked.filter((w) => card.held.has(w)).length;
+        const least = Math.min(WORDS_SHARED, Math.max(...wanted.map((said) => said.length)));
+        const touches = shared >= least && share(card.title, asked) >= TITLE_TOUCH;
         return [{ record: card.record, score: h.score * Math.sqrt(cover), cover, answers: cover >= KNOWN && touches }];
       }).toSorted((a, b) => b.score - a.score);
       // Decided before `limit` cuts the list, so asking for one answer cannot turn a known question into an unknown one.
