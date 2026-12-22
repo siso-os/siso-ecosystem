@@ -382,7 +382,7 @@ const PRINTERS = new Set(['echo', 'printf', 'print', 'cat', 'tee', 'logger', 'wa
 const NO_READ = new Set(['echo', 'printf', 'test', '[', '[[', 'ls', 'stat', 'chmod', 'chown', 'touch', 'rm', 'mkdir', 'realpath', 'readlink', 'basename', 'dirname',
   'du', 'source', '.', 'true', ':']);
 const SAFE_ENV = /^\.env\.(example|sample|template|dist|defaults|schema|tmpl|tpl)$/i;
-const SECRET_DIRS = /(^|\/)(\.aws\/credentials|\.npmrc|\.netrc|_netrc|\.pgpass|\.pypirc|\.git-credentials|\.docker\/config\.json|\.kube\/config|\.config\/gh\/hosts\.yml|\.vault-token|\.boto|\.s3cfg|\.my\.cnf|\.htpasswd|\.claude\/\.credentials\.json|\.config\/gcloud\/(credentials\.db|access_tokens\.db|application_default_credentials\.json|legacy_credentials)|\.azure|\.gnupg|\.password-store|\.terraform\.d\/credentials\.tfrc\.json)(\/|$)/;
+const SECRET_DIRS = /(^|\/)(\.aws\/credentials|\.npmrc|\.netrc|_netrc|\.pgpass|\.pypirc|\.git-credentials|\.docker\/config\.json|\.kube\/config|\.config\/gh\/hosts\.yml|\.vault-token|\.boto|\.s3cfg|\.my\.cnf|\.htpasswd|\.credentials\.json|\.?codex[\w-]*\/auth\.json|\$\{?CODEX_HOME\}?\/auth\.json|(\.pi|\.siso)\/agent\/(profile\/)?auth\.json|opencode\/auth\.json|\.gemini\/oauth_creds\.json|\.config\/gcloud\/(credentials\.db|access_tokens\.db|application_default_credentials\.json|legacy_credentials)|\.azure|\.gnupg|\.password-store|\.terraform\.d\/credentials\.tfrc\.json)(\/|$)/;
 const TOKEN_PRINTERS: readonly RegExp[] = [
   /^gh auth token\b/, /^gh auth status\b.*(\s-t\b|--show-token)/, /^glab auth status\b.*(\s-t\b|--show-token)/,
   /^gcloud auth (application-default )?print-(access|identity)-token\b/, /^gcloud secrets versions access\b/,
@@ -734,7 +734,7 @@ const GIT_REF_LISTS = new Set(['ls-remote', 'for-each-ref', 'show-ref']);
 
 /** Indexes of `args` that hold no path: a shell's -c script (its commands are judged on their own), the pattern or script of a
  *  search tool (unless -e/-f/--regexp gives it), the values of -e, exclusion options and negated globs, git's ref patterns,
- *  and an ssh identity file (ssh reads a key, it never prints one). */
+ *  what a commit or pull request says, and an ssh identity file (ssh reads a key, it never prints one). */
 function nonPathArgs(c: Cmd, args: readonly string[], all: readonly Cmd[]): Set<number> {
   const out = new Set([args.indexOf(scriptOf(c) ?? '\0')]);
   const is = (a: string | undefined, long: RegExp, short: string): boolean => a !== undefined && (long.test(a) || new RegExp(`^-[a-zA-Z]*[${short}]$`).test(a));
@@ -757,12 +757,15 @@ function nonPathArgs(c: Cmd, args: readonly string[], all: readonly Cmd[]): Set<
   if (git && GIT_REF_LISTS.has(git.sub)) {
     for (const [k, a] of git.args.entries()) if (!a.startsWith('-')) out.add(args.length - git.args.length + k);
   }
+  const says = git ? (/^(commit|tag|merge)$/.test(git.sub) ? /^(--message|-[a-zA-Z]*m)$/ : null)
+    : c.name === 'gh' && /^(pr|issue|release)$/.test(args[0] ?? '') ? /^(--(title|body|subject|notes)|-[tb])$/ : null;
   const lists = c.name === 'find' && !args.some((a) => FIND_ACTS.test(a)) && namesOnly(c, all);
   for (const [k, a] of args.entries()) {
     if (lists && /^-(i?name|i?path|i?wholename|i?regex)$/.test(a)) out.add(k + 1);
     if (EXCLUDERS.has(a) || (c.name.startsWith('fd') && a === '-E') || (/^(-g|--glob)$/.test(a) && NEGATED.test(args[k + 1] ?? ''))) out.add(k + 1);
     if (/^--(exclude|exclude-dir|ignore-pattern)=/.test(a) || NEGATED.test(a) || (SSH_FAMILY.has(c.name) && /^IdentityFile=/i.test(a))) out.add(k);
-    if (SSH_FAMILY.has(c.name) && a === '-i') out.add(k + 1);
+    if ((SSH_FAMILY.has(c.name) && a === '-i') || says?.test(a)) out.add(k + 1);
+    if (/^--\w+=/.test(a) && says?.test(a.replace(/=[^]*$/, ''))) out.add(k);
   }
   return out;
 }
