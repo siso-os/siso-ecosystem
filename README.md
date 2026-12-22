@@ -128,6 +128,29 @@ gates). A push to `main`, a manual dispatch and a weekly schedule run the heavy 
 check and a live re-proof of every receipt. Actions are pinned to commit SHAs, Node to an exact release, and runs on
 the same ref cancel each other.
 
+## Basics for any repository (any language)
+
+Any repository can call `.github/workflows/basics.yml` pinned to a commit SHA without copying scripts or installing npm packages:
+
+```yaml
+name: basics
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  basics:
+    uses: siso-os/siso-ecosystem/.github/workflows/basics.yml@<40-char-sha>
+    with:
+      runs-on: ubuntu-24.04 # optional
+      blob-cap: 262144      # optional bytes per added/grown file
+      mode: block           # block or report
+```
+
+It checks only the pull request's new lines/files: secrets (`gitleaks`, redacted), new unrun tests (JS/TS, Python, Go, Swift, shell), touched workflows (SHA pins, `timeout-minutes`, read-only PR permissions, no `pull_request_target`), merge-conflict markers, and the blob cap. To waive an intentionally manual test, add `manual-tools.json`: `[{"path":"tests/manual.py","owner":"qa","reason":"needs hardware"}]`.
+
+Run locally with Node >= 22.18: `node bin/siso-basics.ts --repo . --base origin/main` (exit `0` clean, `1` findings, `2` could not check).
+
 ## Versioning
 
 The version is in `package.json`; a stamped repo records the bedrock version it was stamped from in `kit.lock`.
