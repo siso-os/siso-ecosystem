@@ -11,6 +11,7 @@ import { isRecord, parseJson, readJsonOrNull, sha256, strings } from '../contrac
 import { checkLaws, LOCK, LOCK_SCHEMA, repoFiles, type RepoSize, validRepoSize } from './laws.ts';
 import { skillIndex, skillMain, skillsProblem } from './skills.ts';
 import { goldNotConfigured, readGoldConfig, runGoldGate, runStaticGoldChecks } from './gold-gate.ts';
+import { oldBugs, oldBugsMain } from './old-bugs.ts';
 import { main as toolchainMain } from './toolchain.ts';
 import { checkDrift, checkReachabilityAt, scanHarnessSources } from '../rewrite-gates/index.ts';
 import { checkLocks, childEnv, PLANE_PATHS, proveMain, tapFailures } from '../teeth/index.ts';
@@ -214,6 +215,9 @@ to the kit's canonical render: change them in the kit and run \`node .agents/sis
 
 - Check: \`npm run verify\` runs the typecheck, doctor (kit files, laws, locks, the gates (v1 and v2 rules),
   ast-grep, unsourced numbers in every Markdown file) and the tests through strict-test-assert. A skip is red.
+- A mistake that must not come back is a row in SCARS.json: \`{ id, title, machineGuard: <its test>, plant: { file, search, replace },
+  safeToDeleteWhen }\`. The plant is the one edit that brings the bug back. \`node .agents/siso-kit.ts old-bugs . --only <id>\` plants it in a
+  copy, where the test must fail; verify repeats that from then on.
 - Findings print as file:line, rule id and Fix. Waive one only with
   \`// siso-exempt(<rule>): reason="why" expires=YYYY-MM-DD\`, inside the budget in gates.config.json.
 - LIVE hosts are named only in gates.config.json liveHosts (or $SISO_LIVE_HOSTS); code and tests use DEV or a fake.
@@ -918,7 +922,7 @@ export async function verify(dir: string, opts: VerifyOptions = {}): Promise<Ver
     tcTask, lintAsync(dir, KIT_ROOT), doctor(dir, opts),
     Promise.resolve().then(() => runClientRealityChecks(dir, opts)),
   ]);
-  const allDoc = [...doc, ...reality];
+  const allDoc = [...doc, ...reality, ...oldBugs(dir, opts.env).findings];
   const tests = opts.noTest ? { code: 0, out: '' } : runTests(dir, testArgs(dir));
   return { ok: tc.ok && lt.ok && allDoc.length === 0 && tests.code === 0, typecheck: tc.ok, lint: lt.ok, findings: [...tc.findings, ...foldTwins([...lt.findings, ...allDoc])], tests };
 }
@@ -928,6 +932,7 @@ const print = (findings: readonly Finding[]): void => { for (const f of findings
 export async function main(argv: readonly string[]): Promise<number> {
   if (argv[0] === 'tools') return toolchainMain(argv.slice(1));
   if (argv[0] === 'skill') return skillMain(KIT_ROOT, argv.slice(1));
+  if (argv[0] === 'old-bugs') return oldBugsMain(argv.slice(1), formatFinding);
   if (argv[0] === 'ci') return ciMain(argv.slice(1), { kitRoot: KIT_ROOT });
   const dd = argv.indexOf('--');
   const head = dd >= 0 ? argv.slice(0, dd) : [...argv];
@@ -950,7 +955,7 @@ export async function main(argv: readonly string[]): Promise<number> {
   const { values: v, positionals: [cmd, target, sub] } = parsed;
   const COMMANDS = ['init', 'sync', 'doctor', 'laws', 'typecheck', 'verify', 'strict-test-assert', 'prove', 'gold'];
   if (!cmd || !target || !COMMANDS.includes(cmd)) {
-    process.stderr.write('usage: siso-kit.ts init|sync|doctor|laws|typecheck|verify|gold|prove <dir> ... | skill [name]\n');
+    process.stderr.write('usage: siso-kit.ts init|sync|doctor|laws|typecheck|verify|gold|prove <dir> ... | old-bugs <dir> [--only ID] | skill [name]\n');
     return 2;
   }
   const dir = resolve(target);

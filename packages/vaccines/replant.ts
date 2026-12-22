@@ -150,8 +150,9 @@ export function replantScars(repoRoot: string, asked: readonly PlantedScar[], to
       const inv = join(dir, 'invariants.json'), mut = join(dir, 'mutants.json'), out = join(dir, 'out.json');
       writeFileSync(inv, JSON.stringify({ invariants: planted.map((s) => ({ id: s.key, statement: s.title })) }));
       writeFileSync(mut, JSON.stringify({ mutants: planted.map((s) => ({ id: s.key, invariant: s.key, ...s.plant, test: `node --test ${s.guard}` })) }));
-      const r = spawnSync(process.execPath, [RUNNER, '--repo', repo, '--invariants', inv, '--mutants', mut, '--out', out, '--no-cache', '--with-parent', '--mode', 'clone',
-        '--timeout', String(opts.timeoutSec ?? 180), ...(opts.jobs === undefined ? [] : ['--jobs', String(opts.jobs)])],
+      const r = spawnSync(process.execPath, [RUNNER, '--repo', repo, '--invariants', inv, '--mutants', mut, '--out', out,
+        '--no-cache', '--with-parent', '--mode', 'clone', '--timeout', String(opts.timeoutSec ?? 180),
+        ...(opts.jobs === undefined ? [] : ['--jobs', String(opts.jobs)])],
       { cwd: repo, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: { ...process.env, [SCAR_GUARD_ENV]: '1' } });
       verdicts = verdictsOf(out);
       if (r.stderr.trim() !== '') why = r.stderr.trim().slice(-400);

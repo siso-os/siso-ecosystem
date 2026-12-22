@@ -32,7 +32,8 @@ export function oldBugs(dir: string, env: NodeJS.ProcessEnv = process.env, only?
   if (!existsSync(join(dir, LEDGER))) return only === undefined ? { ran: 0, findings: [] } : stopped(finding('unknown', `there is no ${LEDGER}`, HOW));
   let rows: readonly PlantedScar[];
   try { rows = readPlants(readFileSync(join(dir, LEDGER), 'utf8')); } catch (e) {
-    return stopped(finding('unreadable', `${LEDGER} cannot be read: ${e instanceof Error ? e.message : String(e)}`, 'write it as { "schema": "siso.scars/1", "scars": [] }'));
+    return stopped(finding('unreadable', `${LEDGER} cannot be read: ${e instanceof Error ? e.message : String(e)}`,
+      'write it as { "schema": "siso.scars/1", "scars": [] }'));
   }
   const unknown = only?.filter((id) => !rows.some((r) => r.key === id)) ?? [];
   if (unknown.length > 0) return stopped(finding('unknown', `${unknown.join(', ')}: no such row`, `name an id from ${LEDGER}`));
@@ -55,7 +56,7 @@ export function oldBugsMain(argv: readonly string[], print: (f: V2Finding) => st
   } catch (e) { process.stderr.write(`siso-kit: ${e instanceof Error ? e.message : String(e)}\n`); return 2; }
   if (dir === undefined) { process.stderr.write('usage: siso-kit.ts old-bugs <dir> [--only ID,..]\n'); return 2; }
   const { ran, findings } = oldBugs(resolve(dir), { ...process.env, CI: '1' }, only?.split(','));
-  const sum = findings.length > 0 ? `old bugs: ${String(findings.length)} not noticed or not shown\n` : `old bugs: ${String(ran)} put back, ${String(ran)} noticed\n`;
-  process.stdout.write(findings.map((f) => `${print(f)}\n`).join('') + sum);
+  const sum = findings.length > 0 ? `${String(findings.length)} not noticed or not shown` : `${String(ran)} put back, ${String(ran)} noticed`;
+  process.stdout.write(`${findings.map((f) => `${print(f)}\n`).join('')}old bugs: ${sum}\n`);
   return findings.length > 0 ? 1 : 0;
 }

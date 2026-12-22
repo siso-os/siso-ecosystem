@@ -32,7 +32,8 @@ async function until(what: string, ready: () => boolean, tries = 400): Promise<v
   for (let left = tries; !ready(); left--) { assert.ok(left > 0, `never happened: ${what}`); await pause(25); }
 }
 
-async function midRun(body: string, start: (args: readonly string[], env: NodeJS.ProcessEnv) => ChildProcess, end: (child: ChildProcess) => Promise<void>): Promise<void> {
+type Start = (args: readonly string[], env: NodeJS.ProcessEnv) => ChildProcess;
+async function midRun(body: string, start: Start, end: (child: ChildProcess) => Promise<void>): Promise<void> {
   const root = mkdtempSync(join(tmpdir(), 'siso-stop-test-')), repo = join(root, 'repo'), tmp = join(root, 'tmp'), left = join(root, 'left.pid');
   let child: ChildProcess | null = null, pids: readonly number[] = [];
   try {

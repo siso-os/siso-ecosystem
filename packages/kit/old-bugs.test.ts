@@ -6,13 +6,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { SCAR_GUARD_ENV } from '../vaccines/index.ts';
+import { main, verify } from './index.ts';
 import { oldBugs, oldBugsMain } from './old-bugs.ts';
 
 delete process.env[SCAR_GUARD_ENV]; // these repos are the test's own, so it may put bugs back in them when it runs as a guard
 const IN_CI = { CI: '1' }, AT_A_DESK = {};
 const HEAD = "import assert from 'node:assert/strict';\nimport test from 'node:test';\n";
 const plant = { file: 'src/pay.ts', search: 'paid ? 0 : 100', replace: '100' };
-const row = (id: string, machineGuard: string, more: object = { plant }): object => ({ id, title: `old bug ${id}`, machineGuard, ...more });
+type Row = Readonly<Record<string, unknown>>;
+const row = (id: string, machineGuard: string, more: Row = { plant }): Row => ({ id, title: `old bug ${id}`, machineGuard, ...more });
 
 function withRepo(scars: unknown, check: (dir: string) => void): void {
   const dir = mkdtempSync(join(tmpdir(), 'siso-old-bugs-'));
@@ -47,7 +49,8 @@ test('at a desk only the bugs a change can reach are put back, and a repo with n
   withRepo([row('HOLLOW', 'src/hollow.test.ts')], (dir) => {
     assert.deepEqual(said(dir, AT_A_DESK), ['scars/missed HOLLOW'], 'no git history');
     const git = (...args: readonly string[]): void => {
-      const r = spawnSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' });
+      const who = ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false'];
+      const r = spawnSync('git', ['-C', dir, ...who, ...args], { encoding: 'utf8' });
       assert.equal(r.status, 0, r.stderr);
     };
     for (const args of [['init', '-q'], ['add', '.'], ['commit', '-qm', 'base'], ['update-ref', 'refs/remotes/origin/HEAD', 'HEAD']]) git(...args);
@@ -73,4 +76,14 @@ test('the command exits 0 only when every bug asked for was noticed', () => {
     const run = (...args: readonly string[]): number => oldBugsMain(args, (f) => f.message);
     assert.deepEqual([run(dir, '--only', 'GOOD'), run(dir), run(), run(dir, '--nope')], [0, 1, 2, 2]);
   });
+});
+
+test('verify, which every stamped repo runs on each change, asks it too', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'siso-old-bugs-verify-'));
+  try {
+    writeFileSync(join(dir, 'SCARS.json'), JSON.stringify({ schema: 'siso.scars/1', scars: [row('BARE', 'src/good.test.ts', {})] }));
+    const { ok, findings } = await verify(dir, { noTypecheck: true, noTest: true });
+    assert.deepEqual([ok, findings.filter((f) => f.rule === 'scars/no-plant').map((f) => f.rule)], [false, ['scars/no-plant']]);
+    assert.equal(await main(['old-bugs', dir]), 1);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

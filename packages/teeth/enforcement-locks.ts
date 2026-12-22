@@ -294,7 +294,9 @@ function breakFitFindings(repo: string): Finding[] {
     const { id, file, search } = m;
     if (typeof file !== 'string' || typeof search !== 'string' || search === '') return [];
     const times = (read(repo, file) ?? '').split(search).length - 1;
-    return times === 1 ? [] : [finding('proof/break-misfit', 'mutants.json', 1, `${String(id)} edits a line that is in ${file} ${String(times)} times, not once: nothing is planted, so nothing is proven.`, `aim its search and replace at the line that does the job now, then run node packages/teeth/proof-features.ts write.`)];
+    return times === 1 ? [] : [finding('proof/break-misfit', 'mutants.json', 1, 
+      `${String(id)} edits a line that is in ${file} ${String(times)} times, not once: nothing is planted, so nothing is proven.`,
+      'aim its search and replace at the line that does the job now, then run node packages/teeth/proof-features.ts write.')];
   });
 }
 
