@@ -7,7 +7,7 @@
 // whose every verdict replays, never copies a tree. git is initialised in the copy only when a test that runs reaches it.
 // bin/siso-diff-mutants.ts is the CLI.
 import { DEFAULT_GLOBS, discover, loadMemory } from '../testloop/index.ts'
-import { mapBounded } from '../contract/contract.api.ts'
+import { inShard, mapBounded, parseShard, type Shard } from '../contract/contract.api.ts'
 import { buildSchemataPatch, canUseSchemata, fastClone, schemataEnv, writeMutatedFile } from '../truth/index.ts'
 import { stickyKiller } from './sticky-killer.ts'
 import { spawn } from 'node:child_process'
@@ -19,6 +19,7 @@ import { dirname, join, resolve, sep } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { stripTypeScriptTypes } from 'node:module'
 import { checkoutTree, gitRead, importClosures, isSourceTs, moduleInfo, revParseCommit, safeRepoPath, stripCode, TEST_FILE } from '../host/index.ts'
+import { directReach } from './mutant-reach.ts'
 
 // --- planning
 export interface AridRule { readonly id: string; readonly re: RegExp; readonly why: string }
@@ -260,6 +261,8 @@ export interface Options {
   readonly repo: string; readonly base: string | null; readonly diffFile: string | null; readonly mergeBase: boolean; readonly threshold: number
   readonly timeoutMs: number | null; readonly maxMutants: number; readonly testCmd: readonly string[] | null; readonly allTests: boolean
   readonly direct?: boolean; readonly linkNodeModules: boolean; readonly jobs?: number | null; readonly cacheDir?: string | null
+  /** Measure one share of the mutants; the score is then taken over every share (mutant-shares.ts). */
+  readonly shard?: Shard | null
 }
 
 export type MutantStatus = 'killed' | 'timeout' | 'infra' | 'survived' | 'no-coverage' | 'no-operator'
@@ -271,12 +274,23 @@ export function mutationVerdict(r: Pick<RunResult, 'code' | 'timedOut'>): 'timeo
 export interface MutantResult extends PlannedMutant { readonly status: MutantStatus; readonly tests: readonly string[]; readonly ms: number }
 export interface Report {
   readonly schema: 'siso.diff-mutants/1'; readonly mode: 'base' | 'diff-file'; readonly base: string | null; readonly head: string
+  /** The share this report measured, of how many mutants in all; null for the whole change. */
+  readonly shard: (Shard & { readonly mutants: number }) | null
   readonly threshold: number; readonly score: number | null; readonly counts: Readonly<Record<MutantStatus, number>>
   readonly plan: Omit<Plan, 'mutants' | 'stale'> & { readonly stale: number }
   readonly baseline: { readonly tests: readonly string[]; readonly ms: number } | null; readonly mutants: readonly MutantResult[]; readonly ok: boolean
 }
 
 export class UsageError extends Error {}
+/** The report of these results: the score is killed over all, and one share alone never fails it. */
+export function scored(
+  about: Omit<Report, 'score' | 'counts' | 'baseline' | 'mutants' | 'ok'>, mutants: readonly MutantResult[], baseline: Report['baseline'],
+): Report {
+  const counts: Record<MutantStatus, number> = { killed: 0, timeout: 0, infra: 0, survived: 0, 'no-coverage': 0, 'no-operator': 0 }
+  for (const m of mutants) counts[m.status]++
+  const score = mutants.length === 0 ? null : Math.round((counts.killed / mutants.length) * 1000) / 10
+  return { ...about, score, counts, baseline, mutants, ok: about.shard !== null || score === null || score >= about.threshold }
+}
 /** Slow is not red: the baseline gets a generous limit; a mutant gets mutantTimeout() of its own tests' baseline, as
  *  Stryker (exported as SISO_DIFF_MUTANT_TIMEOUT_MS). */
 export const BASELINE_TIMEOUT_MS = 600_000
@@ -423,21 +437,19 @@ export async function measure(o: Options, env: NodeJS.ProcessEnv = process.env):
   // Plan from the measured tree as it stands (git objects for --base, the working tree for --diff-file): a change with
   // nothing to mutate never copies a tree or runs git init, nor does a --base change whose every verdict is cached.
   const live = o.diffFile === null ? gitView(repo, head) : workingView(repo, true)
-  const plan = planMutants(changedLines(diff), live.read, { maxMutants: o.maxMutants })
+  const whole = planMutants(changedLines(diff), live.read, { maxMutants: o.maxMutants }), shard = o.shard ?? null
+  const plan = shard === null ? whole : { ...whole, mutants: inShard(whole.mutants, shard) }
   if (plan.unsafe.length > 0) throw new UsageError(`the diff names paths outside the tree: ${plan.unsafe.slice(0, 3).join(', ')}`)
   const firstStale = plan.stale[0]
   if (firstStale !== undefined) {
     throw new UsageError(`the diff does not describe this tree: ${plan.stale.length} changed line(s) differ, first ${firstStale.file}:${firstStale.line}`)
   }
   const report = (results: readonly MutantResult[], baseline: Report['baseline']): Report => {
-    const counts: Record<MutantStatus, number> = { killed: 0, timeout: 0, infra: 0, survived: 0, 'no-coverage': 0, 'no-operator': 0 }
-    for (const r of results) counts[r.status]++
-    const score = results.length === 0 ? null : Math.round((counts.killed / results.length) * 1000) / 10
     const { mutants: _planned, stale, ...rest } = plan
-    return {
-      schema: 'siso.diff-mutants/1', mode: o.diffFile === null ? 'base' : 'diff-file', base, head, threshold: o.threshold, score, counts,
-      plan: { ...rest, stale: stale.length }, baseline, mutants: results, ok: score === null || score >= o.threshold,
-    }
+    return scored({
+      schema: 'siso.diff-mutants/1', mode: o.diffFile === null ? 'base' : 'diff-file', base, head, threshold: o.threshold,
+      shard: shard === null ? null : { ...shard, mutants: whole.mutants.length }, plan: { ...rest, stale: stale.length },
+    }, results, baseline)
   }
   if (plan.mutants.length === 0) return report([], null)
   const trees: string[] = []
@@ -468,7 +480,7 @@ export async function measure(o: Options, env: NodeJS.ProcessEnv = process.env):
     const closures = o.direct && !o.cacheDir ? new Map<string, Set<string>>() : importClosures(info)
     const allTests = files.filter((f) => TEST_FILE.test(f)), tests = o.direct ? discover(workspace(), DEFAULT_GLOBS) : allTests
     const reach = new Map(tests.map(t => [t, o.direct
-      ? new Set(files.filter(f => info.get(t)?.imports.some(i => i.target === f) || texts.get(t)?.includes(f)))
+      ? directReach(t, texts.get(t) ?? '', files, info)
       : coverage(t, files, texts, closures)]))
     const testsFor = (file: string): string[] => o.allTests ? allTests : tests.filter(t => reach.get(t)?.has(file))
     const childEnv: NodeJS.ProcessEnv = { ...env }
@@ -671,12 +683,15 @@ export function formatReport(r: Report): string[] {
   if (r.baseline !== null) out.push(`baseline: ${r.baseline.tests.length} test file(s) green in ${r.baseline.ms} ms`)
   for (const m of r.mutants) {
     const label = m.status === 'no-coverage' ? 'NO-COVER' : m.status === 'no-operator' ? 'NO-OP' : m.status.toUpperCase()
-    const detail = m.status === 'no-coverage' ? `no test file imports ${m.file}`
+    const detail = m.status === 'no-coverage' ? `no test imports ${m.file}, takes it through its own door, or runs it by path`
       : m.status === 'no-operator' ? 'no operator breaks this line and deleting it does not parse' : `tests: ${m.tests.join(' ')} (${m.ms} ms)`
     out.push(`  ${label.padEnd(9)} ${m.file}:${m.line}  ${m.operator}  \`${m.original.trim()}\` -> \`${m.mutated.trim()}\`  ${detail}`)
   }
   const killed = r.counts.killed
-  if (r.score === null) out.push('score: nothing to mutate in this change (every changed line is arid, a test, or has no operator)')
+  if (r.shard !== null) {
+    const share = `share ${r.shard.index}/${r.shard.count}`;
+    out.push(`${share}: ${killed} of ${r.mutants.length} killed (${r.shard.mutants} in all); --merge scores the shares together`)
+  } else if (r.score === null) out.push('score: nothing to mutate in this change (every changed line is arid, a test, or has no operator)')
   else {
     out.push(`score: ${r.score.toFixed(1)}% (${killed} of ${r.mutants.length} killed) ${r.ok ? 'meets' : 'is below'} the ${r.threshold}% threshold`
       + (r.ok ? '' : ': inspect survivors, missing coverage and execution failures'))
@@ -688,12 +703,13 @@ export interface CliIo { out(s: string): void; err(s: string): void }
 const realIo: CliIo = { out: (s) => { process.stdout.write(`${s}\n`) }, err: (s) => { process.stderr.write(`${s}\n`) } }
 const USAGE = `usage: siso-diff-mutants.ts (--base REF [--merge-base] | --diff-file FILE) [--repo DIR] [--threshold PCT]
        [--timeout-ms N] [--max-mutants N] [--test-cmd "CMD {tests}"] [--all-tests | --direct] [--no-node-modules] [--json]
-       [--jobs N] [--cache-dir DIR | --no-cache]`
+       [--jobs N] [--cache-dir DIR | --no-cache] [--shard I/N]
+       siso-diff-mutants.ts --merge REPORT,REPORT,... [--threshold PCT] [--json]   (the --json report of every share)`
 
 export function parseArgs(argv: readonly string[]): Options & { readonly json: boolean } {
   let repo = '.', base: string | null = null, diffFile: string | null = null, mergeBase = false, threshold = 80
   let timeoutMs: number | null = null, maxMutants = 200, testCmd: string[] | null = null, allTests = false, linkNodeModules = true, json = false
-  let direct = false, jobs: number | null = null, cacheDir: string | null = null
+  let direct = false, jobs: number | null = null, cacheDir: string | null = null, shard: Shard | null = null
   const num = (flag: string, v: string | undefined, min: number, max: number): number => {
     const n = Number(v)
     if (v === undefined || !/^\d+(?:\.\d+)?$/.test(v) || n < min || n > max) throw new UsageError(`${flag} takes a number from ${min} to ${max}`)
@@ -717,13 +733,17 @@ export function parseArgs(argv: readonly string[]): Options & { readonly json: b
     else if (a === '--jobs') { jobs = num(a, /^\d+$/.test(v ?? '') ? v : undefined, 1, 64); i++ }
     else if (a === '--cache-dir') cacheDir = resolve(value())
     else if (a === '--no-cache') cacheDir = null
+    else if (a === '--shard') {
+      shard = parseShard(value())
+      if (shard === null) throw new UsageError('--shard takes i/n with 1 <= i <= n <= 64')
+    }
     else throw new UsageError(`unknown argument ${a}`)
   }
   if ((base === null) === (diffFile === null)) throw new UsageError('give exactly one of --base REF or --diff-file FILE')
   if (mergeBase && base === null) throw new UsageError('--merge-base needs --base')
   if (testCmd !== null && testCmd.length === 0) throw new UsageError('--test-cmd is empty')
   if (direct && allTests) throw new UsageError('--direct and --all-tests are mutually exclusive')
-  return { repo, base, diffFile, mergeBase, threshold, timeoutMs, maxMutants, testCmd, allTests, direct, linkNodeModules, json, jobs, cacheDir }
+  return { repo, base, diffFile, mergeBase, threshold, timeoutMs, maxMutants, testCmd, allTests, direct, linkNodeModules, json, jobs, cacheDir, shard }
 }
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e))

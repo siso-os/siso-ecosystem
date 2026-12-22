@@ -17,7 +17,7 @@ claim. Throughput scales with agents only if landing stays green and auditing st
   `<name>.test.ts`. An optional `RUBRIC.md` is its done-list.
 - Auditor contract: a claim about a slice is verified from those 3 files, `npm run ctx <slice>` and the receipt.
   Nothing else is needed.
-- Repo-level auditor entry: `BEDROCK-STATUS.json` (<= 400 bytes: version, grade100, inner-loop bench p50s, lint
+- Repo-level auditor entry: `BEDROCK-STATUS.json` (<= 400 bytes: version, grade100, lint
   budget, skill count, how to update), `REPO-MAP.md` and `corpus/corpus-index.json` are generated, never hand-edited.
 - A PR that changes more than 1 slice door must be split, unless it is a codemod that carries its generator receipt.
 

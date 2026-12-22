@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { nextVersion, prepareRelease, replaceLockfileVersion, replacePackageVersion, runRelease } from './release.ts';
+import { statusText } from './sync-meta.ts';
 
 const ID = ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false'];
 const git = (dir: string, ...args: string[]): string => {
@@ -51,6 +52,8 @@ test('prepareRelease is idempotent: first call bumps tagged version, second call
   }, null, 2) + '\n';
   writeFileSync(join(dir, 'package.json'), pkg);
   writeFileSync(join(dir, 'package-lock.json'), lock);
+  writeFileSync(join(dir, 'shape-budget.json'), '{}');
+  mkdirSync(join(dir, 'skills'));
   git(dir, 'add', '-A');
   git(dir, 'commit', '-q', '-m', 'init');
   git(dir, 'tag', 'v1.0.0');
@@ -58,7 +61,9 @@ test('prepareRelease is idempotent: first call bumps tagged version, second call
   const first = prepareRelease(dir, 'patch');
   assert.equal(first.bumped, true);
   assert.equal(first.version, '1.0.1');
-  assert.deepEqual(first.changed, ['package-lock.json', 'package.json']);
+  assert.deepEqual(first.changed, ['BEDROCK-STATUS.json', 'package-lock.json', 'package.json']);
+  assert.equal(readFileSync(join(dir, 'BEDROCK-STATUS.json'), 'utf8'), statusText(dir));
+  assert.match(statusText(dir), /"version": "1\.0\.1"/);
   const afterFirstPkg = readFileSync(join(dir, 'package.json'), 'utf8');
   const afterFirstLock = readFileSync(join(dir, 'package-lock.json'), 'utf8');
 

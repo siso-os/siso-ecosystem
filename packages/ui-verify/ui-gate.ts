@@ -2,7 +2,7 @@
 //   node ui-gate.ts bombadil <url> [--time-limit=10s] [--width=W] [--height=H] [--spec=F] [--reproduce=T] [--trace-dir=D] [--cookie-file=F] [--header=K=V]
 //   node ui-gate.ts odiff <base.png> <candidate.png>    odiff pixel comparison, any changed pixel or layout fails
 //   node ui-gate.ts csp '<Content-Security-Policy>'     built-in lint: unsafe-inline/eval, bare schemes, *, frame-ancestors, object-src
-// Exit: 0 clean over >0 checked items, 1 a finding (violation, pixel diff, weak CSP), 2 tool missing, refused URL or 0 checked.
+// Exit: 0 clean over >0 checked items, 1 a finding (violation, pixel diff, weak CSP), 2 tool missing, refused URL, 0 checked or nothing pressed.
 import { spawn, spawnSync } from 'node:child_process'
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -101,6 +101,9 @@ export async function runBombadil(url: string, opts: BombadilRunOptions = {}): P
       ? spawnSync(bin, ['trace', '--json', trace], { encoding: 'utf8', maxBuffer: 64 << 20 }).stdout.split('\n').filter((l) => l.startsWith('{')).length : 0
     if (states === 0) return fail2(tool, `bombadil explored 0 states (exit ${r.status}): ${r.out.slice(-400)}`, true)
     const violations = /finding (\d+) violation/.exec(r.out)
+    if (states === 1 && r.status === 0 && !violations && reproduce === undefined) {
+      return fail2(tool, `bombadil loaded the page and pressed nothing in ${limit}: too slow to judge it. Raise --time-limit`, true)
+    }
     if (r.status === 0 && !violations) return { exit: 0, tool, checked: states, findings: [], launched: true }
     if (!violations) return fail2(tool, `bombadil exited ${r.status}: ${r.out.slice(-400)}`, true)
     const findings = [violations[0], ...r.out.split('\n').filter((l) => /^\s+- "/.test(l)).map((l) => l.trim())]
