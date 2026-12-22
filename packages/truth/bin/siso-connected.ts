@@ -5,10 +5,10 @@
 // It lists the files a program loads and uses nothing of (loaded-only); --all adds those no program loads (tools, scripts and types too).
 // With --since REF it judges only the code files added since that commit, and one that is loaded-only fails the run.
 // Exit 0 = listed, or nothing new is unconnected; 1 = new code that no program uses; 2 = usage, or a program does not build.
+import { spawnSync } from 'node:child_process';
 import { statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { gitRead, revParseCommit } from '../../host/index.ts';
 import { declaredPrograms, unconnected, weighPrograms } from '../connected.ts';
 import type { Weight } from '../connected.ts';
 import { walk } from '../lib/inputs.ts';
@@ -29,11 +29,10 @@ function options(): { repo: string; program: string[]; since: string | undefined
 
 /** A moved file is not new; a copy of an old one is, whatever the reader's own Git settings call it. */
 function addedSince(repo: string, ref: string): Set<string> {
-  const base = revParseCommit(repo, ref);
-  if (base === null) return fail(`--since ${ref} is no commit here`);
-  const r = gitRead(repo, ['diff', '--name-only', '--find-renames', '--diff-filter=A', '-z', base, '--']);
-  if (r.status !== 0) return fail(r.err.trim());
-  return new Set(r.out.toString('utf8').split('\0').filter(Boolean));
+  const r = spawnSync('git', ['-C', repo, 'diff', '--name-only', '--find-renames', '--diff-filter=A', '-z', '--end-of-options', ref, '--'],
+    { encoding: 'utf8', maxBuffer: 64 << 20 });
+  if (r.status !== 0) return fail(`--since ${ref} is no commit here: ${r.stderr.trim()}`);
+  return new Set(r.stdout.split('\0').filter(Boolean));
 }
 
 const o = options(), programs = o.program.length > 0 ? o.program : declaredPrograms(o.repo);
