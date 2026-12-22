@@ -13,7 +13,7 @@
 //     kept in step by hand and no machine is set up by hand.
 //   `node .agents/siso-kit.ts --kit-path` prints the resolved pinned kit directory (for package.json scripts).
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -68,8 +68,7 @@ const ORIGIN = process.env['SISO_KIT_ORIGIN'] || 'https://github.com/siso-os/sis
  *  moved in, so two launchers never write one folder. A failure is said and left for the next run: most commands need none. */
 function install(kit: string): void {
   if (!existsSync(join(kit, 'package-lock.json')) || existsSync(join(kit, 'node_modules'))) return;
-  const tmp = `${kit}.npm-${process.pid}`;
-  mkdirSync(tmp, { recursive: true });
+  const tmp = mkdtempSync(`${kit}.npm-`);
   for (const f of ['package.json', 'package-lock.json']) copyFileSync(join(kit, f), join(tmp, f));
   const npm = (...args: string[]): boolean => spawnSync('npm', args, { cwd: tmp, encoding: 'utf8', timeout: 180_000 }).status === 0;
   let ok = npm('ci', '--ignore-scripts', '--prefer-offline', '--no-audit', '--no-fund') && npm('rebuild', '@ast-grep/cli');
@@ -94,7 +93,7 @@ function materialize(ref: string, sources: readonly string[]): string | null {
   const dest = join(STORE, ref);
   const repos = sources.filter((src) => existsSync(src) && git(src, 'rev-parse', '--git-dir').ok);
   const has = (src: string): boolean => git(src, 'cat-file', '-e', `${ref}^{commit}`).ok;
-  const from = repos.find(has) ?? repos.find((src) => git(src, 'fetch', '-q', 'origin', ref).ok && has(src)) ?? ORIGIN;
+  const from = repos.find(has) ?? repos.find((src) => git(src, 'fetch', '-q', 'origin', ref).ok) ?? ORIGIN;
   process.stderr.write(`siso-kit: getting the pinned kit ${ref.slice(0, 12)}, once for this machine.\n`);
   mkdirSync(STORE, { recursive: true });
   const tmp = `${dest}.tmp-${process.pid}`;

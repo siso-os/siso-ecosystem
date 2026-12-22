@@ -30,8 +30,10 @@ function machine(t: TestContext): Machine {
   git(join(root, 'public'), 'commit', '-q', '-m', 'kit');
   const ref = git(join(root, 'public'), 'rev-parse', 'HEAD');
   put('work/app/kit.lock', JSON.stringify({ schema: 'siso.kit-lock/2', bedrockRef: ref }));
-  put('work/app/.agents/siso-kit.ts', readFileSync(join(import.meta.dirname, 'launcher.ts'), 'utf8'));
-  put('path/npm', `#!/bin/sh\necho "$*" >> ${join(root, 'npm.log')}\n[ -z "$NPM_FAILS" ] || exit 1\nmkdir -p node_modules/.bin\n`);
+  put('work/app/.agents/siso-kit.ts', readFileSync(join(import.meta.dirname, '../..', 'packages/kit/launcher.ts'), 'utf8'));
+  // Like npm: it needs both files, and an install that fails has already written half a folder.
+  put('path/npm', ['#!/bin/sh', `echo "$*" >> ${join(root, 'npm.log')}`, '[ -f package.json ] && [ -f package-lock.json ] || exit 1',
+    '[ -n "$NPM_EMPTY" ] || mkdir -p node_modules', '[ -z "$NPM_FAILS" ] || exit 1', '[ -n "$NPM_EMPTY" ] || mkdir -p node_modules/.bin', ''].join('\n'));
   chmodSync(join(root, 'path/npm'), 0o755);
   const base: NodeJS.ProcessEnv = {
     ...process.env, PATH: `${join(root, 'path')}:${process.env['PATH'] ?? ''}`, SISO_KIT_STORE: join(root, 'store'), SISO_KIT_ORIGIN: join(root, 'public'),
@@ -64,10 +66,12 @@ test('a machine that never had the pinned kit gets it from the public repo, with
 
 test('packages that fail to install are said, do not stop the kit, and are tried again', (t) => {
   const m = machine(t);
-  const failed = m.run({ NPM_FAILS: '1' });
-  assert.deepEqual([failed.code, failed.out], [0, 'ran the kit\n'], failed.err);
-  assert.match(failed.err, /packages did not install; the next run tries again/);
-  assert.ok(!existsSync(join(m.kit, 'node_modules')));
+  for (const fault of [{ NPM_FAILS: '1' }, { NPM_EMPTY: '1' }]) {
+    const failed = m.run(fault);
+    assert.deepEqual([failed.code, failed.out], [0, 'ran the kit\n'], failed.err);
+    assert.match(failed.err, /packages did not install; the next run tries again.\nFix: run npm ci in /);
+    assert.ok(!existsSync(join(m.kit, 'node_modules')), 'half an install never reaches the kit');
+  }
   assert.equal(m.run().err, '');
   assert.ok(existsSync(join(m.kit, 'node_modules/.bin')));
 });
@@ -86,4 +90,17 @@ test('a kit that can be had from nowhere is refused, and the message names the p
   const r = m.run({ SISO_KIT_ORIGIN: join(m.app, 'no-such-repo') });
   assert.equal(r.code, 2);
   assert.match(r.err, /in no checkout .* could not be fetched from .*no-such-repo/);
+});
+
+test('a checkout beside the repo that has not seen the commit yet fetches it, before the public repo is asked', (t) => {
+  const m = machine(t);
+  const beside = join(m.app, '..', 'siso-ecosystem'), source = join(m.app, '../../public');
+  git(source, 'commit', '-q', '--allow-empty', '-m', 'later');
+  const later = git(source, 'rev-parse', 'HEAD');
+  git(source, 'reset', '-q', '--hard', 'HEAD~1');
+  git(join(m.app, '..'), 'clone', '-q', source, beside);
+  git(source, 'merge', '-q', '--ff-only', later);
+  putIn(m.app, { 'kit.lock': JSON.stringify({ schema: 'siso.kit-lock/2', bedrockRef: later }) });
+  const r = m.run({ SISO_KIT_ORIGIN: join(m.app, 'no-such-repo') });
+  assert.deepEqual([r.code, r.out], [0, 'ran the kit\n'], r.err);
 });
