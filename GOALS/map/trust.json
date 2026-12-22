@@ -165,7 +165,36 @@
     "rotate a leaked key"
    ],
    "ideal": "No person or program ever holds a key that would be worth stealing.",
-   "needs": []
+   "needs": [],
+   "today": [
+    {
+     "says": "Keep keys out of the code. A commit that holds one is refused here.",
+     "sure": "held",
+     "from": "rules.json#secret-scan"
+    },
+    {
+     "says": "Change a leaked key at once. Taking it out of the code is not enough: 70% of the keys leaked in 2022 still worked in 2024.",
+     "sure": "shown",
+     "from": "https://www.gitguardian.com/state-of-secrets-sprawl-report-2025"
+    },
+    {
+     "says": "Expect it to happen. A study found over 100,000 public repositories with leaked keys, and thousands of new ones every day.",
+     "sure": "shown",
+     "from": "https://www.ndss-symposium.org/ndss-paper/how-bad-can-it-git-characterizing-secret-leakage-in-public-github-repositories/"
+    },
+    {
+     "says": "Keep them away from the agent. Something outside its box adds the key to the calls you have allowed.",
+     "sure": "said",
+     "from": "https://www.youtube.com/watch?v=imFedndyXYQ&t=486s"
+    },
+    {
+     "says": "Prefer keys that live for minutes and open one door.",
+     "sure": "said",
+     "from": "https://www.youtube.com/watch?v=FZoMSupg37E&t=215s"
+    }
+   ],
+   "gap": "Our check knows what common keys look like. An ordinary password in a sentence gets past it.",
+   "next": "Leak a harmless key on purpose, and time how long it takes until somebody notices and it stops working."
   },
   {
    "id": "trust/what-we-install",

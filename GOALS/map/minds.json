@@ -61,7 +61,29 @@
     "lost information between two workers"
    ],
    "ideal": "Nothing that matters is lost, and nothing else is passed on.",
-   "needs": []
+   "needs": [],
+   "today": [
+    {
+     "says": "Leave a file in the project: the goal in the owner's own words, what is proven done, the next step, the choices made and why, and what failed.",
+     "sure": "said",
+     "from": "corpus/strata/19-agents-at-work.json#S19-020"
+    },
+    {
+     "says": "Have every agent update a short log and save its work. The next one can then see where things stand.",
+     "sure": "said",
+     "from": "https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents"
+    },
+    {
+     "says": "Say what you could not check. Otherwise nothing found reads the same as nothing looked at.",
+     "sure": "said",
+     "from": "https://www.youtube.com/watch?v=DxP5aW4VknQ&t=384s"
+    }
+   ],
+   "gap": "We have never tested whether the next agent does better with a note than by reading the project itself.",
+   "failed": [
+    "Passing on a result nobody looked at again. One agent reported 10 dead links, and only 3 were dead: corpus/strata/19-agents-at-work.json#S19-026"
+   ],
+   "next": "Stop the same half-done job many times. Let some agents go on from a note and some from the project alone, and compare."
   },
   {
    "id": "minds/same-files",
@@ -130,7 +152,34 @@
    "ideal": "It asks only what a person alone can decide, once, with a recommendation.",
    "needs": [
     "trust/agents-with-power"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Ask only about money, a sign-in, speaking in somebody's name, or deleting for good. Do everything else and report it.",
+     "sure": "said",
+     "from": "corpus/strata/19-agents-at-work.json#S19-012"
+    },
+    {
+     "says": "Ask once, say what you would do, and carry on with the rest.",
+     "sure": "said",
+     "from": "corpus/strata/19-agents-at-work.json#S19-012"
+    },
+    {
+     "says": "Do not ask about every step. People said yes to 93% of such questions, so the question protected very little.",
+     "sure": "shown",
+     "from": "https://www.anthropic.com/engineering/claude-code-auto-mode"
+    },
+    {
+     "says": "Expect people to loosen the reins. New users let the agent run alone in about 20% of sessions, and experienced ones in over 40%.",
+     "sure": "shown",
+     "from": "https://www.anthropic.com/research/measuring-agent-autonomy"
+    }
+   ],
+   "gap": "A rule for when to ask is only words. An agent that has misunderstood the job does not know that it should ask.",
+   "failed": [
+    "Holds that only one person could lift. They helped to keep 75 hours of finished work from landing: corpus/strata/19-agents-at-work.json#S19-012"
+   ],
+   "next": "Look at every time a person had to correct an agent this month, and count how often a question would have prevented it."
   },
   {
    "id": "minds/good-tools",
@@ -143,7 +192,31 @@
     "tool output is too long"
    ],
    "ideal": "The obvious use of a tool is the right one, and a wrong use says how to fix it.",
-   "needs": []
+   "needs": [],
+   "today": [
+    {
+     "says": "Make a few tools that each do a whole job. A tool for every small step gives the agent more to choose from and more to get wrong.",
+     "sure": "said",
+     "from": "https://www.anthropic.com/engineering/writing-tools-for-agents"
+    },
+    {
+     "says": "Past about ten tools, show only the names and let the agent look up the rest. That took one model from 49% right to 74%, and a newer one from 79.5% to 88.1%.",
+     "sure": "shown",
+     "from": "https://www.anthropic.com/engineering/advanced-tool-use"
+    },
+    {
+     "says": "Name the tool in the page the agent reads first. Making the tool describe itself better did not help.",
+     "sure": "shown",
+     "from": "corpus/strata/19-agents-at-work.json#S19-003"
+    },
+    {
+     "says": "Make it answer at once. Agents had to wait up to 27 seconds for one of ours. It now takes 0.15 seconds.",
+     "sure": "shown",
+     "from": "corpus/strata/19-agents-at-work.json#S19-016"
+    }
+   ],
+   "gap": "We build more than gets used. In two weeks agents ran 170 of our 395 commands, and 68 of them regularly.",
+   "next": "Hide every command nobody has run in a month, and see whether anybody misses one."
   },
   {
    "id": "minds/how-much-harness",
@@ -157,7 +230,36 @@
    "ideal": "The frame holds what must be certain, and shrinks with every better model.",
    "needs": [
     "growth/stronger-models"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Over 70 years, general methods that use more computing have won against knowledge built in by hand.",
+     "sure": "said",
+     "from": "corpus/strata/07-canon-pillars-distillation.json#bitter-lesson"
+    },
+    {
+     "says": "Everything built around a model is a guess about what it cannot do. Write the guess down, and test it again with each new model.",
+     "sure": "said",
+     "from": "https://www.anthropic.com/engineering/harness-design-long-running-apps"
+    },
+    {
+     "says": "Turn what must always hold into a check, and not into more words. A check outlives the model.",
+     "sure": "said",
+     "from": "corpus/strata/19-agents-at-work.json#S19-027"
+    },
+    {
+     "says": "Long guides did not make our agents better. The small model passed 6 of 9 jobs without one, and 5, 4 and 3 with three different ones.",
+     "sure": "shown",
+     "from": "corpus/strata/19-agents-at-work.json#S19-004"
+    }
+   ],
+   "gap": "We add around the model every day, and take away only when somebody complains.",
+   "disagree": {
+    "one": "Take the building away as models improve: https://www.anthropic.com/engineering/harness-design-long-running-apps",
+    "other": "Short guides picked by hand do help. They raised results from 33.9% to 50.5%: https://arxiv.org/abs/2602.12670",
+    "settle": "On the day a new model comes out, do the same jobs with everything, with half and with nothing around it."
+   },
+   "next": "Switch off one piece a week, and put it back only when a result gets worse."
   },
   {
    "id": "minds/instructions",
@@ -213,7 +315,29 @@
    "ideal": "Each job goes to the cheapest model that will get it right, and we know before we start.",
    "needs": [
     "growth/fair-tests"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Give a normal change to the middle model and the reading to the small one. Keep the largest for security, money, stored data and design.",
+     "sure": "said",
+     "from": "corpus/strata/19-agents-at-work.json#S19-001"
+    },
+    {
+     "says": "Start with little thinking time, and give more only when the check fails.",
+     "sure": "said",
+     "from": "corpus/strata/19-agents-at-work.json#S19-002"
+    },
+    {
+     "says": "Let something cheap decide who gets the question. In one study that halved the cost in some cases, with answers just as good.",
+     "sure": "shown",
+     "from": "https://arxiv.org/abs/2406.18665"
+    }
+   ],
+   "gap": "Our own numbers come from three jobs with one run each, and new models have come out since.",
+   "failed": [
+    "Sending the largest model to read file after file. On one day that was 17% of what we spent: corpus/strata/19-agents-at-work.json#S19-010"
+   ],
+   "next": "Keep twenty finished jobs with their checks, and run them on every new model on the day it comes out."
   },
   {
    "id": "minds/nobody-watching",
@@ -228,7 +352,34 @@
    "needs": [
     "memory/long-jobs",
     "trust/agents-with-power"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Work on one thing at a time, save it, and write down where you are. Then nothing is lost when a run ends.",
+     "sure": "said",
+     "from": "https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents"
+    },
+    {
+     "says": "Let a finished job wake the agent. In one long session about 650 of 1,484 steps only looked whether another machine was done.",
+     "sure": "shown",
+     "from": "corpus/strata/19-agents-at-work.json#S19-022"
+    },
+    {
+     "says": "Before it starts, set the most time and money it may use, and let a script stop it there.",
+     "sure": "said",
+     "from": "corpus/strata/19-agents-at-work.json#S19-029"
+    },
+    {
+     "says": "The length of job that models finish half of the time has doubled about every 7 months, so test the limit again and again.",
+     "sure": "shown",
+     "from": "https://metr.org/blog/2025-03-19-measuring-ai-ability-to-complete-long-tasks/"
+    }
+   ],
+   "gap": "Nothing here stops a single run because it has cost too much.",
+   "failed": [
+    "More agents when finished work cannot land. About 75 hours of work landed nothing, because old failing tests blocked everything: corpus/strata/19-agents-at-work.json#S19-014"
+   ],
+   "next": "Give every long run a limit it cannot pass, and count what the limits stop."
   },
   {
    "id": "minds/disagreeing",
