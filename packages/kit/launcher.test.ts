@@ -95,11 +95,9 @@ test('a kit that can be had from nowhere is refused, and the message names the p
 test('a checkout beside the repo that has not seen the commit yet fetches it, before the public repo is asked', (t) => {
   const m = machine(t);
   const beside = join(m.app, '..', 'siso-ecosystem'), source = join(m.app, '../../public');
+  git(join(m.app, '..'), 'clone', '-q', source, beside); // before the commit: a local clone copies every object there is
   git(source, 'commit', '-q', '--allow-empty', '-m', 'later');
   const later = git(source, 'rev-parse', 'HEAD');
-  git(source, 'reset', '-q', '--hard', 'HEAD~1');
-  git(join(m.app, '..'), 'clone', '-q', source, beside);
-  git(source, 'merge', '-q', '--ff-only', later);
   putIn(m.app, { 'kit.lock': JSON.stringify({ schema: 'siso.kit-lock/2', bedrockRef: later }) });
   const r = m.run({ SISO_KIT_ORIGIN: join(m.app, 'no-such-repo') });
   assert.deepEqual([r.code, r.out], [0, 'ran the kit\n'], r.err);
