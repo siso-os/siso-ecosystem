@@ -231,6 +231,15 @@ export async function runOnce(repo: string, list: readonly Step[], useCache: boo
 
 export { changedFiles, siblingTests };
 
+/** The named paths that are not on disk and never were: a slip in the name. A deleted file is known to git, so it is not one. */
+function neverThere(repo: string, files: readonly string[]): string[] {
+  const known = (f: string): boolean => {
+    const log = spawnSync('git', ['-C', repo, 'log', '-1', '--format=%h', '--', f], { encoding: 'utf8' });
+    return log.status === 0 && log.stdout !== '';
+  };
+  return files.filter((f) => !existsSync(join(repo, f)) && !known(f));
+}
+
 /** typecheck always; oxlint, ast-grep and sibling tests over `files` only (none when no code file changed). */
 export function fastSteps(repo: string, files: readonly string[]): Step[] {
   const all = steps(repo);
@@ -307,6 +316,8 @@ async function main(argv: string[]): Promise<number> {
   // --fast with no file checks what the work tree changed (git status): the Stop hook's `npm run check:fast`.
   const fastFiles = v.fast && !positionals.length ? changedFiles(repo) : positionals;
   if (v.fast && fastFiles === null) { process.stderr.write('siso-check: --fast with no file needs a git work tree (or name the files)\n'); return 2; }
+  const slips = v.fast ? neverThere(repo, positionals) : [];
+  if (slips.length) { process.stderr.write(`siso-check: no such file: ${slips.join(', ')}\n`); return 2; }
   const one = 'siso-check: pick one of --fast, --inner, --push, --ci, --cert, --pr, --full\n';
   if ([v.fast, v.inner, v.push, v.ci, v.cert, v.pr, v.full].filter(Boolean).length > 1) { process.stderr.write(one); return 2; }
   let list: Step[];
