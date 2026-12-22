@@ -184,10 +184,13 @@ test('--pr: with the pull request job\'s own lines, a pull request meets every w
   assert.deepEqual(left, ['actionlint', 'shellcheck', 'gitleaks'], 'only the walls that need a scanner the job does not install');
 });
 
-test('old bugs: a pull request puts back the ones it can reach, certification puts back every one', () => {
+test('old bugs: a pull request puts back the ones it can reach, certification puts back every one', (t) => {
   const cmd = (list: readonly Step[]): readonly string[] => list.find((s) => s.name === 'old-bugs')?.cmd ?? [];
   assert.deepEqual(cmd(certSteps(KIT_ROOT)).slice(1), ['packages/vaccines/bin/siso-scar-guards.ts', '--replant', '--base', 'last-release']);
   assert.deepEqual(cmd(prSteps(KIT_ROOT)), [...cmd(certSteps(KIT_ROOT)), '--touched']);
+  const none = makeTmp(t, 'no-scars');
+  put(none, { 'src/a.ts': 'export const a = 1;\n' });
+  assert.deepEqual(cmd(certSteps(none)), [], 'a repo that keeps no ledger has nothing to put back');
 });
 
 test('industry-gold walls are wired into verify and --push (not --inner), and every file they name exists', () => {

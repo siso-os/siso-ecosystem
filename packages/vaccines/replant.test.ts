@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { readLedgers, readPlants, replantScars, touchedSince, unplantedNews } from './replant.ts';
@@ -13,7 +13,8 @@ import { SCAR_GUARD_ENV } from './repo-vaccines.ts';
 // These tests put bugs back in repos of their own, so they still may when they run as somebody's guard.
 delete process.env[SCAR_GUARD_ENV];
 
-const CLI = join(resolve(dirname(fileURLToPath(import.meta.url))), 'bin/siso-scar-guards.ts');
+// Named from the root, so a change to the command is also scored by the test below that runs it.
+const CLI = join(resolve(fileURLToPath(import.meta.url), '../../..'), 'packages/vaccines/bin/siso-scar-guards.ts');
 const PAY = 'export function charge(paid: boolean): number {\n  if (paid) return 0;\n  return 100;\n}\n';
 const BUG = { file: 'src/pay.ts', search: '  if (paid) return 0;\n', replace: '' };
 const CATCHES = "import assert from 'node:assert/strict';\nimport test from 'node:test';\nimport { charge } from './pay.ts';\n"
@@ -68,16 +69,27 @@ test('a plant that cannot be tried is broken, never caught', () => {
     row('GONE', 'src/catches.test.ts', { ...BUG, search: 'no such line' }), row('RED', 'src/red.test.ts', BUG),
     row('NOT-A-TEST', 'src/pay.ts', BUG), row('EDITS-TEST', 'src/catches.test.ts', { ...BUG, file: 'src/catches.test.ts' }),
     row('SHAPE', 'src/catches.test.ts', { file: 'src/pay.ts' }), row('SYNTAX', 'src/catches.test.ts', { ...BUG, replace: '  if (paid {\n' }),
-    row('SHELL', 'src/$(x).test.ts', BUG),
+    row('SHELL', 'src/$(x).test.ts', BUG), row('SPACE', 'src/a b.test.ts', BUG), { machineGuard: 'src/pay.ts', plant: BUG },
   ], (repo) => {
+    writeFileSync(join(repo, 'src/a b.test.ts'), CATCHES);
     const r = replantScars(repo, readLedgers(repo, ['SCARS.json']), undefined, { jobs: 2 });
-    assert.deepEqual(r.rows.map((x) => x.status), Array.from({ length: 7 }, () => 'broken'));
+    assert.deepEqual(r.rows.map((x) => x.status), Array.from({ length: 9 }, () => 'broken'));
     const why = Object.fromEntries(r.rows.map((x) => [x.scar, x.detail]));
     assert.match(why['GONE'] ?? '', /not found/);
     assert.match(why['NOT-A-TEST'] ?? '', /is not a test/);
     assert.match(why['EDITS-TEST'] ?? '', /edits a test/);
     assert.match(why['SHAPE'] ?? '', /needs file, search and replace/);
+    assert.match(why['SPACE'] ?? '', /plain path/);
+    assert.match(why['scars[8]'] ?? '', /is not a test/, 'a row with no id is named by its place');
     assert.deepEqual([r.ok, r.caught], [false, 0]);
+  });
+});
+
+test('a runner that never started is told as it said it, not as a guard that noticed', () => {
+  withRepo([row('REAL', 'src/catches.test.ts', BUG)], (repo) => {
+    const [r] = replantScars(repo, readLedgers(repo, ['SCARS.json']), undefined, { timeoutSec: 0 }).rows;
+    assert.equal(r?.status, 'broken');
+    assert.match(r.detail, /usage|--timeout/);
   });
 });
 
@@ -141,8 +153,10 @@ test('against a base: a planted row that goes needs a reason, an id is used once
     assert.deepEqual(news(), ['KEPT is gone']);
     retire('done');
     assert.deepEqual(news(), ['KEPT is gone'], 'a word is no reason');
-    retire('the relay seals every paid room itself now');
-    assert.deepEqual(news(), []);
+    for (const why of ['ten letter', 'the relay seals every paid room itself now']) {
+      retire(why);
+      assert.deepEqual(news(), [], why);
+    }
     save(repo, [row('OLD', 'src/catches.test.ts'), row('OLD', 'src/hollow.test.ts'), row('KEPT', 'src/catches.test.ts', BUG)]);
     assert.deepEqual(news(), ['OLD: the id OLD is used twice in SCARS.json']);
     save(repo, [row('OLD', 'src/catches.test.ts'), row('KEPT', 'src/catches.test.ts', BUG), { ...row('NULL', 'src/catches.test.ts'), plant: null }]);
@@ -170,6 +184,9 @@ test('against a base: a new row needs its bug, no row may lose it, and an old ba
     save(repo, [row('OLD', 'src/catches.test.ts'), row('KEPT', 'src/catches.test.ts', BUG), row('NEW', 'src/catches.test.ts', BUG)]);
     assert.deepEqual(unplantedNews(repo, base, ['SCARS.json']), []);
     assert.throws(() => unplantedNews(repo, 'no-such-ref', ['SCARS.json']), /is not a commit/);
+    writeFileSync(join(repo, 'more.json'), ledger([row('NEW', 'src/catches.test.ts')]));
+    const two = unplantedNews(repo, base, ['SCARS.json', 'more.json']).join('\n');
+    assert.match(two, /^more\.json#NEW: new, with no plant/, 'a second ledger goes by its own name');
   });
 });
 
@@ -222,8 +239,17 @@ test('the command: 0 when every bug is caught, 1 on a hollow guard or a debt, 2 
     assert.match(near.stdout, /0 of 0 caught by their guard; 1 of 1 rows carry their bug; only what changed since/);
     assert.equal(run('--replant', '--base', 'last-release').status, 2, 'no release to compare with');
     git(repo, 'tag', 'v1.0.0');
-    assert.match(run('--replant', '--base', 'last-release', '--jobs', '1').stdout, /PASS old bugs put back: 1 of 1/);
-    assert.equal(run('--base', 'x').status, 2);
+    assert.match(run('--replant', '--base', 'last-release', '--jobs', '1').stdout, /PASS old bugs put back: 1 of 1 .* rows carry their bug\n$/);
+    save(repo, [row('REAL', 'src/catches.test.ts', BUG), row('NEW', 'src/catches.test.ts')]);
+    const since = run('--replant', '--base', 'last-release', '--touched', '--json');
+    assert.deepEqual([since.status, /"debts": \[\n {4}"NEW: new, with no plant/.test(since.stdout)], [1, true], since.stdout + since.stderr);
+    writeFileSync(join(repo, 'more.json'), ledger([row('REAL', 'src/hollow.test.ts', BUG)]));
+    const both = run('--replant', '--ledger', 'SCARS.json', '--ledger', 'more.json', '--only', 'more.json#REAL', '--timeout', '60');
+    assert.match(both.stdout, /^MISSED more\.json#REAL .*\nFAIL old bugs put back: 0 of 1 caught by their guard; 2 of 3 rows/);
+    for (const [flag, ...value] of [['--ledger', 'x'], ['--base', 'x'], ['--touched'], ['--only', 'x'], ['--jobs', '1'], ['--timeout', '1']]) {
+      const alone = run(String(flag), ...value);
+      assert.deepEqual([alone.status, alone.stderr.split('\n')[0]], [2, `siso-scar-guards: ${String(flag)} needs --replant`]);
+    }
     for (const args of [['--touched'], ['--jobs', '0'], ['--only', 'NOPE'], ['--base', 'nope'], ['--ledger', 'none.json']]) {
       assert.equal(run('--replant', ...args).status, 2, args.join(' '));
     }

@@ -1,7 +1,7 @@
 // What counts as a kill, on the TAP node --test prints. The verdict must not depend on where the pipe cut the output.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { failedOnAssertion, killedByAssertion } from './kill.ts';
+import { failedOnAssertion, killedByAssertion, killReason, ON_ASSERTION } from './kill.ts';
 import { runCmd } from './run.ts';
 
 const failed = (n: number, error: string, code: string, pad = ''): string =>
@@ -36,6 +36,11 @@ test('a report still arriving decides nothing; one that names no code counts onl
   assert.equal(failedOnAssertion(ASSERTED.slice(0, ASSERTED.lastIndexOf('  ...'))), false, 'the report is not finished');
   const plain = 'not ok 1 - t1\n';
   assert.deepEqual([failedOnAssertion(plain), killedByAssertion(plain), killedByAssertion('ok 1 - t1\n')], [false, true, false]);
+});
+
+test('a kill says whether an assertion failed or the test only crashed', () => {
+  const crashed = failed(1, 'fee is not defined', 'ERR_TEST_FAILURE');
+  assert.deepEqual([killReason(ASSERTED), killReason(crashed) === ON_ASSERTION, killedByAssertion(crashed)], [ON_ASSERTION, false, true]);
 });
 
 test('a run ends at the first finished kill, and not before', async () => {
