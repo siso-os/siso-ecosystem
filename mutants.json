@@ -1061,6 +1061,26 @@
       "author": "re-audit #3 planter (V14; the killing test is a separate family)"
     },
     {
+      "id": "M-UNCERTIFIED-ONLY-WARNS-ON-PR",
+      "invariant": "tools.flywheel-fresh",
+      "file": "bin/siso-flywheel-fresh.ts",
+      "search": "  if (uncertified && process.env['GITHUB_EVENT_NAME'] === 'pull_request') {",
+      "replace": "  if (uncertified) {",
+      "test": "node --test bin/siso-flywheel-fresh.test.ts",
+      "tier": "unit",
+      "author": "CI-100x (an uncertified change the merge queue lets in)"
+    },
+    {
+      "id": "M-BAD-EVIDENCE-ONLY-WARNS",
+      "invariant": "tools.flywheel-fresh",
+      "file": "bin/siso-flywheel-fresh.ts",
+      "search": "uncertified: signed && livePlane !== plane",
+      "replace": "uncertified: true",
+      "test": "node --test bin/siso-flywheel-fresh.test.ts",
+      "tier": "unit",
+      "author": "CI-100x (forged or missing evidence shown as only waiting)"
+    },
+    {
       "id": "M-V113-V14-READER",
       "invariant": "tools.doc-gc",
       "file": "packages/docgc/corpus.ts",

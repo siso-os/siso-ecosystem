@@ -6,27 +6,31 @@
     {
       "exit": 0,
       "harnessOk": true,
-      "tests": 5
+      "tests": 7
     },
     {
       "exit": 0,
       "harnessOk": true,
-      "tests": 5
+      "tests": 7
     }
   ],
   "inputs": {
     "files": 2,
-    "sha256": "e7d05ecf5b83e5ef81c8e7d0950ca6ae3139c5d4946fcd7daf14e29fb8253d28"
+    "sha256": "69922247c8bbecf7b74149377d3268ba73dab2afd62a74474207a7abf31d2de0"
   },
   "planted": {
     "mutants": [
       "M-V113-V14-TREE",
-      "M-V113-V14-CHANGED"
+      "M-V113-V14-CHANGED",
+      "M-UNCERTIFIED-ONLY-WARNS-ON-PR",
+      "M-BAD-EVIDENCE-ONLY-WARNS"
     ],
     "killed": [
       "M-V113-V14-TREE",
-      "M-V113-V14-CHANGED"
+      "M-V113-V14-CHANGED",
+      "M-UNCERTIFIED-ONLY-WARNS-ON-PR",
+      "M-BAD-EVIDENCE-ONLY-WARNS"
     ]
   },
-  "ms": 2401
+  "ms": 100408
 }

@@ -6,6 +6,9 @@
 // edit with no bump stayed green. Now receipts bind the enforcement plane via `planeSha256` (survives squash-merge,
 // rebase-merge, and shallow clones, optionally Ed25519-signed under packages/teeth/proof-signer.json), with full legacy
 // commit-tree + squash tree-without-receipt verification when `planeSha256` is absent.
+// A pull request has to be pushed before CI can certify it, so there `uncertified` (this version has no run yet, or
+// enforcement code changed since it) is a warning; bad evidence is still red. The merge queue, main and a local run
+// refuse both, and the queue is the only way into main.
 //   siso-flywheel-fresh.ts [--repo DIR] [--require-signature]   exit 0 fresh, 1 stale/missing, 2 unreadable
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -18,6 +21,7 @@ import { canonical, PLANE_PATHS, readSigner, SIGNER_FILE, verifyEd25519 } from '
 
 const RUN = /^RUN-(\d+)\.(\d+)\.(\d+)\.json$/;
 const FIX = 'run the flywheel router on this tree (npm run next, after its R0 refreshes) and commit docs/flywheel/RUN-<version>.json';
+const CERTIFY = 'gh workflow run verify.yml --ref <this branch> -f certify=true, then commit its docs/flywheel/RUN-<version>.json';
 const semver = (f: string): number[] => (RUN.exec(f) ?? []).slice(1, 4).map(Number);
 const newer = (a: string, b: string): number => { const x = semver(a), y = semver(b); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return (x[i] ?? 0) - (y[i] ?? 0); return 0; };
 
@@ -93,25 +97,33 @@ function evidenceProblems(repo: string, file: string, o: Record<string, unknown>
   return out;
 }
 
+/** `uncertified`: certifying this tree is all that is missing. False when fresh, and when the evidence itself is bad. */
+export interface FlywheelState { readonly problems: string[]; readonly uncertified: boolean }
+const bad = (problems: string[]): FlywheelState => ({ problems, uncertified: false });
+
 /** The problems with the flywheel receipts of `repo` (empty = fresh). Throws when package.json cannot be read. */
-export function flywheelProblems(repo: string, opts: { readonly requireSignature?: boolean } = {}): string[] {
+export const flywheelProblems = (repo: string, opts: { readonly requireSignature?: boolean } = {}): string[] => flywheelState(repo, opts).problems;
+
+export function flywheelState(repo: string, opts: { readonly requireSignature?: boolean } = {}): FlywheelState {
   const pkg: unknown = JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8'));
   const version = typeof pkg === 'object' && pkg !== null && 'version' in pkg && typeof pkg.version === 'string' ? pkg.version : '';
-  if (version === '') return ['package.json has no version'];
+  if (version === '') return bad(['package.json has no version']);
   const dir = join(repo, 'docs', 'flywheel');
   const runs = existsSync(dir) ? readdirSync(dir).filter((f) => RUN.test(f)).toSorted(newer) : [];
   const last = runs.at(-1);
-  if (last === undefined) return [`no docs/flywheel/RUN-*.json: package.json is ${version} and the flywheel never ran`];
-  if (last !== `RUN-${version}.json`) return [`the newest flywheel run is ${last}, but package.json is ${version}`];
+  if (last === undefined) return bad([`no docs/flywheel/RUN-*.json: package.json is ${version} and the flywheel never ran`]);
+  if (last !== `RUN-${version}.json`) {
+    return { problems: [`the newest flywheel run is ${last}, but package.json is ${version}`], uncertified: newer(`RUN-${version}.json`, last) > 0 };
+  }
   let r: unknown;
-  try { r = readJsonFile(join(dir, last)); } catch { return [`docs/flywheel/${last} is not JSON`]; }
+  try { r = readJsonFile(join(dir, last)); } catch { return bad([`docs/flywheel/${last} is not JSON`]); }
   const o = typeof r === 'object' && r !== null ? (r as Record<string, unknown>) : {};
   const out: string[] = [];
   if (o['schema'] !== 'siso.flywheel-run/1') out.push(`docs/flywheel/${last}: schema is not siso.flywheel-run/1`);
   if (o['version'] !== version) out.push(`docs/flywheel/${last}: its version field says ${JSON.stringify(o['version'])}, not ${version}`);
   if (typeof o['tree'] !== 'string' || !/^[0-9a-f]{40}$/.test(o['tree'])) out.push(`docs/flywheel/${last}: tree is not a 40-hex git tree id`);
   if (o['state'] === 'blocked') out.push(`docs/flywheel/${last}: the run ended blocked (an R0 refresh failed)`);
-  if (out.length > 0) return out;
+  if (out.length > 0) return bad(out);
   const file = `docs/flywheel/${last}`, tree = String(o['tree']);
   const plane = typeof o['planeSha256'] === 'string' ? o['planeSha256'] : null;
   const sig = typeof o['ed25519'] === 'string' ? o['ed25519'] : null;
@@ -120,19 +132,21 @@ export function flywheelProblems(repo: string, opts: { readonly requireSignature
     if (pub === null) out.push(`${file}: ${SIGNER_FILE} is missing or invalid; cannot verify receipt signature`);
     else if (sig === null || !verifyEd25519(flywheelWitness(o), sig, pub)) out.push(`${file}: invalid or missing Ed25519 signature`);
   }
+  const signed = out.length === 0;
   if (plane !== null) {
-    if (!/^[0-9a-f]{64}$/.test(plane)) return [...out, `${file}: planeSha256 is not a 64-hex SHA-256`];
+    if (!/^[0-9a-f]{64}$/.test(plane)) return bad([...out, `${file}: planeSha256 is not a 64-hex SHA-256`]);
     const livePlane = computePlaneSha256(repo);
     out.push(...evidenceProblems(repo, file, o, 'WORKTREE'));
     if (livePlane !== plane) {
       out.push(`enforcement code changed since the run's plane ${plane.slice(0, 12)} (live ${livePlane.slice(0, 12)}): bump the version and run the flywheel again`);
     }
-    return out;
+    return { problems: out, uncertified: signed && livePlane !== plane };
   }
   const commit = commitOfTree(repo, tree);
   if (commit === null) {
     const shallow = git(repo, ['rev-parse', '--is-shallow-repository']).out.trim() === 'true';
-    return [`${file}: tree ${tree.slice(0, 12)} is no commit's tree in this history${shallow ? ' (a shallow clone: fetch-depth: 0)' : ''}: a made-up receipt`];
+    const why = shallow ? ' (a shallow clone: fetch-depth: 0)' : '';
+    return bad([`${file}: tree ${tree.slice(0, 12)} is no commit's tree in this history${why}: a made-up receipt`]);
   }
   out.push(...evidenceProblems(repo, file, o, commit));
   const changed = [...git(repo, ['diff', '--name-only', commit, '--']).out.split('\n'),
@@ -142,7 +156,7 @@ export function flywheelProblems(repo: string, opts: { readonly requireSignature
     const shown = names.slice(0, 5).join(', ') + (names.length > 5 ? ` and ${names.length - 5} more` : '');
     out.push(`enforcement code changed since the run's tree ${tree.slice(0, 12)} (${shown}): bump the version and run the flywheel again`);
   }
-  return out;
+  return { problems: out, uncertified: signed && names.length > 0 };
 }
 
 export function main(argv: readonly string[]): number {
@@ -151,14 +165,19 @@ export function main(argv: readonly string[]): number {
     const v = parseArgs({ args: [...argv], options: { repo: { type: 'string', default: '.' }, 'require-signature': { type: 'boolean', default: false } } }).values;
     repo = v.repo; requireSignature = v['require-signature'];
   } catch (e) { process.stderr.write(`siso-flywheel-fresh: ${e instanceof Error ? e.message : String(e)}\n`); return 2; }
-  let problems: string[];
+  let state: FlywheelState;
   try {
-    problems = flywheelProblems(resolve(repo), { requireSignature });
+    state = flywheelState(resolve(repo), { requireSignature });
   } catch (e) {
     process.stderr.write(`siso-flywheel-fresh: cannot read package.json: ${e instanceof Error ? e.message : String(e)}\n`);
     return 2;
   }
+  const { problems, uncertified } = state;
   if (problems.length === 0) { process.stdout.write('siso-flywheel-fresh: the newest flywheel run names this version\n'); return 0; }
+  if (uncertified && process.env['GITHUB_EVENT_NAME'] === 'pull_request') {
+    process.stdout.write(`::warning title=Not certified yet::${problems.join('; ')}. The merge queue refuses it until this passes: ${CERTIFY}\n`);
+    return 0;
+  }
   for (const p of problems) process.stdout.write(`FAIL flywheel-fresh: ${p}\n`);
   process.stdout.write(`  fix: ${FIX}\n`);
   return 1;

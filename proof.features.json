@@ -1846,6 +1846,18 @@
      "file": "bin/siso-flywheel-fresh.ts",
      "from": "  if (names.length > 0) {",
      "to": "  if (names.length > 99) {"
+    },
+    {
+     "id": "M-UNCERTIFIED-ONLY-WARNS-ON-PR",
+     "file": "bin/siso-flywheel-fresh.ts",
+     "from": "  if (uncertified && process.env['GITHUB_EVENT_NAME'] === 'pull_request') {",
+     "to": "  if (uncertified) {"
+    },
+    {
+     "id": "M-BAD-EVIDENCE-ONLY-WARNS",
+     "file": "bin/siso-flywheel-fresh.ts",
+     "from": "uncertified: signed && livePlane !== plane",
+     "to": "uncertified: true"
     }
    ]
   },

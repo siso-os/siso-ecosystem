@@ -579,7 +579,7 @@
       "grade": "MEASURED",
       "provenance": "trial/1",
       "source": "packages/radar/test/oxlint-tsgolint.test.ts",
-      "machine": "linux/arm64 node v22.23.5",
+      "machine": "darwin/arm64 node v22.23.3",
       "n": 20,
       "verdict": "PROMOTE",
       "multiplier": null,
@@ -590,7 +590,7 @@
         "misses": 0,
         "falsePositives": 0
       },
-      "inputsSha256": "6158754380b263af3fff0de2c68a6b8e98be04c6aaade43f5b0597c8fee6c6fc",
+      "inputsSha256": "3073dfcc5118d02657326ad775ac2ec2845ac64354eb88405b8a46e271e8dbe4",
       "caveats": [
         "integrated",
         "unreported dropped awaits"

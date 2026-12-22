@@ -6,6 +6,7 @@
 //   siso-check.ts --push                  before a push: every wall but bench and flywheel-fresh; proofs checked fresh
 //   siso-check.ts --ci                    CI's heavy job: every wall but gold-suites (its test:cold runs them); proofs fresh
 //   siso-check.ts --cert                  release certify check.json: --push minus gold-suites (pass^k runs them 3x)
+//   siso-check.ts --pr                    what --cert checks and CI's pull request job does not already run
 // HMAC-SHA256 gate cache (.out/gate-cache.json, key in .git/siso-cache-key); NEVER_CACHED steps always run.
 // Exit: 0 every step green, 1 a step red, 2 bad usage.
 import { spawn, spawnSync } from 'node:child_process';
@@ -102,6 +103,8 @@ export function steps(repo: string): Step[] {
     { name: 'radar', cmd: [NODE, 'packages/radar/bin/siso-radar-bench.ts', '--check'] },
     { name: 'repo-map', cmd: [NODE, 'packages/fleet/map-gen.ts', '--repo', '.', '--check'] },
     { name: 'skills', cmd: [NODE, 'evals/verify-skills.ts'] },
+    // Its inputs change with every version bump (package-lock.json, then the radar's receipt), and only a test in certification said so.
+    { name: 'compute-catalogue', cmd: ['python3', '-I', 'skills/agent-compute-ecosystem/build.py', '--check'] },
     { name: 'bench', cmd: [NODE, 'bin/siso-bench.ts', '--check', '--runs', '3', '--multiplier', process.env['CI'] ? '4' : '3'] },
     { name: 'crater', cmd: [NODE, '--test', 'packages/kit/crater.test.ts'] },
     { name: 'wiring-audit', cmd: [NODE, 'packages/fleet/bin/wiring-audit.ts', '.', '--strict-wiring'] },
@@ -257,6 +260,11 @@ export const ciSteps = (repo: string, certifying = false): Step[] =>
   fresh(repo, certifying ? ['gold-suites', 'flywheel-fresh'] : ['gold-suites']);
 /** Release certify check.json: every static/lock/gate wall, without bench, flywheel-fresh or gold-suites (pass^k runs them 3x). */
 export const certSteps = (repo: string): Step[] => fresh(repo, ['bench', 'flywheel-fresh', 'gold-suites']);
+/** Walls the pull request job runs on lines of its own, then the three that need a scanner it does not install. */
+const PR_ELSEWHERE = new Set(['typecheck', 'oxlint', 'ast-grep-scan', 'gates', 'oss-check', 'locks', 'receipts-fresh',
+  'gitleaks', 'actionlint', 'shellcheck']);
+/** A pull request meets certification's other walls here, not minutes into a certification run. */
+export const prSteps = (repo: string): Step[] => certSteps(repo).filter((s) => !PR_ELSEWHERE.has(s.name));
 
 function treeSha(repo: string, given: string | undefined): string | null {
   if (given) return given;
@@ -274,7 +282,8 @@ async function main(argv: string[]): Promise<number> {
   }
   let v: {
     json?: boolean; compact?: boolean; runs?: string; out?: string; tree?: string; 'no-cache'?: boolean; only?: string;
-    repo?: string; fast?: boolean; 'only-tests'?: boolean; inner?: boolean; push?: boolean; ci?: boolean; certifying?: boolean; cert?: boolean; full?: boolean;
+    repo?: string; fast?: boolean; 'only-tests'?: boolean; inner?: boolean; push?: boolean; ci?: boolean; certifying?: boolean;
+    cert?: boolean; pr?: boolean; full?: boolean;
   };
   let positionals: string[];
   try {
@@ -283,7 +292,7 @@ async function main(argv: string[]): Promise<number> {
       tree: { type: 'string' }, 'no-cache': { type: 'boolean' }, only: { type: 'string' }, repo: { type: 'string' },
       'only-tests': { type: 'boolean' }, fast: { type: 'boolean' },
       inner: { type: 'boolean' }, push: { type: 'boolean' }, ci: { type: 'boolean' }, certifying: { type: 'boolean' },
-      cert: { type: 'boolean' }, full: { type: 'boolean' },
+      cert: { type: 'boolean' }, pr: { type: 'boolean' }, full: { type: 'boolean' },
     } }));
   } catch (e) {
     process.stderr.write(`siso-check: ${e instanceof Error ? e.message : String(e)}\n`);
@@ -295,8 +304,8 @@ async function main(argv: string[]): Promise<number> {
   // --fast with no file checks what the work tree changed (git status): the Stop hook's `npm run check:fast`.
   const fastFiles = v.fast && !positionals.length ? changedFiles(repo) : positionals;
   if (v.fast && fastFiles === null) { process.stderr.write('siso-check: --fast with no file needs a git work tree (or name the files)\n'); return 2; }
-  const one = 'siso-check: pick one of --fast, --inner, --push, --ci, --cert, --full\n';
-  if ([v.fast, v.inner, v.push, v.ci, v.cert, v.full].filter(Boolean).length > 1) { process.stderr.write(one); return 2; }
+  const one = 'siso-check: pick one of --fast, --inner, --push, --ci, --cert, --pr, --full\n';
+  if ([v.fast, v.inner, v.push, v.ci, v.cert, v.pr, v.full].filter(Boolean).length > 1) { process.stderr.write(one); return 2; }
   if (v.certifying && !v.ci) { process.stderr.write('siso-check: --certifying only goes with --ci\n'); return 2; }
   let list: Step[];
   if (v.fast) list = fastSteps(repo, fastFiles ?? []);
@@ -304,6 +313,7 @@ async function main(argv: string[]): Promise<number> {
   else if (v.push) list = pushSteps(repo);
   else if (v.ci) list = ciSteps(repo, v.certifying);
   else if (v.cert) list = certSteps(repo);
+  else if (v.pr) list = prSteps(repo);
   else list = steps(repo);
   if (v['only-tests']) {
     if (!v.fast) { process.stderr.write('siso-check: --only-tests requires --fast\n'); return 2; }

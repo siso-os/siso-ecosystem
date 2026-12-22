@@ -414,6 +414,7 @@ test('verify --no-typecheck --no-test skips only those two phases, still runs li
   const testRed = runCli('--no-typecheck');
   assert.equal(testRed.status, 1, testRed.stdout + testRed.stderr);
   assert.match(testRed.stdout, /^verify: RED \(typecheck skipped \(--no-typecheck\); 0 finding\(s\); tests RED:/m);
+  assert.match(testRed.stdout, /^not ok 1 - fails :: Expected values to be strictly equal/m, 'a red run names the failing test and its error');
 
   // Fix test; default verify runs everything cleanly.
   put(dir, {
