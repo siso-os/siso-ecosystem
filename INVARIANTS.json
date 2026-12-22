@@ -674,6 +674,18 @@
       "reviewBy": "2027-03-22"
     },
     {
+      "id": "hear-users.walls",
+      "module": "hear-users",
+      "statement": "A site's owner hears what failed for a visitor and nothing the visitor sent, and it is off until the site says where it tells them",
+      "harm": 3,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: hear-users.walls"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-22"
+    },
+    {
       "id": "kit.adopt",
       "module": "kit",
       "statement": "siso adopt copies a module with its test, merges later versions with the client's own edits, and never overwrites a client's file",

@@ -31,6 +31,7 @@ except the final `--apply`.
 | Quality checks, agent rules, CI | `bin/siso-kit.ts` | Stamped in, pinned by `kit.lock` |
 | Regression runner, anti-fake checks, parity ledger, database role guard | `bin/siso.ts adopt` | Copied in, pinned by `.upstream-graft.json` |
 | Approvals: one person proposes, another approves exactly that, it happens once | `bin/siso.ts adopt --add approvals` | Copied to `packages/approvals` with its database tables, pinned by `.upstream-graft.json` |
+| Hear when something fails for a real visitor | `bin/siso.ts adopt --add hear-users` | Copied to `packages/hear-users`, pinned by `.upstream-graft.json` |
 | Rules for a ledger and permissions | `bin/siso.ts adopt --add business-core` | Copied to `packages/business-core`, pinned by `.upstream-graft.json` |
 | Money, parsing, retries, safe logging | `packages/contract` | **Not yet:** import from a checkout only |
 | Postgres test cluster, migration safety, query types | `packages/db` | Development only, from a checkout |
@@ -42,13 +43,15 @@ it. The ledger and permissions are rules with no storage: the client saves the r
 in the same file keeps everything in memory. It shows the correct behaviour, but a live client needs one that
 writes to Postgres.
 
-Three rules to follow when you use them:
+Rules to follow when you use them:
 
 - Give `validateRoles` the list of every permission your app checks. A misspelt "deny" is then an error, not a hole.
 - Build the approval's `ask` from what is about to happen, not from what was stored, and `start` it right before you act.
   If anything changed since the person read it, `start` refuses.
 - When the act leaves your database (a payment, a post, an email), commit `start` first, act, then `finish`. A crash in
   between leaves it `started`: check whether it happened before anyone tries again. It is never repeated by itself.
+- `hear-users` collects something new from visitors. Say so on the site's privacy page first, then turn it on by naming that
+  page. An agent may read its report, which holds nothing a visitor wrote. The `visitor_words` column is for people only.
 - Never start a `commit` inside another `commit`. It is refused, because one of the two would be lost.
 
 `node bin/siso.ts store search <word>` searches the catalog of business blocks. Read each block's `status` before you
