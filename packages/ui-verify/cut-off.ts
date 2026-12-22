@@ -53,17 +53,17 @@ async function open(browser: Browser, url: string, cut: Cut | null, enough: Enou
       return cut === null || !aimed.includes(cut);
     });
     const why = await page.open(url, 20_000);
-    if (why !== null) return { seen: { lines: [], alerts: [] }, asked, why };
-    let last = '';
+    const looks = why === null ? PATIENCE_MS / STEP_MS : 0;
+    let seen: Seen = { lines: [], alerts: [] };
     let same = 0;
-    for (let spent = 0; ; spent += STEP_MS) {
+    for (let look = 0; look < looks; look++) {
       await page.wait(STEP_MS);
-      const seen = await see(page);
-      const now = seen.lines.join('\n');
-      same = now === last ? same + 1 : 0;
-      last = now;
-      if (spent + STEP_MS >= PATIENCE_MS || enough(seen, same >= STILL_LOOKS)) return { seen, asked, why };
+      const now = await see(page);
+      same = look > 0 && now.lines.join('\n') === seen.lines.join('\n') ? same + 1 : 0;
+      seen = now;
+      if (enough(seen, same >= STILL_LOOKS)) break;
     }
+    return { seen, asked, why };
   } finally {
     await page.close();
   }
