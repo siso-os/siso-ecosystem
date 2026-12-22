@@ -355,6 +355,26 @@
    "q": "what goes in the note for the agent that takes over",
    "also": "handoff",
    "problem": "minds/handing-over"
+  },
+  {
+   "q": "we sent a bill with the wrong amount, how do I fix it",
+   "also": "invoice credit note",
+   "problem": "trust/sending-a-bill"
+  },
+  {
+   "q": "do invoice numbers have to follow on from each other",
+   "also": "sequential number vat",
+   "problem": "trust/sending-a-bill"
+  },
+  {
+   "q": "how do we make sure two people approve a payment",
+   "also": "four eyes maker checker",
+   "problem": "trust/second-person"
+  },
+  {
+   "q": "can the person who asked also approve it",
+   "also": "segregation of duties approval",
+   "problem": "trust/second-person"
   }
  ],
  "elsewhere": [
