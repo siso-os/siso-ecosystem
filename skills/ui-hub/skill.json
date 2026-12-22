@@ -1,1 +1,1 @@
-{"schema":"siso.skill-eval/1","machineGate":"packages/agent-kit/agent-kit.test.ts","skillSha256":"a2ec5902f3ba6ac9729255abc8063b5b08dd89528662757d227d74531b0394e9","when":"before building any screen, page or component."}
+{"schema":"siso.skill-eval/1","machineGate":"packages/agent-kit/ui-pack.test.ts","skillSha256":"a2ec5902f3ba6ac9729255abc8063b5b08dd89528662757d227d74531b0394e9","when":"before building any screen, page or component."}

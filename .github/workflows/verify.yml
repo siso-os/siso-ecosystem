@@ -452,6 +452,29 @@ jobs:
           --inductive=indInv,indInit packages/formal/live-promotion.qnt
       # releaseEnds (nothing hangs in `watching`) is checked by nothing yet, and says so (bugs.json AUDIT-111-P06b): Apalache
       # refuses its fairness, and the old bare step here was green only because quint's y/N prompt exits 0 on a closed stdin.
+  tag:
+    # Clients compare their pin with the newest tag, so a certified version tags itself once main passes the whole tree.
+    needs: [heavy, formal]
+    if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          v=$(jq -er '.version | select(test("^[0-9]+[.][0-9]+[.][0-9]+$"))' package.json)
+          tagged=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v$v" --jq "[.[] | select(.ref == \"refs/tags/v$v\")] | length")
+          if [ "$GITHUB_REF" = refs/heads/main ] && [ -f "docs/flywheel/RUN-$v.json" ] && [ "$tagged" = 0 ]; then
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/v$v" -f sha="$GITHUB_SHA" --jq .ref
+          else
+            echo "nothing to tag: v$v is tagged already, has no certification record, or this is not main"
+          fi
   rehearsal:
     if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
     runs-on: ${{ vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}

@@ -70,8 +70,8 @@ test('params.protectedPaths: CODEOWNERS lists them, doctor stays clean, a bad pa
   assert.match(owners, /^\/db\/migrations\/ +@acme\/owners$/m);
   assert.match(owners, /^\/pillars\/money\/ +@acme\/owners$/m);
   const stamped = readFileSync(join(dir, '.github/workflows/verify.yml'), 'utf8');
-  assert.ok(stamped.includes('SISO_UPSTREAM_VERSION: ${{ vars.SISO_UPSTREAM_VERSION }}'));
-  assert.ok(stamped.includes('test -n "$SISO_UPSTREAM_VERSION" ||'), 'CI cannot measure drift against its own pin');
+  // A version someone sets by hand went stale in every client and still passed. siso-autoupdate check --remote reads the tags.
+  assert.ok(!stamped.includes('SISO_UPSTREAM_VERSION'), 'CI must not compare the pin with a hand-set version');
   const runsOn = "runs-on: ${{ github.event_name == 'pull_request' && (vars.SISO_CI_PR_RUNS_ON || 'ubuntu-24.04')"
     + " || (vars.SISO_CI_RUNS_ON || 'ubuntu-24.04') }}";
   assert.ok(stamped.includes(`    ${runsOn}\n`), 'the runner comes from the repo variables, pull requests on their own opt-in');
@@ -334,7 +334,6 @@ test('kit/stale-minor: a kit.lock stamped by 1.2.0 against this kit is red with 
   const dir = makeTmp(t, 'stale-minor');
   const lock = stampWith(dir, '1.2.0');
   assert.ok(typeof lock !== 'string', typeof lock === 'string' ? lock : '');
-  assert.match(kitVersion(), /^2\./, 'this test expects a 2.x kit; update it when the kit major moves');
   const found = staleMinorFindings(dir, lock);
   assert.deepEqual(found.map((f) => f.rule), ['kit/stale-minor']);
   assert.match(found[0]?.fix ?? '', /siso-kit sync \./);

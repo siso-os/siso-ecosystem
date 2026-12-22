@@ -90,10 +90,10 @@ async function crater() {
         if (object(check) && check['ok'] === true && textField(check['id'])) return check['id'];
         throw new Error('failed Crater check');
       });
-      const required = ['greenfield-stamp', 'brownfield-adopt-preserve', 'dual-lock-plane', 'sync-safe-clean'];
+      const required = ['greenfield-stamp', 'brownfield-adopt-preserve', 'copied-skill', 'sync-safe-clean'];
       if (required.every(id => ids.includes(id)) && new Set(ids).size === ids.length) {
         return { 'crater-consumers': percentage(ids.length, checks.length),
-          'dual-lock-invariance': percentage(ids.filter(id => id === 'dual-lock-plane').length, 1),
+          'copied-skill-refused': percentage(ids.filter(id => id === 'copied-skill').length, 1),
           'w7-clean': percentage(ids.filter(id => id === 'greenfield-stamp').length, 1) };
       }
     }

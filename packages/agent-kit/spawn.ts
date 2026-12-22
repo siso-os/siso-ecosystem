@@ -6,17 +6,21 @@
 // upgradeAgent can tell a file nobody touched (re-render it with today's template) from one its agent improved (keep it).
 import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join } from 'node:path';
 import { isRecord, parseStrictJson, sha256 } from '../contract/contract.api.ts';
 import { readTree } from '../rewrite-gates/index.ts';
-import { AGENT_ID, bootProblem } from './evolve.ts';
-import { isOneOf, type HarnessTarget } from './types.ts';
 
 export const SPAWN_SCHEMA = 'siso.agent-spawn/1';
 export const SPAWN_RECORD = '.agent-kit/spawn.json';
 export const SPAWN_RECORD_SCHEMA = 'siso.agent-kit-spawn-record/1';
 export const TEMPLATES_DIR = join(import.meta.dirname, 'templates');
-const SKILL_TARGET_DIR: Readonly<Record<Exclude<HarnessTarget, 't3'>, string>> = {
+/** Turn-0 ceilings, the same the skills gate holds: AGENTS.md and CLAUDE.md in bytes, a SKILL.md in lines. */
+export const BOOT_MAX_BYTES = 4096;
+const SKILL_MAX_LINES = 120;
+export const AGENT_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
+export type HarnessTarget = 'claude' | 'codex' | 'antigravity';
+export const isOneOf = <T extends string>(all: readonly T[], v: unknown): v is T => typeof v === 'string' && all.some((x) => x === v);
+const SKILL_TARGET_DIR: Readonly<Record<HarnessTarget, string>> = {
   claude: '.claude/skills', codex: '.codex/skills', antigravity: '.agents/skills',
 };
 const KEYS = new Set(['schema', 'id', 'kind', 'home', 'vars', 'skills', 'skillRoots', 'launch', 'targets']), PARENT = '_parent/';
@@ -31,12 +35,21 @@ export interface SpawnRecord {
 }
 interface Spec {
   readonly kind: string; readonly home: string; readonly env: Record<string, unknown>
-  readonly skills: string[]; readonly skillRoots: string[]; readonly targets: readonly Exclude<HarnessTarget, 't3'>[]
+  readonly skills: string[]; readonly skillRoots: string[]; readonly targets: readonly HarnessTarget[]
 }
 interface TemplateFile { readonly out: string; readonly to: string; readonly text: string }
 const there = (p: string): boolean => { try { lstatSync(p); return true; } catch { return false; } };
 const texts = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string');
 const dirs = (r: string): string[] => (existsSync(r) ? readdirSync(r, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => join(r, d.name)) : []);
+
+/** Why an always-on file is over its Turn-0 cap (null when it fits or is not always-on). */
+function bootProblem(rel: string, bytes: Buffer): string | null {
+  const name = basename(rel);
+  const lines = bytes.toString('utf8').replace(/\n$/, '').split('\n').length;
+  if (name === 'SKILL.md' && lines > SKILL_MAX_LINES) return `${rel} is ${lines} lines, over the ${SKILL_MAX_LINES}-line skill cap`;
+  const boot = name === 'AGENTS.md' || name === 'CLAUDE.md';
+  return boot && bytes.length > BOOT_MAX_BYTES ? `${rel} is ${bytes.length} bytes, over the ${BOOT_MAX_BYTES}-byte boot cap` : null;
+}
 
 /** Checks a spec; on success the render environment (vars plus id, kind, home; date is added per call). */
 function validate(raw: unknown, root: string, errors: string[]): Spec | null {
@@ -50,8 +63,8 @@ function validate(raw: unknown, root: string, errors: string[]): Spec | null {
   if (!texts(skills) || !texts(skillRoots) || skills.some((s) => !AGENT_ID.test(s))) errors.push('skills (skill ids) and skillRoots must be string lists');
   if ('launch' in spec && !isRecord(spec['launch'])) errors.push('launch must be a JSON object (passed through to agent.json untouched)');
   const rawTargets = spec['targets'];
-  const validTargets: readonly Exclude<HarnessTarget, 't3'>[] = ['claude', 'codex', 'antigravity'];
-  let targets: Exclude<HarnessTarget, 't3'>[] = ['claude'];
+  const validTargets: readonly HarnessTarget[] = ['claude', 'codex', 'antigravity'];
+  let targets: HarnessTarget[] = ['claude'];
   if (rawTargets !== undefined) {
     if (!Array.isArray(rawTargets) || rawTargets.length === 0 || !rawTargets.every((t) => isOneOf(validTargets, t))) {
       errors.push('targets must be a non-empty list of claude | codex | antigravity');
@@ -147,22 +160,6 @@ export function spawnAgent(raw: unknown, opts: SpawnOptions = {}): SpawnResult {
     }
   }
   return { ok: true, errors, written: [...fresh, ...spec0, ...links].map((x) => x.to), kept };
-}
-
-/** Convenience helper: birth a template home (e.g. "familiar") directly in `targetDir` without hand-authoring agent.json. */
-export function spawnFromTemplate(
-  targetDir: string,
-  template: string,
-  vars: Readonly<Record<string, string>> = {},
-  opts: SpawnOptions & { readonly id?: string; readonly targets?: readonly Exclude<HarnessTarget, 't3'>[] } = {},
-): SpawnResult {
-  const home = resolve(targetDir);
-  const rawId = opts.id ?? template;
-  const spec: Record<string, unknown> = {
-    schema: SPAWN_SCHEMA, id: rawId, kind: template, home, vars: { ...vars }, skills: [], skillRoots: [],
-    ...(opts.targets === undefined ? {} : { targets: [...opts.targets] }),
-  };
-  return spawnAgent(spec, opts);
 }
 
 /** The kind's template files as they were at a git ref of the kit (the --from baseline), read with git show. */

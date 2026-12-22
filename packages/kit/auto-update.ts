@@ -3,8 +3,8 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync, statfsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { isRecord, parseJson, readJsonOrNull } from '../contract/contract.api.ts';
-import { KIT_ROOT, kitVersion, readLock, resolveUpstream } from './kit.ts';
+import { isRecord, parseJson } from '../contract/contract.api.ts';
+import { KIT_ROOT, readLock, resolveUpstream, staleMinorFindings } from './kit.ts';
 
 const CHECK_SCHEMA = 'siso.autoupdate-check/1';
 const NATIVE = ['tsgo', 'oxlint', 'ast-grep'];
@@ -15,7 +15,7 @@ export interface UpdateFinding { readonly code: string; readonly message: string
 export interface CheckReport { readonly schema: string; readonly upToDate: boolean; readonly upstream: string; readonly findings: UpdateFinding[] }
 export interface UpdateOptions {
   readonly upstreamVersion?: string; readonly remote?: string; readonly minFreeGb?: number; readonly dryRun?: boolean
-  readonly enrollAgentKit?: boolean; readonly syncCmds?: readonly (readonly string[])[]; readonly verifyCmd?: readonly string[]
+  readonly syncCmds?: readonly (readonly string[])[]; readonly verifyCmd?: readonly string[]
   readonly frozen?: readonly string[]
 }
 export interface UpdateResult {
@@ -47,14 +47,8 @@ export function checkUpdates(repo: string, opts: UpdateOptions = {}): CheckRepor
   if (existsSync(join(repo, 'kit.lock'))) {
     const lock = readLock(repo);
     if (typeof lock === 'string') add('KIT_LOCK_INVALID', lock);
-    else if (lock.kitVersion !== upstream) add('KIT_DRIFT', `kit.lock is ${lock.kitVersion}, upstream is ${upstream}`);
-  }
-  if (existsSync(join(repo, 'agent-kit.lock'))) {
-    const agent = readJsonOrNull(join(repo, 'agent-kit.lock'));
-    const v = isRecord(agent) ? agent['kitVersion'] : undefined;
-    if (typeof v !== 'string') add('AGENT_KIT_LOCK_INVALID', 'agent-kit.lock has no kitVersion');
-    else if (v !== upstream) add('AGENT_KIT_DRIFT', `agent-kit.lock is ${v}, upstream is ${upstream}`);
-  } else if (!existsSync(join(repo, 'kit.lock'))) add('KIT_MISSING', 'No kit.lock or agent-kit.lock. Enroll before checking for updates.');
+    else for (const f of staleMinorFindings(repo, lock, { upstreamVersion: upstream, upstreamRef: '' })) add('KIT_DRIFT', f.message);
+  } else add('KIT_MISSING', 'No kit.lock. Run siso-kit init before checking for updates.');
   for (const name of NATIVE) {
     const bin = join(repo, 'node_modules', '.bin', name);
     const where = `${process.platform}-${process.arch}`;
@@ -65,17 +59,6 @@ export function checkUpdates(repo: string, opts: UpdateOptions = {}): CheckRepor
   const freeGb = (fs.bavail * fs.bsize) / 1024 ** 3;
   if (freeGb < floor) add('DISK_BELOW_FLOOR', `${freeGb.toFixed(1)} GiB free, floor ${floor} GiB (siso disk status)`);
   return { schema: CHECK_SCHEMA, upToDate: findings.length === 0, upstream, findings };
-}
-
-/** The default sync: core kit (kit.lock) and agent-kit (agent-kit.lock or initial enrollment), with explicit release flags. */
-export function defaultSyncs(repo: string, upstream: string, enrollAgentKit = false): string[][] {
-  const node = process.execPath;
-  const cmds: string[][] = [];
-  if (existsSync(join(repo, 'kit.lock'))) cmds.push([node, join(KIT_ROOT, 'bin/siso-kit.ts'), 'sync', '.']);
-  if (existsSync(join(repo, 'agent-kit.lock')) || enrollAgentKit) {
-    cmds.push([node, join(KIT_ROOT, 'bin/siso-agent-kit.ts'), 'sync', '.', '--source', KIT_ROOT, '--kit-version', upstream]);
-  }
-  return cmds;
 }
 
 /** Cut `branch` from `base` in a temp worktree, run the syncs, refuse a frozen path, run `gate` (a reason fails it), and
@@ -121,12 +104,13 @@ export function applyUpdate(repo: string, opts: UpdateOptions = {}): UpdateResul
   const check = checkUpdates(repo, opts);
   const branch = `kit/v${check.upstream}`;
   if (opts.dryRun === true) return { ok: true, dryRun: true, branch, check };
-  const blocked = check.findings.find(f => f.code === 'UPSTREAM_UNKNOWN' || (f.code === 'KIT_MISSING' && !opts.enrollAgentKit));
+  const blocked = check.findings.find(f => f.code === 'UPSTREAM_UNKNOWN' || f.code === 'KIT_MISSING');
   if (blocked) return { ok: false, reason: blocked.message, check };
   const prior = git(repo, 'rev-parse', '--abbrev-ref', 'HEAD').out;
   if (prior === 'HEAD' || prior === '') return { ok: false, reason: 'DETACHED_HEAD: check out a branch first' };
   const verify = opts.verifyCmd ?? ['npm', 'run', 'verify'];
-  const r = landOnBranch(repo, branch, prior, opts.syncCmds ?? defaultSyncs(repo, check.upstream, opts.enrollAgentKit === true), opts.frozen ?? [], (stage) => {
+  const syncs = opts.syncCmds ?? [[process.execPath, join(KIT_ROOT, 'bin/siso-kit.ts'), 'sync', '.']];
+  const r = landOnBranch(repo, branch, prior, syncs, opts.frozen ?? [], (stage) => {
     const v = run(stage, verify);
     return v.ok ? null : `VERIFY_FAILED: ${verify.join(' ')}: ${v.out.split('\n').slice(-3).join(' ')}`;
   }, (touched) => (touched > 0 ? `kit: update to v${check.upstream} (siso autoupdate, verify green)` : null));
@@ -168,9 +152,7 @@ export function deliverEdge(repo: string, opts: DeliverOptions = {}): DeliverRes
   if (lock.bedrockRef === edge.ref) return { ok: true, reason: 'UP_TO_DATE', ref: edge.ref, from: lock.bedrockRef };
   const branch = `kit/edge-${edge.ref.slice(0, 7)}`, node = process.execPath, base = { ref: edge.ref, from: lock.bedrockRef, branch };
   if (opts.dryRun === true) return { ok: true, dryRun: true, ...base };
-  const agentSync = [node, join(kitRoot, 'bin/siso-agent-kit.ts'), 'sync', '.', '--source', kitRoot, '--kit-version', kitVersion()];
-  const agentKit = existsSync(join(repo, 'agent-kit.lock')) ? [agentSync] : [];
-  const syncs = opts.syncCmds ?? [[node, join(kitRoot, 'bin/siso-kit.ts'), 'sync', '.'], ...agentKit];
+  const syncs = opts.syncCmds ?? [[node, join(kitRoot, 'bin/siso-kit.ts'), 'sync', '.']];
   const counts = new Map<string, number>();
   let total = 0, readyToAutoMerge = false, clean = false;
   // siso-kit sync exits 1 when it kept a client's local edit to a kit file: delivered all the same (the edit survives,

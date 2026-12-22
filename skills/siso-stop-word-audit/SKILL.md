@@ -26,9 +26,9 @@ Keep three to five real examples per shape with their session id. A stop with no
 ## 2. Find the instruction lines that cause them
 
 ```sh
-FLEET="${FLEET:-$PWD}"
+REPO="${REPO:-$PWD}"
 STOPS='confirm (first|before)|wait(ing)? for (the )?(owner|user|approval|sign-?off)|exact authori[sz]ation|ask (the user|before)|needs? (the owner.s|their) word|get approval|flag .* once before'
-grep -rnEi "$STOPS" "$FLEET" --include='*.md' --exclude-dir=node_modules --exclude-dir=.git --exclude-dir=siso-stop-word-audit
+grep -rnEi "$STOPS" "$REPO" --include='*.md' --exclude-dir=node_modules --exclude-dir=.git --exclude-dir=siso-stop-word-audit
 grep -rnEi "$STOPS" "$HOME/.claude/CLAUDE.md" "$HOME/.codex/AGENTS.md" 2>/dev/null
 ```
 
@@ -55,8 +55,8 @@ a PR, an archive move, another tool). Never pass it to the owner as a command to
 ## 5. Prove it
 
 ```sh
-FLEET="${FLEET:-$PWD}"
-grep -rnEic 'confirm (first|before)|exact authori[sz]ation|wait(ing)? for (the )?(owner|user)' "$FLEET" --include='*.md' \
+REPO="${REPO:-$PWD}"
+grep -rnEic 'confirm (first|before)|exact authori[sz]ation|wait(ing)? for (the )?(owner|user)' "$REPO" --include='*.md' \
   --exclude-dir=node_modules --exclude-dir=.git --exclude-dir=siso-stop-word-audit | awk -F: '$2>0' | wc -l
 ```
 

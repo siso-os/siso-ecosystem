@@ -149,7 +149,7 @@ test('the CLI spawns from a spec file, dry-runs without writing, and refuses a b
   const dry = runTs(CLI, ['spawn', file, ...tpl, '--dry-run']);
   assert.equal(dry.status, 0, dry.stderr);
   assert.match(dry.stdout, /would write .*AGENTS\.md/);
-  assert.match(dry.stdout, /OK spawn: 7 new, 0 kept\. Built to be improved by the agents that use it/);
+  assert.match(dry.stdout, /OK spawn: 7 new, 0 kept\n$/);
   assert.equal(existsSync(home), false);
   const real = runTs(CLI, ['spawn', file, ...tpl, '--json']);
   assert.equal(real.status, 0, real.stderr);

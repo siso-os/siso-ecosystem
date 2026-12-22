@@ -10,7 +10,7 @@ paid for again on every rewrite, because they lived in prose or in client copies
 - K0 ran-or-null: every signal records `{ran, tool, version, platform, exit}`. If a required signal did not run, the
   result is `grade: null` (NO-GRADE) and the exit is 1.
 - K1 baseline-blind: the grader never reads a baseline to compute the score. Baselines only decide "regressed?".
-- K2 drift: measured against the UPSTREAM kit, never the running one. More than 1 minor behind caps the grade at 89;
+- K2 drift: measured against the UPSTREAM kit's newest tag (the stamped daily `kit-freshness` job), never the running one. More than 1 minor behind caps the grade at 89;
   a different major caps it at 59.
 - Determinism: the same tree, lockfile, Node version and platform give byte-identical receipts. No clock, network or model.
 - Ship floor is A- (>= 90 of 100 signals). There is one step table; any second implementation of a step is deleted.
@@ -27,8 +27,8 @@ paid for again on every rewrite, because they lived in prose or in client copies
   false-positive suite on a clean fixture. [live]
 - `packages/rewrite-gates/kit-drift-guard.ts`: wired as step `kit-drift` in `bin/siso-check.ts`. A test asserts the step
   exists, and that a lock 2 minors behind upstream caps the grade at <= 89. [wire]
-- `packages/agent-kit/receipt.ts`: a hand-typed `{passK, passRate}` without trials fails verification. Wired into
-  `flywheel.ts` (harvest-check) and `route-check.ts` for every `siso.eval-receipt/1` receipt. [live, v2.4.0]
+- `packages/agent-kit/receipt.ts`: a hand-typed `{passK, passRate}` without trials failed verification. [live v2.4.0,
+  deleted in v3.0.0 with the skill copying it guarded]
 - `node bin/siso-vault.ts check` (`packages/vault/`: check, ingest, promote): every vault row resolves to a fixture its
   named gate FAILS on, and every tombstone names a subsuming rule or type that exists. [live, v2.4.0]
 - `node bin/siso-promote-gate.ts <dir>`: a client rule enters the kit only when its ast-grep rule flags `bad.*` and

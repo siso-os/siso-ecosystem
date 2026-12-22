@@ -3,7 +3,6 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { sha256 } from '../contract/contract.api.ts';
 import { addGraftModule, upgradeGraftModules } from './adopt.ts';
 import { init, KIT_ROOT, kitFiles, kitFindings, readLock } from './kit.ts';
 
@@ -63,24 +62,17 @@ export function runCrater(kitRoot = KIT_ROOT): CraterResult {
     return { id: 'brownfield-adopt-preserve', ok, detail };
   }));
 
-  // 3. Dual-lock (kit.lock + agent-kit.lock) passes core doctor AND rejects tampering
-  checks.push(withTempDir('siso-crater-dual-', (dir) => {
+  // 3. A skill copied into the plane is refused: skills come from the pinned kit
+  checks.push(withTempDir('siso-crater-copy-', (dir) => {
     init(dir, PARAMS, { git: true });
     const lock = readLock(dir);
-    if (typeof lock === 'string') return { id: 'dual-lock-plane', ok: false, detail: lock };
-    const skillPath = '.claude/skills/canary/SKILL.md';
-    const body = '# canary skill\n';
+    if (typeof lock === 'string') return { id: 'copied-skill', ok: false, detail: lock };
+    const clean = kitFindings(dir, lock).length;
     mkdirSync(join(dir, '.claude/skills/canary'), { recursive: true });
-    writeFileSync(join(dir, skillPath), body);
-    writeFileSync(join(dir, 'agent-kit.lock'), `${JSON.stringify({ schema: 'siso.agent-kit-lock/1', files: { [skillPath]: sha256(body) } })}\n`);
-    const clean = kitFindings(dir, lock);
-    writeFileSync(join(dir, skillPath), '# tampered\n');
-    const tampered = kitFindings(dir, lock);
-    const ok = clean.length === 0 && tampered.some((f) => f.rule === 'kit/agent-plane-drift');
-    const detail = ok
-      ? 'clean=0, tampered caught'
-      : `clean=${String(clean.length)} tampered=${tampered.map((f) => f.rule).join(',')}`;
-    return { id: 'dual-lock-plane', ok, detail };
+    writeFileSync(join(dir, '.claude/skills/canary/SKILL.md'), '# canary skill\n');
+    const copied = kitFindings(dir, lock).map((f) => f.rule).join(',');
+    const ok = clean === 0 && copied === 'kit/unowned-plane-file';
+    return { id: 'copied-skill', ok, detail: ok ? 'clean=0, copy refused' : `clean=${String(clean)} copied=${copied}` };
   }));
 
   // 4. siso-kit-sync-safe dry-run succeeds cleanly without .siso/kit-root.local unlisted error

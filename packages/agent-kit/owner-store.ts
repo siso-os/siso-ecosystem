@@ -1,12 +1,11 @@
 // Each <root>/<owner>/<slot>.json belongs to one agent or lane. SLOT_FIELDS defines its schema.
 // Refuse symlinks, cross-owner copies, stray files and private values. Atomic writes preserve the last complete document.
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { randomBytes } from 'node:crypto';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve, sep } from 'node:path';
 import { findSecrets, isRecord, parseStrictJson, unknownKeys } from '../contract/contract.api.ts';
 import { finding, report, type Finding, type GateReport } from '../rewrite-gates/index.ts';
-import { AGENT_ID } from './evolve.ts';
-import { assertCleanRelPath, safeAtomicWrite } from './sync.ts';
-import { isOneOf } from './types.ts';
+import { AGENT_ID, isOneOf } from './spawn.ts';
 
 export const OWNER_STORE_SCHEMA = 'siso.owner-store/1';
 export type Slot = 'plan' | 'corrections' | 'failure-tree' | 'active-lanes' | 'decisions' | 'familiar-runs' | 'tithe' | 'scars' | 'vaccines';
@@ -26,6 +25,35 @@ const GATE = 'agent-kit-owner-store', MAX_ITEMS = 500, MAX_FIELD = 2000;
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/;
 const CREDENTIAL = /\b(?:passw(?:or)?d|pwd|token|secret|api[_-]?key)\b\s*[:=]\s*\S|\bbearer\s+\S{8,}/i;
 
+/** Relative, forward-slash, no `..`, no drive, no home: the only path shape a store may name. */
+const isPortableRel = (rel: string): boolean =>
+  rel !== '' && !rel.startsWith('/') && !rel.startsWith('~') && !/^[A-Za-z]:/.test(rel) && !rel.includes('\\')
+  && rel.split('/').every((s) => s !== '' && s !== '.' && s !== '..');
+
+/** Walks every ancestor from `target` down to `rel`, refusing any symlink (external OR intra-repo alias) or escape. */
+function assertCleanRelPath(target: string, targetReal: string, rel: string): string {
+  if (!isPortableRel(rel)) throw new Error(`agent-kit: refusing non-portable path "${rel}"`);
+  let cur = target;
+  for (const seg of rel.split('/')) {
+    cur = join(cur, seg);
+    if (!existsSync(cur)) break;
+    if (lstatSync(cur).isSymbolicLink()) throw new Error(`agent-kit: ${rel} traverses symlink at ${seg}; refusing to follow it`);
+    const real = realpathSync(cur);
+    if (real !== targetReal && !real.startsWith(`${targetReal}${sep}`)) throw new Error(`agent-kit: ${rel} resolves outside the target`);
+  }
+  return join(target, rel);
+}
+
+/** Exclusive atomic write (random staging name + O_CREAT|O_EXCL `wx`): cannot follow a pre-existing symlink or truncate an unrelated file. */
+function safeAtomicWrite(target: string, targetReal: string, rel: string, bytes: Uint8Array, mode: number): void {
+  const abs = assertCleanRelPath(target, targetReal, rel);
+  mkdirSync(dirname(abs), { recursive: true });
+  assertCleanRelPath(target, targetReal, rel);
+  const tmp = join(dirname(abs), `.agent-kit-tmp-${randomBytes(8).toString('hex')}`);
+  writeFileSync(tmp, bytes, { mode, flag: 'wx' });
+  try { chmodSync(tmp, mode); renameSync(tmp, abs); } catch (e) { rmSync(tmp, { force: true }); throw e; }
+}
+
 /** `<root>/<owner>` checked: a plain slug id, an existing root, no symlink or escape. Throws a refusal. */
 function ownerDir(root: string, owner: string): { readonly root: string; readonly real: string } {
   if (!AGENT_ID.test(owner)) throw new Error(`owner "${owner.slice(0, 40)}" is not a plain id (lowercase letters, digits, dashes)`);
@@ -36,7 +64,7 @@ function ownerDir(root: string, owner: string): { readonly root: string; readonl
 }
 
 /** Every problem with a slot document read from (or bound for) `owner`'s `slot`; values are never echoed. */
-export function slotProblems(raw: unknown, owner: string, slot: Slot): string[] {
+function slotProblems(raw: unknown, owner: string, slot: Slot): string[] {
   if (!isRecord(raw)) return ['document is not a JSON object'];
   const out = unknownKeys(raw, ['schema', 'owner', 'slot', 'items']).map((k) => `unknown key "${k}"`);
   if (raw['schema'] !== OWNER_STORE_SCHEMA) out.push(`schema must be ${OWNER_STORE_SCHEMA}`);

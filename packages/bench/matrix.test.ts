@@ -321,7 +321,7 @@ test('uncommitted content changes the checkout fingerprint even while HEAD and d
 });
 
 test('Crater measures disposable consumers and fails closed on a red candidate', t => {
-  const ids = ['crater-consumers', 'dual-lock-invariance', 'w7-clean'];
+  const ids = ['crater-consumers', 'copied-skill-refused', 'w7-clean'];
   assert.deepEqual(subset(live, ...ids).map(r => r.value), [100, 100, 100]);
   const root = fixture(t);
   put(root, 'packages/kit/crater.ts', 'export const runCrater = () => ({ ok: false, checks: [] });');

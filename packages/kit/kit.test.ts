@@ -172,3 +172,17 @@ test('an independent checkout is pinned identically by the launcher and hosted w
   assert.ok(workflow.includes('ref: ' + head + '\n'));
   assert.ok(!workflow.includes('UNPINNED'));
 });
+
+test('sync moves the old engine commit to the new one in the repo\'s own workflows and bedrock.pin, and nowhere else', (t) => {
+  const dir = makeTmp(t, 'sync-repin'), old = 'a'.repeat(40), other = 'b'.repeat(40);
+  init(dir, params, { git: false });
+  const lock = readFileSync(join(dir, 'kit.lock'), 'utf8');
+  const now = (parseJson(lock) as { bedrockRef: string }).bedrockRef;
+  const own = (ref: string): string => `# uses ${ref} twice: ${ref}, and ${other}\n`;
+  put(dir, { 'kit.lock': lock.replaceAll(now, old), '.github/workflows/own.yml': own(old), 'bedrock.pin': `${old}\n`, 'docs/log.md': own(old) });
+  assert.deepEqual(sync(dir).repinned.toSorted(), ['.github/workflows/own.yml', 'bedrock.pin']);
+  assert.equal(readFileSync(join(dir, '.github/workflows/own.yml'), 'utf8'), own(now));
+  assert.equal(readFileSync(join(dir, 'bedrock.pin'), 'utf8'), `${now}\n`);
+  assert.equal(readFileSync(join(dir, 'docs/log.md'), 'utf8'), own(old), 'history keeps the commit it was written with');
+  assert.deepEqual(sync(dir).repinned, []);
+});

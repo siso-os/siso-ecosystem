@@ -80,7 +80,7 @@ describe('L4.05 capability-not-role: auth roles only', () => {
 
 describe('L3.03 deep imports: *.api.ts is a front door', () => {
   const files = {
-    'packages/agent-kit/flywheel.ts': "import { a } from '../contract/contract.api.ts';\nimport { b } from '../contract/internal/secret.ts';\n"
+    'packages/sample/a.ts': "import { a } from '../contract/contract.api.ts';\nimport { b } from '../contract/internal/secret.ts';\n"
       + 'export const c = (): number => a + b;\n',
     'packages/contract/contract.api.ts': 'export const a = 1;\n',
     'packages/contract/internal/secret.ts': 'export const b = 2;\n',

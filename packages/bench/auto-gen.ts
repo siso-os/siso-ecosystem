@@ -86,7 +86,7 @@ export function generate(root: string): Manifest {
     add('code-grader-score', 'grade-' + id, cmd(['node', 'packages/code-grader/bin/siso-grade.ts', '--repo', '.', '--json'], 'grade-' + id),
       id === 'caps' ? 'count' : 'score/100', id === 'caps' ? lower : higher);
   }
-  for (const id of ['crater-consumers', 'dual-lock-invariance', 'w7-clean']) add('upgrade-safety', id, adapter('crater', id));
+  for (const id of ['crater-consumers', 'copied-skill-refused', 'w7-clean']) add('upgrade-safety', id, adapter('crater', id));
   add('upgrade-safety', 'adopt-local-edit', adapter('adopt', 'preserved'));
   add('parallel-fleet', 'worktree-lease', adapter('lease', 'leaseMs'));
   add('parallel-fleet', 'merge-conflicts', receipt('rate'), '%');
