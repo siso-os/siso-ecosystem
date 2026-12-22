@@ -71,7 +71,7 @@
     {
      "says": "Give the next one the owner's message, word for word, and let a command copy it. With it every wish was built. With only a note from the one before, 4 to 6 of 15.",
      "sure": "shown",
-     "from": "corpus/strata/19-agents-at-work.json#S19-046"
+     "from": "corpus/strata/19-agents-at-work.json#S19-047"
     },
     {
      "says": "Below it, in a file in the project: what is proven done, the next step, the choices made and why, and what failed.",
@@ -92,7 +92,7 @@
    "gap": "We do not know what a note adds to the owner's words when something was tried and failed, or when the one before was cut off without warning.",
    "failed": [
     "Passing on a result nobody looked at again. One agent reported 10 dead links, and only 3 were dead: corpus/strata/19-agents-at-work.json#S19-026",
-    "A rule to put the owner's message in the note word for word. Three agents of three copied its last paragraph and none of the wishes: corpus/strata/19-agents-at-work.json#S19-047"
+    "A rule to put the owner's message in the note word for word. Three agents of three copied its last paragraph and none of the wishes: corpus/strata/19-agents-at-work.json#S19-048"
    ],
    "next": "Give the first agent a road that looks right and fails late. Let others go on with the owner's words alone, and with the words and a note, and count who walks it again."
   },
