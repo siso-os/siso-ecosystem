@@ -62,5 +62,5 @@ if (import.meta.url.startsWith('data:') && cache && process.features.typescript 
       } catch { return nextLoad(url, context); } // Node's own strip, and its own words when that fails too
     },
   });
-} else if (import.meta.url.startsWith('file:') && process.argv[1] !== undefined
-  && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) process.stdout.write(`${stripOnceFlag(import.meta.filename)}\n`);
+} else if (import.meta.url.startsWith('file:') && existsSync(process.argv[1] ?? '') // with `node -e`, the first argument is no file
+  && import.meta.url === pathToFileURL(realpathSync(process.argv[1] ?? '')).href) process.stdout.write(`${stripOnceFlag(import.meta.filename)}\n`);
