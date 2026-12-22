@@ -19,7 +19,7 @@
 ## Packages (47) — run `npm run ctx <pkg>` for full signatures
 
 - **`agent-kit`** (`packages/agent-kit/index.ts`): agent-kit: homes for agents. spawn births one home from a template, store keeps one private stor
-- **`approvals`** (`packages/approvals/index.ts`): 3 ts files
+- **`approvals`** (`packages/approvals/index.ts`): 2 ts files
 - **`archive`** (`packages/archive/index.ts`): archive: the release artifact format, a deterministic .tar.gz writer and a fail-closed reader (u
 - **`bench`** (`packages/bench/index.ts`): The bench pillar's front door: budgets in, timings and token weights out, breaches named by ID.
 - **`cachelint`** (`packages/cachelint/index.ts`): The cache lint's door: everything bin/siso-cache-lint.ts and its tests import.

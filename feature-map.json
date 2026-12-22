@@ -959,7 +959,6 @@
       "harm": 3,
       "paths": [
         "packages/approvals/approvals.ts",
-        "packages/approvals/approvals.cases.ts",
         "packages/approvals/approvals.pg.sql",
         "packages/approvals/approvals.sqlite.sql",
         "packages/approvals/approvals.test.ts",
@@ -1002,7 +1001,6 @@
         "packages/packs/horizontal-physics.ts",
         "packages/packs/horizontal-physics.test.ts",
         "packages/approvals/approvals.ts",
-        "packages/approvals/approvals.cases.ts",
         "packages/approvals/approvals.pg.sql",
         "packages/approvals/approvals.sqlite.sql",
         "packages/approvals/approvals.test.ts"

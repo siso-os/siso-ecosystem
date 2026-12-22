@@ -15,8 +15,8 @@
     }
   ],
   "inputs": {
-    "files": 17,
-    "sha256": "43c5f0ba1e86d3e116e046d4aaaf58679c998459650537f30c1c4254a6761973"
+    "files": 16,
+    "sha256": "df21741c00fb59ec53fa67ea5c09a1415a726fb6b76ecb9c789d6c9313559fd0"
   },
   "planted": {
     "mutants": [
@@ -34,5 +34,5 @@
       "M-V320-ADOPT-NO-HALF"
     ]
   },
-  "ms": 15425
+  "ms": 8773
 }

@@ -1,12 +1,318 @@
-// The rules on node:sqlite, in memory. The same cases run on PostgreSQL through APPROVAL_CASES.
+// The rules, as cases any database can be put through, run here on SQLite. Run them against yours too, after your own
+// migration, grants and row-level security: import { APPROVAL_CASES } from this file, then
+// for (const c of APPROVAL_CASES) test(c.name, () => c.check(bench)).
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, test } from 'node:test';
-import { createApprovals, runAsync, runSync, sqlite } from './approvals.ts';
-import type { Ask, Row, Steps } from './approvals.ts';
-import { APPROVAL_CASES } from './approvals.cases.ts';
-import type { Bench } from './approvals.cases.ts';
+import { createApprovals, digestOf, runAsync, runSync, sqlite, twoAbove } from './approvals.ts';
+import type { Actor, Approvals, Ask, Json, Proposal, Query, Row, State, Steps } from './approvals.ts';
+
+export interface Bench {
+  /** Runs the steps in one committed transaction, as the role the app uses. */
+  run<T>(steps: Steps<T>): Promise<T>;
+  /** Runs one statement with $1-style parameters in its own transaction, as the same role. */
+  sql(statement: string, params?: Query['params']): Promise<readonly Row[]>;
+  /** Use these when row-level security only admits tenants it knows. Default: fresh words. */
+  scopes?(): readonly [string, string];
+}
+export interface ApprovalCase { readonly name: string; check(bench: Bench): Promise<void> }
+
+const agent: Actor = { id: 'agent-1', human: false };
+const [ann, bob, cat] = ['ann', 'bob', 'cat'].map((id): Actor => ({ id, human: true })) as [Actor, Actor, Actor];
+
+interface Kit {
+  readonly bench: Bench; readonly approvals: Approvals; readonly may: Set<string>; readonly limit: { minor: number }; readonly ask: Ask; readonly other: string
+  readonly approve: (p: Proposal, by: Actor) => Promise<Proposal>
+  readonly refused: (steps: Steps<unknown>, code: string) => Promise<void>
+  readonly sqlRefused: (statement: Query, code: RegExp) => Promise<void>
+  readonly state: (p: Proposal) => Promise<State>
+}
+function kit(bench: Bench, ttlMs = 60_000): Kit {
+  const may = new Set(['ann', 'bob', 'cat']);
+  const limit = { minor: 100_00 };
+  const approvals = createApprovals({
+    needs: (ask, proposer) => (ask.kind === 'note' && proposer.human ? 0 : twoAbove({ USD: limit.minor })(ask)),
+    mayApprove: (person) => may.has(person),
+    ttlMs,
+  });
+  const [scope, other] = bench.scopes?.() ?? [`s-${randomUUID()}`, `s-${randomUUID()}`];
+  const body = { to: 'Ola', lines: [{ what: 'design', minor: 50_00 }] };
+  const ask: Ask = { scope, kind: 'pay', subject: `invoice-${randomUUID()}`, amountMinor: 50_00, currency: 'USD', body };
+  const refused = async (steps: Steps<unknown>, code: string): Promise<void> => { await assert.rejects(bench.run(steps), { code: `APPROVAL_${code}` }); };
+  return {
+    bench, approvals, may, limit, ask, other, refused,
+    approve: (p, by) => bench.run(approvals.decide({ scope: p.ask.scope, id: p.id, digest: p.digest, by, verdict: 'approve' })),
+    sqlRefused: async (statement, code) => { await assert.rejects(bench.sql(statement.sql, statement.params), code); },
+    state: async (p) => (await bench.run(approvals.read(p.ask.scope, p.id))).state,
+  };
+}
+/** What a buggy app or a person at a prompt would type, going round approvals.ts. */
+const row = (p: Proposal, over: { id?: string; version?: number; digest?: string; needs?: number; subject?: string } = {}): Query => ({
+  sql: `insert into approval_proposal (id, scope, kind, subject, version, digest, body, proposer, proposer_human, needs, ttl_ms)
+    values ($1, $2, $3, $4, $5, $6, 'null', 'agent-1', 0, $7, 60000)`,
+  params: [over.id ?? randomUUID(), p.ask.scope, p.ask.kind, over.subject ?? p.ask.subject, over.version ?? 1, over.digest ?? p.digest, over.needs ?? 1],
+});
+const vote = (p: Proposal, actor: string, human: 0 | 1, verdict = 'approve'): Query => ({
+  sql: 'insert into approval_decision (scope, proposal_id, actor, actor_human, verdict, reason) values ($1, $2, $3, $4, $5, $6)',
+  params: [p.ask.scope, p.id, actor, human, verdict, 'because'],
+});
+const startRow = (p: Proposal, scope = p.ask.scope): Query => ({
+  sql: "insert into approval_start (scope, proposal_id, actor) values ($1, $2, 'agent-1')", params: [scope, p.id],
+});
+const finishRow = (p: Proposal): Query => ({
+  sql: "insert into approval_finish (scope, proposal_id, ok, result) values ($1, $2, 1, 'null')", params: [p.ask.scope, p.id],
+});
+const REWRITES = [
+  'update approval_proposal set needs = 0', 'delete from approval_proposal', "update approval_decision set actor = 'x'", 'delete from approval_decision',
+  "update approval_start set actor = 'x'", 'delete from approval_start', 'update approval_finish set ok = 0', 'delete from approval_finish',
+];
+const inTurn = <T>(all: readonly T[], each: (x: T) => Promise<void>): Promise<void> => all.reduce((before, x) => before.then(() => each(x)), Promise.resolve());
+
+export const APPROVAL_CASES: readonly ApprovalCase[] = [
+  {
+    name: 'an approved ask starts once, and a retry gets the first answer back',
+    async check(bench) {
+      const { approvals, ask, approve, refused, state } = kit(bench);
+      const p = await bench.run(approvals.propose(ask, agent));
+      assert.deepEqual([p.state, p.version, p.needs, p.approvers, p.ask, p.proposer], ['waiting', 1, 1, [], ask, agent]);
+      await refused(approvals.start(ask, agent), 'NOT_READY');
+      const yes = await approve(p, ann);
+      assert.deepEqual([yes.state, yes.approvers], ['approved', ['ann']]);
+      const go = await bench.run(approvals.start(ask, agent));
+      assert.deepEqual([go.again, go.proposal.state], [false, 'started']);
+      await refused(approvals.start(ask, agent), 'UNFINISHED');
+      await bench.run(approvals.finish(ask.scope, p.id, true, { receipt: 'r-1' }));
+      const retry = await bench.run(approvals.start(ask, agent));
+      assert.deepEqual([retry.again, retry.proposal.result], [true, { receipt: 'r-1' }]);
+      assert.equal((await bench.run(approvals.propose(ask, agent))).id, p.id, 'proposing a finished thing again does not make a second one');
+      await refused(approvals.finish(ask.scope, p.id, false, null), 'CLOSED');
+      assert.equal(await state(p), 'done');
+    },
+  },
+  {
+    name: 'nobody approves their own proposal, or one they gain from, even with a raw insert',
+    async check(bench) {
+      const { approvals, ask, approve, refused, sqlRefused } = kit(bench);
+      const own = await bench.run(approvals.propose({ ...ask, forPerson: 'bob' }, ann));
+      const by = (who: Actor): Steps<Proposal> => approvals.decide({ scope: ask.scope, id: own.id, digest: own.digest, by: who, verdict: 'approve' });
+      await refused(by(ann), 'SELF');
+      await refused(by(bob), 'SELF');
+      await sqlRefused(vote(own, 'ann', 1), /APPROVAL_SELF/);
+      await sqlRefused(vote(own, 'bob', 1), /APPROVAL_SELF/);
+      assert.equal((await approve(own, cat)).state, 'approved');
+    },
+  },
+  {
+    name: 'an agent cannot approve, and cannot propose something that needs no approval',
+    async check(bench) {
+      const { approvals, ask, may, refused, sqlRefused, state } = kit(bench);
+      may.add('agent-2');
+      const p = await bench.run(approvals.propose(ask, agent));
+      await refused(approvals.decide({ scope: ask.scope, id: p.id, digest: p.digest, by: { id: 'agent-2', human: false }, verdict: 'approve' }), 'HUMAN');
+      await sqlRefused(vote(p, 'agent-2', 0), /APPROVAL_HUMAN/);
+      await sqlRefused(row(p, { subject: 'free', needs: 0 }), /APPROVAL_HUMAN/);
+      assert.equal(await state(p), 'waiting');
+      const note: Ask = { scope: ask.scope, kind: 'note', subject: ask.subject, body: 'my own words' };
+      assert.equal((await bench.run(approvals.propose(note, ann))).state, 'approved', 'a person may need nobody, when the policy says so');
+    },
+  },
+  {
+    name: 'a change makes a new version that nobody has approved, and the old approval covers neither',
+    async check(bench) {
+      const { approvals, ask, approve, refused, state } = kit(bench);
+      const first = await bench.run(approvals.propose(ask, agent));
+      await approve(first, ann);
+      const dearer: Ask = { ...ask, amountMinor: 60_00 };
+      await refused(approvals.start(dearer, agent), 'CHANGED');
+      const second = await bench.run(approvals.propose(dearer, agent));
+      assert.deepEqual([second.version, second.state, await state(first)], [2, 'waiting', 'replaced']);
+      await refused(approvals.start(dearer, agent), 'NOT_READY');
+      await refused(approvals.start(ask, agent), 'CHANGED');
+      await refused(approvals.decide({ scope: ask.scope, id: first.id, digest: first.digest, by: bob, verdict: 'approve' }), 'CLOSED');
+      await refused(approvals.decide({ scope: ask.scope, id: second.id, digest: first.digest, by: bob, verdict: 'approve' }), 'CHANGED');
+      await approve(second, bob);
+      const others: Partial<Ask>[] = [{ forPerson: 'bob' }, { currency: 'EUR' }, { body: { to: 'Eve' } }];
+      await inTurn(others, (over) => refused(approvals.start({ ...dearer, ...over }, agent), 'CHANGED'));
+      assert.equal((await bench.run(approvals.start(dearer, agent))).again, false);
+    },
+  },
+  {
+    name: 'proposing the same thing again is a retry and keeps its approvals',
+    async check(bench) {
+      const { approvals, ask, approve } = kit(bench);
+      const p = await bench.run(approvals.propose(ask, agent));
+      await approve(p, ann);
+      const reordered = { lines: [{ minor: 50_00, what: 'design' }], to: 'Ola' };
+      const same: Ask = { body: reordered, currency: 'USD', amountMinor: 50_00, subject: ask.subject, kind: 'pay', scope: ask.scope };
+      const again = await bench.run(approvals.propose(same, agent));
+      assert.deepEqual([again.id, again.state], [p.id, 'approved']);
+      assert.deepEqual((await approve(p, ann)).approvers, ['ann'], 'a second click is not a second approver');
+    },
+  },
+  {
+    name: 'above the limit two different people must approve, and the limit at the time it starts counts too',
+    async check(bench) {
+      const { approvals, ask, approve, limit, refused, sqlRefused } = kit(bench);
+      const big: Ask = { ...ask, amountMinor: 500_00 };
+      const p = await bench.run(approvals.propose(big, agent));
+      assert.equal((await approve(p, ann)).state, 'waiting');
+      await sqlRefused(vote(p, 'ann', 1), /APPROVAL_RACE/);
+      assert.equal((await approve(p, bob)).state, 'approved');
+      const small = await bench.run(approvals.propose({ ...ask, subject: 'small' }, agent));
+      await approve(small, ann);
+      limit.minor = 10_00;
+      await refused(approvals.start({ ...ask, subject: 'small' }, agent), 'NOT_ALLOWED');
+      limit.minor = Number.NaN;
+      await refused(approvals.start({ ...ask, subject: 'small' }, agent), 'NOT_ALLOWED');
+      const broken = createApprovals({ needs: () => Number.NaN, mayApprove: () => true, ttlMs: 60_000 });
+      await refused(broken.start({ ...ask, subject: 'small' }, agent), 'INPUT');
+      await refused(broken.propose({ ...ask, subject: 'other' }, agent), 'INPUT');
+      const sums: Partial<Ask>[] = [{}, { amountMinor: 1, currency: 'JPY' }, { amountMinor: 10_00, currency: 'USD' }, { amountMinor: 10_01, currency: 'USD' }];
+      const { amountMinor: _, currency: __, ...plain } = ask;
+      const people = sums.map((sum) => twoAbove({ USD: 10_00 })({ ...plain, ...sum }));
+      assert.deepEqual(people, [1, 2, 1, 2], 'a currency with no limit needs two');
+      await approve(small, cat);
+      assert.equal((await bench.run(approvals.start({ ...ask, subject: 'small' }, agent))).again, false);
+    },
+  },
+  {
+    name: 'an approval stops counting when the approver loses the right before it starts',
+    async check(bench) {
+      const { approvals, ask, approve, may, refused } = kit(bench);
+      const p = await bench.run(approvals.propose(ask, agent));
+      await approve(p, ann);
+      may.delete('ann');
+      await refused(approvals.start(ask, agent), 'NOT_ALLOWED');
+      await refused(approvals.decide({ scope: ask.scope, id: p.id, digest: p.digest, by: ann, verdict: 'reject', reason: 'x' }), 'NOT_ALLOWED');
+    },
+  },
+  {
+    name: 'one rejection stops it, even after an approval, and needs a reason',
+    async check(bench) {
+      const { approvals, ask, approve, refused, state } = kit(bench);
+      const p = await bench.run(approvals.propose(ask, agent));
+      await approve(p, ann);
+      const no = (reason?: string): Steps<Proposal> =>
+        approvals.decide({ scope: ask.scope, id: p.id, digest: p.digest, by: bob, verdict: 'reject', ...(reason === undefined ? {} : { reason }) });
+      await refused(no(), 'REASON');
+      await refused(no('  '), 'REASON');
+      assert.equal((await bench.run(no('wrong bank'))).state, 'rejected');
+      await refused(approvals.start(ask, agent), 'NOT_READY');
+      const again = await bench.run(approvals.propose(ask, agent));
+      assert.deepEqual([again.version, again.state, await state(p)], [2, 'waiting', 'rejected'], 'asking again is allowed and starts from nothing');
+    },
+  },
+  {
+    name: 'only the proposer withdraws',
+    async check(bench) {
+      const { approvals, ask, approve, refused } = kit(bench);
+      const p = await bench.run(approvals.propose(ask, agent));
+      await approve(p, ann);
+      const withdraw = (by: Actor): Steps<Proposal> => approvals.decide({ scope: ask.scope, id: p.id, digest: p.digest, by, verdict: 'withdraw' });
+      await refused(withdraw(bob), 'NOT_ALLOWED');
+      assert.equal((await bench.run(withdraw(agent))).state, 'withdrawn');
+      await refused(approvals.start(ask, agent), 'NOT_READY');
+    },
+  },
+  {
+    name: 'an approval runs out by the database clock',
+    async check(bench) {
+      const { approvals, ask, approve, refused } = kit(bench);
+      const brief = kit(bench, 1).approvals;
+      const p = await bench.run(brief.propose(ask, agent));
+      while ((await bench.run(brief.read(ask.scope, p.id))).state !== 'expired') { /* one millisecond, read from the database */ }
+      await refused(approvals.decide({ scope: ask.scope, id: p.id, digest: p.digest, by: ann, verdict: 'approve' }), 'CLOSED');
+      await refused(approvals.start(ask, agent), 'NOT_READY');
+      const next = await bench.run(approvals.propose(ask, agent));
+      assert.equal((await approve(next, ann)).state, 'approved');
+    },
+  },
+  {
+    name: 'history cannot be edited or removed',
+    async check(bench) {
+      const { approvals, ask, approve, sqlRefused, state } = kit(bench);
+      const p = await bench.run(approvals.propose(ask, agent));
+      await approve(p, ann);
+      await bench.run(approvals.start(ask, agent));
+      await bench.run(approvals.finish(ask.scope, p.id, true, null));
+      await inTurn(REWRITES, (sql) => sqlRefused({ sql, params: [] }, /APPROVAL_FIXED|permission denied/));
+      assert.equal(await state(p), 'done');
+    },
+  },
+  {
+    name: 'a raw insert cannot skip a step',
+    async check(bench) {
+      const { approvals, ask, approve, sqlRefused, state, other } = kit(bench);
+      const p = await bench.run(approvals.propose(ask, agent));
+      await sqlRefused(startRow(p), /APPROVAL_NOT_READY/);
+      await sqlRefused(finishRow(p), /APPROVAL_CLOSED/);
+      await sqlRefused(row(p, { version: 1 }), /APPROVAL_RACE/);
+      await sqlRefused(row(p, { version: 3 }), /APPROVAL_RACE/);
+      await sqlRefused(startRow({ ...p, id: 'nope' }), /APPROVAL_UNKNOWN/);
+      await approve(p, ann);
+      await sqlRefused(startRow(p, other), /APPROVAL_UNKNOWN|row-level security/);
+      await bench.sql(startRow(p).sql, startRow(p).params);
+      await sqlRefused(startRow(p), /APPROVAL_NOT_READY/);
+      await sqlRefused(vote(p, 'bob', 1, 'reject'), /APPROVAL_CLOSED/);
+      assert.equal(await state(p), 'started');
+    },
+  },
+  {
+    name: 'started with no outcome blocks everything until a person settles it',
+    async check(bench) {
+      const { approvals, ask, approve, refused, state } = kit(bench);
+      const p = await bench.run(approvals.propose(ask, agent));
+      await approve(p, ann);
+      await bench.run(approvals.start(ask, agent));
+      await refused(approvals.start(ask, agent), 'UNFINISHED');
+      await refused(approvals.propose({ ...ask, amountMinor: 1 }, agent), 'UNFINISHED');
+      await bench.run(approvals.finish(ask.scope, p.id, false, 'the bank refused it'));
+      assert.equal(await state(p), 'failed');
+      assert.deepEqual(await bench.run(approvals.propose(ask, agent)).then((n) => [n.version, n.state]), [2, 'waiting']);
+    },
+  },
+  {
+    name: 'a stored proposal that does not match its fingerprint is never shown or used',
+    async check(bench) {
+      const { approvals, ask, refused } = kit(bench);
+      const p = await bench.run(approvals.propose(ask, agent));
+      const id = randomUUID();
+      const forged = row(p, { id, subject: 'forged', digest: 'a'.repeat(64) });
+      await bench.sql(forged.sql, forged.params);
+      await refused(approvals.read(ask.scope, id), 'CHANGED');
+      await refused(approvals.start({ ...ask, subject: 'forged' }, agent), 'CHANGED');
+    },
+  },
+  {
+    name: 'one tenant cannot see or decide for another',
+    async check(bench) {
+      const { approvals, ask, other, refused } = kit(bench);
+      const p = await bench.run(approvals.propose(ask, agent));
+      await refused(approvals.read(other, p.id), 'UNKNOWN');
+      await refused(approvals.decide({ scope: other, id: p.id, digest: p.digest, by: ann, verdict: 'approve' }), 'UNKNOWN');
+      assert.deepEqual((await bench.run(approvals.waiting(ask.scope))).map((x) => x.id), [p.id]);
+      assert.ok(!(await bench.run(approvals.waiting(other))).some((x) => x.id === p.id));
+    },
+  },
+  {
+    name: 'an ask that hides something is refused',
+    async check(bench) {
+      const { approvals, ask, refused } = kit(bench);
+      const bad: Partial<Record<keyof Ask, unknown>>[] = [
+        { amountMinor: Number.MIN_VALUE }, { amountMinor: -1 }, { amountMinor: 2 ** 53 }, { currency: undefined }, { currency: 'usd' },
+        { subject: ' ' }, { scope: '' },
+        { body: { to: undefined } }, { body: new Date(0) }, { body: [Number.NaN] }, { body: 'a\0b' }, { body: '\uD800' }, { body: () => 1 },
+      ];
+      // Each value comes in as untyped JSON would, past the compiler.
+      await inTurn(bad, (over) => refused(approvals.propose(Object.assign({ ...ask }, over), agent), 'INPUT'));
+      assert.equal(digestOf({ ...ask, body: { a: 1, b: [true, null] } }), digestOf({ ...ask, body: { b: [true, null], a: 1 } }));
+      const seen = new Set(([1, '1', null, [], {}, '', [1], { a: 1 }, { a: '1' }] satisfies Json[]).map((body) => digestOf({ ...ask, body })));
+      assert.equal(seen.size, 9, 'different content never shares a fingerprint');
+    },
+  },
+];
 
 const RULES = readFileSync(new URL('approvals.sqlite.sql', import.meta.url), 'utf8');
 function open(): { db: DatabaseSync; bench: Bench } {

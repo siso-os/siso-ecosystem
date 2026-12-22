@@ -42,7 +42,7 @@ export const GRAFTABLE_MODULES: readonly GraftModuleSpec[] = [
   graftSpec('business-core', 'packages/packs/horizontal-physics.ts', 'packages/packs/horizontal-physics.test.ts',
     'Whole-number money ledger, role permissions and do-it-once commits',
     'packages/business-core'), // the app runs on it; under ops/ the kit's audit/factory-ratio counts it as tooling
-  graftSpec('approvals', ['approvals.ts', 'approvals.cases.ts', 'approvals.pg.sql', 'approvals.sqlite.sql'].map((f) => `packages/approvals/${f}`),
+  graftSpec('approvals', ['approvals.ts', 'approvals.pg.sql', 'approvals.sqlite.sql'].map((f) => `packages/approvals/${f}`),
     'packages/approvals/approvals.test.ts',
     'Someone else approves exactly what they read, and it happens once: rules in PostgreSQL or SQLite, with cases to run on your own database',
     'packages/approvals'),

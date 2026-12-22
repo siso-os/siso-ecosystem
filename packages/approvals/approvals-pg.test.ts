@@ -5,8 +5,8 @@ import { after, before, describe, test } from 'node:test';
 import { assertNotSuperuser, PgConn, TemplatePool } from '../db/index.ts';
 import { createApprovals, runAsync } from './approvals.ts';
 import type { Actor, Ask, Proposal, Query, Row, Steps } from './approvals.ts';
-import { APPROVAL_CASES } from './approvals.cases.ts';
-import type { Bench } from './approvals.cases.ts';
+import { APPROVAL_CASES } from './approvals.test.ts';
+import type { Bench } from './approvals.test.ts';
 
 const RULES = readFileSync(new URL('approvals.pg.sql', import.meta.url), 'utf8');
 const TABLES = 'app.approval_proposal, app.approval_decision, app.approval_start, app.approval_finish';
