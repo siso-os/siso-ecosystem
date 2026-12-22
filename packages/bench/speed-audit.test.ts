@@ -117,6 +117,16 @@ test('scanSuite names types stripped in every process, stand-ins that start Node
   put('test/fake.test.ts', "writeFileSync('git', '#!/bin/sh');\n");
   put('test/sim.test.ts', "const w = new Worker('./aside.ts');\nfor (const scenario of scenarios) { await run(scenario); }\n");
   assert.deepEqual(costs.filter((c) => found().includes(c)), [], 'fixed, so no longer named');
+  put('ops/check.sh', 'node --test\n');
+  const says = (where: string, workflow: string, engines: string): boolean => {
+    for (const f of ['.nvmrc', '.node-version']) rmSync(join(repo, f), { force: true });
+    if (where !== '') put(where, 'v22.18.0\n');
+    put('.github/workflows/ci.yml', `jobs:\n  t:\n    run: bash ops/check.sh\n${workflow}`);
+    put('package.json', JSON.stringify({ name: 'c', version: '1.0.0', engines: { node: engines }, scripts: { test: 'node --test' } }));
+    return found().includes('TYPES_STRIPPED_EVERY_PROCESS');
+  };
+  assert.deepEqual([says('.nvmrc', '', '>=24'), says('.node-version', '', '>=24'), says('', '', '>=22.18')], [true, true, true], 'each place a version is said');
+  assert.deepEqual([says('', "    with: { node-version: '24' }\n", '>=22.18'), says('', '', 'any')], [false, false], 'what CI runs wins; unsaid is not 22');
 });
 
 test('scanSuite (--scan-suite) classifies buckets, barrel rescues, and structural killers statically', () => {

@@ -32,13 +32,12 @@ const RX = {
   fakeNode: /#!\/usr\/bin\/env node\b|#!\$\{\s*process\.execPath\s*\}/,
   promiseSim: /\b(?:simulat\w*|fuzz\w*|chaos|scenarios?|every(?:Ordered)?Pair\w*)\b/i, awaitLoop: /\bfor\s*(?:await\s*)?\([^)]*\)\s*\{?[^}]*\bawait\b/,
 } as const;
-/** The oldest Node major a repository says it runs on: its version file, its workflows, then package.json engines. */
-function nodeMajor(repo: string, workflows: string, pkg: unknown): number | null {
-  const pins = ['.nvmrc', '.node-version'].map((f) => join(repo, f)).filter((f) => existsSync(f)).map((f) => readFileSync(f, 'utf8'));
-  const engines = isRecord(pkg) && isRecord(pkg['engines']) ? pkg['engines']['node'] : null;
+/** The oldest Node major a repository says it runs on (its version files and workflows, else package.json engines), else Infinity. */
+function nodeMajor(repo: string, workflows: string, pkg: unknown): number {
+  const pins = ['.nvmrc', '.node-version'].map((f) => join(repo, f)).filter((f) => existsSync(f)).map((f) => String(readFileSync(f)));
   const said = [...pins, ...[...workflows.matchAll(/node-version:\s*['"]?([\w.]+)/g)].map((m) => m[1] ?? '')];
-  const majors = (said.length > 0 ? said : [typeof engines === 'string' ? engines : '']).flatMap((v) => /\d+/.exec(v)?.[0] ?? []).map(Number);
-  return majors.length > 0 ? Math.min(...majors) : null;
+  const engines = isRecord(pkg) && isRecord(pkg['engines']) ? String(pkg['engines']['node']) : '';
+  return Math.min(...(said.length > 0 ? said : [engines]).flatMap((v) => /\d+/.exec(v)?.[0] ?? []).map(Number));
 }
 function readPkg(repo: string): { pkg: unknown; scripts: Record<string, string> } {
   const p = join(repo, 'package.json');
@@ -124,9 +123,9 @@ export function scanSuite(repo: string): SuiteScanReport {
   }
   const typed = files.filter((f) => /\.[mc]?tsx?$/.test(f)), flow = wfText(repo), major = nodeMajor(repo, flow, pkg);
   const called = new Set([...flow.matchAll(/(?<![\w./-])(?:\.\/)?([\w-][\w./-]*\.sh)\b/g)].map((m) => join(repo, m[1] ?? '')));
-  const setup = [flow, scripts['test'] ?? '', ...[...called].filter((f) => existsSync(f)).map((f) => readFileSync(f, 'utf8'))].join('\n');
+  const setup = [flow, scripts['test'] ?? '', ...[...called].filter((f) => existsSync(f)).map((f) => String(readFileSync(f)))].join('\n');
   const preloads = setup.includes('strip-cache') || /\bsiso-test\b|\btsx\b|\bvitest\b|\bbun\b/.test(scripts['test'] ?? '');
-  if (typed.length >= 20 && major !== null && major < 24 && !preloads) {
+  if (typed.length >= 20 && major < 24 && !preloads) {
     push('TYPES_STRIPPED_EVERY_PROCESS', 'high', typed.length, `Node ${major} strips every .ts file again in each of ${typed.length} test processes.`,
       'Preload packages/testloop/strip-cache.cjs with a NODE_COMPILE_CACHE that outlives the job (siso-test does both), or move to Node 24.', typed);
   }

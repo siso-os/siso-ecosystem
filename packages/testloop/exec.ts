@@ -27,7 +27,9 @@ export interface Exit { readonly code: number | null; readonly signal: string | 
 const LIFTOFF = '--import=data:text/javascript,import%20v8%20from%22node:v8%22;v8.setFlagsFromString(%22--liftoff-only%22)';
 /** And a file is stripped once per machine, not in every process (strip-cache.cjs): 35 test files, 43 -> 35 CPU-s. */
 const STRIP_ONCE = `--require="${join(import.meta.dirname, 'strip-cache.cjs')}"`;
-export const FAST_START = Number(process.versions.node.split('.')[0]) < 24 ? `${LIFTOFF} ${STRIP_ONCE}` : '';
+/** What a test process on this Node major starts with. */
+export const startFlags = (major: number): string => (major < 24 ? `${LIFTOFF} ${STRIP_ONCE}` : '');
+export const FAST_START = startFlags(Number(process.versions.node.split('.')[0]));
 /** Where every test process caches V8 code and, on Node 24, the TypeScript it stripped: Node keys each entry by its
  *  version and the file's own hash, so worktrees and releases share it safely. A caller's own NODE_COMPILE_CACHE wins. */
 export const COMPILE_CACHE = join(tmpdir(), 'siso-node-compile-cache');

@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { childEnv } from './exec.ts';
+import { childEnv, startFlags } from './exec.ts';
 
 const preload = join(import.meta.dirname, 'strip-cache.cjs');
 const old = Number(process.versions.node.split('.')[0]) < 24;
@@ -91,4 +91,6 @@ test('a cache folder that cannot be written costs a strip, not the run', () => {
 test('every test process on Node 22 preloads it, once', () => {
   const options = childEnv(childEnv({}))['NODE_OPTIONS'] ?? '';
   assert.equal(options.split(`--require="${preload}"`).length - 1, old ? 1 : 0);
+  assert.ok(startFlags(22).endsWith(` --require="${preload}"`), startFlags(22));
+  assert.equal(startFlags(24), '', 'Node 24 keeps the stripped text itself');
 });
