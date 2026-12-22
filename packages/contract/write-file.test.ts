@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
-import {
-  chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync,
+import fs, {
+  chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync,
 } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -53,6 +54,15 @@ test('planted: a symlink is replaced by the new file, and the file it points to 
   assert.deepEqual(readdirSync(dir).toSorted(), ['dangling', 'link.json'], 'a link to nothing creates nothing at its end');
 });
 
+test('no file is left open, whether the write works or fails', () => {
+  const dir = fresh(), open = (): number => readdirSync('/dev/fd').length, before = open();
+  for (let i = 0; i < 5; i++) {
+    writeFileWhole(join(dir, 'f'), 'x', { fsync: true });
+    assert.throws(() => writeFileWhole(join(dir, 'f'), 'y', { beforeRename: () => { throw new Error('no'); } }), /no/);
+  }
+  assert.equal(open(), before);
+});
+
 test("a path through a linked folder and '..' lands where the kernel puts it, temp and all", () => {
   const dir = fresh();
   mkdirSync(join(dir, 'real', 'nested'), { recursive: true });
@@ -60,6 +70,13 @@ test("a path through a linked folder and '..' lands where the kernel puts it, te
   writeFileWhole(`${dir}/linked/../f`, 'k');
   assert.equal(readFileSync(join(dir, 'real', 'f'), 'utf8'), 'k');
   assert.deepEqual(readdirSync(dir).toSorted(), ['linked', 'real']);
+});
+
+test('a secret is never readable by others while it is being written', () => {
+  const dir = fresh(), file = join(dir, 'key'), seen: number[] = [], stop = new Error('looked');
+  const look = (): never => { for (const f of readdirSync(dir)) seen.push(mode(join(dir, f))); throw stop; };
+  assert.throws(() => writeFileWhole(file, 'k', { mode: 0o600, beforeRename: look }), stop);
+  assert.deepEqual(seen, [0o600]);
 });
 
 test('planted: a failure before the rename leaves the target as it was and no temp behind', () => {
@@ -99,9 +116,18 @@ test('mkdir creates the directory; without it a missing directory throws and not
   assert.equal(readFileSync(join(dir, 'no', 'such', 'f'), 'utf8'), 'x');
 });
 
-test('fsync writes the same bytes and leaves nothing else behind', () => {
-  const dir = fresh(), file = join(dir, 'ledger.json');
+test('fsync flushes the file before the swap and its folder after; without it nothing is flushed', (t) => {
+  const dir = fresh(), file = join(dir, 'ledger.json'), flushed: string[] = [];
+  t.mock.method(fs, 'fsyncSync', (fd: number) => {
+    flushed.push(`${fs.fstatSync(fd).isDirectory() ? 'folder' : 'file'}, target ${existsSync(file) ? 'there' : 'not yet'}`);
+  });
+  syncBuiltinESMExports(); // the named imports in write-file.ts follow the mock, and follow it back below
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+  writeFileWhole(join(dir, 'plain'), 'x');
+  assert.deepEqual(flushed, []);
+  rmSync(join(dir, 'plain'));
   writeFileWhole(file, '{"a":1}\n', { fsync: true });
+  assert.deepEqual(flushed, ['file, target not yet', 'folder, target there']);
   assert.equal(readFileSync(file, 'utf8'), '{"a":1}\n');
   assert.deepEqual(readdirSync(dir), ['ledger.json']);
 });

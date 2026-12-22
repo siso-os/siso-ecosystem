@@ -2,7 +2,7 @@
 // packages/shared/src/atomicWrite.ts @ 2df0ccd6 (MIT, (c) 2026 T3 Tools Inc.; THIRD_PARTY_NOTICES.md).
 // A symlink at `path` is replaced, never written through: a link in a repo we check could point at any file of its reader.
 import { randomBytes } from 'node:crypto';
-import { closeSync, fchmodSync, fsyncSync, mkdirSync, openSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, fsyncSync, mkdirSync, openSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname } from 'node:path';
 
 export interface WriteFileOptions {
@@ -15,43 +15,27 @@ export interface WriteFileOptions {
   readonly beforeRename?: () => void;
 }
 
-const errno = (e: unknown): string | undefined => (e instanceof Error && 'code' in e && typeof e.code === 'string' ? e.code : undefined);
-
-function modeOf(path: string): number | undefined {
-  try {
-    return statSync(path).mode & 0o7777;
-  } catch (e) {
-    if (errno(e) === 'ENOENT') return undefined;
-    throw e;
-  }
-}
-
 /** Replace `path` with `data` through a unique temp beside it; on any failure the temp is gone and the target unchanged. */
 export function writeFileWhole(path: string, data: string | Uint8Array, o: WriteFileOptions = {}): void {
   const folder = dirname(path);
   if (o.mkdir === true) mkdirSync(folder, { recursive: true });
-  const mode = o.mode ?? modeOf(path);
+  const old = statSync(path, { throwIfNoEntry: false });
+  const mode = o.mode ?? (old && old.mode & 0o7777);
   const tmp = `${folder}/.${basename(path)}.${randomBytes(6).toString('hex')}.tmp`; // not join(): it would trim `linkedFolder/..`
-  const fd = openSync(tmp, 'wx', mode ?? 0o666); // a new file: what a plain write gives, the umask applied by the kernel
   try {
-    try {
-      if (mode !== undefined) fchmodSync(fd, mode); // before any byte, so a 0o600 secret is never readable mid-write
-      writeFileSync(fd, data);
-      if (o.fsync === true) fsyncSync(fd);
-    } finally {
-      closeSync(fd);
-    }
+    // Made no wider than `mode`, so a 0o600 secret is never readable mid-write; chmod then gives back what the umask took.
+    writeFileSync(tmp, data, { flag: 'wx', mode: mode ?? 0o666, flush: o.fsync === true });
+    if (mode !== undefined) chmodSync(tmp, mode);
     o.beforeRename?.();
     renameSync(tmp, path);
   } catch (e) {
-    unlinkSync(tmp);
+    rmSync(tmp, { force: true });
     throw e;
   }
-  if (o.fsync !== true) return;
-  const dir = openSync(folder, 'r');
-  try {
-    fsyncSync(dir);
-  } finally {
-    closeSync(dir);
-  }
+  if (o.fsync === true) syncFolder(folder);
+}
+
+function syncFolder(folder: string): void {
+  const fd = openSync(folder);
+  try { fsyncSync(fd); } finally { closeSync(fd); }
 }
