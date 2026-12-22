@@ -1,0 +1,44 @@
+id: ban-fetch-redirect-error
+snapshots:
+  "await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(5_000) });":
+    labels:
+    - source: "redirect: 'error'"
+      style: primary
+      start: 19
+      end: 36
+    - source: redirect
+      style: secondary
+      start: 19
+      end: 27
+    - source: "'error'"
+      style: secondary
+      start: 29
+      end: 36
+  "await ports.fetch(url, { 'redirect': 'error' });":
+    labels:
+    - source: "'redirect': 'error'"
+      style: primary
+      start: 25
+      end: 44
+    - source: "'redirect'"
+      style: secondary
+      start: 25
+      end: 35
+    - source: "'error'"
+      style: secondary
+      start: 37
+      end: 44
+  "const init = { headers, redirect: \"error\" };":
+    labels:
+    - source: "redirect: \"error\""
+      style: primary
+      start: 24
+      end: 41
+    - source: redirect
+      style: secondary
+      start: 24
+      end: 32
+    - source: "\"error\""
+      style: secondary
+      start: 34
+      end: 41

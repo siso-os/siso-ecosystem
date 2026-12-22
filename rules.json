@@ -91,6 +91,14 @@
       "reviewBy": "2027-03-09"
     },
     {
+      "id": "fetch-redirect-error",
+      "rule": "No fetch with redirect 'error': its time limit can be lost and the read never ends",
+      "incident": "a restarted server could not exit, and 137 calls in 7 repos carried a deadline that could fail",
+      "gate": "node_modules/.bin/ast-grep scan --error -r packages/lint/ast-grep/rules/ban-fetch-redirect-error.yml",
+      "fixture": "packages/lint/fixtures/ban-fetch-redirect-error",
+      "reviewBy": "2027-03-09"
+    },
+    {
       "id": "bounded-fan-out",
       "rule": "No unbounded Promise.all fan-out and no loop without an upper bound",
       "incident": "one large input opened thousands of sockets",
