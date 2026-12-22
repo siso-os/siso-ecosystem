@@ -92,7 +92,9 @@ export function steps(repo: string): Step[] {
     { name: 'gates', cmd: [NODE, 'packages/gates/bin/siso-gates.ts', '--repo', '.', '--fail-below', 'T3'] },
     { name: 'every-test-runs', cmd: [NODE, 'packages/truth/bin/siso-every-test-runs.ts', '--repo', '.'] },
     // A repo with SCARS.json executes each `.test.ts` machineGuard it names (every-test-runs only proves something runs it).
-    ...(existsSync(join(repo, 'SCARS.json')) ? [{ name: 'scar-guards', cmd: [NODE, 'packages/vaccines/bin/siso-scar-guards.ts', '--repo', '.'] }] : []),
+    ...(existsSync(join(repo, 'SCARS.json')) ? [{ name: 'scar-guards', cmd: [NODE, 'packages/vaccines/bin/siso-scar-guards.ts', '--repo', '.'] },
+      // Each of those guards again, with its own old bug put back: it must go red. A new row has to bring its bug.
+      { name: 'old-bugs', cmd: [NODE, 'packages/vaccines/bin/siso-scar-guards.ts', '--replant', '--base', 'last-release'] }] : []),
     { name: 'fixtures-immutability', cmd: [NODE, '.agents/hooks/fixtures-immutability.ts', '--', NODE, '--test', 'packages/gates/gate-fixtures.test.ts'] },
     { name: 'unsourced-numbers', cmd: [NODE, 'bin/siso-unsourced-numbers.ts', '--check', '--retired',
       'corpus/RETIRED-CLAIMS.json', 'AGENTS.md', 'GOALS', 'GOD-QUESTIONS', 'FIRST-PRINCIPLES-OS.md'] },
@@ -118,7 +120,7 @@ export function steps(repo: string): Step[] {
 interface Cache { tree: TreeKey | null; green: Record<string, string> }
 /** Steps that always run: a forged cache entry (the key is readable by the same user) must not stand in for them. */
 export const NEVER_CACHED: ReadonlySet<string> = new Set([
-  'locks', 'gates', 'bench', 'crater', 'wiring-audit', 'gold-suites', 'scar-guards',
+  'locks', 'gates', 'bench', 'crater', 'wiring-audit', 'gold-suites', 'scar-guards', 'old-bugs',
 ]);
 
 function readCache(file: string): Cache {
@@ -262,7 +264,9 @@ export const certSteps = (repo: string): Step[] => fresh(repo, ['bench', 'gold-s
 const PR_ELSEWHERE = new Set(['typecheck', 'oxlint', 'ast-grep-scan', 'gates', 'oss-check (practice list)', 'locks',
   'gitleaks', 'actionlint', 'shellcheck']);
 /** A pull request meets certification's other walls here, not minutes into a certification run. */
-export const prSteps = (repo: string): Step[] => certSteps(repo).filter((s) => !PR_ELSEWHERE.has(s.name));
+export const prSteps = (repo: string): Step[] => certSteps(repo).filter((s) => !PR_ELSEWHERE.has(s.name))
+  // Here only the old bugs a change since the last release can reach; certification puts every one of them back.
+  .map((s) => (s.name === 'old-bugs' ? { name: s.name, cmd: [...s.cmd, '--touched'] } : s));
 
 function treeSha(repo: string, given: string | undefined): string | null {
   if (given) return given;

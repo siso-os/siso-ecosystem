@@ -2376,6 +2376,52 @@
    ]
   },
   {
+   "id": "vaccines.old-bug-replant",
+   "paths": [
+    "packages/vaccines/replant.ts",
+    "packages/vaccines/bin/siso-scar-guards.ts",
+    "packages/vaccines/index.ts",
+    "packages/vaccines/replant.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/vaccines/replant.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-V340-REPLANT-MISSED",
+     "file": "packages/vaccines/replant.ts",
+     "from": "ok: caught === rows.length, rows };",
+     "to": "ok: rows.every((r) => r.status !== 'broken'), rows };"
+    },
+    {
+     "id": "M-V340-REPLANT-BROKEN",
+     "file": "packages/vaccines/replant.ts",
+     "from": "if (s.problem !== null) return { ...base, status: 'broken', detail: s.problem };",
+     "to": "if (s.problem !== null) return { ...base, status: 'caught', detail: s.problem };"
+    },
+    {
+     "id": "M-V340-REPLANT-DEBT",
+     "file": "packages/vaccines/bin/siso-scar-guards.ts",
+     "from": "const ok = report.ok && debts.length === 0;",
+     "to": "const ok = report.ok;"
+    },
+    {
+     "id": "M-V340-REPLANT-LOST",
+     "file": "packages/vaccines/replant.ts",
+     "from": "return was.plant === null ? [] : [",
+     "to": "return was.plant === null || was.plant ? [] : ["
+    },
+    {
+     "id": "M-V340-REPLANT-EDITS-TEST",
+     "file": "packages/vaccines/replant.ts",
+     "from": "if (/\\.(?:test|spec)\\.[cm]?[jt]sx?$/.test(file)) return `",
+     "to": "if (file === '') return `"
+    }
+   ]
+  },
+  {
    "id": "evolve.deflation-and-ledger",
    "paths": [
     "packages/evolve/deflate.ts",

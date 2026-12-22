@@ -950,6 +950,18 @@
       "reviewBy": "2027-03-20"
     },
     {
+      "id": "vaccines.old-bug-replant",
+      "module": "vaccines",
+      "statement": "An old bug whose row carries it is put back, and a guard that stays green, a plant that cannot be tried or a new row without one is red",
+      "harm": 2,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: vaccines.old-bug-replant"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-20"
+    },
+    {
       "id": "evolve.deflation-and-ledger",
       "module": "evolve",
       "statement": "GQ-023 cost ledger enforces integer cents & client caps; siso-evolve enforces k-monotone deflation",

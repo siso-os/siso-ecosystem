@@ -63,7 +63,7 @@
 - **`truth`** (`packages/truth/index.ts`): The truth package's door: the names other packages import. Reach nothing else past it.
 - **`ui-recipes`** (`packages/ui-recipes/index.ts`): Public surface of the compiled UI/Auth/Reactive-sync recipes and 15-Organ UI Bank contract.
 - **`ui-verify`** (`packages/ui-verify/index.ts`): Front door for UI verification gates: dev-fuzz-guard (origin safety), Bombadil, odiff, CSP lint,
-- **`vaccines`** (`packages/vaccines/index.ts`): 6 ts files
+- **`vaccines`** (`packages/vaccines/index.ts`): 7 ts files
 - **`vault`** (`packages/vault/index.ts`): The Immortal Vault's front door (Blueprint §3): check specs/, ingest audits as scar stubs, admit
 
 ## CLIs (`bin/`, 41)

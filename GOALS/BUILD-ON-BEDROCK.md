@@ -91,6 +91,23 @@ CI. It fails if the test file is ever deleted.
 - The modules use `import`. A client whose `package.json` says `"type": "commonjs"` sees the `ciHook` fail, so change
   that setting first.
 
+## Keep an old bug from coming back
+
+`SCARS.json` lists the bugs a product has had, each with the test that guards it. Give each row the bug itself, as one exact edit:
+
+```json
+"plant": { "file": "src/pay.ts", "search": "  if (paid) return 0;\n", "replace": "" }
+```
+
+```sh
+node packages/vaccines/bin/siso-scar-guards.ts --replant --repo <client>                                 # every night: all of them
+node packages/vaccines/bin/siso-scar-guards.ts --replant --repo <client> --base origin/main --touched    # on a pull request
+```
+
+It puts each bug back in a throwaway copy and runs its guard. `MISSED` means the guard stayed green with its own bug in the
+code, so it guards nothing. With `--base`, a new row without its bug is refused, and so is a row that lost it. When code moves,
+the search text is no longer found: aim the plant at the line that holds the bug shut now.
+
 ## Send an improvement back
 
 This is what makes Bedrock better with each client. Do it in the same week as the client fix.

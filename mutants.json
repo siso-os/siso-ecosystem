@@ -1553,6 +1553,56 @@
       "author": "A2 planter"
     },
     {
+      "id": "M-V340-REPLANT-MISSED",
+      "invariant": "vaccines.old-bug-replant",
+      "file": "packages/vaccines/replant.ts",
+      "search": "ok: caught === rows.length, rows };",
+      "replace": "ok: rows.every((r) => r.status !== 'broken'), rows };",
+      "test": "node --test packages/vaccines/replant.test.ts",
+      "tier": "unit",
+      "author": "v3.4.0 planter"
+    },
+    {
+      "id": "M-V340-REPLANT-BROKEN",
+      "invariant": "vaccines.old-bug-replant",
+      "file": "packages/vaccines/replant.ts",
+      "search": "if (s.problem !== null) return { ...base, status: 'broken', detail: s.problem };",
+      "replace": "if (s.problem !== null) return { ...base, status: 'caught', detail: s.problem };",
+      "test": "node --test packages/vaccines/replant.test.ts",
+      "tier": "unit",
+      "author": "v3.4.0 planter"
+    },
+    {
+      "id": "M-V340-REPLANT-DEBT",
+      "invariant": "vaccines.old-bug-replant",
+      "file": "packages/vaccines/bin/siso-scar-guards.ts",
+      "search": "const ok = report.ok && debts.length === 0;",
+      "replace": "const ok = report.ok;",
+      "test": "node --test packages/vaccines/replant.test.ts",
+      "tier": "unit",
+      "author": "v3.4.0 planter"
+    },
+    {
+      "id": "M-V340-REPLANT-LOST",
+      "invariant": "vaccines.old-bug-replant",
+      "file": "packages/vaccines/replant.ts",
+      "search": "return was.plant === null ? [] : [",
+      "replace": "return was.plant === null || was.plant ? [] : [",
+      "test": "node --test packages/vaccines/replant.test.ts",
+      "tier": "unit",
+      "author": "v3.4.0 planter"
+    },
+    {
+      "id": "M-V340-REPLANT-EDITS-TEST",
+      "invariant": "vaccines.old-bug-replant",
+      "file": "packages/vaccines/replant.ts",
+      "search": "if (/\\.(?:test|spec)\\.[cm]?[jt]sx?$/.test(file)) return `",
+      "replace": "if (file === '') return `",
+      "test": "node --test packages/vaccines/replant.test.ts",
+      "tier": "unit",
+      "author": "v3.4.0 planter"
+    },
+    {
       "id": "M-V140-LEDGER-INT",
       "invariant": "evolve.deflation-and-ledger",
       "file": "packages/flywheel/cost-ledger.ts",
