@@ -6,17 +6,17 @@
     {
       "exit": 0,
       "harnessOk": true,
-      "tests": 8
+      "tests": 9
     },
     {
       "exit": 0,
       "harnessOk": true,
-      "tests": 8
+      "tests": 9
     }
   ],
   "inputs": {
     "files": 12,
-    "sha256": "1a3bcf0052ea412e646cf1f968ca3c0928613e09b88d2a81584c87a7f2048932"
+    "sha256": "a9c858902389153babc326ead0aa20a2d7394bf3b538ccfefe1a85d14af6873c"
   },
   "planted": {
     "mutants": [
@@ -30,5 +30,5 @@
       "M-V310-ADOPT-KEEPS-CLIENT-FILE"
     ]
   },
-  "ms": 4280
+  "ms": 9012
 }

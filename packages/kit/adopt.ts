@@ -4,7 +4,7 @@
 //   --upgrade <repo>               refreshes grafted modules from current upstream commit cleanly
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { basename, dirname, join, relative, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isRecord, parseJson } from '../contract/contract.api.ts';
 
@@ -215,9 +215,8 @@ export function addGraftModule(
   }
   const nextModules = { ...lock.modules, [spec.id]: { targetDir: spec.targetDir, files: fileHashes, ciHook: spec.ciHook } };
   const nextLock: GraftLockFile = { schema: GRAFT_SCHEMA, updatedAt: new Date().toISOString().slice(0, 10), modules: nextModules };
-  const lockPath = join(absRepo, GRAFT_LOCK);
-  writeFileSync(lockPath, `${JSON.stringify(nextLock, null, 2)}\n`);
-  return { moduleId: spec.id, filesWritten: [...files.keys()], ciHook: spec.ciHook, lockPath: relative(absRepo, lockPath) || GRAFT_LOCK };
+  writeFileSync(join(absRepo, GRAFT_LOCK), `${JSON.stringify(nextLock, null, 2)}\n`);
+  return { moduleId: spec.id, filesWritten: [...files.keys()], ciHook: spec.ciHook, lockPath: GRAFT_LOCK };
 }
 
 interface GraftConflict { readonly moduleId: string; readonly path: string; readonly reason: string }

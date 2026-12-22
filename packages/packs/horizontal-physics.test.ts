@@ -117,7 +117,7 @@ describe("horizontal physics", () => {
     refused(() => transition(big, "reject", req, policy), /missing capability/);
     const atLimit = transition(newApproval("r4", "barista-1", policy.dualAboveMinor, "refund:ord-1"), "submit", req, policy);
     assert.equal(transition(atLimit, "approve", boss, policy).state, "approved", "two approvers only above the limit");
-    assert.throws(() => newApproval("r3", "x", 99.5, "refund:ord-1"), MoneyError);
+    assert.throws(() => newApproval("r3", "x", 99.5, "refund:ord-1"), (e: unknown) => e instanceof MoneyError && e.message.includes("approval r3"));
   });
 
   // Each test below failed on the module before the rule it names was added.

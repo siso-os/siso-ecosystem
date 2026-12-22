@@ -104,6 +104,10 @@ test('siso adopt --upgrade exits 1 on conflict, siso merkle rejects JSON 42 and 
 
   const add = runSiso(['adopt', '--add', 'vaccines', dir]);
   assert.equal(add.status, 0, add.stderr);
+  assert.match(add.stdout, /"ciHook": "TZ=UTC node --test ops\/graft\/vaccines\/vaccine\.test\.ts"/, 'it prints the line for the client\'s CI');
+  const lost = runSiso(['adopt', '--ad', 'vaccines', dir]);
+  assert.equal(lost.status, 2);
+  assert.match(lost.stderr, /^usage: siso adopt --scan/);
   const grafted = join(dir, 'ops/graft/vaccines/vaccine.ts');
   writeFileSync(grafted, `${readFileSync(grafted, 'utf8')}\n// local edit\n`);
   const upConflict = runSiso(['adopt', '--upgrade', dir]);

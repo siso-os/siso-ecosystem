@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { isRecord, parseJson } from '../contract/contract.api.ts';
 import { addGraftModule, GRAFT_LOCK, GRAFTABLE_MODULES, scanBrownfieldRepo, upgradeGraftModules } from './adopt.ts';
 
 test('adopt --scan measures brownfield baseline counts accurately in <1s without modifying repo', (t) => {
@@ -68,6 +69,12 @@ test('adopt --add & --upgrade graft standalone brand-neutral modules cleanly int
   assert.throws(() => addGraftModule('nonexistent-mod', dir), /Unknown graft module/);
 });
 
+function lockedFiles(dir: string, id: string): Readonly<Record<string, unknown>> {
+  const lock = parseJson(readFileSync(join(dir, GRAFT_LOCK), 'utf8'));
+  const mod = isRecord(lock) && isRecord(lock['modules']) ? lock['modules'][id] : undefined;
+  return isRecord(mod) && isRecord(mod['files']) ? mod['files'] : {};
+}
+
 /** Run a printed `ciHook` the way a client's CI would: a shell in the client repo, with no trace of the outer test run. */
 function runHook(dir: string, ciHook: string): { readonly status: number | null; readonly ran: number; readonly passed: number; readonly out: string } {
   const { NODE_TEST_CONTEXT: _outer, ...env } = process.env;
@@ -81,6 +88,7 @@ for (const spec of GRAFTABLE_MODULES) {
     const dir = mkdtempSync(join(tmpdir(), 'adopt-hook-'));
     t.after(() => rmSync(dir, { recursive: true, force: true }));
     const { filesWritten, ciHook } = addGraftModule(spec.id, dir);
+    assert.deepEqual(Object.keys(lockedFiles(dir, spec.id)), filesWritten, 'the lock must hold a hash for every file it wrote');
     for (const rel of filesWritten) assert.doesNotMatch(readFileSync(join(dir, rel), 'utf8'), /\bsiso\b/i, `${rel} must be white-label clean`);
     const hook = runHook(dir, ciHook);
     assert.equal(hook.status, 0, hook.out);
@@ -90,6 +98,16 @@ for (const spec of GRAFTABLE_MODULES) {
     assert.notEqual(runHook(dir, ciHook).status, 0, 'a deleted test file must turn the hook red');
   });
 }
+
+test('business-core lands with the app code, not the tooling', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'adopt-where-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  assert.deepEqual(addGraftModule('business-core', dir).filesWritten,
+    ['packages/business-core/horizontal-physics.ts', 'packages/business-core/horizontal-physics.test.ts']);
+  // The same bytes already there are not a clash, even with the lock gone.
+  rmSync(join(dir, GRAFT_LOCK));
+  assert.equal(addGraftModule('business-core', dir).filesWritten.length, 2);
+});
 
 test("adopt never overwrites a file the client wrote at a graft's path, on --add or --upgrade", (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'adopt-own-'));
