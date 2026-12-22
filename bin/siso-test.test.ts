@@ -39,7 +39,7 @@ test('siso-test --shard runs this runner\'s files and no others, and refuses a s
     assert.equal(r.status, 0, r.stderr);
     return (parseJson(r.stdout) as { files: { file: string }[] }).files.map((f) => f.file);
   });
-  assert.deepEqual(ran.map((files) => files.length).toSorted(), [1, 2]);
+  assert.deepEqual(ran.map((files) => files.length).toSorted((a, b) => a - b), [1, 2]);
   assert.deepEqual(ran.flat().toSorted(), ['test/a.test.ts', 'test/b.test.ts', 'test/c.test.ts']);
   assert.match(run('3/2').stderr, /--shard 3\/2: i\/n/);
 });

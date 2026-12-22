@@ -22,6 +22,7 @@ test('a test answers for what it imports, what it takes through its own door, an
   const own = 'packages/pay/pay.test.ts'
   assert.deepEqual(reached(own, "import { cents } from './money.ts'"), ['packages/pay/money.ts'])
   assert.deepEqual(reached(own, "import { cents } from './index.ts'"), ['packages/pay/index.ts', 'packages/pay/money.ts'], 'only what it takes')
+  assert.deepEqual(reached(own, "import { cents } from './money'"), ['packages/pay/money.ts'], 'an import that leaves the extension out')
   assert.deepEqual(reached(own, "import { tax } from './index.ts'"), ['packages/pay/index.ts', 'packages/pay/tax.ts'])
   assert.deepEqual(reached(own, "import * as pay from './index.ts'\nrun(pay)"), ['packages/pay/index.ts', 'packages/pay/money.ts', 'packages/pay/tax.ts'])
   assert.deepEqual(reached('packages/pay/test/pay.test.ts', "const BIN = new URL('../bin/pay.ts', import.meta.url)"), ['packages/pay/bin/pay.ts'])
