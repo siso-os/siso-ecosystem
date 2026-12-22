@@ -41,14 +41,13 @@ test('no runtime dependencies; every devDependency is an exact version', () => {
   }
 });
 
-test('generated output stays out of git: .out, scratch and .siso are ignored; docs holds only receipts', () => {
+test('generated output stays out of git: .out, scratch and .siso are ignored; docs holds only run records and decisions', () => {
   const ignored = new Set(read('.gitignore').split('\n').map((l) => l.trim()));
   for (const dir of ['.out/', 'scratch/', '.siso/', 'node_modules/']) assert.ok(ignored.has(dir), `${dir} not ignored`);
-  // feature receipts (siso-prove), flywheel run receipts (one committed RUN-<version>.json per release run),
-  // and the living ADRs (docs/adr/ADR-NNN-*.md)
-  assert.deepEqual(readdirSync(join(ROOT, 'docs')).toSorted(), ['adr', 'flywheel', 'receipts']);
+  // One committed RUN-<version>.json per release run and the living ADRs (docs/adr/ADR-NNN-*.md). Feature receipts are
+  // proved live and never committed (.siso/receipts/features).
+  assert.deepEqual(readdirSync(join(ROOT, 'docs')).toSorted(), ['adr', 'flywheel']);
   for (const f of readdirSync(join(ROOT, 'docs/adr'))) assert.match(f, /^ADR-\d{3}-[a-z0-9-]+\.md$/);
-  for (const f of readdirSync(join(ROOT, 'docs/receipts'))) assert.match(f, /^[\w.-]+\.json$/);
   for (const f of readdirSync(join(ROOT, 'docs/flywheel'))) assert.match(f, /^RUN-\d+\.\d+\.\d+\.json$/);
 });
 

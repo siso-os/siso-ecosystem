@@ -16,6 +16,8 @@ export type Feature = {
   readonly planted: readonly string[];
 };
 export type FeatureMap = { readonly version: 2; readonly features: readonly Feature[] };
+/** Where siso-prove leaves receipts and every reader looks: gitignored, so each checkout proves its own tree. */
+export const RECEIPTS_DIR = '.siso/receipts/features';
 export type Receipt = {
   readonly schema: 'siso.feature-receipt/2'; readonly feature: string; readonly verifier: string;
   readonly runs: readonly { readonly exit: number | null; readonly harnessOk: boolean; readonly tests: number | null }[];
@@ -45,7 +47,7 @@ export function verifierPaths(paths: readonly string[], args: readonly string[])
 function parseFeature(raw: unknown, at: string): Parsed<Feature> {
   if (!isRecord(raw)) return err(`${at}: expected an object`);
   const extra = Object.keys(raw).filter((k) => !FEATURE_KEYS.has(k));
-  if (extra.length) return err(`${at}: unknown field ${extra.join(', ')} (v2 derives proven from docs/receipts/<id>.json; there is no proven, evidence, provenAt or flows)`);
+  if (extra.length) return err(`${at}: unknown field ${extra.join(', ')} (v2 derives proven from .siso/receipts/features/<id>.json; there is no proven, evidence, provenAt or flows)`);
   const id = raw['id'];
   if (typeof id !== 'string' || !ID_RX.test(id)) return err(`${at}.id: expected dotted lowercase id like "contract.parse-cents"`);
   if (!isKind(raw['kind'])) return err(`${at}.kind: expected one of ${FEATURE_KINDS.join(', ')}`);

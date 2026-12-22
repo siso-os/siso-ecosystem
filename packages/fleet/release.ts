@@ -124,7 +124,7 @@ function recordIfChanged(repo: string, rel: string, before: string, changed: Set
   if (existsSync(abs) && readFileSync(abs, 'utf8') !== before) changed.add(rel);
 }
 
-/** Prepare a release idempotently: bump (only when the current version is tagged or already on origin/main), sync-meta, prove stale, radar, catalogue. */
+/** Prepare a release idempotently: bump (only when the current version is tagged or already on origin/main), sync-meta, radar, catalogue. */
 export function prepareRelease(repo: string, kind: BumpKind): { readonly version: string; readonly bumped: boolean; readonly changed: string[] } {
   const changed = new Set<string>();
   const pkgPath = join(repo, 'package.json');
@@ -148,16 +148,6 @@ export function prepareRelease(repo: string, kind: BumpKind): { readonly version
 
   syncMeta(repo, changed);
   let refreshed = false;
-
-  const prove = join(repo, 'packages/truth/bin/siso-prove.ts');
-  if (existsSync(prove) && existsSync(join(repo, 'feature-map.json'))) {
-    if (!runCmd(process.execPath, [prove, '--repo', repo, '--check'], repo).ok) {
-      const r = runCmd(process.execPath, [prove, '--repo', repo, '--stale', '--jobs', '4'], repo);
-      if (!r.ok) throw new Error(`siso-prove --stale failed:\n${r.out.slice(-800)}`);
-      changed.add('docs/receipts/');
-      refreshed = true;
-    }
-  }
 
   const radarBin = join(repo, 'packages/radar/bin/siso-radar-bench.ts');
   const radarBench = join(repo, 'packages/radar/benchmarks.json');

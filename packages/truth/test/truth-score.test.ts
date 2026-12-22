@@ -20,7 +20,7 @@ function repo(receipts: Record<string, unknown> = {}): string {
   const put = (p: string, d: unknown): void => { mkdirSync(dirname(join(r, p)), { recursive: true }); writeFileSync(join(r, p), typeof d === 'string' ? d : JSON.stringify(d)); };
   put('src/m.ts', SRC);
   put('feature-map.json', { version: 2, features: [{ id: 'm.f', module: 'm', kind: 'flow', title: 't', harm: 2, paths: ['src/*.ts'], verifier: 'v', planted: ['M-1'] }] });
-  put('docs/receipts/m.f.json', { schema: 'siso.feature-receipt/2', feature: 'm.f', verifier: 'v', runs: [{ exit: 0, harnessOk: true, tests: 1 }, { exit: 0, harnessOk: true, tests: 1 }], inputs: inputsSha(r, ['src/*.ts']), planted: { mutants: ['M-1'], killed: ['M-1'] } });
+  put('.siso/receipts/features/m.f.json', { schema: 'siso.feature-receipt/2', feature: 'm.f', verifier: 'v', runs: [{ exit: 0, harnessOk: true, tests: 1 }, { exit: 0, harnessOk: true, tests: 1 }], inputs: inputsSha(r, ['src/*.ts']), planted: { mutants: ['M-1'], killed: ['M-1'] } });
   const all: Record<string, unknown> = {
     'pass-k.json': { tree: 'T1', runs: [1, 2, 3].map(() => ({ pass: true, harness: { ok: true, counts: { pass: 9, skipped: 0 } } })) },
     'mutants-ledger.json': { tree: 'T1', generatedAt: '2020-01-01T00:00:00Z', mutants: [{ id: 'M-1', status: 'KILLED', tier: 'unit' }, { id: 'M-2', status: 'KILLED', tier: 'fake' }, { id: 'M-3', status: 'SURVIVED' }] },
