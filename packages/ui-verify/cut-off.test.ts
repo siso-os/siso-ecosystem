@@ -206,4 +206,6 @@ test('the report names the bad page, the cut and its words', () => {
   const finding = { url: `${HERE}/`, cut: 'others', refused: 2, verdict: 'stuck', ok: false, lost: 9, line: 'Opening…' } as const;
   assert.equal(formatCutReport({ ok: false, checked: 1, findings: [finding] }),
     `BAD  ${HERE}/ without other companies' servers: STAYS ON ITS WAITING WORDS ("Opening…")\nFAIL: 1 page(s), 1 bad\n`);
+  assert.match(formatCutReport({ ok: false, checked: 1, findings: [{ ...finding, verdict: 'unopened', line: '' }] }),
+    /servers: DID NOT OPEN EVEN WITH EVERYTHING THERE\nFAIL/);
 });
