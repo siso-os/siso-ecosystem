@@ -535,6 +535,36 @@
     "query expansion",
     "search precision"
    ]
+  },
+  {
+   "id": "S19-038",
+   "status": "CANDIDATE",
+   "title": "Being Able to Ask Made No Difference to Real Work",
+   "summary": "Do not count on agents to look a mistake up. They do not know that they are about to make it, so they do not ask about it.",
+   "principle": "You cannot ask about a danger you have not seen.",
+   "physics": "Measured 22 Dec 2026 on one small shop project with nine tickets, one OpenAI model, hidden scripts as the judge and the rule written down first. Six tickets hide a mistake that Bedrock has an answer to. Four runs that were told about `siso ask` passed 8 of those 24, and four that were not passed 7. On the other three tickets it was 10 and 11 of 12. Each of the four asked once, with all nine tickets in one question, and was told that we do not know. All ten runs without a check, two of them trial runs, left a request without a time limit, sent over a hundred requests at once, locked a table of 40 million rows and wrote a secret to the log. The tests they wrote themselves all passed.",
+   "bedrockMapping": "packages/gates/mistakes.ts reads the code instead. See S19-039.",
+   "tags": [
+    "knowledge base",
+    "coding agents",
+    "unknown unknowns",
+    "controlled comparison"
+   ]
+  },
+  {
+   "id": "S19-039",
+   "status": "CANDIDATE",
+   "title": "The Same Knowledge as a Check Took Agents From 7 of 24 to 19",
+   "summary": "When a script can see a mistake, put the answer in a check that runs with the tests. Keep the search for what no script can see.",
+   "principle": "Knowledge works when it arrives with the mistake, in the place the worker already looks.",
+   "physics": "Measured 22 Dec 2026 on the project of S19-038, same model and same task text. `npm test` also ran three of our rules, and nobody told the agents about it. Four runs passed 19 of 24 on the six hard tickets and 12 of 12 on the others, against 7 and 11 without it. What limits it: the rules were written after we had seen those very mistakes, the runs without a check were a few minutes older, and it is one project and one model. The log ticket has no rule, and all four failed it. All four also followed our advice too literally and put both steps of a migration in one file, where the table stays locked if it runs as one transaction: on 8 million rows a reader then waited 1,304 ms, against 64 ms with two files. The rule now finds that too.",
+   "bedrockMapping": "packages/gates/mistakes.ts, in the shared check any repo can run (bin/siso-basics.ts) and alone (bin/siso-mistakes.ts).",
+   "tags": [
+    "checks",
+    "coding agents",
+    "feedback at the right moment",
+    "controlled comparison"
+   ]
   }
  ]
 }

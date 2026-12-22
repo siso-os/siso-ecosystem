@@ -107,4 +107,6 @@ The parts exist. They were built separately and are not joined yet.
 | Reaching every agent | The kit reaches projects that adopt it | Most agents never meet the knowledge at all |
 
 The real test: give two equal agents the same hard task, one with Bedrock and one without. The one with Bedrock should
-build something better, faster, with fewer mistakes. **This has not been measured yet.**
+build something better, faster, with fewer mistakes. **First measured on 22 December 2026, on one small project.** Being able
+to ask Bedrock made no difference: 8 of 24 hard tickets against 7. The same knowledge as a check that runs with the tests took
+it to 19 (S19-038 and S19-039 in `corpus/strata/19-agents-at-work.json`). So an answer that a script can check becomes a check.
