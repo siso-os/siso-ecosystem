@@ -31,20 +31,25 @@ except the final `--apply`.
 | Tables, access rules and typed handlers | `packages/edg`, compiled from one `graph.edg.json` | Generated into its own repo |
 | Quality checks, agent rules, CI | `bin/siso-kit.ts` | Stamped in, pinned by `kit.lock` |
 | Regression runner, anti-fake checks, parity ledger, database role guard | `bin/siso.ts adopt` | Copied in, pinned by `.upstream-graft.json` |
-| Rules for a ledger, permissions and approvals | `bin/siso.ts adopt --add business-core` | Copied to `packages/business-core`, pinned by `.upstream-graft.json` |
+| Approvals: one person proposes, another approves exactly that, it happens once | `bin/siso.ts adopt --add approvals` | Copied to `packages/approvals` with its database tables, pinned by `.upstream-graft.json` |
+| Rules for a ledger and permissions | `bin/siso.ts adopt --add business-core` | Copied to `packages/business-core`, pinned by `.upstream-graft.json` |
 | Money, parsing, retries, safe logging | `packages/contract` | **Not yet:** import from a checkout only |
 | Postgres test cluster, migration safety, query types | `packages/db` | Development only, from a checkout |
 | Signed pull deploys with rollback | `packages/deploy` | From a checkout |
 | Business screens | The separate `siso-os/siso-ui-bank` repo | Compiled from small spec files |
 
-The ledger, permissions and approvals are rules with no storage: the client saves the results in its own database. The
-outbox in the same file keeps everything in memory. It shows the correct behaviour, but a live client needs one that
+Approvals live in the client's own Postgres or SQLite, and the database itself refuses a broken rule, whoever writes to
+it. The ledger and permissions are rules with no storage: the client saves the results in its own database. The outbox
+in the same file keeps everything in memory. It shows the correct behaviour, but a live client needs one that
 writes to Postgres.
 
 Three rules to follow when you use them:
 
 - Give `validateRoles` the list of every permission your app checks. A misspelt "deny" is then an error, not a hole.
-- Call `assertApproved` with the amount and subject right before you act. An approval is good for nothing else.
+- Build the approval's `ask` from what is about to happen, not from what was stored, and `start` it right before you act.
+  If anything changed since the person read it, `start` refuses.
+- When the act leaves your database (a payment, a post, an email), commit `start` first, act, then `finish`. A crash in
+  between leaves it `started`: check whether it happened before anyone tries again. It is never repeated by itself.
 - Never start a `commit` inside another `commit`. It is refused, because one of the two would be lost.
 
 `node bin/siso.ts store search <word>` searches the catalog of business blocks. Read each block's `status` before you
@@ -71,7 +76,8 @@ Industry packs today: `universal-starter`, `cafe-ops`, `clinic-ops`, `law-firm-o
 ```sh
 node bin/siso.ts adopt --scan <client>              # read-only: what would help
 node bin/siso.ts adopt --add <module> <client>      # copy one module in, with its hash
-node bin/siso.ts adopt --upgrade <client>           # later: bring in the newer version
+node bin/siso.ts adopt --upgrade <client> --pr      # later: open a pull request with the newer version, merged and tested
+node bin/siso.ts adopt --offer <client>             # bring the client's own edits back into this checkout
 node bin/siso-kit.ts init <client> --name <name>    # add the full kit
 ```
 
@@ -80,7 +86,9 @@ Copied code runs without Bedrock on the server. That matters: a live product mus
 `--add` copies the module's test as well and prints a `ciHook`: the command that runs it. Put that line in the client's
 CI. It fails if the test file is ever deleted.
 
-- `adopt` never replaces a file the client wrote or edited. It names the file and stops, unless you pass `--force`.
+- `adopt --add` never replaces a file the client wrote. It names the file and stops, unless you pass `--force`.
+- `adopt --upgrade` merges what changed here with what the client changed. Where both changed the same lines it leaves
+  the module alone; with `--pr` it opens a draft with both versions marked, for a person to settle.
 - The modules use `import`. A client whose `package.json` says `"type": "commonjs"` sees the `ciHook` fail, so change
   that setting first.
 
@@ -90,14 +98,15 @@ This is what makes Bedrock better with each client. Do it in the same week as th
 
 1. **Spot it.** The client fixed or built something a second client would need.
 2. **Strip it.** Remove every client name, id and rule. What differs between clients becomes a parameter.
-3. **Prove it.** Add the bug that prompted it as a failing test, then the fix that makes it pass.
-4. **Check it.** A lint rule goes through `node bin/siso-promote-gate.ts <dir>`. Ordinary code goes through a pull
+3. **Bring it.** `adopt --offer <client>` merges the client's edits to a copied module into this checkout.
+4. **Prove it.** Add the bug that prompted it as a failing test, then the fix that makes it pass.
+5. **Check it.** A lint rule goes through `node bin/siso-promote-gate.ts <dir>`. Ordinary code goes through a pull
    request here, with `npm run verify` and `npm test` green.
-5. **Release it.** Ship it in a tagged version, with one line on what clients gain.
-6. **Spread it.** Each client upgrades on its own branch and runs its own tests:
+6. **Release it.** Ship it in a tagged version, with one line on what clients gain.
+7. **Spread it.** `adopt --upgrade <client> --pr` opens the pull request in each client. For the kit's own files,
    `node bin/siso-kit-sync-safe.ts <client> --kit .` shows the change first. Add `--apply --verify-cmd "npm run verify"`
    to apply it. A failed check puts every file back.
-7. **Delete the copy.** Replace the client's own version with the shared one. Until then there are two versions to fix.
+8. **Delete the copy.** Replace the client's own version with the shared one. Until then there are two versions to fix.
 
 ## What "perfect" means here
 
@@ -115,21 +124,22 @@ The last line matters most. A package no client runs is a draft, however clean i
 
 ## What is missing
 
-1. **The foundation cannot travel yet.** `adopt` carries four modules and all four are checks. Installing this repo as a
-   package fails too: Node refuses to run `.ts` files inside `node_modules`. Money, permissions, the ledger and
-   approvals need to be on the `adopt` list, so a live product can own a pinned copy. The outbox needs a Postgres version.
+1. **Part of the foundation cannot travel yet.** Installing this repo as a package fails: Node refuses to run `.ts` files
+   inside `node_modules`, so a product takes a pinned copy with `adopt`. Approvals, the ledger and permissions travel that
+   way. Money and retries do not yet, and the outbox and ledger need a Postgres version, as approvals now have.
 2. **No block has a client.** In `corpus/store/starter-25-blocks.json`, 8 of 25 blocks are `built`, 2 `partial` and 15
    `net-new`, and every `adoptedHousesCount` is 0.
 3. **There is no gate for shared code.** `siso-promote-gate` admits lint rules only.
 4. **Parts sit in several repos.** The foundation, screens and business blocks do not share one money type.
-5. **Upgrades are by hand.** Nothing opens the upgrade pull request in each client when Bedrock releases.
+5. **Someone has to start an upgrade.** `adopt --upgrade --pr` opens the pull request, but nothing runs it for every
+   client when Bedrock releases.
 
 ## How we know it is working
 
 | Measure | On 22 Dec 2026 | Goal |
 |---|---|---|
 | Built blocks running in at least two clients | 0 of 8 | 8 of 8 |
-| Foundation packages a live product can take with one command | 0 | Money, permissions, ledger, approvals |
+| Foundation packages a live product can take with one command | 3: permissions, ledger, approvals | Money and the outbox too |
 | Improvements sent back per client each month | Not counted | At least one |
 | Clients on the latest version within a week of release | Not counted | All |
 | A mistake fixed in one client that later hits another | Not counted | 0 |

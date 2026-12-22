@@ -55,10 +55,10 @@ export function runCrater(kitRoot = KIT_ROOT): CraterResult {
     writeFileSync(target, edited);
     const up = upgradeGraftModules(dir, kitRoot);
     const preserved = readFileSync(target, 'utf8') === edited;
-    const ok = preserved && up.conflicts.length === 1 && up.unchanged.length === 0;
+    const ok = preserved && up.kept.length === 1 && up.conflicts.length === 0;
     const detail = ok
-      ? 'local edit preserved, 1 conflict reported'
-      : `preserved=${String(preserved)} conflicts=${String(up.conflicts.length)}`;
+      ? 'local edit preserved and reported as kept'
+      : `preserved=${String(preserved)} kept=${String(up.kept.length)} conflicts=${String(up.conflicts.length)}`;
     return { id: 'brownfield-adopt-preserve', ok, detail };
   }));
 

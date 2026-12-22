@@ -6,29 +6,33 @@
     {
       "exit": 0,
       "harnessOk": true,
-      "tests": 9
+      "tests": 14
     },
     {
       "exit": 0,
       "harnessOk": true,
-      "tests": 9
+      "tests": 14
     }
   ],
   "inputs": {
-    "files": 12,
-    "sha256": "a9c858902389153babc326ead0aa20a2d7394bf3b538ccfefe1a85d14af6873c"
+    "files": 17,
+    "sha256": "43c5f0ba1e86d3e116e046d4aaaf58679c998459650537f30c1c4254a6761973"
   },
   "planted": {
     "mutants": [
       "M-V310-ADOPT-SHIPS-TEST",
       "M-V310-ADOPT-NAMES-TEST",
-      "M-V310-ADOPT-KEEPS-CLIENT-FILE"
+      "M-V310-ADOPT-KEEPS-CLIENT-FILE",
+      "M-V320-ADOPT-MERGES",
+      "M-V320-ADOPT-NO-HALF"
     ],
     "killed": [
       "M-V310-ADOPT-SHIPS-TEST",
       "M-V310-ADOPT-NAMES-TEST",
-      "M-V310-ADOPT-KEEPS-CLIENT-FILE"
+      "M-V310-ADOPT-KEEPS-CLIENT-FILE",
+      "M-V320-ADOPT-MERGES",
+      "M-V320-ADOPT-NO-HALF"
     ]
   },
-  "ms": 9012
+  "ms": 15425
 }

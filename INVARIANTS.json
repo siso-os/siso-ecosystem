@@ -662,9 +662,21 @@
       "reviewBy": "2027-03-09"
     },
     {
+      "id": "approvals.exact-once",
+      "module": "approvals",
+      "statement": "An approval covers exactly what someone else read, happens once, and holds against raw SQL and two connections at once",
+      "harm": 3,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: approvals.exact-once"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-22"
+    },
+    {
       "id": "kit.adopt",
       "module": "kit",
-      "statement": "siso adopt copies a module with its test, prints a command that runs it, and never overwrites a client's own file",
+      "statement": "siso adopt copies a module with its test, merges later versions with the client's own edits, and never overwrites a client's file",
       "harm": 2,
       "door": {
         "kind": "contract",

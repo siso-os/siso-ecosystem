@@ -110,6 +110,12 @@ test('siso adopt --upgrade exits 1 on conflict, siso merkle rejects JSON 42 and 
   assert.match(lost.stderr, /^usage: siso adopt --scan/);
   const grafted = join(dir, 'ops/graft/vaccines/vaccine.ts');
   writeFileSync(grafted, `${readFileSync(grafted, 'utf8')}\n// local edit\n`);
+  const upKept = runSiso(['adopt', '--upgrade', dir]);
+  assert.equal(upKept.status, 0, upKept.stderr);
+  assert.match(upKept.stdout, /"kept":\s*\[\s*"ops\/graft\/vaccines\/vaccine\.ts"/, 'the edit is reported, not passed over');
+  // A copy taken from a version nobody can find: there is nothing to merge with, so a person decides.
+  const lock = join(dir, '.upstream-graft.json');
+  writeFileSync(lock, readFileSync(lock, 'utf8').replace(/("ops\/graft\/vaccines\/vaccine\.ts": )"[0-9a-f]+"/, `$1"${'0'.repeat(64)}"`));
   const upConflict = runSiso(['adopt', '--upgrade', dir]);
   assert.equal(upConflict.status, 1, 'adopt --upgrade must exit 1 on conflicts');
   const upForce = runSiso(['adopt', '--upgrade', dir, '--force']);

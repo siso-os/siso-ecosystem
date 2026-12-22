@@ -1,0 +1,52 @@
+{
+  "schema": "siso.feature-receipt/2",
+  "feature": "approvals.exact-once",
+  "verifier": "node --test packages/approvals/approvals.test.ts packages/approvals/approvals-pg.test.ts",
+  "runs": [
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 47
+    },
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 47
+    }
+  ],
+  "inputs": {
+    "files": 6,
+    "sha256": "3d5acf7bf6cbd0f48283f2cfbafee01d26e63b269beb5f8af591bf3b2de7023e"
+  },
+  "planted": {
+    "mutants": [
+      "M-V320-CHANGED-ASK",
+      "M-V320-SCREEN",
+      "M-V320-LOST-RIGHT",
+      "M-V320-RETRY-KEEPS",
+      "M-V320-BROKEN-LIMIT",
+      "M-V320-PG-QUEUE",
+      "M-V320-PG-INDEX",
+      "M-V320-PG-SELF",
+      "M-V320-PG-SNAPSHOT",
+      "M-V320-PG-SHADOW",
+      "M-V320-LITE-HUMAN",
+      "M-V320-LITE-HISTORY"
+    ],
+    "killed": [
+      "M-V320-CHANGED-ASK",
+      "M-V320-SCREEN",
+      "M-V320-LOST-RIGHT",
+      "M-V320-RETRY-KEEPS",
+      "M-V320-BROKEN-LIMIT",
+      "M-V320-PG-QUEUE",
+      "M-V320-PG-INDEX",
+      "M-V320-PG-SELF",
+      "M-V320-PG-SNAPSHOT",
+      "M-V320-PG-SHADOW",
+      "M-V320-LITE-HUMAN",
+      "M-V320-LITE-HISTORY"
+    ]
+  },
+  "ms": 40230
+}
