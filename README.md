@@ -9,6 +9,9 @@ A lesson takes the strongest form it can: a check that refuses the mistake, a pa
 decision, or knowledge an agent can look up. The shared code that client products are built from is one part of this. To
 use it, or to send an improvement back, read [Build on Bedrock](GOALS/BUILD-ON-BEDROCK.md).
 
+**Agent Kit is the same idea for agents**: everything we know about making them capable. Start with
+[What Agent Kit is](GOALS/AGENT-KIT.md).
+
 Node >= 22.18 runs every `.ts` file directly (type stripping). There is no build step and no runtime dependency;
 `npm ci` installs only exact-pinned dev tools (TypeScript and tsgo, oxlint, ast-grep, knip, Quint).
 
@@ -42,6 +45,7 @@ Host tools some checks need (each one missing is a failing step, never a skip): 
 | `packages/shadow` | `siso-shadow-diff`: a 3-way shadow diff that learns noise from two baseline answers, never masks status, money, authorization or error codes, and maps ids 1-to-1 |
 | `packages/formal` | A Quint spec of the release gate, replayed against the TypeScript implementation |
 | `packages/truth` | Mutants, `prove` receipts, every-test-runs, scores |
+| `packages/agent-kit` | Makes an agent's home from a template, upgrades it, and keeps one private store per owner. One tool of [Agent Kit](GOALS/AGENT-KIT.md) |
 | `packages/harness` | Agent-harness self-tests: a compaction canary for pinned invariants and trace replay of a policy change |
 | `packages/ui-verify` | UI and API locks, and `siso-ui`: ARIA snapshot, exact-name click and same-origin GET on DEV or loopback only, with HAR record and replay that strips credentials |
 | `.agents/hooks` | Agent guards: destructive commands, LIVE hosts and secrets, generated files, worktrees, silent hook skips |
