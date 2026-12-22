@@ -1,9 +1,8 @@
 // Each <root>/<owner>/<slot>.json belongs to one agent or lane. SLOT_FIELDS defines its schema.
 // Refuse symlinks, cross-owner copies, stray files and private values. Atomic writes preserve the last complete document.
-import { randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
-import { findSecrets, isRecord, parseStrictJson, unknownKeys } from '../contract/contract.api.ts';
+import { findSecrets, isRecord, parseStrictJson, unknownKeys, writeFileWhole } from '../contract/contract.api.ts';
 import { finding, report, type Finding, type GateReport } from '../rewrite-gates/index.ts';
 import { AGENT_ID, isOneOf } from './spawn.ts';
 
@@ -49,9 +48,7 @@ function safeAtomicWrite(target: string, targetReal: string, rel: string, bytes:
   const abs = assertCleanRelPath(target, targetReal, rel);
   mkdirSync(dirname(abs), { recursive: true });
   assertCleanRelPath(target, targetReal, rel);
-  const tmp = join(dirname(abs), `.agent-kit-tmp-${randomBytes(8).toString('hex')}`);
-  writeFileSync(tmp, bytes, { mode, flag: 'wx' });
-  try { chmodSync(tmp, mode); renameSync(tmp, abs); } catch (e) { rmSync(tmp, { force: true }); throw e; }
+  writeFileWhole(abs, bytes, { mode });
 }
 
 /** `<root>/<owner>` checked: a plain slug id, an existing root, no symlink or escape. Throws a refusal. */

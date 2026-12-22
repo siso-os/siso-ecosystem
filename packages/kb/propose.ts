@@ -1,11 +1,12 @@
 // Consult the vault and hot registries before appending a proposal. Reopening a dead end requires evidence.
 import { parseTrial } from '../radar/trial.api.ts';
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadCold } from './cold.ts';
 import { loadHot, RADAR } from './hot.ts';
 import { isObj, objs, parseJsonText, readJson, str, type Json } from './parse.ts';
 import { head, norm, type KbRecord } from './record.ts';
+import { writeFileWhole } from '../contract/contract.api.ts';
 
 export interface Proposal { readonly id: string; readonly title: string; readonly claim: string; readonly falsifier: string; readonly category: string; readonly bottleneck: string | null; readonly trial?: unknown }
 export type ProposeResult =
@@ -73,7 +74,6 @@ export function propose(p: Proposal, repo: string, vault: string, reopenEvidence
   const kept = isObj(back) && Array.isArray(back['candidates']) && JSON.stringify({ ...back, candidates: back['candidates'].slice(0, -1) }) === JSON.stringify(doc)
     && JSON.stringify(back['candidates'].at(-1)) === JSON.stringify(entry);
   if (!kept) return refuse(2, ['the rewritten registry did not round-trip to the old rows plus the new one: nothing written']);
-  writeFileSync(`${file}.${process.pid}.tmp`, next);
-  renameSync(`${file}.${process.pid}.tmp`, file);
+  writeFileWhole(file, next);
   return { ok: true, entry, file, reopened };
 }

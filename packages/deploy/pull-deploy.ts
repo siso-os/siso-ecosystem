@@ -19,13 +19,13 @@
 // restic restore drill and release workflow; each passes its validator before a file is written.
 import { execFile } from 'node:child_process'
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, sign as cryptoSign, timingSafeEqual, verify as cryptoVerify } from 'node:crypto'
-import { closeSync, existsSync, fsyncSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync, writeSync, realpathSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync, writeSync, realpathSync } from 'node:fs'
 import { request as httpRequest } from 'node:http'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
 import { err, ok, type Parsed } from '../contract/index.ts'
-import { findSecrets, isRecord, parseStrictJson, redact, shape, unknownKeys } from '../contract/contract.api.ts'
+import { findSecrets, isRecord, parseStrictJson, redact, shape, unknownKeys, writeFileWhole } from '../contract/contract.api.ts'
 import { formatProbe, probeTool } from '../host/index.ts'
 import { RetryBudget, retry, withWideEvent, type WideEventRecord } from '../contract/reliability.api.ts'
 import { collectDir, packTarGz, readTarGz, TAR_LIMITS, unsafePath, writeEntries } from '../archive/index.ts'
@@ -373,12 +373,6 @@ export function atomicSymlink(target: string, link: string): void {
   symlinkSync(target, tmp)
   renameSync(tmp, link)
 }
-export function atomicWrite(path: string, text: string): void {
-  const tmp = `${path}.tmp-${randomBytes(6).toString('hex')}`
-  const fd = openSync(tmp, 'wx', 0o600)
-  try { writeSync(fd, text); fsyncSync(fd) } finally { closeSync(fd) }
-  renameSync(tmp, path)
-}
 export const linkTarget = (link: string): string | null => {
   try { return readlinkSync(link) } catch { return null }
 }
@@ -388,7 +382,7 @@ export function readLedger(path: string): Parsed<Ledger> {
   try { text = readFileSync(path, 'utf8') } catch (e) { return (e as NodeJS.ErrnoException).code === 'ENOENT' ? ok(EMPTY_LEDGER) : err(`ledger unreadable: ${(e as Error).message}`) }
   return parseLedger(text)
 }
-const writeLedger = (path: string, l: Ledger): void => atomicWrite(path, `${JSON.stringify(l, null, 2)}\n`)
+const writeLedger = (path: string, l: Ledger): void => writeFileWhole(path, `${JSON.stringify(l, null, 2)}\n`, { mode: 0o600, fsync: true })
 
 /** The disk and the ledger must agree before anything moves; a crash mid-swap is fixed by a human, never guessed. */
 export function checkConsistency(L: Layout, ledger: Ledger): string | null {

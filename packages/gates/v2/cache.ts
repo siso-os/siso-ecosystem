@@ -1,9 +1,8 @@
 // Only file-local analysis is portable. Rebuild repository checks from this run's files, Git state and graph.
-import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { isRecord, parseJson, sha256 } from '../../contract/contract.api.ts';
+import { isRecord, parseJson, sha256, writeFileWhole } from '../../contract/contract.api.ts';
 import type { Exemption } from './exemptions.ts';
 import type { FileGraphFacts, RawImport } from './layer-order.ts';
 import { resolveBin } from './lint-owners.ts';
@@ -126,8 +125,6 @@ export function loadV2Cache(path: string): CachedFile | null {
 export function saveV2Cache(path: string, file: CachedFile): void {
   try {
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-    const tmp = `${path}.${randomUUID()}.tmp`;
-    writeFileSync(tmp, JSON.stringify({ file, checksum: checksum(path, file) }), { mode: 0o600, flag: 'wx' });
-    renameSync(tmp, path);
+    writeFileWhole(path, JSON.stringify({ file, checksum: checksum(path, file) }), { mode: 0o600 });
   } catch { return; }
 }

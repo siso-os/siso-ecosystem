@@ -23,6 +23,8 @@ export { createRedactor, parseEnv, REDACTION_FAILED, secretsOf } from './env.ts'
 export type { EnvKind, EnvOf, EnvSpec, EnvVar, Secret } from './env.ts';
 export { field, isoDay, parseJson, sha256, strings, textOf } from './narrow.ts';
 export { readJsonOrNull } from './narrow-fs.ts';
+export { writeFileWhole } from './write-file.ts';
+export type { WriteFileOptions } from './write-file.ts';
 export { inShard, mapBounded, parseShard } from './bounded.ts';
 export type { Shard } from './bounded.ts';
 export { compileLock, diffLocks, parseSchema, readLock, renderLock } from './lockfile.ts';

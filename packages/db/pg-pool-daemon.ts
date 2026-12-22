@@ -15,6 +15,7 @@ import { parseArgs, promisify } from 'node:util'
 import { encode, lineSplitter, parseReq, schemaManifest, sockFile, stampFile } from './pg-pool-protocol.ts'
 import type { HealthInfo, LeaseInfo, PoolReq, PoolRes, ReleaseInfo } from './pg-pool-protocol.ts'
 import { PgConn, findPgBin, quoteIdent as q } from './pg-wire.ts'
+import { writeFileWhole } from '../contract/contract.api.ts'
 const run = promisify(execFile)
 const PORT = 5432
 const PG_FLAGS: Readonly<Record<string, string>> = {
@@ -200,8 +201,7 @@ export class PoolDaemon {
     this.#tpls.set(name, tpl)
     if (old) this.#retire(old)
     const stamp = stampFile(this.#o.stateDir, name)
-    writeFileSync(`${stamp}.tmp`, sha)
-    renameSync(`${stamp}.tmp`, stamp)
+    writeFileWhole(stamp, sha)
     this.#buildCount++
     this.#log(`template ${db} built in ${(performance.now() - t0).toFixed(1)} ms`)
     this.#refill(tpl)

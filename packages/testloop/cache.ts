@@ -2,10 +2,10 @@
 // (as `go test` does); a red run deletes the entry, so a red verdict always re-runs. A stored green is served only while
 // the salt (node version, platform, runner source, isolation, timeout, package manifests, the env names the test
 // reads) is the same AND every recorded input still has the state it had when the green was stored.
-import { lstatSync, statSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { lstatSync, statSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { field } from '../contract/contract.api.ts';
+import { field, writeFileWhole } from '../contract/contract.api.ts';
 import { MANIFESTS } from './changed.ts';
 import { listFiles } from './glob.ts';
 import type { InputSpec, ManifestContext } from './manifest.ts';
@@ -71,11 +71,7 @@ export function snapshot(root: string, e: Verdict, hashes: Hashes): Entry {
 }
 
 export function persist(cacheDir: string, entry: Entry): void {
-  const path = entryPath(cacheDir, entry.file);
-  mkdirSync(join(cacheDir, 'entries'), { recursive: true });
-  const tmp = `${path}.${process.pid}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify({ schema: ENTRY_SCHEMA, ...entry })}\n`);
-  renameSync(tmp, path);
+  writeFileWhole(entryPath(cacheDir, entry.file), `${JSON.stringify({ schema: ENTRY_SCHEMA, ...entry })}\n`);
 }
 
 export const store = (cacheDir: string, root: string, e: Verdict, hashes: Hashes): void => persist(cacheDir, snapshot(root, e, hashes));

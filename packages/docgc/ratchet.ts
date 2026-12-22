@@ -1,9 +1,10 @@
 // The shrink-only baseline (the import-walls pattern): each entry is "<code> <file>", one per tolerated finding, so
 // the same debt may appear twice. A finding beyond its entries is fresh (exit 1); an entry no finding uses is stale
 // (exit 1, delete it), so a paid debt cannot hide a new one. Rewriting a baseline may drop entries, never add one.
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import type { Finding } from './checks.ts';
 import { BASELINE_SCHEMA, parseBaseline, readJson } from './parse.ts';
+import { writeFileWhole } from '../contract/contract.api.ts';
 
 export const keyOf = (f: Finding): string => `${f.code} ${f.file}`;
 
@@ -43,7 +44,5 @@ export function entryLine(file: string, entry: string): number {
 export const growsBy = (findings: readonly Finding[], old: readonly string[]): string[] => applyBaseline(findings, old).fresh.map(keyOf);
 
 export function saveBaseline(file: string, findings: readonly Finding[]): void {
-  const tmp = `${file}.tmp-${process.pid}`;
-  writeFileSync(tmp, `${JSON.stringify({ schema: BASELINE_SCHEMA, entries: findings.map(keyOf).toSorted() }, null, 2)}\n`);
-  renameSync(tmp, file);
+  writeFileWhole(file, `${JSON.stringify({ schema: BASELINE_SCHEMA, entries: findings.map(keyOf).toSorted() }, null, 2)}\n`);
 }

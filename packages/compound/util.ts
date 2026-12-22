@@ -1,7 +1,7 @@
 // Shared zero-dep primitives: hashing, canonical JSON, tokenising, leak detection, atomic writes, tree walking.
-import { isRecord, parseJson, sha256 } from '../contract/contract.api.ts';
-import { existsSync, lstatSync, mkdirSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative, sep } from 'node:path';
+import { isRecord, parseJson, sha256, writeFileWhole } from '../contract/contract.api.ts';
+import { existsSync, lstatSync, readdirSync } from 'node:fs';
+import { join, relative, sep } from 'node:path';
 
 export type Json = null | boolean | number | string | readonly Json[] | { readonly [key: string]: Json };
 
@@ -97,13 +97,8 @@ function redactSample(value: string): string {
   return `${value.slice(0, 4)}…(${value.length} chars)`;
 }
 
-/** Write via temp file + rename so a crash never leaves a half-written target. */
-export function atomicWrite(path: string, content: string): void {
-  mkdirSync(dirname(path), { recursive: true });
-  const temp = `${path}.tmp-${process.pid}`;
-  writeFileSync(temp, content);
-  renameSync(temp, path);
-}
+/** Write whole (contract's writeFileWhole), creating the directory. */
+export const atomicWrite = (path: string, content: string): void => writeFileWhole(path, content);
 
 const DEFAULT_SKIP_DIRS: ReadonlySet<string> = new Set(['node_modules', '.git', 'dist', 'build', '.next', '.turbo', 'coverage']);
 
