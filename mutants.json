@@ -1628,9 +1628,29 @@
       "file": "packages/packs/horizontal-physics.ts",
       "search": "if (debits !== credits) throw new UnbalancedEntryError(",
       "replace": "if (debits < -1) throw new UnbalancedEntryError(",
-      "test": "node --test packages/packs/packs.test.ts",
+      "test": "node --test packages/packs/horizontal-physics.test.ts",
       "tier": "unit",
       "author": "v1.5.0 planter"
+    },
+    {
+      "id": "M-V231-PACK-DENY-WINS",
+      "invariant": "packs.universal-birth",
+      "file": "packages/packs/horizontal-physics.ts",
+      "search": "if (defs.some((d) => (d.denies ?? []).some((p) => matches(p, capability)))) return false;",
+      "replace": "if (defs.length < 0) return false;",
+      "test": "node --test packages/packs/horizontal-physics.test.ts",
+      "tier": "unit",
+      "author": "adopt-business-core"
+    },
+    {
+      "id": "M-V231-PACK-FOUR-EYES",
+      "invariant": "packs.universal-birth",
+      "file": "packages/packs/horizontal-physics.ts",
+      "search": "if (actor.id === a.requester) return refuse(\"four-eyes",
+      "replace": "if (actor.id === \"\") return refuse(\"four-eyes",
+      "test": "node --test packages/packs/horizontal-physics.test.ts",
+      "tier": "unit",
+      "author": "adopt-business-core"
     },
     {
       "id": "M-V160-GQ023-REMOTE",

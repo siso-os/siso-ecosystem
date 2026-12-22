@@ -1464,6 +1464,7 @@
         "packages/packs/birth.ts",
         "packages/packs/index.ts",
         "packages/packs/packs.test.ts",
+        "packages/packs/horizontal-physics.test.ts",
         "bin/siso-new.ts",
         "bin/siso.ts",
         "packages/packs/day-zero.ts",
@@ -1471,10 +1472,12 @@
         "packages/kit/kit.ts",
         "packages/ui-recipes/emit-ui.ts"
       ],
-      "verifier": "node --test packages/packs/packs.test.ts",
+      "verifier": "node --test packages/packs/packs.test.ts packages/packs/horizontal-physics.test.ts",
       "planted": [
         "M-V150-PACK-CLOCK-BAN",
-        "M-V150-PACK-LEDGER-BALANCE"
+        "M-V150-PACK-LEDGER-BALANCE",
+        "M-V231-PACK-DENY-WINS",
+        "M-V231-PACK-FOUR-EYES"
       ]
     },
     {

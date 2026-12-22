@@ -31,11 +31,15 @@ except the final `--apply`.
 | Tables, access rules and typed handlers | `packages/edg`, compiled from one `graph.edg.json` | Generated into its own repo |
 | Quality checks, agent rules, CI | `bin/siso-kit.ts` | Stamped in, pinned by `kit.lock` |
 | Regression runner, anti-fake checks, parity ledger, database role guard | `bin/siso.ts adopt` | Copied in, pinned by `.upstream-graft.json` |
-| Ledger, permissions, outbox, approvals | `packages/packs/horizontal-physics.ts` | **Not yet:** import from a checkout only |
+| Rules for a ledger, permissions and approvals | `packages/packs/horizontal-physics.ts` | **Not yet:** import from a checkout only |
 | Money, parsing, retries, safe logging | `packages/contract` | **Not yet:** import from a checkout only |
 | Postgres test cluster, migration safety, query types | `packages/db` | Development only, from a checkout |
 | Signed pull deploys with rollback | `packages/deploy` | From a checkout |
 | Business screens | The separate `siso-os/siso-ui-bank` repo | Compiled from small spec files |
+
+The ledger, permissions and approvals are rules with no storage: the client saves the results in its own database. The
+outbox in the same file keeps everything in memory. It shows the correct behaviour, but a live client needs one that
+writes to Postgres.
 
 `node bin/siso.ts store search <word>` searches the catalog of business blocks. Read each block's `status` before you
 promise it: `built` has code, `partial` has some, `net-new` is only a plan.
@@ -99,8 +103,8 @@ The last line matters most. A package no client runs is a draft, however clean i
 ## What is missing
 
 1. **The foundation cannot travel yet.** `adopt` carries four modules and all four are checks. Installing this repo as a
-   package fails too: Node refuses to run `.ts` files inside `node_modules`. Money, permissions, the ledger, outbox and
-   approvals need to be on the `adopt` list, so a live product can own a pinned copy.
+   package fails too: Node refuses to run `.ts` files inside `node_modules`. Money, permissions, the ledger and
+   approvals need to be on the `adopt` list, so a live product can own a pinned copy. The outbox needs a Postgres version.
 2. **No block has a client.** In `corpus/store/starter-25-blocks.json`, 8 of 25 blocks are `built`, 2 `partial` and 15
    `net-new`, and every `adoptedHousesCount` is 0.
 3. **There is no gate for shared code.** `siso-promote-gate` admits lint rules only.
@@ -112,7 +116,7 @@ The last line matters most. A package no client runs is a draft, however clean i
 | Measure | On 22 Dec 2026 | Goal |
 |---|---|---|
 | Built blocks running in at least two clients | 0 of 8 | 8 of 8 |
-| Foundation packages a live product can take with one command | 0 | Money, permissions, ledger, outbox, approvals |
+| Foundation packages a live product can take with one command | 0 | Money, permissions, ledger, approvals |
 | Improvements sent back per client each month | Not counted | At least one |
 | Clients on the latest version within a week of release | Not counted | All |
 | A mistake fixed in one client that later hits another | Not counted | 0 |

@@ -2336,6 +2336,7 @@
     "packages/packs/birth.ts",
     "packages/packs/index.ts",
     "packages/packs/packs.test.ts",
+    "packages/packs/horizontal-physics.test.ts",
     "bin/siso-new.ts",
     "bin/siso.ts",
     "packages/packs/day-zero.ts",
@@ -2346,7 +2347,8 @@
    "verifier": [
     "node",
     "--test",
-    "packages/packs/packs.test.ts"
+    "packages/packs/packs.test.ts",
+    "packages/packs/horizontal-physics.test.ts"
    ],
    "planted": [
     {
@@ -2360,6 +2362,18 @@
      "file": "packages/packs/horizontal-physics.ts",
      "from": "if (debits !== credits) throw new UnbalancedEntryError(",
      "to": "if (debits < -1) throw new UnbalancedEntryError("
+    },
+    {
+     "id": "M-V231-PACK-DENY-WINS",
+     "file": "packages/packs/horizontal-physics.ts",
+     "from": "if (defs.some((d) => (d.denies ?? []).some((p) => matches(p, capability)))) return false;",
+     "to": "if (defs.length < 0) return false;"
+    },
+    {
+     "id": "M-V231-PACK-FOUR-EYES",
+     "file": "packages/packs/horizontal-physics.ts",
+     "from": "if (actor.id === a.requester) return refuse(\"four-eyes",
+     "to": "if (actor.id === \"\") return refuse(\"four-eyes"
     }
    ]
   },
