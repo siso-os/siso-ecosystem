@@ -12,7 +12,8 @@ export interface Ran { readonly id: string; readonly status: string; readonly re
 
 /** What a check did with the code gone. `only-starts`: it went red because the program no longer loads, so nothing says it missed the feature. */
 export type PartAnswer = 'notices' | 'only-starts' | 'blind' | 'unjudged';
-export type Answer = PartAnswer | 'no-check' | 'no-code';
+/** `spare`: the check notices, but no program that runs uses the code it noticed, so it says nothing about what people get. */
+export type Answer = PartAnswer | 'spare' | 'no-check' | 'no-code';
 export interface Part { readonly file: string; readonly answer: PartAnswer; readonly reason: string }
 export interface Row { readonly id: string; readonly title: string; readonly answer: Answer; readonly parts: readonly Part[] }
 
@@ -74,8 +75,9 @@ const partAnswer = (r: Ran | undefined): PartAnswer => {
 };
 const BEST_FIRST: readonly PartAnswer[] = ['notices', 'only-starts', 'blind', 'unjudged'];
 
-/** A feature gets the best answer of its parts; the parts say which files its check never missed. */
-export function takeOutRows(features: readonly Listed[], plan: readonly TakeOut[], ran: readonly Ran[]): Row[] {
+/** A feature gets the best answer of its parts; the parts say which files its check never missed. `runs` says whether a program
+ *  that really runs uses a file; leave it out for a library, which has none. */
+export function takeOutRows(features: readonly Listed[], plan: readonly TakeOut[], ran: readonly Ran[], runs: (file: string) => boolean = () => true): Row[] {
   const verdicts = new Map(ran.map((r) => [r.id, r]));
   return features.map(({ id, title, verifier }) => {
     const parts = plan.filter((p) => p.invariant === id).map((p): Part => {
@@ -83,6 +85,7 @@ export function takeOutRows(features: readonly Listed[], plan: readonly TakeOut[
       return { file: p.file, answer: partAnswer(verdict), reason: verdict?.reason ?? 'the runner gave no verdict' };
     });
     const best = BEST_FIRST.find((a) => parts.some((p) => p.answer === a));
-    return { id, title, answer: verifier === '' ? 'no-check' : best ?? 'no-code', parts };
+    const spare = best === 'notices' && !parts.some((p) => p.answer === 'notices' && runs(p.file));
+    return { id, title, answer: verifier === '' ? 'no-check' : spare ? 'spare' : best ?? 'no-code', parts };
   });
 }

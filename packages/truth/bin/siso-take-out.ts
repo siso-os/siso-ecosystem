@@ -6,8 +6,9 @@
 // feature-map.json works as it is. `fn` takes out only the functions of that name. No `verifier` means no check.
 // --pairs needs no list: every file the glob names that has its own test beside it (a.ts, a.test.ts) is one feature.
 // Answers: notices, only-starts (red only because nothing loads any more), blind (green with the feature gone), unjudged
-// (the check was red or could not run before anything was taken out), no-check, no-code (nothing there to empty).
-// Exit 0 = every check tried went red, 1 = at least one is blind or unjudged, 2 = usage, or the runner could not start.
+// (the check was red or could not run before anything was taken out), no-check, no-code (nothing there to empty), and spare: the
+// check notices, but none of the programs in gates.config.json (`prodEntrypoints`) uses that code, so what people get is unproven.
+// Exit 0 = every check tried went red, 1 = at least one is blind, spare or unjudged, 2 = usage, or the runner could not start.
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -15,6 +16,8 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { inShard, isRecord, parseJson, parseShard } from '../../contract/contract.api.ts';
+import { declaredPrograms, reachOf, weighPrograms } from '../connected.ts';
+import type { Weight } from '../connected.ts';
 import { matchesAny, walk } from '../lib/inputs.ts';
 import { filePairs, planTakeOuts, takeOutRows } from '../take-out.ts';
 import type { Listed, Ran } from '../take-out.ts';
@@ -81,7 +84,12 @@ function run(): Ran[] {
   return rows.filter(isRecord).map((m) => ({ id: String(m['id']), status: String(m['status']), reason: String(m['reason']) }));
 }
 
-const rows = takeOutRows(features, plan, run()), counts: Record<string, number> = {};
+const programs = declaredPrograms(repo);
+let weights: Map<string, Weight> | null = null;
+try { if (programs.length > 0) weights = await weighPrograms(repo, programs); } catch (e) {
+  fail(`the programs in gates.config.json do not build:\n${e instanceof Error ? e.message : String(e)}`);
+}
+const rows = takeOutRows(features, plan, run(), (file) => weights === null || reachOf(weights.get(file)) === 'runs'), counts: Record<string, number> = {};
 for (const r of rows) counts[r.answer] = (counts[r.answer] ?? 0) + 1;
 const report = JSON.stringify({ schema: 'siso.take-out/1', counts, features: rows }, null, 2);
 const out = text('out');
@@ -95,4 +103,4 @@ else {
   }
   console.log(`take-out: ${Object.entries(counts).map(([k, n]) => `${n} ${k}`).join(', ') || 'nothing on the list'}`);
 }
-process.exitCode = (counts['blind'] ?? 0) + (counts['unjudged'] ?? 0) > 0 ? 1 : 0;
+process.exitCode = ['blind', 'spare', 'unjudged'].some((a) => counts[a] !== undefined) ? 1 : 0;
