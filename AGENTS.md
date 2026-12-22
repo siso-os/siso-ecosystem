@@ -5,7 +5,7 @@ A mistake is fixed in the lowest layer that can stop it (type, lint rule, gate, 
 
 ## Commands
 
-Bedrock is all we know about building software: `GOALS/BEDROCK.md`. Clients: `GOALS/BUILD-ON-BEDROCK.md`.
+Bedrock is the search for the perfect form of software: `GOALS/BEDROCK.md`. Clients: `GOALS/BUILD-ON-BEDROCK.md`.
 Start any task: `npm run ctx <slice>` -> edit -> `npm run check:fast -- <files>` -> `npm run verify`.
 
 - `node bin/siso.ts <new|check|map|query|reason|store|cockpit|adopt|reality|gq023|spell|ship|x>`: one entry to every CLI.
@@ -19,7 +19,7 @@ Start any task: `npm run ctx <slice>` -> edit -> `npm run check:fast -- <files>`
 - `npm test`: changed suites. `npm run test:cold` runs all. Require zero failed, skipped or todo.
 - `npm run scaffold:slice <name> [--rubric]`: stamp API, core, tests and optional rubric.
 - `npm run gates`: require Trust Tier T3. `npm run oss-check`: publish check with external `SISO_OSS_DENY_FILE`.
-- `npm run prove`: prove features and mutants live, or with `--changed main`.
+- `npm run prove`: prove features and mutants live.
 - `npm run docs`: generate `.out/docs`.
 - `npm run kit -- init|sync|doctor|laws <dir>`: stamp, sync and check `kit.lock`.
 - `CRUCIBLE_REPO=<checkout> npm run crucible`: read-only cold run, 5 s budget. Use `test/crucible/preset.json` or `CRUCIBLE_CONFIG` [PRIMARY: test/crucible/crucible.test.ts].

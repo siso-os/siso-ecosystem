@@ -65,7 +65,8 @@ const P = fm.ok ? (() => {
   }
   return { proven, unproven };
 })() : null;
-facts.push({ name: 'feature-map.json', kind: 'tree', state: fm.ok ? (P?.unproven.some((u) => u.why.startsWith('stale')) ? 'stale' : 'fresh') : 'invalid' });
+const lacks = (why: string): boolean => P?.unproven.some((u) => u.why.startsWith(why)) ?? false;
+facts.push({ name: 'feature-map.json', kind: 'tree', state: !fm.ok ? 'invalid' : lacks('stale') ? 'stale' : lacks('no receipt') ? 'missing' : 'fresh' });
 
 const seeds = load('seeds.json');
 const F = seeds ? { freshRuns: Number(seeds['freshRuns'] ?? 0), failures: Number(seeds['failures'] ?? 0), failing: ids(rows(seeds['failing'])) } : null;

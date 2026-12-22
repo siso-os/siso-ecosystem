@@ -124,6 +124,9 @@ test('--fast: typecheck, oxlint and ast-grep on the named files plus their sibli
   assert.deepEqual(steps.map((s) => s.name), ['typecheck', 'oxlint', 'ast-grep-scan', 'tests']);
   assert.equal(steps[1]?.cmd.at(-1), 'p/x.ts');
   assert.deepEqual(steps[3]?.cmd.slice(1), ['--test', 'p/x.test.ts']);
+  put(repo, { 'p/data.json': {} });
+  assert.deepEqual(fastSteps(repo, ['p/data.json']).map((s) => s.name), ['typecheck', 'ast-grep-scan'], 'oxlint cannot lint only JSON');
+  assert.deepEqual(fastSteps(repo, ['p/data.json', 'p/x.ts'])[1]?.cmd.slice(-1), ['p/x.ts'], 'beside code, the JSON is left out');
 });
 
 test('--fast with no file: the code files git status names (added, modified, both rename paths), nothing else', (t) => {

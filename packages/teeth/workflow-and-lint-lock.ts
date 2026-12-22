@@ -93,8 +93,8 @@ export function checkWorkflow(file: string, text: string, testScript: string | n
     if ((TEST_CMD.test(r.text) || /--test\b|strict-test-assert/.test(r.text)) && TEST_FILTER.test(r.text)) {
       add('workflow/test-filter', r.line, `\`${r.text.split('\n')[0] ?? ''}\` filters tests: a test left out is neither run nor counted as skipped.`, 'drop the filter; CI runs the whole suite.');
     }
-    if (/\|\|\s*(?:true|:|exit\s+0|echo\b)|;\s*exit\s+0\b|\bset\s+\+e\b/.test(r.text)) {
-      add('workflow/swallowed-failure', r.line, `\`${r.text.split('\n')[0] ?? ''}\` hides a failing exit code.`, 'drop the `|| true` (or set +e); a red command must fail the step.');
+    if (/\|\|\s*(?:true|:|exit\s+0|echo\b)|;\s*exit\s+0\b|^exit\s+0\b|\bset\s+\+e\b/m.test(r.text)) {
+      add('workflow/swallowed-failure', r.line, `\`${r.text.split('\n')[0] ?? ''}\` hides a failing exit code.`, 'drop the `|| true`, `set +e` or bare `exit 0`; a red command must fail the step.');
     }
   }
   for (const j of jobs) {
@@ -436,7 +436,9 @@ const MIN_MUTANT_THRESHOLD = 80;
 /** Paths a pull_request/push filter must keep: narrowing them (to docs/** say) means no check runs on code. */
 const REQUIRED_TRIGGER_PATHS = ['**/*.ts', '**/*.json', '**/*.yml', '**/*.sh', '**/*.qnt', '.agents/**', '.claude/**', '.github/**'];
 /** A step the release depends on; a step-level `if:` in front of one switches it off. */
-const REQUIRED_STEP = /\bnpm\s+run\s+(?:verify|test(?::cold)?|locks|check:fast|typecheck|prove:verify-live)\b|quint\s+verify|quint-verify-gate\.ts|prove-anti-forge\.ts\s+check\b|siso-prove\.ts\b[^\n]*--(?:check|plan)\b|siso-diff-mutants|rehearsal\.test|siso-oss-check|siso-formal\.ts\s+self-test\b/;
+const REQUIRED_STEP = /\bnpm\s+run\s+(?:verify|test(?::cold)?|locks|check:fast|typecheck|prove:verify-live)\b|quint\s+verify|quint-verify-gate\.ts|prove-anti-forge\.ts\s+check\b|siso-(?:prove|flywheel-fresh|pass-k|check|ach-mutate|gates|dst-explore|every-test-runs|next-work)\.ts\b|siso-diff-mutants|rehearsal\.test|siso-oss-check|siso-formal\.ts\s+self-test\b|case "\$ROUTER_STATE" in/;
+/** The one required step that may ask for an event: only a pull request and the merge queue have a base to plan against. */
+const PLAN_STEP = /siso-flywheel-fresh\.ts\s+plan\b/;
 /** A run block without its comment lines and trailing comments: a tool named in a comment installs nothing. */
 const uncommented = (text: string): string => text.split('\n').filter((l) => !/^\s*#/.test(l)).map((l) => l.replace(/\s+#.*$/, '')).join('\n');
 const MIN_MODEL_DEPTH = 12;
@@ -479,12 +481,6 @@ function pinnedDownloads(file: string, runs: readonly RunCommand[]): Finding[] {
 
 /** `--shard X`: X is `${{ matrix.<key> }}` (its key) or a literal (no key). */
 const SHARD = /--shard[= ](?:"?\$\{\{\s*matrix\.([\w-]+)\s*\}\}"?|(\S+))/;
-/** The plan job prints the shards itself (siso-prove --plan, always 1/n..n/n), so a matrix may take its list whole. */
-const PLANNED = 'proof_shards';
-const plansProofs = (jobs: ReturnType<typeof workflowJobs>): boolean => jobs.some((j) => j.name === 'plan'
-  && new RegExp(`^ {6}${PLANNED}: \\$\\{\\{ steps\\.proofs\\.outputs\\.shards \\}\\}$`, 'm').test(j.body)
-  && j.steps.some((st) => fieldValue(st.fields, 'id') === 'proofs'
-    && st.runs.some((r) => /siso-prove\.ts\b[^\n]*--plan >> "\$GITHUB_OUTPUT"/.test(uncommented(r.text)))));
 /** A sharded step proves its share only: whole only when its job's matrix lists every 1/n..n/n, none excluded. */
 function shardedSteps(file: string, jobs: ReturnType<typeof workflowJobs>): Finding[] {
   const out: Finding[] = [];
@@ -493,15 +489,12 @@ function shardedSteps(file: string, jobs: ReturnType<typeof workflowJobs>): Find
       const m = SHARD.exec(uncommented(r.text));
       if (m === null) continue;
       const key = m[1], none = !/^\s+(?:include|exclude):/m.test(j.body);
-      const planned = key !== undefined && none && plansProofs(jobs)
-        && new RegExp(`^\\s+${key}:\\s*\\$\\{\\{ fromJSON\\(needs\\.plan\\.outputs\\.${PLANNED}\\) \\}\\}\\s*$`, 'm').test(j.body);
       const list = key === undefined ? undefined : new RegExp(`^\\s+${key}:\\s*\\[([^\\]]*)\\]\\s*$`, 'm').exec(j.body)?.[1];
       const got = list?.split(',').map((x) => x.trim().replace(/^(['"])(.*)\1$/, '$2')) ?? [];
       const whole = got.length > 0 && got.every((x, i) => x === `${i + 1}/${got.length}`) && none;
-      if (!whole && !planned) {
+      if (!whole) {
         out.push(finding('workflow-lock', 'workflow/proof-shard', file, r.line, `job ${j.name} runs --shard ${key === undefined ? m[2] ?? '' : `matrix.${key} = [${got.join(', ')}]`}: a shard no job runs leaves its features unproven while CI is green.`,
-          'pass --shard ${{ matrix.shard }} and list every shard in the job\'s strategy.matrix: inline '
-            + '(shard: [1/n, ..., n/n]) or from the plan (fromJSON(needs.plan.outputs.proof_shards)), with no include or exclude.'));
+          'pass --shard ${{ matrix.shard }} and list every shard inline in the job\'s strategy.matrix (shard: [1/n, ..., n/n]), with no include or exclude.'));
       }
     }
   }
@@ -542,6 +535,24 @@ const CERTIFY_JOBS = [
   'certify-pass-k', 'certify-verify', 'certify-mutants', 'certify-audit', 'certify-assemble',
 ] as const;
 
+const PROVES_ALL = /\bprove:verify-live -- --jobs \d+ --shard \$\{\{ matrix\.shard \}\}$/m;
+const PROVE_CHECK = /^node packages\/truth\/bin\/siso-prove\.ts --repo \. --check$/m;
+/** A tag comes only after the certify artifact, then every feature receipt in it, was checked against this tree. */
+const CHECKED_TAG = /siso-flywheel-fresh\.ts\s+verify-artifact\b[\s\S]*\nnode packages\/truth\/bin\/siso-prove\.ts --repo \. --check\n[\s\S]*\/git\/refs"/;
+/** What `certified` does not take from the jobs themselves or does not refuse: a result written into its env, or one it
+ *  never compares, lets a red job merge. */
+function unreadVerdicts(body: string, verdict: string): string[] {
+  const variable = (ref: string): string | undefined =>
+    new RegExp(`^ +(\\w+): \\$\\{\\{ needs\\.${ref.replaceAll('.', '\\.')} \\}\\}$`, 'm').exec(body)?.[1];
+  const jobs = ['plan', 'proofs', 'tests', ...CERTIFY_JOBS].filter((job) => {
+    const name = variable(`${job}.result`);
+    return name === undefined || !(verdict.includes(`"$${name}" != success`) || verdict.includes(`"${job}:$${name}"`));
+  });
+  const decisions = [['plan.outputs.blocked', '"$PLAN_BLOCKED:$'], ['plan.outputs.certify', ':$PLAN_CERTIFY" in'],
+    ['certify-assemble.outputs.state', 'case "$ROUTER_STATE" in']] as const;
+  return [...jobs, ...decisions.filter(([ref, use]) => variable(ref) === undefined || !verdict.includes(use)).map(([ref]) => ref)];
+}
+
 /** A job switched off (`if: false`, any job-level condition other than the event gates) or a required step behind `if:`. */
 function disabledJobs(file: string, text: string, jobs: ReturnType<typeof workflowJobs>, fastName: string | null): Finding[] {
   const out: Finding[] = [];
@@ -550,7 +561,6 @@ function disabledJobs(file: string, text: string, jobs: ReturnType<typeof workfl
   /** What each job outside the two event gates may ask, by name; the plan itself asks nothing. */
   const own = (name: string): string | null => {
     if (name === 'certified') return "always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')";
-    if (name === 'proofs') return "${{ needs.plan.outputs.proof_shards != '[]' }}";
     if (name === 'tests') return "${{ github.event_name == 'pull_request' || (github.event_name == 'merge_group' && needs.plan.outputs.certify != 'true') }}";
     if (name === 'certify-assemble') return `\${{ !cancelled() && needs.plan.result == 'success' && ${certifying} }}`;
     return name.startsWith('certify-') ? `\${{ ${certifying} }}` : null;
@@ -558,6 +568,11 @@ function disabledJobs(file: string, text: string, jobs: ReturnType<typeof workfl
   for (const j of jobs) {
     const cond = fieldValue(j.fields, 'if');
     if (cond === null) continue;
+    if (j.name === 'proofs') {
+      out.push(finding('workflow-lock', 'workflow/job-disabled', file, j.line,
+        `job proofs runs only \`if: ${cond}\`: some change merges with a feature unproven.`, 'drop the condition: every event proves every feature.'));
+      continue;
+    }
     const mine = own(j.name);
     if (mine !== null) {
       if (cond !== mine) {
@@ -577,7 +592,8 @@ function disabledJobs(file: string, text: string, jobs: ReturnType<typeof workfl
     if (!step.runs.some((r) => REQUIRED_STEP.test(uncommented(r.text)))) continue;
     const cond = fieldValue(step.fields, 'if'), coe = fieldValue(step.fields, 'continue-on-error'), shell = fieldValue(step.fields, 'shell');
     const off = (message: string, fix: string): void => { out.push(finding('workflow-lock', 'workflow/job-disabled', file, step.line, message, fix)); };
-    if (cond !== null && cond !== '${{ !cancelled() }}') {
+    const planning = cond === "github.event_name == 'pull_request' || github.event_name == 'merge_group'" && step.runs.some((r) => PLAN_STEP.test(r.text));
+    if (cond !== null && cond !== '${{ !cancelled() }}' && !planning) {
       off(`a required step runs only \`if: ${cond}\`.`, 'drop the step condition; a required step always runs in its job.');
     }
     if (coe !== null && coe !== 'false') {
@@ -642,13 +658,13 @@ export function checkPlaneWorkflow(file: string, text: string, o: PlaneWorkflowO
   const hasQueue = /^on:\n  merge_group:$/m.test(text);
   if (hasQueue) {
     const plan = jobs.find((j) => j.name === 'plan');
-    if (!plan || !plan.runs.some((r) => /siso-flywheel-fresh\.ts\s+plan\b/.test(uncommented(r.text)))) {
+    if (!plan || !plan.runs.some((r) => PLAN_STEP.test(uncommented(r.text)))) {
       add('workflow/certify-gate', plan?.line ?? 1, 'merge_group has no plan job running siso-flywheel-fresh.ts plan.',
         'add a `plan` job running `node bin/siso-flywheel-fresh.ts plan --repo . --base "$DIFF_BASE"`.');
     }
-    if (!plansProofs(jobs) || !jobs.some((j) => j.name === 'proofs' && j.runs.some((r) => /\bprove:verify-live\b/.test(uncommented(r.text))))) {
-      add('workflow/certify-gate', plan?.line ?? 1, 'a change can merge with no live proof of the features it touched.',
-        'let `plan` run `siso-prove.ts --plan` into its proof_shards output, and prove that matrix in a `proofs` job.');
+    if (!jobs.some((j) => j.name === 'proofs' && j.runs.some((r) => PROVES_ALL.test(uncommented(r.text))))) {
+      add('workflow/certify-gate', plan?.line ?? 1, 'a change can merge with a feature unproven.',
+        'add a `proofs` job that runs `npm run prove:verify-live -- --jobs 2 --shard ${{ matrix.shard }}`, nothing narrower.');
     }
     if (!jobs.some((j) => j.name === 'tests' && j.runs.some((r) => /\bnpm\s+run\s+test:cold\b/.test(uncommented(r.text))))) {
       add('workflow/certify-gate', plan?.line ?? 1, 'a pull request runs only the tests beside its files: the rest first run in the queue.',
@@ -659,15 +675,19 @@ export function checkPlaneWorkflow(file: string, text: string, o: PlaneWorkflowO
       add('workflow/certify-gate', assemble?.line ?? 1, 'certify-assemble does not write the RUN record via siso-flywheel-fresh.ts record.',
         'run `node bin/siso-flywheel-fresh.ts record` in certify-assemble.');
     }
+    if (!assemble || !assemble.runs.some((r) => PROVE_CHECK.test(uncommented(r.text)))) {
+      add('workflow/certify-gate', assemble?.line ?? 1, 'certify-assemble does not check that every feature has a receipt for this tree.',
+        'run `node packages/truth/bin/siso-prove.ts --repo . --check` in certify-assemble.');
+    }
     const certified = jobs.find((j) => j.name === 'certified');
     const needs = certified ? fieldValue(certified.fields, 'needs') ?? '' : '';
     const missNeeds = ['plan', 'proofs', 'tests', ...CERTIFY_JOBS].filter((n) => !new RegExp(`\\b${n}\\b`).test(needs));
     const verdict = certified ? certified.runs.map((r) => uncommented(r.text)).join('\n') : '';
-    const unread = ['case "$ROUTER_STATE" in', '"$PROOFS_RESULT" != success', '"$TESTS_RESULT" != success'].filter((c) => !verdict.includes(c));
+    const unread = certified ? unreadVerdicts(certified.body, verdict) : [];
     if (!certified || missNeeds.length > 0 || unread.length > 0) {
       const why = !certified ? 'no `certified` job reports on pull_request and merge_group.'
         : missNeeds.length > 0 ? `job certified is missing needs: ${missNeeds.join(', ')}.`
-        : `job certified never checks ${unread.join(', ')}.`;
+        : `job certified never fails on ${unread.join(', ')}.`;
       add('workflow/certify-gate', certified?.line ?? 1, why,
         'add `certified` needing plan, proofs, tests and every certify-* job, failing on any non-success result or blocked router state.');
     }
@@ -678,9 +698,9 @@ export function checkPlaneWorkflow(file: string, text: string, o: PlaneWorkflowO
       }
     }
     const tag = jobs.find((j) => j.name === 'tag');
-    if (!tag || !/actions:\s*read\b/.test(tag.body) || !tag.runs.some((r) => /siso-flywheel-fresh\.ts\s+verify-artifact\b/.test(uncommented(r.text)))) {
-      add('workflow/certify-gate', tag?.line ?? 1, 'tag job must hold actions: read and validate the certify artifact via verify-artifact.',
-        'grant `actions: read` and run `node bin/siso-flywheel-fresh.ts verify-artifact` before tagging.');
+    if (!tag || !/actions:\s*read\b/.test(tag.body) || !tag.runs.some((r) => CHECKED_TAG.test(uncommented(r.text)))) {
+      add('workflow/certify-gate', tag?.line ?? 1, 'tag job must hold actions: read and check the certify artifact and its feature receipts before it tags.',
+        'grant `actions: read`; run `siso-flywheel-fresh.ts verify-artifact`, then `siso-prove.ts --repo . --check`, then create the tag.');
     }
   }
   const runs = jobs.flatMap((j) => j.runs);

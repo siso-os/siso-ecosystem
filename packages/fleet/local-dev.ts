@@ -60,7 +60,7 @@ export function runFastTests(root: string, rest: readonly string[]): number {
   return r.status ?? 1;
 }
 
-/** Check a fix for shipping. Its pull request proves live what it changed; the merge queue certifies releases. */
+/** Check a fix for shipping. Its pull request proves every feature live; the merge queue certifies releases. */
 export async function runShip(root: string): Promise<number> {
   // Only the private scan accepts historical findings. Keep its deny list out of the push canary.
   const { SISO_OSS_DENY_FILE: given, ...base } = process.env, env = { SISO_TIME_SCALE: '4', ...base, TZ: 'UTC' }, at = (rel: string): string => join(root, rel);

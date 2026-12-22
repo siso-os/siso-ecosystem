@@ -1,8 +1,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { parseReceipt } from '../../contract/contract.api.ts';
 import { makeTmp, put, runTs } from '../../../test-support/support.ts';
 
@@ -52,48 +51,6 @@ describe('siso-prove: the one prover', () => {
     assert.match(c.stdout, /stale/);
     assert.equal(prove(d).status, 0);
     assert.equal(prove(d, '--check').status, 0);
-  });
-  test('--changed proves what differs from the base: a file, a map row or a planted mutant, committed or not; --plan sizes the matrix', (t) => {
-    const d = makeTmp(t); twoFeatures(d);
-    const git = (...a: string[]): void => {
-      const as = ['-c', 'user.name=t', '-c', 'user.email=t@localhost.invalid', '-c', 'commit.gpgsign=false'];
-      const r = spawnSync('git', ['-C', d, ...as, ...a], { encoding: 'utf8' });
-      assert.equal(r.status, 0, r.stderr);
-    };
-    git('init', '-q', '-b', 'main'); git('add', '.'); git('commit', '-qm', 'base'); git('switch', '-qc', 'work');
-    const plan = (): string => prove(d, '--changed', 'main', '--plan').stdout.trim();
-    const listed = (): string[] => [...prove(d, '--changed', 'main', '--check').stdout.matchAll(/PROVEN +(\S+):/g)].map((m) => m[1] ?? '');
-    assert.deepEqual([plan(), listed()], ['shards=[]', []], 'nothing changed: nothing to prove, and no runner for it');
-    const none = prove(d, '--changed', 'main');
-    assert.deepEqual([none.status, none.stdout], [0, '']);
-
-    put(d, { 'packages/a/a.ts': 'export const a = (x: number): number => {\n  // edited\n  return x + 1;\n};\n' });
-    assert.deepEqual([plan(), listed()], ['shards=["1/1"]', ['a.one']], 'an edit not committed yet counts');
-    git('commit', '-qam', 'edit a');
-    put(d, { 'packages/b/new.ts': 'export const c = 1;\n' });
-    assert.deepEqual(listed(), ['a.one', 'b.two'], 'so does a file git does not know yet');
-    rmSync(join(d, 'packages/b/new.ts'));
-    const one = prove(d, '--changed', 'main');
-    assert.equal(one.status, 0, one.stdout + one.stderr);
-    assert.match(one.stdout, /^PROVEN {3}a\.one/);
-    assert.equal(existsSync(join(d, '.siso/receipts/features/b.two.json')), false, 'the other feature never ran');
-
-    git('switch', '-q', 'main'); git('switch', '-qc', 'registry');
-    const edit = (file: string, from: string, to: string): void => {
-      writeFileSync(join(d, file), readFileSync(join(d, file), 'utf8').replace(from, to));
-    };
-    edit('mutants.json', 'return x * 3;', 'return x * 4;');
-    assert.deepEqual(listed(), ['b.two'], 'its planted mutant changed');
-    edit('feature-map.json', '"title":"One"', '"title":"First"');
-    assert.deepEqual(listed(), ['a.one', 'b.two'], 'its own row changed');
-    rmSync(join(d, 'packages/b/b.ts')); edit('mutants.json', 'return x * 4;', 'return x * 3;');
-    assert.deepEqual(listed(), ['a.one', 'b.two'], 'a deleted file counts');
-  });
-  test('--changed says when git cannot answer: never "nothing changed"', (t) => {
-    const d = makeTmp(t); fixture(d);
-    const r = prove(d, '--changed', 'main', '--plan');
-    assert.equal(r.status, 2, r.stdout);
-    assert.match(r.stderr, /--changed main: no common commit with HEAD/);
   });
   test('RED: a red verifier is not proven and its receipt says so', (t) => {
     const d = makeTmp(t); fixture(d);
@@ -161,7 +118,7 @@ describe('siso-prove: the one prover', () => {
     assert.match(heavy.stdout, /PROVEN {3}b\.two/);
     assert.doesNotMatch(heavy.stdout, /a\.one/);
     const bads = [['--shard', '3/2'], ['--shard', '0/2'], ['--shard', 'half'], ['--shard', '1/2', '--only', 'a.one'], ['--jobs', '0'],
-      ['--check', '--verify-live'], ['--plan', '--check'], ['--plan', '--shard', '1/2'], ['--only', 'a.one', '--changed', 'main']];
+      ['--check', '--verify-live'], ['--changed', 'main']];
     for (const bad of bads) {
       assert.equal(prove(d, ...bad).status, 2, bad.join(' '));
     }

@@ -1,7 +1,7 @@
 # Build on Bedrock
 
-**This is the guide to Bedrock's shared code.** [What Bedrock is](BEDROCK.md) covers the whole of it: everything we know
-about building software, distilled for agents. Code is the part of that a client product can run.
+**This is the guide to Bedrock's shared code.** Bedrock as a whole is the search for the perfect form of software: read
+[What Bedrock is](BEDROCK.md). Code is the part of the answer that a client product can run.
 
 We build a package once and make it as hard to break as we can. Every client reuses it, and every client's improvements
 go back into it. The next client starts from the better version, and so do the existing ones when they upgrade.

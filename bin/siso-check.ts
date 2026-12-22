@@ -238,7 +238,8 @@ export function fastSteps(repo: string, files: readonly string[]): Step[] {
   const out: Step[] = [];
   const scanFiles = files.filter((f) => !/(?:^|\/)fixtures\//.test(f) && existsSync(join(repo, f)));
   if (tsc) out.push(tsc);
-  if (ox && scanFiles.length) out.push({ name: 'oxlint', cmd: [...ox.cmd.slice(0, ox.cmd.indexOf('.')), ...scanFiles] });
+  const code = scanFiles.filter((f) => /\.[cm]?[jt]sx?$/.test(f)); // oxlint fails when it is given nothing it can lint
+  if (ox && code.length) out.push({ name: 'oxlint', cmd: [...ox.cmd.slice(0, ox.cmd.indexOf('.')), ...code] });
   if (sg && scanFiles.length) out.push({ name: 'ast-grep-scan', cmd: [...sg.cmd.slice(0, sg.cmd.indexOf('.')), ...scanFiles] });
   const tests = [...new Set(files.flatMap((f) => siblingTests(repo, f)))].filter((f) => existsSync(join(repo, f)));
   if (tests.length) out.push({ name: 'tests', cmd: [NODE, '--test', ...tests] });

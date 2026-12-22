@@ -77,6 +77,11 @@ describe('siso-truth-score: an honest event vector, never a scalar', () => {
     assert.equal(s.status, 1);
     assert.match(s.v['P'].unproven[0]?.why ?? '', /stale/);
   });
+  it('a feature with no receipt is missing its proof, never fresh', () => {
+    const s = score(repo({ 'features/m.f.json': '' }));
+    assert.equal(s.status, 1);
+    assert.deepEqual(s.v['facts'].filter((f) => f.state !== 'fresh').map((f) => `${f.name} ${f.state}`), ['feature-map.json missing']);
+  });
   it('world facts are fresh by date: a benchmark past its ttl is stale', () => {
     const r = score(repo({ 'radar.json': { candidates: [{ id: 'old', measuredAt: '2026-01-01T00:00:00Z', ttlDays: 30 }, { id: 'new', measuredAt: '2026-12-01T00:00:00Z', ttlDays: 30 }] } }));
     const world = r.v['facts'].filter((f: { kind: string }) => f.kind === 'world');
