@@ -6,27 +6,6 @@ import { test } from 'node:test';
 import { makeTmp, put } from '../../test-support/support.ts';
 import { runLocalTry, runShip } from './local-dev.ts';
 
-test('a failed freshness check stops shipping before any receipt check or rewrite', async (t) => {
-  const root = makeTmp(t, 'ship-order');
-  const previous = process.env['SISO_OSS_DENY_FILE'];
-  t.after(() => {
-    if (previous === undefined) delete process.env['SISO_OSS_DENY_FILE'];
-    else process.env['SISO_OSS_DENY_FILE'] = previous;
-  });
-  process.env['SISO_OSS_DENY_FILE'] = join(root, 'deny.txt');
-  const record = (step: string) =>
-    `import { appendFileSync } from 'node:fs'; appendFileSync('steps', '${step}'); process.exitCode = 1;`;
-  put(root, {
-    'package.json': { type: 'module' },
-    'deny.txt': 'fixture-only',
-    'bin/siso-flywheel-fresh.ts': record('freshness'),
-    'packages/truth/bin/siso-prove.ts': record('prover'),
-  });
-
-  assert.equal(await runShip(root), 1);
-  assert.equal(readFileSync(join(root, 'steps'), 'utf8'), 'freshness');
-});
-
 test('runLocalTry forwards target and extra args to siso-grade and reports usage when missing', (t) => {
   const root = makeTmp(t, 'try-route');
   const target = makeTmp(t, 'try-target');

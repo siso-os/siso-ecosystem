@@ -1,0 +1,72 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { nextVersion, prepareRelease, replaceLockfileVersion, replacePackageVersion, runRelease } from './release.ts';
+
+const ID = ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false'];
+const git = (dir: string, ...args: string[]): string => {
+  const r = spawnSync('git', ['-C', dir, ...ID, ...args], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  return r.stdout.trim();
+};
+
+test('nextVersion bumps patch and minor and rejects invalid versions', () => {
+  assert.equal(nextVersion('3.1.2', 'patch'), '3.1.3');
+  assert.equal(nextVersion('3.1.2', 'minor'), '3.2.0');
+  assert.throws(() => nextVersion('3.1', 'patch'), /not X\.Y\.Z/);
+});
+
+test('replacePackageVersion and replaceLockfileVersion touch only repo version lines', () => {
+  const pkg = '{\n  "name": "@siso/ecosystem",\n  "version": "3.1.2",\n  "private": true\n}\n';
+  assert.equal(replacePackageVersion(pkg, '3.1.2', '3.1.3'),
+    '{\n  "name": "@siso/ecosystem",\n  "version": "3.1.3",\n  "private": true\n}\n');
+  const lock = JSON.stringify({
+    name: '@siso/ecosystem',
+    version: '3.1.2',
+    lockfileVersion: 3,
+    requires: true,
+    packages: {
+      '': { name: '@siso/ecosystem', version: '3.1.2', devDependencies: { dep: '3.1.2' } },
+      'node_modules/dep': { version: '3.1.2', resolved: 'https://example.invalid/dep.tgz' },
+    },
+  }, null, 2) + '\n';
+  const next = replaceLockfileVersion(lock, '3.1.2', '3.1.3');
+  const parsed = JSON.parse(next) as { version: string; packages: Record<string, { version?: string }> };
+  assert.equal(parsed.version, '3.1.3');
+  assert.equal(parsed.packages['']?.version, '3.1.3');
+  assert.equal(parsed.packages['node_modules/dep']?.version, '3.1.2', 'dependency version stays untouched');
+});
+
+test('prepareRelease is idempotent: first call bumps tagged version, second call changes nothing', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'siso-rel-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  git(dir, 'init', '-q', '-b', 'main');
+  const pkg = '{\n  "name": "demo",\n  "version": "1.0.0"\n}\n';
+  const lock = JSON.stringify({
+    name: 'demo', version: '1.0.0', lockfileVersion: 3,
+    packages: { '': { name: 'demo', version: '1.0.0' }, 'node_modules/x': { version: '1.0.0' } },
+  }, null, 2) + '\n';
+  writeFileSync(join(dir, 'package.json'), pkg);
+  writeFileSync(join(dir, 'package-lock.json'), lock);
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-q', '-m', 'init');
+  git(dir, 'tag', 'v1.0.0');
+
+  const first = prepareRelease(dir, 'patch');
+  assert.equal(first.bumped, true);
+  assert.equal(first.version, '1.0.1');
+  assert.deepEqual(first.changed, ['package-lock.json', 'package.json']);
+  const afterFirstPkg = readFileSync(join(dir, 'package.json'), 'utf8');
+  const afterFirstLock = readFileSync(join(dir, 'package-lock.json'), 'utf8');
+
+  const second = prepareRelease(dir, 'patch');
+  assert.equal(second.bumped, false);
+  assert.equal(second.version, '1.0.1');
+  assert.deepEqual(second.changed, []);
+  assert.equal(readFileSync(join(dir, 'package.json'), 'utf8'), afterFirstPkg);
+  assert.equal(readFileSync(join(dir, 'package-lock.json'), 'utf8'), afterFirstLock);
+  assert.equal(runRelease(dir, ['bad']), 2);
+});

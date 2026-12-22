@@ -115,7 +115,7 @@
       "source": "hostile re-audit of v1.1.1, P12",
       "closedBy": {
         "test": "bin/siso-flywheel-fresh.test.ts",
-        "name": "P12: bumping package.json without a new run receipt is red"
+        "name": "planCertification: ordinary PR skips; plane+tagged blocks with fix"
       }
     },
     {

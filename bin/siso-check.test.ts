@@ -143,10 +143,10 @@ test('--fast with no file: the code files git status names (added, modified, bot
   assert.deepEqual(fastSteps(repo, []).map((s) => s.name), ['typecheck'], 'no changed code: typecheck only');
 });
 
-test('--push: every verify wall but bench and flywheel-fresh; receipts are checked for freshness', () => {
+test('--push: every verify wall but bench; receipts are checked for freshness', () => {
   const full = allSteps(KIT_ROOT).map((s) => s.name);
   const push = pushSteps(KIT_ROOT);
-  assert.deepEqual(push.map((s) => s.name), full.filter((n) => n !== 'bench' && n !== 'flywheel-fresh'));
+  assert.deepEqual(push.map((s) => s.name), full.filter((n) => n !== 'bench'));
   for (const list of [allSteps(KIT_ROOT), push]) {
     assert.deepEqual(list.find((s) => s.name === 'receipts-fresh')?.cmd.slice(1), ['packages/truth/bin/siso-prove.ts', '--check']);
   }
@@ -157,22 +157,15 @@ test('--ci: every verify wall but gold-suites (CI\'s test:cold runs them); recei
   const full = allSteps(KIT_ROOT).map((s) => s.name);
   const ci = ciSteps(KIT_ROOT);
   assert.deepEqual(ci.map((s) => s.name), full.filter((n) => n !== 'gold-suites'));
-  assert.ok(ci.some((s) => s.name === 'bench') && ci.some((s) => s.name === 'flywheel-fresh'), 'CI keeps the walls --push leaves out');
+  assert.ok(ci.some((s) => s.name === 'bench'), 'CI keeps bench which --push leaves out');
+  assert.ok(!full.includes('flywheel-fresh'), 'flywheel-fresh was replaced by merge-queue certification');
   assert.deepEqual(ci.find((s) => s.name === 'receipts-fresh')?.cmd, pushSteps(KIT_ROOT).find((s) => s.name === 'receipts-fresh')?.cmd);
   const r = runTs('bin/siso-check.ts', ['--ci', '--push']);
   assert.equal(r.status, 2, 'one clock at a time');
   assert.match(r.stderr, /pick one of --fast, --inner, --push, --ci, --cert, --pr, --full/);
 });
 
-test('--ci --certifying: only the receipt this run is about to write is left out', () => {
-  const ci = ciSteps(KIT_ROOT).map((s) => s.name);
-  assert.deepEqual(ciSteps(KIT_ROOT, true).map((s) => s.name), ci.filter((n) => n !== 'flywheel-fresh'));
-  const r = runTs('bin/siso-check.ts', ['--push', '--certifying']);
-  assert.equal(r.status, 2);
-  assert.match(r.stderr, /--certifying only goes with --ci/);
-});
-
-test('--cert: every verify wall but bench, flywheel-fresh and gold-suites (pass^k runs the suite); receipts checked fresh', () => {
+test('--cert: every verify wall but bench and gold-suites (pass^k runs the suite); receipts checked fresh', () => {
   const push = pushSteps(KIT_ROOT).map((s) => s.name);
   const cert = certSteps(KIT_ROOT);
   assert.deepEqual(cert.map((s) => s.name), push.filter((n) => n !== 'gold-suites'));
