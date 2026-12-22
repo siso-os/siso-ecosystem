@@ -1,76 +1,101 @@
 # What Bedrock is
 
-**Bedrock is everything we know about building software, distilled so that agents can use it.** It covers the whole
-subject, from the philosophy of a good design down to why one test runs slowly. The goal is to understand the
-fundamentals of software development well enough that agents build enterprise-grade systems, and never repeat a mistake
-that someone has already made and explained.
+**Bedrock is the search for the perfect form of software.**
 
-Shared code is one part of it, not the whole. [Build on Bedrock](BUILD-ON-BEDROCK.md) is the guide to that part.
+Suppose God handed down the code: finished, flawless, with nothing to add and nothing to take away. How would it be
+shaped? How would it prove itself right? How fast would it build? How would thousands of agents change it at once
+without breaking it? Bedrock works backwards from that code. It takes every problem in software, asks what the perfect
+answer would be, finds the best answer anyone has today, and keeps closing the distance between the two.
 
-## What belongs here
+It never finishes. There is no final answer to "what is the best architecture?", because reaching a better one shows
+you the next. So Bedrock is not a set of answers to look up. It is the thing that keeps making the answers better, and
+everything built on it gets better at the same time.
 
-Anything that helps to design, build, test, run or reason about software. No topic is too abstract or too small. A
-lesson earns its place by being true, having a source, and being useful in more than one project.
+## The God Questions
 
-Lessons come from white papers, official documentation, books, talks, public debates, other teams' code, the way large
-engineering organisations work, new tools, and whatever broke in our own projects.
+God Questions are the most important questions in software. They are never closed, only answered better.
 
-| Subject | For example | Where it lives today |
+| Area | The question |
+|---|---|
+| **Form** | What is the right shape for a system, so that any part can change without disturbing the rest? |
+| **Truth** | How do we know that code is right, without a person having to read it? |
+| **Speed** | How close to instant can the step from an idea to a proven change become? |
+| **Memory** | How does a mistake made once become impossible everywhere? |
+| **Minds** | How do many agents think and build together better than the best one alone? |
+| **Leverage** | How does ten times more compute become ten times better software, and not ten times more code? |
+| **Foundations** | What runs beneath everything, costs almost nothing and does not fall over? |
+| **Trust** | How is a system safe when some of the agents, code or people around it are not? |
+| **Beauty** | What makes an interface obviously right, and can a machine learn to see it? |
+| **Purpose** | What does every business need from software, and what is truly different about each one? |
+| **Growth** | How does Bedrock get better at making itself better? |
+
+A question belongs here if it would still matter with unlimited compute, and if a better answer would make many smaller
+problems disappear. If a few strong agents could settle it in an afternoon, it is a task. Go and do it.
+
+## One map of every problem
+
+Each God Question breaks into problems, and those break into smaller ones, down to something a person or an agent can
+work on. They are connected: a better answer to one lifts the ones that depend on it. Every problem on the map holds:
+
+- **The ideal.** What the perfect answer would look like, if nothing stood in the way.
+- **The best answer today,** and the proof that it is the best.
+- **The gap** between them, measured where it can be.
+- **What has been tried and failed,** and what would have to change to try it again.
+- **Where people disagree,** with both sides, and what would settle it.
+- **What to try next.**
+
+Everything else in Bedrock serves that map.
+
+| Part | What it is for |
+|---|---|
+| **Knowledge** | The raw material: white papers, philosophy, first principles, books, debates, new inventions, other teams' code, the great engineers, and every failure of our own |
+| **Experiments and benchmarks** | How we find out which answer is better, instead of arguing about it |
+| **Checks** | An answer so certain that a machine can refuse the mistake, for good |
+| **Packages and infrastructure** | An answer already built: testing, CI, data, deploys, sandboxes, the shared code clients run |
+| **Spells and guides** | An answer an agent can carry into any task |
+| **Decisions** | An answer for now, with the date to challenge it |
+
+Keep the original source beside every distilled lesson. A smarter model will read more in it than today's model did.
+
+## How it compounds
+
+1. **Meet a problem,** in a client's product, in our own work, or in the research.
+2. **Find its place on the map.** One bug usually belongs to a whole class of bugs. Solve the class.
+3. **Attack the gap.** Gather what the world already knows, then try to beat it. Aim for the ideal, not for slightly
+   better than yesterday.
+4. **Prove it.** The better answer wins on evidence. Reputation and confidence count for nothing.
+5. **Make it real,** in the strongest form it can take.
+6. **Send it everywhere.** Every agent and every project gets the better answer, old ones included.
+7. **Attack it again** when a stronger model arrives. What was impossible last year may be a day's work now.
+
+The people and agents who use Bedrock are what improves it. More use has to mean better answers.
+
+## Do not shrink it
+
+Bedrock has been written down too small more than once. It is not only shared code, or only a set of checks, or a
+library of what is already known, or one number to push down. Each of those is a part. If a description makes it sound
+easy to finish, the description is wrong.
+
+Two things keep it honest:
+
+- **Perfect is the direction, never a claim.** Nothing here is called perfect, and an answer counts only when it has been
+  tested against something real.
+- **It should free the smarter models that come next.** Give them knowledge, tools and proof. Remove any rule that only
+  made up for a weaker model.
+
+## Where it stands on 22 December 2026
+
+The parts exist. They were built separately and are not joined yet.
+
+| Part | Today | What is missing |
 |---|---|---|
-| Philosophy and principles | How to decide, what to delete, when to trust a claim | `FIRST-PRINCIPLES-OS.md`, `corpus/CANON-PILLARS.json`, `GOD-QUESTIONS/` |
-| Architecture | Module boundaries, one service or many, choice of stack | `STACK-DECISIONS.json`, `docs/adr/`, `layers.json` |
-| Testing and proof | What a test must prove, flaky tests, planted bugs, formal methods | `packages/truth`, `packages/testloop`, `packages/dst`, `packages/formal` |
-| Benchmarks and speed | How fast CI and builds can be, which tool wins on real work | `packages/bench`, `packages/radar`, `corpus/PHYSICS-BREAKERS.json` |
-| CI and delivery | Merge queues, caching, releases, rollback | `packages/ci`, `packages/deploy`, `corpus/strata/12-harness-ci-and-ops-patterns.json` |
-| Data and money | Migrations, ledgers, approvals, exactly-once writes | `packages/db`, `packages/contract`, `packages/approvals` |
-| Security | Secrets, sandboxes, permissions | `.agents/hooks/`, `packages/host`, `rules.json` |
-| Infrastructure and cost | Hosting, compute, free tiers, spend | `corpus/infra/` |
-| Agents | Context, instructions, delegation, memory, evaluation | `packages/agent-kit`, `packages/harness`, `corpus/strata/13-agent-compute-and-context-physics.json` |
-| Interfaces | Design rules, components, checking a real screen | `corpus/ui/`, `packages/ui-verify` |
-| Business systems | What every business needs, and what each industry adds | `packages/packs`, `corpus/strata/10-harvested-industry-verticals.json` |
-| Research and ideas | Papers, people worth following, open questions | `corpus/LAB-PAPERS-INDEX.json`, `corpus/PEOPLE-GRAPH.json`, `corpus/IMMORTAL-IDEAS.json` |
-| What failed | Disproved claims and dead ends | `corpus/RETIRED-CLAIMS.json`, `corpus/SOURCES.json` |
+| God Questions | 5 active in `GOD-QUESTIONS/registry/`, a sample of 12 in `GOD-QUESTIONS/moonshot-pack/`, and a bank of more than 1,600 kept outside this repo | They are not linked to the problems, answers and code here |
+| The map | The engine is in `packages/think/problem-graph.core.ts`. A first draft of 62 problems is still a test fixture | A live map that agents use and update |
+| Knowledge | `corpus/`, `FIRST-PRINCIPLES-OS.md`, `docs/adr/` | A search that finds what is there, and new research that always arrives |
+| Experiments | `packages/radar`, `packages/bench`, `IMPOSSIBLE-GOALS.json` | Most questions have no experiment yet |
+| Checks | `rules.json`, `packages/gates`, `packages/truth` | The strongest part so far |
+| Packages and infrastructure | `packages/`, with the client guide in [Build on Bedrock](BUILD-ON-BEDROCK.md) | Few products run them yet |
+| Reaching every agent | The kit reaches projects that adopt it | Most agents never meet the knowledge at all |
 
-A subject missing from this table is a gap to fill. It is not out of scope.
-
-## The forms a lesson can take
-
-| Form | What it does | Example |
-|---|---|---|
-| Check | A machine refuses the mistake | A migration that would lock a live table fails |
-| Package or infrastructure | The right way is already built, so nobody rewrites it | The approvals module, the cached test runner |
-| Decision or benchmark | A measured answer, with a date to look again | Which type checker to use, and why |
-| Knowledge | A principle, a trade-off, a debate or an open question | When one service is better than many |
-
-Use the strongest form the lesson can honestly take. Prose is a poor place for something a machine could refuse. Many
-lessons can never be a check, though. A design trade-off belongs here as knowledge, and it counts just as much.
-
-Where good engineers still disagree, keep both sides and say what evidence would settle it.
-
-## How a lesson gets in
-
-1. **Find it.** Read the primary source, or the real failure.
-2. **Distil it.** One claim, its source, when it applies and when it does not. No client names or private data.
-3. **Test it.** Try to break it, or measure it. Say plainly when it is only someone's claim.
-4. **Place it.** Give it the strongest form it can take, under its subject.
-5. **Send it out.** It has to reach the agents and projects that need it.
-6. **Check it.** Did it prevent the mistake or speed up the work? Retire it when it is wrong or out of date.
-
-## How it reaches the work
-
-Knowledge that nobody meets at the right moment is not doing anything. There are three routes, and all three are needed.
-
-| Route | What travels | State on 22 Dec 2026 |
-|---|---|---|
-| **Into the project** | Checks and packages, pinned in the project and upgraded by pull request | Works, for the projects that have adopted it: `bin/siso-kit.ts`, `bin/siso.ts adopt` |
-| **On request** | Decisions, benchmarks and knowledge, when an agent asks a question | Built, but weak. `siso reason` and `siso query` search differently, and both miss answers that are here |
-| **Back again** | New lessons from projects and research | By hand. Research can sit outside Bedrock without ever being distilled |
-
-## How we know it is working
-
-- An agent in any project can ask an ordinary software question and get our best answer with its source, or a plain
-  "we do not know yet".
-- A mistake made in one project does not happen in another.
-- Given the same task and the same model, an agent with Bedrock makes fewer mistakes and finishes sooner than one
-  without it. **This has not been measured yet.** It is the test of Bedrock as a whole.
-- The shared code has its own measures in [Build on Bedrock](BUILD-ON-BEDROCK.md).
+The real test: give two equal agents the same hard task, one with Bedrock and one without. The one with Bedrock should
+build something better, faster, with fewer mistakes. **This has not been measured yet.**

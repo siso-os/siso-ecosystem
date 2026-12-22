@@ -1,13 +1,15 @@
 # siso-ecosystem (Bedrock Core Kernel + SISO Blocks + UI Layer + Cyto Cockpit + Corpus)
 
-**Bedrock is everything we know about building software, distilled so that agents can use it.** It covers the whole
-subject: principles, architecture, testing, benchmarks, CI, infrastructure, security, data and how agents work. The
-lessons come from papers, books, debates, other teams' code and our own failures. Start with
-[What Bedrock is](GOALS/BEDROCK.md).
+**Bedrock is the search for the perfect form of software.** If God handed down the code, finished and flawless, what
+would it look like? Bedrock works backwards from there. It takes every problem in software, asks what the perfect answer
+would be, finds the best answer anyone has today, and keeps closing the distance.
 
-A lesson takes the strongest form it can: a check that refuses the mistake, a package that is already right, a measured
-decision, or knowledge an agent can look up. The shared code that client products are built from is one part of this. To
-use it, or to send an improvement back, read [Build on Bedrock](GOALS/BUILD-ON-BEDROCK.md).
+- **God Questions** are the biggest of those problems. They are never closed, only answered better.
+- **The raw material is everything:** white papers, philosophy, first principles, debates, other teams' code, our mistakes.
+- **Answers become real things:** checks that refuse a mistake for good, benchmarks, infrastructure, shared code, knowledge.
+- **It compounds.** A better answer lifts everything built on it, and each stronger model attacks the questions again.
+
+Read [What Bedrock is](GOALS/BEDROCK.md) first, then [Build on Bedrock](GOALS/BUILD-ON-BEDROCK.md) for the shared code.
 
 **Agent Kit is the same idea for agents**: everything we know about making them capable. Start with
 [What Agent Kit is](GOALS/AGENT-KIT.md).
