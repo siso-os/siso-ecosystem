@@ -11,6 +11,10 @@ const FAILED_TEST = /^( *)not ok \d+[^\n]*\n\1 {2}---\n([^]*?)\n\1 {2}\.\.\.$/gm
  *  that is not there (ENOENT) used to turn the kill into an ERROR, or not, by how the pipe was cut. */
 export const failedOnAssertion = (out: string): boolean => !LOAD_FAILURE.test(out)
   && [...out.matchAll(FAILED_TEST)].some(([, , report = '']) => report.includes('ERR_ASSERTION') && !INFRA_FAILURE.test(report));
+/** Why a kill counts. A broken import or a missing name turns any test red, so a caller asking what a guard noticed takes only the first. */
+export const ON_ASSERTION = 'a test assertion failed';
+export const NO_ASSERTION = 'a test crashed; no assertion failed';
+export const killReason = (out: string): string => (/AssertionError|ERR_ASSERTION/.test(out) ? ON_ASSERTION : NO_ASSERTION);
 /** A verifier's full output (not its kept TAP) shows a test that failed on an assertion, or a failure and nothing missing. */
 export const killedByAssertion = (out: string): boolean =>
   failedOnAssertion(out) || (!INFRA_FAILURE.test(out) && ASSERTION_FAILURE.test(out));

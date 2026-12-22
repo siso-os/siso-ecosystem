@@ -105,8 +105,12 @@ node packages/vaccines/bin/siso-scar-guards.ts --replant --repo <client> --base 
 ```
 
 It puts each bug back in a throwaway copy and runs its guard. `MISSED` means the guard stayed green with its own bug in the
-code, so it guards nothing. With `--base`, a new row without its bug is refused, and so is a row that lost it. When code moves,
-the search text is no longer found: aim the plant at the line that holds the bug shut now.
+code, so it guards nothing. `BROKEN` means nothing was proved: the edit only crashed the code, or the search text is no longer
+found because the code moved (aim it at the line that holds the bug shut now).
+
+With `--base`, a new row without its bug is refused, and so is a row that lost it. When a bug can no longer happen, remove its row
+and say why in the ledger: `"retired": { "<id>": "<why>" }`. `--touched` follows what a guard imports, not what a program it
+starts loads, so run all of them before a release.
 
 ## Send an improvement back
 

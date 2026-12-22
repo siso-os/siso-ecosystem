@@ -2,12 +2,16 @@
 // unusable. Each must be told apart, because "green" from a guard that guards nothing is how an old bug comes back.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { readLedgers, readPlants, replantScars, touchedSince, unplantedNews } from './replant.ts';
+import { SCAR_GUARD_ENV } from './repo-vaccines.ts';
+
+// These tests put bugs back in repos of their own, so they still may when they run as somebody's guard.
+delete process.env[SCAR_GUARD_ENV];
 
 const CLI = join(resolve(dirname(fileURLToPath(import.meta.url))), 'bin/siso-scar-guards.ts');
 const PAY = 'export function charge(paid: boolean): number {\n  if (paid) return 0;\n  return 100;\n}\n';
@@ -77,27 +81,115 @@ test('a plant that cannot be tried is broken, never caught', () => {
   });
 });
 
+const HEAD = "import assert from 'node:assert/strict';\nimport test from 'node:test';\n";
+const one = (repo: string): readonly (string | undefined)[] => {
+  const [r] = replantScars(repo, readLedgers(repo, ['SCARS.json']), undefined, { jobs: 1 }).rows;
+  return [r?.status, r?.detail];
+};
+
+test('a plant that only breaks the code is no catch: a test that crashed noticed nothing', () => {
+  withRepo([row('CRASH', 'src/loads.test.ts', { file: 'src/fee.ts', search: 'const FEE = 100;\n', replace: '' })], (repo) => {
+    writeFileSync(join(repo, 'src/fee.ts'), 'const FEE = 100;\nexport const fee = FEE;\n');
+    writeFileSync(join(repo, 'src/loads.test.ts'), `${HEAD}import './fee.ts';\ntest('looks at nothing', () => { assert.equal(1, 1); });\n`);
+    assert.deepEqual(one(repo), ['broken', 'a test crashed; no assertion failed']);
+  });
+});
+
+test('a guard that looks at the folder it runs in is not taken for one that notices the bug, and a guard writes nothing into the repo', () => {
+  withRepo([row('FOLDER', 'src/folder.test.ts', BUG)], (repo) => {
+    writeFileSync(join(repo, 'src/folder.test.ts'), `${HEAD}import {\n  writeFileSync,\n} from\n  'node:fs';\n`
+      + `test('same folder', () => { writeFileSync('written.txt', 'x'); assert.notEqual(process.cwd(), ${JSON.stringify(repo)}); });\n`);
+    assert.equal(one(repo)[0], 'missed');
+    assert.equal(existsSync(join(repo, 'written.txt')), false);
+  });
+});
+
+test('a path that is not plainly a file of this repo is refused, however it is written', () => {
+  const outside = mkdtempSync(join(tmpdir(), 'siso-replant-out-'));
+  try {
+    withRepo([], (repo) => {
+      writeFileSync(join(outside, 'far.test.ts'), CATCHES);
+      symlinkSync(join(outside, 'far.test.ts'), join(repo, 'src/link.test.ts'));
+      symlinkSync('hollow.test.ts', join(repo, 'src/alias.ts'));
+      const guards = ['./src/catches.test.ts', '../x.test.ts', join(outside, 'far.test.ts'), 'src/*.test.ts', '--import=./src/hollow.test.ts',
+        'src/link.test.ts', 'src/none.test.ts'];
+      const files = ['./src/pay.ts', '../pay.ts', '/etc/hosts', 'src/hollow.TEST.ts', 'src/alias.ts', 'src/none.ts'];
+      save(repo, [...guards.map((g, i) => row(`G${String(i)}`, g, BUG)),
+        ...files.map((file, i) => row(`F${String(i)}`, 'src/catches.test.ts', { ...BUG, file }))]);
+      const rows = replantScars(repo, readLedgers(repo, ['SCARS.json']), undefined, { jobs: 2 }).rows;
+      assert.deepEqual(rows.filter((r) => r.status !== 'broken' || !/not a test|plain path|not a file|edits a test|leads to a test/.test(r.detail)), []);
+      assert.equal(rows.length, guards.length + files.length);
+    });
+  } finally { rmSync(outside, { recursive: true, force: true }); }
+});
+
+test('a guard is told it runs as one, and putting old bugs back from inside a guard is refused, so none can start itself for ever', () => {
+  withRepo([row('TOLD', 'src/told.test.ts', BUG)], (repo) => {
+    writeFileSync(join(repo, 'src/told.test.ts'), `${CATCHES}test('told', () => { assert.equal(process.env['${SCAR_GUARD_ENV}'], '1'); });\n`);
+    assert.equal(one(repo)[0], 'caught');
+    process.env[SCAR_GUARD_ENV] = '1';
+    try { assert.throws(() => one(repo), /a guard started this/); } finally { delete process.env[SCAR_GUARD_ENV]; }
+  });
+});
+
+test('against a base: a planted row that goes needs a reason, an id is used once, and a repo inside a repo is read as itself', () => {
+  withRepo([row('OLD', 'src/catches.test.ts'), row('KEPT', 'src/catches.test.ts', BUG)], (repo) => {
+    const base = commit(repo), news = (): readonly string[] => unplantedNews(repo, base, ['SCARS.json']).map((x) => x.split('. Fix')[0] ?? '');
+    const retire = (why: string): void =>
+      writeFileSync(join(repo, 'SCARS.json'), JSON.stringify({ scars: [row('OLD', 'src/catches.test.ts')], retired: { KEPT: why } }));
+    save(repo, [row('OLD', 'src/catches.test.ts')]);
+    assert.deepEqual(news(), ['KEPT is gone']);
+    retire('done');
+    assert.deepEqual(news(), ['KEPT is gone'], 'a word is no reason');
+    retire('the relay seals every paid room itself now');
+    assert.deepEqual(news(), []);
+    save(repo, [row('OLD', 'src/catches.test.ts'), row('OLD', 'src/hollow.test.ts'), row('KEPT', 'src/catches.test.ts', BUG)]);
+    assert.deepEqual(news(), ['OLD: the id OLD is used twice in SCARS.json']);
+    save(repo, [row('OLD', 'src/catches.test.ts'), row('KEPT', 'src/catches.test.ts', BUG), { ...row('NULL', 'src/catches.test.ts'), plant: null }]);
+    assert.deepEqual(news(), ['NULL: plant is not { file, search, replace }']);
+  });
+  withRepo([], (repo) => {
+    const inner = join(repo, 'apps/web');
+    mkdirSync(join(inner, 'src'), { recursive: true });
+    writeFileSync(join(inner, 'src/pay.ts'), PAY);
+    writeFileSync(join(inner, 'src/catches.test.ts'), CATCHES);
+    save(inner, [row('BARE', 'src/catches.test.ts'), row('A', 'src/catches.test.ts', BUG)]);
+    const base = commit(repo), near = (): readonly string[] => touchedSince(inner, base, readLedgers(inner, ['SCARS.json']), ['SCARS.json']).map((s) => s.key);
+    assert.deepEqual([unplantedNews(inner, base, ['SCARS.json']), near()], [[], []]);
+    writeFileSync(join(inner, 'src/pay.ts'), `${PAY}// touched\n`);
+    assert.deepEqual(near(), ['A']);
+  });
+});
+
 test('against a base: a new row needs its bug, no row may lose it, and an old bare row is left alone', () => {
   withRepo([row('OLD', 'src/catches.test.ts'), row('KEPT', 'src/catches.test.ts', BUG)], (repo) => {
     const base = commit(repo);
     assert.deepEqual(unplantedNews(repo, base, ['SCARS.json']), []);
     save(repo, [row('OLD', 'src/catches.test.ts'), row('KEPT', 'src/catches.test.ts'), row('NEW', 'src/catches.test.ts')]);
-    assert.deepEqual(unplantedNews(repo, base, ['SCARS.json']).map((x) => x.split('. Fix')[0]), ['KEPT lost its plant', 'NEW is new and has no plant']);
+    assert.deepEqual(unplantedNews(repo, base, ['SCARS.json']).map((x) => x.split('. Fix')[0]), ['KEPT lost its plant', 'NEW: new, with no plant']);
     save(repo, [row('OLD', 'src/catches.test.ts'), row('KEPT', 'src/catches.test.ts', BUG), row('NEW', 'src/catches.test.ts', BUG)]);
     assert.deepEqual(unplantedNews(repo, base, ['SCARS.json']), []);
     assert.throws(() => unplantedNews(repo, 'no-such-ref', ['SCARS.json']), /is not a commit/);
   });
 });
 
-test('against a base, only a changed row, planted file or guard is tried', () => {
+test('against a base, only a changed row, planted file or file the guard loads is tried', () => {
   withRepo([row('A', 'src/catches.test.ts', BUG), row('B', 'src/hollow.test.ts', { ...BUG, file: 'src/other.ts' })], (repo) => {
     writeFileSync(join(repo, 'src/other.ts'), PAY);
+    writeFileSync(join(repo, 'src/deep.ts'), 'export const same = 1;\n');
+    writeFileSync(join(repo, 'src/helper.ts'), "export { same } from './deep.ts';\n");
+    writeFileSync(join(repo, 'src/catches.test.ts'), `import './helper.ts';\n${CATCHES}`);
     const base = commit(repo), near = (): readonly string[] => touchedSince(repo, base, readLedgers(repo, ['SCARS.json']), ['SCARS.json']).map((s) => s.key);
     assert.deepEqual(near(), []);
     writeFileSync(join(repo, 'src/pay.ts'), `${PAY}// touched\n`);
     assert.deepEqual(near(), ['A']);
     writeFileSync(join(repo, 'src/hollow.test.ts'), `${HOLLOW}// touched\n`);
     assert.deepEqual(near(), ['A', 'B']);
+    writeFileSync(join(repo, 'src/pay.ts'), PAY);
+    writeFileSync(join(repo, 'src/hollow.test.ts'), HOLLOW);
+    assert.deepEqual(near(), []);
+    writeFileSync(join(repo, 'src/deep.ts'), 'export const same = 2;\n');
+    assert.deepEqual(near(), ['A'], 'a file its guard loads through another');
   });
 });
 
@@ -118,7 +210,7 @@ test('the command: 0 when every bug is caught, 1 on a hollow guard or a debt, 2 
     save(repo, [row('REAL', 'src/catches.test.ts', BUG), row('NEW', 'src/catches.test.ts')]);
     const owed = run('--replant', '--base', base, '--jobs', '1');
     assert.equal(owed.status, 1);
-    assert.match(owed.stdout, /OWED {3}NEW is new and has no plant/);
+    assert.match(owed.stdout, /OWED {3}NEW: new, with no plant/);
     save(repo, [row('HOLLOW', 'src/hollow.test.ts', BUG)]);
     const hollow = run('--replant', '--jobs', '1');
     assert.equal(hollow.status, 1);

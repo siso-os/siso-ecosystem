@@ -1446,7 +1446,8 @@
         "packages/vaccines/replant.ts",
         "packages/vaccines/bin/siso-scar-guards.ts",
         "packages/vaccines/index.ts",
-        "packages/vaccines/replant.test.ts"
+        "packages/vaccines/replant.test.ts",
+        "packages/truth/lib/kill.ts"
       ],
       "verifier": "node --test packages/vaccines/replant.test.ts",
       "planted": [
@@ -1454,7 +1455,14 @@
         "M-V340-REPLANT-BROKEN",
         "M-V340-REPLANT-DEBT",
         "M-V340-REPLANT-LOST",
-        "M-V340-REPLANT-EDITS-TEST"
+        "M-V340-REPLANT-EDITS-TEST",
+        "M-V340-REPLANT-CRASH",
+        "M-V340-REPLANT-GONE",
+        "M-V340-REPLANT-IN-PLACE",
+        "M-V340-REPLANT-NESTS",
+        "M-V340-REPLANT-LOADED",
+        "M-V340-REPLANT-STRAY",
+        "M-V340-REPLANT-TWICE"
       ]
     },
     {

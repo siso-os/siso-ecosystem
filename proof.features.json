@@ -2381,7 +2381,8 @@
     "packages/vaccines/replant.ts",
     "packages/vaccines/bin/siso-scar-guards.ts",
     "packages/vaccines/index.ts",
-    "packages/vaccines/replant.test.ts"
+    "packages/vaccines/replant.test.ts",
+    "packages/truth/lib/kill.ts"
    ],
    "verifier": [
     "node",
@@ -2416,8 +2417,50 @@
     {
      "id": "M-V340-REPLANT-EDITS-TEST",
      "file": "packages/vaccines/replant.ts",
-     "from": "if (/\\.(?:test|spec)\\.[cm]?[jt]sx?$/.test(file)) return `",
+     "from": "if (TEST_FILE.test(file)) return `",
      "to": "if (file === '') return `"
+    },
+    {
+     "id": "M-V340-REPLANT-CRASH",
+     "file": "packages/vaccines/replant.ts",
+     "from": "v?.status === 'KILLED' && v.reason === ON_ASSERTION)",
+     "to": "v?.status === 'KILLED')"
+    },
+    {
+     "id": "M-V340-REPLANT-GONE",
+     "file": "packages/vaccines/replant.ts",
+     "from": "    return [...gone, ...now.filter(",
+     "to": "    return [...gone.slice(0, 0), ...now.filter("
+    },
+    {
+     "id": "M-V340-REPLANT-IN-PLACE",
+     "file": "packages/vaccines/replant.ts",
+     "from": "'--no-cache', '--mode', 'clone',",
+     "to": "'--no-cache', '--mode', 'auto',"
+    },
+    {
+     "id": "M-V340-REPLANT-NESTS",
+     "file": "packages/vaccines/replant.ts",
+     "from": "  if (process.env[SCAR_GUARD_ENV] === '1') throw",
+     "to": "  if (process.env[SCAR_GUARD_ENV] === 'never') throw"
+    },
+    {
+     "id": "M-V340-REPLANT-LOADED",
+     "file": "packages/vaccines/replant.ts",
+     "from": "graph.closure(s.guard).files.some((f) => changed.has(f))",
+     "to": "changed.has(s.guard)"
+    },
+    {
+     "id": "M-V340-REPLANT-STRAY",
+     "file": "packages/vaccines/replant.ts",
+     "from": "problem: strays(repo, s) }",
+     "to": "problem: null }"
+    },
+    {
+     "id": "M-V340-REPLANT-TWICE",
+     "file": "packages/vaccines/replant.ts",
+     "from": "    if (seen.has(key)) return",
+     "to": "    if (seen.has(`${key} `)) return"
     }
    ]
   },

@@ -1596,8 +1596,78 @@
       "id": "M-V340-REPLANT-EDITS-TEST",
       "invariant": "vaccines.old-bug-replant",
       "file": "packages/vaccines/replant.ts",
-      "search": "if (/\\.(?:test|spec)\\.[cm]?[jt]sx?$/.test(file)) return `",
+      "search": "if (TEST_FILE.test(file)) return `",
       "replace": "if (file === '') return `",
+      "test": "node --test packages/vaccines/replant.test.ts",
+      "tier": "unit",
+      "author": "v3.4.0 planter"
+    },
+    {
+      "id": "M-V340-REPLANT-CRASH",
+      "invariant": "vaccines.old-bug-replant",
+      "file": "packages/vaccines/replant.ts",
+      "search": "v?.status === 'KILLED' && v.reason === ON_ASSERTION)",
+      "replace": "v?.status === 'KILLED')",
+      "test": "node --test packages/vaccines/replant.test.ts",
+      "tier": "unit",
+      "author": "v3.4.0 planter"
+    },
+    {
+      "id": "M-V340-REPLANT-GONE",
+      "invariant": "vaccines.old-bug-replant",
+      "file": "packages/vaccines/replant.ts",
+      "search": "    return [...gone, ...now.filter(",
+      "replace": "    return [...gone.slice(0, 0), ...now.filter(",
+      "test": "node --test packages/vaccines/replant.test.ts",
+      "tier": "unit",
+      "author": "v3.4.0 planter"
+    },
+    {
+      "id": "M-V340-REPLANT-IN-PLACE",
+      "invariant": "vaccines.old-bug-replant",
+      "file": "packages/vaccines/replant.ts",
+      "search": "'--no-cache', '--mode', 'clone',",
+      "replace": "'--no-cache', '--mode', 'auto',",
+      "test": "node --test packages/vaccines/replant.test.ts",
+      "tier": "unit",
+      "author": "v3.4.0 planter"
+    },
+    {
+      "id": "M-V340-REPLANT-NESTS",
+      "invariant": "vaccines.old-bug-replant",
+      "file": "packages/vaccines/replant.ts",
+      "search": "  if (process.env[SCAR_GUARD_ENV] === '1') throw",
+      "replace": "  if (process.env[SCAR_GUARD_ENV] === 'never') throw",
+      "test": "node --test packages/vaccines/replant.test.ts",
+      "tier": "unit",
+      "author": "v3.4.0 planter"
+    },
+    {
+      "id": "M-V340-REPLANT-LOADED",
+      "invariant": "vaccines.old-bug-replant",
+      "file": "packages/vaccines/replant.ts",
+      "search": "graph.closure(s.guard).files.some((f) => changed.has(f))",
+      "replace": "changed.has(s.guard)",
+      "test": "node --test packages/vaccines/replant.test.ts",
+      "tier": "unit",
+      "author": "v3.4.0 planter"
+    },
+    {
+      "id": "M-V340-REPLANT-STRAY",
+      "invariant": "vaccines.old-bug-replant",
+      "file": "packages/vaccines/replant.ts",
+      "search": "problem: strays(repo, s) }",
+      "replace": "problem: null }",
+      "test": "node --test packages/vaccines/replant.test.ts",
+      "tier": "unit",
+      "author": "v3.4.0 planter"
+    },
+    {
+      "id": "M-V340-REPLANT-TWICE",
+      "invariant": "vaccines.old-bug-replant",
+      "file": "packages/vaccines/replant.ts",
+      "search": "    if (seen.has(key)) return",
+      "replace": "    if (seen.has(`${key} `)) return",
       "test": "node --test packages/vaccines/replant.test.ts",
       "tier": "unit",
       "author": "v3.4.0 planter"
