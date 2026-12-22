@@ -85,15 +85,25 @@ async function handleCockpit(rest: readonly string[]): Promise<number> {
   process.stderr.write('usage: siso cockpit <render|exit-drill> <roles.json> [--out DIR]\n'); return 2;
 }
 async function handleAdopt(rest: readonly string[]): Promise<number> {
-  const [flag, ...tail] = rest, force = tail.includes('--force'), [a, b] = tail.filter((x) => x !== '--force');
+  const [flag, ...tail] = rest, force = tail.includes('--force'), pr = tail.includes('--pr'), [a, b] = tail.filter((x) => x !== '--force' && x !== '--pr');
   const opts = force ? { force: true } : undefined;
   try {
-    const { addGraftModule, scanBrownfieldRepo, upgradeGraftModules } = await import('../packages/kit/index.ts');
+    const { addGraftModule, offerGraftEdits, scanBrownfieldRepo, upgradeGraftModules, upgradeModulesByPr } = await import('../packages/kit/index.ts');
     if (flag === '--scan') { process.stdout.write(`${JSON.stringify(scanBrownfieldRepo(resolve(a ?? process.cwd())), null, 2)}\n`); return 0; }
     if (flag === '--add' && a) {
       const added = addGraftModule(a, resolve(b ?? process.cwd()), undefined, opts);
       process.stdout.write(`${JSON.stringify(added, null, 2)}\n`);
       return 0;
+    }
+    if (flag === '--upgrade' && pr) {
+      const res = upgradeModulesByPr(resolve(a ?? process.cwd()));
+      process.stdout.write(`${JSON.stringify(res, null, 2)}\n`);
+      return res.ok ? 0 : 1;
+    }
+    if (flag === '--offer' && a) {
+      const res = offerGraftEdits(resolve(a));
+      process.stdout.write(`${JSON.stringify(res, null, 2)}\n`);
+      return res.conflicts.length > 0 ? 1 : 0;
     }
     if (flag === '--upgrade') {
       const res = upgradeGraftModules(resolve(a ?? process.cwd()), undefined, opts);
@@ -101,7 +111,7 @@ async function handleAdopt(rest: readonly string[]): Promise<number> {
       return res.conflicts.length > 0 ? 1 : 0;
     }
   } catch (err) { process.stderr.write(`siso adopt: ${err instanceof Error ? err.message : String(err)}\n`); return 1; }
-  process.stderr.write('usage: siso adopt --scan <repo> | --add <module> <repo> [--force] | --upgrade <repo> [--force]\n'); return 2;
+  process.stderr.write('usage: siso adopt --scan <repo> | --add <module> <repo> [--force] | --upgrade <repo> [--force|--pr] | --offer <repo>\n'); return 2;
 }
 async function handleMerkle(rest: readonly string[]): Promise<number> {
   const [left, right] = rest;

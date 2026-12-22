@@ -1577,6 +1577,96 @@
    ]
   },
   {
+   "id": "approvals.exact-once",
+   "paths": [
+    "packages/approvals/approvals.ts",
+    "packages/approvals/approvals.pg.sql",
+    "packages/approvals/approvals.sqlite.sql",
+    "packages/approvals/approvals.test.ts",
+    "packages/approvals/approvals-pg.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/approvals/approvals.test.ts",
+    "packages/approvals/approvals-pg.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-V320-CHANGED-ASK",
+     "file": "packages/approvals/approvals.ts",
+     "from": "if (p.digest !== digestOf(ask)) return refuse",
+     "to": "if (p.id === '') return refuse"
+    },
+    {
+     "id": "M-V320-SCREEN",
+     "file": "packages/approvals/approvals.ts",
+     "from": "if (p.digest !== digest) return refuse",
+     "to": "if (p.id === '') return refuse"
+    },
+    {
+     "id": "M-V320-LOST-RIGHT",
+     "file": "packages/approvals/approvals.ts",
+     "from": "if (yield* may(person, p.ask)) standing",
+     "to": "if (person !== '') standing"
+    },
+    {
+     "id": "M-V320-RETRY-KEEPS",
+     "file": "packages/approvals/approvals.ts",
+     "from": "if (last?.digest === digest && STANDS.has(last.state)) return last;",
+     "to": ""
+    },
+    {
+     "id": "M-V320-BROKEN-LIMIT",
+     "file": "packages/approvals/approvals.ts",
+     "from": "return Number.isSafeInteger(n) && n >= 0 ? n :",
+     "to": "return n !== -1 ? n :"
+    },
+    {
+     "id": "M-V320-PG-QUEUE",
+     "file": "packages/approvals/approvals.pg.sql",
+     "from": "perform pg_advisory_xact_lock(hashtext('approval'), ",
+     "to": "perform ("
+    },
+    {
+     "id": "M-V320-PG-INDEX",
+     "file": "packages/approvals/approvals.pg.sql",
+     "from": "unique (id, scope),",
+     "to": "unique (scope, id),"
+    },
+    {
+     "id": "M-V320-PG-SELF",
+     "file": "packages/approvals/approvals.pg.sql",
+     "from": "if new.actor in (p.proposer, coalesce(p.for_person, p.proposer)) then",
+     "to": "if new.actor = p.proposer then"
+    },
+    {
+     "id": "M-V320-PG-SNAPSHOT",
+     "file": "packages/approvals/approvals.pg.sql",
+     "from": "not in ('read committed', 'read uncommitted')",
+     "to": "in ('x')"
+    },
+    {
+     "id": "M-V320-PG-SHADOW",
+     "file": "packages/approvals/approvals.pg.sql",
+     "from": "set search_path = %I, pg_temp', f, current_schema()",
+     "to": "set search_path = pg_temp, %I', f, current_schema()"
+    },
+    {
+     "id": "M-V320-LITE-HUMAN",
+     "file": "packages/approvals/approvals.sqlite.sql",
+     "from": "new.verdict = 'approve' and new.actor_human = 0",
+     "to": "false"
+    },
+    {
+     "id": "M-V320-LITE-HISTORY",
+     "file": "packages/approvals/approvals.sqlite.sql",
+     "from": "before delete on approval_proposal begin",
+     "to": "before delete on approval_proposal when false begin"
+    }
+   ]
+  },
+  {
    "id": "kit.adopt",
    "paths": [
     "packages/kit/adopt.ts",
@@ -1590,7 +1680,11 @@
     "packages/db/non-superuser-guard.ts",
     "packages/db/non-superuser-guard.test.ts",
     "packages/packs/horizontal-physics.ts",
-    "packages/packs/horizontal-physics.test.ts"
+    "packages/packs/horizontal-physics.test.ts",
+    "packages/approvals/approvals.ts",
+    "packages/approvals/approvals.pg.sql",
+    "packages/approvals/approvals.sqlite.sql",
+    "packages/approvals/approvals.test.ts"
    ],
    "verifier": [
     "node",
@@ -1615,6 +1709,24 @@
      "file": "packages/kit/adopt.ts",
      "from": "if (have === body || sha256(have) === locked[path]) continue;",
      "to": "if (have === body || sha256(have) === locked[path] || locked[path] === undefined) continue;"
+    },
+    {
+     "id": "M-V320-ADOPT-MERGES",
+     "file": "packages/kit/adopt.ts",
+     "from": "merge3(have, base, body, labels)",
+     "to": "merge3(have, have, body, labels)"
+    },
+    {
+     "id": "M-V320-ADOPT-NO-HALF",
+     "file": "packages/kit/adopt.ts",
+     "from": "if (clash.length > (opts?.markers === true ? marked : 0)) continue;",
+     "to": "if (clash.length > 99) continue;"
+    },
+    {
+     "id": "M-V320-ADOPT-OWN-FILES",
+     "file": "packages/kit/adopt.ts",
+     "from": "!safeRepoPath(path) || !path.startsWith(`${targetDir}/`)",
+     "to": "path === ''"
     }
    ]
   },
@@ -2423,28 +2535,10 @@
      "to": "if (defs.length < 0) return false;"
     },
     {
-     "id": "M-V232-PACK-FOUR-EYES",
-     "file": "packages/packs/horizontal-physics.ts",
-     "from": "if (actor.id === a.requester) return refuse(\"four-eyes",
-     "to": "if (actor.id === \"\") return refuse(\"four-eyes"
-    },
-    {
-     "id": "M-V232-PACK-STALE-APPROVAL",
-     "file": "packages/packs/horizontal-physics.ts",
-     "from": "if (a.state === \"approved\" && a.amountMinor === amountMinor && a.subject === subject) return;",
-     "to": "if (a.state === \"approved\") return;"
-    },
-    {
      "id": "M-V232-PACK-NESTED-COMMIT",
      "file": "packages/packs/horizontal-physics.ts",
      "from": "if (busy) throw new PhysicsError(\"NESTED_COMMIT\"",
      "to": "if (key === \"\") throw new PhysicsError(\"NESTED_COMMIT\""
-    },
-    {
-     "id": "M-V232-PACK-LIMIT-CHECKED",
-     "file": "packages/packs/horizontal-physics.ts",
-     "from": "a.amountMinor > minor(policy.dualAboveMinor, \"dualAboveMinor\") ? 2 : 1",
-     "to": "a.amountMinor > policy.dualAboveMinor ? 2 : 1"
     }
    ]
   },

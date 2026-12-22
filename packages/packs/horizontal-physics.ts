@@ -1,4 +1,4 @@
-// Horizontal business physics: double-entry ledger, capability RBAC, outbox+idempotency, four-eyes approvals.
+// Horizontal business physics: double-entry ledger, capability RBAC, outbox+idempotency. Approvals live in packages/approvals.
 export class MoneyError extends Error { constructor(m: string) { super(m); this.name = "MoneyError"; } }
 export class UnbalancedEntryError extends Error { constructor(m: string) { super(m); this.name = "UnbalancedEntryError"; } }
 export class PhysicsError extends Error {
@@ -126,71 +126,4 @@ export function createUnitOfWork<S, R>(initial: S): UnitOfWork<S, R> {
       outbox.shift();
     },
   };
-}
-
-// ---- approval state machine ----
-
-export type ApprovalState = "draft" | "pending" | "approved" | "rejected" | "cancelled";
-export type ApprovalAction = "submit" | "approve" | "reject" | "cancel";
-export interface Approval {
-  readonly id: string;
-  readonly requester: string;
-  readonly amountMinor: number;
-  /** Exactly what is being approved, e.g. a hash of the request: the approval is good for nothing else. */
-  readonly subject: string;
-  readonly state: ApprovalState;
-  readonly approvers: readonly string[];
-  readonly history: readonly { readonly from: ApprovalState; readonly to: ApprovalState; readonly actor: string; readonly action: ApprovalAction }[];
-}
-export interface ApprovalPolicy {
-  /** Capability an approver must hold, e.g. "cafe-ops.approve". */
-  readonly capability: string;
-  /** Above this amount two distinct approvers are required. */
-  readonly dualAboveMinor: number;
-}
-export interface ApprovalActor { readonly id: string; readonly can: (capability: string) => boolean }
-
-export function newApproval(id: string, requester: string, amountMinor: number, subject: string): Approval {
-  if (subject.length === 0) throw new PhysicsError("APPROVAL_SUBJECT", `approval ${id} must name what is being approved`);
-  return { id, requester, amountMinor: minor(amountMinor, `approval ${id}`), subject, state: "draft", approvers: [], history: [] };
-}
-
-/** Call this right before acting on an approval: it throws unless exactly this amount and subject were approved. */
-export function assertApproved(a: Approval, amountMinor: number, subject: string): void {
-  if (a.state === "approved" && a.amountMinor === amountMinor && a.subject === subject) return;
-  throw new PhysicsError("APPROVAL_STALE", `${a.id} (${a.state}) does not cover ${amountMinor} for ${subject}`);
-}
-
-const TERMINAL = new Set<ApprovalState>(["approved", "rejected", "cancelled"]);
-
-export function transition(a: Approval, action: ApprovalAction, actor: ApprovalActor, policy: ApprovalPolicy): Approval {
-  const refuse = (why: string): never => { throw new PhysicsError("APPROVAL_REFUSED", `${a.id}: ${action} by ${actor.id} refused: ${why}`); };
-  if (TERMINAL.has(a.state)) return refuse(`${a.state} is final`);
-  const step = (to: ApprovalState, approvers = a.approvers): Approval =>
-    ({ ...a, state: to, approvers, history: [...a.history, { from: a.state, to, actor: actor.id, action }] });
-  switch (action) {
-    case "submit":
-      if (a.state !== "draft") return refuse("only a draft can be submitted");
-      if (actor.id !== a.requester) return refuse("only the requester submits");
-      return step("pending");
-    case "cancel":
-      if (actor.id !== a.requester) return refuse("only the requester cancels");
-      return step("cancelled");
-    case "reject":
-      if (a.state !== "pending") return refuse("only a pending request can be rejected");
-      if (!actor.can(policy.capability)) return refuse(`missing capability ${policy.capability}`);
-      return step("rejected");
-    case "approve": {
-      if (a.state !== "pending") return refuse("only a pending request can be approved");
-      if (!actor.can(policy.capability)) return refuse(`missing capability ${policy.capability}`);
-      if (actor.id === a.requester) return refuse("four-eyes: a requester cannot approve their own request");
-      if (a.approvers.includes(actor.id)) return refuse("already approved by this actor");
-      const approvers = [...a.approvers, actor.id];
-      const needed = a.amountMinor > minor(policy.dualAboveMinor, "dualAboveMinor") ? 2 : 1; // a broken limit throws
-      if (approvers.length >= needed) return step("approved", approvers);
-      return { ...a, approvers, history: [...a.history, { from: a.state, to: a.state, actor: actor.id, action }] };
-    }
-    default:
-      return refuse("unknown action");
-  }
 }

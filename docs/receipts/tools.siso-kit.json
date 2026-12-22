@@ -16,7 +16,7 @@
   ],
   "inputs": {
     "files": 110,
-    "sha256": "e89eeb60eee7b0cae2812125fbb852b5aab80a13116e703e95d83dc5b796081f"
+    "sha256": "87abcf79f144ba5452fea4ec779b4355fadf6b7ebf23b5b10331297cae2d6095"
   },
   "planted": {
     "mutants": [
@@ -64,5 +64,5 @@
       "M-V2129-DOCTOR-TWIN-NAMED"
     ]
   },
-  "ms": 40551
+  "ms": 38035
 }

@@ -1663,41 +1663,11 @@
       "author": "adopt-business-core"
     },
     {
-      "id": "M-V232-PACK-FOUR-EYES",
-      "invariant": "packs.universal-birth",
-      "file": "packages/packs/horizontal-physics.ts",
-      "search": "if (actor.id === a.requester) return refuse(\"four-eyes",
-      "replace": "if (actor.id === \"\") return refuse(\"four-eyes",
-      "test": "node --test packages/packs/packs.test.ts packages/packs/horizontal-physics.test.ts",
-      "tier": "unit",
-      "author": "adopt-business-core"
-    },
-    {
-      "id": "M-V232-PACK-STALE-APPROVAL",
-      "invariant": "packs.universal-birth",
-      "file": "packages/packs/horizontal-physics.ts",
-      "search": "if (a.state === \"approved\" && a.amountMinor === amountMinor && a.subject === subject) return;",
-      "replace": "if (a.state === \"approved\") return;",
-      "test": "node --test packages/packs/packs.test.ts packages/packs/horizontal-physics.test.ts",
-      "tier": "unit",
-      "author": "adopt-business-core"
-    },
-    {
       "id": "M-V232-PACK-NESTED-COMMIT",
       "invariant": "packs.universal-birth",
       "file": "packages/packs/horizontal-physics.ts",
       "search": "if (busy) throw new PhysicsError(\"NESTED_COMMIT\"",
       "replace": "if (key === \"\") throw new PhysicsError(\"NESTED_COMMIT\"",
-      "test": "node --test packages/packs/packs.test.ts packages/packs/horizontal-physics.test.ts",
-      "tier": "unit",
-      "author": "adopt-business-core"
-    },
-    {
-      "id": "M-V232-PACK-LIMIT-CHECKED",
-      "invariant": "packs.universal-birth",
-      "file": "packages/packs/horizontal-physics.ts",
-      "search": "a.amountMinor > minor(policy.dualAboveMinor, \"dualAboveMinor\") ? 2 : 1",
-      "replace": "a.amountMinor > policy.dualAboveMinor ? 2 : 1",
       "test": "node --test packages/packs/packs.test.ts packages/packs/horizontal-physics.test.ts",
       "tier": "unit",
       "author": "adopt-business-core"
@@ -2071,6 +2041,156 @@
       "test": "node --test packages/bench/matrix.test.ts",
       "tier": "unit",
       "author": "bedrock"
+    },
+    {
+      "id": "M-V320-CHANGED-ASK",
+      "invariant": "approvals.exact-once",
+      "file": "packages/approvals/approvals.ts",
+      "search": "if (p.digest !== digestOf(ask)) return refuse",
+      "replace": "if (p.id === '') return refuse",
+      "test": "node --test packages/approvals/approvals.test.ts packages/approvals/approvals-pg.test.ts",
+      "tier": "unit",
+      "author": "v3.2.0 planter"
+    },
+    {
+      "id": "M-V320-SCREEN",
+      "invariant": "approvals.exact-once",
+      "file": "packages/approvals/approvals.ts",
+      "search": "if (p.digest !== digest) return refuse",
+      "replace": "if (p.id === '') return refuse",
+      "test": "node --test packages/approvals/approvals.test.ts packages/approvals/approvals-pg.test.ts",
+      "tier": "unit",
+      "author": "v3.2.0 planter"
+    },
+    {
+      "id": "M-V320-LOST-RIGHT",
+      "invariant": "approvals.exact-once",
+      "file": "packages/approvals/approvals.ts",
+      "search": "if (yield* may(person, p.ask)) standing",
+      "replace": "if (person !== '') standing",
+      "test": "node --test packages/approvals/approvals.test.ts packages/approvals/approvals-pg.test.ts",
+      "tier": "unit",
+      "author": "v3.2.0 planter"
+    },
+    {
+      "id": "M-V320-RETRY-KEEPS",
+      "invariant": "approvals.exact-once",
+      "file": "packages/approvals/approvals.ts",
+      "search": "if (last?.digest === digest && STANDS.has(last.state)) return last;",
+      "replace": "",
+      "test": "node --test packages/approvals/approvals.test.ts packages/approvals/approvals-pg.test.ts",
+      "tier": "unit",
+      "author": "v3.2.0 planter"
+    },
+    {
+      "id": "M-V320-BROKEN-LIMIT",
+      "invariant": "approvals.exact-once",
+      "file": "packages/approvals/approvals.ts",
+      "search": "return Number.isSafeInteger(n) && n >= 0 ? n :",
+      "replace": "return n !== -1 ? n :",
+      "test": "node --test packages/approvals/approvals.test.ts packages/approvals/approvals-pg.test.ts",
+      "tier": "unit",
+      "author": "v3.2.0 planter"
+    },
+    {
+      "id": "M-V320-PG-QUEUE",
+      "invariant": "approvals.exact-once",
+      "file": "packages/approvals/approvals.pg.sql",
+      "search": "perform pg_advisory_xact_lock(hashtext('approval'), ",
+      "replace": "perform (",
+      "test": "node --test packages/approvals/approvals.test.ts packages/approvals/approvals-pg.test.ts",
+      "tier": "unit",
+      "author": "v3.2.0 planter"
+    },
+    {
+      "id": "M-V320-PG-INDEX",
+      "invariant": "approvals.exact-once",
+      "file": "packages/approvals/approvals.pg.sql",
+      "search": "unique (id, scope),",
+      "replace": "unique (scope, id),",
+      "test": "node --test packages/approvals/approvals.test.ts packages/approvals/approvals-pg.test.ts",
+      "tier": "unit",
+      "author": "v3.2.0 planter"
+    },
+    {
+      "id": "M-V320-PG-SELF",
+      "invariant": "approvals.exact-once",
+      "file": "packages/approvals/approvals.pg.sql",
+      "search": "if new.actor in (p.proposer, coalesce(p.for_person, p.proposer)) then",
+      "replace": "if new.actor = p.proposer then",
+      "test": "node --test packages/approvals/approvals.test.ts packages/approvals/approvals-pg.test.ts",
+      "tier": "unit",
+      "author": "v3.2.0 planter"
+    },
+    {
+      "id": "M-V320-PG-SNAPSHOT",
+      "invariant": "approvals.exact-once",
+      "file": "packages/approvals/approvals.pg.sql",
+      "search": "not in ('read committed', 'read uncommitted')",
+      "replace": "in ('x')",
+      "test": "node --test packages/approvals/approvals.test.ts packages/approvals/approvals-pg.test.ts",
+      "tier": "unit",
+      "author": "v3.2.0 planter"
+    },
+    {
+      "id": "M-V320-PG-SHADOW",
+      "invariant": "approvals.exact-once",
+      "file": "packages/approvals/approvals.pg.sql",
+      "search": "set search_path = %I, pg_temp', f, current_schema()",
+      "replace": "set search_path = pg_temp, %I', f, current_schema()",
+      "test": "node --test packages/approvals/approvals.test.ts packages/approvals/approvals-pg.test.ts",
+      "tier": "unit",
+      "author": "v3.2.0 planter"
+    },
+    {
+      "id": "M-V320-LITE-HUMAN",
+      "invariant": "approvals.exact-once",
+      "file": "packages/approvals/approvals.sqlite.sql",
+      "search": "new.verdict = 'approve' and new.actor_human = 0",
+      "replace": "false",
+      "test": "node --test packages/approvals/approvals.test.ts packages/approvals/approvals-pg.test.ts",
+      "tier": "unit",
+      "author": "v3.2.0 planter"
+    },
+    {
+      "id": "M-V320-LITE-HISTORY",
+      "invariant": "approvals.exact-once",
+      "file": "packages/approvals/approvals.sqlite.sql",
+      "search": "before delete on approval_proposal begin",
+      "replace": "before delete on approval_proposal when false begin",
+      "test": "node --test packages/approvals/approvals.test.ts packages/approvals/approvals-pg.test.ts",
+      "tier": "unit",
+      "author": "v3.2.0 planter"
+    },
+    {
+      "id": "M-V320-ADOPT-MERGES",
+      "invariant": "kit.adopt",
+      "file": "packages/kit/adopt.ts",
+      "search": "merge3(have, base, body, labels)",
+      "replace": "merge3(have, have, body, labels)",
+      "test": "node --test packages/kit/adopt.test.ts",
+      "tier": "unit",
+      "author": "v3.2.0 planter"
+    },
+    {
+      "id": "M-V320-ADOPT-NO-HALF",
+      "invariant": "kit.adopt",
+      "file": "packages/kit/adopt.ts",
+      "search": "if (clash.length > (opts?.markers === true ? marked : 0)) continue;",
+      "replace": "if (clash.length > 99) continue;",
+      "test": "node --test packages/kit/adopt.test.ts",
+      "tier": "unit",
+      "author": "v3.2.0 planter"
+    },
+    {
+      "id": "M-V320-ADOPT-OWN-FILES",
+      "invariant": "kit.adopt",
+      "file": "packages/kit/adopt.ts",
+      "search": "!safeRepoPath(path) || !path.startsWith(`${targetDir}/`)",
+      "replace": "path === ''",
+      "test": "node --test packages/kit/adopt.test.ts",
+      "tier": "unit",
+      "author": "v3.2.0 planter"
     }
   ]
 }

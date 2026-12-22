@@ -951,10 +951,40 @@
       ]
     },
     {
+      "id": "approvals.exact-once",
+      "module": "approvals",
+      "kind": "invariant",
+      "title": "An approval covers exactly what someone else read, happens once, and holds against raw SQL and two connections at once",
+      "owner": "bedrock",
+      "harm": 3,
+      "paths": [
+        "packages/approvals/approvals.ts",
+        "packages/approvals/approvals.pg.sql",
+        "packages/approvals/approvals.sqlite.sql",
+        "packages/approvals/approvals.test.ts",
+        "packages/approvals/approvals-pg.test.ts"
+      ],
+      "verifier": "node --test packages/approvals/approvals.test.ts packages/approvals/approvals-pg.test.ts",
+      "planted": [
+        "M-V320-CHANGED-ASK",
+        "M-V320-SCREEN",
+        "M-V320-LOST-RIGHT",
+        "M-V320-RETRY-KEEPS",
+        "M-V320-BROKEN-LIMIT",
+        "M-V320-PG-QUEUE",
+        "M-V320-PG-INDEX",
+        "M-V320-PG-SELF",
+        "M-V320-PG-SNAPSHOT",
+        "M-V320-PG-SHADOW",
+        "M-V320-LITE-HUMAN",
+        "M-V320-LITE-HISTORY"
+      ]
+    },
+    {
       "id": "kit.adopt",
       "module": "kit",
       "kind": "invariant",
-      "title": "siso adopt copies a module with its test, prints a command that runs it, and never overwrites a client's own file",
+      "title": "siso adopt copies a module with its test, merges later versions with the client's own edits, and never overwrites a client's file",
       "owner": "bedrock",
       "harm": 2,
       "paths": [
@@ -969,13 +999,20 @@
         "packages/db/non-superuser-guard.ts",
         "packages/db/non-superuser-guard.test.ts",
         "packages/packs/horizontal-physics.ts",
-        "packages/packs/horizontal-physics.test.ts"
+        "packages/packs/horizontal-physics.test.ts",
+        "packages/approvals/approvals.ts",
+        "packages/approvals/approvals.pg.sql",
+        "packages/approvals/approvals.sqlite.sql",
+        "packages/approvals/approvals.test.ts"
       ],
       "verifier": "node --test packages/kit/adopt.test.ts",
       "planted": [
         "M-V310-ADOPT-SHIPS-TEST",
         "M-V310-ADOPT-NAMES-TEST",
-        "M-V310-ADOPT-KEEPS-CLIENT-FILE"
+        "M-V310-ADOPT-KEEPS-CLIENT-FILE",
+        "M-V320-ADOPT-MERGES",
+        "M-V320-ADOPT-NO-HALF",
+        "M-V320-ADOPT-OWN-FILES"
       ]
     },
     {
@@ -1506,10 +1543,7 @@
         "M-V150-PACK-CLOCK-BAN",
         "M-V150-PACK-LEDGER-BALANCE",
         "M-V232-PACK-DENY-WINS",
-        "M-V232-PACK-FOUR-EYES",
-        "M-V232-PACK-STALE-APPROVAL",
-        "M-V232-PACK-NESTED-COMMIT",
-        "M-V232-PACK-LIMIT-CHECKED"
+        "M-V232-PACK-NESTED-COMMIT"
       ]
     },
     {

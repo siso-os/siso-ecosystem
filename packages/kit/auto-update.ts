@@ -4,6 +4,8 @@ import { existsSync, mkdtempSync, rmSync, statfsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { isRecord, parseJson } from '../contract/contract.api.ts';
+import { GRAFTABLE_MODULES, upgradeGraftModules } from './adopt.ts';
+import type { GraftUpgrade } from './adopt.ts';
 import { KIT_ROOT, readLock, resolveUpstream, staleMinorFindings } from './kit.ts';
 
 const CHECK_SCHEMA = 'siso.autoupdate-check/1';
@@ -25,7 +27,8 @@ export interface UpdateResult {
 
 const run = (cwd: string, cmd: readonly string[]): { ok: boolean; out: string } => {
   const [bin, ...args] = cmd;
-  const r = spawnSync(bin ?? '', args, { cwd, encoding: 'utf8', env: { ...process.env, TZ: 'UTC' } });
+  // Under a parent `node --test`, NODE_TEST_CONTEXT makes a child `node --test` run nothing and exit 0.
+  const r = spawnSync(bin ?? '', args, { cwd, encoding: 'utf8', env: { ...process.env, NODE_TEST_CONTEXT: undefined, TZ: 'UTC' } });
   return { ok: r.status === 0, out: `${r.stdout ?? ''}${r.stderr ?? ''}${r.error ? String(r.error) : ''}`.trim() };
 };
 const git = (cwd: string, ...args: string[]): { ok: boolean; out: string } => run(cwd, ['git', ...args]);
@@ -63,7 +66,8 @@ export function checkUpdates(repo: string, opts: UpdateOptions = {}): CheckRepor
 
 /** Cut `branch` from `base` in a temp worktree, run the syncs, refuse a frozen path, run `gate` (a reason fails it), and
  *  commit with `message` (null: nothing to commit). Any failure deletes the branch; the checked-out tree is never touched. */
-function landOnBranch(repo: string, branch: string, base: string, syncs: readonly (readonly string[])[], frozenPrefixes: readonly string[],
+type Sync = readonly string[] | ((stage: string) => { ok: boolean; out: string });
+function landOnBranch(repo: string, branch: string, base: string, syncs: readonly Sync[], frozenPrefixes: readonly string[],
   gate: (stage: string) => string | null, message: (touched: number) => string | null,
   synced: (r: { ok: boolean; out: string }) => boolean = (r) => r.ok,
   afterCommit?: (stage: string) => void): { ok: boolean; reason?: string; rolledBack?: boolean } {
@@ -76,7 +80,7 @@ function landOnBranch(repo: string, branch: string, base: string, syncs: readonl
   };
   try {
     for (const cmd of syncs) {
-      const r = run(stage, cmd);
+      const r = typeof cmd === 'function' ? cmd(stage) : run(stage, cmd);
       if (!synced(r)) return fail(`SYNC_FAILED: ${r.out.split('\n').slice(-3).join(' ')}`);
     }
     const prefixes = [...frozenPrefixes, ...(process.env['SISO_FROZEN_PATHS'] ?? '').split(',').filter(Boolean)];
@@ -115,6 +119,55 @@ export function applyUpdate(repo: string, opts: UpdateOptions = {}): UpdateResul
     return v.ok ? null : `VERIFY_FAILED: ${verify.join(' ')}: ${v.out.split('\n').slice(-3).join(' ')}`;
   }, (touched) => (touched > 0 ? `kit: update to v${check.upstream} (siso autoupdate, verify green)` : null));
   return r.ok ? { ok: true, branch, readyToAutoMerge: true, check } : { ok: false, rolledBack: r.rolledBack === true, reason: r.reason ?? '', branch, check };
+}
+
+// ---- copied modules: a new version reaches every client that copied one -------------------------------------------------
+export interface ModulePr extends Partial<GraftUpgrade> {
+  readonly ok: boolean; readonly reason?: string; readonly branch?: string; readonly url?: string; readonly draft?: boolean
+}
+
+/**
+ * Open a pull request that brings the client's copied modules up to this checkout: upstream's changes merged with the
+ * client's own edits, and each module's test run on the result. It is a draft when a person has to settle something.
+ */
+export function upgradeModulesByPr(repo: string, opts: { readonly kitRoot?: string; readonly gh?: string } = {}): ModulePr {
+  const kitRoot = opts.kitRoot ?? KIT_ROOT;
+  const { ref, findings } = edgeRef(kitRoot);
+  if (findings[0]) return { ok: false, reason: `${findings[0].code}: ${findings[0].message}` };
+  if (!git(repo, 'fetch', '-q', 'origin').ok) return { ok: false, reason: 'NO_ORIGIN: the client has no origin to open a pull request on' };
+  if (!git(repo, 'rev-parse', '-q', '--verify', 'origin/HEAD').ok) git(repo, 'remote', 'set-head', 'origin', '--auto');
+  const branch = `upstream/${ref.slice(0, 12)}`, gh = opts.gh ?? 'gh';
+  const ours = '.[]|select(.headRefName|startswith("upstream/"))|.url';
+  const open = run(repo, [gh, 'pr', 'list', '--state', 'open', '--limit', '200', '--json', 'headRefName,url', '--jq', ours]);
+  if (!open.ok) return { ok: false, reason: `gh pr list: ${open.out}` };
+  if (open.out !== '') return { ok: true, url: open.out.split('\n')[0] ?? '', reason: 'ALREADY_OPEN' }; // one at a time: a newer version waits for it
+  let res: GraftUpgrade | undefined, url = '', failed: string[] = [];
+  const r = landOnBranch(repo, branch, 'origin/HEAD', [(stage) => {
+    res = upgradeGraftModules(stage, kitRoot, { markers: true });
+    return { ok: true, out: '' };
+  }], [], (stage) => {
+    failed = GRAFTABLE_MODULES.filter((m) => res?.upgraded.includes(m.id) && !run(stage, ['sh', '-c', m.ciHook]).ok).map((m) => m.ciHook);
+    return null;
+  }, (touched) => (touched > 0 ? `Upgrade ${res?.upgraded.join(', ')} from upstream` : null), undefined, (stage) => {
+    const list = (title: string, items: readonly string[]): string => (items.length > 0 ? `\n**${title}**\n${items.map((i) => `- ${i}`).join('\n')}\n` : '');
+    const body = `Brings the copied modules up to upstream \`${ref.slice(0, 12)}\`: ${res?.upgraded.join(', ')}.\n${
+      list('Your edits, kept on top of the new version (`adopt --offer` sends them upstream)', res?.kept ?? [])}${
+      list('To settle here: both versions are marked in the file', (res?.conflicts ?? []).map((c) => `${c.path}: ${c.reason}`))}${
+      list('Tests that fail on this branch', failed.map((f) => `\`${f}\``))}`;
+    const pushed = git(stage, 'push', '-q', 'origin', `HEAD:refs/heads/${branch}`);
+    if (!pushed.ok) throw new Error(`push: ${pushed.out}`);
+    const draft = (res?.conflicts.length ?? 0) + failed.length > 0 ? ['--draft'] : [];
+    const made = run(stage, [gh, 'pr', 'create', '--head', branch, '--title', `Upgrade ${res?.upgraded.join(', ')} from upstream`, '--body', body, ...draft]);
+    if (!made.ok) {
+      git(stage, 'push', '-q', 'origin', `:refs/heads/${branch}`); // a branch without its pull request would block the next run
+      throw new Error(`gh pr create: ${made.out}`);
+    }
+    url = made.out.split('\n').at(-1) ?? '';
+  });
+  if (r.ok) git(repo, 'branch', '-D', '-q', branch);
+  if (!r.ok) return { ok: false, reason: r.reason ?? '', branch };
+  if (url === '') return { ok: res?.conflicts.length === 0, reason: res?.conflicts.length === 0 ? 'UP_TO_DATE' : 'CONFLICTS', ...res };
+  return { ok: true, branch, url, draft: (res?.conflicts.length ?? 0) + failed.length > 0, ...res };
 }
 
 // ---- edge channel: any committed, pushed kit commit reaches a client in seconds -----------------------------------

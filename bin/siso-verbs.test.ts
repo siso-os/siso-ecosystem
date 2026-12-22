@@ -110,10 +110,24 @@ test('siso adopt --upgrade exits 1 on conflict, siso merkle rejects JSON 42 and 
   assert.match(lost.stderr, /^usage: siso adopt --scan/);
   const grafted = join(dir, 'ops/graft/vaccines/vaccine.ts');
   writeFileSync(grafted, `${readFileSync(grafted, 'utf8')}\n// local edit\n`);
+  const upKept = runSiso(['adopt', '--upgrade', dir]);
+  assert.equal(upKept.status, 0, upKept.stderr);
+  assert.match(upKept.stdout, /"kept":\s*\[\s*"ops\/graft\/vaccines\/vaccine\.ts"/, 'the edit is reported, not passed over');
+  // A copy taken from a version nobody can find: there is nothing to merge with, so a person decides.
+  const lock = join(dir, '.upstream-graft.json');
+  writeFileSync(lock, readFileSync(lock, 'utf8').replace(/("ops\/graft\/vaccines\/vaccine\.ts": )"[0-9a-f]+"/, `$1"${'0'.repeat(64)}"`));
   const upConflict = runSiso(['adopt', '--upgrade', dir]);
   assert.equal(upConflict.status, 1, 'adopt --upgrade must exit 1 on conflicts');
+  const noOffer = runSiso(['adopt', '--offer', dir]);
+  assert.equal(noOffer.status, 1, 'an edit that cannot be merged back is not passed over');
+  assert.match(noOffer.stdout, /"offered": \[\],\s*"conflicts": \[\s*\{/);
   const upForce = runSiso(['adopt', '--upgrade', dir, '--force']);
   assert.equal(upForce.status, 0, upForce.stderr);
+  const nothing = runSiso(['adopt', '--offer', dir]);
+  assert.deepEqual([nothing.status, nothing.stdout.replaceAll(/\s/g, '')], [0, '{"offered":[],"conflicts":[]}'], nothing.stderr);
+  const noPr = runSiso(['adopt', '--upgrade', dir, '--pr']);
+  assert.equal(noPr.status, 1, 'a client with nowhere to open a pull request is told so');
+  assert.match(noPr.stdout, /^\{\s*"ok": false,\s*"reason": "[A-Z_]+: /);
   const own = join(dir, 'ops/graft/feature-parity/feature-parity.ts');
   mkdirSync(join(own, '..'), { recursive: true });
   writeFileSync(own, '// the client wrote this\n');

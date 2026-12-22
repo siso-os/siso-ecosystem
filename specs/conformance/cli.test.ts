@@ -52,7 +52,7 @@ test('matrix scan emits the same manifest on disk and on the wire', t => {
   assert.equal(readFileSync(join(dir, 'BENCH-AUTO-MANIFEST.json'), 'utf8'), output);
 });
 
-test('SCAR-2 adopt upgrade reports a conflict and preserves consumer bytes', t => {
+test('SCAR-2 adopt upgrade reports an edit or a conflict and preserves consumer bytes', t => {
   const dir = temporary(t);
   wire(['bin/siso.ts', 'adopt', '--add', 'vaccines', dir]);
   const path = join(dir, 'ops/graft/vaccines/vaccine.ts');
@@ -60,6 +60,11 @@ test('SCAR-2 adopt upgrade reports a conflict and preserves consumer bytes', t =
   assert.ok(clean.includes(readFileSync('specs/scars/adopt-edit/good.txt', 'utf8').trim()));
   const edited = readFileSync('specs/scars/adopt-edit/bad.txt', 'utf8');
   writeFileSync(path, edited);
+  assert.match(wire(['bin/siso.ts', 'adopt', '--upgrade', dir]), /"kept":\s*\[\s*"ops\/graft\/vaccines\/vaccine\.ts"/);
+  assert.equal(readFileSync(path, 'utf8'), edited);
+  // A copy taken from a version nobody can find: there is nothing to merge with, so a person decides.
+  const lock = join(dir, '.upstream-graft.json');
+  writeFileSync(lock, readFileSync(lock, 'utf8').replace(/("ops\/graft\/vaccines\/vaccine\.ts": )"[0-9a-f]+"/, `$1"${'0'.repeat(64)}"`));
   const output = wire(['bin/siso.ts', 'adopt', '--upgrade', dir], 1);
   assert.match(output, /"conflicts":\s*\[\s*\{[^}]*"path":\s*"ops\/graft\/vaccines\/vaccine\.ts"/);
   assert.equal(readFileSync(path, 'utf8'), edited);

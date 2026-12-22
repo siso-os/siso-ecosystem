@@ -2,10 +2,10 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
-  assertApproved, can, createUnitOfWork, emptyLedger, MoneyError, newApproval, PhysicsError, postEntry, transition, trialBalance,
+  can, createUnitOfWork, emptyLedger, MoneyError, PhysicsError, postEntry, trialBalance,
   UnbalancedEntryError, validateRoles,
 } from "./horizontal-physics.ts";
-import type { ApprovalActor, JournalEntry, Ledger, LedgerLine } from "./horizontal-physics.ts";
+import type { JournalEntry, Ledger, LedgerLine } from "./horizontal-physics.ts";
 
 const FLOAT_MONEY = Number("7.2");
 
@@ -87,39 +87,6 @@ describe("horizontal physics", () => {
     assert.deepEqual(uow.pending(10).map((e) => e.seq), [2]);
   });
 
-  test("approval state machine: four-eyes, dual approval above the limit, final states", () => {
-    const actor = (id: string, caps: readonly string[]): ApprovalActor => ({ id, can: (c) => caps.includes(c) });
-    const policy = { capability: "cafe-ops.approve", dualAboveMinor: 10_000 };
-    const req = actor("barista-1", ["cafe-ops.write"]);
-    const boss = actor("owner-1", ["cafe-ops.approve"]);
-    const boss2 = actor("owner-2", ["cafe-ops.approve"]);
-    const self = actor("barista-1", ["cafe-ops.approve"]);
-    const small = transition(newApproval("r1", "barista-1", 2_500, "refund:ord-1"), "submit", req, policy);
-    assert.equal(small.state, "pending");
-    const refused = (fn: () => unknown, re: RegExp): void => { assert.throws(fn, (e: unknown) => e instanceof PhysicsError && re.test(e.message)); };
-    refused(() => transition(small, "approve", self, policy), /four-eyes/);
-    refused(() => transition(small, "approve", req, policy), /missing capability/);
-    refused(() => transition(newApproval("r0", "barista-1", 1, "refund:ord-1"), "approve", boss, policy), /only a pending/);
-    refused(() => transition(newApproval("r0", "barista-1", 1, "refund:ord-1"), "submit", boss, policy), /only the requester submits/);
-    const approved = transition(small, "approve", boss, policy);
-    assert.equal(approved.state, "approved");
-    refused(() => transition(approved, "cancel", req, policy), /approved is final/);
-    const big = transition(newApproval("r2", "barista-1", 25_000, "refund:ord-1"), "submit", req, policy);
-    const one = transition(big, "approve", boss, policy);
-    assert.equal(one.state, "pending");
-    refused(() => transition(one, "approve", boss, policy), /already approved/);
-    const two = transition(one, "approve", boss2, policy);
-    assert.equal(two.state, "approved");
-    assert.deepEqual(two.approvers, ["owner-1", "owner-2"]);
-    assert.deepEqual(two.history.map((h) => `${h.from}->${h.to}`), ["draft->pending", "pending->pending", "pending->approved"]);
-    refused(() => transition(big, "cancel", boss, policy), /only the requester cancels/);
-    assert.equal(transition(big, "reject", boss, policy).state, "rejected");
-    refused(() => transition(big, "reject", req, policy), /missing capability/);
-    const atLimit = transition(newApproval("r4", "barista-1", policy.dualAboveMinor, "refund:ord-1"), "submit", req, policy);
-    assert.equal(transition(atLimit, "approve", boss, policy).state, "approved", "two approvers only above the limit");
-    assert.throws(() => newApproval("r3", "x", 99.5, "refund:ord-1"), (e: unknown) => e instanceof MoneyError && e.message.includes("approval r3"));
-  });
-
   // Each test below failed on the module before the rule it names was added.
   const coded = (fn: () => unknown, code: string): void => { assert.throws(fn, (e: unknown) => e instanceof PhysicsError && e.code === code); };
 
@@ -130,29 +97,6 @@ describe("horizontal physics", () => {
     assert.match(validateRoles({ R: { grants: ["clinic-ops.*"] } }, known).join("\n"), /matches no known capability/);
     assert.deepEqual(validateRoles({ R: { grants: ["cafe-ops.*"], denies: ["cafe-ops.refund"] } }, known), []);
     assert.equal(can({ T: { grants: ["cafe-ops.*"], denies: ["refund"] } }, ["T"], "cafe-ops.refund"), false, "a deny nobody can read denies");
-  });
-
-  test("an approval covers only the amount and subject that were approved", () => {
-    const boss: ApprovalActor = { id: "owner-1", can: () => true };
-    const policy = { capability: "cafe-ops.approve", dualAboveMinor: 10_000 };
-    const pending = transition(newApproval("r5", "barista-1", 2_500, "refund:ord-1"), "submit", { id: "barista-1", can: () => false }, policy);
-    coded(() => { assertApproved(pending, 2_500, "refund:ord-1"); }, "APPROVAL_STALE");
-    const approved = transition(pending, "approve", boss, policy);
-    assert.equal(approved.subject, "refund:ord-1");
-    assert.doesNotThrow(() => { assertApproved(approved, 2_500, "refund:ord-1"); });
-    coded(() => { assertApproved(approved, 25_000, "refund:ord-1"); }, "APPROVAL_STALE");
-    coded(() => { assertApproved(approved, 2_500, "refund:ord-2"); }, "APPROVAL_STALE");
-    coded(() => newApproval("r6", "barista-1", 1, ""), "APPROVAL_SUBJECT");
-  });
-
-  test("a missing or broken two-person limit refuses instead of letting one approver through", () => {
-    const boss: ApprovalActor = { id: "owner-1", can: () => true };
-    const pending = transition(newApproval("r7", "barista-1", 9_000_000, "refund:ord-1"), "submit", { id: "barista-1", can: () => false },
-      { capability: "cafe-ops.approve", dualAboveMinor: 10_000 });
-    for (const text of ["{}", '{"dualAboveMinor":"10000"}', '{"dualAboveMinor":null}', '{"dualAboveMinor":-1}']) {
-      const policy = { capability: "cafe-ops.approve", ...JSON.parse(text) };
-      assert.throws(() => transition(pending, "approve", boss, policy), MoneyError, text);
-    }
   });
 
   test("a commit inside a commit is refused, so neither one is lost", () => {

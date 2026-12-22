@@ -6,37 +6,31 @@
     {
       "exit": 0,
       "harnessOk": true,
-      "tests": 23
+      "tests": 20
     },
     {
       "exit": 0,
       "harnessOk": true,
-      "tests": 23
+      "tests": 20
     }
   ],
   "inputs": {
     "files": 13,
-    "sha256": "2b8d29a9f7b66dc7a79f3f56bb37df1590c5054d6f9878cc5ea90332137f01be"
+    "sha256": "3bb0f3305da2a911ac30ef7694cf9b9804782e67beaf958c9bcf476ae0ef095b"
   },
   "planted": {
     "mutants": [
       "M-V150-PACK-CLOCK-BAN",
       "M-V150-PACK-LEDGER-BALANCE",
       "M-V232-PACK-DENY-WINS",
-      "M-V232-PACK-FOUR-EYES",
-      "M-V232-PACK-STALE-APPROVAL",
-      "M-V232-PACK-NESTED-COMMIT",
-      "M-V232-PACK-LIMIT-CHECKED"
+      "M-V232-PACK-NESTED-COMMIT"
     ],
     "killed": [
       "M-V150-PACK-CLOCK-BAN",
       "M-V150-PACK-LEDGER-BALANCE",
       "M-V232-PACK-DENY-WINS",
-      "M-V232-PACK-FOUR-EYES",
-      "M-V232-PACK-STALE-APPROVAL",
-      "M-V232-PACK-NESTED-COMMIT",
-      "M-V232-PACK-LIMIT-CHECKED"
+      "M-V232-PACK-NESTED-COMMIT"
     ]
   },
-  "ms": 128099
+  "ms": 112604
 }
