@@ -23,7 +23,9 @@ const usage = (m: string): never => { console.error(`siso-pass-k: ${m}`); proces
 let v: { repo?: string; k?: string; cmd?: string; parallel?: boolean; shard?: string; merge?: string; tree?: string; out?: string; json?: boolean } = {};
 try {
   const str = { type: 'string' } as const;
-  v = parseArgs({ options: { repo: str, k: str, cmd: str, parallel: { type: 'boolean' }, shard: str, merge: str, tree: str, out: str, json: { type: 'boolean' } } }).values;
+  v = parseArgs({
+    options: { repo: str, k: str, cmd: str, parallel: { type: 'boolean' }, shard: str, merge: str, tree: str, out: str, json: { type: 'boolean' } },
+  }).values;
 } catch (e) { usage(String(e)); }
 const repo = resolve(v.repo ?? '.');
 const k = Number(v.k ?? 3);
@@ -92,7 +94,11 @@ if (v.merge !== undefined) {
   }
   if (parts.size > 0) {
     const whole = mergedRuns.length === 0 ? wholeRuns(parts) : null;
-    if (whole === null) { console.error(`siso-pass-k: --merge shares do not add up to whole runs: ${[...parts].map(([s, r]) => `${s} x${r.length}`).join(', ')}`); valid = false; }
+    if (whole === null) {
+      const got = [...parts].map(([s, r]) => `${s} x${r.length}`).join(', ');
+      console.error(`siso-pass-k: --merge shares do not add up to whole runs: ${got}`);
+      valid = false;
+    }
     mergedRuns = whole ?? [...mergedRuns, ...[...parts.values()].flat()];
   }
   const ok = valid && mergedRuns.length === k && mergedRuns.every((r) => r.ok);

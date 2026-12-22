@@ -6,5 +6,6 @@ export * from '../packages/teeth/mutants.api.ts'
 
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   const argv = process.argv.slice(2)
-  try { process.exitCode = argv.includes('--merge') ? mergeMain(argv) : await main(argv) } catch (e: unknown) { process.stderr.write(`diff-mutants: ${String(e)}\n`); process.exitCode = 2 }
+  try { process.exitCode = argv.includes('--merge') ? mergeMain(argv) : await main(argv) }
+  catch (e: unknown) { process.stderr.write(`diff-mutants: ${String(e)}\n`); process.exitCode = 2 }
 }

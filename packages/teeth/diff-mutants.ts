@@ -282,7 +282,9 @@ export interface Report {
 
 export class UsageError extends Error {}
 /** The report of these results: the score is killed over all, and one share alone never fails it. */
-export function scored(about: Omit<Report, 'score' | 'counts' | 'baseline' | 'mutants' | 'ok'>, mutants: readonly MutantResult[], baseline: Report['baseline']): Report {
+export function scored(
+  about: Omit<Report, 'score' | 'counts' | 'baseline' | 'mutants' | 'ok'>, mutants: readonly MutantResult[], baseline: Report['baseline'],
+): Report {
   const counts: Record<MutantStatus, number> = { killed: 0, timeout: 0, infra: 0, survived: 0, 'no-coverage': 0, 'no-operator': 0 }
   for (const m of mutants) counts[m.status]++
   const score = mutants.length === 0 ? null : Math.round((counts.killed / mutants.length) * 1000) / 10
@@ -685,8 +687,10 @@ export function formatReport(r: Report): string[] {
     out.push(`  ${label.padEnd(9)} ${m.file}:${m.line}  ${m.operator}  \`${m.original.trim()}\` -> \`${m.mutated.trim()}\`  ${detail}`)
   }
   const killed = r.counts.killed
-  if (r.shard !== null) out.push(`share ${r.shard.index}/${r.shard.count}: ${killed} of ${r.mutants.length} killed (${r.shard.mutants} in all); --merge scores the shares together`)
-  else if (r.score === null) out.push('score: nothing to mutate in this change (every changed line is arid, a test, or has no operator)')
+  if (r.shard !== null) {
+    const share = `share ${r.shard.index}/${r.shard.count}`;
+    out.push(`${share}: ${killed} of ${r.mutants.length} killed (${r.shard.mutants} in all); --merge scores the shares together`)
+  } else if (r.score === null) out.push('score: nothing to mutate in this change (every changed line is arid, a test, or has no operator)')
   else {
     out.push(`score: ${r.score.toFixed(1)}% (${killed} of ${r.mutants.length} killed) ${r.ok ? 'meets' : 'is below'} the ${r.threshold}% threshold`
       + (r.ok ? '' : ': inspect survivors, missing coverage and execution failures'))
