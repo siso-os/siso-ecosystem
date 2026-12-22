@@ -3,12 +3,12 @@
 //   v3-mutating-array-sort   `.sort()`/`.reverse()` on a fresh dense array literal whose result is used, or on a
 //                            primitive-literal local that is returned at once and named nowhere else -> toSorted/toReversed
 //   v3-symlink-main-guard    a top-level main guard that compares argv[1] unresolved -> realpathSync(...) (+ the import)
-//   ban-console-log-in-prod  a lone top-level console.log('ready'|'done'|'started'|'stopped') -> one JSON stdout line;
+//   no-console  a lone top-level console.log('ready'|'done'|'started'|'stopped') -> one JSON stdout line;
 //                            any other console.log in production code is flagged, never rewritten (a redaction decision)
 // A small lexer blanks comments, strings, template text and regex bodies first, so a lookalike inside a string or a
 // comment is never touched. Offsets index the original source (UTF-16 code units, the unit String#slice uses).
-export type RuleId = 'v3-mutating-array-sort' | 'v3-symlink-main-guard' | 'ban-console-log-in-prod';
-export const RULE_IDS: readonly RuleId[] = ['v3-mutating-array-sort', 'v3-symlink-main-guard', 'ban-console-log-in-prod'];
+export type RuleId = 'v3-mutating-array-sort' | 'v3-symlink-main-guard' | 'no-console';
+export const RULE_IDS: readonly RuleId[] = ['v3-mutating-array-sort', 'v3-symlink-main-guard', 'no-console'];
 
 export interface Edit { readonly rule: RuleId; readonly start: number; readonly end: number; readonly replacement: string }
 export interface Flag { readonly rule: RuleId; readonly line: number; readonly why: string }
@@ -259,8 +259,8 @@ function consoleLog(file: string, src: string, m: string): Plan {
     const topLevel = hit.index === 0 || m.charAt(hit.index - 1) === '\n';
     if (literal && STATUS.test(literal[2] ?? '') && lone && topLevel && (m.charAt(end) === ';' || m.charAt(end) === '\n' || end >= m.length)) {
       const line = `${JSON.stringify({ message: literal[2] })}\n`;
-      edits.push({ rule: 'ban-console-log-in-prod', start: hit.index, end: close + 1, replacement: `process.stdout.write(${JSON.stringify(line)})` });
-    } else flags.push({ rule: 'ban-console-log-in-prod', line: lineAt(src, hit.index), why: 'console.log in production code: route it through the logger' });
+      edits.push({ rule: 'no-console', start: hit.index, end: close + 1, replacement: `process.stdout.write(${JSON.stringify(line)})` });
+    } else flags.push({ rule: 'no-console', line: lineAt(src, hit.index), why: 'console.log in production code: route it through the logger' });
   }
   return { edits, flags };
 }
@@ -272,7 +272,7 @@ export function planFixes(file: string, src: string, rules: ReadonlySet<RuleId> 
   const flags: Flag[] = [];
   if (rules.has('v3-mutating-array-sort') && !file.split('/').includes('fixtures')) edits.push(...arraySort(src, m));
   if (rules.has('v3-symlink-main-guard')) edits.push(...mainGuard(src, m));
-  if (rules.has('ban-console-log-in-prod')) {
+  if (rules.has('no-console')) {
     const p = consoleLog(file, src, m);
     edits.push(...p.edits);
     flags.push(...p.flags);

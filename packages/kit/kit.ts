@@ -32,7 +32,7 @@ const SEE = 'packages/kit/kit.ts';
 /** The kit is siso-bedrock itself: this checkout stamps, renders and checks; nothing is looked up at run time. */
 export const KIT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 /** Where a kit file's canonical body lives in this checkout. */
-const KIT_SOURCE: Readonly<Record<string, string>> = { 'launcher.ts': 'packages/kit/launcher.ts', 'claude-settings.json': '.claude/settings.json', 'kit.rules.json': 'kit.rules.json' };
+const KIT_SOURCE: Readonly<Record<string, string>> = { 'launcher.ts': 'packages/kit/launcher.ts', 'claude-settings.json': '.claude/settings.json' };
 
 export const kitVersion = (): string => {
   const v = readJsonOrNull(join(KIT_ROOT, 'package.json'));
@@ -193,7 +193,6 @@ to the kit's canonical render: change them in the kit and run \`node .agents/sis
     { path: '.agents/siso-kit.ts', body: kitBody(KIT_SOURCE['launcher.ts'] ?? ''), mode: 0o755 },
     ...HOOK_FILES.map((f): Stamp => (f.endsWith('.sh') ? { path: `.agents/hooks/${f}`, body: kitBody(`.agents/hooks/${f}`), mode: 0o755 } : { path: `.agents/hooks/${f}`, body: kitBody(`.agents/hooks/${f}`) })),
     { path: '.claude/settings.json', body: kitBody(KIT_SOURCE['claude-settings.json'] ?? '') },
-    { path: 'kit.rules.json', body: kitBody(KIT_SOURCE['kit.rules.json'] ?? '') },
     { path: 'gates.config.json', body: `${JSON.stringify(gates, null, 2)}\n` },
     { path: '.github/workflows/verify.yml', body: workflow(bedrockRef, dispatchOnly || p.verifyTriggers === 'push-only', dispatchOnly) },
     { path: '.github/CODEOWNERS', body: `# The enforcement plane (stamped by siso-kit): an edit here needs an owner's review.\n${ownerLines(owned)}\n${repoOwned}` },

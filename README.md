@@ -78,7 +78,7 @@ node bin/siso-kit-sync-safe.ts ../my-app --kit . --apply --verify-cmd "npm run v
 node bin/siso-kit-sync-safe.ts check ../my-app --kit .                            # the baseline ratchet: a new hit is red
 ```
 
-A rule the upgrade introduces (`kit.rules.json`, kit-owned) has its existing hits recorded in
+A rule the upgrade introduces (an optional `kit.rules.json` in the kit) has its existing hits recorded in
 `.siso/sync-baseline.json`, which is committed and only shrinks. Every managed file is backed up first; a failed
 verify restores each one byte for byte, and `recover` finishes a restore a crash interrupted. The stamped
 `.gitignore` ignores `.siso/*` but keeps the baseline.

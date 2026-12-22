@@ -1,10 +1,14 @@
 id: v2-raw-use-effect-tsx
 language: tsx
 severity: error
-message: Raw useEffect in a view, or through a namespace (React.useEffect, R.useEffect).
-note: "Fix: read data through a contract hook or derive it during render; move side effects into the shell."
-ignores: ["**/use-mount-effect.tsx", "**/useMountEffect.tsx"]
+message: Raw useEffect in a view, bare or through a namespace (React.useEffect, R.useEffect). Views hold no effects.
+note: |
+  Fix: read data through a contract hook (useQuery / useSubscription built on packages/contract),
+  derive the value during render, or move the side effect into shell/. A view with no effects is
+  testable by the App Driver with real state and no timing guesses.
 rule:
   any:
+    - pattern: useEffect($$$A)
+    - pattern: useLayoutEffect($$$A)
     - pattern: $NS.useEffect($$$A)
     - pattern: $NS.useLayoutEffect($$$A)

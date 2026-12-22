@@ -48,8 +48,7 @@
     "rules/ban-unbounded-fetch-no-timeout.yml",
     "rules/ban-empty-catch.yml",
     "rules/ban-unbounded-promise-all.yml",
-    "rules/ban-floating-json-parse-unvalidated.yml",
-    "rules/ban-console-log-in-prod.yml"
+    "rules/ban-floating-json-parse-unvalidated.yml"
   ],
   "rules": [
     {
@@ -97,8 +96,8 @@
       "sourceOrg": "Anthropic / OpenAI Harness & backnotprop-pstack",
       "sourceEvidence": "backnotprop-pstack/skills/typescript-best-practices/SKILL.md:29 ('Structured telemetry... No console.log in shipped code') + last-architecture/packages/lint/oxlint.json:10 gap ('no-console': 'off').",
       "bugClassPrevented": "Accidental PII/secret leakage to stdout, unparseable log streams missing correlation IDs, and noisy agent debug leftovers shipped to production.",
-      "enforcementLayer": "ast-grep",
-      "exactConfigOrRule": "rules/ban-console-log-in-prod.yml (exempting **/bin/**, **/cli/**, scripts/**, tests) + oxlint 'no-console': 'error' with CLI override.",
+      "enforcementLayer": "oxlint",
+      "exactConfigOrRule": "oxlint 'no-console': 'error' with an override for **/bin/**, cli.ts, scripts and tests.",
       "falsePositiveRisk": "zero",
       "priority": "P0_DROP_IN_NOW"
     },

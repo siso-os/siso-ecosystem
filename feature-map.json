@@ -889,7 +889,6 @@
       "harm": 3,
       "paths": [
         "bin/siso-kit-sync-safe.ts",
-        "kit.rules.json",
         "test/siso-kit-sync-safe.test.ts"
       ],
       "verifier": "node --test test/siso-kit-sync-safe.test.ts",

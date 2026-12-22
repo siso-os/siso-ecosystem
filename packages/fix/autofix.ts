@@ -53,7 +53,7 @@ export function runAutofix(o: AutofixOptions): AutofixReceipt {
   const t0 = performance.now();
   const root = realpathSync(o.root);
   const rules = new Set(o.rules?.length ? o.rules : RULE_IDS);
-  const hits: Record<RuleId, number> = { 'v3-mutating-array-sort': 0, 'v3-symlink-main-guard': 0, 'ban-console-log-in-prod': 0 };
+  const hits: Record<RuleId, number> = { 'v3-mutating-array-sort': 0, 'v3-symlink-main-guard': 0, 'no-console': 0 };
   const files: FileChange[] = [];
   const flags: AutofixFlag[] = [];
   const list = o.files?.length ? [...o.files] : sourceFiles(root);
