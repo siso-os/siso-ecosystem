@@ -55,6 +55,16 @@ describe('mistakes we have already paid for', () => {
     assert.match(fixes[1] ?? '', /NOT VALID/);
   });
 
+  it('finds the safe way to add a rule done in one file, where it is not safe', () => {
+    const add = 'ALTER TABLE a ADD CONSTRAINT c CHECK (b IS NOT NULL) NOT VALID;\n', prove = 'ALTER TABLE a VALIDATE CONSTRAINT c;\n';
+    const lines = (text: string): number[] => knownMistakes('migrations/3.sql', text).map((m) => m.line);
+    assert.deepEqual(lines(add + prove), [2]);
+    assert.deepEqual(lines(`BEGIN;\n${add}${prove}COMMIT;\n`), [3]);
+    assert.deepEqual(lines(`${prove}ALTER TABLE z ALTER COLUMN y TYPE int;\n${add}${prove}`), [2, 4], 'in the order they appear');
+    for (const t of [prove, `${add}COMMIT;\n${prove}`, `${add}ALTER TABLE a VALIDATE CONSTRAINT other;`, `${prove}${add}`]) assert.deepEqual(lines(t), [], t);
+    assert.match(knownMistakes('migrations/3.sql', add + prove)[0]?.fix ?? '', /file of its own/);
+  });
+
   it('says where a call begins and ends, in order, and how to put it right', () => {
     const found = knownMistakes('src/a.ts', '\nPromise.all(ids.map((id) =>\n  request(id),\n));\n\nfetch(\n  url,\n);\n');
     assert.deepEqual(found.map((m) => [m.rule, m.file, m.line, m.end]), [['no-bound', 'src/a.ts', 2, 4], ['no-time-limit', 'src/a.ts', 6, 8]]);

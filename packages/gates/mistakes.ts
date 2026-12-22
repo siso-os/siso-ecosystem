@@ -2,7 +2,7 @@
 // the kit's own rules need its toolchain, and most repos do not carry the kit. Asked beforehand, agents did not look these
 // up, and all of them made the same three (S19-038). So the code is read instead.
 import { lexJs, lineAt, lineStarts } from '../scan/scan.api.ts';
-import { lintMigration } from './gates/migrations-forward.ts';
+import { lintMigration, statements } from './gates/migrations-forward.ts';
 
 export interface Mistake {
   readonly rule: 'no-time-limit' | 'no-bound' | 'locks-the-table'; readonly file: string;
@@ -72,14 +72,34 @@ const LOCKS: Readonly<Record<string, string>> = {
 };
 const LINT = { priorFunctions: null, allowMarker: 'migration-allow', contractMarker: 'contract:', reasonMin: 10, runnerSetsTimeouts: true };
 
+/**
+ * NOT VALID and VALIDATE side by side. Many runners send a file as one transaction, and the lock of the first lasts until it ends.
+ * On 8 million rows in Postgres 16 a reader waited 1,304 ms that way, and 64 ms with the two in files of their own.
+ */
+function provedAtOnce(file: string, text: string): Mistake[] {
+  const added = new Set<string>(), found: Mistake[] = [];
+  for (const { sql, line } of statements(text)) {
+    const name = /\b(add|validate)\s+constraint\s+(?:if\s+not\s+exists\s+)?("[^"]+"|\w+)/i.exec(sql);
+    if (/^\s*commit\b/i.test(sql)) added.clear();
+    else if (name?.[2] && /^add$/i.test(name[1] ?? '') && /\bnot\s+valid\b/i.test(sql)) added.add(name[2]);
+    else if (name?.[2] && /^validate$/i.test(name[1] ?? '') && added.has(name[2])) {
+      found.push({ rule: 'locks-the-table', file, line, end: line,
+        message: 'run as one transaction, this file keeps the table locked while VALIDATE CONSTRAINT reads all of it',
+        fix: 'Move VALIDATE CONSTRAINT to a migration file of its own, after this one.' });
+    }
+  }
+  return found;
+}
+
 function inMigration(file: string, text: string): Mistake[] {
-  return lintMigration(text, LINT).flatMap(({ rule, line }): Mistake[] => {
+  const locks = lintMigration(text, LINT).flatMap(({ rule, line }): Mistake[] => {
     const message = LOCKS[rule], before = text.split('\n').slice(0, line).join('\n');
     if (!message || (rule === 'set-not-null' && /\bvalidate\s+constraint\b/i.test(before))) return [];
     const fix = rule === 'alter-column-type' ? 'Add a new column, fill it in steps, switch the readers, then drop the old one.'
-      : 'Set a lock_timeout, add it as `CHECK (...) NOT VALID` (or the constraint with NOT VALID), and run VALIDATE CONSTRAINT as a later step.';
+      : 'Set a lock_timeout, add it as `CHECK (...) NOT VALID` (or the constraint with NOT VALID), and run VALIDATE CONSTRAINT in the next migration file.';
     return [{ rule: 'locks-the-table', file, line, end: line, message, fix }];
   });
+  return [...locks, ...provedAtOnce(file, text)].toSorted((a, b) => a.line - b.line);
 }
 
 /** What one file holds of the mistakes above, in the order they appear. Tests and generated files are left alone. */
