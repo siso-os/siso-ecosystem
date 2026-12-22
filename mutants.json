@@ -2163,6 +2163,106 @@
       "author": "v3.2.0 planter"
     },
     {
+      "id": "M-V330-HEAR-ADDRESS",
+      "invariant": "hear-users.walls",
+      "file": "packages/hear-users/hear-users.ts",
+      "search": "?? pages.find(same) ?? OTHER_PAGE;",
+      "replace": "?? pages.find(same) ?? address;",
+      "test": "node --test packages/hear-users/hear-users.test.ts",
+      "tier": "unit",
+      "author": "v3.3.0 planter"
+    },
+    {
+      "id": "M-V330-HEAR-STORED-PAGE",
+      "invariant": "hear-users.walls",
+      "file": "packages/hear-users/hear-users.ts",
+      "search": "const page = pages.includes(c.page) ? c.page : OTHER_PAGE,",
+      "replace": "const page = c.page,",
+      "test": "node --test packages/hear-users/hear-users.test.ts",
+      "tier": "unit",
+      "author": "v3.3.0 planter"
+    },
+    {
+      "id": "M-V330-HEAR-WORDS",
+      "invariant": "hear-users.walls",
+      "file": "packages/hear-users/hear-users.ts",
+      "search": "?? { page, kind, status, times: 0,",
+      "replace": "?? { ...c, page, kind, status, times: 0,",
+      "test": "node --test packages/hear-users/hear-users.test.ts",
+      "tier": "unit",
+      "author": "v3.3.0 planter"
+    },
+    {
+      "id": "M-V330-HEAR-SERVER-OFF",
+      "invariant": "hear-users.walls",
+      "file": "packages/hear-users/hear-users.ts",
+      "search": "if (!isOn(site.privacyPage) || url.pathname",
+      "replace": "if (url.pathname",
+      "test": "node --test packages/hear-users/hear-users.test.ts",
+      "tier": "unit",
+      "author": "v3.3.0 planter"
+    },
+    {
+      "id": "M-V330-HEAR-PAGE-OFF",
+      "invariant": "hear-users.walls",
+      "file": "packages/hear-users/hear-users.ts",
+      "search": "  if (!isOn(site.privacyPage)) return async () => {};\n",
+      "replace": "",
+      "test": "node --test packages/hear-users/hear-users.test.ts",
+      "tier": "unit",
+      "author": "v3.3.0 planter"
+    },
+    {
+      "id": "M-V330-HEAR-SHORT-KEY",
+      "invariant": "hear-users.walls",
+      "file": "packages/hear-users/hear-users.ts",
+      "search": "typeof key !== 'string' || key.length < MIN_KEY || ",
+      "replace": "typeof key === 'string' && ",
+      "test": "node --test packages/hear-users/hear-users.test.ts",
+      "tier": "unit",
+      "author": "v3.3.0 planter"
+    },
+    {
+      "id": "M-V330-HEAR-SECRETS",
+      "invariant": "hear-users.walls",
+      "file": "packages/hear-users/hear-users.ts",
+      "search": "visitorWords: withoutSecrets(s['words'])",
+      "replace": "visitorWords: s['words']",
+      "test": "node --test packages/hear-users/hear-users.test.ts",
+      "tier": "unit",
+      "author": "v3.3.0 planter"
+    },
+    {
+      "id": "M-V330-HEAR-FLOOD",
+      "invariant": "hear-users.walls",
+      "file": "packages/hear-users/hear-users.ts",
+      "search": "count(*) >= ?10 and",
+      "replace": "count(*) < 0 * ?10 and",
+      "test": "node --test packages/hear-users/hear-users.test.ts",
+      "tier": "unit",
+      "author": "v3.3.0 planter"
+    },
+    {
+      "id": "M-V330-HEAR-SLOW",
+      "invariant": "hear-users.walls",
+      "file": "packages/hear-users/hear-users.ts",
+      "search": "/(^|[^\\w.%+-])[\\w.%+-]+@",
+      "replace": "/()[\\w.%+-]+@",
+      "test": "node --test packages/hear-users/hear-users.test.ts",
+      "tier": "unit",
+      "author": "v3.3.0 planter"
+    },
+    {
+      "id": "M-V330-HEAR-OWN-LOOP",
+      "invariant": "hear-users.walls",
+      "file": "packages/hear-users/hear-users.ts",
+      "search": "if (!res.ok) throw new Error(String(res.status));",
+      "replace": "",
+      "test": "node --test packages/hear-users/hear-users.test.ts",
+      "tier": "unit",
+      "author": "v3.3.0 planter"
+    },
+    {
       "id": "M-V320-ADOPT-MERGES",
       "invariant": "kit.adopt",
       "file": "packages/kit/adopt.ts",
