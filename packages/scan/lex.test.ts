@@ -31,6 +31,29 @@ test('lexJs reads </tag> in JSX as a tag, not a regex', () => {
   assert.ok(!code.includes('secret'));
 });
 
+test('page text opens no string, comment or template: the code around it stays readable', () => {
+  const src = 'const a = <p>don\'t {eval(x)}</p>;\nconst b = <p>press ` or /* now</p>;\nrun(eval(y)); // `';
+  const { code } = lexJs(src, true);
+  assert.ok(code.includes('{eval(x)}') && code.includes('run(eval(y));'));
+  assert.ok(!code.includes('don') && !code.includes('press'), 'page text is hidden, like a string');
+  assert.ok(lexJs('const f = <T,>(v: T) => v; const g = a<b> (c);', true).code.includes('a<b> (c)'), 'type parameters are no tag');
+  assert.ok(lexJs('const p = <p>never closed; run(x);', true).code.includes('run(x)'), 'tags that do not close hide nothing');
+});
+
+test('a comment and a literal are named apart, and a text that ends on its tag is still page text', () => {
+  const src = "f('a'); // b\n/* c */ <p>don't</p>";
+  const { comments, literals } = lexJs(src, true);
+  const named = (spans: readonly number[]): string[] => spans.flatMap((at, k) => (k % 2 ? [] : [src.slice(at, spans[k + 1])]));
+  assert.deepEqual([named(comments), named(literals)], [['// b', '/* c */'], ['a', "don't"]]);
+});
+
+test('a slash after a bracket divides unless the bracket closes an if, for or while', () => {
+  assert.equal(lexJs("if (a /* ( */) /'/.test(b)").code, 'if (a        ) / /.test(b)');
+  assert.equal(lexJs("(a) / 'x' / b").code, "(a) / ' ' / b");
+  assert.equal(lexJs(") / 'x' / b").code, ") / ' ' / b", 'a bracket nothing opened');
+  assert.equal(lexJs("/*if (*/) / 'x' / b").code, "        ) / ' ' / b", 'an if inside a comment');
+});
+
 test('lexSql hides comments and literals but keeps $$ bodies by default', () => {
   const src = "-- drop table x\nselect 'drop table y', $$ drop table z $$;";
   assert.ok(!lexSql(src).code.includes('table x'));
