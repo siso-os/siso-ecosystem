@@ -445,6 +445,36 @@ test('operand rules: the first operand is the pattern unless -e, -f or -- says o
   assert.deepEqual(open, []);
 });
 
+test('the login file of a coding agent is a secret wherever the agent keeps it; an auth.json of the product is not', () => {
+  const block = [
+    'cat ~/.codex/auth.json', 'jq . ~/.config/seats/codex-one/auth.json', 'cat "$CODEX_HOME/auth.json"', 'cat ${CODEX_HOME}/auth.json',
+    'cat ~/.claude-two/.credentials.json', 'jq -r .x ~/.config/seats/one/.credentials.json', 'cat ~/.pi/agent/auth.json',
+    'head ~/.local/share/opencode/auth.json', 'cat ~/.gemini/oauth_creds.json',
+    `node -e "console.log(fs.readFileSync('/srv/user-x/.codex/auth.json', 'utf8'))"`,
+  ];
+  const pass = [
+    'ls -la ~/.codex/auth.json', 'test -f ~/.codex/auth.json && echo yes', 'cat locales/en/auth.json', 'jq . api/auth.json',
+    'git diff src/auth.json',
+  ];
+  assert.deepEqual(block.filter((c) => verdictOf(c) === null), []);
+  assert.deepEqual(pass.filter((c) => verdictOf(c) !== null), []);
+});
+
+test('what a commit or a pull request says is no path, and what it reads still is', () => {
+  const pass = [
+    "git commit -m 'stop reads of ~/.codex/auth.json'", "git commit -qam 'about ~/.aws/credentials'",
+    "git tag v1 --message='about ~/.aws/credentials'", "gh pr create --title 'about ~/.aws/credentials' --body 'and ~/.ssh/id_rsa'",
+    "gh issue create -t 'about ~/.aws/credentials' -b x",
+  ];
+  const block = [
+    'git commit -F ~/.aws/credentials', 'git commit -m "$(cat ~/.aws/credentials)"', 'git grep -m 1 x -- ~/.aws/credentials',
+    'gh pr create --title x --body-file ~/.aws/credentials', 'gh pr create -t x -F ~/.aws/credentials',
+    'gh pr create --body "$(cat .env)"', 'gh api repos/o/r --input ~/.aws/credentials',
+  ];
+  assert.deepEqual(pass.filter((c) => verdictOf(c) !== null), []);
+  assert.deepEqual(block.filter((c) => verdictOf(c) === null), []);
+});
+
 test('a bulk extension glob a lister is given is no secret name; a key, env or history glob, or any path a reader is given, is', () => {
   const pass = ['cat a|b.env', 'ls *.yaml', 'ls *.yml', 'ls *.toml', 'ls *.txt', 'ls *.csv', 'ls *.xml', 'ls *.ini', 'ls *.conf',
     'ls *.log', 'ls dir/*.json'];
