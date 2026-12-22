@@ -483,7 +483,8 @@ const SHARD = /--shard[= ](?:"?\$\{\{\s*matrix\.([\w-]+)\s*\}\}"?|(\S+))/;
 const PLANNED = 'proof_shards';
 const plansProofs = (jobs: ReturnType<typeof workflowJobs>): boolean => jobs.some((j) => j.name === 'plan'
   && new RegExp(`^ {6}${PLANNED}: \\$\\{\\{ steps\\.proofs\\.outputs\\.shards \\}\\}$`, 'm').test(j.body)
-  && j.steps.some((st) => fieldValue(st.fields, 'id') === 'proofs' && st.runs.some((r) => /siso-prove\.ts\b[^\n]*--plan >> "\$GITHUB_OUTPUT"/.test(uncommented(r.text)))));
+  && j.steps.some((st) => fieldValue(st.fields, 'id') === 'proofs'
+    && st.runs.some((r) => /siso-prove\.ts\b[^\n]*--plan >> "\$GITHUB_OUTPUT"/.test(uncommented(r.text)))));
 /** A sharded step proves its share only: whole only when its job's matrix lists every 1/n..n/n, none excluded. */
 function shardedSteps(file: string, jobs: ReturnType<typeof workflowJobs>): Finding[] {
   const out: Finding[] = [];
@@ -499,7 +500,8 @@ function shardedSteps(file: string, jobs: ReturnType<typeof workflowJobs>): Find
       const whole = got.length > 0 && got.every((x, i) => x === `${i + 1}/${got.length}`) && none;
       if (!whole && !planned) {
         out.push(finding('workflow-lock', 'workflow/proof-shard', file, r.line, `job ${j.name} runs --shard ${key === undefined ? m[2] ?? '' : `matrix.${key} = [${got.join(', ')}]`}: a shard no job runs leaves its features unproven while CI is green.`,
-          'pass --shard ${{ matrix.shard }} and list every shard in the job\'s strategy.matrix: inline (shard: [1/n, ..., n/n]) or from the plan (fromJSON(needs.plan.outputs.proof_shards)), with no include or exclude.'));
+          'pass --shard ${{ matrix.shard }} and list every shard in the job\'s strategy.matrix: inline '
+            + '(shard: [1/n, ..., n/n]) or from the plan (fromJSON(needs.plan.outputs.proof_shards)), with no include or exclude.'));
       }
     }
   }
@@ -543,7 +545,8 @@ const CERTIFY_JOBS = [
 /** A job switched off (`if: false`, any job-level condition other than the event gates) or a required step behind `if:`. */
 function disabledJobs(file: string, text: string, jobs: ReturnType<typeof workflowJobs>, fastName: string | null): Finding[] {
   const out: Finding[] = [];
-  const certifying = "((github.event_name == 'workflow_dispatch' && inputs.certify) || (github.event_name == 'merge_group' && needs.plan.outputs.certify == 'true'))";
+  const certifying = "((github.event_name == 'workflow_dispatch' && inputs.certify)"
+    + " || (github.event_name == 'merge_group' && needs.plan.outputs.certify == 'true'))";
   /** What each job outside the two event gates may ask, by name; the plan itself asks nothing. */
   const own = (name: string): string | null => {
     if (name === 'certified') return "always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')";
@@ -574,7 +577,9 @@ function disabledJobs(file: string, text: string, jobs: ReturnType<typeof workfl
     if (!step.runs.some((r) => REQUIRED_STEP.test(uncommented(r.text)))) continue;
     const cond = fieldValue(step.fields, 'if'), coe = fieldValue(step.fields, 'continue-on-error'), shell = fieldValue(step.fields, 'shell');
     const off = (message: string, fix: string): void => { out.push(finding('workflow-lock', 'workflow/job-disabled', file, step.line, message, fix)); };
-    if (cond !== null) off(`a required step runs only \`if: ${cond}\`.`, 'drop the step condition; a required step always runs in its job.');
+    if (cond !== null && cond !== '${{ !cancelled() }}') {
+      off(`a required step runs only \`if: ${cond}\`.`, 'drop the step condition; a required step always runs in its job.');
+    }
     if (coe !== null && coe !== 'false') {
       off(`a required step sets \`continue-on-error: ${coe}\`: its failure can leave the job green.`, 'drop continue-on-error from the step.');
     }

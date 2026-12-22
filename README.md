@@ -130,7 +130,7 @@ the same ref cancel each other.
 
 ## Basics for any repository
 
-Any repo, in any language, can call `.github/workflows/basics.yml` pinned to a commit: see [docs/basics.md](docs/basics.md).
+Any repo, in any language, can call `.github/workflows/basics.yml` pinned to a commit: see [the CI guide](packages/ci/README.md#basics-for-any-repository).
 
 ## Versioning
 

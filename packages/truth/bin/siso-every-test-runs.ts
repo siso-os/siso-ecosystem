@@ -59,6 +59,8 @@ const REGISTERS = /(^|[^\w.])(test|it|describe|suite)(\.\w+)?\s*\(/;
 const DYNAMIC_RE = /\$(?:\{|\(|[A-Za-z_])|`[^`]+`/;
 const WALKS_RE = /\b(?:os\.walk|rglob|iglob|listdir|scandir|readdir(?:Sync)?|find\s+)\b|\bglob(?:Sync)?\(/;
 const DYNAMIC_SCRIPT_RE = new RegExp(`${WALKS_RE.source}|\\b(?:pytest|unittest)\\b|\\$\\{|\\$\\(`);
+/** The word itself, not "latest", a spec sheet, or a tool's own --self-test. */
+const NAMES_TESTS_RE = /(?<![a-z]|self-)tests?(?![a-z])|Tests?(?![a-z])|pytest|unittest|\.spec\.[cm]?[jt]sx?\b/;
 const toPosix = (p: string): string => p.split(sep).join('/');
 const esc = (s: string): string => s.replace(/[.+^$()|[\]\\]/g, '\\$&');
 const normalize = (p: string): string => posix.normalize(p).replace(/^\.$/, '');
@@ -266,7 +268,8 @@ function readRunnerScript(
     }
   }
   // A JSON list settles which tests run, unless the script also walks folders: then the list may be only its exceptions.
-  if ((foundInv ? WALKS_RE : DYNAMIC_SCRIPT_RE).test(text)) {
+  // Whatever picks tests says so somewhere: in its text, its name, or the command that starts it. A server does not.
+  if (NAMES_TESTS_RE.test(`${source} ${scriptRel} ${text}`) && (foundInv ? WALKS_RE : DYNAMIC_SCRIPT_RE).test(text)) {
     uncertainScripts.set(scriptRel, `${source} runs ${scriptRel} (dynamic runner)`);
   }
 }

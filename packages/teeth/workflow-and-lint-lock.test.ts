@@ -37,6 +37,13 @@ test('only run at the step mapping column is evidence, including after a standal
   assert.deepEqual(inspect(fakeSteps).map((f) => [f.rule, f.line]), [['workflow/formal-self-test', 8]]);
 });
 
+test('a required step may also run after a red step, and no condition that can hide it passes', () => {
+  assert.deepEqual(rules(`if: \${{ !cancelled() }}\n        run: ${selfTest}`), []);
+  for (const cond of ["${{ !cancelled() && github.event_name == 'push' }}", '${{ cancelled() }}', '${{ failure() }}', 'false']) {
+    assert.deepEqual(rules(`if: ${cond}\n        run: ${selfTest}`), ['workflow/job-disabled'], cond);
+  }
+});
+
 test('quoted and spaced step controls cannot disable a required run in either key order', () => {
   for (const key of ["'continue-on-error'", '"continue-on-error"', 'continue-on-error ', 'continue-on-error\t', '"continue-on-error"  ']) {
     for (const step of [`${key}: true\n        run: ${selfTest}`, `run: ${selfTest}\n        ${key}: "true" # ignore`]) {
