@@ -104,6 +104,7 @@ describe('no-console', () => {
     assert.deepEqual(plan.flags.map((f) => [f.rule, f.line]), [['no-console', 1]]);
     assert.deepEqual(planFixes('bin/tool.ts', "console.log('ready');\n", new Set(LOG)), { edits: [], flags: [] });
     assert.deepEqual(planFixes('src/a.test.ts', "console.log('ready');\n", new Set(LOG)), { edits: [], flags: [] });
+    assert.deepEqual(planFixes('src/a.ts', "console.log('ready');\n", new Set(SORT)), { edits: [], flags: [] }, 'a rule nobody asked for stays off');
   });
 });
 
