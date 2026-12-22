@@ -1,0 +1,30 @@
+{
+  "schema": "siso.feature-receipt/2",
+  "feature": "tools.ask",
+  "verifier": "node --test packages/kb/ask.test.ts",
+  "runs": [
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 8
+    },
+    {
+      "exit": 0,
+      "harnessOk": true,
+      "tests": 8
+    }
+  ],
+  "inputs": {
+    "files": 13,
+    "sha256": "6416d2dd7a7730e6b109217cf4a633500a39e840e238dc3bfeef97dc72c7d124"
+  },
+  "planted": {
+    "mutants": [
+      "M-T13"
+    ],
+    "killed": [
+      "M-T13"
+    ]
+  },
+  "ms": 20406
+}
