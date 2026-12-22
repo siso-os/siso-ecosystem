@@ -37,7 +37,7 @@ export {
   STATUS_MAX_BYTES,
   statusOf,
 } from './sync-meta.ts';
-export type { BenchRunner, StatusFreshnessResult, SyncMetaDeps } from './sync-meta.ts';
+export type { StatusFreshnessResult } from './sync-meta.ts';
 export { formatTaskRoute, formatTaskRouteList, getTaskRoute, runTaskRouteCli, TASK_ROUTES } from './task-router.ts';
 export type { TaskRoute } from './task-router.ts';
 export { runFastTests, runLocalTry, runShip } from './local-dev.ts';

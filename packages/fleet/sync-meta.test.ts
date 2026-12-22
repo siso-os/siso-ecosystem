@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import type { BenchResult, Budget } from '../bench/index.ts';
-import { checkStatusFreshness } from './sync-meta.ts';
+import { checkStatusFreshness, runSyncMeta, STATUS_FILE, STATUS_MAX_BYTES, statusText } from './sync-meta.ts';
 import {
   formatTaskRoute,
   HOW_TO_UPDATE_CMD,
@@ -16,85 +15,59 @@ import {
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
-function stubBench(budgets: readonly Budget[], overrides: Record<string, Partial<BenchResult>> = {}): BenchResult[] {
-  return budgets.map((b) => ({
-    id: b.id,
-    runs: 3,
-    samplesMs: [40, 42, 44],
-    minMs: 40,
-    p50Ms: 42,
-    p95Ms: 44,
-    exitCode: 0,
-    bytes: 128,
-    tokens: 32,
-    wordTokens: 24,
-    ...overrides[b.id],
-  }));
-}
-
 function makeMiniRepo(t: test.TestContext): string {
   const dir = mkdtempSync(join(tmpdir(), 'siso-sync-meta-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   mkdirSync(join(dir, 'skills/demo'), { recursive: true });
-  mkdirSync(join(dir, 'packages/bench'), { recursive: true });
   writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'mini', version: '2.7.0' }));
   writeFileSync(join(dir, 'shape-budget.json'), JSON.stringify({ sourceLines: 100, lineLength: 160 }));
   writeFileSync(join(dir, 'skills/demo/SKILL.md'), '---\nname: demo\n---\n# demo\n');
-  writeFileSync(
-    join(dir, 'packages/bench/budgets.json'),
-    JSON.stringify({
-      schema: 'siso.bench-budgets/1',
-      benchmarks: [
-        { id: 'ast-grep-1f', argv: ['node', '-e', '0'], maxP50Ms: 250, maxP95Ms: 400, maxBytes: 4096, maxTokens: 1024 },
-        { id: 'oxlint-1f', argv: ['node', '-e', '0'], maxP50Ms: 400, maxP95Ms: 600, maxBytes: 4096, maxTokens: 1024 },
-        { id: 'tsgo-warm', argv: ['node', '-e', '0'], maxP50Ms: 1500, maxP95Ms: 2500, maxBytes: 8192, maxTokens: 2048 },
-        { id: 'unit-test-1f', argv: ['node', '-e', '0'], maxP50Ms: 600, maxP95Ms: 900, maxBytes: 8192, maxTokens: 2048 },
-      ],
-    }),
-  );
   return dir;
 }
 
-test('sync-meta: howToUpdate uses route verb and refuses publishing p50 when any benchmark exits non-zero', (t) => {
+test('sync-meta --check: names each field that drifted, refuses a field nobody asked for, and never times the machine', (t) => {
   const dir = makeMiniRepo(t);
-  const okStatus = statusOf(dir, true, (bs) => stubBench(bs));
-  assert.equal(okStatus['howToUpdate'], HOW_TO_UPDATE_CMD);
-  assert.equal(okStatus['howToUpdate'], 'node bin/siso.ts route <task>');
+  const good = statusOf(dir);
+  assert.equal(good['howToUpdate'], HOW_TO_UPDATE_CMD);
+  assert.equal(good['howToUpdate'], 'node bin/siso.ts route <task>');
+  const check = (status: Record<string, unknown>) => checkStatusFreshness(dir, `${JSON.stringify(status, null, 2)}\n`);
+  assert.deepEqual(check(good), { ok: true, reasons: [] });
 
-  assert.throws(
-    () => statusOf(dir, true, (bs) => stubBench(bs, { 'oxlint-1f': { exitCode: 1, p50Ms: 3.1 } })),
-    /refusing to publish p50 timings for failed benchmark\(s\): oxlint-1f \(exit 1\)/,
-  );
+  for (const [field, value] of [
+    ['version', '2.6.9'], ['grade100', 101], ['skillsCount', 0], ['howToUpdate', 'node bin/siso.ts ctx <task>'],
+    ['lintBudget', { sourceLines: 1, lineLength: 160 }], ['benchP50Ms', { 'oxlint-1f': 42 }],
+  ] as const) {
+    const stale = check({ ...good, [field]: value });
+    assert.equal(stale.ok, false, field);
+    const said = `${field} drift: committed=${JSON.stringify(value)} expected=${JSON.stringify(good[field])}`;
+    assert.deepEqual(stale.reasons, [said]);
+  }
+  assert.deepEqual(checkStatusFreshness(dir, JSON.stringify(good)).reasons, ['non-canonical JSON formatting']);
+  assert.equal(checkStatusFreshness(dir, '').ok, false);
+  assert.equal(checkStatusFreshness(dir, '[]').ok, false);
+  assert.equal(checkStatusFreshness(dir, '{').ok, false);
 });
 
-test('sync-meta --check: rejects tampered/forged benchP50Ms, broken howToUpdate, and failing live benchmarks (no theater)', (t) => {
-  const dir = makeMiniRepo(t);
-  const good = statusOf(dir, true, (bs) => stubBench(bs));
-  const goodText = `${JSON.stringify(good, null, 2)}\n`;
+test('sync-meta writes the status its own --check accepts, and --check names the file a hand edit left stale', (t) => {
+  const dir = makeMiniRepo(t), file = join(dir, STATUS_FILE);
+  mkdirSync(join(dir, 'corpus'));
+  writeFileSync(join(dir, 'corpus/corpus-index.json'), JSON.stringify({ entries: [] }));
+  assert.equal(runSyncMeta(['--repo', dir, '--check']), 1, 'nothing written yet');
+  assert.equal(runSyncMeta(['--repo', dir]), 0);
+  assert.equal(readFileSync(file, 'utf8'), statusText(dir));
+  assert.equal(runSyncMeta(['--repo', dir, '--check']), 0);
+  writeFileSync(file, statusText(dir).replace('2.7.0', '2.7.1'));
+  assert.equal(runSyncMeta(['--repo', dir, '--check']), 1);
+});
 
-  const pass = checkStatusFreshness(dir, goodText, { runBench: (bs) => stubBench(bs) });
-  assert.equal(pass.ok, true, pass.reasons.join('; '));
-
-  // Tamper benchP50Ms to bogus forged timings (old --check copied these into expected and passed!)
-  const forged = { ...good, benchP50Ms: { 'ast-grep-1f': 0.01, 'oxlint-1f': 99999, 'tsgo-warm': -5, 'unit-test-1f': 42 } };
-  const forgedCheck = checkStatusFreshness(dir, `${JSON.stringify(forged, null, 2)}\n`, { runBench: (bs) => stubBench(bs) });
-  assert.equal(forgedCheck.ok, false);
-  assert.ok(forgedCheck.reasons.some((r) => r.includes('ast-grep-1f stale')));
-  assert.ok(forgedCheck.reasons.some((r) => r.includes('oxlint-1f (99999ms) exceeds budget')));
-  assert.ok(forgedCheck.reasons.some((r) => r.includes('tsgo-warm must be a positive finite number')));
-
-  // Old broken howToUpdate must fail --check
-  const staleCmd = { ...good, howToUpdate: 'node bin/siso.ts ctx <task>' };
-  const staleCheck = checkStatusFreshness(dir, `${JSON.stringify(staleCmd, null, 2)}\n`, { runBench: (bs) => stubBench(bs) });
-  assert.equal(staleCheck.ok, false);
-  assert.ok(staleCheck.reasons.some((r) => r.includes('howToUpdate drift')));
-
-  // Non-zero live benchmark exit must fail --check
-  const failedLive = checkStatusFreshness(dir, goodText, {
-    runBench: (bs) => stubBench(bs, { 'tsgo-warm': { exitCode: 2 } }),
-  });
-  assert.equal(failedLive.ok, false);
-  assert.ok(failedLive.reasons.some((r) => r.includes('tsgo-warm (exit 2)')));
+test('sync-meta: a status one byte over its cap is refused, one at the cap is not', (t) => {
+  const dir = makeMiniRepo(t), version = (v: string): void => writeFileSync(join(dir, 'package.json'), JSON.stringify({ version: v }));
+  version('');
+  const room = STATUS_MAX_BYTES - Buffer.byteLength(statusText(dir));
+  version('v'.repeat(room));
+  assert.equal(Buffer.byteLength(statusText(dir)), STATUS_MAX_BYTES);
+  version('v'.repeat(room + 1));
+  assert.throws(() => statusText(dir), /BEDROCK-STATUS\.json is 401 bytes, cap 400/);
 });
 
 test('task-router: covers all 10 required tasks, each <100 tokens with existing on-disk golden example', () => {

@@ -56,6 +56,19 @@ describe('siso ask', () => {
     assert.equal(r.answers[0]?.record.ref, 'rules.json#migrations-forward');
   });
 
+  it('gives the same verdict however many answers are asked for, from the first three', () => {
+    let deeper = 0;
+    for (const q of [...answerable, ...unanswerable]) {
+      for (const also of [[], [str(q['also'])]]) {
+        const top = SHELF.ask(str(q['q']), 20, also), expected = top.answers.slice(0, 3).some((x) => x.answers);
+        if (!expected && top.answers.some((x) => x.answers)) deeper += 1;
+        const verdicts = [1, 2, 3, 5, 20].map((limit) => SHELF.ask(str(q['q']), limit, also).known);
+        assert.deepEqual(verdicts, verdicts.map(() => expected), str(q['q']));
+      }
+    }
+    assert.ok(deeper > 0, 'some question has its only match below the first three, or this proves nothing about them');
+  });
+
   it('marks a dead end as one', () => {
     assert.match(formatAnswer(SHELF.ask('should a small team use bazel or nix', 3)), /DO NOT: Bazel/);
   });

@@ -8,14 +8,15 @@ import { formatCompactTestResult, formatHuman, isCompactMode, runSuite, slowest,
 import type { SuiteOptions } from '../packages/testloop/index.ts';
 import { realpathSync } from 'node:fs';
 
-const USAGE = 'usage: siso-test.ts [--mode=cached|cold] [--isolation=none|process] [--concurrency=N] [--changed [--base REF]] [--trace=auto|on|off]'
-  + ' [--ftrace-src FILE] [--ftrace-dir DIR] [--timeout-ms N] [--repo DIR] [--json] [--compact] [--telemetry]'
+const USAGE = 'usage: siso-test.ts [--mode=cached|cold] [--isolation=none|process] [--concurrency=N] [--changed [--base REF]] [--shard I/N]'
+  + ' [--trace=auto|on|off] [--ftrace-src FILE] [--ftrace-dir DIR] [--timeout-ms N] [--repo DIR] [--json] [--compact] [--telemetry]'
   + ' [--service-daemon PATH] [--service-env NAME] [--service-digest HEX] [--allow-local-heavy] [file...]';
 
 function options(argv: string[]): SuiteOptions & { json: boolean; telemetry: boolean; compact: boolean; allowLocalHeavy: boolean } {
   const { values: v, positionals } = parseArgs({ args: argv, allowPositionals: true, options: {
     mode: { type: 'string', default: 'cached' }, isolation: { type: 'string', default: 'none' }, concurrency: { type: 'string' },
-    changed: { type: 'boolean', default: false }, base: { type: 'string', default: 'HEAD' }, trace: { type: 'string', default: 'auto' },
+    changed: { type: 'boolean', default: false }, shard: { type: 'string' }, base: { type: 'string', default: 'HEAD' },
+    trace: { type: 'string', default: 'auto' },
     'ftrace-src': { type: 'string' }, 'ftrace-dir': { type: 'string' }, 'timeout-ms': { type: 'string', default: '600000' },
     repo: { type: 'string', default: '.' }, json: { type: 'boolean', default: false }, compact: { type: 'boolean', default: false },
     telemetry: { type: 'boolean', default: false }, 'allow-local-heavy': { type: 'boolean', default: false },
@@ -39,6 +40,7 @@ function options(argv: string[]): SuiteOptions & { json: boolean; telemetry: boo
   return {
     root: v.repo, mode, isolation: pick('isolation', v.isolation, ['none', 'process'] as const),
     concurrency, changed: v.changed, base: v.base, timeoutMs, trace: pick('trace', v.trace, ['auto', 'on', 'off'] as const),
+    ...(v.shard === undefined ? {} : { shard: v.shard }),
     ...(v['ftrace-src'] ? { ftraceSrc: v['ftrace-src'] } : {}), ...(v['ftrace-dir'] ? { ftraceDir: v['ftrace-dir'] } : {}),
     ...(v['service-digest'] ? { serviceDigest: v['service-digest'] } : {}),
     ...(v['service-daemon'] ? { serviceDaemon: v['service-daemon'] } : {}), ...(v['service-env'] ? { serviceEnv: v['service-env'] } : {}),
