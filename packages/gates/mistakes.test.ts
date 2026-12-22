@@ -120,10 +120,12 @@ describe('mistakes we have already paid for', () => {
       "register('lastName', { required: true, pattern: { value: /^[A-Za-z]+$/i, message: 'Letters only' } })",
       'const rules = { surname: { pattern: /^[a-z]+$/i } };', 'const nameRe = /^[\\p{L} -]+$/u;', 'const emailRegex = /^[\\w.-]+@([\\w-]+\\.)+[\\w-]{2,4}$/g;',
       'if (/^[a-z]+@[a-z]+\\.[a-z]+$/.exec(user.email)) go();', 'const ukPostcode = /^[A-Z]{2}\\d{1,2} ?\\d[A-Z]{2}$/i;',
-      '/^[A-Z]{2}\\d \\d[A-Z]{2}$/.test(postcode)');
+      '/^[A-Z]{2}\\d \\d[A-Z]{2}$/.test(postcode)', "const form = { firstName: { rules: { pattern: { value: /^[a-z]+$/i } } } };",
+      'const city = /^[a-z]+$/i\nconst firstName = /^[a-z]+$/i\nconst street = /^[a-z]+$/i');
     const said = (text: string): string | undefined => knownMistakes('src/a.ts', text)[0]?.message;
     assert.equal(said('const nameRegex = /^[A-Za-z ]+$/;'), "this refuses people called Zoë, O'Brien, Anne-Marie");
     assert.equal(said("const nameRegex = /^[A-Za-z '-]+$/;"), 'this refuses people called Zoë, Nguyễn, 毛泽东');
+    assert.equal(said("const nameRegex = /^[A-Za-zÀ-ÿ '-]+$/;"), 'this refuses people called Nguyễn, 毛泽东');
     assert.equal(said('const email = /^[\\w.-]+@[\\w.-]+\\.\\w+$/;'), 'this refuses the address ann+home@example.com');
     assert.equal(said('const postcode = /^[A-Z]{2}\\d{1,2} ?\\d[A-Z]{2}$/;'), 'this refuses the postcode M1 1AE, B33 8TH, W1A 0AX');
   });
@@ -140,7 +142,8 @@ describe('mistakes we have already paid for', () => {
   });
 
   it('leaves alone a check that lets everybody in, and a name that is not a person', () => {
-    each([], "const lastName = /^[\\p{L}'’ .-]+$/u;", 'const name = /^[a-z][a-z0-9-]{0,23}$/;', 'const nameRe = /^[A-Za-z0-9 _-]+$/;',
+    each([], "const lastName = /^[\\p{L}'’ .-]+$/u;", "const lastName = /^[\\p{Script=Latin}'’ .-]+$/u;",
+      'const name = /^[a-z][a-z0-9-]{0,23}$/;', 'const nameRe = /^[A-Za-z0-9 _-]+$/;',
       'const nameRegex = /^[a-z]+$/;',
       'const username = /^[a-z]+$/;', 'const firstName = /[A-Za-z]+/;', 'const firstName = /^Mr/;', '// const firstName = /^[a-z]+$/i;',
       "const s = 'firstName: /^[a-z]+$/i';", 'const city = /^[A-Za-z]+$/;', 'const firstName = 1, tag = /^[a-z]+$/i;', 'const firstName = 1; go(/^[a-z]+$/i);',

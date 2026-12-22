@@ -144,16 +144,18 @@ function judges(code: string, said: string, from: number, to: number): string {
   const tried = /^\.(?:test|exec)\(\s*(?:String\()?([\w$.?]+)/.exec(said.slice(to, to + 80))?.[1]?.replace(/(?:\?*\.(?:trim|to\w+Case|normalize))+$/, '')
     ?? /([\w$]+)\)?(?:\?*\.(?:trim|to\w+Case)\(\))*\?*\.match\(\s*$/.exec(said.slice(Math.max(0, from - 80), from))?.[1];
   if (tried !== undefined) return tried.split('.').at(-1) ?? '';
-  for (let at = from, up = 0; up < 3; up++) { // `firstName: { pattern: { value: /.../ } }` and `register('firstName', { pattern: /.../ })`
-    let before = code.slice(Math.max(0, at - 300), at);
-    for (let last = ''; last !== before;) { last = before; before = before.replace(/\([^()]*\)|\{[^{}]*\}/g, (s) => blank(s)); }
-    const own = /([\w$]+)['"]?\]?\s*(?::\s*RegExp\s*=|:|=(?![=>]))[^,;{}]*$/.exec(before)?.[1];
-    if (own !== undefined && !/^(?:pattern|value|regexp?|re|matches|format|rules?)$/i.test(own)) return own;
-    at = Math.max(0, at - 300) + before.lastIndexOf('{');
-    const field = /(['"])([\w.]+)\1\s*,\s*$/.exec(said.slice(Math.max(0, at - 80), at))?.[2];
-    if (field !== undefined || before.lastIndexOf('{') < 0) return field ?? '';
-  }
-  return '';
+  return holder(code, said, from);
+}
+
+/** The name that a place in an object belongs to: `firstName: { pattern: { value: /.../ } }` and `register('firstName', { pattern: /.../ })`. */
+function holder(code: string, said: string, at: number): string {
+  let before = code.slice(Math.max(0, at - 300), at);
+  for (let last = ''; last !== before;) { last = before; before = before.replace(/\([^()]*\)|\{[^{}]*\}/g, (s) => blank(s)); }
+  const own = /^[^]*(?<![\w$]|:\s*)([\w$]+)['"]?\]?\s*(?::\s*RegExp\s*=|:|=(?![=>]))[^,;{}]*$/.exec(before)?.[1]; // the nearest one
+  if (own !== undefined && !/^(?:pattern|value|regexp?|re|matches|format|rules?)$/i.test(own)) return own;
+  const open = before.lastIndexOf('{'), up = Math.max(0, at - 300) + open;
+  if (open < 0) return '';
+  return /(['"])([\w.]+)\1\s*,\s*$/.exec(said.slice(Math.max(0, up - 80), up))?.[2] ?? holder(code, said, up);
 }
 
 /** Who a pattern refuses although it takes a plain one, and of what kind. A pattern for anything else refuses the plain one too. */
@@ -165,7 +167,7 @@ function turnedAway(what: string, source: string, flags: string): { readonly kin
   const plain = { email: 'ann@example.com', postcode: 'LS1 4DY', name: alone ? 'Ann Lee' : 'Ann' }[kind];
   const taken = takes(source, flags, [plain, 'Room 12', ...REAL[kind]]), away = REAL[kind].filter((one) => !taken.includes(one));
   if (!taken.includes(plain) || (alone && taken.includes('Room 12'))) return null;
-  return away.length > 0 && (kind !== 'name' || REAL.name.indexOf(away[0] ?? '') < 3) ? { kind, away } : null;
+  return away.some((one) => one !== '毛泽东') ? { kind, away } : null; // Latin letters only can be meant, not all of them never is
 }
 
 /** All headers as text: by themselves, or as one field beside others of a request that came in. */
