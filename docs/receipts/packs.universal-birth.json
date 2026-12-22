@@ -1,32 +1,42 @@
 {
   "schema": "siso.feature-receipt/2",
   "feature": "packs.universal-birth",
-  "verifier": "node --test packages/packs/packs.test.ts",
+  "verifier": "node --test packages/packs/packs.test.ts packages/packs/horizontal-physics.test.ts",
   "runs": [
     {
       "exit": 0,
       "harnessOk": true,
-      "tests": 18
+      "tests": 23
     },
     {
       "exit": 0,
       "harnessOk": true,
-      "tests": 18
+      "tests": 23
     }
   ],
   "inputs": {
-    "files": 12,
-    "sha256": "257ff76be5d4ef3582fd7f8b1ac28f3ab0b950ac681145d903158ce3a9ab3f95"
+    "files": 13,
+    "sha256": "c5d2f0e8c22117b24a3f802fb61c6e72ee5eb6ed9dd39ede409219310523b771"
   },
   "planted": {
     "mutants": [
       "M-V150-PACK-CLOCK-BAN",
-      "M-V150-PACK-LEDGER-BALANCE"
+      "M-V150-PACK-LEDGER-BALANCE",
+      "M-V232-PACK-DENY-WINS",
+      "M-V232-PACK-FOUR-EYES",
+      "M-V232-PACK-STALE-APPROVAL",
+      "M-V232-PACK-NESTED-COMMIT",
+      "M-V232-PACK-LIMIT-CHECKED"
     ],
     "killed": [
       "M-V150-PACK-CLOCK-BAN",
-      "M-V150-PACK-LEDGER-BALANCE"
+      "M-V150-PACK-LEDGER-BALANCE",
+      "M-V232-PACK-DENY-WINS",
+      "M-V232-PACK-FOUR-EYES",
+      "M-V232-PACK-STALE-APPROVAL",
+      "M-V232-PACK-NESTED-COMMIT",
+      "M-V232-PACK-LIMIT-CHECKED"
     ]
   },
-  "ms": 84046
+  "ms": 55722
 }
