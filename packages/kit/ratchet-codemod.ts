@@ -8,9 +8,9 @@
 //   runSync(root, rules, {dryRun})  -> the same against a real directory; a dry run writes 0 files
 // Regex codemods only (no AST dependency): rules carry a regex, an optional replacement template ($1 etc.) and file extensions.
 import { createHash } from 'node:crypto'
-import { mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
-import { dirname, join, relative, resolve, sep } from 'node:path'
-import { parseJson } from '../contract/contract.api.ts'
+import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { join, relative, resolve, sep } from 'node:path'
+import { parseJson, writeFileWhole } from '../contract/contract.api.ts'
 
 export interface Rule { readonly id: string; readonly pattern: string; readonly flags?: string; readonly replace?: string; readonly exts?: readonly string[] }
 export type Counts = Readonly<Record<string, number>>
@@ -152,9 +152,7 @@ export const treeDigest = (files: Readonly<Record<string, string>>): string => c
 export function writeInside(root: string, rel: string, text: string): void {
   const target = resolve(root, rel)
   if (relative(resolve(root), target).startsWith('..')) throw new Error(`refusing to write outside the repo: ${rel}`)
-  mkdirSync(dirname(target), { recursive: true })
-  const tmp = `${target}.sync-tmp`
-  writeFileSync(tmp, text, 'utf8'); renameSync(tmp, target)
+  writeFileWhole(target, text, { mkdir: true })
 }
 
 /** Against a real directory. Missing baseline file = empty baseline (so every violated rule is "unbaselined" until adopted). A dry run writes 0 files. */

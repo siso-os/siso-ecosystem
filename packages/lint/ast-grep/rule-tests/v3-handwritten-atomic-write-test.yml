@@ -1,0 +1,10 @@
+id: v3-handwritten-atomic-write
+valid:
+  - "function f(p: string) { writeFileWhole(p, 'x'); }"
+  - "function f(a: string, b: string) { renameSync(a, b); }"
+  - "function f(dir: string, next: string) { mkdirSync(dir); renameSync(dir, next); }"
+  - "function f(t: string, p: string, u: string) { writeFileSync(u, 'x'); renameSync(t, p); }"
+invalid:
+  - "function f(p: string) { const tmp = `${p}.tmp`; writeFileSync(tmp, 'x'); renameSync(tmp, p); }"
+  - "function f(p: string) { const tmp = p + '.tmp'; const fd = openSync(tmp, 'wx'); closeSync(fd); renameSync(tmp, p); }"
+  - "function f(p: string) { try { writeFileSync(`${p}.1`, 'x'); renameSync(`${p}.1`, p); } catch {} }"

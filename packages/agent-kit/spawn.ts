@@ -5,9 +5,9 @@
 // Every write records what it rendered in <home>/.agent-kit/spawn.json (kit ref, kind, birth date, sha256 per template file), so
 // upgradeAgent can tell a file nobody touched (re-render it with today's template) from one its agent improved (keep it).
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join } from 'node:path';
-import { isRecord, parseStrictJson, sha256 } from '../contract/contract.api.ts';
+import { isRecord, parseStrictJson, sha256, writeFileWhole } from '../contract/contract.api.ts';
 import { readTree } from '../rewrite-gates/index.ts';
 
 export const SPAWN_SCHEMA = 'siso.agent-spawn/1';
@@ -123,10 +123,10 @@ function writeRecord(home: string, record: SpawnRecord): void {
 /** Writes one rendered file: a new one exclusively, an upgrade by rename over it; bin/ is executable. */
 function put(f: TemplateFile, replace: boolean): void {
   mkdirSync(dirname(f.to), { recursive: true });
-  const tmp = `${f.to}.agent-kit-${process.pid}`;
-  writeFileSync(replace ? tmp : f.to, f.text, { flag: 'wx' });
-  if (f.out.startsWith('bin/')) chmodSync(replace ? tmp : f.to, 0o755);
-  if (replace) renameSync(tmp, f.to);
+  const exec = f.out.startsWith('bin/') ? { mode: 0o755 } : {};
+  if (replace) return writeFileWhole(f.to, f.text, exec);
+  writeFileSync(f.to, f.text, { flag: 'wx' });
+  if (exec.mode !== undefined) chmodSync(f.to, exec.mode);
 }
 
 /** Renders the home a spec (agent.json) describes and, unless dryRun, writes its new files and skill links: all or nothing. */

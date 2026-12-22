@@ -2,10 +2,11 @@
 // every change atomically: a staged copy with the original mode, re-checked against the bytes it was planned from,
 // then renamed over the file. A file that changed since it was read fails the run instead of being overwritten.
 // Dry-run is the default; the receipt lists every edit with the bytes it removes, every review-only flag and the hits.
-import { chmodSync, existsSync, lstatSync, readdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { applyEdits, planFixes, RULE_IDS } from './autofix.core.ts';
 import type { Edit, RuleId } from './autofix.core.ts';
+import { writeFileWhole } from '../contract/contract.api.ts';
 
 export interface AutofixOptions {
   readonly root: string; readonly apply: boolean; readonly rules?: readonly RuleId[]; readonly files?: readonly string[]
@@ -38,15 +39,9 @@ export function sourceFiles(root: string): string[] {
 /** Replaces `path` with `next` only if it still holds `before`; keeps its mode; never leaves a staged copy behind. */
 export function writeAtomic(path: string, before: string, next: string): void {
   if (!lstatSync(path).isFile() || readFileSync(path, 'utf8') !== before) throw new Error(`source changed since it was planned: ${path}`);
-  const staging = `${path}.${process.pid}.autofix.tmp`;
-  writeFileSync(staging, next, { flag: 'wx', mode: 0o600 });
-  try {
-    chmodSync(staging, lstatSync(path).mode);
+  writeFileWhole(path, next, { follow: false, beforeRename: () => {
     if (readFileSync(path, 'utf8') !== before) throw new Error(`source changed since it was planned: ${path}`);
-    renameSync(staging, path);
-  } finally {
-    if (existsSync(staging)) unlinkSync(staging);
-  }
+  } });
 }
 
 export function runAutofix(o: AutofixOptions): AutofixReceipt {

@@ -2,8 +2,9 @@
 // stamp is unchanged, so a warm lookup stats instead of reading; ctime moves on every write and `touch -d` cannot set
 // it back. The whole-tree key (input kind T) hashes every file outside the generated and vendored directories.
 import { createHash } from 'node:crypto';
-import { lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { lstatSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { writeFileWhole } from '../contract/contract.api.ts';
 import { listFiles } from './glob.ts';
 import { parseStamps, readJson } from './parse.ts';
 import type { Input, Stamp } from './parse.ts';
@@ -50,10 +51,7 @@ export function openHashes(root: string, storeFile: string, portable = false): H
     return treeKey;
   };
   const save = (): void => {
-    mkdirSync(dirname(storeFile), { recursive: true });
-    const tmp = `${storeFile}.${process.pid}.tmp`;
-    writeFileSync(tmp, `${JSON.stringify({ schema: 'siso.test-hashes/1', files: Object.fromEntries(stamps) })}\n`);
-    renameSync(tmp, storeFile);
+    writeFileWhole(storeFile, `${JSON.stringify({ schema: 'siso.test-hashes/1', files: Object.fromEntries(stamps) })}\n`, { mkdir: true });
   };
   return { file, tree, save, refresh: () => { treeKey = null; } };
 }

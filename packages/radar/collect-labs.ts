@@ -5,10 +5,10 @@
 // re-hashes every blob and checks every derived atom's byte ranges against it, with zero network calls.
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
-import { appendFile, link, mkdir, open, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { appendFile, link, mkdir, open, readFile, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isRecord, parseStrictJson, sha256 } from '../contract/contract.api.ts';
+import { isRecord, parseStrictJson, sha256, writeFileWhole } from '../contract/contract.api.ts';
 
 export type Custody = 'local-raw' | 'reference-only' | 'unavailable';
 const CUSTODY: readonly Custody[] = ['local-raw', 'reference-only', 'unavailable'];
@@ -115,9 +115,7 @@ async function fetchHop(source: LabSource, url: string, hopsLeft: number, signal
 
 async function writeManifest(storeDir: string, captures: readonly Capture[]): Promise<void> {
   const sorted = captures.toSorted((a, b) => a.sourceId.localeCompare(b.sourceId) || a.sha256.localeCompare(b.sha256));
-  const tmp = join(storeDir, `.manifest-${randomBytes(6).toString('hex')}.tmp`);
-  await writeFile(tmp, canonicalJson({ captures: sorted, schema: MANIFEST_SCHEMA }), { flag: 'wx' });
-  await rename(tmp, join(storeDir, 'manifest.json'));
+  writeFileWhole(join(storeDir, 'manifest.json'), canonicalJson({ captures: sorted, schema: MANIFEST_SCHEMA }));
 }
 
 /** Fetches one source and archives its exact raw bytes; returns the immutable capture entry. */

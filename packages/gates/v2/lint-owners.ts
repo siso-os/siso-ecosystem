@@ -2,11 +2,10 @@
 // Both rule engines are file-local, so each file's findings are cached under a content address (tool install stamps, the
 // oxlint config, sgconfig + every rule file, this module, the file's path and bytes). Any 1-byte change is a miss.
 import { spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { field, isRecord, parseJson, sha256 } from '../../contract/contract.api.ts';
+import { field, isRecord, parseJson, sha256, writeFileWhole } from '../../contract/contract.api.ts';
 import { asFinding, type Finding, type Severity } from './types.ts';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
@@ -124,14 +123,7 @@ export function readLintEntry(path: string, id: string): Split | null {
   });
 }
 function writeLintEntry(path: string, id: string, split: Split): void {
-  const tmp = `${path}.${process.pid}.${randomUUID()}.tmp`;
-  const ok = tryNull(() => {
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(tmp, JSON.stringify({ schema: SCHEMA, id, v2: split.v2, kit: split.kit }), { flag: 'wx' });
-    renameSync(tmp, path);
-    return true;
-  });
-  if (!ok) rmSync(tmp, { force: true });
+  tryNull(() => writeFileWhole(path, JSON.stringify({ schema: SCHEMA, id, v2: split.v2, kit: split.kit }), { mkdir: true }));
 }
 // Attribute each finding to the scanned file it names; a finding naming no scanned file means nothing is stored.
 function perFile(files: readonly string[], split: Split): Map<string, { v2: Finding[]; kit: Finding[] }> | null {

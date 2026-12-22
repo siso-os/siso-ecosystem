@@ -1,10 +1,10 @@
 // First-parent replay is static by default. Only --seed-recall executes historical code, in disposable copies.
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, lstatSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { mapBounded, readJsonFile } from '../contract/contract.api.ts';
+import { mapBounded, readJsonFile, writeFileWhole } from '../contract/contract.api.ts';
 import { safeRepoPath } from '../host/index.ts';
 import { changedLines, mutationVerdict, planMutants, runGroup, type DiffLine } from '../teeth/mutants.api.ts';
 import { affected, DEFAULT_GLOBS, discover, makeGraph, manifestCore, MANIFESTS, metadataGroup, siblingTests, testGlobs } from '../testloop/index.ts';
@@ -184,12 +184,7 @@ function writeReceipt(repo: string, file: string, json: string): void {
     path = join(path, part);
     if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error('--out cannot follow a symlink');
   }
-  mkdirSync(dirname(path), { recursive: true });
-  const temp = mkdtempSync(join(dirname(path), '.pr-bench-'));
-  try {
-    writeFileSync(join(temp, 'receipt'), json);
-    renameSync(join(temp, 'receipt'), path);
-  } finally { rmSync(temp, { recursive: true }); }
+  writeFileWhole(path, json, { mkdir: true, follow: false });
 }
 
 const USAGE = 'usage: siso ci pr-bench [--replay N] [--repo DIR] [--json] [--out FILE] [--fail-on-fallback-pct P] [--seed-recall K]\n';

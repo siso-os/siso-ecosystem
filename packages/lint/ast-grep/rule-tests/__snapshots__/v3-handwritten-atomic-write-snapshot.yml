@@ -1,0 +1,44 @@
+id: v3-handwritten-atomic-write
+snapshots:
+  "function f(p: string) { const tmp = `${p}.tmp`; writeFileSync(tmp, 'x'); renameSync(tmp, p); }":
+    labels:
+    - source: renameSync(tmp, p)
+      style: primary
+      start: 73
+      end: 91
+    - source: writeFileSync(tmp, 'x')
+      style: secondary
+      start: 48
+      end: 71
+    - source: "{ const tmp = `${p}.tmp`; writeFileSync(tmp, 'x'); renameSync(tmp, p); }"
+      style: secondary
+      start: 22
+      end: 94
+  "function f(p: string) { const tmp = p + '.tmp'; const fd = openSync(tmp, 'wx'); closeSync(fd); renameSync(tmp, p); }":
+    labels:
+    - source: renameSync(tmp, p)
+      style: primary
+      start: 95
+      end: 113
+    - source: openSync(tmp, 'wx')
+      style: secondary
+      start: 59
+      end: 78
+    - source: "{ const tmp = p + '.tmp'; const fd = openSync(tmp, 'wx'); closeSync(fd); renameSync(tmp, p); }"
+      style: secondary
+      start: 22
+      end: 116
+  "function f(p: string) { try { writeFileSync(`${p}.1`, 'x'); renameSync(`${p}.1`, p); } catch {} }":
+    labels:
+    - source: renameSync(`${p}.1`, p)
+      style: primary
+      start: 60
+      end: 83
+    - source: writeFileSync(`${p}.1`, 'x')
+      style: secondary
+      start: 30
+      end: 58
+    - source: "{ writeFileSync(`${p}.1`, 'x'); renameSync(`${p}.1`, p); }"
+      style: secondary
+      start: 28
+      end: 86

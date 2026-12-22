@@ -1,11 +1,12 @@
 import { spawnSync } from 'node:child_process';
-import { createHash, randomUUID } from 'node:crypto';
-import { mkdirSync, appendFileSync, existsSync, lstatSync, readlinkSync, readFileSync, writeFileSync, renameSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { appendFileSync, existsSync, lstatSync, readlinkSync, readFileSync } from 'node:fs';
 import { arch, cpus, hostname, platform } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { lower, higher, isCategory, units, object, parsed } from './categories.ts';
 import type { Reading } from './categories.ts';
 import { hash } from './measure.ts';
+import { writeFileWhole } from '../contract/contract.api.ts';
 
 export interface Context {
   repo: string; sha: string | null; checkout: string | null; version: string | null; tag: string | null; dirty: boolean | null;
@@ -80,16 +81,7 @@ function validate(v: unknown): asserts v is Snapshot {
   throw new Error('invalid snapshot schema, provenance or readings');
 }
 
-export function atomic(path: string, data: string) {
-  mkdirSync(dirname(path), { recursive: true });
-  const tmp = path + '.' + randomUUID();
-  try {
-    writeFileSync(tmp, data, { flag: 'wx' });
-    renameSync(tmp, path);
-  } finally {
-    rmSync(tmp, { force: true });
-  }
-}
+export const atomic = (path: string, data: string): void => writeFileWhole(path, data, { mkdir: true });
 export const json = (v: unknown): string => JSON.stringify(v, null, 2) + '\n';
 const reference = (s: string) => Buffer.from(hash(s), 'hex').toString('base64url');
 
