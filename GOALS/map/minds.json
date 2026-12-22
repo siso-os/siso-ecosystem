@@ -7,6 +7,12 @@
    "id": "minds/splitting-work",
    "question": "When should work be split between many agents, and when should one do it all?",
    "also": "multi agent orchestration subagents parallel decomposition",
+   "asked": [
+    "use several agents or one",
+    "run agents in parallel",
+    "is a multi agent system worth it",
+    "more people on a late project"
+   ],
    "ideal": "Many agents beat the best one alone, at any size of task.",
    "needs": [
     "minds/handing-over",
@@ -49,6 +55,11 @@
    "id": "minds/handing-over",
    "question": "What should one agent hand to the next?",
    "also": "handoff context structured output summary artifact",
+   "asked": [
+    "what should the agent report back",
+    "hand the task to another agent",
+    "lost information between two workers"
+   ],
    "ideal": "Nothing that matters is lost, and nothing else is passed on.",
    "needs": []
   },
@@ -56,6 +67,11 @@
    "id": "minds/same-files",
    "question": "How do many agents change the same code without colliding?",
    "also": "worktree isolation merge conflict file ownership concurrent edits",
+   "asked": [
+    "two agents edited the same file",
+    "agents overwrite each other",
+    "git worktree for each agent"
+   ],
    "ideal": "A thousand work at once, and none can tell that the others are there.",
    "needs": [
     "form/boundaries"
@@ -92,6 +108,11 @@
    "id": "minds/different-views",
    "question": "How do you get truly different opinions from models that think alike?",
    "also": "ensemble diversity debate correlated errors cross-model review",
+   "asked": [
+    "all the models say the same thing",
+    "get a second opinion",
+    "ask the model to argue against it"
+   ],
    "ideal": "What one misses, another sees, and being wrong together is rare and measured.",
    "needs": [
     "truth/models-as-judges"
@@ -101,6 +122,11 @@
    "id": "minds/when-to-ask",
    "question": "When should an agent stop and ask a person?",
    "also": "human in the loop escalation approval autonomy",
+   "asked": [
+    "the agent keeps asking me",
+    "the agent guessed when it should have asked",
+    "when should it stop for approval"
+   ],
    "ideal": "It asks only what a person alone can decide, once, with a recommendation.",
    "needs": [
     "trust/agents-with-power"
@@ -110,6 +136,12 @@
    "id": "minds/good-tools",
    "question": "What tools should an agent have, and what shape should they be?",
    "also": "tool design mcp function calling agent computer interface",
+   "asked": [
+    "which tools should I give the agent",
+    "how do I design a command line tool",
+    "too many MCP tools",
+    "tool output is too long"
+   ],
    "ideal": "The obvious use of a tool is the right one, and a wrong use says how to fix it.",
    "needs": []
   },
@@ -117,6 +149,11 @@
    "id": "minds/how-much-harness",
    "question": "How much should be built around a model, and how much left to it?",
    "also": "agent harness scaffolding bitter lesson loop",
+   "asked": [
+    "do we need an agent framework",
+    "how much scaffolding around the model",
+    "simple loop or a complex workflow"
+   ],
    "ideal": "The frame holds what must be certain, and shrinks with every better model.",
    "needs": [
     "growth/stronger-models"
@@ -126,6 +163,12 @@
    "id": "minds/instructions",
    "question": "How do you write instructions that agents really follow?",
    "also": "system prompt agents.md rules skills instruction following",
+   "asked": [
+    "how do I write a good prompt",
+    "agent ignores my rules",
+    "what goes in CLAUDE.md or AGENTS.md",
+    "system prompt is too long"
+   ],
    "ideal": "A few words change the behaviour, every time, and we can show that they do.",
    "needs": [
     "memory/letting-go"
@@ -162,6 +205,11 @@
    "id": "minds/which-model",
    "question": "Which model should do which job?",
    "also": "model routing cascade cost quality small models",
+   "asked": [
+    "which model is best for coding",
+    "cheap model or expensive one",
+    "when to use the small model"
+   ],
    "ideal": "Each job goes to the cheapest model that will get it right, and we know before we start.",
    "needs": [
     "growth/fair-tests"
@@ -171,10 +219,35 @@
    "id": "minds/nobody-watching",
    "question": "How can agents work for days with nobody watching?",
    "also": "autonomous agents overnight supervision recovery stuck loop",
+   "asked": [
+    "run an agent overnight",
+    "it stopped in the night and nobody noticed",
+    "agent stuck in a loop"
+   ],
    "ideal": "They finish, or stop safely and say why, and the morning holds no surprises.",
    "needs": [
     "memory/long-jobs",
     "trust/agents-with-power"
+   ]
+  },
+  {
+   "id": "minds/disagreeing",
+   "question": "How do people who disagree about code decide well and stay on good terms?",
+   "also": "code review feedback team conflict manager standards bikeshedding culture",
+   "asked": [
+    "my boss or manager wants something bad",
+    "how do I say no",
+    "a colleague refuses to follow the standard",
+    "arguing in code review",
+    "how do I give feedback without being rude",
+    "team wastes time on trivial arguments",
+    "convince management",
+    "working with a difficult developer",
+    "who is to blame for a bug"
+   ],
+   "ideal": "The best argument wins whoever makes it, and both people want to work together again.",
+   "needs": [
+    "truth/facts-or-guesses"
    ]
   }
  ]

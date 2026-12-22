@@ -7,6 +7,11 @@
    "id": "growth/improving-itself",
    "question": "How does a system improve itself without fooling itself?",
    "also": "recursive self improvement eval holdout ratchet goodhart",
+   "asked": [
+    "system that improves itself",
+    "agent rewrites its own prompt",
+    "self improving loop got worse"
+   ],
    "ideal": "Each round is really better, on tests that it could not see.",
    "needs": [
     "growth/fair-tests",
@@ -17,6 +22,11 @@
    "id": "growth/stronger-models",
    "question": "What should be thrown away when a stronger model arrives?",
    "also": "model upgrade ablation harness obsolete prompt removal",
+   "asked": [
+    "a new model came out, what do we change",
+    "old workarounds for a weak model",
+    "is this harness still needed"
+   ],
    "ideal": "The same day, everything that only helped a weaker model is gone.",
    "needs": [
     "growth/fair-tests",
@@ -27,6 +37,12 @@
    "id": "growth/new-tools",
    "question": "How do you take up a better tool without falling for hype?",
    "also": "technology adoption benchmark evaluation trial radar",
+   "asked": [
+    "should we switch to the new framework",
+    "is it hype",
+    "upgrade now or wait",
+    "try a tool safely"
+   ],
    "ideal": "Every better tool is in use the week it appears, and no worse one ever is.",
    "needs": [
     "growth/fair-tests",
@@ -37,6 +53,12 @@
    "id": "growth/fair-tests",
    "question": "How do you run a comparison you can trust?",
    "also": "experiment design controlled comparison ab test ablation sample size",
+   "asked": [
+    "A/B test it",
+    "which one is faster, compare fairly",
+    "is the difference real or luck",
+    "how many runs do I need"
+   ],
    "ideal": "The answer would be the same if someone who hoped for the opposite ran it.",
    "needs": [
     "truth/facts-or-guesses"
@@ -73,6 +95,12 @@
    "id": "growth/whole-field",
    "question": "How do you keep up with everything the world already knows?",
    "also": "literature review research distillation expert opinion disagreement",
+   "asked": [
+    "keep up with new papers",
+    "too much news",
+    "what is the state of the art",
+    "follow the field"
+   ],
    "ideal": "Nothing is solved here that was already solved elsewhere.",
    "needs": [
     "memory/right-moment",
@@ -83,11 +111,35 @@
    "id": "growth/better-with-use",
    "question": "How does every use make it better for the next person?",
    "also": "feedback loop telemetry data flywheel learning from usage",
+   "asked": [
+    "learn from what users do",
+    "use feedback to improve it",
+    "get better every time it runs"
+   ],
    "ideal": "Each question asked and each failure met leaves the answer better.",
    "needs": [
     "memory/never-twice",
     "truth/real-users"
    ]
+  },
+  {
+   "id": "growth/great-engineers",
+   "question": "How does a person become a truly great engineer?",
+   "also": "deliberate practice learning career mentoring skill expertise craft",
+   "asked": [
+    "how do I become a better programmer",
+    "am I a good developer",
+    "what should every programmer know",
+    "senior and junior developer difference",
+    "should I program in my spare time",
+    "how do I learn to code faster",
+    "which books or exercises",
+    "is my career stuck",
+    "job interview for a developer",
+    "how to stay productive and focused"
+   ],
+   "ideal": "Anyone willing can see the next skill worth learning, practise it on real work and know that they improved.",
+   "needs": []
   }
  ]
 }

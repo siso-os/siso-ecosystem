@@ -61,8 +61,8 @@ function main(argv: string[]): number {
     // What other systems collected about building software. Private to each machine, so it lives outside the repo.
     const feeds = resolve(v.feeds ?? process.env['SISO_ASK_FEEDS'] ?? join(homedir(), '.siso', 'ask-feeds'));
     const r = loadShelf(repo, own, feeds).ask(rest.join(' '), limit, v.also ?? []);
-    const { question, known, records, problem, heard: leads } = r;
-    const body = { schema: 'siso.kb-ask/1', question, known, records, answers: answerLines(r), problem, leads };
+    const { question, known, records, problem, heard: leads } = r, near = r.near.map((p) => ({ id: p.id, question: p.question }));
+    const body = { schema: 'siso.kb-ask/1', question, known, records, answers: answerLines(r), problem, near, leads };
     remember({ question, known, problem: problem?.id ?? '' });
     out(v.json ? `${JSON.stringify(body, null, 1)}\n` : formatAnswer(r));
     return r.known || v.json ? 0 : 1; // JSON carries `known`; a caller reading it should not also have to catch an exit code

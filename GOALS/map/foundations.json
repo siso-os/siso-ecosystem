@@ -7,6 +7,12 @@
    "id": "foundations/staying-up",
    "question": "How does a service stay up when parts of it fail?",
    "also": "reliability redundancy failover slo error budget",
+   "asked": [
+    "one service fails and everything goes down",
+    "third party API is down",
+    "what if the server crashes",
+    "high availability"
+   ],
    "ideal": "Any one part can die at any moment, and no user notices.",
    "needs": [
     "foundations/seeing-inside",
@@ -17,6 +23,12 @@
    "id": "foundations/too-much",
    "question": "What should a system do when more is asked than it can handle?",
    "also": "rate limiting backpressure load shedding overload queue",
+   "asked": [
+    "traffic spike took us down",
+    "rate limit users",
+    "queue keeps growing",
+    "too many requests"
+   ],
    "ideal": "It serves what it can at full speed, and turns the rest away politely and at once.",
    "needs": []
   },
@@ -24,6 +36,12 @@
    "id": "foundations/doing-it-twice",
    "question": "How do you repeat an action safely when you cannot tell whether it worked?",
    "also": "retry backoff idempotency key exactly once duplicate webhook",
+   "asked": [
+    "customer was charged twice",
+    "retry after a timeout",
+    "webhook arrives twice",
+    "double click sends the form twice"
+   ],
    "ideal": "Doing it a hundred times has the same effect as doing it once.",
    "needs": [],
    "today": [
@@ -63,6 +81,12 @@
    "id": "foundations/long-work",
    "question": "How should work that takes minutes or days be run?",
    "also": "background job queue durable workflow scheduler cron",
+   "asked": [
+    "run a job in the background",
+    "the task takes ten minutes",
+    "cron job or queue",
+    "job died half way, continue it"
+   ],
    "ideal": "It survives every restart, runs once, and anybody can see where it is.",
    "needs": [
     "foundations/doing-it-twice"
@@ -72,6 +96,12 @@
    "id": "foundations/which-database",
    "question": "Which database should this use?",
    "also": "postgres sqlite database choice storage",
+   "asked": [
+    "Postgres or Mongo",
+    "SQL or NoSQL",
+    "why use a database and not files",
+    "is SQLite enough"
+   ],
    "ideal": "One plain choice fits nearly everything, and the few exceptions are known by their numbers.",
    "needs": [
     "form/data-shape"
@@ -81,6 +111,12 @@
    "id": "foundations/bringing-it-back",
    "question": "How do you make sure lost data can always be brought back?",
    "also": "backup restore drill point in time recovery disaster recovery",
+   "asked": [
+    "do our backups work",
+    "I dropped the table",
+    "get deleted data back",
+    "how often to back up"
+   ],
    "ideal": "Everything can be put back as it was a minute ago, and that was rehearsed today.",
    "needs": []
   },
@@ -88,6 +124,13 @@
    "id": "foundations/seeing-inside",
    "question": "How do you know what a system is doing right now?",
    "also": "logging metrics tracing observability structured logs",
+   "asked": [
+    "what should I log",
+    "log levels, debug or trace",
+    "find out what happened in production",
+    "structured logging",
+    "add monitoring"
+   ],
    "ideal": "Any question about what happened can be answered without shipping new code.",
    "needs": [],
    "today": [
@@ -127,6 +170,11 @@
    "id": "foundations/waking-people",
    "question": "When should something wake a person?",
    "also": "alert fatigue paging on call symptom based alerting",
+   "asked": [
+    "too many alerts",
+    "what should page me at night",
+    "nobody noticed it was down"
+   ],
    "ideal": "A person is woken only when users are hurt and only they can help.",
    "needs": [
     "foundations/seeing-inside"
@@ -136,6 +184,13 @@
    "id": "foundations/running-cost",
    "question": "How close to nothing can it cost to run?",
    "also": "cloud cost serverless scale to zero egress self hosting",
+   "asked": [
+    "cloud bill is too high",
+    "cheapest way to host this",
+    "free tier",
+    "AWS, Azure or Google",
+    "do we need a server"
+   ],
    "ideal": "Cost follows use exactly, and no use costs nothing.",
    "needs": []
   },
@@ -143,6 +198,12 @@
    "id": "foundations/machines-agreeing",
    "question": "How do several machines agree on one thing?",
    "also": "consensus replication distributed lock consistency leader election",
+   "asked": [
+    "two servers both think they are the leader",
+    "lock across machines",
+    "same clock on every server",
+    "share a counter between servers"
+   ],
    "ideal": "They agree when they must, and nobody waits when they need not.",
    "needs": [
     "form/one-truth"
@@ -152,6 +213,12 @@
    "id": "foundations/same-everywhere",
    "question": "How do you make every machine the same?",
    "also": "infrastructure as code reproducible environment container configuration drift",
+   "asked": [
+    "works on my machine",
+    "set up a new laptop or server the same way",
+    "docker or not",
+    "different versions on each machine"
+   ],
    "ideal": "A new machine is ready in a minute and cannot differ.",
    "needs": []
   },
@@ -159,10 +226,34 @@
    "id": "foundations/stale-answers",
    "question": "When is a slightly old answer good enough?",
    "also": "cache invalidation ttl stale while revalidate caching",
+   "asked": [
+    "cache shows old data",
+    "when do I clear the cache",
+    "how long should it be cached",
+    "page does not update"
+   ],
    "ideal": "Everything is answered from close by, and nobody ever acts on an old fact that matters.",
    "needs": [
     "form/one-truth"
    ]
+  },
+  {
+   "id": "foundations/the-machine-below",
+   "question": "What must you know about the machine underneath?",
+   "also": "compiler interpreter memory cache processor floating point runtime garbage collection operating system",
+   "asked": [
+    "how does a compiler work",
+    "what does the operating system do",
+    "what is a closure",
+    "float or double",
+    "why is my program so large or using so much memory",
+    "is garbage collection slow",
+    "how does a virtual machine or interpreter run code",
+    "how does an event loop or thread work",
+    "bytes and big or little endian"
+   ],
+   "ideal": "Whoever needs a layer can see what it really does, and nobody else has to think about it.",
+   "needs": []
   }
  ]
 }

@@ -7,6 +7,12 @@
    "id": "speed/fast-tests",
    "question": "How can every test that matters run in seconds?",
    "also": "test selection caching sharding parallel tests ci speed",
+   "asked": [
+    "tests take forever",
+    "make the test suite faster",
+    "run only the tests that matter",
+    "CI takes twenty minutes"
+   ],
    "ideal": "Only what a change can affect runs, at once, and the answer arrives before you look away.",
    "needs": [
     "truth/flaky-tests"
@@ -16,6 +22,13 @@
    "id": "speed/fast-builds",
    "question": "How can a build cost only what changed?",
    "also": "incremental build cache remote cache compile time",
+   "asked": [
+    "the build is slow",
+    "cache the build",
+    "rebuild only what changed",
+    "npm install takes ages",
+    "docker image build is slow"
+   ],
    "ideal": "Nothing is ever built twice, by anyone, on any machine.",
    "needs": [
     "foundations/same-everywhere"
@@ -25,6 +38,12 @@
    "id": "speed/many-changes",
    "question": "How do hundreds of changes land in a day without breaking main?",
    "also": "merge queue trunk based development ci batching conflicts",
+   "asked": [
+    "merge queue is slow",
+    "main is always broken",
+    "too many pull requests waiting",
+    "everyone breaks the build"
+   ],
    "ideal": "Every change that is right lands within minutes, main is always right, and nobody waits in line.",
    "needs": [
     "speed/fast-tests",
@@ -57,6 +76,13 @@
    "id": "speed/going-live",
    "question": "How does a finished change reach users in a minute, safely?",
    "also": "continuous deployment canary rollback feature flag progressive delivery",
+   "asked": [
+    "how do we deploy",
+    "release without downtime",
+    "deploy on Friday",
+    "roll out to a few users first",
+    "feature flags"
+   ],
    "ideal": "It is live in a minute, on a few people first, and takes itself back when they are worse off.",
    "needs": [
     "truth/real-users",
@@ -67,6 +93,12 @@
    "id": "speed/small-steps",
    "question": "How small should one change be?",
    "also": "pull request size small batches stacked changes",
+   "asked": [
+    "how big should a pull request be",
+    "how often should I commit",
+    "split a large change",
+    "break a project into tasks"
+   ],
    "ideal": "One idea per change, each one safe to ship alone.",
    "needs": []
   },
@@ -74,6 +106,12 @@
    "id": "speed/feels-instant",
    "question": "What makes an app feel instant?",
    "also": "web performance latency core web vitals prefetch optimistic update",
+   "asked": [
+    "the page feels slow",
+    "app is laggy when I click",
+    "load time is bad",
+    "show something before the data arrives"
+   ],
    "ideal": "Every tap answers within a tenth of a second, on an old phone with a poor connection.",
    "needs": [
     "speed/slow-queries",
@@ -84,6 +122,13 @@
    "id": "speed/slow-queries",
    "question": "Why is the database slow, and how do you find out?",
    "also": "query plan index n+1 queries connection pool postgres",
+   "asked": [
+    "query is slow",
+    "which index do I need",
+    "database is at full CPU",
+    "too many queries on one page",
+    "open one connection for every query"
+   ],
    "ideal": "A slow query is caught before it ships, by the same data sizes it will meet.",
    "needs": [
     "form/data-shape"
@@ -93,6 +138,12 @@
    "id": "speed/finding-the-slow-part",
    "question": "How do you find what is really slow?",
    "also": "profiling flame graph latency percentiles tracing benchmark",
+   "asked": [
+    "why is my program slow",
+    "how do I profile this",
+    "is micro optimisation worth it",
+    "what is taking all the time"
+   ],
    "ideal": "The machine names the one part that is worth fixing, and says how much you would gain.",
    "needs": [
     "foundations/seeing-inside"
@@ -102,10 +153,54 @@
    "id": "speed/agents-starting",
    "question": "How can an agent begin useful work at once in code it has never seen?",
    "also": "agent onboarding repo map codebase context orientation",
+   "asked": [
+    "find my way around a large code base",
+    "new developer on the project, where to start",
+    "agent wastes time reading files",
+    "understand code I did not write"
+   ],
    "ideal": "Its first edit is in the right place, after reading almost nothing.",
    "needs": [
     "memory/right-moment",
     "form/simple"
+   ]
+  },
+  {
+   "id": "speed/versions-of-code",
+   "question": "How should versions of the code be kept and brought together?",
+   "also": "git version control branch merge rebase commit monorepo release tag",
+   "asked": [
+    "how should we use git branches",
+    "squash or keep commits",
+    "merge or rebase",
+    "one repository or several",
+    "should large files or images go in git",
+    "version numbers and release tags",
+    "my branch depends on another branch",
+    "merge conflicts all the time",
+    "git or another version control system"
+   ],
+   "ideal": "Any past state comes back in seconds, and bringing work together is never a job of its own.",
+   "needs": [
+    "speed/small-steps"
+   ]
+  },
+  {
+   "id": "speed/how-long",
+   "question": "How long will it take, and how do you say so honestly?",
+   "also": "estimation story points deadline planning scope quality tradeoff",
+   "asked": [
+    "my boss wants an estimate",
+    "how do I estimate a task",
+    "story points or days",
+    "do it right or do it fast",
+    "the project is late, what do we do",
+    "how much time should tests take",
+    "what is an epic, a story and a feature"
+   ],
+   "ideal": "The answer is a range taken from what really happened to work like it.",
+   "needs": [
+    "truth/facts-or-guesses"
    ]
   }
  ]
