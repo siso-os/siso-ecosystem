@@ -4,11 +4,11 @@
 //   2 Physical-Floor Measured Benchmarks  packages/radar/{benchmarks,floors,candidates}.json
 //   3 Assumption Battleground             ASSUMPTIONS.json
 //   4 God Questions Observatory           GOD-QUESTIONS/registry/*.json
-//   5 Feature & Receipt Matrix            feature-map.json + docs/receipts/*.json
+//   5 Feature & Receipt Matrix            feature-map.json + .siso/receipts/features/*.json
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadRegistry, type Question } from '../../god-questions/index.ts';
-import { featureProven, isRecord, parseFeatureMap, parseJson, parseReceipt } from '../../contract/contract.api.ts';
+import { featureProven, isRecord, parseFeatureMap, parseJson, parseReceipt, RECEIPTS_DIR } from '../../contract/contract.api.ts';
 import type { Feature, Receipt } from '../../contract/contract.api.ts';
 import { inputsSha, walk } from '../../truth/index.ts';
 
@@ -111,13 +111,13 @@ export interface FeatureStatus { feature: Feature; state: FeatureState; why: str
 export interface FeaturesView { rows: FeatureStatus[]; proven: number; orphanReceipts: string[] }
 
 function receiptOf(repo: string, id: string): { receipt: Receipt | null; state: 'ok' | 'missing' | 'invalid'; why: string } {
-  const file = join(repo, 'docs/receipts', `${id}.json`);
-  if (!existsSync(file)) return { receipt: null, state: 'missing', why: `no docs/receipts/${id}.json; run siso-prove --only ${id}` };
-  const raw = readJson<unknown>(repo, `docs/receipts/${id}.json`);
+  const file = join(repo, RECEIPTS_DIR, `${id}.json`);
+  if (!existsSync(file)) return { receipt: null, state: 'missing', why: `no ${RECEIPTS_DIR}/${id}.json; run siso-prove --only ${id}` };
+  const raw = readJson<unknown>(repo, `${RECEIPTS_DIR}/${id}.json`);
   if (isMissing(raw)) return { receipt: null, state: 'invalid', why: raw.missing };
   const r = parseReceipt(raw);
   if (!r.ok) return { receipt: null, state: 'invalid', why: r.error };
-  if (r.value.feature !== id) return { receipt: null, state: 'invalid', why: `docs/receipts/${id}.json is the receipt of ${r.value.feature}` };
+  if (r.value.feature !== id) return { receipt: null, state: 'invalid', why: `${RECEIPTS_DIR}/${id}.json is the receipt of ${r.value.feature}` };
   return { receipt: r.value, state: 'ok', why: '' };
 }
 
@@ -134,7 +134,7 @@ export function featuresView(repo: string): FeaturesView | Missing {
     return { feature, state: p.proven ? 'proven' : p.why.startsWith('stale') ? 'stale' : 'invalid', why: p.proven ? null : p.why, receipt: got.receipt };
   });
   const ids = new Set(parsed.value.features.map((f) => `${f.id}.json`));
-  const dir = join(repo, 'docs/receipts');
+  const dir = join(repo, RECEIPTS_DIR);
   const files = existsSync(dir) ? readdirSync(dir).filter((n) => n.endsWith('.json')).toSorted() : [];
   return { rows, proven: rows.filter((r) => r.state === 'proven').length, orphanReceipts: files.filter((n) => !ids.has(n)) };
 }

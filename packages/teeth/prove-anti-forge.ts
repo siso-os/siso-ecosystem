@@ -383,7 +383,7 @@ export async function main(argv: readonly string[]): Promise<number> {
   }
   if (values.only !== undefined) features = features.filter((f) => f.id === values.only);
   if (values.shard !== undefined) {
-    // A CI matrix's share, balanced on each feature's last proof cost (docs/receipts ms); its jobs list 1/n..n/n
+    // A CI matrix's share, balanced on each feature's known proof cost; its jobs list 1/n..n/n
     // (workflow/proof-shard holds that).
     const shard = parseShard(values.shard);
     if (shard === null || values.only !== undefined) {

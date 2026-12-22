@@ -4,7 +4,7 @@
   "reviewBy": "2027-03-09",
   "neutralised": "No person, host or home path. Locations are env vars: $DATA_ROOT (the private data root) and $SISO_BEDROCK_DIR (this checkout). Every figure comes from the 2026-12-09 integration report and the Frontier-6 brief and was NOT re-measured here, so each row is UNVERIFIED until a receipt is named.",
   "grade": "UNVERIFIED",
-  "principle": "Bedrock never imports or names the SISO-side adapter repo. The adapter talks to bedrock only through exit codes, .out/ and docs/receipts/*.json, and fills any name or path from env.",
+  "principle": "Bedrock never imports or names the SISO-side adapter repo. The adapter talks to bedrock only through exit codes, .out/ and the receipts of a release, and fills any name or path from env.",
   "ci": {
     "seam": "One line in the CI runner's SH_SUITES list. The suite file reads $SISO_BEDROCK_DIR, runs `npm ci && npm run verify && npm test`, and exits non-zero on any failure. An absent checkout is named and skipped through the runner's LAPTOP_ONLY idiom, never a silent pass.",
     "adapterEnv": { "SISO_BEDROCK_DIR": "the bedrock checkout", "BEDROCK_MIN_FREE_GIB": "10 (disk floor, see storage.diskFloor)", "PG_BIN": "the PG16 bin directory" },
@@ -55,7 +55,7 @@
       "Sync the Acme committed tree; pipe `git -C $SISO_BEDROCK_DIR archive HEAD` over ssh into $BOX_BEDROCK_DIR on the box (reads, writes nothing in bedrock).",
       "On the box: apt install, the sysctl, docker pull, export PG_BIN and CRUCIBLE_REPO.",
       "`npm ci && npm run verify && npm test && npm run gates && npm run prove && npm run crucible`, no retries.",
-      "Pull .out and docs/receipts back into a folder named with the arch; the trap destroys the box."
+      "Pull .out and .siso/receipts back into a folder named with the arch; the trap destroys the box."
     ],
     "passCriteria": ["uname -m is x86_64", "npm test: 0 failed and 0 skipped (bwrap, traced-cache, PG16 and PG18 PREPARE ran for real)", "crucible within its 5.0 s budget, 112/112 capability keys, planted migration turns the gate red, Acme git status unchanged", "no leftover box in the status listing"],
     "residualRisks": ["The PG16 path and the sysctl name are standard Ubuntu 24.04 facts that were asserted, not executed.", "git archive piped over ssh is unproven until the first run; the uname step fails fast."]

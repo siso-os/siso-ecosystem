@@ -116,7 +116,7 @@ describe('feature matrix: read-only, derived from the contract', () => {
     'feature-map.json': { version: 2, features: [{ id: 'a.one', module: 'a', kind: 'flow', title: 'One', harm: 2, paths: ['packages/a/*.ts'], verifier: 'node --test packages/a/a.test.ts', planted: ['M-1'] }] },
     'packages/a/a.test.ts': 'export {}', 'packages/a/a.ts': 'export const a = 1;',
   });
-  const receipt = (d: string, over: Readonly<Record<string, unknown>> = {}) => put(d, { 'docs/receipts/a.one.json': {
+  const receipt = (d: string, over: Readonly<Record<string, unknown>> = {}) => put(d, { '.siso/receipts/features/a.one.json': {
     schema: 'siso.feature-receipt/2', feature: 'a.one', verifier: 'node --test packages/a/a.test.ts',
     runs: [{ exit: 0, harnessOk: true, tests: 1 }, { exit: 0, harnessOk: true, tests: 1 }], inputs: inputsSha(d, ['packages/a/*.ts']), planted: { mutants: ['M-1'], killed: ['M-1'] }, ...over,
   } });
@@ -131,7 +131,7 @@ describe('feature matrix: read-only, derived from the contract', () => {
     receipt(d, { feature: 'other' }); assert.equal(rows(d).rows[0]?.state, 'invalid');
   });
   test('an unreadable receipt is invalid and a receipt without a feature is an orphan', (t) => {
-    const d = makeTmp(t); fixture(d); put(d, { 'docs/receipts/a.one.json': '{not json', 'docs/receipts/gone.json': {} });
+    const d = makeTmp(t); fixture(d); put(d, { '.siso/receipts/features/a.one.json': '{not json', '.siso/receipts/features/gone.json': {} });
     const v = rows(d); assert.equal(v.rows[0]?.state, 'invalid'); assert.deepEqual(v.orphanReceipts, ['gone.json']);
   });
   test('the old per-package feature shape (no version, no harm) is refused, never half-read', (t) => {

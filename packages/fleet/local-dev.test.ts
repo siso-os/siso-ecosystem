@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { makeTmp, put } from '../../test-support/support.ts';
@@ -25,7 +25,7 @@ test('runLocalTry forwards target and extra args to siso-grade and reports usage
   assert.deepEqual(JSON.parse(readFileSync(join(target, 'seen.json'), 'utf8')), ['--repo', target, '--json']);
 });
 
-test('runShip runs prove, check --push, and oss-check with --repo and fails when a wall fails', async (t) => {
+test('runShip runs check --push and oss-check with the private list, fails when either fails, and commits nothing', async (t) => {
   const root = makeTmp(t, 'ship-walls');
   const previous = process.env['SISO_OSS_DENY_FILE'];
   t.after(() => {
@@ -36,27 +36,19 @@ test('runShip runs prove, check --push, and oss-check with --repo and fails when
   put(root, {
     'package.json': { type: 'module' },
     'deny.txt': 'fixture-only',
-    'docs/receipts/a.json': '{}',
     'bin/siso-flywheel-fresh.ts': 'process.exitCode = 1;', // the merge queue certifies releases: ship never asks
-    'packages/truth/bin/siso-prove.ts': "import { writeFileSync } from 'node:fs'; writeFileSync('prove.args', process.argv.slice(2).join(' '));",
-    'bin/siso-check.ts': 'process.exitCode = 0;',
+    'packages/truth/bin/siso-prove.ts': 'process.exitCode = 1;', // the pull request proves every feature live: nor this
+    'bin/siso-check.ts': "import { writeFileSync } from 'node:fs'; writeFileSync('check.args', process.argv.slice(2).join(' '));",
     'bin/siso-oss-check.ts': "import { writeFileSync } from 'node:fs'; writeFileSync('oss.args', process.argv.slice(2).join(' ')); process.exitCode = 0;",
   });
-  spawnSync('git', ['init', '-q'], { cwd: root });
-  spawnSync('git', ['add', '.'], { cwd: root });
-  spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'init'], { cwd: root });
+  const git = (...args: string[]): string => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: root, encoding: 'utf8' }).stdout;
+  git('init', '-q'); git('add', '.'); git('commit', '-qm', 'init');
   assert.equal(await runShip(root), 0);
-  assert.equal(readFileSync(join(root, 'prove.args'), 'utf8'), '--check');
-  assert.match(readFileSync(join(root, 'oss.args'), 'utf8'), /^--repo \. --accept /);
+  assert.equal(readFileSync(join(root, 'check.args'), 'utf8'), '--push');
+  assert.match(readFileSync(join(root, 'oss.args'), 'utf8'), /^--repo \. --accept .* --require-deny --deny-file .*deny\.txt$/);
+  assert.equal(git('rev-list', '--count', 'HEAD').trim(), '1');
   put(root, { 'bin/siso-check.ts': 'process.exitCode = 1;' });
   assert.equal(await runShip(root), 1);
-
-  rmSync(join(root, 'oss.args'));
-  put(root, {
-    'packages/truth/bin/siso-prove.ts':
-      "import { writeFileSync } from 'node:fs'; writeFileSync('prove.args', process.argv.slice(2).join(' ')); process.exitCode = 1;",
-  });
+  put(root, { 'bin/siso-check.ts': 'process.exitCode = 0;', 'bin/siso-oss-check.ts': 'process.exitCode = 1;' });
   assert.equal(await runShip(root), 1);
-  assert.match(readFileSync(join(root, 'prove.args'), 'utf8'), /--stale/, 'a stale proof is run again');
-  assert.equal(existsSync(join(root, 'oss.args')), false, 'a proof that fails stops ship before the walls');
 });

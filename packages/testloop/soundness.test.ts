@@ -115,9 +115,9 @@ test('version and generated JSON edits reach declarations and traced inputs, res
   const root = fixture(t, "import { readFileSync } from 'node:fs'; readFileSync('unrelated');");
   put(root, { 'package.json': { version: '1' } });
   git(root, 'add', '.'); git(root, 'commit', '-qm', 'manifest');
-  put(root, { 'package.json': { version: '2' }, 'docs/proof/a.json': {}, 'docs/receipts/b.json': {}, 'docs/flywheel/RUN-2.json': {} });
+  put(root, { 'package.json': { version: '2' }, 'docs/proof/a.json': {}, '.siso/receipts/features/b.json': {}, 'docs/flywheel/RUN-2.json': {} });
   assert.deepEqual(selected(root, null), []);
-  for (const path of ['package.json', 'docs/proof/a.json', 'docs/receipts/b.json', 'docs/flywheel/RUN-2.json']) {
+  for (const path of ['package.json', 'docs/proof/a.json', '.siso/receipts/features/b.json', 'docs/flywheel/RUN-2.json']) {
     const entry = { mode: 'trace', file: 'test.ts', inputs: [{ path, kind: 'O' }], states: ['before'], key: 'k', salt: 's', tests: 1, ms: 1 } as const;
     assert.deepEqual(selected(root, entry), ['test.ts']);
   }

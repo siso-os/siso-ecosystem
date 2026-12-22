@@ -123,5 +123,5 @@
     "step2": "Bulk-retire everything older than 30 days with no inbound link from a permanent doc to `_data/archive/2026-12-<slug>/`, listing paths in one receipt JSON.",
     "step3": "Turn the check on for new files only; let the baseline shrink."
   },
-  "generatedDocs": "Docs generated from code (the labs page, route tables, MODEL.json) are built on demand into .out/docs or a CI artifact and are never committed, so they have no TTL and no --check diff; docs/receipts/<id>.json (one file per feature) is the only committed generated record."
+  "generatedDocs": "Docs generated from code (the labs page, route tables, MODEL.json) are built on demand into .out/docs or a CI artifact and are never committed, so they have no TTL and no --check diff. Proof receipts are the same: each run writes its own under .siso, and a release carries its set as a download."
 }

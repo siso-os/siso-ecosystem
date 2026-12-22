@@ -93,7 +93,7 @@ function features(m: Model): string {
   const v = m.cockpit.features;
   if (isMissing(v)) return section('sec-features', '5 · Feature & Receipt Matrix', none(v, 'the feature map'));
   const rows: Cell[][] = v.rows.map((r) => [r.feature.id, r.feature.kind, r.feature.title, pill(r.state, r.state === 'proven' ? 'ok' : r.state === 'stale' ? 'warn' : 'bad'), r.receipt ? `${r.receipt.runs.length} run(s) · ${r.receipt.planted.killed.length}/${r.receipt.planted.mutants.length} planted killed` : '—', r.receipt ? `${r.receipt.inputs.files} files · ${r.receipt.inputs.sha256.slice(0, 12)}` : '—', r.why ?? '']);
-  return section('sec-features', '5 · Feature & Receipt Matrix', `<p class="muted"><b>${v.proven}/${v.rows.length}</b> proven. One receipt file per feature in <code>docs/receipts/</code>; "proven" is derived from the receipt, never written into the feature map.${v.orphanReceipts.length ? ` Orphan receipts: ${h(v.orphanReceipts.join(', '))}.` : ''}</p>${tbl(['Feature', 'Kind', 'Title', 'State', 'Runs', 'Inputs', 'Why not proven'], rows)}`);
+  return section('sec-features', '5 · Feature & Receipt Matrix', `<p class="muted"><b>${v.proven}/${v.rows.length}</b> proven. One receipt file per feature in <code>.siso/receipts/features/</code>, never committed; "proven" is derived from the receipt, never written into the feature map.${v.orphanReceipts.length ? ` Orphan receipts: ${h(v.orphanReceipts.join(', '))}.` : ''}</p>${tbl(['Feature', 'Kind', 'Title', 'State', 'Runs', 'Inputs', 'Why not proven'], rows)}`);
 }
 
 export function renderHtml(m: Model): string {
