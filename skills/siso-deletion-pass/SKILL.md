@@ -38,6 +38,8 @@ NAME="${NAME:?part to check}"
 git -C "$FLEET" grep -n -e "$NAME" -- . ':!*.lock' | head -20
 ```
 
+For code, `node bin/siso.ts connected --repo "$FLEET"` names what no running program uses, also when an index file lists it.
+
 `git grep` searches every tracked file, including scripts with no extension; `--include` patterns skip those.
 Check scars before removing a guard: a guard listed in `$FLEET/SCARS.json` goes only when its `safeToDeleteWhen`
 condition holds.
