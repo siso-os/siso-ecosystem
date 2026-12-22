@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { makeTmp, put, ROOT } from '../../test-support/harness.ts';
 import { runSuite } from './suite.ts';
@@ -15,16 +15,17 @@ const run = async (root: string): Promise<Record<string, string>> => {
   return Object.fromEntries(files.map((f) => [f.file, f.status]));
 };
 async function until(what: string, done: () => boolean): Promise<void> {
-  for (let i = 0; i < 1500 && !done(); i++) await sleep(20);
+  for (let i = 0; i < 600 && !done(); i++) await sleep(20);
   assert.ok(done(), `never happened: ${what}`);
 }
 /** A test that says it began, then holds until told to go on, or until this test's folder is gone. */
-const held = (began: string, go: string, first = ''): string => `import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+const held = (began: string, go: string, first = '', last = ''): string => `import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { test } from 'node:test';
 test('held', async () => {
   ${first}
   writeFileSync(${JSON.stringify(began)}, '');
   while (existsSync(${JSON.stringify(began)}) && !existsSync(${JSON.stringify(go)})) await new Promise((r) => setTimeout(r, 20));
+  ${last}
 });`;
 
 test('a run that is killed keeps every pass it had already proved', async (t) => {
@@ -43,13 +44,22 @@ test('a run that is killed keeps every pass it had already proved', async (t) =>
   assert.deepEqual(await run(repo), { 'test/quick.test.ts': 'cached', 'test/slow.test.ts': 'pass' });
 });
 
-test('a file edited while its first run was going is not green for the new bytes', async (t) => {
+const READS_ONE = "if (readFileSync('data.txt', 'utf8') !== 'one') throw Error('not one');";
+/** Runs a test of data.txt that is edited once the run has begun, and says what the next run makes of `later`. */
+async function editedMidRun(t: TestContext, source: (began: string, go: string) => string, was: string, now: string, later: string): Promise<void> {
   const repo = makeTmp(t, 'edited'), out = makeTmp(t, 'signals'), began = join(out, 'began'), go = join(out, 'go');
-  put(repo, { 'data.txt': 'one', 'test/reads.test.ts': held(began, go, "if (readFileSync('data.txt', 'utf8') !== 'one') throw Error('not one');") });
+  put(repo, { 'data.txt': was, 'test/reads.test.ts': source(began, go) });
   const first = run(repo);
-  await until('the test has read the file', () => existsSync(began));
-  put(repo, { 'data.txt': 'two' });
+  await until('the test has begun', () => existsSync(began));
+  put(repo, { 'data.txt': now });
   writeFileSync(go, '');
   assert.deepEqual(await first, { 'test/reads.test.ts': 'pass' });
+  put(repo, { 'data.txt': later });
   assert.deepEqual(await run(repo), { 'test/reads.test.ts': 'fail' });
+}
+test('a file broken during a run is not green: the test had read it before', async (t) => {
+  await editedMidRun(t, (began, go) => held(began, go, READS_ONE), 'one', 'two', 'two');
+});
+test('a file mended during a run and broken again after is not green: the test read the mended one', async (t) => {
+  await editedMidRun(t, (began, go) => held(began, go, '', READS_ONE), 'two', 'one', 'two');
 });

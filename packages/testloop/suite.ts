@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseJson } from '../contract/contract.api.ts';
 import { verifyManifestV2, type TracedAction, type InputSpec } from './manifest.ts';
-import { inputDigester, manifestContext, lookup, persist, runnerHash, saltOf, snapshot } from './cache.ts';
+import { drop, inputDigester, manifestContext, lookup, persist, runnerHash, saltOf, snapshot } from './cache.ts';
 import { MANIFESTS } from './changed.ts';
 import { classify } from './classify.ts';
 import type { Isolation } from './classify.ts';
@@ -215,10 +215,11 @@ export async function runSuite(o: SuiteOptions): Promise<SuiteResult> {
       return nested ? { run: await invoke(job.inv, { ...base, tracer: null }), traced: null, nested } : { run: first, traced: 'ftrace', nested: null };
     };
     // A pass is saved the moment its job ends, so a run that is stopped (a time limit, Ctrl-C, a cancelled job) loses only what was
-    // still going. The whole-tree key is taken before anything runs: an edit made meanwhile leaves the pass under the old bytes.
-    if (toRun.some((r) => r.closure.io)) hashes.tree();
-    const shareable: { row: (typeof rows)[number]; ms: number }[] = [];
-    const save = ({ run, traced, nested }: Ran): void => {
+    // still going. A pass that rests on the whole tree stands only if the tree is the same before the run and after it.
+    const before = toRun.some((r) => r.closure.io) ? hashes.tree() : '';
+    const wholeTree: string[] = [], shareable: { row: (typeof rows)[number]; ms: number }[] = [];
+    await pool(jobs, Math.max(1, o.concurrency), async (job) => {
+      const { run, traced, nested } = await runJob(job);
       for (const res of run.results) {
         const row = byFile.get(res.file);
         if (!row) continue;
@@ -234,6 +235,7 @@ export async function runSuite(o: SuiteOptions): Promise<SuiteResult> {
               .toSorted((a, b) => (a.path === b.path ? (a.kind < b.kind ? -1 : 1) : a.path < b.path ? -1 : 1))
           : untraced ? withTree(row.graphInputs) : row.graphInputs;
         const s = settle(cacheDir, root, res, { salt: row.salt, mode: traced ? 'trace' : 'graph', inputs, startedAt: run.startedAt }, hashes);
+        if (s.stored && inputs.some((i) => i.kind === 'T')) wholeTree.push(res.file);
         const effects = traceEffects(run.trace ?? '', root);
         const clean = effects.complete && !effects.families.length && !effects.writes.length;
         if (o.collectTrace && traced === 'ftrace' && s.stored && run.envKeys && traceShareable(row.volatile, effects, run.envKeys)
@@ -256,10 +258,17 @@ export async function runSuite(o: SuiteOptions): Promise<SuiteResult> {
         const why = nested ? `ran untraced: it execs ${nested} itself, and tracers do not nest` : untraced ? `untraced: it execs ${untraced}` : '';
         results.set(res.file, { result: res, settled: { ...s, note: [why, s.note].filter(Boolean).join('; ') } });
       }
-    };
-    await pool(jobs, Math.max(1, o.concurrency), async (job) => { save(await runJob(job)); });
-    if (store) hashes.refresh();
-    for (const { row, ms } of shareable) greens.push({ actionId: sha256(row.file), key: portable(row).key, salt: row.salt, ms });
+    });
+    hashes.refresh();
+    const moved = wholeTree.length > 0 && hashes.tree() !== before;
+    for (const file of moved ? wholeTree : []) {
+      drop(cacheDir, file);
+      const ran = results.get(file);
+      if (ran) results.set(file, { ...ran, settled: { ...ran.settled, stored: false, note: 'a file changed during the run' } });
+    }
+    for (const { row, ms } of shareable) {
+      if (!moved || !row.closure.io) greens.push({ actionId: sha256(row.file), key: portable(row).key, salt: row.salt, ms });
+    }
   } finally {
     if (svc) svcClean = await svc.stop();
     rmSync(scratch, { recursive: true, force: true });
