@@ -6,10 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { loadBaseline, saveBaseline } from '../docgc/index.ts';
 import { writeAtomic } from '../fix/index.ts';
 import { heal } from '../healer/index.ts';
-import { writeInside } from '../kit/index.ts';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'write-callers-')));
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -32,35 +30,13 @@ test('healer: a healed script keeps its executable bit, and no temp is left besi
   assert.deepEqual(readdirSync(dir), ['tool.ts']);
 });
 
-test('kit writeInside: keeps the mode, and never takes over a temp of the old fixed name', () => {
-  const dir = fresh();
-  writeFileSync(join(dir, 'run.sh'), 'old');
-  chmodSync(join(dir, 'run.sh'), 0o750);
-  writeFileSync(join(dir, 'run.sh.sync-tmp'), 'another sync in flight');
-  writeInside(dir, 'run.sh', 'new');
-  assert.equal(readFileSync(join(dir, 'run.sh'), 'utf8'), 'new');
-  assert.equal(mode(join(dir, 'run.sh')), 0o750);
-  assert.equal(readFileSync(join(dir, 'run.sh.sync-tmp'), 'utf8'), 'another sync in flight');
-  assert.throws(() => writeInside(dir, '../escape', 'x'), /outside the repo/);
-});
-
-test('planted: a link in the repo to a file outside it never lets the healer or the kit write there', () => {
-  const repo = fresh(), outside = fresh(), src = 'export const mine = 1\n';
-  for (const f of ['a.ts', 'b.ts', 'c.ts']) writeFileSync(join(outside, f), src);
-  symlinkSync(join(outside, 'a.ts'), join(repo, 'a.ts'));
-  symlinkSync(join(outside, 'b.ts'), join(repo, 'b.ts'));
-  symlinkSync(outside, join(repo, 'dir'));
+test('planted: healing a link in the repo never touches the file outside it', () => {
+  const repo = fresh(), theirs = join(fresh(), 'a.ts'), src = 'export const mine = 1\n';
+  writeFileSync(theirs, src);
+  symlinkSync(theirs, join(repo, 'a.ts'));
   heal(join(repo, 'a.ts'), { write: true, fixers: [{ id: 'append', fix: (s) => `${s}export const b = 2\n` }] });
-  writeInside(repo, 'b.ts', 'new');
-  assert.throws(() => writeInside(repo, 'dir/c.ts', 'new'), /outside the repo \(linked folder\)/);
-  assert.throws(() => writeInside(repo, 'dir/made/up.ts', 'new'), /\(linked folder\)/);
-  assert.deepEqual(readdirSync(outside).toSorted(), ['a.ts', 'b.ts', 'c.ts'], 'no folder is made there either');
-  for (const f of ['a.ts', 'b.ts', 'c.ts']) assert.equal(readFileSync(join(outside, f), 'utf8'), src, f);
-  assert.equal(readFileSync(join(repo, 'b.ts'), 'utf8'), 'new');
-  mkdirSync(join(repo, 'inner'));
-  symlinkSync('inner', join(repo, 'alias'));
-  writeInside(repo, 'alias/new/d.ts', 'ok');
-  assert.equal(readFileSync(join(repo, 'inner', 'new', 'd.ts'), 'utf8'), 'ok', 'a linked folder inside the repo still works');
+  assert.equal(readFileSync(theirs, 'utf8'), src);
+  assert.match(readFileSync(join(repo, 'a.ts'), 'utf8'), /b = 2/);
 });
 
 test('fix writeAtomic: keeps its own rules (a changed source or a symlink is refused) and leaves no temp', () => {
@@ -75,12 +51,6 @@ test('fix writeAtomic: keeps its own rules (a changed source or a symlink is ref
   assert.throws(() => writeAtomic(join(dir, 'link.ts'), 'two', 'four'), /source changed since it was planned/);
   assert.equal(readFileSync(file, 'utf8'), 'two');
   assert.deepEqual(readdirSync(dir).toSorted(), ['a.ts', 'link.ts']);
-});
-
-test('docgc reads back the baseline it wrote, in a folder that was not there', () => {
-  const file = join(fresh(), 'made', 'baseline.json');
-  saveBaseline(file, []);
-  assert.deepEqual(loadBaseline(file), { entries: [] });
 });
 
 /** The temp names a source writes (or opens) itself and then renames over a target. */

@@ -87,6 +87,12 @@ test('planted: a failure before the rename leaves the target as it was and no te
   assert.deepEqual(readdirSync(dir), ['keep.txt']);
 });
 
+test('a write that never starts reports its own error, not one from the clean-up', () => {
+  const dir = fresh(), nothing: unknown = undefined;
+  assert.throws(() => writeFileWhole(join(dir, 'f'), nothing as string), { code: 'ERR_INVALID_ARG_TYPE' });
+  assert.deepEqual(readdirSync(dir), []);
+});
+
 test('planted: a rename that fails (the target is a directory) leaves no temp behind', () => {
   const dir = fresh();
   mkdirSync(join(dir, 'taken'));
