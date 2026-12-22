@@ -99,7 +99,9 @@
     "merge queue is slow",
     "main is always broken",
     "too many pull requests waiting",
-    "everyone breaks the build"
+    "everyone breaks the build",
+    "why does merging take so long",
+    "why is my change still not merged"
    ],
    "ideal": "Every change that is right lands within minutes, main is always right, and nobody waits in line.",
    "needs": [
@@ -107,6 +109,11 @@
     "minds/same-files"
    ],
    "today": [
+    {
+     "says": "Measure where the time goes before you speed up the checks. Here the checks were 18% of it. Almost half passed before the last push. A change nobody had to push again landed in 9 minutes, the others in 30.",
+     "sure": "shown",
+     "from": "corpus/strata/19-agents-at-work.json#S19-051"
+    },
     {
      "says": "Test each change together with the ones ahead of it, not only by itself. Two changes can both pass and still break main.",
      "sure": "said",

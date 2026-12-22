@@ -642,6 +642,21 @@
    ]
   },
   {
+   "id": "S19-051",
+   "status": "CANDIDATE",
+   "title": "Where the Time Goes Between Opening a Change and Landing It",
+   "summary": "Before you speed up the checks, measure how often a change is sent back. That was the largest part here.",
+   "principle": "A change that is right the first time lands in minutes. Most of the wait is the second try.",
+   "physics": "Read from GitHub on 22 Dec 2026 for the last 45 changes that went through this repo's merge queue. The median took 20 minutes from opening to landing, and the slowest took over an hour. Of all those minutes, 47% passed before the last push, so before the change was in its final form. The checks took 18%, waiting for somebody to send it to the queue 12%, and the queue 23%. The 16 changes nobody pushed to again took 9 minutes at the median. The 29 that were pushed to again took 30. Of those 29, 13 took a version number, or a new one, after they were opened. The other common reasons were a planted fault no test noticed and small house rules, such as a line that is too long. We had expected the wait before the queue to matter most. At the median it was one minute. What limits it: one repo, two days, all by agents, and part of the time before a last push is good work after a review.",
+   "bedrockMapping": "A change no longer carries a version number (node bin/siso.ts release due). GOALS/map/speed.json, speed/many-changes. See S19-050 for how often changes collide.",
+   "tags": [
+    "merging",
+    "merge queue",
+    "lead time",
+    "measured"
+   ]
+  },
+  {
    "id": "S19-042",
    "status": "CANDIDATE",
    "title": "One Step in Eight Only Looked Whether Something Was Finished, Alive or Had Room",
