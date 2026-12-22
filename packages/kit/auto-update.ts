@@ -17,10 +17,10 @@ export interface CheckReport { readonly schema: string; readonly upToDate: boole
 export interface UpdateOptions { readonly upstreamVersion?: string; readonly remote?: string; readonly minFreeGb?: number }
 export interface EdgeRef { readonly ref: string; readonly findings: UpdateFinding[] }
 export interface DeliverOptions {
-  readonly kitRoot?: string; readonly ref?: string; readonly dryRun?: boolean; readonly syncCmds?: readonly (readonly string[])[]
+  readonly kitRoot?: string; readonly ref?: string | undefined; readonly dryRun?: boolean | undefined; readonly syncCmds?: readonly (readonly string[])[]
   readonly doctorCmd?: readonly string[]; readonly frozen?: readonly string[]
   /** Leave the client's own tests to its pull request: the result is then never `readyToAutoMerge` by itself. */
-  readonly skipVerify?: boolean
+  readonly skipVerify?: boolean | undefined
 }
 export interface DeliverResult {
   readonly ok: boolean; readonly reason?: string; readonly ref?: string; readonly from?: string; readonly base?: string
@@ -246,9 +246,8 @@ export function deliverMain(args: readonly string[]): number {
       + '  env: SISO_DELIVER_ENV=VAR1,VAR2 adds allowlisted env vars for child commands\n');
     return 2;
   }
-  const { ref, 'dry-run': dryRun = false, 'skip-verify': skipVerify = false } = parsed.values;
-  const opts: DeliverOptions = { dryRun, skipVerify, ...(ref === undefined ? {} : { ref }) };
-  const res = deliverEdge(resolve(target), opts);
+  const { ref, 'dry-run': dryRun, 'skip-verify': skipVerify } = parsed.values;
+  const res = deliverEdge(resolve(target), { ref, dryRun, skipVerify });
   process.stdout.write(`${JSON.stringify(res, null, 2)}\n`);
   return res.ok ? 0 : 1;
 }
