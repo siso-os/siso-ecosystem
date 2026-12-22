@@ -975,7 +975,8 @@ export async function main(argv: readonly string[]): Promise<number> {
       for (const k of r.removed) process.stdout.write(`  removed ${k}: the kit no longer ships it\n`);
       for (const k of r.repinned) process.stdout.write(`  repinned ${k}: it named the previous engine commit\n`);
       for (const k of r.left) {
-        process.stdout.write(`  left ${k}: the kit no longer ships it and it is not as the kit stamped it, so it stays; delete it if nothing uses it\n`);
+        process.stdout.write(`  left ${k}: the kit no longer ships it, but it was edited here or sits outside the kit's own folders, so it stays;`
+          + ' delete it if nothing uses it\n');
       }
       return r.kept.length ? 1 : 0;
     }

@@ -85,9 +85,11 @@ function run(agent: string, want: string | null, task: string, dir: string): Pro
     let tail = '', acted = false, stopped = false;
     const stop = (): void => { if (!stopped && p.pid !== undefined) { stopped = true; process.kill(-p.pid, 'SIGTERM'); } };
     const timer = setTimeout(stop, TIMEOUT_MS);
-    const finish = (code: number | null): void => {
+    // An agent that acted and ran out of time counts as it stands: without the right skill it is a miss. One that never acted
+    // (no login, no network) says nothing about skills.
+    const finish = (): void => {
       clearTimeout(timer);
-      done({ agent, want, opened: [...opened], worked: acted && (code === 0 || opened.size > 0), seconds: Math.round((performance.now() - t0) / 1000) });
+      done({ agent, want, opened: [...opened], worked: acted, seconds: Math.round((performance.now() - t0) / 1000) });
     };
     p.stdout.setEncoding('utf8').on('data', (chunk: string) => {
       const lines = (tail + chunk).split('\n');
@@ -98,7 +100,7 @@ function run(agent: string, want: string | null, task: string, dir: string): Pro
       }
       if (want === null ? opened.size > 0 : opened.has(want)) stop();
     });
-    p.on('error', () => { finish(null); }).on('close', finish);
+    p.on('error', finish).on('close', finish);
   });
 }
 
