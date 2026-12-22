@@ -13,7 +13,7 @@ import { skillIndex, skillMain, skillsProblem } from './skills.ts';
 import { goldNotConfigured, readGoldConfig, runGoldGate, runStaticGoldChecks } from './gold-gate.ts';
 import { main as toolchainMain } from './toolchain.ts';
 import { checkDrift, checkReachabilityAt, scanHarnessSources } from '../rewrite-gates/index.ts';
-import { checkLocks, childEnv, PLANE_PATHS, proveMain } from '../teeth/index.ts';
+import { checkLocks, childEnv, PLANE_PATHS, proveMain, tapFailures } from '../teeth/index.ts';
 import { classifyTestTiers, inspectEveryTestRuns, scanProdStubs, walk, type RealityFinding } from '../truth/index.ts';
 
 const REPO_KINDS = ['client', 'pack', 'data', 'source', 'core'] as const;
@@ -1029,7 +1029,8 @@ export async function main(argv: readonly string[]): Promise<number> {
     }
     const r = await verify(dir, { ...opts, noTypecheck: v['no-typecheck'], noTest: v['no-test'] });
     print(r.findings);
-    if (r.tests.code !== 0) process.stdout.write(`${r.tests.out.trim().split('\n').slice(-6).join('\n')}\n`);
+    // The last lines are only the counts, so the failing tests are named first.
+    if (r.tests.code !== 0) process.stdout.write(`${[...tapFailures(r.tests.out), ...r.tests.out.trim().split('\n').slice(-6)].join('\n')}\n`);
     const tests = /strict-test-assert: (GREEN|RED) \(([^)]*)\)/.exec(r.tests.out);
     const tcLabel = v['no-typecheck'] ? 'skipped (--no-typecheck)' : r.typecheck ? 'clean' : 'red';
     const testLabel = v['no-test'] ? 'skipped (--no-test)' : tests ? `${tests[1] ?? ''}: ${tests[2] ?? ''}` : `exit ${String(r.tests.code)}`;
