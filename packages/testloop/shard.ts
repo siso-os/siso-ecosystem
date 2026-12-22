@@ -8,13 +8,18 @@ import { UNKNOWN_MS } from './plan.ts';
 
 export const TEST_COSTS = 'packages/testloop/test-costs.json';
 
+/** What a file cost in a CI run, for a machine that never ran it. */
+export function testCosts(root: string): (file: string) => number {
+  const raw = readJsonOrNull(join(root, TEST_COSTS));
+  return (file) => {
+    const ms = isRecord(raw) ? raw[file] : undefined;
+    return typeof ms === 'number' && ms > 0 ? ms : UNKNOWN_MS;
+  };
+}
+
 export function shardFiles(root: string, files: readonly string[], shard: string): Parsed<string[]> {
   const s = parseShard(shard);
   if (s === null) return err(`--shard ${shard}: i/n with 1 <= i <= n <= 64`);
-  const raw = readJsonOrNull(join(root, TEST_COSTS));
-  const mine = inShard([...new Set(files)].toSorted(), s, (file) => {
-    const ms = isRecord(raw) ? raw[file] : undefined;
-    return typeof ms === 'number' && ms > 0 ? ms : UNKNOWN_MS;
-  });
+  const mine = inShard([...new Set(files)].toSorted(), s, testCosts(root));
   return mine.length === 0 ? err(`--shard ${shard}: ${files.length} test file(s) leave this share empty`) : ok(mine);
 }

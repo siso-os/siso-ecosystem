@@ -16,13 +16,13 @@ import { makeGraph } from './graph.ts';
 import { loadMemory, saveMemory } from './memory.ts';
 import { manifestCore, readJson, testGlobs } from './parse.ts';
 import type { Input } from './parse.ts';
-import { plan, pool, UNKNOWN_MS } from './plan.ts';
+import { plan, pool } from './plan.ts';
 import { publish } from './remote-cache.ts';
 import { proofReader, publishGreens, readProofStore, type Green, type ProofStore } from './proof-store.ts';
 import { assessCacheability, closureVolatility, traceShareable } from './volatility.ts';
 import { readCiSigner } from './proof-envelope.ts';
 import { select } from './select.ts';
-import { shardFiles } from './shard.ts';
+import { shardFiles, testCosts } from './shard.ts';
 import { settle } from './settle.ts';
 import type { Settled } from './settle.ts';
 import { covers, openHashes, sha256 } from './state.ts';
@@ -190,7 +190,7 @@ export async function runSuite(o: SuiteOptions): Promise<SuiteResult> {
       else { jsTrace = JS_TRACE_HOOK; traceMode = { mode: 'js-trace', why: `${t.error}; using node:fs hook` }; }
     }
     const byFile = new Map(rows.map((r) => [r.file, r]));
-    const expected = (f: string): number => memory.timings.get(f) ?? byFile.get(f)?.found.entry?.ms ?? UNKNOWN_MS;
+    const committed = testCosts(root), expected = (f: string): number => memory.timings.get(f) ?? byFile.get(f)?.found.entry?.ms ?? committed(f);
     // The pure tier (shareable and zero-I/O: closure.io null) is keyed exactly by its import closure, so it never
     // needs the tracer: it runs in LPT shards with isolation none even under ftrace. Every other file runs alone.
     const canJs = (r: (typeof rows)[number]): boolean => Boolean(jsTrace && r.closure.io !== null && !r.closure.spawns);

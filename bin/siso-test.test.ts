@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { parseJson } from '../packages/contract/contract.api.ts';
+import { TEST_COSTS } from '../packages/testloop/index.ts';
 import { makeTmp, put, runTs } from '../test-support/harness.ts';
 
 test('siso-test advertises the service flags and keeps opt-in byte and token telemetry separate from JSON', (t) => {
@@ -42,4 +45,15 @@ test('siso-test --shard runs this runner\'s files and no others, and refuses a s
   assert.deepEqual(ran.map((files) => files.length).toSorted((a, b) => a - b), [1, 2]);
   assert.deepEqual(ran.flat().toSorted(), ['test/a.test.ts', 'test/b.test.ts', 'test/c.test.ts']);
   assert.match(run('3/2').stderr, /--shard 3\/2: i\/n/);
+});
+
+test('a machine that never ran the suite starts the costliest file first, by the committed costs', (t) => {
+  const repo = makeTmp(t, 'order'), log = join(repo, 'order.log');
+  const says = (name: string): string => `import { test } from 'node:test'; import { appendFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process'; test('t', () => { spawnSync('true'); appendFileSync(${JSON.stringify(log)}, '${name} '); });`;
+  put(repo, { 'test/a.test.ts': says('a'), 'test/b.test.ts': says('b'), 'test/c.test.ts': says('c'),
+    [TEST_COSTS]: { 'test/b.test.ts': 9000, 'test/c.test.ts': 5000 } });
+  const r = runTs('bin/siso-test.ts', ['--repo', repo, '--mode=cold', '--trace=off', '--concurrency=1'], { env: { CI: 'true', SISO_COMPACT: '0' } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(readFileSync(log, 'utf8'), 'b c a ');
 });
