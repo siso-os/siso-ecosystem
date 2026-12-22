@@ -71,30 +71,6 @@
         "allow approver update status @org"
       ]
     },
-    "approvals": {
-      "path": "/approvals", "table": "approvals", "primaryKey": "id",
-      "fields": {
-        "id":                 "uuid public generated",
-        "subject_kind":       "enum internal default=spend values=spend|invoice|work_item|document",
-        "subject_id":         "uuid internal required",
-        "amount_minor":       "bigint minor_money default=0 min=0",
-        "currency":           "text internal default=GBP min=3 max=3",
-        "status":             "enum internal default=draft values=draft|pending|approved|rejected|cancelled",
-        "requested_by":       "uuid internal required",
-        "first_approver_id":  "uuid internal nullable",
-        "second_approver_id": "uuid internal nullable",
-        "reason":             "text internal nullable max=280",
-        "created_at":         "timestamptz internal generated"
-      },
-      "scopes": { "org": "", "mine": "requested_by = claim:subject_id" },
-      "rules": [
-        "allow owner * * @org",
-        "allow staff list,get * @mine",
-        "allow staff create subject_kind,subject_id,amount_minor,currency,reason,requested_by @mine",
-        "allow approver list,get * @org",
-        "allow approver update status,first_approver_id,second_approver_id @org"
-      ]
-    },
     "documents": {
       "path": "/documents", "table": "documents", "primaryKey": "id",
       "fields": {

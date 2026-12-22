@@ -7,7 +7,7 @@
   "industry": "any",
   "currency": "GBP",
   "capabilities": {
-    "universal-starter.read": "See contacts, work items, invoices, approvals and documents",
+    "universal-starter.read": "See contacts, work items, invoices and documents",
     "universal-starter.write": "Create contacts, work items, invoices and documents",
     "universal-starter.approve": "Decide approvals (four-eyes: never your own request)",
     "universal-starter.pii": "Unmask contact personal data (privileged tier only)"
@@ -87,24 +87,6 @@
         { "id": "void", "name": "Void", "tone": "bad" }
       ]
     },
-    "approvals": {
-      "name": "Approval",
-      "plural": "Approvals",
-      "title": "reason",
-      "subtitle": "amount_minor",
-      "fields": {
-        "reason": { "label": "Reason", "type": "text" },
-        "subject_kind": { "label": "Subject", "type": "text" },
-        "amount_minor": { "label": "Amount", "type": "currency" }
-      },
-      "stages": [
-        { "id": "draft", "name": "Draft", "tone": "idle" },
-        { "id": "pending", "name": "Pending", "tone": "warn" },
-        { "id": "approved", "name": "Approved", "tone": "ok" },
-        { "id": "rejected", "name": "Rejected", "tone": "bad" },
-        { "id": "cancelled", "name": "Cancelled", "tone": "idle" }
-      ]
-    },
     "documents": {
       "name": "Document",
       "plural": "Documents",
@@ -126,18 +108,10 @@
       "id": "invoices", "name": "Invoices", "title": "Money owed and paid", "view": "board", "object": "invoices",
       "columns": ["number", "total_minor", "due_on"], "capability": "universal-starter.read"
     },
-    {
-      "id": "approvals", "name": "Approvals", "title": "Four-eyes queue", "view": "board", "object": "approvals",
-      "columns": ["reason", "amount_minor"], "capability": "universal-starter.approve"
-    },
     { "id": "documents", "name": "Documents", "title": "Custody-tracked files", "view": "list", "object": "documents", "columns": ["title", "sha256"] },
     { "id": "team", "name": "Team", "title": "Roles and agents", "view": "team" }
   ],
   "agents": [
-    {
-      "id": "approval-router", "name": "Approval router", "about": "Pings an approver who is not the requester when an approval is pending",
-      "role": "UNIVERSAL_STARTER_AGENT", "capabilities": ["universal-starter.read", "chat.write"], "on": "stage:approvals.pending"
-    },
     {
       "id": "invoice-chaser", "name": "Invoice chaser", "about": "Drafts a polite reminder when an invoice is issued",
       "role": "UNIVERSAL_STARTER_AGENT", "capabilities": ["universal-starter.read", "chat.write"], "on": "stage:invoices.issued"

@@ -86,14 +86,14 @@ describe("universal-starter pack (Layer 2 Day-0 kit)", () => {
     for (const f of ["pack.json", "demo.json", "edg.json", "discovery-intake.json"]) assert.deepEqual(scanLeaks(readText(PACK_DIR, f), f), []);
   });
 
-  test("graph covers the 5 universal entities: masked pii contacts, stateful work, integer invoices, 4-eyes approvals, sha256 documents", () => {
+  test("graph covers the 4 universal entities: masked pii contacts, stateful work, integer invoices, sha256 documents", () => {
     const graph = parseSpecText(readText(PACK_DIR, "edg.json"));
     const entity = (name: string) => {
       const e = graph.entities.find((x) => x.entity === name);
       assert.ok(e !== undefined, `missing entity ${name}`);
       return e;
     };
-    assert.deepEqual(graph.entities.map((e) => e.entity).toSorted(), ["approvals", "contacts", "documents", "invoices", "work_items"]);
+    assert.deepEqual(graph.entities.map((e) => e.entity).toSorted(), ["contacts", "documents", "invoices", "work_items"]);
     assert.equal(graph.entities.flatMap((e) => e.fields).some((f) => f.type === "float"), false, "no float column anywhere");
     const tag = (e: string, f: string): string => entity(e).fields.find((x) => x.name === f)?.tag ?? "absent";
     for (const f of ["email", "phone", "postal_address"]) assert.equal(tag("contacts", f), "pii", `contacts.${f}`);
@@ -103,7 +103,6 @@ describe("universal-starter pack (Layer 2 Day-0 kit)", () => {
     assert.equal(total?.tag, "minor_money");
     assert.equal(total?.type, "bigint");
     assert.ok(entity("invoices").fields.some((f) => f.name === "currency"));
-    for (const f of ["requested_by", "first_approver_id", "second_approver_id"]) assert.equal(tag("approvals", f), "internal", `approvals.${f}`);
     const sha = entity("documents").fields.find((f) => f.name === "sha256");
     assert.equal(sha?.min, 64);
     assert.equal(sha?.max, 64);
@@ -149,7 +148,9 @@ describe("birth: every client gets the Day-0 kit at commit #1", () => {
     assert.equal(mods["schema"], "siso.modules/2");
     const pins = arr(mods["modules"]).map(rec);
     assert.deepEqual(pins.map((m) => m["id"]), STARTER_MODULES.map(([id]) => id));
-    assert.deepEqual(pins.map((m) => m["id"]), ["ledger", "auth-capabilities", "audit-trail", "support-inbox"]);
+    assert.deepEqual(pins.map((m) => m["id"]), ["ledger", "auth-capabilities", "audit-trail", "support-inbox", "approvals"]);
+    const rules = readText(import.meta.dirname, "../approvals/approvals.pg.sql");
+    assert.equal(readText(dir, "db/approvals.sql"), rules, "the rules themselves, not a copy of the idea");
     for (const [i, m] of pins.entries()) {
       const blockId = STARTER_MODULES[i]?.[1] ?? "";
       const block = CATALOG.blocks.find((b) => b.id === blockId);

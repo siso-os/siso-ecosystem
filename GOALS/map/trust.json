@@ -121,6 +121,51 @@
    "next": "Take every route from the route list, call it as somebody with no rights, and demand a refusal."
   },
   {
+   "id": "trust/second-person",
+   "question": "How do you make sure that a second person really agreed?",
+   "also": "approval workflow four eyes maker checker dual control sign-off segregation of duties",
+   "asked": [
+    "two people have to sign off",
+    "approval before a payment goes out",
+    "nobody may approve their own request",
+    "the manager must approve it first",
+    "somebody changed the amount after it was approved",
+    "build an approval workflow"
+   ],
+   "ideal": "Somebody else looked at exactly what is going to happen and said yes in their own name, and then only that happens.",
+   "needs": [
+    "trust/what-may-you-do"
+   ],
+   "today": [
+    {
+     "says": "Let the database refuse a yes from the person who asked, a second yes from the same person, and a yes from a program.",
+     "sure": "held",
+     "from": "packages/approvals/approvals.pg.sql"
+    },
+    {
+     "says": "A yes belongs to one exact request. When the amount changes, everybody says yes again.",
+     "sure": "held",
+     "from": "packages/approvals/approvals.ts"
+    },
+    {
+     "says": "Write each yes on a line of its own that nobody can edit. A box on the request can be filled in by the wrong person, and changed.",
+     "sure": "held",
+     "from": "packages/approvals/approvals-pg.test.ts"
+    },
+    {
+     "says": "Show the amount and who gets it, not only \"do you want to continue?\". In 2020 three people at Citibank agreed to a payment that sent out 894 million dollars by mistake. The warning on the screen named no amount.",
+     "sure": "shown",
+     "from": "https://caselaw.findlaw.com/court/us-2nd-circuit/1911624.html"
+    }
+   ],
+   "gap": "Our rules know that a second person said yes. They cannot know whether that person looked.",
+   "failed": [
+    "Two boxes on the request, for a first and a second name. Our starting app had them until 22 December 2026. One person could ask, fill in both, and raise the amount afterwards: corpus/strata/20-paid-for-once.json"
+   ],
+   "disagree": null,
+   "next": "Let people approve made-up payments of which one in twenty is wrong. Count how many they stop, with the amount in large type and without."
+  },
+  {
    "id": "trust/strange-code",
    "question": "How do you run code that you do not trust?",
    "also": "sandbox isolation untrusted code container microvm",

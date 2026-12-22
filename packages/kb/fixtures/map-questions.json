@@ -365,6 +365,16 @@
    "q": "do invoice numbers have to follow on from each other",
    "also": "sequential number vat",
    "problem": "trust/sending-a-bill"
+  },
+  {
+   "q": "how do we make sure two people approve a payment",
+   "also": "four eyes maker checker",
+   "problem": "trust/second-person"
+  },
+  {
+   "q": "can the person who asked also approve it",
+   "also": "segregation of duties approval",
+   "problem": "trust/second-person"
   }
  ],
  "elsewhere": [
