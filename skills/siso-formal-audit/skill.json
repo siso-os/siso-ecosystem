@@ -1,1 +1,1 @@
-{"schema":"siso.skill-eval/1","machineGate":"packages/formal/bin/siso-formal.ts","skillSha256":"e1f8584dcfec59dd9b7dbf7682ca5cabaf1a169dae78008376aae57bc631bec0"}
+{"schema":"siso.skill-eval/1","machineGate":"packages/formal/bin/siso-formal.ts","skillSha256":"009e1d56ccbc403d5ff205c076e752e33b2a3bac677ff5fd3191917939fe1592","when":"proving a state machine, lock, lease or protocol cannot deadlock or lose a step."}

@@ -7,7 +7,7 @@ disable-model-invocation: true
 
 # siso-evidence-audit
 
-Store evidence, derive verdicts. A catalog that stored tier beside score drifted to 96.6% contradiction [PRIMARY: corpus/strata/11-design-system-and-universal-knowledge.json#S11-K01]. The audit
+Store evidence, derive verdicts. A catalog that stored tier beside score drifted to 96.6% contradiction [PRIMARY: $FLEET/corpus/strata/11-design-system-and-universal-knowledge.json#S11-K01]. The audit
 reports; it never rewrites labels on its own. Code: `$FLEET/packages/think/locator.ts`. Evidence: atoms S11-K01,
 S11-K02, S11-K05, S11-K06 in `$FLEET/corpus/strata/11-design-system-and-universal-knowledge.json`.
 
