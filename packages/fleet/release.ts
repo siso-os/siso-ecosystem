@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { isRecord, parseJson } from '../contract/contract.api.ts';
 import { checkOrWriteRepoMap } from './map-gen.ts';
-import { corpusIndexOf, runSyncMeta, STATUS_FILE, STATUS_MAX_BYTES, statusOf } from './sync-meta.ts';
+import { corpusIndexOf, STATUS_FILE, statusText } from './sync-meta.ts';
 
 export type BumpKind = 'patch' | 'minor';
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)$/;
@@ -73,35 +73,11 @@ function runCmd(cmd: string, args: readonly string[], cwd: string): { ok: boolea
   return { ok: r.status === 0, out: `${r.stdout ?? ''}${r.stderr ?? ''}` };
 }
 
-/** Update BEDROCK-STATUS.json deterministic fields without churning valid benchP50Ms timings. */
-function syncStatusIdempotent(repo: string): boolean {
-  const statusPath = join(repo, STATUS_FILE);
-  if (!existsSync(statusPath)) {
-    runSyncMeta(['--repo', repo]);
-    return true;
-  }
-  const prev = readFileSync(statusPath, 'utf8');
-  let parsed: unknown;
-  try { parsed = parseJson(prev); } catch { parsed = null; }
-  const bench = isRecord(parsed) && isRecord(parsed['benchP50Ms']) ? parsed['benchP50Ms'] : null;
-  if (!bench || Object.keys(bench).length !== 4) {
-    runSyncMeta(['--repo', repo]);
-    return readFileSync(statusPath, 'utf8') !== prev;
-  }
-  const det = statusOf(repo, false);
-  const next = `${JSON.stringify({ ...det, benchP50Ms: bench }, null, 2)}\n`;
-  if (Buffer.byteLength(next, 'utf8') > STATUS_MAX_BYTES) {
-    throw new Error(`${STATUS_FILE} exceeds ${STATUS_MAX_BYTES} bytes`);
-  }
-  if (next === prev) return false;
-  writeFileSync(statusPath, next);
-  return true;
-}
-
 function syncMeta(repo: string, changed: Set<string>): boolean {
   let dirty = false;
   if (existsSync(join(repo, 'shape-budget.json')) && existsSync(join(repo, 'skills'))) {
-    if (syncStatusIdempotent(repo)) { changed.add(STATUS_FILE); dirty = true; }
+    const [path, next] = [join(repo, STATUS_FILE), statusText(repo)];
+    if (!existsSync(path) || readFileSync(path, 'utf8') !== next) { writeFileSync(path, next); changed.add(STATUS_FILE); dirty = true; }
   }
   const idxRel = 'corpus/corpus-index.json';
   const idxAbs = join(repo, idxRel);

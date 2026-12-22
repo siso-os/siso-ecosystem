@@ -70,13 +70,13 @@ const PATTERNS: readonly PatternSpec[] = [
   },
   {
     kind: 'dynamic-telemetry',
-    regex: /"(?:elapsedMs|wallMs|benchP50Ms|grade100|latencyMs|durationMs|commitSha|headSha|gitSha|runId|run_id|sessionId)"\s*:/g,
+    regex: /"(?:elapsedMs|wallMs|grade100|latencyMs|durationMs|commitSha|headSha|gitSha|runId|run_id|sessionId)"\s*:/g,
     modes: 'text-json',
     fix: (t) => `Move dynamic telemetry key (${t}) to an append-only suffix block so static fields stay KV-cached.`,
   },
   {
     kind: 'dynamic-telemetry',
-    regex: /\b(?:elapsedMs|wallMs|benchP50Ms|grade100|latencyMs|commitSha|headSha|gitSha|runId|run_id)\s*[:=]/g,
+    regex: /\b(?:elapsedMs|wallMs|grade100|latencyMs|commitSha|headSha|gitSha|runId|run_id)\s*[:=]/g,
     modes: 'all',
     fix: (t) => `Move dynamic telemetry (${t}) to an append-only suffix block past the 60% static prefix.`,
   },

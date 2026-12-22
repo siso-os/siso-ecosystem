@@ -1,12 +1,6 @@
 {
   "version": "3.2.4",
   "grade100": 79,
-  "benchP50Ms": {
-    "ast-grep-1f": 75.9,
-    "oxlint-1f": 144.9,
-    "tsgo-warm": 632.7,
-    "unit-test-1f": 214.9
-  },
   "lintBudget": {
     "sourceLines": 76829,
     "lineLength": 160
