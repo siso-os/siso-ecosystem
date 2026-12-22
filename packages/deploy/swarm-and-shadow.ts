@@ -573,6 +573,7 @@ export async function shadowDiff(o: ShadowDiffOptions): Promise<ShadowDiffReport
   const pv = classifyOrigin(o.primary, policy)
   if (!pv.allowed && !(pv.kind === 'live' && o.allowLivePrimary)) throw new Refused(`REFUSED primary ${o.primary}: ${pv.reason}${pv.kind === 'live' ? ' (--allow-live-primary reads it with GET/HEAD only)' : ''}`)
   if (new URL(o.primary).origin === new URL(o.shadow).origin) throw new Refused('REFUSED: primary and shadow are the same origin')
+  if (o.paths.length === 0) throw new Refused('REFUSED: no --path to compare: nothing would be checked, and a vacuous green is red')
   for (const p of o.paths) if (!/^\/(?!\/)[^\s#\\]*$/.test(p) || p.split('/').includes('..')) throw new Refused(`path ${p} must start with one / and stay on the origin`)
   for (const k of Object.keys(o.headers)) if (/^(?:cookie|authorization|proxy-authorization)$/i.test(k)) throw new Refused(`REFUSED header ${k}: shadow diffs never carry credentials`)
   // One path at a time (never a burst at either origin): each path's pair is sampled together, then the next.

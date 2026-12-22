@@ -12,7 +12,7 @@ import { rmSync } from 'node:fs'
 import { createServer, request as httpRequest } from 'node:http'
 import type { IncomingHttpHeaders, IncomingMessage, OutgoingHttpHeaders } from 'node:http'
 import { request as httpsRequest } from 'node:https'
-import { isIP } from 'node:net'
+import { BlockList, isIP } from 'node:net'
 
 export interface CapRule {
   readonly id: string; readonly scheme?: 'http' | 'https'; readonly host: string; readonly port?: number
@@ -37,20 +37,33 @@ const HOP = new Set(['connection', 'keep-alive', 'proxy-authorization', 'proxy-c
   'transfer-encoding', 'upgrade', 'host', 'content-length', 'accept-encoding'])
 const METADATA_HOSTS = new Set(['metadata', 'metadata.google.internal', 'instance-data', 'metadata.azure.internal'])
 
-/** public, private (loopback, RFC 1918, CGNAT, unique-local, unspecified, multicast) or metadata (link-local). */
-export function addressClass(ip: string): 'public' | 'private' | 'metadata' {
-  const v4 = /^(?:::ffff:)?(\d+)\.(\d+)\.(\d+)\.(\d+)$/i.exec(ip)
-  if (v4) {
-    const [a = 0, b = 0] = v4.slice(1, 3).map(Number)
-    if (a === 169 && b === 254) return 'metadata'
-    const priv = a === 0 || a === 10 || a === 127 || a >= 224 || (a === 172 && b >= 16 && b < 32)
-      || (a === 192 && b === 168) || (a === 100 && b >= 64 && b < 128)
-    return priv ? 'private' : 'public'
+// Address ranges matched on the parsed bytes, so no spelling of an address slips past (`::ffff:a9fe:a9fe` is 169.254.169.254).
+// BlockList already reads an IPv4-mapped address as IPv4; the NAT64 prefix is added here, because an IPv6-only network
+// turns 64:ff9b::a9fe:a9fe into a real call to the metadata service. Ranges compared with T3 Code's hostClassification.ts.
+const ranges = (v4: readonly string[], v6: readonly string[]): BlockList => {
+  const list = new BlockList()
+  const add = (cidr: string, extra: number, before: string, family: 'ipv4' | 'ipv6'): void => {
+    const [net = '', bits = ''] = cidr.split('/')
+    list.addSubnet(before + net, Number(bits) + extra, family)
   }
-  const low = ip.toLowerCase()
-  if (/^fe[89ab]/.test(low) || low === 'fd00:ec2::254') return 'metadata'
-  if (low === '::1' || low === '::' || /^f[cd]/.test(low) || low.startsWith('ff')) return 'private'
-  return isIP(low) === 6 ? 'public' : 'private'
+  for (const c of v4) { add(c, 0, '', 'ipv4'); add(c, 96, '64:ff9b::', 'ipv6') }
+  for (const c of v6) add(c, 0, '', 'ipv6')
+  return list
+}
+const METADATA_RANGES = ranges(['169.254.0.0/16'], ['fe80::/10', 'fd00:ec2::254/128'])
+/** Loopback, RFC 1918, CGNAT, benchmark, multicast; then ::/96 (unspecified, ::1), local NAT64, 6to4, unique-local, site-local. */
+const PRIVATE_RANGES = ranges(
+  ['0.0.0.0/8', '10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '198.18.0.0/15', '224.0.0.0/3'],
+  ['::/96', '64:ff9b:1::/48', '2002::/16', 'fc00::/7', 'fec0::/10', 'ff00::/8'])
+
+/** public, private (anything not routed on the internet, and anything that is not an address) or metadata (link-local). */
+export function addressClass(ip: string): 'public' | 'private' | 'metadata' {
+  const address = ip.replace(/%.*$/, '')
+  const version = isIP(address)
+  if (version === 0) return 'private'
+  const family = version === 4 ? 'ipv4' : 'ipv6'
+  if (METADATA_RANGES.check(address, family)) return 'metadata'
+  return PRIVATE_RANGES.check(address, family) ? 'private' : 'public'
 }
 
 const headerText = (h: IncomingHttpHeaders): string => Object.values(h).flat().join('\n')

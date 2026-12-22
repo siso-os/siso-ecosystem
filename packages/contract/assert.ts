@@ -9,6 +9,15 @@ export function invariant(condition: unknown, message: string): asserts conditio
   if (!condition) throw new InvariantError(message);
 }
 
+/** The tail every refusal of an empty run ends with (testloop/exec.ts says it of a file with no test). */
+export const VACUOUS = 'nothing would be checked, and a vacuous green is red';
+
+/** A run count must be a positive whole number: 0, NaN, a fraction or a negative runs nothing and reports no failure. */
+export function requireRuns(name: string, n: number): number {
+  if (!Number.isSafeInteger(n) || n < 1) throw new RangeError(`${name} must be a positive whole number, got ${String(n)}: ${VACUOUS}`);
+  return n;
+}
+
 /** Exhaustiveness check: the compiler proves this is never reached. */
 export function unreachable(value: never, context = 'unreachable'): never {
   throw new InvariantError(`${context}: ${JSON.stringify(value)}`);

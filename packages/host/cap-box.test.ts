@@ -24,6 +24,15 @@ test('addresses: loopback and RFC 1918 are private, link-local and metadata neve
   }
   for (const ip of ['169.254.169.254', 'fe80::1', 'fd00:ec2::254']) assert.equal(addressClass(ip), 'metadata', ip)
   for (const ip of ['203.0.113.5', '2001:db8::1', '172.32.0.1']) assert.equal(addressClass(ip), 'public', ip)
+  // The same addresses in other spellings: IPv4 inside IPv6 (mapped in hex, NAT64), long zeros, the benchmark range.
+  for (const ip of ['::ffff:a9fe:a9fe', '64:ff9b::a9fe:a9fe', 'fd00:ec2:0:0:0:0:0:254', 'fe80::1%eth0']) {
+    assert.equal(addressClass(ip), 'metadata', ip)
+  }
+  for (const ip of ['::ffff:7f00:1', '64:ff9b::a00:1', '64:ff9b:1::1', '0:0:0:0:0:0:0:1', '198.18.0.1', '2002:7f00:1::', 'fec0::1',
+    '::7f00:1', 'not-an-ip']) assert.equal(addressClass(ip), 'private', ip)
+  for (const ip of ['::ffff:808:808', '64:ff9b::808:808', '2606:4700::1111']) {
+    assert.equal(addressClass(ip), 'public', ip)
+  }
 })
 
 test('the policy grants scheme, host, port, method and path prefix only, with exactly one known phantom token', () => {
