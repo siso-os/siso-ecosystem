@@ -304,9 +304,11 @@ export function createGraphHandler(graph: GraphSlice, deps: HandlerDeps): Handle
       }
       await asTier(sql, shared, tier, actor);
       const rows = await run(sql, query, values);
+      const row = rows[0], seen = row === undefined && action !== "create" && tier.sql.get !== undefined ? await run(sql, tier.sql.get, { pk: id }) : [];
       await run(sql, shared.resetRole, {});
-      const row = rows[0];
-      const res = row === undefined
+      const res = seen.length > 0
+        ? respond(409, { error: { code: "not_changeable", message: `this ${slice.entity} is finished, or not yours to change` }, meta: { requestId } })
+        : row === undefined
         ? respond(404, { error: { code: "not_found", message: `${slice.entity} not found` }, meta: { requestId } })
         : respond(action === "create" ? 201 : 200, { data: action === "delete" ? null : project(slice, tier, row), meta: { requestId, nextCursor: null } });
       // EDG-GUARD:audit — appended as the session role inside the same transaction; field names only, never values.
