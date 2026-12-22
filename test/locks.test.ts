@@ -3,7 +3,7 @@
 // rule, while bedrock's own tree holds every one. Scratch copies need no git, so this also runs in a mutant's clone.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
@@ -335,6 +335,15 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
       assert.match(text, /github\.event\.pull_request\.number \|\| github\.sha/, `${f}: group by PR number, else by commit`);
       assert.match(text, /cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}/, `${f}: only PR runs cancel`);
     }
+  });
+
+  // 22 Dec 2026: one 504 while fetching a tool failed a whole run whose change only touched text. The checksums guard what arrives.
+  test('every download in a workflow is tried again after a network error', () => {
+    const dir = join(BEDROCK, '.github', 'workflows');
+    const curls = readdirSync(dir).filter((f) => f.endsWith('.yml')).flatMap((f) => readFileSync(join(dir, f), 'utf8').split('\n')
+      .filter((l) => /(?:^|[\s;&|(])curl\s/.test(l) && !/^\s*#/.test(l)).map((l) => `${f}: ${l.trim()}`));
+    assert.ok(curls.length > 20, 'the downloads are still found');
+    assert.deepEqual(curls.filter((l) => !l.includes('curl --retry 4 --retry-all-errors ')), []);
   });
 
   // Audit P2: the template's `npm ci --ignore-scripts` left .bin/ast-grep an unlinked placeholder (ENOEXEC in CI).
