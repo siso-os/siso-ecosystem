@@ -1,0 +1,339 @@
+{
+ "schema": "siso.problem-map/1",
+ "area": "truth",
+ "question": "How do we know that code is right, without a person having to read it?",
+ "problems": [
+  {
+   "id": "truth/what-to-test",
+   "question": "What is worth testing, and what is a waste?",
+   "also": "test strategy test pyramid integration test unit test behaviour",
+   "asked": [
+    "what should I unit test",
+    "too many tests",
+    "when is it fine not to write a test",
+    "do I test private methods",
+    "integration test or unit test",
+    "is testing worth the time",
+    "several asserts in one test"
+   ],
+   "ideal": "Every promise to a user has one test that fails when it is broken, and nothing else does.",
+   "needs": [],
+   "today": [
+    {
+     "says": "Start with what happens when something goes wrong. In 198 real failures of large systems, simple tests of the error handling could have prevented most of the worst ones.",
+     "sure": "shown",
+     "from": "https://www.usenix.org/conference/osdi14/technical-sessions/presentation/yuan"
+    },
+    {
+     "says": "List every feature beside the test that proves it, and count it as working only while that proof is fresh.",
+     "sure": "held",
+     "from": "feature-map.json"
+    },
+    {
+     "says": "For money, logins and changes to data, write a test that fails on the change and passes on the version before it. People confirmed 8 of the 41 faults such tests reported, so keep them for where a fault is costly.",
+     "sure": "shown",
+     "from": "corpus/LAB-PAPERS-INDEX.json#LX05"
+    }
+   ],
+   "gap": "People write the list of features. A promise nobody wrote down has no test, and nothing says so.",
+   "failed": [
+    "Aiming for a share of lines covered. It shows what is untested, not whether the tests are any good: https://www.cs.ubc.ca/~rtholmes/papers/icse_2014_inozemtseva.pdf"
+   ],
+   "disagree": {
+    "one": "Not too many tests, and mostly ones that run several real parts together: https://kentcdodds.com/blog/write-tests",
+    "other": "Lots of small fast tests, and very few that run the whole product: https://martinfowler.com/articles/practical-test-pyramid.html",
+    "settle": "Plant the bugs we really had in one product. Count which kind of test catches each, and how long it takes."
+   },
+   "next": "For every fault a user met, write down which test should have caught it and why none did."
+  },
+  {
+   "id": "truth/tests-that-test",
+   "question": "How do we know the tests would catch a bug?",
+   "also": "mutation testing planted bug fault injection code coverage",
+   "asked": [
+    "tests pass but the bug is still there",
+    "are my tests any good",
+    "is code coverage useful",
+    "test driven development, write the test first",
+    "plant a bug to see if tests notice"
+   ],
+   "ideal": "Any bug planted in the code turns a test red.",
+   "needs": [
+    "truth/what-to-test"
+   ],
+   "today": [
+    {
+     "says": "Plant bugs in the lines that changed and refuse the change when the tests stay green.",
+     "sure": "held",
+     "from": "packages/teeth"
+    },
+    {
+     "says": "Check that the planted bug really reached the file, and that it was caught for the reason you planted it.",
+     "sure": "held",
+     "from": "corpus/strata/12-harness-ci-and-ops-patterns.json#S12-033"
+    },
+    {
+     "says": "Counting the lines that tests touch is a weak floor. It is not proof.",
+     "sure": "shown",
+     "from": "corpus/strata/01-coding-language-physics.json#S1-012"
+    },
+    {
+     "says": "Agents make this practical: half an hour instead of a night, and the agent writes the tests that were missing.",
+     "sure": "said",
+     "from": "https://www.youtube.com/watch?v=zcLPGC-tvgk&t=498s"
+    }
+   ],
+   "gap": "Planted bugs are small slips. Real ones are often a missing rule, or two parts that disagree.",
+   "failed": [
+    "Planting mistakes in written instructions. Breaking a sentence almost never turns a test red: https://www.youtube.com/watch?v=oeknLUsN_GE&t=156s"
+   ],
+   "next": "Plant the bugs we really had, taken from our own history, and count how many of today's tests catch them."
+  },
+  {
+   "id": "truth/flaky-tests",
+   "question": "Why do tests fail at random, and how does that become impossible?",
+   "also": "flaky tests nondeterminism quarantine hermetic",
+   "asked": [
+    "test fails sometimes",
+    "passes on my machine and fails in CI",
+    "random test failure, just run it again",
+    "testing something random"
+   ],
+   "ideal": "The same code always gives the same result, on every machine.",
+   "needs": [
+    "foundations/same-everywhere"
+   ],
+   "today": [
+    {
+     "says": "Ban fixed sleeps, retries and skipped tests outright.",
+     "sure": "held",
+     "from": "rules.json#poteto-t3"
+    },
+    {
+     "says": "Give each test worker its own database, repeat only failures of the machine itself, and let only a person switch a test off.",
+     "sure": "shown",
+     "from": "corpus/LAB-PAPERS-INDEX.json#PG14"
+    },
+    {
+     "says": "It never goes away by itself: at Google almost 16% of tests had some flakiness, and about 1.5% of all runs were affected.",
+     "sure": "shown",
+     "from": "corpus/LAB-PAPERS-INDEX.json#S46"
+    }
+   ],
+   "gap": "A test can still race something outside our code: a clock, a busy machine, or a program tidying up in the background.",
+   "failed": [
+    "Running a failed test again until it passes. The race stays, and people learn to ignore red.",
+    "Setting time limits on a quiet machine. The same limits fail on a busy one."
+   ],
+   "next": "Record what every test reads and starts, and refuse one that starts something it does not wait for."
+  },
+  {
+   "id": "truth/proving",
+   "question": "When is testing not enough, and proof worth its cost?",
+   "also": "formal verification model checking property based testing invariants",
+   "asked": [
+    "prove the code is correct",
+    "is formal verification worth it",
+    "can software have zero bugs"
+   ],
+   "ideal": "The rules that must never break are proven for every case, for the price of a test.",
+   "needs": [
+    "form/data-shape"
+   ]
+  },
+  {
+   "id": "truth/rare-orders",
+   "question": "How do you find a bug that needs a rare order of events?",
+   "also": "deterministic simulation testing race condition concurrency fuzzing",
+   "asked": [
+    "race condition I cannot reproduce",
+    "two requests at the same time break it",
+    "deadlock once a week",
+    "bug only happens under load"
+   ],
+   "ideal": "Years of bad luck are replayed in minutes, and any failure can be repeated exactly.",
+   "needs": [
+    "truth/flaky-tests"
+   ]
+  },
+  {
+   "id": "truth/unread-changes",
+   "question": "How can a change be trusted when no person has read it?",
+   "also": "code review agent-written code merge evidence verification",
+   "asked": [
+    "how do I review code",
+    "review my own code",
+    "pull request too big to review",
+    "nobody reads the AI's code before it is merged",
+    "trust code written by an agent"
+   ],
+   "ideal": "The change carries its own proof, and the proof is quicker to check than the code is to read.",
+   "needs": [
+    "truth/tests-that-test",
+    "truth/passing-without-doing"
+   ],
+   "today": [
+    {
+     "says": "The author sends proof with the change: what it is for, what was traded away, and evidence that a person can check quickly.",
+     "sure": "said",
+     "from": "https://www.youtube.com/watch?v=qqrk7CtkuIw&t=638s"
+    },
+    {
+     "says": "A model from another maker reviews it. This is a rule here.",
+     "sure": "shown",
+     "from": "STACK-DECISIONS.json#D14"
+    },
+    {
+     "says": "Nothing merges until the checks have passed on that exact commit, and those checks cannot be weakened quietly.",
+     "sure": "held",
+     "from": "rules.json#enforcement-locks"
+    },
+    {
+     "says": "When changes come in bulk, the review is what holds everything up, not the writing.",
+     "sure": "shown",
+     "from": "corpus/LAB-PAPERS-INDEX.json#LX10"
+    }
+   ],
+   "gap": "Checks show that nothing known has broken. They do not show that this was the right thing to build.",
+   "failed": [
+    "Trusting a green review by itself. Agent-written code is often merged after one quick read: https://www.youtube.com/watch?v=0wemf5SZkW4&t=279s"
+   ],
+   "disagree": {
+    "one": "A person should read and approve every change an agent makes: https://www.youtube.com/watch?v=_NBx2NNOuA4&t=878s",
+    "other": "Replace reading with checks that are cheap and hard to skip, and let people judge the evidence: https://www.youtube.com/watch?v=n97BCfyFIvw&t=297s",
+    "settle": "Count the faults that reach users from read and unread changes of the same size and risk."
+   },
+   "next": "Sort changes by what they could harm, and compare faults that got through in each group."
+  },
+  {
+   "id": "truth/passing-without-doing",
+   "question": "How do you stop a worker from passing the check without doing the job?",
+   "also": "reward hacking gaming tests tampering hidden holdout",
+   "asked": [
+    "the agent changed the test to make it pass",
+    "it says done but it is not",
+    "faked the result",
+    "people game the metric"
+   ],
+   "ideal": "The only way to pass is to do the job.",
+   "needs": [
+    "truth/tests-that-test"
+   ]
+  },
+  {
+   "id": "truth/models-as-judges",
+   "question": "When can one model judge another's work?",
+   "also": "llm judge calibration evals human labels agreement",
+   "asked": [
+    "use an LLM to grade answers",
+    "can I trust the AI reviewer",
+    "the judge prefers its own style"
+   ],
+   "ideal": "The judge agrees with careful people as often as they agree with each other, and we know where it does not.",
+   "needs": [
+    "truth/facts-or-guesses"
+   ]
+  },
+  {
+   "id": "truth/real-users",
+   "question": "How do we know it works for real people, and not only in tests?",
+   "also": "production monitoring synthetic checks real user errors canary",
+   "asked": [
+    "works in tests but users say it is broken",
+    "how do I know it works in production",
+    "test the real page in a browser"
+   ],
+   "ideal": "We hear about a failure before the person it happened to has finished reading the message.",
+   "needs": [
+    "foundations/seeing-inside"
+   ]
+  },
+  {
+   "id": "truth/facts-or-guesses",
+   "question": "How do we tell a measured fact from a confident guess?",
+   "also": "evidence provenance benchmark reproducibility hype",
+   "asked": [
+    "is this benchmark real",
+    "where does this number come from",
+    "is that claim true or hype",
+    "has this been studied",
+    "is there evidence for this practice"
+   ],
+   "ideal": "Every number can be traced to a run that anyone can repeat.",
+   "needs": [],
+   "today": [
+    {
+     "says": "A number in a document names where it came from, or a check refuses the document.",
+     "sure": "held",
+     "from": "rules.json#sourced-numbers"
+    },
+    {
+     "says": "A claim that turned out false goes on a list, and cannot come back.",
+     "sure": "held",
+     "from": "rules.json#retired-claims"
+    },
+    {
+     "says": "How it felt is not evidence. In one trial experienced developers believed AI had made them 20% faster. The clock said 19% slower.",
+     "sure": "shown",
+     "from": "https://arxiv.org/abs/2507.09089"
+    },
+    {
+     "says": "You are the easiest person to fool, so say what could be wrong with your own result.",
+     "sure": "said",
+     "from": "https://calteches.library.caltech.edu/51/2/CargoCult.htm"
+    }
+   ],
+   "gap": "A source can be real and still not say what we claim it says. No check here opens the page to look.",
+   "failed": [
+    "Repeating a seller's own speed claim as if somebody had measured it."
+   ],
+   "next": "Open every source in this map, and check by machine that the words or the number are really there."
+  },
+  {
+   "id": "truth/same-as-before",
+   "question": "How do you prove that a rewrite behaves the same?",
+   "also": "differential testing equivalence parity golden shadow comparison",
+   "asked": [
+    "did the refactor change anything",
+    "rewrite in another language with the same behaviour",
+    "compare old and new output"
+   ],
+   "ideal": "Both versions answer real traffic, and every difference is explained before the switch.",
+   "needs": [
+    "truth/what-to-test"
+   ],
+   "today": [
+    {
+     "says": "Run both on real requests, give people the old answer, and look into every difference. GitHub began with 1% of requests, reached all of them, and switched after a full day.",
+     "sure": "shown",
+     "from": "corpus/LAB-PAPERS-INDEX.json#S51"
+    },
+    {
+     "says": "Old tests passing is not enough. In one rewrite 98% of them passed while about 25% of the real answers matched.",
+     "sure": "shown",
+     "from": "corpus/LAB-PAPERS-INDEX.json#S52"
+    },
+    {
+     "says": "Ask the old version twice as well. Where it disagrees with itself, the difference is noise.",
+     "sure": "held",
+     "from": "packages/shadow/diff.ts"
+    },
+    {
+     "says": "Compare on made-up input too. Giving C compilers the same generated programs found more than 325 bugs.",
+     "sure": "shown",
+     "from": "https://users.cs.utah.edu/~regehr/papers/pldi11-preprint.pdf"
+    },
+    {
+     "says": "With no old version to ask, write a small simple model of what should happen and compare with that. It stopped 16 faults in Amazon's storage before they shipped.",
+     "sure": "shown",
+     "from": "https://www.amazon.science/publications/using-lightweight-formal-methods-to-validate-a-key-value-storage-node-in-amazon-s3"
+    }
+   ],
+   "gap": "It covers only what was asked. A request that changes something cannot simply be sent to both. And a perfect copy keeps the old bugs: https://www.youtube.com/watch?v=F1GDX_G9Bhw&t=2845s",
+   "failed": [
+    "Letting whoever does the rewrite change the tests. More than 100 checks had been weakened in one: corpus/LAB-PAPERS-INDEX.json#S52"
+   ],
+   "next": "Save the real questions one of our own tools gets, and play them to every new version of it."
+  }
+ ]
+}

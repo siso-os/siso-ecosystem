@@ -103,7 +103,7 @@ uses the kit may improve it, and says why.
 | **When the agent is made** | Works for the kinds that have a template: `bin/siso-agent-kit.ts spawn` |
 | **When it logs in** | Works on our own machines, from one shared folder of instructions, skills, roles and guards |
 | **When it opens a project** | Works for projects that name their skills in `kit.lock` ([ADR-007](../docs/adr/ADR-007-one-kit-skills-by-name.md)) |
-| **When it asks** | Weak. Sources sit in separate places, and no single index covers them |
+| **When it asks** | One page for how to work: [35 answers with their proof](../corpus/strata/19-agents-at-work.json), read whole. On 48 new questions it answered 34 in full and 8 in part, and said "not here" to the other 6. Search over the same answers found almost none. Weak for everything else: sources sit in separate places |
 | **Back again** | By hand. Agents write lessons down, and few reach the kit |
 
 ## How it fits with the rest

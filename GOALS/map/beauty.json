@@ -1,0 +1,134 @@
+{
+ "schema": "siso.problem-map/1",
+ "area": "beauty",
+ "question": "What makes an interface obviously right, and can a machine learn to see it?",
+ "problems": [
+  {
+   "id": "beauty/obvious",
+   "question": "What makes an interface obvious the first time you see it?",
+   "also": "usability information architecture affordance progressive disclosure",
+   "asked": [
+    "users cannot find the button",
+    "people do not understand the screen",
+    "is this design intuitive"
+   ],
+   "ideal": "Nobody ever needs to be told how.",
+   "needs": [
+    "beauty/words"
+   ]
+  },
+  {
+   "id": "beauty/seeing-taste",
+   "question": "Can a machine learn to see what is well designed?",
+   "also": "design taste evaluation visual quality preference model screenshot",
+   "asked": [
+    "does this look good",
+    "can AI judge a design",
+    "screenshot review"
+   ],
+   "ideal": "It picks the design that a great designer would, and can say why.",
+   "needs": [
+    "truth/models-as-judges"
+   ]
+  },
+  {
+   "id": "beauty/sameness",
+   "question": "Why do pages made by AI look alike, and how do you escape it?",
+   "also": "ai slop generic design distinctive brand originality",
+   "asked": [
+    "it looks like every AI site",
+    "make it look less generic",
+    "design has no character"
+   ],
+   "ideal": "Every product looks as if it could only be itself.",
+   "needs": [
+    "beauty/seeing-taste"
+   ]
+  },
+  {
+   "id": "beauty/everyone",
+   "question": "How do you make something everyone can use?",
+   "also": "accessibility keyboard navigation screen reader contrast wcag",
+   "asked": [
+    "accessible to blind users",
+    "keyboard and screen reader",
+    "colour contrast",
+    "bigger text"
+   ],
+   "ideal": "It works by touch, key, voice or ear, and nobody gets a lesser version.",
+   "needs": [
+    "beauty/one-system"
+   ]
+  },
+  {
+   "id": "beauty/any-screen",
+   "question": "How does one design fit every screen?",
+   "also": "responsive layout mobile touch target layout shift",
+   "asked": [
+    "looks broken on a phone",
+    "responsive layout",
+    "tablet and desktop",
+    "tables for layout"
+   ],
+   "ideal": "It looks made for the screen in your hand.",
+   "needs": [
+    "beauty/one-system"
+   ]
+  },
+  {
+   "id": "beauty/one-system",
+   "question": "How do a hundred screens feel like one product?",
+   "also": "design system tokens component library consistency",
+   "asked": [
+    "every page looks different",
+    "design system",
+    "reuse the same button",
+    "css is a mess"
+   ],
+   "ideal": "A wrong colour, size or space cannot be typed.",
+   "needs": []
+  },
+  {
+   "id": "beauty/motion",
+   "question": "When does movement help, and when does it annoy?",
+   "also": "animation transition easing reduced motion micro-interaction",
+   "asked": [
+    "should this animate",
+    "animation is annoying or janky",
+    "transition between pages"
+   ],
+   "ideal": "Movement only ever explains what just happened.",
+   "needs": [
+    "beauty/one-system"
+   ]
+  },
+  {
+   "id": "beauty/waiting-and-failing",
+   "question": "What should a person see while they wait, and when it goes wrong?",
+   "also": "loading state error message empty state optimistic ui retry",
+   "asked": [
+    "spinner or skeleton",
+    "empty page when there is no data",
+    "what to show when it fails"
+   ],
+   "ideal": "They always know what is happening and what they can do about it.",
+   "needs": [
+    "beauty/words",
+    "truth/real-users"
+   ]
+  },
+  {
+   "id": "beauty/words",
+   "question": "Which words belong on a screen?",
+   "also": "microcopy interface text plain language ux writing",
+   "asked": [
+    "what should the button say",
+    "label is confusing",
+    "write the error text for users",
+    "too much text"
+   ],
+   "ideal": "The fewest words that leave no question.",
+   "needs": []
+  }
+ ]
+}

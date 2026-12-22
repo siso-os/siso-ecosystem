@@ -1,0 +1,171 @@
+{
+ "schema": "siso.problem-map/1",
+ "area": "memory",
+ "question": "How does a mistake made once become impossible everywhere?",
+ "problems": [
+  {
+   "id": "memory/never-twice",
+   "question": "How does a mistake made once become impossible everywhere?",
+   "also": "postmortem root cause regression test guardrail lint rule",
+   "asked": [
+    "the same bug came back",
+    "how do we stop repeating this mistake",
+    "write a rule so it never happens again",
+    "incident review with no blame"
+   ],
+   "ideal": "The first time is the last, in every project, the same day.",
+   "needs": [
+    "memory/across-projects"
+   ],
+   "today": [
+    {
+     "says": "Each time an agent makes a mistake, change the check or the surroundings so that it cannot happen again.",
+     "sure": "said",
+     "from": "https://www.youtube.com/watch?v=kGXnNfmvhv4&t=4934s"
+    },
+    {
+     "says": "Fix a mistake in the lowest layer that can stop it: the type, then the lint rule, the check, the test. Prose comes last.",
+     "sure": "held",
+     "from": "AGENTS.md"
+    },
+    {
+     "says": "Every rule keeps an example of the mistake, and has to catch it again each time it runs.",
+     "sure": "held",
+     "from": "rules.json#poteto-t3"
+    },
+    {
+     "says": "Find the root cause first, your own tools included, then turn it into a check that is scored.",
+     "sure": "said",
+     "from": "https://www.youtube.com/watch?v=iK9gmxXyBR0&t=661s"
+    }
+   ],
+   "gap": "It stops the same mistake, and not the next one like it. Someone still has to see that two failures belong together.",
+   "failed": [
+    "Writing the lesson in a document and hoping that it gets read."
+   ],
+   "next": "Group our own past failures by cause, and build one guard for each group."
+  },
+  {
+   "id": "memory/why-we-chose",
+   "question": "Where do the reasons live, so that nobody undoes them by accident?",
+   "also": "architecture decision record rationale chesterton fence",
+   "asked": [
+    "why was it done like this",
+    "who decided this and when",
+    "write down a decision",
+    "comment says do not change this"
+   ],
+   "ideal": "Whoever is about to undo a choice is shown why it was made.",
+   "needs": [
+    "memory/right-moment"
+   ]
+  },
+  {
+   "id": "memory/right-moment",
+   "question": "How does the right knowledge reach a worker at the moment it is needed?",
+   "also": "retrieval context engineering search rag skills",
+   "asked": [
+    "the agent did not know about our helper",
+    "we already had that code",
+    "find the right document in time",
+    "nobody reads the wiki"
+   ],
+   "ideal": "It is there before they ask, it is one screen long, and it changes what they do.",
+   "needs": [
+    "memory/letting-go"
+   ]
+  },
+  {
+   "id": "memory/long-jobs",
+   "question": "How does an agent keep hold of the goal through a very long job?",
+   "also": "context compaction long horizon checkpoint resume memory",
+   "asked": [
+    "agent forgets the goal half way",
+    "context window is full",
+    "conversation got too long",
+    "summary lost the details"
+   ],
+   "ideal": "Hour one hundred follows the same intent as minute one.",
+   "needs": [
+    "minds/handing-over"
+   ]
+  },
+  {
+   "id": "memory/true-docs",
+   "question": "How do documents stay true when the code moves?",
+   "also": "documentation drift generated docs stale docs",
+   "asked": [
+    "the docs are out of date",
+    "keep the README correct",
+    "document functions in the code or somewhere else",
+    "comments that lie"
+   ],
+   "ideal": "A page that has become false fails like a test.",
+   "needs": [
+    "form/one-truth"
+   ]
+  },
+  {
+   "id": "memory/letting-go",
+   "question": "What should be forgotten, and when?",
+   "also": "stale rules pruning deprecation deleting instructions",
+   "asked": [
+    "delete old rules",
+    "is this file still used",
+    "dead code",
+    "how long do we keep old logs and notes"
+   ],
+   "ideal": "Only what still changes a result is kept.",
+   "needs": [
+    "growth/fair-tests"
+   ],
+   "today": [
+    {
+     "says": "Give every rule a date by which somebody must look at it again, at most 90 days away.",
+     "sure": "held",
+     "from": "rules.json"
+    },
+    {
+     "says": "Before deleting, count how often it was really run. Searching for its name misleads in both directions.",
+     "sure": "shown",
+     "from": "corpus/strata/12-harness-ci-and-ops-patterns.json#S12-029"
+    },
+    {
+     "says": "A warning that people keep ignoring is a bad warning. Put it on trial, then switch it off.",
+     "sure": "shown",
+     "from": "packages/gates/rule-hygiene.ts"
+    },
+    {
+     "says": "Instructions are not free. In one study, instruction files did not generally improve results and raised the cost by over 20%.",
+     "sure": "shown",
+     "from": "https://arxiv.org/abs/2602.11988"
+    },
+    {
+     "says": "Remove rules one at a time and test. A more capable model makes many old ones unnecessary.",
+     "sure": "said",
+     "from": "https://www.youtube.com/watch?v=hMEQ4rdaOLw&t=764s"
+    }
+   ],
+   "gap": "We can count how often something is used. We cannot yet say whether the result would have been worse without it.",
+   "failed": [
+    "Leaving dead code where it is. At Knight Capital a reused switch woke code that had been unused for eight years, and 45 minutes of wrong trades cost $460 million: https://dougseven.com/2014/04/17/knightmare-a-devops-cautionary-tale/"
+   ],
+   "next": "Take away one rule at a time, run the same tasks again, and delete every rule whose absence changes nothing."
+  },
+  {
+   "id": "memory/across-projects",
+   "question": "How does a lesson learned in one project reach all the others?",
+   "also": "shared library template upgrade automation platform team",
+   "asked": [
+    "fix it in one repo and the others still have it",
+    "share a lesson with every team",
+    "same bug in another product"
+   ],
+   "ideal": "A fix made once is in every product the same day, and breaks none of them.",
+   "needs": [
+    "form/api-contracts",
+    "truth/same-as-before"
+   ]
+  }
+ ]
+}

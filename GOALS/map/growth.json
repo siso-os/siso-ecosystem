@@ -1,0 +1,167 @@
+{
+ "schema": "siso.problem-map/1",
+ "area": "growth",
+ "question": "How does Bedrock get better at making itself better?",
+ "problems": [
+  {
+   "id": "growth/improving-itself",
+   "question": "How does a system improve itself without fooling itself?",
+   "also": "recursive self improvement eval holdout ratchet goodhart",
+   "asked": [
+    "system that improves itself",
+    "agent rewrites its own prompt",
+    "self improving loop got worse"
+   ],
+   "ideal": "Each round is really better, on tests that it could not see.",
+   "needs": [
+    "growth/fair-tests",
+    "truth/passing-without-doing"
+   ]
+  },
+  {
+   "id": "growth/stronger-models",
+   "question": "What should be thrown away when a stronger model arrives?",
+   "also": "model upgrade ablation harness obsolete prompt removal",
+   "asked": [
+    "a new model came out, what do we change",
+    "old workarounds for a weak model",
+    "is this harness still needed"
+   ],
+   "ideal": "The same day, everything that only helped a weaker model is gone.",
+   "needs": [
+    "growth/fair-tests",
+    "memory/letting-go"
+   ]
+  },
+  {
+   "id": "growth/new-tools",
+   "question": "How do you take up a better tool without falling for hype?",
+   "also": "technology adoption benchmark evaluation trial radar",
+   "asked": [
+    "should we switch to the new framework",
+    "is it hype",
+    "upgrade now or wait",
+    "try a tool safely"
+   ],
+   "ideal": "Every better tool is in use the week it appears, and no worse one ever is.",
+   "needs": [
+    "growth/fair-tests",
+    "form/other-peoples-tools"
+   ]
+  },
+  {
+   "id": "growth/fair-tests",
+   "question": "How do you run a comparison you can trust?",
+   "also": "experiment design controlled comparison ab test ablation sample size",
+   "asked": [
+    "A/B test it",
+    "which one is faster, compare fairly",
+    "is the difference real or luck",
+    "how many runs do I need"
+   ],
+   "ideal": "The answer would be the same if someone who hoped for the opposite ran it.",
+   "needs": [
+    "truth/facts-or-guesses"
+   ],
+   "today": [
+    {
+     "says": "Choose what better means before you look. A bug that made Bing's results very poor raised searches per person by over 10% and income per person by over 30%.",
+     "sure": "shown",
+     "from": "https://www.exp-platform.com/Documents/puzzlingOutcomesInControlledExperiments.pdf"
+    },
+    {
+     "says": "Compare the thing with itself first. If that shows a difference, the test is broken.",
+     "sure": "shown",
+     "from": "https://www.exp-platform.com/Documents/puzzlingOutcomesInControlledExperiments.pdf"
+    },
+    {
+     "says": "Change nothing else, and vary what should not matter. The order in which files are joined can be enough to give a wrong answer about speed.",
+     "sure": "shown",
+     "from": "https://users.cs.northwestern.edu/~robby/courses/322-2013-spring/mytkowicz-wrong-data.pdf"
+    },
+    {
+     "says": "Use your own real tasks, not a public ranking.",
+     "sure": "said",
+     "from": "https://www.youtube.com/watch?v=nKjPBAw_N_0&t=405s"
+    }
+   ],
+   "gap": "The same agent does the same task differently each time, and we seldom pay for enough runs to see past that.",
+   "failed": [
+    "Stopping as soon as the result looks good. That alone turns luck into a finding: https://www.evanmiller.org/how-not-to-run-an-ab-test.html"
+   ],
+   "next": "Do one set of hard tasks many times with Bedrock and many times without, and let a judge who cannot see which is which score them."
+  },
+  {
+   "id": "growth/whole-field",
+   "question": "How do you keep up with everything the world already knows?",
+   "also": "literature review research distillation expert opinion disagreement",
+   "asked": [
+    "keep up with new papers",
+    "too much news",
+    "what is the state of the art",
+    "follow the field"
+   ],
+   "ideal": "Nothing is solved here that was already solved elsewhere.",
+   "needs": [
+    "memory/right-moment",
+    "truth/facts-or-guesses"
+   ]
+  },
+  {
+   "id": "growth/better-with-use",
+   "question": "How does every use make it better for the next person?",
+   "also": "feedback loop telemetry data flywheel learning from usage",
+   "asked": [
+    "learn from what users do",
+    "use feedback to improve it",
+    "get better every time it runs"
+   ],
+   "ideal": "Each question asked and each failure met leaves the answer better.",
+   "needs": [
+    "memory/never-twice",
+    "truth/real-users"
+   ]
+  },
+  {
+   "id": "growth/great-engineers",
+   "question": "How does a person become a truly great engineer?",
+   "also": "deliberate practice learning career mentoring skill expertise craft",
+   "asked": [
+    "how do I become a better programmer",
+    "am I a good developer",
+    "what should every programmer know",
+    "senior and junior developer difference",
+    "should I program in my spare time",
+    "how do I learn to code faster",
+    "which books or exercises",
+    "is my career stuck",
+    "job interview for a developer",
+    "how to stay productive and focused"
+   ],
+   "ideal": "Anyone willing can see the next skill worth learning, practise it on real work and know that they improved.",
+   "needs": [],
+   "today": [
+    {
+     "says": "It takes years of doing the work and correcting it. Studies in many fields found about ten.",
+     "sure": "said",
+     "from": "https://norvig.com/21-days.html"
+    },
+    {
+     "says": "Look at your own mistakes. Even people in the top 5% keep making ones that are easy to see and to fix.",
+     "sure": "said",
+     "from": "https://danluu.com/p95-skill/"
+    },
+    {
+     "says": "It is more than code. 59 experienced engineers at Microsoft named 53 qualities, among them how you decide and how you treat the people you work with.",
+     "sure": "shown",
+     "from": "https://faculty.washington.edu/ajko/papers/Li2015GreatEngineers.pdf"
+    }
+   ],
+   "gap": "Agents now write much of the code. Nobody knows yet how a beginner gets the practice that made today's experts.",
+   "failed": [
+    "Learning a language in a day. You learn its words and not the craft: https://norvig.com/21-days.html"
+   ],
+   "next": "Collect what the great engineers do that others do not, one habit at a time. Test which habits make an agent's work better."
+  }
+ ]
+}
