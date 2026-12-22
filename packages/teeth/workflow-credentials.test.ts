@@ -131,6 +131,7 @@ test('planted: a workflow or job the parser cannot read is red, not clean', () =
   assert.deepEqual(rules('name: x\non: [push]\n'), ['ci/unread-workflow']);
   const flowSteps = 'permissions: {}\njobs:\n  build:\n    runs-on: ubuntu-24.04\n    steps: [{ run: npm ci }]\n';
   assert.deepEqual(rules(flowSteps), ['ci/unread-job']);
+  assert.deepEqual(rules(flowSteps.replace('permissions: {}\n', '')), ['ci/unread-job'], 'one finding for a job it cannot read, not a guess about the rest');
   const reusable = 'permissions: {}\njobs:\n  call:\n    uses: ./.github/workflows/other.yml\n';
   assert.deepEqual(rules(reusable), [], 'a call to a reusable workflow has no steps of its own');
 });
