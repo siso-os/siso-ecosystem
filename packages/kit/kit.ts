@@ -122,7 +122,7 @@ ${runner}    timeout-minutes: 20
           for store in "/var/cache/siso-bedrock/${ref}" "\${SISO_RUNNER_STORE:-/var/cache/siso-store}/bedrock/${ref}"; do
             if [ -f "$store/.ready" ] && [ -f "$store/.git/HEAD" ] && [ -x "$store/node_modules/.bin/tsgo" ] && [ -x "$store/node_modules/.bin/sg" ]; then
               ln -sfn "$store" .bedrock
-              git config --global --add safe.directory "$(readlink -f .bedrock)"
+              [ -O .bedrock/.git ] || git config --global --add safe.directory "$(readlink -f .bedrock)"
               echo "hit=true" >> "$GITHUB_OUTPUT"
               exit 0
             fi
@@ -152,6 +152,18 @@ ${runner}    timeout-minutes: 20
           key: bedrock-nm-\${{ runner.os }}-\${{ runner.arch }}-${ref}
       - if: steps.bedrock_store.outputs.hit != 'true' && steps.bedrock_cache.outputs.cache-hit != 'true'
         run: cd .bedrock && npm ci --ignore-scripts && npm rebuild @ast-grep/cli
+      # Our own runner keeps it for the next check, before any code of this repo runs. Hosted runners cannot write there.
+      - if: steps.bedrock_store.outputs.hit != 'true'
+        run: |
+          s="\${SISO_RUNNER_STORE:-/var/cache/siso-store}/bedrock"
+          if mkdir -p "$s" 2>/dev/null && [ -w "$s" ] && [ ! -e "$s/${ref}" ]; then
+            t=$(mktemp -d "$s/.new.XXXXXX")
+            cp -cRp .bedrock "$t/${ref}" 2>/dev/null || cp -Rp .bedrock "$t/${ref}"
+            touch "$t/${ref}/.ready"
+            [ -e "$s/${ref}" ] || mv "$t/${ref}" "$s/"
+            rm -rf "$t"
+            ls -dt "$s"/*/ | tail -n +5 | xargs rm -rf
+          fi
       - run: if [ -f package-lock.json ]; then npm ci --ignore-scripts; fi
       - run: npm run typecheck
       - run: npm run verify -- --no-typecheck --no-test
