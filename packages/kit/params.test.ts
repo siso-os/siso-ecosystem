@@ -28,6 +28,13 @@ test('default verify pins the ref-scoped single-pass workflow at a fixed revisio
   assert.match(body, /^ {6}- run: npm run typecheck\n {6}- run: npm run verify -- --no-typecheck --no-test\n {6}- run: npm test$/m);
 });
 
+test('the daily freshness check is pinned whole, and never runs on a pull request', () => {
+  const body = must(kitFiles(params, 'a'.repeat(40)).find(s => s.path === '.github/workflows/kit-freshness.yml')).body;
+  assert.equal(sha256(body), '62b4dfa15d9d5f1b61e28bc09fee72e86ecd31641bd1f24276e0b4c930833855');
+  assert.match(body, /^on:\n  schedule:\n    - cron: '13 4 \* \* \*'\n  workflow_dispatch:$/m);
+  assert.match(body, /siso-autoupdate\.ts check --remote/);
+});
+
 for (const config of [params, pushOnly]) {
   const mode = config === pushOnly ? 'push-only' : 'default';
   test(`verify (${mode}) passes consumer locks and still requires the full suite`, t => {

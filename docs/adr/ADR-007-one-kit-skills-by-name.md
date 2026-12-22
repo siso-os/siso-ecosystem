@@ -40,9 +40,11 @@ Fresh Claude and Codex agents got tasks that needed one skill, or none. "Opened"
 | Copied folders, as shipped | 2 of 6 | 3 of 6 | not tested |
 | Copied folders, flag removed | 6 of 6 | 4 of 6 | not tested |
 | One line each, first trial | 6 of 6 | 6 of 6 | not tested |
-| One line each, the released command | 9 of 10 | 9 of 10 | 0 of 12 |
+| One line each, 2.31.0, five skills named | 9 of 10 | 9 of 10 | 0 of 12 |
+| One line each, 3.0.0, ten skills named | 10 of 10 | 10 of 10 | 0 of 8 |
 
-The last row used more tasks than the first three, so compare it with them loosely. Gemini was not tested.
+The last two rows used other tasks than the first three, so compare them loosely. The last row is `evals/skill-opening.ts`; its
+Codex half is a second run, because 3 of 14 runs in the first hit the time limit on an overloaded machine. Gemini was not tested.
 
 ## What was rejected
 

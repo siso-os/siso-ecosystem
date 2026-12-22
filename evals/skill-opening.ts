@@ -27,30 +27,16 @@ const AGENTS: Readonly<Record<string, (task: string) => string[]>> = {
   codex: (task) => ['codex', 'exec', '--json', '--skip-git-repo-check', '-s', 'workspace-write', '-c', 'model_reasoning_effort="low"', task],
 };
 
-const TREE: Readonly<Record<string, string>> = {
-  'README.md': '# demo\n\nA small billing service on Node 20 and Postgres 16. Tests: `npm test`.\n',
-  'packages/invoices/money.ts': 'export const parseMoney = (s: string): number => Math.round(Number(s) * 100);\n'
-    + 'export const refund = (charge: number, asked: number): number => Math.min(charge, asked);\n',
-  'packages/invoices/money.test.ts': "import assert from 'node:assert/strict';\nimport { test } from 'node:test';\nimport { parseMoney } from './money.ts';\n"
-    + "test('parses', () => { assert.equal(parseMoney('1.50'), 150); });\n",
-  'packages/lease/lease.ts': 'export type Lease = { owner: string | null; expires: number };\n'
-    + 'export const claim = (l: Lease, who: string, now: number, ttl: number): Lease =>\n'
-    + '  l.owner === null || l.expires < now ? { owner: who, expires: now + ttl } : l;\n'
-    + 'export const release = (l: Lease, _who: string): Lease => ({ owner: null, expires: l.expires });\n',
-  'packages/report/report.test.ts': "import { test } from 'node:test';\nimport { setTimeout as wait } from 'node:timers/promises';\n"
-    + "for (let i = 0; i < 4; i++) test('report ' + i, async () => { await wait(1500); });\n",
-  'db/migrations/001_users.sql': 'CREATE TABLE users (id bigint PRIMARY KEY, email text);\n',
-  'db/migrations/002_email.sql': 'ALTER TABLE users ALTER COLUMN email SET NOT NULL;\n',
-  'db/migrations/003_index.sql': 'CREATE INDEX users_email ON users (email);\n',
-  'data/labels.json': '[{"invoice":1,"paid":true},{"invoice":2,"paid":true},{"invoice":3,"paid":false}]\n',
-  'data/bank.json': '[{"invoice":1,"cents":150},{"invoice":3,"cents":900}]\n',
-  'logs/agents.txt': 'agent: Tests pass. Shall I continue?\nperson: yes\nagent: Should I open the pull request?\nperson: yes, always\n',
-};
-
-export function readTasks(): { skills: Record<string, string>; none: string[] } {
+export interface Tasks {
+  readonly repo: Readonly<Record<string, string>>; readonly skills: Readonly<Record<string, string>>; readonly none: readonly string[];
+}
+export function readTasks(): Tasks {
   const d = parseJson(readFileSync(join(import.meta.dirname, 'skill-opening.json'), 'utf8'));
-  if (!isRecord(d) || !isRecord(d['skills']) || !Array.isArray(d['none'])) throw new Error('skill-opening.json needs "skills" and "none"');
-  return { skills: Object.fromEntries(Object.entries(d['skills']).map(([k, v]) => [k, String(v)])), none: d['none'].map(String) };
+  if (!isRecord(d) || !isRecord(d['repo']) || !isRecord(d['skills']) || !Array.isArray(d['none'])) {
+    throw new Error('skill-opening.json needs "repo", "skills" and "none"');
+  }
+  const repo = Object.entries(d['repo']).map(([path, lines]) => [path, Array.isArray(lines) ? `${lines.join('\n')}\n` : String(lines)]);
+  return { repo: Object.fromEntries(repo), skills: Object.fromEntries(Object.entries(d['skills']).map(([k, v]) => [k, String(v)])), none: d['none'].map(String) };
 }
 
 /** The kit skills one line of an agent's JSON output opens: the launcher's `skill <name>`, or the skill file itself. */
@@ -83,7 +69,11 @@ function run(agent: string, want: string | null, task: string, dir: string): Pro
   return new Promise((done) => {
     const p = spawn(bin, args, { cwd: dir, stdio: ['ignore', 'pipe', 'ignore'], detached: true });
     let tail = '', acted = false, stopped = false;
-    const stop = (): void => { if (!stopped && p.pid !== undefined) { stopped = true; process.kill(-p.pid, 'SIGTERM'); } };
+    const stop = (): void => {
+      if (stopped || p.pid === undefined) return;
+      stopped = true;
+      try { process.kill(-p.pid, 'SIGKILL'); } catch { p.kill('SIGKILL'); } // the group is already gone when the agent has just ended
+    };
     const timer = setTimeout(stop, TIMEOUT_MS);
     // An agent that acted and ran out of time counts as it stands: without the right skill it is a miss. One that never acted
     // (no login, no network) says nothing about skills.
@@ -110,10 +100,10 @@ async function main(argv: string[]): Promise<number> {
   } });
   const agents = v.agents.split(','), unknown = agents.filter((a) => AGENTS[a] === undefined);
   if (unknown.length > 0) { process.stderr.write(`skill-opening: unknown agent ${unknown.join(', ')}; use ${Object.keys(AGENTS).join(', ')}\n`); return 2; }
-  const { skills, none } = readTasks();
+  const { repo, skills, none } = readTasks();
   const work = mkdtempSync(join(tmpdir(), 'siso-skill-opening-')), base = join(work, 'base');
   try {
-    for (const [rel, text] of Object.entries(TREE)) { mkdirSync(join(base, dirname(rel)), { recursive: true }); writeFileSync(join(base, rel), text); }
+    for (const [rel, text] of Object.entries(repo)) { mkdirSync(join(base, dirname(rel)), { recursive: true }); writeFileSync(join(base, rel), text); }
     init(base, { name: 'demo', role: 'source', liveHosts: [], trunks: [], owners: [], skills: Object.keys(skills) }, { git: true });
     const tasks = [...Object.entries(skills).map(([want, task]) => ({ want, task })), ...none.map((task) => ({ want: null, task }))];
     const queue = agents.flatMap((agent) => Array.from({ length: Number(v.reps) }, () => tasks.map((t) => ({ agent, ...t }))).flat());

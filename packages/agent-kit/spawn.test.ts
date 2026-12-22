@@ -206,3 +206,14 @@ test('the advisor template carries the harvested kit: lessons, fits its caps wit
   assert.match(out.stdout, /touch the watched path/);
   assert.doesNotMatch(out.stdout, /touch another path/);
 });
+
+test('the caps are exact: a boot file of 4096 bytes and a skill of 120 lines fit, and one more of either refuses', (t) => {
+  const { dir, spec, opts } = world(t);
+  const refusal = (agents: number, skill: number): string => {
+    put(dir, { 'tpl/desk/AGENTS.md.tmpl': 'x'.repeat(agents), 'tpl/desk/tools/SKILL.md.tmpl': 'line\n'.repeat(skill), 'tpl/desk/tools/LONG.md.tmpl': 'line\n'.repeat(500) });
+    return spawnAgent({ ...spec, targets: ['claude'] }, { ...opts, dryRun: true }).errors.join('\n');
+  };
+  assert.equal(refusal(BOOT_MAX_BYTES, 120), '');
+  assert.match(refusal(BOOT_MAX_BYTES + 1, 120), /^AGENTS\.md is 4097 bytes, over the 4096-byte boot cap$/);
+  assert.match(refusal(10, 121), /^tools\/SKILL\.md is 121 lines, over the 120-line skill cap$/);
+});
