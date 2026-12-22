@@ -1,4 +1,4 @@
-// The eight mistakes, each as an agent wrote it, beside the ways of writing it that are fine.
+// The nine mistakes, each as an agent wrote it, beside the ways of writing it that are fine.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -86,6 +86,30 @@ describe('mistakes we have already paid for', () => {
     assert.ok(knownMistakes('src/a.ts', "q.get('next')")[0]?.fix.includes('lets `/\\evil.example` through'));
   });
 
+  it('finds an address that is open to everybody until a key is set', () => {
+    const no = 'return send(res, 401);';
+    each(['open-when-unset'], `if (API_KEY && req.headers['x-api-key'] !== API_KEY) { ${no} }`,
+      `if (process.env.JOB_TOKEN && given !== process.env.JOB_TOKEN) ${no}`, `if (config.token && given !== \`Bearer \${config.token}\`) ${no}`,
+      `const hook = 1, hookKey: string =\n  process.env.HOOK_KEY ?? '';\nif (hookKey && !signed(body, hookKey)) ${no}`,
+      "if (env['PARTNER_KEY'] && given !== env['PARTNER_KEY']) throw new Error('no');", 'if (this.options?.apiKey && given !== this.options?.apiKey) return false;',
+      `let key = env.STOCK_KEY;\nif (key) {\n  const given = req.headers.get('x-key');\n  if (!given || given !== key) {\n    ${no}\n  }\n}`,
+      'if (SYNC_TOKEN && given !== SYNC_TOKEN) {\n  // no key\n  res.status(403).end();\n}', "if (ADMIN_KEY && given !== ADMIN_KEY) json({ error: 'Unauthorized' });",
+      `if (API_KEY && given !== API_KEY) ${no}\nconst site = 'http://localhost:3000', next = API_KEY ?? '', size = API_KEY?.length;`);
+  });
+
+  it('leaves alone a key that the caller sends, an address that is closed, and one that says it is open', () => {
+    const open = 'if (API_KEY && given !== API_KEY) { return send(res, 401); }';
+    each([], 'const token = req.headers.authorization, port = env.PORT\nconst at = env.AT\nif (token && token !== API_KEY) return send(res, 401);',
+'if (!API_KEY || given !== API_KEY) return send(res, 401);',
+      'if (PAGE && given !== PAGE) return send(res, 401);', 'if (API_KEY) { headers.set(API_KEY); }', 'if (API_KEY && ready !== true) return send(res, 401);',
+      'if (API_KEY && given === API_KEY) return send(res, 401);', 'if (API_KEY && given !== API_KEY) { count += 1; }', 'if (API_KEY && given !== OLD_API_KEY) return send(res, 401);',
+      'if (API_KEY && given !== API_KEY) {\n  // return send(res, 401);\n}', 'if (API_KEY && given !== API_KEY) log(given);\nreturn send(res, 401);',
+      '// if (API_KEY && given !== API_KEY) return send(res, 401);', `if (!API_KEY) throw new Error('API_KEY is not set');\n${open}`,
+      `${open}\nconsole.log(API_KEY ? 'closed' : 'open');`, `if (API_KEY) { log('closed'); } else { log('OPEN: set API_KEY'); }\n${open}`,
+      `${open}\nserver.listen(PORT, '127.0.0.1');`, `${open}\nserver.listen(PORT, "localhost");`);
+    each(['open-when-unset'], `if (!API_KEY_OLD) stop();\n${open}`, `${open}\n// if (!API_KEY) stop();`, `${open}\nconst n = MY_API_KEY ? 1 : 2;`);
+  });
+
   it('finds an export that Excel would run', () => {
     const cell = 'const cell = (v) => String(v).replaceAll(\'"\', \'""\');\n';
     each(['csv-formula'], `${cell}export const toCsv = (rows) => rows.map((r) => r.map(cell).join(','));`, 'const csv = s.replace(/"/g, \'""\');');
@@ -136,6 +160,8 @@ describe('mistakes we have already paid for', () => {
       ['\nlet n;\nlog(`${JSON.stringify(\nheaders)}`);', 'secrets-in-text', /cookie, the token and the API key/,
         [/headers you need by name/, /body and the address/]],
       ["\nconst to = q\n.get(\n'next');", 'open-redirect', /also to another site/, [/\.origin/]],
+      ["\nconst n = 1;\nif (API_KEY &&\ngiven !== API_KEY) throw new Error('no');", 'open-when-unset', /^while API_KEY is not set, this lets everybody in/,
+        [/if \(!key \|\| given !== key\)/, /name the setting that is missing/, /print that at the start/]],
       ["// csv\nconst c = v\n.replace(/\"/g,\n'\"\"');", 'csv-formula', /run as a formula/, [/= \+ - @/]],
     ];
     for (const [text, rule, what, instead] of cases) {
