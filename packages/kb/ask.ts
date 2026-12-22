@@ -8,6 +8,7 @@ import { searcher, type CompiledEntry } from '../knowledge/index.ts';
 import { loadExternalCorpus } from './cold.ts';
 import { listen, loadFeeds, type Voice } from './feeds.ts';
 import { loadHot } from './hot.ts';
+import { formatProblem, loadMap, place, type Problem } from './map.ts';
 import { isObj, objs, readJson, str } from './parse.ts';
 import { clip, record, type KbRecord } from './record.ts';
 import { canon, spoken, stem, words } from './words.ts';
@@ -26,6 +27,8 @@ interface Ranked {
 export interface AskResult extends Ranked {
   /** What people and papers outside say about it: leads, never counted in `known`. */
   readonly heard: readonly Voice[];
+  /** The problem on the map that the question belongs to. */
+  readonly problem: Problem | null;
 }
 /** `also` holds the same question in an expert's words: records are written in those. */
 type Ask<T> = (question: string, limit?: number, also?: readonly string[]) => T;
@@ -68,8 +71,10 @@ export function loadShelf(repo: string, corpus: string | null, feeds: string | n
     const id = `${r.ref.replace('corpus:', 'corpus/')} ${r.title}`;
     if (!unique.has(id)) unique.set(id, r);
   }
-  const own = shelf([...unique.values()]), voices = feeds ? loadFeeds(feeds) : [];
-  const ask: Ask<AskResult> = (question, limit, also = []) => ({ ...own.ask(question, limit, also), heard: listen(voices, [question, ...also], VOICES) });
+  const own = shelf([...unique.values()]), voices = feeds ? loadFeeds(feeds) : [], problems = loadMap(repo);
+  const ask: Ask<AskResult> = (question, limit, also = []) => ({
+    ...own.ask(question, limit, also), heard: listen(voices, [question, ...also], VOICES), problem: place(problems, [question, ...also]),
+  });
   return { records: own.records, ask };
 }
 
@@ -145,9 +150,10 @@ export function formatAnswer(r: AskResult): string {
     `${i + 1}. ${x.dead ? 'DO NOT: ' : ''}${clip(x.title, 160)} [${x.status}]`,
     ...(x.says ? [`   ${x.says}`] : []), ...(x.reopen ? [`   reopen if: ${x.reopen}`] : []), `   from: ${x.ref}`,
   ].join('\n'));
-  if (r.known) return `${rows.join('\n')}\n${formatHeard(r)}`;
+  const rest = `${formatProblem(r.problem)}${formatHeard(r)}`;
+  if (r.known) return `${rows.join('\n')}\n${rest}`;
   const closest = rows.length > 0 ? `\nClosest records, which may not answer it:\n${rows.slice(0, 2).join('\n')}` : '';
   return `We do not know yet: none of ${r.records} records clearly answers this.${closest}\n`
     + 'Ask again with --also "<the words an expert would use>". Still nothing? It is a gap: research it and add what you learn to corpus/.\n'
-    + formatHeard(r);
+    + rest;
 }

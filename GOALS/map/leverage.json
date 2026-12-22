@@ -1,0 +1,91 @@
+{
+ "schema": "siso.problem-map/1",
+ "area": "leverage",
+ "question": "How does ten times more compute become ten times better software, and not ten times more code?",
+ "problems": [
+  {
+   "id": "leverage/better-not-more",
+   "question": "How does ten times more compute become better software, and not just more of it?",
+   "also": "best of n search test-time compute verification",
+   "ideal": "Quality rises with every unit spent, and we know the point where it stops.",
+   "needs": [
+    "truth/unread-changes"
+   ]
+  },
+  {
+   "id": "leverage/token-bill",
+   "question": "Where do the tokens go, and which of them are wasted?",
+   "also": "prompt caching kv cache context size tool output compression",
+   "ideal": "Every token a model reads changes what it does next.",
+   "needs": [
+    "memory/right-moment"
+   ],
+   "today": [
+    {
+     "says": "Put what never changes first and what changes last. Reading a cached beginning again costs about a tenth.",
+     "sure": "shown",
+     "from": "corpus/LAB-PAPERS-INDEX.json#PG06"
+    },
+    {
+     "says": "Shorten what tools print before the model reads it, and keep the full version one step away.",
+     "sure": "shown",
+     "from": "corpus/strata/13-agent-compute-and-context-physics.json#S13-005"
+    },
+    {
+     "says": "Fail the build when the fixed beginning of a prompt changes by accident.",
+     "sure": "shown",
+     "from": "corpus/LAB-PAPERS-INDEX.json#PG06"
+    }
+   ],
+   "gap": "We count tokens, but not which of them changed the result.",
+   "failed": [
+    "Changing the instructions or the tool list in the middle of a session. The whole conversation is then paid for again."
+   ],
+   "next": "For ten finished tasks, mark what the agent read and never used."
+  },
+  {
+   "id": "leverage/no-model-needed",
+   "question": "What should be plain code instead of a model?",
+   "also": "deterministic workflow script automation llm not needed",
+   "ideal": "A model is used only where judgement is needed, and each judgement made twice becomes code.",
+   "needs": []
+  },
+  {
+   "id": "leverage/what-next",
+   "question": "What should be built next, and what should be stopped?",
+   "also": "prioritization experiments opportunity cost kill criteria",
+   "ideal": "The next thing built is the one that makes the most other things easier.",
+   "needs": [
+    "leverage/getting-better"
+   ]
+  },
+  {
+   "id": "leverage/getting-better",
+   "question": "How do we know that people and agents together are getting better at this?",
+   "also": "developer productivity dora metrics cycle time cost per change",
+   "ideal": "A few numbers that cannot be gamed say so every day.",
+   "needs": [
+    "truth/facts-or-guesses"
+   ]
+  },
+  {
+   "id": "leverage/one-person-many-agents",
+   "question": "How does one person steer a hundred agents?",
+   "also": "attention delegation manager of agents dashboard",
+   "ideal": "They spend their time on taste and direction, and never on chasing.",
+   "needs": [
+    "minds/when-to-ask"
+   ]
+  },
+  {
+   "id": "leverage/second-product",
+   "question": "How does the second product cost a fraction of the first?",
+   "also": "code reuse shared modules platform component library",
+   "ideal": "What is common is already there and proven, and only what is new gets built.",
+   "needs": [
+    "memory/across-projects",
+    "purpose/what-is-shared"
+   ]
+  }
+ ]
+}

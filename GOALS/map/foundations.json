@@ -1,0 +1,168 @@
+{
+ "schema": "siso.problem-map/1",
+ "area": "foundations",
+ "question": "What runs beneath everything, costs almost nothing and does not fall over?",
+ "problems": [
+  {
+   "id": "foundations/staying-up",
+   "question": "How does a service stay up when parts of it fail?",
+   "also": "reliability redundancy failover slo error budget",
+   "ideal": "Any one part can die at any moment, and no user notices.",
+   "needs": [
+    "foundations/seeing-inside",
+    "foundations/too-much"
+   ]
+  },
+  {
+   "id": "foundations/too-much",
+   "question": "What should a system do when more is asked than it can handle?",
+   "also": "rate limiting backpressure load shedding overload queue",
+   "ideal": "It serves what it can at full speed, and turns the rest away politely and at once.",
+   "needs": []
+  },
+  {
+   "id": "foundations/doing-it-twice",
+   "question": "How do you repeat an action safely when you cannot tell whether it worked?",
+   "also": "retry backoff idempotency key exactly once duplicate webhook",
+   "ideal": "Doing it a hundred times has the same effect as doing it once.",
+   "needs": [],
+   "today": [
+    {
+     "says": "Retry in one layer only, with a budget. Three retries in each of five layers turns one request into 243.",
+     "sure": "shown",
+     "from": "corpus/LAB-PAPERS-INDEX.json#S57"
+    },
+    {
+     "says": "One shared `retry()` does this here, and a check refuses any retry written by hand.",
+     "sure": "held",
+     "from": "rules.json#one-retry-layer"
+    },
+    {
+     "says": "Send the same key with every repeat, so the other side can tell it is the same action. A timeout then cannot refund somebody twice.",
+     "sure": "said",
+     "from": "https://www.youtube.com/watch?v=dDGliatJ4Xw&t=1772s"
+    },
+    {
+     "says": "The system has to enforce this, not the agent: a model can rephrase a retry so that it looks like a new task.",
+     "sure": "said",
+     "from": "https://www.youtube.com/watch?v=ZD9-4fW2HhM&t=838s"
+    },
+    {
+     "says": "Test it by losing the reply after the work was saved, then repeating the call and counting one effect.",
+     "sure": "shown",
+     "from": "corpus/LAB-PAPERS-INDEX.json#PG02"
+    }
+   ],
+   "gap": "Nothing here proves that every action which changes something carries a key. The check covers how we retry, not what we retry.",
+   "failed": [
+    "Putting retries in every layer to be safe. The layers multiply, and the overload gets worse."
+   ],
+   "next": "Generate the lost-reply test for every route that writes, from the route list."
+  },
+  {
+   "id": "foundations/long-work",
+   "question": "How should work that takes minutes or days be run?",
+   "also": "background job queue durable workflow scheduler cron",
+   "ideal": "It survives every restart, runs once, and anybody can see where it is.",
+   "needs": [
+    "foundations/doing-it-twice"
+   ]
+  },
+  {
+   "id": "foundations/which-database",
+   "question": "Which database should this use?",
+   "also": "postgres sqlite database choice storage",
+   "ideal": "One plain choice fits nearly everything, and the few exceptions are known by their numbers.",
+   "needs": [
+    "form/data-shape"
+   ]
+  },
+  {
+   "id": "foundations/bringing-it-back",
+   "question": "How do you make sure lost data can always be brought back?",
+   "also": "backup restore drill point in time recovery disaster recovery",
+   "ideal": "Everything can be put back as it was a minute ago, and that was rehearsed today.",
+   "needs": []
+  },
+  {
+   "id": "foundations/seeing-inside",
+   "question": "How do you know what a system is doing right now?",
+   "also": "logging metrics tracing observability structured logs",
+   "ideal": "Any question about what happened can be answered without shipping new code.",
+   "needs": [],
+   "today": [
+    {
+     "says": "When a piece of work ends, write one full record of it, not many scattered lines.",
+     "sure": "shown",
+     "from": "https://stripe.com/blog/canonical-log-lines"
+    },
+    {
+     "says": "One shared piece does that here. It writes exactly once and counts anything it had to leave out.",
+     "sure": "held",
+     "from": "packages/contract/wide-event.ts"
+    },
+    {
+     "says": "If you can watch only four things: how long, how many, how many fail, and how full.",
+     "sure": "said",
+     "from": "https://sre.google/sre-book/monitoring-distributed-systems/"
+    },
+    {
+     "says": "Hear it from the visitor. A site reports when something fails for a real person.",
+     "sure": "held",
+     "from": "packages/hear-users"
+    },
+    {
+     "says": "Let agents read the same records, so that they can find the cause themselves.",
+     "sure": "said",
+     "from": "https://www.youtube.com/watch?v=_0SQh8a1Osk&t=693s"
+    }
+   ],
+   "gap": "A job that quietly fails every time looks the same as a job with nothing to do.",
+   "failed": [
+    "Watching that a job ran, not that it worked. One of ours failed again and again without an alarm, because it updated the watched file even when it failed."
+   ],
+   "next": "For every job on a timer, raise the alarm on the last time it worked, not the last time it ran."
+  },
+  {
+   "id": "foundations/waking-people",
+   "question": "When should something wake a person?",
+   "also": "alert fatigue paging on call symptom based alerting",
+   "ideal": "A person is woken only when users are hurt and only they can help.",
+   "needs": [
+    "foundations/seeing-inside"
+   ]
+  },
+  {
+   "id": "foundations/running-cost",
+   "question": "How close to nothing can it cost to run?",
+   "also": "cloud cost serverless scale to zero egress self hosting",
+   "ideal": "Cost follows use exactly, and no use costs nothing.",
+   "needs": []
+  },
+  {
+   "id": "foundations/machines-agreeing",
+   "question": "How do several machines agree on one thing?",
+   "also": "consensus replication distributed lock consistency leader election",
+   "ideal": "They agree when they must, and nobody waits when they need not.",
+   "needs": [
+    "form/one-truth"
+   ]
+  },
+  {
+   "id": "foundations/same-everywhere",
+   "question": "How do you make every machine the same?",
+   "also": "infrastructure as code reproducible environment container configuration drift",
+   "ideal": "A new machine is ready in a minute and cannot differ.",
+   "needs": []
+  },
+  {
+   "id": "foundations/stale-answers",
+   "question": "When is a slightly old answer good enough?",
+   "also": "cache invalidation ttl stale while revalidate caching",
+   "ideal": "Everything is answered from close by, and nobody ever acts on an old fact that matters.",
+   "needs": [
+    "form/one-truth"
+   ]
+  }
+ ]
+}
