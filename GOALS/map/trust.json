@@ -111,7 +111,45 @@
    "question": "How do you make every action safe to take back?",
    "also": "irreversible action dry run rollback audit log soft delete",
    "ideal": "Anything can be undone, and the few things that cannot be ask first.",
-   "needs": []
+   "needs": [],
+   "today": [
+    {
+     "says": "Offer undo before you ask \"are you sure?\". People learn to press yes without reading.",
+     "sure": "said",
+     "from": "https://www.nngroup.com/articles/confirmation-dialog/"
+    },
+    {
+     "says": "Delete in two steps. Hide it, keep it for a time such as 30 days, then remove it for good.",
+     "sure": "said",
+     "from": "https://google.aip.dev/164"
+    },
+    {
+     "says": "Hold back what cannot come back. Gmail can wait up to 30 seconds before an email really leaves.",
+     "sure": "shown",
+     "from": "https://support.google.com/mail/answer/2819488"
+    },
+    {
+     "says": "For the rest, a person approves that exact action, not the agent in general.",
+     "sure": "said",
+     "from": "https://www.youtube.com/watch?v=w_D81Ii1HK0&t=1046s"
+    },
+    {
+     "says": "Refuse an empty choice. To many programs, nothing chosen means everything.",
+     "sure": "held",
+     "from": "packages/contract/write-guard.ts"
+    },
+    {
+     "says": "Practise going back. Google found that about 70% of outages come from changing a live system.",
+     "sure": "shown",
+     "from": "https://sre.google/sre-book/introduction/"
+    }
+   ],
+   "gap": "Undo covers what we store. It does not bring back an email, a payment or something a person has already read.",
+   "failed": [
+    "Trusting a backup nobody has restored. GitLab found its backups missing on the day it needed them: https://about.gitlab.com/blog/postmortem-of-database-outage-of-january-31/",
+    "Taking any id without saying what it would delete. Atlassian meant to remove one app and removed whole customer sites: https://www.atlassian.com/blog/atlassian-engineering/post-incident-review-april-2022-outage"
+   ],
+   "next": "Give every action that changes something a matching undo, and test the two together: do it, undo it, compare."
   },
   {
    "id": "trust/agents-with-power",

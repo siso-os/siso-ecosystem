@@ -89,7 +89,39 @@
    "question": "How do you know what a system is doing right now?",
    "also": "logging metrics tracing observability structured logs",
    "ideal": "Any question about what happened can be answered without shipping new code.",
-   "needs": []
+   "needs": [],
+   "today": [
+    {
+     "says": "When a piece of work ends, write one full record of it, not many scattered lines.",
+     "sure": "shown",
+     "from": "https://stripe.com/blog/canonical-log-lines"
+    },
+    {
+     "says": "One shared piece does that here. It writes exactly once and counts anything it had to leave out.",
+     "sure": "held",
+     "from": "packages/contract/wide-event.ts"
+    },
+    {
+     "says": "If you can watch only four things: how long, how many, how many fail, and how full.",
+     "sure": "said",
+     "from": "https://sre.google/sre-book/monitoring-distributed-systems/"
+    },
+    {
+     "says": "Hear it from the visitor. A site reports when something fails for a real person.",
+     "sure": "held",
+     "from": "packages/hear-users"
+    },
+    {
+     "says": "Let agents read the same records, so that they can find the cause themselves.",
+     "sure": "said",
+     "from": "https://www.youtube.com/watch?v=_0SQh8a1Osk&t=693s"
+    }
+   ],
+   "gap": "A job that quietly fails every time looks the same as a job with nothing to do.",
+   "failed": [
+    "Watching that a job ran, not that it worked. One of ours failed again and again without an alarm, because it updated the watched file even when it failed."
+   ],
+   "next": "For every job on a timer, raise the alarm on the last time it worked, not the last time it ran."
   },
   {
    "id": "foundations/waking-people",

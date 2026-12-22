@@ -28,7 +28,7 @@ describe('the map of problems', () => {
     const page = readFileSync(join(ROOT, 'GOALS/BEDROCK.md'), 'utf8');
     const rows = [...page.matchAll(/^\| \*\*(\w+)\*\* \| (.+\?) \|$/gm)];
     const areas = rows.map(([, name = '', question = '']): [string, string] => [name.toLowerCase(), question]);
-    const dir = join(ROOT, 'GOD-QUESTIONS/map');
+    const dir = join(ROOT, 'GOALS/map');
     const files = readdirSync(dir).map((f) => readJson(join(dir, f)) as Json).map((a): [string, string] => [str(a['area']), str(a['question'])]);
     assert.equal(areas.length, 11);
     assert.deepEqual(new Map(files.toSorted(byName)), new Map(areas.toSorted(byName)));

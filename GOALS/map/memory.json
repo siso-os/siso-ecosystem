@@ -82,7 +82,34 @@
    "ideal": "Only what still changes a result is kept.",
    "needs": [
     "growth/fair-tests"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Give every rule a date by which somebody must look at it again, at most 90 days away.",
+     "sure": "held",
+     "from": "rules.json"
+    },
+    {
+     "says": "A warning that people keep ignoring is a bad warning. Put it on trial, then switch it off.",
+     "sure": "shown",
+     "from": "packages/gates/rule-hygiene.ts"
+    },
+    {
+     "says": "Instructions are not free. In one study, instruction files did not generally improve results and raised the cost by over 20%.",
+     "sure": "shown",
+     "from": "https://arxiv.org/abs/2602.11988"
+    },
+    {
+     "says": "Remove rules one at a time and test. A more capable model makes many old ones unnecessary.",
+     "sure": "said",
+     "from": "https://www.youtube.com/watch?v=hMEQ4rdaOLw&t=764s"
+    }
+   ],
+   "gap": "We can count how often something is used. We cannot yet say whether the result would have been worse without it.",
+   "failed": [
+    "Leaving dead code where it is. At Knight Capital a reused switch woke code that had been unused for eight years, and 45 minutes of wrong trades cost $460 million: https://dougseven.com/2014/04/17/knightmare-a-devops-cautionary-tale/"
+   ],
+   "next": "Take away one rule at a time, run the same tasks again, and delete every rule whose absence changes nothing."
   },
   {
    "id": "memory/across-projects",

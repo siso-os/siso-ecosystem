@@ -40,7 +40,34 @@
    "ideal": "The answer would be the same if someone who hoped for the opposite ran it.",
    "needs": [
     "truth/facts-or-guesses"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Choose what better means before you look. A bug that made Bing's results very poor raised searches per person by over 10% and income per person by over 30%.",
+     "sure": "shown",
+     "from": "https://www.exp-platform.com/Documents/puzzlingOutcomesInControlledExperiments.pdf"
+    },
+    {
+     "says": "Compare the thing with itself first. If that shows a difference, the test is broken.",
+     "sure": "shown",
+     "from": "https://www.exp-platform.com/Documents/puzzlingOutcomesInControlledExperiments.pdf"
+    },
+    {
+     "says": "Change nothing else, and vary what should not matter. The order in which files are joined can be enough to give a wrong answer about speed.",
+     "sure": "shown",
+     "from": "https://users.cs.northwestern.edu/~robby/courses/322-2013-spring/mytkowicz-wrong-data.pdf"
+    },
+    {
+     "says": "Use your own real tasks, not a public ranking.",
+     "sure": "said",
+     "from": "https://www.youtube.com/watch?v=nKjPBAw_N_0&t=405s"
+    }
+   ],
+   "gap": "The same agent does the same task differently each time, and we seldom pay for enough runs to see past that.",
+   "failed": [
+    "Stopping as soon as the result looks good. That alone turns luck into a finding: https://www.evanmiller.org/how-not-to-run-an-ab-test.html"
+   ],
+   "next": "Do one set of hard tasks many times with Bedrock and many times without, and let a judge who cannot see which is which score them."
   },
   {
    "id": "growth/whole-field",

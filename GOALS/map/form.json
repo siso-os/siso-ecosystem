@@ -10,7 +10,34 @@
    "ideal": "Any part can be rewritten from its contract alone, and nothing else notices.",
    "needs": [
     "form/api-contracts"
-   ]
+   ],
+   "today": [
+    {
+     "says": "List the decisions that are hard or likely to change, and hide each one inside its own part.",
+     "sure": "said",
+     "from": "https://www.win.tue.nl/~wstomv/edu/2ip30/references/criteria_for_modularization.pdf"
+    },
+    {
+     "says": "Every part has one door, and a check refuses any other way in.",
+     "sure": "held",
+     "from": "rules.json#slice-layout"
+    },
+    {
+     "says": "The parts end up looking like the teams that made them, so arrange the people or agents the way you want the system.",
+     "sure": "said",
+     "from": "https://www.melconway.com/Home/Committees_Paper.html"
+    },
+    {
+     "says": "Watch agents here. Their changes tend to have effects far away, and they are poor at pulling parts apart by themselves.",
+     "sure": "said",
+     "from": "https://www.youtube.com/watch?v=aSXaxOdVtAQ&t=3118s"
+    }
+   ],
+   "gap": "A door shows what a part offers. It does not show two parts that quietly rely on the same table, file or moment.",
+   "failed": [
+    "One part for each step of the work. A change to the data then touches every one of them: https://www.win.tue.nl/~wstomv/edu/2ip30/references/criteria_for_modularization.pdf"
+   ],
+   "next": "Find the files in different parts that keep changing together in our own history. The cut is wrong there."
   },
   {
    "id": "form/one-service-or-many",
@@ -48,7 +75,39 @@
    "question": "How should data be modelled so that a wrong state cannot be stored?",
    "also": "schema design constraints illegal states normalization",
    "ideal": "A wrong fact has nowhere to be written.",
-   "needs": []
+   "needs": [],
+   "today": [
+    {
+     "says": "Let the database refuse it: no price below zero, no two of what must be unique, no order without its customer.",
+     "sure": "shown",
+     "from": "https://www.postgresql.org/docs/current/ddl-constraints.html"
+    },
+    {
+     "says": "Give every state its own shape, with only the fields that state has. An impossible mix then cannot be written down.",
+     "sure": "said",
+     "from": "https://blog.janestreet.com/effective-ml-revisited/"
+    },
+    {
+     "says": "Check data from outside once, at the door, and turn it into a type that exists only after the check.",
+     "sure": "held",
+     "from": "rules.json#json-at-the-door"
+    },
+    {
+     "says": "Money is a whole number of cents, never a fraction.",
+     "sure": "held",
+     "from": "rules.json#float-money"
+    },
+    {
+     "says": "Keep one true record. Everything else is a copy that can be built again from it.",
+     "sure": "said",
+     "from": "corpus/CANON-PILLARS.json#CP06"
+    }
+   ],
+   "gap": "A rule across many rows, such as two sides that must balance, is still left to the code.",
+   "failed": [
+    "Checking the same thing in many places. One is missed, and by then half of the bad data has been used: https://lexi-lambda.github.io/blog/2019/11/05/parse-don-t-validate/"
+   ],
+   "next": "For every table, list the wrong rows it would accept today, and add a rule for each."
   },
   {
    "id": "form/changing-data",
@@ -103,7 +162,39 @@
    "ideal": "A change that would break the other side cannot be merged, and nobody has to coordinate a release.",
    "needs": [
     "truth/same-as-before"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Only add. Never remove, rename or give a new meaning to something people already use.",
+     "sure": "said",
+     "from": "https://google.aip.dev/180"
+    },
+    {
+     "says": "Let a machine compare the old and the new description, and refuse a change that breaks the other side.",
+     "sure": "held",
+     "from": "packages/shadow/api-parity-gate.ts"
+    },
+    {
+     "says": "Each side writes down what it expects from the other, and both are tested against that.",
+     "sure": "said",
+     "from": "https://docs.pact.io/"
+    },
+    {
+     "says": "Keep each customer on the version they started with. Translate at the edge, so that the inside knows only the newest.",
+     "sure": "shown",
+     "from": "https://stripe.com/blog/api-versioning"
+    },
+    {
+     "says": "With enough users, somebody depends on everything they can see, whatever you promised.",
+     "sure": "said",
+     "from": "https://www.hyrumslaw.com/"
+    }
+   ],
+   "gap": "The machine compares the shape and not the meaning. A field can keep its name and begin to mean something else.",
+   "failed": [
+    "Planning to release both sides at the same moment. Old and new always run side by side for a while: corpus/LAB-PAPERS-INDEX.json#LP07"
+   ],
+   "next": "Record which fields each caller really reads, so that one nobody reads can be removed safely."
   },
   {
    "id": "form/old-systems",

@@ -27,7 +27,7 @@ const texts = (v: unknown): string[] => (Array.isArray(v) ? v.map(str) : []);
 const SURE: Readonly<Record<string, Sure>> = { held: 'held', shown: 'shown' };
 
 export function loadMap(repo: string): Problem[] {
-  const dir = join(repo, 'GOD-QUESTIONS', 'map');
+  const dir = join(repo, 'GOALS', 'map');
   if (!existsSync(dir)) return [];
   return readdirSync(dir).filter((f) => f.endsWith('.json')).toSorted().flatMap((f) => {
     const area = readJson(join(dir, f));
