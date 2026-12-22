@@ -11,6 +11,8 @@ It never finishes. There is no final answer to "what is the best architecture?",
 you the next. So Bedrock is not a set of answers to look up. It is the thing that keeps making the answers better, and
 everything built on it gets better at the same time.
 
+It is one of several systems that feed each other. [How they fit together](SYSTEMS.md) shows the rest.
+
 ## The God Questions
 
 God Questions are the most important questions in software. They are never closed, only answered better.

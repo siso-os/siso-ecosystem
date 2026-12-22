@@ -64,6 +64,24 @@ describe('ui-gate', { concurrency: true }, () => {
     assert.equal(await main(['nope'], () => {}), 2)
   })
 
+  test('a page that only loaded is not clean: one state and no violation is exit 2, a second state makes it 0', async (t) => {
+    const dir = makeTmp(t, 'ui-one-state'), bin = join(dir, 'bombadil')
+    const explores = (states: number): void => {
+      writeFileSync(bin, `#!/bin/sh\nif [ "$1" = trace ]; then printf '${'{}\\n'.repeat(states)}'; else : > "$PWD/trace.bin"; fi\n`)
+      chmodSync(bin, 0o755)
+    }
+    explores(1)
+    const loaded = await runBombadil('http://127.0.0.1:9/', { bin })
+    assert.deepEqual([loaded.exit, loaded.launched], [2, true])
+    assert.match(loaded.findings[0] ?? '', /loaded the page and pressed nothing.*--time-limit/)
+    const trace = join(dir, 'old.bin')
+    writeFileSync(trace, 'x')
+    assert.equal((await runBombadil('http://127.0.0.1:9/', { bin, reproduce: trace })).exit, 0, 'a replay presses what the trace says, even nothing')
+    explores(2)
+    const pressed = await runBombadil('http://127.0.0.1:9/', { bin })
+    assert.deepEqual([pressed.exit, pressed.checked], [0, 2])
+  })
+
   test('REAL bombadil: a PLANTED uncaught exception FAILS RED (1); the clean twin PASSES (0); no browser is left', async (t) => {
     requireTool('bombadil')
     assert.deepEqual(bombadilArgs('http://127.0.0.1:1/', '5s', '/x/t.bin'),
@@ -72,9 +90,10 @@ describe('ui-gate', { concurrency: true }, () => {
       serve(t, page("document.getElementById('out').textContent = 'ok'"))])
     const traceDir = makeTmp(t, 'bombadil-traces')
     const cleanTraceDir = makeTmp(t, 'bombadil-clean-traces')
-    const red = await runBombadil(bad, { timeLimit: process.env['CI'] ? '30s' : '20s', traceDir, headers: ['X-Trace-Test=1'] })
+    // It presses at random and stops at the crash, so the limit only catches a hang: 4 to 24 s on a busy runner, once over 30.
+    const red = await runBombadil(bad, { timeLimit: '240s', traceDir, headers: ['X-Trace-Test=1'] })
     const green = await runBombadil(good, { timeLimit: process.env['CI'] ? '20s' : '10s', traceDir: cleanTraceDir })
-    assert.equal(red.exit, 1, red.findings.join('\n'))
+    assert.equal(red.exit, 1, `${red.checked} states: ${red.findings.join('\n')}`)
     assert.ok(red.checked > 0)
     assert.match(red.findings.join('\n'), /finding 1 violation[\s\S]*Uncaught Error: planted uncaught/)
     assert.match(red.findings.join('\n'), /trace saved: .*bombadil-trace\.bin \(reproduce with --reproduce=/)

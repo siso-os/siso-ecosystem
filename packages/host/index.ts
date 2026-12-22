@@ -5,6 +5,7 @@ export { findHostTool, findOnPath, formatProbe, probeTool } from './tool-probe.t
 export type { MiseInstall, ToolProbe, ToolStatus } from './tool-probe.ts';
 export { checkoutTree, gitRead, revParseCommit, safeRepoPath } from './git-read.ts';
 export { importClosures, isSourceTs, lineAt, moduleInfo, stripCode, TEST_FILE, walkTs } from './ts-source.ts';
+export type { ModuleInfo } from './ts-source.ts';
 export { assertSafeSandboxProject, BOX_PROFILES, buildCloudBoxPlan } from './cloud-box.ts';
 export type { BoxPlan, BoxPlanOptions, BoxProfile, BoxSize } from './cloud-box.ts';
 export {

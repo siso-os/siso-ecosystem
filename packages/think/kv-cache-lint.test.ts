@@ -68,7 +68,7 @@ test('lintKvPrefixRepo: live scan of siso-ecosystem runs in <500ms and reports r
   assert.ok(report.elapsedMs < timeBudget(500), `expected <500ms, got ${report.elapsedMs}ms`);
   assert.ok(report.filesScanned >= 18, `expected >=18 targets, got ${report.filesScanned}`);
 
-  // Real killers in live repo: BEDROCK-STATUS.json puts mutable version/grade100/benchP50Ms first;
+  // Real killers in live repo: BEDROCK-STATUS.json puts mutable version/grade100 first;
   // skills/*/SKILL.md put mutable reviewBy in top frontmatter.
   const filesHit = new Set(report.findings.map((f) => f.file));
   assert.ok(filesHit.has('BEDROCK-STATUS.json'), 'catches BEDROCK-STATUS.json dynamic prefix fields');
