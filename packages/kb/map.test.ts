@@ -54,6 +54,14 @@ describe('the map of problems', () => {
     }
   });
 
+  it('gives each record a number of its own: two agents who add one each get the same next number, and Git joins them without a word', () => {
+    const dir = join(ROOT, 'corpus/strata');
+    for (const file of readdirSync(dir)) {
+      const ids = [...readFileSync(join(dir, file), 'utf8').matchAll(/^ *"id": "([^"]+)"/gm)].map(([, id]) => id);
+      assert.deepEqual(ids.filter((id, i) => ids.indexOf(id) !== i), [], `${file}: give the newer one the next free number, in the links to it too`);
+    }
+  });
+
   it('says how sure each answer is, points it at a real source, and leaves a gap and a next step', () => {
     const solved = MAP.filter((p) => p.today.length > 0);
     assert.ok(solved.length >= 121);

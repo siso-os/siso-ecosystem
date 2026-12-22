@@ -1,7 +1,7 @@
 // Fast OS-native directory cloning for mutation and proof isolation: CoW on APFS/Btrfs/XFS, hardlink on Linux
 // ext4/tmpfs (safe when mutated files are unlinked before write via writeMutatedFile), with clean cpSync fallback.
 import { spawn, spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, lstatSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 
 export const DEFAULT_SKIP_COPY: ReadonlySet<string> = new Set(['.git', 'node_modules', '.siso', '.out', 'scratch', 'coverage']);
@@ -94,6 +94,19 @@ export function fastCloneSync(src: string, dst: string, opts: FastCloneOptions =
     mkdirSync(dst, { recursive: true });
   }
   fallbackCopy(src, dst, skip);
+}
+
+/** Remove a throwaway copy, whatever a test left in it. A folder a test locked (no read or write) is opened first, never through
+ *  a link; one that still will not go is left and named: tidying up must not cost a run its verdicts. */
+export function removeCopy(dir: string): void {
+  const open = (d: string): void => {
+    if (!lstatSync(d).isDirectory()) return;
+    chmodSync(d, 0o700);
+    for (const e of readdirSync(d, { withFileTypes: true })) if (e.isDirectory()) open(join(d, e.name));
+  };
+  try { rmSync(dir, { recursive: true, force: true }); } catch {
+    try { open(dir); rmSync(dir, { recursive: true, force: true }); } catch (e) { process.stderr.write(`left behind: ${dir} (${String(e)})\n`); }
+  }
 }
 
 /** Unlink before write so hardlinked clones never mutate the pristine copy or live repository. */

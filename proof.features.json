@@ -616,6 +616,72 @@
    ]
   },
   {
+   "id": "truth.connected",
+   "paths": [
+    "packages/truth/**/*.ts",
+    "test-support/*.ts",
+    "packages/truth/test/connected.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/truth/test/connected.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-CONNECTED-WHOLE",
+     "file": "packages/truth/connected.ts",
+     "from": "whole = await bundle([...kept.keys()]",
+     "to": "whole = await bundle([...programs]"
+    },
+    {
+     "id": "M-CONNECTED-NEW",
+     "file": "packages/truth/bin/siso-connected.ts",
+     "from": "loadedOnly.length > 0 ? 1 : 0",
+     "to": "loadedOnly.length > 0 ? 0 : 0"
+    },
+    {
+     "id": "M-CONNECTED-SPARE",
+     "file": "packages/truth/take-out.ts",
+     "from": "spare ? 'spare' : best",
+     "to": "best"
+    }
+   ]
+  },
+  {
+   "id": "truth.take-out",
+   "paths": [
+    "packages/truth/**/*.ts",
+    "test-support/*.ts",
+    "packages/truth/test/take-out.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/truth/test/take-out.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-TAKEOUT-BLIND",
+     "file": "packages/truth/take-out.ts",
+     "from": "return r?.status === 'SURVIVED' ? 'blind' : 'unjudged';",
+     "to": "return r?.status === 'SURVIVED' ? 'notices' : 'unjudged';"
+    },
+    {
+     "id": "M-TAKEOUT-UNJUDGED",
+     "file": "packages/truth/bin/siso-take-out.ts",
+     "from": "['blind', 'spare', 'unjudged']",
+     "to": "['blind', 'spare']"
+    },
+    {
+     "id": "M-TAKEOUT-STARTS",
+     "file": "packages/truth/take-out.ts",
+     "from": "r.reason === ON_ASSERTION ? 'notices' : 'only-starts'",
+     "to": "r.reason === ON_ASSERTION ? 'notices' : 'notices'"
+    }
+   ]
+  },
+  {
    "id": "truth.mutants-on-diff",
    "paths": [
     "packages/truth/**/*.ts",
@@ -2313,7 +2379,6 @@
    "id": "gates.hygiene-conform-cache",
    "paths": [
     "packages/gates/rule-hygiene.ts",
-    "packages/gates/burn-in.ts",
     "packages/testloop/remote-cache.ts",
     "packages/host/cloud-box.ts",
     "packages/gates/wave2-direct.test.ts"

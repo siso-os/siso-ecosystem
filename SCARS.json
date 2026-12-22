@@ -426,8 +426,8 @@
       "machineGuard": "packages/truth/test/ach-stop.test.ts",
       "plant": {
         "file": "packages/truth/bin/siso-ach-mutate.ts",
-        "search": "stopRunning(); reapNaming(basename(work)); rmSync(",
-        "replace": "rmSync("
+        "search": "stopRunning(); reapNaming(basename(work)); removeCopy(",
+        "replace": "removeCopy("
       },
       "safeToDeleteWhen": "Every test runs in a container that ends with the run."
     },
@@ -441,6 +441,17 @@
         "replace": ""
       },
       "safeToDeleteWhen": "Planted breaks name a symbol the compiler resolves, not a line of text."
+    },
+    {
+      "id": "SCAR-037",
+      "title": "One test left a folder nobody may read, and a run of 250 checks lost every verdict while tidying up",
+      "machineGuard": "packages/truth/test/ach-mutate.test.ts",
+      "plant": {
+        "file": "packages/truth/lib/fast-clone.ts",
+        "search": "try { open(dir); rmSync(dir, { recursive: true, force: true }); }",
+        "replace": "try { throw new Error('no'); }"
+      },
+      "safeToDeleteWhen": "Every test runs in a container that ends with the run."
     }
   ]
 }

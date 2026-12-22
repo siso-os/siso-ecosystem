@@ -730,6 +730,21 @@
     "settings",
     "fail closed"
    ]
+  },
+  {
+   "id": "S19-046",
+   "status": "CANDIDATE",
+   "title": "One File in Thirteen Was Finished, Tested and Used by Nothing",
+   "summary": "A file named in a folder's index can pass its tests and still do nothing, because no running program calls it. Build the real programs, drop what they cannot reach, and look at what is left of each file.",
+   "principle": "A thing works when a program that runs uses it, not when its own test is green.",
+   "physics": "Tried 22 Dec 2026 on one large service built mostly by agents. Its 14 real programs load 1,492 files; 114 of them keep less than a tenth of themselves once a bundler drops what nothing calls. A graph of imports had them all wired, because an index imports everything beside it. Of 450 features, 28 named only such files. Read by hand, most of the 28 did work, but through other files, so their tests guarded a spare; a few happened only in part or not at all. The answer takes about a second. A trap: weighing a file by turning the dropping off misses files made only of plain functions, 24 of the 114, so each file is weighed as a program of its own. What limits it: one service, one language, and a file reached by a name put together while running looks unused.",
+   "bedrockMapping": "GOALS/map/truth.json, truth/passing-without-doing. packages/truth/connected.ts (siso connected).",
+   "tags": [
+    "unused code",
+    "dead code",
+    "wiring",
+    "measurement"
+   ]
   }
  ]
 }

@@ -39,13 +39,13 @@
 //   - No rates, no thresholds (FABLE-2 I3): the ledger lists events. A kill by a `fake`-tier test is not in K.
 // Exit 0 = every scored mutant selected is in K (killed, non-fake), 1 = at least one is not, 2 = usage error.
 import { parseArgs } from 'node:util';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { availableParallelism, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inShard, mapBounded, parseJson, parseShard } from '../../contract/contract.api.ts';
 import { testCosts } from '../../testloop/index.ts';
-import { DEFAULT_SKIP_COPY, fastClone, writeMutatedFile } from '../lib/fast-clone.ts';
+import { DEFAULT_SKIP_COPY, fastClone, removeCopy, writeMutatedFile } from '../lib/fast-clone.ts';
 import { buildSchemataPatch, canUseSchemata, isPlainNodeTest, schemataEnv, testClosure } from '../lib/schemata-hook.ts';
 import { failTail, reapNaming, runCmd, stopRunning, tail } from '../lib/run.ts';
 import type { RunResult } from '../lib/run.ts';
@@ -281,7 +281,7 @@ const pending: [string, string][] = []; // cache writes, made only after the liv
 let cacheAllSha: string | null = null;
 const work = mkdtempSync(join(tmpdir(), 'siso-ach-'));
 /** Stopped from outside: the tests it started, what they started and the copies all go with it. */
-const stop = (code: number): never => { stopRunning(); reapNaming(basename(work)); rmSync(work, { recursive: true, force: true }); process.exit(code); };
+const stop = (code: number): never => { stopRunning(); reapNaming(basename(work)); removeCopy(work); process.exit(code); };
 process.once('SIGINT', () => stop(130));
 process.once('SIGTERM', () => stop(143));
 const parent = str('with-parent');
@@ -339,9 +339,9 @@ try {
     }
     const held = dir;
     try { return await task(held); } finally {
-      rmSync(join(held, '.out'), { recursive: true, force: true }); // generated output never carries into the next run
+      removeCopy(join(held, '.out')); // generated output never carries into the next run
       if (pristine(held)) idle.push(held);
-      else { snaps.delete(held); rmSync(held, { recursive: true, force: true }); }
+      else { snaps.delete(held); removeCopy(held); }
     }
   };
   /** Runs `task` with `rel` mutated in a pooled clone; the original is restored (and re-recorded) before reuse. */
@@ -482,7 +482,7 @@ try {
   cacheAllSha = cache?.allSha ?? null;
 } finally {
   reapNaming(basename(work));
-  rmSync(work, { recursive: true, force: true });
+  removeCopy(work);
 }
 
 for (const [f, h] of liveBefore) {

@@ -284,7 +284,9 @@
     "the agent changed the test to make it pass",
     "it says done but it is not",
     "faked the result",
-    "people game the metric"
+    "people game the metric",
+    "is this code used by any running program",
+    "find unused code that is not wired in"
    ],
    "ideal": "The only way to pass is to do the job.",
    "needs": [
@@ -315,6 +317,11 @@
      "says": "Look at the work, not only at the pass. People who keep these projects would refuse about half of the changes that passed all tests.",
      "sure": "shown",
      "from": "https://metr.org/notes/2026-03-10-many-swe-bench-passing-prs-would-not-be-merged-into-main/"
+    },
+    {
+     "says": "Ask whether a program that runs uses the code. In one large product 1 file in 13 was finished, tested and called by nothing; siso connected names them.",
+     "sure": "shown",
+     "from": "corpus/strata/19-agents-at-work.json#S19-046"
     }
    ],
    "gap": "Our checks find tricks we have already seen. A new one is found by a person, if at all.",

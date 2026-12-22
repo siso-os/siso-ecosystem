@@ -444,6 +444,42 @@
       ]
     },
     {
+      "id": "truth.connected",
+      "module": "truth",
+      "kind": "invariant",
+      "title": "A file that is listed in an index.ts and that no running program calls is named, and a change that adds one fails",
+      "owner": "bedrock",
+      "harm": 2,
+      "paths": [
+        "packages/truth/**/*.ts",
+        "test-support/*.ts"
+      ],
+      "verifier": "node --test packages/truth/test/connected.test.ts",
+      "planted": [
+        "M-CONNECTED-WHOLE",
+        "M-CONNECTED-NEW",
+        "M-CONNECTED-SPARE"
+      ]
+    },
+    {
+      "id": "truth.take-out",
+      "module": "truth",
+      "kind": "invariant",
+      "title": "A feature's code is taken out in a copy and its own check is run: a check that stays green is called blind, and one nobody could judge never passes",
+      "owner": "bedrock",
+      "harm": 2,
+      "paths": [
+        "packages/truth/**/*.ts",
+        "test-support/*.ts"
+      ],
+      "verifier": "node --test packages/truth/test/take-out.test.ts",
+      "planted": [
+        "M-TAKEOUT-BLIND",
+        "M-TAKEOUT-UNJUDGED",
+        "M-TAKEOUT-STARTS"
+      ]
+    },
+    {
       "id": "truth.mutants-on-diff",
       "module": "truth",
       "kind": "flow",
@@ -1369,7 +1405,6 @@
       "harm": 2,
       "paths": [
         "packages/gates/rule-hygiene.ts",
-        "packages/gates/burn-in.ts",
         "packages/testloop/remote-cache.ts",
         "packages/host/cloud-box.ts",
         "packages/gates/wave2-direct.test.ts"

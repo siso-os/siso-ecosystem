@@ -146,6 +146,7 @@
     "@informalsystems/quint": "0.35.0",
     "@types/node": "22.20.7",
     "@typescript/native-preview": "7.0.0-dev.20260707.2",
+    "esbuild": "0.28.2",
     "knip": "6.55.0",
     "oxlint": "1.97.0",
     "oxlint-tsgolint": "7.0.2009",
