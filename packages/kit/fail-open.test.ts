@@ -157,7 +157,7 @@ test('D3: the stamped launcher finds a sibling ../siso-ecosystem first, and the 
   const app = join(parent, 'client');
   const pin = (ref: string): void => put(app, { 'kit.lock': { schema: 'siso.kit-lock/2', bedrockRef: ref } });
   put(app, { '.agents/siso-kit.ts': readFileSync(join(import.meta.dirname, 'launcher.ts'), 'utf8') });
-  const env: NodeJS.ProcessEnv = { ...process.env, SISO_KIT_STORE: join(parent, 'store') };
+  const env: NodeJS.ProcessEnv = { ...process.env, SISO_KIT_STORE: join(parent, 'store'), SISO_KIT_ORIGIN: join(parent, 'no-origin') };
   for (const k of ['SISO_KIT', 'SISO_BEDROCK', 'NODE_TEST_CONTEXT']) delete env[k];
   const launch = (): { code: number | null; out: string } => {
     const r = spawnSync(process.execPath, ['.agents/siso-kit.ts', 'doctor', '.'], { cwd: app, env, encoding: 'utf8' });

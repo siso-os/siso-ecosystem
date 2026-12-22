@@ -3,7 +3,7 @@
  "generatedAt": "2026-12-14",
  "fileCount": 31,
  "totalItems": 1122,
- "totalBytes": 891730,
+ "totalBytes": 891904,
  "entries": [
   {
    "id": "strata/01-coding-language-physics",
@@ -127,8 +127,8 @@
    "path": "strata/13-agent-compute-and-context-physics.json",
    "group": "strata",
    "schema": "siso.corpus-stratum/1",
-   "bytes": 31656,
-   "sha256": "0638b1b12ede4ce9ee11aea9c74898293826258faa9f7ba754c196c0f6de52bd",
+   "bytes": 31830,
+   "sha256": "caf27bc97d83e1ae1e5e5637223051ed49f693c6e3711c7b018188de157d85ef",
    "itemCount": 14
   },
   {
