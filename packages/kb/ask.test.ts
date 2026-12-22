@@ -16,7 +16,8 @@ const answerable = objs(SET['answerable']), unanswerable = objs(SET['unanswerabl
 
 /** Rank of the first accepted record, from 1; 0 when none came back. A bare `#id` must match the whole id. */
 function rank(row: Json, also: readonly string[]): number {
-  const accept = (Array.isArray(row['accept']) ? row['accept'] : []).map((a) => str(a).toLowerCase()).map((a) => (a.startsWith('#') && !a.includes(' ') ? `${a} ` : a));
+  const accept = (Array.isArray(row['accept']) ? row['accept'] : []).map((a) => str(a).toLowerCase())
+    .map((a) => (a.startsWith('#') && !a.includes(' ') ? `${a} ` : a));
   return 1 + SHELF.ask(str(row['q']), 5, also).answers.findIndex(({ record: r }) => accept.some((a) => `${r.ref} ${r.title} `.toLowerCase().includes(a)));
 }
 const inTopThree = (also: (row: Json) => string[]): number => answerable.map((q) => rank(q, also(q))).filter((n) => n >= 1 && n <= 3).length;
@@ -54,7 +55,9 @@ describe('siso ask', () => {
   });
 
   it('reads one word in its different forms as the same word', () => {
-    for (const forms of [['cache', 'cached', 'caching', 'caches'], ['migrate', 'migration', 'migrations', 'migrating'], ['retry', 'retries'], ['run', 'running']]) {
+    for (const forms of [
+      ['cache', 'cached', 'caching', 'caches'], ['migrate', 'migration', 'migrations', 'migrating'], ['retry', 'retries'], ['run', 'running'],
+    ]) {
       assert.equal(new Set(forms.map(stem)).size, 1, forms.map((f) => `${f}=${stem(f)}`).join(' '));
     }
     for (const word of ['status', 'process', 'analysis', 'bus']) assert.equal(stem(word), word);
@@ -65,7 +68,9 @@ describe('siso ask', () => {
     t.after(() => { rmSync(dir, { recursive: true, force: true }); });
     mkdirSync(join(dir, 'corpus/strata'), { recursive: true });
     writeFileSync(join(dir, 'corpus/corpus-index.json'), JSON.stringify({ entries: [] }));
-    writeFileSync(join(dir, 'corpus/strata/new.json'), JSON.stringify({ atoms: [{ id: 'N-1', mechanism: 'Pelican queue drains slowly under backpressure', physics: 'one consumer holds the lease' }] }));
+    writeFileSync(join(dir, 'corpus/strata/new.json'), JSON.stringify({
+      atoms: [{ id: 'N-1', mechanism: 'Pelican queue drains slowly under backpressure', physics: 'one consumer holds the lease' }],
+    }));
     const r = loadShelf(dir, join(dir, 'corpus')).ask('why does the pelican queue drain slowly');
     assert.equal(r.known, true);
     assert.equal(r.answers[0]?.record.title, 'Pelican queue drains slowly under backpressure');

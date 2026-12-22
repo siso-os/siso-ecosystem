@@ -7,7 +7,8 @@ import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { answerLines, formatAnswer, formatQuery, formatStatus, loadShelf, propose, query, status } from '../packages/kb/index.ts';
 
-const USAGE = 'usage: siso-kb.ts ask <question...> [--also "<the words an expert would use>"] [--limit N] | query <term...> | propose --id --title --claim --falsifier --category [--bottleneck] [--reopen-evidence REF] [--trial FILE]'
+const USAGE = 'usage: siso-kb.ts ask <question...> [--also "<the words an expert would use>"] [--limit N]'
+  + ' | query <term...> | propose --id --title --claim --falsifier --category [--bottleneck] [--reopen-evidence REF] [--trial FILE]'
   + ' | status [--now YYYY-MM-DD] [--repo DIR] [--vault DIR] [--corpus DIR] [--json]';
 const OPTIONS = {
   limit: { type: 'string', default: '5' }, also: { type: 'string', multiple: true },
@@ -38,7 +39,8 @@ function main(argv: string[]): number {
     if (!rest.length) throw new Usage('ask needs a question');
     if (!Number.isInteger(limit) || limit < 1 || limit > 20) throw new Usage('--limit takes a whole number from 1 to 20');
     const r = loadShelf(repo, own).ask(rest.join(' '), limit, v.also ?? []);
-    out(v.json ? `${JSON.stringify({ schema: 'siso.kb-ask/1', question: r.question, known: r.known, records: r.records, answers: answerLines(r) }, null, 1)}\n` : formatAnswer(r));
+    const body = { schema: 'siso.kb-ask/1', question: r.question, known: r.known, records: r.records, answers: answerLines(r) };
+    out(v.json ? `${JSON.stringify(body, null, 1)}\n` : formatAnswer(r));
     return r.known || v.json ? 0 : 1; // JSON carries `known`; a caller reading it should not also have to catch an exit code
   }
   if (cmd === 'query') {

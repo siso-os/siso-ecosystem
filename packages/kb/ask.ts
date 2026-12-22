@@ -11,18 +11,23 @@ import { isObj, objs, readJson, str } from './parse.ts';
 import { clip, record, type KbRecord } from './record.ts';
 
 /** Words that carry no topic in a question about software. */
-const FILLER = new Set(('a about actually after again all already also am an and another any anyone anything are as ask at avoid away be because been before being best '
-  + 'better between big both but by can come correct could did do does doing done each else ever every find for from get give go going good got had happen has have he help '
-  + 'her here him his how i if in into is it its just keep kind know let like long look lot make many may me might more most much must my need never new no not now of off '
-  + 'ok on once one only or other our out over own pick please put really right same say see set should show so some someone something still stop such take tell than that '
-  + 'the their them then there these they thing think this those to too true try two under up us use used using very want was way we well were what when where whether which '
-  + 'while who why will with without work would yes yet you your').split(' '));
+const FILLER = new Set((
+  'a about actually after again all already also am an and another any anyone anything are as ask at avoid away be because been before being best '
+  + 'better between big both but by can come correct could did do does doing done each else ever every find for from get give go going good got had '
+  + 'happen has have he help her here him his how i if in into is it its just keep kind know let like long look lot make many may me might more most '
+  + 'much must my need never new no not now of off ok on once one only or other our out over own pick please put really right same say see set should '
+  + 'show so some someone something still stop such take tell than that the their them then there these they thing think this those to too true try two '
+  + 'under up us use used using very want was way we well were what when where whether which while who why will with without work would yes yet you '
+  + 'your'
+).split(' '));
 
 /** Different words for one idea. Each group is stemmed, and the first word stands for the rest. */
 const SAME: readonly string[] = [
   'flaky flake flakiness intermittent randomly', 'postgres postgresql pg', 'typescript ts', 'javascript js', 'pr prs', 'price money currency cent',
   'idempotent idempotency', 'monolith microservice', 'timeout deadline', 'permission authorization authorisation', 'login auth authentication',
-  'judge grader grade evaluator', 'invalid illegal bad', 'impossible unrepresentable', 'cost expensive spend bill', 'licence license', 'colour color', 'delete remove', 'fast quick speed', 'slow latency', 'doc documentation', 'screen page',
+  
+  'judge grader grade evaluator', 'invalid illegal bad', 'impossible unrepresentable', 'cost expensive spend bill',
+  'licence license', 'colour color', 'delete remove', 'fast quick speed', 'slow latency', 'doc documentation', 'screen page',
   'agent subagent', 'kubernetes k8s', 'secret credential', 'verify proof prove',
 ];
 
@@ -52,9 +57,19 @@ const normalize = (text: string): string => words(text).join(' ');
 /** A record's own words, without the JSON field names every record shares. */
 const prose = (r: KbRecord): string => r.text.replace(/"[a-z0-9_]+":/g, ' ');
 
-export interface Answer { readonly record: KbRecord; readonly score: number; /** Share of the question's word weight this record holds, 0 to 1. */ readonly cover: number; readonly answers: boolean }
-export interface AskResult { readonly question: string; readonly known: boolean; readonly answers: readonly Answer[]; readonly records: number; readonly missing: readonly string[] }
-export interface Shelf { readonly records: readonly KbRecord[]; /** `also` holds the same question in an expert's words: records are written in those. */ ask(question: string, limit?: number, also?: readonly string[]): AskResult }
+export interface Answer {
+  readonly record: KbRecord; readonly score: number; readonly answers: boolean;
+  /** Share of the question's word weight this record holds, 0 to 1. */
+  readonly cover: number;
+}
+export interface AskResult {
+  readonly question: string; readonly known: boolean; readonly answers: readonly Answer[]; readonly records: number; readonly missing: readonly string[];
+}
+export interface Shelf {
+  readonly records: readonly KbRecord[];
+  /** `also` holds the same question in an expert's words: records are written in those. */
+  ask(question: string, limit?: number, also?: readonly string[]): AskResult;
+}
 
 /** Lists of third-party parts. They rank below what we have learned, or a question about a database table finds a table widget. */
 const PARTS = /corpus:(?:ui\/|raw\/|infra\/radar-latest)/;
@@ -66,7 +81,8 @@ const TITLE_TOUCH = 0.05;
 function rules(repo: string): KbRecord[] {
   const file = readJson(join(repo, 'rules.json'));
   return !isObj(file) ? [] : objs(file['rules']).map((r) => record({
-    section: 'adopted', tier: 'hot', ref: `rules.json#${str(r['id'])}`, title: str(r['rule']), status: 'ENFORCED', why: str(r['incident']), handles: [str(r['id'])], raw: r,
+    section: 'adopted', tier: 'hot', ref: `rules.json#${str(r['id'])}`, title: str(r['rule']), status: 'ENFORCED',
+    why: str(r['incident']), handles: [str(r['id'])], raw: r,
   }));
 }
 
@@ -74,7 +90,8 @@ function decisions(repo: string): KbRecord[] {
   const dir = join(repo, 'docs', 'adr');
   return !existsSync(dir) ? [] : readdirSync(dir).filter((f) => f.endsWith('.md')).toSorted().map((f) => {
     const text = readFileSync(join(dir, f), 'utf8'), title = /^#\s+(.+)$/m.exec(text)?.[1] ?? f;
-    return record({ section: 'adopted', tier: 'hot', ref: `docs/adr/${f}`, title, status: 'DECIDED', why: clip(text.split('\n').find((l) => /^[A-Z][^|]{60,}/.test(l)) ?? '', 200), raw: text });
+    const why = clip(text.split('\n').find((l) => /^[A-Z][^|]{60,}/.test(l)) ?? '', 200);
+    return record({ section: 'adopted', tier: 'hot', ref: `docs/adr/${f}`, title, status: 'DECIDED', why, raw: text });
   });
 }
 
@@ -91,10 +108,12 @@ export function loadShelf(repo: string, corpus: string | null): Shelf {
 
 function shelf(records: readonly KbRecord[]): Shelf {
   const entries = records.map((r, i): CompiledEntry => ({
-    id: String(i), topic: r.title, aliases: r.handles.map((h) => h.trim()), area: r.section, status: PARTS.test(r.ref) ? 'stale' : 'current', verifiedDate: '', expires: null, settled: false,
+    id: String(i), topic: r.title, aliases: r.handles.map((h) => h.trim()), area: r.section, status: PARTS.test(r.ref) ? 'stale' : 'current',
+    verifiedDate: '', expires: null, settled: false,
     summary: prose(r), home: r.ref, also: [], supersededBy: null,
   }));
-  const engine = searcher({ schema: 'knowledge-compiler.index/1', compiledFor: '', sources: { corpusSha256: '', claimsSha256: '' }, areas: {}, entries, claims: [] }, normalize);
+  const sources = { corpusSha256: '', claimsSha256: '' };
+  const engine = searcher({ schema: 'knowledge-compiler.index/1', compiledFor: '', sources, areas: {}, entries, claims: [] }, normalize);
   const titled = records.map((r) => new Set(words(`${r.title} ${r.handles.join(' ')}`)));
   const held = records.map((r) => new Set(words(`${r.title} ${r.handles.join(' ')} ${prose(r)}`)));
   const seen = new Map<string, number>();
@@ -123,17 +142,24 @@ function shelf(records: readonly KbRecord[]): Shelf {
 /** What a record says in one line. A record with no reason of its own is quoted by its longest sentence. */
 function says(r: KbRecord): string {
   if (r.why.length >= 25) return r.why;
-  return [...r.text.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1] ?? '').filter((v) => v.includes(' ') && v !== r.title.toLowerCase()).toSorted((a, b) => b.length - a.length)[0] ?? r.why;
+  const quoted = [...r.text.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1] ?? '');
+  const sentences = quoted.filter((v) => v.includes(' ') && v !== r.title.toLowerCase());
+  return sentences.toSorted((x, y) => y.length - x.length)[0] ?? r.why;
 }
 
-export interface AnswerLine { readonly title: string; readonly status: string; readonly dead: boolean; readonly says: string; readonly reopen: string; readonly ref: string; readonly answers: boolean }
+export interface AnswerLine {
+  readonly title: string; readonly status: string; readonly dead: boolean; readonly says: string;
+  readonly reopen: string; readonly ref: string; readonly answers: boolean;
+}
 export const answerLines = (r: AskResult): AnswerLine[] => r.answers.map(({ record: x, answers }) => ({
-  title: x.title, status: x.status || x.section, dead: x.section === 'dead', says: clip(says(x), 320), reopen: x.section === 'dead' ? clip(x.reopen, 160) : '', ref: x.ref, answers,
+  title: x.title, status: x.status || x.section, dead: x.section === 'dead', says: clip(says(x), 320),
+  reopen: x.section === 'dead' ? clip(x.reopen, 160) : '', ref: x.ref, answers,
 }));
 
 export function formatAnswer(r: AskResult): string {
   const rows = answerLines(r).map((x, i) => [
-    `${i + 1}. ${x.dead ? 'DO NOT: ' : ''}${clip(x.title, 160)} [${x.status}]`, ...(x.says ? [`   ${x.says}`] : []), ...(x.reopen ? [`   reopen if: ${x.reopen}`] : []), `   from: ${x.ref}`,
+    `${i + 1}. ${x.dead ? 'DO NOT: ' : ''}${clip(x.title, 160)} [${x.status}]`,
+    ...(x.says ? [`   ${x.says}`] : []), ...(x.reopen ? [`   reopen if: ${x.reopen}`] : []), `   from: ${x.ref}`,
   ].join('\n'));
   if (r.known) return `${rows.join('\n')}\n`;
   const closest = rows.length > 0 ? `\nClosest records, which may not answer it:\n${rows.slice(0, 2).join('\n')}` : '';
