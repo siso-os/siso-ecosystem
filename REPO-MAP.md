@@ -65,13 +65,14 @@
 - **`vaccines`** (`packages/vaccines/index.ts`): 6 ts files
 - **`vault`** (`packages/vault/index.ts`): The Immortal Vault's front door (Blueprint §3): check specs/, ingest audits as scar stubs, admit
 
-## CLIs (`bin/`, 40)
+## CLIs (`bin/`, 41)
 
 - `bin/log-extract.api.ts` — The door to siso-log-extract's pure extractor, for the agent hooks (.agents/hooks/tool-output-ca
 - `bin/siso-agent-exec.ts` — siso-agent-exec: run an agent's shell command where it cannot touch the enforcement plane or rea
 - `bin/siso-agent-kit.ts` — siso-agent-kit: birth agent homes (spawn), keep owner stores, check reasoning cards, pack and ch
 - `bin/siso-agents-md-congruence-lint.ts` — siso-agents-md-congruence-lint: thin CLI door over packages/agent-kit/congruence-lint.api.ts.
 - `bin/siso-autoupdate.ts` — siso-autoupdate: root shim; the CLI lives in packages/kit/bin/siso-autoupdate.ts.
+- `bin/siso-basics.ts` — siso-basics: diff-scoped checks for any repository in any language (zero npm dependencies, Node 
 - `bin/siso-bench.ts` — siso-bench: root shim; the CLI lives in packages/bench/bin/siso-bench.ts.
 - `bin/siso-bugs.ts` — siso-bugs: the expected-failure registry (poteto-noodle `pnpm bugs`).
 - `bin/siso-cache-lint.ts` — siso-cache-lint: keeps the prompt prefix byte-stable so the prompt cache can serve it. A cached 
