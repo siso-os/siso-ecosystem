@@ -169,7 +169,7 @@
    ],
    "gap": "The check reads the SQL. It does not know how big the table is or how busy the database will be.",
    "failed": [
-    "Letting a small bug fix deploy carry a database upgrade: https://blog.etsy.com/news/2012/demystifying-site-outages/"
+    "Letting a small bug fix deploy carry a database upgrade: https://web.archive.org/web/20201214102416/https://blog.etsy.com/news/2012/demystifying-site-outages/"
    ],
    "next": "Run every migration on a copy as big as the real one, with traffic, and report how long people would have waited."
   },
