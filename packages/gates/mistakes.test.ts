@@ -60,9 +60,12 @@ describe('mistakes we have already paid for', () => {
     const lines = (text: string): number[] => knownMistakes('migrations/3.sql', text).map((m) => m.line);
     assert.deepEqual(lines(add + prove), [2]);
     assert.deepEqual(lines(`BEGIN;\n${add}${prove}COMMIT;\n`), [3]);
-    assert.deepEqual(lines(`${prove}ALTER TABLE z ALTER COLUMN y TYPE int;\n${add}${prove}`), [2, 4], 'in the order they appear');
+    assert.deepEqual(lines(`${add}${prove}ALTER TABLE z ALTER COLUMN y TYPE int;\n`), [2, 3], 'in the order they appear');
     for (const t of [prove, `${add}COMMIT;\n${prove}`, `${add}ALTER TABLE a VALIDATE CONSTRAINT other;`, `${prove}${add}`]) assert.deepEqual(lines(t), [], t);
-    assert.match(knownMistakes('migrations/3.sql', add + prove)[0]?.fix ?? '', /file of its own/);
+    const { fix, message, ...where } = knownMistakes('migrations/3.sql', add + prove)[0] ?? { fix: '', message: '' };
+    assert.deepEqual(where, { rule: 'locks-the-table', file: 'migrations/3.sql', line: 2, end: 2 });
+    assert.match(message, /keeps the table locked/);
+    assert.match(fix, /file of its own/);
   });
 
   it('says where a call begins and ends, in order, and how to put it right', () => {
