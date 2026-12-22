@@ -26,9 +26,10 @@ const dirs: string[] = [];
 const scratch = (tag: string): string => { const d = mkdtempSync(`/tmp/harden-${tag}-`); dirs.push(d); return d; };
 after(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
 
+const SKIP = new Set(['node_modules', '.git', '.out', '.siso', 'scratch', 'coverage']);
+
 describe('locks: the edits audit 5.2 made without any check noticing are red', () => {
   /** One pristine clone + reusable worktree; each attack mutates 1-2 files and restores them from base (<1 ms/attack). */
-  const SKIP = new Set(['node_modules', '.git', '.out', '.siso', 'scratch', 'coverage']);
   let baseDir: string | null = null;
   const ensureBase = (): string => {
     if (!baseDir) {
@@ -580,4 +581,28 @@ esac
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.match(r.stdout, /^::notice::no tag: no passing merge_group certify-/m);
   assert.doesNotMatch(readFileSync(calls, 'utf8'), /git\/refs|release create/);
+});
+
+test('locks: the script the Stop hook runs must exist, also when settings.json names another one', () => {
+  const dir = scratch('locks-stop');
+  fastCloneSync(BEDROCK, dir, { skip: SKIP });
+  const read = (rel: string): Record<string, unknown> => {
+    const v = parseJson(readFileSync(join(BEDROCK, rel), 'utf8'));
+    assert.ok(isRecord(v));
+    return v;
+  };
+  const wiring = (stop: string | null, scripts: Readonly<Record<string, string>>): string[] => {
+    const put = (rel: string, v: unknown): void => { rmSync(join(dir, rel)); writeFileSync(join(dir, rel), `${JSON.stringify(v, null, 2)}\n`); };
+    put('.claude/settings.json', { ...read('.claude/settings.json'), ...(stop === null ? {} : { env: { SISO_STOP_VERIFY_SCRIPT: stop } }) });
+    put('package.json', { ...read('package.json'), scripts });
+    return checkLocks(dir).filter((f) => f.rule === 'locks/hook-wiring').map((f) => f.message);
+  };
+  const real = read('package.json')['scripts'];
+  assert.ok(isRecord(real));
+  const all = Object.fromEntries(Object.entries(real).map(([k, v]) => [k, String(v)]));
+  const { 'check:fast': _gone, ...without } = all;
+  assert.deepEqual(wiring(null, all), []);
+  assert.match(wiring(null, without).join(), /npm run check:fast/);
+  assert.match(wiring('check:none', all).join(), /npm run check:none/);
+  assert.deepEqual(wiring('check:mine', { ...without, 'check:mine': 'node bin/siso-check.ts --fast' }), []);
 });

@@ -1,0 +1,21 @@
+id: ban-fetch-redirect-error
+language: typescript
+severity: error
+message: "fetch with redirect 'error' can lose its time limit and wait for ever."
+note: |
+  Fix: write `redirect: 'manual'` and refuse any answer that is not `res.ok`. It never follows a redirect either.
+  Code that hands the answer on (a proxy) must refuse a 3xx itself: 'error' threw there, 'manual' returns it.
+  In Node below 24.14.1 a fetch with `redirect: 'error'` drops its AbortSignal once the headers are in and GC has run:
+  `AbortSignal.timeout()` never fires and `res.text()` hangs. Measured on 22.23.3: 0 of 40 stops worked, 40 of 40 with 'manual'.
+  Browser code (`views/`) is left out: 'manual' gives it an unreadable answer (status 0), and the fault is Node's.
+  See: nodejs/undici#4750.
+ignores:
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - "**/*.spec.ts"
+  - "**/views/**"
+rule:
+  kind: pair
+  all:
+    - has: { field: key, regex: "^['\"]?redirect['\"]?$" }
+    - has: { field: value, regex: "^['\"`]error['\"`]$" }

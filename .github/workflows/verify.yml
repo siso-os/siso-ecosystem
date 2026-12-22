@@ -249,8 +249,10 @@ jobs:
       # The private deny list (org and client names) lives only in the SISO_OSS_DENY secret, never in the repo;
       # --require-deny turns an empty list red, so a missing secret cannot pass as a clean scan (re-audit #3, V16).
       # --accept excuses only the known history findings listed there (a publish squashes them); any new one is red.
-      # Last in the job: nothing depends on it, so a missing secret no longer hides whether the suite passes.
-      - run: >-
+      # Last in the job, so a missing secret never hides whether the suite passes; and it runs after a red suite too, so
+      # a red run still says whether a private name went public.
+      - if: ${{ !cancelled() }}
+        run: >-
           printf '%s\n' "$SISO_OSS_DENY" > "$RUNNER_TEMP/oss-deny.txt" &&
           SISO_OSS_DENY_FILE="$RUNNER_TEMP/oss-deny.txt" node bin/siso-oss-check.ts --require-deny --accept .github/oss-accept.txt .
         env:

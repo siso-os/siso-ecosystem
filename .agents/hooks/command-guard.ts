@@ -474,10 +474,16 @@ function expandGlob(abs: string): string[] | null {
 function secretArg(t: string, c: Cmd, ctx: Context, bulkOk: boolean, n: Normalized): string | null {
   const hits = c.depth === 0 && c.globs.includes(t) ? expandGlob(absPath(t, c.cwd, ctx)) : null;
   if (hits?.length) return hits.map((h) => secretPath(h)).find((why) => why !== null) ?? null;
-  const why = secretPath(t, bulkOk);
+  const why = secretPath(t, bulkOk) ?? substituted(t);
   const listed = why !== null && dataGlob(t) ? gitGrepReach(c, t, ctx, n) : undefined;
   return listed === undefined ? why : listed;
 }
+
+/** `cat $(ls .env | head -1)`: the file's name comes out of the substitution, so a secret named inside it is judged. Its
+ *  globs are not: `$(grep -o '[0-9a-f]*' f)` holds a pattern, and a listing in there is judged as its own command. A whole
+ *  script given as one argument is no file name either. */
+const substituted = (t: string): string | null => !/^\S*\$\(/.test(t) ? null
+  : t.split(/[\s()|;&<>`'"]+/).filter((w) => !/[*?[]/.test(w)).map((w) => secretPath(w)).find((why) => why !== null) ?? null;
 
 /** A glob whose name part only selects generic data files (`*.json`, `cfg/**\/*.yaml`, `{*.json,*.toml}`): it names no
  *  secret family, so the files it reaches decide. A secret family (`.env*`, `*.pem`) is judged by name wherever it goes. */

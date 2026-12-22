@@ -1,8 +1,16 @@
 // A planted mutant dies only to a test assertion: a module that will not load, a missing tool or file, a timeout or a
 // crash is no kill (the mutant may be harmless and nothing proved it caught). siso-ach-mutate and prove-anti-forge
 // classify with these, so the two provers agree on what a kill is.
-export const INFRA_FAILURE =
-  /SyntaxError|ERR_MODULE_NOT_FOUND|Cannot find module|ERR_UNKNOWN_FILE_EXTENSION|ERR_REQUIRE_ESM|\bENOENT\b|\bEACCES\b|command not found/;
+const LOAD_FAILURE = /SyntaxError|ERR_MODULE_NOT_FOUND|Cannot find module|ERR_UNKNOWN_FILE_EXTENSION|ERR_REQUIRE_ESM|command not found/;
+export const INFRA_FAILURE = new RegExp(`${LOAD_FAILURE.source}|\\bENOENT\\b|\\bEACCES\\b`);
 export const ASSERTION_FAILURE = /AssertionError|ERR_ASSERTION|^\s*not ok \d+/m;
-/** A verifier's full output (not its kept TAP) shows an assertion failure and no infrastructure failure. */
-export const killedByAssertion = (out: string): boolean => !INFRA_FAILURE.test(out) && ASSERTION_FAILURE.test(out);
+/** One failed test in TAP: its `not ok` line, then its report up to the `...` at the report's own indent. */
+const FAILED_TEST = /^( *)not ok \d+[^\n]*\n\1 {2}---\n([^]*?)\n\1 {2}\.\.\.$/gm;
+/** A finished test failed on an assertion and its own report names no missing file. Output that comes later cannot undo
+ *  it, so a run stopped here and a run read to its end get the same verdict: another test the same fault sent to a file
+ *  that is not there (ENOENT) used to turn the kill into an ERROR, or not, by how the pipe was cut. */
+export const failedOnAssertion = (out: string): boolean => !LOAD_FAILURE.test(out)
+  && [...out.matchAll(FAILED_TEST)].some(([, , report = '']) => report.includes('ERR_ASSERTION') && !INFRA_FAILURE.test(report));
+/** A verifier's full output (not its kept TAP) shows a test that failed on an assertion, or a failure and nothing missing. */
+export const killedByAssertion = (out: string): boolean =>
+  failedOnAssertion(out) || (!INFRA_FAILURE.test(out) && ASSERTION_FAILURE.test(out));
