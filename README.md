@@ -52,6 +52,7 @@ boot file; `GOALS/INTENT.md` says what is built, partial or not wired yet.
 
 ```sh
 node bin/siso-kit.ts init ../my-app --name my-app      # kit-owned files, kit.lock, MAP.md and gates.local.json
+node bin/siso-kit.ts sync ../my-app --skills ui-hub     # one AGENTS.md line per kit skill; `skill` alone lists them
 node bin/siso-kit.ts doctor ../my-app                   # every kit file byte-equal to its render, laws, gates at T3
 node bin/siso-kit.ts verify ../my-app                   # typecheck, oxlint, doctor, then the tests
 ```

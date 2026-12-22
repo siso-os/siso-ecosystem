@@ -78,7 +78,7 @@ test('an unknown, repeated or malformed skill is refused before anything is writ
   const lock = readLock(dir);
   assert.ok(typeof lock !== 'string');
   put(dir, { 'kit.lock': { ...lock, params: { ...lock.params, skills: ['no-such-skill'] } } });
-  assert.match(String(readLock(dir)), /does not offer/);
+  assert.throws(() => sync(dir), /does not offer/);
 });
 
 test('the stamped launcher prints a skill from the pinned kit, lists skills, and exits 2 on an unknown name', (t) => {
