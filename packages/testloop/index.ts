@@ -10,7 +10,7 @@ export { DEFAULT_GLOBS, discover, globRx } from './glob.ts';
 export { makeGraph } from './graph.ts';
 export { manifestCore, parseEvents, parseMemory, testGlobs } from './parse.ts';
 export { lpt, plan, pool } from './plan.ts';
-export { shardFiles, TEST_COSTS } from './shard.ts';
+export { shardFiles, TEST_COSTS, testCosts } from './shard.ts';
 export { formatHuman, slowest } from './report.ts';
 export {
   CI_TELEMETRY_SCHEMA,

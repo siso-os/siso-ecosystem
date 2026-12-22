@@ -56,8 +56,6 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
-          # GitHub's npm cache (158 MB a job) only on hosted runners: the self-hosted host seeds each runner's npm cache.
-          cache: ${{ !vars.SISO_CI_RUNS_ON && 'npm' || '' }}
       - &nm-cache
         id: nm_cache
         if: runner.environment != 'self-hosted'
@@ -355,7 +353,6 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
-          cache: ${{ !vars.SISO_CI_RUNS_ON && 'npm' || '' }}
       - *nm-cache
       - *tools-cache
       - *baseline-tools
@@ -428,8 +425,6 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
-          # GitHub's npm cache (158 MB a job) only on hosted runners: the self-hosted host seeds each runner's npm cache.
-          cache: ${{ !vars.SISO_CI_RUNS_ON && 'npm' || '' }}
       - *nm-cache
       - *tools-cache
       - *baseline-tools
@@ -462,8 +457,6 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
-          # GitHub's npm cache (158 MB a job) only on hosted runners: the self-hosted host seeds each runner's npm cache.
-          cache: ${{ !vars.SISO_CI_RUNS_ON && 'npm' || '' }}
       - *nm-cache
       - id: apalache_cache
         uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
@@ -580,8 +573,6 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
-          # GitHub's npm cache (158 MB a job) only on hosted runners: the self-hosted host seeds each runner's npm cache.
-          cache: ${{ !vars.SISO_CI_RUNS_ON && 'npm' || '' }}
       - *nm-cache
       # Restored only: this job installs two of the tools, and a cache saved by it would lack the rest for everyone.
       - uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
@@ -675,7 +666,6 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
-          cache: ${{ !vars.SISO_CI_RUNS_ON && 'npm' || '' }}
       - *nm-cache
       - *tools-cache
       - *baseline-tools
@@ -685,8 +675,8 @@ jobs:
       - run: npm run test:cold -- --shard ${{ matrix.shard }}
   # Parallel release certification DAG (merge_group when plan says certify=true, or workflow_dispatch with certify=true):
   # proofs proves every feature live; certify-pass-k (three whole runs, each in two halves), certify-verify (--cert --runs 3), certify-mutants
-  # (cached ach-mutate) and certify-audit run beside it, all on the commit that lands; certify-assemble checks the receipts
-  # against that commit, merges pass^3, runs siso-next-work, writes RUN-<version>.json and uploads certify-<sha>.
+  # (the ACH ledger in two halves) and certify-audit run beside it, all on the commit that lands; certify-assemble checks the receipts
+  # against that commit, merges pass^3 and the ledger, runs siso-next-work, writes RUN-<version>.json and uploads certify-<sha>.
   certify-pass-k:
     needs: [plan]
     if: ${{ ((github.event_name == 'workflow_dispatch' && inputs.certify) || (github.event_name == 'merge_group' && needs.plan.outputs.certify == 'true')) }}
@@ -712,7 +702,6 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
-          cache: ${{ !vars.SISO_CI_RUNS_ON && 'npm' || '' }}
       - *nm-cache
       - *tools-cache
       - *baseline-tools
@@ -751,7 +740,6 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
-          cache: ${{ !vars.SISO_CI_RUNS_ON && 'npm' || '' }}
       - *nm-cache
       - *tools-cache
       - *baseline-tools
@@ -775,10 +763,15 @@ jobs:
     if: ${{ ((github.event_name == 'workflow_dispatch' && inputs.certify) || (github.event_name == 'merge_group' && needs.plan.outputs.certify == 'true')) }}
     runs-on: ${{ vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1/2, 2/2]
     env:
       TZ: UTC
       PG_BIN: /usr/lib/postgresql/16/bin
       SISO_PG_TMP: /dev/shm
+      PART: ${{ strategy.job-index }}
     steps:
       - *trusted-compile-cache
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -788,7 +781,6 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
-          cache: ${{ !vars.SISO_CI_RUNS_ON && 'npm' || '' }}
       - *nm-cache
       - *tools-cache
       - id: ach_cache
@@ -802,15 +794,15 @@ jobs:
       - *tools-save
       - *install-nm
       - *certify-tree
-      - name: Run ACH mutant ledger
+      - name: Run this share of the ACH mutant ledger
         run: >-
           node packages/truth/bin/siso-ach-mutate.ts --repo . --invariants INVARIANTS.json --mutants mutants.json
-          --cache-dir .out/ach-cache --tree "$CERTIFY_TREE" --out .siso/receipts/mutants-ledger.json
+          --cache-dir .out/ach-cache --shard ${{ matrix.shard }} --tree "$CERTIFY_TREE" --out ".siso/receipts/mutants-ledger-$PART.json"
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: certify-receipt-mutants-${{ github.run_id }}-${{ github.run_attempt }}
-          path: .siso/receipts/mutants-ledger.json
+          name: certify-receipt-mutants-${{ strategy.job-index }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .siso/receipts/mutants-ledger-${{ strategy.job-index }}.json
           include-hidden-files: true
           overwrite: true
           if-no-files-found: ignore
@@ -831,7 +823,6 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
-          cache: ${{ !vars.SISO_CI_RUNS_ON && 'npm' || '' }}
       - *nm-cache
       - *install-nm
       - *certify-tree
@@ -870,7 +861,6 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
-          cache: ${{ !vars.SISO_CI_RUNS_ON && 'npm' || '' }}
       - *nm-cache
       - *install-nm
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
@@ -893,6 +883,13 @@ jobs:
           halves=(.siso/receipts/pass-k-[0-9]*.json)
           node packages/truth/bin/siso-pass-k.ts --merge "$(IFS=,; echo "${halves[*]}")" --k 3 --tree "$CERTIFY_TREE" --out .siso/receipts/pass-k.json
           rm -f .siso/receipts/pass-k-[0-9]*.json
+      - name: Merge the mutant ledger's shares
+        run: |
+          set -eu
+          shares=(.siso/receipts/mutants-ledger-[0-9]*.json)
+          node packages/truth/bin/siso-ach-mutate.ts --repo . --invariants INVARIANTS.json --mutants mutants.json \
+            --merge "$(IFS=,; echo "${shares[*]}")" --tree "$CERTIFY_TREE" --out .siso/receipts/mutants-ledger.json
+          rm -f .siso/receipts/mutants-ledger-[0-9]*.json
       - name: Run router on certified tree
         if: ${{ !cancelled() }}
         run: |

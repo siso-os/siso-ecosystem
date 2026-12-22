@@ -2,7 +2,7 @@
 // siso-ach-mutate: Meta ACH-style risk-guided mutant runner. Every mutant names the business invariant it
 // attacks; a mutant only counts as KILLED when the invariant's test fails on an assertion.
 //   siso-ach-mutate.ts --repo DIR --invariants INVARIANTS.json --mutants mutants.json
-//                      [--only ID[,ID]] [--out FILE|-] [--tree SHA] [--timeout SEC] [--kill-pattern RE] [--jobs N] [--json]
+//                      [--only ID[,ID] | --shard i/n | --merge A,B,..] [--out FILE|-] [--tree SHA] [--timeout SEC] [--kill-pattern RE] [--jobs N] [--json]
 // INVARIANTS.json: { invariants: [{ id, module, statement, harm 1..3, door: { kind, ref } }] }  (feature-map.schema.json's sibling)
 // mutants.json:    { mutants: [{ id, invariant, file, search, replace, test, tier?, timeout?, equivalent?, equivalenceTest?, targetHash? }] }
 //   file is relative to --repo; search must occur exactly once in it; test runs with cwd = the copy.
@@ -24,6 +24,9 @@
 //     tries just that test first (--test-name-pattern) and counts the kill only when the same pattern is green on the
 //     unmutated clone. A miss or a survivor falls back to the full command.
 //   - --only runs just the named mutants (the router's `kill-mutant` verify): baseline and mutant for those only.
+//   - --shard i/n runs one runner's share, split by test command (a baseline runs once) and by the suite's committed costs.
+//     Its file is a siso.mutants-ledger-share/1, which nothing reads as a ledger; --merge makes the ledger from every share
+//     of one tree (lib/ledger-shares.ts).
 //   - Comment/whitespace-only mutants are REJECTED as equivalent, as are unknown invariants, paths outside the repo,
 //     and a search that is missing or ambiguous.
 //   - Each test command must pass on the unmutated copy first; otherwise its mutants are ERROR, never KILLED.
@@ -38,7 +41,8 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { availableParallelism, tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { mapBounded, parseJson } from '../../contract/contract.api.ts';
+import { inShard, mapBounded, parseJson, parseShard } from '../../contract/contract.api.ts';
+import { testCosts } from '../../testloop/index.ts';
 import { DEFAULT_SKIP_COPY, fastClone, writeMutatedFile } from '../lib/fast-clone.ts';
 import { buildSchemataPatch, canUseSchemata, isPlainNodeTest, schemataEnv, testClosure } from '../lib/schemata-hook.ts';
 import { failTail, runCmd, tail } from '../lib/run.ts';
@@ -49,8 +53,10 @@ import { failedOnAssertion, INFRA_FAILURE, killedByAssertion } from '../lib/kill
 import type { HarnessVerdict } from '../lib/harness.ts';
 import { isTier, killCounts, TEST_TIERS } from '../lib/tiers.ts';
 import { sha256, staleReason } from '../lib/equivalence.ts';
+import { mergeShares, SHARE_SCHEMA } from '../lib/ledger-shares.ts';
+import type { Status } from '../lib/ledger-shares.ts';
 
-const USAGE = 'usage: siso-ach-mutate.ts --repo DIR --invariants F --mutants F [--only ID,..] [--out FILE|-] '
+const USAGE = 'usage: siso-ach-mutate.ts --repo DIR --invariants F --mutants F [--only ID,.. | --shard i/n | --merge F,..] [--out FILE|-] '
   + '[--tree SHA] [--timeout SEC] [--kill-pattern RE] [--mode auto|clone|schemata] [--jobs N] [--cache-dir DIR | --no-cache] [--json]';
 function usage(msg: string): never {
   console.error(`siso-ach-mutate: ${msg}\n${USAGE}`);
@@ -62,7 +68,6 @@ type Mutant = {
   id: string; invariant?: unknown; file?: unknown; search?: unknown; replace?: unknown; test?: unknown; tier?: unknown;
   timeout?: unknown; equivalent?: unknown; equivalenceTest?: unknown; targetHash?: unknown;
 };
-type Status = 'KILLED' | 'SURVIVED' | 'ERROR' | 'STALE' | 'EQUIVALENT' | 'REJECTED';
 type Result = { m: Mutant; status: Status; reason: string; exit?: string | number | null; durationMs?: number; tail?: string };
 
 let opt: Record<string, string | boolean | undefined>;
@@ -70,7 +75,7 @@ try {
   opt = parseArgs({
     options: {
       repo: { type: 'string' }, invariants: { type: 'string' }, mutants: { type: 'string' }, out: { type: 'string' },
-      only: { type: 'string' }, tree: { type: 'string' }, timeout: { type: 'string', default: '120' },
+      only: { type: 'string' }, shard: { type: 'string' }, merge: { type: 'string' }, tree: { type: 'string' }, timeout: { type: 'string', default: '120' },
       'kill-pattern': { type: 'string' }, jobs: { type: 'string' }, mode: { type: 'string', default: 'auto' }, json: { type: 'boolean', default: false },
       'cache-dir': { type: 'string' }, 'no-cache': { type: 'boolean', default: false },
     },
@@ -85,7 +90,7 @@ if (!existsSync(repo) || !statSync(repo).isDirectory()) usage(`--repo ${repo} is
 const timeoutSec = Number(str('timeout'));
 const innerJobs = /^[1-9]\d*$/.test(process.env['SISO_INNER_JOBS'] ?? '') ? process.env['SISO_INNER_JOBS'] : undefined;
 const jobs = Math.max(1, Math.floor(Number(str('jobs') ?? innerJobs ?? availableParallelism())) || 1);
-const cacheDir = opt['no-cache'] === true ? null : resolve(str('cache-dir') ?? join(repo, '.out', 'ach-cache'));
+const cacheDir = opt['no-cache'] === true || opt['merge'] !== undefined ? null : resolve(str('cache-dir') ?? join(repo, '.out', 'ach-cache'));
 if (!(timeoutSec > 0)) usage('--timeout must be a positive number of seconds');
 const rawMode = str('mode') ?? 'auto';
 if (rawMode !== 'auto' && rawMode !== 'clone' && rawMode !== 'schemata') usage('--mode must be auto, clone or schemata');
@@ -118,7 +123,14 @@ for (const m of allMutants) {
 }
 const only = str('only')?.split(',').map((s) => s.trim()).filter(Boolean) ?? null;
 for (const id of only ?? []) if (!mutIds.has(id)) usage(`--only ${id}: no such mutant in ${mutFile}`);
-const mutants = only ? allMutants.filter((m) => only.includes(m.id)) : allMutants;
+const shard = str('shard'), share = shard === undefined ? null : parseShard(shard), merge = str('merge')?.split(',').filter(Boolean);
+if (shard !== undefined && share === null) usage(`--shard ${shard}: i/n with 1 <= i <= n <= 64`);
+if ([only, share, merge].filter(Boolean).length > 1) usage('--only, --shard and --merge do not combine');
+if (merge && str('tree') === undefined) usage('--merge needs --tree');
+/** What a test command costs a runner: its clean baseline, then a kill or two that stop early. */
+const commandCost = (cmd: string): number => (cmd.match(/\S+\.test\.[cm]?[jt]sx?/g) ?? []).reduce((ms, f) => ms + testCosts(repo)(f), 0);
+const myCommands = share && new Set(inShard([...new Set(allMutants.map((m) => String(m.test)))].toSorted(), share, commandCost));
+const mutants = merge ? [] : allMutants.filter((m) => (only?.includes(m.id) ?? true) && (myCommands?.has(String(m.test)) ?? true));
 
 const HEAVY_TEST = /quint|pull-deploy|lint-and-diff|oss-check|locks|gates|sql-typegen|route-har|format-check|wave2b|curator|kit-8of8|survivors-and-locks|siso-kit|siso-check|sql-safety-gate|siso-test/;
 const SKIP_COPY = DEFAULT_SKIP_COPY;
@@ -253,6 +265,11 @@ function withKiller(cmd: string, killer: string): string | null {
 }
 
 const results: Result[] = [];
+if (merge) {
+  const whole = mergeShares(merge, { tree: need('tree'), inputs: inputsSha, mutants: allMutants });
+  if (!whole.ok) usage(`--merge: ${whole.error}`);
+  results.push(...whole.value);
+}
 const pending: [string, string][] = []; // cache writes, made only after the live tree is re-checked
 let cacheAllSha: string | null = null;
 const work =mkdtempSync(join(tmpdir(), 'siso-ach-'));
@@ -479,7 +496,8 @@ const invRows = invariants.map((inv) => {
   return { id: inv.id, module: inv.module ?? null, harm: inv.harm ?? 1, scored: mine.filter((r) => SCORED.has(r.status)).length, killed: mine.filter(killCounts).map((r) => r.id) };
 });
 const ledger = {
-  schema: 'siso.mutants-ledger/2',
+  schema: shard === undefined ? 'siso.mutants-ledger/2' : SHARE_SCHEMA,
+  ...(shard === undefined ? {} : { shard }),
   tree: str('tree') ?? null,
   inputs: { sha256: inputsSha, files: liveBefore.size },
   only,
