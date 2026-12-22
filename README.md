@@ -1,11 +1,13 @@
 # siso-ecosystem (Bedrock Core Kernel + SISO Blocks + UI Layer + Cyto Cockpit + Corpus)
 
-**Bedrock is the shared code every client product starts from.** A package is built once, made hard to break, reused by
-every client and improved by every client. To use it in a client or send an improvement back, start with
-[Build on Bedrock](GOALS/BUILD-ON-BEDROCK.md).
+**Bedrock is everything we know about building software, distilled so that agents can use it.** It covers the whole
+subject: principles, architecture, testing, benchmarks, CI, infrastructure, security, data and how agents work. The
+lessons come from papers, books, debates, other teams' code and our own failures. Start with
+[What Bedrock is](GOALS/BEDROCK.md).
 
-It holds the foundation (contracts, database, deploy, tests and gates), generators for new client products, business
-blocks, and the tools agents work with. Every rule is a machine check rather than prose advice.
+A lesson takes the strongest form it can: a check that refuses the mistake, a package that is already right, a measured
+decision, or knowledge an agent can look up. The shared code that client products are built from is one part of this. To
+use it, or to send an improvement back, read [Build on Bedrock](GOALS/BUILD-ON-BEDROCK.md).
 
 Node >= 22.18 runs every `.ts` file directly (type stripping). There is no build step and no runtime dependency;
 `npm ci` installs only exact-pinned dev tools (TypeScript and tsgo, oxlint, ast-grep, knip, Quint).
