@@ -88,17 +88,19 @@ function workflow(bedrockRef: string, pushOnly: boolean, daemon: boolean, movedI
   const proveLiveStep = pushOnly
     ? '      - run: node .agents/siso-kit.ts prove . check --verify-live\n'
     : "      - if: github.event_name != 'pull_request'\n        run: node .agents/siso-kit.ts prove . check --verify-live\n";
+  // Without pull requests there is nothing to cancel.
+  const oneAtATime = pushOnly ? '' : `# A pull request needs its newest commit checked. On main each commit keeps its own check: no other run may cancel it.
+concurrency:
+  group: verify-\${{ github.workflow }}-\${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: \${{ github.event_name == 'pull_request' }}
+`;
   return `# verify (stamped by siso-kit): pinned actions, exact Node, pre-baked runner-store + cached bedrock at a
 # pinned commit, NODE_COMPILE_CACHE, single-pass typecheck + verify + strict-test-assert, live receipt re-proof on trunk. Kit-owned: edit it in the kit.
 name: verify
 on:${triggers}
 permissions:
   contents: read
-# Only the latest head of each ref needs verification.
-concurrency:
-  group: verify-\${{ github.workflow }}-\${{ github.ref }}
-  cancel-in-progress: true
-jobs:
+${oneAtATime}jobs:
   verify:
 ${runner}    timeout-minutes: 20
     env:
