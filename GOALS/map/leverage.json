@@ -94,6 +94,11 @@
    "needs": [],
    "today": [
     {
+     "says": "Find such steps by counting them. In one week, one step in eight of our agents only looked whether something was finished, alive or had room, and those looks took a seventh of all they read.",
+     "sure": "shown",
+     "from": "corpus/strata/19-agents-at-work.json#S19-042"
+    },
+    {
      "says": "If a machine can do the step, write a script. If something must never happen, write a check.",
      "sure": "said",
      "from": "corpus/strata/19-agents-at-work.json#S19-025"
@@ -114,8 +119,8 @@
      "from": "corpus/strata/19-agents-at-work.json#S19-022"
     }
    ],
-   "gap": "Nobody looks through what our agents do every day for the steps that no longer need one.",
-   "next": "Take a week of agent work, find the ten steps that were repeated most, and turn each one into a command."
+   "gap": "We know which steps they are now. Nobody has taken them away yet and counted again.",
+   "next": "Send the answer when it changes, so that no agent has to ask, and count the same steps again a week later."
   },
   {
    "id": "leverage/what-next",

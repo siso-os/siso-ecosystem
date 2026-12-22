@@ -595,6 +595,21 @@
     "held-out project",
     "controlled comparison"
    ]
+  },
+  {
+   "id": "S19-042",
+   "status": "CANDIDATE",
+   "title": "One Step in Eight Only Looked Whether Something Was Finished, Alive or Had Room",
+   "summary": "Count what your agents do in a week before you write them another tool. Ours lost most to looking: are the checks done, has the machine room, is that service up.",
+   "principle": "A question that is asked again and again should be answered by a message, sent when the answer changes.",
+   "physics": "Counted 22 Dec 2026 over the seven days before, by a script that keeps numbers and no text: 129 sessions of one coding agent on one machine, 11,072 steps with a tool. 1,478 of them (13%) held nothing but such looks, and they took 14% of all the text the sessions read, because each step reads the whole conversation again. In the 18 sessions with 50 steps or more the share ran from 3% to 21%, with 11% in the middle. Half of all changes and test runs were looked at once or twice, one 33 times. Tools for this already existed and were in use: a command for the state of the machine, and a service that wakes the agent when checks finish. What limits it: one machine and one week, the steps were sorted by patterns in their commands, and a look can be worth its price.",
+   "bedrockMapping": "GOALS/map/leverage.json, leverage/no-model-needed. See S19-022 on letting a script do the waiting.",
+   "tags": [
+    "coding agents",
+    "cost",
+    "waiting",
+    "measurement"
+   ]
   }
  ]
 }
