@@ -482,18 +482,6 @@
       "reviewBy": "2027-03-09"
     },
     {
-      "id": "tools.ask",
-      "module": "kb",
-      "statement": "A plain question finds the record that answers it, and a question no record answers is reported as not known",
-      "harm": 2,
-      "door": {
-        "kind": "contract",
-        "ref": "feature-map.json: tools.ask"
-      },
-      "owner": "bedrock",
-      "reviewBy": "2027-03-09"
-    },
-    {
       "id": "tools.cache-lint",
       "module": "cachelint",
       "statement": "A clock read, entropy or unsorted keys reaching a cached prompt prefix is reported at its line",

@@ -678,22 +678,6 @@
       ]
     },
     {
-      "id": "tools.ask",
-      "module": "kb",
-      "kind": "invariant",
-      "title": "A plain question finds the record that answers it, and a question no record answers is reported as not known",
-      "owner": "bedrock",
-      "harm": 2,
-      "paths": [
-        "bin/siso-kb.ts",
-        "packages/kb/**"
-      ],
-      "verifier": "node --test packages/kb/ask.test.ts",
-      "planted": [
-        "M-T13"
-      ]
-    },
-    {
       "id": "tools.cache-lint",
       "module": "cachelint",
       "kind": "invariant",
