@@ -98,18 +98,18 @@ export function planCertification(repo: string, baseRef: string, headRef = 'HEAD
   const planeChanged = computePlaneSha256At(repo, headRef) !== computePlaneSha256At(repo, base);
   const versionChanged = version !== baseVersion;
   const alreadyTagged = gitText(repo, ['tag', '--list', `v${version}`]).out !== '';
-  const fix = 'node bin/siso.ts release patch';
-  // One version, one release: a second change under a version main already has would land and never be tagged.
-  const why = planeChanged && !versionChanged ? `enforcement plane changed, but main is already at ${version}`
-    : versionChanged && alreadyTagged ? `version changed to ${version}, but v${version} is already tagged` : '';
-  if (why) return { certify: false, blocked: true, planeChanged, versionChanged, alreadyTagged, version, reason: why, fix };
-  if (planeChanged || versionChanged) {
-    const parts = [planeChanged ? 'enforcement plane changed' : '', versionChanged ? `version ${baseVersion} -> ${version}` : ''];
-    return { certify: true, blocked: false, planeChanged, versionChanged, alreadyTagged, version,
-      reason: parts.filter(Boolean).join('; '), fix: '' };
+  const got = { planeChanged, versionChanged, alreadyTagged, version };
+  if (versionChanged && alreadyTagged) {
+    const reason = `version changed to ${version}, but v${version} is already tagged`;
+    return { certify: false, blocked: true, ...got, reason, fix: 'node bin/siso.ts release patch' };
   }
-  return { certify: false, blocked: false, planeChanged, versionChanged, alreadyTagged, version,
-    reason: 'neither enforcement plane nor version changed since merge base', fix: '' };
+  if (versionChanged) {
+    const reason = `${planeChanged ? 'enforcement plane changed; ' : ''}version ${baseVersion} -> ${version}`;
+    return { certify: true, blocked: false, ...got, reason, fix: '' };
+  }
+  // Repos follow tags, and only a certified commit gets one, so nothing here runs anywhere until `siso release due` gives it a number.
+  const reason = planeChanged ? 'enforcement plane changed: the next release certifies it' : 'neither enforcement plane nor version changed since merge base';
+  return { certify: false, blocked: false, ...got, reason, fix: '' };
 }
 
 const REFRESHED_KEYS: Readonly<Record<(typeof RUN_INPUTS)[number], readonly string[]>> = {

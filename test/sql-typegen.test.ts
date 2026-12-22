@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { createServer } from 'node:net';
 import { test, type TestContext } from 'node:test';
 import { KIT_ROOT, makeTmp, must, put } from '../test-support/support.ts';
+import { stopWhenGone } from '../packages/db/index.ts';
 import { BUILTIN_ARRAYS, PG_OID, PgError, PgWire, describeQueriesWithPg, emitTypesFromDescriptions, generateTypes, main as typegenMain, pascal, tsTypeOf, type ColumnDesc, type NamedQuery, type PgConnect, type QueryDesc } from '../packages/db/sql-typegen.ts';
 
 const col = (name: string, oid: number, notNull = true): ColumnDesc => ({ name, oid, notNull });
@@ -230,6 +231,7 @@ function startCluster(t: TestContext, bin: string): Cluster {
   const data = join(root, 'data');
   const port = 30_000 + Math.floor(Math.random() * 20_000);
   const run = (cmd: string, args: string[]): void => { const r = spawnSync(join(bin, cmd), args, { encoding: 'utf8' }); if (r.status !== 0) throw new Error(`${cmd} failed: ${r.stderr}${r.stdout}`); };
+  stopWhenGone(bin, data, root);
   run('initdb', ['-D', data, '-A', 'trust', '-U', 'postgres', '--no-sync']);
   writeFileSync(join(data, 'pg_hba.conf'), 'local all postgres trust\nlocal all all scram-sha-256\n');
   chmodSync(join(data, 'pg_hba.conf'), 0o600);

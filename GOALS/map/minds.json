@@ -103,13 +103,26 @@
    "asked": [
     "two agents edited the same file",
     "agents overwrite each other",
-    "git worktree for each agent"
+    "git worktree for each agent",
+    "my pull request keeps getting merge conflicts",
+    "why do our changes always conflict",
+    "how often do agents get in each other's way"
    ],
    "ideal": "A thousand work at once, and none can tell that the others are there.",
    "needs": [
     "form/boundaries"
    ],
    "today": [
+    {
+     "says": "Land a change soon after you open it. Of 997 changes in four of our repos, 7% of those open for less than 15 minutes had another one land on one of their files. After more than four hours it was 78%.",
+     "sure": "shown",
+     "from": "corpus/strata/19-agents-at-work.json#S19-050"
+    },
+    {
+     "says": "Keep out of a change whatever a machine can write: version numbers, lists, proofs. In this repo 13 of 17 real conflicts were about those, and only 4 about something an author wrote.",
+     "sure": "shown",
+     "from": "corpus/strata/19-agents-at-work.json#S19-050"
+    },
     {
      "says": "Avoid files that everyone must add to. One file for each thing means two agents rarely touch the same one.",
      "sure": "shown",
@@ -135,7 +148,7 @@
     "other": "Separate copies still share one machine, so give every agent its own sandbox: https://www.youtube.com/watch?v=F8rc-ULd4_4&t=1878s",
     "settle": "Count collisions, disk and waiting for the same work done each way."
    },
-   "next": "Count how often agents collide, and which files they collide in. Then split those files."
+   "next": "Count again in January, now that a change no longer carries a version number. If a file still stands out, split it."
   },
   {
    "id": "minds/different-views",

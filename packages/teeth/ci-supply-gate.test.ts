@@ -1,9 +1,10 @@
 // ci-supply-gate, live: REAL actionlint, zizmor, dotenv-linter, betterleaks/gitleaks and osv-scanner on fixtures written
 // here per test (the planted secret is assembled at run time, so no secret-shaped literal sits in this file).
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync, renameSync, truncateSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, truncateSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, test } from 'node:test'
+import { crc32 } from 'node:zlib'
 import { fakeBin, git, makeTmp, put, requireTool } from '../../test-support/harness.ts'
 import { ENV_TEMPLATE, inventory, main, runCiSupplyGate } from './ci-supply-gate.ts'
 
@@ -23,6 +24,25 @@ const lock = (deps: Record<string, string>): Record<string, unknown> => ({ name:
   '': { name: 'x', version: '1.0.0', dependencies: deps },
   ...Object.fromEntries(Object.entries(deps).map(([n, v]) => [`node_modules/${n}`,
     { version: v, resolved: `https://registry.npmjs.org/${n}/-/${n}-${v}.tgz` }])) } })
+
+/** A zip with one file in it, stored as it is: the form in which osv-scanner keeps its list of known holes. */
+function zipOf(name: string, text: string): Buffer {
+  const title = Buffer.from(name), data = Buffer.from(text), sizes = Buffer.alloc(16), rest = Buffer.alloc(14), end = Buffer.alloc(22)
+  sizes.writeUInt32LE(crc32(data), 0)
+  sizes.writeUInt32LE(data.length, 4)
+  sizes.writeUInt32LE(data.length, 8)
+  sizes.writeUInt16LE(title.length, 12)
+  const file = Buffer.concat([Buffer.from('504b030414000000000000000000', 'hex'), sizes, title, data])
+  const listed = Buffer.concat([Buffer.from('504b0102140014000000000000000000', 'hex'), sizes, rest, title])
+  end.write('504b0506', 'hex')
+  end.writeUInt16LE(1, 8)
+  end.writeUInt16LE(1, 10)
+  end.writeUInt32LE(listed.length, 12)
+  end.writeUInt32LE(file.length, 16)
+  return Buffer.concat([file, listed, end])
+}
+const LODASH = { schema_version: '1.6.0', id: 'GHSA-jf85-cpcp-j695', modified: '2024-01-01T00:00:00Z', summary: 'Prototype Pollution in lodash',
+  affected: [{ package: { ecosystem: 'npm', name: 'lodash' }, ranges: [{ type: 'SEMVER', events: [{ introduced: '0' }, { fixed: '4.17.12' }] }] }] }
 
 describe('ci-supply-gate', { concurrency: true }, () => {
   for (const t of ['actionlint', 'zizmor', 'dotenv-linter', 'betterleaks', 'gitleaks', 'osv-scanner']) {
@@ -93,11 +113,17 @@ describe('ci-supply-gate', { concurrency: true }, () => {
   test('PLANTED --osv: a lockfile pinning lodash 4.17.4 is caught by osv-scanner (1); a clean lockfile passes (0)', (t) => {
     const dir = makeTmp(t, 'supply-osv')
     put(dir, { 'bad/package-lock.json': lock({ lodash: '4.17.4' }), 'good/package-lock.json': lock({ ms: '2.1.3' }) })
-    const bad = runCiSupplyGate({ root: join(dir, 'bad'), osv: true })
-    assert.equal(bad.exit, 1)
+    // The real scanner with a list of its own. When osv.dev did not answer, this test hung for six minutes and stopped every merge.
+    const holes = join(dir, 'list/osv-scalibr/npm')
+    mkdirSync(holes, { recursive: true })
+    writeFileSync(join(holes, 'all.zip'), zipOf(`${LODASH.id}.json`, JSON.stringify(LODASH)))
+    const bins = { 'osv-scanner': fakeBin(join(dir, 'bin'), 'osv-scanner', `exec '${requireTool('osv-scanner')}' "$@" --offline`) }
+    const env = { ...process.env, OSV_SCALIBR_LOCAL_DB_CACHE_DIRECTORY: join(dir, 'list') }
+    const bad = runCiSupplyGate({ root: join(dir, 'bad'), osv: true, bins, env })
+    assert.equal(bad.exit, 1, JSON.stringify(bad.findings))
     assert.deepEqual(tools(bad), ['osv-scanner'])
     assert.match(bad.findings.map((f) => f.detail).join('\n'), /osv\.dev\/GHSA-[\w-]+ .*lodash +\| 4\.17\.4/)
-    const good = runCiSupplyGate({ root: join(dir, 'good'), osv: true })
+    const good = runCiSupplyGate({ root: join(dir, 'good'), osv: true, bins, env })
     assert.equal(good.exit, 0, JSON.stringify(good.findings))
     assert.equal(good.checked.lockfiles, 1)
   })

@@ -5,12 +5,13 @@
 //   proof     the file must parse before (node:module stripTypeScriptTypes, then vm.Script on the stripped module) and
 //             after every fixer; one regression rolls the whole heal back and the file keeps every original byte
 //   atomic    the healed text is written to a sibling temp file and renamed over the original, never half-written
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
 import { dirname, join } from 'node:path'
 import { Script } from 'node:vm'
 import { CLASS_A } from './fixers.ts'
 import type { Fixer } from './fixers.ts'
+import { writeFileWhole } from '../contract/contract.api.ts'
 
 export { CLASS_A, localNames } from './fixers.ts'
 export type { FixContext, Fixer } from './fixers.ts'
@@ -76,8 +77,6 @@ export function heal(file: string, o: HealOptions = {}): HealResult {
   }
   if (src === original) return done('clean', [])
   if (o.write !== true) return done('fixable', applied)
-  const tmp = join(dirname(file), `.${process.pid}.heal.tmp`)
-  writeFileSync(tmp, src)
-  renameSync(tmp, file)
+  writeFileWhole(file, src)
   return done('fixed', applied)
 }

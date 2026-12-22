@@ -1,7 +1,7 @@
-import { existsSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs, isDeepStrictEqual } from 'node:util';
-import { readJsonFile } from '../../contract/contract.api.ts';
+import { readJsonFile, writeFileWhole } from '../../contract/contract.api.ts';
 import { DEFAULT_PROMOTION, judge } from './judge.ts';
 import { checkRadar, loadRadar, type RetiredClaim, type Candidate } from './registry.ts';
 import { compareInterleaved, timeCommand, type Runner, type Timed } from './run.ts';
@@ -88,10 +88,7 @@ export function main(argv: string[], stdout: Sink = process.stdout, stderr: Sink
     if (o['record'] && (!trial || o['no-write'])) return fail(USAGE);
     const emit = <T extends { verdict: string }>(result: T, record: boolean) => {
       if (record && result.verdict !== 'INVALID') {
-        const save = (file: string, data: unknown) => {
-          const path = join(dir, file), tmp = path + '.' + process.pid + '.tmp';
-          writeFileSync(tmp, json(data)); renameSync(tmp, path);
-        };
+        const save = (file: string, data: unknown) => writeFileWhole(join(dir, file), json(data));
         const db = loadRadar(dir).benchmarks;
         if (trial) {
           const doc = readJsonFile(join(dir, 'candidates.json')) as { candidates: Candidate[] };

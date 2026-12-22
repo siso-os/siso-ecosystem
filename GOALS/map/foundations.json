@@ -808,6 +808,66 @@
     "Switching something off without a word when its setting is missing. One cache of ours stayed off for every run: corpus/strata/20-paid-for-once.json#S20-017"
    ],
    "next": "Start each of our products once for every setting, with that one left out. Count those that start anyway and say nothing."
+  },
+  {
+   "id": "foundations/what-is-left-behind",
+   "question": "What happens to everything a program started, once the program itself is gone?",
+   "also": "orphan process cleanup crash stale lock lease temp files zombie leftover garbage collection",
+   "asked": [
+    "a crashed job left its lock behind",
+    "temp files fill up the disk",
+    "a cloud machine we forgot kept running",
+    "how do I clean up when the program is killed",
+    "a killed test leaves its database running",
+    "zombie processes eat the memory"
+   ],
+   "ideal": "Whatever a program takes goes back by itself when the program ends, however it ends.",
+   "needs": [
+    "foundations/staying-up",
+    "foundations/the-machine-below"
+   ],
+   "today": [
+    {
+     "says": "Do not count on clean-up code at the end. A program that is killed never reaches it. Build for the crash, and a normal stop is the easy case.",
+     "sure": "said",
+     "from": "https://www.usenix.org/legacy/events/hotos03/tech/full_papers/candea/candea_html/index.html"
+    },
+    {
+     "says": "Let the clean-up hang on something the system itself takes back when a program dies, such as an open connection or pipe. Here a small watcher waits for the end of a pipe, then stops the test's database.",
+     "sure": "held",
+     "from": "packages/db/stop-when-gone.test.ts"
+    },
+    {
+     "says": "Testcontainers does the same for containers: ten seconds after the last test has let go of its connection, everything with the test's label is removed.",
+     "sure": "shown",
+     "from": "https://github.com/testcontainers/moby-ryuk"
+    },
+    {
+     "says": "Use a lock that the system lets go of when its holder ends. A lock that is only a file stays after a crash, and somebody has to guess whether it still counts.",
+     "sure": "said",
+     "from": "https://man7.org/linux/man-pages/man2/flock.2.html"
+    },
+    {
+     "says": "Between machines nobody can see who died. So lend things for a short time, and let the holder ask again. When it stops asking, the thing is free.",
+     "sure": "said",
+     "from": "https://blog.acolyer.org/2014/10/31/leases-an-efficient-fault-tolerant-mechanism-for-distributed-file-cache-consistency/"
+    },
+    {
+     "says": "Start a program in a group, and end the group. Under systemd that is the normal way; ending only the main program lets the others get away.",
+     "sure": "said",
+     "from": "https://www.freedesktop.org/software/systemd/man/latest/systemd.kill.html"
+    },
+    {
+     "says": "In code, do not let a part return while work it started is still going. Then nothing can be forgotten.",
+     "sure": "said",
+     "from": "https://vorpus.org/blog/notes-on-structured-concurrency-or-go-statement-considered-harmful/"
+    }
+   ],
+   "failed": [
+    "Stopping the server in the last lines of the test. A run that plants faults kills tests all day, and none of those lines ran: corpus/strata/20-paid-for-once.json#S20-027"
+   ],
+   "gap": "A sweeper that looks for leftovers has to guess what is still in use. And nothing makes a program give its temp folder back: on 22 December 2026 the temp folder of one of our machines held 6,822 entries and 2.9 GB, a third of them from one program.",
+   "next": "Let the test runner give every test file one temp folder and delete it when that file ends or is killed. Then count what is left after a full day."
   }
  ]
 }

@@ -322,6 +322,21 @@
    ]
   },
   {
+   "id": "S19-049",
+   "status": "CANDIDATE",
+   "title": "Public Code Refuses Zoë and O'Brien, a New Agent Lets Them In",
+   "summary": "Never judge a person's name by its letters. Ask only that it is not empty. Older code does judge, so look for it in every project you take over.",
+   "principle": "A form that is strict about people loses people, and nobody hears of it. The one who was refused is gone.",
+   "physics": "Measured 22 Dec 2026. First public code: 446 JavaScript and TypeScript files that a search for name and mail patterns had brought up. Of 90 patterns for a person's name 76 refuse somebody real. O'Brien is refused by 60, Zoë by 73. Of 176 patterns for a mail address 24 refuse a real one, mostly for the plus in ann+home@example.com. Then ten forms by one OpenAI model, for a plumber who wants the rubbish out, tried with 79 values that real people type and 22 pieces of rubbish. No form refused a name, a mail address, a street or a birthday. What they did refuse: a phone number pasted with a space that does not break (5 of 10), a postcode with two spaces (2), a phone number with brackets (1) and every postcode shaped like M1 1AE, the middle of Manchester (1). Five of the ten had a list of 30 such values in the project and an order to try them all. On values that were not in the list they did no better, so we do not ship the list. A rule now finds these patterns by trying real names on them. We fixed it on 242 of the files and then ran it on 204 others: 73 found, 69 of them clearly wrong. Our own tests then showed two lines that nothing guarded. Behind one was a fault: in code without semicolons the rule read the wrong name. With that put right, and with Nguyễn counted as well, it finds 84 there, and 80 are clearly wrong. One of them takes Thai, Hebrew and Korean letters and still refuses Nguyễn. In 15,643 files of our own it finds none. What limits it: the files were found by the names of their patterns, and it was one form and one model.",
+   "bedrockMapping": "packages/gates/mistakes.ts, rule turns-people-away, in the shared check any repo can run. GOALS/map/purpose.json, purpose/the-messy-world.",
+   "tags": [
+    "forms",
+    "names",
+    "validation",
+    "controlled comparison"
+   ]
+  },
+  {
    "id": "S19-021",
    "status": "CANDIDATE",
    "title": "Remember Only What the Files Do Not Say, One Fact to a File",
@@ -624,6 +639,36 @@
     "coding agents",
     "held-out project",
     "controlled comparison"
+   ]
+  },
+  {
+   "id": "S19-050",
+   "status": "CANDIDATE",
+   "title": "How Often Our Agents Get in Each Other's Way",
+   "summary": "Land a change soon after you open it, and keep out of it whatever a machine can write by itself.",
+   "principle": "A change collides because it waits, and mostly over things nobody wrote.",
+   "physics": "Counted 22 Dec 2026 over the last 997 changes that landed in four of our repos, nearly all written by agents. A change collides when another one lands on one of the same files while it is still open. That happened to 7% of the changes that were open for less than 15 minutes (42 of 561), 27% up to an hour (55 of 207), 50% up to four hours (73 of 147) and 78% after that (64 of 82). Part of that is plain: more lands in a longer time. In three of the repos no file stands out. Without the ten that collide most, one repo went from 34% to 29% and another from 25% to 22%. In this repo four files did stand out, the ones that hold the version number. Every real conflict of its first 97 changes was then replayed with git merge-tree: 17 conflicts in 15 changes. Eight were about the version number alone, five about that and proofs a program writes, and four about something an author wrote. A repo where most things have a file of their own had the fewest: when something landed under an open change, it touched the same file 3% of the time, against 10%, 19% and 46% elsewhere.",
+   "bedrockMapping": "A change to a check no longer carries a version number: node bin/siso.ts release due. GOALS/map/minds.json, minds/same-files.",
+   "tags": [
+    "agents",
+    "merging",
+    "conflicts",
+    "measured"
+   ]
+  },
+  {
+   "id": "S19-051",
+   "status": "CANDIDATE",
+   "title": "Where the Time Goes Between Opening a Change and Landing It",
+   "summary": "Before you speed up the checks, measure how often a change is sent back. That was the largest part here.",
+   "principle": "A change that is right the first time lands in minutes. Most of the wait is the second try.",
+   "physics": "Read from GitHub on 22 Dec 2026 for the last 45 changes that went through this repo's merge queue. The median took 20 minutes from opening to landing, and the slowest took over an hour. Of all those minutes, 47% passed before the last push, so before the change was in its final form. The checks took 18%, waiting for somebody to send it to the queue 12%, and the queue 23%. The 16 changes nobody pushed to again took 9 minutes at the median. The 29 that were pushed to again took 30. Of those 29, 13 took a version number, or a new one, after they were opened. The other common reasons were a planted fault no test noticed and small house rules, such as a line that is too long. We had expected the wait before the queue to matter most. At the median it was one minute. What limits it: one repo, two days, all by agents, and part of the time before a last push is good work after a review.",
+   "bedrockMapping": "A change no longer carries a version number (node bin/siso.ts release due). GOALS/map/speed.json, speed/many-changes. See S19-050 for how often changes collide.",
+   "tags": [
+    "merging",
+    "merge queue",
+    "lead time",
+    "measured"
    ]
   },
   {

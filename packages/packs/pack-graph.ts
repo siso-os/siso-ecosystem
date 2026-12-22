@@ -1,7 +1,7 @@
 // A pack's UI objects and its EDG domain graph must describe the same business. This cross-check
 // stops a pack from showing a field the graph does not have, labelling a secret, calling a
-// non-money column "currency", drifting its board stages from the status enum, or running an
-// agent at a privileged (pii-reading) tier.
+// non-money column "currency", drifting its board stages from the status enum, letting money change
+// after it was posted or a bill after it was issued, or running an agent at a privileged (pii-reading) tier.
 import type { Graph } from "../edg/index.ts";
 import { isRec } from "./pack-contract.ts";
 
@@ -29,6 +29,14 @@ export function crossCheckPackGraph(pack: unknown, graph: Graph): string[] {
       const ids = stages.map((s) => (isRec(s) ? String(s["id"]) : "")).toSorted();
       const values = [...(status?.values ?? [])].toSorted();
       if (ids.join("|") !== values.join("|")) errs.push(`pack stages of "${oKey}" [${ids.join(", ")}] must equal ${oKey}.status enum [${values.join(", ")}]`);
+    }
+  }
+  for (const e of graph.entities) {
+    const status = e.fields.find((f) => f.name === "status");
+    const settled = status?.values?.find((v) => /^(?:posted|issued|billed|paid)$/.test(v) && status.final?.includes(v) !== true);
+    for (const f of settled === undefined ? [] : e.fields.filter((x) => x.tag === "minor_money" && !x.once)) {
+      errs.push(`${e.entity}.${f.name} can still change when the record is ${settled}: `
+        + `mark it once, or make ${settled} a final status, and correct it with a new record`);
     }
   }
   const tiers = isRec(pack["tiers"]) ? pack["tiers"] : {};

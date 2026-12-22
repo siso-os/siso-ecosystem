@@ -1,7 +1,7 @@
 // Stores transport bytes only. A store hit is never sufficient evidence of a green.
-import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { randomUUID } from 'node:crypto';
+import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readSync, realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { writeFileWhole } from '../contract/contract.api.ts';
 import { signManifest, verifyManifest } from './manifest.ts';
 import { canPublishProof, readCiSigningKey, signProofEnvelope, verifyProofEnvelope, type CiSigner } from './proof-envelope.ts';
 import { pool } from './plan.ts';
@@ -47,12 +47,8 @@ function readLocal(dir: string, name: string, limit: number): Buffer | null {
 function writeLocal(dir: string, name: string, data: Buffer, limit: number): boolean {
   if (data.length > limit) return false;
   try {
-    const path = checkedPath(dir, name, true), temp = `${path}.${randomUUID()}`;
-    try {
-      writeFileSync(temp, data, { flag: 'wx', mode: 0o600 });
-      renameSync(temp, path);
-      return true;
-    } finally { rmSync(temp, { force: true }); }
+    writeFileWhole(checkedPath(dir, name, true), data, { mode: 0o600 });
+    return true;
   } catch { return false; }
 }
 

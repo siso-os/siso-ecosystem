@@ -2101,10 +2101,10 @@
      "to": "  const planeChanged = false;"
     },
     {
-     "id": "M-UNCERTIFIED-ONLY-WARNS-ON-PR",
+     "id": "M-TAKEN-VERSION-CERTIFIED",
      "file": "bin/siso-flywheel-fresh.ts",
-     "from": "  const why = planeChanged && !versionChanged ? `enforcement plane changed, but main is already at ${version}`",
-     "to": "  const why = false ? `enforcement plane changed, but main is already at ${version}`"
+     "from": "  if (versionChanged && alreadyTagged) {",
+     "to": "  if (versionChanged && alreadyTagged && Date.now() < 0) {"
     },
     {
      "id": "M-BAD-EVIDENCE-ONLY-WARNS",
