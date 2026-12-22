@@ -57,7 +57,7 @@ test('only the report of the test that failed says what it failed on: a word els
     crash('null deref', ["  name: 'TypeError'", '  stack: |-', '    formatAssertionError (a.ts:1:1)']),
     crash("it said\ncode: 'ERR_ASSERTION'\nname: 'AssertionError'", ["  name: 'TypeError'"]),
     `# Subtest: handles AssertionError\nok 1 - handles AssertionError\n# AssertionError [ERR_ASSERTION]: printed\n`
-      + `${crash('boom is not defined', ["  name: 'ReferenceError'"])}`,
+      + crash('boom is not defined', ["  name: 'ReferenceError'"]),
   ]) assert.deepEqual([failedOnAssertion(out), killReason(out) === ON_ASSERTION], [false, false], out);
 });
 
