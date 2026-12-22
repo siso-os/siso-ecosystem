@@ -132,7 +132,7 @@ async function openPage(w: Wire, size: Parameters<Browser['newPage']>[0]): Promi
     wait: (ms) => new Promise((resolve) => { setTimeout(resolve, ms); }),
     async read(expression) {
       const { result, exceptionDetails } = await w.ask('Runtime.evaluate', { expression, returnByValue: true }, session)
-        .catch((e: unknown) => { if (e instanceof Error && /context|navigated/.test(e.message)) return {} as Fields; throw e; });
+        .catch((e: unknown): Fields => { if (e instanceof Error && /context|navigated/.test(e.message)) return {}; throw e; });
       if (exceptionDetails !== undefined) throw new Error(`the page could not be read: ${text(fields(exceptionDetails)['text'])}`);
       return fields(result)['value'];
     },
