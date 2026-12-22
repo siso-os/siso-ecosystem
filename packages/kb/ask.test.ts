@@ -91,7 +91,21 @@ describe('siso ask', () => {
     const miss = run('--json', 'configure a bgp route reflector');
     assert.deepEqual([miss.status, (parseJsonText(miss.stdout) as Json)['known']], [0, false]);
     assert.equal(run('--limit', '0', 'anything').status, 2);
-    assert.equal(run().status, 2);
+    const bare = run();
+    assert.equal(bare.status, 2);
+    assert.match(bare.stderr, /ask <question.*\| query <term/s);
+  });
+
+  it('takes one answer or several phrasings through the one `siso` command, and reads the corpus', () => {
+    const ask = (...args: string[]): Json[] => {
+      const r = spawnSync(process.execPath, [join(ROOT, 'bin/siso.ts'), 'ask', '--json', ...args], { encoding: 'utf8' });
+      assert.equal(r.status, 0, r.stderr);
+      return objs((parseJsonText(r.stdout) as Json)['answers']);
+    };
+    const phrasings = ['--also', 'schema migration lock_timeout blocking lock', '--also', 'forward only database migration'];
+    const [first, ...rest] = ask('--limit', '1', 'how do I add a column', ...phrasings);
+    assert.deepEqual([str(first?.['ref']), rest.length], ['rules.json#migrations-forward', 0]);
+    assert.ok(ask('--limit', '20', 'flaky tests quarantine').some((a) => str(a['ref']).startsWith('corpus:')));
   });
 
   it('leaves a short word alone', () => {
@@ -138,7 +152,9 @@ describe('siso ask', () => {
   it('prints rules, decisions and dead ends in full, and only a dead end says when to look again', (t) => {
     const sentence = `Herons ${'wade slowly and '.repeat(20)}stop.`;
     const shelf = small(t, { archivedDoNotBuildOn: ['toucan-router is archived upstream'] }, {
-      'rules.json': JSON.stringify({ rules: [{ id: 'pelican-first', rule: 'Feed the birds in order', incident: 'Two birds fought over one fish in the pond' }] }),
+      'rules.json': JSON.stringify({
+        rules: [{ id: 'pelican-first', rule: 'Feed the birds in order', incident: 'Two birds fought over one fish in the pond' }],
+      }),
       'docs/adr/0001-heron.md': `# Herons go second\n\n${sentence}\n`,
     });
     assert.equal(formatAnswer(shelf.ask('pelican', 1)), [
