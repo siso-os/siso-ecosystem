@@ -343,7 +343,7 @@ jobs:
       - *baseline-tools
       - *integration-tools
       # Parallel fast wave: full repo typecheck/lint/sg/gates + OSS deny + PR sibling tests + cached schemata diff-mutants.
-      - name: Parallel PR checks (typecheck, lint, sg, gates, oss-check, check:fast, diff-mutants)
+      - name: Parallel PR checks (typecheck, lint, sg, gates, the other certification walls, oss-check, check:fast, diff-mutants)
         run: |
           set -eu
           printf '%s\n' "$SISO_OSS_DENY" > "$RUNNER_TEMP/oss-deny.txt"
@@ -356,6 +356,7 @@ jobs:
           npm run lint & pids+=($!)
           npm run sg & pids+=($!)
           npm run gates & pids+=($!)
+          node bin/siso-check.ts --pr & pids+=($!)
           SISO_OSS_DENY_FILE="$RUNNER_TEMP/oss-deny.txt" node bin/siso-oss-check.ts --require-deny --accept .github/oss-accept.txt . & pids+=($!)
           xargs -r -a .pr-files npm run check:fast -- --only-tests & pids+=($!)
           node bin/siso-diff-mutants.ts --base "$DIFF_BASE" --merge-base --threshold 80 --direct "${opts[@]}" & pids+=($!)

@@ -10,7 +10,7 @@ import { listTree, treeKey } from '../packages/testloop/index.ts';
 import { KIT_ROOT, makeTmp, put, runTs } from '../test-support/support.ts';
 import {
   CACHE_KEY_FILE, certSteps, changedFiles, ciSteps, fastSteps, innerSteps, NEVER_CACHED,
-  pushSteps, runOnce, siblingTests, stepEnv, steps as allSteps, typecheckTool,
+  prSteps, pushSteps, runOnce, siblingTests, stepEnv, steps as allSteps, typecheckTool,
 } from './siso-check.ts';
 import type { Step } from './siso-check.ts';
 
@@ -161,7 +161,7 @@ test('--ci: every verify wall but gold-suites (CI\'s test:cold runs them); recei
   assert.deepEqual(ci.find((s) => s.name === 'receipts-fresh')?.cmd, pushSteps(KIT_ROOT).find((s) => s.name === 'receipts-fresh')?.cmd);
   const r = runTs('bin/siso-check.ts', ['--ci', '--push']);
   assert.equal(r.status, 2, 'one clock at a time');
-  assert.match(r.stderr, /pick one of --fast, --inner, --push, --ci, --cert, --full/);
+  assert.match(r.stderr, /pick one of --fast, --inner, --push, --ci, --cert, --pr, --full/);
 });
 
 test('--ci --certifying: only the receipt this run is about to write is left out', () => {
@@ -179,7 +179,19 @@ test('--cert: every verify wall but bench, flywheel-fresh and gold-suites (pass^
   assert.deepEqual(cert.find((s) => s.name === 'receipts-fresh')?.cmd, pushSteps(KIT_ROOT).find((s) => s.name === 'receipts-fresh')?.cmd);
   const r = runTs('bin/siso-check.ts', ['--cert', '--ci']);
   assert.equal(r.status, 2, 'one clock at a time');
-  assert.match(r.stderr, /pick one of --fast, --inner, --push, --ci, --cert, --full/);
+  assert.match(r.stderr, /pick one of --fast, --inner, --push, --ci, --cert, --pr, --full/);
+});
+
+test('--pr: with the pull request job\'s own lines, a pull request meets every wall --cert has', () => {
+  const pr = new Set(prSteps(KIT_ROOT).map((s) => s.name));
+  for (const n of ['shape', 'skills', 'radar', 'repo-map', 'knip']) assert.ok(pr.has(n), `${n} waits for certification`);
+  const yml = readFileSync(join(KIT_ROOT, '.github/workflows/verify.yml'), 'utf8');
+  const job = yml.slice(yml.indexOf('\n  fast:'), yml.indexOf('\n  proofs:'));
+  assert.match(job, /node bin\/siso-check\.ts --pr &/);
+  const own: Record<string, string> = { typecheck: 'npm run typecheck', oxlint: 'npm run lint', 'ast-grep-scan': 'npm run sg', gates: 'npm run gates',
+    'oss-check': 'bin/siso-oss-check.ts', locks: 'npm run locks', 'receipts-fresh': 'siso-prove.ts --repo . --check' };
+  const left = certSteps(KIT_ROOT).map((s) => s.name).filter((n) => !pr.has(n) && !job.includes(own[n] ?? '\0'));
+  assert.deepEqual(left, ['actionlint', 'shellcheck', 'gitleaks'], 'only the walls that need a scanner the job does not install');
 });
 
 test('industry-gold walls are wired into verify and --push (not --inner), and every file they name exists', () => {
@@ -334,6 +346,7 @@ test('cli: --help lists --cert and each preset flag dispatches its own step list
     ['--push', pushSteps(KIT_ROOT)],
     ['--ci', ciSteps(KIT_ROOT)],
     ['--cert', certSteps(KIT_ROOT)],
+    ['--pr', prSteps(KIT_ROOT)],
     ['--full', allSteps(KIT_ROOT)],
   ];
   for (const [flag, expected] of checks) {
