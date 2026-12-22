@@ -93,11 +93,7 @@ Never weaken assertions, drop test cases, or disable gates to win speed. Delete 
 
 ## Diagnose full-suite latency with real dependencies
 
-Measure hook-inclusive file duration, worker occupancy, acquisition and teardown separately.
-In Vitest JSON, startTime can begin at the first test body. Reconcile with a hook-inclusive
-reporter before blaming idle workers. Time a file with slow beforeAll and afterAll to calibrate.
-Keep setupFiles dependency-free. Trace transitive imports to catch barrels loading the database
-driver or application core into every DOM, shell and pure unit worker.
+Measure hook-inclusive file duration, worker occupancy, acquisition and teardown separately. In Vitest JSON, startTime can begin at the first test body. Reconcile with a hook-inclusive reporter before blaming idle workers. Time a file with slow beforeAll and afterAll to calibrate. Keep setupFiles dependency-free. Trace transitive imports to catch barrels loading the database driver or application core into every DOM, shell and pure unit worker.
 
 ### Lease real PostgreSQL 16 databases
 

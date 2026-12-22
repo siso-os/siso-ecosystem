@@ -33,7 +33,7 @@ const RX = {
   promiseSim: /\b(?:simulat\w*|fuzz\w*|chaos|scenarios?|every(?:Ordered)?Pair\w*)\b/i, awaitLoop: /\bfor\s*(?:await\s*)?\([^)]*\)\s*\{?[^}]*\bawait\b/,
 } as const;
 /** The oldest Node major a repository says it runs on: its version file, its workflows, then package.json engines. */
-export function nodeMajor(repo: string, workflows: string, pkg: unknown): number | null {
+function nodeMajor(repo: string, workflows: string, pkg: unknown): number | null {
   const pins = ['.nvmrc', '.node-version'].map((f) => join(repo, f)).filter((f) => existsSync(f)).map((f) => readFileSync(f, 'utf8'));
   const engines = isRecord(pkg) && isRecord(pkg['engines']) ? pkg['engines']['node'] : null;
   const said = [...pins, ...[...workflows.matchAll(/node-version:\s*['"]?([\w.]+)/g)].map((m) => m[1] ?? '')];
