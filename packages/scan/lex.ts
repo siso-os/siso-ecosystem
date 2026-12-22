@@ -20,8 +20,13 @@ export interface LexedJs extends Lexed {
 const REGEX_KEYWORDS = new Set(['return', 'typeof', 'case', 'do', 'else', 'in', 'of', 'new', 'delete', 'void', 'throw', 'yield', 'await', 'instanceof']);
 // Characters after which a `/` starts a regex literal rather than a division.
 const REGEX_PREV = new Set('(,=:[!&|?{};+-*%<>~^'.split(''));
-const SPECIAL = /[/'"`{}]/g;
+const SPECIAL = /[/'"`{}]/g, SPECIAL_JSX = /[/'"`{}<]/g, TEXT_END = /[<{]/g;
 const NL = 10;
+const CONTROL_HEAD = /(?:^|[^.\w$])(?:if|while|for|for\s+await|with)\s*$/;
+const TAG = /<[A-Za-z_$>]/y;
+// `<T,>`, `<T = X>`, `<T extends X>` and `<const T` open type parameters; `<T>(` does too unless `</T` follows somewhere.
+const TYPE_PARAMS = /<(?:const\s|[\w$]+\s*(?:[,=]|extends\s))/y, CALLED = /<([\w$]+)>\s*\(/y;
+type Mode = 'code' | 'text' | 'tag';
 
 const isIdent = (c: number): boolean =>
   (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c === 95 || c === 36;
@@ -32,12 +37,22 @@ export function blank(s: string): string {
   return s.indexOf('\n') < 0 ? ' '.repeat(s.length) : s.replace(/[^\n]/g, ' ');
 }
 
-/** Lexes JS, TS, JSX and TSX. `jsx` stops `</tag>` being read as a regex. */
+/** Lexes JS, TS, JSX and TSX. With `jsx`, the text between tags is hidden like a string's, so an apostrophe or a backtick in
+ *  a sentence opens no string. Where the tags do not close, a `<` was no tag, or the file is broken: it is read again without. */
 export function lexJs(src: string, jsx = false): LexedJs {
+  const read = scan(src, jsx, jsx);
+  return read.closed ? read : scan(src, jsx, false);
+}
+
+function scan(src: string, jsx: boolean, tags: boolean): LexedJs & { readonly closed: boolean } {
   const out: string[] = [];
   const comments: Spans = [];
   const literals: Spans = [];
-  const frames: number[] = []; // open-brace depth inside each `${ ... }`
+  const frames: number[] = []; // open-brace depth inside each `${ ... }` and each `{ ... }` of a tag or its text
+  const resume: Mode[] = []; // what each of those goes back to: 'code' for a template's
+  const trees: number[] = []; // elements open in each tag tree, the innermost tree last
+  const special = tags ? SPECIAL_JSX : SPECIAL;
+  let mode: Mode = 'code';
   const n = src.length;
   let from = 0; // first raw offset not yet copied to `out`
   let i = 0;
@@ -47,6 +62,18 @@ export function lexJs(src: string, jsx = false): LexedJs {
     out.push(blank(src.slice(start, end)));
     from = end;
   };
+  const open = (back: Mode): void => { frames.push(0); resume.push(back); mode = 'code'; };
+  /** Hides the comment that starts at i, if one does, and moves past it. */
+  const comment = (): boolean => {
+    const d = src.charCodeAt(i + 1);
+    if (src.charCodeAt(i) !== 47 || (d !== 47 && d !== 42)) return false;
+    let e = d === 47 ? src.indexOf('\n', i) : src.indexOf('*/', i + 2);
+    e = e < 0 ? n : d === 47 ? e : e + 2;
+    comments.push(i, e);
+    hide(i, e, false);
+    i = e;
+    return true;
+  };
   const template = (): void => {
     // i is just past a backtick or a `}` closing an expression; scan template text.
     const start = i;
@@ -54,51 +81,98 @@ export function lexJs(src: string, jsx = false): LexedJs {
       const c = src.charCodeAt(i);
       if (c === 92) { i += 2; continue; }
       if (c === 96) { hide(start, i); i++; return; }
-      if (c === 36 && src.charCodeAt(i + 1) === 123) { hide(start, i); frames.push(0); i += 2; return; }
+      if (c === 36 && src.charCodeAt(i + 1) === 123) { hide(start, i); open('code'); i += 2; return; }
       i++;
     }
     hide(start, n);
     i = n;
   };
-  const regexMayStart = (at: number): boolean => {
+  /** The start of the hidden span that covers `at`, or -1. `spans` end before the text being read. */
+  const cover = (spans: Spans, at: number): number => {
+    let k = spans.length - 2;
+    while (k >= 0 && (spans[k] ?? 0) > at) k -= 2;
+    return k >= 0 && at < (spans[k + 1] ?? 0) ? spans[k] ?? 0 : -1;
+  };
+  /** Whether the `)` at `close` ends the head of an if, while or for, after which a statement starts. */
+  const endsHead = (close: number): boolean => {
+    let depth = 0;
+    for (let k = close; k >= 0; k--) {
+      const c = src.charCodeAt(k);
+      if (c !== 40 && c !== 41) continue;
+      const hidden = Math.max(cover(comments, k), cover(literals, k));
+      if (hidden >= 0) k = hidden;
+      else if (c === 41) depth++;
+      else if (--depth === 0) return CONTROL_HEAD.test(src.slice(Math.max(0, k - 16), k));
+    }
+    return false;
+  };
+  /** Whether an expression may start at `at`: a `/` there opens a regex and a `<` opens a tag, not a division or a comparison. */
+  const expressionAt = (at: number): boolean => {
+    const blankFrom = (k: number): number => (isSpace(src.charCodeAt(k)) ? k : cover(comments, k));
     let k = at - 1;
-    while (k >= 0 && isSpace(src.charCodeAt(k))) k--;
+    for (let gap = blankFrom(k); gap >= 0; gap = blankFrom(k)) k = gap - 1;
     if (k < 0) return true;
-    const c = src.charCodeAt(k);
+    const c = src.charCodeAt(k), p = src.charCodeAt(k - 1);
     if (isIdent(c)) {
       let s = k;
       while (s > 0 && isIdent(src.charCodeAt(s - 1))) s--;
-      return REGEX_KEYWORDS.has(src.slice(s, k + 1));
+      return src[s - 1] !== '.' && REGEX_KEYWORDS.has(src.slice(s, k + 1));
     }
-    if (c === 41 || c === 93) return false; // ) ]
+    if (c === 41) return endsHead(k);
+    if ((c === 43 || c === 45) && p === c) return expressionAt(k - 1); // `x++ /` divides, `++/` cannot
+    if (c === 33 && !isSpace(p)) return expressionAt(k); // `x! /` divides, `!/re/` negates
     if (jsx && c === 60) return false; // `</` closes a tag
     return REGEX_PREV.has(src[k] ?? '');
   };
+  const opensTag = (at: number): boolean => {
+    TAG.lastIndex = TYPE_PARAMS.lastIndex = CALLED.lastIndex = at;
+    if (!TAG.test(src) || TYPE_PARAMS.test(src) || !expressionAt(at)) return false;
+    const name = CALLED.exec(src)?.[1];
+    return name === undefined || src.includes(`</${name}`, at);
+  };
+  /** An element opened (1), closed (-1) or closed itself (0): on to the text around it, or out of the tree. */
+  const element = (change: number): void => {
+    const left = (trees.pop() ?? 0) + change;
+    if (left > 0) trees.push(left);
+    mode = left > 0 ? 'text' : 'code';
+  };
+  const text = (): void => {
+    const start = i;
+    TEXT_END.lastIndex = i;
+    i = TEXT_END.exec(src)?.index ?? n;
+    hide(start, i);
+    if (src.charCodeAt(i) === 123) { i++; open('text'); return; }
+    if (src.charCodeAt(i + 1) !== 47) { i++; mode = 'tag'; return; }
+    const end = src.indexOf('>', i);
+    i = end < 0 ? n : end + 1;
+    if (end >= 0) element(-1);
+  };
+  /** Inside `<name ...`: a quoted value has no escapes and may span lines; `<` opens type arguments. */
+  const tag = (): void => {
+    let types = 0;
+    while (i < n) {
+      if (comment()) continue;
+      const c = src.charCodeAt(i++);
+      if (c === 34 || c === 39) {
+        const end = src.indexOf(src[i - 1] ?? '', i), to = end < 0 ? n : end;
+        hide(i, to);
+        i = to + 1;
+      } else if (c === 60) types++;
+      else if (c === 123 && types === 0) { open('tag'); return; }
+      else if (c === 62 && types > 0) types -= src.charCodeAt(i - 2) === 61 ? 0 : 1; // `=>` closes no type argument
+      else if (c === 62) { element(src.charCodeAt(i - 2) === 47 ? 0 : 1); return; }
+    }
+  };
   while (i < n) {
-    SPECIAL.lastIndex = i;
-    const m = SPECIAL.exec(src);
+    if (mode !== 'code') { if (mode === 'text') text(); else tag(); continue; }
+    special.lastIndex = i;
+    const m = special.exec(src);
     if (!m) break;
     i = m.index;
     const c = src.charCodeAt(i);
     if (c === 47) { // '/'
-      const d = src.charCodeAt(i + 1);
-      if (d === 47) {
-        let e = src.indexOf('\n', i);
-        if (e < 0) e = n;
-        comments.push(i, e);
-        hide(i, e, false);
-        i = e;
-        continue;
-      }
-      if (d === 42) {
-        let e = src.indexOf('*/', i + 2);
-        e = e < 0 ? n : e + 2;
-        comments.push(i, e);
-        hide(i, e, false);
-        i = e;
-        continue;
-      }
-      if (regexMayStart(i)) {
+      if (comment()) continue;
+      if (expressionAt(i)) {
         let j = i + 1;
         let inClass = false;
         while (j < n) {
@@ -133,6 +207,11 @@ export function lexJs(src: string, jsx = false): LexedJs {
       continue;
     }
     if (c === 96) { i++; template(); continue; }
+    if (c === 60) { // <
+      if (opensTag(i)) { trees.push(0); mode = 'tag'; }
+      i++;
+      continue;
+    }
     if (c === 123) { // {
       const top = frames.length - 1;
       if (top >= 0) frames[top] = (frames[top] ?? 0) + 1;
@@ -142,13 +221,18 @@ export function lexJs(src: string, jsx = false): LexedJs {
     // '}'
     const top = frames.length - 1;
     if (top >= 0) {
-      if (frames[top] === 0) { frames.pop(); i++; template(); continue; }
+      if (frames[top] === 0) {
+        frames.pop(); i++;
+        mode = resume.pop() ?? 'code';
+        if (mode === 'code') template();
+        continue;
+      }
       frames[top] = (frames[top] ?? 1) - 1;
     }
     i++;
   }
   if (from < n) out.push(src.slice(from));
-  return { code: out.join(''), comments, literals };
+  return { code: out.join(''), comments, literals, closed: trees.length === 0 };
 }
 
 /** Lexes SQL: `--` and block comments, single-quoted literals ('' escape) and $tag$ bodies are hidden. */

@@ -31,6 +31,15 @@ test('lexJs reads </tag> in JSX as a tag, not a regex', () => {
   assert.ok(!code.includes('secret'));
 });
 
+test('page text opens no string, comment or template: the code around it stays readable', () => {
+  const src = 'const a = <p>don\'t {eval(x)}</p>;\nconst b = <p>press ` or /* now</p>;\nrun(eval(y)); // `';
+  const { code } = lexJs(src, true);
+  assert.ok(code.includes('{eval(x)}') && code.includes('run(eval(y));'));
+  assert.ok(!code.includes('don') && !code.includes('press'), 'page text is hidden, like a string');
+  assert.ok(lexJs('const f = <T,>(v: T) => v; const g = a<b> (c);', true).code.includes('a<b> (c)'), 'type parameters are no tag');
+  assert.ok(lexJs('const p = <p>never closed; run(x);', true).code.includes('run(x)'), 'tags that do not close hide nothing');
+});
+
 test('lexSql hides comments and literals but keeps $$ bodies by default', () => {
   const src = "-- drop table x\nselect 'drop table y', $$ drop table z $$;";
   assert.ok(!lexSql(src).code.includes('table x'));
