@@ -2523,8 +2523,8 @@
     {
      "id": "M-V340-REPLANT-LOADED",
      "file": "packages/vaccines/replant.ts",
-     "from": "graph.closure(s.guard).files.some((f) => changed.has(f))",
-     "to": "changed.has(s.guard)"
+     "from": "graph?.closure(s.guard).files.some((f) => changed.has(f)) === true",
+     "to": "false"
     },
     {
      "id": "M-V340-REPLANT-STRAY",

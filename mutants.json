@@ -1646,8 +1646,8 @@
       "id": "M-V340-REPLANT-LOADED",
       "invariant": "vaccines.old-bug-replant",
       "file": "packages/vaccines/replant.ts",
-      "search": "graph.closure(s.guard).files.some((f) => changed.has(f))",
-      "replace": "changed.has(s.guard)",
+      "search": "graph?.closure(s.guard).files.some((f) => changed.has(f)) === true",
+      "replace": "false",
       "test": "node --test packages/vaccines/replant.test.ts",
       "tier": "unit",
       "author": "v3.4.0 planter"
