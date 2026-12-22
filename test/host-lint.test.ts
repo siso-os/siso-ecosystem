@@ -4,10 +4,11 @@
 // (mise shims are not used: an inactive shim exits non-zero with no version set).
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { delimiter, dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { kitFiles } from '../packages/kit/index.ts';
 import { recordScore } from '../test-support/harden.ts';
 import { ROOT } from '../test-support/harness.ts';
 
@@ -23,12 +24,19 @@ function tool(name: string, envVar: string, miseDir: string, inner: (version: st
   return null;
 }
 
-test('actionlint (with its shellcheck pass) and shellcheck are clean on the bedrock workflow, the stamped template and the hook entries', () => {
+test('actionlint (with its shellcheck pass) and shellcheck are clean on the bedrock workflow, what the kit hands out and the hook entries', (t) => {
   const shellcheck = tool('shellcheck', 'SHELLCHECK', 'shellcheck', (v) => `shellcheck-v${v}/shellcheck`);
   const actionlint = tool('actionlint', 'ACTIONLINT', 'aqua-rhysd-actionlint', () => 'actionlint');
   assert.ok(shellcheck, 'shellcheck not found: set SHELLCHECK or install it');
   assert.ok(actionlint, 'actionlint not found: set ACTIONLINT or install it');
   const workflows = [join(ROOT, 'packages', 'teeth', 'templates', 'verify.yml'), join(ROOT, '.github', 'workflows', 'verify.yml')];
+  // The workflows a repo really gets are written by kitFiles, not kept as a file: 3.14.1 handed out one this gate refuses.
+  const stamped = mkdtempSync(join(tmpdir(), 'siso-stamped-'));
+  t.after(() => { rmSync(stamped, { recursive: true, force: true }); });
+  const shop = { name: 'shop', role: 'client', liveHosts: [], trunks: ['main'], owners: [], protectedPaths: [], skills: [] } as const;
+  const given = kitFiles(shop, 'a'.repeat(40)).filter((f) => f.path.startsWith('.github/workflows/'));
+  assert.ok(given.some((f) => f.path.endsWith('/verify.yml')), 'the kit hands out no verify.yml');
+  for (const f of given) { const at = join(stamped, f.path); mkdirSync(dirname(at), { recursive: true }); writeFileSync(at, f.body); workflows.push(at); }
   const al = spawnSync(actionlint, ['-shellcheck', shellcheck, ...workflows], { encoding: 'utf8' });
   assert.equal(al.status, 0, al.stdout + al.stderr);
   const hooks = readdirSync(join(ROOT, '.agents', 'hooks')).filter((f) => f.endsWith('.sh')).map((f) => join(ROOT, '.agents', 'hooks', f));
@@ -36,5 +44,5 @@ test('actionlint (with its shellcheck pass) and shellcheck are clean on the bedr
   const sc = spawnSync(shellcheck, ['-x', '-s', 'sh', '-P', 'SCRIPTDIR', ...hooks], { encoding: 'utf8' });
   assert.equal(sc.status, 0, sc.stdout + sc.stderr);
   const version = (bin: string): string => (spawnSync(bin, ['--version'], { encoding: 'utf8' }).stdout.match(/\d+\.\d+\.\d+/) ?? ['?'])[0];
-  recordScore('host-lint', { actionlint: { version: version(actionlint), exit: al.status, files: ['packages/teeth/templates/verify.yml', '.github/workflows/verify.yml'] }, shellcheck: { version: version(shellcheck), exit: sc.status, files: hooks.length } });
+  recordScore('host-lint', { actionlint: { version: version(actionlint), exit: al.status, files: ['packages/teeth/templates/verify.yml', '.github/workflows/verify.yml', ...given.map((f) => `kit:${f.path}`)] }, shellcheck: { version: version(shellcheck), exit: sc.status, files: hooks.length } });
 });
