@@ -103,6 +103,8 @@ export function steps(repo: string): Step[] {
     { name: 'radar', cmd: [NODE, 'packages/radar/bin/siso-radar-bench.ts', '--check'] },
     { name: 'repo-map', cmd: [NODE, 'packages/fleet/map-gen.ts', '--repo', '.', '--check'] },
     { name: 'skills', cmd: [NODE, 'evals/verify-skills.ts'] },
+    // Its inputs change with every version bump (package-lock.json, then the radar's receipt), and only a test in certification said so.
+    { name: 'compute-catalogue', cmd: ['python3', '-I', 'skills/agent-compute-ecosystem/build.py', '--check'] },
     { name: 'bench', cmd: [NODE, 'bin/siso-bench.ts', '--check', '--runs', '3', '--multiplier', process.env['CI'] ? '4' : '3'] },
     { name: 'crater', cmd: [NODE, '--test', 'packages/kit/crater.test.ts'] },
     { name: 'wiring-audit', cmd: [NODE, 'packages/fleet/bin/wiring-audit.ts', '.', '--strict-wiring'] },

@@ -184,7 +184,7 @@ test('--cert: every verify wall but bench, flywheel-fresh and gold-suites (pass^
 
 test('--pr: with the pull request job\'s own lines, a pull request meets every wall --cert has', () => {
   const pr = new Set(prSteps(KIT_ROOT).map((s) => s.name));
-  for (const n of ['shape', 'skills', 'radar', 'repo-map', 'knip']) assert.ok(pr.has(n), `${n} waits for certification`);
+  for (const n of ['shape', 'skills', 'compute-catalogue', 'radar', 'repo-map', 'knip']) assert.ok(pr.has(n), `${n} waits for certification`);
   const yml = readFileSync(join(KIT_ROOT, '.github/workflows/verify.yml'), 'utf8');
   const job = yml.slice(yml.indexOf('\n  fast:'), yml.indexOf('\n  proofs:'));
   assert.match(job, /node bin\/siso-check\.ts --pr &/);
