@@ -176,7 +176,7 @@ function checkExtraWorkflowRules(
     if (top) { key = top; job = undefined; }
     else if (head) { job = { name: head, line, onPr: true, timeout: false, touched: false, writes: [] }; jobs.push(job); key = ''; }
     else if (job) key = /^ {4}([\w-]+):/.exec(l)?.[1] ?? key;
-    if (job && key === 'timeout-minutes') job.timeout = true;
+    if (job && (key === 'timeout-minutes' || key === 'uses')) job.timeout = true; // GitHub allows none on a job that calls a workflow
     if (job && key === 'if' && NOT_PR_IF_RE.test(l)) job.onPr = false;
     if (key === 'on' && !job && /\bpull_request(?:_target)?\b/.test(l)) onPr = true;
     if (!touched(line)) continue;

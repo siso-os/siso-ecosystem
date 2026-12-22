@@ -161,6 +161,8 @@ const CASES: readonly (readonly [name: string, base: Files, pr: Files, want: rea
 
   ['workflows: a clean one passes, and running node asks for a compile cache', {}, { [WF]: workflow('npm test') }, [0]],
   ['workflows: only in a TypeScript repo', { 'a.ts': '' }, { [WF]: workflow('npm test') }, [1, `error ci-physics/missing-compile-cache ${WF}:9`]],
+  ['workflows: a job that calls a shared workflow may not have a timeout, so none is asked for', {},
+    { [WF]: `name: b\non:\n  pull_request:\npermissions:\n  contents: read\njobs:\n  b:\n    uses: o/r/.github/workflows/b.yml@${'1'.repeat(40)}\n` }, [0]],
   ['workflows: a slow job is named, not blocked', {}, { [WF]: workflow('make').replace('minutes: 10', 'minutes: 45') },
     [0, `warning ci-physics/pr-slow-tier ${WF}:11`]],
   ['workflows: only what the pull request touched is its fault',
@@ -193,6 +195,7 @@ for (const [name, base, pr, want, opts] of CASES) test(name, () => assert.deepEq
 test('basics.yml follows the rules it checks', () => {
   const wf = readFileSync(join(ROOT, '.github', 'workflows', 'basics.yml'), 'utf8');
   assert.deepEqual(checkWorkflowPhysics('.github/workflows/basics.yml', wf), []);
+  assert.match(wf, /mv \.siso-basics-engine "\$RUNNER_TEMP\/siso-basics-engine"\n\s+node "\$RUNNER_TEMP\//, 'the engine is not in the repo it scans');
   const forOurRepo = new Set(['workflow/missing-test', 'workflow/missing-verify', 'workflow/missing-typecheck', 'workflow/prove-live']);
   assert.deepEqual(checkWorkflow('.github/workflows/basics.yml', wf, null).filter((f) => !forOurRepo.has(f.rule)), []);
 });

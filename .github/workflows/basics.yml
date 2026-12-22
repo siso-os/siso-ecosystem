@@ -79,7 +79,10 @@ jobs:
               exit 2
             fi
           fi
-          node .siso-basics-engine/bin/siso-basics.ts \
+          # Out of the checked-out repo first: the scan for tests nothing runs would read the engine's own scripts as the caller's.
+          rm -rf "$RUNNER_TEMP/siso-basics-engine"
+          mv .siso-basics-engine "$RUNNER_TEMP/siso-basics-engine"
+          node "$RUNNER_TEMP/siso-basics-engine/bin/siso-basics.ts" \
             --repo . \
             --base "$BASE_SHA" \
             --blob-cap "$BLOB_CAP" \
