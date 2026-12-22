@@ -13,7 +13,7 @@
 //     kept in step by hand and no machine is set up by hand.
 //   `node .agents/siso-kit.ts --kit-path` prints the resolved pinned kit directory (for package.json scripts).
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -64,6 +64,25 @@ const STORE = process.env['SISO_KIT_STORE'] ? resolve(process.env['SISO_KIT_STOR
 const stored = lock.ref === '' ? null : join(STORE, lock.ref);
 const ORIGIN = process.env['SISO_KIT_ORIGIN'] || 'https://github.com/siso-os/siso-ecosystem';
 
+/** The lockfile without the kit's own version (its first two), the only part most releases change. */
+function wants(kit: string): string {
+  const lockfile = join(kit, 'package-lock.json'), own = /"version": "[^"]*"/;
+  return existsSync(lockfile) ? readFileSync(lockfile, 'utf8').replace(own, '').replace(own, '') : '';
+}
+
+/** Copy the packages of a stored version that wants the same ones: they are 280 of the 300 MB a version takes. `cp` shares the
+ *  files on disk where it can (APFS, btrfs, XFS), so the copy takes no room; Node's own copy never does on macOS. npm writes
+ *  .package-lock.json last, so it marks a whole install; a link leads to a checkout, whose packages may have moved on. */
+function borrow(kit: string, to: string): boolean {
+  const whole = (dir: string): boolean => existsSync(join(dir, 'node_modules/.package-lock.json')) && !lstatSync(join(dir, 'node_modules')).isSymbolicLink();
+  const twin = readdirSync(STORE).filter((d) => /^[0-9a-f]{40}$/.test(d)).map((d) => join(STORE, d)).find((d) => whole(d) && wants(d) === wants(kit));
+  if (twin === undefined) return false;
+  const share = process.platform === 'darwin' ? ['-c', '-R'] : ['-a', '--reflink=auto'];
+  if (spawnSync('cp', [...share, join(twin, 'node_modules'), to], { stdio: 'ignore', timeout: 120_000 }).status === 0) return true;
+  rmSync(to, { recursive: true, force: true }); // npm starts from an empty folder
+  return false;
+}
+
 /** The kit's own packages (its linters), installed as the stamped CI job installs them. They are built beside the kit and
  *  moved in, so two launchers never write one folder. A failure is said and left for the next run: most commands need none. */
 function install(kit: string): void {
@@ -71,7 +90,8 @@ function install(kit: string): void {
   const tmp = mkdtempSync(`${kit}.npm-`);
   for (const f of ['package.json', 'package-lock.json']) copyFileSync(join(kit, f), join(tmp, f));
   const npm = (...args: string[]): boolean => spawnSync('npm', args, { cwd: tmp, encoding: 'utf8', timeout: 180_000 }).status === 0;
-  let ok = npm('ci', '--ignore-scripts', '--prefer-offline', '--no-audit', '--no-fund') && npm('rebuild', '@ast-grep/cli');
+  let ok = borrow(kit, join(tmp, 'node_modules'))
+    || (npm('ci', '--ignore-scripts', '--prefer-offline', '--no-audit', '--no-fund') && npm('rebuild', '@ast-grep/cli'));
   try {
     if (ok) {
       rmSync(join(kit, 'node_modules'), { force: true }); // a link an older launcher left, whose target is gone
