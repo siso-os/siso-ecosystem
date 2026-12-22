@@ -1,4 +1,4 @@
-// release on real temp dirs: the packed kit runs from outside the repo (sync, doctor, route-check, spawn with skillRoots
+// release on real temp dirs: the packed kit runs from outside the repo (release-check, spawn with skillRoots
 // at the release), carries skills/ and templates/ but no tests, pins every file, refuses to overwrite, and the import
 // closure follows packages transitively and refuses an import outside packages/.
 import assert from 'node:assert/strict';
@@ -21,7 +21,7 @@ function kitCli(...args: string[]): { status: number; stdout: string; stderr: st
 
 const KIT_VERSION = (JSON.parse(readFileSync(join(KIT_ROOT, 'package.json'), 'utf8')) as { version: string }).version;
 
-test('a packed release is self-contained: sync, doctor, route-check and spawn run from it, outside the repo', (t) => {
+test('a packed release is self-contained: release-check and spawn run from it, outside the repo', (t) => {
   const dir = makeTmp(t, 'release');
   const r = packRelease(KIT_ROOT, join(dir, 'releases'), 'r1');
   assert.deepEqual(r.errors, []);
@@ -44,12 +44,6 @@ test('a packed release is self-contained: sync, doctor, route-check and spawn ru
 
   // Run the released CLI, not the repo's: a missing package would fail at import.
   const cli = (...a: string[]) => spawnSync(process.execPath, [join(rel, 'bin/siso-agent-kit.ts'), ...a], { cwd: dir, encoding: 'utf8' });
-  put(dir, { 'consumer/README.md': '# consumer\n' });
-  const synced = cli('sync', 'consumer', '--source', rel, '--kit-version', KIT_VERSION);
-  assert.equal(synced.status, 0, synced.stdout + synced.stderr);
-  assert.equal(existsSync(join(dir, 'consumer/.claude/skills/global-ui-hub/catalogue.json')), true);
-  assert.equal(cli('doctor', 'consumer', '--upstream', KIT_VERSION).status, 0);
-  assert.equal(cli('route-check', 'consumer').status, 0);
   assert.equal(cli('release-check', rel).status, 0);
 
   const home = join(dir, 'homes/probe');

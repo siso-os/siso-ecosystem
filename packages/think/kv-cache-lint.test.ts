@@ -69,11 +69,10 @@ test('lintKvPrefixRepo: live scan of siso-ecosystem runs in <500ms and reports r
   assert.ok(report.filesScanned >= 18, `expected >=18 targets, got ${report.filesScanned}`);
 
   // Real killers in live repo: BEDROCK-STATUS.json puts mutable version/grade100/benchP50Ms first;
-  // skills/*/SKILL.md put mutable reviewBy in top frontmatter; packages/agent-kit/sync.ts puts kitVersion at manifest top.
+  // skills/*/SKILL.md put mutable reviewBy in top frontmatter.
   const filesHit = new Set(report.findings.map((f) => f.file));
   assert.ok(filesHit.has('BEDROCK-STATUS.json'), 'catches BEDROCK-STATUS.json dynamic prefix fields');
   assert.ok([...filesHit].some((f) => f.startsWith('skills/') && f.endsWith('/SKILL.md')), 'catches SKILL.md prefix metadata');
-  assert.ok(filesHit.has('packages/agent-kit/sync.ts'), 'catches packages/agent-kit/sync.ts manifest kitVersion prefix');
 
   const rendered = formatKvCacheReport(report);
   assert.match(rendered, /^KV-CACHE FAIL /);

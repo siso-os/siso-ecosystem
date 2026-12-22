@@ -2,7 +2,7 @@
 // its own words, names what would prove it wrong and the zero-token guard that keeps it true. Fails closed on a missing,
 // empty, copied or rubber-stamped answer: `yes`, `n/a`, a restated question or one answer pasted twice is not reasoning.
 import { isRecord, unknownKeys } from '../contract/contract.api.ts';
-import { isOneOf } from './types.ts';
+import { isOneOf } from './spawn.ts';
 
 export const AXIOM_IDS = ['AX-1', 'AX-2', 'AX-3', 'AX-4', 'AX-5'] as const;
 export type AxiomId = (typeof AXIOM_IDS)[number];

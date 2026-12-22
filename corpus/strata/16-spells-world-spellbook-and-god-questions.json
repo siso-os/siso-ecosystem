@@ -53,7 +53,7 @@
       "physics": "Skill count visible at Turn 0 is at most 7 plus 1 router; boot tax near 0 tokens; duplicate tracked SKILL.md files = 0; every symlink resolves to a spell whose SHA-256 equals the lock.",
       "checkableRule": "verify-spells fails if any grimoire lists more than 7 active peers, if a projected SKILL.md is a regular file instead of a symlink, or if a lock digest differs from the SPELL.md plus script bytes.",
       "falsifier": "A target harness that refuses symlinked SKILL.md (so zero-copy fails and generated copies would be needed), or measured pass rate at 7 active peers equal to the flat catalog at the same task mix.",
-      "bedrockMapping": "siso-agent-kit sync reads spells/, emits harness symlinks and pins digests; round-trip sync and rollback test on a synthetic target repo is the proof gate.",
+      "bedrockMapping": "Not built this way: since 3.0.0 a client names skills in kit.lock and opens each from the pinned kit (ADR-007), so no skill file or symlink is projected into it.",
       "sourceIds": [
         "spells-notes-2026-12-14-01-architecture-and-migration"
       ],

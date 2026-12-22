@@ -14,7 +14,7 @@ test('SISO Crater: all five zero-break consumer compatibility archetypes pass on
     [
       ['greenfield-stamp', true],
       ['brownfield-adopt-preserve', true],
-      ['dual-lock-plane', true],
+      ['copied-skill', true],
       ['sync-safe-clean', true],
       ['starter-birth', true],
     ],

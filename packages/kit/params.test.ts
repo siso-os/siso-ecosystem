@@ -23,9 +23,16 @@ function lockOf(dir: string) {
 test('default verify pins the ref-scoped single-pass workflow at a fixed revision', () => {
   const body = must(kitFiles(params, 'a'.repeat(40)).find(s => s.path === workflow)).body;
   // The stamp binds trigger, concurrency and command order together.
-  assert.equal(sha256(body), '85a0b8397780f325483ece8b7068ebe5a2d79971ca47fde038f62ba8913aaaf6');
+  assert.equal(sha256(body), '8f5ffad73809ac9b55a467ccde848663a046f80add7cd61afa0d72dc2d76e9e8');
   assert.match(body, /^on:\n  pull_request:\n  push:\n    branches: \[main\]$/m);
   assert.match(body, /^ {6}- run: npm run typecheck\n {6}- run: npm run verify -- --no-typecheck --no-test\n {6}- run: npm test$/m);
+});
+
+test('the daily freshness check is pinned whole, and never runs on a pull request', () => {
+  const body = must(kitFiles(params, 'a'.repeat(40)).find(s => s.path === '.github/workflows/kit-freshness.yml')).body;
+  assert.equal(sha256(body), '62b4dfa15d9d5f1b61e28bc09fee72e86ecd31641bd1f24276e0b4c930833855');
+  assert.match(body, /^on:\n  schedule:\n    - cron: '13 4 \* \* \*'\n  workflow_dispatch:$/m);
+  assert.match(body, /siso-autoupdate\.ts check --remote/);
 });
 
 for (const config of [params, pushOnly]) {
@@ -151,7 +158,6 @@ test('daemon CLI rejects unknown modes and conflicting triggers before writing',
   const lock = lockOf(dir);
   assert.equal(lock.params.ciMode, 'local-daemon');
   assert.match(readFileSync(join(dir, '.gitignore'), 'utf8'), /^!\.siso\/ci-daemon\.json$/m);
-  assert.match(readFileSync(join(dir, '.gitignore'), 'utf8'), /^!\.siso\/agent-kit-manifest\.json$/m);
   put(dir, { 'kit.lock': { ...lock, params: { ...lock.params, verifyTriggers: 'push-only' } } });
   assert.throws(() => sync(dir), /ciMode/);
 });
@@ -168,15 +174,23 @@ test('any-device ciMode stamps manual dispatch without centralized daemon policy
   assert.throws(() => init(makeTmp(t, 'any-device-conflict'), { ...pushOnly, ciMode: 'any-device' }), /ciMode/);
 });
 
-test('stamped .gitignore allowlists .siso/agent-kit-manifest.json in default mode', t => {
+test('stamped .gitignore ignores .siso except the sync baseline in default mode', t => {
   const dir = makeTmp(t, 'gitignore-manifest');
   init(dir, params, { git: false });
   const gi = readFileSync(join(dir, '.gitignore'), 'utf8');
   assert.match(gi, /^node_modules\/$/m);
   assert.match(gi, /^!\.siso\/sync-baseline\.json$/m);
-  assert.match(gi, /^!\.siso\/agent-kit-manifest\.json$/m);
+  assert.match(gi, /^!\.siso\/sync-baseline\.json$/m);
   assert.match(gi, /^\.bedrock\/$/m);
   assert.doesNotMatch(gi, /^!\.siso\/ci-daemon\.json$/m);
+});
+
+test('the stamped daily job compares the pin with the newest release tag and never runs on a pull request', () => {
+  const body = must(kitFiles(params, 'a'.repeat(40)).find((s) => s.path === '.github/workflows/kit-freshness.yml')).body;
+  assert.match(body, /siso-autoupdate\.ts check --remote "https:\/\/github\.com\/\$REPO\.git"/);
+  assert.match(body, new RegExp(`ref: ${'a'.repeat(40)}`), 'the judging code is the pinned kit');
+  assert.match(body, /^  schedule:\n    - cron: '/m);
+  assert.doesNotMatch(body, /pull_request/);
 });
 
 test('every hook file the stamped .claude/settings.json runs is stamped too', () => {

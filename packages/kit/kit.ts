@@ -8,7 +8,7 @@ import { ciMain } from '../ci/index.ts';
 import { DAEMON_POLICY, astGrepOwner, formatV2Finding as formatFinding, oxOwner, runV2, type V2Finding as Finding } from '../gates/index.ts';
 import { fileURLToPath } from 'node:url';
 import { isRecord, parseJson, readJsonOrNull, sha256, strings } from '../contract/contract.api.ts';
-import { checkLaws, LOCK, LOCK_SCHEMA, type RepoSize, validRepoSize } from './laws.ts';
+import { checkLaws, LOCK, LOCK_SCHEMA, repoFiles, type RepoSize, validRepoSize } from './laws.ts';
 import { skillIndex, skillMain, skillsProblem } from './skills.ts';
 import { goldNotConfigured, readGoldConfig, runGoldGate, runStaticGoldChecks } from './gold-gate.ts';
 import { main as toolchainMain } from './toolchain.ts';
@@ -101,13 +101,11 @@ ${runner}    timeout-minutes: 20
       SISO_KIT: .bedrock
       SISO_PG_TMP: /dev/shm
       NODE_COMPILE_CACHE: \${{ github.workspace }}/../.siso-node-compile-cache
-      SISO_UPSTREAM_VERSION: \${{ vars.SISO_UPSTREAM_VERSION }}
     steps:
       # The kernel's owner/repo is the repo variable SISO_BEDROCK_REPO. Unset, checkout read this repo: "not our ref".
       - run: test -n "$REPO" || { echo "::error::set the repo variable SISO_BEDROCK_REPO (owner/repo of the kernel)"; exit 1; }
         env:
           REPO: \${{ vars.SISO_BEDROCK_REPO }}
-      - run: test -n "$SISO_UPSTREAM_VERSION" || { echo "::error::set SISO_UPSTREAM_VERSION to the current Bedrock release"; exit 1; }
       - uses: ${PINS.checkout}
         with:
           persist-credentials: false
@@ -155,6 +153,44 @@ ${runner}    timeout-minutes: 20
 ${proveLiveStep}`;
 }
 
+/** The daily job that asks whether the pin is more than one minor release behind the kit's newest tag. Never a pull-request
+ *  check: a release of the kit must not turn someone's unrelated change red. */
+const freshness = (bedrockRef: string): string => `# kit-freshness (stamped by siso-kit): fails once this repo is two or more minor releases behind the newest kit tag.
+# To fix it, run \`siso-kit sync .\` from the new release. Kit-owned: edit it in the kit.
+name: kit-freshness
+on:
+  schedule:
+    - cron: '13 4 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: \${{ vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
+    timeout-minutes: 5
+    env:
+      TZ: UTC
+      NODE_COMPILE_CACHE: \${{ github.workspace }}/../.siso-node-compile-cache
+      REPO: \${{ vars.SISO_BEDROCK_REPO }}
+    steps:
+      - run: test -n "$REPO" || { echo "::error::set the repo variable SISO_BEDROCK_REPO (owner/repo of the kernel)"; exit 1; }
+      - uses: ${PINS.checkout}
+        with:
+          persist-credentials: false
+      - uses: ${PINS.checkout}
+        with:
+          repository: \${{ vars.SISO_BEDROCK_REPO }}
+          ref: ${bedrockRef || 'UNPINNED'}
+          path: .bedrock
+          fetch-depth: 1
+          fetch-tags: false
+          persist-credentials: false
+      - uses: ${PINS.setupNode}
+        with:
+          node-version: ${PINS.node}
+      - run: node .bedrock/packages/kit/bin/siso-autoupdate.ts check --remote "https://github.com/$REPO.git" --min-free-gb 0
+`;
+
 /** Kit-owned files, rendered from the lock's params alone: doctor re-renders them and compares bytes. */
 export function kitFiles(p: KitParams, bedrockRef: string): Stamp[] {
   const owners = (p.owners.length ? p.owners : ['@your-org/enforcement-owners']).join(' ');
@@ -188,8 +224,8 @@ to the kit's canonical render: change them in the kit and run \`node .agents/sis
 ${skillIndex(KIT_ROOT, p.skills ?? [])}` },
     { path: 'CLAUDE.md', body: '@AGENTS.md\n' },
     { path: '.gitattributes', body: '* text=auto eol=lf\n' },
-    // .siso/* and not .siso/: git cannot re-include a file under an ignored directory, and siso-kit-sync-safe's baseline + agent-kit manifest are committed
-    { path: '.gitignore', body: 'node_modules/\n.out/\nscratch/\n.beads/\n.siso/*\n!.siso/sync-baseline.json\n!.siso/agent-kit-manifest.json\n'
+    // .siso/* and not .siso/: git cannot re-include a file under an ignored directory, and siso-kit-sync-safe's baseline is committed
+    { path: '.gitignore', body: 'node_modules/\n.out/\nscratch/\n.beads/\n.siso/*\n!.siso/sync-baseline.json\n'
       + (daemon ? '!.siso/ci-daemon.json\n' : '') + '.bedrock/\n.siso-kit/\ncoverage/\n*.log\n' },
     ...(daemon ? [{ path: '.siso/ci-daemon.json', body: JSON.stringify(DAEMON_POLICY, null, 2) + '\n' }] : []),
     { path: '.agents/siso-kit.ts', body: kitBody(KIT_SOURCE['launcher.ts'] ?? ''), mode: 0o755 },
@@ -197,6 +233,7 @@ ${skillIndex(KIT_ROOT, p.skills ?? [])}` },
     { path: '.claude/settings.json', body: kitBody(KIT_SOURCE['claude-settings.json'] ?? '') },
     { path: 'gates.config.json', body: `${JSON.stringify(gates, null, 2)}\n` },
     { path: '.github/workflows/verify.yml', body: workflow(bedrockRef, dispatchOnly || p.verifyTriggers === 'push-only', dispatchOnly) },
+    { path: '.github/workflows/kit-freshness.yml', body: freshness(bedrockRef) },
     { path: '.github/CODEOWNERS', body: `# The enforcement plane (stamped by siso-kit): an edit here needs an owner's review.\n${ownerLines(owned)}\n${repoOwned}` },
   ];
 }
@@ -351,6 +388,20 @@ const KIT_DIRS = /^\.(agents|claude|github)\//;
  *  edited, outside the kit's folders or reached through a link, which stay as the repo's own (even with force). */
 export interface SyncReport {
   readonly updated: string[]; readonly unchanged: string[]; readonly kept: string[]; readonly removed: string[]; readonly left: string[];
+  /** The repo's own files that named the previous engine commit and now name this one. */
+  readonly repinned: string[];
+}
+/** Replace the engine commit `from` with `to` in the repo's own workflows and bedrock.pin: one upgrade, one command. */
+function repin(dir: string, from: string, to: string, owned: ReadonlySet<string>): string[] {
+  if (from === to || !/^[0-9a-f]{40}$/.test(from)) return [];
+  return repoFiles(dir).filter((f) => {
+    const p = join(dir, f);
+    if (owned.has(f) || !(f === 'bedrock.pin' || /^\.github\/workflows\/[^/]+\.ya?ml$/.test(f)) || !lstatSync(p).isFile()) return false;
+    const text = readFileSync(p, 'utf8');
+    if (!text.includes(from)) return false;
+    writeFileSync(p, text.replaceAll(from, to));
+    return true;
+  });
 }
 export function sync(dir: string, force = false, skills?: readonly string[]): SyncReport {
   const current = readLock(dir);
@@ -358,7 +409,7 @@ export function sync(dir: string, force = false, skills?: readonly string[]): Sy
   const badSkills = skills === undefined ? null : skillsProblem(KIT_ROOT, skills);
   if (badSkills !== null) throw new Error(badSkills);
   const lock = skills === undefined ? current : { ...current, params: { ...current.params, skills } };
-  const report: SyncReport = { updated: [], unchanged: [], kept: [], removed: [], left: [] };
+  const report: SyncReport = { updated: [], unchanged: [], kept: [], removed: [], left: [], repinned: [] };
   // sync re-pins: the stamped launcher refuses any kit whose commit is not kit.lock's bedrockRef, so keeping in step records this kit's HEAD.
   const bedrockRef = gitHead(KIT_ROOT) || lock.bedrockRef;
   const kit = kitFiles(lock.params, bedrockRef);
@@ -388,6 +439,7 @@ export function sync(dir: string, force = false, skills?: readonly string[]): Sy
   // A repo with no proof list gets the reason on record (doctor lists it) instead of a prove step that passes on nothing.
   const params = lock.params.proofsOff === undefined && !existsSync(join(dir, PROOFS)) ? { ...lock.params, proofsOff: NO_PROOFS_YET } : lock.params;
   writeLock(dir, { kitVersion: kitVersion(), kitRoot: portableRoot, bedrock: portableBedrock, bedrockRef, params }, kit);
+  report.repinned.push(...repin(dir, lock.bedrockRef, bedrockRef, new Set(kit.map((s) => s.path))));
   if (process.env['SISO_KIT_NO_LOCAL_LOCATOR'] !== '1') writeLocalKitRoot(dir, KIT_ROOT);
   return report;
 }
@@ -400,12 +452,6 @@ const firstDiffLine = (a: string, b: string): number => {
 };
 const lineOf = (text: string, needle: string): number => { const i = text.split('\n').findIndex((l) => l.includes(needle)); return i < 0 ? 1 : i + 1; };
 
-function repoFiles(dir: string): string[] {
-  const r = spawnSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { cwd: dir, encoding: 'utf8' });
-  return r.status === 0 ? r.stdout.split('\0').filter((f) => f && existsSync(join(dir, f))).toSorted() : [];
-}
-
-/** The kit files against their canonical render, and kit.lock against the canonical hashes (the anti-forgery check). */
 /** What this repo has switched off, with the reason on record: doctor prints these on every run, so none is silent. */
 export function switchedOff(dir: string, lock: KitLock): string[] {
   const off = lock.params.proofsOff;
@@ -413,6 +459,7 @@ export function switchedOff(dir: string, lock: KitLock): string[] {
   if (existsSync(join(dir, PROOFS))) return [`params.proofsOff is set but ${PROOFS} exists, so prove runs it; delete proofsOff from ${LOCK}`];
   return [`prove, 0 features proven (${LOCK} params.proofsOff): ${off}`];
 }
+/** The kit files against their canonical render, and kit.lock against the canonical hashes (the anti-forgery check). */
 export function kitFindings(dir: string, lock: KitLock): Finding[] {
   const out: Finding[] = [];
   const lockText = readFileSync(join(dir, LOCK), 'utf8');
@@ -434,26 +481,13 @@ export function kitFindings(dir: string, lock: KitLock): Finding[] {
     }
   }
   const owned = new Set(kit.map((s) => s.path));
-  const agentLock = readJsonOrNull(join(dir, 'agent-kit.lock'));
-  const agentFiles: Record<string, string> = {};
-  if (isRecord(agentLock) && agentLock['schema'] === 'siso.agent-kit-lock/1' && isRecord(agentLock['files'])) {
-    for (const [k, v] of Object.entries(agentLock['files'])) {
-      if (typeof v === 'string' && /^[0-9a-f]{64}$/.test(v)) agentFiles[k] = v;
-    }
-  }
-  for (const k of Object.keys(agentFiles)) {
-    if (owned.has(k)) out.push(finding('kit/dual-lock-collision', 'agent-kit.lock', 1, `${k} is claimed by both kit.lock and agent-kit.lock.`, 'remove the overlapping path from agent-kit or core kit.'));
+  if (existsSync(join(dir, 'agent-kit.lock'))) {
+    out.push(finding('kit/copied-skills', 'agent-kit.lock', 1, 'agent-kit.lock pins copied skill files; the kit no longer copies skills.', 'delete agent-kit.lock and every file it lists, then name the skills you use: node .agents/siso-kit.ts sync . --skills a,b'));
   }
   for (const k of Object.keys(lock.files)) if (!owned.has(k)) out.push(finding('kit/lock-extra', LOCK, lineOf(lockText, `"${k}"`), `${LOCK} lists ${k}, which the kit does not own.`, 'remove it with sync.'));
   const filesInRepo = repoFiles(dir);
   for (const f of filesInRepo) {
     if (!(f.startsWith('.agents/') || f.startsWith('.claude/')) || owned.has(f)) continue;
-    const expected = agentFiles[f];
-    if (expected !== undefined) {
-      const actual = sha256(readFileSync(join(dir, f)));
-      if (actual !== expected) out.push(finding('kit/agent-plane-drift', f, 1, `${f} differs from agent-kit.lock (${actual.slice(0, 12)}… vs ${expected.slice(0, 12)}…).`, 'run siso agent-kit sync . to restore the managed agent-kit file.'));
-      continue;
-    }
     out.push(finding('kit/unowned-plane-file', f, 1, `${f} sits in the enforcement plane, which gates do not scan, but the kit does not own it.`, 'move it out of .agents/ and .claude/, or add it to the kit.'));
   }
   if (lock.params.strictWorkflows === true) {
@@ -939,8 +973,10 @@ export async function main(argv: readonly string[]): Promise<number> {
       process.stdout.write(`sync: ${r.updated.length} updated, ${r.unchanged.length} unchanged, ${r.kept.length} kept local edits\n`);
       for (const k of r.kept) process.stdout.write(`  kept ${k}: it was edited here; move the change into the kit or pass --force\n`);
       for (const k of r.removed) process.stdout.write(`  removed ${k}: the kit no longer ships it\n`);
+      for (const k of r.repinned) process.stdout.write(`  repinned ${k}: it named the previous engine commit\n`);
       for (const k of r.left) {
-        process.stdout.write(`  left ${k}: the kit no longer ships it and it is not as the kit stamped it, so it stays; delete it if nothing uses it\n`);
+        process.stdout.write(`  left ${k}: the kit no longer ships it, but it was edited here or sits outside the kit's own folders, so it stays;`
+          + ' delete it if nothing uses it\n');
       }
       return r.kept.length ? 1 : 0;
     }
