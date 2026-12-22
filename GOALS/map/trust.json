@@ -652,7 +652,8 @@
     "anybody could post to this address",
     "a company calls our address and does not sign its calls",
     "one of our own services calls another one",
-    "replace the signing secret without losing a message"
+    "replace the signing secret without losing a message",
+    "the check is skipped when the key is not set"
    ],
    "ideal": "Nobody can speak in the name of another, and nobody can say again what was said once.",
    "needs": [
@@ -683,11 +684,17 @@
      "says": "When they cannot sign, let them send a long secret of yours in a header. Their network address is an extra wall and proves nothing by itself.",
      "sure": "said",
      "from": "https://cheatsheetseries.owasp.org/cheatsheets/Webhook_Security_Cheat_Sheet.html"
+    },
+    {
+     "says": "Refuse when your own key is missing. Written as `if (key && given !== key)`, the address lets everybody in until somebody sets the key, and nothing shows it.",
+     "sure": "shown",
+     "from": "corpus/strata/19-agents-at-work.json#S19-045"
     }
    ],
-   "gap": "Nothing here refuses an address that takes messages without asking who sent them.",
+   "gap": "A check now finds an address that is open until its key is set. Nothing finds one that never asks who is calling.",
    "failed": [
-    "Keeping a list of the signatures that were used. The same message came through four times out of five, because its signature was written another way each time: corpus/strata/20-paid-for-once.json#S20-011"
+    "Keeping a list of the signatures that were used. The same message came through four times out of five, because its signature was written another way each time: corpus/strata/20-paid-for-once.json#S20-011",
+    "Asking agents in the project's rules to think about who else could use what they built. It changed nothing in six addresses of six: corpus/strata/19-agents-at-work.json#S19-044"
    ],
    "next": "Send every address in our products that takes messages one without a signature, an old one, and one that was signed with an empty secret. Count those that say yes."
   }
