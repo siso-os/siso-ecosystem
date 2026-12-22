@@ -105,6 +105,7 @@ CI. It fails if the test file is ever deleted.
 ```sh
 node .agents/siso-kit.ts old-bugs . --only PAY-007    # in the client's repo, right after writing the row
 npm run verify                                        # does it from then on: every row in CI, the ones you touched at your desk
+npm run check:fast                                    # runs no test: names a row with no bug, one whose line moved, one that is gone
 ```
 
 It puts each bug back in a throwaway copy and runs its guard. `MISSED` means the guard stayed green with its own bug in the
@@ -121,7 +122,7 @@ node packages/vaccines/bin/siso-scar-guards.ts --replant --repo <client> --base 
 ```
 
 With `--base`, only a new row must bring its bug, and no row may lose it. When a bug can no longer happen, remove its row
-and say why in the ledger: `"retired": { "<id>": "<why>" }`.
+and say why in the ledger: `"retired": { "<id>": "<why>" }`. `verify` refuses a row, or a whole list, that went without one.
 
 `--touched` follows what a guard imports, not what a program it starts loads, so run all of them before a release. Where guards
 import most of the repo, add `--direct`: only a change to the row, its planted file or its guard counts.

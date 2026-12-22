@@ -1,37 +1,48 @@
 // A stamped repo's SCARS.json at work: each row carries its old bug, the kit puts it back in a throwaway copy, and the row's
 // guard must go red. `verify` runs this in every repo on the kit, so a mistake written down once stays impossible there.
+// `check:fast`, which runs on every turn, only reads: a row with no bug, one whose line has moved, one that is gone.
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { V2Finding } from '../gates/index.ts';
-import { readPlants, replantScars, touchedSince, type PlantedScar } from '../vaccines/index.ts';
+import { goneSince, PUT_BACK, readPlants, replantScars, touchedSince, unfit, type PlantedScar } from '../vaccines/index.ts';
 
 const LEDGER = 'SCARS.json', SEE = 'packages/kit/old-bugs.ts';
 const HOW = 'add "plant": { "file": …, "search": …, "replace": … }, the one edit that puts the bug back';
 const finding = (rule: string, message: string, fix: string): V2Finding => (
   { gate: 'kit', rule: `scars/${rule}`, file: LEDGER, line: 1, severity: 'error', message, fix, see: SEE, kind: 'safety' });
 
-/** Where this branch left the trunk. null in CI, whose checkout has no history, and in a repo with no origin. */
-function forkPoint(dir: string, env: NodeJS.ProcessEnv): string | null {
-  if (env['CI'] !== undefined && env['CI'] !== '') return null;
-  const r = spawnSync('git', ['-C', dir, 'merge-base', 'HEAD', 'origin/HEAD'], { encoding: 'utf8' });
-  return r.status === 0 ? r.stdout.trim() : null;
-}
+const told = (rule: string, key: string, guard: string, why: string): V2Finding => finding(rule, `${key} (${guard}): ${why}`,
+  rule === 'missed' ? 'make that test fail while the bug is in, then take the bug out again' : HOW);
 
-/** On a branch at someone's desk, the rows the change can reach. In CI every row, which is what covers the rest. */
-function due(dir: string, rows: readonly PlantedScar[], env: NodeJS.ProcessEnv): readonly PlantedScar[] {
-  const base = forkPoint(dir, env);
-  return base === null ? rows : touchedSince(dir, base, rows, [LEDGER]);
+const inCi = (env: NodeJS.ProcessEnv): boolean => !/^(?:0|false|no)?$/i.test(env['CI'] ?? '');
+/** What this change is compared with: at a desk where the branch left the trunk, in CI the commit before the one it checked out,
+ *  which for a pull request is the trunk. null with no history to ask. */
+function before(dir: string, env: NodeJS.ProcessEnv): string | null {
+  const asks = inCi(env) ? [['rev-parse', '--verify', '--quiet', 'HEAD^1^{commit}']]
+    : ['origin/HEAD', 'origin/main', 'origin/master'].map((trunk) => ['merge-base', 'HEAD', trunk]);
+  for (const ask of asks) {
+    const r = spawnSync('git', ['-C', dir, ...ask], { encoding: 'utf8' });
+    if (r.status === 0) return r.stdout.trim();
+  }
+  return null;
 }
 
 interface OldBugs { readonly ran: number; readonly findings: readonly V2Finding[] }
-/** Every row that would not notice its bug, or cannot show that it would. `only`: these rows, whatever the change reaches. */
-export function oldBugs(dir: string, env: NodeJS.ProcessEnv = process.env, only?: readonly string[]): OldBugs {
+/** `only`: these rows and no other. `all`: whatever the change reaches. `read`: look at the list and the lines it names, and run nothing. */
+interface Ask { readonly only?: readonly string[]; readonly all?: boolean; readonly read?: boolean }
+/** Every row that would not notice its bug, or cannot show that it would. CI puts back every bug; a desk those the change can reach. */
+export function oldBugs(dir: string, env: NodeJS.ProcessEnv = process.env, { only, all = false, read = false }: Ask = {}): OldBugs {
   const stopped = (f: V2Finding): OldBugs => ({ ran: 0, findings: [f] });
-  if (!existsSync(join(dir, LEDGER))) return only === undefined ? { ran: 0, findings: [] } : stopped(finding('unknown', `there is no ${LEDGER}`, HOW));
-  let rows: readonly PlantedScar[];
-  try { rows = readPlants(readFileSync(join(dir, LEDGER), 'utf8')); } catch (e) {
+  const base = before(dir, env), there = existsSync(join(dir, LEDGER));
+  if (!there && only !== undefined) return stopped(finding('unknown', `there is no ${LEDGER}`, HOW));
+  let rows: readonly PlantedScar[], gone: readonly V2Finding[];
+  try {
+    rows = there ? readPlants(readFileSync(join(dir, LEDGER), 'utf8')) : [];
+    gone = base === null || only !== undefined ? []
+      : goneSince(dir, base).map((key) => finding('gone', `${key} is gone, and with it the check that it stays fixed.`, PUT_BACK));
+  } catch (e) {
     return stopped(finding('unreadable', `${LEDGER} cannot be read: ${e instanceof Error ? e.message : String(e)}`,
       'write it as { "schema": "siso.scars/1", "scars": [] }'));
   }
@@ -41,21 +52,31 @@ export function oldBugs(dir: string, env: NodeJS.ProcessEnv = process.env, only?
   const bare = asked.filter((r) => r.plant === null && r.problem === null)
     .map((r) => finding('no-plant', `${r.key} does not carry its bug, so nothing shows that ${r.guard || 'a test'} would notice it.`, HOW));
   const planted = asked.filter((r) => r.plant !== null || r.problem !== null);
-  const run = only === undefined ? due(dir, planted, env) : planted;
-  if (run.length === 0) return { ran: 0, findings: bare };
-  return { ran: run.length, findings: [...bare, ...replantScars(dir, run, rows).rows.filter((r) => r.status !== 'caught').map((r) => finding(r.status,
-    `${r.scar} (${r.guard}): ${r.detail}`, r.status === 'missed' ? 'make that test fail while the bug is in, then take the bug out again' : HOW))] };
+  const owed = [...gone, ...bare];
+  if (read) {
+    const root = realpathSync(dir);
+    const moved = planted.map((r) => ({ r, why: unfit(root, r) })).flatMap(({ r, why }) => (why === null ? [] : [told('broken', r.key, r.guard, why)]));
+    return { ran: 0, findings: [...owed, ...moved] };
+  }
+  const run = all || only !== undefined || base === null || inCi(env) ? planted : touchedSince(dir, base, planted, [LEDGER]);
+  if (run.length === 0) return { ran: 0, findings: owed };
+  return { ran: run.length, findings: [...owed, ...replantScars(dir, run, rows).rows.filter((r) => r.status !== 'caught')
+    .map((r) => told(r.status, r.scar, r.guard, r.detail))] };
 }
+
+/** What `verify` asks on this machine: everywhere it reads the list; it runs the guards in CI, and at a desk unless told to run no tests. */
+export const oldBugsFor = (dir: string, env: NodeJS.ProcessEnv = process.env, noTest = false): readonly V2Finding[] =>
+  oldBugs(dir, env, { read: noTest && !inCi(env) }).findings;
 
 /** `siso-kit.ts old-bugs <dir> [--only ID,..]`: the same check by itself, for the moment a mistake is written down. */
 export function oldBugsMain(argv: readonly string[], print: (f: V2Finding) => string): number {
-  let only: string | undefined, dir: string | undefined;
+  let only: readonly string[] | undefined, dir: string | undefined;
   try {
     const { values, positionals } = parseArgs({ args: [...argv], allowPositionals: true, options: { only: { type: 'string' } } });
-    only = values.only; dir = positionals[0];
+    only = values.only?.split(',').map((id) => id.trim()).filter(Boolean); dir = positionals[0];
   } catch (e) { process.stderr.write(`siso-kit: ${e instanceof Error ? e.message : String(e)}\n`); return 2; }
-  if (dir === undefined) { process.stderr.write('usage: siso-kit.ts old-bugs <dir> [--only ID,..]\n'); return 2; }
-  const { ran, findings } = oldBugs(resolve(dir), { ...process.env, CI: '1' }, only?.split(','));
+  if (dir === undefined || only?.length === 0) { process.stderr.write('usage: siso-kit.ts old-bugs <dir> [--only ID,..]\n'); return 2; }
+  const { ran, findings } = oldBugs(resolve(dir), process.env, only === undefined ? { all: true } : { only });
   const sum = findings.length > 0 ? `${String(findings.length)} not noticed or not shown` : `${String(ran)} put back, ${String(ran)} noticed`;
   process.stdout.write(`${findings.map((f) => `${print(f)}\n`).join('')}old bugs: ${sum}\n`);
   return findings.length > 0 ? 1 : 0;

@@ -7,9 +7,9 @@
 // mutants.json:    { mutants: [{ id, invariant, file, search, replace, test, tier?, timeout?, equivalent?, equivalenceTest?, targetHash? }] }
 //   file is relative to --repo; search must occur exactly once in it; test runs with cwd = the copy.
 // Rules:
-//   - Runs in a temp copy of --repo (no .git; node_modules is a read-only symlink to the live one, so a test that runs
-//     a pinned dev tool sees it); the live tree is hashed before and after and must not change. The copy is removed in
-//     finally, even on a crash.
+//   - Runs in a temp copy of --repo (no .git; node_modules and the kit are links to the live ones, so a test that runs a
+//     pinned dev tool sees it, and a mutant may not aim at them); the live tree is hashed before and after and must not
+//     change. The copy is removed in finally, even on a crash.
 //   - Baselines and mutants run --jobs at a time (default: SISO_INNER_JOBS, else the core count) in a pool of at most
 //     --jobs persistent hardlink clones of that copy: a mutant writes its target file (unlink first, so the hardlink
 //     never reaches the copy), runs with a fresh TMPDIR, and restores the original in finally; the clone's .out is
@@ -34,12 +34,12 @@
 //   - Harness lie guard (lib/harness.ts): a node:test baseline is green only when its summary shows every test
 //     passed with nothing skipped, todo or cancelled; a missing (truncated) summary is not green.
 //   - A declared-equivalent mutant needs an equivalenceTest that passes with the mutant applied and a matching targetHash.
-//   - Stopped (ctrl-C, SIGTERM, or with --with-parent the end of the program that started it), it takes every test it started
-//     and its copies with it.
+//   - Stopped (ctrl-C, SIGTERM, or with --with-parent the end of the program with that id, which started it), it takes every
+//     test it started and its copies with it.
 //   - No rates, no thresholds (FABLE-2 I3): the ledger lists events. A kill by a `fake`-tier test is not in K.
 // Exit 0 = every scored mutant selected is in K (killed, non-fake), 1 = at least one is not, 2 = usage error.
 import { parseArgs } from 'node:util';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { availableParallelism, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -59,7 +59,7 @@ import { mergeShares, SHARE_SCHEMA } from '../lib/ledger-shares.ts';
 import type { Status } from '../lib/ledger-shares.ts';
 
 const USAGE = 'usage: siso-ach-mutate.ts --repo DIR --invariants F --mutants F [--only ID,.. | --shard i/n | --merge F,..] [--out FILE|-] '
-  + '[--tree SHA] [--timeout SEC] [--kill-pattern RE] [--mode auto|clone|schemata] [--jobs N] [--cache-dir DIR | --no-cache] [--with-parent] [--json]';
+  + '[--tree SHA] [--timeout SEC] [--kill-pattern RE] [--mode auto|clone|schemata] [--jobs N] [--cache-dir DIR | --no-cache] [--with-parent PID] [--json]';
 function usage(msg: string): never {
   console.error(`siso-ach-mutate: ${msg}\n${USAGE}`);
   process.exit(2);
@@ -79,7 +79,7 @@ try {
       repo: { type: 'string' }, invariants: { type: 'string' }, mutants: { type: 'string' }, out: { type: 'string' },
       only: { type: 'string' }, shard: { type: 'string' }, merge: { type: 'string' }, tree: { type: 'string' }, timeout: { type: 'string', default: '120' },
       'kill-pattern': { type: 'string' }, jobs: { type: 'string' }, mode: { type: 'string', default: 'auto' }, json: { type: 'boolean', default: false },
-      'cache-dir': { type: 'string' }, 'no-cache': { type: 'boolean', default: false }, 'with-parent': { type: 'boolean', default: false },
+      'cache-dir': { type: 'string' }, 'no-cache': { type: 'boolean', default: false }, 'with-parent': { type: 'string' },
     },
   }).values;
 } catch (e) { usage(e instanceof Error ? e.message : String(e)); }
@@ -167,6 +167,9 @@ function vet(m: Mutant, root: string): Vetted {
   if (m.search === m.replace) return rej('search equals replace: no change');
   if (m.tier !== undefined && !isTier(m.tier)) return rej(`unknown test tier ${JSON.stringify(m.tier)} (one of ${TEST_TIERS.join(', ')})`);
   if (!existsSync(abs)) return rej(`file ${m.file} not found`);
+  // A copy holds a link here, so a write would land in the live folder every other copy reads too.
+  const top = relative(realpathSync(root), realpathSync(abs)).split(sep)[0];
+  if (top === '..' || LINKED.some((l) => l === top)) return rej(`file ${m.file} is not this repo's own`);
   const original = readFileSync(abs, 'utf8');
   const count = original.split(m.search).length - 1;
   if (count === 0) return rej('search text not found in file');
@@ -281,10 +284,11 @@ const work = mkdtempSync(join(tmpdir(), 'siso-ach-'));
 const stop = (code: number): never => { stopRunning(); reapNaming(basename(work)); rmSync(work, { recursive: true, force: true }); process.exit(code); };
 process.once('SIGINT', () => stop(130));
 process.once('SIGTERM', () => stop(143));
-if (opt['with-parent'] === true) {
-  const parent = process.ppid;
-  setInterval(() => { if (process.ppid !== parent) stop(143); }, 500).unref();
-}
+const parent = str('with-parent');
+/** Asked at once too: a starter that ended while this was loading is never seen to leave. */
+const orphaned = (): void => { if (parent !== undefined && String(process.ppid) !== parent) stop(143); };
+orphaned();
+if (parent !== undefined) setInterval(orphaned, 500).unref();
 const copy = join(work, 'repo');
 try {
   // One V8 compile cache for every child (content-keyed by V8): persistent beside the verdicts, else for this run only;
@@ -321,7 +325,7 @@ try {
     const got = snapshot(dir);
     return got.size === want.size && [...want].every(([k, s]) => got.get(k) === s);
   };
-  /** A pooled hardlink clone of the pristine copy (node_modules a read-only symlink to the live one). At most --jobs exist
+  /** A pooled hardlink clone of the pristine copy (node_modules a link to the live one). At most --jobs exist
    *  at once, since at most --jobs tasks hold one. A clone goes back to the pool only when a snapshot shows the run left it
    *  as it was (a fail-fast kill skips a test's cleanup); otherwise it is removed and the next task makes a fresh one. */
   const inClone = async <T>(task: (dir: string) => Promise<T>): Promise<T> => {

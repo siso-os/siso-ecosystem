@@ -11,7 +11,7 @@ import { isRecord, parseJson, readJsonOrNull, sha256, strings } from '../contrac
 import { checkLaws, LOCK, LOCK_SCHEMA, repoFiles, type RepoSize, validRepoSize } from './laws.ts';
 import { skillIndex, skillMain, skillsProblem } from './skills.ts';
 import { goldNotConfigured, readGoldConfig, runGoldGate, runStaticGoldChecks } from './gold-gate.ts';
-import { oldBugs, oldBugsMain } from './old-bugs.ts';
+import { oldBugsFor, oldBugsMain } from './old-bugs.ts';
 import { main as toolchainMain } from './toolchain.ts';
 import { checkDrift, checkReachabilityAt, scanHarnessSources } from '../rewrite-gates/index.ts';
 import { checkLocks, childEnv, PLANE_PATHS, proveMain, tapFailures } from '../teeth/index.ts';
@@ -107,8 +107,10 @@ ${runner}    timeout-minutes: 20
       - run: test -n "$REPO" || { echo "::error::set the repo variable SISO_BEDROCK_REPO (owner/repo of the kernel)"; exit 1; }
         env:
           REPO: \${{ vars.SISO_BEDROCK_REPO }}
+      # Two commits: the second is what this change is compared with (a row that left SCARS.json).
       - uses: ${PINS.checkout}
         with:
+          fetch-depth: 2
           persist-credentials: false
       - id: bedrock_store
         env:
@@ -922,7 +924,7 @@ export async function verify(dir: string, opts: VerifyOptions = {}): Promise<Ver
     tcTask, lintAsync(dir, KIT_ROOT), doctor(dir, opts),
     Promise.resolve().then(() => runClientRealityChecks(dir, opts)),
   ]);
-  const allDoc = [...doc, ...reality, ...oldBugs(dir, opts.env).findings];
+  const allDoc = [...doc, ...reality, ...oldBugsFor(dir, opts.env, opts.noTest)];
   const tests = opts.noTest ? { code: 0, out: '' } : runTests(dir, testArgs(dir));
   return { ok: tc.ok && lt.ok && allDoc.length === 0 && tests.code === 0, typecheck: tc.ok, lint: lt.ok, findings: [...tc.findings, ...foldTwins([...lt.findings, ...allDoc])], tests };
 }

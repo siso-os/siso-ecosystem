@@ -2505,14 +2505,14 @@
     {
      "id": "M-V340-REPLANT-GONE",
      "file": "packages/vaccines/replant.ts",
-     "from": "    return [...gone, ...now.filter(",
-     "to": "    return [...gone.slice(0, 0), ...now.filter("
+     "from": "    return [...gone, ...readPlants(",
+     "to": "    return [...gone.slice(0, 0), ...readPlants("
     },
     {
      "id": "M-V340-REPLANT-IN-PLACE",
      "file": "packages/vaccines/replant.ts",
-     "from": "'--no-cache', '--with-parent', '--mode', 'clone',",
-     "to": "'--no-cache', '--with-parent', '--mode', 'auto',"
+     "from": "String(process.pid), '--mode', 'clone',",
+     "to": "String(process.pid), '--mode', 'auto',"
     },
     {
      "id": "M-V340-REPLANT-NESTS",
@@ -2523,13 +2523,13 @@
     {
      "id": "M-V340-REPLANT-LOADED",
      "file": "packages/vaccines/replant.ts",
-     "from": "graph?.closure(s.guard).files.some((f) => changed.has(f)) === true",
+     "from": "c.unresolved.length > 0 || c.files.some((f) => changed.has(f))",
      "to": "false"
     },
     {
      "id": "M-V340-REPLANT-STRAY",
      "file": "packages/vaccines/replant.ts",
-     "from": "problem: strays(repo, s) }",
+     "from": "problem: unfit(repo, s) }",
      "to": "problem: null }"
     },
     {

@@ -3,7 +3,7 @@
 // `test` script that goes through strict-test-assert and filters nothing out. These are statements about content, not hashes, so re-hashing
 // a lock file cannot satisfy them: weakening one means editing this file, which CODEOWNERS and the flywheel stamp cover.
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { ENFORCEMENT_PLANE, GUARDS, PLANE } from '../../.agents/hooks/index.ts';
 import { isRecord, parseJson, readJsonOrNull } from '../contract/contract.api.ts';
@@ -27,7 +27,8 @@ export const PLANE_PATHS: readonly string[] = ENFORCEMENT_PLANE.filter((p) => !p
 const CODEOWNERS_FILES = ['.github/CODEOWNERS', 'CODEOWNERS', 'docs/CODEOWNERS'] as const;
 const FLOOR = 'T3';
 
-const read = (repo: string, rel: string): string | null => (existsSync(join(repo, rel)) ? readFileSync(join(repo, rel), 'utf8') : null);
+const read = (repo: string, rel: string): string | null =>
+  (statSync(join(repo, rel), { throwIfNoEntry: false })?.isFile() === true ? readFileSync(join(repo, rel), 'utf8') : null);
 const lineAt = (text: string, index: number): number => text.slice(0, index).split('\n').length;
 
 /** Every --fail-below in a file must be the T3 floor; `required` also demands at least one. */
@@ -289,14 +290,16 @@ function proofFeatureFindings(repo: string): Finding[] {
 
 /** A planted break is one exact edit. When the line it aims at moves, nothing is planted, and only certification used to say so. */
 function breakFitFindings(repo: string): Finding[] {
+  if (read(repo, 'mutants.json') === null) return [];
+  const misfit = (what: string): Finding => finding('proof/break-misfit', 'mutants.json', 1, `${what}: nothing is planted, so nothing is proven.`,
+    'aim its search and replace at the line that does the job now, then run node packages/teeth/proof-features.ts write.');
   const list = readJsonOrNull(join(repo, 'mutants.json'));
-  return (isRecord(list) && Array.isArray(list['mutants']) ? list['mutants'].filter(isRecord) : []).flatMap((m) => {
-    const { id, file, search } = m;
-    if (typeof file !== 'string' || typeof search !== 'string' || search === '') return [];
+  if (!isRecord(list) || !Array.isArray(list['mutants'])) return [misfit('it cannot be read as { "mutants": [] }')];
+  return list['mutants'].flatMap((m: unknown) => {
+    const { id, file, search } = isRecord(m) ? m : {};
+    if (typeof file !== 'string' || typeof search !== 'string' || search === '') return [misfit(`${String(id)} names no file and line`)];
     const times = (read(repo, file) ?? '').split(search).length - 1;
-    return times === 1 ? [] : [finding('proof/break-misfit', 'mutants.json', 1, 
-      `${String(id)} edits a line that is in ${file} ${String(times)} times, not once: nothing is planted, so nothing is proven.`,
-      'aim its search and replace at the line that does the job now, then run node packages/teeth/proof-features.ts write.')];
+    return times === 1 ? [] : [misfit(`${String(id)} edits a line that is in ${file} ${String(times)} times, not once`)];
   });
 }
 
@@ -344,7 +347,8 @@ export function checkLocks(repo: string, opts: LockOptions = {}): Finding[] {
     }
   }
   out.push(...scriptFindings(repo), ...hookFindings(repo), ...codeownersFindings(repo, opts.allowKitPlaceholderOwners === true));
-  out.push(...propertyFindings(repo), ...proofFeatureFindings(repo), ...breakFitFindings(repo));
+  // Misfits first: a check that shortens this list keeps its end, and an attack often moves a planted line as well.
+  out.push(...breakFitFindings(repo), ...propertyFindings(repo), ...proofFeatureFindings(repo));
   out.push(...checkDaemonParity(repo, opts.ciMode));
   const wf = opts.workflow ?? '.github/workflows/verify.yml';
   const wfText = read(repo, wf);

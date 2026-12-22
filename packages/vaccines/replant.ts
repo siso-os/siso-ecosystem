@@ -85,16 +85,27 @@ function retiredIn(source: string, ledger: string): ReadonlySet<string> {
   return new Set(list.filter(([, why]) => text(why).length >= MIN_RETIRE_WHY).map(([id]) => `${ledger === LEDGER ? '' : `${ledger}#`}${id}`));
 }
 
+/** A ledger's rows as they stood at `base`. None when it was not there, or could not be read: the change that mends it must pass. */
+function rowsAt(repo: string, base: string, ledger: string): readonly PlantedScar[] {
+  const before = git(repo, ['show', `${base}:./${ledger}`]);
+  try { return before === null ? [] : readPlants(before, ledger); } catch { return []; }
+}
+
+export const PUT_BACK = 'put the row back, or add its id to "retired" with why the bug cannot happen again';
+/** The rows that carried their bug at `base` and went without a word. A ledger that is not there any more lost every one. */
+export function goneSince(repo: string, base: string, ledger = LEDGER): readonly string[] {
+  const at = join(repo, ledger), source = existsSync(at) ? readFileSync(at, 'utf8') : '{"scars":[]}';
+  const here = new Set(readPlants(source, ledger).map((s) => s.key)), retired = retiredIn(source, ledger);
+  return rowsAt(repo, base, ledger).filter((s) => s.plant !== null && !here.has(s.key) && !retired.has(s.key)).map((s) => s.key);
+}
+
 /** What this change adds to the debt: a new row with no usable plant, or a row that lost its plant or went without a word. */
 export function unplantedNews(repo: string, base: string, ledgers: readonly string[]): readonly string[] {
   if (git(repo, ['rev-parse', '--verify', '--quiet', `${base}^{commit}`]) === null) throw new Error(`base ${base} is not a commit here`);
   return ledgers.flatMap((ledger) => {
-    const before = git(repo, ['show', `${base}:./${ledger}`]), source = readFileSync(join(repo, ledger), 'utf8');
-    const old = new Map((before === null ? [] : readPlants(before, ledger)).map((s) => [s.key, s]));
-    const now = readPlants(source, ledger), here = new Set(now.map((s) => s.key)), retired = retiredIn(source, ledger);
-    const gone = [...old.values()].filter((s) => s.plant !== null && !here.has(s.key) && !retired.has(s.key))
-      .map((s) => `${s.key} is gone. Fix: put the row back, or add its id to "retired" with why the bug cannot happen again`);
-    return [...gone, ...now.filter((s) => s.plant === null).flatMap((s) => {
+    const old = new Map(rowsAt(repo, base, ledger).map((s) => [s.key, s]));
+    const gone = goneSince(repo, base, ledger).map((key) => `${key} is gone. Fix: ${PUT_BACK}`);
+    return [...gone, ...readPlants(readFileSync(join(repo, ledger), 'utf8'), ledger).filter((s) => s.plant === null).flatMap((s) => {
       const was = old.get(s.key);
       if (was === undefined || s.problem !== null) {
         return [`${s.key}: ${s.problem ?? 'new, with no plant'}. Fix: add "plant": { file, search, replace } that puts the bug back`];
@@ -108,16 +119,18 @@ export function unplantedNews(repo: string, base: string, ledgers: readonly stri
  *  only a program the guard starts would load is not followed: a run of every row is what covers that. `direct` leaves out what the
  *  guard loads, for a repo whose guards each load most of it. */
 export function touchedSince(repo: string, base: string, scars: readonly PlantedScar[], ledgers: readonly string[], direct = false): readonly PlantedScar[] {
-  const names = git(repo, ['diff', '--name-only', '--relative', '-z', base]);
-  if (names === null) throw new Error(`cannot compare with ${base}`);
-  const changed = new Set(names.split('\0'));
-  const old = new Map(ledgers.flatMap((l) => {
-    const before = git(repo, ['show', `${base}:./${l}`]);
-    return before === null ? [] : readPlants(before, l).map((s): [string, string] => [s.key, JSON.stringify(s)]);
-  }));
+  const names = git(repo, ['diff', '--name-only', '--relative', '-z', base]), added = git(repo, ['ls-files', '--others', '--exclude-standard', '-z']);
+  if (names === null || added === null) throw new Error(`cannot compare with ${base}`);
+  const changed = new Set([...names.split('\0'), ...added.split('\0')]);
+  const old = new Map(ledgers.flatMap((l) => rowsAt(repo, base, l)).map((s) => [s.key, JSON.stringify(s)]));
   const graph = direct ? null : makeGraph(repo);
-  const near = (s: PlantedScar): boolean => s.plant !== null && (changed.has(s.plant.file) || changed.has(s.guard)
-    || old.get(s.key) !== JSON.stringify(s) || graph?.closure(s.guard).files.some((f) => changed.has(f)) === true);
+  /** The guard loads a changed file, or one that cannot be followed, which may be. */
+  const loads = (guard: string): boolean => {
+    const c = graph?.closure(guard);
+    return c !== undefined && (c.unresolved.length > 0 || c.files.some((f) => changed.has(f)));
+  };
+  const near = (s: PlantedScar): boolean => s.plant !== null
+    && (changed.has(s.plant.file) || changed.has(s.guard) || old.get(s.key) !== JSON.stringify(s) || loads(s.guard));
   return scars.filter((s) => s.problem !== null || near(s));
 }
 
@@ -128,12 +141,16 @@ function verdictsOf(file: string): ReadonlyMap<string, Verdict> {
   return new Map(list.map((m) => [text(m['id']), { status: text(m['status']), reason: text(m['reason']) }]));
 }
 
-/** Why a plant cannot be trusted on this disk: a link out of the repo, or one that leads to a test. null when it can. */
-function strays(root: string, s: PlantedScar): string | null {
-  const file = containedGuard(root, s.plant?.file ?? ''), guard = containedGuard(root, s.guard);
-  if (file === null) return `plant file ${s.plant?.file ?? ''} is not a file in this repo`;
-  if (guard === null) return `machineGuard ${s.guard} is not a file in this repo`;
-  return TEST_FILE.test(relative(root, file).split(sep).join('/')) ? `plant file ${s.plant?.file ?? ''} leads to a test` : null;
+/** Why a row cannot be tried on this disk, told without running anything: its shape, a link out of the repo or to a test, or a line
+ *  that has moved or is there twice. null when it can. */
+export function unfit(root: string, s: PlantedScar): string | null {
+  if (s.plant === null || s.problem !== null) return s.problem;
+  const { file, search } = s.plant, at = containedGuard(root, file);
+  if (at === null) return `plant file ${file} is not a file in this repo`;
+  if (containedGuard(root, s.guard) === null) return `machineGuard ${s.guard} is not a file in this repo`;
+  if (TEST_FILE.test(relative(root, at).split(sep).join('/'))) return `plant file ${file} leads to a test`;
+  const times = readFileSync(at, 'utf8').split(search).length - 1;
+  return times === 1 ? null : `the line it takes out is in ${file} ${String(times)} times, not once`;
 }
 
 export interface ReplantOptions { readonly jobs?: number; readonly timeoutSec?: number }
@@ -141,7 +158,7 @@ export interface ReplantOptions { readonly jobs?: number; readonly timeoutSec?: 
 export function replantScars(repoRoot: string, asked: readonly PlantedScar[], total: readonly PlantedScar[] = asked, opts: ReplantOptions = {}): ReplantReport {
   if (process.env[SCAR_GUARD_ENV] === '1') throw new Error('a guard started this: a guard that puts old bugs back would never end');
   const repo = realpathSync(resolve(repoRoot));
-  const scars = asked.map((s) => (s.plant === null || s.problem !== null ? s : { ...s, problem: strays(repo, s) }));
+  const scars = asked.map((s) => ({ ...s, problem: unfit(repo, s) }));
   const planted = scars.filter((s) => s.plant !== null && s.problem === null);
   const dir = mkdtempSync(join(tmpdir(), 'siso-replant-'));
   let verdicts: ReadonlyMap<string, Verdict> = new Map(), why = 'the runner gave no verdict';
@@ -151,7 +168,7 @@ export function replantScars(repoRoot: string, asked: readonly PlantedScar[], to
       writeFileSync(inv, JSON.stringify({ invariants: planted.map((s) => ({ id: s.key, statement: s.title })) }));
       writeFileSync(mut, JSON.stringify({ mutants: planted.map((s) => ({ id: s.key, invariant: s.key, ...s.plant, test: `node --test ${s.guard}` })) }));
       const r = spawnSync(process.execPath, [RUNNER, '--repo', repo, '--invariants', inv, '--mutants', mut, '--out', out,
-        '--no-cache', '--with-parent', '--mode', 'clone', '--timeout', String(opts.timeoutSec ?? 180),
+        '--no-cache', '--with-parent', String(process.pid), '--mode', 'clone', '--timeout', String(opts.timeoutSec ?? 180),
         ...(opts.jobs === undefined ? [] : ['--jobs', String(opts.jobs)])],
       { cwd: repo, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: { ...process.env, [SCAR_GUARD_ENV]: '1' } });
       verdicts = verdictsOf(out);

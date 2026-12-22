@@ -61,6 +61,8 @@ test('a guard that catches its old bug passes, one that never called the code is
     assert.deepEqual([r.ok, r.scars, r.planted, r.ran, r.caught, r.unplanted], [false, 3, 2, 2, 1, ['BARE']]);
     assert.match(r.rows[1]?.detail ?? '', /stayed green with its own bug back: old bug HOLLOW/);
     assert.equal(readFileSync(join(repo, 'src/pay.ts'), 'utf8'), PAY);
+    assert.equal(existsSync(join(repo, '.out')), false, 'nothing is kept in the repo, so nothing old can answer for it');
+    assert.equal(replantScars(repo, readLedgers(repo, ['SCARS.json']).slice(0, 1)).ok, true, 'and with no options it picks its own');
   });
 });
 
@@ -75,7 +77,7 @@ test('a plant that cannot be tried is broken, never caught', () => {
     const r = replantScars(repo, readLedgers(repo, ['SCARS.json']), undefined, { jobs: 2 });
     assert.deepEqual(r.rows.map((x) => x.status), Array.from({ length: 9 }, () => 'broken'));
     const why = Object.fromEntries(r.rows.map((x) => [x.scar, x.detail]));
-    assert.match(why['GONE'] ?? '', /not found/);
+    assert.match(why['GONE'] ?? '', /is in src\/pay\.ts 0 times, not once/);
     assert.match(why['NOT-A-TEST'] ?? '', /is not a test/);
     assert.match(why['EDITS-TEST'] ?? '', /edits a test/);
     assert.match(why['SHAPE'] ?? '', /needs file, search and replace/);
@@ -210,6 +212,16 @@ test('against a base, only a changed row, planted file or file the guard loads i
     const direct = (): readonly string[] =>
       touchedSince(repo, base, readLedgers(repo, ['SCARS.json']), ['SCARS.json'], true).map((s) => s.key);
     assert.deepEqual(direct(), [], 'direct leaves that to the full run');
+    writeFileSync(join(repo, 'src/deep.ts'), 'export const same = 1;\n');
+    git(repo, 'rm', '-q', '--cached', 'src/deep.ts');
+    git(repo, 'commit', '-qm', 'a file git was never told of');
+    assert.deepEqual(touchedSince(repo, 'HEAD', readLedgers(repo, ['SCARS.json']), ['SCARS.json']).map((s) => s.key), ['A'], 'new here, and not added yet');
+    git(repo, 'add', '.');
+    writeFileSync(join(repo, 'src/hollow.test.ts'), `import './built.js';\n${HOLLOW}`);
+    git(repo, 'commit', '-qam', 'a guard that loads what cannot be followed');
+    assert.deepEqual(touchedSince(repo, 'HEAD', readLedgers(repo, ['SCARS.json']), ['SCARS.json']).map((s) => s.key), ['B'], 'it may be what changed');
+    writeFileSync(join(repo, 'src/hollow.test.ts'), HOLLOW);
+    git(repo, 'commit', '-qam', 'back');
     writeFileSync(join(repo, 'src/other.ts'), `${PAY}// touched\n`);
     assert.deepEqual(direct(), ['B'], 'a planted file');
     writeFileSync(join(repo, 'src/catches.test.ts'), `${CATCHES}// touched\n`);

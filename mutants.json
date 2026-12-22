@@ -1616,8 +1616,8 @@
       "id": "M-V340-REPLANT-GONE",
       "invariant": "vaccines.old-bug-replant",
       "file": "packages/vaccines/replant.ts",
-      "search": "    return [...gone, ...now.filter(",
-      "replace": "    return [...gone.slice(0, 0), ...now.filter(",
+      "search": "    return [...gone, ...readPlants(",
+      "replace": "    return [...gone.slice(0, 0), ...readPlants(",
       "test": "node --test packages/vaccines/replant.test.ts",
       "tier": "unit",
       "author": "v3.4.0 planter"
@@ -1626,8 +1626,8 @@
       "id": "M-V340-REPLANT-IN-PLACE",
       "invariant": "vaccines.old-bug-replant",
       "file": "packages/vaccines/replant.ts",
-      "search": "'--no-cache', '--with-parent', '--mode', 'clone',",
-      "replace": "'--no-cache', '--with-parent', '--mode', 'auto',",
+      "search": "String(process.pid), '--mode', 'clone',",
+      "replace": "String(process.pid), '--mode', 'auto',",
       "test": "node --test packages/vaccines/replant.test.ts",
       "tier": "unit",
       "author": "v3.4.0 planter"
@@ -1646,7 +1646,7 @@
       "id": "M-V340-REPLANT-LOADED",
       "invariant": "vaccines.old-bug-replant",
       "file": "packages/vaccines/replant.ts",
-      "search": "graph?.closure(s.guard).files.some((f) => changed.has(f)) === true",
+      "search": "c.unresolved.length > 0 || c.files.some((f) => changed.has(f))",
       "replace": "false",
       "test": "node --test packages/vaccines/replant.test.ts",
       "tier": "unit",
@@ -1656,11 +1656,71 @@
       "id": "M-V340-REPLANT-STRAY",
       "invariant": "vaccines.old-bug-replant",
       "file": "packages/vaccines/replant.ts",
-      "search": "problem: strays(repo, s) }",
+      "search": "problem: unfit(repo, s) }",
       "replace": "problem: null }",
       "test": "node --test packages/vaccines/replant.test.ts",
       "tier": "unit",
       "author": "v3.4.0 planter"
+    },
+    {
+      "id": "M-V350-GONE",
+      "invariant": "vaccines.old-bug-replant",
+      "file": "packages/kit/old-bugs.ts",
+      "search": "gone = base === null || only !== undefined ? []",
+      "replace": "gone = base !== null || only !== undefined ? []",
+      "test": "node --test packages/kit/old-bugs.test.ts",
+      "tier": "unit",
+      "author": "v3.5.0 planter"
+    },
+    {
+      "id": "M-V350-CI-RUNS",
+      "invariant": "vaccines.old-bug-replant",
+      "file": "packages/kit/old-bugs.ts",
+      "search": "{ read: noTest && !inCi(env) }",
+      "replace": "{ read: noTest }",
+      "test": "node --test packages/kit/old-bugs.test.ts",
+      "tier": "unit",
+      "author": "v3.5.0 planter"
+    },
+    {
+      "id": "M-V350-SHARED-FOLDER",
+      "invariant": "vaccines.old-bug-replant",
+      "file": "packages/truth/bin/siso-ach-mutate.ts",
+      "search": "if (top === '..' || LINKED.some((l) => l === top)) return",
+      "replace": "if (top === '') return",
+      "test": "node --test packages/truth/test/ach-stop.test.ts",
+      "tier": "unit",
+      "author": "v3.5.0 planter"
+    },
+    {
+      "id": "M-V350-ORPHAN",
+      "invariant": "vaccines.old-bug-replant",
+      "file": "packages/truth/bin/siso-ach-mutate.ts",
+      "search": "String(process.ppid) !== parent) stop(143)",
+      "replace": "process.ppid < 0) stop(143)",
+      "test": "node --test packages/truth/test/ach-stop.test.ts",
+      "tier": "unit",
+      "author": "v3.5.0 planter"
+    },
+    {
+      "id": "M-V350-CRASH-IS-NO-CATCH",
+      "invariant": "vaccines.old-bug-replant",
+      "file": "packages/truth/lib/kill.ts",
+      "search": "&& !has('name: ') && !has('stack: ')",
+      "replace": "",
+      "test": "node --test packages/truth/lib/kill.test.ts",
+      "tier": "unit",
+      "author": "v3.5.0 planter"
+    },
+    {
+      "id": "M-V350-GROUP-GONE",
+      "invariant": "vaccines.old-bug-replant",
+      "file": "packages/truth/lib/run.ts",
+      "search": "gone = child.pid === undefined || !groupLeft(child.pid);",
+      "replace": "gone = false;",
+      "test": "node --test packages/truth/test/ach-stop.test.ts",
+      "tier": "unit",
+      "author": "v3.5.0 planter"
     },
     {
       "id": "M-V340-REPLANT-TWICE",

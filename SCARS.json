@@ -437,8 +437,8 @@
       "machineGuard": "packages/teeth/break-fit.test.ts",
       "plant": {
         "file": "packages/teeth/enforcement-locks.ts",
-        "search": ", ...breakFitFindings(repo));",
-        "replace": ");"
+        "search": "...breakFitFindings(repo), ",
+        "replace": ""
       },
       "safeToDeleteWhen": "Planted breaks name a symbol the compiler resolves, not a line of text."
     }

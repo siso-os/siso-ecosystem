@@ -14,9 +14,18 @@ test('a planted break whose line has moved, is there twice or lost its file is n
   try {
     writeFileSync(join(dir, 'pay.ts'), 'if (paid) return 0;\nreturn 100;\n');
     writeFileSync(join(dir, 'mutants.json'), JSON.stringify({ mutants: [aims('FITS', 'if (paid) return 0;'), aims('MOVED', 'if (settled) return 0;'),
-      aims('TWICE', 'return'), aims('NO-FILE', 'return 100;', 'gone.ts')] }));
-    const said = checkLocks(dir).filter((f) => f.rule === 'proof/break-misfit').map((f) => f.message.split(':')[0]);
+      aims('TWICE', 'return'), aims('NO-FILE', 'return 100;', 'gone.ts'), aims('FOLDER', 'return 100;', '.'), aims('EMPTY', '')] }));
+    const misfits = (): readonly (string | undefined)[] =>
+      checkLocks(dir).filter((f) => f.rule === 'proof/break-misfit').map((f) => f.message.split(/: (?=nothing)/)[0]);
+    const said = misfits();
     assert.deepEqual(said, ['MOVED edits a line that is in pay.ts 0 times, not once', 'TWICE edits a line that is in pay.ts 2 times, not once',
-      'NO-FILE edits a line that is in gone.ts 0 times, not once']);
+      'NO-FILE edits a line that is in gone.ts 0 times, not once',
+      'FOLDER edits a line that is in . 0 times, not once', 'EMPTY names no file and line']);
+    for (const broken of ['{"mutants":', '{}']) {
+      writeFileSync(join(dir, 'mutants.json'), broken);
+      assert.deepEqual(misfits(), ['it cannot be read as { "mutants": [] }']);
+    }
+    rmSync(join(dir, 'mutants.json'));
+    assert.deepEqual(misfits(), [], 'a repo with none has nothing to misfit');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
