@@ -132,13 +132,14 @@
   {
    "id": "speed/going-live",
    "question": "How does a finished change reach users in a minute, safely?",
-   "also": "continuous deployment canary rollback feature flag progressive delivery",
+   "also": "continuous deployment canary rollback feature flag progressive delivery release evidence",
    "asked": [
     "how do we deploy",
     "release without downtime",
     "deploy on Friday",
     "roll out to a few users first",
-    "feature flags"
+    "feature flags",
+    "how do we check that a release was really tested"
    ],
    "ideal": "It is live in a minute, on a few people first, and takes itself back when they are worse off.",
    "needs": [
@@ -170,6 +171,11 @@
      "says": "The server fetches a signed release itself. Nobody outside needs a way in.",
      "sure": "held",
      "from": "packages/deploy/pull-deploy.ts"
+    },
+    {
+     "says": "Let nothing out without a signed record that its tests ran on that very commit. The gate reads the record, not the word of whoever ships it.",
+     "sure": "held",
+     "from": "packages/deploy/release-receipt.ts"
     }
    ],
    "gap": "With few visitors the numbers stay silent, and a slow start tells us nothing.",

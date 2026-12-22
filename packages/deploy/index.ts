@@ -3,6 +3,7 @@
 //   pull deploy      the $0 GitHub-Releases pull deploy: signed manifest, pinned SHA-256, blue/green swap, auto-rollback
 //   sandbox, trace   bwrap sandbox (gcp spot fallback) and the ftrace-keyed test cache
 //   shadow           read-only traffic mirror and its normalized money/schema diff
+//   release receipt  may exactly this commit go live: one signed record of the test run, refused unless complete, fresh and real
 //   media double     a loopback MediaMTX double (RTMP handshake + byte/hash accounting) or the real binary, fixtures replayed (U14)
 export { activeLevels, broken, CONFIG_LIMITS, createGate, DRIFT_CAP, enabled, FORWARD, HB_LIMIT, initial, INVARIANTS, KILL_OFF, KINDS, killedFor, loadReleaseConfig, parseReleaseConfig, SAFE_CONFIG, SPEC_TARGET, step, syncKillSwitch, WAYS_BACK } from './release-gate.ts';
 export type { ConfigLoad, Context, Event, Fault, Fence, Gate, KillSwitch, Kind, ReleaseConfig, State, Step, Target } from './release-gate.ts';
@@ -14,6 +15,8 @@ export { diffSamples, renderNginxMirror, renderShadowWorker, shadowDiff as shado
 export { assertLoopback, checkFixture, fixtureOf, loadFixture, LOOPBACK, parseEvents, renderConfig, sha256Hex, SRT_PAYLOAD, summarize, syntheticRecording, validateConfigText } from './mediamtx-double.ts';
 export type { DoubleConfig, EventType, Fixture, MediaEvent, Proto, Summary } from './mediamtx-double.ts';
 export { findBinary, replayFixture, startHarness } from './mediamtx-loopback.ts';
+export { evaluateReleaseReceipt, signReleaseRun } from './release-receipt.ts';
+export type { ReleaseRun, ReleaseStep, ReleaseWanted, SignedRelease } from './release-receipt.ts';
 export { evaluateCutoverEvidence, evaluateRestartContinuity } from '../rewrite-gates/index.ts';
 export type {
   CutoverInput,

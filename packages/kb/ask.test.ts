@@ -144,6 +144,7 @@ describe('siso ask', () => {
       assert.equal(new Set(forms.map(stem)).size, 1, forms.map((f) => `${f}=${stem(f)}`).join(' '));
     }
     for (const word of ['status', 'process', 'analysis', 'bus']) assert.equal(stem(word), word);
+    assert.notEqual(stem('notion'), stem('note'), 'a product is not a note');
     assert.deepEqual(['securely', 'slowly', 'apply', 'safely'].map(stem), ['secur', 'slow', 'apply', 'saf']);
     assert.deepEqual(words('Postgres, pg & a postgresql index'), ['postgr', 'postgr', 'postgr', 'index']);
     assert.deepEqual(spoken('How do things get worse in a CI job? The thing uses 9 jobs'), ['ci', 'job', 'jobs'], 'filler goes, in either number');
@@ -182,6 +183,20 @@ describe('siso ask', () => {
     assert.deepEqual([str(first?.['ref']), rest.length], ['rules.json#migrations-forward', 0]);
     assert.ok(ask('--limit', '20', '--near', 'flaky tests quarantine').some((a) => str(a['ref']).startsWith('corpus:')));
     assert.deepEqual(ask('flaky tests quarantine'), [], 'no expert words, no record');
+  });
+
+  it('gives `siso reason` the same answer, and finds every failed approach we recorded by its name', () => {
+    const cli = join(ROOT, 'bin/siso.ts');
+    const say = (verb: string): string => spawnSync(process.execPath, [cli, verb, 'refund and double entry'], { encoding: 'utf8' }).stdout;
+    assert.match(say('ask'), /trust\/money/);
+    assert.equal(say('reason'), say('ask'));
+    const tried = objs((readJson(join(ROOT, 'corpus/SOURCES.json')) as Json)['failedExperiments']);
+    assert.ok(tried.length >= 23);
+    const lost = tried.filter((x) => {
+      const r = SHELF.ask(str(x['title']), 3, [str(x['title'])]);
+      return !(r.known && r.answers.some((a) => a.record.ref.endsWith(`#${str(x['id'])}`)));
+    });
+    assert.deepEqual(lost.map((x) => str(x['id'])), []);
   });
 
   it('reads two words that are one, and leaves real logs alone', () => {

@@ -793,6 +793,55 @@
     "Trusting a famous ranking of languages by faults. When others repeated the study, much of it did not hold: https://arxiv.org/abs/1901.10220"
    ],
    "next": "Give agents the same ten tasks in two languages, and count the tokens, the time and the faults."
+  },
+  {
+   "id": "form/dates-and-times",
+   "question": "How should a program deal with dates and times?",
+   "also": "time zone timezone utc daylight saving dst calendar recurring event datetime temporal leap year",
+   "asked": [
+    "time zones and daylight saving",
+    "leap years and dates",
+    "it shows the wrong hour",
+    "the clocks went back and everything is an hour off",
+    "how do I store a date in the database",
+    "customers in another time zone"
+   ],
+   "ideal": "Everybody sees the right moment in their own time, even after a country changes its clocks.",
+   "needs": [
+    "form/data-shape"
+   ],
+   "today": [
+    {
+     "says": "Look at time zones first. Of 151 faults with dates in 102 projects, 54% had to do with them, and 8% with the clocks going forward or back.",
+     "sure": "shown",
+     "from": "https://rohan.padhye.org/files/datetimebugs-msr25.pdf"
+    },
+    {
+     "says": "For something that has happened, store the moment in UTC.",
+     "sure": "said",
+     "from": "https://codeblog.jonskeet.uk/2019/03/27/storing-utc-is-not-a-silver-bullet/"
+    },
+    {
+     "says": "For something that will happen, store the time on the wall and the place, and work out the moment from those. Countries change their clocks, sometimes with days of notice.",
+     "sure": "said",
+     "from": "https://codeblog.jonskeet.uk/2019/03/27/storing-utc-is-not-a-silver-bullet/"
+    },
+    {
+     "says": "Use a type that says what it is: a moment, a day, or a time on the wall.",
+     "sure": "said",
+     "from": "https://tc39.es/proposal-temporal/docs/"
+    },
+    {
+     "says": "Run every check with the clock set to UTC, so that it gives the same answer on every machine.",
+     "sure": "held",
+     "from": "rules.json#federated-laws"
+    }
+   ],
+   "gap": "No check here catches a booking that is stored without its place.",
+   "failed": [
+    "Turning every time into UTC and keeping only that: https://codeblog.jonskeet.uk/2019/03/27/storing-utc-is-not-a-silver-bullet/"
+   ],
+   "next": "Book something for the night the clocks change, in three countries and in each of our booking products, and read what the customer is told."
   }
  ]
 }

@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const TOOLS: ReadonlySet<string> = new Set(['bench', 'disk', 'grade', 'vault', 'promote-gate', 'sync-meta', 'autoupdate']);
-const USAGE = 'usage: siso <new|check|map|ask|query|ctx|route|reason|store|cockpit|agent-kit|adopt|reality|'
+const USAGE = 'usage: siso <new|check|map|ask|query|ctx|route|store|cockpit|agent-kit|adopt|reality|'
   + 'compound|fix|evolve|knowledge|try|deliver|test-fast|speed-audit|prove-fix|ci|vaccines|merkle|guard|spell|gq023|ship|release|'
   + `${[...TOOLS].join('|')}|collect-labs|x> [args...]\n`;
 
@@ -168,13 +168,15 @@ async function main(argv: readonly string[]): Promise<number> {
       return runNode('packages/knowledge/compiler.ts', rest);
     }
     case 'reason': {
-      const jsonMode = rest.includes('--json'), corpusIdx = rest.indexOf('--corpus'), corpusDir = corpusIdx >= 0 ? rest[corpusIdx + 1] : undefined;
+      // Its near misses read like answers, and a wrong neighbour is worse than none (S19-036). So this is `ask` now; --json stays.
+      if (!rest.includes('--json')) return runNode('bin/siso-kb.ts', ['ask', '--repo', ROOT, ...rest]);
+      const corpusIdx = rest.indexOf('--corpus'), corpusDir = corpusIdx >= 0 ? rest[corpusIdx + 1] : undefined;
       const goal = rest.filter((a, i) => a !== '--json' && a !== '--corpus' && (corpusIdx < 0 || i !== corpusIdx + 1)).join(' ').trim();
-      if (!goal) { process.stderr.write('usage: siso reason <goal...> [--json] [--corpus DIR]\n'); return 2; }
+      if (!goal) { process.stderr.write('usage: siso reason <goal...> --json [--corpus DIR]\n'); return 2; }
       try {
-        const { compileCorpusBrief, formatCorpusBrief } = await import('../packages/think/index.ts');
+        const { compileCorpusBrief } = await import('../packages/think/index.ts');
         const brief = compileCorpusBrief(goal, { repoDir: ROOT, ...(corpusDir ? { corpusDir } : {}) });
-        process.stdout.write(jsonMode ? `${JSON.stringify(brief, null, 2)}\n` : formatCorpusBrief(brief));
+        process.stdout.write(`${JSON.stringify(brief, null, 2)}\n`);
         return 0;
       } catch (err) { process.stderr.write(`siso reason: ${err instanceof Error ? err.message : String(err)}\n`); return 2; }
     }
