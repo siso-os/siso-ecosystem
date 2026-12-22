@@ -101,5 +101,5 @@ Use `siso-kit init DIR --name NAME --ci-mode any-device` to run CI identically o
 - `siso ci parallel`: shell-free concurrent gate runner (refuses unquoted shell operators).
 - `siso ci barrels`: AST-verified `export *` ratchet (`--changed <base>` for fast PR checks).
 - `siso ci migrations`: pre-merge SQL migration sequence collision detector (`pr-vs-trunk`, `pr-vs-pr`, `pr-internal`).
-- `siso ci land`: cross-seat fail-closed PR merge gate requiring exact-head green checks or a verified fresh `siso.ci-local-proof/1` over speculative `merge-tree`, refusing any failed remote check on the head.
+- `siso ci land`: cross-seat fail-closed PR merge gate requiring exact-head green checks or a verified fresh `siso.ci-local-proof/1` over speculative `merge-tree`, refusing any failed remote check on the head. A required check counts only when it ran and succeeded (`skipped` and `neutral` are refused); with no `--require`, every reported check must succeed.
 - Exported library modules: `merge-tree.ts`, `warm.ts`, `bisect.ts` (O(log N) culprit isolation + verified surgical revert).

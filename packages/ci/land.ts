@@ -8,7 +8,8 @@ import { isRecord, parseJson } from '../contract/contract.api.ts';
 import { mergeTree, SHA_RE } from './merge-tree.ts';
 
 export const LOCAL_PROOF_SCHEMA = 'siso.ci-local-proof/1';
-const PASSED_STATES = new Set(['success', 'neutral', 'skipped']);
+/** Only a check that ran and succeeded is evidence. `skipped` and `neutral` mean nobody looked. */
+const succeeded = (state: string | undefined): boolean => state?.toLowerCase() === 'success';
 const FAILED_STATES = new Set(['failure', 'timed_out', 'cancelled', 'action_required', 'error', 'startup_failure']);
 const STRATEGIES = new Set(['squash', 'merge', 'rebase']);
 
@@ -95,7 +96,7 @@ export function evaluateLandReadiness(input: LandCheckInput): LandDecision {
     const failedLocal = localProof.checks.filter((c) => !c.ok).map((c) => c.name);
     if (failedLocal.length > 0) reasons.push(`local proof has failed checks: ${failedLocal.join(', ')}`);
     const covered = new Set(localProof.checks.filter((c) => c.ok).map((c) => c.name));
-    const missingReq = requiredChecks.filter((req) => !covered.has(req) && !PASSED_STATES.has((pr.remoteChecks.get(req) ?? '').toLowerCase()));
+    const missingReq = requiredChecks.filter((req) => !covered.has(req) && !succeeded(pr.remoteChecks.get(req)));
     if (missingReq.length > 0) reasons.push(`required checks not covered by local proof or remote: ${missingReq.join(', ')}`);
     return reasons.length === 0 ? { ok: true, mode: 'local-proof', reasons: [] } : { ok: false, mode: 'refused', reasons };
   }
@@ -104,9 +105,10 @@ export function evaluateLandReadiness(input: LandCheckInput): LandDecision {
   const wanted = requiredChecks.length > 0 ? requiredChecks : [...pr.remoteChecks.keys()];
   if (wanted.length === 0) return { ok: false, mode: 'refused', reasons: ['no remote checks reported and no --local-proof provided'] };
   for (const name of wanted) {
-    const state = (pr.remoteChecks.get(name) ?? 'missing').toLowerCase();
-    if (!PASSED_STATES.has(state)) reasons.push(`required check "${name}" is ${state}`);
+    const state = pr.remoteChecks.get(name);
+    if (!succeeded(state)) reasons.push(`required check "${name}" is ${state ?? 'missing'}`);
   }
+  if (reasons.length > 0 && requiredChecks.length === 0) reasons.push('no --require list, so every reported check must succeed: name the checks that must pass with --require');
   return reasons.length === 0 ? { ok: true, mode: 'remote', reasons: [] } : { ok: false, mode: 'refused', reasons };
 }
 
