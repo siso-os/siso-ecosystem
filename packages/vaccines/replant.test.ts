@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { readLedgers, readPlants, replantScars, touchedSince, unplantedNews } from './replant.ts';
+import { askedFor, readLedgers, readPlants, replantScars, touchedSince, unplantedNews } from './replant.ts';
 import { SCAR_GUARD_ENV } from './repo-vaccines.ts';
 
 // These tests put bugs back in repos of their own, so they still may when they run as somebody's guard.
@@ -234,6 +234,16 @@ test('several ledgers keep apart rows that share an id, and one with no title us
   const [other] = readPlants(ledger([{ id: 'SCAR-1', symptom: 'video stopped', machineGuard: 'b.test.ts', plant: BUG }]), 'memory/SCARS.json');
   assert.deepEqual([plain?.key, other?.key, other?.title, other?.plant], ['SCAR-1', 'memory/SCARS.json#SCAR-1', 'video stopped', BUG]);
   assert.throws(() => readPlants('{}'), /no scars array/);
+});
+
+test('an old bug can be asked for by its id alone, whichever list it is in, and an id in two lists means both', () => {
+  const rows = [...readPlants(ledger([row('A', 'a.test.ts', BUG), row('BOTH', 'a.test.ts', BUG)])),
+    ...readPlants(ledger([row('BOTH', 'b.test.ts', BUG), row('THERE', 'b.test.ts', BUG)]), 'more.json')];
+  const got = (...names: readonly string[]) => askedFor(rows, names).map((r) => r.key);
+  assert.deepEqual(got('THERE'), ['more.json#THERE']);
+  assert.deepEqual(got('BOTH'), ['BOTH', 'more.json#BOTH']);
+  assert.deepEqual(got('more.json#BOTH', 'A'), ['A', 'more.json#BOTH'], 'the full name still means one row');
+  assert.throws(() => got('A', 'HERE'), /--only HERE: no such row/, 'part of an id is no name');
 });
 
 test('the command: 0 when every bug is caught, 1 on a hollow guard or a debt, 2 on a flag it cannot use', () => {

@@ -67,6 +67,14 @@ export function readPlants(source: string, ledger = LEDGER): readonly PlantedSca
 export const readLedgers = (repo: string, ledgers: readonly string[]): readonly PlantedScar[] =>
   ledgers.flatMap((l) => readPlants(readFileSync(join(repo, l), 'utf8'), l));
 
+/** The rows `--only` asks for. An id is enough: it means every row that has it, whichever ledger that row is in. */
+export const askedFor = (rows: readonly PlantedScar[], names: readonly string[]): readonly PlantedScar[] => {
+  const is = (row: PlantedScar, name: string): boolean => row.key === name || row.key.endsWith(`#${name}`);
+  const unknown = names.find((name) => !rows.some((row) => is(row, name)));
+  if (unknown !== undefined) throw new Error(`--only ${unknown}: no such row`);
+  return rows.filter((row) => names.some((name) => is(row, name)));
+};
+
 const git = (repo: string, args: readonly string[]): string | null => {
   const r = spawnSync('git', ['-C', repo, ...args], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   return r.status === 0 ? r.stdout : null;
