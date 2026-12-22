@@ -6,7 +6,7 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statS
 import { homedir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, posix, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { normalize, type Cmd, type Lang, type Normalized } from './shell-normalize.ts';
+import { normalize, scriptOf, type Cmd, type Lang, type Normalized } from './shell-normalize.ts';
 
 const BASH = ['live-and-secret-guard', 'generated-file-guard', 'worktree-guard', 'tamper-guard'] as const;
 export const GUARDS = [...BASH, 'bash-guard', 'stop-verify'] as const;
@@ -512,8 +512,8 @@ const GIT_GREP_LONG = new Set(['--cached', '--untracked', '--exclude-standard', 
 /** Text that may move git's view from the guard's: a GIT_* or config-home variable, a git function, or a physical cd. */
 const GIT_VIEW_TEXT = /\bGIT_[A-Z]|\b(HOME|XDG_CONFIG_HOME)=|\bgit\s*\(\s*\)|\bfunction\s+git\b|\b(cd|pushd)\s+-[a-zA-Z]*P|\bset\s+(-[a-zA-Z]*P|-o\s+physical)/;
 /** Commands that write no file, index or ref (without a redirect): beside them, git's listing at hook time still holds. */
-const NO_WRITE = new Set(['cd', 'pushd', 'popd', 'echo', 'printf', 'true', 'pwd', 'ls', 'test', '[', 'wc', 'head', 'tail', 'grep', 'rg', 'sort',
-  'uniq', 'cut', 'tr', 'jq', 'cat', 'nl', 'column']);
+const NO_WRITE = new Set([':', 'cd', 'pushd', 'popd', 'echo', 'printf', 'true', 'pwd', 'ls', 'test', '[', 'wc', 'head', 'tail', 'grep', 'rg',
+  'sort', 'uniq', 'cut', 'tr', 'jq', 'cat', 'nl', 'column']);
 const NO_WRITE_GIT = new Set(['grep', 'log', 'show', 'diff', 'status', 'rev-parse', 'ls-files', 'ls-tree', 'cat-file', 'merge-base', 'rev-list', 'blame']);
 /** Whether `b`, run beside a git grep, leaves what git lists as it was: a command that writes nothing, and no write redirect.
  *  `sort -o` or any long sort option (GNU takes `--comp` for --compress-program), a second `uniq` operand, git's --output,
@@ -732,11 +732,11 @@ function firstOperand(args: readonly string[], valued: ReadonlySet<string>, pair
 /** git listings whose operands name a remote or a pattern of refs, never a file (`git ls-remote <url> 'fix/server*'`). */
 const GIT_REF_LISTS = new Set(['ls-remote', 'for-each-ref', 'show-ref']);
 
-/** Indexes of `args` that hold no path: the pattern or script of a search tool (unless -e/-f/--regexp gives it), the values
- *  of -e, exclusion options and negated globs, git's ref patterns, and an ssh identity file (ssh reads a key, it never
- *  prints one). */
+/** Indexes of `args` that hold no path: a shell's -c script (its commands are judged on their own), the pattern or script of a
+ *  search tool (unless -e/-f/--regexp gives it), the values of -e, exclusion options and negated globs, git's ref patterns,
+ *  and an ssh identity file (ssh reads a key, it never prints one). */
 function nonPathArgs(c: Cmd, args: readonly string[], all: readonly Cmd[]): Set<number> {
-  const out = new Set<number>();
+  const out = new Set([args.indexOf(scriptOf(c) ?? '\0')]);
   const is = (a: string | undefined, long: RegExp, short: string): boolean => a !== undefined && (long.test(a) || new RegExp(`^-[a-zA-Z]*[${short}]$`).test(a));
   const git = c.name === 'git' ? gitArgs(c) : null;
   const family = FLAG_FAMILY[c.name] ?? c.name;
@@ -822,7 +822,9 @@ function liveHit(c: Cmd, ctx: Context): string | null {
   if (SEARCH.has(c.name)) return null;
   if (c.name === 'git' && ['grep', 'log'].includes(gitArgs(c).sub)) return null;
   const hosts = SSH_FAMILY.has(c.name) || c.name === 'git' ? [...ctx.liveHosts, ...ctx.liveAliases] : ctx.liveHosts;
-  const hay = [...c.argv, ...c.redirs.map((r) => r.target), ...c.redirs.map((r) => r.body ?? ''), ...c.assigns.values()];
+  const script = c.argv.indexOf(scriptOf(c) ?? '\0');
+  const words = c.argv.filter((_, k) => k !== script);
+  const hay = [...words, ...c.redirs.map((r) => r.target), ...c.redirs.map((r) => r.body ?? ''), ...c.assigns.values()];
   for (const h of hay) {
     const hit = hostIn(h, hosts);
     if (hit) return hit;
