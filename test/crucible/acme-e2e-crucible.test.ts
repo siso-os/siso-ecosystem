@@ -25,7 +25,7 @@ import { buildCorpusSlices, compileCorpusBrief } from '../../packages/think/inde
 import { timeBudget } from '../../test-support/time-budget.ts';
 import { checkSpec, compile, emitPlatformSql, verifyEmitted } from '../../packages/edg/index.ts';
 import {
-  assertNotSuperuser, findPoolPgBin, PgConn, PgWireError, scanPgSuperuserTests,
+  assertNotSuperuser, findPoolPgBin, PgConn, PgWireError, scanPgSuperuserTests, stopWhenGone,
 } from '../../packages/db/index.ts';
 import { hireBlock, loadCatalog, resolveCatalogPath, validateCatalog } from '../../packages/store/index.ts';
 import { parseRoles, renderCockpit, runExitDrill } from '../../packages/cockpit/index.ts';
@@ -78,6 +78,7 @@ function startPg16(root: string): Cluster {
   const port = randomInt(40000, 60000);
   const env = { ...process.env, LC_ALL: 'C', LANG: 'C', TZ: 'UTC' };
   const pgCtl = join(bin, 'pg_ctl');
+  stopWhenGone(bin, data, data);
   execFileSync(join(bin, 'initdb'), ['-D', data, '-U', 'postgres', '--auth=trust', '-E', 'UTF8', '--no-locale'], { stdio: 'ignore', env });
   execFileSync(pgCtl, ['-D', data, '-l', join(root, 'pg.log'), '-w', '-o', `-k ${socketDir} -p ${port} -c listen_addresses=''`, 'start'],
     { stdio: 'ignore', env });
