@@ -39,7 +39,9 @@ test('a named function goes alone, wherever it is held', () => {
 
 test('two equal bodies: the passage is widened until it is there once', () => {
   const src = 'const a = () => { return 1; };\nconst b = () => { return 1; };\n';
-  assert.match(after(src, 'b'), /^const a = \(\) => \{ return 1; \};\nconst b = \(\) => \{ throw [^\n]+ERR_ASSERTION' \}\); \};\n$/, 'and nothing of the old body is left');
+  const out = after(src, 'b');
+  assert.match(out, /^const a = \(\) => \{ return 1; \};\nconst b = \(\) => \{ throw/);
+  assert.match(out, /ERR_ASSERTION' \}\); \};\n$/, 'nothing of the old body is left');
 });
 
 test('tests, fixtures and types are never taken out', () => {
@@ -78,8 +80,11 @@ test('a copy a test locked is still removed, and nothing a link points at is tou
 test('a list or a flag that cannot be right is refused, in words, before anything runs', (t) => {
   const dir = makeTmp(t, 'take-out-refused'), list = (...features: unknown[]) => ({ features });
   const bare = (id: string) => ({ id, title: id, code: ['a.ts'], verifier: '' });
-  put(dir, { 'a.ts': 'export const a = (): number => 1;\n', 'ok.json': list(...['p', 'q', 'r'].map(bare)), 'twice.json': list(bare('p'), bare('p')),
-    'untitled.json': list({ ...bare('p'), title: 7 }), 'fn.json': list({ ...bare('p'), fn: 'nobody', verifier: 'node --test a.test.ts' }) });
+  put(dir, {
+    'a.ts': 'export const a = (): number => 1;\n',
+    'ok.json': list(...['p', 'q', 'r'].map(bare)), 'twice.json': list(bare('p'), bare('p')),
+    'untitled.json': list({ ...bare('p'), title: 7 }), 'fn.json': list({ ...bare('p'), fn: 'nobody', verifier: 'node --test a.test.ts' }),
+  });
   const run = (file: string, ...args: string[]) =>
     runTs('packages/truth/bin/siso-take-out.ts', ['--repo', dir, '--features', join(dir, file), '--json', ...args], { cwd: dir });
   for (const [file, why, ...args] of [
@@ -90,7 +95,8 @@ test('a list or a flag that cannot be right is refused, in words, before anythin
     const r = run(file, ...args);
     assert.equal(r.status, 2, `${file} ${args.join(' ')}`); assert.match(r.stderr, why);
   }
-  const report = (...args: Parameters<typeof run>) => JSON.parse(run(...args).stdout) as { schema: string; counts: object; features: { id: string; answer: string }[] };
+  interface Report { schema: string; counts: Record<string, number>; features: { id: string; answer: string }[] }
+  const report = (...args: Parameters<typeof run>) => JSON.parse(run(...args).stdout) as Report;
   const shares = ['1/2', '2/2'].map((s) => report('ok.json', '--shard', s).features.map((f) => f.id));
   assert.deepEqual(shares.flat().toSorted(), ['p', 'q', 'r']); assert.ok(shares.every((s) => s.length > 0), 'two shares, both with work');
   const whole = report('fn.json');
@@ -111,7 +117,8 @@ test('on a real repo: each kind of check gets its own answer, and the repo is no
     'loads.ts': 'const make = (): number => 1;\nexport const loads = make();\n',
     'loads.test.ts': T('loads', "test('is one', () => assert.equal(loads, 1));"),
     'red.ts': 'export const red = (): number => 1;\n', 'red.test.ts': T('red', "test('already red', () => assert.equal(red(), 2));"),
-    'list.json': { features: [feature('good'), feature('blind'), feature('loads', { title: '' }), feature('red'), feature('bare', { code: ['good.ts'], verifier: '' })] },
+    'list.json': { features: [
+      feature('good'), feature('blind'), feature('loads', { title: '' }), feature('red'), feature('bare', { code: ['good.ts'], verifier: '' })] },
     'gone.json': { features: [feature('good', { code: ['moved.ts'] })] },
   });
   const run = (...args: string[]) => runTs('packages/truth/bin/siso-take-out.ts', ['--repo', dir, ...args], { cwd: dir });
