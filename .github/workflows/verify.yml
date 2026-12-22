@@ -494,11 +494,14 @@ jobs:
       # releaseEnds (nothing hangs in `watching`) is checked by nothing yet, and says so (bugs.json AUDIT-111-P06b): Apalache
       # refuses its fairness, and the old bare step here was green only because quint's y/N prompt exits 0 on a closed stdin.
   tag:
-    # Clients compare their pin with the newest tag, so main tags and releases only when merge_group certified this exact SHA.
+    # Clients compare their pin with the newest tag, so main tags and releases only what merge_group certified on that exact commit.
+    # Two changes can land in one push, and this run is then for the last of them, so the release is the commit that set the
+    # version. (3.2.5 was certified, landed under another change, and was never tagged; this job only said "no tag" and went green.)
     needs: [heavy, formal]
     if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    concurrency: { group: tag }
     permissions:
       actions: read
       contents: write
@@ -506,6 +509,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
@@ -523,8 +527,10 @@ jobs:
             echo "::notice::no tag: v$v is already tagged"
             exit 0
           fi
-          candidates=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=certify-$GITHUB_SHA&per_page=100" \
-            --jq '[.artifacts[] | select(.expired == false and .workflow_run.head_sha == env.GITHUB_SHA)] | sort_by(.created_at) | reverse | .[] | "\(.id) \(.workflow_run.id)"')
+          RELEASE_SHA=$(git log -1 --first-parent --format=%H -G'^  "version":' -- package.json)
+          export RELEASE_SHA
+          candidates=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=certify-$RELEASE_SHA&per_page=100" \
+            --jq '[.artifacts[] | select(.expired == false and .workflow_run.head_sha == env.RELEASE_SHA)] | sort_by(.created_at) | reverse | .[] | "\(.id) \(.workflow_run.id)"')
           artifact_id=""
           run_id=""
           while read -r aid rid; do
@@ -537,26 +543,27 @@ jobs:
             fi
           done <<< "$candidates"
           if [ -z "$artifact_id" ]; then
-            echo "::notice::no tag: no passing merge_group certify-$GITHUB_SHA artifact for v$v"
-            exit 0
+            echo "::error::v$v was never released: the merge queue has no passing certificate for $RELEASE_SHA, the commit that set it"
+            exit 1
           fi
           mkdir -p "$RUNNER_TEMP/cert"
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact_id/zip" > "$RUNNER_TEMP/cert.zip"
           python3 -I -c "import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" "$RUNNER_TEMP/cert.zip" "$RUNNER_TEMP/cert"
-          node bin/siso-flywheel-fresh.ts verify-artifact --repo . --dir "$RUNNER_TEMP/cert" --sha "$GITHUB_SHA"
+          git checkout -q --detach "$RELEASE_SHA"
+          node bin/siso-flywheel-fresh.ts verify-artifact --repo . --dir "$RUNNER_TEMP/cert" --sha "$RELEASE_SHA"
           # Every feature proven on this very tree, or no tag.
           mkdir -p .siso/receipts
           cp -R "$RUNNER_TEMP/cert/receipts/features" .siso/receipts/features
           node packages/truth/bin/siso-prove.ts --repo . --check
           tar -czf "$RUNNER_TEMP/feature-receipts-$v.tar.gz" -C .siso/receipts features
-          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/v$v" -f sha="$GITHUB_SHA" --jq .ref
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/v$v" -f sha="$RELEASE_SHA" --jq .ref
           assets=("$RUNNER_TEMP/cert/certify/RUN-$v.json" "$RUNNER_TEMP/cert/certify/next-work.json")
           for f in "$RUNNER_TEMP/cert/receipts/"*.json; do
             if [ -f "$f" ]; then assets+=("$f"); fi
           done
           assets+=("$RUNNER_TEMP/feature-receipts-$v.tar.gz")
           gh release create "v$v" --repo "$GITHUB_REPOSITORY" --verify-tag --title "v$v" \
-            --notes "Certified by merge_group run $run_id ($GITHUB_SHA)." "${assets[@]}"
+            --notes "Certified by merge_group run $run_id ($RELEASE_SHA)." "${assets[@]}"
   rehearsal:
     if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
     runs-on: ${{ vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}

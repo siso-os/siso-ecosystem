@@ -597,34 +597,67 @@ test('the certified job script enforces every merge_group rule and passes pull_r
   assert.equal(run({ ...baseEnv, PLAN_RESULT: 'failure' }).status, 1);
 });
 
-test('the tag job on an ordinary commit without matching artifact neither tags nor turns main red', (t) => {
-  const wf = readFileSync(join(BEDROCK, WF), 'utf8');
-  const tagStart = wf.indexOf('\n  tag:'), tagEnd = wf.indexOf('\n  rehearsal:');
-  const block = wf.slice(tagStart, tagEnd);
+test('the tag job releases the commit that set the version, also when another change lands in the same push; a release nobody certified is red', (t) => {
+  const wf = readFileSync(join(BEDROCK, WF), 'utf8'), block = wf.slice(wf.indexOf('\n  tag:'), wf.indexOf('\n  rehearsal:'));
+  assert.match(block, /fetch-depth: 0/, 'without history it cannot find the commit');
   const marker = '        run: |\n';
   const script = block.slice(block.indexOf(marker) + marker.length).split('\n').map((l) => l.replace(/^ {10}/, '')).join('\n');
-  const binDir = mkdtempSync(join(tmpdir(), 'siso-fake-gh-'));
-  t.after(() => rmSync(binDir, { recursive: true, force: true }));
-  const calls = join(binDir, 'calls.log');
-  writeFileSync(join(binDir, 'gh'), `#!/usr/bin/env bash
-echo "$*" >> "${calls}"
+  const dir = mkdtempSync(join(tmpdir(), 'siso-tag-')), bin = join(dir, 'bin'), repo = join(dir, 'repo'), calls = join(dir, 'calls.log');
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(bin); mkdirSync(repo);
+  const git = (...a: string[]): string => {
+    const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t.test', ...a], { cwd: repo, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout.trim();
+  };
+  const commit = (file: string, text: string): string => {
+    writeFileSync(join(repo, file), text); git('add', file); git('commit', '-q', '-m', file);
+    return git('rev-parse', 'HEAD');
+  };
+  const pkg = (version: string, other = ''): string => `${JSON.stringify({ name: 'x', version, description: other }, null, 2)}\n`;
+  git('init', '-q', '-b', 'main');
+  commit('package.json', pkg('1.0.0'));
+  const release = commit('package.json', pkg('1.0.1'));
+  commit('package.json', pkg('1.0.1', 'a later change to the same file'));
+  const tip = commit('README.md', 'a change that landed in the same push');
+  const fake = (name: string, body: string): void => { writeFileSync(join(bin, name), `#!/usr/bin/env bash\n${body}\n`, { mode: 0o755 }); };
+  fake('node', `echo "node at $(git rev-parse HEAD): $*" >> "${calls}"`);
+  const run = (certified: string, tagged: 0 | 1): { status: number | null; out: string; calls: string } => {
+    git('checkout', '-q', '--force', 'main');
+    writeFileSync(calls, '');
+    fake('gh', `echo "gh $*" >> "${calls}"
 case "$*" in
-*matching-refs/tags/v*) echo 0 ;;
-*actions/artifacts*) echo "" ;;
+*matching-refs/tags/v*) echo ${tagged} ;;
+*artifacts/7/zip*) python3 -I -c "import sys, zipfile; z = zipfile.ZipFile(sys.stdout.buffer, 'w'); z.writestr('receipts/features/a.json', '{}'); z.close()" ;;
+*"artifacts?name=certify-${certified}&"*) echo "7 8" ;;
+*artifacts*) echo "" ;;
+*actions/runs/8*) echo "merge_group success" ;;
+*/git/refs*|*"release create"*) ;;
 *) echo "unexpected gh call: $*" >&2; exit 9 ;;
-esac
-`, { mode: 0o755 });
-  const r = spawnSync('bash', ['-eu', '-c', script], {
-    cwd: BEDROCK, encoding: 'utf8',
-    env: {
-      PATH: `${binDir}:${process.env['PATH'] ?? ''}`,
-      GITHUB_REF: 'refs/heads/main', GITHUB_REPOSITORY: 'owner/repo',
-      GITHUB_SHA: '1'.repeat(40), RUNNER_TEMP: binDir, GH_TOKEN: 'dummy',
-    },
-  });
-  assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.match(r.stdout, /^::notice::no tag: no passing merge_group certify-/m);
-  assert.doesNotMatch(readFileSync(calls, 'utf8'), /git\/refs|release create/);
+esac`);
+    const r = spawnSync('bash', ['-eu', '-c', script], {
+      cwd: repo, encoding: 'utf8',
+      env: {
+        PATH: `${bin}:${process.env['PATH'] ?? ''}`, GITHUB_REF: 'refs/heads/main', GITHUB_REPOSITORY: 'owner/repo',
+        GITHUB_SHA: tip, RUNNER_TEMP: mkdtempSync(join(dir, 'run-')), GH_TOKEN: 'dummy',
+      },
+    });
+    return { status: r.status, out: r.stdout + r.stderr, calls: readFileSync(calls, 'utf8') };
+  };
+  const pair = run(release, 0);
+  assert.equal(pair.status, 0, pair.out);
+  assert.ok(pair.calls.includes(`git/refs -f ref=refs/tags/v1.0.1 -f sha=${release}`), pair.calls);
+  assert.match(pair.calls, /release create v1\.0\.1 /);
+  const checks = pair.calls.split('\n').filter((l) => l.startsWith('node at '));
+  assert.deepEqual(checks.map((l) => l.slice(8, 48)), [release, release], 'both checks read the released tree, not the tip');
+  assert.ok(checks[0]?.includes(`--sha ${release}`));
+
+  const never = run('nothing', 0);
+  assert.equal(never.status, 1, 'a version that never came out must not look like a green main');
+  assert.match(never.out, new RegExp(`^::error::v1\\.0\\.1 was never released: .*${release}`, 'm'));
+  const done = run(release, 1);
+  assert.deepEqual([done.status, /no tag: v1\.0\.1 is already tagged/.test(done.out)], [0, true]);
+  for (const r of [never, done]) assert.doesNotMatch(r.calls, /git\/refs|release create/);
 });
 
 test('locks: the script the Stop hook runs must exist, also when settings.json names another one', () => {
