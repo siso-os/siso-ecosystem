@@ -21,7 +21,7 @@ permissions:
 jobs:
   basics:
     runs-on: ${{ inputs.runs-on }}
-    timeout-minutes: 5
+    timeout-minutes: 15 # about one minute of work; a shared self-hosted runner under load has taken 4 min 55 s
     env:
       TZ: UTC
       NODE_COMPILE_CACHE: ${{ github.workspace }}/../.siso-node-compile-cache
