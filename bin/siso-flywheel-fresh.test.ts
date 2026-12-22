@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { sha256 } from '../packages/contract/contract.api.ts';
 import { SIGNER_FILE } from '../packages/teeth/index.ts';
 import {
@@ -194,4 +195,86 @@ test('verifyArtifact checks Ed25519 signature when required or present', (t) => 
   assert.deepEqual(verifyArtifact({ repo: dir, certDir, sha, requireSignature: true }), []);
   writeFileSync(built.outFile, `${JSON.stringify({ ...built.record, ed25519: 'AAAA' }, null, 2)}\n`);
   assert.match(verifyArtifact({ repo: dir, certDir, sha }).join('\n'), /invalid or missing Ed25519/);
+});
+
+const CLI = fileURLToPath(new URL('./siso-flywheel-fresh.ts', import.meta.url));
+const cli = (...args: string[]): { status: number | null; stdout: string; stderr: string } => {
+  const r = spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', env: { ...process.env, TZ: 'UTC' } });
+  return { status: r.status, stdout: r.stdout, stderr: r.stderr };
+};
+const outputs = (file: string): Record<string, string> =>
+  Object.fromEntries(readFileSync(file, 'utf8').trim().split('\n').map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
+
+test('plan, run as the merge queue runs it, compares with the point the branch left main', (t) => {
+  const { dir, sha: base } = makeRepo(t, '1.0.0');
+  const plan = (headSha: string, baseRef: string): { printed: unknown; given: Record<string, string> } => {
+    const file = join(dir, `out-${headSha.slice(0, 8)}`);
+    const r = cli('plan', '--repo', dir, '--base', baseRef, '--head', headSha, '--github-output', file);
+    assert.equal(r.status, 0, r.stderr);
+    return { printed: JSON.parse(r.stdout), given: outputs(file) };
+  };
+  git(dir, 'checkout', '-q', '-b', 'bump');
+  write(dir, 'package.json', { version: '1.0.1' });
+  const bump = plan(commit(dir, 'version only').sha, base);
+  assert.deepEqual(bump.printed, {
+    certify: true, blocked: false, planeChanged: false, versionChanged: true, alreadyTagged: false,
+    version: '1.0.1', reason: 'version 1.0.0 -> 1.0.1', fix: '',
+  });
+  assert.deepEqual(bump.given, {
+    certify: 'true', blocked: 'false', plane_changed: 'false', version_changed: 'true', already_tagged: 'false',
+    version: '1.0.1', reason: 'version 1.0.0 -> 1.0.1', fix: '',
+  });
+  write(dir, 'packages/teeth/rule.ts', 'export const RULE = 2;\n');
+  assert.equal(plan(commit(dir, 'and the plane').sha, base).given['reason'], 'enforcement plane changed; version 1.0.0 -> 1.0.1');
+
+  // Main moves on by itself: an ordinary branch must not be blamed for what main changed.
+  git(dir, 'checkout', '-q', '-b', 'ordinary', base);
+  write(dir, 'src/app.ts', 'export const app = 2;\n');
+  const ordinary = commit(dir, 'app only').sha;
+  assert.equal(plan(ordinary, 'bump').given['certify'], 'false');
+});
+
+test('record then verify-artifact, run as the workflow runs them, and every refusal is loud', (t) => {
+  const { dir, sha, tree } = makeRepo(t, '2.0.0');
+  const certDir = mkdtempSync(join(tmpdir(), 'siso-cert-cli-')), file = join(dir, 'gh-out');
+  t.after(() => rmSync(certDir, { recursive: true, force: true }));
+  const args = ['record', '--repo', dir, '--dir', certDir, '--run-id', '77', '--sha', sha, '--github-output', file];
+  const runFile = join(certDir, 'certify', 'RUN-2.0.0.json');
+
+  makeReceipts(certDir, tree);
+  const made = cli(...args);
+  assert.deepEqual([made.status, made.stdout], [0, `wrote ${runFile} (state=work)\n`], made.stderr);
+  assert.deepEqual(outputs(file), { state: 'work', version: '2.0.0' });
+  assert.equal(readFileSync(join(certDir, 'certify', 'head-sha.txt'), 'utf8'), `${sha}\n`);
+  const record = JSON.parse(readFileSync(runFile, 'utf8'));
+  assert.equal(record.planeSha256, computePlaneSha256(dir), 'without --plane-sha256 it measures the checkout');
+  assert.match(record.refreshed['check.json'].steps, /certify run 77, .*mutant ledger and router on this tree\.$/);
+  assert.equal('steps' in record.refreshed['audit.json'], false);
+  const good = cli('verify-artifact', '--repo', dir, '--dir', certDir, '--sha', sha);
+  assert.deepEqual([good.status, good.stdout], [0, `siso-flywheel-fresh: verified artifact for ${sha.slice(0, 12)}\n`]);
+
+  // A receipt the router did not call fresh is refused by name.
+  const stale = { ...record, inputs: record.inputs.map((i: { name: string }) => i.name === 'audit.json' ? { ...i, state: 'stale' } : i) };
+  writeFileSync(runFile, JSON.stringify(stale));
+  const bad = cli('verify-artifact', '--repo', dir, '--dir', certDir, '--sha', sha);
+  assert.equal(bad.status, 1);
+  assert.match(bad.stdout, /^FAIL verify-artifact: .*audit\.json was not fresh$/m);
+
+  // The router said stop: the record is written for reading, and the job fails.
+  makeReceipts(certDir, tree, { state: 'blocked' });
+  assert.equal(cli(...args).status, 1);
+  assert.equal(JSON.parse(readFileSync(runFile, 'utf8')).state, 'blocked');
+
+  const refusals: readonly (readonly [string[], RegExp])[] = [
+    [[], /^usage: siso-flywheel-fresh\.ts <plan\|record\|verify-artifact>/],
+    [['plan', '--repo', dir], /plan: --base required/],
+    [['record', '--repo', dir, '--dir', certDir, '--run-id', '77'], /record: --dir, --run-id, --sha required/],
+    [['verify-artifact', '--repo', dir, '--dir', certDir], /verify-artifact: --dir, --sha required/],
+    [['record', '--repo', dir, '--dir', certDir, '--run-id', '77', '--sha', 'nope'], /^siso-flywheel-fresh: sha must be 40/],
+  ];
+  for (const [argv, why] of refusals) {
+    const r = cli(...argv);
+    assert.equal(r.status, 2, argv.join(' '));
+    assert.match(r.stderr, why);
+  }
 });
