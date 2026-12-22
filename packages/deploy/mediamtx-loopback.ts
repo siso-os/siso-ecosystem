@@ -167,7 +167,9 @@ async function startReal(binary: string, o: DoubleOptions & { readonly apiPort: 
   const dir = mkdtempSync(join(tmpdir(), 'mtx-'))
   const L = makeLog()
   writeFileSync(join(dir, 'mediamtx.yml'), cfg)
-  const child = spawn(binary, [join(dir, 'mediamtx.yml')], { stdio: ['ignore', 'pipe', 'pipe'], env: {} })
+  // From 1.22 the binary starts MoQ on every interface and writes a TLS key into its folder. An older one ignores the setting,
+  // which its config file would refuse.
+  const child = spawn(binary, [join(dir, 'mediamtx.yml')], { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'], env: { MTX_MOQ: 'no' } })
   const exited = new Promise<void>((res) => { child.once('exit', () => { res() }) })
   for (const stream of [child.stdout, child.stderr]) {
     let buf = ''
@@ -185,7 +187,7 @@ async function startReal(binary: string, o: DoubleOptions & { readonly apiPort: 
   }
   try {
     const failed = new Promise<never>((_, rej) => { child.once('error', rej) })
-    await Promise.race([Promise.all([L.waitFor(/\[RTMP\] listener opened/, o.startupMs), L.waitFor(/\[SRT\] listener opened/, o.startupMs)]), failed])
+    await Promise.race([Promise.all([L.waitFor(/\[RTMP\] (?:listener opened|started with listener)/, o.startupMs), L.waitFor(/\[SRT\] (?:listener opened|started with listener)/, o.startupMs)]), failed])
     const sum = summarize(parseEvents(L.lines))
     if (sum.nonLoopback.length > 0) throw new Error(`mediamtx announced a non-loopback listener (${sum.nonLoopback.join(', ')}): refused`)
   } catch (e) { await stop(); throw e }
