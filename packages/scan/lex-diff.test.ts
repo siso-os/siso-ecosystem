@@ -14,7 +14,8 @@ const STATEMENTS: readonly string[] = [
   'const a = b / c / d;', 'const r = /a[/]b/g.test(s);', 'x = y++ / two / z;', 'if (ok) /re\'/.test(s);', "const s = 'don\\'t';",
   "const t = `a ${ {k: '}'}.k } b ${ `n${one}` }`;", "// it's a comment", '/* "q */', 'function f() { return /* c */ /r"e/; }',
   "const u = 'http://x';", 'const w = (a + b) / 2 / three;', 'const z = x.y / 2 / foo.bar;', 'const k = typeof /x/;',
-  'const q = ok ? /x/ : /y/;', 'const big = arr[0] / arr[1] / last;', 'const neg = !/x"/.test(s);', "const h = \"a\\\"b\" + 'c';", 'const m = `line1\nline2 ${xx}`;',
+  'const q = ok ? /x/ : /y/;', 'const big = arr[0] / arr[1] / last;', 'const neg = !/x"/.test(s);', "const h = \"a\\\"b\" + 'c';",
+  'const m = `line1\nline2 ${xx}`;', "if (a /* ( */) /'/.test(s);",
   'const re2 = /[\\]/]+/;', 'const n = one </* x */ two;', 'let p = q\n/ r / sv;', 'const tag = String.raw`a\\`b`;', 'const dz = x-- / two / y;',
   'while (go(")")) /x`/.exec(s);', "const nested = `${`${'`'}`}`;", 'const bs = "\\\\" + after2;', 'const nn = maybe! / two / y;',
   'const cmp = i < len && len > j;', 'for (let i = 0; i++<n;) go(i);', 'const kw = o.return / two / y;', '// first\n/x\'/.test(s);',
@@ -25,26 +26,33 @@ const STATEMENTS: readonly string[] = [
   "const e = <span title='it'>it's</span>;", 'const div = <div>{a / b}</div>;', 'const cl = <div>a // not a comment</div>;',
   "const sq = <div>{\"q'\"}</div>;", 'const url = <a href="/x">https://example.com</a>;', 'const tick = <p>press ` then</p>;', 'const star = <p>a /* b</p>;',
   'const wide = <p>one\n  don\'t {name}\'s "two"\n</p>;', "const frag = <>it's <br/> {ok && <i>o'clock</i>}</>;", "const void1 = <input value='a\"b' />;",
-  "const typed = <List<Row> items={rows} />;", "const paren = <b>(it's)</b>;", 'const esc = <i t="a\\" u={v} />;', "const note = <i /* it's */ u={v}>{/* don't */}</i>;",
+  "const typed = <List<Row> items={rows} />;", "const paren = <b>(it's)</b>;", 'const esc = <i t="a\\" u={v} />;',
+  "const note = <i /* it's */ u={v}>{/* don't */}</i>;",
   "const fn = <Row on={(e) => { go(e, `${id}'s`); }}>it's</Row>;", "const pick = cond ? <A b='c'/> : <B>`</B>;",
 ];
 const program = (statements: readonly string[]): string => `${statements.join('\n')}\nconst sentinel = done;\n`;
 
 /** What `lex` gets wrong about `src`; null when TypeScript does not parse it, so nothing can be said. */
 function problems(src: string, jsx: boolean, lex: Lex): string[] | null {
-  const name = jsx ? 'x.tsx' : 'x.ts';
-  const { diagnostics = [] } = ts.transpileModule(src, { fileName: name, reportDiagnostics: true, compilerOptions: { target: ts.ScriptTarget.Latest, jsx: ts.JsxEmit.Preserve } });
+  const fileName = jsx ? 'x.tsx' : 'x.ts';
+  const compilerOptions = { target: ts.ScriptTarget.Latest, jsx: ts.JsxEmit.Preserve };
+  const { diagnostics = [] } = ts.transpileModule(src, { fileName, reportDiagnostics: true, compilerOptions });
   if (diagnostics.length > 0) return null;
-  const tree = ts.createSourceFile(name, src, ts.ScriptTarget.Latest, true), { code } = lex(src, jsx), out: string[] = [];
+  const tree = ts.createSourceFile(fileName, src, ts.ScriptTarget.Latest, true), { code } = lex(src, jsx), out: string[] = [];
   if (code.length !== src.length || blank(code).length !== blank(src).length) return ['an offset moved'];
   if (code.split('\n').some((l, k) => l.length !== src.split('\n')[k]?.length)) return ['a line moved'];
-  const hidden = (what: string, start: number, end: number): void => { if (code.slice(start, end).trim() !== '') out.push(`${what} read as code: ${src.slice(start, end)}`); };
+  const hidden = (what: string, start: number, end: number): void => {
+    if (code.slice(start, end).trim() !== '') out.push(`${what} read as code: ${src.slice(start, end)}`);
+  };
   const comments = (at: readonly ts.CommentRange[] | undefined): void => { for (const c of at ?? []) hidden('comment', c.pos, c.end); };
   const visit = (node: ts.Node): void => {
     const start = node.getStart(tree);
-    if (!ts.isJsxText(node) && !ts.isJsxElement(node.parent ?? node) && !ts.isJsxFragment(node.parent ?? node)) comments(ts.getLeadingCommentRanges(src, node.pos));
-    if (ts.isIdentifier(node) && code.slice(start, node.end) !== src.slice(start, node.end)) out.push(`name hidden: ${src.slice(start, node.end)}`);
-    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || node.kind === ts.SyntaxKind.TemplateTail) hidden('string', start + 1, node.end - 1);
+    const inPage = ts.isJsxText(node) || ts.isJsxElement(node.parent ?? node) || ts.isJsxFragment(node.parent ?? node);
+    if (!inPage) comments(ts.getLeadingCommentRanges(src, node.pos));
+    const name = src.slice(start, node.end);
+    if (ts.isIdentifier(node) && code.slice(start, node.end) !== name) out.push(`name hidden: ${name}`);
+    const whole = ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node);
+    if (whole || node.kind === ts.SyntaxKind.TemplateTail) hidden('string', start + 1, node.end - 1);
     if (node.kind === ts.SyntaxKind.TemplateHead || node.kind === ts.SyntaxKind.TemplateMiddle) hidden('template', start + 1, node.end - 2);
     if (ts.isRegularExpressionLiteral(node)) hidden('regex', start + 1, src.lastIndexOf('/', node.end - 1));
     if (ts.isJsxText(node)) hidden('page text', node.pos, node.end);

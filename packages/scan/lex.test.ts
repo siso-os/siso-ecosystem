@@ -40,6 +40,20 @@ test('page text opens no string, comment or template: the code around it stays r
   assert.ok(lexJs('const p = <p>never closed; run(x);', true).code.includes('run(x)'), 'tags that do not close hide nothing');
 });
 
+test('a comment and a literal are named apart, and a text that ends on its tag is still page text', () => {
+  const src = "f('a'); // b\n/* c */ <p>don't</p>";
+  const { comments, literals } = lexJs(src, true);
+  const named = (spans: readonly number[]): string[] => spans.flatMap((at, k) => (k % 2 ? [] : [src.slice(at, spans[k + 1])]));
+  assert.deepEqual([named(comments), named(literals)], [['// b', '/* c */'], ['a', "don't"]]);
+});
+
+test('a slash after a bracket divides unless the bracket closes an if, for or while', () => {
+  assert.equal(lexJs("if (a /* ( */) /'/.test(b)").code, 'if (a        ) / /.test(b)');
+  assert.equal(lexJs("(a) / 'x' / b").code, "(a) / ' ' / b");
+  assert.equal(lexJs(") / 'x' / b").code, ") / ' ' / b", 'a bracket nothing opened');
+  assert.equal(lexJs("/*if (*/) / 'x' / b").code, "        ) / ' ' / b", 'an if inside a comment');
+});
+
 test('lexSql hides comments and literals but keeps $$ bodies by default', () => {
   const src = "-- drop table x\nselect 'drop table y', $$ drop table z $$;";
   assert.ok(!lexSql(src).code.includes('table x'));

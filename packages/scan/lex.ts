@@ -63,12 +63,13 @@ function scan(src: string, jsx: boolean, tags: boolean): LexedJs & { readonly cl
     from = end;
   };
   const open = (back: Mode): void => { frames.push(0); resume.push(back); mode = 'code'; };
+  /** Where `what` next stands, or the end of the text. */
+  const find = (what: string, at: number): number => { const k = src.indexOf(what, at); return k === -1 ? n : k; };
   /** Hides the comment that starts at i, if one does, and moves past it. */
   const comment = (): boolean => {
     const d = src.charCodeAt(i + 1);
     if (src.charCodeAt(i) !== 47 || (d !== 47 && d !== 42)) return false;
-    let e = d === 47 ? src.indexOf('\n', i) : src.indexOf('*/', i + 2);
-    e = e < 0 ? n : d === 47 ? e : e + 2;
+    const e = d === 47 ? find('\n', i) : Math.min(n, find('*/', i + 2) + 2);
     comments.push(i, e);
     hide(i, e, false);
     i = e;
@@ -143,9 +144,8 @@ function scan(src: string, jsx: boolean, tags: boolean): LexedJs & { readonly cl
     hide(start, i);
     if (src.charCodeAt(i) === 123) { i++; open('text'); return; }
     if (src.charCodeAt(i + 1) !== 47) { i++; mode = 'tag'; return; }
-    const end = src.indexOf('>', i);
-    i = end < 0 ? n : end + 1;
-    if (end >= 0) element(-1);
+    i = find('>', i) + 1;
+    if (i <= n) element(-1);
   };
   /** Inside `<name ...`: a quoted value has no escapes and may span lines; `<` opens type arguments. */
   const tag = (): void => {
@@ -154,9 +154,9 @@ function scan(src: string, jsx: boolean, tags: boolean): LexedJs & { readonly cl
       if (comment()) continue;
       const c = src.charCodeAt(i++);
       if (c === 34 || c === 39) {
-        const end = src.indexOf(src[i - 1] ?? '', i), to = end < 0 ? n : end;
-        hide(i, to);
-        i = to + 1;
+        const end = find(src[i - 1] ?? '', i);
+        hide(i, end);
+        i = end + 1;
       } else if (c === 60) types++;
       else if (c === 123 && types === 0) { open('tag'); return; }
       else if (c === 62 && types > 0) types -= src.charCodeAt(i - 2) === 61 ? 0 : 1; // `=>` closes no type argument
