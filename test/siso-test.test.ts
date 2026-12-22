@@ -362,9 +362,9 @@ function onlyGreenIsGreen(): void {
   });
 }
 
-function ptraceDoesNotNest(): void {
-  describe('siso-test: ptrace does not nest', () => {
-    it('a nested ptrace run is void and falls back to the whole tree, including on the next run', async () => {
+function tracersDoNotNest(): void {
+  describe('siso-test: tracers do not nest', () => {
+    it('a nested traced run is void and falls back to the whole tree, including on the next run', async () => {
       const tracer = prepareTracer(FTRACE, ftraceDir, mkdtempSync(join(tmp, 'smoke-')));
       if (!('bin' in tracer)) {
         assert.notEqual(process.platform, 'linux', `ftrace must work on Linux: ${tracer.error}`);
@@ -385,7 +385,7 @@ function ptraceDoesNotNest(): void {
       const first = await runSuite(opts(root));
       const row = (r: SuiteResult): FileReport | undefined => r.files.find((f) => f.file === 'test/nest.test.ts');
       assert.equal(first.ok, true, JSON.stringify(row(first)));
-      assert.match(row(first)?.reason ?? '', /ran untraced: it execs \S+\/ftrace and ptrace does not nest/);
+      assert.match(row(first)?.reason ?? '', /ran untraced: it execs \S+\/ftrace itself, and tracers do not nest/);
       assert.equal(loadMemory(join(root, '.out/test-cache')).untraced.get('test/nest.test.ts'), tracer.bin);
       writeFileSync(join(root, 'src/b.ts'), 'export const b = (n: number): number => 2 * n;\n');
       const second = await runSuite(opts(root));
@@ -394,9 +394,9 @@ function ptraceDoesNotNest(): void {
       assert.equal(second.files.find((f) => f.file === 'test/a.test.ts')?.status, 'cached', 'traced files keep their exact keys');
     });
 
-    it('only an exec of a ptrace tool counts', () => {
-      assert.equal(nestedTracer('O /r/a.ts\nX /usr/bin/node\nX /opt/tools/strace\nX /usr/bin/gdb\n'), '/opt/tools/strace');
-      assert.equal(nestedTracer('O /usr/bin/strace\nX /usr/bin/stracer\nS /usr/bin/gdb\n'), null);
+    it('only an exec of the tracer counts, not of strace or gdb', () => {
+      assert.equal(nestedTracer('O /r/a.ts\nX /usr/bin/strace\nX /usr/bin/gdb\nX /opt/tools/ftrace\n'), '/opt/tools/ftrace');
+      assert.equal(nestedTracer('O /opt/ftrace\nX /opt/ftracer\nS /opt/ftrace\n'), null);
     });
 
     it('the run memory round-trips and a malformed file reads as empty, never as a verdict', () => {
@@ -589,7 +589,7 @@ function barrelIsolation(): void {
 describe('siso-test', { concurrency: INNER_JOBS }, () => {
   theCache();
   onlyGreenIsGreen();
-  ptraceDoesNotNest();
+  tracersDoNotNest();
   theEnvironment();
   selection();
   saltByValue();

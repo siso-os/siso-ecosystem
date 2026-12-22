@@ -1,6 +1,6 @@
 // traced-cache: a test verdict cached under the hash of every path the test actually looked at (Frontier-1, rank 1).
-// Each command runs in the bwrap sandbox (no network, empty env, TZ=UTC) under ftrace.c, a seccomp-filtered ptrace
-// tracer that wakes only on path syscalls. It records each file opened, directory listed, path stat'ed or exec'd, and
+// Each command runs in the bwrap sandbox (no network, empty env, TZ=UTC) under ftrace.c, a seccomp
+// listener that wakes only on path syscalls. It records each file opened, directory listed, path stat'ed or exec'd, and
 // each path found MISSING ("it was absent" is an input too). The key is sha256 over a salt (node version, arch, the
 // tracer source, the command, TZ) and every traced input under the workspace: file bytes, directory listing, file type
 // or "missing". Only a PASS is stored, as `go test` does: a red or flaky verdict always re-runs. A stored pass is served

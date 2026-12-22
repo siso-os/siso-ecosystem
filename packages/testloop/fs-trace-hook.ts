@@ -1,4 +1,4 @@
-// Pure-JS node:fs read tracer when Linux ptrace ftrace is unavailable; writes O/D/S paths to SISO_FS_TRACE_OUT.
+// Pure-JS node:fs read tracer when ftrace (Linux) is unavailable; writes O/D/S paths to SISO_FS_TRACE_OUT.
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { resolve } from 'node:path';
