@@ -1,0 +1,32 @@
+# Adapted from pingdotgg/t3code @ 2df0ccd6 oxlint-plugin-t3code/rules/no-polling-loop-in-tests.ts (MIT, (c) 2026 T3 Tools Inc.; THIRD_PARTY_NOTICES.md).
+# Opt-in: most hits in our repos poll another process (a server, a pid file) with a deadline, which has no event to await.
+id: t3-polling-loop-in-test
+language: typescript
+severity: error
+files: ["**/*.test.*", "**/*.spec.*", "**/test/**", "**/tests/**", "**/__tests__/**"]
+message: A test spins on a sleep until something changes, so it passes or fails with machine load.
+note: "Fix: await the event that marks the moment (a promise, 'exit', 'listening', a queue take); across processes keep one shared poll helper with a deadline."
+utils:
+  fn:
+    any: [kind: arrow_function, kind: function_expression, kind: function_declaration, kind: method_definition]
+  wait:
+    any:
+      - all:
+          - pattern: await new Promise($$$)
+          - has: { stopBy: end, kind: identifier, regex: '^(?:setTimeout|setImmediate)$' }
+      - pattern: await Promise.resolve()
+      - pattern: setImmediate($$$)
+      - pattern: await setTimeout($$$)
+      - pattern: await sleep($$$)
+      - pattern: await delay($$$)
+rule:
+  any:
+    - kind: while_statement
+    - kind: do_statement
+    - all:
+        - kind: for_statement
+        - has:
+            stopBy: { matches: fn }
+            kind: if_statement
+            has: { stopBy: { matches: fn }, any: [kind: break_statement, kind: return_statement, kind: throw_statement] }
+  has: { stopBy: { matches: fn }, matches: wait }

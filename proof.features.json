@@ -2079,8 +2079,8 @@
     {
      "id": "M-V120-CAP-META",
      "file": "packages/host/cap-proxy.ts",
-     "from": "if (a === 169 && b === 254) return 'metadata'",
-     "to": "if (a === 169 && b === 254 && a < 0) return 'metadata'"
+     "from": "if (METADATA_RANGES.check(address, family)) return 'metadata'",
+     "to": "if (METADATA_RANGES.check(address, family) && version < 0) return 'metadata'"
     }
    ]
   },

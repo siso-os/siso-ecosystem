@@ -669,6 +669,52 @@
     "settle": "Cut the line of both kinds for a day while people work, and count what was lost and what they noticed."
    },
    "next": "Open one record on two devices, change both, cut the line and join it again. Do that for each of our products with such a screen."
+  },
+  {
+   "id": "foundations/live-video",
+   "question": "How does live video get from one phone to everybody who watches, without breaking off?",
+   "also": "live streaming webrtc whip rtmp srt hls low latency ingest relay adaptive bitrate packet loss",
+   "asked": [
+    "phone camera to live stream",
+    "the live video keeps freezing",
+    "viewers see the stream half a minute late",
+    "send one stream to several sites",
+    "the stream drops when the phone changes network",
+    "live video with little delay"
+   ],
+   "ideal": "Everybody sees it as it happens, and a bad line costs some sharpness but never the show.",
+   "needs": [
+    "foundations/staying-up"
+   ],
+   "today": [
+    {
+     "says": "First decide how late the picture may be. In one test over a distant line, WebRTC was 0.09 seconds behind, HLS in short parts 1.1 seconds, and HLS in pieces of six seconds almost 20.",
+     "sure": "shown",
+     "from": "https://computingforgeeks.com/low-latency-live-streaming-webrtc-ll-hls-rtmp/"
+    },
+    {
+     "says": "Test on a bad line. With one packet in a hundred lost, WebRTC stayed as quick and HLS in short parts fell 5 seconds behind. Each was run only once.",
+     "sure": "shown",
+     "from": "https://computingforgeeks.com/low-latency-live-streaming-webrtc-ll-hls-rtmp/"
+    },
+    {
+     "says": "Let the phone send a smaller picture when the line gets worse. What a line cannot carry is thrown away, and live video suffers most from that.",
+     "sure": "said",
+     "from": "https://webrtcforthecurious.com/docs/06-media-communication/"
+    },
+    {
+     "says": "Send it in by the open standard for this, WHIP. Then any camera and any server that know it fit together.",
+     "sure": "said",
+     "from": "https://www.rfc-editor.org/rfc/rfc9725.html"
+    },
+    {
+     "says": "Expect the network to change in the middle. Build the connection again and keep the show, in place of starting a new one.",
+     "sure": "said",
+     "from": "https://www.rfc-editor.org/rfc/rfc9725.html"
+    }
+   ],
+   "gap": "The checks here replay a recorded video on one machine. None of them plays a whole show over a bad phone line.",
+   "next": "Stream for an hour from a real phone while the line gets slow, loses packets and changes from Wi-Fi to mobile. Count the seconds that a viewer lost."
   }
  ]
 }
