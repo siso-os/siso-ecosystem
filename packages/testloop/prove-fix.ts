@@ -4,9 +4,10 @@
 // "not proven", never "failed on base", because a dead run fails every test whether or not the bug is there.
 // Each side runs in a throwaway detached worktree. --test runs head's copy of each test file on both sides, so a
 // regression test added with the fix is tried against the old code. Assertion vs crash is truth's classifier (lib/kill.ts),
-// the same one the mutation provers use.
+// the same one the mutation provers use. With --test, each test that failed on base must itself run and pass on head: one
+// that is skipped, todo, renamed or gone there leaves the bug untested. A plain command is judged by its exit alone.
 //   node packages/testloop/prove-fix.ts --base REF [--head REF] [--repo DIR] [--timeout-ms N] [--json] (--test FILE... | -- CMD ARG...)
-//   exit 0 proven; 1 not proven (base passed, or head failed on an assertion); 2 not proven (a side crashed, timed out,
+//   exit 0 proven; 1 not proven (base passed, head failed on an assertion, or a test that failed on base did not pass on head); 2 not proven (a side crashed, timed out,
 //   lacked the test or ran no test); 3 bad usage
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, existsSync, writeFileSync } from 'node:fs';
@@ -16,7 +17,11 @@ import { pathToFileURL } from 'node:url';
 import { failedOnAssertion, INFRA_FAILURE } from '../truth/index.ts';
 
 export type Outcome = 'pass' | 'assertion' | 'crash' | 'timeout' | 'missing' | 'empty';
-export interface Side { readonly ref: string; readonly sha: string; readonly outcome: Outcome; readonly detail: string }
+export interface Side {
+  readonly ref: string; readonly sha: string; readonly outcome: Outcome; readonly detail: string;
+  /** Test names from the TAP output (none for a plain command); `passed` leaves out the skipped and todo ones. */
+  readonly failed: readonly string[]; readonly passed: readonly string[];
+}
 export interface Proof {
   readonly schema: 'siso.prove-fix/1'; readonly proven: boolean; readonly exit: 0 | 1 | 2; readonly why: string;
   readonly base: Side; readonly head: Side;
@@ -33,17 +38,30 @@ const BROKE: Readonly<Record<Outcome, string>> = {
 export function classifyRun(r: { readonly status: number | null; readonly timedOut: boolean; readonly out: string }, tap: boolean): Outcome {
   if (r.timedOut || /failureType: 'testTimeoutFailure'/.test(r.out)) return 'timeout';
   if (r.status === 0) {
-    const ran = /^# (?:tests|pass) (\d+)$/m.exec(r.out);
-    return tap && (ran === null || Number(ran[1]) === 0) ? 'empty' : 'pass';
+    const passed = /^# pass (\d+)$/m.exec(r.out);
+    return tap && (passed === null || Number(passed[1]) === 0) ? 'empty' : 'pass';
   }
   if (failedOnAssertion(r.out)) return 'assertion';
   // A plain script (no TAP): an AssertionError with no missing module or file behind it.
   return !tap && !INFRA_FAILURE.test(r.out) && /AssertionError|ERR_ASSERTION/.test(r.out) ? 'assertion' : 'crash';
 }
 
-/** The verdict from the two sides. Pure: only an assertion on base and a pass on head prove the fix. */
+/** The names of the tests that failed and of those that really passed, at every depth of a TAP report. Pure. */
+export function tapNames(out: string): { readonly failed: readonly string[]; readonly passed: readonly string[] } {
+  const failed: string[] = [], passed: string[] = [];
+  for (const [, not, name = '', directive] of out.matchAll(/^ *(not )?ok \d+ - (.*?)( # (?:SKIP|TODO)\b.*)?$/gm)) {
+    if (directive === undefined) (not === undefined ? passed : failed).push(name);
+  }
+  return { failed, passed };
+}
+
+/** The verdict from the two sides. Pure: an assertion on base, a pass on head, and by the same tests. */
 export function verdict(base: Side, head: Side): Pick<Proof, 'proven' | 'exit' | 'why'> {
-  if (base.outcome === 'assertion' && head.outcome === 'pass') return { proven: true, exit: 0, why: 'fails on base on an assertion, passes on head' };
+  if (base.outcome === 'assertion' && head.outcome === 'pass') {
+    const lost = base.failed.filter((name) => !head.passed.includes(name));
+    if (lost.length > 0) return { proven: false, exit: 1, why: `not proven: ${lost.map((n) => `"${n}"`).join(', ')} failed on base but did not run and pass on head (skipped, todo, renamed or gone)` };
+    return { proven: true, exit: 0, why: 'fails on base on an assertion, passes on head' };
+  }
   for (const [name, s] of [['base', base], ['head', head]] as const) {
     if (BROKEN.has(s.outcome)) return { proven: false, exit: 2, why: `not proven: ${name} ${BROKE[s.outcome]}; a dead run is never "failed on base"` };
   }
@@ -71,31 +89,33 @@ function runCapped(cmd: string, args: readonly string[], cwd: string, timeoutMs:
     child.stderr.on('data', keep);
     const timer = setTimeout(() => {
       timedOut = true;
-      if (child.pid !== undefined) process.kill(-child.pid, 'SIGKILL');
+      try { if (child.pid !== undefined) process.kill(-child.pid, 'SIGKILL'); } catch (e) { out += `\nprove-fix could not stop the timed-out run: ${String(e)}`; }
     }, timeoutMs);
     child.on('error', (e) => { out += String(e); });
     child.on('close', (status) => { clearTimeout(timer); done({ status, timedOut, out }); });
   });
 }
 
+const NONE = { failed: [], passed: [] } as const;
+
 async function runSide(repo: string, ref: string, sha: string, headSha: string, spec: RunSpec): Promise<Side> {
   const dir = mkdtempSync(join(tmpdir(), 'prove-fix-'));
   const tree = join(dir, 'tree');
   try {
     const add = git(repo, 'worktree', 'add', '--detach', '--quiet', tree, sha);
-    if (!add.ok) return { ref, sha, outcome: 'crash', detail: `git worktree add failed: ${tail(add.out)}` };
+    if (!add.ok) return { ref, sha, outcome: 'crash', detail: `git worktree add failed: ${tail(add.out)}`, ...NONE };
     const deps = join(repo, 'node_modules');
     if (existsSync(deps) && !existsSync(join(tree, 'node_modules'))) symlinkSync(deps, join(tree, 'node_modules'), 'dir');
     for (const file of spec.tests) {
       const body = git(repo, 'show', `${headSha}:${file}`);
-      if (!body.ok) return { ref, sha, outcome: 'missing', detail: `${file} is not in head (${headSha.slice(0, 12)})` };
+      if (!body.ok) return { ref, sha, outcome: 'missing', detail: `${file} is not in head (${headSha.slice(0, 12)})`, ...NONE };
       mkdirSync(dirname(join(tree, file)), { recursive: true });
       writeFileSync(join(tree, file), body.out);
     }
     const tap = spec.tests.length > 0;
     const [cmd = '', ...args] = tap ? [process.execPath, '--test', '--test-reporter=tap', ...spec.tests] : spec.cmd;
     const r = await runCapped(cmd, args, tree, spec.timeoutMs);
-    return { ref, sha, outcome: classifyRun(r, tap), detail: tail(r.out) };
+    return { ref, sha, outcome: classifyRun(r, tap), detail: tail(r.out), ...(tap ? tapNames(r.out) : NONE) };
   } finally {
     git(repo, 'worktree', 'remove', '--force', tree);
     rmSync(dir, { recursive: true, force: true });

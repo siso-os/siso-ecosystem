@@ -4,9 +4,9 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, test } from 'node:test';
-import { classifyRun, proveFix, verdict, type Outcome, type Side } from './prove-fix.ts';
+import { classifyRun, proveFix, tapNames, verdict, type Outcome, type Side } from './prove-fix.ts';
 
-const side = (outcome: Outcome): Side => ({ ref: 'r', sha: '0'.repeat(40), outcome, detail: '' });
+const side = (outcome: Outcome): Side => ({ ref: 'r', sha: '0'.repeat(40), outcome, detail: '', failed: [], passed: [] });
 
 describe('verdict', () => {
   test('only an assertion on base and a pass on head prove a fix', () => {
@@ -20,6 +20,11 @@ describe('verdict', () => {
       assert.match(v.why, /never "failed on base"/);
     }
   });
+});
+
+test('tapNames reads every depth, and a skipped or todo test neither passed nor failed', () => {
+  const out = ['# Subtest: suite', '    ok 1 - ran', '    ok 2 - later # SKIP', '    not ok 3 - someday # TODO', '    not ok 4 - broke \\# 2', 'not ok 1 - suite'].join('\n');
+  assert.deepEqual(tapNames(out), { failed: ['broke \\# 2', 'suite'], passed: ['ran'] });
 });
 
 describe('classifyRun', () => {
@@ -87,6 +92,22 @@ describe('proveFix on real commits', () => {
     const p = await proveFix(dir, 'HEAD~1', 'HEAD', spec);
     assert.deepEqual([p.base.outcome, p.exit, p.proven], ['pass', 1, false]);
   });
+
+  const OPEN = "import assert from 'node:assert/strict';\nimport { test } from 'node:test';\nimport { fixed, sum } from './sum.ts';\n";
+  const CHECK = 'assert.equal(sum(2, 3), 5);';
+  for (const [name, body] of [
+    ['skipped', `test('sum', { skip: fixed }, () => { ${CHECK} });`],
+    ['skipped from inside', `test('sum', (t) => { if (fixed) { t.skip(); return; } ${CHECK} });`],
+    ['todo', `test('sum', { todo: fixed }, () => { ${CHECK} });`],
+    ['skipped beside a test that passes', `test('other', () => {});\ntest('sum', { skip: fixed }, () => { ${CHECK} });`],
+    ['gone', `test('other', () => {});\nif (!fixed) test('sum', () => { ${CHECK} });`],
+  ] as const) {
+    test(`planted: the bug is still there and its test is ${name} on head, so nothing is proven`, async () => {
+      const dir = repo({ 'sum.ts': `export const fixed = false;\n${BUGGY}` }, { 'sum.ts': `export const fixed = true;\n${BUGGY}`, 'sum.test.ts': `${OPEN}${body}\n` });
+      const p = await proveFix(dir, 'HEAD~1', 'HEAD', spec);
+      assert.deepEqual([p.base.outcome, p.proven], ['assertion', false], p.why);
+    });
+  }
 
   test('planted: base cannot even import the module, so it is not proven, never "failed on base"', async () => {
     const dir = repo({ 'other.ts': 'export {};\n' }, { 'sum.ts': FIXED, 'sum.test.ts': SUM_TEST });
