@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Catches: a test file left untraced, so never reused, because one program it started detached itself (git's own maintenance
-// does), and a tracer that changes the exit code of what it traces. Linux only, as the tracer is.
+// does), a tracer that changes the exit code of what it traces, and one that holds a busy test on one core. Linux only.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -33,4 +33,12 @@ test('a program that outlives its parent is still traced, step for step', () => 
 
 test('the exit code is the program\'s own, a signal included', () => {
   assert.deepEqual([traced('exit 0').code, traced('exit 7').code, traced('kill -9 $$').code], linux ? [0, 7, 137] : [null, null, null]);
+});
+
+test('a busy test keeps every core, and so does what it starts next', () => {
+  const allowed = 'grep Cpus_allowed_list /proc/self/status';
+  const before = spawnSync('/bin/sh', ['-c', allowed], { encoding: 'utf8' }).stdout;
+  const { code } = traced(`end=$(($(date +%s) + 2)); while [ $(date +%s) -lt $end ]; do /bin/true; done; ${allowed} > cores`);
+  assert.equal(code, linux ? 0 : null);
+  if (linux) assert.equal(readFileSync(join(dir, 'cores'), 'utf8'), before);
 });

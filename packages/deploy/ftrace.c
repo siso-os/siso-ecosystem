@@ -12,13 +12,11 @@
 // Missing paths are recorded too: "it was absent" is an input.
 // Works unprivileged inside bubblewrap. Linux >= 5.19, aarch64 and x86_64.
 #define _GNU_SOURCE
-#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
 #include <linux/filter.h>
 #include <linux/seccomp.h>
-#include <sched.h>
 #include <signal.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -32,7 +30,6 @@
 #include <stdint.h>
 #include <sys/uio.h>
 #include <sys/wait.h>
-#include <time.h>
 #include <unistd.h>
 
 // syscall number, index of the path argument, index of the dirfd argument (-1: cwd), kind
@@ -138,70 +135,23 @@ static void on_syscall(pid_t pid, const struct seccomp_data *call) {
 #endif
 }
 
-// Each stop hands the turn from the test to us and back. Between two cores of a busy virtual machine that costs about 0.2 ms,
-// which made a test that starts hundreds of small programs three times slower; on one core it is nearly free. So while the
-// stops come thick and fast (a shell script at work) the threads that make them share our core, and once they thin out (a
-// test that computes, a browser) every core is theirs again.
-#define DENSE 40    // stops in one window that call for a shared core
-#define WINDOW 100  // ms
-static cpu_set_t every, one;
-static pid_t held[1024];
-static int dense, stops;
-static long since;
-
-static void let_go(int i) {
-  char name[64];
-  snprintf(name, sizeof name, "/proc/%d/task", held[i]);
-  held[i] = 0;
-  DIR *d = opendir(name);
-  for (struct dirent *e; d && (e = readdir(d));) if (e->d_name[0] != '.') sched_setaffinity(atoi(e->d_name), sizeof every, &every);
-  if (d) closedir(d);
-}
-
-static void pace(pid_t tid) { // tid 0: no stop came for a whole window
-  struct timespec t;
-  clock_gettime(CLOCK_MONOTONIC, &t);
-  long now = t.tv_sec * 1000 + t.tv_nsec / 1000000;
-  if (now - since >= WINDOW) {
-    int was = dense;
-    dense = stops >= DENSE;
-    stops = 0;
-    since = now;
-    if (dense && !was) {
-      CPU_ZERO(&one);
-      CPU_SET(sched_getcpu(), &one);
-      sched_setaffinity(0, sizeof one, &one);
-    } else if (was && !dense) {
-      for (int i = 0; i < 1024; i++) if (held[i]) let_go(i);
-      sched_setaffinity(0, sizeof every, &every);
-    }
-  }
-  if (!tid) return;
-  stops++;
-  int i = tid & 1023;
-  if (!dense || held[i] == tid) return;
-  if (held[i]) let_go(i);
-  if (!sched_setaffinity(tid, sizeof one, &one)) held[i] = tid;
-}
-
 // Answers the filter's calls until `root` ends, or, with no root, until the last process it covers is gone.
 static void answer(int listener, int root) {
   struct pollfd on[2] = { { listener, POLLIN, 0 }, { root, POLLIN, 0 } };
   struct seccomp_notif ask;
   struct seccomp_notif_resp say;
   for (;;) {
-    int n = poll(on, 2, dense ? WINDOW : -1);
-    if (n < 0 && errno != EINTR) return;
-    if (n <= 0) { pace(0); continue; }
+    if (poll(on, 2, -1) < 0) { if (errno == EINTR) continue; return; }
     if (on[0].revents & POLLIN) {
       memset(&ask, 0, sizeof ask);
       if (ioctl(listener, SECCOMP_IOCTL_NOTIF_RECV, &ask)) continue; // killed while it waited
-      if (out) { pace((pid_t)ask.pid); on_syscall((pid_t)ask.pid, &ask.data); }
+      if (out) on_syscall((pid_t)ask.pid, &ask.data);
       memset(&say, 0, sizeof say);
       say.id = ask.id;
       say.flags = SECCOMP_USER_NOTIF_FLAG_CONTINUE;
       ioctl(listener, SECCOMP_IOCTL_NOTIF_SEND, &say);
-    } else return;
+    } else if (on[1].revents || on[0].revents & (POLLHUP | POLLNVAL)) return;
+    // else POLLERR alone: a signal came while the kernel looked, so ask again; taken for the end, the rest went unrecorded
   }
 }
 
@@ -210,7 +160,7 @@ int main(int argc, char **argv) {
   out = fopen(argv[1], "we");
   if (!out) { perror("ftrace: out-file"); return 2; }
   int pair[2], theirs, st;
-  if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair) || sched_getaffinity(0, sizeof every, &every)) { perror("ftrace"); return 2; }
+  if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair)) { perror("ftrace"); return 2; }
   pid_t child = fork();
   if (child < 0) { perror("ftrace: fork"); return 2; }
   if (child == 0) {
@@ -241,16 +191,17 @@ int main(int argc, char **argv) {
     int listener = (int)syscall(SYS_pidfd_getfd, root, theirs, 0);
     if (listener < 0 || write(pair[0], "g", 1) != 1) { perror("ftrace: listener"); kill(child, SIGKILL); }
     else {
+      // Each stop hands the turn to us and back. Told that the asker waits, Linux (6.6 on) wakes us on its own core, which costs next
+      // to nothing; an older one says no and is only slower. We held a busy test's threads on one core instead until 22 Dec 2026,
+      // and what they started stayed there: on a runner of four cores a test ran on one, and Node told it that was all there is.
+      ioctl(listener, SECCOMP_IOCTL_NOTIF_SET_FLAGS, SECCOMP_USER_NOTIF_FD_SYNC_WAKE_UP);
       answer(listener, root);
       fclose(out);
       out = NULL;
       // A server the test left running lives on as it would untraced, and still needs its calls answered.
       if (fork() == 0) {
         setsid();
-        sched_setaffinity(0, sizeof every, &every);
         for (int fd = 0; fd < 3; fd++) close(fd);
-        for (int i = 0; i < 1024; i++) if (held[i]) let_go(i);
-        dense = 0;
         answer(listener, -1);
         _exit(0);
       }
