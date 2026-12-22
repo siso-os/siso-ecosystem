@@ -8,6 +8,8 @@ import type { Facts, Hit, SourceFile } from './types.ts';
 const SQL_SHAPE = /\b(?:SELECT\b[\s\S]*?\bFROM|INSERT\s+INTO|UPDATE\s+[\w."]+\s+SET|DELETE\s+FROM)\b/;
 /** A tag that receives the values apart from the text (sql``, db.sql``, Prisma.sql``) parameterises them. */
 const SAFE_TAG = /(?:^|\.)(?:sql|SQL|Sql|raw?Sql|query|Query)$/;
+/** A const at the start of a line whose whole value is one tagged template: nothing is added after the closing tick. */
+const FIXED_TEMPLATE = /(?:^|\n)(?:export\s+)?const\s+(?<name>[\w$]+)\s*(?::[^=;]+)?=\s*(?<tag>[\w$.]+)`[^`]*`(?=\s*(?:;|\n\w|$))/g;
 const SAFE_INTERP = /sql|ident|placeholder|param|cols?\b|columns|clause|fragment|where|order|limit|offset|table|schema|join\(|\.length|\bi\b|\bn\b|idx/i;
 /** `.skip(` / `.todo(` calls and the x-prefixed aliases: always a skipped test. */
 const SKIP_CALL = /\b(?:it|test|describe|suite)\.(?:skip|todo)\s*\(|\b(?:xit|xdescribe|xtest)\s*\(/g;
@@ -41,6 +43,18 @@ export function focusedTests(f: Facts): Hit[] {
   return scan(f.tests, ONLY_CALL, 'code');
 }
 
+/**
+ * True when `name` is a module-level const set from a safe-tag template, so it is a fixed piece of SQL. Any other mention
+ * of the name except `${name}` could be a parameter or local that hides the const, so the name then stays unsafe.
+ */
+function isFixedSql(x: SourceFile, name: string): boolean {
+  const decl = [...x.code.matchAll(FIXED_TEMPLATE)].find((m) => m.groups?.['name'] === name);
+  if (decl === undefined || !SAFE_TAG.test(decl.groups?.['tag'] ?? '')) return false;
+  const before = x.code.slice(0, decl.index);
+  const mentions = x.code.match(/\$\{\s*[\w$]+\s*\}|[\w$]+/g) ?? [];
+  return before.split('{').length === before.split('}').length && mentions.filter((t) => t === name).length === 1;
+}
+
 function templateSqlConcat(x: SourceFile): Hit[] {
   const out: Hit[] = [];
   for (const m of x.noComments.matchAll(/(?<tag>[\w$.]*)`([^`]*)`/g)) {
@@ -48,7 +62,7 @@ function templateSqlConcat(x: SourceFile): Hit[] {
     if (SAFE_TAG.test(m.groups?.['tag'] ?? '') || !body.includes('${') || !SQL_SHAPE.test(body)) continue;
     for (const s of body.matchAll(/(?<!\$)\$\{([^}]*)\}/g)) {
       const expr = (s[1] ?? '').trim();
-      if (/^[\w$.]+$/.test(expr) && !/^[A-Z][A-Z0-9_]*$/.test(expr) && !SAFE_INTERP.test(expr)) {
+      if (/^[\w$.]+$/.test(expr) && !/^[A-Z][A-Z0-9_]*$/.test(expr) && !SAFE_INTERP.test(expr) && !isFixedSql(x, expr)) {
         out.push({ file: x.rel, line: lineOf(x, m.index + (s.index ?? 0)) });
         break;
       }
