@@ -83,18 +83,40 @@ test('speedAuditMain live-measures --measure-tests and --cmd cleanly on a dispos
   assert.ok(parsed.items.every((i) => i.exit === 0 && i.ms >= 0));
 });
 
-test('diagnoseText flags all 5 expanded physics killers (13 total)', () => {
+test('diagnoseText flags the expanded physics killers', () => {
   const cases: readonly [string, string][] = [
     ['BARREL_TAINT_ISOLATION', 'node --test --test-isolation=process a.test.ts'],
     ['UNPOOLED_DB_OR_DISK_TMP', 'await Cluster.start(); TMPDIR=/tmp pg_ctl start'],
     ['IMMUTABLE_REHASH_LOOP', 'verifyAssets(commitSha); verifyAssets(commitSha);'],
     ['SELF_RATE_LIMIT_OR_RETRY_SLEEP', 'if (res.status === 429) await sleep(60_000);'],
     ['HEAVY_IN_FAST_CLOCK', 'const b = await launchBrowser(); // chromium crucible'],
+    ['FAKE_PROGRAM_BOOTS_NODE', "writeFileSync(join(bin, 'git'), '#!/usr/bin/env node\\nconsole.log(1)');"],
   ];
   for (const [want, sample] of cases) {
     const found = diagnoseText(sample, 10_000);
     assert.ok(found.some((f) => f.id === want), `expected ${want}, got ${found.map((f) => f.id).join(',')}`);
   }
+});
+
+// Catches: the three costs found in a large product's checks on 22 Dec 2026 going unnamed in the next repository, or named where they are fixed.
+test('scanSuite names types stripped in every process, stand-ins that start Node and simulations the runner follows', () => {
+  const repo = mkdtempSync(join(TMP, 'ci-costs-'));
+  const put = (file: string, text: string): void => { mkdirSync(join(repo, file, '..'), { recursive: true }); writeFileSync(join(repo, file), text); };
+  const found = (): string[] => scanSuite(repo).findings.map((f) => f.id);
+  const costs = ['TYPES_STRIPPED_EVERY_PROCESS', 'FAKE_PROGRAM_BOOTS_NODE', 'PROMISES_TRACKED_BY_TEST_RUNNER'];
+  put('package.json', '{"name":"c","version":"1.0.0","engines":{"node":">=24"},"scripts":{"test":"node --test"}}');
+  for (let i = 0; i < 20; i++) put(`test/t${i}.test.ts`, 'export const v: number = 1;\n');
+  put('.github/workflows/ci.yml', "jobs:\n  t:\n    paths: ['**/*.tsx']\n    with: { node-version: '24' }\n    run: bash ops/check.sh\n");
+  put('ops/check.sh', 'node --test\n');
+  assert.deepEqual(costs.filter((c) => found().includes(c)), [], 'Node 24 keeps stripped files itself');
+  put('.github/workflows/ci.yml', readFileSync(join(repo, '.github/workflows/ci.yml'), 'utf8').replace("'24'", "'22'"));
+  put('test/fake.test.ts', "writeFileSync('git', '#!/usr/bin/env node');\n");
+  put('test/sim.test.ts', 'for (const scenario of scenarios) { await run(scenario); }\n');
+  assert.deepEqual(costs.filter((c) => found().includes(c)), costs);
+  put('ops/check.sh', 'NODE_OPTIONS=--require=kit/strip-cache.cjs node --test\n');
+  put('test/fake.test.ts', "writeFileSync('git', '#!/bin/sh');\n");
+  put('test/sim.test.ts', "const w = new Worker('./aside.ts');\nfor (const scenario of scenarios) { await run(scenario); }\n");
+  assert.deepEqual(costs.filter((c) => found().includes(c)), [], 'fixed, so no longer named');
 });
 
 test('scanSuite (--scan-suite) classifies buckets, barrel rescues, and structural killers statically', () => {

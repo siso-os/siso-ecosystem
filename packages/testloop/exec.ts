@@ -25,7 +25,9 @@ export interface Exit { readonly code: number | null; readonly signal: string | 
  *  Node 22 only: Node 24's compile cache (COMPILE_CACHE) keeps the stripped output itself, which the flag only slows
  *  (siso-check --help 0.61 -> 0.11 CPU-s; the cold suite on 24 cores 52 -> 34 s, 798 -> 647 CPU-s). */
 const LIFTOFF = '--import=data:text/javascript,import%20v8%20from%22node:v8%22;v8.setFlagsFromString(%22--liftoff-only%22)';
-export const FAST_START = Number(process.versions.node.split('.')[0]) < 24 ? LIFTOFF : '';
+/** And a file is stripped once per machine, not in every process (strip-cache.cjs): 35 test files, 43 -> 35 CPU-s. */
+const STRIP_ONCE = `--require="${join(import.meta.dirname, 'strip-cache.cjs')}"`;
+export const FAST_START = Number(process.versions.node.split('.')[0]) < 24 ? `${LIFTOFF} ${STRIP_ONCE}` : '';
 /** Where every test process caches V8 code and, on Node 24, the TypeScript it stripped: Node keys each entry by its
  *  version and the file's own hash, so worktrees and releases share it safely. A caller's own NODE_COMPILE_CACHE wins. */
 export const COMPILE_CACHE = join(tmpdir(), 'siso-node-compile-cache');

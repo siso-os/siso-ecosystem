@@ -1,0 +1,94 @@
+// SPDX-License-Identifier: MIT
+// Catches: a test running other code than Node would (a stale, cut-short or wrongly stripped file), a stack trace or a syntax
+// error that reads differently with strip-cache.cjs, or a second process stripping a file the first one kept.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, test } from 'node:test';
+import { childEnv } from './exec.ts';
+
+const preload = join(import.meta.dirname, 'strip-cache.cjs');
+const old = Number(process.versions.node.split('.')[0]) < 24;
+const dir = mkdtempSync(join(tmpdir(), 'strip cache-')); // the space: NODE_OPTIONS must keep the path whole
+after(() => { rmSync(dir, { recursive: true, force: true }); });
+writeFileSync(join(dir, 'package.json'), '{"type":"module"}');
+const put = (name: string, source: string): void => { writeFileSync(join(dir, name), source); };
+let caches = 0;
+const cache = (): string => { const path = join(dir, `cache-${++caches}`); mkdirSync(path); return path; };
+const kept = (at: string): string[] => {
+  const folder = join(at, `stripped-${process.version}`);
+  return readdirSync(folder).map((name) => join(folder, name));
+};
+interface Run { readonly status: number | null; readonly stdout: string; readonly stderr: string }
+
+/** One node run in `dir`: with the preload when `at` (its cache folder) is given, else as Node alone. */
+function node(file: string, at?: string): Run {
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  for (const name of ['NODE_OPTIONS', 'NODE_COMPILE_CACHE', 'NODE_TEST_CONTEXT']) delete env[name];
+  if (at !== undefined) Object.assign(env, { NODE_OPTIONS: `--require="${preload}"`, NODE_COMPILE_CACHE: at });
+  const { status, stdout, stderr } = spawnSync(process.execPath, [file], { cwd: dir, encoding: 'utf8', env });
+  return { status, stdout, stderr };
+}
+/** The same run three ways: Node alone, first with an empty cache, then from it. All must agree. */
+function same(file: string): Run & { readonly at: string } {
+  const at = cache();
+  const plain = node(file);
+  assert.deepEqual(node(file, at), plain, 'the run that fills the cache');
+  assert.deepEqual(node(file, at), plain, 'the run that reads it');
+  return { ...plain, at };
+}
+
+put('shape.ts', `import type { Stats } from 'node:fs'
+export interface Shape<T extends object = {}> { of: T; stats?: Stats }
+export const named = <T,>(of: T, é = '🎥' as string): string => \`\${é} \${JSON.stringify(of satisfies unknown)}\`
+export class Room { #live: boolean = true; get live(): boolean { return this.#live } }
+export function fails(this: void, why?: string): never { throw new Error(why ?? 'planted') }
+`);
+
+test('a file runs as it does under Node alone, and the second process takes it from the cache', () => {
+  put('main.ts', "import { Room, named, type Shape } from './shape.ts'\nconst s: Shape<{ a: number }> = { of: { a: 1 } }\n"
+    + 'console.log(named(s.of), new Room().live, import.meta.filename)\n');
+  const { stdout, stderr, at } = same('main.ts');
+  assert.match(stdout, /^🎥 {"a":1} true .*main\.ts\n$/);
+  assert.equal(stderr, '', 'no warning of its own');
+  assert.equal(kept(at).length, 2, 'both files are kept');
+  for (const file of kept(at)) writeFileSync(file, readFileSync(file, 'utf8').replace('🎥', '🎬'));
+  assert.match(node('main.ts', at).stdout, /^🎬/, 'read from the cache, not stripped again');
+});
+
+test('a stack trace names the same file, line and column', () => {
+  put('throws.ts', "import { fails } from './shape.ts'\ntype Unused = { a: string }\n\nfails('from line four' as string)\n");
+  const { status, stderr } = same('throws.ts');
+  assert.equal(status, 1);
+  assert.match(stderr, /at fails \(.*shape\.ts:5:\d+\)\n.*throws\.ts:4:1/);
+});
+
+test('a changed file is stripped again, and a kept file cut short is not used', () => {
+  const at = cache();
+  put('moves.ts', 'const a: number = 1\nconsole.log(a)\n');
+  assert.equal(node('moves.ts', at).stdout, '1\n');
+  put('moves.ts', 'const a: number = 2\nconsole.log(a)\n');
+  assert.equal(node('moves.ts', at).stdout, '2\n');
+  for (const file of kept(at)) writeFileSync(file, readFileSync(file, 'utf8').slice(0, 20));
+  assert.equal(node('moves.ts', at).stdout, '2\n');
+});
+
+test('what Node cannot strip fails as it does under Node alone, and nothing is kept of it', () => {
+  put('enum.ts', 'enum Colour { Red }\nconsole.log(Colour.Red)\n');
+  const { status, stderr, at } = same('enum.ts');
+  assert.equal(status, 1);
+  assert.match(stderr, /ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX/);
+  assert.throws(() => kept(at), /ENOENT/);
+});
+
+test('a cache folder that cannot be written costs a strip, not the run', () => {
+  put('plain.ts', 'const a: number = 3\nconsole.log(a)\n');
+  assert.equal(node('plain.ts', '/dev/null/none').stdout, '3\n');
+});
+
+test('every test process on Node 22 preloads it, once', () => {
+  const options = childEnv(childEnv({}))['NODE_OPTIONS'] ?? '';
+  assert.equal(options.split(`--require="${preload}"`).length - 1, old ? 1 : 0);
+});
