@@ -111,6 +111,8 @@
     "customer was charged twice",
     "retry after a timeout",
     "webhook arrives twice",
+    "ignore a message that we already handled",
+    "the same webhook came twice",
     "double click sends the form twice",
     "same idempotency key with a different body"
    ],

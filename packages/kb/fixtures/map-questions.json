@@ -260,6 +260,26 @@
    "q": "the picture freezes when she walks outside with her phone during the broadcast",
    "also": "live streaming packet loss adaptive bitrate",
    "problem": "foundations/live-video"
+  },
+  {
+   "q": "how do I know a webhook message really came from the payment company",
+   "also": "webhook signature verification HMAC",
+   "problem": "trust/who-sent-this"
+  },
+  {
+   "q": "somebody could pretend to be the courier and mark parcels as delivered",
+   "also": "forged callback unauthenticated webhook",
+   "problem": "trust/who-sent-this"
+  },
+  {
+   "q": "we got the same webhook two times and shipped the order twice",
+   "also": "duplicate event delivery idempotency",
+   "problem": "foundations/doing-it-twice"
+  },
+  {
+   "q": "the courier sends the same message again, how do I skip it",
+   "also": "webhook deduplication event id",
+   "problem": "foundations/doing-it-twice"
   }
  ],
  "elsewhere": [

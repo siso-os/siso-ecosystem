@@ -142,6 +142,20 @@
     "email",
     "live"
    ]
+  },
+  {
+   "id": "S20-011",
+   "status": "CANDIDATE",
+   "title": "One Signature, Many Spellings",
+   "summary": "Compare signatures as text. To stop a repeat, remember the number inside the signed message, never the signature itself.",
+   "principle": "Two things that mean the same are not always written the same.",
+   "physics": "A review of one of our services found this. Measured again 22 Dec 2026 in Node: the usual check turns the signature into bytes and compares those. It also takes a hex signature in capitals, and one with junk behind it, because the decoder stops at the first character it does not know. A base64url signature of 32 bytes has four spellings of its last character. One message sent five times, with a list of used signatures in front, was acted on four times. With the number from the signed message in that list, once.",
+   "bedrockMapping": "GOALS/map/trust.json. The rule for it could ask that a list of used messages holds a number from the signed part.",
+   "tags": [
+    "webhooks",
+    "signatures",
+    "replay"
+   ]
   }
  ]
 }
