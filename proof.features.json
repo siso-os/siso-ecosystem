@@ -1715,8 +1715,8 @@
     {
      "id": "M-V320-ADOPT-MERGES",
      "file": "packages/kit/adopt.ts",
-     "from": "merge3(have, base, body, [",
-     "to": "merge3(have, have, body, ["
+     "from": "merge3(have, base, body, labels)",
+     "to": "merge3(have, have, body, labels)"
     },
     {
      "id": "M-V320-ADOPT-NO-HALF",
