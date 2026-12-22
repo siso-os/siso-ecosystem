@@ -184,7 +184,7 @@ function writeReceipt(repo: string, file: string, json: string): void {
     path = join(path, part);
     if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error('--out cannot follow a symlink');
   }
-  writeFileWhole(path, json, { mkdir: true, follow: false });
+  writeFileWhole(path, json, { mkdir: true });
 }
 
 const USAGE = 'usage: siso ci pr-bench [--replay N] [--repo DIR] [--json] [--out FILE] [--fail-on-fallback-pct P] [--seed-recall K]\n';

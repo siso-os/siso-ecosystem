@@ -1,7 +1,7 @@
 id: v3-handwritten-atomic-write
 language: typescript
 severity: error
-message: "Hand-written write-then-rename: copies like this lost the file's mode, replaced symlinks and left temps behind."
+message: "Hand-written write-then-rename: copies like this lost the file's mode, shared one temp name and left temps behind."
 note: "Fix: writeFileWhole(path, data, options) from packages/contract/contract.api.ts."
 # strip-cache.ts loads as a data: URL and cannot import; siso-ach-mutate.ts is held by another branch until it converts.
 ignores: ["**/*.test.ts", "packages/contract/write-file.ts", "packages/testloop/strip-cache.ts", "packages/truth/bin/siso-ach-mutate.ts"]

@@ -1,11 +1,10 @@
 // The bugs the hand-written copies had, each through the caller that had it. Written red against the copies, then the
 // copies were replaced by writeFileWhole.
 import assert from 'node:assert/strict';
-import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { saveBaseline } from '../docgc/index.ts';
 import { writeAtomic } from '../fix/index.ts';
 import { heal } from '../healer/index.ts';
 import { writeInside } from '../kit/index.ts';
@@ -43,13 +42,23 @@ test('kit writeInside: keeps the mode, and never takes over a temp of the old fi
   assert.throws(() => writeInside(dir, '../escape', 'x'), /outside the repo/);
 });
 
-test('docgc saveBaseline: a baseline that is a symlink stays a link, and the file it points to is rewritten', () => {
-  const dir = fresh();
-  writeFileSync(join(dir, 'shared-baseline.json'), '{}');
-  symlinkSync('shared-baseline.json', join(dir, 'baseline.json'));
-  saveBaseline(join(dir, 'baseline.json'), []);
-  assert.ok(lstatSync(join(dir, 'baseline.json')).isSymbolicLink());
-  assert.match(readFileSync(join(dir, 'shared-baseline.json'), 'utf8'), /"entries": \[\]/);
+test('planted: a link in the repo to a file outside it never lets the healer or the kit write there', () => {
+  const repo = fresh(), outside = fresh(), src = 'export const mine = 1\n';
+  for (const f of ['a.ts', 'b.ts', 'c.ts']) writeFileSync(join(outside, f), src);
+  symlinkSync(join(outside, 'a.ts'), join(repo, 'a.ts'));
+  symlinkSync(join(outside, 'b.ts'), join(repo, 'b.ts'));
+  symlinkSync(outside, join(repo, 'dir'));
+  heal(join(repo, 'a.ts'), { write: true, fixers: [{ id: 'append', fix: (s) => `${s}export const b = 2\n` }] });
+  writeInside(repo, 'b.ts', 'new');
+  assert.throws(() => writeInside(repo, 'dir/c.ts', 'new'), /outside the repo \(linked folder\)/);
+  assert.throws(() => writeInside(repo, 'dir/made/up.ts', 'new'), /\(linked folder\)/);
+  assert.deepEqual(readdirSync(outside).toSorted(), ['a.ts', 'b.ts', 'c.ts'], 'no folder is made there either');
+  for (const f of ['a.ts', 'b.ts', 'c.ts']) assert.equal(readFileSync(join(outside, f), 'utf8'), src, f);
+  assert.equal(readFileSync(join(repo, 'b.ts'), 'utf8'), 'new');
+  mkdirSync(join(repo, 'inner'));
+  symlinkSync('inner', join(repo, 'alias'));
+  writeInside(repo, 'alias/new/d.ts', 'ok');
+  assert.equal(readFileSync(join(repo, 'inner', 'new', 'd.ts'), 'utf8'), 'ok', 'a linked folder inside the repo still works');
 });
 
 test('fix writeAtomic: keeps its own rules (a changed source or a symlink is refused) and leaves no temp', () => {

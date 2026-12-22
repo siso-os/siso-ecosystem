@@ -47,7 +47,7 @@ function readLocal(dir: string, name: string, limit: number): Buffer | null {
 function writeLocal(dir: string, name: string, data: Buffer, limit: number): boolean {
   if (data.length > limit) return false;
   try {
-    writeFileWhole(checkedPath(dir, name, true), data, { mode: 0o600, follow: false });
+    writeFileWhole(checkedPath(dir, name, true), data, { mode: 0o600 });
     return true;
   } catch { return false; }
 }

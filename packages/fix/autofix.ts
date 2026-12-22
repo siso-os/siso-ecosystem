@@ -39,7 +39,7 @@ export function sourceFiles(root: string): string[] {
 /** Replaces `path` with `next` only if it still holds `before`; keeps its mode; never leaves a staged copy behind. */
 export function writeAtomic(path: string, before: string, next: string): void {
   if (!lstatSync(path).isFile() || readFileSync(path, 'utf8') !== before) throw new Error(`source changed since it was planned: ${path}`);
-  writeFileWhole(path, next, { follow: false, beforeRename: () => {
+  writeFileWhole(path, next, { beforeRename: () => {
     if (readFileSync(path, 'utf8') !== before) throw new Error(`source changed since it was planned: ${path}`);
   } });
 }

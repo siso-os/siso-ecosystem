@@ -8,8 +8,8 @@
 //   runSync(root, rules, {dryRun})  -> the same against a real directory; a dry run writes 0 files
 // Regex codemods only (no AST dependency): rules carry a regex, an optional replacement template ($1 etc.) and file extensions.
 import { createHash } from 'node:crypto'
-import { readdirSync, readFileSync, statSync } from 'node:fs'
-import { join, relative, resolve, sep } from 'node:path'
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { dirname, join, relative, resolve, sep } from 'node:path'
 import { parseJson, writeFileWhole } from '../contract/contract.api.ts'
 
 export interface Rule { readonly id: string; readonly pattern: string; readonly flags?: string; readonly replace?: string; readonly exts?: readonly string[] }
@@ -152,6 +152,9 @@ export const treeDigest = (files: Readonly<Record<string, string>>): string => c
 export function writeInside(root: string, rel: string, text: string): void {
   const target = resolve(root, rel)
   if (relative(resolve(root), target).startsWith('..')) throw new Error(`refusing to write outside the repo: ${rel}`)
+  let folder = dirname(target)
+  while (!existsSync(folder)) folder = dirname(folder)
+  if (relative(realpathSync(root), realpathSync(folder)).startsWith('..')) throw new Error(`refusing to write outside the repo (linked folder): ${rel}`)
   writeFileWhole(target, text, { mkdir: true })
 }
 

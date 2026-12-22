@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import {
-  chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync,
+  chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { linkTarget, writeFileWhole } from './write-file.ts';
+import { writeFileWhole } from './write-file.ts';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'write-file-')));
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -38,54 +38,28 @@ test('a replaced file keeps its mode, executable bit included; an explicit mode 
   assert.equal(mode(file), 0o600);
 });
 
-test('a write through a symlink replaces the file it points to and keeps the link', () => {
-  const dir = fresh(), real = join(dir, 'real.json'), link = join(dir, 'link.json');
-  writeFileSync(real, 'old');
-  chmodSync(real, 0o640);
-  symlinkSync('real.json', link);
+test('planted: a symlink is replaced by the new file, and the file it points to is never touched', () => {
+  const dir = fresh(), outside = join(fresh(), 'theirs.json'), link = join(dir, 'link.json');
+  writeFileSync(outside, 'old');
+  chmodSync(outside, 0o640);
+  symlinkSync(outside, link);
   writeFileWhole(link, 'new');
-  assert.ok(lstatSync(link).isSymbolicLink(), 'the link is still a link');
-  assert.equal(readlinkSync(link), 'real.json');
-  assert.equal(readFileSync(real, 'utf8'), 'new');
-  assert.equal(mode(real), 0o640);
-});
-
-test('follow: false replaces the link itself with a file and leaves its old target alone', () => {
-  const dir = fresh(), real = join(dir, 'real.json'), link = join(dir, 'link.json');
-  writeFileSync(real, 'old');
-  symlinkSync('real.json', link);
-  writeFileWhole(link, 'new', { follow: false });
   assert.ok(lstatSync(link).isFile(), 'the link became a plain file');
   assert.equal(readFileSync(link, 'utf8'), 'new');
-  assert.equal(readFileSync(real, 'utf8'), 'old');
+  assert.equal(mode(link), 0o640, 'with the mode its reader saw');
+  assert.equal(readFileSync(outside, 'utf8'), 'old');
+  symlinkSync(join(dir, 'nowhere'), join(dir, 'dangling'));
+  writeFileWhole(join(dir, 'dangling'), 'new');
+  assert.deepEqual(readdirSync(dir).toSorted(), ['dangling', 'link.json'], 'a link to nothing creates nothing at its end');
 });
 
-test('a chain of links is followed to its end, and a dangling link creates the file it names', () => {
-  const dir = fresh();
-  symlinkSync('b', join(dir, 'a'));
-  symlinkSync('c', join(dir, 'b'));
-  writeFileWhole(join(dir, 'a'), 'end');
-  assert.equal(readFileSync(join(dir, 'c'), 'utf8'), 'end');
-  assert.ok(lstatSync(join(dir, 'b')).isSymbolicLink());
-});
-
-test("planted: link -> dirLink/../target follows dirLink before '..', as the kernel does", () => {
+test("a path through a linked folder and '..' lands where the kernel puts it, temp and all", () => {
   const dir = fresh();
   mkdirSync(join(dir, 'real', 'nested'), { recursive: true });
-  symlinkSync(join(dir, 'real', 'nested'), join(dir, 'dirLink'));
-  symlinkSync('dirLink/../target', join(dir, 'linkA'));
-  assert.equal(linkTarget(join(dir, 'linkA')), join(dir, 'real', 'target'), 'not <dir>/target, which trimming the text would give');
-  writeFileWhole(join(dir, 'linkA'), 'k');
-  assert.equal(readFileSync(join(dir, 'real', 'target'), 'utf8'), 'k');
-  assert.equal(linkTarget(`${dir}/dirLink/../x`), join(dir, 'real', 'x'), 'the path itself is read the same way');
-});
-
-test('planted: a cycle of links is refused, not followed forever', () => {
-  const dir = fresh();
-  symlinkSync('y', join(dir, 'x'));
-  symlinkSync('x', join(dir, 'y'));
-  assert.throws(() => writeFileWhole(join(dir, 'x'), 'z'), { code: 'ELOOP' });
-  assert.deepEqual(readdirSync(dir).toSorted(), ['x', 'y']);
+  symlinkSync(join(dir, 'real', 'nested'), join(dir, 'linked'));
+  writeFileWhole(`${dir}/linked/../f`, 'k');
+  assert.equal(readFileSync(join(dir, 'real', 'f'), 'utf8'), 'k');
+  assert.deepEqual(readdirSync(dir).toSorted(), ['linked', 'real']);
 });
 
 test('planted: a failure before the rename leaves the target as it was and no temp behind', () => {
@@ -130,12 +104,4 @@ test('fsync writes the same bytes and leaves nothing else behind', () => {
   writeFileWhole(file, '{"a":1}\n', { fsync: true });
   assert.equal(readFileSync(file, 'utf8'), '{"a":1}\n');
   assert.deepEqual(readdirSync(dir), ['ledger.json']);
-});
-
-test('a file that is not a link is its own target; a missing path resolves through its real directory', () => {
-  const dir = fresh();
-  writeFileSync(join(dir, 'plain'), '');
-  assert.equal(linkTarget(join(dir, 'plain')), join(dir, 'plain'));
-  assert.equal(linkTarget(join(dir, 'none')), join(dir, 'none'));
-  assert.equal(linkTarget(join(dir, 'missing-dir', 'f')), join(dir, 'missing-dir', 'f'));
 });

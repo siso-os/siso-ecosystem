@@ -48,7 +48,7 @@ function safeAtomicWrite(target: string, targetReal: string, rel: string, bytes:
   const abs = assertCleanRelPath(target, targetReal, rel);
   mkdirSync(dirname(abs), { recursive: true });
   assertCleanRelPath(target, targetReal, rel);
-  writeFileWhole(abs, bytes, { mode, follow: false });
+  writeFileWhole(abs, bytes, { mode });
 }
 
 /** `<root>/<owner>` checked: a plain slug id, an existing root, no symlink or escape. Throws a refusal. */
