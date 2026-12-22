@@ -172,7 +172,11 @@ ${runner}    timeout-minutes: 20
             then echo "kept for the next check"; else echo "::notice::this runner keeps no copy of Bedrock this time"; fi
             rm -rf "$t"
             old() { [ -n "$(find "$1" -maxdepth 0 -mtime +0 2>/dev/null)" ]; }
-            ls -dt "$s"/*/ | tail -n +5 | while read -r d; do if old "$d"; then rm -rf "$d"; fi; done
+            for d in "$s"/*/; do
+              newer=0
+              for e in "$s"/*/; do if [ "$e" -nt "$d" ]; then newer=$((newer + 1)); fi; done
+              if [ "$newer" -gt 3 ] && old "$d"; then rm -rf "$d"; fi
+            done
             for d in "$s"/.new.*; do if old "$d"; then rm -rf "$d"; fi; done
           fi
       - run: if [ -f package-lock.json ]; then npm ci --ignore-scripts; fi
