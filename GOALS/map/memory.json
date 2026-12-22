@@ -125,9 +125,10 @@
      "from": "https://arxiv.org/abs/2307.03172"
     }
    ],
-   "gap": "Our knowledge waits to be asked, and most agents never ask. When it holds nothing, it still offers something close.",
+   "gap": "Our knowledge waits to be asked, and most agents never ask. We have not yet shown that an answer from it makes the work better.",
    "failed": [
     "Ordering agents to search our own library first. It held nothing on 14 of 20 questions, and they lost to a plain web search 12 times and won 4: corpus/strata/19-agents-at-work.json#S19-007",
+    "Printing the closest records when none of them answers. Of 24 questions that made 9 answers worse and 1 better: corpus/strata/19-agents-at-work.json#S19-036",
     "Loading every tool at the start. One of our sessions began with 32,745 tokens, and many of the tools were never used: ASSUMPTIONS.json#A12-CTX-SESSIONSTART"
    ],
    "disagree": {
@@ -135,7 +136,7 @@
     "other": "Such pages do not generally help, and they cost over 20% more: https://arxiv.org/abs/2602.11988",
     "settle": "Do the same tasks with the page, without it, and with only what the agent could not have known."
    },
-   "next": "Put the names of all these questions on the page every agent reads, and see whether its answers get better."
+   "next": "Give agents real jobs where a mistake of our own lies in wait, with and without our answer, and count who falls for it."
   },
   {
    "id": "memory/long-jobs",

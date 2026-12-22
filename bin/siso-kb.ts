@@ -7,15 +7,16 @@ import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import {
-  answerLines, formatAnswer, formatNext, formatQuery, formatStatus, loadAsked, loadMap, loadShelf, nextUp, propose, query, status, type Asked,
+  answerLines, askSure, formatAnswer, formatNext, formatQuery, formatStatus, loadAsked, loadMap, loadShelf, nextUp, propose, query, status, type Asked,
 } from '../packages/kb/index.ts';
 
-const USAGE = 'usage: siso-kb.ts ask <question...> [--also "<the words an expert would use>"] [--limit N] [--feeds DIR]'
+const USAGE = 'usage: siso-kb.ts ask <question...> [--also "<the words an expert would use>"] [--limit N] [--near] [--feeds DIR]'
   + ' | ask --next'
   + ' | query <term...> | propose --id --title --claim --falsifier --category [--bottleneck] [--reopen-evidence REF] [--trial FILE]'
   + ' | status [--now YYYY-MM-DD] [--repo DIR] [--vault DIR] [--corpus DIR] [--json]';
 const OPTIONS = {
   limit: { type: 'string', default: '5' }, also: { type: 'string', multiple: true }, feeds: { type: 'string' }, next: { type: 'boolean', default: false },
+  near: { type: 'boolean', default: false },
   repo: { type: 'string', default: '.' }, vault: { type: 'string' }, corpus: { type: 'string' }, json: { type: 'boolean', default: false }, now: { type: 'string' },
   id: { type: 'string', default: '' }, title: { type: 'string', default: '' }, claim: { type: 'string', default: '' }, falsifier: { type: 'string', default: '' },
   trial: { type: 'string' }, category: { type: 'string', default: '' }, bottleneck: { type: 'string' }, 'reopen-evidence': { type: 'string' },
@@ -60,7 +61,8 @@ function main(argv: string[]): number {
     if (!Number.isInteger(limit) || limit < 1 || limit > 20) throw new Usage('--limit takes a whole number from 1 to 20');
     // What other systems collected about building software. Private to each machine, so it lives outside the repo.
     const feeds = resolve(v.feeds ?? process.env['SISO_ASK_FEEDS'] ?? join(homedir(), '.siso', 'ask-feeds'));
-    const r = loadShelf(repo, own, feeds).ask(rest.join(' '), limit, v.also ?? []);
+    const shelf = loadShelf(repo, own, feeds), said = rest.join(' ');
+    const r = v.near ? shelf.ask(said, limit, v.also ?? []) : askSure(shelf, said, limit, v.also ?? []);
     const { question, known, records, problem, heard: leads } = r, near = r.near.map((p) => ({ id: p.id, question: p.question }));
     const body = { schema: 'siso.kb-ask/1', question, known, records, answers: answerLines(r), problem, near, leads };
     remember({ question, known, problem: problem?.id ?? '' });

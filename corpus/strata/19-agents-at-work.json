@@ -505,6 +505,36 @@
     "drift",
     "goal"
    ]
+  },
+  {
+   "id": "S19-036",
+   "status": "CANDIDATE",
+   "title": "Showing the Closest Misses Made Answers Worse Than Showing Nothing",
+   "summary": "When a search is not sure, let it say so and stop. Do not add the closest records: the agent will use them.",
+   "principle": "Whatever is printed under a question is read as an answer to it, even when it says that it is not.",
+   "physics": "Measured 22 Dec 2026 on 32 top-voted questions from Software Engineering Stack Exchange, with the rule written down first. One OpenAI model answered them alone, and once more with what our search printed. A Google model judged every pair blind, in both orders. On the 24 questions our map should cover, our search won 1, lost 9 and tied 14. On the other 8 it won 1, lost 2 and tied 5. For 28 of the 32 the search had said that it did not know, and then printed its closest records. One run each way, and all 32 answers of one way came from one conversation.",
+   "bedrockMapping": "packages/kb/ask.ts: askSure shows only what answers. --near shows the rest to somebody who asks for it.",
+   "tags": [
+    "knowledge base",
+    "retrieval",
+    "irrelevant context",
+    "blind comparison"
+   ]
+  },
+  {
+   "id": "S19-037",
+   "status": "CANDIDATE",
+   "title": "Records Answer to an Expert's Words, Not to a Plain Question",
+   "summary": "Search the records only when the asker adds the words an expert would use. For a plain question, answer from the list of problems or not at all.",
+   "principle": "The person with the problem and the person who wrote the answer use different words.",
+   "physics": "Measured 22 Dec 2026 on 44 questions with a known right record, showing only records above the bar. With an expert's words added, the right record was shown for 36 and only wrong ones for 1. With the plain question alone it was 12 and 8. No height of the bar fixed the plain question: at every height we tried, at least 3 of 44 got only wrong records and at most 13 got the right one.",
+   "bedrockMapping": "packages/kb/ask.ts: askSure leaves the records out until --also brings an expert's words.",
+   "tags": [
+    "knowledge base",
+    "retrieval",
+    "query expansion",
+    "search precision"
+   ]
   }
  ]
 }

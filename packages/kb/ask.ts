@@ -39,9 +39,11 @@ const PARTS = /corpus:(?:ui\/|raw\/|infra\/radar-latest)/;
 
 /** An answer holds this share of the question's word weight, and its title touches the question. Anything less is a neighbour. */
 const KNOWN = 0.6;
-const TITLE_TOUCH = 0.05;
+const TITLE_TOUCH = 0.2;
 /** It shares this many of the asked words, unless every way of asking is shorter. "Log" alone finds a log file for "what should I never log". */
 const WORDS_SHARED = 2;
+/** We know when one of this many best records answers. */
+const DECIDED_BY = 3;
 
 function rules(repo: string): KbRecord[] {
   const file = readJson(join(repo, 'rules.json'));
@@ -115,7 +117,7 @@ function shelf(records: readonly KbRecord[]): { readonly records: readonly KbRec
         return [{ record: card.record, score: h.score * Math.sqrt(cover), cover, answers: cover >= KNOWN && touches }];
       }).toSorted((a, b) => b.score - a.score);
       // Decided before `limit` cuts the list, so asking for one answer cannot turn a known question into an unknown one.
-      const known = ranked.slice(0, 3).some((a) => a.answers);
+      const known = ranked.slice(0, DECIDED_BY).some((a) => a.answers);
       return { question, known, answers: ranked.slice(0, limit), records: records.length, missing };
     },
   };
@@ -148,17 +150,28 @@ export const answerLines = (r: AskResult): AnswerLine[] => r.answers.map(({ reco
   reopen: x.section === 'dead' ? clip(x.reopen, 160) : '', ref: x.ref, answers,
 }));
 
+/**
+ * Only what surely answers the question, `limit` records at most. A reader believes whatever is printed: shown our closest
+ * misses as well, an agent gave worse answers than with nothing (S19-036). So records speak only when the asker added an
+ * expert's words, which is when they are right. For a plain question the map answers, or nobody does.
+ */
+export function askSure(on: Shelf, question: string, limit = 5, also: readonly string[] = []): AskResult {
+  const r = on.ask(question, Math.max(limit, DECIDED_BY), also), expert = also.some((a) => a !== r.problem?.id);
+  const answers = expert ? r.answers.filter((a) => a.answers).slice(0, limit) : [];
+  const mapped = answers.length === 0 && (r.problem?.today.length ?? 0) > 0;
+  return { ...r, answers, mapped, known: answers.length > 0 || mapped, near: [] };
+}
+
 export function formatAnswer(r: AskResult): string {
   const rows = answerLines(r).map((x, i) => [
     `${i + 1}. ${x.dead ? 'DO NOT: ' : ''}${clip(x.title, 160)} [${x.status}]`,
     ...(x.says ? [`   ${x.says}`] : []), ...(x.reopen ? [`   reopen if: ${x.reopen}`] : []), `   from: ${x.ref}`,
   ].join('\n'));
-  const closest = rows.length > 0 ? `\nClosest records, which may not answer it:\n${rows.slice(0, 2).join('\n')}` : '';
-  const again = '\nToo broad? Ask again with --also "<the words an expert would use>".\n';
-  if (r.mapped) return `${formatProblem(r.problem).trimStart()}${closest}${again}${formatHeard(r)}`;
+  const closest = rows.length > 0 ? `\nClosest records, which may not answer it:\n${rows.join('\n')}\n` : '';
+  const again = 'Ask again with --also "<the words an expert would use>": our records only answer to those. --near shows the closest misses.\n';
+  if (r.mapped) return `${formatProblem(r.problem).trimStart()}${closest}\nToo broad? ${again}${formatHeard(r)}`;
   const rest = `${formatProblem(r.problem)}${formatNear(r.near)}${formatHeard(r)}`;
   if (r.known) return `${rows.join('\n')}\n${rest}`;
-  return `We do not know yet: none of ${r.records} records clearly answers this.${closest}\n`
-    + 'Ask again with --also "<the words an expert would use>". Still nothing? It is a gap: research it and add what you learn to corpus/.\n'
-    + rest;
+  return `We do not know yet: none of ${r.records} records clearly answers this. Go on with what you know, or research it.\n`
+    + `${again}It is a gap: add what you learn to corpus/.\n${closest}${rest}`;
 }

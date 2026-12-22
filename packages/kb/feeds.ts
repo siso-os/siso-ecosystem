@@ -35,18 +35,24 @@ const COVER = 0.6;
 const IN_CLAIM = 0.3;
 /** its claim this many of the question's words, or all of them when there are fewer. One shared word is a coincidence. */
 const WORDS_IN_CLAIM = 2;
+/** The question is more than this share of what the claim talks about. A long quote shares two words with almost anything. */
+const ABOUT_IT = 0.2;
 /** Backing lifts a claim up to here: past a handful of people, what it says about the question counts for more. */
 const ENOUGH_PEOPLE = 8;
 
 /** The voices that speak to a question, best first. More people behind a claim lifts it; one pass, so a large feed stays quick. */
 export function listen(rows: readonly Row[], phrasings: readonly string[], limit: number): Voice[] {
   const wanted = phrasings.map((p) => [...new Set(words(p))]), asked = new Set(wanted.flat());
-  const held = (text: string): Set<string> => new Set(spoken(text).map(canon).filter((w) => asked.has(w)));
-  const cards = rows.map(({ voice, searched }) => ({ voice, title: held(voice.title), rest: held(searched) }));
+  const said = (text: string): Set<string> => new Set(spoken(text).map(canon));
+  const held = (all: ReadonlySet<string>): Set<string> => new Set([...all].filter((w) => asked.has(w)));
+  const cards = rows.map(({ voice, searched }) => {
+    const claim = said(voice.title), title = held(claim);
+    return { voice, title, rest: held(said(searched)), about: title.size > ABOUT_IT * claim.size };
+  });
   const seen = new Map([...asked].map((w) => [w, cards.filter((c) => c.title.has(w) || c.rest.has(w)).length]));
   const weigh = (list: readonly string[]): number => list.reduce((n, w) => n + Math.log(1 + rows.length / ((seen.get(w) ?? 0) + 0.5)), 0);
   const spoke = new Set<string>();
-  return cards.flatMap(({ voice, title, rest }) => {
+  return cards.filter((c) => c.about).flatMap(({ voice, title, rest }) => {
     const best = Math.max(0, ...wanted.map((list) => {
       const claimed = list.filter((w) => title.has(w)), all = weigh(list), inClaim = weigh(claimed);
       const covered = weigh(list.filter((w) => title.has(w) || rest.has(w)));

@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, it, type TestContext } from 'node:test';
-import { answerLines, formatAnswer, loadShelf, type Shelf } from './ask.ts';
+import { answerLines, askSure, formatAnswer, loadShelf, type Shelf } from './ask.ts';
 import { objs, parseJsonText, readJson, str, type Json } from './parse.ts';
 import { spoken, stem, words } from './words.ts';
 
@@ -60,7 +60,7 @@ describe('siso ask', () => {
 
   it('gives the same verdict however many answers are asked for, from the first three', () => {
     let deeper = 0;
-    for (const q of [...answerable, ...unanswerable]) {
+    for (const q of [...answerable, ...unanswerable, { q: 'How do you keep passwords and keys from leaking?', also: 'secret scanning' }]) {
       for (const also of [[], [str(q['also'])]]) {
         const top = SHELF.ask(str(q['q']), 20, also), expected = top.answers.slice(0, 3).some((x) => x.answers);
         if (!expected && top.answers.some((x) => x.answers)) deeper += 1;
@@ -85,6 +85,40 @@ describe('siso ask', () => {
     assert.match(text, /move[\s\S]*\nClosest records, which may not answer it:\n1\. Pelican ponds[\s\S]*\nToo broad\?/);
     const both = small(t, { atoms: [{ id: 'N-1', mechanism: 'Keep a pelican pond clean' }] }).ask('keep a pelican pond clean');
     assert.deepEqual([both.known, both.mapped], [true, false], 'a record that answers it needs no map');
+  });
+
+  it('misleads nobody: with an expert\'s words the records answer, for a plain question only the map does', () => {
+    const accepts = (row: Json) => (Array.isArray(row['accept']) ? row['accept'] : []).map((a) => str(a).toLowerCase().replace(/^(#\S+)$/, '$1 '));
+    let right = 0, misled = 0;
+    for (const q of answerable) {
+      const { answers } = askSure(SHELF, str(q['q']), 5, [str(q['also'])]);
+      const hit = answers.some(({ record: r }) => accepts(q).some((a) => `${r.ref} ${r.title} `.toLowerCase().includes(a)));
+      right += hit ? 1 : 0;
+      misled += !hit && answers.length > 0 ? 1 : 0;
+      assert.deepEqual(askSure(SHELF, str(q['q'])).answers, [], str(q['q']));
+    }
+    assert.ok(right >= 34 && misled <= 2, `${right} right and ${misled} misled, of 44`);
+  });
+
+  it('shows no near miss unless asked to', (t) => {
+    const today = [{ says: 'Let the water move.', sure: 'shown', from: 'x' }];
+    const pond = { id: 'x/pond', question: 'How do you keep a pelican pond clean?', ideal: 'It cleans itself.', today };
+    const atoms = ['Pelican ponds need shade', 'Feed herons at noon', 'Feed herons at noon in winter', 'Herons at rest'];
+    const shelf = small(t, { atoms: atoms.map((mechanism, i) => ({ id: `N-${i}`, mechanism })) },
+      { 'GOALS/map/x.json': JSON.stringify({ problems: [pond] }) });
+    const titles = (...a: Parameters<typeof askSure>) => askSure(...a).answers.map((x) => x.record.title);
+    const plain = askSure(shelf, 'keep a pelican pond clean');
+    assert.deepEqual([plain.known, plain.mapped, plain.answers, plain.near], [true, true, [], []], 'the map answers');
+    assert.ok(shelf.ask('keep a pelican pond clean').answers.length > 0, 'there was a near miss to hide');
+    const named = askSure(shelf, 'tidy', 5, ['x/pond']);
+    assert.deepEqual([named.mapped, named.answers], [true, []], 'the name of a problem is not an expert\'s word');
+    const waits = askSure(shelf, 'feed herons at noon');
+    assert.deepEqual([waits.known, waits.answers], [false, []], 'a record waits for the expert\'s words');
+    assert.deepEqual(titles(shelf, 'when do birds eat', 5, ['feed herons at noon']).toSorted(), ['Feed herons at noon', 'Feed herons at noon in winter']);
+    assert.equal(titles(shelf, 'when do birds eat', 1, ['feed herons at noon']).length, 1);
+    const both = askSure(shelf, 'keep a pelican pond clean', 5, ['feed herons at noon']);
+    assert.deepEqual([both.known, both.mapped, both.answers.length], [true, false, 2], 'a record that answers comes before the map');
+    assert.deepEqual([both.problem?.id, askSure(shelf, 'bgp route reflector', 5, ['ibgp mesh']).known], ['x/pond', false]);
   });
 
   it('marks a dead end as one', () => {
@@ -139,7 +173,8 @@ describe('siso ask', () => {
     const phrasings = ['--also', 'schema migration lock_timeout blocking lock', '--also', 'forward only database migration'];
     const [first, ...rest] = ask('--limit', '1', 'how do I add a column', ...phrasings);
     assert.deepEqual([str(first?.['ref']), rest.length], ['rules.json#migrations-forward', 0]);
-    assert.ok(ask('--limit', '20', 'flaky tests quarantine').some((a) => str(a['ref']).startsWith('corpus:')));
+    assert.ok(ask('--limit', '20', '--near', 'flaky tests quarantine').some((a) => str(a['ref']).startsWith('corpus:')));
+    assert.deepEqual(ask('flaky tests quarantine'), [], 'no expert words, no record');
   });
 
   it('reads two words that are one, and leaves real logs alone', () => {
@@ -223,7 +258,8 @@ describe('siso ask', () => {
     const [heron] = answerLines(shelf.ask('heron', 1));
     assert.deepEqual([heron?.title, heron?.status, heron?.ref, heron?.reopen], ['Herons go second', 'DECIDED', 'docs/adr/0001-heron.md', '']);
     assert.ok(heron?.says.startsWith('Herons wade') && heron.says.length <= 200, `${heron?.says.length} characters`);
-    assert.equal(formatAnswer(shelf.ask('how do we')), 'We do not know yet: none of 3 records clearly answers this.\n'
-      + 'Ask again with --also "<the words an expert would use>". Still nothing? It is a gap: research it and add what you learn to corpus/.\n');
+    assert.equal(formatAnswer(shelf.ask('how do we')), 'We do not know yet: none of 3 records clearly answers this. Go on with what you know, or research it.\n'
+      + 'Ask again with --also "<the words an expert would use>": our records only answer to those. --near shows the closest misses.\n'
+      + 'It is a gap: add what you learn to corpus/.\n');
   });
 });

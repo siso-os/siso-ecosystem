@@ -47,9 +47,9 @@ work on. They are connected: a better answer to one lifts the ones that depend o
 - **What to try next.**
 
 The map lives in `GOALS/map/`, one file for each question above. `node bin/siso.ts ask` names the problem behind
-what you asked, with the ideal, the best answer today and what to try next. When it is not sure it shows the three nearest
-problems: ask again with `--also <name>`, and the map learns where that question belongs. `node bin/siso.ts ask --next`
-lists what to work on: the answers with the weakest proof, those asked about most first, each with an experiment to try.
+what you asked, with the ideal, the best answer today and what to try next. Add `--also "<the words an expert would use>"`
+and our records answer too. When it is not sure it says so and stops, because in a blind test our closest misses made an
+agent's answers worse. `--near` shows them, and the three nearest problems. `node bin/siso.ts ask --next` lists what to work on: the answers with the weakest proof, those asked about most first, each with an experiment to try.
 Found a better answer? Change it there, say how sure you are (`held` by a check, `shown` by a measurement, or `said` by
 somebody) and link the proof.
 
