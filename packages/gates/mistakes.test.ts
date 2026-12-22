@@ -76,9 +76,12 @@ describe('mistakes we have already paid for', () => {
 
   it('finds an address from the link that is followed to any site', () => {
     each(['open-redirect'], "const to = new URL(url, 'http://x').searchParams.get('next') || '/desk';", 'const back = params.get("return_to");',
-      "const next = q.get('redirect_url');\nreturn next.startsWith('/') ? next : '/';", "if (q.get('next')) go();");
+      "const next = q.get('redirect_url');\nreturn next.startsWith('/') ? next : '/';", "if (q.get('next')) go();",
+      "const safe = (to) => (/^\\/(?!\\/)/.test(to) ? to : '/');\nconst back = safe(q.get('next'));",
+      "var safe = function (p) { return p && /^\\/(?!\\/)/.test(p) ? p : '/desk'; };\nvar back = safe(q.get('redirect_url'));");
     each([], "const to = safe(params.get('next'));", "const back = safe(mode === 'x' ? store.back : q.get('redirect_url'));", "const page = q.get('page');",
-      "// q.get('next')",
+      "// q.get('next')", "const safe = (to) => (PAGES.includes(to) ? to : '/');\nconst back = safe(q.get('next'));",
+      "function known(to) { return PAGES.has(to) ? to : '/'; }\nconst back = known(q.get('next'));",
       "const next = q.get('next') ?? '/';\nreturn new URL(next, home).origin === home ? next : '/';");
     assert.ok(knownMistakes('src/a.ts', "q.get('next')")[0]?.fix.includes('lets `/\\evil.example` through'));
   });

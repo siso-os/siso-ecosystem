@@ -45,10 +45,12 @@ function unbounded(argument: string): boolean {
   return !(/^\[[^]*\]$/.test(list) && !list.includes('...')) && !/\.slice\(\s*0\s*,\s*\d+\s*\)$/.test(list);
 }
 
-/** The function `name` written in this file, from its name to its last `}`. Empty when it comes from somewhere else. */
+/** The function `name` written in this file, from its name to its end. Empty when it comes from somewhere else. */
 function local(code: string, name: string): string {
   const at = new RegExp(`\\b(?:function\\s+${name}\\b|(?:const|let|var)\\s+${name}\\s*=)`).exec(code);
   if (!at) return '';
+  const line = /^[^{;]*;/.exec(code.slice(at.index)); // `const safe = (to) => pick(to);`
+  if (line) return line[0];
   const open = code.indexOf('{', code.indexOf('(', at.index));
   return open < 0 ? '' : code.slice(at.index, args(code, open).close + 1);
 }
@@ -77,11 +79,13 @@ const NEXT = /\.get\(\s*(['"])(?:next|back|return|return_?to|redirect|redirect_?
 /** What only the raw text shows, because it sits in strings. `code` says where a comment or a string begins. */
 function inText(text: string, code: string, add: (rule: Mistake['rule'], from: number, to: number, message: string, fix: string) => void): void {
   for (const m of text.matchAll(NEXT)) {
-    // `safe(params.get('next'))`: some other function has the last word. `new URL(...)` around the address itself does not count.
+    // `safe(params.get('next'))`: a function from another file has the last word. One in this file is read: a test
+    // for a leading `//` still lets `/\\evil.example` out. `new URL(...)` around the address itself does not count.
     const before = (code.slice(0, m.index).split('\n').at(-1) ?? '').replace(/\bnew\s+\w+\s*\((?:[^()]|\([^()]*\))*\)/g, ''), open = before.lastIndexOf('(');
-    const caller = before.slice(0, open);
-    const wrapped = open > before.lastIndexOf(')') && /[\w$]\s*$/.test(caller) && !/\b(?:if|while|switch|return)\s*$/.test(caller);
-    if (code[m.index] !== '.' || wrapped || /\.origin\b/.test(code)) continue;
+    const caller = before.slice(0, open), by = /([A-Za-z_$][\w$]*)\s*$/.exec(caller)?.[1] ?? '';
+    const wrapped = open > before.lastIndexOf(')') && by !== '' && !/^(?:if|while|switch|return)$/.test(by);
+    const own = local(code, by); // it may look the address up in a list
+    if (code[m.index] !== '.' || (wrapped && (own === '' || /\.(?:includes|has)\(/.test(own))) || /\.origin\b/.test(code)) continue;
     add('open-redirect', m.index, m.index + m[0].length, 'whoever wrote the link decides where the browser goes next, also to another site',
       'Resolve it with `new URL(next, home)` and send the browser there only when `.origin` is still ours. '
       + 'A test for a leading `/` lets `/\\evil.example` through.');
