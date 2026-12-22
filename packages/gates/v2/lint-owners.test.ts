@@ -56,47 +56,46 @@ function plantSentinel(dir: string): void {
 }
 
 test('the real tools are identifiable, so the cache engages in this checkout', () => {
-  assert.match(lintOwnersToolKey('.', false) ?? '', /^[0-9a-f]{64}$/)
-  assert.notEqual(lintOwnersToolKey('.', false), lintOwnersToolKey('.', true), 'kit-rule mode is a different key')
+  assert.match(lintOwnersToolKey('.') ?? '', /^[0-9a-f]{64}$/)
 })
 
 test('warm run is served from the cache, one entry per file, and equals the cold run', async (t) => {
   const { repo, dir } = fixture(t)
-  const cold = await lintOwnersSplit(repo, ['a.ts', 'b.ts'], false, new Set(), { dir })
+  const cold = await lintOwnersSplit(repo, ['a.ts', 'b.ts'], new Set(), { dir })
   assert.ok(cold.v2.some((f) => f.rule === 'types/explicit-any'))
   assert.equal(entries(dir).length, 2)
-  assert.deepEqual(sorted(await lintOwnersSplit(repo, ['a.ts', 'b.ts'], false, new Set(), { dir })), sorted(cold))
+  assert.deepEqual(sorted(await lintOwnersSplit(repo, ['a.ts', 'b.ts'], new Set(), { dir })), sorted(cold))
   plantSentinel(dir)
-  const warm = await lintOwnersSplit(repo, ['a.ts', 'b.ts'], false, new Set(), { dir })
+  const warm = await lintOwnersSplit(repo, ['a.ts', 'b.ts'], new Set(), { dir })
   assert.ok(warm.v2.some((f) => f.rule === 'sentinel/planted'), 'a valid entry is reused without a rescan')
 })
 
 test('editing 1 source byte invalidates that file and catches the new finding', async (t) => {
   const { repo, dir } = fixture(t)
-  await lintOwnersSplit(repo, ['a.ts', 'b.ts'], false, new Set(), { dir })
+  await lintOwnersSplit(repo, ['a.ts', 'b.ts'], new Set(), { dir })
   plantSentinel(dir)
   writeFileSync(join(repo, 'b.ts'), ANY)
-  const r = await lintOwnersSplit(repo, ['a.ts', 'b.ts'], false, new Set(), { dir })
+  const r = await lintOwnersSplit(repo, ['a.ts', 'b.ts'], new Set(), { dir })
   assert.ok(r.v2.some((f) => f.file === 'b.ts' && f.rule === 'types/explicit-any'), 'the edited file is rescanned')
   assert.ok(r.v2.some((f) => f.file === 'a.ts' && f.rule === 'sentinel/planted'), 'the unchanged file stays cached')
   writeFileSync(join(repo, 'a.ts'), CLEAN)
-  const fixed = await lintOwnersSplit(repo, ['a.ts', 'b.ts'], false, new Set(), { dir })
+  const fixed = await lintOwnersSplit(repo, ['a.ts', 'b.ts'], new Set(), { dir })
   assert.ok(!fixed.v2.some((f) => f.file === 'a.ts'), 'a fixed file loses its stale findings')
 })
 
 test('a tracked-ignored flip is a different entry (kit findings depend on it)', async (t) => {
   const { repo, dir } = fixture(t)
-  await lintOwnersSplit(repo, ['a.ts'], true, new Set(), { dir })
-  await lintOwnersSplit(repo, ['a.ts'], true, new Set(['a.ts']), { dir })
+  await lintOwnersSplit(repo, ['a.ts'], new Set(), { dir })
+  await lintOwnersSplit(repo, ['a.ts'], new Set(['a.ts']), { dir })
   assert.equal(entries(dir).length, 2)
 })
 
 test('corrupt, truncated, foreign-id or malformed entries fail closed into a real rescan', async (t) => {
   const { repo, dir } = fixture(t)
-  const cold = await lintOwnersSplit(repo, ['a.ts', 'b.ts'], false, new Set(), { dir })
+  const cold = await lintOwnersSplit(repo, ['a.ts', 'b.ts'], new Set(), { dir })
   for (const bad of ['{', '{}', 'null', '{"schema":"siso.lint-owners/1","id":"nope","v2":[],"kit":[]}']) {
     for (const path of entries(dir)) writeFileSync(path, bad)
-    assert.deepEqual(sorted(await lintOwnersSplit(repo, ['a.ts', 'b.ts'], false, new Set(), { dir })), sorted(cold), bad)
+    assert.deepEqual(sorted(await lintOwnersSplit(repo, ['a.ts', 'b.ts'], new Set(), { dir })), sorted(cold), bad)
     for (const path of entries(dir)) assert.equal(JSON.parse(readFileSync(path, 'utf8')).schema, 'siso.lint-owners/1', 'rewritten')
   }
   // Right id, but a finding with a wrong field type or an extra field: still a miss.
@@ -106,23 +105,23 @@ test('corrupt, truncated, foreign-id or malformed entries fail closed into a rea
     raw.kit = [{ gate: 'x', rule: 'x', file: 'a.ts', line: 1, message: 'm', fix: 'f', see: 's', severity: 'error', kind: 'safety', extra: 1 }]
     writeFileSync(path, JSON.stringify(raw))
   }
-  assert.deepEqual(sorted(await lintOwnersSplit(repo, ['a.ts', 'b.ts'], false, new Set(), { dir })), sorted(cold))
+  assert.deepEqual(sorted(await lintOwnersSplit(repo, ['a.ts', 'b.ts'], new Set(), { dir })), sorted(cold))
   assert.equal(readLintEntry(join(dir, 'absent.json'), 'x'), null)
 })
 
 test('SISO_GATES_NO_CACHE=1 and noCache bypass the cache cleanly: no read, no write', async (t) => {
   const { repo, dir } = fixture(t)
-  const cold = await lintOwnersSplit(repo, ['a.ts', 'b.ts'], false, new Set(), { dir })
+  const cold = await lintOwnersSplit(repo, ['a.ts', 'b.ts'], new Set(), { dir })
   plantSentinel(dir)
   const before = entries(dir).map((p) => readFileSync(p, 'utf8'))
-  const bypassed = await lintOwnersSplit(repo, ['a.ts', 'b.ts'], false, new Set(), { dir, noCache: true })
+  const bypassed = await lintOwnersSplit(repo, ['a.ts', 'b.ts'], new Set(), { dir, noCache: true })
   assert.deepEqual(sorted(bypassed), sorted(cold))
   const prev = process.env['SISO_GATES_NO_CACHE']
   t.after(() => { if (prev === undefined) delete process.env['SISO_GATES_NO_CACHE']; else process.env['SISO_GATES_NO_CACHE'] = prev })
   process.env['SISO_GATES_NO_CACHE'] = '1'
-  assert.deepEqual(sorted(await lintOwnersSplit(repo, ['a.ts', 'b.ts'], false, new Set(), { dir })), sorted(cold))
+  assert.deepEqual(sorted(await lintOwnersSplit(repo, ['a.ts', 'b.ts'], new Set(), { dir })), sorted(cold))
   const empty = join(dir, 'never')
-  await lintOwnersSplit(repo, ['a.ts'], false, new Set(), { dir: empty })
+  await lintOwnersSplit(repo, ['a.ts'], new Set(), { dir: empty })
   assert.equal(existsSync(empty), false, 'bypass writes nothing')
   assert.deepEqual(entries(dir).map((p) => readFileSync(p, 'utf8')), before)
 })
@@ -148,8 +147,8 @@ function kitCopy(t: TestContext): { kit: string; repo: string; dir: string } {
 function kitRun(kit: string, repo: string, dir: string): { key: string; rules: string[] } {
   const out = execFileSync(process.execPath, ['--input-type=module', '-e', `
     import { lintOwnersSplit, lintOwnersToolKey } from './packages/gates/v2/lint-owners.ts';
-    const r = await lintOwnersSplit(process.argv[1], ['a.ts'], true, new Set(), { dir: process.argv[2] });
-    console.log(JSON.stringify({ key: lintOwnersToolKey(process.argv[1], true), rules: r.kit.map((f) => f.rule).toSorted() }));
+    const r = await lintOwnersSplit(process.argv[1], ['a.ts'], new Set(), { dir: process.argv[2] });
+    console.log(JSON.stringify({ key: lintOwnersToolKey(process.argv[1]), rules: r.kit.map((f) => f.rule).toSorted() }));
   `, repo, dir], { cwd: kit, encoding: 'utf8', env: { ...process.env, SISO_GATES_NO_CACHE: '0', SISO_DOCTOR_NO_CACHE: '0' } })
   return JSON.parse(out)
 }
@@ -177,7 +176,7 @@ test('an unidentifiable native tool (NAPI override) disables the cache instead o
   const prev = process.env['NAPI_RS_NATIVE_LIBRARY_PATH']
   t.after(() => { if (prev === undefined) delete process.env['NAPI_RS_NATIVE_LIBRARY_PATH']; else process.env['NAPI_RS_NATIVE_LIBRARY_PATH'] = prev })
   process.env['NAPI_RS_NATIVE_LIBRARY_PATH'] = join(tmpdir(), 'x.node')
-  assert.equal(lintOwnersToolKey('.', false), null)
+  assert.equal(lintOwnersToolKey('.'), null)
 })
 
 test('siso-ecosystem: warm equals cold and SISO_GATES_NO_CACHE=1 on every code file; timings reported', async (t) => {
@@ -188,7 +187,7 @@ test('siso-ecosystem: warm equals cold and SISO_GATES_NO_CACHE=1 on every code f
   const dir = mkdtempSync(join(tmpdir(), 'lint-owners-real-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const time = async (cache: { dir: string; noCache?: boolean }): Promise<[number, { v2: Finding[]; kit: Finding[] }]> => {
-    const t0 = performance.now(), r = await lintOwnersSplit(repo, files, true, new Set(), cache)
+    const t0 = performance.now(), r = await lintOwnersSplit(repo, files, new Set(), cache)
     return [performance.now() - t0, r]
   }
   const [bypassMs, bypass] = await time({ dir, noCache: true })
@@ -207,30 +206,28 @@ test('lint-owners: promise/catch-or-return, ./ normalization, includeKitRules is
   t.after(() => { if (prevDir === undefined) delete process.env['SISO_LINT_OWNERS_CACHE_DIR']; else process.env['SISO_LINT_OWNERS_CACHE_DIR'] = prevDir })
   process.env['SISO_LINT_OWNERS_CACHE_DIR'] = dir
   // Honors SISO_LINT_OWNERS_CACHE_DIR when cache.dir is omitted, and reports promise/catch-or-return.
-  const r = await lintOwnersSplit(repo, ['p.ts'], false)
+  const r = await lintOwnersSplit(repo, ['p.ts'])
   assert.ok(r.v2.some((f) => f.rule === 'async/then-without-catch'), JSON.stringify(r.v2))
   assert.equal(entries(dir).length, 1)
   // Leading ./ normalizes identically to bare path, so it reuses the same entry.
   plantSentinel(dir)
-  const dot = await lintOwnersSplit(repo, ['./p.ts'], false, new Set(), { dir })
+  const dot = await lintOwnersSplit(repo, ['./p.ts'], new Set(), { dir })
   assert.ok(dot.v2.some((f) => f.rule === 'sentinel/planted'), './p.ts must share entry with p.ts')
-  // includeKitRules=true uses a distinct key from includeKitRules=false (never returns false's sentinel entry).
+  // One scan serves siso-gates (v2) and doctor (v2 and kit): the second asker reads the first one's entry.
   writeFileSync(join(repo, 'k.ts'), 'export function go(): void { console.log(1); }\n')
   const kDir = join(dir, 'kit-iso')
-  await lintOwnersSplit(repo, ['k.ts'], false, new Set(), { dir: kDir })
+  const first = await lintOwnersSplit(repo, ['k.ts'], new Set(), { dir: kDir })
+  assert.deepEqual(first.kit.map((f) => f.rule), ['ast-grep/ban-console-log-in-prod'])
   plantSentinel(kDir)
-  const withKit = await lintOwnersSplit(repo, ['k.ts'], true, new Set(), { dir: kDir })
-  assert.ok(!withKit.v2.some((f) => f.rule === 'sentinel/planted'), 'kit=true must not reuse kit=false entry')
-  assert.equal(entries(kDir).length, 2)
+  const second = await lintOwnersSplit(repo, ['k.ts'], new Set(), { dir: kDir })
+  assert.ok(second.v2.some((f) => f.rule === 'sentinel/planted'), 'the second asker must not scan again')
+  assert.equal(entries(kDir).length, 1)
   // readLintEntry rejects when either v2 OR kit is malformed/null (not only when both are).
   const oneBad = join(dir, 'one-bad.json')
   writeFileSync(oneBad, JSON.stringify({ schema: 'siso.lint-owners/1', id: 'id1', v2: [], kit: null }))
   assert.equal(readLintEntry(oneBad, 'id1'), null)
   writeFileSync(oneBad, JSON.stringify({ schema: 'siso.lint-owners/1', id: 'id1', v2: null, kit: [] }))
   assert.equal(readLintEntry(oneBad, 'id1'), null)
-  // Default includeKitRules is false (2-arg call omits kit findings on k.ts).
-  const def = await lintOwnersSplit(repo, ['k.ts'])
-  assert.equal(def.kit.length, 0)
   // Tool key stamps files under @oxlint (an edit inside @oxlint invalidates lintOwnersToolKey).
   const { kit } = kitCopy(t)
   rmSync(join(kit, 'node_modules'), { force: true })
@@ -243,7 +240,7 @@ test('lint-owners: promise/catch-or-return, ./ normalization, includeKitRules is
   symlinkSync('../@ast-grep/cli/sg', join(kit, 'node_modules/.bin/ast-grep'))
   symlinkSync('../oxlint/bin/oxlint', join(kit, 'node_modules/.bin/oxlint'))
   const toolKey = (): string => execFileSync(process.execPath, ['--input-type=module', '-e',
-    "import { lintOwnersToolKey } from './packages/gates/v2/lint-owners.ts'; console.log(lintOwnersToolKey('.', false) ?? '');",
+    "import { lintOwnersToolKey } from './packages/gates/v2/lint-owners.ts'; console.log(lintOwnersToolKey('.') ?? '');",
   ], { cwd: kit, encoding: 'utf8' }).trim()
   const k1 = toolKey()
   assert.match(k1, /^[0-9a-f]{64}$/)
@@ -268,7 +265,7 @@ test('one config: the six ox-owned rules fire from packages/lint/oxlint.json at 
     'export function own(a: number): boolean { var b = a; return b == 1; }',
     '',
   ].join('\n'))
-  const { v2 } = await lintOwnersSplit(repo, ['owned.ts'], false, new Set(), { noCache: true })
+  const { v2 } = await lintOwnersSplit(repo, ['owned.ts'], new Set(), { noCache: true })
   const got = [...new Set(v2.map((f) => f.rule))].toSorted()
   assert.deepEqual(got, ['async/executor-return', 'async/then-without-catch', 'types/explicit-any', 'types/non-null',
     'types/switch-no-default', 'types/ts-suppression'])

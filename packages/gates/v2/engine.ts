@@ -10,7 +10,7 @@ import { CONFIG_FILE, headConfig, loadV2Config } from './config-v2.ts';
 import { DISABLED_MARKER, applyExemptions, budgetFindings, excludeFindings, type Exemption } from './exemptions.ts';
 import { analyzeFilesParallel } from './js-worker.ts';
 import {
-  buildGraphFromFacts, cycleFindings, deadExportFindings, layerFindings, readLayers, trackedIgnoredFindings, type FileGraphFacts,
+  buildGraphFromFacts, cycleFindings, deadExportFindings, layerFindings, loadedFrom, readLayers, trackedIgnoredFindings, type FileGraphFacts, type Graph,
 } from './layer-order.ts';
 import { astGrepOwner, lintOwnersSplit } from './lint-owners.ts';
 import { appendRuleEvents } from './rule-events.ts';
@@ -44,8 +44,8 @@ function guardFile(repo: string, guard: string): string | null {
     return !isAbsolute(path) && !path.startsWith('..' + sep) && statSync(file).isFile() ? path.split(sep).join('/') : null;
   } catch { return null; }
 }
-function scarsFindings(repo: string, runFastScar: V2Options['runFastScar']): Finding[] {
-  const out: Finding[] = [], results = new Map<string, string | null>();
+function scarsFindings(repo: string, runFastScar: V2Options['runFastScar'], graph: Graph, entrypoints: readonly string[]): Finding[] {
+  const out: Finding[] = [], results = new Map<string, string | null>(), production = loadedFrom(graph, entrypoints);
   const push = (rule: string, file: string, line: number, message: string, fix: string): void => {
     out.push({ gate: 'v2/scars', rule, file, line, severity: 'error', kind: 'safety', see: 'packages/gates/v2/engine.ts', message, fix });
   };
@@ -77,6 +77,11 @@ function scarsFindings(repo: string, runFastScar: V2Options['runFastScar']): Fin
             `scar ${id} machineGuard "${guard}" failed strict-test-assert: ${failure}.`, 'Make every guard test run and pass without skips or todos.');
         }
       }
+      if (file !== null && production.size > 0 && row['guards'] !== 'tooling' && ![...loadedFrom(graph, [file])].some((f) => production.has(f))) {
+        push('scars/guard-unwired', rel, idx + 1,
+          `scar ${id} is guarded by ${file}, which loads no code that a production entry point loads: it stays green when the bug comes back.`,
+          'Point machineGuard at a test of the code that runs, or set "guards": "tooling" when the scar is about CI, hooks or locks.');
+      }
       if (!retire) push('scars/missing-retire-rule', rel, idx + 1,
         `scar ${id} lacks safeToDeleteWhen.`, 'Record when a stronger model or compiler check makes this scar safe to delete.');
     }
@@ -95,9 +100,9 @@ function byFile(findings: readonly Finding[]): Map<string, Finding[]> {
 }
 export async function runV2(opts: V2Options): Promise<V2Result> {
   const env = opts.env ?? process.env, repo = opts.repo, cfg = loadV2Config(repo, env), src = listSources(repo, cfg.exclude, opts.paths);
-  const includeKit = opts.includeKitAstGrep === true, layers = readLayers(repo), ignored = new Set(src.trackedIgnored);
+  const layers = readLayers(repo), ignored = new Set(src.trackedIgnored);
   const bypass = opts.noCache || env['SISO_GATES_NO_CACHE'] === '1' || env['SISO_DOCTOR_NO_CACHE'] === '1';
-  const dir = bypass || !src.files.length ? null : cachePathOf(repo, env, JSON.stringify([opts.today, cfg, layers, includeKit]));
+  const dir = bypass || !src.files.length ? null : cachePathOf(repo, env, JSON.stringify([opts.today, cfg, layers]));
   const merged = new Map<string, CachedFile>(), dirty: string[] = [], entries = new Map<string, string>();
   for (const f of src.files) {
     if (dir) {
@@ -113,7 +118,7 @@ export async function runV2(opts: V2Options): Promise<V2Result> {
       today: opts.today, ...(opts.workers !== undefined ? { workers: opts.workers } : {}), ...(opts.paths ? { paths: opts.paths } : {}),
     }).then((r) => r.findings.map(asFinding).filter((x): x is Finding => x !== null));
   const [v1FindingsList, ownersDirty, jsDirty] = await Promise.all([
-    v1Task, lintOwnersSplit(repo, dirty.filter((f) => CODE.test(f)), includeKit, ignored),
+    v1Task, lintOwnersSplit(repo, dirty.filter((f) => CODE.test(f)), ignored),
     analyzeFilesParallel({ repo, files: dirty, today: opts.today, liveHosts: cfg.liveHosts, layers }),
   ]);
   const ownByFile = byFile(ownersDirty.v2), kitByFile = byFile(ownersDirty.kit);
@@ -130,7 +135,7 @@ export async function runV2(opts: V2Options): Promise<V2Result> {
     const c = merged.get(f);
     if (!c) continue;
     jsFindings.push(...c.js); exemptions.push(...c.ex); exemptionFindings.push(...c.exF); ownerFindings.push(...c.own);
-    if (includeKit) kitAstGrep.push(...c.kit);
+    if (opts.includeKitAstGrep) kitAstGrep.push(...c.kit);
     if (c.lexLine > 0) lexJsFiles.push({ file: f, line: c.lexLine });
   }
   const global: Finding[] = [...ciPhysicsFindings(repo, opts.paths, src.allVisible)];
@@ -138,7 +143,7 @@ export async function runV2(opts: V2Options): Promise<V2Result> {
     const graph = buildGraphFromFacts(repo, src.files, (f) => merged.get(f)?.graph ?? EMPTY_GRAPH);
     if (layers) jsFindings.push(...layerFindings(graph, layers));
     const hints = { visible: src.allVisible, declared: strings(cfg.v1['prodEntrypoints']) };
-    jsFindings.push(...cycleFindings(graph), ...deadExportFindings(repo, graph, hints), ...scarsFindings(repo, opts.runFastScar));
+    jsFindings.push(...cycleFindings(graph), ...deadExportFindings(repo, graph, hints), ...scarsFindings(repo, opts.runFastScar, graph, hints.declared));
     const head = headConfig(repo);
     global.push(...budgetFindings(exemptions, cfg.exemptionsMax, head?.exemptionsMax ?? null, CONFIG_FILE),
       ...excludeFindings(cfg.exclude, head ? head.exclude : null, CONFIG_FILE));

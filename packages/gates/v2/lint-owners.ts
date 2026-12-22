@@ -33,7 +33,7 @@ const ox: Record<string, string> = {
 export const oxOwner = (code: string): string | undefined => (Object.hasOwn(ox, code) ? ox[code] : undefined);
 /** The gate id that reports this ast-grep rule's matches (the kit's own run reports them again as ast-grep/<id>). */
 export const astGrepOwner = (ruleId: string): string | undefined => (Object.hasOwn(ast, ruleId) ? ast[ruleId] : undefined);
-const AST_FILTER = '^(' + Object.keys(ast).join('|') + ')$', SG_CFG = resolve(root, 'packages/gates/v2/sgconfig.yml');
+const SG_CFG = resolve(root, 'packages/gates/v2/sgconfig.yml');
 const OX_CFG = join(root, 'packages/lint/oxlint.json'), KIT_RULE_DIR = join(root, 'packages/lint/ast-grep/rules');
 const kitRuleIds = (): Set<string> => new Set(
   existsSync(KIT_RULE_DIR) ? readdirSync(KIT_RULE_DIR).filter((f) => f.endsWith('.yml')).map((f) => f.slice(0, -4)) : [],
@@ -82,7 +82,7 @@ function hashTree(p: string, out: string[]): void {
 }
 function tryNull<T>(fn: () => T): T | null { try { return fn(); } catch { return null; } }
 /** The key every entry shares, or null when the native tools cannot be identified (then nothing is cached). */
-export function lintOwnersToolKey(repo: string, includeKitRules: boolean): string | null {
+export function lintOwnersToolKey(repo: string): string | null {
   if (process.env['NAPI_RS_NATIVE_LIBRARY_PATH']) return null;
   return tryNull(() => {
     const sgScope = dirname(dirname(realpathSync(resolveBin(repo, 'ast-grep')))), oxPkg = dirname(dirname(realpathSync(resolveBin(repo, 'oxlint'))));
@@ -90,7 +90,7 @@ export function lintOwnersToolKey(repo: string, includeKitRules: boolean): strin
     const tools: string[] = [], rules: string[] = [];
     for (const p of [sgScope, oxPkg, join(dirname(oxPkg), '@oxlint')]) stampTree(p, tools);
     for (const p of [SG_CFG, OX_CFG, KIT_RULE_DIR, STRUCT_DIR, SELF]) hashTree(p, rules);
-    const parts = [SCHEMA, process.version, process.platform, process.arch, realpathSync(repo), includeKitRules, AST_FILTER, OX_ARGS, tools, rules];
+    const parts = [SCHEMA, process.version, process.platform, process.arch, realpathSync(repo), OX_ARGS, tools, rules];
     return sha256(JSON.stringify(parts));
   });
 }
@@ -142,12 +142,12 @@ function perFile(files: readonly string[], split: Split): Map<string, { v2: Find
   }
   return out;
 }
-export async function lintOwnersSplit(repo: string, files: readonly string[], includeKitRules = false,
+export async function lintOwnersSplit(repo: string, files: readonly string[],
   trackedIgnored: ReadonlySet<string> = new Set(), cache: LintCacheOptions = {}): Promise<Split> {
   if (files.length === 0) return { v2: [], kit: [] };
   const env = process.env, off = cache.noCache ?? (env['SISO_GATES_NO_CACHE'] === '1' || env['SISO_DOCTOR_NO_CACHE'] === '1');
-  const key = off ? null : lintOwnersToolKey(repo, includeKitRules);
-  if (key === null) return scanOwners(repo, files, includeKitRules, trackedIgnored);
+  const key = off ? null : lintOwnersToolKey(repo);
+  if (key === null) return scanOwners(repo, files, trackedIgnored);
   const dir = cache.dir ?? (env['SISO_LINT_OWNERS_CACHE_DIR'] || join(root, '.out/siso-v2-cache'));
   const hits: Split[] = [], miss: string[] = [], entries = new Map<string, { path: string; id: string }>();
   for (const f of files) {
@@ -156,7 +156,7 @@ export async function lintOwnersSplit(repo: string, files: readonly string[], in
     miss.push(f);
     if (entry) entries.set(f, entry);
   }
-  const fresh = miss.length ? await scanOwners(repo, miss, includeKitRules, trackedIgnored) : { v2: [], kit: [] };
+  const fresh = miss.length ? await scanOwners(repo, miss, trackedIgnored) : { v2: [], kit: [] };
   const split = miss.length ? perFile(miss, fresh) : null;
   for (const f of split ? miss : []) {
     const before = entries.get(f), found = split?.get(strip(f));
@@ -166,8 +166,9 @@ export async function lintOwnersSplit(repo: string, files: readonly string[], in
   }
   return { v2: [...hits.flatMap((h) => h.v2), ...fresh.v2], kit: [...hits.flatMap((h) => h.kit), ...fresh.kit] };
 }
-async function scanOwners(repo: string, files: readonly string[], includeKitRules: boolean, trackedIgnored: ReadonlySet<string>): Promise<Split> {
-  const v2: Finding[] = [], kit: Finding[] = [], kitIds = includeKitRules ? kitRuleIds() : null;
+/** One scan answers both askers, `siso-gates` (v2) and doctor (v2 and kit), so whichever runs second reads the cache. */
+async function scanOwners(repo: string, files: readonly string[], trackedIgnored: ReadonlySet<string>): Promise<Split> {
+  const v2: Finding[] = [], kit: Finding[] = [], kitIds = kitRuleIds();
   const add = (rule: string | undefined, file: unknown, line: unknown, message: unknown, fix: unknown, see: string, severity: Severity = 'error'): void => {
     if (!rule || typeof file !== 'string' || typeof line !== 'number' || typeof message !== 'string') return;
     v2.push({ gate: 'v2/' + rule.split('/')[0], rule, file: normalize(file), line, message,
@@ -179,14 +180,12 @@ async function scanOwners(repo: string, files: readonly string[], includeKitRule
     while (i < files.length && bytes < 256 * 1024) bytes += Buffer.byteLength(files[i++] ?? '') + 1;
     chunks.push(files.slice(start, i));
   }
-  const sgBase = includeKitRules ? ['scan', '-c', SG_CFG, '--json=compact', '--']
-    : ['scan', '-c', SG_CFG, '--filter', AST_FILTER, '--json=compact', '--'];
   let next = 0;
   const runChunk = async (): Promise<void> => {
     const paths = chunks[next++];
     if (!paths) return;
     const [matches, result] = await Promise.all([
-      runAsync(repo, 'ast-grep', [...sgBase, ...paths]),
+      runAsync(repo, 'ast-grep', ['scan', '-c', SG_CFG, '--json=compact', '--', ...paths]),
       runAsync(repo, 'oxlint', [...OX_ARGS, ...paths]),
     ]);
     if (!Array.isArray(matches)) throw new Error('ast-grep returned invalid diagnostics');
@@ -194,7 +193,7 @@ async function scanOwners(repo: string, files: readonly string[], includeKitRule
       if (!isRecord(m) || typeof m['ruleId'] !== 'string') throw new Error('invalid ast-grep finding');
       const n = field(field(m['range'], 'start'), 'line'), line = typeof n === 'number' ? n + 1 : undefined;
       add(ast[m['ruleId']], m['file'], line, m['message'], m['note'], 'packages/gates/v2/sgconfig.yml');
-      if (kitIds?.has(m['ruleId']) && typeof m['file'] === 'string' && line !== undefined) {
+      if (kitIds.has(m['ruleId']) && typeof m['file'] === 'string' && line !== undefined) {
         const file = normalize(m['file']).replace(/^\.\//, '');
         if (!isHidden(file) && !trackedIgnored.has(file)) {
           const note = typeof m['note'] === 'string' ? m['note'] : '';
