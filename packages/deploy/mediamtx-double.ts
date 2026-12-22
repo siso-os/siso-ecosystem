@@ -82,7 +82,7 @@ export function loadFixture(file: string, f: Fixture): Buffer {
 export type EventType = 'listening' | 'publishing' | 'ready' | 'unavailable' | 'drop' | 'stall' | 'closed'
 export interface MediaEvent { readonly type: EventType; readonly line: number; readonly proto: string | null; readonly path: string | null; readonly addr: string | null; readonly count: number; readonly text: string }
 const RULES: readonly { readonly type: EventType; readonly re: RegExp }[] = [
-  { type: 'listening', re: /\[(RTMP|SRT|API)\] listener opened on (\S+)/ },
+  { type: 'listening', re: /\[(\w+)\] (?:listener opened|started with listeners?) on (.+)$/ }, // any protocol: a wildcard one is refused
   { type: 'publishing', re: /\[(RTMP|SRT)\] \[conn [^\]]+\] is publishing to path '([^']+)'/ },
   { type: 'ready', re: /\[path ([^\]]+)\] stream is available and online/ },
   { type: 'unavailable', re: /\[path ([^\]]+)\] stream is not available anymore/ },
@@ -100,7 +100,7 @@ export function parseEvents(log: string | readonly string[]): MediaEvent[] {
       if (!m) continue
       const g1 = m[1] ?? null, g2 = m[2] ?? null
       const e = (over: Partial<MediaEvent>): MediaEvent => ({ type, line: i + 1, proto: null, path: null, addr: null, count: 0, text, ...over })
-      if (type === 'listening') out.push(e({ proto: g1, addr: g2 }))
+      if (type === 'listening') for (const a of (g2 ?? '').split(', ')) out.push(e({ proto: g1, addr: a.split(' ')[0] ?? null }))
       else if (type === 'publishing') out.push(e({ proto: g1, path: g2 }))
       else if (type === 'ready' || type === 'unavailable') out.push(e({ path: g1 }))
       else if (type === 'drop') out.push(e({ path: g1, count: Number(g2) }))

@@ -463,6 +463,40 @@ test('evaluateLandReadiness closes both merge-guard holes: never overrides red r
   }
 });
 
+test('a required check lands only when it ran and succeeded: skipped, neutral, stale and missing are refused', () => {
+  const baseSha = '1'.repeat(40), headSha = '2'.repeat(40), treeSha = '3'.repeat(40);
+  const land = (checks: readonly (readonly [string, string])[], requiredChecks: readonly string[], localOk: string | null = null) => evaluateLandReadiness({
+    pr: { number: 99, repo: 'org/repo', state: 'OPEN', headSha, baseRef: 'main', baseSha, remoteChecks: new Map(checks) },
+    requiredChecks,
+    localProof: localOk === null ? null : {
+      schema: LOCAL_PROOF_SCHEMA, ok: true, baseSha, headSha, mergeTree: treeSha, doctorOk: true, envHash: '4'.repeat(64),
+      checks: [{ name: localOk, ok: true }],
+    },
+    expectedMergeTree: treeSha, expectedBaseSha: baseSha,
+  });
+
+  for (const state of ['skipped', 'neutral', 'stale', 'SKIPPED']) {
+    const remote = land([['v3 gate', state], ['lint', 'success']], ['v3 gate']);
+    assert.equal(remote.ok, false, `remote: a required check that is ${state} must not land`);
+    assert.match(remote.reasons.join('\n'), /"v3 gate"/);
+    const local = land([['v3 gate', state]], ['v3 gate', 'client-ci-v3'], 'client-ci-v3');
+    assert.equal(local.ok, false, `local proof: an uncovered required check that is ${state} must not land`);
+    assert.match(local.reasons.join('\n'), /v3 gate/);
+  }
+  assert.equal(land([['lint', 'success']], ['v3 gate']).ok, false);
+
+  // The local proof itself ran the check, so a skipped remote copy of it changes nothing.
+  assert.equal(land([['v3 gate', 'skipped']], ['v3 gate'], 'v3 gate').ok, true);
+  // A job nobody requires may be skipped by design (a PR never runs the release jobs).
+  assert.equal(land([['fast', 'success'], ['certify', 'skipped']], ['fast']).ok, true);
+
+  // With no --require list nobody has said which checks matter, so a skipped one cannot be waved through.
+  const unnamed = land([['fast', 'success'], ['certify', 'skipped']], []);
+  assert.equal(unnamed.ok, false);
+  assert.match(unnamed.reasons.join('\n'), /--require/);
+  assert.equal(land([['fast', 'success']], []).ok, true);
+});
+
 test('landMain --local-proof fetches refs/pull/<N>/head into origin/pr/<N> and verifies speculative mergeTree', (t) => {
   const bare = mkdtempSync(join(tmpdir(), 'siso-ci-land-bare-'));
   const work = makeTempRepo(t, 'siso-ci-land-work-');

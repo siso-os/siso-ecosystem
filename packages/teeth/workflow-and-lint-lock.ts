@@ -507,6 +507,8 @@ function shardedSteps(file: string, jobs: ReturnType<typeof workflowJobs>): Find
 
 /** verify's CI clock: `npm run verify:ci`, `npm run verify -- --ci` or siso-check.ts --ci. */
 const CI_CLOCK = /\bnpm\s+run\s+verify(?::ci\b|\s+--\s+(?:[^\n]*\s)?--ci\b)|siso-check\.ts\s+(?:[^\n]*\s)?--ci\b/;
+/** The one way to pass --certifying: only a run that writes the flywheel receipt may skip checking for it. */
+const CERTIFYING_ARG = "${{ github.event_name == 'workflow_dispatch' && inputs.certify && '-- --certifying' || '' }}";
 /** The CI clock leaves the gold suites to a test:cold after it in its job and the live re-proofs to some job's steps. */
 function ciClock(file: string, jobs: ReturnType<typeof workflowJobs>): Finding[] {
   const all = jobs.flatMap((j) => j.runs.map((r) => uncommented(r.text)));
@@ -514,7 +516,12 @@ function ciClock(file: string, jobs: ReturnType<typeof workflowJobs>): Finding[]
   const out: Finding[] = [];
   for (const j of jobs) {
     for (const [k, r] of j.runs.entries()) {
-      if (!CI_CLOCK.test(uncommented(r.text))) continue;
+      const text = uncommented(r.text);
+      if (!CI_CLOCK.test(text)) continue;
+      if (text.replace(CERTIFYING_ARG, '').includes('--certifying')) {
+        out.push(finding('workflow-lock', 'workflow/ci-clock', file, r.line, 'verify leaves out the flywheel receipt check outside a certification run: uncertified code stays green.',
+          `pass it as \`${CERTIFYING_ARG}\`.`));
+      }
       const cold = j.runs.slice(k + 1).some((x) => TEST_CMD.test(uncommented(x.text)));
       const lost = [
         cold ? '' : `no test:cold follows it in job ${j.name}, so the gold suites never run`,

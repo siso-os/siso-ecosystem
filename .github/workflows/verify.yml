@@ -236,7 +236,8 @@ jobs:
       - run: npm run typecheck
       # The CI clock: proofs checked fresh (the proofs matrix re-proves them live) and no gold-suites (test:cold runs them);
       # verify's full clock ran both here twice over (run 48753426943: prove 159 s, gold-suites 142 s). workflow/ci-clock.
-      - run: npm run verify:ci
+      # A certification run writes the flywheel receipt, so only that run leaves the receipt check out.
+      - run: npm run verify:ci ${{ github.event_name == 'workflow_dispatch' && inputs.certify && '-- --certifying' || '' }}
       - run: npm run test:cold
       # Seed the default-branch cache that new PR refs can restore. Scanner checks rule and deny digests.
       - id: oss_history
@@ -293,7 +294,6 @@ jobs:
             fast-warm-${{ runner.os }}-${{ runner.arch }}-24.22.3-
       # Install scripts stay off; only ast-grep's binary link step is rebuilt (skipped on exact lockfile cache hit).
       - *install-nm
-      - run: node bin/siso-flywheel-fresh.ts
       - run: npm run locks
       - run: node packages/truth/bin/siso-prove.ts --repo . --check
       # Detect changed surfaces so bwrap and scanner installs only run when a PR touches those surfaces.
@@ -359,6 +359,8 @@ jobs:
           exit "$fail"
         env:
           SISO_OSS_DENY: ${{ secrets.SISO_OSS_DENY }}
+      # Last: an uncertified change still cannot merge, but its author first sees what the real checks found.
+      - run: node bin/siso-flywheel-fresh.ts
   # The live re-proofs run beside heavy, not after its suite: on a 2-core runner both provers after test:cold outran
   # heavy's 30 minutes (run 48738558761). Sharded 8 ways so wall time stays ~60 s. The workflow lock keeps the matrix
   # whole (1/8..8/8, nothing excluded), and fail-fast is off so every shard reports.

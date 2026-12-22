@@ -135,6 +135,14 @@ export function layerFindings(g: Graph, layers: Layers): Finding[] {
   }
   return out;
 }
+/** Every file that runs when `roots` load. A type-only import runs nothing. */
+export function loadedFrom(g: Graph, roots: readonly string[]): Set<string> {
+  const next = new Map<string, string[]>();
+  for (const e of g.edges) if (!e.typeOnly) { const to = next.get(e.from); if (to) to.push(e.to); else next.set(e.from, [e.to]); }
+  const loaded = new Set(roots.filter((f) => g.exports.has(f)));
+  for (const file of loaded) for (const to of next.get(file) ?? []) loaded.add(to);
+  return loaded;
+}
 export function cycleFindings(g: Graph): Finding[] {
   const adj = new Map<string, Array<{ to: string; line: number }>>();
   for (const e of g.edges) if (!e.typeOnly) adj.set(e.from, [...(adj.get(e.from) ?? []), { to: e.to, line: e.line }]);

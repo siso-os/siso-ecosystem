@@ -164,6 +164,14 @@ test('--ci: every verify wall but gold-suites (CI\'s test:cold runs them); recei
   assert.match(r.stderr, /pick one of --fast, --inner, --push, --ci, --cert, --full/);
 });
 
+test('--ci --certifying: only the receipt this run is about to write is left out', () => {
+  const ci = ciSteps(KIT_ROOT).map((s) => s.name);
+  assert.deepEqual(ciSteps(KIT_ROOT, true).map((s) => s.name), ci.filter((n) => n !== 'flywheel-fresh'));
+  const r = runTs('bin/siso-check.ts', ['--push', '--certifying']);
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /--certifying only goes with --ci/);
+});
+
 test('--cert: every verify wall but bench, flywheel-fresh and gold-suites (pass^k runs the suite); receipts checked fresh', () => {
   const push = pushSteps(KIT_ROOT).map((s) => s.name);
   const cert = certSteps(KIT_ROOT);

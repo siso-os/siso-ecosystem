@@ -7,7 +7,7 @@
    "corpus/infra/oss-physics-breakers.json": "ba19c39017718540",
    "corpus/infra/providers.json": "b6ebf300a53e1761",
    "packages/radar/candidates.json": "d40e5bcc9a26ddf8",
-   "packages/radar/benchmarks.json": "89262836fe29783d",
+   "packages/radar/benchmarks.json": "149da6c11cf9aa8c",
    "IMPOSSIBLE-GOALS.json": "4a07b0844e53605a"
   },
   "stratum13Atoms": 14
