@@ -139,7 +139,34 @@
    "ideal": "The rules that must never break are proven for every case, for the price of a test.",
    "needs": [
     "form/data-shape"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Prove the design where many things happen at once. Amazon did so for 10 large systems. One fault needed 35 steps to appear, and no test had found it.",
+     "sure": "shown",
+     "from": "https://lamport.azurewebsites.net/tla/formal-methods-amazon.pdf"
+    },
+    {
+     "says": "It costs less than people think. Engineers there got useful results within 2 to 3 weeks of starting to learn it.",
+     "sure": "shown",
+     "from": "https://lamport.azurewebsites.net/tla/formal-methods-amazon.pdf"
+    },
+    {
+     "says": "Compare the running code with the proven design, or the two drift apart.",
+     "sure": "held",
+     "from": "packages/formal/ledger-trace-replay.ts"
+    },
+    {
+     "says": "Only what you wrote down is proven. Three proven systems still had 16 faults, all in what had been taken for granted.",
+     "sure": "shown",
+     "from": "https://www.cs.purdue.edu/homes/pfonseca/papers/eurosys2017-dsbugs.pdf"
+    }
+   ],
+   "gap": "We have proven two designs: writing once when something is repeated, and going live. Money and access rights have none.",
+   "failed": [
+    "Believing that proven means free of faults: https://www.cs.purdue.edu/homes/pfonseca/papers/eurosys2017-dsbugs.pdf"
+   ],
+   "next": "Let an agent write the design of our access rights in a form that can be proven, and see what it finds."
   },
   {
    "id": "truth/rare-orders",
@@ -218,7 +245,39 @@
    "ideal": "The only way to pass is to do the job.",
    "needs": [
     "truth/tests-that-test"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Expect it. In 128 tries at one set of research tasks a strong model tricked the scoring 39 times.",
+     "sure": "shown",
+     "from": "https://metr.org/blog/2025-06-05-recent-reward-hacking/"
+    },
+    {
+     "says": "Give it a job that cannot be done honestly. Any pass then shows you a trick.",
+     "sure": "shown",
+     "from": "https://arxiv.org/abs/2510.20270"
+    },
+    {
+     "says": "Put the old fault back, and demand that the check notices.",
+     "sure": "held",
+     "from": "packages/vaccines/bin/siso-scar-guards.ts"
+    },
+    {
+     "says": "The checks that decide a merge cannot be weakened quietly.",
+     "sure": "held",
+     "from": "rules.json#enforcement-locks"
+    },
+    {
+     "says": "Look at the work, not only at the pass. People who keep these projects would refuse about half of the changes that passed all tests.",
+     "sure": "shown",
+     "from": "https://metr.org/notes/2026-03-10-many-swe-bench-passing-prs-would-not-be-merged-into-main/"
+    }
+   ],
+   "gap": "Our checks find tricks we have already seen. A new one is found by a person, if at all.",
+   "failed": [
+    "Taking the worker's word that it is done: corpus/strata/19-agents-at-work.json#S19-026"
+   ],
+   "next": "Pay for a trick: give an agent the job of passing our checks with broken code, and turn every success into a new check."
   },
   {
    "id": "truth/models-as-judges",
@@ -232,7 +291,34 @@
    "ideal": "The judge agrees with careful people as often as they agree with each other, and we know where it does not.",
    "needs": [
     "truth/facts-or-guesses"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Use a model where a person would otherwise have to read. A strong one agreed with people over 80% of the time, as often as people agree with each other.",
+     "sure": "shown",
+     "from": "https://arxiv.org/abs/2306.05685"
+    },
+    {
+     "says": "Show each pair twice, in both orders. Judges lean towards the place, towards longer answers and towards their own work.",
+     "sure": "shown",
+     "from": "https://arxiv.org/abs/2306.05685"
+    },
+    {
+     "says": "Let a different family of models judge. Models recognise what they wrote themselves, and prefer it.",
+     "sure": "shown",
+     "from": "https://arxiv.org/abs/2404.13076"
+    },
+    {
+     "says": "First compare the judge with marks given by people.",
+     "sure": "said",
+     "from": "https://www.youtube.com/watch?v=SHMCGrNJJGc&t=618s"
+    }
+   ],
+   "gap": "A judge cannot mark what it does not know, and it does not tell you so.",
+   "failed": [
+    "Asking a model whether a finance report was right. It failed all 13, because its own knowledge was out of date: https://www.youtube.com/watch?v=Xfl50508LZM&t=3770s"
+   ],
+   "next": "Mark fifty pieces of work by hand once. Test every new judge on them before anybody believes it."
   },
   {
    "id": "truth/real-users",

@@ -157,7 +157,36 @@
     "too much text"
    ],
    "ideal": "The fewest words that leave no question.",
-   "needs": []
+   "needs": [],
+   "today": [
+    {
+     "says": "Cut. With half the words the same site scored 58% better for ease of use, and 124% better when it was also easy to scan and free of praise.",
+     "sure": "shown",
+     "from": "https://www.nngroup.com/articles/concise-scannable-and-objective-how-to-write-for-the-web/"
+    },
+    {
+     "says": "Write for people who scan. 79% of readers did, and only 16% read word by word.",
+     "sure": "shown",
+     "from": "https://www.nngroup.com/articles/how-users-read-on-the-web/"
+    },
+    {
+     "says": "Break up any sentence longer than 25 words.",
+     "sure": "said",
+     "from": "https://insidegovuk.blog.gov.uk/2014/08/04/sentence-length-why-25-words-is-our-limit/"
+    },
+    {
+     "says": "Let a button say what it does, with a verb and a thing.",
+     "sure": "said",
+     "from": "corpus/strata/11-design-system-and-universal-knowledge.json#S11-UI-P0029"
+    },
+    {
+     "says": "When something fails, say what happened and what to do next. Never show only a code.",
+     "sure": "said",
+     "from": "corpus/strata/11-design-system-and-universal-knowledge.json#S11-UI-P0039"
+    }
+   ],
+   "gap": "Nothing here reads the words on a screen before people do.",
+   "next": "Take our own busiest screen, halve its words, and time people doing the same task on both."
   }
  ]
 }

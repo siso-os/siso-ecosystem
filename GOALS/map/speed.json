@@ -116,7 +116,41 @@
    "needs": [
     "truth/real-users",
     "trust/undo"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Go out in waves: one machine, then a few, then the rest. Wait after each step and look.",
+     "sure": "said",
+     "from": "https://aws.amazon.com/builders-library/automating-safe-hands-off-deployments/"
+    },
+    {
+     "says": "Let the numbers take it back without asking anybody.",
+     "sure": "said",
+     "from": "https://aws.amazon.com/builders-library/automating-safe-hands-off-deployments/"
+    },
+    {
+     "says": "Make sure that the old and the new version can run side by side, because for a while they will.",
+     "sure": "said",
+     "from": "https://aws.amazon.com/builders-library/automating-safe-hands-off-deployments/"
+    },
+    {
+     "says": "The way back is always open here. A stop switch holds every step forward and never a step back.",
+     "sure": "held",
+     "from": "packages/deploy/release-gate.ts"
+    },
+    {
+     "says": "The server fetches a signed release itself. Nobody outside needs a way in.",
+     "sure": "held",
+     "from": "packages/deploy/pull-deploy.ts"
+    }
+   ],
+   "gap": "With few visitors the numbers stay silent, and a slow start tells us nothing.",
+   "disagree": {
+    "one": "Go slowly. Watching a small group first is what catches the fault: https://sre.google/workbook/canarying-releases/",
+    "other": "Go fast. Small changes on one automatic path are both quicker and safer: corpus/strata/07-canon-pillars-distillation.json#accelerate-cd",
+    "settle": "For every fault that reached people, write down whether a slower start would have shown it."
+   },
+   "next": "Send a robot visitor through the main path in the first minute after every release, and go back if it fails."
   },
   {
    "id": "speed/small-steps",
