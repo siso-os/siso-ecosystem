@@ -250,7 +250,9 @@ export async function runSuite(o: SuiteOptions): Promise<SuiteResult> {
           }
           o.collectTrace(res.file, { inputs: specs, ms: res.ms, result: 'pass' });
         }
-        if (row.legacy && clean && s.stored && (inputs === row.graphInputs || covers(root, row.graphInputs, inputs))) shareable.push({ row, ms: res.ms });
+        if (row.legacy && clean && s.stored && (inputs === row.graphInputs || covers(root, row.graphInputs, inputs))) {
+          shareable.push({ row, ms: res.ms });
+        }
         const why = nested ? `ran untraced: it execs ${nested} itself, and tracers do not nest` : untraced ? `untraced: it execs ${untraced}` : '';
         results.set(res.file, { result: res, settled: { ...s, note: [why, s.note].filter(Boolean).join('; ') } });
       }
