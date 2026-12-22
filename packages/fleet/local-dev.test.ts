@@ -37,7 +37,7 @@ test('runShip runs check --push and oss-check with the private list, fails when 
     'package.json': { type: 'module' },
     'deny.txt': 'fixture-only',
     'bin/siso-flywheel-fresh.ts': 'process.exitCode = 1;', // the merge queue certifies releases: ship never asks
-    'packages/truth/bin/siso-prove.ts': 'process.exitCode = 1;', // the pull request proves live what it changed: nor this
+    'packages/truth/bin/siso-prove.ts': 'process.exitCode = 1;', // the pull request proves every feature live: nor this
     'bin/siso-check.ts': "import { writeFileSync } from 'node:fs'; writeFileSync('check.args', process.argv.slice(2).join(' '));",
     'bin/siso-oss-check.ts': "import { writeFileSync } from 'node:fs'; writeFileSync('oss.args', process.argv.slice(2).join(' ')); process.exitCode = 0;",
   });

@@ -17,12 +17,3 @@ export function proveCosts(repo: string, ids: readonly string[]): (id: string) =
   const median = sorted[Math.floor(sorted.length / 2)] ?? 1;
   return (id) => known.get(id) ?? median;
 }
-
-/** One runner's share: 200 s of proofs, about 100 s with two at a time. */
-const SHARD_MS = 200_000;
-/** The matrix that proves features of these costs: `1/n` to `n/n`, one runner per share and at most 8; none for none. */
-export function proofShards(costs: readonly number[]): string[] {
-  if (costs.length === 0) return [];
-  const total = costs.reduce((a, b) => a + b, 0), n = Math.min(8, costs.length, Math.max(1, Math.ceil(total / SHARD_MS)));
-  return Array.from({ length: n }, (_, k) => `${k + 1}/${n}`);
-}

@@ -1,12 +1,10 @@
 #!/usr/bin/env node
 // siso-prove: writes .siso/receipts/features/<id>.json (feature-map.schema.json $defs/receipt) for each feature. The ONE prover.
-//   siso-prove.ts [--repo .] [--only ID | --changed BASE] [--shard i/n] [--jobs N] [--check | --verify-live | --plan]
+//   siso-prove.ts [--repo .] [--only ID] [--shard i/n] [--jobs N] [--check | --verify-live]
 // A receipt records two verifier runs (exit + node:test harness verdict), the inputs hash of the feature's paths, and
 // which planted mutants (feature.planted, ids in mutants.json whose test must equal the verifier) were KILLED by
-// siso-ach-mutate --only. `proven` is never written: featureProven derives it. No receipt is committed: a pull request
-// proves live what it changed, the merge queue proves every feature, and a release carries its receipts.
-// --changed BASE takes the features whose files, map row or planted mutants differ from where HEAD left BASE. --plan runs
-// nothing: it prints `shards=["1/n",..]` for a CI matrix, as many as the expected time needs ([] when nothing changed).
+// siso-ach-mutate --only. `proven` is never written: featureProven derives it. No receipt is committed: every
+// pull request and merge proves every feature live, and a release carries its receipts.
 // --check runs no verifier and writes nothing: it only compares the receipts on disk with the tree, and exits 1 when any
 // feature is unproven (no receipt, stale hash, red run, or a planted mutant alive). --verify-live proves, then (every run
 // done) checks each receipt against the tree once more, so a verifier that rewrote another feature's inputs leaves that
@@ -22,8 +20,7 @@ import { inShard, isRecord, mapBounded, parseJson, parseShard, readJsonFile } fr
 import { inputsSha, walk } from '../lib/inputs.ts';
 import { failTail, runCmd, tail } from '../lib/run.ts';
 import { harnessVerdict, pinTap } from '../lib/harness.ts';
-import { changedFeatures } from '../lib/changed-features.ts';
-import { proofShards, proveCosts } from '../lib/prove-cost.ts';
+import { proveCosts } from '../lib/prove-cost.ts';
 
 const MUTATE = fileURLToPath(new URL('./siso-ach-mutate.ts', import.meta.url));
 const usage = (m: string): never => { console.error(`siso-prove: ${m}`); process.exit(2); };
@@ -68,18 +65,16 @@ function runsTest(verifier: string, test: unknown): boolean {
 }
 
 type Opts = {
-  repo?: string; only?: string; changed?: string; check?: boolean; 'verify-live'?: boolean; plan?: boolean; jobs?: string; shard?: string;
+  repo?: string; only?: string; check?: boolean; 'verify-live'?: boolean; jobs?: string; shard?: string;
 };
 let v: Opts = {};
 try {
   v = parseArgs({ options: {
     repo: { type: 'string', default: '.' }, only: { type: 'string' }, check: { type: 'boolean' }, 'verify-live': { type: 'boolean' },
-    jobs: { type: 'string', default: '1' }, shard: { type: 'string' }, changed: { type: 'string' }, plan: { type: 'boolean' },
+    jobs: { type: 'string', default: '1' }, shard: { type: 'string' },
   } }).values;
 } catch (e) { usage(String(e)); }
-if ([v.check, v['verify-live'], v.plan].filter(Boolean).length > 1) usage('--check and --plan run nothing, --verify-live runs every verifier: pick one');
-if (v.only && v.changed !== undefined) usage('--only names one feature; --changed finds them: pick one');
-if (v.plan && v.shard) usage('--plan decides the shards: leave out --shard');
+if (v.check && v['verify-live']) usage('--check runs nothing, --verify-live runs every verifier: pick one');
 const jobs = Number(v.jobs ?? '1');
 if (!Number.isInteger(jobs) || jobs < 1 || jobs > 16) usage(`--jobs ${v.jobs ?? ''}: a whole number from 1 to 16`);
 const shard = v.shard === undefined ? null : parseShard(v.shard) ?? usage(`--shard ${v.shard}: i/n with 1 <= i <= n <= 64`);
@@ -87,11 +82,8 @@ if (shard && v.only) usage('--only names one feature; --shard picks a share of t
 const repo = resolve(v.repo ?? '.');
 const fm = parseFeatureMap(readOrNull(join(repo, 'feature-map.json')));
 if (!fm.ok) usage(fm.error);
-const named = fm.ok ? fm.value.features.filter((f) => !v.only || f.id === v.only) : [];
-if (v.only && !named.length) usage(`--only ${v.only}: no such feature`);
-const since = v.changed === undefined ? null : changedFeatures(repo, v.changed, named);
-if (since !== null && !since.ok) usage(since.error);
-const listed = since?.ok ? since.value : named;
+const listed = fm.ok ? fm.value.features.filter((f) => !v.only || f.id === v.only) : [];
+if (v.only && !listed.length) usage(`--only ${v.only}: no such feature`);
 // CI's shards balance on what each live proof is known to cost, not on position in the map.
 const cost = proveCosts(repo, listed.map((f) => f.id));
 const sharded = shard ? inShard(listed, shard, (f) => cost(f.id)) : listed;
@@ -100,10 +92,6 @@ const mutantRows = typeof mutantFile === 'object' && mutantFile !== null && 'mut
 const mutantTest = new Map<string, unknown>();
 for (const m of mutantRows) if (typeof m === 'object' && m !== null && 'id' in m && 'test' in m && typeof m.id === 'string') mutantTest.set(m.id, m.test);
 
-if (v.plan) {
-  console.log(`shards=${JSON.stringify(proofShards(listed.map((f) => cost(f.id))))}`);
-  process.exit(0);
-}
 const receiptFile = (f: Feature): string => join(repo, RECEIPTS_DIR, `${f.id}.json`);
 /** The verdict line for `f` given its receipt and the tree's current inputs hash. */
 function verdict(f: Feature, receipt: Receipt | null, now: string): { readonly proven: boolean; readonly line: string } {
