@@ -5,7 +5,7 @@ A mistake is fixed in the lowest layer that can stop it (type, lint rule, gate, 
 
 ## Commands
 
-Bedrock is all we know about building software: `GOALS/BEDROCK.md`. Clients: `GOALS/BUILD-ON-BEDROCK.md`.
+Bedrock is the search for the perfect form of software: `GOALS/BEDROCK.md`. Clients: `GOALS/BUILD-ON-BEDROCK.md`.
 Start any task: `npm run ctx <slice>` -> edit -> `npm run check:fast -- <files>` -> `npm run verify`.
 
 - `node bin/siso.ts <new|check|map|query|reason|store|cockpit|adopt|reality|gq023|spell|ship|x>`: one entry to every CLI.
