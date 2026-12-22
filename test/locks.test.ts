@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { isRecord, parseJson } from '../packages/contract/contract.api.ts';
@@ -247,18 +248,30 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
     ['gate a required step behind if: false', (d) => edit(d, WF, / {6}- run: npm run verify:ci .*\n/, '      - if: false\n        run: npm run verify:ci\n'),
       'workflow/job-disabled'],
     // The proofs matrix: a shard no job runs leaves a quarter of the features unproven under a green check.
-    ['drop pre-merge release freshness', (d) => edit(d, WF, '      - run: node bin/siso-flywheel-fresh.ts\n', ''), 'workflow/fast-job'],
+    ['drop pre-merge release freshness', (d) => edit(d, WF, '  certified:\n', '  certified-disabled:\n'), 'workflow/certify-gate'],
+    ['drop plan job check', (d) => edit(d, WF, /node bin\/siso-flywheel-fresh\.ts plan[^\n]*/, 'echo skip'), 'workflow/certify-gate'],
+    ['drop assemble record step', (d) => edit(d, WF, /node bin\/siso-flywheel-fresh\.ts record[^\n]*/, 'echo skip'), 'workflow/certify-gate'],
+    ['drop tag actions read permission', (d) => edit(d, WF, '      actions: read\n      contents: write\n',
+      '      contents: write\n'), 'workflow/certify-gate'],
+    ['drop tag artifact verification', (d) => edit(d, WF, /node bin\/siso-flywheel-fresh\.ts verify-artifact[^\n]*/, 'echo skip'), 'workflow/certify-gate'],
+    ['certified omits router state check', (d) => edit(d, WF, /case "\$ROUTER_STATE" in/, 'case "ok" in'), 'workflow/certify-gate'],
+    ['certified drops a certify job from needs', (d) => edit(d, WF,
+      'needs: [plan, certify-prepare, certify-pass-k, certify-verify, certify-mutants, certify-audit, certify-assemble]',
+      'needs: [plan, certify-prepare, certify-pass-k, certify-verify, certify-mutants, certify-audit]'), 'workflow/certify-gate'],
+    ['switch certify-pass-k off', (d) => edit(d, WF,
+      "  certify-pass-k:\n    needs: [certify-prepare]\n"
+        + "    if: (github.event_name == 'workflow_dispatch' && inputs.certify) || github.event_name == 'merge_group'\n",
+      '  certify-pass-k:\n    needs: [certify-prepare]\n    if: false\n'), 'workflow/job-disabled'],
     ['prove one shard by hand', (d) => edit(d, WF, '--jobs 2 --shard ${{ matrix.shard }}', '--jobs 2 --shard 1/8'), 'workflow/proof-shard'],
     ['drop a shard from the matrix', (d) => edit(d, WF, 'shard: [1/8, 2/8, 3/8, 4/8, 5/8, 6/8, 7/8, 8/8]', 'shard: [1/8, 2/8, 3/8, 4/8, 5/8, 6/8, 7/8]'), 'workflow/proof-shard'],
     ['exclude a shard from the matrix', (d) => edit(d, WF, '        shard: [1/8, 2/8, 3/8, 4/8, 5/8, 6/8, 7/8, 8/8]\n', '        shard: [1/8, 2/8, 3/8, 4/8, 5/8, 6/8, 7/8, 8/8]\n        exclude:\n          - shard: 8/8\n'),
       'workflow/proof-shard'],
-    ['switch a certify job off', (d) => edit(d, WF, "  certify-pass-k:\n    needs: [certify-prepare]\n    if: github.event_name == 'workflow_dispatch' && inputs.certify\n", '  certify-pass-k:\n    needs: [certify-prepare]\n    if: false\n'), 'workflow/job-disabled'],
     ['shard the live re-proof by a matrix key that lists nothing', (d) => edit(d, WF, 'prove:verify-live -- --jobs 2 --shard ${{ matrix.shard }}', 'prove:verify-live -- --jobs 2 --shard ${{ matrix.part }}'),
       'workflow/proof-shard'],
     ['run the CI clock with no test:cold after it', (d) => edit(d, WF, '      - run: npm run test:cold\n', ''), 'workflow/ci-clock'],
     ['run test:cold before the CI clock', (d) => edit(d, WF, /( {6}- run: npm run verify:ci .*\n)( {6}- run: npm run test:cold\n)/, '$2$1'),
       'workflow/ci-clock'],
-    ['skip the receipt check on every CI run', (d) => edit(d, WF, /npm run verify:ci .*\n/, 'npm run verify:ci -- --certifying\n'),
+    ['skip the receipt check on every CI run', (d) => edit(d, WF, /npm run verify:ci\n/, 'npm run verify:ci -- --certifying\n'),
       'workflow/ci-clock'],
     ['drop the live re-proof under the CI clock', (d) => edit(d, WF, / {6}- run: npm run prove:verify-live .*\n/, ''),
       'workflow/ci-clock'],
@@ -285,8 +298,8 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
       if (name === 'drop pre-merge release freshness' || name === 'drop the live re-proof under the CI clock') {
         const diagnostic = checkLocks(dir).find(f => f.rule === rule);
         assert.ok(diagnostic?.message && diagnostic.fix, 'the failed workflow must show the problem and a repair');
-        assert.match(diagnostic.message, name.startsWith('drop pre-merge') ? /enforcement tree/ : /docs\/receipts/);
-        assert.match(diagnostic.fix, name.startsWith('drop pre-merge') ? /siso-flywheel-fresh/ : /prove:verify-live/);
+        assert.match(diagnostic.message, name.startsWith('drop pre-merge') ? /certified/ : /docs\/receipts/);
+        assert.match(diagnostic.fix, name.startsWith('drop pre-merge') ? /certified/ : /prove:verify-live/);
       }
       const says = ATTACK_SAYS[name];
       if (says) assert.match(checkLocks(dir).find((f) => f.rule === rule)?.message ?? '', says, `${name}: the finding names the cause`);
@@ -295,6 +308,71 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
       caught.push(name);
     }
     recordScore('locks', { attacks: ATTACKS.length, caught: caught.length, names: caught });
+  });
+
+  test('the certified job script enforces every merge_group rule and passes pull_request', () => {
+    const wf = readFileSync(join(BEDROCK, WF), 'utf8');
+    const block = wf.slice(wf.indexOf('\n  certified:'));
+    const marker = '        run: |\n';
+    const start = block.indexOf(marker);
+    assert.ok(start > 0, 'certified has run block');
+    const script = block.slice(start + marker.length).split('\n').map((l) => l.replace(/^ {10}/, '')).join('\n');
+    const run = (env: Record<string, string>) =>
+      spawnSync('bash', ['-eu', '-c', script], { encoding: 'utf8', env: { PATH: process.env['PATH'] ?? '', ...env } });
+    const baseEnv = {
+      EVENT_NAME: 'merge_group', PLAN_RESULT: 'success', PLAN_CERTIFY: 'true', PLAN_BLOCKED: 'false',
+      PLAN_REASON: 'plane changed', PLAN_FIX: '',
+      PREPARE_RESULT: 'success', PASS_K_RESULT: 'success', VERIFY_RESULT: 'success',
+      MUTANTS_RESULT: 'success', AUDIT_RESULT: 'success', ASSEMBLE_RESULT: 'success', ROUTER_STATE: 'work',
+    };
+    assert.equal(run({ ...baseEnv, EVENT_NAME: 'pull_request', PLAN_RESULT: 'skipped' }).status, 0);
+    assert.equal(run({ ...baseEnv, PLAN_CERTIFY: 'false', PREPARE_RESULT: 'skipped' }).status, 0);
+    assert.equal(run(baseEnv).status, 0);
+    const blocked = run({
+      ...baseEnv, PLAN_CERTIFY: 'false', PLAN_BLOCKED: 'true',
+      PLAN_REASON: 'v1.0.0 is already tagged', PLAN_FIX: 'node bin/siso.ts release patch',
+    });
+    assert.equal(blocked.status, 1);
+    assert.match(blocked.stdout, /node bin\/siso\.ts release patch/);
+    for (const key of ['PREPARE_RESULT', 'PASS_K_RESULT', 'VERIFY_RESULT', 'MUTANTS_RESULT', 'AUDIT_RESULT', 'ASSEMBLE_RESULT']) {
+      for (const bad of ['skipped', 'cancelled', 'failure']) {
+        const r = run({ ...baseEnv, [key]: bad });
+        assert.equal(r.status, 1, `${key}=${bad} must fail certified`);
+      }
+    }
+    assert.equal(run({ ...baseEnv, ROUTER_STATE: 'blocked' }).status, 1);
+    assert.equal(run({ ...baseEnv, ROUTER_STATE: '' }).status, 1);
+    assert.equal(run({ ...baseEnv, PLAN_RESULT: 'failure' }).status, 1);
+  });
+
+  test('the tag job on an ordinary commit without matching artifact neither tags nor turns main red', (t) => {
+    const wf = readFileSync(join(BEDROCK, WF), 'utf8');
+    const tagStart = wf.indexOf('\n  tag:'), tagEnd = wf.indexOf('\n  rehearsal:');
+    const block = wf.slice(tagStart, tagEnd);
+    const marker = '        run: |\n';
+    const script = block.slice(block.indexOf(marker) + marker.length).split('\n').map((l) => l.replace(/^ {10}/, '')).join('\n');
+    const binDir = mkdtempSync(join(tmpdir(), 'siso-fake-gh-'));
+    t.after(() => rmSync(binDir, { recursive: true, force: true }));
+    const calls = join(binDir, 'calls.log');
+    writeFileSync(join(binDir, 'gh'), `#!/usr/bin/env bash
+echo "$*" >> "${calls}"
+case "$*" in
+  *matching-refs/tags/v*) echo 0 ;;
+  *actions/artifacts*) echo "" ;;
+  *) echo "unexpected gh call: $*" >&2; exit 9 ;;
+esac
+`, { mode: 0o755 });
+    const r = spawnSync('bash', ['-eu', '-c', script], {
+      cwd: BEDROCK, encoding: 'utf8',
+      env: {
+        PATH: `${binDir}:${process.env['PATH'] ?? ''}`,
+        GITHUB_REF: 'refs/heads/main', GITHUB_REPOSITORY: 'owner/repo',
+        GITHUB_SHA: '1'.repeat(40), RUNNER_TEMP: binDir, GH_TOKEN: 'dummy',
+      },
+    });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /^::notice::no tag: no passing merge_group certify-/m);
+    assert.doesNotMatch(readFileSync(calls, 'utf8'), /git\/refs|release create/);
   });
 
   test('the CLI exits 0 on bedrock HEAD, 1 with file:line and Fix on an attacked copy; the template alone is clean', () => {

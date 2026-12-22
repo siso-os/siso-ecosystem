@@ -9,7 +9,7 @@ no ratchet drifts upward a little at a time and no single change ever looks guil
 ## Decision
 - Clock A, the inner loop (per edit and per PR): tsgo incremental, oxlint and ast-grep on changed files, the affected
   gates, and the affected tests. Each per-file tool runs at p50 <= 250 ms. Inner `siso verify` p95 <= 5 s. [DERIVED: threshold set by this ADR]
-- Clock B, trunk and nightly (`siso verify --full`): radar, skill evals, god-questions, flywheel-fresh, doc-gc,
+- Clock B, trunk and nightly (`siso verify --full`): radar, skill evals, god-questions, doc-gc,
   unsourced-numbers, stack, repo-map, mutants, DST explore and crucible. Nothing that ignores the changed code runs on Clock A.
 - The Clock-A tree key excludes `docs/`, `corpus/`, `.out/` and `scratch/`.
 - Every Clock-A step is cacheable by (tree, step inputs). `NEVER_CACHED` is limited to steps that judge enforcement

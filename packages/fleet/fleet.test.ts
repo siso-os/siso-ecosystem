@@ -362,7 +362,7 @@ test('bin/siso.ts: unified 1-command CLI help, usage error, gq023, and x delegat
   const cli = join(repoRoot, 'bin/siso.ts');
   const help = spawnSync(process.execPath, [cli, '--help'], { encoding: 'utf8' });
   assert.equal(help.status, 0);
-  assert.match(help.stdout, /usage: siso <new\|check\|map\|query\|.*\|gq023\|ship\|bench\|.*\|autoupdate\|collect-labs\|x>/);
+  assert.match(help.stdout, /usage: siso <new\|check\|map\|query\|.*\|gq023\|ship\|release\|bench\|.*\|autoupdate\|collect-labs\|x>/);
   const bad = spawnSync(process.execPath, [cli, 'bogus'], { encoding: 'utf8' });
   assert.equal(bad.status, 2);
   const unsourced = spawnSync(process.execPath, [cli, 'x', 'unsourced-numbers', '--check'], { cwd: repoRoot, encoding: 'utf8' });

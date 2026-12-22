@@ -3,7 +3,7 @@
 //   siso-check.ts [--json] [--compact] [--runs N] [--out FILE] [--tree SHA] [--no-cache] [--only a,b] [--repo DIR]
 //   siso-check.ts --fast <file>...        typecheck + oxlint + ast-grep on the files, then their sibling tests
 //   siso-check.ts --inner                 the fast clock: typecheck, oxlint, ast-grep-scan, gates (--full: default)
-//   siso-check.ts --push                  before a push: every wall but bench and flywheel-fresh; proofs checked fresh
+//   siso-check.ts --push                  before a push: every wall but bench; proofs checked fresh
 //   siso-check.ts --ci                    CI's heavy job: every wall but gold-suites (its test:cold runs them); proofs fresh
 //   siso-check.ts --cert                  release certify check.json: --push minus gold-suites (pass^k runs them 3x)
 //   siso-check.ts --pr                    what --cert checks and CI's pull request job does not already run
@@ -98,7 +98,6 @@ export function steps(repo: string): Step[] {
     { name: 'receipts-fresh', cmd: [NODE, 'packages/truth/bin/siso-prove.ts', '--check'] },
     { name: 'stack', cmd: [NODE, 'bin/siso-stack.ts', 'check'] },
     { name: 'bugs', cmd: [NODE, 'bin/siso-bugs.ts', '--check'] },
-    { name: 'flywheel-fresh', cmd: [NODE, 'bin/siso-flywheel-fresh.ts'] },
     { name: 'god-questions', cmd: [NODE, 'packages/god-questions/bin/siso-gq-project.ts', '--registry', 'GOD-QUESTIONS/registry', '--check'] },
     { name: 'radar', cmd: [NODE, 'packages/radar/bin/siso-radar-bench.ts', '--check'] },
     { name: 'repo-map', cmd: [NODE, 'packages/fleet/map-gen.ts', '--repo', '.', '--check'] },
@@ -119,7 +118,7 @@ export function steps(repo: string): Step[] {
 interface Cache { tree: TreeKey | null; green: Record<string, string> }
 /** Steps that always run: a forged cache entry (the key is readable by the same user) must not stand in for them. */
 export const NEVER_CACHED: ReadonlySet<string> = new Set([
-  'receipts-fresh', 'locks', 'gates', 'flywheel-fresh', 'bench', 'crater', 'wiring-audit', 'gold-suites', 'scar-guards',
+  'receipts-fresh', 'locks', 'gates', 'bench', 'crater', 'wiring-audit', 'gold-suites', 'scar-guards',
 ]);
 
 function readCache(file: string): Cache {
@@ -252,14 +251,12 @@ export const innerSteps = (repo: string): Step[] => steps(repo)
   .filter((s) => INNER.includes(s.name))
   .map((s) => (s.name === 'gates' ? { name: s.name, cmd: [...s.cmd, '--changed'] } : s));
 const fresh = (repo: string, drop: readonly string[]): Step[] => steps(repo).filter((s) => !drop.includes(s.name));
-/** The pre-push clock: every wall but bench and the release-only flywheel receipt; receipts are checked fresh. */
-export const pushSteps = (repo: string): Step[] => fresh(repo, ['bench', 'flywheel-fresh']);
+/** The pre-push clock: every wall but bench; receipts are checked fresh. */
+export const pushSteps = (repo: string): Step[] => fresh(repo, ['bench']);
 /** CI's heavy job: its proofs matrix re-proves every receipt live and its test:cold runs the gold suites (workflow/ci-clock). */
-export const ciSteps = (repo: string, certifying = false): Step[] =>
-  // A certification run is what writes the flywheel receipt, so it cannot require one first.
-  fresh(repo, certifying ? ['gold-suites', 'flywheel-fresh'] : ['gold-suites']);
-/** Release certify check.json: every static/lock/gate wall, without bench, flywheel-fresh or gold-suites (pass^k runs them 3x). */
-export const certSteps = (repo: string): Step[] => fresh(repo, ['bench', 'flywheel-fresh', 'gold-suites']);
+export const ciSteps = (repo: string): Step[] => fresh(repo, ['gold-suites']);
+/** Release certify check.json: every static/lock/gate wall, without bench or gold-suites (pass^k runs them 3x). */
+export const certSteps = (repo: string): Step[] => fresh(repo, ['bench', 'gold-suites']);
 /** Walls the pull request job runs on lines of its own, then the three that need a scanner it does not install. */
 const PR_ELSEWHERE = new Set(['typecheck', 'oxlint', 'ast-grep-scan', 'gates', 'oss-check', 'locks', 'receipts-fresh',
   'gitleaks', 'actionlint', 'shellcheck']);
@@ -276,13 +273,13 @@ async function main(argv: string[]): Promise<number> {
   if (argv.includes('--help') || argv.includes('-h')) {
     process.stdout.write(
       'usage: siso-check.ts [--json] [--compact] [--runs N] [--out FILE] [--tree SHA]'
-      + ' [--no-cache] [--only a,b] [--repo DIR] [--fast [--only-tests] [file...] | --inner | --push | --ci [--certifying] | --cert | --full]\n',
+      + ' [--no-cache] [--only a,b] [--repo DIR] [--fast [--only-tests] [file...] | --inner | --push | --ci | --cert | --full]\n',
     );
     return 0;
   }
   let v: {
     json?: boolean; compact?: boolean; runs?: string; out?: string; tree?: string; 'no-cache'?: boolean; only?: string;
-    repo?: string; fast?: boolean; 'only-tests'?: boolean; inner?: boolean; push?: boolean; ci?: boolean; certifying?: boolean;
+    repo?: string; fast?: boolean; 'only-tests'?: boolean; inner?: boolean; push?: boolean; ci?: boolean;
     cert?: boolean; pr?: boolean; full?: boolean;
   };
   let positionals: string[];
@@ -291,7 +288,7 @@ async function main(argv: string[]): Promise<number> {
       json: { type: 'boolean' }, compact: { type: 'boolean' }, runs: { type: 'string' }, out: { type: 'string' },
       tree: { type: 'string' }, 'no-cache': { type: 'boolean' }, only: { type: 'string' }, repo: { type: 'string' },
       'only-tests': { type: 'boolean' }, fast: { type: 'boolean' },
-      inner: { type: 'boolean' }, push: { type: 'boolean' }, ci: { type: 'boolean' }, certifying: { type: 'boolean' },
+      inner: { type: 'boolean' }, push: { type: 'boolean' }, ci: { type: 'boolean' },
       cert: { type: 'boolean' }, pr: { type: 'boolean' }, full: { type: 'boolean' },
     } }));
   } catch (e) {
@@ -306,12 +303,11 @@ async function main(argv: string[]): Promise<number> {
   if (v.fast && fastFiles === null) { process.stderr.write('siso-check: --fast with no file needs a git work tree (or name the files)\n'); return 2; }
   const one = 'siso-check: pick one of --fast, --inner, --push, --ci, --cert, --pr, --full\n';
   if ([v.fast, v.inner, v.push, v.ci, v.cert, v.pr, v.full].filter(Boolean).length > 1) { process.stderr.write(one); return 2; }
-  if (v.certifying && !v.ci) { process.stderr.write('siso-check: --certifying only goes with --ci\n'); return 2; }
   let list: Step[];
   if (v.fast) list = fastSteps(repo, fastFiles ?? []);
   else if (v.inner) list = innerSteps(repo);
   else if (v.push) list = pushSteps(repo);
-  else if (v.ci) list = ciSteps(repo, v.certifying);
+  else if (v.ci) list = ciSteps(repo);
   else if (v.cert) list = certSteps(repo);
   else if (v.pr) list = prSteps(repo);
   else list = steps(repo);

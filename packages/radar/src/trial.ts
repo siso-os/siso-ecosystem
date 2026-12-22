@@ -24,13 +24,34 @@ export function parseTrial(repo: unknown, value: unknown) {
   return { repo, trial: value as Trial };
 }
 
+/** Hash `package-lock.json` without the repo's own version so a release bump never invalidates a tool benchmark. */
+export function lockfileInputsSha256(bytes: Buffer): string {
+  const parsed: unknown = JSON.parse(bytes.toString('utf8'));
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return sha256(bytes);
+  const copy: Record<string, unknown> = { ...(parsed as Record<string, unknown>) };
+  delete copy['version'];
+  const pkgs = copy['packages'];
+  if (typeof pkgs === 'object' && pkgs !== null && !Array.isArray(pkgs)) {
+    const rootPkg = (pkgs as Record<string, unknown>)[''];
+    if (typeof rootPkg === 'object' && rootPkg !== null && !Array.isArray(rootPkg)) {
+      const rootCopy: Record<string, unknown> = { ...(rootPkg as Record<string, unknown>) };
+      delete rootCopy['version'];
+      copy['packages'] = { ...(pkgs as Record<string, unknown>), '': rootCopy };
+    }
+  }
+  return sha256(JSON.stringify(copy));
+}
+
 export function plan(c: Candidate) {
   const { trial } = parseTrial(c.repo, c.trial);
   if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(c.id) || c.id === 'radar' || !c.note.trim() || !c.falsifier.trim())
     throw new Error('invalid trial identity or intent');
   const test = 'packages/radar/test/' + c.id + '.test.ts';
   const files = [...(trial.target.startsWith('toolchain:') ? [] : [trial.target]), test, ...(trial.level === 'tool' ? ['package-lock.json'] : [])];
-  const inputs = files.map(f => sha256(readFileSync(join(root, f))));
+  const inputs = files.map(f => {
+    const buf = readFileSync(join(root, f));
+    return f === 'package-lock.json' ? lockfileInputsSha256(buf) : sha256(buf);
+  });
   const hash = sha256(JSON.stringify([c.id, c.repo, c.note, c.falsifier, c.trial, inputs]));
   return { test, hash, trial };
 }
