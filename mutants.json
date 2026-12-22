@@ -1633,21 +1633,51 @@
       "author": "v1.5.0 planter"
     },
     {
-      "id": "M-V231-PACK-DENY-WINS",
+      "id": "M-V232-PACK-DENY-WINS",
       "invariant": "packs.universal-birth",
       "file": "packages/packs/horizontal-physics.ts",
-      "search": "if (defs.some((d) => (d.denies ?? []).some((p) => matches(p, capability)))) return false;",
+      "search": "if (defs.some((d) => (d.denies ?? []).some((p) => !CAP.test(p) || matches(p, capability)))) return false;",
       "replace": "if (defs.length < 0) return false;",
       "test": "node --test packages/packs/packs.test.ts packages/packs/horizontal-physics.test.ts",
       "tier": "unit",
       "author": "adopt-business-core"
     },
     {
-      "id": "M-V231-PACK-FOUR-EYES",
+      "id": "M-V232-PACK-FOUR-EYES",
       "invariant": "packs.universal-birth",
       "file": "packages/packs/horizontal-physics.ts",
       "search": "if (actor.id === a.requester) return refuse(\"four-eyes",
       "replace": "if (actor.id === \"\") return refuse(\"four-eyes",
+      "test": "node --test packages/packs/packs.test.ts packages/packs/horizontal-physics.test.ts",
+      "tier": "unit",
+      "author": "adopt-business-core"
+    },
+    {
+      "id": "M-V232-PACK-STALE-APPROVAL",
+      "invariant": "packs.universal-birth",
+      "file": "packages/packs/horizontal-physics.ts",
+      "search": "if (a.state === \"approved\" && a.amountMinor === amountMinor && a.subject === subject) return;",
+      "replace": "if (a.state === \"approved\") return;",
+      "test": "node --test packages/packs/packs.test.ts packages/packs/horizontal-physics.test.ts",
+      "tier": "unit",
+      "author": "adopt-business-core"
+    },
+    {
+      "id": "M-V232-PACK-NESTED-COMMIT",
+      "invariant": "packs.universal-birth",
+      "file": "packages/packs/horizontal-physics.ts",
+      "search": "if (busy) throw new PhysicsError(\"NESTED_COMMIT\"",
+      "replace": "if (key === \"\") throw new PhysicsError(\"NESTED_COMMIT\"",
+      "test": "node --test packages/packs/packs.test.ts packages/packs/horizontal-physics.test.ts",
+      "tier": "unit",
+      "author": "adopt-business-core"
+    },
+    {
+      "id": "M-V232-PACK-LIMIT-CHECKED",
+      "invariant": "packs.universal-birth",
+      "file": "packages/packs/horizontal-physics.ts",
+      "search": "a.amountMinor > minor(policy.dualAboveMinor, \"dualAboveMinor\") ? 2 : 1",
+      "replace": "a.amountMinor > policy.dualAboveMinor ? 2 : 1",
       "test": "node --test packages/packs/packs.test.ts packages/packs/horizontal-physics.test.ts",
       "tier": "unit",
       "author": "adopt-business-core"

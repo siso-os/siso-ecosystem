@@ -2363,16 +2363,34 @@
      "to": "if (debits < -1) throw new UnbalancedEntryError("
     },
     {
-     "id": "M-V231-PACK-DENY-WINS",
+     "id": "M-V232-PACK-DENY-WINS",
      "file": "packages/packs/horizontal-physics.ts",
-     "from": "if (defs.some((d) => (d.denies ?? []).some((p) => matches(p, capability)))) return false;",
+     "from": "if (defs.some((d) => (d.denies ?? []).some((p) => !CAP.test(p) || matches(p, capability)))) return false;",
      "to": "if (defs.length < 0) return false;"
     },
     {
-     "id": "M-V231-PACK-FOUR-EYES",
+     "id": "M-V232-PACK-FOUR-EYES",
      "file": "packages/packs/horizontal-physics.ts",
      "from": "if (actor.id === a.requester) return refuse(\"four-eyes",
      "to": "if (actor.id === \"\") return refuse(\"four-eyes"
+    },
+    {
+     "id": "M-V232-PACK-STALE-APPROVAL",
+     "file": "packages/packs/horizontal-physics.ts",
+     "from": "if (a.state === \"approved\" && a.amountMinor === amountMinor && a.subject === subject) return;",
+     "to": "if (a.state === \"approved\") return;"
+    },
+    {
+     "id": "M-V232-PACK-NESTED-COMMIT",
+     "file": "packages/packs/horizontal-physics.ts",
+     "from": "if (busy) throw new PhysicsError(\"NESTED_COMMIT\"",
+     "to": "if (key === \"\") throw new PhysicsError(\"NESTED_COMMIT\""
+    },
+    {
+     "id": "M-V232-PACK-LIMIT-CHECKED",
+     "file": "packages/packs/horizontal-physics.ts",
+     "from": "a.amountMinor > minor(policy.dualAboveMinor, \"dualAboveMinor\") ? 2 : 1",
+     "to": "a.amountMinor > policy.dualAboveMinor ? 2 : 1"
     }
    ]
   },

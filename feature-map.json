@@ -1475,8 +1475,11 @@
       "planted": [
         "M-V150-PACK-CLOCK-BAN",
         "M-V150-PACK-LEDGER-BALANCE",
-        "M-V231-PACK-DENY-WINS",
-        "M-V231-PACK-FOUR-EYES"
+        "M-V232-PACK-DENY-WINS",
+        "M-V232-PACK-FOUR-EYES",
+        "M-V232-PACK-STALE-APPROVAL",
+        "M-V232-PACK-NESTED-COMMIT",
+        "M-V232-PACK-LIMIT-CHECKED"
       ]
     },
     {

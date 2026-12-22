@@ -41,6 +41,12 @@ The ledger, permissions and approvals are rules with no storage: the client save
 outbox in the same file keeps everything in memory. It shows the correct behaviour, but a live client needs one that
 writes to Postgres.
 
+Three rules to follow when you use them:
+
+- Give `validateRoles` the list of every permission your app checks. A misspelt "deny" is then an error, not a hole.
+- Call `assertApproved` with the amount and subject right before you act. An approval is good for nothing else.
+- Never start a `commit` inside another `commit`. It is refused, because one of the two would be lost.
+
 `node bin/siso.ts store search <word>` searches the catalog of business blocks. Read each block's `status` before you
 promise it: `built` has code, `partial` has some, `net-new` is only a plan.
 

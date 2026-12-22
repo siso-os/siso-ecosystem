@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
-  can, createUnitOfWork, emptyLedger, MoneyError, newApproval, PhysicsError, postEntry, transition, trialBalance, UnbalancedEntryError, validateRoles,
+  assertApproved, can, createUnitOfWork, emptyLedger, MoneyError, newApproval, PhysicsError, postEntry, transition, trialBalance, UnbalancedEntryError, validateRoles,
 } from "./horizontal-physics.ts";
 import type { ApprovalActor, JournalEntry, Ledger, LedgerLine } from "./horizontal-physics.ts";
 
@@ -93,17 +93,17 @@ describe("horizontal physics", () => {
     const boss = actor("owner-1", ["cafe-ops.approve"]);
     const boss2 = actor("owner-2", ["cafe-ops.approve"]);
     const self = actor("barista-1", ["cafe-ops.approve"]);
-    const small = transition(newApproval("r1", "barista-1", 2_500), "submit", req, policy);
+    const small = transition(newApproval("r1", "barista-1", 2_500, "refund:ord-1"), "submit", req, policy);
     assert.equal(small.state, "pending");
     const refused = (fn: () => unknown, re: RegExp): void => { assert.throws(fn, (e: unknown) => e instanceof PhysicsError && re.test(e.message)); };
     refused(() => transition(small, "approve", self, policy), /four-eyes/);
     refused(() => transition(small, "approve", req, policy), /missing capability/);
-    refused(() => transition(newApproval("r0", "barista-1", 1), "approve", boss, policy), /only a pending/);
-    refused(() => transition(newApproval("r0", "barista-1", 1), "submit", boss, policy), /only the requester submits/);
+    refused(() => transition(newApproval("r0", "barista-1", 1, "refund:ord-1"), "approve", boss, policy), /only a pending/);
+    refused(() => transition(newApproval("r0", "barista-1", 1, "refund:ord-1"), "submit", boss, policy), /only the requester submits/);
     const approved = transition(small, "approve", boss, policy);
     assert.equal(approved.state, "approved");
     refused(() => transition(approved, "cancel", req, policy), /approved is final/);
-    const big = transition(newApproval("r2", "barista-1", 25_000), "submit", req, policy);
+    const big = transition(newApproval("r2", "barista-1", 25_000, "refund:ord-1"), "submit", req, policy);
     const one = transition(big, "approve", boss, policy);
     assert.equal(one.state, "pending");
     refused(() => transition(one, "approve", boss, policy), /already approved/);
@@ -114,8 +114,60 @@ describe("horizontal physics", () => {
     refused(() => transition(big, "cancel", boss, policy), /only the requester cancels/);
     assert.equal(transition(big, "reject", boss, policy).state, "rejected");
     refused(() => transition(big, "reject", req, policy), /missing capability/);
-    const atLimit = transition(newApproval("r4", "barista-1", policy.dualAboveMinor), "submit", req, policy);
+    const atLimit = transition(newApproval("r4", "barista-1", policy.dualAboveMinor, "refund:ord-1"), "submit", req, policy);
     assert.equal(transition(atLimit, "approve", boss, policy).state, "approved", "two approvers only above the limit");
-    assert.throws(() => newApproval("r3", "x", 99.5), MoneyError);
+    assert.throws(() => newApproval("r3", "x", 99.5, "refund:ord-1"), MoneyError);
+  });
+
+  // Each test below failed on the module before the rule it names was added.
+  const coded = (fn: () => unknown, code: string): void => { assert.throws(fn, (e: unknown) => e instanceof PhysicsError && e.code === code); };
+
+  test("a misspelt or malformed deny is caught, never silently ignored", () => {
+    const known = ["cafe-ops.read", "cafe-ops.refund"];
+    const typo = { TRAINEE: { grants: ["cafe-ops.*"], denies: ["cafe-ops.refnd"] } };
+    assert.match(validateRoles(typo, known).join("\n"), /TRAINEE: "cafe-ops\.refnd" matches no known capability/);
+    assert.match(validateRoles({ R: { grants: ["clinic-ops.*"] } }, known).join("\n"), /matches no known capability/);
+    assert.deepEqual(validateRoles({ R: { grants: ["cafe-ops.*"], denies: ["cafe-ops.refund"] } }, known), []);
+    assert.equal(can({ T: { grants: ["cafe-ops.*"], denies: ["refund"] } }, ["T"], "cafe-ops.refund"), false, "a deny nobody can read denies");
+  });
+
+  test("an approval covers only the amount and subject that were approved", () => {
+    const boss: ApprovalActor = { id: "owner-1", can: () => true };
+    const policy = { capability: "cafe-ops.approve", dualAboveMinor: 10_000 };
+    const pending = transition(newApproval("r5", "barista-1", 2_500, "refund:ord-1"), "submit", { id: "barista-1", can: () => false }, policy);
+    coded(() => { assertApproved(pending, 2_500, "refund:ord-1"); }, "APPROVAL_STALE");
+    const approved = transition(pending, "approve", boss, policy);
+    assertApproved(approved, 2_500, "refund:ord-1");
+    coded(() => { assertApproved(approved, 25_000, "refund:ord-1"); }, "APPROVAL_STALE");
+    coded(() => { assertApproved(approved, 2_500, "refund:ord-2"); }, "APPROVAL_STALE");
+    coded(() => newApproval("r6", "barista-1", 1, ""), "APPROVAL_SUBJECT");
+  });
+
+  test("a missing or broken two-person limit refuses instead of letting one approver through", () => {
+    const boss: ApprovalActor = { id: "owner-1", can: () => true };
+    const pending = transition(newApproval("r7", "barista-1", 9_000_000, "refund:ord-1"), "submit", { id: "barista-1", can: () => false },
+      { capability: "cafe-ops.approve", dualAboveMinor: 10_000 });
+    for (const text of ["{}", '{"dualAboveMinor":"10000"}', '{"dualAboveMinor":null}', '{"dualAboveMinor":-1}']) {
+      const policy = { capability: "cafe-ops.approve", ...JSON.parse(text) };
+      assert.throws(() => transition(pending, "approve", boss, policy), MoneyError, text);
+    }
+  });
+
+  test("a commit inside a commit is refused, so neither one is lost", () => {
+    const uow = createUnitOfWork<number, number>(0);
+    const add = (s: number) => ({ state: s + 1, result: s + 1, events: [{ topic: "added", payload: s + 1 }] });
+    for (const inner of ["outer", "other"]) {
+      coded(() => uow.commit("outer", "h", (s) => { uow.commit(inner, "h", add); return add(s); }), "NESTED_COMMIT");
+    }
+    assert.equal(uow.state(), 0);
+    assert.equal(uow.pending(10).length, 0);
+    assert.deepEqual(uow.commit("outer", "h", add), { replayed: false, result: 1 }, "a refused commit leaves the key usable");
+    coded(() => uow.commit("k", "", add), "IDEMPOTENCY_KEY");
+  });
+
+  test("an account balance never leaves the range where sums are exact", () => {
+    const half = (id: string): JournalEntry => ({ id, currency: "GBP", lines: [{ account: "a", debitMinor: 2 ** 52 }, { account: "b", creditMinor: 2 ** 52 }] });
+    const once = postEntry(emptyLedger("GBP"), half("e1"));
+    assert.throws(() => postEntry(once, half("e2")), (e: unknown) => e instanceof MoneyError && /balance out of range/.test(e.message));
   });
 });
