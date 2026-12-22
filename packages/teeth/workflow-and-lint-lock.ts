@@ -656,11 +656,12 @@ export function checkPlaneWorkflow(file: string, text: string, o: PlaneWorkflowO
   }
   const ran = (name: string): string => jobs.filter((j) => j.name === name).flatMap((j) => j.runs.map((r) => uncommented(r.text))).join('\n');
   const bar = /siso-diff-mutants\.ts --merge [^\n]* --threshold (\d+(?:\.\d+)?)$/m.exec(ran('mutation-score'))?.[1];
+  const scoring = jobs.find((j) => j.name === 'mutation-score')?.line ?? fast?.line ?? 1;
   if (!MEASURES_ALL.test(ran('mutants')) || bar === undefined) {
-    add('workflow/fast-job', 1, 'a pull request measures no mutants of its change, or scores no share of them: a changed line no test pins merges.',
+    add('workflow/fast-job', scoring, 'a pull request measures no mutants of its change, or scores no share of them: a changed line no test pins merges.',
       'run `siso-diff-mutants.ts --base "$DIFF_BASE" --merge-base --direct --json --shard ${{ matrix.shard }}` in `mutants` and `--merge <shares> --threshold 80` in `mutation-score`.');
   } else if (Number(bar) < MIN_MUTANT_THRESHOLD) {
-    add('workflow/mutant-threshold', 1, `the mutants are scored at --threshold ${bar}: below ${MIN_MUTANT_THRESHOLD} a change no test pins merges.`, `set --threshold ${MIN_MUTANT_THRESHOLD} (or higher).`);
+    add('workflow/mutant-threshold', scoring, `the mutants are scored at --threshold ${bar}: below ${MIN_MUTANT_THRESHOLD} a change no test pins merges.`, `set --threshold ${MIN_MUTANT_THRESHOLD} (or higher).`);
   }
   const hasQueue = /^on:\n  merge_group:$/m.test(text);
   if (hasQueue) {

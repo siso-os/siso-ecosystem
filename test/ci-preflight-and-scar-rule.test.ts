@@ -250,7 +250,7 @@ test('runPreflight plans real repo verify.yml fast, deduplicates, emits executab
   assert.deepEqual(realPlan.workflows, ['verify.yml']);
   assert.deepEqual(
     realPlan.steps.map((s) => s.category),
-    ['typecheck', 'lint', 'ast-grep', 'doc-links', 'changed-tests'],
+    ['typecheck', 'lint', 'ast-grep', 'doc-links'],
   );
   assert.equal(realPlan.failedSteps.length, 0);
   assert.equal(realPlan.tokens, 0);

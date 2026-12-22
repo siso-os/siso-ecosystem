@@ -73,12 +73,12 @@ async function startService(root: string, daemon: string, envName?: string): Pro
     });
     child.kill('SIGTERM');
   });
-  const line = await new Promise<string>((ok, fail) => {
+  const line = await new Promise<string>((ready, fail) => {
     let buf = '';
     const timer = setTimeout(() => fail(new Error(`service daemon ${daemon} did not print ready JSON in 60s`)), 60_000);
     const finish = (fn: () => void): void => { clearTimeout(timer); fn(); };
     child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
-      buf += chunk; const nl = buf.indexOf('\n'); if (nl >= 0) finish(() => ok(buf.slice(0, nl)));
+      buf += chunk; const nl = buf.indexOf('\n'); if (nl >= 0) finish(() => ready(buf.slice(0, nl)));
     });
     child.once('error', (e) => finish(() => fail(e)));
     child.once('close', (c) => finish(() => fail(new Error(`service daemon ${daemon} exited ${String(c)} before ready`))));
