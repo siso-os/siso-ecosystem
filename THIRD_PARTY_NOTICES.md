@@ -6,7 +6,8 @@ lines. Each project's licence is reproduced once below.
 ## pingdotgg/t3code (MIT)
 
 Source: https://github.com/pingdotgg/t3code at commit 2df0ccd63f1e80619529578fdbe7e84dac593873.
-Adapted in: `packages/testloop/prove-fix.ts` (from `scripts/prove-scenario.ts`).
+Adapted in: `packages/lint/ast-grep/opt-in/rules/t3-*.yml`, `packages/lint/mock-ratchet.ts`, and
+`packages/testloop/prove-fix.ts` (from `scripts/prove-scenario.ts`).
 
 ```text
 MIT License

@@ -2,6 +2,7 @@
 // minimal command sequence, then a seeds.json receipt that siso-next-work reads as R1 `regress-seed` items.
 // FABLE-2 §2.1 P2: pinned seeds search the same points forever, so the base seed rotates unless SISO_DST_SEED pins it.
 import { randomInt } from 'node:crypto';
+import { requireRuns } from '../contract/contract.api.ts';
 import { CALM } from './network.ts';
 import { runPlan, planSession } from './simulate.ts';
 import type { Plan, SimConfig } from './simulate.ts';
@@ -65,6 +66,7 @@ export function shrink(seed: number, config: SimConfig): { property: string; pla
 const show = (d: Plan['commands'][number]['draft']): string => `${d.kind} ${d.room}${d.kind === 'tip' ? ` ${d.cents}` : ''}`;
 
 export function explore(runs: number, base: number, config: SimConfig, tree: string | null = null): SeedsReceipt {
+  requireRuns('explore runs', runs);
   const failing: Failing[] = [];
   let failures = 0;
   let ops = 0;
