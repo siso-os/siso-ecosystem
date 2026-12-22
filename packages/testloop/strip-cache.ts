@@ -9,16 +9,16 @@
 // source's hash, so a changed file or a new Node is a miss, never a stale hit. No NODE_COMPILE_CACHE, no cache. A file Node
 // cannot strip (an enum) goes to Node, which says why.
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { registerHooks, stripTypeScriptTypes } from 'node:module';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 /** The source with its types blanked, as Node strips it, without its warning that this function is experimental. */
 function strip(source: string): string {
-  const warn = process.emitWarning;
-  process.emitWarning = () => {};
-  try { return stripTypeScriptTypes(source); } finally { process.emitWarning = warn; }
+  const warn: unknown = Reflect.get(process, 'emitWarning');
+  Reflect.set(process, 'emitWarning', () => {});
+  try { return stripTypeScriptTypes(source); } finally { Reflect.set(process, 'emitWarning', warn); }
 }
 
 /** The flag that loads this file into a node process, without its comments. */
@@ -62,4 +62,5 @@ if (import.meta.url.startsWith('data:') && cache && process.features.typescript 
       } catch { return nextLoad(url, context); } // Node's own strip, and its own words when that fails too
     },
   });
-} else if (process.argv[1] === import.meta.filename) process.stdout.write(`${stripOnceFlag(import.meta.filename)}\n`);
+} else if (import.meta.url.startsWith('file:') && process.argv[1] !== undefined
+  && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) process.stdout.write(`${stripOnceFlag(import.meta.filename)}\n`);

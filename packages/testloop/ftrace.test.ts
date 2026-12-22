@@ -16,23 +16,21 @@ const linux = process.platform === 'linux';
 
 /** `script` under the tracer, in `dir`: its exit code, and the lines the tracer wrote. */
 function traced(script: string): { readonly code: number | null; readonly lines: readonly string[] } {
-  assert.ok('bin' in tracer, JSON.stringify(tracer));
+  if ('error' in tracer) return { code: null, lines: [tracer.error] };
   const log = join(dir, 'log');
   const { status } = spawnSync(tracer.bin, [log, '/bin/sh', '-c', script], { cwd: dir, timeout: 20_000 });
   return { code: status, lines: readFileSync(log, 'utf8').split('\n') };
 }
 
 test('a program that outlives its parent is still traced, step for step', () => {
-  if (!linux) return assert.ok('error' in tracer);
   writeFileSync(join(dir, 'late.txt'), 'read by the detached one\n');
   // The middle shell ends at once, so the inner one has no parent of its own when it is told to go and opens the file.
   const { code, lines } = traced("mkfifo go done; sh -c '(read x < go; cat late.txt; echo > done) &'; echo > go; read x < done");
-  assert.equal(code, 0);
-  assert.ok(lines.includes(`O ${join(dir, 'late.txt')}`), 'the detached read is recorded');
+  assert.equal(code, linux ? 0 : null, lines.at(0));
+  assert.equal(lines.includes(`O ${join(dir, 'late.txt')}`), linux, 'the detached read is recorded');
   assert.deepEqual(lines.filter((l) => l.startsWith('!')), [], 'no step is lost');
 });
 
 test('the exit code is the program\'s own, a signal included', () => {
-  if (!linux) return assert.ok('error' in tracer);
-  assert.deepEqual([traced('exit 0').code, traced('exit 7').code, traced('kill -9 $$').code], [0, 7, 137]);
+  assert.deepEqual([traced('exit 0').code, traced('exit 7').code, traced('kill -9 $$').code], linux ? [0, 7, 137] : [null, null, null]);
 });
