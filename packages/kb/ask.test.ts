@@ -154,6 +154,13 @@ describe('siso ask', () => {
     assert.equal(shelf.ask('pelican', 5, ['pelican queue']).known, true);
   });
 
+  it('does not call one shared word an answer when the asker said more', (t) => {
+    const shelf = small(t, { atoms: [{ id: 'N-1', mechanism: 'Pelican queue' }, { id: 'N-2', mechanism: 'Heron nest' }] });
+    assert.equal(shelf.ask('pelican').known, true, 'one word was all that was asked');
+    assert.equal(shelf.ask('pelican', 5, ['heron zebra']).known, false, 'the expert words say the question is about something else');
+    assert.equal(shelf.ask('pelican', 5, ['pelican queue']).known, true);
+  });
+
   it('returns as many answers as asked for, best first', (t) => {
     const shelf = small(t, { atoms: Array.from({ length: 30 }, (_, i) => ({ id: `N-${i}`, mechanism: `Pelican fact ${i}` })) });
     assert.equal(shelf.ask('pelican', 30).answers.length, 30);

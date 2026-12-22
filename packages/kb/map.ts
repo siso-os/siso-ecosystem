@@ -43,7 +43,7 @@ export function loadMap(repo: string): Problem[] {
   });
 }
 
-/** The problem a question belongs to, found the way a lead is. Null when it is about none of them: a wrong home hides a new problem. */
+/** The problem a question belongs to, found the way a lead is. Null when it is about none: a wrong home hides a new problem. */
 export function place(problems: readonly Problem[], phrasings: readonly string[]): Problem | null {
   const rows = problems.map((p): Row => ({
     voice: { title: `${p.question} ${p.also}`, says: '', who: [p.id], against: [], date: '', url: '' },
@@ -57,10 +57,12 @@ const HOW: Readonly<Record<Sure, string>> = { held: 'held here by a check', show
 
 export function formatProblem(p: Problem | null): string {
   if (!p) return '';
-  const best = p.today.length === 0 ? ['Best answer today: none here yet.'] : ['Best answer today:', ...p.today.map((t) => `- ${t.says} [${HOW[t.sure]}: ${t.from}]`)];
-  const split = p.disagree ? [`People disagree: ${p.disagree.one}`, `  or: ${p.disagree.other}`, `  what would settle it: ${p.disagree.settle}`] : [];
-  return ['', `The bigger problem: ${p.question} (${p.id})`, `Perfect would be: ${p.ideal}`, ...best, ...p.failed.map((f) => `Tried and failed: ${f}`),
-    ...split, ...(p.gap ? [`Still open: ${p.gap}`] : []), ...(p.next ? [`Try next: ${p.next}`] : []), ''].join('\n');
+  const best = p.today.map((t) => `- ${t.says} [${HOW[t.sure]}: ${t.from}]`), d = p.disagree;
+  const split = d ? [`People disagree: ${d.one}`, `  or: ${d.other}`, `  what would settle it: ${d.settle}`] : [];
+  return ['', `The bigger problem: ${p.question} (${p.id})`, `Perfect would be: ${p.ideal}`,
+    ...(best.length > 0 ? ['Best answer today:', ...best] : ['Best answer today: none here yet.']),
+    ...p.failed.map((f) => `Tried and failed: ${f}`), ...split,
+    ...(p.gap ? [`Still open: ${p.gap}`] : []), ...(p.next ? [`Try next: ${p.next}`] : []), ''].join('\n');
 }
 
 /** One question somebody asked: whether we knew, and the problem it belongs to. */
@@ -68,22 +70,27 @@ export interface Asked { readonly question: string; readonly known: boolean; rea
 export const loadAsked = (file: string): Asked[] =>
   readJsonl(file).map((a) => ({ question: str(a['question']), known: a['known'] === true, problem: str(a['problem']) }));
 export interface Next { readonly problem: Problem; readonly asked: number; readonly unlocks: number }
+/** `homeless` are the questions that belong to no problem yet. */
+export interface WorkList { readonly next: readonly Next[]; readonly homeless: readonly string[] }
 
 /** The problems to work on next: most often asked without an answer, then those that most other problems wait for. */
-export function nextUp(problems: readonly Problem[], asked: readonly Asked[], limit: number): { readonly next: Next[]; readonly homeless: string[] } {
+export function nextUp(problems: readonly Problem[], asked: readonly Asked[], limit: number): WorkList {
   const waiting = (id: string, met: Set<string>): Set<string> => {
     for (const p of problems) if (p.needs.includes(id) && !met.has(p.id)) waiting(p.id, met.add(p.id));
     return met;
   };
   const missed = asked.filter((a) => !a.known);
-  const next = problems.map((problem) => ({ problem, asked: missed.filter((a) => a.problem === problem.id).length, unlocks: waiting(problem.id, new Set()).size }))
-    .filter((n) => n.asked > 0 || n.problem.today.length === 0)
+  const next = problems.map((problem) => ({
+    problem, asked: missed.filter((a) => a.problem === problem.id).length, unlocks: waiting(problem.id, new Set()).size,
+  })).filter((n) => n.asked > 0 || n.problem.today.length === 0)
     .toSorted((a, b) => b.asked - a.asked || b.unlocks - a.unlocks);
-  return { next: next.slice(0, limit), homeless: [...new Set(missed.filter((a) => a.problem === '').map((a) => a.question))].slice(-limit) };
+  const homeless = new Set(missed.filter((a) => a.problem === '').map((a) => a.question));
+  return { next: next.slice(0, limit), homeless: [...homeless].slice(-limit) };
 }
 
-export function formatNext({ next, homeless }: ReturnType<typeof nextUp>): string {
-  const rows = next.map((n, i) => `${i + 1}. ${n.problem.question} (${n.problem.id})\n   asked without an answer: ${n.asked}. Problems that wait for it: ${n.unlocks}.`
-    + `${n.problem.today.length === 0 ? ' Nothing written down yet.' : ''}`);
-  return `What to work on next:\n${rows.join('\n')}\n${homeless.length > 0 ? `\nAsked, and on no part of the map yet:\n${homeless.map((q) => `- ${q}`).join('\n')}\n` : ''}`;
+export function formatNext({ next, homeless }: WorkList): string {
+  const rows = next.map(({ problem: p, asked, unlocks }, i) => `${i + 1}. ${p.question} (${p.id})\n`
+    + `   asked without an answer: ${asked}. Problems that wait for it: ${unlocks}.${p.today.length === 0 ? ' Nothing written down yet.' : ''}\n`);
+  const lost = homeless.length > 0 ? `\nAsked, and on no part of the map yet:\n${homeless.map((q) => `- ${q}\n`).join('')}` : '';
+  return `What to work on next:\n${rows.join('')}${lost}`;
 }

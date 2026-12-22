@@ -6,7 +6,9 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { answerLines, formatAnswer, formatNext, formatQuery, formatStatus, loadAsked, loadMap, loadShelf, nextUp, propose, query, status, type Asked } from '../packages/kb/index.ts';
+import {
+  answerLines, formatAnswer, formatNext, formatQuery, formatStatus, loadAsked, loadMap, loadShelf, nextUp, propose, query, status, type Asked,
+} from '../packages/kb/index.ts';
 
 const USAGE = 'usage: siso-kb.ts ask <question...> [--also "<the words an expert would use>"] [--limit N] [--feeds DIR]'
   + ' | ask --next'
@@ -59,8 +61,9 @@ function main(argv: string[]): number {
     // What other systems collected about building software. Private to each machine, so it lives outside the repo.
     const feeds = resolve(v.feeds ?? process.env['SISO_ASK_FEEDS'] ?? join(homedir(), '.siso', 'ask-feeds'));
     const r = loadShelf(repo, own, feeds).ask(rest.join(' '), limit, v.also ?? []);
-    const body = { schema: 'siso.kb-ask/1', question: r.question, known: r.known, records: r.records, answers: answerLines(r), problem: r.problem, leads: r.heard };
-    remember({ question: r.question, known: r.known, problem: r.problem?.id ?? '' });
+    const { question, known, records, problem, heard: leads } = r;
+    const body = { schema: 'siso.kb-ask/1', question, known, records, answers: answerLines(r), problem, leads };
+    remember({ question, known, problem: problem?.id ?? '' });
     out(v.json ? `${JSON.stringify(body, null, 1)}\n` : formatAnswer(r));
     return r.known || v.json ? 0 : 1; // JSON carries `known`; a caller reading it should not also have to catch an exit code
   }
