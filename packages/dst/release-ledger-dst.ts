@@ -14,6 +14,7 @@
 // the network duplicates, drops and reorders them, and after every accepted step no gate invariant may break (broken()).
 // Every choice comes from one SeededRng: the same seed is the same run, so a failing seed is its own reproduction.
 //   node packages/dst/release-ledger-dst.ts [--samples N] [--seed S]   S defaults to a fresh seed, always printed
+import { requireRuns } from '../contract/contract.api.ts'
 import { IdempotencyLedger } from '../contract/reliability.api.ts';
 import type { Idempotent } from '../contract/reliability.api.ts';
 import { broken, initial, KINDS, step, type Event, type Gate, type KillSwitch } from '../deploy/index.ts';
@@ -153,6 +154,7 @@ export function simulateGate(seed: number, gate: Gate = step, cfg: GateSimConfig
 /** `samples` seeded gate runs from `base`; the first failure stops the run. */
 export function exploreGate(base: number, samples: number, gate: Gate = step, cfg: GateSimConfig = DEFAULT_GATE_SIM):
   { readonly runs: number; readonly failure: GateSimResult | null } {
+  requireRuns('exploreGate samples', samples)
   for (let i = 0; i < samples; i++) {
     const r = simulateGate((base + i) >>> 0, gate, cfg)
     if (r.violations.length > 0) return { runs: i + 1, failure: r }
@@ -164,6 +166,7 @@ export function exploreGate(base: number, samples: number, gate: Gate = step, cf
 export async function exploreReleases(base: number, samples: number,
   makeLedger: MakeLedger | (() => LedgerLike<string>) = contractLedger,
   cfg: ReleaseSimConfig = DEFAULT_RELEASE_SIM): Promise<{ readonly runs: number; readonly failure: ReleaseSimResult | null }> {
+  requireRuns('exploreReleases samples', samples)
   for (let i = 0; i < samples; i++) {
     const r = await simulateReleases((base + i) >>> 0, makeLedger.length === 0 ? (makeLedger as () => LedgerLike<string>)() : makeLedger, cfg)
     if (r.violations.length > 0) return { runs: i + 1, failure: r }

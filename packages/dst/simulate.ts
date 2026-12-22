@@ -5,6 +5,7 @@
 // divergence is the violation `model-divergence`), `kinds` restricts the command alphabet (swarm testing), and a
 // Catalog passed to runPlan records always/sometimes properties and drives the BUGGIFY points below.
 import { invariant, must, parseCents } from '../contract/index.ts';
+import { requireRuns } from '../contract/contract.api.ts';
 import { SimulationClock } from './clock.ts';
 import { CHAOS, SimulatedNetwork } from './network.ts';
 import { SeededRng } from './rng.ts';
@@ -170,6 +171,7 @@ export type BatchResult = { readonly sessions: number; readonly failingSeeds: re
 
 /** Runs `count` sessions with seeds baseSeed, baseSeed+1, ...; the digest pins the whole batch. */
 export function simulateMany(count: number, baseSeed: number, config: SimConfig = DEFAULT_SIM): BatchResult {
+  requireRuns('simulateMany count', count);
   const failingSeeds: number[] = [];
   let applied = 0;
   let ops = 0;

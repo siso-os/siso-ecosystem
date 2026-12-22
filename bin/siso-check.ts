@@ -111,6 +111,7 @@ export function steps(repo: string): Step[] {
     { name: 'wiring-audit', cmd: [NODE, 'packages/fleet/bin/wiring-audit.ts', '.', '--strict-wiring'] },
     { name: 'knowledge', cmd: [NODE, '--test', 'packages/knowledge/knowledge.test.ts'] },
     { name: 'knip-production', cmd: [NODE, LINT, 'deadcode', '--production'] },
+    { name: 'mock-ratchet', cmd: [NODE, 'packages/lint/mock-ratchet.ts', '--repo', '.', '--base', 'trunk'] },
     { name: 'ast-grep-coverage', cmd: [NODE, LINT, 'rule-tests', 'sgconfig.yml', 'packages/lint/ast-grep/opt-in/sgconfig.yml'] },
     { name: 'gold-suites', cmd: [NODE, '--test', 'packages/*/*-gate.test.ts', 'packages/rewrite-gates/**/*.test.ts',
       'packages/shadow/shadow.test.ts', 'packages/truth/test/rewrite-parity.test.ts'] },

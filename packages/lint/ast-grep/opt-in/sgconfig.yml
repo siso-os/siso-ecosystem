@@ -6,6 +6,9 @@
 # v3-unsafe-status-precedence, v3-entityless-loop-error-log: heuristic text matches, not yet proven zero-FP.
 # v3-unguarded-mutation: hand-written SQL/query-builder writes outside commands/ (Dune spec GAP rule). 12 hits on this
 #   repo (the EDG command emitter and a local SQLite cache), so it stays opt-in until those are ruled clean.
+# t3-mock-module: the matcher for packages/lint/mock-ratchet.ts, which runs in verify against a shrink-only allowlist.
+# t3-polling-loop-in-test, t3-elapsed-time-assert (from pingdotgg/t3code, MIT): most hits poll another process with a
+#   deadline or bound a hang loosely, which is fine here; opt in where tests stay in one process.
 ruleDirs:
   - rules
 testConfigs:
