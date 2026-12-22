@@ -416,7 +416,7 @@ test('bisectBatch isolates exact culprit in O(log N), detects flakes/baseline-re
 test('evaluateLandReadiness closes both merge-guard holes: never overrides red remote check and rejects stale/unverified local proofs', async () => {
   const baseSha = '1'.repeat(40), headSha = '2'.repeat(40), treeSha = '3'.repeat(40), envHash = '4'.repeat(64);
   const pr = {
-    number: 99, repo: 'org/repo', state: 'OPEN', headSha, baseRef: 'main', baseSha,
+    number: 99, repo: 'org/repo', state: 'OPEN', headSha, baseRef: 'main', baseSha, stackBase: null,
     remoteChecks: new Map<string, string>([['v3 gate', 'success']]),
   };
   const goodProof = parseLocalProof({
@@ -466,7 +466,7 @@ test('evaluateLandReadiness closes both merge-guard holes: never overrides red r
 test('a required check lands only when it ran and succeeded: skipped, neutral, stale and missing are refused', () => {
   const baseSha = '1'.repeat(40), headSha = '2'.repeat(40), treeSha = '3'.repeat(40);
   const land = (checks: readonly (readonly [string, string])[], requiredChecks: readonly string[], localOk: string | null = null) => evaluateLandReadiness({
-    pr: { number: 99, repo: 'org/repo', state: 'OPEN', headSha, baseRef: 'main', baseSha, remoteChecks: new Map(checks) },
+    pr: { number: 99, repo: 'org/repo', state: 'OPEN', headSha, baseRef: 'main', baseSha, stackBase: null, remoteChecks: new Map(checks) },
     requiredChecks,
     localProof: localOk === null ? null : {
       schema: LOCAL_PROOF_SCHEMA, ok: true, baseSha, headSha, mergeTree: treeSha, doctorOk: true, envHash: '4'.repeat(64),
@@ -521,12 +521,12 @@ test('landMain --local-proof fetches refs/pull/<N>/head into origin/pr/<N> and v
     schema: LOCAL_PROOF_SCHEMA, ok: true, baseSha, headSha, mergeTree: mt.tree, doctorOk: true, envHash: '4'.repeat(64),
     checks: [{ name: 'client-ci-v3', ok: true }],
   }));
-  const prJson = JSON.stringify({ state: 'OPEN', headRefOid: headSha, baseRefName: 'main', baseRefOid: baseSha });
+  const prJson = JSON.stringify({ state: 'open', head: { sha: headSha }, base: { ref: 'main', sha: baseSha }, stack: null });
   const ghPath = join(binDir, 'gh');
   writeFileSync(ghPath, [
     '#!/bin/sh',
     'case "$1 $2" in',
-    `  "pr view") printf '%s' '${prJson}' ;;`,
+    `  "api repos/org/repo/pulls/7") printf '%s' '${prJson}' ;;`,
     '  "api repos/org/repo/commits/' + headSha + '/check-runs"*) printf \'{"check_runs":[]}\' ;;',
     '  "api repos/org/repo/commits/' + headSha + '/status"*) printf \'{"statuses":[]}\' ;;',
     '  *) exit 1 ;;',
@@ -545,4 +545,76 @@ test('landMain --local-proof fetches refs/pull/<N>/head into origin/pr/<N> and v
   assert.equal(code, 0, err);
   assert.equal(JSON.parse(out).mode, 'local-proof');
   assert.equal(git(work, 'rev-parse', 'refs/remotes/origin/pr/7'), headSha);
+});
+
+test('landMain lands a stacked PR through the background merge, only from the bottom of its stack', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'siso-ci-land-stack-'));
+  const prevPath = process.env['PATH'] ?? '';
+  t.after(() => { process.env['PATH'] = prevPath; rmSync(dir, { recursive: true, force: true }); });
+  const headSha = '2'.repeat(40), calls = join(dir, 'calls');
+  // A stand-in `gh` that answers from files and records what it was asked to change.
+  writeFileSync(join(dir, 'gh'), [
+    '#!/bin/sh',
+    `[ "$(pwd -P)" = "$(cd '${dir}' && pwd -P)" ] || { echo "ran in $(pwd)" >&2; exit 1; }`,
+    'case "$*" in',
+    '  "api repos/org/repo/pulls/7") cat pr.json ;;',
+    '  *check-runs*) printf \'{"check_runs":[{"name":"gate","status":"completed","conclusion":"success"}]}\' ;;',
+    '  */status*) printf \'{"statuses":[]}\' ;;',
+    '  "pr merge "*) echo "$*" >> calls ;;',
+    '  "api -X PUT repos/org/repo/pulls/7/merge-async "*) echo "$*" >> calls; printf \'{"status":"pending","details":{"uuid":"u-1"}}\' ;;',
+    '  "api repos/org/repo/pulls/7/merge-async/u-1") echo poll >> calls',
+    '    if [ "$(grep -c poll calls)" -ge 2 ]; then cat result.json; else printf \'{"status":"pending","details":{"uuid":"u-1"}}\'; fi ;;',
+    '  *) echo "unexpected: $*" >&2; exit 1 ;;',
+    'esac',
+  ].join('\n'));
+  chmodSync(join(dir, 'gh'), 0o755);
+  process.env['PATH'] = `${dir}${delimiter}${prevPath}`;
+  const land = (baseRef: string, stack: unknown, result: unknown): { code: number; out: string; err: string; calls: string[] } => {
+    writeFileSync(calls, '');
+    writeFileSync(join(dir, 'pr.json'), JSON.stringify({ state: 'open', head: { sha: headSha }, base: { ref: baseRef, sha: '1'.repeat(40) }, stack }));
+    writeFileSync(join(dir, 'result.json'), JSON.stringify(result));
+    let out = '', err = '';
+    const code = landMain(['--pr', '7', '--repo', 'org/repo', '--require', 'gate'], dir, (s) => { out += s; }, (s) => { err += s; });
+    return { code, out, err, calls: readFileSync(calls, 'utf8').split('\n').filter(Boolean) };
+  };
+  const merged = { status: 'merged', details: { message: 'ok', sha: '3'.repeat(40) } }, stack = { base: { ref: 'main' }, position: 1, size: 2 };
+
+  const plain = land('main', null, merged);
+  assert.equal(plain.code, 0, plain.err);
+  assert.deepEqual(plain.calls, [`pr merge 7 -R org/repo --squash --match-head-commit ${headSha}`]);
+
+  const bottom = land('main', stack, merged);
+  assert.equal(bottom.code, 0, bottom.err);
+  assert.equal(JSON.parse(bottom.out).merged, true);
+  assert.deepEqual(bottom.calls, [
+    `api -X PUT repos/org/repo/pulls/7/merge-async -f sha=${headSha} -f merge_method=squash -f merge_action=direct_merge`, 'poll', 'poll',
+  ]);
+
+  const upper = land('feat/below', stack, merged);
+  assert.equal(upper.code, 1);
+  assert.match(upper.err, /would merge every open PR below it/);
+  assert.deepEqual(upper.calls, [], 'nothing was asked of GitHub');
+
+  const refused = land('main', stack, { status: 'failed', details: { message: 'a required check is red' } });
+  assert.equal(refused.code, 1);
+  assert.match(refused.err, /did not merge PR #7 \(failed\): a required check is red/);
+  assert.equal(refused.out, '', 'never reports a merge that did not happen');
+
+  const odds = [[{ details: {} }, /\(unreadable\): no reason given/], [['?'], /\(unreadable\)/], [{ status: 'pending' }, /\(pending\)/]] as const;
+  for (const [answer, why] of odds) {
+    const odd = land('main', stack, answer);
+    assert.deepEqual([odd.code, odd.out], [1, ''], 'an answer it cannot read is not a merge');
+    assert.match(odd.err, why);
+  }
+  assert.match(land('main', { size: 2 }, merged).err, /stacked on main/, 'a stack whose base is not given is refused');
+
+  // GitHub never finishes: after about two minutes it says so, having asked for the merge once.
+  const wait = t.mock.method(Atomics, 'wait', () => 'timed-out');
+  const stuck = land('main', stack, { status: 'pending', details: { uuid: 'u-1' } });
+  assert.equal(stuck.code, 1);
+  assert.match(stuck.err, /still merging PR #7: look at the PR before landing it again/);
+  assert.equal(stuck.calls.filter((c) => c !== 'poll').length, 1);
+  const waited = wait.mock.calls.map((c) => Number(c.arguments[3]));
+  assert.deepEqual(waited.slice(0, 6), [250, 500, 1000, 2000, 4000, 5000]);
+  assert.ok(waited.reduce((a, b) => a + b, 0) >= 120_000, 'gives GitHub two minutes');
 });

@@ -395,7 +395,7 @@ function checkJobPhysics(
       const fix = `set explicit timeout-minutes <= ${FAST_MAX_TIMEOUT_MIN} on fast-tier jobs.`;
       out.push(makeFinding('ci-physics/pr-slow-tier', file, job.timeoutLine, msg, fix));
     }
-  } else if (prEligible) {
+  } else if (prEligible && job.runsOnLine > 0) { // a job that calls a shared workflow has no runs-on and may not set a timeout
     if (job.timeoutRaw === '') {
       const msg = `pull_request job "${job.name}" omits timeout-minutes (defaults to 360 min).`;
       const fix = `set explicit timeout-minutes <= ${PR_MAX_TIMEOUT_MIN} on pull_request jobs.`;
