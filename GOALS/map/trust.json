@@ -594,6 +594,53 @@
     "Taking a public snippet as free to use. Being allowed to see it is not being allowed to use it: https://choosealicense.com/no-permission/"
    ],
    "next": "Turn it around: list the licences we accept, and stop on every other one until a person has looked."
+  },
+  {
+   "id": "trust/taking-a-payment",
+   "question": "How should a person pay you, safely and without trouble?",
+   "also": "card payment provider stripe checkout payment intent webhook signature 3d secure sca pci dss saved card",
+   "asked": [
+    "take card payments",
+    "add a checkout to the site",
+    "charge a card again next month",
+    "is it safe to store card numbers",
+    "the bank wants the customer to confirm",
+    "how do we know that the customer really paid"
+   ],
+   "ideal": "Paying takes one touch, nobody can steal the card from you, and you know at once that the money is yours.",
+   "needs": [
+    "trust/money",
+    "foundations/doing-it-twice"
+   ],
+   "today": [
+    {
+     "says": "Let the payment company take the card, on its own page or in its own form. If card numbers pass through your server, more than 300 security rules can apply to you.",
+     "sure": "said",
+     "from": "https://docs.stripe.com/security/guide"
+    },
+    {
+     "says": "Trust the payment company's message, not the page that the customer comes back to. Check its signature first: without that, anybody can tell you that they have paid.",
+     "sure": "said",
+     "from": "https://docs.stripe.com/webhooks"
+    },
+    {
+     "says": "Expect the same message twice, and in any order. Keep the number of each one that you have dealt with.",
+     "sure": "said",
+     "from": "https://docs.stripe.com/webhooks"
+    },
+    {
+     "says": "Let the bank ask the customer to confirm. In Europe a bank may refuse a card payment that leaves this out.",
+     "sure": "said",
+     "from": "https://docs.stripe.com/strong-customer-authentication"
+    },
+    {
+     "says": "Show the whole price early, and let people pay without an account. Of the shoppers in the US who gave up at the end, 40% named extra costs and 18% having to make an account.",
+     "sure": "said",
+     "from": "https://baymard.com/lists/cart-abandonment-rate"
+    }
+   ],
+   "gap": "No check here refuses a payment message whose signature nobody checked.",
+   "next": "Pay in every product of ours with a test card that needs the bank to confirm, with one that is refused, and with one whose message arrives twice. Write down what the customer sees and what the books say."
   }
  ]
 }
