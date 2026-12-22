@@ -39,7 +39,7 @@ test('a named function goes alone, wherever it is held', () => {
 
 test('two equal bodies: the passage is widened until it is there once', () => {
   const src = 'const a = () => { return 1; };\nconst b = () => { return 1; };\n';
-  assert.match(after(src, 'b'), /^const a = \(\) => \{ return 1; \};\nconst b = \(\) => \{ throw/);
+  assert.match(after(src, 'b'), /^const a = \(\) => \{ return 1; \};\nconst b = \(\) => \{ throw [^\n]+ERR_ASSERTION' \}\); \};\n$/, 'and nothing of the old body is left');
 });
 
 test('tests, fixtures and types are never taken out', () => {
