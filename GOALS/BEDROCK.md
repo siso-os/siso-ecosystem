@@ -49,8 +49,8 @@ work on. They are connected: a better answer to one lifts the ones that depend o
 The map lives in `GOALS/map/`, one file for each question above. `node bin/siso.ts ask` names the problem behind
 what you asked, with the ideal, the best answer today and what to try next. When it is not sure it shows the three nearest
 problems: ask again with `--also <name>`, and the map learns where that question belongs. `node bin/siso.ts ask --next`
-lists what to work on: the problems agents asked about and got no answer to, then those that most other problems wait for. Found a
-better answer? Change it there, say how sure you are (`held` by a check, `shown` by a measurement, or `said` by
+lists what to work on: the problems agents asked about and got no answer to, then the answers with the weakest proof, each
+with an experiment to try. Found a better answer? Change it there, say how sure you are (`held` by a check, `shown` by a measurement, or `said` by
 somebody) and link the proof.
 
 Everything else in Bedrock serves that map.
@@ -99,7 +99,7 @@ The parts exist. They were built separately and are not joined yet.
 | Part | Today | What is missing |
 |---|---|---|
 | God Questions | The eleven above, broken into 113 problems. 5 experiments run in `GOD-QUESTIONS/registry/`. A bank of more than 1,600 questions is kept outside this repo | Most of the bank is about AI agents, and little of it is about everyday software |
-| The map | `GOALS/map/`: every problem has its ideal, and 84 have an answer with its proof | The other 29 answers. What was asked is written down on each machine, in `~/.siso/asked.jsonl`, and not yet brought together |
+| The map | `GOALS/map/`: every problem has its ideal, and all of them have a first answer with its proof | None of these is final: each one says what is still missing and what to try next. What was asked is written down on each machine, in `~/.siso/asked.jsonl`, and not yet brought together |
 | Knowledge | `corpus/`, `FIRST-PRINCIPLES-OS.md`, `docs/adr/`, searched with `node bin/siso.ts ask`. It also shows what people outside say, as leads, from `~/.siso/ask-feeds/*.jsonl` (row format: `packages/kb/feeds.ts`) | Most ordinary software questions are not covered yet, and new research does not always arrive |
 | Experiments | `packages/radar`, `packages/bench`, `IMPOSSIBLE-GOALS.json` | Most questions have no experiment yet |
 | Checks | `rules.json`, `packages/gates`, `packages/truth` | The strongest part so far |

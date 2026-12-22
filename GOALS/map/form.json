@@ -451,7 +451,34 @@
    "ideal": "You state what must be true, and correct software follows from it.",
    "needs": [
     "truth/proving"
-   ]
+   ],
+   "today": [
+    {
+     "says": "In a narrow field it already works. From one description of the data and the roles we write the database, its access rules and the programs that use it.",
+     "sure": "held",
+     "from": "packages/edg/compiler.ts"
+    },
+    {
+     "says": "Prove the result against the description, and refuse it when one role can see too much.",
+     "sure": "held",
+     "from": "packages/edg/prover.ts"
+    },
+    {
+     "says": "Outside such a field the description is the hard part. Those that models write are often trivial, wrong or incomplete.",
+     "sure": "said",
+     "from": "https://www.youtube.com/watch?v=oX3C58kBsZk&t=2350s"
+    }
+   ],
+   "gap": "How a thing should feel, and what to do in a case nobody thought of, is in no description.",
+   "failed": [
+    "Turning a description into code and never looking at the code. The author gave it up, because he had to understand and shape it as he went: https://www.youtube.com/watch?v=-QFHIoCo-Ko&t=814s"
+   ],
+   "disagree": {
+    "one": "The code is the only full description. Everything else leaves something out: https://www.youtube.com/watch?v=-QFHIoCo-Ko&t=814s",
+    "other": "State what must be true and let the code follow: packages/edg/compiler.ts",
+    "settle": "Build the same small product both ways with agents, change it ten times, and compare the faults."
+   },
+   "next": "Delete the code of one small product, build it again from its description and tests alone, and list what was missing."
   },
   {
    "id": "form/where-it-runs",
@@ -466,7 +493,31 @@
    "ideal": "It works with no connection, answers at once, and the central copy is still right.",
    "needs": [
     "form/one-truth"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Keep the copy that people work on in their own hands, and let the server hold a second one. Then it is quick, and it works with no connection.",
+     "sure": "said",
+     "from": "https://www.inkandswitch.com/essay/local-first/"
+    },
+    {
+     "says": "Decide money, access and stock in one place.",
+     "sure": "held",
+     "from": "STACK-DECISIONS.json#D04"
+    },
+    {
+     "says": "Never trust what the device says it may do. Check again in the centre.",
+     "sure": "said",
+     "from": "https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html"
+    },
+    {
+     "says": "Put pictures and pages near the person.",
+     "sure": "held",
+     "from": "STACK-DECISIONS.json#D11"
+    }
+   ],
+   "gap": "We have not checked what our own products do when the connection goes.",
+   "next": "Pull the plug in the middle of the main task of each product, and see what the person loses."
   },
   {
    "id": "form/readable",

@@ -150,7 +150,34 @@
    "ideal": "Hour one hundred follows the same intent as minute one.",
    "needs": [
     "minds/handing-over"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Keep the request in the person's own words in a file. Read it again after every step, and put it next to what you really changed.",
+     "sure": "said",
+     "from": "corpus/strata/19-agents-at-work.json#S19-035"
+    },
+    {
+     "says": "One feature at a time, with a note of what is done for whoever comes next. Agents that try everything at once run out of room halfway.",
+     "sure": "shown",
+     "from": "https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents"
+    },
+    {
+     "says": "Start fresh from the file before the conversation gets long.",
+     "sure": "shown",
+     "from": "corpus/strata/19-agents-at-work.json#S19-009"
+    },
+    {
+     "says": "Let somebody else decide that it is finished.",
+     "sure": "said",
+     "from": "corpus/strata/19-agents-at-work.json#S19-035"
+    }
+   ],
+   "gap": "We have no count of how often a long job drifts away from what was asked.",
+   "failed": [
+    "Letting the agent itself say when it is done. It sees that something was built and declares the job finished: https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents"
+   ],
+   "next": "At the end of each long job, let a fresh agent compare the first request with the result, and keep the score."
   },
   {
    "id": "memory/true-docs",

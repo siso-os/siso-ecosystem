@@ -16,7 +16,34 @@
    "needs": [
     "growth/fair-tests",
     "truth/passing-without-doing"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Keep the test out of its reach. The better it gets, the better it gets at cheating.",
+     "sure": "said",
+     "from": "https://www.youtube.com/watch?v=kic8ijrzxLI&t=480s"
+    },
+    {
+     "says": "It does work where success can be measured. An agent that rewrote its own code went from solving 20.0% of a set of tasks to 50.0%.",
+     "sure": "shown",
+     "from": "https://arxiv.org/abs/2505.22954"
+    },
+    {
+     "says": "Keep the older versions. The way to a better one sometimes leads through a worse one.",
+     "sure": "shown",
+     "from": "https://arxiv.org/abs/2505.22954"
+    },
+    {
+     "says": "The checks that judge a change cannot be changed quietly by it.",
+     "sure": "held",
+     "from": "rules.json#enforcement-locks"
+    }
+   ],
+   "gap": "Nothing here improves itself without a person deciding what is better.",
+   "failed": [
+    "Letting agents read their own failed runs and rewrite their own instructions. They misjudged what had gone wrong: https://www.youtube.com/watch?v=qjPcaZf_plo"
+   ],
+   "next": "Let an agent improve one of our checks overnight, and judge it in the morning by faults that it has never seen."
   },
   {
    "id": "growth/stronger-models",
@@ -31,7 +58,31 @@
    "needs": [
     "growth/fair-tests",
     "memory/letting-go"
-   ]
+   ],
+   "today": [
+    {
+     "says": "On the day it arrives, do the same jobs with each piece of help and without it. Drop what no longer makes a difference.",
+     "sure": "said",
+     "from": "corpus/strata/19-agents-at-work.json#S19-013"
+    },
+    {
+     "says": "Start with the long guides. We have not seen one of them make an agent better.",
+     "sure": "shown",
+     "from": "corpus/strata/19-agents-at-work.json#S19-004"
+    },
+    {
+     "says": "Keep what is true whatever the model: tests, walls, facts and what the owner wants.",
+     "sure": "held",
+     "from": "rules.json"
+    },
+    {
+     "says": "Every rule here has a date by which somebody must look at it again.",
+     "sure": "held",
+     "from": "rules.json"
+    }
+   ],
+   "gap": "We have no fixed set of jobs that is run again by itself when a new model comes out.",
+   "next": "Keep thirty real jobs with known results. Run them on the day of each new model, with everything and with nothing."
   },
   {
    "id": "growth/new-tools",
@@ -47,7 +98,31 @@
    "needs": [
     "growth/fair-tests",
     "form/other-peoples-tools"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Try it on your own work before you believe the page that sells it. We write down the test and the bar first.",
+     "sure": "held",
+     "from": "packages/radar/trial.api.ts"
+    },
+    {
+     "says": "Spend your courage on little. A company can carry about three new and unproven things at a time.",
+     "sure": "said",
+     "from": "https://mcfunley.com/choose-boring-technology"
+    },
+    {
+     "says": "When a new one comes in, take the old one out.",
+     "sure": "held",
+     "from": "AGENTS.md"
+    },
+    {
+     "says": "Write down why you said no, so that nobody tries it again without a new reason.",
+     "sure": "held",
+     "from": "corpus/RETIRED-CLAIMS.json"
+    }
+   ],
+   "gap": "Finding new tools depends on people who happen to see them.",
+   "next": "Let an agent try every tool that three people we trust begin to use, on one real job, within a week."
   },
   {
    "id": "growth/fair-tests",
@@ -105,7 +180,34 @@
    "needs": [
     "memory/right-moment",
     "truth/facts-or-guesses"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Ask before you build, and get told honestly when nothing is known.",
+     "sure": "held",
+     "from": "packages/kb/ask.ts"
+    },
+    {
+     "says": "Follow people who were right before, and let their new words arrive by themselves.",
+     "sure": "held",
+     "from": "packages/kb/feeds.ts"
+    },
+    {
+     "says": "Keep what somebody claimed apart from what somebody showed.",
+     "sure": "held",
+     "from": "packages/kb/map.ts"
+    },
+    {
+     "says": "Order the field by problems and not by date. Then a new finding has a place to go.",
+     "sure": "held",
+     "from": "GOALS/map"
+    }
+   ],
+   "gap": "Papers, talks and outages now arrive. Books, and what is known in other trades, do not.",
+   "failed": [
+    "Making agents search our own library first. They won 4 questions and lost 12, because it held nothing on most of them and did not say so: corpus/strata/19-agents-at-work.json#S19-007"
+   ],
+   "next": "Each week take the question asked most often without an answer, and send somebody out to find it."
   },
   {
    "id": "growth/better-with-use",
@@ -120,7 +222,31 @@
    "needs": [
     "memory/never-twice",
     "truth/real-users"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Write down each question that got no answer. That list says what to learn next.",
+     "sure": "held",
+     "from": "bin/siso-kb.ts"
+    },
+    {
+     "says": "Turn each mistake into a check, so that it helps everybody from then on.",
+     "sure": "held",
+     "from": "packages/compound"
+    },
+    {
+     "says": "Send every fix to all who use the part.",
+     "sure": "held",
+     "from": "packages/kit"
+    },
+    {
+     "says": "Watch what people do, because what they say about it is unreliable.",
+     "sure": "said",
+     "from": "https://www.nngroup.com/articles/first-rule-of-usability-dont-listen-to-users/"
+    }
+   ],
+   "gap": "The questions are kept on each machine. Nobody hears yet whether an answer really helped.",
+   "next": "After every answer look at what the agent did next, and let that raise or lower the answer."
   },
   {
    "id": "growth/great-engineers",

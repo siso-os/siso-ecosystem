@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, it, type TestContext } from 'node:test';
-import { formatNear, formatNext, formatProblem, loadAsked, loadMap, nextUp, place, type Asked, type Problem } from './map.ts';
+import { formatNear, formatNext, formatProblem, loadAsked, loadMap, nextUp, place, type Asked, type Problem, type Sure } from './map.ts';
 import { objs, readJson, str, type Json } from './parse.ts';
 
 const ROOT = resolve(import.meta.dirname, '../..');
@@ -56,7 +56,7 @@ describe('the map of problems', () => {
 
   it('says how sure each answer is, points it at a real source, and leaves a gap and a next step', () => {
     const solved = MAP.filter((p) => p.today.length > 0);
-    assert.ok(solved.length >= 84);
+    assert.ok(solved.length >= 113);
     const split = solved.flatMap((p) => p.disagree ?? []);
     assert.ok(split.length >= 3 && split.every((d) => d.one !== '' && d.other !== '' && d.settle !== ''), 'both sides, and what would settle it');
     for (const p of solved) {
@@ -133,9 +133,12 @@ describe('what to work on next', () => {
   const map = [problem('a', answered), problem('b', { needs: ['a'] }), problem('c', { needs: ['b'] }), problem('d')];
   const ask = (id: string, known = false) => ({ question: `about ${id || 'nothing'}`, known, problem: id });
 
-  it('is what was asked most without an answer, then what most other problems wait for', () => {
+  it('is what was asked most without an answer, then the weakest proof, then what most other problems wait for', () => {
     const ids = (asked: readonly Asked[]) => nextUp(map, asked, 9).next.map((n) => [n.problem.id, n.asked, n.unlocks]);
-    assert.deepEqual(ids([]), [['b', 0, 1], ['c', 0, 0], ['d', 0, 0]], 'an answered problem nobody missed is left out');
+    assert.deepEqual(ids([]), [['b', 0, 1], ['c', 0, 0], ['d', 0, 0], ['a', 0, 2]], 'an answered problem comes last, however many wait for it');
+    const sure = (id: string, ...how: readonly Sure[]) => problem(id, { today: how.map((s) => ({ says: 'x', sure: s, from: 'y' })) });
+    const proven = [sure('held', 'said', 'held'), sure('shown', 'shown', 'said'), sure('none'), sure('said', 'said')];
+    assert.deepEqual(nextUp(proven, [], 9).next.map((n) => n.problem.id), ['none', 'said', 'shown', 'held'], 'the best proof counts');
     assert.deepEqual(ids([ask('d'), ask('a'), ask('a'), ask('b', true)]), [['a', 2, 2], ['d', 1, 0], ['b', 0, 1], ['c', 0, 0]]);
     assert.equal(nextUp(map, [], 1).next.length, 1);
   });
@@ -145,8 +148,8 @@ describe('what to work on next', () => {
     assert.deepEqual(r.homeless, ['about nothing']);
     assert.deepEqual(nextUp(map, [ask(''), { ...ask('b'), question: 'about nothing' }], 2).homeless, [], 'somebody found it a home');
     assert.equal(formatNext(r), ['What to work on next:',
-      '1. What about b? (b)', '   asked without an answer: 0. Problems that wait for it: 1. Nothing written down yet.',
-      '2. What about c? (c)', '   asked without an answer: 0. Problems that wait for it: 0. Nothing written down yet.',
+      '1. What about b? (b)', '   asked without an answer: 0. Problems that wait for it: 1. Best proof so far: none.',
+      '2. What about c? (c)', '   asked without an answer: 0. Problems that wait for it: 0. Best proof so far: none.',
       '', 'Asked, and on no part of the map yet:', '- about nothing', ''].join('\n'));
     assert.doesNotMatch(formatNext(nextUp(map, [], 2)), /no part of the map/);
   });

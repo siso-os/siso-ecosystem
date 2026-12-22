@@ -15,7 +15,26 @@
    "ideal": "It is known, built once, and fits a new business in a day.",
    "needs": [
     "form/data-shape"
-   ]
+   ],
+   "today": [
+    {
+     "says": "People who may do certain things, a record of what happened, money that adds up, messages, files and a way to find them.",
+     "sure": "held",
+     "from": "packages/packs/pack-contract.ts"
+    },
+    {
+     "says": "Build these once and well, and give them to every new business on the first day.",
+     "sure": "held",
+     "from": "packages/packs/day-zero.ts"
+    },
+    {
+     "says": "Do not build what every business has and none is chosen for. Buy it or share it.",
+     "sure": "said",
+     "from": "https://martinfowler.com/bliki/UtilityVsStrategicDichotomy.html"
+    }
+   ],
+   "gap": "This list came from a few businesses that we know. It has not been tested on one that is very different.",
+   "next": "Take ten businesses from ten trades, write down what each one's software must do, and count what appears in all ten."
   },
   {
    "id": "purpose/what-is-different",
@@ -30,7 +49,31 @@
    "needs": [
     "purpose/what-is-shared",
     "form/description-as-code"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Mostly the names, the steps, the rules and who may see what. Keep those as data and leave the code alone.",
+     "sure": "held",
+     "from": "packages/packs/industries"
+    },
+    {
+     "says": "Find the one thing that customers choose this business for, and build only that by hand.",
+     "sure": "said",
+     "from": "https://martinfowler.com/bliki/UtilityVsStrategicDichotomy.html"
+    },
+    {
+     "says": "For the ordinary parts, change the way of working to fit the software, and not the other way round.",
+     "sure": "said",
+     "from": "https://martinfowler.com/bliki/UtilityVsStrategicDichotomy.html"
+    },
+    {
+     "says": "Let people bend their own tools without waiting for a developer.",
+     "sure": "said",
+     "from": "https://www.inkandswitch.com/essay/malleable-software/"
+    }
+   ],
+   "gap": "The trades we have described are examples. We cannot show a real business that runs on one.",
+   "next": "Set up a trade we do not know from its description alone, show it to somebody who works in it, and count what is wrong."
   },
   {
    "id": "purpose/the-real-need",
@@ -46,7 +89,26 @@
    "ideal": "They see it working before they can describe it.",
    "needs": [
     "speed/going-live"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Watch them work. What people do is a fact, and what they say they will do is a guess.",
+     "sure": "said",
+     "from": "https://www.nngroup.com/articles/first-rule-of-usability-dont-listen-to-users/"
+    },
+    {
+     "says": "Show something that works, soon. At Microsoft only about one third of the ideas that were tested really helped.",
+     "sure": "shown",
+     "from": "https://ai.stanford.edu/~ronnyk/ExPThinkWeek2009Public.pdf"
+    },
+    {
+     "says": "Five people are enough for one round. They find about 85% of the problems. Then change it and try again.",
+     "sure": "said",
+     "from": "https://www.nngroup.com/articles/why-you-only-need-to-test-with-5-users/"
+    }
+   ],
+   "gap": "We hear what clients ask for. We seldom see them at work with what we made.",
+   "next": "Build three rough versions in the first week and let the client use all three. Write down which one they opened again."
   },
   {
    "id": "purpose/the-messy-world",
@@ -99,7 +161,36 @@
     "full text search"
    ],
    "ideal": "It is the first result, however they put it.",
-   "needs": []
+   "needs": [],
+   "today": [
+    {
+     "says": "Put a search box where everybody sees it, on every page.",
+     "sure": "said",
+     "from": "https://www.nngroup.com/articles/search-visible-and-simple/"
+    },
+    {
+     "says": "Show recent and suggested searches.",
+     "sure": "said",
+     "from": "corpus/strata/11-design-system-and-universal-knowledge.json#S11-UI-P0007"
+    },
+    {
+     "says": "Search by words and by meaning, and join the two.",
+     "sure": "said",
+     "from": "https://www.anthropic.com/engineering/contextual-retrieval"
+    },
+    {
+     "says": "When nothing fits, say so, and show what is nearest.",
+     "sure": "held",
+     "from": "packages/kb/map.ts"
+    },
+    {
+     "says": "Read what people searched for and did not find. It is a list of what is missing.",
+     "sure": "held",
+     "from": "bin/siso-kb.ts"
+    }
+   ],
+   "gap": "We have never measured whether people find what they look for in our own products.",
+   "next": "Take a hundred real searches from one product, and count how often the right thing comes first."
   },
   {
    "id": "purpose/own-or-rent",
@@ -113,7 +204,31 @@
    "ideal": "Every business owns the software it runs on, for less than it paid to rent it.",
    "needs": [
     "leverage/second-product"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Rent what every business has. Own what customers choose you for.",
+     "sure": "said",
+     "from": "https://martinfowler.com/bliki/UtilityVsStrategicDichotomy.html"
+    },
+    {
+     "says": "If you rent it, use it as it is. Paying to bend it is the worst of both.",
+     "sure": "said",
+     "from": "https://martinfowler.com/bliki/UtilityVsStrategicDichotomy.html"
+    },
+    {
+     "says": "Do the sum again now and then. One company bought its own machines and expected to save at least $1.5 million a year.",
+     "sure": "said",
+     "from": "https://world.hey.com/dhh/we-have-left-the-cloud-251760fb"
+    }
+   ],
+   "gap": "Agents make building much cheaper, and looking after it is not much cheaper yet. So the old sums are out of date and we have no new ones.",
+   "disagree": {
+    "one": "Rent the ordinary parts, because no customer pays you for them: https://martinfowler.com/bliki/UtilityVsStrategicDichotomy.html",
+    "other": "Own them all, because software that people can bend to themselves is worth more: https://www.inkandswitch.com/essay/malleable-software/",
+    "settle": "For one rented tool, build our own, run both for a year, and count money, hours and complaints."
+   },
+   "next": "Write down every tool one client rents, what it costs, and which parts they use. Build the smallest one and compare after three months."
   },
   {
    "id": "purpose/people-using-it",
@@ -128,7 +243,31 @@
    "needs": [
     "beauty/obvious",
     "purpose/the-real-need"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Ask how they would feel if they could no longer use it. Products that grew had at least 40% who said they would be very disappointed.",
+     "sure": "said",
+     "from": "https://review.firstround.com/how-superhuman-built-an-engine-to-find-product-market-fit/"
+    },
+    {
+     "says": "Let them get something out of it in the first minutes, and explain things where they are needed.",
+     "sure": "said",
+     "from": "corpus/strata/11-design-system-and-universal-knowledge.json#S11-UI-P0068"
+    },
+    {
+     "says": "Name the one right tool in the place where people are already working.",
+     "sure": "shown",
+     "from": "corpus/strata/19-agents-at-work.json#S19-003"
+    },
+    {
+     "says": "Count what is really used, and take the rest away.",
+     "sure": "shown",
+     "from": "corpus/strata/19-agents-at-work.json#S19-016"
+    }
+   ],
+   "gap": "We know who can sign in to our products. We do not know who would miss them.",
+   "next": "A week after each launch, ask everybody that one question, and talk to the ones who would not mind."
   }
  ]
 }

@@ -138,7 +138,39 @@
    "ideal": "What one misses, another sees, and being wrong together is rare and measured.",
    "needs": [
     "truth/models-as-judges"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Do not count on another name. On one set of questions, when two models were both wrong, they gave the same wrong answer 60% of the time.",
+     "sure": "shown",
+     "from": "https://arxiv.org/abs/2506.07962"
+    },
+    {
+     "says": "Stronger models are more alike in their mistakes, even when different companies made them.",
+     "sure": "shown",
+     "from": "https://arxiv.org/abs/2506.07962"
+    },
+    {
+     "says": "Give each one something different to look at: other facts, another task, another way to be paid.",
+     "sure": "said",
+     "from": "https://www.anthropic.com/engineering/multi-agent-research-system"
+    },
+    {
+     "says": "Hide your own reasons from the second one, or it will agree with you.",
+     "sure": "said",
+     "from": "corpus/strata/19-agents-at-work.json#S19-024"
+    },
+    {
+     "says": "Prefer a test that can fail over one more opinion.",
+     "sure": "held",
+     "from": "packages/gates"
+    }
+   ],
+   "gap": "We do not know how alike the models are that we use every day.",
+   "failed": [
+    "Asking many models for ideas and expecting variety. They come up with strikingly similar ones: https://arxiv.org/abs/2510.22954"
+   ],
+   "next": "Give our models a hundred questions whose answers we know, and write down which pairs fail together."
   },
   {
    "id": "minds/when-to-ask",

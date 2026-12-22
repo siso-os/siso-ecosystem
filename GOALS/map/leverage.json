@@ -15,7 +15,34 @@
    "ideal": "Quality rises with every unit spent, and we know the point where it stops.",
    "needs": [
     "truth/unread-changes"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Make many tries only where a machine can tell which one is right. One model solved 15.9% of a set of coding tasks with one try and 56% with 250.",
+     "sure": "shown",
+     "from": "https://arxiv.org/abs/2407.21787"
+    },
+    {
+     "says": "Without such a check, more tries soon stop helping, because nobody can pick the best one.",
+     "sure": "shown",
+     "from": "https://arxiv.org/abs/2407.21787"
+    },
+    {
+     "says": "So spend on the check first.",
+     "sure": "held",
+     "from": "packages/gates"
+    },
+    {
+     "says": "Use many agents for wide searching, where it pays. In one test that did 90.2% better, and used about 15 times the tokens of a chat.",
+     "sure": "shown",
+     "from": "https://www.anthropic.com/engineering/multi-agent-research-system"
+    }
+   ],
+   "gap": "For taste, usefulness and design there is no such check. There more is just more.",
+   "failed": [
+    "93 agents building at once. 119 changes landed in a day, and the list for the launch did not move: corpus/strata/19-agents-at-work.json#S19-017"
+   ],
+   "next": "Give one hard task 1, 10 and 100 tries with the same check, and draw the line of quality against cost."
   },
   {
    "id": "leverage/token-bill",
@@ -64,7 +91,31 @@
     "regex or AI"
    ],
    "ideal": "A model is used only where judgement is needed, and each judgement made twice becomes code.",
-   "needs": []
+   "needs": [],
+   "today": [
+    {
+     "says": "If a machine can do the step, write a script. If something must never happen, write a check.",
+     "sure": "said",
+     "from": "corpus/strata/19-agents-at-work.json#S19-025"
+    },
+    {
+     "says": "The same change in many files is a job for a script. Then let the tests judge it.",
+     "sure": "said",
+     "from": "corpus/strata/19-agents-at-work.json#S19-028"
+    },
+    {
+     "says": "When a judgement has been made twice in the same way, turn it into code.",
+     "sure": "said",
+     "from": "corpus/strata/19-agents-at-work.json#S19-027"
+    },
+    {
+     "says": "Let a script do the waiting.",
+     "sure": "said",
+     "from": "corpus/strata/19-agents-at-work.json#S19-022"
+    }
+   ],
+   "gap": "Nobody looks through what our agents do every day for the steps that no longer need one.",
+   "next": "Take a week of agent work, find the ten steps that were repeated most, and turn each one into a command."
   },
   {
    "id": "leverage/what-next",
@@ -79,7 +130,31 @@
    "ideal": "The next thing built is the one that makes the most other things easier.",
    "needs": [
     "leverage/getting-better"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Do what stands in the way of the most other things.",
+     "sure": "held",
+     "from": "GOALS/BEDROCK.md"
+    },
+    {
+     "says": "Expect to be wrong, and test early. At Microsoft only about one third of the ideas that were built to improve a number did improve it.",
+     "sure": "shown",
+     "from": "https://ai.stanford.edu/~ronnyk/ExPThinkWeek2009Public.pdf"
+    },
+    {
+     "says": "First look at what is there and not used. Of 395 commands that we had built, agents ran 170.",
+     "sure": "shown",
+     "from": "corpus/strata/19-agents-at-work.json#S19-016"
+    },
+    {
+     "says": "When nothing gets finished, stop starting.",
+     "sure": "shown",
+     "from": "corpus/strata/19-agents-at-work.json#S19-014"
+    }
+   ],
+   "gap": "We choose with a feeling for what matters. We never look back to see whether the choice was good.",
+   "next": "Write down for each piece of work what it should make easier. After a month, check, and stop the kind that never does."
   },
   {
    "id": "leverage/getting-better",
@@ -93,7 +168,31 @@
    "ideal": "A few numbers that cannot be gamed say so every day.",
    "needs": [
     "truth/facts-or-guesses"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Measure both how fast changes reach people and how often they break something. One alone is easy to fool.",
+     "sure": "said",
+     "from": "https://dora.dev/guides/dora-metrics/"
+    },
+    {
+     "says": "Do not make a number the goal. People and agents will find a way to reach it without doing the work.",
+     "sure": "said",
+     "from": "https://dora.dev/guides/dora-metrics/"
+    },
+    {
+     "says": "Do not ask people whether they are quicker. In one study they took 19% longer with AI and believed that it had made them 20% faster.",
+     "sure": "shown",
+     "from": "https://metr.org/blog/2025-07-10-early-2025-ai-experienced-os-dev-study/"
+    },
+    {
+     "says": "Count what is finished and in use, not what was started.",
+     "sure": "shown",
+     "from": "corpus/strata/19-agents-at-work.json#S19-014"
+    }
+   ],
+   "gap": "We have speed and faults for this repo. We do not have them for the products, and those are what counts.",
+   "next": "Put three numbers for every product on one page: time from idea to use, faults that reached people, and cost of a finished change."
   },
   {
    "id": "leverage/one-person-many-agents",
@@ -107,7 +206,36 @@
    "ideal": "They spend their time on taste and direction, and never on chasing.",
    "needs": [
     "minds/when-to-ask"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Give away whole goals, with the shape of the answer and when to stop.",
+     "sure": "said",
+     "from": "corpus/strata/19-agents-at-work.json#S19-018"
+    },
+    {
+     "says": "One writer for each codebase, and no more than you can finish and ship.",
+     "sure": "shown",
+     "from": "corpus/strata/19-agents-at-work.json#S19-017"
+    },
+    {
+     "says": "Let them ask only about money, a sign-in, speaking in your name, and deleting for good.",
+     "sure": "said",
+     "from": "corpus/strata/19-agents-at-work.json#S19-012"
+    },
+    {
+     "says": "Let agents look at the shared state, and not write to each other.",
+     "sure": "said",
+     "from": "corpus/strata/19-agents-at-work.json#S19-011"
+    },
+    {
+     "says": "Look at the result where it is used, and not at the report about it.",
+     "sure": "said",
+     "from": "corpus/strata/19-agents-at-work.json#S19-026"
+    }
+   ],
+   "gap": "We have run many agents at once. We have not yet got many times more finished.",
+   "next": "Raise the number of agents by five each week for as long as the number of finished things goes up with it, and stop where it bends."
   },
   {
    "id": "leverage/second-product",
@@ -122,7 +250,26 @@
    "needs": [
     "memory/across-projects",
     "purpose/what-is-shared"
-   ]
+   ],
+   "today": [
+    {
+     "says": "Start from a kit that already has sign-in, data, checks and going live.",
+     "sure": "held",
+     "from": "packages/packs/birth.ts"
+    },
+    {
+     "says": "Keep that kit in step with everything that uses it, or each copy goes its own way.",
+     "sure": "held",
+     "from": "packages/kit"
+    },
+    {
+     "says": "Do not share too early. A copy is cheaper than a common part that fits nobody.",
+     "sure": "said",
+     "from": "https://sandimetz.com/blog/2016/1/20/the-wrong-abstraction"
+    }
+   ],
+   "gap": "Most of our products do not run on the kit yet, so a fix in it does not reach them.",
+   "next": "Build the next small client product from the kit alone, and write down each hour that went into something the last one already had."
   }
  ]
 }
