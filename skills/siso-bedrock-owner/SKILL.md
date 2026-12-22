@@ -26,24 +26,25 @@ node bin/siso.ts ci preflight --mode plan # inspect fast PR workflow gates befor
 npm run check:fast -- <files>             # typecheck, lint, ast-grep, sibling tests
 node bin/siso.ts ci pr-bench --replay 15  # measure selector fallback reasons and recall
 git commit ...                            # the fix
-node bin/siso.ts ship                     # refuses enforcement code, re-proves stale receipts, verify:push + OSS
-git push origin HEAD:main                 # CI re-runs every wall after the push
+node bin/siso.ts ship                     # re-proves stale receipts, verify:push + OSS
+git push origin HEAD:<branch>             # then a pull request: the merge queue re-runs the walls on the merged commit
 ```
 
-A fix outside the enforcement plane rides the current version: no bump, no flywheel run, no cold suite on the laptop.
+A fix outside the enforcement plane rides the current version: no bump, no certification, no cold suite on the laptop.
 Export `SISO_OSS_DENY_FILE` (the private term list, kept outside the repo) so ship's OSS check loads it.
 
 ## A release (enforcement change)
 
-`node bin/siso.ts ship` refuses a change to enforcement code (`PLANE_PATHS` in `packages/teeth`, minus `docs/`); the refusal comes
-from `node bin/siso-flywheel-fresh.ts`, which prints the fix line. Then:
+A change to enforcement code (`PLANE_PATHS` in `packages/teeth`, minus `docs/`) needs a version of its own. Without one its
+pull request is red, and names the command.
 
-1. Bump `version` in `package.json`.
-2. Run the flywheel router on that tree on a build host (`npm run next` after its R0 refreshes: verify 3/3, pass^k, the
-   mutant ledger, DST seeds).
-3. Commit `docs/flywheel/RUN-<version>.json`, then `node bin/siso.ts ship` and push as for a fix.
+1. `node bin/siso.ts release patch` (or `minor`): moves the version, the metadata and the stale proofs. Commit what it changed.
+2. Open the pull request and merge it as usual. The merge queue certifies that exact commit in about 10 minutes and refuses it if
+   anything fails. There is no record to commit.
+3. `main` tags and publishes the version by itself, from the evidence the queue made.
 
-Batch enforcement changes into one release; each costs a full flywheel run.
+If another change reached `main` with the same version first, run step 1 again. Batch small enforcement changes: each release then
+goes out to every client on its own.
 
 ## Compounding loop
 
