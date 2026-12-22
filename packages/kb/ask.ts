@@ -1,7 +1,7 @@
 // ask: a plain question in, the few records that answer it out, each with the place it came from. Ranking is the
 // knowledge engine's BM25 over stemmed words, so a rare word counts for more than a common one and no single word has
-// to match. When the best record covers too little of the question, the answer is "we do not know yet": a gap to
-// research is worth more than a confident wrong record.
+// to match. When the best record covers too little of the question, the map of problems answers; when the map does not
+// know either, the answer is "we do not know yet": a gap to research is worth more than a confident wrong record.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { searcher, type CompiledEntry } from '../knowledge/index.ts';
@@ -25,6 +25,8 @@ interface Ranked {
   readonly question: string; readonly known: boolean; readonly answers: readonly Answer[]; readonly records: number; readonly missing: readonly string[];
 }
 export interface AskResult extends Ranked, Place {
+  /** No record answers it, but the map does: the question surely belongs to a problem that has an answer. */
+  readonly mapped: boolean;
   /** What people and papers outside say about it: leads, never counted in `known`. */
   readonly heard: readonly Voice[];
 }
@@ -73,7 +75,8 @@ export function loadShelf(repo: string, corpus: string | null, feeds: string | n
   const ask: Ask<AskResult> = (question, limit, also = []) => {
     const home = place(problems, [question, ...also]), name = home.problem?.id;
     const said = [question === name ? home.problem?.question ?? '' : question, ...also.filter((a) => a !== name)]; // a name is not a way of asking
-    return { ...own.ask(said[0] ?? '', limit, said.slice(1)), question, heard: listen(voices, said, VOICES), ...home };
+    const found = own.ask(said[0] ?? '', limit, said.slice(1)), mapped = !found.known && (home.problem?.today.length ?? 0) > 0;
+    return { ...found, known: found.known || mapped, mapped, question, heard: listen(voices, said, VOICES), ...home };
   };
   return { records: own.records, ask };
 }
@@ -150,9 +153,11 @@ export function formatAnswer(r: AskResult): string {
     `${i + 1}. ${x.dead ? 'DO NOT: ' : ''}${clip(x.title, 160)} [${x.status}]`,
     ...(x.says ? [`   ${x.says}`] : []), ...(x.reopen ? [`   reopen if: ${x.reopen}`] : []), `   from: ${x.ref}`,
   ].join('\n'));
+  const closest = rows.length > 0 ? `\nClosest records, which may not answer it:\n${rows.slice(0, 2).join('\n')}` : '';
+  const again = '\nToo broad? Ask again with --also "<the words an expert would use>".\n';
+  if (r.mapped) return `${formatProblem(r.problem).trimStart()}${closest}${again}${formatHeard(r)}`;
   const rest = `${formatProblem(r.problem)}${formatNear(r.near)}${formatHeard(r)}`;
   if (r.known) return `${rows.join('\n')}\n${rest}`;
-  const closest = rows.length > 0 ? `\nClosest records, which may not answer it:\n${rows.slice(0, 2).join('\n')}` : '';
   return `We do not know yet: none of ${r.records} records clearly answers this.${closest}\n`
     + 'Ask again with --also "<the words an expert would use>". Still nothing? It is a gap: research it and add what you learn to corpus/.\n'
     + rest;

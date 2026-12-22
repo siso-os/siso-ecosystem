@@ -10,7 +10,10 @@
    "asked": [
     "every app needs users, billing and settings",
     "which features does every business need",
-    "build the same thing again for each client"
+    "build the same thing again for each client",
+    "send email from an app",
+    "store uploaded files",
+    "the parts every app needs"
    ],
    "ideal": "It is known, built once, and fits a new business in a day.",
    "needs": [
@@ -199,7 +202,11 @@
    "asked": [
     "buy a SaaS or build it",
     "is Salesforce worth it",
-    "cancel the subscription and make our own"
+    "cancel the subscription and make our own",
+    "what open source tool replaces Notion",
+    "is there an open source alternative to HubSpot",
+    "an open source tool like Calendly",
+    "replace it with something we host"
    ],
    "ideal": "Every business owns the software it runs on, for less than it paid to rent it.",
    "needs": [
@@ -215,6 +222,11 @@
      "says": "If you rent it, use it as it is. Paying to bend it is the worst of both.",
      "sure": "said",
      "from": "https://martinfowler.com/bliki/UtilityVsStrategicDichotomy.html"
+    },
+    {
+     "says": "First look up what open source already replaces it. 5,784 paid products are compared one by one there, with what you would lose.",
+     "sure": "shown",
+     "from": "https://software.sisolabs.space/"
     },
     {
      "says": "Do the sum again now and then. One company bought its own machines and expected to save at least $1.5 million a year.",

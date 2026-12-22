@@ -11,7 +11,8 @@
     "tests take forever",
     "make the test suite faster",
     "run only the tests that matter",
-    "CI takes twenty minutes"
+    "CI takes twenty minutes",
+    "how do I make tests fast"
    ],
    "ideal": "Only what a change can affect runs, at once, and the answer arrives before you look away.",
    "needs": [

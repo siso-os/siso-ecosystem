@@ -49,8 +49,8 @@ work on. They are connected: a better answer to one lifts the ones that depend o
 The map lives in `GOALS/map/`, one file for each question above. `node bin/siso.ts ask` names the problem behind
 what you asked, with the ideal, the best answer today and what to try next. When it is not sure it shows the three nearest
 problems: ask again with `--also <name>`, and the map learns where that question belongs. `node bin/siso.ts ask --next`
-lists what to work on: the problems agents asked about and got no answer to, then the answers with the weakest proof, each
-with an experiment to try. Found a better answer? Change it there, say how sure you are (`held` by a check, `shown` by a measurement, or `said` by
+lists what to work on: the answers with the weakest proof, those asked about most first, each with an experiment to try.
+Found a better answer? Change it there, say how sure you are (`held` by a check, `shown` by a measurement, or `said` by
 somebody) and link the proof.
 
 Everything else in Bedrock serves that map.

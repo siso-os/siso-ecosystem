@@ -101,24 +101,23 @@ export interface WorkList { readonly next: readonly Next[]; readonly homeless: r
 /** 0 when nothing is written down, 1 for somebody's view, 2 when it was measured, 3 when a check here holds it. */
 const proof = (p: Problem): number => Math.max(0, ...p.today.map((t) => ({ said: 1, shown: 2, held: 3 })[t.sure]));
 
-/** The problems to work on next: most often asked without an answer, then the weakest proof, then what most others wait for. */
+/** The problems to work on next: the weakest proof, then what was asked most, then what most others wait for. */
 export function nextUp(problems: readonly Problem[], asked: readonly Asked[], limit: number): WorkList {
   const waiting = (id: string, met: Set<string>): Set<string> => {
     for (const p of problems) if (p.needs.includes(id) && !met.has(p.id)) waiting(p.id, met.add(p.id));
     return met;
   };
-  const missed = asked.filter((a) => !a.known);
   const next = problems.map((problem) => ({
-    problem, asked: missed.filter((a) => a.problem === problem.id).length, unlocks: waiting(problem.id, new Set()).size,
-  })).toSorted((a, b) => b.asked - a.asked || proof(a.problem) - proof(b.problem) || b.unlocks - a.unlocks);
+    problem, asked: asked.filter((a) => a.problem === problem.id).length, unlocks: waiting(problem.id, new Set()).size,
+  })).toSorted((a, b) => proof(a.problem) - proof(b.problem) || b.asked - a.asked || b.unlocks - a.unlocks);
   const housed = new Set(asked.filter((a) => a.problem !== '').map((a) => a.question)); // asked again, with the problem's name
-  const homeless = new Set(missed.map((a) => a.question).filter((q) => !housed.has(q)));
+  const homeless = new Set(asked.filter((a) => !a.known).map((a) => a.question).filter((q) => !housed.has(q)));
   return { next: next.slice(0, limit), homeless: [...homeless].slice(-limit) };
 }
 
 export function formatNext({ next, homeless }: WorkList): string {
   const rows = next.map(({ problem: p, asked, unlocks }, i) => `${i + 1}. ${p.question} (${p.id})\n`
-    + `   asked without an answer: ${asked}. Problems that wait for it: ${unlocks}. Best proof so far: ${['none', HOW.said, HOW.shown, HOW.held][proof(p)]}.\n`
+    + `   Times asked: ${asked}. Problems that wait for it: ${unlocks}. Best proof so far: ${['none', HOW.said, HOW.shown, HOW.held][proof(p)]}.\n`
     + (p.next ? `   Try next: ${p.next}\n` : ''));
   const lost = homeless.length > 0 ? `\nAsked, and on no part of the map yet:\n${homeless.map((q) => `- ${q}\n`).join('')}` : '';
   return `What to work on next:\n${rows.join('')}${lost}`;
