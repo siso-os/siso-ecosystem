@@ -255,9 +255,8 @@ jobs:
       # The CI clock: proofs checked fresh (the proofs matrix re-proves them live) and no gold-suites (test:cold runs them);
       # verify's full clock ran both here twice over (run 48753426943: prove 159 s, gold-suites 142 s). workflow/ci-clock.
       - run: npm run verify:ci
-      # Every core is busy here, so a test with a speed limit gets the room it has in the pull request and cert runs.
       - run: npm run test:cold
-        env:
+        env: # every core is busy here, so a test with a speed limit gets the room it has in the pull request and cert runs
           SISO_TIME_SCALE: '4'
       # Seed the default-branch cache that new PR refs can restore. Scanner checks rule and deny digests.
       - id: oss_history

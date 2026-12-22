@@ -88,3 +88,9 @@ test('a full disk, a faster check or a store we may not write to leaves the chec
   writeFileSync(r.store, 'not a folder'); // unlike a mode, this stops root too
   assert.equal(r.run(KEEP), '');
 });
+
+test("only GitHub's own machines send Bedrock's packages to its cache, and every machine without them installs them", () => {
+  const steps = workflow.split(/^ {6}(?=- )/m), when = (holds: string): string => /if: (.+)/.exec(steps.find((s) => s.includes(holds)) ?? '')?.[1] ?? '';
+  assert.equal(when('id: bedrock_cache'), "steps.bedrock_store.outputs.hit != 'true' && runner.environment == 'github-hosted'");
+  assert.equal(when('cd .bedrock && npm ci'), "steps.bedrock_store.outputs.hit != 'true' && steps.bedrock_cache.outputs.cache-hit != 'true'");
+});

@@ -144,6 +144,7 @@ describe('siso ask', () => {
       assert.equal(new Set(forms.map(stem)).size, 1, forms.map((f) => `${f}=${stem(f)}`).join(' '));
     }
     for (const word of ['status', 'process', 'analysis', 'bus']) assert.equal(stem(word), word);
+    assert.notEqual(stem('notion'), stem('note'), 'a product is not a note');
     assert.deepEqual(['securely', 'slowly', 'apply', 'safely'].map(stem), ['secur', 'slow', 'apply', 'saf']);
     assert.deepEqual(words('Postgres, pg & a postgresql index'), ['postgr', 'postgr', 'postgr', 'index']);
     assert.deepEqual(spoken('How do things get worse in a CI job? The thing uses 9 jobs'), ['ci', 'job', 'jobs'], 'filler goes, in either number');

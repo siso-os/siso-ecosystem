@@ -150,8 +150,9 @@ ${runner}    timeout-minutes: 20
       - uses: ${PINS.setupNode}
         with:
           node-version: ${PINS.node}
+      # Only GitHub's machines need its cache. Our own keep a copy below, and sending 45 MB away took them longer than installing.
       - id: bedrock_cache
-        if: steps.bedrock_store.outputs.hit != 'true'
+        if: steps.bedrock_store.outputs.hit != 'true' && runner.environment == 'github-hosted'
         uses: ${PINS.cache}
         with:
           path: .bedrock/node_modules
