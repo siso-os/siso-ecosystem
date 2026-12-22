@@ -104,6 +104,30 @@ Use `siso-kit init DIR --name NAME --ci-mode any-device` to run CI identically o
 - `siso ci land`: cross-seat fail-closed PR merge gate requiring exact-head green checks or a verified fresh `siso.ci-local-proof/1` over speculative `merge-tree`, refusing any failed remote check on the head. A required check counts only when it ran and succeeded (`skipped` and `neutral` are refused); with no `--require`, every reported check must succeed.
 - Exported library modules: `merge-tree.ts`, `warm.ts`, `bisect.ts` (O(log N) culprit isolation + verified surgical revert).
 
+## Why a CI is slow, and what fixed it
+
+Measured on 22 Dec 2026 on a product repository with 1,165 test files, on Node 22, and on this one. Each pair ran the same tests
+or gave the same findings. Times are processor seconds on one arm64 laptop, so compare within a row only.
+
+| What was wasted | Before | After | Where the fix lives |
+| --- | --- | --- | --- |
+| Node 22 strips every `.ts` file again in every process. Loading one test's 27 files: | 0.300 | 0.023 | [strip-cache.ts](../testloop/strip-cache.ts), used by `siso-test` |
+| The same, over 35 of Bedrock's own test files | 43 | 35 | the same |
+| Stand-ins for `git` and `ssh` that start Node on every call, 22 tests | 167 | 47 | `siso speed-audit --scan-suite` names them |
+| `node:test` follows every promise, so a simulator with many awaits pays for each | 28.5 | 14.8 | the same; run the scenarios in a `worker_thread` |
+| `tsc` where `tsgo` writes the same JavaScript (143 files compared) | 19.4 | 3.4 | the same |
+| A scanner parses every file to find a few | 14.5 | 2.5 | search the text for the words the rule needs, then parse only the hits |
+
+Start on a slow repository with `node bin/siso.ts speed-audit --repo "$repo" --scan-suite`: it runs no tests and names these.
+
+Three lessons no static check can see:
+
+- **Count jobs against cores.** On one six-core runner machine, 8 jobs at once got 2.08 cores of work done and 6 got 3.04. A longer queue
+  is the cost, so first take checks that run for half an hour off the runners that quick ones wait for.
+- **Processor time inside a virtual machine is not work.** When the host is short, the guest's clock still counts. Compare two versions back to back on a quiet machine.
+- **Skipping is worth more than speeding up.** Replaying 90 landings on main, rerunning only tests whose imports changed needed 412 of
+  3,610 processor minutes. `siso-test` does that from what each test really read. Make tests cheaper for the ones that remain.
+
 ## Basics for any repository
 
 One workflow file in a repo that does not use the kit. Nothing is copied and nothing is installed.

@@ -220,6 +220,17 @@ int main(int argc, char **argv) {
     if (fd < 0) { perror("ftrace: already traced"); _exit(125); }
     if (write(pair[1], &fd, sizeof fd) != sizeof fd || read(pair[1], &go, 1) != 1) _exit(125);
     close(fd);
+    // Stay the ancestor of a program that detaches itself, as git's own maintenance does: where yama lets a tracer read its
+    // descendants alone (ptrace_scope 1, Ubuntu's default) its paths would be refused, and the whole test left untraced.
+    prctl(PR_SET_CHILD_SUBREAPER, 1);
+    pid_t cmd = fork(), gone;
+    if (cmd < 0) _exit(125);
+    while (cmd) {
+      while ((gone = waitpid(-1, &st, 0)) < 0 && errno == EINTR);
+      if (gone < 0) _exit(125);
+      if (gone == cmd) _exit(WIFEXITED(st) ? WEXITSTATUS(st) : 128 + WTERMSIG(st));
+    }
+    prctl(PR_SET_PDEATHSIG, SIGKILL);
     execvp(argv[2], argv + 2);
     perror("ftrace: exec");
     _exit(127);
