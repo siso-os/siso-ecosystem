@@ -72,7 +72,7 @@ jobs:
           path: |
             ~/.cache/siso-ci-tools
             ~/.quint/rust-evaluator-v0.8.0
-          key: siso-tools-v3-${{ runner.os }}-${{ runner.arch }}-gl8.30.1-al1.7.12-zm1.33.1-dl4.0.0-cd2.11.8-od1.42.0-bl1.10.1-osv2.7.1-bm0.8.1-qe0.8.0-uv0.13.13-st4.35.3-kp0.10.4-pg0.9.0-sq2.75.0-wr4.158.0-of4.5.1
+          key: siso-tools-v4-${{ runner.os }}-${{ runner.arch }}-gl8.30.1-al1.7.12-zm1.33.1-dl4.0.0-cd2.11.8-od1.42.0-bl1.10.1-osv2.7.1-bm0.8.1-qe0.8.0-uv0.13.13-st4.35.3-kp0.10.4-pg0.9.0-sq2.75.0-wr4.158.0-of4.5.1
       # Both jobs run the gold gate. Keep its pinned tools and checksums in one place; warm runners reuse tools_cache.
       - &baseline-tools
         name: Install tools for the mutation baseline
@@ -130,20 +130,26 @@ jobs:
           PG: postgres@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35
         run: |
           set -eu
-          # Ubuntu 24.04 restricts unprivileged user namespaces, which bwrap needs.
+          CACHE="$HOME/.cache/siso-ci-tools"
+          mkdir -p "$CACHE/bin" "$CACHE/gold" "$CACHE/debs"
           if sudo -n true 2>/dev/null; then
-            if ! command -v bwrap >/dev/null || [ ! -x /usr/lib/postgresql/16/bin/initdb ] ||
-               ! command -v restic >/dev/null || ! command -v sqlite3 >/dev/null || ! command -v shellcheck >/dev/null; then
+            # A hosted runner lacks only these two. Kept with the tools: a slow mirror cost every job up to 75 s (run 51057799317).
+            if [ ! -f "$CACHE/.debs-v1" ]; then
               sudo apt-get update -q
-              sudo apt-get install -y -q bubblewrap postgresql-16 restic sqlite3 python3-venv python3-yaml shellcheck
+              (cd "$CACHE/debs" && apt-get download -q bubblewrap restic)
+              touch "$CACHE/.debs-v1"
             fi
+            if ! command -v bwrap >/dev/null || ! command -v restic >/dev/null; then sudo dpkg -i "$CACHE"/debs/*.deb; fi
+            if [ ! -x /usr/lib/postgresql/16/bin/initdb ] || ! command -v sqlite3 >/dev/null || ! command -v shellcheck >/dev/null; then
+              sudo apt-get update -q
+              sudo apt-get install -y -q postgresql-16 sqlite3 python3-venv python3-yaml shellcheck
+            fi
+            # Ubuntu 24.04 restricts unprivileged user namespaces, which bwrap needs.
             userns=/proc/sys/kernel/apparmor_restrict_unprivileged_userns
             if [ -r "$userns" ] && [ "$(cat "$userns")" != 0 ]; then
               sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
             fi
           fi
-          CACHE="$HOME/.cache/siso-ci-tools"
-          mkdir -p "$CACHE/bin" "$CACHE/gold"
           if [ ! -f "$CACHE/.integration-v2" ] || [ ! -x "$HOME/.quint/rust-evaluator-v0.8.0/quint_evaluator" ]; then
             cd "$RUNNER_TEMP"
             case "$(uname -m)" in
@@ -565,7 +571,7 @@ jobs:
           path: |
             ~/.cache/siso-ci-tools
             ~/.quint/rust-evaluator-v0.8.0
-          key: siso-tools-v3-${{ runner.os }}-${{ runner.arch }}-gl8.30.1-al1.7.12-zm1.33.1-dl4.0.0-cd2.11.8-od1.42.0-bl1.10.1-osv2.7.1-bm0.8.1-qe0.8.0-uv0.13.13-st4.35.3-kp0.10.4-pg0.9.0-sq2.75.0-wr4.158.0-of4.5.1
+          key: siso-tools-v4-${{ runner.os }}-${{ runner.arch }}-gl8.30.1-al1.7.12-zm1.33.1-dl4.0.0-cd2.11.8-od1.42.0-bl1.10.1-osv2.7.1-bm0.8.1-qe0.8.0-uv0.13.13-st4.35.3-kp0.10.4-pg0.9.0-sq2.75.0-wr4.158.0-of4.5.1
       # A real deploy rehearsal: a real Caddy in front of a real kamal-proxy switching two real app versions, a real PG16
       # and a real restic repo.
       - run: |
