@@ -93,8 +93,10 @@ test('MUTANT summaries: no ready, a drop, a stall or an announced wildcard liste
   assert.equal(summarize(parseEvents([...up, '2026/01/01 ERR [SRT] [conn 1.2.3.4:5] closed: timed out'])).stalls, 1)
   const wild = summarize(parseEvents([...up, '2026/01/01 INF [API] listener opened on :9997 (TCP)']))
   // mediamtx 1.22 words it differently, starts MoQ by itself and lists several addresses on one line
-  assert.deepEqual(parseEvents('2026/12/22 INF [RTMP] started with listener on 127.0.0.1:1935 (TCP/RTMP)').map((e) => [e.type, e.addr]), [['listening', '127.0.0.1:1935']])
-  assert.deepEqual(summarize(parseEvents([...up, '2026/12/22 INF [MoQ] started with listeners on 127.0.0.1:8892 (TCP/HTTP2), :8892 (UDP/HTTP3), :8893 (UDP/QUIC)'])).nonLoopback, [':8892', ':8893'])
+  const local = parseEvents('2026/12/22 INF [RTMP] started with listener on 127.0.0.1:1935 (TCP/RTMP)')
+  assert.deepEqual(local.map((e) => [e.type, e.addr]), [['listening', '127.0.0.1:1935']])
+  const moq = '2026/12/22 INF [MoQ] started with listeners on 127.0.0.1:8892 (TCP/HTTP2), :8892 (UDP/HTTP3), :8893 (UDP/QUIC)'
+  assert.deepEqual(summarize(parseEvents([...up, moq])).nonLoopback, [':8892', ':8893'])
   assert.deepEqual(wild.nonLoopback, [':9997']); assert.equal(wild.healthy, false)
   assert.equal(summarize(parseEvents([...up, '2026/01/01 WRN [path live] 2 RTP packets lost']), { maxDrops: 2 }).healthy, true)
 })

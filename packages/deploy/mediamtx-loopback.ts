@@ -187,7 +187,9 @@ async function startReal(binary: string, o: DoubleOptions & { readonly apiPort: 
   }
   try {
     const failed = new Promise<never>((_, rej) => { child.once('error', rej) })
-    await Promise.race([Promise.all([L.waitFor(/\[RTMP\] (?:listener opened|started with listener)/, o.startupMs), L.waitFor(/\[SRT\] (?:listener opened|started with listener)/, o.startupMs)]), failed])
+    const up = (proto: 'RTMP' | 'SRT'): Promise<string> =>
+      L.waitFor(new RegExp(`\\[${proto}\\] (?:listener opened|started with listener)`), o.startupMs)
+    await Promise.race([Promise.all([up('RTMP'), up('SRT')]), failed])
     const sum = summarize(parseEvents(L.lines))
     if (sum.nonLoopback.length > 0) throw new Error(`mediamtx announced a non-loopback listener (${sum.nonLoopback.join(', ')}): refused`)
   } catch (e) { await stop(); throw e }

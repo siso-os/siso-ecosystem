@@ -111,7 +111,8 @@ test('real-binary path (fake mediamtx that announces its listeners): config hand
 test('the real binary runs in its own temp folder with MoQ off: its generated TLS key never lands in the caller\'s checkout', async () => {
   const file = join(dir, 'mediamtx-where')
   writeFileSync(file, [`#!${process.execPath}`, "console.log('where ' + process.cwd() + ' moq=' + process.env['MTX_MOQ'])",
-    "console.log('INF [RTMP] started with listener on 127.0.0.1:1935 (TCP/RTMP)')", "console.log('INF [SRT] started with listener on 127.0.0.1:8890 (UDP/SRT)')",
+    "console.log('INF [RTMP] started with listener on 127.0.0.1:1935 (TCP/RTMP)')",
+    "console.log('INF [SRT] started with listener on 127.0.0.1:8890 (UDP/SRT)')",
     'setInterval(() => {}, 1000)', ''].join('\n'), 'utf8')
   chmodSync(file, 0o755)
   const h = await startHarness({ mode: 'real', binary: file, startupMs: 5000 })
