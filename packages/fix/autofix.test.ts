@@ -13,7 +13,7 @@ const fix = (src: string, file = 'src/a.ts', rules?: readonly RuleId[]): string 
   applyEdits(src, planFixes(file, src, rules ? new Set(rules) : undefined).edits);
 const SORT: readonly RuleId[] = ['v3-mutating-array-sort'];
 const GUARD: readonly RuleId[] = ['v3-symlink-main-guard'];
-const LOG: readonly RuleId[] = ['ban-console-log-in-prod'];
+const LOG: readonly RuleId[] = ['no-console'];
 
 describe('mask: the lexer that keeps lookalikes out of reach', () => {
   test('strings, comments, template text and regex bodies blank to the same length; code and delimiters stay', () => {
@@ -92,7 +92,7 @@ describe('v3-symlink-main-guard', () => {
   });
 });
 
-describe('ban-console-log-in-prod', () => {
+describe('no-console', () => {
   test('a lone top-level status line becomes one JSON stdout line', () => {
     assert.equal(fix("console.log('ready');\n", 'src/a.ts', LOG), 'process.stdout.write("{\\"message\\":\\"ready\\"}\\n");\n');
   });
@@ -100,7 +100,7 @@ describe('ban-console-log-in-prod', () => {
     const src = 'export function log(input: string) { console.log(input); }\n';
     const plan = planFixes('src/a.ts', src, new Set(LOG));
     assert.deepEqual(plan.edits, []);
-    assert.deepEqual(plan.flags.map((f) => [f.rule, f.line]), [['ban-console-log-in-prod', 1]]);
+    assert.deepEqual(plan.flags.map((f) => [f.rule, f.line]), [['no-console', 1]]);
     assert.deepEqual(planFixes('bin/tool.ts', "console.log('ready');\n", new Set(LOG)), { edits: [], flags: [] });
     assert.deepEqual(planFixes('src/a.test.ts', "console.log('ready');\n", new Set(LOG)), { edits: [], flags: [] });
   });
@@ -141,7 +141,7 @@ describe('runAutofix: the tree runner', () => {
         + "export const v = [2, 1].sort();\nif (resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = 0;\n",
     });
     const guard = runAutofix({ root, apply: false, rules: ['v3-symlink-main-guard'] });
-    assert.deepEqual(guard.hits, { 'v3-mutating-array-sort': 0, 'v3-symlink-main-guard': 1, 'ban-console-log-in-prod': 0 });
+    assert.deepEqual(guard.hits, { 'v3-mutating-array-sort': 0, 'v3-symlink-main-guard': 1, 'no-console': 0 });
     assert.equal(runAutofix({ root, apply: false }).fixable, 2);
   });
 

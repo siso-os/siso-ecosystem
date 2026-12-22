@@ -1,6 +1,6 @@
 id: v3-hardcoded-export-limit
 language: typescript
-severity: warning
+severity: error
 message: "An export caps rows at a hardcoded limit while reporting totals; the file silently drops rows past the limit."
 note: "Fix: stream/paginate the export to completion (keyset pagination), or fail when the count exceeds the cap."
 files: ["**/*export*", "**/*csv*"]
