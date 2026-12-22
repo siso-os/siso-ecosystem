@@ -126,6 +126,11 @@
      "from": "rules.json"
     },
     {
+     "says": "Before deleting, count how often it was really run. Searching for its name misleads in both directions.",
+     "sure": "shown",
+     "from": "corpus/strata/12-harness-ci-and-ops-patterns.json#S12-029"
+    },
+    {
      "says": "A warning that people keep ignoring is a bad warning. Put it on trial, then switch it off.",
      "sure": "shown",
      "from": "packages/gates/rule-hygiene.ts"

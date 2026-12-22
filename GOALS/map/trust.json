@@ -269,7 +269,34 @@
    "ideal": "Every borrowed line has a known owner and licence, and what it asks for is done by itself.",
    "needs": [
     "trust/what-we-install"
-   ]
+   ],
+   "today": [
+    {
+     "says": "No licence means no permission, even when anybody can read the code.",
+     "sure": "said",
+     "from": "https://choosealicense.com/no-permission/"
+    },
+    {
+     "says": "Know what each licence asks. Some want the author named, some want your changes published, and some even when people only use it over a network.",
+     "sure": "said",
+     "from": "https://choosealicense.com/appendix/"
+    },
+    {
+     "says": "Nothing is published from here while it pulls in code whose licence we refuse.",
+     "sure": "held",
+     "from": "packages/radar/license-deny.api.ts"
+    },
+    {
+     "says": "Nor without a licence of its own.",
+     "sure": "held",
+     "from": "rules.json#publish-ready"
+    }
+   ],
+   "gap": "The refused list holds traps we already know. A licence nobody has looked at still gets through.",
+   "failed": [
+    "Taking a public snippet as free to use. Being allowed to see it is not being allowed to use it: https://choosealicense.com/no-permission/"
+   ],
+   "next": "Turn it around: list the licences we accept, and stop on every other one until a person has looked."
   }
  ]
 }

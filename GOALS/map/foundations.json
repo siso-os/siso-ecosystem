@@ -253,7 +253,29 @@
     "bytes and big or little endian"
    ],
    "ideal": "Whoever needs a layer can see what it really does, and nobody else has to think about it.",
-   "needs": []
+   "needs": [],
+   "today": [
+    {
+     "says": "Know the rough sizes. Reading main memory takes about 200 times as long as the nearest cache, and a message from California to the Netherlands and back takes over a million times as long again.",
+     "sure": "shown",
+     "from": "https://gist.github.com/jboner/2841832"
+    },
+    {
+     "says": "Fractions are not exact. To a computer 0.1 plus 0.2 is not quite 0.3.",
+     "sure": "shown",
+     "from": "https://0.30000000000000004.com/"
+    },
+    {
+     "says": "So an amount of money is never a fraction here.",
+     "sure": "held",
+     "from": "rules.json#float-money"
+    }
+   ],
+   "gap": "Agents write far above the machine, and nothing shows them what a line costs until it is slow.",
+   "failed": [
+    "Trusting a speed result from another machine. The best setting on one processor is often not the best on the next: https://users.cs.northwestern.edu/~robby/courses/322-2013-spring/mytkowicz-wrong-data.pdf"
+   ],
+   "next": "Show an agent the time, memory and disk used by everything it just ran, and see whether it writes leaner code."
   }
  ]
 }
