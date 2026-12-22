@@ -1618,7 +1618,7 @@
       "file": "packages/packs/pack-contract.ts",
       "search": "if (CLOCK_WORD.test(t) || CRON_EXPR.test(t) || ISO_DURATION.test(t)) {",
       "replace": "if (false) {",
-      "test": "node --test packages/packs/packs.test.ts",
+      "test": "node --test packages/packs/packs.test.ts packages/packs/horizontal-physics.test.ts",
       "tier": "unit",
       "author": "v1.5.0 planter"
     },
@@ -1628,9 +1628,89 @@
       "file": "packages/packs/horizontal-physics.ts",
       "search": "if (debits !== credits) throw new UnbalancedEntryError(",
       "replace": "if (debits < -1) throw new UnbalancedEntryError(",
-      "test": "node --test packages/packs/packs.test.ts",
+      "test": "node --test packages/packs/packs.test.ts packages/packs/horizontal-physics.test.ts",
       "tier": "unit",
       "author": "v1.5.0 planter"
+    },
+    {
+      "id": "M-V232-PACK-DENY-WINS",
+      "invariant": "packs.universal-birth",
+      "file": "packages/packs/horizontal-physics.ts",
+      "search": "if (defs.some((d) => (d.denies ?? []).some((p) => !CAP.test(p) || matches(p, capability)))) return false;",
+      "replace": "if (defs.length < 0) return false;",
+      "test": "node --test packages/packs/packs.test.ts packages/packs/horizontal-physics.test.ts",
+      "tier": "unit",
+      "author": "adopt-business-core"
+    },
+    {
+      "id": "M-V232-PACK-FOUR-EYES",
+      "invariant": "packs.universal-birth",
+      "file": "packages/packs/horizontal-physics.ts",
+      "search": "if (actor.id === a.requester) return refuse(\"four-eyes",
+      "replace": "if (actor.id === \"\") return refuse(\"four-eyes",
+      "test": "node --test packages/packs/packs.test.ts packages/packs/horizontal-physics.test.ts",
+      "tier": "unit",
+      "author": "adopt-business-core"
+    },
+    {
+      "id": "M-V232-PACK-STALE-APPROVAL",
+      "invariant": "packs.universal-birth",
+      "file": "packages/packs/horizontal-physics.ts",
+      "search": "if (a.state === \"approved\" && a.amountMinor === amountMinor && a.subject === subject) return;",
+      "replace": "if (a.state === \"approved\") return;",
+      "test": "node --test packages/packs/packs.test.ts packages/packs/horizontal-physics.test.ts",
+      "tier": "unit",
+      "author": "adopt-business-core"
+    },
+    {
+      "id": "M-V232-PACK-NESTED-COMMIT",
+      "invariant": "packs.universal-birth",
+      "file": "packages/packs/horizontal-physics.ts",
+      "search": "if (busy) throw new PhysicsError(\"NESTED_COMMIT\"",
+      "replace": "if (key === \"\") throw new PhysicsError(\"NESTED_COMMIT\"",
+      "test": "node --test packages/packs/packs.test.ts packages/packs/horizontal-physics.test.ts",
+      "tier": "unit",
+      "author": "adopt-business-core"
+    },
+    {
+      "id": "M-V232-PACK-LIMIT-CHECKED",
+      "invariant": "packs.universal-birth",
+      "file": "packages/packs/horizontal-physics.ts",
+      "search": "a.amountMinor > minor(policy.dualAboveMinor, \"dualAboveMinor\") ? 2 : 1",
+      "replace": "a.amountMinor > policy.dualAboveMinor ? 2 : 1",
+      "test": "node --test packages/packs/packs.test.ts packages/packs/horizontal-physics.test.ts",
+      "tier": "unit",
+      "author": "adopt-business-core"
+    },
+    {
+      "id": "M-V310-ADOPT-SHIPS-TEST",
+      "invariant": "kit.adopt",
+      "file": "packages/kit/adopt.ts",
+      "search": "[...spec.sourceFiles, spec.testFile]",
+      "replace": "[...spec.sourceFiles]",
+      "test": "node --test packages/kit/adopt.test.ts",
+      "tier": "unit",
+      "author": "adopt-business-core"
+    },
+    {
+      "id": "M-V310-ADOPT-NAMES-TEST",
+      "invariant": "kit.adopt",
+      "file": "packages/kit/adopt.ts",
+      "search": "${targetDir}/${basename(testFile)}`",
+      "replace": "${targetDir}/*.test.ts`",
+      "test": "node --test packages/kit/adopt.test.ts",
+      "tier": "unit",
+      "author": "adopt-business-core"
+    },
+    {
+      "id": "M-V310-ADOPT-KEEPS-CLIENT-FILE",
+      "invariant": "kit.adopt",
+      "file": "packages/kit/adopt.ts",
+      "search": "if (have === body || sha256(have) === locked[path]) continue;",
+      "replace": "if (have === body || sha256(have) === locked[path] || locked[path] === undefined) continue;",
+      "test": "node --test packages/kit/adopt.test.ts",
+      "tier": "unit",
+      "author": "adopt-business-core"
     },
     {
       "id": "M-V160-GQ023-REMOTE",

@@ -662,6 +662,18 @@
       "reviewBy": "2027-03-09"
     },
     {
+      "id": "kit.adopt",
+      "module": "kit",
+      "statement": "siso adopt copies a module with its test, prints a command that runs it, and never overwrites a client's own file",
+      "harm": 2,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: kit.adopt"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-22"
+    },
+    {
       "id": "kit.ratchet-codemod",
       "module": "kit",
       "statement": "A new lint rule enters a repo as a baseline that only shrinks: a rule whose count grows past its baseline fails",

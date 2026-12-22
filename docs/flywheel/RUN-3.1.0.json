@@ -1,0 +1,622 @@
+{
+  "schema": "siso.flywheel-run/1",
+  "version": "3.1.0",
+  "tree": "706682ed732c4dbc332c48c2c0c88cac46c84973",
+  "planeSha256": "c24ffe3cd6af22b7206fb21d0fe817716fe3520ad258823302916e748ba3f155",
+  "now": "2026-12-22T04:58:38.309Z",
+  "router": "packages/flywheel/bin/siso-next-work.ts",
+  "state": "work",
+  "counts": {
+    "R0": 0,
+    "R1": 5,
+    "R2": 0,
+    "R3": 63,
+    "R4": 0,
+    "R5": 0,
+    "R6": 23,
+    "R7": 0,
+    "H": 0,
+    "held": 133
+  },
+  "inputs": [
+    {
+      "name": "check.json",
+      "sha256": "98d5957bfe3be796d5ad297a65798237e85a76234049357064c5431d3781eb61",
+      "state": "fresh"
+    },
+    {
+      "name": "pass-k.json",
+      "sha256": "1f23a8b78dd5947f8cc0165c5bc093119436367950405e8e796d4472c15812e2",
+      "state": "fresh"
+    },
+    {
+      "name": "audit.json",
+      "sha256": "7cfa53af3f32fc737caeeb7a6033c5cc352abb6b5c288f7baf4f7c58996c9e84",
+      "state": "fresh"
+    },
+    {
+      "name": "every-test-runs.json",
+      "sha256": "984ebb7af6e2fab6e7e316b3d14c0f450f3ac18774921101520883c62986ae1f",
+      "state": "fresh"
+    },
+    {
+      "name": "mutants-ledger.json",
+      "sha256": "24de00e2cbc22d61714c1f75a4cbdd67669de6b7221fdbf683263ef4d6bd581b",
+      "state": "fresh"
+    },
+    {
+      "name": "seeds.json",
+      "sha256": "8bdbf0374dfdc3050b6454a06af348cb27fbaaf8cb97231639acb1eb8ac1e291",
+      "state": "fresh"
+    },
+    {
+      "name": "radar.json",
+      "sha256": "d40e5bcc9a26ddf89cc906b3429585ac8ec63dce1a91770abb469d0f10194897",
+      "state": "fresh"
+    }
+  ],
+  "refreshed": {
+    "every-test-runs.json": {
+      "testFiles": 280,
+      "orphans": 0
+    },
+    "audit.json": {
+      "tier": "T3"
+    },
+    "pass-k.json": {
+      "ok": true,
+      "k": 3,
+      "runs": 3,
+      "cmd": "TZ=UTC node bin/siso-test.ts --mode=cold --trace=off"
+    },
+    "check.json": {
+      "ok": true,
+      "runs": 3,
+      "steps": "GitHub Actions verify.yml certify run 50975518780, siso-check --cert --no-cache, pass-k matrix, audit, every-test-runs, seeds, mutant ledger and router on this tree."
+    },
+    "mutants-ledger.json": {
+      "K": 205,
+      "survived": 0,
+      "error": 0
+    },
+    "seeds.json": {
+      "freshRuns": 2000,
+      "failures": 0,
+      "ops": 98142
+    }
+  },
+  "held": [
+    {
+      "id": "R3:plant-mutants:bench.iteration-outcomes",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:contract.capability-not-role",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:contract.env",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:contract.feature-proven-derived",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:contract.lockfile",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:db.grants-live",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:db.pg-pool",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:db.sql-compat",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:db.sql-prepare-check",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:db.sql-safety-guard",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:deploy.mediamtx-double",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:deploy.rehearsal",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:deploy.swarm-and-shadow",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:deploy.traced-cache",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:dst.differential-oracle",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:dst.explorer-shrinks",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:dst.property-catalog",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:dst.seeded-replay",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:edg.compiler",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:equiv.merkle-ddmin",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:evolve.deflation-and-ledger",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:fleet.pyramid-and-maps",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:flywheel.amdahl-gate",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:flywheel.k-monotone",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:flywheel.parks-after-two",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:flywheel.r0-preempts",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:flywheel.vault-fail-closed",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:flywheel.z-class-hash",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:gates.strictness-ratchet",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:gates.v140-battle-guards",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:god-questions.registry",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:harness.trace-replay",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:hooks.fixtures-immutability",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:kit.ratchet-codemod",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:labs-gen.on-demand",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:lint.typeaware-and-deadcode",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:radar.measured",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:session.idempotent-commands",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:session.ledger-balances",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:session.private-excludes-live",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:shadow.wire-diff",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:teeth.supply-lock",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:test-support.no-leftovers",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:testloop.pure-tier",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:think.failed-experiments",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:tools.bugs-registry",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:tools.cache-lint",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:tools.doc-gc",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:tools.flywheel-fresh",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:tools.kb",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:tools.kit-sync-safe",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:tools.log-extract",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:tools.scaffold-slice",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:tools.siso-check-cache",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:tools.siso-test",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:tools.stack-selector",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:tools.unsourced-numbers",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:truth.mutants-on-diff",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:truth.rewrite-parity",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:ui-verify.siso-ui",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:ui.recipes-and-organs",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:vaccines.scar-guards",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R3:plant-mutants:vaccines.scar-suite",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R4:bench:100x-engineer-skill",
+      "why": "not-bottleneck f=0.000"
+    },
+    {
+      "id": "R4:bench:aallan-vera",
+      "why": "not-bottleneck f=0.000"
+    },
+    {
+      "id": "R4:bench:anthropics-sandbox-runtime",
+      "why": "not-bottleneck f=0.000"
+    },
+    {
+      "id": "R4:bench:boxlite-microvm",
+      "why": "not-bottleneck f=0.000"
+    },
+    {
+      "id": "R4:bench:brooks-lint",
+      "why": "not-bottleneck f=0.000"
+    },
+    {
+      "id": "R4:bench:cloudflare-agents-codemode",
+      "why": "not-bottleneck f=0.000"
+    },
+    {
+      "id": "R4:bench:cloudflare-sandbox-sdk",
+      "why": "not-bottleneck f=0.000"
+    },
+    {
+      "id": "R4:bench:cncf-spin-wasmcp",
+      "why": "not-bottleneck f=0.000"
+    },
+    {
+      "id": "R4:bench:dbos",
+      "why": "not-bottleneck f=0.000"
+    },
+    {
+      "id": "R4:bench:disk-os-capacity",
+      "why": "not-bottleneck f=0.000"
+    },
+    {
+      "id": "R4:bench:e2b-sandbox-burst",
+      "why": "not-bottleneck f=0.000"
+    },
+    {
+      "id": "R4:bench:emilia-protocol",
+      "why": "not-bottleneck f=0.000"
+    },
+    {
+      "id": "R4:bench:everruns-bashkit",
+      "why": "not-bottleneck f=0.000"
+    },
+    {
+      "id": "R4:bench:fizzbee",
+      "why": "not-bottleneck f=0.000"
+    },
+    {
+      "id": "R4:bench:google-anneal",
+      "why": "not-bottleneck f=0.000"
+    },
+    {
+      "id": "R4:bench:kyushu-wasm-sandbox",
+      "why": "not-bottleneck f=0.000"
+    },
+    {
+      "id": "R4:bench:mcp-ssh-manager",
+      "why": "not-bottleneck f=0.000"
+    },
+    {
+      "id": "R4:bench:merge-queue-batching",
+      "why": "not-bottleneck f=0.000"
+    },
+    {
+      "id": "R4:bench:morluto-jacobian",
+      "why": "not-bottleneck f=0.000"
+    },
+    {
+      "id": "R4:bench:nasa-fret",
+      "why": "not-bottleneck f=0.000"
+    },
+    {
+      "id": "R4:bench:node-caged-pointer-compression",
+      "why": "not-bottleneck f=0.000"
+    },
+    {
+      "id": "R4:bench:node-test-isolation-none",
+      "why": "not-bottleneck f=0.000"
+    },
+    {
+      "id": "R4:bench:odiff",
+      "why": "not-bottleneck f=0.000"
+    },
+    {
+      "id": "R4:bench:open-ontologies",
+      "why": "not-bottleneck f=0.000"
+    },
+    {
+      "id": "R4:bench:opensandbox-microvm",
+      "why": "not-bottleneck f=0.000"
+    },
+    {
+      "id": "R4:bench:oxc-tsrs-wasm",
+      "why": "not-bottleneck f=0.109"
+    },
+    {
+      "id": "R4:bench:p-org-pchecker",
+      "why": "not-bottleneck f=0.000"
+    },
+    {
+      "id": "R4:bench:pithings-unkernel-wasm-linux",
+      "why": "not-bottleneck f=0.000"
+    },
+    {
+      "id": "R4:bench:postrv-forgemax",
+      "why": "not-bottleneck f=0.000"
+    },
+    {
+      "id": "R4:bench:sandstorm-freeze-wake",
+      "why": "not-bottleneck f=0.000"
+    },
+    {
+      "id": "R4:bench:smolvm-fork-race",
+      "why": "not-bottleneck f=0.000"
+    },
+    {
+      "id": "R4:bench:stubbi-qed",
+      "why": "not-bottleneck f=0.000"
+    },
+    {
+      "id": "R4:bench:th0rgal-orb",
+      "why": "not-bottleneck f=0.000"
+    },
+    {
+      "id": "R4:bench:tursodatabase-agentfs",
+      "why": "not-bottleneck f=0.000"
+    },
+    {
+      "id": "R6:build-falsifier:ast-grep-cli",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R6:build-falsifier:context-mode-sqlite",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R6:build-falsifier:formal-verification-rsi",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R6:build-falsifier:gondolin-secret-microvm",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R6:build-falsifier:jj",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R6:build-falsifier:lightpanda-cdp",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R6:build-falsifier:local-micro-model-pack",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R6:build-falsifier:mergiraf",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R6:build-falsifier:microsandbox-oci",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R6:build-falsifier:mutants-on-diff",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R6:build-falsifier:obi-ebpf",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R6:build-falsifier:pg-boss",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R6:build-falsifier:pinchtab-shared-chrome",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R6:build-falsifier:pydantic-monty",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R6:build-falsifier:quint-veil-mbt",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R6:build-falsifier:rtk-oss-cli",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R6:build-falsifier:shared-mcp-http-gateway",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R6:build-falsifier:shared-ts7-lsp",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R6:build-falsifier:tla-ts",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R6:build-falsifier:toxiproxy",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R6:build-falsifier:tusk-drift",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R6:build-falsifier:vercel-just-bash",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R6:build-falsifier:workerd-dynamic-loader",
+      "why": "intake-cap"
+    },
+    {
+      "id": "R6:check-dependents:A01-DB-ROLLBACK",
+      "why": "unknown-dependents"
+    },
+    {
+      "id": "R6:check-dependents:A03-DB-TEMPLATE",
+      "why": "unknown-dependents"
+    },
+    {
+      "id": "R6:check-dependents:A04-DB-NOSYNC",
+      "why": "unknown-dependents"
+    },
+    {
+      "id": "R6:check-dependents:A05-CI-COMPILER",
+      "why": "unknown-dependents"
+    },
+    {
+      "id": "R6:check-dependents:A06-CI-PROOFCACHE",
+      "why": "unknown-dependents"
+    },
+    {
+      "id": "R6:check-dependents:A07-REL-BATCH",
+      "why": "unknown-dependents"
+    },
+    {
+      "id": "R6:check-dependents:A11-CTX-PROSE",
+      "why": "unknown-dependents"
+    },
+    {
+      "id": "R6:check-dependents:A12-CTX-SESSIONSTART",
+      "why": "unknown-dependents"
+    },
+    {
+      "id": "R6:check-dependents:A13-REV-CROSSFAMILY",
+      "why": "unknown-dependents"
+    },
+    {
+      "id": "R6:check-dependents:A15-UI-BOMBADIL",
+      "why": "unknown-dependents"
+    },
+    {
+      "id": "R6:check-dependents:A16-VCS-MERGIRAF",
+      "why": "unknown-dependents"
+    },
+    {
+      "id": "R6:check-dependents:A17-LOCAL-MICROMODEL",
+      "why": "unknown-dependents"
+    },
+    {
+      "id": "R7:scout",
+      "why": "scout-shut untested=57 R1-R3 queued"
+    }
+  ]
+}

@@ -1577,6 +1577,48 @@
    ]
   },
   {
+   "id": "kit.adopt",
+   "paths": [
+    "packages/kit/adopt.ts",
+    "packages/kit/adopt.test.ts",
+    "packages/vaccines/vaccine.ts",
+    "packages/vaccines/vaccine.test.ts",
+    "packages/truth/reality-gates.ts",
+    "packages/truth/test/reality-gates.test.ts",
+    "packages/truth/feature-parity.ts",
+    "packages/truth/test/feature-parity.test.ts",
+    "packages/db/non-superuser-guard.ts",
+    "packages/db/non-superuser-guard.test.ts",
+    "packages/packs/horizontal-physics.ts",
+    "packages/packs/horizontal-physics.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/kit/adopt.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-V310-ADOPT-SHIPS-TEST",
+     "file": "packages/kit/adopt.ts",
+     "from": "[...spec.sourceFiles, spec.testFile]",
+     "to": "[...spec.sourceFiles]"
+    },
+    {
+     "id": "M-V310-ADOPT-NAMES-TEST",
+     "file": "packages/kit/adopt.ts",
+     "from": "${targetDir}/${basename(testFile)}`",
+     "to": "${targetDir}/*.test.ts`"
+    },
+    {
+     "id": "M-V310-ADOPT-KEEPS-CLIENT-FILE",
+     "file": "packages/kit/adopt.ts",
+     "from": "if (have === body || sha256(have) === locked[path]) continue;",
+     "to": "if (have === body || sha256(have) === locked[path] || locked[path] === undefined) continue;"
+    }
+   ]
+  },
+  {
    "id": "kit.ratchet-codemod",
    "paths": [
     "packages/kit/ratchet-codemod.ts",
@@ -2335,6 +2377,7 @@
     "packages/packs/birth.ts",
     "packages/packs/index.ts",
     "packages/packs/packs.test.ts",
+    "packages/packs/horizontal-physics.test.ts",
     "bin/siso-new.ts",
     "bin/siso.ts",
     "packages/packs/day-zero.ts",
@@ -2345,7 +2388,8 @@
    "verifier": [
     "node",
     "--test",
-    "packages/packs/packs.test.ts"
+    "packages/packs/packs.test.ts",
+    "packages/packs/horizontal-physics.test.ts"
    ],
    "planted": [
     {
@@ -2359,6 +2403,36 @@
      "file": "packages/packs/horizontal-physics.ts",
      "from": "if (debits !== credits) throw new UnbalancedEntryError(",
      "to": "if (debits < -1) throw new UnbalancedEntryError("
+    },
+    {
+     "id": "M-V232-PACK-DENY-WINS",
+     "file": "packages/packs/horizontal-physics.ts",
+     "from": "if (defs.some((d) => (d.denies ?? []).some((p) => !CAP.test(p) || matches(p, capability)))) return false;",
+     "to": "if (defs.length < 0) return false;"
+    },
+    {
+     "id": "M-V232-PACK-FOUR-EYES",
+     "file": "packages/packs/horizontal-physics.ts",
+     "from": "if (actor.id === a.requester) return refuse(\"four-eyes",
+     "to": "if (actor.id === \"\") return refuse(\"four-eyes"
+    },
+    {
+     "id": "M-V232-PACK-STALE-APPROVAL",
+     "file": "packages/packs/horizontal-physics.ts",
+     "from": "if (a.state === \"approved\" && a.amountMinor === amountMinor && a.subject === subject) return;",
+     "to": "if (a.state === \"approved\") return;"
+    },
+    {
+     "id": "M-V232-PACK-NESTED-COMMIT",
+     "file": "packages/packs/horizontal-physics.ts",
+     "from": "if (busy) throw new PhysicsError(\"NESTED_COMMIT\"",
+     "to": "if (key === \"\") throw new PhysicsError(\"NESTED_COMMIT\""
+    },
+    {
+     "id": "M-V232-PACK-LIMIT-CHECKED",
+     "file": "packages/packs/horizontal-physics.ts",
+     "from": "a.amountMinor > minor(policy.dualAboveMinor, \"dualAboveMinor\") ? 2 : 1",
+     "to": "a.amountMinor > policy.dualAboveMinor ? 2 : 1"
     }
    ]
   },
