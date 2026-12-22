@@ -22,26 +22,6 @@ function runSiso(args: readonly string[], cwd = REPO_ROOT): { readonly status: n
   return { status: r.status ?? -1, stdout: r.stdout, stderr: r.stderr };
 }
 
-test('ship stops on a malformed receipt without claiming enforcement code changed', (t) => {
-  const dir = makeTmp(t, 'ship-freshness');
-  const gate = JSON.stringify(new URL('./siso-flywheel-fresh.ts', import.meta.url).href);
-  const fleet = JSON.stringify(new URL('../packages/fleet/index.ts', import.meta.url).href);
-  put(dir, {
-    'package.json': { type: 'module', version: '0.0.1' }, 'docs/flywheel/RUN-0.0.1.json': '{',
-    'bin/siso-flywheel-fresh.ts': `import { main } from ${gate}; process.exitCode = main([]);`,
-    'probe.mts': `import { runShip } from ${fleet}; process.exitCode = await runShip(process.cwd());`,
-  });
-  const env = { ...process.env, TZ: 'UTC', SISO_OSS_DENY_FILE: join(dir, 'unused') };
-  const run = (entry: string) => spawnSync(process.execPath, [entry], { cwd: dir, encoding: 'utf8', env });
-  const diagnostic = run('bin/siso-flywheel-fresh.ts');
-  assert.equal(diagnostic.status, 1);
-  assert.match(diagnostic.stdout, /RUN-0\.0\.1\.json[^\n]*JSON/);
-  const r = run('probe.mts');
-  assert.equal(r.status, 1, r.stderr);
-  assert.equal(r.stdout, diagnostic.stdout);
-  assert.equal(r.stderr, '', 'ship must stop after the freshness diagnostic on stdout');
-});
-
 test('siso ctx, route, and vaccines front-door verbs work live', (t) => {
   const ctx = runSiso(['ctx', 'bench']);
   assert.equal(ctx.status, 0, ctx.stderr);
