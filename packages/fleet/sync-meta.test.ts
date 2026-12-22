@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { checkStatusFreshness } from './sync-meta.ts';
+import { checkStatusFreshness, runSyncMeta, STATUS_FILE, STATUS_MAX_BYTES, statusText } from './sync-meta.ts';
 import {
   formatTaskRoute,
   HOW_TO_UPDATE_CMD,
@@ -39,12 +39,35 @@ test('sync-meta --check: names each field that drifted, refuses a field nobody a
   ] as const) {
     const stale = check({ ...good, [field]: value });
     assert.equal(stale.ok, false, field);
-    assert.deepEqual(stale.reasons.map((r) => r.split(' ')[0]), [field]);
+    const said = `${field} drift: committed=${JSON.stringify(value)} expected=${JSON.stringify(good[field])}`;
+    assert.deepEqual(stale.reasons, [said]);
   }
   assert.deepEqual(checkStatusFreshness(dir, JSON.stringify(good)).reasons, ['non-canonical JSON formatting']);
   assert.equal(checkStatusFreshness(dir, '').ok, false);
   assert.equal(checkStatusFreshness(dir, '[]').ok, false);
   assert.equal(checkStatusFreshness(dir, '{').ok, false);
+});
+
+test('sync-meta writes the status its own --check accepts, and --check names the file a hand edit left stale', (t) => {
+  const dir = makeMiniRepo(t), file = join(dir, STATUS_FILE);
+  mkdirSync(join(dir, 'corpus'));
+  writeFileSync(join(dir, 'corpus/corpus-index.json'), JSON.stringify({ entries: [] }));
+  assert.equal(runSyncMeta(['--repo', dir, '--check']), 1, 'nothing written yet');
+  assert.equal(runSyncMeta(['--repo', dir]), 0);
+  assert.equal(readFileSync(file, 'utf8'), statusText(dir));
+  assert.equal(runSyncMeta(['--repo', dir, '--check']), 0);
+  writeFileSync(file, statusText(dir).replace('2.7.0', '2.7.1'));
+  assert.equal(runSyncMeta(['--repo', dir, '--check']), 1);
+});
+
+test('sync-meta: a status one byte over its cap is refused, one at the cap is not', (t) => {
+  const dir = makeMiniRepo(t), version = (v: string): void => writeFileSync(join(dir, 'package.json'), JSON.stringify({ version: v }));
+  version('');
+  const room = STATUS_MAX_BYTES - Buffer.byteLength(statusText(dir));
+  version('v'.repeat(room));
+  assert.equal(Buffer.byteLength(statusText(dir)), STATUS_MAX_BYTES);
+  version('v'.repeat(room + 1));
+  assert.throws(() => statusText(dir), /BEDROCK-STATUS\.json is 401 bytes, cap 400/);
 });
 
 test('task-router: covers all 10 required tasks, each <100 tokens with existing on-disk golden example', () => {

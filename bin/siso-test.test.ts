@@ -28,3 +28,17 @@ test('siso-test advertises the service flags and keeps opt-in byte and token tel
   assert.deepEqual(telemetry, { schema: 'siso.ci-telemetry/1', ok: true, passed: 1, failed: 0, cached: 1, ran: 0,
     rawBytes: Buffer.byteLength(result.stdout), tokens: Math.ceil(Buffer.byteLength(result.stdout) / 4), tokenUnit: 'est.', wallMs: body.processMs });
 });
+
+test('siso-test --shard runs this runner\'s files and no others, and refuses a share that is none', (t) => {
+  const repo = makeTmp(t, 'shard'), green = "import { test } from 'node:test'; test('green', () => {});";
+  put(repo, { 'test/a.test.ts': green, 'test/b.test.ts': green, 'test/c.test.ts': green });
+  const run = (shard: string) => runTs('bin/siso-test.ts', ['--repo', repo, '--trace=off', '--json', '--shard', shard], { env: { CI: 'true', SISO_COMPACT: '0' } });
+  const ran = ['1/2', '2/2'].map((shard) => {
+    const r = run(shard);
+    assert.equal(r.status, 0, r.stderr);
+    return (parseJson(r.stdout) as { files: { file: string }[] }).files.map((f) => f.file);
+  });
+  assert.deepEqual(ran.map((files) => files.length).toSorted(), [1, 2]);
+  assert.deepEqual(ran.flat().toSorted(), ['test/a.test.ts', 'test/b.test.ts', 'test/c.test.ts']);
+  assert.match(run('3/2').stderr, /--shard 3\/2: i\/n/);
+});

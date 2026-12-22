@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { git, makeTmp, put } from '../../test-support/harness.ts'
-import { main, measure, mergeMain, parseArgs, type Report } from './mutants.api.ts'
+import { formatReport, main, measure, mergeMain, parseArgs, type Report } from './mutants.api.ts'
 
 const SRC = ['export const isAdult = (age: number): boolean => age >= 18', 'export const twice = (n: number): number => n * 2',
   'export const isChild = (age: number): boolean => age < 13', 'export const half = (n: number): number => n / 2', ''].join('\n')
@@ -37,6 +37,8 @@ test('two shares score the change as one run does; a lost, doubled, foreign or u
   const read = (f: string): Report => JSON.parse(readFileSync(f, 'utf8'))
   assert.deepEqual([read(one).mutants.length, read(two).mutants.length, read(one).shard], [2, 2, { index: 1, count: 2, mutants: 4 }])
 
+  assert.ok(formatReport(read(one)).some((l) => /^share 1\/2: [012] of 2 killed \(4 in all\); --merge scores the shares together$/.test(l)))
+
   const merged = cli(['--merge', `${two},${one}`, '--json']), report: Report = JSON.parse(merged.out)
   assert.deepEqual([merged.code, report.score, report.counts, report.shard], [1, 75, whole.counts, null], 'below the bar together')
   assert.deepEqual(report.mutants.map((m) => m.id).toSorted(), whole.mutants.map((m) => m.id).toSorted())
@@ -68,4 +70,5 @@ test('two shares score the change as one run does; a lost, doubled, foreign or u
   assert.match(whole2.err, /not the --json report of a --shard run/)
   assert.equal(cli(['--merge', one, '--threshold', 'high']).code, 2)
   assert.throws(() => parseArgs([...args, '--shard', '3/2']), /--shard takes i\/n/)
+  assert.deepEqual(parseArgs([...args, '--shard', '2/3']).shard, { index: 2, count: 3 })
 })

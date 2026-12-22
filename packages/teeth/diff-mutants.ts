@@ -19,6 +19,7 @@ import { dirname, join, resolve, sep } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { stripTypeScriptTypes } from 'node:module'
 import { checkoutTree, gitRead, importClosures, isSourceTs, moduleInfo, revParseCommit, safeRepoPath, stripCode, TEST_FILE } from '../host/index.ts'
+import { directReach } from './mutant-reach.ts'
 
 // --- planning
 export interface AridRule { readonly id: string; readonly re: RegExp; readonly why: string }
@@ -479,7 +480,7 @@ export async function measure(o: Options, env: NodeJS.ProcessEnv = process.env):
     const closures = o.direct && !o.cacheDir ? new Map<string, Set<string>>() : importClosures(info)
     const allTests = files.filter((f) => TEST_FILE.test(f)), tests = o.direct ? discover(workspace(), DEFAULT_GLOBS) : allTests
     const reach = new Map(tests.map(t => [t, o.direct
-      ? new Set(files.filter(f => info.get(t)?.imports.some(i => i.target === f) || texts.get(t)?.includes(f)))
+      ? directReach(t, texts.get(t) ?? '', files, info)
       : coverage(t, files, texts, closures)]))
     const testsFor = (file: string): string[] => o.allTests ? allTests : tests.filter(t => reach.get(t)?.has(file))
     const childEnv: NodeJS.ProcessEnv = { ...env }
@@ -682,7 +683,7 @@ export function formatReport(r: Report): string[] {
   if (r.baseline !== null) out.push(`baseline: ${r.baseline.tests.length} test file(s) green in ${r.baseline.ms} ms`)
   for (const m of r.mutants) {
     const label = m.status === 'no-coverage' ? 'NO-COVER' : m.status === 'no-operator' ? 'NO-OP' : m.status.toUpperCase()
-    const detail = m.status === 'no-coverage' ? `no test file imports ${m.file}`
+    const detail = m.status === 'no-coverage' ? `no test imports ${m.file}, takes it through its own door, or runs it by path`
       : m.status === 'no-operator' ? 'no operator breaks this line and deleting it does not parse' : `tests: ${m.tests.join(' ')} (${m.ms} ms)`
     out.push(`  ${label.padEnd(9)} ${m.file}:${m.line}  ${m.operator}  \`${m.original.trim()}\` -> \`${m.mutated.trim()}\`  ${detail}`)
   }

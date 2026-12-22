@@ -3,7 +3,6 @@ import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { ok } from '../contract/index.ts';
 import { parseJson } from '../contract/contract.api.ts';
 import { verifyManifestV2, type TracedAction, type InputSpec } from './manifest.ts';
 import { inputDigester, manifestContext, lookup, persist, runnerHash, saltOf, snapshot } from './cache.ts';
@@ -73,12 +72,12 @@ async function startService(root: string, daemon: string, envName?: string): Pro
     });
     child.kill('SIGTERM');
   });
-  const line = await new Promise<string>((ready, fail) => {
+  const line = await new Promise<string>((ok, fail) => {
     let buf = '';
     const timer = setTimeout(() => fail(new Error(`service daemon ${daemon} did not print ready JSON in 60s`)), 60_000);
     const finish = (fn: () => void): void => { clearTimeout(timer); fn(); };
     child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
-      buf += chunk; const nl = buf.indexOf('\n'); if (nl >= 0) finish(() => ready(buf.slice(0, nl)));
+      buf += chunk; const nl = buf.indexOf('\n'); if (nl >= 0) finish(() => ok(buf.slice(0, nl)));
     });
     child.once('error', (e) => finish(() => fail(e)));
     child.once('close', (c) => finish(() => fail(new Error(`service daemon ${daemon} exited ${String(c)} before ready`))));
@@ -105,9 +104,9 @@ export async function runSuite(o: SuiteOptions): Promise<SuiteResult> {
   const globs = testGlobs(readJson(join(root, 'package.json')));
   const all = o.files?.length ? [...o.files] : discover(root, globs.length ? globs : DEFAULT_GLOBS);
   if (!all.length) throw new UsageError(`no test files match ${(globs.length ? globs : DEFAULT_GLOBS).join(' ')} under ${root}`);
-  const share = o.shard === undefined ? ok(all) : shardFiles(root, all, o.shard);
-  if (!share.ok) throw new UsageError(share.error);
-  const files = share.value;
+  const share = o.shard === undefined ? null : shardFiles(root, all, o.shard);
+  if (share?.ok === false) throw new UsageError(share.error);
+  const files = share === null ? all : share.value;
   if (o.serviceDigest !== undefined && !/^[a-f0-9]{64}$/.test(o.serviceDigest)) throw new UsageError('invalid service digest');
   const store = o.collectTrace ? null : o.proofStore ?? readProofStore();
   const local = Boolean(o.proofStore || process.env['SISO_CI_TRUNK_CAS_DIR']);
