@@ -397,3 +397,35 @@ describe('G2/G4 edges: each changed condition decides on its own', () => {
     assert.equal(scoreOf('L6.13', facts({ ...sql, 'scripts/migrations.ts': "checkMigrations('duplicate'); // collision guard\n" })), 1);
   });
 });
+
+describe('injection ceiling: a fixed piece of SQL is not a spliced value', () => {
+  const USE = 'export const stage = `SELECT r.id, ${pressMark} AS mark FROM rooms r`;\n';
+  const USE_OF_PARAMETER = 'export function q(pressMark: string): string {\n  return `SELECT ${pressMark} FROM rooms`;\n}\n';
+  const cap = CAPS.find((c) => c.id === 'injection-or-secret');
+  const injectionFiles = (files: Readonly<Record<string, string>>): string[] | undefined => cap?.detect(facts(files)).map((h) => h.file);
+
+  test('a module-level const set from a sql`` template is a fixed piece of SQL, not a spliced value', () => {
+    assert.deepEqual(injectionFiles({
+      'packages/app/http/fixed.ts': "export const pressMark = sql`coalesce(r.show::text, 'legacy')`;\n" + USE,
+      'packages/app/http/fixed-typed.ts': "const pressMark: Sql = db.sql`coalesce(r.show::text, 'legacy')`\n\n" + USE,
+    }), []);
+  });
+
+  test('a name that is not provably such a const is still a spliced value', () => {
+    const flagged: Readonly<Record<string, string>> = {
+      'a-parameter': USE_OF_PARAMETER,
+      'b-let': 'let pressMark = sql`r.show`;\n' + USE,
+      'c-call': "const pressMark = read('mark');\n" + USE,
+      'd-untagged': 'const pressMark = `r.show`;\n' + USE,
+      'e-variable': 'const pressMark = other;\n' + USE,
+      'f-other-scope': 'export function f(): void {\n  const pressMark = sql`r.show`;\n}\n' + USE,
+      'g-other-scope-unindented': 'export function f(): void {\nconst pressMark = sql`r.show`;\n}\n' + USE,
+      'h-shadowed-by-parameter': 'const pressMark = sql`r.show`;\n' + USE_OF_PARAMETER,
+      'i-value-added': 'const pressMark = sql`r.show`\n  + other;\n' + USE,
+      'j-only-in-a-comment': '/*\nconst pressMark = sql`r.show`;\n*/\n' + USE,
+      'k-other-tag': 'const pressMark = html`r.show`;\n' + USE,
+    };
+    const files = Object.fromEntries(Object.entries(flagged).map(([k, v]) => [`packages/app/http/${k}.ts`, v]));
+    assert.deepEqual(injectionFiles(files), Object.keys(files));
+  });
+});

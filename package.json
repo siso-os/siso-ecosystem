@@ -1,6 +1,6 @@
 {
   "name": "@siso/ecosystem",
-  "version": "3.7.0",
+  "version": "3.8.0",
   "private": true,
   "type": "module",
   "description": "SISO Ecosystem: one clean MIT-ready monorepo unifying the Bedrock core physics kernel, EDG compiler, T3 + T4-REALITY gates, 3-tier SISO Agent Kit, real headless Chromium UI Crucible & 4 WCAG-AA SISO Labs OKLCH themes, Software Store blocks, Cyto client cockpit, Universal Day-0 Business Starter Kit, TB Data-Drive locator, and 12-stratum corpus intelligence. Zero runtime dependencies.",
