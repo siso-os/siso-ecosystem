@@ -36,6 +36,6 @@ export function writeFileWhole(path: string, data: string | Uint8Array, o: Write
 }
 
 function syncFolder(folder: string): void {
-  const fd = openSync(folder);
+  const fd = openSync(folder, 'r');
   try { fsyncSync(fd); } finally { closeSync(fd); }
 }
