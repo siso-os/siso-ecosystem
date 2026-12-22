@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Catches: a test running other code than Node would (a stale, cut-short or wrongly stripped file), a stack trace or a syntax
-// error that reads differently with strip-cache.cjs, or a second process stripping a file the first one kept.
+// error that reads differently with strip-cache.ts, or a second process stripping a file the first one kept.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -8,10 +8,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { childEnv, startFlags } from './exec.ts';
+import { stripOnceFlag } from './strip-cache.ts';
 
-const preload = join(import.meta.dirname, 'strip-cache.cjs');
+const self = join(import.meta.dirname, 'strip-cache.ts');
+const flag = stripOnceFlag(self);
 const old = Number(process.versions.node.split('.')[0]) < 24;
-const dir = mkdtempSync(join(tmpdir(), 'strip cache-')); // the space: NODE_OPTIONS must keep the path whole
+const dir = mkdtempSync(join(tmpdir(), 'strip-cache-'));
 after(() => { rmSync(dir, { recursive: true, force: true }); });
 writeFileSync(join(dir, 'package.json'), '{"type":"module"}');
 const put = (name: string, source: string): void => { writeFileSync(join(dir, name), source); };
@@ -27,7 +29,7 @@ interface Run { readonly status: number | null; readonly stdout: string; readonl
 function node(file: string, at?: string): Run {
   const env: NodeJS.ProcessEnv = { ...process.env };
   for (const name of ['NODE_OPTIONS', 'NODE_COMPILE_CACHE', 'NODE_TEST_CONTEXT']) delete env[name];
-  if (at !== undefined) Object.assign(env, { NODE_OPTIONS: `--require="${preload}"`, NODE_COMPILE_CACHE: at });
+  if (at !== undefined) Object.assign(env, { NODE_OPTIONS: flag, NODE_COMPILE_CACHE: at });
   const { status, stdout, stderr } = spawnSync(process.execPath, [file], { cwd: dir, encoding: 'utf8', env });
   return { status, stdout, stderr };
 }
@@ -88,9 +90,10 @@ test('a cache folder that cannot be written costs a strip, not the run', () => {
   assert.equal(node('plain.ts', '/dev/null/none').stdout, '3\n');
 });
 
-test('every test process on Node 22 preloads it, once', () => {
+test('every test process on Node 22 starts with it, once, and the file prints the same flag for any other repository', () => {
   const options = childEnv(childEnv({}))['NODE_OPTIONS'] ?? '';
-  assert.equal(options.split(`--require="${preload}"`).length - 1, old ? 1 : 0);
-  assert.ok(startFlags(22).endsWith(` --require="${preload}"`), startFlags(22));
+  assert.equal(options.split(flag).length - 1, old ? 1 : 0);
+  assert.ok(startFlags(22).endsWith(` ${flag}`), startFlags(22));
   assert.equal(startFlags(24), '', 'Node 24 keeps the stripped text itself');
+  assert.deepEqual(node(self), { status: 0, stdout: `${flag}\n`, stderr: '' });
 });

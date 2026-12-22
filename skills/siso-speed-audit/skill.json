@@ -1,6 +1,6 @@
 {
   "schema": "siso.skill-eval/1",
   "machineGate": "packages/bench/speed-audit.ts",
-  "skillSha256": "3bae83ed6b3873f0783e59d5817c5a195ef60ba0e7928139a91fb7c22714a79e",
+  "skillSha256": "08720e7ab9d95e45c887f44f261685fc4c033ee1155dc61e2a6c7f20d1dd793f",
   "when": "finding why a build, check or test run is slow."
 }

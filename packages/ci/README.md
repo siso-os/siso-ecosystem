@@ -111,7 +111,7 @@ or gave the same findings. Times are processor seconds on one arm64 laptop, so c
 
 | What was wasted | Before | After | Where the fix lives |
 | --- | --- | --- | --- |
-| Node 22 strips every `.ts` file again in every process. Loading one test's 27 files: | 0.300 | 0.023 | [strip-cache.cjs](../testloop/strip-cache.cjs), preloaded by `siso-test` |
+| Node 22 strips every `.ts` file again in every process. Loading one test's 27 files: | 0.300 | 0.023 | [strip-cache.ts](../testloop/strip-cache.ts), used by `siso-test` |
 | The same, over 35 of Bedrock's own test files | 43 | 35 | the same |
 | Stand-ins for `git` and `ssh` that start Node on every call, 22 tests | 167 | 47 | `siso speed-audit --scan-suite` names them |
 | `node:test` follows every promise, so a simulator with many awaits pays for each | 28.5 | 14.8 | the same; run the scenarios in a `worker_thread` |

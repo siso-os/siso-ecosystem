@@ -127,7 +127,7 @@ export function scanSuite(repo: string): SuiteScanReport {
   const preloads = setup.includes('strip-cache') || /\bsiso-test\b|\btsx\b|\bvitest\b|\bbun\b/.test(scripts['test'] ?? '');
   if (typed.length >= 20 && major < 24 && !preloads) {
     push('TYPES_STRIPPED_EVERY_PROCESS', 'high', typed.length, `Node ${major} strips every .ts file again in each of ${typed.length} test processes.`,
-      'Preload packages/testloop/strip-cache.cjs with a NODE_COMPILE_CACHE that outlives the job (siso-test does both), or move to Node 24.', typed);
+      'Run them with siso-test, or set NODE_OPTIONS to what packages/testloop/strip-cache.ts prints, or move to Node 24.', typed);
   }
   if (fakeNode.length > 0) {
     push('FAKE_PROGRAM_BOOTS_NODE', 'medium', fakeNode.length, `${fakeNode.length} test file(s) write a stand-in program that starts Node.`,
