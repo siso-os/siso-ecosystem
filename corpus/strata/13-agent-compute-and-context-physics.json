@@ -90,10 +90,10 @@
     {
       "id": "S13-018",
       "status": "PROVEN",
-      "title": "Agents Lose More Time Waiting Than Checking: Measure the Loop Before Buying a Faster Compiler",
-      "summary": "Add up where the time goes before speeding up a tool. Sleeping and polling cost far more than type checks, so a faster compiler alone barely moves the loop. Replace a wait with an event that wakes the agent, and give it other work meanwhile. Read the largest value beside each total, because one forgotten call can double it.",
+      "title": "Type Checks Are a Small Part of the Agent Loop: Measure It Before Buying a Faster Compiler",
+      "summary": "Add up where the time goes before speeding up a tool. Type checks are about 5% of tool time, and sleeping and polling three times that, so a faster compiler alone barely moves the loop. Replace a wait with an event that wakes the agent, and give it other work meanwhile. Read the largest value beside each total, because one forgotten call can double it.",
       "principle": "Speeding up the smallest slice leaves the loop as it was.",
-      "physics": "Measured 22 Dec 2026 over 32,709 tool calls in 408 agent sessions: sleeping and polling 687 minutes, tests 261, verify 200, type checks 95. The raw waiting total was 1,386 minutes, but one call accounted for 699 of them.",
+      "physics": "Measured 22 Dec 2026 over 72,238 tool calls in 829 agent sessions, in minutes: scripts and remote commands 2,175, sleeping and polling 960, tests 663, polling CI 621, verify 594, git 519, type checks 322, search 152. One forgotten call added another 699 to the waiting. A first count put search at 784, because it took any command piped into head or grep for a search.",
       "bedrockMapping": "Subscribe to the merge or the finished job instead of sleeping in a loop. Judge a faster tool by its share of the whole loop.",
       "tags": [
         "waiting",
