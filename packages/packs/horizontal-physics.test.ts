@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
-  assertApproved, can, createUnitOfWork, emptyLedger, MoneyError, newApproval, PhysicsError, postEntry, transition, trialBalance, UnbalancedEntryError, validateRoles,
+  assertApproved, can, createUnitOfWork, emptyLedger, MoneyError, newApproval, PhysicsError, postEntry, transition, trialBalance,
+  UnbalancedEntryError, validateRoles,
 } from "./horizontal-physics.ts";
 import type { ApprovalActor, JournalEntry, Ledger, LedgerLine } from "./horizontal-physics.ts";
 
@@ -137,7 +138,8 @@ describe("horizontal physics", () => {
     const pending = transition(newApproval("r5", "barista-1", 2_500, "refund:ord-1"), "submit", { id: "barista-1", can: () => false }, policy);
     coded(() => { assertApproved(pending, 2_500, "refund:ord-1"); }, "APPROVAL_STALE");
     const approved = transition(pending, "approve", boss, policy);
-    assertApproved(approved, 2_500, "refund:ord-1");
+    assert.equal(approved.subject, "refund:ord-1");
+    assert.doesNotThrow(() => { assertApproved(approved, 2_500, "refund:ord-1"); });
     coded(() => { assertApproved(approved, 25_000, "refund:ord-1"); }, "APPROVAL_STALE");
     coded(() => { assertApproved(approved, 2_500, "refund:ord-2"); }, "APPROVAL_STALE");
     coded(() => newApproval("r6", "barista-1", 1, ""), "APPROVAL_SUBJECT");
@@ -166,7 +168,9 @@ describe("horizontal physics", () => {
   });
 
   test("an account balance never leaves the range where sums are exact", () => {
-    const half = (id: string): JournalEntry => ({ id, currency: "GBP", lines: [{ account: "a", debitMinor: 2 ** 52 }, { account: "b", creditMinor: 2 ** 52 }] });
+    const half = (id: string): JournalEntry => ({
+      id, currency: "GBP", lines: [{ account: "a", debitMinor: 2 ** 52 }, { account: "b", creditMinor: 2 ** 52 }],
+    });
     const once = postEntry(emptyLedger("GBP"), half("e1"));
     assert.throws(() => postEntry(once, half("e2")), (e: unknown) => e instanceof MoneyError && /balance out of range/.test(e.message));
   });
