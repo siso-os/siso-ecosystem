@@ -129,14 +129,16 @@ function shelf(records: readonly KbRecord[]): Shelf {
       const joined = phrasings.flatMap((said) => said.slice(1).map((w, i) => canon(`${said[i] ?? ''}${stem(w)}`))).filter((w) => seen.has(w));
       const wanted = phrasings.map((said) => [...new Set(said.map(canon))]).filter((asked) => asked.length > 0);
       const share = (has: ReadonlySet<string>, asked: readonly string[]): number => sum(asked.filter((w) => has.has(w))) / sum(asked);
-      const answers = engine.search([...phrasings.flat(), ...joined].join(' '), 40).flatMap((h): Answer[] => {
+      const ranked = engine.search([...phrasings.flat(), ...joined].join(' '), 40).flatMap((h): Answer[] => {
         const card = cards[Number(h.entry.id)];
         if (!card) return [];
         const cover = Math.max(0, ...wanted.map((asked) => share(card.held, asked)));
         const touches = share(card.title, [...new Set(wanted.flat())]) >= TITLE_TOUCH;
         return [{ record: card.record, score: h.score * Math.sqrt(cover), cover, answers: cover >= KNOWN && touches }];
-      }).toSorted((a, b) => b.score - a.score).slice(0, limit);
-      return { question, known: answers.slice(0, 3).some((a) => a.answers), answers, records: records.length, missing };
+      }).toSorted((a, b) => b.score - a.score);
+      // Decided before `limit` cuts the list, so asking for one answer cannot turn a known question into an unknown one.
+      const known = ranked.slice(0, 3).some((a) => a.answers);
+      return { question, known, answers: ranked.slice(0, limit), records: records.length, missing };
     },
   };
 }
