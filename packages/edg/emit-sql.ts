@@ -149,6 +149,11 @@ export function rowPredicate(spec: Spec, scopeNames: readonly string[]): string 
   return `${tenantPredicate(spec)} AND (${preds.join(" OR ")})`;
 }
 
+/** What an update or a delete adds to its row predicate: a finished row is not there for whoever comes to change it. */
+export function openPredicate(spec: Spec): string {
+  return spec.fields.map((f) => (f.final ? ` AND ${f.name} NOT IN (${f.final.map(literal).join(", ")})` : "")).join("");
+}
+
 /**
  * Cross-entity check: the parent row a relation column points at must be visible to the writing tier
  * (the subquery runs under the parent's own RLS, so it is tenant-isolated and scope-limited too).
@@ -312,13 +317,13 @@ function policiesFor(plan: Plan): string[] {
     const u = tp.grants.update;
     if (u !== undefined) {
       pol.push(sql`GRANT UPDATE (${u.fields.join(", ")}) ON ${spec.table} TO ${r};`);
-      const using = rowPredicate(spec, u.scopes);
+      const using = rowPredicate(spec, u.scopes) + openPredicate(spec);
       pol.push(sql`CREATE POLICY ${t}_update ON ${spec.table} FOR UPDATE TO ${r} USING (${using}) WITH CHECK (${writeCheck(spec, "update", u)});`);
     }
     const d = tp.grants.delete;
     if (d !== undefined) {
       pol.push(sql`GRANT DELETE ON ${spec.table} TO ${r};`);
-      pol.push(sql`CREATE POLICY ${t}_delete ON ${spec.table} FOR DELETE TO ${r} USING (${rowPredicate(spec, d.scopes)});`);
+      pol.push(sql`CREATE POLICY ${t}_delete ON ${spec.table} FOR DELETE TO ${r} USING (${rowPredicate(spec, d.scopes)}${openPredicate(spec)});`);
     }
   }
   return pol;

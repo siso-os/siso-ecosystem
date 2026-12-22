@@ -2,7 +2,7 @@
 import { ACTIONS, WRITE_ACTIONS, isObject } from "./spec.ts";
 import type { Action, FieldSpec, GraphPlan, Plan, RelationSpec, ScopeSpec, Sensitivity, Spec, TierPlan, TierSpec } from "./spec.ts";
 import {
-  foreignKeyDdl, refPredicate, rowPredicate, scopePredicate, tenantKeyDdl, tenantPredicate, uniqueKeyDdl, viewName, writeCheck, writtenRelations,
+  foreignKeyDdl, openPredicate, refPredicate, rowPredicate, scopePredicate, tenantKeyDdl, tenantPredicate, uniqueKeyDdl, viewName, writeCheck, writtenRelations,
 } from "./emit-sql.ts";
 import { extractSlice } from "./emit-http.ts";
 export interface Counterexample {
@@ -334,8 +334,8 @@ function expectedPolicies(spec: Spec, tp: TierPlan): Map<string, { using?: strin
   if (tp.selectScopes.length > 0 && tp.read.length > 0) m.set("SELECT", { using: rowPredicate(spec, tp.selectScopes) });
   const { create, update, delete: del } = tp.grants;
   if (create !== undefined) m.set("INSERT", { check: writeCheck(spec, "create", create) });
-  if (update !== undefined) m.set("UPDATE", { using: rowPredicate(spec, update.scopes), check: writeCheck(spec, "update", update) });
-  if (del !== undefined) m.set("DELETE", { using: rowPredicate(spec, del.scopes) });
+  if (update !== undefined) m.set("UPDATE", { using: rowPredicate(spec, update.scopes) + openPredicate(spec), check: writeCheck(spec, "update", update) });
+  if (del !== undefined) m.set("DELETE", { using: rowPredicate(spec, del.scopes) + openPredicate(spec) });
   return m;
 }
 
@@ -347,7 +347,9 @@ function checkRoleFacts(spec: Spec, tp: TierPlan, facts: RoleFacts, fail: Fail):
   for (const pol of facts.policies) {
     for (const [kind, body] of [["using", pol.using], ["check", pol.check]] as const) {
       if (body === undefined) continue;
-      const { core, refs } = kind === "check" ? splitRefs(spec, body) : { core: body, refs: [] };
+      const open = pol.cmd === "UPDATE" || pol.cmd === "DELETE" ? openPredicate(spec) : "";
+      const rows = open !== "" && body.endsWith(open) ? body.slice(0, -open.length) : body;
+      const { core, refs } = kind === "check" ? splitRefs(spec, body) : { core: rows, refs: [] };
       const scopes = scopesOfPredicate(spec, core);
       if (scopes === null) {
         fail({ ...base, check: CHECKS.P5, action: pol.cmd,

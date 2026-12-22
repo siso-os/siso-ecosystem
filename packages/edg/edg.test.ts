@@ -177,6 +177,22 @@ describe("EDG v2 static prover: 2-entity relational graph", () => {
     }
   });
 
+  it("a row that reached a final value is closed to everybody who may change or delete it, and to nobody who reads", () => {
+    const closed = (sql: string): string[] => sql.split("\n").filter((l) => l.includes(" AND status NOT IN ('collected', 'cancelled')"))
+      .map((l) => /^CREATE POLICY (\w+) ON cafe\.orders .* USING \(.*NOT IN \([^()]*\)\)(?: WITH CHECK|;)/.exec(l)?.[1] ?? l);
+    assert.deepEqual(closed(compile(SPEC).sql.policySql), ["owner_update", "owner_delete", "barista_update"]);
+    const status = (dsl: string): string => setField("order", "status", `enum internal ${dsl}`);
+    const refusals: readonly (readonly [string, RegExp])[] = [
+      ["default=placed values=placed|ready final=redy", /status: final "redy" is not one of its values/],
+      ["nullable values=placed|ready final=ready", /status: a field with a final value cannot be empty/],
+      ["default=placed values=placed|ready final=ready|placed", /status: a new row would be finished already, its default placed is final/],
+    ];
+    for (const [dsl, why] of refusals) {
+      assert.throws(() => parseSpecText(status(dsl)), (e: unknown) => e instanceof EdgSpecError && e.code === "EDG_FIELD" && why.test(e.message), dsl);
+    }
+    assert.doesNotThrow(() => parseSpecText(status("required values=placed|ready final=ready")), "a row may be made in any state it names");
+  });
+
   const noBaristaOnCustomers = rulesEdit("customer", (r) => r.filter((x) => !x.startsWith("allow barista")));
   const cases: readonly (readonly [string, string, string, string | undefined])[] = [
     ["barista granted customer phone (pii)", addRule("customer", "allow barista get phone @cafe"), "EDG-P1", "phone"],
@@ -219,6 +235,10 @@ describe("EDG v2 artifact read-back prover: tampered SQL or handler fails closed
     ["parent-visibility EXISTS dropped from an insert policy", { policySql: (s) => s.replace(new RegExp(` AND ${EXISTS_RE}\\);`), ");") }, "EDG-P10"],
     ["table-wide GRANT SELECT", { policySql: (s) => `${s}GRANT SELECT ON cafe.customers TO edg_cafe_ops_barista;\n` }, "EDG-P1"],
     ["USING (true)", { policySql: (s) => s.replace(/(barista_select ON cafe\.orders FOR SELECT TO \w+ USING \().*?\);$/m, "$1true);") }, "EDG-P5"],
+    ["a finished order open to an update again",
+      { policySql: (s) => s.replace(/(barista_update .*?) AND status NOT IN \('collected', 'cancelled'\)/, "$1") }, "EDG-P9"],
+    ["a finished order open to a delete again",
+      { policySql: (s) => s.replace(/(owner_delete .*?) AND status NOT IN \('collected', 'cancelled'\)/, "$1") }, "EDG-P9"],
     ["RLS not forced", { policySql: (s) => s.replace("ALTER TABLE cafe.orders FORCE ROW LEVEL SECURITY;\n", "") }, "EDG-P5"],
     ["definer view", { policySql: (s) => s.replace("(security_invoker = true, security_barrier = true)", "(security_barrier = true)") }, "EDG-P5"],
     ["ALTER ROLE ... BYPASSRLS", { policySql: (s) => `${s}ALTER ROLE edg_cafe_ops_barista BYPASSRLS;\n` }, "EDG-P5"],
@@ -412,6 +432,26 @@ describe("EDG v2 on a real Postgres 16: customers + orders", () => {
     assert.equal(errCode(spoof), "field_forbidden");
     const orphan = await call(h, req("POST", "/orders", { token: "stranger", key: "mine-3", body: { items_summary: "x", total_minor: 1 } }));
     assert.equal(orphan.status, 403, "a session whose customer row does not exist cannot create an order");
+  });
+
+  it("a finished order: the owner can neither change nor delete it, and is told so; an open one still moves", async () => {
+    const tea = { customer_id: CUST2, items_summary: "1x tea", total_minor: 300 };
+    const made = await call(h, req("POST", "/orders", { token: "owner", key: "fin-1", body: tea }));
+    const at = `/orders/${String(item(made)["id"])}`;
+    const send = async (method: string, token: string, key: string, body?: { [field: string]: unknown }): Promise<Res> =>
+      call(h, req(method, at, { token, key, ...(body === undefined ? {} : { body }) }));
+    assert.equal(item(await send("PATCH", "owner", "fin-2", { total_minor: 310 }))["total_minor"], 310, "open");
+    assert.equal(item(await send("PATCH", "barista", "fin-3", { status: "collected" }))["status"], "collected", "it may reach the final value");
+    for (const [key, body] of [["fin-4", { total_minor: 1 }], ["fin-5", { status: "placed" }]] as const) {
+      const no = await send("PATCH", "owner", key, body);
+      assert.deepEqual([no.status, errCode(no)], [409, "not_changeable"], key);
+    }
+    const gone = await send("DELETE", "owner", "fin-6");
+    assert.deepEqual([gone.status, errCode(gone)], [409, "not_changeable"]);
+    const [row] = await su.query("SELECT status, total_minor::text AS total FROM cafe.orders WHERE id = $1", [String(item(made)["id"])]);
+    assert.deepEqual([row?.["status"], row?.["total"]], ["collected", "310"]);
+    const nobody = await call(h, req("PATCH", `/orders/${CUST1}`, { token: "owner", key: "fin-7", body: { status: "ready" } }));
+    assert.deepEqual([nobody.status, errCode(nobody)], [404, "not_found"], "an order that is not there stays not found");
   });
 
   it("PII masking: barista never receives pii keys, and the database refuses the columns directly (42501)", async () => {

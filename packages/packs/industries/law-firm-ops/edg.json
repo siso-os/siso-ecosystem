@@ -72,7 +72,7 @@
       "fields": {
         "id":            "uuid public generated",
         "matter_id":     "uuid internal required ref=matter",
-        "status":        "enum internal default=draft values=draft|submitted|approved|billed|written_off",
+        "status":        "enum internal default=draft values=draft|submitted|approved|billed|written_off final=billed|written_off",
         "timekeeper_id": "uuid internal required",
         "worked_on":     "text internal required min=10 max=10",
         "minutes":       "int internal required min=1 max=1440",

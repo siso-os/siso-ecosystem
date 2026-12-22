@@ -27,7 +27,7 @@
       "fields": {
         "id":            "uuid public generated",
         "customer_id":   "uuid internal required ref=customer",
-        "status":        "enum internal default=placed values=placed|preparing|ready|collected|cancelled",
+        "status":        "enum internal default=placed values=placed|preparing|ready|collected|cancelled final=collected|cancelled",
         "items_summary": "text internal required max=500",
         "total_minor":   "bigint minor_money required min=0",
         "currency":      "text internal default=GBP min=3 max=3",

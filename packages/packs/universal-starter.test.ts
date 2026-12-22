@@ -119,14 +119,19 @@ describe("universal-starter pack (Layer 2 Day-0 kit)", () => {
     assert.deepEqual(granted, [["UPDATE", "status", "owner"], ["UPDATE", "status", "approver"]]);
   });
 
-  test("money that was posted, or stands on a bill that was issued, is written once in every starting app", () => {
+  test("money that was posted, billed, paid or issued cannot change in any starting app", () => {
     const loose = (id: string, change = (s: string): string => s): string[] =>
       crossCheckPackGraph(readRec(join(INDUSTRIES, id), "pack.json"), parseSpecText(change(readText(join(INDUSTRIES, id), "edg.json"))));
-    for (const id of ["universal-starter", "law-firm-ops", "retail-pos-ops"]) assert.deepEqual(loose(id), [], id);
+    for (const id of ["universal-starter", "law-firm-ops", "retail-pos-ops", "cafe-ops", "clinic-ops"]) assert.deepEqual(loose(id), [], id);
     assert.deepEqual(loose("law-firm-ops", (s) => s.replace("minor_money required once", "minor_money required")),
-      ["trust.amount_minor can still change when the record is posted: mark it once, and correct it with a new record"]);
+      ["trust.amount_minor can still change when the record is posted: mark it once, or make posted a final status, and correct it with a new record"]);
     assert.deepEqual(loose("universal-starter", (s) => s.replace("minor_money once", "minor_money")),
-      ["invoices.tax_minor can still change when the record is issued: mark it once, and correct it with a new record"]);
+      ["invoices.tax_minor can still change when the record is issued: mark it once, or make issued a final status, and correct it with a new record"]);
+    const hours = loose("law-firm-ops", (s) => s.replace("final=billed|written_off", "final=written_off"));
+    assert.deepEqual(hours.map((x) => x.split(" can ")[0]), ["time_entry.rate_minor", "time_entry.amount_minor"], "billed, and still open");
+    const total = '"total_minor":    "bigint minor_money required';
+    assert.deepEqual(loose("retail-pos-ops", (s) => s.replace(`${total} once`, total)),
+      ["sale.total_minor can still change when the record is paid: mark it once, or make paid a final status, and correct it with a new record"]);
   });
 
   test("universal discovery intake is valid against the real store catalog", () => {

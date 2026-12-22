@@ -32,9 +32,11 @@ export function crossCheckPackGraph(pack: unknown, graph: Graph): string[] {
     }
   }
   for (const e of graph.entities) {
-    const final = e.fields.find((f) => f.name === "status")?.values?.find((v) => v === "posted" || v === "issued");
-    for (const f of final === undefined ? [] : e.fields.filter((x) => x.tag === "minor_money" && !x.once)) {
-      errs.push(`${e.entity}.${f.name} can still change when the record is ${final}: mark it once, and correct it with a new record`);
+    const status = e.fields.find((f) => f.name === "status");
+    const settled = status?.values?.find((v) => /^(?:posted|issued|billed|paid)$/.test(v) && status.final?.includes(v) !== true);
+    for (const f of settled === undefined ? [] : e.fields.filter((x) => x.tag === "minor_money" && !x.once)) {
+      errs.push(`${e.entity}.${f.name} can still change when the record is ${settled}: `
+        + `mark it once, or make ${settled} a final status, and correct it with a new record`);
     }
   }
   const tiers = isRec(pack["tiers"]) ? pack["tiers"] : {};

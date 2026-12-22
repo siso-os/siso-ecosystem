@@ -15,6 +15,8 @@ export interface FieldSpec {
   readonly required: boolean; readonly nullable: boolean; readonly generated: boolean; readonly unique?: boolean;
   /** Written when the row is made and never again: no tier may update it, and nobody may delete the row. */
   readonly once?: boolean;
+  /** A row whose field holds one of these is finished: nobody may change or delete it. Before that it is open, like any other. */
+  readonly final?: readonly string[];
   readonly max?: number; readonly min?: number; readonly values?: readonly string[]; readonly default?: Scalar; readonly ref?: string;
 }
 export interface ScopeSpec {
@@ -112,7 +114,7 @@ function parseDefault(raw: string, type: FieldType, field: string): Scalar {
 
 interface FieldOpts {
   required: boolean; nullable: boolean; generated: boolean; unique?: boolean; once?: boolean;
-  max?: number; min?: number; values?: string[]; def?: Scalar; ref?: string;
+  max?: number; min?: number; values?: string[]; final?: string[]; def?: Scalar; ref?: string;
 }
 
 function fieldOptions(name: string, type: FieldType, rest: readonly string[]): FieldOpts {
@@ -133,6 +135,7 @@ function fieldOptions(name: string, type: FieldType, rest: readonly string[]): F
         if (!/^[A-Za-z][A-Za-z0-9_]{0,47}$/.test(v)) throw new EdgSpecError("EDG_BAD_VALUE", `enum value ${JSON.stringify(v)} of ${name}`);
         return v;
       }); break;
+      case "final": o.final = val.split("|"); break;
       case "default": o.def = parseDefault(val, type, name); break;
       case "ref": o.ref = entityName(val, `ref of ${name}`); break;
       default: throw new EdgSpecError("EDG_BAD_VALUE", `unknown field option ${JSON.stringify(tok)} on ${name}`);
@@ -158,6 +161,14 @@ function parseField(name: string, dsl: string): FieldSpec {
   if (type === "enum" && o.def !== undefined && o.def !== null && !(o.values ?? []).includes(String(o.def))) {
     throw new EdgSpecError("EDG_FIELD", `${name}: default ${String(o.def)} is not one of its values`);
   }
+  if (o.final !== undefined) {
+    const stray = o.final.find((v) => !(o.values ?? []).includes(v));
+    if (stray !== undefined) throw new EdgSpecError("EDG_FIELD", `${name}: final ${JSON.stringify(stray)} is not one of its values`);
+    if (o.nullable) throw new EdgSpecError("EDG_FIELD", `${name}: a field with a final value cannot be empty`);
+    if (o.final.includes(String(o.def))) {
+      throw new EdgSpecError("EDG_FIELD", `${name}: a new row would be finished already, its default ${String(o.def)} is final`);
+    }
+  }
   if (o.ref !== undefined && (type !== "uuid" || o.generated)) throw new EdgSpecError("EDG_FIELD", `${name}: ref needs a non-generated uuid field`);
   return {
     name, type, tag, required: o.required, nullable: o.nullable, generated: o.generated,
@@ -166,6 +177,7 @@ function parseField(name: string, dsl: string): FieldSpec {
     ...(o.max === undefined ? {} : { max: o.max }),
     ...(o.min === undefined ? {} : { min: o.min }),
     ...(o.values === undefined ? {} : { values: o.values }),
+    ...(o.final === undefined ? {} : { final: o.final }),
     ...(o.def === undefined ? {} : { default: o.def }),
     ...(o.ref === undefined ? {} : { ref: o.ref }),
   };
