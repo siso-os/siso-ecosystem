@@ -9,6 +9,7 @@
 //   O <abs path>   opened            D <abs path>   opened as a directory
 //   S <abs path>   stat/access/socket X <abs path>   exec'd
 //   W <abs path>   write attempted   N <address>    talks to another machine
+//   L <port>       talks to a server on this machine
 //   G <folder> <arg0> <arg1> ...     whose looks into a .git follow, until the next G (parted by \x1f; "G ?": it cannot be asked again)
 // Missing paths are recorded too: "it was absent" is an input.
 // Works unprivileged inside bubblewrap. Linux >= 5.19, aarch64 and x86_64.
@@ -185,7 +186,7 @@ static void on_syscall(pid_t pid, const struct seccomp_data *call) {
     if (!copy_arg(pid, a[s->path], &to.family, sizeof to.family)
         || (to.family == AF_INET && !copy_arg(pid, a[s->path], &to.v4, sizeof to.v4))
         || (to.family == AF_INET6 && !copy_arg(pid, a[s->path], &to.v6, 24))) { fputs("! sockaddr\n", out); return; }
-    // a suite's own server on this machine, or a question to the kernel, is not the network
+    // a question to the kernel is not the network, and neither is a server on this machine
     if (to.family == AF_UNSPEC || to.family == AF_NETLINK) return;
     if (to.family == AF_UNIX) { // a path like any other: whose server it is shows from where it lies
       if (copy_arg(pid, a[s->path] + offsetof(struct sockaddr_un, sun_path), to.here.sun_path, 1) && to.here.sun_path[0])
@@ -193,9 +194,12 @@ static void on_syscall(pid_t pid, const struct seccomp_data *call) {
       return;
     }
     const uint8_t *ip4 = to.family == AF_INET ? (uint8_t *)&to.v4.sin_addr : IN6_IS_ADDR_V4MAPPED(&to.v6.sin6_addr) ? to.v6.sin6_addr.s6_addr + 12 : NULL;
-    if (ip4 && (ip4[0] == 127 || !(ip4[0] | ip4[1] | ip4[2] | ip4[3]))) return;
-    if (to.family == AF_INET6 && (IN6_IS_ADDR_LOOPBACK(&to.v6.sin6_addr) || IN6_IS_ADDR_UNSPECIFIED(&to.v6.sin6_addr))) return;
     if ((to.family == AF_INET || to.family == AF_INET6) && !to.v4.sin_port) return; // a name lookup sorting its answers: nothing is sent
+    if ((ip4 && (ip4[0] == 127 || !(ip4[0] | ip4[1] | ip4[2] | ip4[3])))
+        || (to.family == AF_INET6 && (IN6_IS_ADDR_LOOPBACK(&to.v6.sin6_addr) || IN6_IS_ADDR_UNSPECIFIED(&to.v6.sin6_addr)))) {
+      fprintf(out, "L %u\n", ntohs(to.v4.sin_port));
+      return;
+    }
     char ip[INET6_ADDRSTRLEN] = "?";
     inet_ntop(to.family, to.family == AF_INET ? (void *)&to.v4.sin_addr : (void *)&to.v6.sin6_addr, ip, sizeof ip);
     fprintf(out, "N %s port %u\n", ip, ntohs(to.v4.sin_port));   // the port sits at the same place in both

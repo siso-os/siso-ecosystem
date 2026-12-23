@@ -48,6 +48,7 @@ test('another machine is written down by its address, this one is not', () => {
   const { code, lines } = traced(`${ask('127.0.0.1')}; ${ask('192.0.2.1')}`);
   assert.equal(code, linux ? 0 : null, lines.at(0));
   assert.deepEqual(lines.filter((l) => l.startsWith('N ')), linux ? ['N 192.0.2.1 port 9'] : []);
+  assert.equal(lines.includes('L 9'), linux, 'a server on this machine, by its port');
 });
 
 test('a file read under a second name counts as the file, and every way to change one as a write', () => {
