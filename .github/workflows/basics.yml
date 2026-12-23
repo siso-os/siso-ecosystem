@@ -80,6 +80,7 @@ jobs:
             fi
           fi
           # Out of the checked-out repo first: the scan for tests nothing runs would read the engine's own scripts as the caller's.
+          echo "BASE_SHA=$BASE_SHA" >> "$GITHUB_ENV"
           rm -rf "$RUNNER_TEMP/siso-basics-engine"
           mv .siso-basics-engine "$RUNNER_TEMP/siso-basics-engine"
           node "$RUNNER_TEMP/siso-basics-engine/bin/siso-basics.ts" \
@@ -88,3 +89,9 @@ jobs:
             --blob-cap "$BLOB_CAP" \
             --mode "$MODE" \
             --summary "$GITHUB_STEP_SUMMARY"
+      - name: Try to get into what this change touches
+        # It starts the program of the change, so never for somebody else's copy of the repo: a runner may be a computer of our own.
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          MODE: ${{ inputs.mode }}
+        run: node "$RUNNER_TEMP/siso-basics-engine/packages/truth/bin/siso-drills.ts" . --since "$BASE_SHA" || [ "$MODE" = report ]

@@ -104,7 +104,8 @@ const MEND: Readonly<Record<string, string>> = {
 const SHUT = 'It answered 429, too many tries, to somebody who had not tried before. Count for the account that is tried and the address of the visitor, '
   + 'never for everybody. Behind a server in front, that is the last address in X-Forwarded-For; the connection itself comes from the server in front.';
 
-const IN = 'getting in', GETS_IN = 'Mend the program where it is wrong. Where the drill asks the wrong page or sends the wrong things, let that be';
+export const IN = 'getting in';
+const GETS_IN = 'Mend the program where it is wrong. Where the drill asks the wrong page or sends the wrong things, let that be';
 const SAY = "export default { signUp: (ask, who) => ask('POST', '/join', { mail: who.email, password: who.password }) }, and only what is different";
 
 class Drill {
