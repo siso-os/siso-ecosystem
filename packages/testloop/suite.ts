@@ -237,7 +237,7 @@ export async function runSuite(o: SuiteOptions): Promise<SuiteResult> {
         const s = settle(cacheDir, root, res, { salt: row.salt, mode: traced ? 'trace' : 'graph', inputs, startedAt: run.startedAt }, hashes);
         if (s.stored && inputs.some((i) => i.kind === 'T')) wholeTree.push(res.file);
         const effects = traceEffects(run.trace ?? '', root);
-        const clean = effects.complete && !effects.families.length && !effects.writes.length;
+        const clean = effects.complete && !effects.machines.length && !effects.writes.length;
         if (o.collectTrace && traced === 'ftrace' && s.stored && run.envKeys && traceShareable(row.volatile, effects, run.envKeys)
           && (!o.serviceDaemon || o.serviceDigest) && inputs.some(i => i.path === res.file && i.kind === 'O')) {
           const digest = inputDigester(root);

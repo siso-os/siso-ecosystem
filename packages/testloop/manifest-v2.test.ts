@@ -79,11 +79,11 @@ test('A5–A7 reject invalid context, time window, tampering, action ids, untrus
 
 test('Ftrace effects block network and in-tree writes, lexer ignores inert prose and preserves clock barriers', t => {
   const root = makeTmp(t, 'effects');
-  const clean = traceEffects('W /tmp/outside\nN 1\n', root);
-  const dirty = 'W ' + root + '/target\nN 2\nO ' + root + '/fixture';
+  const clean = traceEffects('W /tmp/outside\nG /repo\u001fgit\u001fstatus\nU 12\n', root);
+  const dirty = 'W ' + root + '/target\nN 10.0.0.9 port 80\nO ' + root + '/fixture';
   assert.deepEqual(parseTrace(dirty, root, () => false), [{ kind: 'O', path: 'fixture' }]);
-  assert.deepEqual(traceEffects(dirty, root), { families: [2], writes: ['target'], complete: true });
-  for (const line of ['N 10', 'W ' + root + '/target', '! dirfd']) assert.equal(traceShareable([], traceEffects(line, root), []), false);
+  assert.deepEqual(traceEffects(dirty, root), { machines: ['10.0.0.9 port 80'], writes: ['target'], complete: true });
+  for (const line of ['N 10.0.0.9 port 80', 'W ' + root + '/target', '! dirfd']) assert.equal(traceShareable([], traceEffects(line, root), []), false);
   assert.equal(traceShareable(['opaque-env', 'network', 'cross-unit-write'], clean, ['KEY']), true);
   assert.equal(traceShareable([], clean, undefined), false);
   put(root, { 'test.ts': '/* sudo */ const label = "sudo"; // fetch()' });

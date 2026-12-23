@@ -16,9 +16,9 @@ export function assessCacheability(volatile: readonly VolatilityClass[], allowNe
 const TRACE_PROVABLE: ReadonlySet<VolatilityClass> = new Set(['network', 'cross-unit-write', 'opaque-env', 'untracked']);
 const HARD = new Set(VOLATILITY_CLASSES.filter(v => !TRACE_PROVABLE.has(v)));
 
-export function traceShareable(volatile: readonly VolatilityClass[], effects: { writes: string[]; families: number[]; complete: boolean },
+export function traceShareable(volatile: readonly VolatilityClass[], effects: { writes: string[]; machines: string[]; complete: boolean },
   envKeys: readonly string[] | undefined): boolean {
-  return effects.complete && effects.writes.length === 0 && effects.families.length === 0 && envKeys !== undefined
+  return effects.complete && effects.writes.length === 0 && effects.machines.length === 0 && envKeys !== undefined
     && !volatile.some(v => HARD.has(v));
 }
 

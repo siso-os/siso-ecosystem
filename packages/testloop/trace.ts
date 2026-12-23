@@ -66,18 +66,15 @@ export function nestedTracer(text: string): string | null {
 }
 
 export function traceEffects(text: string, root: string) {
-  const writes = new Set<string>(), families = new Set<number>();
+  const writes = new Set<string>(), machines = new Set<string>();
   let complete = true;
   for (const line of text.split('\n')) {
     if (line.startsWith('! ')) complete = false;
-    if (line.startsWith('N ')) {
-      const family = Number(line.slice(2));
-      if (family !== 1) families.add(family);
-    }
+    if (line.startsWith('N ')) machines.add(line.slice(2));
     if (line.startsWith('W ')) {
       const rel = relative(root, resolve(line.slice(2)));
       if (!isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + sep)) writes.add(rel || '.');
     }
   }
-  return { writes: [...writes], families: [...families], complete };
+  return { writes: [...writes], machines: [...machines], complete };
 }
