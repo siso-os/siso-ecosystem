@@ -58,7 +58,9 @@
     "plant a bug to see if tests notice",
     "take the fix out and see whether anything notices",
     "only a sample of the checks ran",
-    "the report says everything was checked"
+    "the report says everything was checked",
+    "would my test notice if this feature was gone",
+    "how do I stop an old bug coming back"
    ],
    "ideal": "Any bug planted in the code turns a test red.",
    "needs": [
@@ -69,6 +71,16 @@
      "says": "Plant bugs in the lines that changed and refuse the change when the tests stay green.",
      "sure": "held",
      "from": "packages/teeth"
+    },
+    {
+     "says": "Put back the bugs you really had. In one large product 88 of 103 were caught, and 13 came back with every test green. Each has its own test now, and the check puts it back again when a change comes near it.",
+     "sure": "held",
+     "from": "packages/kit/old-bugs.ts"
+    },
+    {
+     "says": "Take a whole feature out and see whether its test goes red. siso take-out does it. In one product with 450 features on paper, 394 had a test that noticed.",
+     "sure": "shown",
+     "from": "packages/truth/take-out.ts"
     },
     {
      "says": "Check that the planted bug really reached the file, and that it was caught for the reason you planted it.",
@@ -100,7 +112,7 @@
    "failed": [
     "Planting mistakes in written instructions. Breaking a sentence almost never turns a test red: https://www.youtube.com/watch?v=oeknLUsN_GE&t=156s"
    ],
-   "next": "Plant the bugs we really had, taken from our own history, and count how many of today's tests catch them."
+   "next": "Put the real bugs of a second product back, and count how many its tests catch the first time."
   },
   {
    "id": "truth/flaky-tests",
@@ -290,7 +302,8 @@
     "it behaves differently when a test runs it",
     "an old test contradicts what we want now",
     "our CI is red and the agent stopped",
-    "the check was wrong once and now everybody ignores it"
+    "the check was wrong once and now everybody ignores it",
+    "is this finished code used by anything"
    ],
    "ideal": "The only way to pass is to do the job.",
    "needs": [
