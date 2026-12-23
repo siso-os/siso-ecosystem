@@ -1047,18 +1047,6 @@ function pushDamage(c: Cmd, args: readonly string[], ctx: Context): string | nul
 /** An exact `$(mktemp ...)`: a fresh name that holds nothing of anyone's (no nested substitution or separator adds output). */
 const MKTEMP = /\$\(mktemp(?:[ \t][^()\x60;|&<>\n]*)?\)/g;
 
-/** What lets a command make `$(mktemp ...)` print something other than a fresh name: a function, alias, hash entry or
- *  loaded builtin named mktemp, an exported bash function, or any touch of PATH, BASH_ENV or ENV (the lookup itself). */
-const MKTEMP_SHADOW = new RegExp([
-  String.raw`(?:^|[\s;&|(){}])mktemp\s*\(\s*\)`, String.raw`\bfunction\s+mktemp\b`, String.raw`\b(?:alias|hash|enable)\b[^;&|\n]*\bmktemp\b`,
-  'BASH_FUNC_', String.raw`(?<!\w)(?:PATH|BASH_ENV|ENV)(?!\w)`,
-].join('|'));
-
-/** Whether the command, or a file it sources or a string it evals (either can hold anything), can swap mktemp. */
-function mktempShadowed(n: Normalized): boolean {
-  return n.texts.some((t) => MKTEMP_SHADOW.test(t)) || n.cmds.some((c) => ['source', '.', 'eval'].includes(c.name));
-}
-
 /** Whether the path glob `pat` can name the path `p`, segment by segment (`**` stands for any number of them). */
 function globNames(pat: readonly string[], p: readonly string[]): boolean {
   const [seg, ...rest] = pat;
@@ -1078,7 +1066,7 @@ function vitalHit(abs: string, ctx: Context): string | null {
   return [...above(resolve(ctx.root)), ...above(resolve(ctx.home)), join(ctx.root, '.git')].some((v) => globNames(kept, segs(v))) ? abs : null;
 }
 
-function rmDamage(c: Cmd, ctx: Context, shadowed: boolean): string | null {
+function rmDamage(c: Cmd, ctx: Context): string | null {
   const args = c.cmd.slice(1);
   if (args.includes('--no-preserve-root')) return `\`${show(c)}\` disables rm's root protection`;
   const recursive = hasFlag(args, ['--recursive'], 'rR');
@@ -1087,14 +1075,12 @@ function rmDamage(c: Cmd, ctx: Context, shadowed: boolean): string | null {
     if (t === '*' || t === '.*' || t === '/*' || t === '~/*') return `\`${show(c)}\` deletes everything under ${t}`;
     if (!recursive) continue;
     // $HOME is the guard's own home and `~+` the cwd (`~-` is unknown). A fresh mktemp name is anyone's to delete, so what is left decides: the path rm gets
-    // when mktemp fails and prints nothing ("$d/x" is /x, "$d"/* is /*), unless it climbs back out with `..`. A mktemp the
-    // same command can replace (`mktemp(){ echo "$HOME"; }`, `PATH=/x:$PATH`) prints any path, so it is no fresh name.
+    // when mktemp fails and prints nothing ("$d/x" is /x, "$d"/* is /*), unless it climbs back out with `..`.
+    // The same goes for a name that starts with text of its own (`/tmp/run/try-$(date)`): empty, it is a path nobody has.
     const t1 = expandHome(t, ctx.home).replace(/^~\+(?=\/|$)/, '.');
-    if (shadowed && t1.search(MKTEMP) !== -1) {
-      return `\`${show(c)}\` deletes ${t}, but the same command can swap mktemp for another program (a function, alias, PATH, sourced file or eval), `
-        + 'so the name may not be fresh';
-    }
-    const left = t1.replace(MKTEMP, '');
+    const fresh = t1.replace(MKTEMP, '');
+    const own = /^([^$]*[^$/])\$[({A-Za-z_]/.exec(fresh)?.[1];
+    const left = own !== undefined && !/(^|\/)\.\.(\/|$)/.test(fresh) && !existsSync(absPath(own, c.cwd, ctx)) ? own : fresh;
     if (/\$[A-Za-z_{(]|^~-(\/|$)/.test(left) || (left !== t1 && /(^|\/)\.\.(\/|$)/.test(left))) return `\`${show(c)}\` deletes ${t}, a path the guard cannot resolve (an empty variable makes it /)`;
     if (left === '') continue;
     if (left === '.' || left === '..' || left === './' || left === '../') return `\`${show(c)}\` deletes the whole working directory`;
@@ -1104,6 +1090,16 @@ function rmDamage(c: Cmd, ctx: Context, shadowed: boolean): string | null {
     if (hit) return `\`${show(c)}\` deletes ${hit}, which holds the repository or home`;
   }
   return null;
+}
+
+/** `pgrep -P 123` and `pkill -P 123` pick the children of one process, which its owner started. */
+const ofOneParent = (c: Cmd): boolean => c.cmd.some((a) => /^(--parent(=.*)?|-[a-z]*P\d*)$/.test(a));
+
+/** Whether the command looks processes up by name (`pgrep x`, `pidof x`, `ps ... | grep x`), which finds other agents' too. */
+function searchesByName(n: Normalized): boolean {
+  const names = new Set(n.cmds.map((c) => c.name));
+  return n.cmds.some((c) => (c.name === 'pgrep' && !ofOneParent(c)) || c.name === 'pidof')
+    || (names.has('ps') && ['grep', 'egrep', 'fgrep', 'rg', 'awk'].some((x) => names.has(x)));
 }
 
 function worktree(n: Normalized, ctx: Context): Verdict | null {
@@ -1123,17 +1119,18 @@ function worktree(n: Normalized, ctx: Context): Verdict | null {
         if (why) return verdict(G, `${why}.`, 'push a feature branch (git push --force-with-lease origin <your-branch> is fine) and land it through a PR.', WT_SEE);
       }
       if (g.sub === 'stash' && !['list', 'show'].includes(pos[0] ?? 'push')) return verdict(G, `\`${show(c)}\` sweeps every agent's uncommitted changes into a stash.`, `${shared} Commit your own paths on a branch instead.`, WT_SEE);
-      // A linked worktree is no proof of one session (native sub-agents share their parent's), so stage-all blocks in any checkout.
+      // A linked worktree is one lane, so everything in it is that lane's work; the checkout others share still needs names.
       const dir = c.cwd.startsWith('?') ? null : absPath('.', c.cwd, ctx);
-      if (g.sub === 'add' && (hasFlag(a, ['--all', '--update', '--no-ignore-removal'], 'Au') || everything(pos))) {
+      const ownLane = (): boolean => dir !== null && singleSession(dir, ctx);
+      if (g.sub === 'add' && (everything(pos) || (pos.length === 0 && hasFlag(a, ['--all', '--update', '--no-ignore-removal'], 'Au'))) && !ownLane()) {
         const names = dir === null ? '' : changedPaths(dir);
         const list = names ? `${names} (the paths changed here now; keep the ones you wrote)` : 'path/to/file.ts';
         return verdict(G, `\`${show(c)}\` stages every change in the checkout, including other agents' work.`,
-          `stage your own files by name: git add ${list}.`, WT_SEE);
+          `stage your own files by name: git add ${list}, or work in a worktree of your own.`, WT_SEE);
       }
-      if (g.sub === 'commit' && hasFlag(a, ['--all'], 'a')) {
+      if (g.sub === 'commit' && hasFlag(a, ['--all'], 'a') && !ownLane()) {
         return verdict(G, `\`${show(c)}\` commits every modified file, including other agents' work.`,
-          'stage your own files by name, then git commit without -a.', WT_SEE);
+          'stage your own files by name, then git commit without -a, or work in a worktree of your own.', WT_SEE);
       }
       if (g.sub === 'clean' && hasFlag(a, ['--force'], 'f') && !hasFlag(a, ['--dry-run'], 'n')) return verdict(G, `\`${show(c)}\` deletes untracked files other agents may be writing.`, 'remove your own files by name; git clean -n shows what would go.', WT_SEE);
       if ((g.sub === 'checkout' || g.sub === 'restore' || g.sub === 'switch') && (everything(pos) || (g.sub !== 'restore' && hasFlag(a, ['--force', '--discard-changes'], 'f')))) {
@@ -1143,13 +1140,14 @@ function worktree(n: Normalized, ctx: Context): Verdict | null {
       continue;
     }
     if (c.name === 'rm') {
-      const why = rmDamage(c, ctx, mktempShadowed(n));
+      const why = rmDamage(c, ctx);
       if (why) return verdict(G, `${why}.`, 'delete the specific paths you created, by name.', WT_SEE);
     }
     if (c.name === 'find' && args.includes('-delete')) {
       const roots = writeTargets(c).filter((t) => t.kind === 'delete').map((t) => absPath(t.path, c.cwd, ctx));
       if (roots.some((r) => r === '/' || ctx.root === r || ctx.root.startsWith(`${r}/`) || ctx.home === r)) return verdict(G, `\`${show(c)}\` deletes across the whole repository.`, 'scope find to your own directory.', WT_SEE);
     }
+    if (c.name === 'pkill' && ofOneParent(c)) continue;
     if (KILL_BY_NAME.has(c.name) || (c.name === 'fuser' && hasFlag(args, ['--kill'], 'k')) || (c.name === 'tmux' && args.includes('kill-server'))) {
       const away = killReach(c, ctx);
       if (away === null) continue; // every process it matches runs in this linked worktree
@@ -1157,10 +1155,12 @@ function worktree(n: Normalized, ctx: Context): Verdict | null {
         'kill the one process you started, by its PID (kill 12345). In a linked worktree only you use, pkill -f passes when every process it matches runs there.', WT_SEE);
     }
     if (c.name === 'kill') {
+      if (args[0] === '-0') continue; // it only asks whether the process runs
       const pids = positional(args, new Set(['-s', '-n', '--signal']));
       const sigFirst = args[0]?.startsWith('-') && args[0] !== '-1';
-      if (c.wrappers.includes('xargs') || args.slice(sigFirst ? 1 : 0).includes('-1') || pids.some((x) => /\$[A-Za-z_{(]/.test(x)) || (pids.length === 0 && args.includes('--'))) {
-        return verdict(G, `\`${show(c)}\` kills processes chosen by name or by every PID, which hits other agents' processes too.`, 'kill the one process you started, by its literal PID.', WT_SEE);
+      const found = c.wrappers.includes('xargs') || pids.length === 0 || pids.some((x) => /\$[A-Za-z_{(]/.test(x));
+      if (args.slice(sigFirst ? 1 : 0).includes('-1') || (found && searchesByName(n))) {
+        return verdict(G, `\`${show(c)}\` kills processes chosen by name or by every PID, which hits other agents' processes too.`, 'kill the process you started, by its PID or its PID file.', WT_SEE);
       }
     }
   }

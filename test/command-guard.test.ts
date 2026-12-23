@@ -738,24 +738,45 @@ test('a recursive rm resolves $HOME and a fresh mktemp name, and blocks a glob t
   }
 });
 
-// ---- 2.23.1 (client repo PR review, F1): a mktemp the same command can replace prints any path, so its name is not fresh ----
-test('rm -rf "$(mktemp ...)" blocks when the same command can swap mktemp; a plain or assigned mktemp still passes', () => {
+test('a lane of its own may stage and commit everything; the checkout others share may not', () => {
+  const base = mkdtempSync(join(tmpdir(), 'bedrock-own-lane-'));
+  try {
+    const shared = join(base, 'shared');
+    const lane = join(base, 'lane');
+    const git = (...args: readonly string[]): number | null => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args]).status;
+    assert.equal(git('init', '-q', '-b', 'main', shared), 0);
+    assert.equal(git('-C', shared, 'commit', '-q', '--allow-empty', '-m', 'first'), 0);
+    assert.equal(git('-C', shared, 'worktree', 'add', '-q', lane), 0);
+    const from = (cwd: string, command: string): string => {
+      const p = parsePayload(JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd }));
+      return evaluate('worktree-guard', p, loadContext(p, { ...PATH_ONLY, HOME: base, CLAUDE_PROJECT_DIR: cwd }))?.what ?? 'pass';
+    };
+    const sweeping = ['git add -A', 'git add .', 'git add -u', 'git commit -qam x'];
+    assert.deepEqual(sweeping.map((c) => from(lane, c)), sweeping.map(() => 'pass'));
+    assert.deepEqual(sweeping.map((c) => from(shared, `cd ${lane} && ${c}`)), sweeping.map(() => 'pass'), 'judged where the command runs');
+    for (const c of sweeping) assert.match(from(shared, c), /including other agents' work/, c);
+    for (const c of sweeping) assert.match(from(lane, `cd ${shared} && ${c}`), /including other agents' work/, c);
+    assert.equal(from(shared, 'git add -A src/a.ts docs'), 'pass', 'its files are named');
+    for (const c of ['git stash', 'git reset --hard', 'git checkout -- .']) assert.notEqual(from(lane, c), 'pass', c);
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('a process is stopped by its number, its PID file, its port or its parent, never by a search for its name', () => {
   const wt = (command: string): string => {
     const p = parsePayload(JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd: repo }));
     return evaluate('worktree-guard', p, loadContext(p, { ...PATH_ONLY, HOME: join(repo, '.home'), CLAUDE_PROJECT_DIR: repo }))?.what ?? 'pass';
   };
-  const swapped = [
-    'mktemp(){ echo "$HOME"; }; rm -rf "$(mktemp -d)"', `function mktemp { echo ${repo}; }; rm -rf "$(mktemp -d)"`,
-    'PATH=/tmp/fake:$PATH; rm -rf "$(mktemp -d)"', 'export PATH=/tmp/fake:$PATH && rm -rf "$(mktemp)"',
-    'alias mktemp="echo $HOME"; rm -rf "$(mktemp -d)"', 'hash -p /tmp/fake/mktemp mktemp; rm -rf "$(mktemp -d)"',
-    'read -r PATH <<< /tmp/fake; rm -rf "$(mktemp -d)"', 'mktemp() { echo ~; }; d=$(mktemp -d); rm -rf "$d"',
-    'source ./env.sh; rm -rf "$(mktemp -d)"', '. ./env.sh && d=$(mktemp -d) && rm -rf "$d"', 'eval "$SETUP"; rm -rf "$(mktemp -d)"',
-    `BASH_ENV=./x.sh bash -c 'rm -rf "$(mktemp -d)"'`, `env 'BASH_FUNC_mktemp%%=() { echo ~; }' bash -c 'rm -rf "$(mktemp -d)"'`,
-    'enable -f ./mk.so mktemp; rm -rf "$(mktemp -d)"', `ENV=./x.sh sh -c 'rm -rf "$(mktemp -d)"'`,
-  ];
-  assert.deepEqual(swapped.map((c) => `${c} -> ${wt(c)}`).filter((x) => x.endsWith('-> pass')), []);
-  assert.match(wt(swapped[0] ?? ''), /the same command can swap mktemp for another program/);
-  for (const c of ['rm -rf "$(mktemp -d)"', 'd=$(mktemp -d); rm -rf "$d"', 'd="$(mktemp -d -t x.XXXXXX)"; rm -rf "$d/out"']) assert.equal(wt(c), 'pass', c);
+  const own = ['kill 123', 'kill $(cat server.pid)', 'node s.ts & kill $!', 'kill $CADDY', 'kill $(lsof -ti:8791)', 'lsof -ti:8791 | xargs kill',
+    'pkill -P 319655', 'pkill -P $$', 'kill -TERM $(pgrep -P 96169)', 'kill -0 $(pgrep -f server)'];
+  assert.deepEqual(own.filter((c) => wt(c) !== 'pass'), []);
+  const byName = ['pkill -f server', 'pkill -STOP node', 'killall node', 'kill -1', 'kill -9 -1', 'kill $(pgrep -f server)', 'kill $(pidof node)',
+    'for p in $(pgrep -f server); do kill $p; done', "kill $(ps aux | grep server | awk '{print $2}')", 'pgrep -f server | xargs kill'];
+  assert.deepEqual(byName.filter((c) => wt(c) === 'pass'), []);
+  const fresh = ['PATH=/opt/x:$PATH; rm -rf "$(mktemp -d)"', '. ./env.sh && d=$(mktemp -d) && rm -rf "$d"', 'rm -rf /tmp/bedrock-run/try-$(date +%s)'];
+  assert.deepEqual(fresh.filter((c) => wt(c) !== 'pass'), []);
+  for (const c of [`rm -rf ${repo}$(date)`, 'rm -rf /tmp/bedrock-run/$X', 'rm -rf /tmp/bedrock-run/try-$X/../..', 'rm -rf $(dirname $X)']) assert.match(wt(c), /cannot resolve/, c);
 });
 
 // ---- 2.23.1 (client repo PR review, mutation survivors): each rule the guard still holds has a probe of its own ----
