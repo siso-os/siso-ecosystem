@@ -1,0 +1,64 @@
+# The road from Bedrock to a repo that runs businesses: the repo says how its programs are started, and this brings the drills to them.
+# A repo pins this file at a release. When a release brings a new drill, the pin moves by itself and the drill runs there, on every business.
+#   lessons:
+#     uses: siso-os/siso-ecosystem/.github/workflows/drills.yml@<commit> # <tag>
+#     with: { setup: npm ci, run: node drills/run.mjs }          ($BEDROCK is the folder of this repo, at the same commit)
+name: drills
+on:
+  workflow_call:
+    inputs:
+      run:
+        description: The command that puts your programs through the drills. $BEDROCK is the folder of Bedrock
+        type: string
+        required: true
+      setup:
+        description: What has to run first, such as npm ci
+        type: string
+        default: ''
+      sparse:
+        description: The folders to check out, one on each line. Empty is all of them
+        type: string
+        default: ''
+      runs-on:
+        description: Runner label for the job
+        type: string
+        default: ubuntu-24.04
+      minutes:
+        description: Most minutes it may take
+        type: number
+        default: 15
+permissions:
+  contents: read
+jobs:
+  drills:
+    # It starts the program of the change, so never for somebody else's copy of the repo: a runner may be a computer of our own.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: ${{ inputs.minutes }}
+    env:
+      TZ: UTC
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          sparse-checkout: ${{ inputs.sparse }}
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .bedrock
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.22.3
+      - name: Set up
+        if: inputs.setup != ''
+        env:
+          SETUP: ${{ inputs.setup }}
+        run: bash -euo pipefail -c "$SETUP"
+      - name: Every drill, on every program
+        env:
+          RUN: ${{ inputs.run }}
+        run: |
+          export BEDROCK="$GITHUB_WORKSPACE/.bedrock"
+          bash -euo pipefail -c "$RUN"

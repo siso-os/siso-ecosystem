@@ -250,8 +250,9 @@ const siso = (...args: readonly string[]): Promise<{ readonly status: number | n
   p.once('close', (status) => { ok({ status, text }); });
 });
 test('each drill can be run alone on a file that describes a program, and says what such a file needs', async (t) => {
-  for (const [verb, kind, all, needs] of [['sign-in-drill', 'site', 24, 'home and start: '], ['pay-drill', 'shop', 15, 'webhook, states ']] as const) {
-    const example = join(EXAMPLES, `${kind === 'site' ? 'sign-in-site' : 'pay-shop'}/drill.mjs`), wrong = join(EXAMPLES, '../drills.ts');
+  for (const [verb, kind, all, needs] of [['sign-in-drill', 'site', 24, 'home and start: '], ['pay-drill', 'shop', 15, 'webhook, states '],
+    ['repeat-drill', 'program', 5, 'start: ']] as const) {
+    const example = join(EXAMPLES, `${{ site: 'sign-in-site', shop: 'pay-shop', program: 'repeat-site' }[kind]}/drill.mjs`), wrong = join(EXAMPLES, '../drills.ts');
     const [good, none, other] = await Promise.all([siso(verb, example), siso(verb), siso(verb, wrong)]);
     assert.deepEqual([good.status, good.text.split('\n').at(-2)], [0, `${verb}: all ${all} right`], good.text);
     assert.deepEqual(none, { status: 2, text: `usage: siso ${verb} <${kind} file>\nTo write one, copy ${example}\n` });
