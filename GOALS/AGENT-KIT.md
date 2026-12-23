@@ -139,5 +139,6 @@ Often it is two of these. Fix both. A lesson with no home on this list is a gap 
 - Nobody builds an agent tool that we already have.
 - Given the same job and the same model, an agent with the kit does better than one without it. It is the test of Agent Kit as a
   whole. **Measured on short jobs on 22 Dec 2026: no real difference in being right** (the middle model 29 of 30 with it and 27 without,
-  the largest 13 of 14 both ways). Questions about our own systems took half the time; code fixes cost the middle model about 40% more.
+  the largest 13 of 14 both ways). It answered questions about our own systems faster, and made
+  code fixes dearer for the middle model.
   Long jobs, where agents really stop too soon, are not measured yet.
