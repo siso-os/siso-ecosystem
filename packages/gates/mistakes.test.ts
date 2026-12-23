@@ -172,7 +172,8 @@ describe('mistakes we have already paid for', () => {
 
   it('says where the money is lost and how to stop it', () => {
     const told = (text: string): string[] => knownMistakes('src/a.ts', text).flatMap((m) => [`${m.line}-${m.end}`, m.message, m.fix]);
-    assert.deepEqual(told('\nif (\n  !env.PAY_KEY\n) markPaid(order);'), ['2-4', 'while env.PAY_KEY is not set, this counts an order as paid, and nobody has paid',
+    assert.deepEqual(told('\nif (\n  !env.PAY_KEY\n) markPaid(order);'), ['2-4',
+      'while env.PAY_KEY is not set, this counts an order as paid, and nobody has paid',
       'Stop the program at the start, or answer 503, when the key is missing. A test sets a made-up key and talks to a pretend payment company. '
       + 'When an old test orders without paying, change that test.']);
     assert.deepEqual(told("\nif ('checkout.session.completed' ===\n  type) ship(order);"), ['2-2',
