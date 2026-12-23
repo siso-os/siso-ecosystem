@@ -42,7 +42,8 @@ function kitWith(t: TestContext, ...versions: string[]): string {
 /** A checkout that carries the kit at `version`, with its own guard that names itself. */
 function checkout(t: TestContext, version: string, lock = 'kit.lock'): string {
   const dir = tmp(t, 'machine-repo');
-  for (const f of NAMES) { mkdirSync(join(dir, '.agents/hooks'), { recursive: true }); cpSync(join(HOOKS, f), join(dir, '.agents/hooks', f)); }
+  mkdirSync(join(dir, '.agents/hooks'), { recursive: true });
+  for (const f of NAMES) cpSync(join(HOOKS, f), join(dir, '.agents/hooks', f));
   put(dir, '.agents/hooks/command-guard.ts', says('own'));
   put(dir, lock, JSON.stringify(lock === 'kit.lock' ? { schema: 'siso.kit-lock/2', kitVersion: version } : { name: 'engine', version, type: 'module' }, null, 2));
   return dir;

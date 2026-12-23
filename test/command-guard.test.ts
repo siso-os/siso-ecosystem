@@ -282,7 +282,8 @@ test('the verdict names the file or the dump, with the one fix the agent can use
   assert.equal(verdictOf('cat $UNKNOWN/*.json')?.what, '`cat $UNKNOWN/*.json` reads files like credentials.json (the glob $UNKNOWN/*.json).');
   assert.equal(verdictOf(`node -e "console.log(process.env)"`)?.what, 'a node one-liner reads the whole environment (`process.env`), which holds tokens.');
   assert.equal(verdictOf('cat .env')?.fix,
-    'never read or print it; test that it is set with [ -n "$NAME" ] && echo set (or grep -q "^NAME=" file), reference files by path in config, or ask the user through request_secret.');
+    'never read or print it; test that it is set with [ -n "$NAME" ] && echo set (or grep -q "^NAME=" file), '
+    + 'reference files by path in config, or ask the user through request_secret.');
 });
 
 test('a listing glob that expands to a secret on disk is judged by the file it reaches', () => {
