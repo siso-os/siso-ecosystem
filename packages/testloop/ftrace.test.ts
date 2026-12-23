@@ -42,3 +42,24 @@ test('a busy test keeps every core, and so does what it starts next', () => {
   assert.equal(code, linux ? 0 : null);
   if (linux) assert.equal(readFileSync(join(dir, 'cores'), 'utf8'), before);
 });
+
+test('another machine is written down by its address, this one is not', () => {
+  const ask = (to: string): string => `node -e "const s=require('dgram').createSocket('udp4');s.on('error',()=>s.close());s.connect(9,'${to}',()=>s.close())"`;
+  const { code, lines } = traced(`${ask('127.0.0.1')}; ${ask('192.0.2.1')}`);
+  assert.equal(code, linux ? 0 : null, lines.at(0));
+  assert.deepEqual(lines.filter((l) => l.startsWith('N ')), linux ? ['N 192.0.2.1 port 9'] : []);
+});
+
+test('a file read under a second name counts as the file, and every way to change one as a write', () => {
+  writeFileSync(join(dir, 'first.txt'), 'one file\n');
+  const { code, lines } = traced('ln -s first.txt soft; cat soft; ln first.txt hard; chmod 600 hard; touch -d yesterday soft; rm soft; mkdir d; rmdir d');
+  assert.equal(code, linux ? 0 : null, lines.at(0));
+  const at = (kind: string): string[] => [...new Set(lines.filter((l) => l.startsWith(`${kind} ${dir}/`)).map((l) => l.slice(dir.length + 3)))].toSorted();
+  assert.deepEqual(at('O').filter((f) => f !== 'log'), linux ? ['first.txt', 'soft'] : []);
+  assert.deepEqual(at('W'), linux ? ['d', 'first.txt', 'hard', 'soft'] : []);
+});
+
+test('a program that gets another view of the disk leaves a record that vouches for nothing', () => {
+  const { lines } = traced('chroot / /bin/true 2>/dev/null; true');
+  assert.equal(lines.includes('! another view of the disk'), linux);
+});
