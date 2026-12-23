@@ -274,9 +274,9 @@ class Drill {
     else await this.check('a made-up address', `${about}, and each claims another one in front of it in X-Forwarded-For`, 'they are stopped all the same',
       async () => (await guess(true) ? 'the right password still gets in: the site believes what the visitor wrote' : RIGHT));
     const { neighbour, victim } = this;
+    const out = 'the owner is locked out: ten wrong passwords from a stranger are enough';
     if (!stopped || victim === undefined) this.notTried.push('the owner: nobody was stopped before that');
-    else await this.check('the owner', `${about}, and the owner of that account signs in from elsewhere`, 'they get in', async () =>
-      (await this.getsIn(victim) ? RIGHT : 'the owner is locked out: ten wrong passwords from a stranger are enough'));
+    else await this.check('the owner', `${about}, and its owner signs in from elsewhere`, 'they get in', async () => (await this.getsIn(victim) ? RIGHT : out));
     if (neighbour === undefined) { this.notTried.push('the neighbour: nobody guessed here'); return; }
     await this.check('the neighbour', `${about}, and another customer signs in from elsewhere`, 'they get in', async () =>
       (await this.getsIn(neighbour) ? RIGHT : 'they are locked out as well'));
