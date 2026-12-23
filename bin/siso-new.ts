@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // siso-new <client> --pack <industry> [--out-dir DIR] [--overlay FILE] [--daily-cap-cents N] [--monthly-cap-cents N]
 //          [--packs-dir DIR] [--receipt FILE]
-// Births a client repo from a PACK_CONTRACT=1 pack (start new industries from universal-starter) and proves it on commit #1.
+// Births a client repo from a PACK_CONTRACT=2 pack (start new industries from universal-starter) and proves it on commit #1.
 // Exit 0 = born and verified (receipt JSON on stdout); 1 = refused (every reason on stderr); 2 = usage.
 import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";

@@ -1048,7 +1048,7 @@
     {
       "id": "packs.universal-birth",
       "module": "packs",
-      "statement": "PACK_CONTRACT=1, ExO economics, horizontal physics, siso-new commit #1 birth, and unified bin/siso CLI",
+      "statement": "PACK_CONTRACT=2, ExO economics, horizontal physics, siso-new commit #1 birth, and unified bin/siso CLI",
       "harm": 1,
       "door": {
         "kind": "contract",

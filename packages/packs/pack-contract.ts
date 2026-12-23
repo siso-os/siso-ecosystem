@@ -1,5 +1,8 @@
-// PACK_CONTRACT = 1: zero-dep validator every industry pack must pass on commit #1.
-export const PACK_CONTRACT = 1;
+// Zero-dep validator every industry pack must pass on commit #1.
+// 2 says what these packs always meant: a currency value is whole minor units (720 is £7.20). Business OS hosts read 1 as
+// whole units, so the number is what stops £7.20 from showing as £720. A pack here that says 1 already counts minor units.
+export const PACK_CONTRACT = 2;
+const READS: readonly unknown[] = [1, PACK_CONTRACT];
 export const SCALE_ATTRIBUTES = ["staff-on-demand", "community-crowd", "algorithms", "leveraged-assets", "engagement"] as const;
 export const IDEAS_ATTRIBUTES = ["interfaces", "dashboards", "experimentation", "autonomy", "social-technologies"] as const;
 export type ScaleAttribute = (typeof SCALE_ATTRIBUTES)[number];
@@ -262,7 +265,7 @@ function validateDemo(demoRaw: unknown, shape: Shape, errs: string[]): void {
 export function validatePack(raw: unknown, demoRaw?: unknown): string[] {
   const errs: string[] = [];
   if (!isRec(raw)) return ["pack must be a JSON object"];
-  if (raw["contract"] !== PACK_CONTRACT) errs.push(`contract must be ${String(PACK_CONTRACT)}`);
+  if (!READS.includes(raw["contract"])) errs.push(`contract must be ${READS.join(" or ")}`);
   const kind = typeof raw["kind"] === "string" ? raw["kind"] : "";
   if (!KINDS.has(kind)) errs.push('kind must be "industry" or "horizontal"');
   const id = typeof raw["id"] === "string" ? raw["id"] : "";
