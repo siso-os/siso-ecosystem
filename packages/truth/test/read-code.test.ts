@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { keptIn, mainOf, pagesFor, pagesIn, samplesIn, settingsOf, valueFor } from '../lib/read-code.ts';
+import { asksElsewhere, keptIn, mainOf, pagesFor, pagesIn, samplesIn, settingsOf, valueFor } from '../lib/read-code.ts';
 import type { Code, Job, Page } from '../lib/read-code.ts';
 
 const code = (text: string): readonly (readonly [string, string])[] => [['src/server.js', text]];
@@ -94,6 +94,15 @@ test('a setting gets a value for the drill, and never one that leads to somethin
     PATH: null, HOME: null, TMPDIR: null,
   };
   assert.deepEqual(Object.fromEntries(Object.keys(values).map((n) => [n, valueFor(n, here)])), values);
+});
+
+test('a database that says itself what time it is, and that the drill cannot change, is known by the code', () => {
+  const sees = (...texts: readonly string[]): boolean => asksElsewhere(texts.map((text, i): [string, string] => [`${i}.ts`, text]));
+  const old = "db.prepare('delete from links where ends < CURRENT_TIMESTAMP')";
+  const its = [old, "sql`select datetime('now', '-1 hour')`", 'ends: integer().default(sql`(unixepoch())`)'];
+  assert.deepEqual(its.map((text) => sees('import x;', text)), [true, true, true]);
+  const moved = [["import Database from 'better-sqlite3'", old], [old, 'import { DatabaseSync } from "node:sqlite"'], ['const ends = Date.now() + DAY;']];
+  assert.deepEqual(moved.map((texts) => sees(...texts)), [false, false, false]);
 });
 
 test('the file that starts a program is found by its name', () => {

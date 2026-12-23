@@ -200,6 +200,8 @@ test('basics.yml follows the rules it checks', () => {
   const wf = readFileSync(join(ROOT, '.github', 'workflows', 'basics.yml'), 'utf8');
   assert.deepEqual(checkWorkflowPhysics('.github/workflows/basics.yml', wf), []);
   assert.match(wf, /mv \.siso-basics-engine "\$RUNNER_TEMP\/siso-basics-engine"\n\s+node "\$RUNNER_TEMP\//, 'the engine is not in the repo it scans');
+  const ours = /if: [^\n]*head\.repo\.full_name == github\.repository\n(?:\s+[^\n]+\n){2,4}\s+run: [^\n]*siso-drills\.ts/;
+  assert.match(wf, ours, 'a program from a fork is never started');
   const forOurRepo = new Set(['workflow/missing-test', 'workflow/missing-verify', 'workflow/missing-typecheck', 'workflow/prove-live']);
   assert.deepEqual(checkWorkflow('.github/workflows/basics.yml', wf, null).filter((f) => !forOurRepo.has(f.rule)), []);
 });

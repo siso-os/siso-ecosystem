@@ -59,7 +59,8 @@ const PARTS = {
   clock: ['what gets old', 'clock: { set: (days) => moves the clock of the program }'],
 } as const;
 
-const FIRST = 'Lemon-tart 4 breakfast!', SECOND = 'Carrot cake & 7 candles', WRONG = 'Not the password 1!';
+// WRONG is one that a site would take from somebody who chose it. One with the word `password` in it was refused before anybody counted it as a guess.
+const FIRST = 'Lemon-tart 4 breakfast!', SECOND = 'Carrot cake & 7 candles', WRONG = 'Plum pie for 12 guests?';
 /** One of seven characters, and some of those that thieves try first (ASVS 5.0, 6.2.1 and 6.2.4). */
 const WEAK = ['Tart 4!', '12345678', 'password', 'qwertyuiop', 'iloveyou', 'password1'];
 const GUESSES = 100, LOOKS = 40, WEEK = 7, EVIL = 'thief.example', LAST = 4;
@@ -104,7 +105,8 @@ const MEND: Readonly<Record<string, string>> = {
 const SHUT = 'It answered 429, too many tries, to somebody who had not tried before. Count for the account that is tried and the address of the visitor, '
   + 'never for everybody. Behind a server in front, that is the last address in X-Forwarded-For; the connection itself comes from the server in front.';
 
-const IN = 'getting in', GETS_IN = 'Mend the program where it is wrong. Where the drill asks the wrong page or sends the wrong things, let that be';
+export const IN = 'getting in';
+const GETS_IN = 'Mend the program where it is wrong. Where the drill asks the wrong page or sends the wrong things, let that be';
 const SAY = "export default { signUp: (ask, who) => ask('POST', '/join', { mail: who.email, password: who.password }) }, and only what is different";
 
 class Drill {

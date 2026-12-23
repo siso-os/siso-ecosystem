@@ -10,9 +10,12 @@ import { findSite } from './find-site.ts';
 import { drillCli, formatDrill } from './lib/drill-cli.ts';
 import type { DrillReport } from './lib/drill-cli.ts';
 import type { Code } from './lib/read-code.ts';
+import { changedSince, install } from './lib/since.ts';
 import { isShop, payDrill } from './pay-drill.ts';
-import { isSite, isSiteFile, signInDrill, siteOf } from './sign-in-drill.ts';
+import { IN, isSite, isSiteFile, signInDrill, siteOf } from './sign-in-drill.ts';
 
+/** What a report says when the drill never got as far as trying to get in. */
+const STARTS = 'it starts', UNTRIED: ReadonlySet<string> = new Set([STARTS, IN]);
 const EXAMPLES = join(import.meta.dirname, 'fixtures');
 /** `none`: no page was found where the thing is done, and why. */
 interface Tried extends DrillReport { readonly pages: string; readonly none?: string }
@@ -24,6 +27,8 @@ export interface Drill {
   readonly does: string;
   /** What stands in code where the thing itself is done, so that nobody can say it is not done there. */
   readonly door: RegExp;
+  /** What stands in code that has to do with it: a change to that is a reason to try it again. */
+  readonly near: RegExp;
   /** Who asks for this, when nobody wrote it in the ticket. */
   readonly asks?: string;
   /** Runs it on a file that somebody wrote. */
@@ -52,7 +57,7 @@ async function signInHere({ root, code, tests, known, file, sure }: Repo): Promi
     const got = e instanceof Error ? e.message : String(e);
     if (!sure) return { pages: '', results: [], none: `no page is named like one where somebody signs in, and ${got.split('\n')[0] ?? ''}` };
     return { pages: 'nothing yet', results: [{
-      name: 'it starts', about: 'the program is started for the drill', ok: false, expected: 'it answers', got,
+      name: STARTS, about: 'the program is started for the drill', ok: false, expected: 'it answers', got,
       mend: `Mend the program, or say in ${file}: how it starts: ${WHERE}. Where nobody signs in: export const none = 'why'`,
     }] };
   }
@@ -64,6 +69,7 @@ export const DRILLS: Readonly<Record<'sign-in' | 'pay', Drill>> = {
     sign: /\b(?:scrypt|bcrypt|argon2|pbkdf2)(?:\b|Sync\b|js\b|id\b|_)|['"](?:better-auth|next-auth|lucia|passport|@auth\/[\w-]+)(?:\/[\w/-]+)?['"]/,
     does: 'keeps passwords',
     door: /['"`][\w/.-]*\/(?:log-?in|sign-?in|sign-?up|register|sessions?|accounts?)\b|['"](?:better-auth|next-auth|lucia|passport)['"/]/i,
+    near: /passw|session|cookie|forgot|log-?(?:in|out)|sign-?(?:in|up|out)|forwarded-for|throttl|rate-?limit|attempts/i,
     asks: 'OWASP asks this of every site that keeps passwords (ASVS 5.0), also where a ticket does not mention it.',
     run: (args) => drillCli({
       name: 'sign-in-drill', kind: 'site', example: join(EXAMPLES, 'sign-in-site/drill.mjs'),
@@ -77,6 +83,7 @@ export const DRILLS: Readonly<Record<'sign-in' | 'pay', Drill>> = {
     sign: /(?:from|require\()\s*['"]stripe['"]|^\s*import stripe\b|\bapi\.stripe\.com\b/,
     does: 'takes payments, and nothing here pays, fails to pay and asks for the money back',
     door: /checkout|payment_?intent|refund/i,
+    near: /stripe|checkout|payment|refund|webhook/i,
     run: (args) => drillCli({
       name: 'pay-drill', kind: 'shop', example: join(EXAMPLES, 'pay-shop/drill.mjs'),
       needs: 'webhook, states { waiting, paid, cancelled }, start, order and look', is: isShop,
@@ -124,15 +131,29 @@ async function saidIn(path: string): Promise<{ readonly known: Readonly<Record<s
   return { known: isRecord(known) ? known : {}, none: typeof none === 'string' && none.trim() !== '' ? none : null };
 }
 
-/** Runs every drill this repo needs. 0: all right, or none needed. 1: something is wrong. */
-export async function drills(folder: string, say: (line: string) => void): Promise<number> {
-  const root = resolve(folder), { code, tests } = codeOf(root), red: string[] = [];
+/** A warning on the page of the pull request: GitHub shows a line that starts like this. */
+export const notTried = (name: string, why: string): string => `::warning title=siso drills::${name} was not tried: ${why.split('\n')[0] ?? ''}`;
+
+/** Runs every drill this repo needs. 0: all right, or none needed. 1: something is wrong.
+ *
+ * With `since`, the commit that a pull request leaves from, nobody has asked for it: the check that every repo gets does. Then it runs only when the
+ * change touches such code, and what it cannot try is a warning. A program that cannot be started there says nothing about who gets in. */
+export async function drills(folder: string, say: (line: string) => void, since?: string): Promise<number> {
+  const root = resolve(folder), { code, tests } = codeOf(root), red: string[] = [], missed: string[] = [];
+  const touched = since === undefined ? null : changedSince(root, since);
+  const untried = (name: string, why: string): void => { missed.push(name); say(notTried(name, why)); };
   for (const [name, d] of Object.entries(DRILLS)) {
     const file = join(root, d.file), seen = sees(code, d.sign), { known, none } = await saidIn(file), door = sees(code, d.door);
     if (seen === null && !existsSync(file)) continue;
     // A reason counts only where the code has no such door.
     if (none !== null && door === null) { say(`${name}: not needed. ${d.file} says: ${none}`); continue; }
     if (none !== null) say(`${name}: ${d.file} says that nobody needs it, but ${String(door)} does.`);
+    if (touched !== null) {
+      const near = code.some(([f, text]) => touched.includes(f) && [d.sign, d.door, d.near].some((r) => r.test(text)));
+      if (!near) { say(`${name}: this change does not touch it`); continue; }
+      const why = install(root);
+      if (why !== null) { untried(name, why); continue; }
+    }
     if (d.here === undefined) {
       if (existsSync(file)) { if (await d.run([file]) !== 0) red.push(name); } else say(`${name}: ${seen} ${d.does}. See \`siso ${name}-drill\``);
       continue;
@@ -144,10 +165,13 @@ export async function drills(folder: string, say: (line: string) => void): Promi
     }
     say(`${name}: ${seen ?? d.file} ${d.does}, so this starts the program and tries to get in without one. It uses ${pages}`);
     say(formatDrill(`${name}-drill`, report).trimEnd());
-    red.push(...report.results.filter((r) => !r.ok).map((r) => r.name));
+    const wrong = report.results.filter((r) => !r.ok), lost = wrong.find((r) => UNTRIED.has(r.name));
+    if (touched !== null && lost !== undefined) { untried(name, String(lost.got)); continue; }
+    red.push(...wrong.map((r) => r.name));
     if (d.asks !== undefined && report.results.some((r) => !r.ok)) say(d.asks);
   }
   // Told to report what is left, five agents of five reported it and stopped (S19-059).
-  say(red.length === 0 ? 'drills: nothing left to do' : `drills: red until the program does these right: ${red.join(', ')}. Mend them all, and run this again`);
+  const right = missed.length === 0 ? 'drills: nothing left to do' : `drills: nothing wrong was found, and nobody tried: ${missed.join(', ')}`;
+  say(red.length === 0 ? right : `drills: red until the program does these right: ${red.join(', ')}. Mend them all, and run this again`);
   return red.length === 0 ? 0 : 1;
 }

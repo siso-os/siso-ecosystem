@@ -38,6 +38,23 @@ async function ask(dir: string): Promise<{ readonly code: number; readonly said:
 /** The command itself, as `npm test` runs it. */
 const run = (dir: string, fault = ''): SpawnSyncReturns<string> => spawnSync(
   process.execPath, [join(EXAMPLES, '../bin/siso-drills.ts'), dir], { cwd: dir, encoding: 'utf8', env: { PATH: process.env['PATH'], FAULT: fault } });
+/** Commits everything, as somebody who has finished something does, and gives the commit. */
+function saved(dir: string): string {
+  const git = (...args: readonly string[]): string => {
+    const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd: dir, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout.trim();
+  };
+  git('add', '--all');
+  git('commit', '-qm', 'more');
+  return git('rev-parse', 'HEAD');
+}
+/** What the shared check of a pull request runs. */
+const since = (dir: string, base: string): readonly [number | null, string] => {
+  const r = spawnSync(process.execPath, [join(EXAMPLES, '../bin/siso-drills.ts'), '.', '--since', base],
+    { cwd: dir, encoding: 'utf8', env: { PATH: process.env['PATH'], HOME: dir } });
+  return [r.status, r.stdout + r.stderr];
+};
 const HASH = "import { scrypt } from 'node:crypto';\n", STRIPE = "import Stripe from 'stripe';\n";
 
 test('code that keeps passwords or takes payments is seen, in whatever library; tests, examples and comments are not', () => {
@@ -166,6 +183,54 @@ server.on(`);
     assert.deepEqual([good.status, bad.status], [0, 1], good.stdout + good.stderr);
     assert.match(good.stdout, /^pay-drill: all \d+ right\ndrills: nothing left to do\n$/m);
     assert.match(bad.stdout, /\ndrills: red until the program does these right: pay\. Mend them all, and run this again\n$/);
+  });
+  test('has a change of it tried when that touches a sign-in, and is red only for what was seen to be wrong', (t) => {
+    const dir = repo(t, { 'src/server.mjs': SERVER, 'src/cake.js': 'export const cake = 1;\n' }), base = saved(dir);
+    writeFileSync(join(dir, 'src/cake.js'), 'export const cake = 2;\n');
+    saved(dir);
+    assert.deepEqual(since(dir, base), [0, 'sign-in: this change does not touch it\ndrills: nothing left to do\n']);
+    writeFileSync(join(dir, 'src/server.mjs'), SERVER.replace('mail })', "mail }, 'bare-cookie')"));
+    const bad = saved(dir), [code, said] = since(dir, base);
+    assert.deepEqual([code, said.split('\n').at(-2)], [1, 'drills: red until the program does these right: the cookie. Mend them all, and run this again']);
+    writeFileSync(join(dir, 'src/server.mjs'), SERVER);
+    saved(dir);
+    assert.match(since(dir, bad).join('\n'), /^0\n[^]*\nsign-in-drill: all 21 right\ndrills: nothing left to do\n$/);
+  });
+  test('that takes payments is told so again when a change touches them', (t) => {
+    const dir = repo(t, { 'src/pay.js': STRIPE, 'src/till.js': '' }), base = saved(dir);
+    writeFileSync(join(dir, 'src/till.js'), 'export const webhook = 1;\n');
+    saved(dir);
+    assert.match(since(dir, base).join('\n'), /^0\npay: src\/pay\.js:1 takes payments, and nothing here pays/);
+  });
+  test('whose program cannot be tried there is told so on the page of the change, and is not held up', (t) => {
+    const needs = SERVER.replace('const { PORT', "import { cake } from 'cake';\nconst { PORT");
+    const dir = repo(t, { 'a.js': '', 'cake/index.js': 'export const cake = 1;\n' });
+    const base = saved(dir), warned = (why: string): RegExp => new RegExp(`(?:^|\n)::warning title=siso drills::${why}`);
+    const put = (file: string, thing: unknown): void => { writeFileSync(join(dir, file), typeof thing === 'string' ? thing : JSON.stringify(thing)); };
+    mkdirSync(join(dir, 'src'));
+    put('.gitignore', 'node_modules\n');
+    put('src/server.mjs', needs);
+    put('cake/package.json', { name: 'cake', version: '1.0.0', type: 'module', main: 'index.js' });
+    put('package.json', { name: 'shop', version: '1.0.0', dependencies: { cake: 'file:cake' } });
+    saved(dir);
+    const [code, said] = since(dir, base);
+    assert.equal(code, 0);
+    assert.match(said, warned('sign-in was not tried: its packages are not installed, and there is no package-lock.json'));
+    assert.match(said, /\ndrills: nothing wrong was found, and nobody tried: sign-in\n$/);
+    put('package-lock.json', '{}');
+    saved(dir);
+    assert.match(since(dir, base).join('\n'), warned('sign-in was not tried: `npm ci` failed: npm error'));
+    rmSync(join(dir, 'package-lock.json'));
+    assert.equal(spawnSync('npm', ['install', '--package-lock-only', '--offline', '--no-audit', '--no-fund'], { cwd: dir }).status, 0);
+    saved(dir);
+    assert.match(since(dir, base).join('\n'), /^0\n[^]*\nsign-in-drill: all 21 right\ndrills: nothing left to do\n$/, 'it installs what the program needs');
+    put('src/server.mjs', needs.replace('const { PORT', "throw new Error('no database here');\nconst { PORT"));
+    saved(dir);
+    const [stuck, why] = since(dir, base);
+    assert.equal(stuck, 0);
+    assert.match(why, warned('sign-in was not tried: `node src/server.mjs` '));
+    assert.equal(run(dir).status, 1, 'who asks for it alone is told that it does not start');
+    assert.match(since(dir, 'nothing').join('\n'), /^0\n::warning title=siso drills::this change was not tried: cannot compare with nothing: /);
   });
   test('that is not there makes the command say so', (t) => {
     const r = spawnSync(process.execPath, [join(EXAMPLES, '../bin/siso-drills.ts'), join(makeTmp(t, 'drills'), 'gone')], { encoding: 'utf8' });

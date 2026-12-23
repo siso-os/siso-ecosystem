@@ -47,6 +47,31 @@ describe('a program', { concurrency: true }, () => {
     running.stop();
     await assert.rejects(async () => { for (let i = 0; i < 100; i++) await ask('/'); });
   });
+  test('that asks SQLite what time it is gets the same answer, and a word that only looks like it stays as it is', async (t) => {
+    const p = made(t, `import { createServer } from 'node:http';
+import { DatabaseSync } from 'node:sqlite';
+const db = new DatabaseSync(':memory:');
+db.exec("pragma foreign_keys = on; create table seats (ends text, state text, made text default (datetime('now'))); create table last (at text)");
+db.prepare("insert into seats (ends, state) values (datetime('now', ?), 'now')").run('+28 days');
+const seats = db.prepare("select state from seats where ends > datetime('now') and state = 'now'");
+const times = db.prepare("select unixepoch() a, unixepoch(CURRENT_TIMESTAMP) b, cast(strftime('%s', 'now') as integer) c, "
+  + "unixepoch('now', '-1 day') d,"
+  + "(select unixepoch(at) from last) e");
+createServer((q, r) => {
+  db.exec("delete from last; insert into last values (datetime('now'))");
+  r.end(JSON.stringify([seats.all().map((s) => s.state), Object.values(times.get()).map((s) => s - Date.now() / 1000)]));
+}).listen(process.env.PORT, '127.0.0.1');`);
+    const { url } = await p.start(), ask = async (): Promise<unknown> => {
+      const got: unknown = await (await fetch(url)).json();
+      assert.ok(Array.isArray(got) && Array.isArray(got[1]));
+      return [got[0], got[1].map((n) => Math.round(Number(n) / 3600) + 0)]; // + 0: Math.round gives -0 too
+    };
+    assert.deepEqual(await ask(), [['now'], [0, 0, 0, -24, 0]]);
+    p.ahead(27);
+    assert.deepEqual(await ask(), [['now'], [0, 0, 0, -24, 0]]);
+    p.ahead(30.8);
+    assert.deepEqual(await ask(), [[], [0, 0, 0, -24, 0]]);
+  });
   test('that stops by itself says what it said', async (t) => {
     const p = made(t, "console.error('We need PORT and DB_FILE.'); process.exit(3);");
     await assert.rejects(p.start(), /^Error: `node server\.mjs` stopped by itself\nWe need PORT and DB_FILE\.$/);

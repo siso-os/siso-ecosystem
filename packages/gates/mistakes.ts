@@ -153,10 +153,11 @@ const ASK = {
 };
 const WHO = { email: 'the address', postcode: 'the postcode', name: 'people called' };
 
-/** Which of these a pattern takes. Some patterns need hours to refuse 23 letters, so it gets a tenth of a second. */
+/** Which of these a pattern takes. Some patterns need hours to refuse 23 letters, so it gets two seconds. A tenth of one was too little: on a busy
+ * computer a good pattern ran out of it, and then nothing was said about it. */
 function takes(source: string, flags: string, all: readonly string[]): readonly string[] {
   try {
-    const does: unknown = runInNewContext('all.map((one) => new RegExp(source, flags).test(one))', { source, flags, all }, { timeout: 100 });
+    const does: unknown = runInNewContext('all.map((one) => new RegExp(source, flags).test(one))', { source, flags, all }, { timeout: 2_000 });
     return Array.isArray(does) ? all.filter((_, i) => does[i] === true) : [];
   } catch { return []; }
 }

@@ -69,8 +69,9 @@ test('a page that has the name of a thing and does not do it is still taken for 
 test('a list that everybody is shown is not what somebody left there', async (t) => {
   const open = "if (q.method === 'GET' && q.url === '/orders') { r.end('{\"orders\":[1,2]}'); return true; } return false;";
   const tests = [['a.test.js', "send({ email: 'sam@example.com', cake: 'lemon' })"]] as const, text = server(USUAL, open);
-  const { site, pages } = await findSite([['server.mjs', text]], tests, undefined, repo(t, { 'server.mjs': text }));
-  assert.deepEqual([site.kept, Object.keys(site.elsewhere ?? {})], [undefined, ['kept']]);
+  const db = ['links.mjs', "client.execute('delete from links where ends < CURRENT_TIMESTAMP')"] as const;
+  const { site, pages } = await findSite([['server.mjs', text], db], tests, undefined, repo(t, { 'server.mjs': text }));
+  assert.deepEqual([site.kept, Object.keys(site.elsewhere ?? {})], [undefined, ['kept', 'an old link', 'how long']], 'and its database has a clock of its own');
   assert.doesNotMatch(pages, /visitor/);
 });
 

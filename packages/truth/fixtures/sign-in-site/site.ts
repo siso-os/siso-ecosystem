@@ -106,7 +106,9 @@ export function site(world: World, fault = ''): { readonly server: Server; reado
     if (q.method !== 'GET' && q.headers.origin !== world.home) return no(403, 'Another site sent you.');
     switch (`${q.method} ${q.url}`) {
       case 'POST /signup': return await signUp(email, password);
-      case 'POST /login': return await signIn(q, email, password);
+      case 'POST /login':
+        // Some sites refuse here what nobody could have chosen, and do not count it. The guesses of the drill must not be such ones.
+        return fault === '' && /password/i.test(password) ? no(400, 'Please check the password.') : await signIn(q, email, password);
       case 'POST /logout': if (fault !== 'cookie-only') sessions.delete(mine(q)); return { status: 200, cookie: 'sid=; Path=/; Max-Age=0' };
       case 'GET /me': return user ? { status: 200, body: { email: user.email } } : no(401, 'Nobody is signed in.');
       case 'POST /password': return await change(q, get('old'), get('new') || password);

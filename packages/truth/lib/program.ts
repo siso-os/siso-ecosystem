@@ -27,15 +27,37 @@ export interface Started {
   readonly close: () => void;
 }
 const EVERY = 100, LINES = 12, PORTS = 50;
-/** Loaded before the program (node --import): its clock runs ahead by the number of days in the file CLOCK_FILE.
+/** Loaded before the program (node --import): its clock runs ahead by the number of days in the file CLOCK_FILE, and so does the one it asks SQLite
+ * for. SQLite looks at the clock of the computer, and two agents of five let it decide what is too old: the drill called them wrong, and they were right.
  * It is written out as JavaScript, because the program may run on a Node that cannot read TypeScript. */
-const CLOCK = `import { readFileSync } from 'node:fs';
+const CLOCK = String.raw`import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 const Real = Date;
-const ahead = () => { try { return Number(readFileSync(process.env.CLOCK_FILE, 'utf8')) * 86_400_000; } catch { return 0; } };
+const days = () => { try { return Number(readFileSync(process.env.CLOCK_FILE, 'utf8')); } catch { return 0; } };
+const ahead = () => days() * 86_400_000;
 globalThis.Date = class Date extends Real {
   constructor(...given) { if (given.length === 0) super(Real.now() + ahead()); else super(...given); }
   static now() { return Real.now() + ahead(); }
 };
+const later = (sql) => (/\b(?:create|alter)\b/i.test(sql) ? sql : sql
+  .replace(/\b(unixepoch|julianday|datetime|date|time)\(\s*\)/gi, "$1('now')").replace(/\bcurrent_timestamp\b/gi, "datetime('now')")
+  .replace(/\b((?:datetime|date|time|unixepoch|julianday|strftime)\([^()]*?'now')/gi, '$1, days_ahead()'));
+const load = createRequire(process.cwd() + '/'), warn = process.emitWarning;
+process.emitWarning = () => undefined;
+for (const name of ['node:sqlite', 'better-sqlite3']) {
+  let db;
+  try { const found = load(name); db = (found.DatabaseSync ?? found).prototype; } catch { continue; }
+  const told = new WeakSet();
+  for (const how of ['prepare', 'exec']) {
+    const real = db[how];
+    db[how] = function (sql, ...more) {
+      const asked = typeof sql === 'string' ? later(sql) : sql;
+      if (asked !== sql && !told.has(this)) { told.add(this); this.function('days_ahead', () => '+' + days() + ' days'); }
+      return real.call(this, asked, ...more);
+    };
+  }
+}
+process.emitWarning = warn;
 `;
 /** The port it got, or 0 when somebody else has that one. */
 const listen = (server: Server, port = 0): Promise<number> => new Promise((ok) => {
