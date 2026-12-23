@@ -178,7 +178,11 @@ static void on_syscall(pid_t pid, const struct seccomp_data *call) {
   if (!s) return;
   unsigned long a[6];
   for (int i = 0; i < 6; i++) a[i] = call->args[i];
-  if (s->kind == '!') { fputs("! another view of the disk\n", out); return; }
+  if (s->kind == '!') {
+    char to[PATH_MAX]; // Chrome locks its pages into this empty folder, from where they see no file at all
+    if (s->nr != SYS_chroot || read_str(pid, a[0], to, sizeof to) || strncmp(to, "/proc/self/fdinfo", 17)) fputs("! another view of the disk\n", out);
+    return;
+  }
   if (s->kind == 'N') {
     union { sa_family_t family; struct sockaddr_in v4; struct sockaddr_in6 v6; struct sockaddr_un here; } to;
     if (!a[s->path]) return; // connected sendto has no destination

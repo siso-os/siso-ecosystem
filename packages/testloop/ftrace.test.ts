@@ -61,6 +61,7 @@ test('a file read under a second name counts as the file, and every way to chang
 });
 
 test('a program that gets another view of the disk leaves a record that vouches for nothing', () => {
-  const { lines } = traced('chroot / /bin/true 2>/dev/null; true');
-  assert.equal(lines.includes('! another view of the disk'), linux);
+  const moved = (to: string): boolean => traced(`chroot ${to} /bin/true 2>/dev/null; true`).lines.includes('! another view of the disk');
+  assert.equal(moved('/'), linux);
+  assert.equal(moved('/proc/self/fdinfo'), false, 'Chrome locks its own pages in there, away from every file');
 });
