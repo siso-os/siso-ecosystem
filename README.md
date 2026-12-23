@@ -26,6 +26,23 @@ Or give this to your agent:
 > `node bin/siso.ts drills` on this project from there, fix what it finds, and add that command to npm test so it runs on every
 > change. Before you build something new, run `node bin/siso.ts ask` with the problem in plain words.
 
+<!-- siso-bigger:start siso-ecosystem. Written by bigger.py from bigger.json in SISO's platform repo. Edit it there, not here. -->
+## The bigger picture
+
+<a href="https://www.sisolabs.space/ecosystem/zoom/#siso-ecosystem"><picture><source media="(max-width: 600px)" srcset="https://www.sisolabs.space/ecosystem/zoom/siso-ecosystem-phone.svg"><img src="https://www.sisolabs.space/ecosystem/zoom/siso-ecosystem.svg" width="820" alt="A slow zoom out from Bedrock, to the part of SISO it belongs to, to all seven parts, to every kind of business."></picture></a>
+
+Agents are going to run a lot of the world's businesses. They'll need software that's right, tools they can trust, and somewhere to look things up. We build those parts, in the open where we can, and each one makes the others better. The aim: any business says how it works, and gets a system of its own.
+
+| | Bedrock |
+|---|---|
+| **Where it fits** | One of the seven parts we build with. Bedrock makes the software good. |
+| **Today** | 126 hard questions about software, the best answer we have to each, and checks that refuse the mistakes. |
+| **At 100 times the size** | Every team's mistakes land in one place, so a bug that hurts one project is blocked in all the others. |
+| **The impossible job** | Software with no mistake in it that anybody has made before. |
+
+The last two rows are where we're heading, not what it does yet. [See how all the parts fit together](https://www.sisolabs.space/ecosystem/).
+<!-- siso-bigger:end -->
+
 ## Where to go next
 
 | You want | Go to |
@@ -62,6 +79,8 @@ npm run gates         # the gates engine on this repo: Trust Tier T3 (0 hard, 0 
 
 Host tools some checks need (each one missing is a failing step, never a skip): `actionlint`, `shellcheck`,
 `gitleaks`, `bwrap`, PostgreSQL 16 binaries (`PG_BIN`), Docker with `postgres:18-bookworm`, `restic`, `sqlite3`.
+
+To run the engine on a real product, or to check a release before it goes public, see [the kit guide](packages/kit/README.md#the-crucible).
 
 ## What is in the box
 
@@ -105,27 +124,6 @@ Keeping it in step, upgrades and migrations are in [the kit guide](packages/kit/
   file. `.agents/hooks/tool-output-cap.ts` is the same cut as an opt-in `PostToolUse` hook for `Bash`; it is not in the
   stamped `.claude/settings.json`, because the host may ignore `updatedToolOutput`.
 - `sql-typegen --queries q.json --out types.ts --socket-dir <dir>`: row and parameter types from a live Postgres.
-
-## The crucible
-
-```sh
-CRUCIBLE_REPO=/path/to/product npm run crucible
-```
-
-Runs the engine read-only on a real product checkout: each cold run inside its time budget, a second run from the
-generated baseline green, a planted `SET NOT NULL` red, and the checkout's `git status` identical before and after.
-The default preset (`test/crucible/preset.json`) holds only generic monorepo shapes; a product's own vocabulary goes
-in a private preset passed with `CRUCIBLE_CONFIG`.
-
-## Publishing
-
-```sh
-SISO_OSS_DENY_FILE=/private/deny.txt npm run oss-check
-```
-
-`siso-oss-check` scans the committed tree and every commit in history for secrets, personal paths, emails, large
-files and a deny list of private names. The deny list is never in the repo: keep it with your private notes and pass
-it by path.
 
 ## CI
 
