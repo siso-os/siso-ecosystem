@@ -76,6 +76,8 @@ test('a list that everybody is shown is not what somebody left there', async (t)
   const { site, pages } = await findSite([['server.mjs', text], db], tests, undefined, repo(t, { 'server.mjs': text }));
   assert.deepEqual([site.kept, Object.keys(site.elsewhere ?? {})], [undefined, ['kept', 'an old link', 'how long']], 'and its database has a clock of its own');
   assert.doesNotMatch(pages, /visitor/);
+  const sent = await site.forgot?.use((...given) => Promise.resolve({ status: 200, ok: true, body: given }), 'the token', 'the new one', '');
+  assert.deepEqual(sent?.body, ['POST', '/reset', { token: 'the token', password: 'the new one' }]);
 });
 
 test('a page that nearly does it is not taken for the one that does', async (t) => {
@@ -95,6 +97,12 @@ test('a page that refuses names it does not know gets the names that stand in th
   const strict = OTHER.replace('!b.phone || ', '').replace('b.password || !b.newPassword)', 'b.old || !b.new || Object.keys(b).length > 2)')
     .replace('b.newPassword);', 'b.new);').replace('PUT /password', 'PUT /sesame');
   assert.equal((await pagesOf(t, strict)).at(-1), 'PUT /sesame changes the password with old and new');
+  const both = OTHER.replace('!b.phone || ', '').replace('!b.newPassword)', '!b.newPassword || Object.keys(b).length > 2)');
+  assert.equal((await pagesOf(t, both)).at(-1), 'PUT /password changes the password with password and newPassword', 'it is the old one here');
+  const puzzle = OTHER.replace('!b.phone || ', '').replaceAll('b.newPassword', "b['new' + 'Password']");
+  assert.equal((await pagesOf(t, puzzle)).at(-1), 'PUT /password changes the password with password and newPassword', 'no search finds this name');
+  const open = puzzle.replace('people.get(who) !== b.password || ', '');
+  assert.match((await pagesOf(t, open)).at(-1) ?? '', / with \w+ and newPassword$/, 'the old one is sent also where nobody asks for it');
 });
 
 const never = (): Promise<never> => Promise.reject(new Error('this page should not be asked'));

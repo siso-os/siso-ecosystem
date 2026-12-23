@@ -90,10 +90,8 @@ const MEND: Readonly<Record<string, string>> = {
   'the cookie': 'Send it with `Path=/; HttpOnly; Secure; SameSite=Lax`, here as well: the site is on https for its visitors.',
   'one person': 'Write an address in small letters before you keep it and before you look for it.',
   'the same moment': 'Let the database refuse a second account with the same address (UNIQUE), and answer that one as taken.',
-  'a weak password': 'Ask for 15 characters or more, as NIST SP 800-63B does where a password is all there is, and for nothing else. Of the 3000 '
-    + 'passwords that people use most, 1042 have 8 characters or more and 2 have 15. Whoever takes shorter ones needs that whole list, not one from memory.',
-  'a very long password': 'Refuse more than 200 characters before anything else looks at them. Some tools need minutes to say how easy a long password is, '
-    + 'and nobody else gets an answer meanwhile.',
+  'a weak password': 'Ask for 15 characters or more and nothing else (NIST SP 800-63B). Of the 3000 most used 2 have 15, and 1042 have 8: no list from memory.',
+  'a very long password': 'Refuse more than 200 characters before anything else looks at them. Some tools need seconds for each, and all others wait.',
   'the old password': 'Change it only for somebody signed in, and only when the old one they send is right.',
   'a change throws out': `When the password changes, ${OUT} but the one that changed it.`,
   forgotten: 'The new password takes the place of the old one.',
@@ -198,14 +196,9 @@ class Drill {
 
   /** A number once it has stopped changing: mails are still on their way after the answer. */
   private async settled(count: () => number): Promise<number> {
-    let last = count();
-    for (let i = 0, still = 0; i < LOOKS && still < STILL; i++) {
-      await pause(this.lookMs);
-      const now = count();
-      still = now === last ? still + 1 : 0;
-      last = now;
-    }
-    return last;
+    const seen: number[] = [];
+    while (seen.length < LOOKS && (seen.length < STILL || new Set(seen.slice(-STILL)).size > 1)) { seen.push(count()); await pause(this.lookMs); }
+    return count();
   }
 
   /** Asks for a link and sets the second password with it. */
@@ -287,11 +280,9 @@ class Drill {
   private async long(): Promise<void> {
     const about = `somebody signs up with a password of ${LONG.length} characters, and somebody else looks at a page meanwhile`;
     await this.check('a very long password', about, 'the page answers', async () => {
-      const sent = this.site.signUp(this.visitor().ask, { ...this.somebody(), password: LONG }).then(() => true, () => false);
-      await pause(this.lookMs);
-      try { await this.site.whoAmI(this.visitor().ask); } catch (e) { return `nobody else gets an answer: ${e instanceof Error ? e.message : String(e)}`; }
-      await sent;
-      return RIGHT;
+      const looks = pause(this.lookMs).then(() => this.site.whoAmI(this.visitor().ask));
+      const [page] = await Promise.allSettled([looks, this.site.signUp(this.visitor().ask, { ...this.somebody(), password: LONG })]);
+      return page.status === 'fulfilled' ? RIGHT : `nobody else gets an answer: ${String(page.reason).replace(/^Error: /, '')}`;
     });
   }
 

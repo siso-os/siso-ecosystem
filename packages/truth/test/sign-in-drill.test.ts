@@ -8,6 +8,7 @@ import { mapBounded } from '../../contract/contract.api.ts';
 import { site } from '../fixtures/sign-in-site/site.ts';
 import { Told } from '../lib/drill-cli.ts';
 import type { DrillReport } from '../lib/drill-cli.ts';
+import { OFTEN } from '../lib/often.ts';
 import { daysOf, linkFor, listIn, tokenIn } from '../lib/visitor.ts';
 import type { Answer, Person } from '../lib/visitor.ts';
 import { isSite, isSiteFile, signInDrill } from '../sign-in-drill.ts';
@@ -141,6 +142,34 @@ test('a part the site file leaves out is wrong, or not tried when it gives the r
   const { results, notTried = [] } = await signInDrill({ ...few, elsewhere });
   assert.deepEqual(results.map((r) => [r.name, r.ok]), tried.map((n) => [n, true]));
   assert.deepEqual(notTried.slice(0, 5), parts.map((n) => `${n}: ${why}`));
+});
+
+test('mails that are still on their way are counted, and the one that welcomes them is not', async () => {
+  const late = async (extra: number): Promise<unknown> => {
+    const s = sample(''), { forgot } = s, more: string[] = [], asks = new Map<string, number>();
+    assert.ok(forgot !== undefined);
+    const ask: typeof forgot.ask = (a, email) => {
+      const n = (asks.get(email) ?? 0) + 1;
+      asks.set(email, n);
+      // The site itself sends five and stops. These come after its answers, one by one.
+      if (n > 5 && n <= 5 + extra) setTimeout(() => { more.push(`To: ${email}\nAnd another one.`); }, (n - 5) * 40);
+      return forgot.ask(a, email);
+    };
+    const signUp: Site['signUp'] = (a, who) => { more.push(`To: ${who.email}\nWelcome.`); return s.signUp(a, who); };
+    return wrong(await drill({ ...s, signUp, forgot: { ...forgot, ask, mails: () => [...forgot.mails(), ...more] } }))['a flood of mails'];
+  };
+  assert.deepEqual(await mapBounded([5, 6], 2, late), [undefined, 'they get 11 mails']);
+});
+
+test('the passwords it tries first are forty different ones, and long enough that only a list or a longer minimum refuses them', async () => {
+  assert.deepEqual([OFTEN.length, new Set(OFTEN).size, OFTEN.filter((p) => p.length < 8 || p.length > 14)], [40, 40, []]);
+  const running = await sample('').start(), at = { method: 'POST', headers: { origin: HOME } };
+  assert.ok(running !== null);
+  const joins = async (length: number): Promise<number> =>
+    (await fetch(`${running.url}/signup`, { ...at, body: JSON.stringify({ email: `n${length}@example.com`, password: 'x'.repeat(length) }) })).status;
+  const got = [await joins(200), await joins(201)];
+  running.stop();
+  assert.deepEqual(got, [201, 400], 'and a site may stop at 200 characters');
 });
 
 test('what is wrong is mended the way of whoever found it, when they know better', async () => {
