@@ -685,7 +685,9 @@
     "charge a card again next month",
     "is it safe to store card numbers",
     "the bank wants the customer to confirm",
-    "how do we know that the customer really paid"
+    "how do we know that the customer really paid",
+    "how do I test our checkout without real money",
+    "the customer paid and the order did not go through"
    ],
    "ideal": "Paying takes one touch, nobody can steal the card from you, and you know at once that the money is yours.",
    "needs": [
@@ -704,6 +706,21 @@
      "from": "https://docs.stripe.com/webhooks"
     },
     {
+     "says": "Let a test really pay. `node bin/siso.ts pay-drill <shop file>`, run from this repo, orders, pays and refunds in your running shop on a pretend Stripe, and names what goes wrong. Agents went from 0 of 5 shops right to 5 of 5.",
+     "sure": "shown",
+     "from": "corpus/strata/19-agents-at-work.json#S19-056"
+    },
+    {
+     "says": "A finished payment page is not money. Read `payment_status`, and listen for the message that a slow bank has paid. Of 546 public programs that act on the finished page, 421 never look.",
+     "sure": "shown",
+     "from": "corpus/strata/19-agents-at-work.json#S19-056"
+    },
+    {
+     "says": "Without your payment key, refuse to start. All of the first 8 agents gave the goods away as long as the key was not set. A check now finds the plain forms of it.",
+     "sure": "held",
+     "from": "packages/gates/mistakes.ts"
+    },
+    {
      "says": "Expect the same message twice, and in any order. Keep the number of each one that you have dealt with.",
      "sure": "said",
      "from": "https://docs.stripe.com/webhooks"
@@ -719,8 +736,11 @@
      "from": "https://baymard.com/lists/cart-abandonment-rate"
     }
    ],
-   "gap": "No check here refuses a payment message whose signature nobody checked.",
-   "next": "Pay in every product of ours with a test card that needs the bank to confirm, with one that is refused, and with one whose message arrives twice. Write down what the customer sees and what the books say."
+   "gap": "The drill knows one payment on Stripe's own page, and nothing else: no subscriptions, no saved cards, no other payment company. And nobody notices a guessed currency: all 38 agents guessed one.",
+   "next": "Run the drill on every product of ours that takes money. Then pay in each with a test card that needs the bank to confirm and with one that is refused, and write down what the customer sees.",
+   "failed": [
+    "A ready payments part, tested and lying in the same folder. Of five agents four wrote their own, and the fifth wired it wrongly: corpus/strata/19-agents-at-work.json#S19-056"
+   ]
   },
   {
    "id": "trust/sending-a-bill",

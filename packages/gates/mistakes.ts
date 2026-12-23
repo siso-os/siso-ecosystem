@@ -7,7 +7,7 @@ import { lintMigration, statements } from './gates/migrations-forward.ts';
 
 export interface Mistake {
   readonly rule: 'no-time-limit' | 'no-bound' | 'no-cap' | 'overlaps-itself' | 'secrets-in-text' | 'open-redirect' | 'csv-formula' | 'locks-the-table'
-    | 'open-when-unset' | 'turns-people-away';
+    | 'open-when-unset' | 'turns-people-away' | 'paid-without-the-key' | 'paid-too-early' | 'last-signature-wins';
   readonly file: string;
   /** First and last line of the call or statement, so a caller can keep to the lines a change touched. */
   readonly line: number; readonly end: number;
@@ -74,6 +74,7 @@ function overlaps(code: string, callback: string): boolean {
 }
 
 const KEY = /(?:token|secret|key|password|passwd|bearer|credential)s?['"]?\]?$/i;
+const HERE = /(['"`])(?:127\.0\.0\.1|localhost|::1)\1/;
 const REFUSES = /\b40[13]\b|unauthori[sz]ed|forbidden|\bthrow\b|\breturn\s+false\b/i;
 
 const literal = (name: string): string => name.replaceAll(/[^\w\s'"]/g, '\\$&');
@@ -105,7 +106,7 @@ function branch(said: string, code: string, close: number): string {
 /** The file asks what to do without the key (`!KEY`, `KEY ? 'on' : 'off'`, `if (KEY) … else`), or only this computer can reach it. */
 function considered(said: string, name: string): boolean {
   return new RegExp(`!\\s*${name}(?![\\w$])|(?<![\\w$.])${name}\\s*\\?(?![.?])|\\bif\\s*\\(\\s*${name}\\s*\\)\\s*\\{[^{}]*\\}\\s*else\\b`).test(said)
-    || /(['"`])(?:127\.0\.0\.1|localhost|::1)\1/.test(said);
+    || HERE.test(said);
 }
 
 /** `if (KEY && given !== KEY) refuse`, or the same in two steps. While nobody has set the key, nobody is refused. Gives the name of the key. */
@@ -117,6 +118,27 @@ function openWhenUnset(said: string, code: string, open: number, close: number):
   if (!/!==?|!\s*[\w$.]+\s*\(/.test(asks) || !new RegExp(`(?<![\\w$.])${name}(?![\\w$])`).test(asks) || !REFUSES.test(inner?.[2] ?? then)) return null;
   return considered(said, name) ? null : key;
 }
+
+/** The key that is missing, what is done then (`from` to `to`), and where the code around it ends. */
+interface Lost { readonly key: string; readonly from: number; readonly to: number; readonly end: number }
+
+/** Where the code goes while a key is missing: `if (!KEY) …`, `if (KEY) … else …`, or all that follows `if (KEY) { …; return … }`. */
+function unset(said: string, code: string, open: number, close: number): Lost | null {
+  const [, no = '', key = ''] = /^\s*(!?)\s*([\w$.?]+(?:\[['"]\w+['"]\])?)\s*$/.exec(said.slice(open + 1, close)) ?? [];
+  if (!isSetting(said, key)) return null;
+  const from = close + 1, to = from + branch(said, code, close).length;
+  let end = to + 1;
+  for (let depth = 0; end < code.length && depth >= 0; end++) depth += '([{'.includes(code[end] ?? '') ? 1 : ')]}'.includes(code[end] ?? '') ? -1 : 0;
+  if (no) return { key, from, to, end };
+  const other = /^[\s;]*else\b/.exec(code.slice(to + 1, end)), at = to + (other?.[0].length ?? 0);
+  if (other) return { key, from: at, to: at + 1 + branch(said, code, at).length, end };
+  return /\breturn\b[^;]*;?\s*$/.test(code.slice(from, to)) ? { key, from: to, to: end, end } : null;
+}
+
+const COMPLETED = /(['"`])checkout\.session\.completed\1/g;
+const LETS_IN = /^\s*\{?\s*return\s+(?:true|(?:\w+\.)*next\(\s*\))\s*;?\s*$/;
+const ASKS_WHO = /[!=]==?|\bheaders?\b|authorization|bearer|timingSafeEqual|verif/i;
+const PAID = /(?<!un)paid\b|fulfil/i, SAYS_PAID = /(['"])paid\1/;
 
 /** What people really type. A British postcode has six shapes. */
 const REAL = {
@@ -233,7 +255,14 @@ function inCode(file: string, text: string): Mistake[] {
       + 'or start the next timer when the work is done.');
   }
   for (const m of code.matchAll(/\bif\s*\(/g)) {
-    const open = m.index + m[0].length - 1, { close } = args(code, open), key = openWhenUnset(said, code, open, close);
+    const open = m.index + m[0].length - 1, { close } = args(code, open), lost = unset(said, code, open, close);
+    if (lost && (PAID.test(code.slice(lost.from, lost.to)) || SAYS_PAID.test(said.slice(lost.from, lost.to)))) {
+      add('paid-without-the-key', m.index, close, `while ${lost.key} is not set, this counts an order as paid, and nobody has paid`,
+        'Stop the program at the start, or answer 503, when the key is missing. A test sets a made-up key and talks to a pretend payment company. '
+        + 'When an old test orders without paying, change that test.');
+    }
+    const lets = lost && LETS_IN.test(said.slice(lost.from, lost.to)) && ASKS_WHO.test(said.slice(lost.to, lost.end)) && !HERE.test(said);
+    const key = lets ? lost.key : openWhenUnset(said, code, open, close);
     if (key === null) continue;
     add('open-when-unset', m.index, close, `while ${key} is not set, this lets everybody in, and nothing says so`,
       'Refuse when the key is missing (`if (!key || given !== key)`), or stop the program at the start and name the setting that is missing. '
@@ -253,6 +282,20 @@ function inCode(file: string, text: string): Mistake[] {
       'all headers go into the text, and with them the cookie, the token and the API key of whoever called',
       'Write only the headers you need by name, or hide the value of authorization, cookie and every name with token, key or secret in it. '
       + 'Do the same for the body and the address.');
+  }
+  for (const m of said.includes('payment_status') ? [] : said.matchAll(COMPLETED)) {
+    const before = said.slice(0, m.index), after = said.slice(m.index + m[0].length); // a list of names to subscribe to acts on none of them
+    if (!/(?:==|\bcase)\s*$/.test(before) && !/^\s*(?:==|:|\]\s*[:=]|[^\]\n]*\]\.includes\()/.test(after)) continue;
+    add('paid-too-early', m.index, m.index + m[0].length,
+      'the buyer has finished the page, but the money may still be on its way: nothing here reads payment_status',
+      "Hand over when `session.payment_status` is not 'unpaid', and do the same on `checkout.session.async_payment_succeeded`. "
+      + 'A bank payment finishes the page days before the money comes, or never pays.');
+  }
+  for (const m of code.matchAll(/\bObject\.fromEntries\s*\(/g)) {
+    const { close } = args(code, m.index + m[0].length - 1), list = said.slice(m.index, close);
+    if (!/\.split\(\s*(['"`]),\1/.test(list) || !/\.split\(\s*(['"`])=\1/.test(list) || !/\bcreateHmac\b|\bsubtle\b/.test(code)) continue;
+    add('last-signature-wins', m.index, close, 'a signature header may hold two v1 parts, and this keeps only the last one',
+      'Keep every v1 part, and accept the message when one of them matches. While you change the secret, both the old and the new one sign.');
   }
   inText(text, code, add);
   return found;
