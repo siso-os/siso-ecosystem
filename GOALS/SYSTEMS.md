@@ -11,7 +11,7 @@ This page is written by a script from one data file, so a change made here is lo
 | **[Bedrock](https://github.com/siso-os/siso-ecosystem)** | What is the perfect form of software, and how do we get there? | The best answers so far to every problem in building software, from philosophy to code that already works, and the checks that hold them in place | `node bin/siso.ts ask "<question>"` |
 | **[UI Hub](https://ui.sisolabs.space)** | What makes a screen good, and what can I take? | Screens, parts, motion and research, sorted by field, with our own taste on top | Search the site |
 | **[UI Bank](https://github.com/siso-os/siso-ui-bank)** | How do I get a working business screen from a short description? | A compiler: a data model, a brand and a short screen spec go in, a checked page comes out | Start with the `examples/` folder, or run `node bin/siso-ui-bank-mcp.ts` to let an agent ask |
-| **[Software Hub](https://software.sisolabs.space)** | What do businesses pay for, and what open source replaces it? | Paid products, the open source that replaces them, and a stack for each industry | Search the site, or `GET /api/kill?of=notion` |
+| **[Software Hub](https://software.sisolabs.space)** | What do businesses pay for, and what open source replaces it? | 87,000 paid products, 74,000 open source projects, which replaces which and what you would lose, and a stack for each of 3,665 industries | Search the site, or `GET /api/kill?of=notion` |
 
 ### Knowing things
 
@@ -30,7 +30,7 @@ This page is written by a script from one data file, so a change made here is lo
 
 ## What each one hands to the next
 
-Of 10 links, 6 are joined, 1 depend on someone moving things by hand, 1 are half built, and 2 are not built yet.
+Of 12 links, 8 are joined, 2 depend on someone moving things by hand, 2 are half built, and 0 are not built yet.
 
 | From | To | What it hands over | Today | How we know |
 |---|---|---|---|---|
@@ -40,7 +40,9 @@ Of 10 links, 6 are joined, 1 depend on someone moving things by hand, 1 are half
 | People Graph | Bedrock | What the best engineers think, in their own words | joined | Every morning 24,440 claims go into Bedrock's search, which quotes them as leads to test |
 | People Graph | Software Hub | The people and companies behind each product | joined | Shown on its `/makers` page |
 | People Graph | Great Library | The people collection | joined | Listed as one of its collections |
+| UI Hub | UI Bank | The look and the rules for a compiled screen | joined | UI Bank wears any of the hub's 133 looks, and its six kinds of screen are laid out after the parts the hub picks. 112 of them run on the hub |
+| UI Bank | UI Hub | Whole working apps, to try a look on | joined | The hub runs UI Bank's example apps on its front page and on every look |
 | Agent Kit | Bedrock | Better agents to build it, who bring back what they hit | by hand | Same repo; lessons are moved by whoever finds them |
+| UI Hub | Software Hub | The look: the page kit of sisolabs.space | by hand | Copied once by hand; a change in the kit does not reach it |
+| People Graph | UI Hub | The best designers and what they say | half built | 14 lines from people who ship products sit beside the part they change, word for word, each linked to the second it was said. The 67 designers are still typed in by hand |
 | Software Hub | Bedrock | The open source that replaces each paid product, and which kinds of software to build next | half built | A daily job puts 254 jobs and 2,759 compared products into Bedrock's search. Its 25 business blocks aren't matched to those jobs yet |
-| People Graph | UI Hub | The best designers and what they say | not yet | The hub lists 67 designers, typed in by hand, with nothing they said |
-| UI Hub | UI Bank | The look and the rules for a compiled screen | not yet | UI Bank still ships its own design presets |
