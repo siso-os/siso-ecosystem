@@ -1611,7 +1611,7 @@
       "id": "packs.universal-birth",
       "module": "packs",
       "kind": "invariant",
-      "title": "PACK_CONTRACT=1, ExO economics, horizontal physics, siso-new commit #1 birth, and unified bin/siso CLI",
+      "title": "PACK_CONTRACT=2, ExO economics, horizontal physics, siso-new commit #1 birth, and unified bin/siso CLI",
       "owner": "bedrock",
       "harm": 1,
       "paths": [

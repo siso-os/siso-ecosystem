@@ -219,7 +219,8 @@ export function birthClient(o: BirthOptions): BirthReceipt {
     const t3 = clock();
     git(gitBin, o.outDir, ["init", "-q", "-b", "main"], undefined);
     git(gitBin, o.outDir, ["add", "--all"], undefined);
-    git(gitBin, o.outDir, ["commit", "-q", "-m", `birth: ${o.client} from ${String(isRec(pre.pack) ? pre.pack["id"] : "")} (PACK_CONTRACT=1)`], o.commitDate);
+    const packId = String(isRec(pre.pack) ? pre.pack["id"] : "");
+    git(gitBin, o.outDir, ["commit", "-q", "-m", `birth: ${o.client} from ${packId} (PACK_CONTRACT=${PACK_CONTRACT})`], o.commitDate);
     const commit = git(gitBin, o.outDir, ["rev-parse", "HEAD"], undefined).trim();
     const t4 = clock();
     verifyCommitted(o, gitBin, b);
