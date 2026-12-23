@@ -229,6 +229,11 @@
      "says": "Expect people to loosen the reins. New users let the agent run alone in about 20% of sessions, and experienced ones in over 40%.",
      "sure": "shown",
      "from": "https://www.anthropic.com/research/measuring-agent-autonomy"
+    },
+    {
+     "says": "Expect an agent to ask too often. Of 131 corrections one owner typed in ten days, 18 were for asking instead of doing.",
+     "sure": "shown",
+     "from": "corpus/strata/19-agents-at-work.json#S19-053"
     }
    ],
    "gap": "A rule for when to ask is only words. An agent that has misunderstood the job does not know that it should ask.",
@@ -351,11 +356,17 @@
      "says": "If a rule must never be broken, do not write it down. Build it, because instructions fade in a long run.",
      "sure": "said",
      "from": "https://www.youtube.com/watch?v=yBcmIoA-vGs&t=566s"
+    },
+    {
+     "says": "Tell agents to read what the owner has already said about a thing before they start on it. They then covered 45% of what the owner wants, against 37%.",
+     "sure": "shown",
+     "from": "corpus/strata/19-agents-at-work.json#S19-053"
     }
    ],
    "gap": "We rarely know which sentences still change anything.",
    "failed": [
-    "Keeping every rule from the last model. Best practice outlives the weakness it was made for: https://www.youtube.com/watch?v=HDdbU10r7Js&t=2417s"
+    "Keeping every rule from the last model. Best practice outlives the weakness it was made for: https://www.youtube.com/watch?v=HDdbU10r7Js&t=2417s",
+    "Telling agents to think bigger. Judges loved the answers, and loved the old ones just as much once they were padded with grand words: corpus/strata/19-agents-at-work.json#S19-054"
    ],
    "next": "Take one instruction file, remove it, add it back a line at a time, and keep the lines that change a result."
   },

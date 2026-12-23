@@ -193,6 +193,20 @@
    ]
   },
   {
+   "id": "S19-054",
+   "status": "CANDIDATE",
+   "title": "A Blind Judge Chose Empty Grand Words 30 Times of 32: Give Every Judge a Fake First",
+   "summary": "Before you believe a model that picks the better answer, hand it an old answer padded with fine words and no new facts. If the fake wins too, the judge measures tone. Count something instead.",
+   "principle": "A judge you have not tried to fool tells you what it likes, not what is better.",
+   "physics": "Measured 22 Dec 2026. We told agents to think bigger, and judges who did not know which answer was which chose the new ones 44 times of 44. Then we padded the old answers with grand words and no facts, and the same judges chose those over the plain ones 30 times of 32. Counted facts told the real story: about 12% more, none that the question could not do without, for about a third more money. We dropped the instruction. Counting how much of the owner's own list an answer covers moved by 2 points for padding and by 8 for an instruction that did help. What limits it: one kind of question, 27 answers, our own padding.",
+   "bedrockMapping": "Keep the fake beside the jobs, and run it again when the judge or its question changes. See S19-013.",
+   "tags": [
+    "evaluation",
+    "model as judge",
+    "blind test"
+   ]
+  },
+  {
    "id": "S19-014",
    "status": "PROVEN",
    "title": "More Agents Do Not Help When Finished Work Cannot Land",
@@ -318,6 +332,21 @@
     "handover",
     "instructions",
     "tools",
+    "controlled comparison"
+   ]
+  },
+  {
+   "id": "S19-053",
+   "status": "CANDIDATE",
+   "title": "Read What the Owner Has Already Said About It Before You Start",
+   "summary": "Before you explain, plan or build something that has a name, search the owner's own messages for that name. Cover what they asked for there, and say plainly which parts exist and which are missing. A small fix needs none of this.",
+   "principle": "What the owner wants is mostly written down already, in conversations the agent never opened.",
+   "physics": "Measured 22 Dec 2026 with Claude Opus 5.6. Eight broad questions about our own systems, 16 answers from agents told to search the owner's messages first and 16 from agents not told. A model listed what the owner had said each system must hold, do or connect to, and two models counted how much of that list each answer named: 45% with the instruction and 37% without. It was better on seven systems, level on one and worse on none. An answer cost $0.81 against $0.74, took as long and was as long. Ten small jobs with the instruction all passed. A second list gave 52% against 41%, so trust the gap more than the level. The reason to look: of 131 corrections one owner typed in ten days, 37 were about work that was too small, too shallow or stopped early, 18 were for asking instead of doing, and 2 were about work called done when it was not. What limits it: one model, two answers to a question each way in each of two lists, one owner, and questions only. For building, S19-047 points the same way.",
+   "bedrockMapping": "GOALS/map/minds.json, minds/instructions. It needs one command that searches every conversation for what the owner said. Without one, agents do not look.",
+   "tags": [
+    "instructions",
+    "requirements",
+    "scope",
     "controlled comparison"
    ]
   },
