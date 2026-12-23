@@ -3,7 +3,7 @@
 import type { Running } from './lib/drill-cli.ts';
 import { program } from './lib/program.ts';
 import type { Program, Started } from './lib/program.ts';
-import { keptIn, mainOf, pagesFor, pagesIn, same, samplesIn, settingsOf, valueFor } from './lib/read-code.ts';
+import { asksElsewhere, keptIn, mainOf, pagesFor, pagesIn, same, samplesIn, settingsOf, valueFor } from './lib/read-code.ts';
 import type { Code, Job, Page } from './lib/read-code.ts';
 import { linkFor, listIn, tokenIn, Visitor } from './lib/visitor.ts';
 import type { Answer, Ask, Person } from './lib/visitor.ts';
@@ -13,6 +13,8 @@ const FIRST = 'Lemon-tart 4 breakfast!', SECOND = 'Carrot cake & 7 candles', HOM
 const MANY = 60, SAMPLES = 5, LOOKS = 20, LOOK_MS = 50, WAIT_MS = 10_000;
 const pause = (ms: number): Promise<void> => new Promise((ok) => { setTimeout(ok, ms); });
 const named = ({ method, path }: Page): string => `${method} ${path}`;
+
+const ITS_TIME = 'the program asks its database what time it is, and the drill cannot change what that says';
 
 type Sent = Readonly<Record<string, unknown>>;
 /** What programs call the old and the new password. */
@@ -240,6 +242,7 @@ export async function findSite(code: Code, tests: Code, start: string | undefine
     elsewhere: {
       ...(change === undefined && { change: 'the code names no page for it' }), ...(forgot === undefined && { forgot: 'the code names no page for it' }),
       ...(kept === undefined && { kept: 'no page was found where a visitor leaves something that somebody signed in is shown' }),
+      ...(asksElsewhere(code) && { 'an old link': ITS_TIME, 'how long': ITS_TIME }),
     },
   };
   const uses: readonly (readonly [Page | undefined, string])[] = [

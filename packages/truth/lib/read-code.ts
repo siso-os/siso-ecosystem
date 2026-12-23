@@ -80,6 +80,10 @@ export function valueFor(name: string, { port, home, mail, folder }: Here): stri
   return ends('URL|URI|HOST|ENDPOINT') ? 'http://127.0.0.1:9' : null;
 }
 
+const ASKS_TIME = /'now'|\bcurrent_timestamp\b|\bunixepoch\(/i, MOVED = /['"](?:node:sqlite|better-sqlite3)['"]/;
+/** Whether the code asks a database what time it is, and one that a drill cannot make say another time: program.ts does it for these two. */
+export const asksElsewhere = (code: Code): boolean => code.some(([, text]) => ASKS_TIME.test(text)) && !code.some(([, text]) => MOVED.test(text));
+
 const LISTENS = /\blisten\(|\bserve\(/;
 /** What you type to start the program, where its package.json does not say: the file with the name of one that also waits for visitors. */
 export function mainOf(code: Code): string | undefined {

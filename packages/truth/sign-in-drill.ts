@@ -59,7 +59,8 @@ const PARTS = {
   clock: ['what gets old', 'clock: { set: (days) => moves the clock of the program }'],
 } as const;
 
-const FIRST = 'Lemon-tart 4 breakfast!', SECOND = 'Carrot cake & 7 candles', WRONG = 'Not the password 1!';
+// WRONG is one that a site would take from somebody who chose it. One with the word `password` in it was refused before anybody counted it as a guess.
+const FIRST = 'Lemon-tart 4 breakfast!', SECOND = 'Carrot cake & 7 candles', WRONG = 'Plum pie for 12 guests?';
 /** One of seven characters, and some of those that thieves try first (ASVS 5.0, 6.2.1 and 6.2.4). */
 const WEAK = ['Tart 4!', '12345678', 'password', 'qwertyuiop', 'iloveyou', 'password1'];
 const GUESSES = 100, LOOKS = 40, WEEK = 7, EVIL = 'thief.example', LAST = 4;
