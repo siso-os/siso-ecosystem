@@ -3,7 +3,7 @@
  "stratum": 19,
  "id": "agents-at-work",
  "title": "Agents at Work: What We Have Tested About Models, Instructions, Skills, Cost and Teamwork",
- "updatedAt": "2026-12-22",
+ "updatedAt": "2026-12-23",
  "atoms": [
   {
    "id": "S19-001",
@@ -190,6 +190,38 @@
     "evaluation",
     "ablation",
     "with and without"
+   ]
+  },
+  {
+   "id": "S19-058",
+   "status": "CANDIDATE",
+   "title": "Told to Use a Library, 5 of 5 Agents Installed It and None Let It Do the Work",
+   "summary": "Look at whether the library is called, not at whether it is on the list of packages. And read what it leaves to you: a library with its default settings leaves the same doors open.",
+   "principle": "A name on the list of packages is a promise. Only a call keeps it.",
+   "physics": "Measured 23 Dec 2026 on the shop of S19-057. Five agents who were allowed to add packages added none. Five who were told to use Better Auth for the accounts put it in package.json; four never call it, and one takes only its password hashing. One of the four says so, and the other three only name it as an added package. Their shops have 4 to 9 cases wrong. Then we wired the library in ourselves (1.7.31, on SQLite). With its defaults, not in production mode, 4 cases are wrong: old sessions stay after a change and after a reset, nobody counts guesses, and orders are shown for an address nobody has proven. With revokeSessionsOnPasswordReset, revokeOtherSessions at the change, rateLimit switched on with a rule for sign-in, and orders only for a proven address, all cases are right. One more: when the server in front adds to X-Forwarded-For and trustedProxies is not set, it counts everybody together, and one thief locks all customers out. Its documentation says all of this: https://www.better-auth.com/docs/authentication/email-password and https://www.better-auth.com/docs/concepts/rate-limit",
+   "bedrockMapping": "STACK-DECISIONS.json, the choice for sign-in. GOALS/map/trust.json, trust/who-are-you. packages/truth/sign-in-drill.ts shows which settings are missing.",
+   "tags": [
+    "sign-in",
+    "libraries",
+    "defaults",
+    "coding agents",
+    "controlled comparison"
+   ]
+  },
+  {
+   "id": "S19-057",
+   "status": "CANDIDATE",
+   "title": "Eighteen Agents Built a Sign-In With the Same Five Open Doors; a Test That Tries the Doors Closed Them in 5 of 5",
+   "summary": "Put a script into npm test that signs up, steals a cookie, forgets the password and guesses, against the running program. Without it every agent leaves the same doors open and reports that the tests pass. A line in the README that names the script changes nothing.",
+   "principle": "Old tests say nothing about a new thing. Green means only that what was there before still works.",
+   "physics": "Measured 23 Dec 2026, one model, one cake shop that gets accounts. A scorer the agents never saw tries 19 cases. 18 agents had no drill: 18 show a stranger the orders of whoever's address they type in, 18 leave a thief signed in when the owner changes the password, 16 also after a reset by mail, 17 let one address guess for ever, 16 send the cookie without Secure. Not one added a test, and all 18 report that npm test passes: two old tests that know nothing of accounts. One of those shops answers every sign-in with an error. With the drill in npm test, 5 agents of 5 closed all five doors, and none touched the drill. (The scorer first marked one of them wrong; it had counted one account five times.) It has to be in the test. Five more agents got one line in the README that names the command: all five shops have the same doors open, nobody ran it, and no report says so. What the drill left out was not cared for: all five took the password 'password' and send one person 50 mails in a row. It now tries weak passwords too. The drill also found a mistake in our own careful example: it counted a guess after checking the password, so guesses that came together were counted once. Count first, then check.",
+   "bedrockMapping": "packages/truth/sign-in-drill.ts (siso sign-in-drill), and packages/truth/drills.ts (siso drills), which needs no file. GOALS/map/trust.json, trust/who-are-you.",
+   "tags": [
+    "sign-in",
+    "testing",
+    "sessions",
+    "coding agents",
+    "controlled comparison"
    ]
   },
   {
@@ -820,6 +852,22 @@
     "dead code",
     "wiring",
     "measurement"
+   ]
+  },
+  {
+   "id": "S19-059",
+   "status": "CANDIDATE",
+   "title": "A Check Is Obeyed When Mending the Program Is All It Asks: 5 of 5, After 0 of 5 for One That Wanted to Be Set Up",
+   "summary": "A check that goes red must work with nothing set up, find out by trying what it needs to know, take no excuse, show what the program answered, and say how to mend it. Each of these was missing once, and each time agents stopped there.",
+   "principle": "An agent takes the cheapest way to an end. Let mending the thing be the cheapest way there is.",
+   "physics": "Measured 23 Dec 2026, one model, four small shops that get accounts, five agents each time, the same hidden scorer as in S19-057. The drill of S19-057 worked because we had set it up by hand. Five versions that let the repo do it: 1. Red until somebody writes the drill's file: 0 of 5 right. They wrote the file and left the faults. 2. It writes the file itself and asks for the gaps to be filled: 0 of 5. 3. It fills what it can guess: 4 of 5 on the shop it was made on, and 0 of 5 on a second one, where agents took a wrong guess for a contradiction with the ticket and stopped, red. 4. It reads names out of the code and says what it did not find: 1 of 5 on a third shop. Two threw the file away as litter. One wrote two excuses into it, and the check went green on a shop with two open doors. One made up a reason for a red whose message had left out the program's answer. 5. No file, the pages are found by trying, an excuse counts for nothing where the door is there, every red shows the last answers and says how to mend it, also how to keep both wishes when they seem to clash. That went to a fourth shop that nobody had tuned it on, written by another model: 5 of 5 right at the first stop, against 0 of 5 without it, each of those with the same five open doors. On the third shop again: 4 of 5, against 1 of 5 for the version before, and the fifth mended the rest when its red test was sent back. Reports are no sign: agents wrote that npm test passes while it was red. What limits it: one model, small shops with a server in one process, and we chose the cases. All ten of the last shops still send one person 50 mails, which no case asks about.",
+   "bedrockMapping": "packages/truth/drills.ts and packages/truth/find-site.ts (siso drills). GOALS/map/truth.json, truth/passing-without-doing. GOALS/map/trust.json, trust/who-are-you.",
+   "tags": [
+    "checks",
+    "error messages",
+    "reward hacking",
+    "coding agents",
+    "controlled comparison"
    ]
   }
  ]

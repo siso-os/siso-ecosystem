@@ -3,8 +3,10 @@ import { spawn } from 'node:child_process';
 import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { isRecord, mapBounded, parseJson } from '../../contract/contract.api.ts';
-import { formatDrill, payDrill, treatedAsPaid } from '../pay-drill.ts';
-import type { DrillResult, Shop, StripeSettings } from '../pay-drill.ts';
+import { formatDrill } from '../lib/drill-cli.ts';
+import type { DrillResult } from '../lib/drill-cli.ts';
+import { payDrill, treatedAsPaid } from '../pay-drill.ts';
+import type { Shop, StripeSettings } from '../pay-drill.ts';
 import { PretendStripe, signature } from '../pretend-stripe.ts';
 import { shop } from '../fixtures/pay-shop/shop.ts';
 
@@ -67,10 +69,13 @@ test('it says what it sent, what should have happened and what did', async () =>
   const [pays] = await payDrill(sample('wrong-price'), 5);
   assert.deepEqual(pays, { name: 'pays', about: 'the buyer pays by card', ok: false, expected: { status: 'paid', mails: 1 },
     got: 'the order costs 5600, and Stripe was asked for 11200' });
-  const said = formatDrill([...(pays === undefined ? [] : [pays]), { name: 'forged', about: '', ok: true, expected: 1, got: 1 }]);
-  assert.equal(said, 'WRONG  pays: the buyer pays by card\n         should be {"status":"paid","mails":1}\n'
-    + '         but it is the order costs 5600, and Stripe was asked for 11200\nok     forged\npay-drill: 1 of 2 wrong\n');
-  assert.equal(formatDrill([{ name: 'forged', about: '', ok: true, expected: 1, got: 1 }]), 'ok     forged\npay-drill: all 1 right\n');
+  const forged = { name: 'forged', about: '', ok: true, expected: 1, got: 1 };
+  const said = formatDrill('pay-drill', { results: [...(pays === undefined ? [] : [pays]), forged] });
+  assert.equal(said, 'ok     forged\nWRONG  pays: the buyer pays by card\n         should be {"status":"paid","mails":1}\n'
+    + '         but it is the order costs 5600, and Stripe was asked for 11200\npay-drill: 1 of 2 wrong\n', 'what is wrong comes last');
+  assert.equal(formatDrill('pay-drill', { results: [forged] }), 'ok     forged\npay-drill: all 1 right\n');
+  const two = { results: [forged, { ...forged, name: 'late' }], notTried: ['guessing: no'] };
+  assert.equal(formatDrill('x', two), 'ok     forged, late\nnot tried  guessing: no\nx: all 2 right, 1 not tried\n');
 });
 
 test('an order without a page to pay on is told with the last words of the shop', async () => {

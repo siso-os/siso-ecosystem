@@ -17,11 +17,19 @@
     "log a staff member out everywhere at once",
     "failed logins lock everyone out",
     "log out of all devices",
-    "which login library should I use"
+    "which login library should I use",
+    "is our login safe",
+    "do customers get in with a stolen cookie",
+    "somebody keeps guessing passwords"
    ],
    "ideal": "Proving who you are takes one touch, and cannot be stolen or forgotten.",
    "needs": [],
    "today": [
+    {
+     "says": "Let a script try your sign-in: sign up, copy the cookie, forget the password, guess. Put `siso drills` in npm test: it finds the pages by itself. Without it 0 of 5 agents closed the doors of a shop it had never seen; with it 5 of 5 did.",
+     "sure": "shown",
+     "from": "corpus/strata/19-agents-at-work.json#S19-059"
+    },
     {
      "says": "Offer a passkey first: a touch or a look instead of a password. In Google's figures 63.8% of tries got in, against 13.8% with a password, and in half the time.",
      "sure": "shown",
@@ -38,9 +46,9 @@
      "from": "https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html"
     },
     {
-     "says": "Do not write this part yourself. Take a library that keeps the accounts in your own database.",
-     "sure": "said",
-     "from": "STACK-DECISIONS.json"
+     "says": "Take a library that keeps the accounts in your own database, and set what it leaves open. In Better Auth: end every session at a reset and at a change of password, and switch its counting of tries on.",
+     "sure": "shown",
+     "from": "corpus/strata/19-agents-at-work.json#S19-058"
     },
     {
      "says": "Keep a number with each person and copy it into their session. Change the number, and every session they had stops at the next request.",
@@ -51,18 +59,29 @@
      "says": "Count failed sign-ins for each account. With one shared count, one person's mistakes lock everybody out.",
      "sure": "shown",
      "from": "corpus/strata/20-paid-for-once.json#S20-008"
+    },
+    {
+     "says": "Show nobody what was kept under an email address until a mail to that address has been used. Otherwise a stranger types your address and reads your orders.",
+     "sure": "shown",
+     "from": "corpus/strata/19-agents-at-work.json#S19-057"
+    },
+    {
+     "says": "Count a guess before you check the password, against the address your own front server wrote. Anything before that in X-Forwarded-For was typed by the visitor.",
+     "sure": "shown",
+     "from": "corpus/strata/19-agents-at-work.json#S19-057"
     }
    ],
-   "gap": "A stolen session works for whoever holds it. Nothing here checks how long one lives, or what a thief could do with it.",
+   "gap": "A stolen session works for whoever holds it, until its owner signs out or changes the password. The drill does not try sign-in by passkey, by a code or through Google, nor a site that wants the address confirmed first. And it says nothing about 50 mails to one person.",
    "failed": [
-    "Thinking the second step stops everything. At CircleCI a thief took a session after that step was passed, and used it from somewhere else: https://circleci.com/blog/jan-4-2023-incident-report/"
+    "Thinking the second step stops everything. At CircleCI a thief took a session after that step was passed, and used it from somewhere else: https://circleci.com/blog/jan-4-2023-incident-report/",
+    "Telling an agent to use a library. Five of five installed it and none let it do the accounts: corpus/strata/19-agents-at-work.json#S19-058"
    ],
    "disagree": {
     "one": "A code by text message is well worth having. It stopped 96% of bulk phishing: https://security.googleblog.com/2019/05/new-research-how-effective-is-basic.html",
     "other": "The phone network is the one way of proving yourself that the American standard restricts: https://pages.nist.gov/800-63-4/sp800-63b.html",
     "settle": "Offer each way to the same kind of people. Count the accounts stolen and the people locked out."
    },
-   "next": "Steal a session on purpose on a test site, use it from another machine, and time how long it keeps working."
+   "next": "Run the drill on every product of ours that has a sign-in, and in the check that every repo already gets. Then add the cases it lacks: 50 mails to one person, a mail service that is down, a sign-in through Google."
   },
   {
    "id": "trust/what-may-you-do",

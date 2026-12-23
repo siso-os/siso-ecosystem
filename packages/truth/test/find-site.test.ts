@@ -1,0 +1,132 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { test } from 'node:test';
+import type { TestContext } from 'node:test';
+import { makeTmp } from '../../../test-support/support.ts';
+import { findSite } from '../find-site.ts';
+
+const SITE = join(import.meta.dirname, '../fixtures/sign-in-site/site.ts');
+const USUAL = {
+  'POST /signup': 'POST signup', 'POST /login': 'POST login', 'POST /logout': 'POST logout', 'GET /me': 'GET me', 'POST /password': 'POST password',
+  'POST /forgot': 'POST forgot', 'POST /reset': 'POST reset', 'POST /orders': 'POST orders', 'GET /orders': 'GET orders',
+};
+/** Somebody's own server: the sample site behind pages with names of its own. `also` answers what the site does not. */
+const server = (pages: Readonly<Record<string, string>>, also = 'return false;'): string => `import { scrypt } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { site } from ${JSON.stringify(SITE)};
+const { PORT, SITE_URL: home, MAIL_URL, DB_FILE, FAULT } = process.env;
+const PAGES = ${JSON.stringify(pages, null, 2)};
+const mail = (to, text) => { fetch(MAIL_URL, { method: 'POST', body: 'To: ' + to + '\\n' + text }).catch(console.error); };
+const { server, written } = site({ home, now: () => Date.now(), mail }, FAULT);
+const also = (q, r) => { ${also} };
+createServer((q, r) => {
+  const page = Object.keys(PAGES).find((p) => new RegExp('^' + p.replace(/:\\w+/, '[^/]+') + '$').test(q.method + ' ' + q.url));
+  r.on('finish', () => { writeFileSync(DB_FILE, written()); });
+  if (also(q, r)) return;
+  if (page === undefined) { r.writeHead(404).end('{}'); return; }
+  const [method, name] = PAGES[page].split(' ');
+  q.method = method; q.url = String.fromCharCode(47) + name;
+  server.emit('request', q, r);
+}).listen(Number(PORT), '127.0.0.1');
+`;
+function repo(t: TestContext, files: Readonly<Record<string, string>>): string {
+  const dir = makeTmp(t, 'find-site');
+  for (const [file, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, file)), { recursive: true });
+    writeFileSync(join(dir, file), text);
+  }
+  assert.equal(spawnSync('git', ['init', '-q', dir]).status, 0);
+  return dir;
+}
+const pagesOf = async (t: TestContext, text: string, tests: readonly (readonly [string, string])[] = []): Promise<readonly string[]> =>
+  (await findSite([['server.mjs', text]], tests, undefined, repo(t, { 'server.mjs': text }))).pages.split(', ');
+
+test('a program whose pages have names of their own is understood by trying them', async (t) => {
+  const pages = {
+    'POST /krant': 'POST nieuws', 'POST /konto': 'POST signup', 'POST /hinein': 'POST login', 'DELETE /hinein': 'POST logout', 'GET /wer': 'GET me',
+    'PATCH /konto/wort': 'POST password', 'POST /vergessen': 'POST forgot', 'POST /neu/:token': 'POST reset',
+    'POST /torten': 'POST orders', 'GET /meine': 'GET orders',
+  };
+  const also = "if (q.url === '/krant') { r.end('{}'); return true; } return false;";
+  assert.deepEqual(await pagesOf(t, server(pages, also), [['a.test.js', "send({ email: 'sam@example.com', cake: 'lemon' })"]]), [
+    'POST /konto makes an account', 'POST /hinein signs in', 'DELETE /hinein signs out', 'GET /wer says who is signed in',
+    'PATCH /konto/wort changes the password',
+    'POST /vergessen mails a link', 'POST /neu/:token takes the link', 'POST /torten takes something from a visitor', 'GET /meine shows it to them']);
+});
+
+test('a page that has the name of a thing and does not do it is still taken for it, so that the drill can tell what is wrong with it', async (t) => {
+  const silent = "if (q.url === '/forgot') { r.end('{}'); return true; } return false;", all = [
+    'POST /signup makes an account', 'POST /login signs in', 'POST /logout signs out', 'GET /me says who is signed in', 'POST /password changes the password',
+    'POST /forgot mails a link', 'POST /reset takes the link'];
+  assert.deepEqual((await pagesOf(t, server(USUAL, silent))).slice(0, 7), all);
+  const shut = "if (q.url === '/login') { r.writeHead(500).end('{}'); return true; } return false;";
+  assert.deepEqual(await pagesOf(t, server(USUAL, shut)), [all[0], all[1], all[3]], 'where nobody gets in, nothing else can be tried');
+});
+
+test('a list that everybody is shown is not what somebody left there', async (t) => {
+  const open = "if (q.method === 'GET' && q.url === '/orders') { r.end('{\"orders\":[1,2]}'); return true; } return false;";
+  const tests = [['a.test.js', "send({ email: 'sam@example.com', cake: 'lemon' })"]] as const, text = server(USUAL, open);
+  const { site, pages } = await findSite([['server.mjs', text]], tests, undefined, repo(t, { 'server.mjs': text }));
+  assert.deepEqual([site.kept, Object.keys(site.elsewhere ?? {})], [undefined, ['kept']]);
+  assert.doesNotMatch(pages, /visitor/);
+});
+
+/** A server that wants a telephone number, and takes the old password as `password`. It mails nobody. */
+const OTHER = `import { createServer } from 'node:http';
+import { scrypt } from 'node:crypto';
+const people = new Map(), open = new Map();
+const PAGES = {
+  'POST /join': (b) => { if (!b.phone || people.has(b.email)) return [400, {}]; people.set(b.email, b.password); return [201, {}]; },
+  'POST /login': (b) => (b.password && people.get(b.email) === b.password ? [200, {}, b.email] : [401, {}]),
+  'GET /me': (b, who) => (who ? [200, { email: who }] : [401, {}]),
+  'PUT /password': (b, who) => {
+    if (!who || people.get(who) !== b.password || !b.newPassword) return [400, {}];
+    people.set(who, b.newPassword);
+    return [200, {}];
+  },
+};
+createServer((q, r) => {
+  let text = '';
+  q.on('data', (d) => { text += d; }).on('end', () => {
+    const page = PAGES[q.method + ' ' + q.url], who = open.get(q.headers.cookie);
+    const [status, body, enters] = page ? page(JSON.parse(text || '{}'), who) : [404, {}], sid = 'sid=' + open.size;
+    if (enters) open.set(sid, enters);
+    r.writeHead(status, enters ? { 'set-cookie': sid + '; HttpOnly' } : {}).end(JSON.stringify(body));
+  });
+}).listen(process.env.PORT);
+`;
+test('what a page wants besides is taken from the tests, and what it calls the old password is found out', async (t) => {
+  const tests = [['a.test.js', "join({ email: 'sam@example.com', password: 'Tart 4 all of us!', phone: '07700 900123' })"]] as const;
+  const { site, pages } = await findSite([['server.mjs', OTHER]], tests, undefined, repo(t, { 'server.mjs': OTHER }));
+  assert.equal(pages, 'POST /join makes an account, POST /login signs in, GET /me says who is signed in, PUT /password changes the password');
+  const sent: unknown[] = [], ask = (method: string, path: string, body?: unknown): Promise<{ status: number; ok: boolean; body: unknown }> => {
+    sent.push([method, path, body]);
+    return Promise.resolve({ status: 200, ok: true, body });
+  };
+  await site.signUp(ask, { email: 'eve@example.com', password: 'p' });
+  await site.change?.(ask, 'was', 'now');
+  assert.deepEqual(sent[0], ['POST', '/join', { name: 'Ann', email: 'eve@example.com', password: 'p', phone: '07700 900123' }]);
+  const [, , body] = z(sent[1]);
+  assert.deepEqual([body['password'], body['newPassword'], body['currentPassword']], ['was', 'now', 'was']);
+  await assert.rejects(site.signOut(ask), /^Error: no page was found that signs out\. The code has POST \/join, POST \/login, PUT \/password$/);
+  assert.deepEqual(Object.keys(site.elsewhere ?? {}), ['forgot', 'kept']);
+});
+const z = (v: unknown): readonly [unknown, unknown, Record<string, unknown>] => {
+  assert.ok(Array.isArray(v) && typeof v[2] === 'object' && v[2] !== null);
+  return [v[0], v[1], Object.fromEntries(Object.entries(v[2]))];
+};
+
+test('a program with no page to get in by is told so, and one that does not start says why', async (t) => {
+  const bare = "import { createServer } from 'node:http';\ncreateServer((q, r) => { r.end('hello'); }).listen(process.env.PORT);\n";
+  const dir = repo(t, { 'app.mjs': bare });
+  const { site, pages } = await findSite([['app.mjs', bare]], [], undefined, dir);
+  assert.equal(pages, '');
+  const never = (): Promise<never> => Promise.reject(new Error('asked'));
+  const none = /no page was found that makes an account\. The code has no page that takes anything$/;
+  await assert.rejects(site.signUp(never, { email: 'a', password: 'b' }), none);
+  await assert.rejects(findSite([['app.mjs', bare]], [], undefined, dir, { start: 'node gone.mjs' }), /`node gone\.mjs` stopped by itself/);
+  await assert.rejects(findSite([], [], undefined, dir), /`npm start` stopped by itself/, 'what most programs are started with');
+});

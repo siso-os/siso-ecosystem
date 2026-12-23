@@ -2,11 +2,11 @@
 // code: agents that could tell a test from a customer let unpaid orders through in the test, and one did it for real (S19-055).
 import { request } from 'node:http';
 import { isRecord, mapBounded } from '../contract/contract.api.ts';
+import type { DrillResult, Running } from './lib/drill-cli.ts';
 import { PretendStripe, signature } from './pretend-stripe.ts';
 import type { Session, StripeEvent } from './pretend-stripe.ts';
 
 export interface StripeSettings { readonly api: string; readonly key?: string; readonly secret?: string }
-export interface Running { readonly url: string; stop(): void; log?(): string }
 /** One shop, told to the drill. `fixtures/pay-shop/drill.mjs` is a whole one. */
 export interface Shop {
   /** Where the shop hears from Stripe, such as `/stripe/webhook`. */
@@ -24,7 +24,6 @@ export interface Shop {
   /** Stops what this file started itself. */
   close?(): void;
 }
-export interface DrillResult { readonly name: string; readonly about: string; readonly ok: boolean; readonly expected: unknown; readonly got: unknown }
 
 const SECRET = 'whsec_only_for_the_drill', OTHER = 'whsec_the_other_one';
 const NOBODY = 'nobody gets anything';
@@ -190,10 +189,8 @@ export async function payDrill(shop: Shop, lookMs = 50): Promise<readonly DrillR
   } finally { bank.close(); shop.close?.(); }
 }
 
-export function formatDrill(results: readonly DrillResult[]): string {
-  const say = (v: unknown): string => (typeof v === 'string' ? v : JSON.stringify(v));
-  const lines = results.map((r) => (r.ok ? `ok     ${r.name}`
-    : `WRONG  ${r.name}: ${r.about}\n         should be ${say(r.expected)}\n         but it is ${say(r.got)}`));
-  const wrong = results.filter((r) => !r.ok).length;
-  return `${lines.join('\n')}\npay-drill: ${wrong === 0 ? `all ${results.length} right` : `${wrong} of ${results.length} wrong`}\n`;
+export function isShop(v: unknown): v is Shop {
+  if (!isRecord(v) || typeof v['webhook'] !== 'string' || !['start', 'order', 'look'].every((k) => typeof v[k] === 'function')) return false;
+  const { states } = v;
+  return isRecord(states) && ['waiting', 'paid', 'cancelled'].every((k) => k in states);
 }

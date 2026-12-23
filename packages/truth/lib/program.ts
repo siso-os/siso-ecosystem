@@ -1,0 +1,86 @@
+// Starts somebody's program for a drill the way its owner does, with settings of its own and a folder that goes away afterwards.
+// The program gets nothing else from outside: a key or a database that is really in use must never reach a drill.
+import { spawn } from 'node:child_process';
+import { randomInt } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { Server } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import type { Running } from './drill-cli.ts';
+
+/** What a program can be told: a port that is free, the address people type, a mail service that keeps what it gets, an empty folder. */
+export interface Here { readonly port: string; readonly home: string; readonly mail: string; readonly folder: string }
+export interface Program {
+  /** What you type to start it, such as `node src/server.js`. */
+  readonly start: string;
+  /** The settings it reads, by the names they have there. */
+  readonly settings?: (here: Here) => Readonly<Record<string, string>>;
+}
+export interface Started {
+  readonly start: () => Promise<Running>;
+  readonly mails: () => readonly string[];
+  /** Everything the program has written in its folder. */
+  readonly written: () => Uint8Array;
+  readonly ahead: (days: number) => void;
+  readonly close: () => void;
+}
+const CLOCK = pathToFileURL(join(import.meta.dirname, 'clock.mjs')).href, EVERY = 100, LINES = 12, PORTS = 50;
+/** The port it got, or 0 when somebody else has that one. */
+const listen = (server: Server, port = 0): Promise<number> => new Promise((ok) => {
+  server.once('error', () => { ok(0); });
+  server.listen(port, '127.0.0.1', () => { const at = server.address(); ok(at !== null && typeof at === 'object' ? at.port : 0); });
+});
+/** A free port that no computer hands out by itself. One that it does can go to another program before ours takes it: seen with three drills at once. */
+async function freePort(): Promise<number> {
+  for (let i = 0; i < PORTS; i++) {
+    const probe = createServer(), port = await listen(probe, randomInt(20_000, 32_000));
+    await new Promise((ok) => { probe.close(ok); });
+    if (port !== 0) return port;
+  }
+  throw new Error(`none of ${PORTS} ports is free`);
+}
+/** It has just stopped by itself. A Mac says EPERM for that, and others ESRCH. */
+const over = (e: unknown): boolean => e instanceof Error && 'code' in e && (e.code === 'ESRCH' || e.code === 'EPERM');
+const answers = (url: string): Promise<boolean> => fetch(url, { signal: AbortSignal.timeout(EVERY * 10) }).then(() => true, () => false);
+
+export function program({ start, settings }: Program, root: string, home: string, waitMs = 20_000): Started {
+  // `folder` is for the program alone: npm writes logs in the home folder, and nobody's password is in there.
+  const all = mkdtempSync(join(tmpdir(), 'drill-')), [folder, own, clock] = [join(all, 'folder'), join(all, 'home'), join(all, 'clock')], mails: string[] = [];
+  let stop = (): void => undefined;
+  for (const d of [folder, own]) mkdirSync(d);
+  const post = createServer((q, r) => {
+    let text = '';
+    q.setEncoding('utf8').on('data', (d) => { text += String(d); }).on('end', () => { mails.push(text); r.end('{}'); });
+  });
+  const run = async (): Promise<Running> => {
+    const mail = `http://127.0.0.1:${await listen(post)}`, port = String(await freePort()), url = `http://127.0.0.1:${port}`;
+    const env = { PATH: process.env['PATH'], HOME: own, NODE_OPTIONS: `--import ${CLOCK}`, CLOCK_FILE: clock, ...settings?.({ port, home, mail, folder }) };
+    const now = { said: '', gone: false };
+    // A group of its own, so that what `npm start` starts goes away with it.
+    const child = spawn(start, { cwd: root, env, shell: true, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    for (const out of [child.stdout, child.stderr]) out.setEncoding('utf8').on('data', (d) => { now.said += String(d); });
+    child.on('exit', () => { now.gone = true; });
+    stop = () => {
+      if (child.pid === undefined || now.gone) return;
+      now.gone = true;
+      try { process.kill(-child.pid, 'SIGKILL'); } catch (e) { if (!over(e)) throw e; }
+    };
+    for (let i = 0; i < waitMs / EVERY && !now.gone; i++) {
+      if (await answers(url)) return { url, stop: () => { stop(); }, log: () => now.said };
+      await new Promise((ok) => { setTimeout(ok, EVERY); });
+    }
+    const why = now.gone ? 'stopped by itself' : `does not answer on port ${port} after ${waitMs / 1000} s. Does it get its port from \`settings\`?`;
+    stop();
+    throw new Error(`\`${start}\` ${why}\n${now.said.trim().split('\n').slice(-LINES).join('\n')}`);
+  };
+  return {
+    start: run, mails: () => mails, ahead: (days) => { writeFileSync(clock, String(days)); },
+    written: () => {
+      const files = readdirSync(folder, { recursive: true, withFileTypes: true }).filter((f) => f.isFile());
+      return Buffer.concat(files.map((f) => readFileSync(join(f.parentPath, f.name))));
+    },
+    close: () => { stop(); post.closeAllConnections(); post.close(); rmSync(all, { recursive: true, force: true }); },
+  };
+}

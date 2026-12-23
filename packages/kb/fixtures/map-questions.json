@@ -410,6 +410,21 @@
    "q": "the program notices that a test is running and acts nicer",
    "also": "test detection defeat device",
    "problem": "truth/passing-without-doing"
+  },
+  {
+   "q": "can somebody break into our customers' accounts",
+   "also": "authentication session hijack brute force test",
+   "problem": "trust/who-are-you"
+  },
+  {
+   "q": "a customer changed the password but the other phone is still logged in",
+   "also": "revoke sessions password reset",
+   "problem": "trust/who-are-you"
+  },
+  {
+   "q": "agents write exceptions into the config to get the check green",
+   "also": "reward hacking suppressions allowlist",
+   "problem": "truth/passing-without-doing"
   }
  ],
  "elsewhere": [
