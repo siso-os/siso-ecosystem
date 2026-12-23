@@ -116,6 +116,11 @@ describe('a repo', { concurrency: true }, () => {
       'drills: nothing left to do']]);
     assert.ok(!existsSync(join(dir, 'drills')));
   });
+  test('that takes a request once hears that nobody sends it one twice', async (t) => {
+    const { code, said } = await ask(repo(t, { 'src/api.js': "const key = request.headers['idempotency-key'];\n" }));
+    assert.deepEqual([code, said.split('\n')], [0, [
+      'repeat: src/api.js:1 takes a request once, and nothing here sends one twice. See `siso repeat-drill`', 'drills: nothing left to do']]);
+  });
   test('may say why it needs none, and the reason is printed; not where people sign in, and not without a reason', async (t) => {
     const why = "export const none = 'this encrypts backups; nobody signs in';\n";
     const at = (code: string, text: string): string => repo(t, { 'src/auth.js': code, 'drills/sign-in.mjs': text });
@@ -250,8 +255,10 @@ const siso = (...args: readonly string[]): Promise<{ readonly status: number | n
   p.once('close', (status) => { ok({ status, text }); });
 });
 test('each drill can be run alone on a file that describes a program, and says what such a file needs', async (t) => {
-  for (const [verb, kind, all, needs] of [['sign-in-drill', 'site', 24, 'home and start: '], ['pay-drill', 'shop', 15, 'webhook, states ']] as const) {
-    const example = join(EXAMPLES, `${kind === 'site' ? 'sign-in-site' : 'pay-shop'}/drill.mjs`), wrong = join(EXAMPLES, '../drills.ts');
+  for (const [verb, kind, all, needs] of [['sign-in-drill', 'site', 24, 'home and start: '], ['pay-drill', 'shop', 15, 'webhook, states '],
+    ['repeat-drill', 'program', 5, 'start: ']] as const) {
+    const folder = { site: 'sign-in-site', shop: 'pay-shop', program: 'repeat-site' }[kind];
+    const example = join(EXAMPLES, folder, 'drill.mjs'), wrong = join(EXAMPLES, '../drills.ts');
     const [good, none, other] = await Promise.all([siso(verb, example), siso(verb), siso(verb, wrong)]);
     assert.deepEqual([good.status, good.text.split('\n').at(-2)], [0, `${verb}: all ${all} right`], good.text);
     assert.deepEqual(none, { status: 2, text: `usage: siso ${verb} <${kind} file>\nTo write one, copy ${example}\n` });

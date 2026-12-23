@@ -4,8 +4,8 @@ import { request } from 'node:http';
 import { isRecord, parseJson } from '../../contract/contract.api.ts';
 
 export interface Answer { readonly status: number; readonly ok: boolean; readonly body: unknown }
-/** One visitor asks the site something. The drill keeps their cookies. */
-export type Ask = (method: string, path: string, body?: unknown) => Promise<Answer>;
+/** One visitor asks the site something, with headers of their own if they like. The drill keeps their cookies. */
+export type Ask = (method: string, path: string, body?: unknown, more?: Readonly<Record<string, string>>) => Promise<Answer>;
 export interface Person { readonly email: string; readonly password: string }
 const SHOWN = 200, DAY = 86_400_000;
 
@@ -53,11 +53,11 @@ export class Visitor {
     if (value === '' || /;\s*max-age=-?0*(?:;|$)/i.test(line) || until < Date.now()) this.cookies.delete(name); else this.cookies.set(name, value);
   }
 
-  readonly ask: Ask = (method, path, body) => new Promise((ok, no) => {
+  readonly ask: Ask = (method, path, body, more) => new Promise((ok, no) => {
     const bytes = body === undefined ? undefined : Buffer.from(JSON.stringify(body));
     const { address } = this, claimed = this.lies ? `10.9.${randomInt(256)}.${randomInt(256)}, ` : '';
     const headers: Record<string, string | number> = {
-      'x-forwarded-for': claimed + address, 'x-real-ip': address, 'cf-connecting-ip': address, 'x-forwarded-proto': 'https',
+      'x-forwarded-for': claimed + address, 'x-real-ip': address, 'cf-connecting-ip': address, 'x-forwarded-proto': 'https', ...more,
     };
     if (method !== 'GET') headers['origin'] = this.at.home; // as every browser does; a careful site refuses whoever comes from elsewhere
     if (this.host !== undefined) { headers['host'] = this.host; headers['x-forwarded-host'] = this.host; }
