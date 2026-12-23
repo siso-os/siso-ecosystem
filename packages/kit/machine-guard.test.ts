@@ -89,27 +89,34 @@ test('no node, a missing file or a crash never lets a call through unjudged', (t
   assert.equal(hook(repo, home).said, 'own bash-guard', 'half an install is no install');
 });
 
-test('only a tagged release on main that passes its trial is installed; a delivery renews an install and never moves it back', (t) => {
-  const home = tmp(t, 'machine-home'), kit = kitWith(t, '3.20.0', '3.21.0'), said = (): string => hook(checkout(t, '1.0.0'), home).said;
-  assert.equal(installMachineGuard(kit, home, { refresh: true }).reason, 'NOT_INSTALLED', 'a delivery never installs by itself');
-  assert.equal(installMachineGuard(kit, home, { ref: 'v3.20.0' }).version, '3.20.0');
-  assert.equal(installMachineGuard(kit, home, { ref: 'v3.21.0', refresh: true }).reason, 'INSTALLED');
-  assert.equal(said(), 'release-3.21.0 bash-guard');
-  assert.equal(installMachineGuard(kit, home, { ref: 'v3.20.0', refresh: true }).reason, 'AHEAD');
-  assert.equal(installMachineGuard(kit, home, { refresh: true }).reason, 'RENEWED');
+test('only the newest tagged release on main that passes its trial is installed; a delivery renews an install; nothing moves it back', (t) => {
+  const home = tmp(t, 'machine-home'), kit = kitWith(t, '3.20.0'), said = (): string => hook(checkout(t, '1.0.0'), home).said;
+  const release = (v: string, body: string): void => {
+    put(kit, '.agents/hooks/command-guard.ts', body);
+    git(kit, 'add', '-A');
+    git(kit, 'commit', '-q', '-m', v);
+    git(kit, 'tag', `v${v}`);
+  };
+  const land = (): void => git(kit, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+  assert.equal(installMachineGuard(kit, home, { renew: 'v3.20.0' }).reason, 'NOT_INSTALLED', 'a delivery never installs by itself');
+  assert.equal(installMachineGuard(kit, home).version, '3.20.0');
+  release('3.100.0', says('release-3.100.0'));
+  assert.match(installMachineGuard(kit, home, { renew: 'v3.100.0' }).reason, /^NOT_A_RELEASE/, 'a tag that is not on origin/main');
+  land();
+  assert.equal(installMachineGuard(kit, home, { renew: 'v3.100.0' }).reason, 'INSTALLED');
+  assert.equal(said(), 'release-3.100.0 bash-guard');
+  assert.equal(installMachineGuard(kit, home, { renew: 'v3.20.0' }).reason, 'AHEAD');
+  assert.equal(installMachineGuard(kit, home).reason, 'RENEWED');
+  assert.equal(installMachineGuard(kitWith(t, '3.99.0'), home).reason, 'AHEAD', 'a kit whose newest release is older');
   put(kit, 'x', '');
   git(kit, 'add', '-A');
   git(kit, 'commit', '-q', '-m', 'no tag');
-  assert.match(installMachineGuard(kit, home, { ref: 'HEAD' }).reason, /^NOT_A_RELEASE/);
-  git(kit, 'tag', 'v3.22.0');
-  assert.match(installMachineGuard(kit, home, { ref: 'v3.22.0' }).reason, /^NOT_A_RELEASE/, 'a tag that is not on origin/main');
-  put(kit, '.agents/hooks/command-guard.ts', 'process.exitCode = 0;');
-  git(kit, 'add', '-A');
-  git(kit, 'commit', '-q', '-m', 'lets everything through');
-  git(kit, 'tag', 'v3.23.0');
-  git(kit, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
-  assert.match(installMachineGuard(kit, home).reason, /^TRIAL_FAILED/);
-  assert.equal(said(), 'release-3.21.0 bash-guard', 'a refused install changes nothing');
+  land();
+  assert.match(installMachineGuard(kit, home, { renew: 'HEAD' }).reason, /^NOT_A_RELEASE/);
+  release('3.101.0', 'process.exitCode = 0;');
+  land();
+  assert.match(installMachineGuard(kit, home).reason, /^TRIAL_FAILED/, 'a guard that lets everything through');
+  assert.equal(said(), 'release-3.100.0 bash-guard', 'a refused install changes nothing');
   assert.ok(readdirSync(dirname(machineGuardDir(home))).length <= 3, 'the copy in use, the one before it and the link');
 });
 

@@ -236,7 +236,7 @@ export function deliverEdge(repo: string, opts: DeliverOptions = {}): DeliverRes
   } finally { kit.cleanup(); }
 }
 /** `siso deliver <client-dir> [--ref <40-hex|vX.Y.Z>] [--dry-run] [--skip-verify]`: prints DeliverResult JSON; exit 0 ok, 1 refused, 2 usage.
- *  `siso deliver --machine [--ref vX.Y.Z]` installs that release's guard for every checkout on this machine (machine-guard.ts); once it
+ *  `siso deliver --machine` installs the newest release's guard for every checkout on this machine (machine-guard.ts); once it
  *  is there, each delivery of a release renews it. */
 export function deliverMain(args: readonly string[], home: string = homedir()): number {
   let parsed;
@@ -245,13 +245,13 @@ export function deliverMain(args: readonly string[], home: string = homedir()): 
     parsed = parseArgs({ args: [...args], allowPositionals: true, options: { 'dry-run': flag, 'skip-verify': flag, machine: flag, ref: { type: 'string' } } });
   } catch (e) { process.stderr.write(`siso deliver: ${e instanceof Error ? e.message : String(e)}\n`); return 2; }
   const target = parsed.positionals[0];
-  if (parsed.values.machine === true && target === undefined) {
-    const got = installMachineGuard(KIT_ROOT, home, { ref: parsed.values.ref });
+  if (parsed.values.machine === true && target === undefined && parsed.values.ref === undefined) {
+    const got = installMachineGuard(KIT_ROOT, home);
     process.stdout.write(`${JSON.stringify(got, null, 2)}\n`);
     return got.ok ? 0 : 1;
   }
   if (target === undefined) {
-    process.stderr.write('usage: siso deliver <client-dir> [--ref <40-hex|vX.Y.Z>] [--dry-run] [--skip-verify]\n       siso deliver --machine [--ref vX.Y.Z]\n'
+    process.stderr.write('usage: siso deliver <client-dir> [--ref <40-hex|vX.Y.Z>] [--dry-run] [--skip-verify]\n       siso deliver --machine\n'
       + '  env: SISO_DELIVER_ENV=VAR1,VAR2 adds allowlisted env vars for child commands\n');
     return 2;
   }
@@ -259,7 +259,7 @@ export function deliverMain(args: readonly string[], home: string = homedir()): 
   const res = deliverEdge(resolve(target), { ref, dryRun, skipVerify });
   process.stdout.write(`${JSON.stringify(res, null, 2)}\n`);
   if (dryRun !== true && ref !== undefined && res.ref !== undefined) {
-    const guard = installMachineGuard(KIT_ROOT, home, { ref: res.ref, refresh: true });
+    const guard = installMachineGuard(KIT_ROOT, home, { renew: res.ref });
     if (guard.reason !== 'NOT_INSTALLED') process.stderr.write(`siso deliver: this machine's guard: ${guard.reason} ${guard.version ?? ''}\n`);
   }
   return res.ok ? 0 : 1;

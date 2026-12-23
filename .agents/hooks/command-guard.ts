@@ -495,7 +495,7 @@ const LINKS = /^(--?follow|--dereference(-recursive)?|-[a-zA-Z]*[LRH][a-zA-Z]*)$
 
 /** Whether the disk shows that a data glob (`*.json`) reaches no secret file: every folder it can select from is read, at any
  *  depth and by name, and none of the names it matches is a secret. False whenever that cannot be known: another machine, a path
- *  with an unresolved part, links followed, a folder that cannot be read, more than GLOB_CAP entries. The name decides then. */
+ *  with an unresolved part, a link to a folder, a folder that cannot be read, more than GLOB_CAP entries. The name decides then. */
 function dataClean(t: string, c: Cmd, ctx: Context, all: readonly Cmd[]): boolean {
   if (c.remote || c.cwd.startsWith('?') || !LOCAL_READERS.has(c.name)) return false;
   const args = c.cmd.slice(1);
@@ -520,12 +520,18 @@ function dataClean(t: string, c: Cmd, ctx: Context, all: readonly Cmd[]): boolea
     if (left-- <= 0) return false;
     if (d.name === '.git' || d.name === 'node_modules') return true;
     const file = join(dir, d.name);
-    return d.isDirectory() ? deep <= 1 || walk(file, deep - 1) : !names.some((re) => re.test(d.name)) || secretPath(file) === null;
+    // A link is what it points at: a file is judged by its own name too, and a folder leads out of what was read here.
+    if (d.isSymbolicLink() && statSync(file, { throwIfNoEntry: false })?.isDirectory() === true) return false;
+    if (d.isDirectory()) return deep <= 1 || walk(file, deep - 1);
+    const real = d.isSymbolicLink() && existsSync(file) ? realpathSync(file) : file;
+    return !names.some((re) => re.test(d.name)) || (secretPath(file) === null && secretPath(real) === null);
   });
   try {
     return roots.map((x) => absPath(x, c.cwd, ctx)).every((dir) => {
       const st = statSync(dir, { throwIfNoEntry: false });
-      return st === undefined || (st.isDirectory() ? walk(dir, args.includes('-maxdepth') && depth >= 1 ? depth : MAX_DEPTH) : secretPath(dir) === null);
+      if (st === undefined) return true;
+      const real = realpathSync(dir);
+      return st.isDirectory() ? walk(real, args.includes('-maxdepth') && depth >= 1 ? depth : MAX_DEPTH) : secretPath(dir) === null && secretPath(real) === null;
     });
   } catch { return false; }
 }

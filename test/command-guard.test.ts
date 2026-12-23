@@ -2,7 +2,7 @@
 // last, a DEV host passes, and with no host configured nothing is blocked by name. Fast enough to guard mutants.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -864,6 +864,20 @@ test('a data glob whose names reach a reader stops when the disk holds a secret 
     assert.notEqual(what("find . -maxdepth 2 -name '*.json' | xargs cat"), what("find . -maxdepth 3 -name '*.json' | xargs cat"), '-maxdepth bounds the look');
     assert.equal(what("find a -name '*.yaml' | xargs cat"), null, 'another extension');
     rmSync(join(home, 'a/b/credentials.json'));
+    // A link is judged by what it points at: a secret under a harmless name, or a folder outside what was read.
+    put('.env');
+    put('a/plain.txt');
+    symlinkSync(join(home, 'a/plain.txt'), join(home, 'a/b/fine.json'));
+    symlinkSync(join(home, 'gone'), join(home, 'a/b/dangling.json'));
+    assert.deepEqual(readers.filter((c) => what(c) !== null), [], 'links to nothing secret');
+    symlinkSync(join(home, '.env'), join(home, 'a/b/safe.json'));
+    assert.deepEqual(readers.filter((c) => what(c) === null), [], 'a link to an env file');
+    rmSync(join(home, 'a/b/safe.json'));
+    put('.docker/config.json');
+    symlinkSync(join(home, '.docker'), join(home, 'a/b/d'));
+    assert.deepEqual(readers.filter((c) => what(c) === null), [], 'a linked folder');
+    assert.notEqual(what("cat 'a/b/d/*.json'"), null, 'the folder named is itself a link');
+    rmSync(join(home, 'a/b/d'));
     for (let k = 0; k < 10_001; k++) writeFileSync(join(home, `n${k}`), '');
     assert.notEqual(what("find . -name '*.json' | xargs cat"), null, 'too many entries to read: the name decides');
   } finally {

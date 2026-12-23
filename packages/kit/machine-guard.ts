@@ -27,19 +27,20 @@ function trial(dir: string, home: string): string | null {
   return got[0] === 0 && got[1] === 2 ? null : `TRIAL_FAILED: git status gave ${got[0]} (want 0), cat .env gave ${got[1]} (want 2)`;
 }
 
-/** Install the guard of a release: a commit of `kitRoot` on origin/main that carries a version tag. `refresh` only renews an
- *  install that exists, and never moves it back. The switch is one rename, and the copy it replaces stays for calls under way. */
-export function installMachineGuard(kitRoot: string, home: string, opts: { readonly ref?: string | undefined; readonly refresh?: boolean } = {}): MachineGuard {
+/** Install the guard of a release: a commit of `kitRoot` on origin/main that carries a version tag, the newest one unless a
+ *  delivery names its own (`renew`, which only renews an install that exists). It never moves back. The switch is one rename,
+ *  and the copy it replaces stays for calls under way. */
+export function installMachineGuard(kitRoot: string, home: string, opts: { readonly renew?: string } = {}): MachineGuard {
   const link = machineGuardDir(home), parent = dirname(link);
   const now = existsSync(join(link, 'VERSION')) ? readFileSync(join(link, 'VERSION'), 'utf8').trim() : null;
-  if (opts.refresh === true && now === null) return { ok: true, reason: 'NOT_INSTALLED' };
-  const ref = opts.ref ?? git(kitRoot, 'describe', '--tags', '--abbrev=0', '--match', 'v*', 'refs/remotes/origin/main').out;
+  if (opts.renew !== undefined && now === null) return { ok: true, reason: 'NOT_INSTALLED' };
+  const ref = opts.renew ?? git(kitRoot, 'describe', '--tags', '--abbrev=0', '--match', 'v*', 'refs/remotes/origin/main').out;
   const sha = git(kitRoot, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`).out;
   const version = TAG.exec(git(kitRoot, 'tag', '--points-at', sha).out)?.[1];
   if (sha === '' || version === undefined || !git(kitRoot, 'merge-base', '--is-ancestor', sha, 'refs/remotes/origin/main').ok) {
     return { ok: false, reason: `NOT_A_RELEASE: ${ref} is not a tagged commit on origin/main` };
   }
-  if (opts.refresh === true && now !== null && now.localeCompare(version, 'en', { numeric: true }) > 0) return { ok: true, reason: 'AHEAD', version: now };
+  if (now !== null && now.localeCompare(version, 'en', { numeric: true }) > 0) return { ok: true, reason: 'AHEAD', version: now };
   mkdirSync(parent, { recursive: true, mode: 0o700 });
   const dir = mkdtempSync(join(parent, `guard-${version}-`));
   const fail = (reason: string): MachineGuard => { rmSync(dir, { recursive: true, force: true }); return { ok: false, reason, version }; };
