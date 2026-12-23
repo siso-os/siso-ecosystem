@@ -48,8 +48,8 @@ A change to enforcement code (`PLANE_PATHS` in `packages/teeth`, minus `docs/`) 
 
 1. **Rate before building:** score the 10 pillars from live receipts and probes on disk; work the lowest-scoring
    high-leverage pillar rather than polishing strong gates.
-2. **Delete first:** the source budget in `shape-budget.json` never grows (cut as much as you add), and a slice over its
-   byte budget drops the gates tier below T3. Name what each change retires.
+2. **Delete first:** name what each change retires. A slice over its byte budget drops the gates tier below T3. The total
+   line budget no longer blocks a change (`enforceSourceLines: false` in `shape-budget.json`).
 3. **Standardized pack over bespoke apps:** generalize proven primitives (EDG domain compiler, integer money ledger,
    capability RBAC, idempotency outbox, fail-closed cost cap, pack contract) so an agent enters a new industry from one
    verified seed.
