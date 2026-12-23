@@ -400,6 +400,16 @@
    "q": "the temp folder keeps growing",
    "also": "temp files cleanup",
    "problem": "foundations/what-is-left-behind"
+  },
+  {
+   "q": "how can I try our checkout without spending real money",
+   "also": "stripe webhook test mock refund",
+   "problem": "trust/taking-a-payment"
+  },
+  {
+   "q": "the program notices that a test is running and acts nicer",
+   "also": "test detection defeat device",
+   "problem": "truth/passing-without-doing"
   }
  ],
  "elsewhere": [
