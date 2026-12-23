@@ -17,7 +17,10 @@ const tmp = (t: TestContext, name: string): string => {
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
 };
-const put = (dir: string, file: string, body: string): void => { mkdirSync(dirname(join(dir, file)), { recursive: true }); writeFileSync(join(dir, file), body); };
+const put = (dir: string, file: string, body: string): void => {
+  mkdirSync(dirname(join(dir, file)), { recursive: true });
+  writeFileSync(join(dir, file), body);
+};
 const git = (cwd: string, ...args: string[]): void => {
   const r = spawnSync('git', ['-c', 'user.name=k', '-c', 'user.email=k@localhost.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
@@ -45,7 +48,7 @@ function checkout(t: TestContext, version: string, lock = 'kit.lock'): string {
   return dir;
 }
 const hook = (repo: string, home: string, entry = 'bash-guard', extra: Record<string, string> = {}, command = 'ls') => {
-  const args = existsSync(join(repo, `.agents/hooks/${entry}.sh`)) ? [join(repo, `.agents/hooks/${entry}.sh`)] : [join(repo, '.agents/hooks/guard.sh'), entry];
+  const thin = join(repo, `.agents/hooks/${entry}.sh`), args = existsSync(thin) ? [thin] : [join(repo, '.agents/hooks/guard.sh'), entry];
   const r = spawnSync('/bin/sh', args, { encoding: 'utf8', input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd: repo }),
     env: { PATH: process.env['PATH'], HOME: home, CLAUDE_PROJECT_DIR: repo, ...extra } });
   return { status: r.status, said: r.stderr };
@@ -65,8 +68,9 @@ test('every checkout runs the installed release, an old one too; its own copy ru
   assert.deepEqual(hook(old, home, 'block-sleep', node), { status: 0, said: '' }, 'a rule that is gone stops nothing');
   assert.equal(hook(old, home, 'stop-verify', node).said, 'own stop-verify');
   assert.equal(hook(old, home, 'bash-guard', { ...node, CLAUDE_PROJECT_DIR: home }).said, 'own bash-guard', 'a copy outside the session project, as in a test');
-  for (const [version, who] of [['3.19.9', 'release-3.20.0'], ['3.20.0', 'release-3.20.0'], ['3.20.1', 'own'], ['3.100.0', 'own'], ['4.0.0', 'own'], ['x', 'release-3.20.0'],
-    ['3.21', 'release-3.20.0'], ['* 9', 'release-3.20.0']] as const) {
+  const picks = { '3.19.9': 'release-3.20.0', '3.20.0': 'release-3.20.0', '3.20.1': 'own', '3.100.0': 'own', '4.0.0': 'own', x: 'release-3.20.0',
+    '3.21': 'release-3.20.0', '* 9': 'release-3.20.0' };
+  for (const [version, who] of Object.entries(picks)) {
     for (const lock of ['kit.lock', 'package.json']) assert.equal(hook(checkout(t, version, lock), home).said, `${who} bash-guard`, `${lock} ${version}`);
   }
 });

@@ -56,6 +56,7 @@ export function installMachineGuard(kitRoot: string, home: string, opts: { reado
   const last = now === null ? '' : readlinkSync(link);
   symlinkSync(basename(dir), `${dir}.link`);
   renameSync(`${dir}.link`, link);
-  for (const d of readdirSync(parent)) if (d.startsWith('guard-') && d !== basename(dir) && d !== last) rmSync(join(parent, d), { recursive: true, force: true });
+  const spent = readdirSync(parent).filter((d) => d.startsWith('guard-') && d !== basename(dir) && d !== last);
+  for (const d of spent) rmSync(join(parent, d), { recursive: true, force: true });
   return { ok: true, reason: now === version ? 'RENEWED' : 'INSTALLED', version, node: join(link, 'node') };
 }

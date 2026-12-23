@@ -241,8 +241,9 @@ export function deliverEdge(repo: string, opts: DeliverOptions = {}): DeliverRes
 export function deliverMain(args: readonly string[], home: string = homedir()): number {
   let parsed;
   const flag = { type: 'boolean' } as const;
-  try { parsed = parseArgs({ args: [...args], allowPositionals: true, options: { 'dry-run': flag, 'skip-verify': flag, machine: flag, ref: { type: 'string' } } }); }
-  catch (e) { process.stderr.write(`siso deliver: ${e instanceof Error ? e.message : String(e)}\n`); return 2; }
+  try {
+    parsed = parseArgs({ args: [...args], allowPositionals: true, options: { 'dry-run': flag, 'skip-verify': flag, machine: flag, ref: { type: 'string' } } });
+  } catch (e) { process.stderr.write(`siso deliver: ${e instanceof Error ? e.message : String(e)}\n`); return 2; }
   const target = parsed.positionals[0];
   if (parsed.values.machine === true && target === undefined) {
     const got = installMachineGuard(KIT_ROOT, home, { ref: parsed.values.ref });
