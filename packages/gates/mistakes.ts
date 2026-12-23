@@ -131,8 +131,8 @@ function unset(said: string, code: string, open: number, close: number): Lost | 
   for (let depth = 0; end < code.length && depth >= 0; end++) depth += '([{'.includes(code[end] ?? '') ? 1 : ')]}'.includes(code[end] ?? '') ? -1 : 0;
   if (no) return { key, from, to, end };
   const other = /^[\s;]*else\b/.exec(code.slice(to + 1, end)), at = to + (other?.[0].length ?? 0);
-  if (other) return { key, from: at + 1, to: at + 1 + branch(said, code, at).length, end };
-  return /\breturn\b[^;]*;?\s*$/.test(code.slice(from, to)) ? { key, from: to + 1, to: end, end } : null;
+  if (other) return { key, from: at, to: at + 1 + branch(said, code, at).length, end };
+  return /\breturn\b[^;]*;?\s*$/.test(code.slice(from, to)) ? { key, from: to, to: end, end } : null;
 }
 
 const COMPLETED = /(['"`])checkout\.session\.completed\1/g;

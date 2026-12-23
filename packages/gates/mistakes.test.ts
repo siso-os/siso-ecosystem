@@ -166,7 +166,22 @@ describe('mistakes we have already paid for', () => {
     each([], "const p = Object.fromEntries(line.split(',').map((x) => x.split('=')));",
       `const jar = Object.fromEntries(cookie.split(';').map((x) => x.split('=')));\n${sum}`,
       `const all = header.split(',').map((x) => x.split('=')).filter(([k]) => k === 'v1');\n${sum}`,
-      `const row = Object.fromEntries(line.split(',').map((x) => [x[0], x.slice(2)]));\n${sum}`);
+      `const row = Object.fromEntries(line.split(',').map((x) => [x[0], x.slice(2)]));\n${sum}`,
+      `const row = Object.fromEntries(rows);\nconst all = h.split(',').map((x) => x.split('='));\n${sum}`);
+  });
+
+  it('says where the money is lost and how to stop it', () => {
+    const told = (text: string): string[] => knownMistakes('src/a.ts', text).flatMap((m) => [`${m.line}-${m.end}`, m.message, m.fix]);
+    assert.deepEqual(told('\nif (\n  !env.PAY_KEY\n) markPaid(order);'), ['2-4', 'while env.PAY_KEY is not set, this counts an order as paid, and nobody has paid',
+      'Stop the program at the start, or answer 503, when the key is missing. A test sets a made-up key and talks to a pretend payment company. '
+      + 'When an old test orders without paying, change that test.']);
+    assert.deepEqual(told("\nif ('checkout.session.completed' ===\n  type) ship(order);"), ['2-2',
+      'the buyer has finished the page, but the money may still be on its way: nothing here reads payment_status',
+      "Hand over when `session.payment_status` is not 'unpaid', and do the same on `checkout.session.async_payment_succeeded`. "
+      + 'A bank payment finishes the page days before the money comes, or never pays.']);
+    assert.deepEqual(told("createHmac('sha256', secret);\nconst p = Object.fromEntries(\n  h.split(',').map((x) => x.split('=')));"), ['2-3',
+      'a signature header may hold two v1 parts, and this keeps only the last one',
+      'Keep every v1 part, and accept the message when one of them matches. While you change the secret, both the old and the new one sign.']);
   });
 
   it('finds a check that turns real people away, wherever the name of the field stands', () => {
