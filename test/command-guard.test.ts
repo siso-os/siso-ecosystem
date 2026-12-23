@@ -832,7 +832,7 @@ test('the enforcement plane keeps the hooks and gate config, and leaves ordinary
 
 // ---- 23 Dec 2026: a week of real stops. A filter by data extension is judged by what is on disk, and a program that shows nothing is no reader ----
 test('a data glob whose names reach a reader stops when the disk holds a secret it matches, and passes when it holds none', () => {
-  const home = mkdtempSync(join(tmpdir(), 'bedrock-disk-'));
+  const home = mkdtempSync(join(tmpdir(), 'bedrock-disk-')), away = mkdtempSync(join(tmpdir(), 'bedrock-away-'));
   const put = (f: string): void => { mkdirSync(join(home, f, '..'), { recursive: true }); writeFileSync(join(home, f), ''); };
   const what = (command: string): string | null => {
     const p = parsePayload(JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd: home }));
@@ -873,9 +873,13 @@ test('a data glob whose names reach a reader stops when the disk holds a secret 
     symlinkSync(join(home, '.env'), join(home, 'a/b/safe.json'));
     assert.deepEqual(readers.filter((c) => what(c) === null), [], 'a link to an env file');
     rmSync(join(home, 'a/b/safe.json'));
-    put('.docker/config.json');
-    symlinkSync(join(home, '.docker'), join(home, 'a/b/d'));
-    assert.deepEqual(readers.filter((c) => what(c) === null), [], 'a linked folder');
+    mkdirSync(join(away, '.docker'));
+    writeFileSync(join(away, '.docker/config.json'), '');
+    symlinkSync(join(away, '.docker'), join(home, 'a/b/d'));
+    assert.deepEqual(readers.filter((c) => (what(c) === null) !== /\bfind /.test(c)), [], 'a linked folder: only find never enters one');
+    symlinkSync(join(away, '.docker'), join(home, 'a/b/d.json'));
+    assert.deepEqual(readers.filter((c) => what(c) === null), [], 'a linked folder that find itself picks and hands on');
+    rmSync(join(home, 'a/b/d.json'));
     assert.notEqual(what("cat 'a/b/d/*.json'"), null, 'the folder named is itself a link');
     rmSync(join(home, 'a/b/d'));
     // GLOB_CAP entries are read; one more and the name decides.
@@ -886,6 +890,7 @@ test('a data glob whose names reach a reader stops when the disk holds a secret 
     assert.notEqual(what("find many -name '*.json' | xargs cat"), null, 'too many entries to read: the name decides');
   } finally {
     rmSync(home, { recursive: true, force: true });
+    rmSync(away, { recursive: true, force: true });
   }
 });
 

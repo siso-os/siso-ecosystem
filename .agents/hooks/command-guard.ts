@@ -520,8 +520,9 @@ function dataClean(t: string, c: Cmd, ctx: Context, all: readonly Cmd[]): boolea
     if (left-- <= 0) return false;
     if (d.name === '.git' || d.name === 'node_modules') return true;
     const file = join(dir, d.name);
-    // A link is what it points at: a file is judged by its own name too, and a folder leads out of what was read here.
-    if (d.isSymbolicLink() && statSync(file, { throwIfNoEntry: false })?.isDirectory() === true) return false;
+    // A link is what it points at: a file is judged by its own name too, and a folder leads out of what was read here. Only find
+    // never enters one (LINKS above), so there it counts just when its own name is picked and handed on.
+    if (d.isSymbolicLink() && statSync(file, { throwIfNoEntry: false })?.isDirectory() === true) return c.name === 'find' && !names.some((re) => re.test(d.name));
     if (d.isDirectory()) return deep <= 1 || walk(file, deep - 1);
     const real = d.isSymbolicLink() && existsSync(file) ? realpathSync(file) : file;
     return !names.some((re) => re.test(d.name)) || (secretPath(file) === null && secretPath(real) === null);
