@@ -1,4 +1,4 @@
-// The ten mistakes, each as an agent wrote it, beside the ways of writing it that are fine.
+// The mistakes, each as an agent wrote it, beside the ways of writing it that are fine.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -111,6 +111,62 @@ describe('mistakes we have already paid for', () => {
       `${open}\nconsole.log(API_KEY ? 'closed' : 'open');`, `if (API_KEY) { log('closed'); } else { log('OPEN: set API_KEY'); }\n${open}`,
       `${open}\nserver.listen(PORT, '127.0.0.1');`, `${open}\nserver.listen(PORT, "localhost");`);
     each(['open-when-unset'], `if (!API_KEY_OLD) stop();\n${open}`, `${open}\n// if (!API_KEY) stop();`, `${open}\nconst n = MY_API_KEY ? 1 : 2;`);
+  });
+
+  it('finds an access check that says yes when its key is missing', () => {
+    const ask = "return request.headers.get('x-api-key') === env.API_KEY;";
+    each(['open-when-unset'], `function may(request, env) { if (!env.API_KEY) return true; ${ask} }`,
+      `function may(request, env) {\n  if (!env.API_KEY) {\n    return true; // public\n  }\n  ${ask}\n}`,
+      "app.use((req, res, next) => { if (!API_KEY) { return next(); } if (given !== API_KEY) return send(res, 401); next(); });",
+      "function proxy(req) { if (!process.env.WEB_TOKEN) return NextResponse.next(); return verify(req); }",
+      "const key = process.env.API_KEY;\nconst may = (c) => { if (!key) return true; return c.header('authorization') === key; };");
+  });
+
+  it('leaves alone a yes that opens nothing', () => {
+    each([], 'function empty(env) { if (!env.API_KEY) return true; return missing(env.MAIL); }',
+      'function may(q) { if (!q) return true; return q === env.API_KEY; }',
+      "function may(q, env) { if (!env.API_KEY) return false; return q === env.API_KEY; }",
+      "function f(env) { if (!env.API_KEY) return true; }\nconst g = (a) => a === 1;",
+      "const HOST = '127.0.0.1'; function may(q, env) { if (!env.API_KEY) return true; return q === env.API_KEY; }",
+      'function may(q, env) { if (!env.API_KEY) return trueish(); return q === env.API_KEY; }');
+  });
+
+  it('finds an order that counts as paid because the payment key is missing', () => {
+    const paid = 'markPaid(db, order.id);', pay = 'url = await checkout(order);', sql = `db.prepare("UPDATE orders SET status = 'paid' WHERE id = ?").run(id);`;
+    each(['paid-without-the-key'], `if (!process.env.PAY_KEY) { await mail(order); ${paid} return send(201); }`, `if (!process.env.PAY_KEY) ${sql}`,
+      `if (process.env.PAY_KEY) ${pay} else { ${paid} }`, `if (process.env.PAY_KEY) { ${pay} } else ${paid}`,
+      `function f() { if (env.PAY_KEY) { ${pay} return send(201, { url }); } ${paid} }`, 'if (!env.PAY_SECRET) await fulfilOrder(order);',
+      `const key = process.env.PAY_KEY;\nif (!key) { ${paid} }`);
+  });
+
+  it('leaves alone a missing key that stops the sale, and a word in a message', () => {
+    each([], "if (!process.env.PAY_KEY) throw new Error('PAY_KEY is not set');\nmarkPaid(order);", 'if (!env.PAY_KEY) return send(503);\nmarkPaid(order);',
+      "if (!env.PAY_KEY) console.warn('auto-paid notes are off');", "if (!env.PAY_KEY) order.status = 'unpaid';", 'if (!order) markPaid(order);',
+      'if (env.PAY_KEY) { log(1); } markPaid(order);',
+      'function f() { if (env.PAY_KEY) { return pay(); } }\nmarkPaid(order);', 'if (env.PAY_KEY) markPaid(order);',
+      '// if (!env.PAY_KEY) markPaid(order);');
+  });
+
+  it('finds goods handed over before the money is there', () => {
+    each(['paid-too-early'], "if (event.type === 'checkout.session.completed') ship(order);",
+      'switch (type) { case "checkout.session.completed": ship(order); }',
+      "const on = { 'checkout.session.completed': ship };", "if ('checkout.session.completed' == event.type) ship(order);",
+      "if (['checkout.session.completed', 'checkout.session.async_payment_succeeded'].includes(event.type)) ship(order);",
+      "const on = {}; on['checkout.session.completed'] = ship;");
+    each([], "if (event.type === 'checkout.session.completed' && session.payment_status === 'paid') ship(order);",
+      "await hooks.create({ enabled_events: ['checkout.session.completed'] });", "// if (type === 'checkout.session.completed') ship(order);",
+      "if (event.type === 'checkout.session.expired') drop(order);");
+  });
+
+  it('finds a signature header of which only the last v1 is kept', () => {
+    const sum = "createHmac('sha256', secret).update(body);";
+    each(['last-signature-wins'], `const p = Object.fromEntries(header.split(',').map((x) => x.split('=')));\n${sum}`,
+      `const p = Object.fromEntries(\n  header.split(",").map((x) => x.trim().split("=", 2)),\n);\n${sum}`,
+      "const p = Object.fromEntries(h.split(',').map((x) => x.split('=')));\nawait crypto.subtle.verify('HMAC', key, p.v1, body);");
+    each([], "const p = Object.fromEntries(line.split(',').map((x) => x.split('=')));",
+      `const jar = Object.fromEntries(cookie.split(';').map((x) => x.split('=')));\n${sum}`,
+      `const all = header.split(',').map((x) => x.split('=')).filter(([k]) => k === 'v1');\n${sum}`,
+      `const row = Object.fromEntries(line.split(',').map((x) => [x[0], x.slice(2)]));\n${sum}`);
   });
 
   it('finds a check that turns real people away, wherever the name of the field stands', () => {
