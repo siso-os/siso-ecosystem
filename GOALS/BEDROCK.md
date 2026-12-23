@@ -92,22 +92,41 @@ Two things keep it honest:
 - **It should free the smarter models that come next.** Give them knowledge, tools and proof. Remove any rule that only
   made up for a weaker model.
 
-## Where it stands on 22 December 2026
+## Where it stands on 23 December 2026
 
-The parts exist. They were built separately and are not joined yet.
+Found, checked and sent out: that part works, and it runs by itself. Choosing the next question and answering it still takes
+somebody who sits down to do it.
 
 | Part | Today | What is missing |
 |---|---|---|
-| God Questions | The eleven above, broken into 123 problems. 5 experiments run in `GOD-QUESTIONS/registry/`. A bank of more than 1,600 questions is kept outside this repo | Most of the bank is about AI agents, and little of it is about everyday software |
-| The map | `GOALS/map/`: every problem has its ideal, and all of them have a first answer with its proof | None of these is final: each one says what is still missing and what to try next. What was asked is written down on each machine, in `~/.siso/asked.jsonl`, and not yet brought together |
-| Knowledge | `corpus/`, `FIRST-PRINCIPLES-OS.md`, `docs/adr/`, searched with `node bin/siso.ts ask`. It also shows what people outside say, as leads, from `~/.siso/ask-feeds/*.jsonl` (row format: `packages/kb/feeds.ts`) | Most ordinary software questions are not covered yet, and new research does not always arrive |
-| Experiments | `packages/radar`, `packages/bench`, `IMPOSSIBLE-GOALS.json` | Most questions have no experiment yet |
-| Checks | `rules.json`, `packages/gates`, `packages/truth` | The strongest part so far |
+| God Questions | The eleven above, broken into 126 problems. Every one has its ideal and a first answer: 81 are held by a check or in use, 42 were measured, 3 are only somebody's word | None is final. A bank of more than 1,600 questions is kept outside this repo and has not been compared with the map |
+| Knowledge | `corpus/`, `docs/adr/` and the map, searched with `node bin/siso.ts ask`. It also shows what people outside say, as leads, from `~/.siso/ask-feeds/*.jsonl` (row format: `packages/kb/feeds.ts`) | Agents rarely ask, and what they asked stays on each machine in `~/.siso/asked.jsonl` |
+| Experiments | The same ticket given to agents with and without an answer, and a hidden scorer: S19-038 to S19-062 | One model built nearly everything. No second maker has repeated the main results |
+| Checks | Ten mistakes are looked for in every changed line. `siso drills` tries to break into a sign-in on the running program, and `siso pay-drill` pays, fails to pay and asks for the money back | The payment drill still needs a file that says how the shop is used |
+| Reaching every repo | A check that lands becomes a release by itself, and repos on the kit take it by themselves: the busy ones within about an hour, the small ones once a day | A product that is not on the kit hears nothing |
 | Packages and infrastructure | `packages/`, with the client guide in [Build on Bedrock](BUILD-ON-BEDROCK.md) | Few products run them yet |
-| Reaching every agent | The kit reaches projects that adopt it | Most agents never meet the knowledge at all |
 
 The real test: give two equal agents the same hard task, one with Bedrock and one without. The one with Bedrock should
-build something better, faster, with fewer mistakes. **First measured on 22 December 2026, on small projects with one model.**
-Being able to ask Bedrock made no difference: 8 of 24 hard tickets against 7. The same knowledge as a check that runs with the
-tests took it to 19, and on a project the rules had never seen from 0 of 32 to 27 (S19-038 to S19-041 in
-`corpus/strata/19-agents-at-work.json`). So an answer that a script can check becomes a check.
+build something better, faster, with fewer mistakes. Measured on 22 and 23 December 2026, on small projects:
+
+| What the agents had | Without | With |
+|---|---|---|
+| They could ask Bedrock | 7 of 24 hard tickets right | 8 of 24 |
+| The same knowledge as a check that runs with the tests | 7 of 24 | 19 of 24 |
+| That check on a project its rules had never seen | 0 of 32 | 27 of 32 |
+| A payment that is tried on the running shop | 0 of 5 shops | 5 of 5 |
+| A sign-in that is tried on the running site | 0 of 5 sites | 5 of 5 |
+
+So knowledge that waits to be asked for changes little, and an answer that a script can check becomes a check. A check that is
+wrong once does harm: agents who caught it accusing right code stopped obeying it (S19-060).
+
+## How it gets better by itself, and where it still needs you
+
+1. An agent asks something, or a check fails in some repo. *By itself.*
+2. What had no good answer goes on a list, the most needed and weakest first: `node bin/siso.ts ask --next`. *By itself.*
+3. Somebody takes the top one, looks for the best answer outside, and tries it on agents who do not know they are watched. *By hand.*
+4. What held becomes a check with a planted mistake it must catch, or a line on the map with its proof. *By hand.*
+5. The change is tested, released and taken over by every repo on the kit. *By itself.*
+6. The next pull request in each repo meets the new check, and a wrong one shows there first. *By itself.*
+
+Steps 3 and 4 are the work. To take over, load the `siso-bedrock-owner` skill and start at "Pick it up again".

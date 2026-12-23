@@ -99,6 +99,11 @@
    ],
    "today": [
     {
+     "says": "Let the maker first write down ten things that exist only in this company's world, and build the page from two or three. The row of three equal cards went from 6 of 8 pages to none.",
+     "sure": "shown",
+     "from": "corpus/strata/19-agents-at-work.json#S19-061"
+    },
+    {
      "says": "They look alike because a model picks what is most common. Without guidance you get the same letters, the same purple and the same white.",
      "sure": "said",
      "from": "https://claude.com/blog/improving-frontend-design-through-skills"
@@ -119,11 +124,12 @@
      "from": "corpus/strata/19-agents-at-work.json#S19-015"
     }
    ],
-   "gap": "Our own products share their parts, and so they begin to look like one another.",
+   "gap": "With words and drawings covered nobody can tell whose page it is, whichever way it was made. Our own products share their parts, and begin to look like one another too.",
    "failed": [
-    "Asking another model for a fresh idea. Different models come up with much the same: https://arxiv.org/abs/2510.22954"
+    "Asking another model for a fresh idea. Different models come up with much the same: https://arxiv.org/abs/2510.22954",
+    "A list of forbidden styles. Eight pages went from one sameness to another, dark with orange, and two of them ran off the screen: corpus/strata/19-agents-at-work.json#S19-061"
    ],
-   "next": "Cover the name on ten of our pages and ask people whose they are. Rework the ones nobody can tell apart."
+   "next": "Give the maker the company's own photographs and words. Then let people, and not only models, say whose page it is, one page at a time."
   },
   {
    "id": "beauty/everyone",

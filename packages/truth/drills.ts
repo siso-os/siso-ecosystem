@@ -66,7 +66,9 @@ async function signInHere({ root, code, tests, known, file, sure }: Repo): Promi
 export const DRILLS: Readonly<Record<'sign-in' | 'pay', Drill>> = {
   'sign-in': {
     file: 'drills/sign-in.mjs',
-    sign: /\b(?:scrypt|bcrypt|argon2|pbkdf2)(?:\b|Sync\b|js\b|id\b|_)|['"](?:better-auth|next-auth|lucia|passport|@auth\/[\w-]+)(?:\/[\w/-]+)?['"]/,
+    // The word passport alone is also a picture, or what somebody travels with: only the package of that name counts.
+    sign: new RegExp(String.raw`\b(?:scrypt|bcrypt|argon2|pbkdf2)(?:\b|Sync\b|js\b|id\b|_)|['"](?:better-auth|next-auth|lucia|@auth/[\w-]+)(?:/[\w/-]+)?['"]`
+      + String.raw`|(?:from|require\(|import)\s*['"]passport['"]`),
     does: 'keeps passwords',
     door: /['"`][\w/.-]*\/(?:log-?in|sign-?in|sign-?up|register|sessions?|accounts?)\b|['"](?:better-auth|next-auth|lucia|passport)['"/]/i,
     near: /passw|session|cookie|forgot|log-?(?:in|out)|sign-?(?:in|up|out)|forwarded-for|throttl|rate-?limit|attempts/i,

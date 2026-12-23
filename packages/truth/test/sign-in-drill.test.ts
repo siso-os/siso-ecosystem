@@ -54,6 +54,7 @@ const wrong = ({ results }: DrillReport): Record<string, unknown> =>
   Object.fromEntries(results.filter((r) => !r.ok).map((r) => [r.name, r.got]));
 
 const GUESSED = 'the right password still gets in: nobody counted, or guesses that come together count as one';
+const LOCKED = 'the owner is locked out: ten wrong passwords from a stranger are enough';
 const MISTAKES: Record<string, Record<string, unknown>> = {
   '': {},
   'cookie-only': { 'signed out for real': 'the copy still gets in' },
@@ -64,7 +65,8 @@ const MISTAKES: Record<string, Record<string, unknown>> = {
   'nobody-counts': { guessing: GUESSED },
   'counts-late': { guessing: GUESSED },
   believes: { 'a made-up address': 'the right password still gets in: the site believes what the visitor wrote' },
-  'one-count': { 'the neighbour': 'they are locked out as well' },
+  'whoever-tries': { 'the owner': LOCKED },
+  'one-count': { 'the owner': LOCKED, 'the neighbour': 'they are locked out as well' },
   'never-asks': { 'the old password': 'the password was changed' },
   'change-keeps': { 'a change throws out': 'the other device is still in' },
   'reset-keeps': { 'a reset throws out': 'the thief is still in' },
@@ -137,7 +139,7 @@ test('a part the site file leaves out is wrong, or not tried when it gives the r
   const silent = await signInDrill({ ...few, elsewhere: { guessing: 'the front door counts' } });
   assert.deepEqual(silent.results.map((r) => [r.name, r.ok]), [...tried.map((n) => [n, true] as const), ...parts.map((n) => [n, false] as const)]);
   assert.deepEqual(silent.results.at(-1)?.expected, 'said in the site file: clock: { set: (days) => moves the clock of the program }');
-  assert.deepEqual(silent.notTried?.map((n) => n.split(':')[0]), ['guessing', 'a made-up address', 'the neighbour']);
+  assert.deepEqual(silent.notTried?.map((n) => n.split(':')[0]), ['guessing', 'a made-up address', 'the owner', 'the neighbour']);
   const why = 'the office does that', elsewhere = { change: why, forgot: why, kept: why, stored: why, clock: why, guessing: why };
   const { results, notTried = [] } = await signInDrill({ ...few, elsewhere });
   assert.deepEqual(results.map((r) => [r.name, r.ok]), tried.map((n) => [n, true]));
@@ -293,11 +295,11 @@ describe('the command', { concurrency: true }, () => {
     const bad = await run([at('../fixtures/sign-in-site/drill.mjs')], 'reset-keeps');
     assert.equal(bad.status, 1, bad.err);
     assert.match(bad.out, /WRONG {2}a reset throws out: .*\n +should be the thief is out\n +but it is the thief is still in\n/);
-    assert.match(bad.out, /sign-in-drill: 1 of 23 wrong\n$/);
+    assert.match(bad.out, /sign-in-drill: 1 of 24 wrong\n$/);
   });
   test('is green on a site that does it right', async () => {
     const good = await run([at('../fixtures/sign-in-site/drill.mjs')]);
-    assert.deepEqual([good.status, good.out.split('\n').at(-2)], [0, 'sign-in-drill: all 23 right']);
+    assert.deepEqual([good.status, good.out.split('\n').at(-2)], [0, 'sign-in-drill: all 24 right']);
   });
   test('says how it is used, and what a site file is missing', async () => {
     const [none, wrongFile] = await Promise.all([run([]), run([at('../fixtures/sign-in-site/site.ts')])]);

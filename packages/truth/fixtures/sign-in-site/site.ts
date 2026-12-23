@@ -63,7 +63,7 @@ export function site(world: World, fault = ''): { readonly server: Server; reado
   async function signIn(q: IncomingMessage, email: string, password: string): Promise<Reply> {
     // The last address is the one our own server in front has added; whatever comes before it was written by the visitor.
     const at = String(q.headers['x-forwarded-for']).split(',').at(fault === 'believes' ? 0 : -1)?.trim();
-    const from = fault.startsWith('one-count') ? '' : `${known(email)} ${String(at)}`, tries = wrong.get(from) ?? 0;
+    const from = fault.startsWith('one-count') ? '' : `${known(email)} ${fault === 'whoever-tries' ? '' : String(at)}`, tries = wrong.get(from) ?? 0;
     if (tries >= (fault === 'one-count' ? TRIES * 5 : TRIES) && fault !== 'nobody-counts') return no(429, 'Too many tries.');
     if (fault !== 'counts-late') wrong.set(from, tries + 1); // before the password is checked: guesses that come together must count apart
     for (const user of users.values()) {

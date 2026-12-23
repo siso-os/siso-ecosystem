@@ -109,6 +109,8 @@ const MEND: Readonly<Record<string, string>> = {
   guessing: 'Count the tries for an account from one address, before you look at the password so that a hundred at once are counted too, and answer '
     + '429 from the tenth on, for some minutes.',
   'a made-up address': 'Count by the last address in X-Forwarded-For, which your own server in front wrote. A visitor can write the ones before it.',
+  'the owner': "Count for the account together with the visitor's address. Behind a server in front that is the last one in X-Forwarded-For: the connection "
+    + 'itself comes from that server for everybody, and then a stranger can keep the owner out all day long.',
   'the neighbour': 'Count for the account that is tried and the address it is tried from, never for everybody.',
 };
 
@@ -123,7 +125,7 @@ class Drill {
   readonly results: DrillResult[] = []; readonly notTried: string[] = [];
   /** What the site file does not say yet. It comes last, after what is wrong with the program. */
   private readonly unsaid: DrillResult[] = [];
-  private readonly site: Site; private readonly at: Place; private people = 0; private neighbour: Person | undefined;
+  private readonly site: Site; private readonly at: Place; private people = 0; private neighbour: Person | undefined; private victim: Person | undefined;
   /** Whether the hundred guesses have begun: until then nobody has tried too often. */
   private guessed = false;
   /** Everything that was asked and answered. */
@@ -256,6 +258,7 @@ class Drill {
     const guess = async (lies: boolean): Promise<boolean> => {
       const { who } = await this.joined(), thief = this.visitor(), tries = Array.from({ length: GUESSES }, (_, i) => ({ ...who, password: `${WRONG} ${i}` }));
       this.neighbour = (await this.joined()).who;
+      this.victim = who;
       thief.lies = lies;
       // All at once, as a thief does: whoever counts after checking the password counts them as one.
       await mapBounded(tries, GUESSES, (p) => this.site.signIn(thief.ask, p));
@@ -270,7 +273,10 @@ class Drill {
     if (!stopped) this.notTried.push('a made-up address: nobody was stopped before that');
     else await this.check('a made-up address', `${about}, and each claims another one in front of it in X-Forwarded-For`, 'they are stopped all the same',
       async () => (await guess(true) ? 'the right password still gets in: the site believes what the visitor wrote' : RIGHT));
-    const { neighbour } = this;
+    const { neighbour, victim } = this;
+    if (!stopped || victim === undefined) this.notTried.push('the owner: nobody was stopped before that');
+    else await this.check('the owner', `${about}, and the owner of that account signs in from elsewhere`, 'they get in', async () =>
+      (await this.getsIn(victim) ? RIGHT : 'the owner is locked out: ten wrong passwords from a stranger are enough'));
     if (neighbour === undefined) { this.notTried.push('the neighbour: nobody guessed here'); return; }
     await this.check('the neighbour', `${about}, and another customer signs in from elsewhere`, 'they get in', async () =>
       (await this.getsIn(neighbour) ? RIGHT : 'they are locked out as well'));
