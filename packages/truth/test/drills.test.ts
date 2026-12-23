@@ -196,6 +196,12 @@ server.on(`);
     saved(dir);
     assert.match(since(dir, bad).join('\n'), /^0\n[^]*\nsign-in-drill: all 21 right\ndrills: nothing left to do\n$/);
   });
+  test('that takes payments is told so again when a change touches them', (t) => {
+    const dir = repo(t, { 'src/pay.js': STRIPE, 'src/till.js': '' }), base = saved(dir);
+    writeFileSync(join(dir, 'src/till.js'), 'export const webhook = 1;\n');
+    saved(dir);
+    assert.match(since(dir, base).join('\n'), /^0\npay: src\/pay\.js:1 takes payments, and nothing here pays/);
+  });
   test('whose program cannot be tried there is told so on the page of the change, and is not held up', (t) => {
     const needs = SERVER.replace('const { PORT', "import { cake } from 'cake';\nconst { PORT");
     const dir = repo(t, { 'a.js': '', 'cake/index.js': 'export const cake = 1;\n' });

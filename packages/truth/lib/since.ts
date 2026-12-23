@@ -21,6 +21,7 @@ export function install(root: string, npm = 'npm'): string | null {
   if (!existsSync(join(root, 'package-lock.json'))) return 'its packages are not installed, and there is no package-lock.json to install them from';
   const r = spawnSync(npm, ['ci', '--no-audit', '--no-fund'], { cwd: root, encoding: 'utf8', timeout: MINUTES * 60_000 });
   if (r.status === 0) return null;
+  if (r.error !== undefined) return `\`npm ci\` failed: ${r.error.message}`; // there is no npm, or it took too long
   const errors = r.stderr.split('\n').filter((l) => /^npm err/i.test(l)).slice(0, LINES).join(' ');
-  return `\`npm ci\` failed: ${r.error?.message ?? errors}`;
+  return `\`npm ci\` failed: ${errors}`;
 }
