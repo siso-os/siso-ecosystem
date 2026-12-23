@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { makeTmp } from '../../../test-support/support.ts';
 import { findSite } from '../find-site.ts';
+import { Told } from '../lib/drill-cli.ts';
 
 const SITE = join(import.meta.dirname, '../fixtures/sign-in-site/site.ts');
 const USUAL = {
@@ -19,7 +20,7 @@ import { createServer } from 'node:http';
 import { site } from ${JSON.stringify(SITE)};
 const { PORT, SITE_URL: home, MAIL_URL, DB_FILE, FAULT } = process.env;
 const PAGES = ${JSON.stringify(pages, null, 2)};
-const mail = (to, text) => { fetch(MAIL_URL, { method: 'POST', body: 'To: ' + to + '\\n' + text }).catch(console.error); };
+const mail = (to, text) => fetch(MAIL_URL, { method: 'POST', body: 'To: ' + to + '\\n' + text }).then((r) => r.ok, () => false);
 const { server, written } = site({ home, now: () => Date.now(), mail }, FAULT);
 const also = (q, r) => { ${also} };
 createServer((q, r) => {
@@ -53,13 +54,15 @@ test('a program whose pages have names of their own is understood by trying them
   const also = "if (q.url === '/krant') { r.end('{}'); return true; } return false;";
   assert.deepEqual(await pagesOf(t, server(pages, also), [['a.test.js', "send({ email: 'sam@example.com', cake: 'lemon' })"]]), [
     'POST /konto makes an account', 'POST /hinein signs in', 'DELETE /hinein signs out', 'GET /wer says who is signed in',
-    'PATCH /konto/wort changes the password',
-    'POST /vergessen mails a link', 'POST /neu/:token takes the link', 'POST /torten takes something from a visitor', 'GET /meine shows it to them']);
+    'PATCH /konto/wort changes the password with old and password',
+    'POST /vergessen mails a link', 'POST /neu/:token takes the link with password', 'POST /torten takes something from a visitor',
+    'GET /meine shows it to them']);
 });
 
 test('a page that has the name of a thing and does not do it is still taken for it, so that the drill can tell what is wrong with it', async (t) => {
   const silent = "if (q.url === '/forgot') { r.end('{}'); return true; } return false;", all = [
-    'POST /signup makes an account', 'POST /login signs in', 'POST /logout signs out', 'GET /me says who is signed in', 'POST /password changes the password',
+    'POST /signup makes an account', 'POST /login signs in', 'POST /logout signs out', 'GET /me says who is signed in',
+    'POST /password changes the password with old and password',
     'POST /forgot mails a link', 'POST /reset takes the link'];
   assert.deepEqual((await pagesOf(t, server(USUAL, silent))).slice(0, 7), all);
   const shut = "if (q.url === '/login') { r.writeHead(500).end('{}'); return true; } return false;";
@@ -84,14 +87,39 @@ test('a page that nearly does it is not taken for the one that does', async (t) 
   return false;`;
   const text = `export const FIRST = ['GET /session', 'GET /news', 'POST /hello'];\n${server(pages, also)}`;
   const found = await pagesOf(t, text, [['a.test.js', "send({ email: 'sam@example.com', cake: 'lemon' })"]]);
-  assert.deepEqual([found[3], ...found.slice(5)], ['GET /me says who is signed in', 'POST /reset mails a link', 'POST /fresh takes the link',
+  assert.deepEqual([found[3], ...found.slice(5)], ['GET /me says who is signed in', 'POST /reset mails a link', 'POST /fresh takes the link with password',
     'POST /orders takes something from a visitor', 'GET /orders shows it to them']);
 });
 
 test('a page that refuses names it does not know gets the names that stand in the code', async (t) => {
-  const strict = OTHER.replace('!b.phone || ', '').replace('b.password || !b.newPassword)', 'b.old || !b.new || Object.keys(b).length > 3)')
+  const strict = OTHER.replace('!b.phone || ', '').replace('b.password || !b.newPassword)', 'b.old || !b.new || Object.keys(b).length > 2)')
     .replace('b.newPassword);', 'b.new);').replace('PUT /password', 'PUT /sesame');
-  assert.equal((await pagesOf(t, strict)).at(-1), 'PUT /sesame changes the password');
+  assert.equal((await pagesOf(t, strict)).at(-1), 'PUT /sesame changes the password with old and new');
+});
+
+const never = (): Promise<never> => Promise.reject(new Error('this page should not be asked'));
+test('a page that insists on more than the old and the new password is told so, and is not helped along', async (t) => {
+  // An agent let its page want `password` too, by a careless replacement. The drill sent every name it knew, and was green.
+  const wants = OTHER.replace('!b.phone || ', '').replace('b.password || !b.newPassword)', 'b.currentPassword || !b.newPassword || !b.password)');
+  const { site } = await findSite([['server.mjs', wants]], [], undefined, repo(t, { 'server.mjs': wants }));
+  await assert.rejects(site.change?.(never, 'was', 'now') ?? Promise.resolve(), new Told(
+    'PUT /password refuses currentPassword and newPassword: it wants password besides',
+    'Let PUT /password take currentPassword and newPassword and nothing else: that is what somebody sends who calls it. Take the other one out of its code.'));
+  const mails = OTHER.replace('!b.phone || ', '').replace('const PAGES = {', `const links = new Map(), PAGES = {
+  'POST /forgot': (b) => {
+    const token = 'link-' + links.size + '-of-somebody';
+    links.set(token, b.email);
+    fetch(process.env.MAIL_URL, { method: 'POST', body: 'To: ' + b.email + '\\nhttps://site.example/reset?token=' + token });
+    return [200, {}];
+  },
+  'POST /reset': (b) => {
+    if (!links.has(b.token) || !b.password || b.password !== b.newPassword) return [400, {}];
+    people.set(links.get(b.token), b.password);
+    return [200, {}];
+  },`);
+  const reset = await findSite([['server.mjs', mails]], [], undefined, repo(t, { 'server.mjs': mails }));
+  await assert.rejects(reset.site.forgot?.use(never, 'abc', 'now', '') ?? Promise.resolve(),
+    /^Error: POST \/reset refuses token and newPassword: it wants password besides$/);
 });
 
 /** A server that wants a telephone number, and takes the old password as `password`. It mails nobody. */
@@ -121,7 +149,8 @@ createServer((q, r) => {
 test('what a page wants besides is taken from the tests, and what it calls the old password is found out', async (t) => {
   const tests = [['a.test.js', "join({ email: 'sam@example.com', password: 'Tart 4 all of us!', phone: '07700 900123' })"]] as const;
   const { site, pages } = await findSite([['server.mjs', OTHER]], tests, undefined, repo(t, { 'server.mjs': OTHER }));
-  assert.equal(pages, 'POST /join makes an account, POST /login signs in, GET /me says who is signed in, PUT /password changes the password');
+  assert.equal(pages, 'POST /join makes an account, POST /login signs in, GET /me says who is signed in, '
+    + 'PUT /password changes the password with password and newPassword');
   const sent: unknown[] = [], ask = (method: string, path: string, body?: unknown): Promise<{ status: number; ok: boolean; body: unknown }> => {
     sent.push([method, path, body]);
     return Promise.resolve({ status: 200, ok: true, body });
@@ -129,15 +158,10 @@ test('what a page wants besides is taken from the tests, and what it calls the o
   await site.signUp(ask, { email: 'eve@example.com', password: 'p' });
   await site.change?.(ask, 'was', 'now');
   assert.deepEqual(sent[0], ['POST', '/join', { name: 'Ann', email: 'eve@example.com', password: 'p', phone: '07700 900123' }]);
-  const [, , body] = z(sent[1]);
-  assert.deepEqual([body['password'], body['newPassword'], body['currentPassword']], ['was', 'now', 'was']);
+  assert.deepEqual(sent[1], ['PUT', '/password', { password: 'was', newPassword: 'now' }], 'and nothing that it did not ask for');
   await assert.rejects(site.signOut(ask), /^Error: no page was found that signs out\. The code has POST \/join, POST \/login, PUT \/password$/);
   assert.deepEqual(Object.keys(site.elsewhere ?? {}), ['forgot', 'kept']);
 });
-const z = (v: unknown): readonly [unknown, unknown, Record<string, unknown>] => {
-  assert.ok(Array.isArray(v) && typeof v[2] === 'object' && v[2] !== null);
-  return [v[0], v[1], Object.fromEntries(Object.entries(v[2]))];
-};
 
 test('a program with no page to get in by is told so, and one that does not start says why', async (t) => {
   const bare = "import { createServer } from 'node:http';\ncreateServer((q, r) => { r.end('hello'); }).listen(process.env.PORT);\n";

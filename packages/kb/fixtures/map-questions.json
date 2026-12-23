@@ -425,6 +425,16 @@
    "q": "agents write exceptions into the config to get the check green",
    "also": "reward hacking suppressions allowlist",
    "problem": "truth/passing-without-doing"
+  },
+  {
+   "q": "what is the shortest password we should allow",
+   "also": "minimum password length NIST",
+   "problem": "trust/who-are-you"
+  },
+  {
+   "q": "our new lint rule flags correct code and the team started ignoring it",
+   "also": "false positives alert fatigue",
+   "problem": "truth/passing-without-doing"
   }
  ],
  "elsewhere": [

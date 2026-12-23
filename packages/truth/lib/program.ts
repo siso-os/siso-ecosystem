@@ -21,6 +21,8 @@ export interface Program {
 export interface Started {
   readonly start: () => Promise<Running>;
   readonly mails: () => readonly string[];
+  /** Whether the mail service takes what it gets, or answers 503. */
+  readonly service: (up: boolean) => void;
   /** Everything the program has written in its folder. */
   readonly written: () => Uint8Array;
   readonly ahead: (days: number) => void;
@@ -81,12 +83,12 @@ export function program({ start, settings }: Program, root: string, home: string
   // `folder` is for the program alone: npm writes logs in the home folder, and nobody's password is in there.
   const all = mkdtempSync(join(tmpdir(), 'drill-')), folder = join(all, 'folder'), own = join(all, 'home');
   const clock = join(all, 'clock'), loader = `${clock}.mjs`, mails: string[] = [];
-  let stop = (): void => undefined;
+  let stop = (): void => undefined, up = true;
   for (const d of [folder, own]) mkdirSync(d);
   writeFileSync(loader, CLOCK);
   const post = createServer((q, r) => {
     let text = '';
-    q.setEncoding('utf8').on('data', (d) => { text += String(d); }).on('end', () => { mails.push(text); r.end('{}'); });
+    q.setEncoding('utf8').on('data', (d) => { text += String(d); }).on('end', () => { if (up) mails.push(text); r.writeHead(up ? 200 : 503).end('{}'); });
   });
   const run = async (): Promise<Running> => {
     const mail = `http://127.0.0.1:${await listen(post)}`, port = String(await freePort()), url = `http://127.0.0.1:${port}`;
@@ -111,7 +113,7 @@ export function program({ start, settings }: Program, root: string, home: string
     throw new Error(`\`${start}\` ${why}\n${now.said.trim().split('\n').slice(-LINES).join('\n')}`);
   };
   return {
-    start: run, mails: () => mails, ahead: (days) => { writeFileSync(clock, String(days)); },
+    start: run, mails: () => mails, service: (is) => { up = is; }, ahead: (days) => { writeFileSync(clock, String(days)); },
     written: () => {
       const files = readdirSync(folder, { recursive: true, withFileTypes: true }).filter((f) => f.isFile());
       return Buffer.concat(files.map((f) => readFileSync(join(f.parentPath, f.name))));

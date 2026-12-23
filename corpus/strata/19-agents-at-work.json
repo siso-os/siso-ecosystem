@@ -869,6 +869,22 @@
     "coding agents",
     "controlled comparison"
    ]
+  },
+  {
+   "id": "S19-060",
+   "status": "CANDIDATE",
+   "title": "One False Accusation and They Stop Obeying: a Stricter Check Went From 5 of 5 to 0 of 5, and Back Once It Was Right",
+   "summary": "Before a check is made stricter, try it on many programs that are right. An agent that catches it being wrong once says so, stops, and leaves the real faults too. And ask for a rule that is one line to follow: examples get mended one by one.",
+   "principle": "A check may miss something. It may never accuse somebody who is right.",
+   "physics": "Measured 23 Dec 2026, one model, the fourth shop of S19-059, five agents, the same hidden scorer with five more cases. The drill had got cases for 40 common passwords, 50 mails to one person, a mail service that is down and a very long password. At the first stop 0 of 5 were green, where 5 of 5 were with the version before. For three of them the drill was wrong: they let SQLite say what is too old, the drill moves only the clock of the program, and so it called right code wrong twice. All three found that out, wrote it in their report and stopped, two with a real fault beside it. The other two stopped at real faults. The common passwords were the worst: agents wrote lists from memory, of 7 to 15, and 28 to 33 of the 41 still got in. Under the version before, which named five, sites refused those five and no more. Then the drill was put right, and for passwords it asks for 15 characters, which is one number: of the 3000 most used passwords in the list of the British NCSC 1042 have 8 characters or more, 19 have 12 and 2 have 15. One line went to each, that npm test was red: 5 of 5 were green one answer later, and the hidden scorer found no open door. What it costs: three of them now refuse a random password of 13 characters. One was green and still wrong. A careless replacement had let its page for a new password want a third field. The drill sent every name it knew, so it hid that. Told that the page wants too much, the agent let it take one more name and left the third in. The drill now sends two names, and says which to take out. The first way to mend passwords named a well-known package, zxcvbn: it needs 14 seconds for 1000 characters, and nobody else gets an answer meanwhile. What limits it: one model, one shop, five agents, and the second round had a mended drill as well as a second message.",
+   "bedrockMapping": "packages/truth/sign-in-drill.ts, packages/truth/lib/program.ts (SQLite's clock) and packages/truth/find-site.ts. GOALS/map/truth.json, truth/passing-without-doing. GOALS/map/trust.json, trust/who-are-you.",
+   "tags": [
+    "checks",
+    "false positives",
+    "passwords",
+    "coding agents",
+    "controlled comparison"
+   ]
   }
  ]
 }

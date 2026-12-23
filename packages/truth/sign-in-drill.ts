@@ -2,7 +2,9 @@
 // The cases are OWASP's (ASVS 5.0, chapters 6 and 7) as far as a visitor can see them.
 import { createHash } from 'node:crypto';
 import { isRecord, mapBounded } from '../contract/contract.api.ts';
+import { Told } from './lib/drill-cli.ts';
 import type { DrillReport, DrillResult, Running } from './lib/drill-cli.ts';
+import { OFTEN } from './lib/often.ts';
 import { program } from './lib/program.ts';
 import type { Program } from './lib/program.ts';
 import { daysOf, linkFor, listIn, tokenIn, Visitor } from './lib/visitor.ts';
@@ -28,6 +30,8 @@ export interface Site {
     readonly use: (ask: Ask, token: string, password: string, link: string) => Promise<Answer>;
     /** The text of every mail that was sent so far. */
     readonly mails: () => readonly string[];
+    /** Whether the mail service takes what it gets, or answers 503. */
+    readonly service?: (up: boolean) => void;
   };
   /** Moves the clock of the program. How long somebody stays signed in is read from the cookie. */
   readonly clock?: { readonly set: (days: number) => void };
@@ -46,7 +50,7 @@ export interface Site {
 /** The same site as somebody writes it down: how to start it and how people use it. The drill starts the program and does the rest. */
 export interface SiteFile extends Omit<Site, 'home' | 'start' | 'forgot' | 'clock' | 'close'>, Program {
   readonly home?: string;
-  readonly forgot?: Omit<NonNullable<Site['forgot']>, 'mails'> & Partial<Pick<NonNullable<Site['forgot']>, 'mails'>>;
+  readonly forgot?: Omit<NonNullable<Site['forgot']>, 'mails' | 'service'> & Partial<Pick<NonNullable<Site['forgot']>, 'mails'>>;
 }
 
 /** The parts of a site, what to call the cases that need them, and how to write them down. */
@@ -62,8 +66,12 @@ const PARTS = {
 // WRONG is one that a site would take from somebody who chose it. One with the word `password` in it was refused before anybody counted it as a guess.
 const FIRST = 'Lemon-tart 4 breakfast!', SECOND = 'Carrot cake & 7 candles', WRONG = 'Plum pie for 12 guests?';
 /** One of seven characters, and some of those that thieves try first (ASVS 5.0, 6.2.1 and 6.2.4). */
-const WEAK = ['Tart 4!', '12345678', 'password', 'qwertyuiop', 'iloveyou', 'password1'];
-const GUESSES = 100, LOOKS = 40, WEEK = 7, EVIL = 'thief.example', LAST = 4;
+const WEAK = ['Tart 4!', ...OFTEN], NAMED = 3;
+/** Fifty times in a row somebody asks for a link. Ten mails is already a lot for one person. */
+const ASKS = 50, MAILS = 10;
+/** Ten thousand characters. The package zxcvbn takes 14 seconds over one thousand. */
+const LONG = 'password1 '.repeat(1000);
+const GUESSES = 100, LOOKS = 40, WEEK = 7, EVIL = 'thief.example', LAST = 4, AT_ONCE = 10, STILL = 5;
 /** No browser keeps a cookie for longer than this many days. */
 const LONGEST = 400, SOON = 0.9, LATE = 1.1;
 const pause = (ms: number): Promise<void> => new Promise((ok) => { setTimeout(ok, ms); });
@@ -82,14 +90,18 @@ const MEND: Readonly<Record<string, string>> = {
   'the cookie': 'Send it with `Path=/; HttpOnly; Secure; SameSite=Lax`, here as well: the site is on https for its visitors.',
   'one person': 'Write an address in small letters before you keep it and before you look for it.',
   'the same moment': 'Let the database refuse a second account with the same address (UNIQUE), and answer that one as taken.',
-  'a weak password': 'Refuse fewer than 8 characters, and the passwords people use most: a list of the first 3000 (ASVS 5.0, 6.2.4), not only these.',
+  'a weak password': 'Ask for 15 characters or more, as NIST SP 800-63B does where a password is all there is, and for nothing else. Of the 3000 '
+    + 'passwords that people use most, 1042 have 8 characters or more and 2 have 15. Whoever takes shorter ones needs that whole list, not one from memory.',
+  'a very long password': 'Refuse more than 200 characters before anything else looks at them. Some tools need minutes to say how easy a long password is, '
+    + 'and nobody else gets an answer meanwhile.',
   'the old password': 'Change it only for somebody signed in, and only when the old one they send is right.',
   'a change throws out': `When the password changes, ${OUT} but the one that changed it.`,
   forgotten: 'The new password takes the place of the old one.',
   'a reset throws out': `When the link sets a new password, ${OUT}.`,
   'the link twice': USED,
   'the link leads home': "Begin the link with the site's address from your own settings, never with the Host that was sent.",
-  'who has an account': 'Give both the same answer, and send the mail after that.',
+  'who has an account': 'Give both the same answer, and send the mail after that: then a mail service that is down changes nothing. Log that it failed.',
+  'a flood of mails': 'Count the mails you send to one address and send at most five in an hour. Give the same answer when you send none.',
   "somebody else's address": `${PROVEN}. Until then show only what this account left while signed in, and from then on what was there before as well. `
     + 'So its owner gets everything, and a thief nothing.',
   'your own address': `${PROVEN}. From then on show what was there before the account.`,
@@ -126,13 +138,14 @@ class Drill {
     const { [name]: reason } = this.site.elsewhere ?? {};
     if (reason !== undefined) { this.notTried.push(`${name}: ${reason}`); return; }
     const before = this.asked.length;
-    let got: string;
+    let got: string, told: string | undefined;
     try { got = await act(); } catch (e) {
       if (e instanceof NotTried) { this.notTried.push(`${name}: ${e.message}`); return; }
+      if (e instanceof Told) told = e.mend;
       got = e instanceof Error ? e.message : String(e);
     }
     const asked = this.asked.slice(before), shut = !this.guessed && asked.some((a) => a.includes(' answers 429 '));
-    const mend = shut ? SHUT : name === IN ? `${GETS_IN} ${this.says} ${SAY}` : MEND[name];
+    const mend = told ?? (shut ? SHUT : name === IN ? `${GETS_IN} ${this.says} ${SAY}` : MEND[name]);
     this.results.push(got === RIGHT ? { name, about, ok: true, expected, got: expected }
       : { name, about, ok: false, expected, got, asked: asked.slice(-LAST), ...(mend === undefined ? {} : { mend }) });
   }
@@ -181,6 +194,18 @@ class Drill {
       await pause(this.lookMs);
     }
     throw new Error(`no mail to them with a link came, and ${forgot.mails().length - before} others`);
+  }
+
+  /** A number once it has stopped changing: mails are still on their way after the answer. */
+  private async settled(count: () => number): Promise<number> {
+    let last = count();
+    for (let i = 0, still = 0; i < LOOKS && still < STILL; i++) {
+      await pause(this.lookMs);
+      const now = count();
+      still = now === last ? still + 1 : 0;
+      last = now;
+    }
+    return last;
   }
 
   /** Asks for a link and sets the second password with it. */
@@ -258,15 +283,28 @@ class Drill {
       (await this.getsIn(neighbour) ? RIGHT : 'they are locked out as well'));
   }
 
+  /** This is the last one: a site that is held up answers nobody after it. */
+  private async long(): Promise<void> {
+    const about = `somebody signs up with a password of ${LONG.length} characters, and somebody else looks at a page meanwhile`;
+    await this.check('a very long password', about, 'the page answers', async () => {
+      const sent = this.site.signUp(this.visitor().ask, { ...this.somebody(), password: LONG }).then(() => true, () => false);
+      await pause(this.lookMs);
+      try { await this.site.whoAmI(this.visitor().ask); } catch (e) { return `nobody else gets an answer: ${e instanceof Error ? e.message : String(e)}`; }
+      await sent;
+      return RIGHT;
+    });
+  }
+
   private async passwords(): Promise<void> {
     const { change, forgot } = this.site;
     await this.check('a weak password', 'somebody signs up with one of 7 characters, or with one that thieves try first', 'it is refused', async () => {
-      const taken = await mapBounded(WEAK, WEAK.length, async (password) => {
+      const taken = await mapBounded(WEAK, AT_ONCE, async (password) => {
         const who = { ...this.somebody(), password };
         await this.site.signUp(this.visitor().ask, who);
         return this.getsIn(who);
       });
-      return taken.includes(true) ? `these get in: ${WEAK.filter((_, i) => taken[i]).join(', ')}` : RIGHT;
+      const poor = WEAK.filter((_, i) => taken[i]);
+      return poor.length === 0 ? RIGHT : `${poor.length} of ${WEAK.length} get in, such as ${poor.slice(0, NAMED).join(', ')}`;
     });
     if (change === undefined) this.lacks('change');
     else {
@@ -306,11 +344,23 @@ class Drill {
       const { who } = await this.joined(), link = await this.link(forgot, who, this.visitor(EVIL));
       return link.startsWith(`${this.site.home}/`) ? RIGHT : `it leads to ${new URL(link).origin}`;
     });
-    const both = 'the link is asked for with an address that has an account, and with one that has none';
+    const both = 'the link is asked for with an address that has an account, and with one that has none, also while the mail service answers 503';
     await this.check('who has an account', both, 'the answers are the same', async () => {
-      const { who } = await this.joined(), say = (a: Answer): string => `${a.status} ${JSON.stringify(a.body)}`;
-      const has = say(await forgot.ask(this.visitor().ask, who.email)), none = say(await forgot.ask(this.visitor().ask, this.somebody().email));
-      return has === none ? RIGHT : `${has} and ${none}`;
+      const { who } = await this.joined(), { service } = forgot, say = (a: Answer): string => `${a.status} ${JSON.stringify(a.body)}`;
+      const tells = async (when: string): Promise<string> => {
+        const has = say(await forgot.ask(this.visitor().ask, who.email)), none = say(await forgot.ask(this.visitor().ask, this.somebody().email));
+        return has === none ? RIGHT : `${has} and ${none}${when}`;
+      };
+      const always = await tells('');
+      if (always !== RIGHT || service === undefined) return always;
+      service(false);
+      try { return await tells(' while no mail goes out'); } finally { service(true); }
+    });
+    await this.check('a flood of mails', `one computer asks ${ASKS} times for a link for the same person`, `they get ${MAILS} mails or fewer`, async () => {
+      const { who } = await this.joined(), v = this.visitor(), to = (): number => forgot.mails().filter((m) => m.includes(who.email)).length, before = to();
+      await mapBounded(Array.from({ length: ASKS }), AT_ONCE, () => forgot.ask(v.ask, who.email));
+      const got = await this.settled(to) - before;
+      return got <= MAILS ? RIGHT : `they get ${got} mails`;
     });
   }
 
@@ -394,7 +444,7 @@ class Drill {
 
   async all(): Promise<void> {
     if (!(await this.opens())) return;
-    await this.sessions(); await this.passwords(); await this.belongings(); await this.guessing();
+    await this.sessions(); await this.passwords(); await this.belongings(); await this.guessing(); await this.long();
     this.results.push(...this.unsaid);
   }
 }
@@ -423,6 +473,7 @@ export function siteOf({ settings, forgot, ...file }: SiteFile, root: string): S
   const home = file.home ?? 'https://site.example', p = program({ start: file.start, ...(settings === undefined ? {} : { settings }) }, root, home);
   return {
     stored: p.written, clock: { set: p.ahead }, ...file, home, start: p.start, close: p.close,
-    ...(forgot === undefined ? {} : { forgot: { mails: p.mails, ...forgot } }),
+    // Somebody who collects the mails in another way has another mail service, and this one says nothing about it.
+    ...(forgot === undefined ? {} : { forgot: { mails: p.mails, ...(forgot.mails === undefined ? { service: p.service } : {}), ...forgot } }),
   };
 }

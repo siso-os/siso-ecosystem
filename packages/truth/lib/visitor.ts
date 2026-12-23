@@ -68,7 +68,7 @@ export class Visitor {
       r.setEncoding('utf8').on('data', (d) => { text += String(d); }).on('end', () => {
         for (const line of r.headers['set-cookie'] ?? []) this.keep(line);
         const status = r.statusCode ?? 0;
-        this.log.push(`${method} ${path} ${bytes === undefined ? '' : `${String(bytes)} `}answers ${status} ${text.slice(0, SHOWN)}`.trim());
+        this.log.push(`${method} ${path} ${bytes === undefined ? '' : `${String(bytes).slice(0, SHOWN)} `}answers ${status} ${text.slice(0, SHOWN)}`.trim());
         ok({ status, ok: status >= 200 && status < 300, body: read(text) });
       });
     });

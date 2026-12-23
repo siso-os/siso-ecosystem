@@ -11,6 +11,11 @@ export interface DrillResult {
   /** What the program has to do instead. */
   readonly mend?: string;
 }
+/** What is wrong, said by somebody who also knows how to mend just this. */
+export class Told extends Error {
+  readonly mend: string;
+  constructor(got: string, mend: string) { super(got); this.mend = mend; }
+}
 export interface DrillReport { readonly results: readonly DrillResult[]; /** Cases nobody ran, each with its reason. */ readonly notTried?: readonly string[] }
 
 export function formatDrill(name: string, { results, notTried = [] }: DrillReport): string {

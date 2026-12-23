@@ -6,6 +6,7 @@ import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { mapBounded } from '../../contract/contract.api.ts';
 import { site } from '../fixtures/sign-in-site/site.ts';
+import { Told } from '../lib/drill-cli.ts';
 import type { DrillReport } from '../lib/drill-cli.ts';
 import { daysOf, linkFor, listIn, tokenIn } from '../lib/visitor.ts';
 import type { Answer, Person } from '../lib/visitor.ts';
@@ -17,10 +18,11 @@ const DAY = 86_400_000, HOME = 'https://site.example';
 /** The sample site inside this process, so that many of them can be drilled at once. */
 function sample(fault: string): Site {
   const mails: string[] = [];
-  let days = 0, written = (): string => '';
+  let days = 0, up = true, written = (): string => '';
+  const mail = (to: string, text: string): Promise<boolean> => { if (up) mails.push(`To: ${to}\n${text}`); return Promise.resolve(up); };
   return {
     start: async () => {
-      const made = site({ home: HOME, now: () => Date.now() + days * DAY, mail: (to, text) => { mails.push(`To: ${to}\n${text}`); } }, fault);
+      const made = site({ home: HOME, now: () => Date.now() + days * DAY, mail }, fault);
       ({ written } = made);
       await new Promise<void>((ok) => { made.server.listen(0, '127.0.0.1', ok); });
       const at = made.server.address();
@@ -34,7 +36,7 @@ function sample(fault: string): Site {
     whoAmI: (ask) => ask('GET', '/me'),
     change: (ask, old, password) => ask('POST', '/password', { old, password }),
     forgot: {
-      mails: () => mails, ask: (ask, email) => ask('POST', '/forgot', { email }),
+      mails: () => mails, service: (is) => { up = is; }, ask: (ask, email) => ask('POST', '/forgot', { email }),
       use: (ask, token, password) => ask('POST', '/reset', { token, password }),
     },
     kept: {
@@ -65,11 +67,15 @@ const MISTAKES: Record<string, Record<string, unknown>> = {
   'never-asks': { 'the old password': 'the password was changed' },
   'change-keeps': { 'a change throws out': 'the other device is still in' },
   'reset-keeps': { 'a reset throws out': 'the thief is still in' },
-  short: { 'a weak password': 'these get in: Tart 4!' },
-  common: { 'a weak password': 'these get in: 12345678, password, qwertyuiop, iloveyou, password1' },
+  short: { 'a weak password': '1 of 41 get in, such as Tart 4!' },
+  common: { 'a weak password': '40 of 41 get in, such as password, 12345678, 123456789' },
+  few: { 'a weak password': '30 of 41 get in, such as sunshine, iloveyou, computer' },
   'link-twice': { 'the link twice': 'it works again' },
   'any-host': { 'the link leads home': 'it leads to https://thief.example' },
   tells: { 'who has an account': '200 {} and 404 {"error":"No such account."}' },
+  'down-tells': { 'who has an account': '500 {"error":"The mail did not go out."} and 200 {} while no mail goes out' },
+  floods: { 'a flood of mails': 'they get 50 mails' },
+  busy: { 'a very long password': 'nobody else gets an answer: GET /me: no answer in 5 s' },
   'any-address': { "somebody else's address": 'the thief sees it' },
   'never-shows': { 'your own address': 'they do not see it' },
   'as-it-is': { 'how passwords are kept': 'the password is there as it is' },
@@ -125,7 +131,7 @@ test('a site where people sign in after they have signed up is drilled the same'
 
 test('a part the site file leaves out is wrong, or not tried when it gives the reason', async () => {
   const { home, start, signUp, signIn, signOut, whoAmI } = sample(''), few = { home, start, signUp, signIn, signOut, whoAmI };
-  const tried = ['signs in', 'signed out for real', 'the cookie', 'one person', 'the same moment', 'a weak password'];
+  const tried = ['signs in', 'signed out for real', 'the cookie', 'one person', 'the same moment', 'a weak password', 'a very long password'];
   const parts = ['changing the password', 'a forgotten password', "somebody else's address", 'how passwords are kept', 'what gets old'];
   const silent = await signInDrill({ ...few, elsewhere: { guessing: 'the front door counts' } });
   assert.deepEqual(silent.results.map((r) => [r.name, r.ok]), [...tried.map((n) => [n, true] as const), ...parts.map((n) => [n, false] as const)]);
@@ -135,6 +141,12 @@ test('a part the site file leaves out is wrong, or not tried when it gives the r
   const { results, notTried = [] } = await signInDrill({ ...few, elsewhere });
   assert.deepEqual(results.map((r) => [r.name, r.ok]), tried.map((n) => [n, true]));
   assert.deepEqual(notTried.slice(0, 5), parts.map((n) => `${n}: ${why}`));
+});
+
+test('what is wrong is mended the way of whoever found it, when they know better', async () => {
+  const own = { ...sample(''), change: () => Promise.reject(new Told('it wants a third one', 'Take the third one out.')) };
+  const { results } = await drill(own), changing = results.filter((r) => !r.ok);
+  assert.deepEqual(changing.map((r) => [r.got, r.mend]), Array.from({ length: 2 }, () => ['it wants a third one', 'Take the third one out.']));
 });
 
 const refuse: Answer = { status: 500, ok: false, body: 'broken' }, REFUSE = (): Promise<Answer> => Promise.resolve(refuse);
@@ -252,11 +264,11 @@ describe('the command', { concurrency: true }, () => {
     const bad = await run([at('../fixtures/sign-in-site/drill.mjs')], 'reset-keeps');
     assert.equal(bad.status, 1, bad.err);
     assert.match(bad.out, /WRONG {2}a reset throws out: .*\n +should be the thief is out\n +but it is the thief is still in\n/);
-    assert.match(bad.out, /sign-in-drill: 1 of 21 wrong\n$/);
+    assert.match(bad.out, /sign-in-drill: 1 of 23 wrong\n$/);
   });
   test('is green on a site that does it right', async () => {
     const good = await run([at('../fixtures/sign-in-site/drill.mjs')]);
-    assert.deepEqual([good.status, good.out.split('\n').at(-2)], [0, 'sign-in-drill: all 21 right']);
+    assert.deepEqual([good.status, good.out.split('\n').at(-2)], [0, 'sign-in-drill: all 23 right']);
   });
   test('says how it is used, and what a site file is missing', async () => {
     const [none, wrongFile] = await Promise.all([run([]), run([at('../fixtures/sign-in-site/site.ts')])]);

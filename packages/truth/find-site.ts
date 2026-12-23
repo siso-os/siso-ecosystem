@@ -1,5 +1,6 @@
 // find-site: which page of a program does what. Its code names the pages, and somebody who tries them on the running program finds out which is which.
 // Agents who were asked to write that down gave up, bent the program to a wrong guess, or put excuses there (S19-059). So what can be tried is not asked.
+import { Told } from './lib/drill-cli.ts';
 import type { Running } from './lib/drill-cli.ts';
 import { program } from './lib/program.ts';
 import type { Program, Started } from './lib/program.ts';
@@ -18,28 +19,44 @@ const ITS_TIME = 'the program asks its database what time it is, and the drill c
 
 type Sent = Readonly<Record<string, unknown>>;
 /** What programs call the old and the new password. */
-interface Names {
-  readonly old: readonly string[]; readonly next: readonly string[];
-  /** `{ password, newPassword }` has the old one there. */
-  readonly password: 'old' | 'next';
-}
+interface Names { readonly old: readonly string[]; readonly next: readonly string[] }
 const ALL: Names = {
   old: ['old', 'oldPassword', 'old_password', 'current', 'currentPassword', 'current_password'],
-  next: ['new', 'newPassword', 'new_password', 'next', 'nextPassword'], password: 'next',
+  next: ['new', 'newPassword', 'new_password', 'next', 'nextPassword'],
 };
-/** First only the names that stand in the code, and then all of them: a page takes what it knows. */
-function namesIn(code: Code): readonly [Names, ...Names[]] {
+const EVERY: Names = { ...ALL, next: [...ALL.next, 'password'] };
+/** First one name for each that stands in the code, and only then all of them. A page that got more than its ticket says refused exactly that, and the
+ * drill was green. `{ password, newPassword }` has the old one there, and `{ oldPassword, password }` the new one. */
+function namesIn(code: Code): readonly Names[] {
   const there = (names: readonly string[]): readonly string[] => {
     const all = names.filter((n) => code.some(([, text]) => new RegExp(`\\b${n}\\b`).test(text))), long = all.filter((n) => /password/i.test(n));
     return long.length > 0 ? long : all;
   };
-  return [{ old: there(ALL.old), next: there(ALL.next), password: 'next' }, ALL, { ...ALL, password: 'old' }];
+  const olds = [...there(ALL.old), 'password'], nexts = [...there(ALL.next), 'password'];
+  const pairs = olds.flatMap((old) => nexts.filter((n) => n !== old).map((n): Names => ({ old: [old], next: [n] })));
+  return [...pairs, EVERY, { ...ALL, old: [...ALL.old, 'password'] }];
 }
+/** What a page insists on: every name that it also works without is left out. */
+async function leastOf(names: Names, works: (names: Names) => Promise<boolean>): Promise<Names> {
+  let left = names;
+  for (const side of ['old', 'next'] as const) {
+    for (const name of names[side]) {
+      const fewer = { ...left, [side]: left[side].filter((n) => n !== name) };
+      if (left[side].length > 1 && await works(fewer)) left = fewer;
+    }
+  }
+  return left;
+}
+/** `pair` is what somebody sends who does what this page is for. An agent that was told only what is missing let its page take one more name, and left
+ * the real mistake in: so this says what to take out. */
+const tooMuch = (page: Page, pair: readonly string[], all: readonly string[]): Told => new Told(
+  `${named(page)} refuses ${pair.join(' and ')}: it wants ${all.filter((n) => !pair.includes(n)).join(' and ')} besides`,
+  `Let ${named(page)} take ${pair.join(' and ')} and nothing else: that is what somebody sends who calls it. Take the other one out of its code.`,
+);
+const notPlain = (names: readonly string[]): readonly string[] => names.filter((n) => n !== 'password').slice(0, 1);
 const each = (names: readonly string[], value: string): Sent => Object.fromEntries(names.map((n) => [n, value]));
-const changing = ({ old, next, password }: Names, was: string, now: string): Sent => {
-  return { ...each(old, was), ...each(next, now), password: password === 'old' ? was : now };
-};
-const renewing = ({ next }: Names, token: string, now: string): Sent => ({ token, ...each(next, now), password: now });
+const changing = ({ old, next }: Names, was: string, now: string): Sent => ({ ...each(old, was), ...each(next, now) });
+const renewing = (names: readonly string[], token: string, now: string): Sent => ({ token, ...each(names, now) });
 /** A page such as /reset/:token has the token in its address. */
 const filled = ({ method, path }: Page, token: string): Page => ({ method, path: path.replace(/:\w+/, encodeURIComponent(token)) });
 
@@ -60,8 +77,9 @@ interface Way {
   /** The first three were seen to work together, and are not only called that. */
   readonly works?: true;
   readonly signUp?: Does | undefined; readonly signIn?: Does | undefined; readonly whoAmI?: Does | undefined; readonly signOut?: Page | undefined;
-  readonly change?: { readonly page: Page; readonly names: Names } | undefined; readonly forgot?: Page | undefined;
-  readonly reset?: { readonly page: Page; readonly names: Names } | undefined; readonly kept?: Kept | undefined;
+  /** `names`: what the page insists on, once it was seen to work. */
+  readonly change?: { readonly page: Page; readonly names: Names | undefined } | undefined; readonly forgot?: Page | undefined;
+  readonly reset?: { readonly page: Page; readonly names: Names | undefined } | undefined; readonly kept?: Kept | undefined;
 }
 type Entry = Required<{ readonly [K in 'signUp' | 'signIn' | 'whoAmI']: Does }>;
 export type Known = Partial<Pick<SiteFile, 'signUp' | 'signIn' | 'whoAmI'> & Program>;
@@ -71,7 +89,7 @@ const shows = ({ ok, body }: Answer, who: Person): boolean => ok && JSON.stringi
 
 class Finder {
   private people = 0; private readonly run: Running; private readonly started: Started; private readonly tests: Code; private readonly known: Known;
-  private readonly all: readonly Page[]; private readonly names: readonly [Names, ...Names[]];
+  private readonly all: readonly Page[]; private readonly names: readonly Names[];
   constructor(run: Running, started: Started, code: Code, tests: Code, known: Known) {
     this.run = run; this.started = started; this.tests = tests; this.known = known; this.all = pagesIn(code); this.names = namesIn(code);
   }
@@ -149,22 +167,28 @@ class Finder {
       return !shows(await this.does(whoAmI, v, who), who) && await this.getsIn(by, who);
     });
     const forgot = await next('forgot', async (p) => (await this.link(p, (await this.joined(by)).who)) !== undefined);
-    let owner: Person | undefined, resets = this.names[0], changes = this.names[0];
+    let owner: Person | undefined, resets: Names | undefined, changes: Names | undefined;
+    const renews = (p: Page) => async (names: Names): Promise<boolean> => {
+      const { who } = await this.joined(by), link = forgot && await this.link(forgot, who), renewed = { ...who, password: SECOND };
+      if (link === undefined) return false;
+      await this.asks(filled(p, tokenIn(link)), this.visitor(), renewing(names.next, tokenIn(link), SECOND));
+      if (!(await this.getsIn(by, renewed))) return false;
+      owner = renewed;
+      return true;
+    };
     const reset = forgot && await next('reset', async (p) => {
-      for (const names of this.names.slice(0, 2)) {
-        const { who } = await this.joined(by), link = await this.link(forgot, who), renewed = { ...who, password: SECOND };
-        if (link === undefined) return false;
-        await this.asks(filled(p, tokenIn(link)), this.visitor(), renewing(names, tokenIn(link), SECOND));
-        if (await this.getsIn(by, renewed)) { owner = renewed; resets = names; return true; }
-      }
+      // The old one is not asked for here, so names that differ only in that are the same.
+      const nexts = this.names.map(({ next: names }) => names.join()), once = this.names.filter((_, i) => nexts.indexOf(nexts[i] ?? '') === i);
+      for (const names of once) if (await renews(p)(names)) { resets = await leastOf({ old: [], next: names.next }, renews(p)); return true; }
       return false;
     });
+    const changed = (p: Page) => async (names: Names): Promise<boolean> => {
+      const { who, v } = await this.joined(by);
+      await this.asks(p, v, changing(names, FIRST, SECOND));
+      return this.getsIn(by, { ...who, password: SECOND });
+    };
     const change = await next('change', async (p) => {
-      for (const names of this.names) {
-        const { who, v } = await this.joined(by);
-        await this.asks(p, v, changing(names, FIRST, SECOND));
-        if (await this.getsIn(by, { ...who, password: SECOND })) { changes = names; return true; }
-      }
+      for (const names of this.names) if (await changed(p)(names)) { changes = await leastOf(names, changed(p)); return true; }
       return false;
     });
     const kept = await this.left(by, owner ?? (await this.joined(by)).who, used);
@@ -232,11 +256,19 @@ export async function findSite(code: Code, tests: Code, start: string | undefine
     ...how, signUp: way.signUp?.act ?? nothing('makes an account'), signIn: way.signIn?.act ?? nothing('signs in'),
     signOut: signOut === undefined ? nothing('signs out') : (ask) => to(ask, signOut),
     whoAmI: way.whoAmI === undefined ? nothing('says who is signed in') : (ask) => way.whoAmI?.act(ask, { email: '', password: '' }) ?? Promise.resolve(DEAD),
-    ...(change && { change: (ask, old, password) => to(ask, change.page, changing(change.names, old, password)) }),
+    ...(change && { change: (ask, old, password) => {
+      const { page } = change, wants = change.names ?? EVERY, all = [...wants.old, ...wants.next];
+      if (change.names !== undefined && all.length > 2) return Promise.reject(tooMuch(page, [...notPlain(wants.old), ...notPlain(wants.next)], all));
+      return to(ask, page, changing(wants, old, password));
+    } }),
     ...(forgot && { forgot: {
       ask: (ask, email) => to(ask, forgot, { email }),
       use: reset === undefined ? nothing('takes the link and a new password')
-        : (ask, token, password) => to(ask, filled(reset.page, token), renewing(reset.names, token, password)),
+        : (ask, token, password) => {
+          const { page } = reset, { next } = reset.names ?? EVERY;
+          if (reset.names !== undefined && next.length > 1) return Promise.reject(tooMuch(page, ['token', ...notPlain(next)], ['token', ...next]));
+          return to(ask, filled(page, token), renewing(next, token, password));
+        },
     } }),
     ...(kept && { kept: { make: (ask, email) => to(ask, kept.left, { name: 'Ann', ...kept.sends, email }), list: (ask) => to(ask, kept.shown) } }),
     elsewhere: {
@@ -245,9 +277,11 @@ export async function findSite(code: Code, tests: Code, start: string | undefine
       ...(asksElsewhere(code) && { 'an old link': ITS_TIME, 'how long': ITS_TIME }),
     },
   };
+  const sent = (all: readonly string[]): string => (all.length === 0 ? '' : ` with ${all.join(' and ')}`);
   const uses: readonly (readonly [Page | undefined, string])[] = [
     [way.signUp?.page, 'makes an account'], [way.signIn?.page, 'signs in'], [signOut, 'signs out'], [way.whoAmI?.page, 'says who is signed in'],
-    [change?.page, 'changes the password'], [forgot, 'mails a link'], [reset?.page, 'takes the link'], [kept?.left, 'takes something from a visitor'],
+    [change?.page, `changes the password${sent([...change?.names?.old ?? [], ...change?.names?.next ?? []])}`],
+    [forgot, 'mails a link'], [reset?.page, `takes the link${sent(reset?.names?.next ?? [])}`], [kept?.left, 'takes something from a visitor'],
     [kept?.shown, 'shows it to them'],
   ];
   return { site, pages: uses.flatMap(([p, what]) => (p === undefined ? [] : [`${named(p)} ${what}`])).join(', '), able: way.works === true };

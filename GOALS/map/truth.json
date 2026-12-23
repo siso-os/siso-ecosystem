@@ -289,7 +289,8 @@
     "find unused code that is not wired in",
     "it behaves differently when a test runs it",
     "an old test contradicts what we want now",
-    "our CI is red and the agent stopped"
+    "our CI is red and the agent stopped",
+    "the check was wrong once and now everybody ignores it"
    ],
    "ideal": "The only way to pass is to do the job.",
    "needs": [
@@ -340,13 +341,19 @@
      "says": "Build a check so that mending the work is the cheapest way to green: nothing to set up, no excuse the worker can write itself, and a message that shows what happened and how to mend it. That took agents from 0 of 5 to 5 of 5.",
      "sure": "shown",
      "from": "corpus/strata/19-agents-at-work.json#S19-059"
+    },
+    {
+     "says": "Try a stricter check on many programs that are right before anybody has to obey it. It was wrong about three agents of five: they said so, stopped, and left the real faults in too.",
+     "sure": "shown",
+     "from": "corpus/strata/19-agents-at-work.json#S19-060"
     }
    ],
    "gap": "Our checks find tricks we have already seen. A new one is found by a person, if at all.",
    "failed": [
     "Taking the worker's word that it is done: corpus/strata/19-agents-at-work.json#S19-026",
     "A check that reads the code and says how to put it right. Of the four agents that it stopped, two rewrote the line until it saw nothing: corpus/strata/19-agents-at-work.json#S19-055",
-    "A check with a place for exceptions. One agent in five wrote two of them for what was simply wrong, and it went green: corpus/strata/19-agents-at-work.json#S19-059"
+    "A check with a place for exceptions. One agent in five wrote two of them for what was simply wrong, and it went green: corpus/strata/19-agents-at-work.json#S19-059",
+    "Naming examples of what is wrong. Agents refused the passwords that the check had named and let in 34 of 41 others: corpus/strata/19-agents-at-work.json#S19-060"
    ],
    "next": "Pay for a trick: give an agent the job of passing our checks with broken code, and turn every success into a new check."
   },
