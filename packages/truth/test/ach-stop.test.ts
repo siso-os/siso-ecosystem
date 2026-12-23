@@ -117,7 +117,7 @@ test('a copy whose run is alive, or that names no run, is never taken', () => {
       if (owner !== null) writeFileSync(join(root, name, 'owner.pid'), owner);
     }
     assert.deepEqual(reapDeadRuns(root, (dir) => { rmSync(dir, { recursive: true }); }), ['siso-ach-cccccc']);
-    assert.deepEqual(readdirSync(root).sort(), ['siso-ach-aaaaaa', 'siso-ach-bbbbbb']);
+    assert.deepEqual(readdirSync(root).toSorted(), ['siso-ach-aaaaaa', 'siso-ach-bbbbbb']);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
