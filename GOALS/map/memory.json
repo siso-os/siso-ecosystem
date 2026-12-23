@@ -123,6 +123,11 @@
      "says": "Search by meaning and by exact word together, and say with every piece where it came from. That cut the misses by 49%.",
      "sure": "shown",
      "from": "https://www.anthropic.com/engineering/contextual-retrieval"
+    },
+    {
+     "says": "Write a trap on the page that job starts from. Agents have the old lesson and do not look: asked outright 10 of 10 avoid the mistake, given only the job 5 of 10. One line on the page they open first took a job from 1 right in 3 to 3 in 3.",
+     "sure": "shown",
+     "from": "corpus/strata/19-agents-at-work.json#S19-061"
     }
    ],
    "gap": "A check only knows mistakes we have already met, in the shapes we have met them, and we have shown it with one model. For what no script can see, an answer still has to be asked for, and most agents never ask.",
@@ -130,7 +135,8 @@
     "Ordering agents to search our own library first. It held nothing on 14 of 20 questions, and they lost to a plain web search 12 times and won 4: corpus/strata/19-agents-at-work.json#S19-007",
     "Printing the closest records when none of them answers. Of 24 questions that made 9 answers worse and 1 better: corpus/strata/19-agents-at-work.json#S19-036",
     "Telling agents that they can ask. It made no difference to nine tickets of real work, because nobody asks about a danger they have not seen: corpus/strata/19-agents-at-work.json#S19-038",
-    "Loading every tool at the start. One of our sessions began with 32,745 tokens, and many of the tools were never used: ASSUMPTIONS.json#A12-CTX-SESSIONSTART"
+    "Loading every tool at the start. One of our sessions began with 32,745 tokens, and many of the tools were never used: ASSUMPTIONS.json#A12-CTX-SESSIONSTART",
+    "Telling every agent to look up what went wrong last time. 14 of 17 did search, and 9 of 17 avoided the mistake, which is no better: corpus/strata/19-agents-at-work.json#S19-061"
    ],
    "disagree": {
     "one": "A page that is always loaded helps: https://vercel.com/blog/agents-md-outperforms-skills-in-our-agent-evals",
