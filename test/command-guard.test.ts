@@ -776,7 +776,8 @@ test('a process is stopped by its number, its PID file, its port or its parent, 
   assert.deepEqual(byName.filter((c) => wt(c) === 'pass'), []);
   const fresh = ['PATH=/opt/x:$PATH; rm -rf "$(mktemp -d)"', '. ./env.sh && d=$(mktemp -d) && rm -rf "$d"', 'rm -rf /tmp/bedrock-run/try-$(date +%s)'];
   assert.deepEqual(fresh.filter((c) => wt(c) !== 'pass'), []);
-  for (const c of [`rm -rf ${repo}$(date)`, 'rm -rf /tmp/bedrock-run/$X', 'rm -rf /tmp/bedrock-run/try-$X/../..', 'rm -rf $(dirname $X)']) assert.match(wt(c), /cannot resolve/, c);
+  const unknown = [`rm -rf ${repo}$(date)`, 'rm -rf /tmp/bedrock-run/$X', 'rm -rf /tmp/bedrock-run/try-$X/../..', 'rm -rf $(dirname $X)'];
+  for (const c of unknown) assert.match(wt(c), /cannot resolve/, c);
 });
 
 // ---- 2.23.1 (client repo PR review, mutation survivors): each rule the guard still holds has a probe of its own ----
