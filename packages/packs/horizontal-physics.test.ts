@@ -87,6 +87,17 @@ describe("horizontal physics", () => {
     assert.deepEqual(uow.pending(10).map((e) => e.seq), [2]);
   });
 
+  test("a capability may hold an underscore, and never stands for its hyphenated twin", () => {
+    const roles = { CLERK: { grants: ["job_order.read", "stock-item.*"], denies: ["stock-item.write_off"] } };
+    assert.deepEqual(validateRoles(roles), []);
+    assert.equal(can(roles, ["CLERK"], "job_order.read"), true);
+    assert.equal(can(roles, ["CLERK"], "job-order.read"), false);
+    assert.equal(can(roles, ["CLERK"], "stock_item.read"), false);
+    assert.equal(can(roles, ["CLERK"], "stock-item.read"), true);
+    assert.equal(can(roles, ["CLERK"], "stock-item.write_off"), false);
+    assert.equal(can({ R: { grants: ["_job.read"] } }, ["R"], "_job.read"), false);
+  });
+
   // Each test below failed on the module before the rule it names was added.
   const coded = (fn: () => unknown, code: string): void => { assert.throws(fn, (e: unknown) => e instanceof PhysicsError && e.code === code); };
 
