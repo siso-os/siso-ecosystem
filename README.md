@@ -1,23 +1,56 @@
-# siso-ecosystem (Bedrock Core Kernel + SISO Blocks + UI Layer + Cyto Cockpit + Corpus)
+# Bedrock
 
-**Bedrock is the search for the perfect form of software.** If God handed down the code, finished and flawless, what
-would it look like? Bedrock works backwards from there. It takes every problem in software, asks what the perfect answer
-would be, finds the best answer anyone has today, and keeps closing the distance.
+**The search for perfect software.** Bedrock is a list of hard questions about software, the best answer we have to each, and
+checks that hold your project to those answers.
+
+[![Eighteen small shops. All eighteen say their own tests pass. Then a stranger types somebody else's email address, and all eighteen turn red and show that person's orders. With Bedrock's check in the tests, five of five stay shut.](.github/assets/eighteen-shops.webp)](https://bedrock.sisolabs.space/#try)
+
+We asked 18 AI agents to add sign-in to the same small shop. All 18 said their tests passed, and all 18 showed a stranger
+somebody else's orders. Five more agents had Bedrock's check in their tests, and every one of their shops stayed shut.
+[Try the doors yourself](https://bedrock.sisolabs.space/#try), or read the record: `S19-057` in
+[agents at work](corpus/strata/19-agents-at-work.json). It is one AI model and one shop, on 23 December 2026.
+
+## Try it
+
+You need git and Node.js 22.18 or newer. These commands install nothing else.
+
+```sh
+git clone https://github.com/siso-os/siso-ecosystem.git bedrock && cd bedrock
+node bin/siso.ts ask "how do I stop charging a customer twice"   # the best answer we know, and what we tried that failed
+node bin/siso.ts drills ../your-project                          # tries to get past its sign-in and its payments
+```
+
+Or give this to your agent:
+
+> Use Bedrock in this project. Clone https://github.com/siso-os/siso-ecosystem beside it and read GOALS/BEDROCK.md. Run
+> `node bin/siso.ts drills` on this project from there, fix what it finds, and add that command to npm test so it runs on every
+> change. Before you build something new, run `node bin/siso.ts ask` with the problem in plain words.
+
+## Where to go next
+
+| You want | Go to |
+|---|---|
+| To see it, with pictures | [bedrock.sisolabs.space](https://bedrock.sisolabs.space) |
+| What Bedrock is, and every question on its map | [What Bedrock is](GOALS/BEDROCK.md) |
+| To build a product on its code | [Build on Bedrock](GOALS/BUILD-ON-BEDROCK.md) |
+| The same idea for the agents that do the work | [What Agent Kit is](GOALS/AGENT-KIT.md) |
+| How it fits with everything else we make | [The big picture](https://www.sisolabs.space/ecosystem/), or [the map agents read](GOALS/SYSTEMS.md) |
+
+## Why we make it
+
+If God handed down the code, finished and flawless, what would it look like? Bedrock works backwards from there. It takes
+every problem in software, asks what the perfect answer would be, finds the best answer anyone has today, and keeps closing
+the distance.
 
 - **God Questions** are the biggest of those problems. They are never closed, only answered better.
 - **The raw material is everything:** white papers, philosophy, first principles, debates, other teams' code, our mistakes.
 - **Answers become real things:** checks that refuse a mistake for good, benchmarks, infrastructure, shared code, knowledge.
 - **It compounds.** A better answer lifts everything built on it, and each stronger model attacks the questions again.
 
-Read [What Bedrock is](GOALS/BEDROCK.md) first, then [Build on Bedrock](GOALS/BUILD-ON-BEDROCK.md) for the shared code.
-
-**Agent Kit is the same idea for agents**: everything we know about making them capable. Start with
-[What Agent Kit is](GOALS/AGENT-KIT.md).
+## Work on Bedrock itself
 
 Node >= 22.18 runs every `.ts` file directly (type stripping). There is no build step and no runtime dependency;
 `npm ci` installs only exact-pinned dev tools (TypeScript and tsgo, oxlint, ast-grep, knip, Quint).
-
-## Quick start
 
 ```sh
 npm ci --ignore-scripts && npm rebuild @ast-grep/cli
@@ -59,38 +92,10 @@ The root JSON files are the repo's own ledgers: `feature-map.json`, `mutants.jso
 `INVARIANTS.json`, `STACK-DECISIONS.json`, `ASSUMPTIONS.json` and `ECOSYSTEM.json`. `AGENTS.md` is the agent's
 boot file; `GOALS/INTENT.md` says what is built, partial or not wired yet.
 
-## Stamping a repo
+## Put Bedrock's kit in your own repo
 
-```sh
-node bin/siso-kit.ts init ../my-app --name my-app      # kit-owned files, kit.lock, MAP.md and gates.local.json
-node bin/siso-kit.ts sync ../my-app --skills ui-hub     # one AGENTS.md line per kit skill; `skill` alone lists them
-node bin/siso-kit.ts doctor ../my-app                   # every kit file byte-equal to its render, laws, gates at T3
-node bin/siso-kit.ts verify ../my-app                   # typecheck, oxlint, doctor, then the tests
-```
-
-The kit owns `gates.config.json`; the repo owns `gates.local.json`, which is merged on top and may only add or
-tighten (a key that would switch a check off is refused). The repo's map lives in its own `MAP.md`.
-
-A product repo imports the library through package doors, never deep paths:
-
-```ts
-import { lintMigration, buildFrozenLedger, parseLockList } from '@siso/ecosystem/gates';
-import { checkMatrix, pgRoleFindings, TempCluster, generateTypes } from '@siso/ecosystem/db';
-import { replay, verifyPostCompaction } from '@siso/ecosystem/harness';
-```
-
-## Kit upgrades
-
-```sh
-node bin/siso-kit-sync-safe.ts ../my-app --kit .                                  # dry run: the exact diff and new rules, 0 bytes written
-node bin/siso-kit-sync-safe.ts ../my-app --kit . --apply --verify-cmd "npm run verify" # on a PR branch; refused on main
-node bin/siso-kit-sync-safe.ts check ../my-app --kit .                            # the baseline ratchet: a new hit is red
-```
-
-A rule the upgrade introduces (an optional `kit.rules.json` in the kit) has its existing hits recorded in
-`.siso/sync-baseline.json`, which is committed and only shrinks. Every managed file is backed up first; a failed
-verify restores each one byte for byte, and `recover` finishes a restore a crash interrupted. The stamped
-`.gitignore` ignores `.siso/*` but keeps the baseline.
+`node bin/siso-kit.ts init ../my-app --name my-app` stamps a new repo with the checks, the hooks and the agent files.
+Keeping it in step, upgrades and migrations are in [the kit guide](packages/kit/README.md).
 
 ## Agent CLIs
 
@@ -100,13 +105,6 @@ verify restores each one byte for byte, and `recover` finishes a restore a crash
   file. `.agents/hooks/tool-output-cap.ts` is the same cut as an opt-in `PostToolUse` hook for `Bash`; it is not in the
   stamped `.claude/settings.json`, because the host may ignore `updatedToolOutput`.
 - `sql-typegen --queries q.json --out types.ts --socket-dir <dir>`: row and parameter types from a live Postgres.
-
-## Migrations
-
-`migrations-forward` discovers every folder at or below a `migrations` directory, checks numbering, and lints each
-file for previous-release safety (drops, renames, `SET NOT NULL`, blocking indexes, missing timeouts). Shipped
-history can be frozen with `migrations.frozenLedger`: each file pinned by sha256 with the hits it shipped with, so
-old files stay quiet while a new hit, or an edit to a shipped file, is red.
 
 ## The crucible
 

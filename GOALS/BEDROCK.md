@@ -99,7 +99,7 @@ somebody who sits down to do it.
 
 | Part | Today | What is missing |
 |---|---|---|
-| God Questions | The eleven above, broken into 126 problems. Every one has its ideal and a first answer: 81 are held by a check or in use, 42 were measured, 3 are only somebody's word | None is final. A bank of more than 1,600 questions is kept outside this repo and has not been compared with the map |
+| God Questions | The eleven above, broken into 126 problems. Every one has its ideal and a first answer: 81 are held by a check or in use, 43 were measured, 2 are only somebody's word | None is final. A bank of more than 1,600 questions is kept outside this repo and has not been compared with the map |
 | Knowledge | `corpus/`, `docs/adr/` and the map, searched with `node bin/siso.ts ask`. It also shows what people outside say, as leads, from `~/.siso/ask-feeds/*.jsonl` (row format: `packages/kb/feeds.ts`) | Agents rarely ask, and what they asked stays on each machine in `~/.siso/asked.jsonl` |
 | Experiments | The same ticket given to agents with and without an answer, and a hidden scorer: S19-038 to S19-062 | One model built nearly everything. No second maker has repeated the main results |
 | Checks | Ten mistakes are looked for in every changed line. `siso drills` tries to break into a sign-in on the running program, and `siso pay-drill` pays, fails to pay and asks for the money back | The payment drill still needs a file that says how the shop is used |
