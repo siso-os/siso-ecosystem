@@ -55,7 +55,8 @@ class Drill {
     let got: string;
     try { got = await act(); } catch (e) { got = e instanceof Error ? e.message : String(e); }
     const asked = this.asked.slice(before).slice(-LAST), mend = MEND[name];
-    this.results.push(got === RIGHT ? { name, about, ok: true, expected, got: expected } : { name, about, ok: false, expected, got, asked, ...(mend === undefined ? {} : { mend }) });
+    this.results.push(got === RIGHT ? { name, about, ok: true, expected, got: expected }
+      : { name, about, ok: false, expected, got, asked, ...(mend === undefined ? {} : { mend }) });
     return got === RIGHT;
   }
 
@@ -88,7 +89,8 @@ class Drill {
       const ask = await this.visitor(0), a = this.fresh(), b = this.fresh();
       await make(ask, a.name, a.key);
       const said = await make(ask, b.name, a.key), n = await this.kept(ask, b.name);
-      if (said.ok && n === 0) return `it answers ${said.status}, all is well, and nothing was kept${JSON.stringify(said.body).includes(a.name) ? ': that is the answer to the first request' : ''}`;
+      const old = JSON.stringify(said.body ?? '').includes(a.name) ? ': that is the answer to the first request' : '';
+      if (said.ok && n === 0) return `it answers ${said.status}, all is well, and nothing was kept${old}`;
       if (n > 0) return RIGHT;
       const again = await make(ask, b.name, b.key);
       return again.ok && await this.kept(ask, b.name) === 1 ? RIGHT : `refused, and with a number of its own as well: ${again.status}`;

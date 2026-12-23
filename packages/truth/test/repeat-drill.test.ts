@@ -22,6 +22,8 @@ const MISTAKES: Record<string, Record<string, unknown>> = {
   races: { 'at the same moment': '10 are kept' },
   'old-answer': { 'something else': LOST },
   'one-for-all': { 'something else': LOST, 'somebody else': 'the second one gets the answer of the first' },
+  'other-answer': { 'sent again': 'the second answer is another one: 200' },
+  shuts: { 'something else': 'refused, and with a number of its own as well: 429' },
   full: { 'kept once': 'it answers 507, and it is there 1 times' },
 };
 
@@ -36,7 +38,9 @@ test('one that keeps the second request as well, whatever its number, loses noth
 });
 
 test('what is wrong comes with what was asked, and with what the program has to do', async () => {
-  const bad = (await repeatDrill(sample('old-answer'), ROOT)).results.find((r) => !r.ok);
-  assert.match(bad?.mend ?? '', /\w+ \w+/);
-  assert.ok(bad?.asked?.some((a) => a.startsWith('POST /orders ')), JSON.stringify(bad?.asked));
+  const all = await mapBounded(['full', 'no-number', 'one-for-all'], 3, async (f) => (await repeatDrill(sample(f), ROOT)).results.filter((r) => !r.ok));
+  const told = new Map(all.flat().map((r) => [r.name, r.mend]));
+  assert.deepEqual([...told.keys()].toSorted(), ['at the same moment', 'kept once', 'sent again', 'somebody else', 'something else']);
+  assert.equal(new Set([...told.values()].filter((m) => m !== undefined && / /.test(m))).size, 5, 'each has an answer of its own');
+  assert.ok(all.flat().every((r) => r.asked?.some((a) => a.startsWith('POST /orders '))), JSON.stringify(all));
 });
