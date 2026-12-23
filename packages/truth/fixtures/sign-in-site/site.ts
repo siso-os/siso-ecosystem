@@ -3,14 +3,16 @@ import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'no
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server } from 'node:http';
 import { isRecord, parseJson } from '../../../contract/contract.api.ts';
+import { OFTEN } from '../../lib/often.ts';
 
 interface User { readonly id: string; readonly email: string; salt: string; key: string; proven: boolean }
 interface Pass { readonly user: User; readonly ends: number }
 interface Reply { readonly status: number; readonly body?: Readonly<Record<string, unknown>>; readonly cookie?: string }
-export interface World { readonly home: string; now(): number; mail(to: string, text: string): void }
-const DAY = 86_400_000, STAYS = 30, TRIES = 10, LINK_LIVES = DAY / 24;
+/** `mail` says whether it went out. */
+export interface World { readonly home: string; now(): number; mail(to: string, text: string): Promise<boolean> }
+const DAY = 86_400_000, STAYS = 30, TRIES = 10, LINK_LIVES = DAY / 24, HOUR = DAY / 24, MAILS = 5;
 /** The beginning of the list of the passwords people use most. A real site has the first 3000. */
-const OFTEN = new Set(['12345678', '123456789', 'password', 'password1', 'qwertyuiop', 'iloveyou', '11111111', 'sunshine']);
+const COMMON = new Set(OFTEN);
 const sha = (t: string): string => createHash('sha256').update(t).digest('hex');
 const token = (): string => randomBytes(32).toString('base64url');
 /** Long enough for everything that was sent at the same moment to arrive, also on a busy computer. */
@@ -21,6 +23,8 @@ const no = (status: number, error: string): Reply => ({ status, body: { error } 
 export function site(world: World, fault = ''): { readonly server: Server; readonly written: () => string } {
   const users = new Map<string, User>(), sessions = new Map<string, Pass>(), links = new Map<string, Pass>();
   const wrong = new Map<string, number>(), orders: { readonly id: string; readonly email: string }[] = [];
+  const mailed = new Map<string, readonly number[]>();
+  let busy = false;
   const known = (email: string): string => (fault === 'capital-letters' ? email : email.toLowerCase());
   const slow = (password: string, salt: string): Promise<string> => new Promise((ok, fail) => {
     if (fault === 'quick-hash') { ok(sha(password)); return; }
@@ -44,7 +48,9 @@ export function site(world: World, fault = ''): { readonly server: Server; reado
   async function signUp(email: string, password: string): Promise<Reply> {
     const taken = no(409, 'There is an account with this address.');
     if (!email.includes('@') || (password.length < 8 && fault !== 'short')) return no(400, 'We need an address, and 8 characters or more.');
-    if (OFTEN.has(password) && fault !== 'common') return no(400, 'Everybody tries that one first.');
+    if (password.length > 200 && fault === 'busy') busy = true; // as when a tool looks at all of it, and nobody else gets a turn
+    if (password.length > 200) return no(400, 'At most 200 characters.');
+    if (COMMON.has(password) && fault !== 'common' && (fault !== 'few' || OFTEN.indexOf(password) < 10)) return no(400, 'Everybody tries that one first.');
     if (users.has(known(email))) return taken;
     const user: User = { id: randomUUID(), email: known(email), salt: '', key: '', proven: false };
     const race = fault === 'race' || fault === 'race-unseen';
@@ -79,11 +85,13 @@ export function site(world: World, fault = ''): { readonly server: Server; reado
     return { status: 200 };
   }
 
-  function forgot(q: IncomingMessage, email: string): Reply {
-    const user = users.get(known(email)), t = token();
-    if (user) {
+  async function forgot(q: IncomingMessage, email: string): Promise<Reply> {
+    const user = users.get(known(email)), t = token(), lately = (mailed.get(known(email)) ?? []).filter((at) => at > world.now() - HOUR);
+    if (user && (lately.length < MAILS || fault === 'floods')) {
+      mailed.set(known(email), [...lately, world.now()]);
       links.set(sha(t), { user, ends: world.now() + (fault === 'link-stays' ? DAY * 365 : LINK_LIVES) });
-      world.mail(user.email, `A new password: ${fault === 'any-host' ? `https://${q.headers.host}` : world.home}/reset?token=${t}`);
+      const out = world.mail(user.email, `A new password: ${fault === 'any-host' ? `https://${q.headers.host}` : world.home}/reset?token=${t}`);
+      if (fault === 'down-tells' && !(await out)) return no(500, 'The mail did not go out.');
     }
     return user === undefined && fault === 'tells' ? no(404, 'No such account.') : { status: 200 };
   }
@@ -101,6 +109,7 @@ export function site(world: World, fault = ''): { readonly server: Server; reado
   async function answer(q: IncomingMessage): Promise<Reply> {
     let text = '';
     for await (const c of q) text += String(c);
+    if (busy) return new Promise(() => undefined);
     const said = text === '' ? {} : parseJson(text), get = (k: string): string => (isRecord(said) && typeof said[k] === 'string' ? said[k] : '');
     const user = who(q), email = get('email'), password = get('password');
     if (q.method !== 'GET' && q.headers.origin !== world.home) return no(403, 'Another site sent you.');

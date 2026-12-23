@@ -164,7 +164,7 @@ It checks only what the pull request adds:
   table, an address that lets everybody in while its key is not set, and a check that refuses real names, mail addresses or postcodes
 
 And it tries to get in, on the running program: when the change touches a sign-in, it installs the packages (`npm ci`), starts the program,
-finds its pages by trying them, and attacks 21 things that a sign-in gets wrong (`siso drills`). What it did wrong is red, with what it
+finds its pages by trying them, and attacks 23 things that a sign-in gets wrong (`siso drills`). What it did wrong is red, with what it
 answered and how to mend it. A program that cannot be started there (it needs a database, or another package manager) is a warning, never red:
 say in `drills/sign-in.mjs` how it starts, and it is tried. It does not run for a pull request from a fork.
 

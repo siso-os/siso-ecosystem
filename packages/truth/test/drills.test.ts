@@ -14,7 +14,7 @@ const SERVER = `import { scrypt } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { site } from ${JSON.stringify(join(EXAMPLES, 'sign-in-site/site.ts'))};
 const { PORT, SITE_URL: home, MAIL_URL, DB_FILE } = process.env;
-const mail = (to, text) => { fetch(MAIL_URL, { method: 'POST', body: 'To: ' + to + '\\n' + text }).catch(console.error); };
+const mail = (to, text) => fetch(MAIL_URL, { method: 'POST', body: 'To: ' + to + '\\n' + text }).then((r) => r.ok, () => false);
 const { server, written } = site({ home, now: () => Date.now(), mail });
 server.on('request', () => { writeFileSync(DB_FILE, written()); });
 server.listen(Number(PORT), '127.0.0.1');
@@ -83,12 +83,13 @@ describe('a repo', { concurrency: true }, () => {
     assert.equal(good.status, 0, good.stdout + good.stderr);
     assert.match(good.stdout, new RegExp('^sign-in: src/server\\.mjs:1 keeps passwords, so this starts the program and tries to get in without one\\. '
       + 'It uses POST /signup makes an account, POST /login signs in, POST /logout signs out, GET /me says who is signed in, POST /password changes the '
-      + 'password, POST /forgot mails a link, POST /reset takes the link, POST /orders takes something from a visitor, GET /orders shows it to them\\n'));
-    assert.match(good.stdout, /\nsign-in-drill: all 21 right\ndrills: nothing left to do\n$/);
+      + 'password with old and password, POST /forgot mails a link, POST /reset takes the link with password, POST /orders takes something from a '
+      + 'visitor, GET /orders shows it to them\\n'));
+    assert.match(good.stdout, /\nsign-in-drill: all 23 right\ndrills: nothing left to do\n$/);
     writeFileSync(join(dir, 'src/server.mjs'), SERVER.replace('mail })', "mail }, 'bare-cookie')"));
     const bad = run(dir);
     assert.deepEqual([bad.status, bad.stdout.match(/^WRONG {2}.*?:/gm)], [1, ['WRONG  the cookie:']]);
-    assert.match(bad.stdout, new RegExp('\\n {9}asked {5}GET /me answers 200 [^\\n]+\\n {9}mend it {3}Send it with [^\\n]+\\nsign-in-drill: 1 of 21 wrong\\n'
+    assert.match(bad.stdout, new RegExp('\\n {9}asked {5}GET /me answers 200 [^\\n]+\\n {9}mend it {3}Send it with [^\\n]+\\nsign-in-drill: 1 of 23 wrong\\n'
       + 'OWASP asks this of every site that keeps passwords [^\\n]+\\ndrills: red until the program does these right: the cookie\\. '
       + 'Mend them all, and run this again\\n$'));
     assert.ok(!existsSync(join(dir, 'drills')));
@@ -101,7 +102,7 @@ describe('a repo', { concurrency: true }, () => {
     assert.match(blind.stdout, /\n {9}mend it {3}[^\n]+\/drills\/sign-in\.mjs: export default \{ signUp: /);
     mkdirSync(dirname(file));
     writeFileSync(file, "export default { signUp: (ask, who) => ask('POST', '/signup', who) };\n");
-    assert.match(run(dir).stdout, /\nsign-in-drill: all 21 right\n/);
+    assert.match(run(dir).stdout, /\nsign-in-drill: all 23 right\n/);
     writeFileSync(join(dir, 'src/server.mjs'), without.replace('mail })', "mail }, 'bare-cookie')"));
     writeFileSync(file, "export default { signUp: (ask, who) => ask('POST', '/signup', who), elsewhere: { 'the cookie': 'as the product wants it' } };\n");
     assert.match(run(dir).stdout, /\nWRONG {2}the cookie: /);
@@ -136,8 +137,8 @@ export default { ...site, start: ${JSON.stringify(`node ${join(EXAMPLES, 'sign-i
       const r = run(dir, fault);
       return [r.status, /^sign-in-drill: .*/m.exec(r.stdout)?.[0]];
     };
-    assert.deepEqual(verdict(''), [0, 'sign-in-drill: all 21 right']);
-    assert.deepEqual(verdict('bare-cookie'), [1, 'sign-in-drill: 1 of 21 wrong']);
+    assert.deepEqual(verdict(''), [0, 'sign-in-drill: all 23 right']);
+    assert.deepEqual(verdict('bare-cookie'), [1, 'sign-in-drill: 1 of 23 wrong']);
   });
   test('that only hashes passwords for something else is told so, and is not red', (t) => {
     const client = "import { pbkdf2Sync } from 'node:crypto';\nexport const enter = (password, salt) => pbkdf2Sync(password, salt, 4096, 32, 'sha256');\n";
@@ -170,11 +171,11 @@ server.on(`);
   test('may say how a part goes that cannot be found, and then that part is tried too', (t) => {
     const without = SERVER.replace("'POST /forgot', 'POST /reset', ", '');
     const dir = repo(t, { 'src/server.mjs': without });
-    assert.match(run(dir).stdout, /\nnot tried {2}a forgotten password: the code names no page for it\nsign-in-drill: all 14 right, 1 not tried\n/);
+    assert.match(run(dir).stdout, /\nnot tried {2}a forgotten password: the code names no page for it\nsign-in-drill: all 15 right, 1 not tried\n/);
     mkdirSync(join(dir, 'drills'));
     writeFileSync(join(dir, 'drills/sign-in.mjs'), `export default { forgot: {
       ask: (ask, email) => ask('POST', '/forgot', { email }), use: (ask, token, password) => ask('POST', '/reset', { token, password }) } };\n`);
-    assert.match(run(dir).stdout, /\nsign-in-drill: all 21 right\ndrills: nothing left to do\n$/);
+    assert.match(run(dir).stdout, /\nsign-in-drill: all 23 right\ndrills: nothing left to do\n$/);
   });
   test('that says how somebody pays has that tried', (t) => {
     const example = JSON.stringify(join(EXAMPLES, 'pay-shop/drill.mjs'));
@@ -194,7 +195,7 @@ server.on(`);
     assert.deepEqual([code, said.split('\n').at(-2)], [1, 'drills: red until the program does these right: the cookie. Mend them all, and run this again']);
     writeFileSync(join(dir, 'src/server.mjs'), SERVER);
     saved(dir);
-    assert.match(since(dir, bad).join('\n'), /^0\n[^]*\nsign-in-drill: all 21 right\ndrills: nothing left to do\n$/);
+    assert.match(since(dir, bad).join('\n'), /^0\n[^]*\nsign-in-drill: all 23 right\ndrills: nothing left to do\n$/);
   });
   test('that takes payments is told so again when a change touches them', (t) => {
     const dir = repo(t, { 'src/pay.js': STRIPE, 'src/till.js': '' }), base = saved(dir);
@@ -223,7 +224,7 @@ server.on(`);
     rmSync(join(dir, 'package-lock.json'));
     assert.equal(spawnSync('npm', ['install', '--package-lock-only', '--offline', '--no-audit', '--no-fund'], { cwd: dir }).status, 0);
     saved(dir);
-    assert.match(since(dir, base).join('\n'), /^0\n[^]*\nsign-in-drill: all 21 right\ndrills: nothing left to do\n$/, 'it installs what the program needs');
+    assert.match(since(dir, base).join('\n'), /^0\n[^]*\nsign-in-drill: all 23 right\ndrills: nothing left to do\n$/, 'it installs what the program needs');
     put('src/server.mjs', needs.replace('const { PORT', "throw new Error('no database here');\nconst { PORT"));
     saved(dir);
     const [stuck, why] = since(dir, base);
@@ -247,7 +248,7 @@ const siso = (...args: readonly string[]): Promise<{ readonly status: number | n
   p.once('close', (status) => { ok({ status, text }); });
 });
 test('each drill can be run alone on a file that describes a program, and says what such a file needs', async (t) => {
-  for (const [verb, kind, all, needs] of [['sign-in-drill', 'site', 21, 'home and start: '], ['pay-drill', 'shop', 15, 'webhook, states ']] as const) {
+  for (const [verb, kind, all, needs] of [['sign-in-drill', 'site', 23, 'home and start: '], ['pay-drill', 'shop', 15, 'webhook, states ']] as const) {
     const example = join(EXAMPLES, `${kind === 'site' ? 'sign-in-site' : 'pay-shop'}/drill.mjs`), wrong = join(EXAMPLES, '../drills.ts');
     const [good, none, other] = await Promise.all([siso(verb, example), siso(verb), siso(verb, wrong)]);
     assert.deepEqual([good.status, good.text.split('\n').at(-2)], [0, `${verb}: all ${all} right`], good.text);

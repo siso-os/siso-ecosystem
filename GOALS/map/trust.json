@@ -20,7 +20,8 @@
     "which login library should I use",
     "is our login safe",
     "do customers get in with a stolen cookie",
-    "somebody keeps guessing passwords"
+    "somebody keeps guessing passwords",
+    "how long should a password be"
    ],
    "ideal": "Proving who you are takes one touch, and cannot be stolen or forgotten.",
    "needs": [],
@@ -39,6 +40,11 @@
      "says": "If a password is all there is, ask for at least 15 characters and for nothing else. No forced symbols, and no new password unless the old one leaked.",
      "sure": "said",
      "from": "https://pages.nist.gov/800-63-4/sp800-63b.html"
+    },
+    {
+     "says": "Asking for 15 characters also does away with the list of common passwords. Of the 3000 that people use most, 1042 have 8 characters or more and 2 have 15.",
+     "sure": "shown",
+     "from": "corpus/strata/19-agents-at-work.json#S19-060"
     },
     {
      "says": "Give a new session number at sign-in and whenever somebody gains more power.",
@@ -71,7 +77,7 @@
      "from": "corpus/strata/19-agents-at-work.json#S19-057"
     }
    ],
-   "gap": "A stolen session works for whoever holds it, until its owner signs out or changes the password. The drill does not try sign-in by passkey, by a code or through Google, nor a site that wants the address confirmed first. And it says nothing about 50 mails to one person.",
+   "gap": "A stolen session works for whoever holds it, until its owner signs out or changes the password. The drill does not try sign-in by passkey, by a code or through Google, nor a site that wants the address confirmed first.",
    "failed": [
     "Thinking the second step stops everything. At CircleCI a thief took a session after that step was passed, and used it from somewhere else: https://circleci.com/blog/jan-4-2023-incident-report/",
     "Telling an agent to use a library. Five of five installed it and none let it do the accounts: corpus/strata/19-agents-at-work.json#S19-058"
@@ -81,7 +87,7 @@
     "other": "The phone network is the one way of proving yourself that the American standard restricts: https://pages.nist.gov/800-63-4/sp800-63b.html",
     "settle": "Offer each way to the same kind of people. Count the accounts stolen and the people locked out."
    },
-   "next": "Run the drill on every product of ours that has a sign-in, and in the check that every repo already gets. Then add the cases it lacks: 50 mails to one person, a mail service that is down, a sign-in through Google."
+   "next": "Run the drill on every product of ours that has a sign-in. Then teach it a site that wants the address confirmed first, and a sign-in through Google."
   },
   {
    "id": "trust/what-may-you-do",
