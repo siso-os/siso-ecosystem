@@ -6,6 +6,8 @@
 // that inherits it skips every file and exits 0, a vacuous GREEN that would fake survivors and baselines.
 import { spawn, spawnSync } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 const MAX_OUT = 1 << 20;
 /** Kills one process, or with a minus in front its whole group. False when it had already ended. */
@@ -21,6 +23,27 @@ export function reapNaming(name: string): number {
   const mine = process.geteuid === undefined ? [] : ['-u', String(process.geteuid())];
   const found = spawnSync('pgrep', [...mine, '-f', name], { encoding: 'utf8' }).stdout ?? '';
   return found.split('\n').map(Number).filter((pid) => pid > 1 && pid !== process.pid && pid !== process.ppid && kill(pid)).length;
+}
+/** A run killed outright (SIGKILL, as a time limit does after a short grace) runs no `finally`: its copies and whatever its
+ *  tests left running stay. So each run writes its id into its folder, and the next run ends what a dead one left and removes
+ *  its folder. A folder without that file, or whose run is still alive, or that may be another program's now, is never touched. */
+const OWNER = 'owner.pid';
+export const markOwner = (work: string): void => writeFileSync(join(work, OWNER), String(process.pid));
+const alive = (pid: number): boolean => { try { return process.kill(pid, 0); } catch (e) { return (e as NodeJS.ErrnoException).code !== 'ESRCH'; } };
+export function reapDeadRuns(root: string, remove: (dir: string) => void): string[] {
+  const gone: string[] = [];
+  let names: string[];
+  try { names = readdirSync(root); } catch { return gone; }
+  for (const name of names) {
+    if (!/^siso-ach-[A-Za-z0-9]{6,}$/.test(name)) continue;
+    let pid: number;
+    try { pid = Number(readFileSync(join(root, name, OWNER), 'utf8').trim()); } catch { continue; }
+    if (!Number.isInteger(pid) || pid <= 1 || pid === process.pid || alive(pid)) continue;
+    reapNaming(name);
+    remove(join(root, name));
+    gone.push(name);
+  }
+  return gone;
 }
 /** Whether any process of this group is left. Until the last one ends, its number cannot be given to another program. */
 const groupLeft = (pid: number): boolean => {
