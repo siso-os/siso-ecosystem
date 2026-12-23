@@ -9,8 +9,10 @@ import { KIT_ROOT } from './kit.ts';
 import { installMachineGuard, machineGuardDir } from './machine-guard.ts';
 
 const HOOKS = join(KIT_ROOT, '.agents/hooks'), NAMES = ['guard.sh', 'command-guard.ts', 'shell-normalize.ts', 'bash-guard.sh', 'stop-verify.sh'];
-/** A guard that says which copy ran, and stops `cat .env` so that it passes the installer's trial. */
+/** A guard that says which copy ran, and stops `cat .env` so that it passes the installer's trial. Like the real one, it finds
+ *  `~` through HOME and cannot judge a call without it. */
 const says = (who: string): string => `import { readFileSync } from 'node:fs';\nconst bad = readFileSync(0, 'utf8').includes('cat .env');\n`
+  + `if (process.env.HOME === undefined) throw new Error('no home');\n`
   + `process.stderr.write('${who} ' + process.argv[2] + (process.env.SISO_NODE ?? ''));\nprocess.exitCode = bad ? 2 : 0;\n`;
 const tmp = (t: TestContext, name: string): string => {
   const dir = mkdtempSync(join(tmpdir(), `siso-${name}-`));
@@ -101,7 +103,8 @@ test('only the newest tagged release on main that passes its trial is installed;
   assert.equal(installMachineGuard(kit, home, { renew: 'v3.20.0' }).reason, 'NOT_INSTALLED', 'a delivery never installs by itself');
   assert.equal(installMachineGuard(kit, home).version, '3.20.0');
   release('3.100.0', says('release-3.100.0'));
-  assert.match(installMachineGuard(kit, home, { renew: 'v3.100.0' }).reason, /^NOT_A_RELEASE/, 'a tag that is not on origin/main');
+  assert.deepEqual(installMachineGuard(kit, home, { renew: 'v3.100.0' }),
+    { ok: false, reason: 'NOT_A_RELEASE: v3.100.0 is not a tagged commit on origin/main' }, 'a tag that is not on origin/main');
   land();
   assert.equal(installMachineGuard(kit, home, { renew: 'v3.100.0' }).reason, 'INSTALLED');
   assert.equal(said(), 'release-3.100.0 bash-guard');
@@ -112,12 +115,17 @@ test('only the newest tagged release on main that passes its trial is installed;
   git(kit, 'add', '-A');
   git(kit, 'commit', '-q', '-m', 'no tag');
   land();
-  assert.match(installMachineGuard(kit, home, { renew: 'HEAD' }).reason, /^NOT_A_RELEASE/);
+  assert.equal(installMachineGuard(kit, home, { renew: 'HEAD' }).ok, false);
   release('3.101.0', 'process.exitCode = 0;');
   land();
   assert.match(installMachineGuard(kit, home).reason, /^TRIAL_FAILED/, 'a guard that lets everything through');
   assert.equal(said(), 'release-3.100.0 bash-guard', 'a refused install changes nothing');
   assert.ok(readdirSync(dirname(machineGuardDir(home))).length <= 3, 'the copy in use, the one before it and the link');
+  // An install that lost its VERSION is half an install: guard.sh passes it by, and the next install replaces it.
+  rmSync(join(machineGuardDir(home), 'VERSION'));
+  assert.equal(said(), 'own bash-guard');
+  assert.equal(installMachineGuard(kitWith(t, '3.99.0'), home).reason, 'INSTALLED');
+  assert.equal(said(), 'release-3.99.0 bash-guard');
 });
 
 test('the real guard, installed, stops a secret read and passes a plain command in an old checkout', (t) => {

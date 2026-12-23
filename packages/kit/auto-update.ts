@@ -238,7 +238,7 @@ export function deliverEdge(repo: string, opts: DeliverOptions = {}): DeliverRes
 /** `siso deliver <client-dir> [--ref <40-hex|vX.Y.Z>] [--dry-run] [--skip-verify]`: prints DeliverResult JSON; exit 0 ok, 1 refused, 2 usage.
  *  `siso deliver --machine` installs the newest release's guard for every checkout on this machine (machine-guard.ts); once it
  *  is there, each delivery of a release renews it. */
-export function deliverMain(args: readonly string[], home: string = homedir()): number {
+export function deliverMain(args: readonly string[], home: string = homedir(), kitRoot: string = KIT_ROOT): number {
   let parsed;
   const flag = { type: 'boolean' } as const;
   try {
@@ -246,7 +246,7 @@ export function deliverMain(args: readonly string[], home: string = homedir()): 
   } catch (e) { process.stderr.write(`siso deliver: ${e instanceof Error ? e.message : String(e)}\n`); return 2; }
   const target = parsed.positionals[0];
   if (parsed.values.machine === true && target === undefined && parsed.values.ref === undefined) {
-    const got = installMachineGuard(KIT_ROOT, home);
+    const got = installMachineGuard(kitRoot, home);
     process.stdout.write(`${JSON.stringify(got, null, 2)}\n`);
     return got.ok ? 0 : 1;
   }
@@ -256,10 +256,10 @@ export function deliverMain(args: readonly string[], home: string = homedir()): 
     return 2;
   }
   const { ref, 'dry-run': dryRun, 'skip-verify': skipVerify } = parsed.values;
-  const res = deliverEdge(resolve(target), { ref, dryRun, skipVerify });
+  const res = deliverEdge(resolve(target), { ref, dryRun, skipVerify, kitRoot });
   process.stdout.write(`${JSON.stringify(res, null, 2)}\n`);
   if (dryRun !== true && ref !== undefined && res.ref !== undefined) {
-    const guard = installMachineGuard(KIT_ROOT, home, { renew: res.ref });
+    const guard = installMachineGuard(kitRoot, home, { renew: res.ref });
     if (guard.reason !== 'NOT_INSTALLED') process.stderr.write(`siso deliver: this machine's guard: ${guard.reason} ${guard.version ?? ''}\n`);
   }
   return res.ok ? 0 : 1;

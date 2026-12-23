@@ -316,6 +316,58 @@ test('10: a client pinned to a later commit than the release is left where it is
   assert.deepEqual([r.ok, r.reason, git(c.dir, 'branch', '--list', 'kit/*')], [true, 'AHEAD', '']);
 });
 
+test('11: deliver --machine installs the guard of the kit it is given into the home it is given; a delivery of a release renews it', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'siso-deliver-machine-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const kitDir = join(root, 'kit'), home = join(root, 'home'), client = join(root, 'client');
+  mkdirSync(join(kitDir, '.agents/hooks'), { recursive: true });
+  mkdirSync(home);
+  mkdirSync(client);
+  git(kitDir, 'init', '-q', '-b', 'main');
+  writeFileSync(join(kitDir, '.agents/hooks/shell-normalize.ts'), '');
+  const release = (v: string): void => {
+    // A guard that names its release and stops `cat .env`, so the installer's trial passes.
+    writeFileSync(join(kitDir, '.agents/hooks/command-guard.ts'), "import { readFileSync } from 'node:fs';\n"
+      + `process.stderr.write('release-${v}');\nprocess.exitCode = readFileSync(0, 'utf8').includes('cat .env') ? 2 : 0;\n`);
+    git(kitDir, 'add', '-A');
+    git(kitDir, '-c', 'user.name=k', '-c', 'user.email=k@localhost.invalid', '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', v);
+    git(kitDir, 'tag', `v${v}`);
+    git(kitDir, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+  };
+  const installed = join(home, '.local/share/siso-bedrock/guard');
+  const deliver = (...args: string[]): { code: number; out: string; err: string } => {
+    const out: string[] = [], err: string[] = [];
+    t.mock.method(process.stdout, 'write', (text: string) => { out.push(text); return true; });
+    t.mock.method(process.stderr, 'write', (text: string) => { err.push(text); return true; });
+    try {
+      return { code: deliverMain(args, home, kitDir), out: out.join(''), err: err.join('') };
+    } finally { t.mock.restoreAll(); }
+  };
+  release('3.20.0');
+  // A delivery never installs by itself: with nothing on this machine, it says nothing about the guard.
+  const first = deliver(client, '--ref', 'v3.20.0');
+  assert.equal(first.code, 1, 'the client is no git checkout');
+  assert.equal(first.err, '');
+  assert.equal(existsSync(installed), false);
+  const machine = deliver('--machine');
+  assert.equal(machine.code, 0);
+  assert.deepEqual(JSON.parse(machine.out), { ok: true, reason: 'INSTALLED', version: '3.20.0', node: join(installed, 'node') });
+  assert.equal(readFileSync(join(installed, 'VERSION'), 'utf8'), '3.20.0\n');
+  release('3.21.0');
+  const dry = deliver(client, '--ref', 'v3.21.0', '--dry-run');
+  assert.equal(dry.err, '', 'a dry run changes nothing on this machine');
+  assert.equal(readFileSync(join(installed, 'VERSION'), 'utf8'), '3.20.0\n');
+  const renewed = deliver(client, '--ref', 'v3.21.0');
+  assert.equal(renewed.code, 1);
+  assert.equal(JSON.parse(renewed.out).ref, git(kitDir, 'rev-parse', 'v3.21.0^{commit}'));
+  assert.equal(renewed.err, "siso deliver: this machine's guard: INSTALLED 3.21.0\n");
+  assert.equal(readFileSync(join(installed, 'VERSION'), 'utf8'), '3.21.0\n');
+  git(kitDir, 'tag', '-d', 'v3.20.0', 'v3.21.0');
+  const refused = deliver('--machine');
+  assert.equal(refused.code, 1, 'no tagged release on main');
+  assert.match(JSON.parse(refused.out).reason, /^NOT_A_RELEASE/);
+});
+
 test('real end-to-end offline deliver: sync, npm ci (local file: dep), doctor, verify', (t) => {
   const root = mkdtempSync(join(tmpdir(), 'siso-real-deliver-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
