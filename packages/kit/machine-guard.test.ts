@@ -45,7 +45,7 @@ function checkout(t: TestContext, version: string, lock = 'kit.lock'): string {
   mkdirSync(join(dir, '.agents/hooks'), { recursive: true });
   for (const f of NAMES) cpSync(join(HOOKS, f), join(dir, '.agents/hooks', f));
   put(dir, '.agents/hooks/command-guard.ts', says('own'));
-  put(dir, lock, JSON.stringify(lock === 'kit.lock' ? { schema: 'siso.kit-lock/2', kitVersion: version } : { name: 'engine', version, type: 'module' }, null, 2));
+  put(dir, lock, JSON.stringify(lock === 'kit.lock' ? { kitVersion: version } : { name: 'engine', version, type: 'module' }, null, 2));
   return dir;
 }
 const hook = (repo: string, home: string, entry = 'bash-guard', extra: Record<string, string> = {}, command = 'ls') => {
