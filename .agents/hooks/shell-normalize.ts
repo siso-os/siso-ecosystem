@@ -831,7 +831,7 @@ export function scriptOf(c: Cmd): string | null {
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'mksh', 'ash', 'fish', 'yash', 'posh', 'rbash']);
 
 /** Programs that run a shell somewhere else and hand it their standard input. */
-const CARRIERS = new Set(['docker', 'podman', 'nerdctl', 'kubectl', 'oc', 'lxc', 'incus', 'limactl', 'multipass', 'orb', 'machinectl', 'chroot']);
+export const CARRIERS = new Set(['docker', 'podman', 'nerdctl', 'kubectl', 'oc', 'lxc', 'incus', 'limactl', 'multipass', 'orb', 'machinectl', 'chroot']);
 const INTERPRETERS = /^(?:node|nodejs|bun|tsx|ts-node|esno|vite-node|deno|python[\d.]*|pypy[\d.]*|perl|ruby|php|lua|osascript)$/;
 
 /** A redirect's own standard input: its text, null when it is a file nobody read, undefined when nothing redirects it. */
