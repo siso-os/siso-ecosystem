@@ -54,7 +54,7 @@ export function trialBalance(ledger: Ledger): number {
 // ---- capability RBAC ----
 
 export interface RoleDef { readonly grants: readonly string[]; readonly denies?: readonly string[] }
-const CAP = /^[a-z][a-z0-9-]*\.([a-z][a-z0-9-]*|\*)$/;
+const CAP = /^[a-z][a-z0-9_-]*\.([a-z][a-z0-9_-]*|\*)$/;
 
 const matches = (pattern: string, cap: string): boolean => pattern === cap || (pattern.endsWith(".*") && cap.startsWith(pattern.slice(0, -1)));
 
