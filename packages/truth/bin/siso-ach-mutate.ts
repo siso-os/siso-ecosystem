@@ -35,7 +35,8 @@
 //     passed with nothing skipped, todo or cancelled; a missing (truncated) summary is not green.
 //   - A declared-equivalent mutant needs an equivalenceTest that passes with the mutant applied and a matching targetHash.
 //   - Stopped (ctrl-C, SIGTERM, or with --with-parent the end of the program with that id, which started it), it takes every
-//     test it started and its copies with it.
+//     test it started and its copies with it. Killed outright it can do nothing, so the next run ends what it left
+//     running and removes its copies.
 //   - No rates, no thresholds (FABLE-2 I3): the ledger lists events. A kill by a `fake`-tier test is not in K.
 // Exit 0 = every scored mutant selected is in K (killed, non-fake), 1 = at least one is not, 2 = usage error.
 import { parseArgs } from 'node:util';
@@ -47,7 +48,7 @@ import { inShard, mapBounded, parseJson, parseShard } from '../../contract/contr
 import { testCosts } from '../../testloop/index.ts';
 import { DEFAULT_SKIP_COPY, fastClone, removeCopy, writeMutatedFile } from '../lib/fast-clone.ts';
 import { buildSchemataPatch, canUseSchemata, isPlainNodeTest, schemataEnv, testClosure } from '../lib/schemata-hook.ts';
-import { failTail, reapNaming, runCmd, stopRunning, tail } from '../lib/run.ts';
+import { failTail, markOwner, reapDeadRuns, reapNaming, runCmd, stopRunning, tail } from '../lib/run.ts';
 import type { RunResult } from '../lib/run.ts';
 import { normalizeSource } from '../lib/strip.ts';
 import { harnessVerdict, pinTap } from '../lib/harness.ts';
@@ -280,6 +281,8 @@ if (merge) {
 const pending: [string, string][] = []; // cache writes, made only after the live tree is re-checked
 let cacheAllSha: string | null = null;
 const work = mkdtempSync(join(tmpdir(), 'siso-ach-'));
+markOwner(work);
+reapDeadRuns(tmpdir(), removeCopy); // runs killed outright before this one
 /** Stopped from outside: the tests it started, what they started and the copies all go with it. */
 const stop = (code: number): never => { stopRunning(); reapNaming(basename(work)); removeCopy(work); process.exit(code); };
 process.once('SIGINT', () => stop(130));
