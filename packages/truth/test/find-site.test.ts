@@ -74,6 +74,25 @@ test('a list that everybody is shown is not what somebody left there', async (t)
   assert.doesNotMatch(pages, /visitor/);
 });
 
+test('a page that nearly does it is not taken for the one that does', async (t) => {
+  // /session says only that somebody is signed in, /news is full before anybody left anything, and /reset mails the link instead of taking it.
+  const { 'POST /forgot': _, 'POST /reset': __, ...rest } = USUAL, pages = { ...rest, 'POST /reset': 'POST forgot', 'POST /fresh': 'POST reset' };
+  const also = `const says = { 'GET /session': '{}', 'GET /news': '{"news":[1]}' }[q.method + ' ' + q.url];
+  if (says !== undefined) { r.writeHead(q.headers.cookie ? 200 : 401).end(says); return true; }
+  if (q.url === '/hello') { r.end('{}'); return true; }
+  return false;`;
+  const text = `export const FIRST = ['GET /session', 'GET /news', 'POST /hello'];\n${server(pages, also)}`;
+  const found = await pagesOf(t, text, [['a.test.js', "send({ email: 'sam@example.com', cake: 'lemon' })"]]);
+  assert.deepEqual([found[3], ...found.slice(5)], ['GET /me says who is signed in', 'POST /reset mails a link', 'POST /fresh takes the link',
+    'POST /orders takes something from a visitor', 'GET /orders shows it to them']);
+});
+
+test('a page that refuses names it does not know gets the names that stand in the code', async (t) => {
+  const strict = OTHER.replace('!b.phone || ', '').replace('b.password || !b.newPassword)', 'b.old || !b.new || Object.keys(b).length > 3)')
+    .replace('b.newPassword);', 'b.new);').replace('PUT /password', 'PUT /sesame');
+  assert.equal((await pagesOf(t, strict)).at(-1), 'PUT /sesame changes the password');
+});
+
 /** A server that wants a telephone number, and takes the old password as `password`. It mails nobody. */
 const OTHER = `import { createServer } from 'node:http';
 import { scrypt } from 'node:crypto';

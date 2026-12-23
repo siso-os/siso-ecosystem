@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import type { SpawnSyncReturns } from 'node:child_process';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, test } from 'node:test';
 import type { TestContext } from 'node:test';
@@ -142,9 +142,54 @@ server.on(`);
     const r = run(repo(t, { 'src/server.mjs': own }));
     assert.match(r.stdout, /It uses POST \/konto makes an account, POST \/hinein signs in, /);
   });
+  test('is started the way its package.json says, from wherever this runs, and a file that is gone counts for nothing', async (t) => {
+    const picky = SERVER.replace('const { PORT', "if (process.argv[2] !== '--shop') throw new Error('which shop?');\nconst { PORT");
+    const dir = repo(t, { 'src/server.mjs': picky, 'package.json': '{"scripts":{"start":"node src/server.mjs --shop"}}', 'src/gone.js': HASH });
+    assert.equal(spawnSync('git', ['add', 'src/gone.js'], { cwd: dir }).status, 0);
+    rmSync(join(dir, 'src/gone.js'));
+    const { code, said } = await ask(dir);
+    assert.deepEqual([code, said.split('\n').at(-1)], [0, 'drills: nothing left to do'], said);
+  });
+  test('may say how a part goes that cannot be found, and then that part is tried too', (t) => {
+    const without = SERVER.replace("'POST /forgot', 'POST /reset', ", '');
+    const dir = repo(t, { 'src/server.mjs': without });
+    assert.match(run(dir).stdout, /\nnot tried {2}a forgotten password: the code names no page for it\nsign-in-drill: all 14 right, 1 not tried\n/);
+    mkdirSync(join(dir, 'drills'));
+    writeFileSync(join(dir, 'drills/sign-in.mjs'), `export default { forgot: {
+      ask: (ask, email) => ask('POST', '/forgot', { email }), use: (ask, token, password) => ask('POST', '/reset', { token, password }) } };\n`);
+    assert.match(run(dir).stdout, /\nsign-in-drill: all 21 right\ndrills: nothing left to do\n$/);
+  });
+  test('that says how somebody pays has that tried', (t) => {
+    const example = JSON.stringify(join(EXAMPLES, 'pay-shop/drill.mjs'));
+    const dir = repo(t, { 'src/pay.js': STRIPE, 'drills/pay.mjs': `export { default } from ${example};\n` });
+    const good = run(dir), bad = run(dir, 'open-with-nothing');
+    assert.deepEqual([good.status, bad.status], [0, 1], good.stdout + good.stderr);
+    assert.match(good.stdout, /^pay-drill: all \d+ right\ndrills: nothing left to do\n$/m);
+    assert.match(bad.stdout, /\ndrills: red until the program does these right: pay\. Mend them all, and run this again\n$/);
+  });
   test('that is not there makes the command say so', (t) => {
     const r = spawnSync(process.execPath, [join(EXAMPLES, '../bin/siso-drills.ts'), join(makeTmp(t, 'drills'), 'gone')], { encoding: 'utf8' });
     assert.equal(r.status, 2);
     assert.match(r.stderr, /^siso drills: \S+gone is not a git repo\n$/);
   });
+});
+
+/** `siso <verb> …`, as somebody types it. */
+const siso = (...args: readonly string[]): Promise<{ readonly status: number | null; readonly text: string }> => new Promise((ok) => {
+  const p = spawn(process.execPath, [join(EXAMPLES, '../../../bin/siso.ts'), ...args], { cwd: join(EXAMPLES, '../../..'), env: { PATH: process.env['PATH'] } });
+  let text = '';
+  for (const s of [p.stdout, p.stderr]) s.setEncoding('utf8').on('data', (d) => { text += String(d); });
+  p.once('close', (status) => { ok({ status, text }); });
+});
+test('each drill can be run alone on a file that describes a program, and says what such a file needs', async (t) => {
+  for (const [verb, kind, all, needs] of [['sign-in-drill', 'site', 21, 'home and start: '], ['pay-drill', 'shop', 15, 'webhook, states ']] as const) {
+    const example = join(EXAMPLES, `${kind === 'site' ? 'sign-in-site' : 'pay-shop'}/drill.mjs`), wrong = join(EXAMPLES, '../drills.ts');
+    const [good, none, other] = await Promise.all([siso(verb, example), siso(verb), siso(verb, wrong)]);
+    assert.deepEqual([good.status, good.text.split('\n').at(-2)], [0, `${verb}: all ${all} right`], good.text);
+    assert.deepEqual(none, { status: 2, text: `usage: siso ${verb} <${kind} file>\nTo write one, copy ${example}\n` });
+    assert.equal(other.status, 2);
+    assert.ok(other.text.startsWith(`siso ${verb}: ${wrong} must export ${needs}`), other.text);
+  }
+  const { status, text } = await siso('drills', repo(t, { 'src/cake.js': 'export const cake = 1;\n' }));
+  assert.deepEqual([status, text], [0, 'drills: nothing left to do\n']);
 });

@@ -26,7 +26,17 @@ export interface Started {
   readonly ahead: (days: number) => void;
   readonly close: () => void;
 }
-const CLOCK = pathToFileURL(join(import.meta.dirname, 'clock.mjs')).href, EVERY = 100, LINES = 12, PORTS = 50;
+const EVERY = 100, LINES = 12, PORTS = 50;
+/** Loaded before the program (node --import): its clock runs ahead by the number of days in the file CLOCK_FILE.
+ * It is written out as JavaScript, because the program may run on a Node that cannot read TypeScript. */
+const CLOCK = `import { readFileSync } from 'node:fs';
+const Real = Date;
+const ahead = () => { try { return Number(readFileSync(process.env.CLOCK_FILE, 'utf8')) * 86_400_000; } catch { return 0; } };
+globalThis.Date = class Date extends Real {
+  constructor(...given) { if (given.length === 0) super(Real.now() + ahead()); else super(...given); }
+  static now() { return Real.now() + ahead(); }
+};
+`;
 /** The port it got, or 0 when somebody else has that one. */
 const listen = (server: Server, port = 0): Promise<number> => new Promise((ok) => {
   server.once('error', () => { ok(0); });
@@ -47,16 +57,19 @@ const answers = (url: string): Promise<boolean> => fetch(url, { signal: AbortSig
 
 export function program({ start, settings }: Program, root: string, home: string, waitMs = 20_000): Started {
   // `folder` is for the program alone: npm writes logs in the home folder, and nobody's password is in there.
-  const all = mkdtempSync(join(tmpdir(), 'drill-')), [folder, own, clock] = [join(all, 'folder'), join(all, 'home'), join(all, 'clock')], mails: string[] = [];
+  const all = mkdtempSync(join(tmpdir(), 'drill-')), folder = join(all, 'folder'), own = join(all, 'home');
+  const clock = join(all, 'clock'), loader = `${clock}.mjs`, mails: string[] = [];
   let stop = (): void => undefined;
   for (const d of [folder, own]) mkdirSync(d);
+  writeFileSync(loader, CLOCK);
   const post = createServer((q, r) => {
     let text = '';
     q.setEncoding('utf8').on('data', (d) => { text += String(d); }).on('end', () => { mails.push(text); r.end('{}'); });
   });
   const run = async (): Promise<Running> => {
     const mail = `http://127.0.0.1:${await listen(post)}`, port = String(await freePort()), url = `http://127.0.0.1:${port}`;
-    const env = { PATH: process.env['PATH'], HOME: own, NODE_OPTIONS: `--import ${CLOCK}`, CLOCK_FILE: clock, ...settings?.({ port, home, mail, folder }) };
+    const ours = { PATH: process.env['PATH'], HOME: own, NODE_OPTIONS: `--import ${pathToFileURL(loader).href}`, CLOCK_FILE: clock };
+    const env = { ...ours, ...settings?.({ port, home, mail, folder }) };
     const now = { said: '', gone: false };
     // A group of its own, so that what `npm start` starts goes away with it.
     const child = spawn(start, { cwd: root, env, shell: true, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
