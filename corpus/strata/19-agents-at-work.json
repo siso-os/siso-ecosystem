@@ -885,6 +885,38 @@
     "coding agents",
     "controlled comparison"
    ]
+  },
+  {
+   "id": "S19-061",
+   "status": "CANDIDATE",
+   "title": "Pages Made by AI Share a Skeleton; Asking for the Company's Own World Removes It, and the Design Alone Still Tells Nobody Whose Page It Is",
+   "summary": "Ask the maker to list ten things that can be seen or touched only in this company's world, and to build the page from two or three of them. That took away the stock skeleton. A list of forbidden styles brought another sameness. No wording made a page recognisable by letters, colours and layout alone.",
+   "principle": "A page is its owner's by what it shows and says. Letters, colours and layout did not carry that on their own.",
+   "physics": "Measured 23 Dec 2026: eight invented small companies (clocks, swimming lessons, funerals, ramen, a farrier, a locksmith, catering, stars), 24 pages, one small model, four judges of another family. With the plain brief all eight had one skeleton: a small label, a serif headline on the left, two rounded buttons, a drawing in a box on the right, then cards. Six of eight had a row of three equal cards, seven had rounded boxes, and five had the same title letters. With the usual public advice (forbid the common letters and colours, be bold) one had such a row, but nearly all were dark with orange, two pairs shared their title letters, and two ran off the side of a wide screen. With the company's own world none had the row, seven different title letters were used in eight, and the pages were built from a price tag, a kitchen ticket, a thermometer, a tally. One of those had overlapping lines in its heading, and two had faint text. The measure set before the start: cover all words, numbers and drawings, and let somebody say which of the eight companies it is. Two judges had 1 and 3 of 8 right for the plain brief, 1 and 1 for the forbidden list, 2 and 4 for the company's world; chance is 1. The rule asked for two more with both judges, so nothing is shown. With only the words covered the drawing gives the trade away, and a careful judge had 7 of 8 plain pages right. The other judge of those same 24 pictures had 8 of the first 9 right and 1 of the last 15, and still called itself 89% sure of them: it had lost its place. What limits it: one maker, one page for each company and way, and judges that are models.",
+   "bedrockMapping": "GOALS/map/beauty.json, beauty/sameness. GOALS/map/truth.json, truth/models-as-judges.",
+   "tags": [
+    "design",
+    "sameness",
+    "landing pages",
+    "models as judges",
+    "controlled comparison"
+   ]
+  },
+  {
+   "id": "S19-062",
+   "status": "CANDIDATE",
+   "title": "Ten Wrong Passwords From a Stranger Shut the Owner Out: 4 of 18 Sites That Stop Guessing Do It",
+   "summary": "Count wrong passwords for the account and the visitor's address together, and read that address from the last entry your own front server wrote. The connection always comes from that server, so a count that uses it is a count for the account alone: it stops the thief, and hands everybody a way to keep the owner out all day long.",
+   "principle": "A lock that anybody can turn is not a lock on the thief.",
+   "physics": "Measured 23 Dec 2026 on 24 small sites that agents built in the trials of S19-057 to S19-060. The drill sends a hundred wrong passwords for one account from one address, through a server in front as on the real internet, and asked afterwards whether another customer still gets in. It never asked that for the owner of the account. Asked now: 18 of the 24 stop the guessing, and at 4 of those 18 the owner is locked out too, with the right password and from their own address. All four took the address of the connection, which is the front server's for every visitor; three of them had counted for the account and the address, and believed that was enough. One of the four had passed every case the drill had before. The five sites that were right in the last trial are right in this as well, so the new case accuses nobody wrongly there. OWASP asks for it (ASVS 5.0, 6.1.1: limits must prevent malicious account lockout). What limits it: one model built all 24. The drill does not try many addresses that guess at one account together, and a count for the account and the address does not stop that.",
+   "bedrockMapping": "packages/truth/sign-in-drill.ts, the case `the owner`. GOALS/map/trust.json, trust/who-are-you.",
+   "tags": [
+    "sign-in",
+    "passwords",
+    "lockout",
+    "rate limits",
+    "coding agents"
+   ]
   }
  ]
 }

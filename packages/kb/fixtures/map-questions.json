@@ -435,6 +435,11 @@
    "q": "our new lint rule flags correct code and the team started ignoring it",
    "also": "false positives alert fatigue",
    "problem": "truth/passing-without-doing"
+  },
+  {
+   "q": "somebody keeps locking my customer out by typing wrong passwords",
+   "also": "account lockout rate limit",
+   "problem": "trust/who-are-you"
   }
  ],
  "elsewhere": [
