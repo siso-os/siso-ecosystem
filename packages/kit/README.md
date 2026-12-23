@@ -42,3 +42,24 @@ verify restores each one byte for byte, and `recover` finishes a restore a crash
 file for previous-release safety (drops, renames, `SET NOT NULL`, blocking indexes, missing timeouts). Shipped
 history can be frozen with `migrations.frozenLedger`: each file pinned by sha256 with the hits it shipped with, so
 old files stay quiet while a new hit, or an edit to a shipped file, is red.
+
+## The crucible
+
+```sh
+CRUCIBLE_REPO=/path/to/product npm run crucible
+```
+
+Runs the engine read-only on a real product checkout: each cold run inside its time budget, a second run from the
+generated baseline green, a planted `SET NOT NULL` red, and the checkout's `git status` identical before and after.
+The default preset (`test/crucible/preset.json`) holds only generic monorepo shapes; a product's own vocabulary goes
+in a private preset passed with `CRUCIBLE_CONFIG`.
+
+## Publishing
+
+```sh
+SISO_OSS_DENY_FILE=/private/deny.txt npm run oss-check
+```
+
+`siso-oss-check` scans the committed tree and every commit in history for secrets, personal paths, emails, large
+files and a deny list of private names. The deny list is never in the repo: keep it with your private notes and pass
+it by path.
