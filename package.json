@@ -34,6 +34,7 @@
     "./kernel": "./packages/contract/kernel.api.ts",
     "./kit": "./packages/kit/index.ts",
     "./knowledge": "./packages/knowledge/index.ts",
+    "./proved-skip": "./packages/proved-skip/index.ts",
     "./packs": "./packages/packs/index.ts",
     "./rewrite-gates": "./packages/rewrite-gates/index.ts",
     "./scan": "./packages/scan/index.ts",
