@@ -90,7 +90,7 @@
   "test/command-guard.test.ts": 2245,
   "test/hooks-45.test.ts": 7992,
   "test/kit-8of8.test.ts": 12359,
-  "test/lint-and-diff.test.ts": 27919,
+  "test/lint-and-diff.test.ts": 4900,
   "test/locks.test.ts": 5787,
   "test/shell-globs.test.ts": 4641,
   "test/siso-cache-lint.test.ts": 2752,
