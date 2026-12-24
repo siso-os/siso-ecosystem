@@ -1,0 +1,206 @@
+name: verify
+'on':
+  merge_group: null
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      certify: {description: 'Release certification: re-prove stale features, then the six flywheel inputs and the router', type: boolean, default: false}
+permissions: {contents: read}
+concurrency: {group: 'verify-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}', cancel-in-progress: '${{ github.event_name == ''pull_request'' }}'}
+env: {NODE_COMPILE_CACHE: '.out/node-cache-${{ github.run_id }}'}
+jobs:
+  heavy:
+    if: github.event_name != 'push' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+    - {run: 'true'}
+  fast:
+    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+    - {run: 'true'}
+  mutants:
+    if: github.event_name == 'pull_request' && !github.event.pull_request.draft
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix: {shard: '${{ fromJSON(github.event.pull_request.additions <= 150 && ''["1/1"]'' || ''["1/3", "2/3", "3/3"]'') }}'}
+    env: {DIFF_BASE: HEAD^1, TZ: UTC, PG_BIN: /usr/lib/postgresql/16/bin, SISO_PG_TMP: /dev/shm}
+    steps:
+    - &id001
+      name: Isolate trusted Node compilation
+      env: {NODE_COMPILE_CACHE: '${{ runner.temp }}/siso-node-compile-cache'}
+      run: echo "NODE_COMPILE_CACHE=$NODE_COMPILE_CACHE" >> "$GITHUB_ENV"
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with: {persist-credentials: false, fetch-depth: 0}
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with: {node-version: 24.22.3}
+    - &id002
+      id: nm_cache
+      if: runner.environment != 'self-hosted'
+      uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+      with: {path: node_modules, key: 'nm-${{ runner.os }}-${{ runner.arch }}-24.22.3-${{ hashFiles(''package-lock.json'') }}'}
+    - &id003
+      id: tools_cache
+      uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684
+      with: {path: '~/.cache/siso-ci-tools
+
+          ~/.quint/rust-evaluator-v0.8.0
+
+          ', key: 'siso-tools-v4-${{ runner.environment }}-${{ runner.os }}-${{ runner.arch }}-gl8.30.1-al1.7.12-zm1.33.1-dl4.0.0-cd2.11.8-od1.42.0-rs0.16.4-bw0.9.0-bl1.10.1-osv2.7.1-bm0.8.1-qe0.8.0-uv0.13.13-st4.35.3-kp0.10.4-pg0.9.0-sq2.75.0-wr4.158.0-of4.5.1-ei27203902-z34.15.4'}
+    - &id004 {name: Install tools for the mutation baseline, run: "set -eu\nCACHE=\"$HOME/.cache/siso-ci-tools\"\nmkdir -p \"$CACHE/bin\" \"$CACHE/gold\"\nif [ ! -f \"$CACHE/.baseline-v2\" ]; then\n  cd \"$RUNNER_TEMP\"\n  case \"$(uname -m)\" in\n    aarch64|arm64) arch=arm64 ;;\n    x86_64|amd64) arch=amd64 ;;\n    *) echo \"Unsupported runner architecture\" >&2; exit 1 ;;\n  esac\n  if [ \"$arch\" = arm64 ]; then\n      curl --retry 4 --retry-all-errors -fsSLo gitleaks.tgz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_arm64.tar.gz\n      echo 'e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080  gitleaks.tgz' | sha256sum -c -\n  else\n      curl --retry 4 --retry-all-errors -fsSLo gitleaks.tgz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz\n      echo '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  gitleaks.tgz' | sha256sum -c -\n  fi\n  tar -xzf gitleaks.tgz -C \"$CACHE/bin\" gitleaks\n  if [ \"$arch\" = arm64 ]; then\n      curl --retry 4 --retry-all-errors -fsSLo actionlint.tgz https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_arm64.tar.gz\n      echo '325e971b6ba9bfa504672e29be93c24981eeb1c07576d730e9f7c8805afff0c6  actionlint.tgz' | sha256sum -c -\n  else\n      curl --retry 4 --retry-all-errors -fsSLo actionlint.tgz https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz\n      echo '8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  actionlint.tgz' | sha256sum -c -\n  fi\n  tar -xzf actionlint.tgz -C \"$CACHE/bin\" actionlint\n  if [ \"$arch\" = arm64 ]; then\n      curl --retry 4 --retry-all-errors -fsSLo zizmor.tgz https://github.com/zizmorcore/zizmor/releases/download/v1.33.1/zizmor-aarch64-unknown-linux-gnu.tar.gz\n      echo 'aa487c792a7cbbe86e4f8dccd3b66de33b3b51813c090aaa0842d7ea08a3fc35  zizmor.tgz' | sha256sum -c -\n  else\n      curl --retry 4 --retry-all-errors -fsSLo zizmor.tgz https://github.com/zizmorcore/zizmor/releases/download/v1.33.1/zizmor-x86_64-unknown-linux-gnu.tar.gz\n      echo '3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43  zizmor.tgz' | sha256sum -c -\n  fi\n  tar -xzf zizmor.tgz -C \"$CACHE/bin\" zizmor\n  if [ \"$arch\" = arm64 ]; then\n      curl --retry 4 --retry-all-errors -fsSLo dotenv-linter.tgz https://github.com/dotenv-linter/dotenv-linter/releases/download/v4.0.0/dotenv-linter-linux-aarch64.tar.gz\n      echo 'c4113aafd35e5f9095b2f757061d07cc8eb5cc0bcd755249877af08b7ffafb9a  dotenv-linter.tgz' | sha256sum -c -\n  else\n      curl --retry 4 --retry-all-errors -fsSLo dotenv-linter.tgz https://github.com/dotenv-linter/dotenv-linter/releases/download/v4.0.0/dotenv-linter-linux-x86_64.tar.gz\n      echo '9e2f1f6eb88a71ac15ef209f78f5a68644db82f132d2677112b4f80ec2bd2127  dotenv-linter.tgz' | sha256sum -c -\n  fi\n  tar -xzf dotenv-linter.tgz -C \"$CACHE/bin\" dotenv-linter\n  NPM_CONFIG_PREFIX=\"$CACHE/gold\" npm install -g @flvmnt/pgfence@0.9.0 squawk-cli@2.75.0\n  touch \"$CACHE/.baseline-v2\"\nfi\necho \"$CACHE/bin\" >> \"$GITHUB_PATH\"\necho \"$CACHE/gold/bin\" >> \"$GITHUB_PATH\"\n"}
+    - &id005 {name: Install integration test dependencies, run: "set -eu\nCACHE=\"$HOME/.cache/siso-ci-tools\"\nmkdir -p \"$CACHE/bin\" \"$CACHE/gold\"\nif sudo -n true 2>/dev/null; then\n  if [ ! -x /usr/lib/postgresql/16/bin/initdb ] || ! command -v sqlite3 >/dev/null || ! command -v shellcheck >/dev/null; then\n    sudo apt-get update -q\n    sudo apt-get install -y -q postgresql-16 sqlite3 python3-venv python3-yaml shellcheck\n  fi\n  /usr/lib/postgresql/16/bin/postgres --version\n  # Ubuntu 24.04 restricts unprivileged user namespaces, which bwrap needs.\n  userns=/proc/sys/kernel/apparmor_restrict_unprivileged_userns\n  if [ -r \"$userns\" ] && [ \"$(cat \"$userns\")\" != 0 ]; then\n    sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0\n  fi\nfi\nif [ ! -f \"$CACHE/.integration-v3\" ] || [ ! -x \"$HOME/.quint/rust-evaluator-v0.8.0/quint_evaluator\" ]; then\n  cd \"$RUNNER_TEMP\"\n  case \"$(uname -m)\" in\n    aarch64|arm64) arch=arm64 ;;\n    x86_64|amd64) arch=amd64 ;;\n    *) echo \"Unsupported runner architecture\" >&2; exit 1 ;;\n  esac\n  if [ \"$arch\" = arm64 ]; then\n      curl --retry 4 --retry-all-errors -fsSLo caddy.tgz https://github.com/caddyserver/caddy/releases/download/v2.11.8/caddy_2.11.8_linux_arm64.tar.gz\n      echo '6781a68e090fecda8c563b5a3b00115e18d7134084099ae804a017622471bed1  caddy.tgz' | sha256sum -c -\n  else\n      curl --retry 4 --retry-all-errors -fsSLo caddy.tgz https://github.com/caddyserver/caddy/releases/download/v2.11.8/caddy_2.11.8_linux_amd64.tar.gz\n      echo 'f032f8805e4df2ce5e1a8a624495c91e9ff763d8ff3ceddadd4784a07c472f40  caddy.tgz' | sha256sum -c -\n  fi\n  tar -xzf caddy.tgz -C \"$CACHE/bin\" caddy\n  if [ \"$arch\" = arm64 ]; then\n      curl --retry 4 --retry-all-errors -fsSLo oasdiff.tgz https://github.com/oasdiff/oasdiff/releases/download/v1.42.0/oasdiff_1.42.0_linux_arm64.tar.gz\n      echo '6a61b7ae41de86fd9b2dcf3ef082ac8394fc1a34e26e6ad9f047578f944d0987  oasdiff.tgz' | sha256sum -c -\n  else\n      curl --retry 4 --retry-all-errors -fsSLo oasdiff.tgz https://github.com/oasdiff/oasdiff/releases/download/v1.42.0/oasdiff_1.42.0_linux_amd64.tar.gz\n      echo '38e86350eac8a1cb6e0dfe2e87b0fee04ebb44f552e2db693ce7284cbaed9462  oasdiff.tgz' | sha256sum -c -\n  fi\n  tar -xzf oasdiff.tgz -C \"$CACHE/bin\" oasdiff\n  # A hosted runner lacks bwrap and restic. From apt they cost every job a package index: up to 75 s on a slow mirror.\n  if [ \"$arch\" = arm64 ]; then\n      curl --retry 4 --retry-all-errors -fsSLo restic.bz2 https://github.com/restic/restic/releases/download/v0.16.4/restic_0.16.4_linux_arm64.bz2\n      echo '9d2f44538ea0c6309426cb290d3a6b8b0b85de5de7f1496ff40c843b36bf8a8d  restic.bz2' | sha256sum -c -\n      curl --retry 4 --retry-all-errors -fsSLo bwrap.deb https://launchpad.net/ubuntu/+archive/primary/+files/bubblewrap_0.9.0-1ubuntu0.3_arm64.deb\n      echo 'dce3a2e5f0302eab717a64fe9c9411fe2d40469e2a7946e0f2ce1420a61025c3  bwrap.deb' | sha256sum -c -\n  else\n      curl --retry 4 --retry-all-errors -fsSLo restic.bz2 https://github.com/restic/restic/releases/download/v0.16.4/restic_0.16.4_linux_amd64.bz2\n      echo '3d4d43c169a9e28ea76303b1e8b810f0dcede7478555fdaa8959971ad499e324  restic.bz2' | sha256sum -c -\n      curl --retry 4 --retry-all-errors -fsSLo bwrap.deb https://launchpad.net/ubuntu/+archive/primary/+files/bubblewrap_0.9.0-1ubuntu0.3_amd64.deb\n      echo '2461f1beee9cb04c8942739fe1a2b37e7b7c2a3d518f0779dc75f9245baa3094  bwrap.deb' | sha256sum -c -\n  fi\n  bunzip2 -c restic.bz2 > restic && dpkg -x bwrap.deb bwrap-deb\n  install -m 0755 restic bwrap-deb/usr/bin/bwrap \"$CACHE/bin/\"\n  if [ \"$arch\" = arm64 ]; then\n      curl --retry 4 --retry-all-errors -fsSLo betterleaks.tgz https://github.com/betterleaks/betterleaks/releases/download/v1.10.1/betterleaks_1.10.1_linux_arm64.tar.gz\n      echo '62a63199f9f61a6b5e5a6f58f048493db20fbc8c770014f4d903a4d97886e1bf  betterleaks.tgz' | sha256sum -c -\n  else\n      curl --retry 4 --retry-all-errors -fsSLo betterleaks.tgz https://github.com/betterleaks/betterleaks/releases/download/v1.10.1/betterleaks_1.10.1_linux_x64.tar.gz\n      echo 'c174b42d7aa60caf58c0c3e555c0e4bed01fe6b0d99a412bce777b5af4ce913e  betterleaks.tgz' | sha256sum -c -\n  fi\n  tar -xzf betterleaks.tgz -C \"$CACHE/bin\" betterleaks\n  if [ \"$arch\" = arm64 ]; then\n      curl --retry 4 --retry-all-errors -fsSLo osv-scanner https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_arm64\n      echo '983d22fbad9724514e3fcc6acc83b5fa64c5ffa6b0d9f510028f22c1b223ff81  osv-scanner' | sha256sum -c -\n  else\n      curl --retry 4 --retry-all-errors -fsSLo osv-scanner https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_amd64\n      echo 'fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8  osv-scanner' | sha256sum -c -\n  fi\n  install -m 0755 osv-scanner \"$CACHE/bin/osv-scanner\"\n  if [ \"$arch\" = arm64 ]; then\n      curl --retry 4 --retry-all-errors -fsSLo bombadil https://github.com/antithesishq/bombadil/releases/download/v0.8.1/bombadil-aarch64-linux\n      echo '9290b443aa2bb179187a936974c9314dc00319b87c140d6de0f2127d5e41051c  bombadil' | sha256sum -c -\n  else\n      curl --retry 4 --retry-all-errors -fsSLo bombadil https://github.com/antithesishq/bombadil/releases/download/v0.8.1/bombadil-x86_64-linux\n      echo '5a776ff47bf7408dda3878abd13b8e7757bdf05ec3a7249fcb95b9764181023f  bombadil' | sha256sum -c -\n  fi\n  install -m 0755 bombadil \"$CACHE/bin/bombadil\"\n  # quint's Rust evaluator, placed where quint looks: else every parallel quint process fetches it on first use\n  # through the unauthenticated GitHub API, and the cold race failed prove and quint-verify-gate on main.\n  if [ \"$arch\" = arm64 ]; then\n      curl --retry 4 --retry-all-errors -fsSLo quint-evaluator.tgz \\\n      https://github.com/quint-co/quint/releases/download/evaluator/v0.8.0/quint_evaluator-aarch64-unknown-linux-gnu.tar.gz\n      echo 'bba4edec6fc51a0491cc54add445b7204819cbcb013bd32222f5e97c00f126ef  quint-evaluator.tgz' | sha256sum -c -\n  else\n      curl --retry 4 --retry-all-errors -fsSLo quint-evaluator.tgz \\\n      https://github.com/quint-co/quint/releases/download/evaluator/v0.8.0/quint_evaluator-x86_64-unknown-linux-gnu.tar.gz\n      echo '774020b648a887f511d040fd564a8223c62a996b80f8dc50ea24d8630235be51  quint-evaluator.tgz' | sha256sum -c -\n  fi\n  mkdir -p \"$HOME/.quint/rust-evaluator-v0.8.0\"\n  tar -xzf quint-evaluator.tgz -C \"$HOME/.quint/rust-evaluator-v0.8.0\" quint_evaluator\n  # uv (kept off PATH) builds the schemathesis venv in ~2 s; pip's serial resolve and install took ~24 s of every job.\n  if [ \"$arch\" = arm64 ]; then\n      curl --retry 4 --retry-all-errors -fsSLo uv.tgz https://github.com/astral-sh/uv/releases/download/0.13.13/uv-aarch64-unknown-linux-gnu.tar.gz\n      echo '0fde2c32458c8679c6abfd391a99a3c313527d777859ac2331aa9882bff0aa9e  uv.tgz' | sha256sum -c -\n  else\n      curl --retry 4 --retry-all-errors -fsSLo uv.tgz https://github.com/astral-sh/uv/releases/download/0.13.13/uv-x86_64-unknown-linux-gnu.tar.gz\n      echo 'f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9  uv.tgz' | sha256sum -c -\n  fi\n  tar -xzf uv.tgz --strip-components=1 --wildcards 'uv-*-unknown-linux-gnu/uv'\n  UV_PYTHON_DOWNLOADS=never ./uv venv -q -p python3 \"$CACHE/st\"\n  ./uv pip install -q --python \"$CACHE/st/bin/python\" schemathesis==4.35.3\n  ln -sf \"$CACHE/st/bin/schemathesis\" \"$CACHE/bin/schemathesis\"\n  # kamal-proxy ships no release binary: built from its tagged module, which the Go checksum database pins.\n  GOTOOLCHAIN=auto GOFLAGS=-mod=readonly GOBIN=\"$CACHE/bin\" go install github.com/basecamp/kamal-proxy/cmd/kamal-proxy@v0.10.4\n  NPM_CONFIG_PREFIX=\"$CACHE/gold\" npm install -g wrangler@4.158.0 odiff-bin@4.5.1\n  touch \"$CACHE/.integration-v3\"\nfi\n# The steps above leave this shell in RUNNER_TEMP. ts-prove and Z3 are pinned by sha256 in that file.\nnode \"$GITHUB_WORKSPACE/packages/formal/every-input.ts\" --fetch\necho \"$CACHE/bin\" >> \"$GITHUB_PATH\"\necho \"$CACHE/gold/bin\" >> \"$GITHUB_PATH\"\nif [[ -n \"${JAVA_HOME_21_X64:-}\" ]]; then echo \"JAVA_HOME=$JAVA_HOME_21_X64\" >> \"$GITHUB_ENV\"; fi\n"}
+    - &id006
+      if: steps.tools_cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684
+      with: {path: '~/.cache/siso-ci-tools
+
+          ~/.quint/rust-evaluator-v0.8.0
+
+          ', key: '${{ steps.tools_cache.outputs.cache-primary-key }}'}
+    - &id007 {if: steps.nm_cache.outputs.cache-hit != 'true', run: npm ci --ignore-scripts && npm rebuild @ast-grep/cli}
+    - &id008 {name: Measure this share of the change, run: "set -eu\ngit diff --name-only --diff-filter=d \"$DIFF_BASE...HEAD\" -- '*.ts' '*.tsx' > .pr-files\nopts=()\n# The contract is under everything: its tests run in groups, the changed modules' own first. A mistake that hangs gets\n# 5 minutes (the slowest took 3), well inside this job's 20: it is named in the report and does not take the job with it.\nif grep -q '^packages/contract/' .pr-files; then\n  export SISO_TIME_SCALE=4\n  opts+=(--jobs 4 --timeout-ms 300000 --test-cmd \"bash .github/mutation-tests.sh packages/teeth/strict-test-assert.ts {tests}\")\nfi\nmkdir -p .siso/mutants\nnode bin/siso-diff-mutants.ts --base \"$DIFF_BASE\" --merge-base --direct --json --shard ${{ matrix.shard }} \"${opts[@]}\" > \".siso/mutants/${{ strategy.job-index }}.json\"\n"}
+    - &id009
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      with: {name: 'mutants-${{ strategy.job-index }}-${{ github.run_id }}', path: .siso/mutants/, include-hidden-files: true, overwrite: true, if-no-files-found: error, retention-days: 1}
+  queue-mutants:
+    needs: [plan]
+    if: github.event_name == 'merge_group'
+    runs-on: ${{ vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1/3, 2/3, 3/3]
+    env: {DIFF_BASE: '${{ needs.plan.outputs.base }}', TZ: UTC, PG_BIN: /usr/lib/postgresql/16/bin, SISO_PG_TMP: /dev/shm}
+    steps:
+    - *id001
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with: {persist-credentials: false, fetch-depth: 0}
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with: {node-version: 24.22.3}
+    - *id002
+    - *id003
+    - *id004
+    - *id005
+    - *id006
+    - *id007
+    - *id008
+    - *id009
+  proofs:
+    if: github.event_name != 'push' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+    - {run: 'true'}
+  formal:
+    if: github.event_name != 'push' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+    - {run: 'true'}
+  cores:
+    if: github.event_name != 'push' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+    - {run: 'true'}
+  rehearsal:
+    if: github.event_name != 'push' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+    - {run: 'true'}
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {contents: read}
+    outputs: {certify: '${{ steps.decide.outputs.certify }}', blocked: '${{ steps.decide.outputs.blocked }}', reason: '${{ steps.decide.outputs.reason }}', fix: '${{ steps.decide.outputs.fix }}', base: '${{ steps.decide.outputs.base }}', releases_ahead: '${{ steps.decide.outputs.releases_ahead }}', rule: '${{ steps.decide.outputs.rule }}'}
+    env: {TZ: UTC, DIFF_BASE: '${{ github.event.merge_group.base_sha || ''HEAD^1'' }}', GROUP_REF: '${{ github.event.merge_group.base_ref }}'}
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with: {persist-credentials: false, fetch-depth: 0}
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with: {node-version: 24.22.3}
+    - if: github.event_name == 'push'
+      uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+      id: main_nm
+      with: {path: node_modules, key: 'nm-${{ runner.os }}-${{ runner.arch }}-24.22.3-${{ hashFiles(''package-lock.json'') }}'}
+    - {if: github.event_name == 'push' && steps.main_nm.outputs.cache-hit != 'true', run: npm ci --ignore-scripts && npm rebuild @ast-grep/cli}
+    - id: decide
+      if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+      run: node bin/siso-flywheel-fresh.ts plan --repo . --base "$DIFF_BASE" --group-ref "$GROUP_REF" --github-output "$GITHUB_OUTPUT"
+      env: {GH_TOKEN: '${{ github.token }}'}
+  tests:
+    if: github.event_name != 'push' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+    - {run: 'true'}
+  certify-pass-k:
+    if: ${{ ((github.event_name == 'workflow_dispatch' && inputs.certify) || (github.event_name == 'merge_group' && needs.plan.outputs.certify == 'true')) }}
+    needs: [plan]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+    - {run: 'sleep 100; test "${{ contains(github.event.merge_group.head_commit.message, ''RED'') }}" = false'}
+  certify-verify:
+    if: ${{ ((github.event_name == 'workflow_dispatch' && inputs.certify) || (github.event_name == 'merge_group' && needs.plan.outputs.certify == 'true')) }}
+    needs: [plan]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+    - {run: 'true'}
+  certify-mutants:
+    if: ${{ ((github.event_name == 'workflow_dispatch' && inputs.certify) || (github.event_name == 'merge_group' && needs.plan.outputs.certify == 'true')) }}
+    needs: [plan]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+    - {run: 'true'}
+  certify-audit:
+    if: ${{ ((github.event_name == 'workflow_dispatch' && inputs.certify) || (github.event_name == 'merge_group' && needs.plan.outputs.certify == 'true')) }}
+    needs: [plan]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+    - {run: 'true'}
+  certify-assemble:
+    if: ${{ !cancelled() && needs.plan.result == 'success' && ((github.event_name == 'workflow_dispatch' && inputs.certify) || (github.event_name == 'merge_group' && needs.plan.outputs.certify == 'true')) }}
+    needs: [plan, proofs, certify-pass-k, certify-verify, certify-mutants, certify-audit]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+    - {id: s, run: echo state=work >> "$GITHUB_OUTPUT"}
+    outputs: {state: '${{ steps.s.outputs.state }}'}
+  certified:
+    needs: [fast, plan, proofs, heavy, formal, cores, rehearsal, tests, mutants, queue-mutants, certify-pass-k, certify-verify, certify-mutants, certify-audit, certify-assemble]
+    if: always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions: {checks: read, contents: read}
+    steps:
+    - name: Enforce certification result
+      env: {EVENT_NAME: '${{ github.event_name }}', PLAN_RESULT: '${{ needs.plan.result }}', PLAN_CERTIFY: '${{ needs.plan.outputs.certify }}', PLAN_BLOCKED: '${{ needs.plan.outputs.blocked }}', PLAN_REASON: '${{ needs.plan.outputs.reason }}', PLAN_FIX: '${{ needs.plan.outputs.fix }}', DRAFT: '${{ github.event.pull_request.draft }}', FAST_RESULT: '${{ needs.fast.result }}', PROOFS_RESULT: '${{ needs.proofs.result }}', HEAVY_RESULT: '${{ needs.heavy.result }}', FORMAL_RESULT: '${{ needs.formal.result }}', CORES_RESULT: '${{ needs.cores.result }}', REHEARSAL_RESULT: '${{ needs.rehearsal.result }}', TESTS_RESULT: '${{ needs.tests.result }}', SHARES_RESULT: '${{ needs.mutants.result }}', QUEUE_MUTANTS_RESULT: '${{ needs.queue-mutants.result }}', PASS_K_RESULT: '${{ needs.certify-pass-k.result }}', VERIFY_RESULT: '${{ needs.certify-verify.result }}', MUTANTS_RESULT: '${{ needs.certify-mutants.result }}', AUDIT_RESULT: '${{ needs.certify-audit.result }}', ASSEMBLE_RESULT: '${{ needs.certify-assemble.result }}', ROUTER_STATE: '${{ needs.certify-assemble.outputs.state }}'}
+      run: "set -eu\ncase \"$EVENT_NAME\" in\n  pull_request|merge_group) ;;\n  *) echo \"FAIL certified: unexpected event '$EVENT_NAME'\"; exit 1 ;;\nesac\nif [ \"$PLAN_RESULT\" != success ]; then\n  echo \"FAIL certified: plan job result is '$PLAN_RESULT'\"\n  exit 1\nfi\nif [ \"$PLAN_BLOCKED\" = \"true\" ]; then\n  echo \"FAIL certified: $PLAN_REASON\"\n  echo \"  fix: $PLAN_FIX\"\n  exit 1\nfi\ncase \"$PLAN_BLOCKED:$PLAN_CERTIFY\" in\n  false:true|false:false) ;;\n  *) echo \"FAIL certified: the plan decided nothing (blocked='$PLAN_BLOCKED', certify='$PLAN_CERTIFY')\"; exit 1 ;;\nesac\nif [ \"$FAST_RESULT\" != success ]; then\n  echo \"FAIL certified: fast is '$FAST_RESULT'\"\n  exit 1\nfi\nif [ \"$EVENT_NAME:$DRAFT\" = pull_request:true ]; then\n  echo \"certified: a draft, so only the walls ran. Setting it ready measures the mutants.\"\n  exit 0\nfi\nif [ \"$EVENT_NAME\" = \"pull_request\" ]; then\n  if [ \"$SHARES_RESULT\" != success ]; then\n    echo \"FAIL certified: mutants is '$SHARES_RESULT'\"\n    exit 1\n  fi\n  echo \"certified: this change may stand in the merge queue, no more than that. No test suite and no proof ran here; the queue runs them all.\"\n  exit 0\nfi\nfor pair in \"tests:$TESTS_RESULT\" \"proofs:$PROOFS_RESULT\" \"heavy:$HEAVY_RESULT\" \"formal:$FORMAL_RESULT\" \"cores:$CORES_RESULT\" \"rehearsal:$REHEARSAL_RESULT\" \"queue-mutants:$QUEUE_MUTANTS_RESULT\"; do\n  [ \"${pair#*:}\" = success ] || { echo \"FAIL certified: ${pair%%:*} is '${pair#*:}'\"; exit 1; }\ndone\nif [ \"$PLAN_CERTIFY\" = \"false\" ]; then\n  echo \"certified: not needed ($PLAN_REASON)\"\n  exit 0\nfi\nfail=0\nfor pair in \\\n  \"certify-pass-k:$PASS_K_RESULT\" \\\n  \"certify-verify:$VERIFY_RESULT\" \\\n  \"certify-mutants:$MUTANTS_RESULT\" \\\n  \"certify-audit:$AUDIT_RESULT\" \\\n  \"certify-assemble:$ASSEMBLE_RESULT\"; do\n  name=\"${pair%%:*}\"\n  res=\"${pair#*:}\"\n  if [ \"$res\" != \"success\" ]; then\n    echo \"FAIL certified: $name is '$res'\"\n    fail=1\n  fi\ndone\ncase \"$ROUTER_STATE\" in\n  work|idle|drain) ;;\n  *) echo \"FAIL certified: router state is '${ROUTER_STATE:-missing}'\"; fail=1 ;;\nesac\nif [ \"$fail\" = 0 ]; then\n  echo \"certified: all certify-* jobs passed (state=$ROUTER_STATE)\"\nfi\nexit \"$fail\"\n"
+    - if: github.event.pull_request.draft != true
+      uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with: {persist-credentials: false}
+    - if: github.event.pull_request.draft != true
+      uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with: {node-version: 24.22.3}
+    - if: github.event.pull_request.draft != true
+      uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+      with: {pattern: 'mutants-*-${{ github.run_id }}', merge-multiple: true, path: .siso/mutants}
+    - {if: github.event.pull_request.draft != true, run: 'shares=(.siso/mutants/*.json)
+
+        node bin/siso-diff-mutants.ts --merge "$(IFS=,; echo "${shares[*]}")" --threshold 80
+
+        '}
+    - if: github.event.pull_request.draft != true
+      env: {GH_TOKEN: '${{ github.token }}', RELEASES_AHEAD: '${{ needs.plan.outputs.releases_ahead }}', PLANNED_RULE: '${{ needs.plan.outputs.rule }}', GROUP_REF: '${{ github.event.merge_group.base_ref }}'}
+      run: node bin/siso-flywheel-fresh.ts releases-ahead --shas "$RELEASES_AHEAD" --rule "$PLANNED_RULE" --group-ref "$GROUP_REF"
