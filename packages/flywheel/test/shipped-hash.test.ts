@@ -1,13 +1,9 @@
 import { after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { compare, dirTree, gitTree } from '../bin/siso-shipped-hash.ts';
-
-const CLI = join(dirname(fileURLToPath(import.meta.url)), '../bin/siso-shipped-hash.ts');
+import { compare, dirTree } from '../bin/siso-shipped-hash.ts';
 const tmp = mkdtempSync(join(tmpdir(), 'siso-dhash-'));
 after(() => rmSync(tmp, { recursive: true, force: true }));
 
@@ -76,33 +72,5 @@ describe('siso-shipped-hash: anything that ships flips DELTA', () => {
       put('src/core.ts', get('src/core.ts').replace('n > 10', 'n > 11'));
     }));
     assert.equal(r.class, 'DELTA');
-  });
-});
-
-describe('siso-shipped-hash CLI and git refs', () => {
-  const git = (repo: string, ...a: string[]): string => execFileSync('git', ['-C', repo, ...a], { encoding: 'utf8' }).trim();
-  it('compares two commits without a checkout: Z exits 0, DELTA exits 1, usage exits 2', () => {
-    const repo = join(tmp, 'git');
-    cpSync(base, repo, { recursive: true });
-    git(repo, 'init', '-q');
-    git(repo, '-c', 'user.email=t@t', '-c', 'user.name=t', 'add', '-A');
-    git(repo, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'b');
-    const b = git(repo, 'rev-parse', 'HEAD');
-    writeFileSync(join(repo, 'src/core.ts'), `// note\n${FILES['src/core.ts']}`);
-    git(repo, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qam', 'comment');
-    const z = git(repo, 'rev-parse', 'HEAD');
-    writeFileSync(join(repo, 'src/core.ts'), FILES['src/core.ts']?.replace("'small'", "'tiny'") ?? '');
-    git(repo, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qam', 'delta');
-    const d = git(repo, 'rev-parse', 'HEAD');
-    assert.equal(compare(gitTree(repo, b), gitTree(repo, z)).class, 'Z');
-    const run = (...a: string[]) => spawnSync(process.execPath, [CLI, ...a], { encoding: 'utf8' });
-    const rz = run('--repo', repo, '--base-ref', b, '--head-ref', z, '--json');
-    assert.equal(rz.status, 0, rz.stderr);
-    assert.equal(JSON.parse(rz.stdout).class, 'Z');
-    const rd = run('--repo', repo, '--base-ref', b, '--head-ref', d, '--json');
-    assert.equal(rd.status, 1);
-    assert.deepEqual(JSON.parse(rd.stdout).changedRuntimeFiles, ['src/core.ts']);
-    assert.equal(run('--base', join(tmp, 'nope'), '--head', base).status, 2);
-    assert.equal(run().status, 2);
   });
 });

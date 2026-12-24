@@ -3,6 +3,7 @@
 // (--mode=cold, 0 cached, 0 unaffected). An exit 0 with no summary (truncated output, a crashed reporter, or a
 // reporter such as `dot` that hides the counts) cannot prove anything, so it is not a pass.
 // Reads TAP (`# tests 3`), spec (`ℹ tests 3`), and siso-test human/JSON (`siso.test/1`) summaries.
+import { join } from 'node:path';
 import { isRecord, parseJson } from '../../contract/contract.api.ts';
 
 const KEYS = ['tests', 'pass', 'fail', 'cancelled', 'skipped', 'todo'] as const;
@@ -11,6 +12,9 @@ export type Counts = Record<Key, number>;
 export type HarnessVerdict = { readonly ok: boolean; readonly reason: string; readonly counts: Counts | null };
 
 const LINE = /^(?:#|ℹ) (tests|suites|pass|fail|cancelled|skipped|todo|duration_ms) (\d+(?:\.\d+)?)\s*$/gmu;
+/** The line of a test or suite that was left out. Node's summary counts no skip for a skipped `describe`: only its own line says so. In TAP,
+ *  node escapes a `#` in a name and comments out what a test prints, so neither can pass for the mark; spec prints the reason after the time. */
+const LEFT_OUT = /^ *(?:(?:not )?ok \d+ - (.*[^\\]# (?:SKIP|TODO)\b.*)|[^\w\s] (.*\([\d.]+ms\) # .+))$/mu;
 const NODE_TEST_CMD = /\bnode\b[^|;&]*\s--test\b/;
 const SISO_TEST_CMD = /\bsiso-test(?:\.ts)?(?:\s|$)/;
 const SISO_TEST_OUT = /^siso-test:\s+\d+\s+files:|"schema"\s*:\s*"siso\.test\/1"/m;
@@ -21,7 +25,24 @@ const SISO_MODE = /^\s*mode=(cached|cold)\b/m;
 /** A `node --test` verifier with TAP pinned, as prove-anti-forge pins it: Node 23+ prints spec, whose failures carry no
  *  `not ok` line for failTail to name, so receipts read the same on every Node. A command's own reporter is kept. */
 export const pinTap = (cmd: string): string =>
-  (/--test-reporter\b/.test(cmd) ? cmd : cmd.replace(/(\bnode\b[^|;&]*?\s)--test(?=\s|$)/, '$1--test --test-reporter=tap'));
+  (/--test-reporter\b/.test(cmd) ? cmd : cmd.replace(/(\bnode\b[^|;&]*?\s)--test(?=\s|$)/g, '$1--test --test-reporter=tap'));
+
+const TAP_REPORTER = /(\bnode\b[^|;&]*?\s--test-reporter=)tap(?=\s|$)/g;
+const ENDED = /^# files ended (\d+) of (\d+)(?:, not (.+))?$/gmu;
+/** The same command, whose TAP also says which files ended (tap-ended.ts). `runCmd` starts a command this way; its written form stays. */
+export const tellEnds = (cmd: string): string => {
+  const reporter = join(import.meta.dirname, '../bin/tap-ended.ts');
+  const path = /^[\w@%+:,./-]+$/.test(reporter) ? reporter : `'${reporter.replaceAll("'", "'\\''")}'`;
+  return cmd.replace(TAP_REPORTER, (_, before: string) => before + path);
+};
+/** Why this output does not show that every file ran to its end; '' when it does. One summary, one such line, and it is the last. */
+function notEnded(cmd: string, out: string): string {
+  const runs = [...cmd.matchAll(TAP_REPORTER)].length, lines = [...out.matchAll(ENDED)];
+  if (runs === 0) return '';
+  const open = lines.flatMap((l) => l[3] ?? []);
+  if (open.length > 0) return `${open.join(' ')} ended before all its tests were done, or has none: exit 0 is no GREEN`;
+  return lines.length < runs ? 'node:test did not say which files ran to their end: not a provable GREEN' : '';
+}
 
 function summaries(out: string): Record<string, number>[] {
   const runs: Record<string, number>[] = [];
@@ -127,6 +148,10 @@ export function harnessVerdict(cmd: string, out: string): HarnessVerdict {
   for (const k of ['skipped', 'todo', 'cancelled', 'fail'] as const) {
     if (counts[k] > 0) return { ok: false, reason: `node:test summary shows ${counts[k]} ${k}: not a clean GREEN`, counts };
   }
+  const early = notEnded(cmd, out);
+  if (early) return { ok: false, reason: early, counts };
+  const left = LEFT_OUT.exec(out);
+  if (left !== null) return { ok: false, reason: `node:test left out ${left[1] ?? left[2] ?? ''}: not a clean GREEN`, counts };
   if (counts.pass !== counts.tests) return { ok: false, reason: `node:test passed ${counts.pass} of ${counts.tests} tests`, counts };
   return { ok: true, reason: `${counts.pass}/${counts.tests} passed, 0 skipped`, counts };
 }

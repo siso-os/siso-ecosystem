@@ -1,0 +1,27 @@
+#![targets("x86_64-linux")]
+
+/// 1 when n is even. Its promise holds because of the one of `odd`, and that one because of this: no planted mistake breaks either.
+pub fn even(n: u64) -> u64
+    ensures small { result ≤ 1 }
+{
+    if n == 0 { 1 } else { odd(n - 1) }
+}
+
+pub fn odd(n: u64) -> u64
+    ensures small { result ≤ 1 }
+{
+    if n == 0 { 0 } else { even(n - 1) }
+}
+
+#[total]
+pub fn next(n: u64) -> u64
+    requires { n < 1000 }
+    ensures one_more { result ≡ n + 1 }
+{
+    n + 1
+}
+
+#[unconfined]
+fn main() {
+    println!("{} {}", even(4), next(4));
+}

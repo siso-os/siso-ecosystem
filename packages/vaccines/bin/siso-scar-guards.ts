@@ -13,6 +13,7 @@ import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { runScarGuardTests } from '../repo-vaccines.ts';
 import { askedFor, lastRelease, LEDGER, readLedgers, replantScars, touchedSince, unplantedNews } from '../replant.ts';
+import type { Programs } from '../replant.ts';
 
 const USAGE = 'usage: siso-scar-guards.ts [--repo DIR] [--json]\n'
   + '       siso-scar-guards.ts --replant [--repo DIR] [--ledger FILE]... [--base REF [--touched [--direct]]] [--only ID,..] [--jobs N]'
@@ -37,14 +38,14 @@ function flags(argv: readonly string[]): Flags | string {
   return v;
 }
 
-function replantMain(v: Flags): number {
+function replantMain(v: Flags, by?: Programs): number {
   const repo = resolve(v.repo ?? '.'), ledgers = v.ledger ?? [LEDGER];
   const all = readLedgers(repo, ledgers), only = v.only === undefined ? undefined : askedFor(all, v.only.split(',')).map((s) => s.key);
-  const base = v.base === 'last-release' ? lastRelease(repo) : v.base;
-  const debts = base === undefined ? [] : unplantedNews(repo, base, ledgers);
-  const near = base === undefined || v.touched !== true ? all : touchedSince(repo, base, all, ledgers, v.direct === true);
+  const base = v.base === 'last-release' ? lastRelease(repo, by) : v.base;
+  const debts = base === undefined ? [] : unplantedNews(repo, base, ledgers, by);
+  const near = base === undefined || v.touched !== true ? all : touchedSince(repo, base, all, ledgers, v.direct === true, by);
   const report = replantScars(repo, only ? near.filter((s) => only.includes(s.key)) : near, all, {
-    ...(v.jobs === undefined ? {} : { jobs: Number(v.jobs) }), ...(v.timeout === undefined ? {} : { timeoutSec: Number(v.timeout) }) });
+    ...(by ? { by } : {}), ...(v.jobs === undefined ? {} : { jobs: Number(v.jobs) }), ...(v.timeout === undefined ? {} : { timeoutSec: Number(v.timeout) }) });
   const ok = report.ok && debts.length === 0;
   const scope = v.touched === true ? `; only what changed since ${String(base)} was run` : '';
   const lines = [...report.rows.map((r) => `${r.status.toUpperCase().padEnd(6)} ${r.scar} (${r.guard}): ${r.detail}`), ...debts.map((d) => `OWED   ${d}`),
@@ -54,11 +55,11 @@ function replantMain(v: Flags): number {
   return ok ? 0 : 1;
 }
 
-export async function scarGuardsMain(argv: readonly string[]): Promise<number> {
+export async function scarGuardsMain(argv: readonly string[], by?: Programs): Promise<number> {
   const values = flags(argv);
   if (typeof values === 'string') { process.stderr.write(`siso-scar-guards: ${values}\n${USAGE}\n`); return 2; }
   if (values.replant === true) {
-    try { return replantMain(values); } catch (e) { process.stderr.write(`siso-scar-guards: ${e instanceof Error ? e.message : String(e)}\n`); return 2; }
+    try { return replantMain(values, by); } catch (e) { process.stderr.write(`siso-scar-guards: ${e instanceof Error ? e.message : String(e)}\n`); return 2; }
   }
   const report = await runScarGuardTests(resolve(values.repo ?? '.'));
   const rows = report.rows.map((r) => `${r.ok ? 'PASS' : 'FAIL'} ${r.guard} (${r.scars.join(', ')}): ${r.detail}`);

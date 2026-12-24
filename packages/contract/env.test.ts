@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { inspect } from 'node:util';
-import { createRedactor, parseEnv, REDACTION_FAILED, secretsOf } from './env.ts';
+import { createRedactor, mayAskMemory, parseEnv, REDACTION_FAILED, secretsOf } from './env.ts';
 
 const SPEC = {
   PORT: { kind: 'int', min: 1, max: 65_535, default: '3000' },
@@ -59,4 +59,13 @@ test('the redactor masks known secrets, secret-shaped tokens, bearer credentials
   assert.equal(redact('abc is too short to be a secret value'), 'abc is too short to be a secret value', 'values under 4 chars are not masked (they would eat ordinary words)');
   const broken = createRedactor([PASSWORD], () => { throw new Error('mask bug'); });
   assert.equal(broken(`login ${PASSWORD}`), REDACTION_FAILED, 'a redactor that throws drops the line, never writes it raw');
+});
+
+test('a test is not answered from memory, nor is what it starts, unless SISO_LIVE=1', () => {
+  assert.equal(mayAskMemory({}), true);
+  assert.equal(mayAskMemory({ SISO_LIVE: '0' }), true);
+  for (const mark of [{ NODE_TEST_CONTEXT: 'child-v8' }, { SISO_LIVE_OFF: '1' }]) {
+    assert.equal(mayAskMemory(mark), false);
+    assert.equal(mayAskMemory({ ...mark, SISO_LIVE: '1' }), true);
+  }
 });
