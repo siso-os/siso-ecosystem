@@ -207,7 +207,8 @@ test('gates-v2 incremental cache: warm matches cold, single-file edit invalidate
     '// siso-exempt(types/explicit-any): reason="testing exemption cache round-trip" expires=2027-01-10\n'
     + 'export const add = (a: any, b: number): number => a + b;\n');
   const ex1 = await runV2({ repo, today, env, includeKitAstGrep: true });
-  const packs = (): number => readdirSync(cacheDir, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.pack.json')).length;
+  const packs = (): number => readdirSync(cacheDir, { recursive: true, encoding: 'utf8' })
+    .filter((f) => f.endsWith('.pack.json')).length;
   const learned = packs();
   const ex2 = await runV2({ repo, today, env, includeKitAstGrep: true });
   assert.equal(ex1.exemptions.length, 1);
