@@ -1,28 +1,110 @@
-// ready.mjs, imported first in every node of a recorded run. It tells the recorder that node has started itself (until then it reads the wall clock
-// and random bytes for its own use), and what the test's own code looks at that no system call shows. It speaks by asking for a path under /.proved-skip/.
-import fs from 'node:fs'; import os from 'node:os'; import crypto from 'node:crypto'; import dns from 'node:dns'; import { syncBuiltinESMExports } from 'node:module'; import { resolve } from 'node:path'; import { fileURLToPath } from 'node:url';
-const exists = fs.existsSync, said = new Set(), say = (w) => { if (!said.has(w)) { said.add(w); exists(`/.proved-skip/${w}`); } };
-const origin = performance.timeOrigin; Object.defineProperty(performance, 'timeOrigin', { configurable: true, get() { say('clock node (timeOrigin)'); return origin; } });
-const json = performance.toJSON; performance.toJSON = function () { say('clock node (timeOrigin)'); return Reflect.apply(json, this, []); };
-Math.random = new Proxy(Math.random, { apply(f, t, a) { say('random node (Math.random)'); return Reflect.apply(f, t, a); } });
-const mark = (o, names, w) => { for (const n of names) if (typeof o?.[n] === 'function') { try { o[n] = new Proxy(o[n], { apply(f, t, a) { say(w); return Reflect.apply(f, t, a); }, construct(f, a, nt) { say(w); return Reflect.construct(f, a, nt); } }); } catch { } } };
-mark(crypto, ['randomBytes', 'randomFill', 'randomFillSync', 'randomInt', 'randomUUID', 'pseudoRandomBytes', 'prng', 'rng', 'generateKeyPair', 'generateKeyPairSync', 'generateKey', 'generateKeySync', 'generatePrime', 'generatePrimeSync', 'createDiffieHellman', 'createECDH', 'getRandomValues'], 'random node (crypto)');
-mark(Object.getPrototypeOf(globalThis.crypto), ['getRandomValues', 'randomUUID'], 'random node (crypto)'); mark(Object.getPrototypeOf(globalThis.crypto.subtle), ['generateKey', 'encrypt', 'sign'], 'random node (crypto)');
+// ready.mjs, imported first in every node of a recorded run. It tells the recorder that node has started itself (until then it reads the wall
+// clock and random bytes for its own use), and what the test's own code looks at that no system call shows. It speaks by asking for a path
+// under /.proved-skip/. What it cannot watch counts as looked at.
+import crypto from 'node:crypto';
+import dns from 'node:dns';
+import fs from 'node:fs';
+import os from 'node:os';
+import { syncBuiltinESMExports } from 'node:module';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const exists = fs.existsSync, said = new Set();
+let trying = false, heard = false;
+const say = (word) => {
+  if (trying) { heard = true; return; }
+  if (said.has(word)) return;
+  said.add(word);
+  exists(`/.proved-skip/${word}`);
+};
+/** Puts `make(f)` in the place of each named function f of `owner`. One that cannot be replaced is taken for used. */
+const replace = (owner, names, word, make) => {
+  for (const name of names) {
+    const own = owner?.[name];
+    if (typeof own !== 'function') continue;
+    const put = { value: make(own), writable: true, configurable: true, enumerable: Object.getOwnPropertyDescriptor(owner, name)?.enumerable ?? false };
+    if (!Reflect.defineProperty(owner, name, put)) say(word);
+  }
+};
+const mark = (owner, names, word) => {
+  replace(owner, names, word, (own) => new Proxy(own, {
+    apply(target, self, args) { say(word); return Reflect.apply(target, self, args); },
+    construct(target, args, made) { say(word); return Reflect.construct(target, args, made); },
+  }));
+};
+
+const STARTED = 'clock node (timeOrigin)', CHANCE = 'random node (crypto)', TIMED = 'clock node (times of an open file)';
+const origin = performance.timeOrigin;
+Object.defineProperty(performance, 'timeOrigin', { configurable: true, get() { say(STARTED); return origin; } });
+mark(performance, ['toJSON'], STARTED);
+mark(Math, ['random'], 'random node (Math.random)');
+mark(crypto, ['randomBytes', 'randomFill', 'randomFillSync', 'randomInt', 'randomUUID', 'pseudoRandomBytes',
+  'prng', 'rng', 'generateKeyPair', 'generateKeyPairSync',
+  'generateKey', 'generateKeySync', 'generatePrime', 'generatePrimeSync', 'createDiffieHellman', 'createECDH'], CHANCE);
+const web = Object.getPrototypeOf(globalThis.crypto);
+mark(web, ['getRandomValues', 'randomUUID'], CHANCE);
+// This name cannot be replaced. It calls the one just marked; in a node where it does not, it counts as used.
+trying = true;
+crypto.getRandomValues(new Uint8Array(1));
+trying = false;
+if (!heard) say(CHANCE);
+mark(Object.getPrototypeOf(globalThis.crypto.subtle), ['generateKey', 'encrypt', 'sign'], CHANCE);
+
 // The loader asks for a file's times and uses none; only code that reads them off the answer makes them an input.
-const TIMES = ['mtime', 'mtimeMs', 'mtimeNs', 'ctime', 'ctimeMs', 'ctimeNs', 'atime', 'atimeMs', 'atimeNs', 'birthtime', 'birthtimeMs', 'birthtimeNs', 'ino', 'dev', 'nlink', 'blocks', 'rdev', 'blksize'];
-const watched = (st, p) => { if (!st || typeof st !== 'object') return st; let path; try { path = typeof p === 'number' || typeof p === 'object' && !(p instanceof URL) && !Buffer.isBuffer(p) ? null : resolve(p instanceof URL ? fileURLToPath(p) : String(p)); } catch { path = null; }
-  for (const k of TIMES) { let v; const d = Object.getOwnPropertyDescriptor(st, k), up = d ? null : k in st; if (!d && !up) continue; const get = () => d && 'value' in d ? v ?? d.value : Reflect.get(Object.getPrototypeOf(st), k, st);
-    Object.defineProperty(st, k, { configurable: true, enumerable: d?.enumerable ?? false, get() { say(path === null ? 'clock node (times of an open file)' : `M${path}`); return get(); }, set(x) { v = x; } }); } return st; };
-const sync = (o, n) => { const f = o[n]; if (typeof f === 'function') o[n] = new Proxy(f, { apply(f, t, a) { return watched(Reflect.apply(f, t, a), a[0]); } }); };
-const back = (o, n) => { const f = o[n]; if (typeof f === 'function') o[n] = new Proxy(f, { apply(f, t, a) { const cb = a.at(-1); if (typeof cb === 'function') a = [...a.slice(0, -1), function (e, st) { return Reflect.apply(cb, this, [e, watched(st, a[0])]); }]; return Reflect.apply(f, t, a); } }); };
-const soon = (o, n) => { const f = o[n]; if (typeof f === 'function') o[n] = new Proxy(f, { apply(f, t, a) { return Reflect.apply(f, t, a).then((st) => watched(st, a[0])); } }); };
-for (const n of ['statSync', 'lstatSync', 'fstatSync']) sync(fs, n); for (const n of ['stat', 'lstat', 'fstat']) back(fs, n); for (const n of ['stat', 'lstat']) soon(fs.promises, n);
-mark(fs, ['watch', 'watchFile'], 'clock node (watches files)'); syncBuiltinESMExports();
+const TIMES = [
+  'mtime', 'mtimeMs', 'mtimeNs', 'ctime', 'ctimeMs', 'ctimeNs', 'atime', 'atimeMs', 'atimeNs',
+  'birthtime', 'birthtimeMs', 'birthtimeNs', 'ino', 'dev', 'nlink', 'blocks', 'rdev', 'blksize'];
+/** The whole path that was asked about; null for an open file, whose path is not known here. */
+const pathOf = (asked) => {
+  if (asked instanceof URL) return resolve(fileURLToPath(asked));
+  return typeof asked === 'string' || Buffer.isBuffer(asked) ? resolve(String(asked)) : null;
+};
+const watched = (stats, asked) => {
+  if (!stats || typeof stats !== 'object') return stats;
+  const path = pathOf(asked), word = path === null ? TIMED : `M${path}`;
+  for (const key of TIMES) {
+    if (!(key in stats)) continue;
+    const own = Object.getOwnPropertyDescriptor(stats, key), above = Object.getPrototypeOf(stats);
+    let set = own?.value;
+    Object.defineProperty(stats, key, {
+      configurable: true, enumerable: own?.enumerable ?? false,
+      get() { say(word); return set ?? Reflect.get(above, key, stats); },
+      set(value) { set = value; },
+    });
+  }
+  return stats;
+};
+replace(fs, ['statSync', 'lstatSync', 'fstatSync'], TIMED, (own) => new Proxy(own, {
+  apply: (target, self, args) => watched(Reflect.apply(target, self, args), args[0]),
+}));
+const later = (own, about) => new Proxy(own, { apply: (target, self, args) => Reflect.apply(target, self, args).then((stats) => watched(stats, about(args))) });
+replace(fs, ['stat', 'lstat', 'fstat'], TIMED, (own) => new Proxy(own, { apply(target, self, args) {
+  const done = args.at(-1);
+  return Reflect.apply(target, self, typeof done === 'function' ? [...args.slice(0, -1), (error, stats) => done(error, watched(stats, args[0]))] : args);
+} }));
+replace(fs.promises, ['stat', 'lstat'], TIMED, (own) => later(own, ([asked]) => asked));
+// The class of an open file is only in reach from one that is open.
+let handles = false;
+replace(fs.promises, ['open'], TIMED, (own) => new Proxy(own, { apply: (target, self, args) => Reflect.apply(target, self, args).then((handle) => {
+  if (!handles) replace(Object.getPrototypeOf(handle), ['stat'], TIMED, (stat) => later(stat, () => null));
+  handles = true;
+  return handle;
+}) }));
+mark(fs, ['watch', 'watchFile'], 'clock node (watches files)');
+mark(fs.promises, ['watch'], 'clock node (watches files)');
+// recall: what else differs from run to run and shows in no call: its own number, how long it has run, how much is in use.
+for (const key of ['pid', 'ppid']) {
+  const own = Object.getOwnPropertyDescriptor(process, key);
+  Object.defineProperty(process, key, { configurable: true, enumerable: true, get() { say(`number node (${key})`); return own.get ? Reflect.apply(own.get, process, []) : own.value; } });
+}
+const ELAPSED = 'elapsed node', whole = process.hrtime.bigint;
+mark(process, ['hrtime', 'uptime', 'memoryUsage', 'resourceUsage', 'cpuUsage', 'availableMemory', 'constrainedMemory'], ELAPSED);
+process.hrtime.bigint = () => { say(ELAPSED); return Reflect.apply(whole, process, []); };
+mark(performance, ['now'], ELAPSED);
+mark(os, ['uptime', 'loadavg', 'freemem'], ELAPSED);
+mark(fs, ['statfs', 'statfsSync'], 'free disk node');
+mark(fs.promises, ['statfs'], 'free disk node');
+syncBuiltinESMExports();
 // The first look at a name server's settings seeds the resolver from the clock and random bytes, even for a server on 127.0.0.1. Have it done now.
-// What else differs from run to run and shows in no call: its own number, how long it has run, how much is in use.
-for (const [o, k, w] of [[process, 'pid', 'number'], [process, 'ppid', 'number']]) { const v = Object.getOwnPropertyDescriptor(o, k), get = () => v.get ? Reflect.apply(v.get, o, []) : v.value; Object.defineProperty(o, k, { configurable: true, enumerable: true, get() { say(`${w} node (${k})`); return get(); } }); }
-const big = process.hrtime.bigint; mark(process, ['hrtime', 'uptime', 'memoryUsage', 'resourceUsage', 'cpuUsage', 'availableMemory', 'constrainedMemory'], 'elapsed node (process)');
-process.hrtime.bigint = () => { say('elapsed node (process)'); return Reflect.apply(big, process, []); };
-{ const n = performance.now; performance.now = () => { say('elapsed node (performance.now)'); return Reflect.apply(n, performance, []); }; }
-mark(os, ['uptime', 'loadavg', 'freemem', 'networkInterfaces'], 'elapsed node (os)'); mark(fs, ['statfs', 'statfsSync'], 'free disk node'); mark(fs.promises, ['statfs'], 'free disk node'); syncBuiltinESMExports();
-dns.getServers(); say('ready');
+dns.getServers();
+say('ready');

@@ -2,7 +2,7 @@
 // Whatever cannot be known makes the answer one that is never kept, with the reason.
 import { lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { readTrace, sha256 } from './measure/inputs.ts';
+import { changedMeanwhile, readTrace, sha256 } from './measure/inputs.ts';
 import type { Input } from './measure/inputs.ts';
 import { whatIsAt } from './answers.ts';
 import type { Answers, Left, Start } from './answers.ts';
@@ -24,7 +24,8 @@ export function learn(folder: string, s: Start, store: Answers, own: string, sta
     if ('OSLAXDIWK'.includes(kind)) { const p = resolve(name); if (kind === 'W' && !wrote.has(p)) wrote.set(p, state); if (!first.has(p)) first.set(p, state); }
   }
   const run = { sealed: false, env: s.env, command: [s.file, ...s.args] }, read = readTrace(lines.join('\n'), run);
-  for (const l of read.lost) lost.add(l);
+  // For a whole test a change to what was there before is the end of it. Here the old bytes were set aside, so it is an input like any other.
+  for (const l of read.lost) if (!l.startsWith('changes what was there before: ')) lost.add(l);
   if (s.stdin !== '' && /(?:^|\/)(?:ba|da|z)?sh$/.test(s.file)) lost.add('is a shell that may take its script from what it is sent');
   const device = (p: string): boolean => p.startsWith('/dev/') || p.startsWith('/proc/');
   const tops = [...wrote.keys()].filter((p) => !device(p)).toSorted();
@@ -61,6 +62,8 @@ export function learn(folder: string, s: Start, store: Answers, own: string, sta
     const bytes = old.get(p);
     return k === 'f' && bytes !== undefined ? `${m}:${sha256(bytes)}` : null;
   }
+  // What was there and is another now, and this program did not write it: somebody else did, while it ran.
+  for (const p of changedMeanwhile({ ...read, inputs: read.inputs.filter(([kind, p]) => !under(p) && !(listing.has(p) && (kind === 'O' || kind === 'D' || kind === 'M'))) })) if (!device(p)) lost.add(`changed by something else while it ran: ${p}`);
   const left: Left[] = [];
   for (const p of tops) {
     if (left.some(([q]) => q === p)) continue;
