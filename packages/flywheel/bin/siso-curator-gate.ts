@@ -50,6 +50,8 @@ export function monotoneLosses(sb: State, sh: State, eh: ReadonlySet<string>, ac
   if (upV.length) m.push(`V up ${upV.map((k) => `${k} ${sb.V[k] ?? 0}->${sh.V[k] ?? 0}`).join(', ')}`);
   return m;
 }
+/** How the gate starts a program. A test hands it one that answers with text instead. */
+export type Run = (cmd: string, opts: { readonly cwd: string; readonly timeoutMs?: number }) => Promise<RunResult>;
 const green = (cmd: string, r: RunResult): boolean => r.status === 0 && !r.timedOut && harnessVerdict(cmd, r.out).ok;
 
 /** Executed-and-passed test ids from TAP: a skip or todo is not a pass. */
@@ -101,8 +103,8 @@ export const kFor = (durationsMs: readonly number[], soloK: number, slowK: numbe
 type Solo = { fails: string[]; ks: number[] };
 /** Every touched test green k times alone. Each test's first trial decides k (re-timed once with the whole pool when it
  *  reads slow); the remaining trials of every touched test then share the pool. */
-async function solo(touched: readonly string[], head: string, soloK: number, slowK: number): Promise<Solo> {
-  const run = (t: string, slots = 1): Promise<RunResult> => inSlot(() => runCmd(soloCmd(t), { cwd: head }), slots);
+async function solo(touched: readonly string[], head: string, soloK: number, slowK: number, start: Run): Promise<Solo> {
+  const run = (t: string, slots = 1): Promise<RunResult> => inSlot(() => start(soloCmd(t), { cwd: head }), slots);
   const firsts: { t: string; early: RunResult[]; k: number }[] = [];
   for (const t of touched) {
     const early = [await run(t)];
@@ -120,24 +122,24 @@ async function solo(touched: readonly string[], head: string, soloK: number, slo
 }
 const asserts = (src: string): number => (src.match(/\bassert(?:\.\w+)?\s*\(/g) ?? []).length;
 
-async function measure(dir: string, base: string, cfg: Json, check: RunResult): Promise<State> {
+async function measure(dir: string, base: string, cfg: Json, check: RunResult, run: Run): Promise<State> {
   const K: string[] = [];
   const inv = join(base, textOf(cfg['invariants'], 'INVARIANTS.json')), mut = join(base, textOf(cfg['mutants'], 'mutants.json'));
   if (existsSync(inv) && existsSync(mut)) {
-    const r = await runCmd(`"${process.execPath}" "${MUTATE}" --repo . --invariants "${inv}" --mutants "${mut}" --out - --json`, { cwd: dir, timeoutMs: 600_000 });
+    const r = await run(`"${process.execPath}" "${MUTATE}" --repo . --invariants "${inv}" --mutants "${mut}" --out - --json`, { cwd: dir, timeoutMs: 600_000 });
     try { K.push(...arr((parseJson(r.out.slice(r.out.indexOf('{'), r.out.lastIndexOf('}') + 1)) as Json)['K']).map(String)); } catch { throw new Error(`mutant run unreadable in ${dir}: ${r.out.slice(0, 400)}`); }
   }
   const R = arr(cfg['registries']).filter(isObj).flatMap((g) => arr((readJson(join(dir, String(g['file']))) as Json | undefined)?.[String(g['key'])]).filter(isObj).map((row) => `${String(g['file'])}#${String(row['id'])}`));
   let V: Record<string, number> = {};
   if (typeof cfg['metrics'] === 'string') {
-    const m = await runCmd(cfg['metrics'], { cwd: dir });
+    const m = await run(cfg['metrics'], { cwd: dir });
     const parsed = parseJson(m.out);
     V = isObj(parsed) ? Object.fromEntries(Object.entries(parsed).map(([k, v]) => [k, Number(v)])) : {};
   }
   return { E: passedIds(check.out), K: K.toSorted(), R: R.toSorted(), V };
 }
 
-export async function gate(base: string, head: string, item: Item): Promise<Verdict> {
+export async function gate(base: string, head: string, item: Item, run: Run = runCmd): Promise<Verdict> {
   const cfg = readJson(join(base, '.siso/gate.json'));
   if (!isObj(cfg) || typeof cfg['check'] !== 'string') throw new Error('base .siso/gate.json missing or has no check command');
   const check = cfg['check'];
@@ -154,22 +156,22 @@ export async function gate(base: string, head: string, item: Item): Promise<Verd
   if (!c['I'].ok || !c['S'].ok) return out;
 
   // G: base green (else the item is void), head green three times, touched tests green k times alone.
-  const cb = await runCmd(check, { cwd: base });
+  const cb = await run(check, { cwd: base });
   if (!green(check, cb)) { c['G'] = fail(`check(b) is red: the item is void (R0): ${harnessVerdict(check, cb.out).reason}`); out.verdict = 'VOID'; return out; }
   const touched = diff.filter((p) => hf.has(p) && matchesAny(p, [textOf(cfg['testGlob'], '**/*.test.ts')]));
   const onHead = async (): Promise<{ ch: RunResult[] } & Solo> => {
     const ch: RunResult[] = [];
-    for (let i = 0; i < 3; i++) ch.push(await runCmd(check, { cwd: head }));
-    return { ch, ...(await solo(touched, head, soloK, slowK)) };
+    for (let i = 0; i < 3; i++) ch.push(await run(check, { cwd: head }));
+    return { ch, ...(await solo(touched, head, soloK, slowK, run)) };
   };
   // M runs on b while G runs on h: b is only read (its mutants run in a temp copy), so the two cannot meet.
-  const [sb, g] = await Promise.all([measure(base, base, cfg, cb), onHead()]);
+  const [sb, g] = await Promise.all([measure(base, base, cfg, cb, run), onHead()]);
   const { ch, fails: soloFails, ks } = g;
   const headRed = ch.findIndex((r) => !green(check, r));
   c['G'] = headRed >= 0 ? fail(`check(h) red on run ${headRed + 1}/3: ${harnessVerdict(check, ch[headRed]?.out ?? '').reason}`) : soloFails.length ? fail(soloFails.join('; ')) : pass(`PASS^3; ${touched.length} touched test(s) solo x${[...new Set(ks)].join('/') || soloK}`);
 
   // M: the gate measures both trees itself, with registries from b. h is measured after G: G's trials may write h.
-  const sh = await measure(head, base, cfg, ch[0] ?? cb);
+  const sh = await measure(head, base, cfg, ch[0] ?? cb, run);
   out.state = { b: sb, h: sh };
   const eh = new Set(ch.map((r) => passedIds(r.out)).reduce((a, b) => a.filter((x) => b.includes(x))));
   const m = monotoneLosses(sb, sh, eh, item.action);
