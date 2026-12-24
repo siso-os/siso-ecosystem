@@ -103,7 +103,6 @@ describe('GitHub trials', () => {
     return row;
   };
   const ox = get('oxlint-tsgolint'), pilot = get('rewrite-parity');
-  const metrics = { cases: 10, controls: 10, baseline: 10, misses: 0, falsePositives: 0 };
 
   test('every committed trial reproduces its actual observations on this checkout', () => {
     for (const row of data.candidates.filter(c => c.trial && c.receipt)) {

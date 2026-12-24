@@ -10,7 +10,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { bootPrefix, costs, estimateTokens } from '../packages/cachelint/index.ts';
+import { bootPrefix, estimateTokens } from '../packages/cachelint/index.ts';
 
 const here = join(import.meta.dirname, '..');
 const BEDROCK = here; // this repo: the tests run against the tree they sit in
