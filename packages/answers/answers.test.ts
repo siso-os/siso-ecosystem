@@ -203,6 +203,44 @@ test('a function that moved to another file is asked against the one it was, and
   const two = await run({ 'a.ts': f(7), 'b.ts': other }, { 'a.ts': '', 'b.ts': other + f(7).replace('rate', 'price') });
   assert.deepEqual(new Set(two.map((x) => `${x.name} ${x.fresh ? 'new' : x.gone ? 'gone' : 'run'}`)), new Set(['price new', 'rate gone']));
 });
+test('of moved functions of one name each old one is taken once, and what is in doubt stays new and gone', async () => {
+  const f = (n: number): string => `export function rate(n: number): number { return n + ${n}; }\n`;
+  const run = async (was: Record<string, string>, now: Record<string, string>): Promise<string[]> => {
+    const said = await answers(t, ROOT, tree(was), tree(now), [...Object.keys(was), ...Object.keys(now)], { ms: 200 });
+    return said.map((v) => `${v.file} ${v.name} ${v.fresh ? 'new' : v.gone ? 'gone' : `from ${v.from} ${(v.said?.changed ?? 0) > 1}`}`).toSorted();
+  };
+  assert.deepEqual(await run({ 'p/a.ts': f(1) }, { 'q/b.ts': f(1), 'r/c.ts': f(2) }), ['r/c.ts rate new'], 'the old one is spoken for');
+  assert.deepEqual(
+    await run({ 'p/a.ts': f(1), 'p/b.ts': f(2) }, { 'q/c.ts': f(3), 'q/d.ts': f(4) }),
+    ['p/a.ts rate gone', 'p/b.ts rate gone', 'q/c.ts rate new', 'q/d.ts rate new'],
+    'nobody can say which was which',
+  );
+  assert.deepEqual(
+    await run({ 'p/a.ts': f(1) }, { 'q/a.ts': `${f(2)}export const other = (n: number): number => n;\n` }),
+    ['q/a.ts other new', 'q/a.ts rate from p/a.ts true'],
+    'another new function beside it puts nothing in doubt',
+  );
+});
+test('what is printed says each thing that lessens it, and only then', () => {
+  const said = { tried: 1000, changed: 0, plain: 0, zero: 0, threw: 500, level: 0, unsure: 0, first: 0, firstMs: 0, ms: 1000, examples: [] };
+  const at = { file: 'a.ts', name: 'f', line: 3 };
+  assert.equal(tell({ ...at, said }), 'same     a.ts:3 f: 1,000 inputs in 1.0 s', 'half of them threw: not yet worth a word');
+  assert.equal(
+    tell({ ...at, note: 'it took 1 inputs, now 2', said: { ...said, threw: 501, zero: 2, unsure: 3, tame: '5000', level: 4, reached: 7 } }),
+    'same     a.ts:3 f: 1,000 inputs in 1.0 s, small ones to the end at level 4, 7 came to the changed code\n' +
+      '    (it took 1 inputs, now 2; neither version answers on 5000, so no number above 1000 was tried; ' +
+      'both versions threw on 50% of them; 2 differ only in 0 and -0; 3 could not be settled)',
+  );
+  assert.equal(tell({ ...at, refused: 'async' }), 'refused  a.ts:3 f\n    async');
+  assert.equal(tell({ ...at, said: { ...said, broken: 'it does not load' } }), 'refused  a.ts:3 f\n    it does not load');
+});
+test('TypeScript is the one of the repo when it has one, else our own; a file it does not read is an error', async (x) => {
+  const { at, put } = repoOf(x, { 'package.json': '{}' });
+  assert.equal(compiler(at), t);
+  put({ 'node_modules/typescript/index.js': 'exports.createProgram = () => 7;\n' });
+  assert.equal(compiler(at).createProgram.toString(), '() => 7');
+  await assert.rejects(answers(t, ROOT, tree({}), tree({ 'notes.txt': '' }), ['notes.txt'], { ms: 100 }), /notes\.txt is in this version, and TypeScript/);
+});
 test('changed code that nothing was run for is named, never passed over', async () => {
   const code = (n: number, call = ''): string =>
     `export const LIST = [1, ${n}];\nexport class C { m(): number { return ${n}; } }\nconst K = ${n};\nexport const f = (x: number): number => x + K;\n${call}`;
@@ -353,11 +391,14 @@ test('the settings nearest to a file say what a name in it means; a type may com
     'tsconfig.json': '{ "compilerOptions": { "strict": false, "paths": { "#limit": ["./wrong.ts"] } } }',
     'app/tsconfig.json':
       '{ "compilerOptions": { "strict": false, "module": "esnext", "moduleResolution": "bundler", "paths": { "#limit": ["./src/limit.ts"] } } }',
+    'app/package.json': '{ "name": "app", "imports": { "#top": "./src/top.ts" } }',
+    'app/src/top.ts': 'export interface Top { n: number }\n',
     'app/src/limit.ts': `export const LIMIT = ${n};\nexport interface Row { n: number | null }\n`,
     'app/src/rule.ts':
-      `import { LIMIT, type Row } from '#limit';\nimport type { URL } from 'node:url';\n` +
+      `import { LIMIT, type Row } from '#limit';\nimport type { URL } from 'node:url';\nimport type { Top } from '#top';\n` +
       `export const f = (r: Row): string => (r.n === null ? 'none' : r.n > LIMIT ? 'over' : 'ok');\n` +
-      `export const g = (r: Row, u?: URL): boolean => u === undefined && r.n === null && LIMIT > 7;\n`,
+      `export const g = (r: Row, u?: URL): boolean => u === undefined && r.n === null && LIMIT > 7;\n` +
+      `export const h = (x: Top): boolean => x.n > LIMIT;\n`,
   });
   const said = await answers(t, ROOT, tree(files(7)), tree(files(8)), ['app/src/rule.ts'], { ms: 1000, seed: 5, hangMs: 1000, stopAtFirst: true });
   assert.deepEqual(
@@ -365,6 +406,7 @@ test('the settings nearest to a file say what a name in it means; a type may com
     [
       ['f', true],
       ['g', true],
+      ['h', true],
     ],
     said.map(tell).join('\n'),
   );
@@ -374,6 +416,7 @@ test('the command: 1 when an answer changed, 0 when none did, 2 when it could no
   const f = (a: string, b = ''): string => `export const f = (n: number): number => (n ${a} 5 ? 1 : 0);\nexport const g = (n: number): number => n${b};\n`;
   const { at, git, put } = repoOf(x, {
     'rule.ts': f('>'),
+    'extra.ts': 'export const extra = 1;\n',
     'old.ts': 'export const went = (n: number): number => n;\n',
     'rule.test.ts': 'export const t = 1;\n',
   });
@@ -395,7 +438,10 @@ test('the command: 1 when an answer changed, 0 when none did, 2 when it could no
   assert.deepEqual([one.status, (JSON.parse(one.stdout) as { name: string }[]).map((v) => v.name)], [0, ['g']], one.stderr);
   git('add', '.');
   git('commit', '-qm', 'two');
-  put({ 'rule.ts': 'nothing' });
-  assert.equal(run('--base', 'HEAD~1', '--now', 'HEAD').status, 1, 'two commits, whatever the checkout holds');
-  assert.deepEqual([run('--base', 'nothing').status, run().status], [2, 2]);
+  put({ 'rule.ts': 'nothing', 'extra.ts': 'export const extra = 2;\n' });
+  const two = run('--base', 'HEAD~1', '--now', 'HEAD');
+  assert.equal(two.status, 1, 'two commits, whatever the checkout holds');
+  assert.match(last(two), /, 2 files, /, 'and only the files that differ between them');
+  const lost = run('--base', 'nothing');
+  assert.deepEqual([lost.status, lost.stderr, run().status], [2, 'answers: no commit nothing: give --base <commit>\n', 2]);
 });

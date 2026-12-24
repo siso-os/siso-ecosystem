@@ -42,6 +42,12 @@ Measured 2026-12-24 on GitHub's Linux machines unless said otherwise, Node 22, n
   `check:fast`.
 - On 60 ordinary commits on core files it printed 88 changed functions, median 1 for a commit and at most 15. About 78 of them
   were what the commit meant or followed from it.
+- **It is no check for "this changes nothing" either.** All 81 commits of 60 days, in three repos, whose title claims that as a
+  whole (refactor, move, faster, "working the same"), 3 seconds each: 34 changed functions in 12 commits, read one by one. 24 were
+  what the commit set out to do, 7 were made good by callers that changed along, 3 need an input that does not occur. None was a
+  mistake. The line set before the count was 3 in 100. And none found is not none there: in 60 of the 81 it could not judge a single
+  function, and of about 1,110 changed functions with an older version it judged 151. The rest are async, use the disk or take
+  a function; `.tsx` files were not asked at all.
 
 Longer runs gain little (13 planted mistakes missed at 30 seconds were all missed at 15 minutes); better inputs gain more. Three scars that 41 million inputs had not all shown came out in seconds once
 words were put inside what a pattern leaves open and whole lists were taken from the code. The three were known by then, so

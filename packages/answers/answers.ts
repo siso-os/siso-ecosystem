@@ -34,22 +34,20 @@ const blobs = new Map<string, string>();
 /** Name and blob of each line git lists. */
 const listed = (out: string): (readonly [string, string])[] =>
   out.split('\n').flatMap((l) => { const m = /^\d+ (?:blob )?(\S+)(?: 0)?\t(.*)$/.exec(l); return m?.[1] && m[2] ? [[m[2], m[1]] as const] : []; });
-const checkedOut = new Map<string, ReadonlyMap<string, string>>();
 /** What the checkout holds right now, by blob: a file nobody touched is read from the disk, not from git. */
 function onDisk(repo: string): ReadonlyMap<string, string> {
-  const had = checkedOut.get(repo), touched = new Set(had ? [] : git(repo, 'diff-files', '--name-only').stdout.split('\n'));
-  const of = had ?? new Map(listed(git(repo, 'ls-files', '-s').stdout).filter(([f]) => !touched.has(f)).map(([f, sha]) => [sha, f]));
-  checkedOut.set(repo, of);
-  return of;
+  const touched = new Set(git(repo, 'diff-files', '--name-only').stdout.split('\n'));
+  return new Map(listed(git(repo, 'ls-files', '-s').stdout).filter(([f]) => !touched.has(f)).map(([f, sha]) => [sha, f]));
 }
 /** Many blobs with one git process. */
 function fetchBlobs(repo: string, shas: readonly string[]): void {
   const r = spawnSync('git', ['-C', repo, 'cat-file', '--batch'], { input: `${shas.join('\n')}\n`, maxBuffer: 1 << 30 });
-  for (let at = 0; at < r.stdout.length;) {
-    const end = r.stdout.indexOf(10, at), [sha = '', , size = ''] = r.stdout.toString('latin1', at, end).split(' '), to = end + 1 + Number(size);
-    if (!Number.isInteger(to)) throw new Error(`git has no blob ${sha}`);
-    blobs.set(sha, r.stdout.toString('utf8', end + 1, to));
-    at = to + 1;
+  let at = 0;
+  for (const sha of shas) {
+    const end = r.stdout.indexOf(10, at), size = Number(r.stdout.toString('latin1', at, end).split(' ')[2]);
+    if (!Number.isInteger(size)) throw new Error(`git has no blob ${sha}`);
+    blobs.set(sha, r.stdout.toString('utf8', end + 1, end + 1 + size));
+    at = end + size + 2;
   }
 }
 
@@ -80,18 +78,18 @@ function programOf(t: typeof ts, repo: string, tree: Tree, files: readonly strin
   const read = (p: string): string | undefined => { const r = inside(p); return r === undefined ? orNothing(() => readFileSync(p, 'utf8')) : tree.read(r); };
   const up = (d: string): string => (has(join(d, 'tsconfig.json')) || d === repo || d === dirname(d) ? d : up(dirname(d)));
   const root = up(dirname(join(repo, files[0] ?? ''))), json: unknown = t.readConfigFile(join(root, 'tsconfig.json'), read).config ?? {};
-  const own = t.parseJsonConfigFileContent(json, { useCaseSensitiveFileNames: true, readDirectory: () => [], fileExists: has, readFile: read }, root).options;
+  const own = t.parseJsonConfigFileContent(json, { ...t.sys, readDirectory: () => [], fileExists: has, readFile: read }, root).options;
   const options: ts.CompilerOptions = { ...own, strict: true, types: [...new Set([...(own.types ?? []), 'node'])] };
-  const host = t.createCompilerHost(options, true);
+  const host = t.createCompilerHost(options);
   host.fileExists = has;
   host.readFile = read;
   host.directoryExists = () => true; // the disk may have no folder that this version had
   host.realpath = (p) => (p.includes('/node_modules/') ? (orNothing(() => realpathSync(p)) ?? p) : p); // a package of the repo's own is a link into it
   host.getSourceFile = (name, how) => {
-    const text = read(name), mode = typeof how === 'object' ? how.impliedNodeFormat : undefined;
-    const key = `${name}\0${mode ?? ''}\0${inside(name) === undefined ? '' : (text ?? '')}`, had = parsed.get(key);
+    const text = read(name);
+    const key = `${name}\0${JSON.stringify(how)}\0${inside(name) === undefined ? '' : (text ?? '')}`, had = parsed.get(key);
     if (text === undefined || had) return had;
-    const sf = t.createSourceFile(name, text, how, true);
+    const sf = t.createSourceFile(name, text, how);
     parsed.set(key, sf);
     return sf;
   };
@@ -143,8 +141,8 @@ function inputsOf(t: typeof ts, s: Side, u: Unit): Shape[] {
 }
 /** Inputs that fit both versions: where one takes fewer, those of the other. */
 function fitting(p: readonly Shape[], q: readonly Shape[]): Shape[] {
-  const longer = p.length > q.length ? p : q;
-  return longer.map((x, i) => { const l = p[i], r = q[i]; return l && r ? (both(l, r) ?? noFit()) : x; });
+  const at = (l?: Shape, r?: Shape): Shape => (l && r ? both(l, r) : (l ?? r)) ?? noFit();
+  return Array.from({ length: Math.max(p.length, q.length) }, (_, i) => at(p[i], q[i]));
 }
 const noFit = (): never => { throw new NoShape('an input that is of another type now'); };
 
