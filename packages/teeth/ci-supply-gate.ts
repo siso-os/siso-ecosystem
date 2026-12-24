@@ -1,5 +1,5 @@
 // Ignored output is never committed or published. Force-added paths stay in the index and must be scanned, even under .out.
-import { spawnSync } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import { appendFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
@@ -33,28 +33,41 @@ export function inventory(dir: string): { workflows: string[]; envFiles: string[
     envFiles: files.filter(f => ENV_TEMPLATE.test(basename(f))), lockfiles: files.filter(f => LOCKFILES.has(basename(f))) }
 }
 
-export function runCiSupplyGate(o: SupplyOptions): SupplyResult {
+interface Part { readonly ran: string[]; readonly findings: SupplyFinding[]; readonly broken: SupplyFinding[] }
+const part = (): Part => ({ ran: [], findings: [], broken: [] })
+
+/** The scanners run side by side; what they say is read in one fixed order, so the report does not depend on which ends first. */
+export async function runCiSupplyGate(o: SupplyOptions): Promise<SupplyResult> {
   const root = resolve(o.root), { files, workflows: w, envFiles: e, lockfiles } = inventory(root)
   const checked = { workflows: w.length, envFiles: e.length, files: files.length, lockfiles: o.osv ? lockfiles.length : 0 }
-  const ran: string[] = [], findings: SupplyFinding[] = [], broken: SupplyFinding[] = [], notes: string[] = [], env = o.env ?? process.env
-  const run = (t: SupplyTool, args: string[], cwd = root) =>
-    spawnSync(o.bins?.[t] ?? t, args, { cwd, encoding: 'utf8', env: { ...env, NO_COLOR: '1' }, timeout: 300_000, maxBuffer: 64 << 20 })
-  const judge = (tool: SupplyTool, args: string[], re: RegExp): void => {
-    const r = run(tool, args), s = r.status, out = `${r.stdout ?? ''}${r.stderr ?? ''}`
+  const notes: string[] = [], env = o.env ?? process.env
+  /** `status` is null when the tool did not start, was stopped or said more than is kept: never a pass. */
+  const run = (t: SupplyTool, args: string[], cwd = root) => new Promise<{ status: number | null; stdout: string; stderr: string }>((done) => {
+    const opts = { cwd, encoding: 'utf8', env: { ...env, NO_COLOR: '1' }, timeout: 300_000, maxBuffer: 64 << 20 } as const
+    try {
+      execFile(o.bins?.[t] ?? t, args, opts, (e, stdout, stderr) => {
+        done({ status: e === null ? 0 : typeof e.code === 'number' ? e.code : null, stdout, stderr })
+      }).stdin?.end()
+    } catch (e) { done({ status: null, stdout: '', stderr: String(e) }) } // a file this system cannot run at all
+  })
+  const judge = async (tool: SupplyTool, args: string[], re: RegExp): Promise<Part> => {
+    const { ran, findings, broken } = part(), r = await run(tool, args), s = r.status, out = `${r.stdout}${r.stderr}`
     if (s !== null) ran.push(tool)
-    if (s === 0) return
+    if (s === 0) return { ran, findings, broken }
     const bad = tool === 'zizmor' ? s !== null && s >= 10 && s <= 14 : s === 1
     const lines = bad && args.length > 1 ? out.split('\n').filter(l => re.test(l)) : []
     if (!lines.length) broken.push({ tool, detail: s === null ? `${tool} MISSING or failed` : `${tool} exited ${s}: ${out.slice(-300)}` })
     for (const line of lines) findings.push({ tool, detail: line.trim() })
+    return { ran, findings, broken }
   }
-  if (!files.length) return { exit: 2, findings: [{ tool: 'inventory', detail: `${root} holds 0 files: nothing would be checked` }], ran, checked, notes }
-  judge('actionlint', w.length ? ['-no-color', ...w] : ['-version'], /:\d+:\d+: /)
-  judge('zizmor', w.length ? ['--offline', '--no-progress', '--min-severity', 'low', '--format', 'plain', ...w] : ['--version'], /^\w+\[[\w-]+\]/)
-  judge('dotenv-linter', e.length ? ['--plain', 'check', ...e] : ['--version'], /:\d+ \w+: /)
+  if (!files.length) return { exit: 2, findings: [{ tool: 'inventory', detail: `${root} holds 0 files: nothing would be checked` }], ran: [], checked, notes }
+  const judged = [judge('actionlint', w.length ? ['-no-color', ...w] : ['-version'], /:\d+:\d+: /),
+    judge('zizmor', w.length ? ['--offline', '--no-progress', '--min-severity', 'low', '--format', 'plain', ...w] : ['--version'], /^\w+\[[\w-]+\]/),
+    judge('dotenv-linter', e.length ? ['--plain', 'check', ...e] : ['--version'], /:\d+ \w+: /)]
   const tool = o.secrets ?? (findOnPath(o.bins?.betterleaks ?? 'betterleaks', env['PATH']) ? 'betterleaks' : 'gitleaks')
-  const scan = (dir: string): void => {
-    const { status, stdout: version } = run(tool, ['version'])
+  const secret = part()
+  const scan = async (dir: string): Promise<void> => {
+    const { ran, findings, broken } = secret, { status, stdout: version } = await run(tool, ['version'])
     if (status !== 0 || !version.trim()) return void broken.push({ tool, detail: `${tool} MISSING or version unavailable` })
     ran.push(tool)
     const config = ['.betterleaks.toml', '.gitleaks.toml'].find(f => files.includes(f)) || env[tool.toUpperCase() + '_CONFIG'] || env['GITLEAKS_CONFIG']
@@ -76,7 +89,7 @@ export function runCiSupplyGate(o: SupplyOptions): SupplyResult {
     const args = ['dir', '--no-banner', '--redact', '--exit-code', '9', '--log-level', 'error', '--report-format', 'json', '--report-path', '-']
     if (config) args.push('--config', resolve(root, config))
     if (ignore) args.push('--gitleaks-ignore-path', join(root, ignore))
-    const r = run(tool, [...args, '.'], dir)
+    const r = await run(tool, [...args, '.'], dir)
     if (r.status === 9) {
       const doc = parseJson(r.stdout.slice(r.stdout.indexOf('[')))
       if (!Array.isArray(doc) || !doc.length) throw new Error('unreadable report')
@@ -94,22 +107,26 @@ export function runCiSupplyGate(o: SupplyOptions): SupplyResult {
     }
   }
   const dir = mkdtempSync(join(tmpdir(), 'siso-scan-'))
-  try { scan(dir) } catch { broken.push({ tool, detail: 'secret scan failed or report unreadable' }) }
-  finally { rmSync(dir, { recursive: true, force: true }) }
-  if (o.osv && !lockfiles.length) broken.push({ tool: 'osv-scanner', detail: '--osv: no lockfile under the root, 0 would be checked' })
-  else if (o.osv) judge('osv-scanner', ['scan', 'source', ...lockfiles.flatMap(l => ['--lockfile', l])], /^\| https:\/\/osv\.dev\//)
+  const secrets = scan(dir).catch(() => { secret.broken.push({ tool, detail: 'secret scan failed or report unreadable' }) })
+    .then(() => { rmSync(dir, { recursive: true, force: true }); return secret })
+  const none = part()
+  if (o.osv && !lockfiles.length) none.broken.push({ tool: 'osv-scanner', detail: '--osv: no lockfile under the root, 0 would be checked' })
+  const osv = o.osv && lockfiles.length
+    ? judge('osv-scanner', ['scan', 'source', ...lockfiles.flatMap(l => ['--lockfile', l])], /^\| https:\/\/osv\.dev\//) : none
+  const parts = await Promise.all([...judged, secrets, osv])
+  const ran = parts.flatMap(p => p.ran), findings = parts.flatMap(p => p.findings), broken = parts.flatMap(p => p.broken)
   return { exit: broken.length ? 2 : findings.length ? 1 : 0, findings: [...broken, ...findings], ran, checked, notes }
 }
 
-export function main(argv: readonly string[], out: (s: string) => void = (s) => void process.stdout.write(s)): GateExit {
+export async function main(argv: readonly string[], out: (s: string) => void = (s) => void process.stdout.write(s)): Promise<GateExit> {
   const [root = '.', extra] = argv.filter(a => !a.startsWith('--')), secrets = argv.find(a => a.startsWith('--secrets='))?.slice(10)
   const flagsOk = argv.every((a) => !a.startsWith('--') || a === '--osv' || a === '--secrets=betterleaks' || a === '--secrets=gitleaks')
   if (extra !== undefined || !flagsOk) { out('usage: ci-supply-gate.ts [DIR] [--osv] [--secrets=betterleaks|gitleaks]\n'); return 2 }
   if (!statSync(root, { throwIfNoEntry: false })?.isDirectory()) { out(`ci-supply-gate: ${root} is not a directory\n`); return 2 }
-  const r = runCiSupplyGate({ root, osv: argv.includes('--osv'), secrets: secrets === 'gitleaks' || secrets === 'betterleaks' ? secrets : undefined })
+  const r = await runCiSupplyGate({ root, osv: argv.includes('--osv'), secrets: secrets === 'gitleaks' || secrets === 'betterleaks' ? secrets : undefined })
   const c = r.checked, verdict = r.exit === 0 ? 'PASS' : r.exit === 1 ? 'FAIL' : 'ERROR'
   out(`${verdict} ci-supply-gate: ${c.workflows} workflows, ${c.envFiles} env templates, ${c.files} files, ${c.lockfiles} lockfiles; ran ${r.ran.join(', ')}`)
   out(`${r.findings.map((f) => `\n  ${f.tool}: ${f.detail}`).join('')}${r.notes.map((n) => `\n  note: ${n}`).join('')}\n`)
   return r.exit
 }
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) process.exit(main(process.argv.slice(2)))
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) process.exit(await main(process.argv.slice(2)))
