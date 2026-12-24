@@ -12,7 +12,7 @@ import {
 
 /** sha256 of the proved program's answers to `ALL`. Where it runs (Linux x64) it is asked again; elsewhere the gate is held to this. */
 const PROVED = 'c10874d1b40316437c08415c4144527fba98e7575f0f90515f37974bc6f2ca67'
-const PROGRAM = process.platform === 'linux' && process.arch === 'x64' ? join(import.meta.dirname, 'release-core', 'release-gate-linux-x64') : null
+const PROGRAM = process.platform === 'linux' && process.arch === 'x64' ? join(import.meta.dirname, 'release-core', 'release-linux-x64') : null
 
 /** Each switch with the levels that bite this release: said here, not asked of the gate. */
 const SWITCHES: readonly (readonly [KillSwitch, number])[] = [

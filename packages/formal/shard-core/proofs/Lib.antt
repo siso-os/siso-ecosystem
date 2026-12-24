@@ -1,0 +1,263 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Rattle.share.crate.needs use lightest-loop-i-preserved-goal, heaviest-loop-i-preserved-goal, share-loop-i-init-goal, share-overflow_add-deref_mut-goal, share-loop-i-preserved-goal, share-loop-i-smaller-goal, light_enough-loop-i-preserved-goal
+from Rattle.share.specs use least_of, lightest_at, placed_below, heaviest_of, total, load_of, left_over
+from native.List use get_or, get_elem?, get_elem?-eq-get_or, length-set, set, get_or-set_same, get_or-set-ne, get_or-replicate, drop
+from RattleGenerated.Prelude use List, Some, [], length, ℕ, inl, inr, refl, true, false, Bool, cond, eqb, ◌≢◌, ◌<◌, ◌≤◌, ◌+◌, ◌-◌, ◌≡◌, ◌⊎◌, ◌∷◌, ◌++◌
+from Prim.Native.Nat use zero, suc
+from native.Decide use dec_lt
+from native.Bool use eqb-eq-true_iff, eqb-eq-false_iff
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- What a reading of place i gave is what stands there.
+pub reads : (l : List ℕ) (i v : ℕ) → i < length l → get_elem? l i ≡ Some v → get_or l i 0 ≡ v
+reads l i v inside is = grind (get_elem?-eq-get_or l 0 inside)
+
+pub taken : (l : List ℕ) (i b : ℕ) → b < i → least_of l i b → get_or l i 0 < get_or l b 0 → least_of l (i + 1) i
+taken l i b before inv less j small = grind (inv j)
+
+pub left : (l : List ℕ) (i b : ℕ) → b < i → least_of l i b → get_or l b 0 ≤ get_or l i 0 → least_of l (i + 1) b
+left l i b before inv more j small = grind (inv j)
+
+pub same_or : (a b : ℕ) → (a ≡ b) ⊎ (a ≢ b)
+same_or a b = elim (dec_lt a b) [
+    | yes less ↦ inr (λ e. omega (less, e))
+    | no h ↦ elim (dec_lt b a) [
+        | yes more ↦ inr (λ e. omega (more, e))
+        | no k ↦ inl (omega (h, k))
+      ]
+  ]
+
+pub fewer : (on : List ℕ) (i v : ℕ) → i < length on → get_or on i 0 ≡ 0 → 1 ≤ v → left_over (set on i v) < left_over on
+fewer [] i v inside is some = omega inside
+fewer (o ∷ on) zero v inside is some = grind (eqb-eq-true_iff o 0, eqb-eq-false_iff v 0)
+fewer (o ∷ on) (suc i) v inside is some = grind (fewer on i v (omega inside) is some)
+
+pub carried : (w on : List ℕ) (i v : ℕ) → i < length on → length on ≡ length w → get_or on i 0 ≡ 0 → 1 ≤ v
+  → load_of w (set on i v) v ≡ load_of w on v + get_or w i 0
+carried [] on i v inside same is some = omega (inside, same)
+carried (w ∷ ws) [] i v inside same is some = omega inside
+carried (w ∷ ws) (o ∷ on) zero v inside same is some = grind (eqb-eq-true_iff v v, eqb-eq-false_iff o v)
+carried (w ∷ ws) (o ∷ on) (suc i) v inside same is some = grind (carried ws on i v (omega inside) (omega same) is some)
+
+pub untouched : (w on : List ℕ) (i v s : ℕ) → get_or on i 0 ≡ 0 → 1 ≤ s → v ≢ s → load_of w (set on i v) s ≡ load_of w on s
+untouched [] on i v s is some other = refl
+untouched (w ∷ ws) [] i v s is some other = refl
+untouched (w ∷ ws) (o ∷ on) zero v s is some other = grind (eqb-eq-false_iff v s, eqb-eq-false_iff o s)
+untouched (w ∷ ws) (o ∷ on) (suc i) v s is some other = grind (untouched ws on i v s is some other)
+
+pub no_more : (b : Bool) (w : ℕ) → cond b w 0 ≤ w
+no_more true w = grind
+no_more false w = grind
+
+pub part_of_all : (w on : List ℕ) (s : ℕ) → load_of w on s ≤ total w
+part_of_all [] on s = omega
+part_of_all (w ∷ ws) [] s = omega
+part_of_all (w ∷ ws) (o ∷ on) s = omega (no_more (eqb o s) w, part_of_all ws on s)
+
+pub idle : (w on : List ℕ) (s : ℕ) → 1 ≤ s → ((k : ℕ) → k < length on → get_or on k 0 ≡ 0) → load_of w on s ≡ 0
+idle [] on s some none = refl
+idle (w ∷ ws) [] s some none = refl
+idle (w ∷ ws) (o ∷ on) s some none = grind (none 0 (omega), eqb-eq-false_iff o s, idle ws on s some (λ k inside. none (suc k) (omega inside)))
+
+pub lightest-loop-i-preserved {𝓁} : lightest-loop-i-preserved-goal {𝓁}
+lightest-loop-i-preserved known =
+  let l : List ℕ = known.args.loads.now in
+  let inv = known.loop-i.invariant in
+  let here : known.loop-i.i < length l = omega (known.loop-i-test.is, known.len.ensures.value) in
+  let vi : get_or l known.loop-i.i 0 ≡ known.element-loads.value = reads l _ _ here known.element-loads.is in
+  let vb : get_or l known.loop-i.best 0 ≡ known.element-loads-2.value = reads l _ _ inv.0 known.element-loads-2.is in
+  let next : known.i.result ≡ known.loop-i.i + 1 = known.i.is in
+  elim known.if-loads-loads.branch [
+    | inl way ↦ ( omega (way.best-is, here), omega (next, here), omega (way.best-is, next)
+                , rw (way.best-is, next) (taken l _ _ inv.2 inv.3 (omega (vi, vb, way.if-loads-loads.is))) )
+    | inr way ↦ ( omega (way.best-is, inv.0), omega (next, here), omega (way.best-is, next, inv.2)
+                , rw (way.best-is, next) (left l _ _ inv.2 inv.3 (omega (vi, vb, way.if-loads-loads.is))) )
+  ]
+
+
+-- What the search for the heaviest item knows after i items.
+abbrev pub Found : List ℕ → List ℕ → ℕ → ℕ → Type 0
+Found w on i best = ((best ≡ length w) × placed_below on i) ⊎ ((best < i) × (get_or on best 0 ≡ 0) × heaviest_of w on i best)
+
+pub stands : (w on : List ℕ) (i best : ℕ) → get_or on i 0 ≢ 0 → Found w on i best → Found w on (i + 1) best
+stands w on i best there (inl f) = inl (f.0, λ j small. grind (f.1 j))
+stands w on i best there (inr f) = inr (omega (f.0), f.1, λ j small free. grind (f.2 j))
+
+pub the_first : (w on : List ℕ) (i : ℕ) → get_or on i 0 ≡ 0 → placed_below on i → Found w on (i + 1) i
+the_first w on i free before = inr (omega, free, λ j small none. grind (before j))
+
+pub heavier : (w on : List ℕ) (i best : ℕ) → get_or on i 0 ≡ 0 → best < i → heaviest_of w on i best → get_or w best 0 < get_or w i 0
+  → Found w on (i + 1) i
+heavier w on i best free small inv more = inr (omega, free, λ j near none. grind (inv j))
+
+pub no_heavier : (w on : List ℕ) (i best : ℕ) → best < i → get_or on best 0 ≡ 0 → heaviest_of w on i best → get_or w i 0 ≤ get_or w best 0
+  → Found w on (i + 1) best
+no_heavier w on i best small free inv less = inr (omega small, free, λ j near none. grind (inv j))
+
+pub heaviest-loop-i-preserved {𝓁} : heaviest-loop-i-preserved-goal {𝓁}
+heaviest-loop-i-preserved known =
+  let w : List ℕ = known.args.weights.now in
+  let on : List ℕ = known.args.on.now in
+  let inv = known.loop-i.invariant in
+  let i : ℕ = known.loop-i.i in
+  let here : i < length w = omega (known.loop-i-test.is, known.len.ensures.value) in
+  let there : i < length on = omega (here, known.requires) in
+  let vo : get_or on i 0 ≡ known.element-on.value = reads on _ _ there known.element-on.is in
+  let next : known.i.result ≡ i + 1 = known.i.is in
+  let found : Found w on (i + 1) known.if-on-eq0.best = elim known.if-on-eq0.branch [
+    | inr way ↦ rw (way.best-is) (stands w on i _ (λ e. way.if-on-eq0.is (sym vo ∙ e)) inv.1)
+    | inl way ↦ let free : get_or on i 0 ≡ 0 = vo ∙ way.if-on-eq0.is in elim way.if-best-len.branch [
+        | inl first ↦ elim inv.1 [
+            | inl f ↦ rw (way.best-is, first.best-is) (the_first w on i free f.1)
+            | inr f ↦ absurd (omega (f.0, here, first.if-best-len.is, way.len-then-on-eq0.ensures.value))
+          ]
+        | inr later ↦ elim inv.1 [
+            | inl f ↦ absurd (later.if-best-len.is (f.0 ∙ sym way.len-then-on-eq0.ensures.value))
+            | inr f ↦
+              let vi : get_or w i 0 ≡ later.element-weights.value = reads w _ _ here later.element-weights.is in
+              let vb : get_or w known.loop-i.best 0 ≡ later.element-weights-2.value
+                  = reads w _ _ (omega (f.0, here)) later.element-weights-2.is in
+              elim later.if-weights-weights.branch [
+                | inl more ↦ rw (way.best-is, later.best-is, more.best-is)
+                    (heavier w on i _ free f.0 f.2 (omega (vi, vb, more.if-weights-weights.is)))
+                | inr less ↦ rw (way.best-is, later.best-is, less.best-is)
+                    (no_heavier w on i _ f.0 f.1 f.2 (omega (vi, vb, less.if-weights-weights.is)))
+              ]
+          ]
+      ]
+  ] in
+  (omega (next, here), rw next found)
+
+-- One item put on the lightest shard.
+pub near_kept : (loads : List ℕ) (to more count : ℕ) → to < length loads → length loads ≡ count → lightest_at loads to
+  → (s t top : ℕ) → s < count → t < count → more ≤ top → get_or loads s 0 ≤ get_or loads t 0 + top
+  → get_or (set loads to (get_or loads to 0 + more)) s 0 ≤ get_or (set loads to (get_or loads to 0 + more)) t 0 + top
+near_kept loads to more count inside same least s t top hs ht small near =
+  let new : ℕ = get_or loads to 0 + more in
+  let is : get_or (set loads to new) to 0 ≡ new = get_or-set_same loads to new 0 inside in
+  elim (same_or to s) [
+    | inl a ↦ elim (same_or to t) [
+        | inl b ↦ grind (a, b)
+        | inr b ↦ grind (a, is, get_or-set-ne loads to t new 0 b, least t (omega (ht, same)))
+      ]
+    | inr a ↦ elim (same_or to t) [
+        | inl b ↦ grind (b, is, get_or-set-ne loads to s new 0 a, near)
+        | inr b ↦ grind (get_or-set-ne loads to s new 0 a, get_or-set-ne loads to t new 0 b, near)
+      ]
+  ]
+
+pub sums_kept : (w on loads : List ℕ) (i to count : ℕ) → i < length on → length on ≡ length w → get_or on i 0 ≡ 0
+  → to < length loads → ((s : ℕ) → s < count → get_or loads s 0 ≡ load_of w on (s + 1)) → to < count
+  → (s : ℕ) → s < count → get_or (set loads to (get_or loads to 0 + get_or w i 0)) s 0 ≡ load_of w (set on i (to + 1)) (s + 1)
+sums_kept w on loads i to count here same free inside sums there s hs = elim (same_or to s) [
+    | inl a ↦ grind (a, get_or-set_same loads to (get_or loads to 0 + get_or w i 0) 0 inside, sums to there, carried w on i (to + 1) here same free (omega))
+    | inr a ↦ grind (get_or-set-ne loads to s (get_or loads to 0 + get_or w i 0) 0 a, sums s hs, untouched w on i (to + 1) (s + 1) free (omega) (omega a))
+  ]
+
+pub all_there : (on : List ℕ) (i to count : ℕ) → i < length on → to < count → ((k : ℕ) → k < length on → get_or on k 0 ≤ count)
+  → (k : ℕ) → k < length (set on i (to + 1)) → get_or (set on i (to + 1)) k 0 ≤ count
+all_there on i to count here there inv k inside = elim (same_or i k) [
+    | inl a ↦ grind (a, get_or-set_same on i (to + 1) 0 here)
+    | inr a ↦ grind (get_or-set-ne on i k (to + 1) 0 a, inv k, length-set on i (to + 1))
+  ]
+
+pub share-loop-i-init {𝓁} : share-loop-i-init-goal {𝓁}
+share-loop-i-init known =
+  let w : List ℕ = known.args.weights.now in
+  let count : ℕ = known.args.count in
+  let on : List ℕ = known.vec!from_zero-on.result in
+  let loads : List ℕ = known.vec!from_zero-loads.result in
+  let size : length on ≡ length w = known.vec!from_zero-on.ensures.len ∙ known.vec!len.ensures.value in
+  let nowhere : (k : ℕ) → k < length on → get_or on k 0 ≡ 0
+      = λ k h. rw (known.vec!from_zero-on.ensures.elements) (get_or-replicate 0 0 known.vec!len.result (omega (h, known.vec!from_zero-on.ensures.len))) in
+  let empty : (s : ℕ) → s < count → get_or loads s 0 ≡ 0
+      = λ s h. rw (known.vec!from_zero-loads.ensures.elements) (get_or-replicate 0 0 count h) in
+  let same : on ≡ known.deref.result.now = grind (known.deref.ensures.value) in
+  ( size, known.vec!from_zero-loads.ensures.len, known.heaviest-i.ensures.in_range
+  , λ e. rw same (known.heaviest-i.ensures.none_is_left e)
+  , λ h. rw same (known.heaviest-i.ensures.not_placed_yet h)
+  , λ k h. omega (nowhere k h)
+  , λ s h. empty s h ∙ sym (idle w on (s + 1) (omega) nowhere)
+  , λ s t top hs ht heavy. omega (empty s hs) )
+
+pub share-overflow_add-deref_mut {𝓁} : share-overflow_add-deref_mut-goal {𝓁}
+share-overflow_add-deref_mut known =
+  let w : List ℕ = known.args.weights.now in
+  let on : List ℕ = known.loop-i.on in
+  let loads : List ℕ = known.loop-i.loads in
+  let i : ℕ = known.loop-i.i in
+  let to : ℕ = known.lightest-to.result in
+  let inv = known.loop-i.invariant in
+  let here : i < length w = omega (known.loop-i-test.is, known.len.ensures.value) in
+  let inside : to < length loads = grind (known.lightest-to.ensures.in_range, known.deref-2.ensures.value) in
+  let vw : get_or w i 0 ≡ known.element-weights.value = reads w _ _ here known.element-weights.is in
+  let old : known.deref_mut.result.old ≡ loads = grind (known.deref_mut.ensures.before) in
+  let vl : get_or loads to 0 ≡ known.element-value.value = reads loads _ _ inside (rw (sym old) known.element-value.is) in
+  let sum : get_or loads to 0 ≡ load_of w on (to + 1) = inv.6 to (omega (inside, inv.1)) in
+  let put : load_of w (set on i (to + 1)) (to + 1) ≡ load_of w on (to + 1) + get_or w i 0
+      = carried w on i (to + 1) (omega (here, inv.0)) inv.0 (inv.4 here) (omega) in
+  omega (vw, vl, sum, put, part_of_all w (set on i (to + 1)) (to + 1), known.requires)
+
+pub share-loop-i-preserved {𝓁} : share-loop-i-preserved-goal {𝓁}
+share-loop-i-preserved known =
+  let w : List ℕ = known.args.weights.now in
+  let count : ℕ = known.args.count in
+  let on : List ℕ = known.loop-i.on in
+  let loads : List ℕ = known.loop-i.loads in
+  let i : ℕ = known.loop-i.i in
+  let to : ℕ = known.lightest-to.result in
+  let inv = known.loop-i.invariant in
+  let here : i < length w = omega (known.loop-i-test.is, known.len.ensures.value) in
+  let there : i < length on = omega (here, inv.0) in
+  let read : known.deref-2.result.now ≡ loads = grind (known.deref-2.ensures.value) in
+  let inside : to < length loads = grind (known.lightest-to.ensures.in_range, read) in
+  let below : to < count = omega (inside, inv.1) in
+  let least : lightest_at loads to = subst (λ l. lightest_at l to) read known.lightest-to.ensures.least in
+  let vw : get_or w i 0 ≡ known.element-weights.value = reads w _ _ here known.element-weights.is in
+  let old : known.deref_mut.result.old ≡ loads = grind (known.deref_mut.ensures.before) in
+  let vl : get_or loads to 0 ≡ known.element-value.value = reads loads _ _ inside (rw (sym old) known.element-value.is) in
+  let heavier_now : known.borrow-deref_mut.new ≡ set loads to (get_or loads to 0 + get_or w i 0)
+      = grind (known.deref_mut.ensures.after, known.end-value, old, vl, vw) in
+  let on_now : known.borrow-deref_mut-2.new ≡ set on i (to + 1)
+      = grind (known.deref_mut-2.ensures.before, known.deref_mut-2.ensures.after, known.end-value-2) in
+  let same : known.borrow-deref_mut-2.new ≡ known.deref-3.result.now = grind (known.deref-3.ensures.value) in
+  let free : get_or on i 0 ≡ 0 = inv.4 here in
+  ( rw on_now (length-set on i (to + 1) ∙ inv.0)
+  , rw heavier_now (length-set loads to _ ∙ inv.1)
+  , known.heaviest-i-2.ensures.in_range
+  , λ e. rw same (known.heaviest-i-2.ensures.none_is_left e)
+  , λ h. rw same (known.heaviest-i-2.ensures.not_placed_yet h)
+  , rw on_now (all_there on i to count there below inv.5)
+  , λ s hs. rw (heavier_now, on_now) (sums_kept w on loads i to count there inv.0 free inside inv.6 below s hs)
+  , λ s t top hs ht heavy. rw heavier_now
+      (near_kept loads to (get_or w i 0) count inside inv.1 least s t top hs ht (heavy i here) (inv.7 s t top hs ht heavy)) )
+
+pub share-loop-i-smaller {𝓁} : share-loop-i-smaller-goal {𝓁}
+share-loop-i-smaller known =
+  let on : List ℕ = known.loop-i.on in
+  let i : ℕ = known.loop-i.i in
+  let inv = known.loop-i.invariant in
+  let here : i < length known.args.weights.now = omega (known.loop-i-test.is, known.len.ensures.value) in
+  let on_now : known.borrow-deref_mut-2.new ≡ set on i (known.lightest-to.result + 1)
+      = grind (known.deref_mut-2.ensures.before, known.deref_mut-2.ensures.after, known.end-value-2) in
+  rw on_now (fewer on i _ (omega (here, inv.0)) (inv.4 here) (omega))
+
+pub one_less : (w : List ℕ) (i : ℕ) → i < length w → total (drop i w) ≡ get_or w i 0 + total (drop (suc i) w)
+one_less [] i inside = omega inside
+one_less (x ∷ w) zero inside = refl
+one_less (x ∷ w) (suc i) inside = one_less w i (omega inside)
+
+pub light_enough-loop-i-preserved {𝓁} : light_enough-loop-i-preserved-goal {𝓁}
+light_enough-loop-i-preserved known =
+  let w : List ℕ = known.args.weights.now in
+  let i : ℕ = known.i.result in
+  let inv = known.loop-i.invariant in
+  let from : known.loop-i.i ≡ suc i = omega (known.i.is, known.loop-i-test.is) in
+  let here : i < length w = omega (from, inv.0) in
+  let vw : get_or w i 0 ≡ known.element-weights.value = reads w _ _ here known.element-weights.is in
+  let kept : known.loop-i.sum ≡ total (drop (suc i) w) = subst (λ n. known.loop-i.sum ≡ total (drop n w)) from inv.2 in
+  ( omega here, omega (known.sum.is, known.if-weights-sum.is, inv.1), omega (known.sum.is, kept, vw, one_less w i here) )

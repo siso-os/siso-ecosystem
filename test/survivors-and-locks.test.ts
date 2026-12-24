@@ -359,6 +359,13 @@ describe('the headline forgery is red on bedrock itself', { concurrency: true },
    *  file, it outlived the one test a mutant runs by name, and its folder's removal turned that green run red. */
   const mintBoth = async (): Promise<string> => {
     const dir = copyOfBedrock();
+    // A forgery needs a receipt that was really minted, not every planted mistake of its feature: the proof shares run those.
+    const map = parseJson(readFileSync(join(dir, 'proof.features.json'), 'utf8'));
+    assert.ok(isRecord(map) && Array.isArray(map['features']));
+    for (const f of map['features'].filter(isRecord)) {
+      if (targetIds.includes(String(f['id'])) && Array.isArray(f['planted'])) f['planted'] = f['planted'].slice(0, 1);
+    }
+    writeFileSync(join(dir, 'proof.features.json'), JSON.stringify(map, null, 2));
     const runs = await mapBounded(targetIds, 2, (id) => runNodeAsync(
       [join(dir, 'packages', 'teeth', 'prove-anti-forge.ts'), 'mint', '--repo', dir, '--receipts', 'docs/proof', '--only', id, '--jobs', '4']));
     for (const r of runs) assert.equal(r.status, 0, r.stdout + r.stderr);

@@ -1,0 +1,21 @@
+shardZero~index >= 1 && index <= count~index <= count
+shardAboveCount~index >= 1 && index <= count && count~index >= 1 && count
+sixtyFiveShards~count <= 64\n}~count <= 65\n}
+noShardAtAll~index >= 1 && index <= count && count <= 64~false
+lightestFirst~} else if weights[i] > weights[best] {~} else if weights[i] < weights[best] {
+laterOfTwoAsHeavy~} else if weights[i] > weights[best] {~} else if weights[i] >= weights[best] {
+anyItemIsHeavier~} else if weights[i] > weights[best] {~} else if true {
+placedTwice~if on[i] == 0 {~if on[i] != 99 {
+firstItemForgotten~let mut best: usize = weights.len();\n    let mut i: usize = 0;~let mut best: usize = weights.len();\n    let mut i: usize = 1;
+lastItemForgotten~while i < weights.len() {\n        if on~while i + 1 < weights.len() {\n        if on
+higherOfTwoAsLight~if loads[i] < loads[best] {~if loads[i] <= loads[best] {
+heaviestShard~if loads[i] < loads[best] {~if loads[i] > loads[best] {
+lastShardForgotten~while i < loads.len() {~while i + 1 < loads.len() {
+oneShardTooMany~vec![0; count]~vec![0; count + 1]
+allOnTheFirst~let to = lightest(&loads);~let to = 0;
+saysTheFirst~on[i] = to + 1;~on[i] = 1;
+saysOneTooHigh~on[i] = to + 1;~on[i] = to + 2;
+loadNotCounted~loads[to] += weights[i];~loads[to] += 0;
+countsItemsNotWeights~loads[to] += weights[i];~loads[to] += 1;
+stopsBeforeTheLast~while i < weights.len() {\n        let to~while i + 1 < weights.len() {\n        let to
+sumRunsOver~if weights[i] > 1000000000000 - sum {~if false {

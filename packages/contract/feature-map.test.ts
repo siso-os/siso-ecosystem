@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { featureProven, parseFeatureMap, parseInvariants, parseReceipt } from './feature-map.ts';
+import { featureProven, parseFeatureMap, parseInvariants, parseReceipt, runsTest } from './feature-map.ts';
 import type { Feature, Receipt } from './feature-map.ts';
 
 const root = (p: string): string => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8');
@@ -69,4 +69,17 @@ describe('feature-map v2: the one schema', () => {
     const inv = parseInvariants(JSON.parse(root('INVARIANTS.json')));
     assert.ok(inv.ok, inv.ok ? '' : inv.error);
   });
+});
+
+it('a verifier runs a mistake\'s test when it is the same command, or only files of its own', () => {
+  const verifier = 'node --test src/a.test.ts test/b.test.ts';
+  for (const own of [verifier, 'node --test src/a.test.ts', 'node --test test/b.test.ts', 'node --test test/b.test.ts src/a.test.ts']) {
+    assert.equal(runsTest(verifier, own), true, own);
+  }
+  for (const other of ['node --test test/c.test.ts', 'node --test src/a.test.ts test/c.test.ts', 'node --test', 'npm test', '', undefined, 7, null]) {
+    assert.equal(runsTest(verifier, other), false, String(other));
+  }
+  assert.equal(runsTest('npm run e2e', 'npm run e2e'), true, 'a command of another kind is only itself');
+  assert.equal(runsTest('npm run e2e', 'node --test src/a.test.ts'), false);
+  assert.equal(runsTest('npm run e2e', 'npm run unit'), false, 'two commands without test files share nothing');
 });
