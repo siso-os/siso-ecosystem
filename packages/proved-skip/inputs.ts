@@ -37,7 +37,7 @@ export function readTrace(text: string, run: RunShape): Recorded {
     const [kind = '', state = '', name] = line.split('\t');
     if (name === undefined || kind === 'U' || kind === 'C' || kind === 'G') continue;
     if (kind === '!') { lost.add(name); continue; }
-    if (kind === 'T') { lost.add(`reads the ${name.replace(' ', ' in ')}`); continue; }
+    if (kind === 'T') { lost.add(`reads the ${name.replace(/^(process number|\S+) /, '$1 in ')}`); continue; }
     if (kind === 'H') { add('H', name); continue; }
     if (kind === 'B') { listens.add(name); add('H', 'loopback'); continue; }
     if (kind === 'P') { add('H', 'loopback'); if (!run.sealed && !listens.has(name)) lost.add(`a server not its own: port ${name}`); continue; }

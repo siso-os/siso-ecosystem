@@ -1,12 +1,15 @@
-// ready.mjs, imported first in every node of a recorded run. It tells the recorder that node has started itself (until then it reads the wall
-// clock and random bytes for its own use), and what the test's own code looks at that no system call shows. It speaks by asking for a path
-// under /.proved-skip/. What it cannot watch counts as looked at.
+// ready.mjs, the first --require in every node of a recorded run (an --import does not reach every worker). It tells the recorder that node
+// has started itself (until then it reads the wall clock and random bytes for its own use), and what the test's own code looks at that no
+// system call shows. It speaks by asking for a path under /.proved-skip/. What it cannot watch counts as looked at.
 import crypto from 'node:crypto';
 import dns from 'node:dns';
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
+import os from 'node:os';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
+import threads from 'node:worker_threads';
 
 const exists = fs.existsSync, said = new Set();
 let trying = false, heard = false;
@@ -36,7 +39,43 @@ const STARTED = 'clock node (timeOrigin)', CHANCE = 'random node (crypto)', TIME
 const origin = performance.timeOrigin;
 Object.defineProperty(performance, 'timeOrigin', { configurable: true, get() { say(STARTED); return origin; } });
 mark(performance, ['toJSON'], STARTED);
-mark(Math, ['random'], 'random node (Math.random)');
+/** Does the code that called the watched thing match? (Two lines down: the first is the watch itself.) Unknown is no. */
+const askedBy = (where) => {
+  const { stack } = new Error('who asks');
+  return typeof stack === 'string' && where.test(stack.split('\n')[3] ?? '');
+};
+// The process number is another one each time. Node itself reads it to print a warning: only a caller outside node counts.
+for (const name of ['pid', 'ppid']) {
+  const own = Object.getOwnPropertyDescriptor(process, name), held = own ? Object.defineProperties({}, { [name]: own }) : {};
+  const get = () => {
+    if (!askedBy(/node:internal\//)) say('process number node');
+    return held[name];
+  };
+  if (!Reflect.defineProperty(process, name, { configurable: true, enumerable: own?.enumerable ?? true, get })) say('process number node');
+}
+// The pattern library inside node draws a number as it loads, in the parent of every node --test.
+const chance = (math) => {
+  replace(math, ['random'], 'random node (Math.random)', (own) => new Proxy(own, { apply(target, self, args) {
+    if (!askedBy(/node:internal\/deps\/minimatch\//)) say('random node (Math.random)');
+    return Reflect.apply(target, self, args);
+  } }));
+};
+chance(Math);
+// Another realm has a Math of its own.
+replace(vm, ['createContext'], 'random node (another realm)', (own) => new Proxy(own, { apply(target, self, args) {
+  const made = Reflect.apply(target, self, args);
+  chance(vm.runInContext('Math', made));
+  return made;
+} }));
+mark(vm, ['runInNewContext'], 'random node (another realm)');
+mark(vm.Script.prototype, ['runInNewContext'], 'random node (another realm)');
+// A worker with an environment of its own may not load this file.
+replace(threads, ['Worker'], 'random node (a worker)', (own) => new Proxy(own, { construct(target, args, made) {
+  const env = args[1]?.env;
+  if (env && typeof env === 'object' && !String(env.NODE_OPTIONS).includes('ready.mjs')) say('random node (a worker)');
+  return Reflect.construct(target, args, made);
+} }));
+mark(os, ['uptime', 'loadavg'], 'clock node (of the machine)');
 mark(crypto, ['randomBytes', 'randomFill', 'randomFillSync', 'randomInt', 'randomUUID', 'pseudoRandomBytes',
   'prng', 'rng', 'generateKeyPair', 'generateKeyPairSync',
   'generateKey', 'generateKeySync', 'generatePrime', 'generatePrimeSync', 'createDiffieHellman', 'createECDH'], CHANCE);

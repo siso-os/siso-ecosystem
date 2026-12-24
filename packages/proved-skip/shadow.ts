@@ -5,7 +5,6 @@ import { appendFileSync, existsSync, fstatSync, mkdirSync, mkdtempSync, readFile
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isatty } from 'node:tty';
-import { pathToFileURL } from 'node:url';
 import { parseJson } from '../contract/contract.api.ts';
 import { holds } from './holds.core.ts';
 import { changedMeanwhile, readTrace, sha256, stateOf } from './inputs.ts';
@@ -64,7 +63,7 @@ function kindOfOut(fd: 1 | 2): string {
 /** Runs `command` in the working directory with `env` (all of it is an input) and says what a skip would have done.
  *  It is given an empty standard input: what came in there would be an input that no one could ask for again. */
 export function shadow(store: string, recorder: string, command: readonly string[], env: Readonly<Record<string, string | undefined>>): Shadow {
-  const options = `${env['NODE_OPTIONS'] ?? ''} --import=${pathToFileURL(READY).href}`.trim();
+  const options = `--require=${READY} ${env['NODE_OPTIONS'] ?? ''}`.trim();
   const run: RunShape = { sealed: false, command: [process.cwd(), kindOfOut(1), kindOfOut(2), ...command], env: { ...env, NODE_OPTIONS: options } };
   // What was kept by another version of these files answers nothing.
   const rule = ['recorder.c', 'inputs.ts', 'ready.mjs', 'holds.core.ts'].map((f) => sha256(readFileSync(join(HERE, f)))).join('');

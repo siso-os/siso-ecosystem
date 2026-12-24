@@ -60,7 +60,7 @@ static const struct sc traced[] = {
   { SYS_setxattr, 0, -1, 'W' },   { SYS_lsetxattr, 0, -1, 'W' },
   { SYS_listen, 0, -1, 'l' },     { SYS_socket, 0, -1, 's' },   { SYS_arch_prctl, 0, -1, 'v' },
   { SYS_clock_gettime, 0, -1, 't' }, { SYS_gettimeofday, 0, -1, 't' }, { SYS_time, 0, -1, 't' }, { SYS_adjtimex, 0, -1, 't' }, { SYS_clock_adjtime, 0, -1, 't' },
-  { SYS_getrandom, 0, -1, 'r' },  { SYS_seccomp, 0, -1, 'q' },
+  { SYS_getrandom, 0, -1, 'r' },  { SYS_getpid, 0, -1, 'p' }, { SYS_getppid, 0, -1, 'p' },  { SYS_seccomp, 0, -1, 'q' },
   { SYS_uname, 0, -1, 'H' },      { SYS_sched_getaffinity, 0, -1, 'H' }, { SYS_sysinfo, 0, -1, 'H' },
   { SYS_io_uring_setup, 0, -1, '!' }, { SYS_open_by_handle_at, 0, -1, '!' }, { SYS_setns, 0, -1, '!' }, { SYS_pivot_root, 0, -1, '!' },
   { SYS_mount, 0, -1, '!' },      { SYS_chroot, 0, -1, '!' }, // from here on a path may name another file than it does for us
@@ -188,7 +188,7 @@ static void interpreter(const char *path, int depth) {
 // What we know of each running program. A node reads the wall clock and random bytes to start itself; what it does after ready.mjs has
 // said so (a look at READY) is the test's. A program we did not see start counts as if it had started long ago.
 #define READY "/.proved-skip/"
-struct prog { pid_t pid; char node, git, ready; };
+struct prog { pid_t pid; char node, git, sh, ready; };
 static struct prog *progs; static size_t nprogs, capprogs;
 static struct prog *prog_at(pid_t pid) { for (size_t i = nprogs; i--;) if (progs[i].pid == pid) return &progs[i]; return NULL; }
 static pid_t group_of(pid_t tid) {
@@ -231,21 +231,30 @@ static void vdso_off(pid_t pid) {
   }
   if (fd >= 0) close(fd);
 }
-static int early_code(pid_t pid) {
-  static const char *const words[] = { "--require", "--loader", "--experimental-loader", "--test-global-setup", "--snapshot-blob" };
-  for (size_t i = 0; i < sizeof words / sizeof *words; i++) if (started_with(pid, "cmdline", words[i]) || started_with(pid, "environ", words[i])) return 1;
-  static char b[1 << 21]; ssize_t n = slurp(pid, "cmdline", b, sizeof b);
-  if (n < 0 || started_with(pid, "environ", " -r ") || started_with(pid, "environ", "NODE_OPTIONS=-r")) return 1;
-  for (char *a = b; a < b + n; a += strlen(a) + 1) if (!strcmp(a, "-r")) return 1;
+static int hooked(pid_t pid) { // is ready.mjs the first thing it loads? What NODE_OPTIONS names comes before what the arguments name
+  static char b[1 << 21]; ssize_t n = slurp(pid, "environ", b, sizeof b); const char *key = "NODE_OPTIONS=--require=";
+  for (char *v = b; n > 0 && v < b + n; v += strlen(v) + 1) if (!strncmp(v, key, strlen(key))) {
+    char *file = v + strlen(key); size_t len = strcspn(file, " ");
+    return len > 9 && !memcmp(file + len - 9, "/ready.mjs" + 1, 9) && !started_with(pid, "cmdline", "--snapshot-blob");
+  }
   return 0;
+}
+// The process number is another one each time. A plain shell asks for it at every start, so it counts only when its words hold $$ or PPID;
+// git asks for it to name its temporary files (assumed not to matter); of node ready.mjs tells. Of any other program each call counts.
+static void numbered(const char *who) { char l[PATH_MAX + 32]; snprintf(l, sizeof l, "process number %s", who); if (first('T', l)) fprintf(out, "T\t-\t%s\n", l); }
+static int script_asks(const char *path) {
+  static char b[1 << 21]; struct stat st; int fd = !stat(path, &st) && S_ISREG(st.st_mode) ? open(path, O_RDONLY | O_CLOEXEC) : -1;
+  if (fd < 0) return 0;
+  ssize_t n = read(fd, b, sizeof b); close(fd);
+  return n == (ssize_t)sizeof b || (n > 0 && (memmem(b, (size_t)n, "$$", 2) || memmem(b, (size_t)n, "PPID", 4)));
 }
 static void program_starts(pid_t pid) {
   char b[PATH_MAX]; struct prog *p = prog_at(pid);
   if (!p) { if (nprogs == capprogs && !(progs = realloc(progs, (capprogs = capprogs ? capprogs * 2 : 256) * sizeof *progs))) _exit(125); p = &progs[nprogs++]; }
-  const char *e = exe_of(pid, b, sizeof b); *p = (struct prog){ pid, !strcmp(e, "node"), !strcmp(e, "git"), 0 };
+  const char *e = exe_of(pid, b, sizeof b); *p = (struct prog){ pid, !strcmp(e, "node"), !strcmp(e, "git"), !strcmp(e, "sh") || !strcmp(e, "dash"), 0 };
+  if (p->sh && (started_with(pid, "cmdline", "$$") || started_with(pid, "cmdline", "PPID"))) numbered("sh");
   // A node told to load ready.mjs runs no code of the test's before that. One that was not told is taken for ready: all it reads counts.
-  // So is one given code that runs before ready.mjs: what --require names is loaded first.
-  if (p->node && (!started_with(pid, "environ", "ready.mjs") || early_code(pid))) p->ready = 1;
+  if (p->node && !hooked(pid)) p->ready = 1;
   vdso_off(pid);
 }
 static void untimed(pid_t tid, const char *what, long nr) {
@@ -295,6 +304,7 @@ static void emit_path(pid_t pid, char kind, unsigned long addr, int dfd) {
     if ((n < 5 || memcmp(base + n - 5, "/node", 5)) && first('G', whole)) fprintf(out, "G\t-\t%s\n", whole);
   }
   line(kind, whole);
+  if (kind == 'O') { struct prog *p = prog_at(group_of(pid)); if (p && p->sh && script_asks(whole)) numbered("sh"); }
   if (kind == 'S' || kind == 'L') { struct prog *p = prog_at(group_of(pid)); if ((!p || (!p->node && !p->git)) && first('M', whole)) fprintf(out, "M\t-\t%s\n", whole); }
   if (kind == 'X') interpreter(whole, 0);
 }
@@ -352,6 +362,11 @@ static void on_syscall(pid_t pid, const struct seccomp_data *call) {
   if (s->kind == 't') { untimed(pid, "clock", s->nr); return; }
   // 8 bytes without waiting: libc's own, for the name of a new temporary file or its heap. Assumed not to matter.
   if (s->kind == 'r') { if (!(a[1] == 8 && a[2] == GRND_NONBLOCK)) untimed(pid, "random", s->nr); return; }
+  if (s->kind == 'p') {
+    char b[PATH_MAX]; pid_t of = group_of(pid); struct prog *p = prog_at(of);
+    if (!p || (!p->node && !p->git && !p->sh)) numbered(exe_of(of, b, sizeof b));
+    return;
+  }
   if (s->kind == 's') { // not a plain socket
     if (a[0] == AF_NETLINK) { if (first('H', "network")) fprintf(out, "H\t-\tnetwork\n"); } else lost("a socket of another kind");
     return;
