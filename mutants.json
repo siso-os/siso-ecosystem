@@ -1858,7 +1858,7 @@
       "file": "packages/scan/pass.ts",
       "search": "role_not: NOT_AUTH,",
       "replace": "role_not: [],",
-      "test": "node --test packages/fleet/v140-guards.test.ts",
+      "test": "node --test packages/fleet/topology-roles.test.ts",
       "tier": "unit",
       "author": "v1.4.0 planter"
     },

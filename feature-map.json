@@ -1563,9 +1563,10 @@
       "harm": 2,
       "paths": [
         "SCARS.json",
-        "packages/fleet/v140-guards.test.ts"
+        "packages/fleet/v140-guards.test.ts",
+        "packages/fleet/topology-roles.test.ts"
       ],
-      "verifier": "node --test packages/fleet/v140-guards.test.ts",
+      "verifier": "node --test packages/fleet/v140-guards.test.ts packages/fleet/topology-roles.test.ts",
       "planted": [
         "M-V140-SCARS-GUARD",
         "M-V140-BL002-TOPO"
