@@ -20,7 +20,7 @@
     "bin/siso-kit.test.ts": 1,
     "bin/siso-log-extract.ts": 6,
     "bin/siso-oss-check.repo.test.ts": 3,
-    "bin/siso-oss-check.test.ts": 7,
+    "bin/siso-oss-check.test.ts": 6,
     "bin/siso-oss-check.ts": 19,
     "bin/siso-scaffold-slice.test.ts": 4,
     "bin/siso-scaffold-slice.ts": 4,

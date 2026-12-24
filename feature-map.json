@@ -670,7 +670,7 @@
       "paths": [
         "bin/siso-oss-check.ts"
       ],
-      "verifier": "node --test bin/siso-oss-check.test.ts",
+      "verifier": "node --test bin/siso-oss-check.test.ts bin/siso-oss-check-git.test.ts",
       "planted": [
         "M-T02",
         "M-W15",
