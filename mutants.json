@@ -454,8 +454,8 @@
       "id": "M-V13",
       "invariant": "tools.siso-kit",
       "file": "packages/kit/kit.ts",
-      "search": "if (sha256(have) !== want) out.push(finding('kit/drift'",
-      "replace": "if (false) out.push(finding('kit/drift'",
+      "search": "else if (sha256(have) !== want) {",
+      "replace": "else if (false) {",
       "test": "node --test bin/siso-kit.test.ts",
       "tier": "unit",
       "author": "bedrock planter (the future killer must be another family)"
