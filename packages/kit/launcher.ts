@@ -101,6 +101,10 @@ function install(kit: string): void {
     ok = existsSync(join(kit, 'node_modules')); // another launcher finished first: its copy is the same
   }
   rmSync(tmp, { recursive: true, force: true });
+  // The engine of the gates comes with the kit. One that cannot be got now is asked for again by the check that needs it.
+  if (ok && existsSync(join(kit, 'bin/siso-one-pass.ts'))) {
+    spawnSync(process.execPath, ['bin/siso-one-pass.ts', 'fetch'], { cwd: kit, stdio: 'ignore', timeout: 60_000 });
+  }
   if (!ok) {
     process.stderr.write("siso-kit: the kit's packages did not install; the next run tries again.\n"
       + `Fix: run npm ci in ${kit} to see why.\nSee: package-lock.json there\n`);

@@ -7,7 +7,8 @@ import { dirname, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { onePassPlace, steps, type Step } from '../../bin/siso-check.ts';
 import { KIT_ROOT, makeTmp, put } from '../../test-support/support.ts';
-import { differences, makePin, onePass, PIN_FILE, pointsAt, ready, sameAsPinned, SIX, sourceHash, withOnePass, type Ways } from './index.ts';
+import { differences, fetchOnePass, makePin, onePass, PIN_FILE, pointsAt, ready, sameAsPinned, SIX, sourceHash, withOnePass,
+  type OnePass, type Ways } from './index.ts';
 import { liveBin } from './live.api.ts';
 
 const today = steps(KIT_ROOT);
@@ -147,6 +148,21 @@ test('a binary that is not the pinned one, is not there or does not start is nev
   assert.equal(readFileSync(got.bin, 'utf8'), Buffer.from(s.bytes.now).toString());
   const none = await onePass(s.repo, today, { ...s.ways, machine: 'amiga' });
   assert.match('why' in none ? none.why : '', /no build for amiga/);
+});
+
+test('fetch leaves the binary in the kit: whoever has the kit needs no network and no cache', async (t) => {
+  const s = small(t), away = (): Promise<never> => Promise.reject(new Error('no network'));
+  const there = (cache: string): Promise<OnePass> => onePass(s.repo, null, { ...s.ways, cache: makeTmp(t, cache), get: away });
+  assert.ok('bin' in await fetchOnePass(s.repo, s.ways), 'a checkout without packages keeps it in the cache of the machine');
+  assert.match(JSON.stringify(await there('one-pass-none')), /could not be fetched \(no network\)/);
+  mkdirSync(join(s.repo, 'node_modules'));
+  const got = await fetchOnePass(s.repo, s.ways);
+  assert.ok('bin' in got && got.bin.startsWith(join(s.repo, 'node_modules')), JSON.stringify(got));
+  assert.deepEqual(await there('one-pass-empty'), got);
+  writeFileSync(got.bin, '#!/bin/sh\necho "one-pass 1"; exit 0 # swapped in the kit\n');
+  assert.ok('why' in await there('one-pass-empty-too'), 'its bytes are checked there too');
+  const again = await fetchOnePass(s.repo, s.ways);
+  assert.deepEqual([again, readFileSync(got.bin, 'utf8')], [got, Buffer.from(s.bytes.now).toString()], 'and fetch puts it right');
 });
 
 test('a pinned binary that does not start here is not used', async (t) => {

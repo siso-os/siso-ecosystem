@@ -1,0 +1,586 @@
+namespace op
+
+// The gates' rules about one code file (packages/gates/v2/expanded-rules.ts says how to mend each), in one walk over the blanked
+// text: the walk notes the words the rules ask for and every call, and the rules then look only at those.
+
+pub struct GateHit { pub rule: str, pub at: u64, pub message: str }
+
+@derive(Copy)
+struct Span2 { a: u64, b: u64 }
+
+/// A name with an opening bracket after it: where the name is, and the bracket.
+@derive(Copy)
+struct Call { a: u64, b: u64, open: u64 }
+
+/// A function that has a name: the name, and the brackets of its body.
+@derive(Copy)
+struct Fun { a: u64, b: u64, open: u64, close: u64 }
+
+pub struct GateRx { priv import: regex.Matcher, priv alias: regex.Matcher, priv taken: regex.Matcher, priv prop: regex.Matcher, priv ambient: regex.Matcher, priv fee: regex.Matcher, priv slack: regex.Matcher, priv bearer: regex.Matcher, priv shapes: Vec<regex.Matcher>, priv assigned: regex.Matcher, priv dummy: regex.Matcher }
+
+pub fn new_gate_rx() -> GateRx fails { Bad } {
+    let shapes: Vec<regex.Matcher> = []
+    for p in [r"-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED |PGP )?PRIVATE KEY(?: BLOCK)?-----",
+        r"\b(?:gh[pousr]_[A-Za-z0-9]{36,255}|github_pat_[A-Za-z0-9_]{60,255})\b", r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b", r"\bxox[abposr]-[A-Za-z0-9-]{10,}",
+        r"\b(?:sk|rk)_live_[A-Za-z0-9]{16,}", r"\bAIza[0-9A-Za-z_-]{35}\b", r"\bnpm_[A-Za-z0-9]{36}\b", r"\bsk-ant-[A-Za-z0-9_-]{20,}",
+        r"\bsk-(?:proj-)?[A-Za-z0-9]{20,}T3BlbkFJ[A-Za-z0-9]{20,}", r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}",
+        r#"\b(?:CLOUDFLARE|CF)_API_(?:TOKEN|KEY)\s*[=:]\s*["']?[A-Za-z0-9_-]{37,}"#] { shapes.push(rx(p)?) }
+    GateRx {
+        import: rx(r#"\bimport\s*(?:type\s+)?(?:[\w$]+\s*,\s*)?\{([^}]*)\}\s*from\s*['"](?:react|preact/hooks|preact/compat)['"]"#)?
+        alias: rx(r"\b(?:useEffect|useLayoutEffect)\s+as\s+([\w$]+)")?
+        taken: rx(r"\{[^}]*\b(?:useEffect|useLayoutEffect)\s*:\s*([\w$]+)[^}]*\}\s*=\s*[\w$]+")?
+        prop: rx(r"\b(?:const|let|var)\s+([\w$]+)\s*=\s*[\w$]+\s*\.\s*(?:useEffect|useLayoutEffect)\b")?
+        ambient: rx(r"\b(?:Date\.now|performance\.now|Math\.random|process\.(?:uptime|hrtime)|crypto\.(?:randomUUID|getRandomValues))\s*\(|\bnew Date\(\s*\)")?
+        fee: rx(r"[\w$.)\]]\s*\*\s*0?\.\d+\s*\+\s*\d*\.\d+")?
+        slack: rx(r"https://hooks\.slack\.com/services/T[A-Z0-9]{6,}/B[A-Z0-9]{6,}/[A-Za-z0-9]{12,}")?
+        bearer: rx(r"\bBearer\s+([A-Za-z0-9._~+/-]{20,}=*)")?
+        shapes: move shapes
+        assigned: rx(r#"(?i)\b(?:api[_-]?key|secret|token|passw(?:or)?d|client[_-]?secret|access[_-]?key|private[_-]?key)\b["']?\s*[:=]\s*["']([^"'\s]{20,})["']"#)?
+        dummy: rx(r"(?i)^(?:\$\{|\$[A-Z_]|<|%|\{\{)|(?:x{6,}|changeme|example|placeholder|redacted|dummy|your[_-]|not[_-]a[_-]secret)")?
+    }
+}
+
+/// A character of a regex's \w: a `$` is not one.
+fn regex_word(c: u8) -> bool { word_byte(c) && c != '$' }
+
+fn over(s: [u8], i: u64) -> u64 { let k = i; while k < s.len() && space(s[k]) { k += 1 }; k }
+
+fn name_starts(c: u8) -> bool { word_byte(c) && !(c >= '0' && c <= '9') }
+
+fn name_end(s: [u8], i: u64) -> u64 { let k = i; while k < s.len() && word_byte(s[k]) { k += 1 }; k }
+
+fn digits(s: [u8], i: u64) -> u64 { let k = i; while k < s.len() && s[k] >= '0' && s[k] <= '9' { k += 1 }; k }
+
+fn said_as(s: [u8], a: u64, b: u64) -> str { std.text.from_utf8_lossy(s[a..b]) }
+
+/// The bracket that closes the one at `open`, counting only its own kind.
+fn close_of(s: [u8], open: u64) -> Option<u64> {
+    let o = s[open]
+    let c = if o == '(' { ')' } else if o == '{' { '}' } else { ']' }
+    let depth: u64 = 0
+    for i in open..s.len() { if s[i] == o { depth += 1 } else if s[i] == c { depth -= 1; if depth == 0 { return .Some(i) } } }
+    .None
+}
+
+fn body_after(s: [u8], from: u64, limit: u64) -> Option<Span2> {
+    for i in from..std.num.min(s.len(), from + limit) {
+        if s[i] == '{' { return if close_of(s, i) is .Some(c) { .Some(Span2 { a: i, b: c }) } else { .None } }
+        if s[i] == ';' { return .None }
+    }
+    .None
+}
+
+/// `(...)` that is optional, up to its first `)`.
+fn over_head(s: [u8], i: u64) -> Option<u64> {
+    if byte_at(s, i) != '(' { return .Some(i) }
+    let e = std.bytes.find_byte(s, i, s.len(), ')')
+    if e == s.len() { .None } else { .Some(over(s, e + 1)) }
+}
+
+const MONEY: [str; 49] = ["amount", "amounts", "price", "prices", "cost", "costs", "fee", "fees", "tip", "tips", "earning", "earnings", "refund", "refunds", "balance", "balances",
+    "payout", "payouts", "cents", "subtotal", "tax", "taxes", "revenue", "wage", "wages", "salary", "commission", "charge", "charges", "payment", "payments", "invoice", "dollars",
+    "usd", "eur", "gbp", "money", "gross", "payroll", "spend", "budget", "discount", "deposit", "withdrawal", "credit", "debit", "", "", ""]
+
+fn big(c: u8) -> bool { c >= 'A' && c <= 'Z' }
+
+fn small(c: u8) -> bool { c >= 'a' && c <= 'z' }
+
+/// One word of the last part of a dotted name, split at camel humps and underscores, names money.
+fn is_money(name: [u8]) -> bool {
+    let from: u64 = 0
+    for i in 0..name.len() { if name[i] == '.' { from = i + 1 } }
+    let n = name[from..name.len()]
+    let a: u64 = 0
+    for i in 0..n.len() + 1 {
+        let gap = i == n.len() || n[i] == '_' || n[i] == '$'
+        let hump = !gap && i > a && big(n[i]) && (!big(n[i - 1]) || i + 1 < n.len() && small(n[i + 1]))
+        if !gap && !hump { continue }
+        if i > a { for w in MONEY { if same_low(n[a..i], w) { return true } } }
+        a = if gap { i + 1 } else { i }
+    }
+    false
+}
+
+fn same_low(s: [u8], w: [u8]) -> bool {
+    if s.len() != w.len() { return false }
+    for i in 0..s.len() { if low(s[i]) != w[i] { return false } }
+    true
+}
+
+fn has_word(s: [u8], w: [u8]) -> bool { next_of(s, 0, w) < s.len() }
+
+struct Seen2 { calls: Vec<Call>, funs: Vec<Fun>, arrows: Vec<Fun>, later: Vec<Span2>, later_v: Vec<Span2>, catches: Vec<Span2>, timers: Vec<u64>, asserts: Vec<Span2>, tests: Vec<Span2>, tries: Vec<Span2>, attempts: Vec<u64>, budgets: Vec<u64> }
+
+fn any_in(l: Vec<u64>, a: u64, b: u64) -> bool { for x in l { if x >= a && x < b { return true } }; false }
+
+pub fn gate_rules(path: str, s: [u8], b: Blanked, x: GateRx, core: bool, for_test: bool) -> Vec<GateHit> {
+    let out: Vec<GateHit> = []
+    let c: [u8] = b.code
+    for (a, e) in b.comments { suppressions(s, a, e, mut out) }
+    let n = Seen2 { calls: [], funs: [], arrows: [], later: [], later_v: [], catches: [], timers: [], asserts: [], tests: [], tries: [], attempts: [], budgets: [] }
+    let money: Vec<GateHit> = []
+    let decimal: Vec<GateHit> = []
+    let fees: Vec<GateHit> = []
+    let paths: Vec<GateHit> = []
+    let past = [0u64, 0, 0, 0]
+    let i: u64 = 0
+    while i < c.len() {
+        let ch = c[i]
+        if word_byte(ch) {
+            let e = name_end(c, i)
+            // a `$` is no part of a regex word, so `$sleep(` still says sleep
+            let w = i
+            while w < e && c[w] == '$' { w += 1 }
+            if w < e { gate_word_at(c, w, e, for_test, x, mut n, mut past, mut fees, mut paths) }
+            if name_starts(ch) && !(i > 0 && c[i - 1] == '.') { let o = over(c, e); if byte_at(c, o) == '(' { n.calls.push(Call { a: i, b: e, open: o }) } }
+            i = e
+            continue
+        }
+        if ch == '/' { division(c, i, mut past[2], mut money) }
+        else if ch == '=' || ch == ':' { decimals(c, i, mut past[3], mut decimal) }
+        else if ch == '.' { let k = over(c, i + 1); if holds_at(c, k, "catch") { let o = over(c, k + 5); if byte_at(c, o) == '(' { n.catches.push(Span2 { a: i, b: o }) } } }
+        i += 1
+    }
+    recursion(c, n, n.funs, mut out)
+    recursion(c, n, n.arrows, mut out)
+    floating(c, n, mut out)
+    if !for_test { effects(path, s, c, n, x, mut out) }
+    if core && !for_test { for m in spans(x.ambient, c) { out.push(GateHit { rule: "determinism/ambient-clock", at: m.lo, message: "Inject time and randomness into the configured core layer." }) } }
+    for l in [move money, move decimal, move fees] { for h in l { out.push(GateHit { rule: h.rule.clone(), at: h.at, message: h.message.clone() }) } }
+    credentials(s, c, b, x, mut out)
+    if for_test { tested(c, n, mut out) }
+    for h in paths { out.push(GateHit { rule: h.rule.clone(), at: h.at, message: h.message.clone() }) }
+    out
+}
+
+fn is_test_word(w: [u8]) -> bool { is(w, "test") || is(w, "it") }
+
+const ASSERTS: [str; 17] = ["assert", "expect", "throws", "rejects", "doesNotThrow", "doesNotReject", "ok", "equal", "strictEqual", "deepEqual", "deepStrictEqual", "notEqual", "match", "fail", "snapshot", "forAll", "throw"]
+
+const OPENERS: [str; 23] = ["readFile", "readFileSync", "writeFile", "writeFileSync", "createReadStream", "createWriteStream", "sendFile", "download", "unlink", "unlinkSync", "rm", "rmSync", "open", "openSync",
+    "stat", "statSync", "readdir", "readdirSync", "join", "resolve", "", "", ""]
+
+/// The word at i..e, for every rule that starts at a word.
+fn gate_word_at(c: [u8], i: u64, e: u64, for_test: bool, x: GateRx, mut n: Seen2, mut past: [u64; 4], mut fees: Vec<GateHit>, mut paths: Vec<GateHit>) {
+    let w = c[i..e]
+    let o = over(c, e)
+    let next = byte_at(c, o)
+    // `(?<![\w$.])`: no part of a longer name or path
+    let alone = i == 0 || c[i - 1] != '.' && c[i - 1] != '$'
+    match w[0] {
+        'f' => { if is(w, "function") && i >= past[0] { declared(c, i, o, mut n) } }
+        'c' => {
+            if is(w, "const") { bound(c, i, e, mut n, mut past) }
+            else if is(w, "catch") && alone && over_head(c, o) is .Some(h) && byte_at(c, h) == '{' { n.catches.push(Span2 { a: i, b: h }) }
+        }
+        'l' => { if is(w, "let") { bound(c, i, e, mut n, mut past) } }
+        'v' => { if is(w, "var") { bound(c, i, e, mut n, mut past) } }
+        'a' => {
+            if is(w, "async") && o > e && holds_at(c, o, "function") {
+                let k = over(c, o + 8)
+                if byte_at(c, k) == '*' { k = over(c, k + 1) }
+                if k > o + 8 && name_starts(byte_at(c, k)) { n.later.push(Span2 { a: k, b: name_end(c, k) }) }
+            }
+        }
+        'm' => { if is(w, "maxAttempts") { n.attempts.push(i) } }
+        'b' => { if is(w, "budget") && next == '.' { let k = over(c, o + 1); if holds_at(c, k, "acquire") && byte_at(c, over(c, k + 7)) == '(' { n.budgets.push(i) } } }
+        't' => { if is(w, "try") && next == '{' { n.tries.push(Span2 { a: i, b: o }) } }
+        'M' => { if is(w, "Math") && next == '.' { rounded(c, i, o, x, mut fees) } }
+        _ => {}
+    }
+    if next == '(' && (is(w, "setTimeout") || is(w, "setImmediate") || is(w, "sleep") || is(w, "delay") || is(w, "pause")) { n.timers.push(i) }
+    if next == '(' && i >= past[1] { for p in OPENERS { if is(w, p) { requested(c, i, o, mut past[1], mut paths); break } } }
+    if !for_test { return }
+    if w.len() >= 6 && holds_at(w, 0, "assert") { n.asserts.push(Span2 { a: i, b: e }) }
+    else { for a in ASSERTS { if is(w, a) { n.asserts.push(Span2 { a: i, b: e }); break } } }
+    if alone && is_test_word(w) {
+        let k = o
+        if next == '.' { k = over(c, o + 1); let f = name_end(c, k); if is(c[k..f], "only") || is(c[k..f], "concurrent") { k = over(c, f) } else { return } }
+        if byte_at(c, k) == '(' { n.tests.push(Span2 { a: i, b: k }) }
+    }
+}
+
+fn declared(c: [u8], i: u64, o: u64, mut n: Seen2) {
+    let k = o
+    if byte_at(c, k) == '*' { k = over(c, k + 1) }
+    if !name_starts(byte_at(c, k)) { return }
+    let e = name_end(c, k)
+    let p = over(c, e)
+    if byte_at(c, p) == '<' { p = std.bytes.find_byte(c, p, c.len(), '>') + 1; p = over(c, p) }
+    if byte_at(c, p) != '(' { return }
+    if close_of(c, p) is .Some(q) && body_after(c, q + 1, 400) is .Some(b) { n.funs.push(Fun { a: k, b: e, open: b.a, close: b.b }) }
+}
+
+/// `const name = (…) => {`, `const name = async …`: past[0] is where the last such declaration was read to.
+fn bound(c: [u8], i: u64, e: u64, mut n: Seen2, mut past: [u64; 4]) {
+    let k = over(c, e)
+    if k == e || !name_starts(byte_at(c, k)) { return }
+    let f = name_end(c, k)
+    let p = over(c, f)
+    if byte_at(c, p) == ':' { let q = p + 1; while q < c.len() && c[q] != '=' && c[q] != ';' { q += 1 }; if q == p + 1 { return }; p = q }
+    if byte_at(c, p) != '=' { return }
+    let v = over(c, p + 1)
+    let named = Span2 { a: k, b: f }
+    if holds_at(c, v, "async") && !regex_word(byte_at(c, v + 5)) { n.later_v.push(named) }
+    if i < past[0] { return }
+    let q = if holds_at(c, v, "async") { over(c, v + 5) } else { v }
+    let end: u64 = 0
+    for from in [q, v] {
+        if end > 0 { break }
+        if byte_at(c, from) == '(' { end = from + 1 }
+        else if name_starts(byte_at(c, from)) { let g = over(c, name_end(c, from)); if holds_at(c, g, "=>") { end = g + 2 } }
+    }
+    if end == 0 { return }
+    past[0] = end
+    let arrow = next_of(c, i, "=>")
+    if arrow < c.len() && body_after(c, arrow + 2, 8) is .Some(b) { n.arrows.push(Fun { a: k, b: f, open: b.a, close: b.b }) }
+}
+
+/// The calls of the name `f` between two places, the name standing alone.
+fn calls_of(c: [u8], n: Seen2, name: Span2, from: u64, to: u64) -> Vec<Call> {
+    let out: Vec<Call> = []
+    let lo: u64 = 0
+    let hi = n.calls.len()
+    while lo < hi { let m = (lo + hi) / 2; if n.calls[m].a < from { lo = m + 1 } else { hi = m } }
+    let w = c[name.a..name.b]
+    while lo < n.calls.len() && n.calls[lo].open < to {
+        let k = n.calls[lo]
+        if is(c[k.a..k.b], w) { out.push(k) }
+        lo += 1
+    }
+    out
+}
+
+fn recursion(c: [u8], n: Seen2, funs: Vec<Fun>, mut out: Vec<GateHit>) {
+    for f in funs {
+        let named = Span2 { a: f.a, b: f.b }
+        let own = calls_of(c, n, named, f.open, f.close)
+        if own.len() == 0 || any_in(n.attempts, f.open, f.close) && any_in(n.budgets, f.open, f.close) { continue }
+        let name = said_as(c, f.a, f.b)
+        let inside: Vec<Span2> = []
+        for h in n.catches {
+            if h.a < f.open || h.b >= f.close { continue }
+            if close_of(c, h.b) is .Some(e) {
+                inside.push(Span2 { a: h.b, b: e })
+                let hit = false
+                for k in own { if k.a > h.b && k.open < e { hit = true } }
+                if hit { out.push(GateHit { rule: "async/retry-recursion", at: h.b, message: "$name retries inside its own error handler." }) }
+            }
+        }
+        if !any_in(n.timers, f.open, f.close) { continue }
+        for k in own {
+            let e = back_over(c, k.a)
+            let a = e
+            while a > 0 && regex_word(c[a - 1]) { a -= 1 }
+            if e == k.a || !(is(c[a..e], "await") || is(c[a..e], "return")) { continue }
+            let kept = false
+            for h in inside { if a > h.a && a < h.b { kept = true } }
+            if !kept { out.push(GateHit { rule: "async/poll-recursion", at: a, message: "$name waits on a timer and calls itself." }) }
+        }
+    }
+}
+
+fn floating(c: [u8], n: Seen2, mut out: Vec<GateHit>) {
+    let done: Vec<Span2> = []
+    for l in [n.later.clone(), n.later_v.clone()] { for f in l {
+        let again = false
+        for d in done { if is(c[d.a..d.b], c[f.a..f.b]) { again = true } }
+        if again { continue }
+        done.push(f)
+        for k in calls_of(c, n, f, 0, c.len()) {
+            let p = back_over(c, k.a)
+            if p > 0 && c[p - 1] != ';' && c[p - 1] != '{' && c[p - 1] != '}' { continue }
+            if close_of(c, k.open) is .Some(e) {
+                let q = byte_at(c, over(c, e + 1))
+                if q != '.' && q != '{' && q != ':' { out.push(GateHit { rule: "async/floating-promise", at: k.a, message: "${said_as(c, f.a, f.b)}() returns a promise nobody awaits: its failure is unhandled." }) }
+            }
+        }
+    } }
+}
+
+fn effects(path: str, s: [u8], c: [u8], n: Seen2, x: GateRx, mut out: Vec<GateHit>) {
+    if !has_word(s, "useEffect") && !has_word(s, "useLayoutEffect") { return }
+    let from: u64 = 0
+    let p: [u8] = path
+    for i in 0..p.len() { if p[i] == '/' { from = i + 1 } }
+    let base = said_as(p, from, p.len())
+    if (base.starts_with("use-mount-effect.") || base.starts_with("useMountEffect.")) && base.split(".").len() == 2 { return }
+    let raw = std.text.from_utf8_lossy(s)
+    let code = std.text.from_utf8_lossy(c)
+    let names: Vec<str> = []
+    for m in x.import.captures_all(raw) { if m.text(raw, 1) is .Some(l) { for a in x.alias.captures_all(l) { if a.text(l, 1) is .Some(t) { note_name(mut names, t) } } } }
+    for m in x.taken.captures_all(code) { if m.text(code, 1) is .Some(t) { note_name(mut names, t) } }
+    for m in x.prop.captures_all(code) { if m.get(0) is .Some(q) && byte_at(c, over(c, q.hi)) != '(' && m.text(code, 1) is .Some(t) { note_name(mut names, t) } }
+    for a in names { let w: [u8] = a; for k in n.calls { if is(c[k.a..k.b], w) { out.push(GateHit { rule: "react/raw-use-effect", at: k.a, message: "$a is an aliased effect." }) } } }
+}
+
+fn note_name(mut l: Vec<str>, move s: str) { if !l.contains(s) { l.push(move s) } }
+
+/// `a / b` at the slash i. A name already read as the right side of a division is not the left side of the next.
+fn division(c: [u8], i: u64, mut past: u64, mut out: Vec<GateHit>) {
+    let q = byte_at(c, i + 1)
+    if q == '/' || q == '*' || q == '=' { return }
+    let e = back_over(c, i)
+    let a = e
+    while a > past && (word_byte(c[a - 1]) || c[a - 1] == '.') { a -= 1 }
+    while a < e && !name_starts(c[a]) { a += 1 }
+    if a >= e { return }
+    let r = over(c, i + 1)
+    let f = r
+    let number = byte_at(c, r) >= '0' && byte_at(c, r) <= '9'
+    if !number && !name_starts(byte_at(c, r)) { return }
+    while f < c.len() && (c[f] == '.' || c[f] == '_' || c[f] >= '0' && c[f] <= '9' || !number && word_byte(c[f])) { f += 1 }
+    past = f
+    if is_money(c[a..e]) || is_money(c[r..f]) { out.push(GateHit { rule: "money/division", at: a, message: "${said_as(c, a, e)} / ${said_as(c, r, f)} divides money and leaves fractions of a cent." }) }
+}
+
+/// `price = 1.5` and `price: number = 1.5`, at the `=` or `:`.
+fn decimals(c: [u8], i: u64, mut past: u64, mut out: Vec<GateHit>) {
+    let v = over(c, i + 1)
+    let d = if byte_at(c, v) == '-' { v + 1 } else { v }
+    let p = digits(c, d)
+    if p == d || byte_at(c, p) != '.' { return }
+    let f = digits(c, p + 1)
+    if f == p + 1 || regex_word(byte_at(c, f)) { return }
+    let e = back_over(c, i)
+    let a = first_name(c, e, past)
+    if a >= 6 && e - 6 >= past && holds_at(c, e - 6, "number") {
+        let t = back_over(c, e - 6)
+        if t > past && c[t - 1] == ':' { let g = back_over(c, t - 1); let b = first_name(c, g, past); if b < g { a = b; e = g } }
+    }
+    if a >= e { return }
+    past = f
+    if is_money(c[a..e]) { out.push(GateHit { rule: "money/decimal-literal", at: a, message: "${said_as(c, a, e)} holds money as a decimal (${said_as(c, v, f)})." }) }
+}
+
+/// Where the name ending at `e` begins, or `e`.
+fn first_name(c: [u8], e: u64, past: u64) -> u64 {
+    let a = e
+    while a > past && word_byte(c[a - 1]) { a -= 1 }
+    while a < e && !name_starts(c[a]) { a += 1 }
+    a
+}
+
+fn rounded(c: [u8], i: u64, dot: u64, x: GateRx, mut out: Vec<GateHit>) {
+    let k = over(c, dot + 1)
+    let e = name_end(c, k)
+    let w = c[k..e]
+    let o = over(c, e)
+    if !(is(w, "round") || is(w, "floor") || is(w, "ceil") || is(w, "trunc")) || byte_at(c, o) != '(' { return }
+    let to = close_of(c, o) ?? { return }
+    let point = false
+    for q in o + 1..to { if c[q] == '.' && c[q + 1] >= '0' && c[q + 1] <= '9' { point = true } }
+    if !point { return }
+    let hit = x.fee.is_match_bytes_at(c[o + 1..to], 0)
+    let q = o + 1
+    while q < to && !hit {
+        if !name_starts(c[q]) { q += 1; continue }
+        let f = q
+        while f < to && (word_byte(c[f]) || c[f] == '.') { f += 1 }
+        hit = is_money(c[q..f])
+        q = f
+    }
+    if hit { out.push(GateHit { rule: "money/float-fee", at: i, message: "A fee is rounded after floating-point arithmetic." }) }
+}
+
+/// Request data on the way into a file path, before the statement or the line ends.
+fn requested(c: [u8], i: u64, o: u64, mut past: u64, mut out: Vec<GateHit>) {
+    let k = o + 1
+    while k < c.len() && c[k] != ';' && c[k] != '\n' {
+        if !regex_word(c[k]) || regex_word(c[k - 1]) { k += 1; continue }
+        let e = k
+        while e < c.len() && regex_word(c[e]) { e += 1 }
+        let w = c[k..e]
+        let from = is(w, "req") || is(w, "request")
+        let dot = over(c, e)
+        if (from || is(w, "searchParams")) && byte_at(c, dot) == '.' {
+            let a = over(c, dot + 1)
+            let b = a
+            while b < c.len() && regex_word(c[b]) { b += 1 }
+            let v = c[a..b]
+            let g = over(c, b)
+            if from && (is(v, "params") || is(v, "query") || is(v, "body")) || !from && is(v, "get") && byte_at(c, g) == '(' {
+                past = if from { b } else { g + 1 }
+                out.push(GateHit { rule: "security/path-traversal", at: i, message: "Request data flows into a file path." })
+                return
+            }
+        }
+        k = e
+    }
+}
+
+/// `@ts-ignore`, `@ts-nocheck`, and `@ts-expect-error` with no reason after it, at the start of a line of the comment a..e.
+fn suppressions(s: [u8], a: u64, e: u64, mut out: Vec<GateHit>) {
+    let at = a
+    while at < e {
+        let k = at
+        while k < e && (s[k] == '/' || s[k] == '*' || s[k] == ' ' || s[k] == '\t') { k += 1 }
+        let c = s[k..e]
+        let hit = holds_at(c, 0, "@ts-ignore") || holds_at(c, 0, "@ts-nocheck")
+        if holds_at(c, 0, "@ts-expect-error") {
+            let r = flat(c, 16)
+            hit = !three(c, r) && !((byte_at(c, r) == '-' || byte_at(c, r) == ':') && three(c, flat(c, r + 1)))
+        }
+        if hit { out.push(GateHit { rule: "types/ts-suppression", at, message: "Remove the directive and fix the type error." }) }
+        at = std.bytes.find_byte(s, k, e, '\n') + 1
+    }
+}
+
+fn flat(s: [u8], i: u64) -> u64 { let k = i; while k < s.len() && (s[k] == ' ' || s[k] == '\t') { k += 1 }; k }
+
+/// Three characters with no space among them.
+fn three(s: [u8], i: u64) -> bool {
+    let n: u64 = 0
+    let k = i
+    while k < s.len() && n < 3 { if space(s[k]) { return false }; if s[k] < 0x80 || s[k] >= 0xc0 { n += if s[k] >= 0xf0 { 2 } else { 1 } }; k += 1 }
+    n >= 3
+}
+
+const KEYS_SECRET: [str; 27] = ["token", "secret", "password", "passwd", "pwd", "api_key", "apikey", "access_key", "accesskey", "private_key", "privatekey", "client_secret", "clientsecret", "auth", "credential", "signing", "webhook", "session", "cookie", "bearer", "", "", "", "", "", "", ""]
+
+pub fn looks_secret(v: [u8]) -> bool {
+    if v.len() < 16 { return false }
+    let plain = true
+    let hex = true
+    for c in v {
+        let letter = small(low(c))
+        if !(letter || c >= '0' && c <= '9' || c == '+' || c == '/' || c == '=' || c == '_' || c == '.' || c == '~' || c == '-') { return false }
+        if !(letter || c == '_' || c == '.' || c == '/' || c == '-') { plain = false }
+        if hexv(c) > 15 { hex = false }
+    }
+    !plain && entropy(v) >= (if hex { 3.0 } else { 3.5 })
+}
+
+fn bearer_in(x: GateRx, v: [u8]) -> bool {
+    if !has_word(v, "Bearer") { return false }
+    let t = std.text.from_utf8_lossy(v)
+    if x.bearer.captures(t) is .Some(m) && m.text(t, 1) is .Some(w) { return looks_secret(w) }
+    false
+}
+
+/// A credential's shape anywhere, or a random value given to a key that names a secret.
+fn credential(x: GateRx, v: [u8]) -> bool {
+    for m in x.shapes { if m.is_match_bytes_at(v, 0) { return true } }
+    let t = std.text.from_utf8_lossy(v)
+    for m in x.assigned.captures_all(t) {
+        if m.text(t, 1) is .Some(w) {
+            let d: [u8] = w
+            let number = false
+            let letter = false
+            for c in d { if c >= '0' && c <= '9' { number = true }; if small(low(c)) { letter = true } }
+            if number && letter && !x.dummy.is_match_bytes_at(d, 0) && entropy(d) >= 3.5 { return true }
+        }
+    }
+    false
+}
+
+fn credentials(s: [u8], c: [u8], b: Blanked, x: GateRx, mut out: Vec<GateHit>) {
+    let had = false
+    let before: u64 = 0
+    let from: u64 = 0
+    let chain: Vec<u8> = []
+    for (a, e) in b.literals {
+        let q = if a > 0 { s[a - 1] } else { 0u8 }
+        if q != '"' && q != '\'' && q != '`' { continue }
+        let v = s[a..e]
+        let joined = false
+        if had && before + 1 <= a - 1 { let k = over(s, before + 1); joined = byte_at(s, k) == '+' && over(s, k + 1) == a - 1 && k < a - 1 }
+        if !joined { from = a; chain.clear() }
+        for y in v { chain.push(y) }
+        had = true
+        before = e
+        if joined && (credential(x, chain) || x.slack.is_match_bytes_at(chain, 0) || bearer_in(x, chain)) { out.push(GateHit { rule: "secret/joined", at: from, message: "Joined string literals contain a credential." }) }
+        if v.len() < 16 { continue }
+        if has_word(v, "hooks.slack.com") && x.slack.is_match_bytes_at(v, 0) { out.push(GateHit { rule: "secret/slack-webhook", at: a, message: "A webhook URL is a credential." }) }
+        if bearer_in(x, v) { out.push(GateHit { rule: "secret/bearer-token", at: a, message: "An Authorization value contains a credential." }) }
+        if looks_secret(v) && secret_key(c, a - 1) { out.push(GateHit { rule: "secret/generic", at: a, message: "A credential field holds a high-entropy literal." }) }
+    }
+}
+
+/// The key a value that opens at `at` is given to, `key: "` or `key = "`, names a secret.
+fn secret_key(c: [u8], at: u64) -> bool {
+    let e = back_over(c, at)
+    if e == 0 || c[e - 1] != ':' && c[e - 1] != '=' { return false }
+    e = back_over(c, e - 1)
+    if e > 0 && (c[e - 1] == '"' || c[e - 1] == '\'') { e -= 1 }
+    let a = e
+    let least = if at + 1 > 60 { at + 1 - 60 } else { 0 }
+    while a > least && (word_byte(c[a - 1]) || c[a - 1] == '-') { a -= 1 }
+    let k: Vec<u8> = []
+    for y in c[a..e] { k.push(low(y)) }
+    for w in KEYS_SECRET { if w != "" && has_word(k, w) { return true } }
+    false
+}
+
+/// The last argument of the call that opens at `open`, trimmed.
+fn last_arg(c: [u8], open: u64, close: u64) -> Option<Span2> {
+    let depth: i64 = 0
+    let a = open + 1
+    let found: Option<Span2> = .None
+    for i in open + 1..close + 1 {
+        let y = c[i]
+        if i < close && !(y == ',' && depth == 0) { if y == '(' || y == '{' || y == '[' { depth += 1 } else if y == ')' || y == '}' || y == ']' { depth -= 1 }; continue }
+        let f = over(c, a)
+        if f < i { found = .Some(Span2 { a: f, b: i }) }
+        a = i + 1
+    }
+    found
+}
+
+/// The text at i is `(…) => {`, `x => {`, or either after `async`, or a `function`.
+fn function_at(c: [u8], i: u64) -> bool {
+    let k = if holds_at(c, i, "async") { over(c, i + 5) } else { i }
+    for from in [k, i] {
+        let e = if byte_at(c, from) == '(' { std.bytes.find_byte(c, from, c.len(), ')') + 1 } else { name_end(c, from) }
+        if e == from { continue }
+        let g = over(c, e)
+        if holds_at(c, g, "=>") && byte_at(c, over(c, g + 2)) == '{' { return true }
+        if holds_at(c, from, "function") && !regex_word(byte_at(c, from + 8)) { return true }
+    }
+    false
+}
+
+fn asserted(c: [u8], n: Seen2, a: u64, b: u64, only: [str]) -> bool {
+    for w in n.asserts { if w.a < a || w.a >= b { continue }; for o in only { if is(c[w.a..w.b], o) { return true } } }
+    false
+}
+
+fn tested(c: [u8], n: Seen2, mut out: Vec<GateHit>) {
+    let helpers: Vec<Span2> = []
+    for l in [n.funs.clone(), n.arrows.clone()] { for f in l { if asserted(c, n, f.open, f.close, ["assert", "expect"]) { helpers.push(Span2 { a: f.a, b: f.b }) } } }
+    for t in n.tests {
+        let close = close_of(c, t.b) ?? { continue }
+        let cb = last_arg(c, t.b, close) ?? { continue }
+        if !function_at(c, cb.a) { continue }
+        let arrow = next_of(c, cb.a, "=>")
+        let open = std.bytes.find_byte(c, if arrow < cb.b { arrow + 2 } else { cb.a }, c.len(), '{')
+        if open == c.len() { continue }
+        let end = close_of(c, open) ?? { continue }
+        let depth: i64 = 0
+        let i = open + 1
+        while i < end {
+            let y = c[i]
+            if y == '{' || y == '(' || y == '[' { depth += 1 } else if y == '}' || y == ')' || y == ']' { depth -= 1 }
+            else if depth == 0 && y == 'r' && i + 6 <= end && holds_at(c, i, "return") && !word_byte(c[i - 1]) && !word_byte(byte_at(c, i + 6)) {
+                out.push(GateHit { rule: "tests/early-return", at: i, message: "the test returns early, so it can pass without asserting." })
+                break
+            }
+            i += 1
+        }
+        if asserted(c, n, open + 1, end, ASSERTS[0..16]) { continue }
+        let helped = false
+        for h in helpers { if calls_of(c, n, h, open + 1, end).len() > 0 { helped = true } }
+        if !helped { out.push(GateHit { rule: "tests/no-assertion", at: t.a, message: "the test asserts nothing." }) }
+    }
+    for t in n.tries {
+        let close = close_of(c, t.b) ?? { continue }
+        let some = false
+        for w in n.asserts { if w.a > t.b && w.a < close && (holds_at(c, w.a, "assert") || is(c[w.a..w.b], "expect") && byte_at(c, over(c, w.b)) == '(') { some = true } }
+        let k = over(c, close + 1)
+        if !some || !holds_at(c, k, "catch") { continue }
+        let o = over_head(c, over(c, k + 5)) ?? { continue }
+        if byte_at(c, o) != '{' { continue }
+        let end = close_of(c, o) ?? { continue }
+        if !asserted(c, n, o, end, ["throw", "assert", "fail"]) { out.push(GateHit { rule: "tests/swallowed-assertion", at: t.a, message: "The catch swallows an assertion failure." }) }
+    }
+}
