@@ -24,7 +24,7 @@ const OPTIONS = {
 } as const;
 
 class Usage extends Error {}
-const out = (s: string): void => { process.stdout.write(s); };
+type Say = (s: string) => void;
 
 /** What was asked on this machine, one line each. It never leaves the machine. An empty SISO_ASKED switches it off. */
 const askedFile = (): string => process.env['SISO_ASKED'] ?? join(homedir(), '.siso', 'asked.jsonl');
@@ -38,8 +38,8 @@ function remember(row: Asked): void {
   }
 }
 
-function main(argv: string[]): number {
-  const { values: v, positionals: [cmd, ...rest] } = parseArgs({ args: argv, allowPositionals: true, options: OPTIONS });
+function command(argv: readonly string[], out: Say, load: typeof loadShelf): number {
+  const { values: v, positionals: [cmd, ...rest] } = parseArgs({ args: [...argv], allowPositionals: true, options: OPTIONS });
   const repo = resolve(v.repo);
   const vaultArg = v.vault ?? process.env['SISO_VAULT'];
   const vault = vaultArg ? resolve(vaultArg) : null;
@@ -63,7 +63,7 @@ function main(argv: string[]): number {
     }
     if (!rest.length) throw new Usage('ask needs a question');
     if (!Number.isInteger(limit) || limit < 1 || limit > 20) throw new Usage('--limit takes a whole number from 1 to 20');
-    const shelf = loadShelf(repo, own, feeds), said = rest.join(' ');
+    const shelf = load(repo, own, feeds), said = rest.join(' ');
     const r = v.near ? shelf.ask(said, limit, v.also ?? []) : askSure(shelf, said, limit, v.also ?? []);
     // The nearest question nobody has settled. It is no answer, so it changes neither `known` nor the exit code.
     const open = openNear(loadOpen(feeds), [said, ...(v.also ?? [])].filter((x) => x !== r.problem?.id), r.problem?.id ?? null);
@@ -98,11 +98,16 @@ function main(argv: string[]): number {
   throw new Usage(cmd ? `unknown command ${cmd}` : 'a command is required');
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+/** The command, with its exit code. `load` is there for whoever has the shelf already. */
+export function main(argv: readonly string[], out: Say, err: Say, load = loadShelf): number {
   try {
-    process.exitCode = main(process.argv.slice(2));
+    return command(argv, out, load);
   } catch (e) {
-    process.stderr.write(`siso-kb: ${e instanceof Error ? e.message : String(e)}\n${USAGE}\n`);
-    process.exitCode = 2;
+    err(`siso-kb: ${e instanceof Error ? e.message : String(e)}\n${USAGE}\n`);
+    return 2;
   }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+  process.exitCode = main(process.argv.slice(2), (s) => { process.stdout.write(s); }, (s) => { process.stderr.write(s); });
 }

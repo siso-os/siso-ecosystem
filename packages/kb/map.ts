@@ -62,6 +62,23 @@ const marks = (question: string): string[] => {
   return [(question.toLowerCase().match(/[a-z0-9]+/g) ?? []).join(' '), ...(topic.length > 1 ? [`= ${topic.join(' ')}`] : [])];
 };
 
+interface Home { readonly problem: Problem; readonly marks: readonly string[]; readonly held: ReadonlySet<string> }
+interface Homes { readonly homes: readonly Home[]; /** How many problems hold a word. */ readonly seen: ReadonlyMap<string, number> }
+const known = new WeakMap<readonly Problem[], Homes>();
+/** The words of every problem, worked out once for each map and not again for each question. */
+function homesOf(problems: readonly Problem[]): Homes {
+  const before = known.get(problems);
+  if (before) return before;
+  const homes = problems.map((p): Home => ({
+    problem: p, marks: [p.question, ...p.asked].flatMap(marks), held: new Set(words([p.question, p.also, ...p.asked].join(' '))),
+  }));
+  const seen = new Map<string, number>();
+  for (const { held } of homes) for (const w of held) seen.set(w, (seen.get(w) ?? 0) + 1);
+  const found = { homes, seen };
+  known.set(problems, found);
+  return found;
+}
+
 /**
  * Where a question belongs. Asking with a problem's own name goes straight to it, and so does a way of asking that is on the
  * map already: when those were weighed like any other, 87 of our own 727 led nowhere. For the rest, rare words weigh more
@@ -70,12 +87,9 @@ const marks = (question: string): string[] => {
 export function place(problems: readonly Problem[], phrasings: readonly string[]): Place {
   const named = problems.find((p) => phrasings.includes(p.id));
   if (named) return { problem: named, near: [] };
-  const said = new Set(phrasings.flatMap(marks));
-  const [asked, ...others] = problems.filter((p) => [p.question, ...p.asked].some((q) => marks(q).some((m) => said.has(m))));
-  if (asked && others.length === 0) return { problem: asked, near: [] };
-  const homes = problems.map((p) => ({ problem: p, held: new Set(words([p.question, p.also, ...p.asked].join(' '))) }));
-  const seen = new Map<string, number>();
-  for (const { held } of homes) for (const w of held) seen.set(w, (seen.get(w) ?? 0) + 1);
+  const said = new Set(phrasings.flatMap(marks)), { homes, seen } = homesOf(problems);
+  const [asked, ...others] = homes.filter((h) => h.marks.some((m) => said.has(m)));
+  if (asked && others.length === 0) return { problem: asked.problem, near: [] };
   const weigh = (list: readonly string[]): number => list.reduce((n, w) => n + Math.log(1 + homes.length / ((seen.get(w) ?? 0) + 0.5)), 0);
   const wanted = phrasings.map((p) => [...new Set(words(p))]);
   const ranked = homes.map(({ problem, held }) => {
