@@ -76,6 +76,19 @@ replace(threads, ['Worker'], 'random node (a worker)', (own) => new Proxy(own, {
   return Reflect.construct(target, args, made);
 } }));
 mark(os, ['uptime', 'loadavg'], 'clock node (of the machine)');
+mark(fs, ['statfs', 'statfsSync'], 'free-disk node');
+mark(fs.promises, ['statfs'], 'free-disk node');
+// How long it took and how much is in use are other numbers each time. Node times its own tests too: only a caller outside node counts.
+const spent = (owner, names) => {
+  replace(owner, names, 'elapsed-time node', (own) => new Proxy(own, { apply(target, self, args) {
+    if (!askedBy(/node:internal\//)) say('elapsed-time node');
+    return Reflect.apply(target, self, args);
+  } }));
+};
+spent(process.hrtime, ['bigint']);
+spent(process.memoryUsage, ['rss']);
+spent(process, ['hrtime', 'uptime', 'memoryUsage', 'resourceUsage', 'cpuUsage', 'threadCpuUsage', 'availableMemory']);
+spent(performance, ['now', 'mark', 'measure', 'eventLoopUtilization', 'timerify']);
 mark(crypto, ['randomBytes', 'randomFill', 'randomFillSync', 'randomInt', 'randomUUID', 'pseudoRandomBytes',
   'prng', 'rng', 'generateKeyPair', 'generateKeyPairSync',
   'generateKey', 'generateKeySync', 'generatePrime', 'generatePrimeSync', 'createDiffieHellman', 'createECDH'], CHANCE);
