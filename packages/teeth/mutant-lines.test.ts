@@ -4,8 +4,9 @@ import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { describe, test } from 'node:test'
 import { git, makeTmp, put } from '../../test-support/harness.ts'
-import { main, measure, parseArgs, planMutants, secondLimit, secondTry, type RunResult } from './diff-mutants.ts'
-import { REACH } from './mutant-lines.ts'
+import { stripCode } from '../host/index.ts'
+import { errorBlock, formatReport, main, measure, parseArgs, planMutants, secondLimit, secondTry, type Report, type RunResult } from './diff-mutants.ts'
+import { openTemplates, REACH } from './mutant-lines.ts'
 
 const FOR = 'for (const line of', T = '`', D = '$'
 /** Each line in a file where it parses, and what the plan makes of it. */
@@ -60,6 +61,19 @@ describe('the lines no plain operator breaks', { concurrency: true }, () => {
   test('each way to change a line has a line that needs it', () => {
     assert.deepEqual(new Set(LINES.map(([, , , op]) => op)), new Set(['structure', 'none', ...REACH.map((r) => r.id)]))
   })
+  test('a way to change a line gives every change it knows, and none when the bracket or the value ends on a later line', () => {
+    const ways = (id: string, line: string): readonly string[] | undefined => REACH.find((r) => r.id === id)?.make(line, line)
+    assert.deepEqual(ways('fix-choice', 'ok ? a : b'), ['ok && false ? a : b', 'ok || true ? a : b'])
+    assert.deepEqual(ways('empty-loop', '} for (const x of xs) go(x)'), ['} for (const x of []) go(x)'])
+    assert.deepEqual(ways('empty-loop', 'for (const x of read('), [])
+    assert.deepEqual(ways('drop-spread', '...first, ...rest'), ['...rest'])
+    assert.deepEqual(ways('empty-piece', `${T}${D}{a}${D}{b}${T}`), [`${T}${D}{b}${T}`, `${T}${D}{a}${T}`])
+  })
+  test('only what stands in a template is opened: the template in it too, a string between two of them not', () => {
+    const open = (src: string): string => openTemplates(src, stripCode(src)).replaceAll(/ +/g, ' ')
+    assert.equal(open(`say(${T}b ${D}{f(${T}c ${D}{d}${T})} e${T})`), `say(${T} ${D}{f(${T} ${D}{d}${T})} ${T})`)
+    assert.ok(!open(`${T}a${T} + '${D}{no}' + ${T}c${T}`).includes('no'))
+  })
   test('red: the only untested behaviour of a change stands on such a line', async (t) => {
     const say = (piece: string): string => `export const f = (ok: boolean): string =>\n${piece}\n`
     const change = `${T}${D}{ok ? 'PASS' : 'FAIL'} guards${T}`, half = "test('red', () => { assert.equal(f(false), 'FAIL guards') })\n"
@@ -92,19 +106,34 @@ describe('a hang', () => {
     git(repo, 'init', '-q', '-b', 'main'); git(repo, 'add', '-A'); git(repo, 'commit', '-q', '-m', 'one')
     put(repo, { 'packages/a/a.ts': 'export const f = (n: number): number => n * 2\n', 'packages/a/a.test.ts': "import { f } from './a.ts'\nvoid f\n" })
     git(repo, 'add', '-A'); git(repo, 'commit', '-q', '-m', 'two')
-    const limits: number[] = []
-    const judged = async (slower: number): Promise<readonly string[]> => (await measure({
-      ...parseArgs(['--repo', repo, '--base', 'HEAD~1', '--direct', '--no-node-modules', '--no-cache']),
-      group: (_argv, _cwd, env, limit) => {
-        if (env['SISO_DIFF_MUTANT'] === 'baseline') return run(10)(limit)
-        limits.push(limit)
-        return run((limits[0] ?? 0) * slower)(limit)
-      } })).mutants.map((m) => m.status)
-    assert.deepEqual(await judged(3), ['survived'])
-    assert.deepEqual(limits.slice(0, 2), [limits[0], secondLimit(limits[0] ?? 0)])
-    assert.deepEqual(await judged(Infinity), ['hung'])
+    const first = 2 * 10 + 1000
+    const judged = async (slower: number): Promise<{ report: Report; text: string; tries: readonly unknown[]; clean: unknown }> => {
+      const tries: unknown[] = [], clean: unknown[] = []
+      const report = await measure({ ...parseArgs(['--repo', repo, '--base', 'HEAD~1', '--direct', '--no-node-modules', '--no-cache']),
+        group: (_argv, _cwd, env, limit, stop) => {
+          if (env['SISO_DIFF_MUTANT'] === 'baseline') { clean.push(limit); return run(10)(limit) }
+          tries.push([limit, stop])
+          return run(first * slower)(limit)
+        } })
+      return { report, text: formatReport(report).join('\n'), tries, clean: clean.at(-1) }
+    }
+    const [slow, stuck] = await Promise.all([judged(3), judged(Infinity)])
+    assert.deepEqual([slow, stuck].map((r) => r.report.mutants.map((m) => m.status)), [['survived'], ['hung']])
+    for (const r of [slow, stuck]) {
+      assert.deepEqual(r.tries.slice(0, 2), [[first, true], [secondLimit(first), true]], 'both tries stop at the first red test')
+      assert.equal(r.clean, secondLimit(first), 'the clean run beside it gets the same time')
+      assert.match(r.text, /structure, not scored: 0; deleted: 0/)
+    }
+    assert.match(stuck.text,
+      /HUNG .* hung twice while the same tests finished without it; tests: packages\/a\/a\.test\.ts .*\nscore: 100\.0% \(1 of 1 killed\) meets/)
+    assert.match(slow.text, /SURVIVED .*` {2}tests: packages\/a\/a\.test\.ts .*\nscore: 0\.0% \(0 of 1 killed\) is below/)
   })
   test('that does not come back is judged by the second run', async () => {
     assert.deepEqual([(await secondTry(run(50), run(10), 100)).status, (await secondTry(red, run(10), 100)).status], ['survived', 'killed'])
   })
+})
+
+test('the error of a red test is told whole, with its empty lines, and nothing behind it', () => {
+  assert.equal(errorBlock('error: |-\n  one\n\n  two\ncode: 1\n  three'), 'error: |-\n  one\n\n  two')
+  assert.equal(errorBlock('ok 1 - fine'), '')
 })

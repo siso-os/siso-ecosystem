@@ -47,6 +47,7 @@ test('a file no test answers for is measured by the tests of what imports it, th
     'packages/pay/vat.ts': "import { rate } from './rate.ts'\nexport const vat = rate",
     'packages/pay/bill.ts': "import { vat } from './vat.ts'\nimport { cents } from './money.ts'\nexport const bill = vat + cents(1)",
     'packages/pay/loose.ts': 'export const loose = 1',
+    'packages/pay/ring.ts': "import './loose.ts'\nimport './round.ts'", 'packages/pay/round.ts': "import './ring.ts'",
     'packages/pay/money.test.ts': "import { cents } from './money.ts'", 'packages/pay/bill.test.ts': "import { bill } from './bill.ts'",
     'packages/shop/bill.test.ts': "import { bill } from '../pay/bill.ts'" }
   const files = Object.keys(tree), info = infoOf(tree), tests = files.filter((f) => f.endsWith('.test.ts'))
@@ -54,5 +55,5 @@ test('a file no test answers for is measured by the tests of what imports it, th
   const bill = ['packages/pay/bill.test.ts', 'packages/shop/bill.test.ts']
   assert.deepEqual([by('packages/pay/vat.ts'), by('packages/pay/rate.ts')], [bill, bill])
   assert.deepEqual(by('packages/pay/money.ts'), ['packages/pay/money.test.ts'])
-  assert.deepEqual(by('packages/pay/loose.ts'), [], 'nothing uses it: still uncovered')
+  assert.deepEqual(by('packages/pay/loose.ts'), [], 'only a ring of files without a test uses it: still uncovered')
 })
