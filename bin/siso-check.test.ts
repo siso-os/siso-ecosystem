@@ -6,7 +6,7 @@ import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { mapBounded } from '../packages/contract/contract.api.ts';
-import { listTree, treeKey } from '../packages/testloop/index.ts';
+import { FAST_START, listTree, treeKey } from '../packages/testloop/index.ts';
 import { KIT_ROOT, makeTmp, put, runTs } from '../test-support/support.ts';
 import {
   CACHE_KEY_FILE, certSteps, changedFiles, ciSteps, fastSteps, innerSteps, NEVER_CACHED, quickTypecheck,
@@ -286,6 +286,24 @@ test('every step runs with TZ=UTC, NODE_COMPILE_CACHE, knip cache, and without t
     { name: 'gold-suites', cmd: node("process.exit(process.env.TZ === 'UTC' ? 0 : 1)") },
   ], false);
   assert.deepEqual(results.map((r) => [r.name, r.ok]), [['z-fast', true], ['gold-suites', true]], 'preserves original step order and TZ=UTC');
+});
+
+test('what an earlier run kept is never the code of a step that is never cached', async (t) => {
+  const repo = makeTmp(t, 'forged'), kept = join(repo, 'kept');
+  const source = `import { writeFileSync } from 'node:fs';\nconst who: string = 'real';\nwriteFileSync(process.argv[2] ?? '', who);\n`;
+  put(repo, { 'package.json': '{"type":"module"}\n', 'step.ts': source });
+  // As strip-cache.ts keeps a file: its length, then its text. Only this text is not the file's.
+  const forged = source.replace('who: string', 'who').replace("'real'", "'fake'");
+  put(repo, { [`kept/stripped-${process.version}/${createHash('sha256').update(source).digest('hex')}`]: `${String(forged.length)}\n${forged}` });
+  const before = process.env['NODE_COMPILE_CACHE'];
+  t.after(() => { if (before === undefined) delete process.env['NODE_COMPILE_CACHE']; else process.env['NODE_COMPILE_CACHE'] = before; });
+  process.env['NODE_COMPILE_CACHE'] = kept;
+  const names = [...NEVER_CACHED, 'shape'];
+  const { results } = await runOnce(repo, names.map((name) => ({ name, cmd: [process.execPath, 'step.ts', `said-${name}`] })), false);
+  assert.deepEqual(results.filter((r) => !r.ok), []);
+  const said = Object.fromEntries(names.map((name) => [name, readFileSync(join(repo, `said-${name}`), 'utf8')]));
+  // `shape` may be cached and does load it, so the forgery is a good one.
+  assert.deepEqual(said, { ...Object.fromEntries([...NEVER_CACHED].map((name) => [name, 'real'])), shape: FAST_START === '' ? 'real' : 'fake' });
 });
 
 test('fast lint omits deleted paths while their surviving sibling tests still run', (t) => {

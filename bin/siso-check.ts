@@ -11,14 +11,16 @@
 // Exit: 0 every step green, 1 a step red, 2 bad usage.
 import { spawn, spawnSync } from 'node:child_process';
 import { createHmac, randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, realpathSync } from 'node:fs';
-import { availableParallelism } from 'node:os';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, realpathSync } from 'node:fs';
+import { availableParallelism, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { mapBounded, parseJson } from '../packages/contract/contract.api.ts';
 import { findHostTool } from '../packages/host/index.ts';
-import { changedFiles, COMPILE_CACHE, formatCompactCheckResult, isCompactMode, siblingTests, treeKey, type TreeKey } from '../packages/testloop/index.ts';
+import {
+  changedFiles, COMPILE_CACHE, FAST_START, formatCompactCheckResult, isCompactMode, siblingTests, treeKey, type TreeKey,
+} from '../packages/testloop/index.ts';
 import { tapFailures } from '../packages/teeth/index.ts';
 
 export interface Step { readonly name: string; readonly cmd: readonly string[] }
@@ -48,6 +50,9 @@ export function stepEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEn
   delete env['NODE_TEST_CONTEXT'];
   delete env['SISO_OSS_DENY_FILE']; // oss-check here is the canary run, which accepts no history; the private list is siso ship's
   env['NODE_COMPILE_CACHE'] ??= COMPILE_CACHE;
+  // As siso-test starts its tests: the types of a file are taken off once, not in every process of every step.
+  const opts = env['NODE_OPTIONS'] ?? '';
+  if (FAST_START && !opts.includes(FAST_START)) env['NODE_OPTIONS'] = `${opts} ${FAST_START}`.trim();
   return env;
 }
 
@@ -154,7 +159,7 @@ export function cacheKey(repo: string): Buffer | null {
 const stepKey = (key: Buffer, tree: TreeKey, step: Step): string =>
   createHmac('sha256', key).update(`${process.version}\0${tree.content}\0${step.cmd.join('\0')}`).digest('hex');
 
-function runStep(repo: string, step: Step): Promise<StepResult> {
+function runStep(repo: string, step: Step, env: NodeJS.ProcessEnv): Promise<StepResult> {
   const t0 = performance.now();
   return new Promise((done) => {
     const fin = (exit: number | null, tail: string): void =>
@@ -164,7 +169,7 @@ function runStep(repo: string, step: Step): Promise<StepResult> {
     const args = rest[0] === '--test' && !rest.some((a) => a.startsWith('--test-reporter')) ? ['--test', '--test-reporter=tap', ...rest.slice(1)] : rest;
     let child;
     try {
-      child = spawn(cmd ?? '', args, { cwd: repo, env: stepEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
+      child = spawn(cmd ?? '', args, { cwd: repo, env, stdio: ['ignore', 'pipe', 'pipe'] });
     } catch (e) {
       fin(null, `${String(e)} (wrong-platform binary? run npm ci)`);
       return;
@@ -181,6 +186,16 @@ function runStep(repo: string, step: Step): Promise<StepResult> {
 }
 
 export async function runOnce(repo: string, list: readonly Step[], useCache: boolean): Promise<{ results: StepResult[]; ms: number }> {
+  // The steps no kept verdict may answer for load no kept code either: theirs is made in this run and goes with it.
+  const own = mkdtempSync(join(tmpdir(), 'siso-check-'));
+  const env = stepEnv(), ownEnv = { ...env, NODE_COMPILE_CACHE: own };
+  try {
+    return await runList(repo, list, useCache, (s) => runStep(repo, s, NEVER_CACHED.has(s.name) ? ownEnv : env));
+  } finally { rmSync(own, { recursive: true, force: true }); }
+}
+
+type Run = (s: Step) => Promise<StepResult>;
+async function runList(repo: string, list: readonly Step[], useCache: boolean, run: Run): Promise<{ results: StepResult[]; ms: number }> {
   const t0 = performance.now();
   const cacheFile = join(repo, '.out', 'gate-cache.json');
   const key = useCache ? cacheKey(repo) : null;
@@ -216,10 +231,10 @@ export async function runOnce(repo: string, list: readonly Step[], useCache: boo
     const all = solo ? [...par, await fn(solo)] : par;
     return all.toSorted((a, b) => (order.get(a.name) ?? 999) - (order.get(b.name) ?? 999));
   };
-  if (!key) return { results: await runAll((s) => runStep(repo, s)), ms: Math.round(performance.now() - t0) };
+  if (!key) return { results: await runAll(run), ms: Math.round(performance.now() - t0) };
   const tree = treeKey(repo, cache.tree);
   const results = await runAll((s) => (!NEVER_CACHED.has(s.name) && cache.green[s.name] === stepKey(key, tree, s)
-    ? Promise.resolve({ name: s.name, ok: true, ms: 0, cached: true, exit: 0, tail: '' }) : runStep(repo, s)));
+    ? Promise.resolve({ name: s.name, ok: true, ms: 0, cached: true, exit: 0, tail: '' }) : run(s)));
   // The tree is re-keyed after the run: a step that writes into the tree must not leave a stale green behind.
   const after = treeKey(repo, tree);
   const green: Record<string, string> = {};
