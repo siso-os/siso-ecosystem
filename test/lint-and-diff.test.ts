@@ -265,7 +265,8 @@ test('diff-mutants: no-coverage and timeout do not count as killed and a looping
     if (env['SISO_DIFF_MUTANT'] !== 'baseline') limits.push(limit)
     if (!readFileSync(join(cwd, 'src/sum.ts'), 'utf8').includes('i = i - 1')) return toy(argv, cwd, env, limit, ...rest)
     const real = async (ms: number): Promise<RunResult> => {
-      const ran = await runGroup(argv, cwd, { ...env, PIDS_FILE: pids }, ms, ...rest)
+      const from = performance.now(), ran = await runGroup(argv, cwd, { ...env, PIDS_FILE: pids }, ms, ...rest)
+      assert.ok(ran.ms >= ms - 1 && ran.ms <= performance.now() - from + 1, `it says it ran ${ran.ms} ms`)
       return existsSync(pids) ? ran : real(ms * 2)
     }
     return real(1_000)
