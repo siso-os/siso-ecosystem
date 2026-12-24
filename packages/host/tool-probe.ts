@@ -4,7 +4,7 @@
 //   BROKEN     a file is on PATH but does not run: a version-manager shim with no version set, a wrong-arch binary,
 //              a dangling symlink, a non-zero exit or a timeout
 import { spawnSync } from 'node:child_process'
-import { accessSync, constants, existsSync, readdirSync, statSync } from 'node:fs'
+import { accessSync, closeSync, constants, existsSync, openSync, readdirSync, readSync, statSync } from 'node:fs'
 import { delimiter, isAbsolute, join } from 'node:path'
 
 export type ToolStatus = 'INSTALLED' | 'MISSING' | 'BROKEN'
@@ -13,6 +13,20 @@ export interface ToolProbe { readonly tool: string; readonly status: ToolStatus;
 const executable = (p: string): boolean => {
   try { accessSync(p, constants.X_OK); return statSync(p).isFile() } catch { return false }
 }
+
+/** What names one program file for as long as nobody writes to it. Null for a script: its answer may hang on the environment. */
+export function programId(path: string): string | null {
+  const head = Buffer.alloc(2)
+  try {
+    const fd = openSync(path, 'r')
+    try { readSync(fd, head) } finally { closeSync(fd) }
+    const s = statSync(path, { bigint: true })
+    return head.toString('latin1') === '#!' ? null : [path, s.dev, s.ino, s.size, s.mtimeNs, s.ctimeNs].join('\0')
+  } catch { return null }
+}
+
+/** The programs that answered `--version` in this process: gitleaks needs 0.3 s for it, and a list of checks asks every time. */
+const working = new Set<string>()
 
 /** The first executable `bin` on `pathEnv` (or `bin` itself when it is a path), else null. */
 export function findOnPath(bin: string, pathEnv: string = process.env['PATH'] ?? ''): string | null {
@@ -52,7 +66,14 @@ export interface MiseInstall { readonly dir: string; readonly inner: (version: s
  * non-zero with no version set), then the newest mise install. Null when none runs: callers fail closed on null.
  */
 export function findHostTool(bin: string, envVar: string, mise: MiseInstall | null, env: NodeJS.ProcessEnv = process.env, home = env['HOME'] ?? ''): string | null {
-  const works = (p: string): boolean => executable(p) && spawnSync(p, ['--version'], { encoding: 'utf8', timeout: 10_000 }).status === 0
+  const works = (p: string): boolean => {
+    if (!executable(p)) return false
+    const id = programId(p)
+    if (id !== null && working.has(id)) return true
+    const ok = spawnSync(p, ['--version'], { encoding: 'utf8', timeout: 10_000 }).status === 0
+    if (ok && id !== null) working.add(id)
+    return ok
+  }
   const fromEnv = env[envVar]
   if (fromEnv && works(fromEnv)) return fromEnv
   for (const dir of (env['PATH'] ?? '').split(delimiter)) if (dir && !dir.includes('mise/shims') && works(join(dir, bin))) return join(dir, bin)
