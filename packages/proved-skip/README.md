@@ -14,7 +14,7 @@ command always runs. Off unless you call it. Linux with gcc.
   that SHA-256 has no collision among the states compared. `holds.core.ts` is the same decision in plain code; it gave the proved program's
   answer to 100,000 questions, and `holds.test.ts` keeps it to 512 of them.
 - Taken not to matter: the process number in the names git gives its temporary files, and the random end of a temporary folder's name.
-- Not seen: time that only counts on (a timeout on a slow machine), the order of threads, and what stands behind /proc of the run itself.
+- Not seen: a timeout on a slow machine, elapsed time in a program other than node, the order of threads, and what stands behind /proc of the run itself.
 - What a skipped command would have written is not written. That is not looked at here.
 
 `said.jsonl` in the store has a line for each run. `"wrong":true` is a run that would have been skipped and went red: one is enough to not use this.
