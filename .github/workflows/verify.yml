@@ -516,7 +516,6 @@ jobs:
           - { core: approvals, crate: approvals, twin: packages/approvals }
     env:
       TZ: UTC
-      BASE: ${{ github.event.merge_group.base_sha }}
       CORE: ${{ matrix.core }}
       CRATE: ${{ matrix.crate }}
       TWIN: ${{ matrix.twin }}
@@ -530,10 +529,12 @@ jobs:
           node-version: 24.22.3
       - run: |
           set -eu
-          # A base that cannot be read is a difference: then it proves.
-          if [ -n "$BASE" ] && git diff --quiet "$BASE" HEAD -- "packages/formal/$CORE-core" "packages/formal/$CORE-proof.test.ts" "$TWIN" \
+          # Measured from main's tip, which was proved, not from the change ahead in the queue: that one's own run may be red, stopped or still
+          # going. When main cannot be read, or already holds this commit, it proves.
+          if base=$(git rev-parse --verify --quiet refs/remotes/origin/main) && [ "$base" != "$(git rev-parse HEAD)" ] && git merge-base --is-ancestor "$base" HEAD \
+            && git diff --quiet "$base" HEAD -- "packages/formal/$CORE-core" "packages/formal/$CORE-proof.test.ts" "$TWIN" \
             packages/formal/prove-core.sh packages/formal/fixtures/pair-core .github/workflows/proved-cores.yml; then
-            echo "$CORE: nothing of it changed since $BASE, which was proved"
+            echo "$CORE: nothing of it changed since main at $base, which was proved"
           else
             bash packages/formal/prove-core.sh "$CORE" "$CRATE"
           fi
