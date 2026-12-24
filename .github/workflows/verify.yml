@@ -839,7 +839,7 @@ jobs:
           set -eu
           mkdir -p .siso/receipts
           git diff --exit-code HEAD
-          node packages/gates/bin/siso-gates.ts --repo . --tree "$CERTIFY_TREE" --out .siso/receipts/audit.json
+          SISO_GATES_NO_CACHE=1 node packages/gates/bin/siso-gates.ts --repo . --tree "$CERTIFY_TREE" --out .siso/receipts/audit.json
           node packages/dst/bin/siso-dst-explore.ts --runs 2000 --tree "$CERTIFY_TREE" --out .siso/receipts/seeds.json
           node packages/truth/bin/siso-every-test-runs.ts --repo . --tree "$CERTIFY_TREE" --out .siso/receipts/every-test-runs.json
       - if: ${{ !cancelled() }}
