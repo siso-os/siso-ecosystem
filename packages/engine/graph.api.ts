@@ -48,13 +48,25 @@ export function readGraph(text: string): ModuleGraph {
 const own = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv =>
   env['NODE_TEST_CONTEXT'] === undefined || env['SISO_LIVE'] === '1' ? env : { ...env, SISO_LIVE_OFF: '1' };
 
-/** `bin`: the program from `onePass`. An `env` that is given goes to it as it is. */
-export function moduleGraph(bin: string, root: string, words: GraphWords = {}, env: NodeJS.ProcessEnv = own(process.env)): ModuleGraph {
+function graphText(bin: string, root: string, words: GraphWords, env: NodeJS.ProcessEnv, more: readonly string[]): string {
   const said = Object.entries({ skip: words.skip ?? [], unnamed: words.unnamed ?? [] }).filter(([, l]) => l.length > 0);
-  const args = said.map(([k, l]) => `--${k}=${l.join(',')}`);
-  const r = spawnSync(bin, ['live', 'graph', root, ...args], { encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'pipe'], env });
+  const args = ['live', 'graph', root, ...said.map(([k, l]) => `--${k}=${l.join(',')}`), ...more];
+  const r = spawnSync(bin, args, { encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'pipe'], env });
   if (r.status !== 0) throw new Error(`no module graph of ${root}: ${r.stderr || String(r.error ?? r.status)}`);
-  return readGraph(r.stdout);
+  return r.stdout;
+}
+
+/** `bin`: the program from `onePass`. An `env` that is given goes to it as it is. */
+export const moduleGraph = (bin: string, root: string, words: GraphWords = {}, env: NodeJS.ProcessEnv = own(process.env)): ModuleGraph =>
+  readGraph(graphText(bin, root, words, env, []));
+
+/** The graph, and what every file gives and takes by name, both of the same moment. `names`: lines for `readNames`. */
+export function namedGraph(
+  bin: string, root: string, words: GraphWords = {}, env: NodeJS.ProcessEnv = own(process.env),
+): { graph: ModuleGraph; names: string } {
+  const text = graphText(bin, root, words, env, ['--names']), end = text.indexOf('\n');
+  if (end < 0) throw new Error('the program gave no names');
+  return { graph: readGraph(text.slice(0, end)), names: text.slice(end + 1) };
 }
 
 /** Lines of these files that hold more than a comment, in their order: `sizes` of the graph for a caller that asks about a few files only. */
@@ -69,6 +81,7 @@ export function moduleSizes(bin: string, root: string, files: readonly string[])
 export interface Modules {
   readonly graph: (root: string, words?: GraphWords) => ModuleGraph;
   readonly sizes: (root: string, files: readonly string[]) => readonly number[];
+  readonly named: (root: string, words?: GraphWords) => { readonly graph: ModuleGraph; readonly names: string };
 }
 
 /**
@@ -79,5 +92,8 @@ export async function modules(kit: string, ways: Ways = {}): Promise<Modules> {
   const got = await onePass(kit, null, ways), env = own(ways.env ?? process.env);
   if ('why' in got) throw new Error(`no module graph: ${got.why}`);
   if (!env['CI'] && env['SISO_LIVE'] !== '0' && env['SISO_LIVE_OFF'] === undefined) await wake(got.bin, env);
-  return { graph: (root, words) => moduleGraph(got.bin, root, words, env), sizes: (root, files) => moduleSizes(got.bin, root, files) };
+  return {
+    graph: (root, words) => moduleGraph(got.bin, root, words, env), sizes: (root, files) => moduleSizes(got.bin, root, files),
+    named: (root, words) => namedGraph(got.bin, root, words, env),
+  };
 }

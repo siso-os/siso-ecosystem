@@ -14,7 +14,8 @@ pub const R_URL: u8 = 5
 pub struct Ref { pub spec: str, pub kind: u8, pub line: u32, pub idle: bool }
 
 /// `opaque`: the lines of every import() whose argument is not a plain string. `size`: how many lines hold anything but a comment.
-pub struct Refs { pub refs: Vec<Ref>, pub opaque: Vec<u32>, pub size: u32 }
+/// `names`: what the file gives and takes by name, as given_and_taken writes it, when that was asked for.
+pub struct Refs { pub refs: Vec<Ref>, pub opaque: Vec<u32>, pub size: u32, pub names: str }
 
 /// The text of a string or of a template without a hole, a backslash giving the character after it. .None for anything else.
 fn plain(t: Tree, i: u64) -> Option<str> {
@@ -121,8 +122,8 @@ fn code_size(t: Tree) -> u32 {
     n
 }
 
-pub fn refs_of(t: Tree) -> Refs {
-    let out = Refs { refs: [], opaque: [], size: code_size(t) }
+pub fn refs_of(t: Tree, names_too: bool) -> Refs {
+    let out = Refs { refs: [], opaque: [], size: code_size(t), names: if names_too { given_and_taken(t) } else { "" } }
     let names: Vec<NameIn> = []
     let line: u32 = 1
     let at: u64 = 0

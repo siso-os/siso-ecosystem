@@ -100,7 +100,7 @@ fn serve_one(fd: std.os.Fd, m: std.sync.Mutex<Memory>, a: std.sync.Mutex<Recall>
         tally.with { mut t => { t.differed += 1 } }
         m.with { mut x => forget(mut x) }
         forget_recall(a)
-        g.with { mut x => { x = new_graphs() } }
+        g.with { mut x => { x = new_graphs(true) } }
         log_line(d, "DIFFERENT ${as_text(p[2])}: ${as_text(p[3])}")
         send_parts(fd, [bytes("ok")])?
         return true
@@ -182,7 +182,7 @@ pub fn serve_live() -> u8 needs { std.sys.Host, std.os.Libc, System, std.tasks.T
     defer drop_memory(std.sync.Mutex.into_inner(move m))
     let a = std.sync.Mutex.new(new_recall())
     defer drop_recall(std.sync.Mutex.into_inner(move a))
-    let g = std.sync.Mutex.new(new_graphs())
+    let g = std.sync.Mutex.new(new_graphs(true))
     defer drop_graphs(std.sync.Mutex.into_inner(move g))
     let tally = std.sync.Mutex.new(Tally { asked: 0, differed: 0, broken: 0, last: wall() })
     defer drop_tally(std.sync.Mutex.into_inner(move tally))

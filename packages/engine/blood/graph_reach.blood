@@ -14,7 +14,7 @@ struct Edge { from: u32, to: u32, kind: u8, line: u32, spec: u32, other: bool, i
 
 pub struct Graph { nodes: Vec<str>, others: Vec<str>, specs: Vec<str>, edges: Vec<Edge>, broken: Vec<(u32, u32, u32)>, opaque: Vec<(u32, u32)>, sizes: Vec<u32> }
 
-pub struct GraphWant { pub skip: Vec<str>, pub unnamed: Vec<str> }
+pub struct GraphWant { pub skip: Vec<str>, pub unnamed: Vec<str>, pub names: bool }
 
 fn folder(p: str) -> str { let d: [u8] = p; let i = d.len(); while i > 0 { i -= 1; if d[i] == '/' { return std.text.from_utf8_lossy(d[0..i]) } }; "" }
 
@@ -181,7 +181,7 @@ fn joined_graph(k: Disk, move nodes: Vec<str>, refs: Vec<u32>, all: Vec<Refs>, p
         else {
             let me = g.nodes[i].clone()
             met.push(me.clone())
-            let r = refs_of(parse(std.sys.Fs.read(at_root(k.root, me))?, me.ends_with("x")))
+            let r = refs_of(parse(std.sys.Fs.read(at_root(k.root, me))?, me.ends_with("x")), false)
             one_node(k, r, i.to_u32(), packs, owner, mut g, mut at, mut other, mut named, mut asked)
         }
         i += 1
