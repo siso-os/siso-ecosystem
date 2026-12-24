@@ -405,6 +405,8 @@ export interface Report {
 export interface Options {
   readonly deny?: readonly string[]; readonly limits?: Limits; readonly contentOnly?: boolean
   readonly history?: boolean; readonly exclude?: readonly string[]; readonly cache?: boolean; readonly accept?: readonly string[]
+  /** `<commit>:<line>` of private words in old commit messages, from the private accept.txt. */
+  readonly oldWords?: ReadonlySet<string>
 }
 
 interface FileBody {
@@ -444,7 +446,7 @@ export function check(target: string, opts: Options = {}): Report {
   let head: string | null = null
   let mode: 'git' | 'dir' = 'dir'
   let commitsScanned = 0
-  let commitsCached = 0
+  let commitsCached = 0, oldWords = 0
   const useCache = opts.cache !== false
   const denySha = useCache ? denyListSha256(deny, excluded) : '', rulesSha = useCache ? ruleSetSha256() : ''
   const cacheFile = join(root, '.out', 'oss-history-cache', `${denySha.slice(0, 12) || 'default'}.json`)
@@ -489,8 +491,11 @@ export function check(target: string, opts: Options = {}): Report {
     if (ossCache && ossCache.commits.size !== prevCommits) cacheDirty = true
     commitsScanned = h.commits; commitsCached = h.cached
     if (h.problem !== null) findings.push({ rule: 'unscanned', where: 'history', line: 0, hint: h.problem })
+    // before the duplicates go: an accepted commit never hides a new one with the same word
+    const fresh = h.findings.filter((f) => !isOldWord(f, opts.oldWords))
+    oldWords = h.findings.length - fresh.length
     const seen = new Set(findings.map((f) => `${f.rule}\0${f.hint}`))
-    for (const f of h.findings) { const key = `${f.rule}\0${f.hint}`; if (!seen.has(key)) { seen.add(key); findings.push(f) } }
+    for (const f of fresh) { const key = `${f.rule}\0${f.hint}`; if (!seen.has(key)) { seen.add(key); findings.push(f) } }
   }
   if (ossCache && cacheDirty) writeOssCache(cacheFile, denySha, rulesSha, ossCache)
   // a report is published too: a private term inside a file path is replaced by its label
@@ -502,12 +507,21 @@ export function check(target: string, opts: Options = {}): Report {
   })
   // --accept excuses history findings (never the tree's) by exact line; a stale entry fails
   const acc = new Set((opts.accept ?? []).map(acceptKey).filter((k) => k !== '' && !k.startsWith('#')))
-  const kept = masked.filter((f) => !/^(commit|history) /.test(f.where) || !acc.delete(acceptKey(formatFinding(f)))), accepted = masked.length - kept.length
+  const kept = masked.filter((f) => !/^(commit|history) /.test(f.where) || !acc.delete(acceptKey(formatFinding(f)))), accepted = masked.length - kept.length + oldWords
   for (const k of acc) kept.push({ rule: 'stale-accept', where: 'accept', line: 0, hint: k })
   const counts: Partial<Record<Rule, number>> = {}
   for (const f of kept) counts[f.rule] = (counts[f.rule] ?? 0) + 1
   return { schema: 'siso.oss-check/1', mode, head, files: files.length, bytes: total, commitsScanned, commitsCached, findings: kept, counts,
     manifests: lic.manifests, notes: lic.notes, accepted, ok: kept.length === 0 }
+}
+const isOldWord = (f: Finding, old?: ReadonlySet<string>): boolean => {
+  const at = f.rule === 'private-term' ? /^commit ([0-9a-f]{12}) message$/.exec(f.where) : null
+  return at !== null && old !== undefined && old.has(`${at[1] ?? ''}:${f.line}`)
+}
+/** accept.txt: one `<commit>:<line>` a line, the commit in 12 or more hex digits; null when a line is anything else. */
+export function readOldWords(text: string): Set<string> | null {
+  const lines = text.split('\n').map((l) => l.trim()).filter((l) => l !== '' && !l.startsWith('#'))
+  return lines.every((l) => /^[0-9a-f]{12,40}:[1-9]\d*$/.test(l)) ? new Set(lines.map((l) => l.replace(/^(.{12})[0-9a-f]*/, '$1'))) : null
 }
 const acceptKey = (l: string): string => l.replace(/^FAIL\s+/, '').replace(/\s+/g, ' ').trim()
 
@@ -520,6 +534,7 @@ const USAGE = `usage: siso-oss-check.ts [DIR | --repo DIR] [--deny-file FILE]...
   DIR defaults to the current directory. Deny terms come from every --deny-file and $SISO_OSS_DENY_FILE (the private list
   lives outside the repo; a deny file inside it is not scanned). --require-deny exits 1 when no term is loaded.
   --accept FILE excuses the history findings whose FAIL lines it lists; a stale entry fails.
+  An accept.txt beside $SISO_OSS_DENY_FILE excuses private words in old commit messages: one <commit>:<line> a line.
   Exit 0 = publishable, 1 = findings (fail closed), 2 = usage or unreadable.`
 
 export function main(argv: readonly string[], io: CliIo = realIo): number {
@@ -528,6 +543,9 @@ export function main(argv: readonly string[], io: CliIo = realIo): number {
   const denyFiles: string[] = [], accept: string[] = []
   const fromEnv = process.env['SISO_OSS_DENY_FILE'] ?? ''
   if (fromEnv !== '') denyFiles.push(fromEnv)
+  const oldFile = fromEnv === '' ? '' : join(dirname(fromEnv), 'accept.txt')
+  const oldWords = oldFile !== '' && existsSync(oldFile) ? readOldWords(readFileSync(oldFile, 'utf8')) : new Set<string>()
+  if (oldWords === null) { io.err(`${oldFile} is not a list of <commit>:<line>`); return 2 }
   let limits: Limits = LIMITS
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i] ?? ''
@@ -556,7 +574,7 @@ export function main(argv: readonly string[], io: CliIo = realIo): number {
   if (requireDeny && terms === 0) { io.err('siso-oss-check: --require-deny and no deny term loaded (give --deny-file or $SISO_OSS_DENY_FILE): the private-term rule would be off'); return 1 }
   const exclude = denyFiles.map((f) => relative(realpathSync(target), resolve(f))).filter((r) => r !== '' && !r.startsWith('..') && !r.startsWith('/')).map((r) => r.split('\\').join('/'))
   let report: Report
-  try { report = check(target, { deny, limits, contentOnly, history, exclude, cache, accept }) } catch (e) { io.err(`cannot check ${target}: ${(e as Error).message}`); return 2 }
+  try { report = check(target, { deny, limits, contentOnly, history, exclude, cache, accept, oldWords }) } catch (e) { io.err(`cannot check ${target}: ${(e as Error).message}`); return 2 }
   if (json) io.out(JSON.stringify(report, null, 2))
   else {
     const head = report.head === null ? '' : ` @ ${report.head.slice(0, 12)}`
