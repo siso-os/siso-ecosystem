@@ -18,7 +18,7 @@
   "evals/verify-skills.test.ts": 3332,
   "packages/approvals/approvals-pg.test.ts": 4267,
   "packages/bench/matrix.test.ts": 7058,
-  "packages/ci/any-device.test.ts": 10404,
+  "packages/ci/any-device.test.ts": 4800,
   "packages/ci/manifest.api.test.ts": 3111,
   "packages/ci/pr-bench.test.ts": 9255,
   "packages/code-grader/signals/signals.test.ts": 4732,
