@@ -1,0 +1,162 @@
+namespace op
+
+// "Is this answer still true, and give it to me", for any program. Whoever works something out hands over the answer with everything
+// it saw of the disk: this file had these bytes, this path was or was not there, this folder held these names. The answer is given
+// again wherever all of that is seen again, in this checkout or in another; nothing depends on when it was handed over. What the
+// answer depends on besides the disk (the program's version, its arguments, the machine) belongs in the question's own words.
+
+const RECALL_LIMIT: u64 = 100000000
+/// So many answers to one question are kept: a branch switched to and back finds its own again.
+const EACH: u64 = 8
+
+pub enum Sight { Bytes, There, Names }
+
+/// One thing seen. `said`: the sha256 of the bytes or of the names, "yes" or "no" for There. A path is relative to the root, or absolute.
+pub struct Claim { pub sight: Sight, pub path: str, pub said: str }
+
+pub struct Kept { pub claims: Vec<Claim>, pub answer: Vec<u8>, pub used: u64 }
+
+/// The sha256 of a file with this stamp, so that a file nobody wrote is not read again.
+@derive(Copy)
+pub struct Known { pub stamp: Stamp, pub hash: [u8; 32] }
+
+pub struct Recall { pub kept: std.Map<str, Vec<Kept>>, pub known: std.Map<str, Known>, pub clock: u64, pub bytes: u64 }
+
+pub fn new_recall() -> Recall { Recall { kept: std.Map.new(), known: std.Map.new(), clock: 0, bytes: 0 } }
+
+fn drop_recall(move r: Recall) {}
+
+const HEX: str = "0123456789abcdef"
+
+fn hex_of(h: [u8]) -> str {
+    let raw: [u8] = HEX
+    let o = std.bytes.Bytes.new()
+    for b in h { o.push_byte(raw[(b >> 4).to_u64()]); o.push_byte(raw[(b & 15).to_u64()]) }
+    std.text.from_utf8_lossy(o)
+}
+
+/// `bytes <sha256> <path>`, `there yes|no <path>` or `names <sha256> <path>`, one a line.
+fn claims_of(text: str) -> Option<Vec<Claim>> {
+    let out: Vec<Claim> = []
+    for l in text.split("\n") {
+        if l == "" { continue }
+        let a = l.find(" ") ?? { return .None }
+        let rest = l[a + 1..l.len()]
+        let b = rest.find(" ") ?? { return .None }
+        let said = rest[0..b]
+        let path = rest[b + 1..rest.len()]
+        if path == "" { return .None }
+        let sight = match l[0..a] { "bytes" => Sight.Bytes, "there" => Sight.There, "names" => Sight.Names, _ => { return .None } }
+        let good = if sight is .There { said == "yes" || said == "no" } else { said.len() == 64 }
+        if !good { return .None }
+        out.push(Claim { sight, path: "$path", said: "$said" })
+    }
+    .Some(move out)
+}
+
+/// What is seen now, in the words of a claim; .None when it cannot be seen. `known` is used for a file whose stamp is the same, and brought up to date.
+fn sees(root: str, c: Claim, mut known: std.Map<str, Known>, mut fresh: Vec<str>) -> Option<str> needs { std.sys.Fs, std.sys.Clock } {
+    let at = at_root(root, c.path)
+    try {
+        match c.sight {
+            .There => .Some(if std.sys.Fs.exists(at)? { "yes" } else { "no" })
+            .Names => {
+                let n: Vec<str> = []
+                for e in std.sys.Fs.list(at)? { n.push("${match e.kind { .File => "f", .Dir => "d", .Symlink => "l", _ => "o" }} ${e.name}") }
+                n.sort()
+                let h = std.crypto.Sha256.new()
+                for x in n { h.update(x); h.update("\n") }
+                .Some(hex_of(h.finish()))
+            }
+            .Bytes => {
+                if known.lookup(at) is .Some(k) { if stamp_at(at) is .Some(s) { if s == k.stamp { return .Some(hex_of(k.hash)) } } }
+                // a pipe or a device would never end
+                if std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(at))?.kind != std.sys.FileKind.File { return .None }
+                let (d, s, sure) = read_stamped(at)?
+                let h = std.crypto.Sha256.new()
+                h.update(d)
+                let x = h.finish()
+                let _ = known.remove(at)
+                if sure { known.insert(at.clone(), Known { stamp: s, hash: x }); fresh.push(at.clone()) }
+                .Some(hex_of(x))
+            }
+        }
+    } catch { std.sys.IoError { .. } => .None }
+}
+
+/// The answer kept for `about` that holds for the checkout at `root`, or what no longer holds.
+pub fn recall(m: std.sync.Mutex<Recall>, root: str, about: str) -> (Option<Vec<u8>>, str) needs { std.sys.Fs, std.sys.Clock } {
+    let known: std.Map<str, Known> = std.Map.new()
+    let all: Vec<Vec<Claim>> = m.with { mut r =>
+        let out: Vec<Vec<Claim>> = []
+        if r.kept.lookup(about) is .Some(l) { for k in l {
+            out.push(k.claims.clone())
+            for c in k.claims { if c.sight is .Bytes { let at = at_root(root, c.path); if r.known.lookup(at) is .Some(x) { known.insert(at, x) } } }
+        } }
+        out
+    }
+    let why = if all.len() == 0 { "nothing is kept for this question" } else { "" }
+    let fresh: Vec<str> = []
+    let hit = all.len()
+    // the last one handed over first
+    for back in 0..all.len() {
+        let i = all.len() - 1 - back
+        let good = true
+        for c in all[i] {
+            let now = sees(root, c, mut known, mut fresh) ?? "gone"
+            if now != c.said { if why == "" { why = "changed: ${c.path}" }; good = false; break }
+        }
+        if good { hit = i; break }
+    }
+    let out: Option<Vec<u8>> = .None
+    m.with { mut r =>
+        for p in fresh { if known.lookup(p) is .Some(k) { let _ = r.known.remove(p); r.known.insert(p.clone(), k) } }
+        if hit < all.len() {
+            // somebody may have handed over another in between: only the very same claims count
+            let l: Vec<Kept> = r.kept.remove(about) ?? []
+            for k in 0..l.len() { if same_claims(l[k].claims, all[hit]) { r.clock += 1; l[k].used = r.clock; out = .Some(l[k].answer.clone()); break } }
+            if l.len() > 0 { r.kept.insert(about.clone(), move l) }
+        }
+    }
+    (move out, move why)
+}
+
+fn same_claims(a: Vec<Claim>, b: Vec<Claim>) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() { if a[i].path != b[i].path || a[i].said != b[i].said { return false } }
+    true
+}
+
+fn kept_size(k: Kept) -> u64 { let n = k.answer.len() + 100; for c in k.claims { n += c.path.len() + c.said.len() + 64 }; n }
+
+/// Hands over an answer. False when it is not in the words above or too big to hold.
+pub fn keep(m: std.sync.Mutex<Recall>, about: str, claims: str, answer: Vec<u8>) -> bool {
+    let l = claims_of(claims) ?? { return false }
+    let k = Kept { claims: move l, answer: answer.clone(), used: 0 }
+    let n = kept_size(k)
+    if n > RECALL_LIMIT / 4 { return false }
+    m.with { mut r =>
+        r.clock += 1
+        k.used = r.clock
+        let had: Vec<Kept> = r.kept.remove(about) ?? []
+        had.retain { x => !same_claims(x.claims, k.claims) }
+        if had.len() >= EACH { let least = r.clock; for x in had { if x.used < least { least = x.used } }; had.retain { x => x.used != least } }
+        had.push(k.clone())
+        r.kept.insert(about.clone(), had.clone())
+        r.bytes = held(r)
+        // the question nobody asked for longest goes first
+        while r.bytes > RECALL_LIMIT && r.kept.len() > 1 {
+            let old = ""
+            let when = r.clock + 1
+            for (q, v) in r.kept.entries() { let u: u64 = 0; for x in v { if x.used > u { u = x.used } }; if u < when { when = u; old = q.clone() } }
+            let _ = r.kept.remove(old)
+            r.known = std.Map.new()
+            r.bytes = held(r)
+        }
+    }
+    true
+}
+
+fn held(r: Recall) -> u64 { let n = r.known.len() * 200; for (q, v) in r.kept.entries() { n += q.len(); for x in v { n += kept_size(x) } }; n }
+
+pub fn forget_recall(m: std.sync.Mutex<Recall>) { m.with { mut r => { r.kept = std.Map.new(); r.known = std.Map.new(); r.bytes = 0 } } }
