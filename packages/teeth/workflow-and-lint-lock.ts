@@ -486,6 +486,9 @@ function pinnedDownloads(file: string, runs: readonly RunCommand[]): Finding[] {
 
 /** `--shard X`: X is `${{ matrix.<key> }}` (its key) or a literal (no key). */
 const SHARD = /--shard[= ](?:"?\$\{\{\s*matrix\.([\w-]+)\s*\}\}"?|(\S+))/;
+/** The mutants alone may take one share or all three, by the size of the pull request: these two whole lists and no others. */
+const SHARES_BY_SIZE = "shard: ${{ fromJSON(github.event_name == 'pull_request' && github.event.pull_request.additions <= 150"
+  + ` && '["1/1"]' || '["1/3", "2/3", "3/3"]') }}`;
 /** A sharded step proves its share only: whole only when its job's matrix lists every 1/n..n/n, none excluded. */
 function shardedSteps(file: string, jobs: ReturnType<typeof workflowJobs>): Finding[] {
   const out: Finding[] = [];
@@ -495,6 +498,7 @@ function shardedSteps(file: string, jobs: ReturnType<typeof workflowJobs>): Find
       if (m === null) continue;
       const key = m[1], none = !/^\s+(?:include|exclude):/m.test(j.body);
       const list = key === undefined ? undefined : new RegExp(`^\\s+${key}:\\s*\\[([^\\]]*)\\]\\s*$`, 'm').exec(j.body)?.[1];
+      if (j.name === 'mutants' && key === 'shard' && none && j.body.split('\n').some((l) => l.trim() === SHARES_BY_SIZE)) continue;
       const got = list?.split(',').map((x) => x.trim().replace(/^(['"])(.*)\1$/, '$2')) ?? [];
       const whole = got.length > 0 && got.every((x, i) => x === `${i + 1}/${got.length}`) && none;
       if (!whole) {
