@@ -2,8 +2,8 @@
 name: record-reads
 on:
   push:
-    branches: [agent/prove-skip-1224-record]
-    paths: ['.record/**', '.github/workflows/record-reads.yml']
+    branches: [not-any-more]
+    paths: ['.record/**']
 permissions:
   contents: read
 concurrency:
