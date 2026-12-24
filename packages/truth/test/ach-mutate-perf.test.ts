@@ -92,6 +92,37 @@ describe('siso-ach-mutate: verdict cache, killer hints, pooled clones', () => {
     assert.ok(edited.runs.some((l) => l.startsWith('P1 ')), 'the edited file re-ran its mutants');
     assert.equal(new Set(edited.runs.map((l) => l.split(' ')[1])).size, 1, '--jobs 1 reuses one pooled clone');
   });
+
+  /** How often each mutant's test file ran: once when the named test caught it, twice when the whole command had to. */
+  const times = (runs: readonly string[], id: string): number => runs.filter((l) => l.startsWith(`${id} `)).length;
+  it('a fresh machine starts with the named test, and a wrong name costs a run, never a verdict', (t) => {
+    const { repo, log } = fixture(t), iso = tmp(t, 'iso');
+    put(repo, { 'mutants.killers.json': JSON.stringify([{ id: 'P1', by: 'add' }, { id: 'P2', by: 'add' }, { id: 'P3', by: 'no such test' }]) });
+    const r = run(repo, log, iso, '--jobs', '1', '--no-cache');
+    assert.deepEqual(statuses(r.ledger), { P1: 'KILLED', P2: 'KILLED', P3: 'KILLED' }, r.stderr);
+    assert.deepEqual(['P1', 'P2', 'P3'].map((id) => times(r.runs, id)), [1, 2, 2]);
+    put(repo, { 'mutants.killers.json': 'not JSON' });
+    const none = run(repo, log, iso, '--jobs', '1', '--no-cache');
+    assert.deepEqual([statuses(none.ledger), times(none.runs, 'P1')], [statuses(r.ledger), 1]);
+  });
+  it('RED: a named test that fails by itself with nothing planted catches nothing', (t) => {
+    const { repo, log } = fixture(t), iso = tmp(t, 'iso');
+    const list = JSON.parse(readFileSync(join(repo, 'mutants.json'), 'utf8')) as { mutants: { id: string; search: string; replace: string }[] };
+    const lives = { mutants: list.mutants.filter((m) => m.id === 'P1').map((m) => ({ ...m, replace: 'b + a' })) };
+    put(repo, {
+      'src/m.test.ts': `${TEST}\nlet first = 0;\ntest('goes before', () => { first = 1; });\ntest('leans on it', () => assert.equal(first, 1));\n`,
+      'mutants.json': JSON.stringify(lives), 'mutants.killers.json': JSON.stringify([{ id: 'P1', by: 'leans on it' }]),
+    });
+    assert.deepEqual(statuses(run(repo, log, iso, '--jobs', '1').ledger), { P1: 'SURVIVED' });
+  });
+  it('--name-killers writes the list: a line for each mistake that is still there', (t) => {
+    const { repo, log } = fixture(t), iso = tmp(t, 'iso'), file = join(repo, 'mutants.killers.json');
+    run(repo, log, iso);
+    assert.equal(existsSync(file), false, 'only when asked');
+    put(repo, { 'mutants.killers.json': JSON.stringify([{ id: 'gone', by: 'add' }, { id: 'P2', by: 'add' }, 'no row']) });
+    run(repo, log, iso, '--name-killers', '--no-cache');
+    assert.equal(readFileSync(file, 'utf8'), '[\n  {"id":"P1","by":"add"},\n  {"id":"P2","by":"pos"},\n  {"id":"P3","by":"add"}\n]\n');
+  });
 });
 
 describe('schemata gate: spawn vs fs closures', () => {

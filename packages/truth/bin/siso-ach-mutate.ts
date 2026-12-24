@@ -20,7 +20,8 @@
 //     every non-.ts file and the UTC date hash the same. A closure that touches the file system or can start a process
 //     is keyed on every file in the tree (fail closed). A command whose mutants all replay runs no baseline. Verdicts
 //     are written only after the run, when a re-hash shows the tree did not change under it.
-//   - Killer hints (<cache-dir>/killers.json): a killed mutant's first failing test name is kept; next time a clone run
+//   - Killer hints (mutants.killers.json beside mutants.json, which --name-killers writes, and <cache-dir>/killers.json, which knows
+//     better): a killed mutant's first failing test name is kept; next time a clone run
 //     tries just that test first (--test-name-pattern) and counts the kill only when the same pattern is green on the
 //     unmutated clone. A miss or a survivor falls back to the full command.
 //   - --only runs just the named mutants (the router's `kill-mutant` verify): baseline and mutant for those only.
@@ -62,7 +63,8 @@ import { mergeShares, SHARE_SCHEMA } from '../lib/ledger-shares.ts';
 import type { Status } from '../lib/ledger-shares.ts';
 
 const USAGE = 'usage: siso-ach-mutate.ts --repo DIR --invariants F --mutants F [--only ID,.. | --shard i/n | --merge F,..] [--out FILE|-] '
-  + '[--tree SHA] [--timeout SEC] [--kill-pattern RE] [--mode auto|clone|schemata] [--jobs N] [--cache-dir DIR | --no-cache] [--with-parent PID] [--json]';
+  + '[--tree SHA] [--timeout SEC] [--kill-pattern RE] [--mode auto|clone|schemata] [--jobs N] [--cache-dir DIR | --no-cache] [--with-parent PID] '
+  + '[--name-killers] [--json]';
 function usage(msg: string): never {
   console.error(`siso-ach-mutate: ${msg}\n${USAGE}`);
   process.exit(2);
@@ -83,6 +85,7 @@ try {
       only: { type: 'string' }, shard: { type: 'string' }, merge: { type: 'string' }, tree: { type: 'string' }, timeout: { type: 'string', default: '120' },
       'kill-pattern': { type: 'string' }, jobs: { type: 'string' }, mode: { type: 'string', default: 'auto' }, json: { type: 'boolean', default: false },
       'cache-dir': { type: 'string' }, 'no-cache': { type: 'boolean', default: false }, 'with-parent': { type: 'string' },
+      'name-killers': { type: 'boolean', default: false },
     },
   }).values;
 } catch (e) { usage(e instanceof Error ? e.message : String(e)); }
@@ -194,7 +197,25 @@ const inputsSha = sha256([sha256(readFileSync(invFile)), sha256(readFileSync(mut
 type Cached = { status: 'KILLED' | 'SURVIVED'; reason: string };
 const RUNNER_FILES = ['../bin/siso-ach-mutate.ts', '../lib/run.ts', '../lib/kill.ts', '../lib/harness.ts', '../lib/schemata-hook.ts',
   '../lib/fast-clone.ts', '../lib/strip.ts', '../lib/tiers.ts', '../lib/equivalence.ts', '../lib/tree.ts'];
-type CacheCtx = { keyOf: (m: Mutant, v: { abs: string; test: string }) => string; killers: Record<string, string>; allSha: string };
+/** Which test killed each mutant before, by mutant id. A file that is missing or unreadable names none: those run their full command. */
+function readKillers(file: string): Record<string, string> {
+  try {
+    const raw: unknown = parseJson(readFileSync(file, 'utf8'));
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return {};
+    return Object.fromEntries(Object.entries(raw as Record<string, unknown>).filter((e): e is [string, string] => typeof e[1] === 'string'));
+  } catch { return {}; }
+}
+/** The repo's own list, a row a mutant: `{ "id": .., "by": test name }`. As `id: name` it reads like keys and their secrets to a scanner. */
+const KILLERS = mutFile.replace(/(?:\.json)?$/, '.killers.json');
+function namedKillers(): Record<string, string> {
+  let raw: unknown;
+  try { raw = parseJson(readFileSync(KILLERS, 'utf8')); } catch { return {}; }
+  const rows: unknown[] = Array.isArray(raw) ? raw : [];
+  return Object.fromEntries(rows.flatMap((x): [string, string][] => (typeof x === 'object' && x !== null && 'id' in x && 'by' in x
+    && typeof x.id === 'string' && typeof x.by === 'string' ? [[x.id, x.by]] : [])));
+}
+const killers = { ...namedKillers(), ...(cacheDir === null ? {} : readKillers(join(cacheDir, 'killers.json'))) };
+type CacheCtx = { keyOf: (m: Mutant, v: { abs: string; test: string }) => string; allSha: string };
 function cacheSetup(dir: string): CacheCtx {
   const runnerSha = sha256(RUNNER_FILES.map((f) => sha256(readFileSync(fileURLToPath(new URL(f, import.meta.url))))).join('\n'));
   const files = treeHashes(repo), byPath = new Map(files);
@@ -216,18 +237,11 @@ function cacheSetup(dir: string): CacheCtx {
     }
     return k;
   };
-  let killers: Record<string, string> = {};
-  try {
-    const raw: unknown = parseJson(readFileSync(join(dir, 'killers.json'), 'utf8'));
-    if (typeof raw === 'object' && raw !== null && !Array.isArray(raw)) {
-      killers = Object.fromEntries(Object.entries(raw as Record<string, unknown>).filter((e): e is [string, string] => typeof e[1] === 'string'));
-    }
-  } catch { killers = {}; } // no hints yet (or an unreadable file): every mutant runs its full command
   const keyOf = (m: Mutant, v: { abs: string; test: string }): string => sha256(JSON.stringify([
     'ach-verdict-v1', process.version, process.arch, runnerSha, envKey, mode, kp ?? null, day,
     [m.id, m.file, m.search, m.replace, m.test], sha256(readFileSync(v.abs)), reachOf(v.test),
   ]));
-  return { keyOf, killers, allSha };
+  return { keyOf, allSha };
 }
 /** Write `body` to `file` through a rename, so a reader never sees half a verdict. */
 function atomicWrite(file: string, body: string): void {
@@ -412,7 +426,7 @@ try {
     }));
     /** The killer hint: a kill by the remembered test alone, counted only when that test is green unmutated. */
     const hinted = async (): Promise<RunResult | null> => {
-      const killer = cache?.killers[m.id];
+      const killer = killers[m.id];
       const cmd = killer === undefined ? null : withKiller(v.test, killer);
       if (cmd === null) return null;
       const r = await runClone(cmd, true);
@@ -465,9 +479,9 @@ try {
       pending.push([key, `${JSON.stringify({ status: got.status, reason: got.reason })}\n`]);
     }
     const killer = killedBy.get(i);
-    if (cache && killer) cache.killers[m.id] = killer;
+    if (killer) killers[m.id] = killer;
   }
-  if (cache && cacheDir !== null && killedBy.size > 0) pending.push([join(cacheDir, 'killers.json'), `${JSON.stringify(cache.killers, null, 2)}\n`]);
+  if (cache && cacheDir !== null && killedBy.size > 0) pending.push([join(cacheDir, 'killers.json'), `${JSON.stringify(killers, null, 2)}\n`]);
   cacheAllSha = cache?.allSha ?? null;
   for (const [cmd, b] of baseline) {
     cleanRuns.push({ test: cmd, exit: b.r.status, harnessOk: b.green, tests: b.harness.counts?.tests ?? null,
@@ -487,6 +501,10 @@ for (const [f, h] of liveBefore) {
 // Verdicts are cached only when the tree they were keyed on is still the tree after the run (no edit raced the copy).
 const sameTree = cacheAllSha !== null && treeSha(repo) === cacheAllSha;
 if (sameTree) for (const [file, body] of pending) atomicWrite(file, body);
+if (opt['name-killers'] === true) {
+  const named = Object.entries(killers).filter(([id]) => mutIds.has(id)).toSorted(([a], [b]) => (a < b ? -1 : 1));
+  atomicWrite(KILLERS, `[\n${named.map(([id, by]) => `  ${JSON.stringify({ id, by })}`).join(',\n')}\n]\n`);
+}
 
 const SCORED: ReadonlySet<Status> = new Set<Status>(['KILLED', 'SURVIVED', 'ERROR', 'STALE']);
 const rows = results.map((r) => {
