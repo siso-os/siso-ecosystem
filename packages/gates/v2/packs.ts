@@ -13,6 +13,10 @@ function linesOf(dir: string, name: string): string[] {
     return text === whole(dir, body) ? body.split('\n') : [];
   } catch { return []; }
 }
+/** None yet on the first run of a key. */
+function packsIn(dir: string): string[] {
+  try { return readdirSync(dir).filter((n) => n.endsWith('.pack.json')); } catch { return []; }
+}
 /** Written whole or not at all; a cache that cannot be written is only slower. */
 export function keep(path: string, text: string): boolean {
   try { writeFileWhole(path, text, { mode: 0o600 }); return true; } catch { return false; }
@@ -21,8 +25,7 @@ export function keep(path: string, text: string): boolean {
 export interface Packs { readonly get: (key: string) => unknown; readonly add: (learned: ReadonlyMap<string, unknown>) => void }
 export function openPacks(dir: string): Packs {
   const all = new Map<string, string>();
-  let names: string[] = [];
-  try { names = readdirSync(dir).filter((n) => n.endsWith('.pack.json')); } catch { /* the first run of this key */ }
+  const names = packsIn(dir);
   for (const name of names) for (const line of linesOf(dir, name)) all.set(line.slice(0, KEY), line);
   return {
     get: (key) => { const line = all.get(key); return line === undefined ? null : parseJson(line.slice(KEY + 1)); },
