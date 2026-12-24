@@ -10,7 +10,7 @@ import { FAST_START, listTree, treeKey } from '../packages/testloop/index.ts';
 import { KIT_ROOT, makeTmp, put, runTs } from '../test-support/support.ts';
 import {
   CACHE_KEY_FILE, certSteps, changedFiles, ciSteps, fastSteps, innerSteps, NEVER_CACHED, quickTypecheck,
-  prSteps, pushSteps, runOnce, siblingTests, stepEnv, steps as allSteps, typecheckTool,
+  prSteps, pushSteps, runOnce, siblingTests, startOrder, stepEnv, steps as allSteps, typecheckTool,
 } from './siso-check.ts';
 import type { Step } from './siso-check.ts';
 
@@ -401,6 +401,23 @@ test('runOnce caps concurrent heavy steps to floor(cores/2) without blocking lig
   const maxHeavy = Math.max(...peaks);
   assert.ok(maxHeavy <= heavyCap, `heavy concurrency ${maxHeavy} exceeded cap ${heavyCap}`);
   if (heavyCap >= 2) assert.ok(maxHeavy >= 2, `expected parallel heavy steps up to ${heavyCap}, saw ${maxHeavy}`);
+});
+
+test('no slot waits for a heavy step while a light one could run, the longest are begun first, and every step runs once', async (t) => {
+  const repo = makeTmp(t, 'slots'), slots = availableParallelism(), lights = ['light1', 'light2', 'light3'];
+  mkdirSync(join(repo, 'scratch'), { recursive: true });
+  // A heavy step ends once every light one has run: with a slot parked behind the cap, on a full house, none ever would.
+  const step = (name: string, waits: boolean): Step => ({ name, cmd: node([
+    "const fs = require('fs'), end = Date.now() + 10000, log = 'scratch/begun.log';", `fs.appendFileSync(log, '${name}\\n');`,
+    `const met = () => ${String(!waits || slots < 2)} || ${JSON.stringify(lights)}.every((l) => fs.readFileSync(log, 'utf8').split('\\n').includes(l));`,
+    'const tick = () => { if (met()) process.exit(0); if (Date.now() > end) process.exit(3); setTimeout(tick, 5); };', 'tick();'].join('\n')) });
+  const heavy = ['crater', 'oss-check (practice list)', 'gates', 'knip', 'knip-production', 'oxlint-typeaware', 'gitleaks', 'gold-suites'];
+  const list = [...lights.map((n) => step(n, false)), ...heavy.map((n) => step(n, true)), step('scar-guards', false), step('old-bugs', false)];
+  const { results } = await runOnce(repo, list, false);
+  assert.deepEqual(results.map((r) => [r.name, r.exit]), list.map((s) => [s.name, 0]));
+  const begun = readFileSync(join(repo, 'scratch/begun.log'), 'utf8').trim().split('\n');
+  assert.deepEqual(begun.toSorted(), list.map((s) => s.name).toSorted(), 'each once');
+  assert.deepEqual(startOrder(list).slice(0, 3).map((s) => s.name), ['gold-suites', 'old-bugs', 'scar-guards']);
 });
 
 test('cli: --help lists --cert and each preset flag dispatches its own step list', () => {

@@ -194,39 +194,39 @@ export async function runOnce(repo: string, list: readonly Step[], useCache: boo
   } finally { rmSync(own, { recursive: true, force: true }); }
 }
 
+const HEAVY = ['gold-suites', 'crater', 'oss-check (practice list)', 'gates', 'knip', 'knip-production', 'oxlint-typeaware', 'gitleaks'];
+/** The longest first: begun last, one of them ends the run alone. */
+export function startOrder(list: readonly Step[]): Step[] {
+  const first = ['gold-suites', 'old-bugs', 'scar-guards', ...HEAVY];
+  const rank = (s: Step): number => (first.includes(s.name) ? first.indexOf(s.name) : first.length);
+  return list.filter((s) => s.name !== 'bench').toSorted((a, b) => rank(a) - rank(b));
+}
+
 type Run = (s: Step) => Promise<StepResult>;
 async function runList(repo: string, list: readonly Step[], useCache: boolean, run: Run): Promise<{ results: StepResult[]; ms: number }> {
   const t0 = performance.now();
   const cacheFile = join(repo, '.out', 'gate-cache.json');
   const key = useCache ? cacheKey(repo) : null;
   const cache = key ? readCache(cacheFile) : { tree: null, green: {} };
-  const HEAVY_FIRST = ['gold-suites', 'crater', 'oss-check (practice list)', 'gates', 'knip', 'knip-production', 'oxlint-typeaware', 'gitleaks'];
-  const HEAVY_SET = new Set(HEAVY_FIRST);
-  const lptRank = (name: string): number => { const idx = HEAVY_FIRST.indexOf(name); return idx === -1 ? 99 : idx; };
   const runAll = async (fn: (s: Step) => Promise<StepResult>): Promise<StepResult[]> => {
     const order = new Map(list.map((s, i) => [s.name, i]));
-    const work = list.filter((s) => s.name !== 'bench').toSorted((a, b) => lptRank(a.name) - lptRank(b.name));
-    const slots = availableParallelism();
+    const work = startOrder(list), slots = availableParallelism(), par: StepResult[] = [];
     // Cap heavy whole-repo steps on constrained devices so typecheck/oxlint-typeaware/knip/gates do not thrash RAM or CPU.
     const heavyCap = Math.max(1, Math.floor(slots / 2));
     let heavyInFlight = 0;
-    const heavyWaiters: (() => void)[] = [];
-    async function acquireHeavy(): Promise<void> {
-      if (heavyInFlight < heavyCap) { heavyInFlight++; return; }
-      await new Promise<void>((res) => { heavyWaiters.push(res); });
-      heavyInFlight++;
+    // A slot takes the first step it may start now. It ends when only heavy ones are left at the cap: the slots running those take them.
+    const take = (): Step | undefined => {
+      const i = work.findIndex((w) => heavyInFlight < heavyCap || !HEAVY.includes(w.name));
+      return i < 0 ? undefined : work.splice(i, 1)[0];
+    };
+    async function slot(): Promise<void> {
+      for (let s = take(); s; s = take()) {
+        const weight = HEAVY.includes(s.name) ? 1 : 0;
+        heavyInFlight += weight;
+        try { par.push(await fn(s)); } finally { heavyInFlight -= weight; }
+      }
     }
-    function releaseHeavy(): void {
-      heavyInFlight--;
-      const next = heavyWaiters.shift();
-      if (next) next();
-    }
-    async function runItem(s: Step): Promise<StepResult> {
-      if (!HEAVY_SET.has(s.name)) return fn(s);
-      await acquireHeavy();
-      try { return await fn(s); } finally { releaseHeavy(); }
-    }
-    const par = await mapBounded(work, slots, runItem);
+    await mapBounded(Array.from({ length: slots }), slots, slot);
     const solo = list.find((s) => s.name === 'bench');
     const all = solo ? [...par, await fn(solo)] : par;
     return all.toSorted((a, b) => (order.get(a.name) ?? 999) - (order.get(b.name) ?? 999));
