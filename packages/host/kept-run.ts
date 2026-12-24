@@ -3,7 +3,7 @@
 // in it, a file that is not there counts as not there. When one of them cannot be named, there is no key and the program runs.
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, unlinkSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, join, relative } from 'node:path'
+import { dirname, join } from 'node:path'
 import { isRecord, mayAskMemory, parseJson, sha256, writeFileWhole } from '../contract/contract.api.ts'
 import { findOnPath, programId } from './tool-probe.ts'
 
@@ -20,19 +20,19 @@ export interface Kept { readonly said: Said | null; readonly keep: (said: Said) 
 const DAYS = 14
 const nothing: Kept = { said: null, keep: () => false } // no key: the program runs each time
 
-/** Every file under `dir` as [path, what `of` says of it]. Null when a folder in it is a link: that may lead anywhere. */
+/** Every file under `dir`: its path and what `of` says of it. Null when a folder in it is a link: that may lead anywhere. */
 function under(dir: string, of: (path: string) => string): string[] | null {
   const out: string[] = []
-  for (const e of readdirSync(dir, { withFileTypes: true }).toSorted((a, b) => (a.name < b.name ? -1 : 1))) {
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
     const p = join(dir, e.name)
     if (e.isDirectory()) {
       const deeper = under(p, of)
       if (deeper === null) return null
       out.push(...deeper)
     } else if (statSync(p, { throwIfNoEntry: false })?.isDirectory()) return null
-    else out.push(p, of(p))
+    else out.push(`${p}\0${of(p)}`)
   }
-  return out
+  return out.toSorted() // each folder has its own order
 }
 const stamp = (p: string): string => {
   const s = lstatSync(p, { bigint: true })
@@ -59,17 +59,17 @@ function keyOf(a: Asked): string | null {
   const started = (a.starts ?? []).map((name) => { const p = findOnPath(name, a.env['PATH'] ?? ''); return p === null ? 'none' : identity(p, a.env) })
   if (started.includes(null)) return null
   const read: (string | null)[] = a.reads.flatMap((p) => {
-    const s = statSync(p, { throwIfNoEntry: false }), all = s?.isDirectory() ? under(p, bytes) : [p, bytes(p)]
-    return all === null ? [null] : all.map((x) => (x.startsWith(`${a.cwd}/`) ? relative(a.cwd, x) : x))
+    const s = statSync(p, { throwIfNoEntry: false }), all = s?.isDirectory() ? under(p, bytes) : [`${p}\0${bytes(p)}`]
+    return all === null ? [null] : all.map((x) => (x.startsWith(`${a.cwd}/`) ? x.slice(a.cwd.length) : x))
   })
   if (read.includes(null)) return null
-  const heard = Object.entries(a.env).filter(([k]) => a.hears.test(k)).toSorted(([x], [y]) => (x < y ? -1 : 1))
-  return sha256(JSON.stringify(['kept-run/1', program, started, a.args, read, heard]))
+  const heard = Object.entries(a.env).filter(([k]) => a.hears.test(k)).map(([k, v]) => `${k}=${v ?? ''}`).toSorted()
+  return sha256(JSON.stringify([program, started, a.args, read, heard]))
 }
 
 function readSaid(file: string): Said | null {
   try {
-    const v = parseJson(readFileSync(file, 'utf8'))
+    const v = parseJson(String(readFileSync(file)))
     return isRecord(v) && typeof v['status'] === 'number' && typeof v['stdout'] === 'string' && typeof v['stderr'] === 'string'
       ? { status: v['status'], stdout: v['stdout'], stderr: v['stderr'] } : null
   } catch { return null }

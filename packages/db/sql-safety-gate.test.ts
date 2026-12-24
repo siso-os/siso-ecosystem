@@ -86,6 +86,7 @@ describe('sql-safety-gate', () => {
     const kept = (): number => readdirSync(join(home, 'siso/kept-runs')).length
     const first = ask()
     assert.deepEqual([first.exit, kept()], [0, 2])
+    writeFileSync(join(repo, 'notes.md'), 'none of their business\n')
     assert.deepEqual([ask(), kept()], [first, 2])
     writeFileSync(join(repo, 'db/migrations/0239_index.sql'), 'CREATE INDEX made ON sessions (epoch);\n')
     const index = ask()

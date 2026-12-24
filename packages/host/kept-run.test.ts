@@ -40,6 +40,7 @@ const changes: Readonly<Record<string, (dir: string, tool: string, ask: Asked) =
   'settings that were not there': (dir) => { writeFileSync(join(dir, 'repo/.checker.toml'), ''); return {} },
   'the program itself': (_, tool) => { appendFileSync(join(tool, 'bin.js'), '\n'); return {} },
   'a part of the program': (_, tool) => { appendFileSync(join(tool, 'node_modules/part/index.js'), '\n'); return {} },
+  'a part of the program, its size as before': (_, tool) => { writeFileSync(join(tool, 'node_modules/part/index.js'), 'y\n'); return {} },
   'its words': () => ({ args: ['check', '--weak'] }),
   'a name it listens to': (_dir, _tool, ask) => ({ env: { ...ask.env, CHECKER_LEVEL: 'low' } }),
   'a program it starts appears': (dir, _tool, ask) => {
@@ -67,6 +68,10 @@ test('no key, no memory: a loose script, a folder behind a link, a helper that i
   assert.equal(keptRun({ ...ask, bin: loose }).keep(said), false)
   assert.equal(keptRun({ ...ask, bin: null }).keep(said), false)
   assert.equal(keptRun({ ...ask, starts: ['shim'], env: { ...ask.env, PATH: `${dir}:${ask.env['PATH'] ?? ''}` } }).keep(said), false)
+  writeFileSync(join(dir, 'package.json'), '{}')
+  assert.equal(keptRun({ ...ask, bin: loose }).keep(said), false, 'a folder with a package.json is no package')
+  symlinkSync(join(dir, 'nowhere'), join(dir, 'repo/rules/dangling'))
+  assert.equal(keptRun(ask).keep(said), true, 'a link that leads nowhere is a file that is not there')
   symlinkSync(dir, join(dir, 'repo/rules/link'))
   assert.equal(keptRun(ask).keep(said), false)
 })
@@ -84,12 +89,14 @@ test('not kept: an answer without an end, one that names the folder; not asked: 
 
 test('a kept answer that cannot be read is no answer; an old one goes', (t) => {
   const { dir, ask } = setUp(t), store = join(dir, '.cache/siso/kept-runs')
+  assert.equal(keptRun({ ...ask, env: { ...ask.env, XDG_CACHE_HOME: join(dir, 'repo/rules/a.yml') } }).keep(said), false, 'nowhere to write')
+  assert.equal(keptRun({ ...ask, args: ['other'] }).keep(said), true)
   put(store, { 'old.json': '{}' })
   utimesSync(join(store, 'old.json'), new Date(0), new Date(0))
   assert.equal(keptRun(ask).keep(said), true)
-  const [file = '', ...more] = readdirSync(store)
-  assert.deepEqual(more, [])
-  writeFileSync(join(store, file), readFileSync(join(store, file), 'utf8').slice(0, 20))
+  const names = readdirSync(store)
+  assert.deepEqual([names.length, names.includes('old.json')], [2, false])
+  for (const n of names) writeFileSync(join(store, n), readFileSync(join(store, n), 'utf8').slice(0, 20))
   assert.equal(keptRun(ask).said, null)
 })
 
