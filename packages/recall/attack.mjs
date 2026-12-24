@@ -1,6 +1,6 @@
 // node attack.mjs <recorder> <holds> <play>: runs a program, plants one change, runs it again, and asks what the store would have said.
 // Each planted change must be noticed ("would" never appears). The controls change nothing that counts and must be found the same.
-import { spawnSync } from 'node:child_process'; import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'; import { join } from 'node:path';
+import { spawn } from 'node:child_process'; import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'; import { join } from 'node:path';
 const [rec, holds, play] = process.argv.slice(2), top = mkdtempSync('/tmp/recall-attack-'), HOOK = join(import.meta.dirname, 'hook.ts'), rows = [];
 const node = (code) => [process.execPath, '-e', code], sh = (code) => ['/bin/sh', '-c', code];
 /** cmd; plant(dir) between the runs; o.env2 for the second run; o.same: a control; o.never: must not even be kept. */
@@ -29,14 +29,17 @@ const C = {
   'a server': { cmd: node('const s=require("net").createServer().listen(0,()=>{console.log(s.address().port);s.close()})'), never: true }, 'killed by a signal': { cmd: sh('kill -9 $$'), never: true }, 'something left running': { cmd: sh('sleep 3 >/dev/null 2>&1 & echo started'), never: true },
   'a folder moved': { cmd: sh('mv dir dir2'), plant: (d) => renameSync(`${d}/dir2`, `${d}/dir`), never: true }, 'writes outside its folder': { cmd: sh('echo 1 > /tmp/recall-outside; rm /tmp/recall-outside'), never: true },
 };
-let bad = 0, n = 0;
-for (const [name, c] of Object.entries(C)) {
-  const t = join(top, String(n++)), d = join(t, 'w'), rep = join(t, 'report'); mkdirSync(d, { recursive: true });
+let bad = 0;
+const all = Object.entries(C); let next = 0;
+// Four cases at a time, each in a folder, a store and a process of its own; the two runs of one case stay one after the other.
+async function lane() { while (next < all.length) { const at = next++, [name, c] = all[at];
+  const t = join(top, String(at)), d = join(t, 'w'), rep = join(t, 'report'); mkdirSync(d, { recursive: true });
   writeFileSync(`${d}/in`, 'one'); writeFileSync(`${d}/gone`, 'x'); writeFileSync(`${d}/tool`, '#!/bin/sh\necho one\n', { mode: 0o755 }); symlinkSync('in', `${d}/link`); mkdirSync(`${d}/dir`); writeFileSync(`${d}/dir/f`, 'f'); c.pre?.(d);
-  const run = (env, input) => spawnSync(process.execPath, ['--import', HOOK, '-e', `const r=require('child_process').spawnSync(${JSON.stringify(c.cmd[0])},${JSON.stringify(c.cmd.slice(1))},{cwd:${JSON.stringify(d)},env:${JSON.stringify({ PATH: '/usr/bin:/bin', ...env })}${input ? `,input:${JSON.stringify(input)}` : ''}});process.stdout.write(String(r.status)+r.stdout+r.stderr)`],
-    { encoding: 'utf8', env: { ...process.env, TMPDIR: t, SISO_RECALL: 'shadow', SISO_RECALL_RECORDER: rec, SISO_RECALL_HOLDS: holds, SISO_RECALL_PLAY: play, SISO_RECALL_STORE: join(t, 'store'), SISO_RECALL_REPORT: rep } });
-  const a = run(c.env, c.input); c.plant?.(d); const b = run(c.env2 ?? c.env, c.input2 ?? c.input), lines = existsSync(rep) ? readFileSync(rep, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [], [one = {}, two = {}] = lines;
+  const run = (env, input) => new Promise((done) => { let stderr = ''; const p = spawn(process.execPath, ['--import', HOOK, '-e', `const r=require('child_process').spawnSync(${JSON.stringify(c.cmd[0])},${JSON.stringify(c.cmd.slice(1))},{cwd:${JSON.stringify(d)},env:${JSON.stringify({ PATH: '/usr/bin:/bin', ...env })}${input ? `,input:${JSON.stringify(input)}` : ''}});process.stdout.write(String(r.status)+r.stdout+r.stderr)`],
+    { stdio: ['ignore', 'ignore', 'pipe'], timeout: 30_000, env: { ...process.env, TMPDIR: t, SISO_RECALL: 'shadow', SISO_RECALL_RECORDER: rec, SISO_RECALL_HOLDS: holds, SISO_RECALL_PLAY: play, SISO_RECALL_STORE: join(t, 'store'), SISO_RECALL_REPORT: rep } }); p.stderr.on('data', (d) => { stderr += d; }); p.on('close', () => done({ stderr })); });
+  const a = await run(c.env, c.input); c.plant?.(d); const b = await run(c.env2 ?? c.env, c.input2 ?? c.input), lines = existsSync(rep) ? readFileSync(rep, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [], [one = {}, two = {}] = lines;
   const ok = lines.length === 2 && (c.same ? two.would === true && !two.WRONG : c.never ? !one.kept && !two.would : !two.would); if (!ok) bad++;
-  rows.push(`${ok ? 'ok ' : 'BAD'} ${name}: ${one.kept ? 'kept' : `not kept (${(one.not ?? ['?'])[0]})`}, then ${two.WRONG ? `WRONG ${two.WRONG}` : two.would ? 'same' : 'run'}${lines.length === 2 ? '' : ` | ${(a.stderr + b.stderr).slice(0, 400)}`}`);
-}
+  rows[at] = `${ok ? 'ok ' : 'BAD'} ${name}: ${one.kept ? 'kept' : `not kept (${(one.not ?? ['?'])[0]})`}, then ${two.WRONG ? `WRONG ${two.WRONG}` : two.would ? 'same' : 'run'}${lines.length === 2 ? '' : ` | ${(a.stderr + b.stderr).slice(0, 400)}`}`;
+} }
+await Promise.all([lane(), lane(), lane(), lane()]);
 console.log(rows.join('\n')); console.log(`${rows.length} cases, ${bad} bad`); rmSync(top, { recursive: true, force: true }); process.exitCode = bad ? 1 : 0;
