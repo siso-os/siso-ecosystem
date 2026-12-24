@@ -24,10 +24,11 @@ function world(t: TestContext, name: Name): { program: string; tree: string } {
   put(tree, {
     'tsconfig.json': `{
   "compilerOptions": { "target": "es2023", "module": "nodenext", "types": [], "noEmit": true, "allowImportingTsExtensions": true,
+    "singleThreaded": true,
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "exactOptionalPropertyTypes": true,
-    "lib": ["es2023"],
+    "lib": ["es5", "es2015.core", "es2023.array"],
     "noUnusedLocals": true
   },
   "include": ["**/*.ts"],
