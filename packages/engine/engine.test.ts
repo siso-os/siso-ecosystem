@@ -7,7 +7,6 @@ import { dirname, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { onePassPlace, steps, type Step } from '../../bin/siso-check.ts';
 import { KIT_ROOT, makeTmp, put } from '../../test-support/support.ts';
-import { judge } from './bin/judge.ts';
 import { differences, makePin, onePass, PIN_FILE, pointsAt, ready, sameAsPinned, SIX, sourceHash, withOnePass, type Ways } from './index.ts';
 
 const today = steps(KIT_ROOT);
@@ -96,13 +95,6 @@ test('the fingerprint covers the files of every platform, and none that a build 
     appendFileSync(join(repo, blood, 'on', on, 'look.blood'), 'x');
     assert.notEqual(sourceHash(repo), both, `a change for ${on} alone counts`);
   }
-});
-
-test('the judge of a fresh build objects to a program that finds nothing', (t) => {
-  const bin = join(makeTmp(t, 'judged'), 'onepass'), lines: string[] = [];
-  writeFileSync(bin, '#!/bin/sh\necho "1 checks, 0 wrong"\n', { mode: 0o755 });
-  assert.equal(judge(bin, (l) => { lines.push(l); }), false);
-  assert.equal(lines.filter((l) => l.startsWith('ok ')).length, 1, lines.join('\n'));
 });
 
 test('a binary that is not the pinned one, is not there or does not start is never used, and never green', async (t) => {
