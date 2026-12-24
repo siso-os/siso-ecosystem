@@ -11,7 +11,7 @@ import { runV2 } from './engine.ts';
 // Use fresh processes so a worker edit changes the loaded module, without modifying the real kit.
 function isolatedKit(root: string): string {
   const kit = join(root, 'kit');
-  for (const path of ['package.json', 'sgconfig.yml', 'packages/gates', 'packages/lint', 'packages/contract', 'packages/scan']) {
+  for (const path of ['package.json', 'sgconfig.yml', 'packages/gates', 'packages/lint', 'packages/contract', 'packages/scan', 'packages/engine']) {
     cpSync(new URL('../../../' + path, import.meta.url), join(kit, path), { recursive: true });
   }
   const bin = join(kit, 'node_modules/.bin');

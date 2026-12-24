@@ -138,7 +138,7 @@ function kitCopy(t: TestContext): { kit: string; repo: string; dir: string } {
   const root = mkdtempSync(join(tmpdir(), 'lint-owners-kit-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const kit = join(root, 'kit')
-  for (const p of ['package.json', 'packages/gates', 'packages/lint', 'packages/contract', 'packages/scan']) {
+  for (const p of ['package.json', 'packages/gates', 'packages/lint', 'packages/contract', 'packages/scan', 'packages/engine']) {
     // dereference: a symlinked source must become a real copy, or a planted rule would write through into the real kit.
     cpSync(new URL('../../../' + p, import.meta.url), join(kit, p), { recursive: true, dereference: true })
   }
@@ -201,6 +201,10 @@ test('editing 1 rule or config byte invalidates every entry; a new rule fires on
   const beforeSg = kitRun(kit, repo, dir).key
   writeFileSync(sg, readFileSync(sg, 'utf8') + '\n')
   assert.notEqual(kitRun(kit, repo, dir).key, beforeSg, 'a 1-byte sgconfig edit changes the key')
+  const pin = join(kit, 'packages/engine/pin.json')
+  const beforePin = kitRun(kit, repo, dir).key
+  writeFileSync(pin, readFileSync(pin, 'utf8') + '\n')
+  assert.notEqual(kitRun(kit, repo, dir).key, beforePin, 'another engine changes the key')
 })
 
 test('an unidentifiable native tool (NAPI override) disables the cache instead of guessing', (t) => {
