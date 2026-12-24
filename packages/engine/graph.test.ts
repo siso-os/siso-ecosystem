@@ -9,7 +9,8 @@ const TEXT = JSON.stringify({ nodes: ['a.ts', 'b.ts'], others: ['c.json'], specs
   edges: [0, 1, 3, 7, 0, 1, 2, 0, 1, 1], broken: [1, 2, 9, 0, 2, 4], opaque: [0, 12, 1, 13] });
 const GRAPH = {
   files: ['a.ts', 'b.ts'],
-  edges: [{ from: 'a.ts', to: 'b.ts', kind: 'reexport-type', line: 7, spec: './b.ts' }, { from: 'b.ts', to: 'c.json', kind: 'static', line: 1, spec: './c.json' }],
+  edges: [{ from: 'a.ts', to: 'b.ts', kind: 'reexport-type', line: 7, spec: './b.ts' },
+    { from: 'b.ts', to: 'c.json', kind: 'static', line: 1, spec: './c.json' }],
   broken: [{ from: 'b.ts', spec: './gone.ts', line: 9 }, { from: 'a.ts', spec: './gone.ts', line: 4 }],
   opaque: [{ from: 'a.ts', spec: '<non-literal import()>', line: 12 }, { from: 'b.ts', spec: '<non-literal import()>', line: 13 }],
 };

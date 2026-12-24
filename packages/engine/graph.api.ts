@@ -37,7 +37,8 @@ export function readGraph(text: string): ModuleGraph {
 
 /** `bin`: the program from `onePass`. */
 export function moduleGraph(bin: string, root: string, words: GraphWords = {}, env: NodeJS.ProcessEnv = process.env): ModuleGraph {
-  const args = Object.entries({ skip: words.skip ?? [], unnamed: words.unnamed ?? [] }).filter(([, l]) => l.length > 0).map(([k, l]) => `--${k}=${l.join(',')}`);
+  const said = Object.entries({ skip: words.skip ?? [], unnamed: words.unnamed ?? [] }).filter(([, l]) => l.length > 0);
+  const args = said.map(([k, l]) => `--${k}=${l.join(',')}`);
   const r = spawnSync(bin, ['live', 'graph', root, ...args], { encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'pipe'], env });
   if (r.status !== 0) throw new Error(`no module graph of ${root}: ${r.stderr || String(r.error ?? r.status)}`);
   return readGraph(r.stdout);

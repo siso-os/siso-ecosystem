@@ -23,13 +23,21 @@ const FORMS: readonly (readonly [string, string | null])[] = [
 ];
 interface Item { form: number; spec: string; to: string | null | undefined }
 type Model = Map<string, Item[]>;
-const PACK = { 'lib/one/package.json': { name: '@made/one', exports: { '.': './index.ts', './*': './src/*.ts', './deep/*': { types: './no.ts', import: './deep/*.ts' } } },
+const PACK = {
+  'lib/one/package.json': { name: '@made/one', exports: {
+    '.': './index.ts', './*': './src/*.ts', './deep/*': { types: './no.ts', import: './deep/*.ts' },
+  } },
   'lib/two/package.json': { name: 'two', main: './main.ts' }, 'lib/three/package.json': { name: 'three' }, 'lib/fixtures/package.json': { name: 'zod' } };
 /** Specifiers that mean the same whatever the tree holds. undefined: outside the repo; null: a file that is not there. */
-const FIXED: readonly (readonly [string, string | null | undefined])[] = [['node:fs', undefined], ['zod', undefined], ['@other/x', undefined], ['../../../../../../../up.ts', undefined],
-  ['./gone.ts', null], ['/abs.ts', null], ['@made/one/nope', null], ['./facts.json', null]];
-const NAMED: readonly (readonly [string, string])[] = [['@made/one', 'lib/one/index.ts'], ['@made/one/a', 'lib/one/src/a.ts'], ['@made/one/deep/b', 'lib/one/deep/b.ts'],
-  ['two', 'lib/two/main.ts'], ['three', 'lib/three/index.ts'], ['three/x', 'lib/three/x.tsx']];
+const FIXED: readonly (readonly [string, string | null | undefined])[] = [
+  ['node:fs', undefined], ['zod', undefined], ['@other/x', undefined],
+  ['../../../../../../../up.ts', undefined],
+  ['./gone.ts', null], ['/abs.ts', null], ['@made/one/nope', null], ['./facts.json', null],
+];
+const NAMED: readonly (readonly [string, string])[] = [
+  ['@made/one', 'lib/one/index.ts'], ['@made/one/a', 'lib/one/src/a.ts'], ['@made/one/deep/b', 'lib/one/deep/b.ts'],
+  ['two', 'lib/two/main.ts'], ['three', 'lib/three/index.ts'], ['three/x', 'lib/three/x.tsx'],
+];
 
 const textOf = (items: readonly Item[]): string => `${items.map((i) => (FORMS[i.form]?.[0] ?? '').replaceAll('X', i.spec)).join('\n')}\n`;
 
@@ -73,7 +81,9 @@ function judge(answers: Readonly<Record<string, Answer>>, rounds: number, seed: 
   /** What is written is one of several specifiers node would take to the same file. */
   const toward = (from: string, to: string): Item => {
     const r = relative(dirname(from), to), near = r.startsWith('.') ? r : `./${r}`;
-    const ways = [near, near.replace(/\.(?:tsx?|mts)$/, ''), ...(/\.tsx?$/.test(near) ? [near.replace(/\.tsx?$/, '.js')] : []), ...(to.endsWith('/index.ts') && near !== './index.ts' ? [near.replace('/index.ts', '')] : [])];
+    const ways = [near, near.replace(/\.(?:tsx?|mts)$/, '')];
+    if (/\.tsx?$/.test(near)) ways.push(near.replace(/\.tsx?$/, '.js'));
+    if (to.endsWith('/index.ts') && near !== './index.ts') ways.push(near.replace('/index.ts', ''));
     return { form: rnd(FORMS.length), spec: pick(ways), to };
   };
   const item = (from: string): Item => {
@@ -89,23 +99,32 @@ function judge(answers: Readonly<Record<string, Answer>>, rounds: number, seed: 
   const other = (): void => { const f = pick([...m.keys()]); (m.get(f) ?? []).splice(rnd(4), rnd(2), item(f)); write(f); };
   const changes: readonly (() => void)[] = [add, other, other, other,
     () => { const f = pick([...m.keys()]); m.delete(f); rmSync(join(root, f)); },
-    () => { const f = pick([...m.keys()]), to = born(); if (free(to)) { m.set(to, []); m.delete(f); renameSync(join(root, f), join(root, to)); write(to); } },
+    () => {
+      const f = pick([...m.keys()]), to = born();
+      if (free(to)) { m.set(to, []); m.delete(f); renameSync(join(root, f), join(root, to)); write(to); }
+    },
     // the same lines in another order: the size stays what it was
     () => { const f = pick([...m.keys()].filter((k) => (m.get(k)?.length ?? 0) > 1)); m.set(f, (m.get(f) ?? []).toReversed()); write(f); },
-    () => { put(`${pick(['app', 'lib'])}/left-out/n${rnd(9)}.ts`, "import './nothing.ts';\n"); }, () => { put(`app/note${rnd(9)}.md`, "import './x.ts'\n"); }, () => undefined];
+    () => { put(`${pick(['app', 'lib'])}/left-out/n${rnd(9)}.ts`, "import './nothing.ts';\n"); },
+    () => { put(`app/note${rnd(9)}.md`, "import './x.ts'\n"); }, () => undefined];
   try {
     for (const [f, v] of Object.entries(PACK)) put(f, JSON.stringify(v));
     for (const [, f] of NAMED) { m.set(f, []); write(f); }
     m.set('app/index.ts', []);
     write('app/index.ts');
-    for (const [i] of FORMS.entries()) { const f = `app/form${i}.ts`; m.set(f, [{ form: i, spec: './index.ts', to: 'app/index.ts' }, { form: i, spec: './gone.ts', to: null }]); write(f); }
+    for (const [i] of FORMS.entries()) {
+      const f = `app/form${i}.ts`;
+      m.set(f, [{ form: i, spec: './index.ts', to: 'app/index.ts' }, { form: i, spec: './gone.ts', to: null }]);
+      write(f);
+    }
     for (let i = 0; i < 40; i++) add();
     for (let r = 0; r <= rounds; r++) {
       if (r > 0) pick(changes)();
       const want = truth(m);
       for (const [name, answer] of Object.entries(answers)) {
         const got = answer(root, m), more = got.filter((x) => !want.includes(x)), less = want.filter((x) => !got.includes(x));
-        if (more.length + less.length > 0 || got.length !== want.length) return { round: r, wrong: `${name}: too much ${more.slice(0, 3).join(' | ')}; missing ${less.slice(0, 3).join(' | ')}` };
+        if (more.length + less.length === 0 && got.length === want.length) continue;
+        return { round: r, wrong: `${name}: too much ${more.slice(0, 3).join(' | ')}; missing ${less.slice(0, 3).join(' | ')}` };
       }
     }
     return { round: rounds, wrong: '' };
@@ -114,7 +133,8 @@ function judge(answers: Readonly<Record<string, Answer>>, rounds: number, seed: 
 
 const BIN = process.env['ONEPASS_BIN'] ?? '', ROUNDS = Number(process.env['JUDGE_ROUNDS'] ?? 200), SEED = Number(process.env['JUDGE_SEED'] ?? 1);
 
-test('the module graph of this build is the tree it was given, kept and from zero, after every change', { skip: BIN === '' && 'no build to judge' }, async () => {
+const skip = BIN === '' && 'no build to judge';
+test('the module graph of this build is the tree it was given, kept and from zero, after every change', { skip }, async () => {
   const dir = mkdtempSync('/tmp/sg-s'), env = { ...process.env, SISO_LIVE_DIR: dir }, words = { skip: ['left-out'], unnamed: ['fixtures'] };
   const server = spawn(BIN, ['live', 'serve'], { env, stdio: ['ignore', 'ignore', 'pipe'] });
   await new Promise<void>((done) => { server.once('exit', () => { done(); }); server.stderr.once('data', () => { done(); }); });
@@ -135,7 +155,8 @@ test('the judge objects to an answer that stopped moving, and to one that lost a
   const stale = judge({ stale: (_, m) => (old ??= truth(m)) }, 60, 3);
   assert.ok(stale.wrong !== '' && stale.round > 0, `stale: ${JSON.stringify(stale)}`);
   for (const lost of ['type ', 'reexport ', 'url ', 'opaque ', 'broken ', 'dynamic ', 'file ']) {
-    const blind = judge({ blind: (_, m) => { const t = truth(m), i = t.findIndex((x) => x.startsWith(lost)); return t.filter((_x, k) => k !== i); } }, 60, 3);
+    const without: Answer = (_, m) => { const t = truth(m), i = t.findIndex((x) => x.startsWith(lost)); return t.filter((_x, k) => k !== i); };
+    const blind = judge({ blind: without }, 60, 3);
     assert.match(blind.wrong, new RegExp(`missing ${lost}`), lost);
   }
 });
