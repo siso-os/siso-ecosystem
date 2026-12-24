@@ -14,7 +14,7 @@ const node = (file: string, ...args: string[]): { status: number | null; out: st
   const r = spawnSync(process.execPath, [join(import.meta.dirname, file), ...args], { encoding: 'utf8', cwd: dir });
   return { status: r.status, out: r.stdout, err: r.stderr };
 };
-const skip = (...args: string[]): { status: number | null; out: string; err: string } => node('siso-proved-skip.ts', ...args);
+const skip = (...args: string[]): { status: number | null; out: string; err: string } => node('./siso-proved-skip.ts', ...args);
 
 test('siso-proved-skip: the exit code is the command\'s, and it says what a skip would have done', () => {
   for (const bad of [[], ['store'], ['store', '--'], ['store', 'true', 'x']]) {
@@ -40,13 +40,13 @@ test('race-holds: the proved program and the plain code agree, and a program tha
   const liar = join(dir, 'liar'), dead = join(dir, 'dead');
   writeFileSync(liar, `#!${process.execPath}\nprocess.stdin.resume().on('end', () => console.log('1'.repeat(100000)));\n`, { mode: 0o755 });
   writeFileSync(dead, '#!/bin/sh\ncat > /dev/null\n', { mode: 0o755 });
-  const caught = node('race-holds.ts', liar), said = JSON.parse(caught.out) as Record<string, unknown>;
+  const caught = node('./race-holds.ts', liar), said = JSON.parse(caught.out) as Record<string, unknown>;
   assert.deepEqual([caught.status, said['status'], said['asked'], said['answered'], said['skip']], [1, 0, 100_000, 100_000, 100_000]);
   assert.equal(said['apart'], 70_756);
-  assert.equal(node('race-holds.ts', dead).status, 1);
+  assert.equal(node('./race-holds.ts', dead).status, 1);
   const program = provedHere();
   if (program !== null) {
-    const right = node('race-holds.ts', program);
+    const right = node('./race-holds.ts', program);
     assert.deepEqual([right.status, JSON.parse(right.out).apart, JSON.parse(right.out).skip], [0, 0, 29_244]);
   }
 });

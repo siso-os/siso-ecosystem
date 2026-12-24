@@ -94,13 +94,13 @@ test('a file that is not now what the run met was changed meanwhile', () => {
     return [(Number(s.mode) >> 12).toString(16), (Number(s.mode) & 0o7777).toString(8), s.size, at(s.mtimeNs), at(s.ctimeNs), s.ino].join(':');
   };
   const then = met(f), changed = (...lines: string[]): string[] => changedMeanwhile(readTrace(lines.join('\n'), open));
-  const read_ = `O\t${then}\t${f}`, asked = `S\t${then}\t${f}`, times = `M\t-\t${f}`, folder = `S\t${met(dir)}\t${dir}`;
-  assert.deepEqual(changed(read_, asked, times, folder), []);
+  const readBack = `O\t${then}\t${f}`, asked = `S\t${then}\t${f}`, times = `M\t-\t${f}`, folder = `S\t${met(dir)}\t${dir}`;
+  assert.deepEqual(changed(readBack, asked, times, folder), []);
   assert.deepEqual(changed(`A\t-\t${g}`), []);
   writeFileSync(g, 'new');
   assert.deepEqual(changed(`A\t-\t${g}`), [g], 'it was not there');
   utimesSync(f, 6, 6);
-  assert.deepEqual([changed(read_), changed(asked), changed(asked, times), changed(folder)], [[f], [], [f], []], 'only the times are others');
+  assert.deepEqual([changed(readBack), changed(asked), changed(asked, times), changed(folder)], [[f], [], [f], []], 'only the times are others');
   writeFileSync(f, 'longer');
   assert.deepEqual(changed(asked), [f], 'its size is another');
   symlinkSync(f, join(dir, 'way'));
