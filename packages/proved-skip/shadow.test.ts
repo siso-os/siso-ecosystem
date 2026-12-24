@@ -32,12 +32,13 @@ test('the proved program answers here, and what it does not say, or says against
   const program = provedHere(), row = (state: number): Uint8Array => Uint8Array.from({ length: 65 }, (_, i) => i > 32 ? state : 1);
   const asked = [[1, 1], [1, 2], [0, 0]] as const, want = [true, false, false];
   assert.deepEqual(program === null ? want : asked.map(([kept, now]) => provedSays(program, row(kept), row(now))), want);
-  if (recorder === null) return;
   const liar = join(dir, 'liar'), dead = join(dir, 'dead');
   writeFileSync(liar, '#!/bin/sh\ncat > /dev/null\necho 0\n', { mode: 0o755 }); writeFileSync(dead, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
-  const by = (p: string | null): Shadow => shadow(join(dir, 'store'), recorder, ['true'], env, p);
-  assert.deepEqual([by(program), by(program), by(liar), by(dead), by(join(dir, 'none')), by(null)].map((s) => `${s.would} ${String(s.apart)}`),
-    ['run false', `${program === null ? 'run' : 'skip'} false`, 'run true', 'run false', 'run false', 'run false']);
+  const by = (p: string | null): Shadow | null => recorder === null ? null : shadow(join(dir, 'store'), recorder, ['true'], env, p);
+  const got = [by(program), by(program), by(liar), by(dead), by(join(dir, 'none')), by(null)];
+  expect(got, ['run 0 kept', 'skip 0 kept', 'run 0 kept', 'run 0 kept', 'run 0 kept', 'run 0 kept']);
+  // Only the liar is told apart, and only where there is a proved program to compare with or a stand-in for one.
+  assert.deepEqual(got.map((s) => s?.apart ?? false), [false, false, linux, false, false, false]);
 });
 
 test('what no one can ask again keeps a run from being skipped, whoever looks at it', () => {
