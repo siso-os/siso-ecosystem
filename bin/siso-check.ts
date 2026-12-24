@@ -4,7 +4,7 @@
 //   siso-check.ts --fast <file>...        typecheck + oxlint + ast-grep on the files, then their sibling tests
 //   siso-check.ts --inner                 the fast clock: typecheck, oxlint, ast-grep-scan, gates (--full: default)
 //   siso-check.ts --push                  before a push: every wall but bench; proofs checked fresh
-//   siso-check.ts --ci                    CI's heavy job: every wall but gold-suites (its test:cold runs them); proofs fresh
+//   siso-check.ts --ci                    CI's heavy job: every wall but gold-suites (its tests jobs run them); proofs fresh
 //   siso-check.ts --cert                  release certify check.json: --push minus gold-suites (pass^k runs them 3x)
 //   siso-check.ts --pr                    what --cert checks and CI's pull request job does not already run
 // --push and --pr run packages/engine in place of six walls (ast-grep-scan, mock-ratchet, shape, cache-lint, wiring-audit, gitleaks).
@@ -296,7 +296,7 @@ const fresh = (repo: string, drop: readonly string[]): Step[] => steps(repo).fil
 const nearBugs = (s: Step): Step => (s.name === 'old-bugs' ? { name: s.name, cmd: [...s.cmd, '--touched'] } : s);
 /** The pre-push clock: every wall but bench; receipts are checked fresh. */
 export const pushSteps = (repo: string): Step[] => fresh(repo, ['bench']).map(nearBugs);
-/** CI's heavy job: its proofs matrix re-proves every receipt live and its test:cold runs the gold suites (workflow/ci-clock). */
+/** CI's heavy job: its proofs matrix re-proves every receipt live and its tests jobs run the gold suites (workflow/ci-clock). */
 export const ciSteps = (repo: string): Step[] => fresh(repo, ['gold-suites']);
 /** Release certify check.json: every static/lock/gate wall, without bench or gold-suites (pass^k runs them 3x). */
 export const certSteps = (repo: string): Step[] => fresh(repo, ['bench', 'gold-suites']);
