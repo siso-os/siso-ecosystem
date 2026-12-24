@@ -1,0 +1,11 @@
+capIsForgotten~most + most < cap { most + most } else { cap }~true { most + most } else { cap }
+capAtTheStartForgotten~if base < cap { base } else { cap }~base
+startsAtTheCap~if base < cap { base } else { cap }~cap
+neverDoubles~{ most + most } else { cap }~{ most } else { cap }
+triples~{ most + most } else { cap }~{ most + most + most } else { cap }
+oneDoublingTooFew~while i < attempt {~while i + 1 < attempt {
+oneDoublingTooMany~while i < attempt {~while i <= attempt {
+capTooSoon~if most + most < cap {~if most + most + 1 < cap {
+waitsTheWholeCeiling~most * draw / 256~most
+waitsOneMore~most * draw / 256~most * draw / 256 + 1
+oneTooHighAtTheEnd~    }\n    most\n~    }\n    most + 1\n

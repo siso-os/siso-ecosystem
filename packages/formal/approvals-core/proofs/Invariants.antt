@@ -1,0 +1,18 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.approvals.crate.given use place-given, main-given
+from Rattle.approvals.specs use nowhere, sound
+from RattleGenerated.Prelude use length, ◌-◌, ◌≤◌, ◌≡◌
+
+abbrev pub place {𝓁} : place-given {𝓁, _}
+place = record {
+  loop-i = λ now. (now.i ≤ length now.approvers.now) × nowhere now.approvers.now now.i now.who;
+  loop-i-measure = λ now. length now.approvers - now.i;
+}
+
+abbrev pub main {𝓁} : main-given {𝓁, _}
+main = record {
+  loop-at = λ now. (now.at ≤ length now.bytes) × (now.f.n ≡ length now.approvers)
+    × sound now.f.n now.f.needs now.f.by_human now.f.started now.f.finished now.f.withdrawn now.f.rejected now.f.replaced;
+}

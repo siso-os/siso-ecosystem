@@ -1,11 +1,12 @@
 # The proved Rattle programs that Bedrock keeps. Rattle gives the same bytes for the same source, so whatever touches a core, or the program
 # kept beside it, proves it again and compares: a kept program that is not made from a proved source is red. The prover must then refuse every
-# mistake that the core's mutants.sh plants, and the TypeScript beside it must answer as the program does.
+# mistake of the core's mistakes.txt, and the TypeScript must answer as the program does. A new core is one folder, one test and one row here.
 name: proved-cores
 on:
   pull_request:
     paths:
-      - 'packages/formal/release-core/**'
+      - 'packages/formal/*-core/**'
+      - 'packages/formal/prove-core.sh'
       - '.github/workflows/proved-cores.yml'
   workflow_dispatch:
 permissions:
@@ -21,7 +22,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: gate, core: packages/formal/release-core, kept: release-gate-linux-x64, race: --test packages/formal/release-proof.test.ts }
+          - { core: release, crate: gate }
+          - { core: ledger, crate: ledger }
+          - { core: shard, crate: share }
+          - { core: backoff, crate: backoff }
+          - { core: approvals, crate: approvals }
     env:
       NODE_COMPILE_CACHE: /tmp/siso-node-compile-cache
       TZ: UTC
@@ -32,30 +37,5 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
-      - name: Prove it with the pinned Rattle
-        run: |
-          set -eu
-          cd "$RUNNER_TEMP"
-          curl --retry 4 --retry-all-errors -fsSLo rattle.tar.xz https://github.com/rattle-foundation/rattle/releases/download/v0.1.0-preview.2/rattle-x86_64-linux.tar.xz
-          echo "66f6d9ab1eab50afab4fb327db193996cc01487e0e582042742ddf9201189d79  rattle.tar.xz" | sha256sum -c -
-          tar -xf rattle.tar.xz
-          export PATH="$RUNNER_TEMP/rattle-x86_64-linux:$PATH"
-          cargo-rattle new ${{ matrix.name }}
-          cp -r "$GITHUB_WORKSPACE/${{ matrix.core }}/." ${{ matrix.name }}/
-          cd ${{ matrix.name }}
-          cargo-rattle prove
-          sha256sum target/prove/bin/${{ matrix.name }}
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ${{ matrix.kept }}
-          path: ${{ runner.temp }}/${{ matrix.name }}/target/prove/bin/${{ matrix.name }}
-          if-no-files-found: error
-          retention-days: 7
-      - name: The kept program is this build
-        run: cmp "$RUNNER_TEMP/${{ matrix.name }}/target/prove/bin/${{ matrix.name }}" ${{ matrix.core }}/${{ matrix.kept }}
-      - name: The TypeScript gives its answers
-        run: node ${{ matrix.race }}
-      - name: The prover refuses every planted mistake
-        run: |
-          export PATH="$RUNNER_TEMP/rattle-x86_64-linux:$PATH"
-          bash "$RUNNER_TEMP/${{ matrix.name }}/mutants.sh" "$RUNNER_TEMP/${{ matrix.name }}"
+      - name: It is proved, the kept program is this source's, the TypeScript answers as it does, and every planted mistake is refused
+        run: bash packages/formal/prove-core.sh ${{ matrix.core }} ${{ matrix.crate }}

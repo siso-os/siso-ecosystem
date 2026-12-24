@@ -6,7 +6,7 @@
       "file": "packages/contract/parse.ts",
       "search": "if (!Number.isSafeInteger(input)) return err(`cents",
       "replace": "if (!Number.isFinite(input)) return err(`cents",
-      "test": "node --test packages/contract/parse.test.ts packages/contract/money.test.ts",
+      "test": "node --test packages/contract/parse.test.ts",
       "tier": "unit",
       "author": "bedrock planter (the future killer must be another family)"
     },
@@ -16,7 +16,7 @@
       "file": "packages/contract/parse.ts",
       "search": "if (Math.abs(input) > MAX_CENTS)",
       "replace": "if (Math.abs(input) > MAX_CENTS + 1)",
-      "test": "node --test packages/contract/parse.test.ts packages/contract/money.test.ts",
+      "test": "node --test packages/contract/parse.test.ts",
       "tier": "unit",
       "author": "bedrock planter (the future killer must be another family)"
     },
@@ -26,7 +26,7 @@
       "file": "packages/contract/money.ts",
       "search": "if (remainder === 0) break;",
       "replace": "if (remainder <= 1) break;",
-      "test": "node --test packages/contract/parse.test.ts packages/contract/money.test.ts",
+      "test": "node --test packages/contract/money.test.ts",
       "tier": "unit",
       "author": "bedrock planter (the future killer must be another family)"
     },
@@ -66,7 +66,7 @@
       "file": "packages/dst/demo-session-core.ts",
       "search": "total: addCents(s.total, c.cents),",
       "replace": "total: addCents(s.total, addCents(c.cents, 1 as Cents)),",
-      "test": "node --test packages/dst/core.test.ts packages/dst/dst.test.ts",
+      "test": "node --test packages/dst/core.test.ts",
       "tier": "unit",
       "author": "bedrock planter (the future killer must be another family)"
     },
@@ -76,7 +76,7 @@
       "file": "packages/dst/demo-session-core.ts",
       "search": "if (s.seen.has(c.id)) return",
       "replace": "if (s.seen.has(c.id) && c.kind !== 'tip') return",
-      "test": "node --test packages/dst/core.test.ts packages/dst/dst.test.ts",
+      "test": "node --test packages/dst/core.test.ts",
       "tier": "unit",
       "author": "bedrock planter (the future killer must be another family)"
     },
@@ -466,7 +466,7 @@
       "file": "packages/gates/gates/anchor-lock.ts",
       "search": "} else if (!text.includes(it.anchor)) {",
       "replace": "} else if (false) {",
-      "test": "node --test packages/gates/gates.test.ts packages/gates/gate-fixtures.test.ts packages/gates/migrations.test.ts",
+      "test": "node --test packages/gates/gate-fixtures.test.ts",
       "tier": "unit",
       "author": "bedrock planter (the future killer must be another family)"
     },
@@ -476,7 +476,7 @@
       "file": "packages/gates/gates/migrations-forward.ts",
       "search": "if (entry.sha256 === sha256(text)) { frozenFiles++;",
       "replace": "if (true) { frozenFiles++;",
-      "test": "node --test packages/gates/gates.test.ts packages/gates/gate-fixtures.test.ts packages/gates/migrations.test.ts",
+      "test": "node --test packages/gates/migrations.test.ts",
       "tier": "unit",
       "author": "bedrock planter (the future killer must be another family)"
     },
@@ -486,7 +486,7 @@
       "file": "packages/gates/gates/migrations-forward.ts",
       "search": "if (!dir.split('/').includes('migrations') || out.has(dir)) continue;",
       "replace": "if (posix.basename(dir) !== 'migrations' || out.has(dir)) continue;",
-      "test": "node --test packages/gates/gates.test.ts packages/gates/gate-fixtures.test.ts packages/gates/migrations.test.ts",
+      "test": "node --test packages/gates/migrations.test.ts",
       "tier": "unit",
       "author": "bedrock planter (the future killer must be another family)"
     },
@@ -496,7 +496,7 @@
       "file": "packages/gates/config.ts",
       "search": "if (WEAKENING.has(at)) throw",
       "replace": "if (false) throw",
-      "test": "node --test packages/gates/gates.test.ts packages/gates/gate-fixtures.test.ts packages/gates/migrations.test.ts",
+      "test": "node --test packages/gates/gates.test.ts",
       "tier": "unit",
       "author": "bedrock planter (the future killer must be another family)"
     },
@@ -506,7 +506,7 @@
       "file": "packages/scan/extract.ts",
       "search": "const RETRY_OFF = /^\\s*(?:false|0|null|undefined)\\b/;",
       "replace": "const RETRY_OFF = /^/;",
-      "test": "node --test packages/scan/scan.test.ts packages/scan/lex.test.ts",
+      "test": "node --test packages/scan/scan.test.ts",
       "tier": "unit",
       "author": "bedrock planter (the future killer must be another family)"
     },
@@ -516,7 +516,7 @@
       "file": "packages/scan/extract.ts",
       "search": "if (rule === 'suppress/skipped-test' && conditionalContextSkip(code, m.index, m[0].length)) continue;",
       "replace": "if (rule === 'suppress/skipped-test') continue;",
-      "test": "node --test packages/scan/scan.test.ts packages/scan/lex.test.ts",
+      "test": "node --test packages/scan/scan.test.ts",
       "tier": "unit",
       "author": "bedrock planter (the future killer must be another family)"
     },
@@ -526,7 +526,7 @@
       "file": "packages/scan/extract.ts",
       "search": "known = creatorHashes.has(createHash('sha256').update(creatorSalt + t).digest('hex'));",
       "replace": "known = false;",
-      "test": "node --test packages/scan/scan.test.ts packages/scan/lex.test.ts",
+      "test": "node --test packages/scan/scan.test.ts",
       "tier": "unit",
       "author": "bedrock planter (the future killer must be another family)"
     },
@@ -606,7 +606,7 @@
       "file": "packages/contract/env.ts",
       "search": "      if (u.username !== '' || u.password !== '') return err(",
       "replace": "      if (false) return err(",
-      "test": "node --test packages/contract/env.test.ts packages/contract/secret-patterns.test.ts",
+      "test": "node --test packages/contract/env.test.ts",
       "tier": "unit",
       "author": "bedrock planter (the future killer must be another family)"
     },
@@ -716,7 +716,7 @@
       "file": "packages/deploy/mediamtx-double.ts",
       "search": "  else if (errs.length === 0 && sha256Hex(data) !== f.sha256) errs.push(",
       "replace": "  else if (false) errs.push(",
-      "test": "node --test packages/deploy/mediamtx-double.test.ts packages/deploy/mediamtx-loopback.test.ts",
+      "test": "node --test packages/deploy/mediamtx-double.test.ts",
       "tier": "unit",
       "author": "bedrock planter (the future killer must be another family)"
     },
@@ -786,7 +786,7 @@
       "file": "packages/contract/secret-patterns.ts",
       "search": "entropy(v) < 3.5",
       "replace": "entropy(v) < 4.5",
-      "test": "node --test packages/contract/env.test.ts packages/contract/secret-patterns.test.ts",
+      "test": "node --test packages/contract/secret-patterns.test.ts",
       "tier": "unit",
       "author": "bedrock planter (the future killer must be another family)"
     },
@@ -986,7 +986,7 @@
       "file": "packages/contract/write-guard.ts",
       "search": "      if (this.#now() < seen.until) return { kind: 'running' };\n",
       "replace": "",
-      "test": "node --test packages/dst/release-ledger-dst.test.ts packages/formal/ledger-quint.test.ts",
+      "test": "node --test packages/dst/release-ledger-dst.test.ts packages/formal/ledger-proof.test.ts",
       "tier": "unit",
       "author": "bedrock planter (the future killer must be another family)"
     },
@@ -1096,7 +1096,7 @@
       "file": "packages/contract/write-guard.ts",
       "search": "      if (e.state === 'done') {",
       "replace": "      if (e.fingerprint !== '') {",
-      "test": "node --test packages/formal/ledger-quint.test.ts",
+      "test": "node --test packages/formal/ledger-proof.test.ts",
       "tier": "unit",
       "author": "re-audit #3 planter (V13; the killing test is a separate family)"
     },
@@ -1878,7 +1878,7 @@
       "file": "packages/packs/pack-contract.ts",
       "search": "if (CLOCK_WORD.test(t) || CRON_EXPR.test(t) || ISO_DURATION.test(t)) {",
       "replace": "if (false) {",
-      "test": "node --test packages/packs/packs.test.ts packages/packs/horizontal-physics.test.ts",
+      "test": "node --test packages/packs/packs.test.ts",
       "tier": "unit",
       "author": "v1.5.0 planter"
     },
@@ -1888,7 +1888,7 @@
       "file": "packages/packs/horizontal-physics.ts",
       "search": "if (debits !== credits) throw new UnbalancedEntryError(",
       "replace": "if (debits < -1) throw new UnbalancedEntryError(",
-      "test": "node --test packages/packs/packs.test.ts packages/packs/horizontal-physics.test.ts",
+      "test": "node --test packages/packs/horizontal-physics.test.ts",
       "tier": "unit",
       "author": "v1.5.0 planter"
     },
@@ -1898,7 +1898,7 @@
       "file": "packages/packs/horizontal-physics.ts",
       "search": "if (defs.some((d) => (d.denies ?? []).some((p) => !CAP.test(p) || matches(p, capability)))) return false;",
       "replace": "if (defs.length < 0) return false;",
-      "test": "node --test packages/packs/packs.test.ts packages/packs/horizontal-physics.test.ts",
+      "test": "node --test packages/packs/horizontal-physics.test.ts",
       "tier": "unit",
       "author": "adopt-business-core"
     },
@@ -1908,7 +1908,7 @@
       "file": "packages/packs/horizontal-physics.ts",
       "search": "if (busy) throw new PhysicsError(\"NESTED_COMMIT\"",
       "replace": "if (key === \"\") throw new PhysicsError(\"NESTED_COMMIT\"",
-      "test": "node --test packages/packs/packs.test.ts packages/packs/horizontal-physics.test.ts",
+      "test": "node --test packages/packs/horizontal-physics.test.ts",
       "tier": "unit",
       "author": "adopt-business-core"
     },
@@ -1948,7 +1948,7 @@
       "file": "packages/think/gq023-meter.ts",
       "search": "if (!hasRemote) {",
       "replace": "if (false) {",
-      "test": "node --test packages/think/think.test.ts packages/think/token-ledger.test.ts",
+      "test": "node --test packages/think/think.test.ts",
       "tier": "unit",
       "author": "v1.6.0 planter"
     },
@@ -1958,7 +1958,7 @@
       "file": "packages/think/problem-graph.core.ts",
       "search": "if (visited !== byId.size) {",
       "replace": "if (visited < -1) {",
-      "test": "node --test packages/think/think.test.ts packages/think/token-ledger.test.ts",
+      "test": "node --test packages/think/think.test.ts",
       "tier": "unit",
       "author": "v1.6.0 planter"
     },
@@ -2098,7 +2098,7 @@
       "file": "packages/gates/prepare.ts",
       "search": "    const wrong = isRecord(c) ? c['wrong'] ?? c['pattern'] : undefined;\n",
       "replace": "    const wrong = isRecord(c) ? c['wrong'] : undefined;\n",
-      "test": "node --test packages/gates/gates.test.ts packages/gates/gate-fixtures.test.ts packages/gates/migrations.test.ts",
+      "test": "node --test packages/gates/gates.test.ts",
       "tier": "unit",
       "author": "v2.11.42 planter: the loader reads only `wrong` again, so the corpus's `pattern` claims load as nothing"
     },
@@ -2108,7 +2108,7 @@
       "file": "packages/gates/prepare.ts",
       "search": "  if (out.length === 0) throw new Error(`claims.file ${file} lists no claims: the retired-claims gate would check nothing`);\n",
       "replace": "",
-      "test": "node --test packages/gates/gates.test.ts packages/gates/gate-fixtures.test.ts packages/gates/migrations.test.ts",
+      "test": "node --test packages/gates/gates.test.ts",
       "tier": "unit",
       "author": "v2.11.42 planter: an empty claims list passes the gate on nothing"
     },
@@ -2118,7 +2118,7 @@
       "file": "packages/gates/prepare.ts",
       "search": "  if (!existsSync(join(root, file))) throw new Error(`claims.file ${file} does not exist: the retired-claims gate would check nothing`);\n",
       "replace": "  if (!existsSync(join(root, file))) return [];\n",
-      "test": "node --test packages/gates/gates.test.ts packages/gates/gate-fixtures.test.ts packages/gates/migrations.test.ts",
+      "test": "node --test packages/gates/gates.test.ts",
       "tier": "unit",
       "author": "v2.11.42 planter: a configured claims file that is missing passes the gate on nothing"
     },
@@ -2128,7 +2128,7 @@
       "file": "packages/scan/extract.ts",
       "search": "  const claimSkip = globMatcher(spec.claimSkip, true); // claims.skip is globs (`corpus/**`), the claims file an exact path\n",
       "replace": "  const claimSkip = (path: string): boolean => spec.claimSkip.includes(path);\n",
-      "test": "node --test packages/scan/scan.test.ts packages/scan/lex.test.ts",
+      "test": "node --test packages/scan/scan.test.ts",
       "tier": "unit",
       "author": "v2.11.42 planter: claims.skip matches exact paths again, so `corpus/**` skips nothing"
     },
@@ -2138,7 +2138,7 @@
       "file": "packages/scan/extract.ts",
       "search": "globMatcher(spec.claimSkip, true)",
       "replace": "globMatcher(spec.claimSkip)",
-      "test": "node --test packages/scan/scan.test.ts packages/scan/lex.test.ts",
+      "test": "node --test packages/scan/scan.test.ts",
       "tier": "unit",
       "author": "v2.11.42 planter: a root claims file name skips every file of that name in any folder"
     },
@@ -2268,7 +2268,7 @@
       "file": "packages/think/token-ledger.ts",
       "search": ">= 14 * 86_400_000 ? 'accepted'",
       "replace": ">= 0 ? 'accepted'",
-      "test": "node --test packages/think/think.test.ts packages/think/token-ledger.test.ts",
+      "test": "node --test packages/think/token-ledger.test.ts",
       "tier": "unit",
       "author": "bedrock"
     },
@@ -2288,7 +2288,7 @@
       "file": "packages/approvals/approvals.ts",
       "search": "if (p.digest !== digestOf(ask)) return refuse",
       "replace": "if (p.id === '') return refuse",
-      "test": "node --test packages/approvals/approvals.test.ts packages/approvals/approvals-pg.test.ts",
+      "test": "node --test packages/approvals/approvals.test.ts",
       "tier": "unit",
       "author": "v3.2.0 planter"
     },
@@ -2298,7 +2298,7 @@
       "file": "packages/approvals/approvals.ts",
       "search": "if (p.digest !== digest) return refuse",
       "replace": "if (p.id === '') return refuse",
-      "test": "node --test packages/approvals/approvals.test.ts packages/approvals/approvals-pg.test.ts",
+      "test": "node --test packages/approvals/approvals.test.ts",
       "tier": "unit",
       "author": "v3.2.0 planter"
     },
@@ -2308,7 +2308,7 @@
       "file": "packages/approvals/approvals.ts",
       "search": "if (yield* may(person, p.ask)) standing",
       "replace": "if (person !== '') standing",
-      "test": "node --test packages/approvals/approvals.test.ts packages/approvals/approvals-pg.test.ts",
+      "test": "node --test packages/approvals/approvals.test.ts",
       "tier": "unit",
       "author": "v3.2.0 planter"
     },
@@ -2318,7 +2318,7 @@
       "file": "packages/approvals/approvals.ts",
       "search": "if (last?.digest === digest && STANDS.has(last.state)) return last;",
       "replace": "",
-      "test": "node --test packages/approvals/approvals.test.ts packages/approvals/approvals-pg.test.ts",
+      "test": "node --test packages/approvals/approvals.test.ts",
       "tier": "unit",
       "author": "v3.2.0 planter"
     },
@@ -2328,7 +2328,7 @@
       "file": "packages/approvals/approvals.ts",
       "search": "return Number.isSafeInteger(n) && n >= 0 ? n :",
       "replace": "return n !== -1 ? n :",
-      "test": "node --test packages/approvals/approvals.test.ts packages/approvals/approvals-pg.test.ts",
+      "test": "node --test packages/approvals/approvals.test.ts",
       "tier": "unit",
       "author": "v3.2.0 planter"
     },
@@ -2338,7 +2338,7 @@
       "file": "packages/approvals/approvals.pg.sql",
       "search": "perform pg_advisory_xact_lock(hashtext('approval'), ",
       "replace": "perform (",
-      "test": "node --test packages/approvals/approvals.test.ts packages/approvals/approvals-pg.test.ts",
+      "test": "node --test packages/approvals/approvals-pg.test.ts",
       "tier": "unit",
       "author": "v3.2.0 planter"
     },
@@ -2348,7 +2348,7 @@
       "file": "packages/approvals/approvals.pg.sql",
       "search": "unique (id, scope),",
       "replace": "unique (scope, id),",
-      "test": "node --test packages/approvals/approvals.test.ts packages/approvals/approvals-pg.test.ts",
+      "test": "node --test packages/approvals/approvals-pg.test.ts",
       "tier": "unit",
       "author": "v3.2.0 planter"
     },
@@ -2358,7 +2358,7 @@
       "file": "packages/approvals/approvals.pg.sql",
       "search": "if new.actor in (p.proposer, coalesce(p.for_person, p.proposer)) then",
       "replace": "if new.actor = p.proposer then",
-      "test": "node --test packages/approvals/approvals.test.ts packages/approvals/approvals-pg.test.ts",
+      "test": "node --test packages/approvals/approvals-pg.test.ts",
       "tier": "unit",
       "author": "v3.2.0 planter"
     },
@@ -2368,7 +2368,7 @@
       "file": "packages/approvals/approvals.pg.sql",
       "search": "not in ('read committed', 'read uncommitted')",
       "replace": "in ('x')",
-      "test": "node --test packages/approvals/approvals.test.ts packages/approvals/approvals-pg.test.ts",
+      "test": "node --test packages/approvals/approvals-pg.test.ts",
       "tier": "unit",
       "author": "v3.2.0 planter"
     },
@@ -2378,7 +2378,7 @@
       "file": "packages/approvals/approvals.pg.sql",
       "search": "set search_path = %I, pg_temp', f, current_schema()",
       "replace": "set search_path = pg_temp, %I', f, current_schema()",
-      "test": "node --test packages/approvals/approvals.test.ts packages/approvals/approvals-pg.test.ts",
+      "test": "node --test packages/approvals/approvals-pg.test.ts",
       "tier": "unit",
       "author": "v3.2.0 planter"
     },
@@ -2388,7 +2388,7 @@
       "file": "packages/approvals/approvals.sqlite.sql",
       "search": "new.verdict = 'approve' and new.actor_human = 0",
       "replace": "false",
-      "test": "node --test packages/approvals/approvals.test.ts packages/approvals/approvals-pg.test.ts",
+      "test": "node --test packages/approvals/approvals.test.ts",
       "tier": "unit",
       "author": "v3.2.0 planter"
     },
@@ -2398,7 +2398,7 @@
       "file": "packages/approvals/approvals.sqlite.sql",
       "search": "before delete on approval_proposal begin",
       "replace": "before delete on approval_proposal when false begin",
-      "test": "node --test packages/approvals/approvals.test.ts packages/approvals/approvals-pg.test.ts",
+      "test": "node --test packages/approvals/approvals.test.ts",
       "tier": "unit",
       "author": "v3.2.0 planter"
     },
@@ -2568,7 +2568,7 @@
       "file": "packages/race/race.core.ts",
       "search": "j.seen / real >= STRONG;",
       "replace": "j.seen / real >= 0;",
-      "test": "node --test packages/race/race.core.test.ts packages/race/count.test.ts packages/race/race.test.ts",
+      "test": "node --test packages/race/race.core.test.ts",
       "tier": "unit",
       "author": "race planter"
     },
@@ -2578,7 +2578,7 @@
       "file": "packages/race/race.core.ts",
       "search": ">= RANDOM && x[n] !== undefined",
       "replace": ">= Number.POSITIVE_INFINITY && x[n] !== undefined",
-      "test": "node --test packages/race/race.core.test.ts packages/race/count.test.ts packages/race/race.test.ts",
+      "test": "node --test packages/race/race.core.test.ts",
       "tier": "unit",
       "author": "race planter"
     },
@@ -2588,7 +2588,7 @@
       "file": "packages/race/race.core.ts",
       "search": "if (s === undefined || (t === again.get(f) && t !== s))",
       "replace": "if (s === undefined)",
-      "test": "node --test packages/race/race.core.test.ts packages/race/count.test.ts packages/race/race.test.ts",
+      "test": "node --test packages/race/race.core.test.ts",
       "tier": "unit",
       "author": "race planter"
     },
@@ -2598,7 +2598,7 @@
       "file": "packages/race/race.core.ts",
       "search": "median(r.clock) <= 1)",
       "replace": "median(r.clock) <= 0)",
-      "test": "node --test packages/race/race.core.test.ts packages/race/count.test.ts packages/race/race.test.ts",
+      "test": "node --test packages/race/race.core.test.ts",
       "tier": "unit",
       "author": "race planter"
     },
@@ -2608,7 +2608,7 @@
       "file": "packages/race/race.ts",
       "search": "...saved, ...made, ...hidden];",
       "replace": "...saved, ...made];",
-      "test": "node --test packages/race/race.core.test.ts packages/race/count.test.ts packages/race/race.test.ts",
+      "test": "node --test packages/race/race.test.ts",
       "tier": "unit",
       "author": "race planter"
     },
@@ -2618,7 +2618,7 @@
       "file": "packages/race/race.ts",
       "search": "if (spec.follows) await mapBounded(rivals",
       "replace": "if (!spec.follows) await mapBounded(rivals",
-      "test": "node --test packages/race/race.core.test.ts packages/race/count.test.ts packages/race/race.test.ts",
+      "test": "node --test packages/race/race.test.ts",
       "tier": "unit",
       "author": "race planter"
     },
@@ -2628,7 +2628,7 @@
       "file": "packages/race/race.ts",
       "search": "'--permission', '--allow-fs-read=*', ",
       "replace": "",
-      "test": "node --test packages/race/race.core.test.ts packages/race/count.test.ts packages/race/race.test.ts",
+      "test": "node --test packages/race/race.test.ts",
       "tier": "unit",
       "author": "race planter"
     },
@@ -2638,7 +2638,7 @@
       "file": "packages/race/count.ts",
       "search": "c.cpuMs < 50 || ",
       "replace": "c.cpuMs > 0 || ",
-      "test": "node --test packages/race/race.core.test.ts packages/race/count.test.ts packages/race/race.test.ts",
+      "test": "node --test packages/race/count.test.ts",
       "tier": "unit",
       "author": "race planter"
     }

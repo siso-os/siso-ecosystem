@@ -5,7 +5,10 @@ import { spawn } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { field, isRecord, parseJson, sha256, writeFileWhole } from '../../contract/contract.api.ts';
+import { field, isRecord, parseJson, sha256 } from '../../contract/contract.api.ts';
+import { PIN_FILE } from '../../engine/index.ts';
+import { narrow } from './narrow.ts';
+import { openPacks } from './packs.ts';
 import { asFinding, type Finding, type Severity } from './types.ts';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
@@ -91,17 +94,14 @@ export function lintOwnersToolKey(repo: string): string | null {
     if (basename(sgScope) !== '@ast-grep' || basename(oxPkg) !== 'oxlint') return null;
     const tools: string[] = [], rules: string[] = [];
     for (const p of [sgScope, oxPkg, join(dirname(oxPkg), '@oxlint')]) stampTree(p, tools);
-    for (const p of [SG_CFG, OX_CFG, KIT_RULE_DIR, STRUCT_DIR, SELF]) hashTree(p, rules);
+    for (const p of [SG_CFG, OX_CFG, KIT_RULE_DIR, STRUCT_DIR, SELF, join(dirname(SELF), 'narrow.ts'), join(root, PIN_FILE)]) hashTree(p, rules);
     const parts = [SCHEMA, process.version, process.platform, process.arch, realpathSync(repo), OX_ARGS, tools, rules];
     return sha256(JSON.stringify(parts));
   });
 }
 const strip = (file: string): string => normalize(file).replace(/^\.\//, '');
-function entryOf(dir: string, key: string, repo: string, file: string, ignored: boolean): { path: string; id: string } | null {
-  return tryNull(() => {
-    const id = sha256(JSON.stringify([key, strip(file), ignored, sha256(readFileSync(join(repo, file)))]));
-    return { path: join(dir, `lint-owners-${id}.json`), id };
-  });
+function entryOf(repo: string, file: string, ignored: boolean): string | null {
+  return tryNull(() => sha256(JSON.stringify([strip(file), ignored, sha256(readFileSync(join(repo, file)))])));
 }
 function exact(list: unknown): Finding[] | null {
   if (!Array.isArray(list)) return null;
@@ -113,17 +113,11 @@ function exact(list: unknown): Finding[] | null {
   }
   return out;
 }
-/** A cached entry, or null on any absence, parse error, schema or id mismatch, or malformed finding (a miss rescans). */
-export function readLintEntry(path: string, id: string): Split | null {
-  return tryNull(() => {
-    const raw = parseJson(readFileSync(path, 'utf8'));
-    if (!isRecord(raw) || raw['schema'] !== SCHEMA || raw['id'] !== id) return null;
-    const v2 = exact(raw['v2']), kit = exact(raw['kit']);
-    return v2 && kit ? { v2, kit } : null;
-  });
-}
-function writeLintEntry(path: string, id: string, split: Split): void {
-  tryNull(() => writeFileWhole(path, JSON.stringify({ schema: SCHEMA, id, v2: split.v2, kit: split.kit })));
+/** A kept answer, or null when it is not one: then the file is scanned again. */
+function asSplit(raw: unknown): Split | null {
+  if (!isRecord(raw)) return null;
+  const v2 = exact(raw['v2']), kit = exact(raw['kit']);
+  return v2 && kit ? { v2, kit } : null;
 }
 // Attribute each finding to the scanned file it names; a finding naming no scanned file means nothing is stored.
 function perFile(files: readonly string[], split: Split): Map<string, { v2: Finding[]; kit: Finding[] }> | null {
@@ -137,16 +131,18 @@ function perFile(files: readonly string[], split: Split): Map<string, { v2: Find
   }
   return out;
 }
+/** The ast-grep rules this gate runs: the config names these folders. */
+export const astGrepRules = { config: SG_CFG, dirs: [KIT_RULE_DIR, STRUCT_DIR] } as const;
 export async function lintOwnersSplit(repo: string, files: readonly string[],
   trackedIgnored: ReadonlySet<string> = new Set(), cache: LintCacheOptions = {}): Promise<Split> {
   if (files.length === 0) return { v2: [], kit: [] };
   const env = process.env, off = cache.noCache ?? (env['SISO_GATES_NO_CACHE'] === '1' || env['SISO_DOCTOR_NO_CACHE'] === '1');
   const key = off ? null : lintOwnersToolKey(repo);
   if (key === null) return scanOwners(repo, files, trackedIgnored);
-  const dir = cache.dir ?? (env['SISO_LINT_OWNERS_CACHE_DIR'] || join(root, '.out/siso-v2-cache'));
-  const hits: Split[] = [], miss: string[] = [], entries = new Map<string, { path: string; id: string }>();
+  const packs = openPacks(join(cache.dir ?? (env['SISO_LINT_OWNERS_CACHE_DIR'] || join(root, '.out/siso-v2-cache')), key));
+  const hits: Split[] = [], miss: string[] = [], entries = new Map<string, string>(), learned = new Map<string, Split>();
   for (const f of files) {
-    const entry = entryOf(dir, key, repo, f, trackedIgnored.has(strip(f))), hit = entry ? readLintEntry(entry.path, entry.id) : null;
+    const entry = entryOf(repo, f, trackedIgnored.has(strip(f))), hit = entry ? asSplit(packs.get(entry)) : null;
     if (hit) { hits.push(hit); continue; }
     miss.push(f);
     if (entry) entries.set(f, entry);
@@ -156,10 +152,25 @@ export async function lintOwnersSplit(repo: string, files: readonly string[],
   for (const f of split ? miss : []) {
     const before = entries.get(f), found = split?.get(strip(f));
     // Re-address after the scan: a file edited mid-scan must not store its new findings under its old bytes.
-    const after = before ? entryOf(dir, key, repo, f, trackedIgnored.has(strip(f))) : null;
-    if (before && found && after?.id === before.id) writeLintEntry(before.path, before.id, found);
+    if (before && found && entryOf(repo, f, trackedIgnored.has(strip(f))) === before) learned.set(before, found);
   }
+  packs.add(learned);
   return { v2: [...hits.flatMap((h) => h.v2), ...fresh.v2], kit: [...hits.flatMap((h) => h.kit), ...fresh.kit] };
+}
+const LINE_ROOM = 256 * 1024;
+/** Runs a tool over the files, as many at a time as a command line holds, two at once. */
+export async function inChunks(files: readonly string[], run: (paths: readonly string[]) => Promise<void>, room = LINE_ROOM): Promise<void> {
+  const chunks: string[][] = [];
+  let bytes = room;
+  for (const f of files) {
+    if (bytes >= room) { chunks.push([]); bytes = 0; }
+    chunks.at(-1)?.push(f);
+    bytes += Buffer.byteLength(f) + 1;
+  }
+  const worker = async (): Promise<void> => {
+    for (let paths = chunks.shift(); paths; paths = chunks.shift()) await run(paths);
+  };
+  await Promise.all([worker(), worker()]);
 }
 /** One scan answers both askers, `siso-gates` (v2) and doctor (v2 and kit), so whichever runs second reads the cache. */
 async function scanOwners(repo: string, files: readonly string[], trackedIgnored: ReadonlySet<string>): Promise<Split> {
@@ -169,20 +180,8 @@ async function scanOwners(repo: string, files: readonly string[], trackedIgnored
     v2.push({ gate: 'v2/' + rule.split('/')[0], rule, file: normalize(file), line, message,
       fix: typeof fix === 'string' ? fix : message, see, severity, kind: 'safety' });
   };
-  const chunks: (readonly string[])[] = [];
-  for (let i = 0; i < files.length;) {
-    const start = i; let bytes = 0;
-    while (i < files.length && bytes < 256 * 1024) bytes += Buffer.byteLength(files[i++] ?? '') + 1;
-    chunks.push(files.slice(start, i));
-  }
-  let next = 0;
-  const runChunk = async (): Promise<void> => {
-    const paths = chunks[next++];
-    if (!paths) return;
-    const [matches, result] = await Promise.all([
-      runAsync(repo, 'ast-grep', ['scan', '-c', SG_CFG, '--json=compact', '--', ...paths]),
-      runAsync(repo, 'oxlint', [...OX_ARGS, ...paths]),
-    ]);
+  const astGrep = async (paths: readonly string[]): Promise<void> => {
+    const matches = await runAsync(repo, 'ast-grep', ['scan', '-c', SG_CFG, '--json=compact', '--', ...paths]);
     if (!Array.isArray(matches)) throw new Error('ast-grep returned invalid diagnostics');
     for (const m of matches) {
       if (!isRecord(m) || typeof m['ruleId'] !== 'string') throw new Error('invalid ast-grep finding');
@@ -198,6 +197,9 @@ async function scanOwners(repo: string, files: readonly string[], trackedIgnored
         }
       }
     }
+  };
+  const oxlint = async (paths: readonly string[]): Promise<void> => {
+    const result = await runAsync(repo, 'oxlint', [...OX_ARGS, ...paths]);
     const diagnostics = field(result, 'diagnostics');
     if (!Array.isArray(diagnostics)) throw new Error('oxlint returned invalid diagnostics');
     for (const d of diagnostics) {
@@ -206,8 +208,8 @@ async function scanOwners(repo: string, files: readonly string[], trackedIgnored
       const labels: readonly unknown[] = Array.isArray(d['labels']) ? d['labels'] : []; const first: unknown = labels[0];
       add(ox[d['code']], d['filename'], field(field(first, 'span'), 'line'), d['message'], d['help'], 'packages/lint/oxlint.json', oxSeverity(d['severity']));
     }
-    return runChunk();
   };
-  await Promise.all(Array.from({ length: Math.min(2, chunks.length) }, () => runChunk()));
+  const suspects = narrow(root, repo, files, astGrepRules.dirs);
+  await Promise.all([suspects.then((list) => inChunks(list, astGrep)), inChunks(files, oxlint)]);
   return { v2, kit };
 }
