@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { isRecord, parseJson } from '../../contract/contract.api.ts'
-import { lintOwnersSplit, ownOxConfig, oxSeverity } from './lint-owners.ts'
+import { inChunks, lintOwnersSplit, ownOxConfig, oxSeverity } from './lint-owners.ts'
 
 const everything = (...files: string[]) => ({ astGrep: files, oxlint: files })
 
@@ -138,4 +138,21 @@ test('oxlint gets only the six rules of these gates, or the whole config when th
     { overrides: [{ files: ['a.ts'], rules: { 'typescript/no-explicit-any': 'off' } }] }, { overrides: [{ files: ['a.ts'], rules: { 'eslint/default-case': 'off' } }] }]) {
     assert.equal(changed(more), null, JSON.stringify(more))
   }
+})
+
+test('a list of files longer than a command line: every file is given once, in as few runs as fit, two at a time', async () => {
+  const files = Array.from({ length: 10 }, (_, i) => `${String(i)}.ts`), runs: string[][] = []
+  let now = 0, most = 0
+  await inChunks(files, async (paths) => {
+    most = Math.max(most, ++now)
+    runs.push([...paths])
+    await new Promise<void>((done) => { setImmediate(done) })
+    now--
+  }, 15)
+  assert.deepEqual(runs, [files.slice(0, 3), files.slice(3, 6), files.slice(6, 9), files.slice(9)])
+  assert.equal(most, 2)
+  await inChunks([], () => Promise.reject(new Error('no file, no run')))
+  let sizes: number[] = []
+  await inChunks(Array.from({ length: 3000 }, () => 'x'.repeat(99)), (paths) => { sizes = [...sizes, paths.length]; return Promise.resolve() })
+  assert.deepEqual(sizes, [2622, 378])
 })

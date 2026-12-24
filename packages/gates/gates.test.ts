@@ -157,7 +157,7 @@ test('config: unknown keys and wrong types are refused, so a typo never turns a 
   assert.throws(() => parseConfig({ bundleBytes: '1' }), /must be number/);
   assert.throws(() => parseConfig({ migrations: { dirs: [{ dir: 'x', numbering: 'date' }] } }), /numbering/);
   assert.throws(() => parseConfig({ migrations: { dirs: [{ dir: 'x', pinned: [] }] } }), /unknown key "pinned"/);
-  const ok = parseConfig({ claims: { file: 'c.json' }, workers: 2, migrations: { dirs: [{ dir: 'db/m/', pinnedDuplicates: ['0001'] }] } });
+  const ok = parseConfig({ claims: { file: 'c.json' }, migrations: { dirs: [{ dir: 'db/m/', pinnedDuplicates: ['0001'] }] } });
   assert.equal(ok.claims.file, 'c.json');
   assert.equal(ok.migrations.dirs[0]?.dir, 'db/m');
   assert.equal(ok.migrations.dirs[0]?.numbering, 'sequence');

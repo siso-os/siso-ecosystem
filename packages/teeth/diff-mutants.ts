@@ -263,6 +263,8 @@ export interface Options {
   readonly direct?: boolean; readonly linkNodeModules: boolean; readonly jobs?: number | null; readonly cacheDir?: string | null
   /** Measure one share of the mutants; the score is then taken over every share (mutant-shares.ts). */
   readonly shard?: Shard | null
+  /** What starts the tests: runGroup, unless a test of this tool answers for them. */
+  readonly group?: typeof runGroup
 }
 
 export type MutantStatus = 'killed' | 'timeout' | 'infra' | 'survived' | 'no-coverage' | 'no-operator'
@@ -335,14 +337,15 @@ async function runMutant(m: PlannedMutant, trees: Trees, tests: readonly string[
   cached: string | null, timings: ReadonlyMap<string, number>, useSchemata: boolean, sticky: ReturnType<typeof stickyKiller>): Promise<MutantResult> {
   const settled = settledResult(m, tests, cached)
   if (settled !== null) return settled
+  const group = o.group ?? runGroup
   const own = m.file.replace(/\.ts$/, '.test.ts')
   const order = tests.toSorted((a, b) => Number(b === own) - Number(a === own) || (timings.get(a) ?? 99_999) - (timings.get(b) ?? 99_999))
   const run = async (cwd: string, active: NodeJS.ProcessEnv, i = 0, ms = 0): Promise<{ status: MutantStatus; ms: number }> => {
     const t = order[i]
     if (t === undefined) return { status: 'survived', ms }
     const r = o.testCmd === null
-      ? await sticky(m.file, t, (args) => runGroup(testArgv(null, args), cwd, active, timeoutMs, true))
-      : await runGroup(testArgv(o.testCmd, [t]), cwd, active, timeoutMs)
+      ? await sticky(m.file, t, (args) => group(testArgv(null, args), cwd, active, timeoutMs, true))
+      : await group(testArgv(o.testCmd, [t]), cwd, active, timeoutMs)
     const status = mutationVerdict(r)
     return status !== 'survived' ? { status, ms: ms + r.ms } : run(cwd, active, i + 1, ms + r.ms)
   }
@@ -413,6 +416,7 @@ export const defaultJobs = (env: NodeJS.ProcessEnv, testCmd: readonly string[] |
 /** Measure the change. Throws UsageError for anything that must not be half-measured (exit 2). */
 export async function measure(o: Options, env: NodeJS.ProcessEnv = process.env): Promise<Report> {
   const repo = resolve(o.repo)
+  const group = o.group ?? runGroup
   if (!existsSync(repo) || !statSync(repo).isDirectory()) throw new UsageError(`${repo} is not a directory`)
   let diff: string, base: string | null = null, head: string
   if (o.diffFile !== null) {
@@ -509,7 +513,7 @@ export async function measure(o: Options, env: NodeJS.ProcessEnv = process.env):
     childEnv['GIT_CEILING_DIRECTORIES'] = dirname(dir)
     if (o.linkNodeModules && existsSync(join(repo, 'node_modules'))) symlinkSync(join(repo, 'node_modules'), join(dir, 'node_modules'), 'dir')
     const fileMs = new Map<string, number>()
-    const b = await runGroup(testArgv(o.testCmd, needed), dir, { ...childEnv, SISO_DIFF_MUTANT: 'baseline' },
+    const b = await group(testArgv(o.testCmd, needed), dir, { ...childEnv, SISO_DIFF_MUTANT: 'baseline' },
       Math.max(o.timeoutMs ?? 0, BASELINE_TIMEOUT_MS), false, fileMs)
     if (b.timedOut || b.code !== 0) {
       throw new UsageError(`baseline is red (${b.timedOut ? 'timed out' : `exit ${b.code ?? 'signal'}`}) for ${needed.join(' ')}: `
@@ -524,7 +528,7 @@ export async function measure(o: Options, env: NodeJS.ProcessEnv = process.env):
       ? runnableUncached.filter((m) => testsFor(m.file).every((t) => canUseSchemata(dir, m.file, `node --test ${t}`))).map((m) => m.id)
       : [])
     // Keep ws pristine for isolated baseline probes, including during physical fallback from schemata.
-    const sticky = stickyKiller((args) => runGroup(testArgv(null, args), dir, { ...childEnv, SISO_DIFF_MUTANT: 'baseline' }, timeoutMs))
+    const sticky = stickyKiller((args) => group(testArgv(null, args), dir, { ...childEnv, SISO_DIFF_MUTANT: 'baseline' }, timeoutMs))
     // One tree per concurrent disk run: pure schemata mutants share ws and need none. A custom --test-cmd reuses ws itself.
     const reuseWs = o.testCmd !== null
     const onDisk = runnableUncached.filter((m) => !pureSet.has(m.id)).length
@@ -747,9 +751,9 @@ export function parseArgs(argv: readonly string[]): Options & { readonly json: b
 }
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e))
-export async function main(argv: readonly string[], io: CliIo = realIo, env: NodeJS.ProcessEnv = process.env): Promise<number> {
+export async function main(argv: readonly string[], io: CliIo = realIo, env: NodeJS.ProcessEnv = process.env, group = runGroup): Promise<number> {
   let opts
-  try { opts = parseArgs(argv) } catch (e) { io.err(`${message(e)}\n${USAGE}`); return 2 }
+  try { opts = { ...parseArgs(argv), group } } catch (e) { io.err(`${message(e)}\n${USAGE}`); return 2 }
   let report: Report
   try { report = await measure(opts, env) } catch (e) { io.err(`diff-mutants: ${message(e)}`); return 2 }
   if (opts.json) io.out(JSON.stringify(report, null, 2))

@@ -153,7 +153,6 @@
     "packages/radar/src/run.ts": 3,
     "packages/radar/test/harvest.test.ts": 13,
     "packages/radar/test/radar.test.ts": 5,
-    "packages/scan/extract.ts": 10,
     "packages/scan/lex.test.ts": 3,
     "packages/scan/scan.test.ts": 3,
     "packages/scan/unsourced.ts": 2,

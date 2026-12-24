@@ -8,6 +8,10 @@ pub struct GateWords {
     pub bundle_bytes: u64, pub max_text_bytes: u64, pub sleep_min_ms: u64
     pub money: Vec<str>, pub not_amount: Vec<str>, pub money_marker: str
     pub role_words: Vec<str>, pub role_names: Vec<str>, pub role_calls: Vec<str>, pub role_is: Vec<str>, pub role_hints: Vec<str>, pub role_marker: str
+    /// A role beside one of these words is a machine's or an element's, not a person's.
+    pub role_not: Vec<str>
+    /// How many bits a character of a value has to carry before a credential field with it is one.
+    pub secret_bits: f64
     pub fake_clocks: Vec<str>, pub secret_marker: str, pub creator_salt: str, pub creators: Vec<str>, pub creators_everywhere: bool
     /// Retired claims by the plain text each needs: claim, then ways, then every run of one way. JavaScript asks the claim's own pattern.
     pub claims: Vec<Vec<Vec<str>>>
@@ -18,7 +22,7 @@ pub struct GateWords {
     pub rules: str
 }
 
-pub struct FactRx { priv zod: regex.Matcher, priv int: regex.Matcher, priv parse_float: regex.Matcher, priv to_fixed: regex.Matcher, priv left_op: regex.Matcher, priv left_set: regex.Matcher, priv right_op: regex.Matcher, priv after_paren: regex.Matcher, priv ident: regex.Matcher, priv column: regex.Matcher, priv alter: regex.Matcher, priv ambient: regex.Matcher, priv host: regex.Matcher, priv dummy: regex.Matcher, priv link: regex.Matcher, priv reference: regex.Matcher, priv debt: regex.Matcher, priv loose: Vec<Option<regex.Matcher>> }
+pub struct FactRx { priv bits: f64, priv zod: regex.Matcher, priv int: regex.Matcher, priv parse_float: regex.Matcher, priv to_fixed: regex.Matcher, priv left_op: regex.Matcher, priv left_set: regex.Matcher, priv right_op: regex.Matcher, priv after_paren: regex.Matcher, priv ident: regex.Matcher, priv column: regex.Matcher, priv alter: regex.Matcher, priv ambient: regex.Matcher, priv host: regex.Matcher, priv dummy: regex.Matcher, priv link: regex.Matcher, priv reference: regex.Matcher, priv debt: regex.Matcher, priv loose: Vec<Option<regex.Matcher>> }
 
 pub struct GateFact { rule: str, line: u64, detail: str }
 
@@ -49,6 +53,7 @@ pub fn new_fact_rx(k: GateWords) -> FactRx fails { Bad } {
     let op = r"(?:\*\*|[*/+\-%])"
     let kind = r"(real|float[48]?|double\s+precision|numeric|decimal|money)\b"
     FactRx {
+        bits: k.secret_bits
         zod: rx(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*:\s*z\s*\.\s*number\(\)((?:\s*\.\s*\w+\([^()]*\))*)")?
         int: rx(r"\.\s*int\(\)")?
         parse_float: rx(all_of([r"\bparseFloat\s*\(\s*(", name.clone(), ")"]))?
@@ -471,8 +476,6 @@ fn literal_before(c: [u8], s: [u8], e: u64) -> Option<str> {
     if a == 0 { .None } else { .Some(said_as(s, a, k - 1)) }
 }
 
-const NOT_AUTH: [str; 19] = ["worker", "node", "replica", "cluster", "host", "pod", "relay", "aria", "slot", "html", "dom", "element", "button", "input", "server", "broker", "peer", "", ""]
-
 fn role_name(k: GateWords, id: [u8]) -> bool {
     let last = id[0..0]
     let a: u64 = 0
@@ -486,7 +489,7 @@ fn role_name(k: GateWords, id: [u8]) -> bool {
     let some = false
     for w in words_of(last) { if k.role_words.contains(w) { some = true } }
     if !some { return false }
-    for w in all { if among(NOT_AUTH, w) { return false } }
+    for w in all { if k.role_not.contains(w) { return false } }
     true
 }
 
@@ -638,7 +641,7 @@ fn valued(s: [u8], i: u64, x: FactRx) -> Option<u64> {
     let v = s[q + 1..e]
     let plain = true
     for c in v { if !(small(low(c)) || c == '_' || c == '.' || c == '/' || c == '-') { plain = false } }
-    if plain || x.dummy.is_match_bytes_at(v, 0) || entropy(v) < 3.5 { .None } else { .Some(e + 1) }
+    if plain || x.dummy.is_match_bytes_at(v, 0) || entropy(v) < x.bits { .None } else { .Some(e + 1) }
 }
 
 fn key_ends(k: [u8]) -> bool {

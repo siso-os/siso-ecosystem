@@ -503,9 +503,9 @@
     {
       "id": "M-S01",
       "invariant": "scan.read-once",
-      "file": "packages/scan/extract.ts",
-      "search": "const RETRY_OFF = /^\\s*(?:false|0|null|undefined)\\b/;",
-      "replace": "const RETRY_OFF = /^/;",
+      "file": "packages/scan/pass.ts",
+      "search": "if (missing) throw",
+      "replace": "if (missing && out.size === 0) throw",
       "test": "node --test packages/scan/scan.test.ts packages/scan/lex.test.ts",
       "tier": "unit",
       "author": "bedrock planter (the future killer must be another family)"
@@ -513,9 +513,9 @@
     {
       "id": "M-S02",
       "invariant": "scan.read-once",
-      "file": "packages/scan/extract.ts",
-      "search": "if (rule === 'suppress/skipped-test' && conditionalContextSkip(code, m.index, m[0].length)) continue;",
-      "replace": "if (rule === 'suppress/skipped-test') continue;",
+      "file": "packages/scan/pass.ts",
+      "search": "if (code === 0) res(",
+      "replace": "if (code !== null) res(",
       "test": "node --test packages/scan/scan.test.ts packages/scan/lex.test.ts",
       "tier": "unit",
       "author": "bedrock planter (the future killer must be another family)"
@@ -523,9 +523,9 @@
     {
       "id": "M-S03",
       "invariant": "scan.read-once",
-      "file": "packages/scan/extract.ts",
-      "search": "known = creatorHashes.has(createHash('sha256').update(creatorSalt + t).digest('hex'));",
-      "replace": "known = false;",
+      "file": "packages/scan/pass.ts",
+      "search": "creators: secrets.realCreators?.hashes ?? [],",
+      "replace": "creators: [],",
       "test": "node --test packages/scan/scan.test.ts packages/scan/lex.test.ts",
       "tier": "unit",
       "author": "bedrock planter (the future killer must be another family)"
@@ -986,7 +986,7 @@
       "file": "packages/contract/write-guard.ts",
       "search": "      if (this.#now() < seen.until) return { kind: 'running' };\n",
       "replace": "",
-      "test": "node --test packages/dst/release-ledger-dst.test.ts packages/formal/ledger-quint.test.ts",
+      "test": "node --test packages/dst/release-ledger-dst.test.ts packages/formal/ledger-proof.test.ts",
       "tier": "unit",
       "author": "bedrock planter (the future killer must be another family)"
     },
@@ -1096,7 +1096,7 @@
       "file": "packages/contract/write-guard.ts",
       "search": "      if (e.state === 'done') {",
       "replace": "      if (e.fingerprint !== '') {",
-      "test": "node --test packages/formal/ledger-quint.test.ts",
+      "test": "node --test packages/formal/ledger-proof.test.ts",
       "tier": "unit",
       "author": "re-audit #3 planter (V13; the killing test is a separate family)"
     },
@@ -1825,9 +1825,9 @@
     {
       "id": "M-V140-BL002-TOPO",
       "invariant": "gates.v140-battle-guards",
-      "file": "packages/scan/extract.ts",
-      "search": "&& !parts.flatMap(wordsOf).some((w) => NON_AUTH_ROLE_PREFIXES.has(w));",
-      "replace": "&& parts.length >= 0;",
+      "file": "packages/scan/pass.ts",
+      "search": "role_not: NOT_AUTH,",
+      "replace": "role_not: [],",
       "test": "node --test packages/fleet/v140-guards.test.ts",
       "tier": "unit",
       "author": "v1.4.0 planter"
@@ -2125,9 +2125,9 @@
     {
       "id": "M-V2142-CLAIM-SKIP-GLOB",
       "invariant": "scan.read-once",
-      "file": "packages/scan/extract.ts",
-      "search": "  const claimSkip = globMatcher(spec.claimSkip, true); // claims.skip is globs (`corpus/**`), the claims file an exact path\n",
-      "replace": "  const claimSkip = (path: string): boolean => spec.claimSkip.includes(path);\n",
+      "file": "packages/scan/scan.ts",
+      "search": "skipped = globMatcher(spec.claimSkip, true);",
+      "replace": "skipped = (path: string): boolean => spec.claimSkip.includes(path);",
       "test": "node --test packages/scan/scan.test.ts packages/scan/lex.test.ts",
       "tier": "unit",
       "author": "v2.11.42 planter: claims.skip matches exact paths again, so `corpus/**` skips nothing"
@@ -2135,7 +2135,7 @@
     {
       "id": "M-V2142-CLAIM-SKIP-ANCHOR",
       "invariant": "scan.read-once",
-      "file": "packages/scan/extract.ts",
+      "file": "packages/scan/scan.ts",
       "search": "globMatcher(spec.claimSkip, true)",
       "replace": "globMatcher(spec.claimSkip)",
       "test": "node --test packages/scan/scan.test.ts packages/scan/lex.test.ts",

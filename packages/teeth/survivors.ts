@@ -17,8 +17,8 @@ export interface Mutant { readonly id: string; readonly file: string; readonly f
 export const MUTANTS: readonly Mutant[] = [
   { id: 'A1', file: 'packages/gates/tier.ts', fault: 'tier.ts gives T3 with one hard finding',
     from: "if (hard === 0 && soft === 0) return { tier: 'T3'", to: "if (hard <= 1 && soft === 0) return { tier: 'T3'" },
-  { id: 'A2', file: 'packages/scan/extract.ts', fault: 'generic-secret entropy floor 3.5 to 4.6',
-    from: 'entropy(value) < 3.5) continue;', to: 'entropy(value) < 4.6) continue;' },
+  { id: 'A2', file: 'packages/scan/pass.ts', fault: 'generic-secret entropy floor 3.5 to 4.6',
+    from: 'SECRET_BITS = 3.5', to: 'SECRET_BITS = 4.6' },
   { id: 'A6', file: 'bin/siso-check.ts', fault: 'bin/siso-check.ts main returns 0 always',
     from: '  return ok ? 0 : 1;\n}', to: '  return 0;\n}' },
   { id: 'A14', file: 'packages/formal/release-trace-replay.ts', fault: 'trace replay skips the initial enabled-set comparison',

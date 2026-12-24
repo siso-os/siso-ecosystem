@@ -11,13 +11,22 @@
     "every app needs users, billing and settings",
     "which features does every business need",
     "build the same thing again for each client",
-    "the parts every app needs"
+    "the parts every app needs",
+    "how do i start a business app",
+    "make an app for a business",
+    "build a crm for a client",
+    "make an app with bookings, customers and staff"
    ],
    "ideal": "It is known, built once, and fits a new business in a day.",
    "needs": [
     "form/data-shape"
    ],
    "today": [
+    {
+     "says": "Start from a whole workspace that already runs, say what this business is in one file, and add only what nobody else has. On SISO's machines: siso uihub os new <folder>, then siso online <folder>.",
+     "sure": "shown",
+     "from": "corpus/strata/19-agents-at-work.json#S19-068"
+    },
     {
      "says": "People who may do certain things, a record of what happened, money that adds up, messages, files and a way to find them.",
      "sure": "held",

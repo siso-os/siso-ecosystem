@@ -75,13 +75,15 @@ export function ownOxConfig(text: string): string | null {
 export const oxSeverity = (s: unknown): Severity => (s === 'warning' ? 'warn' : 'error');
 const STRUCT_DIR = join(root, 'packages/gates/v2/structural');
 type Split = { readonly v2: Finding[]; readonly kit: Finding[] };
+const LINE_ROOM = 256 * 1024;
 /** Runs a tool over the files, as many at a time as a command line holds, two at once. */
-async function inChunks(files: readonly string[], run: (paths: readonly string[]) => Promise<void>): Promise<void> {
-  const chunks: (readonly string[])[] = [];
-  for (let i = 0; i < files.length;) {
-    const start = i; let bytes = 0;
-    while (i < files.length && bytes < 256 * 1024) bytes += Buffer.byteLength(files[i++] ?? '') + 1;
-    chunks.push(files.slice(start, i));
+export async function inChunks(files: readonly string[], run: (paths: readonly string[]) => Promise<void>, room = LINE_ROOM): Promise<void> {
+  const chunks: string[][] = [];
+  let bytes = room;
+  for (const f of files) {
+    if (bytes >= room) { chunks.push([]); bytes = 0; }
+    chunks.at(-1)?.push(f);
+    bytes += Buffer.byteLength(f) + 1;
   }
   const worker = async (): Promise<void> => {
     for (let paths = chunks.shift(); paths; paths = chunks.shift()) await run(paths);
