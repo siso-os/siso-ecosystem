@@ -149,7 +149,7 @@ function scriptFindings(repo: string): Finding[] {
   const pkg = readJsonOrNull(join(repo, 'package.json'));
   const scripts = isRecord(pkg) && isRecord(pkg['scripts']) ? pkg['scripts'] : {};
   const out: Finding[] = [];
-  // scripts.test always; scripts['test:cold'] when present, since CI's heavy job runs it (TEST_CMD accepts both).
+  // scripts.test always; scripts['test:cold'] when present, since CI's tests jobs run it (TEST_CMD accepts both).
   for (const name of ['test', 'test:cold']) {
     const test = scripts[name];
     if (name !== 'test' && test === undefined) continue;
