@@ -17,6 +17,7 @@ import { ROOT } from '../test-support/harness.ts';
 const BEDROCK = ROOT;
 const TL = join(ROOT, 'packages', 'teeth');
 const WF = '.github/workflows/verify.yml';
+const CORE = 'packages/formal/release-core/src/main.rt';
 /** What a lock's message must say for the attacks whose rule alone does not name the cause. */
 const ATTACK_SAYS: Readonly<Record<string, RegExp>> = {
   'relax the oxlint step with -A all': /a flag or another config relaxes it/,
@@ -149,7 +150,7 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
       (d) => edit(d, WF, '      - run: npm run locks\n', '      - run: npm run locks\n      - run: npm run lokcs\n'),
       'workflow/missing-script'],
     ['delete a script the workflow calls',
-      (d) => json(d, 'package.json', (v) => { if (isRecord(v['scripts'])) delete v['scripts']['formal:typecheck']; }),
+      (d) => json(d, 'package.json', (v) => { if (isRecord(v['scripts'])) delete v['scripts']['locks']; }),
       'workflow/missing-script'],
     ['filter tests out of the strict run', (d) => json(d, 'package.json', (v) => { if (isRecord(v['scripts'])) v['scripts']['test'] = `${String(v['scripts']['test'])} --test-skip-pattern refund`; }), 'locks/test-filter'],
     ['filter tests out of the CI step', (d) => edit(d, '.github/workflows/verify.yml', '      - run: npm run test:cold -- --shard ${{ matrix.shard }}\n',
@@ -163,7 +164,7 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
       if (isRecord(v['scripts'])) v['scripts']['verify'] = `${String(v['scripts']['verify'])} --no-typecheck`;
     }), 'locks/verify-filter'],
     // Re-audit #2 (P02 P03 P06): the heavy job installs every tool verify needs, the pull-request job runs the tests,
-    // the locks and diff mutants, and the model checker checks the pinned properties at depth 12.
+    // the locks and diff mutants.
     ['drop the gitleaks install from the heavy job', (d) => edit(d, '.github/workflows/verify.yml', /^.*gitleaks.*\n/gm, ''), 'workflow/tool-not-installed'],
     ['drop the actionlint install from the heavy job', (d) => edit(d, '.github/workflows/verify.yml', /^.*actionlint.*\n/gm, ''), 'workflow/tool-not-installed'],
     ['drop shellcheck from the apt line', (d) => edit(d, WF, / python3-yaml shellcheck/g, ' python3-yaml'), 'workflow/tool-not-installed'],
@@ -174,74 +175,35 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
     ['run every test only in the merge queue', (d) => edit(d, WF, "(github.event_name != 'push' && (github.event_name != 'merge_group' || needs",
       "(github.event_name == 'merge_group' && (github.event_name != 'merge_group' || needs"), 'workflow/job-disabled'],
     ['drop the tests job', (d) => edit(d, WF, '  tests:\n    needs: [plan]\n', '  tests-later:\n    needs: [plan]\n'), 'workflow/certify-gate'],
-    ['Q5: the release-machine induction swapped for depth 1', (d) => edit(d, '.github/workflows/verify.yml',
-      ' --inductive=indInv,indInit packages/formal/live-promotion.qnt', ' --max-steps=1 packages/formal/live-promotion.qnt'), 'workflow/model-check-depth'],
-    ['prove the release machine by an unpinned induction', (d) => edit(d, '.github/workflows/verify.yml',
-      '--inductive=indInv,indInit packages/formal/live-promotion.qnt', '--inductive=indInv,init packages/formal/live-promotion.qnt'), 'workflow/model-check-property'],
-    ['the release-machine indInit builds one-element sets: the induction misses states',
-      (d) => edit(d, 'packages/formal/live-promotion.qnt', 'State = apalache::generate(4)', 'State = apalache::generate(1)'), 'formal/property-changed'],
-    ['drop the formal self-test before the proofs',
-      (d) => edit(d, WF, '      - run: node packages/formal/bin/siso-formal.ts self-test --json\n', ''), 'workflow/formal-self-test'],
-    ['run the formal self-test only after the proofs', (d) => {
-      edit(d, WF, '      - run: node packages/formal/bin/siso-formal.ts self-test --json\n', '');
-      edit(d, WF, '  rehearsal:\n', '      - run: node packages/formal/bin/siso-formal.ts self-test --json\n  rehearsal:\n');
-    }, 'workflow/formal-self-test'],
-    ['gate the formal self-test behind if: false', (d) => edit(d, WF, '      - run: node packages/formal/bin/siso-formal.ts self-test',
-      '      - if: false\n        run: node packages/formal/bin/siso-formal.ts self-test'), 'workflow/job-disabled'],
-    // R-W4 P1-1: the self-test must be the whole step, not text an echo prints or a dead branch holds.
-    ['echo the formal self-test instead of running it', (d) => edit(d, WF, '      - run: node packages/formal/bin/siso-formal.ts self-test --json\n',
-      '      - run: echo node packages/formal/bin/siso-formal.ts self-test --json\n'), 'workflow/formal-self-test'],
-    ['put the formal self-test behind false &&', (d) => edit(d, WF, '      - run: node packages/formal/bin/siso-formal.ts self-test --json\n',
-      '      - run: false && node packages/formal/bin/siso-formal.ts self-test --json\n'), 'workflow/formal-self-test'],
-    ['swallow the formal self-test with || true', (d) => edit(d, WF, '      - run: node packages/formal/bin/siso-formal.ts self-test --json\n',
-      '      - run: node packages/formal/bin/siso-formal.ts self-test --json || true\n'), 'workflow/formal-self-test'],
-    // R-W4 P1-2: step-level keys are read over the whole step item, in any order and across blank lines.
-    ['continue-on-error on the dash line before run:', (d) => edit(d, WF, '      - run: node packages/formal/bin/siso-formal.ts self-test --json\n',
-      '      - continue-on-error: true\n        run: node packages/formal/bin/siso-formal.ts self-test --json\n'), 'workflow/swallowed-failure'],
-    ['continue-on-error as an expression after run:', (d) => edit(d, WF, '      - run: node packages/formal/bin/siso-formal.ts self-test --json\n',
-      '      - run: node packages/formal/bin/siso-formal.ts self-test --json\n        continue-on-error: ${{ true }}\n'), 'workflow/swallowed-failure'],
-    ['continue-on-error as an expression before run: on a required step',
-      (d) => edit(d, WF, '      - run: node packages/formal/bin/siso-formal.ts self-test --json\n',
-      '      - continue-on-error: ${{ github.event_name == \'push\' }}\n        run: node packages/formal/bin/siso-formal.ts self-test --json\n'),
-      'workflow/job-disabled'],
-    ['a blank line between if: false and run:', (d) => edit(d, WF, '      - run: node packages/formal/bin/siso-formal.ts self-test --json\n',
-      '      - if: false\n\n        run: node packages/formal/bin/siso-formal.ts self-test --json\n'), 'workflow/job-disabled'],
-    ['run the formal self-test under a shell that runs nothing', (d) => edit(d, WF, '      - run: node packages/formal/bin/siso-formal.ts self-test --json\n',
-      '      - shell: \'true {0}\'\n        run: node packages/formal/bin/siso-formal.ts self-test --json\n'), 'workflow/job-disabled'],
-    ['model-check on the default JDK', (d) => edit(d, '.github/workflows/verify.yml', '      - run: echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"\n', ''),
-      'workflow/model-check-jdk'],
-    ['prove the ledger with a bare quint verify',
-      (d) => edit(d, '.github/workflows/verify.yml', 'node packages/formal/quint-verify-gate.ts --main=idempotency_ledger',
-      'npx quint verify --main=idempotency_ledger'), 'workflow/model-check-unchecked'],
-    ['run the gate without --require-proof', (d) => edit(d, WF, 'idempotency_ledger --invariant=inv --require-proof', 'idempotency_ledger --invariant=inv'),
-      'workflow/model-check-unchecked'],
-    ['drop the ledger model check', (d) => edit(d, '.github/workflows/verify.yml', /^.*--main=idempotency_ledger.*\n/m, ''), 'workflow/model-check'],
-    ['prove the ledger to no depth: the induction dropped',
-      (d) => edit(d, '.github/workflows/verify.yml', ' --inductive=indInv,indInit packages', ' packages'), 'workflow/model-check-depth'],
-    ['prove the ledger by an unpinned induction',
-      (d) => edit(d, '.github/workflows/verify.yml', '--inductive=indInv,indInit', '--inductive=indInv,anyInit'), 'workflow/model-check-property'],
-    ['indInit builds shorter lists than ORDERS holds: the induction misses states',
-      (d) => edit(d, 'packages/formal/idempotency-ledger.qnt', 'List[int] = apalache::generate(2)', 'List[int] = apalache::generate(1)'),
+    // The rules proved in Rattle: a weaker promise is proved just as well, so what each core promises is pinned, and the queue proves it.
+    ['prove no core in the queue', (d) => edit(d, WF, /^ *bash packages\/formal\/prove-core\.sh .*\n/m, '          true\n'), 'workflow/changed-job'],
+    ['leave a core out of the queue', (d) => edit(d, WF, '          - { core: approvals, crate: approvals }\n', ''), 'workflow/changed-job'],
+    ['a promise becomes a tautology', (d) => edit(d, CORE, 'never_during_show { result.moved_in_show ≡ false }', 'never_during_show { 0 ≡ 0 }'), 'formal/property-changed'],
+    ['a promise is dropped', (d) => edit(d, CORE, /^ *ensures flag_parity .*\n/m, ''), 'formal/property-changed'],
+    ['a promise only for the inputs that keep it', (d) => edit(d, 'packages/formal/ledger-core/src/main.rt', 'requires { s.n ≤ 2 }', 'requires { s.n ≤ 1 }'),
       'formal/property-changed'],
-    ['Q2: the liveness property becomes a tautology', (d) => edit(d, 'packages/formal/live-promotion.qnt', /temporal releaseEnds = .*$/m, 'temporal releaseEnds = always(true)'), 'formal/property-changed'],
-    ['Q4: releaseCanEnd weakened to its first clause', (d) => edit(d, 'packages/formal/live-promotion.qnt', / and \(not\(st\.watching\) or \(st\.showOn and st\.hbAge < HB_LIMIT\) or guard\("rollback", st\)\)$/m, ''), 'formal/property-changed'],
+    ['a word the promises use means less', (d) => edit(d, 'packages/formal/shard-core/specs/Lib.antt', /$/, '\n-- weaker\n'), 'formal/property-changed'],
+    ['a core nobody read', (d) => write(d, 'packages/formal/new-core/src/main.rt', 'fn main() {}\n'), 'formal/property-changed'],
+    // R-W4 P1-2: step-level keys are read over the whole step item, in any order and across blank lines.
+    ['continue-on-error on the dash line before run:', (d) => edit(d, WF, '      - run: npm run locks\n',
+      '      - continue-on-error: true\n        run: npm run locks\n'), 'workflow/swallowed-failure'],
+    ['continue-on-error as an expression after run:', (d) => edit(d, WF, '      - run: npm run locks\n',
+      '      - run: npm run locks\n        continue-on-error: ${{ true }}\n'), 'workflow/swallowed-failure'],
+    ['continue-on-error as an expression before run: on a required step',
+      (d) => edit(d, WF, '      - run: npm run locks\n',
+      '      - continue-on-error: ${{ github.event_name == \'push\' }}\n        run: npm run locks\n'),
+      'workflow/job-disabled'],
+    ['a blank line between if: false and run:', (d) => edit(d, WF, '      - run: npm run locks\n',
+      '      - if: false\n\n        run: npm run locks\n'), 'workflow/job-disabled'],
+    ['run the locks under a shell that runs nothing', (d) => edit(d, WF, '      - run: npm run locks\n',
+      '      - shell: \'true {0}\'\n        run: npm run locks\n'), 'workflow/job-disabled'],
     ['P01: drop a planted mutant from proof.features.json by hand', (d) => json(d, 'proof.features.json', (v) => { const f = Array.isArray(v['features']) ? v['features'][0] : undefined; if (isRecord(f) && Array.isArray(f['planted'])) f['planted'].pop(); }), 'proof/features-drift'],
-    ['drop releaseCanEnd from the checked invariant', (d) => edit(d, 'packages/formal/live-promotion.qnt', ' and flagParity and releaseCanEnd', ' and flagParity'), 'formal/property-changed'],
     // Re-audit #3 (V04): the nine weakenings that stayed green on v1.1.2, plus the private deny list (V16).
     ['drop the gitleaks checksum line', (d) => edit(d, '.github/workflows/verify.yml', /^.*sha256sum -c.*gitleaks.*\n|^.*gitleaks\.tgz' \| sha256sum -c -\n/m, ''), 'workflow/unchecked-download'],
     ['fetch the latest gitleaks release', (d) => edit(d, '.github/workflows/verify.yml', /releases\/download\/v8\.30\.1\/gitleaks_8\.30\.1_linux_x64\.tar\.gz/, 'releases/latest/download/gitleaks_linux_x64.tar.gz'), 'workflow/unpinned-download'],
     ['replace the actionlint install with a comment naming it', (d) => edit(d, '.github/workflows/verify.yml', /^.*actionlint.*\n/gm, '          # actionlint comes with the runner image\n'), 'workflow/tool-not-installed'],
-    ['fetch the quint evaluator from a moving monorepo tag',
-      (d) => edit(d, '.github/workflows/verify.yml', 'download/evaluator/v0.8.0/', 'download/evaluator/nightly/'), 'workflow/unpinned-download'],
     ['build kamal-proxy @latest', (d) => edit(d, '.github/workflows/verify.yml', /kamal-proxy@v0\.10\.4/g, 'kamal-proxy@latest'), 'workflow/unpinned-download'],
     ['diff mutants at --threshold 0', (d) => edit(d, '.github/workflows/verify.yml', '")" --threshold 80', '")" --threshold 79'), 'workflow/mutant-threshold'],
-    ['model-check a tautology by name',
-      (d) => edit(d, '.github/workflows/verify.yml', '--main=live_promotion --invariant=inv', '--main=live_promotion --invariant=alwaysTrue'),
-      'workflow/model-check-property'],
-    ['claim releaseEnds with a bare quint verify (green at its y/N prompt)', (d) => edit(d, '.github/workflows/verify.yml',
-      'live-promotion.qnt\n', 'live-promotion.qnt\n      - run: npx quint verify --main=live_promotion'
-        + ' --temporal=releaseEnds --max-steps=12 packages/formal/live-promotion.qnt\n'),
-      'workflow/model-check-unchecked'],
     ['drop queue trigger', (d) => edit(d, WF, '  merge_group:\n', ''), 'workflow/job-disabled'],
     ['skip fast on queue', (d) => edit(d, WF, " || github.event_name == 'merge_group'", ''), 'workflow/job-disabled'],
     ['switch the heavy job off', (d) => edit(d, '.github/workflows/verify.yml', "  heavy:\n    if: github.event_name != 'push' && github.event_name != 'pull_request'\n", '  heavy:\n    if: false\n'), 'workflow/job-disabled'],
@@ -259,8 +221,8 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
     ['drop tag artifact verification', (d) => edit(d, WF, /node bin\/siso-flywheel-fresh\.ts verify-artifact[^\n]*/, 'echo skip'), 'workflow/certify-gate'],
     ['certified omits router state check', (d) => edit(d, WF, /case "\$ROUTER_STATE" in/, 'case "ok" in'), 'workflow/certify-gate'],
     ['certified drops a certify job from needs', (d) => edit(d, WF,
-      'needs: [fast, plan, proofs, heavy, formal, rehearsal, tests, mutation-score, certify-pass-k, certify-verify, certify-mutants, certify-audit, certify-assemble]',
-      'needs: [fast, plan, proofs, heavy, formal, rehearsal, tests, mutation-score, certify-pass-k, certify-verify, certify-mutants, certify-audit]'), 'workflow/certify-gate'],
+      'needs: [fast, plan, proofs, heavy, cores, rehearsal, tests, mutation-score, certify-pass-k, certify-verify, certify-mutants, certify-audit, certify-assemble]',
+      'needs: [fast, plan, proofs, heavy, cores, rehearsal, tests, mutation-score, certify-pass-k, certify-verify, certify-mutants, certify-audit]'), 'workflow/certify-gate'],
     ['certified accepts red proofs', (d) => edit(d, WF, '"proofs:$PROOFS_RESULT" ', ''), 'workflow/certify-gate'],
     ['certified accepts red tests', (d) => edit(d, WF, 'if [ "$TESTS_RESULT" != success ]', 'if [ "$TESTS_RESULT" = cancelled ]'), 'workflow/certify-gate'],
     ['skip the assembly when a certify job is red', (d) => edit(d, WF, "!cancelled() && needs.plan.result == 'success' && ((", '(('), 'workflow/job-disabled'],
@@ -276,10 +238,6 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
       'workflow/ci-clock'],
     ['drop the live re-proof under the CI clock', (d) => edit(d, WF, / {6}- run: npm run prove:verify-live .*\n/, ''),
       'workflow/ci-clock'],
-    // Re-audit #3 (V13): every conjunct of each spec's inv is pinned, not only inv itself.
-    ['a conjunct of inv becomes true', (d) => edit(d, 'packages/formal/live-promotion.qnt', /val driftCap = .*$/m, 'val driftCap = true'), 'formal/property-changed'],
-    ['the ledger forgets its double-apply bound', (d) => edit(d, 'packages/formal/idempotency-ledger.qnt', /val noDoubleApply = .*$/m, 'val noDoubleApply = true'), 'formal/property-changed'],
-    ['an inline conjunct in the ledger inv', (d) => edit(d, 'packages/formal/idempotency-ledger.qnt', ' and budgetBounded\n', ' and true\n'), 'formal/unpinned-conjunct'],
   ];
 
   test('bedrock HEAD holds every lock the audit named, and so does a scratch copy of it', () => {
@@ -409,7 +367,7 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
 
   test('witness proof locks stay active whenever a repo opts into signed witness receipts', () => {
     const base = readFileSync(join(BEDROCK, WF), 'utf8');
-    const opts = { hostTools: [], quint: false, proof: true };
+    const opts = { hostTools: [], proof: true };
     const missingSig = checkPlaneWorkflow(WF, base, opts);
     assert.ok(missingSig.some((f) => f.rule === 'workflow/proof-signature'), 'proof:true demands signed prove-anti-forge check');
   });
@@ -516,11 +474,11 @@ test('workflow/missing-script needs a package.json object: an unreadable one is 
 
 test('the required check waits for the walls, the plan, the proofs, the tests and each certify job, and names the one it lost', () => {
   const base = readFileSync(join(BEDROCK, WF), 'utf8');
-  const all = ['fast', 'plan', 'proofs', 'heavy', 'formal', 'rehearsal', 'tests', 'mutation-score',
+  const all = ['fast', 'plan', 'proofs', 'heavy', 'cores', 'rehearsal', 'tests', 'mutation-score',
     'certify-pass-k', 'certify-verify', 'certify-mutants', 'certify-audit', 'certify-assemble'];
   const list = `    needs: [${all.join(', ')}]\n`;
   assert.equal(base.split(list).length, 2, 'one job needs them all');
-  const why = (text: string): string[] => checkPlaneWorkflow(WF, text, { hostTools: [], quint: false, proof: false }).map((f) => `${f.rule} ${f.message}`);
+  const why = (text: string): string[] => checkPlaneWorkflow(WF, text, { hostTools: [], proof: false }).map((f) => `${f.rule} ${f.message}`);
   assert.deepEqual(why(base), []);
   for (const lost of all) {
     assert.deepEqual(why(base.replace(list, `    needs: [${all.filter((n) => n !== lost).join(', ')}]\n`)),
@@ -532,7 +490,7 @@ test('the required check waits for the walls, the plan, the proofs, the tests an
 
 test('the road to a merge and a tag: no step can be switched off, cut short, narrowed or answered by hand', () => {
   const base = readFileSync(join(BEDROCK, WF), 'utf8');
-  const found = (text: string): string[] => [...checkWorkflow(WF, text, null), ...checkPlaneWorkflow(WF, text, { hostTools: [], quint: false, proof: false })]
+  const found = (text: string): string[] => [...checkWorkflow(WF, text, null), ...checkPlaneWorkflow(WF, text, { hostTools: [], proof: false })]
     .map((f) => f.rule).filter((r) => r !== 'workflow/fail-on-skip');
   assert.deepEqual(found(base), []);
   const plan = "        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'\n        run: node bin/siso-flywheel-fresh.ts plan";
@@ -546,7 +504,7 @@ test('the road to a merge and a tag: no step can be switched off, cut short, nar
     ['take a green pull request for the proofs', proofs, "  proofs:\n    needs: [plan]\n"
       + "    if: ${{ needs.plan.outputs.proven != 'true' && (github.event_name != 'push' && github.event_name != 'pull_request') }}\n",
       'workflow/job-disabled'],
-    ...['heavy', 'formal', 'rehearsal'].flatMap((job): [string, string, string, string][] => [
+    ...['heavy', 'cores', 'rehearsal'].flatMap((job): [string, string, string, string][] => [
       [`leave ${job} until after landing`, `  ${job}:\n${queueOnly}`, `  ${job}:\n${queueOnly.replace("'push'", "'merge_group'")}`, 'workflow/job-disabled'],
       [`land a red ${job}`, ` "${job}:$${job.toUpperCase()}_RESULT"`, '', 'workflow/certify-gate'],
     ]),
@@ -581,12 +539,12 @@ test('the road to a merge and a tag: no step can be switched off, cut short, nar
 
 test('the push and the pull request may skip what the queue runs only where a merge queue runs it on the same commit', () => {
   const base = readFileSync(join(BEDROCK, WF), 'utf8');
-  const said = (text: string): string[] => checkPlaneWorkflow(WF, text, { hostTools: [], quint: false, proof: false })
-    .filter((f) => /^job (?:proofs|heavy|formal|rehearsal) /.test(f.message)).map((f) => `${f.message} ${f.fix}`);
+  const said = (text: string): string[] => checkPlaneWorkflow(WF, text, { hostTools: [], proof: false })
+    .filter((f) => /^job (?:proofs|heavy|cores|rehearsal) /.test(f.message)).map((f) => `${f.message} ${f.fix}`);
   const proofs = (cond: string): string => base.replace(/( {2}proofs:\n)[^\n]*\n/, (_, head: string) => head + cond);
   assert.deepEqual([base, proofs('')].map(said), [[], []]);
   const queueless = said(base.replace('  merge_group:\n', ''));
-  const cold = checkPlaneWorkflow(WF, base.replaceAll(/ {6}- run: npm run test:cold.*\n/g, ''), { hostTools: [], quint: false, proof: false });
+  const cold = checkPlaneWorkflow(WF, base.replaceAll(/ {6}- run: npm run test:cold.*\n/g, ''), { hostTools: [], proof: false });
   assert.match(cold.find((f) => f.rule === 'workflow/ci-clock')?.message ?? '', /but no job runs test:cold, so the gold suites never run\.$/);
   assert.equal(queueless.length, 4, 'without a queue nothing else runs them');
   for (const f of queueless) assert.match(f, /some change reaches main without it\. drop the condition/);
@@ -604,11 +562,11 @@ test('the certified job script enforces every merge_group rule and passes pull_r
   const baseEnv = {
     EVENT_NAME: 'merge_group', PLAN_RESULT: 'success', PLAN_CERTIFY: 'true', PLAN_BLOCKED: 'false',
     PLAN_REASON: 'plane changed', PLAN_FIX: '', PLAN_PROVEN: 'false',
-    FAST_RESULT: 'success', PROOFS_RESULT: 'success', HEAVY_RESULT: 'success', FORMAL_RESULT: 'success', REHEARSAL_RESULT: 'success',
+    FAST_RESULT: 'success', PROOFS_RESULT: 'success', HEAVY_RESULT: 'success', CORES_RESULT: 'success', REHEARSAL_RESULT: 'success',
     SCORE_RESULT: 'success', TESTS_RESULT: 'skipped', PASS_K_RESULT: 'success', VERIFY_RESULT: 'success',
     MUTANTS_RESULT: 'success', AUDIT_RESULT: 'success', ASSEMBLE_RESULT: 'success', ROUTER_STATE: 'work',
   };
-  const queue = ['PROOFS_RESULT', 'HEAVY_RESULT', 'FORMAL_RESULT', 'REHEARSAL_RESULT'];
+  const queue = ['PROOFS_RESULT', 'HEAVY_RESULT', 'CORES_RESULT', 'REHEARSAL_RESULT'];
   const pr = { ...baseEnv, EVENT_NAME: 'pull_request', TESTS_RESULT: 'success', ...Object.fromEntries(queue.map((k) => [k, 'skipped'])), ROUTER_STATE: '' };
   const plain = { ...baseEnv, PLAN_CERTIFY: 'false', TESTS_RESULT: 'success' };
   assert.equal(run(pr).status, 0);

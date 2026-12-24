@@ -67,7 +67,7 @@ the distance.
 ## Work on Bedrock itself
 
 Node >= 22.18 runs every `.ts` file directly (type stripping). There is no build step and no runtime dependency;
-`npm ci` installs only exact-pinned dev tools (TypeScript 7 to check with and 6 to call, oxlint, ast-grep, knip, Quint).
+`npm ci` installs only exact-pinned dev tools (TypeScript 7 to check with and 6 to call, oxlint, ast-grep, knip).
 
 ```sh
 npm ci --ignore-scripts && npm rebuild @ast-grep/cli
@@ -97,7 +97,7 @@ To run the engine on a real product, or to check a release before it goes public
 | `packages/deploy` | Pull-based deploy, a release gate, swarm-and-shadow, a bubblewrap sandbox, chaos drills, a loopback-only MediaMTX double |
 | `packages/healer` | `siso-heal`: a zero-LLM PostToolUse healer (dead and duplicate imports, `.ts` extensions, `import type`, `fetch` timeouts) with a protected-path fence and atomic rollback |
 | `packages/shadow` | `siso-shadow-diff`: a 3-way shadow diff that learns noise from two baseline answers, never masks status, money, authorization or error codes, and maps ids 1-to-1 |
-| `packages/formal` | A Quint spec of the release gate, replayed against the TypeScript implementation; `siso every-input` proves a function's contract for every input |
+| `packages/formal` | Five rules proved in Rattle (release gate, ledger, shards, backoff, approvals), each program compared with the TypeScript that runs; `siso every-input` proves a function's contract for every input |
 | `packages/truth` | Mutants, `prove` receipts, every-test-runs, scores |
 | `packages/agent-kit` | Makes an agent's home from a template, upgrades it, and keeps one private store per owner. One tool of [Agent Kit](GOALS/AGENT-KIT.md) |
 | `packages/harness` | Agent-harness self-tests: a compaction canary for pinned invariants and trace replay of a policy change |

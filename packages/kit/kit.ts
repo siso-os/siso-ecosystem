@@ -775,7 +775,7 @@ async function rawFindings(dir: string, opts: DoctorOptions): Promise<Finding[]>
   }
   out.push(...v2.findings, ...(sg ?? v2.kitAstGrep), ...runStaticGoldChecks(dir, today), ...goldNotConfigured(dir, v2.allVisible));
   const goldCfg = readGoldConfig(dir);
-  if (goldCfg.sql || goldCfg.ci || goldCfg.api || goldCfg.ui || goldCfg.formal || (goldCfg.csp && goldCfg.csp.length > 0)) {
+  if (goldCfg.sql || goldCfg.ci || goldCfg.api || goldCfg.ui || (goldCfg.csp && goldCfg.csp.length > 0)) {
     const gr = await runGoldGate(dir, { today, env });
     out.push(...gr.findings, ...gr.problems.map((p) => finding(
       'gold/tool-problem', 'gates.config.json', 1, p, 'install required Wave-1 binary or fix gold config.', 'packages/kit/gold-gate.ts',
@@ -1000,7 +1000,7 @@ export async function main(argv: readonly string[]): Promise<number> {
       'no-typecheck': { type: 'boolean', default: false }, 'no-test': { type: 'boolean', default: false },
       sql: { type: 'boolean', default: false }, ci: { type: 'boolean', default: false }, license: { type: 'boolean', default: false },
       strangler: { type: 'boolean', default: false }, api: { type: 'boolean', default: false }, ui: { type: 'boolean', default: false },
-      formal: { type: 'boolean', default: false }, all: { type: 'boolean', default: false },
+      all: { type: 'boolean', default: false },
     } });
   } catch (error) {
     process.stderr.write(`siso-kit: ${error instanceof Error ? error.message : String(error)}\n`);
@@ -1065,7 +1065,7 @@ export async function main(argv: readonly string[]): Promise<number> {
     if (cmd === 'gold') {
       const r = await runGoldGate(dir, {
         sql: v.sql, ci: v.ci, license: v.license, strangler: v.strangler,
-        api: v.api, ui: v.ui, formal: v.formal, all: v.all, ...(v.today ? { today: v.today } : {}),
+        api: v.api, ui: v.ui, all: v.all, ...(v.today ? { today: v.today } : {}),
       });
       if (v.json) process.stdout.write(`${JSON.stringify(r, null, 2)}\n`);
       else {

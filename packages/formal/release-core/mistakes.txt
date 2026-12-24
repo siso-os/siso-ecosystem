@@ -43,5 +43,7 @@ wrongHistoryMayBeAsked~if s.moved_in_show || s.moved_frozen || s.migrated_bare |
 wrongWatchMayBeAsked~if s.watching && (s.hb_age > 3 ~if false && (s.hb_age > 3 
 wrongSwapMayBeAsked~if s.swapping && (!s.dev.passed ~if false && (!s.dev.passed 
 hugeNumbersMayBeAsked~    s.applied < 1000000000000 && s.plan < 1000000000000 && s.drift < 1000000000000 && s.hb_age < 1000000000000\n~    true\n
-twoTicksAreEnough~    let c = if b.hb_age < 3 { step(14, none, false, false, false, b) } else { b };~    let c = b;
-timeStandsStill~State { hb_age: s.hb_age + 1, ..s }~State { hb_age: s.hb_age, ..s }
+leftAloneForEver~    if waits == 0 {~    if false {
+showWithoutEnd~        if show == 0 {~        if false {
+showNeverEnds~State { show_on: false, ..s }~State { show_on: true, ..s }
+waitsAreFree~s), waits: waits - 1, show: longest }~s), waits: waits, show: longest }

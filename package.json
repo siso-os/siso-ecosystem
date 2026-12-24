@@ -89,7 +89,6 @@
     "lint": "oxlint -c packages/lint/oxlint.json --ignore-pattern '**/fixtures/**' .",
     "sg": "ast-grep test --skip-snapshot-tests && ast-grep scan --error --globs '!**/fixtures/**' . .agents",
     "gates": "node packages/gates/bin/siso-gates.ts --repo . --fail-below T3",
-    "formal:typecheck": "quint typecheck packages/formal/live-promotion.qnt && quint typecheck packages/formal/idempotency-ledger.qnt",
     "locks": "node packages/teeth/bin/siso-locks.ts --repo .",
     "survivors": "node packages/teeth/bin/siso-survivors.ts",
     "oss-check": "node bin/siso-oss-check.ts --repo .",
@@ -134,7 +133,6 @@
     "deploy:release-gate": "node packages/deploy/release-gate.ts",
     "deploy:release-config": "node packages/deploy/bin/siso-release-config.ts",
     "deploy:swarm": "node packages/deploy/swarm-and-shadow.ts",
-    "formal:replay": "node packages/formal/release-trace-replay.ts",
     "strictness": "node packages/gates/strictness-ratchet.ts --repo .",
     "supply-lock": "node packages/teeth/supply-lock.ts check --repo .",
     "sql-safety": "node packages/db/sql-safety-gate.ts --repo .",
@@ -146,7 +144,6 @@
   "dependencies": {},
   "devDependencies": {
     "@ast-grep/cli": "0.51.3",
-    "@informalsystems/quint": "0.35.0",
     "@types/node": "22.20.7",
     "@typescript/native": "npm:typescript@7.1.2",
     "esbuild": "0.28.2",

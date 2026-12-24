@@ -1,5 +1,5 @@
 // The deploy door. Other packages import from here, never from the files behind it.
-//   release gate     pure state machine with a three-level kill switch, bound to formal/live-promotion.qnt
+//   release gate     pure state machine with a three-level kill switch, held to the machine proved in formal/release-core
 //   pull deploy      the $0 GitHub-Releases pull deploy: signed manifest, pinned SHA-256, blue/green swap, auto-rollback
 //   sandbox, trace   bwrap sandbox (gcp spot fallback) and the ftrace-keyed test cache
 //   shadow           read-only traffic mirror and its normalized money/schema diff

@@ -28,7 +28,7 @@ export interface EngineConfig {
   readonly bundleBytes: number;
   readonly maxTextBytes: number;
   readonly workers: number | null;
-  /** Opt-in to the industry-gold binaries (sql, ci, api, ui, formal): opaque here, validated by packages/kit/gold-gate.ts. */
+  /** Opt-in to the industry-gold binaries (sql, ci, api, ui): opaque here, validated by packages/kit/gold-gate.ts. */
   readonly gold: Readonly<Record<string, unknown>> | null;
   readonly frozen: { readonly globs: readonly string[]; readonly lockLists: readonly string[] };
   readonly layout: {

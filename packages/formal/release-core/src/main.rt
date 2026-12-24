@@ -131,7 +131,7 @@ pub fn step(kind: u64, ship: Card, kill_global: bool, kill_backend: bool, kill_b
     requires { s.applied < 1000000000000 × s.plan < 1000000000000 × s.drift < 1000000000000 × s.hb_age < 1000000000000 }
     ensures rolled_back_is_bad { kind ≡ 16 → s.swapping ≡ false → s.live.id ≢ s.good.id → s.show_on ≡ false → (result.live ≡ s.good) × (result.watching ≡ false) × (s.dev.id ≡ s.live.id → result.dev.bad ≡ true) }
     ensures rollback_ends { kind ≡ 16 → s.watching ≡ true → (s.show_on ≡ false) ⊎ (3 ≤ s.hb_age) → result.watching ≡ false }
-    ensures time_passes { kind ≡ 14 → s.watching ≡ true → s.hb_age < 3 → (result.hb_age ≡ s.hb_age + 1) × (result.watching ≡ true) }
+    ensures show_ends { kind ≡ 4 → s.show_on ≡ true → result.show_on ≡ false }
     ensures completed_is_live { kind ≡ 11 → (s.kill_global ≡ false) × (s.kill_backend ≡ false) × (s.kill_brand ≡ false) → s.swapping ≡ true → (result.live ≡ s.dev) × (result.good ≡ s.live) × (result.watching ≡ true) × (result.applied ≡ s.plan) × (result.applied < result.plan) }
     ensures bad_stays { kind ≢ 0 → s.dev.bad ≡ true → result.dev.bad ≡ true }
     ensures live_proven { result.live.passed ≡ true × result.live.walked ≡ true }
@@ -236,11 +236,17 @@ pub fn can_end(s: State) -> bool
     (!s.swapping || abort) && (!s.watching || (s.show_on && s.hb_age < 3) || back)
 }
 
-/// However a release is watched, four steps are enough to end it: silence for at most three ticks, then the rollback. No switch, show or
-/// plan can prevent that.
+/// Who works on a watched release, and how long they may still put it off.
+pub struct Turn {
+    s: State,
+    waits: u64,
+    show: u64,
+}
+
+/// A watched release ends in a bounded number of steps. The event is free, with two limits: `waits` times the release may be left alone while no
+/// show is on, and `show` more events may pass before a show that is on ends. Every step uses one up, so none is left after `waits` shows.
 #[total]
-pub fn way_out(s: State) -> State
-    requires { s.watching ≡ true }
+pub fn tend(kind: u64, longest: u64, ship: Card, kill_global: bool, kill_backend: bool, kill_brand: bool, s: State, waits: u64, show: u64) -> Turn
     requires { s.live.passed ≡ true × s.live.walked ≡ true }
     requires { s.good.passed ≡ true × s.good.walked ≡ true }
     requires { s.moved_in_show ≡ false }
@@ -255,13 +261,18 @@ pub fn way_out(s: State) -> State
     requires { s.swapping ≡ true → (s.dev.passed ≡ true) × (s.dev.walked ≡ true) × (s.show_on ≡ false) × (s.frozen ≡ false) × (s.held ≡ true) × (s.watching ≡ false) × (s.dev.id ≢ s.live.id) }
     requires { s.watching ≡ true → (s.swapping ≡ false) × (s.live.id ≢ s.good.id) }
     requires { s.applied < 1000000000000 × s.plan < 1000000000000 × s.drift < 1000000000000 × s.hb_age < 1000000000000 }
-    ensures ended { result.watching ≡ false }
+    ensures release_ends { s.watching ≡ true → result.s.watching ≡ true → (result.waits < waits) ⊎ ((s.show_on ≡ true) × (result.waits ≡ waits) × ((result.s.show_on ≡ false) ⊎ (result.show < show))) }
 {
-    let none = s.dev;
-    let a = if s.hb_age < 3 { step(14, none, false, false, false, s) } else { s };
-    let b = if a.hb_age < 3 { step(14, none, false, false, false, a) } else { a };
-    let c = if b.hb_age < 3 { step(14, none, false, false, false, b) } else { b };
-    step(16, none, false, false, false, c)
+    if s.show_on {
+        if show == 0 {
+            return Turn { s: step(4, ship, false, false, false, s), waits: waits, show: 0 };
+        }
+        return Turn { s: step(kind, ship, kill_global, kill_backend, kill_brand, s), waits: waits, show: show - 1 };
+    }
+    if waits == 0 {
+        return Turn { s: step(16, ship, false, false, false, s), waits: 0, show: longest };
+    }
+    Turn { s: step(kind, ship, kill_global, kill_backend, kill_brand, s), waits: waits - 1, show: longest }
 }
 
 /// Is this a state that `step` may be asked about?
@@ -368,10 +379,13 @@ fn main() {
         let s = state(q, 4);
         let kind = at(q, 0) as u64;
         if reachable(s) {
-            if !can_end(s) || (s.watching && way_out(s).watching) {
+            if !can_end(s) {
                 std::process::exit(3);
             }
             let w = at(q, 1);
+            if s.watching && !s.show_on && tend(kind, 1, card(q, 2), w & 1 != 0, w & 2 != 0, w & 4 != 0, s, 0, 0).s.watching {
+                std::process::exit(3);
+            }
             out.push(if allows(kind, s) { 1 } else { 0 });
             put(&mut out, step(kind, card(q, 2), w & 1 != 0, w & 2 != 0, w & 4 != 0, s));
         } else {

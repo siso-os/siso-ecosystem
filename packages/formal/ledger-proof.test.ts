@@ -129,10 +129,3 @@ test('a ledger with no guard for a key that runs, and one that forgets such a ke
     assert.ok(got.some((g, i) => g.join() !== right[i]?.join()), fault)
   }
 })
-
-test('the Quint model that CI proves by induction has the numbers of the proved program', () => {
-  const model = readFileSync(join(import.meta.dirname, 'idempotency-ledger.qnt'), 'utf8')
-  const numbers = ['MAX_KEYS', 'CAPACITY', 'RETRY_COST', 'TIMEOUT_COST', 'SUCCESS_REFUND']
-    .map((name) => Number(new RegExp(`pure val ${name} = (\\d+)\\n`).exec(model)?.[1]))
-  assert.deepEqual(numbers, [ROOM, BUDGET.capacity, BUDGET.retryCost, BUDGET.timeoutCost, BUDGET.successRefund])
-})

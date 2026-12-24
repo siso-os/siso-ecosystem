@@ -36,7 +36,7 @@ import { checkFence } from '../contract/reliability.api.ts'
 
 export const HEARTBEAT_WINDOW_SEC = 60
 export const TICK_SEC = 20
-export const HB_LIMIT = HEARTBEAT_WINDOW_SEC / TICK_SEC // 3 ticks; must equal HB_LIMIT in live-promotion.qnt
+export const HB_LIMIT = HEARTBEAT_WINDOW_SEC / TICK_SEC // 3 ticks; the proved machine (formal/release-core) counts to 3 too
 
 export const KINDS = ['shipDev', 'checksPass', 'staffWalk', 'startShow', 'endShow', 'lift', 'freeze', 'backup', 'migrate', 'beginSwap', 'callArrives', 'completeSwap', 'abortSwap', 'heartbeat', 'tick', 'confirm', 'rollback', 'setKillSwitch', 'plan', 'replayPlan', 'commit', 'flagDiverge', 'flagAlign'] as const
 export type Kind = (typeof KINDS)[number]
@@ -46,7 +46,7 @@ export const WAYS_BACK: readonly Kind[] = ['rollback', 'abortSwap']
 export interface KillSwitch { readonly global: boolean; readonly backends: readonly string[]; readonly brands: readonly string[] }
 export interface Target { readonly backend: string; readonly brand: string }
 export const KILL_OFF: KillSwitch = { global: false, backends: [], brands: [] }
-/** The target the spec's traces use (TARGET in live-promotion.qnt). */
+/** The target the tests use. */
 export const SPEC_TARGET: Target = { backend: 'api', brand: 'acme' }
 
 export interface Event { readonly kind: Kind; readonly sha?: number; readonly killSwitch?: KillSwitch }
@@ -59,7 +59,7 @@ export interface State {
   target: Target; killSwitch: KillSwitch; forwardWhileKilled: boolean
   planGen: number; appliedGen: number; drift: number; flagDrift: boolean; staleSwap: boolean; driftSwap: boolean; paritySwap: boolean
 }
-/** Unshipped commits the state machine allows before beginSwap is refused (DRIFT_CAP in live-promotion.qnt). */
+/** Unshipped commits the state machine allows before beginSwap is refused. */
 export const DRIFT_CAP = 2
 export const initial = (target: Target = SPEC_TARGET): State => ({
   dev: 0, live: 0, lastGood: 0, passed: [0], walked: [0], backups: [0], migrated: [0], bad: [],
@@ -247,7 +247,7 @@ export function createGate(opts: GateOptions = {}): Gate {
     const lv = seen(s, ctx)
     return lv.length ? refuse('killSwitch', `the kill switch is active for this release (${lv.join(', ')}): forward moves are refused, rollback stays open`) : null
   }
-  /** First failing guard, or null when the event is enabled. Mirrors `guard` in live-promotion.qnt. */
+  /** First failing guard, or null when the event is enabled. Mirrors `allows` in formal/release-core. */
   const guard = (s: State, e: Event, ctx: Context): Refusal | null => {
     const quiet = (): Refusal | null =>
       (!f.has('allowWhileFrozen') && s.frozen ? refuse('neverWhileFrozen', 'LIVE is frozen') : null) ?? (!f.has('allowDuringShow') && s.showOn ? refuse('neverDuringShow', 'a show is on') : null) ?? (s.swapping ? refuse('swapInProgress', 'a swap is in progress') : null)
@@ -362,7 +362,7 @@ export const step: Gate = createGate()
 export const INVARIANTS = ['liveIsProven', 'lastGoodIsProven', 'neverDuringShow', 'neverWhileFrozen', 'backupBeforeMigrate', 'noRefusedCallDuringSwap', 'creatorHeartbeat60sOrRollback', 'inv_killswitch_3level_never_blocks_rollback', 'inv_killswitch_3level_blocks_forward', 'generationFence', 'driftCap', 'flagParity', 'releaseCanEnd'] as const
 export type InvariantName = (typeof INVARIANTS)[number]
 
-/** The thirteen invariants on a state (same definitions as the vals in the .qnt); the kill-switch two and releaseCanEnd ask `gate` itself. */
+/** The thirteen invariants on a state; the kill-switch two and releaseCanEnd ask `gate` itself. */
 export function invariants(s: State, gate: Gate = step): Record<InvariantName, boolean> {
   const clear: State = { ...s, killSwitch: KILL_OFF }
   const killed = killedFor(s.killSwitch, s.target)

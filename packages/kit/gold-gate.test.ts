@@ -93,24 +93,21 @@ test('runGoldGate explicit track flags scope execution without running unrequest
         sql: true,
         api: { headSpec: 'missing-openapi.json', v2Url: 'http://127.0.0.1:9', v3Url: 'http://127.0.0.1:9' },
         ui: { url: 'http://127.0.0.1:9' },
-        formal: { specPath: 'missing.qnt', invariant: 'inv', maxSteps: 2 },
       },
     }),
   });
   try {
     const onlyLicense = await runGoldGate(dir, { license: true, today: '2026-12-11' });
-    assert.equal(onlyLicense.exit, 0, `expected --license to ignore unrequested api/ui/formal: ${JSON.stringify(onlyLicense)}`);
+    assert.equal(onlyLicense.exit, 0, `expected --license to ignore unrequested api/ui: ${JSON.stringify(onlyLicense)}`);
     const onlyStrangler = await runGoldGate(dir, { strangler: true, today: '2026-12-11' });
     assert.equal(onlyStrangler.exit, 0, `expected --strangler alone to succeed: ${JSON.stringify(onlyStrangler)}`);
     const onlySql = await runGoldGate(dir, { sql: true, today: '2026-12-11', env: toldSqlTools(dir) });
-    assert.equal(onlySql.exit, 0, `expected --sql to ignore unrequested api/ui/formal: ${JSON.stringify(onlySql)}`);
+    assert.equal(onlySql.exit, 0, `expected --sql to ignore unrequested api/ui: ${JSON.stringify(onlySql)}`);
     assert.equal(ran(dir), 'pgfence\nsquawk\n', '--sql runs both tools');
     const onlyApi = await runGoldGate(dir, { api: true, today: '2026-12-11' });
     assert.equal(onlyApi.exit, 2, 'explicit --api must run configured api track and fail on missing spec');
     const onlyUi = await runGoldGate(dir, { ui: true, env: { PATH: '/nonexistent' } });
     assert.equal(onlyUi.exit, 2, 'explicit --ui must run configured ui track and fail closed');
-    const onlyFormal = await runGoldGate(dir, { formal: true });
-    assert.equal(onlyFormal.exit, 2, 'explicit --formal must run configured formal track and fail on missing spec');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
