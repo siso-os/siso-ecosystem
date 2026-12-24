@@ -1,0 +1,19 @@
+# Only on this branch: which of the steps of siso ship could be skipped.
+name: proved-skip-steps
+on:
+  push:
+    branches: [proved-skip-holes]
+    paths: ['packages/proved-skip/cost/steps.mjs', '.github/workflows/proved-skip-steps.yml']
+permissions:
+  contents: read
+jobs:
+  steps:
+    strategy: { fail-fast: false, matrix: { what: [steps, files] } }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version: 24.22.3, cache: npm }
+      - run: npm ci --ignore-scripts >/dev/null 2>&1; node packages/proved-skip/cost/steps.mjs ${{ matrix.what }} > all.log 2>&1; grep '^@@' all.log || tail -40 all.log
