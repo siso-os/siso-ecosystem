@@ -5,7 +5,8 @@ import { spawn } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { field, isRecord, parseJson, sha256, writeFileWhole } from '../../contract/contract.api.ts';
+import { field, isRecord, parseJson, sha256 } from '../../contract/contract.api.ts';
+import { openPacks } from './packs.ts';
 import { asFinding, type Finding, type Severity } from './types.ts';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
@@ -97,11 +98,8 @@ export function lintOwnersToolKey(repo: string): string | null {
   });
 }
 const strip = (file: string): string => normalize(file).replace(/^\.\//, '');
-function entryOf(dir: string, key: string, repo: string, file: string, ignored: boolean): { path: string; id: string } | null {
-  return tryNull(() => {
-    const id = sha256(JSON.stringify([key, strip(file), ignored, sha256(readFileSync(join(repo, file)))]));
-    return { path: join(dir, `lint-owners-${id}.json`), id };
-  });
+function entryOf(repo: string, file: string, ignored: boolean): string | null {
+  return tryNull(() => sha256(JSON.stringify([strip(file), ignored, sha256(readFileSync(join(repo, file)))])));
 }
 function exact(list: unknown): Finding[] | null {
   if (!Array.isArray(list)) return null;
@@ -113,17 +111,11 @@ function exact(list: unknown): Finding[] | null {
   }
   return out;
 }
-/** A cached entry, or null on any absence, parse error, schema or id mismatch, or malformed finding (a miss rescans). */
-export function readLintEntry(path: string, id: string): Split | null {
-  return tryNull(() => {
-    const raw = parseJson(readFileSync(path, 'utf8'));
-    if (!isRecord(raw) || raw['schema'] !== SCHEMA || raw['id'] !== id) return null;
-    const v2 = exact(raw['v2']), kit = exact(raw['kit']);
-    return v2 && kit ? { v2, kit } : null;
-  });
-}
-function writeLintEntry(path: string, id: string, split: Split): void {
-  tryNull(() => writeFileWhole(path, JSON.stringify({ schema: SCHEMA, id, v2: split.v2, kit: split.kit })));
+/** A kept answer, or null when it is not one: then the file is scanned again. */
+function asSplit(raw: unknown): Split | null {
+  if (!isRecord(raw)) return null;
+  const v2 = exact(raw['v2']), kit = exact(raw['kit']);
+  return v2 && kit ? { v2, kit } : null;
 }
 // Attribute each finding to the scanned file it names; a finding naming no scanned file means nothing is stored.
 function perFile(files: readonly string[], split: Split): Map<string, { v2: Finding[]; kit: Finding[] }> | null {
@@ -143,10 +135,10 @@ export async function lintOwnersSplit(repo: string, files: readonly string[],
   const env = process.env, off = cache.noCache ?? (env['SISO_GATES_NO_CACHE'] === '1' || env['SISO_DOCTOR_NO_CACHE'] === '1');
   const key = off ? null : lintOwnersToolKey(repo);
   if (key === null) return scanOwners(repo, files, trackedIgnored);
-  const dir = cache.dir ?? (env['SISO_LINT_OWNERS_CACHE_DIR'] || join(root, '.out/siso-v2-cache'));
-  const hits: Split[] = [], miss: string[] = [], entries = new Map<string, { path: string; id: string }>();
+  const packs = openPacks(join(cache.dir ?? (env['SISO_LINT_OWNERS_CACHE_DIR'] || join(root, '.out/siso-v2-cache')), key));
+  const hits: Split[] = [], miss: string[] = [], entries = new Map<string, string>(), learned = new Map<string, Split>();
   for (const f of files) {
-    const entry = entryOf(dir, key, repo, f, trackedIgnored.has(strip(f))), hit = entry ? readLintEntry(entry.path, entry.id) : null;
+    const entry = entryOf(repo, f, trackedIgnored.has(strip(f))), hit = entry ? asSplit(packs.get(entry)) : null;
     if (hit) { hits.push(hit); continue; }
     miss.push(f);
     if (entry) entries.set(f, entry);
@@ -156,9 +148,9 @@ export async function lintOwnersSplit(repo: string, files: readonly string[],
   for (const f of split ? miss : []) {
     const before = entries.get(f), found = split?.get(strip(f));
     // Re-address after the scan: a file edited mid-scan must not store its new findings under its old bytes.
-    const after = before ? entryOf(dir, key, repo, f, trackedIgnored.has(strip(f))) : null;
-    if (before && found && after?.id === before.id) writeLintEntry(before.path, before.id, found);
+    if (before && found && entryOf(repo, f, trackedIgnored.has(strip(f))) === before) learned.set(before, found);
   }
+  packs.add(learned);
   return { v2: [...hits.flatMap((h) => h.v2), ...fresh.v2], kit: [...hits.flatMap((h) => h.kit), ...fresh.kit] };
 }
 /** One scan answers both askers, `siso-gates` (v2) and doctor (v2 and kit), so whichever runs second reads the cache. */
