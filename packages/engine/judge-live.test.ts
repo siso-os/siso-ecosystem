@@ -1,7 +1,8 @@
 // judge-live: what the memory of a fresh build must do. Every answer it gives is held against the same program working from zero.
 //   ONEPASS_BIN=<onepass> node --test packages/engine/judge-live.test.ts        (more rounds: JUDGE_ROUNDS, other ones: JUDGE_SEED)
 // First the changes a memory could miss, one by one, on a copy of this repo; then random work and random changes for recall and keep.
-// The workflow that makes the binaries runs this on each kind of machine. With no build to judge there is nothing to ask.
+// The workflow that makes the binaries runs this on each kind of machine. With no build to judge, it asks whether
+// the judge itself objects to a memory that says something old, and to one that never answers.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
@@ -183,4 +184,15 @@ if (build !== undefined) {
   test('no change to a checkout gets an answer from before it', () => judged((say) => judgeCheck(bin, say)));
   test('an answer kept for another tool is given only while it is true', () =>
     judged((say) => judgeRecall(bin, say, Number(process.env['JUDGE_ROUNDS'] ?? 300), Number(process.env['JUDGE_SEED'] ?? 1))));
+}
+
+for (const [name, recall] of [['says something old', 'printf old; exit 0'], ['never answers', 'exit 3']] as const) {
+  test(`the judge objects to a memory that ${name}`, async () => {
+    const dir = mkdtempSync('/tmp/sl-judged-'), bin = join(dir, 'onepass'), lines: string[] = [];
+    try {
+      writeFileSync(bin, `#!/bin/sh\ncase "$2" in recall) ${recall};; keep) cat >/dev/null;; esac\n`, { mode: 0o755 });
+      assert.equal(await judgeRecall(bin, (line) => { lines.push(line); }, 5, 1), false);
+      assert.match(lines.at(-1) ?? '', name === 'never answers' ? /^WRONG recall: 15 questions, 0 answered/ : /^WRONG recall: .* [1-9]\d* wrong/);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
 }
