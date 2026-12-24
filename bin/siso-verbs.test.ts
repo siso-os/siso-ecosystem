@@ -207,4 +207,8 @@ test('a repair to a file other repos hold a copy of makes a release due: they fo
   assert.equal(due(), false, 'nobody holds a copy of this one');
   land('packages/edg/spec.ts', '1');
   assert.equal(due(), true);
+  git('tag', '-f', 'v1.0.0');
+  assert.equal(due(), false);
+  land('packages/teeth/rule.ts', '1');
+  assert.equal(due(), true, 'and a change to a check, as before');
 });

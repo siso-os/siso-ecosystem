@@ -125,9 +125,7 @@ function fieldOptions(name: string, type: FieldType, rest: readonly string[]): F
     const eq = tok.indexOf("=");
     const key = eq < 0 ? tok : tok.slice(0, eq);
     const val = eq < 0 ? "" : tok.slice(eq + 1);
-    const option = FIELD_OPTIONS.find((k) => k === key);
-    if (option === undefined) throw new EdgSpecError("EDG_BAD_VALUE", `unknown field option ${JSON.stringify(tok)} on ${name}`);
-    switch (option) {
+    switch (FIELD_OPTIONS.find((k) => k === key)) {
       case "required": o.required = true; break;
       case "nullable": o.nullable = true; break;
       case "generated": o.generated = true; break;
@@ -142,7 +140,7 @@ function fieldOptions(name: string, type: FieldType, rest: readonly string[]): F
       case "final": o.final = val.split("|"); break;
       case "default": o.def = parseDefault(val, type, name); break;
       case "ref": o.ref = entityName(val, `ref of ${name}`); break;
-      default: option satisfies never;
+      default: throw new EdgSpecError("EDG_BAD_VALUE", `unknown field option ${JSON.stringify(tok)} on ${name}`);
     }
   }
   return o;
@@ -244,10 +242,8 @@ function bool(input: { readonly [key: string]: unknown }, k: string): boolean {
   return v;
 }
 
-export const GRAPH_KEYS: ReadonlySet<string> = new Set([
-  "edg", "name", "schema", "tenant", "tiers", "entities", "idempotency", "audit", "cursorPagination", "pageSize",
-]);
-export const ENTITY_KEYS: ReadonlySet<string> = new Set(["path", "table", "primaryKey", "fields", "scopes", "rules"]);
+export const GRAPH_KEYS = new Set(["edg", "name", "schema", "tenant", "tiers", "entities", "idempotency", "audit", "cursorPagination", "pageSize"]);
+export const ENTITY_KEYS = new Set(["path", "table", "primaryKey", "fields", "scopes", "rules"]);
 
 interface Shared {
   readonly name: string;

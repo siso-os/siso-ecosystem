@@ -51,8 +51,7 @@ export const GRAFTABLE_MODULES: readonly GraftModuleSpec[] = [
     'Hear when something fails for a real visitor: the page, the kind, the status, how many and when. Off until you name your privacy page',
     'packages/hear-users'),
   graftSpec('edg-spec', 'packages/edg/spec.ts', 'packages/edg/spec.test.ts',
-    'The reader of the EDG v2 data model, for a repo that makes something else from the same graph: it accepts exactly what the compiler accepts',
-    'packages/edg'),
+    'The reader of the EDG v2 data model, for a repo that builds something else from the same graph', 'packages/edg'),
 ];
 
 export interface ScanCounts {
