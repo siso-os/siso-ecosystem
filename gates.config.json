@@ -56,7 +56,7 @@
     "allow": [
       "packages/contract/capability.ts",
       "packages/contract/parse.ts",
-      "packages/scan/extract.ts",
+      "packages/scan/pass.ts",
       "packages/db/grants-matrix-check.ts",
       "packages/db/grants-matrix-check.test.ts",
     "packages/db/grants-matrix.fixture.ts",

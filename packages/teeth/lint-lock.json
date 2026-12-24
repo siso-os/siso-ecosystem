@@ -53,7 +53,7 @@
     "default-case"
   ],
   "ceilings": {
-    "$comment": "P16 size rules, shrink-only: each is the worst function in the tree on 9 Dec 2026 (complexity 115 in command-guard writeTargets, 358 lines in scan/extract createExtractor, depth 6 in scan/literals). A config max above its ceiling, or no max, is red; lower a ceiling as the worst function shrinks.",
+    "$comment": "P16 size rules, shrink-only: each is the worst function in the tree on 9 Dec 2026 (complexity 115 in command-guard writeTargets, 358 lines in the old scan/extract, depth 6 in scan/literals). A config max above its ceiling, or no max, is red; lower a ceiling as the worst function shrinks.",
     "max-depth": 6,
     "max-lines-per-function": 360,
     "complexity": 115
