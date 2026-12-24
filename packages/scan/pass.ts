@@ -62,11 +62,14 @@ function wordsFor(spec: ScanSpec, hosts: readonly string[], rules: string): unkn
 }
 
 const KIT = fileURLToPath(new URL('../../', import.meta.url));
+/** Nothing was checked, so nothing is green. */
+export class NoEngine extends Error {}
 let engine: Promise<OnePass> | null = null;
 async function program(): Promise<string> {
   const got = await (engine ??= onePass(KIT, null));
   if ('bin' in got) return got.bin;
-  throw new Error(`the gates did not run: ${got.why}. They need the engine of packages/engine (node bin/siso-one-pass.ts why)`);
+  throw new NoEngine(got.stale ? `the kit's engine cannot be used: ${got.why}. That is the kit, not your code. See: node ${KIT}bin/siso-one-pass.ts why`
+    : `this machine has no engine: ${got.why}. That is the machine, not your code. Mend it: cd ${KIT} && node bin/siso-one-pass.ts fetch`);
 }
 
 export interface PassInput {

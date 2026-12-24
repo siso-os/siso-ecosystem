@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { astGrepRules } from './lint-owners.ts';
-import { passOver } from './pass.test-util.ts';
+import { passOver } from './pass.fixture.ts';
 import { ruleFolder, strange } from './rule-folder.ts';
 
 const good = 'id: made-up\nlanguage: typescript\nrule:\n  kind: string\n';

@@ -11,7 +11,7 @@ import { after, before, describe, test } from 'node:test';
 import { parseConfig, runGates } from '../packages/gates/index.ts';
 import { runV2 } from '../packages/gates/v2/engine.ts';
 import { cycleFindings } from '../packages/gates/v2/layer-order.ts';
-import { graphOfFiles, passOver } from '../packages/gates/v2/pass.test-util.ts';
+import { graphOfFiles, passOver } from '../packages/gates/v2/pass.fixture.ts';
 import { recordScore } from '../test-support/harden.ts';
 import { isRecord, parseJson } from '../packages/contract/contract.api.ts';
 import { ROOT } from '../test-support/harness.ts';

@@ -14,7 +14,7 @@ import { ENGINE_ROOT } from './report.ts';
 import { readClaims } from './prepare.ts';
 import { trustTier } from './tier.ts';
 import { deadExportFindings } from './v2/layer-order.ts';
-import { graphOfFiles } from './v2/pass.test-util.ts';
+import { graphOfFiles } from './v2/pass.fixture.ts';
 
 const TODAY = '2026-12-09';
 const temps: string[] = [];

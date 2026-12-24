@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { runV2 } from './engine.ts';
 import { loadedFrom, type Graph } from './layer-order.ts';
-import { passOver } from './pass.test-util.ts';
+import { passOver } from './pass.fixture.ts';
 
 // dead/unused-export reads a file as used when something imports it or a runtime starts it by name. These are the
 // ways a runtime starts a file that an import scan alone misses, each beside a control that must stay a finding.

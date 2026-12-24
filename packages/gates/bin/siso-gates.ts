@@ -20,6 +20,7 @@ import type { EngineConfig } from '../config.ts';
 import { compare, loadBaseline, writeBaseline } from '../baseline.ts';
 import { check, type CheckResult } from '../engine.ts';
 import { isRecord } from '../../contract/contract.api.ts';
+import { NoEngine } from '../../scan/scan.api.ts';
 import { applyHeld } from '../held.ts';
 import { formatText, toJson } from '../report.ts';
 import { isTier, tierBelow, trustTier } from '../tier.ts';
@@ -200,4 +201,10 @@ export async function main(argv: readonly string[]): Promise<number> {
   return belowFloor || v2Hard.length > 0 ? 1 : r.exitCode;
 }
 
-if (import.meta.main) process.exitCode = await main(process.argv.slice(2));
+if (import.meta.main) {
+  try { process.exitCode = await main(process.argv.slice(2)); } catch (e) {
+    if (!(e instanceof NoEngine)) throw e;
+    process.stderr.write(`FAIL gates: ${e.message}\n`);
+    process.exitCode = 1;
+  }
+}
