@@ -21,8 +21,9 @@ const git = (dir: string, ...args: readonly string[]): string => {
 
 function parse(): { readonly dir: string; readonly rule: string | undefined; readonly caught: readonly string[] } {
   try {
-    const options = { rule: { type: 'string' }, caught: { type: 'string', multiple: true, default: [] } } as const;
-    const { values, positionals } = parseArgs({ allowPositionals: true, options });
+    const { values, positionals } = parseArgs({
+      allowPositionals: true, options: { rule: { type: 'string' }, caught: { type: 'string', multiple: true, default: [] } },
+    });
     return { dir: resolve(positionals[0] ?? '.'), rule: values.rule, caught: values.caught };
   } catch (e) {
     return stop(`${e instanceof Error ? e.message : String(e)}\n${USAGE}`);
