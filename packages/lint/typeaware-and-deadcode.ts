@@ -24,6 +24,7 @@ import { join, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { isRecord, parseStrictJson } from '../contract/contract.api.ts'
 import { findOnPath, lineAt, moduleInfo, probeTool, stripCode, TEST_FILE, walkTs } from '../host/index.ts'
+import { knipCache } from './knip-cache.api.ts'
 
 export interface Finding { readonly tool: string; readonly rule: string; readonly file: string; readonly line: number; readonly message: string }
 export interface LintResult { readonly tool: string; readonly ran: boolean; readonly findings: readonly Finding[]; readonly notes: readonly string[]; readonly exit: 0 | 1 | 2 }
@@ -265,7 +266,8 @@ export function runProductionDeadcode(o: DeadcodeOptions): LintResult {
   if (knip === null) return result('knip-production', false, [], ['knip is MISSING: npm i -D knip'], true)
   const prod = productionPatterns(o.root).filter((p) => !p.startsWith('!'))
   if (prod.length === 0) return result('knip-production', false, [], ["knip.json has no '!' production entry: knip --production would check nothing"], true)
-  const args = ['--production', '--include', 'files,dependencies,unlisted,unresolved', '--no-progress', '--reporter', 'compact']
+  const args = ['--production', '--include', 'files,dependencies,unlisted,unresolved', '--no-progress', '--reporter', 'compact',
+    ...knipCache(o.root, 'production')]
   const r = spawnSync(knip, args, { cwd: o.root, encoding: 'utf8', env, maxBuffer: 64 << 20, timeout: 600_000 })
   const note = `knip --production over ${prod.length} production pattern(s)`
   if (r.status === 0) return result('knip-production', true, [], [`${note}: clean`])
