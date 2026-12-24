@@ -1,0 +1,512 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index fdb8607ca..82dbf46ff 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -193,6 +193,14 @@ version = "0.12.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
+ 
++[[package]]
++name = "live"
++version = "0.1.0"
++dependencies = [
++ "rustc-hash",
++ "ts_goport",
++]
++
+ [[package]]
+ name = "log"
+ version = "0.4.33"
+diff --git a/Cargo.toml b/Cargo.toml
+index 5617c9d16..7cec61bea 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -8,6 +8,7 @@ members = [
+     "crates/ts_goport/parts/goport_packed",
+     "crates/ts_goport/parts/goport_util",
+     "crates/ts_wasm",
++    "crates/live",
+     "tools/ts_ast_codegen",
+     "tools/ts_diagnostics_codegen",
+ ]
+@@ -69,3 +70,9 @@ opt-level = 2
+ [patch.crates-io]
+ hashbrown = { path = "crates/vendor/hashbrown" }
+ rustc-hash = { path = "crates/vendor/rustc-hash" }
++
++# Live engine: quick to build, near the speed of `goport`.
++[profile.live]
++inherits = "release"
++codegen-units = 16
++incremental = true
+diff --git a/crates/ts_goport/src/checker/checker_p03.rs b/crates/ts_goport/src/checker/checker_p03.rs
+index ce66efd92..85842a3ce 100644
+--- a/crates/ts_goport/src/checker/checker_p03.rs
++++ b/crates/ts_goport/src/checker/checker_p03.rs
+@@ -311,6 +311,43 @@ impl Checker {
+         self.ctx = None;
+     }
+ 
++    /// Live engine (not in Go): checks only `units`, statements at the top of
++    /// `source_file`, with all that is deferred in them. It gives the errors
++    /// that lie in them. The errors of the file itself (its exports, unused
++    /// names at its top) are not looked for.
++    pub fn live_check_units(
++        &mut self,
++        ctx: &Context,
++        source_file: Node,
++        units: &[Node],
++    ) -> Vec<Diagnostic> {
++        self.ctx = Some(ctx.clone());
++        let save_checking_file = std::mem::replace(&mut self.checking_file, source_file);
++        self.drop_ended_resolutions();
++        self.let_looks_wait(true);
++        for &unit in units {
++            self.check_source_element(unit);
++        }
++        self.check_deferred_nodes(source_file);
++        self.check_unused_renamed_binding_elements();
++        self.let_looks_wait(false);
++        self.produce_deferred_diagnostics();
++        if self.compiler_options.no_unused_locals.is_true()
++            || self.compiler_options.no_unused_parameters.is_true()
++        {
++            let nodes = self
++                .source_file_links(source_file)
++                .identifier_check_nodes
++                .clone();
++            self.run_statement(|c| c.check_unused_identifiers(&nodes));
++        }
++        self.checking_file = save_checking_file;
++        self.ctx = None;
++        let mut found = self.job.diagnostics.get_diagnostics_for_file(source_file);
++        found.retain(|d| units.iter().any(|u| u.pos() <= d.pos && d.pos < u.end()));
++        found
++    }
++
+     // Go: checker/checker.go:2313 checkSourceElements
+     pub fn check_source_elements(
+         &mut self,
+diff --git a/crates/ts_goport/src/execute/execute_tsc.rs b/crates/ts_goport/src/execute/execute_tsc.rs
+index 5295d8454..5bed891fb 100644
+--- a/crates/ts_goport/src/execute/execute_tsc.rs
++++ b/crates/ts_goport/src/execute/execute_tsc.rs
+@@ -605,7 +605,7 @@ fn install_program(
+ /// (`program::new_program_version`), which is not current, and which the
+ /// caller releases (`program::release_program`). When the run is cancelled, it
+ /// gives the error of the context.
+-pub(crate) fn new_frontend_program(
++pub fn new_frontend_program(
+     ctx: &Context,
+     host: Rc<dyn CompilerHost>,
+     config: Rc<ParsedCommandLine>,
+diff --git a/crates/ts_goport/src/frontend/compiler/program_new.rs b/crates/ts_goport/src/frontend/compiler/program_new.rs
+index ebfc00ef7..479fcb41c 100644
+--- a/crates/ts_goport/src/frontend/compiler/program_new.rs
++++ b/crates/ts_goport/src/frontend/compiler/program_new.rs
+@@ -638,6 +638,290 @@ impl NewProgram {
+         changed_file_path: &Path,
+         new_host: Rc<dyn CompilerHost>,
+         _create_module_resolver: Option<CreateModuleResolver>,
++    ) -> (Option<NewProgram>, Option<Arc<SourceFile>>, bool) {
++        self.reuse_program_with(changed_file_path, new_host, false)
++    }
++
++    /// Live engine (not in Go): `reuse_program` that also takes a file with
++    /// other imports, when all that they resolve to is in the program.
++    pub fn live_reuse_program(
++        &self,
++        changed_file_path: &Path,
++        new_host: Rc<dyn CompilerHost>,
++    ) -> (Option<NewProgram>, Option<Arc<SourceFile>>, bool) {
++        self.reuse_program_with(changed_file_path, new_host, true)
++    }
++
++    /// Live engine: can a file come or go without a new load? Not when code
++    /// can see it without an import, or when it brings in others by comment.
++    fn live_plain(&self, file: &SourceFile) -> bool {
++        file.external_module_indicator.is_some()
++            && file.module_augmentations.is_empty()
++            && file.ambient_module_names.is_empty()
++            && file.referenced_files.is_empty()
++            && file.type_reference_directives.is_empty()
++            && file.lib_reference_directives.is_empty()
++            && file.content_mapper().is_empty()
++            && file.supplemental_source_files().is_empty()
++    }
++
++    /// Live engine: this program when the files `gone` left the disk and the
++    /// files `came` are new there, with `config`, the config with its new list
++    /// of files. Also the files whose imports now lead elsewhere. `None` when
++    /// only a new load can tell.
++    #[allow(clippy::too_many_lines)]
++    pub fn live_move_files(
++        &self,
++        gone: &[Path],
++        came: &[String],
++        config: Rc<ParsedCommandLine>,
++        new_host: Rc<dyn CompilerHost>,
++    ) -> Option<(NewProgram, Vec<Path>)> {
++        let options = config.compiler_options().clone();
++        if self.module_resolution_error.is_some()
++            || !config.project_references().is_empty()
++            || !self.missing_files.is_empty()
++            || self.redirect_targets_map.as_ref().is_some_and(|m| !m.is_empty())
++            || self.redirect_files_by_path.as_ref().is_some_and(|m| !m.is_empty())
++            || live_in_paths(&options, came)
++        {
++            return None;
++        }
++        let gone_set: FxHashSet<&Path> = gone.iter().collect();
++        for path in gone {
++            let file = self.files_by_path.get(path)?;
++            if !self.live_plain(file) {
++                return None;
++            }
++        }
++        // A comment (`/// <reference path>`) can name a file that came or went.
++        let own = |f: &SourceFile| !f.file_name().contains("/node_modules/");
++        if self.files.iter().any(|f| own(f) && !f.referenced_files.is_empty()) {
++            return None;
++        }
++        // Before another file of the same name with another ending, or after it.
++        let stem = |p: &Path| {
++            let name = remove_file_extension(p.as_str());
++            name.strip_suffix("/index").unwrap_or(name).to_string()
++        };
++        let moved: FxHashSet<String> =
++            gone.iter().map(stem).chain(came.iter().map(|n| stem(&self.to_path(n)))).collect();
++        if self.files.iter().any(|f| !gone_set.contains(f.path()) && moved.contains(&stem(f.path()))) {
++            return None;
++        }
++
++        let host = Rc::new(CompilerResolutionHost::new(Rc::clone(&new_host)));
++        let resolver =
++            self.resolution_data.new_resolver(resolution_host(self.shared_mapper(), host));
++        let mut new_files: Vec<Arc<SourceFile>> = Vec::new();
++        let mut metas = Vec::new();
++        for name in came {
++            let path = self.to_path(name);
++            if !config.file_names_by_path().contains_key(&path) {
++                // Outside the config's list: only an import can bring it in,
++                // and then `resolve` below finds a file that is not there.
++                continue;
++            }
++            if config.get_content_mapper_for_file_name(name).is_some() {
++                return None;
++            }
++            let meta = super::file_loader::source_file_meta_data(&resolver, &options, name);
++            let file = new_host.get_source_file(&SourceFileParseOptions {
++                file_name: name.clone(),
++                path: path.clone(),
++                external_module_indicator_options: get_external_module_indicator_options(
++                    name, &options, &meta,
++                ),
++            })?;
++            // The import that JSX or a helper would add.
++            let is_jsx = name.ends_with('x') && self.jsx_runtime_import_specifiers.is_some();
++            if !self.live_plain(&file) || is_jsx || self.import_helpers_import_specifiers.is_some() {
++                return None;
++            }
++            if new_host.binds_files() {
++                crate::program::bind_file_outside_program(file.root);
++            }
++            metas.push((path, meta));
++            new_files.push(file);
++        }
++        let in_program = |p: &Path| {
++            self.files_by_path.contains_key(p) && !gone_set.contains(p)
++                || new_files.iter().any(|f| f.path() == p)
++        };
++        let resolve = |from: &str, key: &ModeAwareCacheKey| {
++            let (resolved, _, error) =
++                resolver.resolve_module_name(&key.name, from, key.mode, None);
++            let ok = error.is_none()
++                && (!resolved.is_resolved() || in_program(&resolved.resolved_path));
++            ok.then_some(resolved)
++        };
++
++        let mut result = NewProgram {
++            opts: self.opts.clone(),
++            hosts: ProgramHosts { host: Rc::clone(&new_host) },
++            resolution_data: Rc::new(self.resolution_data.as_ref().clone()),
++            scope_resolver: OnceCell::new(),
++            module_resolution_error: None,
++            processed_files: self.processed_files.clone(),
++            uses_uri_style_node_core_modules: self.uses_uri_style_node_core_modules,
++            common_source_directory: OnceCell::new(),
++            program_diagnostics: self.program_diagnostics.clone(),
++            has_emit_blocking_diagnostics: self.has_emit_blocking_diagnostics.clone(),
++            source_files_to_emit: OnceCell::new(),
++            unresolved_imports: LazyValue::default(),
++            known_symlinks: LazyValue::default(),
++            package_names: LazyValue::default(),
++            has_ts_file: OnceCell::new(),
++            source_files_by_node_id: OnceCell::new(),
++            _drop_old_pins: DropOldPins::default(),
++        };
++        result.opts.config = config;
++        result.known_symlinks.try_reuse(&self.known_symlinks);
++        result.package_names.try_reuse(&self.package_names);
++
++        // The imports of others that led to a file that went, or nowhere.
++        let mut touched = Vec::new();
++        let mut tables = Vec::new();
++        for file in self.files.iter().filter(|f| own(f) && !gone_set.contains(f.path())) {
++            let Some(old) = self.resolved_modules.get(file.path()) else {
++                continue;
++            };
++            let mut table: Option<ModeAwareCache<Arc<ResolvedModule>>> = None;
++            for (key, resolved) in old.iter() {
++                let again = if resolved.is_resolved() {
++                    gone_set.contains(&resolved.resolved_path)
++                } else {
++                    !came.is_empty() && !key.name.starts_with("node:")
++                };
++                if !again {
++                    continue;
++                }
++                let now = resolve(file.file_name(), key)?;
++                if now.is_resolved() != resolved.is_resolved()
++                    || now.resolved_path != resolved.resolved_path
++                {
++                    table.get_or_insert_with(|| old.clone()).insert(key.clone(), now);
++                }
++            }
++            if let Some(table) = table {
++                touched.push(file.path().clone());
++                tables.push((file.path().clone(), table));
++            }
++        }
++        // What only a file that went brought in leaves with it.
++        for path in gone {
++            for (_, resolved) in self.resolved_modules.get(path).into_iter().flat_map(|t| t.iter()) {
++                if resolved.is_resolved() && in_program(&resolved.resolved_path) {
++                    let file = self.files_by_path.get(&resolved.resolved_path)?;
++                    if !live_stays(file, &result.opts.config) {
++                        return None;
++                    }
++                }
++            }
++        }
++        for file in &new_files {
++            let mut table = ModeAwareCache::default();
++            for &import in &*file.imports {
++                if import.text().is_empty() || is_source_phase_import(import.parent()) {
++                    return None;
++                }
++                // `get_mode_for_usage_location` reads the metadata of the file.
++                let meta = metas.iter().find(|(p, _)| p == file.path()).map(|(_, m)| m)?;
++                let key = ModeAwareCacheKey {
++                    name: import.text().to_string(),
++                    mode: super::file_loader::get_mode_for_usage_location(
++                        file.file_name(), meta, import, Some(&options),
++                    ),
++                };
++                let resolved = resolve(file.file_name(), &key)?;
++                table.insert(key, resolved);
++            }
++            tables.push((file.path().clone(), table));
++        }
++
++        let processed = &mut result.processed_files;
++        let files = Arc::make_mut(&mut processed.files);
++        files.retain(|f| !gone_set.contains(f.path()));
++        files.extend(new_files.iter().cloned());
++        let by_path = Arc::make_mut(&mut processed.files_by_path);
++        let modules = Arc::make_mut(&mut processed.resolved_modules);
++        let all_meta = Arc::make_mut(&mut processed.source_file_meta_datas);
++        for path in gone {
++            by_path.remove(path);
++            modules.remove(path);
++            all_meta.remove(path);
++        }
++        for file in &new_files {
++            by_path.insert(file.path().clone(), file.clone());
++        }
++        all_meta.extend(metas);
++        modules.extend(tables);
++        result.init_checker_pool();
++        Some((result, touched))
++    }
++
++    /// The resolutions of the imports of `new_file`, the new text of
++    /// `old_file`. `None` when the program needs another list of files.
++    fn live_resolutions(
++        &self,
++        old_file: &SourceFile,
++        new_file: &SourceFile,
++        new_host: &Rc<dyn CompilerHost>,
++    ) -> Option<ModeAwareCache<Arc<ResolvedModule>>> {
++        let empty = ModeAwareCache::default();
++        let old = self.resolved_modules.get(old_file.path()).unwrap_or(&empty);
++        let mut resolver = None;
++        let mut all = ModeAwareCache::default();
++        for &import in &*new_file.imports {
++            if import.text().is_empty() || is_source_phase_import(import.parent()) {
++                return None;
++            }
++            let key = ModeAwareCacheKey {
++                name: import.text().to_string(),
++                mode: self.get_mode_for_usage_location(new_file, import),
++            };
++            let resolved = match old.get(&key) {
++                Some(resolved) => Arc::clone(resolved),
++                None => {
++                    let resolver = resolver.get_or_insert_with(|| {
++                        let host = Rc::new(CompilerResolutionHost::new(Rc::clone(new_host)));
++                        self.resolution_data
++                            .new_resolver(resolution_host(self.shared_mapper(), host))
++                    });
++                    let (resolved, _, error) = resolver.resolve_module_name(
++                        &key.name,
++                        new_file.file_name(),
++                        key.mode,
++                        None,
++                    );
++                    if error.is_some()
++                        || resolved.is_resolved()
++                            && !self.files_by_path.contains_key(&resolved.resolved_path)
++                    {
++                        return None;
++                    }
++                    resolved
++                }
++            };
++            all.insert(key, resolved);
++        }
++        // A file that only this one brought in could leave the program.
++        let stays = |resolved: &ResolvedModule| {
++            !resolved.is_resolved()
++                || self.files_by_path.get(&resolved.resolved_path).is_none_or(|file| {
++                    live_stays(file, &self.opts.config)
++                })
++        };
++        old.iter()
++            .all(|(key, resolved)| all.get(key).is_some() || stays(resolved))
++            .then_some(all)
++    }
++
++    fn reuse_program_with(
++        &self,
++        changed_file_path: &Path,
++        new_host: Rc<dyn CompilerHost>,
++        live: bool,
+     ) -> (Option<NewProgram>, Option<Arc<SourceFile>>, bool) {
+         // PORT: Go dereferences a nil old file and panics; so does this.
+         let old_file = self
+@@ -697,11 +981,21 @@ impl NewProgram {
+ 
+         // #4792: `canReplaceFileInProgram` is a program method.
+         // ts#64519: a program whose module resolver failed is built again.
+-        if self.module_resolution_error.is_some()
+-            || !self.can_replace_file_in_program(&old_file, new_file.as_deref())
+-        {
++        let mut resolutions = None;
++        if self.module_resolution_error.is_some() {
+             return (None, new_file, false);
+         }
++        if !self.can_replace_file_in_program(&old_file, new_file.as_deref()) {
++            if live
++                && let Some(new) = new_file.as_deref()
++                && self.can_replace_but_imports(&old_file, new)
++            {
++                resolutions = self.live_resolutions(&old_file, new, &new_host);
++            }
++            if resolutions.is_none() {
++                return (None, new_file, false);
++            }
++        }
+         let new_file = new_file.expect("checked by can_replace_file_in_program");
+         if !self.has_same_synthetic_imports(&old_file, &new_file) {
+             return (None, Some(new_file), false);
+@@ -756,6 +1050,10 @@ impl NewProgram {
+         let files_by_path = Arc::make_mut(&mut result.processed_files.files_by_path);
+         files[index] = new_file.clone();
+         files_by_path.insert(new_file.path().clone(), new_file.clone());
++        if let Some(resolutions) = resolutions {
++            Arc::make_mut(&mut result.processed_files.resolved_modules)
++                .insert(new_file.path().clone(), resolutions);
++        }
+         // tsgo#4712
+         for (old_supplemental, new_supplemental) in
+             old_supplemental_files.iter().zip(&new_supplemental_files)
+@@ -815,13 +1113,7 @@ impl NewProgram {
+         let Some(file2) = file2 else {
+             return false;
+         };
+-        self.parse_options_of(file1) == *file2.parse_options()
+-            && file1.virtual_file_name() == file2.virtual_file_name()
+-            // tsgo#4712
+-            && file1.script_kind == file2.script_kind
+-            && is_external_or_common_js_module(file1.root)
+-                == is_external_or_common_js_module(file2.root)
+-            && file1.uses_uri_style_node_core_modules == file2.uses_uri_style_node_core_modules
++        self.can_replace_but_imports(file1, file2)
+             && slices_equal_func(&file1.imports, &file2.imports, |n1, n2| {
+                 equal_module_specifiers(*n1, *n2)
+                     && self.get_mode_for_usage_location(file1, *n1)
+@@ -829,6 +1121,17 @@ impl NewProgram {
+                     // ts#63915
+                     && is_source_phase_import(n1.parent()) == is_source_phase_import(n2.parent())
+             })
++    }
++
++    /// The part of `can_replace_file_in_program` that is not about imports.
++    fn can_replace_but_imports(&self, file1: &SourceFile, file2: &SourceFile) -> bool {
++        self.parse_options_of(file1) == *file2.parse_options()
++            && file1.virtual_file_name() == file2.virtual_file_name()
++            // tsgo#4712
++            && file1.script_kind == file2.script_kind
++            && is_external_or_common_js_module(file1.root)
++                == is_external_or_common_js_module(file2.root)
++            && file1.uses_uri_style_node_core_modules == file2.uses_uri_style_node_core_modules
+             && slices_equal_func(
+                 &file1.module_augmentations,
+                 &file2.module_augmentations,
+@@ -1160,3 +1463,24 @@ fn single_threaded(opts: &ProgramConfig) -> bool {
+         .default_if_unknown(opts.config.compiler_options().single_threaded)
+         .is_true()
+ }
++
++/// Live engine: does the file stay in the program when an import of it goes?
++/// The config lists it, or it says nothing by itself.
++fn live_stays(file: &SourceFile, config: &ParsedCommandLine) -> bool {
++    config.file_names_by_path().contains_key(file.path())
++        || config.compiler_options().skip_lib_check.is_true()
++            && file.is_declaration_file
++            && file.external_module_indicator.is_some()
++            && file.module_augmentations.is_empty()
++            && file.ambient_module_names.is_empty()
++}
++
++/// Live engine: can the `paths` of the options lead to a new file?
++fn live_in_paths(options: &CompilerOptions, came: &[String]) -> bool {
++    let targets = options.paths.iter().flat_map(|p| p.values()).flatten().flatten();
++    targets.into_iter().any(|t| {
++        let start = t.split('*').next().unwrap_or_default();
++        let start = start.trim_start_matches("./").trim_start_matches("../");
++        came.iter().any(|name| start.is_empty() || name.contains(start))
++    })
++}
+diff --git a/crates/ts_goport/src/program.rs b/crates/ts_goport/src/program.rs
+index 861e181c0..48616c0f3 100644
+--- a/crates/ts_goport/src/program.rs
++++ b/crates/ts_goport/src/program.rs
+@@ -6254,3 +6254,16 @@ mod tests {
+         }
+     }
+ }
++
++/// Live engine (not in Go): the parsed config and host of a load, for a
++/// caller that makes and updates the program versions itself.
++pub fn live_load_config(
++    config_path: &str,
++    edit_options: impl FnOnce(&mut CompilerOptions),
++) -> Result<crate::frontend::compiler::ProgramOptions, String> {
++    go_frontend::load_config(
++        config_path,
++        edit_options,
++        &mut crate::execute::tsc::CompileTimes::default(),
++    )
++}

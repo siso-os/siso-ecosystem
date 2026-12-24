@@ -3,7 +3,7 @@
 // fail closed (exit 2) when a required binary is absent or nothing is selected.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -31,6 +31,18 @@ const CLEAN_WF = [
   '    steps:', '      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683',
   '        with:', '          persist-credentials: false', '      - run: echo ok', '',
 ].join('\n');
+
+/** pgfence and squawk as scripts that find nothing, for the cases about which tracks run. The first runGoldGate case runs the real two. */
+function toldSqlTools(dir: string): NodeJS.ProcessEnv {
+  const pgfence = join(dir, '.out/pgfence'), squawk = join(dir, '.out/squawk');
+  mkdirSync(join(dir, '.out'), { recursive: true });
+  const report = JSON.stringify({ coverage: { dynamicStatements: 0 }, results: [{ filePath: 'x', checks: [], policyViolations: [], maxRisk: 'LOW' }] });
+  for (const [file, says] of [[pgfence, report], [squawk, '[]']] as const) {
+    writeFileSync(file, `#!/bin/sh\necho "\${0##*/}" >> '${join(dir, '.out/ran')}'\nprintf '%s' '${says}'\n`, { mode: 0o755 });
+  }
+  return { ...process.env, PGFENCE: pgfence, SQUAWK: squawk };
+}
+const ran = (dir: string): string => readFileSync(join(dir, '.out/ran'), 'utf8');
 
 test('runStaticGoldChecks catches planted AGPL dep and auth-table migration wipe on a client repo', () => {
   const dir = mkClientRepo({
@@ -90,8 +102,9 @@ test('runGoldGate explicit track flags scope execution without running unrequest
     assert.equal(onlyLicense.exit, 0, `expected --license to ignore unrequested api/ui/formal: ${JSON.stringify(onlyLicense)}`);
     const onlyStrangler = await runGoldGate(dir, { strangler: true, today: '2026-12-11' });
     assert.equal(onlyStrangler.exit, 0, `expected --strangler alone to succeed: ${JSON.stringify(onlyStrangler)}`);
-    const onlySql = await runGoldGate(dir, { sql: true, today: '2026-12-11' });
+    const onlySql = await runGoldGate(dir, { sql: true, today: '2026-12-11', env: toldSqlTools(dir) });
     assert.equal(onlySql.exit, 0, `expected --sql to ignore unrequested api/ui/formal: ${JSON.stringify(onlySql)}`);
+    assert.equal(ran(dir), 'pgfence\nsquawk\n', '--sql runs both tools');
     const onlyApi = await runGoldGate(dir, { api: true, today: '2026-12-11' });
     assert.equal(onlyApi.exit, 2, 'explicit --api must run configured api track and fail on missing spec');
     const onlyUi = await runGoldGate(dir, { ui: true, env: { PATH: '/nonexistent' } });
@@ -101,7 +114,7 @@ test('runGoldGate explicit track flags scope execution without running unrequest
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('runGoldGate fails closed (exit 2) when nothing is configured or selected, and kit CLI gold verb returns 0 on clean repo', async () => {
+test('runGoldGate fails closed (exit 2) when nothing is configured or selected, and kit CLI gold verb returns 0 on clean repo', async (t) => {
   const dir = mkClientRepo({
     'package.json': JSON.stringify({ name: 'demo-empty' }),
     'db/migrations/0001_init.sql': CLEAN_MIG,
@@ -109,8 +122,11 @@ test('runGoldGate fails closed (exit 2) when nothing is configured or selected, 
   try {
     const empty = await runGoldGate(dir);
     assert.equal(empty.exit, 2);
+    const { PGFENCE, SQUAWK } = toldSqlTools(dir), before = { PGFENCE: process.env['PGFENCE'], SQUAWK: process.env['SQUAWK'] };
+    t.after(() => { for (const [k, v] of Object.entries(before)) if (v === undefined) delete process.env[k]; else process.env[k] = v; });
+    Object.assign(process.env, { PGFENCE, SQUAWK });
     const code = await kitMain(['gold', dir, '--sql', '--license', '--json']);
-    assert.equal(code, 0);
+    assert.deepEqual([code, ran(dir)], [0, 'pgfence\nsquawk\n']);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
