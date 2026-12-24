@@ -28,8 +28,8 @@ jobs:
         with:
           path: change
           persist-credentials: false
-          fetch-depth: 0
-          filter: blob:none # the last step asks GitHub for the few files of the change when it reads them
+          fetch-depth: 100 # a push of more says "could not check"
+          filter: tree:0 # the last step asks GitHub for the few files of the change when it reads them: 5 MB of our largest repository, not 82
           sparse-checkout: .github
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -44,7 +44,7 @@ jobs:
           node-version: 24.22.3
       - name: Does the change add a mistake we have paid for?
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE_SHA: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }} # a pull request is checked out merged into its base
           MODE: ${{ inputs.mode }}
           # The read-only login of this run, for this step alone: git needs it to read those files in a private repository.
           GIT_CONFIG_COUNT: 1
