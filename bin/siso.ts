@@ -231,7 +231,11 @@ async function main(argv: readonly string[]): Promise<number> {
     case 'merkle': return handleMerkle(rest);
     case 'every-input': return (await import('../packages/formal/index.ts')).everyInputMain(rest);
     case 'ship': return (await import('../packages/fleet/index.ts')).runShip(ROOT);
-    case 'release': return (await import('../packages/fleet/index.ts')).runRelease(ROOT, rest, (await import('../packages/teeth/index.ts')).PLANE_PATHS);
+    case 'release': return (await import('../packages/fleet/index.ts')).runRelease(ROOT, rest, [
+      ...(await import('../packages/teeth/index.ts')).PLANE_PATHS,
+      // Repos hold copies of these files and follow tags: a repair to one reaches them only in a release.
+      ...(await import('../packages/kit/index.ts')).GRAFTABLE_MODULES.flatMap((m) => m.sourceFiles),
+    ]);
     case 'x': {
       const [tool, ...toolArgs] = rest;
       if (!tool || !/^[a-z0-9-]+$/.test(tool)) { process.stderr.write('usage: siso x <tool-slug> [args...]\n'); return 2; }

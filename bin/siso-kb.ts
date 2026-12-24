@@ -7,7 +7,8 @@ import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import {
-  answerLines, askSure, formatAnswer, formatNext, formatQuery, formatStatus, loadAsked, loadMap, loadShelf, nextUp, propose, query, status, type Asked,
+  answerLines, askSure, formatAnswer, formatNext, formatOpen, formatQuery, formatStatus, loadAsked, loadMap, loadOpen, loadShelf,
+  nextUp, openNear, propose, query, status, wantedHere, type Asked,
 } from '../packages/kb/index.ts';
 
 const USAGE = 'usage: siso-kb.ts ask <question...> [--also "<the words an expert would use>"] [--limit N] [--near] [--feeds DIR]'
@@ -53,20 +54,23 @@ function main(argv: string[]): number {
   if (corpusDir && !existsSync(corpusDir)) throw new Usage(`--corpus ${corpusDir} does not exist`);
   if (cmd === 'ask') {
     const limit = Number(v.limit), own = v.corpus === undefined && existsSync(join(localCorpus, 'corpus-index.json')) ? localCorpus : corpusDir;
+    // What other systems collected about building software. Private to each machine, so it lives outside the repo.
+    const feeds = resolve(v.feeds ?? process.env['SISO_ASK_FEEDS'] ?? join(homedir(), '.siso', 'ask-feeds'));
     if (v.next) {
-      out(formatNext(nextUp(loadMap(repo), loadAsked(askedFile()), 10)));
+      const today = v.now ?? new Date().toISOString();
+      out(formatNext(nextUp(loadMap(repo), loadAsked(askedFile()), 10), loadOpen(feeds), wantedHere(repo, feeds, today)));
       return 0;
     }
     if (!rest.length) throw new Usage('ask needs a question');
     if (!Number.isInteger(limit) || limit < 1 || limit > 20) throw new Usage('--limit takes a whole number from 1 to 20');
-    // What other systems collected about building software. Private to each machine, so it lives outside the repo.
-    const feeds = resolve(v.feeds ?? process.env['SISO_ASK_FEEDS'] ?? join(homedir(), '.siso', 'ask-feeds'));
     const shelf = loadShelf(repo, own, feeds), said = rest.join(' ');
     const r = v.near ? shelf.ask(said, limit, v.also ?? []) : askSure(shelf, said, limit, v.also ?? []);
+    // The nearest question nobody has settled. It is no answer, so it changes neither `known` nor the exit code.
+    const open = openNear(loadOpen(feeds), [said, ...(v.also ?? [])].filter((x) => x !== r.problem?.id), r.problem?.id ?? null);
     const { question, known, records, problem, heard: leads } = r, near = r.near.map((p) => ({ id: p.id, question: p.question }));
-    const body = { schema: 'siso.kb-ask/1', question, known, records, answers: answerLines(r), problem, near, leads };
+    const body = { schema: 'siso.kb-ask/1', question, known, records, answers: answerLines(r), problem, near, open, leads };
     remember({ question, known, problem: problem?.id ?? '' });
-    out(v.json ? `${JSON.stringify(body, null, 1)}\n` : formatAnswer(r));
+    out(v.json ? `${JSON.stringify(body, null, 1)}\n` : `${formatAnswer(r)}${formatOpen(open)}`);
     return r.known || v.json ? 0 : 1; // JSON carries `known`; a caller reading it should not also have to catch an exit code
   }
   if (cmd === 'query') {

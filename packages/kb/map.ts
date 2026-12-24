@@ -3,6 +3,7 @@
 // says which problem a question belongs to, and the questions nobody could answer say which problem to work on next.
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { openOn, type Open } from './open.ts';
 import { isObj, objs, readJson, readJsonl, str } from './parse.ts';
 import { words } from './words.ts';
 
@@ -130,10 +131,15 @@ export function nextUp(problems: readonly Problem[], asked: readonly Asked[], li
   return { next: next.slice(0, limit), homeless: [...homeless].slice(-limit) };
 }
 
-export function formatNext({ next, homeless }: WorkList): string {
+/** `open` is the bank of God Questions, shown under the problem each belongs to; `blocks` is what trades pay for (wanted.ts). */
+export function formatNext({ next, homeless }: WorkList, open: readonly Open[] = [], blocks = ''): string {
+  const asks = (p: Problem): string => {
+    const { count, first } = openOn(open, p);
+    return first ? `   God Questions on it: ${count}. The nearest: ${first.question} (${first.id})\n     Cheapest test: ${first.test}\n` : '';
+  };
   const rows = next.map(({ problem: p, asked, unlocks }, i) => `${i + 1}. ${p.question} (${p.id})\n`
     + `   Times asked: ${asked}. Problems that wait for it: ${unlocks}. Best proof so far: ${['none', HOW.said, HOW.shown, HOW.held][proof(p)]}.\n`
-    + (p.next ? `   Try next: ${p.next}\n` : ''));
+    + (p.next ? `   Try next: ${p.next}\n` : '') + asks(p));
   const lost = homeless.length > 0 ? `\nAsked, and on no part of the map yet:\n${homeless.map((q) => `- ${q}\n`).join('')}` : '';
-  return `What to work on next:\n${rows.join('')}${lost}`;
+  return `What to work on next:\n${rows.join('')}${blocks}${lost}`;
 }
