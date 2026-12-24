@@ -44,7 +44,7 @@ async function prove(d: string, ...args: (string | (() => number) | Instead)[]) 
     await new Promise<void>((done) => { setTimeout(done, 1); }); // a proof takes time, and others go on beside it
     const say = (out: string, status: number) => ({ status, signal: null, timedOut: false, error: null, out, durationMs: 1 });
     const tests = (c: string): Told[] => testsIn(c).map((p) => ({ name: /test\('([^']+)'/.exec(read(p))?.[1] ?? p, how: passes(p, read) ? 'pass' : 'fail' }));
-    const only = /siso-ach-mutate\.ts" --repo \. .* --only (\S+) --out - --json$/.exec(cmd)?.[1];
+    const only = /siso-ach-mutate\.ts" --repo \. .* --only (\S+) --out - --json(?: --also-clean '[^']+')*$/.exec(cmd)?.[1];
     if (only === undefined) {
       assert.match(cmd, /^node --test --test-reporter=tap /);
       const green = tests(cmd).every((x) => x.how === 'pass');
@@ -58,7 +58,8 @@ async function prove(d: string, ...args: (string | (() => number) | Instead)[]) 
       return { id, status: caught ? 'KILLED' : 'SURVIVED', reason: 'told', durationMs: 3, tail: 'the last lines of its run' };
     });
     const K = mutants.filter((m) => m.status === 'KILLED').map((m) => m.id);
-    const runs = [...new Set(only.split(',').map((id) => pinTap(all.find((x) => x.id === id)?.test ?? '')))].map((c) => {
+    const also = [...cmd.matchAll(/ --also-clean '([^']+)'/g)].map((x) => x[1] ?? '');
+    const runs = [...new Set([...only.split(',').map((id) => pinTap(all.find((x) => x.id === id)?.test ?? '')), ...also])].map((c) => {
       const green = tests(c).every((x) => x.how === 'pass');
       return { test: c, exit: green ? 0 : 1, harnessOk: green, tests: testsIn(c).length, durationMs: 1 };
     });
@@ -125,6 +126,19 @@ describe('siso-prove: the one prover', () => {
       assert.deepEqual([r.status, verifierRuns(r.cmds)], [0, 2], JSON.stringify(clean));
       assert.ok(r.stdout.startsWith(`1 of 1 commands ran again, the mutation run's clean run does not count: ${why}\n`), r.stdout);
     }
+  });
+  test('the longest verifier starts first, and the mutation run makes each one\'s second run, also when no mistake names its command', async (t) => {
+    const d = makeTmp(t); fixture(d, 'node --test packages/a/a.test.ts packages/a/b.test.ts');
+    const map = JSON.parse(readFileSync(join(d, 'feature-map.json'), 'utf8')) as { features: { id: string }[] };
+    const long = 'node --test packages/a/long.test.ts';
+    put(d, { 'feature-map.json': { ...map, features: [...map.features, { ...map.features[0], id: 'a.two', verifier: long, planted: ['M-2'] }] },
+      'mutants.json': { mutants: [...(JSON.parse(readFileSync(join(d, 'mutants.json'), 'utf8')) as { mutants: { id: string }[] }).mutants,
+        { id: 'M-2', invariant: 'a.inv', file: 'packages/a/a.ts', search: 'return x + 1;', replace: 'return x + 2;', test: long, tier: 'unit' }] },
+      'packages/a/b.test.ts': "test('b', () => {});\n", 'packages/a/long.test.ts': "test('long', () => {});\n",
+      'packages/testloop/test-costs.json': { 'packages/a/long.test.ts': 9000, 'packages/a/a.test.ts': 10, 'packages/a/b.test.ts': 10 } });
+    const r = await prove(d);
+    assert.deepEqual([r.cmds.length, r.cmds[0], receiptOf(d).runs.length], [4, pinTap(long), 2], 'three test files and one mutation run');
+    assert.match(r.stdout, /PROVEN {3}a\.one/);
   });
   test('a named test that no longer catches its mistake is said, with the command that writes the new name, and nothing goes red', async (t) => {
     const d = makeTmp(t); fixture(d);
@@ -322,11 +336,11 @@ describe('siso-prove: the one prover', () => {
       assert.equal((await prove(d, '--check')).status, 0);
     }
   });
-  test('a verifier of two files is two commands: only the one without a clean run beside its mistakes runs again', async (t) => {
+  test('a verifier of two files is two commands, and each has its second run beside the mistakes', async (t) => {
     const d = makeTmp(t); fixture(d, 'node --test packages/a/a.test.ts packages/a/b.test.ts');
     put(d, { 'packages/a/b.test.ts': "import { test } from 'node:test';\nimport assert from 'node:assert/strict';\ntest('b', () => { assert.ok(true); });\n" });
     const r = await prove(d), ran = (p: string): number => r.cmds.filter((c) => c === pinTap(`node --test ${p}`)).length;
-    assert.deepEqual([r.status, ran('packages/a/a.test.ts'), ran('packages/a/b.test.ts')], [0, 1, 2], r.stdout);
+    assert.deepEqual([r.status, ran('packages/a/a.test.ts'), ran('packages/a/b.test.ts')], [0, 1, 1], r.stdout);
     assert.deepEqual(receiptOf(d).runs.map((x) => x.tests), [2, 2]);
   });
   test('usage: an unknown flag, an unknown --only and a missing feature map exit 2', async (t) => {

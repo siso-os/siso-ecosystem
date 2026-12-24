@@ -17,3 +17,12 @@ export function proveCosts(repo: string, ids: readonly string[]): (id: string) =
   const median = sorted[Math.floor(sorted.length / 2)] ?? 1;
   return (id) => known.get(id) ?? median;
 }
+
+/** The table as the receipts of whole landings give it: per feature the median of what each run paid, in steps of 100 ms, by name. A feature
+ *  that no receipt names keeps its cost only while it is in the map, so what is gone from the map leaves the table too. */
+export function costsOf(runs: readonly ReadonlyMap<string, number>[], ids: readonly string[], old: (id: string) => number): Record<string, number> {
+  return Object.fromEntries(ids.toSorted().map((id) => {
+    const paid = runs.flatMap((r) => r.get(id) ?? []).toSorted((a, b) => a - b);
+    return [id, Math.max(100, Math.round((paid[Math.floor((paid.length - 1) / 2)] ?? old(id)) / 100) * 100)];
+  }));
+}

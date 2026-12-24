@@ -4,9 +4,9 @@ import { isRecord, parseJson } from '../../contract/contract.api.ts';
 import type { Feature } from '../../contract/contract.api.ts';
 import { treeSha } from './tree.ts';
 
-export const GREENS_SCHEMA = 'siso.clean-runs/1';
+const GREENS_SCHEMA = 'siso.clean-runs/1';
 /** The variables a test may turn on. Two runs under other values are not the same run twice. */
-export const RUN_ENV = ['TZ', 'SISO_TIME_SCALE', 'PG_BIN', 'SISO_PG_TMP', 'NODE_OPTIONS'] as const;
+const RUN_ENV = ['TZ', 'SISO_TIME_SCALE', 'PG_BIN', 'SISO_PG_TMP', 'NODE_OPTIONS'] as const;
 /** What a run ran on. Two greens count together only when all of it is equal. */
 export type Ground = Readonly<Record<'tree' | 'node' | 'platform' | 'arch' | (typeof RUN_ENV)[number], string>>;
 /** `kept` says why a file has a pass although nothing ran it here. Such a pass is written down so that it can be refused by name. */
@@ -14,7 +14,7 @@ export interface CleanRun {
   readonly command: string; readonly exit: number | null; readonly harnessOk: boolean; readonly tests: number | null; readonly kept?: string;
 }
 
-export function groundOf(tree: string, env: NodeJS.ProcessEnv = process.env): Ground {
+function groundOf(tree: string, env: NodeJS.ProcessEnv = process.env): Ground {
   return { tree, node: process.version, platform: process.platform, arch: process.arch, TZ: env['TZ'] ?? '',
     SISO_TIME_SCALE: env['SISO_TIME_SCALE'] ?? '', PG_BIN: env['PG_BIN'] ?? '', SISO_PG_TMP: env['SISO_PG_TMP'] ?? '',
     NODE_OPTIONS: env['NODE_OPTIONS'] ?? '' };

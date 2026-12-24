@@ -1,16 +1,16 @@
-import { after, describe, it, mock } from 'node:test';
+import { after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
 import { failTail, runCmd, tail } from '../lib/run.ts';
 import { harnessVerdict } from '../lib/harness.ts';
 import { treeSha } from '../lib/tree.ts';
+import { call, CLI } from './ach-call.ts';
+import type { Ran } from './ach-call.ts';
 
-const CLI = join(dirname(fileURLToPath(import.meta.url)), '../bin/siso-ach-mutate.ts');
 const tmp = mkdtempSync(join(tmpdir(), 'siso-achtest-'));
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const SRC = 'export const add = (a: number, b: number): number => a + b;\nexport const isPos = (n: number): boolean => n > 0;\n';
@@ -52,31 +52,7 @@ put('mutants.json', JSON.stringify({ mutants: [
   mut('A11', { file: 'src/other.ts', search: 'one = 1', replace: 'one = 2' }),
   mut('R1', { test: REAL }),
 ] }));
-type Ran = { status: number | null; stdout: string; stderr: string };
 const FILES = ['--repo', repo, '--invariants', join(repo, 'INVARIANTS.json'), '--mutants', join(repo, 'mutants.json'), '--out', '-', '--json', '--no-cache'];
-class Exit extends Error { readonly code: number; constructor(code: number) { super(`exit ${String(code)}`); this.code = code; } }
-let runs = 0;
-const exitCode = (): number => Number(process.exitCode ?? 0);
-/** The runner itself, evaluated afresh in this process: its libraries load once here, not once per run. */
-async function call(env: Record<string, string>, args: readonly string[]): Promise<Ran> {
-  const was = { argv: process.argv, exitCode: process.exitCode, env: { ...process.env } }, out: string[] = [], err: string[] = [];
-  const log = mock.method(console, 'log', (s: string) => { out.push(s); }), error = mock.method(console, 'error', (s: string) => { err.push(s); });
-  const signals = (['SIGINT', 'SIGTERM'] as const).map((name) => [name, new Set(process.listeners(name))] as const);
-  process.argv = [process.execPath, CLI, ...args];
-  const exit = mock.method(process, 'exit', (code?: number) => { throw new Exit(code ?? 0); });
-  process.exitCode = undefined;
-  Object.assign(process.env, env);
-  let status: number;
-  try { await import(`${pathToFileURL(CLI).href}?run=${String(++runs)}`); status = exitCode(); }
-  catch (e) { if (!(e instanceof Exit)) throw e; status = e.code; }
-  finally {
-    for (const m of [log, error, exit]) m.mock.restore();
-    Object.assign(process, { argv: was.argv, exitCode: was.exitCode });
-    for (const k of Object.keys(env)) { if (was.env[k] === undefined) delete process.env[k]; else process.env[k] = was.env[k]; }
-    for (const [name, had] of signals) for (const l of process.listeners(name)) if (!had.has(l)) process.removeListener(name, l);
-  }
-  return { status, stdout: `${out.join('\n')}\n`, stderr: err.join('\n') };
-}
 const run = (env: Record<string, string>, ...a: string[]): Promise<Ran> => call(env, [...FILES, ...a]);
 const ledger = (r: { stdout: string }) => JSON.parse(r.stdout) as { K: string[]; fakeKilled: string[]; only: string[] | null; tree: string | null; mutants: { id: string; status: string; reason: string }[] } & Record<string, unknown>;
 // An isolated TMPDIR per run: parallel test files also run siso-ach-mutate, so a global /tmp snapshot would race.
@@ -192,6 +168,13 @@ describe('its clean runs, for a prover that counts them', () => {
   it('a stored verdict made no clean run, so none is claimed', async () => {
     await cleanOf('clean-2', 'A1');
     assert.deepEqual((await cleanOf('clean-2', 'A1')).runs, []);
+  });
+  it('--also-clean runs a command no mistake needs, beside a stored verdict too, and says a red one is red', async () => {
+    const green = "bin/node --test --test-name-pattern='.' src/m.test.ts", red = 'exit 3';
+    const c = await cleanOf('clean-2', 'A1', '--also-clean', green, '--also-clean', red);
+    assert.deepEqual(c.runs.map((r) => [r.test, r.exit, r.harnessOk]).toSorted((a, b) => String(a[0]).localeCompare(String(b[0]))),
+      [[green, 0, true], [red, 3, false]]);
+    assert.equal((await call({}, [...kept, '--also-clean', green])).status, 2, 'without --only nobody reads what it answered');
   });
   it('names no tree when the repo changed during the run', async () => {
     const list = join(tmp, 'writes.json'), left = join(repo, 'left-behind.txt');
