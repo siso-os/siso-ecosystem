@@ -1,13 +1,11 @@
-// Tests for Brownfield Adoption Kit (`siso adopt --scan | --add | --upgrade`) + white-label compliance.
+// Tests for Brownfield Adoption Kit (`siso adopt --scan | --add | --upgrade`) + white-label compliance, none of which starts a process.
+// Merging with git: adopt-merge.test.ts. The CI hooks, run for real: adopt-hooks.test.ts.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, relative } from 'node:path';
-import test, { type TestContext } from 'node:test';
-import { isRecord, parseJson } from '../contract/contract.api.ts';
-import { addGraftModule, GRAFT_LOCK, GRAFTABLE_MODULES, offerGraftEdits, scanBrownfieldRepo, upgradeGraftModules } from './adopt.ts';
+import { join } from 'node:path';
+import test from 'node:test';
+import { addGraftModule, GRAFT_LOCK, GRAFTABLE_MODULES, scanBrownfieldRepo, upgradeGraftModules } from './adopt.ts';
 
 test('adopt --scan measures brownfield baseline counts accurately in <1s without modifying repo', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'adopt-scan-'));
@@ -68,36 +66,6 @@ test('adopt --add & --upgrade graft standalone brand-neutral modules cleanly int
   assert.throws(() => addGraftModule('nonexistent-mod', dir), /Unknown graft module/);
 });
 
-function lockedFiles(dir: string, id: string): Readonly<Record<string, unknown>> {
-  const lock = parseJson(readFileSync(join(dir, GRAFT_LOCK), 'utf8'));
-  const mod = isRecord(lock) && isRecord(lock['modules']) ? lock['modules'][id] : undefined;
-  return isRecord(mod) && isRecord(mod['files']) ? mod['files'] : {};
-}
-
-/** Run a printed `ciHook` the way a client's CI would: a shell in the client repo, with no trace of the outer test run. */
-function runHook(dir: string, ciHook: string): { readonly status: number | null; readonly ran: number; readonly passed: number; readonly out: string } {
-  const { NODE_TEST_CONTEXT: _outer, ...env } = process.env;
-  const run = spawnSync('sh', ['-c', ciHook], { cwd: dir, env, encoding: 'utf8' });
-  const count = (what: string): number => Number(new RegExp(`^\\S+ ${what} (\\d+)$`, 'm').exec(run.stdout)?.[1] ?? 0);
-  return { status: run.status, ran: count('tests'), passed: count('pass'), out: run.stdout + run.stderr };
-}
-
-for (const spec of GRAFTABLE_MODULES) {
-  test(`grafted ${spec.id} runs its own tests in the client repo, and is red once they are gone`, (t) => {
-    const dir = mkdtempSync(join(tmpdir(), 'adopt-hook-'));
-    t.after(() => rmSync(dir, { recursive: true, force: true }));
-    const { filesWritten, ciHook } = addGraftModule(spec.id, dir);
-    assert.deepEqual(Object.keys(lockedFiles(dir, spec.id)), filesWritten, 'the lock must hold a hash for every file it wrote');
-    for (const rel of filesWritten) assert.doesNotMatch(readFileSync(join(dir, rel), 'utf8'), /\bsiso\b/i, `${rel} must be white-label clean`);
-    const hook = runHook(dir, ciHook);
-    assert.equal(hook.status, 0, hook.out);
-    assert.ok(hook.ran > 0, `ciHook ran no tests: ${hook.out}`);
-    assert.equal(hook.passed, hook.ran, hook.out);
-    for (const rel of filesWritten.filter((f) => f.endsWith('.test.ts'))) rmSync(join(dir, rel));
-    assert.notEqual(runHook(dir, ciHook).status, 0, 'a deleted test file must turn the hook red');
-  });
-}
-
 test('the reader of the data model lands where the repos that build on it import it from', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'adopt-edg-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -133,104 +101,16 @@ test("adopt never overwrites a file the client wrote at a graft's path, on --add
   assert.equal(readFileSync(own, 'utf8'), '// the client wrote this\n');
 });
 
-/** An upstream with one module and its history, and a client that copied it at the first version. */
-function upstreamAndClient(t: TestContext): { up: string; client: string; commit: (version: string, source: string) => void; mine: string; test: string } {
-  const [up, client] = [mkdtempSync(join(tmpdir(), 'adopt-up-')), mkdtempSync(join(tmpdir(), 'adopt-client-'))];
-  t.after(() => { rmSync(up, { recursive: true, force: true }); rmSync(client, { recursive: true, force: true }); });
-  const git = (...args: string[]): void => {
-    const as = ['-c', 'user.name=t', '-c', 'user.email=t@localhost.invalid', '-c', 'commit.gpgsign=false'];
-    const r = spawnSync('git', ['-C', up, ...as, ...args], { encoding: 'utf8' });
-    assert.equal(r.status, 0, r.stderr);
-  };
-  mkdirSync(join(up, 'packages/vaccines'), { recursive: true });
-  writeFileSync(join(up, 'packages/vaccines/vaccine.test.ts'), "import './vaccine.ts';\n");
-  const commit = (version: string, source: string): void => {
-    writeFileSync(join(up, 'package.json'), JSON.stringify({ version }));
-    writeFileSync(join(up, 'packages/vaccines/vaccine.ts'), source);
-    git('add', '-A'); git('commit', '-qm', version);
-  };
-  git('init', '-q');
-  commit('1.0.0', V1);
-  addGraftModule('vaccines', client, up);
-  return { up, client, commit, mine: join(client, 'ops/graft/vaccines/vaccine.ts'), test: join(client, 'ops/graft/vaccines/vaccine.test.ts') };
-}
-const V1 = '// SISO checks\nexport const first = 1;\n\nexport const middle = 0;\n\nexport const last = 1;\n';
-
-test("an upgrade merges upstream's change with the client's own edit, and says where the copy came from", (t) => {
-  const { up, client, commit, mine } = upstreamAndClient(t);
-  writeFileSync(mine, readFileSync(mine, 'utf8').replace('last = 1', 'last = 99'));
-  commit('1.1.0', V1.replace('first = 1', 'first = 2'));
-  assert.deepEqual(upgradeGraftModules(client, up), { upgraded: ['vaccines'], unchanged: [], kept: ['ops/graft/vaccines/vaccine.ts'], conflicts: [] });
-  assert.equal(readFileSync(mine, 'utf8'), '// Upstream checks\nexport const first = 2;\n\nexport const middle = 0;\n\nexport const last = 99;\n');
-  assert.match(readFileSync(join(client, GRAFT_LOCK), 'utf8'), /"from": \{\s*"version": "1\.1\.0",\s*"ref": "[0-9a-f]{40}"/);
-  assert.deepEqual(upgradeGraftModules(client, up).unchanged, ['vaccines'], 'the merged edit still counts as an edit, not as a new version');
-});
-
-test('where both changed the same line nothing is touched, unless both versions may be marked for a person', (t) => {
-  const { up, client, commit, mine } = upstreamAndClient(t);
-  const edited = readFileSync(mine, 'utf8').replace('middle = 0', 'middle = 7');
-  writeFileSync(mine, edited);
-  commit('2.0.0', V1.replace('middle = 0', 'middle = 8').replace('first = 1', 'first = 2'));
-  const lock = readFileSync(join(client, GRAFT_LOCK), 'utf8');
-  assert.deepEqual(upgradeGraftModules(client, up).conflicts.map((c) => [c.path, c.reason]),
-    [['ops/graft/vaccines/vaccine.ts', 'edited here and changed in 2.0.0 at the same place']]);
-  assert.deepEqual([readFileSync(mine, 'utf8'), readFileSync(join(client, GRAFT_LOCK), 'utf8')], [edited, lock]);
-  assert.deepEqual(upgradeGraftModules(client, up, { markers: true }).upgraded, ['vaccines']);
-  const settle = readFileSync(mine, 'utf8');
-  assert.match(settle, /first = 2;[^]*<<<<<<< yours\nexport const middle = 7;\n\|\|\|\|\|\|\| upstream 1\.0\.0\n/);
-  assert.match(settle, /=======\nexport const middle = 8;\n>>>>>>> upstream 2\.0\.0/);
-});
-
-test("marking conflicts never records a client's own file as a copy", (t) => {
-  const { up, client, commit, test: own } = upstreamAndClient(t);
-  const lockPath = join(client, GRAFT_LOCK);
-  writeFileSync(lockPath, readFileSync(lockPath, 'utf8').replace(/,\s*"ops\/graft\/vaccines\/vaccine\.test\.ts": "[0-9a-f]+"/, ''));
-  writeFileSync(own, '// the client wrote this\n');
-  commit('1.1.0', V1.replace('first = 1', 'first = 2'));
-  const before = readFileSync(lockPath, 'utf8');
-  assert.deepEqual(upgradeGraftModules(client, up, { markers: true }).upgraded, []);
-  assert.deepEqual([readFileSync(own, 'utf8'), readFileSync(lockPath, 'utf8')], ['// the client wrote this\n', before]);
-});
-
-test("a client's fix goes back into the upstream source, without undoing what upstream did since", (t) => {
-  const { up, client, commit, mine } = upstreamAndClient(t);
-  assert.deepEqual(offerGraftEdits(client, up), { offered: [], conflicts: [] });
-  writeFileSync(mine, readFileSync(mine, 'utf8').replace('last = 1', 'last = 3'));
-  commit('1.1.0', V1.replace('first = 1', 'first = 2'));
-  assert.deepEqual(offerGraftEdits(client, up), { offered: ['packages/vaccines/vaccine.ts'], conflicts: [] });
-  const both = V1.replace('first = 1', 'first = 2').replace('last = 1', 'last = 3');
-  assert.equal(readFileSync(join(up, 'packages/vaccines/vaccine.ts'), 'utf8'), both, 'the brand line is untouched');
-});
-
-test('a file upstream dropped is removed only while it is still the copy, and nothing outside the module goes', (t) => {
-  const { up, client } = upstreamAndClient(t);
-  const lockPath = join(client, GRAFT_LOCK), dropped = join(client, 'ops/graft/vaccines/old.ts'), beside = join(client, 'ops/graft/vaccines/own.ts');
-  const withDropped = (path: string, body: string): void => {
-    addGraftModule('vaccines', client, up);
-    const hash = createHash('sha256').update(body).digest('hex');
-    writeFileSync(lockPath, readFileSync(lockPath, 'utf8').replace('"files": {', `"files": {\n        ${JSON.stringify(path)}: "${hash}",`));
-  };
-  writeFileSync(beside, '// the client wrote this\n');
-  writeFileSync(dropped, 'export {};\n');
-  withDropped('ops/graft/vaccines/old.ts', 'export {};\n');
-  assert.deepEqual(upgradeGraftModules(client, up).upgraded, ['vaccines']);
-  assert.deepEqual([existsSync(dropped), existsSync(beside)], [false, true]);
-  assert.doesNotMatch(readFileSync(lockPath, 'utf8'), /old\.ts/);
-
-  writeFileSync(dropped, 'export const edited = 1;\n');
-  withDropped('ops/graft/vaccines/old.ts', 'export {};\n');
-  for (const opts of [undefined, { markers: true }]) {
-    assert.deepEqual(upgradeGraftModules(client, up, opts).conflicts.map((c) => c.reason), ['removed upstream but edited here']);
-    assert.equal(readFileSync(dropped, 'utf8'), 'export const edited = 1;\n');
-  }
-  assert.deepEqual([upgradeGraftModules(client, up, { force: true }).conflicts, existsSync(dropped)], [[], false]);
-
-  // A lock is a file in the client's repo: it must not be able to name a file outside its own module.
-  const outside = join(up, 'package.json'), body = readFileSync(outside, 'utf8');
-  for (const path of [relative(client, outside), 'README.md']) {
-    writeFileSync(join(client, 'README.md'), body);
-    withDropped(path, body);
-    assert.throws(() => upgradeGraftModules(client, up), /outside/, path);
-    assert.deepEqual([existsSync(outside), existsSync(join(client, 'README.md'))], [true, true], path);
+test('each module ships its test, its hook names that file, and with no git to call the lock still names the upstream commit', (t) => {
+  const before = process.env['PATH'];
+  t.after(() => { process.env['PATH'] = before; });
+  process.env['PATH'] = '';
+  for (const spec of GRAFTABLE_MODULES) {
+    const dir = mkdtempSync(join(tmpdir(), 'adopt-names-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const { filesWritten, ciHook } = addGraftModule(spec.id, dir);
+    const tests = filesWritten.filter((f) => f.endsWith('.test.ts'));
+    assert.ok(tests.some((f) => ciHook.split(/\s+/).includes(f)), `${spec.id}: ${ciHook} names none of ${tests.join(', ')}`);
+    assert.equal(/"ref": "[0-9a-f]{40}"/.test(readFileSync(join(dir, GRAFT_LOCK), 'utf8')), existsSync(join(import.meta.dirname, '../../.git')), spec.id);
   }
 });

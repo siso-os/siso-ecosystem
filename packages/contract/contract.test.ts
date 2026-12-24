@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { createExtractor } from '../scan/extract.ts';
-import type { ScanSpec } from '../scan/index.ts';
+import { NO_WORDS, pass } from '../scan/scan.api.ts';
 import { DEFAULT_GRAMMAR } from './capability.ts';
 import { parseBoundaryList } from './boundary.ts';
 import { NOODLE_CLASSES } from './failure.ts';
@@ -72,15 +70,7 @@ test('decision contract: a step returns effects, and each effect logs one stable
   assert.notDeepEqual(logEffects({ state: 0, effects: [{ kind: 'send', to: 'room-2' }] }, 'trace-7')[0], lines[0]);
 });
 
-test('the barrel exports at most 12 names (counted by the shared scanner)', () => {
-  const spec: ScanSpec = {
-    testPattern: '$^', bundleBytes: 1e9, maxTextBytes: 1e9, pureGlobs: [], keepTextKinds: [],
-    money: { words: [], notAmountWords: [], exemptMarker: '' },
-    roles: { identifierWords: [], names: [], calls: [], exemptMarker: '' },
-    flaky: { fakeClockMarkers: [], sleepMinMs: 1e9 }, claims: [], claimSkip: [], secrets: { allowMarker: '', realCreators: null },
-  };
-  const path = new URL('./index.ts', import.meta.url);
-  const facts = createExtractor(spec)('packages/contract/index.ts', 'source', readFileSync(path, 'utf8'));
-  assert.ok(facts.exports.length <= 12, `${facts.exports.length} exports: ${facts.exports.join(', ')}`);
-  assert.equal(facts.exports.length, 12);
+test('the barrel exports at most 12 names (counted by the shared scanner)', async () => {
+  const facts = await pass({ root: import.meta.dirname, asks: [{ path: 'index.ts', kind: 'source', has: '1' }], spec: { ...NO_WORDS, bundleBytes: 1e9 } });
+  assert.equal(facts.get('index.ts')?.exports?.length, 12);
 });

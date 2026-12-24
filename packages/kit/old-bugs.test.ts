@@ -1,14 +1,15 @@
 // What `verify` says about a repo's own past bugs, on throwaway repos: silence when each one would be noticed, a named row when not.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { SCAR_GUARD_ENV } from '../vaccines/index.ts';
+import { here } from '../../test-support/here.ts';
+import { replantScars, SCAR_GUARD_ENV } from '../vaccines/index.ts';
 import { kitFiles, main, verify } from './index.ts';
-import { oldBugs, oldBugsFor } from './old-bugs.ts';
+import { oldBugs, oldBugsFor, oldBugsMain } from './old-bugs.ts';
 
 delete process.env[SCAR_GUARD_ENV]; // these repos are the test's own, so it may put bugs back in them when it runs as a guard
 const IN_CI = { CI: '1' }, AT_A_DESK = { CI: 'false' };
@@ -17,22 +18,34 @@ const plant = { file: 'src/pay.ts', search: 'paid ? 0 : 100', replace: '100' };
 type Row = Readonly<Record<string, unknown>>;
 const row = (id: string, machineGuard: string, more: Row = { plant }): Row => ({ id, title: `old bug ${id}`, machineGuard, ...more });
 
-function withRepo(scars: unknown, check: (dir: string) => void): void {
+function repo(scars: unknown): string {
   const dir = mkdtempSync(join(tmpdir(), 'siso-old-bugs-'));
-  try {
-    mkdirSync(join(dir, 'src'));
-    writeFileSync(join(dir, 'package.json'), '{"type":"module"}\n');
-    writeFileSync(join(dir, 'src/pay.ts'), 'export const charge = (paid: boolean): number => (paid ? 0 : 100);\n');
-    writeFileSync(join(dir, 'src/good.test.ts'), `${HEAD}import { charge } from './pay.ts';\ntest('paid', () => { assert.equal(charge(true), 0); });\n`);
-    writeFileSync(join(dir, 'src/hollow.test.ts'), `${HEAD}test('paid', () => { assert.equal(0, 0); });\n`);
-    writeFileSync(join(dir, 'SCARS.json'), typeof scars === 'string' ? scars : JSON.stringify({ schema: 'siso.scars/1', scars }));
-    check(dir);
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+  mkdirSync(join(dir, 'src'));
+  writeFileSync(join(dir, 'package.json'), '{"type":"module"}\n');
+  writeFileSync(join(dir, 'src/pay.ts'), 'export const charge = (paid: boolean): number => (paid ? 0 : 100);\n');
+  writeFileSync(join(dir, 'src/good.test.ts'), `${HEAD}import { charge } from './pay.ts';\ntest('paid', () => { assert.equal(charge(true), 0); });\n`);
+  writeFileSync(join(dir, 'src/hollow.test.ts'), `${HEAD}test('paid', () => { assert.equal(0, 0); });\n`);
+  writeFileSync(join(dir, 'SCARS.json'), typeof scars === 'string' ? scars : JSON.stringify({ schema: 'siso.scars/1', scars }));
+  return dir;
 }
+function withRepo(scars: unknown, check: (dir: string) => void): void {
+  const dir = repo(scars);
+  try { check(dir); } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+type Rows = ReturnType<typeof replantScars>['rows'];
+const known = new Map<string, Rows>();
+/** Puts a bug back for real the first time; the same bug in the same files gets the same answer, and is not put back again. */
+const once: typeof replantScars = (dir, asked, total) => {
+  const at = (file: string | undefined): string => (file !== undefined && existsSync(join(dir, file)) ? readFileSync(join(dir, file), 'utf8') : '');
+  const keys = asked.map((s) => JSON.stringify([s, at(s.plant?.file), at(s.guard)])), fresh = asked.filter((_, i) => !known.has(keys[i] ?? ''));
+  const report = replantScars(dir, fresh, total);
+  for (const [i, s] of asked.entries()) if (fresh.includes(s)) known.set(keys[i] ?? '', report.rows.filter((r) => r.scar === s.key));
+  return { ...report, rows: keys.flatMap((k) => known.get(k) ?? []) };
+};
 const names = (list: readonly { readonly rule: string; readonly message: string }[]): string[] =>
   list.map((f) => `${f.rule} ${f.message.split(/[ :]/)[0] ?? ''}`);
 const said = (dir: string, env: NodeJS.ProcessEnv, only?: readonly string[]): string[] =>
-  names(oldBugs(dir, env, only === undefined ? {} : { only }).findings);
+  names(oldBugs(dir, env, only === undefined ? { replant: once } : { only, replant: once }).findings);
 const git = (dir: string, ...args: readonly string[]): void => {
   const who = ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false'];
   const r = spawnSync('git', ['-C', dir, ...who, ...args], { encoding: 'utf8' });
@@ -49,7 +62,7 @@ test('in CI every recorded bug is put back: noticed is silent, unnoticed and unp
   withRepo([row('GOOD', 'src/good.test.ts'), row('HOLLOW', 'src/hollow.test.ts'), row('BARE', 'src/good.test.ts', {}),
     row('MOVED', 'src/good.test.ts', { plant: { ...plant, search: 'no such line' } }), row('SHAPE', 'src/good.test.ts', { plant: 'x' })], (dir) => {
     assert.deepEqual(said(dir, IN_CI), ['scars/no-plant BARE', 'scars/missed HOLLOW', 'scars/broken MOVED', 'scars/broken SHAPE']);
-    assert.match(oldBugs(dir, IN_CI).findings[1]?.fix ?? '', /make that test fail while the bug is in/);
+    assert.match(oldBugs(dir, IN_CI, { replant: once }).findings[1]?.fix ?? '', /make that test fail while the bug is in/);
   });
 });
 
@@ -82,7 +95,7 @@ test('a bug that leaves the list is named, at a desk and in CI, until the list s
     asTrunk(dir);
     assert.deepEqual(said(dir, IN_CI), [], 'one commit deep there is nothing to compare with');
     rmSync(join(dir, 'SCARS.json'));
-    assert.deepEqual([said(dir, AT_A_DESK), names(oldBugsFor(dir, AT_A_DESK, true))], [['scars/gone GOOD'], ['scars/gone GOOD']], 'the whole list went');
+    assert.deepEqual([said(dir, AT_A_DESK), names(oldBugsFor(dir, AT_A_DESK, true, once))], [['scars/gone GOOD'], ['scars/gone GOOD']], 'the whole list went');
     git(dir, 'commit', '-qam', 'drop it');
     assert.deepEqual(said(dir, IN_CI), ['scars/gone GOOD'], 'CI looks at the commit before');
     save(dir, { scars: [], retired: { GOOD: 'the bill is a type of its own now' } });
@@ -101,32 +114,35 @@ test('told to run no tests, a desk only reads the list and the lines it names; C
     const read = ['scars/no-plant BARE', 'scars/broken MOVED', 'scars/broken TWICE'];
     assert.deepEqual(names(oldBugsFor(dir, AT_A_DESK, true)), read);
     const ran = [...read, 'scars/missed HOLLOW'].toSorted();
-    for (const all of [oldBugsFor(dir, IN_CI, true), oldBugsFor(dir, AT_A_DESK)]) assert.deepEqual(names(all).toSorted(), ran);
+    for (const all of [oldBugsFor(dir, IN_CI, true, once), oldBugsFor(dir, AT_A_DESK, undefined, once)]) assert.deepEqual(names(all).toSorted(), ran);
   });
 });
 
 test('asked for one bug it runs that one alone, and an id or a list that is not there is never a pass', () => {
   withRepo([row('GOOD', 'src/good.test.ts'), row('HOLLOW', 'src/hollow.test.ts')], (dir) => {
     assert.deepEqual([said(dir, AT_A_DESK, ['GOOD']), said(dir, AT_A_DESK, ['HOLLOW'])], [[], ['scars/missed HOLLOW']]);
-    assert.equal(oldBugs(dir, IN_CI, { only: ['GOOD'] }).ran, 1);
+    assert.equal(oldBugs(dir, IN_CI, { only: ['GOOD'], replant: once }).ran, 1);
     assert.deepEqual(said(dir, IN_CI, ['GOOD', 'TYPO']), ['scars/unknown TYPO']);
     rmSync(join(dir, 'SCARS.json'));
     assert.deepEqual(said(dir, IN_CI, ['GOOD']), ['scars/unknown there']);
   });
 });
 
-test('the command says what it put back, and exits 0 only when every bug asked for was noticed', () => {
+test('the command says what it put back, and exits 0 only when every bug asked for was noticed', async (t) => {
   const kit = join(resolve(fileURLToPath(import.meta.url), '../../..'), 'bin/siso-kit.ts');
-  withRepo([row('GOOD', 'src/good.test.ts'), row('HOLLOW', 'src/hollow.test.ts')], (dir) => {
-    const run = (...args: readonly string[]): readonly [number | null, string] => {
-      const r = spawnSync(process.execPath, [kit, 'old-bugs', ...args], { encoding: 'utf8' });
-      return [r.status, r.stdout.trimEnd().split('\n').at(-1) ?? ''];
-    };
-    assert.deepEqual(run(dir, '--only', 'GOOD'), [0, 'old bugs: 1 put back, 1 noticed']);
-    assert.deepEqual(run(dir), [1, 'old bugs: 1 not noticed or not shown']);
-    assert.deepEqual(run(dir, '--only', ' GOOD , HOLLOW')[0], 1, 'spaces in the list are no part of a name');
-    assert.deepEqual([run()[0], run(dir, '--nope')[0], run(dir, '--only', ' ,')[0]], [2, 2, 2]);
-  });
+  const dir = repo([row('GOOD', 'src/good.test.ts'), row('HOLLOW', 'src/hollow.test.ts')]);
+  t.after(() => { rmSync(dir, { recursive: true, force: true }); });
+  const last = (stdout: string): string => stdout.trimEnd().split('\n').at(-1) ?? '';
+  const run = async (...args: readonly string[]): Promise<readonly [number | null, string]> => {
+    const r = await here((argv) => oldBugsMain(argv, (f) => f.message, once), ...args);
+    return [r.status, last(r.stdout)];
+  };
+  const typed = spawnSync(process.execPath, [kit, 'old-bugs', dir], { encoding: 'utf8' }); // the real command, that puts both back itself
+  assert.deepEqual([typed.status, last(typed.stdout)], [1, 'old bugs: 1 not noticed or not shown']);
+  assert.deepEqual(await run(dir, '--only', 'GOOD'), [0, 'old bugs: 1 put back, 1 noticed']);
+  assert.deepEqual(await run(dir), [1, 'old bugs: 1 not noticed or not shown']);
+  assert.deepEqual((await run(dir, '--only', ' GOOD , HOLLOW'))[0], 1, 'spaces in the list are no part of a name');
+  assert.deepEqual([(await run())[0], (await run(dir, '--nope'))[0], (await run(dir, '--only', ' ,'))[0]], [2, 2, 2]);
 });
 
 test('verify asked for no tests runs none for the old bugs either, at a desk', async () => {

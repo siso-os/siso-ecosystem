@@ -82,7 +82,7 @@ fn log_line(d: str, s: str) needs { std.sys.Fs, std.sys.Clock } {
 }
 
 /// Answers one client. False when the server was asked to stop.
-fn serve_one(fd: std.os.Fd, m: std.sync.Mutex<Memory>, a: std.sync.Mutex<Recall>, tally: std.sync.Mutex<Tally>, d: str, me: u32, home: str) -> bool needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Net, std.sys.Unix, std.os.Libc, System, std.tasks.Tasks } fails { std.sys.IoError } {
+fn serve_one(fd: std.os.Fd, m: std.sync.Mutex<Memory>, a: std.sync.Mutex<Recall>, g: std.sync.Mutex<GraphMemory>, tally: std.sync.Mutex<Tally>, d: str, me: u32, home: str) -> bool needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Net, std.sys.Unix, std.os.Libc, System, std.tasks.Tasks } fails { std.sys.IoError } {
     give_up_after(fd, 5)?
     if !mine(fd, me) { return true }
     let p = recv_parts(fd, 40000000)? ?? { return true }
@@ -100,6 +100,7 @@ fn serve_one(fd: std.os.Fd, m: std.sync.Mutex<Memory>, a: std.sync.Mutex<Recall>
         tally.with { mut t => { t.differed += 1 } }
         m.with { mut x => forget(mut x) }
         forget_recall(a)
+        g.with { mut x => { x = new_graphs() } }
         log_line(d, "DIFFERENT ${as_text(p[2])}: ${as_text(p[3])}")
         send_parts(fd, [bytes("ok")])?
         return true
@@ -112,6 +113,15 @@ fn serve_one(fd: std.os.Fd, m: std.sync.Mutex<Memory>, a: std.sync.Mutex<Recall>
     }
     if verb == "keep" && p.len() == 5 {
         send_parts(fd, [bytes(if keep(a, as_text(p[2]), as_text(p[3]), p[4]) { "ok" } else { "no" })])?
+        return true
+    }
+    if verb == "graph" && p.len() > 3 {
+        let again = as_text(p[3]) == "again"
+        let n = tally.with { mut t => { if !again { t.asked += 1 }; t.last = wall(); t.asked } }
+        let words: Vec<str> = []
+        for i in 4..p.len() { words.push(as_text(p[i])) }
+        if graph_ask(g, as_text(p[2]), words) is .Some((out, cost)) { send_parts(fd, [bytes(if !again && n % EVERY == 0 { "compare" } else { "ok" }), out.clone(), bytes(cost)])? }
+        else { tally.with { mut t => { t.broken += 1 } }; send_parts(fd, [bytes("yourself")])? }
         return true
     }
     if verb != "check" || p.len() < 9 { send_parts(fd, [bytes("other")])?; return true }
@@ -128,12 +138,12 @@ fn serve_one(fd: std.os.Fd, m: std.sync.Mutex<Memory>, a: std.sync.Mutex<Recall>
 
 fn show_cost(c: Cost) -> str { "look ${c.us[5]} walk ${c.us[0]} rules ${c.us[1]} stamps ${c.us[2]} files ${c.us[3]} answer ${c.us[4]} us; walked ${c.walked} from index ${c.indexed} read ${c.read} parsed ${c.parsed} joined ${c.joined}" }
 
-fn acceptor(listener: std.os.Fd, m: std.sync.Mutex<Memory>, a: std.sync.Mutex<Recall>, tally: std.sync.Mutex<Tally>, d: str, me: u32, home: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Net, std.sys.Unix, std.os.Libc, System, std.tasks.Tasks } {
+fn acceptor(listener: std.os.Fd, m: std.sync.Mutex<Memory>, a: std.sync.Mutex<Recall>, g: std.sync.Mutex<GraphMemory>, tally: std.sync.Mutex<Tally>, d: str, me: u32, home: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Net, std.sys.Unix, std.os.Libc, System, std.tasks.Tasks } {
     while true {
         let go = try {
             let fd = std.sys.Unix.accept(listener)?
             defer std.sys.close_quiet(move fd)
-            serve_one(fd, m, a, tally, d, me, home)?
+            serve_one(fd, m, a, g, tally, d, me, home)?
         } catch { std.sys.IoError { .. } => { nap(1); true } }
         if !go { end_server(d, "asked to stop") }
     }
@@ -172,6 +182,8 @@ pub fn serve_live() -> u8 needs { std.sys.Host, std.os.Libc, System, std.tasks.T
     defer drop_memory(std.sync.Mutex.into_inner(move m))
     let a = std.sync.Mutex.new(new_recall())
     defer drop_recall(std.sync.Mutex.into_inner(move a))
+    let g = std.sync.Mutex.new(new_graphs())
+    defer drop_graphs(std.sync.Mutex.into_inner(move g))
     let tally = std.sync.Mutex.new(Tally { asked: 0, differed: 0, broken: 0, last: wall() })
     defer drop_tally(std.sync.Mutex.into_inner(move tally))
     log_line(d, "starts ${PROGRAM[0..16]}")
@@ -180,7 +192,7 @@ pub fn serve_live() -> u8 needs { std.sys.Host, std.os.Libc, System, std.tasks.T
     let me = std.os.current_euid() ?? { fail Bad { why: "no user" } }
     scope {
         let hands = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
-        for _ in 0..12 { hands.push_linear(fork { acceptor(listener, m, a, tally, d, me, home) }) }
+        for _ in 0..12 { hands.push_linear(fork { acceptor(listener, m, a, g, tally, d, me, home) }) }
         watch_self(tally, d, own, was)
         hands.drain_with { move t => std.tasks.Task.join_ok(move t) }
     }
@@ -200,12 +212,14 @@ fn from_zero(q: Request) -> (u8, Vec<u8>) needs { std.sys.Host, std.tasks.Tasks 
 }
 
 /// One message to the server and its answer, .None when there is no server or it does not answer as it should.
-fn tell(parts: Vec<Vec<u8>>) -> Option<Vec<Vec<u8>>> needs { std.sys.Host, System } {
+fn tell(parts: Vec<Vec<u8>>) -> Option<Vec<Vec<u8>>> needs { std.sys.Host, System } { tell_within(parts, PATIENCE) }
+
+fn tell_within(parts: Vec<Vec<u8>>, seconds: u64) -> Option<Vec<Vec<u8>>> needs { std.sys.Host, System } {
     try {
         let fd = std.sys.Unix.connect(socket_path(live_dir()?))?
         defer std.sys.close_quiet(move fd)
         if !mine(fd, std.os.current_euid() ?? { return .None }) { return .None }
-        give_up_after(fd, PATIENCE)?
+        give_up_after(fd, seconds)?
         send_parts(fd, parts)?
         recv_parts(fd, 1000000000)?
     } catch { std.sys.IoError { .. } | Bad { .. } => .None }
@@ -311,6 +325,7 @@ pub fn live(a: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc, System, std.ta
     if verb == "keep" && a.len() == 2 { return keep_here(a[1])? }
     // an answer given again was not the one worked out: nothing kept is believed any more
     if verb == "differs" && a.len() == 3 { return if tell([bytes(PROGRAM), bytes(verb), bytes(a[1]), bytes(a[2])]) is .Some(_) { 0 } else { 3 } }
+    if verb == "graph" { return graph_live(a.slice(1, a.len()))? }
     if verb == "check" {
         let q = Request { root: "", secrets: "", dir: "", own: false, day: today(), extra: [], home: std.sys.Env.var("HOME") ?? "" }
         let timed = false
@@ -328,6 +343,6 @@ pub fn live(a: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc, System, std.ta
         q.root = std.sys.Fs.resolve(".")?
         return check_live(q, timed)?
     }
-    std.sys.Stdio.eprintln("live check [folder] [One Pass's own words] | recall <root> <question> | keep <question> | differs <question> <how> | serve | status | stop")
+    std.sys.Stdio.eprintln("live check [folder] [One Pass's own words] | graph [folder] [the words of graph] | recall <root> <question> | keep <question> | differs <question> <how> | serve | status | stop")
     2
 }

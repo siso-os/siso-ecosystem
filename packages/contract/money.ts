@@ -16,7 +16,9 @@ export const sumCents = (values: readonly Cents[]): Cents => values.reduce(addCe
 
 /**
  * Splits `total` into integer shares by basis-point weights; the remainder goes to the
- * largest shares first so the parts always sum to `total` exactly.
+ * largest shares first so the parts always sum to `total` exactly. That is not rounding half up and not
+ * the largest remainder: 1002 at 70/30 is 702/300 here and 701/301 by both of those. Where one side's
+ * share is agreed as a rounded percentage, round that share and give the other side the rest.
  */
 export function splitCents(total: Cents, weightsBps: readonly number[]): Cents[] {
   invariant(weightsBps.length > 0, 'splitCents: at least one weight');
