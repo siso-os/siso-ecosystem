@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, globSync, mkdirSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -9,12 +9,27 @@ import { mapBounded } from '../packages/contract/contract.api.ts';
 import { FAST_START, listTree, treeKey } from '../packages/testloop/index.ts';
 import { KIT_ROOT, makeTmp, put, runTs } from '../test-support/support.ts';
 import {
-  CACHE_KEY_FILE, certSteps, changedFiles, ciSteps, fastSteps, innerSteps, NEVER_CACHED, quickTypecheck,
+  CACHE_KEY_FILE, certSteps, changedFiles, ciSteps, fastSteps, innerSteps, main, NEVER_CACHED, quickTypecheck,
   prSteps, pushSteps, runOnce, siblingTests, startOrder, stepEnv, steps as allSteps, typecheckTool,
 } from './siso-check.ts';
 import type { Step } from './siso-check.ts';
 
 const node = (js: string): readonly string[] => [process.execPath, '-e', js];
+process.env['SISO_COMPACT'] = '0'; // the long lines, whoever starts this file
+
+/** The whole command inside this process: its arguments, exit code and both outputs. One case below starts the real one. */
+async function check(...args: string[]): Promise<{ status: number; stdout: string; stderr: string }> {
+  let stdout = '', stderr = '';
+  const status = await main(['--repo', KIT_ROOT, ...args], { say: (s) => { stdout += s; }, warn: (s) => { stderr += s; } });
+  return { status, stdout, stderr };
+}
+type Start = NonNullable<Parameters<typeof runOnce>[3]>;
+/** A step runner that starts no program: `play` is what the step does until it ends. */
+const played = (play: (step: Step) => Promise<void>): Start => async (_repo, step) => {
+  await play(step);
+  return { name: step.name, ok: true, ms: 1, cached: false, exit: 0, tail: '' };
+};
+const turn = (): Promise<void> => new Promise((done) => { setImmediate(done); });
 
 test('mapBounded keeps input order and never has more than `limit` in flight', async () => {
   let live = 0;
@@ -153,22 +168,22 @@ test('--push: every verify wall but bench', () => {
   assert.ok(NEVER_CACHED.has('locks'), 'the locks are never served from cache');
 });
 
-test('--ci: every verify wall but gold-suites (CI\'s test:cold runs them)', () => {
+test('--ci: every verify wall but gold-suites (CI\'s test:cold runs them)', async () => {
   const full = allSteps(KIT_ROOT).map((s) => s.name);
   const ci = ciSteps(KIT_ROOT);
   assert.deepEqual(ci.map((s) => s.name), full.filter((n) => n !== 'gold-suites'));
   assert.ok(ci.some((s) => s.name === 'bench'), 'CI keeps bench which --push leaves out');
   assert.ok(!full.includes('flywheel-fresh'), 'flywheel-fresh was replaced by merge-queue certification');
-  const r = runTs('bin/siso-check.ts', ['--ci', '--push']);
+  const r = await check('--ci', '--push');
   assert.equal(r.status, 2, 'one clock at a time');
   assert.match(r.stderr, /pick one of --fast, --inner, --push, --ci, --cert, --pr, --full/);
 });
 
-test('--cert: every verify wall but bench and gold-suites (pass^k runs the suite)', () => {
+test('--cert: every verify wall but bench and gold-suites (pass^k runs the suite)', async () => {
   const push = pushSteps(KIT_ROOT).map((s) => s.name);
   const cert = certSteps(KIT_ROOT);
   assert.deepEqual(cert.map((s) => s.name), push.filter((n) => n !== 'gold-suites'));
-  const r = runTs('bin/siso-check.ts', ['--cert', '--ci']);
+  const r = await check('--cert', '--ci');
   assert.equal(r.status, 2, 'one clock at a time');
   assert.match(r.stderr, /pick one of --fast, --inner, --push, --ci, --cert, --pr, --full/);
 });
@@ -213,26 +228,33 @@ test('industry-gold walls are wired into verify and --push (not --inner), and ev
 test('the gold-suites glob reaches the strangler-seam and wg02 suites through siso-check, nested v22 suites too', async () => {
   const step = allSteps(KIT_ROOT).find((s) => s.name === 'gold-suites');
   assert.ok(step);
-  const only = { name: 'rewrite-glob', cmd: [...step.cmd.slice(0, 2), 'packages/rewrite-gates/**/*.test.ts'] };
+  const wide = 'packages/rewrite-gates/**/*.test.ts';
+  assert.ok(step.cmd.includes(wide));
+  const reached = globSync(wide, { cwd: KIT_ROOT });
+  assert.ok(reached.length >= 10, `${reached.length} suites`);
+  for (const name of ['strangler-seam-first', 'wg02-security']) assert.ok(reached.some((f) => f.endsWith(`/${name}.test.ts`)), name);
+  // node itself reads such a pattern, through the runner: two of the suites, one name for each
+  const only = { name: 'rewrite-glob', cmd: [...step.cmd.slice(0, 2), 'packages/rewrite-gates/**/{strangler-seam-first,wg02-security}.test.ts'] };
   const r = await runOnce(KIT_ROOT, [only], false);
   assert.deepEqual(r.results.map((x) => [x.ok, x.exit]), [[true, 0]], r.results[0]?.tail);
   const tap = r.results[0]?.tail ?? '';
-  assert.match(tap, /# pass [1-9]\d+/);
+  assert.match(tap, /# pass [1-9]/);
   assert.match(tap, /# fail 0/);
 });
 
-test('cli: --json is the check.json shape siso-next-work reads; bad usage exits 2', (t) => {
-  const r = runTs('bin/siso-check.ts', ['--only', 'stack,bugs', '--json', '--no-cache', '--tree', 'tree-1'], { cwd: KIT_ROOT });
+test('cli: --json is the check.json shape siso-next-work reads; bad usage exits 2', async (t) => {
+  const r = runTs( // the real command: its door, exit code and output
+    'bin/siso-check.ts', ['--only', 'stack,bugs', '--json', '--no-cache', '--tree', 'tree-1'], { cwd: KIT_ROOT });
   assert.equal(r.status, 0, r.stdout + r.stderr);
   const body = JSON.parse(r.stdout) as { tree: string; ok: boolean; runs: { exit: number; steps: { name: string; ok: boolean; ms: number }[] }[] };
   assert.equal(body.tree, 'tree-1');
   assert.equal(body.ok, true);
   assert.deepEqual(body.runs.map((x) => x.exit), [0]);
   assert.deepEqual(body.runs[0]?.steps.map((s) => s.name), ['stack', 'bugs']);
-  assert.equal(runTs('bin/siso-check.ts', ['--only', 'nope'], { cwd: KIT_ROOT }).status, 2);
-  assert.equal(runTs('bin/siso-check.ts', ['--fast', '--repo', makeTmp(t, 'not-git')], { cwd: KIT_ROOT }).status, 2, '--fast with no file outside a git tree');
-  assert.equal(runTs('bin/siso-check.ts', ['--runs', '0'], { cwd: KIT_ROOT }).status, 2);
-  assert.equal(runTs('bin/siso-check.ts', ['--push', '--inner'], { cwd: KIT_ROOT }).status, 2, 'one tier at a time');
+  assert.equal((await check('--only', 'nope')).status, 2);
+  assert.equal((await check('--fast', '--repo', makeTmp(t, 'not-git'))).status, 2, '--fast with no file outside a git tree');
+  assert.equal((await check('--runs', '0')).status, 2);
+  assert.equal((await check('--push', '--inner')).status, 2, 'one tier at a time');
 });
 
 test('typecheck runs the aliased tsgo when it is installed, and TypeScript 6.0.3 stays intact beside it', (t) => {
@@ -300,12 +322,22 @@ test('what an earlier run kept is never the code of a step that is never cached'
   const before = process.env['NODE_COMPILE_CACHE'];
   t.after(() => { if (before === undefined) delete process.env['NODE_COMPILE_CACHE']; else process.env['NODE_COMPILE_CACHE'] = before; });
   process.env['NODE_COMPILE_CACHE'] = kept;
-  const names = [...NEVER_CACHED, 'shape'];
+  const names = ['locks', 'shape'];
+  assert.ok(NEVER_CACHED.has('locks'));
   const { results } = await runOnce(repo, names.map((name) => ({ name, cmd: [process.execPath, 'step.ts', `said-${name}`] })), false);
   assert.deepEqual(results.filter((r) => !r.ok), []);
   const said = Object.fromEntries(names.map((name) => [name, readFileSync(join(repo, `said-${name}`), 'utf8')]));
   // `shape` may be cached and does load it, so the forgery is a good one.
-  assert.deepEqual(said, { ...Object.fromEntries([...NEVER_CACHED].map((name) => [name, 'real'])), shape: FAST_START === '' ? 'real' : 'fake' });
+  assert.deepEqual(said, { locks: 'real', shape: FAST_START === '' ? 'real' : 'fake' });
+  // Every other such step is handed the same fresh folder as `locks`; the rest get the kept one.
+  const given = new Map<string, string | undefined>(), all = [...NEVER_CACHED, 'shape'];
+  await runOnce(repo, all.map((name) => ({ name, cmd: [] })), false, (r, step, env) => {
+    given.set(step.name, env['NODE_COMPILE_CACHE']);
+    return played(async () => undefined)(r, step, env);
+  });
+  assert.equal(given.get('shape'), kept);
+  const fresh = new Set([...NEVER_CACHED].map((name) => given.get(name)));
+  assert.deepEqual([fresh.size, fresh.has(kept), fresh.has(undefined)], [1, false, false]);
 });
 
 test('fast lint omits deleted paths while their surviving sibling tests still run', (t) => {
@@ -319,7 +351,7 @@ test('fast lint omits deleted paths while their surviving sibling tests still ru
   }
 });
 
-test('verification retains its scan roots, fixture fence, and host tool diagnostics', (t) => {
+test('verification retains its scan roots, fixture fence, and host tool diagnostics', async (t) => {
   const repo = makeTmp(t, 'verify-commands');
   const step = (name: string) => allSteps(repo).find((s) => s.name === name)?.cmd ?? [];
   assert.deepEqual(step('ast-grep-scan').slice(-2), ['.', '.agents']);
@@ -332,44 +364,44 @@ test('verification retains its scan roots, fixture fence, and host tool diagnost
   else assert.match(action[2] ?? '', /actionlint or shellcheck is MISSING: install them/);
   if (shell[0] !== process.execPath) assert.deepEqual(shell.slice(1), ['-x', '-s', 'sh', '-P', 'SCRIPTDIR']);
   else assert.match(shell[2] ?? '', /shellcheck is MISSING: install it/);
-  const text = runTs('bin/siso-check.ts', ['--only', 'stack', '--no-cache'], { cwd: KIT_ROOT, env: { SISO_COMPACT: '0' } });
+  const text = await check('--only', 'stack', '--no-cache');
   assert.match(text.stdout, /PASS run 1\/1: 1 steps \(0 cached\)/);
 });
 
-test('--fast refuses a file that never existed, and still takes one that was deleted', (t) => {
+test('--fast refuses a file that never existed, and still takes one that was deleted', async (t) => {
   const repo = makeTmp(t, 'no-such-file');
   const git = (...args: string[]): void => {
     const argsWithId = ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@localhost.invalid', '-c', 'commit.gpgsign=false', ...args];
     assert.equal(spawnSync('git', argsWithId, { encoding: 'utf8' }).status, 0, args.join(' '));
   };
-  const run = (...args: string[]) => runTs('bin/siso-check.ts', ['--only-tests', '--fast', '--repo', repo, ...args], { env: { SISO_COMPACT: '0' } });
+  const run = (...args: string[]) => check('--only-tests', '--fast', '--repo', repo, ...args);
   put(repo, { 'src/a.ts': '', 'src/a.test.ts': "import { test } from 'node:test'; test('a', () => {});" });
-  assert.equal(run('src/slip.ts').status, 2, 'without git nobody can say that it was ever there');
+  assert.equal((await run('src/slip.ts')).status, 2, 'without git nobody can say that it was ever there');
   git('init', '-q');
   git('add', '.');
   git('commit', '-qm', 'base');
-  const slip = run('src/a.ts', 'src/slip.ts', 'src/other.ts');
+  const slip = await run('src/a.ts', 'src/slip.ts', 'src/other.ts');
   assert.equal(slip.status, 2);
   assert.equal(slip.stderr, 'siso-check: no such file: src/slip.ts, src/other.ts\n');
   assert.doesNotMatch(slip.stdout, /PASS/);
   git('rm', '-q', 'src/a.ts');
-  assert.match(run('src/a.ts').stdout, /PASS tests/, 'deleted in the work tree');
+  assert.match((await run('src/a.ts')).stdout, /PASS tests/, 'deleted in the work tree');
   git('commit', '-qm', 'gone');
-  assert.match(run('src/a.ts').stdout, /PASS tests/, 'deleted in an earlier commit');
+  assert.match((await run('src/a.ts')).stdout, /PASS tests/, 'deleted in an earlier commit');
 });
 
-test('--only-tests requires --fast and runs just existing siblings, including the empty set', (t) => {
+test('--only-tests requires --fast and runs just existing siblings, including the empty set', async (t) => {
   const repo = makeTmp(t, 'only-tests');
   put(repo, { 'src/a.ts': '', 'src/a.test.ts': "import { test } from 'node:test'; test('a', () => {});", 'src/b.ts': '' });
-  const run = (...args: string[]) => runTs('bin/siso-check.ts', ['--only-tests', '--repo', repo, ...args], { env: { SISO_COMPACT: '0' } });
-  assert.equal(run().status, 2);
-  const a = run('--fast', 'src/a.ts');
+  const run = (...args: string[]) => check('--only-tests', '--repo', repo, ...args);
+  assert.equal((await run()).status, 2);
+  const a = await run('--fast', 'src/a.ts');
   assert.equal(a.status, 0, a.stderr);
   assert.match(a.stdout, /PASS tests/);
   assert.doesNotMatch(a.stdout, /typecheck|oxlint|ast-grep/);
-  assert.match(run('--fast', 'src/b.ts').stdout, /0 steps/);
+  assert.match((await run('--fast', 'src/b.ts')).stdout, /0 steps/);
   put(repo, { 'src/a.test.ts': "throw new Error('red sibling');" });
-  assert.equal(run('--fast', 'src/a.ts').status, 1);
+  assert.equal((await run('--fast', 'src/a.ts')).status, 1);
 });
 
 test('runOnce caps concurrent heavy steps to floor(cores/2) without blocking light steps', async (t) => {
@@ -379,51 +411,39 @@ test('runOnce caps concurrent heavy steps to floor(cores/2) without blocking lig
   const heavyCap = Math.max(1, Math.floor(slots / 2));
   const heavyNames = ['gold-suites', 'crater', 'oss-check (practice list)', 'gates', 'knip', 'knip-production', 'oxlint-typeaware', 'gitleaks']
     .slice(0, Math.min(8, heavyCap + 3));
-  const hold = (kind: string, name: string): readonly string[] => node([
-    "const fs = require('fs'), d = 'scratch/active';",
-    `fs.mkdirSync(d, { recursive: true }); const f = d + '/${kind}-${name}'; fs.writeFileSync(f, '');`,
-    'const sample = () => {',
-    "  const cur = fs.readdirSync(d).filter((x) => x.startsWith('H-')).length;",
-    `  fs.appendFileSync('scratch/peaks.log', cur + '\\n');`,
-    '};',
-    // A heavy step stays until it has met another, so a slow runner cannot miss the overlap; only a cap of one runs out the clock.
-    `const met = () => ${kind === 'L' || heavyCap < 2} || fs.readFileSync('scratch/peaks.log', 'utf8').split('\\n').some((n) => Number(n) >= 2);`,
-    'const end = Date.now() + 10_000; sample();',
-    'const leave = () => { if (!met() && Date.now() < end) return setTimeout(leave, 20); sample(); fs.rmSync(f, { force: true }); };',
-    'setTimeout(leave, 140);',
-  ].join('\n'));
-  const stepList: Step[] = [
-    ...heavyNames.map((name) => ({ name, cmd: hold('H', name) })),
-    { name: 'light-1', cmd: hold('L', 'light-1') },
-    { name: 'light-2', cmd: hold('L', 'light-2') },
-  ];
-  const { results } = await runOnce(repo, stepList, false);
-  assert.equal(results.every((r) => r.ok), true);
-  const peaks = readFileSync(join(repo, 'scratch/peaks.log'), 'utf8').trim().split('\n').map(Number);
-  const maxHeavy = Math.max(...peaks);
-  assert.ok(maxHeavy <= heavyCap, `heavy concurrency ${maxHeavy} exceeded cap ${heavyCap}`);
-  if (heavyCap >= 2) assert.ok(maxHeavy >= 2, `expected parallel heavy steps up to ${heavyCap}, saw ${maxHeavy}`);
+  const stepList: Step[] = [...heavyNames, 'light-1', 'light-2'].map((name) => ({ name, cmd: [] }));
+  let heavy = 0, most = 0;
+  await runOnce(repo, stepList, false, played(async ({ name }) => {
+    const weight = heavyNames.includes(name) ? 1 : 0;
+    heavy += weight;
+    most = Math.max(most, heavy);
+    for (let i = 0; i < 5; i++) await turn(); // every slot has begun what it may by then
+    heavy -= weight;
+  }));
+  assert.equal(most, Math.min(heavyCap, heavyNames.length), 'as many heavy steps at once as the cap allows, and no more');
 });
 
 test('no slot waits for a heavy step while a light one could run, the longest are begun first, and every step runs once', async (t) => {
   const repo = makeTmp(t, 'slots'), slots = availableParallelism(), lights = ['light1', 'light2', 'light3'];
-  mkdirSync(join(repo, 'scratch'), { recursive: true });
   // A heavy step ends once every light one has run: with a slot parked behind the cap, on a full house, none ever would.
-  const step = (name: string, waits: boolean): Step => ({ name, cmd: node([
-    "const fs = require('fs'), end = Date.now() + 10000, log = 'scratch/begun.log';", `fs.appendFileSync(log, '${name}\\n');`,
-    `const met = () => ${String(!waits || slots < 2)} || ${JSON.stringify(lights)}.every((l) => fs.readFileSync(log, 'utf8').split('\\n').includes(l));`,
-    'const tick = () => { if (met()) process.exit(0); if (Date.now() > end) process.exit(3); setTimeout(tick, 5); };', 'tick();'].join('\n')) });
-  const heavy = ['crater', 'oss-check (practice list)', 'gates', 'knip', 'knip-production', 'oxlint-typeaware', 'gitleaks', 'gold-suites'];
-  const list = [...lights.map((n) => step(n, false)), ...heavy.map((n) => step(n, true)), step('scar-guards', false), step('old-bugs', false)];
-  const { results } = await runOnce(repo, list, false);
-  assert.deepEqual(results.map((r) => [r.name, r.exit]), list.map((s) => [s.name, 0]));
-  const begun = readFileSync(join(repo, 'scratch/begun.log'), 'utf8').trim().split('\n');
-  assert.deepEqual(begun.toSorted(), list.map((s) => s.name).toSorted(), 'each once');
+  const names = [...lights, 'crater', 'oss-check (practice list)', 'gates', 'knip', 'knip-production', 'oxlint-typeaware', 'gitleaks', 'gold-suites',
+    'scar-guards', 'old-bugs'];
+  const list = names.map((name): Step => ({ name, cmd: [] })), begun: string[] = [], late: string[] = [];
+  const { results } = await runOnce(repo, list, false, played(async ({ name }) => {
+    begun.push(name);
+    if (!list.slice(3, 11).some((s) => s.name === name) || slots < 2) return;
+    let left = 1000;
+    while (!lights.every((l) => begun.includes(l)) && --left > 0) await turn();
+    if (left === 0) late.push(name);
+  }));
+  assert.deepEqual(late, [], 'a heavy step waited for a light one that could have run');
+  assert.deepEqual(results.map((r) => [r.name, r.exit]), names.map((n) => [n, 0]));
+  assert.deepEqual(begun.toSorted(), names.toSorted(), 'each once');
   assert.deepEqual(startOrder(list).slice(0, 3).map((s) => s.name), ['gold-suites', 'old-bugs', 'scar-guards']);
 });
 
-test('cli: --help lists --cert and each preset flag dispatches its own step list', () => {
-  const help = runTs('bin/siso-check.ts', ['--help'], { cwd: KIT_ROOT });
+test('cli: --help lists --cert and each preset flag dispatches its own step list', async () => {
+  const help = await check('--help');
   assert.equal(help.status, 0);
   assert.match(help.stdout, /--cert/);
   const checks: readonly [string, readonly Step[]][] = [
@@ -435,7 +455,7 @@ test('cli: --help lists --cert and each preset flag dispatches its own step list
     ['--full', allSteps(KIT_ROOT)],
   ];
   for (const [flag, expected] of checks) {
-    const r = runTs('bin/siso-check.ts', [flag, '--only', 'nope'], { cwd: KIT_ROOT });
+    const r = await check(flag, '--only', 'nope');
     assert.equal(r.status, 2, flag);
     assert.ok(r.stderr.includes(`known: ${expected.map((s) => s.name).join(', ')}`), `${flag}: ${r.stderr}`);
   }
