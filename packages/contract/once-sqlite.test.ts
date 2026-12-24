@@ -79,3 +79,13 @@ test('the body is not stored, and an old key is forgotten', () => {
   assert.equal(forgetOnce(run, 100, 1_102), 1);
   assert.equal(inTx(() => onceHere(run, slot, () => order('cut'), 1_200)).kind, 'applied');
 });
+
+test('a key may be 255 characters and no longer, and a claim that was thrown away under the write is said by its key', () => {
+  const { run, order, inTx, orders } = shop();
+  const ask = (key: string, write: () => number) => inTx(() => onceHere(run, { key, fingerprint: 'a' }, write, 0));
+  assert.equal(ask('k'.repeat(255), () => order('cut')).kind, 'applied');
+  assert.throws(() => ask('k'.repeat(256), () => order('cut')), /1\.\.255/);
+  assert.throws(() => ask('', () => order('cut')), /1\.\.255/);
+  assert.throws(() => ask(slot.key, () => { run('DELETE FROM once WHERE key = ?1', [slot.key]); return order('cut'); }), /'ann:book:7' was taken over/);
+  assert.deepEqual(orders(), ['cut']);
+});
