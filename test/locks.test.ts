@@ -586,6 +586,8 @@ test('the push and the pull request may skip what the queue runs only where a me
   const proofs = (cond: string): string => base.replace(/( {2}proofs:\n)[^\n]*\n/, (_, head: string) => head + cond);
   assert.deepEqual([base, proofs('')].map(said), [[], []]);
   const queueless = said(base.replace('  merge_group:\n', ''));
+  const cold = checkPlaneWorkflow(WF, base.replaceAll(/ {6}- run: npm run test:cold.*\n/g, ''), { hostTools: [], quint: false, proof: false });
+  assert.match(cold.find((f) => f.rule === 'workflow/ci-clock')?.message ?? '', /but no job runs test:cold, so the gold suites never run\.$/);
   assert.equal(queueless.length, 4, 'without a queue nothing else runs them');
   for (const f of queueless) assert.match(f, /some change reaches main without it\. drop the condition/);
 });
