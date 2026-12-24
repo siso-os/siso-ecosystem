@@ -297,7 +297,13 @@ const PLANTED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     'packages/kit/planted-vi.test.ts': "import { vi } from 'vitest';\nvi.mock('../../bin/siso.ts');\n",
     'packages/kit/planted-jest.test.ts': "jest\n  .doMock('y', () => ({}));\n",
   },
-  shape: { 'packages/kit/planted-long.ts': `// ${'x'.repeat(170)}\nexport {};\n` },
+  shape: {
+    'packages/kit/planted-long.ts': `// ${'x'.repeat(170)}\nexport {};\n`,
+    // The release before it has no tag, as when #245 landed: a new allowance is red all the same.
+    'packages/kit/planted-raise.test.ts': `// ${'x'.repeat(170)}\n`,
+    'shape-budget.json': readFileSync(join(KIT_ROOT, 'shape-budget.json'), 'utf8')
+      .replace('"overLong": {', '"overLong": {\n    "packages/kit/planted-raise.test.ts": 1,'),
+  },
   'cache-lint': {
     'packages/kit/planted-prompt.ts': 'export const systemPrompt = (): string => `Today is ${new Date().toISOString()}`;\n',
     'skills/planted/SKILL.md': 'line\n'.repeat(121),

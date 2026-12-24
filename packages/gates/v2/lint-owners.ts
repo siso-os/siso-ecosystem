@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { field, isRecord, parseJson } from '../../contract/contract.api.ts';
+import type { Hit } from '../../scan/scan.api.ts';
 import { type Finding, type Severity } from './types.ts';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
@@ -92,8 +93,13 @@ export async function inChunks(files: readonly string[], run: (paths: readonly s
 }
 /** The ast-grep rules this gate runs: the config names these folders. */
 export const astGrepRules = { config: SG_CFG, dirs: [KIT_RULE_DIR, STRUCT_DIR] } as const;
+/** The files each tool has to read, and those of which the engine has said already what ast-grep would. */
+interface ToLint {
+  readonly astGrep: readonly string[]; readonly oxlint: readonly string[];
+  readonly worded?: readonly { readonly path: string; readonly hits: readonly Hit[] }[];
+}
 /** One scan answers both askers, `siso-gates` (v2) and doctor (v2 and kit), so whichever runs second reads what the first one kept. */
-export async function lintOwnersSplit(repo: string, files: { readonly astGrep: readonly string[]; readonly oxlint: readonly string[] },
+export async function lintOwnersSplit(repo: string, files: ToLint,
   trackedIgnored: ReadonlySet<string> = new Set()): Promise<Split> {
   const v2: Finding[] = [], kit: Finding[] = [], kitIds = kitRuleIds();
   const add = (rule: string | undefined, file: unknown, line: unknown, message: unknown, fix: unknown, see: string, severity: Severity = 'error'): void => {
@@ -101,22 +107,25 @@ export async function lintOwnersSplit(repo: string, files: { readonly astGrep: r
     v2.push({ gate: 'v2/' + rule.split('/')[0], rule, file: normalize(file), line, message,
       fix: typeof fix === 'string' ? fix : message, see, severity, kind: 'safety' });
   };
+  /** One match, in the words of its rule: the gate's own, or one that only the kit's run reports. */
+  const found = (m: { readonly ruleId: string; readonly line?: number | undefined; readonly [key: string]: unknown }): void => {
+    const { ruleId, line } = m, note = typeof m['note'] === 'string' && m['note'] !== '' ? m['note'] : null;
+    add(ast[ruleId], m['file'], line, m['message'], note, 'packages/gates/v2/sgconfig.yml');
+    if (!kitIds.has(ruleId) || typeof m['file'] !== 'string' || line === undefined) return;
+    const file = normalize(m['file']).replace(/^\.\//, '');
+    if (isHidden(file) || trackedIgnored.has(file)) return;
+    kit.push({ gate: 'ast-grep', rule: `ast-grep/${ruleId}`, file, line, message: String(m['message']),
+      fix: (note ?? '').replace(/^Fix:\s*/, '') || 'see the rule.', see: `packages/lint/ast-grep/rules/${ruleId}.yml`,
+      severity: m['severity'] === 'warning' || m['severity'] === 'hint' ? 'warn' : 'error', kind: 'safety' });
+  };
+  for (const { path, hits } of files.worded ?? []) for (const h of hits) found({ ...h, file: path });
   const astGrep = async (paths: readonly string[]): Promise<void> => {
     const matches = await runAsync(repo, 'ast-grep', ['scan', '-c', SG_CFG, '--json=compact', '--', ...paths]);
     if (!Array.isArray(matches)) throw new Error('ast-grep returned invalid diagnostics');
     for (const m of matches) {
       if (!isRecord(m) || typeof m['ruleId'] !== 'string') throw new Error('invalid ast-grep finding');
       const n = field(field(m['range'], 'start'), 'line'), line = typeof n === 'number' ? n + 1 : undefined;
-      add(ast[m['ruleId']], m['file'], line, m['message'], m['note'], 'packages/gates/v2/sgconfig.yml');
-      if (kitIds.has(m['ruleId']) && typeof m['file'] === 'string' && line !== undefined) {
-        const file = normalize(m['file']).replace(/^\.\//, '');
-        if (!isHidden(file) && !trackedIgnored.has(file)) {
-          const note = typeof m['note'] === 'string' ? m['note'] : '';
-          kit.push({ gate: 'ast-grep', rule: `ast-grep/${m['ruleId']}`, file, line, message: String(m['message']),
-            fix: note.replace(/^Fix:\s*/, '') || 'see the rule.', see: `packages/lint/ast-grep/rules/${m['ruleId']}.yml`,
-            severity: m['severity'] === 'warning' || m['severity'] === 'hint' ? 'warn' : 'error', kind: 'safety' });
-        }
-      }
+      found({ ...m, ruleId: m['ruleId'], line });
     }
   };
   const oxlint = async (paths: readonly string[]): Promise<void> => {

@@ -8,6 +8,7 @@ import type { ScanSpec } from './facts.ts';
 import { NO_WORDS, pass } from './pass.ts';
 import { scan } from './scan.ts';
 import type { ScanResult } from './scan.ts';
+import { listedBut, walk } from './walk.ts';
 
 const SALT = 'fixture-salt:';
 // A made-up drill name standing in for a hashed real creator: the list holds only its hash.
@@ -95,6 +96,14 @@ test('walks once, honouring root and nested .gitignore files and skipping node_m
   assert.ok(seen.listed.includes('apps/web/src/main.ts'));
 });
 
+test('a list made by git is cut as the walk cuts: a file, a folder and what lies below it', () => {
+  const all = walk(root);
+  assert.ok(all.includes('apps/web/src/main.ts'));
+  for (const exclude of [[], ['apps/**'], ['apps'], ['**/web/src/**'], ['**/*.md'], ['apps/web/src/main.ts'], ['packages/lib/', '*.json'], ['src/**']]) {
+    assert.deepEqual(listedBut(all, exclude), walk(root, { exclude }), exclude.join());
+  }
+});
+
 test('imports resolve through package exports (dist -> src), tsconfig paths and relative .js -> .ts', () => {
   const main = seen.byPath.get('apps/web/src/main.ts');
   assert.ok(main);
@@ -107,6 +116,9 @@ test('imports resolve through package exports (dist -> src), tsconfig paths and 
   assert.deepEqual(r('@/util'), { kind: 'file', path: 'apps/web/src/util.ts' });
   assert.deepEqual(r('./util.js'), { kind: 'file', path: 'apps/web/src/util.ts' });
   assert.deepEqual(r('node:fs'), { kind: 'external', name: 'node:fs' });
+  // One answer for a folder, another for the folder beside it.
+  assert.equal(seen.resolve('apps/web/src/other.ts', './util.js'), r('./util.js'));
+  assert.deepEqual(seen.resolve('apps/web/main.ts', './util.js'), { kind: 'missing', spec: './util.js' });
   assert.ok(seen.entries.has('packages/lib/src/index.ts'));
 });
 

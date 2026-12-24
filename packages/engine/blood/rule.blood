@@ -23,6 +23,8 @@ pub struct Env { pub v: [u32; 10] }
 pub struct Rule {
     pub id: str
     pub message: str
+    pub note: str
+    pub severity: str
     /// Its files, in Rules.scopes.
     pub scope: u64
     pub root: u64
@@ -104,7 +106,9 @@ pub fn load(mut r: Rules, text: str, lift: bool) fails { Bad } {
     let kinds = possible(r, root, 0)
     let scope = scope_of(mut r, tsx, move files, move ignores, has_files)
     let message = if d.get(top, "message") is .Some(x) { txt(d, x) } else { "" }
-    r.rules.push(Rule { id, message, scope, root, vars: move vars, limits: move limits, kinds: move kinds })
+    let note = if d.get(top, "note") is .Some(x) { txt(d, x) } else { "" }
+    let severity = if d.get(top, "severity") is .Some(x) { txt(d, x) } else { "hint" }
+    r.rules.push(Rule { id, message, note, severity, scope, root, vars: move vars, limits: move limits, kinds: move kinds })
 }
 
 const SIEVE: u64 = 65536
