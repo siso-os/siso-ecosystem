@@ -94,12 +94,12 @@ test('it is started apart: in the home folder, in a group of its own, with the f
 });
 
 test('who wakes it does not wait for it to end', (t) => {
-  const { bin } = serving(t, 'echo ready >&2; exec sleep 8'), started = performance.now();
+  const { bin, dir } = serving(t, 'echo $$ > pid; echo ready >&2; exec sleep 8');
   const code = `import { wake } from ${JSON.stringify(join(import.meta.dirname, 'index.ts'))};
     process.stdout.write(String(await wake(process.argv[1], process.env)));`;
   const r = spawnSync(process.execPath, ['--input-type=module', '-e', code, bin], { encoding: 'utf8', timeout: 20_000 });
   assert.equal(r.stdout, 'true', r.stderr);
-  assert.ok(performance.now() - started < 7000, 'it ended while the program still ran');
+  assert.ok(process.kill(Number(readFileSync(join(dir, 'pid'), 'utf8')), 'SIGTERM'), 'the program outlives who woke it');
 });
 
 test('without being told so, a step does not ask the memory', () => {
