@@ -5,19 +5,22 @@
 // are exercised through fake binaries for their wiring, and their MISSING path must fail closed when required.
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { describe, test } from 'node:test'
-import { changedLines, coverage, OPERATORS, parseArgs, parses, planMutants, type Report, unquotePath } from '../bin/siso-diff-mutants.ts'
-import { mapBounded } from '../packages/contract/contract.api.ts'
+import { after, describe, test } from 'node:test'
 import {
-  deadcodeFallback, floatingPromises, lintMigration, runOxlint, runRuleTests, statements, STRICT_CONFIG, TYPE_AWARE_RULES,
+  changedLines, coverage, main as diffMutants, OPERATORS, parseArgs, parses, planMutants, type Report, runGroup, type RunResult, unquotePath,
+} from '../bin/siso-diff-mutants.ts'
+import {
+  deadcodeFallback, floatingPromises, lintMigration, main as lintMain, runOxlint, runRuleTests, statements, STRICT_CONFIG, TYPE_AWARE_RULES,
 } from '../packages/lint/typeaware-and-deadcode.ts'
 import { fakeBin, git, makeTmp, must, put, ROOT, type Ran } from '../test-support/harness.ts'
+import { toyGroup } from '../test-support/toy-group.ts'
 import { stripCode } from '../packages/host/index.ts'
 
+/** The real command, once per tool: the door, its arguments, its exit code and real `node --test` runs. */
 function runTsAsync(script: string, args: readonly string[], opts: { cwd?: string; env?: NodeJS.ProcessEnv; timeoutMs?: number } = {}): Promise<Ran> {
   const env: NodeJS.ProcessEnv = { ...process.env, ...opts.env }
   delete env['NODE_TEST_CONTEXT']
@@ -35,6 +38,15 @@ function runTsAsync(script: string, args: readonly string[], opts: { cwd?: strin
 
 const MUTANTS = 'bin/siso-diff-mutants.ts'
 const LINT = 'packages/lint/typeaware-and-deadcode.ts'
+/** Each tool's whole command inside this process. The toy tests are run here too (toy-group.ts), not by a `node --test` each. */
+const said = async (go: (io: { out(s: string): void; err(s: string): void }) => number | Promise<number>): Promise<Ran> => {
+  let stdout = '', stderr = ''
+  const status = await go({ out: (s) => { stdout += `${s}\n` }, err: (s) => { stderr += `${s}\n` } })
+  return { status, stdout, stderr }
+}
+const mutants = (args: readonly string[], group = toyGroup()): Promise<Ran> => said((io) => diffMutants(args, io, process.env, group))
+const lint = (args: readonly string[], env: NodeJS.ProcessEnv = {}): Promise<Ran> => said((io) => lintMain(args, io, { ...process.env, ...env }))
+const stillThere = (trees: Iterable<string>): string[] => [...trees].filter((d) => existsSync(d))
 /** PATH for child runs: node's own dir plus the system dirs, so no developer tool (tsgolint, knip, squawk) leaks in. */
 const BASE_PATH = [dirname(process.execPath), '/usr/bin', '/bin'].join(':')
 
@@ -71,9 +83,12 @@ test('charges a positive amount', () => { assert.equal(charge(500).cents, 500) }
 test('refuses a negative amount', () => { assert.throws(() => charge(-1)) })
 `
 
-/** A real git repo: a base commit, then the change that adds charge() with its `if (amount > 0)` boundary untested. */
+/** A real git repo: a base commit, then the change that adds charge() with its `if (amount > 0)` boundary untested. Git makes
+ *  it once; every case gets a copy. */
+let paid: string | null = null
 function payRepo(t: Parameters<typeof makeTmp>[0]): string {
   const repo = makeTmp(t, 'mutants-repo')
+  if (paid !== null) { cpSync(paid, repo, { recursive: true }); return repo }
   git(repo, 'init', '-q', '.')
   put(repo, {
     'package.json': { name: 'pay', type: 'module', private: true },
@@ -85,8 +100,11 @@ function payRepo(t: Parameters<typeof makeTmp>[0]): string {
   put(repo, { 'src/types.ts': 'export interface Money { readonly cents: number; readonly fee: number }\n', 'src/pay.ts': PAY_V2, 'test/pay.test.ts': PAY_TEST })
   git(repo, 'add', '-A')
   git(repo, 'commit', '-qm', 'add charge')
+  paid = mkdtempSync(join(tmpdir(), 'siso-pay-'))
+  cpSync(repo, paid, { recursive: true })
   return repo
 }
+after(() => { if (paid !== null) rmSync(paid, { recursive: true, force: true }) })
 
 const report = (stdout: string): Report => JSON.parse(stdout) as Report
 
@@ -99,7 +117,10 @@ import assert from 'node:assert/strict'
 import { runInNewContext } from 'node:vm'
 import { sumTo } from '../src/sum.ts'
 appendFileSync(process.env['PIDS_FILE'] ?? '/dev/null', String(process.pid) + '\\n')
-test('sums', () => { assert.equal(runInNewContext('sumTo(3)', { sumTo }, { timeout: ${deadlineMs} }), 6) })
+// 3, but a loop that keeps asking waits: a mutant that never ends costs no processor time
+let asked = 0
+const n = { valueOf: () => { if (++asked > 50) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20); return 3 } }
+test('sums', () => { assert.equal(runInNewContext('sumTo(n)', { sumTo, n }, { timeout: ${deadlineMs} }), 6) })
 `
 
 function registerDiffMutantTests(): void {
@@ -113,7 +134,7 @@ test('direct PR mutations retain untested lines and need no separate product che
   git(repo, 'add', '-A')
   git(repo, 'commit', '-qm', 'add external suite and new behavior')
   const args = ['--repo', repo, '--base', 'HEAD~2', '--direct', '--json']
-  const result = await runTsAsync(MUTANTS, args)
+  const result = await mutants(args)
   assert.equal(result.status, 1, result.stderr)
   const measured = report(result.stdout)
   assert.deepEqual(measured.baseline?.tests, ['test/fee.test.ts', 'test/pay.test.ts'])
@@ -145,12 +166,16 @@ test('diff-mutants: the planted untested `if (amount > 0)` boundary survives, an
   const repo = payRepo(t)
   const scratch = makeTmp(t, 'mutants-tmp')
   const before = repoSnapshot(repo)
-  const [r1, text] = await Promise.all([
-    runTsAsync(MUTANTS, ['--repo', repo, '--base', 'HEAD~1', '--json'], { env: { TMPDIR: scratch } }),
-    runTsAsync(MUTANTS, ['--repo', repo, '--base', 'HEAD~1'], { env: { TMPDIR: scratch } }),
+  const trees = new Set<string>(), group = toyGroup(trees), change = ['--repo', repo, '--base', 'HEAD~1']
+  const [r1, text, told] = await Promise.all([
+    runTsAsync(MUTANTS, [...change, '--json'], { env: { TMPDIR: scratch } }), // real: the command, and `node --test` for a killed and a survivor
+    mutants(change, group), mutants([...change, '--threshold', '66.7', '--json'], group),
   ])
   assert.equal(r1.status, 1, r1.stderr)
   const rep = report(r1.stdout)
+  const untimed = (x: Report): unknown => ({ ...x, threshold: 0, ok: false, baseline: x.baseline?.tests, mutants: x.mutants.map((m) => ({ ...m, ms: 0 })) })
+  assert.deepEqual(untimed(report(told.stdout)), untimed(rep), 'the toy tests run in this process judge as node --test does')
+  assert.deepEqual([told.status, report(told.stdout).ok], [0, true], 'a score equal to the threshold passes')
   assert.equal(rep.mode, 'base')
   assert.equal(rep.score, 66.7)
   assert.equal(rep.ok, false)
@@ -171,27 +196,26 @@ test('diff-mutants: the planted untested `if (amount > 0)` boundary survives, an
   put(repo, { 'test/pay.test.ts': `${PAY_TEST}test('refuses zero', () => { assert.throws(() => charge(0)) })\n` })
   git(repo, 'commit', '-qam', 'pin the boundary')
   const mid = repoSnapshot(repo)
-  const r2 = await runTsAsync(MUTANTS, ['--repo', repo, '--base', 'HEAD~2', '--json'], { env: { TMPDIR: scratch } })
+  const r2 = await mutants(['--repo', repo, '--base', 'HEAD~2', '--json'], group)
   assert.equal(r2.status, 0, r2.stdout + r2.stderr)
   const rep2 = report(r2.stdout)
   assert.equal(rep2.score, 100)
   assert.equal(must(rep2.mutants[0]).status, 'killed')
   assert.notEqual(before, mid)
   assert.equal(repoSnapshot(repo), mid, 'the measured repo is never written (HEAD, status and index unchanged)')
-  assert.deepEqual(readdirSync(scratch), [], 'the throwaway workspace is removed')
+  assert.deepEqual([readdirSync(scratch), stillThere(trees), trees.size >= 3], [[], [], true], 'the throwaway workspace is removed')
 })
 
 test('diff-mutants: --diff-file measures the working tree; a stale diff, a path outside the tree and a red baseline are refused (exit 2)', async (t) => {
   const repo = payRepo(t)
-  const scratch = makeTmp(t, 'mutants-tmp')
+  const trees = new Set<string>(), group = toyGroup(trees)
   const diffFile = join(makeTmp(t, 'mutants-diff'), 'change.diff')
   writeFileSync(diffFile, git(repo, 'diff', '--no-color', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/', '--unified=0', 'HEAD~1', 'HEAD'))
   const escape = join(makeTmp(t, 'mutants-diff'), 'escape.diff')
   writeFileSync(escape, '--- a/x.ts\n+++ b/../outside.ts\n@@ -0,0 +1 @@\n+if (a > b) run()\n')
-  const env = { TMPDIR: scratch }
   const [viaFile, out] = await Promise.all([
-    runTsAsync(MUTANTS, ['--repo', repo, '--diff-file', diffFile, '--json'], { env }),
-    runTsAsync(MUTANTS, ['--repo', repo, '--diff-file', escape], { env }),
+    mutants(['--repo', repo, '--diff-file', diffFile, '--json'], group),
+    mutants(['--repo', repo, '--diff-file', escape], group),
   ])
   assert.equal(viaFile.status, 1, viaFile.stderr)
   assert.equal(report(viaFile.stdout).mode, 'diff-file')
@@ -202,8 +226,8 @@ test('diff-mutants: --diff-file measures the working tree; a stale diff, a path 
   // the working tree drifts from the diff: refuse rather than mutate the wrong line
   writeFileSync(join(repo, 'src/pay.ts'), PAY_V2.replace('if (amount > 0) {', 'if (amount > 1) {'))
   const [stale, head] = await Promise.all([
-    runTsAsync(MUTANTS, ['--repo', repo, '--diff-file', diffFile], { env }),
-    runTsAsync(MUTANTS, ['--repo', repo, '--base', 'HEAD~1'], { env }),
+    mutants(['--repo', repo, '--diff-file', diffFile], group),
+    mutants(['--repo', repo, '--base', 'HEAD~1'], group),
   ])
   assert.equal(stale.status, 2)
   assert.match(stale.stderr, /does not describe this tree: 1 changed line\(s\) differ, first src\/pay\.ts:10/)
@@ -213,16 +237,15 @@ test('diff-mutants: --diff-file measures the working tree; a stale diff, a path 
 
   // a red suite makes every mutant "killed": the baseline must be green first
   writeFileSync(join(repo, 'test/pay.test.ts'), PAY_TEST.replace('.cents, 500)', '.cents, 501)'))
-  const red = await runTsAsync(MUTANTS, ['--repo', repo, '--diff-file', diffFile], { env })
+  const red = await mutants(['--repo', repo, '--diff-file', diffFile], group)
   assert.equal(red.status, 2)
   assert.match(red.stderr, /baseline is red \(exit 1\) for test\/fee\.test\.ts test\/pay\.test\.ts/)
   git(repo, 'checkout', '--', 'test/pay.test.ts')
-  assert.deepEqual(readdirSync(scratch), [])
+  assert.deepEqual([stillThere(trees), trees.size >= 3], [[], true])
 })
 
 test('diff-mutants: no-coverage and timeout do not count as killed and a looping mutant leaves no process', async (t) => {
   const repo = makeTmp(t, 'mutants-loop')
-  const scratch = makeTmp(t, 'mutants-tmp')
   const pids = join(makeTmp(t, 'mutants-pids'), 'pids')
   git(repo, 'init', '-q', '.')
   put(repo, { 'package.json': { name: 'loop', type: 'module', private: true }, 'README.md': 'x\n' })
@@ -235,9 +258,19 @@ test('diff-mutants: no-coverage and timeout do not count as killed and a looping
   })
   git(repo, 'add', '-A')
   git(repo, 'commit', '-qm', 'sum')
-  const run = (threshold: string): Promise<Ran> =>
-    runTsAsync(MUTANTS, ['--repo', repo, '--base', 'HEAD~1', '--timeout-ms', '3000', '--threshold', threshold, '--json'], { env: { TMPDIR: scratch, PIDS_FILE: pids } })
-  const [r, rPass] = await Promise.all([run('90'), run('71.4')])
+  // the looping mutant is a real `node --test`, stopped by the real clock (a short one, longer when the machine is too busy to
+  // have started it yet); the others run in this process
+  const limits: number[] = [], trees = new Set<string>(), toy = toyGroup(trees)
+  const group: typeof runGroup = (argv, cwd, env, limit, ...rest) => {
+    if (env['SISO_DIFF_MUTANT'] !== 'baseline') limits.push(limit)
+    if (!readFileSync(join(cwd, 'src/sum.ts'), 'utf8').includes('i = i - 1')) return toy(argv, cwd, env, limit, ...rest)
+    const real = async (ms: number): Promise<RunResult> => {
+      const ran = await runGroup(argv, cwd, { ...env, PIDS_FILE: pids }, ms, ...rest)
+      return existsSync(pids) ? ran : real(ms * 2)
+    }
+    return real(1_000)
+  }
+  const r = await mutants(['--repo', repo, '--base', 'HEAD~1', '--timeout-ms', '3000', '--threshold', '90', '--json'], group)
   assert.equal(r.status, 1, r.stderr)
   const rep = report(r.stdout)
   const status = Object.fromEntries(rep.mutants.map((m) => [`${m.file}:${m.line} ${m.operator}`, m.status]))
@@ -251,13 +284,14 @@ test('diff-mutants: no-coverage and timeout do not count as killed and a looping
     'src/sum.ts:8 delete-line': 'killed',
   })
   assert.equal(rep.score, 71.4, '5 of 7: timeout and uncovered lines do not count as killed')
-  // every test process that ran (baseline and mutants, the looping one included) is gone
+  // the looping test process is gone
   const seen = readFileSync(pids, 'utf8').trim().split('\n').map(Number)
-  assert.ok(seen.length >= 4, `expected a test process per run, saw ${seen.length}`)
+  assert.ok(seen.length >= 1, 'the looping test process started')
   const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true } catch { return false } }
   for (let i = 0; i < 40 && seen.some(alive); i++) await sleep(50)
   assert.deepEqual(seen.filter(alive), [], 'no test process outlives its run')
-  assert.equal(rPass.status, 0, `a score equal to the threshold passes\n${rPass.stdout}`)
+  assert.ok(limits.length >= 6 && limits.every((ms) => ms > 3_000), `each run gets --timeout-ms on top of its tests' time: ${limits.join(' ')}`)
+  assert.deepEqual(stillThere(trees), [])
 })
 
 test('diff-mutants: diff parsing, operator choice and argument checks', () => {
@@ -305,7 +339,6 @@ test('diff-mutants: diff parsing, operator choice and argument checks', () => {
 // survive, so the change scores 50% and the job exits 1.
 test('V03: the headline-3 shape (2 operator lines killed, 2 blind lines) scores under 80 and exits 1', async (t) => {
   const repo = makeTmp(t, 'mutants-v03')
-  const scratch = makeTmp(t, 'mutants-tmp')
   git(repo, 'init', '-q', '.')
   const plane = (list: string, guard: string, same: string, full: string): string =>
     `export const PLANE = [${list}]\nexport function secrets(key: string, has: (p: string) => boolean): string[] {\n  const out: string[] = []\n${guard}\n  return out\n}\n${same}\n${full}\n`
@@ -318,7 +351,7 @@ test('V03: the headline-3 shape (2 operator lines killed, 2 blind lines) scores 
   git(repo, 'commit', '-qm', 'base')
   put(repo, { 'src/plane.ts': plane("'rules.json'", '  if (has(key)) out.slice()', 'export const same = (a: number, b: number): boolean => a === b', 'export const full = (n: number, max: number): boolean => n > max - 1') })
   git(repo, 'commit', '-qam', 'four faults')
-  const r = await runTsAsync(MUTANTS, ['--repo', repo, '--base', 'HEAD~1', '--threshold', '80', '--json'], { env: { TMPDIR: scratch } })
+  const r = await mutants(['--repo', repo, '--base', 'HEAD~1', '--threshold', '80', '--json'])
   assert.equal(r.status, 1, r.stdout + r.stderr)
   const rep = report(r.stdout)
   assert.deepEqual(rep.mutants.map((m) => [m.line, m.operator, m.status]), [[1, 'delete-line', 'survived'], [4, 'drop-guard', 'survived'], [7, 'eq-to-neq', 'killed'], [8, 'gt-to-ge', 'killed']])
@@ -353,11 +386,10 @@ test('V03: list, guard and argument operators; a mutant that does not parse is n
 test('diff-mutants CLI: a base that is not a commit, or looks like an option, exits 2', async (t) => {
   const repo = payRepo(t)
   const badBases = ['no-such-ref', '--output=/tmp/x', 'HEAD;rm']
-  const [runs, missing] = await Promise.all([
-    mapBounded(badBases, badBases.length, async (base) => ({ base, r: await runTsAsync(MUTANTS, ['--repo', repo, '--base', base]) })),
-    runTsAsync(MUTANTS, ['--repo', repo]),
-  ])
-  for (const { base, r } of runs) {
+  const none: typeof runGroup = () => { throw new Error('a refused change starts no test') }
+  const missing = await mutants(['--repo', repo], none)
+  for (const base of badBases) {
+    const r = await mutants(['--repo', repo, '--base', base], none)
     assert.equal(r.status, 2, base)
     assert.match(r.stderr, /cannot resolve --base/)
   }
@@ -379,12 +411,12 @@ test('oxlint wrapper (real oxlint): planted any and non-null assertion are caugh
   })
   const env = { OXLINT: oxlint, PATH: BASE_PATH, TMPDIR: scratch }
   const [bad, clean, required, switchedOff, maybe, auto] = await Promise.all([
-    runTsAsync(LINT, ['oxlint', '--root', root, '--type-aware', 'off', '--json', 'src'], { env }),
-    runTsAsync(LINT, ['oxlint', '--root', root, 'clean'], { env }),
-    runTsAsync(LINT, ['oxlint', '--root', root, '--type-aware', 'require', 'clean'], { env }),
-    runTsAsync(LINT, ['oxlint', '--root', root, '--type-aware', 'off', 'clean'], { env }),
-    runTsAsync(LINT, ['oxlint', '--root', root, '--type-aware', 'maybe'], { env }),
-    runTsAsync(LINT, ['oxlint', '--root', root, '--type-aware', 'auto', 'clean'], { env }),
+    runTsAsync(LINT, ['oxlint', '--root', root, '--type-aware', 'off', '--json', 'src'], { env }), // real: the command itself
+    lint(['oxlint', '--root', root, 'clean'], env),
+    lint(['oxlint', '--root', root, '--type-aware', 'require', 'clean'], env),
+    lint(['oxlint', '--root', root, '--type-aware', 'off', 'clean'], env),
+    lint(['oxlint', '--root', root, '--type-aware', 'maybe'], env),
+    lint(['oxlint', '--root', root, '--type-aware', 'auto', 'clean'], env),
   ])
   assert.equal(bad.status, 1, bad.stderr)
   const rep = JSON.parse(bad.stdout) as { findings: { rule: string; file: string; line: number }[]; notes: string[] }
@@ -478,8 +510,8 @@ export async function main(): Promise<void> {
   const root = makeTmp(t, 'floating')
   put(root, { 'src/app.ts': src, 'src/ok.ts': 'export async function f(): Promise<void> {}\nexport async function g(): Promise<void> { await f() }\n' })
   const [cli, ok] = await Promise.all([
-    runTsAsync(LINT, ['floating', '--root', root]),
-    runTsAsync(LINT, ['floating', '--root', root, 'src/ok.ts']),
+    lint(['floating', '--root', root]),
+    lint(['floating', '--root', root, 'src/ok.ts']),
   ])
   assert.equal(cli.status, 1)
   assert.match(cli.stdout, /src\/app\.ts:12 {2}floating\/no-floating-promises {2}save\(\) returns a Promise that nothing awaits/)
@@ -513,11 +545,11 @@ test('deadcode: a planted unused exported function, an unread namespace member a
   fakeBin(bin2, 'knip', 'exit 0')
   fakeBin(bin3, 'knip', "echo 'ERROR: config' >&2\nexit 2")
   const [cli, req, knip, knipOk, knipErr] = await Promise.all([
-    runTsAsync(LINT, ['deadcode', '--root', root], { env }),
-    runTsAsync(LINT, ['deadcode', '--root', root, '--require-knip'], { env }),
-    runTsAsync(LINT, ['deadcode', '--root', root, '--json'], { env: { PATH: `${bin1}:${BASE_PATH}` } }),
-    runTsAsync(LINT, ['deadcode', '--root', root], { env: { PATH: `${bin2}:${BASE_PATH}` } }),
-    runTsAsync(LINT, ['deadcode', '--root', root], { env: { PATH: `${bin3}:${BASE_PATH}` } }),
+    lint(['deadcode', '--root', root], env),
+    lint(['deadcode', '--root', root, '--require-knip'], env),
+    lint(['deadcode', '--root', root, '--json'], { PATH: `${bin1}:${BASE_PATH}` }),
+    lint(['deadcode', '--root', root], { PATH: `${bin2}:${BASE_PATH}` }),
+    lint(['deadcode', '--root', root], { PATH: `${bin3}:${BASE_PATH}` }),
   ])
   assert.equal(cli.status, 1)
   assert.match(cli.stdout, /note: knip MISSING: the zero-dep export-usage fallback ran/)
@@ -542,19 +574,19 @@ test('knip --production (real knip): a planted production island is red, its cle
     'src/island/n2.ts': 'export const n2 = 1\n',
   })
   const env = { KNIP: knipBin, PATH: BASE_PATH }
-  const red = await runTsAsync(LINT, ['deadcode', '--root', root, '--production'], { env })
+  const red = await lint(['deadcode', '--root', root, '--production'], env)
   assert.equal(red.status, 1, red.stdout + red.stderr)
   assert.match(red.stdout, /src\/island\/n1\.ts/)
   assert.match(red.stdout, /src\/island\/n2\.ts/)
   put(root, { 'src/main.ts': "import { n1 } from './island/n1.ts'\nexport const ok = n1\n" }) // the fix: production code reaches the island
-  const green = await runTsAsync(LINT, ['deadcode', '--root', root, '--production'], { env })
+  const green = await lint(['deadcode', '--root', root, '--production'], env)
   assert.equal(green.status, 0, green.stdout + green.stderr)
   assert.match(green.stdout, /knip --production over 2 production pattern\(s\): clean/)
   put(root, { 'knip.json': '{"entry":["src/main.ts"],"project":["src/**/*.ts"]}\n' })
-  const vacuous = await runTsAsync(LINT, ['deadcode', '--root', root, '--production'], { env })
+  const vacuous = await lint(['deadcode', '--root', root, '--production'], env)
   assert.equal(vacuous.status, 2, vacuous.stdout)
   assert.match(vacuous.stdout, /no '!' production entry/)
-  const missing = await runTsAsync(LINT, ['deadcode', '--root', root, '--production'], { env: { PATH: BASE_PATH } })
+  const missing = await lint(['deadcode', '--root', root, '--production'], { PATH: BASE_PATH })
   assert.equal(missing.status, 2, missing.stdout)
 })
 
@@ -614,12 +646,12 @@ test('migrations: a planted ALTER without lock_timeout is caught; squawk is wrap
   fakeBin(bin1, 'squawk', 'if [ "$1" = "--version" ]; then echo "squawk 2.0.0"; exit 0; fi\necho "$1:1:0: warning: prefer-bigint-over-int"\nexit 1')
   fakeBin(bin2, 'squawk', 'exit 3')
   const [floor, goodRun, req, real, broken, empty] = await Promise.all([
-    runTsAsync(LINT, ['squawk', bad, good], { env }),
-    runTsAsync(LINT, ['squawk', good], { env }),
-    runTsAsync(LINT, ['squawk', '--require-squawk', good], { env }),
-    runTsAsync(LINT, ['squawk', '--require-squawk', '--json', good], { env: { PATH: `${bin1}:${BASE_PATH}` } }),
-    runTsAsync(LINT, ['squawk', good], { env: { PATH: `${bin2}:${BASE_PATH}` } }),
-    runTsAsync(LINT, ['squawk'], { env }),
+    lint(['squawk', bad, good], env),
+    lint(['squawk', good], env),
+    lint(['squawk', '--require-squawk', good], env),
+    lint(['squawk', '--require-squawk', '--json', good], { PATH: `${bin1}:${BASE_PATH}` }),
+    lint(['squawk', good], { PATH: `${bin2}:${BASE_PATH}` }),
+    lint(['squawk'], env),
   ])
   assert.equal(floor.status, 1)
   assert.match(floor.stdout, /note: squawk MISSING: the zero-dep migration rules ran alone/)
