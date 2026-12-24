@@ -990,6 +990,23 @@
     "cost",
     "routing"
    ]
+  },
+  {
+   "id": "S19-068",
+   "status": "CANDIDATE",
+   "title": "Start a Business App From a Whole Working One, Never From an Empty Folder",
+   "summary": "Asked to build an app for a business (customers, bookings, stock, invoices, staff, a CRM or a dashboard), begin with a finished workspace that already runs, say what this business is in one file, and add only the screens nobody else has. On SISO's machines: `siso uihub os new <folder>`, then `siso online <folder>`.",
+   "principle": "Most of what two businesses need is the same, so an agent should spend its work on the part that differs.",
+   "physics": "Tried once, on 24 Dec 2026: an agent that had never seen the workspace was asked for an app for a made-up dog groomer. It typed 22 commands and had the app on the internet, with sign-in, bookings and prices, 3 minutes 42 seconds after it began. What cost it time was not knowing that ready-made businesses exist, and that its own tables can be said in one file; the first page it reads now says both. No agent was timed building the same app from nothing, so how much this saves is not known.",
+   "bedrockMapping": "The workspace carries Bedrock's `approvals` and `do-once` inside, copied in by `siso adopt` with their tests.",
+   "tags": [
+    "business app",
+    "crm",
+    "booking",
+    "saas",
+    "dashboard",
+    "starting"
+   ]
   }
  ]
 }
