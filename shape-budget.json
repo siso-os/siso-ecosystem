@@ -2,7 +2,7 @@
   "$comment": "shrink-only: node bin/siso-format-check.ts --write lowers it; raising it is a reviewed hand edit",
   "schema": "siso.shape-budget/1",
   "lineLength": 160,
-  "sourceLines": 86000,
+  "sourceLines": 84754,
   "enforceSourceLines": false,
   "overLong": {
     ".agents/hooks/command-guard.ts": 49,
