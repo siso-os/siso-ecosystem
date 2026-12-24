@@ -48,7 +48,7 @@ export function recorderIn(store: string): string | null {
 
 /** The hook that every recorded node loads first, its types taken off once and kept, so that no recorded node does that work. */
 function readyIn(store: string): string {
-  const source = readFileSync(join(HERE, 'ready.ts'), 'utf8'), file = join(store, sha256(source).slice(0, 16), 'ready.mjs');
+  const source = readFileSync(new URL('./ready.ts', import.meta.url), 'utf8'), file = join(store, sha256(source).slice(0, 16), 'ready.mjs');
   if (existsSync(file)) return file;
   const warn: unknown = Reflect.get(process, 'emitWarning');
   Reflect.set(process, 'emitWarning', () => {}); // node calls the function below experimental, on standard error
