@@ -2,6 +2,6 @@
   "$about": "Generators whose list of laid files Bedrock can read (packages/gates/laid.ts). `list` is the file at the root of a made repo; `version` and `files` name its fields, where files is { path: the first 24 or more hex letters of the file's SHA-256 }. `make` and `args` lay a fresh copy: node <folder of the generator>/<make> <new folder> <args>. `entries` are globs for the app's own files that the generator's code starts by name.",
   "generators": [
     { "by": "Business OS", "list": ".os-kit.json", "version": "kit", "files": "files", "make": "bos/bin/new-os.mjs", "args": ["--name", "Proof"],
-      "entries": ["src/first.ts", "src/main.tsx", "src/trade.ts", "own/*/block.tsx", "own/*/server.ts"] }
+      "entries": ["index.html", "src/first.ts", "src/main.tsx", "src/trade.ts", "own/*/block.tsx", "own/*/server.ts"] }
   ]
 }
