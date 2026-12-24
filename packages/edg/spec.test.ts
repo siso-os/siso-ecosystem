@@ -48,7 +48,7 @@ test("the lists of words are the words the reader takes: each one is read, and a
   for (const tag of SENSITIVITIES) assert.doesNotThrow(() => parseGraph(graph({}, bill({ extra: `bigint ${tag} nullable` }))), tag);
   assert.deepEqual(Object.keys(graph()).toSorted(), [...GRAPH_KEYS].toSorted());
   assert.deepEqual(Object.keys(bill()).toSorted(), [...ENTITY_KEYS].toSorted());
-  refused(graph({}, bill({ extra: "text public nullable forever" })), /unknown field option "forever" on extra: use required, .*\bfinal\b/);
+  refused(graph({}, bill({ extra: "text public nullable forever" })), /^EDG_BAD_VALUE: unknown field option "forever" on extra: use required, .*\bfinal\b/);
   refused(graph({}, bill({ extra: "money public nullable" })), /type of extra/);
   refused(graph({ theme: "dark" }), /unknown top-level key theme/);
   refused(graph({}, bill({}, { label: "Bill" })), /unknown key label/);
