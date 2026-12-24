@@ -5,6 +5,8 @@ import test from 'node:test';
 import { makeTmp, put } from '../../test-support/harness.ts';
 import { mapBounded } from '../contract/contract.api.ts';
 import { invoke } from './exec.ts';
+import { parseEvents } from './parse.ts';
+import { eventLine } from './reporter.ts';
 
 const HEAD = "import { describe, test } from 'node:test'; import assert from 'node:assert'; void describe;\n";
 const RED = "test('hidden', () => { assert.equal(1, 2); });\n", EXIT = 'process.exit(0);';
@@ -44,4 +46,12 @@ test('a file is green only when its root test ended: ending the process with exi
   // Several files under one `node --test`: only the one that ended itself is red.
   const several = await invoke({ files: [fileOf('whole'), fileOf('second-of-three')], isolation: 'process' }, o);
   assert.deepEqual(several.results.map((r) => r.ok), [true, false]);
+});
+
+test('a file\'s own end travels from node\'s event to the runner, and nothing else passes for one', () => {
+  const at = (type: string): unknown => ({ type, data: { file: '/r/a.test.ts', name: 'a' } });
+  const kinds = (types: readonly string[]): string[] => parseEvents(types.map((x) => eventLine(at(x))).join('')).map((e) => `${e.t} ${e.file}`);
+  assert.deepEqual(kinds(['test:pass', 'test:summary']), ['pass /r/a.test.ts', 'end /r/a.test.ts']);
+  assert.deepEqual(kinds(['test:enqueue', 'test:complete', 'test:diagnostic']), []);
+  assert.deepEqual(parseEvents('{"t":"begin","file":"/r/a.test.ts"}\n{"t":"end"}\n').map((e) => [e.t, e.file]), [['end', '']]);
 });
