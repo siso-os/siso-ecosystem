@@ -320,12 +320,9 @@ function treeSha(repo: string, given: string | undefined): string | null {
   return r.status === 0 ? r.stdout.trim() : null;
 }
 
-export interface Io { readonly say: (s: string) => void; readonly warn: (s: string) => void }
-const REAL: Io = { say: (s) => { process.stdout.write(s); }, warn: (s) => { process.stderr.write(s); } };
-
-export async function main(argv: string[], { say, warn }: Io = REAL): Promise<number> {
+export async function main(argv: readonly string[]): Promise<number> {
   if (argv.includes('--help') || argv.includes('-h')) {
-    say(
+    process.stdout.write(
       'usage: siso-check.ts [--json] [--compact] [--runs N] [--out FILE] [--tree SHA]'
       + ' [--no-cache] [--only a,b] [--repo DIR] [--fast [--only-tests] [file...] | --inner | --push | --ci | --cert | --full]\n',
     );
@@ -346,19 +343,19 @@ export async function main(argv: string[], { say, warn }: Io = REAL): Promise<nu
       cert: { type: 'boolean' }, pr: { type: 'boolean' }, full: { type: 'boolean' },
     } }));
   } catch (e) {
-    warn(`siso-check: ${e instanceof Error ? e.message : String(e)}\n`);
+    process.stderr.write(`siso-check: ${e instanceof Error ? e.message : String(e)}\n`);
     return 2;
   }
   const repo = resolve(v.repo ?? '.');
   const runs = Number(v.runs ?? 1);
-  if (!Number.isInteger(runs) || runs < 1 || runs > 10) { warn('siso-check: --runs takes 1..10\n'); return 2; }
+  if (!Number.isInteger(runs) || runs < 1 || runs > 10) { process.stderr.write('siso-check: --runs takes 1..10\n'); return 2; }
   // --fast with no file checks what the work tree changed (git status): the Stop hook's `npm run check:fast`.
   const fastFiles = v.fast && !positionals.length ? changedFiles(repo) : positionals;
-  if (v.fast && fastFiles === null) { warn('siso-check: --fast with no file needs a git work tree (or name the files)\n'); return 2; }
+  if (v.fast && fastFiles === null) { process.stderr.write('siso-check: --fast with no file needs a git work tree (or name the files)\n'); return 2; }
   const slips = v.fast ? neverThere(repo, positionals) : [];
-  if (slips.length) { warn(`siso-check: no such file: ${slips.join(', ')}\n`); return 2; }
+  if (slips.length) { process.stderr.write(`siso-check: no such file: ${slips.join(', ')}\n`); return 2; }
   const pick = 'siso-check: pick one of --fast, --inner, --push, --ci, --cert, --pr, --full\n';
-  if ([v.fast, v.inner, v.push, v.ci, v.cert, v.pr, v.full].filter(Boolean).length > 1) { warn(pick); return 2; }
+  if ([v.fast, v.inner, v.push, v.ci, v.cert, v.pr, v.full].filter(Boolean).length > 1) { process.stderr.write(pick); return 2; }
   let list: Step[];
   if (v.fast) list = fastSteps(repo, fastFiles ?? []);
   else if (v.inner) list = innerSteps(repo);
@@ -372,11 +369,11 @@ export async function main(argv: string[], { say, warn }: Io = REAL): Promise<nu
   if (place) {
     const one = await withOnePass(repo, list, steps(repo), place);
     list = one.list;
-    if (one.line) warn(`siso-check: ${one.line}\n`);
+    if (one.line) process.stderr.write(`siso-check: ${one.line}\n`);
   }
   if (list.some((s) => s.name === 'knip')) knipCache(repo, 'full'); // drops a cache that no longer holds, before the step reads it
   if (v['only-tests']) {
-    if (!v.fast) { warn('siso-check: --only-tests requires --fast\n'); return 2; }
+    if (!v.fast) { process.stderr.write('siso-check: --only-tests requires --fast\n'); return 2; }
     list = list.filter((s) => s.name === 'tests');
     const changedCode = (fastFiles ?? []).some((f) => /\.[cm]?[jt]sx?$/.test(f) && existsSync(join(repo, f)));
     const testBin = join(repo, 'bin', 'siso-test.ts');
@@ -387,7 +384,7 @@ export async function main(argv: string[], { say, warn }: Io = REAL): Promise<nu
   if (v.only) {
     const want = v.only.split(',');
     const unknown = want.filter((n) => !list.some((s) => s.name === n));
-    if (unknown.length) { warn(`siso-check: unknown step(s) ${unknown.join(', ')}; known: ${list.map((s) => s.name).join(', ')}\n`); return 2; }
+    if (unknown.length) { process.stderr.write(`siso-check: unknown step(s) ${unknown.join(', ')}; known: ${list.map((s) => s.name).join(', ')}\n`); return 2; }
     list = list.filter((s) => want.includes(s.name));
   }
   // --runs N measures flakiness, so the cache is off for every run after the first and for --fast.
@@ -401,26 +398,26 @@ export async function main(argv: string[], { say, warn }: Io = REAL): Promise<nu
     r.results.push(...(await runOnce(repo, left, false)).results);
   }
   const ok = all.every((r) => r.results.every((s) => s.ok));
-  for (const l of new Set(all.flatMap((r) => differences(r.results)))) warn(`siso-check: ${l}\n`);
+  for (const l of new Set(all.flatMap((r) => differences(r.results)))) process.stderr.write(`siso-check: ${l}\n`);
   if (v.json || v.out) {
     const body = { schema: 'siso.check/1', tree: treeSha(repo, v.tree), ok, runs: all.map((r) => ({
       exit: r.results.every((s) => s.ok) ? 0 : 1, ms: r.ms, steps: r.results.map(({ tail: _t, ...s }) => s),
     })) };
     const text = `${JSON.stringify(body, null, 1)}\n`;
     if (v.out) { mkdirSync(dirname(resolve(v.out)), { recursive: true }); writeFileSync(resolve(v.out), text); }
-    if (v.json) say(text);
+    if (v.json) process.stdout.write(text);
   }
   if (!v.json) {
     const compact = isCompactMode(v.compact);
     for (const [i, r] of all.entries()) {
-      if (compact) { say(formatCompactCheckResult(r.results, r.ms)); continue; }
+      if (compact) { process.stdout.write(formatCompactCheckResult(r.results, r.ms)); continue; }
       for (const s of r.results) {
-        say(`${s.ok ? 'PASS' : 'FAIL'} ${s.name.padEnd(22)} ${s.cached ? 'cached' : `${s.ms} ms`}\n`);
-        if (!s.ok) say(`${s.tail.trim().split('\n').map((l) => `  ${l}`).join('\n')}\n`);
+        process.stdout.write(`${s.ok ? 'PASS' : 'FAIL'} ${s.name.padEnd(22)} ${s.cached ? 'cached' : `${s.ms} ms`}\n`);
+        if (!s.ok) process.stdout.write(`${s.tail.trim().split('\n').map((l) => `  ${l}`).join('\n')}\n`);
       }
       const cached = r.results.filter((s) => s.cached).length;
       const verdict = r.results.every((s) => s.ok) ? 'PASS' : 'FAIL';
-      say(`${verdict} run ${i + 1}/${runs}: ${r.results.length} steps (${cached} cached) in ${r.ms} ms wall\n`);
+      process.stdout.write(`${verdict} run ${i + 1}/${runs}: ${r.results.length} steps (${cached} cached) in ${r.ms} ms wall\n`);
     }
   }
   return ok ? 0 : 1;

@@ -7,7 +7,9 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { mapBounded } from '../packages/contract/contract.api.ts';
 import { FAST_START, listTree, treeKey } from '../packages/testloop/index.ts';
+import { here } from '../test-support/here.ts';
 import { KIT_ROOT, makeTmp, put, runTs } from '../test-support/support.ts';
+import type { Ran } from '../test-support/support.ts';
 import {
   CACHE_KEY_FILE, certSteps, changedFiles, ciSteps, fastSteps, innerSteps, main, NEVER_CACHED, quickTypecheck,
   prSteps, pushSteps, runOnce, siblingTests, startOrder, stepEnv, steps as allSteps, typecheckTool,
@@ -18,11 +20,7 @@ const node = (js: string): readonly string[] => [process.execPath, '-e', js];
 process.env['SISO_COMPACT'] = '0'; // the long lines, whoever starts this file
 
 /** The whole command inside this process: its arguments, exit code and both outputs. One case below starts the real one. */
-async function check(...args: string[]): Promise<{ status: number; stdout: string; stderr: string }> {
-  let stdout = '', stderr = '';
-  const status = await main(['--repo', KIT_ROOT, ...args], { say: (s) => { stdout += s; }, warn: (s) => { stderr += s; } });
-  return { status, stdout, stderr };
-}
+const check = (...args: readonly string[]): Promise<Ran> => here(main, '--repo', KIT_ROOT, ...args);
 type Start = NonNullable<Parameters<typeof runOnce>[3]>;
 /** A step runner that starts no program: `play` is what the step does until it ends. */
 const played = (play: (step: Step) => Promise<void>): Start => async (_repo, step) => {
