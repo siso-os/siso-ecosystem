@@ -23,6 +23,7 @@ const names = (v: unknown): string[] => [...new Set((Array.isArray(v) ? v : []).
 export function loadFeeds(dir: string): Row[] {
   if (!existsSync(dir)) return [];
   return readdirSync(dir).filter((f) => f.endsWith('.jsonl')).toSorted().flatMap((f) => readJsonl(join(dir, f))).flatMap((row): Row[] => {
+    if (row['kind'] === 'question') return []; // an open question is nobody's view: open.ts shows those
     const title = str(row['title']).trim(), who = names(row['who']), url = str(row['url']);
     if (title === '' || who.length === 0 || !/^https?:\/\//.test(url)) return [];
     const says = clip(str(row['says']).trim(), 320), voice = { title, says, who, against: names(row['against']), date: str(row['date']), url };

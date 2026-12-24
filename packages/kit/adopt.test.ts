@@ -98,6 +98,12 @@ for (const spec of GRAFTABLE_MODULES) {
   });
 }
 
+test('the reader of the data model lands where the repos that build on it import it from', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'adopt-edg-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  assert.deepEqual(addGraftModule('edg-spec', dir).filesWritten, ['packages/edg/spec.ts', 'packages/edg/spec.test.ts']);
+});
+
 test('business-core lands with the app code, not the tooling', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'adopt-where-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));

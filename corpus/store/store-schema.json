@@ -6,7 +6,7 @@
   "type": "object",
   "additionalProperties": false,
   "required": [
-    "schema", "id", "version", "name", "summary", "tier", "category", "status", "residency",
+    "schema", "id", "version", "name", "summary", "tier", "category", "jobs", "status", "residency",
     "upstreamOss", "edgBindings", "capabilities", "moneyContract", "uiOrgans", "twinFixture",
     "exitDrillCompliant", "exitDrillReceipt", "adoptedHousesCount", "installCmd", "roi90", "evidence", "storefront"
   ],
@@ -31,6 +31,10 @@
         "crm", "invoicing", "billing", "booking", "support", "messaging", "commerce", "inventory",
         "analytics", "bi", "auth", "streaming", "esign", "docs", "forms", "marketing", "automation", "timesheets", "projects"
       ]
+    },
+    "jobs": {
+      "description": "The Software Hub's names for the jobs this block does (software.sisolabs.space/api/jobs). Empty when nobody sells it: a part other blocks stand on. `siso ask --next` ranks unbuilt blocks by them.",
+      "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" }
     },
     "status": {
       "description": "built = code + tests exist in a SISO repo today. partial = seeds exist, block contract not met. net-new = nothing SISO-owned exists yet.",
