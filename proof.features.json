@@ -2890,9 +2890,35 @@
    "verifier": [
     "node",
     "--test",
+    "packages/race/race.core.test.ts",
+    "packages/race/count.test.ts",
     "packages/race/race.test.ts"
    ],
    "planted": [
+    {
+     "id": "M-RACE-WEAK-JUDGE",
+     "file": "packages/race/race.core.ts",
+     "from": "j.seen / real >= STRONG;",
+     "to": "j.seen / real >= 0;"
+    },
+    {
+     "id": "M-RACE-RANDOM-TWICE",
+     "file": "packages/race/race.core.ts",
+     "from": ">= RANDOM && x[n] !== undefined",
+     "to": ">= Number.POSITIVE_INFINITY && x[n] !== undefined"
+    },
+    {
+     "id": "M-RACE-FILES",
+     "file": "packages/race/race.core.ts",
+     "from": "if (s === undefined || (t === again.get(f) && t !== s))",
+     "to": "if (s === undefined)"
+    },
+    {
+     "id": "M-RACE-CLOCK",
+     "file": "packages/race/race.core.ts",
+     "from": "median(r.clock) <= 1)",
+     "to": "median(r.clock) <= 0)"
+    },
     {
      "id": "M-RACE-HIDDEN",
      "file": "packages/race/race.ts",
@@ -2910,6 +2936,12 @@
      "file": "packages/race/race.ts",
      "from": "'--permission', '--allow-fs-read=*', ",
      "to": ""
+    },
+    {
+     "id": "M-RACE-HELPERS",
+     "file": "packages/race/count.ts",
+     "from": "c.cpuMs < 50 || ",
+     "to": "c.cpuMs > 0 || "
     }
    ]
   }

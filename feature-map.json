@@ -1739,7 +1739,7 @@
         "packages/race/race.core.test.ts",
         "packages/race/count.test.ts"
       ],
-      "verifier": "node --test packages/race/race.test.ts",
+      "verifier": "node --test packages/race/race.core.test.ts packages/race/count.test.ts packages/race/race.test.ts",
       "planted": [
         "M-RACE-WEAK-JUDGE",
         "M-RACE-RANDOM-TWICE",

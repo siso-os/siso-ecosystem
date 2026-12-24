@@ -2568,7 +2568,7 @@
       "file": "packages/race/race.core.ts",
       "search": "j.seen / real >= STRONG;",
       "replace": "j.seen / real >= 0;",
-      "test": "node --test packages/race/race.core.test.ts",
+      "test": "node --test packages/race/race.core.test.ts packages/race/count.test.ts packages/race/race.test.ts",
       "tier": "unit",
       "author": "race planter"
     },
@@ -2578,7 +2578,7 @@
       "file": "packages/race/race.core.ts",
       "search": ">= RANDOM && x[n] !== undefined",
       "replace": ">= Number.POSITIVE_INFINITY && x[n] !== undefined",
-      "test": "node --test packages/race/race.core.test.ts",
+      "test": "node --test packages/race/race.core.test.ts packages/race/count.test.ts packages/race/race.test.ts",
       "tier": "unit",
       "author": "race planter"
     },
@@ -2588,7 +2588,7 @@
       "file": "packages/race/race.core.ts",
       "search": "if (s === undefined || (t === again.get(f) && t !== s))",
       "replace": "if (s === undefined)",
-      "test": "node --test packages/race/race.core.test.ts",
+      "test": "node --test packages/race/race.core.test.ts packages/race/count.test.ts packages/race/race.test.ts",
       "tier": "unit",
       "author": "race planter"
     },
@@ -2598,7 +2598,7 @@
       "file": "packages/race/race.core.ts",
       "search": "median(r.clock) <= 1)",
       "replace": "median(r.clock) <= 0)",
-      "test": "node --test packages/race/race.core.test.ts",
+      "test": "node --test packages/race/race.core.test.ts packages/race/count.test.ts packages/race/race.test.ts",
       "tier": "unit",
       "author": "race planter"
     },
@@ -2608,7 +2608,7 @@
       "file": "packages/race/race.ts",
       "search": "...saved, ...made, ...hidden];",
       "replace": "...saved, ...made];",
-      "test": "node --test packages/race/race.test.ts",
+      "test": "node --test packages/race/race.core.test.ts packages/race/count.test.ts packages/race/race.test.ts",
       "tier": "unit",
       "author": "race planter"
     },
@@ -2618,7 +2618,7 @@
       "file": "packages/race/race.ts",
       "search": "if (spec.follows) await mapBounded(rivals",
       "replace": "if (!spec.follows) await mapBounded(rivals",
-      "test": "node --test packages/race/race.test.ts",
+      "test": "node --test packages/race/race.core.test.ts packages/race/count.test.ts packages/race/race.test.ts",
       "tier": "unit",
       "author": "race planter"
     },
@@ -2628,7 +2628,7 @@
       "file": "packages/race/race.ts",
       "search": "'--permission', '--allow-fs-read=*', ",
       "replace": "",
-      "test": "node --test packages/race/race.test.ts",
+      "test": "node --test packages/race/race.core.test.ts packages/race/count.test.ts packages/race/race.test.ts",
       "tier": "unit",
       "author": "race planter"
     },
@@ -2638,7 +2638,7 @@
       "file": "packages/race/count.ts",
       "search": "c.cpuMs < 50 || ",
       "replace": "c.cpuMs > 0 || ",
-      "test": "node --test packages/race/count.test.ts",
+      "test": "node --test packages/race/race.core.test.ts packages/race/count.test.ts packages/race/race.test.ts",
       "tier": "unit",
       "author": "race planter"
     }
