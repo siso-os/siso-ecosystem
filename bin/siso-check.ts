@@ -19,7 +19,7 @@ import { parseArgs } from 'node:util';
 import { mapBounded, parseJson } from '../packages/contract/contract.api.ts';
 import { findHostTool } from '../packages/host/index.ts';
 import {
-  changedFiles, COMPILE_CACHE, FAST_START, formatCompactCheckResult, isCompactMode, siblingTests, treeKey, type TreeKey,
+  changedFiles, COMPILE_CACHE, FAST_START, formatCompactCheckResult, isCompactMode, siblingTests, startFast, treeKey, type TreeKey,
 } from '../packages/testloop/index.ts';
 import { tapFailures } from '../packages/teeth/index.ts';
 
@@ -45,14 +45,13 @@ export function quickTypecheck(repo: string, step: Step): Step {
 }
 
 /** Every step's environment: the caller's, minus the parent test context, with TZ pinned to UTC (Frontier-1 B). */
-export function stepEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+export function stepEnv(base: NodeJS.ProcessEnv = process.env, flags: string = FAST_START): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...base, TZ: 'UTC' };
   delete env['NODE_TEST_CONTEXT'];
   delete env['SISO_OSS_DENY_FILE']; // oss-check here is the canary run, which accepts no history; the private list is siso ship's
   env['NODE_COMPILE_CACHE'] ??= COMPILE_CACHE;
   // As siso-test starts its tests: the types of a file are taken off once, not in every process of every step.
-  const opts = env['NODE_OPTIONS'] ?? '';
-  if (FAST_START && !opts.includes(FAST_START)) env['NODE_OPTIONS'] = `${opts} ${FAST_START}`.trim();
+  startFast(env, flags);
   return env;
 }
 

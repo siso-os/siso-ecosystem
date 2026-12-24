@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { childEnv, startFlags } from './exec.ts';
+import { childEnv, startFast, startFlags } from './exec.ts';
 import { stripOnceFlag } from './strip-cache.ts';
 
 const self = join(import.meta.dirname, 'strip-cache.ts');
@@ -110,4 +110,17 @@ test('every test process on Node 22 starts with it, once, and the file prints th
   assert.ok(startFlags(22).endsWith(` ${flag}`), startFlags(22));
   assert.equal(startFlags(24), '', 'Node 24 keeps the stripped text itself');
   assert.deepEqual(node(self), { status: 0, stdout: `${flag}\n`, stderr: '' });
+});
+
+test('start flags go in once, after the caller\'s own options, and none leave the environment as it was', () => {
+  const after = (own: string | undefined, flags: string): string | undefined => {
+    const env: NodeJS.ProcessEnv = own === undefined ? {} : { NODE_OPTIONS: own };
+    startFast(env, flags);
+    return env['NODE_OPTIONS'];
+  };
+  assert.equal(after(undefined, '--a --b'), '--a --b');
+  assert.equal(after('--own', '--a --b'), '--own --a --b');
+  assert.equal(after('--own --a --b', '--a --b'), '--own --a --b');
+  assert.deepEqual([after(undefined, ''), after('--own', '')], [undefined, '--own']);
+  assert.equal(childEnv({ NODE_OPTIONS: '--own' }, '--fast')['NODE_OPTIONS'], '--own --fast');
 });

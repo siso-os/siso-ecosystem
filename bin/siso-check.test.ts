@@ -56,6 +56,7 @@ test('runOnce: steps run in parallel, a green step is cached on an unchanged tre
     first.results.map((r) => r.tail).join(''));
   const second = await runOnce(repo, steps, true);
   assert.deepEqual(second.results.map((r) => [r.name, r.cached]), [['green', true], ['green2', true], ['red', false]]);
+  assert.deepEqual(second.results.map((r) => r.ok), [true, true, false], 'a kept green is green');
   writeFileSync(join(repo, 'src/a.ts'), 'export const a = 2;\n');
   const third = await runOnce(repo, steps, true);
   assert.deepEqual(third.results.map((r) => r.cached), [false, false, false], 'an edit re-runs every step');
@@ -276,6 +277,7 @@ test('every step runs with TZ=UTC, NODE_COMPILE_CACHE, knip cache, and without t
   assert.equal(stepEnv({ TZ: 'Asia/Ho_Chi_Minh', NODE_TEST_CONTEXT: 'child' })['TZ'], 'UTC');
   assert.equal(stepEnv({ NODE_TEST_CONTEXT: 'child' })['NODE_TEST_CONTEXT'], undefined);
   assert.ok((stepEnv({})['NODE_COMPILE_CACHE'] ?? '').length > 0, 'sets NODE_COMPILE_CACHE by default');
+  assert.equal(stepEnv({ NODE_OPTIONS: '--own' }, '--fast')['NODE_OPTIONS'], '--own --fast');
   const knip = allSteps(KIT_ROOT).find((s) => s.name === 'knip');
   assert.ok(knip?.cmd.includes('--no-progress') && knip?.cmd.includes('--cache'), 'knip keeps --no-progress and --cache');
   assert.equal(knip?.cmd.at(-1), '.out/knip-cache/full', 'knip cache location stays pinned');

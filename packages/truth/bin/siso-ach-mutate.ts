@@ -48,6 +48,7 @@ import { inShard, mapBounded, parseJson, parseShard } from '../../contract/contr
 import { testCosts } from '../../testloop/index.ts';
 import { DEFAULT_SKIP_COPY, fastClone, removeCopy, writeMutatedFile } from '../lib/fast-clone.ts';
 import { buildSchemataPatch, canUseSchemata, isPlainNodeTest, schemataEnv, testClosure } from '../lib/schemata-hook.ts';
+import { startQueue } from '../lib/queue.ts';
 import { failTail, markOwner, reapDeadRuns, reapNaming, runCmd, stopRunning, tail } from '../lib/run.ts';
 import type { RunResult } from '../lib/run.ts';
 import { normalizeSource } from '../lib/strip.ts';
@@ -136,7 +137,6 @@ const commandCost = (cmd: string): number => (cmd.match(/\S+\.test\.[cm]?[jt]sx?
 const myCommands = share && new Set(inShard([...new Set(allMutants.map((m) => String(m.test)))].toSorted(), share, commandCost));
 const mutants = merge ? [] : allMutants.filter((m) => (only?.includes(m.id) ?? true) && (myCommands?.has(String(m.test)) ?? true));
 
-const HEAVY_TEST = /quint|pull-deploy|lint-and-diff|oss-check|locks|gates|sql-typegen|route-har|format-check|wave2b|curator|kit-8of8|survivors-and-locks|siso-kit|siso-check|sql-safety-gate|siso-test/;
 /** Tools a repo keeps beside its code (a CI checkout of the kit is a whole repo): linked into each copy, never copied. */
 const LINKED = ['node_modules', '.bedrock', '.siso-kit'] as const;
 const SKIP_COPY: ReadonlySet<string> = new Set([...DEFAULT_SKIP_COPY, ...LINKED]);
@@ -375,14 +375,8 @@ try {
   const pureCmd = (cmd: string): boolean => vetted.some(({ v }, i) => !('status' in v) && v.test === cmd && schemataMask[i] === true)
     && vetted.every(({ v }, i) => 'status' in v || v.test !== cmd || schemataMask[i] === true);
   const firstOf = (cmd: string): Mutant | undefined => vetted.find(({ v }) => !('status' in v) && v.test === cmd)?.m;
-  type Job = { kind: 'baseline'; cmd: string; weight: number; cost: number } | { kind: 'mutant'; i: number; weight: number; cost: number };
-  const weightOf = (cmd: string, pure: boolean): number => (HEAVY_TEST.test(cmd) ? 3 : pure ? 0 : 1);
-  const queue: Job[] = [
-    ...commands.map((cmd): Job => ({ kind: 'baseline', cmd, weight: weightOf(cmd, pureCmd(cmd)) + 1, cost: commandCost(cmd) })),
-    ...vetted.map(({ v }, i): Job => ('status' in v || hits[i] ? { kind: 'mutant', i, weight: -1, cost: 0 }
-      : { kind: 'mutant', i, weight: weightOf(v.test, schemataMask[i] === true), cost: commandCost(v.test) })),
-    // Among equals the longest first: one that starts last is waited for alone.
-  ].toSorted((a, b) => b.weight - a.weight || b.cost - a.cost);
+  const queue = startQueue({ baselines: commands.map((cmd) => ({ cmd, pure: pureCmd(cmd) })), pure: schemataMask, cost: commandCost,
+    mutants: vetted.map(({ v }, i) => ('status' in v || hits[i] ? null : v.test)) });
   const baseline = new Map<string, { green: boolean; harness: HarnessVerdict; r: RunResult }>();
   const ran = new Map<number, Result>();
   const killedBy = new Map<number, string | null>();

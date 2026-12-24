@@ -91,11 +91,9 @@ describe('ui-gate', { concurrency: true }, () => {
     const traceDir = makeTmp(t, 'bombadil-traces')
     const cleanTraceDir = makeTmp(t, 'bombadil-clean-traces')
     // It presses at random and stops at the crash, so the limit only catches a hang: 4 to 24 s on a busy runner, once over 30.
-    // The clean page is explored for its whole limit, so the two run together: each has its own page, browser and folder.
-    const [red, green] = await Promise.all([
-      runBombadil(bad, { timeLimit: '240s', traceDir, headers: ['X-Trace-Test=1'] }),
-      runBombadil(good, { timeLimit: process.env['CI'] ? '20s' : '10s', traceDir: cleanTraceDir }),
-    ])
+    // It goes first and alone: on a cold machine it also pays for Chrome's first start, which the clean page's short limit has no room for.
+    const red = await runBombadil(bad, { timeLimit: '240s', traceDir, headers: ['X-Trace-Test=1'] })
+    const green = await runBombadil(good, { timeLimit: process.env['CI'] ? '20s' : '10s', traceDir: cleanTraceDir })
     assert.equal(red.exit, 1, `${red.checked} states: ${red.findings.join('\n')}`)
     assert.ok(red.checked > 0)
     assert.match(red.findings.join('\n'), /finding 1 violation[\s\S]*Uncaught Error: planted uncaught/)

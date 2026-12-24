@@ -128,6 +128,8 @@ describe('ci-supply-gate', { concurrency: Math.min(4, availableParallelism()) },
     const good = await runCiSupplyGate({ root: join(dir, 'good'), osv: true, bins, env })
     assert.equal(good.exit, 0, JSON.stringify(good.findings))
     assert.equal(good.checked.lockfiles, 1)
+    const unasked = await runCiSupplyGate({ root: join(dir, 'bad'), bins, env })
+    assert.deepEqual([unasked.exit, unasked.checked.lockfiles, unasked.ran.includes('osv-scanner')], [0, 0, false], 'without --osv it never runs')
   })
 
   test('fail closed (2): a missing tool, both secret scanners missing, an empty dir, --osv without a lockfile, bad usage', async (t) => {
