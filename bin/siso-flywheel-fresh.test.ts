@@ -131,7 +131,8 @@ test('a release that lands on main while a change is open is not the change’s 
   assert.deepEqual([plan.blocked, plan.versionChanged, plan.planeChanged], [false, false, false]);
   assert.match(planCertification(dir, opened).reason, /already tagged/, 'the old question blamed the change');
   const workflow = readFileSync(new URL('../.github/workflows/verify.yml', import.meta.url), 'utf8');
-  assert.deepEqual([...new Set(workflow.match(/(?<=DIFF_BASE: )\$\{\{[^}]*\}\}/g))], ['${{ needs.plan.outputs.base }}', "${{ github.event.merge_group.base_sha || 'HEAD^1' }}"]);
+  const bases = new Set(workflow.match(/(?<=DIFF_BASE: )\$\{\{[^}]*\}\}/g));
+  assert.deepEqual([...bases], ['${{ needs.plan.outputs.base }}', "${{ github.event.merge_group.base_sha || 'HEAD^1' }}"]);
 });
 
 test('buildRunRecord and verifyArtifact: valid passes; wrong sha, tampered record/receipt, blocked, plane or sig fail', async (t) => {
@@ -382,7 +383,8 @@ test('a change behind releases waits for each of them, and never lands past one 
   assert.equal(await wait(['v3.29.0'], () => assert.fail('not a commit')), "'v3.29.0' is not a commit");
 });
 
-const ruleSays = (...names: string[]): unknown => [{ type: 'deletion' }, ...names.map((grouping_strategy) => ({ type: 'merge_queue', parameters: { grouping_strategy } }))];
+const ruleSays = (...names: string[]): unknown => [{ type: 'deletion' },
+  ...names.map((grouping_strategy) => ({ type: 'merge_queue', parameters: { grouping_strategy } }))];
 
 test('a run that measured its own lines only is red when the queue has another rule at its end, or nobody can say which', async () => {
   let pauses = 0;
@@ -407,7 +409,8 @@ test('a run that measured its own lines only is red when the queue has another r
 test('releases-ahead: 0 for none and for green ones, 1 behind a red one or under another rule, 2 when it was told too little', async () => {
   const green = (path: string): Promise<unknown> => Promise.resolve(path === 'rules/branches/main' ? ruleSays('HEADGREEN')
     : { check_runs: [check(path.split('/')[1] ?? '', path.includes(R1) ? 'success' : 'failure')] });
-  const run = (shas: string, rule: string): Promise<number> => main(['releases-ahead', '--shas', shas, '--rule', rule, '--group-ref', 'refs/heads/main'], green);
+  const run = (shas: string, rule: string): Promise<number> =>
+    main(['releases-ahead', '--shas', shas, '--rule', rule, '--group-ref', 'refs/heads/main'], green);
   assert.equal(await run('', ''), 0);
   assert.equal(await run(R1, 'HEADGREEN'), 0);
   assert.equal(await run(`${R1} ${R2}`, 'HEADGREEN'), 1);

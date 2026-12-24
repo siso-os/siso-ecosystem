@@ -622,7 +622,8 @@ function disabledJobs(file: string, text: string, jobs: ReturnType<typeof workfl
     const cond = fieldValue(step.fields, 'if'), coe = fieldValue(step.fields, 'continue-on-error'), shell = fieldValue(step.fields, 'shell');
     const off = (message: string, fix: string): void => { out.push(finding('workflow-lock', 'workflow/job-disabled', file, step.line, message, fix)); };
     const planning = cond === "github.event_name == 'pull_request' || github.event_name == 'merge_group'" && step.runs.some((r) => PLAN_STEP.test(r.text));
-    const scoring = drafts && cond === 'github.event.pull_request.draft != true' && step.runs.some((r) => [SCORES_ALL, ASKS_RELEASES].some((s) => s.test(uncommented(r.text))));
+    const last = (run: string): boolean => SCORES_ALL.test(run) || ASKS_RELEASES.test(run);
+    const scoring = drafts && cond === 'github.event.pull_request.draft != true' && step.runs.some((r) => last(uncommented(r.text)));
     if (cond !== null && cond !== '${{ !cancelled() }}' && !planning && !scoring) {
       off(`a required step runs only \`if: ${cond}\`.`, 'drop the step condition; a required step always runs in its job.');
     }
