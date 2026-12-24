@@ -24,7 +24,8 @@ put('src/m.test.ts', "import { test } from 'node:test';\nimport assert from 'nod
 // not whether Node gives it. So here a script called `node` answers as Node 24 does for these two tests, from what is in
 // src/m.ts. Real Node still runs where it is what is asked about: a kill, its own environment, and code patched in memory.
 put('bin/node', `#!/bin/sh
-sum() { printf '1..2\\n# tests 2\\n# suites 0\\n# pass %s\\n# fail %s\\n# cancelled 0\\n# skipped %s\\n# todo 0\\n# duration_ms 1\\n' "$1" "$2" "$3"; }
+sum() { printf '1..2\\n# tests 2\\n# suites 0\\n# pass %s\\n# fail %s\\n# cancelled 0\\n# skipped %s\\n' "$1" "$2" "$3"
+  printf '# todo 0\\n# duration_ms 1\\n# files ended 1 of 1\\n'; }
 case "$*" in *=dot*) echo ..; exit 0 ;; esac
 echo 'TAP version 13'
 if grep -q 'a + b' src/m.ts; then echo 'ok 1 - add'

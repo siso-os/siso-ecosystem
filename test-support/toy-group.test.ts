@@ -33,6 +33,13 @@ test('it runs only the tests whose name was asked for', async (t) => {
   assert.equal(tail, 'ok 1 - is a number')
 })
 
+test('a file that a file imports is read as well', async (t) => {
+  const dir = toy(t, { 'one.ts': "export { one } from './deep/one.ts'\n", 'deep/one.ts': 'export const one: number = 1\n' })
+  assert.equal((await toyGroup()(['one.test.ts'], dir, {}, 1000)).code, 0)
+  put(dir, { 'deep/one.ts': 'export const one: number = 2\n' })
+  assert.equal((await toyGroup()(['one.test.ts'], dir, {}, 1000)).failure, 'is one')
+})
+
 test('a file that does not load is red under its own name', async (t) => {
   const dir = toy(t, { 'bad.test.ts': `${HEAD}import { gone } from './one.ts'\ntest('x', () => { gone })\n` })
   const { code, tail, failure } = await toyGroup()(['one.test.ts', 'bad.test.ts'], dir, {}, 1000)

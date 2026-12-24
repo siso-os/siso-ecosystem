@@ -12,6 +12,14 @@
 //! the memory runs short. The program ends by itself after LIVE_IDLE_MIN
 //! minutes without a question (20), above LIVE_MAX_MB of memory (2000), and
 //! when anything in it fails.
+//!
+//! A machine that is short of memory comes first. While it says so, a project
+//! that comes in takes the place of the one that waits longest, and those
+//! that nobody asked for in LIVE_PRESSED_S seconds (60) are dropped. When it
+//! is critical only the last one stays. Nearly all the memory is what they
+//! share, so the program also ends sooner: after five times those seconds
+//! without a question, and after those seconds when it is critical. What was
+//! dropped costs a first check again.
 
 use super::lane::{self, Pool};
 use super::{Engine, options, scan, threads};
@@ -209,6 +217,8 @@ struct Lane {
     asked: Instant,
     /// The next look for a write: whoever writes a lot of files pays for it.
     quiet_until: Instant,
+    /// A look waits for the end of the quiet time.
+    put_off: bool,
 }
 
 impl Lane {
@@ -245,6 +255,7 @@ impl Lane {
             edits: 0,
             asked: Instant::now(),
             quiet_until: Instant::now(),
+            put_off: false,
         };
         lane.read();
         Ok(lane)
@@ -308,7 +319,7 @@ pub fn serve(args: &[String]) {
         let asked = asked.clone();
         move || start.elapsed().saturating_sub(Duration::from_millis(asked.load(Ordering::Relaxed)))
     };
-    let (idle, most) = (number("LIVE_IDLE_MIN", 20) * 60, most_mb());
+    let (idle, most) = (Duration::from_secs(number("LIVE_IDLE_MIN", 20) * 60), most_mb());
     let quiet = since.clone();
     let gone = sock.clone();
     let note = (home.join("too-big"), me);
@@ -317,7 +328,13 @@ pub fn serve(args: &[String]) {
     std::thread::spawn(move || loop {
         std::thread::sleep(Duration::from_secs(2));
         let used = used_mb();
-        if quiet().as_secs() >= idle || used > most {
+        // The text that all projects share is most of it, and goes only then.
+        let idle = match pressure() {
+            CRITICAL.. => patience(),
+            SHORT.. => patience() * 5,
+            _ => idle,
+        };
+        if quiet() >= idle || used > most {
             eprintln!("ends: {} s without a question, {used} MB", quiet().as_secs());
             // Alone it is too big. Several can come back one by one.
             if used > most && count.load(Ordering::Relaxed) < 2 {
@@ -333,7 +350,7 @@ pub fn serve(args: &[String]) {
     let tidy = send.clone();
     std::thread::spawn(move || {
         while tidy.send(Event::Tidy).is_ok() {
-            std::thread::sleep(Duration::from_secs(20));
+            std::thread::sleep(Duration::from_secs(if pressure() < SHORT { 20 } else { 5 }));
         }
     });
     let asks = send.clone();
@@ -368,17 +385,33 @@ pub fn serve(args: &[String]) {
         lanes.retain(|l| !l.is_gone());
         match event {
             Event::Touched(number) => {
-                if let Some(l) = lanes.iter_mut().find(|l| l.number == number)
-                    && Instant::now() >= l.quiet_until
-                {
-                    let t = Instant::now();
+                let Some(l) = lanes.iter_mut().find(|l| l.number == number) else { continue };
+                let t = Instant::now();
+                if t >= l.quiet_until {
                     l.look();
                     l.quiet_until = Instant::now() + (t.elapsed() * 10).min(Duration::from_secs(1));
+                    l.put_off = false;
+                } else if !l.put_off {
+                    // The last write of a burst is taken in too, before anyone asks.
+                    l.put_off = true;
+                    let (wait, send) = (l.quiet_until - t, send.clone());
+                    std::thread::spawn(move || {
+                        std::thread::sleep(wait);
+                        let _ = send.send(Event::Touched(number));
+                    });
                 }
             }
             Event::Tidy => {
-                let last = lanes.iter().map(|l| l.asked).max();
+                let keep = match pressure() {
+                    CRITICAL.. => Duration::ZERO,
+                    SHORT.. => patience(),
+                    _ => keep,
+                };
+                let (last, had) = (lanes.iter().map(|l| l.asked).max(), lanes.len());
                 lanes.retain(|l| l.asked.elapsed() < keep || Some(l.asked) == last);
+                if lanes.len() < had {
+                    give_back();
+                }
             }
             Event::Ask(s, q) if q == "status" => {
                 let mut text = format!("{} MB, up {} s\n", used_mb(), start.elapsed().as_secs());
@@ -401,9 +434,11 @@ pub fn serve(args: &[String]) {
                     lanes[at].look();
                     &mut lanes[at]
                 } else {
-                    while lanes.len() > 1 && used_mb() > most * 7 / 10 {
+                    let mut short = pressure() >= SHORT;
+                    while lanes.len() > 1 && (short || used_mb() > most * 7 / 10) {
                         let oldest = (0..lanes.len()).min_by_key(|&i| lanes[i].asked);
                         lanes.remove(oldest.unwrap_or(0));
+                        short = false;
                     }
                     match Lane::load(of, &lanes, &pool, &send) {
                         Ok(l) => lanes.push(l),
@@ -461,8 +496,47 @@ fn kb(text: &str, name: &str) -> Option<u64> {
     text.lines().find(|l| l.starts_with(name))?.split_whitespace().nth(1)?.parse().ok()
 }
 
+/// How short of memory the machine is, in the numbers of macOS.
+const SHORT: u64 = 2;
+const CRITICAL: u64 = 4;
+
+fn pressure() -> u64 {
+    number("LIVE_PRESSED", machine_pressure())
+}
+
+/// How long a project may wait for a question on a machine short of memory.
+fn patience() -> Duration {
+    Duration::from_secs(number("LIVE_PRESSED_S", 60))
+}
+
 #[cfg(target_os = "macos")]
-fn free_percent() -> Option<u64> {
+fn machine_pressure() -> u64 {
+    sysctl(c"kern.memorystatus_vm_pressure_level").unwrap_or(1)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn machine_pressure() -> u64 {
+    match free_percent() {
+        Some(..5) => CRITICAL,
+        Some(..10) => SHORT,
+        _ => 1,
+    }
+}
+
+/// The allocator keeps what was freed; the machine needs it now.
+#[cfg(target_os = "macos")]
+fn give_back() {
+    unsafe extern "C" {
+        fn malloc_zone_pressure_relief(zone: *mut u8, goal: usize) -> usize;
+    }
+    unsafe { malloc_zone_pressure_relief(std::ptr::null_mut(), 0) };
+}
+
+#[cfg(not(target_os = "macos"))]
+fn give_back() {}
+
+#[cfg(target_os = "macos")]
+fn sysctl(name: &std::ffi::CStr) -> Option<u64> {
     unsafe extern "C" {
         fn sysctlbyname(
             name: *const std::ffi::c_char,
@@ -473,9 +547,13 @@ fn free_percent() -> Option<u64> {
         ) -> i32;
     }
     let (mut level, mut len) = (0i32, size_of::<i32>());
-    let name = c"kern.memorystatus_level".as_ptr();
-    let ok = unsafe { sysctlbyname(name, &mut level, &mut len, std::ptr::null(), 0) };
+    let ok = unsafe { sysctlbyname(name.as_ptr(), &mut level, &mut len, std::ptr::null(), 0) };
     (ok == 0).then_some(level as u64)
+}
+
+#[cfg(target_os = "macos")]
+fn free_percent() -> Option<u64> {
+    sysctl(c"kern.memorystatus_level")
 }
 
 #[cfg(not(target_os = "macos"))]

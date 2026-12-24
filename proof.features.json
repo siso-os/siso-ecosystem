@@ -839,8 +839,8 @@
     {
      "id": "M-V13",
      "file": "packages/kit/kit.ts",
-     "from": "if (sha256(have) !== want) out.push(finding('kit/drift'",
-     "to": "if (false) out.push(finding('kit/drift'"
+     "from": "else if (sha256(have) !== want) {",
+     "to": "else if (false) {"
     },
     {
      "id": "M-W25",
@@ -1068,12 +1068,14 @@
    "paths": [
     "bin/siso-test.ts",
     "packages/testloop/**",
-    "test/siso-test.test.ts"
+    "test/siso-test.test.ts",
+    "packages/testloop/root-ended.test.ts"
    ],
    "verifier": [
     "node",
     "--test",
-    "test/siso-test.test.ts"
+    "test/siso-test.test.ts",
+    "packages/testloop/root-ended.test.ts"
    ],
    "planted": [
     {
@@ -1087,6 +1089,24 @@
      "file": "packages/testloop/cache.ts",
      "from": "  if (entry.salt !== salt) return",
      "to": "  if (entry.salt.length !== salt.length) return"
+    },
+    {
+     "id": "M-ROOT-ENDED-RED",
+     "file": "packages/testloop/exec.ts",
+     "from": "errors.length === 0 && exit.open?.includes(file)",
+     "to": "false"
+    },
+    {
+     "id": "M-ROOT-ENDED-FILE",
+     "file": "packages/testloop/exec.ts",
+     "from": "!ended.has(inv.isolation === 'none' ? '' : f)",
+     "to": "!ended.has('')"
+    },
+    {
+     "id": "M-ROOT-ENDED-NONE",
+     "file": "packages/testloop/exec.ts",
+     "from": "!ended.has(inv.isolation === 'none' ? '' : f)",
+     "to": "inv.isolation !== 'none' && !ended.has(f)"
     }
    ]
   },
@@ -2567,12 +2587,14 @@
     "packages/vaccines/bin/siso-scar-guards.ts",
     "packages/vaccines/index.ts",
     "packages/vaccines/replant.test.ts",
+    "packages/vaccines/replant-runs.test.ts",
     "packages/truth/lib/kill.ts"
    ],
    "verifier": [
     "node",
     "--test",
-    "packages/vaccines/replant.test.ts"
+    "packages/vaccines/replant.test.ts",
+    "packages/vaccines/replant-runs.test.ts"
    ],
    "planted": [
     {
