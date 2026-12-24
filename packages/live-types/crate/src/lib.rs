@@ -82,6 +82,8 @@ pub struct Answer {
     pub checked: usize,
     pub units: usize,
     pub reused: bool,
+    /// The files whose answer could change; `None` is all of them.
+    pub reached: Option<Vec<FileId>>,
     pub steps: Vec<(&'static str, f64)>,
 }
 
@@ -757,6 +759,8 @@ impl Engine {
         steps.push(("reach", ms(start)));
         rest.sort_by_key(|w| w.id);
         let checked = first.len() + rest.len();
+        let reached = (!everything)
+            .then(|| first.iter().copied().chain(rest.iter().map(|w| w.id)).collect());
         let units = rest.iter().map(|w| w.units.as_ref().map_or(0, |u| u.0.len())).sum();
         let helpers = (rest.len() / 4).min(self.threads - 1);
         queue.add(rest);
@@ -778,7 +782,7 @@ impl Engine {
         }
         steps.push(("release", ms(start)));
         steps.push(("(new checker)", made));
-        Answer { checked, units, reused, steps: std::mem::take(steps) }
+        Answer { checked, units, reused, reached, steps: std::mem::take(steps) }
     }
 
     /// What the live checker does not do, if the config asks for it: errors in
@@ -996,6 +1000,7 @@ fn stdio(args: &[String]) {
     lanes.push((here, e));
     say(ready);
     let mut now = 0;
+    let mut reached = None;
     for line in std::io::stdin().lock().lines() {
         let line = line.expect("stdin");
         let words: Vec<String> = line.split_whitespace().map(str::to_string).collect();
@@ -1031,7 +1036,17 @@ fn stdio(args: &[String]) {
                     a.reused,
                     steps.join(", ")
                 ));
+                reached = a.reached;
             }
+            // The files that the last edit could give another answer.
+            Some("reached") => say(match &reached {
+                None => "everything".to_string(),
+                Some(ids) => {
+                    let names: Vec<&str> =
+                        ids.iter().map(|id| &*lanes[now].1.paths[*id as usize]).collect();
+                    format!("files {}", names.join("\t"))
+                }
+            }),
             Some("errors") => {
                 let text = lanes[now].1.report().unwrap_or_else(|why| format!("cannot: {why}\n"));
                 say(format!("errors {}\n{text}", text.len()).trim_end_matches('\n').to_string());

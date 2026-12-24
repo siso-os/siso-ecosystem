@@ -10,8 +10,9 @@ import { CONFIG_FILE, headConfig, loadV2Config } from './config-v2.ts';
 import { DISABLED_MARKER, applyExemptions, budgetFindings, excludeFindings, type Exemption } from './exemptions.ts';
 import { passFiles, together, type Together } from './file-pass.ts';
 import {
-  buildGraphFromFacts, cycleFindings, deadExportFindings, layerFindings, loadedFrom, readLayers, trackedIgnoredFindings, type Graph,
+  buildGraphFromFacts, cycleFindings, deadExportFindings, layerFindings, loadedFrom, loading, readLayers, trackedIgnoredFindings, type Graph,
 } from './layer-order.ts';
+import { keptScan } from './kept-scan.ts';
 import { astGrepOwner, astGrepRules, lintOwnersSplit } from './lint-owners.ts';
 import { openPacks } from './packs.ts';
 import { appendRuleEvents } from './rule-events.ts';
@@ -33,20 +34,22 @@ export interface V2Result {
   readonly tier: TierResult; readonly files: number; readonly trackedIgnored: readonly string[]; readonly v1Findings: number;
   readonly kitAstGrep: readonly Finding[]; readonly lexJsFiles: readonly { readonly file: string; readonly line: number }[];
   readonly allVisible: readonly string[]; readonly sizes: ReadonlyMap<string, number>; readonly scannedSet: ReadonlySet<string>;
+  /** Who read how many files in this run: the engine, and after it the tools that word their own findings. */
+  readonly read: { readonly engine: number; readonly astGrep: number; readonly oxlint: number };
 }
 function disableMarkers(v1: Readonly<Record<string, unknown>>): Record<string, unknown> {
   const sub = (k: string, key: string): Record<string, unknown> => ({ ...(isRecord(v1[k]) ? v1[k] : {}), [key]: DISABLED_MARKER });
   return { ...v1, money: sub('money', 'exemptMarker'), roles: sub('roles', 'exemptMarker'), secrets: sub('secrets', 'allowMarker') };
 }
-function guardFile(repo: string, guard: string): string | null {
+function guardFile(repo: string, real: string, guard: string): string | null {
   if (!guard || isAbsolute(guard) || guard.includes('..')) return null;
   try {
-    const file = realpathSync(join(repo, guard)), path = relative(realpathSync(repo), file);
+    const file = realpathSync(join(repo, guard)), path = relative(real, file);
     return !isAbsolute(path) && !path.startsWith('..' + sep) && statSync(file).isFile() ? path.split(sep).join('/') : null;
   } catch { return null; }
 }
 function scarsFindings(repo: string, runFastScar: V2Options['runFastScar'], graph: Graph, entrypoints: readonly string[]): Finding[] {
-  const out: Finding[] = [], results = new Map<string, string | null>(), production = loadedFrom(graph, entrypoints);
+  const out: Finding[] = [], results = new Map<string, string | null>(), wired = loading(graph, loadedFrom(graph, entrypoints)), real = realpathSync(repo);
   const push = (rule: string, file: string, line: number, message: string, fix: string): void => {
     out.push({ gate: 'v2/scars', rule, file, line, severity: 'error', kind: 'safety', see: 'packages/gates/v2/engine.ts', message, fix });
   };
@@ -65,7 +68,7 @@ function scarsFindings(repo: string, runFastScar: V2Options['runFastScar'], grap
       const row = isRecord(item) ? item : {}, id = typeof row['id'] === 'string' && row['id'].trim() ? row['id'] : `scars[${idx}]`;
       const guard = typeof row['machineGuard'] === 'string' ? row['machineGuard'].trim() : '';
       const retire = typeof row['safeToDeleteWhen'] === 'string' ? row['safeToDeleteWhen'].trim() : '';
-      const file = guardFile(repo, guard);
+      const file = guardFile(repo, real, guard);
       if (file === null) push('scars/missing-guard', rel, idx + 1,
         `scar ${id} has missing or invalid machineGuard "${guard}".`, 'Point machineGuard at an existing test, gate, or lint file in this repo.');
       else if (row['fast'] === true) {
@@ -78,7 +81,7 @@ function scarsFindings(repo: string, runFastScar: V2Options['runFastScar'], grap
             `scar ${id} machineGuard "${guard}" failed strict-test-assert: ${failure}.`, 'Make every guard test run and pass without skips or todos.');
         }
       }
-      if (file !== null && production.size > 0 && row['guards'] !== 'tooling' && ![...loadedFrom(graph, [file])].some((f) => production.has(f))) {
+      if (file !== null && wired.size > 0 && row['guards'] !== 'tooling' && !wired.has(file)) {
         push('scars/guard-unwired', rel, idx + 1,
           `scar ${id} is guarded by ${file}, which loads no code that a production entry point loads: it stays green when the bug comes back.`,
           'Point machineGuard at a test of the code that runs, or set "guards": "tooling" when the scar is about CI, hooks or locks.');
@@ -105,24 +108,31 @@ export async function runV2(opts: V2Options): Promise<V2Result> {
   const bypass = opts.noCache || env['SISO_GATES_NO_CACHE'] === '1' || env['SISO_DOCTOR_NO_CACHE'] === '1';
   const dir = bypass || !src.files.length ? null : cachePathOf(repo, env, JSON.stringify([cfg.liveHosts, layers]));
   const merged = new Map<string, CachedFile>(), dirty: string[] = [], before = new Map<string, string>();
-  const cache = dir ? { contents: openContents(dir, repo), packs: openPacks(dir) } : null, learned = new Map<string, CachedFile>();
+  const cache = dir ? { contents: openContents(dir, repo), packs: openPacks(dir) } : null, learned = new Map<string, unknown>();
   for (const f of src.files) {
     if (cache) {
-      const content = cache.contents.of(f), kept = (day?: string): CachedFile | null => asEntry(cache.packs.get(entryKey(f, ignored.has(f), content, day)));
+      const content = cache.contents.of(f, src.stats.get(f), src.at);
+      const kept = (day?: string): CachedFile | null => asEntry(cache.packs.get(entryKey(f, ignored.has(f), content, day)));
       const hit = kept() ?? kept(opts.today);
-      if (hit) { merged.set(f, hit); continue; }
       before.set(f, content);
+      if (hit) { merged.set(f, hit); continue; }
     }
     dirty.push(f);
   }
   // v1 also reads Git tracking, ignored lock files and fixture commands outside the selected source set.
   const run = opts.together ?? together();
-  const perFile = run.asked.then((scan) => passFiles({ repo, files: dirty, today: opts.today, liveHosts: cfg.liveHosts, layers,
-    ruleDirs: astGrepRules.dirs, also: scan }));
+  run.list(opts.paths ? null : src.unhidden);
+  const keeping = run.asked.then((scan) => (scan && cache ? keptScan(scan, cache.packs.get, cache.contents.of, before) : null));
+  const perFile = Promise.all([run.asked, keeping]).then(async ([scan, known]) => {
+    const also = known?.scan ?? scan;
+    const p = await passFiles({ repo, files: dirty, today: opts.today, liveHosts: cfg.liveHosts, layers, ruleDirs: astGrepRules.dirs, also });
+    const read = { engine: p.said.size, astGrep: p.astGrep.length, oxlint: p.oxlint.length };
+    return known ? { ...p, read, said: known.all(p.said), learned: known.learned(p.said) } : { ...p, read, learned: new Map<string, unknown>() };
+  });
   run.give(perFile.then((p) => p.said));
   const v1Task: Promise<readonly Finding[]> = opts.v1 === false ? Promise.resolve([])
     : runGates(repo, parseConfig(disableMarkers(cfg.v1), CONFIG_FILE), {
-      today: opts.today, ...(opts.paths ? { paths: opts.paths } : {}), read: run.read,
+      today: opts.today, ...(opts.paths ? { paths: opts.paths } : {}), read: run.read, listed: run.listed,
     }).then((r) => r.findings.map(asFinding).filter((x): x is Finding => x !== null));
   if (!opts.together) void v1Task.then(run.none, run.none);
   const [v1FindingsList, analysed, ownersDirty] = await Promise.all([v1Task, perFile, perFile.then((p) => lintOwnersSplit(repo, p, ignored))]);
@@ -137,6 +147,7 @@ export async function runV2(opts: V2Options): Promise<V2Result> {
       learned.set(entryKey(a.file, ignored.has(a.file), content, sameEveryDay(file) ? undefined : opts.today), file);
     }
   }
+  for (const [key, answer] of analysed.learned) learned.set(key, answer);
   cache?.packs.add(learned); cache?.contents.save();
   if (dir && learned.size) tidy(dir);
   const jsFindings: Finding[] = [], exemptions: Exemption[] = [], exemptionFindings: Finding[] = [], ownerFindings: Finding[] = [];
@@ -170,5 +181,6 @@ export async function runV2(opts: V2Options): Promise<V2Result> {
     appendRuleEvents(repo, opts.today, [...unique, ...kitOnly], suppressed);
   }
   return { findings: unique, suppressed, exemptions, tier: tierOf(unique), files: src.files.length, trackedIgnored: src.trackedIgnored,
+    read: analysed.read,
     v1Findings: v1FindingsList.length, kitAstGrep, lexJsFiles, allVisible: src.allVisible, sizes: src.sizes, scannedSet: new Set(src.files) };
 }
