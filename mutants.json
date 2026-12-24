@@ -531,6 +531,36 @@
       "author": "bedrock planter (the future killer must be another family)"
     },
     {
+      "id": "M-ROOT-ENDED-RED",
+      "invariant": "tools.siso-test",
+      "file": "packages/testloop/exec.ts",
+      "search": "errors.length === 0 && exit.open?.includes(file)",
+      "replace": "false",
+      "test": "node --test packages/testloop/root-ended.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
+      "id": "M-ROOT-ENDED-FILE",
+      "invariant": "tools.siso-test",
+      "file": "packages/testloop/exec.ts",
+      "search": "!ended.has(inv.isolation === 'none' ? '' : f)",
+      "replace": "!ended.has('')",
+      "test": "node --test packages/testloop/root-ended.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
+      "id": "M-ROOT-ENDED-NONE",
+      "invariant": "tools.siso-test",
+      "file": "packages/testloop/exec.ts",
+      "search": "!ended.has(inv.isolation === 'none' ? '' : f)",
+      "replace": "inv.isolation !== 'none' && !ended.has(f)",
+      "test": "node --test packages/testloop/root-ended.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
       "id": "M-T01",
       "invariant": "tools.siso-test",
       "file": "packages/testloop/exec.ts",
