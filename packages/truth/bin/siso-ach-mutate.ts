@@ -24,6 +24,8 @@
 //     better): a killed mutant's first failing test name is kept; next time a clone run
 //     tries just that test first (--test-name-pattern) and counts the kill only when the same pattern is green on the
 //     unmutated clone. A miss or a survivor falls back to the full command.
+//   - --check-names all, or a commit: those mutants, or the ones that changed since it (their row, file, test or name), run the full command
+//     beside the named test, and the full command judges. A name is never the only witness of a mutant it was not checked on.
 //   - --only runs just the named mutants (the router's `kill-mutant` verify): baseline and mutant for those only.
 //   - --shard i/n runs one runner's share, split by test command (a baseline runs once) and by the suite's committed costs.
 //     Its file is a siso.mutants-ledger-share/1, which nothing reads as a ledger; --merge makes the ledger from every share
@@ -58,13 +60,14 @@ import { failedOnAssertion, INFRA_FAILURE, killedByAssertion, killReason, ON_ASS
 import type { HarnessVerdict } from '../lib/harness.ts';
 import { isTier, killCounts, TEST_TIERS } from '../lib/tiers.ts';
 import { sha256, staleReason } from '../lib/equivalence.ts';
+import { changedSince, readNames } from '../lib/names.ts';
 import { LINKED, SKIP_COPY, treeHashes, treeSha } from '../lib/tree.ts';
 import { mergeShares, SHARE_SCHEMA } from '../lib/ledger-shares.ts';
 import type { Status } from '../lib/ledger-shares.ts';
 
 const USAGE = 'usage: siso-ach-mutate.ts --repo DIR --invariants F --mutants F [--only ID,.. | --shard i/n | --merge F,..] [--out FILE|-] '
   + '[--tree SHA] [--timeout SEC] [--kill-pattern RE] [--mode auto|clone|schemata] [--jobs N] [--cache-dir DIR | --no-cache] [--with-parent PID] '
-  + '[--name-killers] [--json]';
+  + '[--name-killers] [--check-names all|COMMIT] [--json]';
 function usage(msg: string): never {
   console.error(`siso-ach-mutate: ${msg}\n${USAGE}`);
   process.exit(2);
@@ -85,7 +88,7 @@ try {
       only: { type: 'string' }, shard: { type: 'string' }, merge: { type: 'string' }, tree: { type: 'string' }, timeout: { type: 'string', default: '120' },
       'kill-pattern': { type: 'string' }, jobs: { type: 'string' }, mode: { type: 'string', default: 'auto' }, json: { type: 'boolean', default: false },
       'cache-dir': { type: 'string' }, 'no-cache': { type: 'boolean', default: false }, 'with-parent': { type: 'string' },
-      'name-killers': { type: 'boolean', default: false },
+      'name-killers': { type: 'boolean', default: false }, 'check-names': { type: 'string' },
     },
   }).values;
 } catch (e) { usage(e instanceof Error ? e.message : String(e)); }
@@ -197,26 +200,16 @@ const inputsSha = sha256([sha256(readFileSync(invFile)), sha256(readFileSync(mut
 type Cached = { status: 'KILLED' | 'SURVIVED'; reason: string };
 const RUNNER_FILES = ['../bin/siso-ach-mutate.ts', '../lib/run.ts', '../lib/kill.ts', '../lib/harness.ts', '../lib/schemata-hook.ts',
   '../lib/fast-clone.ts', '../lib/strip.ts', '../lib/tiers.ts', '../lib/equivalence.ts', '../lib/tree.ts'];
-/** Which test killed each mutant before, by mutant id. A file that is missing or unreadable names none: those run their full command. */
-function readKillers(file: string): Record<string, string> {
-  try {
-    const raw: unknown = parseJson(readFileSync(file, 'utf8'));
-    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return {};
-    return Object.fromEntries(Object.entries(raw as Record<string, unknown>).filter((e): e is [string, string] => typeof e[1] === 'string'));
-  } catch { return {}; }
-}
-/** The repo's own list, a row a mutant: `{ "id": .., "by": test name }`. As `id: name` it reads like keys and their secrets to a scanner. */
+/** The repo's own list. The cache keeps one too, which knows better. */
 const KILLERS = mutFile.replace(/(?:\.json)?$/, '.killers.json');
-function namedKillers(): Record<string, string> {
-  let raw: unknown;
-  try { raw = parseJson(readFileSync(KILLERS, 'utf8')); } catch { return {}; }
-  const rows: unknown[] = Array.isArray(raw) ? raw : [];
-  return Object.fromEntries(rows.flatMap((x): [string, string][] => (typeof x === 'object' && x !== null && 'id' in x && 'by' in x
-    && typeof x.id === 'string' && typeof x.by === 'string' ? [[x.id, x.by]] : [])));
-}
-/** Mutants the list names no test for, or one that did not hold, with the test that killed them now. */
+/** Mutants the list names no test for, or another than killed them now. The right test that catches its mutant only after the tests before it
+ *  is not here: no new name would mend that, and the whole command judges it each time. */
 const renamed: { id: string; by: string }[] = [];
-const killers = { ...namedKillers(), ...(cacheDir === null ? {} : readKillers(join(cacheDir, 'killers.json'))) };
+const killers = { ...readNames(KILLERS), ...(cacheDir === null ? {} : readNames(join(cacheDir, 'killers.json'))) };
+const since = str('check-names');
+/** Whether the full command judges this mutant although a test is named for it. */
+const checkName = since === undefined ? () => false : since === 'all' ? () => true
+  : changedSince(repo, since, { mutants: { file: mutFile, rows: allMutants }, names: { file: KILLERS, of: killers } });
 type CacheCtx = { keyOf: (m: Mutant, v: { abs: string; test: string }) => string; allSha: string };
 function cacheSetup(): CacheCtx {
   const runnerSha = sha256(RUNNER_FILES.map((f) => sha256(readFileSync(fileURLToPath(new URL(f, import.meta.url))))).join('\n'));
@@ -367,7 +360,7 @@ try {
   const cache = cacheDir === null ? null : cacheSetup();
   const vetted = mutants.map((m) => ({ m, v: vet(m, repo) }));
   const keys = vetted.map(({ m, v }) => (cache === null || 'status' in v || m.equivalent === true ? null : join(cacheDir ?? '', cache.keyOf(m, v))));
-  const hits = keys.map((k) => (k === null ? null : readCached(k)));
+  const hits = keys.map((k, i) => (k === null || checkName(mutants[i] ?? { id: '' }) ? null : readCached(k)));
   const usesSchemata = (m: Mutant, v: Vetted): boolean => {
     if ('status' in v || m.equivalent === true || mode === 'clone') return false;
     const rel = relative(repo, v.abs).split(sep).join('/');
@@ -455,7 +448,7 @@ try {
     } else {
       const quick = await hinted();
       if (quick === null) unnamed.add(job.i);
-      r = quick ?? await runClone(v.test, true);
+      r = quick === null || checkName(m) ? await runClone(v.test, true) : quick;
     }
     const [status, reason] = classify(r);
     if (status === 'KILLED') killedBy.set(job.i, killerOf(r.out));
@@ -484,7 +477,7 @@ try {
       pending.push([key, `${JSON.stringify({ status: got.status, reason: got.reason })}\n`]);
     }
     const killer = killedBy.get(i);
-    if (killer && unnamed.has(i) && base?.green === true) renamed.push({ id: m.id, by: killer });
+    if (killer && unnamed.has(i) && base?.green === true && killers[m.id] !== killer) renamed.push({ id: m.id, by: killer });
     if (killer) killers[m.id] = killer;
   }
   if (cache && cacheDir !== null && killedBy.size > 0) pending.push([join(cacheDir, 'killers.json'), `${JSON.stringify(killers, null, 2)}\n`]);

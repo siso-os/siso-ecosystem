@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // siso-one-pass: the pin of the one-pass binary (packages/engine/index.ts).
 //   siso-one-pass.ts why                       would it be used here, and if not, why not
+//   siso-one-pass.ts fetch                     get the binary for this machine now and keep it in this kit (part of installing one)
 //   siso-one-pass.ts pin <release> <dir>       write pin.json for the onepass-<machine> files in <dir>
 //   siso-one-pass.ts twins                     today's tools changed and were compared again: move only their fingerprint
 //   siso-one-pass.ts ready <machine>           before a build: put that machine's own files and version.blood in place
@@ -9,7 +10,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { steps } from './siso-check.ts';
-import { makePin, onePass, PIN_FILE, readPin, ready, sameAsPinned, twinsHash } from '../packages/engine/index.ts';
+import { fetchOnePass, makePin, onePass, PIN_FILE, readPin, ready, sameAsPinned, twinsHash } from '../packages/engine/index.ts';
 
 const [verb, a, b] = process.argv.slice(2), repo = process.cwd();
 const say = (ok: boolean, line: string): void => { process.stdout.write(`${line}\n`); process.exitCode = ok ? 0 : 1; };
@@ -17,6 +18,9 @@ const save = (pin: unknown): void => { writeFileSync(join(repo, PIN_FILE), `${JS
 if (verb === 'why') {
   const got = await onePass(repo, steps(repo));
   say('bin' in got, 'bin' in got ? `used: ${got.bin}` : `not used: ${got.why}`);
+} else if (verb === 'fetch') {
+  const got = await fetchOnePass(repo);
+  say('bin' in got, 'bin' in got ? `the engine is here: ${got.bin}` : `no engine on this machine: ${got.why}`);
 } else if (verb === 'pin' && a && b) {
   save(makePin(repo, a, b, steps(repo)));
   say(true, `wrote ${PIN_FILE}`);
@@ -30,6 +34,6 @@ if (verb === 'why') {
   const r = sameAsPinned(repo, readFileSync(a), b);
   say(r.ok, r.line);
 } else {
-  process.stderr.write('usage: siso-one-pass.ts why | pin <release> <dir> | twins | ready <machine> | same <file> <machine>\n');
+  process.stderr.write('usage: siso-one-pass.ts why | fetch | pin <release> <dir> | twins | ready <machine> | same <file> <machine>\n');
   process.exitCode = 2;
 }

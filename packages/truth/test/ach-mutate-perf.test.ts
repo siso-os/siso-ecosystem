@@ -118,12 +118,69 @@ describe('siso-ach-mutate: verdict cache, killer hints, pooled clones', () => {
     });
     assert.deepEqual(statuses(run(repo, log, iso, '--jobs', '1').ledger), { P1: 'SURVIVED' });
   });
+  it('--check-names: what a commit changed is judged by the whole command as well, and the rest by its named test', (t) => {
+    const { repo, log } = fixture(t), iso = tmp(t, 'iso');
+    const git = (...args: string[]): void => {
+      const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@localhost.invalid', ...args], { cwd: repo, encoding: 'utf8' });
+      assert.equal(r.status, 0, r.stderr);
+    };
+    const names = (p2: string): void => put(repo, { 'mutants.killers.json': JSON.stringify([{ id: 'P1', by: 'add' }, { id: 'P2', by: p2 }]) });
+    const rows = (edit: (s: string) => string): void => put(repo, { 'mutants.json': edit(readFileSync(join(repo, 'mutants.json'), 'utf8')) });
+    const only = 'P1,P2';
+    const checked = (from: string, ...more: string[]): string[] => {
+      const r = run(repo, log, iso, '--jobs', '1', '--only', only, '--check-names', from, ...more);
+      assert.deepEqual(statuses(r.ledger), { P1: 'KILLED', P2: 'KILLED' }, r.stderr);
+      return ['P1', 'P2'].filter((id) => times(r.runs, id) === 2);
+    };
+    assert.deepEqual(checked('HEAD', '--no-cache'), [], 'no name yet: each runs its whole command once');
+    names('pos');
+    assert.deepEqual(checked('HEAD', '--no-cache'), only.split(','), 'no repository to ask: all');
+    git('init', '-q'); git('add', '-A'); git('commit', '-qm', 'one');
+    assert.deepEqual([checked('HEAD', '--no-cache'), checked('nowhere', '--no-cache'), checked('all', '--no-cache')], [[], ['P1', 'P2'], ['P1', 'P2']]);
+    checked('HEAD');
+    assert.deepEqual(checked('all'), ['P1', 'P2'], 'a verdict kept from a named run does not answer for the whole command');
+    names('po');
+    assert.deepEqual(checked('HEAD', '--no-cache'), ['P2'], 'its name');
+    names('pos'); rows((s) => s.replace('a - b', 'b - a'));
+    assert.deepEqual(checked('HEAD', '--no-cache'), ['P1'], 'its row');
+    rows((s) => s.replace('b - a', 'a - b'));
+    for (const f of ['src/m.ts', 'src/m.test.ts']) {
+      const was = readFileSync(join(repo, f), 'utf8');
+      put(repo, { [f]: `${was}// edited\n` });
+      assert.deepEqual(checked('HEAD', '--no-cache'), ['P1', 'P2'], f);
+      put(repo, { [f]: was });
+    }
+  });
+  it('RED: the whole command judges a mutant whose name is checked, whatever the named test says', (t) => {
+    const { repo, log } = fixture(t), iso = tmp(t, 'iso');
+    // The named test catches P1 by itself only: another test of the file mends what P1 broke first.
+    put(repo, {
+      'src/m.test.ts': `${TEST.split('\n').slice(0, 5).join('\n')}\nlet mended = 0;\ntest('mends', () => { mended = 1; });\n`
+        + "test('add', () => assert.equal(mended || add(2, 3) === 5 ? 5 : 0, 5));\n",
+      'mutants.killers.json': JSON.stringify([{ id: 'P1', by: 'add' }]),
+    });
+    const judged = (...more: string[]): Record<string, string> => statuses(run(repo, log, iso, '--jobs', '1', '--no-cache', '--only', 'P1', ...more).ledger);
+    assert.deepEqual([judged(), judged('--check-names', 'all')], [{ P1: 'KILLED' }, { P1: 'SURVIVED' }]);
+  });
+  it('a right name that catches its mutant only after the tests before it asks for no new name', (t) => {
+    const { repo, log } = fixture(t), iso = tmp(t, 'iso');
+    put(repo, {
+      'src/m.test.ts': `${TEST.split('\n').slice(0, 5).join('\n')}\nlet begun = 0;\ntest('begins', () => { begun = 1; });\n`
+        + "test('add', () => assert.equal(begun === 0 ? 5 : add(2, 3), 5));\n",
+      'mutants.killers.json': JSON.stringify([{ id: 'P1', by: 'add' }]),
+    });
+    const r = run(repo, log, iso, '--jobs', '1', '--no-cache', '--only', 'P1');
+    assert.deepEqual([statuses(r.ledger), times(r.runs, 'P1'), r.ledger.renamed], [{ P1: 'KILLED' }, 2, []]);
+  });
   it('--name-killers writes the list: a line for each mistake that is still there', (t) => {
     const { repo, log } = fixture(t), iso = tmp(t, 'iso'), file = join(repo, 'mutants.killers.json');
     run(repo, log, iso);
     assert.equal(existsSync(file), false, 'only when asked');
     put(repo, { 'mutants.killers.json': JSON.stringify([{ id: 'gone', by: 'add' }, { id: 'P2', by: 'add' }, 'no row']) });
-    run(repo, log, iso, '--name-killers', '--no-cache');
+    const list = JSON.parse(readFileSync(join(repo, 'mutants.json'), 'utf8')) as { mutants: Record<string, string>[] };
+    list.mutants.push({ ...list.mutants[0], id: 'P4', replace: 'b + a' });
+    put(repo, { 'mutants.json': JSON.stringify(list) });
+    assert.equal(statuses(run(repo, log, iso, '--name-killers', '--no-cache').ledger)['P4'], 'SURVIVED', 'and what nothing caught gets no line');
     assert.equal(readFileSync(file, 'utf8'), '[\n  {"id":"P1","by":"add"},\n  {"id":"P2","by":"pos"},\n  {"id":"P3","by":"add"}\n]\n');
   });
 });

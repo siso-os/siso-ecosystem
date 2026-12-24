@@ -52,7 +52,7 @@ const ms = (row: Record<string, unknown> | undefined): number => (typeof row?.['
 
 type Opts = {
   repo?: string; only?: string; check?: boolean; 'verify-live'?: boolean; jobs?: string; shard?: string;
-  'clean-elsewhere'?: boolean; greens?: string;
+  'clean-elsewhere'?: boolean; greens?: string; 'check-names'?: string;
 };
 /** How it starts a program, and where it speaks: `say` for its answer, `warn` for a wrong use. */
 export interface ProveWays { readonly run?: typeof runCmd; readonly say: (line: string) => void; readonly warn: (line: string) => void }
@@ -63,11 +63,14 @@ async function proveAll(argv: readonly string[], run: typeof runCmd, say: (line:
     v = parseArgs({ args: [...argv], options: {
       repo: { type: 'string', default: '.' }, only: { type: 'string' }, check: { type: 'boolean' }, 'verify-live': { type: 'boolean' },
       jobs: { type: 'string', default: '1' }, shard: { type: 'string' },
-      'clean-elsewhere': { type: 'boolean' }, greens: { type: 'string' },
+      'clean-elsewhere': { type: 'boolean' }, greens: { type: 'string' }, 'check-names': { type: 'string', default: 'HEAD^' },
     } }).values;
   } catch (e) { usage(String(e)); }
   if (v.check && v['verify-live']) usage('--check runs nothing, --verify-live runs every verifier: pick one');
   if (v['clean-elsewhere'] && v.greens === undefined) usage('--clean-elsewhere needs --greens FILE: whoever counts the two greens reads it');
+  // By default a commit checks the names it may have broken: those of the mistakes it changed.
+  const since = v['check-names'] ?? 'HEAD^';
+  if (!/^[\w./^~-]+$/.test(since) || since.startsWith('-')) usage(`--check-names ${since}: all, or a commit`);
   const jobs = Number(v.jobs ?? '1');
   if (!Number.isInteger(jobs) || jobs < 1 || jobs > 16) usage(`--jobs ${v.jobs ?? ''}: a whole number from 1 to 16`);
   const shard = v.shard === undefined ? null : parseShard(v.shard) ?? usage(`--shard ${v.shard}: i/n with 1 <= i <= n <= 64`);
@@ -144,7 +147,7 @@ async function proveAll(argv: readonly string[], run: typeof runCmd, say: (line:
     const first = new Map(await mapBounded(commands.filter((c) => !elsewhere.has(c)), jobs, live));
     const eligible = new Map(features.map((f) => [f.id, f.planted.filter((id) => runsTest(f.verifier, mutantTest.get(id)))]));
     const ids = [...new Set([...eligible.values()].flat())];
-    const cmd = `"${process.execPath}" "${MUTATE}" --repo . --invariants INVARIANTS.json --mutants mutants.json`;
+    const cmd = `"${process.execPath}" "${MUTATE}" --repo . --invariants INVARIANTS.json --mutants mutants.json --check-names ${since}`;
     const m = ids.length === 0 ? null : await run(`${cmd} --only ${ids.join(',')} --out - --json`, { cwd: repo, timeoutMs: 900_000 });
     const ledger = readLedger(m?.out ?? '');
     const again = commands.filter((c) => counted(c, ledger, tree) === null), rerun = new Map(await mapBounded(again, jobs, live));
