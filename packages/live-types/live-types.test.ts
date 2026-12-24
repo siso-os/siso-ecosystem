@@ -63,6 +63,20 @@ test('a swapped program, a changed source, another machine and no network are re
   assert.equal(await why({}), 'pin.json is missing or not a pin');
 });
 
+test('without another way it is fetched from its release, into the cache folder of this user', async (t) => {
+  const { home, machine, get } = pinned('fetched', 'exit 0'), bytes = Buffer.from(await get()), cache = join(home, 'xdg'), urls: string[] = [];
+  const before = process.env['XDG_CACHE_HOME'];
+  process.env['XDG_CACHE_HOME'] = cache;
+  t.after(() => { if (before === undefined) delete process.env['XDG_CACHE_HOME']; else process.env['XDG_CACHE_HOME'] = before; });
+  let status = 404;
+  t.mock.method(globalThis, 'fetch', (url: string) => { urls.push(url); return Promise.resolve(new Response(bytes, { status })); });
+  assert.deepEqual(await liveBinary({ home, machine }), { why: 'its program could not be fetched (HTTP 404)' });
+  status = 200;
+  const sum = createHash('sha256').update(bytes).digest('hex');
+  assert.deepEqual(await liveBinary({ home, machine }), { bin: join(cache, 'live-types', sum, 'live-types') });
+  assert.equal(urls[1], 'https://github.com/siso-os/siso-ecosystem/releases/download/live-types-test/live-types-here');
+});
+
 test('a build is compared with the pin, and a machine without one has nothing to compare', () => {
   const { home } = pinned('same', 'exit 0'), other = Buffer.from('other');
   assert.equal(sameAsPinned(other, 'here', home).ok, false);

@@ -1,0 +1,127 @@
+// The races are the referee, so they are tried too: with a checker that is right they pass, step by step, and one missing error fails them.
+// A tiny project; Microsoft's compiler also does the stand-in's checking (fixtures/stand-in.cjs).
+import assert from 'node:assert/strict';
+import { chmodSync, copyFileSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test, type TestContext } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { makeTmp, put } from '../../../test-support/harness.ts';
+import { compiler, errorsIn, needed, run } from './race.api.ts';
+import type { Run } from './race.api.ts';
+
+const HERE = fileURLToPath(new URL('.', import.meta.url));
+const MS = fileURLToPath(new URL(`../../../node_modules/@typescript/typescript-${process.platform}-${process.arch}/lib/tsc`, import.meta.url));
+
+/** The tree, clean as it stands; each option the races take away shows as an error. */
+function world(t: TestContext, name: 'honest' | 'liar'): { program: string; tree: string } {
+  const box = realpathSync(makeTmp(t, 'race')), tree = join(box, 'tree'), program = join(box, name);
+  mkdirSync(tree);
+  copyFileSync(join(HERE, 'fixtures/stand-in.cjs'), program);
+  chmodSync(program, 0o755);
+  writeFileSync(join(box, 'tsc'), MS);
+  put(tree, {
+    'tsconfig.json': `{
+  "compilerOptions": { "target": "es2023", "module": "nodenext", "types": [], "noEmit": true, "allowImportingTsExtensions": true,
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "lib": ["es2023"],
+    "noUnusedLocals": true
+  },
+  "include": ["**/*.ts"],
+  "exclude": ["node_modules"]
+}\n`,
+    'package.json': '{ "type": "module" }\n',
+    'bin/seen.d.ts': 'declare const seenByAll: number;\n',
+    'src/one.ts': 'export interface One { readonly name: string; count?: number; }\n\nexport function one(n: number): One {\n  return { name: String(n + seenByAll) };\n}\n',
+    'src/two.ts': `import { one, type One } from './one.ts';
+
+export const all: One[] = [one(10)];
+// @ts-expect-error -- noUncheckedIndexedAccess
+export const first: One = all[0];
+// @ts-expect-error -- strict
+export const none: One = null;
+export const last = all.toSorted();
+`,
+  });
+  return { program, tree };
+}
+const race = (script: string, t: TestContext, name: 'honest' | 'liar', ...more: string[]): Promise<Run> => {
+  const { program, tree } = world(t, name);
+  return run(process.execPath, [join(HERE, script), program, tree, ...more], tree, { MS });
+};
+
+const STEPS = `
+ok  from zero: exit 0, 0 errors
+ok  nothing changed: exit 0, 0 errors
+ok  a new folder, with an import of a file that is not there: exit 2, 1 errors
+ok  that file comes: exit 2, 1 errors
+ok  it is mended: exit 0, 0 errors
+ok  asked a moment later: exit 0, 0 errors
+ok  it is renamed: exit 2, 1 errors
+ok  it comes back by a rename, as editors save: exit 0, 0 errors
+ok  a declaration file of the same name beside it: exit 0, 0 errors
+ok  only the declaration file is left: exit 2, 1 errors
+ok  the folder goes: exit 0, 0 errors
+ok  a file that adds to a global type: exit 0, 0 errors
+ok  and it goes: exit 0, 0 errors
+ok  a script, which every file can see: exit 2, 2 errors
+ok  a package.json that makes a folder CommonJS: exit 2, 2 errors
+ok  that package.json changes: exit 2, 1 errors
+ok  looser options in the config: exit 2, 1 errors
+ok  strict goes: exit 2, 1 errors
+ok  an older lib: exit 2, 1 errors
+ok  fewer files in the config: exit 2, 1 errors
+ok  declarations: exit 75 | live-types: the config
+ok  an unknown option: exit 75 | live-types: the config
+ok  half a config: exit 75 | live-types: the config has errors
+ok  the config as it was: exit 0, 0 errors
+ok  the same config written again: exit 0, 0 errors
+ok  60 files at once: exit 2, 9 errors
+ok  and gone: exit 0, 0 errors
+ok  8 ask at once: exits 2 2 2 2 2 2 2 2
+    running
+ok  another project meanwhile: exit 75 | live-types: in use
+ok  after it was killed: exit 0, 0 errors
+ok  it stops when told
+ok  5 ask at once with none running: 1 resident program
+ok  above its memory limit it ends: exit 0
+ok  and is not loaded again for that project: exit 75 | live-types: too big
+ok  when nobody asks it ends: exit 0
+ok  it does not start on a machine without room: exit 75 | live-types: no room
+all ok
+`.trim().split('\n');
+
+test('door: every step is taken, and a right checker passes', async (t) => {
+  const r = await race('door.ts', t, 'honest');
+  assert.deepEqual(r.out.trim().split('\n').map((l) => l.replace(/: \d+ ms,/, ':')), STEPS);
+  assert.equal(r.code, 0);
+});
+
+test('door: a checker that leaves out an error fails', async (t) => {
+  const r = await race('door.ts', t, 'liar');
+  assert.equal(r.code, 1);
+  assert.match(r.out, /BAD a new folder, with an import of a file that is not there: \d+ ms, exit 0, 1 errors\n {2}mine: \n {2}want: live-a\/one\.ts\(1,21\): error TS2307/);
+});
+
+test('random: the same seed makes the same edits; a right checker passes and one that leaves out an error does not', async (t) => {
+  const [right, wrong] = await Promise.all([race('random.ts', t, 'honest', '7', '12'), race('random.ts', t, 'liar', '7', '12')]);
+  assert.equal(right.code, 0, right.out + right.err);
+  assert.match(right.out, /^ready\n(?:\{"kind":"[^"]+","file":"[^"]+","errors":\d+,"same":true,"line":"done 1\.5 ms"\}\n){12}seed 7: 12 edits, \d+ with errors, 0 different; median 1\.5 ms, p90 1\.5, slowest 1\.5\n$/);
+  assert.equal(wrong.code, 1);
+  const kinds = (r: Run): string[] => [...r.out.matchAll(/"kind":"([^"]+)","file":"([^"]+)","errors":(\d+)/g)].map((m) => m.slice(1).join(' '));
+  assert.deepEqual(kinds(wrong), kinds(right));
+  const broken = kinds(right).filter((k) => !k.endsWith(' 0')).length;
+  assert.ok(broken > 2, String(broken));
+  assert.equal([...wrong.out.matchAll(/"same":false,"line":"done 1\.5 ms","extra":\[\],"lost":\["/g)].length, broken);
+});
+
+test('an error with its indented lines is one error, and lines before the first are nothing', async () => {
+  assert.deepEqual(errorsIn("  x\nb.ts(1,1): error TS2: two\n  more\n    still\na.ts(1,1): error TS1: one\nFound 2 errors\n"),
+    ['a.ts(1,1): error TS1: one', 'b.ts(1,1): error TS2: two\n  more\n    still']);
+  assert.throws(() => needed('LIVE_NOT_SET'), /set LIVE_NOT_SET/);
+  assert.equal(needed('PATH'), process.env['PATH']);
+  await assert.rejects(run('/no/such/program', [], HERE), /ENOENT/);
+  const r = await compiler(process.execPath, HERE, []);
+  assert.match(r.err, /--noEmit/);
+});
