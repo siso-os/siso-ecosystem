@@ -1,0 +1,449 @@
+namespace op
+
+// Which names one code file gives away and which it takes: from its bytes alone, like graph_refs.blood. Which of them nobody
+// takes is worked out over the whole tree by whoever asks. One fact a line, tabs between the words:
+//   e name v|t|n line keep   an export: a value, a type or an enum; keep is 1 under a @public, @beta or @alias comment
+//   i name by                the type `name` can be seen from outside through the exported value `by`
+//   u spec name              a use of that module's name; * is all of them, ? is the module and no name of it
+//   r name spec name-there   an export made of another module's name; * there is the whole module
+//   s spec                   export * from
+//   d name|name              one value exported under more than one name
+//   m spec                   every module the file names, in whatever way
+
+struct Shown { name: str, by: str, seen: u64, how: u8 }
+
+struct Names {
+    out: std.bytes.Bytes, specs: std.Set<str>, spaces: std.Map<str, str>, taken: std.Map<str, (str, str)>,
+    made: std.Map<str, u64>, given: std.Map<str, u32>, again: std.Set<str>, wait: Vec<Shown>, seen: Vec<std.Set<str>>, told: std.Set<str>,
+}
+
+const BY_CALL: u8 = 0
+const BY_ARGUMENT: u8 = 1
+const BY_MEMBER: u8 = 2
+
+fn name_at(t: Tree, i: u64) -> str { std.text.from_utf8_lossy(text_of(t, i)) }
+
+/// The first child that is neither a comment nor one of the language's own words or signs, 0 for none.
+fn first_kid(t: Tree, i: u64) -> u64 { argument(t, i, 0) }
+
+fn last_kid(t: Tree, i: u64) -> u64 {
+    let l: u64 = 0
+    let c = i + 1
+    while c < t.nodes[i].skip.to_u64() { if t.nodes[c].kind < ANON0 && t.nodes[c].kind != K_COMMENT { l = c }; c = t.nodes[c].skip.to_u64() }
+    l
+}
+
+fn has_word(t: Tree, i: u64, w: [u8]) -> bool {
+    let c = i + 1
+    while c < t.nodes[i].skip.to_u64() { if t.nodes[c].kind >= ANON0 && text_of(t, c) == w { return true }; c = t.nodes[c].skip.to_u64() }
+    false
+}
+
+/// What the parentheses around it hold.
+fn bare(t: Tree, at: u64) -> u64 { let i = at; while i != 0 && t.nodes[i].kind == K_PARENTHESIZED_EXPRESSION { i = first_kid(t, i) }; i }
+
+/// The value a declarator, a pair or a field is given: what follows its `=` or `:`.
+fn value_of(t: Tree, i: u64, sign: [u8]) -> u64 {
+    let c = i + 1
+    let on = false
+    while c < t.nodes[i].skip.to_u64() {
+        let k = t.nodes[c].kind
+        if on && k < ANON0 && k != K_COMMENT { return c }
+        if k >= ANON0 && text_of(t, c) == sign { on = true }
+        c = t.nodes[c].skip.to_u64()
+    }
+    0
+}
+
+fn is_function(k: u16) -> bool { k == K_ARROW_FUNCTION || k == K_FUNCTION_EXPRESSION || k == K_GENERATOR_FUNCTION || k == K_FUNCTION_DECLARATION || k == K_GENERATOR_FUNCTION_DECLARATION }
+
+/// What a function says it returns, 0 when it does not say.
+fn returns(t: Tree, i: u64) -> u64 {
+    for k in [K_TYPE_ANNOTATION, K_TYPE_PREDICATE_ANNOTATION, K_ASSERTS_ANNOTATION] { let c = kid(t, i, k); if c != 0 { return c } }
+    0
+}
+
+fn tell_line(mut m: Names, words: [str]) {
+    for i in 0..words.len() { if i > 0 { m.out.push_byte('\t') }; m.out.push_str(words[i]) }
+    m.out.push_byte('\n')
+}
+
+fn spec_of(t: Tree, s: u64, mut m: Names) -> Option<str> {
+    if s == 0 { return .None }
+    let p = plain(t, s)?
+    if m.specs.insert(p.clone()) { tell_line(mut m, ["m", p.clone()]) }
+    .Some(p)
+}
+
+fn shows(mut m: Names, name: str, by: str) { let k = "$name\t$by"; if m.told.insert(k.clone()) { tell_line(mut m, ["i", k]) } }
+
+/// Every type that can be seen in node i, seen from the exported value `by`. `sig`: bodies are not looked into.
+fn types_in(t: Tree, i: u64, by: str, sig: bool, seen: u64, inside: bool, mut m: Names) {
+    let n = t.nodes[i]
+    let body = inside
+    if n.kind == K_COMMENT || n.kind >= ANON0 { return }
+    if n.kind == K_TYPE_QUERY {
+        let c = first_kid(t, i)
+        if c != 0 && t.nodes[c].kind == K_INSTANTIATION_EXPRESSION { c = first_kid(t, c) }
+        if c != 0 && t.nodes[c].kind == K_IDENTIFIER { shows(mut m, name_at(t, c), by) }
+        return
+    }
+    if n.kind == K_NESTED_TYPE_IDENTIFIER { return }
+    if n.kind == K_TYPE_IDENTIFIER {
+        let p = n.parent.to_u64()
+        let k = t.nodes[p].kind
+        let first = first_kid(t, p) == i
+        let named = first && (k == K_TYPE_PARAMETER || k == K_CLASS_DECLARATION || k == K_ABSTRACT_CLASS_DECLARATION || k == K_CLASS || k == K_INTERFACE_DECLARATION || k == K_TYPE_ALIAS_DECLARATION || k == K_INFER_TYPE || k == K_MAPPED_TYPE_CLAUSE)
+        let above = t.nodes[t.nodes[p].parent.to_u64()].kind
+        let heir = k == K_IMPLEMENTS_CLAUSE || k == K_EXTENDS_TYPE_CLAUSE || first && k == K_GENERIC_TYPE && (above == K_IMPLEMENTS_CLAUSE || above == K_EXTENDS_TYPE_CLAUSE)
+        if !named && !heir { shows(mut m, name_at(t, i), by) }
+        return
+    }
+    if n.kind == K_CALL_EXPRESSION {
+        let f = bare(t, first_kid(t, i))
+        if t.nodes[f].kind == K_IDENTIFIER { m.wait.push(Shown { name: name_at(t, f), by: by.clone(), seen, how: BY_CALL }) }
+        else if t.nodes[f].kind == K_MEMBER_EXPRESSION {
+            let o = bare(t, first_kid(t, f))
+            let p = kid(t, f, K_PROPERTY_IDENTIFIER)
+            if t.nodes[o].kind == K_IDENTIFIER && p != 0 { m.wait.push(Shown { name: "${name_at(t, o)}.${name_at(t, p)}", by: by.clone(), seen, how: BY_MEMBER }) }
+        }
+        let a = kid(t, i, K_ARGUMENTS)
+        if !inside && a != 0 {
+            let c = a + 1
+            while c < t.nodes[a].skip.to_u64() {
+                let v = bare(t, c)
+                if v != 0 && t.nodes[v].kind == K_IDENTIFIER { m.wait.push(Shown { name: name_at(t, v), by: by.clone(), seen, how: BY_ARGUMENT }) }
+                c = t.nodes[c].skip.to_u64()
+            }
+        }
+    }
+    if n.kind == K_STATEMENT_BLOCK && t.nodes[n.parent.to_u64()].kind != K_CLASS_STATIC_BLOCK { if sig { return }; body = true }
+    if inside && (n.kind == K_AS_EXPRESSION || n.kind == K_SATISFIES_EXPRESSION || n.kind == K_TYPE_ASSERTION) {
+        let e = if n.kind == K_TYPE_ASSERTION { last_kid(t, i) } else { first_kid(t, i) }
+        if e != 0 { types_in(t, e, by, sig, seen, inside, mut m) }
+        return
+    }
+    if inside && n.kind == K_VARIABLE_DECLARATOR { let v = value_of(t, i, b"="); if v != 0 { types_in(t, v, by, sig, seen, inside, mut m) }; return }
+    let c = i + 1
+    while c < n.skip.to_u64() { types_in(t, c, by, sig, seen, body, mut m); c = t.nodes[c].skip.to_u64() }
+}
+
+/// What a caller sees of function f: its return type when it says one, else everything outside its body.
+fn types_of_function(t: Tree, f: u64, by: str, seen: u64, mut m: Names) {
+    let r = returns(t, f)
+    if r == 0 { types_in(t, f, by, true, seen, false, mut m); return }
+    let p = kid(t, f, K_TYPE_PARAMETERS)
+    if p != 0 { types_in(t, p, by, true, seen, false, mut m) }
+    types_in(t, r, by, true, seen, false, mut m)
+}
+
+fn types_of_call(t: Tree, d: u64, by: str, seen: u64, mut m: Names) {
+    let f = d
+    if t.nodes[d].kind == K_VARIABLE_DECLARATOR {
+        let a = kid(t, d, K_TYPE_ANNOTATION)
+        if a != 0 {
+            let q = kid(t, a, K_FUNCTION_TYPE)
+            if q == 0 { types_in(t, a, by, true, seen, false, mut m); return }
+            let p = kid(t, q, K_TYPE_PARAMETERS)
+            if p != 0 { types_in(t, p, by, true, seen, false, mut m) }
+            types_in(t, last_kid(t, q), by, true, seen, false, mut m)
+            return
+        }
+        f = bare(t, value_of(t, d, b"="))
+    }
+    if f != 0 && is_function(t.nodes[f].kind) { types_of_function(t, f, by, seen, mut m) } else { types_in(t, d, by, true, seen, false, mut m) }
+}
+
+/// The calls met on the way, and what those show in turn.
+fn follow_calls(t: Tree, mut m: Names) {
+    while m.wait.len() > 0 {
+        let w = m.wait.pop() ?? { break }
+        let key = "${w.how}:${w.name}"
+        if m.seen[w.seen].contains(key) { continue }
+        if w.how != BY_MEMBER {
+            let d = m.made.lookup(w.name) ?? { continue }
+            let _ = m.seen[w.seen].insert(key)
+            if w.how == BY_CALL { types_of_call(t, d, w.by, w.seen, mut m) } else { types_in(t, d, w.by, true, w.seen, false, mut m) }
+            continue
+        }
+        let dot = w.name.find(".") ?? { continue }
+        let d = m.made.lookup("${w.name[0..dot]}") ?? { continue }
+        if t.nodes[d].kind != K_VARIABLE_DECLARATOR { continue }
+        let o = bare(t, value_of(t, d, b"="))
+        if o == 0 || t.nodes[o].kind != K_OBJECT { continue }
+        let want = "${w.name[dot + 1..w.name.len()]}"
+        let c = o + 1
+        while c < t.nodes[o].skip.to_u64() {
+            let k = t.nodes[c].kind
+            let p = if k == K_PAIR || k == K_METHOD_DEFINITION { kid(t, c, K_PROPERTY_IDENTIFIER) } else { 0 }
+            if p != 0 && name_at(t, p) == want {
+                let f = if k == K_PAIR { bare(t, value_of(t, c, b":")) } else { c }
+                if k == K_METHOD_DEFINITION || is_function(t.nodes[f].kind) { let _ = m.seen[w.seen].insert(key.clone()); types_of_function(t, f, w.by, w.seen, mut m) }
+                break
+            }
+            c = t.nodes[c].skip.to_u64()
+        }
+    }
+}
+
+fn start_types(t: Tree, i: u64, by: str, sig: bool, mut m: Names) {
+    if i == 0 { return }
+    m.seen.push(std.Set.new())
+    types_in(t, i, by, sig, m.seen.len() - 1, false, mut m)
+}
+
+fn is_space(c: u8) -> bool { c == ' ' || c == '\t' || c == '\n' || c == '\r' }
+
+/// Whether the comments right above statement i hold a word that says: this export stays.
+fn is_kept(t: Tree, i: u64) -> bool {
+    let at = t.nodes[i].start.to_u64()
+    let c = i
+    while c > 1 && t.nodes[c - 1].kind == K_COMMENT {
+        c -= 1
+        let n = t.nodes[c]
+        for k in n.end.to_u64()..at { if !is_space(t.src[k]) { return false } }
+        at = n.start.to_u64()
+        let d = text_of(t, c)
+        let own = true
+        if d[1] == '/' { let k = at; while k > 0 && t.src[k - 1] != '\n' { k -= 1; if !is_space(t.src[k]) { own = false } } }
+        if !own { continue }
+        for k in 0..d.len() {
+            if d[k] != '@' { continue }
+            let e = k + 1
+            while e < d.len() && (d[e] | 32 >= 'a' && d[e] | 32 <= 'z' || d[e] >= '0' && d[e] <= '9' || d[e] == '_') { e += 1 }
+            let w = d[k..e]
+            if w == b"@public" || w == b"@beta" || w == b"@alias" { return true }
+        }
+    }
+    false
+}
+
+fn give(t: Tree, i: u64, name: str, kind: str, keep: bool, mut m: Names) {
+    if m.given.lookup(name) is .Some(_) { return }
+    m.given.insert(name.clone(), t.nodes[i].start)
+    tell_line(mut m, ["e", name.clone(), kind.clone(), "${t.nodes[i].start}", if keep { "1" } else { "0" }])
+}
+
+fn word_given(t: Tree, i: u64) -> str { if t.nodes[i].kind == K_STRING { plain(t, i) ?? "" } else { name_at(t, i) } }
+
+/// The names a pattern gives, as knip counts them: none of a nested pattern, and in an array none that has a default.
+fn pattern_names(t: Tree, i: u64, mut out: Vec<u64>) {
+    let c = i + 1
+    while c < t.nodes[i].skip.to_u64() {
+        let k = t.nodes[c].kind
+        let v = if k == K_PAIR_PATTERN { last_kid(t, c) } else if k == K_REST_PATTERN || k == K_OBJECT_ASSIGNMENT_PATTERN { first_kid(t, c) } else { c }
+        if t.nodes[v].kind == K_ASSIGNMENT_PATTERN && k == K_PAIR_PATTERN { v = first_kid(t, v) }
+        if t.nodes[v].kind == K_IDENTIFIER || t.nodes[v].kind == K_SHORTHAND_PROPERTY_IDENTIFIER_PATTERN { out.push(v) }
+        c = t.nodes[c].skip.to_u64()
+    }
+}
+
+/// The names of another module that a pattern takes out of it.
+fn take_pattern(t: Tree, i: u64, spec: str, mut m: Names) {
+    let c = i + 1
+    while c < t.nodes[i].skip.to_u64() {
+        let k = t.nodes[c].kind
+        if k == K_SHORTHAND_PROPERTY_IDENTIFIER_PATTERN || k == K_PAIR_PATTERN || k == K_OBJECT_ASSIGNMENT_PATTERN {
+            tell_line(mut m, ["u", spec.clone(), word_given(t, if k == K_SHORTHAND_PROPERTY_IDENTIFIER_PATTERN { c } else { first_kid(t, c) })])
+        }
+        c = t.nodes[c].skip.to_u64()
+    }
+}
+
+fn read_import(t: Tree, i: u64, mut m: Names) {
+    let s = kid(t, i, K_STRING)
+    if s == 0 { let q = kid(t, i, K_IMPORT_REQUIRE_CLAUSE); if q != 0 { let _ = spec_of(t, kid(t, q, K_STRING), mut m) }; return }
+    let spec = spec_of(t, s, mut m) ?? { return }
+    let q = kid(t, i, K_IMPORT_CLAUSE)
+    if q == 0 { return }
+    let c = q + 1
+    while c < t.nodes[q].skip.to_u64() {
+        let k = t.nodes[c].kind
+        if k == K_IDENTIFIER { tell_line(mut m, ["u", spec.clone(), "default"]); m.taken.insert(name_at(t, c), (spec.clone(), "default")) }
+        if k == K_NAMESPACE_IMPORT { m.spaces.insert(name_at(t, first_kid(t, c)), spec.clone()) }
+        if k == K_NAMED_IMPORTS {
+            let e = c + 1
+            while e < t.nodes[c].skip.to_u64() {
+                if t.nodes[e].kind == K_IMPORT_SPECIFIER {
+                    let there = word_given(t, first_kid(t, e))
+                    tell_line(mut m, ["u", spec.clone(), there.clone()])
+                    m.taken.insert(name_at(t, last_kid(t, e)), (spec.clone(), there.clone()))
+                }
+                e = t.nodes[e].skip.to_u64()
+            }
+        }
+        c = t.nodes[c].skip.to_u64()
+    }
+}
+
+struct Again { of: str, name: str, at: u32 }
+
+fn read_export(t: Tree, i: u64, mut m: Names, mut again: Vec<Again>) {
+    let s = kid(t, i, K_STRING)
+    let q = kid(t, i, K_EXPORT_CLAUSE)
+    let keep = is_kept(t, i)
+    if s != 0 {
+        let spec = spec_of(t, s, mut m) ?? { return }
+        let whole = kid(t, i, K_NAMESPACE_EXPORT)
+        if whole != 0 { let c = first_kid(t, whole); give(t, c, word_given(t, c), "v", keep, mut m); tell_line(mut m, ["r", word_given(t, c), spec.clone(), "*"]); return }
+        if q == 0 { tell_line(mut m, ["s", spec.clone()]); return }
+        let c = q + 1
+        while c < t.nodes[q].skip.to_u64() {
+            if t.nodes[c].kind == K_EXPORT_SPECIFIER {
+                let to = last_kid(t, c)
+                give(t, to, word_given(t, to), if says_type(t, i) || spec_type(t, c) { "t" } else { "v" }, keep, mut m)
+                let _ = m.again.insert(word_given(t, to))
+                tell_line(mut m, ["r", word_given(t, to), spec.clone(), word_given(t, first_kid(t, c))])
+            }
+            c = t.nodes[c].skip.to_u64()
+        }
+        return
+    }
+    if q != 0 {
+        let c = q + 1
+        while c < t.nodes[q].skip.to_u64() {
+            if t.nodes[c].kind == K_EXPORT_SPECIFIER { let to = last_kid(t, c); give(t, to, word_given(t, to), if says_type(t, i) || spec_type(t, c) { "t" } else { "v" }, keep, mut m) }
+            c = t.nodes[c].skip.to_u64()
+        }
+        return
+    }
+    let d = first_kid(t, i)
+    if d == 0 { return }
+    if has_word(t, i, b"default") {
+        let k = t.nodes[d].kind
+        give(t, i, "default", "v", keep, mut m)
+        if k == K_IDENTIFIER { again.push(Again { of: name_at(t, d), name: "default", at: t.nodes[d].start }) }
+        if k == K_FUNCTION_DECLARATION || k == K_GENERATOR_FUNCTION_DECLARATION || k == K_FUNCTION_EXPRESSION { start_types(t, d, "default", returns(t, d) != 0, mut m) }
+        if k == K_CLASS_DECLARATION || k == K_ABSTRACT_CLASS_DECLARATION || k == K_CLASS { start_types(t, d, "default", true, mut m) }
+        return
+    }
+    if t.nodes[d].kind == K_AMBIENT_DECLARATION { d = first_kid(t, d); if d == 0 { return } }
+    let k = t.nodes[d].kind
+    if k == K_LEXICAL_DECLARATION || k == K_VARIABLE_DECLARATION {
+        let c = d + 1
+        while c < t.nodes[d].skip.to_u64() {
+            if t.nodes[c].kind == K_VARIABLE_DECLARATOR {
+                let w = first_kid(t, c)
+                let v = value_of(t, c, b"=")
+                if t.nodes[w].kind == K_IDENTIFIER {
+                    let name = name_at(t, w)
+                    give(t, w, name, "v", keep, mut m)
+                    let a = kid(t, c, K_TYPE_ANNOTATION)
+                    let f = bare(t, v)
+                    if a != 0 { start_types(t, a, name, true, mut m) } else { start_types(t, v, name, f != 0 && is_function(t.nodes[f].kind) && returns(t, f) != 0, mut m) }
+                    if f != 0 && t.nodes[f].kind == K_IDENTIFIER && !keep { again.push(Again { of: name_at(t, f), name: name.clone(), at: t.nodes[w].start }) }
+                } else {
+                    let l: Vec<u64> = []
+                    pattern_names(t, w, mut l)
+                    for x in l { give(t, x, name_at(t, x), "v", keep, mut m); start_types(t, v, name_at(t, x), false, mut m) }
+                }
+            }
+            c = t.nodes[c].skip.to_u64()
+        }
+        return
+    }
+    let w = first_kid(t, d)
+    if w == 0 { return }
+    let name = name_at(t, w)
+    give(t, w, name, if k == K_INTERFACE_DECLARATION || k == K_TYPE_ALIAS_DECLARATION { "t" } else if k == K_ENUM_DECLARATION { "n" } else { "v" }, keep, mut m)
+    if k == K_FUNCTION_DECLARATION || k == K_GENERATOR_FUNCTION_DECLARATION || k == K_FUNCTION_SIGNATURE { start_types(t, d, name, k != K_FUNCTION_SIGNATURE && returns(t, d) != 0, mut m) }
+    if k == K_CLASS_DECLARATION || k == K_ABSTRACT_CLASS_DECLARATION { start_types(t, d, name, true, mut m) }
+}
+
+/// `type A` in a list of exports, where `type` and `type as b` are names.
+fn spec_type(t: Tree, c: u64) -> bool { t.nodes[c + 1].kind >= ANON0 && text_of(t, c + 1) == b"type" }
+
+/// import('./x.ts'): which of its names are taken, by what stands around it.
+fn read_dynamic(t: Tree, i: u64, spec: str, mut m: Names) {
+    let p = t.nodes[i].parent.to_u64()
+    if t.nodes[p].kind == K_MEMBER_EXPRESSION && names_type(t, i) { tell_line(mut m, ["u", spec.clone(), name_at(t, kid(t, p, K_PROPERTY_IDENTIFIER))]); return }
+    let from = i
+    while t.nodes[p].kind == K_AWAIT_EXPRESSION || t.nodes[p].kind == K_PARENTHESIZED_EXPRESSION || t.nodes[p].kind == K_AS_EXPRESSION { from = p; p = t.nodes[p].parent.to_u64() }
+    let n = t.nodes[p]
+    if n.kind == K_MEMBER_EXPRESSION && first_kid(t, p) == from {
+        let q = kid(t, p, K_PROPERTY_IDENTIFIER)
+        let w = if q == 0 { "" } else { name_at(t, q) }
+        if q != 0 && w != "then" && w != "catch" && w != "finally" { tell_line(mut m, ["u", spec.clone(), w]); return }
+    }
+    let to: u64 = 0
+    if n.kind == K_VARIABLE_DECLARATOR { to = first_kid(t, p) }
+    if n.kind == K_ARRAY && t.nodes[n.parent.to_u64()].kind == K_ARGUMENTS {
+        // const [{ a }, b] = await Promise.all([import('./a.ts'), import('./b.ts')])
+        let call = t.nodes[n.parent.to_u64()].parent.to_u64()
+        let wait = t.nodes[call].parent.to_u64()
+        let d = t.nodes[wait].parent.to_u64()
+        if t.nodes[call].kind == K_CALL_EXPRESSION && text_of(t, first_kid(t, call)) == b"Promise.all" && t.nodes[wait].kind == K_AWAIT_EXPRESSION && t.nodes[d].kind == K_VARIABLE_DECLARATOR && t.nodes[first_kid(t, d)].kind == K_ARRAY_PATTERN {
+            let at: u64 = 0
+            while argument(t, p, at) != from && argument(t, p, at) != 0 { at += 1 }
+            to = argument(t, first_kid(t, d), at)
+        }
+    }
+    if to != 0 && t.nodes[to].kind == K_OBJECT_PATTERN { take_pattern(t, to, spec, mut m); return }
+    if to != 0 && t.nodes[to].kind == K_IDENTIFIER { m.spaces.insert(name_at(t, to), spec.clone()); return }
+    tell_line(mut m, ["u", spec.clone(), "?"])
+}
+
+/// What is taken through `import * as x` and `const x = await import(..)`.
+fn read_spaces(t: Tree, mut m: Names) {
+    if m.spaces.len() == 0 { return }
+    for i in 0..t.nodes.len() {
+        let n = t.nodes[i]
+        if n.kind != K_IDENTIFIER && n.kind != K_TYPE_IDENTIFIER && n.kind != K_SHORTHAND_PROPERTY_IDENTIFIER { continue }
+        let spec = m.spaces.lookup(name_at(t, i)) ?? { continue }
+        let p = n.parent.to_u64()
+        let k = t.nodes[p].kind
+        let first = first_kid(t, p) == i
+        if k == K_NAMESPACE_IMPORT || k == K_VARIABLE_DECLARATOR && first { continue }
+        if (k == K_MEMBER_EXPRESSION || k == K_NESTED_TYPE_IDENTIFIER || k == K_NESTED_IDENTIFIER) && first { tell_line(mut m, ["u", spec.clone(), name_at(t, last_kid(t, p))]); continue }
+        if k == K_SUBSCRIPT_EXPRESSION && first && t.nodes[last_kid(t, p)].kind == K_STRING { tell_line(mut m, ["u", spec.clone(), word_given(t, last_kid(t, p))]); continue }
+        if k == K_VARIABLE_DECLARATOR && t.nodes[first_kid(t, p)].kind == K_OBJECT_PATTERN { take_pattern(t, first_kid(t, p), spec, mut m); continue }
+        tell_line(mut m, ["u", spec.clone(), "*"])
+    }
+}
+
+pub fn given_and_taken(t: Tree) -> str {
+    let m = Names { out: std.bytes.Bytes.new(), specs: std.Set.new(), spaces: std.Map.new(), taken: std.Map.new(), made: std.Map.new(), given: std.Map.new(), again: std.Set.new(), wait: [], seen: [], told: std.Set.new() }
+    let again: Vec<Again> = []
+    for i in 0..t.nodes.len() {
+        let k = t.nodes[i].kind
+        if k == K_FUNCTION_DECLARATION || k == K_GENERATOR_FUNCTION_DECLARATION || k == K_CLASS_DECLARATION || k == K_ABSTRACT_CLASS_DECLARATION || k == K_VARIABLE_DECLARATOR {
+            let w = first_kid(t, i)
+            if w != 0 && (t.nodes[w].kind == K_IDENTIFIER || t.nodes[w].kind == K_TYPE_IDENTIFIER) { m.made.insert(name_at(t, w), i) }
+        }
+    }
+    for i in 0..t.nodes.len() {
+        let k = t.nodes[i].kind
+        if k == K_IMPORT_STATEMENT { read_import(t, i, mut m) }
+        else if k == K_EXPORT_STATEMENT && t.nodes[i].parent == 0 { read_export(t, i, mut m, mut again) }
+        else if k == K_CALL_EXPRESSION {
+            let a = kid(t, i, K_ARGUMENTS)
+            let s = if a == 0 { 0 } else { argument(t, a, 0) }
+            if s == 0 { continue }
+            if t.nodes[i + 1].kind == K_IMPORT { if spec_of(t, s, mut m) is .Some(spec) { read_dynamic(t, i, spec, mut m) } }
+            else if t.nodes[i + 1].kind == K_IDENTIFIER && text_of(t, i + 1) == b"require" { let _ = spec_of(t, s, mut m) }
+        }
+    }
+    follow_calls(t, mut m)
+    read_spaces(t, mut m)
+    let of: Vec<str> = []
+    for a in again {
+        if a.of == a.name || m.again.contains(a.of) || m.taken.lookup(a.of) is .Some(_) || m.spaces.lookup(a.of) is .Some(_) || of.contains(a.of) { continue }
+        let at = m.given.lookup(a.of) ?? { continue }
+        let l: Vec<(u32, str)> = [(at, a.of.clone())]
+        for b in again { if b.of == a.of { l.push((b.at, b.name.clone())) } }
+        l.sort()
+        of.push(a.of.clone())
+        let o: Vec<str> = []
+        for (_, w) in l { o.push(w.clone()) }
+        tell_line(mut m, ["d", joined_with(o, "|")])
+    }
+    std.text.from_utf8_lossy(m.out)
+}
+
+/// `names <files>`: the facts of each, under a line `f path`.
+pub fn names_word(a: Vec<str>) -> u8 needs { std.sys.Host } fails { std.sys.IoError } {
+    let o = std.bytes.Bytes.new()
+    for p in a { o.push_str("f\t$p\n"); o.push_str(given_and_taken(parse(std.sys.Fs.read(p)?, p.ends_with("x")))) }
+    std.sys.Stdio.write_out(o)?
+    0
+}
