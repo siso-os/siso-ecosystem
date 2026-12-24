@@ -734,7 +734,10 @@
       },
       "caveats": [
         "Used by --fast and --inner only; tsgo keeps the last word in verify, --push, --ci and --cert",
-        "Default mode: --fast saved another 40 ms, not worth a second mode to trust"
+        "Default mode: --fast saved another 40 ms, not worth a second mode to trust",
+        "A second TypeScript repo (24 Dec 2026, same machine, its own command, old and new turn about, n=5 medians, load about 40): first run 7452 to 1171 ms, after an edit to a widely imported file 4669 to 1139 ms, after a small edit 1351 to 607 ms",
+        "Same answers there: 510 planted mistakes gave the same 2418 error lines as tsgo, with tsc-rs reading its kept build info each time",
+        "A third repo, 51 projects with many dependencies: tsc-rs and tsgo print the same lines in 49 and differ in 2, so tsgo keeps the last word"
       ]
     }
   },
