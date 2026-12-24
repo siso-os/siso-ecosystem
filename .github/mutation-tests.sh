@@ -28,14 +28,20 @@ for test_file in "$@"; do
       fi ;;
   esac
 done
+# A mistake can make a test wait for ever, and the runner's own limit is the whole job's. So each group writes down how long it
+# takes with no mistake in it, and with one it gets six times that and 30 s more. Exit 124 is the runner's word for "timed out".
 # The mutation runner keeps only the tail. Include assertion locations for CI-only failures.
 run_tests() {
-  node "$runner" -- "$@" | awk '
+  local took="$RUNNER_TEMP/mutation-seconds.${1//\//_}" limit=0 began=$SECONDS
+  shift
+  if [[ "${SISO_DIFF_MUTANT:-}" != baseline && -f "$took" ]]; then limit=$(( $(<"$took") * 6 + 30 )); fi
+  timeout -k 5 "$limit" node "$runner" -- "$@" | awk '
     /^[[:space:]]*not ok [0-9]+ - / || /\.test\.ts:[0-9]+:[0-9]+\)?$/ || /[[:space:]]code: .[A-Z_]+./
   '
+  if [[ "${SISO_DIFF_MUTANT:-}" == baseline ]]; then echo $(( SECONDS - began + 1 )) > "$took"; fi
 }
 if (( ${#direct[@]} )); then
-  run_tests "${direct[@]}"
+  run_tests direct "${direct[@]}"
 fi
 # Keep checkout snapshots, cold CPU measurements and browser teardown free of competing tests.
 for test_file in "${isolated[@]}"; do
@@ -49,17 +55,17 @@ for test_file in "${isolated[@]}"; do
         git update-ref HEAD FETCH_HEAD ''
         git read-tree HEAD
       fi
-      run_tests "$test_file" ;;
+      run_tests "$test_file" "$test_file" ;;
     test/crucible/crucible.test.ts)
       # Exercise the gates on the read-only Bedrock checkout with its own slice layout.
       config="$RUNNER_TEMP/bedrock-crucible-$$.json"
       node -e 'const preset = require("./test/crucible/preset.json")
         preset.layout = require("./gates.config.json").layout
         console.log(JSON.stringify(preset))' > "$config"
-      NODE_DISABLE_COMPILE_CACHE=1 CRUCIBLE_REPO="$GITHUB_WORKSPACE" CRUCIBLE_CONFIG="$config" run_tests "$test_file" ;;
-    *) run_tests "$test_file" ;;
+      NODE_DISABLE_COMPILE_CACHE=1 CRUCIBLE_REPO="$GITHUB_WORKSPACE" CRUCIBLE_CONFIG="$config" run_tests "$test_file" "$test_file" ;;
+    *) run_tests "$test_file" "$test_file" ;;
   esac
 done
 if (( ${#remaining[@]} )); then
-  run_tests "${remaining[@]}"
+  run_tests remaining "${remaining[@]}"
 fi

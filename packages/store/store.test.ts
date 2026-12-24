@@ -28,6 +28,7 @@ test('SISO Store validates real starter-25-blocks.json with 0 findings and hires
   const written = JSON.parse(readFileSync(join(dir, 'modules.json'), 'utf8')) as { schema: string; modules: Array<{ id: string }> };
   assert.equal(written.schema, 'siso.modules/2');
   assert.equal(written.modules[0]?.id, 'ledger');
+  assert.equal(hireBlock(cat, 'ledger').block, 'ledger@0.1.0', 'with nowhere to write, it only says what it would hire');
 });
 
 test('blocks hired at the same moment by separate processes are all in modules.json', async (t) => {

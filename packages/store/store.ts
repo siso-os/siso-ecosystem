@@ -219,7 +219,7 @@ const HIRE_TRIES = 1_000;
 function addToGenome(genomeDir: string, pin: HiredModulePin): void {
   const file = join(genomeDir, 'modules.json');
   withPidLock(`${file}.lock`, HIRE_TRIES, () => {
-    const existing = existsSync(file) ? parseJson(readFileSync(file, 'utf8')) : { schema: 'siso.modules/2', modules: [] };
+    const existing = existsSync(file) ? parseJson(String(readFileSync(file))) : null;
     const mods: Record<string, unknown>[] = [];
     if (isRecord(existing) && Array.isArray(existing['modules'])) {
       for (const m of existing['modules']) {

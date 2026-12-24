@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { makeTmp } from '../../test-support/support.ts';
@@ -23,14 +23,26 @@ test('a live holder keeps the lock, a dead one loses it, and release leaves noth
   assert.equal(first.ok, true);
   assert.equal(readFileSync(path, 'utf8'), `${process.pid}\n`);
   assert.deepEqual(takePidLock(path), { ok: false, error: `pid ${process.pid} holds ${path}` });
-  if (first.ok) first.value();
-  for (const left of [`${deadPid()}\n`, '', 'not a pid\n']) {
+  if (first.ok) { first.value(); first.value(); } // let go twice: a file already gone is no error
+  for (const left of [`${deadPid()}\n`, '', 'not a pid\n', '0\n', '-1\n']) {
     writeFileSync(path, left);
     const next = takePidLock(path);
     assert.equal(next.ok, true, `left behind: ${JSON.stringify(left)}`);
     if (next.ok) next.value();
   }
   assert.deepEqual(readdirSync(dir), []);
+});
+
+test('a holder this user may not signal is alive, and a path that can never be a lock says why', (t) => {
+  const dir = makeTmp(t, 'pid-lock-odd'), said = (path: string): string => { const got = takePidLock(path); return got.ok ? 'taken' : got.error; };
+  writeFileSync(join(dir, 'init'), '1\n');
+  assert.equal(said(join(dir, 'init')), `pid 1 holds ${join(dir, 'init')}`);
+  mkdirSync(join(dir, 'folder'));
+  assert.match(said(join(dir, 'folder')), /^cannot take .*EISDIR/);
+  assert.match(said(join(dir, 'missing', 'lock')), /^cannot take .*ENOENT.* open /);
+  symlinkSync(join(dir, 'nowhere'), join(dir, 'dangling'));
+  assert.match(said(join(dir, 'dangling')), /changed hands 50 times without being free$/);
+  assert.deepEqual(readdirSync(dir).toSorted(), ['dangling', 'folder', 'init']);
 });
 
 test('a process that died while clearing a dead lock is a refusal that names the file to remove', (t) => {
@@ -96,5 +108,9 @@ for (let i = 0; i < 25; i++) withPidLock(lock, 4_000, () => {
   assert.throws(() => withPidLock(path, 1, () => { throw new Error('work failed'); }), /work failed/);
   assert.equal(existsSync(path), false);
   writeFileSync(path, `${process.pid}\n`);
-  assert.throws(() => withPidLock(path, 2, () => 'never'), /holds/);
+  const [stays] = await together(t, [[]], `
+const { withPidLock } = await import(${JSON.stringify(join(import.meta.dirname, 'pid-lock.ts'))});
+await go();
+try { withPidLock(${JSON.stringify(path)}, 2, () => 'never'); } catch (e) { process.stdout.write(e.message); }`);
+  assert.equal(stays, `pid ${process.pid} holds ${path} (tried 2 times)`);
 });
