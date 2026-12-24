@@ -17,6 +17,9 @@ test('a call without rules or without a command is refused; SISO_UNUSED=knip and
     assert.equal(r.status, 2, args.join(' '));
     assert.match(r.stderr, /^usage: siso-unused/);
   }
+  const stale = runTs(HERE, ['--config', 'knip.json', '--', knip, '--cache'], { cwd, env });
+  assert.deepEqual([stale.status, stale.stdout], [2, '']);
+  assert.match(stale.stderr, /without --cache/);
   const call = ['--config', 'knip.json', '--', knip, '--reporter', 'json'];
   const off = runTs(HERE, call, { cwd, env: { ...env, SISO_UNUSED: 'knip' } });
   assert.deepEqual([off.status, off.stdout, off.stderr], [1, 'knip --reporter json\n', 'told\n']);
