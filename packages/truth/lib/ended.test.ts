@@ -57,7 +57,7 @@ describe('exit 0 is a clean green only when every file ran to its end', () => {
     assert.match(says(cmd, `${sum}# files ended 1 of 1\n`), /^true /);
     assert.match(says(`${cmd} && ${cmd}`, `${sum}${sum}# files ended 1 of 1\n`), /^false node:test did not say/, 'two runs, two answers');
     assert.equal(pinTap('node --test a.test.ts && node --test a.test.ts'), `${cmd} && ${cmd}`);
-    assert.equal(tellEnds(cmd), `node --test --test-reporter=${join(import.meta.dirname, 'tap-ended.mjs')} a.test.ts`);
+    assert.equal(tellEnds(cmd), `node --test --test-reporter=${join(import.meta.dirname, '../bin/tap-ended.mjs')} a.test.ts`);
     for (const kept of ['node --test a.test.ts', 'node --test --test-reporter=spec a.test.ts', 'npm test']) assert.equal(tellEnds(kept), kept);
   });
 });

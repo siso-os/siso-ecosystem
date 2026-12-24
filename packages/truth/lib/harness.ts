@@ -31,7 +31,7 @@ const TAP_REPORTER = /(\bnode\b[^|;&]*?\s--test-reporter=)tap(?=\s|$)/g;
 const ENDED = /^# files ended (\d+) of (\d+)(?:, not (.+))?$/gmu;
 /** The same command, whose TAP also says which files ended (tap-ended.mjs). `runCmd` starts a command this way; its written form stays. */
 export const tellEnds = (cmd: string): string => {
-  const reporter = join(import.meta.dirname, 'tap-ended.mjs');
+  const reporter = join(import.meta.dirname, '../bin/tap-ended.mjs');
   const path = /^[\w@%+:,./-]+$/.test(reporter) ? reporter : `'${reporter.replaceAll("'", "'\\''")}'`;
   return cmd.replace(TAP_REPORTER, (_, before: string) => before + path);
 };
