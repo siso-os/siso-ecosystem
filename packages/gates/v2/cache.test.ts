@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { BATTERY_BASE, variants } from '../../../test/corpus/bypass-variants.ts';
 import { onePass } from '../../engine/index.ts';
 import { openContents, tidy, type cachePathOf } from './cache.ts';
@@ -58,6 +58,24 @@ test('a warm cache discards findings when the loaded JS analyzer changes at fixe
   utimesSync(worker, 1000, 1000);
   assert.equal(probe(kit, repo, { ...env, SISO_GATES_NO_CACHE: '1' }), 'live/host-changed');
   assert.equal(run(), 'live/host-changed');
+});
+
+test('no engine: exit 1 and a line that says it is the machine and what mends it; with one in the cache no network is needed', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'v2-no-engine-')), away = join(root, 'away.mjs');
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const kit = isolatedKit(root), repo = makeRepo(root);
+  writeFileSync(away, "globalThis.fetch = () => Promise.reject(new Error('no network'));\n");
+  const env = { ...process.env, XDG_CACHE_HOME: root, COUNTER: join(root, 'counter'), NODE_OPTIONS: `--import=${pathToFileURL(away).href}` };
+  const cli = [join(kit, 'packages/gates/bin/siso-gates.ts'), '--repo', repo];
+  const run = (): SpawnSyncReturns<string> => spawnSync(process.execPath, cli, { env, encoding: 'utf8' });
+  const none = run();
+  assert.equal(none.status, 1);
+  assert.match(none.stderr, /^FAIL gates: this machine has no engine: its binary could not be fetched \(no network\)\. That is the machine, not your code\. /);
+  assert.match(none.stderr, / Mend it: cd \S+ && node bin\/siso-one-pass\.ts fetch\n$/);
+  assert.doesNotMatch(none.stdout, /PASS|every gate clean/);
+  await engineIn(root);
+  const some = run();
+  assert.equal(some.status, 0, some.stdout + some.stderr);
 });
 
 test('scoped and full runs share entries across lanes without leaking other paths or evicting prior versions', async (t) => {

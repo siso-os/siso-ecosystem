@@ -22,6 +22,7 @@ function machine(t: TestContext): Machine {
   const root = makeTmp(t, 'launcher-fresh');
   const put = (path: string, body: string): void => putIn(root, { [path]: body });
   put('public/bin/siso-kit.ts', "export function main(): number { process.stdout.write('ran the kit\\n'); return 0; }\n");
+  put('public/bin/siso-one-pass.ts', "import { writeFileSync } from 'node:fs';\nwriteFileSync('node_modules/engine', String(process.argv[2]));\n");
   put('public/package.json', '{"type":"module"}');
   put('public/package-lock.json', '{}');
   put('public/.gitignore', 'node_modules\n');
@@ -59,6 +60,7 @@ test('a machine that never had the pinned kit gets it from the public repo, with
   assert.match(m.calls()[0] ?? '', /^ci --ignore-scripts /, 'no package script runs, as in the stamped CI job');
   assert.equal(m.calls()[1], 'rebuild @ast-grep/cli');
   assert.ok(existsSync(join(m.kit, 'node_modules/.bin')));
+  assert.equal(readFileSync(join(m.kit, 'node_modules/engine'), 'utf8'), 'fetch', 'the engine of the gates comes with the kit');
   const second = m.run();
   assert.deepEqual([second.code, second.out, second.err], [0, 'ran the kit\n', '']);
   assert.equal(m.calls().length, 2, 'the second run installs nothing');

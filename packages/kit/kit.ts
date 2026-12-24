@@ -159,7 +159,7 @@ ${runner}    timeout-minutes: 20
           path: .bedrock/node_modules
           key: bedrock-nm-\${{ runner.os }}-\${{ runner.arch }}-${ref}
       - if: steps.bedrock_store.outputs.hit != 'true' && steps.bedrock_cache.outputs.cache-hit != 'true'
-        run: cd .bedrock && npm ci --ignore-scripts && npm rebuild @ast-grep/cli
+        run: cd .bedrock && npm ci --ignore-scripts && npm rebuild @ast-grep/cli && node bin/siso-one-pass.ts fetch
       # Our own runner keeps it for the next check, before any code of this repo runs. Hosted runners cannot write there.
       # A full disk, or another check that was faster, only means this one keeps nothing. What nobody used for a day goes,
       # but never the four used last; so does half a copy that a cancelled check left behind.
