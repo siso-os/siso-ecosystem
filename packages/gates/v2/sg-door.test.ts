@@ -76,7 +76,8 @@ test('what it does not know is all for ast-grep to read, and it says what that w
   }
   writeFileSync(join(cwd, 'sgconfig.yml'), own + js);
   assert.match(same(cwd, ['src']), /^5 of 7 file/);
-  assert.match(String(Object.values(await toRead(join(cwd, 'src'), ['-c', '../sgconfig.yml', 'bad.ts']))[0]), /above this folder/);
+  const below = await toRead(join(cwd, 'src'), ['-c', '../sgconfig.yml', 'bad.ts']);
+  assert.match('why' in below ? below.why : 'known', /above this folder/);
   writeFileSync(join(cwd, 'rules/b.yml'), 'id: b\nlanguage: html\nrule:\n  kind: element\n');
   assert.match(await why('src'), /b\.yml: language "html"/);
   rmSync(join(cwd, 'rules/b.yml'));
