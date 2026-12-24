@@ -25,3 +25,9 @@ jobs:
           export PATH=$HOME/rt/rattle-x86_64-linux:$PATH; mkdir $HOME/p && cd $HOME/p && cargo-rattle new holds >/dev/null 2>&1; ls holds
           cp -r $GITHUB_WORKSPACE/packages/proved-skip/core/. holds/ && cd holds && time cargo-rattle prove
           node $GITHUB_WORKSPACE/packages/proved-skip/bin/race-holds.ts target/prove/bin/holds
+          mkdir $HOME/q && cd $HOME/q && cargo-rattle new holds >/dev/null 2>&1; cp -r $GITHUB_WORKSPACE/packages/proved-skip/core/. holds/ && cd holds && cargo-rattle prove
+          cp target/prove/bin/holds $HOME/holds-linux-x64; ls -l $HOME/holds-linux-x64; file $HOME/holds-linux-x64; ldd $HOME/holds-linux-x64 || true
+          sha256sum $HOME/p/holds/target/prove/bin/holds $HOME/holds-linux-x64
+          cp $HOME/holds-linux-x64 $HOME/stripped; strip $HOME/stripped; ls -l $HOME/stripped; sha256sum $HOME/stripped; cd .. ; cat holds/Cargo.toml holds/*.toml; ls -a holds
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: holds-linux-x64, path: ~/holds-linux-x64, if-no-files-found: error, retention-days: 7 }
