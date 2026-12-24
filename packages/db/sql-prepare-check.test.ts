@@ -104,9 +104,15 @@ test('REAL PG16: renamed column and reverse schema fail, rollback stays safe for
 
 const IMAGE = 'postgres:18-bookworm'
 const docker = (...args: string[]) => spawnSync('docker', args, { encoding: 'utf8' })
-const pg18 = docker('image', 'inspect', '--format', '{{.Id}}', IMAGE).status === 0
+const present = (): boolean => docker('image', 'inspect', '--format', '{{.Id}}', IMAGE).status === 0
+// A GitHub machine starts empty and this is the only test that needs the image, so it is fetched here, by digest, and not in every job.
+if (process.env['GITHUB_ACTIONS'] === 'true' && !present()) {
+  const pinned = 'postgres@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35'
+  const from = [pinned, `mirror.gcr.io/library/${pinned}`].find((image) => docker('pull', '-q', image).status === 0)
+  if (from) docker('tag', from, IMAGE)
+}
 test('REAL PG18 (local image, no network): the same breaks fail and the same safe change passes', async () => {
-  assert.ok(pg18, `${IMAGE} must be present locally (docker pull it once; a test never pulls): a required host image, never a skip`)
+  assert.ok(present(), `${IMAGE} must be present locally (docker pull it once; a test never pulls on your machine): a required host image, never a skip`)
   const name = `siso-bedrock-pg18-${process.pid}`
   const run = docker('run', '-d', '--rm', '--network', 'none', '--name', name, '-e', 'POSTGRES_HOST_AUTH_METHOD=trust',
     '--tmpfs', '/var/lib/postgresql:rw', IMAGE, '-c', 'fsync=off', '-c', 'synchronous_commit=off')
