@@ -7,7 +7,7 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, write
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { deserialize, serialize } from 'node:v8';
-import { field, parseJson } from '../contract/contract.api.ts';
+import { field, mapBounded, parseJson } from '../contract/contract.api.ts';
 import { makeTmp, must, put, ROOT, type Ran } from '../../test-support/harness.ts';
 import { KNOWN } from './kept-knip.ts';
 
@@ -167,6 +167,6 @@ test('without a word where, readings go under the home folder, and nowhere from 
   t.after(() => { Object.assign(process.env, own); });
   put(repo, FX);
   const envs: readonly Readonly<Record<string, string>>[] = [{}, { SISO_LIVE_OFF: '1' }, { GITHUB_ACTIONS: 'true' }];
-  await Promise.all(envs.map((env, i) => run(DOOR, [KNIP, '--no-progress'], repo, { HOME: homes[i] ?? '', ...env })));
+  await mapBounded([...envs.entries()], 3, ([i, env]) => run(DOOR, [KNIP, '--no-progress'], repo, { HOME: homes[i] ?? '', ...env }));
   assert.deepEqual(homes.map((h) => existsSync(join(h, '.cache/siso-knip'))), [true, false, false]);
 });

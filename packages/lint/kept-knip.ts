@@ -20,10 +20,10 @@ type Resolve = (specifier: string, from: string) => Meant | undefined;
 interface Principal {
   resolveModule: Resolve; readonly isReportExports: boolean; readonly skipExportsAnalysis: ReadonlySet<string>;
   readonly fileManager: { getCompiler(f: string, ext: string): unknown; loadSourceText(f: string): unknown };
-  init(): void; reconcileCache(): void; getCachedFile(f: string): object | undefined;
-  analyzeSourceFile(f: string, text: string, options: Obj, ownUse: unknown, parsed?: unknown, kept?: unknown): Obj;
+  init: (this: Principal) => void; reconcileCache: (this: Principal) => void; getCachedFile: (this: Principal, f: string) => Obj | undefined;
+  analyzeSourceFile: (this: Principal, f: string, text: string, options: Obj, ownUse: unknown, parsed?: unknown, kept?: unknown) => Obj;
 }
-interface Worker { registerVisitors(o: { readonly registeredPlugins: ReadonlySet<string> }): void }
+interface Worker { registerVisitors: (this: Worker, o: { readonly registeredPlugins: ReadonlySet<string> }) => void }
 export interface Insides {
   readonly principal: Principal; readonly worker: Worker; readonly parse: (f: string, text: string) => unknown;
   /** The code of knip and of the parser, and all else that is the same for a whole run. */
@@ -59,11 +59,9 @@ const written = (v: unknown): string => serialize(v).toString('latin1');
 const sumOf = (name: string, r: Omit<Reading, 'sum'>): string => hash('sha1', Buffer.concat([Buffer.from(`${name}\0${r.root}\0${r.about}\0`), r.body]));
 
 function readPart(path: string): ReadonlyMap<string, Reading> {
-  try {
-    const all: unknown = deserialize(readFileSync(path));
-    if (all instanceof Map) return all as Map<string, Reading>;
-  } catch { /* another run made room, or the part is damaged */ }
-  return new Map();
+  let all: unknown;
+  try { all = deserialize(readFileSync(path)); } catch { return new Map(); } // another run made room, or the part is damaged
+  return all instanceof Map ? all as Map<string, Reading> : new Map<string, Reading>();
 }
 /** Whole or not at all: beside its place first. */
 function writePart(dir: string, name: string, all: ReadonlyMap<string, Reading>): void {
