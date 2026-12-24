@@ -189,7 +189,8 @@ test('a thousand planted mistakes, every rule, in odd places: none is missed', a
   const lines = (s: string): string[] => s.split('\n').toSorted();
   assert.match(door.stderr, /^siso-ast-grep: \d+ of \d+ file\(s\) for ast-grep to read\n/);
   assert.deepEqual([door.status, lines(door.stdout)], [1, lines(itself.stdout)]);
-  const { plain, unread, ox, alone } = await both(repo), hits = new Set([...[...plain].map((r) => r.replace(/:\d+ /, ' ')), ...ox.map((f) => `${f.file} ${f.rule}`)]);
+  const { plain, unread, ox, alone } = await both(repo);
+  const hits = new Set([...[...plain].map((r) => r.replace(/:\d+ /, ' ')), ...ox.map((f) => `${f.file} ${f.rule}`)]);
   const found = [...planted].filter(([f, p]) => hits.has(`${f} ${p.rule}`));
   const by = (list: readonly string[]): Record<string, number> =>
     Object.fromEntries(Object.keys(PLACES).map((p) => [p, list.filter((f) => planted.get(f)?.place === p).length]));
