@@ -553,7 +553,7 @@ const MEASURES_ALL = /^node bin\/siso-diff-mutants\.ts --base "\$DIFF_BASE" --me
 /** The queue measures with the same step, from the commit the plan named for all its shares. */
 const QUEUE_BASE = /^ +DIFF_BASE: \$\{\{ needs\.plan\.outputs\.base \}\}$/m, QUEUE_MEASURES = /^ +- \*measure-share$/m;
 /** A green run lands what stands before it, so it asks for the answer of each release among that, and whether the rule still stands. */
-const ASKS_RELEASES = /^node bin\/siso-flywheel-fresh\.ts releases-ahead --shas "\$RELEASES_AHEAD" --rule "\$PLANNED_RULE"$/m;
+const ASKS_RELEASES = /^node bin\/siso-flywheel-fresh\.ts releases-ahead --shas "\$RELEASES_AHEAD" --rule "\$PLANNED_RULE" --group-ref "\$GROUP_REF"$/m;
 const RELEASES_READ = /^ +RELEASES_AHEAD: \$\{\{ needs\.plan\.outputs\.releases_ahead \}\}\n +PLANNED_RULE: \$\{\{ needs\.plan\.outputs\.rule \}\}$/m;
 const PROVES_ALL = /\bprove:verify-live -- --jobs \d+ --shard \$\{\{ matrix\.shard \}\}$/m;
 const PROVE_CHECK = /^node packages\/truth\/bin\/siso-prove\.ts --repo \. --check$/m;
@@ -622,7 +622,8 @@ function disabledJobs(file: string, text: string, jobs: ReturnType<typeof workfl
     const cond = fieldValue(step.fields, 'if'), coe = fieldValue(step.fields, 'continue-on-error'), shell = fieldValue(step.fields, 'shell');
     const off = (message: string, fix: string): void => { out.push(finding('workflow-lock', 'workflow/job-disabled', file, step.line, message, fix)); };
     const planning = cond === "github.event_name == 'pull_request' || github.event_name == 'merge_group'" && step.runs.some((r) => PLAN_STEP.test(r.text));
-    const scoring = drafts && cond === 'github.event.pull_request.draft != true' && step.runs.some((r) => [SCORES_ALL, ASKS_RELEASES].some((s) => s.test(uncommented(r.text))));
+    const last = (run: string): boolean => SCORES_ALL.test(run) || ASKS_RELEASES.test(run);
+    const scoring = drafts && cond === 'github.event.pull_request.draft != true' && step.runs.some((r) => last(uncommented(r.text)));
     if (cond !== null && cond !== '${{ !cancelled() }}' && !planning && !scoring) {
       off(`a required step runs only \`if: ${cond}\`.`, 'drop the step condition; a required step always runs in its job.');
     }

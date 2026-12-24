@@ -131,7 +131,8 @@ test('a release that lands on main while a change is open is not the change’s 
   assert.deepEqual([plan.blocked, plan.versionChanged, plan.planeChanged], [false, false, false]);
   assert.match(planCertification(dir, opened).reason, /already tagged/, 'the old question blamed the change');
   const workflow = readFileSync(new URL('../.github/workflows/verify.yml', import.meta.url), 'utf8');
-  assert.deepEqual([...new Set(workflow.match(/(?<=DIFF_BASE: )\$\{\{[^}]*\}\}/g))], ["${{ github.event.merge_group.base_sha || 'HEAD^1' }}", '${{ needs.plan.outputs.base }}']);
+  const bases = new Set(workflow.match(/(?<=DIFF_BASE: )\$\{\{[^}]*\}\}/g));
+  assert.deepEqual([...bases], ['${{ needs.plan.outputs.base }}', "${{ github.event.merge_group.base_sha || 'HEAD^1' }}"]);
 });
 
 test('buildRunRecord and verifyArtifact: valid passes; wrong sha, tampered record/receipt, blocked, plane or sig fail', async (t) => {
@@ -315,23 +316,25 @@ test('a queue run answers for what lands with it: its own lines under ALLGREEN, 
 
 test('the plan writes the base and the releases ahead by the rule GitHub names, and takes no answer for the wider one', async (t) => {
   const { dir, main: base, shas } = queueOfFive(t), [, one = '', , two = '', last = ''] = shas, file = join(dir, 'gh-out');
-  const asked: string[] = [];
+  git(dir, 'update-ref', 'refs/remotes/origin/try/one', base);
+  const of = ['--group-ref', 'refs/heads/try/one'], asked: string[] = [];
   const said = async (answer: unknown, ...more: string[]): Promise<string[]> => {
     writeFileSync(file, '');
     const args = ['plan', '--repo', dir, '--base', two, '--head', last, '--github-output', file, ...more];
     assert.equal(await main(args, (path) => { asked.push(path); return Promise.resolve(answer); }), 0);
     return readFileSync(file, 'utf8').split('\n').filter((l) => /^(?:base|releases_ahead|certify|rule)=/.test(l));
   };
-  assert.deepEqual(await said(ruleSays('ALLGREEN'), '--main', base), ['certify=false', `base=${two}`, 'releases_ahead=', 'rule=ALLGREEN']);
+  assert.deepEqual(await said(ruleSays('ALLGREEN'), ...of), ['certify=false', `base=${two}`, 'releases_ahead=', 'rule=ALLGREEN']);
   for (const wide of [null, [], ruleSays(), ruleSays('ALLGREEN', 'ALLGREEN'), { message: 'no' }]) {
-    assert.deepEqual(await said(wide, '--main', base), ['certify=false', `base=${base}`, `releases_ahead=${one} ${two}`, 'rule=']);
+    assert.deepEqual(await said(wide, ...of), ['certify=false', `base=${base}`, `releases_ahead=${one} ${two}`, 'rule=']);
   }
-  assert.deepEqual((await said(ruleSays('HEADGREEN'), '--main', base)).slice(1), [`base=${base}`, `releases_ahead=${one} ${two}`, 'rule=HEADGREEN']);
-  assert.deepEqual([...new Set(asked)], ['rules/branches/main']);
+  assert.deepEqual((await said(ruleSays('HEADGREEN'), ...of)).slice(1), [`base=${base}`, `releases_ahead=${one} ${two}`, 'rule=HEADGREEN']);
+  assert.deepEqual([...new Set(asked)], ['rules/branches/try%2Fone'], 'the queue of the branch the group is for');
+  assert.equal(await main(['plan', '--repo', dir, '--base', two, '--group-ref', 'refs/tags/v1.0.0'], () => assert.fail('no branch')), 2);
   asked.length = 0;
   assert.deepEqual(await said(null), ['certify=false', `base=${two}`, 'releases_ahead=', 'rule=']);
   assert.deepEqual(asked, [], 'a pull request asks nobody');
-  assert.equal(await queueRule(() => Promise.resolve(ruleSays('HEADGREEN'))), 'HEADGREEN');
+  assert.equal(await queueRule('main', () => Promise.resolve(ruleSays('HEADGREEN'))), 'HEADGREEN');
 });
 
 const R1 = '1'.repeat(40), R2 = '2'.repeat(40);
@@ -380,13 +383,14 @@ test('a change behind releases waits for each of them, and never lands past one 
   assert.equal(await wait(['v3.29.0'], () => assert.fail('not a commit')), "'v3.29.0' is not a commit");
 });
 
-const ruleSays = (...names: string[]): unknown => [{ type: 'deletion' }, ...names.map((grouping_strategy) => ({ type: 'merge_queue', parameters: { grouping_strategy } }))];
+const ruleSays = (...names: string[]): unknown => [{ type: 'deletion' },
+  ...names.map((grouping_strategy) => ({ type: 'merge_queue', parameters: { grouping_strategy } }))];
 
 test('a run that measured its own lines only is red when the queue has another rule at its end, or nobody can say which', async () => {
   let pauses = 0;
   const at = (planned: string, ...answers: unknown[]): Promise<string | null> => {
     pauses = 0;
-    return ruleStands(planned, (path) => {
+    return ruleStands(planned, 'main', (path) => {
       assert.equal(path, 'rules/branches/main');
       return Promise.resolve(answers.length > 1 ? answers.shift() : answers[0]);
     }, () => { pauses++; return Promise.resolve(); });
@@ -399,17 +403,18 @@ test('a run that measured its own lines only is red when the queue has another r
   assert.match(await at('ALLGREEN', null) ?? '', /is '' now/, 'unreadable to the end');
   assert.equal(pauses, 3);
   assert.match(await at('ALLGREEN', ruleSays()) ?? '', /is '' now/, 'no queue any more');
-  for (const wide of ['HEADGREEN', '']) assert.equal(await ruleStands(wide, () => assert.fail('it measured from main')), null);
+  for (const wide of ['HEADGREEN', '']) assert.equal(await ruleStands(wide, 'main', () => assert.fail('it measured from main')), null);
 });
 
 test('releases-ahead: 0 for none and for green ones, 1 behind a red one or under another rule, 2 when it was told too little', async () => {
   const green = (path: string): Promise<unknown> => Promise.resolve(path === 'rules/branches/main' ? ruleSays('HEADGREEN')
     : { check_runs: [check(path.split('/')[1] ?? '', path.includes(R1) ? 'success' : 'failure')] });
-  const run = (shas: string, rule: string): Promise<number> => main(['releases-ahead', '--shas', shas, '--rule', rule], green);
+  const run = (shas: string, rule: string): Promise<number> =>
+    main(['releases-ahead', '--shas', shas, '--rule', rule, '--group-ref', 'refs/heads/main'], green);
   assert.equal(await run('', ''), 0);
   assert.equal(await run(R1, 'HEADGREEN'), 0);
   assert.equal(await run(`${R1} ${R2}`, 'HEADGREEN'), 1);
   assert.equal(await run(R1, 'ALLGREEN'), 1);
-  assert.equal(await main(['releases-ahead', '--shas', R1], green), 2);
-  assert.equal(await main(['releases-ahead', '--rule', ''], green), 2);
+  assert.equal(await main(['releases-ahead', '--shas', R1, '--rule', ''], green), 2);
+  assert.equal(await main(['releases-ahead', '--rule', '', '--group-ref', ''], green), 2);
 });
