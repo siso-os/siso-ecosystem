@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   race:
-    runs-on: ubuntu-24.04
+    runs-on: macos-15 # ubuntu-24.04 passed at 21:20Z on 24 Dec
     timeout-minutes: 40
     env:
       TZ: UTC
