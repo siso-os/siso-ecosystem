@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
-import { describe, test } from 'node:test';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, describe, test } from 'node:test';
+import { runSuite } from '../../testloop/index.ts';
 import { harnessVerdict, pinTap } from './harness.ts';
+import { runCmd } from './run.ts';
 
 const COLD_CMD = 'TZ=UTC node bin/siso-test.ts --mode=cold --concurrency=4';
 const CACHED_CMD = 'TZ=UTC node bin/siso-test.ts --concurrency=4';
@@ -96,4 +101,35 @@ test('pinTap: a node --test verifier reports TAP on every Node; its own reporter
   assert.equal(pinTap('"/usr/bin/node" --test'), '"/usr/bin/node" --test --test-reporter=tap');
   for (const kept of ['node --test --test-reporter=dot a.test.ts', 'node --test-reporter=spec --test a.test.ts', COLD_CMD, 'npm test'])
     assert.equal(pinTap(kept), kept);
+});
+
+/** What each planted file holds beside one test that passes, and what a clean green makes of it. */
+const PLANTS: Readonly<Record<string, readonly [text: string, reason: RegExp]>> = {
+  passes: ["test('b', () => {});", /^true 2\/2 passed/],
+  fails: ["test('b', () => { throw new Error('planted'); });", /^false node:test summary shows 1 fail/],
+  skipped: ["test('b', { skip: 'planted' }, () => {});", /^false node:test summary shows 1 skipped/],
+  pending: ["test('b', { todo: 'planted' }, () => {});", /^false node:test summary shows 1 todo/],
+  'skipped-suite': ["describe('s', { skip: 'planted' }, () => { test('b', () => {}); });", /^false node:test left out s /],
+  'pending-suite': ["describe('s', { todo: 'planted' }, () => { test('b', () => {}); });", /^false node:test summary shows 1 todo/],
+  'suite-within': ["describe('o', () => { test('a', () => {}); describe('s', { skip: 'planted' }, () => {}); });", /^false node:test left out s /],
+  'looks-skipped': ["describe('x # SKIP', () => { test('y # TODO', () => { console.log('ok 1 - z # SKIP'); }); });", /^true 2\/2 passed/],
+};
+describe('the prover and siso-test call the same file a clean green', { concurrency: 4 }, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'siso-harness-')), names = Object.keys(PLANTS);
+  after(() => { rmSync(dir, { recursive: true, force: true }); });
+  writeFileSync(join(dir, 'package.json'), '{"type":"module"}');
+  for (const [name, [text]] of Object.entries(PLANTS)) {
+    writeFileSync(join(dir, `${name}.test.ts`), `import { describe, test } from 'node:test';\nvoid describe;\ntest('mine', () => {});\n${text}\n`);
+  }
+  const suite = runSuite({ root: dir, mode: 'cold', changed: false, base: 'HEAD', concurrency: 2, timeoutMs: 20_000, isolation: 'process', trace: 'off',
+    files: names.map((n) => `${n}.test.ts`) });
+  // Spec does not mark what a test prints, so there a print that looks like the mark is red too: the safe side, and TAP is what is pinned.
+  const cases = Object.entries(PLANTS).flatMap(([name, [, want]]) =>
+    (name === 'looks-skipped' ? ['tap'] : ['tap', 'spec']).map((r) => ({ name, want, reporter: r })));
+  for (const { name, want, reporter } of cases) test(`${name}, read from ${reporter}`, async () => {
+    const cmd = `node --test --test-reporter=${reporter} ${name}.test.ts`, r = await runCmd(cmd, { cwd: dir, env: process.env, timeoutMs: 20_000 });
+    const v = harnessVerdict(cmd, r.out), other = (await suite).files.find((f) => f.file === `${name}.test.ts`);
+    assert.match(`${v.ok} ${v.reason}`, want, r.out);
+    assert.equal(v.ok, other?.status === 'pass', `siso-test says ${other?.status}`);
+  });
 });
