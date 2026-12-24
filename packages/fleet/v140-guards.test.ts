@@ -1,4 +1,4 @@
-// Killing tests for v1.4.0 battle-train guards: BL-001 --changed, BL-002 topology role scoping,
+// Killing tests for v1.4.0 battle-train guards: BL-001 --changed (BL-002 is in topology-roles.test.ts),
 // BL-005 SCARS.json machineGuard T3 gate, BL-010 template URL/hex-alpha email scan, and siso-kb --corpus.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -10,22 +10,6 @@ import { scanText } from '../../bin/siso-oss-check.ts';
 import { runV2 } from '../gates/index.ts';
 import { query } from '../kb/index.ts';
 import { gitRun } from './worktree-spawn.ts';
-
-test('SCAR-003 BL-002: capability-not-role ignores non-auth topology enums while catching real auth role checks', async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'siso-bl002-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  mkdirSync(join(dir, 'packages/app'), { recursive: true });
-  const words = 'worker node replica cluster host pod relay aria slot html dom element button input server broker peer'.split(' ');
-  const each = words.map((w) => `export const ${w} = (${w}Role: string): boolean => ${w}Role === 'leaf';\n`).join('');
-  const topoCode = "export const ok = (workerRole: string, node: { role: string }): boolean => "
-    + "workerRole === 'leaf' && node.role === 'primary';\n";
-  writeFileSync(join(dir, 'packages/app/topo.ts'), topoCode + each);
-  writeFileSync(join(dir, 'packages/app/auth.ts'), "export const bad = (user: { role: string }): boolean => user.role === 'admin';\n");
-  const r = await runV2({ repo: dir, today: '2026-12-10' });
-  const hits = r.findings.filter((f) => f.rule === 'role-check');
-  assert.equal(hits.some((f) => f.file.endsWith('topo.ts')), false);
-  assert.equal(hits.some((f) => f.file.endsWith('auth.ts')), true);
-});
 
 test('BL-005: SCARS.json T3 gate fails on missing machineGuard or missing safeToDeleteWhen, passes when valid', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'siso-bl005-'));

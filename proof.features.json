@@ -2682,12 +2682,14 @@
    "id": "gates.v140-battle-guards",
    "paths": [
     "SCARS.json",
-    "packages/fleet/v140-guards.test.ts"
+    "packages/fleet/v140-guards.test.ts",
+    "packages/fleet/topology-roles.test.ts"
    ],
    "verifier": [
     "node",
     "--test",
-    "packages/fleet/v140-guards.test.ts"
+    "packages/fleet/v140-guards.test.ts",
+    "packages/fleet/topology-roles.test.ts"
    ],
    "planted": [
     {

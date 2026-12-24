@@ -15,7 +15,7 @@
     {
       "id": "SCAR-002",
       "title": "Mega-prompts and scratch-folder double-work burning 3x-8x tokens",
-      "machineGuard": "packages/fleet/fleet-git.test.ts",
+      "machineGuard": "packages/fleet/fleet.test.ts",
       "safeToDeleteWhen": "Harness enforces <=12-file worktree isolation by default across all builders.",
       "plant": {
         "file": "packages/fleet/scope.ts",
@@ -26,7 +26,7 @@
     {
       "id": "SCAR-003",
       "title": "Non-auth topology role enums tripping capability-not-role gate",
-      "machineGuard": "packages/fleet/v140-guards.test.ts",
+      "machineGuard": "packages/fleet/topology-roles.test.ts",
       "safeToDeleteWhen": "Type-aware auth-boundary taint analysis replaces lexical identifier matching.",
       "plant": {
         "file": "packages/scan/pass.ts",
