@@ -29,7 +29,8 @@
   "packages/db/sql-prepare-check.test.ts": 6047,
   "packages/db/sql-safety-gate.test.ts": 3500,
   "packages/deploy/bwrap-sandbox.test.ts": 5795,
-  "packages/deploy/pull-deploy.test.ts": 9374,
+  "packages/deploy/pull-deploy-real.test.ts": 9000,
+  "packages/deploy/pull-deploy.test.ts": 330,
   "packages/deploy/rehearsal.test.ts": 7530,
   "packages/deploy/release-gate.test.ts": 3316,
   "packages/deploy/swarm-and-shadow.test.ts": 7965,
@@ -60,7 +61,8 @@
   "packages/kit/kit.test.ts": 10872,
   "packages/kit/module-pr.test.ts": 7776,
   "packages/kit/skills.test.ts": 6070,
-  "packages/packs/packs.test.ts": 14689,
+  "packages/packs/packs-births.test.ts": 14000,
+  "packages/packs/packs.test.ts": 600,
   "packages/packs/universal-starter.test.ts": 2828,
   "packages/radar/test/radar.test.ts": 4506,
   "packages/shadow/api-parity-gate.test.ts": 34801,
@@ -96,6 +98,7 @@
   "test/siso-kit-sync-safe.test.ts": 8556,
   "test/siso-test.test.ts": 9628,
   "test/siso-ui.test.ts": 7272,
-  "test/sql-typegen.test.ts": 6355,
+  "test/sql-typegen-real.test.ts": 6200,
+  "test/sql-typegen.test.ts": 160,
   "test/survivors-and-locks.test.ts": 73080
 }

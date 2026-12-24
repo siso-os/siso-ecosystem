@@ -61,7 +61,8 @@
     "packages/deploy/mediamtx-double.ts": 4,
     "packages/deploy/mediamtx-loopback.test.ts": 2,
     "packages/deploy/mediamtx-loopback.ts": 5,
-    "packages/deploy/pull-deploy.test.ts": 60,
+    "packages/deploy/pull-deploy-real.test.ts": 33,
+    "packages/deploy/pull-deploy.test.ts": 27,
     "packages/deploy/pull-deploy.ts": 91,
     "packages/deploy/rehearsal.test.ts": 17,
     "packages/deploy/release-gate.test.ts": 18,
@@ -219,7 +220,8 @@
     "test/siso-kb.test.ts": 11,
     "test/siso-kit-sync-safe.test.ts": 22,
     "test/siso-ui.test.ts": 44,
-    "test/sql-typegen.test.ts": 43,
+    "test/sql-typegen-real.test.ts": 28,
+    "test/sql-typegen.test.ts": 16,
     "test/survivors-and-locks.test.ts": 14
   }
 }
