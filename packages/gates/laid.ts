@@ -113,6 +113,7 @@ export function readLaid(repo: string): Laid {
       return { own: all.filter((f) => !out.has(f)), out: [...out] };
     },
     line: (out) => {
+      if (problems.length) return `not ours: ${out.length} finding(s) set aside on a list nobody has proven, so this run is red`;
       const unsafe = out.filter((f) => f.rule.startsWith('security/')).length;
       return `not ours: ${out.length} finding(s)${unsafe ? ` (${unsafe} of them security/*)` : ''} left out, on what ${g.by} ${pin.version} laid here and nobody changed: ${files.size} files`
         + (changed ? `; ${changed} more were changed here and are checked like your own` : '');

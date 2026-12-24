@@ -113,6 +113,7 @@ test('a path put on the list by hand is red, also when the version on the list g
   assert.match(readLaid(dir).problems[0]?.message ?? '', / with 2 files, now [0-9a-f]{16} with 3/);
   listed(dir, 'src/mine.ts', { kit: '0123456789abcdef' });
   assert.deepEqual(problems(dir), ['laid/not-the-pinned-list']);
+  assert.match(readLaid(dir).line([]), /set aside on a list nobody has proven, so this run is red$/);
   sync(dir);
   assert.deepEqual(problems(dir), ['laid/not-the-pinned-list'], 'a sync of the kit pins no list');
   put(dir, { [LIST]: '{}' });
