@@ -228,6 +228,17 @@ function walkAll(root: string, rel = ''): string[] {
 // --- running
 export interface RunResult {
   readonly code: number | null; readonly timedOut: boolean; readonly ms: number; readonly tail: string; readonly failure?: string
+  /** The first failed test's own `error:` lines, which `tail` has lost when many tests ran after it. */
+  readonly why?: string
+}
+
+/** Lines of the first `error:` value in a TAP report, up to the key after it: at most 15, of 300 characters each. */
+export function errorBlock(tap: string): string {
+  const lines = tap.split('\n'), at = lines.findIndex((l) => /^\s*error: /.test(l))
+  if (at < 0) return ''
+  const deep = (l: string): number => l.search(/\S|$/), own = deep(lines[at] ?? '')
+  const end = lines.findIndex((l, i) => i > at && l.trim() !== '' && deep(l) <= own)
+  return lines.slice(at, end < 0 ? undefined : end).slice(0, 15).map((l) => l.slice(0, 300)).join('\n')
 }
 
 const FAST_KILL_RE = /AssertionError|ERR_ASSERTION|^\s*not ok \d+ - /m
@@ -238,7 +249,7 @@ export function runGroup(argv: readonly string[], cwd: string, env: NodeJS.Proce
   durations?: Map<string, number>): Promise<RunResult> {
   return new Promise((done) => {
     const started = performance.now(), [cmd = '', ...args] = argv
-    let tail = '', failure = '', timedOut = false, killedEarly = false, settled = false, partial = ''
+    let tail = '', failure = '', from = '', timedOut = false, killedEarly = false, settled = false, partial = ''
     let block: { ms: number; loc: string } | null = null
     const scan = (b: Buffer): void => {
       if (durations === undefined) return
@@ -268,11 +279,13 @@ export function runGroup(argv: readonly string[], cwd: string, env: NodeJS.Proce
       settled = true
       clearTimeout(timer)
       killGroup()
-      done({ code: killedEarly ? 1 : code, timedOut, ms: Math.round(performance.now() - started), tail, ...(failure ? { failure } : {}) })
+      const red = failure ? { failure, why: errorBlock(from) } : {}
+      done({ code: killedEarly ? 1 : code, timedOut, ms: Math.round(performance.now() - started), tail, ...red })
     }
     const keep = (b: Buffer): void => {
       const text = `${tail}${b.toString('utf8')}`
-      failure ||= /^\s*not ok \d+ - (.+)$/m.exec(text)?.[1] ?? ''
+      const red = failure ? null : /^\s*not ok \d+ - (.+)$/m.exec(text)
+      if (red !== null) { failure = red[1] ?? ''; from = text.slice(red.index) } else if (failure && from.length < 20_000) from += b.toString('utf8')
       tail = text.slice(-4000)
       if (stopOnFail && !killedEarly && (failure || FAST_KILL_RE.test(tail))) { killedEarly = true; killGroup() }
     }
@@ -562,7 +575,7 @@ export async function measure(o: Options, env: NodeJS.ProcessEnv = process.env):
       Math.max(o.timeoutMs ?? 0, BASELINE_TIMEOUT_MS), false, fileMs)
     if (b.timedOut || b.code !== 0) {
       throw new UsageError(`baseline is red (${b.timedOut ? 'timed out' : `exit ${b.code ?? 'signal'}`}) for ${needed.join(' ')}: `
-        + `fix the tests before measuring mutants\n${b.failure ?? ''}\n${b.tail.trim().split('\n').slice(-12).join('\n')}`)
+        + `fix the tests before measuring mutants\n${b.failure ?? ''}\n${b.why ?? ''}\n${b.tail.trim().split('\n').slice(-12).join('\n')}`)
     }
     const baseline = { tests: needed, ms: b.ms }
     const timeoutMs = mutantTimeout(o.timeoutMs, b.ms) // the probes' limit: the whole baseline as one test
