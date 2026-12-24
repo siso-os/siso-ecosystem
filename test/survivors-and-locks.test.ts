@@ -161,9 +161,8 @@ describe('prove-anti-forge: receipts a re-hash cannot refresh', () => {
   /** A repo with a plain receipt for each feature, minted once (three verifier runs a feature) and copied for each case that starts there. */
   const plain = new Map<unknown, string>();
   const minted = (features: Readonly<Record<string, unknown>> = FEATURES): string => {
-    let from = plain.get(features);
-    if (from === undefined) {
-      from = fresh();
+    const from = plain.get(features) ?? fresh();
+    if (!plain.has(features)) {
       writeFileSync(join(from, 'proof.features.json'), JSON.stringify(features));
       for (const f of parseFeatures(features)) mint(from, f, opts);
       plain.set(features, from);
