@@ -262,6 +262,10 @@ async function start(cmd: readonly string[], ready: string, cwd: string, log: st
     endGroup(child.pid, 'SIGTERM');
     await Promise.race([ended, wait(1000, undefined, { ref: false })]);
     endGroup(child.pid, 'SIGKILL');
+    // The signal is only sent here: on a busy machine the next server starts before this one is gone.
+    for (const end = performance.now() + 10_000; endGroup(child.pid, 0); await wait(5)) {
+      if (performance.now() > end) throw new Error('race: a server is still there 10 s after it was killed');
+    }
   };
   const until = performance.now() + 30_000;
   for (let last = false; !last; await wait(10)) {
