@@ -189,16 +189,17 @@ test('packs: runs beside each other lose nothing, many become one, and a changed
   assert.equal(openPacks(dir).get(key(7)), null);
 });
 
-test('contents: a settled file is not read again, and an edit that keeps its size and mtime is still seen', async (t) => {
+test('contents: a settled file is not read again, and an edit that keeps its size and mtime is still seen', (t) => {
   const root = mkdtempSync(join(tmpdir(), 'v2-contents-')), dir = join(root, 'cache/key'), file = join(root, 'a.ts');
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  const once = (): string => { const c = openContents(dir, root), hash = c.of('a.ts'); c.save(); return hash; };
+  let later = 0;
+  const once = (): string => { const c = openContents(dir, root, () => Date.now() + later), hash = c.of('a.ts'); c.save(); return hash; };
   writeFileSync(file, 'one'); utimesSync(file, 1000, 1000);
   const one = once();
   writeFileSync(file, 'two'); utimesSync(file, 1000, 1000);
   const two = once();
   assert.notEqual(two, one, 'a file just touched is read every time');
-  await new Promise((done) => { setTimeout(done, 2100); });
+  later = 2100;
   assert.equal(once(), two);
   const kept = readdirSync(join(root, 'cache')).find((n) => n.startsWith('.contents-'));
   assert.ok(kept);
