@@ -1,8 +1,10 @@
 {
-  "release": "one-pass-dev",
+  "release": "one-pass-d8aed8d60390",
   "source": "d8aed8d60390672d8b5eada19ec5feb8ae052ed996e944a09c7ac7cadab474f2",
   "twins": "3d769fe49f0ffbd7f39a841ca6487d7fd8c0e0b58240407410542e25ffb080bd",
   "binaries": {
-    "darwin-arm64": "1a7d0e6dad1d13545c26f14f09eb0f4aef3c08ce29c1aceea0a6b28bbe11d56e"
+    "darwin-arm64": "1a7d0e6dad1d13545c26f14f09eb0f4aef3c08ce29c1aceea0a6b28bbe11d56e",
+    "linux-arm64": "763e4bd85be4f3559270fe50d3152caf8006b2118b55e3ceb980e3471bec868c",
+    "linux-x64": "5e2a0d497a40dba559b94b15e74454979e4479f22dde9e41266f5a70f241ae29"
   }
 }
