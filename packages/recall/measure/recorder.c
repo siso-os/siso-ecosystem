@@ -297,6 +297,7 @@ static int has_number(const char *b, size_t n) { return memmem(b, n, "$$", 2) ||
 static void number_in(const char *path) {
   static char b[1 << 20]; struct stat st; int fd; if (stat(path, &st) || !S_ISREG(st.st_mode) || (fd = open(path, O_RDONLY | O_CLOEXEC)) < 0) return;
   ssize_t n = read(fd, b, sizeof b); close(fd);
+  if (n >= 4 && (!memcmp(b, ELFMAG, 4) || !strcmp(path, "/etc/ld.so.cache"))) return; // the libraries it is made of, no script
   if ((n == sizeof b || (n > 0 && has_number(b, (size_t)n))) && first('T', "number of a shell")) fprintf(out, "T\t-\tnumber shell\n");
 }
 static void number(pid_t tid) {
