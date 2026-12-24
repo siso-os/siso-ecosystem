@@ -542,7 +542,9 @@ test('the road to a merge and a tag: no step can be switched off, cut short, nar
   const attacks: readonly (readonly [string, string, string, string])[] = [
     ['prove a chosen few', ' --jobs 2 --shard ${{ matrix.shard }}\n', ' --jobs 2 --shard ${{ matrix.shard }} --only gates.engine\n', 'workflow/certify-gate'],
     ['prove nothing in the merge queue', proofs, proofs.replace("'push'", "'merge_group'"), 'workflow/job-disabled'],
-    ['take a green pull request for the proofs', proofs, "  proofs:\n    needs: [plan]\n    if: ${{ needs.plan.outputs.proven != 'true' && (github.event_name != 'push' && github.event_name != 'pull_request') }}\n", 'workflow/job-disabled'],
+    ['take a green pull request for the proofs', proofs, "  proofs:\n    needs: [plan]\n"
+      + "    if: ${{ needs.plan.outputs.proven != 'true' && (github.event_name != 'push' && github.event_name != 'pull_request') }}\n",
+      'workflow/job-disabled'],
     ['say it is proven without asking', same, `            echo proven=true >> "$GITHUB_OUTPUT"\n${same}`, four],
     ['let the change itself say it is proven', 'node "$RUNNER_TEMP/main/packages', 'node "packages', four],
     ['take the answer from another branch', '"$RUNNER_TEMP/main" "$DIFF_BASE"', '"$RUNNER_TEMP/main" HEAD', four],
@@ -615,7 +617,8 @@ test('the certified job script enforces every merge_group rule and passes pull_r
   // Files that were green before: the shared jobs may be skipped; the walls, a release and the proofs, which no pull request ran, never.
   const again = { ...plain, PLAN_PROVEN: 'true', TESTS_RESULT: 'skipped', SCORE_RESULT: 'skipped', MUTANTS_RESULT: 'skipped' };
   assert.equal(run(again).status, 0);
-  for (const not of [{ PLAN_PROVEN: '' }, { PLAN_PROVEN: 'false' }, { PLAN_PROVEN: 'maybe' }, { PLAN_CERTIFY: 'true' }, { FAST_RESULT: 'skipped' }, { PROOFS_RESULT: 'skipped' }, { PROOFS_RESULT: 'failure' },
+  for (const not of [{ PLAN_PROVEN: '' }, { PLAN_PROVEN: 'false' }, { PLAN_PROVEN: 'maybe' }, { PLAN_CERTIFY: 'true' }, { FAST_RESULT: 'skipped' },
+    { PROOFS_RESULT: 'skipped' }, { PROOFS_RESULT: 'failure' },
     { FAST_RESULT: 'failure' }, { PLAN_RESULT: 'failure' }, { PLAN_BLOCKED: 'true' }]) {
     assert.equal(run({ ...again, ...not }).status, 1, `${JSON.stringify(not)} is not files that were green`);
   }
