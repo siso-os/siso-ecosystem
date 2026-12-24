@@ -337,7 +337,8 @@ async function runMutant(m: PlannedMutant, trees: Trees, tests: readonly string[
   cached: string | null, timings: ReadonlyMap<string, number>, useSchemata: boolean, sticky: ReturnType<typeof stickyKiller>): Promise<MutantResult> {
   const settled = settledResult(m, tests, cached)
   if (settled !== null) return settled
-  const group = o.group ?? runGroup, own = m.file.replace(/\.ts$/, '.test.ts')
+  const group = o.group ?? runGroup
+  const own = m.file.replace(/\.ts$/, '.test.ts')
   const order = tests.toSorted((a, b) => Number(b === own) - Number(a === own) || (timings.get(a) ?? 99_999) - (timings.get(b) ?? 99_999))
   const run = async (cwd: string, active: NodeJS.ProcessEnv, i = 0, ms = 0): Promise<{ status: MutantStatus; ms: number }> => {
     const t = order[i]
@@ -414,7 +415,8 @@ export const defaultJobs = (env: NodeJS.ProcessEnv, testCmd: readonly string[] |
 
 /** Measure the change. Throws UsageError for anything that must not be half-measured (exit 2). */
 export async function measure(o: Options, env: NodeJS.ProcessEnv = process.env): Promise<Report> {
-  const repo = resolve(o.repo), group = o.group ?? runGroup
+  const repo = resolve(o.repo)
+  const group = o.group ?? runGroup
   if (!existsSync(repo) || !statSync(repo).isDirectory()) throw new UsageError(`${repo} is not a directory`)
   let diff: string, base: string | null = null, head: string
   if (o.diffFile !== null) {
@@ -749,12 +751,11 @@ export function parseArgs(argv: readonly string[]): Options & { readonly json: b
 }
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e))
-export async function main(argv: readonly string[], io: CliIo = realIo, env: NodeJS.ProcessEnv = process.env,
-  group = runGroup): Promise<number> {
+export async function main(argv: readonly string[], io: CliIo = realIo, env: NodeJS.ProcessEnv = process.env, group = runGroup): Promise<number> {
   let opts
-  try { opts = parseArgs(argv) } catch (e) { io.err(`${message(e)}\n${USAGE}`); return 2 }
+  try { opts = { ...parseArgs(argv), group } } catch (e) { io.err(`${message(e)}\n${USAGE}`); return 2 }
   let report: Report
-  try { report = await measure({ ...opts, group }, env) } catch (e) { io.err(`diff-mutants: ${message(e)}`); return 2 }
+  try { report = await measure(opts, env) } catch (e) { io.err(`diff-mutants: ${message(e)}`); return 2 }
   if (opts.json) io.out(JSON.stringify(report, null, 2))
   else for (const l of formatReport(report)) io.out(l)
   return report.ok ? 0 : 1
