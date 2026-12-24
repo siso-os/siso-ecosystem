@@ -2,7 +2,7 @@
 //   TZ=UTC node --test packages/kit/laid.test.ts
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, cpSync, readFileSync, symlinkSync } from 'node:fs';
+import { chmodSync, cpSync, readFileSync, renameSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { field, isRecord, parseJson, sha256 } from '../contract/contract.api.ts';
@@ -107,6 +107,49 @@ test('secrets, LIVE hosts and files too large for git are red in a file as it wa
   assert.deepEqual(on(LAID), []);
   const v = await verify(dir, { noTypecheck: true, noTest: true });
   assert.deepEqual([v.ok, v.lint], [false, false]);
+});
+
+test('security holds for every file, whichever tool says it and under whatever name', async (t) => {
+  const { dir } = made(t, { 'lay/src/run.ts': 'export const run = (s: string): unknown => new Function(s);\n' });
+  for (const rule of ['security/sql-concat', 'security/any-later-one', 'ast-grep/v2-command-injection', 'ast-grep/v2-sql-concat', 'ast-grep/v2-new-function',
+    'ast-grep/v3-dynamic-regex-redos', 'lint/eslint(no-eval)', 'lint/react(jsx-no-script-url)']) assert.equal(kept(dir, LAID, rule), true, rule);
+  for (const rule of ['ast-grep/v2-double-cast', 'lint/typescript(no-explicit-any)', 'lint/eslint(no-empty)']) assert.equal(kept(dir, LAID, rule), false, rule);
+  const r = await doctorReport(dir);
+  assert.ok(r.findings.some((f) => f.rule === 'security/dynamic-code' && f.file === 'src/run.ts'), r.findings.map((f) => f.rule).join());
+  assert.ok(!r.notOurs.some((f) => /security|new-function/.test(f.rule)));
+});
+
+test('a listed file reached through a link is judged like any other, wherever on its way the link is', (t) => {
+  const { dir } = made(t, { 'lay/src/deep/one.ts': loose }), away = makeTmp(t, 'laid-away');
+  assert.equal(kept(dir, 'src/deep/one.ts'), false);
+  renameSync(join(dir, 'src/deep'), join(away, 'deep'));
+  symlinkSync(join(away, 'deep'), join(dir, 'src/deep'));
+  assert.deepEqual([kept(dir, 'src/deep/one.ts'), kept(dir, LAID)], [true, false], 'a folder outside the repo');
+  renameSync(join(dir, 'src'), join(dir, 'real'));
+  symlinkSync('real', join(dir, 'src'));
+  assert.equal(kept(dir, LAID), true, 'a folder inside the repo');
+  const by = join(makeTmp(t, 'laid-by'), 'link'), { dir: whole } = made(t);
+  symlinkSync(whole, by);
+  assert.equal(kept(by, LAID), false, 'the repo itself may be opened through a link');
+});
+
+test('a list of another version, or two lists at once, leaves nothing new out and is red or not read', (t) => {
+  const { dir, generator } = made(t), whole = readFileSync(join(dir, LIST), 'utf8');
+  put(generator, { 'lay/src/mine.ts': loose });
+  commit(generator);
+  const next = join(makeTmp(t, 'laid-next'), 'app');
+  execFileSync(process.execPath, [join(generator, 'bos/bin/new-os.mjs'), next, '--name', 'Proof']);
+  put(dir, { 'src/mine.ts': loose, [LIST]: readFileSync(join(next, LIST), 'utf8') });
+  assert.deepEqual(problems(dir), ['laid/not-the-pinned-list'], 'the honest list of the next version, before it is proven');
+  put(dir, { [LIST]: whole, [`src/${LIST}`]: readFileSync(join(next, LIST), 'utf8') });
+  assert.deepEqual([problems(dir), kept(dir, 'src/mine.ts'), kept(dir, LAID)], [[], true, false], 'a second list in a folder');
+  const more = JSON.stringify(field(read(next, LIST), 'files'));
+  put(dir, { [LIST]: `${whole.trimEnd().slice(0, -1)},"files":${more}}` });
+  assert.deepEqual(problems(dir), ['laid/not-the-pinned-list'], 'two lists in one file');
+  const lock = read(dir, 'kit.lock'), was = lock['params'];
+  assert.ok(isRecord(was));
+  put(dir, { [LIST]: whole, 'kit.lock': { ...lock, params: { ...was, laid: [was['laid'], was['laid']] } } });
+  assert.equal(kept(dir, LAID), true, 'two pins');
 });
 
 test('one changed byte puts every rule back on a file', (t) => {

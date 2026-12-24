@@ -7,19 +7,28 @@
 // list by hand, and it is judged like any other. Of the root of the repo only source files count, and nothing in a dot folder: the rest
 // there is what the kit writes and what decides about the checks.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync } from 'node:fs';
+import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, posix, relative, sep } from 'node:path';
 import { field, isRecord, parseJson, readJsonOrNull, sha256, strings } from '../contract/contract.api.ts';
 import type { Finding as AnyFinding } from './types.ts';
+import { astGrepOwner, oxOwner } from './v2/lint-owners.ts';
 import { globTest } from './v2/source.ts';
 import type { Finding } from './v2/types.ts';
 
 const LOCK = 'kit.lock', SEE = 'packages/gates/laid.ts', PIN = 'node .agents/siso-kit.ts laid . --generator <folder of the generator>';
-/** Families of rules about how code is written. A family missing here, and every one added later, holds for laid files too: secrets,
+/** Families of rules about how code is written. A family missing here, and every one added later, holds for laid files too: security, secrets,
  *  LIVE hosts, personal data, files too large for git, migrations, workflows and the kit's own files. */
 const MAY_LEAVE: ReadonlySet<string> = new Set(['ast-grep', 'async', 'dead', 'doc-links', 'docs', 'errors', 'exemptions', 'flaky', 'imports',
-  'layers', 'layout', 'lint', 'money', 'react', 'reality', 'role-check', 'roles', 'security', 'suppress', 'tests', 'types']);
+  'layers', 'layout', 'lint', 'money', 'react', 'reality', 'role-check', 'roles', 'suppress', 'tests', 'types']);
+/** Rules of ast-grep and oxlint about security that no gate reports under a name of its own. */
+const SECURITY = /redos|eval|new-func|script-url|danger|target-blank|iframe/;
+const familyOf = (rule: string): string => rule.split('/')[0] ?? '';
+/** May this rule leave a laid file out? ast-grep and oxlint report some rules a gate has too: then the gate's name decides as well. */
+const mayLeave = (rule: string): boolean => {
+  const code = rule.slice(familyOf(rule).length + 1), twin = astGrepOwner(code) ?? oxOwner(code) ?? rule;
+  return MAY_LEAVE.has(familyOf(rule)) && MAY_LEAVE.has(familyOf(twin)) && !SECURITY.test(rule);
+};
 /** What a file is told because of where it stands and who imports it: for an entry, that is the generator's doing. */
 const PLACE: ReadonlySet<string> = new Set(['dead/unused-export', 'layout/outside-slice']);
 
@@ -86,8 +95,11 @@ export interface Laid {
   /** One line for doctor and verify: how much was left out, and whose it is. Empty when no generator made this repo. */
   readonly line: (out: readonly AnyFinding[]) => string;
 }
-const asLaid = (path: string, hash: string): boolean =>
-  lstatSync(path, { throwIfNoEntry: false })?.isFile() === true && sha256(readFileSync(path)).startsWith(hash);
+/** Is the file itself there, reached through no link (`root` is the repo's real path), with the listed bytes? */
+const asLaid = (root: string, file: string, hash: string): boolean => {
+  const path = join(root, file);
+  return lstatSync(path, { throwIfNoEntry: false })?.isFile() === true && realpathSync(path) === path && sha256(readFileSync(path)).startsWith(hash);
+};
 
 export function readLaid(repo: string): Laid {
   const pin = field(field(readJsonOrNull(join(repo, LOCK)), 'params'), 'laid');
@@ -107,20 +119,18 @@ export function readLaid(repo: string): Laid {
       message: `${what}. Only ${g.by} itself may change what is on it.`, fix: `restore it from git. If an update by ${g.by} wrote it, prove that: ${PIN}.` });
   }
   const entries = typeof list === 'string' ? [] : [...list.entries];
-  const files = new Set(entries.filter(([p, hash]) => asLaid(join(repo, p), hash)).map(([p]) => p));
+  const root = realpathSync(repo), files = new Set(entries.filter(([p, hash]) => asLaid(root, p, hash)).map(([p]) => p));
   const changed = entries.filter(([p]) => !files.has(p) && existsSync(join(repo, p))).length;
   const entry = g.entries.map(globTest), given = (file: string): boolean => files.has(file) || entry.some((t) => t(file));
   return {
     given, problems,
     split: (all) => {
-      const out = new Set(all.filter((f) => (PLACE.has(f.rule) ? given(f.file) : files.has(f.file) && MAY_LEAVE.has(f.rule.split('/')[0] ?? ''))));
+      const out = new Set(all.filter((f) => (PLACE.has(f.rule) ? given(f.file) : files.has(f.file) && mayLeave(f.rule))));
       return { own: all.filter((f) => !out.has(f)), out: [...out] };
     },
     line: (out) => {
       if (problems.length) return `not ours: ${out.length} finding(s) set aside on a list nobody has proven, so this run is red`;
-      const unsafe = out.filter((f) => f.rule.startsWith('security/')).length;
-      return `not ours: ${out.length} finding(s)${unsafe ? ` (${unsafe} of them security/*)` : ''} left out, on what `
-        + `${g.by} ${pin.version} laid here and nobody changed: ${files.size} files`
+      return `not ours: ${out.length} finding(s) left out, on what ${g.by} ${pin.version} laid here and nobody changed: ${files.size} files`
         + (changed ? `; ${changed} more were changed here and are checked like your own` : '');
     },
   };
