@@ -489,11 +489,138 @@ index ebfc00ef7..479fcb41c 100644
 +        came.iter().any(|name| start.is_empty() || name.contains(start))
 +    })
 +}
+diff --git a/crates/ts_goport/src/frontend/vfs/osvfs.rs b/crates/ts_goport/src/frontend/vfs/osvfs.rs
+index 9e4f62e9d..2431812c8 100644
+--- a/crates/ts_goport/src/frontend/vfs/osvfs.rs
++++ b/crates/ts_goport/src/frontend/vfs/osvfs.rs
+@@ -94,6 +94,9 @@ pub fn os_current_dir() -> io::Result<String> {
+     if let Some(o) = OS_OVERRIDE.get() {
+         return Ok(o.current_directory.clone());
+     }
++    if let Some(p) = live_place() {
++        return Ok(p.cwd.clone());
++    }
+     assert!(!HOST_ONLY, "no OS current directory");
+     #[cfg(unix)]
+     {
+@@ -152,6 +155,49 @@ pub struct OsOverride {
+ 
+ static OS_OVERRIDE: OnceLock<OsOverride> = OnceLock::new();
+ 
++/// Live engine (not in Go): a project that is read under another name, so that
++/// copies of one project (the worktrees of a repo) have the same paths and
++/// share the files that are the same.
++#[derive(Debug, PartialEq, Eq)]
++pub struct LivePlace {
++    /// Where it is on disk, without links.
++    pub real: String,
++    /// The name that the compiler sees. Nothing on disk has it.
++    pub shown: String,
++    /// The current directory, below `shown`.
++    pub cwd: String,
++}
++
++static LIVE_PLACE: std::sync::RwLock<Option<&'static LivePlace>> = std::sync::RwLock::new(None);
++
++/// Sets the place of all threads. No thread may read files meanwhile.
++pub fn live_enter_place(place: &'static LivePlace) {
++    *LIVE_PLACE.write().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(place);
++}
++
++fn live_place() -> Option<&'static LivePlace> {
++    *LIVE_PLACE.read().unwrap_or_else(std::sync::PoisonError::into_inner)
++}
++
++/// `path` with the folder `to` in place of `from`, when it lies there.
++pub fn live_moved(path: &str, from: &str, to: &str) -> Option<String> {
++    let (head, rest) = path.as_bytes().split_at_checked(from.len())?;
++    let same = if is_file_system_case_sensitive() {
++        head == from.as_bytes()
++    } else {
++        head.eq_ignore_ascii_case(from.as_bytes())
++    };
++    (same && (rest.is_empty() || rest[0] == b'/')).then(|| format!("{to}{}", &path[from.len()..]))
++}
++
++/// Where `path` is on disk.
++fn live_real(path: &str) -> Cow<'_, str> {
++    live_place()
++        .filter(|p| p.real != p.shown)
++        .and_then(|p| live_moved(path, &p.shown, &p.real))
++        .map_or(Cow::Borrowed(path), Cow::Owned)
++}
++
+ /// The wasm module (feature `host-fs`) has only the override that its host
+ /// gives: this leaves the code for the OS out of it.
+ const HOST_ONLY: bool = cfg!(all(target_family = "wasm", feature = "host-fs"));
+@@ -310,6 +356,7 @@ impl Fs for OsFs {
+ 
+     // Go: os.go:97 ReadFile (ts#64832)
+     fn read_file(&self, path: &str) -> (String, bool) {
++        let path = &*live_real(path);
+         if is_network_path(path) {
+             return (String::new(), false);
+         }
+@@ -321,6 +368,7 @@ impl Fs for OsFs {
+ 
+     // Go: os.go:105 DirectoryExists (ts#64832)
+     fn directory_exists(&self, path: &str) -> bool {
++        let path = &*live_real(path);
+         if is_network_path(path) {
+             return false;
+         }
+@@ -332,6 +380,7 @@ impl Fs for OsFs {
+ 
+     // Go: os.go:113 FileExists (ts#64832)
+     fn file_exists(&self, path: &str) -> bool {
++        let path = &*live_real(path);
+         if is_network_path(path) {
+             return false;
+         }
+@@ -343,6 +392,7 @@ impl Fs for OsFs {
+ 
+     // Go: os.go:121 GetAccessibleEntries (ts#64832)
+     fn get_accessible_entries(&self, path: &str) -> Entries {
++        let path = &*live_real(path);
+         if is_network_path(path) {
+             return Entries::default();
+         }
+@@ -355,6 +405,7 @@ impl Fs for OsFs {
+ 
+     // Go: os.go:129 Stat (ts#64832)
+     fn stat(&self, path: &str) -> Option<FileInfo> {
++        let path = &*live_real(path);
+         if is_network_path(path) {
+             return None;
+         }
+@@ -367,7 +418,11 @@ impl Fs for OsFs {
+ 
+     // Go: os.go:137 Realpath
+     fn realpath(&self, path: &str) -> String {
+-        os_fs_realpath(path)
++        let found = os_fs_realpath(&live_real(path));
++        let shown = live_place()
++            .filter(|p| p.real != p.shown)
++            .and_then(|p| live_moved(&found, &p.real, &p.shown));
++        shown.unwrap_or(found)
+     }
+ 
+     // Go: os.go:206 WriteFile
+@@ -480,7 +535,8 @@ impl Fs for OsFs {
+ pub fn os_mod_times_of_non_links<'a>(
+     paths: impl IntoIterator<Item = &'a str>,
+ ) -> Vec<Option<Option<SystemTime>>> {
+-    let paths: Vec<&str> = paths.into_iter().collect();
++    let paths: Vec<Cow<'a, str>> = paths.into_iter().map(live_real).collect();
++    let paths: Vec<&str> = paths.iter().map(|p| &**p).collect();
+     if !paths.iter().any(|path| is_network_path(path)) {
+         return mod_times(paths);
+     }
 diff --git a/crates/ts_goport/src/program.rs b/crates/ts_goport/src/program.rs
-index 861e181c0..48616c0f3 100644
+index 861e181c0..ea7f4a95d 100644
 --- a/crates/ts_goport/src/program.rs
 +++ b/crates/ts_goport/src/program.rs
-@@ -6254,3 +6254,16 @@ mod tests {
+@@ -6254,3 +6254,18 @@ mod tests {
          }
      }
  }
@@ -503,10 +630,104 @@ index 861e181c0..48616c0f3 100644
 +pub fn live_load_config(
 +    config_path: &str,
 +    edit_options: impl FnOnce(&mut CompilerOptions),
++    early: bool,
 +) -> Result<crate::frontend::compiler::ProgramOptions, String> {
 +    go_frontend::load_config(
 +        config_path,
 +        edit_options,
++        early,
 +        &mut crate::execute::tsc::CompileTimes::default(),
 +    )
 +}
+diff --git a/crates/ts_goport/src/program/go_frontend.rs b/crates/ts_goport/src/program/go_frontend.rs
+index 2c815d4ff..98ecb3bcb 100644
+--- a/crates/ts_goport/src/program/go_frontend.rs
++++ b/crates/ts_goport/src/program/go_frontend.rs
+@@ -187,7 +187,7 @@ pub(super) fn try_load_with(
+     edit_options: impl FnOnce(&mut CompilerOptions),
+     times: &mut CompileTimes,
+ ) -> Result<&'static GoProgram, String> {
+-    let opts = load_config(config_path, edit_options, times)?;
++    let opts = load_config(config_path, edit_options, true, times)?;
+     // Go: tsc.go:28 startTracingIfNeeded. PORT: the warning goes to stdout
+     // (Go `sys.Writer()`) as Go bytes, like `trace_from_sys`. A program
+     // version (`try_load_version`) does not trace, as Go tsc starts tracing
+@@ -215,7 +215,7 @@ pub(super) fn try_load_version(
+     // A new version parses with no current program, like the first load.
+     let _scope = crate::core::enter_program(None);
+     let cwd = current_directory()?;
+-    let opts = load_config(config_path, edit_options, &mut CompileTimes::default())?;
++    let opts = load_config(config_path, edit_options, true, &mut CompileTimes::default())?;
+     let np = Rc::new(new_program(opts));
+     Ok(build_program(&np, Entry::Version, cwd, None))
+ }
+@@ -690,6 +690,7 @@ fn current_directory() -> Result<String, String> {
+ pub(super) fn load_config(
+     config_path: &str,
+     edit_options: impl FnOnce(&mut CompilerOptions),
++    early: bool,
+     times: &mut CompileTimes,
+ ) -> Result<ProgramOptions, String> {
+     let cwd = current_directory()?;
+@@ -736,13 +737,15 @@ pub(super) fn load_config(
+     let config = config.ok_or_else(|| format!("cannot parse {config_abs}"))?;
+     // PERF: the default lib and root file parses start now, before the
+     // host and the loader exist (`start_default_lib_prefetch`).
+-    start_default_lib_prefetch(
+-        &config,
+-        &cwd,
+-        fs.use_case_sensitive_file_names(),
+-        &bundled::lib_path(),
+-        true,
+-    );
++    if early {
++        start_default_lib_prefetch(
++            &config,
++            &cwd,
++            fs.use_case_sensitive_file_names(),
++            &bundled::lib_path(),
++            true,
++        );
++    }
+ 
+     // Go: tsc.go:307 NewCachedFSCompilerHost, tsc.go:321 NewProgram.
+     // #4712: the last argument is Go `contentMapperProject` (tsc.go:303
+@@ -1434,7 +1437,7 @@ pub(super) mod tests {
+             std::fs::write(path, text).unwrap();
+         }
+         let config = format!("{}/tsconfig.json", dir.to_string_lossy().replace('\\', "/"));
+-        let opts = load_config(&config, |_| {}, &mut CompileTimes::default()).unwrap();
++        let opts = load_config(&config, |_| {}, true, &mut CompileTimes::default()).unwrap();
+         let np = new_program(opts);
+         let _ = std::fs::remove_dir_all(&dir);
+         np
+@@ -1925,6 +1928,7 @@ pub(super) mod tests {
+             let opts = load_config(
+                 &format!("{dir}/tsconfig.json"),
+                 |_| {},
++                true,
+                 &mut CompileTimes::default(),
+             )
+             .unwrap();
+@@ -2052,7 +2056,7 @@ pub(super) mod tests {
+         // LSP: `bind_source_files` builds them after its bind.
+         let config = config_of("lsp", false);
+         std::thread::spawn(move || {
+-            let opts = load_config(&config, |_| {}, &mut CompileTimes::default()).unwrap();
++            let opts = load_config(&config, |_| {}, true, &mut CompileTimes::default()).unwrap();
+             let p = super::super::ls_program::new_program(opts, None);
+             let version = super::super::ls_program::program_version(&p);
+             let built = || {
+diff --git a/crates/ts_goport/src/program/ls_program.rs b/crates/ts_goport/src/program/ls_program.rs
+index 0c565aeaf..2f8e14523 100644
+--- a/crates/ts_goport/src/program/ls_program.rs
++++ b/crates/ts_goport/src/program/ls_program.rs
+@@ -1976,7 +1976,7 @@ mod tests {
+             ],
+         );
+         let config = format!("{dir}/tsconfig.json");
+-        let mut opts = load_config(&config, |_| {}, &mut CompileTimes::default()).unwrap();
++        let mut opts = load_config(&config, |_| {}, true, &mut CompileTimes::default()).unwrap();
+         opts.single_threaded = Tristate::True;
+         let program = new_program(opts, None);
+         let (ctx, cancel) = with_cancel(&background());

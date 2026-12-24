@@ -33,9 +33,10 @@ const testsIn = (cmd: string): string[] => cmd.match(/[\w./-]+\.test\.ts/g) ?? [
 /** The prover in this process. Its programs answer with what node and siso-ach-mutate would print; `after` is what a verifier does once its
  *  tests have passed (`&& after` in its command), and gives its exit code; `ledger` is what the mutation run prints in place of its ledger, `clean` what it
  *  says of its clean runs in place of the truth. */
-async function prove(d: string, ...args: (string | (() => number) | { readonly ledger: string } | { readonly clean: Readonly<Record<string, unknown>> })[]) {
+type Instead = { readonly ledger: string } | { readonly clean: Readonly<Record<string, unknown>>; readonly renamed?: readonly unknown[] };
+async function prove(d: string, ...args: (string | (() => number) | Instead)[]) {
   const after = args.find((x) => typeof x === 'function'), instead = args.find((x) => typeof x === 'object' && 'ledger' in x);
-  const clean = args.find((x) => typeof x === 'object' && 'clean' in x)?.clean;
+  const { clean, renamed } = args.find((x) => typeof x === 'object' && 'clean' in x) ?? {};
   const cmds: string[] = [], lines: string[] = [], warned: string[] = [];
   const read = (p: string): string => readFileSync(join(d, p), 'utf8');
   const run: typeof runCmd = async (cmd) => {
@@ -61,7 +62,7 @@ async function prove(d: string, ...args: (string | (() => number) | { readonly l
       const green = tests(c).every((x) => x.how === 'pass');
       return { test: c, exit: green ? 0 : 1, harnessOk: green, tests: testsIn(c).length, durationMs: 1 };
     });
-    const ledger = { K, mutants, clean: { tree: treeSha(d), node: process.version, runs, ...clean } };
+    const ledger = { K, mutants, clean: { tree: treeSha(d), node: process.version, runs, ...clean }, renamed };
     return say(`text before the ledger\n${JSON.stringify(ledger)}\n`, K.length === mutants.length ? 0 : 1);
   };
   const io = { run, say: (l: string) => { lines.push(l); }, warn: (l: string) => { warned.push(l); } };
@@ -71,6 +72,13 @@ async function prove(d: string, ...args: (string | (() => number) | { readonly l
 const receiptOf = (d: string) => { const r = parseReceipt(JSON.parse(readFileSync(join(d, '.siso/receipts/features/a.one.json'), 'utf8'))); assert.ok(r.ok); return r.value; };
 
 describe('siso-prove: the one prover', () => {
+  test('a verifier whose file skips a describe is UNPROVEN, though node calls it green and counts no skip', (t) => {
+    const d = makeTmp(t); fixture(d);
+    appendFileSync(join(d, 'packages/a/a.test.ts'), "import { describe } from 'node:test';\ndescribe('s', { skip: 'planted' }, () => {});\n");
+    const r = real(d);
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.match(r.stdout, /UNPROVEN a\.one: verifier not a clean GREEN twice\n {4}run 1: exit 0, node:test left out s # SKIP planted: not a clean GREEN\n/);
+  });
   test('GREEN: prove runs the verifier twice, kills the planted mutant, writes one receipt; --check then passes', async (t) => {
     const d = makeTmp(t); fixture(d);
     const from = performance.now(), r = await prove(d), whole = performance.now() - from;
@@ -112,6 +120,19 @@ describe('siso-prove: the one prover', () => {
       assert.deepEqual([r.status, verifierRuns(r.cmds)], [0, 2], JSON.stringify(clean));
       assert.ok(r.stdout.startsWith(`1 of 1 verifiers ran again, the mutation run's clean run does not count: ${why}\n`), r.stdout);
     }
+  });
+  test('a named test that no longer catches its mistake is said, with the command that writes the new name, and nothing goes red', async (t) => {
+    const d = makeTmp(t); fixture(d);
+    const r = await prove(d, { clean: {}, renamed: [{ id: 'M-1', by: 'a adds one' }] });
+    assert.equal(r.status, 0);
+    assert.match(r.stdout, /ran their whole command: M-1 \(now: a adds one\)\n {2}to write/);
+    assert.match(r.stdout, /: npm run name-killers -- --only M-1\nPROVEN {3}a\.one/);
+  });
+  test('a commit checks the names it may have broken; --check-names says how far back, or all', async (t) => {
+    const d = makeTmp(t); fixture(d);
+    const asked = async (...args: string[]) => (await prove(d, ...args)).cmds.map((c) => / --check-names (\S+) /.exec(c)?.[1]).find((x) => x !== undefined);
+    assert.deepEqual([await asked(), await asked('--check-names', 'all'), await asked('--check-names', '0f3e7f7d')], ['HEAD^', 'all', '0f3e7f7d']);
+    for (const bad of ['--all', 'a; b', '$(x)']) assert.equal((await prove(d, `--check-names=${bad}`)).status, 2, bad);
   });
   test('RED: green once and red once is unproven and not run again until green; a run that skipped a test is not green', async (t) => {
     const d = makeTmp(t); fixture(d);
