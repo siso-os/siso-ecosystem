@@ -17,6 +17,11 @@ function withGuide(t: TestContext, text = MINE): string {
   init(dir, params, { git: false });
   return dir;
 }
+const told = (dir: string): string => {
+  const lock = readLock(dir);
+  assert.ok(typeof lock !== 'string');
+  return kitFindings(dir, lock).map((f) => `${f.message} ${f.fix}`).join('\n');
+};
 const found = (dir: string): (string | number)[][] => {
   const lock = readLock(dir);
   assert.ok(typeof lock !== 'string');
@@ -38,14 +43,18 @@ test('a changed, doubled or missing section is found where it is, and sync puts 
   const dir = withGuide(t), text = guide(dir), rule = text.split('\n').findIndex((l) => l.includes('A skip is red')) + 1;
   put(dir, { 'AGENTS.md': text.replace('A skip is red', 'A skip is fine') });
   assert.deepEqual(found(dir), [['kit/drift', 'AGENTS.md', rule]]);
+  assert.match(told(dir), /^AGENTS\.md differs from .* sync \. --force to restore it\.$/);
   assert.deepEqual(sync(dir).kept, ['AGENTS.md'], 'an edited section waits for --force, like any kit file');
   assert.deepEqual([sync(dir, true).updated, guide(dir)], [['AGENTS.md'], text]);
   put(dir, { 'AGENTS.md': `${text}\n${text.slice(text.indexOf('<!--')).replace('A skip is red', 'A skip is fine')}` });
   assert.deepEqual(found(dir).map(([r]) => r), ['kit/drift']);
   put(dir, { 'AGENTS.md': MINE });
   assert.deepEqual(found(dir).map(([r]) => r), ['kit/missing']);
+  assert.match(told(dir), /^the kit's section of AGENTS\.md is kit-owned and missing\. run node \.agents\/siso-kit\.ts sync \.$/);
   sync(dir);
   assert.equal(guide(dir), text);
+  put(dir, { 'AGENTS.md': text.slice(text.indexOf('<!-- siso-kit')) });
+  assert.deepEqual(found(dir), [], 'a repo that drops its own words still has the kit\'s');
 });
 
 test('a repo without a guide, or with an empty one, gets the kit\'s whole page as before', (t) => {

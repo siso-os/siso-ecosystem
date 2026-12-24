@@ -6,7 +6,7 @@ import { chmodSync, cpSync, readFileSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { field, isRecord, parseJson, sha256 } from '../contract/contract.api.ts';
-import { laidPinProblem, readLaid, type V2Finding } from '../gates/index.ts';
+import { laidPinProblem, provenLaid, readLaid, type V2Finding } from '../gates/index.ts';
 import { makeTmp, put, type Ran, runTs } from '../../test-support/support.ts';
 import { doctorReport, init, sync, verify } from './kit.ts';
 
@@ -20,7 +20,9 @@ const git = (dir: string, ...args: string[]): string => execFileSync('git',
 const MAKE = `import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cpSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-const from = new URL('../../lay/', import.meta.url), app = process.argv[2];
+const from = new URL('../../lay/', import.meta.url), [app, ...asked] = process.argv.slice(2);
+if (asked.join(' ') !== '--name Proof') throw new Error('usage: new-os.mjs <folder> --name <name>');
+process.stdout.write('laying a file\\n'.repeat(500));
 cpSync(from, app, { recursive: true });
 const files = Object.fromEntries(readdirSync(app, { recursive: true, withFileTypes: true }).filter((f) => f.isFile())
   .map((f) => f.parentPath + '/' + f.name).map((f) => [f.slice(app.length + 1), createHash('sha256').update(readFileSync(f)).digest('hex').slice(0, 24)]));
@@ -35,7 +37,7 @@ function made(t: TestContext, lay: Record<string, string> = {}): { dir: string; 
   put(generator, { 'bos/bin/new-os.mjs': MAKE, [`lay/${LAID}`]: loose, 'lay/vite.config.js': 'export default {};\n', ...lay });
   git(generator, 'init', '-q');
   commit(generator);
-  execFileSync(process.execPath, [join(generator, 'bos/bin/new-os.mjs'), dir]);
+  execFileSync(process.execPath, [join(generator, 'bos/bin/new-os.mjs'), dir, '--name', 'Proof']);
   init(dir, params);
   return { dir, generator };
 }
@@ -68,6 +70,29 @@ test('a fresh app with a first block of its own is green everywhere, and one lin
   const cli = runTs('packages/gates/bin/siso-gates.ts', ['--repo', dir, '--fail-below', 'T3']);
   assert.equal(cli.status, 0, cli.stdout);
   assert.match(cli.stdout, /^not ours: \d+ finding/m);
+  for (const args of [['doctor', dir], ['verify', dir, '--no-typecheck', '--no-test']]) {
+    const said = runTs('bin/siso-kit.ts', args);
+    assert.equal(said.status, 0, said.stdout + said.stderr);
+    assert.match(said.stdout, /^not ours: \d+ finding\(s\) left out, on what Business OS /m, args[0]);
+  }
+  assert.match(readFileSync(join(dir, 'AGENTS.md'), 'utf8'), /The files \.os-kit\.json lists are Business OS's\./);
+});
+
+test('a repo no known generator made has nothing left out, no line about it and no list to prove', (t) => {
+  const dir = join(makeTmp(t, 'laid-none'), 'app');
+  put(dir, { [LAID]: loose });
+  init(dir, params);
+  const none = readLaid(dir);
+  assert.deepEqual([none.given(LAID), kept(dir, LAID), none.line([]), none.problems], [false, true, '', []]);
+  assert.equal(provenLaid(dir, dir), 'no list of a known generator here (.os-kit.json)');
+});
+
+test('how a laid file is written is the generator\'s business, whichever check says it', (t) => {
+  const { dir } = made(t);
+  for (const rule of ['ast-grep/ban-empty-catch', 'async/executor-return', 'doc-links/broken', 'errors/swallowed-catch', 'imports/cycle',
+    'layers/inversion', 'layout/cross-process', 'react/raw-use-effect', 'suppress/as-any', 'types/banned-type']) {
+    assert.equal(kept(dir, LAID, rule), false, rule);
+  }
 });
 
 test('secrets, LIVE hosts and files too large for git are red in a file as it was laid, and so is bad code of the repo itself', async (t) => {
@@ -138,6 +163,28 @@ test('a list counts only while kit.lock pins it, and never for the kit\'s own fi
   assert.match(readLaid(dir).line([]), /nothing left out.*laid \. --generator/);
 });
 
+test('the same list written in another order is still the pinned one', (t) => {
+  const { dir } = made(t), doc = read(dir, LIST), files = doc['files'];
+  assert.ok(isRecord(files));
+  put(dir, { [LIST]: { ...doc, files: Object.fromEntries(Object.entries(files).toReversed()) } });
+  assert.deepEqual([problems(dir), kept(dir, LAID)], [[], false]);
+});
+
+test('a refusal names five files, and counts only those it does not name', (t) => {
+  const { dir, generator } = made(t);
+  const refused = (n: number): string => {
+    put(dir, { [`src/m${n}.ts`]: loose });
+    listed(dir, `src/m${n}.ts`);
+    return laid(dir, generator).stdout;
+  };
+  for (const n of [1, 2, 3, 4]) {
+    put(dir, { [`src/m${n}.ts`]: loose });
+    listed(dir, `src/m${n}.ts`);
+  }
+  assert.match(refused(5), /does not lay src\/m1\.ts, src\/m2\.ts, src\/m3\.ts, src\/m4\.ts, src\/m5\.ts like that/);
+  assert.match(refused(6), /src\/m5\.ts and 1 more like that/);
+});
+
 test('a hash too short to name one file is refused', (t) => {
   const { dir } = made(t), files = field(read(dir, LIST), 'files');
   assert.ok(isRecord(files));
@@ -160,8 +207,12 @@ test('after an update the generator is run again, and only a list it lays itself
   assert.match(forged.stdout, /refused: Business OS [0-9a-f]{16} does not lay src\/mine\.ts like that/);
   put(dir, { [LIST]: honest });
   assert.deepEqual(problems(dir), ['laid/not-the-pinned-list']);
+  const launcher = '.agents/siso-kit.ts', edited = `${readFileSync(join(dir, launcher), 'utf8')}// ours\n`;
+  put(dir, { [launcher]: edited });
   const ok = laid(dir, generator);
   assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+  assert.match(ok.stdout, new RegExp(`^laid: Business OS ${next} laid 3 files again, each as listed; kit\\.lock pins that list$`, 'm'));
+  assert.equal(readFileSync(join(dir, launcher), 'utf8'), edited, 'pinning a list throws away no local edit of a kit file');
   assert.deepEqual([pin(), problems(dir), kept(dir, 'src/new.ts'), kept(dir, 'src/mine.ts')], [next, [], false, true]);
   put(dir, { [LIST]: { ...read(dir, LIST), kit: was } });
   assert.deepEqual(problems(dir), ['laid/not-the-pinned-list'], 'the version alone');

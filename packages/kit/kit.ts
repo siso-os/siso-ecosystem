@@ -774,7 +774,7 @@ export function foldTwins(found: readonly Finding[]): Finding[] {
   return [...kept.values()];
 }
 /** Every finding, before the held list and before twins are folded. */
-async function rawFindings(dir: string, opts: DoctorOptions, laid = readLaid(dir)): Promise<Finding[]> {
+async function rawFindings(dir: string, opts: DoctorOptions, laid: Laid): Promise<Finding[]> {
   const env = opts.env ?? process.env;
   const today = opts.today ?? env["SISO_TODAY"] ?? new Date().toISOString().slice(0, 10);
   const bedrock = opts.toolRoot ?? KIT_ROOT;
@@ -943,8 +943,7 @@ const isProdSource = (f: string): boolean => /\.(?:ts|tsx|js|mjs)$/.test(f)
 /** Only libraries and explicit opt-outs can omit production entrypoints. */
 function missingProdEntrypoints(dir: string, cfg: unknown, localCfg: unknown, laid: Laid): Finding[] {
   if ((isRecord(cfg) && cfg['allowNoProdEntrypoints'] === true) || (isRecord(localCfg) && localCfg['allowNoProdEntrypoints'] === true)) return [];
-  const tracked = repoFiles(dir);
-  const files = (tracked.length > 0 ? tracked : walk(dir))
+  const files = repoFiles(dir)
     .filter((f) => APP_ENTRY_DIRS.some((d) => f.startsWith(`${d}/`)) && isProdSource(f) && !laid.given(f));
   if (files.length === 0) return [];
   const shown = files.slice(0, 3).join(', ');
@@ -1029,7 +1028,8 @@ export async function main(argv: readonly string[]): Promise<number> {
   if (argv[0] === 'old-bugs') return oldBugsMain(argv.slice(1), formatFinding);
   if (argv[0] === 'held') {
     const dir = resolve(argv[1] ?? '.');
-    return heldMain(dir, argv[2], async () => readLaid(dir).split(await rawFindings(dir, {})).own);
+    const laid = readLaid(dir);
+    return heldMain(dir, argv[2], async () => laid.split(await rawFindings(dir, {}, laid)).own);
   }
   if (argv[0] === 'ci') return ciMain(argv.slice(1), { kitRoot: KIT_ROOT });
   const dd = argv.indexOf('--');

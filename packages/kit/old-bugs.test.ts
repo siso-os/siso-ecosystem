@@ -129,6 +129,19 @@ test('the command says what it put back, and exits 0 only when every bug asked f
   });
 });
 
+test('verify asked for no tests runs none for the old bugs either, at a desk', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'siso-old-bugs-read-'));
+  try {
+    mkdirSync(join(dir, 'src'));
+    writeFileSync(join(dir, 'src/pay.ts'), 'export const charge = (paid: boolean): number => (paid ? 0 : 100);\n');
+    writeFileSync(join(dir, 'src/hollow.test.ts'), `${HEAD}test('t', () => { assert.ok(true); });\n`);
+    writeFileSync(join(dir, 'SCARS.json'), JSON.stringify({ schema: 'siso.scars/1', scars: [row('HOLLOW', 'src/hollow.test.ts')] }));
+    const scars = async (noTest: boolean): Promise<string[]> =>
+      (await verify(dir, { noTypecheck: true, noTest, env: { ...process.env, ...AT_A_DESK } })).findings.map((f) => f.rule).filter((r) => r === 'scars/missed');
+    assert.deepEqual([await scars(true), await scars(false)], [[], ['scars/missed']]);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('verify, which every stamped repo runs on each change, asks it too, and the stamp tells an agent how', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'siso-old-bugs-verify-'));
   try {

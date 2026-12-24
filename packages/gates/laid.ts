@@ -65,7 +65,7 @@ function readList(repo: string, g: Generator): List | string {
   return { version, entries };
 }
 const pinOf = (g: Generator, list: List): LaidPin => ({ list: g.list, version: list.version, files: list.entries.size,
-  sha256: sha256(JSON.stringify([list.version, [...list.entries].toSorted(([a], [b]) => (a < b ? -1 : 1))])) });
+  sha256: sha256(JSON.stringify([list.version, [...list.entries.keys()].toSorted().map((path) => [path, list.entries.get(path)])])) });
 /** The list a repo arrives with, for `init` to pin; undefined when no known generator made it. */
 export function laidAtInit(repo: string): LaidPin | undefined {
   const g = generators().find((x) => existsSync(join(repo, x.list)));
