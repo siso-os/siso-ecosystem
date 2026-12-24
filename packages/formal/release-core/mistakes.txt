@@ -33,3 +33,8 @@ killAnyRelease~let killed = s.kill_global || s.kill_backend || s.kill_brand;~let
 abortReadsGlobal~kind == 12 {\n        s.swapping~kind == 12 {\n        !s.kill_global && s.swapping
 migrateIgnoresBrand~!killed && quiet && s.dev.id != s.live.id && !s.dev.migrated~!(s.kill_global || s.kill_backend) && quiet && s.dev.id != s.live.id && !s.dev.migrated
 noWayBackFromAWatch~(!s.show_on || (s.watching && s.hb_age >= 3))~!s.show_on
+badIsForgiven~dev: Card { walked: true, ..s.dev }~dev: Card { walked: true, bad: false, ..s.dev }
+driftWithoutEnd~        s.drift <= 2\n~        true\n
+unprovenIsGood~State { good: s.live, watching: false~State { good: s.dev, watching: false
+callRefusedMidSwap~s.refused_call || (s.swapping && !s.held)~s.refused_call || s.swapping
+cannotEndASwap~(!s.swapping || abort)~!s.swapping

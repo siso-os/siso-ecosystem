@@ -26,3 +26,11 @@ failedIsDone~if ok { 2 } else { 1 }~2
 anAgentNeedsNobody~if needs == 0 && !human {~if false {
 newVersionWhileItRuns~if !first && standing(f) == 2 {~if false {
 theOldOneStays~Facts { replaced: true, ..f }~f
+aWordNobodyKnows~} else if f.late {\n        8~} else if f.late {\n        9
+failedLooksDone~} else if f.finished == 1 {\n        4~} else if f.finished == 1 {\n        3
+aNoIsNotWritten~Facts { rejected: true, ..f }~f
+aRefusalCounts~Said { f: f, word: 2 }~Said { f: Facts { n: f.n + 1, ..f }, word: 2 }
+withdrawnStarts~Facts { withdrawn: true, ..f }~Facts { withdrawn: true, started: true, ..f }
+startsWhenItSaysNo~Said { f: f, word: 7 }~Said { f: Facts { started: true, ..f }, word: 7 }
+theLastAnswerWins~Said { f: f, word: 1 };\n    }\n    Said { f: Facts { finished~Said { f: Facts { finished: 2, ..f }, word: 1 };\n    }\n    Said { f: Facts { finished
+finishForgetsPeople~Facts { finished: if ok { 2 } else { 1 }, ..f }~Facts { finished: if ok { 2 } else { 1 }, n: 0, ..f }
