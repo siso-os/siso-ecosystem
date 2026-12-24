@@ -65,12 +65,12 @@ fn is_module_path(s: str) -> bool { (s.starts_with("./") || s.starts_with("../")
 
 /// A name an import gives the file: its hash, where it is written, and which reference it came with.
 @derive(Copy)
-struct Taken { hash: u64, start: u32, end: u32, at: u32 }
+struct NameIn { hash: u64, start: u32, end: u32, at: u32 }
 
 fn name_hash(t: Tree, n: Node) -> u64 { let h: u64 = 14695981039346656037; for c in t.src[n.start.to_u64()..n.end.to_u64()] { h = (h ^ c.to_u64()).wrapping_mul(1099511628211) }; h }
 
 /// The names statement i gives the file, those that are only types left out.
-fn names_taken(t: Tree, i: u64, at: u32, mut out: Vec<Taken>) {
+fn names_taken(t: Tree, i: u64, at: u32, mut out: Vec<NameIn>) {
     let k = i + 1
     while k < t.nodes[i].skip.to_u64() {
         let n = t.nodes[k]
@@ -80,17 +80,17 @@ fn names_taken(t: Tree, i: u64, at: u32, mut out: Vec<Taken>) {
             let last: u64 = 0
             let c = k + 1
             while c < n.skip.to_u64() { if t.nodes[c].kind == K_IDENTIFIER { last = c }; c = t.nodes[c].skip.to_u64() }
-            if last != 0 && !(w.kind >= ANON0 && t.src[w.start.to_u64()..w.end.to_u64()] == b"type") { let l = t.nodes[last]; out.push(Taken { hash: name_hash(t, l), start: l.start, end: l.end, at }) }
+            if last != 0 && !(w.kind >= ANON0 && t.src[w.start.to_u64()..w.end.to_u64()] == b"type") { let l = t.nodes[last]; out.push(NameIn { hash: name_hash(t, l), start: l.start, end: l.end, at }) }
             k = n.skip.to_u64()
             continue
         }
-        if n.kind == K_IDENTIFIER { out.push(Taken { hash: name_hash(t, n), start: n.start, end: n.end, at }) }
+        if n.kind == K_IDENTIFIER { out.push(NameIn { hash: name_hash(t, n), start: n.start, end: n.end, at }) }
         k += 1
     }
 }
 
 /// Every reference whose names all stay unused outside the imports is idle.
-fn find_idle(t: Tree, names: Vec<Taken>, mut refs: Vec<Ref>) {
+fn find_idle(t: Tree, names: Vec<NameIn>, mut refs: Vec<Ref>) {
     if names.len() == 0 { return }
     let wanted: std.Set<u64> = std.Set.new()
     for x in names { wanted.insert(x.hash) }
@@ -123,7 +123,7 @@ fn code_size(t: Tree) -> u32 {
 
 pub fn refs_of(t: Tree) -> Refs {
     let out = Refs { refs: [], opaque: [], size: code_size(t) }
-    let names: Vec<Taken> = []
+    let names: Vec<NameIn> = []
     let line: u32 = 1
     let at: u64 = 0
     for i in 0..t.nodes.len() {
