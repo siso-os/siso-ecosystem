@@ -105,7 +105,7 @@ export async function runCiSupplyGate(o: SupplyOptions): Promise<SupplyResult> {
     judge('actionlint', w.length ? ['-no-color', ...w] : ['-version'], /:\d+:\d+: /, [...github, ...settings], ['shellcheck', 'pyflakes']),
     judge('zizmor', w.length ? ['--offline', '--no-progress', '--min-severity', 'low', '--format', 'plain', ...w] : ['--version'],
       /^\w+\[[\w-]+\]/, [...github, ...upwards(root, ['zizmor.yml', 'zizmor.yaml'])]),
-    judge('dotenv-linter', e.length ? ['--plain', 'check', ...e] : ['--version'], /:\d+ \w+: /, e.map((f) => join(root, f)))]
+    judge('dotenv-linter', e.length ? ['--plain', 'check', '--skip-updates', ...e] : ['--version'], /:\d+ \w+: /, e.map((f) => join(root, f)))]
   const tool = o.secrets ?? (findOnPath(o.bins?.betterleaks ?? 'betterleaks', env['PATH']) ? 'betterleaks' : 'gitleaks')
   const secret = part()
   const scan = async (dir: string): Promise<void> => {
