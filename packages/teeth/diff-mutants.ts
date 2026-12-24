@@ -369,15 +369,15 @@ function settledResult(m: PlannedMutant, tests: readonly string[], cached: strin
 
 /** Where a mutant runs: `shared` is the pristine workspace (only I/O-free schemata runs use it, and they never write);
  *  `lease` hands out a tree no other run touches until `release`. */
-/** What a run that passed its first limit came to. Its second try has the same limit, and beside it the same tests run without the mutant:
- *  only a hang while those finish is the mutant's. When they do not finish either, the machine is slow, and the whole limit decides. */
-export async function secondTry(mutated: (limit: number) => Promise<RunResult>, clean: (limit: number) => Promise<RunResult>, limit: number,
-  whole: number): Promise<{ readonly status: Judged | 'hung'; readonly ms: number }> {
+/** How long a mutant that passed its first limit gets on its second try. Of 27 that hung twice under the first limit, each given 120 s, 18 were
+ *  still running, 6 went red and 3 ended green, after 18, 19 and 27 s: slow, not caught. Those three get 33, 33 and 76 s here. */
+export const secondLimit = (first: number): number => first * 4 + 20_000
+/** What a run that passed its first limit came to. Beside its second try the same tests run without the mutant: only a hang while those
+ *  finish is the mutant's. When they do not finish either, the machine is slow, and the timeout is a miss. */
+export async function secondTry(mutated: (limit: number) => Promise<RunResult>, clean: (limit: number) => Promise<RunResult>,
+  limit: number): Promise<{ readonly status: Judged | 'hung'; readonly ms: number }> {
   const [again, beside] = await Promise.all([mutated(limit), clean(limit)]), status = mutationVerdict(again)
-  if (status !== 'timeout') return { status, ms: again.ms }
-  if (beside.code === 0 && !beside.timedOut) return { status: 'hung', ms: again.ms }
-  const last = await mutated(whole)
-  return { status: mutationVerdict(last), ms: again.ms + last.ms }
+  return { status: status === 'timeout' && beside.code === 0 && !beside.timedOut ? 'hung' : status, ms: again.ms }
 }
 
 interface Trees { readonly shared: string; readonly lease: () => Promise<string>; readonly release: (tree: string) => void }
@@ -404,7 +404,8 @@ async function runMutant(m: PlannedMutant, trees: Trees, tests: readonly string[
       : group(testArgv(o.testCmd, [t]), cwd, active, most))
     const r = await mutated(limit), first = mutationVerdict(r)
     const { status, ms: more } = first !== 'timeout' || o.testCmd !== null ? { status: first, ms: 0 }
-      : await secondTry(mutated, (most) => group(testArgv(null, [t]), trees.shared, { ...env, SISO_DIFF_MUTANT: 'baseline' }, most), limit, timeoutMs)
+      : await secondTry((most) => group(testArgv(null, [t]), cwd, active, most, true),
+        (most) => group(testArgv(null, [t]), trees.shared, { ...env, SISO_DIFF_MUTANT: 'baseline' }, most), secondLimit(limit))
     return status !== 'survived' ? { status, ms: ms + r.ms + more } : run(cwd, active, i + 1, ms + r.ms + more)
   }
   const done = (status: MutantStatus, ms: number): MutantResult => {

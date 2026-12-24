@@ -1054,8 +1054,18 @@
       "id": "M-HANG-ALONE",
       "invariant": "teeth.locks",
       "file": "packages/teeth/diff-mutants.ts",
-      "search": "if (beside.code === 0 && !beside.timedOut) return",
-      "replace": "if (beside) return",
+      "search": "beside.code === 0 && !beside.timedOut ? 'hung'",
+      "replace": "true ? 'hung'",
+      "test": "node --test packages/teeth/mutant-lines.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
+      "id": "M-HANG-SHORT",
+      "invariant": "teeth.locks",
+      "file": "packages/teeth/diff-mutants.ts",
+      "search": "first * 4 + 20_000",
+      "replace": "first",
       "test": "node --test packages/teeth/mutant-lines.test.ts",
       "tier": "unit",
       "author": "live-engine-3"
