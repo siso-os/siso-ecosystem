@@ -355,15 +355,17 @@ describe('the headline forgery is red on bedrock itself', { concurrency: true },
   ];
   const targetIds = ['hooks.guards', 'tools.oss-check'];
   /** Both receipts, really minted once, each by a process of its own; every test below forges its own clone. Minting in this
-   *  process, once a test, held all sixteen tests behind 17 verifier runs in a row. */
-  const minted = (async (): Promise<string> => {
+   *  process, once a test, held all sixteen tests behind 17 verifier runs in a row. Only a test that asks starts it: begun with the
+   *  file, it outlived the one test a mutant runs by name, and its folder's removal turned that green run red. */
+  const mintBoth = async (): Promise<string> => {
     const dir = copyOfBedrock();
     const runs = await mapBounded(targetIds, 2, (id) => runNodeAsync(
       [join(dir, 'packages', 'teeth', 'prove-anti-forge.ts'), 'mint', '--repo', dir, '--receipts', 'docs/proof', '--only', id, '--jobs', '4']));
     for (const r of runs) assert.equal(r.status, 0, r.stdout + r.stderr);
     return dir;
-  })();
-  const mintedCopy = async (): Promise<string> => copyOfBedrock(await minted);
+  };
+  let minted: Promise<string> | undefined;
+  const mintedCopy = async (): Promise<string> => copyOfBedrock(await (minted ??= mintBoth()));
 
   test('Q2 + Q5 + X1 + X2, then the 6-line re-hash: prove-anti-forge and locks exit 1', async () => {
     const dir = await mintedCopy();
