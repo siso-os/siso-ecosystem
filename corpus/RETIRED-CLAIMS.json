@@ -8,7 +8,7 @@
       "reason": "A reflink clone of a pre-migrated PG16 cluster measured a 104 ms median (93-258 ms) plus a 107 ms start, about 20x the claim; the in-server TEMPLATE clone is 146 ms with no restart.",
       "receipt": "packages/radar/benchmarks.json#pg16-template-db",
       "candidateIds": ["reflink-pgdata-clone"],
-      "allowed": { "bin/siso-unsourced-numbers.test.ts": 2, "packages/radar/test/radar.test.ts": 1, "packages/think/think.test.ts": 2 }
+      "allowed": { "bin/siso-unsourced-numbers.test.ts": 2, "packages/radar/test/radar.test.ts": 1, "packages/think/think-git.test.ts": 1, "packages/think/think.test.ts": 2 }
     },
     {
       "id": "R02-PGLITE-GATES-RELEASES",

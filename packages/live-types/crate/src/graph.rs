@@ -7,6 +7,7 @@
 
 use rustc_hash::{FxHashMap, FxHashSet, FxHasher};
 use std::hash::Hasher;
+use std::sync::Arc;
 use ts_goport::prelude::*;
 
 pub type FileId = u32;
@@ -541,9 +542,9 @@ impl FileGraph {
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Graph {
-    pub files: FxHashMap<FileId, FileGraph>,
+    pub files: FxHashMap<FileId, Arc<FileGraph>>,
     pub importers: FxHashMap<FileId, FxHashSet<FileId>>,
 }
 
@@ -607,7 +608,7 @@ impl Graph {
         for d in &g.deps {
             self.importers.entry(*d).or_default().insert(id);
         }
-        self.files.insert(id, g);
+        self.files.insert(id, Arc::new(g));
     }
 
     pub fn remove(&mut self, id: FileId) {

@@ -514,28 +514,28 @@ function shardedSteps(file: string, jobs: ReturnType<typeof workflowJobs>): Find
 
 /** verify's CI clock: `npm run verify:ci`, `npm run verify -- --ci` or siso-check.ts --ci. */
 const CI_CLOCK = /\bnpm\s+run\s+verify(?::ci\b|\s+--\s+(?:[^\n]*\s)?--ci\b)|siso-check\.ts\s+(?:[^\n]*\s)?--ci\b/;
-/** The CI clock leaves the gold suites to a test:cold after it in its job and the live re-proofs to some job's steps. */
+/** The CI clock leaves the gold suites to a job that runs test:cold and the live re-proofs to some job's steps. */
 function ciClock(file: string, jobs: ReturnType<typeof workflowJobs>): Finding[] {
   const all = jobs.flatMap((j) => j.runs.map((r) => uncommented(r.text)));
   const live = all.some((t) => /\bprove:verify-live\b/.test(t) || /prove-anti-forge\.ts\s+check\b[^\n]*\s--verify-live\b/.test(t));
+  const cold = all.some((t) => TEST_CMD.test(t));
   const out: Finding[] = [];
   for (const j of jobs) {
-    for (const [k, r] of j.runs.entries()) {
+    for (const r of j.runs) {
       const text = uncommented(r.text);
       if (!CI_CLOCK.test(text)) continue;
       if (text.includes('--certifying')) {
         out.push(finding('workflow-lock', 'workflow/ci-clock', file, r.line, 'verify passes removed --certifying flag.',
           'run `npm run verify:ci` with no --certifying flag.'));
       }
-      const cold = j.runs.slice(k + 1).some((x) => TEST_CMD.test(uncommented(x.text)));
       const lost = [
-        cold ? '' : `no test:cold follows it in job ${j.name}, so the gold suites never run`,
+        cold ? '' : 'no job runs test:cold, so the gold suites never run',
         live ? '' : 'no step proves the features live',
       ];
       if (!cold || !live) {
         const why = `verify's CI clock skips gold-suites and the proofs, but ${lost.filter(Boolean).join(' and ')}.`;
         out.push(finding('workflow-lock', 'workflow/ci-clock', file, r.line, why,
-          'run `npm run test:cold` after it in the same job and keep prove:verify-live, or run `npm run verify`.'));
+          'keep a job that runs `npm run test:cold` and one that runs prove:verify-live, or run `npm run verify`.'));
       }
     }
   }
@@ -543,7 +543,9 @@ function ciClock(file: string, jobs: ReturnType<typeof workflowJobs>): Finding[]
 }
 
 /** What a pull request needs; `certified` reads each of them, and of the certify jobs. */
-const GATING_JOBS = ['fast', 'plan', 'proofs', 'tests', 'mutation-score'] as const;
+/** What the merge queue runs on the commit main then gets, and no pull request ran before it. */
+const QUEUE_JOBS = ['proofs', 'heavy', 'formal', 'rehearsal'] as const;
+const GATING_JOBS = ['fast', 'plan', ...QUEUE_JOBS, 'tests', 'mutation-score'] as const;
 const CERTIFY_JOBS = [
   'certify-pass-k', 'certify-verify', 'certify-mutants', 'certify-audit', 'certify-assemble',
 ] as const;
@@ -576,7 +578,7 @@ function disabledJobs(file: string, text: string, jobs: ReturnType<typeof workfl
   /** What each job outside the two event gates may ask, by name; the plan itself asks nothing. */
   const own = (name: string): string | null => {
     if (name === 'certified') return "always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')";
-    if (name === 'tests') return "${{ github.event_name == 'pull_request' || (github.event_name == 'merge_group' && needs.plan.outputs.certify != 'true') }}";
+    if (name === 'tests') return "${{ github.event_name != 'push' && (github.event_name != 'merge_group' || needs.plan.outputs.certify != 'true') }}";
     if (name === 'paper') return "${{ (github.event_name == 'pull_request' && github.base_ref == 'main') || github.event_name == 'merge_group' }}";
     if (name === 'certify-assemble') return `\${{ !cancelled() && needs.plan.result == 'success' && ${certifying} }}`;
     return name.startsWith('certify-') ? `\${{ ${certifying} }}` : null;
@@ -589,12 +591,13 @@ function disabledJobs(file: string, text: string, jobs: ReturnType<typeof workfl
   for (const j of jobs) {
     const cond = fieldValue(j.fields, 'if');
     if (cond === null) continue;
-    if (j.name === 'proofs') {
-      // The merge queue proves the commit that main then gets; without a queue the push is the only proof of it.
-      if (queued && (is(cond, "github.event_name != 'push'") || cond === "github.event_name != 'push' && github.event_name != 'pull_request'")) continue;
+    if (QUEUE_JOBS.some((n) => n === j.name)) {
+      // The merge queue checks the commit that main then gets; without a queue the push is the only check of it.
+      const allowed = "github.event_name != 'push' && github.event_name != 'pull_request'";
+      if (queued && cond === allowed) continue;
       out.push(finding('workflow-lock', 'workflow/job-disabled', file, j.line,
-        `job proofs runs only \`if: ${cond}\`: some change merges with a feature unproven.`,
-        "drop the condition, or with a merge queue use `if: github.event_name != 'push'`: every road to main proves every feature."));
+        `job ${j.name} runs only \`if: ${cond}\`: some change reaches main without it.`,
+        `drop the condition, or with a merge queue use \`if: ${allowed}\`.`));
       continue;
     }
     const mine = own(j.name);
