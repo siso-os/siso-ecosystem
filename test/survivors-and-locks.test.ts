@@ -36,6 +36,16 @@ function runNodeAsync(args: readonly string[], opts: { cwd?: string; env?: NodeJ
   });
 }
 
+const copyOfBedrock = (from = BEDROCK): string => {
+  const dir = scratch('forgery');
+  const skip = new Set(['node_modules', '.git', '.out', 'scratch', 'coverage', '.siso']);
+  fastCloneSync(from, dir, { skip });
+  // The pinned tools stay reachable, as in prove-anti-forge's own copies: every unsigned receipt re-runs live here, and
+  // one whose verifier needs quint (dst.release-ledger) failed on a missing quint, racing the planted fault to report.
+  if (existsSync(join(BEDROCK, 'node_modules'))) symlinkSync(join(BEDROCK, 'node_modules'), join(dir, 'node_modules'), 'dir');
+  return dir;
+};
+
 describe('survivors-and-locks', { concurrency: true }, () => {
 describe('the five survivors die', { concurrency: true }, () => {
   test('every probe holds on bedrock HEAD, and each planted fault is killed by its own probe (5 of 5)', async () => {
@@ -343,27 +353,19 @@ describe('the headline forgery is red on bedrock itself', { concurrency: true },
     ['.agents/hooks/command-guard.ts', /\.filter\(\(n\) => n !== '' && !\/\[\*\?!\]\/\.test\(n\)\)\.map\(\(n\) => n\.toLowerCase\(\)\)/, ".filter((n) => n !== '' && !/[*?!]/.test(n))"],
     ['bin/siso-oss-check.ts', /l === 'noreply' \|\| l === 'no-reply'/, "l.startsWith('no')"],
   ];
-  const copyOfBedrock = (from = BEDROCK): string => {
-    const dir = scratch('forgery');
-    const skip = new Set(['node_modules', '.git', '.out', 'scratch', 'coverage', '.siso']);
-    fastCloneSync(from, dir, { skip });
-    // The pinned tools stay reachable, as in prove-anti-forge's own copies: every unsigned receipt re-runs live here, and
-    // one whose verifier needs quint (dst.release-ledger) failed on a missing quint, racing the planted fault to report.
-    if (existsSync(join(BEDROCK, 'node_modules'))) symlinkSync(join(BEDROCK, 'node_modules'), join(dir, 'node_modules'), 'dir');
-    return dir;
-  };
-
   const targetIds = ['hooks.guards', 'tools.oss-check'];
   /** Both receipts, really minted once, each by a process of its own; every test below forges its own clone. Minting in this
-   *  process, once a test, held all sixteen tests behind 17 verifier runs in a row. */
-  const minted = (async (): Promise<string> => {
+   *  process, once a test, held all sixteen tests behind 17 verifier runs in a row. Only a test that asks starts it: begun with the
+   *  file, it outlived the one test a mutant runs by name, and its folder's removal turned that green run red. */
+  const mintBoth = async (): Promise<string> => {
     const dir = copyOfBedrock();
     const runs = await mapBounded(targetIds, 2, (id) => runNodeAsync(
       [join(dir, 'packages', 'teeth', 'prove-anti-forge.ts'), 'mint', '--repo', dir, '--receipts', 'docs/proof', '--only', id, '--jobs', '4']));
     for (const r of runs) assert.equal(r.status, 0, r.stdout + r.stderr);
     return dir;
-  })();
-  const mintedCopy = async (): Promise<string> => copyOfBedrock(await minted);
+  };
+  let minted: Promise<string> | undefined;
+  const mintedCopy = async (): Promise<string> => copyOfBedrock(await (minted ??= mintBoth()));
 
   test('Q2 + Q5 + X1 + X2, then the 6-line re-hash: prove-anti-forge and locks exit 1', async () => {
     const dir = await mintedCopy();
