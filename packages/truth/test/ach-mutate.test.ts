@@ -184,7 +184,8 @@ describe('its clean runs, for a prover that counts them', () => {
   it('says what each command answered with nothing planted, on which tree and node; a skipped test is not a green run', async () => {
     const c = await cleanOf('clean-1', 'A1,A7');
     assert.deepEqual([c.tree, c.node], [treeSha(repo), process.version]);
-    const got = c.runs.map((r) => [r.test.replace('--test-reporter=tap ', ''), r.exit, r.harnessOk, r.tests]).toSorted();
+    const got = c.runs.map((r) => [r.test.replace('--test-reporter=tap ', ''), r.exit, r.harnessOk, r.tests])
+      .toSorted((a, b) => String(a[0]).localeCompare(String(b[0])));
     assert.deepEqual(got, [['bin/node --test src/m.test.ts', 0, true, 2], ['bin/node --test src/skip.test.ts', 0, false, 2]]);
   });
   it('a stored verdict made no clean run, so none is claimed', async () => {
@@ -195,7 +196,7 @@ describe('its clean runs, for a prover that counts them', () => {
     const list = join(tmp, 'writes.json'), left = join(repo, 'left-behind.txt');
     writeFileSync(list, JSON.stringify({ mutants: [mut('W1', { test: `${T} && touch ${left}` })] }));
     const args = kept.map((a) => (a.endsWith('mutants.json') ? list : a));
-    const r = await call({}, [...args, '--cache-dir', join(tmp, 'clean-3'), '--mode', 'clone']);
+    const r = await call({}, [...args, '--cache-dir', join(tmp, 'clean-3'), '--only', 'W1', '--mode', 'clone']);
     rmSync(left);
     assert.equal((JSON.parse(r.stdout) as Clean).clean.tree, null);
   });

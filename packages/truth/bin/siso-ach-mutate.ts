@@ -511,8 +511,9 @@ const ledger = {
   ...(shard === undefined ? {} : { shard }),
   tree: str('tree') ?? null,
   inputs: { sha256: inputsSha, files: liveBefore.size },
-  // What the clean runs ran on. No tree: it changed meanwhile, or nothing hashed it (--no-cache), so they speak for no tree.
-  clean: { tree: sameTree ? cacheAllSha : null, node: process.version, runs: cleanRuns },
+  // For the prover, which asks with --only: what the clean runs ran on. No tree: it changed meanwhile, or nothing hashed it (--no-cache), so
+  // they speak for no tree.
+  ...(only === null ? {} : { clean: { tree: sameTree ? cacheAllSha : null, node: process.version, runs: cleanRuns } }),
   only,
   K,
   survived: ids((r) => r.status === 'SURVIVED'),

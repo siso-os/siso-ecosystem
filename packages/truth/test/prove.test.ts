@@ -97,20 +97,22 @@ describe('siso-prove: the one prover', () => {
     assert.equal((await prove(d, '--check')).status, 0);
   });
   const verifierRuns = (cmds: readonly string[]): number => cmds.filter((c) => c.startsWith('node --test')).length;
-  test('the mutation run\'s clean run is the second one only on the same tree, with the same node and the same command; else the verifier runs again', async (t) => {
+  test('the mutation run\'s clean run is the second one only on the same tree, node and command', async (t) => {
     const d = makeTmp(t); fixture(d);
     const one = await prove(d);
     assert.deepEqual([one.status, verifierRuns(one.cmds)], [0, 1]);
     assert.equal(receiptOf(d).runs.length, 2);
-    for (const clean of [{ tree: 'another' }, { tree: null }, { node: 'v1.0.0' }, { runs: [] }, { runs: [{ test: 'node --test other.test.ts', exit: 0, harnessOk: true, tests: 1 }] }]) {
+    const other = { test: 'node --test other.test.ts', exit: 0, harnessOk: true, tests: 1 };
+    for (const clean of [{ tree: 'another' }, { tree: null }, { node: 'v1.0.0' }, { runs: [] }, { runs: [other] }]) {
       const r = await prove(d, { clean });
       assert.deepEqual([r.status, verifierRuns(r.cmds)], [0, 2], JSON.stringify(clean));
     }
   });
-  test('RED: green once and red once is unproven, and never run again until it is green; nor is a clean run that skipped a test a green one', async (t) => {
+  test('RED: green once and red once is unproven and not run again until green; a run that skipped a test is not green', async (t) => {
     const d = makeTmp(t); fixture(d);
     const test = pinTap(VERIFIER);
-    for (const run of [{ test, exit: 1, harnessOk: false, tests: 1, tail: 'not ok 1 - a adds one' }, { test, exit: 0, harnessOk: false, tests: 1, tail: '1 skipped' }, { test }]) {
+    const red = { test, exit: 1, harnessOk: false, tests: 1, tail: 'not ok 1 - a adds one' }, skipped = { ...red, exit: 0, tail: '1 skipped' };
+    for (const run of [red, skipped, { test }]) {
       const r = await prove(d, { clean: { runs: [run] } });
       assert.deepEqual([r.status, verifierRuns(r.cmds)], [1, 1], r.stdout);
       assert.match(r.stdout, /UNPROVEN a\.one: verifier not a clean GREEN twice\n {4}run 2: /);
