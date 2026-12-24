@@ -60,7 +60,7 @@ static const struct sc traced[] = {
   { SYS_setxattr, 0, -1, 'W' },   { SYS_lsetxattr, 0, -1, 'W' },
   { SYS_listen, 0, -1, 'l' },     { SYS_socket, 0, -1, 's' },   { SYS_arch_prctl, 0, -1, 'v' },
   { SYS_clock_gettime, 0, -1, 't' }, { SYS_gettimeofday, 0, -1, 't' }, { SYS_time, 0, -1, 't' }, { SYS_adjtimex, 0, -1, 't' }, { SYS_clock_adjtime, 0, -1, 't' },
-  { SYS_getrandom, 0, -1, 'r' },
+  { SYS_getrandom, 0, -1, 'r' },  { SYS_seccomp, 0, -1, 'q' },
   { SYS_uname, 0, -1, 'H' },      { SYS_sched_getaffinity, 0, -1, 'H' }, { SYS_sysinfo, 0, -1, 'H' },
   { SYS_io_uring_setup, 0, -1, '!' }, { SYS_open_by_handle_at, 0, -1, '!' }, { SYS_setns, 0, -1, '!' }, { SYS_pivot_root, 0, -1, '!' },
   { SYS_mount, 0, -1, '!' },      { SYS_chroot, 0, -1, '!' }, // from here on a path may name another file than it does for us
@@ -231,12 +231,22 @@ static void vdso_off(pid_t pid) {
   }
   if (fd >= 0) close(fd);
 }
+static int early_code(pid_t pid) {
+  static const char *const words[] = { "--require", "--loader", "--experimental-loader", "--test-global-setup", "--snapshot-blob" };
+  for (size_t i = 0; i < sizeof words / sizeof *words; i++) if (started_with(pid, "cmdline", words[i]) || started_with(pid, "environ", words[i])) return 1;
+  static char b[1 << 21]; ssize_t n = slurp(pid, "cmdline", b, sizeof b);
+  if (n < 0 || started_with(pid, "environ", " -r ") || started_with(pid, "environ", "NODE_OPTIONS=-r")) return 1;
+  for (char *a = b; a < b + n; a += strlen(a) + 1) if (!strcmp(a, "-r")) return 1;
+  return 0;
+}
 static void program_starts(pid_t pid) {
   char b[PATH_MAX]; struct prog *p = prog_at(pid);
   if (!p) { if (nprogs == capprogs && !(progs = realloc(progs, (capprogs = capprogs ? capprogs * 2 : 256) * sizeof *progs))) _exit(125); p = &progs[nprogs++]; }
   const char *e = exe_of(pid, b, sizeof b); *p = (struct prog){ pid, !strcmp(e, "node"), !strcmp(e, "git"), 0 };
   // A node told to load ready.mjs runs no code of the test's before that. One that was not told is taken for ready: all it reads counts.
-  if (p->node && !started_with(pid, "environ", "ready.mjs")) p->ready = 1; vdso_off(pid);
+  // So is one given code that runs before ready.mjs: what --require names is loaded first.
+  if (p->node && (!started_with(pid, "environ", "ready.mjs") || early_code(pid))) p->ready = 1;
+  vdso_off(pid);
 }
 static void untimed(pid_t tid, const char *what, long nr) {
   char b[PATH_MAX], l[PATH_MAX + 32]; pid_t pid = group_of(tid); struct prog *p = prog_at(pid);
@@ -273,7 +283,9 @@ static void emit_path(pid_t pid, char kind, unsigned long addr, int dfd) {
     base[n] = 0;
     snprintf(whole, sizeof whole, "%s/%s", base, path);
   }
-  if (!strncmp(whole, "/proc/self/", 11)) { snprintf(base, sizeof base, "/proc/%d/%s", pid, whole + 11); strcpy(whole, base); }
+  if (!strncmp(whole, "/proc/self/", 11)) { if (snprintf(base, sizeof base, "/proc/%d/%s", pid, whole + 11) >= (int)sizeof base) { lost("a path too long"); return; } strcpy(whole, base); }
+  // Every node reads this at its start for the size of the machine. Free memory, asked for later, counts as the whole file and never stays the same.
+  if (!strcmp(whole, "/proc/meminfo")) { struct prog *p = prog_at(group_of(pid)); if (p && p->node && !p->ready) { if (first('H', "memory")) fprintf(out, "H\t-\tmemory\n"); return; } }
   // Every opening of a file of the tree is counted: a file opened just as often as node loaded it was read by nothing else. What
   // any other program looks at is named too (G): node's loader is the only reader that tells what it did with a file.
   if (tree && strchr("OSLA", kind) && !strncmp(whole, tree, strlen(tree)) && !strstr(whole, "/node_modules/")) {
@@ -329,6 +341,11 @@ static void on_syscall(pid_t pid, const struct seccomp_data *call) {
     char to[PATH_MAX]; // Chrome locks its pages into this empty folder, from where they see no file at all
     if (s->nr == SYS_io_uring_setup) return; // refused
     if (s->nr != SYS_chroot || read_str(pid, a[0], to, sizeof to) || strncmp(to, "/proc/self/fdinfo", 17)) lost("another view of the disk");
+    return;
+  }
+  if (s->kind == 'q') { // a tracer like this one: Linux allows one per program, so its own start fails under us. Say why.
+    char b[PATH_MAX], l[PATH_MAX + 40];
+    if (a[0] == SECCOMP_SET_MODE_FILTER && (a[1] & SECCOMP_FILTER_FLAG_NEW_LISTENER)) { snprintf(l, sizeof l, "a tracer of its own, started by %s", exe_of(group_of(pid), b, sizeof b)); lost(l); }
     return;
   }
   if (s->kind == 'v') { if (a[0] == ARCH_SET_FS) program_starts(pid); return; }
