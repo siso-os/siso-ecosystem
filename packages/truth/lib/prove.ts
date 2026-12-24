@@ -9,9 +9,10 @@ import type { Feature, Receipt } from '../../contract/contract.api.ts';
 import { inShard, isRecord, mapBounded, parseJson, parseShard, readJsonFile } from '../../contract/contract.api.ts';
 import { inputsSha, walk } from './inputs.ts';
 import { failTail, runCmd, tail } from './run.ts';
-import { harnessVerdict, pinTap } from './harness.ts';
+import { harnessVerdict, pinTap, quoted } from './harness.ts';
 import { treeSha } from './tree.ts';
 import { proveCosts } from './prove-cost.ts';
+import { commandCosts } from './queue.ts';
 
 const MUTATE = fileURLToPath(new URL('../bin/siso-ach-mutate.ts', import.meta.url));
 /** It was asked something it cannot do: exit 2. */
@@ -120,11 +121,14 @@ async function proveAll(argv: readonly string[], run: typeof runCmd, say: (line:
       for (const f of features) if (f.verifier === c) saw.set(f.id, inputsSha(repo, f.paths, files));
       return [c, r];
     };
-    const first = new Map(await mapBounded(verifiers, jobs, live));
+    const costs = commandCosts(repo), longest = verifiers.toSorted((a, b) => costs(b) - costs(a)); // what begins last is waited for alone
+    const first = new Map(await mapBounded(longest, jobs, live));
     const eligible = new Map(features.map((f) => [f.id, f.planted.filter((id) => runsTest(f.verifier, mutantTest.get(id)))]));
     const ids = [...new Set([...eligible.values()].flat())];
     const cmd = `"${process.execPath}" "${MUTATE}" --repo . --invariants INVARIANTS.json --mutants mutants.json --check-names ${since}`;
-    const m = ids.length === 0 ? null : await run(`${cmd} --only ${ids.join(',')} --out - --json`, { cwd: repo, timeoutMs: 900_000 });
+    // The mutation run makes every verifier's second run, on its copy without a mistake, among its other runs: afterwards each would be waited for.
+    const second = longest.map((c) => ` --also-clean ${quoted(pinTap(c))}`).join('');
+    const m = ids.length === 0 ? null : await run(`${cmd} --only ${ids.join(',')} --out - --json${second}`, { cwd: repo, timeoutMs: 900_000 });
     const ledger = readLedger(m?.out ?? '');
     const again = verifiers.filter((c) => counted(c, ledger, tree) === null), rerun = new Map(await mapBounded(again, jobs, live));
     if (m !== null && again.length > 0) {
