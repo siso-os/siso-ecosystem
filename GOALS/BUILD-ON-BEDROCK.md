@@ -97,6 +97,29 @@ CI. It fails if the test file is ever deleted.
 - The modules use `import`. A client whose `package.json` says `"type": "commonjs"` sees the `ciHook` fail, so change
   that setting first.
 
+The kit keeps an `AGENTS.md` the client already has: its text stays on top and theirs to edit, and the kit adds one marked
+section below it. Only that section is held to the byte.
+
+### Files another generator laid
+
+A client made by a generator carries hundreds of files nobody there wrote. The kit does not judge them as the client's own
+code while their bytes match the generator's list. `doctor` says in one line how many findings that left out, and whose they are.
+
+- One changed byte puts every rule back on that file. Security, secrets, live hosts, personal data and files too large for
+  git are checked in every file, always. So is a listed file that is reached through a link.
+- `init` pins the list it finds, by SHA-256, in `kit.lock`. While the list differs from the pin, `doctor` and `verify` are red
+  and say that nobody has proven it.
+- After the generator updated the client, pin its new list. The command makes a fresh copy with that generator and refuses a
+  list with any entry the copy does not have:
+
+```sh
+node .agents/siso-kit.ts laid . --generator <the generator's own folder>
+```
+
+- A new generator is one row in `packages/gates/generators.json`: the name of its list, the names of the fields, and how to run it.
+- Read `packages/gates/laid.ts` before you trust it further. Someone who edits both the list and the pin by hand gets past
+  `doctor`. What gives them away is the changed `kit.lock` in the pull request, and that `laid` refuses their list.
+
 ## Keep an old bug from coming back
 
 `SCARS.json` lists the bugs a product has had, each with the test that guards it. Give each row the bug itself, as one exact edit:

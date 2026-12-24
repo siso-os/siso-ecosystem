@@ -3,7 +3,7 @@
 // each. The program is used only when all of this holds; anything else is a reason in words, and the caller runs the ordinary compiler:
 //   - fork.patch, crate/ and build.sh are the ones it was built from (pin.source);
 //   - its bytes have the pinned sha256, checked on every run;
-//   - it answers. Exit 75 is its own word for "I cannot say".
+//   - it answers. Worktrees of one repo share one program, and each file is held once for equal text. Exit 75 is its own word for "I cannot say".
 // It is off unless somebody asks, and it never has the last word: a gate asks Microsoft's compiler.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -11,7 +11,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isRecord, parseJson, writeFileWhole } from '../contract/contract.api.ts';
+import { isRecord, mayAskMemory, parseJson, writeFileWhole } from '../contract/contract.api.ts';
 
 export interface Pin { readonly release: string; readonly source: string; readonly binaries: Readonly<Record<string, string>> }
 export interface Ways {
@@ -88,8 +88,10 @@ export async function liveBinary(ways: Ways = {}): Promise<Binary> {
   return { bin };
 }
 
-/** Asks the resident program in the folder `cwd`: the errors go to stdout as tsc prints them, and the status is tsc's (0 or 2). */
-export async function askLive(args: readonly string[], cwd: string, ways: Ways = {}): Promise<Said> {
+/** Asks the resident program in the folder `cwd`: the errors go to stdout as tsc prints them, and the status is tsc's (0 or 2).
+ *  Not inside a test (mayAskMemory). */
+export async function askLive(args: readonly string[], cwd: string, ways: Ways = {}, env: NodeJS.ProcessEnv = process.env): Promise<Said> {
+  if (!mayAskMemory(env)) return { why: 'a test asks, and its pass is kept by the files it opens' };
   const got = await liveBinary(ways);
   if ('why' in got) return got;
   const r = spawnSync(got.bin, args, { cwd, stdio: ['ignore', 'inherit', 'pipe'], encoding: 'utf8' });
