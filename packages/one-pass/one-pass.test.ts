@@ -124,7 +124,9 @@ const PLANTED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     'packages/fleet/planted-token.ts': 'export const token = Math.random().toString(36);\n',
     'packages/fleet/planted-fetch.ts': 'declare const url: string;\nawait fetch(url);\n',
     'packages/fleet/planted-new-function.ts': "export const f = new Function('a', 'return a');\n",
-    'packages/fleet/planted-effect.tsx': "import { useEffect } from 'react';\nexport const V = () => { useEffect(() => { document.title = 'x'; }, []); return <p>a</p>; };\n",
+    'packages/fleet/planted-effect.tsx':
+      "import { useEffect } from 'react';\nexport const V = () => { useEffect(() => { document.title = 'x'; }, []); "
+      + "return <p>a</p>; };\n",
   },
   'mock-ratchet': {
     'packages/kit/planted-vi.test.ts': "import { vi } from 'vitest';\nvi.mock('../../bin/siso.ts');\n",

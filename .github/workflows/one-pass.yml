@@ -44,6 +44,7 @@ jobs:
           export PATH="$(dirname "$bin"):$PATH"
           if command -v clang-18 >/dev/null; then CC="$(command -v clang-18)"; export CC; fi
           cd "$GITHUB_WORKSPACE/packages/one-pass/blood"
+          blood pkg fetch # regex and yaml, at the commit and hash in package.lock
           blood --db "$RUNNER_TEMP/db" build op.main -o "$RUNNER_TEMP/out/onepass"
           "$RUNNER_TEMP/out/onepass" version
           cp "$RUNNER_TEMP/out/onepass" "$RUNNER_TEMP/onepass-$MACHINE"
