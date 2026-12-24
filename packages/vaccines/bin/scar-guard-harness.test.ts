@@ -93,7 +93,8 @@ test('a guard run with it leaves the verdict under its own name, and none when a
     assert.deepEqual(parseJson(readFileSync(verdict, 'utf8')), { schema: 'siso.scar-guard-verdict/1', ran: runMark(guardArgs(), env), ...green });
     writeFileSync(file, "import test from 'node:test'; test('pass', () => { process.exitCode = 3; });\n");
     run({}, 3);
-    assert.deepEqual(parseJson(readFileSync(verdict, 'utf8')), { schema: 'siso.scar-guard-verdict/1', ran: runMark(guardArgs(), env), ...green, fileFailed: true });
+    assert.deepEqual(parseJson(readFileSync(verdict, 'utf8')),
+      { schema: 'siso.scar-guard-verdict/1', ran: runMark(guardArgs(), env), ...green, fileFailed: true });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
