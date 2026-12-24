@@ -231,14 +231,15 @@ test('secrets: a scanner that is missing, breaks or answers nonsense is "could n
   assert.deepEqual([crash[0], ...crash.slice(2)], [2, 'error tests/new-orphan test_new.py:1'], 'the other checks still ran');
 });
 
-test('a mistake we already paid for is a warning, and only where this change touched it', () => {
+test('a mistake we already paid for warns or refuses by how often its rule was right, and only where this change touched it', () => {
   const lock = 'ALTER TABLE a ALTER COLUMN b SET NOT NULL;\n', old = 'await fetch(\n  one,\n  { method },\n);\n';
   const pr = pullRequest({ 'src/a.js': old, 'src/b.js': old }, {
     'src/a.js': `${old}\nawait fetch(two);\n`, 'src/b.js': old.replace('one', 'other'), 'src/ok.js': 'await fetch(url, { signal });\n',
-    'db/migrations/2.sql': lock,
+    'db/migrations/2.sql': lock, 'tests/fixtures/migrations/3.sql': lock,
+    'src/start.mjs': 'if (process.argv[1] === import.meta.filename) main();\n', 'src/often-wrong.js': 'setInterval(async () => { await send(); }, 5);\n',
   });
-  assert.deepEqual(said(pr), [0, 'warning mistakes/locks-the-table db/migrations/2.sql:1',
-    'warning mistakes/no-time-limit src/a.js:6', 'warning mistakes/no-time-limit src/b.js:1']);
+  assert.deepEqual(said(pr), [1, 'error mistakes/locks-the-table db/migrations/2.sql:1', 'warning mistakes/no-time-limit src/a.js:6',
+    'warning mistakes/no-time-limit src/b.js:1', 'error mistakes/never-starts src/start.mjs:1']);
 });
 
 test('a repo, base or history that cannot be read is "could not check", also in report mode', () => {

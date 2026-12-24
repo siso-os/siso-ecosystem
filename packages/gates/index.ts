@@ -22,7 +22,7 @@ export { potetoAudit } from './gates/poteto-audit.ts';
 export type { AnchorItem } from './gates/anchor-lock.ts';
 export { evaluateLedgerFile, evaluateRuleHygiene, parseLedger, TIER0_PREFIXES } from './rule-hygiene.ts';
 export type { HygienePolicy, HygieneReport, RuleEvent, RuleEventKind, RuleHealth, RuleVerdict } from './rule-hygiene.ts';
-export { knownMistakes } from './mistakes.ts';
+export { knownMistakes, PROVEN } from './mistakes.ts';
 export type { Mistake } from './mistakes.ts';
 export { applyHeld, HELD_FILE, heldMain, movedInProblem, tsconfigProblems, validMovedIn } from './held.ts';
 export type { MovedIn } from './held.ts';
