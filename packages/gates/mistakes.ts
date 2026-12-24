@@ -99,13 +99,13 @@ const TYPED = /\bprocess\.argv\[1\]/, REAL_PLACE = /\bimport\.meta\.(?:url|filen
  * and exit 0 reads as a pass. We mended it seven times in three projects within 17 days before a check came here.
  */
 function neverStarts(said: string, code: string): readonly (readonly [number, number])[] {
-  if (!TYPED.test(said) || !REAL_PLACE.test(said)) return [];
+  if (!TYPED.test(said)) return [];
   const kept = new Map([...said.matchAll(/\b(?:const|let|var)\s+([\w$]+)\s*=\s*([^;\n]+)/g)].map((m) => [m[1] ?? '', m[2] ?? '']));
   return [...code.matchAll(/[!=]==?/g)].flatMap((m) => {
     const [start, end] = sides(code, m.index, m.index + m[0].length), asked = said.slice(start, end);
     const all = `${asked} ${(asked.match(/[\w$]+/g) ?? []).map((name) => kept.get(name) ?? '').join(' ')}`;
     // What it falls back on, after `import.meta.main ??` or after it asked for the real path, is not the question.
-    const before = said.slice(Math.max(0, start - 300), start), second = /\bimport\.meta\.main\s*\?\?\s*$|realpath\w*\([^]{0,60}process\.argv\[1\]/i.test(before);
+    const second = /\bimport\.meta\.main\s*\?\?\s*$|realpath\w*\([^]{0,60}process\.argv\[1\]/i.test(said.slice(Math.max(0, start - 300), start));
     return TYPED.test(all) && REAL_PLACE.test(all) && !/realpath/i.test(all) && !second ? [[start, end] as const] : [];
   });
 }
@@ -336,7 +336,7 @@ function inCode(file: string, text: string): Mistake[] {
       'Keep every v1 part, and accept the message when one of them matches. While you change the secret, both the old and the new one sign.');
   }
   for (const [from, to] of neverStarts(said, code)) {
-    add('never-starts', from + (/^\s*/.exec(code.slice(from, to))?.[0].length ?? 0), to, 'started through a link, this file does nothing and exits 0, which reads as a pass',
+    add('never-starts', from + code.slice(from, to).search(/\S/), to, 'started through a link, this file does nothing and exits 0, which reads as a pass',
       'Write `if (import.meta.main)` (Node 24.2 and newer), or compare `realpathSync(process.argv[1])` with `realpathSync(fileURLToPath(import.meta.url))`.');
   }
   inText(text, code, add);

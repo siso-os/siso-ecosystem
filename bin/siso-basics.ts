@@ -303,7 +303,8 @@ function checkMistakes(repo: string, added: ReadonlyMap<string, readonly AddedLi
     if (!statSync(join(repo, file), { throwIfNoEntry: false })?.isFile()) continue; // a link to nowhere
     for (const m of knownMistakes(file, readFileSync(join(repo, file), 'utf8'))) {
       if (PROVEN[m.rule] === 'lead' || !lines.some((l) => l.line >= m.line && l.line <= m.end)) continue;
-      findings.push({ check: 'mistakes', severity: PROVEN[m.rule] === 'stop' ? 'error' : 'warning', rule: `mistakes/${m.rule}`, file, line: m.line, message: m.message, fix: m.fix });
+      const severity = PROVEN[m.rule] === 'stop' ? 'error' : 'warning';
+      findings.push({ check: 'mistakes', severity, rule: `mistakes/${m.rule}`, file, line: m.line, message: m.message, fix: m.fix });
     }
   }
 }

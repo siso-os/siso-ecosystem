@@ -21,7 +21,8 @@ const git = (dir: string, ...args: readonly string[]): string => {
 
 function parse(): { readonly dir: string; readonly rule: string | undefined; readonly caught: readonly string[] } {
   try {
-    const { values, positionals } = parseArgs({ allowPositionals: true, options: { rule: { type: 'string' }, caught: { type: 'string', multiple: true, default: [] } } });
+    const options = { rule: { type: 'string' }, caught: { type: 'string', multiple: true, default: [] } } as const;
+    const { values, positionals } = parseArgs({ allowPositionals: true, options });
     return { dir: resolve(positionals[0] ?? '.'), rule: values.rule, caught: values.caught };
   } catch (e) {
     return stop(`${e instanceof Error ? e.message : String(e)}\n${USAGE}`);
@@ -33,10 +34,14 @@ const wanted = (m: Mistake): boolean => rule === undefined || m.rule === rule;
 /** Whether the rule sees the bug this commit mended: some file held more of it before than after. */
 function sees(one: string): boolean {
   const [, from = '', commit = ''] = /^(.+)@([0-9a-f]{7,40})$/.exec(one) ?? stop(`"${one}" is not FOLDER@COMMIT\n${USAGE}`), repo = resolve(from);
-  const files = git(repo, 'diff', '--name-only', '--no-renames', '--diff-filter=M', '-z', `${commit}^`, commit).split('\0').filter((f) => READS.test(f));
+  const changed = git(repo, 'diff', '--name-only', '--no-renames', '--diff-filter=M', '-z', `${commit}^`, commit).split('\0');
   const held = (at: string, file: string): Mistake[] => knownMistakes(file, git(repo, 'show', `${at}:${file}`)).filter(wanted);
-  const mended = files.flatMap((file) => { const before = held(`${commit}^`, file); return before.length > held(commit, file).length ? before.slice(0, 1) : []; });
-  say(mended[0] ? `caught ${commit}: ${mended[0].file}:${mended[0].line} ${mended[0].rule}` : `MISSED ${commit}: ${rule ?? ''} does not see what this commit mended`);
+  const mended = changed.filter((f) => READS.test(f)).flatMap((file) => {
+    const before = held(`${commit}^`, file);
+    return before.length > held(commit, file).length ? before.slice(0, 1) : [];
+  });
+  const [first] = mended;
+  say(first ? `caught ${commit}: ${first.file}:${first.line} ${first.rule}` : `MISSED ${commit}: ${rule ?? ''} does not see what this commit mended`);
   return mended.length > 0;
 }
 
