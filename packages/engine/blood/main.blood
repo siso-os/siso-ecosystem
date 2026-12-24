@@ -42,7 +42,7 @@ fn add_dir(mut r: Rules, dir: str, only: str, lift: bool) needs { std.sys.Fs } f
 }
 
 /// Where the secrets rules are, and, for a repo that is not Bedrock, a folder of ast-grep rules to run instead of its own checks.
-struct Want { secrets: str, dir: str }
+struct Want { secrets: str, dir: str, own: bool = false }
 
 struct Job { f: Fi, whole: bool, code: bool }
 
@@ -50,7 +50,7 @@ struct Read { facts: Facts, leaks: Vec<(str, u64)> }
 
 /// Everything held between two edits. No source and no tree stays: a changed file is read again, alone.
 struct Repo {
-    r: Rules, x: Rx, md: MdRx, w: Walk, facts: Vec<Facts>, at: std.Map<str, u64>, budget: Budget, base: Base, secrets: Option<Leaks>, leaks: std.Map<str, Vec<(str, u64)>>, extra: Vec<str>, bare: bool, day: str
+    r: Rules, x: Rx, md: MdRx, w: Walk, facts: Vec<Facts>, at: std.Map<str, u64>, budget: Budget, base: Base, secrets: Option<Leaks>, leaks: std.Map<str, Vec<(str, u64)>>, extra: Vec<str>, bare: bool, own: bool, day: str
     /// What each whole-repo check said last: mock-ratchet, shape, cache docs, prices, wiring.
     said: Vec<Vec<Finding>>
 }
@@ -68,7 +68,11 @@ fn open_repo(move extra: Vec<str>, move day: str, timed: bool, want: Want) -> Re
     let t0 = std.perf.now_ns()
     let r = new_rules()
     let bare = want.dir != ""
-    if bare { add_dir(mut r, want.dir, "", false)? }
+    if want.own {
+        let wrong = prove(r, load_own(mut r, want.dir)?)
+        if wrong.len() > 0 { fail Bad { why: "checks:\n${one_text(wrong, "\n")}" } }
+    }
+    else if bare { add_dir(mut r, want.dir, "", false)? }
     else {
         add_dir(mut r, "packages/lint/ast-grep/rules", "", false)?
         add_dir(mut r, "packages/lint/ast-grep/opt-in/rules", "t3-mock-module.yml", false)?
@@ -100,38 +104,48 @@ fn open_repo(move extra: Vec<str>, move day: str, timed: bool, want: Want) -> Re
     if timed { std.sys.Stdio.eprintln("${facts.len()} files; us: rules ${(t1 - t0) / 1000} walk ${(t2 - t1) / 1000} files ${(t3 - t2) / 1000} git ${(t4 - t3) / 1000}") }
     let said: Vec<Vec<Finding>> = []
     for _ in 0..5 { said.push([]) }
-    Repo { r: move r, x: move x, md: move md, w: move w, facts: move facts, at: move at, budget: move budget, base: move base, secrets: move secrets, leaks: move leaks, extra: move extra, bare, day: move day, said: move said }
+    Repo { r: move r, x: move x, md: move md, w: move w, facts: move facts, at: move at, budget: move budget, base: move base, secrets: move secrets, leaks: move leaks, extra: move extra, bare, own: want.own, day: move day, said: move said }
 }
 
 /// The whole-repo checks asked for (bit k for said[k]) run again.
 fn whole(mut s: Repo, which: u64) needs { std.sys.Host } fails { std.sys.IoError, Bad } {
     if s.bare { return }
-    for k in 0..5u64 {
-        if which >> k & 1 == 0 { continue }
-        let out: Vec<Finding> = []
-        match k {
-            0 => { mocks(s.r, s.facts, s.base, mut out)? }
-            1 => { shape(s.w.files, s.facts, s.at, s.budget, s.base, mut out)? }
-            2 => { prompt_docs(s.md, s.w, s.extra, mut out)? }
-            3 => { prices(mut out)? }
-            _ => { wiring(s.w, s.facts, s.day, mut out)? }
-        }
-        s.said[k] = move out
-    }
+    for k in 0..5u64 { if which >> k & 1 != 0 { s.said[k] = join(k, s.r, s.md, s.w, s.facts, s.at, s.budget, s.base, s.extra, s.day)? } }
 }
+
+/// Whole-repo check k. It can read files and nothing else, so what it read is all its answer depends on besides its arguments.
+fn join(k: u64, r: Rules, md: MdRx, w: Walk, facts: Vec<Facts>, at: std.Map<str, u64>, budget: Budget, base: Base, extra: Vec<str>, day: str) -> Vec<Finding> needs { std.sys.Fs } fails { std.sys.IoError, Bad } {
+    let out: Vec<Finding> = []
+    match k {
+        0 => { mocks(r, facts, base, mut out)? }
+        1 => { shape(w.files, facts, at, budget, base, mut out)? }
+        2 => { prompt_docs(md, w, extra, mut out)? }
+        3 => { prices(mut out)? }
+        _ => { wiring(w, facts, day, mut out)? }
+    }
+    out
+}
+
+fn line_for(p: Finding) -> str { "${p.check} ${p.file}:${p.line} ${p.code} ${p.message}\n" }
+
+/// What one code file says for itself.
+fn file_lines(r: Rules, own: bool, f: Facts, mut lines: Vec<str>) {
+    if f.errs > 0 { lines.push("parse ${f.path}:${f.err_line} parse this file could not be read\n") }
+    for h in f.hits {
+        let id = hit_name(r, h.0)
+        if own && h.0 < r.rules.len().to_u32() { lines.push("check ${f.path}:${h.1} $id ${r.rules[h.0.to_u64()].message}\n") }
+        else if id != "t3-mock-module" { lines.push("ast-grep ${f.path}:${h.1} $id \n") }
+    }
+    for p in f.prompt { lines.push(line_for(p)) }
+}
+
+fn leak_lines(p: str, l: Vec<(str, u64)>, mut lines: Vec<str>) { for (id, line) in l { lines.push("gitleaks $p:$line $id \n") } }
 
 fn report(s: Repo) -> Vec<str> {
     let lines: Vec<str> = []
-    for f in s.facts {
-        if f.errs > 0 { lines.push("parse ${f.path}:${f.err_line} parse this file could not be read\n") }
-        for h in f.hits {
-            let id = hit_name(s.r, h.0)
-            if id != "t3-mock-module" { lines.push("ast-grep ${f.path}:${h.1} $id \n") }
-        }
-        for p in f.prompt { lines.push("${p.check} ${p.file}:${p.line} ${p.code} ${p.message}\n") }
-    }
-    for (p, l) in s.leaks.entries() { for (id, line) in l { lines.push("gitleaks $p:$line $id \n") } }
-    for l in s.said { for p in l { lines.push("${p.check} ${p.file}:${p.line} ${p.code} ${p.message}\n") } }
+    for f in s.facts { file_lines(s.r, s.own, f, mut lines) }
+    for (p, l) in s.leaks.entries() { leak_lines(p, l, mut lines) }
+    for l in s.said { for p in l { lines.push(line_for(p)) } }
     lines.sort()
     lines
 }
@@ -274,15 +288,26 @@ pub fn main() -> u8 {
         try {
             let a = std.os.args()
             let names = kind_names()
-            if a.len() == 0 || a[0] == "version" { std.sys.Stdio.write_out("one-pass 1\n")?; return 0 }
+            if a.len() == 0 || a[0] == "version" { std.sys.Stdio.write_out("one-pass $PROGRAM\n")?; return 0 }
             if a[0] == "check" || a[0] == "serve" {
                 let extra: Vec<str> = []
                 let timed = false
                 let want = Want { secrets: "", dir: "" }
                 let day = today()
-                for i in 1..a.len() { if a[i] == "--time" { timed = true } else if a[i].starts_with("--secrets=") { want.secrets = a[i].replace("--secrets=", "") } else if a[i].starts_with("--rules=") { want.dir = a[i].replace("--rules=", "") } else if a[i].starts_with("--day=") { day = a[i].replace("--day=", "") } else { extra.push(a[i].clone()) } }
+                for i in 1..a.len() { if a[i] == "--time" { timed = true } else if a[i].starts_with("--secrets=") { want.secrets = a[i].replace("--secrets=", "") } else if a[i].starts_with("--rules=") { want.dir = a[i].replace("--rules=", "") } else if a[i].starts_with("--checks=") { want.dir = a[i].replace("--checks=", ""); want.own = true } else if a[i].starts_with("--day=") { day = a[i].replace("--day=", "") } else { extra.push(a[i].clone()) } }
                 if a[0] == "serve" { std.sys.Stdio.eprintln(day); return serve(move extra, move day, want)? }
                 return run(move extra, timed, move day, want)?
+            }
+            if a[0] == "try" && a.len() == 2 {
+                // try <folder>: does every check catch its mistake and leave its twin alone?
+                let r = new_rules()
+                let l = load_own(mut r, a[1])?
+                let wrong = prove(r, l)
+                for w in wrong { std.sys.Stdio.write_out("$w\n")? }
+                let slow = wordless(r)
+                if slow.len() > 0 { std.sys.Stdio.write_out("${slow.len()} name no word a file must have, so they cost time in every file: ${one_text(slow, " ")}\n")? }
+                std.sys.Stdio.write_out("${l.len()} checks, ${wrong.len()} wrong\n")?
+                return if wrong.len() > 0 { 1 } else { 0 }
             }
             if a[0] == "dump" {
                 let o = std.bytes.Bytes.new()
@@ -315,8 +340,7 @@ pub fn main() -> u8 {
                 for f in list.split("\n") {
                     if f == "" { continue }
                     let tsx = f.ends_with(".tsx")
-                    let on: Vec<bool> = []
-                    for x in r.rules { on.push(rule_on(x, f, tsx)) }
+                    let on = rules_on(r, f, tsx)
                     let t = parse(std.sys.Fs.read(f)?, tsx)
                     for h in scan_rules(r, t, on) {
                         let n = t.nodes[h.node.to_u64()]

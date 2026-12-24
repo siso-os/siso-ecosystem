@@ -3,7 +3,7 @@ namespace op
 // gitleaks 8.30.1 (`gitleaks dir`), read from its own rule file: keywords first, then the rule's pattern, entropy and
 // allowlists, then up to five passes over the text with percent, unicode, hex and base64 values decoded in place.
 
-struct Allow { and: bool, target: u8, paths: Vec<regex.Matcher>, res: Vec<regex.Matcher>, stop: Vec<str>, paths_s: Vec<str>, res_s: Vec<str> }
+struct Allow { and: bool, target: u8, paths: Vec<regex.Matcher>, res: Vec<regex.Matcher>, stop: Vec<str>, paths_s: Vec<str>, res_s: Vec<str>, only: Vec<str> }
 
 struct Leak { id: str, re: str, path: str, entropy: f64, group: u64, words: Vec<str>, allow: Vec<Allow>, m: Option<regex.Matcher>, pm: Option<regex.Matcher> }
 
@@ -21,7 +21,7 @@ pub struct Leaks {
 /// One finding: rule, line, text of the secret (never printed).
 struct LeakHit { rule: u64, line: u64, secret: Vec<u8> }
 
-fn new_allow() -> Allow { Allow { and: false, target: 0, paths: [], res: [], stop: [], paths_s: [], res_s: [] } }
+fn new_allow() -> Allow { Allow { and: false, target: 0, paths: [], res: [], stop: [], paths_s: [], res_s: [], only: [] } }
 
 fn leak_rx(p: str) -> regex.Matcher fails { Bad } {
     try { regex.Matcher.compile(braces(p), regex.CompileOptions { unicode: false, budget: .Runtime })? } catch { regex.Refused { .. } => { fail Bad { why: "gitleaks pattern refused: $p" } } }
@@ -124,6 +124,7 @@ fn set_key(mut k: Leaks, at: str, key: str, move v: Vec<str>) fails { Bad } {
             "paths" => { for p in v { one.paths.push(leak_rx(p)?) }; one.paths_s = move v }
             "regexes" => { for p in v { one.res.push(leak_rx(p)?) }; one.res_s = move v }
             "stopwords" => { for p in v { one.stop.push(lowered(p)) } }
+            "targetRules" => { if at.starts_with("rules") { known = false } else { one.only = move v } }
             _ => { known = false }
         }
         if known {
@@ -141,6 +142,7 @@ fn merge_allow(mut a: Allow, move b: Allow, key: str) {
         "regexTarget" => { a.target = b.target }
         "paths" => { a.paths = std.mem.replace(mut b.paths, []) }
         "regexes" => { a.res = std.mem.replace(mut b.res, []) }
+        "targetRules" => { a.only = std.mem.replace(mut b.only, []) }
         _ => { a.stop = std.mem.replace(mut b.stop, []) }
     }
 }
@@ -150,6 +152,11 @@ pub fn open_leaks(rules: [u8], repo: [u8]) -> Leaks needs { std.tasks.Tasks } fa
     let k = Leaks { rules: [], allow: [], next: [], class: [], classes: 0, wakes: [], generic: 0xffffffff, ends: [], runs: [] }
     add_config(mut k, rules)?
     add_config(mut k, repo)?
+    for a in k.allow { for id in a.only {
+        let known = false
+        for r in k.rules { if r.id == id { known = true } }
+        if !known { fail Bad { why: "gitleaks rules: targetRules names $id, which is no rule" } }
+    } }
     for i in 0..k.rules.len() {
         if k.rules[i].path != "" { let m = leak_rx(k.rules[i].path)?; k.rules[i].pm = .Some(move m) }
         if k.rules[i].re != "" { let m = leak_rx(k.rules[i].re)?; k.rules[i].m = .Some(move m) }
@@ -236,7 +243,7 @@ fn any(l: Vec<regex.Matcher>, s: [u8]) -> bool { if s.len() == 0 { return false 
 
 /// Paths gitleaks does not open: its allowlists, and archives by name.
 pub fn leak_path_ok(k: Leaks, p: str) -> bool {
-    for a in k.allow { if any(a.paths, p) { return false } }
+    for a in k.allow { if a.only.len() == 0 && any(a.paths, p) { return false } }
     for e in [".zip", ".tar", ".gz", ".tgz", ".br", ".bz2", ".lz4", ".sz", ".xz", ".zz", ".zst", ".rar", ".7z", ".lz"] { if p.ends_with(e) { return false } }
     true
 }
@@ -298,7 +305,7 @@ fn beaten(k: Leaks, hits: Vec<LeakHit>, i: u64) -> bool {
     false
 }
 
-fn holds_text(d: [u8], w: [u8]) -> bool {
+pub fn holds_text(d: [u8], w: [u8]) -> bool {
     if w.len() == 0 { return true }
     if w.len() > d.len() { return false }
     let i: u64 = 0
@@ -337,7 +344,8 @@ fn run_ok(k: Leaks, r: u64, d: [u8], from: u64) -> bool {
 
 fn rule_in(k: Leaks, i: u64, path: str, src: [u8], cur: [u8], levels: Vec<Vec<Seg>>, ends: Vec<u64>, mut hits: Vec<LeakHit>) {
     let r = k.rules[i]
-    for a in r.allow { if a.paths.len() > 0 && !a.and && any(a.paths, path) { return } }
+    for a in r.allow { if path_alone(a, path) { return } }
+    for a in k.allow { if aimed(a, r.id) && path_alone(a, path) { return } }
     if r.pm is .Some(pm) {
         if !pm.is_match_bytes_at(path, 0) { return }
         if r.m is .None && levels.len() == 0 { hits.push(LeakHit { rule: i, line: 0, secret: [] }) }
@@ -355,14 +363,14 @@ fn rule_in(k: Leaks, i: u64, path: str, src: [u8], cur: [u8], levels: Vec<Vec<Se
                 to = may(cur, ends[n])
             }
             let s = if m.find_bytes_at(cur[0..to], from) is .Some(x) { x } else { if i != k.generic { return }; n += 1; continue }
-            one_match(k, i, m, src, cur, levels, s.lo, s.hi, mut hits)
+            one_match(k, i, path, m, src, cur, levels, s.lo, s.hi, mut hits)
             from = if s.hi > s.lo { s.hi } else { s.hi + 1 }
             if from > cur.len() { return }
         }
     }
 }
 
-fn one_match(k: Leaks, i: u64, m: regex.Matcher, src: [u8], cur: [u8], levels: Vec<Vec<Seg>>, lo0: u64, hi0: u64, mut hits: Vec<LeakHit>) {
+fn one_match(k: Leaks, i: u64, path: str, m: regex.Matcher, src: [u8], cur: [u8], levels: Vec<Vec<Seg>>, lo0: u64, hi0: u64, mut hits: Vec<LeakHit>) {
     let r = k.rules[i]
     let a = lo0
     let b = hi0
@@ -408,8 +416,8 @@ fn one_match(k: Leaks, i: u64, m: regex.Matcher, src: [u8], cur: [u8], levels: V
     let secret = whole
     if try_groups(m, whole, r.group) is .Some(g) { secret = whole[g.0..g.1] }
     if r.entropy != 0.0 && entropy(secret) <= r.entropy { return }
-    for l in k.allow { if leak_allowed(l, secret, whole, line) { return } }
-    for l in r.allow { if l.and { if l.paths.len() > 0 { continue }; if leak_allowed(l, secret, whole, line) { return } } else if leak_allowed(l, secret, whole, line) { return } }
+    for l in k.allow { if (l.only.len() == 0 || aimed(l, r.id)) && leak_allowed(l, path, secret, whole, line) { return } }
+    for l in r.allow { if leak_allowed(l, path, secret, whole, line) { return } }
     hits.push(LeakHit { rule: i, line: row + 1, secret: secret.to_vec() })
 }
 
@@ -423,12 +431,18 @@ fn try_groups(m: regex.Matcher, whole: [u8], group: u64) -> Option<(u64, u64)> {
     .None
 }
 
-fn leak_allowed(l: Allow, secret: [u8], whole: [u8], line: [u8]) -> bool {
+fn leak_allowed(l: Allow, path: str, secret: [u8], whole: [u8], line: [u8]) -> bool {
     let t = if l.target == 1 { whole } else if l.target == 2 { line } else { secret }
     let a = any(l.res, t)
-    if l.and { return (l.res.len() == 0 || a) && (l.stop.len() == 0 || has_stop(l, secret)) }
+    if l.and { return (l.paths.len() == 0 || any(l.paths, path)) && (l.res.len() == 0 || a) && (l.stop.len() == 0 || has_stop(l, secret)) }
     a || has_stop(l, secret)
 }
+
+/// An allowlist of the whole file that `targetRules` keeps for some rules.
+fn aimed(a: Allow, id: str) -> bool { for x in a.only { if x == id { return true } }; false }
+
+/// The path is enough: nothing else is asked with it.
+fn path_alone(a: Allow, path: str) -> bool { a.paths.len() > 0 && (!a.and || a.res.len() + a.stop.len() == 0) && any(a.paths, path) }
 
 fn has_stop(l: Allow, secret: [u8]) -> bool {
     if l.stop.len() == 0 { return false }

@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { onePassPlace, steps, type Step } from '../../bin/siso-check.ts';
 import { KIT_ROOT, makeTmp, put } from '../../test-support/support.ts';
-import { differences, makePin, onePass, PIN_FILE, pointsAt, sameAsPinned, SIX, withOnePass, type Ways } from './index.ts';
+import { differences, makePin, onePass, PIN_FILE, pointsAt, ready, sameAsPinned, SIX, sourceHash, withOnePass, type Ways } from './index.ts';
 
 const today = steps(KIT_ROOT);
 const names = (l: readonly { readonly name: string }[]): string[] => l.map((s) => s.name);
@@ -20,7 +20,7 @@ const TOOLS = ['packages/lint/mock-ratchet.ts', 'bin/siso-format-check.ts', 'bin
 function small(t: TestContext): { repo: string; ways: Ways; fetched: string[]; bytes: { now: Uint8Array } } {
   const repo = makeTmp(t, 'one-pass'), out = makeTmp(t, 'one-pass-builds'), bytes = { now: Buffer.from('#!/bin/sh\necho "one-pass 1"\n') };
   put(repo, {
-    'package.json': '{"devDependencies":{"@ast-grep/cli":"1.0.0"}}', 'packages/one-pass/blood/main.blood': 'one', 'packages/one-pass/gitleaks.toml': 'rules',
+    'package.json': '{"devDependencies":{"@ast-grep/cli":"1.0.0"}}', 'packages/engine/blood/main.blood': 'one', 'packages/engine/gitleaks.toml': 'rules',
     'packages/cachelint/index.ts': 'cache', ...Object.fromEntries(TOOLS.map((f) => [f, f])),
   });
   writeFileSync(join(out, 'onepass-toy'), bytes.now);
@@ -34,7 +34,7 @@ test('the right binary is fetched once, then used in place of the six, or beside
   const one = await withOnePass(repo, today, today, 'instead', ways);
   assert.equal(one.line, null);
   assert.deepEqual(names(one.list), ['one-pass', ...names(today).filter((n) => !SIX.has(n))]);
-  assert.deepEqual(one.list[0]?.cmd.slice(1), ['check', '--secrets=packages/one-pass/gitleaks.toml']);
+  assert.deepEqual(one.list[0]?.cmd.slice(1), ['check', '--secrets=packages/engine/gitleaks.toml']);
   assert.deepEqual(names((await withOnePass(repo, today, today, 'beside', ways)).list), ['one-pass', ...names(today)]);
   assert.deepEqual(fetched, ['https://github.com/siso-os/siso-ecosystem/releases/download/one-pass-toy/onepass-toy']);
   for (const n of SIX) assert.ok(names(today).includes(n), `${n} is a step of siso-check`);
@@ -42,9 +42,9 @@ test('the right binary is fetched once, then used in place of the six, or beside
 
 test('a STALE binary is not used: a rule, a tool it stands in for, or the way a tool is called has changed since', async (t) => {
   const changes: [string, (repo: string) => void, RegExp][] = [
-    ['a line of its source', (r) => { appendFileSync(join(r, 'packages/one-pass/blood/main.blood'), 'x'); }, /Blood source changed/],
-    ['a new source file', (r) => { put(r, { 'packages/one-pass/blood/new.blood': '' }); }, /Blood source changed/],
-    ['a rule for secrets', (r) => { appendFileSync(join(r, 'packages/one-pass/gitleaks.toml'), 'x'); }, /Blood source changed/],
+    ['a line of its source', (r) => { appendFileSync(join(r, 'packages/engine/blood/main.blood'), 'x'); }, /Blood source changed/],
+    ['a new source file', (r) => { put(r, { 'packages/engine/blood/new.blood': '' }); }, /Blood source changed/],
+    ['a rule for secrets', (r) => { appendFileSync(join(r, 'packages/engine/gitleaks.toml'), 'x'); }, /Blood source changed/],
     ...TOOLS.map((f): [string, (repo: string) => void, RegExp] => [f, (r) => { appendFileSync(join(r, f), 'x'); }, /a tool it stands in for changed/]),
     ['the cache check', (r) => { appendFileSync(join(r, 'packages/cachelint/index.ts'), 'x'); }, /a tool it stands in for changed/],
     ['a new ast-grep', (r) => { put(r, { 'package.json': '{"devDependencies":{"@ast-grep/cli":"1.0.1"}}' }); }, /a tool it stands in for changed/],
@@ -64,10 +64,37 @@ test('a STALE binary is not used: a rule, a tool it stands in for, or the way a 
     assert.deepEqual(fetched, [], `${what}: nothing is even asked for`);
   }
   const { repo, ways } = small(t);
-  put(repo, { 'packages/one-pass/blood/.blood/db/1': 'what a build leaves behind' });
+  put(repo, { 'packages/engine/blood/.blood/db/1': 'what a build leaves behind' });
   assert.ok('bin' in await onePass(repo, today, ways), 'a build on this machine changes nothing');
   const called = today.map((s): Step => (s.name === 'wiring-audit' ? { name: s.name, cmd: [...s.cmd, '--new-flag'] } : s));
   assert.match((await withOnePass(repo, called, called, 'instead', ways)).line ?? '', /a tool it stands in for changed/);
+});
+
+test('a changed tool stops only the word that stands in for it; a changed source stops every word', async (t) => {
+  const { repo, ways } = small(t);
+  appendFileSync(join(repo, 'bin/siso-cache-lint.ts'), 'x');
+  assert.ok('why' in await onePass(repo, today, ways));
+  assert.ok('bin' in await onePass(repo, null, ways));
+  appendFileSync(join(repo, 'packages/engine/blood/main.blood'), 'x');
+  assert.ok('why' in await onePass(repo, null, ways));
+});
+
+test('the fingerprint covers the files of every platform, and none that a build puts in place', (t) => {
+  const { repo } = small(t), blood = 'packages/engine/blood', before = sourceHash(repo);
+  put(repo, { [`${blood}/on/linux/look.blood`]: 'linux', [`${blood}/on/darwin/look.blood`]: 'mac' });
+  const both = sourceHash(repo);
+  assert.notEqual(both, before);
+  const said = ready(repo, 'linux-x64');
+  assert.equal(said, `${both}-linux`);
+  assert.equal(readFileSync(join(repo, blood, 'look.blood'), 'utf8'), 'linux');
+  assert.ok(readFileSync(join(repo, blood, 'version.blood'), 'utf8').includes(`"${said}"`));
+  assert.equal(sourceHash(repo), both, 'making them changes nothing');
+  assert.equal(ready(repo, 'darwin-arm64'), `${both}-darwin`);
+  assert.equal(readFileSync(join(repo, blood, 'look.blood'), 'utf8'), 'mac');
+  for (const on of ['linux', 'darwin']) {
+    appendFileSync(join(repo, blood, 'on', on, 'look.blood'), 'x');
+    assert.notEqual(sourceHash(repo), both, `a change for ${on} alone counts`);
+  }
 });
 
 test('a binary that is not the pinned one, is not there or does not start is never used, and never green', async (t) => {
@@ -178,7 +205,7 @@ test('siso-check, whole: in place of the six, then the tool it points at; beside
   const queue = got(['--pr'], { GITHUB_EVENT_NAME: 'merge_group' });
   assert.deepEqual(six(queue.names).toSorted(), ['ast-grep-scan', 'cache-lint', 'mock-ratchet', 'one-pass', 'shape', 'wiring-audit']);
   assert.match(queue.err, /one-pass and cache-lint DIFFER: only cache-lint objects/);
-  appendFileSync(join(repo, 'packages/one-pass/blood/main.blood'), 'x');
+  appendFileSync(join(repo, 'packages/engine/blood/main.blood'), 'x');
   const stale = got(['--pr'], { GITHUB_EVENT_NAME: 'pull_request' });
   assert.deepEqual(six(stale.names).toSorted(), ['ast-grep-scan', 'cache-lint', 'mock-ratchet', 'shape', 'wiring-audit']);
   assert.match(stale.err, /^siso-check: one-pass is not used: its Blood source changed [^\n]+ Today's tools run instead\.\n$/);
@@ -188,7 +215,7 @@ test('a release that is not a build of the source is told apart', (t) => {
   const { repo, bytes } = small(t);
   assert.equal(sameAsPinned(repo, bytes.now, 'toy').ok, true);
   assert.equal(sameAsPinned(repo, Buffer.from('other'), 'toy').ok, false);
-  appendFileSync(join(repo, 'packages/one-pass/blood/main.blood'), 'x');
+  appendFileSync(join(repo, 'packages/engine/blood/main.blood'), 'x');
   assert.match(sameAsPinned(repo, Buffer.from('other'), 'toy').line, /ahead of the pin/);
 });
 
@@ -276,7 +303,7 @@ test('every planted mistake that today\'s tools catch, the pinned binary catches
     const r = spawnSync(cmd[0] ?? '', cmd.slice(1), { cwd: repo, encoding: 'utf8', maxBuffer: 1 << 26 });
     return { status: r.status, out: `${r.stdout}${r.stderr}` };
   };
-  const one = run([got.bin, 'check', '--secrets=packages/one-pass/gitleaks.toml']);
+  const one = run([got.bin, 'check', '--secrets=packages/engine/gitleaks.toml']);
   assert.equal(one.status, 1, one.out);
   const said = one.out.split('\n').filter((l) => l.includes('planted'));
   for (const [name, files] of Object.entries(PLANTED)) {
