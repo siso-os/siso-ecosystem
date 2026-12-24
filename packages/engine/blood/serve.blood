@@ -3,7 +3,8 @@ namespace op
 // The server and its client. The client is never worse off than without the server: no server, a slow one, one that dies, or one
 // that cannot read this checkout all mean the same, namely that the client does the work itself with the same code.
 
-const LIMIT: u64 = 300000000
+/// What it may hold by its own count, which is a third under what the system counts: about 390 MB there.
+const LIMIT: u64 = 250000000
 /// One question in this many is also answered from zero by the client that asked it.
 const EVERY: u64 = 50
 /// What the client waits for an answer, in seconds, before it does the work itself.

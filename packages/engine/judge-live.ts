@@ -34,13 +34,12 @@ export async function judgeCheck(bin: string, say: Say): Promise<boolean> {
     const r = spawnSync('git', [...who, ...args], { cwd, encoding: 'utf8' });
     if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
   };
-  /** `moves`: must the answer be another than the one before? `alone`: is there no server to answer? */
-  const same = (name: string, moves: boolean, more: readonly string[] = [], repo = a, alone = false): void => {
+  /** `moves`: must the answer be another than the one before (null: either will do)? `alone`: is there no server to answer? */
+  const same = (name: string, moves: boolean | null, more: readonly string[] = [], repo = a, alone = false): void => {
     const kept = server.ask(['check', repo, SECRETS, '--time', ...more]);
     const zero = spawnSync(bin, ['check', SECRETS, ...more], { cwd: repo, encoding: 'utf8', timeout: 60_000, maxBuffer: 1 << 28 });
     const right = kept.code === zero.status && kept.out === zero.stdout && kept.code !== 2;
-    const served = /^(?:ok|compare) /.test(kept.err);
-    const good = right && served !== alone && (kept.out !== last) === moves;
+    const served = /^(?:ok|compare) /.test(kept.err), good = right && served !== alone && (moves === null || (kept.out !== last) === moves);
     const why = right ? (served === alone ? 'who answered is not who should have' : 'the plant did nothing, or too much') : 'not the answer from zero';
     say(good ? `ok    ${name}` : `WRONG ${name}: ${why}; exit ${String(kept.code)} and ${String(zero.status)}\n${kept.err.slice(0, 400)}`);
     ok &&= good;
@@ -51,7 +50,8 @@ export async function judgeCheck(bin: string, say: Say): Promise<boolean> {
       git(top, 'clone', '-q', resolve(HERE, '../..'), d);
       git(d, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
     }
-    const file = 'packages/contract/brand.ts', at = join(a, file), text = readFileSync(at, 'utf8'), plant = 'try { x(); } catch {}', blank = ' '.repeat(plant.length);
+    const file = 'packages/contract/brand.ts', at = join(a, file), text = readFileSync(at, 'utf8');
+    const plant = 'try { x(); } catch {}', blank = ' '.repeat(plant.length);
     last = 'nothing asked yet';
     same('the first question', true);
     same('asked again', false);
@@ -78,7 +78,7 @@ export async function judgeCheck(bin: string, say: Say): Promise<boolean> {
     writeFileSync(budget, was);
     same('the old line length', true);
     appendFileSync(at, 'export const p = () => Date.now();\n');
-    same('a clock in a file that is no prompt', false);
+    same('a clock in a file that is no prompt', null); // the line itself may be one too many for the size budget
     same('the same file named as a prompt', true, [file]);
     same('and not named', true);
     const rule = join(a, 'packages/lint/ast-grep/rules/ban-empty-catch.yml'), said = readFileSync(rule, 'utf8');
@@ -145,8 +145,10 @@ export async function judgeRecall(bin: string, say: Say, rounds: number, seed: n
         let now: string | null = null;
         mayFail(() => { now = work(eyes, q); });
         asked++;
-        if (got.code === 0 || got.code === 4) { held++; if (got.out !== now) { wrong++; say(`WRONG recall, round ${r}: kept ${got.out}\nnow ${String(now)}`); } }
-        else if (got.code !== 3 || got.err.startsWith('no server')) { wrong++; say(`WRONG recall, round ${r}: exit ${String(got.code)} ${got.err}`); }
+        if (got.code === 0 || got.code === 4) {
+          held++;
+          if (got.out !== now) { wrong++; say(`WRONG recall, round ${r}: kept ${got.out}\nnow ${String(now)}`); }
+        } else if (got.code !== 3 || got.err.startsWith('no server')) { wrong++; say(`WRONG recall, round ${r}: exit ${String(got.code)} ${got.err}`); }
         else if (now !== null && server.ask(['keep', about], `${saw.join('\n')}\n\n${String(now)}`).code !== 0) { wrong++; say(`WRONG keep, round ${r}`); }
       }
     }
