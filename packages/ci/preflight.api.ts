@@ -105,6 +105,8 @@ const CATEGORY_MATCHERS: readonly (readonly [GateCategory, RegExp])[] = [
 
 const SKIP_CMD_RE = new RegExp(String.raw`^(?:curl|tar|sudo|apt-get|npm\s+(?:ci|install|rebuild)|go\s+install|docker|mkdir|cd|ln|echo|printf`
   + String.raw`|install|set\s+-|if\s+|elif\s+|else|fi|for\s+|done|wait\b|pids=|fail=|exit\s+|export\s+|git\s+diff|opts=)`);
+/** What an earlier step of the job built or fetched: no other machine has it. */
+const JOB_FILE_RE = /\$\{?RUNNER_TEMP\b/;
 const CALLED_RE = /^ {2}workflow_call:/m, STARTED_RE = /^ {2}(?:pull_request|merge_group|push):/m;
 const NON_PR_COND_RE = /github\.event_name\s*(?:!=\s*['"]pull_request['"]|==\s*['"](?:schedule|workflow_dispatch|push)['"])/;
 
@@ -134,7 +136,7 @@ export function normalizeLocalCommand(raw: string): string {
 
 /** Classifies a single shell command into one of the canonical fast PR gate categories. */
 export function classifyFastGate(command: string): GateCategory | null {
-  if (SKIP_CMD_RE.test(command)) return null;
+  if (SKIP_CMD_RE.test(command) || JOB_FILE_RE.test(command)) return null;
   return CATEGORY_MATCHERS.find(([, re]) => re.test(command))?.[0] ?? null;
 }
 
