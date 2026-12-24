@@ -454,7 +454,7 @@ test('only a good answer of GitHub is believed: an error whose body reads like o
   assert.equal(await run('HEADGREEN', sha, new Response(good, { status: 500 }), new Response(good, { status: 403 }), new Error('cut'), new Response(good)), 0);
   assert.deepEqual(asked, Array(4).fill(`${url} no token`), 'three that are no answer, then the good one');
   assert.deepEqual(waited, [30_000, 30_000, 30_000]);
-  for (const word of [/GitHub answers 500 to commits/, /GitHub answers 403 to commits/, /GitHub does not answer commits.*cut/]) assert.match(said.join(''), word);
+  for (const word of [/answers 500 to commits/, /answers 403 to commits/, /does not answer commits.*cut/]) assert.match(said.join(''), word);
 
   process.env['GH_TOKEN'] = 'tok';
   assert.equal(await run('HEADGREEN', sha, ...Array.from({ length: 60 }, () => new Response(good, { status: 500 }))), 1, 'never a yes');
@@ -463,7 +463,8 @@ test('only a good answer of GitHub is believed: an error whose body reads like o
 
   assert.equal(await run('ALLGREEN', '', new Response(rule)), 0);
   assert.deepEqual(asked, ['https://api.github.com/repos/o/r/rules/branches/main Bearer tok']);
-  assert.equal(await run('ALLGREEN', '', ...Array.from({ length: 4 }, () => new Response(rule, { status: 403 }))), 1, 'a rule nobody named does not stand');
+  const refusals = Array.from({ length: 4 }, () => new Response(rule, { status: 403 }));
+  assert.equal(await run('ALLGREEN', '', ...refusals), 1, 'a rule nobody named does not stand');
 
   assert.equal(await main(['releases-ahead', '--shas', sha], undefined, 'merge_group'), 2);
   assert.match(said.join(''), /--shas, --rule, --group-ref required/);
