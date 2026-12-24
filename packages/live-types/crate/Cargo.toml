@@ -1,0 +1,13 @@
+[package]
+name = "live"
+version = "0.1.0"
+edition = "2024"
+license = "MIT AND Apache-2.0"
+
+[[bin]]
+name = "live"
+path = "src/main.rs"
+
+[dependencies]
+ts_goport = { path = "../ts_goport" }
+rustc-hash = "=2.1.2"
