@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { sha256 } from '../packages/contract/contract.api.ts';
 import { SIGNER_FILE } from '../packages/teeth/index.ts';
 import {
-  buildRunRecord, certifiedBy, computePlaneSha256, computePlaneSha256At,
+  type Ask, buildRunRecord, certifiedBy, computePlaneSha256, computePlaneSha256At,
   flywheelWitness, main, planCertification, planGroup, queueRule, ruleStands, RUN_INPUTS, verifyArtifact, waitForReleases,
 } from './siso-flywheel-fresh.ts';
 
@@ -112,7 +112,8 @@ test('planCertification: a change without a version merges and is certified by t
   assert.match(taken.reason, /v1\.0\.2 is already tagged/);
 
   const outFile = join(dir, 'gh-out');
-  assert.equal(await main(['plan', '--repo', dir, '--base', base, '--head', planeAndBump.sha, '--github-output', outFile]), 0);
+  const bump = ['plan', '--repo', dir, '--base', base, '--head', planeAndBump.sha, '--github-output', outFile];
+  assert.equal(await main(bump, () => assert.fail('asks nobody'), ''), 0);
   assert.match(readFileSync(outFile, 'utf8'), /^certify=true$/m);
   assert.match(readFileSync(outFile, 'utf8'), /^blocked=false$/m);
 });
@@ -214,7 +215,7 @@ test('verifyArtifact checks Ed25519 signature when required or present', (t) => 
 
 const CLI = fileURLToPath(new URL('./siso-flywheel-fresh.ts', import.meta.url));
 const cli = (...args: string[]): { status: number | null; stdout: string; stderr: string } => {
-  const r = spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', env: { ...process.env, TZ: 'UTC' } });
+  const r = spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', env: { ...process.env, TZ: 'UTC', GITHUB_EVENT_NAME: '' } });
   return { status: r.status, stdout: r.stdout, stderr: r.stderr };
 };
 const outputs = (file: string): Record<string, string> =>
@@ -321,7 +322,7 @@ test('the plan writes the base and the releases ahead by the rule GitHub names, 
   const said = async (answer: unknown, ...more: string[]): Promise<string[]> => {
     writeFileSync(file, '');
     const args = ['plan', '--repo', dir, '--base', two, '--head', last, '--github-output', file, ...more];
-    assert.equal(await main(args, (path) => { asked.push(path); return Promise.resolve(answer); }), 0);
+    assert.equal(await main(args, (path) => { asked.push(path); return Promise.resolve(answer); }, more.length > 0 ? 'merge_group' : 'pull_request'), 0);
     return readFileSync(file, 'utf8').split('\n').filter((l) => /^(?:base|releases_ahead|certify|rule)=/.test(l));
   };
   assert.deepEqual(await said(ruleSays('ALLGREEN'), ...of), ['certify=false', `base=${two}`, 'releases_ahead=', 'rule=ALLGREEN']);
@@ -331,6 +332,11 @@ test('the plan writes the base and the releases ahead by the rule GitHub names, 
   assert.deepEqual((await said(ruleSays('HEADGREEN'), ...of)).slice(1), [`base=${base}`, `releases_ahead=${one} ${two}`, 'rule=HEADGREEN']);
   assert.deepEqual([...new Set(asked)], ['rules/branches/try%2Fone'], 'the queue of the branch the group is for');
   assert.equal(await main(['plan', '--repo', dir, '--base', two, '--group-ref', 'refs/tags/v1.0.0'], () => assert.fail('no branch')), 2);
+  for (const none of [[], ['--group-ref', '']]) {
+    const nameless = ['plan', '--repo', dir, '--base', two, '--head', last, ...none], nobody: Ask = () => assert.fail('no branch to ask about');
+    assert.equal(await main(nameless, nobody, 'merge_group'), 2, 'a queue run that names no branch is not a pull request');
+    assert.equal(await main(nameless, nobody, 'pull_request'), 0);
+  }
   asked.length = 0;
   assert.deepEqual(await said(null), ['certify=false', `base=${two}`, 'releases_ahead=', 'rule=']);
   assert.deepEqual(asked, [], 'a pull request asks nobody');
@@ -417,4 +423,7 @@ test('releases-ahead: 0 for none and for green ones, 1 behind a red one or under
   assert.equal(await run(R1, 'ALLGREEN'), 1);
   assert.equal(await main(['releases-ahead', '--shas', R1, '--rule', ''], green), 2);
   assert.equal(await main(['releases-ahead', '--rule', '', '--group-ref', ''], green), 2);
+  const empty = ['releases-ahead', '--shas', '', '--rule', '', '--group-ref', ''];
+  assert.equal(await main(empty, green, 'merge_group'), 2, 'a queue run that names no branch is not a pull request');
+  assert.equal(await main(empty, green, 'pull_request'), 0);
 });

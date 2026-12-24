@@ -126,10 +126,10 @@ const askGitHub: Ask = async (path) => {
   return null;
 };
 
-/** The branch a merge group is for: '' on a pull request, which has none. */
-const groupBranch = (ref: string): string => {
+/** The branch a merge group is for: '' on a pull request, which has none. A queue run that names none would pass for one. */
+const groupBranch = (ref: string, event: string): string => {
   const name = /^refs\/heads\/([\w./-]+)$/.exec(ref)?.[1] ?? '';
-  if (ref !== '' && name === '') throw new Error(`'${ref}' is not a branch`);
+  if (name === '' && (ref !== '' || event === 'merge_group')) throw new Error(`'${ref}' is not a branch`);
   return name;
 };
 /** How that branch's merge queue judges a group, or '' when GitHub names no one rule. */
@@ -332,7 +332,7 @@ const writeGhOutput = (file: string | undefined, kv: Record<string, string>): vo
   if (file) appendFileSync(file, `${Object.entries(kv).map(([k, v]) => `${k}=${v.replaceAll('\n', ' ')}`).join('\n')}\n`);
 };
 
-export async function main(argv: readonly string[], ask: Ask = askGitHub): Promise<number> {
+export async function main(argv: readonly string[], ask: Ask = askGitHub, event = process.env['GITHUB_EVENT_NAME'] ?? ''): Promise<number> {
   const [cmd, ...rest] = argv;
   const str = { type: 'string' } as const;
   try {
@@ -340,7 +340,7 @@ export async function main(argv: readonly string[], ask: Ask = askGitHub): Promi
       const v = parseArgs({ args: rest, options: { repo: { ...str, default: '.' }, base: str, 'group-ref': { ...str, default: '' },
         head: { ...str, default: 'HEAD' }, 'github-output': str } }).values;
       if (!v.base) { process.stderr.write('siso-flywheel-fresh plan: --base required\n'); return 2; }
-      const repo = resolve(v.repo), branch = groupBranch(v['group-ref']), rule = branch === '' ? '' : await queueRule(branch, ask);
+      const repo = resolve(v.repo), branch = groupBranch(v['group-ref'], event), rule = branch === '' ? '' : await queueRule(branch, ask);
       const d = { ...planCertification(repo, v.base, v.head), ...planGroup(repo, v.base, branch && `origin/${branch}`, rule, v.head), rule };
       writeGhOutput(v['github-output'], {
         certify: String(d.certify), blocked: String(d.blocked), plane_changed: String(d.planeChanged),
@@ -357,7 +357,7 @@ export async function main(argv: readonly string[], ask: Ask = askGitHub): Promi
         return 2;
       }
       const shas = v.shas.split(' ').filter(Boolean);
-      const why = await waitForReleases(shas, ask) ?? await ruleStands(v.rule, groupBranch(ref), ask);
+      const branch = groupBranch(ref, event), why = await waitForReleases(shas, ask) ?? await ruleStands(v.rule, branch, ask);
       process.stdout.write(why === null ? `releases before this change: ${shas.length}, each certified by its own run\n` : `FAIL releases-ahead: ${why}\n`);
       return why === null ? 0 : 1;
     }
