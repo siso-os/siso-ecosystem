@@ -33,8 +33,22 @@ async function until(what: string, ready: () => boolean, tries = 400): Promise<v
   for (let left = tries; !ready(); left--) { assert.ok(left > 0, `never happened: ${what}`); await pause(25); }
 }
 
+/** What a runner started is gone. It ends all of that before it ends itself, so once it has gone nobody is left to do it:
+ *  what still lives then has only the moment a killed process takes to go, and not the whole wait. */
+async function goneWith(runner: number, what: string, gone: () => boolean): Promise<void> {
+  await until(`${what}, or the runner has ended`, () => gone() || !alive(runner));
+  await until(what, gone, 80);
+}
+const runnerOf = (tmp: string): number => {
+  const copy = readdirSync(tmp).find((f) => f.startsWith('siso-ach-')) ?? '';
+  return Number(readFileSync(join(tmp, copy, 'owner.pid'), 'utf8'));
+};
+
 type Start = (args: readonly string[], env: NodeJS.ProcessEnv) => ChildProcess;
-async function midRun(body: string, start: Start, end: (child: ChildProcess) => Promise<void>): Promise<void> {
+/** `end` stops it, or lets it end, and says which process was the runner. */
+async function midRun(
+  body: string, start: Start, end: (child: ChildProcess, tmp: string) => Promise<number | undefined>,
+): Promise<void> {
   const root = mkdtempSync(join(tmpdir(), 'siso-stop-test-')), repo = join(root, 'repo'), tmp = join(root, 'tmp'), left = join(root, 'left.pid');
   let child: ChildProcess | null = null, pids: readonly number[] = [];
   try {
@@ -49,9 +63,10 @@ async function midRun(body: string, start: Start, end: (child: ChildProcess) => 
     await until('the planted test started its own process', () => existsSync(left), 2400);
     pids = readFileSync(left, 'utf8').split(' ').map(Number);
     assert.equal(pids.length, 3);
-    await end(child);
-    await until('the test, its runner and the process it left behind are gone', () => !pids.some(alive));
-    await until('the copies are gone', () => !readdirSync(tmp).some((f) => f.startsWith('siso-ach-')));
+    const runner = await end(child, tmp) ?? 0;
+    assert.ok(runner > 1);
+    await goneWith(runner, 'the test, its runner and the process it left behind are gone', () => !pids.some(alive));
+    await goneWith(runner, 'the copies are gone', () => !readdirSync(tmp).some((f) => f.startsWith('siso-ach-')));
   } finally {
     child?.kill('SIGKILL');
     for (const pid of pids) if (pid > 1 && alive(pid)) process.kill(pid, 'SIGKILL');
@@ -66,15 +81,18 @@ describe('a real runner, stopped or left to end', { concurrency: true }, () => {
       child.kill('SIGTERM');
       const [code] = await once(child, 'exit');
       assert.equal(code, 143);
+      return child.pid;
     }));
 
   test('a runner whose starter was killed outright stops by itself', () =>
     midRun(HANGS, (args, env) => spawn(process.execPath,
       ['-e', 'const args = [...process.argv.slice(1), "--with-parent", String(process.pid)];'
         + 'require("node:child_process").spawnSync(process.execPath, args, { stdio: "ignore" })', ...args],
-      { env, stdio: 'ignore' }), async (child) => {
+      { env, stdio: 'ignore' }), async (child, tmp) => {
+      const runner = runnerOf(tmp);
       child.kill('SIGKILL');
       await once(child, 'exit');
+      return runner;
     }));
 
   test('a runner killed outright leaves its copies to the next run, which ends what its tests left running', async () => {
@@ -86,9 +104,9 @@ describe('a real runner, stopped or left to end', { concurrency: true }, () => {
     try {
       mkdirSync(join(repo, '.bedrock'), { recursive: true }); mkdirSync(tmp);
       writeFileSync(join(repo, 'a.ts'), 'export const a = 1;\n');
-      // As a test that starts a database does: what it leaves names the copy, and the test itself ends a little later.
-      writeFileSync(join(repo, 'a.test.ts'), `${LEAVES}test('ends late', async () => { leave(); await pause(3000); assert.equal(a, 1); });\n`
-        .replace("import test from 'node:test';", "import test from 'node:test';\nimport { setTimeout as pause } from 'node:timers/promises';"));
+      // As a test that starts a database does: what it leaves names the copy, and the test itself ends later, when told.
+      writeFileSync(join(repo, 'a.test.ts'), `${LEAVES}test('ends late', async () => { leave(); while (!existsSync(process.env.LEFT + '.end')) await pause(25); assert.equal(a, 1); });\n`
+        .replace("import test from 'node:test';", "import test from 'node:test';\nimport { existsSync } from 'node:fs';\nimport { setTimeout as pause } from 'node:timers/promises';"));
       writeFileSync(join(root, 'inv.json'), JSON.stringify({ invariants: [{ id: 'I', statement: 'x' }] }));
       writeFileSync(join(root, 'mut.json'), JSON.stringify({ mutants: [
         { id: 'M', invariant: 'I', file: 'a.ts', search: 'a = 1', replace: 'a = 2', test: 'node --test a.test.ts' }] }));
@@ -98,7 +116,8 @@ describe('a real runner, stopped or left to end', { concurrency: true }, () => {
       killed.kill('SIGKILL');
       await once(killed, 'exit');
       assert.equal(copies().length, 1, 'killed outright, it removed nothing');
-      await pause(4000);
+      writeFileSync(`${left}.end`, '');
+      await until('the test and the program that ran it ended by themselves', () => !pids.slice(1).some(alive));
       assert.ok(alive(pids[0] ?? 0), 'and ended nothing: what the test left still runs');
       writeFileSync(join(repo, 'a.test.ts'), "import assert from 'node:assert/strict';\nimport test from 'node:test';\nimport { a } from './a.ts';\n"
         + "test('ends', () => { assert.equal(a, 1); });\n");
@@ -115,18 +134,20 @@ describe('a real runner, stopped or left to end', { concurrency: true }, () => {
     midRun(ENDS, (args, env) => spawn(process.execPath, args, { env, stdio: 'ignore' }), async (child) => {
       const code = child.exitCode ?? (await once(child, 'exit'))[0];
       assert.equal(code, 0, 'the one planted break was caught');
+      return child.pid;
     }));
 });
 
 test('a copy whose run is alive, or that names no run, is never taken', () => {
   const root = mkdtempSync(join(tmpdir(), 'siso-stop-test-'));
   try {
-    for (const [name, owner] of [['siso-ach-aaaaaa', String(process.pid)], ['siso-ach-bbbbbb', null], ['siso-ach-cccccc', '2147483646']] as const) {
+    for (const [name, owner] of [['siso-ach-aaaaaa', String(process.pid)], ['siso-ach-bbbbbb', null], ['siso-ach-cccccc', '2147483646'],
+      ['siso-ach-dddddd', String(process.ppid)]] as const) {
       mkdirSync(join(root, name));
       if (owner !== null) writeFileSync(join(root, name, 'owner.pid'), owner);
     }
     assert.deepEqual(reapDeadRuns(root, (dir) => { rmSync(dir, { recursive: true }); }), ['siso-ach-cccccc']);
-    assert.deepEqual(readdirSync(root).toSorted(), ['siso-ach-aaaaaa', 'siso-ach-bbbbbb']);
+    assert.deepEqual(readdirSync(root).toSorted(), ['siso-ach-aaaaaa', 'siso-ach-bbbbbb', 'siso-ach-dddddd']);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
