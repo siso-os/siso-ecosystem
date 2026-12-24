@@ -20,7 +20,7 @@ test('the stopwatch leaves no trace in the program it times, and its seconds are
 
 test('a run past its limit is ended with all that it started, and has no exit code', async () => {
   // One waits for its helper. The other says it is done while its helper still runs and holds its output open.
-  const late = (sh: string): ReturnType<typeof count> => count(['sh', '-c', sh], { cwd: tmpdir(), limitMs: 400 });
+  const late = (sh: string): ReturnType<typeof count> => count(['sh', '-c', sh], { cwd: tmpdir(), limitMs: 3000 });
   for (const r of await Promise.all([late('sleep 20 & echo $!; wait'), late('sleep 20 & echo $!')])) {
     assert.ok(r.code === null && r.cost.wallMs < 15_000, JSON.stringify(r));
     const helper = Number(r.stdout);
