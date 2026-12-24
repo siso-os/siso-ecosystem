@@ -45,7 +45,7 @@ both_same (x ∷ a) (y ∷ b) c d n e =
 -- Lengths, and what stands at the front of two lists put together.
 len_app : (a b : List ℕ) → length (a ++ b) ≡ length a + length b
 len_app [] b = omega
-len_app (_ ∷ a) b = ap suc (len_app a b)
+len_app (_ ∷ a) b = omega (len_app a b)
 
 take_front : (a b : List ℕ) → take (length a) (a ++ b) ≡ a
 take_front [] _ = refl
