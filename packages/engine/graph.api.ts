@@ -3,6 +3,7 @@
 // program works it out, the same answer later. Rules about the graph (who may import whom, what production starts) are the caller's.
 import { spawnSync } from 'node:child_process';
 import { isRecord, parseJson } from '../contract/contract.api.ts';
+import { onePass, wake, type Ways } from './index.ts';
 
 const KINDS = ['static', 'type', 'reexport', 'reexport-type', 'dynamic', 'url'] as const;
 /** `idle`: a static import of names of which the file uses none, or that are all types. */
@@ -62,4 +63,21 @@ export function moduleSizes(bin: string, root: string, files: readonly string[])
   const said = r.stdout?.split('\n').slice(0, -1).map((l) => l === '' ? Number.NaN : Number(l)) ?? [];
   if (r.status === 0 && said.length === files.length && said.every(isWhole)) return said;
   throw new Error(`no sizes of ${files.length} files in ${root}: ${r.stderr || String(r.error ?? r.status)}`);
+}
+
+/** The graph and the sizes of any checkout, from the kit at `kit`. */
+export interface Modules {
+  readonly graph: (root: string, words?: GraphWords) => ModuleGraph;
+  readonly sizes: (root: string, files: readonly string[]) => readonly number[];
+}
+
+/**
+ * What another repo asks for first. It starts the server when there is none, so the next question on this machine is answered from
+ * memory; not in CI, not with SISO_LIVE=0, and not where a test asks, which reads for itself. Without a server the answer is the same.
+ */
+export async function modules(kit: string, ways: Ways = {}): Promise<Modules> {
+  const got = await onePass(kit, null, ways), env = own(ways.env ?? process.env);
+  if ('why' in got) throw new Error(`no module graph: ${got.why}`);
+  if (!env['CI'] && env['SISO_LIVE'] !== '0' && env['SISO_LIVE_OFF'] === undefined) await wake(got.bin, env);
+  return { graph: (root, words) => moduleGraph(got.bin, root, words, env), sizes: (root, files) => moduleSizes(got.bin, root, files) };
 }

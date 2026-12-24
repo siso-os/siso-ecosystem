@@ -20,6 +20,8 @@ pub struct GraphCost { pub read: u64 = 0, pub parsed: u64 = 0, pub joined: bool 
 /// So many module references, and so many checkouts, are held; past that all of it goes.
 const MOST_REFS: u64 = 1000000
 const MOST_TREES: u64 = 40
+/// Seconds the asker waits: reading the whole tree itself takes less than that on a quiet machine.
+const SOON: u64 = 5
 
 pub fn new_graphs() -> GraphMemory { GraphMemory { all: [], ids: std.Map.new(), held: 0, trees: [], clock: 0 } }
 
@@ -140,7 +142,7 @@ pub fn size_word(a: Vec<str>) -> u8 needs { std.sys.Host } fails { std.sys.IoErr
 fn graph_question(root: str, words: Vec<str>, how: str) -> Option<Vec<Vec<u8>>> needs { std.sys.Host, System } {
     let p: Vec<Vec<u8>> = [bytes(PROGRAM), bytes("graph"), bytes(root), bytes(how)]
     for w in words { p.push(bytes(w)) }
-    tell(p)
+    tell_within(p, SOON)
 }
 
 fn graph_zero(root: str, want: GraphWant) -> Vec<u8> needs { std.sys.Fs, std.sys.Clock, std.os.Libc, System, std.tasks.Tasks } fails { std.sys.IoError, Bad } {

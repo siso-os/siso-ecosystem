@@ -212,12 +212,14 @@ fn from_zero(q: Request) -> (u8, Vec<u8>) needs { std.sys.Host, std.tasks.Tasks 
 }
 
 /// One message to the server and its answer, .None when there is no server or it does not answer as it should.
-fn tell(parts: Vec<Vec<u8>>) -> Option<Vec<Vec<u8>>> needs { std.sys.Host, System } {
+fn tell(parts: Vec<Vec<u8>>) -> Option<Vec<Vec<u8>>> needs { std.sys.Host, System } { tell_within(parts, PATIENCE) }
+
+fn tell_within(parts: Vec<Vec<u8>>, seconds: u64) -> Option<Vec<Vec<u8>>> needs { std.sys.Host, System } {
     try {
         let fd = std.sys.Unix.connect(socket_path(live_dir()?))?
         defer std.sys.close_quiet(move fd)
         if !mine(fd, std.os.current_euid() ?? { return .None }) { return .None }
-        give_up_after(fd, PATIENCE)?
+        give_up_after(fd, seconds)?
         send_parts(fd, parts)?
         recv_parts(fd, 1000000000)?
     } catch { std.sys.IoError { .. } | Bad { .. } => .None }

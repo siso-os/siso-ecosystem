@@ -3,7 +3,9 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { moduleGraph, moduleSizes, readGraph } from './graph.api.ts';
+import { makeTmp, put } from '../../test-support/support.ts';
+import { moduleGraph, moduleSizes, modules, readGraph } from './graph.api.ts';
+import { makePin, PIN_FILE } from './index.ts';
 
 const TEXT = JSON.stringify({ nodes: ['a.ts', 'b.ts'], others: ['c.json'], specs: ['./b.ts', './c.json', './gone.ts'],
   edges: [0, 1, 3, 7, 0, 1, 2, 8, 1, 1], broken: [1, 2, 9, 0, 2, 4], opaque: [0, 12, 1, 13], sizes: [5, 0] });
@@ -79,4 +81,29 @@ test('sizes come one a file, and anything else is refused', () => {
     }
     assert.throws(() => moduleSizes(join(dir, 'none'), dir, ['a.ts']), /ENOENT/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('another repo gets the graph and the sizes from the kit, and the first who asks starts the server', async (t) => {
+  const kit = makeTmp(t, 'graph-kit'), out = makeTmp(t, 'graph-builds'), said = join(out, 'said');
+  const bytes = Buffer.from(`#!/bin/sh
+case "$1 $2" in
+"version ") echo "one-pass 1";;
+"live serve") echo serve >> ${said}; echo ready >&2;;
+"live graph") echo "off=$SISO_LIVE_OFF" >> ${said}; echo '${TEXT}';;
+"size a.ts") echo 7;; esac
+`);
+  put(kit, { 'package.json': '{"devDependencies":{"@ast-grep/cli":"1.0.0"}}', 'packages/engine/blood/main.blood': 'one', 'packages/engine/gitleaks.toml': '' });
+  writeFileSync(join(out, 'onepass-toy'), bytes);
+  writeFileSync(join(kit, PIN_FILE), JSON.stringify(makePin(kit, 'one-pass-toy', out, [])));
+  const cache = makeTmp(t, 'graph-cache'), PATH = process.env['PATH'], ways = { machine: 'toy', cache, get: () => Promise.resolve(bytes) };
+  const cases = [[{}, 'serve\noff=\n'], [{ CI: 'true' }, 'off=\n'], [{ SISO_LIVE: '0' }, 'off=\n'], [{ NODE_TEST_CONTEXT: 'child' }, 'off=1\n']] as const;
+  for (const [env, lines] of cases) {
+    writeFileSync(said, '');
+    const m = await modules(kit, { ...ways, env: { PATH, ...env } });
+    assert.deepEqual(m.graph('/some/tree'), GRAPH);
+    assert.deepEqual(m.sizes(out, ['a.ts']), [7]);
+    assert.equal(readFileSync(said, 'utf8'), lines, JSON.stringify(env));
+  }
+  writeFileSync(join(kit, 'packages/engine/blood/main.blood'), 'two');
+  await assert.rejects(modules(kit, ways), /no module graph: its Blood source changed/);
 });
