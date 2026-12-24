@@ -69,7 +69,7 @@ function world(trees: readonly string[], lie: Lie = 'none', start = START) {
       if (verb === 'edit') edits += 1;
       if (verb === 'edit' && lie !== 'keeps old') for (const f of of) set(known.get(at), f, disk.get(`${at}/${f}`));
       open = Math.max(open, ...trees.map(changed));
-      return Promise.resolve(`${verb} ${edits}.5 ms\n`);
+      return Promise.resolve(`${verb} ${edits * 7 % 24}.5 ms\n`);
     },
     errors: () => {
       const right = errorsOf(known.get(lie === 'mixes trees' ? trees[0] ?? '' : at) ?? new Map());
@@ -80,6 +80,7 @@ function world(trees: readonly string[], lie: Lie = 'none', start = START) {
     truth: (tree) => Promise.resolve(errorsOf(now(tree))),
     files: (tree) => Promise.resolve([...[...now(tree).keys(), 'node_modules/a.d.ts', '.cache/b.ts'].map((f) => `/box/${tree}/${f}`), '/lib/lib.d.ts', '']),
     git: (tree, verb, ...rest) => {
+      assert.ok(trees.length > 1, 'one tree alone need not be a git tree');
       if (verb === 'checkout') checkout(tree, rest.at(-1) ?? '');
       return Promise.resolve({ 'rev-parse': heads.get(tree) ?? '', diff: 'README.md\nsrc/u0.ts\nsrc/new.ts' }[verb] ?? '');
     },
@@ -151,8 +152,9 @@ describe('random edits', () => {
     const { w, said, count, seen } = world(['a']);
     assert.equal(await randomEdits(w, ['a'], 7, 14), true);
     assert.deepEqual(rows(said), ONE);
+    assert.equal(said.length, ONE.length + 2, 'the first line, the edits, the last line');
     assert.equal(said[0], 'ready\n');
-    assert.equal(said.at(-1), 'seed 7: 14 edits, 5 with errors, 0 different; median 12.5 ms, p90 19.5, slowest 23.5\n');
+    assert.equal(said.at(-1), 'seed 7: 14 edits, 5 with errors, 0 different; median 12.5 ms, p90 21.5, slowest 23.5\n');
     assert.deepEqual([count('at a'), count('edit')], [1, 24]);
     assert.deepEqual(seen(), { open: 3, quit: 1, left: [0] }, 'never more than three files are open, and none is left changed');
   });
@@ -162,7 +164,7 @@ describe('random edits', () => {
     assert.equal(await randomEdits(w, ['a', 'b'], 3, 30), true);
     assert.deepEqual(said.slice(1, 3), ['{"tree":"a","line":"at 0.5 ms"}\n', '{"tree":"b","line":"at 0.5 ms"}\n']);
     assert.deepEqual(rows(said), TWO);
-    assert.equal(said.at(-1), 'seed 3: 30 edits, 23 with errors, 0 different of 64 answers from 2 trees; median 19.5 ms, p90 36.5, slowest 39.5\n');
+    assert.equal(said.at(-1), 'seed 3: 30 edits, 23 with errors, 0 different of 64 answers from 2 trees; median 12.5 ms, p90 21.5, slowest 23.5\n');
     assert.deepEqual([count('at'), count('edit'), count('drop')], [62, 41, 5]);
     assert.deepEqual(seen(), { open: 3, quit: 1, left: [0, 0] });
   });
@@ -174,7 +176,7 @@ describe('random edits', () => {
   };
   test('a checker that leaves out an error is told which, with the text that did it', async () => {
     const said = await race('leaves out');
-    assert.match(said, /"errors":8,"same":false,"line":"edit 1\.5 ms","extra":\[\],"lost":\["src\/u0[^"]+TS2305: hub"\],"text":"const hub = 10/);
+    assert.match(said, /"errors":8,"same":false,"line":"edit 7\.5 ms","extra":\[\],"lost":\["src\/u0[^"]+TS2305: hub"\],"text":"const hub = 10/);
   });
   test('a checker that makes errors up is told the first six, and what stays after the undoing', async () => {
     const said = await race('makes up');
