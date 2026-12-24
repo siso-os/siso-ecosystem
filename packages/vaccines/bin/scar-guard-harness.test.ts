@@ -73,6 +73,10 @@ test('the mark of a run: every argument and every name in the environment counts
   const others = [runMark(['--a'], env), runMark(['--b', '--a'], env), runMark(['--a', '--b'], { ...env, TZ: 'CET' }),
     runMark(['--a', '--b'], { ...env, MORE: '1' }), runMark(['--a', '--b'], { PATH: '/bin' })];
   assert.equal(new Set([mark, ...others]).size, 6);
+  // What only prints is the same run: node's TAP, and the reporter the runner starts in its place. Any other reporter is not.
+  const by = (reporter: string): string => runMark(['--a', `--test-reporter=${reporter}`, '--b'], env);
+  assert.deepEqual([by('tap'), by('/r/packages/truth/bin/tap-ended.ts')], [mark, mark]);
+  assert.equal(new Set([mark, by('spec'), by('/r/mine/tap-ended.ts')]).size, 3);
 });
 
 test('a guard run with it leaves the verdict under its own name, and none when an old bug is in', () => {

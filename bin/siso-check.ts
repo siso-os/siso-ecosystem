@@ -4,7 +4,7 @@
 //   siso-check.ts --fast <file>...        typecheck + oxlint + ast-grep on the files, then their sibling tests
 //   siso-check.ts --inner                 the fast clock: typecheck, oxlint, ast-grep-scan, gates (--full: default)
 //   siso-check.ts --push                  before a push: every wall but bench; proofs checked fresh
-//   siso-check.ts --ci                    CI's heavy job: every wall but gold-suites (its test:cold runs them); proofs fresh
+//   siso-check.ts --ci                    CI's heavy job: every wall but gold-suites (its tests jobs run them); proofs fresh
 //   siso-check.ts --cert                  release certify check.json: --push minus gold-suites (pass^k runs them 3x)
 //   siso-check.ts --pr                    what --cert checks and CI's pull request job does not already run
 // --push and --pr run packages/engine in place of six walls (ast-grep-scan, mock-ratchet, shape, cache-lint, wiring-audit, gitleaks).
@@ -17,7 +17,7 @@ import { availableParallelism, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { mapBounded, nativeTsc, parseJson } from '../packages/contract/contract.api.ts';
+import { mapBounded, mayAskMemory, nativeTsc, parseJson } from '../packages/contract/contract.api.ts';
 import { findHostTool } from '../packages/host/index.ts';
 import { knipCache, knipCacheDir } from '../packages/lint/knip-cache.api.ts';
 import { differences, pointsAt, SIX, withOnePass, type Place } from '../packages/engine/index.ts';
@@ -50,6 +50,7 @@ export function quickTypecheck(repo: string, step: Step): Step {
 /** Every step's environment: the caller's, minus the parent test context, with TZ pinned to UTC (Frontier-1 B). */
 export function stepEnv(base: NodeJS.ProcessEnv = process.env, flags: string = FAST_START): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...base, TZ: 'UTC' };
+  if (!mayAskMemory(base)) env['SISO_LIVE_OFF'] = '1'; // the step cannot see that a test started it
   delete env['NODE_TEST_CONTEXT'];
   delete env['SISO_OSS_DENY_FILE']; // oss-check here is the canary run, which accepts no history; the private list is siso ship's
   env['NODE_COMPILE_CACHE'] ??= COMPILE_CACHE;
@@ -296,7 +297,7 @@ const fresh = (repo: string, drop: readonly string[]): Step[] => steps(repo).fil
 const nearBugs = (s: Step): Step => (s.name === 'old-bugs' ? { name: s.name, cmd: [...s.cmd, '--touched'] } : s);
 /** The pre-push clock: every wall but bench; receipts are checked fresh. */
 export const pushSteps = (repo: string): Step[] => fresh(repo, ['bench']).map(nearBugs);
-/** CI's heavy job: its proofs matrix re-proves every receipt live and its test:cold runs the gold suites (workflow/ci-clock). */
+/** CI's heavy job: its proofs matrix re-proves every receipt live and its tests jobs run the gold suites (workflow/ci-clock). */
 export const ciSteps = (repo: string): Step[] => fresh(repo, ['gold-suites']);
 /** Release certify check.json: every static/lock/gate wall, without bench or gold-suites (pass^k runs them 3x). */
 export const certSteps = (repo: string): Step[] => fresh(repo, ['bench', 'gold-suites']);

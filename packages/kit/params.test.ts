@@ -163,6 +163,12 @@ test('daemon CLI rejects unknown modes and conflicting triggers before writing',
   assert.throws(() => sync(dir), /ciMode/);
 });
 
+test('init makes the folder a git repo unless told not to', async t => {
+  const dir = makeTmp(t, 'init-git');
+  assert.equal(await main(['init', dir, '--name', 'sample']), 0);
+  assert.equal(existsSync(join(dir, '.git')), true);
+});
+
 test('any-device ciMode stamps manual dispatch without centralized daemon policy and passes locks', async t => {
   const dir = makeTmp(t, 'any-device-ci');
   assert.equal(await main(['init', dir, '--name', 'sample', '--no-git', '--owners', '@example-org/enforcement-owners', '--ci-mode', 'any-device']), 0);

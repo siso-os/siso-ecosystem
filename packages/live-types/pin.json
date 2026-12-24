@@ -1,9 +1,9 @@
 {
-  "release": "live-types-d20c35583479",
-  "source": "d20c355834799134072f86d32cc23d3d3f75256fae871a92bb77e4d898deab20",
+  "release": "live-types-8e3d27ca451e",
+  "source": "8e3d27ca451ee87a692d8889c558831242b1c4032ab43b15fa53dad61b552af9",
   "binaries": {
-    "darwin-arm64": "00869c2fa849faa5d525dd95350c9317ad9bc5dec76d0abc51b4d93e9d51549f",
-    "linux-arm64": "0ed9b608bad469ff4e164ed796c4894c3a4dd5ee68a5d4b2777b59eb07d0f41b",
-    "linux-x64": "1c16febed739b6cb89a97c454aac7c75f1bc484f270eea408124d6621658f7a5"
+    "darwin-arm64": "2de976efd259fd078cd4046ffb83121b9b27fea40e17f7c98fcfdcebd0913464",
+    "linux-arm64": "823df83acdd54611b8d6a9ed899716d189d92ee4ed69b8b7dddc5b92322a8782",
+    "linux-x64": "303cd7284f1dfbe8eb3effe1111c62981345ab4de1dc23a58b578d3359c99eae"
   }
 }

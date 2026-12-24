@@ -41,8 +41,11 @@ export async function guardCounts(events: AsyncIterable<TestEvent>, file: string
 
 /** What differs from one run of a guard to the next without being a different run: where it may write, and what the shell keeps for itself. */
 const OWN = new Set(['TMPDIR', 'NODE_COMPILE_CACHE', 'SISO_SCAR_VERDICTS', 'PWD', 'OLDPWD', 'SHLVL', '_', '__CF_USER_TEXT_ENCODING']);
+/** Node's TAP, and the runner's own, which it starts in its place (truth/bin/tap-ended.ts). They only print, so the run is the same. */
+const TAP = /^--test-reporter=(?:tap|\/.*\/truth\/bin\/tap-ended\.ts)$/;
 /** One mark for how a guard was run: node's own arguments and the environment. A verdict got in another way does not answer for this one. */
-export const runMark = (args: readonly string[], env: NodeJS.ProcessEnv): string => createHash('sha256').update(JSON.stringify([args,
+export const runMark = (args: readonly string[], env: NodeJS.ProcessEnv): string => createHash('sha256').update(JSON.stringify([
+  args.filter((a) => !TAP.test(a)),
   Object.entries(env).filter(([k, v]) => v !== undefined && !OWN.has(k)).toSorted(([a], [b]) => (a < b ? -1 : 1))])).digest('hex');
 /** Where the verdict on this guard is left: a name of its own, whatever its path looks like. */
 export const verdictFile = (dir: string, guard: string): string => join(dir, `${createHash('sha256').update(guard).digest('hex')}.json`);

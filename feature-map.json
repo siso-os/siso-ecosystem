@@ -116,7 +116,7 @@
         "packages/flywheel/**/*.ts",
         "packages/truth/lib/strip.ts"
       ],
-      "verifier": "node --test packages/flywheel/test/shipped-hash.test.ts",
+      "verifier": "node --test packages/flywheel/test/shipped-hash.test.ts packages/flywheel/test/shipped-hash-cli.test.ts",
       "planted": [
         "M-F01",
         "M-F02"
@@ -187,7 +187,7 @@
         "test/hooks-45.test.ts",
         "test/command-guard.test.ts"
       ],
-      "verifier": "node --test test/command-guard.test.ts",
+      "verifier": "node --test test/command-guard.test.ts test/command-guard-cli.test.ts",
       "planted": [
         "M-X01",
         "M-W14"
@@ -280,7 +280,7 @@
         "corpus/RETIRED-CLAIMS.json",
         "test-support/*.ts"
       ],
-      "verifier": "node --test packages/radar/test/radar.test.ts",
+      "verifier": "node --test packages/radar/test/radar.test.ts packages/radar/test/radar-cli.test.ts",
       "planted": [
         "M-X06"
       ]
@@ -541,12 +541,13 @@
       "paths": [
         "packages/deploy/release-gate.ts",
         "packages/deploy/release-gate.test.ts",
+        "packages/deploy/release-gate-cli.test.ts",
         "packages/contract/*.ts",
         "test-support/*.ts",
         "packages/formal/*.ts",
         "packages/formal/*.qnt"
       ],
-      "verifier": "node --test packages/deploy/release-gate.test.ts",
+      "verifier": "node --test packages/deploy/release-gate.test.ts packages/deploy/release-gate-cli.test.ts",
       "planted": [
         "M-V09",
         "M-V10",
@@ -710,7 +711,7 @@
         "bin/siso-kb.ts",
         "packages/kb/**"
       ],
-      "verifier": "node --test test/siso-kb.test.ts",
+      "verifier": "node --test test/siso-kb.test.ts test/siso-kb-cli.test.ts",
       "planted": [
         "M-T04"
       ]
@@ -726,7 +727,7 @@
         "bin/siso-cache-lint.ts",
         "packages/cachelint/**"
       ],
-      "verifier": "node --test test/siso-cache-lint.test.ts",
+      "verifier": "node --test test/siso-cache-lint.test.ts test/siso-cache-lint-cli.test.ts",
       "planted": [
         "M-T05"
       ]
@@ -1436,7 +1437,7 @@
         "packages/fleet/fleet-sync.ts",
         "packages/fleet/fleet.test.ts"
       ],
-      "verifier": "node --test packages/fleet/fleet.test.ts",
+      "verifier": "node --test packages/fleet/fleet.test.ts packages/fleet/fleet-git.test.ts",
       "planted": [
         "M-V140-FLEET-OVERLAP",
         "M-V140-FLEET-BLIND"
@@ -1661,11 +1662,12 @@
         "packages/think/gq023-meter.ts",
         "packages/think/index.ts",
         "packages/think/think.test.ts",
+        "packages/think/think-git.test.ts",
         "packages/think/token-ledger.ts",
         "packages/think/token-ledger.test.ts",
         "bin/siso.ts"
       ],
-      "verifier": "node --test packages/think/think.test.ts packages/think/token-ledger.test.ts",
+      "verifier": "node --test packages/think/think.test.ts packages/think/think-git.test.ts packages/think/token-ledger.test.ts",
       "planted": [
         "M-V160-GQ023-REMOTE",
         "M-V160-GRAPH-CYCLE",
@@ -1703,7 +1705,7 @@
         "packages/bench/measure.ts",
         "packages/bench/matrix.test.ts"
       ],
-      "verifier": "node --test packages/bench/matrix.test.ts",
+      "verifier": "node --test packages/bench/matrix.test.ts packages/bench/matrix-cli.test.ts",
       "planted": [
         "M-BENCH-REVERT"
       ]
