@@ -8,11 +8,11 @@ import { asEntry, cachePathOf, entryKey, openContents, sameEveryDay, tidy, type 
 import { ciPhysicsFindings } from './ci-physics.ts';
 import { CONFIG_FILE, headConfig, loadV2Config } from './config-v2.ts';
 import { DISABLED_MARKER, applyExemptions, budgetFindings, excludeFindings, type Exemption } from './exemptions.ts';
-import { analyzeFilesParallel } from './js-worker.ts';
+import { passFiles, together, type Together } from './file-pass.ts';
 import {
   buildGraphFromFacts, cycleFindings, deadExportFindings, layerFindings, loadedFrom, readLayers, trackedIgnoredFindings, type FileGraphFacts, type Graph,
 } from './layer-order.ts';
-import { astGrepOwner, lintOwnersSplit } from './lint-owners.ts';
+import { astGrepOwner, astGrepRules, lintOwnersSplit } from './lint-owners.ts';
 import { openPacks } from './packs.ts';
 import { appendRuleEvents } from './rule-events.ts';
 import { listSources } from './source.ts';
@@ -21,7 +21,8 @@ import { asFinding, tierOf, type Finding, type TierResult } from './types.ts';
 type Env = Readonly<Record<string, string | undefined>>;
 export interface V2Options {
   readonly repo: string; readonly today: string; readonly env?: Env; readonly paths?: ReadonlySet<string>;
-  readonly v1?: boolean; readonly workers?: number; readonly includeKitAstGrep?: boolean; readonly noCache?: boolean;
+  readonly v1?: boolean; /** The v1 scan runs beside this one: one run of the engine answers both. */ readonly together?: Together;
+  readonly includeKitAstGrep?: boolean; readonly noCache?: boolean;
   /** Append gate outcomes at UTC midnight of today. Defaults to SISO_RULE_EVENTS=1. */
   readonly recordRuleEvents?: boolean;
   /** Only doctor executes guards. Return null on a strict pass, otherwise a short failure reason. */
@@ -33,7 +34,7 @@ export interface V2Result {
   readonly kitAstGrep: readonly Finding[]; readonly lexJsFiles: readonly { readonly file: string; readonly line: number }[];
   readonly allVisible: readonly string[]; readonly sizes: ReadonlyMap<string, number>; readonly scannedSet: ReadonlySet<string>;
 }
-const CODE = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/, EMPTY_GRAPH: FileGraphFacts = { imports: [], exports: [] };
+const EMPTY_GRAPH: FileGraphFacts = { imports: [], exports: [] };
 function disableMarkers(v1: Readonly<Record<string, unknown>>): Record<string, unknown> {
   const sub = (k: string, key: string): Record<string, unknown> => ({ ...(isRecord(v1[k]) ? v1[k] : {}), [key]: DISABLED_MARKER });
   return { ...v1, money: sub('money', 'exemptMarker'), roles: sub('roles', 'exemptMarker'), secrets: sub('secrets', 'allowMarker') };
@@ -116,16 +117,18 @@ export async function runV2(opts: V2Options): Promise<V2Result> {
     dirty.push(f);
   }
   // v1 also reads Git tracking, ignored lock files and fixture commands outside the selected source set.
+  const run = opts.together ?? together();
+  const perFile = run.asked.then((scan) => passFiles({ repo, files: dirty, today: opts.today, liveHosts: cfg.liveHosts, layers,
+    ruleDirs: astGrepRules.dirs, also: scan }));
+  run.give(perFile.then((p) => p.said));
   const v1Task: Promise<readonly Finding[]> = opts.v1 === false ? Promise.resolve([])
     : runGates(repo, parseConfig(disableMarkers(cfg.v1), CONFIG_FILE), {
-      today: opts.today, ...(opts.workers !== undefined ? { workers: opts.workers } : {}), ...(opts.paths ? { paths: opts.paths } : {}),
+      today: opts.today, ...(opts.paths ? { paths: opts.paths } : {}), read: run.read,
     }).then((r) => r.findings.map(asFinding).filter((x): x is Finding => x !== null));
-  const [v1FindingsList, ownersDirty, jsDirty] = await Promise.all([
-    v1Task, lintOwnersSplit(repo, dirty.filter((f) => CODE.test(f)), ignored),
-    analyzeFilesParallel({ repo, files: dirty, today: opts.today, liveHosts: cfg.liveHosts, layers }),
-  ]);
+  if (!opts.together) void v1Task.then(run.none, run.none);
+  const [v1FindingsList, analysed, ownersDirty] = await Promise.all([v1Task, perFile, perFile.then((p) => lintOwnersSplit(repo, p, ignored))]);
   const ownByFile = byFile(ownersDirty.v2), kitByFile = byFile(ownersDirty.kit);
-  for (const a of jsDirty) {
+  for (const a of analysed.files) {
     const file = { js: a.jsFindings, ex: a.exemptions, exF: a.exemptionFindings, graph: a.graph, lexLine: a.lexJsLine,
       own: ownByFile.get(a.file) ?? [], kit: kitByFile.get(a.file) ?? [] };
     merged.set(a.file, file);

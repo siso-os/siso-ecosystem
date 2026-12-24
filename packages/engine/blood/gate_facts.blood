@@ -711,14 +711,32 @@ fn link_facts(x: FactRx, s: [u8], l: Lines, mut out: Vec<(str, u64)>) {
     } }
 }
 
+fn gram(a: u8, b: u8, c: u8) -> u64 { ((a.to_u64() << 10) ^ (b.to_u64() << 5) ^ c.to_u64()) & 0xffff }
+
+/// Whether every three letters in a row of this word are somewhere in the text. Most words end here, without a search.
+fn near(seen: [u64], w: [u8]) -> bool {
+    if w.len() < 3 { return true }
+    for i in 2..w.len() { let g = gram(w[i - 2], w[i - 1], w[i]); if (seen[g >> 6] >> (g & 63)) & 1 == 0 { return false } }
+    true
+}
+
 /// Which claims this text may repeat: every run of one of its ways is there, and the looser pattern finds something.
 fn claim_facts(k: GateWords, x: FactRx, s: [u8]) -> Vec<u64> {
     let out: Vec<u64> = []
     let t: Vec<u8> = []
-    for c in s { t.push(low(c)) }
+    let seen: Vec<u64> = []
+    for _ in 0..1024 { seen.push(0) }
+    let a: u8 = 0
+    let b: u8 = 0
+    for y in s { let c = low(y); t.push(c); let g = gram(a, b, c); seen[g >> 6] = seen[g >> 6] | (1 << (g & 63)); a = b; b = c }
     for i in 0..k.claims.len() {
         let may = k.claims[i].len() == 0
-        for way in k.claims[i] { if may { break }; may = true; for w in way { if !has_word(t, w) { may = false; break } } }
+        for way in k.claims[i] {
+            if may { break }
+            may = true
+            for w in way { if !near(seen, w) { may = false; break } }
+            if may { for w in way { if !has_word(t, w) { may = false; break } } }
+        }
         if may && x.loose[i] is .Some(m) { may = m.is_match_bytes_at(s, 0) }
         if may { out.push(i) }
     }

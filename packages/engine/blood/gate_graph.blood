@@ -3,21 +3,6 @@ namespace op
 // What a file takes from others and gives to them, for the gates that look at the whole tree (packages/gates/v2/layer-order.ts).
 // Which file a name leads to is not said here: that hangs on the other files.
 
-struct GraphRx { from: regex.Matcher, word: regex.Matcher, gives: regex.Matcher, plain: regex.Matcher, hooks: regex.Matcher }
-
-fn new_graph_rx() -> GraphRx fails { Bad } {
-    GraphRx {
-        from: rx(std.text.join([
-            r#"(?:^|[;\n}])\s*(import|export)\s+(type\s+)?([\w$*{},\s]*?)\s*from\s*(?:'([^'"\n]+)'|"([^'"\n]+)")"#,
-            r#"|(?:^|[;\n}])\s*import\s*(?:'([^'"\n]+)'|"([^'"\n]+)")"#,
-            r#"|\b(?:import|require)\s*\(\s*(?:'([^'"`\n]+)'|"([^'"`\n]+)"|`([^'"`\n]+)`)\s*\)"#], ""))?,
-        word: rx(r"\b(?:import|export|require)\b")?,
-        gives: rx(r"\bexport\s+(?:async\s+)?(?:function\s*\*?|const|let|var|class)\s+([\w$]+)")?,
-        plain: rx(r"\bexport\s+default\b")?,
-        hooks: rx(r#"\bimport\s+([\w$*{},\s]+?)\s*from\s*(?:'(?:node:)?module'|"(?:node:)?module")"#)?
-    }
-}
-
 /// `as` with a space behind it.
 fn renamed(x: [u8], i: u64) -> bool { holds_at(x, i, "as") && space(byte_at(x, i + 2)) }
 
@@ -46,40 +31,129 @@ fn taken(clause: [u8], imported: bool) -> Vec<str> {
     out
 }
 
-fn graph_facts(x: GraphRx, s: [u8], c: [u8], l: Lines, mut o: std.bytes.Bytes) {
+/// A name in quotes that ends on its line, at `q`: where it ends. No quote of another kind stands in it.
+fn quoted_name(s: [u8], q: u64, tick: bool) -> Option<u64> {
+    let c = byte_at(s, q)
+    if c != '"' && c != '\'' && !(tick && c == '`') { return .None }
+    let e = q + 1
+    while e < s.len() && s[e] != '"' && s[e] != '\'' && s[e] != '\n' && !(tick && s[e] == '`') { e += 1 }
+    if e > q + 1 && byte_at(s, e) == c { .Some(e) } else { .None }
+}
+
+/// Where a statement can start for the word at `k`: the line break, `;` or `}` before the blanks in front of it.
+fn statement_start(s: [u8], k: u64, from: u64) -> Option<u64> {
+    let a = k
+    while a > from && space(s[a - 1]) { a -= 1 }
+    if a > from && (s[a - 1] == ';' || s[a - 1] == '}') { return .Some(a - 1) }
+    for i in a..k { if s[i] == '\n' { return .Some(i) } }
+    if a == 0 || a == 3 && from == 0 && s[0] == 0xef { return .Some(0) }
+    .None
+}
+
+struct Taken { lo: u64, end: u64, name: (u64, u64), clause: (u64, u64), typed: bool, star: bool }
+
+/// `import ... from "x"`, `export ... from "x"` or `import "x"`, with the word at `k`.
+fn from_line(s: [u8], k: u64, lo: u64) -> Option<Taken> {
+    let i = k + 6
+    let a = over(s, i)
+    if a > i {
+        let typed = holds_at(s, a, "type") && space(byte_at(s, a + 4))
+        let start = if typed { over(s, a + 4) } else { a }
+        let j = start
+        while j < s.len() && (word_byte(s[j]) || space(s[j]) || s[j] == '*' || s[j] == '{' || s[j] == '}' || s[j] == ',') {
+            if s[j] == 'f' && holds_at(s, j, "from") {
+                let q = over(s, j + 4)
+                if quoted_name(s, q, false) is .Some(e) { return .Some(Taken { lo: lo, end: e + 1, name: (q + 1, e), clause: (start, std.num.max(start, back_over(s, j))), typed: typed, star: false }) }
+            }
+            j += 1
+        }
+    }
+    if s[k] == 'i' { if quoted_name(s, a, false) is .Some(e) { return .Some(Taken { lo: lo, end: e + 1, name: (a + 1, e), clause: (a, a), typed: false, star: true }) } }
+    .None
+}
+
+/// `import("x")` or `require("x")`, with the end of the word at `i`.
+fn called(s: [u8], k: u64, i: u64) -> Option<Taken> {
+    if k > 0 && regex_word(s[k - 1]) { return .None }
+    let p = over(s, i)
+    if byte_at(s, p) != '(' { return .None }
+    let q = over(s, p + 1)
+    if quoted_name(s, q, true) is .Some(e) {
+        let z = over(s, e + 1)
+        if byte_at(s, z) == ')' { return .Some(Taken { lo: k, end: z + 1, name: (q + 1, e), clause: (q, q), typed: false, star: true }) }
+    }
+    .None
+}
+
+fn takes(s: [u8]) -> Vec<(u64, Taken)> {
+    let out: Vec<(u64, Taken)> = []
+    let from: u64 = 0
+    // each of the three words next, from where the last line ended
+    let at: [u64; 3] = [next_of(s, 0, "import"), next_of(s, 0, "export"), next_of(s, 0, "require")]
+    while true {
+        let w: u64 = 0
+        if at[1] < at[w] { w = 1 }
+        if at[2] < at[w] { w = 2 }
+        let k = at[w]
+        if k >= s.len() { return out }
+        let hit: Option<Taken> = .None
+        if w < 2 { if statement_start(s, k, from) is .Some(lo) { hit = from_line(s, k, lo) } }
+        if w != 1 { if hit is .None { hit = called(s, k, k + if w == 0 { 6 } else { 7 }) } }
+        let next = k + 1
+        if hit is .Some(t) { next = t.end; from = t.end; out.push((k, t)) }
+        for i in 0..3 { if at[i] < next { at[i] = next_of(s, next, if i == 0 { "import" } else if i == 1 { "export" } else { "require" }) } }
+    }
+    out
+}
+
+/// The name a line starting with `export` at `k` gives: `export async function* name`, `export const name`, `export class name`.
+fn given(c: [u8], k: u64) -> Option<(u64, u64)> {
+    let i = over(c, k + 6)
+    if i == k + 6 { return .None }
+    if holds_at(c, i, "async") && space(byte_at(c, i + 5)) { i = over(c, i + 5) }
+    let e = i
+    while e < c.len() && regex_word(c[e]) { e += 1 }
+    let w = c[i..e]
+    let n = over(c, e)
+    if is(w, "function") { if byte_at(c, n) == '*' { e = n + 1; n = over(c, e) } } else if !(is(w, "const") || is(w, "let") || is(w, "var") || is(w, "class")) { return .None }
+    if n == e { return .None }
+    let z = n
+    while z < c.len() && word_byte(c[z]) { z += 1 }
+    if z > n { .Some((n, z)) } else { .None }
+}
+
+fn graph_facts(s: [u8], c: [u8], l: Lines, mut o: std.bytes.Bytes) {
     let n: u64 = 0
-    for m in x.from.captures_all(std.text.from_utf8_lossy(s)) {
-        let lo: u64 = 0
-        let hi: u64 = 0
-        if m.get(0) is .Some(w) { lo = w.lo; hi = w.hi }
-        let kw = lo
-        for w in spans(x.word, s[lo..hi]) { kw = lo + w.lo; break }
+    let module = false
+    for (kw, t) in takes(s) {
         if c[kw] != s[kw] { continue }
-        let spec: (u64, u64) = (0, 0)
-        let way: u64 = 0
-        for g in 4..11 { if m.get(g) is .Some(r) { spec = (r.lo, r.hi); way = g } }
-        if way == 10 && has_word(s[spec.0..spec.1], "$${") { continue }
-        let clause: (u64, u64) = (0, 0)
-        if m.get(3) is .Some(r) { clause = (r.lo, r.hi) }
-        let t = s[clause.0..clause.1]
+        let name = s[t.name.0..t.name.1]
+        if s[t.name.0 - 1] == '`' && has_word(name, "$${") { continue }
+        let clause = s[t.clause.0..t.clause.1]
+        if is(name, "module") || is(name, "node:module") { module = true }
         o.push_str(if n == 0 { ",\"takes\":[[" } else { ",[" })
         n += 1
-        json_text(std.text.from_utf8_lossy(s[spec.0..spec.1]), mut o)
-        o.push_str(",${l.of(lo)},[")
+        json_text(std.text.from_utf8_lossy(name), mut o)
+        o.push_str(",${l.of(t.lo)},[")
         let first = true
-        for name in taken(t, s[kw] == 'i') { if !first { o.push_byte(',') }; first = false; json_text(name, mut o) }
-        let typed = false
-        if m.get(2) is .Some(r) { typed = r.hi > r.lo }
-        o.push_str(if way >= 6 || has_word(t, "*") { "],true," } else { "],false," })
-        o.push_str(if typed { "true]" } else { "false]" })
+        for w in taken(clause, s[kw] == 'i') { if !first { o.push_byte(',') }; first = false; json_text(w, mut o) }
+        o.push_str(if t.star || has_word(clause, "*") { "],true," } else { "],false," })
+        o.push_str(if t.typed { "true]" } else { "false]" })
     }
     if n > 0 { o.push_byte(']') }
     let gives: Vec<(str, u64)> = []
-    if has_word(c, "export") {
-        for m in x.gives.captures_all(std.text.from_utf8_lossy(c)) { if m.get(0) is .Some(w) { if m.get(1) is .Some(r) { gives.push((std.text.from_utf8_lossy(c[r.lo..r.hi]), l.of(w.lo))) } } }
-        for w in spans(x.plain, c) { gives.push(("default", l.of(w.lo))) }
+    let plain: Vec<u64> = []
+    let k = next_of(c, 0, "export")
+    while k < c.len() {
+        let next = k + 1
+        if k == 0 || !regex_word(c[k - 1]) {
+            if given(c, k) is .Some((a, e)) { gives.push((std.text.from_utf8_lossy(c[a..e]), l.of(k))); next = e }
+            else { let d = over(c, k + 6); if d > k + 6 && holds_at(c, d, "default") && !regex_word(byte_at(c, d + 7)) { plain.push(l.of(k)) } }
+        }
+        k = next_of(c, next, "export")
     }
+    for i in plain { gives.push(("default", i)) }
     for i in 0..gives.len() { o.push_str(if i == 0 { ",\"gives\":[[" } else { ",[" }); json_text(gives[i].0, mut o); o.push_str(",${gives[i].1}]") }
     if gives.len() > 0 { o.push_byte(']') }
-    if has_word(s, "module") && has_word(s, "register") && x.hooks.is_match_bytes_at(s, 0) { o.push_str(",\"hooks\":true") }
+    if module && has_word(s, "register") { o.push_str(",\"hooks\":true") }
 }

@@ -1,11 +1,11 @@
 // Use installed ast-grep & oxlint rule engines for syntax findings under stable gate IDs.
 // Both rule engines are file-local, so the engine of gates v2 keeps each file's findings (cache.ts).
 import { spawn } from 'node:child_process';
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { field, isRecord, parseJson } from '../../contract/contract.api.ts';
-import { narrow } from './narrow.ts';
 import { type Finding, type Severity } from './types.ts';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
@@ -58,9 +58,19 @@ function runAsync(repo: string, bin: string, args: readonly string[]): Promise<u
     });
   });
 }
-// One oxlint config for `npm run lint` and this gate: the `ox` rules above run at the severity oxlint.json gives them (all
-// error today; default-case is locked there in packages/teeth/lint-lock.json). Every other diagnostic is the lint step's.
-const OX_ARGS = ['-c', OX_CFG, '--no-ignore', '--format', 'json', '--'];
+// One oxlint config for `npm run lint` and this gate: the `ox` rules above run at the severity and with the options oxlint.json gives
+// them (all error today; default-case is locked there in packages/teeth/lint-lock.json). Every other rule is the lint step's: running
+// them here too, its import graph above all, cost ten times what these six do.
+const PLAIN = new Set(['$schema', 'plugins', 'options', 'categories', 'rules', 'overrides']);
+/** oxlint.json with only the gate's rules, or null when it says something about them that this cannot carry over. */
+export function ownOxConfig(text: string): string | null {
+  const all = parseJson(text), names = Object.keys(ox).map((c) => c.replace(/^eslint\((.+)\)$/, '$1').replace(/^(.+)\((.+)\)$/, '$1/$2'));
+  if (!isRecord(all) || !isRecord(all['rules']) || Object.keys(all).some((k) => !PLAIN.has(k))) return null;
+  const { rules, overrides = [] } = all, bare = new Set(names.map((n) => n.split('/').at(-1)));
+  const named = (r: unknown): boolean => !isRecord(r) || Object.keys(r).some((k) => bare.has(k.split('/').at(-1)));
+  if (names.some((n) => !Object.hasOwn(rules, n)) || !Array.isArray(overrides) || overrides.some((o) => !isRecord(o) || named(o['rules']))) return null;
+  return JSON.stringify({ plugins: ['typescript', 'promise'], categories: { correctness: 'off' }, rules: Object.fromEntries(names.map((n) => [n, rules[n]])) });
+}
 /** oxlint's JSON severity: `warning` is a warn finding, anything else (error, or a future level) stays an error. */
 export const oxSeverity = (s: unknown): Severity => (s === 'warning' ? 'warn' : 'error');
 const STRUCT_DIR = join(root, 'packages/gates/v2/structural');
@@ -81,7 +91,8 @@ async function inChunks(files: readonly string[], run: (paths: readonly string[]
 /** The ast-grep rules this gate runs: the config names these folders. */
 export const astGrepRules = { config: SG_CFG, dirs: [KIT_RULE_DIR, STRUCT_DIR] } as const;
 /** One scan answers both askers, `siso-gates` (v2) and doctor (v2 and kit), so whichever runs second reads what the first one kept. */
-export async function lintOwnersSplit(repo: string, files: readonly string[], trackedIgnored: ReadonlySet<string> = new Set()): Promise<Split> {
+export async function lintOwnersSplit(repo: string, files: { readonly astGrep: readonly string[]; readonly oxlint: readonly string[] },
+  trackedIgnored: ReadonlySet<string> = new Set()): Promise<Split> {
   const v2: Finding[] = [], kit: Finding[] = [], kitIds = kitRuleIds();
   const add = (rule: string | undefined, file: unknown, line: unknown, message: unknown, fix: unknown, see: string, severity: Severity = 'error'): void => {
     if (!rule || typeof file !== 'string' || typeof line !== 'number' || typeof message !== 'string') return;
@@ -107,7 +118,7 @@ export async function lintOwnersSplit(repo: string, files: readonly string[], tr
     }
   };
   const oxlint = async (paths: readonly string[]): Promise<void> => {
-    const result = await runAsync(repo, 'oxlint', [...OX_ARGS, ...paths]);
+    const result = await runAsync(repo, 'oxlint', ['-c', oxConfig, '--no-ignore', '--format', 'json', '--', ...paths]);
     const diagnostics = field(result, 'diagnostics');
     if (!Array.isArray(diagnostics)) throw new Error('oxlint returned invalid diagnostics');
     for (const d of diagnostics) {
@@ -117,7 +128,12 @@ export async function lintOwnersSplit(repo: string, files: readonly string[], tr
       add(ox[d['code']], d['filename'], field(field(first, 'span'), 'line'), d['message'], d['help'], 'packages/lint/oxlint.json', oxSeverity(d['severity']));
     }
   };
-  const suspects = narrow(root, repo, files, astGrepRules.dirs);
-  await Promise.all([suspects.then((list) => inChunks(list, astGrep)), inChunks(files, oxlint)]);
-  return { v2, kit };
+  const dir = mkdtempSync(join(tmpdir(), 'gates-oxlint-')), own = ownOxConfig(readFileSync(OX_CFG, 'utf8'));
+  const oxConfig = own === null ? OX_CFG : join(dir, 'oxlint.json');
+  try {
+    if (own !== null) writeFileSync(oxConfig, own);
+    await Promise.all([inChunks(files.astGrep, astGrep), inChunks(files.oxlint, oxlint)]);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+  // Two rules can report the same line under one id, and ast-grep prints them in another order each time: the first by its words stays.
+  return { v2: v2.toSorted((a, b) => (a.message < b.message ? -1 : 1)), kit };
 }

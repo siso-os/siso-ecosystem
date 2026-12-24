@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // node packages/gates/bin/siso-gates.ts [check] [--repo DIR] [--config FILE] [--baseline FILE.json|DIR]
-//   [--write-baseline | --init-baseline] [--only gate,gate] [--workers N] [--json] [--today YYYY-MM-DD] [--fail-below T0..T3] [--no-v2]
+//   [--write-baseline | --init-baseline] [--only gate,gate] [--json] [--today YYYY-MM-DD] [--fail-below T0..T3] [--no-v2]
 //   [--tree SHA --out FILE.json]: also writes the audit receipt the next-work router reads (tier, hard, soft findings).
 //   [--record-events]: append gate outcomes to .siso/rule-events.jsonl (also SISO_RULE_EVENTS=1).
 // Exit 0: no error finding beyond the baseline (and the tier is at or above --fail-below). 1: a new finding, a baseline
@@ -24,11 +24,12 @@ import { applyHeld } from '../held.ts';
 import { formatText, toJson } from '../report.ts';
 import { isTier, tierBelow, trustTier } from '../tier.ts';
 import { runV2 } from '../v2/engine.ts';
+import { together } from '../v2/file-pass.ts';
 import { appendRuleEvents } from '../v2/rule-events.ts';
 import { formatFinding as formatV2, type Finding as V2Finding } from '../v2/types.ts';
 
 const USAGE = 'usage: siso-gates.ts [check] [--repo DIR] [--config FILE] [--baseline PATH] [--write-baseline|--init-baseline] '
-  + '[--only a,b] [--workers N] [--json] [--fail-below T3] [--changed [--base REF]] [--tree SHA --out FILE] [--record-events] [--no-v2] [--] [FILE ...]\n';
+  + '[--only a,b] [--json] [--fail-below T3] [--changed [--base REF]] [--tree SHA --out FILE] [--record-events] [--no-v2] [--] [FILE ...]\n';
 
 function changedFilesOf(root: string, base: string): string[] {
   const git = (args: string[]) => spawnSync('git', ['-C', root, ...args], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
@@ -58,7 +59,7 @@ export async function main(argv: readonly string[]): Promise<number> {
   const flags = separator < 0 ? rest : rest.slice(0, separator);
   const positional = separator < 0 ? [] : rest.slice(separator + 1);
   // An unknown flag is a usage error (exit 2), never a silently weaker run.
-  const VALUED = new Set(['--repo', '--root', '--config', '--baseline', '--only', '--workers', '--today', '--fail-below', '--base', '--tree', '--out']);
+  const VALUED = new Set(['--repo', '--root', '--config', '--baseline', '--only', '--today', '--fail-below', '--base', '--tree', '--out']);
   const BARE = new Set(['--write-baseline', '--init-baseline', '--json', '--no-v2', '--changed', '--record-events']);
   for (let i = 0; i < flags.length; i++) {
     const a = flags[i] ?? '';
@@ -76,7 +77,6 @@ export async function main(argv: readonly string[]): Promise<number> {
   const root = resolve(opt('--repo') ?? opt('--root') ?? '.');
   const explicit = opt('--config');
   const configPath = explicit ?? (existsSync(join(root, 'gates.config.json')) ? join(root, 'gates.config.json') : null);
-  const workers = opt('--workers');
   const baseline = opt('--baseline');
   const only = opt('--only');
   const floor = opt('--fail-below');
@@ -119,17 +119,16 @@ export async function main(argv: readonly string[]): Promise<number> {
   const withV2 = !flags.includes('--no-v2') && (writeMode === undefined || v2Base !== null)
     && (only === undefined || only.split(',').includes('v2'));
   const scoped = writeMode ? null : changed;
-  const [checked, result] = await Promise.all([
-    check(root, config, {
-      today, ...paths,
-      ...(full && changed && !writeMode ? { reportPaths: changed } : {}),
-      ...(workers !== undefined ? { workers: Number(workers) } : {}),
-      ...(baseline !== undefined ? { baseline: resolve(baseline) } : {}),
-      ...(writeMode ? { writeBaseline: writeMode } : {}),
-      ...(selected ? { only: selected.filter(g => g !== 'v2') } : {}),
-    }),
-    withV2 ? runV2({ repo: root, today, v1: false, recordRuleEvents: false, ...paths }) : null,
-  ]);
+  const run = withV2 ? together() : null;
+  const v1 = check(root, config, {
+    today, ...paths, ...(run ? { read: run.read } : {}),
+    ...(full && changed && !writeMode ? { reportPaths: changed } : {}),
+    ...(baseline !== undefined ? { baseline: resolve(baseline) } : {}),
+    ...(writeMode ? { writeBaseline: writeMode } : {}),
+    ...(selected ? { only: selected.filter(g => g !== 'v2') } : {}),
+  });
+  if (run) void v1.then(run.none, run.none);
+  const [checked, result] = await Promise.all([v1, run ? runV2({ repo: root, today, v1: false, together: run, recordRuleEvents: false, ...paths }) : null]);
   const v2All = result?.findings ?? [];
   const { r, v2Raw, old, heldCount } = takeHeld(root, checked, v2All, !withV2 || selected !== undefined || changed !== null);
   const v2 = [...(full && scoped ? v2Raw.filter(f => scoped.has(f.file)) : v2Raw), ...old.problems];

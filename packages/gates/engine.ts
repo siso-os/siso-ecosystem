@@ -7,7 +7,7 @@ import { parseJson } from '../contract/contract.api.ts';
 import { walk } from '../scan/scan.api.ts';
 import { scopeExcludes } from './file-scope.ts';
 import { globMatcher, scan } from '../scan/index.ts';
-import type { ScanResult } from '../scan/index.ts';
+import type { Reader, ScanResult } from '../scan/index.ts';
 import { compare, loadBaseline, writeBaseline } from './baseline.ts';
 import type { Comparison, WriteResult } from './baseline.ts';
 import { loadConfig } from './config.ts';
@@ -30,7 +30,7 @@ export const GATE_IDS = ['slice-layout', 'float-money', 'capability-not-role', '
 export interface RunOptions {
   readonly only?: readonly string[];
   readonly paths?: ReadonlySet<string>;
-  readonly workers?: number;
+  /** Who asks the engine about the files (default: this run, for itself). */ readonly read?: Reader;
   /** YYYY-MM-DD; the shell passes today so no gate reads the clock. */
   readonly today: string;
   /** False inside a teeth fixture run. */
@@ -50,7 +50,7 @@ export interface RunResult {
   readonly metrics: Readonly<Record<string, Readonly<Record<string, number | string | null>>>>;
   readonly scan: ScanResult;
   readonly timings: { readonly scanMs: number; readonly gatesMs: number; readonly totalMs: number;
-    readonly perGate: readonly GateTiming[]; readonly workers: number };
+    readonly perGate: readonly GateTiming[] };
 }
 
 function gitTracked(root: string): Promise<Set<string> | null> {
@@ -101,9 +101,8 @@ export async function runGates(rootIn: string, config: EngineConfig, options: Ru
   const local = new Set(['slice-layout', 'float-money', 'capability-not-role', 'retired-claims', 'secret-scan', 'poteto-audit', 'doc-links']);
   const gates = all.filter(g => (!only || only.has(g.id)) && (!paths || local.has(g.id)));
   const trackedP = gates.some((g) => g.id === 'doc-links') && config.docLinks.tracked ? gitTracked(root) : Promise.resolve(null);
-  const workers = options.workers ?? config.workers;
   const exclude = paths ? [...config.exclude, ...scopeExcludes(root, paths, config.layout.manifests)] : config.exclude;
-  const scanned = await scan(root, { spec: buildSpec(root, config, claims), exclude, ...(workers === null ? {} : { workers }) });
+  const scanned = await scan(root, { spec: buildSpec(root, config, claims), exclude, ...(options.read ? { read: options.read } : {}) });
   const files = paths ? scanned.files.filter(f => paths.has(f.path)) : scanned.files;
   const needsLinkTargets = paths && gates.some(g => g.id === 'doc-links') && files.some(f => f.links.length > 0);
   const result = paths ? { ...scanned, files, byPath: new Map(files.map(f => [f.path, f])),
@@ -122,7 +121,7 @@ export async function runGates(rootIn: string, config: EngineConfig, options: Ru
       try {
         const cfgPath = join(planted.root, 'gates.config.json');
         const cfg = loadConfig(existsSync(cfgPath) ? cfgPath : null);
-        const sub = await runGates(planted.root, cfg, { only: [gate], workers: 0, today: options.today, allowTeeth: false });
+        const sub = await runGates(planted.root, cfg, { only: [gate], today: options.today, allowTeeth: false });
         return sub.findings;
       } finally {
         planted.done();
@@ -160,7 +159,7 @@ export async function runGates(rootIn: string, config: EngineConfig, options: Ru
     frozenFiles: frozen.size,
     metrics,
     scan: result,
-    timings: { scanMs: Math.round(t1 - t0), gatesMs: Math.round(t2 - t1), totalMs: Math.round(t2 - t0), perGate, workers: result.timings.workers },
+    timings: { scanMs: Math.round(t1 - t0), gatesMs: Math.round(t2 - t1), totalMs: Math.round(t2 - t0), perGate },
   };
 }
 

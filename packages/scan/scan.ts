@@ -1,28 +1,25 @@
-// scan(): walk once, read once, lex once, extract every fact once. Work is spread over worker threads in small
-// batches pulled from one queue, so a few large files never leave the other workers idle.
-import { availableParallelism } from 'node:os';
-import { Worker } from 'node:worker_threads';
-import { createExtractor } from './extract.ts';
+// scan(): walk once, then every fact of every file from one run of the engine (pass.ts).
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { kindOf } from './facts.ts';
-import type { FileFacts, FileKind, ScanSpec } from './facts.ts';
+import type { Fact, FileFacts, FileKind, ScanSpec } from './facts.ts';
+import { globMatcher } from './glob.ts';
+import { lineAt, lineStarts } from './lex.ts';
+import { pass, type Ask, type Said } from './pass.ts';
 import { createResolver } from './resolve.ts';
 import type { Resolver } from './resolve.ts';
 import { walk } from './walk.ts';
-import { runBatch } from './worker.ts';
-import type { Batch, BatchResult, WorkerInit } from './worker.ts';
+/** Gets the engine's answers. A caller with questions of its own about the same files puts them into the same run. */
+export type Reader = (asks: readonly Ask[], spec: ScanSpec) => Promise<ReadonlyMap<string, Said>>;
 export interface ScanOptions {
   readonly spec: ScanSpec;
   readonly exclude?: readonly string[];
-  /** Worker threads; 0 scans on this thread. Default: available parallelism, or 0 under 400 files. */
-  readonly workers?: number;
-  readonly batchSize?: number;
+  readonly read?: Reader;
 }
 export interface ScanTimings {
   readonly walkMs: number;
   readonly extractMs: number;
-  readonly resolveSetupMs: number;
   readonly totalMs: number;
-  readonly workers: number;
 }
 export interface ScanResult {
   readonly root: string;
@@ -38,82 +35,47 @@ export interface ScanResult {
   readonly errors: readonly string[];
   readonly timings: ScanTimings;
 }
-const DEFAULT_BATCH = 40;
-function inThread(root: string, spec: ScanSpec, items: (readonly [string, FileKind])[]): BatchResult {
-  return runBatch(root, createExtractor(spec), spec, { id: 0, items });
+const NONE: readonly never[] = Object.freeze([]);
+
+/** The engine names the claims a text may repeat; the claim's own pattern says whether it does, and on which lines. */
+function claimHits(text: string, spec: ScanSpec, may: readonly number[]): Fact[] {
+  const starts = lineStarts(text), out: Fact[] = [];
+  for (const c of may.map((i) => spec.claims[i])) {
+    if (!c) throw new Error('the engine named a claim that is not in the list');
+    const lines = new Set([...text.matchAll(new RegExp(c.wrong, 'gi'))].map((m) => lineAt(starts, m.index)));
+    for (const line of lines) out.push({ rule: c.id, line, detail: `says retired claim ${c.id} again` });
+  }
+  return out;
 }
-function inWorkers(root: string, spec: ScanSpec, items: (readonly [string, FileKind])[], count: number, batchSize: number): Promise<BatchResult[]> {
-  const batches: Batch[] = [];
-  for (let k = 0, id = 0; k < items.length; k += batchSize, id++) batches.push({ id, items: items.slice(k, k + batchSize) });
-  const results: BatchResult[] = [];
-  const init: WorkerInit = { root, spec };
-  return new Promise((resolvePromise, reject) => {
-    let next = 0;
-    let done = 0;
-    const workers: Worker[] = [];
-    const finish = (): void => {
-      for (const w of workers) void w.terminate();
-      resolvePromise(results);
-    };
-    if (batches.length === 0) { resolvePromise(results); return; }
-    for (let k = 0; k < count; k++) {
-      const w = new Worker(new URL('./worker.ts', import.meta.url), { workerData: init, execArgv: [] });
-      workers.push(w);
-      const feed = (): void => {
-        const b = batches[next++];
-        if (b) w.postMessage(b, []);
-      };
-      w.on('message', (r: BatchResult) => {
-        results.push(r);
-        done++;
-        if (done === batches.length) finish();
-        else feed();
-      });
-      w.on('error', (e) => {
-        for (const other of workers) void other.terminate();
-        reject(e);
-      });
-      feed();
-      feed();
-    }
-  });
-}
+
 export async function scan(root: string, options: ScanOptions): Promise<ScanResult> {
-  const t0 = performance.now();
+  const t0 = performance.now(), { spec } = options;
   const listed = walk(root, { exclude: options.exclude ?? [] });
   const t1 = performance.now();
-  const items: (readonly [string, FileKind])[] = [];
+  const testRe = new RegExp(spec.testPattern), isPure = globMatcher(spec.pureGlobs), skipped = globMatcher(spec.claimSkip, true);
+  const asks: (Ask & { readonly kind: FileKind })[] = [];
   for (const path of listed) {
-    const kind = kindOf(path);
-    if (kind) items.push([path, kind]);
+    const kind = kindOf(path), claims = spec.claims.length > 0 && !skipped(path);
+    if (kind) asks.push({ path, kind, has: `1${testRe.test(path) ? 't' : ''}${isPure(path) ? 'p' : ''}${claims ? 'c' : ''}` });
   }
-  // Half the cores: measured on an 8-core M1 (4 fast + 4 slow) under other agents' load, 4 workers ran 2.1-2.2 s and
-  // 8 ran 2.5-3.1 s for the same 9k files; the scan is memory-bound, so more threads only contend.
-  const auto = items.length < 400 ? 0 : Math.max(1, Math.floor(availableParallelism() / 2));
-  const count = Math.min(options.workers ?? auto, Math.ceil(items.length / 10));
-  // Start the workers first, then read the package and tsconfig files on this thread while they run.
-  const pending = count > 0 ? inWorkers(root, options.spec, items, count, options.batchSize ?? DEFAULT_BATCH) : null;
-  const t2a = performance.now();
+  const read: Reader = options.read ?? ((list, words) => pass({ root, asks: list, spec: words }));
+  const answers = read(asks, spec); // the package and tsconfig files are read while the engine runs
   const { resolve, packages, entries } = createResolver(root, listed);
-  const resolveSetupMs = performance.now() - t2a;
-  const results = pending ? await pending : [inThread(root, options.spec, items)];
+  const said = await answers, files: FileFacts[] = [], errors: string[] = [];
+  for (const { path, kind, has } of asks) {
+    const f = said.get(path);
+    if (!f || f.error) errors.push(`${path}: it could not be read`);
+    if (f?.kind === undefined) continue; // a text over maxTextBytes is listed and not read
+    const keep = spec.keepTextKinds.includes(kind), text = keep || f.claims ? readFileSync(join(root, path), 'utf8') : '';
+    files.push({ path, kind: f.kind, bytes: f.bytes ?? 0, loc: f.loc ?? 0, codeLoc: f.codeLoc ?? 0, isTest: has.includes('t'),
+      imports: f.imports ?? NONE, exports: f.exports ?? NONE, suppressions: f.suppressions ?? NONE, flakyCalls: f.flakyCalls ?? NONE,
+      moneySuspects: f.moneySuspects ?? NONE, roleChecks: f.roleChecks ?? NONE, secretsSuspects: f.secretsSuspects ?? NONE,
+      ambient: f.ambient ?? NONE, claimHits: f.claims ? claimHits(text, spec, f.claims) : NONE, links: f.links ?? NONE, ...(keep ? { text } : {}) });
+  }
+  files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   const t2 = performance.now();
-  const files = results.flatMap((r) => r.facts).toSorted((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   return {
-    root,
-    listed,
-    files,
-    byPath: new Map(files.map((f) => [f.path, f])),
-    resolve,
-    packages,
-    entries,
-    errors: results.flatMap((r) => r.errors),
-    timings: {
-      walkMs: Math.round(t1 - t0),
-      extractMs: Math.round(t2 - t1),
-      resolveSetupMs: Math.round(resolveSetupMs),
-      totalMs: Math.round(performance.now() - t0),
-      workers: count,
-    },
+    root, listed, files, byPath: new Map(files.map((f) => [f.path, f])), resolve, packages, entries, errors,
+    timings: { walkMs: Math.round(t1 - t0), extractMs: Math.round(t2 - t1), totalMs: Math.round(t2 - t0) },
   };
 }
