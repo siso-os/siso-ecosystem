@@ -1736,8 +1736,8 @@
       "id": "M-V350-CI-RUNS",
       "invariant": "vaccines.old-bug-replant",
       "file": "packages/kit/old-bugs.ts",
-      "search": "{ read: noTest && !inCi(env) }",
-      "replace": "{ read: noTest }",
+      "search": "read: noTest && !inCi(env)",
+      "replace": "read: noTest",
       "test": "node --test packages/kit/old-bugs.test.ts",
       "tier": "unit",
       "author": "v3.5.0 planter"
@@ -2508,7 +2508,7 @@
       "file": "packages/kit/adopt.ts",
       "search": "merge3(have, base, body, labels)",
       "replace": "merge3(have, have, body, labels)",
-      "test": "node --test packages/kit/adopt.test.ts",
+      "test": "node --test packages/kit/adopt-merge.test.ts",
       "tier": "unit",
       "author": "v3.2.0 planter"
     },
@@ -2518,7 +2518,7 @@
       "file": "packages/kit/adopt.ts",
       "search": "if (clash.length > (opts?.markers === true ? marked : 0)) continue;",
       "replace": "if (clash.length > 99) continue;",
-      "test": "node --test packages/kit/adopt.test.ts",
+      "test": "node --test packages/kit/adopt-merge.test.ts",
       "tier": "unit",
       "author": "v3.2.0 planter"
     },
@@ -2528,7 +2528,7 @@
       "file": "packages/kit/adopt.ts",
       "search": "!safeRepoPath(path) || !path.startsWith(`${targetDir}/`)",
       "replace": "path === ''",
-      "test": "node --test packages/kit/adopt.test.ts",
+      "test": "node --test packages/kit/adopt-merge.test.ts",
       "tier": "unit",
       "author": "v3.2.0 planter"
     },
