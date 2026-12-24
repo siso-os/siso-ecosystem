@@ -88,7 +88,7 @@ test('a command is another one when a file it names comes or goes', () => {
     return unused(graph, names, { ...RULES, entry: ['app/main.ts'] }, []).commands.get('app/main.ts');
   };
   const alone = key({});
-  assert.equal(key({ 'app/other.ts': [], 'job.ts.ts': [] }), alone);
+  assert.equal(key({ 'app/other.ts': [], 'job2.ts': [] }), alone);
   assert.equal(new Set([alone, key({ 'app/job.ts': [] }), key({ 'job.ts': [] }), key({ 'tools/x.ts': [] }), key({ 'app/tools/x/index.ts': [] })]).size, 5);
 });
 
