@@ -7,7 +7,8 @@ import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import {
-  answerLines, askSure, formatAnswer, formatNext, formatOpen, formatQuery, formatStatus, loadAsked, loadMap, loadOpen, loadShelf, nextUp, openNear, propose, query, status, wantedHere, type Asked,
+  answerLines, askSure, formatAnswer, formatNext, formatOpen, formatQuery, formatStatus, loadAsked, loadMap, loadOpen, loadShelf,
+  nextUp, openNear, propose, query, status, wantedHere, type Asked,
 } from '../packages/kb/index.ts';
 
 const USAGE = 'usage: siso-kb.ts ask <question...> [--also "<the words an expert would use>"] [--limit N] [--near] [--feeds DIR]'
@@ -56,7 +57,7 @@ function main(argv: string[]): number {
     // What other systems collected about building software. Private to each machine, so it lives outside the repo.
     const feeds = resolve(v.feeds ?? process.env['SISO_ASK_FEEDS'] ?? join(homedir(), '.siso', 'ask-feeds'));
     if (v.next) {
-      const today = v.now ?? new Date().toISOString().slice(0, 10);
+      const today = v.now ?? new Date().toISOString();
       out(formatNext(nextUp(loadMap(repo), loadAsked(askedFile()), 10), loadOpen(feeds), wantedHere(repo, feeds, today)));
       return 0;
     }

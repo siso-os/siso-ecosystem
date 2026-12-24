@@ -30,7 +30,8 @@ export function openNear(rows: readonly Open[], phrasings: readonly string[], pr
   const cards = rows.map((row) => ({ row, says: new Set(words(row.question)), held: new Set(words(`${row.question} ${row.searched}`)) }));
   const seen = new Map<string, number>();
   for (const { held } of cards) for (const w of held) seen.set(w, (seen.get(w) ?? 0) + 1);
-  const weigh = (list: readonly string[]): number => list.reduce((n, w) => n + Math.log(1 + rows.length / ((seen.get(w) ?? 0) + 0.5)), 0);
+  const rare = (w: string): number => Math.log(1 + rows.length / ((seen.get(w) ?? 0) + 0.5));
+  const weigh = (list: readonly string[]): number => list.map(rare).reduce((a, b) => a + b, 0);
   let best: { row: Open; score: number } | null = null;
   for (const { row, says, held } of cards) {
     const tied = problem !== null && row.on.includes(problem), least = tied ? TIED : LOOSE;
@@ -48,7 +49,9 @@ export const formatOpen = (q: Open | null): string =>
   q ? `\nNobody has settled this one yet: ${q.question} (${q.id})\n  The cheapest test that would: ${q.test}\n` : '';
 
 /** The open questions the bank ties to one problem, the nearest to it first. */
-export function openOn(rows: readonly Open[], problem: { readonly id: string; readonly question: string; readonly also: string }): { readonly count: number; readonly first: Open | null } {
+export function openOn(
+  rows: readonly Open[], problem: { readonly id: string; readonly question: string; readonly also: string },
+): { readonly count: number; readonly first: Open | null } {
   const tied = rows.filter((r) => r.on.includes(problem.id)), about = new Set(words(`${problem.question} ${problem.also}`));
   const near = (r: Open): number => new Set(words(r.question).filter((w) => about.has(w))).size;
   return { count: tied.length, first: tied.toSorted((a, b) => near(b) - near(a) || a.id.localeCompare(b.id))[0] ?? null };
