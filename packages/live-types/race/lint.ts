@@ -9,27 +9,34 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { field, parseJson } from '../../contract/contract.api.ts';
 
-const HERE = fileURLToPath(new URL('.', import.meta.url)), ROOTS = 'packages,bin,test', CODE = /\.(?:m|c)?[jt]sx?$/;
+const HERE = fileURLToPath(new URL('.', import.meta.url)), ROOTS = 'packages,bin,test', CODE = /\.(?:(?:m|c)?[jt]sx?|x?html?)$/;
 const [verb = '', program = '', grep = '', ...rest] = process.argv.slice(2);
 const BAD = 'export function f() { try { g(); } catch {} }\n', FINE = 'export const a = 1;\n';
+/** A page's script is judged too. */
+const inside = (file: string, code: string): string => (file.endsWith('html') ? `<script lang="ts">${code}</script>\n` : code);
 const git = (root: string, ...a: string[]): string => execFileSync('git', ['-C', root, '-c', 'user.name=r', '-c', 'user.email=r@localhost', ...a], { encoding: 'utf8', maxBuffer: 1 << 28 });
 
 interface Reply { readonly us: number; readonly judged: number; readonly word: string; readonly files: readonly string[]; readonly text: string }
-interface Live { readonly ask: (tree: number) => Promise<Reply>; readonly cpu: () => number; readonly quit: () => void }
+interface Live { readonly ask: (tree: number) => Promise<Reply>; readonly tell: (what: 'hear' | 'drop', tree: number) => void; readonly cpu: () => number; readonly quit: () => void }
 function live(tool: string, trees: readonly string[], bin = program): Live {
   const p = spawn(bin, [tool, 'sgconfig.yml', ROOTS, 'fixtures', ...trees], { stdio: ['pipe', 'pipe', 'inherit'] });
-  let have = '', dead = false, wake = (): void => { /* nobody waits */ };
-  p.stdout.setEncoding('utf8').on('data', (d: string) => { have += d; wake(); });
-  p.on('exit', () => { dead = true; wake(); });
+  const waits: ((line: string) => void)[][] = trees.map(() => []);
+  let have = '';
+  p.stdout.setEncoding('utf8').on('data', (d: string) => {
+    const lines = (have + d).split('\n');
+    have = lines.pop() ?? '';
+    for (const line of lines) { const at = line.indexOf(' '); waits[Number(line.slice(0, at))]?.shift()?.(line.slice(at + 1)); }
+  });
+  p.on('exit', () => { for (const w of waits.flat()) w('0 0 ended'); });
   return {
     ask: async (tree) => {
-      p.stdin.write(`${String(tree)}\n`);
-      while (!have.includes('\n')) { if (dead) throw new Error('lint-race ended'); await new Promise<void>((ok) => { wake = ok; }); }
-      const at = have.indexOf('\n'), [us = '', judged = '', word = '', ...more] = have.slice(0, at).split(' ');
-      have = have.slice(at + 1);
+      const line = await new Promise<string>((ok) => { waits[tree]?.push(ok); p.stdin.write(`ask ${String(tree)}\n`); });
+      const [us = '', judged = '', word = '', ...more] = line.split(' ');
       return { us: Number(us), judged: Number(judged), word, files: word === 'found' ? more : [], text: more.join(' ') };
     },
+    tell: (what, tree) => { p.stdin.write(`${what} ${String(tree)}\n`); },
     // Linux: its own ticks and those of the tools it ran, a hundredth of a second each.
     cpu: () => { try { return readFileSync(`/proc/${String(p.pid)}/stat`, 'utf8').split(') ')[1]!.split(' ').slice(11, 15).reduce((a, b) => a + Number(b), 0) / 100; } catch { return Number.NaN; } },
     quit: () => { p.stdin.end(); },
@@ -44,7 +51,7 @@ function cold(root: string): string[] {
   const scan = (more: readonly string[]): void => {
     const r = spawnSync(grep, ['scan', '--config', 'sgconfig.yml', '--globs', '!**/fixtures/**', '--json=stream', ...more], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28 });
     if (r.status !== 0 && r.status !== 1) throw new Error(`ast-grep: ${String(r.status)} ${r.stderr}`);
-    for (const line of r.stdout.split('\n')) if (line !== '') { const m = JSON.parse(line) as { file: string; severity: string }; if (m.severity === 'error') found.add(m.file); }
+    for (const line of r.stdout.split('\n')) if (line !== '') { const m = parseJson(line); if (field(m, 'severity') === 'error') found.add(String(field(m, 'file'))); }
   };
   for (let i = 0; i < names.length; i += 1000) scan(names.slice(i, i + 1000));
   if (roots.length > 0) scan(roots);
@@ -86,6 +93,9 @@ const CASES: Readonly<Record<string, Check>> = {
     renameSync(join(b.root, 'packages/b/c/x/y/new.ts'), join(b.root, 'packages/b/c/x/y/new.test.ts')); await is('clean', 'to a name that the rule leaves out');
     renameSync(join(b.root, 'packages/b/c/x/y/new.test.ts'), join(b.root, 'packages/b/c/x/y/new.ts')); await is('found', 'and back');
   },
+  'a script in a page': async (_l, b, is) => {
+    b.put('packages/a/page.html', inside('.html', FINE)); await is('clean', 'fine'); b.put('packages/a/page.html', inside('.html', BAD)); await is('found', 'wrong'); b.drop('packages/a/page.html'); b.put('packages/a/page.htm', inside('.html', BAD)); await is('found', '.htm');
+  },
   'a link that points elsewhere': async (_l, b, is) => {
     b.put('else/bad.ts', FINE); b.put('else/fine.ts', FINE); symlinkSync('../../else/fine.ts', join(b.root, 'packages/a/link.ts')); await is('clean', 'link');
     unlinkSync(join(b.root, 'packages/a/link.ts')); b.put('else/bad.ts', BAD); symlinkSync('../../else/bad.ts', join(b.root, 'packages/a/link.ts')); await is('found', 'points elsewhere');
@@ -104,6 +114,7 @@ const CASES: Readonly<Record<string, Check>> = {
     b.put('packages/a/x.test.ts', BAD); await is('clean', 'left out by the rule'); b.put('rules/no-empty-catch.yml', RULE('no-empty-catch')); await is('found', 'a rule changed');
     b.put('rules/no-empty-catch.yml', RULE('no-empty-catch', IGNORES)); await is('clean', 'back'); b.put('rules/more/two.yml', RULE('two')); await is('found', 'a new rule in a new folder'); b.drop('rules/more'); await is('clean', 'rule gone');
     b.put('other/two.yml', RULE('two')); b.put('sgconfig.yml', 'ruleDirs:\n  - rules\n  - other\n'); await is('found', 'the config names more'); b.put('sgconfig.yml', 'ruleDirs:\n  - rules\ncustomLanguages:\n  x: {}\n'); await is('cannot', 'a word nobody knows');
+    b.put('sgconfig.yml', 'ruleDirs:\n  - rules\nlanguageGlobs:\n  typescript: ["*.js", "*.mjs"]\n'); await is('clean', 'endings that are judged'); b.put('packages/a/odd.foo', BAD); b.put('sgconfig.yml', 'ruleDirs:\n  - rules\nlanguageGlobs:\n  typescript: ["*.js", "*.foo"]\n'); await is('cannot', 'an ending that is not');
   },
   'the tool itself is another': async (_l, b, is) => {
     b.put('packages/a/one.ts', BAD); writeFileSync(b.tool, '#!/bin/sh\nwhile [ "$1" != -- ]; do shift; done\necho "sg: summary|file: scannedFileCount=$(($# - 1)),skippedFileCount=0" >&2\n'); await is('clean*', 'one that finds nothing');
@@ -127,10 +138,19 @@ const CASES: Readonly<Record<string, Check>> = {
     const seen: string[] = []; for (let i = 0; i < 60; i++) seen.push((await l.ask(0)).word);
     mover.kill('SIGKILL'); if (seen.includes('clean')) throw new Error(`clean ${String(seen.filter((w) => w === 'clean').length)} of 60 times`);
   },
+  'a lane that is dropped ends its tool': async (l, b) => {
+    writeFileSync(b.tool, `#!/bin/sh\necho $$ > "${b.root}/pid"\nexec sleep 30\n`); const said = l.ask(0), at = join(b.root, 'pid');
+    for (let i = 0; i < 200 && !existsSync(at); i++) await new Promise((ok) => { setTimeout(ok, 10); });
+    await new Promise((ok) => { setTimeout(ok, 50); }); l.tell('drop', 0);
+    const word = await Promise.race([said.then((r) => r.word), new Promise<string>((ok) => { setTimeout(ok, 5000, 'nothing for 5 s'); })]), pid = Number(readFileSync(at, 'utf8'));
+    let runs = true; try { process.kill(pid, 0); } catch { runs = false; }
+    if (runs) process.kill(pid);
+    if (word !== 'cannot' || runs) throw new Error(`it said ${word}, and the tool ${runs ? 'still runs' : 'ended'}`);
+  },
   'saves of one size, close together': async (l, b) => {
     const f = join(b.root, 'packages/a/one.ts'), fine = `${'/'.repeat(BAD.length - 1)}\n`; let missed = 0;
     writeFileSync(f, fine); await l.ask(0); writeFileSync(f, BAD); await l.ask(0);
-    for (let i = 0; i < 150; i++) { writeFileSync(f, fine); const early = l.ask(0); await new Promise((ok) => { setTimeout(ok, i % 5); }); writeFileSync(f, BAD); await early; if ((await l.ask(0)).word !== 'found') missed++; }
+    for (let i = 0; i < 150; i++) { writeFileSync(f, fine); const early = l.ask(0); await new Promise((ok) => { setTimeout(ok, i % 5); }); writeFileSync(f, BAD); const late = l.ask(0); await early; if ((await late).word !== 'found') missed++; }
     if (missed > 0) throw new Error(`missed ${String(missed)} of 150`);
   },
 };
@@ -191,6 +211,10 @@ const PLANTS: readonly (readonly [string, string, string])[] = [
   ['git is not asked', 'if self.git == Some(seen) {', 'if true {'],
   ['a word in the config that nobody knows', 'if !matches!(name, "ruleDirs"', 'if false && !matches!(name, "ruleDirs"'],
   ['a file just saved counts as settled', 's.changed + TICK.as_nanos() as i128 <= at', 'at > 0 && s.size < u64::MAX'],
+  ['a dropped lane lets its tool run', 'self.stop.store(true, Ordering::Relaxed);', ''],
+  ['those that wait share an answer from before they came', 'let asks: Vec<Tell> = std::iter::once(first).chain(events.try_iter()).flatten().collect();\n                let was = lint.judged;\n                let said = lint.ask();', 'let was = lint.judged;\n                let said = lint.ask();\n                std::thread::sleep(Duration::from_millis(3));\n                let asks: Vec<Tell> = std::iter::once(first).chain(events.try_iter()).flatten().collect();'],
+  ['pages are left out', ' || name.ends_with(".html") || name.ends_with(".htm") || name.ends_with(".xhtml")', ''],
+  ['other endings in the config are not read', 'if !each.all(', 'if false && !each.all('],
   ['hidden files are left out', 'if SKIPPED.contains(&&*name)', "if name.starts_with('.') || SKIPPED.contains(&&*name)"],
 ];
 
@@ -231,10 +255,10 @@ async function random(trees: readonly string[], seed: number, edits: number): Pr
   for (let n = 1; n <= edits; n++) {
     const t = pick(trees.length), root = trees[t]!, all = files(root), f = n % 3 === 0 && last !== '' && existsSync(join(root, last)) ? last : all[pick(all.length)]!, at = join(root, f), text = readFileSync(at, 'utf8');
     const kinds: Readonly<Record<string, () => void>> = {
-      'a fault': () => { writeFileSync(at, `${text}\n${BAD.replace('f()', `f${String(n)}()`)}`); },
+      'a fault': () => { writeFileSync(at, `${text}\n${inside(f, BAD.replace('f()', `f${String(n)}()`))}`); },
       'a comment': () => { writeFileSync(at, `${text}\n// ${String(n)}\n`); },
       'as in the commit': () => { spawnSync('git', ['-C', root, 'checkout', '-q', 'HEAD', '--', f]); },
-      'a new file': () => { writeFileSync(join(dirname(at), `new${String(n)}${pick(2) === 0 ? '.test' : ''}.ts`), pick(2) === 0 ? BAD : FINE); },
+      'a new file': () => { const name = `new${String(n)}${['.ts', '.ts', '.test.ts', '.html'][pick(4)] ?? ''}`; writeFileSync(join(dirname(at), name), inside(name, pick(2) === 0 ? BAD : FINE)); },
       'gone': () => { unlinkSync(at); },
       'moved over it': () => { writeFileSync(`${at}.tmp`, `${text}\nexport const v${String(n)} = JSON.parse('1') as number;\n`); renameSync(`${at}.tmp`, at); },
       'another name': () => { renameSync(at, at.replace(CODE, (e) => `.moved${String(n)}${pick(2) === 0 ? '.test' : ''}${e}`)); },
@@ -245,6 +269,7 @@ async function random(trees: readonly string[], seed: number, edits: number): Pr
     };
     const names = Object.keys(kinds), kind = n % 20 === 0 ? 'a rule' : n % 27 === 0 ? 'another commit' : names[pick(names.length - 2)]!;
     kinds[kind]!(); last = f;
+    if (n % 2 === 0) l.tell('hear', t);
     const r = await l.ask(t); want[t] = cold(root);
     const others = await Promise.all([...trees.keys()].filter((i) => i !== t).map(async (i) => { const o = await l.ask(i); none.push(o.us); return right(o, want[i]!); }));
     const ok = right(r, want[t]!) && others.every(Boolean);

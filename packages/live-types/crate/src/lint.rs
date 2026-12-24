@@ -20,12 +20,13 @@
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::fs::Metadata;
-use std::io::{Read, Write};
+use std::io::Read;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use xxhash_rust::xxh3::Xxh3;
 
@@ -106,7 +107,7 @@ pub struct Setup {
     pub ignore: Vec<String>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Said {
     /// Nothing to say about any file, in this state of the tree.
     Clean { state: Key, files: usize },
@@ -148,14 +149,18 @@ pub struct Lint {
     /// The index and the root's ignore file when git was asked last.
     git: Option<[Option<Stamp>; 2]>,
     index: Option<PathBuf>,
+    /// Nobody wants the answer any more: a tool that runs is ended.
+    stop: Arc<AtomicBool>,
     /// Files the tool was run on, for whoever wants to know what it cost.
-    pub judged: usize,
+    judged: usize,
 }
 
+/// The endings that the tool can have rules for. A page counts: the script
+/// inside it is judged by the rules for its language.
 fn is_lintable(name: &str) -> bool {
     let Some((_, end)) = name.rsplit_once('.') else { return false };
     let end = end.strip_prefix(['m', 'c']).unwrap_or(end);
-    matches!(end, "ts" | "tsx" | "js" | "jsx")
+    matches!(end, "ts" | "tsx" | "js" | "jsx") || name.ends_with(".html") || name.ends_with(".htm") || name.ends_with(".xhtml")
 }
 
 fn join(dir: &str, name: &str) -> String {
@@ -181,6 +186,13 @@ fn rule_folders(config: &str) -> Option<Vec<String>> {
                 return None;
             }
             under = name.to_string();
+        } else if under == "languageGlobs" {
+            // Another ending that is read as code would be left out here.
+            let globs = line.split_once(':').map_or(line, |(_, r)| r);
+            let mut each = globs.split([' ', ',', '[', ']', '"', '\'', '-']).filter(|g| !g.is_empty());
+            if !each.all(|g| g.strip_prefix('*').is_some_and(|e| !e.contains(['*', '/', '{']) && is_lintable(e))) {
+                return None;
+            }
         } else if matches!(under.as_str(), "ruleDirs" | "utilDirs") {
             let dir = line.trim_start().strip_prefix('-')?.trim().trim_matches(['"', '\'']);
             if dir.is_empty() || dir.contains([':', '#', '&', '*', '{', '[']) {
@@ -241,10 +253,10 @@ impl Setup {
     /// Which of `files` the tool has something to say about. `None` when it
     /// did not say that it read every one of them: it exits with 0 for a file
     /// that is gone, that it may not open or that is no text.
-    fn run(&self, root: &Path, files: &[String]) -> Option<FxHashSet<String>> {
+    fn run(&self, root: &Path, files: &[String], stop: &AtomicBool) -> Option<FxHashSet<String>> {
         let mut c = Command::new(&self.program);
         c.args(ARGS).arg(&self.config).arg("--").args(files).current_dir(root);
-        let (code, out, err) = output(c)?;
+        let (code, out, err) = output(c, stop)?;
         let mut found = FxHashSet::default();
         for line in out.lines().filter(|l| !l.is_empty()) {
             let file = file_of(line)?;
@@ -261,22 +273,26 @@ impl Setup {
     /// The same for as many files as there are. When the tool did not read all
     /// of a batch, halves are asked, down to the one file that it is about.
     /// A tool that fails everywhere is not asked for ever: `left` counts down.
-    fn judge(&self, root: &Path, files: &[String], left: &mut usize, out: &mut FxHashMap<String, bool>) {
+    fn judge(&self, root: &Path, files: &[String], stop: &AtomicBool, left: &mut usize, out: &mut FxHashMap<String, bool>) {
         for batch in files.chunks(BATCH) {
-            if let Some(found) = self.run(root, batch) {
+            if let Some(found) = self.run(root, batch, stop) {
                 out.extend(batch.iter().map(|f| (f.clone(), !found.contains(f))));
             } else if batch.len() > 1 && *left > 0 {
                 *left -= 1;
                 let (a, b) = batch.split_at(batch.len() / 2);
-                self.judge(root, a, left, out);
-                self.judge(root, b, left, out);
+                self.judge(root, a, stop, left, out);
+                self.judge(root, b, stop, left, out);
             }
         }
     }
 }
 
-/// Runs to the end, or is stopped after a while. `None`: it did not end by itself.
-fn output(mut c: Command) -> Option<(i32, String, String)> {
+/// Runs to the end, or is stopped after a while or when nobody wants it any
+/// more. `None`: it did not end by itself.
+fn output(mut c: Command, stop: &AtomicBool) -> Option<(i32, String, String)> {
+    if stop.load(Ordering::Relaxed) {
+        return None;
+    }
     let mut p = c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().ok()?;
     let read = |mut from: Box<dyn Read + Send>| {
         std::thread::spawn(move || {
@@ -290,7 +306,7 @@ fn output(mut c: Command) -> Option<(i32, String, String)> {
     let code = loop {
         match p.try_wait() {
             Ok(Some(s)) => break s.code(),
-            Ok(None) if Instant::now() < until => std::thread::sleep(Duration::from_millis(2)),
+            Ok(None) if Instant::now() < until && !stop.load(Ordering::Relaxed) => std::thread::sleep(Duration::from_millis(2)),
             _ => {
                 let _ = p.kill();
                 let _ = p.wait();
@@ -319,7 +335,7 @@ fn looks(paths: &[PathBuf]) -> Vec<Option<Stamp>> {
 }
 
 impl Lint {
-    pub fn new(root: &Path, setup: Setup, kept: &Arc<Verdicts>) -> Lint {
+    fn new(root: &Path, setup: Setup, kept: &Arc<Verdicts>) -> Lint {
         Lint {
             root: root.to_path_buf(),
             setup,
@@ -329,13 +345,14 @@ impl Lint {
             rules: None,
             git: None,
             index: None,
+            stop: Arc::default(),
             judged: 0,
         }
     }
 
     /// The answer for the tree as it is now. Whoever hears of a save calls it
     /// too, and drops what it says: then the next one finds the work done.
-    pub fn ask(&mut self) -> Said {
+    fn ask(&mut self) -> Said {
         for _ in 0..TRIES {
             match self.settle() {
                 Ok(true) => return self.say(),
@@ -440,7 +457,7 @@ impl Lint {
             taken.push((name, s, text, known));
         }
         let mut said = FxHashMap::default();
-        self.setup.judge(&self.root, &ask, &mut 30, &mut said);
+        self.setup.judge(&self.root, &ask, &self.stop, &mut 30, &mut said);
         self.judged += ask.len();
         let paths: Vec<PathBuf> = taken.iter().map(|t| self.root.join(&t.0)).collect();
         let after = looks(&paths);
@@ -559,7 +576,7 @@ impl Lint {
         let git = |args: &[&str]| {
             let mut c = Command::new("git");
             c.arg("-C").arg(&self.root).args(args);
-            output(c).filter(|o| o.0 == 0).map(|o| o.1)
+            output(c, &self.stop).filter(|o| o.0 == 0).map(|o| o.1)
         };
         if self.index.is_none() {
             let at = git(&["rev-parse", "--git-path", "index"]).ok_or("git does not know this folder")?;
@@ -589,31 +606,88 @@ impl Lint {
     }
 }
 
-/// For the race: an `ask` for each line on the input, one lane for each folder.
+/// Told what a worktree's answer is, and on how many files the tool was run.
+type Tell = Box<dyn FnOnce(Said, usize) + Send>;
+
+/// A worktree's own thread. It looks for itself and answers for itself, so
+/// whoever asks never waits here and nothing has to be handed over. Dropped,
+/// it ends, and the tool that it runs with it.
+pub struct LintLane {
+    /// `None`: a save was heard.
+    send: mpsc::Sender<Option<Tell>>,
+    stop: Arc<AtomicBool>,
+}
+
+impl LintLane {
+    pub fn start(root: &Path, setup: Setup, kept: &Arc<Verdicts>) -> LintLane {
+        let mut lint = Lint::new(root, setup, kept);
+        let stop = lint.stop.clone();
+        let (send, events) = mpsc::channel::<Option<Tell>>();
+        std::thread::spawn(move || {
+            while let Ok(first) = events.recv() {
+                // Those that wait by now are all served by one look, which
+                // begins after the last of them came.
+                let asks: Vec<Tell> = std::iter::once(first).chain(events.try_iter()).flatten().collect();
+                let was = lint.judged;
+                let said = lint.ask();
+                for tell in asks {
+                    tell(said.clone(), lint.judged - was);
+                }
+            }
+        });
+        LintLane { send, stop }
+    }
+
+    /// A save was heard: the work is done now, so that the next question
+    /// finds it done.
+    pub fn hear(&self) {
+        let _ = self.send.send(None);
+    }
+
+    pub fn ask(&self, tell: Tell) {
+        let _ = self.send.send(Some(tell));
+    }
+}
+
+impl Drop for LintLane {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+}
+
+/// For the race, one lane for each folder: `ask <n>`, `hear <n>` or
+/// `drop <n>` for each line on the input.
 /// `<program> <config> <roots> <ignore> <folder>...`
 pub fn stdio(args: &[String]) -> i32 {
     let [program, config, roots, ignore, trees @ ..] = args else { return 64 };
     let list = |s: &str| s.split(',').filter(|p| !p.is_empty()).map(str::to_string).collect::<Vec<_>>();
     let kept = Arc::new(Verdicts::default());
-    let mut lanes: Vec<Lint> = trees
+    let mut lanes: Vec<Option<LintLane>> = trees
         .iter()
         .map(|t| {
             let root = Path::new(t);
             let setup = Setup { program: program.into(), config: root.join(config), roots: list(roots), ignore: list(ignore) };
-            Lint::new(root, setup, &kept)
+            Some(LintLane::start(root, setup, &kept))
         })
         .collect();
     for line in std::io::stdin().lines().map_while(Result::ok) {
-        let Some(l) = line.parse::<usize>().ok().and_then(|n| lanes.get_mut(n)) else { return 64 };
-        let (t, was) = (Instant::now(), l.judged);
-        let said = match l.ask() {
-            Said::Clean { state, files } => format!("clean {state:032x} {files}"),
-            Said::Found(f) => format!("found {}", f.join(" ")),
-            Said::Cannot(why) => format!("cannot {why}"),
-        };
-        let mut o = std::io::stdout();
-        let _ = writeln!(o, "{} {} {said}", t.elapsed().as_micros(), l.judged - was);
-        let _ = o.flush();
+        let Some((what, n, lane)) = line.split_once(' ').and_then(|(w, n)| Some((w, n, lanes.get_mut(n.parse::<usize>().ok()?)?))) else { return 64 };
+        match (what, &lane) {
+            ("ask", Some(l)) => {
+                let (t, n) = (Instant::now(), n.to_string());
+                l.ask(Box::new(move |said, judged| {
+                    let said = match said {
+                        Said::Clean { state, files } => format!("clean {state:032x} {files}"),
+                        Said::Found(f) => format!("found {}", f.join(" ")),
+                        Said::Cannot(why) => format!("cannot {why}"),
+                    };
+                    println!("{n} {} {judged} {said}", t.elapsed().as_micros());
+                }));
+            }
+            ("hear", Some(l)) => l.hear(),
+            ("drop", _) => *lane = None,
+            _ => return 64,
+        }
     }
     0
 }
