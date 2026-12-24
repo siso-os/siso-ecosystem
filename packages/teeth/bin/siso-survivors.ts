@@ -16,23 +16,26 @@ const COPY_SKIP = new Set(['node_modules', '.git', '.out', '.siso', 'scratch', '
 export interface Kill { readonly id: string; readonly fault: string; readonly killed: boolean; readonly by: readonly string[]; readonly detail: string }
 export interface Campaign { readonly pristine: readonly ProbeResult[]; readonly kills: readonly Kill[]; readonly ok: boolean }
 
-/** Probes in a fresh process, so the pristine and the mutated modules never share a module cache. */
-async function probeInChild(root: string, work: string, only: readonly string[]): Promise<ProbeResult[]> {
-  const args = [SELF, 'probe', '--bedrock', root, '--work', work, '--only', only.join(','), '--json'];
-  const stdout = await new Promise<string>((done, fail) => {
+/** Probes in a fresh process, so the pristine and the mutated modules never share a module cache; every probe unless one is named. */
+async function probeInChild(root: string, work: string, one?: string): Promise<ProbeResult[]> {
+  const only = one === undefined ? Object.keys(PROBES) : [one];
+  const args = [SELF, 'probe', '--bedrock', root, '--work', work, '--json', ...(one === undefined ? [] : ['--only', one])];
+  const { stdout, red } = await new Promise<{ stdout: string; red: boolean }>((done, fail) => {
     execFile(process.execPath, args, { timeout: 600_000 }, (error, out) => {
       if (error && error.code !== 1) fail(new Error(error.message, { cause: error }));
-      else done(out);
+      else done({ stdout: out, red: error !== null });
     });
   });
   const rows = parseJson(stdout);
   if (Array.isArray(rows) === false || rows.length !== only.length) throw new Error('incomplete probe results');
-  return rows.map((row: unknown, i) => {
+  const results = rows.map((row: unknown, i) => {
     if (isRecord(row) && row['id'] === only[i] && typeof row['id'] === 'string' && typeof row['ok'] === 'boolean' && typeof row['detail'] === 'string') {
       return { id: row['id'], ok: row['ok'], detail: row['detail'] };
     }
     throw new Error('invalid probe result');
   });
+  if (red === results.every((r) => r.ok)) throw new Error(`the probes' exit code says ${red ? 'red' : 'green'}, their results do not`);
+  return results;
 }
 
 export async function campaign(bedrock: string, workRoot: string): Promise<Campaign> {
@@ -40,18 +43,17 @@ export async function campaign(bedrock: string, workRoot: string): Promise<Campa
   try {
     await fastClone(bedrock, copy, { skip: COPY_SKIP });
     if (existsSync(join(bedrock, 'node_modules'))) symlinkSync(join(bedrock, 'node_modules'), join(copy, 'node_modules'));
-    const ids = Object.keys(PROBES);
     // Every mutant's clone is taken before any probe runs, so the pristine probes and the five mutants run side by side.
     const clones = MUTANTS.map((m) => ({ m, dir: mkdtempSync(join(workRoot, 'survivor-mutant-')) }));
     await mapBounded(clones, 5, ({ dir }) => fastClone(copy, dir, { hardlink: true }));
-    const [pristine, kills] = await Promise.all([probeInChild(copy, workRoot, ids), mapBounded(clones, 5, async ({ m, dir }): Promise<Kill> => {
+    const [pristine, kills] = await Promise.all([probeInChild(copy, workRoot), mapBounded(clones, 5, async ({ m, dir }): Promise<Kill> => {
       try {
         const file = join(dir, m.file);
         const before = readFileSync(file, 'utf8');
         const count = before.split(m.from).length - 1;
         if (count !== 1) return { id: m.id, fault: m.fault, killed: false, by: [], detail: `the fault's anchor occurs ${count} times in ${m.file}; update MUTANTS` };
         writeMutatedFile(file, before.replace(m.from, m.to));
-        const results = await probeInChild(dir, workRoot, [m.id]); // its own probe alone decides; the others cost four times as much
+        const results = await probeInChild(dir, workRoot, m.id); // its own probe alone decides; the others cost four times as much
         const by = results.filter((r) => r.ok === false).map((r) => r.id);
         return { id: m.id, fault: m.fault, killed: by.includes(m.id), by, detail: results.find((r) => r.id === m.id)?.detail ?? 'no result' };
       } finally {
