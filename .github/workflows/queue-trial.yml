@@ -1,0 +1,13 @@
+name: queue-trial
+on:
+  merge_group:
+  pull_request:
+permissions: {}
+jobs:
+  trial:
+    # Skipped counts as passed and takes no machine. Only a change that says STOPPED asks for one, and is stopped while it waits.
+    if: github.event_name == 'merge_group' && contains(github.event.merge_group.head_commit.message, 'STOPPED')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - run: sleep 30
