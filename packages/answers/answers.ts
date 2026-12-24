@@ -252,7 +252,7 @@ export async function answers(t: typeof ts, repo: string, was: Tree, now: Tree, 
 const n = (x: number): string => x.toLocaleString('en-US');
 type Kind = 'changed' | 'same' | 'untried' | 'refused' | 'new' | 'gone' | 'unseen';
 /** The one word for a verdict. What could not be looked at never shares a word with what was found the same. */
-export function kindOf(v: Verdict): Kind {
+function kindOf(v: Verdict): Kind {
   if (v.fresh) return 'new';
   if (v.gone) return 'gone';
   if (v.unseen) return 'unseen';
