@@ -252,6 +252,7 @@ test('mapBounded: never more than limit in flight, results in input order, the f
   assert.deepEqual(out, [50, 11, 42, 23, 34, 5, 66]);
   assert.equal(peak, 3);
   assert.deepEqual(await mapBounded([], 4, async () => 1), []);
+  assert.deepEqual(await mapBounded([1, 2], Number('many'), async (n) => n), [1, 2]); // NaN ran nothing and resolved green
   await assert.rejects(mapBounded([1, 2, 3], 2, async (n) => { if (n === 2) throw new Error('two'); return n; }), /two/);
 });
 
