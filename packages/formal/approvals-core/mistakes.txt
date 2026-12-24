@@ -34,3 +34,11 @@ withdrawnStarts~Facts { withdrawn: true, ..f }~Facts { withdrawn: true, started:
 startsWhenItSaysNo~Said { f: f, word: 7 }~Said { f: Facts { started: true, ..f }, word: 7 }
 theLastAnswerWins~Said { f: f, word: 1 };\n    }\n    Said { f: Facts { finished~Said { f: Facts { finished: 2, ..f }, word: 1 };\n    }\n    Said { f: Facts { finished
 finishForgetsPeople~Facts { finished: if ok { 2 } else { 1 }, ..f }~Facts { finished: if ok { 2 } else { 1 }, n: 0, ..f }
+pastTheEnd~        i += 1;\n    }\n    i\n}~        i += 1;\n    }\n    i + 1\n}
+foundIsNotFound~            return i;~            return approvers.len();
+anotherWordForTheirOwn~Said { f: f, word: 5 }~Said { f: f, word: 9 }
+anotherWordForNotReady~Said { f: f, word: 7 }~Said { f: f, word: 9 }
+startForgetsPeople~Facts { started: true, ..f }~Facts { started: true, needs: 0, ..f }
+anotherWordForClosed~if standing(f) != 2 {\n        return Said { f: f, word: 1 }~if standing(f) != 2 {\n        return Said { f: f, word: 9 }
+anotherWordForUnfinished~Said { f: f, word: 8 }~Said { f: f, word: 9 }
+newVersionForgetsPeople~Facts { replaced: true, ..f }~Facts { replaced: true, needs: 0, ..f }
