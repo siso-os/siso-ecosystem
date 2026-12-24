@@ -106,8 +106,8 @@ code while their bytes match the generator's list. `doctor` says in one line how
 
 - One changed byte puts every rule back on that file. Secrets, live hosts, personal data and files too large for git are
   checked in every file, always.
-- `init` pins the list it finds, by SHA-256, in `kit.lock`. A list that differs from the pin is an error, and then no newer
-  entry counts.
+- `init` pins the list it finds, by SHA-256, in `kit.lock`. While the list differs from the pin, `doctor` and `verify` are red
+  and say that nobody has proven it.
 - After the generator updated the client, pin its new list. The command makes a fresh copy with that generator and refuses a
   list with any entry the copy does not have:
 
