@@ -823,8 +823,8 @@
     {
      "id": "M-V13",
      "file": "packages/kit/kit.ts",
-     "from": "if (sha256(have) !== want) out.push(finding('kit/drift'",
-     "to": "if (false) out.push(finding('kit/drift'"
+     "from": "else if (sha256(have) !== want) {",
+     "to": "else if (false) {"
     },
     {
      "id": "M-W25",
