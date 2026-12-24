@@ -7,7 +7,7 @@ from RattleGenerated.Prelude use length, ◌-◌, ◌≤◌
 
 abbrev pub ceiling {𝓁} : ceiling-given {𝓁, _}
 ceiling = record {
-  loop-i = λ now. (now.i ≤ now.attempt) × lower_of now.most now.cap (doubled now.base now.i);
+  loop-i = λ now. (now.i ≤ now.attempt) × lower_of now.most now.cap (doubled now.args.base now.i);
   loop-i-measure = λ now. now.attempt - now.i;
 }
 

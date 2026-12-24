@@ -1,11 +1,12 @@
 // Only file-local analysis is portable. Rebuild repository checks from this run's files, Git state and graph.
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
-import { isRecord, parseJson, sha256, writeFileWhole } from '../../contract/contract.api.ts';
+import { basename, dirname, join, resolve } from 'node:path';
+import { isRecord, parseJson, sha256 } from '../../contract/contract.api.ts';
 import type { Exemption } from './exemptions.ts';
 import type { FileGraphFacts, RawImport } from './layer-order.ts';
 import { resolveBin } from './lint-owners.ts';
+import { keep } from './packs.ts';
 import type { Finding } from './types.ts';
 export interface CachedFile {
   readonly lexLine: number;
@@ -65,10 +66,27 @@ export function cachePathOf(repo: string, env: Readonly<Record<string, string | 
     return join(baseDir, key);
   } catch { return null; }
 }
-export function entryPath(dir: string, repo: string, file: string, ignored: boolean): string {
-  const content = sha256(readFileSync(join(repo, file)));
-  return join(dir, sha256(JSON.stringify([file, ignored, content])) + '.json');
+/** The fingerprint of a source file. One whose size, inode and times are those of the last run is not read again. */
+export interface Contents { readonly of: (file: string) => string; readonly save: () => void }
+const RACY_NS = 2_000_000_000n; // a file touched this recently can change again without its times moving, so it is read every time
+export function openContents(dir: string, repo: string, clock: () => number = Date.now): Contents {
+  const path = join(dirname(dir), `.contents-${sha256(resolve(repo)).slice(0, 32)}`), known = loadBinCache(path);
+  let fresh = false;
+  return {
+    of: (file) => {
+      const full = join(repo, file), now = BigInt(clock()) * 1_000_000n;
+      const { dev, ino, size, mtimeNs, ctimeNs } = statSync(full, { bigint: true });
+      const stamp = `${dev}:${ino}:${size}:${mtimeNs}:${ctimeNs}`, settled = now - ctimeNs > RACY_NS;
+      const hit = Object.hasOwn(known, file) ? known[file] : undefined;
+      if (settled && hit?.stamp === stamp) return hit.hash;
+      const hash = sha256(readFileSync(full));
+      if (settled) { known[file] = { stamp, hash }; fresh = true; }
+      return hash;
+    },
+    save: () => { if (fresh) keep(path, JSON.stringify(known)); },
+  };
 }
+export const entryKey = (file: string, ignored: boolean, content: string): string => sha256(JSON.stringify([file, ignored, content]));
 function asFindings(v: unknown): Finding[] | null {
   if (!Array.isArray(v)) return null;
   const out: Finding[] = [];
@@ -107,24 +125,10 @@ function asGraph(v: unknown): FileGraphFacts | null | undefined {
   }
   return { imports, exports };
 }
-function checksum(path: string, file: unknown): string {
-  return sha256(basename(dirname(path)) + basename(path) + JSON.stringify(file));
-}
-export function loadV2Cache(path: string): CachedFile | null {
-  if (!existsSync(path)) return null;
-  try {
-    const p = parseJson(readFileSync(path, 'utf8'));
-    if (!isRecord(p) || !isRecord(p['file']) || p['checksum'] !== checksum(path, p['file'])) return null;
-    const v = p['file'], lexLine = v['lexLine'];
-    const js = asFindings(v['js']), ex = asExemptions(v['ex']), exF = asFindings(v['exF']),
-      own = asFindings(v['own']), kit = asFindings(v['kit']), graph = asGraph(v['graph']);
-    if (!isNum(lexLine) || !js || !ex || !exF || !own || !kit || graph === undefined) return null;
-    return { js, ex, exF, graph, lexLine, own, kit };
-  } catch { return null; }
-}
-export function saveV2Cache(path: string, file: CachedFile): void {
-  try {
-    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-    writeFileWhole(path, JSON.stringify({ file, checksum: checksum(path, file) }), { mode: 0o600 });
-  } catch { return; }
+/** What a pack holds for one file, or null when it is not that. */
+export function asEntry(v: unknown): CachedFile | null {
+  if (!isRecord(v) || !isNum(v['lexLine'])) return null;
+  const js = asFindings(v['js']), ex = asExemptions(v['ex']), exF = asFindings(v['exF']),
+    own = asFindings(v['own']), kit = asFindings(v['kit']), graph = asGraph(v['graph']);
+  return js && ex && exF && own && kit && graph !== undefined ? { js, ex, exF, graph, lexLine: v['lexLine'], own, kit } : null;
 }
