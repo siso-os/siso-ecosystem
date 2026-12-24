@@ -31,8 +31,13 @@ const props = (s: { paths: Record<string, unknown> }): Record<string, unknown> =
 }
 
 /** A loopback orders API. `broken`: every id drifts: a silent 500, string money, or a status value that changed case. */
-async function twin(t: TestContext, broken: boolean): Promise<string> {
+async function twin(t: TestContext, broken: boolean, o: { readonly token?: string; readonly onHit?: () => void } = {}): Promise<string> {
   const s: Server = createServer((req, res) => {
+    o.onHit?.()
+    if (o.token !== undefined && req.headers['authorization'] !== o.token) {
+      res.writeHead(401, { 'content-type': 'application/json' }).end('{"error":"unauth"}')
+      return
+    }
     const m = /^\/orders\/(-?\d+)$/.exec((req.url ?? '').split('?')[0] ?? '')
     if (req.url === '/health') { res.writeHead(200).end(); return }
     const id = Number(m?.[1] ?? -1)
@@ -97,92 +102,52 @@ describe('api-parity-gate', { concurrency: true }, () => {
     for (const ok of ['http://127.0.0.1:8080/', 'http://localhost:3000', 'http://[::1]:1']) assert.equal(isLoopbackUrl(ok), true, ok)
   })
 
-  test('REAL schemathesis + diff hook: clean v2 vs identical v3 PASSES (0) over >0 generated cases', async (t) => {
+  test('REAL schemathesis + diff hook: clean v2 vs identical v3 PASSES (0) over >0 cases, each response replayed once, not once a check', async (t) => {
     requireTool('schemathesis')
     const dir = makeTmp(t, 'st-clean')
     put(dir, { 'v2.json': spec() })
-    const [v2, v3] = await Promise.all([twin(t, false), twin(t, false)])
+    let baseHits = 0, shadowHits = 0
+    const [v2, v3] = await Promise.all([twin(t, false, { onHit: () => { baseHits += 1 } }), twin(t, false, { onHit: () => { shadowHits += 1 } })])
     const r = await runSchemathesisDiff({ specPath: join(dir, 'v2.json'), baseUrl: v2, shadowUrl: v3 })
     assert.equal(r.exit, 0, r.findings.join('\n'))
     assert.ok(r.checked > 0, `checked ${r.checked}`)
+    assert.ok(baseHits > 0 && shadowHits <= baseHits, `expected 1x shadow replay: base=${baseHits}, shadow=${shadowHits}`)
   })
 
   test('PLANTED: v3 with a silent 500, string money and value drift is caught by all three checks (1), naming paths not values', async (t) => {
     requireTool('schemathesis')
-    const dir = makeTmp(t, 'st-broken')
+    const dir = makeTmp(t, 'st-broken'), crash = join(dir, 'crashes')
     put(dir, { 'v2.json': spec() })
-    const [v2, v3] = await Promise.all([twin(t, false), twin(t, true)])
-    const r = await runSchemathesisDiff({ specPath: join(dir, 'v2.json'), baseUrl: v2, shadowUrl: v3 })
-    assert.equal(r.exit, 1, r.findings.join('\n'))
-    assert.ok(r.checked > 0)
-    const all = r.findings.join('\n')
-    for (const kind of ['parity_status', 'parity_shape', 'parity_value']) assert.match(all, new RegExp(`Custom check failed: \`${kind}\``))
-    assert.match(all, /status v2 200 vs v3 500/)
-    assert.match(all, /shape \$\.totalCents int vs str/)
-    assert.match(all, /value \$\.(?:status|totalCents) /)
-    assert.doesNotMatch(all, /125\d|PAID|paid/, 'zero-PII: findings name paths and types, never values')
+    const rawToken = randomBytes(12).toString('hex'), token = ['Bearer', rawToken].join(' ')
+    const [v2, v3] = await Promise.all([twin(t, false, { token }), twin(t, true, { token })])
+    let out = ''
+    const exit = await main(['fuzz', join(dir, 'v2.json'), v2, v3, '--seed=1', `--header=Authorization:${token}`, `--crash-dir=${crash}`], (s) => { out += s })
+    assert.equal(exit, 1, out)
+    assert.match(out, /^FAIL schemathesis: [1-9]\d* checked/)
+    for (const kind of ['parity_status', 'parity_shape', 'parity_value']) assert.match(out, new RegExp(`Custom check failed: \`${kind}\``))
+    assert.match(out, /status v2 200 vs v3 500/)
+    assert.match(out, /shape \$\.totalCents int vs str/)
+    assert.match(out, /value \$\.(?:status|totalCents) /)
+    // The replay of a run with a finding is kept, without the token.
+    assert.match(out, /replay saved: .*schemathesis-replay\.yaml/)
+    const findings = out.split('\n').filter((l) => !l.includes('replay saved: ')).slice(1).join('\n')
+    assert.doesNotMatch(findings, /125\d|PAID|paid/, 'zero-PII: findings name paths and types, never values')
+    assert.equal(readFileSync(join(crash, 'schemathesis-replay.yaml'), 'utf8').includes(rawToken), false)
   })
 
-  test('shadow hook caches per response (1x shadow replay, not 3x) and fuzz-single checks clean vs broken twin + --help', async (t) => {
-    requireTool('schemathesis')
-    const dir = makeTmp(t, 'st-single')
-    const singleSpec = spec((s) => {
-      const get = (s.paths['/orders/{id}'] as { get: { responses: Record<number, unknown> } }).get
-      get.responses[404] = { description: 'not found' }
-    })
-    put(dir, { 'v2.json': spec(), 'single.json': singleSpec })
-    const specFile = join(dir, 'v2.json')
-    const singleSpecFile = join(dir, 'single.json')
-    let baseHits = 0
-    let shadowHits = 0
-    const countTwin = async (onHit: () => void): Promise<string> => {
-      const s: Server = createServer((req, res) => {
-        onHit()
-        if (req.url === '/health') { res.writeHead(200).end(); return }
-        const m = /^\/orders\/(-?\d+)$/.exec((req.url ?? '').split('?')[0] ?? '')
-        const id = Number(m?.[1] ?? -1)
-        if (!m || id < 0 || id > 9) { res.writeHead(404, { 'content-type': 'application/json' }).end('{"error":"nf"}'); return }
-        res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ id, totalCents: 1250 + id, status: 'PAID' }))
-      })
-      await new Promise<void>((ok) => { s.listen(0, '127.0.0.1', ok) })
-      t.after(() => { s.closeAllConnections(); s.close() })
-      return `http://127.0.0.1:${(s.address() as AddressInfo).port}`
-    }
-    const [bUrl, sUrl, cleanUrl, brokenUrl] = await Promise.all([
-      countTwin(() => { baseHits += 1 }),
-      countTwin(() => { shadowHits += 1 }),
-      countTwin(() => {}), // the runs below have a server of their own: the two counts are of the replay alone
-      twin(t, true),
-    ])
-    let cliOk = ''
-    const [diffRes, singleOk, singleBad, cliExit] = await Promise.all([
-      runSchemathesisDiff({ specPath: specFile, baseUrl: bUrl, shadowUrl: sUrl, maxExamples: 10 }),
-      runSchemathesisSingle({ specPath: singleSpecFile, url: cleanUrl, maxExamples: 10 }),
-      runSchemathesisSingle({ specPath: singleSpecFile, url: brokenUrl, maxExamples: 15 }),
-      main(['fuzz-single', singleSpecFile, cleanUrl, '--max-examples=5'], (s) => { cliOk += s }),
-    ])
-    assert.equal(diffRes.exit, 0, diffRes.findings.join('\n'))
-    assert.ok(baseHits > 0 && shadowHits <= baseHits, `expected 1x shadow replay: base=${baseHits}, shadow=${shadowHits}`)
-
-    assert.equal(singleOk.exit, 0, singleOk.findings.join('\n'))
-    assert.ok(singleOk.checked > 0)
-
-    assert.equal(singleBad.exit, 1, singleBad.findings.join('\n'))
-    assert.ok(singleBad.findings.length > 0)
-
+  test('fuzz-single refuses a target that is not loopback, a missing binary and bad usage, and --help lists its options', async (t) => {
+    const dir = makeTmp(t, 'st-single'), specFile = join(dir, 'v2.json'), url = 'http://127.0.0.1:9'
+    put(dir, { 'v2.json': spec() })
     const ref = await runSchemathesisSingle({ specPath: specFile, url: 'https://api.example.com', bin: join(dir, 'never') })
     assert.equal(ref.exit, 2)
     assert.match(ref.findings[0] ?? '', /^REFUSED/)
 
-    const miss = await runSchemathesisSingle({ specPath: singleSpecFile, url: bUrl, bin: join(dir, 'no-such-st') })
+    const miss = await runSchemathesisSingle({ specPath: specFile, url, bin: join(dir, 'no-such-st') })
     assert.equal(miss.exit, 2)
     assert.match(miss.findings[0] ?? '', /schemathesis is MISSING/)
 
-    assert.equal(cliExit, 0, cliOk)
-    assert.match(cliOk, /^PASS schemathesis:/)
-
     let badUsage = ''
-    assert.equal(await main(['bogus', singleSpecFile, bUrl], (s) => { badUsage += s }), 2)
+    assert.equal(await main(['bogus', specFile, url], (s) => { badUsage += s }), 2)
     assert.match(badUsage, /^ERROR usage:/)
 
     let help = ''
@@ -223,39 +188,18 @@ describe('api-parity-gate', { concurrency: true }, () => {
     const badHdrSingle = await runSchemathesisSingle({ specPath: specFile, url: 'http://127.0.0.1:9', headers: ['Bad\nName: 1'], bin: join(dir, 'never') })
     assert.equal(badHdrSingle.exit, 2)
 
-    const mkAuthServer = async (broken: boolean): Promise<string> => {
-      const s: Server = createServer((req, res) => {
-        if (req.headers['authorization'] !== secretTok) {
-          res.writeHead(401, { 'content-type': 'application/json' }).end('{"error":"unauth"}')
-          return
-        }
-        if (req.url === '/health') { res.writeHead(200).end(); return }
-        const m = /^\/orders\/(-?\d+)$/.exec((req.url ?? '').split('?')[0] ?? '')
-        const id = Number(m?.[1] ?? -1)
-        if (!m || id < 0 || id > 9) { res.writeHead(404, { 'content-type': 'application/json' }).end('{"error":"nf"}'); return }
-        if (broken) { res.writeHead(500).end(); return }
-        res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ id, totalCents: 1250 + id, status: 'PAID' }))
-      })
-      await new Promise<void>((ok) => { s.listen(0, '127.0.0.1', ok) })
-      t.after(() => { s.closeAllConnections(); s.close() })
-      return `http://127.0.0.1:${(s.address() as AddressInfo).port}`
-    }
-    const [cleanAuthUrl, brokenAuthUrl] = await Promise.all([mkAuthServer(false), mkAuthServer(true)])
+    const [cleanAuthUrl, brokenAuthUrl] = await Promise.all([twin(t, false, { token: secretTok }), twin(t, true, { token: secretTok })])
 
-    // Four fuzz runs, each with a folder of its own, side by side; what each must say is asserted below.
-    const cleanCrash = join(dir, 'clean-crashes'), diffCrash = join(dir, 'diff-crashes'), badCrash = join(dir, 'bad-crashes')
-    let cliOut = '', diffCliOut = ''
-    const [unauth, cleanExit, diffExit, badRes] = await Promise.all([
+    // Three fuzz runs, each with a folder of its own, side by side; what each must say is asserted below.
+    const cleanCrash = join(dir, 'clean-crashes'), badCrash = join(dir, 'bad-crashes')
+    let cliOut = ''
+    const [unauth, cleanExit, badRes] = await Promise.all([
       runSchemathesisSingle({ specPath: specFile, url: cleanAuthUrl, maxExamples: 5 }),
       main([
         'fuzz-single', specFile, cleanAuthUrl, '--max-examples=5', '--stateful', `--header=Authorization:${secretTok}`, `--crash-dir=${cleanCrash}`,
       ], (s) => { cliOut += s }),
-      main(
-        ['fuzz', specFile, cleanAuthUrl, brokenAuthUrl, '--max-examples=5', '--seed=1', `--header=Authorization:${secretTok}`, `--crash-dir=${diffCrash}`],
-        (s) => { diffCliOut += s },
-      ),
       runSchemathesisSingle({
-        specPath: specFile, url: brokenAuthUrl, maxExamples: 5,
+        specPath: specFile, url: brokenAuthUrl, maxExamples: 15,
         headers: [`Authorization:${secretTok}`, `Cookie: ${rawCookie}`], crashDir: badCrash,
       }),
     ])
@@ -265,6 +209,7 @@ describe('api-parity-gate', { concurrency: true }, () => {
 
     // With auth header + stateful + crashDir on clean server -> PASS (0) and no replay file written
     assert.equal(cleanExit, 0, cliOut)
+    assert.match(cliOut, /^PASS schemathesis: [1-9]\d* checked/)
     assert.equal(existsSync(join(cleanCrash, 'schemathesis-replay.yaml')), false)
 
     // Unit test persistRedactedCassette across nested dirs + list/inline/literal redaction + 0600 perms
@@ -286,13 +231,6 @@ describe('api-parity-gate', { concurrency: true }, () => {
     assert.match(pText, /x-api-key: "\[REDACTED\]"/)
     assert.match(pText, /-H X-Lit: \[REDACTED\]/)
     if (process.platform !== 'win32') assert.equal(statSync(persisted).mode & 0o777, 0o600)
-
-    // Differential fuzz with crashDir on broken shadow persists redacted replay cassette and reports it
-    assert.equal(diffExit, 1, diffCliOut)
-    assert.match(diffCliOut, /replay saved: .*schemathesis-replay\.yaml/)
-    const diffReplay = join(diffCrash, 'schemathesis-replay.yaml')
-    assert.equal(existsSync(diffReplay), true)
-    assert.equal(readFileSync(diffReplay, 'utf8').includes(rawToken), false)
 
     // With auth header + crashDir on broken server -> FAIL (1), redacted replay cassette persisted at mode 0600
     assert.equal(badRes.exit, 1, badRes.findings.join('\n'))
