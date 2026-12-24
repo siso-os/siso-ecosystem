@@ -1721,6 +1721,35 @@
         "M-ONCE-UNKEPT",
         "M-ONCE-PG-TAKEOVER"
       ]
+    },
+    {
+      "id": "race.judge",
+      "module": "race",
+      "kind": "invariant",
+      "title": "A rewrite wins a race only when it is right on cases nobody has seen, follows every edit, leaves the same files, and those cases have caught planted mistakes",
+      "owner": "bedrock",
+      "harm": 2,
+      "paths": [
+        "packages/race/race.ts",
+        "packages/race/race.core.ts",
+        "packages/race/left.ts",
+        "packages/race/count.ts",
+        "packages/race/serve.ts",
+        "packages/race/race.test.ts",
+        "packages/race/race.core.test.ts",
+        "packages/race/count.test.ts"
+      ],
+      "verifier": "node --test packages/race/race.core.test.ts packages/race/count.test.ts packages/race/race.test.ts",
+      "planted": [
+        "M-RACE-WEAK-JUDGE",
+        "M-RACE-RANDOM-TWICE",
+        "M-RACE-FILES",
+        "M-RACE-CLOCK",
+        "M-RACE-HIDDEN",
+        "M-RACE-STALE",
+        "M-RACE-FENCE",
+        "M-RACE-HELPERS"
+      ]
     }
   ]
 }
