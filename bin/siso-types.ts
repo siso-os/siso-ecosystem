@@ -21,7 +21,7 @@ function microsoft(args: readonly string[]): number {
   return r.status ?? 1;
 }
 
-async function main(args: readonly string[]): Promise<number> {
+export async function typesCli(args: readonly string[]): Promise<number> {
   const [verb, a, b] = args;
   if (verb === 'why') {
     const got = await liveBinary();
@@ -44,4 +44,4 @@ async function main(args: readonly string[]): Promise<number> {
   return verb === 'status' || verb === 'stop' ? 1 : microsoft(args);
 }
 
-process.exitCode = await main(process.argv.slice(2));
+if (import.meta.main) process.exitCode = await typesCli(process.argv.slice(2));
