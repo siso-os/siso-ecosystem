@@ -1,6 +1,6 @@
 # ADR-009 · A change to a rule says which answers it changes
 
-Adopted 2026-12-24. `node bin/siso.ts answers [--base <commit>] [file[:function]]`; with no file, every `.ts` file changed since the
+Tried 2026-12-24, not merged (see the decision below). `node bin/siso.ts answers [--base <commit>] [file[:function]]`; with no file, every `.ts` file changed since the
 base (main, where the branch left it). Exit 0: no answer changed as far as tried. 1: some did, each with its smallest input. 2: it could not run.
 
 Nobody writes a test for it. It takes every function whose own text, or the text of anything it uses, differs between the two
@@ -48,6 +48,13 @@ Measured 2026-12-24 on GitHub's Linux machines unless said otherwise, Node 22, n
   mistake. The line set before the count was 3 in 100. And none found is not none there: in 60 of the 81 it could not judge a single
   function, and of about 1,110 changed functions with an older version it judged 151. The rest are async, use the disk or take
   a function; `.tsx` files were not asked at all.
+- **It is no help with a red `mutation-score` either.** The 158 planted mistakes that survived in 11 red pull request runs of one
+  evening, original against mutated, 4 seconds each: 11 change a function it can run, and in 10 of those it printed a telling input,
+  most within a second. That is 6 in 100, and the line set before was 20. 126 were refused (80 async, 42 use node itself, 4 other), 20 sit
+  in code that is no function, 1 changed no function. Two of the 11 runs would have reached 80%, the line was three.
+
+**Decision, 2026-12-24: not merged.** Where it can look it finds; most of what goes wrong here is where it cannot look. The code and this
+record stay on the branch `answers-1224`. What would reopen it: a repo whose rules mostly are pure functions of data.
 
 Longer runs gain little (13 planted mistakes missed at 30 seconds were all missed at 15 minutes); better inputs gain more. Three scars that 41 million inputs had not all shown came out in seconds once
 words were put inside what a pattern leaves open and whole lists were taken from the code. The three were known by then, so
