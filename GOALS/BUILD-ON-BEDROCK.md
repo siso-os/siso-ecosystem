@@ -39,6 +39,7 @@ except the final `--apply`.
 | Postgres test cluster, migration safety, query types | `packages/db` | Development only, from a checkout |
 | Signed pull deploys with rollback | `packages/deploy` | From a checkout |
 | Business screens | The separate `siso-os/siso-ui-bank` repo | Compiled from small spec files |
+| A whole app for a business: customers, bookings, stock, money, staff, chat, docs | SISO's Business OS, a separate kit that stands on `approvals` and `do-once` | On our machines: `siso uihub os new <folder>`. Generated into its own repo; `siso online <folder>` puts it on the internet |
 
 Approvals live in the client's own Postgres or SQLite, and the database itself refuses a broken rule, whoever writes to
 it. The ledger and permissions are rules with no storage: the client saves the results in its own database. The outbox

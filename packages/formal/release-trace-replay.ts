@@ -5,7 +5,6 @@
 // code, (2) the code's next state equals the spec's field for field (kill switch included), (3) the set of events the
 // code enables equals the spec's `en` (what catches a too-permissive OR a too-strict gate), and (4) no invariant broke.
 // The gate itself is held to the proved Rattle machine in release-core/ (release-proof.test.ts); this replays a trace someone made.
-import { spawn } from 'node:child_process'
 import { realpathSync } from 'node:fs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
@@ -147,21 +146,6 @@ export function checkBinding(qnt: string): string[] {
   return out
 }
 
-export interface QuintRun { status: number | null; out: string }
-
-/** The same as quint(), without blocking: witness searches run side by side. */
-export function quintAsync(bin: string, args: readonly string[], timeoutMs = 300_000): Promise<QuintRun> {
-  return new Promise((done) => {
-    const p = spawn(bin, [...args], { stdio: ['ignore', 'pipe', 'pipe'] })
-    let out = ''
-    p.stdout.on('data', (d: Buffer) => { out += d.toString() })
-    p.stderr.on('data', (d: Buffer) => { out += d.toString() })
-    const timer = setTimeout(() => { p.kill('SIGKILL'); out += `\nquint: killed after ${timeoutMs} ms` }, timeoutMs)
-    p.on('error', (e) => { clearTimeout(timer); done({ status: null, out: `${out}\n${e.message}` }) })
-    p.on('close', (code) => { clearTimeout(timer); done({ status: code, out }) })
-  })
-}
-
 /** Independent oracle with no Quint: a seeded random walk of the gate over every kind and every kill-switch shape. */
 export function walk(gate: Gate, seed: number, steps: number, target: Target = SPEC_TARGET): { broken: Set<string>; reached: Set<string> } {
   // mulberry32: a bare LCG's consecutive draws are correlated enough that some event never follows another
@@ -199,7 +183,6 @@ export function walk(gate: Gate, seed: number, steps: number, target: Target = S
   }
   return { broken: brokenSet, reached }
 }
-
 
 function main(paths: string[]): number {
   if (!paths.length) { process.stderr.write('usage: release-trace-replay.ts <trace.itf.json>...\n'); return 2 }

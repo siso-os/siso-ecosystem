@@ -6,13 +6,24 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { lexJs } from '../../scan/scan.api.ts';
 import { runV2 } from './engine.ts';
-import { extractFileGraph } from './layer-order.ts';
+import { extractFileGraph, loadedFrom, type Graph } from './layer-order.ts';
 
 // dead/unused-export reads a file as used when something imports it or a runtime starts it by name. These are the
 // ways a runtime starts a file that an import scan alone misses, each beside a control that must stay a finding.
 const imports = (text: string): string[] =>
   extractFileGraph(text, lexJs(text).code).imports.map((i) => `${i.spec}:${i.line}:${i.names.join('|')}:${i.star ? 'star' : 'named'}`);
 const HOOK_NAMES = 'initialize|resolve|load';
+
+test('loadedFrom follows imports that run, not types, and each graph has its own answer', () => {
+  const graph = (...edges: [string, string, boolean?][]): Graph => ({
+    exports: new Map(['a', 'b', 'c', 'd'].map((f) => [f, new Map<string, number>()])),
+    edges: edges.map(([from, to, typeOnly = false]) => ({ from, to, line: 1, names: [], star: false, typeOnly })),
+  });
+  const one = graph(['a', 'b'], ['a', 'c'], ['c', 'd', true]), other = graph(['a', 'd']);
+  assert.deepEqual([...loadedFrom(one, ['a'])], ['a', 'b', 'c']);
+  assert.deepEqual([...loadedFrom(other, ['a'])], ['a', 'd']);
+  assert.deepEqual([...loadedFrom(one, ['c', 'not-a-file'])], ['c']);
+});
 
 test("register() from node:module imports the hook file its first argument spells, for Node's initialize, resolve and load", () => {
   const url = "import { register } from 'node:module';\nregister(pathToFileURL(join(import.meta.dirname, 'hooks.ts')).href, pathToFileURL('./'));\n";
