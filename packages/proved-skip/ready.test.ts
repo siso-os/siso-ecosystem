@@ -120,6 +120,7 @@ test('the times of a file, by whichever way it is asked for', () => check([
   ['assert.ok(fs.fstatSync(fs.openSync(FILE)).mtimeMs > 0)', [OPEN]],
   ['fs.fstat(fs.openSync(FILE), (e, s) => assert.ok(s.mtimeMs > 0))', [OPEN]],
   ['fs.promises.open(FILE).then(async (f) => { assert.equal((await f.stat()).size, 12); await f.close(); })', []],
+  ['fs.promises.open(FILE).then(async (f) => { assert.ok((await f.stat()).mtimeMs > 0); await f.close(); })', [OPEN]],
   ['(async () => { for (const _ of [1, 2]) { const f = await fs.promises.open(FILE); assert.ok((await f.stat()).mtimeMs > 0); await f.close(); } })()', [OPEN]],
   ['fs.watch(DIR).close()', [WATCH]],
   ['fs.watchFile(FILE, () => {}); fs.unwatchFile(FILE)', [WATCH]],
