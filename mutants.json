@@ -424,8 +424,8 @@
       "id": "M-V10",
       "invariant": "deploy.release-config",
       "file": "packages/contract/generation-fence.ts",
-      "search": "if (planGeneration <= appliedGeneration) {",
-      "replace": "if (planGeneration < appliedGeneration) {",
+      "search": "isGeneration(appliedGeneration) && planGeneration > appliedGeneration;",
+      "replace": "isGeneration(appliedGeneration) && planGeneration >= appliedGeneration;",
       "test": "node --test packages/deploy/release-gate.test.ts",
       "tier": "unit",
       "author": "bedrock planter (the future killer must be another family)"

@@ -782,8 +782,8 @@
     {
      "id": "M-V10",
      "file": "packages/contract/generation-fence.ts",
-     "from": "if (planGeneration <= appliedGeneration) {",
-     "to": "if (planGeneration < appliedGeneration) {"
+     "from": "isGeneration(appliedGeneration) && planGeneration > appliedGeneration;",
+     "to": "isGeneration(appliedGeneration) && planGeneration >= appliedGeneration;"
     },
     {
      "id": "M-V11",

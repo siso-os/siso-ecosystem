@@ -9,11 +9,21 @@ export const MAX_CENTS = 100_000_000_000_000;
 
 const ACTOR_RX = /^(creator|staff|system):[A-Za-z0-9_-]{1,64}$/;
 
+/**
+ * An amount of money has one zero: -0 becomes 0 and every other amount is kept as it is.
+ *
+ * @requires Number.isSafeInteger(value)
+ * @ensures result === value && !Object.is(result, -0)
+ */
+export function oneZero(value: number): number {
+  return value === 0 ? 0 : value;
+}
+
 export function parseCents(input: unknown): Parsed<Cents> {
   if (typeof input !== 'number') return err(`cents: expected number, got ${typeof input}`);
   if (!Number.isSafeInteger(input)) return err(`cents: expected integer minor units, got ${input}`);
   if (Math.abs(input) > MAX_CENTS) return err(`cents: |${input}| exceeds ${MAX_CENTS}`);
-  return ok((input === 0 ? 0 : input) as Cents);
+  return ok(oneZero(input) as Cents);
 }
 
 export function parseNonNegativeCents(input: unknown): Parsed<Cents> {

@@ -10,15 +10,23 @@ export interface Generational { readonly generation: number }
 
 const isGeneration = (n: number): boolean => Number.isSafeInteger(n) && n >= 0;
 
+/**
+ * The fence itself: only a generation strictly ahead of the applied one gets in, so a replayed or late plan never does.
+ *
+ * @ensures !result || (planGeneration > appliedGeneration && planGeneration !== appliedGeneration && appliedGeneration >= 0)
+ * @ensures result || !(Number.isSafeInteger(planGeneration) && Number.isSafeInteger(appliedGeneration) && appliedGeneration >= 0 && planGeneration > appliedGeneration)
+ */
+function mayApply(planGeneration: number, appliedGeneration: number): boolean {
+  return isGeneration(planGeneration) && isGeneration(appliedGeneration) && planGeneration > appliedGeneration;
+}
+
 /** ok(planGeneration) when the plan may apply; an error naming both generations when it is stale or malformed. */
 export function checkFence(planGeneration: number, appliedGeneration: number): Parsed<number> {
+  if (mayApply(planGeneration, appliedGeneration)) return ok(planGeneration);
   if (!isGeneration(planGeneration) || !isGeneration(appliedGeneration)) {
     return err(`generation fence: generations must be non-negative safe integers (plan ${planGeneration}, applied ${appliedGeneration})`);
   }
-  if (planGeneration <= appliedGeneration) {
-    return err(`generation fence: plan generation ${planGeneration} is not ahead of applied generation ${appliedGeneration} (stale, replayed or reordered plan)`);
-  }
-  return ok(planGeneration);
+  return err(`generation fence: plan generation ${planGeneration} is not ahead of applied generation ${appliedGeneration} (stale, replayed or reordered plan)`);
 }
 
 /**

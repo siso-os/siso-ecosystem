@@ -70,7 +70,7 @@ jobs:
           path: |
             ~/.cache/siso-ci-tools
             ~/.quint/rust-evaluator-v0.8.0
-          key: siso-tools-v4-${{ runner.environment }}-${{ runner.os }}-${{ runner.arch }}-gl8.30.1-al1.7.12-zm1.33.1-dl4.0.0-cd2.11.8-od1.42.0-rs0.16.4-bw0.9.0-bl1.10.1-osv2.7.1-bm0.8.1-qe0.8.0-uv0.13.13-st4.35.3-kp0.10.4-pg0.9.0-sq2.75.0-wr4.158.0-of4.5.1
+          key: siso-tools-v4-${{ runner.environment }}-${{ runner.os }}-${{ runner.arch }}-gl8.30.1-al1.7.12-zm1.33.1-dl4.0.0-cd2.11.8-od1.42.0-rs0.16.4-bw0.9.0-bl1.10.1-osv2.7.1-bm0.8.1-qe0.8.0-uv0.13.13-st4.35.3-kp0.10.4-pg0.9.0-sq2.75.0-wr4.158.0-of4.5.1-ei27203902-z34.15.4
       # Both jobs run the gold gate. Keep its pinned tools and checksums in one place; warm runners reuse tools_cache.
       - &baseline-tools
         name: Install tools for the mutation baseline
@@ -232,6 +232,7 @@ jobs:
             NPM_CONFIG_PREFIX="$CACHE/gold" npm install -g wrangler@4.158.0 odiff-bin@4.5.1
             touch "$CACHE/.integration-v3"
           fi
+          node packages/formal/every-input.ts --fetch   # ts-prove and Z3, pinned by sha256 there
           echo "$CACHE/bin" >> "$GITHUB_PATH"
           echo "$CACHE/gold/bin" >> "$GITHUB_PATH"
           if [[ -n "${JAVA_HOME_21_X64:-}" ]]; then echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"; fi
@@ -308,6 +309,7 @@ jobs:
           path: |
             .out/tsgo.tsbuildinfo
             .out/siso-v2-cache
+            .out/every-input.json
             /tmp/siso-node-compile-cache
           key: fast-warm-${{ runner.os }}-${{ runner.arch }}-24.22.3-${{ github.sha }}
           restore-keys: |
@@ -589,7 +591,7 @@ jobs:
           path: |
             ~/.cache/siso-ci-tools
             ~/.quint/rust-evaluator-v0.8.0
-          key: siso-tools-v4-${{ runner.environment }}-${{ runner.os }}-${{ runner.arch }}-gl8.30.1-al1.7.12-zm1.33.1-dl4.0.0-cd2.11.8-od1.42.0-rs0.16.4-bw0.9.0-bl1.10.1-osv2.7.1-bm0.8.1-qe0.8.0-uv0.13.13-st4.35.3-kp0.10.4-pg0.9.0-sq2.75.0-wr4.158.0-of4.5.1
+          key: siso-tools-v4-${{ runner.environment }}-${{ runner.os }}-${{ runner.arch }}-gl8.30.1-al1.7.12-zm1.33.1-dl4.0.0-cd2.11.8-od1.42.0-rs0.16.4-bw0.9.0-bl1.10.1-osv2.7.1-bm0.8.1-qe0.8.0-uv0.13.13-st4.35.3-kp0.10.4-pg0.9.0-sq2.75.0-wr4.158.0-of4.5.1-ei27203902-z34.15.4
       # A real deploy rehearsal: a real Caddy in front of a real kamal-proxy switching two real app versions, a real PG16
       # and a real restic repo.
       - run: |
