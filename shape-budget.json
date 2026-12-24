@@ -162,7 +162,7 @@
     "packages/teeth/enforcement-locks.ts": 17,
     "packages/teeth/proof-features.ts": 2,
     "packages/teeth/prove-anti-forge.ts": 17,
-    "packages/teeth/strict-test-assert.ts": 8,
+    "packages/teeth/strict-test-assert.ts": 7,
     "packages/teeth/survivors.ts": 7,
     "packages/teeth/workflow-and-lint-lock.ts": 45,
     "packages/testloop/exec.ts": 2,

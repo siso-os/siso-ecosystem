@@ -6,6 +6,7 @@
     "packages/*/index.ts!",
     "packages/*/*.api.ts!",
     "packages/kit/launcher.ts!",
+    "packages/teeth/finished.ts!",
     "packages/testloop/{reporter,fs-trace-hook,env-trace-hook,prove-fix}.ts!",
     "packages/deploy/{pull-deploy,release-gate,swarm-and-shadow}.ts!",
     "packages/teeth/{strict-test-assert,prove-anti-forge,supply-lock,workflow-credentials}.ts!",
