@@ -118,6 +118,12 @@ test('a new allowance is red when it lands, whether or not the last release has 
   assert.equal(readBase(repo, defaultBase(repo) ?? '')?.version, '1.2.0', 'a pull request is checked as a merge: a release still looks at the one before');
   land('1.3.0', { 'c.test.ts': 'cc\n' }, { 'b-real.test.ts': 1 });
   assert.equal(readBase(repo, defaultBase(repo) ?? '')?.version, '1.3.0');
+  const released = defaultBase(repo);
+  put(repo, { 'package.json': '{\n  "name": "x",\n  "tool": {\n    "version": "7"\n  },\n  "version": "1.3.0"\n}\n' });
+  git('commit', '-qam', 'a tool of its own version');
+  put(repo, { 'c.test.ts': 'ccc\n' });
+  git('commit', '-qam', 'later');
+  assert.equal(defaultBase(repo), released, 'another version in the same file is no release');
   put(repo, { 'package.json': '{\n  "name": "x",\n  "version": "1.4.0"\n}\n' });
   assert.equal(readBase(repo, defaultBase(repo) ?? '')?.version, '1.3.0', 'a release that is being made, not committed yet');
 });
