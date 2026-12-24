@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// Derive proof.features.json from the registry and only those mutants tested by the same verifier.
+// Derive proof.features.json from the registry and only those mutants whose test the verifier runs.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { isRecord, parseJson, strings, verifierPaths } from '../contract/contract.api.ts';
+import { isRecord, parseJson, runsTest, strings, verifierPaths } from '../contract/contract.api.ts';
 import type { Feature } from './prove-anti-forge.ts';
 
 export const FEATURES_FILE = 'proof.features.json';
@@ -20,7 +20,8 @@ export function deriveFeatures(repo: string): Feature[] {
     const verifier = typeof f['verifier'] === 'string' ? f['verifier'] : '';
     const planted = strings(f['planted']).flatMap((id) => {
       const m = mutants.get(id);
-      if (!m || m['test'] !== verifier || typeof m['file'] !== 'string' || typeof m['search'] !== 'string' || typeof m['replace'] !== 'string') return [];
+      if (!m || !runsTest(verifier, m['test'])) return [];
+      if (typeof m['file'] !== 'string' || typeof m['search'] !== 'string' || typeof m['replace'] !== 'string') return [];
       return [{ id, file: m['file'], from: m['search'], to: m['replace'] }];
     });
     const args = verifier.split(/\s+/).filter(Boolean);
