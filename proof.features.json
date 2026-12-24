@@ -2567,12 +2567,14 @@
     "packages/vaccines/bin/siso-scar-guards.ts",
     "packages/vaccines/index.ts",
     "packages/vaccines/replant.test.ts",
+    "packages/vaccines/replant-runs.test.ts",
     "packages/truth/lib/kill.ts"
    ],
    "verifier": [
     "node",
     "--test",
-    "packages/vaccines/replant.test.ts"
+    "packages/vaccines/replant.test.ts",
+    "packages/vaccines/replant-runs.test.ts"
    ],
    "planted": [
     {
