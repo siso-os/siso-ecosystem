@@ -1736,8 +1736,8 @@
       "id": "M-V350-CI-RUNS",
       "invariant": "vaccines.old-bug-replant",
       "file": "packages/kit/old-bugs.ts",
-      "search": "{ read: noTest && !inCi(env) }",
-      "replace": "{ read: noTest }",
+      "search": "read: noTest && !inCi(env)",
+      "replace": "read: noTest",
       "test": "node --test packages/kit/old-bugs.test.ts",
       "tier": "unit",
       "author": "v3.5.0 planter"
