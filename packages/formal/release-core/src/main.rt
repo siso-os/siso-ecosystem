@@ -130,6 +130,8 @@ pub fn step(kind: u64, ship: Card, kill_global: bool, kill_backend: bool, kill_b
     requires { s.watching ≡ true → (s.swapping ≡ false) × (s.live.id ≢ s.good.id) }
     requires { s.applied < 1000000000000 × s.plan < 1000000000000 × s.drift < 1000000000000 × s.hb_age < 1000000000000 }
     ensures rolled_back_is_bad { kind ≡ 16 → s.swapping ≡ false → s.live.id ≢ s.good.id → s.show_on ≡ false → (result.live ≡ s.good) × (result.watching ≡ false) × (s.dev.id ≡ s.live.id → result.dev.bad ≡ true) }
+    ensures rollback_ends { kind ≡ 16 → s.watching ≡ true → (s.show_on ≡ false) ⊎ (3 ≤ s.hb_age) → result.watching ≡ false }
+    ensures time_passes { kind ≡ 14 → s.watching ≡ true → s.hb_age < 3 → (result.hb_age ≡ s.hb_age + 1) × (result.watching ≡ true) }
     ensures completed_is_live { kind ≡ 11 → (s.kill_global ≡ false) × (s.kill_backend ≡ false) × (s.kill_brand ≡ false) → s.swapping ≡ true → (result.live ≡ s.dev) × (result.good ≡ s.live) × (result.watching ≡ true) × (result.applied ≡ s.plan) × (result.applied < result.plan) }
     ensures bad_stays { kind ≢ 0 → s.dev.bad ≡ true → result.dev.bad ≡ true }
     ensures live_proven { result.live.passed ≡ true × result.live.walked ≡ true }
@@ -232,6 +234,34 @@ pub fn can_end(s: State) -> bool
     let abort = allows(12, s);
     let back = allows(16, s);
     (!s.swapping || abort) && (!s.watching || (s.show_on && s.hb_age < 3) || back)
+}
+
+/// However a release is watched, four steps are enough to end it: silence for at most three ticks, then the rollback. No switch, show or
+/// plan can prevent that.
+#[total]
+pub fn way_out(s: State) -> State
+    requires { s.watching ≡ true }
+    requires { s.live.passed ≡ true × s.live.walked ≡ true }
+    requires { s.good.passed ≡ true × s.good.walked ≡ true }
+    requires { s.moved_in_show ≡ false }
+    requires { s.moved_frozen ≡ false }
+    requires { s.migrated_bare ≡ false }
+    requires { s.refused_call ≡ false }
+    requires { s.watching ≡ true → s.hb_age ≤ 3 }
+    requires { s.forward_killed ≡ false }
+    requires { s.stale_swap ≡ false }
+    requires { s.drift_swap ≡ false }
+    requires { s.parity_swap ≡ false }
+    requires { s.swapping ≡ true → (s.dev.passed ≡ true) × (s.dev.walked ≡ true) × (s.show_on ≡ false) × (s.frozen ≡ false) × (s.held ≡ true) × (s.watching ≡ false) × (s.dev.id ≢ s.live.id) }
+    requires { s.watching ≡ true → (s.swapping ≡ false) × (s.live.id ≢ s.good.id) }
+    requires { s.applied < 1000000000000 × s.plan < 1000000000000 × s.drift < 1000000000000 × s.hb_age < 1000000000000 }
+    ensures ended { result.watching ≡ false }
+{
+    let none = s.dev;
+    let a = if s.hb_age < 3 { step(14, none, false, false, false, s) } else { s };
+    let b = if a.hb_age < 3 { step(14, none, false, false, false, a) } else { a };
+    let c = if b.hb_age < 3 { step(14, none, false, false, false, b) } else { b };
+    step(16, none, false, false, false, c)
 }
 
 /// Is this a state that `step` may be asked about?
@@ -338,7 +368,7 @@ fn main() {
         let s = state(q, 4);
         let kind = at(q, 0) as u64;
         if reachable(s) {
-            if !can_end(s) {
+            if !can_end(s) || (s.watching && way_out(s).watching) {
                 std::process::exit(3);
             }
             let w = at(q, 1);
