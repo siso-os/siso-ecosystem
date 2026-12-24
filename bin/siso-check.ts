@@ -70,6 +70,8 @@ function hookScripts(repo: string): string[] {
 
 const LINT = 'packages/lint/typeaware-and-deadcode.ts';
 const OX = ['--ignore-pattern', '**/fixtures/**', '.', '.agents'];
+/** Every gate's suite but multistream-gate: that one guards scars, so scar-guards runs it, and fails on a skip as well. */
+const GOLD = ['packages/*/!(multistream)-gate.test.ts', 'packages/rewrite-gates/**/*.test.ts'];
 export function steps(repo: string): Step[] {
   const tsc = typecheckTool(repo);
   const oxlint = tool(repo, 'oxlint') ?? 'oxlint';
@@ -129,8 +131,7 @@ export function steps(repo: string): Step[] {
     { name: 'knip-production', cmd: [NODE, LINT, 'deadcode', '--production'] },
     { name: 'mock-ratchet', cmd: [NODE, 'packages/lint/mock-ratchet.ts', '--repo', '.', '--base', 'trunk'] },
     { name: 'ast-grep-coverage', cmd: [NODE, LINT, 'rule-tests', 'sgconfig.yml', 'packages/lint/ast-grep/opt-in/sgconfig.yml'] },
-    { name: 'gold-suites', cmd: [NODE, '--test', 'packages/*/*-gate.test.ts', 'packages/rewrite-gates/**/*.test.ts',
-      'packages/shadow/shadow.test.ts', 'packages/truth/test/rewrite-parity.test.ts'] },
+    { name: 'gold-suites', cmd: [NODE, '--test', ...GOLD, 'packages/shadow/shadow.test.ts', 'packages/truth/test/rewrite-parity.test.ts'] },
   ];
 }
 
@@ -291,8 +292,10 @@ export const innerSteps = (repo: string): Step[] => steps(repo)
   .filter((s) => INNER.includes(s.name)).map((s) => (s.name === 'typecheck' ? quickTypecheck(repo, s) : s))
   .map((s) => (s.name === 'gates' ? { name: s.name, cmd: [...s.cmd, '--changed'] } : s));
 const fresh = (repo: string, drop: readonly string[]): Step[] => steps(repo).filter((s) => !drop.includes(s.name));
+/** Only the old bugs a change since the last release can reach. Certification and main put every one of them back. */
+const nearBugs = (s: Step): Step => (s.name === 'old-bugs' ? { name: s.name, cmd: [...s.cmd, '--touched'] } : s);
 /** The pre-push clock: every wall but bench; receipts are checked fresh. */
-export const pushSteps = (repo: string): Step[] => fresh(repo, ['bench']);
+export const pushSteps = (repo: string): Step[] => fresh(repo, ['bench']).map(nearBugs);
 /** CI's heavy job: its proofs matrix re-proves every receipt live and its test:cold runs the gold suites (workflow/ci-clock). */
 export const ciSteps = (repo: string): Step[] => fresh(repo, ['gold-suites']);
 /** Release certify check.json: every static/lock/gate wall, without bench or gold-suites (pass^k runs them 3x). */
@@ -301,9 +304,7 @@ export const certSteps = (repo: string): Step[] => fresh(repo, ['bench', 'gold-s
 const PR_ELSEWHERE = new Set(['typecheck', 'oxlint', 'gates', 'oss-check (practice list)', 'locks',
   'gitleaks', 'actionlint', 'shellcheck']);
 /** A pull request meets certification's other walls here, not minutes into a certification run. */
-export const prSteps = (repo: string): Step[] => certSteps(repo).filter((s) => !PR_ELSEWHERE.has(s.name))
-  // Here only the old bugs a change since the last release can reach; certification puts every one of them back.
-  .map((s) => (s.name === 'old-bugs' ? { name: s.name, cmd: [...s.cmd, '--touched'] } : s));
+export const prSteps = (repo: string): Step[] => certSteps(repo).filter((s) => !PR_ELSEWHERE.has(s.name)).map(nearBugs);
 
 /**
  * Where One Pass (packages/engine) answers for six of the walls, and where it runs beside them as a second opinion: ship and a pull

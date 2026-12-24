@@ -1,0 +1,357 @@
+#![targets("x86_64-linux")]
+
+use std::io::Read;
+
+/// One commit: which it is, and what was done with it.
+#[derive(Clone, Copy)]
+pub struct Card {
+    pub id: u64,
+    pub passed: bool,
+    pub walked: bool,
+    pub backed: bool,
+    pub migrated: bool,
+    pub bad: bool,
+}
+
+/// The release machine of packages/deploy/release-gate.ts. The switch has three levels: all releases, this release's backend is named, its
+/// brand is named. A switch that names another backend or brand sets none of the three.
+#[derive(Clone, Copy)]
+pub struct State {
+    pub dev: Card,
+    pub live: Card,
+    pub good: Card,
+    pub show_on: bool,
+    pub frozen: bool,
+    pub swapping: bool,
+    pub held: bool,
+    pub watching: bool,
+    pub hb_seen: bool,
+    pub hb_age: u64,
+    pub kill_global: bool,
+    pub kill_backend: bool,
+    pub kill_brand: bool,
+    pub plan: u64,
+    pub applied: u64,
+    pub drift: u64,
+    pub flag_drift: bool,
+    // What went wrong once stays written down.
+    pub moved_in_show: bool,
+    pub moved_frozen: bool,
+    pub migrated_bare: bool,
+    pub refused_call: bool,
+    pub forward_killed: bool,
+    pub stale_swap: bool,
+    pub drift_swap: bool,
+    pub parity_swap: bool,
+}
+
+/// May event `kind` happen now? 0 shipDev, 1 checksPass, 2 staffWalk, 3 startShow, 4 endShow, 5 lift, 6 freeze, 7 backup, 8 migrate,
+/// 9 beginSwap, 10 callArrives, 11 completeSwap, 12 abortSwap, 13 heartbeat, 14 tick, 15 confirm, 16 rollback, 17 setKillSwitch,
+/// 18 plan, 19 replayPlan, 20 commit, 21 flagDiverge, 22 flagAlign.
+#[total]
+pub fn allows(kind: u64, s: State) -> bool
+    ensures forward_blocked_when_killed { (kind ≡ 8) ⊎ (kind ≡ 9) ⊎ (kind ≡ 11) ⊎ (kind ≡ 15) → (s.kill_global ≡ true) ⊎ (s.kill_backend ≡ true) ⊎ (s.kill_brand ≡ true) → result ≡ false }
+    ensures abort_always_open { kind ≡ 12 → result ≡ s.swapping }
+    ensures rollback_open { kind ≡ 16 → s.swapping ≡ false → s.live.id ≢ s.good.id → (s.show_on ≡ false) ⊎ ((s.watching ≡ true) × (3 ≤ s.hb_age)) → result ≡ true }
+    ensures rollback_only { kind ≡ 16 → result ≡ true → (s.swapping ≡ false) × (s.live.id ≢ s.good.id) × ((s.show_on ≡ false) ⊎ ((s.watching ≡ true) × (3 ≤ s.hb_age))) }
+    ensures migrate_only { kind ≡ 8 → result ≡ true → (s.dev.backed ≡ true) × (s.kill_global ≡ false) × (s.kill_backend ≡ false) × (s.kill_brand ≡ false) }
+    ensures swap_only { kind ≡ 9 → result ≡ true → (s.kill_global ≡ false) × (s.kill_backend ≡ false) × (s.kill_brand ≡ false) × (s.show_on ≡ false) × (s.frozen ≡ false) × (s.swapping ≡ false) × (s.watching ≡ false) × (s.applied < s.plan) × (s.dev.id ≢ s.live.id) × (s.dev.passed ≡ true) × (s.dev.walked ≡ true) × (s.dev.bad ≡ false) × (s.dev.migrated ≡ true) × (s.drift ≤ 2) × (s.flag_drift ≡ false) }
+    ensures complete_open { kind ≡ 11 → (s.kill_global ≡ false) × (s.kill_backend ≡ false) × (s.kill_brand ≡ false) → s.swapping ≡ true → result ≡ true }
+    ensures complete_only { kind ≡ 11 → result ≡ true → (s.kill_global ≡ false) × (s.kill_backend ≡ false) × (s.kill_brand ≡ false) × (s.swapping ≡ true) }
+    ensures confirm_only { kind ≡ 15 → result ≡ true → (s.kill_global ≡ false) × (s.kill_backend ≡ false) × (s.kill_brand ≡ false) × (s.watching ≡ true) × (s.hb_seen ≡ true) × (s.swapping ≡ false) }
+    ensures swap_open { kind ≡ 9 → (s.kill_global ≡ false) × (s.kill_backend ≡ false) × (s.kill_brand ≡ false) × (s.show_on ≡ false) × (s.frozen ≡ false) × (s.swapping ≡ false) × (s.watching ≡ false) × (s.applied < s.plan) × (s.dev.id ≢ s.live.id) × (s.dev.passed ≡ true) × (s.dev.walked ≡ true) × (s.dev.bad ≡ false) × (s.dev.migrated ≡ true) × (s.drift ≤ 2) × (s.flag_drift ≡ false) → result ≡ true }
+    ensures confirm_open { kind ≡ 15 → (s.kill_global ≡ false) × (s.kill_backend ≡ false) × (s.kill_brand ≡ false) × (s.watching ≡ true) × (s.hb_seen ≡ true) × (s.swapping ≡ false) → result ≡ true }
+    ensures quiet_swap { (kind ≡ 0) ⊎ (kind ≡ 3) ⊎ (kind ≡ 6) → result ≡ true → s.swapping ≡ false }
+    ensures tick_only { kind ≡ 14 → result ≡ true → (s.watching ≡ true) × (s.hb_age < 3) }
+    ensures commit_only { kind ≡ 20 → result ≡ true → s.drift ≤ 2 }
+{
+    let quiet = !s.frozen && !s.show_on && !s.swapping;
+    let proven = s.dev.passed && s.dev.walked;
+    let killed = s.kill_global || s.kill_backend || s.kill_brand;
+    if kind == 0 {
+        !s.swapping
+    } else if kind == 2 {
+        s.dev.passed
+    } else if kind == 3 {
+        !s.show_on && !s.swapping
+    } else if kind == 4 {
+        s.show_on
+    } else if kind == 5 {
+        s.frozen
+    } else if kind == 6 {
+        !s.frozen && !s.swapping
+    } else if kind == 7 {
+        quiet && s.dev.id != s.live.id && proven && !s.dev.backed
+    } else if kind == 8 {
+        !killed && quiet && s.dev.id != s.live.id && !s.dev.migrated && s.dev.backed
+    } else if kind == 9 {
+        !killed && quiet && s.plan > s.applied && !s.watching && s.dev.id != s.live.id && proven && !s.dev.bad && s.dev.migrated && s.drift <= 2 && !s.flag_drift
+    } else if kind == 11 {
+        !killed && s.swapping
+    } else if kind == 12 {
+        s.swapping
+    } else if kind == 13 {
+        s.watching
+    } else if kind == 14 {
+        s.watching && s.hb_age < 3
+    } else if kind == 15 {
+        !killed && s.watching && s.hb_seen && !s.swapping
+    } else if kind == 16 {
+        !s.swapping && s.live.id != s.good.id && (!s.show_on || (s.watching && s.hb_age >= 3))
+    } else if kind == 18 {
+        !s.swapping
+    } else if kind == 20 {
+        s.drift <= 2
+    } else if kind == 21 {
+        !s.flag_drift
+    } else if kind == 22 {
+        s.flag_drift
+    } else {
+        kind == 1 || kind == 10 || kind == 17 || kind == 19
+    }
+}
+
+/// The state after event `kind`, or the same state when it is refused. `ship` is what is known of the commit that shipDev names, the
+/// three switches what setKillSwitch sets.
+#[total]
+pub fn step(kind: u64, ship: Card, kill_global: bool, kill_backend: bool, kill_brand: bool, s: State) -> State
+    requires { s.live.passed ≡ true × s.live.walked ≡ true }
+    requires { s.good.passed ≡ true × s.good.walked ≡ true }
+    requires { s.moved_in_show ≡ false }
+    requires { s.moved_frozen ≡ false }
+    requires { s.migrated_bare ≡ false }
+    requires { s.refused_call ≡ false }
+    requires { s.watching ≡ true → s.hb_age ≤ 3 }
+    requires { s.forward_killed ≡ false }
+    requires { s.stale_swap ≡ false }
+    requires { s.drift_swap ≡ false }
+    requires { s.parity_swap ≡ false }
+    requires { s.swapping ≡ true → (s.dev.passed ≡ true) × (s.dev.walked ≡ true) × (s.show_on ≡ false) × (s.frozen ≡ false) × (s.held ≡ true) × (s.watching ≡ false) × (s.dev.id ≢ s.live.id) }
+    requires { s.watching ≡ true → (s.swapping ≡ false) × (s.live.id ≢ s.good.id) }
+    requires { s.applied < 1000000000000 × s.plan < 1000000000000 × s.drift < 1000000000000 × s.hb_age < 1000000000000 }
+    ensures rolled_back_is_bad { kind ≡ 16 → s.swapping ≡ false → s.live.id ≢ s.good.id → s.show_on ≡ false → (result.live ≡ s.good) × (result.watching ≡ false) × (s.dev.id ≡ s.live.id → result.dev.bad ≡ true) }
+    ensures completed_is_live { kind ≡ 11 → (s.kill_global ≡ false) × (s.kill_backend ≡ false) × (s.kill_brand ≡ false) → s.swapping ≡ true → (result.live ≡ s.dev) × (result.good ≡ s.live) × (result.watching ≡ true) × (result.applied ≡ s.plan) × (result.applied < result.plan) }
+    ensures bad_stays { kind ≢ 0 → s.dev.bad ≡ true → result.dev.bad ≡ true }
+    ensures live_proven { result.live.passed ≡ true × result.live.walked ≡ true }
+    ensures last_good_proven { result.good.passed ≡ true × result.good.walked ≡ true }
+    ensures never_during_show { result.moved_in_show ≡ false }
+    ensures never_while_frozen { result.moved_frozen ≡ false }
+    ensures backup_before_migrate { result.migrated_bare ≡ false }
+    ensures no_refused_call_during_swap { result.refused_call ≡ false }
+    ensures heartbeat_or_rollback { result.watching ≡ true → result.hb_age ≤ 3 }
+    ensures no_forward_while_killed { result.forward_killed ≡ false }
+    ensures generation_fence { result.stale_swap ≡ false }
+    ensures drift_cap { result.drift_swap ≡ false }
+    ensures flag_parity { result.parity_swap ≡ false }
+    ensures swap_is_quiet { result.swapping ≡ true → (result.dev.passed ≡ true) × (result.dev.walked ≡ true) × (result.show_on ≡ false) × (result.frozen ≡ false) × (result.held ≡ true) × (result.watching ≡ false) × (result.dev.id ≢ result.live.id) }
+    ensures watch_has_a_way_back { result.watching ≡ true → (result.swapping ≡ false) × (result.live.id ≢ result.good.id) }
+{
+    if !allows(kind, s) {
+        return s;
+    }
+    let forward = s.forward_killed || s.kill_global || s.kill_backend || s.kill_brand;
+    if kind == 0 {
+        State { dev: ship, drift: 0, ..s }
+    } else if kind == 1 {
+        State { dev: Card { passed: true, ..s.dev }, ..s }
+    } else if kind == 2 {
+        State { dev: Card { walked: true, ..s.dev }, ..s }
+    } else if kind == 3 {
+        State { show_on: true, ..s }
+    } else if kind == 4 {
+        State { show_on: false, ..s }
+    } else if kind == 5 {
+        State { frozen: false, ..s }
+    } else if kind == 6 {
+        State { frozen: true, ..s }
+    } else if kind == 7 {
+        State { dev: Card { backed: true, ..s.dev }, ..s }
+    } else if kind == 8 {
+        State { dev: Card { migrated: true, ..s.dev }, migrated_bare: s.migrated_bare || !s.dev.backed, forward_killed: forward, ..s }
+    } else if kind == 9 {
+        State {
+            swapping: true,
+            held: true,
+            forward_killed: forward,
+            stale_swap: s.stale_swap || s.plan <= s.applied,
+            drift_swap: s.drift_swap || s.drift > 2,
+            parity_swap: s.parity_swap || s.flag_drift,
+            ..s
+        }
+    } else if kind == 10 {
+        State { refused_call: s.refused_call || (s.swapping && !s.held), ..s }
+    } else if kind == 11 {
+        State {
+            live: s.dev,
+            good: s.live,
+            swapping: false,
+            held: false,
+            watching: true,
+            hb_seen: false,
+            hb_age: 0,
+            moved_in_show: s.moved_in_show || s.show_on,
+            moved_frozen: s.moved_frozen || s.frozen,
+            forward_killed: forward,
+            applied: s.plan,
+            plan: s.plan + 1,
+            drift: 0,
+            ..s
+        }
+    } else if kind == 12 {
+        State { swapping: false, held: false, ..s }
+    } else if kind == 13 {
+        State { hb_seen: true, hb_age: 0, ..s }
+    } else if kind == 14 {
+        State { hb_age: s.hb_age + 1, ..s }
+    } else if kind == 15 {
+        State { good: s.live, watching: false, hb_seen: false, hb_age: 0, forward_killed: forward, ..s }
+    } else if kind == 16 {
+        State { live: s.good, dev: Card { bad: s.dev.bad || s.dev.id == s.live.id, ..s.dev }, watching: false, hb_seen: false, hb_age: 0, ..s }
+    } else if kind == 17 {
+        State { kill_global: kill_global, kill_backend: kill_backend, kill_brand: kill_brand, ..s }
+    } else if kind == 18 {
+        State { plan: s.applied + 1, ..s }
+    } else if kind == 19 {
+        State { plan: s.applied, ..s }
+    } else if kind == 20 {
+        State { drift: s.drift + 1, ..s }
+    } else if kind == 21 {
+        State { flag_drift: true, ..s }
+    } else {
+        State { flag_drift: false, ..s }
+    }
+}
+
+/// A release can always end: a swap can be called off, and what is being watched can be taken back once no show is on or the creator has
+/// been silent for the whole window, whatever the switch says.
+#[total]
+pub fn can_end(s: State) -> bool
+    requires { s.watching ≡ true → (s.swapping ≡ false) × (s.live.id ≢ s.good.id) }
+    ensures always { result ≡ true }
+{
+    let abort = allows(12, s);
+    let back = allows(16, s);
+    (!s.swapping || abort) && (!s.watching || (s.show_on && s.hb_age < 3) || back)
+}
+
+/// Is this a state that `step` may be asked about?
+#[total]
+fn reachable(s: State) -> bool
+    ensures c0 { result ≡ true → s.live.passed ≡ true × s.live.walked ≡ true }
+    ensures c1 { result ≡ true → s.good.passed ≡ true × s.good.walked ≡ true }
+    ensures c2 { result ≡ true → s.moved_in_show ≡ false }
+    ensures c3 { result ≡ true → s.moved_frozen ≡ false }
+    ensures c4 { result ≡ true → s.migrated_bare ≡ false }
+    ensures c5 { result ≡ true → s.refused_call ≡ false }
+    ensures c6 { result ≡ true → (s.watching ≡ true → s.hb_age ≤ 3) }
+    ensures c7 { result ≡ true → s.forward_killed ≡ false }
+    ensures c8 { result ≡ true → s.stale_swap ≡ false }
+    ensures c9 { result ≡ true → s.drift_swap ≡ false }
+    ensures c10 { result ≡ true → s.parity_swap ≡ false }
+    ensures c11 { result ≡ true → (s.swapping ≡ true → (s.dev.passed ≡ true) × (s.dev.walked ≡ true) × (s.show_on ≡ false) × (s.frozen ≡ false) × (s.held ≡ true) × (s.watching ≡ false) × (s.dev.id ≢ s.live.id)) }
+    ensures c12 { result ≡ true → (s.watching ≡ true → (s.swapping ≡ false) × (s.live.id ≢ s.good.id)) }
+    ensures c13 { result ≡ true → s.applied < 1000000000000 × s.plan < 1000000000000 × s.drift < 1000000000000 × s.hb_age < 1000000000000 }
+{
+    if !(s.live.passed && s.live.walked && s.good.passed && s.good.walked) {
+        return false;
+    }
+    if s.moved_in_show || s.moved_frozen || s.migrated_bare || s.refused_call || s.forward_killed || s.stale_swap || s.drift_swap || s.parity_swap {
+        return false;
+    }
+    if s.watching && (s.hb_age > 3 || s.swapping || s.live.id == s.good.id) {
+        return false;
+    }
+    if s.swapping && (!s.dev.passed || !s.dev.walked || s.show_on || s.frozen || !s.held || s.watching || s.dev.id == s.live.id) {
+        return false;
+    }
+    s.applied < 1000000000000 && s.plan < 1000000000000 && s.drift < 1000000000000 && s.hb_age < 1000000000000
+}
+
+#[total]
+fn at(b: &[u8], i: usize) -> u8 {
+    if i < b.len() { b[i] } else { 0 }
+}
+
+#[total]
+fn card(b: &[u8], i: usize) -> Card
+    requires { i < 1000000000000 }
+{
+    let f = at(b, i + 1);
+    Card { id: at(b, i) as u64, passed: f & 1 != 0, walked: f & 2 != 0, backed: f & 4 != 0, migrated: f & 8 != 0, bad: f & 16 != 0 }
+}
+
+/// A question: event, the new switch, the shipped commit (2 bytes), then a state (13 bytes).
+#[total]
+fn state(b: &[u8], i: usize) -> State
+    requires { i < 1000000000 }
+{
+    let f = at(b, i + 6);
+    let g = at(b, i + 7);
+    let h = at(b, i + 8);
+    let k = at(b, i + 12);
+    State {
+        dev: card(b, i), live: card(b, i + 2), good: card(b, i + 4),
+        show_on: f & 1 != 0, frozen: f & 2 != 0, swapping: f & 4 != 0, held: f & 8 != 0, watching: f & 16 != 0, hb_seen: f & 32 != 0, kill_global: f & 64 != 0, kill_backend: k & 1 != 0, kill_brand: k & 2 != 0, flag_drift: f & 128 != 0,
+        moved_in_show: g & 1 != 0, moved_frozen: g & 2 != 0, migrated_bare: g & 4 != 0, refused_call: g & 8 != 0, forward_killed: g & 16 != 0, stale_swap: g & 32 != 0, drift_swap: g & 64 != 0, parity_swap: g & 128 != 0,
+        hb_age: h as u64, plan: at(b, i + 9) as u64, applied: at(b, i + 10) as u64, drift: at(b, i + 11) as u64,
+    }
+}
+
+#[total]
+fn bit(b: bool, v: u8) -> u8
+    ensures { result ≤ v }
+{
+    if b { v } else { 0 }
+}
+
+#[total]
+fn small(n: u64) -> u8 {
+    if n < 256 { n as u8 } else { 255 }
+}
+
+fn put_card(out: &mut Vec<u8>, c: Card) {
+    out.push(small(c.id));
+    out.push(bit(c.passed, 1) | bit(c.walked, 2) | bit(c.backed, 4) | bit(c.migrated, 8) | bit(c.bad, 16));
+}
+
+fn put(out: &mut Vec<u8>, s: State) {
+    put_card(out, s.dev);
+    put_card(out, s.live);
+    put_card(out, s.good);
+    out.push(bit(s.show_on, 1) | bit(s.frozen, 2) | bit(s.swapping, 4) | bit(s.held, 8) | bit(s.watching, 16) | bit(s.hb_seen, 32) | bit(s.kill_global, 64) | bit(s.flag_drift, 128));
+    out.push(bit(s.moved_in_show, 1) | bit(s.moved_frozen, 2) | bit(s.migrated_bare, 4) | bit(s.refused_call, 8) | bit(s.forward_killed, 16) | bit(s.stale_swap, 32) | bit(s.drift_swap, 64) | bit(s.parity_swap, 128));
+    out.push(small(s.hb_age));
+    out.push(small(s.plan));
+    out.push(small(s.applied));
+    out.push(small(s.drift));
+    out.push(bit(s.kill_backend, 1) | bit(s.kill_brand, 2));
+}
+
+/// Reads questions of 17 bytes and writes 14 for each: 1 (allowed), 0 (refused) or 2 (a state that cannot be), then the state after it.
+#[unconfined]
+fn main() {
+    let mut bytes = Vec::new();
+    if std::io::stdin().read_to_end(&mut bytes).is_err() {
+        std::process::exit(2);
+    }
+    let mut out: Vec<u8> = Vec::new();
+    for q in bytes.chunks(17) {
+        let s = state(q, 4);
+        let kind = at(q, 0) as u64;
+        if reachable(s) {
+            if !can_end(s) {
+                std::process::exit(3);
+            }
+            let w = at(q, 1);
+            out.push(if allows(kind, s) { 1 } else { 0 });
+            put(&mut out, step(kind, card(q, 2), w & 1 != 0, w & 2 != 0, w & 4 != 0, s));
+        } else {
+            out.push(2);
+            put(&mut out, s);
+        }
+    }
+    use std::io::Write;
+    if std::io::stdout().write_all(&out).is_err() {
+        std::process::exit(2);
+    }
+}
