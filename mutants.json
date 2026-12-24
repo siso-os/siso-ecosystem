@@ -2641,6 +2641,26 @@
       "test": "node --test packages/race/count.test.ts",
       "tier": "unit",
       "author": "race planter"
+    },
+    {
+      "id": "M-ANSWERS-UNTRIED",
+      "invariant": "answers.no-false-claim",
+      "file": "packages/answers/answers.ts",
+      "search": ": s.reached === 0 ? `UNTRIED",
+      "replace": ": s.reached === -1 ? `UNTRIED",
+      "test": "node --test packages/answers/answers.test.ts",
+      "tier": "unit",
+      "author": "answers planter"
+    },
+    {
+      "id": "M-ANSWERS-FUNCTION",
+      "invariant": "answers.no-false-claim",
+      "file": "packages/answers/answers.ts",
+      "search": "if (r?.getCallSignatures().length)",
+      "replace": "if (r?.getCallSignatures().length === -1)",
+      "test": "node --test packages/answers/answers.test.ts",
+      "tier": "unit",
+      "author": "answers planter"
     }
   ]
 }

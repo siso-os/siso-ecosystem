@@ -1754,6 +1754,27 @@
         "M-RACE-FENCE",
         "M-RACE-HELPERS"
       ]
+    },
+    {
+      "id": "answers.no-false-claim",
+      "module": "answers",
+      "kind": "invariant",
+      "title": "A changed answer is claimed only with an input that shows it again on both versions loaded afresh; a function that cannot be run, or whose changed code no input came to, is named and never called the same",
+      "owner": "bedrock",
+      "harm": 2,
+      "paths": [
+        "packages/answers/answers.ts",
+        "packages/answers/reach.ts",
+        "packages/answers/shape.ts",
+        "packages/answers/make.ts",
+        "packages/answers/compare.ts",
+        "packages/answers/answers.test.ts"
+      ],
+      "verifier": "node --test packages/answers/answers.test.ts",
+      "planted": [
+        "M-ANSWERS-UNTRIED",
+        "M-ANSWERS-FUNCTION"
+      ]
     }
   ]
 }

@@ -98,6 +98,7 @@ To run the engine on a real product, or to check a release before it goes public
 | `packages/healer` | `siso-heal`: a zero-LLM PostToolUse healer (dead and duplicate imports, `.ts` extensions, `import type`, `fetch` timeouts) with a protected-path fence and atomic rollback |
 | `packages/shadow` | `siso-shadow-diff`: a 3-way shadow diff that learns noise from two baseline answers, never masks status, money, authorization or error codes, and maps ids 1-to-1 |
 | `packages/formal` | A Quint spec of the release gate, replayed against the TypeScript implementation; `siso every-input` proves a function's contract for every input |
+| `packages/answers` | `siso answers`: runs the old and the new version of every changed pure function against each other on inputs made from its types, and prints the smallest input that now gets another answer |
 | `packages/truth` | Mutants, `prove` receipts, every-test-runs, scores |
 | `packages/agent-kit` | Makes an agent's home from a template, upgrades it, and keeps one private store per owner. One tool of [Agent Kit](GOALS/AGENT-KIT.md) |
 | `packages/harness` | Agent-harness self-tests: a compaction canary for pinned invariants and trace replay of a policy change |

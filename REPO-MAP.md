@@ -16,9 +16,10 @@
 - `npm run docs` — `node packages/labs-gen/bin/siso-labs-gen.ts --repo . --out .out/docs`
 - `npm run radar` — `node packages/radar/bin/siso-radar-bench.ts`
 
-## Packages (52) — run `npm run ctx <pkg>` for full signatures
+## Packages (53) — run `npm run ctx <pkg>` for full signatures
 
 - **`agent-kit`** (`packages/agent-kit/index.ts`): agent-kit: homes for agents. spawn births one home from a template, store keeps one private stor
+- **`answers`** (`packages/answers/index.ts`): The answers door: a pure function was changed; which inputs now get another answer? `siso answer
 - **`approvals`** (`packages/approvals/index.ts`): 2 ts files
 - **`archive`** (`packages/archive/index.ts`): archive: the release artifact format, a deterministic .tar.gz writer and a fail-closed reader (u
 - **`bench`** (`packages/bench/index.ts`): The bench pillar's front door: budgets in, timings and token weights out, breaches named by ID.

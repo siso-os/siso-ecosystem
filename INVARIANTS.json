@@ -1116,6 +1116,18 @@
       },
       "owner": "bedrock",
       "reviewBy": "2027-03-24"
+    },
+    {
+      "id": "answers.no-false-claim",
+      "module": "answers",
+      "statement": "A changed answer is claimed only with an input that shows it again on both versions loaded afresh; a function that cannot be run, or whose changed code no input came to, is named and never called the same",
+      "harm": 2,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: answers.no-false-claim"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-24"
     }
   ]
 }
