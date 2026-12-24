@@ -7,6 +7,7 @@ import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test, { after, before } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { contractFiles, everyInput, everyInputMain, fetchTools, pins, proveFile, toolsDir, toolsReady, type Pin } from './every-input.ts';
 
@@ -66,6 +67,20 @@ test('out of time is red and says so, and the next function is still proved', as
   assert.ok((got[0]?.ms ?? 0) >= 1400 && (got[0]?.ms ?? 0) < 60_000);
   const { verdicts } = await everyInput(repo, ['slow.ts'], 1500);
   assert.deepEqual(verdicts.map((v) => v.status), ['out-of-time', 'proved']);
+});
+
+test('out of time also ends the solver the prover started, and starting up is not counted', async (t) => {
+  const stuck = join(repo, 'stuck'), pidFile = join(repo, 'solver.pid');
+  mkdirSync(join(stuck, 'src'), { recursive: true });
+  writeFileSync(join(stuck, 'src/parse.ts'), "import { setTimeout as sleep } from 'node:timers/promises';\nawait sleep(600);\nexport const parse = () => [{ name: 'stuck', line: 1 }];\n");
+  writeFileSync(join(stuck, 'src/check.ts'), `import { spawnSync } from 'node:child_process';
+export const check = () => spawnSync('/bin/sh', ['-c', 'echo $$ > ${pidFile}; exec /bin/sleep 60']);\n`);
+  const got = await proveFile(repo, put('any.ts', HALF_UP), 500, stuck);
+  assert.deepEqual(got.map((v) => [v.name, v.status]), [['stuck', 'out-of-time']]);
+  const pid = Number(readFileSync(pidFile, 'utf8')), alive = (): boolean => { try { return process.kill(pid, 0); } catch { return false; } };
+  t.after(() => { if (alive()) process.kill(pid, 'SIGKILL'); });
+  for (let i = 0; i < 100 && alive(); i++) await sleep(20);
+  assert.equal(alive(), false, 'the solver is still running');
 });
 
 test('a prover or a solver that is not there proves nothing', async () => {

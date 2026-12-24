@@ -102,9 +102,9 @@ export async function proveFile(repo: string, file: string, limitMs = LIMIT_MS, 
   const child = (start: number): Promise<void> => new Promise((finish) => {
     const p = spawn(process.execPath, ['--experimental-transform-types', '--disable-warning=ExperimentalWarning', SELF, '--child', tools, path, String(start)],
       { detached: true, env: { Z3: join(tools, 'z3'), TMPDIR: tmpdir() }, stdio: ['ignore', 'pipe', 'pipe'] }); // no secret reaches it
-    let buffer = '', stderr = '', late = false, since = performance.now();
-    const stop = (): void => { late = true; if (p.pid !== undefined) try { process.kill(-p.pid, 'SIGKILL'); } catch (e) { stderr += ` ${String(e)}`; } };
-    let timer = setTimeout(stop, limitMs);
+    let buffer = '', stderr = '', late = false, since = performance.now(), wait = Math.max(limitMs, LIMIT_MS); // to start; then a function's own
+    const stop = (): void => { late = true; try { process.kill(-(p.pid ?? Number.NaN), 'SIGKILL'); } catch { p.kill('SIGKILL'); } };
+    let timer = setTimeout(stop, wait);
     p.stderr.on('data', (d: Buffer) => { stderr = (stderr + d.toString()).slice(-600); });
     p.stdout.on('data', (d: Buffer) => {
       buffer += d.toString();
@@ -112,16 +112,17 @@ export async function proveFile(repo: string, file: string, limitMs = LIMIT_MS, 
         const said = parseJson(buffer.slice(0, cut)) as Said;
         buffer = buffer.slice(cut + 1);
         if (said.names) names = said.names;
-        else { add(said.status ?? 'cannot-read', said.detail ?? '', said.ms ?? 0); since = performance.now(); }
+        else add(said.status ?? 'cannot-read', said.detail ?? '', said.ms ?? 0);
+        since = performance.now();
         clearTimeout(timer);
-        timer = setTimeout(stop, limitMs);
+        timer = setTimeout(stop, wait = limitMs);
       }
     });
     p.on('close', (code) => {
       clearTimeout(timer);
       const whole = names.length === 0, unfinished = whole ? done.length === 0 : done.length < names.length;
       if (!unfinished) { finish(); return; }
-      if (late) add('out-of-time', `no answer in ${limitMs} ms; say less in the contract or bound the inputs`, Math.round(performance.now() - since));
+      if (late) add('out-of-time', `no answer in ${wait} ms; say less in the contract or bound the inputs`, Math.round(performance.now() - since));
       else add('cannot-read', `the prover stopped (exit ${code}): ${stderr.trim()}`, 0);
       if (!whole && done.length < names.length) void child(done.length).then(finish);
       else finish();
