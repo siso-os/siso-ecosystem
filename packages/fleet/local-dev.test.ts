@@ -28,7 +28,7 @@ test('runLocalTry forwards target and extra args to siso-grade and reports usage
 test('test-fast runs the tests it finds and leaves the slow ones out', (t) => {
   const root = makeTmp(t, 'test-fast'), context = process.env['NODE_TEST_CONTEXT'];
   const saysItRan = "import { writeFileSync } from 'node:fs'; import { basename } from 'node:path'; writeFileSync(`ran/${basename(import.meta.url)}`, '');";
-  const slow = ['test/survivors-and-locks.test.ts', 'packages/formal/ledger-quint.test.ts', 'packages/deploy/deploy.test.ts', 'packages/db/pool.test.ts',
+  const slow = ['test/survivors-and-locks.test.ts', 'packages/deploy/deploy.test.ts', 'packages/db/pool.test.ts',
     'bin/siso-agent-exec.test.ts', 'test/hooks-45.test.ts'];
   put(root, Object.fromEntries([['package.json', { type: 'module' }], ['ran/.keep', ''], ...[...slow, 'test/quick.test.ts'].map((f) => [f, saysItRan])]));
   delete process.env['NODE_TEST_CONTEXT']; // with it a nested `node --test` runs nothing
