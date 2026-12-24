@@ -531,6 +531,56 @@
       "author": "bedrock planter (the future killer must be another family)"
     },
     {
+      "id": "M-ONE-NODE-CUT",
+      "invariant": "tools.siso-test",
+      "file": "packages/testloop/exec.ts",
+      "search": "exit.cut === true && events.length > 0 ?",
+      "replace": "false ?",
+      "test": "node --test packages/testloop/one-node.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
+      "id": "M-ONE-NODE-EXIT",
+      "invariant": "tools.siso-test",
+      "file": "packages/testloop/exec.ts",
+      "search": "exit.code !== 0 && ![...slots.values()]",
+      "replace": "false && ![...slots.values()]",
+      "test": "node --test packages/testloop/one-node.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
+      "id": "M-ONE-NODE-NONE",
+      "invariant": "tools.siso-test",
+      "file": "packages/testloop/exec.ts",
+      "search": "s.empty || exit.cut === true ?",
+      "replace": "s.empty ?",
+      "test": "node --test packages/testloop/one-node.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
+      "id": "M-ONE-NODE-LEFT",
+      "invariant": "tools.siso-test",
+      "file": "packages/testloop/exec.ts",
+      "search": "      killGroup(); // reap anything the run left behind in its group\n",
+      "replace": "",
+      "test": "node --test packages/testloop/one-node.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
+      "id": "M-ONE-NODE-TWO",
+      "invariant": "tools.siso-test",
+      "file": "packages/testloop/exec.ts",
+      "search": "...(alone ? [] : ['--test'])",
+      "replace": "'--test'",
+      "test": "node --test packages/testloop/one-node.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
       "id": "M-T01",
       "invariant": "tools.siso-test",
       "file": "packages/testloop/exec.ts",

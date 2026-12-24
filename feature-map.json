@@ -654,9 +654,14 @@
         "bin/siso-test.ts",
         "packages/testloop/**"
       ],
-      "verifier": "node --test test/siso-test.test.ts",
+      "verifier": "node --test test/siso-test.test.ts packages/testloop/one-node.test.ts",
       "planted": [
         "M-T01",
+        "M-ONE-NODE-CUT",
+        "M-ONE-NODE-EXIT",
+        "M-ONE-NODE-NONE",
+        "M-ONE-NODE-LEFT",
+        "M-ONE-NODE-TWO",
         "M-W09"
       ]
     },

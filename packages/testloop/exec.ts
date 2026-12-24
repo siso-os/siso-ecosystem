@@ -1,4 +1,4 @@
-// One node --test invocation (sharded or isolated), optionally traced via ftrace or node:fs hook.
+// One run of test files (one file in a process of its own, or a shard in one process), optionally traced via ftrace or node:fs hook.
 // Pins TZ=UTC, strips NODE_TEST_CONTEXT, kills the process group at cap; skip/todo/empty/crash are red.
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -20,7 +20,8 @@ export interface Invoked {
   readonly results: readonly FileResult[]; readonly startedAt: number; readonly wallMs: number;
   readonly trace: string | null; readonly tail: string; readonly envKeys?: readonly string[];
 }
-export interface Exit { readonly code: number | null; readonly signal: string | null; readonly timedOut: boolean }
+/** `cut`: node never said that the run was over. A test that ends the process with exit 0 takes the tests after it along. */
+export interface Exit { readonly code: number | null; readonly signal: string | null; readonly timedOut: boolean; readonly cut?: boolean }
 /** Every test process and its node children compile Node's TypeScript stripper (SWC as wasm) with Liftoff only: a short
  *  process never repays TurboFan's tier-up (siso-gates --help 262 -> 135 ms; suite -11% CPU). NODE_OPTIONS refuses the flag.
  *  Node 22 only: Node 24's compile cache (COMPILE_CACHE) keeps the stripped output itself, which the flag only slows
@@ -88,7 +89,7 @@ export function attribute(inv: Invocation, root: string, events: readonly TestEv
   const orphan: string[] = [];
   const [only = ''] = inv.files, alone = inv.files.length === 1 ? slots.get(only) : undefined;
   for (const e of events) {
-    if (e.t === 'out') continue;
+    if (e.t === 'out' || e.t === 'end') continue;
     const rel = e.file ? relative(root, e.file) : '';
     const file = rel && !rel.startsWith('..') && !isAbsolute(rel) ? rel.split(sep).join('/') : e.name;
     // Run alone, a file answers for every test that ran, also those of a test file it imports: one skipped there is a hole in this run.
@@ -98,7 +99,7 @@ export function attribute(inv: Invocation, root: string, events: readonly TestEv
       continue;
     }
     if (e.nesting === 0) slot.ms += e.ms;
-    const standIn = e.nesting === 0 && e.name === file;
+    const standIn = e.nesting === 0 && (e.name === file || e.name === e.file);
     if (e.t === 'fail') {
       slot.failed = true;
       if (!e.suite && !standIn) slot.counts.fail++;
@@ -110,14 +111,16 @@ export function attribute(inv: Invocation, root: string, events: readonly TestEv
     else slot.counts.pass++;
   }
   const blame = exit.timedOut ? `killed at the hard cap (${wallMs} ms)` : orphan.length ? `unattributed failure: ${orphan.join('; ')}`
-    : exit.code !== 0 && ![...slots.values()].some((s) => s.failed) ? `node exited ${String(exit.code ?? exit.signal)} with no failing test event (a crash, a hang or a reporter error)` : '';
+    : exit.code !== 0 && ![...slots.values()].some((s) => s.failed)
+      ? `node exited ${String(exit.code ?? exit.signal)} with no failing test event (a crash, a hang or a reporter error)`
+      : exit.cut === true && events.length > 0 ? 'the process ended before all its tests were done' : '';
   return inv.files.map((file) => {
     const s = slots.get(file);
     if (!s) return { file, ok: false, counts: { pass: 0, fail: 0, skip: 0, todo: 0 }, ms: 0, errors: ['no slot'] };
     const errors = [...s.errors];
     if (blame) errors.push(blame);
     const ran = s.counts.pass + s.counts.fail + s.counts.skip + s.counts.todo;
-    if (!s.failed && ran === 0) errors.push(s.empty ? 'no test registered: a vacuous green is red' : 'no result reported for this file');
+    if (!s.failed && ran === 0) errors.push(s.empty || exit.cut === true ? 'no test registered, or none was done when the process ended: a vacuous green is red' : 'no result reported for this file');
     if (s.counts.skip || s.counts.todo) errors.push(`${s.counts.skip} skipped, ${s.counts.todo} todo: not a clean green`);
     return { file, ok: errors.length === 0, counts: s.counts, ms: Math.round(inv.files.length === 1 ? wallMs : s.ms), errors };
   });
@@ -132,9 +135,11 @@ export function invoke(inv: Invocation, o: InvokeOptions): Promise<Invoked> {
   const useJs = !tracer && Boolean(o.jsTraceHook);
   const envFile = join(dir, 'env.ndjson');
   const capture = tracer && o.envTrace;
+  // A file that runs alone is started itself. With --test node starts a second node for it, only to read its events and pass them on.
+  const alone = inv.isolation === 'process' && inv.files.length === 1;
   const nodeArgs = [
     ...(capture ? ['--import', join(import.meta.dirname, 'env-trace-hook.ts')] : []),
-    ...(useJs && o.jsTraceHook ? ['--import', o.jsTraceHook] : []), '--test', `--test-timeout=${o.timeoutMs}`,
+    ...(useJs && o.jsTraceHook ? ['--import', o.jsTraceHook] : []), ...(alone ? [] : ['--test']), `--test-timeout=${o.timeoutMs}`,
     `--test-reporter=${o.reporter}`, `--test-reporter-destination=${eventsFile}`,
     ...(inv.isolation === 'none' ? [`${isolationFlag()}=none`] : []), ...inv.files,
   ];
@@ -170,7 +175,7 @@ export function invoke(inv: Invocation, o: InvokeOptions): Promise<Invoked> {
       const trace = (o.tracer || useJs) && existsSync(traceFile) ? readFileSync(traceFile, 'utf8') : null;
       const names = capture && existsSync(envFile) ? readEnvTrace(envFile) : undefined;
       rmSync(dir, { recursive: true, force: true });
-      const results = attribute(inv, o.root, events, { code, signal, timedOut }, wallMs);
+      const results = attribute(inv, o.root, events, { code, signal, timedOut, cut: !events.some((e) => e.t === 'end') }, wallMs);
       done({ results, startedAt, wallMs, trace, tail, ...(names ? { envKeys: names } : {}) });
     };
     child.on('error', (e) => finish(null, e.message));

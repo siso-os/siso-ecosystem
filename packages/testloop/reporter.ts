@@ -1,6 +1,7 @@
 // A node:test reporter that writes one JSON line per finished test or suite (and per output line under process
-// isolation), so the runner can attribute every result to its file in either isolation mode. node loads it through
-// --test-reporter; the runner never imports it. Fields: t pass|fail|out, file, name, nesting, suite, ms, skip, todo, msg.
+// isolation), so the runner can attribute every result to its file in either isolation mode, and a last line when node says the
+// run is over. node loads it through --test-reporter; the runner never imports it. Fields: t pass|fail|out|end, file,
+// name, nesting, suite, ms, skip, todo, msg.
 import { Transform } from 'node:stream';
 import type { TransformCallback } from 'node:stream';
 
@@ -13,6 +14,7 @@ export function eventLine(event: unknown): string {
   const type = text(e['type']);
   const d = rec(e['data']);
   if (type === 'test:stdout' || type === 'test:stderr') return `${JSON.stringify({ t: 'out', file: text(d['file']), msg: text(d['message']) })}\n`;
+  if (type === 'test:summary') return `${JSON.stringify({ t: 'end' })}\n`;
   if (type !== 'test:pass' && type !== 'test:fail') return '';
   const details = rec(d['details']);
   const err = rec(details['error']);

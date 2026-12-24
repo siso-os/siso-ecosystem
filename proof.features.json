@@ -1060,12 +1060,14 @@
    "paths": [
     "bin/siso-test.ts",
     "packages/testloop/**",
-    "test/siso-test.test.ts"
+    "test/siso-test.test.ts",
+    "packages/testloop/one-node.test.ts"
    ],
    "verifier": [
     "node",
     "--test",
-    "test/siso-test.test.ts"
+    "test/siso-test.test.ts",
+    "packages/testloop/one-node.test.ts"
    ],
    "planted": [
     {
@@ -1073,6 +1075,36 @@
      "file": "packages/testloop/exec.ts",
      "from": "    if (s.counts.skip || s.counts.todo) errors.push(",
      "to": "    if (false) errors.push("
+    },
+    {
+     "id": "M-ONE-NODE-CUT",
+     "file": "packages/testloop/exec.ts",
+     "from": "exit.cut === true && events.length > 0 ?",
+     "to": "false ?"
+    },
+    {
+     "id": "M-ONE-NODE-EXIT",
+     "file": "packages/testloop/exec.ts",
+     "from": "exit.code !== 0 && ![...slots.values()]",
+     "to": "false && ![...slots.values()]"
+    },
+    {
+     "id": "M-ONE-NODE-NONE",
+     "file": "packages/testloop/exec.ts",
+     "from": "s.empty || exit.cut === true ?",
+     "to": "s.empty ?"
+    },
+    {
+     "id": "M-ONE-NODE-LEFT",
+     "file": "packages/testloop/exec.ts",
+     "from": "      killGroup(); // reap anything the run left behind in its group\n",
+     "to": ""
+    },
+    {
+     "id": "M-ONE-NODE-TWO",
+     "file": "packages/testloop/exec.ts",
+     "from": "...(alone ? [] : ['--test'])",
+     "to": "'--test'"
     },
     {
      "id": "M-W09",
