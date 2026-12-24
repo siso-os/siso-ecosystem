@@ -1,0 +1,817 @@
+namespace op
+
+// What the slice, money, role, secret, flake and suppression gates want to know about one file (packages/scan/facts.ts): the
+// facts, not the verdict. The words they look for are the repo's own, from gates.config.json.
+
+@derive(std.Json)
+pub struct GateWords {
+    pub bundle_bytes: u64, pub max_text_bytes: u64, pub sleep_min_ms: u64
+    pub money: Vec<str>, pub not_amount: Vec<str>, pub money_marker: str
+    pub role_words: Vec<str>, pub role_names: Vec<str>, pub role_calls: Vec<str>, pub role_is: Vec<str>, pub role_hints: Vec<str>, pub role_marker: str
+    /// A role beside one of these words is a machine's or an element's, not a person's.
+    pub role_not: Vec<str>
+    /// How many bits a character of a value has to carry before a credential field with it is one.
+    pub secret_bits: f64
+    pub fake_clocks: Vec<str>, pub secret_marker: str, pub creator_salt: str, pub creators: Vec<str>, pub creators_everywhere: bool
+    /// Retired claims by the plain text each needs: claim, then ways, then every run of one way. JavaScript asks the claim's own pattern.
+    pub claims: Vec<Vec<Vec<str>>>
+    /// For each claim a pattern that finds at least what its own finds, or nothing when there is none.
+    pub loose: Vec<str>
+    pub hosts: Vec<str>
+    /// A folder with the ast-grep rules, or nothing.
+    pub rules: str
+}
+
+pub struct FactRx { priv bits: f64, priv zod: regex.Matcher, priv int: regex.Matcher, priv parse_float: regex.Matcher, priv to_fixed: regex.Matcher, priv left_op: regex.Matcher, priv left_set: regex.Matcher, priv right_op: regex.Matcher, priv after_paren: regex.Matcher, priv ident: regex.Matcher, priv column: regex.Matcher, priv alter: regex.Matcher, priv ambient: regex.Matcher, priv host: regex.Matcher, priv dummy: regex.Matcher, priv link: regex.Matcher, priv reference: regex.Matcher, priv debt: regex.Matcher, priv loose: Vec<Option<regex.Matcher>> }
+
+pub struct GateFact { rule: str, line: u64, detail: str }
+
+struct ImportFact { spec: str, line: u64, types: bool, kind: str }
+
+/// Where each line starts, and which line a place is on.
+pub struct Lines { pub at: Vec<u64> }
+
+pub fn lines_of(s: [u8]) -> Lines { let l: Vec<u64> = [0]; for i in 0..s.len() { if s[i] == '\n' { l.push(i + 1) } }; Lines { at: move l } }
+
+pub fn Lines.of(l: Lines, at: u64) -> u64 {
+    let lo: u64 = 0
+    let hi = l.at.len()
+    while lo + 1 < hi { let m = (lo + hi) / 2; if l.at[m] <= at { lo = m } else { hi = m } }
+    lo + 1
+}
+
+fn line_text(s: [u8], l: Lines, line: u64) -> [u8] { let e = if line < l.at.len() { l.at[line] - 1 } else { s.len() }; s[l.at[line - 1]..e] }
+
+fn all_of(l: Vec<str>) -> str { std.text.join(l, "") }
+
+fn among(l: [str], w: str) -> bool { for x in l { if x == w { return true } }; false }
+
+pub fn new_fact_rx(k: GateWords) -> FactRx fails { Bad } {
+    let loose: Vec<Option<regex.Matcher>> = []
+    for p in k.loose { loose.push(if p == "" { .None } else { try { .Some(rx(p)?) } catch { Bad { .. } => .None } }) }
+    let name = r"[A-Za-z_$][\w$]*(?:\s*(?:\?\.|\.)\s*[A-Za-z_$][\w$]*)*"
+    let op = r"(?:\*\*|[*/+\-%])"
+    let kind = r"(real|float[48]?|double\s+precision|numeric|decimal|money)\b"
+    FactRx {
+        bits: k.secret_bits
+        zod: rx(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*:\s*z\s*\.\s*number\(\)((?:\s*\.\s*\w+\([^()]*\))*)")?
+        int: rx(r"\.\s*int\(\)")?
+        parse_float: rx(all_of([r"\bparseFloat\s*\(\s*(", name.clone(), ")"]))?
+        to_fixed: rx(all_of(["(", name.clone(), r")\s*\.\s*toFixed\s*\("]))?
+        left_op: rx(all_of(["(", name.clone(), r")\s*", op.clone(), r"=?\s*$"]))?
+        left_set: rx(all_of(["(", name.clone(), r")\s*[:=]\s*-?$"]))?
+        right_op: rx(all_of([r"^\s*", op.clone(), r"\s*(", name.clone(), ")"]))?
+        after_paren: rx(r"\)\s*(?:\*\*|[*/+\-%])\s*$")?
+        ident: rx(name)?
+        column: rx(all_of([r#"(?im)(?:^|[,(;]|\badd\s+column\s+(?:if\s+not\s+exists\s+)?)\s*"?([a-z_][a-z0-9_]*)"?\s+"#, kind.clone()]))?
+        alter: rx(all_of([r#"(?i)alter\s+column\s+"?([a-z_][a-z0-9_]*)"?\s+(?:set\s+data\s+)?type\s+"#, kind.clone()]))?
+        ambient: rx(r"\bDate\.now\s*\(|\bnew\s+Date\s*\(\s*\)|\bMath\.random\s*\(|\bperformance\.now\s*\(|\bprocess\.(?:env|argv|exit|cwd|hrtime)\b|\bcrypto\.randomUUID\s*\(|\bset(?:Timeout|Interval|Immediate)\s*\(")?
+        host: rx(r"(?i)^(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|[\w.-]*\.(?:test|example|invalid|local)|(?:[\w-]+\.)*example\.(?:com|org|net)|db|postgres|pg|host)$")?
+        dummy: rx(r"(?i)^(?:x+|\*+|\.+|password|passw0rd|postgres|secret|changeme|test|dummy|fake|example|placeholder|redacted)$|\$\{|<|your[_-]|example|dummy|fake|placeholder|redacted|xxxx")?
+        link: rx(r#"\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)"#)?
+        reference: rx(r"(?m)^\s*\[[^\]]+\]:\s*<?(\S+?)>?(?:\s|$)")?
+        loose: move loose
+        debt: rx(r"\bTicket:\s*\S|\bBug #\w+")?
+    }
+}
+
+/// The words of a name in lower case: payoutCents, PAYOUT_CENTS and payout-cents are payout and cents.
+fn words_of(n: [u8]) -> Vec<str> {
+    let out: Vec<str> = []
+    let w: Vec<u8> = []
+    for i in 0..n.len() + 1 {
+        let gap = i == n.len() || !(word_byte(n[i]) && n[i] != '_' && n[i] != '$')
+        if gap || i > 0 && big(n[i]) && w.len() > 0 && (!big(n[i - 1]) || i + 1 < n.len() && small(n[i + 1])) { if w.len() > 0 { out.push(std.text.from_utf8_lossy(w)); w.clear() } }
+        if !gap { w.push(low(n[i])) }
+    }
+    out
+}
+
+/// The last part of `a.b?.c`, trimmed.
+fn last_part(n: [u8]) -> [u8] {
+    let a: u64 = 0
+    for i in 0..n.len() { if n[i] == '.' { a = i + 1 } }
+    let e = back_over(n, n.len())
+    let b = over(n, a)
+    if b < e { n[b..e] } else { n[0..0] }
+}
+
+fn amount(k: GateWords, n: [u8]) -> bool {
+    let yes = false
+    for w in words_of(last_part(n)) { if k.not_amount.contains(w) { return false }; if k.money.contains(w) { yes = true } }
+    yes
+}
+
+/// At most 100 characters, trimmed, every run of spaces one space.
+fn short_text(s: [u8]) -> str {
+    let o = std.bytes.Bytes.new()
+    let n: u64 = 0
+    let i = over(s, 0)
+    let e = back_over(s, s.len())
+    while i < e && n < 100 {
+        if space(s[i]) { o.push_byte(' '); i = over(s, i); n += 1; continue }
+        let w = wide(s[i])
+        n += if w == 4 { 2 } else { 1 }
+        for j in i..std.num.min(i + w, e) { o.push_byte(s[j]) }
+        i += w
+    }
+    std.text.from_utf8_lossy(o)
+}
+
+fn wide(c: u8) -> u64 { if c < 0xc0 { 1 } else if c < 0xe0 { 2 } else if c < 0xf0 { 3 } else { 4 } }
+
+/// How long JavaScript says a text is.
+fn js_len(s: [u8]) -> u64 { let n: u64 = 0; for c in s { if c < 0x80 || c >= 0xc0 { n += if c >= 0xf0 { 2 } else { 1 } } }; n }
+
+struct Found { imports: Vec<ImportFact>, bare: Vec<ImportFact>, dynamic: Vec<ImportFact>, required: Vec<ImportFact>, names: Vec<str>, defaults: Vec<str>, lists: Vec<str>, stars: Vec<str>, any: Vec<u64>, focused: Vec<GateFact>, skipped: Vec<GateFact>, todo: Vec<GateFact>, retry: Vec<GateFact>, timeouts: Vec<GateFact>, sleeps: Vec<GateFact>, from: u64, list_from: u64 }
+
+/// The text between the quote at `q` and the next one like it, when that is near.
+fn near_text(c: [u8], s: [u8], q: u64) -> Option<str> {
+    let e = std.bytes.find_byte(c, q + 1, c.len(), c[q])
+    if e == c.len() || e - q > 400 { .None } else { .Some(said_as(s, q + 1, e)) }
+}
+
+fn is_quote(c: u8) -> bool { c == '"' || c == '\'' || c == '`' }
+
+/// The word at i, up to a character no regex word has.
+fn word_end(c: [u8], i: u64) -> u64 { let k = i; while k < c.len() && regex_word(c[k]) { k += 1 }; k }
+
+fn import_from(c: [u8], s: [u8], l: Lines, i: u64, e: u64, mut f: Found) {
+    if i < f.from { return }
+    let k = over(c, e)
+    if k == e { return }
+    let types = false
+    if holds_at(c, k, "type") && k + 4 < c.len() && space(c[k + 4]) { types = true; k = over(c, k + 4) }
+    let a = k
+    while k < c.len() {
+        let y = c[k]
+        if y == 'f' && holds_at(c, k, "from") && (k == 0 || !regex_word(c[k - 1])) {
+            let q = over(c, k + 4)
+            if byte_at(c, q) == '\'' || byte_at(c, q) == '"' {
+                f.from = q + 1
+                if near_text(c, s, q) is .Some(spec) { f.imports.push(ImportFact { spec: move spec, line: l.of(i), types: types || all_types(c[a..k]), kind: if c[i] == 'e' { "export" } else { "import" } }) }
+                return
+            }
+        }
+        if !(word_byte(y) || y == '*' || y == '{' || y == '}' || y == ',' || space(y)) { return }
+        k += 1
+    }
+}
+
+/// `{ type A, type B }`: every name in the braces is a type, and nothing stands before them.
+fn all_types(n: [u8]) -> bool {
+    if std.bytes.find_byte(n, 0, n.len(), '{') == n.len() { return false }
+    let a = over(n, 0)
+    let e = name_end(n, a)
+    if e > a && byte_at(n, over(n, e)) == ',' { return false }
+    for part in said_as(n, 0, n.len()).replace("{", "").replace("}", "").split(",") { let t = part.trim(); if t != "" && !t.starts_with("type ") { return false } }
+    true
+}
+
+fn reference(c: [u8], s: [u8], l: Lines, i: u64, q: u64, kind: str, mut out: Vec<ImportFact>) {
+    if !is_quote(byte_at(c, q)) { return }
+    if near_text(c, s, q) is .Some(spec) { if !spec.contains("$${") { out.push(ImportFact { spec: move spec, line: l.of(i), types: false, kind: kind.clone() }) } }
+}
+
+/// Past `w` and the space after it, or where it was.
+fn past_word(c: [u8], i: u64, w: str) -> u64 { let e = i + w.len(); if holds_at(c, i, w) && space(byte_at(c, e)) { over(c, e) } else { i } }
+
+fn exported(c: [u8], i: u64, e: u64, mut f: Found) {
+    let k = over(c, e)
+    if k == e { return }
+    let y = byte_at(c, k)
+    if y == '*' {
+        let p = over(c, k + 1)
+        let name = "*"
+        if holds_at(c, p, "as") && space(byte_at(c, p + 2)) { let a = over(c, p + 2); let b = name_end(c, a); if b > a { name = said_as(c, a, b); p = over(c, b) } }
+        if holds_at(c, p, "from") && !regex_word(byte_at(c, p + 4)) { f.stars.push(move name) }
+        return
+    }
+    let open = if holds_at(c, k, "type") && space(byte_at(c, k + 4)) { over(c, k + 4) } else { k }
+    if byte_at(c, open) == '{' {
+        let to = std.bytes.find_byte(c, open, c.len(), '}')
+        if to == c.len() || i < f.list_from { return }
+        f.list_from = to + 1
+        for part in said_as(c, open + 1, to).split(",") {
+            let p: [u8] = part
+            let a = past_word(p, over(p, 0), "type")
+            let b = back_over(p, p.len())
+            // the name after the last ` as `
+            for j in a..b { if j > a && space(p[j - 1]) && holds_at(p, j, "as") && space(byte_at(p, j + 2)) && over(p, j + 2) < b { a = over(p, j + 2) } }
+            if a < b { f.lists.push(said_as(p, a, b)) }
+        }
+        return
+    }
+    if holds_at(c, k, "default") && !regex_word(byte_at(c, k + 7)) {
+        let p = over(c, k + 7)
+        let named = false
+        if p > k + 7 { p = past_word(c, p, "async"); for w in ["function", "class", "abstract"] { let q = past_word(c, p, w); if q > p && q < k + 47 && word_byte(byte_at(c, q)) { named = true } } }
+        if !named { f.defaults.push("default") }
+    }
+    let p = k
+    for w in ["declare", "default", "async", "abstract"] { p = past_word(c, p, w) }
+    for w in ["function*", "function", "class", "const", "let", "var", "type", "interface", "enum", "namespace"] {
+        let q = past_word(c, p, w)
+        if q > p && word_byte(byte_at(c, q)) { f.names.push(said_as(c, q, name_end(c, q))); return }
+    }
+}
+
+/// `120`, `2 * 60 * 1000`: the value, when that is all there is between a and e.
+fn number_value(c: [u8], a: u64, e: u64) -> Option<u64> {
+    let all: u64 = 1
+    let k = over(c, a)
+    while true {
+        if k >= e || c[k] < '0' || c[k] > '9' { return .None }
+        let v: u64 = 0
+        while k < e && (c[k] >= '0' && c[k] <= '9' || c[k] == '_') { if c[k] != '_' && v < 1000000000000 { v = v * 10 + (c[k] - '0').to_u64() }; k += 1 }
+        all = if v > 0 && all > 1000000000000000 / v { 1000000000000000 } else { all * v }
+        k = over(c, k)
+        if k >= e { return .Some(all) }
+        if c[k] != '*' { return .None }
+        k = over(c, k + 1)
+    }
+    .None
+}
+
+/// How long `setTimeout(…, n)` waits, when it is a number.
+fn waits(c: [u8], from: u64) -> Option<u64> {
+    let args: Vec<Span2> = []
+    let depth: u64 = 0
+    let a = from
+    for j in from..std.num.min(c.len(), from + 2000) {
+        let y = c[j]
+        if y == '(' || y == '[' || y == '{' { depth += 1 }
+        else if y == ')' || y == ']' || y == '}' { if depth == 0 { args.push(Span2 { a, b: j }); break }; depth -= 1 }
+        else if y == ',' && depth == 0 { args.push(Span2 { a, b: j }); a = j + 1 }
+    }
+    if args.len() == 0 { return .None }
+    let first = number_value(c, args[0].a, args[0].b)
+    if first is .Some(_) || args.len() == 1 { return first }
+    number_value(c, args[1].a, args[1].b)
+}
+
+/// `t.skip(` under a condition is a runtime skip, which is allowed.
+fn skips_when(c: [u8], dot: u64) -> bool {
+    let e = back_over(c, dot)
+    let a = e
+    while a > 0 && regex_word(c[a - 1]) { a -= 1 }
+    let w = c[a..e]
+    if !(is(w, "t") || is(w, "ctx") || is(w, "context")) || a > 0 && (c[a - 1] == '$' || c[a - 1] == '.') { return false }
+    let from = if dot > 400 { dot - 400 } else { 0 }
+    let b = a
+    while b > from && c[b - 1] != ';' && c[b - 1] != '}' { b -= 1 }
+    let z = back_over(c, a)
+    if z > b && c[z - 1] == '?' || z > b + 1 && (c[z - 1] == '&' && c[z - 2] == '&' || c[z - 1] == '|' && c[z - 2] == '|') { return true }
+    for i in b..a { if c[i] == 'i' && holds_at(c, i, "if") && (i == b || !regex_word(c[i - 1])) && byte_at(c, over(c, i + 2)) == '(' { return true } }
+    false
+}
+
+fn escape_hit(c: [u8], l: Lines, a: u64, e: u64, rule: str, mut out: Vec<GateFact>) { out.push(GateFact { rule: rule.clone(), line: l.of(a), detail: "test escape: ${short_text(c[a..e])}" }) }
+
+/// `only: true`, `skip: true` or `skip: 'why'` after the word that ends at e: where the value ends.
+fn turned_on(c: [u8], e: u64, words: bool) -> Option<u64> {
+    let k = over(c, e)
+    if byte_at(c, k) != ':' { return .None }
+    let v = over(c, k + 1)
+    if holds_at(c, v, "true") && !regex_word(byte_at(c, v + 4)) { return .Some(v + 4) }
+    if words && is_quote(byte_at(c, v)) { return .Some(v + 1) }
+    .None
+}
+
+fn fact_word(c: [u8], s: [u8], l: Lines, k: GateWords, i: u64, e: u64, for_test: bool, mut f: Found) {
+    let w = c[i..e]
+    let o = over(c, e)
+    let next = byte_at(c, o)
+    match w[0] {
+        'i' => {
+            if is(w, "import") {
+                import_from(c, s, l, i, e, mut f)
+                if next == '\'' || next == '"' { reference(c, s, l, i, o, "import", mut f.bare) }
+                else if next == '(' { reference(c, s, l, i, over(c, o + 1), "dynamic", mut f.dynamic) }
+            }
+        }
+        'e' => { if is(w, "export") { import_from(c, s, l, i, e, mut f); exported(c, i, e, mut f) } }
+        'r' => { if is(w, "require") && next == '(' { reference(c, s, l, i, over(c, o + 1), "require", mut f.required) } }
+        'a' => { if is(w, "any") { let q = back_over(c, i); if q < i && q >= 2 && holds_at(c, q - 2, "as") && (q == 2 || !regex_word(c[q - 3])) { f.any.push(q - 2) } } }
+        _ => {}
+    }
+    if !for_test { return }
+    let dot = i > 0 && c[i - 1] == '.'
+    if is(w, "only") || is(w, "skip") || is(w, "todo") {
+        let at = if dot { i - 1 } else { i }
+        let end: u64 = 0
+        if dot && next == '(' { end = o + 1 } else if turned_on(c, e, !is(w, "only")) is .Some(z) { end = z; at = i }
+        if end > 0 {
+            if is(w, "only") { escape_hit(c, l, at, end, "suppress/focused-test", mut f.focused) }
+            else if is(w, "todo") { escape_hit(c, l, at, end, "suppress/todo-test", mut f.todo) }
+            else if !(at < i && skips_when(c, at)) { escape_hit(c, l, at, end, "suppress/skipped-test", mut f.skipped) }
+        }
+    }
+    if next == '(' {
+        if is(w, "fit") || is(w, "fdescribe") { escape_hit(c, l, i, o + 1, "suppress/focused-test", mut f.focused) }
+        if is(w, "xit") || is(w, "xdescribe") || is(w, "xtest") { escape_hit(c, l, i, o + 1, "suppress/skipped-test", mut f.skipped) }
+        if is(w, "retryTimes") || is(w, "retries") && dot { let a = if is(w, "retries") { i - 1 } else { i }; f.retry.push(GateFact { rule: "flaky/retry", line: l.of(a), detail: "retry hides flakes: ${short_text(c[a..o + 1])}" }) }
+        if is(w, "setTimeout") && waits(c, o + 1) is .Some(ms) { if ms >= k.sleep_min_ms { f.timeouts.push(GateFact { rule: "flaky/fixed-sleep", line: l.of(i), detail: "setTimeout waits a fixed $ms ms (limit ${k.sleep_min_ms} ms)" }) } }
+        if is(w, "sleep") || is(w, "delay") || is(w, "waitForTimeout") {
+            let z = std.bytes.find_byte(c, o, c.len(), ')')
+            if number_value(c, o + 1, z) is .Some(ms) && z < c.len() && ms >= k.sleep_min_ms { f.sleeps.push(GateFact { rule: "flaky/fixed-sleep", line: l.of(i), detail: "${said_as(w, 0, w.len())} waits a fixed $ms ms (limit ${k.sleep_min_ms} ms)" }) }
+        }
+    }
+    if next == ':' && (is(w, "retry") || is(w, "retries")) {
+        let v = over(c, o + 1)
+        let z = word_end(c, v)
+        let off = z <= o + 13 && (is(c[v..z], "false") || is(c[v..z], "0") || is(c[v..z], "null") || is(c[v..z], "undefined"))
+        if !off { f.retry.push(GateFact { rule: "flaky/retry", line: l.of(i), detail: "retry hides flakes: ${short_text(c[i..o + 1])}" }) }
+    }
+}
+
+fn silenced(s: [u8], b: Blanked, l: Lines, x: FactRx, mut out: Vec<GateFact>) {
+    for (a, e) in b.comments {
+        let i = a
+        while i < e {
+            let y = s[i]
+            let rule = ""
+            let n: u64 = 0
+            if y == '@' && holds_at(s, i, "@ts-") {
+                for w in ["ignore", "nocheck", "expect-error"] { if holds_at(s, i + 4, w) && !regex_word(byte_at(s, i + 4 + w.len())) { n = 4 + w.len(); rule = if w == "ignore" { "suppress/ts-ignore" } else if w == "nocheck" { "suppress/ts-nocheck" } else { "suppress/ts-expect-error-bare" } } }
+            } else if (y == 'e' || y == 'o' || y == 'b') && (i == 0 || !regex_word(s[i - 1])) {
+                for w in ["eslint-disable", "oxlint-disable", "biome-ignore"] { if holds_at(s, i, w) && !regex_word(byte_at(s, i + w.len())) { n = w.len(); rule = "suppress/lint-disable" } }
+            }
+            if n == 0 { i += 1; continue }
+            let line = l.of(i)
+            let t = line_text(s, l, line)
+            i += n
+            if rule == "suppress/ts-expect-error-bare" { if !x.debt.is_match_bytes_at(t, 0) { out.push(GateFact { rule: move rule, line, detail: "expect-error with no Ticket: or Bug #: ${short_text(t)}" }) } }
+            else { out.push(GateFact { rule: move rule, line, detail: short_text(t) }) }
+        }
+    }
+}
+
+/// A line that may hold a decimal, parseFloat, toFixed or z.number().
+fn money_line(k: GateWords, x: FactRx, raw: [u8]) -> Option<(str, str)> {
+    let t = std.text.from_utf8_lossy(raw)
+    let d: [u8] = t
+    if t.contains("number()") { for m in x.zod.captures_all(t) {
+        let n = m.text(t, 1) ?? ""
+        let more = m.text(t, 2) ?? ""
+        if amount(k, n) && !x.int.is_match_bytes_at(more, 0) { return .Some(("money/zod-float", "$n is z.number() without .int()")) }
+    } }
+    if t.contains("parseFloat") { for m in x.parse_float.captures_all(t) { let n = m.text(t, 1) ?? ""; if amount(k, n) { return .Some(("money/parse-float", "$n goes through parseFloat")) } } }
+    if t.contains("toFixed") { for m in x.to_fixed.captures_all(t) { let n = m.text(t, 1) ?? ""; if amount(k, n) { return .Some(("money/to-fixed", "$n goes through toFixed")) } } }
+    let i: u64 = 0
+    while i < d.len() {
+        let digit = d[i] >= '0' && d[i] <= '9'
+        if !digit && d[i] != '.' { i += 1; continue }
+        if i > 0 && (word_byte(d[i - 1]) || d[i - 1] == '.') { i += 1; continue }
+        let p = digits(d, i)
+        let e = digits(d, p + 1)
+        if byte_at(d, p) != '.' || e == p + 1 { i = if p > i { p } else { i + 1 }; continue }
+        if byte_at(d, e) == 'e' || byte_at(d, e) == 'E' { let q = e + 1; if byte_at(d, q) == '+' || byte_at(d, q) == '-' { q += 1 }; let z = digits(d, q); if z > q { e = z } }
+        if regex_word(byte_at(d, e)) || byte_at(d, e) == '.' { i = e; continue }
+        let before = said_as(d, 0, i)
+        let after = said_as(d, e, d.len())
+        let who = ""
+        if x.left_op.captures(before) is .Some(m) { who = m.text(before, 1) ?? "" }
+        if who == "" { if x.left_set.captures(before) is .Some(m) { who = m.text(before, 1) ?? "" } }
+        if who == "" { if x.right_op.captures(after) is .Some(m) { who = m.text(after, 1) ?? "" } }
+        if who == "" && x.after_paren.is_match_bytes_at(before, 0) { who = in_parens(k, x, before) }
+        if who != "" && amount(k, who) { return .Some(("money/float-arith", "$who meets decimal literal ${said_as(d, i, e)}")) }
+        i = e
+    }
+    .None
+}
+
+/// The first amount inside the last `(…)` of the text.
+fn in_parens(k: GateWords, x: FactRx, t: str) -> str {
+    let d: [u8] = t
+    let close = d.len()
+    while close > 0 && d[close - 1] != ')' { close -= 1 }
+    let depth: u64 = 0
+    let j = close
+    while j > 0 {
+        j -= 1
+        if d[j] == ')' { depth += 1 } else if d[j] == '(' { depth -= 1; if depth == 0 { for q in spans(x.ident, d[j + 1..close - 1]) { let n = d[j + 1 + q.lo..j + 1 + q.hi]; if amount(k, n) { return said_as(n, 0, n.len()) } }; return "" } }
+    }
+    ""
+}
+
+fn money_in_code(k: GateWords, x: FactRx, c: [u8], s: [u8], l: Lines, mut out: Vec<GateFact>) {
+    let i: u64 = 0
+    while i < c.len() {
+        let y = c[i]
+        let hint = y == '.' && byte_at(c, i + 1) >= '0' && byte_at(c, i + 1) <= '9' || y == 'p' && holds_at(c, i, "parseFloat") || y == 't' && holds_at(c, i, "toFixed") || y == 'n' && holds_at(c, i, "number()")
+        if !hint { i += 1; continue }
+        let line = l.of(i)
+        i = if line < l.at.len() { l.at[line] } else { c.len() }
+        if k.money_marker != "" && has_word(line_text(s, l, line), k.money_marker) { continue }
+        if money_line(k, x, line_text(c, l, line)) is .Some((rule, detail)) { out.push(GateFact { rule: rule.clone(), line, detail: detail.clone() }) }
+    }
+}
+
+const SQL_WORDS: [str; 11] = ["add", "alter", "column", "constraint", "check", "primary", "unique", "foreign", "create", "select", "returns"]
+
+/// SQL with its comments and quoted text turned to spaces; a body between dollar tags is code.
+pub fn blanked_sql(s: [u8]) -> Blanked {
+    let x = Lx { out: Blanked { code: s.to_vec(), comments: [], literals: [] }, frames: [], resume: [], trees: [], mode: .Code, jsx: false, i: 0 }
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s[i]
+        if c == '-' && byte_at(s, i + 1) == '-' { let e = std.bytes.find_byte(s, i, s.len(), '\n'); hide(mut x, i, e, false); i = e }
+        else if c == '/' && byte_at(s, i + 1) == '*' { let e = std.num.min(s.len(), next_of(s, i + 2, "*/") + 2); hide(mut x, i, e, false); i = e }
+        else if c == '\'' {
+            let j = i + 1
+            while j < s.len() { if s[j] == '\'' { if byte_at(s, j + 1) != '\'' { break }; j += 1 }; j += 1 }
+            hide(mut x, i + 1, std.num.min(j, s.len()), false)
+            i = j + 1
+        } else if c == '$' {
+            let e = i + 1
+            while e < s.len() && name_starts(s[e]) && s[e] != '$' { e += 1 }
+            if byte_at(s, e) != '$' || e >= i + 64 { i += 1; continue }
+            i = next_of(s, e + 1, s[i..e + 1]) + (e + 1 - i)
+        } else { i += 1 }
+    }
+    x.out
+}
+
+fn money_in_sql(k: GateWords, x: FactRx, c: [u8], s: [u8], l: Lines, mut out: Vec<GateFact>) {
+    let t = std.text.from_utf8_lossy(c)
+    let seen: Vec<u64> = []
+    for r in 0..2 {
+        for m in (if r == 0 { x.column.captures_all(t) } else { x.alter.captures_all(t) }) {
+            let col = m.text(t, 1) ?? ""
+            if among(SQL_WORDS, lowered(col)) || !amount(k, col) { continue }
+            let all = m.get(0) ?? { continue }
+            let line = l.of(all.hi - 1)
+            if seen.contains(line) || k.money_marker != "" && has_word(line_text(s, l, line), k.money_marker) { continue }
+            seen.push(line)
+            out.push(GateFact { rule: "money/sql-float-column", line, detail: "column $col is ${lowered(short_all(m.text(t, 2) ?? ""))}" })
+        }
+    }
+}
+
+fn short_all(s: str) -> str { short_text(s) }
+
+fn chain_byte(c: u8) -> bool { word_byte(c) || c == '.' || c == '?' }
+
+fn flat_back(c: [u8], e: u64) -> u64 { let k = e; while k > 0 && (c[k - 1] == ' ' || c[k - 1] == '\t') { k -= 1 }; k }
+
+/// The names joined by dots that end before `e`, or start at or after `a`.
+fn chain_before(c: [u8], e: u64) -> [u8] { let z = flat_back(c, e); let a = z; while a > 0 && chain_byte(c[a - 1]) { a -= 1 }; c[a..z] }
+
+fn chain_after(c: [u8], a: u64) -> [u8] { let b = flat(c, a); let e = b; while e < c.len() && chain_byte(c[e]) { e += 1 }; c[b..e] }
+
+fn literal_after(c: [u8], s: [u8], a: u64) -> Option<str> {
+    let k = flat(c, a)
+    if !is_quote(byte_at(c, k)) { return .None }
+    let e = std.bytes.find_byte(c, k + 1, c.len(), c[k])
+    if e == c.len() || std.bytes.find_byte(c, k + 1, e, '\n') < e { return .None }
+    .Some(said_as(s, k + 1, e))
+}
+
+fn literal_before(c: [u8], s: [u8], e: u64) -> Option<str> {
+    let k = flat_back(c, e)
+    if k == 0 || !is_quote(c[k - 1]) { return .None }
+    let a = k - 1
+    while a > 0 && c[a - 1] != c[k - 1] { if c[a - 1] == '\n' { return .None }; a -= 1 }
+    if a == 0 { .None } else { .Some(said_as(s, a, k - 1)) }
+}
+
+fn role_name(k: GateWords, id: [u8]) -> bool {
+    let last = id[0..0]
+    let a: u64 = 0
+    let all: Vec<str> = []
+    for i in 0..id.len() + 1 {
+        if i < id.len() && id[i] != '.' { continue }
+        let e = if i > a && i < id.len() && id[i - 1] == '?' { i - 1 } else { i }
+        if e > a { last = id[a..e]; for w in words_of(last) { all.push(w.clone()) } }
+        a = i + 1
+    }
+    let some = false
+    for w in words_of(last) { if k.role_words.contains(w) { some = true } }
+    if !some { return false }
+    for w in all { if k.role_not.contains(w) { return false } }
+    true
+}
+
+fn role_facts(k: GateWords, c: [u8], s: [u8], l: Lines, mut out: Vec<GateFact>) {
+    let hint = false
+    for w in k.role_hints { if has_word(c, w) { hint = true; break } }
+    if !hint { return }
+    let hits: Vec<(u64, u64, str)> = []
+    let i: u64 = 0
+    while i < c.len() {
+        let y = c[i]
+        if (y == '=' || y == '!') && byte_at(c, i + 1) == '=' {
+            let e = if byte_at(c, i + 2) == '=' { i + 3 } else { i + 2 }
+            let right = literal_after(c, s, e)
+            let after = right is .Some(_)
+            let said = if after { right } else { literal_before(c, s, i) }
+            if said is .Some(v) {
+                let id = if after { chain_before(c, i) } else { chain_after(c, e) }
+                let kind = false
+                for w in words_of(id) { if w == "role" || w == "kind" || w == "type" || w == "group" || w == "title" { kind = true } }
+                if role_name(k, id) || kind && k.role_names.contains(lowered(v)) { hits.push((0, i, "${said_as(id, 0, id.len())} compared to a role literal")) }
+            }
+            i = e
+            continue
+        }
+        if y == '.' || y == '?' && byte_at(c, i + 1) == '.' {
+            let a = over(c, if y == '?' { i + 2 } else { i + 1 })
+            let e = word_end(c, a)
+            let w = c[a..e]
+            let o = over(c, e)
+            if byte_at(c, o) == '(' && (is(w, "includes") || is(w, "some") || is(w, "every") || is(w, "has") || is(w, "indexOf") || is(w, "find")) {
+                let id = chain_before(c, i)
+                if role_name(k, id) || k.role_names.contains(lowered(literal_after(c, s, o + 1) ?? "")) { hits.push((1, i, "${said_as(id, 0, id.len())} searched for a role name")) }
+            }
+            i = std.num.max(i + 1, if y == '?' { i + 2 } else { i + 1 })
+            continue
+        }
+        if word_byte(y) {
+            let e = name_end(c, i)
+            if holds_at(c, i, "switch") && !regex_word(byte_at(c, i + 6)) {
+                let o = over(c, i + 6)
+                if byte_at(c, o) == '(' { let a = over(c, o + 1); let z = a; while z < c.len() && chain_byte(c[z]) { z += 1 }; if z > a && byte_at(c, over(c, z)) == ')' && role_name(k, c[a..z]) { hits.push((2, i, "switch on ${said_as(c, a, z)}")) } }
+            }
+            let done = false
+            for w in k.role_calls { if !done && holds_at(c, i, w) && byte_at(c, over(c, i + w.len())) == '(' { hits.push((3, i, w.clone())); done = true } }
+            for w in k.role_is { if !done && holds_at(c, i, w) && !regex_word(byte_at(c, i + w.len())) { hits.push((3, i, w.clone())); done = true } }
+            i = e
+            continue
+        }
+        i += 1
+    }
+    let seen: Vec<u64> = []
+    for turn in 0..4u64 { for (t, at, said) in hits {
+        if t != turn { continue }
+        let line = l.of(at)
+        if seen.contains(line) || k.role_marker != "" && has_word(line_text(s, l, line), k.role_marker) { continue }
+        seen.push(line)
+        out.push(GateFact { rule: "role-check", line, detail: said.clone() })
+    } }
+}
+
+fn run_of(s: [u8], i: u64, more: str) -> u64 {
+    let m: [u8] = more
+    let k = i
+    while k < s.len() && (regex_word(s[k]) && s[k] != '_' || std.bytes.find_byte(m, 0, m.len(), s[k]) < m.len()) { k += 1 }
+    k
+}
+
+const SECRET_KINDS: [str; 11] = ["private-key", "aws-access-key", "github-token", "slack-token", "stripe-live-key", "google-api-key", "anthropic-key", "openai-key", "jwt", "url-credentials", "generic-secret"]
+
+/// Where the credential that starts at i ends, for each shape that can start there.
+fn shaped(s: [u8], i: u64, edge: bool, x: FactRx, mut hits: Vec<(u64, u64, u64)>, past: [u64; 11]) {
+    match s[i] {
+        '-' => {
+            if i < past[0] || !holds_at(s, i, "-----BEGIN ") { return }
+            let k = i + 11
+            for w in ["RSA ", "EC ", "DSA ", "OPENSSH ", "PGP ", "ENCRYPTED "] { if holds_at(s, k, w) { k += w.len(); break } }
+            if !holds_at(s, k, "PRIVATE KEY") { return }
+            k += 11
+            if holds_at(s, k, " BLOCK-----") { k += 6 }
+            if holds_at(s, k, "-----") { hits.push((0, i, k + 5)) }
+        }
+        'A' => {
+            if edge && (holds_at(s, i, "AKIA") || holds_at(s, i, "ASIA") || holds_at(s, i, "ABIA") || holds_at(s, i, "ACCA")) {
+                let k = i + 4
+                while k < s.len() && k < i + 20 && (s[k] >= '0' && s[k] <= '9' || big(s[k])) { k += 1 }
+                if k == i + 20 && !regex_word(byte_at(s, k)) { hits.push((1, i, k)) }
+            }
+            if edge && holds_at(s, i, "AIza") { let k = run_of(s, i + 4, "_-"); if k == i + 39 { hits.push((5, i, k)) } }
+        }
+        'g' => {
+            if !edge { return }
+            if holds_at(s, i, "github_pat_") { let k = run_of(s, i + 11, "_"); if k >= i + 71 { hits.push((2, i, k)) }; return }
+            let c = byte_at(s, i + 2)
+            if holds_at(s, i, "gh") && byte_at(s, i + 3) == '_' && (c == 'p' || c == 'o' || c == 'u' || c == 's' || c == 'r') { let k = run_of(s, i + 4, ""); if k >= i + 40 && byte_at(s, k) != '_' { hits.push((2, i, k)) } }
+        }
+        'x' => { let c = byte_at(s, i + 3); if edge && holds_at(s, i, "xox") && byte_at(s, i + 4) == '-' && (c == 'a' || c == 'b' || c == 'p' || c == 'r' || c == 's') { let k = run_of(s, i + 5, "-"); if k >= i + 15 { hits.push((3, i, k)) } } }
+        'r' => { if edge && holds_at(s, i, "rk_live_") { let k = run_of(s, i + 8, ""); if k >= i + 28 { hits.push((4, i, k)) } } }
+        's' => {
+            if !edge { return }
+            if holds_at(s, i, "sk_live_") { let k = run_of(s, i + 8, ""); if k >= i + 28 { hits.push((4, i, k)) } }
+            if holds_at(s, i, "sk-ant-") { let k = run_of(s, i + 7, "_-"); if k >= i + 27 { hits.push((6, i, k)) } }
+            if holds_at(s, i, "sk-") { let a = if holds_at(s, i + 3, "proj-") { i + 8 } else { i + 3 }; let k = run_of(s, a, ""); if k >= a + 32 && byte_at(s, k) != '_' { hits.push((7, i, k)) } }
+        }
+        'e' => {
+            if !edge || !holds_at(s, i, "eyJ") { return }
+            let a = run_of(s, i + 3, "_-")
+            if a < i + 13 || byte_at(s, a) != '.' || !holds_at(s, a + 1, "eyJ") { return }
+            let b = run_of(s, a + 4, "_-")
+            if b < a + 14 || byte_at(s, b) != '.' { return }
+            let k = run_of(s, b + 1, "_-")
+            if k >= b + 11 { hits.push((8, i, k)) }
+        }
+        _ => {
+            if s[i] == ':' && holds_at(s, i, "://") && i >= past[9] && login(s, i, x) is .Some(k) { hits.push((9, i, k)) }
+            if i >= past[10] && valued(s, i, x) is .Some(k) { hits.push((10, i, k)) }
+        }
+    }
+}
+
+fn plain_url(c: u8) -> bool { !space(c) && c != '/' && c != ':' && c != '@' && !is_quote(c) }
+
+/// `://user:password@host`, unless the host is here or the password is a stand-in. Gives the end even then, as 0 hits.
+fn login(s: [u8], i: u64, x: FactRx) -> Option<u64> {
+    let a = i + 3
+    let u = a
+    while u < s.len() && plain_url(s[u]) { u += 1 }
+    if u == a || byte_at(s, u) != ':' { return .None }
+    let p = u + 1
+    while p < s.len() && plain_url(s[p]) { p += 1 }
+    if js_len(s[u + 1..p]) < 6 || byte_at(s, p) != '@' { return .None }
+    let h = p + 1
+    while h < s.len() && !space(s[h]) && s[h] != '/' && s[h] != ':' && s[h] != '?' && s[h] != '#' && !is_quote(s[h]) { h += 1 }
+    if h == p + 1 || x.host.is_match_bytes_at(s[p + 1..h], 0) || x.dummy.is_match_bytes_at(s[u + 1..p], 0) { return .None }
+    for c in s[u + 1..p] { if small(low(c)) { return .Some(h) } }
+    .None
+}
+
+/// `key: "value"` where the key says secret and the value looks random.
+fn valued(s: [u8], i: u64, x: FactRx) -> Option<u64> {
+    let q = flat(s, i + 1)
+    if byte_at(s, q) != '"' && byte_at(s, q) != '\'' { return .None }
+    let e = run_of(s, q + 1, "/+_=.-")
+    if e < q + 25 || byte_at(s, e) != '"' && byte_at(s, e) != '\'' { return .None }
+    let a = if i > 40 { i - 40 } else { 0 }
+    let z = flat_back(s, i)
+    if z > a && (s[z - 1] == '"' || s[z - 1] == '\'') { z -= 1 }
+    if z <= a || !key_ends(s[a..z]) { return .None }
+    let v = s[q + 1..e]
+    let plain = true
+    for c in v { if !(small(low(c)) || c == '_' || c == '.' || c == '/' || c == '-') { plain = false } }
+    if plain || x.dummy.is_match_bytes_at(v, 0) || entropy(v) < x.bits { .None } else { .Some(e + 1) }
+}
+
+fn key_ends(k: [u8]) -> bool {
+    for w in ["apikey", "api_key", "api-key", "secret", "token", "password", "passwd", "privatekey", "private_key", "private-key"] { if k.len() >= w.len() && same_low(k[k.len() - w.len()..k.len()], w) { return true } }
+    false
+}
+
+fn secret_facts(k: GateWords, x: FactRx, s: [u8], l: Lines, for_test: bool, mut out: Vec<GateFact>) {
+    let hits: Vec<(u64, u64, u64)> = []
+    let past: [u64; 11] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    for i in 0..s.len() {
+        let c = s[i]
+        if c != ':' && c != '=' && c != '-' && c != 'A' && c != 'g' && c != 'x' && c != 'r' && c != 's' && c != 'e' { continue }
+        let n = hits.len()
+        shaped(s, i, i == 0 || !regex_word(s[i - 1]), x, mut hits, past)
+        for h in n..hits.len() { past[hits[h].0] = hits[h].2 }
+    }
+    for kind in 0..11u64 { for (h, at, end) in hits {
+        if h != kind { continue }
+        let line = l.of(at)
+        if k.secret_marker != "" && has_word(line_text(s, l, line), k.secret_marker) { continue }
+        out.push(GateFact { rule: SECRET_KINDS[kind].clone(), line, detail: "${SECRET_KINDS[kind]}: ${js_len(s[at..end])} characters (value not shown)" })
+    } }
+    if (for_test || k.creators_everywhere) && k.creators.len() > 0 { creators(k, s, l, mut out) }
+}
+
+/// A token whose salted hash is on the list of real people.
+fn creators(k: GateWords, s: [u8], l: Lines, mut out: Vec<GateFact>) {
+    let known: std.Map<str, bool> = std.Map.new()
+    let i: u64 = 0
+    while i < s.len() {
+        let a = i
+        while i < s.len() && regex_word(s[i]) && s[i] != '_' { i += 1 }
+        if i == a { i += 1; continue }
+        let w = lowered(said_as(s, a, i))
+        let hit = false
+        if known.lookup(w) is .Some(y) { hit = y }
+        else {
+            let h = std.crypto.Sha256.new()
+            h.update(k.creator_salt)
+            h.update(w)
+            hit = k.creators.contains(hex_of(h.finish()))
+            known.insert(w.clone(), hit)
+        }
+        if hit { out.push(GateFact { rule: "real-creator", line: l.of(a), detail: "a real creator token in a test or fixture (name not shown)" }) }
+    }
+}
+
+fn link_facts(x: FactRx, s: [u8], l: Lines, mut out: Vec<(str, u64)>) {
+    let m = s.to_vec()
+    let fenced = false
+    for line in 1..l.at.len() + 1 {
+        let a = l.at[line - 1]
+        let t = line_text(s, l, line)
+        let b = over(t, 0)
+        let fence = holds_at(t, b, "```") || holds_at(t, b, "~~~")
+        if fence { fenced = !fenced }
+        if fence || fenced { for i in 0..t.len() { m[a + i] = ' ' }; continue }
+        let i: u64 = 0
+        while i < t.len() { i = std.bytes.find_byte(t, i, t.len(), '`'); let e = std.bytes.find_byte(t, std.num.min(i + 1, t.len()), t.len(), '`'); if e == t.len() { break }; for j in i..e + 1 { m[a + j] = ' ' }; i = e + 1 }
+    }
+    let t = std.text.from_utf8_lossy(m)
+    for r in 0..2 { for c in (if r == 0 { x.link.captures_all(t) } else { x.reference.captures_all(t) }) {
+        let to = c.text(t, 1) ?? ""
+        let d: [u8] = to
+        let k: u64 = 0
+        while k < d.len() && (small(low(d[k])) || k > 0 && (d[k] >= '0' && d[k] <= '9' || d[k] == '+' || d[k] == '.' || d[k] == '-')) { k += 1 }
+        if to == "" || d[0] == '#' || k > 0 && byte_at(d, k) == ':' || to.starts_with("//") || to.contains("{{") { continue }
+        if c.get(0) is .Some(all) { out.push((to.clone(), l.of(all.lo))) }
+    } }
+}
+
+fn gram(a: u8, b: u8, c: u8) -> u64 { ((a.to_u64() << 10) ^ (b.to_u64() << 5) ^ c.to_u64()) & 0xffff }
+
+/// Whether every three letters in a row of this word are somewhere in the text. Most words end here, without a search.
+fn near(seen: [u64], w: [u8]) -> bool {
+    if w.len() < 3 { return true }
+    for i in 2..w.len() { let g = gram(w[i - 2], w[i - 1], w[i]); if (seen[g >> 6] >> (g & 63)) & 1 == 0 { return false } }
+    true
+}
+
+/// Which claims this text may repeat: every run of one of its ways is there, and the looser pattern finds something.
+fn claim_facts(k: GateWords, x: FactRx, s: [u8]) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let t: Vec<u8> = []
+    let seen: Vec<u64> = []
+    for _ in 0..1024 { seen.push(0) }
+    let a: u8 = 0
+    let b: u8 = 0
+    for y in s { let c = low(y); t.push(c); let g = gram(a, b, c); seen[g >> 6] = seen[g >> 6] | (1 << (g & 63)); a = b; b = c }
+    for i in 0..k.claims.len() {
+        let may = k.claims[i].len() == 0
+        for way in k.claims[i] {
+            if may { break }
+            may = true
+            for w in way { if !near(seen, w) { may = false; break } }
+            if may { for w in way { if !has_word(t, w) { may = false; break } } }
+        }
+        if may && x.loose[i] is .Some(m) { may = m.is_match_bytes_at(s, 0) }
+        if may { out.push(i) }
+    }
+    out
+}
+
+fn json_text(s: str, mut o: std.bytes.Bytes) { std.json.push_str_with(mut o, s, std.json.PutStrOptions {}) }
+
+fn json_facts(name: str, f: Vec<GateFact>, mut o: std.bytes.Bytes) {
+    if f.len() == 0 { return }
+    o.push_str(",\"$name\":[")
+    for i in 0..f.len() { if i > 0 { o.push_byte(',') }; o.push_str("{\"rule\":"); json_text(f[i].rule, mut o); o.push_str(",\"line\":${f[i].line},\"detail\":"); json_text(f[i].detail, mut o); o.push_byte('}') }
+    o.push_byte(']')
+}
+
+fn code_lines(c: [u8]) -> u64 { let n: u64 = 0; let fresh = true; for y in c { if y == '\n' { fresh = true } else if fresh && !space(y) { n += 1; fresh = false } }; n }
+
+/// The facts of one file, as fields of its line. What is empty is left out.
+pub fn file_facts(path: str, kind: str, s: [u8], b: Blanked, l: Lines, k: GateWords, x: FactRx, for_test: bool, pure: bool, claims: bool, mut o: std.bytes.Bytes) {
+    let bytes = js_len(s)
+    let loc = if s.len() == 0 { 0u64 } else if s[s.len() - 1] == '\n' { l.at.len() - 1 } else { l.at.len() }
+    let secrets: Vec<GateFact> = []
+    secret_facts(k, x, s, l, for_test, mut secrets)
+    let bundle = kind == "source" && (bytes > k.bundle_bytes || bytes > 400 * std.num.max(loc, 1))
+    o.push_str(",\"kind\":\"${if bundle { "bundle" } else { kind.clone() }}\",\"bytes\":$bytes,\"loc\":$loc")
+    json_facts("secretsSuspects", secrets, mut o)
+    let c: [u8] = b.code
+    let money: Vec<GateFact> = []
+    if !bundle && kind == "source" {
+        o.push_str(",\"codeLoc\":${code_lines(c)}")
+        source_facts(path, s, b, l, k, x, for_test, pure, mut o)
+        money_in_code(k, x, c, s, l, mut money)
+        let roles: Vec<GateFact> = []
+        role_facts(k, c, s, l, mut roles)
+        json_facts("roleChecks", roles, mut o)
+    } else if kind == "sql" { o.push_str(",\"codeLoc\":${code_lines(c)}"); money_in_sql(k, x, c, s, l, mut money) }
+    else if kind == "markdown" {
+        let links: Vec<(str, u64)> = []
+        link_facts(x, s, l, mut links)
+        if links.len() > 0 { o.push_str(",\"links\":["); for i in 0..links.len() { if i > 0 { o.push_byte(',') }; o.push_str("{\"target\":"); json_text(links[i].0, mut o); o.push_str(",\"line\":${links[i].1}}") }; o.push_byte(']') }
+    }
+    json_facts("moneySuspects", money, mut o)
+    if claims && !bundle { let may = claim_facts(k, x, s); if may.len() > 0 { o.push_str(",\"claims\":["); for i in 0..may.len() { if i > 0 { o.push_byte(',') }; o.push_u64(may[i]) }; o.push_byte(']') } }
+}
+
+fn source_facts(path: str, s: [u8], b: Blanked, l: Lines, k: GateWords, x: FactRx, for_test: bool, pure: bool, mut o: std.bytes.Bytes) {
+    let c: [u8] = b.code
+    let f = Found { imports: [], bare: [], dynamic: [], required: [], names: [], defaults: [], lists: [], stars: [], any: [], focused: [], skipped: [], todo: [], retry: [], timeouts: [], sleeps: [], from: 0, list_from: 0 }
+    let i: u64 = 0
+    while i < c.len() { if !regex_word(c[i]) { i += 1; continue }; let e = word_end(c, i); fact_word(c, s, l, k, i, e, for_test, mut f); i = e }
+    let n: u64 = 0
+    for g in [f.imports.view_of(), f.bare.view_of(), f.dynamic.view_of(), f.required.view_of()] { for m in g {
+        o.push_str(if n == 0 { ",\"imports\":[" } else { "," })
+        n += 1
+        o.push_str("{\"spec\":")
+        json_text(m.spec, mut o)
+        o.push_str(",\"line\":${m.line},\"typeOnly\":${m.types},\"kind\":\"${m.kind}\"}")
+    } }
+    if n > 0 { o.push_byte(']') }
+    n = 0
+    for g in [f.names.view_of(), f.defaults.view_of(), f.lists.view_of(), f.stars.view_of()] { for m in g { o.push_str(if n == 0 { ",\"exports\":[" } else { "," }); n += 1; json_text(m, mut o) } }
+    if n > 0 { o.push_byte(']') }
+    let quiet: Vec<GateFact> = []
+    silenced(s, b, l, x, mut quiet)
+    let dot = path.split(".")
+    let ext = dot[dot.len() - 1]
+    if ext == "ts" || ext == "tsx" || ext == "mts" || ext == "cts" || ext == "mtsx" || ext == "ctsx" { if f.any.len() > 0 && has_word(c, " any") { for a in f.any { quiet.push(GateFact { rule: "suppress/as-any", line: l.of(a), detail: "type escape: as any" }) } } }
+    for g in [f.focused.view_of(), f.skipped.view_of(), f.todo.view_of()] { for h in g { quiet.push(GateFact { rule: h.rule.clone(), line: h.line, detail: h.detail.clone() }) } }
+    json_facts("suppressions", quiet, mut o)
+    let waited = f.timeouts.len() + f.sleeps.len() > 0
+    if waited { for w in k.fake_clocks { if has_word(c, w) { waited = false; break } } }
+    if waited { for g in [f.timeouts.view_of(), f.sleeps.view_of()] { for h in g { f.retry.push(GateFact { rule: h.rule.clone(), line: h.line, detail: h.detail.clone() }) } } }
+    json_facts("flakyCalls", f.retry, mut o)
+    if pure { let a: Vec<GateFact> = []; for m in spans(x.ambient, c) { a.push(GateFact { rule: "ambient", line: l.of(m.lo), detail: short_text(c[m.lo..m.hi]) }) }; json_facts("ambient", a, mut o) }
+}

@@ -27,7 +27,6 @@ export interface EngineConfig {
   readonly testPattern: string;
   readonly bundleBytes: number;
   readonly maxTextBytes: number;
-  readonly workers: number | null;
   /** Opt-in to the industry-gold binaries (sql, ci, api, ui): opaque here, validated by packages/kit/gold-gate.ts. */
   readonly gold: Readonly<Record<string, unknown>> | null;
   readonly frozen: { readonly globs: readonly string[]; readonly lockLists: readonly string[] };
@@ -91,7 +90,6 @@ export const DEFAULTS: EngineConfig = {
   testPattern: String.raw`(?:^|/)(?:test|tests|__tests__|fixtures?|e2e|testdata)/|\.(?:test|spec|test-util)\.[a-z]+$|(?:^|/)test-util\.[a-z]+$|(?:^|/)test_[^/]+\.py$|fixture[^/]*$`,
   bundleBytes: 400_000,
   maxTextBytes: 1_000_000,
-  workers: null,
   gold: null,
   frozen: { globs: [], lockLists: [] },
   layout: {
@@ -140,7 +138,7 @@ export class ConfigError extends Error {}
 
 const kind = (v: unknown): string => (Array.isArray(v) ? 'array' : v === null ? 'null' : typeof v);
 // Keys whose default is null but which take a value.
-const NULLABLE: Record<string, string> = { workers: 'number', gold: 'object', file: 'string', realCreators: 'object', frozenLedger: 'string' };
+const NULLABLE: Record<string, string> = { gold: 'object', file: 'string', realCreators: 'object', frozenLedger: 'string' };
 
 function merge(base: unknown, user: unknown, where: string): unknown {
   if (kind(user) !== 'object' || kind(base) !== 'object') throw new ConfigError(`${where}: must be an object`);
@@ -213,7 +211,7 @@ export function loadConfig(path: string | null): EngineConfig {
 // words, LIVE hosts, frozen lists and migration folders go in gates.local.json. The merge may only ADD or TIGHTEN:
 //   arrays           union (local entries appended), except the escape hatches below
 //   numbers          only in the strict direction (a lower byte budget, a lower sleep floor, a higher reason minimum ...)
-//   booleans         only to the strict value;  null (realCreators, gold, claims.file, workers, migrations.frozenLedger) may be set when the base is null
+//   booleans         only to the strict value;  null (realCreators, gold, claims.file, migrations.frozenLedger) may be set when the base is null
 //   strings          never (markers and patterns stay the kit's)
 // Refused outright, because each one turns a check off: exclude, claims.skip, docLinks.skip, layout.pureAllowImports,
 // money.notAmountWords, audit.fakeClockMarkers. A refused key is a ConfigError (exit 2): the gate never runs weaker.

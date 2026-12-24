@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Verify pristine probes, then plant each of the five survivor faults in a private copy (in parallel).
+// Verify pristine probes, then plant each of the four survivor faults in a private copy (in parallel).
 import { execFile } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // node packages/gates/bin/siso-gates.ts [check] [--repo DIR] [--config FILE] [--baseline FILE.json|DIR]
-//   [--write-baseline | --init-baseline] [--only gate,gate] [--workers N] [--json] [--today YYYY-MM-DD] [--fail-below T0..T3] [--no-v2]
+//   [--write-baseline | --init-baseline] [--only gate,gate] [--json] [--today YYYY-MM-DD] [--fail-below T0..T3] [--no-v2]
 //   [--tree SHA --out FILE.json]: also writes the audit receipt the next-work router reads (tier, hard, soft findings).
 //   [--record-events]: append gate outcomes to .siso/rule-events.jsonl (also SISO_RULE_EVENTS=1).
 // Exit 0: no error finding beyond the baseline (and the tier is at or above --fail-below). 1: a new finding, a baseline
@@ -20,15 +20,18 @@ import type { EngineConfig } from '../config.ts';
 import { compare, loadBaseline, writeBaseline } from '../baseline.ts';
 import { check, type CheckResult } from '../engine.ts';
 import { isRecord } from '../../contract/contract.api.ts';
+import { NoEngine } from '../../scan/scan.api.ts';
 import { applyHeld } from '../held.ts';
+import { readLaid } from '../laid.ts';
 import { formatText, toJson } from '../report.ts';
 import { isTier, tierBelow, trustTier } from '../tier.ts';
-import { runV2 } from '../v2/engine.ts';
+import { runV2, type V2Result } from '../v2/engine.ts';
+import { together } from '../v2/file-pass.ts';
 import { appendRuleEvents } from '../v2/rule-events.ts';
 import { formatFinding as formatV2, type Finding as V2Finding } from '../v2/types.ts';
 
 const USAGE = 'usage: siso-gates.ts [check] [--repo DIR] [--config FILE] [--baseline PATH] [--write-baseline|--init-baseline] '
-  + '[--only a,b] [--workers N] [--json] [--fail-below T3] [--changed [--base REF]] [--tree SHA --out FILE] [--record-events] [--no-v2] [--] [FILE ...]\n';
+  + '[--only a,b] [--json] [--fail-below T3] [--changed [--base REF]] [--tree SHA --out FILE] [--record-events] [--no-v2] [--] [FILE ...]\n';
 
 function changedFilesOf(root: string, base: string): string[] {
   const git = (args: string[]) => spawnSync('git', ['-C', root, ...args], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
@@ -42,14 +45,24 @@ function changedFilesOf(root: string, base: string): string[] {
   return [...tracked, ...list(['ls-files', '-o', '-z', '--exclude-standard'])];
 }
 
-/** The moved-in folders' held findings, out of both engines' results. */
+/** The findings on files a generator laid and the moved-in folders' held ones, out of both engines' results. */
 function takeHeld(root: string, checked: CheckResult, v2: readonly V2Finding[], part: boolean) {
   // siso-gates does not run the kit's own ast-grep rules, and a scoped run does not measure the whole repo.
-  const old = applyHeld(root, [...checked.findings, ...v2], { sees: (rule) => !rule.startsWith('ast-grep/'), part });
+  const laid = readLaid(root), { own, out } = laid.split([...checked.findings, ...v2]), laidLine = laid.line(out);
+  const held = applyHeld(root, own, { sees: (rule) => !rule.startsWith('ast-grep/'), part });
+  const old = { ...held, problems: [...laid.problems, ...held.problems], lines: [...held.lines, ...(laidLine ? [laidLine] : [])] };
   const open = new Set<unknown>(old.findings), regressions = checked.comparison.regressions.filter((f) => open.has(f));
   const r: CheckResult = { ...checked, findings: checked.findings.filter((f) => open.has(f)), comparison: { ...checked.comparison, regressions },
     exitCode: checked.write ? checked.exitCode : regressions.length ? 1 : 0 };
   return { r, old, v2Raw: v2.filter((f) => open.has(f)), heldCount: old.held ? { held: old.held } : {} };
+}
+
+/** Who read the files, in one line. A file that had to go to ast-grep is the slow way back, so it is said in capitals. */
+function whoRead(result: Pick<V2Result, 'read'> | null | undefined): string {
+  if (!result) return '';
+  const { read } = result;
+  const slow = read.astGrep ? `SLOW: ${read.astGrep} went to ast-grep` : 'none went to ast-grep';
+  return `one-pass engine: read ${read.engine} file(s), any other is as an earlier run read it; ${slow}; oxlint read ${read.oxlint}\n`;
 }
 
 export async function main(argv: readonly string[]): Promise<number> {
@@ -58,7 +71,7 @@ export async function main(argv: readonly string[]): Promise<number> {
   const flags = separator < 0 ? rest : rest.slice(0, separator);
   const positional = separator < 0 ? [] : rest.slice(separator + 1);
   // An unknown flag is a usage error (exit 2), never a silently weaker run.
-  const VALUED = new Set(['--repo', '--root', '--config', '--baseline', '--only', '--workers', '--today', '--fail-below', '--base', '--tree', '--out']);
+  const VALUED = new Set(['--repo', '--root', '--config', '--baseline', '--only', '--today', '--fail-below', '--base', '--tree', '--out']);
   const BARE = new Set(['--write-baseline', '--init-baseline', '--json', '--no-v2', '--changed', '--record-events']);
   for (let i = 0; i < flags.length; i++) {
     const a = flags[i] ?? '';
@@ -76,7 +89,6 @@ export async function main(argv: readonly string[]): Promise<number> {
   const root = resolve(opt('--repo') ?? opt('--root') ?? '.');
   const explicit = opt('--config');
   const configPath = explicit ?? (existsSync(join(root, 'gates.config.json')) ? join(root, 'gates.config.json') : null);
-  const workers = opt('--workers');
   const baseline = opt('--baseline');
   const only = opt('--only');
   const floor = opt('--fail-below');
@@ -119,17 +131,16 @@ export async function main(argv: readonly string[]): Promise<number> {
   const withV2 = !flags.includes('--no-v2') && (writeMode === undefined || v2Base !== null)
     && (only === undefined || only.split(',').includes('v2'));
   const scoped = writeMode ? null : changed;
-  const [checked, result] = await Promise.all([
-    check(root, config, {
-      today, ...paths,
-      ...(full && changed && !writeMode ? { reportPaths: changed } : {}),
-      ...(workers !== undefined ? { workers: Number(workers) } : {}),
-      ...(baseline !== undefined ? { baseline: resolve(baseline) } : {}),
-      ...(writeMode ? { writeBaseline: writeMode } : {}),
-      ...(selected ? { only: selected.filter(g => g !== 'v2') } : {}),
-    }),
-    withV2 ? runV2({ repo: root, today, v1: false, recordRuleEvents: false, ...paths }) : null,
-  ]);
+  const run = withV2 ? together() : null;
+  const v1 = check(root, config, {
+    today, ...paths, ...(run ? { read: run.read, listed: run.listed } : {}),
+    ...(full && changed && !writeMode ? { reportPaths: changed } : {}),
+    ...(baseline !== undefined ? { baseline: resolve(baseline) } : {}),
+    ...(writeMode ? { writeBaseline: writeMode } : {}),
+    ...(selected ? { only: selected.filter(g => g !== 'v2') } : {}),
+  });
+  if (run) void v1.then(run.none, run.none);
+  const [checked, result] = await Promise.all([v1, run ? runV2({ repo: root, today, v1: false, together: run, recordRuleEvents: false, ...paths }) : null]);
   const v2All = result?.findings ?? [];
   const { r, v2Raw, old, heldCount } = takeHeld(root, checked, v2All, !withV2 || selected !== undefined || changed !== null);
   const v2 = [...(full && scoped ? v2Raw.filter(f => scoped.has(f.file)) : v2Raw), ...old.problems];
@@ -138,8 +149,8 @@ export async function main(argv: readonly string[]): Promise<number> {
     const inScope = <T extends { readonly file: string }>(fs: readonly T[]): readonly T[] => (scoped ? fs.filter(f => scoped.has(f.file)) : fs);
     appendRuleEvents(root, today, [...checked.findings, ...inScope(v2All)], inScope(result?.suppressed ?? []));
   }
-  // What is wrong with the held list stays out of the baseline: no other list may hold it.
-  const v2Errors = v2.filter((f) => f.severity === 'error' && f.gate !== 'held');
+  // What is wrong with the held or the laid list stays out of the baseline: no other list may hold it.
+  const v2Errors = v2.filter((f) => f.severity === 'error' && f.gate !== 'held' && f.gate !== 'laid');
   const v2Gates = v2Base === null ? [] : [...new Set([...v2Errors.map((f) => f.gate),
     ...Object.keys(loadBaseline(v2Base) ?? {}).filter((g) => g.startsWith('v2/'))])].toSorted();
   if (writeMode && v2Base !== null && withV2) {
@@ -192,6 +203,7 @@ export async function main(argv: readonly string[]): Promise<number> {
       const held = v2Baselined ? `, ${v2Baselined} baselined` : '';
       process.stdout.write(`${failed ? 'FAIL' : 'PASS'} v2: ${v2Hard.length} error(s)${held}, ${v2Soft.length} warning(s)\n`);
     }
+    process.stdout.write(whoRead(result));
     for (const line of old.lines) process.stdout.write(`${line}\n`);
     const held = (baselinedHard ? `, ${baselinedHard} baselined hard` : '') + old.beside;
     const floorText = belowFloor ? `; below the floor ${floor}` : '';
@@ -201,4 +213,10 @@ export async function main(argv: readonly string[]): Promise<number> {
   return belowFloor || v2Hard.length > 0 ? 1 : r.exitCode;
 }
 
-if (import.meta.main) process.exitCode = await main(process.argv.slice(2));
+if (import.meta.main) {
+  try { process.exitCode = await main(process.argv.slice(2)); } catch (e) {
+    if (!(e instanceof NoEngine)) throw e;
+    process.stderr.write(`FAIL gates: ${e.message}\n`);
+    process.exitCode = 1;
+  }
+}

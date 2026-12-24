@@ -102,6 +102,8 @@ pub fn scan(mut p: P, from: u64) {
                     if p.src[i] == '\n' { nl = true }
                     i += 1
                 }
+                // never closed: everything below it is text no compiler takes, so the file was not read
+                if i >= p.len { p.ts = s; err(mut p) }
                 i = if i + 2 > p.len { p.len } else { i + 2 }
                 p.cm.push(Ext { a: s.to_u32(), b: i.to_u32() })
                 continue
@@ -174,6 +176,22 @@ fn number(mut p: P, s: u64) {
     }
     p.te = i
     p.tok = K_NUMBER
+    if !number_ends(p.src, s, i, radix) { p.ts = s; err(mut p) }
+}
+
+/// Whether the last characters of a number are its own: `300x` and `1_0abc` are no numbers.
+fn number_ends(d: [u8], s: u64, e: u64, radix: bool) -> bool {
+    let hex = radix && (d[s + 1] == 'x' || d[s + 1] == 'X')
+    let i = if d[e - 1] == 'n' { e - 1 } else { e }
+    while i > s + 2 || i > s && !radix {
+        i -= 1
+        let c = d[i]
+        let low = c | 32
+        if c >= '0' && c <= '9' || c == '_' || c == '.' || c == '+' || c == '-' || low == 'e' { continue }
+        if hex && low >= 'a' && low <= 'f' { continue }
+        return false
+    }
+    true
 }
 
 fn punct(mut p: P, i: u64, c: u8) {

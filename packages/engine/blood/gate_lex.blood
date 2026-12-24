@@ -1,0 +1,278 @@
+namespace op
+
+// The gates' view of a code file: its text with everything inside a comment, a string, a template, a regex or JSX text turned
+// to spaces, newlines and offsets kept. It reads characters, not the tree, so a file that does not parse has one as well.
+// `comments` and `literals` are spans of the raw text.
+
+pub struct Blanked { pub code: Vec<u8>, pub comments: Vec<(u64, u64)>, pub literals: Vec<(u64, u64)> }
+
+enum Mode { Code, Text, Tag }
+
+struct Lx { out: Blanked, frames: Vec<u64>, resume: Vec<Mode>, trees: Vec<u64>, mode: Mode, jsx: bool, i: u64 }
+
+/// With `jsx`, text between tags is hidden too. Where the tags do not close, a `<` was no tag: read again without.
+pub fn blanked(s: [u8], jsx: bool) -> Blanked {
+    let a = lex_as(s, jsx, jsx)
+    if a.trees.len() == 0 { a.out } else { lex_as(s, jsx, false).out }
+}
+
+pub fn word_byte(c: u8) -> bool { c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '$' }
+
+fn byte_at(s: [u8], i: u64) -> u8 { if i < s.len() { s[i] } else { 0 } }
+
+pub fn holds_at(s: [u8], i: u64, w: [u8]) -> bool {
+    if i + w.len() > s.len() { return false }
+    for k in 0..w.len() { if s[i + k] != w[k] { return false } }
+    true
+}
+
+pub fn is(s: [u8], w: [u8]) -> bool { s.len() == w.len() && holds_at(s, 0, w) }
+
+/// Where `w` next stands, or the end of the text.
+pub fn next_of(s: [u8], i: u64, w: [u8]) -> u64 {
+    if i >= s.len() { return s.len() }
+    let r = if s.len() - i > 200 { rarest(w) } else { 0 }
+    let k = i + r
+    while k < s.len() {
+        k = std.bytes.find_byte(s, k, s.len(), w[r])
+        if k >= s.len() { return s.len() }
+        if holds_at(s, k - r, w) { return k - r }
+        k += 1
+    }
+    s.len()
+}
+
+/// Where in a word its least common letter stands, by how often code holds each: looking for that one stops least often.
+fn rarest(w: [u8]) -> u64 {
+    let often: [u8] = "etaoinsrlcdupmfhgybTSvwIEAxCkPRNOLMDFBqUHjGzWVKYJXQZ"
+    let best: u64 = 0
+    let most: u64 = 0
+    for i in 0..w.len() {
+        let c = w[i]
+        let at: u64 = if c == ' ' || c == '.' || c == ',' || c == '(' || c == ')' { 0 } else { 40 }
+        for k in 0..often.len() { if often[k] == c { at = k + 1 } }
+        if at > most { most = at; best = i }
+    }
+    best
+}
+
+fn hide(mut x: Lx, a: u64, b: u64, literal: bool) {
+    if literal && b > a { x.out.literals.push((a, b)) }
+    for k in a..b { if x.out.code[k] != '\n' { x.out.code[k] = ' ' } }
+}
+
+fn hide_comment(mut x: Lx, s: [u8]) -> bool {
+    let d = byte_at(s, x.i + 1)
+    if byte_at(s, x.i) != '/' || d != '/' && d != '*' { return false }
+    let e = if d == '/' { std.bytes.find_byte(s, x.i, s.len(), '\n') } else { std.num.min(s.len(), next_of(s, x.i + 2, "*/") + 2) }
+    x.out.comments.push((x.i, e))
+    let a = x.i
+    hide(mut x, a, e, false)
+    x.i = e
+    true
+}
+
+fn enter(mut x: Lx, move back: Mode) { x.frames.push(0); x.resume.push(back); x.mode = .Code }
+
+/// i is just past a backtick, or past the `}` that closed an expression.
+fn in_template(mut x: Lx, s: [u8]) {
+    let a = x.i
+    let i = a
+    while i < s.len() {
+        let c = s[i]
+        if c == '\\' { i += 2; continue }
+        if c == '`' { hide(mut x, a, i, true); x.i = i + 1; return }
+        if c == '$' && byte_at(s, i + 1) == '{' { hide(mut x, a, i, true); enter(mut x, .Code); x.i = i + 2; return }
+        i += 1
+    }
+    hide(mut x, a, s.len(), true)
+    x.i = s.len()
+}
+
+/// The start of the span that covers `at`. The spans are in order and end before the text being read.
+fn cover(l: Vec<(u64, u64)>, at: u64) -> Option<u64> {
+    let k = l.len()
+    while k > 0 && l[k - 1].0 > at { k -= 1 }
+    if k > 0 && at < l[k - 1].1 { .Some(l[k - 1].0) } else { .None }
+}
+
+/// The word that ends just before `e`.
+fn word_before(s: [u8], e: u64) -> u64 { let a = e; while a > 0 && word_byte(s[a - 1]) { a -= 1 }; a }
+
+fn space(c: u8) -> bool { c == ' ' || c >= 9 && c <= 13 }
+
+fn back_over(s: [u8], e: u64) -> u64 { let a = e; while a > 0 && space(s[a - 1]) { a -= 1 }; a }
+
+fn control_word(s: [u8], paren: u64) -> bool {
+    let e = back_over(s, paren)
+    let a = word_before(s, e)
+    let w = s[a..e]
+    if a > 0 && s[a - 1] == '.' { return false }
+    if is(w, "if") || is(w, "while") || is(w, "for") || is(w, "with") { return true }
+    if !is(w, "await") { return false }
+    let f = back_over(s, a)
+    let g = word_before(s, f)
+    f < a && is(s[g..f], "for") && !(g > 0 && s[g - 1] == '.')
+}
+
+/// Whether the `)` at `close` ends the head of an if, a while or a for: a statement starts after it.
+fn ends_head(x: Lx, s: [u8], close: u64) -> bool {
+    let depth: u64 = 0
+    let k = close + 1
+    while k > 0 {
+        k -= 1
+        let c = s[k]
+        if c != '(' && c != ')' { continue }
+        let a = cover(x.out.comments, k)
+        let b = cover(x.out.literals, k)
+        if a is .Some(p) { k = if b is .Some(q) { std.num.max(p, q) } else { p }; continue }
+        if b is .Some(q) { k = q; continue }
+        if c == ')' { depth += 1 } else { depth -= 1; if depth == 0 { return control_word(s, k) } }
+    }
+    false
+}
+
+/// Whether an expression may start at `at`: there a `/` opens a regex and a `<` opens a tag.
+fn starts_expression(x: Lx, s: [u8], at: u64) -> bool {
+    let k = at
+    while k > 0 {
+        let c = s[k - 1]
+        if c == ' ' || c == '\t' || c == '\n' || c == '\r' { k -= 1; continue }
+        if cover(x.out.comments, k - 1) is .Some(p) { k = p; continue }
+        break
+    }
+    if k == 0 { return true }
+    k -= 1
+    let c = s[k]
+    let p = if k > 0 { s[k - 1] } else { 0u8 }
+    if word_byte(c) {
+        let a = word_before(s, k + 1)
+        if a > 0 && s[a - 1] == '.' { return false }
+        for w in ["return", "typeof", "case", "do", "else", "in", "of", "new", "delete", "void", "throw", "yield", "await", "instanceof"] { if is(s[a..k + 1], w) { return true } }
+        return false
+    }
+    if c == ')' { return ends_head(x, s, k) }
+    if (c == '+' || c == '-') && p == c { return starts_expression(x, s, k - 1) }
+    if c == '!' && !(p == ' ' || p == '\t' || p == '\n' || p == '\r') { return starts_expression(x, s, k) }
+    if x.jsx && c == '<' { return false }
+    let ops: [u8] = "(,=:[!&|?{};+-*%<>~^"
+    std.bytes.find_byte(ops, 0, ops.len(), c) < ops.len()
+}
+
+/// `<T,>`, `<T = X>`, `<T extends X>` and `<const T` open type parameters; `<T>(` does too unless `</T` follows somewhere.
+fn opens_tag(x: Lx, s: [u8], at: u64) -> bool {
+    let c = byte_at(s, at + 1)
+    if !(word_byte(c) && !(c >= '0' && c <= '9') || c == '>') { return false }
+    let e = at + 1
+    while e < s.len() && word_byte(s[e]) { e += 1 }
+    let w = s[at + 1..e]
+    let f = e
+    while f < s.len() && space(s[f]) { f += 1 }
+    let n = byte_at(s, f)
+    if w.len() > 0 {
+        if is(w, "const") && f > e || n == ',' || n == '=' { return false }
+        if holds_at(s, f, "extends") && space(byte_at(s, f + 7)) { return false }
+        if w.len() > 7 && f > e && is(s[e - 7..e], "extends") { return false }
+    }
+    if !starts_expression(x, s, at) { return false }
+    if w.len() == 0 || byte_at(s, e) != '>' { return true }
+    let g = e + 1
+    while g < s.len() && space(s[g]) { g += 1 }
+    if byte_at(s, g) != '(' { return true }
+    let k = at
+    while k < s.len() { k = next_of(s, k, "</"); if holds_at(s, k + 2, w) { return true }; k += 2 }
+    false
+}
+
+/// An element opened (2), closed itself (1) or closed (0): on to the text around it, or out of the tree.
+fn element(mut x: Lx, change: u64) {
+    let n = x.trees.pop() ?? 0
+    let left = if n + change > 0 { n + change - 1 } else { 0 }
+    if left > 0 { x.trees.push(left) }
+    x.mode = if left > 0 { .Text } else { .Code }
+}
+
+fn in_text(mut x: Lx, s: [u8]) {
+    let a = x.i
+    let i = a
+    while i < s.len() && s[i] != '<' && s[i] != '{' { i += 1 }
+    hide(mut x, a, i, true)
+    x.i = i
+    if byte_at(s, i) == '{' { x.i += 1; enter(mut x, .Text); return }
+    if byte_at(s, i + 1) != '/' { x.i += 1; x.mode = .Tag; return }
+    x.i = std.bytes.find_byte(s, i, s.len(), '>') + 1
+    if x.i <= s.len() { element(mut x, 0) }
+}
+
+/// Inside `<name ...`: a quoted value has no escapes and may span lines; `<` opens type arguments.
+fn in_tag(mut x: Lx, s: [u8]) {
+    let types: u64 = 0
+    while x.i < s.len() {
+        if hide_comment(mut x, s) { continue }
+        let c = s[x.i]
+        x.i += 1
+        let i = x.i
+        if c == '"' || c == '\'' { let e = std.bytes.find_byte(s, i, s.len(), c); hide(mut x, i, e, true); x.i = e + 1 }
+        else if c == '<' { types += 1 }
+        else if c == '{' && types == 0 { enter(mut x, .Tag); return }
+        else if c == '>' && types > 0 { if s[i - 2] != '=' { types -= 1 } }
+        else if c == '>' { element(mut x, if s[i - 2] == '/' { 1 } else { 2 }); return }
+    }
+}
+
+/// The `/` that ends the regex opened at `at`, if it ends on its line.
+fn regex_end(s: [u8], at: u64) -> Option<u64> {
+    let class = false
+    let j = at + 1
+    while j < s.len() {
+        let c = s[j]
+        if c == '\n' { return .None }
+        if c == '\\' { j += 2; continue }
+        if c == '[' { class = true } else if c == ']' { class = false } else if c == '/' && !class { return .Some(j) }
+        j += 1
+    }
+    .None
+}
+
+fn in_code(mut x: Lx, s: [u8], tags: bool) {
+    let i = x.i
+    while i < s.len() {
+        let c = s[i]
+        if c == '/' || c == '\'' || c == '"' || c == '`' || c == '{' || c == '}' || tags && c == '<' { break }
+        i += 1
+    }
+    x.i = i
+    if i == s.len() { return }
+    let top = x.frames.len()
+    match s[i] {
+        '/' => {
+            if hide_comment(mut x, s) { return }
+            x.i = i + 1
+            if starts_expression(x, s, i) && regex_end(s, i) is .Some(e) { hide(mut x, i + 1, e, true); x.i = e + 1 }
+        }
+        '`' => { x.i = i + 1; in_template(mut x, s) }
+        '<' => { if opens_tag(x, s, i) { x.trees.push(0); x.mode = .Tag }; x.i = i + 1 }
+        '{' => { if top > 0 { x.frames[top - 1] += 1 }; x.i = i + 1 }
+        '}' => {
+            x.i = i + 1
+            if top == 0 { return }
+            if x.frames[top - 1] > 0 { x.frames[top - 1] -= 1; return }
+            let _ = x.frames.pop() ?? 0
+            x.mode = x.resume.pop() ?? .Code
+            if x.mode is .Code { in_template(mut x, s) }
+        }
+        _ => {
+            let j = i + 1
+            while j < s.len() { if s[j] == '\\' { j += 2; continue }; if s[j] == s[i] || s[j] == '\n' { break }; j += 1 }
+            j = std.num.min(j, s.len())
+            hide(mut x, i + 1, j, true)
+            x.i = if byte_at(s, j) == s[i] { j + 1 } else { j }
+        }
+    }
+}
+
+fn lex_as(s: [u8], jsx: bool, tags: bool) -> Lx {
+    let x = Lx { out: Blanked { code: s.to_vec(), comments: [], literals: [] }, frames: [], resume: [], trees: [], mode: .Code, jsx, i: 0 }
+    while x.i < s.len() { match x.mode { .Code => { in_code(mut x, s, tags) }, .Text => { in_text(mut x, s) }, .Tag => { in_tag(mut x, s) } } }
+    x
+}

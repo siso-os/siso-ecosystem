@@ -44,6 +44,7 @@
     "typescript/consistent-type-imports": "error",
     "import/no-cycle": "error",
     "import/no-self-import": "error",
+    "import/no-unassigned-import": ["error", { "allow": ["**/*.css"] }],
     "unicorn/no-array-for-each": "error",
     "unicorn/prefer-node-protocol": "error",
     "unicorn/no-null": "off",

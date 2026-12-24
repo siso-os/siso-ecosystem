@@ -1,4 +1,5 @@
 
+
 // Locks on the enforcement plane itself (audit sections 5.2 and 5.4): the T3 floor and an unrelaxed oxlint step in the
 // check runner, the hook wiring in .claude/settings.json, the hook entry points, CODEOWNERS over every plane path, and a
 // `test` script that goes through strict-test-assert and filters nothing out. These are statements about content, not hashes, so re-hashing
@@ -9,6 +10,7 @@ import { ENFORCEMENT_PLANE, GUARDS, PLANE } from '../../.agents/hooks/index.ts';
 import { isRecord, parseJson, readJsonOrNull, sha256 } from '../contract/contract.api.ts';
 import { checkDaemonParity, type V2Finding as Finding } from '../gates/index.ts';
 import { FEATURES_FILE, deriveFeatures, render } from './proof-features.ts';
+import { checkRequiredNames } from './required-names.ts';
 import { checkWorkflowPins, WORKFLOW_PINS } from './workflow-pins.ts';
 import { STRICT_RUNNER, TEST_FILTER, checkLint, checkPlaneWorkflow, checkWorkflow, checkWorkflowScripts, readLintLock, type LintLock }
   from './workflow-and-lint-lock.ts';
@@ -195,7 +197,14 @@ function promiseFindings(repo: string): Finding[] {
 function coreFindings(repo: string, wf: string, text: string): Finding[] {
   const dir = join(repo, 'packages/formal');
   return (existsSync(dir) ? readdirSync(dir) : []).filter((d) => d.endsWith('-core') && !text.includes(`{ core: ${d.slice(0, -5)}, `)).map((d) =>
-    finding('workflow/core-not-proved', wf, 1, `packages/formal/${d} has no row in job cores: a landing does not wait for its proof.`, 'add its row to the matrix of job cores.'));
+    finding('workflow/core-not-proved', wf, 1,
+      `packages/formal/${d} has no row in job cores: a landing does not wait for its proof.`, 'add its row to the matrix of job cores.'));
+}
+
+/** Every workflow of the repo, by path. */
+function workflows(repo: string): Map<string, string> {
+  const dir = '.github/workflows';
+  return new Map(readdirSync(join(repo, dir)).filter((f) => /\.ya?ml$/i.test(f)).map((f) => [`${dir}/${f}`, read(repo, `${dir}/${f}`) ?? '']));
 }
 
 /** proof.features.json is derived from feature-map.json and mutants.json: a hand edit (a planted mutant dropped, a
@@ -278,7 +287,7 @@ export function checkLocks(repo: string, opts: LockOptions = {}): Finding[] {
     if (isRecord(pkg)) out.push(...checkWorkflowScripts(wf, wfText, new Set(isRecord(pkg['scripts']) ? Object.keys(pkg['scripts']) : [])));
     out.push(...floorFindings(wf, wfText, false));
     if (check !== null) {
-      out.push(...coreFindings(repo, wf, wfText));
+      out.push(...coreFindings(repo, wf, wfText), ...checkRequiredNames(workflows(repo), wf));
       out.push(...checkWorkflowPins(wf, wfText, readJsonOrNull(join(repo, WORKFLOW_PINS))));
       out.push(...checkPlaneWorkflow(wf, wfText, {
         hostTools: hostTools(repo),

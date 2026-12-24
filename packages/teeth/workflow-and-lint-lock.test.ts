@@ -16,7 +16,8 @@ test('folded preflight comments consume the command, literal and paragraph break
     assert.deepEqual(rules(`run: ${style} # folded\n          # preflight\n          ${rehearsal}`), ['workflow/rehearsal-step'], style);
     assert.deepEqual(rules(`run: ${style}\n          # preflight\n\n          ${rehearsal}`), [], style);
     assert.deepEqual(rules(`run: ${style}\n          # preflight\n            ${rehearsal}`), [], style);
-    assert.deepEqual(rules(`run: ${style}\n          node\n          packages/testloop/siso-test.ts\n          packages/deploy/rehearsal.test.ts --json`), [], style);
+    const split = `run: ${style}\n          node\n          packages/testloop/siso-test.ts\n          packages/deploy/rehearsal.test.ts --json`;
+    assert.deepEqual(rules(split), [], style);
   }
   for (const style of ['|', '|-', '|+', '|2']) {
     assert.deepEqual(rules(`run: ${style}\n          # preflight\n          ${rehearsal}`), []);
@@ -63,7 +64,8 @@ test('quoted and spaced step controls cannot disable a required run in either ke
 
 test('quoted and plain run values are decoded before matching whole shell commands', () => {
   for (const value of [`'${rehearsal}' # comment`, `"${rehearsal}"`, `"\\x6Eode ${rehearsal.slice(5)}"`, `"# preflight\\n${rehearsal}"`,
-    rehearsal.replace(' packages/deploy/', '\n          packages/deploy/'), `\n          ${rehearsal}`, `"${rehearsal.replace(' --json', '\n          --json')}"`]) {
+    rehearsal.replace(' packages/deploy/', '\n          packages/deploy/'), `\n          ${rehearsal}`,
+    `"${rehearsal.replace(' --json', '\n          --json')}"`]) {
     assert.deepEqual(rules(`'run' : ${value}`), [], value);
   }
   for (const value of [`'# preflight\n          ${rehearsal}'`, `"# preflight\n          ${rehearsal}"`]) assert.equal(rules(`run: ${value}`).length, 1, value);
@@ -84,7 +86,7 @@ test('a finding about a job names the line of that job, with Windows line ends t
   const fast = checkPlaneWorkflow('verify.yml', text, { hostTools: [], proof: false })
     .filter((f) => f.rule === 'workflow/fast-job');
   assert.ok(fast.length > 0 && fast.every((f) => f.line === 2));
-  const scored = checkPlaneWorkflow('verify.yml', `${text}  mutation-score:\r\n    steps:\r\n      - run: true\r\n`,
+  const scored = checkPlaneWorkflow('verify.yml', `${text}  certified:\r\n    steps:\r\n      - run: true\r\n`,
     { hostTools: [], proof: false });
   assert.deepEqual(scored.filter((f) => /measures no mutants/.test(f.message)).map((f) => f.line), [8], 'at the job that should score them');
 });

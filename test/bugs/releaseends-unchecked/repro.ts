@@ -8,5 +8,6 @@ import { join } from 'node:path';
 const dir = 'packages/formal';
 const cores = readdirSync(dir).filter((d) => d.endsWith('-core')).map((d) => readFileSync(join(dir, d, 'src/main.rt'), 'utf8'));
 const bounded = cores.some((c) => /^ *ensures release_ends /m.test(c)), taken = cores.some((c) => /^ *ensures way_out_is_taken /m.test(c));
-process.stdout.write(`a watched release ends when it is not left alone: ${bounded ? 'proved' : 'checked by nothing'}; that it is not left alone: ${taken ? 'proved' : 'checked by nothing'}\n`);
+const said = (ok: boolean): string => (ok ? 'proved' : 'checked by nothing');
+process.stdout.write(`a watched release ends when it is not left alone: ${said(bounded)}; that it is not left alone: ${said(taken)}\n`);
 process.exit(bounded && taken ? 0 : 1);

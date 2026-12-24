@@ -5,9 +5,10 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import type { ScanSpec } from './facts.ts';
-import { createExtractor } from './extract.ts';
+import { NO_WORDS, pass } from './pass.ts';
 import { scan } from './scan.ts';
 import type { ScanResult } from './scan.ts';
+import { listedBut, walk } from './walk.ts';
 
 const SALT = 'fixture-salt:';
 // A made-up drill name standing in for a hashed real creator: the list holds only its hash.
@@ -27,8 +28,7 @@ const spec: ScanSpec = {
 };
 
 let root = '';
-let inThread: ScanResult;
-let pooled: ScanResult;
+let seen: ScanResult;
 const put = (rel: string, text: string): void => {
   mkdirSync(dirname(join(root, rel)), { recursive: true });
   writeFileSync(join(root, rel), text);
@@ -83,56 +83,61 @@ before(async () => {
   put('docs/a.md', '# A\n\nThe box has 12gb. See [b](./b.md), [web](https://x.test), [anchor](#h).\n\n```\n[not](./code.md)\n```\n`[nor](./inline.md)`\n');
   put('db/migrations/0001_init.sql', '-- create\ncreate table t (id int, price_amount numeric);\n');
   put('apps/web/src/vendor.js', `var a=${'1'.repeat(600)};`);
-  inThread = await scan(root, { spec, workers: 0 });
-  pooled = await scan(root, { spec, workers: 2, batchSize: 3 });
+  seen = await scan(root, { spec });
 });
 
 after(() => rmSync(root, { recursive: true, force: true }));
 
 test('walks once, honouring root and nested .gitignore files and skipping node_modules', () => {
-  assert.ok(!inThread.listed.includes('dist/out.js'));
-  assert.ok(!inThread.listed.includes('apps/web/gen/g.ts'));
-  assert.ok(!inThread.listed.includes('debug.log'));
-  assert.ok(!inThread.listed.some((p) => p.startsWith('node_modules/')));
-  assert.ok(inThread.listed.includes('apps/web/src/main.ts'));
+  assert.ok(!seen.listed.includes('dist/out.js'));
+  assert.ok(!seen.listed.includes('apps/web/gen/g.ts'));
+  assert.ok(!seen.listed.includes('debug.log'));
+  assert.ok(!seen.listed.some((p) => p.startsWith('node_modules/')));
+  assert.ok(seen.listed.includes('apps/web/src/main.ts'));
 });
 
-test('worker threads and one thread read exactly the same facts', () => {
-  assert.equal(pooled.timings.workers, 2);
-  assert.deepEqual(pooled.files, inThread.files);
+test('a list made by git is cut as the walk cuts: a file, a folder and what lies below it', () => {
+  const all = walk(root);
+  assert.ok(all.includes('apps/web/src/main.ts'));
+  for (const exclude of [[], ['apps/**'], ['apps'], ['**/web/src/**'], ['**/*.md'], ['apps/web/src/main.ts'], ['packages/lib/', '*.json'], ['src/**']]) {
+    assert.deepEqual(listedBut(all, exclude), walk(root, { exclude }), exclude.join());
+  }
 });
 
 test('imports resolve through package exports (dist -> src), tsconfig paths and relative .js -> .ts', () => {
-  const main = inThread.byPath.get('apps/web/src/main.ts');
+  const main = seen.byPath.get('apps/web/src/main.ts');
   assert.ok(main);
   const specs = main.imports.map((i) => i.spec);
   assert.deepEqual(specs.toSorted(), ['./side.css', './util.js', '@/util', '@acme/lib', '@acme/lib/more'].toSorted());
   assert.equal(main.imports.find((i) => i.spec === '@acme/lib/more')?.typeOnly, true);
-  const r = (s: string) => inThread.resolve('apps/web/src/main.ts', s);
+  const r = (s: string) => seen.resolve('apps/web/src/main.ts', s);
   assert.deepEqual(r('@acme/lib'), { kind: 'file', path: 'packages/lib/src/index.ts' });
   assert.deepEqual(r('@acme/lib/more'), { kind: 'file', path: 'packages/lib/src/more.ts' });
   assert.deepEqual(r('@/util'), { kind: 'file', path: 'apps/web/src/util.ts' });
   assert.deepEqual(r('./util.js'), { kind: 'file', path: 'apps/web/src/util.ts' });
   assert.deepEqual(r('node:fs'), { kind: 'external', name: 'node:fs' });
-  assert.ok(inThread.entries.has('packages/lib/src/index.ts'));
+  // One answer for a folder, another for the folder beside it.
+  assert.equal(seen.resolve('apps/web/src/other.ts', './util.js'), r('./util.js'));
+  assert.deepEqual(seen.resolve('apps/web/main.ts', './util.js'), { kind: 'missing', spec: './util.js' });
+  assert.ok(seen.entries.has('packages/lib/src/index.ts'));
 });
 
 test('exports are counted by name', () => {
-  assert.deepEqual(inThread.byPath.get('packages/lib/src/index.ts')?.exports, ['one', 'default', 'uno', '*']);
+  assert.deepEqual(seen.byPath.get('packages/lib/src/index.ts')?.exports, ['one', 'default', 'uno', '*']);
 });
 
 test('money, role, suppression and ambient facts come from code only, never from strings or comments', () => {
-  const main = inThread.byPath.get('apps/web/src/main.ts');
+  const main = seen.byPath.get('apps/web/src/main.ts');
   assert.ok(main);
   assert.deepEqual(main.moneySuspects.map((m) => [m.rule, m.line]), [['money/float-arith', 6]]);
   assert.deepEqual(main.roleChecks.map((r) => r.line), [8, 9, 10]);
   assert.deepEqual(main.suppressions.map((s) => `${s.rule}:${s.line}`).toSorted((a, b) => a.localeCompare(b)), ['suppress/as-any:12', 'suppress/ts-expect-error-bare:14', 'suppress/ts-ignore:12']);
-  assert.deepEqual(inThread.byPath.get('apps/web/src/plan.core.ts')?.ambient.length, 2);
+  assert.deepEqual(seen.byPath.get('apps/web/src/plan.core.ts')?.ambient.length, 2);
   assert.equal(main.ambient.length, 0, 'ambient facts only for pure files');
 });
 
 test('test files: focused test, fixed sleep and retry found; a conditional skip passes', () => {
-  const t = inThread.byPath.get('apps/web/test/flow.test.ts');
+  const t = seen.byPath.get('apps/web/test/flow.test.ts');
   assert.ok(t?.isTest);
   assert.deepEqual(t.suppressions.map((s) => s.rule), ['suppress/focused-test', 'suppress/skipped-test']);
   assert.deepEqual(t.flakyCalls.map((f) => `${f.rule}:${f.line}`).toSorted(), ['flaky/fixed-sleep:2', 'flaky/retry:4'], 'retry: false and retries: 0 turn retrying off');
@@ -140,16 +145,16 @@ test('test files: focused test, fixed sleep and retry found; a conditional skip 
 });
 
 test('secrets and real-creator tokens are found and never printed', () => {
-  const cfg = inThread.byPath.get('apps/web/src/config.ts');
+  const cfg = seen.byPath.get('apps/web/src/config.ts');
   assert.deepEqual(cfg?.secretsSuspects.map((s) => s.rule), ['github-token']);
   assert.ok(!cfg.secretsSuspects[0]?.detail.includes('A1b2'));
-  const t = inThread.byPath.get('apps/web/test/flow.test.ts');
+  const t = seen.byPath.get('apps/web/test/flow.test.ts');
   assert.deepEqual(t?.secretsSuspects.map((s) => [s.rule, s.line]), [['real-creator', 5]]);
   assert.ok(!JSON.stringify(t.secretsSuspects).includes(HIDDEN));
 });
 
 test('retired claims and markdown links are read once, outside code fences and inline code', () => {
-  const md = inThread.byPath.get('docs/a.md');
+  const md = seen.byPath.get('docs/a.md');
   assert.deepEqual(md?.claimHits.map((c) => [c.rule, c.line]), [['twelve-gb', 3]]);
   assert.deepEqual(md.links.map((l) => l.target), ['./b.md']);
 });
@@ -162,25 +167,52 @@ test('claims.skip is globs: a skipped tree may say a retired claim, the same wor
       mkdirSync(dirname(join(dir, rel)), { recursive: true });
       writeFileSync(join(dir, rel), '"The box has 12gb."\n');
     }
-    const r = await scan(dir, { spec: { ...spec, claimSkip: ['corpus/**', 'claims.json'] }, workers: 0 });
+    const r = await scan(dir, { spec: { ...spec, claimSkip: ['corpus/**', 'claims.json'] } });
     assert.deepEqual(paths.map((p) => r.byPath.get(p)?.claimHits.length), [0, 0, 0, 1, 1, 1]);
-    // The extractor itself: one text, a hit everywhere but under a skipped glob or at the exact skipped path.
-    const extract = createExtractor({ ...spec, claimSkip: ['corpus/**', 'claims.json'] });
-    assert.deepEqual(paths.map((p) => extract(p, 'text', '"The box has 12gb."\n').claimHits.length), [0, 0, 0, 1, 1, 1]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
 test('SQL keeps its text for the migrations gate and reports float money columns', () => {
-  const sql = inThread.byPath.get('db/migrations/0001_init.sql');
+  const sql = seen.byPath.get('db/migrations/0001_init.sql');
   assert.ok(sql);
   assert.ok(sql.text?.includes('create table'));
   assert.deepEqual(sql.moneySuspects.map((m) => m.rule), ['money/sql-float-column']);
 });
 
 test('a minified file is counted as a bundle and not lexed', () => {
-  const b = inThread.byPath.get('apps/web/src/vendor.js');
+  const b = seen.byPath.get('apps/web/src/vendor.js');
   assert.equal(b?.kind, 'bundle');
   assert.equal(b.imports.length, 0);
+});
+
+test('an engine that dies, talks nonsense or leaves a file out is an error, never a clean file', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'siso-pass-')), bin = join(dir, 'engine'), ask = { path: 'a.ts', kind: 'source', has: '1' };
+  t.after(() => { rmSync(dir, { recursive: true, force: true }); });
+  const said = (body: string): Promise<unknown> => {
+    writeFileSync(bin, `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    return pass({ root: dir, asks: [ask], spec, bin });
+  };
+  await assert.rejects(said('echo broken >&2; exit 2'), /the engine failed \(exit 2\): broken/);
+  await assert.rejects(said('kill -9 $$'), /the engine failed \(SIGKILL\)/);
+  await assert.rejects(said('echo \'{"file":"a.ts"}\''), /something odd/);
+  await assert.rejects(said('echo \'{"path":"b.ts"}\''), /said nothing of a\.ts/);
+  await assert.rejects(pass({ root: dir, asks: [{ ...ask, path: 'a\nb.ts' }], spec, bin }), /line break/);
+  assert.deepEqual(await said('echo \'{"path":"a.ts","kind":"source"}\''), new Map([['a.ts', { path: 'a.ts', kind: 'source' }]]));
+});
+
+test('a role word in front of `Role` that means a machine or a widget is no authorization, each of them', async () => {
+  const words = 'worker node replica cluster host pod relay aria slot html dom element button input server broker peer'.split(' ');
+  const suspects = async (path: string, names: readonly string[]): Promise<number | undefined> => {
+    put(path, names.map((w) => `export const ${w} = (${w}Role: string): boolean => ${w}Role === 'leaf';\n`).join(''));
+    return (await scan(root, { spec })).byPath.get(path)?.roleChecks.length;
+  };
+  assert.deepEqual([await suspects('src/topology.ts', words), await suspects('src/people.ts', ['user', 'staff'])], [0, 2]);
+});
+
+test('the engine reads a file for v2 alone, with no word of the v1 gates', async () => {
+  put('src/only-v2.ts', "import { a } from './a.ts';\nexport const b = a;\n");
+  const said = await pass({ root, asks: [{ path: 'src/only-v2.ts', kind: 'source', has: '2' }], spec: NO_WORDS });
+  assert.deepEqual(said.get('src/only-v2.ts')?.gives?.map(([n]) => n), ['b']);
 });

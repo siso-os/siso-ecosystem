@@ -15,7 +15,7 @@
     {
       "id": "SCAR-002",
       "title": "Mega-prompts and scratch-folder double-work burning 3x-8x tokens",
-      "machineGuard": "packages/fleet/fleet.test.ts",
+      "machineGuard": "packages/fleet/fleet-git.test.ts",
       "safeToDeleteWhen": "Harness enforces <=12-file worktree isolation by default across all builders.",
       "plant": {
         "file": "packages/fleet/scope.ts",
@@ -29,9 +29,9 @@
       "machineGuard": "packages/fleet/v140-guards.test.ts",
       "safeToDeleteWhen": "Type-aware auth-boundary taint analysis replaces lexical identifier matching.",
       "plant": {
-        "file": "packages/scan/extract.ts",
-        "search": "&& !parts.flatMap(wordsOf).some((w) => NON_AUTH_ROLE_PREFIXES.has(w));",
-        "replace": ";"
+        "file": "packages/scan/pass.ts",
+        "search": "role_not: NOT_AUTH,",
+        "replace": "role_not: [],"
       }
     },
     {
@@ -445,7 +445,7 @@
     {
       "id": "SCAR-037",
       "title": "One test left a folder nobody may read, and a run of 250 checks lost every verdict while tidying up",
-      "machineGuard": "packages/truth/test/ach-mutate.test.ts",
+      "machineGuard": "packages/truth/test/remove-copy.test.ts",
       "plant": {
         "file": "packages/truth/lib/fast-clone.ts",
         "search": "try { open(dir); rmSync(dir, { recursive: true, force: true }); }",

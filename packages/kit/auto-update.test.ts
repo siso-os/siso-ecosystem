@@ -1,32 +1,55 @@
 // auto-update E2E tests over temp git repos covering unattended delivery safety guarantees.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, test, type TestContext } from 'node:test';
+import { after, describe, test, type TestContext } from 'node:test';
 import { checkUpdates, deliverEdge, deliverMain, edgeRef } from './auto-update.ts';
 import * as kit from './index.ts';
 import { init, KIT_ROOT } from './kit.ts';
 
+// Hundreds of git calls: none of them reads this machine's settings or tidies up behind our back.
+Object.assign(process.env, { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_COUNT: '2',
+  GIT_CONFIG_KEY_0: 'gc.auto', GIT_CONFIG_VALUE_0: '0', GIT_CONFIG_KEY_1: 'maintenance.auto', GIT_CONFIG_VALUE_1: 'false' });
 const git = (cwd: string, ...args: string[]): string => {
   const r = spawnSync('git', args, { cwd, encoding: 'utf8' });
   if (r.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${r.stderr}`);
   return r.stdout.trim();
 };
 const node = (code: string): string[] => [process.execPath, '-e', code];
-const DOCTOR_OK = node("console.log(JSON.stringify({ok:true,findings:[]}))");
+const DOCTOR_OK = ['echo', '{"ok":true,"findings":[]}'];
 const pinTo = (ref: string): string[] =>
-  node(`const fs=require('fs'),l=JSON.parse(fs.readFileSync('kit.lock','utf8'));l.bedrockRef='${ref}';fs.writeFileSync('kit.lock',JSON.stringify(l))`);
+  ['/bin/sh', '-c', `sed 's/"bedrockRef": *"[^"]*"/"bedrockRef": "${ref}"/' kit.lock > kit.lock.new && mv kit.lock.new kit.lock`];
 
 const lockJson = (bedrockRef: string, extra: Record<string, unknown> = {}): string => JSON.stringify({
   schema: 'siso.kit-lock/2', kitVersion: '1.0.0', kitRoot: '.bedrock', bedrock: '.bedrock', bedrockRef, files: {},
   params: { name: 'c', role: 'client', liveHosts: [], trunks: ['main'], owners: [], ...extra },
 }, null, 2);
 
-function kitRepo(t: TestContext): { dir: string; head: () => string; push: (branch?: string) => void } {
-  const root = mkdtempSync(join(tmpdir(), 'siso-edge-kit-'));
+const MADE = mkdtempSync(join(tmpdir(), 'siso-made-'));
+after(() => { rmSync(MADE, { recursive: true, force: true }); });
+/** A folder with a repo and its remote: made once for each `key`, and every test gets a copy that points at its own remote. */
+function copyOf(t: TestContext, key: string, repo: string, remote: string, make: (root: string) => void): string {
+  const first = join(MADE, encodeURIComponent(key).slice(0, 200)), root = mkdtempSync(join(tmpdir(), 'siso-deliver-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
+  if (!existsSync(first)) { mkdirSync(first); make(first); }
+  cpSync(first, root, { recursive: true, preserveTimestamps: true, verbatimSymlinks: true });
+  const config = join(root, repo, '.git/config');
+  writeFileSync(config, readFileSync(config, 'utf8').replace(join(first, remote), join(root, remote)));
+  return root;
+}
+
+function kitRepo(t: TestContext): { dir: string; head: () => string; push: (branch?: string) => void } {
+  const dir = join(copyOf(t, 'kit', 'kit', 'remote.git', makeKit), 'kit');
+  const push = (branch = 'main'): void => {
+    git(dir, 'push', '-q', '--tags', 'origin', branch);
+    git(dir, 'fetch', '-q', '--tags', 'origin');
+  };
+  return { dir, head: () => git(dir, 'rev-parse', 'HEAD'), push };
+}
+function makeKit(root: string): void {
   const remote = join(root, 'remote.git'), dir = join(root, 'kit');
   spawnSync('git', ['init', '-q', '--bare', remote]);
   mkdirSync(dir);
@@ -38,16 +61,15 @@ function kitRepo(t: TestContext): { dir: string; head: () => string; push: (bran
   git(dir, 'add', '-A');
   git(dir, 'commit', '-q', '-m', 'v1');
   git(dir, 'tag', 'v1.0.0');
-  const push = (branch = 'main'): void => {
-    git(dir, 'push', '-q', '--tags', 'origin', branch);
-    git(dir, 'fetch', '-q', '--tags', 'origin');
-  };
-  return { dir, head: () => git(dir, 'rev-parse', 'HEAD'), push };
 }
 
 function clientWithOrigin(t: TestContext, pin: string, params: Record<string, unknown> = {}): { dir: string; remote: string; base: string } {
-  const root = mkdtempSync(join(tmpdir(), 'siso-deliver-client-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const lock = lockJson(pin, params), root = copyOf(t, `client ${createHash('sha256').update(lock).digest('hex')}`, 'repo', 'origin.git',
+    (at) => { makeClient(at, lock); });
+  const dir = join(root, 'repo');
+  return { dir, remote: join(root, 'origin.git'), base: git(dir, 'rev-parse', 'HEAD') };
+}
+function makeClient(root: string, lock: string): void {
   const remote = join(root, 'origin.git'), dir = join(root, 'repo');
   spawnSync('git', ['init', '-q', '--bare', '--initial-branch=main', remote]);
   mkdirSync(dir);
@@ -57,16 +79,15 @@ function clientWithOrigin(t: TestContext, pin: string, params: Record<string, un
   git(dir, 'remote', 'add', 'origin', remote);
   writeFileSync(join(dir, 'kit-file.txt'), 'v1\n');
   writeFileSync(join(dir, '.gitignore'), 'node_modules/\n');
-  writeFileSync(join(dir, 'kit.lock'), lockJson(pin, params));
+  writeFileSync(join(dir, 'kit.lock'), lock);
   writeFileSync(join(dir, 'package.json'), JSON.stringify({
     name: 'tmp-client', version: '0.0.0', type: 'module',
-    scripts: { verify: "node -e \"console.log('strict-test-assert: GREEN (2 tests, 2 pass, 0 fail, 0 skipped, 0 todo, 0 cancelled)')\"" },
+    scripts: { verify: "echo 'strict-test-assert: GREEN (2 tests, 2 pass, 0 fail, 0 skipped, 0 todo, 0 cancelled)'" },
   }));
   git(dir, 'add', '-A');
   git(dir, 'commit', '-q', '-m', 'init');
   git(dir, 'push', '-q', '-u', 'origin', 'main');
   git(dir, 'fetch', '-q', 'origin');
-  return { dir, remote, base: git(dir, 'rev-parse', 'HEAD') };
 }
 
 test('1: applyUpdate and apply CLI are removed; checkUpdates still reports drift and missing locks', (t) => {

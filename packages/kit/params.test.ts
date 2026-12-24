@@ -23,7 +23,7 @@ function lockOf(dir: string) {
 test('default verify pins the ref-scoped single-pass workflow at a fixed revision', () => {
   const body = must(kitFiles(params, 'a'.repeat(40)).find(s => s.path === workflow)).body;
   // The stamp binds trigger, concurrency and command order together.
-  assert.equal(sha256(body), '3289e8e0e3c1f9614ee6e4e1397677cbdbc883b3af6ae0e2865c354f87d7d1cd');
+  assert.equal(sha256(body), '04277f268659c379734e5302e90dc20dcaebf41c43201cdb9a6ba5460f56be3d');
   assert.match(body, /^on:\n  pull_request:\n  push:\n    branches: \[main\]$/m);
   assert.match(body, /^ {6}- run: npm run typecheck\n {6}- run: npm run verify -- --no-typecheck --no-test\n {6}- run: npm test$/m);
 });
@@ -161,6 +161,12 @@ test('daemon CLI rejects unknown modes and conflicting triggers before writing',
   assert.match(readFileSync(join(dir, '.gitignore'), 'utf8'), /^!\.siso\/ci-daemon\.json$/m);
   put(dir, { 'kit.lock': { ...lock, params: { ...lock.params, verifyTriggers: 'push-only' } } });
   assert.throws(() => sync(dir), /ciMode/);
+});
+
+test('init makes the folder a git repo unless told not to', async t => {
+  const dir = makeTmp(t, 'init-git');
+  assert.equal(await main(['init', dir, '--name', 'sample']), 0);
+  assert.equal(existsSync(join(dir, '.git')), true);
 });
 
 test('any-device ciMode stamps manual dispatch without centralized daemon policy and passes locks', async t => {
