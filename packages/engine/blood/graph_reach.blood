@@ -1,0 +1,255 @@
+namespace op
+
+// The module graph of a checkout: every specifier of every file, and the file it means. The words are those of the repo that asks:
+// which folders are left out, and which folders' package.json files name no package.
+
+/// `list` is `files` in order; `dirs`: every folder listed; `links`: names there the disk has to be asked about.
+pub struct Disk { root: str, list: Vec<str>, files: std.Set<str>, dirs: std.Set<str>, links: std.Set<str> }
+
+struct Pack { name: str, dir: str, exports: Vec<(str, str)> }
+
+/// `from` and `spec` are places in `nodes` and `specs`; `to` is one in `nodes`, or past its end one in `others`.
+@derive(Copy)
+struct Edge { from: u32, to: u32, kind: u8, line: u32, spec: u32, other: bool }
+
+pub struct Graph { nodes: Vec<str>, others: Vec<str>, specs: Vec<str>, edges: Vec<Edge>, broken: Vec<(u32, u32, u32)>, opaque: Vec<(u32, u32)> }
+
+pub struct GraphWant { pub skip: Vec<str>, pub unnamed: Vec<str> }
+
+fn folder(p: str) -> str { let d: [u8] = p; let i = d.len(); while i > 0 { i -= 1; if d[i] == '/' { return std.text.from_utf8_lossy(d[0..i]) } }; "" }
+
+fn is_module(p: str) -> bool { (p.ends_with(".ts") || p.ends_with(".tsx") || p.ends_with(".mts")) && !p.ends_with(".d.ts") }
+
+fn look_at(root: str, skip: Vec<str>) -> Disk needs { std.sys.Fs, std.os.Libc, System, std.tasks.Tasks } fails { Bad } {
+    let k = Disk { root: root.clone(), list: [], files: std.Set.new(), dirs: std.Set.new(), links: std.Set.new() }
+    let level: Vec<str> = [""]
+    while level.len() > 0 {
+        let got = std.tasks.par_map_dynamic(level, 8) { d =>
+            try { Listed { dir: d.clone(), items: list_dir(if d == "" { root.clone() } else { "$root/$d" })?, bad: 0 } } catch { std.os.Errno { code } => Listed { dir: d.clone(), items: [], bad: code } }
+        }
+        let next: Vec<str> = []
+        for l in got {
+            if l.bad != 0 { fail Bad { why: "cannot list ${l.dir}" } }
+            k.dirs.insert(l.dir.clone())
+            for e in l.items {
+                let p = if l.dir == "" { e.name.clone() } else { "${l.dir}/${e.name}" }
+                if e.kind == 1 { k.list.push(p.clone()); k.files.insert(move p) } else if e.kind == 2 { if !skip.contains(e.name) { next.push(move p) } } else { k.links.insert(move p) }
+            }
+        }
+        level = move next
+    }
+    k.list.sort()
+    k
+}
+
+/// Whether this is a file. The disk is asked only where the listing does not say.
+fn is_file(k: Disk, p: str) -> bool needs { std.sys.Fs } {
+    if k.files.contains(p) { return true }
+    if k.dirs.contains(folder(p)) && !k.links.contains(p) { return false }
+    try { std.sys.Fs.stat("${k.root}/$p")?.kind == std.sys.FileKind.File } catch { std.sys.IoError { .. } => false }
+}
+
+/// a/./b/../c is a/c; a path that leaves the root keeps its leading `..`.
+fn tidy(p: str) -> str {
+    let out: Vec<str> = []
+    for w in p.split("/") {
+        if w == "" || w == "." { continue }
+        if w == ".." && out.len() > 0 && out[out.len() - 1] != ".." { out.truncate(out.len() - 1); continue }
+        out.push("$w")
+    }
+    joined_with(out, "/")
+}
+
+fn cut_end(s: str, n: u64) -> str { let d: [u8] = s; std.text.from_utf8_lossy(d[0..d.len() - n]) }
+
+fn module_file(k: Disk, base: str) -> Option<str> needs { std.sys.Fs } {
+    let tries: Vec<str> = [base.clone(), "$base.ts", "$base.tsx", "$base.mts"]
+    for e in [".mjs", ".jsx", ".js"] { if base.ends_with(e) { let b = cut_end(base, e.len()); tries.push("$b.ts"); tries.push("$b.tsx"); break } }
+    tries.push("$base/index.ts")
+    tries.push("$base/index.tsx")
+    for t in tries {
+        let ok = false
+        for e in [".ts", ".tsx", ".mts", ".js", ".mjs", ".json"] { if t.ends_with(e) { ok = true } }
+        if ok && is_file(k, t) { return .Some(t.clone()) }
+    }
+    .None
+}
+
+enum Means { File { path: str }, Outside, Nothing }
+
+fn file_of(k: Disk, base: str) -> Means needs { std.sys.Fs } {
+    if module_file(k, base) is .Some(p) { return .File { path: p.clone() } }
+    // what follows a ? is for the bundler
+    let d: [u8] = base
+    let q = base.find("?") ?? d.len()
+    if is_file(k, std.text.from_utf8_lossy(d[0..q])) { .Outside } else { .Nothing }
+}
+
+fn target_of(v: std.json.Value) -> Option<str> {
+    if v.as_str() is .Some(s) { return .Some("$s") }
+    if v is .Object { .. } { for c in ["import", "node", "default"] { if v.get_view(c) is .Some(x) { if target_of(x) is .Some(s) { return .Some(s.clone()) } } } }
+    .None
+}
+
+fn pack_of(v: std.json.Value, name: str, dir: str) -> Pack {
+    let out = Pack { name: name.clone(), dir: dir.clone(), exports: [] }
+    let ways = false
+    if v.get_view("exports") is .Some(x) {
+        if x is .Object { keys, values } {
+            for i in 0..keys.len() { if keys[i].starts_with(".") { ways = true } }
+            if ways { for i in 0..keys.len() { if target_of(values[i]) is .Some(s) { out.exports.push((keys[i].clone(), s.clone())) } } }
+        }
+        if !ways { if target_of(x) is .Some(s) { out.exports.push((".", s.clone())) } }
+    }
+    for (key, _) in out.exports { if key == "." { return out } }
+    if v.get_view("main") is .Some(x) { if x.as_str() is .Some(s) { out.exports.push((".", "$s")) } }
+    out
+}
+
+/// Node's rule: an exact entry wins, then the `*` entry with the longest text before its star.
+fn exported(p: Pack, sub: str) -> Option<str> {
+    for (key, to) in p.exports { if key == sub { return .Some(to.clone()) } }
+    let best: Option<str> = .None
+    let longest: u64 = 0
+    let raw: [u8] = sub
+    for (key, to) in p.exports {
+        let w = key.split("*")
+        if w.len() < 2 { continue }
+        let (head, tail) = (w[0].clone(), w[1].clone())
+        if sub.len() <= head.len() + tail.len() || !sub.starts_with(head) || !sub.ends_with(tail) || best is .Some(_) && head.len() <= longest { continue }
+        longest = head.len()
+        best = .Some(to.replace("*", std.text.from_utf8_lossy(raw[head.len()..raw.len() - tail.len()])))
+    }
+    best
+}
+
+fn meant(k: Disk, packs: Vec<Pack>, named: std.Map<str, u64>, from: str, spec: str) -> Means needs { std.sys.Fs } {
+    if spec.starts_with("node:") { return .Outside }
+    if spec == "." || spec == ".." || spec.starts_with("./") || spec.starts_with("../") {
+        let base = tidy("${folder(from)}/$spec")
+        return if base == ".." || base.starts_with("../") { .Outside } else { file_of(k, base) }
+    }
+    if spec.starts_with("/") { return .Nothing }
+    let d: [u8] = spec
+    let i = std.bytes.find_byte(d, 0, d.len(), '/')
+    if spec.starts_with("@") && i < d.len() { i = std.bytes.find_byte(d, i + 1, d.len(), '/') }
+    let rest = if i + 1 < d.len() { "./${std.text.from_utf8_lossy(d[i + 1..d.len()])}" } else { "." }
+    if named.lookup(std.text.from_utf8_lossy(d[0..i])) is .Some(at) {
+        let p = packs[at]
+        let to = exported(p, rest) ?? (if rest == "." { "index.ts" } else { rest.clone() })
+        return file_of(k, tidy("${p.dir}/$to"))
+    }
+    .Outside
+}
+
+fn packs_in(k: Disk, unnamed: Vec<str>) -> Vec<Pack> needs { std.sys.Fs } fails { std.sys.IoError, Bad } {
+    let out: Vec<Pack> = []
+    for p in k.list {
+        if !p.ends_with("/package.json") { continue }
+        let hidden = false
+        for w in p.split("/") { if unnamed.contains("$w") { hidden = true } }
+        if hidden { continue }
+        let v = json(read_text(at_root(k.root, p))?, p)?
+        if v.get_view("name") is .Some(n) { if n.as_str() is .Some(name) { out.push(pack_of(v, "$name", folder(p))) } }
+    }
+    out
+}
+
+fn read_refs(root: str, p: str) -> Refs needs { std.sys.Fs } fails { std.sys.IoError } { refs_of(parse(std.sys.Fs.read(at_root(root, p))?, p.ends_with("x"))) }
+
+pub fn graph_of(root: str, want: GraphWant) -> Graph needs { std.sys.Fs, std.os.Libc, System, std.tasks.Tasks } fails { std.sys.IoError, Bad } {
+    let k = look_at(root, want.skip)?
+    let packs = packs_in(k, want.unnamed)?
+    // of two folders with one name the later one has it
+    let owner: std.Map<str, u64> = std.Map.new()
+    for i in 0..packs.len() { let _ = owner.remove(packs[i].name); owner.insert(packs[i].name.clone(), i) }
+    let g = Graph { nodes: [], others: [], specs: [], edges: [], broken: [], opaque: [] }
+    for p in k.list { if is_module(p) { g.nodes.push(p.clone()) } }
+    let read = std.tasks.par_map_dynamic(g.nodes, 4) { p => try { Option.Some(read_refs(root, p)?) } catch { std.sys.IoError { .. } => Option.None } }
+    let at: std.Map<str, u32> = std.Map.new()
+    for i in 0..g.nodes.len() { at.insert(g.nodes[i].clone(), i.to_u32()) }
+    let other: std.Map<str, u32> = std.Map.new()
+    let named: std.Map<str, u32> = std.Map.new()
+    let i: u64 = 0
+    while i < g.nodes.len() {
+        let me = g.nodes[i].clone()
+        // a file an import reaches in a folder that was left out is read when it is met
+        let r = if i < read.len() { std.mem.replace(mut read[i], .None) ?? { fail Bad { why: "cannot read $me" } } } else { read_refs(root, me)? }
+        for l in r.opaque { g.opaque.push((i.to_u32(), l)) }
+        for x in r.refs {
+            let m = meant(k, packs, owner, me, x.spec)
+            if m is .Outside { continue }
+            let s = named.get(x.spec) ?? { g.specs.push(x.spec.clone()); named.insert(x.spec.clone(), g.specs.len().to_u32() - 1); g.specs.len().to_u32() - 1 }
+            if m is .File { path } {
+                if is_module(path) {
+                    let to = at.get(path) ?? { g.nodes.push(path.clone()); at.insert(path.clone(), g.nodes.len().to_u32() - 1); g.nodes.len().to_u32() - 1 }
+                    g.edges.push(Edge { from: i.to_u32(), to, kind: x.kind, line: x.line, spec: s, other: false })
+                } else {
+                    let to = other.get(path) ?? { g.others.push(path.clone()); other.insert(path.clone(), g.others.len().to_u32() - 1); g.others.len().to_u32() - 1 }
+                    g.edges.push(Edge { from: i.to_u32(), to, kind: x.kind, line: x.line, spec: s, other: true })
+                }
+            } else { g.broken.push((i.to_u32(), s, x.line)) }
+        }
+        i += 1
+    }
+    g
+}
+
+fn quote(s: str, mut o: std.bytes.Bytes) {
+    let raw: [u8] = HEX
+    let d: [u8] = s
+    o.push_byte('"')
+    for c in d {
+        if c == '"' || c == '\\' { o.push_byte('\\'); o.push_byte(c) }
+        else if c < 32 { o.push_str("\\u00"); o.push_byte(raw[(c >> 4).to_u64()]); o.push_byte(raw[(c & 15).to_u64()]) }
+        else { o.push_byte(c) }
+    }
+    o.push_byte('"')
+}
+
+fn names_json(name: str, l: Vec<str>, mut o: std.bytes.Bytes) {
+    o.push_str("\"$name\":[")
+    for i in 0..l.len() { if i > 0 { o.push_byte(',') }; quote(l[i], mut o) }
+    o.push_str("],")
+}
+
+fn numbers_json(name: str, l: Vec<u32>, mut o: std.bytes.Bytes) {
+    o.push_str("\"$name\":[")
+    for i in 0..l.len() { if i > 0 { o.push_byte(',') }; o.push_u64(l[i].to_u64()) }
+    o.push_byte(']')
+}
+
+/// One line of JSON. `edges` is from, to, kind, line, spec for each; `broken` from, spec, line; `opaque` from, line.
+pub fn graph_json(g: Graph) -> Vec<u8> {
+    let o = std.bytes.Bytes.with_capacity(2000000)
+    o.push_byte('{')
+    names_json("nodes", g.nodes, mut o)
+    names_json("others", g.others, mut o)
+    names_json("specs", g.specs, mut o)
+    let e: Vec<u32> = []
+    let n = g.nodes.len().to_u32()
+    for x in g.edges { e.push(x.from); e.push(if x.other { n + x.to } else { x.to }); e.push(x.kind.to_u32()); e.push(x.line); e.push(x.spec) }
+    numbers_json("edges", e, mut o)
+    let b: Vec<u32> = []
+    for (from, spec, line) in g.broken { b.push(from); b.push(spec); b.push(line) }
+    o.push_byte(',')
+    numbers_json("broken", b, mut o)
+    let q: Vec<u32> = []
+    for (from, line) in g.opaque { q.push(from); q.push(line) }
+    o.push_byte(',')
+    numbers_json("opaque", q, mut o)
+    o.push_str("}\n")
+    std.bytes.Bytes.into_vec(move o)
+}
+
+/// graph [--skip=a,b] [--unnamed=a,b]: the module graph of the current folder.
+pub fn graph_word(a: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc, System, std.tasks.Tasks } fails { std.sys.IoError, Bad } {
+    let want = GraphWant { skip: [".git", "node_modules"], unnamed: [] }
+    for x in a {
+        if x.starts_with("--skip=") { for w in x.replace("--skip=", "").split(",") { want.skip.push("$w") } }
+        else if x.starts_with("--unnamed=") { for w in x.replace("--unnamed=", "").split(",") { want.unnamed.push("$w") } }
+        else { fail Bad { why: "graph does not know $x" } }
+    }
+    std.sys.Stdio.write_out(graph_json(graph_of(".", want)?))?
+    0
+}
