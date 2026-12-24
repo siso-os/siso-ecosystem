@@ -12,9 +12,6 @@ jobs:
   count:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix: { part: [suite, files 1/4, files 2/4, files 3/4, files 4/4] }
     env:
       TZ: UTC
       PG_BIN: /usr/lib/postgresql/16/bin
@@ -209,12 +206,11 @@ jobs:
       - if: steps.nm_cache.outputs.cache-hit != 'true'
         run: npm ci --ignore-scripts && npm rebuild @ast-grep/cli
       - name: Count
-        env: { PART: '${{ matrix.part }}' }
-        run: bash .github/clean-start/count.sh "$PART"
+        run: bash .github/clean-start/ways.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: clean-start-${{ strategy.job-index }}
+          name: clean-start
           path: |
             ${{ runner.temp }}/count
             !${{ runner.temp }}/count/acct
