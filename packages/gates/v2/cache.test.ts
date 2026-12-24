@@ -263,11 +263,11 @@ test('tidy: a key no run used for a week goes, and so does the seventeenth; this
     mkdirSync(join(base, n)); writeFileSync(join(base, n, 'x.pack.json'), '');
     utimesSync(join(base, n), now / 1000 - daysAgo * 86_400, now / 1000 - daysAgo * 86_400);
   };
-  for (let n = 0; n < 17; n++) make(name(n), n / 10);
+  for (let n = 0; n < 17; n++) make(name(n), n * 5 % 17 / 10); // the names say nothing of the ages: 10 is the oldest, 16 is this one
   make(name(77), 8); make('something-else', 99);
   tidy(join(base, name(16)), now);
   const left = new Set(readdirSync(base));
-  assert.deepEqual([name(0), name(14), name(15), name(16), name(77), 'something-else'].map((n) => left.has(n)), [true, true, false, true, false, true]);
+  assert.deepEqual([name(0), name(14), name(10), name(16), name(77), 'something-else'].map((n) => left.has(n)), [true, true, false, true, false, true]);
 });
 
 test('a second lane: every mistake planted after the first lane filled the cache is red, as without a cache', async (t) => {

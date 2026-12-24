@@ -132,6 +132,7 @@ test('oxlint gets only the six rules of these gates, or the whole config when th
     assert.ok(isRecord(all))
     return ownOxConfig(JSON.stringify({ ...all, ...more }))
   }
+  for (const none of ['[]', '{}', '{"rules":[]}']) assert.equal(ownOxConfig(none), null, none)
   assert.notEqual(changed({}), null)
   assert.notEqual(changed({ overrides: [{ files: ['a.ts'], rules: { eqeqeq: 'off' } }] }), null)
   for (const more of [{ settings: {} }, { rules: {} }, { overrides: 'x' }, { overrides: ['x'] }, { overrides: [{ files: ['a.ts'] }] },
