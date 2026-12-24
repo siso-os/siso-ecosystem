@@ -1,14 +1,15 @@
-#!/usr/bin/env node
 // judge-live: what the memory of a fresh build must do. Every answer it gives is held against the same program working from zero.
-//   node packages/engine/bin/judge-live.ts <onepass> [rounds] [seed]
+//   ONEPASS_BIN=<onepass> node --test packages/engine/judge-live.test.ts        (more rounds: JUDGE_ROUNDS, other ones: JUDGE_SEED)
 // First the changes a memory could miss, one by one, on a copy of this repo; then random work and random changes for recall and keep.
-// Exit: 0 every line ok, 1 one is wrong, 2 bad usage.
+// The workflow that makes the binaries runs this on each kind of machine. With no build to judge there is nothing to ask.
+import assert from 'node:assert/strict';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { eyesOn, type Eyes } from '../live.ts';
+import { test } from 'node:test';
+import { eyesOn, type Eyes } from './live.ts';
 
-const HERE = join(import.meta.dirname, '..'), SECRETS = `--secrets=${join(HERE, 'gitleaks.toml')}`;
+const HERE = import.meta.dirname, SECRETS = `--secrets=${join(HERE, 'gitleaks.toml')}`;
 type Say = (line: string) => void;
 interface Said { readonly code: number | null; readonly out: string; readonly err: string }
 interface Server {
@@ -28,7 +29,7 @@ async function serve(bin: string, dir: string): Promise<Server> {
 }
 
 /** The changes a memory could miss, in two copies of this repo. */
-export async function judgeCheck(bin: string, say: Say): Promise<boolean> {
+async function judgeCheck(bin: string, say: Say): Promise<boolean> {
   const top = mkdtempSync('/tmp/sl-'), a = join(top, 'a'), b = join(top, 'b'), server = await serve(bin, join(top, 's'));
   let ok = true, last = '';
   const git = (cwd: string, ...args: string[]): void => {
@@ -107,7 +108,7 @@ export async function judgeCheck(bin: string, say: Say): Promise<boolean> {
 }
 
 /** Made-up work on a small tree in two copies: what it reads depends on what it read before. Every answer given again is worked out too. */
-export async function judgeRecall(bin: string, say: Say, rounds: number, seed: number): Promise<boolean> {
+async function judgeRecall(bin: string, say: Say, rounds: number, seed: number): Promise<boolean> {
   const top = mkdtempSync('/tmp/sl-'), server = await serve(bin, join(top, 's'));
   const roots = [join(top, 'a'), join(top, 'b')] as const, names = ['one', 'two', 'three', 'li nk', 'é'];
   const random = (from: number) => {
@@ -172,10 +173,14 @@ export async function judgeRecall(bin: string, say: Say, rounds: number, seed: n
   return ok;
 }
 
-if (import.meta.main) {
-  const [bin, rounds = '300', seed = '1'] = process.argv.slice(2), say: Say = (line) => { process.stdout.write(`${line}\n`); };
-  if (bin === undefined) { process.stderr.write('usage: judge-live.ts <onepass> [rounds] [seed]\n'); process.exitCode = 2; } else {
-    const program = resolve(bin), checked = await judgeCheck(program, say), recalled = await judgeRecall(program, say, Number(rounds), Number(seed));
-    process.exitCode = checked && recalled ? 0 : 1;
-  }
+const build = process.env['ONEPASS_BIN'];
+if (build !== undefined) {
+  const bin = resolve(build), judged = async (judge: (say: Say) => Promise<boolean>): Promise<void> => {
+    const lines: string[] = [], ok = await judge((line) => { lines.push(line); });
+    process.stdout.write(`${lines.join('\n')}\n`);
+    assert.ok(ok, lines.filter((l) => l.startsWith('WRONG')).join('\n'));
+  };
+  test('no change to a checkout gets an answer from before it', () => judged((say) => judgeCheck(bin, say)));
+  test('an answer kept for another tool is given only while it is true', () =>
+    judged((say) => judgeRecall(bin, say, Number(process.env['JUDGE_ROUNDS'] ?? 300), Number(process.env['JUDGE_SEED'] ?? 1))));
 }

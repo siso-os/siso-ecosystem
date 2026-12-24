@@ -6,7 +6,7 @@ import { test, type TestContext } from 'node:test';
 import { sha256 } from '../contract/contract.api.ts';
 import { liveBin, remembered } from './live.ts';
 
-/** A stand-in for the program that says what the test tells it to and writes down what it was asked. judge-live.ts tries the real one. */
+/** A stand-in for the program that says what the test tells it to and writes down what it was asked. judge-live.test.ts tries the real one. */
 function standIn(t: TestContext, code: number, answer: string): { root: string; bin: string; asked: () => string[] } {
   const root = mkdtempSync(join(tmpdir(), 'live-')), bin = join(root, 'program'), log = join(root, 'asked');
   t.after(() => { rmSync(root, { recursive: true, force: true }); });

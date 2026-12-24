@@ -1,14 +1,15 @@
-#!/usr/bin/env node
-// judge: what a fresh build of the engine must do, on small trees with planted mistakes. node packages/engine/bin/judge.ts <onepass>
-// The workflow that makes the binaries runs it on each kind of machine, before anything is pinned.
-// Exit: 0 every line ok, 1 one is wrong, 2 bad usage.
+// What a build of the engine must do, on small trees with planted mistakes. The workflow that makes the binaries runs this on each
+// kind of machine, before anything is pinned: ONEPASS_BIN=<onepass> node --test packages/engine/judge.test.ts
+// With no build to judge, it asks whether the judge itself objects to a program that finds nothing.
+import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { writeFileWhole } from '../../contract/contract.api.ts';
+import { test } from 'node:test';
+import { writeFileWhole } from '../contract/contract.api.ts';
 
-const HERE = import.meta.dirname, RULES = join(HERE, '../../lint/ast-grep/rules'), SECRETS = join(HERE, '../gitleaks.toml');
+const HERE = import.meta.dirname, RULES = join(HERE, '../lint/ast-grep/rules'), SECRETS = join(HERE, 'gitleaks.toml');
 const GOOD = `id: no-sync-read
 language: typescript
 message: a sync read stops every other request; use readFile
@@ -23,7 +24,7 @@ clean: |
 `;
 interface Said { readonly code: number | null; readonly out: string }
 
-export function judge(bin: string, say: (line: string) => void): boolean {
+function judge(bin: string, say: (line: string) => void): boolean {
   const top = mkdtempSync(join(tmpdir(), 'engine-judge-')), repo = join(top, 'r'), checks = join(top, 'c');
   let ok = true;
   const run = (cmd: string, args: readonly string[]): Said => {
@@ -98,7 +99,7 @@ export function judge(bin: string, say: (line: string) => void): boolean {
     parses('a sparse index', readFileSync(join(repo, '.git/index')).includes('sdir') ? 3 : -1);
 
     // The repo's own allowlists: one for the whole tree, one kept for a rule by targetRules, one that asks for path and text together.
-    const key = `AKIA${'QWERTYUIOPASDFGH'}`, row = `const id = "${key}"\n`;
+    const key = ['AKIA', 'QWERTYUIOPASDFGH'].join(''), row = `const id = "${key}"\n`;
     for (const f of ['k/one.txt', 'k/two.txt']) put(f, row);
     const secrets = (name: string, toml: string, want: readonly string[], code = 1): void => {
       put('.gitleaks.toml', `[extend]\nuseDefault = true\n\n[[allowlists]]\n${toml}\n`);
@@ -119,8 +120,20 @@ export function judge(bin: string, say: (line: string) => void): boolean {
   return ok;
 }
 
-if (import.meta.main) {
-  const bin = process.argv[2];
-  if (bin === undefined) { process.stderr.write('usage: judge.ts <onepass>\n'); process.exitCode = 2; }
-  else process.exitCode = judge(resolve(bin), (line) => { process.stdout.write(`${line}\n`); }) ? 0 : 1;
+const build = process.env['ONEPASS_BIN'];
+if (build !== undefined) {
+  test('every planted mistake is caught by this build, and nothing else is', () => {
+    const lines: string[] = [];
+    assert.ok(judge(resolve(build), (l) => { lines.push(l); }), lines.filter((l) => l.startsWith('WRONG')).join('\n'));
+    process.stdout.write(`${lines.join('\n')}\n`);
+  });
 }
+
+test('the judge objects to a program that finds nothing', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'engine-judged-')), bin = join(dir, 'onepass'), lines: string[] = [];
+  try {
+    writeFileSync(bin, '#!/bin/sh\necho "1 checks, 0 wrong"\n', { mode: 0o755 });
+    assert.equal(judge(bin, (l) => { lines.push(l); }), false);
+    assert.equal(lines.filter((l) => l.startsWith('ok ')).length, 1, lines.join('\n'));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
