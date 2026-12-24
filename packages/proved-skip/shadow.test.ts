@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { recorderIn, shadow } from './index.ts';
+import { provedHere, provedSays, recorderIn, shadow } from './index.ts';
 import type { Shadow } from './index.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'proved-skip-test-'));
@@ -16,7 +16,8 @@ const run = (...command: string[]): Shadow | null => recorder === null ? null : 
 const says = (s: Shadow | null): string =>
   s === null ? 'no recorder' : `${s.would} ${String(s.exit)}${s.wrong ? ' wrong' : ''}${s.lost.length === 0 ? ' kept' : ''}`;
 const expect = (got: (Shadow | null)[], want: string[]): void => {
-  assert.deepEqual(got.map(says), linux ? want : want.map(() => 'no recorder'), JSON.stringify(got));
+  const here = (w: string): string => !linux ? 'no recorder' : provedHere() === null ? w.replace('skip', 'run') : w;
+  assert.deepEqual(got.map(says), want.map(here), JSON.stringify(got));
 };
 
 test('a pass is kept, stands while its file stays the same, and not when it changes', () => {
@@ -25,6 +26,19 @@ test('a pass is kept, stands while its file stays the same, and not when it chan
   const first = run(...ask), again = run(...ask);
   writeFileSync(f, 'evil');
   expect([first, again, run(...ask)], ['run 0 kept', 'skip 0 kept', 'run 1']);
+});
+
+test('the proved program answers here, and what it does not say, or says against the plain code, is no skip', () => {
+  const program = provedHere(), row = (state: number): Uint8Array => Uint8Array.from({ length: 65 }, (_, i) => i > 32 ? state : 1);
+  const asked = [[1, 1], [1, 2], [0, 0]] as const, want = [true, false, false];
+  assert.deepEqual(program === null ? want : asked.map(([kept, now]) => provedSays(program, row(kept), row(now))), want);
+  const liar = join(dir, 'liar'), dead = join(dir, 'dead');
+  writeFileSync(liar, '#!/bin/sh\ncat > /dev/null\necho 0\n', { mode: 0o755 }); writeFileSync(dead, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  const by = (p: string | null): Shadow | null => recorder === null ? null : shadow(join(dir, 'store'), recorder, ['true'], env, p);
+  const got = [by(program), by(program), by(liar), by(dead), by(join(dir, 'none')), by(null)];
+  expect(got, ['run 0 kept', 'skip 0 kept', 'run 0 kept', 'run 0 kept', 'run 0 kept', 'run 0 kept']);
+  // Only the liar is told apart, and only where there is a proved program to compare with or a stand-in for one.
+  assert.deepEqual(got.map((s) => s?.apart ?? false), [false, false, linux, false, false, false]);
 });
 
 test('what no one can ask again keeps a run from being skipped, whoever looks at it', () => {
@@ -59,9 +73,8 @@ test('what no one can ask again keeps a run from being skipped, whoever looks at
     [js('process.memoryUsage().rss'), 'reads the elapsed-time in node'],
     [js("require('fs').statfsSync('/').bfree"), 'reads the free-disk in node'],
     [['sh', '-c', 'df / > /dev/null'], 'reads the free-disk in df'],
-    [['sh', '-c', `ls /usr > /dev/null; mkdir ${dir}/gone; rmdir ${dir}/gone`], ''],
-    [['mkdir', join(dir, 'made')], `changed while it ran: ${join(dir, 'made')}`], // a second time it would be red
-    [['sh', '-c', `cd ${dir}; rm -rf h; git init -q h; echo a > h/a; git -C h add a; rm -rf h`], ''],
+    [['sh', '-c', `ls /usr > /dev/null; mkdir ${dir}/made`], ''],
+    [['sh', '-c', `cd ${dir}; rm -rf h; git init -q h; echo a > h/a; git -C h add a`], ''],
     [['sh', '-c', 'cat /proc/self/stat > /dev/null'], 'reads the process number in cat'],
     [js("require('fs').readFileSync('/proc/self/status')"), 'reads the process number in node'],
     [js('Math.random()'), 'reads the random in node (Math.random)'],

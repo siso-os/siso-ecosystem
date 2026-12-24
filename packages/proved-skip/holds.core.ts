@@ -1,5 +1,5 @@
-// The question of the proved core (core/src/main.rt), in plain code, for machines that Rattle does not run on. holds.test.ts holds it to
-// the answers that the proved program gave.
+// The question of the proved core (core/src/main.rt), in plain code: a second opinion beside it, never the one that lets a run be skipped.
+// holds.test.ts holds it to the answers that the proved program gave.
 
 /** `kept` and `now` are one byte (1: the run passed and nothing was lost), then rows of 64: which input (32), its state (32). */
 export function holds(kept: Uint8Array, now: Uint8Array): boolean {
