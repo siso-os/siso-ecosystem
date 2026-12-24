@@ -6,12 +6,12 @@
 //   - it answers. Exit 75 is its own word for "I cannot say".
 // It is off unless somebody asks, and it never has the last word: a gate asks Microsoft's compiler.
 import { spawnSync } from 'node:child_process';
-import { createHash, randomUUID } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isRecord, parseJson } from '../contract/contract.api.ts';
+import { isRecord, parseJson, writeFileWhole } from '../contract/contract.api.ts';
 
 export interface Pin { readonly release: string; readonly source: string; readonly binaries: Readonly<Record<string, string>> }
 export interface Ways {
@@ -80,14 +80,10 @@ export async function liveBinary(ways: Ways = {}): Promise<Binary> {
   if (want === undefined) return { why: `there is no build for ${machine}` };
   const dir = join(ways.cache ?? join(process.env['XDG_CACHE_HOME'] || join(homedir(), '.cache'), 'live-types'), want), bin = join(dir, 'live-types');
   if (existsSync(bin) && sha(readFileSync(bin)) === want) return { bin };
-  const part = `${bin}.${randomUUID()}`;
   try {
     const bytes = await (ways.get ?? download)(assetUrl(pin.release, machine));
     if (sha(bytes) !== want) return { why: 'the program in the release is not the pinned one' };
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(part, bytes);
-    chmodSync(part, 0o755);
-    renameSync(part, bin);
+    writeFileWhole(bin, bytes, { mode: 0o755 });
   } catch (e) { return { why: `its program could not be fetched (${e instanceof Error ? e.message : String(e)})` }; }
   return { bin };
 }
