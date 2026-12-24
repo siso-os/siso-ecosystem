@@ -42,8 +42,12 @@ export function readGraph(text: string): ModuleGraph {
   return { files: nodes, edges, broken, opaque, sizes: new Map(nodes.map((f, i) => [f, lines[i] ?? 0])) };
 }
 
-/** `bin`: the program from `onePass`. */
-export function moduleGraph(bin: string, root: string, words: GraphWords = {}, env: NodeJS.ProcessEnv = process.env): ModuleGraph {
+/** Inside a test the program reads the files itself: a pass may be kept by the files its programs were seen to open, and what comes out
+ *  of the server's memory opens none. */
+const own = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => env['NODE_TEST_CONTEXT'] === undefined ? env : { ...env, SISO_LIVE_OFF: '1' };
+
+/** `bin`: the program from `onePass`. An `env` that is given goes to it as it is. */
+export function moduleGraph(bin: string, root: string, words: GraphWords = {}, env: NodeJS.ProcessEnv = own(process.env)): ModuleGraph {
   const said = Object.entries({ skip: words.skip ?? [], unnamed: words.unnamed ?? [] }).filter(([, l]) => l.length > 0);
   const args = said.map(([k, l]) => `--${k}=${l.join(',')}`);
   const r = spawnSync(bin, ['live', 'graph', root, ...args], { encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'pipe'], env });

@@ -39,6 +39,20 @@ test('the program is asked for the folder with the words given, and its failure 
     assert.equal(readFileSync(said, 'utf8'), 'live graph /some/tree --skip=dist,out --unnamed=fixtures\n');
     moduleGraph(bin, '/some/tree');
     assert.equal(readFileSync(said, 'utf8'), 'live graph /some/tree\n');
+    program(`echo '${TEXT}'; echo "off=$SISO_LIVE_OFF" >> ${said}`);
+    const env: NodeJS.ProcessEnv = { ...process.env }, was = process.env['NODE_TEST_CONTEXT'];
+    const off = (): string => readFileSync(said, 'utf8').split('\n')[1] ?? '';
+    delete env['SISO_LIVE_OFF'];
+    try {
+      process.env['NODE_TEST_CONTEXT'] = 'child';
+      moduleGraph(bin, '/some/tree');
+      assert.equal(off(), 'off=1', 'a test never asks the server: its reads would not be seen');
+      moduleGraph(bin, '/some/tree', {}, env);
+      assert.equal(off(), 'off=');
+      delete process.env['NODE_TEST_CONTEXT'];
+      moduleGraph(bin, '/some/tree');
+      assert.equal(off(), `off=${process.env['SISO_LIVE_OFF'] ?? ''}`);
+    } finally { if (was === undefined) delete process.env['NODE_TEST_CONTEXT']; else process.env['NODE_TEST_CONTEXT'] = was; }
     program(`echo '${TEXT}'; echo "broken cannot read x" >&2; exit 2`);
     assert.throws(() => moduleGraph(bin, '/some/tree'), /no module graph of \/some\/tree: broken cannot read x/);
     assert.throws(() => moduleGraph(join(dir, 'none'), '/some/tree'), /ENOENT/);
