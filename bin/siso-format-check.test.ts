@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { makeTmp, put } from '../test-support/harness.ts';
-import { BUDGET_FILE, checkBudget, checkShape, main, measure, readBase, readBudget, renderBudget, shrink } from './siso-format-check.ts';
+import { BUDGET_FILE, checkBudget, checkShape, defaultBase, main, measure, readBase, readBudget, renderBudget, shrink } from './siso-format-check.ts';
 
 const lines = (n: number, prefix: string): string => Array.from({ length: n }, (_, i) => `export const ${prefix}${i} = ${i};\n`).join('');
 function fixture(t: Parameters<typeof makeTmp>[0]): string {
@@ -62,6 +62,7 @@ test('V15: a raised budget is red (99999 is slack and a raise); only a release r
   git('add', '-A');
   git('commit', '-q', '-m', 'release');
   git('tag', 'v1.0.0');
+  assert.equal(defaultBase(repo), 'v1.0.0', 'a package.json written another way: the newest tag');
   assert.equal(run(repo), 0);
   const rules = (): string[] => {
     const m = measure(repo, 160), b = readBudget(repo);
@@ -83,6 +84,48 @@ test('V15: a raised budget is red (99999 is slack and a raise); only a release r
   assert.deepEqual(rules(), ['shape/budget-raised'], 'a new over-long allowance between releases is a raise');
   put(repo, { 'src/long.ts': '', 'src/a.ts': lines(1000, 'a'), [BUDGET_FILE]: budget(1000, { 'src/a.ts': 20 }) });
   assert.deepEqual(rules(), ['shape/budget-slack', 'shape/budget-raised'], 'an allowance above its file is slack');
+});
+
+test('a new allowance is red when it lands, whether or not the last release has its tag yet', (t) => {
+  const repo = makeTmp(t, 'shape-untagged');
+  const id = ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false'];
+  const git = (...a: string[]): void => { assert.equal(spawnSync('git', [...id, ...a], { cwd: repo }).status, 0); };
+  const long = `// ${'x'.repeat(200)}\n`;
+  const land = (version: string, files: Record<string, string>, overLong: Record<string, number>): void => {
+    put(repo, { 'package.json': `{\n  "name": "x",\n  "version": "${version}"\n}\n`, ...files });
+    put(repo, { [BUDGET_FILE]: renderBudget({ lineLength: 160, sourceLines: 0, overLong }) });
+    git('add', '-A');
+    git('commit', '-q', '-m', version);
+  };
+  git('init', '-q', '-b', 'main');
+  land('1.0.0', { 'a.test.ts': long + long }, { 'a.test.ts': 2 });
+  git('tag', 'v1.0.0');
+  land('1.1.0', { 'c.test.ts': '' }, { 'a.test.ts': 2 });
+  assert.equal(run(repo), 0, 'a release that waits for its tag');
+  land('1.1.0', { 'a.test.ts': '', 'b-real.test.ts': long }, { 'b-real.test.ts': 1 });
+  assert.equal(run(repo), 1, 'PLANTED: #245 split a test after 3.26.0 and before its tag; the total fell, and one file is new');
+  git('tag', 'v1.1.0', 'HEAD~1');
+  assert.equal(run(repo), 1, 'the tag changes nothing');
+  land('1.2.0', {}, { 'b-real.test.ts': 1 });
+  assert.equal(run(repo), 0, 'the next release may carry it');
+  land('1.2.0', { 'c.test.ts': 'c\n' }, { 'b-real.test.ts': 1 });
+  git('checkout', '-q', '-b', 'release', 'HEAD~1');
+  land('1.3.0', { 'd-real.test.ts': long.repeat(2) }, { 'b-real.test.ts': 1 });
+  assert.equal(run(repo), 1, 'a release raises nothing it does not write down');
+  git('checkout', '-q', 'main');
+  git('merge', '-q', '--no-ff', '-m', 'merge', 'release');
+  assert.match(defaultBase(repo) ?? '', /^[0-9a-f]{7,}$/);
+  assert.equal(readBase(repo, defaultBase(repo) ?? '')?.version, '1.2.0', 'a pull request is checked as a merge: a release still looks at the one before');
+  land('1.3.0', { 'c.test.ts': 'cc\n' }, { 'b-real.test.ts': 1 });
+  assert.equal(readBase(repo, defaultBase(repo) ?? '')?.version, '1.3.0');
+  const released = defaultBase(repo);
+  put(repo, { 'package.json': '{\n  "name": "x",\n  "tool": {\n    "version": "7"\n  },\n  "version": "1.3.0"\n}\n' });
+  git('commit', '-qam', 'a tool of its own version');
+  put(repo, { 'c.test.ts': 'ccc\n' });
+  git('commit', '-qam', 'later');
+  assert.equal(defaultBase(repo), released, 'another version in the same file is no release');
+  put(repo, { 'package.json': '{\n  "name": "x",\n  "version": "1.4.0"\n}\n' });
+  assert.equal(readBase(repo, defaultBase(repo) ?? '')?.version, '1.3.0', 'a release that is being made, not committed yet');
 });
 
 test('V15: a 5000-line helper under test/ is counted; its tests are not', (t) => {

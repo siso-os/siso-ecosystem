@@ -17,6 +17,9 @@ import { requiredRuns } from './literals.ts';
 export interface Ask { readonly path: string; readonly kind: string; readonly has: string }
 type Told = Partial<Omit<FileFacts, 'path' | 'isTest' | 'claimHits' | 'text'>>;
 /** One line of its answer; what is empty is left out. */
+/** A finding in ast-grep's own words. */
+export interface Hit { readonly ruleId: string; readonly line: number; readonly severity: string; readonly message: string; readonly note: string }
+
 export interface Said extends Told {
   readonly path: string; readonly error?: true;
   /** Claims of the spec, by place in its list, that this text may repeat. */ readonly claims?: readonly number[];
@@ -27,7 +30,9 @@ export interface Said extends Told {
   readonly hooks?: true; readonly lexer?: number; readonly numbers?: true;
   /** Comment lines that waive something. */ readonly waivers?: readonly (readonly [number, string])[];
   /** Line, and which live host. */ readonly live?: readonly (readonly [number, number])[];
-  /** Read whole, and no rule of ast-grep (of oxlint) can say anything. */ readonly sg?: true; readonly ox?: true;
+  /** Read whole: ast-grep says `hits` of it and no more, and oxlint (`ox`) nothing. */ readonly hits?: readonly Hit[];
+  /** ast-grep also has something to say of an ast-grep-ignore comment. */ readonly remark?: true;
+  readonly sg?: true; readonly ox?: true;
 }
 const isSaid = (v: unknown): v is Said => isRecord(v) && typeof v['path'] === 'string';
 

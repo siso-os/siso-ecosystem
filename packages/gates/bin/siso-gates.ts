@@ -22,9 +22,10 @@ import { check, type CheckResult } from '../engine.ts';
 import { isRecord } from '../../contract/contract.api.ts';
 import { NoEngine } from '../../scan/scan.api.ts';
 import { applyHeld } from '../held.ts';
+import { readLaid } from '../laid.ts';
 import { formatText, toJson } from '../report.ts';
 import { isTier, tierBelow, trustTier } from '../tier.ts';
-import { runV2 } from '../v2/engine.ts';
+import { runV2, type V2Result } from '../v2/engine.ts';
 import { together } from '../v2/file-pass.ts';
 import { appendRuleEvents } from '../v2/rule-events.ts';
 import { formatFinding as formatV2, type Finding as V2Finding } from '../v2/types.ts';
@@ -44,14 +45,24 @@ function changedFilesOf(root: string, base: string): string[] {
   return [...tracked, ...list(['ls-files', '-o', '-z', '--exclude-standard'])];
 }
 
-/** The moved-in folders' held findings, out of both engines' results. */
+/** The findings on files a generator laid and the moved-in folders' held ones, out of both engines' results. */
 function takeHeld(root: string, checked: CheckResult, v2: readonly V2Finding[], part: boolean) {
   // siso-gates does not run the kit's own ast-grep rules, and a scoped run does not measure the whole repo.
-  const old = applyHeld(root, [...checked.findings, ...v2], { sees: (rule) => !rule.startsWith('ast-grep/'), part });
+  const laid = readLaid(root), { own, out } = laid.split([...checked.findings, ...v2]), laidLine = laid.line(out);
+  const held = applyHeld(root, own, { sees: (rule) => !rule.startsWith('ast-grep/'), part });
+  const old = { ...held, problems: [...laid.problems, ...held.problems], lines: [...held.lines, ...(laidLine ? [laidLine] : [])] };
   const open = new Set<unknown>(old.findings), regressions = checked.comparison.regressions.filter((f) => open.has(f));
   const r: CheckResult = { ...checked, findings: checked.findings.filter((f) => open.has(f)), comparison: { ...checked.comparison, regressions },
     exitCode: checked.write ? checked.exitCode : regressions.length ? 1 : 0 };
   return { r, old, v2Raw: v2.filter((f) => open.has(f)), heldCount: old.held ? { held: old.held } : {} };
+}
+
+/** Who read the files, in one line. A file that had to go to ast-grep is the slow way back, so it is said in capitals. */
+function whoRead(result: Pick<V2Result, 'read'> | null | undefined): string {
+  if (!result) return '';
+  const { read } = result;
+  const slow = read.astGrep ? `SLOW: ${read.astGrep} went to ast-grep` : 'none went to ast-grep';
+  return `one-pass engine: read ${read.engine} file(s), any other is as an earlier run read it; ${slow}; oxlint read ${read.oxlint}\n`;
 }
 
 export async function main(argv: readonly string[]): Promise<number> {
@@ -122,7 +133,7 @@ export async function main(argv: readonly string[]): Promise<number> {
   const scoped = writeMode ? null : changed;
   const run = withV2 ? together() : null;
   const v1 = check(root, config, {
-    today, ...paths, ...(run ? { read: run.read } : {}),
+    today, ...paths, ...(run ? { read: run.read, listed: run.listed } : {}),
     ...(full && changed && !writeMode ? { reportPaths: changed } : {}),
     ...(baseline !== undefined ? { baseline: resolve(baseline) } : {}),
     ...(writeMode ? { writeBaseline: writeMode } : {}),
@@ -138,8 +149,8 @@ export async function main(argv: readonly string[]): Promise<number> {
     const inScope = <T extends { readonly file: string }>(fs: readonly T[]): readonly T[] => (scoped ? fs.filter(f => scoped.has(f.file)) : fs);
     appendRuleEvents(root, today, [...checked.findings, ...inScope(v2All)], inScope(result?.suppressed ?? []));
   }
-  // What is wrong with the held list stays out of the baseline: no other list may hold it.
-  const v2Errors = v2.filter((f) => f.severity === 'error' && f.gate !== 'held');
+  // What is wrong with the held or the laid list stays out of the baseline: no other list may hold it.
+  const v2Errors = v2.filter((f) => f.severity === 'error' && f.gate !== 'held' && f.gate !== 'laid');
   const v2Gates = v2Base === null ? [] : [...new Set([...v2Errors.map((f) => f.gate),
     ...Object.keys(loadBaseline(v2Base) ?? {}).filter((g) => g.startsWith('v2/'))])].toSorted();
   if (writeMode && v2Base !== null && withV2) {
@@ -192,6 +203,7 @@ export async function main(argv: readonly string[]): Promise<number> {
       const held = v2Baselined ? `, ${v2Baselined} baselined` : '';
       process.stdout.write(`${failed ? 'FAIL' : 'PASS'} v2: ${v2Hard.length} error(s)${held}, ${v2Soft.length} warning(s)\n`);
     }
+    process.stdout.write(whoRead(result));
     for (const line of old.lines) process.stdout.write(`${line}\n`);
     const held = (baselinedHard ? `, ${baselinedHard} baselined hard` : '') + old.beside;
     const floorText = belowFloor ? `; below the floor ${floor}` : '';

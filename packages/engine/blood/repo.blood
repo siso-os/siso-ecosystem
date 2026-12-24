@@ -27,12 +27,22 @@ pub fn read_base() -> Base needs { std.sys.Process } fails { std.sys.IoError, Ba
     let b = base.trim().clone()
     if b == two[0] { b = "${two[0]}^1" }
     let allow = git(["show", "$b:packages/lint/mock-allowlist.json"])?
-    let tag = (git(["describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", "HEAD"])?) ?? ""
-    let t = tag.trim().clone()
+    let t = last_release(two[0].clone())?
     if t == "" { return Base { tag: "", budget: .None, version: "", allow } }
     let budget = git(["show", "$t:shape-budget.json"])?
     let pkg = (git(["show", "$t:package.json"])?) ?? "{}"
     Base { tag: t, budget, version: version_of(pkg)?, allow }
+}
+
+/// `defaultBase` of bin/siso-format-check.ts: the commit that set the version, tagged or not; the one before when HEAD is a release itself.
+fn last_release(head: str) -> str needs { std.sys.Process } fails { std.sys.IoError } {
+    let two = (git(["log", "-2", "--first-parent", "--format=%H %h", "-G^  \"version\":", "HEAD", "--", "package.json"])?) ?? ""
+    for line in two.trim().split("\n") {
+        let ids = line.split(" ")
+        if ids.len() == 2 && ids[0] != head { return ids[1].clone() }
+    }
+    let tag = (git(["describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", "HEAD"])?) ?? ""
+    tag.trim().clone()
 }
 
 fn version_of(text: str) -> str fails { Bad } {
