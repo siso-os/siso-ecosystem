@@ -116,6 +116,11 @@ const CASES: Readonly<Record<string, Check>> = {
     b.put('other/two.yml', RULE('two')); b.put('sgconfig.yml', 'ruleDirs:\n  - rules\n  - other\n'); await is('found', 'the config names more'); b.put('sgconfig.yml', 'ruleDirs:\n  - rules\nlanguageInjections:\n  - hostLanguage: js\n    rule:\n      pattern: css`$CONTENT`\n    injected: css\n'); await is('cannot', 'a word nobody knows');
     b.put('sgconfig.yml', 'ruleDirs:\n  - rules\nlanguageGlobs:\n  typescript: ["*.js", "*.mjs"]\n'); await is('clean', 'endings that are judged'); b.put('packages/a/odd.foo', BAD); b.put('sgconfig.yml', 'ruleDirs:\n  - rules\nlanguageGlobs:\n  typescript: ["*.js", "*.foo"]\n'); await is('cannot', 'an ending that is not');
   },
+  'a rule that only hints fails no check': async (_l, b, is) => {
+    b.put('packages/a/one.ts', BAD); b.put('rules/no-empty-catch.yml', RULE('no-empty-catch').replace('severity: error', 'severity: warning')); await is('clean', 'a warning'); b.put('rules/no-empty-catch.yml', RULE('no-empty-catch')); await is('found', 'an error');
+    b.put('packages/a/one.ts', `// ast-grep-ignore: no-empty-catch\n${BAD}`); await is('clean', 'let through'); b.put('rules/no-empty-catch.yml', RULE('another')); await is('found', 'let through for a rule that is gone');
+    b.drop('rules/no-empty-catch.yml'); b.put('rules/x.yml', RULE('x').replace('catch', 'finally')); await is('clean', 'a comment that nothing needs');
+  },
   'the tool itself is another': async (_l, b, is) => {
     b.put('packages/a/one.ts', BAD); writeFileSync(b.tool, '#!/bin/sh\nwhile [ "$1" != -- ]; do shift; done\necho "sg: summary|file: scannedFileCount=$(($# - 1)),skippedFileCount=0" >&2\n'); await is('clean*', 'one that finds nothing');
     writeFileSync(b.tool, b.real); await is('found', 'the real one');
@@ -224,6 +229,7 @@ const PLANTS: readonly (readonly string[])[] = [
   ['pages are left out', ' || name.ends_with(".html") || name.ends_with(".htm") || name.ends_with(".xhtml")', ''],
   ['other endings in the config are not read', 'if !each.all(', 'if false && !each.all('],
   ['hidden files are left out', 'if SKIPPED.contains(&&*name)', "if name.starts_with('.') || SKIPPED.contains(&&*name)"],
+  ['a hint counts as a fault', 'if line.contains("\\"severity\\":\\"error\\"") {', 'if true {'],
   ['a link is not followed', 'std::fs::metadata(path).ok().as_ref().map(stamp)', 'std::fs::symlink_metadata(path).ok().as_ref().map(stamp)'],
   ['the ignore list is not used', 'SKIPPED.contains(&&*name) || self.setup.ignore.iter().any(|i| *i == name)', 'SKIPPED.contains(&&*name)'],
 ];
@@ -280,7 +286,7 @@ async function random(trees: readonly string[], seed: number, edits: number): Pr
       'another name': () => { renameSync(at, at.replace(CODE, (e) => `.moved${String(n)}${pick(2) === 0 ? '.test' : ''}${e}`)); },
       'its folder moved': () => { const d = dirname(f); if (d.split('/').length > 2) renameSync(join(root, d), join(root, `${d}-${String(n)}`)); },
       'the text of another tree': () => { const o = join(trees[(t + 1) % trees.length]!, f); if (existsSync(o)) writeFileSync(at, readFileSync(o)); },
-      'a rule': () => { const d = join(root, 'packages/lint/ast-grep/rules'), names = readdirSync(d).filter((x) => x.endsWith('.yml')), y = join(d, names[pick(names.length)]!); if (n % 2 === 0) unlinkSync(y); else writeFileSync(y, readFileSync(y, 'utf8').replace(/^ignores:.*(?:\n[ \t]+-.*)*\n/m, '')); },
+      'a rule': () => { const d = join(root, 'packages/lint/ast-grep/rules'), names = readdirSync(d).filter((x) => x.endsWith('.yml')), y = join(d, names[pick(names.length)]!); if (pick(2) === 0) unlinkSync(y); else writeFileSync(y, readFileSync(y, 'utf8').replace(/^ignores:.*(?:\n[ \t]+-.*)*\n/m, '')); },
       'another commit': () => { git(root, 'add', '-A'); git(root, 'commit', '-q', '--no-verify', '--allow-empty', '-m', 'x'); git(root, 'checkout', '-q', '--detach', `HEAD~${String(2 + pick(3))}`); },
     };
     const names = Object.keys(kinds), kind = n % 20 === 0 ? 'a rule' : n % 27 === 0 ? 'another commit' : names[pick(names.length - 2)]!;

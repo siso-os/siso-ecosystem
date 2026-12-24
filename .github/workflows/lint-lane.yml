@@ -24,4 +24,4 @@ jobs:
         with:
           node-version: 24.22.3
       - run: npm ci --ignore-scripts && rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
-      - run: bash packages/live-types/race/lint/all.sh "$RUNNER_TEMP/race" "$GITHUB_RUN_ID" 100
+      - run: bash packages/live-types/race/lint/all.sh "$RUNNER_TEMP/race" "$GITHUB_RUN_ID" 200

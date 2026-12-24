@@ -263,11 +263,15 @@ impl Setup {
             if !files.contains(&file) {
                 return None;
             }
-            found.insert(file);
+            // A hint or a warning fails no check. Every error has these words,
+            // so whatever else a line says, none is taken for less.
+            if line.contains("\"severity\":\"error\"") {
+                found.insert(file);
+            }
         }
         let read = format!("sg: summary|file: scannedFileCount={},skippedFileCount=0", files.len());
         let all = err.lines().any(|l| l == read);
-        (all && (code == 0 || code == 1 && !found.is_empty())).then_some(found)
+        (all && (code == 0 && found.is_empty() || code == 1 && !found.is_empty())).then_some(found)
     }
 
     /// The same for as many files as there are. When the tool did not read all
