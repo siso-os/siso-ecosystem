@@ -7,7 +7,7 @@ export interface Unit {
   readonly at: ts.Node; readonly fn: ts.SignatureDeclaration | undefined;
   readonly why: Set<string>; readonly node: Map<string, string>; readonly uses: Map<Unit, ts.Identifier[]>; writes: boolean; /** It asks what time it is: the time is then an input like any other. */ clock: boolean;
 }
-export interface Slice { readonly js: string; /** The TypeScript it comes from: `toldOf` makes the telling one of it. */ readonly whole: string; readonly numbers: readonly number[]; readonly strings: readonly string[]; readonly regexes: readonly string[]; readonly names: readonly string[]; readonly writes: boolean; readonly clock: boolean }
+export interface Slice { readonly js: string; /** The TypeScript it comes from: `toldOf` makes the telling one of it. */ readonly whole: string; readonly numbers: readonly number[]; readonly strings: readonly string[]; readonly regexes: readonly string[]; readonly lists: readonly (readonly (string | number)[])[]; readonly names: readonly string[]; readonly writes: boolean; readonly clock: boolean }
 
 const GLOBALS = new Set(['undefined', 'NaN', 'Infinity', 'Math', 'JSON', 'Object', 'Array', 'String', 'Number', 'Boolean', 'BigInt', 'Date', 'RegExp', 'Map', 'Set',
   'Error', 'TypeError', 'RangeError', 'SyntaxError', 'parseInt', 'parseFloat', 'isNaN', 'isFinite', 'encodeURIComponent', 'decodeURIComponent', 'encodeURI', 'decodeURI',
@@ -177,12 +177,13 @@ export class Reach {
     const visit = (v: Unit): void => { if (seen.has(v)) return; seen.add(v); for (const w of v.uses.keys()) visit(w); order.push(v); };
     visit(u);
     const names = new Map(order.map((v, i) => [v, `${v.name.replace(/\W/g, '_')}$${i}`]));
-    const numbers = new Set<number>(), strings = new Set<string>(), regexes = new Set<string>(), props = new Set<string>();
+    const numbers = new Set<number>(), strings = new Set<string>(), regexes = new Set<string>(), props = new Set<string>(), lists = new Map<string, (string | number)[]>();
     const look = (n: ts.Node): void => {
       if (t.isTypeNode(n) && !t.isExpressionWithTypeArguments(n)) return;
       if (t.isNumericLiteral(n)) numbers.add(Number(n.text.replaceAll('_', '')));
       else if (t.isStringLiteralLike(n) || t.isTemplateHead(n) || t.isTemplateMiddleOrTemplateTail(n)) { if (n.text.length < 80) strings.add(n.text); }
       else if (t.isRegularExpressionLiteral(n)) regexes.add(n.text);
+      else if (t.isArrayLiteralExpression(n) && n.elements.length > 1 && lists.size < 40) { const l = n.elements.map((e) => (t.isStringLiteralLike(e) ? e.text : t.isNumericLiteral(e) ? Number(e.text) : undefined)); if (l.every((e) => e !== undefined)) lists.set(JSON.stringify(l), l); }
       else if (t.isPropertyAccessExpression(n)) props.add(n.name.text);
       t.forEachChild(n, look);
     };
@@ -207,7 +208,7 @@ export class Reach {
     const node = new Map(order.flatMap((v) => [...v.node]));
     const whole = `${[...node].map(([k, v]) => `const ${k} = ${v};\n`).join('')}${text}\nreturn_(${names.get(u) ?? ''});`;
     const js = asJs(t, whole);
-    return { js, whole, numbers: [...numbers], strings: [...strings], regexes: [...regexes], names: [...props], writes: u.writes, clock: u.clock };
+    return { js, whole, numbers: [...numbers], strings: [...strings], regexes: [...regexes], lists: [...lists.values()], names: [...props], writes: u.writes, clock: u.clock };
   }
 
   private isSelf(id: ts.Identifier, v: Unit): boolean {

@@ -3,7 +3,7 @@
 import type { Shape } from './shape.ts';
 
 export type Pick = (n: number) => number;
-export interface Words { readonly numbers: readonly number[]; readonly strings: readonly string[]; readonly regexes: readonly string[]; readonly names: readonly string[] }
+export interface Words { readonly numbers: readonly number[]; readonly strings: readonly string[]; readonly regexes: readonly string[]; readonly names: readonly string[]; /** Whole lists of texts or numbers that stand in the code. */ readonly lists: readonly (readonly (string | number)[])[] }
 /** What one input is made with. `level` 0 is the wide, random kind; 1 and up take the first few plain values only. */
 export interface Making { pick: Pick; level: number; odd: boolean; depth: number; nums: number[]; strs: string[]; /** What the running code compared with: only ever grows, so a choice keeps its meaning. */ readonly heard: Heard }
 export interface Heard { readonly nums: number[]; readonly strs: string[] }
@@ -15,7 +15,7 @@ const COMMON = ['', 'a', 'b', 'A', '0', '1', ' ', 'ab', 'a b', '-1', '1.5', 'a,b
 const LETTERS = ['a', 'b', 'A', 'Z', '0', '1', '9', ' ', '-', '_', '.', '/', ':', ',', '\n', '\t', '"', "'", '\\', '$', '{', '}', '(', ')', '[', ']', '<', '>', '&', '=', '+', '*', '?', '|', '#', '@', '%', '~', '`', 'é', '\u200b', '\u00a0', '😀', 'İ', 'ſ'];
 
 /** A text that a regular expression is likely to match, and then sometimes one letter beside it. */
-export function likeRegex(source: string, pick: Pick): string {
+export function likeRegex(source: string, pick: Pick, word: () => string = () => ''): string {
   const body = source.replace(/^\/([\s\S]*)\/[a-z]*$/, '$1');
   let i = 0;
   const cls = (): string => { // after '['
@@ -67,8 +67,11 @@ export function likeRegex(source: string, pick: Pick): string {
         const after = i + q[0].length;
         const lo = q[0][0] === '+' ? 1 : q[1] ? Number(q[1]) : 0;
         const hi = q[0][0] === '?' ? 1 : q[1] ? (q[2] ? (q[3] ? Number(q[3]) : lo + 2) : lo) : lo + 2;
-        const n = lo + pick(Math.max(1, Math.min(hi, lo + 40) - lo + 1));
+        // What may be anything is often the place where another word of the code is looked for.
+        const any = body[start] === '.' && q[0][0] !== '?' && pick(2) === 1;
+        const n = any ? 1 : lo + pick(Math.max(1, Math.min(hi, lo + 40) - lo + 1));
         let made = '';
+        if (any) atom = word();
         for (let r = 0; r < Math.min(n, 300); r++) {
           if (r === 0) { made = atom; continue; }
           if (body[start] === '(' && n > 20) { made += atom; continue; }
@@ -122,7 +125,7 @@ export function maker(shape: Shape, words: Words): (m: Making) => unknown {
       case 1: return strs[pick(strs.length || 1)] ?? 'a';
       case 2: return LETTERS[pick(LETTERS.length)] ?? 'a';
       case 3: return String(pick(10 ** (1 + pick(5))));
-      default: return regs.length ? likeRegex(regs[pick(regs.length)] ?? '', pick) : m.strs[pick(m.strs.length || 1)] ?? 'a';
+      default: return regs.length ? likeRegex(regs[pick(regs.length)] ?? '', pick, () => { const at = pick(strs.length + regs.length + 1); return strs[at] ?? likeRegex(regs[at - strs.length] ?? '', pick); }) : m.strs[pick(m.strs.length || 1)] ?? 'a';
     }
   };
   const str = (m: Making): string => {
@@ -186,7 +189,11 @@ export function maker(shape: Shape, words: Words): (m: Making) => unknown {
       case 'json': f = json; break;
       case 'date': f = (m) => new Date(num(m)); break;
       case 'one': f = (m) => s.of[m.pick(s.of.length)]; break;
-      case 'arr': { const g = of(s.of); f = (m) => list(m, g); break; }
+      case 'arr': {
+        const g = of(s.of), whole = words.lists.filter((l) => l.every((x) => typeof x === (s.of.k === 'str' ? 'string' : s.of.k === 'num' ? 'number' : '')));
+        f = whole.length ? (m) => (!m.level && m.pick(4) === 3 ? [...(whole[m.pick(whole.length)] ?? [])] : list(m, g)) : (m) => list(m, g);
+        break;
+      }
       case 'set': { const g = of(s.of); f = (m) => new Set(list(m, g)); break; }
       case 'tup': { const g = s.of.map(of); f = (m) => g.map((x) => deeper(m, x)); break; }
       case 'dict': { const g = of(s.of); f = (m) => { const o: Record<string, unknown> = {}; for (const k of list(m, str)) put(o, k, deeper(m, g)); return o; }; break; }

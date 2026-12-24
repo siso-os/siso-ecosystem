@@ -149,7 +149,7 @@ export async function answers(t: typeof ts, repo: string, was: Tree, now: Tree, 
       for (const [s, u] of [[old, a], [neu, b]] as const) { const sig = u.fn && s.reach.checker.getSignatureFromDeclaration(u.fn), r = sig && s.reach.checker.getNonNullableType(s.reach.checker.getReturnTypeOfSignature(sig)); if (r?.getCallSignatures().length) throw new NoShape('its answer is a function'); }
       const inputs = Array.from({ length: Math.max(p.length, q.length) }, (_, i) => { const l = p[i], r = q[i], m = l && r ? both(l, r) : l ?? r; if (!m) throw new NoShape('an input that is of another type now'); return m; });
       const join2 = <T>(l: readonly T[], r: readonly T[]): T[] => [...new Set([...r, ...l])];
-      const words = { numbers: join2(x.numbers, y.numbers), strings: join2(x.strings, y.strings), regexes: join2(x.regexes, y.regexes), names: join2(x.names, y.names) };
+      const words = { numbers: join2(x.numbers, y.numbers), strings: join2(x.strings, y.strings), regexes: join2(x.regexes, y.regexes), names: join2(x.names, y.names), lists: join2(x.lists, y.lists) };
       const [o, w] = [toldOf(t, x.whole, changedPart(x.whole, y.whole)), toldOf(t, y.whole, changedPart(y.whole, x.whole))];
       const job = { was: x.js, now: y.js, wasTold: o.js, nowTold: w.js, placed: o.placed && w.placed, inputs, words, writes: x.writes || y.writes, clock: x.clock || y.clock, ms: how.ms, seed: how.seed ?? 1, hangMs: how.hangMs ?? 3000, stopAtFirst: how.stopAtFirst ?? false };
       out.push(async () => ({ ...at, said: await compareApart(job), ...(p.length !== q.length ? { note: `it took ${p.length} inputs, now ${q.length}` } : {}) }));
