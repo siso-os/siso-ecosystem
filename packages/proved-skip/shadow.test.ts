@@ -73,8 +73,9 @@ test('what no one can ask again keeps a run from being skipped, whoever looks at
     [js('process.memoryUsage().rss'), 'reads the elapsed-time in node'],
     [js("require('fs').statfsSync('/').bfree"), 'reads the free-disk in node'],
     [['sh', '-c', 'df / > /dev/null'], 'reads the free-disk in df'],
-    [['sh', '-c', `ls /usr > /dev/null; mkdir ${dir}/made`], ''],
-    [['sh', '-c', `cd ${dir}; rm -rf h; git init -q h; echo a > h/a; git -C h add a`], ''],
+    [['sh', '-c', `ls /usr > /dev/null; mkdir ${dir}/gone; rmdir ${dir}/gone`], ''],
+    [['mkdir', join(dir, 'made')], `changed while it ran: ${join(dir, 'made')}`], // a second time it would be red
+    [['sh', '-c', `cd ${dir}; rm -rf h; git init -q h; echo a > h/a; git -C h add a; rm -rf h`], ''],
     [['sh', '-c', 'cat /proc/self/stat > /dev/null'], 'reads the process number in cat'],
     [js("require('fs').readFileSync('/proc/self/status')"), 'reads the process number in node'],
     [js('Math.random()'), 'reads the random in node (Math.random)'],
@@ -89,11 +90,12 @@ test('what no one can ask again keeps a run from being skipped, whoever looks at
       "require('net').connect(s.address().port, '127.0.0.1').on('close', () => s.close()).resume())"), ''],
     [js("require('fs').statSync(__filename).size"), ''],
   ];
-  for (const [command, reason] of cases) {
-    const got = run(...command);
-    assert.equal(got?.exit ?? 0, 0, command.join(' '));
-    assert.ok(!linux || (reason === '' ? got?.lost.length === 0 : got?.lost.includes(reason)), `${command.join(' ')}: ${JSON.stringify(got?.lost)}`);
-  }
+  const wrong = cases.flatMap(([command, reason]) => {
+    const got = run(...command), right = reason === '' ? got?.lost.length === 0 : got?.lost.includes(reason) === true;
+    if ((got?.exit ?? 0) === 0 && (right || !linux)) return [];
+    return [`${command.join(' ')} ended with ${String(got?.exit)}, want "${reason}", got ${JSON.stringify(got?.lost)}`];
+  });
+  assert.deepEqual(wrong, []);
 });
 
 test('the times of a file count for one that looks at them, and a new variable for all', () => {

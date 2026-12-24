@@ -277,6 +277,7 @@ static int script_asks(const char *path) {
   static char b[1 << 21]; struct stat st; int fd = !stat(path, &st) && S_ISREG(st.st_mode) ? open(path, O_RDONLY | O_CLOEXEC) : -1;
   if (fd < 0) return 0;
   ssize_t n = read(fd, b, sizeof b); close(fd);
+  if (n >= 4 && !memcmp(b, ELFMAG, 4)) return 0; // a library it is linked with, not a script
   return n == (ssize_t)sizeof b || (n > 0 && (memmem(b, (size_t)n, "$$", 2) || memmem(b, (size_t)n, "PPID", 4) || memmem(b, (size_t)n, "/proc/self", 10)));
 }
 static void program_starts(pid_t pid) {
