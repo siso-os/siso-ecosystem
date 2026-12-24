@@ -111,7 +111,7 @@ describe('siso-prove: the one prover', () => {
     for (const [clean, why] of cases) {
       const r = await prove(d, { clean });
       assert.deepEqual([r.status, verifierRuns(r.cmds)], [0, 2], JSON.stringify(clean));
-      assert.ok(r.stdout.startsWith(`1 of 1 verifiers ran again, the mutation run's clean run does not count: ${why}\n`), r.stdout);
+      assert.ok(r.stdout.startsWith(`1 of 1 commands ran again, the mutation run's clean run does not count: ${why}\n`), r.stdout);
     }
   });
   test('a named test that no longer catches its mistake is said, with the command that writes the new name, and nothing goes red', async (t) => {
@@ -175,7 +175,7 @@ describe('siso-prove: the one prover', () => {
   });
   test('RED: a mutation run without a ledger, and a list of mistakes without any, prove nothing', async (t) => {
     const d = makeTmp(t); fixture(d);
-    const none = "1 of 1 verifiers ran again, the mutation run's clean run does not count: there is none\n";
+    const none = "1 of 1 commands ran again, the mutation run's clean run does not count: there is none\n";
     for (const ledger of ['it crashed', '{}', '{ "K": 1, "mutants": 2 }', '{ not JSON }']) {
       const r = await prove(d, { ledger });
       assert.equal(r.status, 1, ledger);
@@ -274,6 +274,42 @@ describe('siso-prove: the one prover', () => {
     assert.match(r.stdout, /UNPROVEN a\.one: .*re-checked after every run/);
     const plain = await prove(d, () => { appendFileSync(join(d, 'packages/a/a.ts'), '// again\n'); return 0; });
     assert.equal(plain.status, 0, 'only --verify-live looks again');
+  });
+  type Greens = { ground: { tree: string }; runs: { command: string; exit: number }[] };
+  const greensOf = (file: string) => JSON.parse(readFileSync(file, 'utf8')) as Greens;
+  test('--clean-elsewhere leaves out the run the tests job makes, says so, and leaves no receipt that looks whole', async (t) => {
+    const d = makeTmp(t), file = join(d, '.out/greens/one.json'); fixture(d);
+    put(d, { 'packages/a/a.test.ts': `// @isolated\n${readFileSync(join(d, 'packages/a/a.test.ts'), 'utf8')}` });
+    const r = await prove(d, '--verify-live', '--clean-elsewhere', '--greens', file);
+    assert.deepEqual([r.status, verifierRuns(r.cmds)], [0, 0], r.stdout);
+    assert.equal(r.stdout, 'ONE GREEN a.one: planted red killed, inputs hash current; siso-greens counts the other green\n');
+    assert.deepEqual(greensOf(file).runs.map((x) => [x.command, x.exit]), [[VERIFIER, 0]]);
+    assert.equal(greensOf(file).ground.tree, treeSha(d));
+    assert.equal(receiptOf(d).runs.length, 1);
+    assert.equal((await prove(d, '--check')).status, 1, 'one green is no proof to whoever reads the receipt alone');
+    const again = await prove(d, '--clean-elsewhere', '--greens', file, { clean: { tree: 'another' } });
+    assert.deepEqual([again.status, verifierRuns(again.cmds), greensOf(file).runs.length], [0, 1, 1], 'the run it did count is made again');
+    writeFileSync(join(d, 'packages/a/a.ts'), 'export const a = (x: number): number => {\n  return x + 5;\n};\n');
+    assert.equal((await prove(d, '--clean-elsewhere', '--greens', file)).status, 1, 'its own run is still judged here');
+    assert.equal((await prove(d, '--clean-elsewhere')).status, 2, 'nobody would count the greens');
+  });
+  test('without --clean-elsewhere, as in a certification, every receipt is whole by itself; so is one of a file the tests job runs in company', async (t) => {
+    const d = makeTmp(t), file = join(d, '.out/greens/one.json'); fixture(d);
+    for (const flags of [[], ['--clean-elsewhere']]) {
+      const r = await prove(d, '--verify-live', ...flags, '--greens', file);
+      assert.deepEqual([r.status, verifierRuns(r.cmds)], [0, 1], r.stdout);
+      assert.match(r.stdout, /^PROVEN {3}a\.one/);
+      assert.equal(receiptOf(d).runs.length, 2);
+      assert.deepEqual(greensOf(file).runs.map((x) => x.command), [VERIFIER, VERIFIER]);
+      assert.equal((await prove(d, '--check')).status, 0);
+    }
+  });
+  test('a verifier of two files is two commands: only the one without a clean run beside its mistakes runs again', async (t) => {
+    const d = makeTmp(t); fixture(d, 'node --test packages/a/a.test.ts packages/a/b.test.ts');
+    put(d, { 'packages/a/b.test.ts': "import { test } from 'node:test';\nimport assert from 'node:assert/strict';\ntest('b', () => { assert.ok(true); });\n" });
+    const r = await prove(d), ran = (p: string): number => r.cmds.filter((c) => c === pinTap(`node --test ${p}`)).length;
+    assert.deepEqual([r.status, ran('packages/a/a.test.ts'), ran('packages/a/b.test.ts')], [0, 1, 2], r.stdout);
+    assert.deepEqual(receiptOf(d).runs.map((x) => x.tests), [2, 2]);
   });
   test('usage: an unknown flag, an unknown --only and a missing feature map exit 2', async (t) => {
     const d = makeTmp(t); fixture(d);

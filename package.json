@@ -113,6 +113,7 @@
     "scaffold:slice": "node bin/siso-scaffold-slice.ts",
     "prove": "node packages/truth/bin/siso-prove.ts --repo .",
     "name-killers": "node packages/truth/bin/siso-ach-mutate.ts --repo . --invariants INVARIANTS.json --mutants mutants.json --out - --name-killers",
+    "greens": "node packages/truth/bin/siso-greens.ts",
     "prove:verify-live": "node packages/truth/bin/siso-prove.ts --repo . --verify-live",
     "kit": "TZ=UTC node bin/siso-kit.ts",
     "docs": "node packages/labs-gen/bin/siso-labs-gen.ts --repo . --out .out/docs",

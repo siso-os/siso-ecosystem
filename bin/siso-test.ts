@@ -5,14 +5,17 @@ import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { formatSuiteTelemetry } from '../packages/testloop/index.ts';
 import { formatCompactTestResult, formatHuman, isCompactMode, runSuite, slowest, UsageError } from '../packages/testloop/index.ts';
-import type { SuiteOptions } from '../packages/testloop/index.ts';
-import { realpathSync } from 'node:fs';
+import type { SuiteOptions, SuiteResult } from '../packages/testloop/index.ts';
+import { greensFile, treeSha } from '../packages/truth/index.ts';
+import type { CleanRun } from '../packages/truth/index.ts';
+import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 
 const USAGE = 'usage: siso-test.ts [--mode=cached|cold] [--isolation=none|process] [--concurrency=N] [--changed [--base REF]] [--shard I/N]'
   + ' [--trace=auto|on|off] [--ftrace-src FILE] [--ftrace-dir DIR] [--timeout-ms N] [--repo DIR] [--json] [--compact] [--telemetry]'
-  + ' [--service-daemon PATH] [--service-env NAME] [--service-digest HEX] [--allow-local-heavy] [file...]';
+  + ' [--service-daemon PATH] [--service-env NAME] [--service-digest HEX] [--allow-local-heavy] [--greens FILE] [file...]';
 
-function options(argv: string[]): SuiteOptions & { json: boolean; telemetry: boolean; compact: boolean; allowLocalHeavy: boolean } {
+function options(argv: string[]): SuiteOptions & { json: boolean; telemetry: boolean; compact: boolean; allowLocalHeavy: boolean; greens?: string } {
   const { values: v, positionals } = parseArgs({ args: argv, allowPositionals: true, options: {
     mode: { type: 'string', default: 'cached' }, isolation: { type: 'string', default: 'none' }, concurrency: { type: 'string' },
     changed: { type: 'boolean', default: false }, shard: { type: 'string' }, base: { type: 'string', default: 'HEAD' },
@@ -21,6 +24,7 @@ function options(argv: string[]): SuiteOptions & { json: boolean; telemetry: boo
     repo: { type: 'string', default: '.' }, json: { type: 'boolean', default: false }, compact: { type: 'boolean', default: false },
     telemetry: { type: 'boolean', default: false }, 'allow-local-heavy': { type: 'boolean', default: false },
     'service-daemon': { type: 'string' }, 'service-env': { type: 'string' }, 'service-digest': { type: 'string' },
+    greens: { type: 'string' },
   } });
   const pick = <T extends string>(name: string, value: string, allowed: readonly T[]): T => {
     const hit = allowed.find((a) => a === value);
@@ -45,12 +49,21 @@ function options(argv: string[]): SuiteOptions & { json: boolean; telemetry: boo
     ...(v['service-digest'] ? { serviceDigest: v['service-digest'] } : {}),
     ...(v['service-daemon'] ? { serviceDaemon: v['service-daemon'] } : {}), ...(v['service-env'] ? { serviceEnv: v['service-env'] } : {}),
     ...(positionals.length ? { files: positionals } : {}), json: v.json, telemetry: v.telemetry,
-    compact: isCompactMode(v.compact), allowLocalHeavy: v['allow-local-heavy'],
+    compact: isCompactMode(v.compact), allowLocalHeavy: v['allow-local-heavy'], ...(v.greens === undefined ? {} : { greens: v.greens }),
   };
 }
 
+/** The files that ran alone in a process, as the command that would run each. Files that shared one ran as another command. */
+function cleanRunsOf(r: SuiteResult): CleanRun[] {
+  return r.files.filter((f) => f.isolation === 'process' && (f.status === 'pass' || f.status === 'fail')).map((f) => {
+    const c = f.counts ?? { pass: 0, fail: 0, skip: 0, todo: 0 };
+    return { command: `node --test ${f.file}`, exit: f.status === 'pass' ? 0 : 1, harnessOk: f.status === 'pass' && c.fail + c.skip + c.todo === 0,
+      tests: c.pass + c.fail + c.skip + c.todo };
+  });
+}
+
 async function main(argv: string[]): Promise<number> {
-  let o: SuiteOptions & { json: boolean; telemetry: boolean; compact: boolean };
+  let o: ReturnType<typeof options>;
   try {
     o = options(argv);
   } catch (e) {
@@ -58,7 +71,11 @@ async function main(argv: string[]): Promise<number> {
     return 2;
   }
   try {
-    const r = await runSuite(o);
+    const tree = o.greens === undefined ? '' : treeSha(o.root), r = await runSuite(o);
+    if (o.greens !== undefined) {
+      mkdirSync(dirname(o.greens), { recursive: true });
+      writeFileSync(o.greens, greensFile(o.root, `tests ${o.shard ?? ''}`.trim(), tree, cleanRunsOf(r)));
+    }
     const processMs = Math.round(process.uptime() * 1000);
     const output = o.json ? `${JSON.stringify({ schema: 'siso.test/1', ...r, processMs, slowest: slowest(r) }, null, 1)}\n`
       : o.compact ? formatCompactTestResult(r, processMs) : formatHuman(r, processMs);
