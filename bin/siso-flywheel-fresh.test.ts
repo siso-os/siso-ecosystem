@@ -85,9 +85,7 @@ test('planCertification: a change without a version merges and is certified by t
 
   write(dir, 'src/app.ts', 'export const app = 2;\n');
   const ordinary = commit(dir, 'app only');
-  const same = { base, mutantShares: ['1/1'] };
   assert.deepEqual(planCertification(dir, base, ordinary.sha), {
-    ...same,
     certify: false, blocked: false, planeChanged: false, versionChanged: false, alreadyTagged: true,
     version: '1.0.0', reason: 'neither enforcement plane nor version changed since merge base', fix: '',
   });
@@ -95,7 +93,6 @@ test('planCertification: a change without a version merges and is certified by t
   write(dir, 'packages/teeth/rule.ts', 'export const RULE = 2;\n');
   const planeNoBump = commit(dir, 'plane without bump');
   assert.deepEqual(planCertification(dir, base, planeNoBump.sha), {
-    ...same,
     certify: false, blocked: false, planeChanged: true, versionChanged: false, alreadyTagged: true,
     version: '1.0.0', reason: 'enforcement plane changed: the next release certifies it', fix: '',
   });
@@ -134,47 +131,7 @@ test('a release that lands on main while a change is open is not the change’s 
   assert.deepEqual([plan.blocked, plan.versionChanged, plan.planeChanged], [false, false, false]);
   assert.match(planCertification(dir, opened).reason, /already tagged/, 'the old question blamed the change');
   const workflow = readFileSync(new URL('../.github/workflows/verify.yml', import.meta.url), 'utf8');
-  assert.deepEqual(workflow.match(/(?<=DIFF_BASE: )\$\{\{[^}]*\}\}/g),
-    ['${{ needs.plan.outputs.base }}', "${{ github.event_name == 'merge_group' && 'origin/main' || 'HEAD^1' }}"],
-    'one base for the whole run, and in the queue it is main');
-});
-
-test('a group in the queue: the last one answers for the lines of all, and nothing lands behind an unfinished release', (t) => {
-  const { dir, sha: main0 } = makeRepo(t, '1.0.0');
-  write(dir, 'src/first.ts', 'export const first = 1;\n');
-  const first = commit(dir, 'first change of the group');
-  write(dir, 'docs/last.md', 'nothing to measure here\n');
-  const last = commit(dir, 'last change of the group');
-  assert.equal(planCertification(dir, 'main~2', last.sha).base, main0);
-  const changed = (base: string): string => spawnSync('git', ['diff', '--name-only', `${base}...${last.sha}`], { cwd: dir, encoding: 'utf8' }).stdout;
-  assert.match(changed(planCertification(dir, main0, last.sha).base), /src\/first\.ts/, 'the middle one is measured by the last');
-  assert.doesNotMatch(changed(first.sha), /src\/first\.ts/, 'from the change ahead nobody would see it');
-
-  write(dir, 'package.json', { version: '1.0.1' });
-  const release = commit(dir, '1.0.1');
-  assert.deepEqual([planCertification(dir, main0, release.sha)].map((d) => [d.certify, d.blocked]), [[true, false]], 'the release itself, behind others');
-  write(dir, 'src/app.ts', 'export const app = 3;\n');
-  const behind = planCertification(dir, main0, commit(dir, 'behind the release').sha);
-  assert.deepEqual([behind.certify, behind.blocked], [false, true]);
-  assert.match(behind.reason, /^v1\.0\.1 stands before this change in the merge queue and has to land first$/);
-  write(dir, 'package.json', { version: '1.0.2' });
-  const next = planCertification(dir, main0, commit(dir, 'a second release behind the first').sha);
-  assert.deepEqual([next.certify, next.blocked], [false, true], 'a release cannot carry another one either');
-  assert.equal(planCertification(dir, release.sha, 'HEAD~1').blocked, false, 'once the release is in main');
-});
-
-test('the mutants run in one share when there is little to measure, in three when there is more or everything rests on it', (t) => {
-  const { dir, sha: base } = makeRepo(t, '1.0.0');
-  const shares = (file: string, lines: number): readonly string[] => {
-    write(dir, file, 'x();\n'.repeat(lines));
-    const got = planCertification(dir, base, commit(dir, file).sha).mutantShares;
-    git(dir, 'checkout', '-q', '--detach', base);
-    return got;
-  };
-  assert.deepEqual(shares('docs/a.md', 900), ['1/1']);
-  assert.deepEqual(shares('src/a.ts', 150), ['1/1']);
-  assert.deepEqual(shares('src/b.tsx', 151), ['1/3', '2/3', '3/3']);
-  assert.deepEqual(shares('packages/contract/a.ts', 1), ['1/3', '2/3', '3/3']);
+  assert.deepEqual([...new Set(workflow.match(/(?<=DIFF_BASE: )\$\{\{[^}]*\}\}/g))], ["${{ github.event.merge_group.base_sha || 'HEAD^1' }}"]);
 });
 
 test('buildRunRecord and verifyArtifact: valid passes; wrong sha, tampered record/receipt, blocked, plane or sig fail', (t) => {
@@ -275,16 +232,14 @@ test('plan, run as the merge queue runs it, compares with the point the branch l
   const bump = plan(commit(dir, 'version only').sha, base);
   assert.deepEqual(bump.printed, {
     certify: true, blocked: false, planeChanged: false, versionChanged: true, alreadyTagged: false,
-    version: '1.0.1', reason: 'version 1.0.0 -> 1.0.1', fix: '', base, mutantShares: ['1/1'],
+    version: '1.0.1', reason: 'version 1.0.0 -> 1.0.1', fix: '',
   });
   assert.deepEqual(bump.given, {
     certify: 'true', blocked: 'false', plane_changed: 'false', version_changed: 'true', already_tagged: 'false',
-    version: '1.0.1', reason: 'version 1.0.0 -> 1.0.1', fix: '', base, mutant_shares: '["1/1"]',
+    version: '1.0.1', reason: 'version 1.0.0 -> 1.0.1', fix: '',
   });
-  git(dir, 'checkout', '-q', '-b', 'both', base); // the queue squashes a change to one commit
-  write(dir, 'package.json', { version: '1.0.1' });
   write(dir, 'packages/teeth/rule.ts', 'export const RULE = 2;\n');
-  assert.equal(plan(commit(dir, 'version and plane').sha, base).given['reason'], 'enforcement plane changed; version 1.0.0 -> 1.0.1');
+  assert.equal(plan(commit(dir, 'and the plane').sha, base).given['reason'], 'enforcement plane changed; version 1.0.0 -> 1.0.1');
 
   // Main moves on by itself: an ordinary branch must not be blamed for what main changed.
   git(dir, 'checkout', '-q', '-b', 'ordinary', base);

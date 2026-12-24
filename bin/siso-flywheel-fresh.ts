@@ -82,20 +82,7 @@ export interface PlanDecision {
   readonly certify: boolean; readonly blocked: boolean; readonly planeChanged: boolean;
   readonly versionChanged: boolean; readonly alreadyTagged: boolean;
   readonly version: string; readonly reason: string; readonly fix: string;
-  /** The commit this change is measured from, one for every job of the run: main can move while they wait for a machine. */
-  readonly base: string;
-  /** The shares its mutants are measured in, as the workflow's matrix takes them. */
-  readonly mutantShares: readonly string[];
 }
-/** A share costs about 25 s before it measures anything, and most changes have less than a minute of work in all three together. */
-function mutantShares(repo: string, base: string, headRef: string): readonly string[] {
-  const rows = gitText(repo, ['diff', '--numstat', '--diff-filter=d', `${base}...${headRef}`, '--', '*.ts', '*.tsx']);
-  const lines = rows.out.split('\n').filter(Boolean).map((l) => l.split('\t'));
-  const slow = !rows.ok || lines.some(([, , file]) => file?.startsWith('packages/contract/') !== false); // everything rests on it
-  const added = lines.reduce((sum, [n]) => sum + Number(n), 0);
-  return !slow && added <= FEW_LINES ? ['1/1'] : ['1/3', '2/3', '3/3'];
-}
-const FEW_LINES = 150;
 const readVersion = (raw: string): string => {
   const v = rec(parseJson(raw))['version'];
   return typeof v === 'string' && /^\d+\.\d+\.\d+$/.test(v) ? v : '';
@@ -111,16 +98,10 @@ export function planCertification(repo: string, baseRef: string, headRef = 'HEAD
   const planeChanged = computePlaneSha256At(repo, headRef) !== computePlaneSha256At(repo, base);
   const versionChanged = version !== baseVersion;
   const alreadyTagged = gitText(repo, ['tag', '--list', `v${version}`]).out !== '';
-  const got = { planeChanged, versionChanged, alreadyTagged, version, base, mutantShares: mutantShares(repo, base, headRef) };
+  const got = { planeChanged, versionChanged, alreadyTagged, version };
   if (versionChanged && alreadyTagged) {
     const reason = `version changed to ${version}, but v${version} is already tagged`;
     return { certify: false, blocked: true, ...got, reason, fix: 'node bin/siso.ts release patch' };
-  }
-  // A group lands when its last commit is green. Behind a release that is still being certified, that would land it without its certificate.
-  const ahead = readVersion(gitText(repo, ['show', `${headRef}^1:package.json`]).out);
-  if (versionChanged && ahead !== baseVersion) {
-    const reason = `v${ahead} stands before this change in the merge queue and has to land first`;
-    return { certify: false, blocked: true, ...got, reason, fix: `queue it again when v${ahead} is in main` };
   }
   if (versionChanged) {
     const reason = `${planeChanged ? 'enforcement plane changed; ' : ''}version ${baseVersion} -> ${version}`;
@@ -278,7 +259,7 @@ export function main(argv: readonly string[]): number {
       writeGhOutput(v['github-output'], {
         certify: String(d.certify), blocked: String(d.blocked), plane_changed: String(d.planeChanged),
         version_changed: String(d.versionChanged), already_tagged: String(d.alreadyTagged),
-        version: d.version, reason: d.reason, fix: d.fix, base: d.base, mutant_shares: JSON.stringify(d.mutantShares),
+        version: d.version, reason: d.reason, fix: d.fix,
       });
       process.stdout.write(`${JSON.stringify(d)}\n`);
       return 0;
