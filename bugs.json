@@ -3,7 +3,7 @@
   "bugs": [
     {
       "id": "AUDIT-111-P06b",
-      "description": "releaseEnds, the fairness liveness property, is checked by nothing: Apalache refuses fairness, quint's y/N prompt exited 0 on CI so P06's temporal step was green without a check, and TLC does not finish on the unbounded spec",
+      "description": "releaseEnds: that a watched release ends is proved only on a condition (release-core, release_ends: bounded, if shows end and the release is not left alone for ever). That somebody takes the way out is checked by nothing",
       "fixture": "test/bugs/releaseends-unchecked",
       "expected_failure": true,
       "bug": true

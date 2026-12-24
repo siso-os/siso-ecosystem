@@ -51,6 +51,7 @@ pub struct State {
 #[total]
 pub fn allows(kind: u64, s: State) -> bool
     ensures forward_blocked_when_killed { (kind ≡ 8) ⊎ (kind ≡ 9) ⊎ (kind ≡ 11) ⊎ (kind ≡ 15) → (s.kill_global ≡ true) ⊎ (s.kill_backend ≡ true) ⊎ (s.kill_brand ≡ true) → result ≡ false }
+    ensures show_may_end { kind ≡ 4 → result ≡ s.show_on }
     ensures abort_always_open { kind ≡ 12 → result ≡ s.swapping }
     ensures rollback_open { kind ≡ 16 → s.swapping ≡ false → s.live.id ≢ s.good.id → (s.show_on ≡ false) ⊎ ((s.watching ≡ true) × (3 ≤ s.hb_age)) → result ≡ true }
     ensures rollback_only { kind ≡ 16 → result ≡ true → (s.swapping ≡ false) × (s.live.id ≢ s.good.id) × ((s.show_on ≡ false) ⊎ ((s.watching ≡ true) × (3 ≤ s.hb_age))) }
@@ -237,6 +238,7 @@ pub fn can_end(s: State) -> bool
 }
 
 /// Who works on a watched release, and how long they may still put it off.
+#[derive(Clone, Copy)]
 pub struct Turn {
     s: State,
     waits: u64,
