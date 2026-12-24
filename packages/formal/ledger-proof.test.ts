@@ -49,7 +49,7 @@ async function answers(run: readonly number[], make: Make): Promise<number[]> {
     const effect = (): Promise<number> => new Promise((commit, reject) => {
       started.push({ commit, crash: () => { reject(new Error('before the commit')) }, end: async () => { await settled(); return ends[0] ?? null } })
     })
-    void ledger.run(String(key), { key }, effect).then((r) => { ends.push(r) }, () => {})
+    void ledger.run(String(key), { key }, effect).then((r) => ends.push(r), () => null)
     await settled()
     if (started.length > 0) { open.set(key, [...open.get(key) ?? [], ...started]); return ['started', 0] }
     const said = ends[0]
@@ -93,7 +93,7 @@ test('the ledger and the budget answer as the proved program does, and every ans
   if (PROGRAM !== null) {
     const more = runs(10_000, 5)
     for (const [asked, ours] of [[RUNS, got], [more, await all(real, more)]] as const) {
-      const apart = proved(PROGRAM, asked).flatMap((p, i) =>
+      const apart: string[] = proved(PROGRAM, asked).flatMap((p, i) =>
         p.join() === ours[i]?.join() ? [] : [`${String(asked[i])}: proved ${p.join()}, code ${String(ours[i])}`])
       assert.deepEqual(apart.slice(0, 3), [])
     }

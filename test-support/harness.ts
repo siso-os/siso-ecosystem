@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url'
 import { mapBounded } from '../packages/contract/contract.api.ts'
 import { findOnPath } from '../packages/host/index.ts'
 
-export const TMP_PREFIX = 'bedrock-'
+const TMP_PREFIX = 'bedrock-'
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
 
