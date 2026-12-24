@@ -21,9 +21,9 @@ export const stopRunning = (): void => { for (const pid of running) kill(-pid); 
  *  the same last name. pgrep reads a pattern, so what stands before and after the path must be no part of a longer one. */
 export function reapNaming(work: string): number {
   if (!/^\/(.*\/)?siso-[a-z]+-[A-Za-z0-9]{6,}$/.test(work)) throw new Error(`not a folder one run made for itself: ${work}`);
-  const user = process.geteuid === undefined ? [] : ['-u', String(process.geteuid())];
+  const mine = process.geteuid === undefined ? [] : ['-u', String(process.geteuid())];
   const named = `(^|file://|[^A-Za-z0-9_./-])${work.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^A-Za-z0-9_.-]|$)`;
-  const found = spawnSync('pgrep', [...user, '-f', '--', named], { encoding: 'utf8' }).stdout ?? '';
+  const found = spawnSync('pgrep', [...mine, '-f', '--', named], { encoding: 'utf8' }).stdout ?? '';
   return found.split('\n').map(Number).filter((pid) => pid > 1 && pid !== process.pid && pid !== process.ppid && kill(pid)).length;
 }
 /** A run killed outright (SIGKILL, as a time limit does after a short grace) runs no `finally`: its copies and whatever its
@@ -32,20 +32,19 @@ export function reapNaming(work: string): number {
 const OWNER = /^owner-(\d+)$/;
 /** Says that this process works in `work`, a folder it made with a name like `siso-ach-<six or more letters and digits>`. */
 export const markOwner = (work: string): void => writeFileSync(join(work, `owner-${process.pid}`), '');
-const MOST_RUNS = 100_000;
 /** A folder in `root` for this run alone: the first free number, so a run by itself always works at the same path. mkdir fails when the
  *  folder is there, so two runs never share one. */
-export function ownFolder(root: string): string {
-  for (let n = 0; n < MOST_RUNS; n++) {
+export function ownFolder(root: string, most = 100_000): string {
+  for (let n = 0; n < most; n++) {
     const work = join(root, `siso-ach-${String(n).padStart(6, '0')}`);
     try { mkdirSync(work, { mode: 0o700 }); } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === 'EEXIST') continue;
-      throw e;
+      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+      continue;
     }
     markOwner(work);
     return work;
   }
-  throw new Error(`${root} holds ${String(MOST_RUNS)} runs already`);
+  throw new Error(`${root} holds ${String(most)} runs already`);
 }
 const alive = (pid: number): boolean => { try { return process.kill(pid, 0); } catch (e) { return (e as NodeJS.ErrnoException).code !== 'ESRCH'; } };
 export function reapDeadRuns(root: string, remove: (dir: string) => void): string[] {

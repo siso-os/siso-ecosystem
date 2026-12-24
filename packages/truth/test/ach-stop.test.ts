@@ -179,6 +179,7 @@ test('a run works at the first free path, never at one another run holds, and of
     rmSync(join(own, `owner-${process.pid}`));
     assert.deepEqual(reapDeadRuns(root, (dir) => { rmSync(dir, { recursive: true }); }), ['siso-ach-Ab12Cd']);
     assert.throws(() => ownFolder(join(root, 'nowhere')), /ENOENT/);
+    assert.throws(() => ownFolder(root, 1), /holds 1 runs already/, 'the only folder it may have is taken');
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
