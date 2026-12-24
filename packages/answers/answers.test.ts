@@ -176,6 +176,11 @@ test('where neither version answers, that is no change: small numbers are tried 
   assert.ok((other.said?.changed ?? 0) > 0, JSON.stringify(other));
 });
 
+test('a change inside a tagged text is no reason to stop', async () => {
+  const f = (what: string): string => `export const f = (s: string): boolean => new RegExp(String.raw\`^${what}\\b\`).test(s);`;
+  const v = await only(f('stop'), f('halt'), {}, true);
+  assert.ok((v.said?.changed ?? 0) > 0, tell(v));
+});
 test('a version that never answers is ended, and named with its input', async () => {
   const v = await only('export const f = (n: number): number => (n === 2 ? 0 : 1);', 'export const f = (n: number): number => { while (n === 2); return 1; };');
   assert.match(v.said?.hung ?? '', /^the new version gave no answer within 1000 ms on 2$/);

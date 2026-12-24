@@ -475,6 +475,7 @@ function spotOf(t: typeof ts, root: ts.SourceFile, [from, to]: readonly [number,
         ('name' in up && up.name === n) ||
         t.isShorthandPropertyAssignment(up) ||
         t.isBindingElement(up) ||
+        (t.isTaggedTemplateExpression(up) && up.template === n) ||
         t.isLabeledStatement(up) ||
         t.isBreakOrContinueStatement(up);
       if (t.isExpression(n) && !chain && !target && !name && !t.isSpreadElement(n) && !t.isOmittedExpression(n)) {

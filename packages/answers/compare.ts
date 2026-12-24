@@ -333,8 +333,9 @@ function compare(job: Job, list: Int32Array = new Int32Array(CHOICES + 2), tell:
   small: for (let lv = 1; lv <= 8; lv++) {
     const chosen: number[] = [],
       of: number[] = [];
-    let count = 0;
-    for (;;) {
+    let count = 0,
+      left = true;
+    while (left) {
       let i = 0;
       one((k) => {
         if (i === chosen.length) {
@@ -349,7 +350,8 @@ function compare(job: Job, list: Int32Array = new Int32Array(CHOICES + 2), tell:
         chosen.pop();
         of.pop();
       }
-      if (!chosen.length) break;
+      left = chosen.length > 0;
+      if (!left) continue;
       if (found()) break small;
       chosen[chosen.length - 1] = (chosen.at(-1) ?? 0) + 1;
       if ((++count & 63) === 0 && performance.now() > (lv === 1 ? smallEnd : Math.min(smallEnd, t0 + (job.ms * 0.3 * (lv + 1)) / 9 + job.ms * 0.1)))

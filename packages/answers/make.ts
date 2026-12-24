@@ -460,7 +460,7 @@ export function maker(shape: Shape, words: Words, tame = false): (m: Making) => 
       if (like && v && Object.getPrototypeOf(like) === Object.prototype && Object.getPrototypeOf(v) === Object.prototype) {
         const keys = Object.keys(v),
           k = keys[m.pick(keys.length || 1)];
-        out.push((k === undefined || k === '__proto__' ? { ...like } : { ...like, [k]: v[k as keyof typeof v] }));
+        out.push(k === undefined || k === '__proto__' ? { ...like } : { ...like, [k]: v[k as keyof typeof v] });
       } else out.push(like !== undefined && typeof like !== 'object' ? like : v);
     }
     return out;
