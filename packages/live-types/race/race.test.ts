@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { chmodSync, copyFileSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { test, type TestContext } from 'node:test';
+import { describe, test, type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { makeTmp, put } from '../../../test-support/harness.ts';
 import { compiler, errorsIn, needed, run } from './race.api.ts';
@@ -98,31 +98,33 @@ ok  it does not start on a machine without room: exit 75 | live-types: no room
 all ok
 `.trim().split('\n');
 
-test('door: every step is taken, and a right checker passes', async (t) => {
-  const r = await race(DOOR, t, 'honest');
-  assert.deepEqual(r.out.trim().split('\n').map((l) => l.replace(/: \d+ ms,/, ':')), STEPS);
-  assert.equal(r.code, 0);
-});
+describe('the races', { concurrency: true }, () => {
+  test('door: every step is taken, and a right checker passes', async (t) => {
+    const r = await race(DOOR, t, 'honest');
+    assert.deepEqual(r.out.trim().split('\n').map((l) => l.replace(/: \d+ ms,/, ':')), STEPS);
+    assert.equal(r.code, 0);
+  });
 
-test('door: a checker that leaves out an error fails', async (t) => {
-  const r = await race(DOOR, t, 'liar');
-  assert.equal(r.code, 1);
-  assert.match(r.out, /BAD a new folder, with an import of a file that is not there: \d+ ms, exit 0, 1 errors$/m);
-  assert.match(r.out, /\n {2}mine: \n {2}want: live-a\/one\.ts\(1,21\): error TS2307/);
-});
+  test('door: a checker that leaves out an error fails', async (t) => {
+    const r = await race(DOOR, t, 'liar');
+    assert.equal(r.code, 1);
+    assert.match(r.out, /BAD a new folder, with an import of a file that is not there: \d+ ms, exit 0, 1 errors$/m);
+    assert.match(r.out, /\n {2}mine: \n {2}want: live-a\/one\.ts\(1,21\): error TS2307/);
+  });
 
-test('random: the same seed makes the same edits; a right checker passes and one that leaves out an error does not', async (t) => {
-  const go = (name: 'honest' | 'liar'): Promise<Run> => race(RANDOM, t, name, '7', '12');
-  const [right, wrong] = await Promise.all([go('honest'), go('liar')]);
-  assert.equal(right.code, 0, right.out + right.err);
-  assert.match(right.out, /^ready\n(?:\{"kind":"[^"]+","file":"[^"]+","errors":\d+,"same":true,"line":"done 1\.5 ms"\}\n){12}seed 7: /);
-  assert.match(right.out, /\nseed 7: 12 edits, \d+ with errors, 0 different; median 1\.5 ms, p90 1\.5, slowest 1\.5\n$/);
-  assert.equal(wrong.code, 1);
-  const kinds = (r: Run): string[] => [...r.out.matchAll(/"kind":"([^"]+)","file":"([^"]+)","errors":(\d+)/g)].map((m) => m.slice(1).join(' '));
-  assert.deepEqual(kinds(wrong), kinds(right));
-  const broken = kinds(right).filter((k) => !k.endsWith(' 0')).length;
-  assert.ok(broken > 2, String(broken));
-  assert.equal([...wrong.out.matchAll(/"same":false,"line":"done 1\.5 ms","extra":\[\],"lost":\["/g)].length, broken);
+  test('random: the same seed makes the same edits; a right checker passes and one that leaves out an error does not', async (t) => {
+    const go = (name: 'honest' | 'liar'): Promise<Run> => race(RANDOM, t, name, '7', '12');
+    const [right, wrong] = await Promise.all([go('honest'), go('liar')]);
+    assert.equal(right.code, 0, right.out + right.err);
+    assert.match(right.out, /^ready\n(?:\{"kind":"[^"]+","file":"[^"]+","errors":\d+,"same":true,"line":"done 1\.5 ms"\}\n){12}seed 7: /);
+    assert.match(right.out, /\nseed 7: 12 edits, \d+ with errors, 0 different; median 1\.5 ms, p90 1\.5, slowest 1\.5\n$/);
+    assert.equal(wrong.code, 1);
+    const kinds = (r: Run): string[] => [...r.out.matchAll(/"kind":"([^"]+)","file":"([^"]+)","errors":(\d+)/g)].map((m) => m.slice(1).join(' '));
+    assert.deepEqual(kinds(wrong), kinds(right));
+    const broken = kinds(right).filter((k) => !k.endsWith(' 0')).length;
+    assert.ok(broken > 2, String(broken));
+    assert.equal([...wrong.out.matchAll(/"same":false,"line":"done 1\.5 ms","extra":\[\],"lost":\["/g)].length, broken);
+  });
 });
 
 test('an error with its indented lines is one error, and lines before the first are nothing', async () => {
