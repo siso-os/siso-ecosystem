@@ -123,8 +123,8 @@ export async function runV2(opts: V2Options): Promise<V2Result> {
   const run = opts.together ?? together();
   const keeping = run.asked.then((scan) => (scan && cache ? keptScan(scan, cache.packs.get, cache.contents.of, before) : null));
   const perFile = Promise.all([run.asked, keeping]).then(async ([scan, known]) => {
-    const p = await passFiles({ repo, files: dirty, today: opts.today, liveHosts: cfg.liveHosts, layers, ruleDirs: astGrepRules.dirs,
-      also: known?.scan ?? scan });
+    const also = known?.scan ?? scan;
+    const p = await passFiles({ repo, files: dirty, today: opts.today, liveHosts: cfg.liveHosts, layers, ruleDirs: astGrepRules.dirs, also });
     const read = { engine: p.said.size, astGrep: p.astGrep.length, oxlint: p.oxlint.length };
     return known ? { ...p, read, said: known.all(p.said), learned: known.learned(p.said) } : { ...p, read, learned: new Map<string, unknown>() };
   });
@@ -180,6 +180,6 @@ export async function runV2(opts: V2Options): Promise<V2Result> {
     appendRuleEvents(repo, opts.today, [...unique, ...kitOnly], suppressed);
   }
   return { findings: unique, suppressed, exemptions, tier: tierOf(unique), files: src.files.length, trackedIgnored: src.trackedIgnored,
-    v1Findings: v1FindingsList.length, kitAstGrep, lexJsFiles, allVisible: src.allVisible, sizes: src.sizes, scannedSet: new Set(src.files),
-    read: analysed.read };
+    read: analysed.read,
+    v1Findings: v1FindingsList.length, kitAstGrep, lexJsFiles, allVisible: src.allVisible, sizes: src.sizes, scannedSet: new Set(src.files) };
 }

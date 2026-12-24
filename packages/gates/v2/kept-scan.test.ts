@@ -73,19 +73,19 @@ test('other words in the config, another claim or a file a link needs: the kept 
 });
 
 test('kept: only an answer about a file that was read, and that still holds what it held when it was asked about', () => {
-  const kept = new Map<string, unknown>(), text = new Map([['a', '1'], ['b', '1'], ['c', '1'], ['d', '1']]);
+  const kept = new Map<string, unknown>(), text = new Map([['a', '1'], ['b', '1'], ['c', '1'], ['d', '1'], ['f', '1']]);
   const content = (f: string): string => { const s = text.get(f); if (s === undefined) throw new Error('gone'); return s; };
-  const asks = ['a', 'b', 'c', 'd', 'e'].map((path) => ({ path, kind: 'source', has: '1' }));
+  const asks = ['a', 'b', 'c', 'd', 'e', 'f'].map((path) => ({ path, kind: 'source', has: '1' }));
   const ask = (): ReturnType<typeof keptScan> => keptScan({ asks, spec: NO_WORDS }, (k) => kept.get(k) ?? null, content);
   const run = ask();
-  const said = new Map<string, Said>(['a', 'b', 'c', 'e'].map((path): [string, Said] => [path,
+  const said = new Map<string, Said>(['a', 'b', 'c', 'e', 'f'].map((path): [string, Said] => [path,
     { path, bytes: 7, ...(path === 'b' ? { error: true as const } : { sg: true as const }) }]));
   text.set('c', '2'); // somebody saved it while the engine read
   for (const [k, v] of run.learned(said)) kept.set(k, v);
   const next = ask();
   assert.deepEqual(next.scan.asks.map((a) => a.path), ['b', 'c', 'd', 'e']);
   const all = next.all(new Map([['b', { path: 'b' }]]));
-  assert.deepEqual(all, new Map([['b', { path: 'b' }], ['a', { path: 'a', bytes: 7 }]]), 'what v2 has to say of a file it keeps itself');
+  assert.deepEqual(all, new Map([['b', { path: 'b' }], ['a', { path: 'a', bytes: 7 }], ['f', { path: 'f', bytes: 7 }]]), 'what v2 has to say of a file it keeps itself');
   text.set('a', '2');
   assert.equal(ask().scan.asks.length, 5);
 });
