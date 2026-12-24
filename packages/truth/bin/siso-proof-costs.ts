@@ -14,7 +14,7 @@ const STAT = '/proc/self/stat', used = (): number => childMs(readFileSync(STAT, 
 const { values, positionals } = parseArgs({ allowPositionals: true, options: { repo: { type: 'string', default: '.' } } });
 const repo = resolve(values.repo), map = parseFeatureMap(readJsonFile(join(repo, 'feature-map.json')));
 if (!map.ok) throw new Error(map.error);
-const ids = map.value.features.map((f) => f.id), unknown = positionals.filter((id) => !ids.includes(id));
+const ids: string[] = map.value.features.map((f) => f.id), unknown = positionals.filter((id) => !ids.includes(id));
 if (unknown.length > 0 || !existsSync(STAT)) {
   console.error(`siso-proof-costs: ${unknown.length > 0 ? `no such feature: ${unknown.join(', ')}` : 'needs Linux: box-run-here -- npm run proof-costs'}`);
   process.exit(2);
