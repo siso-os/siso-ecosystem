@@ -10,8 +10,8 @@ import { join, relative } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { parseConfig, runGates } from '../packages/gates/index.ts';
 import { runV2 } from '../packages/gates/v2/engine.ts';
-import { buildGraph, cycleFindings } from '../packages/gates/v2/layer-order.ts';
-import { entropyFloor, looksSecret } from '../packages/gates/v2/expanded-rules.ts';
+import { cycleFindings } from '../packages/gates/v2/layer-order.ts';
+import { graphOfFiles, passOver } from '../packages/gates/v2/pass.test-util.ts';
 import { recordScore } from '../test-support/harden.ts';
 import { isRecord, parseJson } from '../packages/contract/contract.api.ts';
 import { ROOT } from '../test-support/harness.ts';
@@ -70,7 +70,7 @@ async function v1Gates(dir: string): Promise<Hit[]> {
   const user: Record<string, unknown> = isRecord(raw) ? { ...raw } : {};
   delete user['liveHosts'];
   delete user['exemptions'];
-  const res = await runGates(dir, parseConfig(user), { today: TODAY, workers: 0 });
+  const res = await runGates(dir, parseConfig(user), { today: TODAY });
   return res.findings.map((f) => ({ file: f.file, line: f.line, rule: f.rule }));
 }
 
@@ -227,25 +227,21 @@ describe('graph, hidden files, entropy', () => {
     assert.deepEqual(r.trackedIgnored, ['src/vendor/.cache/hidden.ts']);
   });
 
-  test('a type-only import cycle is not a runtime cycle', () => {
-    const files: Record<string, { text: string; code: string }> = {
-      'a.ts': { text: "import type { B } from './b.ts';\nexport interface A { b?: B }\n",
-        code: "import type { B } from './b.ts';\nexport interface A { b?: B }\n" },
-      'b.ts': { text: "import type { A } from './a.ts';\nexport interface B { a?: A }\n",
-        code: "import type { A } from './a.ts';\nexport interface B { a?: A }\n" },
+  test('a type-only import cycle is not a runtime cycle', async () => {
+    const files = {
+      'a.ts': "import type { B } from './b.ts';\nexport interface A { b?: B }\n",
+      'b.ts': "import type { A } from './a.ts';\nexport interface B { a?: A }\n",
     };
-    const g = buildGraph('/nonexistent', Object.keys(files), (f) => files[f] ?? { text: '', code: '' });
+    const g = await graphOfFiles(files);
     assert.equal(g.edges.length, 2);
     assert.deepEqual(cycleFindings(g), []);
   });
 
-  test('the entropy floor fits the alphabet: random hex and base64 are secrets, words are not', () => {
-    assert.equal(entropyFloor('deadbeef'), 3.0);
-    assert.equal(entropyFloor('Zm9vYmFy'), 3.5);
-    assert.equal(looksSecret(hex('entropy-hex', 40)), true);
-    assert.equal(looksSecret(alnum('b64', 40)), true);
-    assert.equal(looksSecret('the-quick-brown-fox-jumps'), false);
-    assert.equal(looksSecret('xxxxxxxxxxxxxxxxxxxxxxxx'), false);
+  test('the entropy floor fits the alphabet: random hex and base64 are secrets, words are not', async () => {
+    const line = (value: string): string => `export const apiToken = '${value}';\n`;
+    const { files } = await passOver({ 'hex.ts': line(hex('entropy-hex', 40)), 'b64.ts': line(alnum('b64', 40)),
+      'short.ts': line('deadbeef'), 'words.ts': line('the-quick-brown-fox-jumps'), 'same.ts': line('xxxxxxxxxxxxxxxxxxxxxxxx') });
+    assert.deepEqual(files.filter((f) => f.jsFindings.some((x) => x.rule === 'secret/generic')).map((f) => f.file), ['hex.ts', 'b64.ts']);
   });
 });
 

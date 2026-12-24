@@ -3,12 +3,15 @@
 //   TZ=UTC node --test packages/gates/v2/lint-owners.test.ts
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { cpSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { cpSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { lintOwnersSplit, oxSeverity } from './lint-owners.ts'
+import { isRecord, parseJson } from '../../contract/contract.api.ts'
+import { lintOwnersSplit, ownOxConfig, oxSeverity } from './lint-owners.ts'
+
+const everything = (...files: string[]) => ({ astGrep: files, oxlint: files })
 
 // The planted suppression is spelled in two halves so this test file does not itself carry one.
 const UNUSED_SUPPRESSION = ['// eslint', 'disable-next-line no-debugger'].join('-')
@@ -22,7 +25,7 @@ test('a suppression comment that suppresses nothing (no rule code) is skipped, n
     'export function parse(v: any): number { return Number(v); }',
     '',
   ].join('\n'))
-  const { v2 } = await lintOwnersSplit(repo, ['legacy.ts'])
+  const { v2 } = await lintOwnersSplit(repo, everything('legacy.ts'))
   const rules = v2.map((f) => f.rule)
   assert.ok(rules.includes('types/explicit-any'), `the explicit any must still be reported, got ${JSON.stringify(rules)}`)
   assert.ok(v2.every((f) => f.file === 'legacy.ts' && typeof f.rule === 'string' && f.rule.length > 0))
@@ -54,7 +57,7 @@ async function toolError(t: TestContext, stubs: Readonly<Record<string, string>>
   for (const [name, body] of Object.entries(stubs)) writeFileSync(join(kit, 'node_modules/.bin', name), `#!/bin/sh\n${body}\n`, { mode: 0o755 })
   const message = execFileSync(process.execPath, ['--input-type=module', '-e', `
     import { lintOwnersSplit } from './packages/gates/v2/lint-owners.ts';
-    await lintOwnersSplit(process.argv[1], ['a.ts']).then(() => console.log('no error'), (e) => console.log(e.message));
+    await lintOwnersSplit(process.argv[1], { astGrep: ['a.ts'], oxlint: ['a.ts'] }).then(() => console.log('no error'), (e) => console.log(e.message));
   `, repo], { cwd: kit, encoding: 'utf8', env: { ...process.env, PATH: '/nonexistent' } }).trim()
   return { kit: realpathSync(kit), message }
 }
@@ -75,10 +78,10 @@ test('lint-owners: promise/catch-or-return, and a ./ path is reported without it
   t.after(() => rmSync(repo, { recursive: true, force: true }))
   writeFileSync(join(repo, 'p.ts'), 'export function run(p: Promise<void>): void { p.then(() => { return; }); }\n')
   writeFileSync(join(repo, 'k.ts'), 'export function go(s: string): void { JSON.parse(s); }\n')
-  const { v2, kit } = await lintOwnersSplit(repo, ['./p.ts', 'k.ts'])
+  const { v2, kit } = await lintOwnersSplit(repo, everything('./p.ts', 'k.ts'))
   assert.ok(v2.some((f) => f.rule === 'async/then-without-catch' && f.file === 'p.ts'), JSON.stringify(v2))
   assert.deepEqual(kit.map((f) => f.rule), ['ast-grep/ban-floating-json-parse-unvalidated'])
-  assert.deepEqual((await lintOwnersSplit(repo, ['k.ts'], new Set(['k.ts']))).kit, [], 'a file git ignores is not the kit rules\' business')
+  assert.deepEqual((await lintOwnersSplit(repo, everything('k.ts'), new Set(['k.ts']))).kit, [], 'a file git ignores is not the kit rules\' business')
 })
 
 test('one config: the six ox-owned rules fire from packages/lint/oxlint.json at error, and nothing else is reported', async (t) => {
@@ -98,7 +101,7 @@ test('one config: the six ox-owned rules fire from packages/lint/oxlint.json at 
     'export function own(a: number): boolean { var b = a; return b == 1; }',
     '',
   ].join('\n'))
-  const { v2 } = await lintOwnersSplit(repo, ['owned.ts'])
+  const { v2 } = await lintOwnersSplit(repo, everything('owned.ts'))
   const got = [...new Set(v2.map((f) => f.rule))].toSorted()
   assert.deepEqual(got, ['async/executor-return', 'async/then-without-catch', 'types/explicit-any', 'types/non-null',
     'types/switch-no-default', 'types/ts-suppression'])
@@ -116,4 +119,23 @@ test('oxlint JSON severity maps warning to warn; error and anything unknown stay
   assert.equal(oxSeverity('error'), 'error')
   assert.equal(oxSeverity(undefined), 'error')
   assert.equal(oxSeverity('advice'), 'error')
+})
+
+test('oxlint gets only the six rules of these gates, or the whole config when that says more about them', () => {
+  const whole = readFileSync(new URL('../../lint/oxlint.json', import.meta.url), 'utf8')
+  const own = parseJson(ownOxConfig(whole) ?? 'null')
+  assert.ok(isRecord(own) && isRecord(own['rules']))
+  assert.deepEqual(Object.keys(own['rules']).toSorted(), ['default-case', 'no-promise-executor-return', 'promise/catch-or-return',
+    'typescript/ban-ts-comment', 'typescript/no-explicit-any', 'typescript/no-non-null-assertion'])
+  const changed = (more: Record<string, unknown>): string | null => {
+    const all = parseJson(whole)
+    assert.ok(isRecord(all))
+    return ownOxConfig(JSON.stringify({ ...all, ...more }))
+  }
+  assert.notEqual(changed({}), null)
+  assert.notEqual(changed({ overrides: [{ files: ['a.ts'], rules: { eqeqeq: 'off' } }] }), null)
+  for (const more of [{ settings: {} }, { rules: {} }, { overrides: 'x' }, { overrides: ['x'] }, { overrides: [{ files: ['a.ts'] }] },
+    { overrides: [{ files: ['a.ts'], rules: { 'typescript/no-explicit-any': 'off' } }] }, { overrides: [{ files: ['a.ts'], rules: { 'eslint/default-case': 'off' } }] }]) {
+    assert.equal(changed(more), null, JSON.stringify(more))
+  }
 })

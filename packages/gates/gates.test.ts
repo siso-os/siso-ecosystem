@@ -13,7 +13,8 @@ import { sliceLayout } from './gates/slice-layout.ts';
 import { ENGINE_ROOT } from './report.ts';
 import { readClaims } from './prepare.ts';
 import { trustTier } from './tier.ts';
-import { buildGraph, deadExportFindings } from './v2/layer-order.ts';
+import { deadExportFindings } from './v2/layer-order.ts';
+import { graphOfFiles } from './v2/pass.test-util.ts';
 
 const TODAY = '2026-12-09';
 const temps: string[] = [];
@@ -276,16 +277,13 @@ test('cli: a baseline that holds every error keeps the regression exit 0 but nev
   assert.equal(typeof parsed === 'object' && parsed !== null ? Reflect.get(parsed, 'baselinedHard') : undefined, 1);
 });
 
-test('v2/dead treats co-located *.tla.ts formal models as entry points while still flagging regular unused exports', () => {
+test('v2/dead treats co-located *.tla.ts formal models as entry points while still flagging regular unused exports', async () => {
   const files: Record<string, string> = {
     'src/model.tla.ts': 'export let n = 0;\nexport function step(): void { n = 1; }\nexport function inv(): boolean { return n <= 1; }\n',
     'src/orphan.ts': 'export function unusedHelper(): number { return 1; }\n',
   };
   const root = repo(files);
-  const g = buildGraph(root, Object.keys(files), (f) => {
-    const text = files[f] ?? '';
-    return { text, code: text };
-  });
+  const g = await graphOfFiles(files);
   const hits = deadExportFindings(root, g).map((f) => `${f.rule} ${f.file}:${f.line}`);
   assert.deepEqual(hits, ['dead/unused-export src/orphan.ts:1']);
 });

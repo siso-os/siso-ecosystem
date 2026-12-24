@@ -68,14 +68,15 @@ export interface PassInput {
   readonly hosts?: readonly string[];
   /** A folder of ast-grep rules, for the letter o; without one every file is ast-grep's to read. */
   readonly rules?: string;
+  /** The engine to ask (default: the pinned one of this kit). */ readonly bin?: string;
 }
 /** Every file's answer. It throws when the engine does not finish, or leaves a file out. */
-export async function pass({ root, asks, spec, hosts = [], rules = '' }: PassInput): Promise<Map<string, Said>> {
+export async function pass({ root, asks, spec, hosts = [], rules = '', bin: given }: PassInput): Promise<Map<string, Said>> {
   const out = new Map<string, Said>();
   if (asks.length === 0) return out;
   const odd = asks.find((a) => /[\r\n]/.test(a.path));
   if (odd) throw new Error(`a file name with a line break in it: ${JSON.stringify(odd.path)}`);
-  const bin = await program(), dir = mkdtempSync(join(tmpdir(), 'gates-pass-'));
+  const bin = given ?? await program(), dir = mkdtempSync(join(tmpdir(), 'gates-pass-'));
   try {
     const words = join(dir, 'words.json'), list = join(dir, 'list');
     writeFileSync(words, JSON.stringify(wordsFor(spec, hosts, rules)));

@@ -78,7 +78,7 @@ export function together(): Together {
 
 const tell = (line: string): void => { process.stderr.write(`${line}\n`); };
 /** One run for all of them. Rules it may not know all of are left to ast-grep, for every file, and a line says so. */
-async function ask(inp: FilePassInput, asks: readonly Ask[]): Promise<ReadonlyMap<string, Said>> {
+async function answers(inp: FilePassInput, asks: readonly Ask[]): Promise<ReadonlyMap<string, Said>> {
   const base = { root: inp.repo, asks, spec: inp.also?.spec ?? NO_WORDS, hosts: inp.liveHosts }, folder = ruleFolder(inp.ruleDirs);
   const without = async (why: string): Promise<ReadonlyMap<string, Said>> => {
     const said = await pass(base);
@@ -91,7 +91,7 @@ async function ask(inp: FilePassInput, asks: readonly Ask[]): Promise<ReadonlyMa
   finally { folder.done(); }
 }
 export async function passFiles(inp: FilePassInput): Promise<FilePass> {
-  const said = await ask(inp, asksOf(inp)), files: FileAnalysis[] = [];
+  const said = await answers(inp, asksOf(inp)), files: FileAnalysis[] = [];
   for (const f of inp.files) {
     const s = said.get(f) ?? { path: f };
     if (s.error && existsSync(join(inp.repo, f))) throw new Error(`${f} could not be read`);

@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { BATTERY_BASE, variants } from '../../../test/corpus/bypass-variants.ts';
+import { onePass } from '../../engine/index.ts';
 import { openContents, tidy, type cachePathOf } from './cache.ts';
 import { openPacks } from './packs.ts';
 import { runV2 } from './engine.ts';
@@ -22,6 +24,15 @@ function isolatedKit(root: string): string {
   return kit;
 }
 
+/** Something for ast-grep to read, which its stand-in counts and says nothing about. */
+const SUSPECT = 'try { go(); } catch { }\n';
+/** The engine where a program with this cache folder looks for it, so nothing is downloaded. */
+async function engineIn(cache: string): Promise<void> {
+  const got = await onePass(fileURLToPath(new URL('../../../', import.meta.url)), null);
+  assert.ok('bin' in got, JSON.stringify(got));
+  cpSync(got.bin, join(cache, 'siso-one-pass', basename(dirname(got.bin)), 'onepass'));
+}
+
 function probe(kit: string, repo: string, env: NodeJS.ProcessEnv, ...paths: string[]): string {
   return execFileSync(process.execPath, ['--input-type=module', '-e', `
     import { runV2 } from './packages/gates/v2/engine.ts';
@@ -34,10 +45,10 @@ function probe(kit: string, repo: string, env: NodeJS.ProcessEnv, ...paths: stri
 test('a warm cache discards findings when the loaded JS analyzer changes at fixed size and mtime', (t) => {
   const root = mkdtempSync(join(tmpdir(), 'v2-analyzer-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  const kit = isolatedKit(root), repo = makeRepo(root), worker = join(kit, 'packages/gates/v2/js-worker.ts');
+  const kit = isolatedKit(root), repo = makeRepo(root), worker = join(kit, 'packages/gates/v2/file-pass.ts');
   const env = { ...process.env, SISO_GATES_CACHE_DIR: join(root, 'cache'), SISO_LIVE_HOSTS: 'probe.invalid',
     SISO_GATES_NO_CACHE: '0', SISO_DOCTOR_NO_CACHE: '0', COUNTER: join(root, 'counter') };
-  writeFileSync(join(repo, 'src/ok.ts'), 'export const add = "probe.invalid";\n');
+  writeFileSync(join(repo, 'src/ok.ts'), `export const add = "probe.invalid";\n${SUSPECT}`);
   const run = (): string => probe(kit, repo, env);
   utimesSync(worker, 1000, 1000);
   assert.equal(run(), 'live/host-literal');
@@ -49,17 +60,22 @@ test('a warm cache discards findings when the loaded JS analyzer changes at fixe
   assert.equal(run(), 'live/host-changed');
 });
 
-test('scoped and full runs share entries across lanes without leaking other paths or evicting prior versions', (t) => {
+test('scoped and full runs share entries across lanes without leaking other paths or evicting prior versions', async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'v2-lanes-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const kit = isolatedKit(root), repo = makeRepo(root), other = makeRepo(join(root, 'other'));
+  await engineIn(root);
   const counter = join(root, 'counter'), cache = join(root, 'siso/gates');
   const env = { ...process.env, XDG_CACHE_HOME: root, SISO_GATES_CACHE_DIR: '', SISO_LIVE_HOSTS: 'probe.invalid',
     SISO_GATES_NO_CACHE: '0', SISO_DOCTOR_NO_CACHE: '0', COUNTER: counter };
   const run = (dir: string, ...paths: string[]): string => probe(kit, dir, env, ...paths);
   const scans = (): number => readFileSync(counter, 'utf8').trim().split('\n').length;
-  const file = 'src/ok.ts', original = 'export const add = "probe.invalid";\n';
-  for (const dir of [repo, other]) { writeFileSync(join(dir, file), original); utimesSync(join(dir, file), 1000, 1000); }
+  const file = 'src/ok.ts', original = `export const add = "probe.invalid";\n${SUSPECT}`;
+  for (const dir of [repo, other]) {
+    writeFileSync(join(dir, 'src/index.ts'), `export { add } from "./ok.ts";\n${SUSPECT}`);
+    writeFileSync(join(dir, file), original);
+    utimesSync(join(dir, file), 1000, 1000);
+  }
   assert.equal(run(repo, file), 'live/host-literal');
   assert.ok(existsSync(cache));
   assert.equal(run(other, file), 'live/host-literal');

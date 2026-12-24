@@ -1,17 +1,20 @@
-// The judge of narrow.ts: a match the engine misses is seen by nobody, so plain ast-grep over everything has to agree with it, line by
-// line, on this tree and on a thousand planted mistakes in odd places. It runs wherever every test runs, so in each certification too.
-//   JUDGE_TREE=<another checkout> node --test packages/gates/v2/narrow-judge.test.ts     plants into the files of that tree
+// The judge of the engine: a match it misses is seen by nobody, so plain ast-grep and oxlint over everything have to agree with it, line
+// by line, on this tree and on a thousand planted mistakes in odd places. It runs wherever every test runs, so in each certification too.
+//   JUDGE_TREE=<another checkout> node --test packages/gates/v2/engine-judge.test.ts     plants into the files of that tree
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { test, type TestContext } from 'node:test';
+import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { isRecord, parseJson } from '../../contract/contract.api.ts';
 import { onePass } from '../../engine/index.ts';
-import { astGrepRules, resolveBin } from './lint-owners.ts';
-import { cleanIn, engineReport } from './narrow.ts';
+import { passFiles } from './file-pass.ts';
+import { astGrepRules, lintOwnersSplit, resolveBin } from './lint-owners.ts';
+import { ruleFolder } from './rule-folder.ts';
+import type { Finding } from './types.ts';
 
 const kit = fileURLToPath(new URL('../../../', import.meta.url)), TREE = process.env['JUDGE_TREE'] ?? kit;
 const CASES = join(kit, 'packages/lint/ast-grep/rule-tests');
@@ -32,27 +35,49 @@ function astGrep(repo: string, files: readonly string[]): Set<string> {
   }
   return rows;
 }
-/** Both over the whole tree. Where the engine could not read a file it says so and ast-grep reads it: those have nothing to compare. */
-async function both(repo: string, bin: string | null): Promise<{ plain: Set<string>; unread: Set<string>; clean: Set<string> }> {
-  const report = bin === null ? '' : await engineReport(repo, bin, astGrepRules.dirs), files = codeOf(repo), plain = astGrep(repo, files);
-  const lines = report.split('\n').filter(Boolean), clean = cleanIn(report);
-  const told = lines.map((l) => /^(\S+) (.+:\d+) (\S+) /.exec(l)).filter((m) => m !== null);
-  const unread = new Set(told.filter((m) => m[1] === 'parse').map((m) => (m[2] ?? '').replace(/:\d+$/, '')));
-  const seen = new Set(told.filter((m) => m[3]?.startsWith('one-pass-read-')).map((m) => (m[2] ?? '').replace(/:\d+$/, '')));
-  const own = (row: string): boolean => { const f = row.replace(/:\d+ \S+$/, ''); return seen.has(f) && !unread.has(f); };
-  assert.deepEqual([...plain].filter((r) => clean.has(r.replace(/:\d+ \S+$/, ''))), [], 'a file was left out and has a match');
-  const engine = new Set(told.filter((m) => m[1] === 'ast-grep').map((m) => `${m[2] ?? ''} ${m[3] ?? ''}`));
-  assert.deepEqual([...plain].filter((r) => own(r) && !engine.has(r)), [], 'ast-grep has matches that the engine missed');
-  return { plain, unread, clean }; // one the engine has alone costs ast-grep a file to read, no more
+const execute = promisify(execFile);
+/** Every match of the engine by itself, a line each; it leaves with 1 when it has any. */
+async function engineReport(repo: string): Promise<string> {
+  const got = await onePass(kit, null), rules = ruleFolder(astGrepRules.dirs);
+  assert.ok('bin' in got && 'dir' in rules, JSON.stringify([got, rules]));
+  try { return (await execute(got.bin, ['check', `--rules=${rules.dir}`], { cwd: repo, maxBuffer: 1 << 30 })).stdout; }
+  catch (e) {
+    assert.ok(isRecord(e) && e['code'] === 1 && typeof e['stdout'] === 'string', String(e));
+    return e['stdout'];
+  } finally { rules.done(); }
 }
-async function binary(t: TestContext): Promise<string | null> {
-  const got = await onePass(kit, null);
-  if ('bin' in got) return got.bin;
-  assert.ok(got.stale, got.why); // the source is ahead of its pin: nothing uses the engine until it is released
-  t.diagnostic(got.why);
-  return null;
+interface Judged { readonly plain: Set<string>; readonly unread: Set<string>; readonly clean: Set<string>; readonly ox: readonly Finding[]; readonly oxClean: Set<string> }
+/** Both over the whole tree. Where the engine could not read a file it says so and ast-grep reads it: those have nothing to compare. */
+async function both(repo: string): Promise<Judged> {
+  const files = codeOf(repo), told = (await engineReport(repo)).split('\n').map((l) => /^(\S+) (.+):(\d+) (\S+) /.exec(l)).filter((m) => m !== null);
+  const asked = await passFiles({ repo, files, today: '2026-12-24', liveHosts: [], layers: null, ruleDirs: astGrepRules.dirs });
+  const without = (list: readonly string[]): Set<string> => { const left = new Set(list); return new Set(files.filter((f) => !left.has(f))); };
+  const clean = without(asked.astGrep), oxClean = without(asked.oxlint), fileOf = (row: string): string => row.replace(/:\d+ \S+$/, '');
+  const plain = astGrep(repo, files), { v2: ox } = await lintOwnersSplit(repo, { astGrep: [], oxlint: files });
+  assert.deepEqual([...plain].filter((r) => clean.has(fileOf(r))), [], 'ast-grep was not asked about a file with a match');
+  assert.deepEqual(ox.filter((f) => oxClean.has(f.file)), [], 'oxlint was not asked about a file with a finding');
+  const unread = new Set(told.filter((m) => m[1] === 'parse').map((m) => m[2] ?? ''));
+  const seen = new Set(told.filter((m) => m[4]?.startsWith('one-pass-read-')).map((m) => m[2] ?? ''));
+  const engine = new Set(told.filter((m) => m[1] === 'ast-grep').map((m) => `${m[2] ?? ''}:${m[3] ?? ''} ${m[4] ?? ''}`));
+  const own = (f: string): boolean => seen.has(f) && !unread.has(f);
+  // ast-grep loses its way in a few files the engine reads well, and names another line: then the engine has one line there that it has not.
+  const kindOf = (row: string): string => row.replace(/:\d+ (\S+)$/, ' $1'), more = Map.groupBy([...engine].filter((r) => !plain.has(r)), kindOf);
+  const missed = [...plain].filter((r) => own(fileOf(r)) && !engine.has(r) && more.get(kindOf(r))?.pop() === undefined);
+  assert.deepEqual(missed, [], 'ast-grep has matches that the engine missed');
+  return { plain, unread, clean, ox, oxClean }; // one the engine has alone costs ast-grep a file to read, no more
 }
 
+/** A mistake for each rule that is oxlint's, as these gates name it. */
+const OX: readonly (readonly [rule: string, text: string])[] = [
+  ['types/explicit-any', 'const loose: any = 1;'], ['types/explicit-any', 'function cast(v: unknown): Map<string, any[]> { return v as never; }'],
+  ['types/non-null', 'const sure = made.get("a")!;'], ['types/non-null', 'made!.run();'], ['types/non-null', 'made.a![0]!.b = 1;'],
+  ['async/executor-return', 'const p = new Promise<number>((resolve) => resolve(1));'],
+  ['async/executor-return', 'const p = new Promise(function (resolve) { return resolve(1); });'],
+  ['async/then-without-catch', 'made().then(() => 1);'], ['async/then-without-catch', 'Promise.all([made()]);'],
+  ['types/ts-suppression', `${['// @ts', 'ignore'].join('-')}\nconst z: number = 1;`], ['types/ts-suppression', `/* ${['@ts', 'nocheck'].join('-')} */`],
+  ['types/ts-suppression', `${['// @ts', 'expect-error'].join('-')}\nconst z: number = 1;`],
+  ['types/switch-no-default', 'switch (made) { case 1: made(); break; }'],
+];
 /** The examples of the rule tests, each a mistake its rule has to find. */
 function mistakes(): { rule: string; text: string }[] {
   const out = [{ rule: 'gates-banned-type', text: 'export type Banned = Function;' }];
@@ -79,21 +104,22 @@ const PLACES: Readonly<Record<string, readonly [ext: string, place: (file: strin
   'in a decorator': ['ts', (f, b) => `${f}\n@made({ by: () => {\n${b}\n} })\nclass Decorated { @here() run() {\n${b}\n} }\n`],
   'in a class field': ['ts', (f, b) => `${f}\nclass Fielded { static made = ${wrapped(b)}; #own = ${wrapped(b)}; }\n`],
   'after a syntax error': ['ts', (f, b) => `const = ) ;\n${b}\n${f}\n${b}\n`],
+  'before a comment that never ends': ['ts', (f, b) => `${b}\n${f}\n${b}\n/* open\n${b}\n`],
+  'after a comment that never ends': ['ts', (f, b) => `${f}\n/* open\n${b}\n`],
   'with CRLF': ['ts', (f, b) => `${f}\n${b}\n`.replaceAll(/\r?\n/g, '\r\n')],
   'after a BOM': ['ts', (f, b) => `\uFEFF${b}\n${f}`],
   'on a very long line': ['ts', (_, b) => `const long = '${'x'.repeat(120_000)}'; ${wrapped(b)}; /* ${'y'.repeat(120_000)} */ ${wrapped(b)};\n`],
 };
 
-test('this tree: plain ast-grep over every file says what the engine says', async (t) => {
-  const bin = await binary(t);
-  const { plain, unread, clean } = await both(TREE, bin);
+test('this tree: plain ast-grep and oxlint over every file say what the engine says', async (t) => {
+  const { plain, unread, clean, ox, oxClean } = await both(TREE);
   t.diagnostic(`${String(plain.size)} matches, ${String(clean.size)} files left out, ${String(unread.size)} the engine could not read`);
-  assert.ok(bin === null ? clean.size === 0 : clean.size > 1000, String(clean.size));
+  t.diagnostic(`oxlint: ${String(ox.length)} findings, ${String(oxClean.size)} files left out`);
+  assert.ok(clean.size > 1000 && oxClean.size > 1000, `${String(clean.size)} ${String(oxClean.size)}`);
 });
 
 test('a thousand planted mistakes, every rule, in odd places: none is missed', async (t) => {
-  const bin = await binary(t);
-  const repo = mkdtempSync(join(tmpdir(), 'narrow-judge-')), all = mistakes(), planted = new Map<string, { rule: string; place: string }>();
+  const repo = mkdtempSync(join(tmpdir(), 'engine-judge-')), all = [...mistakes(), ...OX.map(([rule, text]) => ({ rule, text }))], planted = new Map<string, { rule: string; place: string }>();
   t.after(() => { rmSync(repo, { recursive: true, force: true }); });
   const hosts = codeOf(TREE).filter((f) => /(?<!\.test)\.ts$/.test(f)).map((f) => join(TREE, f));
   let seed = 1224;
@@ -107,11 +133,11 @@ test('a thousand planted mistakes, every rule, in odd places: none is missed', a
   }
   execFileSync('git', ['init', '-q'], { cwd: repo });
   execFileSync('git', ['add', '-A'], { cwd: repo });
-  const { plain, unread } = await both(repo, bin);
-  const found = [...planted].filter(([f, p]) => [...plain].some((r) => r.startsWith(`${f}:`) && r.endsWith(` ${p.rule}`)));
+  const { plain, unread, ox } = await both(repo), hits = new Set([...[...plain].map((r) => r.replace(/:\d+ /, ' ')), ...ox.map((f) => `${f.file} ${f.rule}`)]);
+  const found = [...planted].filter(([f, p]) => hits.has(`${f} ${p.rule}`));
   const by = (list: readonly string[]): Record<string, number> =>
     Object.fromEntries(Object.keys(PLACES).map((p) => [p, list.filter((f) => planted.get(f)?.place === p).length]));
-  t.diagnostic(`${String(planted.size)} planted, ast-grep finds ${String(found.length)}: ${JSON.stringify(by(found.map(([f]) => f)))}`);
+  t.diagnostic(`${String(planted.size)} planted, plain ast-grep and oxlint find ${String(found.length)}: ${JSON.stringify(by(found.map(([f]) => f)))}`);
   t.diagnostic(`left to ast-grep, for the engine could not read them: ${JSON.stringify(by([...unread]))}`);
   assert.ok(found.length >= 1000, String(found.length));
   assert.deepEqual([...new Set(all.map((m) => m.rule))].filter((r) => !found.some(([, p]) => p.rule === r)), []);
