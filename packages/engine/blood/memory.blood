@@ -1,0 +1,189 @@
+namespace op
+
+// What the resident program knows. A file's facts are kept once for every checkout, under exactly what they were made from:
+// the git hash of its bytes, its path, which walks see it, and the rules. Each checkout is a list of files with their stamps.
+
+@derive(Copy, Eq, std.Hash)
+pub struct Sha { a: u64, b: u64, c: u64, size: u64 }
+
+@derive(Copy, Eq, std.Hash)
+pub struct FactKey { content: u32, path: u32, rules: u32, bits: u32 }
+
+pub struct Fact { pub key: FactKey, pub lines: Vec<str>, pub facts: Option<Facts> }
+
+const NONE: u32 = 0xffffffff
+/// A file that could not be read.
+const GONE: u32 = 0xfffffffe
+
+const B_GIT: u32 = 1
+const B_SG: u32 = 2
+const B_CL: u32 = 4
+const B_WI: u32 = 8
+const B_GL: u32 = 16
+const B_ONLY: u32 = 32
+const B_EXTRA: u32 = 64
+const B_SURE: u32 = 128
+const B_LINK: u32 = 256
+
+/// One file of one checkout.
+@derive(Copy)
+pub struct Rec { stamp: Stamp, path: u32, content: u32, fact: u32, bits: u32 }
+
+/// The compiled rules, and every file they were read from.
+pub struct Rules2 { id: u32, r: Rules, x: Rx, md: MdRx, budget: Budget, secrets: Option<Leaks>, extra: Vec<str>, bare: bool, own: bool, from: Vec<Probe>, opts: str }
+
+pub struct Checkout {
+    root: str, opts: str, recs: Vec<Rec>, pos: Vec<u32>, dirs: Vec<u32>, shape: Key, entered: Vec<str>
+    walk_from: Vec<Probe>, rules: u32, rules_from: Vec<Probe>, base: Key, day: str, join_from: Vec<Probe>
+    out: Vec<u8>, code: u8, ready: bool, used: u64
+}
+
+pub linear struct Memory {
+    paths: Vec<str>, path_ids: std.Map<str, u32>
+    shas: Vec<Sha>, sha_ids: std.Map<Sha, u32>
+    facts: Vec<Fact>, fact_ids: std.Map<FactKey, u32>
+    sets: Vec<std.sync.Shared<Rules2>>, set_used: std.Map<u32, u64>, next_set: u32, bases: Vec<(Key, Base)>
+    /// `dropped`: the clock when everything kept was last let go.
+    checkouts: Vec<Checkout>, clock: u64, dropped: u64
+    /// Checkouts being answered right now (they are out of `checkouts`), and files being checked right now.
+    busy: Vec<str>, doing: std.Set<FactKey>
+}
+
+/// What a question cost, for the measurements.
+@derive(Copy)
+pub struct Cost { pub walked: u64 = 0, pub read: u64 = 0, pub parsed: u64 = 0, pub indexed: u64 = 0, pub joined: u64 = 0, pub us: [u64; 6] = [0; 6] }
+
+pub struct Request { pub root: str, pub secrets: str, pub dir: str, pub own: bool, pub day: str, pub extra: Vec<str>, pub home: str }
+
+pub struct Reply { pub code: u8, pub out: Vec<u8>, pub cost: Cost }
+
+pub fn new_memory() -> Memory { Memory { paths: [], path_ids: std.Map.new(), shas: [], sha_ids: std.Map.new(), facts: [], fact_ids: std.Map.new(), sets: Vec.new_linear<std.sync.Shared<Rules2>>(), set_used: std.Map.new(), next_set: 0, bases: [], checkouts: [], clock: 0, dropped: 0, busy: [], doing: std.Set.new() } }
+
+fn opts_of(q: Request) -> str { let s = "${q.secrets}\n${q.own}\n${q.dir}"; for e in q.extra { s.push("\n"); s.push(e) }; s }
+
+fn path_id(mut m: Memory, p: str) -> u32 {
+    if m.path_ids.lookup(p) is .Some(i) { return i }
+    let i = m.paths.len().to_u32()
+    m.paths.push(p.clone())
+    m.path_ids.insert(p.clone(), i)
+    i
+}
+
+fn sha_id(mut m: Memory, s: Sha) -> u32 {
+    if m.sha_ids.lookup(s) is .Some(i) { return i }
+    let i = m.shas.len().to_u32()
+    m.shas.push(s)
+    m.sha_ids.insert(s, i)
+    i
+}
+
+fn sha_at(d: [u8], i: u64, size: u64) -> Sha { Sha { a: std.bytes.load_u64_le(d, i), b: std.bytes.load_u64_le(d, i + 8), c: std.bytes.load_u32_le(d, i + 16).to_u64(), size } }
+
+/// The name git gives these bytes.
+fn git_sha(d: [u8]) -> Sha {
+    let h = std.crypto.Sha1.new()
+    let head: str = "blob ${d.len()}"
+    let hb: [u8] = head
+    h.update(hb)
+    h.update([0u8])
+    h.update(d)
+    let o = h.finish()
+    sha_at(o, 0, d.len())
+}
+
+fn bit(b: u32, f: u32) -> bool { b & f != 0 }
+
+fn bits_of(f: Fi, extra: Vec<str>) -> u32 {
+    (if f.git { B_GIT } else { 0 }) | (if f.sg { B_SG } else { 0 }) | (if f.cl { B_CL } else { 0 }) | (if f.wi { B_WI } else { 0 }) | (if f.gl { B_GL } else { 0 }) | (if f.only { B_ONLY } else { 0 }) | (if extra.contains(f.path) { B_EXTRA } else { 0 })
+}
+
+fn fi_of(p: str, b: u32) -> Fi { Fi { path: p.clone(), git: bit(b, B_GIT), sg: bit(b, B_SG), cl: bit(b, B_CL), wi: bit(b, B_WI), gl: bit(b, B_GL), only: bit(b, B_ONLY) } }
+
+fn new_log() -> std.sync.Shared<std.sync.Mutex<Log>> { std.sync.Shared.new_mutex(Log { probes: [], entered: [] }) }
+
+fn end_log(move l: std.sync.Shared<std.sync.Mutex<Log>>) -> Log {
+    let out = std.sync.Shared.with_mutex(l) { mut x => std.mem.replace(mut x, Log { probes: [], entered: [] }) }
+    std.sync.Shared.release_mutex(move l)
+    out
+}
+
+/// Names and kinds of everything in the tree: while this is the same no file came or went.
+fn shape_of(look: Vec<Listed>) -> Key {
+    let b = std.bytes.Bytes.with_capacity(400000)
+    for l in look { b.push_str(l.dir); b.push_byte(0); b.push_u32_le(l.bad.to_u32()); for e in l.items { b.push_byte(e.kind); b.push_str(e.name); b.push_byte(0) }; b.push_byte(0xff) }
+    key_of(b)
+}
+
+// ---------- rules ----------
+
+/// The rules this checkout asks for: some we have if every file they were read from says the same here, else read and compiled.
+fn rules_for(m: std.sync.Mutex<Memory>, q: Request, opts: str) -> std.sync.Shared<Rules2> needs { std.sys.Fs, std.sys.Clock, std.os.Libc, System, std.tasks.Tasks } fails { std.sys.IoError, Bad } {
+    let n = m.with { mut x => x.sets.len() }
+    for back in 0..n {
+        let got = m.with { mut x => if n - 1 - back < x.sets.len() { Option.Some(x.sets[n - 1 - back].share()) } else { Option.None } }
+        match move got {
+            .Some(s) => {
+                let (o, from) = s.with { r => (r.opts.clone(), r.from.clone()) }
+                if o == opts && still_there(q.root, from) { let id = s.with { r => r.id }; m.with { mut x => use_set(mut x, id) }; return move s }
+                std.sync.Shared.release(move s)
+            }
+            .None => {}
+        }
+    }
+    let made = compile_rules(q, opts)?
+    made.id = m.with { mut x => { x.next_set += 1; x.next_set } }
+    let s = std.sync.Shared.new(move made)
+    let mine = s.share()
+    m.with { mut x => add_set(mut x, move mine) }
+    s
+}
+
+/// One more set of rules; of more than twelve the one unused for longest goes. Whoever is using it keeps it until done.
+fn add_set(mut m: Memory, move s: std.sync.Shared<Rules2>) {
+    use_set(mut m, s.with({ r => r.id }))
+    if m.sets.len() >= 12 {
+        let old: u32 = 0
+        let when: u64 = 0xffffffffffffffff
+        for i in 0..m.sets.len() { let id = m.sets[i].with({ r => r.id }); let u = m.set_used.lookup(id) ?? 0; if u < when { old = id; when = u } }
+        keep_sets(mut m, [old], false)
+    }
+    m.sets.push_linear(move s)
+}
+
+fn use_set(mut m: Memory, id: u32) { m.clock += 1; let _ = m.set_used.remove(id); m.set_used.insert(id, m.clock) }
+
+/// Lets go of the sets named, or of all others.
+fn keep_sets(mut m: Memory, ids: Vec<u32>, named: bool) {
+    let sets = std.mem.replace(mut m.sets, Vec.new_linear<std.sync.Shared<Rules2>>())
+    sets.drain_with { move s => { let n = s.with({ r => r.id }); if ids.contains(n) == named { m.sets.push_linear(move s) } else { let _ = m.set_used.remove(n); std.sync.Shared.release(move s) } } }
+}
+
+fn compile_rules(q: Request, opts: str) -> Rules2 needs { std.sys.Fs, std.sys.Clock, std.os.Libc, System, std.tasks.Tasks } fails { std.sys.IoError, Bad } {
+    let log = new_log()
+    defer drop_log(move log)
+    let no: Vec<Listed> = []
+    let by: std.Map<str, u64> = std.Map.new()
+    let bare = q.dir != ""
+    let r = new_rules()
+    let x = new_rx()?
+    let md = new_md()?
+    let budget = Budget { length: 0xffffffff, source: 0, enforce: false, over: [] }
+    let secrets: Option<Leaks> = .None
+    provide { TracedFs(q.root, no, by, log) } {
+        if q.own { if prove(r, load_own(mut r, q.dir)?).len() > 0 { fail Bad { why: "a check is wrong" } } }
+        else if bare { add_dir(mut r, q.dir, "", false)? }
+        else {
+            add_dir(mut r, "packages/lint/ast-grep/rules", "", false)?
+            add_dir(mut r, "packages/lint/ast-grep/opt-in/rules", "t3-mock-module.yml", false)?
+            budget = budget_of(std.text.from_utf8_lossy(std.sys.Fs.read("shape-budget.json")?))?
+        }
+        index_kinds(mut r)
+        if q.secrets != "" { secrets = .Some(open_leaks(std.sys.Fs.read(q.secrets)?, own_config()?)?) }
+    }
+    let from = std.sync.Shared.with_mutex(log) { mut l => std.mem.replace(mut l.probes, []) }
+    Rules2 { id: 0, r: move r, x: move x, md: move md, budget: move budget, secrets: move secrets, extra: q.extra.clone(), bare, own: q.own, from: move from, opts: opts.clone() }
+}
+
+fn drop_log(move l: std.sync.Shared<std.sync.Mutex<Log>>) { let _ = end_log(move l) }
+
+pub fn drop_memory(move m: Memory) { let Memory { sets, .. } = move m; sets.drain_with { move s => std.sync.Shared.release(move s) } }
