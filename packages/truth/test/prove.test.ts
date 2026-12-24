@@ -121,6 +121,12 @@ describe('siso-prove: the one prover', () => {
     assert.match(r.stdout, /ran their whole command: M-1 \(now: a adds one\)\n {2}to write/);
     assert.match(r.stdout, /: npm run name-killers -- --only M-1\nPROVEN {3}a\.one/);
   });
+  test('a commit checks the names it may have broken; --check-names says how far back, or all', async (t) => {
+    const d = makeTmp(t); fixture(d);
+    const asked = async (...args: string[]) => (await prove(d, ...args)).cmds.map((c) => / --check-names (\S+) /.exec(c)?.[1]).find((x) => x !== undefined);
+    assert.deepEqual([await asked(), await asked('--check-names', 'all'), await asked('--check-names', '0f3e7f7d')], ['HEAD^', 'all', '0f3e7f7d']);
+    for (const bad of ['--all', 'a; b', '$(x)']) assert.equal((await prove(d, `--check-names=${bad}`)).status, 2, bad);
+  });
   test('RED: green once and red once is unproven and not run again until green; a run that skipped a test is not green', async (t) => {
     const d = makeTmp(t); fixture(d);
     const test = pinTap(VERIFIER);
