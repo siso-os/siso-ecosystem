@@ -198,6 +198,19 @@ describe('siso-ach-mutate: verdict cache, killer hints, pooled clones', () => {
     const r = await run(repo, log, iso, '--jobs', '1', '--no-cache', '--only', 'P1');
     assert.deepEqual([statuses(r.ledger), times(r.runs, 'P1'), r.ledger.renamed], [{ P1: 'KILLED' }, 2, []]);
   });
+  it('a run by itself finds itself where the last one was: each command and each mistake has a folder named by what it is', (t) => {
+    const { repo, log } = fixture(t), iso = tmp(t, 'iso');
+    put(repo, {
+      'src/m.test.ts': `${TEST.replace('${process.cwd()}', "${process.env['TMPDIR'] ?? ''}")}\n`,
+      'mutants.killers.json': JSON.stringify([{ id: 'P1', by: 'add' }, { id: 'P2', by: 'pos' }]),
+    });
+    const folders = (): string[] => run(repo, log, iso, '--jobs', '1', '--no-cache', '--only', 'P1,P2').runs
+      .map((l) => l.split('/siso-ach-').at(-1) ?? '').toSorted();
+    const first = folders();
+    assert.deepEqual(first.map((f) => f.replace(/[0-9a-f]{16}$/, '#')), ['b', 'g', 'g', 't', 't'].map((k) => `000000/${k}-#`), first.join(' '));
+    assert.equal(new Set(first).size, 5, 'no two share one');
+    assert.deepEqual(folders(), first);
+  });
   it('--name-killers writes the list: a line for each mistake that is still there', async (t) => {
     const { repo, log } = fixture(t), iso = tmp(t, 'iso'), file = join(repo, 'mutants.killers.json');
     await told(repo, log, iso);

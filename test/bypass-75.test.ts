@@ -158,6 +158,8 @@ describe('the 75-variant battery', () => {
     const green = spawnSync(process.execPath, [bin, '--repo', clean, '--today', TODAY], { encoding: 'utf8' });
     assert.equal(green.status, 0, green.stdout);
     assert.match(green.stdout, /Trust Tier T3: 0 hard, 0 soft/);
+    // Who read the files is never a guess.
+    assert.match(green.stdout, /^one-pass engine: read [1-9]\d* file\(s\), .*; none went to ast-grep; oxlint read \d+$/m);
     assert.equal(spawnSync(process.execPath, [bin, '--repo', clean, '--fail-below', 'T9'], { encoding: 'utf8' }).status, 2);
     const bogus = spawnSync(process.execPath, [bin, '--repo', clean, '--bogus'], { encoding: 'utf8' });
     assert.equal(bogus.status, 2, 'a bad flag is a usage error, not a finding');

@@ -531,6 +531,36 @@
       "author": "bedrock planter (the future killer must be another family)"
     },
     {
+      "id": "M-ROOT-ENDED-RED",
+      "invariant": "tools.siso-test",
+      "file": "packages/testloop/exec.ts",
+      "search": "errors.length === 0 && exit.open?.includes(file)",
+      "replace": "false",
+      "test": "node --test packages/testloop/root-ended.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
+      "id": "M-ROOT-ENDED-FILE",
+      "invariant": "tools.siso-test",
+      "file": "packages/testloop/exec.ts",
+      "search": "!ended.has(inv.isolation === 'none' ? '' : f)",
+      "replace": "!ended.has('')",
+      "test": "node --test packages/testloop/root-ended.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
+      "id": "M-ROOT-ENDED-NONE",
+      "invariant": "tools.siso-test",
+      "file": "packages/testloop/exec.ts",
+      "search": "!ended.has(inv.isolation === 'none' ? '' : f)",
+      "replace": "inv.isolation !== 'none' && !ended.has(f)",
+      "test": "node --test packages/testloop/root-ended.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
       "id": "M-T01",
       "invariant": "tools.siso-test",
       "file": "packages/testloop/exec.ts",
@@ -1029,6 +1059,26 @@
       "test": "node --test test/locks.test.ts",
       "tier": "unit",
       "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-ENDED-EARLY-STRICT",
+      "invariant": "teeth.locks",
+      "file": "packages/teeth/strict-test-assert.ts",
+      "search": "if (open !== '') reasons.push(open);",
+      "replace": "",
+      "test": "node --test packages/teeth/ended-early.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
+      "id": "M-ENDED-EARLY-PROOF",
+      "invariant": "teeth.locks",
+      "file": "packages/teeth/prove-anti-forge.ts",
+      "search": "endedEarly(raw) !== '' ? null : status",
+      "replace": "false ? null : status",
+      "test": "node --test packages/teeth/ended-early.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
     },
     {
       "id": "M-V113-N03",

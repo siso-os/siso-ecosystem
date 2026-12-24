@@ -57,8 +57,13 @@ interface Statement {
   readonly notes: readonly string[];
 }
 
+let last: { readonly text: string; readonly out: readonly Statement[] } | null = null; // a migration's text is asked about twice in a row
 /** Statements of a SQL text, with comments, strings and dollar-quoted bodies kept whole (Acme sql-lint's splitter). */
-export function statements(text: string): Statement[] {
+export function statements(text: string): readonly Statement[] {
+  if (last?.text !== text) last = { text, out: split(text) };
+  return last.out;
+}
+function split(text: string): Statement[] {
   const out: Statement[] = [];
   const lines = text.split('\n');
   let i = 0;

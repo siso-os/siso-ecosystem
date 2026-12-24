@@ -504,11 +504,13 @@ export function checkCiSource(file: string, source: string, pr = true, line = 1)
   const out: Finding[] = [];
   const shell = /\.(?:sh|ya?ml)$/.test(file);
   const { code, comments } = shell ? { code: source, comments: [] } : lexJs(source);
-  let text = source;
-  for (let n = comments.length - 2; n >= 0; n -= 2) {
+  let text = '', from = 0;
+  for (let n = 0; n < comments.length; n += 2) {
     const start = comments[n] ?? 0, end = comments[n + 1] ?? start;
-    text = text.slice(0, start) + text.slice(start, end).replace(/[^\n]/g, ' ') + text.slice(end);
+    text += source.slice(from, start) + source.slice(start, end).replace(/[^\n]/g, ' ');
+    from = end;
   }
+  text += source.slice(from);
   if (shell) text = text.split('\n').map(l => l.replace(/(?:^|\s)#.*$/, '')).join('\n');
   const add = (rule: string, at: number, reason: string, fix: string): void => {
     const row = line + text.slice(0, at).split('\n').length - 1;
@@ -517,7 +519,7 @@ export function checkCiSource(file: string, source: string, pr = true, line = 1)
   const warm = (at: number) => add('stripped-warm-env', at, 'CI-11 worker loses the warm environment.',
     'Forward NODE_COMPILE_CACHE and guard socket deletion with the snapshotKey check.');
   const builder = /\b(?:\w*env|\w*allowlist|\w*env_keys|\w*worker_keys)\s*(?::\s*[\w.]+)?\s*[:=]\s*(?:new Set\()?([[{])/gi;
-  for (const m of code.matchAll(builder)) {
+  if (/\bPATH\b/.test(text)) for (const m of code.matchAll(builder)) { // a list without PATH in it is no worker's environment
     const start = m.index + m[0].length, end = code.indexOf(m[1] === '[' ? ']' : '}', start);
     if (end < 0) continue;
     const fields = text.slice(start, end);
@@ -527,7 +529,7 @@ export function checkCiSource(file: string, source: string, pr = true, line = 1)
   for (const m of text.matchAll(/\bdelete\s+\w+(?:\.|\[['"])(?:\w+_)?PG_POOL_SOCK/g)) {
     if (!/if\s*\([^)]*\bsnapshotKey\b[^)]*\)\s*\{?\s*$/.test(text.slice(0, m.index))) warm(m.index);
   }
-  if (pr) {
+  if (pr && /TSBUILDINFO_DIR|_CACHE/.test(text)) {
     const cache = /\b(\w*(?:TSBUILDINFO_DIR|(?:PROOF|MUTATION|MUTANT)_CACHE(?:_DIR|_PATH)?))['"\]]*\s*[:=]/g;
     for (const m of text.matchAll(cache)) {
       const key = (m[1] ?? '').replace(/_(DIR|PATH)$/, '');

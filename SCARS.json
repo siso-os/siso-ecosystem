@@ -426,8 +426,8 @@
       "machineGuard": "packages/truth/test/ach-stop.test.ts",
       "plant": {
         "file": "packages/truth/bin/siso-ach-mutate.ts",
-        "search": "stopRunning(); reapNaming(basename(work)); removeCopy(",
-        "replace": "removeCopy("
+        "search": "stopRunning(); leave(); process.exit(",
+        "replace": "removeCopy(work); process.exit("
       },
       "safeToDeleteWhen": "Every test runs in a container that ends with the run."
     },
@@ -445,7 +445,7 @@
     {
       "id": "SCAR-037",
       "title": "One test left a folder nobody may read, and a run of 250 checks lost every verdict while tidying up",
-      "machineGuard": "packages/truth/test/ach-mutate.test.ts",
+      "machineGuard": "packages/truth/test/remove-copy.test.ts",
       "plant": {
         "file": "packages/truth/lib/fast-clone.ts",
         "search": "try { open(dir); rmSync(dir, { recursive: true, force: true }); }",

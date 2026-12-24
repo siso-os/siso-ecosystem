@@ -6,7 +6,7 @@
 // that inherits it skips every file and exits 0, a vacuous GREEN that would fake survivors and baselines.
 import { spawn, spawnSync } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tellEnds } from './harness.ts';
 
@@ -17,19 +17,35 @@ const kill = (pid: number): boolean => { try { return process.kill(pid, 'SIGKILL
 const running = new Set<number>();
 export const stopRunning = (): void => { for (const pid of running) kill(-pid); };
 /** Stops every process of this user whose command line names this folder, which one run made for itself: what a test started
- *  outside its own group (a browser) and left behind. pgrep reads the name as a pattern, so only a name that can match nothing
- *  but itself is taken: `siso-<word>-<six or more letters and digits>`, as mkdtemp makes it. */
-export function reapNaming(name: string): number {
-  if (!/^siso-[a-z]+-[A-Za-z0-9]{6,}$/.test(name)) throw new Error(`not a folder one run made for itself: ${name}`);
+ *  outside its own group (a browser) and left behind. By its whole path: a run inside another's folder, or under another TMPDIR, may have
+ *  the same last name. pgrep reads a pattern, so what stands before and after the path must be no part of a longer one. */
+export function reapNaming(work: string): number {
+  if (!/^\/(.*\/)?siso-[a-z]+-[A-Za-z0-9]{6,}$/.test(work)) throw new Error(`not a folder one run made for itself: ${work}`);
   const mine = process.geteuid === undefined ? [] : ['-u', String(process.geteuid())];
-  const found = spawnSync('pgrep', [...mine, '-f', name], { encoding: 'utf8' }).stdout ?? '';
+  const named = `(^|file://|[^A-Za-z0-9_./-])${work.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^A-Za-z0-9_.-]|$)`;
+  const found = spawnSync('pgrep', [...mine, '-f', '--', named], { encoding: 'utf8' }).stdout ?? '';
   return found.split('\n').map(Number).filter((pid) => pid > 1 && pid !== process.pid && pid !== process.ppid && kill(pid)).length;
 }
 /** A run killed outright (SIGKILL, as a time limit does after a short grace) runs no `finally`: its copies and whatever its
- *  tests left running stay. So each run writes its id into its folder, and the next run ends what a dead one left and removes
+ *  tests left running stay. So each run leaves its id in its folder, and the next run ends what a dead one left and removes
  *  its folder. A folder without that file, or whose run is still alive, or that may be another program's now, is never touched. */
-const OWNER = 'owner.pid';
-export const markOwner = (work: string): void => writeFileSync(join(work, OWNER), String(process.pid));
+const OWNER = /^owner-(\d+)$/;
+/** Says that this process works in `work`, a folder it made with a name like `siso-ach-<six or more letters and digits>`. */
+export const markOwner = (work: string): void => writeFileSync(join(work, `owner-${process.pid}`), '');
+/** A folder in `root` for this run alone: the first free number, so a run by itself always works at the same path. mkdir fails when the
+ *  folder is there, so two runs never share one. */
+export function ownFolder(root: string, most = 100_000): string {
+  for (let n = 0; n < most; n++) {
+    const work = join(root, `siso-ach-${String(n).padStart(6, '0')}`);
+    try { mkdirSync(work, { mode: 0o700 }); } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+      continue;
+    }
+    markOwner(work);
+    return work;
+  }
+  throw new Error(`${root} holds ${String(most)} runs already`);
+}
 const alive = (pid: number): boolean => { try { return process.kill(pid, 0); } catch (e) { return (e as NodeJS.ErrnoException).code !== 'ESRCH'; } };
 export function reapDeadRuns(root: string, remove: (dir: string) => void): string[] {
   const gone: string[] = [];
@@ -37,10 +53,13 @@ export function reapDeadRuns(root: string, remove: (dir: string) => void): strin
   try { names = readdirSync(root); } catch { return gone; }
   for (const name of names) {
     if (!/^siso-ach-[A-Za-z0-9]{6,}$/.test(name)) continue;
-    let pid: number;
-    try { pid = Number(readFileSync(join(root, name, OWNER), 'utf8').trim()); } catch { continue; }
-    if (!Number.isInteger(pid) || pid <= 1 || pid === process.pid || alive(pid)) continue;
-    reapNaming(name);
+    let mark: string | undefined;
+    try { mark = readdirSync(join(root, name)).find((f) => OWNER.test(f)); } catch { continue; }
+    const pid = Number(OWNER.exec(mark ?? '')?.[1]);
+    if (mark === undefined || pid <= 1 || pid === process.pid || alive(pid)) continue;
+    // Of two runs that see the same dead one, only the first moves its file: by the second's turn this may be a living run's folder.
+    try { renameSync(join(root, name, mark), join(root, name, 'taken')); } catch { continue; }
+    reapNaming(join(root, name));
     remove(join(root, name));
     gone.push(name);
   }

@@ -87,7 +87,11 @@ async function proveAll(argv: readonly string[], run: typeof runCmd, say: (line:
   /** The verdict line for `f` given its receipt and the tree's current inputs hash. */
   function verdict(f: Feature, receipt: Receipt | null, now: string): { readonly proven: boolean; readonly line: string } {
     const p = featureProven(f, receipt, now);
-    return { proven: p.proven, line: `${p.proven ? 'PROVEN  ' : 'UNPROVEN'} ${f.id}: ${p.why}` };
+    // `p.why` names the mutants without a kill. A mistake whose test this verifier never runs is not planted at all: say that, not only its id.
+    const idle = p.proven ? [] : f.planted.filter((id) => !runsTest(f.verifier, mutantTest.get(id)));
+    const testOf = (id: string): string => { const t = mutantTest.get(id); return typeof t === 'string' ? t : 'and mutants.json names none'; };
+    const never = idle.map((id) => `\n    ${id} was not planted: this verifier does not run its test, ${testOf(id)}`);
+    return { proven: p.proven, line: `${p.proven ? 'PROVEN  ' : 'UNPROVEN'} ${f.id}: ${p.why}${never.join('')}` };
   }
   /** The receipt on disk against the tree as it is now (one walk shared by every feature). */
   function checkOne(f: Feature, tree: ReturnType<typeof walk>): ReturnType<typeof verdict> {

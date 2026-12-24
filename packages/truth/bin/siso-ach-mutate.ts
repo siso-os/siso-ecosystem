@@ -43,15 +43,15 @@
 //   - No rates, no thresholds (FABLE-2 I3): the ledger lists events. A kill by a `fake`-tier test is not in K.
 // Exit 0 = every scored mutant selected is in K (killed, non-fake), 1 = at least one is not, 2 = usage error.
 import { parseArgs } from 'node:util';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { availableParallelism, tmpdir } from 'node:os';
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inShard, mapBounded, parseJson, parseShard } from '../../contract/contract.api.ts';
 import { fastClone, removeCopy, writeMutatedFile } from '../lib/fast-clone.ts';
 import { buildSchemataPatch, canUseSchemata, isPlainNodeTest, schemataEnv, testClosure } from '../lib/schemata-hook.ts';
 import { commandCosts, startQueue } from '../lib/queue.ts';
-import { failTail, markOwner, reapDeadRuns, reapNaming, runCmd, stopRunning, tail } from '../lib/run.ts';
+import { failTail, ownFolder, reapDeadRuns, reapNaming, runCmd, stopRunning, tail } from '../lib/run.ts';
 import type { RunResult } from '../lib/run.ts';
 import { normalizeSource } from '../lib/strip.ts';
 import { harnessVerdict, pinTap } from '../lib/harness.ts';
@@ -280,11 +280,15 @@ const pending: [string, string][] = []; // cache writes, made only after the liv
 let cacheAllSha: string | null = null;
 /** Every test command's run with nothing planted, for a prover that counts it instead of running it again. */
 const cleanRuns: { test: string; exit: number | null; harnessOk: boolean; tests: number | null; durationMs: number; tail?: string }[] = [];
-const work = mkdtempSync(join(tmpdir(), 'siso-ach-'));
-markOwner(work);
-reapDeadRuns(tmpdir(), removeCopy); // runs killed outright before this one
+// The real path: it is what node tells a test of itself, and so what the command line of whatever a test starts names.
+const runsRoot = realpathSync(tmpdir());
+reapDeadRuns(runsRoot, removeCopy); // runs killed outright before this one
+const work = ownFolder(runsRoot);
+let inFolder = true;
+/** The folder goes last: from then on its name may be another run's. */
+const leave = (): void => { if (inFolder) { reapNaming(work); inFolder = false; removeCopy(work); } };
 /** Stopped from outside: the tests it started, what they started and the copies all go with it. */
-const stop = (code: number): never => { stopRunning(); reapNaming(basename(work)); removeCopy(work); process.exit(code); };
+const stop = (code: number): never => { stopRunning(); leave(); process.exit(code); };
 process.once('SIGINT', () => stop(130));
 process.once('SIGTERM', () => stop(143));
 const parent = str('with-parent');
@@ -304,6 +308,8 @@ try {
     if (!copyReady) copyReady = fastClone(repo, copy, { skip: SKIP_COPY }).then(() => copy);
     return copyReady;
   };
+  /** A folder is named by what runs in it, not by its turn: the same run finds itself at the same path again. */
+  const nameOf = (s: string): string => sha256(s).slice(0, 16);
   let clones = 0;
   const idle: string[] = [];
   /** Each pooled clone's entries (path -> inode, size, mtime; 'd' for a directory), taken when it was made. */
@@ -385,7 +391,7 @@ try {
   const patternGreen = (cmd: string, ms: number): Promise<boolean> => {
     let p = greens.get(cmd);
     if (p === undefined) {
-      const gtmp = join(work, `g${greens.size}`);
+      const gtmp = join(work, `g-${nameOf(cmd)}`);
       mkdirSync(gtmp, { recursive: true });
       p = inClone((dir) => runCmd(cmd, { cwd: dir, env: { ...env, TMPDIR: gtmp }, timeoutMs: ms }))
         .then((r) => r.status === 0 && !r.timedOut && !r.error && harnessVerdict(cmd, r.out).ok);
@@ -398,7 +404,7 @@ try {
       const m = firstOf(job.cmd);
       const ms = m ? timeoutMs(m) : 300_000; // as long as the prover gives it
       // Baselines get a private TMPDIR under work too, so a child cache (e.g. gates v2-cache) never leaks into the caller TMPDIR.
-      const btmp = join(work, `b${commands.indexOf(job.cmd)}`);
+      const btmp = join(work, `b-${nameOf(job.cmd)}`);
       mkdirSync(btmp, { recursive: true });
       const benv = { ...env, TMPDIR: btmp };
       const r = pureCmd(job.cmd)
@@ -414,7 +420,7 @@ try {
     const hit = hits[job.i];
     if (hit) { ran.set(job.i, { m, status: hit.status, reason: hit.reason, durationMs: 0 }); return; }
     const rel = relative(repo, v.abs);
-    const mtmp = join(work, `t${job.i}`);
+    const mtmp = join(work, `t-${nameOf(m.id)}`);
     mkdirSync(mtmp, { recursive: true });
     const mutEnv = { ...env, SISO_ACH_MUTANT_ID: m.id, TMPDIR: mtmp };
     const runClone = (cmd: string, fastKill: boolean): Promise<RunResult> => inMutatedClone(rel, v, (dir) => runCmd(cmd, {
@@ -488,8 +494,7 @@ try {
       durationMs: Math.round(b.r.durationMs), ...(b.green ? {} : { tail: failTail(b.r.out) }) });
   }
 } finally {
-  reapNaming(basename(work));
-  removeCopy(work);
+  leave();
 }
 
 for (const [f, h] of liveBefore) {
