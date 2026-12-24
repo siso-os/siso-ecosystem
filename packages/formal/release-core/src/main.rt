@@ -179,7 +179,7 @@ pub fn step(kind: u64, ship: Card, kill_global: bool, kill_backend: bool, kill_b
             ..s
         }
     } else if kind == 10 {
-        State { refused_call: s.refused_call || (s.swapping && !s.held), ..s }
+        State { refused_call: s.refused_call || s.swapping, ..s }
     } else if kind == 11 {
         State {
             live: s.dev,
