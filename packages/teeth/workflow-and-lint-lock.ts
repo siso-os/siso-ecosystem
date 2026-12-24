@@ -436,7 +436,7 @@ const MIN_MUTANT_THRESHOLD = 80;
 /** Paths a pull_request/push filter must keep: narrowing them (to docs/** say) means no check runs on code. */
 const REQUIRED_TRIGGER_PATHS = ['**/*.ts', '**/*.json', '**/*.yml', '**/*.sh', '**/*.qnt', '.agents/**', '.claude/**', '.github/**'];
 /** A step the release depends on; a step-level `if:` in front of one switches it off. */
-const REQUIRED_STEP = /\bnpm\s+run\s+(?:verify|test(?::cold)?|locks|check:fast|typecheck|prove:verify-live)\b|quint\s+verify|quint-verify-gate\.ts|prove-anti-forge\.ts\s+check\b|siso-(?:prove|flywheel-fresh|pass-k|check|ach-mutate|gates|dst-explore|every-test-runs|next-work)\.ts\b|siso-diff-mutants|rehearsal\.test|siso-oss-check|siso-formal\.ts\s+self-test\b|case "\$ROUTER_STATE" in/;
+const REQUIRED_STEP = /\bnpm\s+run\s+(?:verify|test(?::cold)?|locks|check:fast|typecheck|prove:verify-live)\b|quint\s+verify|quint-verify-gate\.ts|prove-core\.sh\b|prove-anti-forge\.ts\s+check\b|siso-(?:prove|flywheel-fresh|pass-k|check|ach-mutate|gates|dst-explore|every-test-runs|next-work)\.ts\b|siso-diff-mutants|rehearsal\.test|siso-oss-check|siso-formal\.ts\s+self-test\b|case "\$ROUTER_STATE" in/;
 /** The one required step that may ask for an event: only a pull request and the merge queue have a base to plan against. */
 const PLAN_STEP = /siso-flywheel-fresh\.ts\s+plan\b/;
 /** A draft is not on its way to main: its mutants wait until it is ready, and ready_for_review must then start a run. */
@@ -541,7 +541,7 @@ function ciClock(file: string, jobs: ReturnType<typeof workflowJobs>): Finding[]
 }
 
 /** What the merge queue runs on the commit main then gets, and no pull request ran before it. */
-const QUEUE_JOBS = ['tests', 'proofs', 'heavy', 'formal', 'rehearsal'] as const;
+const QUEUE_JOBS = ['tests', 'proofs', 'heavy', 'formal', 'cores', 'rehearsal'] as const;
 /** What `certified` reads besides the certify jobs. */
 const GATING_JOBS = ['fast', 'plan', ...QUEUE_JOBS, 'mutants'] as const;
 const CERTIFY_JOBS = [
