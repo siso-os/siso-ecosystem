@@ -69,12 +69,12 @@ export function cachePathOf(repo: string, env: Readonly<Record<string, string | 
 /** The fingerprint of a source file. One whose size, inode and times are those of the last run is not read again. */
 export interface Contents { readonly of: (file: string) => string; readonly save: () => void }
 const RACY_NS = 2_000_000_000n; // a file touched this recently can change again without its times moving, so it is read every time
-export function openContents(dir: string, repo: string): Contents {
+export function openContents(dir: string, repo: string, clock: () => number = Date.now): Contents {
   const path = join(dirname(dir), `.contents-${sha256(resolve(repo)).slice(0, 32)}`), known = loadBinCache(path);
   let fresh = false;
   return {
     of: (file) => {
-      const full = join(repo, file), now = BigInt(Date.now()) * 1_000_000n;
+      const full = join(repo, file), now = BigInt(clock()) * 1_000_000n;
       const { dev, ino, size, mtimeNs, ctimeNs } = statSync(full, { bigint: true });
       const stamp = `${dev}:${ino}:${size}:${mtimeNs}:${ctimeNs}`, settled = now - ctimeNs > RACY_NS;
       const hit = Object.hasOwn(known, file) ? known[file] : undefined;
