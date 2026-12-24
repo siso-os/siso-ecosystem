@@ -1697,6 +1697,30 @@
       "planted": [
         "M-BENCH-REVERT"
       ]
+    },
+    {
+      "id": "contract.do-once",
+      "module": "contract",
+      "kind": "invariant",
+      "title": "A request sent twice runs once: in every order of asks, a crash, a failure and claims running out, no second write is committed with the answer in its transaction",
+      "owner": "bedrock",
+      "harm": 3,
+      "paths": [
+        "packages/contract/do-once.ts",
+        "packages/contract/do-once.test.ts",
+        "packages/contract/write-guard.ts",
+        "packages/db/once-store.ts",
+        "packages/db/once-store.test.ts",
+        "packages/dst/every-order.ts",
+        "test-support/once-world.ts",
+        "test-support/together.ts"
+      ],
+      "verifier": "node --test packages/contract/do-once.test.ts packages/db/once-store.test.ts",
+      "planted": [
+        "M-ONCE-DROP",
+        "M-ONCE-UNKEPT",
+        "M-ONCE-PG-TAKEOVER"
+      ]
     }
   ]
 }
