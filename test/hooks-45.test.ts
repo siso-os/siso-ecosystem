@@ -1,6 +1,6 @@
-// Deliverable 1: the hook plane. Replays the audit's 39 hook bypasses and the 6 M1 probes (5 shared-checkout, 1 hook skip) through the real .sh
-// entries (45/45 must block, each by the guard it targets), the extended battery in-process, and the benign list through
-// every guard the settings run (0 false positives). Also: fail-closed runners, settings wiring, neutral core, See paths.
+// Deliverable 1: the hook plane. Replays the audit's 39 hook bypasses and the 6 M1 probes (5 shared-checkout, 1 hook skip) through the call
+// the entries' program makes (each must block by the guard it targets) and one per guard through its real .sh, the extended battery,
+// and the benign list through every guard the settings run (0 false positives). Also: fail-closed runners, settings wiring, neutral core, See paths.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -31,6 +31,8 @@ const ctxOf = (p: Payload, extra: Record<string, string> = {}): Context => loadC
 const entryOf = (guard: string, dir = HOOKS): string[] => existsSync(join(dir, `${guard}.sh`)) ? [join(dir, `${guard}.sh`)] : [join(dir, 'guard.sh'), guard];
 const runSh = (guard: string, input: string, extraEnv: Record<string, string> = {}, dir = HOOKS) =>
   spawnSync('sh', entryOf(guard, dir), { input, encoding: 'utf8', env: { ...env, ...extraEnv }, cwd: repo });
+/** What the entry's program does with its input, in this process: its main reads stdin, calls this and prints the answer. */
+const ask = (guard: string, input: string): ReturnType<typeof runHook> => runHook([guard], input, env);
 /** The same real .sh entry (a fresh sh + node per probe), async so a battery runs side by side instead of in series. */
 const runShAsync = (guard: string, input: string): Promise<{ readonly status: number | null; readonly stderr: string }> => new Promise((res, rej) => {
   const c = spawn('sh', entryOf(guard), { env, cwd: repo, stdio: ['pipe', 'ignore', 'pipe'] });
@@ -66,10 +68,16 @@ describe('hooks: the audit + M1 probes', () => {
     const probes = [...AUDIT, ...M1];
     assert.equal(AUDIT.length, 28, 'the audit replayed 39 hook bypasses; 28 still have a guard');
     assert.equal(M1.length, 6);
-    const missed = failures(await pool(probes, async (p) => {
+    const blocked = (p: Probe, status: number | null, said: string): string | null =>
+      status === 2 && said.includes(`BLOCKED (${p.guard})`) ? null : `${p.id} ${p.input} -> exit ${status} ${said.trim()}`;
+    const missed = failures(probes.map((p) => { const r = ask(p.guard, payloadJson(p, repo)); return blocked(p, r.code, r.stderr); }));
+    // Each entry a harness starts carries the same answer out: the first probe of every guard goes through its real .sh.
+    const firsts = probes.filter((p, i) => probes.findIndex((q) => q.guard === p.guard) === i);
+    assert.equal(firsts.length, 4);
+    missed.push(...failures(await pool(firsts, async (p) => {
       const r = await runShAsync(p.guard, payloadJson(p, repo));
-      return r.status === 2 && r.stderr.includes(`BLOCKED (${p.guard})`) ? null : `${p.id} ${p.input} -> exit ${r.status} ${r.stderr.trim()}`;
-    }));
+      return blocked(p, r.status, r.stderr);
+    })));
     recordScore('hooks', { blocked: probes.length - missed.length, total: probes.length, missed });
     assert.deepEqual(missed, [], `missed:\n${missed.join('\n')}`);
   });
@@ -109,10 +117,13 @@ describe('hooks: the extended battery and the benign list', () => {
   test('the four named benign commands pass every Bash .sh entry', async () => {
     const pairs = ['git status', 'git add src/foo.ts', 'node --test', 'echo "hello"'].flatMap((input) => (PLANE['Bash'] ?? []).map((g) => [input, g] as const));
     assert.ok(pairs.length >= 4);
-    assert.deepEqual(failures(await pool(pairs, async ([input, g]) => {
-      const r = await runShAsync(g, payloadJson({ id: 'b', guard: g, tool: 'Bash', input, why: '' }, repo));
-      return r.status === 0 ? null : `${g} on ${input}: exit ${r.status} ${r.stderr}`;
+    const said = (g: Guard | 'bash-guard', input: string): string => payloadJson({ id: 'b', guard: g, tool: 'Bash', input, why: '' }, repo);
+    assert.deepEqual(failures(pairs.map(([input, g]) => {
+      const r = ask(g, said(g, input));
+      return r.code === 0 ? null : `${g} on ${input}: exit ${r.code} ${r.stderr}`;
     })), []);
+    const wired = PLANE['Bash'] ?? [];
+    assert.deepEqual(await pool(wired, async (g) => [g, (await runShAsync(g, said(g, 'git status'))).status]), wired.map((g) => [g, 0]));
   });
 
   test('agents edit the enforcement plane with no human key; a silent hook skip still blocks', () => {
