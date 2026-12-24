@@ -6,11 +6,14 @@
 //! program cannot answer; the caller then runs the ordinary compiler.
 //! `status` and `stop` do what they say.
 //!
-//! The resident program ends by itself after LIVE_IDLE_MIN minutes without a
-//! question (20), above LIVE_MAX_MB of memory (1500), and when anything in it
-//! fails. It serves one project; another project gets it after two minutes
-//! without a question.
+//! It holds every project that somebody asks for. The worktrees of a repo share
+//! what is the same in them (`lane`). A project that nobody asked for in
+//! LIVE_LANE_MIN minutes (20) is dropped, and the one that waits longest when
+//! the memory runs short. The program ends by itself after LIVE_IDLE_MIN
+//! minutes without a question (20), above LIVE_MAX_MB of memory (2000), and
+//! when anything in it fails.
 
+use super::lane::{self, Pool};
 use super::{Engine, options, scan, threads};
 use std::fs::File;
 use std::io::{Read, Write};
@@ -18,14 +21,13 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Child;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::rc::Rc;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant, SystemTime};
 use ts_goport::fswatch::{self, WatchCallback};
 
 const CANNOT: i32 = 75;
-/// How long a project keeps the resident program from another one.
-const KEEP: Duration = Duration::from_secs(120);
 
 fn number(name: &str, or: u64) -> u64 {
     std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(or)
@@ -144,7 +146,7 @@ fn check(args: &[String]) -> i32 {
     cannot("the resident program did not start; see its log")
 }
 
-/// The resident program was for something else and has ended for this one.
+/// The resident program was another build and has ended for this one.
 const GONE: i32 = 76;
 /// It ended in the middle of the question.
 const BROKEN: i32 = 77;
@@ -181,12 +183,97 @@ fn start(project: &str) -> Result<Child, String> {
 }
 
 fn most_mb() -> u64 {
-    number("LIVE_MAX_MB", 1500)
+    number("LIVE_MAX_MB", 2000)
 }
 
 enum Event {
     Ask(UnixStream, String),
-    Touched,
+    /// Something was written in the project with this number.
+    Touched(u64),
+    /// Time to see which projects nobody needs.
+    Tidy,
+}
+
+/// A project in memory.
+struct Lane {
+    number: u64,
+    /// What a question for it says: folder, config and type roots.
+    of: String,
+    engine: Engine,
+    tree: scan::Tree,
+    _watch: Option<Box<dyn fswatch::Watch>>,
+    /// The answer, or why there is none.
+    report: Result<String, String>,
+    load: u128,
+    edits: usize,
+    asked: Instant,
+    /// The next look for a write: whoever writes a lot of files pays for it.
+    quiet_until: Instant,
+}
+
+impl Lane {
+    fn load(
+        of: &str,
+        lanes: &[Lane],
+        pool: &Rc<Pool>,
+        send: &mpsc::Sender<Event>,
+    ) -> Result<Lane, String> {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let number = NEXT.fetch_add(1, Ordering::Relaxed);
+        let start = Instant::now();
+        let parts: Vec<&str> = of.split('\n').collect();
+        let [cwd, config, roots] = parts[..] else {
+            return Err("a question that this build does not know".to_string());
+        };
+        let config = ts_goport::frontend::tspath::resolve_path(cwd, &[config]);
+        let roots: Vec<String> = Some(roots).filter(|r| !r.is_empty()).map(str::to_string).into_iter().collect();
+        let began = SystemTime::now();
+        let text = scan::content(Path::new(&config));
+        let others: Vec<&Engine> = lanes.iter().map(|l| &l.engine).collect();
+        let place = lane::place_of(cwd, &config);
+        let engine = Engine::load(place, &config, options, roots, threads(), pool, &others)?;
+        let (files, configs) = engine.inputs();
+        let tree = scan::Tree::new(Path::new(cwd), files, configs, (Path::new(&config), text), began);
+        let mut lane = Lane {
+            number,
+            of: of.to_string(),
+            report: Ok(String::new()),
+            engine,
+            tree,
+            _watch: watch(cwd, number, send.clone()),
+            load: start.elapsed().as_millis(),
+            edits: 0,
+            asked: Instant::now(),
+            quiet_until: Instant::now(),
+        };
+        lane.read();
+        Ok(lane)
+    }
+
+    /// A worktree that was removed.
+    fn is_gone(&self) -> bool {
+        let mut parts = self.of.split('\n');
+        !Path::new(parts.next().unwrap_or_default()).is_dir()
+    }
+
+    fn read(&mut self) {
+        self.report = self.engine.cannot().map_or_else(|| self.engine.report(), Err);
+    }
+
+    /// Takes in what was written, until nothing changes any more.
+    fn look(&mut self) {
+        loop {
+            let began = SystemTime::now();
+            let changes = self.tree.look();
+            if !changes.config && changes.files.is_empty() {
+                return;
+            }
+            self.edits += 1;
+            self.engine.change(&changes.files, changes.config);
+            self.tree.set_files(self.engine.inputs().0, began);
+            self.read();
+        }
+    }
 }
 
 fn answer(mut s: UnixStream, code: i32, text: &str) {
@@ -210,9 +297,9 @@ pub fn serve(args: &[String]) {
         default_hook(info);
         std::process::exit(70);
     }));
-    let (cwd, config) = (args[0].clone(), args[1].clone());
     let build = std::env::current_exe().expect("exe").canonicalize().expect("exe");
-    let me = [&[build.to_str().expect("exe").to_string()], args].concat().join("\n");
+    let build = build.to_str().expect("exe").to_string() + "\n";
+    let me = build.clone() + &args.join("\n");
 
     // When the last question came, in ms after the start.
     let start = Instant::now();
@@ -224,13 +311,16 @@ pub fn serve(args: &[String]) {
     let (idle, most) = (number("LIVE_IDLE_MIN", 20) * 60, most_mb());
     let quiet = since.clone();
     let gone = sock.clone();
-    let note = (home.join("too-big"), me.clone());
+    let note = (home.join("too-big"), me);
+    let held = Arc::new(AtomicUsize::new(0));
+    let count = held.clone();
     std::thread::spawn(move || loop {
         std::thread::sleep(Duration::from_secs(2));
         let used = used_mb();
         if quiet().as_secs() >= idle || used > most {
             eprintln!("ends: {} s without a question, {used} MB", quiet().as_secs());
-            if used > most {
+            // Alone it is too big. Several can come back one by one.
+            if used > most && count.load(Ordering::Relaxed) < 2 {
                 let _ = std::fs::write(&note.0, format!("{used}\n{}", note.1));
             }
             let _ = std::fs::remove_file(&gone);
@@ -239,9 +329,14 @@ pub fn serve(args: &[String]) {
     });
 
     let (send, events) = mpsc::channel();
-    let touched = send.clone();
     let gone = sock.clone();
-    let of = me.clone();
+    let tidy = send.clone();
+    std::thread::spawn(move || {
+        while tidy.send(Event::Tidy).is_ok() {
+            std::thread::sleep(Duration::from_secs(20));
+        }
+    });
+    let asks = send.clone();
     std::thread::spawn(move || {
         for mut s in listener.incoming().flatten() {
             let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
@@ -249,13 +344,8 @@ pub fn serve(args: &[String]) {
             if s.read_to_string(&mut question).is_err() {
                 continue;
             }
-            // Another project, or another build of this program.
-            let other = question.strip_prefix("check\n").is_some_and(|p| p != of);
-            if other && since() < KEEP {
-                let whose = of.split('\n').nth(1).unwrap_or_default();
-                answer(s, CANNOT, &format!("the resident program is in use for {whose}"));
-                continue;
-            }
+            // Another build of this program.
+            let other = question.strip_prefix("check\n").is_some_and(|p| !p.starts_with(&build));
             if other || question == "stop" {
                 let _ = std::fs::remove_file(&gone);
                 answer(s, if other { GONE } else { 0 }, "");
@@ -264,67 +354,82 @@ pub fn serve(args: &[String]) {
             if question != "status" {
                 asked.store(start.elapsed().as_millis() as u64, Ordering::Relaxed);
             }
-            let _ = send.send(Event::Ask(s, question));
+            let _ = asks.send(Event::Ask(s, question));
         }
     });
 
-    std::env::set_current_dir(&cwd).expect("the project's folder");
-    let began = SystemTime::now();
-    let text = scan::content(Path::new(&config));
-    let roots: Vec<String> = args[2..].iter().filter(|r| !r.is_empty()).cloned().collect();
-    let mut engine = Engine::load(&config, options, roots, threads());
-    let load = start.elapsed().as_millis();
-    let (files, configs) = engine.inputs();
-    let mut tree = scan::Tree::new(Path::new(&cwd), files, configs, (Path::new(&config), text), began);
-    let _watch = watch(&cwd, touched);
-    let mut report = engine.report();
-    let mut edits = 0;
-    let mut quiet_until = Instant::now();
+    // The folder that it was started in can go away.
+    let _ = std::env::set_current_dir("/");
+    let pool = Rc::new(Pool::default());
+    let keep = Duration::from_secs(number("LIVE_LANE_MIN", 20) * 60);
+    let mut lanes: Vec<Lane> = Vec::new();
     for event in events {
-        if matches!(event, Event::Touched) && Instant::now() < quiet_until {
-            continue;
-        }
-        let t = Instant::now();
-        // Written while it was read: look again until nothing changed.
-        loop {
-            let began = SystemTime::now();
-            let changes = tree.look();
-            if !changes.config && changes.files.is_empty() {
-                break;
-            }
-            edits += 1;
-            engine.change(&changes.files, changes.config);
-            tree.set_files(engine.inputs().0, began);
-            report = engine.report();
-        }
+        // A look at a removed one would find an empty project.
+        lanes.retain(|l| !l.is_gone());
         match event {
-            Event::Touched => {
-                // The look is paid for by whoever writes a lot of files.
-                quiet_until = Instant::now() + (t.elapsed() * 10).min(Duration::from_secs(1));
+            Event::Touched(number) => {
+                if let Some(l) = lanes.iter_mut().find(|l| l.number == number)
+                    && Instant::now() >= l.quiet_until
+                {
+                    let t = Instant::now();
+                    l.look();
+                    l.quiet_until = Instant::now() + (t.elapsed() * 10).min(Duration::from_secs(1));
+                }
+            }
+            Event::Tidy => {
+                let last = lanes.iter().map(|l| l.asked).max();
+                lanes.retain(|l| l.asked.elapsed() < keep || Some(l.asked) == last);
             }
             Event::Ask(s, q) if q == "status" => {
-                let files = engine.np.files.len();
-                answer(s, 0, &format!(
-                    "{cwd}\n{files} files, loaded in {load} ms, {edits} changes, {} MB, up {} s\n",
-                    used_mb(), start.elapsed().as_secs(),
-                ));
+                let mut text = format!("{} MB, up {} s\n", used_mb(), start.elapsed().as_secs());
+                for l in &lanes {
+                    text += &format!(
+                        "{}: {} files, loaded in {} ms, {} changes, asked {} s ago\n",
+                        l.of.split('\n').next().unwrap_or_default(),
+                        l.engine.np.files.len(),
+                        l.load,
+                        l.edits,
+                        l.asked.elapsed().as_secs(),
+                    );
+                }
+                answer(s, 0, &text);
             }
-            Event::Ask(s, _) if engine.cannot().is_some() => {
-                answer(s, CANNOT, &engine.cannot().unwrap_or_default());
-            }
-            Event::Ask(s, _) => {
-                let bad = !report.is_empty();
-                answer(s, if bad { 2 } else { 0 }, &report);
+            Event::Ask(s, q) => {
+                let of = q.splitn(3, '\n').nth(2).unwrap_or_default();
+                let at = lanes.iter().position(|l| l.of == of);
+                let l = if let Some(at) = at {
+                    lanes[at].look();
+                    &mut lanes[at]
+                } else {
+                    while lanes.len() > 1 && used_mb() > most * 7 / 10 {
+                        let oldest = (0..lanes.len()).min_by_key(|&i| lanes[i].asked);
+                        lanes.remove(oldest.unwrap_or(0));
+                    }
+                    match Lane::load(of, &lanes, &pool, &send) {
+                        Ok(l) => lanes.push(l),
+                        Err(why) => {
+                            answer(s, CANNOT, &why);
+                            continue;
+                        }
+                    }
+                    lanes.last_mut().expect("the new one")
+                };
+                l.asked = Instant::now();
+                match &l.report {
+                    Ok(text) => answer(s, if text.is_empty() { 0 } else { 2 }, text),
+                    Err(why) => answer(s, CANNOT, why),
+                }
             }
         }
+        held.store(lanes.len(), Ordering::Relaxed);
     }
 }
 
 /// Without a watcher every question still gets a right answer, only later.
-fn watch(root: &str, send: mpsc::Sender<Event>) -> Option<Box<dyn fswatch::Watch>> {
+fn watch(root: &str, number: u64, send: mpsc::Sender<Event>) -> Option<Box<dyn fswatch::Watch>> {
     let send = std::sync::Mutex::new(send);
     let told: WatchCallback = Arc::new(move |_, _| {
-        let _ = send.lock().expect("watch").send(Event::Touched);
+        let _ = send.lock().expect("watch").send(Event::Touched(number));
     });
     let skip = ["/node_modules", "/.git", "/.out"];
     let ignore = fswatch::with_ignore(Arc::new(move |p: &str| {
@@ -334,7 +439,7 @@ fn watch(root: &str, send: mpsc::Sender<Event>) -> Option<Box<dyn fswatch::Watch
 }
 
 #[cfg(target_os = "macos")]
-fn used_mb() -> u64 {
+pub fn used_mb() -> u64 {
     unsafe extern "C" {
         fn proc_pid_rusage(pid: i32, flavor: i32, out: *mut u64) -> i32;
     }
@@ -346,7 +451,7 @@ fn used_mb() -> u64 {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn used_mb() -> u64 {
+pub fn used_mb() -> u64 {
     let text = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
     kb(&text, "VmRSS:").unwrap_or(0) / 1024
 }
