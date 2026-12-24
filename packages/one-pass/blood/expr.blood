@@ -1,0 +1,1169 @@
+namespace op
+
+@inline
+pub fn wordy(t: u16) -> bool { WORD[t.to_u64()] != 0 }
+/// A word that may name a variable: an identifier or a contextual keyword.
+@inline
+pub fn namey(t: u16) -> bool { WORD[t.to_u64()] >= 2 }
+
+pub fn ident(mut p: P) -> u64 {
+    if !namey(p.tok) { err(mut p); return 0 }
+    leaf(mut p, K_IDENTIFIER)
+}
+
+pub fn expression(mut p: P) -> u64 {
+    let first = assign(mut p)
+    if p.tok != T_COMMA { return first }
+    let n = wrap(mut p, K_SEQUENCE_EXPRESSION, first, 0)
+    while p.tok == T_COMMA {
+        tk(mut p, n, 0)
+        let e = assign(mut p)
+        add(mut p, n, e, 0)
+        if e == 0 { break }
+    }
+    n
+}
+
+fn assign_op(t: u16) -> bool {
+    match t {
+        T_PLUSEQ | T_MINUSEQ | T_STAREQ | T_SLASHEQ | T_PCTEQ | T_CARETEQ | T_AMPEQ | T_BAREQ | T_GTGTEQ | T_GTGTGTEQ | T_LTLTEQ
+            | T_STARSTAREQ | T_AMPAMPEQ | T_BARBAREQ | T_QMQMEQ => true
+        _ => false
+    }
+}
+
+pub fn assign(mut p: P) -> u64 {
+    if p.tok == T_YIELD { return yields(mut p) }
+    let a = arrow(mut p)
+    if a != 0 { return a }
+    let left = binary(mut p, 0)
+    if p.tok == T_QM { return ternary(mut p, left) }
+    if p.tok == T_EQ {
+        pattern_of(mut p, left)
+        let n = wrap(mut p, K_ASSIGNMENT_EXPRESSION, left, F_LEFT)
+        tk(mut p, n, 0)
+        let r = assign(mut p)
+        add(mut p, n, r, F_RIGHT)
+        return n
+    }
+    regreater(mut p)
+    if assign_op(p.tok) {
+        let n = wrap(mut p, K_AUGMENTED_ASSIGNMENT_EXPRESSION, left, F_LEFT)
+        tk(mut p, n, F_OPERATOR)
+        let r = assign(mut p)
+        add(mut p, n, r, F_RIGHT)
+        return n
+    }
+    left
+}
+
+fn yields(mut p: P) -> u64 {
+    let n = open(mut p, K_YIELD_EXPRESSION)
+    tk(mut p, n, 0)
+    if p.tok == T_STAR { tk(mut p, n, 0) }
+    else if p.nl || ends_expr(p.tok) { return n }
+    let e = assign(mut p)
+    add(mut p, n, e, 0)
+    n
+}
+
+fn ends_expr(t: u16) -> bool {
+    match t {
+        T_RP | T_RB | T_RC | T_SEMI | T_COMMA | T_COLON | T_EOF | T_IN | T_OF => true
+        _ => false
+    }
+}
+
+fn ternary(mut p: P, c: u64) -> u64 {
+    let n = wrap(mut p, K_TERNARY_EXPRESSION, c, F_CONDITION)
+    tk(mut p, n, 0)
+    let was = p.no_in
+    let wc = p.cond
+    p.no_in = false
+    p.cond = true
+    let a = assign(mut p)
+    add(mut p, n, a, F_CONSEQUENCE)
+    p.no_in = was
+    p.cond = wc
+    let _ = want(mut p, n, T_COLON)
+    let b = assign(mut p)
+    add(mut p, n, b, F_ALTERNATIVE)
+    n
+}
+
+/// Binding strength of a binary operator, 0 for none. ?? is tree-sitter's loosest.
+@inline
+fn strength(t: u16) -> u8 {
+    match t {
+        T_QMQM => 2
+        T_BARBAR => 3
+        T_AMPAMP => 4
+        T_BAR => 5
+        T_CARET => 6
+        T_AMP => 7
+        T_EQEQ | T_EQEQEQ | T_BANGEQ | T_BANGEQEQ => 8
+        T_LT | T_GT | T_LTEQ | T_GTEQ | T_INSTANCEOF | T_IN => 9
+        T_LTLT | T_GTGT | T_GTGTGT => 10
+        T_PLUS | T_MINUS => 11
+        T_STAR | T_SLASH | T_PCT => 12
+        T_STARSTAR => 13
+        _ => 0
+    }
+}
+
+pub fn binary(mut p: P, min: u8) -> u64 {
+    let left = if p.tok == K_PRIVATE_PROPERTY_IDENTIFIER { leaf(mut p, K_PRIVATE_PROPERTY_IDENTIFIER) } else { unary(mut p, if min == 0 { 0 } else if min == 13 { 3 } else if min > 9 { 4 } else { 5 }) }
+    while true {
+        // type arguments bind as loosely as `<`: `await f<T>(x)` is a call whose function is `await f`
+        if p.tok == T_LT && min <= 9 && tight(p.ns[left].kind) {
+            let was = p.te
+            left = chain_on(mut p, left, 0)
+            if p.te != was { continue }
+        }
+        // `!` binds looser than every operator but ** and await: `a - b!` is `(a - b)!`
+        if p.tok == T_BANG && !p.nl && min == 0 { left = chain_on(mut p, left, 0); continue }
+        if (p.tok == T_AS || p.tok == T_SATISFIES) && !p.nl {
+            if min > 1 { return left }
+            left = as_type(mut p, left)
+            continue
+        }
+        regreater(mut p)
+        let t = p.tok
+        let s = strength(t)
+        if s == 0 || s <= min && !(t == T_STARSTAR && s == min) { return left }
+        if t == T_IN && p.no_in { return left }
+        let n = wrap(mut p, K_BINARY_EXPRESSION, left, F_LEFT)
+        tk(mut p, n, F_OPERATOR)
+        let r = binary(mut p, s)
+        add(mut p, n, r, F_RIGHT)
+        left = n
+    }
+    left
+}
+
+fn as_type(mut p: P, left: u64) -> u64 {
+    let n = wrap(mut p, if p.tok == T_AS { K_AS_EXPRESSION } else { K_SATISFIES_EXPRESSION }, left, 0)
+    tk(mut p, n, 0)
+    if p.tok == T_CONST { tk(mut p, n, 0); return n }
+    let t = type_(mut p)
+    add(mut p, n, t, 0)
+    n
+}
+
+fn tight(k: u16) -> bool { k == K_AWAIT_EXPRESSION || k == K_UNARY_EXPRESSION || k == K_BINARY_EXPRESSION || k == K_UPDATE_EXPRESSION }
+
+fn unary(mut p: P, mode: u8) -> u64 {
+    match p.tok {
+        T_BANG | T_TILDE | T_PLUS | T_MINUS | T_TYPEOF | T_VOID | T_DELETE => {
+            let n = open(mut p, K_UNARY_EXPRESSION)
+            tk(mut p, n, F_OPERATOR)
+            let e = unary(mut p, 4)
+            add(mut p, n, e, F_ARGUMENT)
+            n
+        }
+        T_PLUSPLUS | T_MINUSMINUS => {
+            let n = open(mut p, K_UPDATE_EXPRESSION)
+            tk(mut p, n, F_OPERATOR)
+            let e = unary(mut p, 4)
+            add(mut p, n, e, F_ARGUMENT)
+            n
+        }
+        T_AWAIT => {
+            let (t, nl) = peek(mut p)
+            if !starts_operand(t, nl) { return postfix(mut p, mode) }
+            let n = open(mut p, K_AWAIT_EXPRESSION)
+            tk(mut p, n, 0)
+            let e = unary(mut p, 3)
+            if p.tok == T_BANG && !p.nl { e = chain_on(mut p, e, 3) }
+            while (p.tok == T_AS || p.tok == T_SATISFIES) && !p.nl { e = as_type(mut p, e) }
+            add(mut p, n, e, 0)
+            n
+        }
+        T_LT => { if p.tsx { postfix(mut p, mode) } else { assertion(mut p) } }
+        _ => postfix(mut p, mode)
+    }
+}
+
+fn starts_operand(t: u16, nl: bool) -> bool {
+    match t {
+        T_LP | T_LB | T_LC | T_SQ | T_DQ | T_BT | K_NUMBER | T_BANG | T_TILDE | T_SLASH | T_PLUSPLUS | T_MINUSMINUS | T_LT | T_AT => true
+        T_IN | T_INSTANCEOF => false
+        _ => wordy(t)
+    }
+}
+
+fn assertion(mut p: P) -> u64 {
+    let n = open(mut p, K_TYPE_ASSERTION)
+    let t = type_args(mut p)
+    add(mut p, n, t, 0)
+    let e = unary(mut p, 5)
+    add(mut p, n, e, 0)
+    n
+}
+
+fn postfix(mut p: P, mode: u8) -> u64 {
+    let e = chain(mut p, mode)
+    if (p.tok == T_PLUSPLUS || p.tok == T_MINUSMINUS) && !p.nl {
+        let n = wrap(mut p, K_UPDATE_EXPRESSION, e, F_ARGUMENT)
+        tk(mut p, n, F_OPERATOR)
+        return n
+    }
+    e
+}
+
+fn property(mut p: P, n: u64) {
+    if p.tok == K_PRIVATE_PROPERTY_IDENTIFIER { let q = leaf(mut p, K_PRIVATE_PROPERTY_IDENTIFIER); add(mut p, n, q, F_PROPERTY) }
+    else if wordy(p.tok) { let q = leaf(mut p, K_PROPERTY_IDENTIFIER); add(mut p, n, q, F_PROPERTY) }
+    else { err(mut p) }
+}
+
+/// mode 3: the operand of a tight operator, which leaves type arguments to the operator's own level.
+/// 4: the same, leaving `!` too. 5: leaves only `!`.
+/// mode 0: a full chain. 1: the callee of new, no calls. 2: after extends, type arguments with no call stay outside.
+pub fn chain(mut p: P, mode: u8) -> u64 {
+    let e = primary(mut p)
+    if e == 0 { 0 } else { chain_on(mut p, e, mode) }
+}
+
+fn chain_on(mut p: P, move e0: u64, mode: u8) -> u64 {
+    let e = e0
+    while true {
+        match p.tok {
+            T_DOT => {
+                let n = wrap(mut p, K_MEMBER_EXPRESSION, e, F_OBJECT)
+                tk(mut p, n, 0)
+                property(mut p, n)
+                e = n
+            }
+            T_QMDOT => {
+                if mode == 1 { return e }
+                let (t, _) = peek(mut p)
+                if t == T_LP || t == T_LT {
+                    let n = wrap(mut p, K_CALL_EXPRESSION, e, F_FUNCTION)
+                    tk(mut p, n, 0)
+                    if p.tok == T_LT { let ta = type_args(mut p); add(mut p, n, ta, F_TYPE_ARGUMENTS) }
+                    let a = arguments(mut p)
+                    add(mut p, n, a, F_ARGUMENTS)
+                    e = n
+                } else {
+                    let n = wrap(mut p, if t == T_LB { K_SUBSCRIPT_EXPRESSION } else { K_MEMBER_EXPRESSION }, e, F_OBJECT)
+                    let o = boxed(mut p, K_OPTIONAL_CHAIN)
+                    add(mut p, n, o, F_OPTIONAL_CHAIN)
+                    if t == T_LB { index(mut p, n) } else { property(mut p, n) }
+                    e = n
+                }
+            }
+            T_LB => {
+                let n = wrap(mut p, K_SUBSCRIPT_EXPRESSION, e, F_OBJECT)
+                index(mut p, n)
+                e = n
+            }
+            T_BANG => {
+                if p.nl || mode == 1 || mode >= 4 { return e }
+                let n = wrap(mut p, K_NON_NULL_EXPRESSION, e, 0)
+                tk(mut p, n, 0)
+                e = n
+            }
+            T_LP => {
+                if mode == 1 { return e }
+                let n = wrap(mut p, K_CALL_EXPRESSION, e, F_FUNCTION)
+                let a = arguments(mut p)
+                add(mut p, n, a, F_ARGUMENTS)
+                e = n
+            }
+            T_BT => {
+                let n = wrap(mut p, K_CALL_EXPRESSION, e, F_FUNCTION)
+                let a = template(mut p)
+                add(mut p, n, a, F_ARGUMENTS)
+                e = n
+            }
+            T_LT => {
+                if mode == 1 || mode == 3 || mode == 4 { return e }
+                let m = mark(p)
+                let ta = type_args(mut p)
+                if p.errs > m.errs || !follows_type_args(p, mode) { reset(mut p, m); return e }
+                if p.tok == T_LP {
+                    let n = wrap(mut p, K_CALL_EXPRESSION, e, F_FUNCTION)
+                    add(mut p, n, ta, F_TYPE_ARGUMENTS)
+                    let a = arguments(mut p)
+                    add(mut p, n, a, F_ARGUMENTS)
+                    e = n
+                } else {
+                    let n = wrap(mut p, K_INSTANTIATION_EXPRESSION, e, 0)
+                    add(mut p, n, ta, F_TYPE_ARGUMENTS)
+                    e = n
+                }
+            }
+            _ => { return e }
+        }
+    }
+    e
+}
+
+fn follows_type_args(p: P, mode: u8) -> bool {
+    if p.tok == T_LP { return true }
+    if mode == 2 { return false }
+    match p.tok {
+        T_RP | T_RB | T_COLON | T_SEMI | T_COMMA | T_DOT | T_QMDOT | T_EQEQ | T_EQEQEQ | T_BANGEQ | T_BANGEQEQ | T_AMPAMP | T_BARBAR
+            | T_QMQM | T_CARET | T_AMP | T_BAR | T_RC | T_EOF => true
+        _ => p.nl
+    }
+}
+
+fn index(mut p: P, n: u64) {
+    tk(mut p, n, 0)
+    let was = p.no_in
+    p.no_in = false
+    let i = expression(mut p)
+    p.no_in = was
+    add(mut p, n, i, F_INDEX)
+    let _ = want(mut p, n, T_RB)
+}
+
+pub fn arguments(mut p: P) -> u64 {
+    let n = open(mut p, K_ARGUMENTS)
+    if !want(mut p, n, T_LP) { return n }
+    list(mut p, n, T_RP)
+    n
+}
+
+/// Expressions, spreads and holes up to the closing token: arguments and arrays.
+fn list(mut p: P, n: u64, close: u16) {
+    let was = p.no_in
+    let wc = p.cond
+    p.no_in = false
+    p.cond = false
+    while p.tok != close {
+        if p.tok == T_COMMA { tk(mut p, n, 0); continue }
+        let e = if p.tok == T_DOTDOTDOT { spread(mut p) } else { assign(mut p) }
+        add(mut p, n, e, 0)
+        if e == 0 || (p.tok != T_COMMA && p.tok != close) { err(mut p); break }
+    }
+    p.no_in = was
+    p.cond = wc
+    if p.tok == close { tk(mut p, n, 0) }
+}
+
+fn spread(mut p: P) -> u64 {
+    let n = open(mut p, K_SPREAD_ELEMENT)
+    tk(mut p, n, 0)
+    let e = assign(mut p)
+    add(mut p, n, e, 0)
+    n
+}
+
+fn primary(mut p: P) -> u64 {
+    match p.tok {
+        K_IDENTIFIER => leaf(mut p, K_IDENTIFIER)
+        T_SQ | T_DQ => string(mut p)
+        K_NUMBER => leaf(mut p, K_NUMBER)
+        T_BT => template(mut p)
+        T_LP => paren(mut p)
+        T_LB => {
+            let n = open(mut p, K_ARRAY)
+            tk(mut p, n, 0)
+            list(mut p, n, T_RB)
+            n
+        }
+        T_LC => object(mut p)
+        K_THIS => leaf(mut p, K_THIS)
+        K_SUPER => leaf(mut p, K_SUPER)
+        K_TRUE => leaf(mut p, K_TRUE)
+        K_FALSE => leaf(mut p, K_FALSE)
+        K_NULL => leaf(mut p, K_NULL)
+        K_UNDEFINED => leaf(mut p, K_UNDEFINED)
+        T_FUNCTION => function(mut p, false)
+        T_ASYNC => {
+            let (t, nl) = peek(mut p)
+            if t == T_FUNCTION && !nl { function(mut p, false) } else { leaf(mut p, K_IDENTIFIER) }
+        }
+        T_CLASS | T_AT => {
+            let n = open(mut p, K_CLASS)
+            decorators(mut p, n)
+            class_rest(mut p, n)
+            n
+        }
+        T_NEW => new_(mut p)
+        T_IMPORT => {
+            let (t, _) = peek(mut p)
+            if t == T_DOT {
+                let m = mark(p)
+                let n = open(mut p, K_META_PROPERTY)
+                tk(mut p, n, 0)
+                tk(mut p, n, 0)
+                if p.tok == T_META { tk(mut p, n, 0); return n }
+                reset(mut p, m)
+            }
+            boxed(mut p, K_IMPORT)
+        }
+        T_SLASH | T_SLASHEQ => regex(mut p)
+        T_LT => { if p.tsx { jsx(mut p) } else { assertion(mut p) } }
+        T_NAMESPACE => {
+            let (t, nl) = peek(mut p)
+            if (namey(t) || t == T_SQ || t == T_DQ) && !nl { module(mut p, K_INTERNAL_MODULE) } else { leaf(mut p, K_IDENTIFIER) }
+        }
+        _ => {
+            if namey(p.tok) { return leaf(mut p, K_IDENTIFIER) }
+            err(mut p)
+            0
+        }
+    }
+}
+
+fn paren(mut p: P) -> u64 {
+    let n = open(mut p, K_PARENTHESIZED_EXPRESSION)
+    tk(mut p, n, 0)
+    let was = p.no_in
+    let wc = p.cond
+    p.no_in = false
+    p.cond = false
+    let e = expression(mut p)
+    p.no_in = was
+    p.cond = wc
+    add(mut p, n, e, 0)
+    if p.tok == T_COLON { let t = annotation(mut p); add(mut p, n, t, F_TYPE) }
+    let _ = want(mut p, n, T_RP)
+    n
+}
+
+fn new_(mut p: P) -> u64 {
+    let (t, _) = peek(mut p)
+    if t == T_DOT {
+        let n = open(mut p, K_META_PROPERTY)
+        tk(mut p, n, 0)
+        tk(mut p, n, 0)
+        if p.tok == T_TARGET { tk(mut p, n, 0) } else { err(mut p) }
+        return n
+    }
+    let n = open(mut p, K_NEW_EXPRESSION)
+    tk(mut p, n, 0)
+    let c = chain(mut p, 1)
+    add(mut p, n, c, F_CONSTRUCTOR)
+    if p.tok == T_LT {
+        let m = mark(p)
+        let ta = type_args(mut p)
+        if p.errs > m.errs { reset(mut p, m) } else { add(mut p, n, ta, F_TYPE_ARGUMENTS) }
+    }
+    if p.tok == T_LP { let a = arguments(mut p); add(mut p, n, a, F_ARGUMENTS) }
+    n
+}
+
+/// Put the reader back on the text at byte i, as if the token before it had just ended there.
+pub fn resume(mut p: P, i: u64) {
+    p.pe = i
+    p.te = i
+    scan(mut p, i)
+}
+
+fn esc_len(d: [u8], i: u64) -> u64 {
+    let c = d[i + 1]
+    if c == 'x' { return 4 }
+    if c == 'u' {
+        if d[i + 2] == '{' {
+            let j = i + 3
+            while d[j] != '}' && d[j] != 0 { j += 1 }
+            return j + 1 - i
+        }
+        return 6
+    }
+    if c >= '0' && c <= '7' {
+        let j = i + 2
+        while j < i + 4 && d[j] >= '0' && d[j] <= '7' { j += 1 }
+        return j - i
+    }
+    if c == '\r' && d[i + 2] == '\n' { return 3 }
+    if c < 0x80 { return 2 }
+    if c < 0xE0 { return 3 }
+    if c < 0xF0 { return 4 }
+    5
+}
+
+pub fn string(mut p: P) -> u64 {
+    let q = p.src[p.ts]
+    let t = p.tok
+    let s = p.ts
+    let n = mk(mut p, K_STRING, s, s)
+    let a = mk(mut p, t, s, s + 1)
+    add(mut p, n, a, 0)
+    let i = s + 1
+    let from = i
+    while true {
+        let c = p.src[i]
+        if c == q || c == '\n' || c == '\r' || i >= p.len { break }
+        if c == '\\' {
+            if i > from { let f = mk(mut p, K_STRING_FRAGMENT, from, i); add(mut p, n, f, 0) }
+            let l = esc_len(p.src, i)
+            let f = mk(mut p, K_ESCAPE_SEQUENCE, i, i + l)
+            add(mut p, n, f, 0)
+            i += l
+            from = i
+            continue
+        }
+        i += 1
+    }
+    if i > from { let f = mk(mut p, K_STRING_FRAGMENT, from, i); add(mut p, n, f, 0) }
+    if p.src[i] == q && i < p.len { let b = mk(mut p, t, i, i + 1); add(mut p, n, b, 0); i += 1 } else { err(mut p) }
+    resume(mut p, i)
+    n
+}
+
+pub fn template(mut p: P) -> u64 { quasi(mut p, false) }
+
+/// A template string, or a template literal type when `ty`.
+pub fn quasi(mut p: P, ty: bool) -> u64 {
+    let s = p.ts
+    let n = mk(mut p, if ty { K_TEMPLATE_LITERAL_TYPE } else { K_TEMPLATE_STRING }, s, s)
+    let a = mk(mut p, T_BT, s, s + 1)
+    add(mut p, n, a, 0)
+    let i = s + 1
+    let from = i
+    while true {
+        let c = p.src[i]
+        if c == '`' || i >= p.len { break }
+        if c == '\\' {
+            if i > from { let f = mk(mut p, K_STRING_FRAGMENT, from, i); add(mut p, n, f, 0) }
+            let l = esc_len(p.src, i)
+            let f = mk(mut p, K_ESCAPE_SEQUENCE, i, i + l)
+            add(mut p, n, f, 0)
+            i += l
+            from = i
+            continue
+        }
+        if c == '$' && p.src[i + 1] == '{' {
+            if i > from { let f = mk(mut p, K_STRING_FRAGMENT, from, i); add(mut p, n, f, 0) }
+            let h = mk(mut p, if ty { K_TEMPLATE_TYPE } else { K_TEMPLATE_SUBSTITUTION }, i, i)
+            let o = mk(mut p, T_DOLLARLC, i, i + 2)
+            add(mut p, h, o, 0)
+            resume(mut p, i + 2)
+            let was = p.no_in
+            let wc = p.cond
+            p.no_in = false
+            p.cond = false
+            let e = if ty { type_(mut p) } else { expression(mut p) }
+            p.no_in = was
+            p.cond = wc
+            add(mut p, h, e, 0)
+            if p.tok != T_RC { err(mut p); add(mut p, n, h, 0); return n }
+            let z = p.ts
+            let r = mk(mut p, T_RC, z, z + 1)
+            add(mut p, h, r, 0)
+            add(mut p, n, h, 0)
+            i = z + 1
+            from = i
+            continue
+        }
+        i += 1
+    }
+    if i > from { let f = mk(mut p, K_STRING_FRAGMENT, from, i); add(mut p, n, f, 0) }
+    if i < p.len { let b = mk(mut p, T_BT, i, i + 1); add(mut p, n, b, 0); i += 1 } else { err(mut p) }
+    resume(mut p, i)
+    n
+}
+
+fn regex(mut p: P) -> u64 {
+    let s = p.ts
+    let n = mk(mut p, K_REGEX, s, s)
+    let a = mk(mut p, T_SLASH, s, s + 1)
+    add(mut p, n, a, 0)
+    let i = s + 1
+    let set = false
+    while i < p.len {
+        let c = p.src[i]
+        if c == '\n' { break }
+        if c == '\\' { i += 2; continue }
+        if c == '[' { set = true } else if c == ']' { set = false } else if c == '/' && !set { break }
+        i += 1
+    }
+    let b = mk(mut p, K_REGEX_PATTERN, s + 1, i)
+    add(mut p, n, b, F_PATTERN)
+    if p.src[i] != '/' { err(mut p); resume(mut p, i); return n }
+    let c = mk(mut p, T_SLASH, i, i + 1)
+    add(mut p, n, c, 0)
+    i += 1
+    let f = i
+    while p.src[i] >= 'a' && p.src[i] <= 'z' { i += 1 }
+    if i > f { let g = mk(mut p, K_REGEX_FLAGS, f, i); add(mut p, n, g, F_FLAGS) }
+    resume(mut p, i)
+    n
+}
+
+// ---------- objects ----------
+
+/// A property name: identifier, private, string, number or [computed].
+pub fn prop_name(mut p: P) -> u64 {
+    match p.tok {
+        T_SQ | T_DQ => string(mut p)
+        K_NUMBER => leaf(mut p, K_NUMBER)
+        K_PRIVATE_PROPERTY_IDENTIFIER => leaf(mut p, K_PRIVATE_PROPERTY_IDENTIFIER)
+        T_LB => {
+            let n = open(mut p, K_COMPUTED_PROPERTY_NAME)
+            tk(mut p, n, 0)
+            let was = p.no_in
+            p.no_in = false
+            let e = assign(mut p)
+            p.no_in = was
+            add(mut p, n, e, 0)
+            let _ = want(mut p, n, T_RB)
+            n
+        }
+        _ => { if wordy(p.tok) { leaf(mut p, K_PROPERTY_IDENTIFIER) } else { err(mut p); 0 } }
+    }
+}
+
+/// Can t begin a property name? Then the word before it was a modifier.
+pub fn starts_name(t: u16) -> bool {
+    match t {
+        T_SQ | T_DQ | K_NUMBER | T_LB | K_PRIVATE_PROPERTY_IDENTIFIER => true
+        _ => wordy(t)
+    }
+}
+
+fn object(mut p: P) -> u64 {
+    let n = open(mut p, K_OBJECT)
+    tk(mut p, n, 0)
+    let was = p.no_in
+    let wc = p.cond
+    p.no_in = false
+    p.cond = false
+    while p.tok != T_RC {
+        if p.tok == T_COMMA { tk(mut p, n, 0); continue }
+        let e = member_of_object(mut p)
+        add(mut p, n, e, 0)
+        if e == 0 || (p.tok != T_COMMA && p.tok != T_RC) { err(mut p); break }
+    }
+    p.no_in = was
+    p.cond = wc
+    if p.tok == T_RC { tk(mut p, n, 0) }
+    n
+}
+
+fn member_of_object(mut p: P) -> u64 {
+    if p.tok == T_DOTDOTDOT { return spread(mut p) }
+    let t = p.tok
+    if t == T_STAR || t == T_ASYNC || t == T_GET || t == T_SET {
+        let (q, _) = if t == T_STAR { (T_LB, false) } else { peek(mut p) }
+        if starts_name(q) || (t == T_ASYNC && q == T_STAR) {
+            let n = open(mut p, K_METHOD_DEFINITION)
+            if p.tok == T_ASYNC { tk(mut p, n, 0) }
+            if p.tok == T_STAR { tk(mut p, n, 0) }
+            else if p.tok == T_GET || p.tok == T_SET {
+                let (r, _) = peek(mut p)
+                if starts_name(r) { tk(mut p, n, 0) }
+            }
+            let k = prop_name(mut p)
+            add(mut p, n, k, F_NAME)
+            method_rest(mut p, n)
+            return n
+        }
+    }
+    if namey(t) {
+        let (q, _) = peek(mut p)
+        if q == T_COMMA || q == T_RC { return leaf(mut p, K_SHORTHAND_PROPERTY_IDENTIFIER) }
+        if q == T_EQ {
+            let l = leaf(mut p, K_SHORTHAND_PROPERTY_IDENTIFIER_PATTERN)
+            let n = wrap(mut p, K_OBJECT_ASSIGNMENT_PATTERN, l, F_LEFT)
+            tk(mut p, n, 0)
+            let e = assign(mut p)
+            add(mut p, n, e, F_RIGHT)
+            return n
+        }
+    }
+    let k = prop_name(mut p)
+    if k == 0 { return 0 }
+    if p.tok == T_LP || p.tok == T_LT {
+        let n = wrap(mut p, K_METHOD_DEFINITION, k, F_NAME)
+        method_rest(mut p, n)
+        return n
+    }
+    let n = wrap(mut p, K_PAIR, k, F_KEY)
+    if !want(mut p, n, T_COLON) { return n }
+    let v = assign(mut p)
+    add(mut p, n, v, F_VALUE)
+    n
+}
+
+pub fn method_rest(mut p: P, n: u64) {
+    call_sig(mut p, n)
+    if p.tok == T_LC { let b = block(mut p, false); add(mut p, n, b, F_BODY) } else { err(mut p) }
+}
+
+// ---------- patterns ----------
+
+/// An expression that turned out to stand left of = : its nodes take their pattern names.
+fn pattern_of(mut p: P, i: u64) {
+    match p.ns[i].kind {
+        K_OBJECT => { p.ns[i].kind = K_OBJECT_PATTERN; children_to_patterns(mut p, i) }
+        K_ARRAY => { p.ns[i].kind = K_ARRAY_PATTERN; children_to_patterns(mut p, i) }
+        K_SHORTHAND_PROPERTY_IDENTIFIER => { p.ns[i].kind = K_SHORTHAND_PROPERTY_IDENTIFIER_PATTERN }
+        K_PAIR => { p.ns[i].kind = K_PAIR_PATTERN; pattern_of(mut p, p.ns[i].last.to_u64()) }
+        K_SPREAD_ELEMENT => { p.ns[i].kind = K_REST_PATTERN; pattern_of(mut p, p.ns[i].last.to_u64()) }
+        K_ASSIGNMENT_EXPRESSION => { p.ns[i].kind = K_ASSIGNMENT_PATTERN }
+        _ => {}
+    }
+}
+
+fn children_to_patterns(mut p: P, i: u64) {
+    let c = p.ns[i].first.to_u64()
+    while c != 0 { pattern_of(mut p, c); c = p.ns[c].next.to_u64() }
+}
+
+/// A binding: identifier, object or array pattern, rest, or this.
+pub fn pattern(mut p: P) -> u64 {
+    match p.tok {
+        T_LC => object_pattern(mut p)
+        T_LB => {
+            let n = open(mut p, K_ARRAY_PATTERN)
+            tk(mut p, n, 0)
+            while p.tok != T_RB {
+                if p.tok == T_COMMA { tk(mut p, n, 0); continue }
+                let e = pattern_init(mut p)
+                add(mut p, n, e, 0)
+                if e == 0 || (p.tok != T_COMMA && p.tok != T_RB) { err(mut p); return n }
+            }
+            tk(mut p, n, 0)
+            n
+        }
+        T_DOTDOTDOT => {
+            let n = open(mut p, K_REST_PATTERN)
+            tk(mut p, n, 0)
+            let e = pattern(mut p)
+            add(mut p, n, e, 0)
+            n
+        }
+        K_THIS => leaf(mut p, K_THIS)
+        K_UNDEFINED => leaf(mut p, K_UNDEFINED)
+        _ => ident(mut p)
+    }
+}
+
+fn pattern_init(mut p: P) -> u64 {
+    let l = pattern(mut p)
+    if l == 0 || p.tok != T_EQ { return l }
+    let n = wrap(mut p, K_ASSIGNMENT_PATTERN, l, F_LEFT)
+    tk(mut p, n, 0)
+    let e = assign(mut p)
+    add(mut p, n, e, F_RIGHT)
+    n
+}
+
+fn object_pattern(mut p: P) -> u64 {
+    let n = open(mut p, K_OBJECT_PATTERN)
+    tk(mut p, n, 0)
+    while p.tok != T_RC {
+        if p.tok == T_COMMA { tk(mut p, n, 0); continue }
+        let e = object_pattern_member(mut p)
+        add(mut p, n, e, 0)
+        if e == 0 || (p.tok != T_COMMA && p.tok != T_RC) { err(mut p); return n }
+    }
+    tk(mut p, n, 0)
+    n
+}
+
+fn object_pattern_member(mut p: P) -> u64 {
+    if p.tok == T_DOTDOTDOT { return pattern(mut p) }
+    if namey(p.tok) {
+        let (q, _) = peek(mut p)
+        if q == T_COMMA || q == T_RC { return leaf(mut p, K_SHORTHAND_PROPERTY_IDENTIFIER_PATTERN) }
+        if q == T_EQ {
+            let l = leaf(mut p, K_SHORTHAND_PROPERTY_IDENTIFIER_PATTERN)
+            let n = wrap(mut p, K_OBJECT_ASSIGNMENT_PATTERN, l, F_LEFT)
+            tk(mut p, n, 0)
+            let e = assign(mut p)
+            add(mut p, n, e, F_RIGHT)
+            return n
+        }
+    }
+    let k = prop_name(mut p)
+    if k == 0 { return 0 }
+    let n = wrap(mut p, K_PAIR_PATTERN, k, F_KEY)
+    if !want(mut p, n, T_COLON) { return n }
+    let v = pattern_init(mut p)
+    add(mut p, n, v, F_VALUE)
+    n
+}
+
+// ---------- functions ----------
+
+/// The arrow function that starts here, or 0 with the reader where it was.
+fn arrow(mut p: P) -> u64 {
+    let t = p.tok
+    if t != T_LP && t != T_LT && !namey(t) { return 0 }
+    if t == T_LP || t == T_LT { return arrow_try(mut p, 0) }
+    if t == T_ASYNC {
+        let (q, nl) = peek(mut p)
+        if !nl && (q == T_LP || q == T_LT) { return arrow_try(mut p, 1) }
+        if !nl && namey(q) {
+            let m = mark(p)
+            let n = open(mut p, K_ARROW_FUNCTION)
+            tk(mut p, n, 0)
+            let a = ident(mut p)
+            add(mut p, n, a, F_PARAMETER)
+            if p.tok == T_EQGT { arrow_body(mut p, n); return n }
+            reset(mut p, m)
+        }
+        if q != T_EQGT { return 0 }
+    } else {
+        // Most names are not parameters: look at the bytes before reading a token twice.
+        let i = p.te
+        while cc(p.src[i]) >= 4 { i += 1 }
+        if p.src[i] != '=' || p.src[i + 1] != '>' { return 0 }
+    }
+    let a = leaf(mut p, K_IDENTIFIER)
+    let n = wrap(mut p, K_ARROW_FUNCTION, a, F_PARAMETER)
+    arrow_body(mut p, n)
+    n
+}
+
+fn arrow_body(mut p: P, n: u64) {
+    tk(mut p, n, 0)
+    if p.tok == T_LC { let b = block(mut p, true); add(mut p, n, b, F_BODY) }
+    else { let e = assign(mut p); add(mut p, n, e, F_BODY) }
+}
+
+/// Could the ( at the current token open a parameter list? 0 no, 1 maybe.
+fn maybe_params(mut p: P) -> bool {
+    let m = mark(p)
+    next(mut p)
+    let t = p.tok
+    let r = if t == T_RP { next(mut p); p.tok == T_EQGT || p.tok == T_COLON }
+        else if t == T_LC || t == T_LB || t == T_DOTDOTDOT || t == T_AT { true }
+        else if namey(t) || t == K_THIS {
+            next(mut p)
+            match p.tok {
+                T_COLON | T_COMMA | T_QM | T_EQ => true
+                T_RP => { next(mut p); p.tok == T_EQGT || p.tok == T_COLON }
+                _ => wordy(p.tok)
+            }
+        } else { false }
+    reset(mut p, m)
+    r
+}
+
+fn arrow_try(mut p: P, asy: u8) -> u64 {
+    let m = mark(p)
+    if p.no_arrow.len() > 0 && p.no_arrow.contains(m.ts) { return 0 }
+    let n = open(mut p, K_ARROW_FUNCTION)
+    if asy == 1 { tk(mut p, n, 0) }
+    if p.tok == T_LT {
+        if p.tsx && !generic_arrow_tsx(mut p) { reset(mut p, m); return 0 }
+    } else if !maybe_params(mut p) { reset(mut p, m); return 0 }
+    let wc = p.cond
+    p.cond = false
+    call_sig(mut p, n)
+    p.cond = wc
+    if p.errs > m.errs || p.tok != T_EQGT || p.nl {
+        reset(mut p, m)
+        p.no_arrow.push(m.ts)
+        return 0
+    }
+    let typed = p.ns[p.ns[n].last.to_u64()].field == F_RETURN_TYPE
+    arrow_body(mut p, n)
+    // a ? (b) : c => d  : inside a ternary the arrow's body has to be followed by the ternary's own colon.
+    if typed && wc && p.tok != T_COLON {
+        reset(mut p, m)
+        p.no_arrow.push(m.ts)
+        return 0
+    }
+    n
+}
+
+/// In .tsx a < opens an element unless it reads <T, or <T extends or <const T.
+fn generic_arrow_tsx(mut p: P) -> bool {
+    let m = mark(p)
+    next(mut p)
+    if p.tok == T_CONST { reset(mut p, m); return true }
+    let r = if namey(p.tok) {
+        next(mut p)
+        if p.tok == T_COMMA { true }
+        else if p.tok == T_EXTENDS { next(mut p); p.tok != T_EQ && p.tok != T_GT && p.tok != T_SLASH }
+        else { false }
+    } else { false }
+    reset(mut p, m)
+    r
+}
+
+/// Type parameters, parameters and return type, put straight into n.
+pub fn call_sig(mut p: P, n: u64) {
+    if p.tok == T_LT { let t = type_params(mut p); add(mut p, n, t, F_TYPE_PARAMETERS) }
+    let a = params(mut p)
+    add(mut p, n, a, F_PARAMETERS)
+    if p.tok == T_COLON { let r = return_type(mut p); add(mut p, n, r, F_RETURN_TYPE) }
+}
+
+pub fn params(mut p: P) -> u64 {
+    let n = open(mut p, K_FORMAL_PARAMETERS)
+    if !want(mut p, n, T_LP) { return n }
+    let was = p.no_in
+    p.no_in = false
+    while p.tok != T_RP {
+        let e = param(mut p)
+        add(mut p, n, e, 0)
+        if p.tok == T_COMMA { tk(mut p, n, 0) } else if p.tok != T_RP { err(mut p); p.no_in = was; return n }
+    }
+    p.no_in = was
+    tk(mut p, n, 0)
+    n
+}
+
+fn param(mut p: P) -> u64 {
+    let n = open(mut p, K_REQUIRED_PARAMETER)
+    decorators(mut p, n)
+    while true {
+        let t = p.tok
+        if t != T_PUBLIC && t != T_PRIVATE && t != T_PROTECTED && t != T_READONLY && t != T_OVERRIDE { break }
+        let (q, _) = peek(mut p)
+        if !namey(q) && q != T_LC && q != T_LB { break }
+        if t == T_READONLY { tk(mut p, n, 0) }
+        else { let a = boxed(mut p, if t == T_OVERRIDE { K_OVERRIDE_MODIFIER } else { K_ACCESSIBILITY_MODIFIER }); add(mut p, n, a, 0) }
+    }
+    let a = pattern(mut p)
+    add(mut p, n, a, F_PATTERN)
+    if p.tok == T_QM { p.ns[n].kind = K_OPTIONAL_PARAMETER; tk(mut p, n, 0) }
+    if p.tok == T_COLON { let t = annotation(mut p); add(mut p, n, t, F_TYPE) }
+    init(mut p, n)
+    n
+}
+
+pub fn init(mut p: P, n: u64) {
+    if p.tok != T_EQ { return }
+    tk(mut p, n, 0)
+    let e = assign(mut p)
+    add(mut p, n, e, F_VALUE)
+}
+
+/// function, async function and function*; a declaration needs a name and may be only a signature.
+pub fn function(mut p: P, decl: bool) -> u64 {
+    let n = open(mut p, if decl { K_FUNCTION_DECLARATION } else { K_FUNCTION_EXPRESSION })
+    if p.tok == T_ASYNC { tk(mut p, n, 0) }
+    let _ = want(mut p, n, T_FUNCTION)
+    if p.tok == T_STAR {
+        tk(mut p, n, 0)
+        p.ns[n].kind = if decl { K_GENERATOR_FUNCTION_DECLARATION } else { K_GENERATOR_FUNCTION }
+    }
+    if namey(p.tok) { let a = ident(mut p); add(mut p, n, a, F_NAME) }
+    call_sig(mut p, n)
+    if p.tok == T_LC {
+        let b = block(mut p, !decl)
+        add(mut p, n, b, F_BODY)
+        if decl { tail(mut p, n, false) }
+    } else if decl { p.ns[n].kind = K_FUNCTION_SIGNATURE; semi(mut p, n, false) }
+    else { err(mut p) }
+    n
+}
+
+// ---------- jsx ----------
+
+fn jsx_name_part(mut p: P) -> u64 {
+    if !wordy(p.tok) { err(mut p); return 0 }
+    // a-b-c is one word here
+    let i = p.te
+    while p.src[i] == '-' || (cc(p.src[i]) & 1) == 1 { i += 1 }
+    p.te = i
+    leaf(mut p, K_IDENTIFIER)
+}
+
+fn jsx_name(mut p: P) -> u64 {
+    let a = jsx_name_part(mut p)
+    if a == 0 { return 0 }
+    if p.tok == T_COLON {
+        let n = wrap(mut p, K_JSX_NAMESPACE_NAME, a, 0)
+        tk(mut p, n, 0)
+        let b = jsx_name_part(mut p)
+        add(mut p, n, b, 0)
+        return n
+    }
+    while p.tok == T_DOT {
+        let n = wrap(mut p, K_MEMBER_EXPRESSION, a, F_OBJECT)
+        tk(mut p, n, 0)
+        property(mut p, n)
+        a = n
+    }
+    a
+}
+
+fn jsx_string(mut p: P) -> u64 {
+    let q = p.src[p.ts]
+    let t = p.tok
+    let s = p.ts
+    let n = mk(mut p, K_STRING, s, s)
+    let a = mk(mut p, t, s, s + 1)
+    add(mut p, n, a, 0)
+    let i = s + 1
+    let from = i
+    while i < p.len && p.src[i] != q {
+        let r = html_ref(p.src, i)
+        if r > 0 {
+            if i > from { let f = mk(mut p, K_STRING_FRAGMENT, from, i); add(mut p, n, f, 0) }
+            let f = mk(mut p, K_HTML_CHARACTER_REFERENCE, i, i + r)
+            add(mut p, n, f, 0)
+            i += r
+            from = i
+            continue
+        }
+        i += 1
+    }
+    if i > from { let f = mk(mut p, K_STRING_FRAGMENT, from, i); add(mut p, n, f, 0) }
+    let b = mk(mut p, t, i, i + 1)
+    add(mut p, n, b, 0)
+    resume(mut p, i + 1)
+    n
+}
+
+/// The length of &name; &#1234; or &#xAB; at i, else 0.
+fn html_ref(d: [u8], i: u64) -> u64 {
+    if d[i] != '&' { return 0 }
+    let j = i + 1
+    if d[j] == '#' { j += 1 }
+    let s = j
+    while (cc(d[j]) & 1) == 1 && d[j] < 0x80 && d[j] != '_' && d[j] != '$' && d[j] != '\\' && j < s + 31 { j += 1 }
+    if j > s && d[j] == ';' { j + 1 - i } else { 0 }
+}
+
+fn jsx_expression(mut p: P) -> u64 {
+    let n = open(mut p, K_JSX_EXPRESSION)
+    tk(mut p, n, 0)
+    if p.tok != T_RC {
+        let was = p.cond
+        p.cond = false
+        let e = if p.tok == T_DOTDOTDOT { spread(mut p) } else { expression(mut p) }
+        p.cond = was
+        add(mut p, n, e, 0)
+    }
+    n
+}
+
+fn jsx(mut p: P) -> u64 {
+    let s = p.ts
+    let o = open(mut p, K_JSX_OPENING_ELEMENT)
+    tk(mut p, o, 0)
+    if p.tok != T_GT {
+        let a = jsx_name(mut p)
+        add(mut p, o, a, F_NAME)
+        if p.tok == T_LT { let t = type_args(mut p); add(mut p, o, t, F_TYPE_ARGUMENTS) }
+        while p.tok != T_GT && p.tok != T_SLASH {
+            if p.tok == T_LC {
+                let e = jsx_expression(mut p)
+                if !want(mut p, e, T_RC) { return o }
+                add(mut p, o, e, F_ATTRIBUTE)
+                continue
+            }
+            let at = open(mut p, K_JSX_ATTRIBUTE)
+            let k = jsx_name_part(mut p)
+            if k == 0 { return o }
+            p.ns[k].kind = K_PROPERTY_IDENTIFIER
+            if p.tok == T_COLON {
+                let w = wrap(mut p, K_JSX_NAMESPACE_NAME, k, 0)
+                p.ns[k].kind = K_IDENTIFIER
+                tk(mut p, w, 0)
+                let r = jsx_name_part(mut p)
+                add(mut p, w, r, 0)
+                k = w
+            }
+            add(mut p, at, k, 0)
+            if p.tok == T_EQ {
+                tk(mut p, at, 0)
+                if p.tok == T_SQ || p.tok == T_DQ { let v = jsx_string(mut p); add(mut p, at, v, 0) }
+                else if p.tok == T_LC {
+                    let e = jsx_expression(mut p)
+                    if !want(mut p, e, T_RC) { return o }
+                    add(mut p, at, e, 0)
+                } else { let e = jsx(mut p); add(mut p, at, e, 0) }
+            }
+            add(mut p, o, at, F_ATTRIBUTE)
+        }
+    }
+    if p.tok == T_SLASH {
+        let a = p.ts
+        if p.src[p.te] != '>' { err(mut p); return o }
+        let c = mk(mut p, T_SLASHGT, a, a + 2)
+        add(mut p, o, c, 0)
+        p.ns[o].kind = K_JSX_SELF_CLOSING_ELEMENT
+        resume(mut p, a + 2)
+        return o
+    }
+    let n = mk(mut p, K_JSX_ELEMENT, s, s)
+    let g = p.ts
+    let c = mk(mut p, T_GT, g, g + 1)
+    add(mut p, o, c, 0)
+    add(mut p, n, o, F_OPEN_TAG)
+    let i = g + 1
+    while true {
+        i = jsx_text(mut p, n, i)
+        if i >= p.len { err(mut p); return n }
+        let b = p.src[i]
+        if b == '{' {
+            p.te = i
+            next(mut p)
+            let e = jsx_expression(mut p)
+            if p.tok != T_RC { err(mut p); return n }
+            let z = p.ts
+            let r = mk(mut p, T_RC, z, z + 1)
+            add(mut p, e, r, 0)
+            add(mut p, n, e, 0)
+            i = z + 1
+            continue
+        }
+        if b != '<' { err(mut p); return n }
+        if p.src[i + 1] == '/' {
+            let e = mk(mut p, K_JSX_CLOSING_ELEMENT, i, i)
+            let l = mk(mut p, T_LTSLASH, i, i + 2)
+            add(mut p, e, l, 0)
+            resume(mut p, i + 2)
+            if p.tok != T_GT { let a = jsx_name(mut p); add(mut p, e, a, F_NAME) }
+            if p.tok != T_GT { err(mut p); return n }
+            tk(mut p, e, 0)
+            add(mut p, n, e, F_CLOSE_TAG)
+            return n
+        }
+        let m = p.errs
+        resume(mut p, i)
+        let e = jsx_child(mut p)
+        if p.errs > m { return n }
+        i = p.ns[e].end.to_u64()
+        add(mut p, n, e, 0)
+    }
+    n
+}
+
+/// A child element: the text after it is not code, so any comment the reader picked up past its end is dropped.
+fn jsx_child(mut p: P) -> u64 {
+    let e = jsx(mut p)
+    let end = p.ns[e].end
+    while p.cm.len() > 0 && p.cm[p.cm.len() - 1].a >= end { p.cm.truncate(p.cm.len() - 1) }
+    e
+}
+
+/// Text and character references from byte i up to the next < or {. Blank text that is only line breaks and indent is no node.
+fn jsx_text(mut p: P, n: u64, from: u64) -> u64 {
+    // whatever the reader saw past the > was text, not comments
+    while p.cm.len() > 0 && p.cm[p.cm.len() - 1].a.to_u64() >= from { p.cm.truncate(p.cm.len() - 1) }
+    let i = from
+    let s = i
+    let saw = false
+    let at_nl = false
+    while i < p.len {
+        let c = p.src[i]
+        if c == '<' || c == '{' || c == '}' || c == '>' { break }
+        if c == '&' {
+            let r = html_ref(p.src, i)
+            if r > 0 {
+                if saw { let t = mk(mut p, K_JSX_TEXT, s, i); add(mut p, n, t, 0) }
+                let h = mk(mut p, K_HTML_CHARACTER_REFERENCE, i, i + r)
+                add(mut p, n, h, 0)
+                i += r
+                s = i
+                saw = false
+                at_nl = false
+                continue
+            }
+        }
+        if c == '\n' { at_nl = true }
+        else {
+            at_nl = at_nl && cc(c) == 4
+            if !at_nl { saw = true }
+        }
+        i += 1
+    }
+    if saw { let t = mk(mut p, K_JSX_TEXT, s, i); add(mut p, n, t, 0) }
+    i
+}

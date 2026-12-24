@@ -1,0 +1,633 @@
+namespace op
+
+// gitleaks 8.30.1 (`gitleaks dir`), read from its own rule file: keywords first, then the rule's pattern, entropy and
+// allowlists, then up to five passes over the text with percent, unicode, hex and base64 values decoded in place.
+
+struct Allow { and: bool, target: u8, paths: Vec<regex.Matcher>, res: Vec<regex.Matcher>, stop: Vec<str>, paths_s: Vec<str>, res_s: Vec<str> }
+
+struct Leak { id: str, re: str, path: str, entropy: f64, group: u64, words: Vec<str>, allow: Vec<Allow>, m: Option<regex.Matcher>, pm: Option<regex.Matcher> }
+
+pub struct Leaks {
+    priv rules: Vec<Leak>
+    priv allow: Vec<Allow>
+    /// Keyword automaton over folded byte classes: next[state * classes + class]; which rules a state's words wake.
+    priv next: Vec<u32>, priv class: Vec<u8>, priv classes: u64, priv wakes: Vec<Vec<u32>>
+    /// The generic-api-key rule when its pattern is the one `may` knows, else none; and the states that end one of its words.
+    priv generic: u64, priv ends: Vec<bool>
+    /// Rules whose word is in most files but has to be followed by a long run: (rule, run length), by the exact pattern.
+    priv runs: Vec<(u64, u64)>
+}
+
+/// One finding: rule, line, text of the secret (never printed).
+struct LeakHit { rule: u64, line: u64, secret: Vec<u8> }
+
+fn new_allow() -> Allow { Allow { and: false, target: 0, paths: [], res: [], stop: [], paths_s: [], res_s: [] } }
+
+fn leak_rx(p: str) -> regex.Matcher fails { Bad } {
+    try { regex.Matcher.compile(braces(p), regex.CompileOptions { unicode: false, budget: .Runtime })? } catch { regex.Refused { .. } => { fail Bad { why: "gitleaks pattern refused: $p" } } }
+}
+
+fn trimmed(s: str) -> str { let t = s.trim(); "$t" }
+
+fn white(c: u8) -> bool { c == ' ' || c == '\t' || c == '\n' || c == '\r' }
+
+/// One TOML string at i; gives where it ends.
+fn toml_string(d: [u8], i: u64, mut out: Vec<str>) -> u64 fails { Bad } {
+    let q = d[i]
+    if i + 2 < d.len() && d[i + 1] == q && d[i + 2] == q {
+        let e = i + 3
+        while e + 2 < d.len() && !(d[e] == q && d[e + 1] == q && d[e + 2] == q) { e += 1 }
+        out.push(std.text.from_utf8_lossy(d[i + 3..e]))
+        return e + 3
+    }
+    let e = i + 1
+    let b: Vec<u8> = []
+    while e < d.len() && d[e] != q {
+        if d[e] == '\\' && q == '"' {
+            e += 1
+            if d[e] != '\\' && d[e] != '"' { fail Bad { why: "gitleaks rules: an escape this reader does not know" } }
+        }
+        b.push(d[e])
+        e += 1
+    }
+    out.push(std.text.from_utf8_lossy(b))
+    e + 1
+}
+
+fn add_config(mut k: Leaks, d: [u8]) fails { Bad } {
+    let at = ""
+    let i: u64 = 0
+    while i < d.len() {
+        if white(d[i]) { i += 1; continue }
+        if d[i] == '#' { i = std.bytes.find_byte(d, i, d.len(), '\n'); continue }
+        if d[i] == '[' {
+            let e = std.bytes.find_byte(d, i, d.len(), ']')
+            at = std.text.from_utf8_lossy(d[i..e]).replace("[", "")
+            i = std.bytes.find_byte(d, e, d.len(), '\n')
+            if at == "rules" { k.rules.push(Leak { id: "", re: "", path: "", entropy: 0.0, group: 0, words: [], allow: [], m: .None, pm: .None }) }
+            else if at == "rules.allowlists" || at == "rules.allowlist" { let n = k.rules.len() - 1; k.rules[n].allow.push(new_allow()) }
+            else if at == "allowlist" || at == "allowlists" { k.allow.push(new_allow()) }
+            else if at != "extend" { fail Bad { why: "gitleaks rules: [$at] is not something this reader knows" } }
+            continue
+        }
+        let e = std.bytes.find_byte(d, i, d.len(), '=')
+        let key = trimmed(std.text.from_utf8_lossy(d[i..e]))
+        i = e + 1
+        while white(d[i]) { i += 1 }
+        let v: Vec<str> = []
+        if d[i] == '[' {
+            i += 1
+            while d[i] != ']' {
+                if d[i] == '\'' || d[i] == '"' { i = toml_string(d, i, mut v)? }
+                else if d[i] == '#' { i = std.bytes.find_byte(d, i, d.len(), '\n') }
+                else { i += 1 }
+            }
+            i += 1
+        } else if d[i] == '\'' || d[i] == '"' { i = toml_string(d, i, mut v)? }
+        else {
+            let f = std.bytes.find_byte(d, i, d.len(), '\n')
+            v.push(trimmed(std.text.from_utf8_lossy(d[i..f])))
+            i = f
+        }
+        set_key(mut k, at, key, move v)?
+    }
+}
+
+fn toml_number(s: str) -> f64 {
+    let v: f64 = 0.0
+    let by: f64 = 0.0
+    let b: [u8] = s
+    for c in b { if c == '.' { by = 1.0 } else if c >= '0' && c <= '9' { v = v * 10.0 + (c - '0').to_f64(); by *= 10.0 } }
+    if by > 0.0 { v / by } else { v }
+}
+
+fn set_key(mut k: Leaks, at: str, key: str, move v: Vec<str>) fails { Bad } {
+    if at == "" || key == "description" || key == "tags" { return }
+    if at == "extend" { if key == "useDefault" && v[0] == "true" { return } }
+    else if at == "rules" {
+        let n = k.rules.len() - 1
+        match key {
+            "id" => { k.rules[n].id = v[0].clone(); return }
+            "regex" => { k.rules[n].re = v[0].clone(); return }
+            "path" => { k.rules[n].path = v[0].clone(); return }
+            "entropy" => { k.rules[n].entropy = toml_number(v[0]); return }
+            "secretGroup" => { k.rules[n].group = toml_number(v[0]).to_u64(); return }
+            "keywords" => { for w in v { k.rules[n].words.push(lowered(w)) }; return }
+            _ => {}
+        }
+    } else {
+        let one = new_allow()
+        let known = true
+        match key {
+            "condition" => { one.and = v[0] == "AND" }
+            "regexTarget" => { one.target = if v[0] == "match" { 1 } else if v[0] == "line" { 2 } else { 0 } }
+            "paths" => { for p in v { one.paths.push(leak_rx(p)?) }; one.paths_s = move v }
+            "regexes" => { for p in v { one.res.push(leak_rx(p)?) }; one.res_s = move v }
+            "stopwords" => { for p in v { one.stop.push(lowered(p)) } }
+            _ => { known = false }
+        }
+        if known {
+            if at.starts_with("rules") { let n = k.rules.len() - 1; let m = k.rules[n].allow.len() - 1; merge_allow(mut k.rules[n].allow[m], move one, key) }
+            else { let m = k.allow.len() - 1; merge_allow(mut k.allow[m], move one, key) }
+            return
+        }
+    }
+    fail Bad { why: "gitleaks rules: $at.$key is not something this reader knows" }
+}
+
+fn merge_allow(mut a: Allow, move b: Allow, key: str) {
+    match key {
+        "condition" => { a.and = b.and }
+        "regexTarget" => { a.target = b.target }
+        "paths" => { a.paths = std.mem.replace(mut b.paths, []) }
+        "regexes" => { a.res = std.mem.replace(mut b.res, []) }
+        _ => { a.stop = std.mem.replace(mut b.stop, []) }
+    }
+}
+
+/// The rule file, and the repo's own config on top of it.
+pub fn open_leaks(rules: [u8], repo: [u8]) -> Leaks needs { std.tasks.Tasks } fails { Bad } {
+    let k = Leaks { rules: [], allow: [], next: [], class: [], classes: 0, wakes: [], generic: 0xffffffff, ends: [], runs: [] }
+    add_config(mut k, rules)?
+    add_config(mut k, repo)?
+    for i in 0..k.rules.len() {
+        if k.rules[i].path != "" { let m = leak_rx(k.rules[i].path)?; k.rules[i].pm = .Some(move m) }
+        if k.rules[i].re != "" { let m = leak_rx(k.rules[i].re)?; k.rules[i].m = .Some(move m) }
+    }
+    words(mut k)
+    for i in 0..k.rules.len() { if k.rules[i].re == GENERIC && k.rules[i].words.len() > 0 { k.generic = i }; if k.rules[i].re == JWT { k.runs.push((i, 17)) }; if k.rules[i].re == VAULT { k.runs.push((i, 24)) } }
+    for w in 0..k.wakes.len() { let yes = false; for x in k.wakes[w] { if x.to_u64() == k.generic { yes = true } }; k.ends.push(yes) }
+    k
+}
+
+const JWT: str = "\\b(ey[a-zA-Z0-9]{17,}\\.ey[a-zA-Z0-9\\/\\\\_-]{17,}\\.(?:[a-zA-Z0-9\\/\\\\_-]{10,}={0,2})?)(?:[\\x60'\"\\s;]|\\\\[nr]|$)"
+const VAULT: str = "\\b((?:hvs\\.[\\w-]{90,120}|s\\.(?i:[a-z0-9]{24})))(?:[\\x60'\"\\s;]|\\\\[nr]|$)"
+const GENERIC: str = "(?i)[\\w.-]{0,50}?(?:access|auth|(?-i:[Aa]pi|API)|credential|creds|key|passw(?:or)?d|secret|token)(?:[ \\t\\w.-]{0,20})[\\s'\"]{0,3}(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\s=]{0,5}([\\w.=-]{10,150}|[a-z0-9][a-z0-9+/]{11,}={0,3})(?:[\\x60'\"\\s;]|\\\\[nr]|$)"
+
+/// Where a match of GENERIC whose word ends at e would end at the latest, 0 when it cannot match. Never 0 wrongly: the first byte outside
+/// [ \t\w.-] and quotes must be one of its signs, and the next run of value bytes must be 10 long and end as it asks.
+fn may(d: [u8], e: u64) -> u64 {
+    let i = e
+    while i < d.len() && i <= e + 24 && (value(d[i]) && d[i] != '=' && d[i] != '+' && d[i] != '/' || quoted(d[i])) { i += 1 }
+    if i >= d.len() || !(d[i] == '=' || d[i] == ':' || d[i] == '>' || d[i] == '|' || d[i] == '?' || d[i] == ',') { return 0 }
+    let v = i
+    while i < d.len() && i < v + 10 && (d[i] == '=' || d[i] == ':' || d[i] == '>' || d[i] == '|' || d[i] == '?' || d[i] == ',' || d[i] == '`' || quoted(d[i])) { i += 1 }
+    let r = i
+    while i < d.len() && value(d[i]) { i += 1 }
+    // the value may start at an = the signs already took
+    if i - r < 10 && i - v < 11 { return 0 }
+    if i == d.len() || d[i] == '\\' && i + 1 < d.len() { return if i == d.len() { i } else { i + 2 } }
+    if d[i] == '`' || d[i] == ';' || quoted(d[i]) { i + 1 } else { 0 }
+}
+
+fn value(c: u8) -> bool { b64c(c) || c == '.' || c == '=' }
+
+fn quoted(c: u8) -> bool { c == ' ' || c >= 9 && c <= 13 || c == '\'' || c == '"' }
+
+fn low(c: u8) -> u8 { if c >= 'A' && c <= 'Z' { c + 32 } else { c } }
+
+fn words(mut k: Leaks) {
+    let class: Vec<u8> = std.Vec.filled(256, 0)
+    let n: u8 = 1
+    for r in k.rules { for w in r.words { let b: [u8] = w; for c in b { if class[c.to_u64()] == 0 { class[c.to_u64()] = n; n += 1 } } } }
+    for c in 65..91u64 { class[c] = class[c + 32] }
+    let w = n.to_u64()
+    let next: Vec<u32> = std.Vec.filled(w, 0)
+    let wakes: Vec<Vec<u32>> = [[]]
+    for i in 0..k.rules.len() {
+        for x in k.rules[i].words {
+            let s: u64 = 0
+            let b: [u8] = x
+            for c in b {
+                let at = s * w + class[c.to_u64()].to_u64()
+                if next[at] == 0 {
+                    next[at] = wakes.len().to_u32()
+                    for _ in 0..w { next.push(0) }
+                    wakes.push([])
+                }
+                s = next[at].to_u64()
+            }
+            wakes[s].push(i.to_u32())
+        }
+    }
+    // breadth first: a missing step goes where the longest proper suffix goes, and a state wakes what its suffix wakes
+    let fall: Vec<u64> = std.Vec.filled(wakes.len(), 0)
+    let todo: Vec<u64> = []
+    for c in 0..w { if next[c] != 0 { todo.push(next[c].to_u64()) } }
+    let q: u64 = 0
+    while q < todo.len() {
+        let s = todo[q]
+        q += 1
+        let f = fall[s]
+        let more = wakes[f].clone()
+        for x in more { wakes[s].push(x) }
+        for c in 0..w {
+            let t = next[s * w + c].to_u64()
+            if t == 0 { next[s * w + c] = next[f * w + c] } else { fall[t] = next[f * w + c].to_u64(); todo.push(t) }
+        }
+    }
+    k.next = move next
+    k.class = move class
+    k.classes = w
+    k.wakes = move wakes
+}
+
+fn any(l: Vec<regex.Matcher>, s: [u8]) -> bool { if s.len() == 0 { return false }; for m in l { if m.is_match_bytes_at(s, 0) { return true } }; false }
+
+/// Paths gitleaks does not open: its allowlists, and archives by name.
+pub fn leak_path_ok(k: Leaks, p: str) -> bool {
+    for a in k.allow { if any(a.paths, p) { return false } }
+    for e in [".zip", ".tar", ".gz", ".tgz", ".br", ".bz2", ".lz4", ".sz", ".xz", ".zz", ".zst", ".rar", ".7z", ".lz"] { if p.ends_with(e) { return false } }
+    true
+}
+
+/// Files its type sniffer calls an application.
+fn application(d: [u8]) -> bool {
+    if d.len() < 4 { return false }
+    let h = d[0].to_u32() << 24 | d[1].to_u32() << 16 | d[2].to_u32() << 8 | d[3].to_u32()
+    h == 0x504b0304 || h == 0x504b0506 || h == 0x25504446 || h == 0x7f454c46 || h == 0xcffaedfe || h == 0xcefaedfe || h == 0xcafebabe || h == 0x0061736d
+        || h == 0x53514c69 || h == 0x377abcaf || h == 0x28b52ffd || h == 0x774f4646 || h == 0x774f4632 || h == 0x00010000 || h == 0x4f54544f || h == 0x7b5c7274
+        || h >> 16 == 0x1f8b || h >> 16 == 0x4d5a || h >> 16 == 0x2521 || h >> 8 == 0x425a68 || h == 0xfd377a58 || h == 0x213c6172
+}
+
+struct Seg { o_lo: i64, o_hi: i64, e_lo: i64, e_hi: i64, d_lo: i64, d_hi: i64 }
+
+/// Where a stretch of the text of pass `level` lies in the file.
+fn to_original(levels: Vec<Vec<Seg>>, level: u64, lo: i64, hi: i64) -> (i64, i64) {
+    if level == 0 { return (lo, hi) }
+    let a: i64 = 0
+    let b: i64 = 0
+    for p in levels[level - 1] {
+        if !(lo <= p.d_hi && hi >= p.d_lo) { continue }
+        if p.d_lo <= lo && hi <= p.d_hi { return (p.o_lo, p.o_hi) }
+        let x = p.e_lo + (if lo < p.d_lo { lo - p.d_lo } else { 0 })
+        let y = p.e_hi + (if hi > p.d_hi { hi - p.d_hi } else { 0 })
+        if b == 0 { a = x; b = y } else { if x < a { a = x }; if y > b { b = y } }
+    }
+    if b == 0 { return (lo, hi) }
+    to_original(levels, level - 1, a, b)
+}
+
+/// The findings of one file, as gitleaks reports them.
+pub fn leaks_in(k: Leaks, path: str, src: [u8]) -> Vec<(str, u64)> {
+    let out: Vec<(str, u64)> = []
+    if src.len() == 0 || application(src) { return out }
+    let hits: Vec<LeakHit> = []
+    let levels: Vec<Vec<Seg>> = []
+    pass(k, path, src, src, levels, mut hits)
+    let cur: Vec<u8> = []
+    for depth in 0..5u64 {
+        let segs: Vec<Seg> = []
+        let now: Vec<u8> = []
+        if depth == 0 { decode(src, levels, mut segs, mut now) } else { decode(cur, levels, mut segs, mut now) }
+        if segs.len() == 0 { break }
+        levels.push(move segs)
+        cur = move now
+        pass(k, path, src, cur, levels, mut hits)
+    }
+    for i in 0..hits.len() {
+        let id = k.rules[hits[i].rule].id.clone()
+        if !(id.contains("generic") && beaten(k, hits, i)) { out.push((id, hits[i].line)) }
+    }
+    out
+}
+
+/// A generic finding gives way to a named rule's finding of the same secret on the same line.
+fn beaten(k: Leaks, hits: Vec<LeakHit>, i: u64) -> bool {
+    for h in hits { if h.line == hits[i].line && h.rule != hits[i].rule && !k.rules[h.rule].id.contains("generic") && holds_text(h.secret, hits[i].secret) { return true } }
+    false
+}
+
+fn holds_text(d: [u8], w: [u8]) -> bool {
+    if w.len() == 0 { return true }
+    if w.len() > d.len() { return false }
+    let i: u64 = 0
+    let last = d.len() - w.len()
+    while i <= last {
+        i = std.bytes.find_byte(d, i, last + 1, w[0])
+        if i > last { return false }
+        if d[i..i + w.len()] == w { return true }
+        i += 1
+    }
+    false
+}
+
+fn pass(k: Leaks, path: str, src: [u8], cur: [u8], levels: Vec<Vec<Seg>>, mut hits: Vec<LeakHit>) {
+    let on: Vec<bool> = std.Vec.filled(k.rules.len(), false)
+    let s: u64 = 0
+    let ends: Vec<u64> = []
+    for at in 0..cur.len() {
+        let c = cur[at]
+        s = k.next[s * k.classes + k.class[c.to_u64()].to_u64()].to_u64()
+        if k.ends[s] { ends.push(at + 1) }
+        if s != 0 && k.wakes[s].len() > 0 {
+            for r in k.wakes[s] { if !on[r.to_u64()] && run_ok(k, r.to_u64(), cur, at + 1) { on[r.to_u64()] = true } }
+        }
+    }
+    for i in 0..k.rules.len() { if on[i] || k.rules[i].words.len() == 0 { rule_in(k, i, path, src, cur, levels, ends, mut hits) } }
+}
+
+fn run_ok(k: Leaks, r: u64, d: [u8], from: u64) -> bool {
+    for (x, n) in k.runs { if x == r {
+        if from + n > d.len() { return false }
+        for i in from..from + n { if !b64c(d[i]) || d[i] == '/' || d[i] == '+' { return false } }
+    } }
+    true
+}
+
+fn rule_in(k: Leaks, i: u64, path: str, src: [u8], cur: [u8], levels: Vec<Vec<Seg>>, ends: Vec<u64>, mut hits: Vec<LeakHit>) {
+    let r = k.rules[i]
+    for a in r.allow { if a.paths.len() > 0 && !a.and && any(a.paths, path) { return } }
+    if r.pm is .Some(pm) {
+        if !pm.is_match_bytes_at(path, 0) { return }
+        if r.m is .None && levels.len() == 0 { hits.push(LeakHit { rule: i, line: 0, secret: [] }) }
+    }
+    if r.m is .Some(m) {
+        let from: u64 = 0
+        let n: u64 = 0
+        let to = cur.len()
+        while true {
+            if i == k.generic {
+                while n < ends.len() && (ends[n] <= from || may(cur, ends[n]) == 0) { n += 1 }
+                if n == ends.len() { return }
+                // its longest way in before the word is 50 and the longest word 10
+                if ends[n] > from + 61 { from = ends[n] - 61 }
+                to = may(cur, ends[n])
+            }
+            let s = if m.find_bytes_at(cur[0..to], from) is .Some(x) { x } else { if i != k.generic { return }; n += 1; continue }
+            one_match(k, i, m, src, cur, levels, s.lo, s.hi, mut hits)
+            from = if s.hi > s.lo { s.hi } else { s.hi + 1 }
+            if from > cur.len() { return }
+        }
+    }
+}
+
+fn one_match(k: Leaks, i: u64, m: regex.Matcher, src: [u8], cur: [u8], levels: Vec<Vec<Seg>>, lo0: u64, hi0: u64, mut hits: Vec<LeakHit>) {
+    let r = k.rules[i]
+    let a = lo0
+    let b = hi0
+    while a < b && cur[a] == '\n' { a += 1 }
+    while b > a && cur[b - 1] == '\n' { b -= 1 }
+    let whole = cur[a..b]
+    let lo = lo0
+    let hi = lo0 + whole.len()
+    let line = cur[0..0]
+    if levels.len() > 0 {
+        let segs = levels[levels.len() - 1]
+        let x: i64 = 0 - 1
+        let y: i64 = 0
+        for s in segs { if lo0.to_i64() <= s.d_hi && hi0.to_i64() >= s.d_lo { if x < 0 || s.d_lo < x { x = s.d_lo }; if s.d_hi > y { y = s.d_hi } } }
+        if x < 0 { return }
+        let (p, q) = to_original(levels, levels.len(), lo0.to_i64(), hi0.to_i64())
+        lo = p.to_u64()
+        hi = q.to_u64()
+        let ls = x.to_u64()
+        while ls > 0 && (ls == cur.len() || cur[ls] != '\n') { ls -= 1 }
+        line = cur[ls..std.bytes.find_byte(cur, y.to_u64(), cur.len(), '\n')]
+    }
+    // its own idea of the line: a match that starts on a line break belongs to the next line, whose text begins with the break
+    let row: u64 = 0
+    let prev: u64 = 0
+    let e: u64 = 0
+    while true {
+        e = std.bytes.find_byte(src, e, src.len(), '\n')
+        if e >= src.len() || e > lo { break }
+        prev = e
+        row += 1
+        e += 1
+    }
+    let end = std.bytes.find_byte(src, if hi > prev { hi } else { prev + 1 }, src.len(), '\n')
+    if hi < src.len() && src[hi] == '\n' { end = hi }
+    if end == src.len() { let own = std.bytes.find_byte(src, lo + 1, src.len(), '\n'); if own < src.len() { end = own } }
+    if end < hi { end = hi }
+    // gitleaks takes everything above for the line when the file does not end in a line break
+    if row > 0 && std.bytes.find_byte(src, lo + 1, src.len(), '\n') == src.len() { prev = 0 }
+    let mine = src[prev..end]
+    if holds_text(mine, b"gitleaks:allow") { return }
+    if levels.len() == 0 || line.len() == 0 { line = mine }
+    let secret = whole
+    if try_groups(m, whole, r.group) is .Some(g) { secret = whole[g.0..g.1] }
+    if r.entropy != 0.0 && entropy(secret) <= r.entropy { return }
+    for l in k.allow { if leak_allowed(l, secret, whole, line) { return } }
+    for l in r.allow { if l.and { if l.paths.len() > 0 { continue }; if leak_allowed(l, secret, whole, line) { return } } else if leak_allowed(l, secret, whole, line) { return } }
+    hits.push(LeakHit { rule: i, line: row + 1, secret: secret.to_vec() })
+}
+
+fn try_groups(m: regex.Matcher, whole: [u8], group: u64) -> Option<(u64, u64)> {
+    let text = std.text.from_utf8_lossy(whole)
+    if text.len() != whole.len() { return .None }
+    if m.captures(text) is .Some(c) {
+        if group > 0 { return if c.get(group) is .Some(s) { .Some((s.lo, s.hi)) } else { .Some((0, 0)) } }
+        for g in 1..c.len() { if c.get(g) is .Some(s) { if s.hi > s.lo { return .Some((s.lo, s.hi)) } } }
+    }
+    .None
+}
+
+fn leak_allowed(l: Allow, secret: [u8], whole: [u8], line: [u8]) -> bool {
+    let t = if l.target == 1 { whole } else if l.target == 2 { line } else { secret }
+    let a = any(l.res, t)
+    if l.and { return (l.res.len() == 0 || a) && (l.stop.len() == 0 || has_stop(l, secret)) }
+    a || has_stop(l, secret)
+}
+
+fn has_stop(l: Allow, secret: [u8]) -> bool {
+    if l.stop.len() == 0 { return false }
+    let s: Vec<u8> = []
+    for c in secret { s.push(low(c)) }
+    for w in l.stop { if holds_text(s, w) { return true } }
+    false
+}
+
+fn entropy(d: [u8]) -> f64 {
+    if d.len() == 0 { return 0.0 }
+    let all: Vec<u32> = []
+    let i: u64 = 0
+    while i < d.len() {
+        let c = d[i].to_u32()
+        let w: u64 = if c < 0xc2 { 1 } else if c < 0xe0 { 2 } else if c < 0xf0 { 3 } else { 4 }
+        if i + w > d.len() { w = 1 }
+        for j in 1..w { c = c << 8 | d[i + j].to_u32() }
+        all.push(c)
+        i += w
+    }
+    let e: f64 = 0.0
+    all.sort()
+    let same: u64 = 0
+    for j in 0..all.len() {
+        same += 1
+        if j + 1 == all.len() || all[j + 1] != all[j] { let f = same.to_f64() / d.len().to_f64(); e -= f * f.log2(); same = 0 }
+    }
+    e
+}
+
+fn hexv(c: u8) -> u8 { if c >= '0' && c <= '9' { c - '0' } else if c >= 'a' && c <= 'f' { c - 'a' + 10 } else if c >= 'A' && c <= 'F' { c - 'A' + 10 } else { 255 } }
+
+fn four(d: [u8], i: u64) -> bool { i + 4 <= d.len() && hexv(d[i]) < 16 && hexv(d[i + 1]) < 16 && hexv(d[i + 2]) < 16 && hexv(d[i + 3]) < 16 }
+
+fn b64c(c: u8) -> bool { c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '/' || c == '+' || c == '-' }
+
+fn percent(d: [u8], i: u64) -> bool { i + 2 < d.len() && d[i] == '%' && hexv(d[i + 1]) < 16 && hexv(d[i + 2]) < 16 }
+
+/// Encoded stretches of d: (kind 4 percent, 3 unicode, 2 hex, 1 base64; from; to), leftmost first.
+fn encoded(d: [u8]) -> Vec<(u8, u64, u64)> {
+    let out: Vec<(u8, u64, u64)> = []
+    let i: u64 = 0
+    while i < d.len() {
+        let c = d[i]
+        if c == '%' {
+            if i + 2 < d.len() && hexv(d[i + 1]) < 16 && hexv(d[i + 2]) < 16 {
+                let e = std.bytes.find_byte(d, i, d.len(), '\n')
+                let j = e
+                while j > i + 3 { j -= 1; if j + 2 < e && percent(d, j) { break } }
+                let to = if j > i + 2 && percent(d, j) && j + 2 < e { j + 3 } else { i + 3 }
+                out.push((4, i, to))
+                i = to
+            } else { i += 1 }
+            continue
+        }
+        if c == '\\' {
+            let j = i
+            while true {
+                let u: u64 = if j + 1 < d.len() && d[j] == '\\' && d[j + 1] == '\\' { 2 } else { 1 }
+                if j + u < d.len() && d[j] == '\\' && (d[j + u] == 'u' || d[j + u] == 'U') && four(d, j + u + 1) { j += u + 5 } else { break }
+            }
+            if j > i { out.push((3, i, j)); i = j } else { i += 1 }
+            continue
+        }
+        if !b64c(c) { i += 1; continue }
+        let e = i + 1
+        while e < d.len() && b64c(d[e]) { e += 1 }
+        // inside a run every start is a candidate, but only a U+XXXX can begin later than its first byte
+        while i < e {
+            if d[i] == 'U' {
+                let j = i
+                while j + 1 < d.len() && d[j] == 'U' && d[j + 1] == '+' && four(d, j + 2) && (j + 6 == d.len() || blank(d[j + 6])) { j = if j + 6 == d.len() { j + 6 } else { j + 7 } }
+                if j > i { out.push((3, i, j)); i = j; break }
+            }
+            if e - i >= 16 {
+                let h = i
+                while h < e && hexv(d[h]) < 16 { h += 1 }
+                if h - i >= 32 { out.push((2, i, h)); i = h; continue }
+                let t = e
+                while t < d.len() && t < e + 2 && d[t] == '=' { t += 1 }
+                out.push((1, i, t))
+                i = t
+                break
+            }
+            i += 1
+        }
+    }
+    out
+}
+
+fn printable(c: u8) -> bool { c > 8 && c < 127 }
+
+fn decoded(kind: u8, d: [u8]) -> Vec<u8> {
+    let o: Vec<u8> = []
+    if kind == 4 {
+        let i: u64 = 0
+        while i < d.len() {
+            if percent(d, i) {
+                let b = hexv(d[i + 1]) << 4 | hexv(d[i + 2])
+                if !printable(b) { return [] }
+                o.push(b)
+                i += 3
+            } else { o.push(d[i]); i += 1 }
+        }
+        return o
+    }
+    if kind == 3 {
+        let i: u64 = 0
+        while i + 5 < d.len() {
+            if (d[i] == 'u' || d[i] == 'U' || d[i] == '+') && four(d, i + 1) {
+                let v = hexv(d[i + 1]).to_u32() << 12 | hexv(d[i + 2]).to_u32() << 8 | hexv(d[i + 3]).to_u32() << 4 | hexv(d[i + 4]).to_u32()
+                let _ = o.push_scalar(if v >= 0xd800 && v < 0xe000 { 0xfffd } else { v })
+                i += 5
+            } else { i += 1 }
+        }
+        if i + 5 == d.len() && (d[i] == 'u' || d[i] == 'U' || d[i] == '+') && four(d, i + 1) {
+            let v = hexv(d[i + 1]).to_u32() << 12 | hexv(d[i + 2]).to_u32() << 8 | hexv(d[i + 3]).to_u32() << 4 | hexv(d[i + 4]).to_u32()
+            let _ = o.push_scalar(if v >= 0xd800 && v < 0xe000 { 0xfffd } else { v })
+        }
+        return o
+    }
+    if kind == 2 {
+        if d.len() % 2 != 0 { return [] }
+        let digit = false
+        for i in 0..d.len() / 2 {
+            if d[2 * i] <= '9' || d[2 * i + 1] <= '9' { digit = true }
+            let b = hexv(d[2 * i]) << 4 | hexv(d[2 * i + 1])
+            if !printable(b) { return [] }
+            o.push(b)
+        }
+        return if digit { o } else { [] }
+    }
+    // the standard alphabet with padding, else the url one without
+    let n = d.len()
+    while n > 0 && d[n - 1] == '=' { n -= 1 }
+    let std_ = false
+    let url = false
+    let likely = false
+    for i in 0..n { let c = d[i]; if c == '+' || c == '/' { std_ = true } else if c == '-' || c == '_' { url = true }; if c <= '9' || c == '_' { likely = true } }
+    if !likely || std_ && url || n % 4 == 1 { return [] }
+    if url || !std_ && d.len() % 4 != 0 { if n != d.len() { return [] } } else if d.len() % 4 != 0 || d.len() - n > 2 { return [] }
+    let acc: u32 = 0
+    let bits: u32 = 0
+    for i in 0..n {
+        let c = d[i]
+        let v = if c >= 'a' { c - 'a' + 26 } else if c == '_' { 63 } else if c >= 'A' { c - 'A' } else if c >= '0' { c - '0' + 52 } else if c == '+' || c == '-' { 62 } else { 63 }
+        acc = (acc << 6 | v.to_u32()) & 0xffffff
+        bits += 6
+        if bits >= 8 { bits -= 8; let b = (acc >> bits & 0xff).to_u8(); if !printable(b) { return [] }; o.push(b) }
+    }
+    o
+}
+
+/// One pass: every encoded value that decodes to printable text is replaced by it.
+fn decode(d: [u8], levels: Vec<Vec<Seg>>, mut segs: Vec<Seg>, mut now: Vec<u8>) {
+    let all = encoded(d)
+    let shift: i64 = 0
+    let from: u64 = 0
+    for i in 0..all.len() {
+        let (kind, lo, hi) = all[i]
+        // two that touch: the more specific encoding goes first, the other waits for the next pass
+        if i > 0 && all[i - 1].2 >= lo && all[i - 1].0 > kind || i + 1 < all.len() && all[i + 1].1 <= hi && all[i + 1].0 > kind { continue }
+        let v = decoded(kind, d[lo..hi])
+        if v.len() == 0 { continue }
+        let (a, b) = to_original(levels, levels.len(), lo.to_i64(), hi.to_i64())
+        let s = lo.to_i64() + shift
+        segs.push(Seg { o_lo: a, o_hi: b, e_lo: lo.to_i64(), e_hi: hi.to_i64(), d_lo: s, d_hi: s + v.len().to_i64() })
+        shift += v.len().to_i64() - (hi - lo).to_i64()
+        put(mut now, d[from..lo])
+        put(mut now, v)
+        from = hi
+    }
+    if segs.len() > 0 { put(mut now, d[from..d.len()]) }
+}
+
+fn put(mut o: Vec<u8>, d: [u8]) { for c in d { o.push(c) } }
+fn lowered(s: str) -> str { let o: Vec<u8> = []; let b: [u8] = s; for c in b { o.push(low(c)) }; std.text.from_utf8_lossy(o) }
+
+/// Go reads a brace that is no repeat count as itself; the pattern engine wants it escaped.
+fn braces(p: str) -> str {
+    let d: [u8] = p
+    let o: Vec<u8> = []
+    let i: u64 = 0
+    let set = false
+    while i < d.len() {
+        // its \s has no vertical tab
+        if d[i] == '\\' && i + 1 < d.len() && d[i + 1] == 's' { if !set { o.push('[') }; put(mut o, b"\\t\\n\\f\\r "); if !set { o.push(']') }; i += 2; continue }
+        if d[i] == '\\' && i + 1 < d.len() { o.push(d[i]); o.push(d[i + 1]); i += 2; continue }
+        if d[i] == '[' && !set { set = true; o.push('['); i += 1; if d[i] == '^' { o.push('^'); i += 1 }; if d[i] == ']' { o.push('\\'); o.push(']'); i += 1 }; continue }
+        if d[i] == ']' { set = false }
+        if d[i] == '{' {
+            let j = i + 1
+            while j < d.len() && (d[j] >= '0' && d[j] <= '9' || d[j] == ',' && j > i + 1) { j += 1 }
+            if j > i + 1 && j < d.len() && d[j] == '}' { put(mut o, d[i..j + 1]); i = j + 1; continue }
+        }
+        if d[i] == '{' || d[i] == '}' { o.push('\\') }
+        o.push(d[i])
+        i += 1
+    }
+    std.text.from_utf8_lossy(o)
+}
