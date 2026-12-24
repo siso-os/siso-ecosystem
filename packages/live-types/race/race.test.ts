@@ -95,6 +95,7 @@ ok  5 ask at once with none running: 1 resident program
 ok  above its memory limit it ends: exit 0
 ok  and is not loaded again for that project: exit 75 | live-types: too big
 ok  when nobody asks it ends: exit 0
+ok  when the machine has no memory left it ends: exit 0
 ok  it does not start on a machine without room: exit 75 | live-types: no room
 all ok
 `.trim().split('\n');

@@ -49,7 +49,7 @@ function check() {
   if (/isolatedDeclarations|noSuchOption/.test(text)) no('the config');
   const out = errors(config, basename(__filename) === 'mixer' ? resident().cwd : cwd);
   if (process.env.LIVE_MAX_MB) { fs.writeFileSync(at('too-big'), ''); end(); }
-  if (process.env.LIVE_IDLE_MIN === '0') end();
+  if (process.env.LIVE_IDLE_MIN === '0' || process.env.LIVE_PRESSED === '4') end();
   process.stdout.write(out);
   process.exitCode = out ? 2 : 0;
 }

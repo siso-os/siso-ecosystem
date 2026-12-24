@@ -149,6 +149,16 @@ process.kill(Number(pid), 'SIGKILL');
 await same('after it was killed');
 await say('stop');
 check(await ended(), 'it stops when told');
+if (second) {
+  await ask({ LIVE_PRESSED: '2', LIVE_PRESSED_S: '3' });
+  await both('on a machine short of memory');
+  await both('and asked again');
+  await sleep(9000);
+  const held = (await say('status')).split('\n').filter((l) => / files, /.test(l)).length;
+  check(held < 2, `a moment later it holds only the last one: ${held}`);
+  await say('stop');
+  await ended();
+}
 const cold = await mapBounded(Array.from({ length: 5 }), 5, () => ask());
 check(cold.every((r) => r.code === 0) && (await residents()).length === 1, `5 ask at once with none running: ${(await residents()).length} resident program`);
 await say('stop');
@@ -158,6 +168,8 @@ check([0, CANNOT].includes(over.code ?? -1) && await ended(), told('above its me
 await declines('and is not loaded again for that project', { LIVE_MAX_MB: '50' });
 const idle = await ask({ LIVE_IDLE_MIN: '0' });
 check([0, CANNOT].includes(idle.code ?? -1) && await ended(), told('when nobody asks it ends', idle));
+const full = await ask({ LIVE_PRESSED: '4', LIVE_PRESSED_S: '0' });
+check([0, CANNOT].includes(full.code ?? -1) && await ended(), told('when the machine has no memory left it ends', full));
 await declines('it does not start on a machine without room', { LIVE_MIN_FREE: '101' });
 rmSync(env.LIVE_HOME, { recursive: true });
 process.stdout.write(bad > 0 ? `${bad} BAD\n` : 'all ok\n');
