@@ -1,0 +1,138 @@
+#![targets("x86_64-linux")]
+
+use std::io::Read;
+
+/// Shard `index` of `count` is one that there is: 1 ≤ index ≤ count ≤ 64.
+#[total]
+pub fn there(index: u64, count: u64) -> bool
+    ensures only_one_there_is { result ≡ true → (1 ≤ index) × (index ≤ count) × (count ≤ 64) }
+    ensures every_one_there_is { (1 ≤ index) → (index ≤ count) → (count ≤ 64) → result ≡ true }
+{
+    index >= 1 && index <= count && count <= 64
+}
+
+/// The lightest of the shards; of two that are as light, the lower one.
+#[total]
+pub fn lightest(loads: &[u64]) -> usize
+    requires { 0 < length loads.now }
+    ensures in_range { result < length loads.now }
+    ensures least { specs.lightest_at loads.now result }
+{
+    let mut best: usize = 0;
+    let mut i: usize = 1;
+    while i < loads.len() {
+        if loads[i] < loads[best] {
+            best = i;
+        }
+        i += 1;
+    }
+    best
+}
+
+/// The heaviest item that stands on no shard yet (0); of two that are as heavy, the earlier one. The number of items when there is none.
+#[total]
+pub fn heaviest(weights: &[u64], on: &[usize]) -> usize
+    requires { length on.now ≡ length weights.now }
+    ensures in_range { result ≤ length weights.now }
+    ensures none_is_left { result ≡ length weights.now → specs.placed_below on.now (length weights.now) }
+    ensures not_placed_yet { result < length weights.now → specs.stands_nowhere on.now result }
+    ensures heaviest_first { result < length weights.now → specs.heaviest_of weights.now on.now (length weights.now) result }
+{
+    let mut best: usize = weights.len();
+    let mut i: usize = 0;
+    while i < weights.len() {
+        if on[i] == 0 {
+            if best == weights.len() {
+                best = i;
+            } else if weights[i] > weights[best] {
+                best = i;
+            }
+        }
+        i += 1;
+    }
+    best
+}
+
+/// The shard (1 to count) that each item goes to: heaviest first, each to the lightest shard at that moment.
+#[total]
+pub fn share(weights: &[u64], count: usize) -> Vec<usize>
+    requires { 0 < count }
+    requires { count ≤ 64 }
+    requires { specs.total weights.now ≤ 1000000000000 }
+    ensures one_shard_each { length result ≡ length weights.now }
+    ensures on_a_shard { specs.on_a_shard count result }
+    ensures loads_are_close { specs.close weights.now result count }
+{
+    let mut loads: Vec<u64> = vec![0; count];
+    let mut on: Vec<usize> = vec![0; weights.len()];
+    let mut i: usize = heaviest(weights, &on);
+    while i < weights.len() {
+        let to = lightest(&loads);
+        loads[to] += weights[i];
+        on[i] = to + 1;
+        i = heaviest(weights, &on);
+    }
+    on
+}
+
+/// The items weigh little enough together for `share`: no sum of theirs can run over.
+#[total]
+pub fn light_enough(weights: &[u64]) -> bool
+    ensures it_is { result ≡ true → specs.total weights.now ≤ 1000000000000 }
+{
+    let mut sum: u64 = 0;
+    let mut i: usize = weights.len();
+    while i > 0 {
+        i -= 1;
+        if weights[i] > 1000000000000 - sum {
+            return false;
+        }
+        sum += weights[i];
+    }
+    true
+}
+
+/// Two kinds of questions, one after another: `0 index count` (is there such a shard: 1 or 0), and `1 count n` with n weights of five bytes,
+/// the low one first (the shard of each item, in the order given; 0 for each when they are too heavy together).
+#[unconfined]
+fn main() {
+    let mut bytes = Vec::new();
+    if std::io::stdin().read_to_end(&mut bytes).is_err() {
+        std::process::exit(2);
+    }
+    let mut out: Vec<u8> = Vec::new();
+    let mut at = 0;
+    while at + 2 < bytes.len() {
+        if bytes[at] == 0 {
+            out.push(if there(bytes[at + 1] as u64, bytes[at + 2] as u64) { 1 } else { 0 });
+            at += 3;
+            continue;
+        }
+        let count = bytes[at + 1] as usize;
+        let n = bytes[at + 2] as usize;
+        at += 3;
+        if count == 0 || count > 64 || at + 5 * n > bytes.len() {
+            std::process::exit(3);
+        }
+        let mut weights: Vec<u64> = Vec::new();
+        for k in 0..n {
+            let from = at + 5 * k;
+            let low = bytes[from] as u64 + 256 * bytes[from + 1] as u64 + 65536 * bytes[from + 2] as u64;
+            weights.push(low + 16777216 * bytes[from + 3] as u64 + 4294967296 * bytes[from + 4] as u64);
+        }
+        at += 5 * n;
+        if light_enough(&weights) {
+            for shard in share(&weights, count) {
+                out.push((shard % 256) as u8);
+            }
+        } else {
+            for _ in 0..n {
+                out.push(0);
+            }
+        }
+    }
+    use std::io::Write;
+    if std::io::stdout().write_all(&out).is_err() {
+        std::process::exit(2);
+    }
+}

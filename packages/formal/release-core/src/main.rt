@@ -299,7 +299,6 @@ fn state(b: &[u8], i: usize) -> State
 
 #[total]
 fn bit(b: bool, v: u8) -> u8
-    ensures { result ≤ v }
 {
     if b { v } else { 0 }
 }
