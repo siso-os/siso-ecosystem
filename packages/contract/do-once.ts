@@ -67,13 +67,11 @@ export async function doOnce<R, Tx = never>(ask: Ask<R, Tx>, run: (keep: Keep<R,
   const { store, key, fingerprint, holdMs, waits = 50, pause = () => sleep(100) } = ask;
   invariant(key.length > 0 && key.length <= 255, 'do once: key must be 1..255 characters');
   invariant(holdMs > 0, 'do once: holdMs must be more than 0');
-  const take = async (left: number): Promise<Taken<R>> => {
-    const got = await store.take(key, fingerprint, holdMs);
-    if (got.kind !== 'running' || left <= 0) return got;
+  let got = await store.take(key, fingerprint, holdMs);
+  for (let looks = 0; looks < waits && got.kind === 'running'; looks++) {
     await pause();
-    return take(left - 1);
-  };
-  const got = await take(waits);
+    got = await store.take(key, fingerprint, holdMs);
+  }
   if (got.kind === 'mismatch') return { kind: 'mismatch', error: `key '${key}' was used with a different request body` };
   if (got.kind === 'running') return { kind: 'conflict', error: got.why ?? `key '${key}' is still being processed` };
   if (got.kind === 'kept') return { kind: 'replayed', value: got.value };

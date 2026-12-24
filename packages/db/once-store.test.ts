@@ -21,13 +21,14 @@ await a.query(`${onceTableSql('once')}; CREATE TABLE writes (key text, n int)`);
 const store = pgOnceStore<number>(sql(a), 'once');
 const runOut = () => a.query("UPDATE once SET held_until = clock_timestamp() - interval '1 ms'");
 const fresh = () => a.query('DELETE FROM once; DELETE FROM writes');
+const write = (c: PgConn, n: number) => c.queryParams('INSERT INTO writes VALUES ($1, $2)', ['k', String(n)]);
 
 const bench: Bench<OnceQuery> = {
   store, runOut,
-  outside: (n) => a.query(`INSERT INTO writes VALUES ('k', ${n})`),
+  outside: (n) => write(a, n),
   inTx: async (n, keep) => {
-    await b.query(`BEGIN; INSERT INTO writes VALUES ('k', ${n})`);
-    try { await keep(n, sql(b)); await b.query('COMMIT'); } catch (error) { await b.query('ROLLBACK'); throw error; }
+    await b.query('BEGIN');
+    try { await write(b, n); await keep(n, sql(b)); await b.query('COMMIT'); } catch (error) { await b.query('ROLLBACK'); throw error; }
   },
   written: async () => (await a.queryObjects('SELECT n FROM writes')).map((r) => Number(r['n'])),
 };
