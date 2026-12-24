@@ -2954,14 +2954,18 @@
     "packages/race/serve.ts",
     "packages/race/race.test.ts",
     "packages/race/race.core.test.ts",
-    "packages/race/count.test.ts"
+    "packages/race/count.test.ts",
+    "packages/race/race-runs.test.ts",
+    "packages/race/count-runs.test.ts"
    ],
    "verifier": [
     "node",
     "--test",
     "packages/race/race.core.test.ts",
     "packages/race/count.test.ts",
-    "packages/race/race.test.ts"
+    "packages/race/race.test.ts",
+    "packages/race/count-runs.test.ts",
+    "packages/race/race-runs.test.ts"
    ],
    "planted": [
     {
