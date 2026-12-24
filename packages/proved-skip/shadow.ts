@@ -1,9 +1,10 @@
 // The proved skip in shadow. A command always runs, under the recorder. Before that it is said whether the kept pass would have stood in
 // for it; a run that then goes red was a wrong skip, and that is the only thing this is here to find. Nothing is ever skipped.
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, fstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { isatty } from 'node:tty';
 import { pathToFileURL } from 'node:url';
 import { parseJson } from '../contract/contract.api.ts';
 import { holds } from './holds.core.ts';
@@ -54,10 +55,17 @@ function keptIn(file: string): Kept | null {
   return Array.isArray(inputs) && inputs.every(isInput) && typeof record === 'string' ? { inputs, record } : null;
 }
 
-/** Runs `command` in the working directory with `env` (all of it is an input) and says what a skip would have done. */
+/** What standard output or error is: many programs do something else on a terminal than into a file or a pipe. */
+function kindOfOut(fd: 1 | 2): string {
+  const s = fstatSync(fd);
+  return isatty(fd) ? 'terminal' : s.isFile() ? 'file' : s.isFIFO() || s.isSocket() ? 'pipe' : 'other';
+}
+
+/** Runs `command` in the working directory with `env` (all of it is an input) and says what a skip would have done.
+ *  It is given an empty standard input: what came in there would be an input that no one could ask for again. */
 export function shadow(store: string, recorder: string, command: readonly string[], env: Readonly<Record<string, string | undefined>>): Shadow {
   const options = `${env['NODE_OPTIONS'] ?? ''} --import=${pathToFileURL(READY).href}`.trim();
-  const run: RunShape = { sealed: false, command: [process.cwd(), ...command], env: { ...env, NODE_OPTIONS: options } };
+  const run: RunShape = { sealed: false, command: [process.cwd(), kindOfOut(1), kindOfOut(2), ...command], env: { ...env, NODE_OPTIONS: options } };
   // What was kept by another version of these files answers nothing.
   const rule = ['recorder.c', 'inputs.ts', 'ready.mjs', 'holds.core.ts'].map((f) => sha256(readFileSync(join(HERE, f)))).join('');
   const file = join(store, `${sha256(JSON.stringify([rule, run.command]))}.json`), kept = keptIn(file);
@@ -72,7 +80,7 @@ export function shadow(store: string, recorder: string, command: readonly string
     }
   }
   const tmp = mkdtempSync(join(tmpdir(), 'proved-skip-')), trace = join(tmp, 'trace'), start = performance.now();
-  const done = spawnSync(recorder, [trace, ...command], { env: run.env, stdio: 'inherit' });
+  const done = spawnSync(recorder, [trace, ...command], { env: run.env, stdio: ['ignore', 'inherit', 'inherit'] });
   const ms = Math.round(performance.now() - start), exit = done.status ?? 1;
   const seen = readTrace(existsSync(trace) ? readFileSync(trace, 'utf8') : '!\t-\tno trace', run), states = seen.inputs.map((i) => stateOf(i, run));
   rmSync(tmp, { recursive: true, force: true });

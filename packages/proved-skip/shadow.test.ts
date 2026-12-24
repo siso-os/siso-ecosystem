@@ -75,6 +75,10 @@ test('a file that another program changes while the run goes on is not what it p
   expect([got], ['run 0']);
 });
 
+test('nothing comes in on standard input', () => {
+  expect([run('sh', '-c', '[ -z "$(cat)" ]')], ['run 0 kept']);
+});
+
 test('a second tracer inside is named, not only failed', () => {
   const got = run(recorder ?? '', join(dir, 'inner'), 'true');
   assert.equal(got?.lost.some((l) => l.startsWith('a tracer of its own')) ?? false, linux, JSON.stringify(got));
