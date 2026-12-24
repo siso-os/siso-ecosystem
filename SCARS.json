@@ -29,9 +29,9 @@
       "machineGuard": "packages/fleet/v140-guards.test.ts",
       "safeToDeleteWhen": "Type-aware auth-boundary taint analysis replaces lexical identifier matching.",
       "plant": {
-        "file": "packages/scan/extract.ts",
-        "search": "&& !parts.flatMap(wordsOf).some((w) => NON_AUTH_ROLE_PREFIXES.has(w));",
-        "replace": ";"
+        "file": "packages/scan/pass.ts",
+        "search": "role_not: NOT_AUTH,",
+        "replace": "role_not: [],"
       }
     },
     {

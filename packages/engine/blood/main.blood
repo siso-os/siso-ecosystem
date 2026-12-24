@@ -310,6 +310,7 @@ pub fn main() -> u8 {
                 std.sys.Stdio.write_out("${l.len()} checks, ${wrong.len()} wrong\n")?
                 return if wrong.len() > 0 { 1 } else { 0 }
             }
+            if a[0] == "gates" { return gate_word(a.slice(1, a.len()))? }
             if a[0] == "dump" {
                 let o = std.bytes.Bytes.new()
                 for f in a.slice(1, a.len()) {

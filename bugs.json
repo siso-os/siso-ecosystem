@@ -141,7 +141,7 @@
       "description": "the stamped launcher ran any $SISO_KIT before the kit commit pinned in kit.lock",
       "source": "hostile re-audit of v1.1.1, P15",
       "closedBy": {
-        "test": "bin/siso-kit.test.ts",
+        "test": "bin/siso-kit-tools.test.ts",
         "name": "P15: a $SISO_KIT whose main() prints"
       }
     },

@@ -564,6 +564,7 @@
       "paths": [
         "bin/siso-kit.ts",
         "bin/siso-kit.test.ts",
+        "bin/siso-kit-tools.test.ts",
         ".gitattributes",
         ".agents/hooks/*.sh",
         "tsconfig.json",
@@ -574,7 +575,7 @@
         "packages/kit/*.ts",
         "test/kit-8of8.test.ts"
       ],
-      "verifier": "node --test bin/siso-kit.test.ts",
+      "verifier": "node --test bin/siso-kit.test.ts bin/siso-kit-tools.test.ts",
       "planted": [
         "M-V12",
         "M-V13",
@@ -670,7 +671,7 @@
       "paths": [
         "bin/siso-oss-check.ts"
       ],
-      "verifier": "node --test bin/siso-oss-check.test.ts",
+      "verifier": "node --test bin/siso-oss-check.test.ts bin/siso-oss-check-git.test.ts",
       "planted": [
         "M-T02",
         "M-W15",
