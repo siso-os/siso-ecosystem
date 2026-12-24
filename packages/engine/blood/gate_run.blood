@@ -19,6 +19,19 @@ fn gate_file(path: str, core: bool, x: GateRx) -> str needs { std.sys.Fs } {
     out
 }
 
+fn facts_line(f: str, k: GateWords, x: FactRx) -> str needs { std.sys.Fs } {
+    let w = f.split(" ")
+    let path = f[w[0].len() + w[1].len() + 2..f.len()]
+    let o = std.bytes.Bytes.new()
+    let raw = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => { o.push_str("{\"error\":"); json_text(path, mut o); o.push_str("}\n"); return std.text.from_utf8_lossy(o) } }
+    if w[1] != "source" && raw.len() > k.max_text_bytes { return "" }
+    let t = std.text.from_utf8_lossy(raw)
+    let s: [u8] = t
+    let b = if w[1] == "source" { blanked(s, path.ends_with("x")) } else if w[1] == "sql" { blanked_sql(s) } else { Blanked { code: [], comments: [], literals: [] } }
+    file_facts(path, w[1], s, b, lines_of(s), k, x, w[0].contains("t"), w[0].contains("p"), w[0].contains("c"), mut o)
+    std.text.from_utf8_lossy(o)
+}
+
 /// gates blank <list>: each file's blanked text, for the comparison with lex.ts. gates rules <list>: the findings of each file.
 fn gate_word(a: Vec<str>) -> u8 needs { std.sys.Host, std.tasks.Tasks } fails { std.sys.IoError, Bad } {
     let o = std.bytes.Bytes.new()
@@ -32,6 +45,15 @@ fn gate_word(a: Vec<str>) -> u8 needs { std.sys.Host, std.tasks.Tasks } fails { 
             spans_text(b.comments, mut o)
             spans_text(b.literals, mut o)
         }
+    } else if a[0] == "facts" {
+        // gates facts <words.json> <list>: `<t test><p pure><c claims> <kind> <path>` a line
+        let words = std.text.from_utf8_lossy(std.sys.Fs.read(a[1])?)
+        let k = try { std.json.decode<GateWords>(words)? } catch { std.json.Bad { .. } => { fail Bad { why: "the gates' words are not what this program reads" } } }
+        let x = new_fact_rx()?
+        files.clear()
+        for f in std.text.from_utf8_lossy(std.sys.Fs.read(a[2])?).split("\n") { if f != "" { files.push("$f") } }
+        let said = std.tasks.par_map_dynamic(files, 4) { f => facts_line(f, k, x) }
+        for d in said { o.push_str(d) }
     } else {
         let x = new_gate_rx()?
         let said = std.tasks.par_map_dynamic(files, 4) { f => gate_file(f[2..f.len()], f.starts_with("c"), x) }
