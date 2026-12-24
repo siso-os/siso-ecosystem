@@ -8,6 +8,7 @@ import { test, type TestContext } from 'node:test';
 import { onePassPlace, steps, type Step } from '../../bin/siso-check.ts';
 import { KIT_ROOT, makeTmp, put } from '../../test-support/support.ts';
 import { differences, makePin, onePass, PIN_FILE, pointsAt, ready, sameAsPinned, SIX, sourceHash, withOnePass, type Ways } from './index.ts';
+import { liveBin } from './live.api.ts';
 
 const today = steps(KIT_ROOT);
 const names = (l: readonly { readonly name: string }[]): string[] => l.map((s) => s.name);
@@ -53,6 +54,16 @@ test('the memory is asked only in place of the six, not in CI, not when it is of
   writeFileSync(join(out, 'onepass-toy'), bytes.now);
   writeFileSync(join(repo, PIN_FILE), JSON.stringify(makePin(repo, 'one-pass-toy', out, today)));
   assert.equal(await word('instead', {}), 'check', 'one that does not start');
+});
+
+test('with SISO_LIVE=1 any tool gets the pinned program to ask, and nothing when there is none', async (t) => {
+  const before = process.env['SISO_LIVE'], { repo, ways } = small(t);
+  t.after(() => { if (before === undefined) delete process.env['SISO_LIVE']; else process.env['SISO_LIVE'] = before; });
+  process.env['SISO_LIVE'] = '1';
+  const got = await onePass(repo, null, ways);
+  assert.equal(await liveBin(repo, ways), 'bin' in got ? got.bin : 'none');
+  put(repo, { [PIN_FILE]: '{}' });
+  assert.equal(await liveBin(repo, ways), null);
 });
 
 test('a STALE binary is not used: a rule, a tool it stands in for, or the way a tool is called has changed since', async (t) => {
