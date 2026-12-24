@@ -1,5 +1,5 @@
 // The memory of this machine, for any program: "is this answer still true, and give it to me". The program behind it (siso-live) is
-// one resident process a user, started by hand. An answer is kept with everything its maker saw of the disk, and given again wherever
+// one resident process a user. An answer is kept with everything its maker saw of the disk, and given again wherever
 // all of that is seen again, in this checkout or another. What else the answer depends on (the tool's version, its arguments, the
 // environment) belongs in `about`: two askers with the same `about` must mean the same work.
 // Off by default: SISO_LIVE=1 turns it on, and `onepass live serve` has to run (siso-check starts it). Without either the work is done:
@@ -37,7 +37,8 @@ export function eyesOn(root: string): { readonly eyes: Eyes; readonly saw: reado
     bytes: (p) => { const b = readFileSync(at(p)); saw.push(`bytes ${sha256(b)} ${p}`); return b; },
     there: (p) => { const yes = lstatSync(at(p), { throwIfNoEntry: false }) !== undefined; saw.push(`there ${yes ? 'yes' : 'no'} ${p}`); return yes; },
     names: (p) => {
-      const list = readdirSync(at(p), { withFileTypes: true }), lines = list.map((e) => Buffer.from(`${kindOf(e)} ${e.name}`)).toSorted(Buffer.compare);
+      const list = readdirSync(at(p), { withFileTypes: true });
+      const lines = list.map((e) => Buffer.from(`${kindOf(e)} ${e.name}`)).toSorted((x, y) => Buffer.compare(x, y));
       saw.push(`names ${sha256(Buffer.concat(lines.flatMap((l) => [l, Buffer.from('\n')])))} ${p}`);
       return list.map((e) => e.name).toSorted();
     },

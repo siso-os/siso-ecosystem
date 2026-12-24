@@ -6,7 +6,7 @@ callers ask it only with `SISO_LIVE=1`. When it is not there, the caller does th
 
 ## Is this answer still true?
 
-From TypeScript, `live.ts`:
+From TypeScript, `live.api.ts`:
 
 ```ts
 const bin = await liveBin(repo);

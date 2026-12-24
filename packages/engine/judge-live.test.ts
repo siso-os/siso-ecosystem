@@ -7,7 +7,7 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
-import { eyesOn, type Eyes } from './live.ts';
+import { eyesOn, type Eyes } from './live.api.ts';
 
 const HERE = import.meta.dirname, SECRETS = `--secrets=${join(HERE, 'gitleaks.toml')}`;
 type Say = (line: string) => void;

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { sha256 } from '../contract/contract.api.ts';
-import { liveBin, remembered } from './live.ts';
+import { liveBin, remembered } from './live.api.ts';
 
 /** A stand-in for the program that says what the test tells it to and writes down what it was asked. judge-live.test.ts tries the real one. */
 function standIn(t: TestContext, code: number, answer: string): { root: string; bin: string; asked: () => string[] } {
