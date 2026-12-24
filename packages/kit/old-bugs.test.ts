@@ -114,7 +114,7 @@ test('told to run no tests, a desk only reads the list and the lines it names; C
     const read = ['scars/no-plant BARE', 'scars/broken MOVED', 'scars/broken TWICE'];
     assert.deepEqual(names(oldBugsFor(dir, AT_A_DESK, true)), read);
     const ran = [...read, 'scars/missed HOLLOW'].toSorted();
-    for (const all of [oldBugsFor(dir, IN_CI, true, once), oldBugsFor(dir, AT_A_DESK, false, once)]) assert.deepEqual(names(all).toSorted(), ran);
+    for (const all of [oldBugsFor(dir, IN_CI, true, once), oldBugsFor(dir, AT_A_DESK, undefined, once)]) assert.deepEqual(names(all).toSorted(), ran);
   });
 });
 
