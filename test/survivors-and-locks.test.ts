@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createPrivateKey } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { recordScore } from '../test-support/harden.ts';
@@ -149,6 +149,14 @@ describe('prove-anti-forge: receipts a re-hash cannot refresh', () => {
   const opts = { tmp: '/tmp', tmpPrefix: 'harden-proof-copy-' };
   const feature = (): Feature => { const [f] = parseFeatures(FEATURES); assert.ok(f); return f; };
   const fresh = (): string => { const d = scratch('proof'); writeFiles(d, repoFiles); git(d, ['init', '-q', '-b', 'main']); return d; };
+  /** A repo with the plain receipt, minted once (three verifier runs) and copied for each case that starts from one. */
+  let plain: string | undefined;
+  const minted = (): string => {
+    if (plain === undefined) { plain = fresh(); mint(plain, feature(), opts); }
+    const d = scratch('proof');
+    cpSync(plain, d, { recursive: true });
+    return d;
+  };
   const receiptFile = (repo: string): string => join(repo, RECEIPT_DIR, 'math.add.json');
   const readReceipt = (repo: string): Record<string, unknown> => { const v = parseJson(readFileSync(receiptFile(repo), 'utf8')); assert.ok(isRecord(v)); return v; };
   /** The audit's forgery, adapted to v3 receipts: re-hash the covered files into every receipt. No verifier runs. */
@@ -181,8 +189,7 @@ describe('prove-anti-forge: receipts a re-hash cannot refresh', () => {
   });
 
   test('proof snapshots exclude generated outputs and share input digests only for one read-only pass', () => {
-    const repo = fresh();
-    mint(repo, feature(), opts);
+    const repo = minted();
     writeFiles(repo, { '.out/add.ts': 'generated', 'coverage/add.ts': 'report', 'scratch/add.ts': 'temporary' });
     const files = walk(repo);
     assert.deepEqual(files.filter(f => f.endsWith('/add.ts')), ['src/add.ts']);
@@ -194,8 +201,7 @@ describe('prove-anti-forge: receipts a re-hash cannot refresh', () => {
   });
 
   test('SCAR-005: the 6-line re-hash forgery is red: v1 accepted it, v3 refuses it offline', async () => {
-    const repo = fresh();
-    mint(repo, feature(), opts);
+    const repo = minted();
     writeFileSync(join(repo, 'src', 'add.ts'), 'export const add = (a: number, b: number): number => a + b + 1;\n');
     results['stale'] = verdictOf(repo);
     assert.match(results['stale'], /stale/);
@@ -271,8 +277,7 @@ describe('prove-anti-forge: receipts a re-hash cannot refresh', () => {
   });
 
   test('hash-only receipts, skips, surviving mutants and edited outputs are all red', () => {
-    const repo = fresh();
-    mint(repo, feature(), opts);
+    const repo = minted();
     const out = join(repo, RECEIPT_DIR, 'math.add', 'run-1.tap');
     writeFileSync(out, `${readFileSync(out, 'utf8')}# edited\n`);
     results['edited-output'] = verdictOf(repo);
