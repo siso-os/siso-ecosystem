@@ -199,5 +199,6 @@ describe('its clean runs, for a prover that counts them', () => {
     const r = await call({}, [...args, '--cache-dir', join(tmp, 'clean-3'), '--only', 'W1', '--mode', 'clone']);
     rmSync(left);
     assert.equal((JSON.parse(r.stdout) as Clean).clean.tree, null);
+    assert.deepEqual(readdirSync(join(tmp, 'clean-3')).filter((f) => f !== 'node-compile-cache'), [], 'nor does it keep the verdict');
   });
 });

@@ -54,7 +54,7 @@ async function prove(d: string, ...args: (string | (() => number) | { readonly l
     const mutants = only.split(',').map((id) => {
       const m = all.find((x) => x.id === id), planted = (p: string): string => (p === m?.file ? read(p).replace(m.search, m.replace) : read(p));
       const caught = m !== undefined && !testsIn(m.test).every((p) => passes(p, planted));
-      return { id, status: caught ? 'KILLED' : 'SURVIVED', reason: 'told', tail: 'the last lines of its run' };
+      return { id, status: caught ? 'KILLED' : 'SURVIVED', reason: 'told', durationMs: 3, tail: 'the last lines of its run' };
     });
     const K = mutants.filter((m) => m.status === 'KILLED').map((m) => m.id);
     const runs = [...new Set(only.split(',').map((id) => pinTap(all.find((x) => x.id === id)?.test ?? '')))].map((c) => {
@@ -103,10 +103,14 @@ describe('siso-prove: the one prover', () => {
     assert.deepEqual([one.status, verifierRuns(one.cmds)], [0, 1]);
     assert.equal(receiptOf(d).runs.length, 2);
     const other = { test: 'node --test other.test.ts', exit: 0, harnessOk: true, tests: 1 };
-    for (const clean of [{ tree: 'another' }, { tree: null }, { node: 'v1.0.0' }, { runs: [] }, { runs: [other] }]) {
+    assert.equal(receiptOf(d).ms, 5, 'both clean runs and the planted mistake: 1 + 1 + 3');
+    const tree = 'the tree changed during the proofs', command = 'it did not run that command';
+    const cases = [[{ tree: 'another' }, tree], [{ tree: null }, tree], [{ node: 'v1.0.0' }, 'another node'], [{ runs: [] }, command],
+      [{ runs: [other] }, command]] as const;
+    for (const [clean, why] of cases) {
       const r = await prove(d, { clean });
       assert.deepEqual([r.status, verifierRuns(r.cmds)], [0, 2], JSON.stringify(clean));
-      assert.match(r.stdout, /^1 of 1 verifiers ran again, the mutation run's clean run does not count: /m);
+      assert.ok(r.stdout.startsWith(`1 of 1 verifiers ran again, the mutation run's clean run does not count: ${why}\n`), r.stdout);
     }
   });
   test('RED: green once and red once is unproven and not run again until green; a run that skipped a test is not green', async (t) => {

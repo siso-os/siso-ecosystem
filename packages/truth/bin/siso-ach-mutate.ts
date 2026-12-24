@@ -470,7 +470,7 @@ try {
   if (cache && cacheDir !== null && killedBy.size > 0) pending.push([join(cacheDir, 'killers.json'), `${JSON.stringify(cache.killers, null, 2)}\n`]);
   cacheAllSha = cache?.allSha ?? null;
   for (const [cmd, b] of baseline) {
-    cleanRuns.push({ test: cmd, exit: b.r.timedOut || b.r.error ? null : b.r.status, harnessOk: b.harness.ok, tests: b.harness.counts?.tests ?? null,
+    cleanRuns.push({ test: cmd, exit: b.r.status, harnessOk: b.green, tests: b.harness.counts?.tests ?? null,
       durationMs: Math.round(b.r.durationMs), ...(b.green ? {} : { tail: failTail(b.r.out) }) });
   }
 } finally {
