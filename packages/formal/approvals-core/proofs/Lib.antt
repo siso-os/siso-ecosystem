@@ -1,0 +1,42 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Rattle.approvals.crate.needs use place-returns-then-approvers-who-clause-is_there-goal, place-loop-i-preserved-goal
+from Rattle.approvals.specs use nowhere
+from native.List use get_or, get_elem?, get_elem?-eq-get_or
+from RattleGenerated.Prelude use List, Some, length, ℕ, inl, inr, ◌≢◌, ◌<◌, ◌≤◌, ◌+◌, ◌≡◌, ◌⊎◌
+from native.Decide use dec_lt
+from std.Path use subst, ◌∙◌
+
+pub same_or : (a b : ℕ) → (a ≡ b) ⊎ (a ≢ b)
+same_or a b = elim (dec_lt a b) [
+    | yes less ↦ inr (λ e. omega (less, e))
+    | no h ↦ elim (dec_lt b a) [
+        | yes more ↦ inr (λ e. omega (more, e))
+        | no k ↦ inl (omega (h, k))
+      ]
+  ]
+
+-- What a reading of place i gave is what stands there.
+pub reads : (l : List ℕ) (i v : ℕ) → i < length l → get_elem? l i ≡ Some v → get_or l i 0 ≡ v
+reads l i v inside is = grind (get_elem?-eq-get_or l 0 inside)
+
+pub one_more : (l : List ℕ) (i who : ℕ) → get_or l i 0 ≢ who → nowhere l i who → nowhere l (i + 1) who
+one_more l i who here before j small = elim (same_or i j) [
+    | inl e ↦ subst (λ x. get_or l x 0 ≢ who) e here
+    | inr ne ↦ before j (omega (small, ne))
+  ]
+
+pub place-returns-then-approvers-who-clause-is_there {𝓁} : place-returns-then-approvers-who-clause-is_there-goal {𝓁}
+place-returns-then-approvers-who-clause-is_there known =
+  λ inside. reads known.args.approvers.now _ _ inside known.element-approvers.is ∙ known.if-approvers-who.is
+
+pub place-loop-i-preserved {𝓁} : place-loop-i-preserved-goal {𝓁}
+place-loop-i-preserved known =
+  let l : List ℕ = known.args.approvers.now in
+  let here : known.loop-i.i < length l = omega (known.loop-i-test.is, known.len.ensures.value) in
+  let next : known.i.result ≡ known.loop-i.i + 1 = known.i.is in
+  let value : get_or l known.loop-i.i 0 ≡ known.element-approvers.value = reads l _ _ here known.element-approvers.is in
+  let other : get_or l known.loop-i.i 0 ≢ known.args.who = λ e. known.if-approvers-who.is (grind (value, e)) in
+  ( omega (next, here), rw next (one_more l known.loop-i.i known.args.who other known.loop-i.invariant.1) )
