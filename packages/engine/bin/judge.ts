@@ -1,14 +1,14 @@
 #!/usr/bin/env node
-// judge: what a fresh build of the engine must do, on small trees with planted mistakes. node packages/engine/judge.ts <onepass>
+// judge: what a fresh build of the engine must do, on small trees with planted mistakes. node packages/engine/bin/judge.ts <onepass>
 // The workflow that makes the binaries runs it on each kind of machine, before anything is pinned.
 // Exit: 0 every line ok, 1 one is wrong, 2 bad usage.
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { writeFileWhole } from '../contract/contract.api.ts';
+import { writeFileWhole } from '../../contract/contract.api.ts';
 
-const HERE = import.meta.dirname, RULES = join(HERE, '../lint/ast-grep/rules'), SECRETS = join(HERE, 'gitleaks.toml');
+const HERE = import.meta.dirname, RULES = join(HERE, '../../lint/ast-grep/rules'), SECRETS = join(HERE, '../gitleaks.toml');
 const GOOD = `id: no-sync-read
 language: typescript
 message: a sync read stops every other request; use readFile

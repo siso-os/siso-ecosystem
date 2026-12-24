@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 // judge-live: what the memory of a fresh build must do. Every answer it gives is held against the same program working from zero.
-//   node packages/engine/judge-live.ts <onepass> [rounds] [seed]
+//   node packages/engine/bin/judge-live.ts <onepass> [rounds] [seed]
 // First the changes a memory could miss, one by one, on a copy of this repo; then random work and random changes for recall and keep.
 // Exit: 0 every line ok, 1 one is wrong, 2 bad usage.
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { eyesOn, type Eyes } from './live.ts';
+import { eyesOn, type Eyes } from '../live.ts';
 
-const HERE = import.meta.dirname, SECRETS = `--secrets=${join(HERE, 'gitleaks.toml')}`;
+const HERE = join(import.meta.dirname, '..'), SECRETS = `--secrets=${join(HERE, 'gitleaks.toml')}`;
 type Say = (line: string) => void;
 interface Said { readonly code: number | null; readonly out: string; readonly err: string }
 interface Server { readonly ask: (args: readonly string[], input?: string) => Said; readonly stop: () => void; readonly kill: () => Promise<void> }

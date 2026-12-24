@@ -154,6 +154,36 @@ test('private terms come from a deny file outside the repo: whole word, case and
   assert.equal(run(dir).status, 0, 'without the deny file the repo is clean')
 })
 
+test('accept.txt beside the private list excuses a private word in an old commit message, and nothing newer', (t) => {
+  const dir = repo(t, 'old-words', {}), priv = makeTmp(t, 'oss-private'), deny = join(priv, 'deny.txt'), accept = join(priv, 'accept.txt')
+  writeFileSync(deny, 'globex\n')
+  const commit = (...lines: string[]): string => {
+    git(dir, 'commit', '-q', '--allow-empty', '-m', lines.join('\n'))
+    return git(dir, 'rev-parse', 'HEAD').trim()
+  }
+  const old = commit('fix: a typo', '', 'Seen at Globex.')
+  const before = process.env['SISO_OSS_DENY_FILE']
+  t.after(() => { if (before === undefined) delete process.env['SISO_OSS_DENY_FILE']; else process.env['SISO_OSS_DENY_FILE'] = before })
+  process.env['SISO_OSS_DENY_FILE'] = deny
+  const where = (): string[] => run(dir).report.findings.map((f) => `${f.rule} ${f.where}:${f.line}`)
+  assert.deepEqual(where(), [`private-term commit ${old.slice(0, 12)} message:3`])
+  writeFileSync(accept, `# settled\n${old}:3\n${'0'.repeat(12)}:1\n`)
+  const ok = run(dir)
+  assert.deepEqual([ok.status, ok.report.accepted, ok.report.findings], [0, 1, []], 'an entry for another repo is not stale')
+  writeFileSync(accept, `${old.slice(0, 12)}:1\n`)
+  assert.equal(where().length, 1, 'another line of the same commit is not excused')
+  writeFileSync(accept, `${old.slice(0, 12)}:3\n`)
+  const later = commit('fix: another', '', 'Seen at Globex.')
+  assert.deepEqual(where(), [`private-term commit ${later.slice(0, 12)} message:3`], 'a new commit with the same private word is red')
+  git(dir, 'reset', '-q', '--hard', old)
+  put(dir, { 'docs/a.md': 'one\ntwo\nGlobex\n' })
+  git(dir, 'add', '-A')
+  git(dir, 'commit', '-q', '-m', 'docs')
+  assert.deepEqual(where(), ['private-term docs/a.md:3'], 'and so is the word in a file')
+  writeFileSync(accept, 'everything\n')
+  assert.equal(oss.main([dir], { out: () => {}, err: () => {} }), 2, 'a line it cannot read excuses nothing')
+})
+
 test('--accept excuses only the history findings it lists: a stale entry, a new leak and a tree finding still fail', (t) => {
   const dir = repo(t, 'accept', { 'docs/a.md': 'Built for the Globex rollout.\n' })
   writeFileSync(join(dir, 'docs', 'a.md'), 'clean\n')

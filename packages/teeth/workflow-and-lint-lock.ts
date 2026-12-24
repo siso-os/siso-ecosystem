@@ -569,12 +569,16 @@ function disabledJobs(file: string, text: string, jobs: ReturnType<typeof workfl
     if (name === 'certify-assemble') return `\${{ !cancelled() && needs.plan.result == 'success' && ${certifying} }}`;
     return name.startsWith('certify-') ? `\${{ ${certifying} }}` : null;
   };
+  const queued = /^on:\n  merge_group:$/m.test(text);
   for (const j of jobs) {
     const cond = fieldValue(j.fields, 'if');
     if (cond === null) continue;
     if (j.name === 'proofs') {
+      // The merge queue proves the commit that main then gets; without a queue the push is the only proof of it.
+      if (cond === "github.event_name != 'push'" && queued) continue;
       out.push(finding('workflow-lock', 'workflow/job-disabled', file, j.line,
-        `job proofs runs only \`if: ${cond}\`: some change merges with a feature unproven.`, 'drop the condition: every event proves every feature.'));
+        `job proofs runs only \`if: ${cond}\`: some change merges with a feature unproven.`,
+        "drop the condition, or with a merge queue use `if: github.event_name != 'push'`: every road to main proves every feature."));
       continue;
     }
     const mine = own(j.name);
@@ -588,7 +592,7 @@ function disabledJobs(file: string, text: string, jobs: ReturnType<typeof workfl
     const gating = j.name === fastName || j.name === 'mutants' || j.name === 'mutation-score';
     const pr = gating ? "github.event_name == 'pull_request'" : "github.event_name != 'pull_request'";
     const queue = gating ? " || github.event_name == 'merge_group'" : " && github.event_name != 'merge_group'";
-    const want = /^on:\n  merge_group:$/m.test(text) ? pr + queue : pr;
+    const want = queued ? pr + queue : pr;
     if (cond !== want) {
       out.push(finding('workflow-lock', 'workflow/job-disabled', file, j.line, `job ${j.name} runs only \`if: ${cond}\`: a constant or narrowed condition switches the job off.`, `use \`if: ${want}\` or drop the condition.`));
     }
