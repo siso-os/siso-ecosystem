@@ -248,7 +248,7 @@ test('runPreflight plans real repo verify.yml fast, deduplicates, emits executab
   assert.equal(realPlan.exitCode, EXIT_OK);
   assert.equal(realPlan.deopt, false);
   assert.equal(realPlan.deoptReason, null);
-  assert.deepEqual(realPlan.workflows, ['live-types.yml', 'one-pass.yml', 'proved-cores.yml', 'verify.yml']);
+  assert.deepEqual(realPlan.workflows, ['live-types.yml', 'one-pass.yml', 'proved-cores.yml', 'proved-skip-core.yml', 'verify.yml']);
   assert.deepEqual(
     realPlan.steps.map((s) => s.category),
     ['typecheck', 'lint', 'doc-links'], // the ast-grep scan is a step of siso-check --pr

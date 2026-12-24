@@ -1,0 +1,31 @@
+pub mod Meaning
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use
+    at_back, at_bound, at_front, at_set, at_set_other, at_set_same, at_take, drop_next, has_some,
+    swap_permutes, take_next
+from native.List use
+    elements, get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or, lengths, replicate, set
+from std.List use Perm, append-nil, append_assoc, map, reverse
+use std.List.Perm
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- Is any of these not zero?
+abbrev pub some_nonzero : List ℕ → Bool
+some_nonzero [] = false
+some_nonzero (x ∷ rest) = not (eqb x 0) || some_nonzero rest
+
+-- The state (the second 32 bytes) of each of the next `count` rows of 64 is known.
+abbrev pub all_known : ℕ → List ℕ → Bool
+all_known zero _ = true
+all_known (suc count) rows = some_nonzero (take 32 (drop 32 rows)) && all_known count (drop 64 rows)
+
+-- Two records are the same bytes: a 1, then at least one whole row of 64, each with a known state.
+abbrev pub Plain : List ℕ → List ℕ → Type 0
+Plain kept now = (kept ≡ now) × (count : ℕ) × (length kept ≡ 65 + 64 * count) × (get_elem? kept 0 ≡ Some 1)
+    × (all_known (count + 1) (drop 1 kept) ≡ true)
+
