@@ -24,7 +24,7 @@ import { NoEngine } from '../../scan/scan.api.ts';
 import { applyHeld } from '../held.ts';
 import { formatText, toJson } from '../report.ts';
 import { isTier, tierBelow, trustTier } from '../tier.ts';
-import { runV2 } from '../v2/engine.ts';
+import { runV2, type V2Result } from '../v2/engine.ts';
 import { together } from '../v2/file-pass.ts';
 import { appendRuleEvents } from '../v2/rule-events.ts';
 import { formatFinding as formatV2, type Finding as V2Finding } from '../v2/types.ts';
@@ -52,6 +52,14 @@ function takeHeld(root: string, checked: CheckResult, v2: readonly V2Finding[], 
   const r: CheckResult = { ...checked, findings: checked.findings.filter((f) => open.has(f)), comparison: { ...checked.comparison, regressions },
     exitCode: checked.write ? checked.exitCode : regressions.length ? 1 : 0 };
   return { r, old, v2Raw: v2.filter((f) => open.has(f)), heldCount: old.held ? { held: old.held } : {} };
+}
+
+/** Who read the files, in one line. A file that had to go to ast-grep is the slow way back, so it is said in capitals. */
+function whoRead(result: Pick<V2Result, 'read'> | null | undefined): string {
+  if (!result) return '';
+  const { read } = result;
+  const slow = read.astGrep ? `SLOW: ${read.astGrep} went to ast-grep` : 'none went to ast-grep';
+  return `one-pass engine: read ${read.engine} file(s), any other is as an earlier run read it; ${slow}; oxlint read ${read.oxlint}\n`;
 }
 
 export async function main(argv: readonly string[]): Promise<number> {
@@ -122,7 +130,7 @@ export async function main(argv: readonly string[]): Promise<number> {
   const scoped = writeMode ? null : changed;
   const run = withV2 ? together() : null;
   const v1 = check(root, config, {
-    today, ...paths, ...(run ? { read: run.read } : {}),
+    today, ...paths, ...(run ? { read: run.read, listed: run.listed } : {}),
     ...(full && changed && !writeMode ? { reportPaths: changed } : {}),
     ...(baseline !== undefined ? { baseline: resolve(baseline) } : {}),
     ...(writeMode ? { writeBaseline: writeMode } : {}),
@@ -192,6 +200,7 @@ export async function main(argv: readonly string[]): Promise<number> {
       const held = v2Baselined ? `, ${v2Baselined} baselined` : '';
       process.stdout.write(`${failed ? 'FAIL' : 'PASS'} v2: ${v2Hard.length} error(s)${held}, ${v2Soft.length} warning(s)\n`);
     }
+    process.stdout.write(whoRead(result));
     for (const line of old.lines) process.stdout.write(`${line}\n`);
     const held = (baselinedHard ? `, ${baselinedHard} baselined hard` : '') + old.beside;
     const floorText = belowFloor ? `; below the floor ${floor}` : '';

@@ -8,13 +8,15 @@ import { lineAt, lineStarts } from './lex.ts';
 import { pass, type Ask, type Said } from './pass.ts';
 import { createResolver } from './resolve.ts';
 import type { Resolver } from './resolve.ts';
-import { walk } from './walk.ts';
+import { listedBut, walk } from './walk.ts';
 /** Gets the engine's answers. A caller with questions of its own about the same files puts them into the same run. */
 export type Reader = (asks: readonly Ask[], spec: ScanSpec) => Promise<ReadonlyMap<string, Said>>;
 export interface ScanOptions {
   readonly spec: ScanSpec;
   readonly exclude?: readonly string[];
   readonly read?: Reader;
+  /** Every file that is not ignored, in order, when somebody has listed them already; null when not. */
+  readonly listed?: Promise<readonly string[] | null>;
 }
 export interface ScanTimings {
   readonly walkMs: number;
@@ -50,7 +52,7 @@ function claimHits(text: string, spec: ScanSpec, may: readonly number[]): Fact[]
 
 export async function scan(root: string, options: ScanOptions): Promise<ScanResult> {
   const t0 = performance.now(), { spec } = options;
-  const listed = walk(root, { exclude: options.exclude ?? [] });
+  const exclude = options.exclude ?? [], given = await options.listed, listed = given ? listedBut(given, exclude) : walk(root, { exclude });
   const t1 = performance.now();
   const testRe = new RegExp(spec.testPattern), isPure = globMatcher(spec.pureGlobs), skipped = globMatcher(spec.claimSkip, true);
   const asks: (Ask & { readonly kind: FileKind })[] = [];

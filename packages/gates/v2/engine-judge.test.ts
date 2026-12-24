@@ -57,7 +57,13 @@ async function both(repo: string): Promise<Judged> {
   const without = (list: readonly string[]): Set<string> => { const left = new Set(list); return new Set(files.filter((f) => !left.has(f))); };
   const clean = without(asked.astGrep), oxClean = without(asked.oxlint), fileOf = (row: string): string => row.replace(/:\d+ \S+$/, '');
   const plain = astGrep(repo, files), { v2: ox } = await lintOwnersSplit(repo, { astGrep: [], oxlint: files });
-  assert.deepEqual([...plain].filter((r) => clean.has(fileOf(r))), [], 'ast-grep was not asked about a file with a match');
+  // What the engine says in ast-grep's place is what ast-grep says, word for word, no match more and none less.
+  const rows = async (list: { readonly astGrep: readonly string[]; readonly worded: typeof asked.worded }): Promise<string[]> => {
+    const { v2, kit: rest } = await lintOwnersSplit(repo, { ...list, oxlint: [] });
+    return [...v2, ...rest].map((f) => JSON.stringify(f)).toSorted();
+  };
+  const [byTool, byEngine] = await Promise.all([rows({ astGrep: [...clean], worded: [] }), rows({ astGrep: [], worded: asked.worded })]);
+  assert.deepEqual(byEngine, byTool, 'the engine and ast-grep differ on a file that ast-grep is not asked about');
   assert.deepEqual(ox.filter((f) => oxClean.has(f.file)), [], 'oxlint was not asked about a file with a finding');
   const unread = new Set(told.filter((m) => m[1] === 'parse').map((m) => m[2] ?? ''));
   const seen = new Set(told.filter((m) => m[4]?.startsWith('one-pass-read-')).map((m) => m[2] ?? ''));
@@ -116,6 +122,8 @@ const PLACES: Readonly<Record<string, readonly [ext: string, place: (file: strin
   'after a comment that never ends': ['ts', (f, b) => `${f}\n/* open\n${b}\n`],
   'with CRLF': ['ts', (f, b) => `${f}\n${b}\n`.replaceAll(/\r?\n/g, '\r\n')],
   'after a BOM': ['ts', (f, b) => `\uFEFF${b}\n${f}`],
+  'under a comment that silences all': ['ts', (f, b) => `${f}\n// ast-grep-ignore\n${b}\n${b}\n`],
+  'under a comment that silences others': ['ts', (f, b) => `${f}\n// ast-grep-ignore: no-such-rule, v2-double-cast\n${b}\n${b} // ast-grep-ignore\n`],
   'on a very long line': ['ts', (_, b) => `const long = '${'x'.repeat(120_000)}'; ${wrapped(b)}; /* ${'y'.repeat(120_000)} */ ${wrapped(b)};\n`],
 };
 
@@ -142,6 +150,14 @@ test('a thousand planted mistakes, every rule, in odd places: none is missed', a
   }
   execFileSync('git', ['init', '-q'], { cwd: repo });
   execFileSync('git', ['add', '-A'], { cwd: repo });
+  // The door for any `ast-grep scan` says the same as ast-grep by itself, on all of it.
+  const scan = ['scan', '-c', join(kit, 'sgconfig.yml'), '--report-style', 'short', 'planted'];
+  const big = { cwd: repo, encoding: 'utf8', maxBuffer: 1 << 30 } as const;
+  const itself = spawnSync(resolveBin(kit, 'ast-grep'), scan, big);
+  const door = spawnSync(process.execPath, [join(kit, 'packages/gates/bin/siso-ast-grep.ts'), ...scan], big);
+  const lines = (s: string): string[] => s.split('\n').toSorted();
+  assert.match(door.stderr, /^siso-ast-grep: \d+ of \d+ file\(s\) for ast-grep to read\n/);
+  assert.deepEqual([door.status, lines(door.stdout)], [1, lines(itself.stdout)]);
   const { plain, unread, ox } = await both(repo), hits = new Set([...[...plain].map((r) => r.replace(/:\d+ /, ' ')), ...ox.map((f) => `${f.file} ${f.rule}`)]);
   const found = [...planted].filter(([f, p]) => hits.has(`${f} ${p.rule}`));
   const by = (list: readonly string[]): Record<string, number> =>

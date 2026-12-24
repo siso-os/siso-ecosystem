@@ -804,6 +804,7 @@
    "paths": [
     "bin/siso-kit.ts",
     "bin/siso-kit.test.ts",
+    "bin/siso-kit-tools.test.ts",
     ".gitattributes",
     ".agents/hooks/*.sh",
     "tsconfig.json",
@@ -817,7 +818,8 @@
    "verifier": [
     "node",
     "--test",
-    "bin/siso-kit.test.ts"
+    "bin/siso-kit.test.ts",
+    "bin/siso-kit-tools.test.ts"
    ],
    "planted": [
     {
@@ -1084,12 +1086,14 @@
    "id": "tools.oss-check",
    "paths": [
     "bin/siso-oss-check.ts",
-    "bin/siso-oss-check.test.ts"
+    "bin/siso-oss-check.test.ts",
+    "bin/siso-oss-check-git.test.ts"
    ],
    "verifier": [
     "node",
     "--test",
-    "bin/siso-oss-check.test.ts"
+    "bin/siso-oss-check.test.ts",
+    "bin/siso-oss-check-git.test.ts"
    ],
    "planted": [
     {
@@ -1210,12 +1214,14 @@
    "id": "deploy.pull-deploy",
    "paths": [
     "packages/deploy/pull-deploy.ts",
-    "packages/deploy/pull-deploy.test.ts"
+    "packages/deploy/pull-deploy.test.ts",
+    "packages/deploy/pull-deploy-real.test.ts"
    ],
    "verifier": [
     "node",
     "--test",
-    "packages/deploy/pull-deploy.test.ts"
+    "packages/deploy/pull-deploy.test.ts",
+    "packages/deploy/pull-deploy-real.test.ts"
    ],
    "planted": [
     {
@@ -1507,12 +1513,14 @@
    "id": "db.sql-typegen",
    "paths": [
     "packages/db/sql-typegen.ts",
-    "test/sql-typegen.test.ts"
+    "test/sql-typegen.test.ts",
+    "test/sql-typegen-real.test.ts"
    ],
    "verifier": [
     "node",
     "--test",
-    "test/sql-typegen.test.ts"
+    "test/sql-typegen.test.ts",
+    "test/sql-typegen-real.test.ts"
    ],
    "planted": [
     {
@@ -2758,12 +2766,14 @@
     "packages/packs/day-zero.ts",
     "packages/packs/templates/day0.test.ts.tpl",
     "packages/kit/kit.ts",
-    "packages/ui-recipes/emit-ui.ts"
+    "packages/ui-recipes/emit-ui.ts",
+    "packages/packs/packs-births.test.ts"
    ],
    "verifier": [
     "node",
     "--test",
     "packages/packs/packs.test.ts",
+    "packages/packs/packs-births.test.ts",
     "packages/packs/horizontal-physics.test.ts"
    ],
    "planted": [
@@ -2926,14 +2936,18 @@
     "packages/race/serve.ts",
     "packages/race/race.test.ts",
     "packages/race/race.core.test.ts",
-    "packages/race/count.test.ts"
+    "packages/race/count.test.ts",
+    "packages/race/race-runs.test.ts",
+    "packages/race/count-runs.test.ts"
    ],
    "verifier": [
     "node",
     "--test",
     "packages/race/race.core.test.ts",
     "packages/race/count.test.ts",
-    "packages/race/race.test.ts"
+    "packages/race/race.test.ts",
+    "packages/race/count-runs.test.ts",
+    "packages/race/race-runs.test.ts"
    ],
    "planted": [
     {
