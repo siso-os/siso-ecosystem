@@ -1,7 +1,7 @@
 // What gates v2 learns of each file from one run of the engine, and which files ast-grep still has to read.
 //   TZ=UTC node --test packages/gates/v2/file-pass.test.ts
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -62,4 +62,29 @@ test('a number in prose without a source, and a waiver, are reported on their ow
     [['docs/unsourced-number', 3, 'error', 'rewrite', 'packages/scan/unsourced.ts']]);
   assert.match(md?.jsFindings[0]?.message ?? '', /10x/);
   assert.deepEqual(ts?.exemptions.map((e) => [e.rule, e.line]), [['types/explicit-any', 3]]);
+});
+
+test('a live host is found in code and settings, and not in the files whose business it is to name it', async () => {
+  const text = '{ "at": "live.example.test" }\n', own = ['gates.config.json', 'siso.project.json', 'kit.lock', 'corpus/RETIRED-CLAIMS.json'];
+  const { files } = await passOver(Object.fromEntries([...own, 'deploy.json', 'notes.txt'].map((f) => [f, text])), { liveHosts: ['live.example.test'] });
+  assert.deepEqual(files.filter((f) => f.jsFindings.length > 0).map((f) => f.file), ['deploy.json']);
+  assert.deepEqual((await passOver({ 'deploy.json': text })).files[0]?.jsFindings, []);
+});
+
+test('a number in the comment of a program is no claim of a document', async () => {
+  const { files } = await passOver({ 'a.ts': '// It is 10x faster than before.\nexport const a = 1;\n' });
+  assert.deepEqual(files[0]?.jsFindings, []);
+});
+
+test('without a listener the way back to ast-grep is said on stderr, and no folder is left behind', async (t) => {
+  const dir = folder(t), tmp = folder(t), was = process.env['TMPDIR'], said: string[] = [];
+  writeFileSync(join(dir, 'a.yml'), `${good}rewriters:\n  - id: x\n`);
+  const write = t.mock.method(process.stderr, 'write', (line: string) => { said.push(line); return true; });
+  const known = folder(t);
+  writeFileSync(join(known, 'a.yml'), good);
+  process.env['TMPDIR'] = tmp;
+  try { for (const d of [dir, known]) await passOver({ 'a.ts': 'export const a = 1;\n' }, { ruleDirs: [d] }); }
+  finally { write.mock.restore(); if (was === undefined) delete process.env['TMPDIR']; else process.env['TMPDIR'] = was; }
+  assert.match(said.join(''), /^gates: ast-grep reads every file, because the engine does not know its rules: .*rewriters.*\n$/);
+  assert.deepEqual(readdirSync(tmp), []);
 });

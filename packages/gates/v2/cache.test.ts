@@ -207,14 +207,22 @@ test('gates-v2 incremental cache: warm matches cold, single-file edit invalidate
     '// siso-exempt(types/explicit-any): reason="testing exemption cache round-trip" expires=2027-01-10\n'
     + 'export const add = (a: any, b: number): number => a + b;\n');
   const ex1 = await runV2({ repo, today, env, includeKitAstGrep: true });
+  const packs = (): number => readdirSync(cacheDir, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.pack.json')).length;
+  const learned = packs();
   const ex2 = await runV2({ repo, today, env, includeKitAstGrep: true });
   assert.equal(ex1.exemptions.length, 1);
   assert.deepEqual(ex2.exemptions, ex1.exemptions);
+  assert.equal(packs(), learned, 'an answer for this day only is found again on the same day');
   assert.deepEqual(ex2.findings, ex1.findings);
 
   // SISO_GATES_NO_CACHE=1 produces exact same findings as cached run.
   const noCache = await runV2({ repo, today, env: { ...env, SISO_GATES_NO_CACHE: '1' }, includeKitAstGrep: true });
   assert.deepEqual(noCache.findings, ex2.findings);
+  for (const off of [{ noCache: true }, { env: { ...env, SISO_GATES_NO_CACHE: '1' } }, { env: { ...env, SISO_DOCTOR_NO_CACHE: '1' } }]) {
+    rmSync(cacheDir, { recursive: true, force: true });
+    await runV2({ repo, today, env, ...off });
+    assert.equal(existsSync(cacheDir), false, 'a run without the cache neither reads nor fills it');
+  }
   assert.equal(readFileSync(join(repo, 'src/index.ts'), 'utf8').includes('add'), true);
 });
 
@@ -248,7 +256,7 @@ test('packs: when there is no room for all, what a run asked for stays and the o
     openPacks(dir).add(new Map([[key(n), { n }]]));
     for (const f of readdirSync(dir)) if (!had.has(f)) utimesSync(join(dir, f), 1000 + n, 1000 + n);
   }
-  const run = openPacks(dir, 6 * 74);
+  const run = openPacks(dir, 72 + 5 * 73); // just enough for six
   assert.deepEqual(run.get(key(0)), { n: 0 });
   run.add(new Map([[key(99), { n: 99 }]]));
   const now = openPacks(dir);
@@ -257,7 +265,7 @@ test('packs: when there is no room for all, what a run asked for stays and the o
 });
 
 test('tidy: a key no run used for a week goes, and so does the seventeenth; this one and anything else stay', (t) => {
-  const base = mkdtempSync(join(tmpdir(), 'v2-tidy-')), now = Date.now(), name = (n: number): string => n.toString(16).padStart(64, '0');
+  const base = mkdtempSync(join(tmpdir(), 'v2-tidy-')), now = Math.floor(Date.now() / 1000) * 1000, name = (n: number): string => n.toString(16).padStart(64, '0');
   t.after(() => { rmSync(base, { recursive: true, force: true }); });
   const make = (n: string, daysAgo: number): void => {
     mkdirSync(join(base, n)); writeFileSync(join(base, n, 'x.pack.json'), '');
@@ -268,6 +276,29 @@ test('tidy: a key no run used for a week goes, and so does the seventeenth; this
   tidy(join(base, name(16)), now);
   const left = new Set(readdirSync(base));
   assert.deepEqual([name(0), name(14), name(10), name(16), name(77), 'something-else'].map((n) => left.has(n)), [true, true, false, true, false, true]);
+});
+
+test('tidy: a key last used exactly a week ago stays', (t) => {
+  const base = mkdtempSync(join(tmpdir(), 'v2-week-')), now = 1_800_000_000_000, old = join(base, 'a'.repeat(64));
+  t.after(() => { rmSync(base, { recursive: true, force: true }); });
+  mkdirSync(old);
+  for (const [seconds, stays] of [[0, true], [1, false]] as const) {
+    utimesSync(old, now / 1000 - 7 * 86_400 - seconds, now / 1000 - 7 * 86_400 - seconds);
+    tidy(join(base, 'b'.repeat(64)), now);
+    assert.equal(existsSync(old), stays);
+  }
+});
+
+test('a rule of the kit says nothing of a file that git tracks and ignores: that it is tracked is its finding', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'v2-ignored-'));
+  t.after(() => { rmSync(root, { recursive: true, force: true }); });
+  const repo = makeRepo(root), files = ['src/seen.ts', 'src/built.ts'];
+  for (const f of files) writeFileSync(join(repo, f), SUSPECT);
+  execFileSync('git', ['add', '-A'], { cwd: repo });
+  writeFileSync(join(repo, '.gitignore'), 'src/built.ts\n');
+  const r = await runV2({ repo, today: '2026-12-10', noCache: true, includeKitAstGrep: true });
+  assert.deepEqual(r.trackedIgnored, ['src/built.ts']);
+  assert.deepEqual([...new Set(r.kitAstGrep.map((f) => f.file))], ['src/seen.ts']);
 });
 
 test('a second lane: every mistake planted after the first lane filled the cache is red, as without a cache', async (t) => {
