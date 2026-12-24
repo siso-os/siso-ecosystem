@@ -1,21 +1,25 @@
 // SPDX-License-Identifier: MIT
-// Catches: an IdempotencyLedger or RetryBudget that is not the proved one. ledger-core/ holds both in Rattle (room for two keys, any keys and
-// any order of events): proved that no key is applied twice unless it was forgotten after it finished, that a key that runs is never
-// forgotten, and that the budget stays between 0 and its capacity. Here the real code and the proved program answer the same 1,000 runs.
+// Catches: an IdempotencyLedger or RetryBudget that is not the proved one. ledger-core/ holds both in Rattle (room for two keys, any keys
+// and any order of events): proved that no key is applied twice unless it was forgotten after it finished, that a key that runs is never
+// forgotten, and that the budget stays between 0 and its capacity. Here the real code and the proved program answer the same runs.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { mapBounded } from '../contract/contract.api.ts'
 import { IdempotencyLedger, RetryBudget, type Idempotent } from '../contract/reliability.api.ts'
 
 /** sha256 of the proved program's answers to `RUNS`. Where it runs (Linux x64) it is asked again; elsewhere the code is held to this. */
 const PROVED = '210971b60acc6ebfad6e55e1e3a3124d8f00d2e624d6acd7ce640dea18aedc5c'
 const PROGRAM = process.platform === 'linux' && process.arch === 'x64' ? join(import.meta.dirname, 'ledger-core', 'ledger-linux-x64') : null
 const ROOM = 2, STEPS = 20, BUDGET = { capacity: 20, retryCost: 5, timeoutCost: 10, successRefund: 1 }
-const [BEGIN, COMMIT, CRASH, ACQUIRE] = [0, 1, 2, 3], WORDS = ['started', 'conflict', 'full', 'replayed', 'applied', 'crashed', 'granted', 'denied', 'refunded', 'nothing runs']
-type Word = 'started' | 'conflict' | 'full' | 'replayed' | 'applied' | 'crashed' | 'granted' | 'denied' | 'refunded' | 'nothing runs'
+const BEGIN = 0, COMMIT = 1, CRASH = 2, ACQUIRE = 3, SUCCEED = 4
+const WORDS = ['started', 'conflict', 'full', 'replayed', 'applied', 'crashed', 'granted', 'denied', 'refunded', 'nothing runs'] as const
+type Word = typeof WORDS[number]
 interface Ledger { run(key: string, request: unknown, effect: () => Promise<number>): Promise<Idempotent<number>>; readonly size: number }
+interface Effect { commit: (version: number) => void; crash: () => void; end: () => Promise<Idempotent<number> | null> }
 type Make = (onEvict: (key: string) => void) => Ledger
 const real: Make = (onEvict) => new IdempotencyLedger<number>({ maxKeys: ROOM, onEvict })
 
@@ -27,26 +31,28 @@ function runs(count: number, start: number): number[][] {
     return ((seed ^ (seed >>> 13)) >>> 0) % n
   }
   const step = (): number[] => {
-    const kind = [BEGIN, BEGIN, BEGIN, COMMIT, COMMIT, CRASH, ACQUIRE, 4][next(8)] ?? BEGIN
-    return [kind, kind === ACQUIRE ? 5 + 5 * next(2) : kind === 4 ? 5 * next(3) : 1 + next(3)]
+    const kind = [BEGIN, BEGIN, BEGIN, COMMIT, COMMIT, CRASH, ACQUIRE, SUCCEED][next(8)] ?? BEGIN
+    return [kind, kind === ACQUIRE ? 5 + 5 * next(2) : kind === SUCCEED ? 5 * next(3) : 1 + next(3)]
   }
   return Array.from({ length: count }, () => [1 + next(3), ...Array.from({ length: STEPS }, step).flat()])
 }
 const settled = async (): Promise<void> => { for (let i = 0; i < 8; i++) await Promise.resolve() }
 
-/** One run on the code, written as the program writes it: the word, the value, the keys held, the counted key's applies and evictions, the tokens. */
+/** One run on the code, written as the program writes it: word, value, keys held, the counted key's applies and evictions, tokens. */
 async function answers(run: readonly number[], make: Make): Promise<number[]> {
   const counted = run[0] ?? 0, budget = new RetryBudget(BUDGET), out: number[] = []
   let evicted = 0, applied = 0, version = 0
   const ledger = make((key) => { evicted += key === String(counted) ? 1 : 0 })
-  const open = new Map<number, { commit: (v: number) => void; crash: () => void; end: () => Promise<Idempotent<number> | null> }[]>()
+  const open = new Map<number, Effect[]>()
   const begin = async (key: number): Promise<[Word, number]> => {
-    let end: Idempotent<number> | null = null, hooks: { commit: (v: number) => void; crash: () => void } | null = null
-    const effect = (): Promise<number> => new Promise((commit, reject) => { hooks = { commit, crash: () => { reject(new Error('before the commit')) } } })
-    void ledger.run(String(key), { key }, effect).then((r) => { end = r }, () => {})
+    const ends: Idempotent<number>[] = [], started: Effect[] = []
+    const effect = (): Promise<number> => new Promise((commit, reject) => {
+      started.push({ commit, crash: () => { reject(new Error('before the commit')) }, end: async () => { await settled(); return ends[0] ?? null } })
+    })
+    void ledger.run(String(key), { key }, effect).then((r) => { ends.push(r) }, () => {})
     await settled()
-    if (hooks !== null) { open.set(key, [...open.get(key) ?? [], { ...(hooks as { commit: (v: number) => void; crash: () => void }), end: async () => { await settled(); return end } }]); return ['started', 0] }
-    const said = end as Idempotent<number> | null
+    if (started.length > 0) { open.set(key, [...open.get(key) ?? [], ...started]); return ['started', 0] }
+    const said = ends[0]
     if (said?.kind === 'replayed') return ['replayed', said.value]
     assert.equal(said?.kind, 'conflict')
     return [said?.kind === 'conflict' && said.error.includes('ledger full') ? 'full' : 'conflict', 0]
@@ -72,7 +78,7 @@ async function answers(run: readonly number[], make: Make): Promise<number[]> {
   return out
 }
 const RUNS = runs(1000, 20261224)
-const all = async (make: Make, asked = RUNS): Promise<number[][]> => Promise.all(asked.map((r) => answers(r, make)))
+const all = async (make: Make, asked = RUNS): Promise<number[][]> => mapBounded(asked, 8, (r) => answers(r, make))
 const digest = (rows: readonly number[][]): string => createHash('sha256').update(Buffer.from(rows.flat())).digest('hex')
 function proved(program: string, asked: readonly number[][]): number[][] {
   const { status, stdout } = spawnSync(program, [], { input: Buffer.from(asked.flat()), maxBuffer: 1 << 26 }), long = STEPS * 6
@@ -87,7 +93,8 @@ test('the ledger and the budget answer as the proved program does, and every ans
   if (PROGRAM !== null) {
     const more = runs(10_000, 5)
     for (const [asked, ours] of [[RUNS, got], [more, await all(real, more)]] as const) {
-      const apart = proved(PROGRAM, asked).flatMap((p, i) => p.join() === ours[i]?.join() ? [] : [`${String(asked[i])}: proved ${p.join()}, code ${String(ours[i])}`])
+      const apart = proved(PROGRAM, asked).flatMap((p, i) =>
+        p.join() === ours[i]?.join() ? [] : [`${String(asked[i])}: proved ${p.join()}, code ${String(ours[i])}`])
       assert.deepEqual(apart.slice(0, 3), [])
     }
     assert.equal(digest(proved(PROGRAM, RUNS)), PROVED)
@@ -117,8 +124,15 @@ const planted = (fault: 'no guard' | 'evicts what runs'): Make => (onEvict) => {
 }
 test('a ledger with no guard for a key that runs, and one that forgets such a key, are told apart from the proved program', async () => {
   for (const fault of ['no guard', 'evicts what runs'] as const) {
-    const got = await Promise.allSettled(RUNS.slice(0, 200).map((r) => answers(r, planted(fault))))
-    const right = await all(real, RUNS.slice(0, 200))
-    assert.ok(got.some((g, i) => g.status === 'rejected' || g.value.join() !== right[i]?.join()), fault)
+    const asked = RUNS.slice(0, 200), right = await all(real, asked)
+    const got = await mapBounded(asked, 8, (r) => answers(r, planted(fault)).catch(() => []))
+    assert.ok(got.some((g, i) => g.join() !== right[i]?.join()), fault)
   }
+})
+
+test('the Quint model that CI proves by induction has the numbers of the proved program', () => {
+  const model = readFileSync(join(import.meta.dirname, 'idempotency-ledger.qnt'), 'utf8')
+  const numbers = ['MAX_KEYS', 'CAPACITY', 'RETRY_COST', 'TIMEOUT_COST', 'SUCCESS_REFUND']
+    .map((name) => Number(new RegExp(`pure val ${name} = (\\d+)\\n`).exec(model)?.[1]))
+  assert.deepEqual(numbers, [ROOM, BUDGET.capacity, BUDGET.retryCost, BUDGET.timeoutCost, BUDGET.successRefund])
 })

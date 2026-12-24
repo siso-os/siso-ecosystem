@@ -67,17 +67,6 @@ export function requireTool(bin: string): string {
   throw new Error(`${bin} is MISSING on this host and the test needs it: install it (there is no optional or degraded path)`)
 }
 
-/** Quint, read-only: $QUINT, else this repo's pinned devDependency, else PATH. */
-export function findQuint(): string {
-  const env = process.env['QUINT']
-  if (env) return env
-  const pinned = join(ROOT, 'node_modules', '.bin', 'quint')
-  if (findOnPath(pinned) !== null) return pinned
-  const onPath = findOnPath('quint')
-  if (onPath !== null) return onPath
-  throw new Error('quint is MISSING: set QUINT=, or run npm ci')
-}
-
 /**
  * A committed, clean snapshot of this kit's working tree at `dest` (tracked and untracked-not-ignored files; node_modules
  * linked and excluded). The stamped launcher refuses a dirty kit (re-audit #3, V05), so a test that stamps a repo from

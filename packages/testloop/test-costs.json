@@ -41,7 +41,6 @@
   "packages/flywheel/test/curator-gate.test.ts": 16197,
   "packages/flywheel/test/dispatch-roundtrip.test.ts": 4707,
   "packages/flywheel/test/shipped-hash.test.ts": 4536,
-  "packages/formal/ledger-quint.test.ts": 18298,
   "packages/formal/quint-verify-gate.test.ts": 10074,
   "packages/formal/siso-formal.test.ts": 2300,
   "packages/gates/gates.test.ts": 4467,

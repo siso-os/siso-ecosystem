@@ -12,10 +12,9 @@
 // is the apply that produced it, the ledger never holds more than MAX_KEYS keys and `order` is exactly the held keys,
 // and the bucket stays in [0, CAPACITY]. Every conjunct of `inv` is pinned (packages/teeth/enforcement-locks.ts), and so is
 // the induction that proves inv at every depth (indInvOn, indInv, indInit; quint-verify-gate.ts --inductive).
-// Bound to code: formal/ledger-trace-replay.ts replays every ITF trace on the real IdempotencyLedger and RetryBudget,
-// result for result, and checks the code's size, applies and tokens against the spec's state after every step.
-// Keep CAPACITY, RETRY_COST, TIMEOUT_COST and SUCCESS_REFUND equal to LEDGER_BUDGET, and MAX_KEYS to LEDGER_MAX_KEYS, in
-// ledger-trace-replay.ts.
+// Bound to code: ledger-core/ holds the same machine in Rattle, proved, and ledger-proof.test.ts asks it and the real
+// IdempotencyLedger and RetryBudget the same runs, result for result. That test also holds MAX_KEYS and the four numbers of the
+// budget here to the ones it runs with.
 module idempotency_ledger {
   type Entry = { st: str, value: int }
   type Act = { kind: str, key: int, cost: int, result: str, value: int }
