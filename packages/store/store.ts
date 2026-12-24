@@ -1,7 +1,7 @@
 // SISO Software Store ("SISO Blocks") Engine — zero-dep, fail-closed validator, search, inspect, and modules/2 hirer.
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { isRecord, parseJson } from '../contract/contract.api.ts';
+import { isRecord, parseJson, withPidLock, writeFileWhole } from '../contract/contract.api.ts';
 import { resolveCorpusDir } from '../think/index.ts';
 
 export type BlockTier = 'native' | 'adapter' | 'strangle';
@@ -214,6 +214,23 @@ export function searchBlocks(cat: StoreCatalog, query: string, opts: { readonly 
     .slice(0, opts.limit ?? 10).map((x) => x.block);
 }
 
+const HIRE_TRIES = 1_000;
+/** Read, add and write as one step: two hires at once both read the old list, and the second write lost the first's module. */
+function addToGenome(genomeDir: string, pin: HiredModulePin): void {
+  const file = join(genomeDir, 'modules.json');
+  withPidLock(`${file}.lock`, HIRE_TRIES, () => {
+    const existing = existsSync(file) ? parseJson(readFileSync(file, 'utf8')) : { schema: 'siso.modules/2', modules: [] };
+    const mods: Record<string, unknown>[] = [];
+    if (isRecord(existing) && Array.isArray(existing['modules'])) {
+      for (const m of existing['modules']) {
+        if (isRecord(m) && m['id'] !== pin.id) mods.push(m);
+      }
+    }
+    mods.push({ ...pin });
+    writeFileWhole(file, `${JSON.stringify({ schema: 'siso.modules/2', modules: mods }, null, 2)}\n`);
+  });
+}
+
 export function hireBlock(cat: StoreCatalog, blockId: string, mode: 'twin' | 'live' = 'twin', genomeDir?: string): HiredModulePin {
   const block = cat.blocks.find((b) => b.id === blockId);
   if (!block) throw new Error(`Unknown SISO Store block "${blockId}".`);
@@ -230,17 +247,6 @@ export function hireBlock(cat: StoreCatalog, blockId: string, mode: 'twin' | 'li
     touchesMoney: block.moneyContract.touchesMoney,
     exitDrillCompliant: block.exitDrillCompliant,
   };
-  if (genomeDir) {
-    const file = join(genomeDir, 'modules.json');
-    const existing = existsSync(file) ? parseJson(readFileSync(file, 'utf8')) : { schema: 'siso.modules/2', modules: [] };
-    const mods: Record<string, unknown>[] = [];
-    if (isRecord(existing) && Array.isArray(existing['modules'])) {
-      for (const m of existing['modules']) {
-        if (isRecord(m) && m['id'] !== pin.id) mods.push(m);
-      }
-    }
-    mods.push({ ...pin });
-    writeFileSync(file, `${JSON.stringify({ schema: 'siso.modules/2', modules: mods }, null, 2)}\n`);
-  }
+  if (genomeDir) addToGenome(genomeDir, pin);
   return pin;
 }
