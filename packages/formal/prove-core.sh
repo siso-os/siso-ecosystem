@@ -20,7 +20,7 @@ cargo-rattle new "$crate" && cp -r "$core"/{src,specs,proofs} "$crate/" && cd "$
 if [ -n "${KEEP:-}" ]; then install -m 755 "target/prove/bin/$crate" "$core/$1-linux-x64"; fi
 cmp "target/prove/bin/$crate" "$core/$1-linux-x64" || { echo "the kept program is not this source's: KEEP=1 $0 $1 $crate"; exit 1; }
 PROGRAM="$core/$1-linux-x64" $TEST || exit 1
-program() { find "$1/target" -type f -perm -u+x -name "$crate" ! -path '*/prove/*' | head -1; }
+program() { find "$1/target" -type f -perm -u+x -name "$crate" ! -path "$1/target/prove/*" | head -1; }   # the one built without a proof
 green() { PROGRAM=$1 timeout 60 $TEST > /dev/null 2>&1; }
 cargo-rattle build > "$at/log" 2>&1 && green "$(program .)" || { echo "built without its proof, the program does not pass the test"; exit 1; }
 one() {
@@ -30,7 +30,8 @@ one() {
   g=$(grep -oE 'goal returns[a-z0-9-]*-clause-[a-z0-9_]+' "$m/log" | sed 's/.*-clause-//' | sort -u | tr '\n' ' ')
   if [ -n "$g" ]; then echo "refused $1: $g"; return; fi
   (cd "$m" && cargo-rattle build > log 2>&1); q=$(program "$m")
-  if [ -n "$q" ] && ! green "$q"; then echo "refused $1: no promise by name, but it answers wrong"
+  if [ -z "$q" ]; then echo "NOT REFUSED $1: no promise named, and it does not build"
+  elif ! green "$q"; then echo "refused $1: no promise by name, but it answers wrong"
   else echo "NOT REFUSED $1: no promise named, no answer wrong"; fi
 }
 export at core crate; export -f one program green
