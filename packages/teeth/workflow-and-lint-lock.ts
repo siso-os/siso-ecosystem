@@ -439,6 +439,9 @@ const REQUIRED_TRIGGER_PATHS = ['**/*.ts', '**/*.json', '**/*.yml', '**/*.sh', '
 const REQUIRED_STEP = /\bnpm\s+run\s+(?:verify|test(?::cold)?|locks|check:fast|typecheck|prove:verify-live)\b|quint\s+verify|quint-verify-gate\.ts|prove-anti-forge\.ts\s+check\b|siso-(?:prove|flywheel-fresh|pass-k|check|ach-mutate|gates|dst-explore|every-test-runs|next-work)\.ts\b|siso-diff-mutants|rehearsal\.test|siso-oss-check|siso-formal\.ts\s+self-test\b|case "\$ROUTER_STATE" in/;
 /** The one required step that may ask for an event: only a pull request and the merge queue have a base to plan against. */
 const PLAN_STEP = /siso-flywheel-fresh\.ts\s+plan\b/;
+/** The plan asks whether exactly these files were green before; what it answers may switch a job off, and nothing else may. */
+const SAME_TREE = /^node packages\/ci\/same-tree\.ts --event "\$GITHUB_EVENT_NAME" --certify "\$CERTIFY" --github-output "\$GITHUB_OUTPUT"$/m;
+const UNPROVEN = "needs.plan.outputs.proven != 'true'";
 /** A run block without its comment lines and trailing comments: a tool named in a comment installs nothing. */
 const uncommented = (text: string): string => text.split('\n').filter((l) => !/^\s*#/.test(l)).map((l) => l.replace(/\s+#.*$/, '')).join('\n');
 const MIN_MODEL_DEPTH = 12;
@@ -566,24 +569,28 @@ function disabledJobs(file: string, text: string, jobs: ReturnType<typeof workfl
   const own = (name: string): string | null => {
     if (name === 'certified') return "always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')";
     if (name === 'tests') return "${{ github.event_name == 'pull_request' || (github.event_name == 'merge_group' && needs.plan.outputs.certify != 'true') }}";
+    if (name === 'remember') return `\${{ !cancelled() && needs.certified.result == 'success' && ${UNPROVEN} }}`;
     if (name === 'certify-assemble') return `\${{ !cancelled() && needs.plan.result == 'success' && ${certifying} }}`;
     return name.startsWith('certify-') ? `\${{ ${certifying} }}` : null;
   };
   const queued = /^on:\n  merge_group:$/m.test(text);
+  const asked = /^ {6}proven: \$\{\{ steps\.same\.outputs\.proven \}\}$/m.test(text)
+    && jobs.some((j) => j.name === 'plan' && j.runs.some((r) => SAME_TREE.test(uncommented(r.text))));
+  /** The condition a job must have, or that and "not when these files are proven", where the plan has asked. */
+  const is = (cond: string, want: string): boolean => cond === want || (asked && cond === `\${{ ${UNPROVEN} && (${want.replace(/^\$\{\{ | \}\}$/g, '')}) }}`);
   for (const j of jobs) {
     const cond = fieldValue(j.fields, 'if');
     if (cond === null) continue;
     if (j.name === 'proofs') {
-      // The merge queue proves the commit that main then gets; without a queue the push is the only proof of it.
-      if (cond === "github.event_name != 'push'" && queued) continue;
+      if (asked && cond === `\${{ ${UNPROVEN} }}`) continue;
       out.push(finding('workflow-lock', 'workflow/job-disabled', file, j.line,
         `job proofs runs only \`if: ${cond}\`: some change merges with a feature unproven.`,
-        "drop the condition, or with a merge queue use `if: github.event_name != 'push'`: every road to main proves every feature."));
+        `drop the condition, or where the plan runs same-tree.ts use \`if: \${{ ${UNPROVEN} }}\`.`));
       continue;
     }
     const mine = own(j.name);
     if (mine !== null) {
-      if (cond !== mine) {
+      if (!(j.name === 'tests' ? is(cond, mine) : cond === mine)) {
         out.push(finding('workflow-lock', 'workflow/job-disabled', file, j.line,
           `job ${j.name} runs only \`if: ${cond}\`: a constant or narrowed condition switches it off.`, `use \`if: ${mine}\`.`));
       }
@@ -593,7 +600,7 @@ function disabledJobs(file: string, text: string, jobs: ReturnType<typeof workfl
     const pr = gating ? "github.event_name == 'pull_request'" : "github.event_name != 'pull_request'";
     const queue = gating ? " || github.event_name == 'merge_group'" : " && github.event_name != 'merge_group'";
     const want = queued ? pr + queue : pr;
-    if (cond !== want) {
+    if (!(gating && j.name !== fastName ? is(cond, want) : cond === want)) {
       out.push(finding('workflow-lock', 'workflow/job-disabled', file, j.line, `job ${j.name} runs only \`if: ${cond}\`: a constant or narrowed condition switches the job off.`, `use \`if: ${want}\` or drop the condition.`));
     }
   }
