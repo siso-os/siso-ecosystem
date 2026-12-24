@@ -131,7 +131,8 @@ if (shard !== undefined && share === null) usage(`--shard ${shard}: i/n with 1 <
 if ([only, share, merge].filter(Boolean).length > 1) usage('--only, --shard and --merge do not combine');
 if (merge && str('tree') === undefined) usage('--merge needs --tree');
 /** What a test command costs a runner: its clean baseline, then a kill or two that stop early. */
-const commandCost = (cmd: string): number => (cmd.match(/\S+\.test\.[cm]?[jt]sx?/g) ?? []).reduce((ms, f) => ms + testCosts(repo)(f), 0);
+const costOf = testCosts(repo);
+const commandCost = (cmd: string): number => (cmd.match(/\S+\.test\.[cm]?[jt]sx?/g) ?? []).reduce((ms, f) => ms + costOf(f), 0);
 const myCommands = share && new Set(inShard([...new Set(allMutants.map((m) => String(m.test)))].toSorted(), share, commandCost));
 const mutants = merge ? [] : allMutants.filter((m) => (only?.includes(m.id) ?? true) && (myCommands?.has(String(m.test)) ?? true));
 
@@ -374,12 +375,14 @@ try {
   const pureCmd = (cmd: string): boolean => vetted.some(({ v }, i) => !('status' in v) && v.test === cmd && schemataMask[i] === true)
     && vetted.every(({ v }, i) => 'status' in v || v.test !== cmd || schemataMask[i] === true);
   const firstOf = (cmd: string): Mutant | undefined => vetted.find(({ v }) => !('status' in v) && v.test === cmd)?.m;
-  type Job = { kind: 'baseline'; cmd: string; weight: number } | { kind: 'mutant'; i: number; weight: number };
+  type Job = { kind: 'baseline'; cmd: string; weight: number; cost: number } | { kind: 'mutant'; i: number; weight: number; cost: number };
   const weightOf = (cmd: string, pure: boolean): number => (HEAVY_TEST.test(cmd) ? 3 : pure ? 0 : 1);
   const queue: Job[] = [
-    ...commands.map((cmd): Job => ({ kind: 'baseline', cmd, weight: weightOf(cmd, pureCmd(cmd)) + 1 })),
-    ...vetted.map(({ v }, i): Job => ({ kind: 'mutant', i, weight: 'status' in v || hits[i] ? -1 : weightOf(v.test, schemataMask[i] === true) })),
-  ].toSorted((a, b) => b.weight - a.weight);
+    ...commands.map((cmd): Job => ({ kind: 'baseline', cmd, weight: weightOf(cmd, pureCmd(cmd)) + 1, cost: commandCost(cmd) })),
+    ...vetted.map(({ v }, i): Job => ('status' in v || hits[i] ? { kind: 'mutant', i, weight: -1, cost: 0 }
+      : { kind: 'mutant', i, weight: weightOf(v.test, schemataMask[i] === true), cost: commandCost(v.test) })),
+    // Among equals the longest first: one that starts last is waited for alone.
+  ].toSorted((a, b) => b.weight - a.weight || b.cost - a.cost);
   const baseline = new Map<string, { green: boolean; harness: HarnessVerdict; r: RunResult }>();
   const ran = new Map<number, Result>();
   const killedBy = new Map<number, string | null>();

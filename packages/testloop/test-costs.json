@@ -75,6 +75,7 @@
   "packages/think/think.test.ts": 3151,
   "packages/truth/test/ach-mutate-perf.test.ts": 4208,
   "packages/truth/test/ach-mutate.test.ts": 7079,
+  "packages/truth/test/ach-stop.test.ts": 6182,
   "packages/truth/test/every-test-runs.test.ts": 3124,
   "packages/truth/test/pass-k.test.ts": 9022,
   "packages/truth/test/prove.test.ts": 27481,
