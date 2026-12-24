@@ -189,7 +189,6 @@
     "packages/truth/test/pass-k.test.ts": 1,
     "packages/truth/test/prove.test.ts": 6,
     "packages/truth/test/rewrite-parity.test.ts": 4,
-    "packages/truth/test/self-mutants.test.ts": 2,
     "packages/truth/test/truth-score.test.ts": 7,
     "packages/ui-verify/dev-fuzz-guard.test.ts": 4,
     "packages/ui-verify/dev-fuzz-guard.ts": 1,
