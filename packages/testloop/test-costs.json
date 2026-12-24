@@ -13,7 +13,7 @@
   "bin/siso-oss-check-git.test.ts": 4000,
   "bin/siso-oss-check.test.ts": 800,
   "bin/siso-test.test.ts": 3203,
-  "bin/siso-verbs.test.ts": 9790,
+  "bin/siso-verbs.test.ts": 3100,
   "evals/brief-lint.test.ts": 2512,
   "evals/skill-opening.test.ts": 2754,
   "evals/verify-skills.test.ts": 3332,

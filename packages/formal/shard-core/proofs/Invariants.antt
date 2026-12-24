@@ -1,0 +1,47 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.share.crate.given use lightest-given, heaviest-given, share-given, light_enough-given, main-given
+from Rattle.share.specs use least_of, placed_below, heaviest_of, load_of, left_over, total
+from native.List use get_or, drop
+from RattleGenerated.Prelude use length, ℕ, ◌-◌, ◌+◌, ◌<◌, ◌≤◌, ◌≡◌, ◌⊎◌, ⊤
+
+abbrev pub lightest {𝓁} : lightest-given {𝓁, _}
+lightest = record {
+  loop-i = λ now. (now.best < length now.loads.now) × (now.i ≤ length now.loads.now) × (now.best < now.i) × least_of now.loads.now now.i now.best;
+  loop-i-measure = λ now. length now.loads - now.i;
+}
+
+abbrev pub heaviest {𝓁} : heaviest-given {𝓁, _}
+heaviest = record {
+  loop-i = λ now. (now.i ≤ length now.weights.now) ×
+    (((now.best ≡ length now.weights.now) × placed_below now.on.now now.i) ⊎
+     ((now.best < now.i) × (get_or now.on.now now.best 0 ≡ 0) × heaviest_of now.weights.now now.on.now now.i now.best));
+  loop-i-measure = λ now. length now.weights - now.i;
+}
+
+abbrev pub share {𝓁} : share-given {𝓁, _}
+share = record {
+  loop-i = λ now. (length now.on ≡ length now.weights.now) × (length now.loads ≡ now.count) × (now.i ≤ length now.weights.now)
+    × (now.i ≡ length now.weights.now → placed_below now.on (length now.weights.now))
+    × (now.i < length now.weights.now → get_or now.on now.i 0 ≡ 0)
+    × ((k : ℕ) → k < length now.on → get_or now.on k 0 ≤ now.count)
+    × ((s : ℕ) → s < now.count → get_or now.loads s 0 ≡ load_of now.weights.now now.on (s + 1))
+    × ((s t top : ℕ) → s < now.count → t < now.count → ((j : ℕ) → j < length now.weights.now → get_or now.weights.now j 0 ≤ top)
+        → get_or now.loads s 0 ≤ get_or now.loads t 0 + top);
+  loop-i-measure = λ now. left_over now.on;
+}
+
+abbrev pub light_enough {𝓁} : light_enough-given {𝓁, _}
+light_enough = record {
+  loop-i = λ now. (now.i ≤ length now.weights.now) × (now.sum ≤ 1000000000000) × (now.sum ≡ total (drop now.i now.weights.now));
+  loop-i-measure = λ now. now.i;
+}
+
+abbrev pub main {𝓁} : main-given {𝓁, _}
+main = record {
+  loop-at = λ now. now.at ≤ length now.bytes;
+  loop-k = λ now. ⊤;
+  loop-shard = λ now. ⊤;
+  loop-out = λ now. ⊤;
+}
