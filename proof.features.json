@@ -1060,12 +1060,14 @@
    "paths": [
     "bin/siso-test.ts",
     "packages/testloop/**",
-    "test/siso-test.test.ts"
+    "test/siso-test.test.ts",
+    "packages/testloop/root-ended.test.ts"
    ],
    "verifier": [
     "node",
     "--test",
-    "test/siso-test.test.ts"
+    "test/siso-test.test.ts",
+    "packages/testloop/root-ended.test.ts"
    ],
    "planted": [
     {
@@ -1079,6 +1081,24 @@
      "file": "packages/testloop/cache.ts",
      "from": "  if (entry.salt !== salt) return",
      "to": "  if (entry.salt.length !== salt.length) return"
+    },
+    {
+     "id": "M-ROOT-ENDED-RED",
+     "file": "packages/testloop/exec.ts",
+     "from": "errors.length === 0 && exit.open?.includes(file)",
+     "to": "false"
+    },
+    {
+     "id": "M-ROOT-ENDED-FILE",
+     "file": "packages/testloop/exec.ts",
+     "from": "!ended.has(inv.isolation === 'none' ? '' : f)",
+     "to": "!ended.has('')"
+    },
+    {
+     "id": "M-ROOT-ENDED-NONE",
+     "file": "packages/testloop/exec.ts",
+     "from": "!ended.has(inv.isolation === 'none' ? '' : f)",
+     "to": "inv.isolation !== 'none' && !ended.has(f)"
     }
    ]
   },
