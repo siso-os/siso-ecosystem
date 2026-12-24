@@ -135,10 +135,14 @@ export function layerFindings(g: Graph, layers: Layers): Finding[] {
   }
   return out;
 }
+const NEXT = new WeakMap<Graph, Map<string, string[]>>(); // asked once per scar, built once per graph
 /** Every file that runs when `roots` load. A type-only import runs nothing. */
 export function loadedFrom(g: Graph, roots: readonly string[]): Set<string> {
-  const next = new Map<string, string[]>();
-  for (const e of g.edges) if (!e.typeOnly) { const to = next.get(e.from); if (to) to.push(e.to); else next.set(e.from, [e.to]); }
+  let next = NEXT.get(g);
+  if (!next) {
+    NEXT.set(g, next = new Map());
+    for (const e of g.edges) if (!e.typeOnly) { const to = next.get(e.from); if (to) to.push(e.to); else next.set(e.from, [e.to]); }
+  }
   const loaded = new Set(roots.filter((f) => g.exports.has(f)));
   for (const file of loaded) for (const to of next.get(file) ?? []) loaded.add(to);
   return loaded;

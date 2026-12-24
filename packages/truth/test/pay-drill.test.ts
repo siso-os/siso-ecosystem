@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { describe, test } from 'node:test';
+import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { isRecord, mapBounded, parseJson } from '../../contract/contract.api.ts';
-import { formatDrill } from '../lib/drill-cli.ts';
+import { drillCli, formatDrill } from '../lib/drill-cli.ts';
 import type { DrillResult } from '../lib/drill-cli.ts';
-import { payDrill, treatedAsPaid } from '../pay-drill.ts';
+import { DRILLS } from '../drills.ts';
+import { isShop, payDrill, treatedAsPaid } from '../pay-drill.ts';
 import type { Shop, StripeSettings } from '../pay-drill.ts';
 import { PretendStripe, signature } from '../pretend-stripe.ts';
 import { shop } from '../fixtures/pay-shop/shop.ts';
@@ -47,6 +49,17 @@ function sample(fault: string): Shop {
     breaks: { about: 'the mail fails once', once: () => { failNext = true; } },
   };
 }
+const at = (p: string): string => fileURLToPath(new URL(p, import.meta.url));
+interface Ran { readonly status: number | null; readonly out: string; readonly err: string }
+const run = (args: readonly string[], fault: string): Promise<Ran> => new Promise((ok) => {
+  const p = spawn(process.execPath, [at('../bin/siso-pay-drill.ts'), ...args], { env: { PATH: process.env['PATH'], FAULT: fault } });
+  let out = '', err = '';
+  p.stdout.on('data', (d) => { out += String(d); });
+  p.stderr.on('data', (d) => { err += String(d); });
+  p.on('close', (status) => { ok({ status, out, err }); });
+});
+/** The real command on the real program, with one mistake in it. It mostly waits, so it runs beside the cases above it. */
+const real = run([at('../fixtures/pay-shop/drill.mjs')], 'open-with-nothing');
 const wrong = (r: readonly DrillResult[]): string[] => r.filter((x) => !x.ok).map((x) => x.name);
 
 /** Each mistake was made by an agent in our runs, or is one that Stripe's own pages warn about. */
@@ -140,29 +153,42 @@ test('the pretend Stripe answers as Stripe does', async (t) => {
   assert.equal(signature('{}', 'k', 5), 't=5,v1=d066254199a6f40d63f96c33c549959d7a371ef849d13d2a85811237089b2d00');
 });
 
-const at = (p: string): string => fileURLToPath(new URL(p, import.meta.url));
-interface Ran { readonly status: number | null; readonly out: string; readonly err: string }
-const run = (args: readonly string[], fault = ''): Promise<Ran> => new Promise((ok) => {
-  const p = spawn(process.execPath, [at('../bin/siso-pay-drill.ts'), ...args], { env: { PATH: process.env['PATH'], FAULT: fault } });
-  let out = '', err = '';
-  p.stdout.on('data', (d) => { out += String(d); });
-  p.stderr.on('data', (d) => { err += String(d); });
-  p.on('close', (status) => { ok({ status, out, err }); });
-});
-describe('the command', { concurrency: true }, () => {
+/** The command inside this process. What it writes is kept; anything else that goes to the same place passes. */
+async function here(t: TestContext, go: () => Promise<number>): Promise<{ readonly status: number; readonly said: string }> {
+  let said = '';
+  for (const stream of [process.stdout, process.stderr]) {
+    const write = stream.write.bind(stream);
+    t.mock.method(stream, 'write', (chunk: string | Uint8Array): boolean => {
+      if (typeof chunk !== 'string' || !/pay-drill/.test(chunk)) return write(chunk);
+      said += chunk;
+      return true;
+    });
+  }
+  try { return { status: await go(), said }; } finally { t.mock.restoreAll(); }
+}
+describe('the command', () => {
   test('drills the program itself, and one mistake turns it red', async () => {
-    const bad = await run([at('../fixtures/pay-shop/drill.mjs')], 'open-with-nothing');
+    const bad = await real;
     assert.equal(bad.status, 1, bad.err);
     assert.match(bad.out, /WRONG {2}nothing set: .*\n.*\n.*the order is treated as paid: \{"status":"paid","mails":1\}\npay-drill: 1 of 15 wrong\n$/);
   });
-  test('is green on a shop that does it right', async () => {
-    const good = await run([at('../fixtures/pay-shop/drill.mjs')]);
-    assert.deepEqual([good.status, good.out.split('\n').at(-2)], [0, 'pay-drill: all 15 right']);
+  // The run above is the real program, right in fourteen cases of fifteen; here the shop that is right in all of them runs in this process.
+  test('is green on a shop that does it right', async (t) => {
+    const command = {
+      name: 'pay-drill', kind: 'shop', example: '', needs: '', is: isShop,
+      drill: async (shop: Shop) => {
+        shop.close?.(); // its mail service, which nobody needs here
+        return { results: await payDrill(sample(''), 15) };
+      },
+    };
+    const good = await here(t, () => drillCli(command, [at('../fixtures/pay-shop/drill.mjs')]));
+    assert.deepEqual([good.status, good.said.split('\n').at(-2)], [0, 'pay-drill: all 15 right']);
   });
-  test('says how it is used, and what a shop file is missing', async () => {
-    const [none, two, wrongFile] = await Promise.all([run([]), run(['a', 'b']), run([at('../fixtures/pay-shop/shop.ts')])]);
+  test('says how it is used, and what a shop file is missing', async (t) => {
+    const none = await here(t, () => DRILLS.pay.run([])), two = await here(t, () => DRILLS.pay.run(['a', 'b']));
+    const wrongFile = await here(t, () => DRILLS.pay.run([at('../fixtures/pay-shop/shop.ts')]));
     assert.deepEqual([none.status, two.status, wrongFile.status], [2, 2, 2]);
-    assert.match(none.err, /usage: siso pay-drill <shop file>/);
-    assert.match(wrongFile.err, /must export webhook, states/);
+    assert.match(none.said, /usage: siso pay-drill <shop file>/);
+    assert.match(wrongFile.said, /must export webhook, states/);
   });
 });
