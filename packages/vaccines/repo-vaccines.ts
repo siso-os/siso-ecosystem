@@ -232,9 +232,10 @@ async function runGuard(rootReal: string, target: string, base: NodeJS.ProcessEn
 }
 
 /** Run each distinct `.test.ts` machineGuard in SCARS.json; fails closed when one exists and none executed. They run side by side,
- *  each in its own process with its own time limit, for most of them mostly wait; the rows keep the ledger's order. */
+ *  each in its own process with its own time limit, for most of them mostly wait; the rows keep the ledger's order. `clean`: what a
+ *  guard answered in this same check a moment ago, in a copy of this repo; it is judged by the same rule and not run again. */
 export async function runScarGuardTests(
-  repoRoot: string, opts: { readonly timeoutMs?: number; readonly env?: NodeJS.ProcessEnv } = {},
+  repoRoot: string, opts: { readonly timeoutMs?: number; readonly env?: NodeJS.ProcessEnv; readonly clean?: Readonly<Record<string, GuardCounts>> } = {},
 ): Promise<ScarGuardReport> {
   const rootReal = realpathSync(resolve(repoRoot));
   const base = opts.env ?? process.env;
@@ -251,7 +252,8 @@ export async function runScarGuardTests(
     if (nested) return fail('refused: a scar guard re-entered runScarGuardTests');
     const target = containedGuard(rootReal, guard);
     if (target === null) return fail('missing guard file, or it resolves outside the repo');
-    const r = await runGuard(rootReal, target, base, opts.timeoutMs ?? 120_000);
+    const had = opts.clean?.[guard];
+    const r = had !== undefined ? { exit: 0, counts: had, error: null } : await runGuard(rootReal, target, base, opts.timeoutMs ?? 120_000);
     const verdict = r.error !== null ? { ok: false, detail: `did not finish: ${r.error}` } : judgeGuardRun(r.exit, r.counts);
     return { guard, scars, ok: verdict.ok, counts: r.counts, detail: verdict.detail };
   }));

@@ -1616,8 +1616,8 @@
       "id": "M-V340-REPLANT-MISSED",
       "invariant": "vaccines.old-bug-replant",
       "file": "packages/vaccines/replant.ts",
-      "search": "ok: caught === rows.length, rows };",
-      "replace": "ok: rows.every((r) => r.status !== 'broken'), rows };",
+      "search": "ok: caught === rows.length, rows,",
+      "replace": "ok: rows.every((r) => r.status !== 'broken'), rows,",
       "test": "node --test packages/vaccines/replant.test.ts",
       "tier": "unit",
       "author": "v3.4.0 planter"
@@ -1636,8 +1636,8 @@
       "id": "M-V340-REPLANT-DEBT",
       "invariant": "vaccines.old-bug-replant",
       "file": "packages/vaccines/bin/siso-scar-guards.ts",
-      "search": "const ok = report.ok && debts.length === 0;",
-      "replace": "const ok = report.ok;",
+      "search": "const ok = report.ok && debts.length === 0,",
+      "replace": "const ok = report.ok,",
       "test": "node --test packages/vaccines/replant.test.ts",
       "tier": "unit",
       "author": "v3.4.0 planter"
@@ -1791,6 +1791,86 @@
       "test": "node --test packages/vaccines/replant.test.ts",
       "tier": "unit",
       "author": "v3.4.0 planter"
+    },
+    {
+      "id": "M-INONE-RED-GUARD",
+      "invariant": "vaccines.old-bug-replant",
+      "file": "packages/vaccines/in-one.ts",
+      "search": "&& clean.has(guard) ? [[id, red]]",
+      "replace": "? [[id, red]]",
+      "test": "node --test packages/vaccines/in-one.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
+      "id": "M-INONE-ANY-RED",
+      "invariant": "vaccines.old-bug-replant",
+      "file": "packages/vaccines/bin/one-guard.ts",
+      "search": "  return asserted ? e.data.name : null;",
+      "replace": "  return e.data.name;",
+      "test": "node --test packages/vaccines/in-one.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
+      "id": "M-INONE-SHARED-TMP",
+      "invariant": "vaccines.old-bug-replant",
+      "file": "packages/vaccines/bin/guards-in-one.ts",
+      "search": "env: { ...process.env, TMPDIR: dir }",
+      "replace": "env: { ...process.env }",
+      "test": "node --test packages/vaccines/in-one.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
+      "id": "M-INONE-COPY-CHANGED",
+      "invariant": "vaccines.old-bug-replant",
+      "file": "packages/vaccines/bin/guards-in-one.ts",
+      "search": "treeSha(root) === before && ",
+      "replace": "",
+      "test": "node --test packages/vaccines/in-one.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
+      "id": "M-INONE-SEEN-AS-THREAD",
+      "invariant": "vaccines.old-bug-replant",
+      "file": "packages/vaccines/bin/one-guard.ts",
+      "search": "(threads.test(name) && ours(context.parentURL) ?",
+      "replace": "(false ?",
+      "test": "node --test packages/vaccines/in-one.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
+      "id": "M-INONE-LEFT-UNASKED",
+      "invariant": "vaccines.old-bug-replant",
+      "file": "packages/vaccines/replant.ts",
+      "search": "const left = planted.filter((s) => !seen.has(s.key)),",
+      "replace": "const left: PlantedScar[] = [],",
+      "test": "node --test packages/vaccines/replant.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
+      "id": "M-INONE-RUNNER-GREEN",
+      "invariant": "vaccines.old-bug-replant",
+      "file": "packages/vaccines/replant.ts",
+      "search": "return r?.['harnessOk'] === true && typeof",
+      "replace": "return typeof",
+      "test": "node --test packages/vaccines/replant.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
+      "id": "M-INONE-GUARDS-RED",
+      "invariant": "vaccines.old-bug-replant",
+      "file": "packages/vaccines/bin/siso-scar-guards.ts",
+      "search": "return ok && guards?.ok !== false ? 0 : 1;",
+      "replace": "return ok ? 0 : 1;",
+      "test": "node --test packages/vaccines/replant.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
     },
     {
       "id": "M-V140-LEDGER-INT",

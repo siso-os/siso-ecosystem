@@ -200,7 +200,7 @@ test('--pr: with the pull request job\'s own lines, a pull request meets every w
 
 test('old bugs: ship and a pull request put back the ones a change can reach, certification puts back every one', (t) => {
   const cmd = (list: readonly Step[]): readonly string[] => list.find((s) => s.name === 'old-bugs')?.cmd ?? [];
-  assert.deepEqual(cmd(certSteps(KIT_ROOT)).slice(1), ['packages/vaccines/bin/siso-scar-guards.ts', '--replant', '--base', 'last-release']);
+  assert.deepEqual(cmd(certSteps(KIT_ROOT)).slice(1), ['packages/vaccines/bin/siso-scar-guards.ts', '--replant', '--guards', '--base', 'last-release']);
   for (const near of [prSteps, pushSteps]) assert.deepEqual(cmd(near(KIT_ROOT)), [...cmd(certSteps(KIT_ROOT)), '--touched']);
   assert.deepEqual(cmd(ciSteps(KIT_ROOT)), cmd(certSteps(KIT_ROOT)), 'main puts back every one too');
   const none = makeTmp(t, 'no-scars');
@@ -224,13 +224,13 @@ test('industry-gold walls are wired into verify and --push (not --inner), and ev
   assert.ok(NEVER_CACHED.has('gold-suites'), 'the real pgfence + squawk proof re-runs every time: a removed binary is never a cached green');
 });
 
-test('gold-suites leaves out one gate suite, and scar-guards runs that one', () => {
+test('gold-suites leaves out one gate suite, and old-bugs runs that one', () => {
   const gates = globSync('packages/*/*-gate.test.ts', { cwd: KIT_ROOT }), kept = new Set(globSync('packages/*/!(multistream)-gate.test.ts', { cwd: KIT_ROOT }));
   const out = gates.filter((f) => !kept.has(f));
   assert.deepEqual(out, ['packages/vaccines/multistream-gate.test.ts']);
   const { scars } = JSON.parse(readFileSync(join(KIT_ROOT, 'SCARS.json'), 'utf8')) as { scars: { machineGuard: string }[] };
   assert.ok(scars.some((s) => s.machineGuard === out[0]), 'no scar names it any more: put it back in gold-suites');
-  assert.ok(pushSteps(KIT_ROOT).some((s) => s.name === 'scar-guards'));
+  assert.ok(pushSteps(KIT_ROOT).some((s) => s.name === 'old-bugs' && s.cmd.includes('--guards')), 'every guard, also when only some bugs are put back');
 });
 
 test('the gold-suites glob reaches the strangler-seam and wg02 suites through siso-check, nested v22 suites too', async () => {
@@ -443,7 +443,7 @@ test('no slot waits for a heavy step while a light one could run, the longest ar
   const repo = makeTmp(t, 'slots'), slots = availableParallelism(), lights = ['light1', 'light2', 'light3'];
   // A heavy step ends once every light one has run: with a slot parked behind the cap, on a full house, none ever would.
   const names = [...lights, 'crater', 'oss-check (practice list)', 'gates', 'knip', 'knip-production', 'oxlint-typeaware', 'gitleaks', 'gold-suites',
-    'scar-guards', 'old-bugs'];
+    'old-bugs'];
   const list = names.map((name): Step => ({ name, cmd: [] })), begun: string[] = [], late: string[] = [];
   const { results } = await runOnce(repo, list, false, played(async ({ name }) => {
     begun.push(name);
@@ -455,7 +455,7 @@ test('no slot waits for a heavy step while a light one could run, the longest ar
   assert.deepEqual(late, [], 'a heavy step waited for a light one that could have run');
   assert.deepEqual(results.map((r) => [r.name, r.exit]), names.map((n) => [n, 0]));
   assert.deepEqual(begun.toSorted(), names.toSorted(), 'each once');
-  assert.deepEqual(startOrder(list).slice(0, 3).map((s) => s.name), ['gold-suites', 'old-bugs', 'scar-guards']);
+  assert.deepEqual(startOrder(list).slice(0, 2).map((s) => s.name), ['gold-suites', 'old-bugs']);
 });
 
 test('cli: --help lists --cert and each preset flag dispatches its own step list', async () => {

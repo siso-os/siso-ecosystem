@@ -1,7 +1,9 @@
 // siso-scar-guards: run every `.test.ts` machineGuard SCARS.json names, so a scar's guard is executed, not just present.
 //   siso-scar-guards.ts [--repo DIR] [--json]
 // With --replant it asks the harder question: with the old bug put back, does its guard go red? (../replant.ts)
-//   siso-scar-guards.ts --replant [--repo DIR] [--ledger FILE]... [--base REF [--touched [--direct]]] [--only ID,..] [--jobs N] [--timeout SEC] [--json]
+//   siso-scar-guards.ts --replant [--repo DIR] [--ledger FILE]... [--base REF [--touched [--direct]]] [--only ID,..] [--guards] [--jobs N]
+//                       [--timeout SEC] [--json]
+//   --guards    answers the first question too, from the runs without a bug that the second needs anyway
 //   --base REF  a row that is new since REF needs its bug, and none may lose it (last-release: the newest v* tag)
 //   --touched   run only the plants whose row, file or guard changed since then, or a file the guard loads
 //   --direct    not for a file the guard loads: for a repo whose guards load most of it, beside a full run elsewhere
@@ -12,18 +14,19 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { runScarGuardTests } from '../repo-vaccines.ts';
+import type { ScarGuardReport } from '../repo-vaccines.ts';
 import { askedFor, lastRelease, LEDGER, readLedgers, replantScars, touchedSince, unplantedNews } from '../replant.ts';
 import type { Programs } from '../replant.ts';
 
 const USAGE = 'usage: siso-scar-guards.ts [--repo DIR] [--json]\n'
-  + '       siso-scar-guards.ts --replant [--repo DIR] [--ledger FILE]... [--base REF [--touched [--direct]]] [--only ID,..] [--jobs N]'
+  + '       siso-scar-guards.ts --replant [--repo DIR] [--ledger FILE]... [--base REF [--touched [--direct]]] [--only ID,..] [--guards] [--jobs N]'
   + ' [--timeout SEC] [--json]';
-const REPLANT_ONLY = ['ledger', 'base', 'touched', 'direct', 'only', 'jobs', 'timeout'] as const;
+const REPLANT_ONLY = ['ledger', 'base', 'touched', 'direct', 'only', 'guards', 'jobs', 'timeout'] as const;
 
 const parse = (argv: readonly string[]) => parseArgs({ args: [...argv], options: {
   repo: { type: 'string' }, json: { type: 'boolean' }, replant: { type: 'boolean' }, ledger: { type: 'string', multiple: true },
   base: { type: 'string' }, touched: { type: 'boolean' }, direct: { type: 'boolean' },
-  only: { type: 'string' }, jobs: { type: 'string' }, timeout: { type: 'string' } } }).values;
+  only: { type: 'string' }, guards: { type: 'boolean' }, jobs: { type: 'string' }, timeout: { type: 'string' } } }).values;
 type Flags = ReturnType<typeof parse>;
 
 /** The parsed flags, or the parse error's message. */
@@ -38,33 +41,39 @@ function flags(argv: readonly string[]): Flags | string {
   return v;
 }
 
-function replantMain(v: Flags, by?: Programs): number {
+const guardLines = (report: ScarGuardReport): readonly string[] => [
+  ...report.rows.map((r) => `${r.ok ? 'PASS' : 'FAIL'} ${r.guard} (${r.scars.join(', ')}): ${r.detail}`),
+  `${report.ok ? 'PASS' : 'FAIL'} scar guards: ${String(report.executed)}/${String(report.guards)} executed`];
+
+async function replantMain(v: Flags, by?: Programs): Promise<number> {
   const repo = resolve(v.repo ?? '.'), ledgers = v.ledger ?? [LEDGER];
   const all = readLedgers(repo, ledgers), only = v.only === undefined ? undefined : askedFor(all, v.only.split(',')).map((s) => s.key);
   const base = v.base === 'last-release' ? lastRelease(repo, by) : v.base;
   const debts = base === undefined ? [] : unplantedNews(repo, base, ledgers, by);
   const near = base === undefined || v.touched !== true ? all : touchedSince(repo, base, all, ledgers, v.direct === true, by);
   const report = replantScars(repo, only ? near.filter((s) => only.includes(s.key)) : near, all, {
-    ...(by ? { by } : {}), ...(v.jobs === undefined ? {} : { jobs: Number(v.jobs) }), ...(v.timeout === undefined ? {} : { timeoutSec: Number(v.timeout) }) });
-  const ok = report.ok && debts.length === 0;
+    ...(by ? { by } : {}),
+    ...(v.guards === true ? { guards: all.map((s) => s.guard).filter((g) => g.endsWith('.test.ts')) } : {}),
+    ...(v.jobs === undefined ? {} : { jobs: Number(v.jobs) }), ...(v.timeout === undefined ? {} : { timeoutSec: Number(v.timeout) }) });
+  const ok = report.ok && debts.length === 0, guards = v.guards === true ? await runScarGuardTests(repo, { clean: report.clean }) : null;
   const scope = v.touched === true ? `; only what changed since ${String(base)} was run` : '';
   const lines = [...report.rows.map((r) => `${r.status.toUpperCase().padEnd(6)} ${r.scar} (${r.guard}): ${r.detail}`), ...debts.map((d) => `OWED   ${d}`),
     `${ok ? 'PASS' : 'FAIL'} old bugs put back: ${String(report.caught)} of ${String(report.ran)} caught by their guard; `
       + `${String(report.planted)} of ${String(report.scars)} rows carry their bug${scope}`];
-  process.stdout.write(`${v.json === true ? JSON.stringify({ ...report, ok, debts }, null, 2) : lines.join('\n')}\n`);
-  return ok ? 0 : 1;
+  process.stdout.write(`${v.json === true ? JSON.stringify({ ...report, ok, debts, ...(guards ? { guards } : {}) }, null, 2)
+    : [...lines, ...guards ? guardLines(guards) : []].join('\n')}\n`);
+  return ok && guards?.ok !== false ? 0 : 1;
 }
 
 export async function scarGuardsMain(argv: readonly string[], by?: Programs): Promise<number> {
   const values = flags(argv);
   if (typeof values === 'string') { process.stderr.write(`siso-scar-guards: ${values}\n${USAGE}\n`); return 2; }
   if (values.replant === true) {
-    try { return replantMain(values, by); } catch (e) { process.stderr.write(`siso-scar-guards: ${e instanceof Error ? e.message : String(e)}\n`); return 2; }
+    try { return await replantMain(values, by); }
+    catch (e) { process.stderr.write(`siso-scar-guards: ${e instanceof Error ? e.message : String(e)}\n`); return 2; }
   }
   const report = await runScarGuardTests(resolve(values.repo ?? '.'));
-  const rows = report.rows.map((r) => `${r.ok ? 'PASS' : 'FAIL'} ${r.guard} (${r.scars.join(', ')}): ${r.detail}`);
-  const summary = `${report.ok ? 'PASS' : 'FAIL'} scar guards: ${String(report.executed)}/${String(report.guards)} executed`;
-  process.stdout.write(`${values.json === true ? JSON.stringify(report, null, 2) : [...rows, summary].join('\n')}\n`);
+  process.stdout.write(`${values.json === true ? JSON.stringify(report, null, 2) : guardLines(report).join('\n')}\n`);
   return report.ok ? 0 : 1;
 }
 
