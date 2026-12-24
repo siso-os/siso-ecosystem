@@ -1,7 +1,7 @@
 // Everything gates v2 wants to know about one file, from the same run of the engine that answers the v1 scan (packages/scan/pass.ts).
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { lexJs, lintText, NO_WORDS, pass, type Ask, type Said } from '../../scan/scan.api.ts';
+import { lexJs, lintText, NO_WORDS, pass, type Ask, type Hit, type Said } from '../../scan/scan.api.ts';
 import type { Reader } from '../../scan/index.ts';
 import { CONFIG_FILE } from './config-v2.ts';
 import { scanExemptions, type Exemption } from './exemptions.ts';
@@ -24,8 +24,9 @@ export interface FilePassInput {
 }
 export interface FilePass {
   readonly said: ReadonlyMap<string, Said>; readonly files: readonly FileAnalysis[];
-  /** Code files these tools still have to read: they word their own findings, and read what the engine could not. */
+  /** Code files these tools still have to read: what the engine could not, and for oxlint all it has a finding in. */
   readonly astGrep: readonly string[]; readonly oxlint: readonly string[];
+  /** What the engine said in ast-grep's place. */ readonly worded: readonly { readonly path: string; readonly hits: readonly Hit[] }[];
 }
 const CODE = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
 const LIVE_SCAN = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|json|ya?ml|sh|bash|html|toml|env|ini|conf)$/;
@@ -104,5 +105,6 @@ export async function passFiles(inp: FilePassInput): Promise<FilePass> {
     if (!s.error) files.push(analysisOf(inp, f, s));
   }
   const code = files.map((a) => a.file).filter((f) => CODE.test(f));
-  return { said, files, astGrep: code.filter((f) => !said.get(f)?.sg), oxlint: code.filter((f) => !said.get(f)?.ox) };
+  const worded = code.flatMap((path) => { const hits = said.get(path)?.hits; return hits ? [{ path, hits }] : []; });
+  return { said, files, worded, astGrep: code.filter((f) => !said.get(f)?.sg), oxlint: code.filter((f) => !said.get(f)?.ox) };
 }

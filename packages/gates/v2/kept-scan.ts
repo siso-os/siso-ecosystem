@@ -13,7 +13,7 @@ export interface KeptScan {
 }
 /** The scan's own part of an answer; the rest is for the rules about one file, which keep theirs themselves. */
 function ofScan(s: Said): Said {
-  const { rules: _r, takes: _t, gives: _g, hooks: _h, lexer: _l, numbers: _n, waivers: _w, live: _v, sg: _s, ox: _o, ...own } = s;
+  const { rules: _r, takes: _t, gives: _g, hooks: _h, lexer: _l, numbers: _n, waivers: _w, live: _v, sg: _s, hits: _i, ox: _o, ...own } = s;
   return own;
 }
 export function keptScan(scan: Scan, get: (key: string) => unknown, content: (file: string) => string, before = new Map<string, string>()): KeptScan {

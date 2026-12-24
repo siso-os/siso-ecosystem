@@ -30,13 +30,30 @@ pub fn is(s: [u8], w: [u8]) -> bool { s.len() == w.len() && holds_at(s, 0, w) }
 
 /// Where `w` next stands, or the end of the text.
 pub fn next_of(s: [u8], i: u64, w: [u8]) -> u64 {
-    let k = i
+    if i >= s.len() { return s.len() }
+    let r = if s.len() - i > 200 { rarest(w) } else { 0 }
+    let k = i + r
     while k < s.len() {
-        k = std.bytes.find_byte(s, k, s.len(), w[0])
-        if holds_at(s, k, w) { return k }
+        k = std.bytes.find_byte(s, k, s.len(), w[r])
+        if k >= s.len() { return s.len() }
+        if holds_at(s, k - r, w) { return k - r }
         k += 1
     }
     s.len()
+}
+
+/// Where in a word its least common letter stands, by how often code holds each: looking for that one stops least often.
+fn rarest(w: [u8]) -> u64 {
+    let often: [u8] = "etaoinsrlcdupmfhgybTSvwIEAxCkPRNOLMDFBqUHjGzWVKYJXQZ"
+    let best: u64 = 0
+    let most: u64 = 0
+    for i in 0..w.len() {
+        let c = w[i]
+        let at: u64 = if c == ' ' || c == '.' || c == ',' || c == '(' || c == ')' { 0 } else { 40 }
+        for k in 0..often.len() { if often[k] == c { at = k + 1 } }
+        if at > most { most = at; best = i }
+    }
+    best
 }
 
 fn hide(mut x: Lx, a: u64, b: u64, literal: bool) {

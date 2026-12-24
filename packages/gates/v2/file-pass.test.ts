@@ -16,13 +16,15 @@ function folder(t: TestContext): string {
   return dir;
 }
 
-test('ast-grep reads what has a mistake, what is broken and what the engine cannot vouch for; what is clean is left out', async () => {
-  const { astGrep, files } = await passOver({
+test('ast-grep reads what is broken and what the engine cannot vouch for; a mistake elsewhere the engine words itself', async () => {
+  const { astGrep, files, worded } = await passOver({
     'clean.ts': 'export const total = 1 + 1;\n', 'src/view.tsx': 'export const View = () => <b>ok</b>;\n',
     'caught.ts': 'try { go(); } catch { }\n', 'src/effect.tsx': 'export const V = () => { useEffect(() => { go(); }, []); return <b>ok</b>; };\n',
     'broken.ts': 'export const = {{ ;\n', 'open.ts': 'export const a = 1;\n/* never closed\nconst b = a as unknown as string;\n', 'notes.md': '# hello\n',
   });
-  assert.deepEqual(astGrep, ['caught.ts', 'src/effect.tsx', 'broken.ts', 'open.ts']);
+  assert.deepEqual(astGrep, ['broken.ts', 'open.ts']);
+  assert.deepEqual(worded.map((w) => [w.path, w.hits.map((h) => `${h.line} ${h.ruleId} ${h.severity}`)]),
+    [['caught.ts', ['1 ban-empty-catch error']], ['src/effect.tsx', ['1 v2-raw-use-effect-tsx error']]]);
   assert.equal(files.length, 7);
 });
 
@@ -43,6 +45,19 @@ test('a rule with something the engine may not know goes to ast-grep for every f
     assert.match(said[0] ?? '', why);
     assert.match(said[0] ?? '', /^gates: ast-grep reads every file, because the engine does not know its rules: /);
   }
+});
+
+test('a message or a note with a name to fill in is ast-grep\'s to word; a dollar that is no name is not', async (t) => {
+  const at = async (words: string): Promise<readonly [readonly string[], number]> => {
+    const rules = folder(t);
+    writeFileSync(join(rules, 'made-up.yml'), good + words);
+    const { astGrep, worded } = await passOver({ 'a.ts': 'export const a = "one";\n', 'b.ts': 'export const b = 1;\n' }, { ruleDirs: [...astGrepRules.dirs, rules] });
+    return [astGrep, worded.length];
+  };
+  for (const words of ['message: it says $A\n', 'message: it says $_A\n', 'message: all of $$$A\n', 'message: x\nnote: it says $A\n']) {
+    assert.deepEqual(await at(words), [['a.ts'], 0], words);
+  }
+  assert.deepEqual(await at('message: costs $1, or ${}\n'), [[], 1]);
 });
 
 test('the clock is no business of the lowest layer; its core folders are ast-grep\'s, and tests may ask', async () => {
