@@ -25,6 +25,7 @@
     "packages/kb": "foundation",
     "packages/knowledge": "foundation",
     "packages/engine": "foundation",
+    "packages/live-types": "foundation",
     "packages/radar": "foundation",
     "packages/rewrite-gates": "foundation",
     "packages/scan": "foundation",

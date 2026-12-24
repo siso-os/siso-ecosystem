@@ -1,0 +1,74 @@
+// The command on a copy of its own files, with a program of a few lines of shell in place of the checker, and Microsoft's compiler as it is.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, cpSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { test, type TestContext } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { makeTmp, put } from '../test-support/harness.ts';
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url)), MACHINE = `${process.platform}-${process.arch}`;
+const PROGRAM = `#!/bin/sh
+echo "asked: $*"
+case "$*" in
+  *busy*|stop) echo "live-types: in use for another project" >&2; exit 75;;
+  *broken*) exit 2;;
+esac
+`;
+interface Said { readonly status: number | null; readonly out: string; readonly err: string }
+interface World { readonly root: string; readonly builds: string; readonly ask: (...args: string[]) => Said }
+
+function world(t: TestContext): World {
+  const box = makeTmp(t, 'siso-types'), root = join(box, 'kit'), builds = join(box, 'builds'), project = join(box, 'project'), cache = join(box, 'cache');
+  for (const f of ['bin/siso-types.ts', 'bin/siso.ts', 'package.json', 'packages/contract', 'packages/live-types']) {
+    mkdirSync(dirname(join(root, f)), { recursive: true });
+    cpSync(join(ROOT, f), join(root, f), { recursive: true });
+  }
+  symlinkSync(join(ROOT, 'node_modules'), join(root, 'node_modules'));
+  const config = { compilerOptions: { types: [], strict: true, outDir: 'out' }, files: ['a.ts'] };
+  put(project, { 'a.ts': "export const a: number = 'x';\n", 'tsconfig.json': config, 'busy.json': config });
+  mkdirSync(builds);
+  writeFileSync(join(builds, `live-types-${MACHINE}`), PROGRAM);
+  const ask = (...args: string[]): Said => {
+    const env = { ...process.env, XDG_CACHE_HOME: cache };
+    const r = spawnSync(process.execPath, [join(root, 'bin/siso.ts'), 'types', ...args], { cwd: project, encoding: 'utf8', env });
+    return { status: r.status, out: r.stdout, err: r.stderr };
+  };
+  assert.deepEqual(ask('pin', 'live-types-test', builds), { status: 0, out: '', err: '' });
+  const pin = readFileSync(join(root, 'packages/live-types/pin.json'), 'utf8'), sum = /"([0-9a-f]{64})"\n {2}\}/.exec(pin)?.[1] ?? '';
+  const home = join(cache, 'live-types', sum);
+  mkdirSync(home, { recursive: true });
+  writeFileSync(join(home, 'live-types'), PROGRAM);
+  chmodSync(join(home, 'live-types'), 0o755);
+  return { root, builds, ask };
+}
+const WRONG = "a.ts(1,14): error TS2322: Type 'string' is not assignable to type 'number'.\n";
+
+test('types: the program answers, and its own words are passed on', (t) => {
+  const { ask } = world(t), used = ask('why');
+  assert.equal(used.status, 0);
+  assert.match(used.out, /^used: .*\/live-types\/[0-9a-f]{64}\/live-types\n$/);
+  assert.deepEqual(ask('-p', 'tsconfig.json'), { status: 0, out: 'asked: check -p tsconfig.json\n', err: '' });
+  assert.deepEqual(ask('-p', 'broken.json'), { status: 2, out: 'asked: check -p broken.json\n', err: '' });
+  assert.deepEqual(ask('status'), { status: 0, out: 'asked: status\n', err: '' });
+});
+
+test('types: when it cannot say, one line says why and the compiler of Microsoft answers', (t) => {
+  const { root, ask } = world(t), why = 'live-types is not used: in use for another project\n';
+  assert.deepEqual(ask('-p', 'busy.json'), { status: 2, out: `asked: check -p busy.json\n${WRONG}`, err: why });
+  assert.deepEqual(ask('stop'), { status: 1, out: 'asked: stop\n', err: why });
+  assert.deepEqual(ask('--proof', '-p', 'tsconfig.json'), { status: 2, out: WRONG, err: '' });
+  assert.deepEqual(readdirSync(join(root, '../project')).toSorted(), ['a.ts', 'busy.json', 'tsconfig.json'], 'it writes nothing');
+  put(root, { 'packages/live-types/build.sh': 'changed\n' });
+  assert.deepEqual(ask('why'), { status: 1, out: 'not used: its source changed since its last release\n', err: '' });
+});
+
+test('types same: a build is the pinned one or it is not', (t) => {
+  const { builds, ask } = world(t), other = join(builds, 'other');
+  writeFileSync(other, 'other');
+  const yes = ask('same', join(builds, `live-types-${MACHINE}`), MACHINE), no = ask('same', other, MACHINE);
+  assert.equal(yes.status, 0);
+  assert.match(yes.out, /program is a build of this source/);
+  assert.equal(no.status, 1);
+  assert.match(no.out, /program is NOT a build of this source/);
+});
