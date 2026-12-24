@@ -17,12 +17,13 @@ writeFileSync(file, 'twelve bytes');
 mkdirSync(join(dir, 'other'));
 writeFileSync(join(dir, 'other', 'ready.mjs'), '');
 const ear = join(dir, 'ear.cjs');
-writeFileSync(ear, `const fs = require('fs'), { existsSync, writeSync } = fs, words = [];
+writeFileSync(ear, `const fs = require('fs'), { existsSync, readlinkSync, writeSync } = fs, words = [];
+fs.readlinkSync = (p, o) => p === '/.proved-skip/seed' && process.env.SEED ? process.env.SEED : readlinkSync(p, o);
 fs.existsSync = (p) => { if (!String(p).startsWith('/.proved-skip/')) return existsSync(p); words.push(p.slice(14)); return false; };
 if (require('worker_threads').isMainThread) process.on('exit', () => writeSync(1, JSON.stringify(words)));`);
 
 /** What the hook says while `code` runs, in the order it says it; `before` runs ahead of the hook. Code that is not true ends the run red. */
-function words(code: string, before = '', esm = false): Promise<string> {
+function words(code: string, before = '', esm = false, seed = ''): Promise<string> {
   const name = join(dir, `${String(++made)}${esm ? '.mjs' : '.cjs'}`), first = `${name}.first.cjs`;
   const own = esm ? '' : "const assert = require('assert'), fs = require('fs'), os = require('os'), vm = require('vm'), crypto = require('crypto');" +
     `const threads = require('worker_threads'), FILE = ${JSON.stringify(file)}, DIR = ${JSON.stringify(dir)};\n`;
@@ -30,7 +31,7 @@ function words(code: string, before = '', esm = false): Promise<string> {
   writeFileSync(name, own + code);
   const args = ['--disable-warning=ExperimentalWarning', '--require', ear, '--require', first, '--require', HOOK, name];
   return new Promise((done) => {
-    execFile(process.execPath, args, { cwd: dir, env: { PATH: process.env['PATH'], TZ: 'UTC' }, timeout: 60_000 }, (error, out, err) => {
+    execFile(process.execPath, args, { cwd: dir, env: { PATH: process.env['PATH'], TZ: 'UTC', SEED: seed }, timeout: 60_000 }, (error, out, err) => {
       done(error === null ? out : `red: ${err.slice(0, 600)}`);
     });
   });
@@ -127,6 +128,38 @@ test('the times of a file, by whichever way it is asked for', () => check([
   ['fs.watchFile(FILE, () => {}); fs.unwatchFile(FILE)', [WATCH]],
   ["const c = new AbortController(); fs.promises.watch(DIR, { signal: c.signal }).next().catch((e) => assert.equal(e.name, 'AbortError')); c.abort()", [WATCH]],
 ]));
+
+// In a fixed world node draws from the seed: nothing is said, the same seed gives the same, another seed something else.
+const DRAWN = ['Math.random()', "vm.runInContext('Math.random()', vm.createContext())", "crypto.randomBytes(40).toString('hex')",
+  "crypto.prng(9).toString('hex')",
+  'crypto.randomInt(1e9)', 'crypto.randomInt(5, 1e9)', 'crypto.randomUUID()', 'globalThis.crypto.randomUUID()',
+  'String(crypto.randomFillSync(new Uint32Array(4), 1, 2))', 'String(globalThis.crypto.getRandomValues(new Uint16Array(4)))',
+  'String(crypto.getRandomValues(new Uint8Array(9)))', "crypto.webcrypto.getRandomValues(Buffer.alloc(9)).toString('hex')",
+  "await new Promise((d) => crypto.randomBytes(9, (e, b) => d(b.toString('hex'))))", 'await new Promise((d) => crypto.randomInt(7, 1e9, (e, n) => d(n)))',
+  'await new Promise((d) => crypto.randomFill(new Uint8Array(9), 2, (e, b) => d(String(b))))'];
+test('in a fixed world what node draws comes from the seed, and is as well formed as its own', async () => {
+  const all = `(async () => { const out = [${DRAWN.join(', ')}]; process.on('exit', () => fs.writeSync(1, JSON.stringify(out))); })()`;
+  const [a = '', b, c = ''] = await mapBounded(['one', 'one', 'two'], 3, (seed) => words(all, '', false, seed));
+  const [said, one] = a.split(/(?<=\])(?=\[)/), two = c.split(/(?<=\])(?=\[)/)[1];
+  assert.equal(said, '["ready"]', a);
+  assert.equal(b, a);
+  const parts = JSON.parse(one ?? '[]') as unknown[], others = JSON.parse(two ?? '[]') as unknown[];
+  assert.equal(parts.length, DRAWN.length);
+  assert.deepEqual(parts.filter((x, i) => x === others[i]), []);
+  assert.equal(new Set(parts).size, parts.length);
+  const form = await words(`const id = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+assert.match(crypto.randomUUID(), id); assert.match(globalThis.crypto.randomUUID(), id);
+for (let i = 0; i < 1000; i++) { const n = crypto.randomInt(3, 6), r = Math.random(); assert.ok(n >= 3 && n < 6 && r >= 0 && r < 1); }
+const b = crypto.randomFillSync(new Uint32Array(4), 1, 2); assert.equal(b[0] + b[3], 0); assert.ok(b[1] + b[2] > 0);
+assert.equal(crypto.randomFillSync(new ArrayBuffer(5)).byteLength, 5); assert.equal(crypto.randomBytes(0).length, 0);
+assert.throws(() => crypto.randomBytes(-1), /range/); assert.throws(() => crypto.randomInt(3, 1), /range/); performance.timeOrigin;`, '', false, 'one');
+  assert.equal(form, '["ready"]');
+});
+test('in a fixed world a key or a prime still counts as drawn: node makes it where no one can put the bytes', async () => {
+  const kept = ["generateKeySync('hmac', { length: 64 })", 'generatePrimeSync(16)', "generateKeyPairSync('ed25519')"];
+  const got = await mapBounded(kept, 3, (code) => words(`crypto.${code}`, '', false, 'one'));
+  assert.deepEqual(got, kept.map(() => JSON.stringify(['ready', CHANCE])));
+});
 
 test('what the hook cannot put itself in front of counts as looked at', async () => {
   const fixed = (owner: string, name: string): string =>

@@ -42,9 +42,20 @@ const mark = (owner: Owner, names: readonly string[], word: string): void => {
   }));
 };
 
+/** In a fixed world the recorder says what to draw from, as the end of a link that is not there. '' in the real one: then drawing is said. */
+const SEED = ((): string => { try { return fs.readlinkSync('/.proved-skip/seed'); } catch { return ''; } })();
+const hash = crypto.createHash;
+let drawn = 0;
+/** The next bytes of this thread's own row. */
+const draw = (n: number): Buffer => {
+  const parts: Buffer[] = [];
+  for (let i = 0; i < n; i += 32) parts.push(hash('sha256').update(`${SEED} ${String(++drawn)}`).digest());
+  return Buffer.concat(parts).subarray(0, n);
+};
+const fraction = (): number => draw(8).readUIntBE(0, 6) / 2 ** 48;
 const STARTED = 'clock node (timeOrigin)', CHANCE = 'random node (crypto)', TIMED = 'clock node (times of an open file)';
 const origin = performance.timeOrigin;
-Object.defineProperty(performance, 'timeOrigin', { configurable: true, get(): number { say(STARTED); return origin; } });
+Object.defineProperty(performance, 'timeOrigin', { configurable: true, get(): number { if (SEED === '') say(STARTED); return origin; } });
 mark(performance, ['toJSON'], STARTED);
 /** Does the code that called the watched thing match? (Two lines down: the first is the watch itself.) Unknown is no. */
 const askedBy = (where: RegExp): boolean => {
@@ -62,6 +73,7 @@ for (const name of ['pid', 'ppid']) {
 }
 // The pattern library inside node draws a number as it loads, in the parent of every node --test.
 const chance = (math: Owner): void => {
+  if (SEED !== '') { replace(math, ['random'], 'random node (Math.random)', (own) => new Proxy(own, { apply: fraction })); return; }
   replace(math, ['random'], 'random node (Math.random)', (own) => new Proxy(own, { apply(target, self, args) {
     if (!askedBy(/node:internal\/deps\/minimatch\//)) say('random node (Math.random)');
     return Reflect.apply(target, self, args);
@@ -96,12 +108,55 @@ spent(process.hrtime, ['bigint']);
 spent(process.memoryUsage, ['rss']);
 spent(process, ['hrtime', 'uptime', 'memoryUsage', 'resourceUsage', 'cpuUsage', 'threadCpuUsage', 'availableMemory']);
 spent(performance, ['now', 'mark', 'measure', 'eventLoopUtilization', 'timerify']);
-mark(crypto, ['randomBytes', 'randomFill', 'randomFillSync', 'randomInt', 'randomUUID', 'pseudoRandomBytes',
-  'prng', 'rng', 'generateKeyPair', 'generateKeyPairSync',
+const web: Owner = Object(Object.getPrototypeOf(globalThis.crypto));
+/** What node draws, drawn from the row instead. `own` runs first, so that wrong arguments fail as they do in node; a callback is still called later. */
+const drawFrom = (owner: Owner, names: readonly string[], put: (made: unknown, args: readonly unknown[]) => unknown): void => {
+  if (SEED === '') { mark(owner, names, CHANCE); return; }
+  replace(owner, names, CHANCE, (own) => new Proxy(own, { apply(target, self, args) {
+    heard = true;
+    const done: unknown = args.at(-1);
+    if (!isFn(done)) return put(Reflect.apply(target, self, args), args);
+    const given = args.slice(0, -1), from = drawn; // the place in the row is taken now, not when the callback comes
+    drawn += 1 << 20;
+    return Reflect.apply(target, self, [...given, (error: unknown, made: unknown) => {
+      if (error !== null && error !== undefined) { done(error); return; }
+      const at = drawn;
+      drawn = from;
+      const value = put(made, given);
+      drawn = at;
+      done(null, value);
+    }]);
+  } }));
+};
+/** Fills what was asked for; `from` and `size` count elements, as in node. */
+const fill = (to: unknown, from: unknown = 0, size?: unknown): unknown => {
+  const view = ArrayBuffer.isView(to) ? to : null;
+  const all = view === null ? Buffer.from(to as ArrayBuffer) : Buffer.from(view.buffer, view.byteOffset, view.byteLength);
+  const each = Number(Reflect.get(Object(to), 'BYTES_PER_ELEMENT') ?? 1), start = Number(from) * each;
+  const part = all.subarray(start, size === undefined ? all.length : start + Number(size) * each);
+  part.set(draw(part.length));
+  return to;
+};
+const uuid = (): string => {
+  const b = draw(16);
+  b.writeUInt8(b.readUInt8(6) & 0x0f | 0x40, 6);
+  b.writeUInt8(b.readUInt8(8) & 0x3f | 0x80, 8);
+  return b.toString('hex').replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-');
+};
+drawFrom(crypto, ['randomBytes', 'pseudoRandomBytes', 'prng', 'rng'], (made) => fill(made));
+drawFrom(crypto, ['randomFill', 'randomFillSync'], (_, [to, from, size]) => fill(to, from, size));
+drawFrom(crypto, ['randomInt'], (_, [a, b]) => {
+  const [low, high] = b === undefined ? [0, Number(a)] : [Number(a), Number(b)];
+  return low + Math.floor(fraction() * (high - low));
+});
+drawFrom(crypto, ['randomUUID'], uuid);
+drawFrom(web, ['randomUUID'], uuid);
+drawFrom(web, ['getRandomValues'], (_, [to]) => fill(to));
+mark(crypto, ['randomUUIDv7', 'encapsulate', 'generateKeyPair', 'generateKeyPairSync',
   'generateKey', 'generateKeySync', 'generatePrime', 'generatePrimeSync', 'createDiffieHellman', 'createECDH'], CHANCE);
-mark(Object(Object.getPrototypeOf(globalThis.crypto)), ['getRandomValues', 'randomUUID'], CHANCE);
 // This name cannot be replaced. It calls the one just marked; in a node where it does not, it counts as used.
 trying = true;
+heard = false;
 crypto.getRandomValues(new Uint8Array(1));
 trying = false;
 if (!heard) say(CHANCE);

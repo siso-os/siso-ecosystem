@@ -2,7 +2,7 @@
 // Catches: a skip for a run that would now be red (an input changed, the clock or chance decided it, or a file changed while it ran), a
 // shadow that hides the exit code of what it runs, and one that never finds anything to skip. The recorder is Linux only.
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -95,6 +95,79 @@ test('what no one can ask again keeps a run from being skipped, whoever looks at
     return [`${command.join(' ')} ended with ${String(got?.exit)}, want "${reason}", got ${JSON.stringify(got?.lost)}`];
   });
   assert.deepEqual(wrong, []);
+});
+
+// The fixed world. What cannot be asked again in the real one is an input there, so a pass is kept, and the next run sees the very same.
+const inWorld = (world: string, ...command: string[]): Shadow | null =>
+  recorder === null ? null : shadow(join(dir, 'store'), recorder, command, env, provedHere(), world);
+const script = (name: string, code: string): string[] => { const f = join(dir, name); writeFileSync(f, code); return [process.execPath, f]; };
+
+test('in a fixed world the clock and random bytes are the same each time, and other ones in another world', () => {
+  const out = join(dir, 'drawn');
+  // Each writes what it saw. That file is the run's own change, and bash asks for its process number at every start: only those two are let through.
+  const saw: readonly (readonly [string, string])[] = [
+    ['sh', 'date -u +%Y-%m-%dT%H'], ['bash', 'echo $EPOCHSECONDS | cut -c1-8'],
+    ['python3', 'import os, random; print(os.urandom(8).hex(), random.random(), hash("a"))'],
+    ['sh', 'head -c 300000 /dev/urandom | sha256sum; head -c 8 /dev/random | od -An -tx1'],
+    ['node', "new Date().toISOString().slice(0, 13)"], ['node', "Math.random()"], ['node', "require('crypto').randomBytes(8).toString('hex')"],
+    ['node', "require('crypto').randomUUID()"], ['node', "require('child_process').execFileSync(process.execPath, ['-p', 'Math.random()']).toString()"],
+    ['node', "[1, 2].map(() => require('child_process').execFileSync('python3', ['-c', 'import os; print(os.urandom(4).hex())']).toString()).join()"],
+    ['node', "Math.round(performance.timeOrigin / 1e5)"],
+  ];
+  const wrong = saw.flatMap(([by, code]) => {
+    const command = by === 'node' ? [process.execPath, '-e', `require('fs').writeFileSync(${JSON.stringify(out)}, String(${code}))`]
+      : by === 'python3' ? ['sh', '-c', `python3 -B -c '${code}' > ${out}`] : [by, '-c', `${code} > ${out}`];
+    const look = (world: string): string => {
+      rmSync(out, { force: true });
+      const got = inWorld(world, ...command), text = got === null ? 'none' : readFileSync(out, 'utf8');
+      const lost = (got?.lost ?? []).filter((l) => l !== `changed while it ran: ${out}` && l !== 'reads the process number in bash');
+      return `${text} ${lost.join('; ')}`;
+    };
+    const one = look('1700000000-a'), again = look('1700000000-a'), other = look('1500000000-b');
+    const halves = by === 'node' && code.startsWith('[1, 2]') && one.split(/[\s,]+/)[0] === one.split(/[\s,]+/)[1];
+    return !linux || (one === again && one !== other && one.endsWith(' ') && !halves) ? [] : [JSON.stringify([code, one, again, other])];
+  });
+  assert.deepEqual(wrong, []);
+});
+
+test('a fixed clock runs on: a wait ends, a duration is not 0, and it does not go back', () => {
+  const code = `const t = Date.now(); let last = t; while (Date.now() < t + 30) { const n = Date.now(); if (n < last) process.exit(3); last = n; }
+setTimeout(() => process.exit(Date.now() - t >= 49 && Date.now() - t < 5000 ? 0 : 4), 20);`;
+  expect([inWorld('1700000000-a', ...script('wait.cjs', code)), inWorld('1700000000-a', 'sh', '-c', 'timeout 1 sleep 9; [ $? = 124 ]')],
+    ['run 0 kept', 'run 0 kept']);
+});
+
+test('one planted fault for each fixed input: each is caught, by the kept pass that no longer stands or by the run in the real world', () => {
+  // Red on a real date, a real draw: green in the fixed world and skipped there, which is why one run a day has to be a real one.
+  const late = script('late.cjs', 'process.exit(new Date().getFullYear() > 2023 ? 1 : 0)');
+  expect([inWorld('1700000000-a', ...late), inWorld('1700000000-a', ...late), inWorld('1800000000-a', ...late), run(...late)],
+    ['run 0 kept', 'skip 0 kept', 'run 1', 'run 1']);
+  const drew = script('drew.cjs', "process.exit(Number(require('crypto').randomBytes(8).readBigUInt64LE() % 1000003n) === WANT ? 0 : 1)");
+  const [, file = ''] = drew, text = readFileSync(file, 'utf8');
+  writeFileSync(file, "require('fs').writeSync(1, ''); process.exit(0)");
+  expect([inWorld('1700000000-a', ...drew)], ['run 0 kept']);
+  writeFileSync(file, text.replace('WANT', '-1'));
+  expect([inWorld('1700000000-a', ...drew)], ['run 1']); // the code that draws changed: the kept pass does not stand
+  // A pass of one world says nothing in another, nor in the real one, nor the other way round.
+  const ok = script('ok.cjs', 'process.exit(0)');
+  expect([run(...ok), inWorld('1700000000-a', ...ok), inWorld('1700000000-b', ...ok), inWorld('1700000000-a', ...ok), run(...ok)],
+    ['run 0 kept', 'run 0 kept', 'run 0 kept', 'skip 0 kept', 'skip 0 kept']);
+});
+
+test('what a fixed world cannot fix still keeps a run from being kept', () => {
+  const cases: readonly (readonly [string[], string])[] = [
+    [['openssl', 'rand', '-hex', '4'], 'reads the process number in openssl'], // it stirs that in, so its bytes may differ all the same
+    [script('key.cjs', "require('crypto').generateKeyPairSync('ed25519')"), 'reads the random in node (crypto)'],
+    [script('up.cjs', "require('os').uptime()"), 'reads the clock in node (of the machine)'],
+    [script('pid.cjs', 'process.pid'), 'reads the process number in node'],
+    [script('now.cjs', 'performance.now()'), 'reads the elapsed-time in node'],
+  ];
+  const wrong = cases.flatMap(([command, reason]) => {
+    const got = inWorld('1700000000-a', ...command);
+    return got === null || got.lost.includes(reason) ? [] : [`${command.join(' ')}: want "${reason}", got ${JSON.stringify(got.lost)}`];
+  });
+  assert.deepEqual(wrong, []);
+  if (recorder !== null) assert.throws(() => inWorld('today', 'true'), /a world is <second>-<seed>, not today/);
 });
 
 test('the times of a file count for one that looks at them, and a new variable for all', () => {

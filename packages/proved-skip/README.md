@@ -3,12 +3,18 @@
 Says whether a command that passed before would pass again, because everything it took from outside itself is the same. In shadow: the
 command always runs. Off unless you call it. Linux with gcc.
 
-    node packages/proved-skip/bin/siso-proved-skip.ts <store> -- <command...>
+    node packages/proved-skip/bin/siso-proved-skip.ts <store> [--world=<second>-<seed>] -- <command...>
 
 - `recorder.c` writes down every file, folder, program, port and host fact that the command and all it starts look at. `ready.ts`, loaded
   into every node, adds what no system call shows.
 - A run that read the wall clock or random bytes, asked a server that is not its own, changed a file that was there before, or whose files
-  changed while it ran is never kept, so never skipped. bash and python do one of these at every start.
+  changed while it ran is never kept, so never skipped. bash and python do one of these at every start; in a fixed world python can be kept.
+- With `--world` the clock and random bytes are fixed and count as inputs, so a run that reads them can be kept. The clock starts at that
+  second and runs on as fast as the real one: a wait ends and a duration is not 0. Each program draws its own row of bytes from the seed;
+  `/dev/urandom` gives one MiB of that row and then ends. A pass of one world says nothing in another. What only fails on a real date or a
+  real draw is green there: run the same command once a day without `--world`.
+- Not fixed, so still never kept: keys and primes that node makes, the process number (so all that OpenSSL draws),
+  `performance.now()`, the machine's uptime, and the times of files that the run made.
 - `core/` is the decision in Rattle, with a proof: if it says skip, the kept run ended with 0 and the same check would end with 0 now. The
   proof takes for granted that the recorder names every input or says it lost one, that the command does the same on the same inputs, and
   that SHA-256 has no collision among the states compared. `core/holds-linux-x64` is that program as Rattle built it, and it alone says skip;

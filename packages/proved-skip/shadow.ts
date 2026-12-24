@@ -87,14 +87,16 @@ function kindOfOut(fd: 1 | 2): string {
 }
 
 /** Runs `command` in the working directory with `env` (all of it is an input) and says what a skip would have done.
- *  It is given an empty standard input: what came in there would be an input that no one could ask for again. */
+ *  It is given an empty standard input: what came in there would be an input that no one could ask for again.
+ *  `world` is '' for the real clock and real random bytes, or <second>-<seed>: then both are fixed (recorder.c), and a pass holds in that world only. */
 export function shadow(store: string, recorder: string, command: readonly string[], env: Readonly<Record<string, string | undefined>>,
-  program: string | null = provedHere()): Shadow {
+  program: string | null = provedHere(), world = ''): Shadow {
+  if (world !== '' && !/^\d{1,10}-.+$/.test(world)) throw new Error(`a world is <second>-<seed>, not ${world}`);
   const options = `--require=${readyIn(store)} ${env['NODE_OPTIONS'] ?? ''}`.trim();
   const run: RunShape = { sealed: false, command: [process.cwd(), kindOfOut(1), kindOfOut(2), ...command], env: { ...env, NODE_OPTIONS: options } };
   // What was kept by another version of these files answers nothing.
   const rule = ['recorder.c', 'inputs.ts', 'ready.ts', 'holds.core.ts', 'core/src/main.rt'].map((f) => sha256(readFileSync(join(HERE, f)))).join('');
-  const file = join(store, `${sha256(JSON.stringify([rule, run.command]))}.json`), kept = keptIn(file);
+  const file = join(store, `${sha256(JSON.stringify([rule, world, run.command]))}.json`), kept = keptIn(file);
   const why: string[] = [];
   let apart = false;
   if (kept === null) why.push('no pass is kept');
@@ -111,7 +113,8 @@ export function shadow(store: string, recorder: string, command: readonly string
     }
   }
   const tmp = mkdtempSync(join(tmpdir(), 'proved-skip-')), trace = join(tmp, 'trace'), start = performance.now();
-  const done = spawnSync(recorder, [trace, ...command], { env: run.env, stdio: ['ignore', 'inherit', 'inherit'] });
+  const given = { ...run.env, REC_WORLD: world === '' ? undefined : world };
+  const done = spawnSync(recorder, [trace, ...command], { env: given, stdio: ['ignore', 'inherit', 'inherit'] });
   const ms = Math.round(performance.now() - start), exit = done.status ?? 1;
   const seen = readTrace(existsSync(trace) ? readFileSync(trace, 'utf8') : '!\t-\tno trace', run), states = seen.inputs.map((i) => stateOf(i, run));
   rmSync(tmp, { recursive: true, force: true });

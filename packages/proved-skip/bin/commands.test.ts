@@ -17,9 +17,9 @@ const node = (file: string, ...args: string[]): { status: number | null; out: st
 const skip = (...args: string[]): { status: number | null; out: string; err: string } => node('./siso-proved-skip.ts', ...args);
 
 test('siso-proved-skip: the exit code is the command\'s, and it says what a skip would have done', () => {
-  for (const bad of [[], ['store'], ['store', '--'], ['store', 'true', 'x']]) {
+  for (const bad of [[], ['store'], ['store', '--'], ['store', 'true', 'x'], ['store', '--world=today', '--', 'true']]) {
     const r = skip(...bad);
-    assert.deepEqual([r.status, r.err], [2, 'siso-proved-skip <store> -- <command...>\n']);
+    assert.deepEqual([r.status, r.err], [2, 'siso-proved-skip <store> [--world=<second>-<seed>] -- <command...>\n']);
   }
   const f = join(dir, 'word'), ask = ['store', '--', 'sh', '-c', `echo out; [ "$(cat ${f})" = good ]`];
   writeFileSync(f, 'good');
@@ -32,6 +32,8 @@ test('siso-proved-skip: the exit code is the command\'s, and it says what a skip
     const would = provedHere() === null ? 'run (the proved program gave no answer)' : 'skip';
     assert.deepEqual([again.status, again.err], [0, `proved-skip: would ${would}; this pass is kept\n`]);
     assert.deepEqual([red.status, red.err], [1, `proved-skip: would run (O ${f}); not kept (it ended with 1)\n`]);
+    const date = skip('store', '--world=1000000000-a', '--', 'date', '-u', '+%Y-%m-%d');
+    assert.deepEqual([date.out, date.err], ['2001-09-09\n', 'proved-skip: would run (no pass is kept); this pass is kept\n']);
     assert.match(many.err, /^proved-skip: would run \(no pass is kept\); not kept \([^;]+; [^;]+; [^;]+ and \d+ more\)\n$/);
   }
 });

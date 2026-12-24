@@ -6,6 +6,9 @@
 //   N another machine   H a fact of the host (uname, cpus, memory, network)   ! something this recorder cannot follow: never keep the result
 //   B is written when a server of this tree really listens there, with the port the kernel gave it.
 //   T <what> <program>: it read the wall clock or random bytes. Those are no inputs that can be asked again, so such a result is not kept.
+//   With $REC_WORLD=<second>-<seed> both are inputs instead: the wall clock starts at that second and runs on as fast as the real one (so a wait
+//   ends and a duration is not 0), and random bytes come from the seed, another row of them for each program. T is then left for what we cannot
+//   answer. Such a result says what happens in that world only: one run a day has to use the real one.
 //   R it left a program running: that one's calls after the end are not here. Harmless when only the exit code is kept.
 //   Z <n> <path>, Y <n> <folder>: with $REC_BEFORE set, the old bytes and the old listing of what it was about to change, kept there as <n>.
 //   M a file whose stat went to a program other than node or git: its times and inode count too. (Node says itself which it looked at: ready.mjs.)
@@ -23,8 +26,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
+#include <sys/personality.h>
 #include <sys/prctl.h>
 #include <sys/resource.h>
+#include <sys/time.h>
 #include <poll.h>
 #include <sys/ioctl.h>
 #include <sys/syscall.h>
@@ -219,7 +225,7 @@ static void interpreter(const char *path, int depth) {
 // What we know of each running program. A node reads the wall clock and random bytes to start itself; what it does after ready.mjs has
 // said so (a look at READY) is the test's. A program we did not see start counts as if it had started long ago.
 #define READY "/.proved-skip/"
-struct prog { pid_t pid; char node, git, sh, ready; };
+struct prog { pid_t pid; char node, git, sh, ready; uint64_t kind, seed, drawn; };
 static struct prog *progs; static size_t nprogs, capprogs;
 static struct prog *prog_at(pid_t pid) { for (size_t i = nprogs; i--;) if (progs[i].pid == pid) return &progs[i]; return NULL; }
 static pid_t group_of(pid_t tid) {
@@ -233,6 +239,76 @@ static int started_with(pid_t pid, const char *name, const char *word) {
   static char b[1 << 21]; ssize_t n = slurp(pid, name, b, sizeof b);
   return n < 0 || memmem(b, (size_t)n, word, strlen(word)) != NULL;
 }
+// The fixed world. Each program draws its random bytes from a row of its own: fixed by the seed, by what started it, by its words, and by how many
+// with the same words that one had started before. Two that are alike get two rows, as two real ones would.
+#ifndef GRND_INSECURE
+#define GRND_INSECURE 4
+#endif
+static int world; static int64_t world_starts, began; static uint64_t world_seed;
+static uint64_t mix(uint64_t x) { x += 0x9e3779b97f4a7c15u; x = (x ^ x >> 30) * 0xbf58476d1ce4e5b9u; x = (x ^ x >> 27) * 0x94d049bb133111ebu; return x ^ x >> 31; }
+static int64_t running(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000000000LL + t.tv_nsec; }
+static void row_of(struct prog *p) {
+  static char b[1 << 21]; uint64_t from = world_seed; char *up; pid_t parent = 0;
+  if (slurp(p->pid, "status", b, 1 << 16) >= 0 && (up = strstr(b, "\nPPid:"))) parent = (pid_t)atoi(up + 6);
+  struct prog *by = parent ? prog_at(parent) : NULL; if (by) from = by->seed;
+  ssize_t n = slurp(p->pid, "cmdline", b, sizeof b);
+  for (ssize_t i = 0; i < n; i++) from = mix(from ^ (unsigned char)b[i]);
+  uint64_t same = 0; for (size_t i = 0; i < nprogs; i++) same += &progs[i] != p && progs[i].kind == from;
+  p->kind = from; p->seed = mix(from ^ mix(same)); p->drawn = 0;
+}
+static void draw(struct prog *p, unsigned char *to, size_t n) { for (size_t i = 0; i < n; i += 8) { uint64_t x = mix(p->seed ^ mix(++p->drawn)); memcpy(to + i, &x, n - i < 8 ? n - i : 8); } }
+static int put(pid_t pid, unsigned long addr, const void *from, size_t n) {
+  struct iovec l = { (void *)(uintptr_t)from, n }, r = { (void *)addr, n }; return process_vm_writev(pid, &l, 1, &r, 1, 0) == (ssize_t)n;
+}
+// The kernel hands each new program 16 random bytes without being asked; Go orders its maps by them.
+static void handed_over(struct prog *p) {
+  unsigned long aux[128]; unsigned char b[16]; char at[64]; snprintf(at, sizeof at, "/proc/%d/auxv", p->pid);
+  int fd = open(at, O_RDONLY | O_CLOEXEC); ssize_t n = fd < 0 ? -1 : read(fd, aux, sizeof aux); if (fd >= 0) close(fd);
+  for (ssize_t i = 0; i + 1 < n / 8; i += 2) if (aux[i] == AT_RANDOM) { draw(p, b, sizeof b); if (put(p->pid, aux[i + 1], b, sizeof b)) return; }
+  lost("the random bytes the kernel hands over could not be fixed");
+}
+// The program's row; one that never started here (a fork that runs on without an exec) gets one now.
+static struct prog *drawing(pid_t tid) {
+  pid_t pid = group_of(tid); struct prog *p = prog_at(pid); if (p) return p;
+  if (nprogs == capprogs && !(progs = realloc(progs, (capprogs = capprogs ? capprogs * 2 : 256) * sizeof *progs))) _exit(125);
+  p = &progs[nprogs++]; *p = (struct prog){ .pid = pid, .ready = 1 }; row_of(p); return p;
+}
+// Answers the call ourselves: 1 when `say` holds the answer, 0 when the kernel must (and then it is written down as before).
+static int from_the_world(const struct seccomp_notif *ask, struct seccomp_notif_resp *say) {
+  const struct seccomp_data *c = &ask->data; pid_t pid = (pid_t)ask->pid; const __u64 *a = c->args;
+  if (!world || c->arch != AUDIT_ARCH_X86_64) return 0;
+  int64_t now = world_starts * 1000000000LL + running() - began;
+  if (c->nr == SYS_clock_gettime && (a[0] == CLOCK_REALTIME || a[0] == CLOCK_REALTIME_COARSE)) { struct timespec t = { now / 1000000000, now % 1000000000 }; return a[1] && put(pid, a[1], &t, sizeof t); }
+  if (c->nr == SYS_gettimeofday) { struct timeval t = { now / 1000000000, now % 1000000000 / 1000 }; return a[0] && !a[1] && put(pid, a[0], &t, sizeof t); }
+  if (c->nr == SYS_time) { time_t t = now / 1000000000; say->val = t; return !a[0] || put(pid, a[0], &t, sizeof t); }
+  if (c->nr == SYS_getrandom && !(a[2] & ~(__u64)(GRND_NONBLOCK | GRND_RANDOM | GRND_INSECURE))) {
+    static unsigned char b[1 << 16]; size_t n = a[1] < sizeof b ? a[1] : sizeof b; // more than this: it is told how many it got, and asks for the rest
+    draw(drawing(pid), b, n); say->val = (__s64)n; return !n || put(pid, a[0], b, n);
+  }
+  // ready.mjs asks where this link leads: the seed for what node draws without the kernel.
+  if (c->nr == SYS_readlink) {
+    char path[32], word[33]; unsigned char b[16];
+    if (read_str(pid, a[0], path, sizeof path) || strcmp(path, "/.proved-skip/seed") || a[2] < 32) return 0;
+    draw(drawing(pid), b, sizeof b); for (int i = 0; i < 16; i++) snprintf(word + 2 * i, 3, "%02x", b[i]);
+    say->val = 32; return put(pid, a[1], word, 32);
+  }
+  return 0;
+}
+
+// /dev/urandom, opened to read: the program gets a file with the next MiB of its row in that place. One that reads on finds an end, which the real
+// one never has. 1 when it was answered here.
+static int random_file(int listener, const struct seccomp_notif *ask) {
+  const struct seccomp_data *c = &ask->data; char path[16]; static unsigned char b[1 << 20]; pid_t pid = (pid_t)ask->pid;
+  int at = c->nr == SYS_openat;
+  if (!world || c->arch != AUDIT_ARCH_X86_64 || (!at && c->nr != SYS_open) || (c->args[at + 1] & (O_WRONLY | O_RDWR | O_PATH))) return 0;
+  if (read_str(pid, c->args[at], path, sizeof path) || (strcmp(path, "/dev/urandom") && strcmp(path, "/dev/random"))) return 0;
+  int fd = memfd_create("random", MFD_CLOEXEC); if (fd < 0) return 0;
+  draw(drawing(pid), b, sizeof b);
+  struct seccomp_notif_addfd give = { .id = ask->id, .flags = SECCOMP_ADDFD_FLAG_SEND, .srcfd = (__u32)fd, .newfd_flags = c->args[at + 1] & O_CLOEXEC };
+  int done = write(fd, b, sizeof b) == (ssize_t)sizeof b && lseek(fd, 0, SEEK_SET) == 0 && ioctl(listener, SECCOMP_IOCTL_NOTIF_ADDFD, &give) >= 0;
+  close(fd); return done;
+}
+
 // The vDSO answers the clock inside the program, where no filter looks. At each program's start its functions are made to ask the kernel.
 static size_t vdso_at[8]; static unsigned vdso_nr[8]; static int nvdso = -1;
 static void vdso_map(void) {
@@ -285,6 +361,7 @@ static void program_starts(pid_t pid) {
   if (!p) { if (nprogs == capprogs && !(progs = realloc(progs, (capprogs = capprogs ? capprogs * 2 : 256) * sizeof *progs))) _exit(125); p = &progs[nprogs++]; }
   const char *e = exe_of(pid, b, sizeof b); *p = (struct prog){ pid, !strcmp(e, "node"), !strcmp(e, "git"), !strcmp(e, "sh") || !strcmp(e, "dash"), 0 };
   if (p->sh && (started_with(pid, "cmdline", "$$") || started_with(pid, "cmdline", "PPID"))) numbered("sh");
+  if (world) { row_of(p); handed_over(p); }
   // A node told to load ready.mjs runs no code of the test's before that. One that was not told is taken for ready: all it reads counts.
   if (p->node && !hooked(pid)) p->ready = 1;
   vdso_off(pid);
@@ -314,6 +391,7 @@ static void emit_path(pid_t pid, char kind, unsigned long addr, int dfd) {
   if (!path[0]) return; // about an open file: its opening was seen
   if (!strncmp(path, READY, sizeof READY - 1)) { // ready.mjs speaks to us: "ready", or what the test's own code did that no call shows
     const char *w = path + sizeof READY - 1; struct prog *p = prog_at(group_of(pid));
+    if (!strcmp(w, "seed")) return; // the real world: ready.mjs asked for a seed, and there is none
     if (!strcmp(w, "ready")) { if (p) p->ready = 1; } else if (*w == 'M') { if (first('M', w + 1)) fprintf(out, "M\t-\t%s\n", w + 1); }
     else if (first('T', w)) fprintf(out, "T\t-\t%s\n", w);
     return;
@@ -482,9 +560,12 @@ static int answer(int listener, pid_t child) {
     if (on.revents & POLLIN) {
       memset(&ask, 0, sizeof ask);
       if (ioctl(listener, SECCOMP_IOCTL_NOTIF_RECV, &ask)) continue; // killed while it waited
-      if (out) on_syscall((pid_t)ask.pid, &ask.data);
       memset(&say, 0, sizeof say);
       say.id = ask.id;
+      if (random_file(listener, &ask)) continue;
+      if (from_the_world(&ask, &say)) { ioctl(listener, SECCOMP_IOCTL_NOTIF_SEND, &say); continue; }
+      say.val = 0;
+      if (out) on_syscall((pid_t)ask.pid, &ask.data);
       // What goes through io_uring is seen by no filter. Told that there is none, a program (libuv, so every node) uses plain calls.
       if (ask.data.arch == AUDIT_ARCH_X86_64 && ask.data.nr == SYS_io_uring_setup) say.error = -ENOSYS;
       else say.flags = SECCOMP_USER_NOTIF_FLAG_CONTINUE;
@@ -505,6 +586,12 @@ int main(int argc, char **argv) {
   if (!out) { perror("ftrace: out-file"); return 2; }
   tree = getenv("REC_TREE"); unsetenv("REC_TREE");
   before = getenv("REC_BEFORE"); if (before) { before = strdup(before); unsetenv("REC_BEFORE"); }
+  const char *in = getenv("REC_WORLD"); char *dash = NULL;
+  if (in) {
+    world_starts = strtoll(in, &dash, 10); if (*dash != '-' || !dash[1]) { fprintf(stderr, "rec: REC_WORLD is <second>-<seed>\n"); return 2; }
+    for (const char *k = dash + 1; *k; k++) world_seed = mix(world_seed ^ (unsigned char)*k);
+    world = 1; began = running(); unsetenv("REC_WORLD");
+  }
   int pair[2], theirs, st = 125 << 8;
   sigset_t ended;
   sigemptyset(&ended);
@@ -519,6 +606,7 @@ int main(int argc, char **argv) {
     if (fd < 0) { perror("ftrace: already traced"); _exit(125); }
     if (write(pair[1], &fd, sizeof fd) != sizeof fd || read(pair[1], &go, 1) != 1) _exit(125);
     close(fd);
+    if (world) personality(ADDR_NO_RANDOMIZE);
     execvp(argv[2], argv + 2);
     perror("ftrace: exec");
     _exit(127);
