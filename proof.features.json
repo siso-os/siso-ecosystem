@@ -2522,14 +2522,34 @@
     "packages/vaccines/index.ts",
     "packages/vaccines/bin/siso-scar-guards.ts",
     "packages/vaccines/bin/scar-guard-harness.ts",
+    "packages/vaccines/bin/scar-guard-harness.test.ts",
     "packages/vaccines/scar-guards.test.ts"
    ],
    "verifier": [
     "node",
     "--test",
-    "packages/vaccines/scar-guards.test.ts"
+    "packages/vaccines/scar-guards.test.ts",
+    "packages/vaccines/bin/scar-guard-harness.test.ts"
    ],
    "planted": [
+    {
+     "id": "M-SCAR-GUARD-WITH-BUG",
+     "file": "packages/vaccines/bin/scar-guard-harness.ts",
+     "from": "dir !== undefined && bug === undefined",
+     "to": "dir !== undefined"
+    },
+    {
+     "id": "M-SCAR-GUARD-EXIT-CODE",
+     "file": "packages/vaccines/bin/scar-guard-harness.ts",
+     "from": "Number(process.exitCode ?? 0) !== 0) counts",
+     "to": "false) counts"
+    },
+    {
+     "id": "M-SCAR-GUARD-CUT-OFF",
+     "file": "packages/vaccines/bin/scar-guard-harness.ts",
+     "from": "counts.fileFailed ||= !finished;",
+     "to": ""
+    },
     {
      "id": "M-A2-SCAR-GUARD-SKIP",
      "file": "packages/vaccines/repo-vaccines.ts",
@@ -2546,10 +2566,7 @@
     "packages/vaccines/index.ts",
     "packages/vaccines/replant.test.ts",
     "packages/vaccines/replant-runs.test.ts",
-    "packages/vaccines/in-one.ts",
-    "packages/vaccines/in-one.test.ts",
-    "packages/vaccines/bin/guards-in-one.ts",
-    "packages/vaccines/bin/one-guard.ts",
+    "packages/vaccines/repo-vaccines.ts",
     "packages/vaccines/bin/scar-guard-harness.ts",
     "packages/truth/lib/kill.ts"
    ],
@@ -2557,54 +2574,11 @@
     "node",
     "--test",
     "packages/vaccines/replant.test.ts",
-    "packages/vaccines/replant-runs.test.ts",
-    "packages/vaccines/in-one.test.ts"
+    "packages/vaccines/replant-runs.test.ts"
    ],
    "planted": [
     {
-     "id": "M-INONE-RED-GUARD",
-     "file": "packages/vaccines/in-one.ts",
-     "from": "&& clean.has(guard) ? [[id, red]]",
-     "to": "? [[id, red]]"
-    },
-    {
-     "id": "M-INONE-ANY-RED",
-     "file": "packages/vaccines/bin/one-guard.ts",
-     "from": "  return asserted ? e.data.name : null;",
-     "to": "  return e.data.name;"
-    },
-    {
-     "id": "M-INONE-SHARED-TMP",
-     "file": "packages/vaccines/bin/guards-in-one.ts",
-     "from": "env: { ...process.env, TMPDIR: dir }",
-     "to": "env: { ...process.env }"
-    },
-    {
-     "id": "M-INONE-COPY-CHANGED",
-     "file": "packages/vaccines/bin/guards-in-one.ts",
-     "from": "treeSha(root) === before && ",
-     "to": ""
-    },
-    {
-     "id": "M-INONE-SEEN-AS-THREAD",
-     "file": "packages/vaccines/bin/one-guard.ts",
-     "from": "(threads.test(name) && ours(context.parentURL) ?",
-     "to": "(false ?"
-    },
-    {
-     "id": "M-INONE-LEFT-UNASKED",
-     "file": "packages/vaccines/replant.ts",
-     "from": "const left = planted.filter((s) => !seen.has(s.key)),",
-     "to": "const left: PlantedScar[] = [],"
-    },
-    {
-     "id": "M-INONE-RUNNER-GREEN",
-     "file": "packages/vaccines/replant.ts",
-     "from": "return r?.['harnessOk'] === true && typeof",
-     "to": "return typeof"
-    },
-    {
-     "id": "M-INONE-GUARDS-RED",
+     "id": "M-REPLANT-GUARDS-RED",
      "file": "packages/vaccines/bin/siso-scar-guards.ts",
      "from": "return ok && guards?.ok !== false ? 0 : 1;",
      "to": "return ok ? 0 : 1;"
@@ -2612,8 +2586,8 @@
     {
      "id": "M-V340-REPLANT-MISSED",
      "file": "packages/vaccines/replant.ts",
-     "from": "ok: caught === rows.length, rows,",
-     "to": "ok: rows.every((r) => r.status !== 'broken'), rows,"
+     "from": "ok: caught === rows.length, rows, clean };",
+     "to": "ok: rows.every((r) => r.status !== 'broken'), rows, clean };"
     },
     {
      "id": "M-V340-REPLANT-BROKEN",

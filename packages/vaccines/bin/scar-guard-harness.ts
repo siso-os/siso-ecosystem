@@ -1,13 +1,10 @@
-// scar-guard-harness: the trusted child runScarGuardTests spawns for one guard. It runs the guard through node:test's
-// programmatic run() (the guard in its own process) and counts the runner's own test events, never the guard's stdout,
-// so a guard that prints "# tests 1 / # pass 1" registers 0 tests. The verdict goes to the file named in argv, not stdout.
-//   scar-guard-harness.ts <verdict.json> <guard file> <timeout ms>
-import { realpathSync, writeFileSync } from 'node:fs';
-import { run } from 'node:test';
+// scar-guard-harness: the reporter a scar's guard is run with, `node --test-reporter=<this file> <guard>`: one process, started once. It
+// counts the runner's own test events, never the guard's stdout, so a guard that prints "# tests 1 / # pass 1" registers 0 tests. The
+// verdict goes to a file in $SISO_SCAR_VERDICTS, not to stdout; a run with an old bug in it (siso-ach-mutate names that one) leaves none.
+import { createHash } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
 import type { TestEvent } from 'node:test/reporters';
-import { pathToFileURL } from 'node:url';
-
-const USAGE = 'usage: scar-guard-harness.ts <verdict.json> <guard file> <timeout ms>';
 
 type Counts = { tests: number; pass: number; fail: number; skipped: number; todo: number; cancelled: number; fileFailed: boolean };
 
@@ -31,22 +28,28 @@ function tally(c: Counts, e: TestEvent, guard: string): void {
 }
 
 /** An interrupted stream must never publish a partial pass. Runner errors propagate before the verdict write. */
-export async function guardCounts(events: AsyncIterable<TestEvent>, guard: string): Promise<Counts> {
+export async function guardCounts(events: AsyncIterable<TestEvent>, file: string): Promise<Counts> {
   const counts: Counts = { tests: 0, pass: 0, fail: 0, skipped: 0, todo: 0, cancelled: 0, fileFailed: false };
   let finished = false;
   for await (const e of events) {
-    tally(counts, e, guard);
-    if (e.type === 'test:summary' && e.data.file === undefined) finished = true;
+    tally(counts, e, file);
+    if (e.type === 'test:summary') finished = true;
   }
   counts.fileFailed ||= !finished;
   return counts;
 }
 
-export async function harnessMain(argv: readonly string[]): Promise<void> {
-  const [verdictFile, guard, timeoutRaw] = argv;
-  if (verdictFile === undefined || guard === undefined || timeoutRaw === undefined) { process.stderr.write(`${USAGE}\n`); process.exitCode = 2; return; }
-  const counts = await guardCounts(run({ files: [guard], concurrency: 1, timeout: Number(timeoutRaw) }), guard);
-  writeFileSync(verdictFile, `${JSON.stringify({ schema: 'siso.scar-guard-verdict/1', ...counts })}\n`);
-}
+/** Where the verdict on this guard is left: a name of its own, whatever its path looks like. */
+export const verdictFile = (dir: string, guard: string): string => join(dir, `${createHash('sha256').update(guard).digest('hex')}.json`);
 
-if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) await harnessMain(process.argv.slice(2));
+// Read as this file loads, before the guard does: a test may give the process other arguments or another environment while it runs.
+const guard = process.argv[1] ?? '', dir = process.env['SISO_SCAR_VERDICTS'], bug = process.env['SISO_ACH_MUTANT_ID'], cwd = process.cwd();
+export default async function* report(events: AsyncIterable<TestEvent>): AsyncGenerator<string> {
+  const counts = await guardCounts(events, guard);
+  // A guard can also turn itself red without a test: by the exit code it leaves behind.
+  if (counts.fail + counts.cancelled === 0 && Number(process.exitCode ?? 0) !== 0) counts.fileFailed = true;
+  if (dir !== undefined && bug === undefined) {
+    writeFileSync(verdictFile(dir, relative(cwd, guard)), `${JSON.stringify({ schema: 'siso.scar-guard-verdict/1', ...counts })}\n`);
+  }
+  yield '';
+}

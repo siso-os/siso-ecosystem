@@ -3,7 +3,7 @@
 // With --replant it asks the harder question: with the old bug put back, does its guard go red? (../replant.ts)
 //   siso-scar-guards.ts --replant [--repo DIR] [--ledger FILE]... [--base REF [--touched [--direct]]] [--only ID,..] [--guards] [--jobs N]
 //                       [--timeout SEC] [--json]
-//   --guards    answers the first question too, from the runs without a bug that the second needs anyway
+//   --guards    answers the first question too; a guard whose bugs are put back is not run once more for it
 //   --base REF  a row that is new since REF needs its bug, and none may lose it (last-release: the newest v* tag)
 //   --touched   run only the plants whose row, file or guard changed since then, or a file the guard loads
 //   --direct    not for a file the guard loads: for a repo whose guards load most of it, beside a full run elsewhere
@@ -53,7 +53,6 @@ async function replantMain(v: Flags, by?: Programs): Promise<number> {
   const near = base === undefined || v.touched !== true ? all : touchedSince(repo, base, all, ledgers, v.direct === true, by);
   const report = replantScars(repo, only ? near.filter((s) => only.includes(s.key)) : near, all, {
     ...(by ? { by } : {}),
-    ...(v.guards === true ? { guards: all.map((s) => s.guard).filter((g) => g.endsWith('.test.ts')) } : {}),
     ...(v.jobs === undefined ? {} : { jobs: Number(v.jobs) }), ...(v.timeout === undefined ? {} : { timeoutSec: Number(v.timeout) }) });
   const ok = report.ok && debts.length === 0, guards = v.guards === true ? await runScarGuardTests(repo, { clean: report.clean }) : null;
   const scope = v.touched === true ? `; only what changed since ${String(base)} was run` : '';

@@ -11,7 +11,9 @@ import { here } from '../../test-support/here.ts';
 import { scarGuardsMain } from './bin/siso-scar-guards.ts';
 import { askedFor, readLedgers, readPlants, replantScars, touchedSince, unplantedNews } from './replant.ts';
 import type { Programs } from './replant.ts';
+import { verdictFile } from './bin/scar-guard-harness.ts';
 import { SCAR_GUARD_ENV } from './repo-vaccines.ts';
+import type { GuardCounts } from './repo-vaccines.ts';
 
 // These tests put bugs back in repos of their own, so they still may when they run as somebody's guard.
 delete process.env[SCAR_GUARD_ENV];
@@ -34,23 +36,25 @@ const repoWith = (scars: readonly unknown[], files: Readonly<Record<string, stri
 
 type Verdict = readonly [status: string, reason: string];
 /** A judge that gives each row the verdict it is told, and git as it looks when `before` stood at the base and `changed` differs since. */
-const programs = (verdicts: Readonly<Record<string, Verdict>>, before = '', changed: readonly string[] = [], inOne: Programs['inOne'] = () => []) => {
+const programs = (
+  verdicts: Readonly<Record<string, Verdict>>, before = '', changed: readonly string[] = [], clean: Readonly<Record<string, GuardCounts>> = {},
+) => {
   const asked: string[][] = [], after = (args: readonly string[], flag: string): string => args[args.indexOf(flag) + 1] ?? '';
   const by: Programs = {
-    inOne,
     git: (_repo, [verb = '', ...rest]) => {
       if (verb === 'rev-parse') return rest.includes('base^{commit}') ? 'abc' : null;
       if (verb === 'show') return rest[0] === 'base:./SCARS.json' ? before : null;
       return verb === 'diff' ? changed.join('\0') : '';
     },
-    judge: (_repo, args) => {
+    judge: (_repo, args, dir) => {
+      for (const [guard, counts] of Object.entries(clean)) {
+        writeFileSync(verdictFile(dir, guard), JSON.stringify({ schema: 'siso.scar-guard-verdict/1', ...counts }));
+      }
       const list = field(parseJson(readFileSync(after(args, '--mutants'), 'utf8')), 'mutants');
       assert.ok(Array.isArray(list));
       const ids = list.map((m) => String(field(m, 'id')));
       asked.push([after(args, '--mode'), ...ids]);
-      writeFileSync(after(args, '--out'), JSON.stringify({ mutants: ids.map((id) => ({ id, status: verdicts[id]?.[0], reason: verdicts[id]?.[1] })),
-        clean: { runs: [{ test: 'node --test src/hollow.test.ts', harnessOk: true, tests: 3 },
-          { test: 'node --test src/pay.test.ts', harnessOk: false, tests: 9 }] } }));
+      writeFileSync(after(args, '--out'), JSON.stringify({ mutants: ids.map((id) => ({ id, status: verdicts[id]?.[0], reason: verdicts[id]?.[1] })) }));
       return '';
     },
   };
@@ -70,28 +74,20 @@ test('only a guard that failed on an assertion has caught its bug, and one that 
   assert.equal(readFileSync(join(repo, 'src/pay.ts'), 'utf8'), PAY);
 });
 
-test('what the one process noticed is not asked again, the rest goes to the runner, and a guard is called green only by who ran it', async () => {
-  const both = [row('SEEN', undefined, BUG), row('UNSEEN', undefined, BUG), row('HOLLOW', 'src/hollow.test.ts', BUG)];
-  const repo = repoWith(both), rows = readLedgers(repo, LIST), green = { tests: 2, pass: 2, fail: 0, skipped: 0, todo: 0, cancelled: 0, fileFailed: false };
-  const inOne = (first: number): Programs['inOne'] => (_repo, asks) => asks.map(({ id, guard, plant }) => (plant === undefined
-    ? { id, counts: guard === 'src/pay.test.ts' ? { ...green, pass: first, skipped: 2 - first } : null, red: null }
-    : { id, counts: null, red: id === 'SEEN' ? 'the case' : null }));
-  const { by, asked } = programs({ SEEN: CAUGHT, UNSEEN: CAUGHT, HOLLOW: MISSED }, '', [], inOne(2));
-  const r = replantScars(repo, rows, undefined, { by });
-  assert.deepEqual([asked, r.caught, r.ok], [[['clone', 'UNSEEN', 'HOLLOW']], 2, false]);
-  assert.deepEqual(r.clean, { 'src/pay.test.ts': green, 'src/hollow.test.ts': { ...green, tests: 3, pass: 3 } }, 'the second by the runner');
-  const doubted = programs({ SEEN: MISSED, UNSEEN: MISSED, HOLLOW: MISSED }, '', [], inOne(1));
-  const caught = replantScars(repo, rows, undefined, { by: doubted.by }).caught;
-  assert.deepEqual([caught, doubted.asked[0]?.length], [0, 4], 'a guard that skips a test settles nothing');
-  // `--guards` judges those same clean runs, and starts only what has none: here nothing, so an empty file passes as the runner said it did.
-  const seen = programs({ SEEN: CAUGHT, UNSEEN: CAUGHT, HOLLOW: CAUGHT }, '', [], inOne(2)).by;
-  const said = await here(() => scarGuardsMain(['--replant', '--guards', '--repo', repo], seen));
-  assert.equal(said.status, 0, said.stdout);
-  assert.match(said.stdout, /PASS old bugs put back: 3 of 3[^]*PASS src\/hollow\.test\.ts \(HOLLOW\): pass 3 of 3\nPASS scar guards: 2\/2 executed/);
-  // A list the guards' own reader refuses is red, though every bug was caught.
-  writeFileSync(join(repo, 'SCARS.json'), JSON.stringify({ scars: both }));
-  const refused = await here(() => scarGuardsMain(['--replant', '--guards', '--repo', repo], seen));
-  assert.match(`${String(refused.status)} ${refused.stdout}`, /^1 [^]*PASS old bugs put back: 3 of 3[^]*FAIL scar guards: 0\/1 executed/);
+test('--guards: the run without a bug answers for the guard too, by the same rule, and one that left no verdict is not called green', async () => {
+  const GREEN: GuardCounts = { tests: 3, pass: 3, fail: 0, skipped: 0, todo: 0, cancelled: 0, fileFailed: false };
+  const repo = repoWith([row('REAL', undefined, BUG), row('HOLLOW', 'src/hollow.test.ts', BUG)]), every = { REAL: CAUGHT, HOLLOW: CAUGHT };
+  const said = async (clean: Readonly<Record<string, GuardCounts>>): Promise<string> => {
+    const { status, stdout } = await here((argv) => scarGuardsMain(argv, programs(every, '', [], clean).by), '--replant', '--guards', '--repo', repo);
+    assert.match(stdout, /PASS old bugs put back: 2 of 2/);
+    return `${String(status)} ${stdout.slice(stdout.indexOf('rows carry their bug') + 21)}`;
+  };
+  const pay = 'PASS src/pay.test.ts (REAL): pass 3 of 3\n';
+  assert.equal(await said({ 'src/pay.test.ts': GREEN, 'src/hollow.test.ts': GREEN }),
+    `0 ${pay}PASS src/hollow.test.ts (HOLLOW): pass 3 of 3\nPASS scar guards: 2/2 executed\n`, 'neither file has a test: nothing was run again');
+  assert.equal(await said({ 'src/pay.test.ts': GREEN, 'src/hollow.test.ts': { ...GREEN, pass: 2, skipped: 1 } }),
+    `1 ${pay}FAIL src/hollow.test.ts (HOLLOW): skipped 1 of 3\nFAIL scar guards: 2/2 executed\n`);
+  assert.match(await said({ 'src/pay.test.ts': GREEN }), /^1 .*\nFAIL src\/hollow\.test\.ts \(HOLLOW\): registered no test.*\nFAIL scar guards: 1\/2/);
 });
 
 test('a plant that cannot be tried is broken and is not run', () => {

@@ -12,9 +12,8 @@ import { fileURLToPath } from 'node:url';
 import { isRecord, parseJson } from '../contract/contract.api.ts';
 import { makeGraph } from '../testloop/index.ts';
 import { MIN_RETIRE_WHY, ON_ASSERTION } from '../truth/index.ts';
-import { askInOne, settled } from './in-one.ts';
-import type { Ask } from './in-one.ts';
-import { containedGuard, SCAR_GUARD_ENV } from './repo-vaccines.ts';
+import { verdictFile } from './bin/scar-guard-harness.ts';
+import { containedGuard, HARNESS, readVerdict, SCAR_GUARD_ENV } from './repo-vaccines.ts';
 import type { GuardCounts } from './repo-vaccines.ts';
 
 export interface Plant { readonly file: string; readonly search: string; readonly replace: string }
@@ -25,7 +24,7 @@ export interface ReplantRow { readonly scar: string; readonly guard: string; rea
 export interface ReplantReport {
   readonly schema: 'siso.scar-replant/1'; readonly scars: number; readonly planted: number; readonly ran: number; readonly caught: number;
   readonly unplanted: readonly string[]; readonly ok: boolean; readonly rows: readonly ReplantRow[];
-  /** What each guard answered without a bug, when it was green. */
+  /** What each guard that was run counted without a bug in it. */
   readonly clean: Readonly<Record<string, GuardCounts>>;
 }
 
@@ -85,14 +84,14 @@ const git = (repo: string, args: readonly string[]): string | null => {
   return r.status === 0 ? r.stdout : null;
 };
 /** Runs siso-ach-mutate in the repo and gives what it said on its error output; the verdicts are in the file it was told to write. */
-const judge = (repo: string, args: readonly string[]): string => spawnSync(process.execPath, [RUNNER, ...args],
-  { cwd: repo, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: { ...process.env, [SCAR_GUARD_ENV]: '1' } }).stderr;
-/** The three programs this starts. A test may answer for them instead. */
-export interface Programs { readonly git: typeof git; readonly judge: typeof judge; readonly inOne: typeof askInOne }
-const REAL: Programs = { git, judge, inOne: askInOne };
+const judge = (repo: string, args: readonly string[], verdicts: string): string => spawnSync(process.execPath, [RUNNER, ...args], { cwd: repo, encoding: 'utf8',
+  maxBuffer: 64 * 1024 * 1024, env: { ...process.env, [SCAR_GUARD_ENV]: '1', SISO_SCAR_VERDICTS: verdicts } }).stderr;
+/** The two programs this starts. A test may answer for them instead. */
+export interface Programs { readonly git: typeof git; readonly judge: typeof judge }
+const REAL: Programs = { git, judge };
 
 /** The newest v* tag behind this commit. */
-export function lastRelease(repo: string, by: Programs = REAL): string {
+export function lastRelease(repo: string, by = REAL): string {
   const tag = by.git(repo, ['describe', '--tags', '--abbrev=0', '--match', 'v[0-9]*', 'HEAD'])?.trim();
   if (tag === undefined || tag === '') throw new Error('no v* tag behind this commit: name a base');
   return tag;
@@ -112,14 +111,14 @@ function rowsAt(repo: string, base: string, ledger: string, by: Programs): reado
 
 export const PUT_BACK = 'put the row back, or add its id to "retired" with why the bug cannot happen again';
 /** The rows that carried their bug at `base` and went without a word. A ledger that is not there any more lost every one. */
-export function goneSince(repo: string, base: string, ledger = LEDGER, by: Programs = REAL): readonly string[] {
+export function goneSince(repo: string, base: string, ledger = LEDGER, by = REAL): readonly string[] {
   const at = join(repo, ledger), source = existsSync(at) ? readFileSync(at, 'utf8') : '{"scars":[]}';
   const here = new Set(readPlants(source, ledger).map((s) => s.key)), retired = retiredIn(source, ledger);
   return rowsAt(repo, base, ledger, by).filter((s) => s.plant !== null && !here.has(s.key) && !retired.has(s.key)).map((s) => s.key);
 }
 
 /** What this change adds to the debt: a new row with no usable plant, or a row that lost its plant or went without a word. */
-export function unplantedNews(repo: string, base: string, ledgers: readonly string[], by: Programs = REAL): readonly string[] {
+export function unplantedNews(repo: string, base: string, ledgers: readonly string[], by = REAL): readonly string[] {
   if (by.git(repo, ['rev-parse', '--verify', '--quiet', `${base}^{commit}`]) === null) throw new Error(`base ${base} is not a commit here`);
   return ledgers.flatMap((ledger) => {
     const old = new Map(rowsAt(repo, base, ledger, by).map((s) => [s.key, s]));
@@ -138,7 +137,7 @@ export function unplantedNews(repo: string, base: string, ledgers: readonly stri
  *  only a program the guard starts would load is not followed: a run of every row is what covers that. `direct` leaves out what the
  *  guard loads, for a repo whose guards each load most of it. */
 export function touchedSince(
-  repo: string, base: string, scars: readonly PlantedScar[], ledgers: readonly string[], direct = false, by: Programs = REAL,
+  repo: string, base: string, scars: readonly PlantedScar[], ledgers: readonly string[], direct = false, by = REAL,
 ): readonly PlantedScar[] {
   const names = by.git(repo, ['diff', '--name-only', '--relative', '-z', base]), added = by.git(repo, ['ls-files', '--others', '--exclude-standard', '-z']);
   if (names === null || added === null) throw new Error(`cannot compare with ${base}`);
@@ -156,21 +155,10 @@ export function touchedSince(
 }
 
 interface Verdict { readonly status: string; readonly reason: string }
-const readOut = (file: string): unknown => (existsSync(file) ? parseJson(readFileSync(file, 'utf8')) : null);
-function verdictsOf(raw: unknown): ReadonlyMap<string, Verdict> {
+function verdictsOf(file: string): ReadonlyMap<string, Verdict> {
+  const raw: unknown = existsSync(file) ? parseJson(readFileSync(file, 'utf8')) : null;
   const list = isRecord(raw) && Array.isArray(raw['mutants']) ? raw['mutants'].filter(isRecord) : [];
   return new Map(list.map((m) => [text(m['id']), { status: text(m['status']), reason: text(m['reason']) }]));
-}
-
-const guardRun = (guard: string): string => `node --test ${guard}`;
-/** The guards the runner itself found green before it put a bug back: every test passed and none was skipped. */
-function cleanOf(raw: unknown, guards: readonly string[]): readonly (readonly [string, GuardCounts])[] {
-  const runs = isRecord(raw) && isRecord(raw['clean']) && Array.isArray(raw['clean']['runs']) ? raw['clean']['runs'].filter(isRecord) : [];
-  return guards.flatMap((guard) => {
-    const r = runs.find((x) => x['test'] === guardRun(guard)), tests = r?.['tests'];
-    return r?.['harnessOk'] === true && typeof tests === 'number'
-      ? [[guard, { tests, pass: tests, fail: 0, skipped: 0, todo: 0, cancelled: 0, fileFailed: false }] as const] : [];
-  });
 }
 
 /** Why a row cannot be tried on this disk, told without running anything: its shape, a link out of the repo or to a test, or a line
@@ -185,50 +173,41 @@ export function unfit(root: string, s: PlantedScar): string | null {
   return times === 1 ? null : `the line it takes out is in ${file} ${String(times)} times, not once`;
 }
 
-export interface ReplantOptions { readonly jobs?: number; readonly timeoutSec?: number; readonly by?: Partial<Programs>;
-  /** Guards to run without a bug as well, for whoever asks whether each is green. */
-  readonly guards?: readonly string[] }
+/** The guard's file is started itself: `node --test` would start a second node to do that. */
+const guardRun = (guard: string): string => `node --test-reporter=tap --test-reporter-destination=stdout --test-reporter=${HARNESS} `
+  + `--test-reporter-destination=stderr ${guard}`;
+
+export interface ReplantOptions { readonly jobs?: number; readonly timeoutSec?: number; readonly by?: Programs }
 /** Put each planted bug back and run its guard. Only a guard that fails on an assertion has caught it. */
 export function replantScars(repoRoot: string, asked: readonly PlantedScar[], total: readonly PlantedScar[] = asked, opts: ReplantOptions = {}): ReplantReport {
   if (process.env[SCAR_GUARD_ENV] === '1') throw new Error('a guard started this: a guard that puts old bugs back would never end');
   const repo = realpathSync(resolve(repoRoot));
   const scars = asked.map((s) => ({ ...s, problem: unfit(repo, s) }));
   const planted = scars.filter((s) => s.plant !== null && s.problem === null);
-  const by = { ...REAL, ...opts.by }, timeoutSec = opts.timeoutSec ?? 180;
-  const guards = [...new Set([...opts.guards ?? [], ...planted.map((s) => s.guard)])].filter((g) => containedGuard(repo, g) !== null);
-  const asks: readonly Ask[] = [...guards.map((guard) => ({ id: `as it is: ${guard}`, guard })),
-    ...planted.map(({ key, guard, plant }) => ({ id: key, guard, ...(plant === null ? {} : { plant }) }))];
-  const { clean, caught: seen } = settled(asks, asks.length === 0 ? [] : by.inOne(repo, asks, timeoutSec * 1000, opts.jobs));
-  // One process says only what was noticed. The rest is asked again with a process and a changed file for each: a guard that starts a
-  // program, or reads the file, sees the bug only there.
-  const left = planted.filter((s) => !seen.has(s.key)), green = new Map(clean);
   const dir = mkdtempSync(join(tmpdir(), 'siso-replant-'));
+  const clean: Record<string, GuardCounts> = {};
   let verdicts: ReadonlyMap<string, Verdict> = new Map(), why = 'the runner gave no verdict';
   try {
-    if (left.length > 0) {
+    if (planted.length > 0) {
       const inv = join(dir, 'invariants.json'), mut = join(dir, 'mutants.json'), out = join(dir, 'out.json');
-      writeFileSync(inv, JSON.stringify({ invariants: left.map((s) => ({ id: s.key, statement: s.title })) }));
-      writeFileSync(mut, JSON.stringify({ mutants: left.map((s) => ({ id: s.key, invariant: s.key, ...s.plant, test: guardRun(s.guard) })) }));
-      const said = by.judge(repo, ['--repo', repo, '--invariants', inv, '--mutants', mut, '--out', out,
-        '--only', left.map((s) => s.key).join(','), // named, so it also says what each guard answered without a bug
-        '--no-cache', '--with-parent', String(process.pid), '--mode', 'clone', '--timeout', String(timeoutSec),
-        ...(opts.jobs === undefined ? [] : ['--jobs', String(opts.jobs)])]);
-      const raw = readOut(out);
-      verdicts = verdictsOf(raw);
-      for (const [guard, counts] of cleanOf(raw, left.map((s) => s.guard))) green.set(guard, counts);
+      writeFileSync(inv, JSON.stringify({ invariants: planted.map((s) => ({ id: s.key, statement: s.title })) }));
+      writeFileSync(mut, JSON.stringify({ mutants: planted.map((s) => ({ id: s.key, invariant: s.key, ...s.plant, test: guardRun(s.guard) })) }));
+      const said = (opts.by ?? REAL).judge(repo, ['--repo', repo, '--invariants', inv, '--mutants', mut, '--out', out,
+        '--no-cache', '--with-parent', String(process.pid), '--mode', 'clone', '--timeout', String(opts.timeoutSec ?? 180),
+        ...(opts.jobs === undefined ? [] : ['--jobs', String(opts.jobs)])], dir);
+      verdicts = verdictsOf(out);
+      for (const { guard } of planted) { const counts = readVerdict(verdictFile(dir, guard)); if (counts !== null) clean[guard] = counts; }
       if (said.trim() !== '') why = said.trim().slice(-400);
     }
   } finally { rmSync(dir, { recursive: true, force: true }); }
   const rows = scars.filter((s) => s.plant !== null || s.problem !== null).map((s): ReplantRow => {
     const v = verdicts.get(s.key), base = { scar: s.key, guard: s.guard };
     if (s.problem !== null) return { ...base, status: 'broken', detail: s.problem };
-    const noticed = seen.has(s.key) || (v?.status === 'KILLED' && v.reason === ON_ASSERTION);
-    if (noticed) return { ...base, status: 'caught', detail: `red with the bug back: ${s.title}` };
+    if (v?.status === 'KILLED' && v.reason === ON_ASSERTION) return { ...base, status: 'caught', detail: `red with the bug back: ${s.title}` };
     if (v?.status === 'SURVIVED') return { ...base, status: 'missed', detail: `stayed green with its own bug back: ${s.title}` };
     return { ...base, status: 'broken', detail: v?.reason ?? why };
   });
   const caught = rows.filter((r) => r.status === 'caught').length;
   return { schema: 'siso.scar-replant/1', scars: total.length, planted: total.filter((s) => s.plant !== null).length, ran: rows.length, caught,
-    unplanted: total.filter((s) => s.plant === null && s.problem === null).map((s) => s.key), ok: caught === rows.length, rows,
-    clean: Object.fromEntries(green) };
+    unplanted: total.filter((s) => s.plant === null && s.problem === null).map((s) => s.key), ok: caught === rows.length, rows, clean };
 }

@@ -105,7 +105,7 @@ test('a plant that only breaks the code is no catch: a test that crashed noticed
   withRepo([row('CRASH', 'src/loads.test.ts', { file: 'src/fee.ts', search: 'const FEE = 100;\n', replace: '' })], (repo) => {
     writeFileSync(join(repo, 'src/fee.ts'), 'const FEE = 100;\nexport const fee = FEE;\n');
     writeFileSync(join(repo, 'src/loads.test.ts'), `${HEAD}import './fee.ts';\ntest('looks at nothing', () => { assert.equal(1, 1); });\n`);
-    assert.deepEqual(one(repo), ['broken', 'a test crashed; no assertion failed']);
+    assert.deepEqual(one(repo), ['broken', 'exit 1 without assertion evidence']);
   });
 });
 
