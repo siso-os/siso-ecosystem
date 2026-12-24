@@ -6,12 +6,14 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, it, type TestContext } from 'node:test';
+import { main } from '../../bin/siso-kb.ts';
 import { answerLines, askSure, formatAnswer, loadShelf, type Shelf } from './ask.ts';
 import { loadMap, place, type Problem } from './map.ts';
 import { objs, parseJsonText, readJson, str, type Json } from './parse.ts';
 import { spoken, stem, words } from './words.ts';
 
 process.env['SISO_ASKED'] = ''; // a test's question is nobody's question
+process.env['SISO_ASK_FEEDS'] = join(tmpdir(), 'siso-ask-no-feeds'); // nor does it read what this machine has collected
 const ROOT = resolve(import.meta.dirname, '../..');
 const SHELF = loadShelf(ROOT, join(ROOT, 'corpus'));
 const SET = readJson(join(import.meta.dirname, 'fixtures/ask-questions.json')) as Json;
@@ -25,15 +27,32 @@ function rank(row: Json, also: readonly string[]): number {
 }
 const inTopThree = (also: (row: Json) => string[]): number => answerable.map((q) => rank(q, also(q))).filter((n) => n >= 1 && n <= 3).length;
 
-/** A shelf of made-up records, so a test can say exactly what comes back. */
-function small(t: TestContext, corpus: Json, files: Readonly<Record<string, string>> = {}): Shelf {
+/** Everything a small repo needs to be asked. */
+function folder(t: TestContext, corpus: Json, files: Readonly<Record<string, string>> = {}): string {
   const dir = mkdtempSync(join(tmpdir(), 'siso-ask-'));
   t.after(() => { rmSync(dir, { recursive: true, force: true }); });
   for (const sub of ['corpus/strata', 'docs/adr', 'GOALS/map']) mkdirSync(join(dir, sub), { recursive: true });
   writeFileSync(join(dir, 'corpus/corpus-index.json'), JSON.stringify({ entries: [] }));
   writeFileSync(join(dir, 'corpus/strata/new.json'), JSON.stringify(corpus));
   for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text);
+  return dir;
+}
+/** A shelf of made-up records, so a test can say exactly what comes back. */
+function small(t: TestContext, corpus: Json, files: Readonly<Record<string, string>> = {}): Shelf {
+  const dir = folder(t, corpus, files);
   return loadShelf(dir, join(dir, 'corpus'));
+}
+interface Ran { readonly status: number | null; readonly stdout: string; readonly stderr: string }
+/** `siso …`, as somebody types it. */
+const siso = (...args: readonly string[]): Ran => spawnSync(process.execPath, [join(ROOT, 'bin/siso.ts'), ...args], { encoding: 'utf8' });
+/** `siso ask …` on the shelf that is loaded already. */
+function ask(...args: readonly string[]): Ran {
+  const said = { stdout: '', stderr: '' };
+  const status = main(['ask', '--repo', ROOT, ...args], (s) => { said.stdout += s; }, (s) => { said.stderr += s; }, (repo, corpus) => {
+    assert.deepEqual([repo, corpus], [ROOT, join(ROOT, 'corpus')]);
+    return SHELF;
+  });
+  return { status, ...said };
 }
 
 describe('siso ask', () => {
@@ -167,39 +186,43 @@ describe('siso ask', () => {
     assert.equal(r.answers[0]?.record.title, 'Pelican queue drains slowly under backpressure');
   });
 
-  it('exits 0 with an answer, 1 without one, 2 on bad usage; JSON says `known` and exits 0', () => {
-    const run = (...args: string[]) => spawnSync(process.execPath, [join(ROOT, 'bin/siso-kb.ts'), 'ask', '--repo', ROOT, ...args], { encoding: 'utf8' });
-    const hit = run('--json', 'our tests fail randomly and pass when rerun', '--also', 'flaky tests quarantine'), body = parseJsonText(hit.stdout) as Json;
+  it('exits 0 with an answer, 1 without one, 2 on bad usage; JSON says `known` and exits 0', (t) => {
+    const hit = ask('--json', 'our tests fail randomly and pass when rerun', '--also', 'flaky tests quarantine'), body = parseJsonText(hit.stdout) as Json;
     assert.equal(hit.status, 0, hit.stderr);
     assert.equal(body['schema'], 'siso.kb-ask/1');
     assert.ok(objs(body['answers']).every((a) => str(a['ref']) !== '' && str(a['title']) !== ''));
-    assert.equal(run('configure a bgp route reflector').status, 1);
-    const miss = run('--json', 'configure a bgp route reflector');
+    assert.equal(ask('configure a bgp route reflector').status, 1);
+    const miss = ask('--json', 'configure a bgp route reflector');
     assert.deepEqual([miss.status, (parseJsonText(miss.stdout) as Json)['known']], [0, false]);
-    assert.equal(run('--limit', '0', 'anything').status, 2);
-    const bare = run();
-    assert.equal(bare.status, 2);
+    assert.equal(ask('--limit', '0', 'anything').status, 2);
+    // The process itself, on a shelf that is read in no time.
+    const typed = siso('ask', '--repo', folder(t, { atoms: [] }), 'configure a bgp route reflector'), bare = siso('ask');
+    assert.deepEqual([typed.status, bare.status], [1, 2], typed.stderr);
+    assert.match(typed.stdout, /^We do not know yet/);
     assert.match(bare.stderr, /ask <question.*\| query <term/s);
   });
 
   it('takes one answer or several phrasings through the one `siso` command, and reads the corpus', () => {
-    const ask = (...args: string[]): Json[] => {
-      const r = spawnSync(process.execPath, [join(ROOT, 'bin/siso.ts'), 'ask', '--json', ...args], { encoding: 'utf8' });
+    const answers = (r: Ran): Json[] => {
       assert.equal(r.status, 0, r.stderr);
       return objs((parseJsonText(r.stdout) as Json)['answers']);
     };
     const phrasings = ['--also', 'schema migration lock_timeout blocking lock', '--also', 'forward only database migration'];
-    const [first, ...rest] = ask('--limit', '1', 'how do I add a column', ...phrasings);
+    const [first, ...rest] = answers(ask('--json', '--limit', '1', 'how do I add a column', ...phrasings));
     assert.deepEqual([str(first?.['ref']), rest.length], ['rules.json#migrations-forward', 0]);
-    assert.ok(ask('--limit', '20', '--near', 'flaky tests quarantine').some((a) => str(a['ref']).startsWith('corpus:')));
-    assert.deepEqual(ask('flaky tests quarantine'), [], 'no expert words, no record');
+    assert.ok(answers(siso('ask', '--json', '--limit', '20', '--near', 'flaky tests quarantine')).some((a) => str(a['ref']).startsWith('corpus:')));
+    assert.deepEqual(answers(ask('--json', 'flaky tests quarantine')), [], 'no expert words, no record');
   });
 
-  it('gives `siso reason` the same answer, and finds every failed approach we recorded by its name', () => {
-    const cli = join(ROOT, 'bin/siso.ts');
-    const say = (verb: string): string => spawnSync(process.execPath, [cli, verb, 'refund and double entry'], { encoding: 'utf8' }).stdout;
-    assert.match(say('ask'), /trust\/money/);
-    assert.equal(say('reason'), say('ask'));
+  it('gives `siso reason` the same answer, and finds every failed approach we recorded by its name', (t) => {
+    const today = [{ says: 'Let the water move.', sure: 'shown', from: 'x' }];
+    const pond = { id: 'x/pond', question: 'How do you keep a pelican pond clean?', ideal: 'It cleans itself.', today };
+    const repo = folder(t, { atoms: [] }, { 'GOALS/map/x.json': JSON.stringify({ problems: [pond] }) });
+    const say = (verb: string): string => siso(verb, '--repo', repo, 'keep a pelican pond clean').stdout;
+    assert.match(ask('refund and double entry').stdout, /trust\/money/);
+    const reasoned = say('reason');
+    assert.match(reasoned, /x\/pond/);
+    assert.equal(reasoned, say('ask'));
     const tried = objs((readJson(join(ROOT, 'corpus/SOURCES.json')) as Json)['failedExperiments']);
     assert.ok(tried.length >= 23);
     const lost = tried.filter((x) => {
