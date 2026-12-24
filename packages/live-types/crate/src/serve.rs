@@ -217,6 +217,8 @@ struct Lane {
     asked: Instant,
     /// The next look for a write: whoever writes a lot of files pays for it.
     quiet_until: Instant,
+    /// A look waits for the end of the quiet time.
+    put_off: bool,
 }
 
 impl Lane {
@@ -253,6 +255,7 @@ impl Lane {
             edits: 0,
             asked: Instant::now(),
             quiet_until: Instant::now(),
+            put_off: false,
         };
         lane.read();
         Ok(lane)
@@ -382,12 +385,20 @@ pub fn serve(args: &[String]) {
         lanes.retain(|l| !l.is_gone());
         match event {
             Event::Touched(number) => {
-                if let Some(l) = lanes.iter_mut().find(|l| l.number == number)
-                    && Instant::now() >= l.quiet_until
-                {
-                    let t = Instant::now();
+                let Some(l) = lanes.iter_mut().find(|l| l.number == number) else { continue };
+                let t = Instant::now();
+                if t >= l.quiet_until {
                     l.look();
                     l.quiet_until = Instant::now() + (t.elapsed() * 10).min(Duration::from_secs(1));
+                    l.put_off = false;
+                } else if !l.put_off {
+                    // The last write of a burst is taken in too, before anyone asks.
+                    l.put_off = true;
+                    let (wait, send) = (l.quiet_until - t, send.clone());
+                    std::thread::spawn(move || {
+                        std::thread::sleep(wait);
+                        let _ = send.send(Event::Touched(number));
+                    });
                 }
             }
             Event::Tidy => {
