@@ -3,7 +3,7 @@
   "bin/siso-agent-exec.test.ts": 2244,
   "bin/siso-basics.test.ts": 8509,
   "bin/siso-bugs.test.ts": 4829,
-  "bin/siso-check.test.ts": 31311,
+  "bin/siso-check.test.ts": 5400,
   "bin/siso-ctx.test.ts": 3392,
   "bin/siso-diff-mutants.test.ts": 14940,
   "bin/siso-disk.test.ts": 2242,
