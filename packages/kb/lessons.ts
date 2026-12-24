@@ -26,7 +26,7 @@ export function loadLessons(dir: string): Row[] {
 }
 
 /** The lesson holds this share of the question's word weight, */
-const HELD = 0.7;
+const HELD = 0.75;
 /** one of its own questions and this one share this much, counted against both, */
 const ALIKE = 0.5;
 /** and they share this many words: one shared word is a coincidence. */

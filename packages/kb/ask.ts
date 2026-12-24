@@ -147,7 +147,7 @@ function formatHeard(r: AskResult): string {
 }
 
 /** What it cost us, first: the asker is about to do the same. */
-const formatLessons = (lessons: readonly Lesson[]): string => lessons.length === 0 ? '' : `We have paid for this before:\n${lessons.map((l) =>
+const formatLessons = (lessons: readonly Lesson[]): string => lessons.length === 0 ? '' : `We have paid for something like this before:\n${lessons.map((l) =>
   [`- ${clip(l.title, 240)}`, ...(l.says ? [`  ${l.says}`] : []), `  ${l.from}${l.date ? `, ${l.date}` : ''}: ${l.url}`, ''].join('\n')).join('')}\n`;
 
 export interface AnswerLine {

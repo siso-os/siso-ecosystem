@@ -79,7 +79,7 @@ describe('our own lessons in siso ask', () => {
     assert.equal(r.known, true);
     assert.deepEqual(r.heard, []);
     const text = formatAnswer(r);
-    assert.match(text, /^We have paid for this before:\n- Reserve the walrus in the same write as the order\n {2}The second save read the old row\.\n/);
+    assert.match(text, /^We have paid for something like this before:\n- Reserve the walrus in the same write as the order\n {2}The second save read the old row\.\n/);
     assert.match(text, /\n {2}A fix in the walrus shop, 2026-01-02: https:\/\/example\.org\/commit\/abc\n/);
     assert.doesNotMatch(text, /We do not know yet/);
     const no = askSure(shelf, 'which zeppelin should a walrus rent');
