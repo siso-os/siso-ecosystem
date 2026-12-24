@@ -26,6 +26,7 @@ jobs:
           - { core: ledger, crate: ledger }
           - { core: shard, crate: share }
           - { core: backoff, crate: backoff }
+          - { core: approvals, crate: approvals }
     env:
       NODE_COMPILE_CACHE: /tmp/siso-node-compile-cache
       TZ: UTC
