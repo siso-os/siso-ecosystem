@@ -223,7 +223,9 @@ test('a repo whose program cannot be tried there is told so on the page of the c
 });
 
 test('each drill can be run alone on a file that describes a program, and says what such a file needs', async (t) => {
-  const heard: string[] = [], hear = (d: unknown): boolean => { heard.push(String(d)); return true; };
+  const heard: string[] = [], real = process.stdout.write.bind(process.stdout);
+  // The test runner writes bytes here, and those go on.
+  const hear = (d: string | Uint8Array): boolean => { if (typeof d !== 'string') return real(d); heard.push(d); return true; };
   /** The verb without a process of its own. */
   const alone = async (name: keyof typeof DRILLS, ...args: readonly string[]): Promise<{ readonly status: number; readonly text: string }> => {
     heard.length = 0;
