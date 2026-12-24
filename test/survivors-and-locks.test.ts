@@ -159,8 +159,8 @@ describe('prove-anti-forge: receipts a re-hash cannot refresh', () => {
   const fresh = (): string => { const d = scratch('proof'); writeFiles(d, repoFiles); git(d, ['init', '-q', '-b', 'main']); return d; };
   const TWO = { features: [FEATURES.features[0], { ...FEATURES.features[0], id: 'math.add2' }] };
   /** A repo with a plain receipt for each feature, minted once (three verifier runs a feature) and copied for each case that starts there. */
-  const plain = new Map<object, string>();
-  const minted = (features: object = FEATURES): string => {
+  const plain = new Map<unknown, string>();
+  const minted = (features: Readonly<Record<string, unknown>> = FEATURES): string => {
     let from = plain.get(features);
     if (from === undefined) {
       from = fresh();
