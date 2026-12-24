@@ -1,0 +1,334 @@
+namespace op
+
+fn dump(t: Tree, names: Vec<str>, mut o: std.bytes.Bytes) {
+    for i in 0..t.nodes.len() {
+        let n = t.nodes[i]
+        let d: u64 = 0
+        let q = i
+        while q != 0 { q = t.nodes[q].parent.to_u64(); d += 1 }
+        o.push_u64(d)
+        o.push_byte(' ')
+        if n.kind >= ANON0 { o.push_byte('"') }
+        o.push_str(names[n.kind.to_u64()])
+        o.push_byte(' ')
+        o.push_u64(n.start.to_u64())
+        o.push_byte(' ')
+        o.push_u64(n.end.to_u64())
+        o.push_byte('\n')
+    }
+}
+
+fn load_rules(dir: str, lift: bool) -> Rules needs { std.sys.Fs } fails { std.sys.IoError, Bad } {
+    let r = new_rules()
+    let names: Vec<str> = []
+    for e in std.sys.Fs.list(dir)? { if e.name.ends_with(".yml") { names.push(e.name.clone()) } }
+    names.sort()
+    for n in names {
+        let text = std.text.from_utf8_lossy(std.sys.Fs.read("$dir/$n")?)
+        try { load(mut r, text, lift)? } catch { Bad { why } => { fail Bad { why: "$n: $why" } } }
+    }
+    index_kinds(mut r)
+    r
+}
+
+fn add_dir(mut r: Rules, dir: str, only: str, lift: bool) needs { std.sys.Fs } fails { std.sys.IoError, Bad } {
+    let names: Vec<str> = []
+    for e in std.sys.Fs.list(dir)? { if e.name.ends_with(".yml") && (only == "" || e.name == only) { names.push(e.name.clone()) } }
+    names.sort()
+    for n in names {
+        let text = std.text.from_utf8_lossy(std.sys.Fs.read("$dir/$n")?)
+        try { load(mut r, text, lift)? } catch { Bad { why } => { fail Bad { why: "$n: $why" } } }
+    }
+}
+
+/// Where the secrets rules are, and, for a repo that is not Bedrock, a folder of ast-grep rules to run instead of its own checks.
+struct Want { secrets: str, dir: str }
+
+struct Job { f: Fi, whole: bool, code: bool }
+
+struct Read { facts: Facts, leaks: Vec<(str, u64)> }
+
+/// Everything held between two edits. No source and no tree stays: a changed file is read again, alone.
+struct Repo {
+    r: Rules, x: Rx, md: MdRx, w: Walk, facts: Vec<Facts>, at: std.Map<str, u64>, budget: Budget, base: Base, secrets: Option<Leaks>, leaks: std.Map<str, Vec<(str, u64)>>, extra: Vec<str>, bare: bool, day: str
+    /// What each whole-repo check said last: mock-ratchet, shape, cache docs, prices, wiring.
+    said: Vec<Vec<Finding>>
+}
+
+fn own_config() -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } { if std.sys.Fs.exists(".gitleaks.toml")? { return std.sys.Fs.read(".gitleaks.toml")? }; [] }
+
+fn wanted(f: Fi) -> bool { is_code(f.path) && (f.git || f.sg || f.cl || f.wi) }
+
+fn today() -> str needs { std.sys.Clock } {
+    let d = std.time.civil_from_days(std.time.wall_ns() / 86400000000000)
+    "$d"
+}
+
+fn open_repo(move extra: Vec<str>, move day: str, timed: bool, want: Want) -> Repo needs { std.sys.Host, std.tasks.Tasks } fails { std.sys.IoError, Bad } {
+    let t0 = std.perf.now_ns()
+    let r = new_rules()
+    let bare = want.dir != ""
+    if bare { add_dir(mut r, want.dir, "", false)? }
+    else {
+        add_dir(mut r, "packages/lint/ast-grep/rules", "", false)?
+        add_dir(mut r, "packages/lint/ast-grep/opt-in/rules", "t3-mock-module.yml", false)?
+    }
+    index_kinds(mut r)
+    let x = new_rx()?
+    let md = new_md()?
+    let t1 = std.perf.now_ns()
+    let w = walk_all()?
+    let t2 = std.perf.now_ns()
+    let budget = if bare { Budget { length: 0xffffffff, source: 0, enforce: false, over: [] } } else { budget_of(std.text.from_utf8_lossy(std.sys.Fs.read("shape-budget.json")?))? }
+    let jobs: Vec<Job> = []
+    let secrets: Option<Leaks> = .None
+    if want.secrets != "" { secrets = .Some(open_leaks(std.sys.Fs.read(want.secrets)?, own_config()?)?) }
+    for f in w.files { if wanted(f) || secrets is .Some(_) && f.gl { jobs.push(Job { f: f.clone(), whole: extra.contains(f.path), code: wanted(f) }) } }
+    let max = budget.length
+    let read = std.tasks.par_map_dynamic(jobs, 4) { j => one(j, r, x, max, secrets) }
+    let facts: Vec<Facts> = []
+    let leaks: std.Map<str, Vec<(str, u64)>> = std.Map.new()
+    for i in 0..read.len() {
+        if read[i].leaks.len() > 0 { leaks.insert(jobs[i].f.path.clone(), std.mem.replace(mut read[i].leaks, [])) }
+        if jobs[i].code { facts.push(std.mem.replace(mut read[i].facts, none_of(""))) }
+    }
+    let t3 = std.perf.now_ns()
+    let at: std.Map<str, u64> = std.Map.new()
+    for i in 0..facts.len() { at.insert(facts[i].path.clone(), i) }
+    let base = if bare { Base { tag: "", budget: .None, version: "", allow: .None } } else { read_base()? }
+    let t4 = std.perf.now_ns()
+    if timed { std.sys.Stdio.eprintln("${facts.len()} files; us: rules ${(t1 - t0) / 1000} walk ${(t2 - t1) / 1000} files ${(t3 - t2) / 1000} git ${(t4 - t3) / 1000}") }
+    let said: Vec<Vec<Finding>> = []
+    for _ in 0..5 { said.push([]) }
+    Repo { r: move r, x: move x, md: move md, w: move w, facts: move facts, at: move at, budget: move budget, base: move base, secrets: move secrets, leaks: move leaks, extra: move extra, bare, day: move day, said: move said }
+}
+
+/// The whole-repo checks asked for (bit k for said[k]) run again.
+fn whole(mut s: Repo, which: u64) needs { std.sys.Host } fails { std.sys.IoError, Bad } {
+    if s.bare { return }
+    for k in 0..5u64 {
+        if which >> k & 1 == 0 { continue }
+        let out: Vec<Finding> = []
+        match k {
+            0 => { mocks(s.r, s.facts, s.base, mut out)? }
+            1 => { shape(s.w.files, s.facts, s.at, s.budget, s.base, mut out)? }
+            2 => { prompt_docs(s.md, s.w, s.extra, mut out)? }
+            3 => { prices(mut out)? }
+            _ => { wiring(s.w, s.facts, s.day, mut out)? }
+        }
+        s.said[k] = move out
+    }
+}
+
+fn report(s: Repo) -> Vec<str> {
+    let lines: Vec<str> = []
+    for f in s.facts {
+        if f.errs > 0 { lines.push("parse ${f.path}:${f.err_line} parse this file could not be read\n") }
+        for h in f.hits {
+            let id = hit_name(s.r, h.0)
+            if id != "t3-mock-module" { lines.push("ast-grep ${f.path}:${h.1} $id \n") }
+        }
+        for p in f.prompt { lines.push("${p.check} ${p.file}:${p.line} ${p.code} ${p.message}\n") }
+    }
+    for (p, l) in s.leaks.entries() { for (id, line) in l { lines.push("gitleaks $p:$line $id \n") } }
+    for l in s.said { for p in l { lines.push("${p.check} ${p.file}:${p.line} ${p.code} ${p.message}\n") } }
+    lines.sort()
+    lines
+}
+
+/// The checks over the repo in the current folder. `extra`: files to lint whole as prompt text.
+fn run(move extra: Vec<str>, timed: bool, move day: str, want: Want) -> u8 needs { std.sys.Host, std.tasks.Tasks } fails { std.sys.IoError, Bad } {
+    let s = open_repo(move extra, move day, timed, want)?
+    whole(mut s, 31)?
+    let lines = report(s)
+    let o = std.bytes.Bytes.new()
+    for l in lines { o.push_str(l) }
+    std.sys.Stdio.write_out(o)?
+    if lines.len() > 0 { 1 } else { 0 }
+}
+
+fn mocks_in(r: Rules, f: Facts) -> bool { for h in f.hits { if hit_name(r, h.0) == "t3-mock-module" { return true } }; false }
+
+/// One file changed on disk: redo what it can change, nothing else. Gives the whole-repo checks that ran, .None for a full start.
+fn edit(mut s: Repo, p: str) -> Option<u64> needs { std.sys.Host } fails { std.sys.IoError, Bad } {
+    // a file that came, went, or decides what the others mean: start over
+    if p == ".git" || p.ends_with(".gitignore") || p == ".gitleaks.toml" || p == "shape-budget.json" || p.starts_with("packages/lint/ast-grep/") { return .None }
+    if s.w.paths.contains(p) != std.sys.Fs.exists(p)? { came_or_went(mut s)?; whole(mut s, 31)?; return .Some(31) }
+    let which: u64 = 0
+    let w = at_path(s.w.files, p)
+    let known = w < s.w.files.len() && s.w.files[w].path == p
+    if !known && s.secrets is .Some(_) && std.sys.Fs.exists(p)? || known && s.w.files[w].only && !std.sys.Fs.exists(p)? { came_or_went(mut s)?; whole(mut s, 31)?; return .Some(31) }
+    let i = s.at.get(p) ?? s.facts.len()
+    if i < s.facts.len() {
+        let j = Job { f: s.w.files[at_path(s.w.files, p)].clone(), whole: s.extra.contains(p), code: true }
+        let read = one(j, s.r, s.x, s.budget.length, s.secrets)
+        keep_leaks(mut s.leaks, p, std.mem.replace(mut read.leaks, []))
+        let now = std.mem.replace(mut read.facts, none_of(""))
+        if mocks_in(s.r, now) != mocks_in(s.r, s.facts[i]) { which |= 1 }
+        if now.lines != s.facts[i].lines || now.long.view_of() != s.facts[i].long.view_of() { which |= 2 }
+        if now.imports.view_of() != s.facts[i].imports.view_of() || p == "bin/siso.ts" || p == "bin/siso-check.ts" { which |= 16 }
+        if p == "packages/cachelint/prices.ts" { which |= 8 }
+        s.facts[i] = move now
+    } else if known { leaks_again(mut s, w) }
+    if p == "packages/lint/mock-allowlist.json" { which |= 1 }
+    if p == "package.json" || p == "wiring-allowlist.json" { which |= 18 }
+    if p.ends_with(".md") || p == "BEDROCK-STATUS.json" { which |= 20 }
+    if p == "STACK-DECISIONS.json" { which |= 8 }
+    whole(mut s, which)?
+    .Some(which)
+}
+
+/// The folders are listed again; every file already known keeps its facts.
+fn came_or_went(mut s: Repo) needs { std.sys.Host } fails { std.sys.IoError, Bad } {
+    let had: std.Set<str> = std.Set.new()
+    for f in s.w.files { had.insert(f.path.clone()) }
+    s.w = walk_all()?
+    let leaks: std.Map<str, Vec<(str, u64)>> = std.Map.new()
+    let facts: Vec<Facts> = []
+    let at: std.Map<str, u64> = std.Map.new()
+    for f in s.w.files {
+        if had.contains(f.path) { if s.leaks.contains(f.path) { let l = s.leaks.remove(f.path) ?? []; leaks.insert(f.path.clone(), move l) } }
+        if !wanted(f) {
+            if !had.contains(f.path) { let l = one(Job { f: f.clone(), whole: false, code: false }, s.r, s.x, 0, s.secrets); if l.leaks.len() > 0 { leaks.insert(f.path.clone(), std.mem.replace(mut l.leaks, [])) } }
+            continue
+        }
+        let i = s.at.get(f.path) ?? s.facts.len()
+        at.insert(f.path.clone(), facts.len())
+        if i < s.facts.len() { facts.push(std.mem.replace(mut s.facts[i], none_of(f.path))) }
+        else {
+            let read = one(Job { f: f.clone(), whole: s.extra.contains(f.path), code: true }, s.r, s.x, s.budget.length, s.secrets)
+            if read.leaks.len() > 0 { leaks.insert(f.path.clone(), std.mem.replace(mut read.leaks, [])) }
+            facts.push(std.mem.replace(mut read.facts, none_of("")))
+        }
+    }
+    s.facts = move facts
+    s.at = move at
+    s.leaks = move leaks
+}
+
+fn keep_leaks(mut m: std.Map<str, Vec<(str, u64)>>, p: str, move l: Vec<(str, u64)>) { if m.contains(p) { let _ = m.remove(p) ?? [] }; if l.len() > 0 { m.insert(p.clone(), move l) } }
+
+fn leaks_again(mut s: Repo, w: u64) needs { std.sys.Fs } {
+    let j = Job { f: s.w.files[w].clone(), whole: false, code: false }
+    let read = one(j, s.r, s.x, 0, s.secrets)
+    keep_leaks(mut s.leaks, j.f.path, std.mem.replace(mut read.leaks, []))
+}
+
+fn none_of(p: str) -> Facts { Facts { path: p.clone(), long: [], hits: [], imports: [], prompt: [] } }
+
+fn at_path(l: Vec<Fi>, p: str) -> u64 {
+    let lo: u64 = 0
+    let hi = l.len()
+    while lo + 1 < hi { let m = (lo + hi) / 2; if l[m].path <= p { lo = m } else { hi = m } }
+    lo
+}
+
+/// Reads changed paths, one a line, from standard input and answers each with the findings of the whole repo.
+fn serve(move extra: Vec<str>, move day: str, want: Want) -> u8 needs { std.sys.Host, std.tasks.Tasks } fails { std.sys.IoError, Bad } {
+    let s = open_repo(extra.clone(), day.clone(), true, want)?
+    whole(mut s, 31)?
+    let b = std.bytes.Bytes.new()
+    // after an input that could not be read the next edit starts over
+    let full = false
+    std.sys.Stdio.write_out("ready\n")?
+    while true {
+        let from: u64 = 0
+        let d: [u8] = b
+        let e = std.bytes.find_byte(d, 0, d.len(), '\n')
+        if e == d.len() { if std.sys.Stdio.read_in(mut b)? == 0 { return 0 }; continue }
+        let p = std.text.from_utf8_lossy(d[from..e])
+        let rest = d[e + 1..d.len()].to_vec()
+        b.clear()
+        b.push_bytes(rest)
+        let t0 = std.perf.now_ns()
+        let did: Option<u64> = .None
+        let broken = ""
+        try {
+            if !full { did = edit(mut s, p)? }
+            if did is .None { s = open_repo(extra.clone(), day.clone(), false, want)?; whole(mut s, 31)? }
+            full = false
+        } catch { Bad { why } => { broken = why; full = true }, std.sys.IoError { path, .. } => { broken = "cannot read $path"; full = true } }
+        let lines: Vec<str> = if full { ["broken $broken\n"] } else { report(s) }
+        let us = (std.perf.now_ns() - t0) / 1000
+        let o = std.bytes.Bytes.new()
+        for l in lines { o.push_str(l) }
+        o.push_str("done $us us ${if did is .Some(w) { "reran $w" } else { "full" }}\n")
+        std.sys.Stdio.write_out(o)?
+    }
+    0
+}
+
+/// One file, read once: its secrets, and for code its parse and everything the checks want from it.
+fn one(j: Job, r: Rules, x: Rx, max: u64, secrets: Option<Leaks>) -> Read needs { std.sys.Fs } {
+    let leaks: Vec<(str, u64)> = []
+    let look = false
+    if secrets is .Some(k) { look = j.f.gl && leak_path_ok(k, j.f.path) }
+    if !look && !j.code { return Read { facts: none_of(""), leaks: [] } }
+    let src = try { std.sys.Fs.read(j.f.path)? } catch { std.sys.IoError { .. } => { return Read { facts: Facts { path: j.f.path.clone(), errs: 1, long: [], hits: [], imports: [], prompt: [] }, leaks: [] } } }
+    if look { if secrets is .Some(k) { leaks = leaks_in(k, j.f.path, src) } }
+    Read { facts: if j.code { facts(j.f, move src, r, x, max, j.whole, false) } else { none_of("") }, leaks: move leaks }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        try {
+            let a = std.os.args()
+            let names = kind_names()
+            if a.len() == 0 || a[0] == "version" { std.sys.Stdio.write_out("one-pass 1\n")?; return 0 }
+            if a[0] == "check" || a[0] == "serve" {
+                let extra: Vec<str> = []
+                let timed = false
+                let want = Want { secrets: "", dir: "" }
+                let day = today()
+                for i in 1..a.len() { if a[i] == "--time" { timed = true } else if a[i].starts_with("--secrets=") { want.secrets = a[i].replace("--secrets=", "") } else if a[i].starts_with("--rules=") { want.dir = a[i].replace("--rules=", "") } else if a[i].starts_with("--day=") { day = a[i].replace("--day=", "") } else { extra.push(a[i].clone()) } }
+                if a[0] == "serve" { std.sys.Stdio.eprintln(day); return serve(move extra, move day, want)? }
+                return run(move extra, timed, move day, want)?
+            }
+            if a[0] == "dump" {
+                let o = std.bytes.Bytes.new()
+                for f in a.slice(1, a.len()) {
+                    let t = parse(std.sys.Fs.read(f)?, f.ends_with("x"))
+                    o.push_str("# $f ${t.errs} ${t.err_at}\n")
+                    dump(t, names, mut o)
+                }
+                std.sys.Stdio.write_out(o)?
+            }
+            if a[0] == "leaks" {
+                // leaks <gitleaks.toml> <repo config> <file list>: every finding, for the comparison with gitleaks
+                let t0 = std.perf.now_ns()
+                let k = open_leaks(std.sys.Fs.read(a[1])?, std.sys.Fs.read(a[2])?)?
+                let t1 = std.perf.now_ns()
+                let o = std.bytes.Bytes.new()
+                let list = std.text.from_utf8_lossy(std.sys.Fs.read(a[3])?)
+                for f in list.split("\n") {
+                    if f == "" || !leak_path_ok(k, f) { continue }
+                    for (id, line) in leaks_in(k, f, std.sys.Fs.read(f)?) { o.push_str("$id $f $line\n") }
+                }
+                std.sys.Stdio.eprintln("rules ${(t1 - t0) / 1000} us, files ${(std.perf.now_ns() - t1) / 1000} us")
+                std.sys.Stdio.write_out(o)?
+            }
+            if a[0] == "match" {
+                // match <rule dir> <file list> [lift]: every match, for the comparison with ast-grep
+                let r = load_rules(a[1], a.len() > 3)?
+                let list = std.text.from_utf8_lossy(std.sys.Fs.read(a[2])?)
+                let o = std.bytes.Bytes.new()
+                for f in list.split("\n") {
+                    if f == "" { continue }
+                    let tsx = f.ends_with(".tsx")
+                    let on: Vec<bool> = []
+                    for x in r.rules { on.push(rule_on(x, f, tsx)) }
+                    let t = parse(std.sys.Fs.read(f)?, tsx)
+                    for h in scan_rules(r, t, on) {
+                        let n = t.nodes[h.node.to_u64()]
+                        o.push_str("${hit_name(r, h.rule)} $f ${n.start} ${n.end}\n")
+                    }
+                }
+                std.sys.Stdio.write_out(o)?
+            }
+            0
+        } catch {
+            Bad { why } => { std.sys.Stdio.eprintln("broken $why"); 2 }
+            std.sys.IoError { path, .. } => { std.sys.Stdio.eprintln("broken cannot read $path"); 2 }
+        }
+    }
+}
