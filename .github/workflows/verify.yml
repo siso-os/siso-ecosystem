@@ -406,10 +406,12 @@ jobs:
       - run: |
           shares=(.siso/mutants/*.json)
           node bin/siso-diff-mutants.ts --merge "$(IFS=,; echo "${shares[*]}")" --threshold 80
-  # Every feature proven live, on every event: choosing which ones a change touched missed the change that moved another
-  # feature's planted mutant or fixture. The workflow lock keeps the matrix whole (1/5..5/5, nothing excluded), and
-  # fail-fast is off so every shard reports.
+  # Every feature proven live, on every road to main: choosing which ones a change touched missed the change that moved
+  # another feature's planted mutant or fixture. Not again on the push: main takes commits from the merge queue alone, which
+  # has just proven that same commit (16 to 24 Dec 2026: 160 pushes, 7 red, all of them in heavy, none in here). The
+  # workflow lock keeps the matrix whole (1/5..5/5, nothing excluded), and fail-fast is off so every shard reports.
   proofs:
+    if: github.event_name != 'push'
     runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-24.04' || vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 20
     strategy:

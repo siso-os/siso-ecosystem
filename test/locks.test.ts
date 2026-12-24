@@ -537,7 +537,8 @@ test('the road to a merge and a tag: no step can be switched off, cut short, nar
   const plan = "        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'\n        run: node bin/siso-flywheel-fresh.ts plan";
   const attacks: readonly (readonly [string, string, string, string])[] = [
     ['prove a chosen few', ' --jobs 2 --shard ${{ matrix.shard }}\n', ' --jobs 2 --shard ${{ matrix.shard }} --only gates.engine\n', 'workflow/certify-gate'],
-    ['prove nothing on a pull request', '  proofs:\n', "  proofs:\n    if: github.event_name != 'pull_request' && github.event_name != 'merge_group'\n", 'workflow/job-disabled'],
+    ['prove nothing on a pull request', "  proofs:\n    if: github.event_name != 'push'\n", "  proofs:\n    if: github.event_name != 'pull_request' && github.event_name != 'merge_group'\n", 'workflow/job-disabled'],
+    ['prove nothing in the queue either', "  proofs:\n    if: github.event_name != 'push'\n", "  proofs:\n    if: github.event_name != 'push' && github.event_name != 'merge_group'\n", 'workflow/job-disabled'],
     ['switch the plan off', plan, plan.replace(/if: .*/, 'if: false'), 'workflow/job-disabled'],
     ['switch a pass-k run off', '      - name: Run pass-k shard\n', '      - name: Run pass-k shard\n        if: false\n', 'workflow/job-disabled'],
     ['switch the verdict off', '      - name: Enforce certification result\n', '      - name: Enforce certification result\n        if: false\n', 'workflow/job-disabled'],
