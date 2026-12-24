@@ -181,6 +181,8 @@ if (build !== undefined) {
     process.stdout.write(`${lines.join('\n')}\n`);
     assert.ok(ok, lines.filter((l) => l.startsWith('WRONG')).join('\n'));
   };
+  // The module graph is judged with it, on every machine: a build whose graph was not held against a known tree cannot be pinned green.
+  await import('./judge-graph.test.ts');
   test('no change to a checkout gets an answer from before it', () => judged((say) => judgeCheck(bin, say)));
   test('an answer kept for another tool is given only while it is true', () =>
     judged((say) => judgeRecall(bin, say, Number(process.env['JUDGE_ROUNDS'] ?? 300), Number(process.env['JUDGE_SEED'] ?? 1))));
