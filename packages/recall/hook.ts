@@ -42,6 +42,8 @@ function kinds(stdio: SpawnOptions['stdio']): string[] {
 function watch(how: 'shadow' | 'give'): void {
   const need = (k: string): string => { const v = process.env[k]; if (!v) throw new Error(`recall: ${k} is not set`); return v; };
   const recorder = need('SISO_RECALL_RECORDER'), rule = need('SISO_RECALL_HOLDS'), play = need('SISO_RECALL_PLAY'), report = need('SISO_RECALL_REPORT'), store = new Answers(need('SISO_RECALL_STORE'));
+  const names = process.env['SISO_RECALL_NAMES'];
+  if (names) steadyNames(names);
   const settings = Object.keys(process.env).filter((k) => k.startsWith('SISO_RECALL')), own = fs.realpathSync(tmpdir());
   for (const k of settings) delete process.env[k]; // no program a test starts sees that it is watched
   const { appendFileSync, mkdtempSync, rmSync } = fs, now = performance.now.bind(performance), clock = Date.now;
@@ -109,6 +111,27 @@ function watch(how: 'shadow' | 'give'): void {
   Reflect.set(ChildProcess.prototype, 'spawn', spawn);
   void child;
   syncBuiltinESMExports();
+}
+/** A test's temporary folders get the same names every time it runs, so no name ever has to be put back into a stored answer. One that is
+ *  there already is passed over, as mkdtemp does. The test's own TMPDIR must be the same each time, and one run at a time may use it. */
+function steadyNames(test: string): void {
+  const seen = new Map<string, number>(), { mkdirSync, mkdtempSync, mkdtemp } = fs, later = fs.promises.mkdtemp;
+  const make = (prefix: string): string => {
+    for (;;) {
+      const n = (seen.get(prefix) ?? 0) + 1, at = `${prefix}${hash('sha256', `${test}\0${prefix}\0${n}`).slice(0, 6)}`;
+      seen.set(prefix, n);
+      try { mkdirSync(at, { mode: 0o700 }); return at; } catch (e) { if (!(e instanceof Error && 'code' in e && e.code === 'EEXIST')) throw e; }
+    }
+  };
+  const plain = (p: unknown, o: unknown): p is string => typeof p === 'string' && (o === undefined || typeof o === 'function');
+  Reflect.set(fs, 'mkdtempSync', (p: string, o?: BufferEncoding) => plain(p, o) ? make(p) : mkdtempSync(p, o));
+  Reflect.set(fs, 'mkdtemp', (p: string, o: unknown, cb: unknown = o) => {
+    if (!plain(p, o) || typeof cb !== 'function') { Reflect.apply(mkdtemp, fs, [p, o, cb]); return; }
+    let at: string | undefined, bad: unknown = null;
+    try { at = make(p); } catch (e) { bad = e; }
+    process.nextTick(cb, bad, at);
+  });
+  Reflect.set(fs.promises, 'mkdtemp', async (p: string, o?: BufferEncoding) => plain(p, o) ? make(p) : later(p, o));
 }
 function sameLeft(at: string, kept: readonly (readonly [string, string, number, string])[], today: readonly (readonly [string, string, number, string])[]): boolean {
   return kept.length === today.length && kept.every(([p, what, m, body], i) => { const t = today[i]; return t !== undefined && t[0] === p && t[1] === what && t[2] === m && (what === 'file' ? fs.readFileSync(join(at, body), 'latin1') : body) === t[3]; });
