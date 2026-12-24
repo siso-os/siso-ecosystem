@@ -3,11 +3,12 @@
 import collections, json, os, re, statistics as st, struct, subprocess, sys
 D, O, NAME = sys.argv[1:4]
 ENV = {k: v for k, v in os.environ.items() if k not in ('NODE_OPTIONS', 'NODE_TEST_CONTEXT')}
+BAD = {}
 def cpu(argv, n=5, env=ENV, cwd=D):
     out = []
     for _ in range(n):
         p = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        _, status, r = os.wait4(p.pid, 0); p.returncode = status; out.append((r.ru_utime + r.ru_stime) * 1000)
+        _, status, r = os.wait4(p.pid, 0); p.returncode = status; BAD.update({argv[-1]: status} if status else {}); out.append((r.ru_utime + r.ru_stime) * 1000)
     return st.median(out)
 def lines(name):
     starts, live = [], {}
@@ -36,7 +37,7 @@ open(f'{T}/e.ts', 'w').write('export {};\n'); open(f'{T}/snap.js', 'w').write("r
 subprocess.run(['node', '--snapshot-blob', f'{T}/s.blob', '--build-snapshot', f'{T}/snap.js'], env=ENV, check=True)
 bare['-e 0'] = cpu(['node', '-e', '0'], 40); bare['empty .ts'] = cpu(['node', f'{T}/e.ts'], 40)
 bare['empty V8 snapshot'] = cpu(['node', '--snapshot-blob', f'{T}/s.blob', f'{T}/snap.js'], 40)
-bare['/bin/true'] = cpu(['/bin/true'], 40)
+bare['true'] = cpu(['true'], 40)
 H = os.path.dirname(os.path.abspath(__file__)); open(f'{T}/q.lines', 'w').close()
 bare['empty .ts, counted'] = cpu(['node', f'{T}/e.ts'], 40, {**ENV, 'NODE_OPTIONS': f'--require={H}/hook.cjs', 'CLEAN_START_OUT': f'{T}/q.lines'})
 quiet = st.median(json.loads(l)['boot'] for l in open(f'{T}/q.lines') if '"s":1' in l) / 1000
@@ -70,8 +71,8 @@ for name in (NAME,):
         whole = None if o['cpu'] is None else o['cpu'] / 1000
         if k == 'ours': c = load(e)
         elif k == 'node --test':
-            rel = inside(os.path.normpath(os.path.join(o['cwd'], e))) if e else None; c = load(rel, True) if rel and rel.endswith('.ts') else bare['empty .ts']
-        else: c = bare['empty .ts']
+            rel = inside(os.path.normpath(os.path.join(o['cwd'], e))) if e else None; c = load(rel, True) if rel and rel.endswith('.ts') else bare['-e 0']
+        else: c = bare['empty .ts' if k == 'a script made by the test' else '-e 0']
         row[1] += c / 1000; row[2] += min(c * f, whole or 1e9) / 1000; row[3] += (whole or 0) / 1000
         if k == 'ours':
             entry[e] += 1; own[e] += c / 1000
@@ -84,4 +85,5 @@ for name in (NAME,):
     if perfile:
         print('TEST FILES by starts of our own tools')
         for e, n in perfile.most_common(40): print(f'  {n:5} {perfile_s[e]:8.1f} s  {e}')
+print('EXITED WITH ANOTHER CODE THAN 0, so their cost is not to be trusted:', BAD or 'none')
 json.dump({f'{r} {t}': v for (r, t), v in cost.items()}, open(f'{O}/cost.json', 'w'), indent=1)
