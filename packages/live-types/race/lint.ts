@@ -1,7 +1,7 @@
 // lint.rs against ast-grep run cold on the same bytes, the way a check runs it today: the files by name, and the folders.
 //   node lint.ts cases <program> <ast-grep>                              what must never be called clean, one case each, in small trees
 //   node lint.ts random <program> <ast-grep> <tree>,<tree> <seed> <edits>  random edits of real worktrees; a row each, exit 1 when an answer differed
-//   node lint.ts plants <build folder> <ast-grep>                        each mistake planted in lint.rs has to fail `cases`
+//   node lint.ts plants <build folder> <ast-grep> <share, as 0/4>         each mistake planted in lint.rs has to fail `cases`
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import {
   chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync,
@@ -194,11 +194,12 @@ const PLANTS: readonly (readonly [string, string, string])[] = [
   ['hidden files are left out', 'if SKIPPED.contains(&&*name)', "if name.starts_with('.') || SKIPPED.contains(&&*name)"],
 ];
 
-async function plants(work: string): Promise<number> {
+async function plants(work: string, share: string): Promise<number> {
+  const [nth = 0, of = 1] = share.split('/').map(Number);
   const crate = join(work, 'race/lint'), source = join(work, 'crate/src/lint.rs'), was = readFileSync(join(HERE, '../crate/src/lint.rs'), 'utf8');
   mkdirSync(dirname(source), { recursive: true }); cpSync(join(HERE, 'lint'), crate, { recursive: true });
   let lived = 0;
-  for (const [name, from, to] of [['nothing planted', '', ''] as const, ...PLANTS]) {
+  for (const [name, from, to] of ([['nothing planted', '', ''], ...PLANTS] as const).filter((_, i) => i % of === nth)) {
     if (from !== '' && was.split(from).length !== 2) throw new Error(`cannot plant "${name}": its words are there ${String(was.split(from).length - 1)} times`);
     writeFileSync(source, from === '' ? was : was.replace(from, () => to));
     const b = spawnSync('cargo', ['build', '--release', '--locked', '--quiet'], { cwd: crate, encoding: 'utf8' });
@@ -266,5 +267,5 @@ async function random(trees: readonly string[], seed: number, edits: number): Pr
 
 if (verb === 'cases') { const f = await cases(program); console.log(`${String(Object.keys(CASES).length + 1)} cases, ${String(f.length)} wrong`); process.exitCode = f.length > 0 ? 1 : 0; }
 else if (verb === 'random') process.exitCode = await random((rest[0] ?? '').split(','), Number(rest[1] ?? 1), Number(rest[2] ?? 50)) > 0 ? 1 : 0;
-else if (verb === 'plants') { const n = await plants(program); console.log(`${String(PLANTS.length)} mistakes planted, ${String(n)} not caught`); process.exitCode = n > 0 ? 1 : 0; }
+else if (verb === 'plants') { const n = await plants(program, rest[0] ?? '0/1'); console.log(`share ${rest[0] ?? 'all'} of ${String(PLANTS.length)} mistakes planted, ${String(n)} not caught`); process.exitCode = n > 0 ? 1 : 0; }
 else { console.error('use: lint.ts cases|random|plants ...'); process.exitCode = 64; }
