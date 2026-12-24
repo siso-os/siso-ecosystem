@@ -218,7 +218,7 @@ function namedKillers(): Record<string, string> {
 const renamed: { id: string; by: string }[] = [];
 const killers = { ...namedKillers(), ...(cacheDir === null ? {} : readKillers(join(cacheDir, 'killers.json'))) };
 type CacheCtx = { keyOf: (m: Mutant, v: { abs: string; test: string }) => string; allSha: string };
-function cacheSetup(dir: string): CacheCtx {
+function cacheSetup(): CacheCtx {
   const runnerSha = sha256(RUNNER_FILES.map((f) => sha256(readFileSync(fileURLToPath(new URL(f, import.meta.url))))).join('\n'));
   const files = treeHashes(repo), byPath = new Map(files);
   const nonTsSha = sha256(JSON.stringify(files.filter(([f]) => !/\.[cm]?tsx?$/.test(f))));
@@ -364,7 +364,7 @@ try {
       }
     });
   if (cacheDir !== null) mkdirSync(cacheDir, { recursive: true });
-  const cache = cacheDir === null ? null : cacheSetup(cacheDir);
+  const cache = cacheDir === null ? null : cacheSetup();
   const vetted = mutants.map((m) => ({ m, v: vet(m, repo) }));
   const keys = vetted.map(({ m, v }) => (cache === null || 'status' in v || m.equivalent === true ? null : join(cacheDir ?? '', cache.keyOf(m, v))));
   const hits = keys.map((k) => (k === null ? null : readCached(k)));
