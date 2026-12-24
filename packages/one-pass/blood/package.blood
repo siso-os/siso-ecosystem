@@ -1,0 +1,8 @@
+/// One pass: every check that only reads code, over one read and one parse of the tree.
+Package {
+    name: "onepass"
+    version: "0.1.0"
+    toolchain: "0.0.22"
+    entry: "op.main"
+    deps: [Dep { name: "regex", source: .Blood, caps: [] }, Dep { name: "yaml", source: .Blood, caps: [] }]
+}
