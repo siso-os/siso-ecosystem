@@ -24,8 +24,9 @@ function isolatedKit(root: string): string {
   return kit;
 }
 
-/** Something for ast-grep to read, which its stand-in counts and says nothing about. */
 const SUSPECT = 'try { go(); } catch { }\n';
+/** Something the engine leaves to ast-grep, whose stand-in counts and says nothing. */
+const OPEN = '/* never closed\n';
 /** The engine where a program with this cache folder looks for it, so nothing is downloaded. */
 async function engineIn(cache: string): Promise<void> {
   const got = await onePass(fileURLToPath(new URL('../../../', import.meta.url)), null);
@@ -48,7 +49,7 @@ test('a warm cache discards findings when the loaded JS analyzer changes at fixe
   const kit = isolatedKit(root), repo = makeRepo(root), worker = join(kit, 'packages/gates/v2/file-pass.ts');
   const env = { ...process.env, SISO_GATES_CACHE_DIR: join(root, 'cache'), SISO_LIVE_HOSTS: 'probe.invalid',
     SISO_GATES_NO_CACHE: '0', SISO_DOCTOR_NO_CACHE: '0', COUNTER: join(root, 'counter') };
-  writeFileSync(join(repo, 'src/ok.ts'), `export const add = "probe.invalid";\n${SUSPECT}`);
+  writeFileSync(join(repo, 'src/ok.ts'), `export const add = "probe.invalid";\n${OPEN}`);
   const run = (): string => probe(kit, repo, env);
   utimesSync(worker, 1000, 1000);
   assert.equal(run(), 'live/host-literal');
@@ -88,9 +89,9 @@ test('scoped and full runs share entries across lanes without leaking other path
     SISO_GATES_NO_CACHE: '0', SISO_DOCTOR_NO_CACHE: '0', COUNTER: counter };
   const run = (dir: string, ...paths: string[]): string => probe(kit, dir, env, ...paths);
   const scans = (): number => readFileSync(counter, 'utf8').trim().split('\n').length;
-  const file = 'src/ok.ts', original = `export const add = "probe.invalid";\n${SUSPECT}`;
+  const file = 'src/ok.ts', original = `export const add = "probe.invalid";\n${OPEN}`;
   for (const dir of [repo, other]) {
-    writeFileSync(join(dir, 'src/index.ts'), `export { add } from "./ok.ts";\n${SUSPECT}`);
+    writeFileSync(join(dir, 'src/index.ts'), `export { add } from "./ok.ts";\n${OPEN}`);
     writeFileSync(join(dir, file), original);
     utimesSync(join(dir, file), 1000, 1000);
   }

@@ -20,6 +20,19 @@ function readRules(abs: string, base: string): IgnoreRule[] {
   }
 }
 
+/** The same list out of one that git made: without what `exclude` names, or a folder that it names. */
+export function listedBut(listed: readonly string[], exclude: readonly string[]): string[] {
+  const excluded = globMatcher(exclude), dirs = new Map<string, boolean>([['', false]]);
+  const inside = (dir: string): boolean => {
+    const known = dirs.get(dir);
+    if (known !== undefined) return known;
+    const out = inside(dir.slice(0, Math.max(0, dir.lastIndexOf('/')))) || excluded(dir) || excluded(`${dir}/`);
+    dirs.set(dir, out);
+    return out;
+  };
+  return listed.filter((p) => !inside(p.slice(0, Math.max(0, p.lastIndexOf('/')))) && !excluded(p));
+}
+
 export function walk(root: string, options: WalkOptions = {}): string[] {
   const excluded = globMatcher(options.exclude ?? []);
   const files: string[] = [];

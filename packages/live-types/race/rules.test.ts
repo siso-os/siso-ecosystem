@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { randomEdits, type World } from './edits.ts';
 import { dice, kindsOf } from './kinds.ts';
+import { ends, shortOfMemory, type Resident } from './memory.ts';
 import type { Run } from './race.api.ts';
 import { CANNOT, twoTrees } from './two-trees.ts';
 
@@ -305,5 +306,44 @@ describe('the door with two trees', () => {
   test('one that cannot tell is not right, and a second program is noticed', async () => {
     assert.deepEqual(await bad(undefined, undefined, true), [TWELVE]);
     assert.deepEqual(await bad(undefined, ['7', '8']), [SAME]);
+  });
+});
+
+/** A resident program that holds as many trees as `held` says, one number for each look, and gives `code`; `heard` is all it was asked. */
+function resident(held: number[], code = 0, over = true): { d: Resident; heard: string[] } {
+  const heard: string[] = [];
+  const hear = <T>(line: string, answer: T): Promise<T> => { heard.push(line); return Promise.resolve(answer); };
+  const d: Resident = {
+    ask: (more) => hear(`ask ${Object.entries(more).map((e) => e.join('=')).join(' ')}`, { code, out: '', err: '', ms: 0 }),
+    same: (name, tree) => hear(`${name}, ${tree}`, undefined), check: (ok, line) => { heard.push(`${ok ? 'ok' : 'BAD'} ${line}`); },
+    told: (name, r) => `${name}: ${String(r.code)}`, ended: () => hear('ended', over), sleep: (ms) => hear(`sleep ${ms}`, undefined),
+    say: (verb) => hear(verb, verb === 'status' ? `running\n${'x: 9 files, 1 MB\n'.repeat((held.length > 1 ? held.shift() : held[0]) ?? 0)}` : ''),
+  };
+  return { d, heard };
+}
+describe('the door on a machine short of memory', () => {
+  const START_AND_ASK = ['ask LIVE_PRESSED=2 LIVE_PRESSED_S=3', 'on a machine short of memory: tree 1, a', 'on a machine short of memory: tree 2, b',
+    'and asked again: tree 1, a', 'and asked again: tree 2, b', 'status'];
+  test('both trees are answered, and it waits until only one is held', async () => {
+    const { d, heard } = resident([2, 2, 1]);
+    await shortOfMemory(d, 'a', 'b');
+    assert.deepEqual(heard, [...START_AND_ASK, 'sleep 300', 'status', 'sleep 300', 'status',
+      'ok a moment later it holds only the last one: 1', 'stop', 'ended']);
+  });
+  test('one that goes on holding two is asked for nine seconds, and is bad', async () => {
+    const { d, heard } = resident([2]);
+    await shortOfMemory(d, 'a', 'b');
+    assert.equal(heard.filter((l) => l === 'sleep 300').length, 30);
+    assert.deepEqual(heard.slice(-3), ['BAD a moment later it holds only the last one: 2', 'stop', 'ended']);
+  });
+  test('it ends by itself, and has answered or said that it cannot', async () => {
+    const last = async (code: number, over: boolean): Promise<string | undefined> => {
+      const { d, heard } = resident([1], code, over);
+      await ends(d, 'end', { A: '1' });
+      assert.equal(heard[0], 'ask A=1');
+      return heard.at(-1);
+    };
+    assert.deepEqual([await last(0, true), await last(CANNOT, true)], ['ok end: 0', `ok end: ${CANNOT}`]);
+    assert.deepEqual([await last(0, false), await last(2, true)], ['BAD end: 0', 'BAD end: 2']);
   });
 });
