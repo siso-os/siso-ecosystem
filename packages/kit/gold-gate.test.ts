@@ -163,13 +163,16 @@ test('gold/not-configured: migrations or web code with no "gold" block warn (doc
 });
 
 test('doctor --today is the day a rewrite\'s override is judged on', () => {
-  const override = { rewrite: 'billing-v2', reason: 'legacy vendor API shuts down on the 20th', owner: 'payments-lead', expiresAt: '2041-03-09', exitGate: 'npm test' };
+  const override = { rewrite: 'billing-v2', reason: 'legacy vendor API shuts down on the 20th', owner: 'payments-lead',
+    expiresAt: '2041-03-09', exitGate: 'npm test' };
   const dir = mkClientRepo({
-    'rewrite.json': JSON.stringify({ schema: 'siso.rewrite/1', rewrites: [{ id: 'billing-v2', legacy: 'src/old', replacement: 'src/new', strategy: 'big-bang' }] }),
+    'rewrite.json': JSON.stringify({ schema: 'siso.rewrite/1',
+      rewrites: [{ id: 'billing-v2', legacy: 'src/old', replacement: 'src/new', strategy: 'big-bang' }] }),
     'rewrite-override.json': JSON.stringify({ schema: 'siso.rewrite-override/1', overrides: [override] }),
   });
   try {
-    const rules = (today: string): string[] => runTs('bin/siso-kit.ts', ['doctor', dir, '--today', today]).stdout.match(/gold\/strangler\/override\/[\w-]+/g) ?? [];
+    const rules = (today: string): string[] =>
+      runTs('bin/siso-kit.ts', ['doctor', dir, '--today', today]).stdout.match(/gold\/strangler\/override\/[\w-]+/g) ?? [];
     assert.deepEqual([rules('2041-03-09'), rules('2041-03-10')], [[], ['gold/strangler/override/expired']]);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
