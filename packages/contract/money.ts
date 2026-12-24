@@ -1,12 +1,12 @@
 // Integer-only money arithmetic over branded Cents.
 import { invariant } from './assert.ts';
-import { MAX_CENTS } from './parse.ts';
+import { MAX_CENTS, oneZero } from './parse.ts';
 import type { Cents } from './brand.ts';
 
 function checked(value: number, op: string): Cents {
   invariant(Number.isSafeInteger(value), `cents ${op}: result ${value} is not an integer`);
   invariant(Math.abs(value) <= MAX_CENTS, `cents ${op}: result ${value} exceeds ${MAX_CENTS}`);
-  return (value === 0 ? 0 : value) as Cents;
+  return oneZero(value) as Cents;
 }
 
 export const ZERO_CENTS = 0 as Cents;

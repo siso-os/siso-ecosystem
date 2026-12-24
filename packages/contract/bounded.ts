@@ -1,8 +1,19 @@
+/**
+ * How many workers a limit means: a whole number from 1 to 256, never above what was asked. A limit that is no number is 1.
+ * NaN once meant no worker at all, so nothing ran and the map resolved to an empty, green list.
+ *
+ * @ensures Number.isInteger(result) && result >= 1 && result <= 256
+ * @ensures !(limit >= 1) || result <= limit
+ */
+function workersFor(limit: number): number {
+  return Math.max(1, Math.min(Math.floor(limit) || 1, 256));
+}
+
 // mapBounded: Promise.all with a ceiling. At most `limit` calls of fn run at once; results keep the input order; the
 // first rejection rejects the whole map (the other workers stop taking new items). This is the one sanctioned way to
 // fan out over a computed list (gates v2 async/unbounded-promise, ast-grep ban-unbounded-promise-all).
 export async function mapBounded<T, R>(items: readonly T[], limit: number, fn: (item: T, index: number) => Promise<R>): Promise<R[]> {
-  const width = Math.max(1, Math.min(Math.floor(limit), 256));
+  const width = workersFor(limit);
   const out: R[] = [];
   let next = 0;
   let failed = false;

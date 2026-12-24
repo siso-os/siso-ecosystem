@@ -10,7 +10,8 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const TOOLS: ReadonlySet<string> = new Set(['bench', 'disk', 'grade', 'vault', 'promote-gate', 'sync-meta', 'autoupdate']);
 const USAGE = 'usage: siso <new|check|map|ask|query|ctx|route|store|cockpit|agent-kit|adopt|reality|'
   + 'drills|pay-drill|repeat-drill|sign-in-drill|'
-  + 'compound|fix|evolve|knowledge|try|deliver|test-fast|speed-audit|prove-fix|ci|connected|take-out|vaccines|merkle|guard|spell|gq023|ship|release|'
+  + 'compound|every-input|fix|evolve|knowledge|try|deliver|test-fast|speed-audit|prove-fix|ci|connected|take-out|'
+  + 'vaccines|merkle|guard|spell|gq023|ship|release|'
   + `${[...TOOLS].join('|')}|collect-labs|x> [args...]\n`;
 
 function runNode(relScript: string, args: readonly string[]): number {
@@ -228,6 +229,7 @@ async function main(argv: readonly string[]): Promise<number> {
       return ok ? 0 : 1;
     }
     case 'merkle': return handleMerkle(rest);
+    case 'every-input': return (await import('../packages/formal/index.ts')).everyInputMain(rest);
     case 'ship': return (await import('../packages/fleet/index.ts')).runShip(ROOT);
     case 'release': return (await import('../packages/fleet/index.ts')).runRelease(ROOT, rest, (await import('../packages/teeth/index.ts')).PLANE_PATHS);
     case 'x': {
