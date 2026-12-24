@@ -8,6 +8,7 @@ import { test, type TestContext } from 'node:test';
 import { onePassPlace, steps, type Step } from '../../bin/siso-check.ts';
 import { KIT_ROOT, makeTmp, put } from '../../test-support/support.ts';
 import { differences, makePin, onePass, PIN_FILE, pointsAt, ready, sameAsPinned, SIX, sourceHash, withOnePass, type Ways } from './index.ts';
+import { liveBin } from './live.api.ts';
 
 const today = steps(KIT_ROOT);
 const names = (l: readonly { readonly name: string }[]): string[] => l.map((s) => s.name);
@@ -26,7 +27,7 @@ function small(t: TestContext): { repo: string; ways: Ways; fetched: string[]; b
   writeFileSync(join(out, 'onepass-toy'), bytes.now);
   writeFileSync(join(repo, PIN_FILE), JSON.stringify(makePin(repo, 'one-pass-toy', out, today)));
   const fetched: string[] = [], get = (url: string): Promise<Uint8Array> => { fetched.push(url); return Promise.resolve(bytes.now); };
-  return { repo, fetched, bytes, ways: { machine: 'toy', cache: makeTmp(t, 'one-pass-cache'), get } };
+  return { repo, fetched, bytes, ways: { machine: 'toy', cache: makeTmp(t, 'one-pass-cache'), get, env: { PATH: process.env['PATH'] } } };
 }
 
 test('the right binary is fetched once, then used in place of the six, or beside them', async (t) => {
@@ -34,10 +35,35 @@ test('the right binary is fetched once, then used in place of the six, or beside
   const one = await withOnePass(repo, today, today, 'instead', ways);
   assert.equal(one.line, null);
   assert.deepEqual(names(one.list), ['one-pass', ...names(today).filter((n) => !SIX.has(n))]);
-  assert.deepEqual(one.list[0]?.cmd.slice(1), ['check', '--secrets=packages/engine/gitleaks.toml']);
+  assert.deepEqual(one.list[0]?.cmd.slice(1), ['live', 'check', '--secrets=packages/engine/gitleaks.toml']);
   assert.deepEqual(names((await withOnePass(repo, today, today, 'beside', ways)).list), ['one-pass', ...names(today)]);
   assert.deepEqual(fetched, ['https://github.com/siso-os/siso-ecosystem/releases/download/one-pass-toy/onepass-toy']);
   for (const n of SIX) assert.ok(names(today).includes(n), `${n} is a step of siso-check`);
+});
+
+test('the memory is asked only in place of the six, not in CI, not when it is off, and not when it does not start', async (t) => {
+  const { repo, ways, bytes } = small(t), PATH = process.env['PATH'];
+  const word = async (place: 'instead' | 'beside', env: NodeJS.ProcessEnv, w = ways): Promise<string | undefined> =>
+    (await withOnePass(repo, today, today, place, { ...w, env: { PATH, ...env } })).list[0]?.cmd[1];
+  assert.equal(await word('instead', {}), 'live');
+  assert.equal(await word('beside', {}), 'check', 'a second opinion is worked out');
+  assert.equal(await word('instead', { CI: 'true' }), 'check');
+  assert.equal(await word('instead', { SISO_LIVE: '0' }), 'check');
+  bytes.now = Buffer.from('#!/bin/sh\n[ "$1" = live ] && exit 1\necho "one-pass 1"\n');
+  const out = makeTmp(t, 'one-pass-builds');
+  writeFileSync(join(out, 'onepass-toy'), bytes.now);
+  writeFileSync(join(repo, PIN_FILE), JSON.stringify(makePin(repo, 'one-pass-toy', out, today)));
+  assert.equal(await word('instead', {}), 'check', 'one that does not start');
+});
+
+test('with SISO_LIVE=1 any tool gets the pinned program to ask, and nothing when there is none', async (t) => {
+  const before = process.env['SISO_LIVE'], { repo, ways } = small(t);
+  t.after(() => { if (before === undefined) delete process.env['SISO_LIVE']; else process.env['SISO_LIVE'] = before; });
+  process.env['SISO_LIVE'] = '1';
+  const got = await onePass(repo, null, ways);
+  assert.equal(await liveBin(repo, ways), 'bin' in got ? got.bin : 'none');
+  put(repo, { [PIN_FILE]: '{}' });
+  assert.equal(await liveBin(repo, ways), null);
 });
 
 test('a STALE binary is not used: a rule, a tool it stands in for, or the way a tool is called has changed since', async (t) => {
@@ -80,8 +106,8 @@ test('a changed tool stops only the word that stands in for it; a changed source
 });
 
 test('the fingerprint covers the files of every platform, and none that a build puts in place', (t) => {
-  const { repo } = small(t), blood = 'packages/engine/blood', before = sourceHash(repo);
-  put(repo, { [`${blood}/on/linux/look.blood`]: 'linux', [`${blood}/on/darwin/look.blood`]: 'mac' });
+  const { repo } = small(t), blood = 'packages/engine/blood', on = 'packages/engine/on', before = sourceHash(repo);
+  put(repo, { [`${on}/linux/look.blood`]: 'linux', [`${on}/darwin/look.blood`]: 'mac' });
   const both = sourceHash(repo);
   assert.notEqual(both, before);
   const said = ready(repo, 'linux-x64');
@@ -91,9 +117,9 @@ test('the fingerprint covers the files of every platform, and none that a build 
   assert.equal(sourceHash(repo), both, 'making them changes nothing');
   assert.equal(ready(repo, 'darwin-arm64'), `${both}-darwin`);
   assert.equal(readFileSync(join(repo, blood, 'look.blood'), 'utf8'), 'mac');
-  for (const on of ['linux', 'darwin']) {
-    appendFileSync(join(repo, blood, 'on', on, 'look.blood'), 'x');
-    assert.notEqual(sourceHash(repo), both, `a change for ${on} alone counts`);
+  for (const system of ['linux', 'darwin']) {
+    appendFileSync(join(repo, on, system, 'look.blood'), 'x');
+    assert.notEqual(sourceHash(repo), both, `a change for ${system} alone counts`);
   }
 });
 

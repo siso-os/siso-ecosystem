@@ -5,7 +5,7 @@
 //   - the TypeScript twins it copies, today's six commands and ast-grep's version are the ones it was compared with (pin.twins);
 //   - its bytes have the pinned sha256, checked on every run, and it starts on this machine.
 // Anything else is a reason in words: the caller then runs today's six tools. A missing binary is never a green one.
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -46,9 +46,10 @@ function hashOf(repo: string, files: readonly string[], more: readonly string[] 
   return h.digest('hex');
 }
 
-/** Files that only one kind of machine compiles wait in blood/on/<platform>/ and are put beside the others for a build. */
+/** Files that only one kind of machine compiles wait in on/<platform>/ (Blood reads every folder below its
+ * package, so not in blood/) and are put beside the others for a build. */
 const BLOOD = `${HOME}/blood`, PLATFORMS = ['darwin', 'linux'], STAMP = 'version.blood';
-const ofPlatform = (repo: string, on: string): string[] => under(repo, `${BLOOD}/on/${on}`, /\.blood$/);
+const ofPlatform = (repo: string, on: string): string[] => under(repo, `${HOME}/on/${on}`, /\.blood$/);
 
 /** The fingerprint of what the binaries are built from: every machine's files, and nothing that `ready` makes. */
 export function sourceHash(repo: string): string {
@@ -111,6 +112,7 @@ export function sameAsPinned(repo: string, build: Uint8Array, machine: string): 
 
 export interface Ways {
   readonly machine?: string; readonly cache?: string; readonly get?: (url: string) => Promise<Uint8Array>;
+  readonly env?: NodeJS.ProcessEnv;
 }
 
 /**
@@ -144,7 +146,9 @@ export async function onePass(repo: string, today: readonly OnePassStep[] | null
   return no(`its binary does not start on this machine (${hello.error?.message ?? `exit ${String(hello.status)}`})`);
 }
 
-export const onePassStep = (bin: string): OnePassStep => ({ name: 'one-pass', cmd: [bin, 'check', `--secrets=${RULES}`] });
+/** `live`: ask the memory of this machine first (LIVE.md). Without one the program does the work itself, and says the same. */
+export const onePassStep = (bin: string, live = false): OnePassStep =>
+  ({ name: 'one-pass', cmd: [bin, ...(live ? ['live'] : []), 'check', `--secrets=${RULES}`] });
 
 export interface Told { readonly name: string; readonly ok: boolean; readonly tail: string }
 /** The steps the findings of a red run belong to. Its lines are short; today's tool for that step says the same at length. */
@@ -160,6 +164,29 @@ export function differences(results: readonly Told[]): string[] {
     .map((r) => `one-pass and ${r.name} DIFFER: only ${r.ok ? 'one-pass' : r.name} objects. One of the two is wrong: mend it.`);
 }
 
+/**
+ * Is there a memory to ask? One is started when there is none; it ends itself after half an hour without a question. It gets none of this
+ * process's git variables (a hook sets some, and they speak of one checkout), and stands in no checkout.
+ */
+export async function wake(bin: string, all: NodeJS.ProcessEnv): Promise<boolean> {
+  const env = Object.fromEntries(['HOME', 'PATH', 'TMPDIR', 'LANG', 'XDG_CONFIG_HOME', 'SISO_LIVE_DIR'].flatMap((k) => {
+    const v = all[k];
+    return v === undefined ? [] : [[k, v]];
+  }));
+  const child = spawn(bin, ['live', 'serve'], { cwd: homedir(), detached: true, env, stdio: ['ignore', 'ignore', 'pipe'] });
+  // Its first line is "ready" or "already running"; without one within a second the work is done without it.
+  const said = await new Promise<boolean>((done) => {
+    const late = setTimeout(() => { done(false); }, 1000);
+    const end = (yes: boolean): void => { clearTimeout(late); done(yes); };
+    child.once('error', () => { end(false); });
+    child.once('exit', (code) => { end(code === 0); });
+    child.stderr.once('data', () => { end(true); });
+  });
+  child.stderr.destroy();
+  child.unref();
+  return said;
+}
+
 export type Place = 'instead' | 'beside';
 /**
  * `instead`: One Pass in place of the six, and the six when there is no binary to trust.
@@ -170,7 +197,10 @@ export async function withOnePass<S extends OnePassStep>(
 ): Promise<{ list: (S | OnePassStep)[]; line: string | null }> {
   if (!existsSync(join(repo, HOME))) return { list: [...list], line: null }; // another repo, which never had it
   const got = await onePass(repo, today, ways);
-  if ('bin' in got) return { list: [onePassStep(got.bin), ...(place === 'instead' ? list.filter((s) => !SIX.has(s.name)) : list)], line: null };
+  // Never in CI, whose machines are new each time, and never as a second opinion, which has to be worked out.
+  const env = ways.env ?? process.env;
+  const live = place === 'instead' && 'bin' in got && !env['CI'] && env['SISO_LIVE'] !== '0' && await wake(got.bin, env);
+  if ('bin' in got) return { list: [onePassStep(got.bin, live), ...(place === 'instead' ? list.filter((s) => !SIX.has(s.name)) : list)], line: null };
   if (place === 'instead' || got.stale) return { list: [...list], line: `one-pass is not used: ${got.why}. Today's tools run instead.` };
   const red = `process.stderr.write(${JSON.stringify(`one-pass is MISSING: ${got.why}\n`)}); process.exitCode = 1;`;
   return { list: [{ name: 'one-pass', cmd: [process.execPath, '-e', red] }, ...list], line: null };

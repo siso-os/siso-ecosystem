@@ -1,0 +1,494 @@
+namespace op
+
+// One question about one checkout: what changed since the last look, what that changes, and the answer.
+
+/// git runs in the checkout, wherever this process stands.
+layer ProcAt(root: str): std.sys.Process needs { std.sys.Process } {
+    fn run_status(cmd: std.sys.Command) -> std.sys.Output fails { std.sys.IoError } { let c = cmd.clone(); std.sys.in_dir(mut c, root.clone()); std.sys.Process.run_status(c)? }
+    ..
+}
+
+/// The files that decide which commits HEAD, origin/main and the tags are, by name and stamp.
+fn refs_key(root: str) -> Option<Key> needs { std.sys.Fs, std.sys.Clock, std.os.Libc, System } {
+    try {
+        let g = at_root(root, if std.sys.Fs.stat("$root/.git")?.kind == std.sys.FileKind.Dir { ".git" } else { std.text.from_utf8_lossy(std.sys.Fs.read("$root/.git")?).trim().replace("gitdir: ", "") })
+        let i = g.find("/worktrees/") ?? g.len()
+        let common = std.text.from_utf8_lossy(g[0..i])
+        if std.sys.Fs.exists("$common/reftable")? { return .None }
+        let b = std.bytes.Bytes.new()
+        b.push_str(common)
+        let head = std.text.from_utf8_lossy(std.sys.Fs.read("$g/HEAD")?)
+        b.push_str(head)
+        let names: Vec<str> = ["$common/refs/remotes/origin/main", "$common/packed-refs", "$common/shallow", "$common/info/grafts"]
+        if head.starts_with("ref: ") { names.push("$common/${head.trim().replace("ref: ", "")}") }
+        let now = wall()
+        for n in names {
+            b.push_byte(0)
+            if !std.sys.Fs.exists(n)? { continue }
+            let (d, _, _) = read_stamped(n)?
+            b.push_bytes(key_bytes(key_of(d)))
+        }
+        let level: Vec<str> = ["$common/refs/tags", "$common/refs/replace"]
+        while level.len() > 0 {
+            let next: Vec<str> = []
+            for d in level {
+                if !std.sys.Fs.exists(d)? { continue }
+                for e in try { list_dir(d)? } catch { std.os.Errno { .. } => { return .None } } {
+                    if e.kind == 2 { next.push("$d/${e.name}"); continue }
+                    let s = Stamp { ino: e.ino, size: e.size, mtime: e.mtime, ctime: e.ctime }
+                    b.push_str("$d/${e.name}")
+                    if settled(s, now) { b.push_u64_le(s.ino); b.push_u64_le(s.ctime) } else { b.push_bytes(std.sys.Fs.read("$d/${e.name}")?) }
+                    b.push_byte(0)
+                }
+            }
+            level = move next
+        }
+        .Some(key_of(b))
+    } catch { std.sys.IoError { .. } => .None }
+}
+
+fn key_bytes(k: Key) -> Vec<u8> { let b = std.bytes.Bytes.new(); b.push_u64_le(k.a); b.push_u64_le(k.b); std.bytes.Bytes.into_vec(move b) }
+
+fn no_base() -> Base { Base { tag: "", budget: .None, version: "", allow: .None } }
+
+fn lower(d: Vec<u8>) -> str { let o = std.bytes.Bytes.new(); for c in d { o.push_byte(if c >= 'A' && c <= 'Z' { c + 32 } else { c }) }; std.text.from_utf8_lossy(o) }
+
+// ---------- git's index ----------
+
+struct Staged { path: str, sha: Sha, mtime: u64, ctime: u64, ino: u32 }
+
+/// Whether git's index may stand in for reading: no filter, keyword or encoding between a blob and its file. Line endings are
+/// left to the size, which every such conversion changes.
+fn plain_attributes(root: str, more: Vec<str>, home: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let g = at_root(root, if std.sys.Fs.stat("$root/.git")?.kind == std.sys.FileKind.Dir { ".git" } else { std.text.from_utf8_lossy(std.sys.Fs.read("$root/.git")?).trim().replace("gitdir: ", "") })
+    let common = std.text.from_utf8_lossy(g[0..g.find("/worktrees/") ?? g.len()])
+    let ask: Vec<str> = ["$common/info/attributes", "$home/.config/git/attributes", "/etc/gitattributes"]
+    for p in more { ask.push("$root/$p") }
+    for a in ask {
+        if !std.sys.Fs.exists(a)? { continue }
+        let t = std.text.from_utf8_lossy(std.sys.Fs.read(a)?)
+        for w in ["filter", "ident", "working-tree-encoding"] { if t.contains(w) { return false } }
+    }
+    let files: Vec<str> = ["$home/.gitconfig", "$home/.config/git/config", "/etc/gitconfig", "$common/config", "$g/config.worktree"]
+    let k: u64 = 0
+    while k < files.len() {
+        let f = files[k].clone()
+        k += 1
+        if !std.sys.Fs.exists(f)? { continue }
+        if k > 40 { return false }
+        let d = std.sys.Fs.read(f)?
+        let low = lower(d)
+        for w in ["attributesfile", "objectformat"] { if low.contains(w) { return false } }
+        // an included file counts whether or not its condition holds
+        if low.contains("[include") {
+            for l in std.text.from_utf8_lossy(d).split("\n") {
+                let i = l.find("=") ?? { continue }
+                if lower(std.bytes.of_str(l[0..i])).trim() != "path" { continue }
+                let v = l[i + 1..l.len()].trim().replace("\"", "")
+                files.push(if v.starts_with("~/") { "$home/${v[2..v.len()]}" } else if v.starts_with("/") { v.clone() } else { "${dir_of(f)}/$v" })
+            }
+        }
+    }
+    true
+}
+
+/// Paths, blob names and stamps in a version 2 or 3 index; entries as new as the index itself are left out, as git does.
+fn staged(d: [u8], written: u64) -> Vec<Staged> {
+    let out: Vec<Staged> = []
+    if d.len() < 12 || be32(d, 4) > 3 { return out }
+    let i: u64 = 12
+    for _ in 0..be32(d, 8) {
+        let from = i + 62
+        if d[i + 60] & 0x40 != 0 { from += 2 }
+        let e = std.bytes.find_byte(d, from, d.len(), 0)
+        let mtime = be32(d, i + 8) * 1000000000 + be32(d, i + 12)
+        if d[i + 60] & 0x30 == 0 && be32(d, i + 24) >> 12 == 8 && mtime < written {
+            out.push(Staged { path: std.text.from_utf8_lossy(d[from..e]), sha: sha_at(d, i + 40, be32(d, i + 36)), mtime, ctime: be32(d, i) * 1000000000 + be32(d, i + 4), ino: be32(d, i + 20).to_u32() })
+        }
+        i += (e - i) / 8 * 8 + 8
+    }
+    out
+}
+
+// ---------- the question ----------
+
+struct Todo { rec: u64, path: str, id: u32, bits: u32 }
+
+struct Done { rec: u64, content: u32, fact: u32, stamp: Stamp, sure: bool, parsed: bool }
+
+fn new_checkout(root: str, opts: str) -> Checkout {
+    let k = Key { a: 0, b: 0 }
+    Checkout { root: root.clone(), opts: opts.clone(), recs: [], pos: [], dirs: [], shape: k, entered: [], walk_from: [], rules: 0, rules_from: [], base: k, day: "", join_from: [], out: [], code: 0, ready: false, used: 0 }
+}
+
+fn find_checkout(m: Memory, root: str, opts: str) -> Option<u64> { for i in 0..m.checkouts.len() { if m.checkouts[i].root == root && m.checkouts[i].opts == opts { return .Some(i) } }; .None }
+
+fn wants(b: u32, p: str) -> bool { is_code(p) && b & (B_GIT | B_SG | B_CL | B_WI) != 0 }
+
+/// The walk's list as records.
+fn relist(mut m: Memory, mut c: Checkout, q: Request, look: Vec<Listed>, w: Walk) {
+    let had: std.Map<u32, u64> = std.Map.new()
+    for i in 0..c.recs.len() { had.insert(c.recs[i].path, i) }
+    let recs: Vec<Rec> = []
+    let at: std.Map<str, u32> = std.Map.new()
+    for f in w.files {
+        let id = path_id(mut m, f.path)
+        let bits = bits_of(f, q.extra)
+        at.insert(f.path.clone(), recs.len().to_u32())
+        if had.lookup(id) is .Some(i) { let o = c.recs[i]; recs.push(Rec { stamp: o.stamp, path: id, content: o.content, fact: NONE, bits: bits | o.bits & B_SURE }) }
+        else { recs.push(Rec { stamp: NO_STAMP, path: id, content: NONE, fact: NONE, bits }) }
+    }
+    c.pos = []
+    for l in look { for e in l.items { c.pos.push(if e.kind == 2 { NONE } else { at.lookup(if l.dir == "" { e.name.clone() } else { "${l.dir}/${e.name}" }) ?? NONE }) } }
+    c.dirs = []
+    for d in w.dirs.items_view() { c.dirs.push(path_id(mut m, d)) }
+    c.recs = move recs
+}
+
+/// The file list again, for a tree where something came or went. Files that stayed keep their stamp and content.
+fn walk_again(m: std.sync.Mutex<Memory>, mut c: Checkout, q: Request, look: Vec<Listed>, shape: Key) needs { std.sys.Process, std.sys.Fs, std.sys.Clock, std.os.Libc, System } fails { std.sys.IoError, Bad } {
+    let by: std.Map<str, u64> = std.Map.new()
+    for i in 0..look.len() { by.insert(look[i].dir.clone(), i) }
+    let log = new_log()
+    defer drop_log(move log)
+    let w = provide { TracedFs(c.root, look, by, log), ProcAt(c.root) } { walk_all()? }
+    let got = std.sync.Shared.with_mutex(log) { mut l => std.mem.replace(mut l, Log { probes: [], entered: [] }) }
+    for e in got.entered { if !c.entered.contains(e) { c.entered.push(e.clone()) } }
+    m.with { mut x => relist(mut x, mut c, q, look, w) }
+    c.walk_from = got.probes.clone()
+    // a folder read past the look has to be in the next one
+    c.shape = if got.entered.len() > 0 { Key { a: 0, b: 0 } } else { shape }
+}
+
+/// One file read and named. Its facts come from the memory if anyone had these bytes at this path under these rules, from
+/// whoever is checking them right now, or from checking them here.
+fn meet(t: Todo, root: str, m: std.sync.Mutex<Memory>, s: Rules2) -> Done needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } {
+    let j = Job { f: fi_of(t.path, t.bits), whole: bit(t.bits, B_EXTRA), code: wants(t.bits, t.path) }
+    let gone = false
+    let none: Vec<u8> = []
+    let (d, stamp, sure) = try { read_stamped(at_root(root, t.path))? } catch { std.sys.IoError { .. } => { gone = true; (none, NO_STAMP, false) } }
+    let sha = git_sha(d)
+    let content = if gone { GONE } else { m.with { mut x => sha_id(mut x, sha) } }
+    let key = FactKey { content, path: t.id, rules: s.id, bits: t.bits & 0x7f }
+    let waited: u64 = 0
+    while true {
+        let (f, mine) = m.with { mut x => if x.fact_ids.lookup(key) is .Some(f) { (f, false) } else { (NONE, x.doing.insert(key)) } }
+        if f != NONE { return Done { rec: t.rec, content, fact: f, stamp, sure, parsed: false } }
+        // somebody who takes this long is not waited for
+        if mine || waited > 2000 { break }
+        nap(1)
+        waited += 1
+    }
+    let r = if gone { provide { GoneFs } { one(j, s.r, s.x, s.budget.length, s.secrets) } } else { provide { HeldFs(move d) } { one(j, s.r, s.x, s.budget.length, s.secrets) } }
+    let lines: Vec<str> = []
+    if j.code { file_lines(s.r, s.own, r.facts, mut lines) }
+    leak_lines(t.path, r.leaks, mut lines)
+    let kept: Option<Facts> = if j.code && !s.bare { .Some(r.facts.clone()) } else { .None }
+    let f = m.with { mut x => {
+        x.doing.remove(key)
+        if x.fact_ids.lookup(key) is .Some(f) { f } else {
+            let i = x.facts.len().to_u32()
+            x.facts.push(Fact { key, lines: std.mem.take(mut lines), facts: std.mem.replace(mut kept, .None) })
+            x.fact_ids.insert(key, i)
+            i
+        }
+    } }
+    Done { rec: t.rec, content, fact: f, stamp, sure, parsed: true }
+}
+
+layer GoneFs: std.sys.Fs needs { std.sys.Fs } {
+    fn read(path: str) -> Vec<u8> fails { std.sys.IoError } { fail std.sys.io_of(2, path) }
+    ..
+}
+
+/// Everything about this checkout brought up to the look, and its answer. Fails when a fresh process should answer instead.
+/// The memory is held only for looking things up; files, git and the whole-repo checks run outside it.
+fn settle(m: std.sync.Mutex<Memory>, mut c: Checkout, q: Request, look: Vec<Listed>, looked: u64) -> Cost needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.os.Libc, System, std.tasks.Tasks } fails { std.sys.IoError, Bad } {
+    let cost = Cost {}
+    let t = std.perf.now_ns()
+    let same = c.ready
+    let shape = shape_of(look)
+    if c.shape != shape || !still(q.root, c.walk_from) { walk_again(m, mut c, q, look, shape)?; cost.walked = 1; same = false }
+    cost.us[0] = (std.perf.now_ns() - t) / 1000
+    // the rules
+    let rules = c.rules
+    let old: Option<std.sync.Shared<Rules2>> = if rules != 0 && still(q.root, c.rules_from) { m.with { mut x => { use_set(mut x, rules); set_with(x, rules) } } } else { .None }
+    let set = match move old { .Some(s) => move s, .None => rules_for(m, q, c.opts)? }
+    defer std.sync.Shared.release(move set)
+    let (id, bare) = set.with { s => (s.id, s.bare) }
+    if id != c.rules { same = false; c.rules = id; c.rules_from = restamped(q.root, set.with { s => s.from.clone() }) }
+    cost.us[1] = (std.perf.now_ns() - t) / 1000
+    // the stamps
+    let blind = stamps(mut c, look, looked)
+    if blind > 64 {
+        let more = m.with { mut x => attributes_in(x, c) }
+        if plain_attributes(q.root, more, q.home)? { let (d, s) = index_of(q.root)?; let l = staged(d, s.mtime); cost.indexed = m.with { mut x => from_index(x, mut c, l) } }
+    }
+    cost.us[2] = (std.perf.now_ns() - t) / 1000
+    // facts we have, and the rest read
+    let (todo, moved) = m.with { mut x => unknown(x, mut c) }
+    if moved { same = false }
+    cost.read = todo.len()
+    let done = set.with { s => std.tasks.par_map_dynamic(todo, 4) { x => meet(x, q.root, m, s) } }
+    for d in done {
+        let r = c.recs[d.rec]
+        if d.parsed { cost.parsed += 1 }
+        if d.content != GONE { r.stamp = d.stamp }
+        r.content = d.content
+        r.bits = r.bits & (0x7f | B_LINK) | (if d.sure && !bit(r.bits, B_LINK) { B_SURE } else { 0 })
+        if r.fact != d.fact { r.fact = d.fact; same = false }
+        c.recs[d.rec] = r
+    }
+    cost.us[3] = (std.perf.now_ns() - t) / 1000
+    // the whole-repo half
+    let base = no_base()
+    if !bare {
+        let key = refs_key(q.root) ?? Key { a: 0, b: 0 }
+        if key.a == 0 || key != c.base || c.day != q.day || !still(q.root, c.join_from) { same = false }
+        if !same {
+            let have: Option<Base> = if key.a == 0 { .None } else { m.with { mut x => base_with(x, key) } }
+            if have is .Some(b) { base = b.clone() } else {
+                base = provide { ProcAt(q.root) } { read_base()? }
+                // the refs may have moved while git was asked
+                if key.a != 0 && refs_key(q.root) is .Some(k) && k == key { let b = base.clone(); m.with { mut x => { if x.bases.len() > 64 { x.bases.clear() }; x.bases.push((key, b.clone())) } } } else { key = Key { a: 0, b: 0 } }
+            }
+            c.base = key
+            c.day = q.day.clone()
+        }
+    }
+    if !same { cost.joined = 1; answer(m, mut c, set, base, q)? }
+    c.ready = true
+    cost.us[4] = (std.perf.now_ns() - t) / 1000
+    cost
+}
+
+fn set_with(m: Memory, id: u32) -> Option<std.sync.Shared<Rules2>> { for i in 0..m.sets.len() { let n = m.sets[i].with({ s => s.id }); if n == id { return .Some(m.sets[i].share()) } }; .None }
+
+fn base_with(m: Memory, k: Key) -> Option<Base> { for i in 0..m.bases.len() { if m.bases[i].0 == k { return .Some(m.bases[i].1.clone()) } }; .None }
+
+fn attributes_in(m: Memory, c: Checkout) -> Vec<str> {
+    let out: Vec<str> = []
+    for x in c.recs { let p: view str = m.paths[x.path.to_u64()]; if p == ".gitattributes" || p.ends_with("/.gitattributes") { out.push(p.to_owned()) } }
+    out
+}
+
+/// Every file whose stamp is not the one we know loses its content. Gives how many did.
+fn stamps(mut c: Checkout, look: Vec<Listed>, looked: u64) -> u64 {
+    let flat: u64 = 0
+    let blind: u64 = 0
+    for l in look { for e in l.items {
+        let i = c.pos[flat]
+        flat += 1
+        if i == NONE { continue }
+        let r = c.recs[i.to_u64()]
+        let s = Stamp { ino: e.ino, size: e.size, mtime: e.mtime, ctime: e.ctime }
+        if r.content != NONE && bit(r.bits, B_SURE) && r.stamp == s && e.kind == 1 { continue }
+        r.stamp = s
+        r.content = NONE
+        r.bits = r.bits & 0x7f | (if settled(s, looked) { B_SURE } else { 0 }) | (if e.kind == 1 { 0 } else { B_LINK })
+        c.recs[i.to_u64()] = r
+        blind += 1
+    } }
+    blind
+}
+
+/// The files that have to be read, and whether any other file now says something else than at the last answer.
+fn unknown(m: Memory, mut c: Checkout) -> (Vec<Todo>, bool) {
+    let todo: Vec<Todo> = []
+    let moved = false
+    for i in 0..c.recs.len() {
+        let r = c.recs[i]
+        let p: view str = m.paths[r.path.to_u64()]
+        if !bit(r.bits, B_GL) && !wants(r.bits, p) { continue }
+        if r.content != NONE && r.content != GONE {
+            if m.fact_ids.lookup(FactKey { content: r.content, path: r.path, rules: c.rules, bits: r.bits & 0x7f }) is .Some(f) { if r.fact != f { c.recs[i].fact = f; moved = true }; continue }
+        }
+        todo.push(Todo { rec: i, path: p.to_owned(), id: r.path, bits: r.bits })
+    }
+    (todo, moved)
+}
+
+/// The same questions with this checkout's stamps.
+fn restamped(root: str, l: Vec<Probe>) -> Vec<Probe> needs { std.sys.Fs, std.sys.Clock } {
+    let out: Vec<Probe> = []
+    for p in l {
+        let n = p.clone()
+        if p.op is .Read {
+            // the bytes are compared again, so the stamp is one these bytes had
+            let (k, s, sure) = try { let (d, s, sure) = read_stamped(at_root(root, p.path))?; (key_of(d), s, sure) } catch { std.sys.IoError { .. } => (p.said, NO_STAMP, false) }
+            n.stamp = s
+            n.sure = sure && k == p.said
+        }
+        out.push(move n)
+    }
+    out
+}
+
+fn index_of(root: str) -> (Vec<u8>, Stamp) needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let g = at_root(root, if std.sys.Fs.stat("$root/.git")?.kind == std.sys.FileKind.Dir { ".git" } else { std.text.from_utf8_lossy(std.sys.Fs.read("$root/.git")?).trim().replace("gitdir: ", "") })
+    let (d, s, _) = read_stamped("$g/index")?
+    (d, s)
+}
+
+/// Contents of files whose stamp is the one git's index holds, for contents we have read ourselves before.
+fn from_index(m: Memory, mut c: Checkout, l: Vec<Staged>) -> u64 {
+    let k: u64 = 0
+    let n: u64 = 0
+    for i in 0..c.recs.len() {
+        let r = c.recs[i]
+        if r.content != NONE || bit(r.bits, B_LINK) || !bit(r.bits, B_SURE) { continue }
+        let p: view str = m.paths[r.path.to_u64()]
+        while k < l.len() && l[k].path < p { k += 1 }
+        if k == l.len() { break }
+        let e = l[k]
+        if e.path != p || e.mtime != r.stamp.mtime || e.ctime != r.stamp.ctime || e.ino != (r.stamp.ino & 0xffffffff).to_u32() || e.sha.size != r.stamp.size { continue }
+        if m.sha_ids.lookup(e.sha) is .Some(id) { c.recs[i].content = id; n += 1 }
+    }
+    n
+}
+
+/// The facts of every file, put together for the whole-repo checks.
+fn gather(m: Memory, c: Checkout, bare: bool, mut lines: Vec<str>, mut w: Walk, mut facts: Vec<Facts>, mut at: std.Map<str, u64>) {
+    for r in c.recs {
+        if r.fact != NONE { for l in m.facts[r.fact.to_u64()].lines { lines.push(l.clone()) } }
+        if bare { continue }
+        let p = m.paths[r.path.to_u64()].clone()
+        w.files.push(fi_of(p, r.bits))
+        if !bit(r.bits, B_ONLY) { w.paths.insert(p.clone()) }
+        if r.fact != NONE { if m.facts[r.fact.to_u64()].facts is .Some(f) { at.insert(p.clone(), facts.len()); facts.push(f.clone()) } }
+    }
+    if !bare { for d in c.dirs { w.dirs.insert(m.paths[d.to_u64()].clone()) } }
+}
+
+/// The findings of the whole checkout, as One Pass prints them.
+fn answer(m: std.sync.Mutex<Memory>, mut c: Checkout, set: std.sync.Shared<Rules2>, base: Base, q: Request) needs { std.sys.Fs, std.sys.Clock, std.os.Libc, System } fails { std.sys.IoError, Bad } {
+    let lines: Vec<str> = []
+    let w = Walk { files: [], dirs: std.Set.new(), paths: std.Set.new(), ig: [] }
+    let facts: Vec<Facts> = []
+    let at: std.Map<str, u64> = std.Map.new()
+    let bare = set.with { s => s.bare }
+    m.with { mut x => gather(x, c, bare, mut lines, mut w, mut facts, mut at) }
+    if !bare {
+        let log = new_log()
+        defer drop_log(move log)
+        let no: Vec<Listed> = []
+        let by: std.Map<str, u64> = std.Map.new()
+        let found = provide { TracedFs(q.root, no, by, log) } { set.with { s => try all_joins(s, w, facts, at, base, q.day) } }
+        if found is .Ok(l) { for x in l { lines.push(x.clone()) } } else { fail Bad { why: "a whole-repo check could not read what it needs" } }
+        c.join_from = std.sync.Shared.with_mutex(log) { mut l => std.mem.replace(mut l.probes, []) }
+    }
+    lines.sort()
+    let o = std.bytes.Bytes.new()
+    for l in lines { o.push_str(l) }
+    c.code = if lines.len() > 0 { 1 } else { 0 }
+    c.out = std.bytes.Bytes.into_vec(move o)
+}
+
+fn all_joins(s: Rules2, w: Walk, facts: Vec<Facts>, at: std.Map<str, u64>, base: Base, day: str) -> Vec<str> needs { std.sys.Fs } fails { Bad } {
+    let out: Vec<str> = []
+    try { for k in 0..5u64 { for f in join(k, s.r, s.md, w, facts, at, s.budget, base, s.extra, day)? { out.push(line_for(f)) } } }
+    catch { std.sys.IoError { path, .. } => { fail Bad { why: "cannot read $path" } }, Bad { why } => { fail Bad { why: why.clone() } } }
+    out
+}
+
+// ---------- one at a time a checkout, and a bound on all of it ----------
+
+/// The checkout taken out of the memory, or .None while somebody else has it or the memory is waiting to be cut down.
+fn take(mut m: Memory, q: Request, opts: str, limit: u64) -> Option<Checkout> {
+    let name = "${q.root}\n$opts"
+    if m.busy.contains(name) { return .None }
+    if weight(m) > limit { if m.busy.len() > 0 { return .None }; cut(mut m, limit / 4 * 3) }
+    m.busy.push(name)
+    m.clock += 1
+    let c = new_checkout(q.root, opts)
+    if find_checkout(m, q.root, opts) is .Some(i) { c = m.checkouts.swap_remove(i) ?? new_checkout(q.root, opts) }
+    c.used = m.clock
+    .Some(move c)
+}
+
+fn give_back(mut m: Memory, name: str, move c: Option<Checkout>) {
+    m.busy.retain { x => x != name }
+    // taken before everything was let go: what it knows is not believed any more either
+    if c is .Some(x) { if x.used < m.dropped { return }; m.clock += 1; let y = x.clone(); y.used = m.clock; m.checkouts.push(move y) }
+}
+
+/// Bytes held, near enough: measured against what the kernel says in tools/kill.mjs.
+fn weight(m: Memory) -> u64 {
+    let n = m.paths.len() * 200 + m.shas.len() * 72 + m.facts.len() * 120
+    for f in m.facts { for l in f.lines { n += l.len() + 24 }; if f.facts is .Some(x) { n += 200 + x.long.len() * 4 + x.hits.len() * 16 + x.imports.len() * 48 + x.prompt.len() * 200 } }
+    for c in m.checkouts { n += c.recs.len() * 48 + c.pos.len() * 4 + c.dirs.len() * 4 + c.out.len() + 2000 }
+    n + m.sets.len() * 4000000
+}
+
+/// Checkouts nobody asked about for longest go first, then everything no checkout left uses.
+fn cut(mut m: Memory, to: u64) {
+    m.checkouts.sort_by { a, b => b.used.cmp(a.used) }
+    let hold: u64 = 0
+    let keep: u64 = 0
+    for c in m.checkouts { hold += c.recs.len() * 48 + c.pos.len() * 4 + c.out.len(); if hold > to / 2 { break }; keep += 1 }
+    m.checkouts.truncate(keep)
+    let paths = std.mem.replace(mut m.paths, [])
+    let shas = std.mem.replace(mut m.shas, [])
+    let facts = std.mem.replace(mut m.facts, [])
+    m.path_ids = std.Map.new()
+    m.sha_ids = std.Map.new()
+    m.fact_ids = std.Map.new()
+    m.bases = []
+    let live: Vec<u32> = []
+    let checkouts = std.mem.replace(mut m.checkouts, [])
+    for i in 0..checkouts.len() {
+        let c = std.mem.replace(mut checkouts[i], new_checkout("", ""))
+        for k in 0..c.recs.len() {
+            let r = c.recs[k]
+            r.path = path_id(mut m, paths[r.path.to_u64()])
+            if r.content != NONE && r.content != GONE { r.content = sha_id(mut m, shas[r.content.to_u64()]) }
+            if r.fact != NONE {
+                let f = facts[r.fact.to_u64()].clone()
+                let key = FactKey { content: r.content, path: r.path, rules: f.key.rules, bits: f.key.bits }
+                if m.fact_ids.lookup(key) is .Some(j) { r.fact = j } else { r.fact = m.facts.len().to_u32(); m.fact_ids.insert(key, r.fact); m.facts.push(Fact { key, lines: f.lines.clone(), facts: f.facts.clone() }) }
+            }
+            c.recs[k] = r
+        }
+        for k in 0..c.dirs.len() { c.dirs[k] = path_id(mut m, paths[c.dirs[k].to_u64()]) }
+        if !live.contains(c.rules) { live.push(c.rules) }
+        m.checkouts.push(move c)
+    }
+    keep_sets(mut m, live, true)
+}
+
+/// One question. Fails when a fresh process should answer instead.
+pub fn ask(m: std.sync.Mutex<Memory>, q: Request, limit: u64) -> Reply needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.os.Libc, System, std.tasks.Tasks } fails { std.sys.IoError, Bad } {
+    let opts = opts_of(q)
+    let name = "${q.root}\n$opts"
+    let c = new_checkout("", "")
+    let waited: u64 = 0
+    while true {
+        let got = m.with({ mut x => take(mut x, q, opts, limit) })
+        if got is .Some(g) { c = g.clone(); break }
+        waited += 1
+        if waited > 20000 { fail Bad { why: "this checkout is still being answered for somebody else" } }
+        nap(1)
+    }
+    let ok = false
+    // whatever happens the checkout is free again, and forgotten if this did not end well
+    defer { let back: Option<Checkout> = if ok { .Some(std.mem.replace(mut c, new_checkout("", ""))) } else { .None }; m.with { mut x => give_back(mut x, name, std.mem.replace(mut back, .None)) } }
+    let t = std.perf.now_ns()
+    let looked = wall()
+    let look = list_all(q.root, c.entered)
+    let us = (std.perf.now_ns() - t) / 1000
+    let cost = settle(m, mut c, q, look, looked)?
+    cost.us[5] = us
+    ok = true
+    Reply { code: c.code, out: c.out.clone(), cost }
+}
+
+/// Everything kept is let go; questions being answered now finish on their own.
+fn forget(mut m: Memory) {
+    m.clock += 1
+    m.dropped = m.clock
+    m.checkouts = []
+    m.bases = []
+    // facts stay in place for whoever holds their number, but nobody finds them again
+    m.fact_ids = std.Map.new()
+    keep_sets(mut m, [], true)
+}
