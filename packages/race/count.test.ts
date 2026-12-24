@@ -24,6 +24,9 @@ test('a Mac\'s stopwatch gives instructions, Linux only processor time, and one 
 });
 
 test('work done in a program it starts is not hidden from the race', async () => {
+  // On fixed numbers too: a machine that counts no instructions cannot show this rule at work.
+  const saw = (instructions: number | null, cpuMs: number): boolean => sawAll({ instructions, cpuMs, wallMs: cpuMs, peakMb: null });
+  assert.deepEqual([saw(100_000_000, 9_700), saw(40_000_000_000, 9_700), saw(100_000, 20), saw(null, 20)], [false, true, true, false]);
   const busy = `node -e "for (let n = 0; n < 5e8; n++);"`, cwd = tmpdir();
   const [own, helper] = await Promise.all([count(['sh', '-c', `exec ${busy}`], { cwd }), count(['sh', '-c', `${busy}; true`], { cwd })]);
   assert.ok(own.cost.cpuMs > 50 && helper.cost.cpuMs > 50, 'processor time has both');
