@@ -15,6 +15,8 @@ import threads from 'node:worker_threads';
 
 /** Any function of node's: what goes in and comes out is passed on as it is. */
 type Fn = (...args: unknown[]) => unknown;
+/** What holds functions: one of node's modules, a class or an instance; whatever Reflect can look into. */
+type Owner = Parameters<typeof Reflect.get>[0];
 const isFn = (x: unknown): x is Fn => typeof x === 'function';
 const exists = fs.existsSync, said = new Set<string>();
 let trying = false, heard = false;
@@ -25,7 +27,7 @@ const say = (word: string): void => {
   exists(`/.proved-skip/${word}`);
 };
 /** Puts `make(f)` in the place of each named function f of `owner`. One that cannot be replaced is taken for used. */
-const replace = (owner: object, names: readonly string[], word: string, make: (own: Fn) => Fn): void => {
+const replace = (owner: Owner, names: readonly string[], word: string, make: (own: Fn) => Fn): void => {
   for (const name of names) {
     const own: unknown = Reflect.get(owner, name);
     if (!isFn(own)) continue;
@@ -33,10 +35,10 @@ const replace = (owner: object, names: readonly string[], word: string, make: (o
     if (!Reflect.defineProperty(owner, name, put)) say(word);
   }
 };
-const mark = (owner: object, names: readonly string[], word: string): void => {
+const mark = (owner: Owner, names: readonly string[], word: string): void => {
   replace(owner, names, word, (own) => new Proxy(own, {
     apply(target, self, args) { say(word); return Reflect.apply(target, self, args); },
-    construct(target, args, made): object { say(word); return Object(Reflect.construct(target, args, made)); },
+    construct(target, args, made): Owner { say(word); return Object(Reflect.construct(target, args, made)); },
   }));
 };
 
@@ -59,7 +61,7 @@ for (const name of ['pid', 'ppid']) {
   if (!Reflect.defineProperty(process, name, { configurable: true, enumerable: own?.enumerable ?? true, get })) say('process number node');
 }
 // The pattern library inside node draws a number as it loads, in the parent of every node --test.
-const chance = (math: object): void => {
+const chance = (math: Owner): void => {
   replace(math, ['random'], 'random node (Math.random)', (own) => new Proxy(own, { apply(target, self, args) {
     if (!askedBy(/node:internal\/deps\/minimatch\//)) say('random node (Math.random)');
     return Reflect.apply(target, self, args);
@@ -75,7 +77,7 @@ replace(vm, ['createContext'], 'random node (another realm)', (own) => new Proxy
 mark(vm, ['runInNewContext'], 'random node (another realm)');
 mark(vm.Script.prototype, ['runInNewContext'], 'random node (another realm)');
 // A worker with an environment of its own may not load this file.
-replace(threads, ['Worker'], 'random node (a worker)', (own) => new Proxy(own, { construct(target, args, made): object {
+replace(threads, ['Worker'], 'random node (a worker)', (own) => new Proxy(own, { construct(target, args, made): Owner {
   const env: unknown = Reflect.get(Object(args[1]), 'env');
   if (env !== null && typeof env === 'object' && !String(Reflect.get(env, 'NODE_OPTIONS')).includes('ready.mjs')) say('random node (a worker)');
   return Object(Reflect.construct(target, args, made));
@@ -84,7 +86,7 @@ mark(os, ['uptime', 'loadavg'], 'clock node (of the machine)');
 mark(fs, ['statfs', 'statfsSync'], 'free-disk node');
 mark(fs.promises, ['statfs'], 'free-disk node');
 // How long it took and how much is in use are other numbers each time. Node times its own tests too: only a caller outside node counts.
-const spent = (owner: object, names: readonly string[]): void => {
+const spent = (owner: Owner, names: readonly string[]): void => {
   replace(owner, names, 'elapsed-time node', (own) => new Proxy(own, { apply(target, self, args) {
     if (!askedBy(/node:internal\//)) say('elapsed-time node');
     return Reflect.apply(target, self, args);
