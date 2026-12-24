@@ -128,7 +128,7 @@ async function handleMerkle(rest: readonly string[]): Promise<number> {
     return diff.equal ? 0 : 1;
   } catch (err) { process.stderr.write(`siso merkle: ${err instanceof Error ? err.message : String(err)}\n`); return 2; }
 }
-async function main(argv: readonly string[]): Promise<number> {
+export async function main(argv: readonly string[]): Promise<number> {
   const [verb, ...rest] = argv;
   if (!verb || verb === '--help' || verb === '-h') { process.stdout.write(USAGE); return verb ? 0 : 2; }
   switch (verb) {
