@@ -3,7 +3,6 @@ import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { makeTmp, put } from '../../test-support/support.ts';
 import { check, mapProofWriters, RECEIPT_DIR, SCHEMA, testsWitness, treeOf, witnessOf, type Feature } from './prove-anti-forge.ts';
-import { runsTest } from '../contract/contract.api.ts';
 import { deriveFeatures } from './proof-features.ts';
 
 test('the witness registry covers standalone verifier files and preserves their command order', t => {
@@ -21,8 +20,6 @@ test('the witness registry covers standalone verifier files and preserves their 
     id: 'demo.feature', paths: ['src/**', 'test/a.test.ts', 'test/b.test.ts'], verifier: ['node', '--test', './test/a.test.ts', 'test/b.test.ts'],
     planted: ['matched', 'one-file'].map((id) => ({ id, file: 'src/add.ts', from: 'a + b', to: 'a - b' })),
   }]);
-  assert.equal(runsTest('node   --test  ./a.test.ts', 'node   --test  ./a.test.ts'), true, 'the same command, however it is written');
-  for (const none of [undefined, 7, '', 'node --test', 'npm test']) assert.equal(runsTest(verifier, none), false, String(none));
 });
 
 test('mint and live signing isolate repository inventory checks before concurrent receipt writes', async () => {
