@@ -16,7 +16,7 @@
 - `npm run docs` — `node packages/labs-gen/bin/siso-labs-gen.ts --repo . --out .out/docs`
 - `npm run radar` — `node packages/radar/bin/siso-radar-bench.ts`
 
-## Packages (51) — run `npm run ctx <pkg>` for full signatures
+## Packages (52) — run `npm run ctx <pkg>` for full signatures
 
 - **`agent-kit`** (`packages/agent-kit/index.ts`): agent-kit: homes for agents. spawn births one home from a template, store keeps one private stor
 - **`approvals`** (`packages/approvals/index.ts`): 2 ts files
@@ -53,6 +53,7 @@
 - **`lint`** (`packages/lint/knip-cache.api.ts`): knip's cache keeps, for each file, where its imports lead, and drops that only when the file its
 - **`live-types`** (`packages/live-types/index.ts`): The live-types door: TypeScript's checker kept in memory, asked by a command (`siso types`). It 
 - **`packs`** (`packages/packs/index.ts`): 7 ts files
+- **`proved-skip`** (`packages/proved-skip/index.ts`): The door of the proved skip: what a run took from outside itself, whether that is still the same
 - **`race`** (`packages/race/index.ts`): Race today's code against a rewrite in any language: is it right, does it follow edits, how much
 - **`radar`** (`packages/radar/license-deny.api.ts`): license-deny: the license and dead-package traps the industry-gold audit (IG-01..IG-10, 71 trap 
 - **`rewrite-gates`** (`packages/rewrite-gates/index.ts`): Barrel for the rewrite-hardening gate pack: five gates plus the OSS leak scanner that guards the

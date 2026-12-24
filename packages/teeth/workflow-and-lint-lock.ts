@@ -591,7 +591,7 @@ function disabledJobs(file: string, text: string, jobs: ReturnType<typeof workfl
     if (cond === null) continue;
     if (j.name === 'proofs') {
       // The merge queue proves the commit that main then gets; without a queue the push is the only proof of it.
-      if (queued && is(cond, "github.event_name != 'push'")) continue;
+      if (queued && (is(cond, "github.event_name != 'push'") || cond === "github.event_name != 'push' && github.event_name != 'pull_request'")) continue;
       out.push(finding('workflow-lock', 'workflow/job-disabled', file, j.line,
         `job proofs runs only \`if: ${cond}\`: some change merges with a feature unproven.`,
         "drop the condition, or with a merge queue use `if: github.event_name != 'push'`: every road to main proves every feature."));
