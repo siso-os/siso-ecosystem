@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // siso-unused: knip's JSON report of a checkout, without knip where that is known to say the same (packages/engine/unused-or-knip.ts).
 //   siso-unused.ts --config <knip.json> [--skip a,b] [--unnamed a,b] -- <knip> <its arguments, --reporter json among them>
-// The command behind `--`, without --cache (knip's own keeps a deleted file alive), is run when it has to be asked; why is one line on the error stream. --skip: folder names with no source of
-// this repo in them, wherever they are; --unnamed: folders whose package.json files name no package. SISO_UNUSED=knip always runs it.
+// The command behind `--` is run when it has to be asked; why is one line on the error stream. It may not have --cache: knip's own cache
+// goes on finding a file that was deleted. --skip: folder names with no source of this repo in them, wherever they are; --unnamed: folders
+// whose package.json files name no package. SISO_UNUSED=knip always runs it.
 // Exit: knip's own (0 nothing found, 1 findings, 2 and up it did not run), 2 bad usage.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
