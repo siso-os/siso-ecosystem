@@ -7,6 +7,7 @@ namespace op
 //   u spec name              a use of that module's name; * is all of them
 //   n spec local             `import * as local`; p spec local: handed on whole there; q spec local: a name taken through it
 //   l spec                   `() => import(..)` handed to a call: its default, or all of it when it has none
+//   c text                   a command it starts, or a file it names to node in some other way, as written
 //   z spec                   used in a way not told apart here: whoever asks has to ask somebody else
 //   r name spec name-there   an export made of another module's name; * there is the whole module
 //   s spec                   export * from
@@ -728,6 +729,44 @@ fn read_others(t: Tree, mut m: Names) {
     for j in 0..m.others.len() { if !m.others[j].met { let w = m.others[j].spec.clone(); all_of(w, mut m) } }
 }
 
+fn is_starter(w: str) -> bool { w == "exec" || w == "execSync" || w == "fork" || w == "spawn" || w == "spawnSync" || w == "execFile" || w == "execFileSync" }
+
+fn is_child_process(s: str) -> bool { s == "node:child_process" || s == "child_process" }
+
+/// The commands a file starts, and what it names to require.resolve, import.meta.resolve and the like. What those mean is worked out
+/// by whoever asks, and only when they change.
+fn read_commands(t: Tree, i: u64, mut m: Names) {
+    let f = first_kid(t, i)
+    let a = kid(t, i, K_ARGUMENTS)
+    if f == 0 || a == 0 { return }
+    let whole = name_at(t, f)
+    let starts = false
+    if t.nodes[f].kind == K_IDENTIFIER {
+        if m.taken.lookup(whole) is .Some((spec, there)) {
+            starts = is_child_process(spec) && is_starter(there) || spec.ends_with("worker_threads") || spec == "node:module" || spec == "module"
+        }
+    } else if t.nodes[f].kind == K_MEMBER_EXPRESSION {
+        let o = name_at(t, first_kid(t, f))
+        if is_starter(member_name(t, f)) {
+            if m.taken.lookup(o) is .Some((spec, there)) { starts = there == "default" && is_child_process(spec) }
+            for x in m.spaces { if x.name == o && is_child_process(x.spec) { starts = true } }
+        }
+        if whole == "require.resolve" || whole == "import.meta.resolve" || whole == "import.meta.glob" || o == "module" { starts = true }
+    }
+    if !starts { return }
+    let one = argument(t, a, 0)
+    if one == 0 { return }
+    let two = argument(t, a, 1)
+    let o = std.bytes.Bytes.new()
+    o.push_str(whole)
+    for q in [one, two] {
+        if q == 0 || q == two && t.nodes[q].kind != K_ARRAY { continue }
+        o.push_byte(' ')
+        for c in text_of(t, q) { o.push_byte(if c == '\n' || c == '\t' || c == '\r' { ' ' } else { c }) }
+    }
+    tell_line(mut m, ["c", std.text.from_utf8_lossy(o)])
+}
+
 pub fn given_and_taken(t: Tree) -> str {
     let m = Names {
         out: std.bytes.Bytes.new(), specs: std.Set.new(), spaces: [], shades: [], others: [],
@@ -754,6 +793,7 @@ pub fn given_and_taken(t: Tree) -> str {
             else if t.nodes[i + 1].kind == K_IDENTIFIER && text_of(t, i + 1) == b"require" { let _ = spec_of(t, s, mut m) }
         }
     }
+    for i in 0..t.nodes.len() { if t.nodes[i].kind == K_CALL_EXPRESSION || t.nodes[i].kind == K_NEW_EXPRESSION { read_commands(t, i, mut m) } }
     follow_calls(t, mut m)
     read_spaces(t, mut m)
     let of: Vec<str> = []
