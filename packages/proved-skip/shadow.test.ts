@@ -37,6 +37,7 @@ test('what no one can ask again keeps a run from being skipped, whoever looks at
     [js("require('fs').promises.open(__filename).then(async (f) => { (await f.stat()).mtimeMs; await f.close(); })"), 'reads the clock in node (times of an open file)'],
     [js('Math.random()'), 'reads the random in node (Math.random)'],
     [js("require('crypto').randomInt(3)"), 'reads the random in node (crypto)'],
+    [js("require('crypto').getRandomValues(new Uint8Array(1))"), 'reads the random in node (crypto)'],
     [['sh', '-c', 'date > /dev/null'], 'reads the clock in date'],
     [['sh', '-c', 'head -c1 /dev/urandom > /dev/null'], 'reads random bytes from /dev'],
     [['sh', '-c', `cd ${dir}; rm -rf g; git init -q g; git -C g -c user.name=a -c user.email=a@a commit -q --allow-empty -m x`], 'reads the clock in git'],

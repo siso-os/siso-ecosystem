@@ -9,7 +9,9 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const exists = fs.existsSync, said = new Set();
+let trying = false, heard = false;
 const say = (word) => {
+  if (trying) { heard = true; return; }
   if (said.has(word)) return;
   said.add(word);
   exists(`/.proved-skip/${word}`);
@@ -39,8 +41,11 @@ mark(crypto, ['randomBytes', 'randomFill', 'randomFillSync', 'randomInt', 'rando
   'generateKey', 'generateKeySync', 'generatePrime', 'generatePrimeSync', 'createDiffieHellman', 'createECDH'], CHANCE);
 const web = Object.getPrototypeOf(globalThis.crypto);
 mark(web, ['getRandomValues', 'randomUUID'], CHANCE);
-// This name cannot be replaced: it looks the function up on the class just marked. In a node where it does not, it counts as used.
-if (crypto.getRandomValues !== web.getRandomValues) say(CHANCE);
+// This name cannot be replaced. It calls the one just marked; in a node where it does not, it counts as used.
+trying = true;
+crypto.getRandomValues(new Uint8Array(1));
+trying = false;
+if (!heard) say(CHANCE);
 mark(Object.getPrototypeOf(globalThis.crypto.subtle), ['generateKey', 'encrypt', 'sign'], CHANCE);
 
 // The loader asks for a file's times and uses none; only code that reads them off the answer makes them an input.
