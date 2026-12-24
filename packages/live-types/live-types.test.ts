@@ -24,11 +24,16 @@ function pinned(name: string, lines: string): { home: string; cache: string; mac
 }
 
 test('its answer is passed on with the status of tsc, and a reason is not an answer', async () => {
-  assert.deepEqual(await askLive([], box, pinned('clean', 'exit 0')), { status: 0 });
-  assert.deepEqual(await askLive([], box, pinned('errors', 'exit 2')), { status: 2 });
-  assert.deepEqual(await askLive([], box, pinned('busy', 'echo "live-types: in use for another project" >&2; exit 75')), { why: 'in use for another project' });
-  assert.deepEqual(await askLive([], box, pinned('crash', 'exit 70')), { why: 'it failed (exit 70)' });
-  assert.deepEqual(await askLive([], box, pinned('one', 'exit 1')), { why: 'it failed (exit 1)' });
+  assert.deepEqual(await askLive([], box, pinned('clean', 'exit 0'), {}), { status: 0 });
+  assert.deepEqual(await askLive([], box, pinned('errors', 'exit 2'), {}), { status: 2 });
+  const busy = pinned('busy', 'echo "live-types: this project needed 9 MB" >&2; exit 75');
+  assert.deepEqual(await askLive([], box, busy, {}), { why: 'this project needed 9 MB' });
+  assert.deepEqual(await askLive([], box, pinned('crash', 'exit 70'), {}), { why: 'it failed (exit 70)' });
+  assert.deepEqual(await askLive([], box, pinned('one', 'exit 1'), {}), { why: 'it failed (exit 1)' });
+  const inTest = { NODE_TEST_CONTEXT: 'child' }, ways = pinned('test', 'exit 0');
+  assert.deepEqual(await askLive([], box, ways, inTest), { why: 'a test asks, and its pass is kept by the files it opens' });
+  assert.deepEqual(await askLive([], box, ways), { why: 'a test asks, and its pass is kept by the files it opens' });
+  assert.deepEqual(await askLive([], box, ways, { ...inTest, SISO_LIVE: '1' }), { status: 0 });
 });
 
 test('it is fetched once, and again when somebody changed it', async () => {

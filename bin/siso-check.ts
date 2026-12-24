@@ -17,7 +17,7 @@ import { availableParallelism, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { mapBounded, nativeTsc, parseJson } from '../packages/contract/contract.api.ts';
+import { mapBounded, mayAskMemory, nativeTsc, parseJson } from '../packages/contract/contract.api.ts';
 import { findHostTool } from '../packages/host/index.ts';
 import { knipCache, knipCacheDir } from '../packages/lint/knip-cache.api.ts';
 import { differences, pointsAt, SIX, withOnePass, type Place } from '../packages/engine/index.ts';
@@ -50,6 +50,7 @@ export function quickTypecheck(repo: string, step: Step): Step {
 /** Every step's environment: the caller's, minus the parent test context, with TZ pinned to UTC (Frontier-1 B). */
 export function stepEnv(base: NodeJS.ProcessEnv = process.env, flags: string = FAST_START): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...base, TZ: 'UTC' };
+  if (!mayAskMemory(base)) env['SISO_LIVE_OFF'] = '1'; // the step cannot see that a test started it
   delete env['NODE_TEST_CONTEXT'];
   delete env['SISO_OSS_DENY_FILE']; // oss-check here is the canary run, which accepts no history; the private list is siso ship's
   env['NODE_COMPILE_CACHE'] ??= COMPILE_CACHE;
