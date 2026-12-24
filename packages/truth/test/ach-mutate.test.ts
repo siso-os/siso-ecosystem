@@ -17,6 +17,7 @@ const REAL = 'node --test src/m.test.ts';
 const repo = join(tmp, 'repo');
 const put = (p: string, s: string): void => { mkdirSync(dirname(join(repo, p)), { recursive: true }); writeFileSync(join(repo, p), s); };
 put('src/m.ts', SRC);
+put('src/other.ts', 'export const one = 1;\n');
 put('src/m.test.ts', "import { test } from 'node:test';\nimport assert from 'node:assert/strict';\nimport { add, isPos } from './m.ts';\ntest('add', () => assert.equal(add(2, 3), 5));\ntest('pos', () => assert.equal(isPos(5), true));\n");
 // Starting Node twice per verdict is most of what a run costs, and most of these tests ask what the runner does with an answer,
 // not whether Node gives it. So here a script called `node` answers as Node 24 does for these two tests, from what is in
@@ -46,6 +47,7 @@ put('mutants.json', JSON.stringify({ mutants: [
   mut('A8', { test: 'bin/node --test --test-reporter=dot src/m.test.ts' }),
   mut('A9', { invariant: 'm.nope' }),
   mut('A10', { equivalent: true, equivalenceTest: T, targetHash: sha }), // said to change nothing, and its own test objects
+  mut('A11', { file: 'src/other.ts', search: 'one = 1', replace: 'one = 2' }),
   mut('R1', { test: REAL }),
 ] }));
 type Ran = { status: number | null; stdout: string; stderr: string };
@@ -85,7 +87,7 @@ describe('siso-ach-mutate (TS port): guards kept, --only added, no rates', () =>
     assert.equal(r.status, 1, r.stderr);
     const l = ledger(r);
     const status = Object.fromEntries(l.mutants.map((m) => [m.id, m.status]));
-    assert.deepEqual(status, { A1: 'KILLED', A2: 'SURVIVED', A3: 'KILLED', A4: 'REJECTED', A5: 'EQUIVALENT', A6: 'STALE', A7: 'ERROR', A8: 'ERROR', A9: 'REJECTED', A10: 'STALE', R1: 'KILLED' });
+    assert.deepEqual(status, { A1: 'KILLED', A2: 'SURVIVED', A3: 'KILLED', A4: 'REJECTED', A5: 'EQUIVALENT', A6: 'STALE', A7: 'ERROR', A8: 'ERROR', A9: 'REJECTED', A10: 'STALE', A11: 'SURVIVED', R1: 'KILLED' });
     assert.deepEqual(l.K, ['A1', 'R1'], 'a fake-tier kill is not in K');
     assert.deepEqual(l.fakeKilled, ['A3']);
     assert.equal(l.tree, 'T1');
@@ -113,6 +115,8 @@ describe('siso-ach-mutate (TS port): guards kept, --only added, no rates', () =>
     assert.equal((await run({}, '--only', 'A2')).status, 1);
     assert.equal((await run({}, '--only', 'A3')).status, 1, 'a fake-tier kill does not pass --only');
     assert.equal((await run({}, '--only', 'ZZ')).status, 2);
+    const both = ledger(await run({}, '--only', 'A1,A11', '--mode', 'clone', '--jobs', '1'));
+    assert.deepEqual(both.mutants.map((m) => m.status), ['KILLED', 'SURVIVED'], 'one copy serves both: the first break is out of it before the second goes in');
   });
   it('NODE_TEST_CONTEXT never leaks into the nested node --test (no vacuous GREEN)', async () => {
     const r = spawnSync(process.execPath, [CLI, ...FILES, '--only', 'R1'], { encoding: 'utf8', env: { ...process.env, NODE_TEST_CONTEXT: 'child-v8' } });
