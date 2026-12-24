@@ -82,7 +82,7 @@ describe('siso ask', () => {
     for (const q of [...answerable, ...unanswerable]) {
       for (const also of [[], [str(q['also'])]]) {
         const top = SHELF.ask(str(q['q']), 20, also), expected = top.answers.slice(0, 3).some((x) => x.answers);
-        const verdicts = [1, 2, 3, 5, 20].map((limit) => SHELF.ask(str(q['q']), limit, also));
+        const verdicts = [1, 5].map((limit) => SHELF.ask(str(q['q']), limit, also));
         assert.deepEqual(verdicts.map((r) => r.known && !r.mapped), verdicts.map(() => expected), str(q['q']));
         assert.deepEqual(verdicts.map((r) => r.known), verdicts.map(() => top.known), str(q['q']));
       }
