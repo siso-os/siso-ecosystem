@@ -1344,8 +1344,8 @@
       "id": "M-V120-PURE-SHARD",
       "invariant": "testloop.pure-tier",
       "file": "packages/testloop/suite.ts",
-      "search": "toRun.filter((r) => (!tracer && !canJs(r)) || (r.cls.isolation === 'none' && r.closure.io === null));",
-      "replace": "toRun.filter((r) => !tracer && !canJs(r));",
+      "search": "!traced || (isolation === 'none' && io === null);",
+      "replace": "!traced;",
       "test": "node --test --test-name-pattern=pure.tier test/siso-test.test.ts",
       "tier": "unit",
       "author": "v1.2.0 planter (the killing test is a separate family)"
@@ -1354,8 +1354,8 @@
       "id": "M-V120-PURE-IO",
       "invariant": "testloop.pure-tier",
       "file": "packages/testloop/suite.ts",
-      "search": "(r.cls.isolation === 'none' && r.closure.io === null)",
-      "replace": "(r.cls.isolation === 'none')",
+      "search": "(isolation === 'none' && io === null)",
+      "replace": "(isolation === 'none')",
       "test": "node --test --test-name-pattern=pure.tier test/siso-test.test.ts",
       "tier": "unit",
       "author": "v1.2.0 planter (the killing test is a separate family)"

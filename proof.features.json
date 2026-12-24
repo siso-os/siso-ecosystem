@@ -1069,12 +1069,14 @@
     "bin/siso-test.ts",
     "packages/testloop/**",
     "test/siso-test.test.ts",
+    "test/siso-test-runs.test.ts",
     "packages/testloop/root-ended.test.ts"
    ],
    "verifier": [
     "node",
     "--test",
     "test/siso-test.test.ts",
+    "test/siso-test-runs.test.ts",
     "packages/testloop/root-ended.test.ts"
    ],
    "planted": [
@@ -2305,6 +2307,7 @@
    "paths": [
     "packages/testloop/*.ts",
     "test/siso-test.test.ts",
+    "test/siso-test-runs.test.ts",
     "bin/siso-test.ts"
    ],
    "verifier": [
@@ -2317,14 +2320,14 @@
     {
      "id": "M-V120-PURE-SHARD",
      "file": "packages/testloop/suite.ts",
-     "from": "toRun.filter((r) => (!tracer && !canJs(r)) || (r.cls.isolation === 'none' && r.closure.io === null));",
-     "to": "toRun.filter((r) => !tracer && !canJs(r));"
+     "from": "!traced || (isolation === 'none' && io === null);",
+     "to": "!traced;"
     },
     {
      "id": "M-V120-PURE-IO",
      "file": "packages/testloop/suite.ts",
-     "from": "(r.cls.isolation === 'none' && r.closure.io === null)",
-     "to": "(r.cls.isolation === 'none')"
+     "from": "(isolation === 'none' && io === null)",
+     "to": "(isolation === 'none')"
     }
    ]
   },
