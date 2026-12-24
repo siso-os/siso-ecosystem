@@ -192,16 +192,16 @@ export async function drills(folder: string, say: (line: string) => void, since?
   return red.length === 0 ? 0 : 1;
 }
 
+/** The exit code when it could not run at all. */
+function fellOver(why: string, since: string | undefined, say: (line: string) => void, warn: (line: string) => void): number {
+  // A drill that falls over by itself says nothing about somebody's change, and it must not hold up every repo at once.
+  if (since !== undefined) { say(notTried('this change', why)); return 0; }
+  warn(`siso drills: ${why}`);
+  return 2;
+}
+
 /** `siso drills`: gives its exit code. `warn` gets what goes to stderr. */
 export async function drillsCli(args: readonly string[], say: (line: string) => void, warn: (line: string) => void): Promise<number> {
   const { values: { since }, positionals: [folder = '.'] } = parseArgs({ args: [...args], options: { since: { type: 'string' } }, allowPositionals: true });
-  try {
-    return await drills(folder, say, since);
-  } catch (e) {
-    const why = e instanceof Error ? e.message : String(e);
-    // A drill that falls over by itself says nothing about somebody's change, and it must not hold up every repo at once.
-    if (since !== undefined) { say(notTried('this change', why)); return 0; }
-    warn(`siso drills: ${why}`);
-    return 2;
-  }
+  return drills(folder, say, since).catch((e: unknown) => fellOver(e instanceof Error ? e.message : String(e), since, say, warn));
 }
