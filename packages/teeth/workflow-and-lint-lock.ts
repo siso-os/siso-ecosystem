@@ -542,9 +542,9 @@ function ciClock(file: string, jobs: ReturnType<typeof workflowJobs>): Finding[]
   return out;
 }
 
-/** What a pull request needs; `certified` reads each of them, and of the certify jobs. */
 /** What the merge queue runs on the commit main then gets, and no pull request ran before it. */
 const QUEUE_JOBS = ['proofs', 'heavy', 'formal', 'cores', 'rehearsal'] as const;
+/** What a pull request needs; `certified` reads each of them, and of the certify jobs. */
 const GATING_JOBS = ['fast', 'plan', ...QUEUE_JOBS, 'tests', 'mutation-score'] as const;
 const CERTIFY_JOBS = [
   'certify-pass-k', 'certify-verify', 'certify-mutants', 'certify-audit', 'certify-assemble',

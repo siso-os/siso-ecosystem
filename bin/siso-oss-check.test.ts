@@ -1,18 +1,16 @@
-// siso-oss-check tests. Every planted violation lives in its own throwaway git repo under /tmp/bedrock-*; the strings
-// that would themselves trip the check (a token, a personal address, a home path, an R2 account id) are assembled at
-// run time, so this file passes the check it tests. The real checkout is scanned read-only in
+// siso-oss-check tests on plain folders: every rule, no git and no other program started. History, the caches and the command
+// itself need git: siso-oss-check-git.test.ts. The strings that would themselves trip the check (a token, a personal address, a home
+// path, an R2 account id) are assembled at run time, so this file passes the check it tests. The real checkout is scanned read-only in
 // siso-oss-check.repo.test.ts (it needs bedrock's own .git).
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { readFileSync, symlinkSync, writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { gzipSync } from 'node:zlib'
 import * as oss from './siso-oss-check.ts'
 import * as lic from '../packages/radar/license-deny.api.ts'
-import { fastCloneSync } from '../packages/truth/index.ts'
-import { git, makeTmp, put, ROOT, runTs } from '../test-support/harness.ts'
+import { makeTmp, put } from '../test-support/support.ts'
 
 const hex = (bytes: number): string => randomBytes(bytes).toString('hex')
 const alnum = (n: number): string => {
@@ -29,14 +27,9 @@ const BUCKET = ['acme', 'private', 'media'].join('-')
 
 const BASE = { LICENSE: 'MIT License\n\nCopyright (c) the authors\n', 'README.md': '# demo\n\nA demo package.\n', 'src/index.ts': 'export const answer = 42\n' }
 
-function repo(t: TestContext, label: string, files: Record<string, string>, omit: readonly string[] = []): string {
+function folder(t: TestContext, label: string, files: Record<string, string>, omit: readonly string[] = []): string {
   const dir = makeTmp(t, `oss-${label}`)
-  git(dir, 'init', '-q')
-  const all: Record<string, string> = { ...BASE, ...files }
-  for (const o of omit) delete all[o]
-  put(dir, all)
-  git(dir, 'add', '-A')
-  git(dir, 'commit', '-q', '-m', `fixture ${label}`)
+  put(dir, Object.fromEntries(Object.entries({ ...BASE, ...files }).filter(([name]) => !omit.includes(name))))
   return dir
 }
 
@@ -50,7 +43,7 @@ const run = (dir: string, ...args: string[]): { status: number; out: string; rep
 const rules = (r: oss.Report): string[] => [...new Set(r.findings.map((f) => f.rule))].toSorted()
 
 test('clean repo passes; reserved, noreply, VCS, placeholder and URL look-alikes are not findings (no false positives)', (t) => {
-  const dir = repo(t, 'clean', {
+  const dir = folder(t, 'clean', {
     'docs/contacts.md': [
       'Commits: t@localhost.invalid, ci@build.test, noreply@anthropic.com, no-reply@example.org, 1+bot@users.noreply.github.com',
       'Clone: git@github.com:acme/web.git; retina: icon@2x.png; basic auth example https://user:pw@example.com/x',
@@ -62,8 +55,7 @@ test('clean repo passes; reserved, noreply, VCS, placeholder and URL look-alikes
   const r = run(dir)
   assert.deepEqual(r.report.findings, [], JSON.stringify(r.report.findings))
   assert.equal(r.status, 0)
-  assert.equal(r.report.mode, 'git')
-  assert.equal(r.report.commitsScanned, 1)
+  assert.deepEqual([r.report.mode, r.report.head, r.report.commitsScanned], ['dir', null, 0])
 })
 
 test('PLANTED violations each fail closed (exit 1) with the right rule, and no secret or address is echoed', (t) => {
@@ -88,7 +80,7 @@ test('PLANTED violations each fail closed (exit 1) with the right rule, and no s
   ]
   const lines: string[] = []
   for (const c of cases) {
-    const r = run(repo(t, c.name, c.files, c.omit ?? []))
+    const r = run(folder(t, c.name, c.files, c.omit ?? []))
     assert.equal(r.status, 1, `${c.name}: expected exit 1, findings ${JSON.stringify(r.report.findings)}`)
     assert.ok(rules(r.report).includes(c.rule), `${c.name}: expected rule ${c.rule}, got ${rules(r.report).join(',')}`)
     if (c.secret !== undefined) assert.ok(!r.out.includes(c.secret), `${c.name}: the report must not echo the planted value`)
@@ -101,7 +93,7 @@ test('PLANTED total size over cap (every file under 256 KB) fails; --max-total-m
   const files: Record<string, string> = {}
   const chunks = Math.ceil(oss.LIMITS.maxTotalBytes / (240 * 1024)) + 2
   for (let i = 0; i < chunks; i++) files[`assets/chunk-${i}.txt`] = `${String(i).repeat(240 * 1024).slice(0, 240 * 1024)}\n`
-  const dir = repo(t, 'total', files)
+  const dir = folder(t, 'total', files)
   const r = run(dir)
   assert.deepEqual(rules(r.report), ['total-size'])
   assert.equal(r.status, 1)
@@ -109,41 +101,8 @@ test('PLANTED total size over cap (every file under 256 KB) fails; --max-total-m
   assert.equal(run(dir, '--max-total-mb', higherMb).status, 0)
 })
 
-test('history is published too: a token deleted from the tree, a personal commit address and a symlink to a home dir fail', (t) => {
-  const token = fakeToken()
-  const dir = repo(t, 'history', { 'src/config.ts': `export const key = '${token}'\n` })
-  git(dir, 'rm', '-q', 'src/config.ts')
-  git(dir, 'commit', '-q', '-m', 'remove the key (it is still in history)')
-  const r = run(dir)
-  assert.equal(r.status, 1)
-  const hist = r.report.findings.filter((f) => f.rule === 'secret')
-  assert.equal(hist.length, 1)
-  assert.match(hist[0]?.where ?? '', /^history [0-9a-f]{12} src\/config\.ts$/)
-  assert.equal(hist[0]?.line, 1)
-  assert.ok(!r.out.includes(token))
-  assert.equal(run(dir, '--no-history').status, 0, 'the tree alone is clean: only history catches it')
-  // the library is as strict as the CLI: a caller that passes no options still gets the history scan
-  assert.deepEqual(oss.check(dir).findings.filter((f) => f.rule === 'secret').map((f) => f.where.replace(/[0-9a-f]{12}/, 'C')), ['history C src/config.ts'])
-
-  const who = makeTmp(t, 'oss-author')
-  spawnSync('git', ['-C', who, 'init', '-q'])
-  put(who, BASE)
-  spawnSync('git', ['-C', who, 'add', '-A'])
-  const c = spawnSync('git', ['-C', who, '-c', 'user.name=Dev', '-c', `user.email=${at('dev', 'acme-corp.io')}`, '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'init'], { encoding: 'utf8' })
-  assert.equal(c.status, 0, c.stderr)
-  const ra = run(who)
-  assert.ok(ra.report.findings.some((f) => f.rule === 'email' && f.where.endsWith(' author')), JSON.stringify(ra.report.findings))
-
-  const link = repo(t, 'symlink', {})
-  symlinkSync(home('carol'), join(link, 'workspace'))
-  git(link, 'add', '-A')
-  git(link, 'commit', '-q', '-m', 'link')
-  const rl = run(link)
-  assert.ok(rl.report.findings.some((f) => f.rule === 'personal-path' && f.where === 'workspace (symlink target)'), JSON.stringify(rl.report.findings))
-})
-
 test('private terms come from a deny file outside the repo: whole word, case and accent folded, masked in the report', (t) => {
-  const dir = repo(t, 'deny', { 'docs/history.md': 'Built first for the Globex Corp rollout.\nNot a match: globexian.\n', 'notes/oster-dam-plan.md': 'Plan for OSTER DAM.\n' })
+  const dir = folder(t, 'deny', { 'docs/history.md': 'Built first for the Globex Corp rollout.\nNot a match: globexian.\n', 'notes/oster-dam-plan.md': 'Plan for OSTER DAM.\n' })
   const deny = join(makeTmp(t, 'oss-denylist'), 'deny.txt')
   writeFileSync(deny, '# private names, one per line\nglobex\nØster Đam\n')
   const r = run(dir, '--deny-file', deny)
@@ -154,77 +113,15 @@ test('private terms come from a deny file outside the repo: whole word, case and
   assert.equal(run(dir).status, 0, 'without the deny file the repo is clean')
 })
 
-test('accept.txt beside the private list excuses a private word in an old commit message, and nothing newer', (t) => {
-  const dir = repo(t, 'old-words', {}), priv = makeTmp(t, 'oss-private'), deny = join(priv, 'deny.txt'), accept = join(priv, 'accept.txt')
-  writeFileSync(deny, 'globex\n')
-  const commit = (...lines: string[]): string => {
-    git(dir, 'commit', '-q', '--allow-empty', '-m', lines.join('\n'))
-    return git(dir, 'rev-parse', 'HEAD').trim()
-  }
-  const old = commit('fix: a typo', '', 'Seen at Globex.')
-  const before = process.env['SISO_OSS_DENY_FILE']
-  t.after(() => { if (before === undefined) delete process.env['SISO_OSS_DENY_FILE']; else process.env['SISO_OSS_DENY_FILE'] = before })
-  process.env['SISO_OSS_DENY_FILE'] = deny
-  const where = (): string[] => run(dir).report.findings.map((f) => `${f.rule} ${f.where}:${f.line}`)
-  assert.deepEqual(where(), [`private-term commit ${old.slice(0, 12)} message:3`])
-  writeFileSync(accept, `# settled\n${old}:3\n${'0'.repeat(12)}:1\n`)
-  const ok = run(dir)
-  assert.deepEqual([ok.status, ok.report.accepted, ok.report.findings], [0, 1, []], 'an entry for another repo is not stale')
-  writeFileSync(accept, `${old.slice(0, 12)}:1\n`)
-  assert.equal(where().length, 1, 'another line of the same commit is not excused')
-  writeFileSync(accept, `${old.slice(0, 12)}:3\n`)
-  const later = commit('fix: another', '', 'Seen at Globex.')
-  assert.deepEqual(where(), [`private-term commit ${later.slice(0, 12)} message:3`], 'a new commit with the same private word is red')
-  git(dir, 'reset', '-q', '--hard', old)
-  put(dir, { 'docs/a.md': 'one\ntwo\nGlobex\n' })
-  git(dir, 'add', '-A')
-  git(dir, 'commit', '-q', '-m', 'docs')
-  assert.deepEqual(where(), ['private-term docs/a.md:3'], 'and so is the word in a file')
-  writeFileSync(accept, 'everything\n')
-  assert.equal(oss.main([dir], { out: () => {}, err: () => {} }), 2, 'a line it cannot read excuses nothing')
-})
-
-test('--accept excuses only the history findings it lists: a stale entry, a new leak and a tree finding still fail', (t) => {
-  const dir = repo(t, 'accept', { 'docs/a.md': 'Built for the Globex rollout.\n' })
-  writeFileSync(join(dir, 'docs', 'a.md'), 'clean\n')
-  git(dir, 'commit', '-q', '-am', 'scrub')
-  const tmp = makeTmp(t, 'oss-accept')
+test('--accept never excuses a finding in the files themselves, and a line it did not need fails', (t) => {
+  const dir = folder(t, 'accept-files', { 'docs/a.md': 'Built for the Globex rollout.\n' }), tmp = makeTmp(t, 'oss-accept-files')
   const deny = join(tmp, 'deny.txt'), acc = join(tmp, 'accept.txt')
-  writeFileSync(deny, 'globex\ninitech\n')
+  writeFileSync(deny, 'globex\n')
   const known = run(dir, '--deny-file', deny).report.findings.map(oss.formatFinding)
-  assert.equal(known.length, 1)
-  assert.match(known[0] ?? '', /^FAIL private-term +history [0-9a-f]{12} docs\/a\.md:1 +term#1$/)
-  writeFileSync(acc, `# known history, squashed before publishing\n${known.join('\n')}\n`)
-  const ok = run(dir, '--deny-file', deny, '--accept', acc)
-  assert.deepEqual([ok.status, ok.report.accepted, ok.report.findings], [0, 1, []])
-  assert.equal(run(dir, '--deny-file', deny).status, 1, 'a publish run without --accept still fails on the history')
-  writeFileSync(acc, `${known.join('\n')}\nprivate-term history 000000000000 gone.md:1 term#2\n`)
-  const stale = run(dir, '--deny-file', deny, '--accept', acc)
-  assert.deepEqual([stale.status, stale.report.findings.map((f) => f.rule)], [1, ['stale-accept']])
-  writeFileSync(join(dir, 'docs', 'b.md'), 'Initech too.\n')
-  git(dir, 'add', '-A')
-  git(dir, 'commit', '-q', '-m', 'tree leak')
-  const tree = run(dir, '--deny-file', deny).report.findings.map(oss.formatFinding).filter((l) => l.includes('docs/b.md'))
-  assert.equal(tree.length, 1)
-  writeFileSync(acc, `${known.join('\n')}\n${tree.join('\n')}\n`)
-  const leak = run(dir, '--deny-file', deny, '--accept', acc)
-  assert.equal(leak.status, 1)
-  assert.deepEqual(leak.report.findings.map((f) => `${f.rule} ${f.where}`).toSorted(), ['private-term docs/b.md', 'stale-accept accept'])
-  assert.equal(oss.main([dir, '--accept'], { out: () => {}, err: () => {} }), 2)
+  writeFileSync(acc, `# a comment is not an entry\n${known.join('\n')}\n`)
+  const r = run(dir, '--deny-file', deny, '--accept', acc)
+  assert.deepEqual([r.status, r.report.findings.map((f) => `${f.rule} ${f.where}`)], [1, ['private-term docs/a.md', 'stale-accept accept']])
 })
-
-test('this kit passes its own check: a plain copy of the tree (no git) has zero content findings', (t) => {
-  const copy = makeTmp(t, 'oss-self')
-  const skip = new Set(['node_modules', '.git', '.out', '.siso', 'scratch'])
-  fastCloneSync(ROOT, copy, { skip, hardlink: true })
-  let stdout = ''
-  const status = oss.main([copy, '--content-only', '--json'], { out: (s) => { stdout += s }, err: () => {} })
-  const report = JSON.parse(stdout) as oss.Report
-  assert.deepEqual(report.findings, [])
-  assert.equal(status, 0)
-  assert.equal(report.mode, 'dir')
-})
-
 
 test('P13: eight obfuscations of a private term and a binary file are findings; the plain-word control still holds', (t) => {
   const zw = String.fromCodePoint(0x200b)
@@ -240,10 +137,8 @@ test('P13: eight obfuscations of a private term and a binary file are findings; 
     'docs/homoglyph.md': `Prepared for Gl${cyrO}bex.\n`,
     'docs/control.md': 'Not a match: globexian.\n',
   }
-  const dir = repo(t, 'obfuscated', files)
+  const dir = folder(t, 'obfuscated', files)
   writeFileSync(join(dir, 'assets.bin'), Buffer.concat([Buffer.from([0, 1, 2, 0]), Buffer.from('client=GLOBEX;'), Buffer.from([0, 0])]))
-  git(dir, 'add', '-A')
-  git(dir, 'commit', '-q', '-m', 'binary')
   const deny = join(makeTmp(t, 'oss-obf-deny'), 'deny.txt')
   writeFileSync(deny, 'globex\n')
   const r = run(dir, '--deny-file', deny)
@@ -260,27 +155,29 @@ test('X2: noah@ is a real mailbox; only noreply@ and no-reply@ are allowed local
   assert.equal(oss.allowedEmail('no', 'privatecorp.com'), false)
   assert.equal(oss.allowedEmail('noreply', 'privatecorp.com'), true)
   assert.equal(oss.allowedEmail('No-Reply', 'privatecorp.com'), true)
-  const r = run(repo(t, 'noah', { 'docs/team.md': `Owner: ${at('noah', 'privatecorp.com')}\n` }))
+  const r = run(folder(t, 'noah', { 'docs/team.md': `Owner: ${at('noah', 'privatecorp.com')}\n` }))
   assert.equal(r.status, 1)
   assert.deepEqual(r.report.findings.map((f) => `${f.rule} ${f.where}:${f.line} ${f.hint}`), ['email docs/team.md:1 n***@p***.com'])
 })
 
 test('P13: --require-deny with no deny term exits 1; with a deny file inside the repo it runs and skips that file', (t) => {
   const word = ['Zar', 'novik'].join('') // assembled at run time: the canary name itself is a private-term finding
-  const dir = repo(t, 'require-deny', { 'deny/canary.txt': `# canary\n${word.toLowerCase()}-test-term\n`, 'docs/a.md': 'clean\n' })
-  const none = runTs('bin/siso-oss-check.ts', [dir, '--require-deny'], { env: { SISO_OSS_DENY_FILE: '' } })
-  assert.equal(none.status, 1, none.stdout + none.stderr)
-  assert.match(none.stderr, /no deny term loaded/)
+  const dir = folder(t, 'require-deny', { 'deny/canary.txt': `# canary\n${word.toLowerCase()}-test-term\n`, 'docs/a.md': 'clean\n' })
+  const before = process.env['SISO_OSS_DENY_FILE']
+  t.after(() => { if (before === undefined) delete process.env['SISO_OSS_DENY_FILE']; else process.env['SISO_OSS_DENY_FILE'] = before })
+  process.env['SISO_OSS_DENY_FILE'] = ''
+  let err = ''
+  assert.equal(oss.main([dir, '--require-deny'], { out: () => {}, err: (s) => { err += s } }), 1)
+  assert.match(err, /no deny term loaded/)
   const canary = run(dir, '--require-deny', '--deny-file', join(dir, 'deny', 'canary.txt'))
   assert.equal(canary.status, 0, JSON.stringify(canary.report.findings))
   writeFileSync(join(dir, 'docs', 'a.md'), `mentions ${word} Test Term once\n`)
-  git(dir, 'commit', '-q', '-am', 'leak')
   assert.equal(run(dir, '--require-deny', '--deny-file', join(dir, 'deny', 'canary.txt')).status, 1)
 })
 
 test('V16: the obfuscated forms of the canary terms, two hidden mail forms, a public IP and a phone are findings', (t) => {
   // The terms come from the canary list at run time; this file never spells them, so it passes the check it tests.
-  const canary = join(ROOT, 'bin', 'fixtures', 'oss-canary-deny.txt')
+  const canary = join(import.meta.dirname, 'fixtures', 'oss-canary-deny.txt')
   const terms = readFileSync(canary, 'utf8').split('\n').map((l) => l.trim()).filter((l) => l !== '' && !l.startsWith('#'))
   const one = terms.find((x) => !x.includes(' ')) ?? '', two = terms.find((x) => x.split(' ').length === 2) ?? '', three = terms.find((x) => x.split(' ').length === 3) ?? ''
   assert.ok(one !== '' && two !== '' && three !== '', 'the canary list holds a one-, a two- and a three-word term')
@@ -314,7 +211,7 @@ test('V16: the obfuscated forms of the canary terms, two hidden mail forms, a pu
     'fiction (212) 555-0142 and +1 555 0100 1234; a b c d e; use-case; well-known; sha 4b8f708018558438c3cc322d56b56f71cbc9ccda',
     `base64 ${b64('hello world')}; hex 0x1f8b; uuid 3f2504e0-4f89-41d3-9a0c-0305e82c3301; at [at] home; ${one.toLowerCase()}ian`,
   ].join('\n')
-  const dir = repo(t, 'v16', { ...forms, ...mails, ...people, 'docs/control.md': `${control}\n` })
+  const dir = folder(t, 'v16', { ...forms, ...mails, ...people, 'docs/control.md': `${control}\n` })
   const r = run(dir, '--deny-file', canary)
   const where = (rule: string): Set<string> => new Set(r.report.findings.filter((f) => f.rule === rule).map((f) => f.where))
   const terms16 = where('private-term')
@@ -339,41 +236,6 @@ test('V16: the allow lists: resolvers, private and documentation ranges; 555, th
   assert.equal(oss.deobfuscateEmail('a(at)example(dot)com'), ['a', 'example.com'].join('@'))
 })
 
-test('history cache skips verified-clean commits, invalidates on deny-list change, and catches new secrets', (t) => {
-  const dir = repo(t, 'hist-cache', { 'docs/notes.md': 'Clean release for Cobalt Systems.\n' })
-  const deny = join(makeTmp(t, 'oss-cache-deny'), 'deny.txt')
-  writeFileSync(deny, 'globex\n')
-  const cold = run(dir, '--deny-file', deny)
-  assert.equal(cold.status, 0)
-  assert.equal(cold.report.commitsScanned, 1)
-  assert.equal(cold.report.commitsCached, 0)
-  const warm = run(dir, '--deny-file', deny)
-  assert.equal(warm.status, 0)
-  assert.equal(warm.report.commitsScanned, 1)
-  assert.equal(warm.report.commitsCached, 1, 'second run serves verified-clean commit from cache')
-
-  // Changing the deny list invalidates the cache immediately and catches a newly denied term in an old commit.
-  writeFileSync(deny, 'globex\ncobalt\n')
-  const invalidated = run(dir, '--deny-file', deny)
-  assert.equal(invalidated.status, 1)
-  assert.equal(invalidated.report.commitsCached, 0, 'deny-list change must invalidate cached commits')
-  assert.ok(invalidated.report.findings.some((f) => f.rule === 'private-term'))
-
-  // Restoring original deny list re-caches clean commit 1; a newly committed secret in commit 2 is caught immediately.
-  writeFileSync(deny, 'globex\n')
-  assert.equal(run(dir, '--deny-file', deny).status, 0)
-  const token = fakeToken()
-  writeFileSync(join(dir, 'src/leak.ts'), `export const k = '${token}'\n`)
-  git(dir, 'add', 'src/leak.ts')
-  git(dir, 'commit', '-q', '-m', 'add leak')
-  git(dir, 'rm', '-q', 'src/leak.ts')
-  git(dir, 'commit', '-q', '-m', 'delete leak')
-  const caught = run(dir, '--deny-file', deny)
-  assert.equal(caught.status, 1)
-  assert.equal(caught.report.commitsCached, 1, 'old clean commit stayed cached while new commits were scanned')
-  assert.ok(caught.report.findings.some((f) => f.rule === 'secret' && f.where.includes('src/leak.ts')))
-})
-
 // ------------------------------------------------------------------------------------------------- licenses
 const lockOf = (pkgs: Record<string, string>): string => JSON.stringify({ name: 'demo', lockfileVersion: 3, packages: {
   '': { name: 'demo', license: 'MIT' },
@@ -381,7 +243,7 @@ const lockOf = (pkgs: Record<string, string>): string => JSON.stringify({ name: 
 } })
 
 test('license deny-list: planted AGPL, FSL, CC-BY-NC-ND, BUSL and EULA dependencies each block publishing (exit 1)', (t) => {
-  const dir = repo(t, 'license-red', {
+  const dir = folder(t, 'license-red', {
     'package.json': JSON.stringify({ name: 'demo', dependencies: { 'unleash-server': '6.0.0', 'left-pad': '1.3.0' },
       devDependencies: { evalite: '0.1.0' } }),
     'package-lock.json': lockOf({ 'left-pad': 'MIT', 'copyleft-net': 'AGPL-3.0-only', 'fair-core': 'FSL-1.1-MIT' }),
@@ -409,7 +271,7 @@ test('license deny-list: planted AGPL, FSL, CC-BY-NC-ND, BUSL and EULA dependenc
 })
 
 test('license deny-list: the clean twin passes (exit 0); an archived preview tool is a note, never a finding', (t) => {
-  const dir = repo(t, 'license-green', {
+  const dir = folder(t, 'license-green', {
     'package.json': JSON.stringify({ name: 'demo', devDependencies: { 'left-pad': '1.3.0', '@typescript/native-preview': '7.0.0-dev' } }),
     'package-lock.json': lockOf({ 'left-pad': 'MIT', 'boost-style': 'BSL-1.0', 'dual': '(MIT OR Apache-2.0)' }),
     'deploy/compose.yml': 'services:\n  db:\n    image: postgres:16\n  sdk:\n    image: example/app-with-sentry-sdk:1\n',
