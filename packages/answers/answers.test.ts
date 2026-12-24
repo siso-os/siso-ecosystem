@@ -192,21 +192,16 @@ test('a function that moved to another file is asked against the one it was, and
   const [v, ...more] = await run({ 'a.ts': f(7), 'b.ts': other }, { 'a.ts': '', 'b.ts': other + f(8) });
   assert.deepEqual([v?.from, (v?.said?.changed ?? 0) > 0, more.length], ['a.ts', true, 0]);
   const two = await run({ 'a.ts': f(7), 'b.ts': other }, { 'a.ts': '', 'b.ts': other + f(7).replace('rate', 'price') });
-  assert.deepEqual(two.map((x) => [x.name, x.fresh ?? x.gone]).toSorted(), [
-    ['price', true],
-    ['rate', true],
-  ]);
+  assert.deepEqual(new Set(two.map((x) => `${x.name} ${x.fresh ? 'new' : x.gone ? 'gone' : 'run'}`)), new Set(['price new', 'rate gone']));
 });
 test('changed code that nothing was run for is named, never passed over', async () => {
   const code = (n: number, call = ''): string =>
     `export const LIST = [1, ${n}];\nexport class C { m(): number { return ${n}; } }\nconst K = ${n};\nexport const f = (x: number): number => x + K;\n${call}`;
   const said = await against(code(2), code(3, 'console.log(LIST);\n'), {}, true);
-  assert.deepEqual(said.map((v) => [v.name, v.unseen?.split(',')[0] ?? 'run']).toSorted(), [
-    ['(top of the file)', 'code that runs when the file is loaded'],
-    ['C', 'a class'],
-    ['LIST', 'a value'],
-    ['f', 'run'], // K is seen through it
-  ]);
+  assert.deepEqual(
+    new Set(said.map((v) => `${v.name}: ${v.unseen?.split(',')[0] ?? 'run'}`)),
+    new Set(['(top of the file): code that runs when the file is loaded', 'C: a class', 'LIST: a value', 'f: run']),
+  );
   assert.deepEqual(await against(code(2), code(2)), []);
 });
 test('a version that never answers is ended, and named with its input', async () => {
