@@ -53,7 +53,7 @@
   "packages/host/cap-box.test.ts": 2338,
   "packages/host/disk-invariants.test.ts": 2132,
   "packages/kit/adopt.test.ts": 4207,
-  "packages/kit/auto-update.test.ts": 40108,
+  "packages/kit/auto-update.test.ts": 9900,
   "packages/kit/crater.test.ts": 3525,
   "packages/kit/fail-open.test.ts": 13138,
   "packages/kit/gold-gate.test.ts": 1600,
