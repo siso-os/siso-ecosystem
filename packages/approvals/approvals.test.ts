@@ -2,7 +2,7 @@
 // migration, grants and row-level security: import { APPROVAL_CASES } from this file, then
 // for (const c of APPROVAL_CASES) test(c.name, () => c.check(bench)).
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, test } from 'node:test';
@@ -70,7 +70,73 @@ const REWRITES = [
 ];
 const inTurn = <T>(all: readonly T[], each: (x: T) => Promise<void>): Promise<void> => all.reduce((before, x) => before.then(() => each(x)), Promise.resolve());
 
+/** What can happen to a proposal, in the bytes of formal/approvals-core: a kind, then up to five values. */
+export type Happening = readonly number[];
+/** sha256 of the answers of the proved program to `HISTORIES`: formal/approvals-proof.test.ts asks it again. */
+export const PROVED_ANSWERS = '924c7e15072a9592d8d523d873d915b9b109e222a60d5bc7b3c16e47695928b6';
+const WORDS = ['', 'CLOSED', 'NOT_ALLOWED', 'REASON', 'HUMAN', 'SELF', 'RACE', 'NOT_READY', 'UNFINISHED'];
+const STANDS: readonly State[] = ['waiting', 'approved', 'started', 'done', 'failed', 'withdrawn', 'rejected', 'replaced', 'expired'];
+/** Histories of one proposal each: who proposes it for whom, then up to nine things that people, agents and a crash try next, allowed or not. */
+export const HISTORIES: readonly (readonly Happening[])[] = ((many: number, start: number) => {
+  let seed = start;
+  const next = (n: number): number => {
+    seed = Math.imul(seed ^ (seed >>> 15), 0x2c1b3c6d) + 0x9e3779b9 | 0;
+    return ((seed ^ (seed >>> 13)) >>> 0) % n;
+  };
+  const most = (): number => next(8) === 0 ? 0 : 1;
+  const happens = (): Happening => {
+    const kind = [1, 1, 1, 1, 4, 4, 5, 5, 2, 3, 6][next(11)] ?? 1;
+    if (kind === 6) return [6, next(3), next(2), 0, 0, 0];
+    return kind >= 4 ? [kind, kind === 5 ? next(2) : 0, 0, 0, 0, 0] : [kind, next(5), most(), most(), 0, 0];
+  };
+  return Array.from({ length: many }, () => {
+    const proposer = next(5), needs = next(4), human = next(2), late = next(12) === 0 ? 1 : 0;
+    const first = [0, needs, proposer, next(3) === 0 ? next(5) : proposer, human, late];
+    return needs === 0 && human === 0 ? [first] : [first, ...Array.from({ length: 1 + next(9) }, happens)];
+  });
+})(160, 20261224);
+export const digestOfAnswers = (answers: readonly number[]): string => createHash('sha256').update(Buffer.from(answers)).digest('hex');
+
+/** Lets one history happen in a database, by raw rows. Two numbers for each: what it said, and where the proposal then stands. */
+async function relive(bench: Bench, history: readonly Happening[]): Promise<number[]> {
+  const scope = bench.scopes?.()[0] ?? `s-${randomUUID()}`, subject = randomUUID(), said: number[] = [];
+  let id = '', version = 0;
+  const propose = (needs: number, proposer: number, gainer: number | null, human: number, late: number): Query => ({
+    sql: `insert into approval_proposal (id, scope, kind, subject, version, digest, for_person, body, proposer, proposer_human, needs, ttl_ms)
+      values ($1, $2, 'pay', $3, $4, $5, $6, 'null', $7, $8, $9, $10)`,
+    params: [randomUUID(), scope, subject, version + 1, 'a'.repeat(64), gainer === null || gainer === proposer ? null : `p${gainer}`,
+      `p${proposer}`, human, needs, late === 1 ? 1 : 3_600_000],
+  });
+  const asked = ([kind = 0, a = 0, b = 0, c = 0, d = 0, e = 0]: Happening): Query => {
+    if (kind === 0) return propose(a, b, c, d, e);
+    if (kind === 6) return propose(a, 9, null, b, 0);
+    if (kind === 4) return { sql: "insert into approval_start (scope, proposal_id, actor) values ($1, $2, 'x')", params: [scope, id] };
+    if (kind === 5) return { sql: "insert into approval_finish (scope, proposal_id, ok, result) values ($1, $2, $3, 'null')", params: [scope, id, a] };
+    return { sql: 'insert into approval_decision (scope, proposal_id, actor, actor_human, verdict, reason) values ($1, $2, $3, $4, $5, $6)',
+      params: [scope, id, `p${a}`, b, ['approve', 'reject', 'withdraw'][kind - 1] ?? '', c === 1 ? 'because' : ' '] };
+  };
+  await inTurn(history, async (what) => {
+    const query = asked(what);
+    const word = await bench.sql(query.sql, query.params).then(() => '', (e: unknown) =>
+      /APPROVAL_([A-Z_]+):/.exec(String(e))?.[1] ?? assert.fail(e instanceof Error ? e : String(e)));
+    if (word === '' && (what[0] === 0 || what[0] === 6)) { version++; if (id === '') id = String(query.params[0]); }
+    said.push(WORDS.indexOf(word));
+    if (what[0] === 0 && what[5] === 1) await new Promise((done) => { setTimeout(done, 5); }); // it was given one millisecond
+    const [now] = id === '' ? [] : await bench.sql('select state from approval_state where scope = $1 and id = $2', [scope, id]);
+    said.push(now ? STANDS.findIndex((s) => s === now['state']) : 255);
+  });
+  return said;
+}
+
 export const APPROVAL_CASES: readonly ApprovalCase[] = [
+  {
+    name: 'whatever people, agents and crashes try in whatever order, a proposal ends where the proved rule says',
+    async check(bench) {
+      const all: number[] = [];
+      await inTurn(HISTORIES, async (history) => { all.push(...await relive(bench, history)); });
+      assert.equal(digestOfAnswers(all), PROVED_ANSWERS);
+    },
+  },
   {
     name: 'an approved ask starts once, and a retry gets the first answer back',
     async check(bench) {
