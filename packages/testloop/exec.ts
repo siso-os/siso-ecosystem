@@ -91,10 +91,11 @@ export function attribute(inv: Invocation, root: string, events: readonly TestEv
     if (e.t === 'out') continue;
     const rel = e.file ? relative(root, e.file) : '';
     const file = rel && !rel.startsWith('..') && !isAbsolute(rel) ? rel.split(sep).join('/') : e.name;
-    // Run alone, a file answers for every test that ran, also those of a test file it imports: one skipped there is a hole in this run.
+    // Node files a test under the file that defines it. Run alone, a file answers for all that ran, also what an imported file defines.
     const slot = slots.get(file) ?? alone;
     if (!slot) {
       if (e.t === 'fail') orphan.push(`${e.name}: ${firstLine(e.msg)}`);
+      else if (e.skip || e.todo) orphan.push(`${e.name}: ${e.skip ? 'skipped' : 'todo'}, not a clean green`);
       continue;
     }
     if (e.nesting === 0) slot.ms += e.ms;
@@ -104,7 +105,7 @@ export function attribute(inv: Invocation, root: string, events: readonly TestEv
       if (!e.suite && !standIn) slot.counts.fail++;
       slot.errors.push(`${standIn ? 'file failed to load or exited' : e.name}: ${firstLine(e.msg) || 'failed'}`);
     } else if (standIn) slot.empty = true;
-    else if (e.suite) continue;
+    else if (e.suite && !e.skip && !e.todo) continue; // a skipped suite runs none of its tests, and node's own summary counts no skip
     else if (e.skip) slot.counts.skip++;
     else if (e.todo) slot.counts.todo++;
     else slot.counts.pass++;
