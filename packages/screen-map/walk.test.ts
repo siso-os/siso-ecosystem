@@ -7,7 +7,7 @@ import test, { type TestContext } from 'node:test';
 import { must } from '../contract/index.ts';
 import type { Browser, PageRequest } from '../ui-verify/index.ts';
 import { LOOK, parseScreenMap, parseScreenPlants, provePlants, walkScreens } from './index.ts';
-import type { Look, ScreenPlant } from './index.ts';
+import type { Known, Look, ScreenPlant, WalkOptions } from './index.ts';
 
 const map = must(parseScreenMap({ screens: ['one', 'two', 'three'].map((id) => ({ id, path: `/${id}`, expect: `This is ${id}` })) }));
 const ORIGIN = 'http://127.0.0.1:4999';
@@ -47,7 +47,7 @@ function pretend(at: (id: string, visit: number) => Answer) {
   };
   return { browser, seen };
 }
-const walked = async (at: (id: string, visit: number) => Answer, over: object = {}) => {
+const walked = async (at: (id: string, visit: number) => Answer, over: Partial<WalkOptions> = {}) => {
   const { browser, seen } = pretend(at), report = await walkScreens({ map, origin: ORIGIN, browser, limitMs: 200, ...over });
   return { seen, report, faults: Object.fromEntries(report.screens.filter((s) => s.faults.length > 0).map((s) => [s.id, s.faults.map((f) => f.kind)])) };
 };
@@ -79,7 +79,7 @@ test('a fault that is gone the second time is told, not hidden, and one that sta
 });
 
 test('a known fault is let by only while it is there', async () => {
-  const known = [{ screen: 'one', kind: 'blank', why: 'the banner is being redrawn' }];
+  const known: readonly Known[] = [{ screen: 'one', kind: 'blank', why: 'the banner is being redrawn' }];
   assert.ok((await walked((id) => (id === 'one' ? { looks: [look()] } : {}), { known })).report.ok);
   assert.deepEqual((await walked(() => ({}), { known })).faults, { one: ['known-is-gone'] });
   const other = await walked((id) => (id === 'one' ? { looks: [look(word('a'), word('b'))] } : {}), { known });

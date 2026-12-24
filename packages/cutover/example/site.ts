@@ -3,12 +3,13 @@
 //   node site.ts serve|work <folder> <version>    front|undo <folder>    move <folder> <call to be killed after>
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { appendFileSync, existsSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { RequestListener, ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
+import { writeFileWhole } from '../../contract/contract.api.ts';
 import { back, forward } from '../index.ts';
 import type { Moves, World } from '../index.ts';
 
@@ -16,11 +17,7 @@ import type { Moves, World } from '../index.ts';
 const UNDO_MS = 60_000;
 const read = (dir: string, name: string): string => (existsSync(join(dir, name)) ? readFileSync(join(dir, name), 'utf8') : '');
 /** Whole or not at all: a reader never finds half a file. */
-const write = (dir: string, name: string, text: string): void => {
-  const part = join(dir, `${name}.${process.pid}`);
-  writeFileSync(part, text);
-  renameSync(part, join(dir, name));
-};
+const write = (dir: string, name: string, text: string): void => { writeFileWhole(join(dir, name), text); };
 const alive = (pid: number): boolean => { if (pid <= 0) return false; try { return process.kill(pid, 0); } catch { return false; } };
 const pidOf = (dir: string, what: string): number => Number(read(dir, `${what}.pid`));
 

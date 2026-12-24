@@ -1,4 +1,6 @@
-# A client gives access by themselves, and sees where their work stands
+# ADR-010 · A client gives access by themselves, and sees where their work stands
+
+Proposed 2026-12-24.
 
 A pattern for an agency or a platform that works in its clients' own Cloudflare accounts. It replaces two habits: asking a client
 to paste a key into a chat, and answering "how is it going?" by hand. This is a design, not a package: nothing here has been run
