@@ -12,6 +12,7 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import type ts from 'typescript';
 import { mapBounded } from '../contract/contract.api.ts';
 import { compareApart, type Said } from './compare.ts';
+import { TAME } from './make.ts';
 import { changedPart, Reach, toldOf, type Unit } from './reach.ts';
 import { both, NoShape, type Shape, shapeOf } from './shape.ts';
 
@@ -171,9 +172,9 @@ export function tell(v: Verdict): string {
   const s = v.said;
   if (!s) return `refused  ${at}`;
   if (s.hung) return `CHANGED  ${at}\n    ${s.hung}`;
-  if (s.broken) return `refused  ${at}\n    the run itself broke: ${s.broken}`;
+  if (s.broken) return `refused  ${at}\n    ${s.broken}`;
   const tried = `${n(s.tried)} inputs in ${(s.ms / 1000).toFixed(1)} s${s.level ? `, small ones to the end at level ${s.level}` : ''}`;
-  const notes = [v.note, s.threw > s.tried / 2 ? `both versions threw on ${Math.round((100 * s.threw) / s.tried)}% of them` : '', s.zero ? `${n(s.zero)} differ only in 0 and -0` : '', s.unsure ? `${n(s.unsure)} could not be settled` : ''].filter(Boolean);
+  const notes = [v.note, s.tame ? `neither version answers on ${s.tame}, so no number above ${TAME} was tried` : '', s.threw > s.tried / 2 ? `both versions threw on ${Math.round((100 * s.threw) / s.tried)}% of them` : '', s.zero ? `${n(s.zero)} differ only in 0 and -0` : '', s.unsure ? `${n(s.unsure)} could not be settled` : ''].filter(Boolean);
   const lines = [s.changed ? `CHANGED  ${at}: ${n(s.changed)} of ${tried}${s.plain ? '' : ', only with NaN, Infinity or -0 in them'}` : s.reached === 0 ? `UNTRIED  ${at}: none of ${tried} came to the changed code, so this says nothing` : `same     ${at}: ${tried}${s.reached === undefined ? '' : `, ${n(s.reached)} came to the changed code`}`];
   for (const e of s.examples) lines.push(`    ${e.input}`, `        was  ${e.was}`, `        now  ${e.now}`);
   if (notes.length) lines.push(`    (${notes.join('; ')})`);

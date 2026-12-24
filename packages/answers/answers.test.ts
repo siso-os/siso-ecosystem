@@ -88,6 +88,15 @@ test('of a long input that it changed, too', async () => {
   assert.deepEqual([e?.was, e?.now], ["left its input[0][0].id: 'one'", "left its input[0][0].id: 'two'"], JSON.stringify(e));
 });
 
+test('where neither version answers, that is no change: small numbers are tried instead', async () => {
+  const rule = (then: number): string => `export const f = (from: number): number => { let n = 0; for (let i = 0; i < Math.abs(from); i++) n += 1; return n > 7 ? ${then} : 0; };`;
+  const same = await only(rule(1), rule(1).replace('let n = 0', 'let n = 0 * 1'));
+  assert.equal(same.said?.hung ?? same.said?.changed, 0, JSON.stringify(same));
+  assert.match(tell(same), /neither version answers on -?[\d.e+]+, so no number above 1000 was tried/);
+  const other = await only(rule(1), rule(2));
+  assert.ok((other.said?.changed ?? 0) > 0, JSON.stringify(other));
+});
+
 test('a version that never answers is ended, and named with its input', async () => {
   const v = await only('export const f = (n: number): number => (n === 2 ? 0 : 1);', 'export const f = (n: number): number => { while (n === 2); return 1; };');
   assert.match(v.said?.hung ?? '', /^the new version gave no answer within 1000 ms on 2$/);

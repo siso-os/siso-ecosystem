@@ -6,11 +6,11 @@ import { isMainThread, parentPort, Worker, workerData } from 'node:worker_thread
 import { type Heard, type Making, maker, type Words } from './make.ts';
 import type { Shape } from './shape.ts';
 
-export interface Job { readonly was: string; readonly now: string; readonly wasTold: string; readonly nowTold: string; readonly placed: boolean; readonly inputs: readonly Shape[]; readonly words: Words; readonly writes: boolean; readonly clock: boolean; readonly ms: number; readonly seed: number; readonly hangMs: number; readonly stopAtFirst?: boolean }
+export interface Job { readonly was: string; readonly now: string; readonly wasTold: string; readonly nowTold: string; readonly placed: boolean; readonly inputs: readonly Shape[]; readonly words: Words; readonly writes: boolean; readonly clock: boolean; readonly ms: number; readonly seed: number; readonly hangMs: number; readonly stopAtFirst?: boolean; readonly tame?: boolean }
 export interface Example { readonly input: string; readonly was: string; readonly now: string; readonly odd: boolean; readonly after: number }
 export interface Said {
   readonly tried: number; readonly changed: number; readonly plain: number; readonly zero: number; readonly threw: number; readonly level: number; readonly unsure: number; /** How many inputs came to the changed part of the code; undefined when that is no code of a function. */ readonly reached?: number | undefined;
-  readonly first: number; readonly firstMs: number; readonly ms: number; readonly examples: readonly Example[]; readonly hung?: string; readonly broken?: string;
+  readonly first: number; readonly firstMs: number; readonly ms: number; readonly examples: readonly Example[]; readonly hung?: string; readonly broken?: string; /** An input on which neither version answers: only small numbers were tried then. */ readonly tame?: string;
 }
 type Fn = (...a: unknown[]) => unknown;
 interface Answer { readonly threw: boolean; readonly value: unknown; readonly args: readonly unknown[] | undefined }
@@ -94,7 +94,7 @@ function replay(make: readonly ((m: Making) => unknown)[], list: Int32Array, n: 
 
 export function compare(job: Job, list: Int32Array = new Int32Array(CHOICES + 2), tell: (x: string | number) => void = () => undefined): Said {
   const heard = nothingHeard();
-  const make = job.inputs.map((s) => maker(s, job.words));
+  const make = job.inputs.map((s) => maker(s, job.words, job.tame));
   const l = listen(heard, tell);
   let was = load(job.wasTold, l.ear), now = load(job.nowTold, l.ear), reached = 0;
   l.settle(); // what it did while it was loaded
@@ -219,31 +219,59 @@ export function compare(job: Job, list: Int32Array = new Int32Array(CHOICES + 2)
   return { tried, changed, plain, zero, threw, level, unsure, reached: job.placed ? reached : undefined, first, firstMs, ms, examples: out.slice(0, 3) };
 }
 
-/** `compare` in a worker, ended when one call takes longer than `hangMs`. */
-export function compareApart(job: Job): Promise<Said> {
-  const shared = new Int32Array(new SharedArrayBuffer((CHOICES + 2) * 4));
+const NONE: Said = { tried: 0, changed: 0, plain: 0, zero: 0, threw: 0, level: 0, unsure: 0, first: 0, firstMs: 0, ms: 0, examples: [] };
+/** One input on which one version gave no answer, asked again of a single version, alone and without the counting. */
+interface Probe { readonly job: Job; readonly version: number; readonly list: Int32Array; readonly level: number; readonly heard: Heard }
+const makers = (job: Job): ((m: Making) => unknown)[] => job.inputs.map((s) => maker(s, job.words, job.tame));
+function answered(probe: Probe): Promise<boolean> {
   return new Promise((done) => {
-    const w = new Worker(new URL(import.meta.url), { workerData: { job, shared }, resourceLimits: { maxOldGenerationSizeMb: 700 } });
-    const none = { tried: 0, changed: 0, plain: 0, zero: 0, threw: 0, level: 0, unsure: 0, first: 0, firstMs: 0, ms: 0, examples: [] };
-    let last = '', stuck = 0;
-    const heard = nothingHeard();
-    const late = performance.now() + job.ms * 2 + job.hangMs + 10_000;
-    const end = (s: Said): void => { clearInterval(timer); void w.terminate(); done(s); };
-    const timer = setInterval(() => {
-      if (performance.now() > late) { end({ ...none, broken: 'no answer in time from the run itself' }); return; }
-      const who = shared[1] ?? 0, key = who ? `${who}:${shared[0]}:${shared.slice(2, 2 + Math.min(shared[0] ?? 0, CHOICES)).join()}` : '';
-      if (!who || key !== last) { last = key; stuck = 0; return; }
-      stuck += 250;
-      if (stuck < job.hangMs) return;
-      const input = replay(job.inputs.map((s) => maker(s, job.words)), shared, shared[0] ?? 0, Math.floor(who / 10), heard, job.clock).args.map(show).join(', ');
-      end({ ...none, hung: `the ${who % 10 === 1 ? 'old' : 'new'} version gave no answer within ${job.hangMs} ms on ${input}` });
-    }, 250);
-    w.on('message', (s: Said | string | number) => { if (typeof s === 'string') heard.strs.push(s); else if (typeof s === 'number') heard.nums.push(s); else end(s); });
-    w.on('error', (e) => { end({ ...none, broken: e instanceof Error ? e.message : String(e) }); });
+    const w = new Worker(new URL(import.meta.url), { workerData: { probe }, resourceLimits: { maxOldGenerationSizeMb: 700 } });
+    let timer: NodeJS.Timeout | undefined;
+    const end = (yes: boolean): void => { clearTimeout(timer); void w.terminate(); done(yes); };
+    w.on('message', (x: string) => { if (x === 'asking') timer = setTimeout(() => { end(false); }, probe.job.hangMs); else end(true); });
+    w.on('error', () => { end(true); });
   });
 }
 
-if (!isMainThread && parentPort && (workerData as { job?: Job } | null)?.job) {
-  const { job, shared } = workerData as { job: Job; shared: Int32Array }, port = parentPort;
-  port.postMessage(compare(job, shared, (x) => { port.postMessage(x); }));
+/** `compare` in a worker, ended when one call takes longer than `hangMs`. That is a change only when the other version does
+ *  answer there; when neither does, both are tried once more with small numbers only. */
+export async function compareApart(job: Job): Promise<Said> {
+  const r = await watched(job);
+  if (!('stuck' in r)) return r;
+  const { stuck, list, level, heard } = r, [was, now] = await Promise.all([1, 2].map((version) => answered({ job, version, list, level, heard })));
+  const input = replay(makers(job), list, list[0] ?? 0, level, heard, job.clock).args.map(show).join(', ');
+  if (was !== now) return { ...NONE, hung: `the ${was ? 'new' : 'old'} version gave no answer within ${job.hangMs} ms on ${input}` };
+  if (was) return { ...NONE, broken: `the ${stuck === 1 ? 'old' : 'new'} version was too slow on ${input}` };
+  if (job.tame) return { ...NONE, broken: `neither version gives an answer within ${job.hangMs} ms on ${input}` };
+  const again = await compareApart({ ...job, tame: true });
+  return again.broken ? again : { ...again, tame: input };
+}
+
+function watched(job: Job): Promise<Said | { stuck: number; list: Int32Array; level: number; heard: Heard }> {
+  const shared = new Int32Array(new SharedArrayBuffer((CHOICES + 2) * 4));
+  return new Promise((done) => {
+    const w = new Worker(new URL(import.meta.url), { workerData: { job, shared }, resourceLimits: { maxOldGenerationSizeMb: 700 } });
+    let last = '', stuck = 0;
+    const heard = nothingHeard();
+    const late = performance.now() + job.ms * 2 + job.hangMs + 10_000;
+    const end = (s: Parameters<typeof done>[0]): void => { clearInterval(timer); void w.terminate(); done(s); };
+    const timer = setInterval(() => {
+      if (performance.now() > late) { end({ ...NONE, broken: 'no answer in time from the run itself' }); return; }
+      const who = shared[1] ?? 0, key = who ? `${who}:${shared[0]}:${shared.slice(2, 2 + Math.min(shared[0] ?? 0, CHOICES)).join()}` : '';
+      if (!who || key !== last) { last = key; stuck = 0; return; }
+      stuck += 250;
+      if (stuck >= job.hangMs) end({ stuck: who % 10, list: shared.slice(), level: Math.floor(who / 10), heard });
+    }, 250);
+    w.on('message', (s: Said | string | number) => { if (typeof s === 'string') heard.strs.push(s); else if (typeof s === 'number') heard.nums.push(s); else end(s); });
+    w.on('error', (e) => { end({ ...NONE, broken: e instanceof Error ? e.message : String(e) }); });
+  });
+}
+
+const given = workerData as { job?: Job; shared?: Int32Array; probe?: Probe } | null, port = isMainThread ? null : parentPort;
+if (port && given?.job && given.shared) port.postMessage(compare(given.job, given.shared, (x) => { port.postMessage(x); }));
+else if (port && given?.probe) {
+  const { job, version, list, level, heard } = given.probe, f = load(version === 1 ? job.was : job.now), { args } = replay(makers(job), list, list[0] ?? 0, level, heard, job.clock);
+  port.postMessage('asking');
+  try { f(...args); } catch { /* an exception is an answer */ }
+  port.postMessage('answered');
 }

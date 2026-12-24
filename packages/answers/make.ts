@@ -9,6 +9,7 @@ export interface Making { pick: Pick; level: number; odd: boolean; depth: number
 export interface Heard { readonly nums: number[]; readonly strs: string[] }
 
 const EDGES = [-1, 0.5, 100, 1000, 2 ** 31 - 1, 2 ** 31, -(2 ** 31), 2 ** 32, 2 ** 53 - 1, 2 ** 53, -(2 ** 53), 0.1, 1e-7, 1e21, Number.MAX_VALUE, Number.MIN_VALUE, Number.EPSILON];
+export const TAME = 1000;
 const ODD = [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, -0];
 const COMMON = ['', 'a', 'b', 'A', '0', '1', ' ', 'ab', 'a b', '-1', '1.5', 'a,b', 'a/b', '/', '.', '..', '-', '_', ':', '\n', 'a\nb', '"', "'", 'é', 'ß', '😀', '\ud800', '\0', '__proto__', 'null', 'true',
   '2026-01-31', '2026-02-29', '2024-02-29', '2026-12-31T23:59:59.999Z', '2026-03-29T01:30:00+01:00', '2026-13-01', '12:30', '01/02/2026', '1e3', '0x10', ' a ', 'a@b', 'https://a.b/c?d=e#f', '127.0.0.1', '1,000', '00', '+1', 'Ａ'];
@@ -92,7 +93,8 @@ export function likeRegex(source: string, pick: Pick, word: () => string = () =>
 /** Where the code asks for letters by number, its numbers and their neighbours are letters too. */
 const asLetters = (w: Words): string[] => (w.names.some((n) => n === 'charCodeAt' || n === 'codePointAt') ? w.numbers.flatMap((n) => [n, n + 1, n - 1]).filter((n) => Number.isInteger(n) && n >= 0 && n <= 0x10ffff).map((n) => String.fromCodePoint(n)) : []);
 
-export function maker(shape: Shape, words: Words): (m: Making) => unknown {
+/** `tame` keeps every number small: some rules count to the number they are given. */
+export function maker(shape: Shape, words: Words, tame = false): (m: Making) => unknown {
   const nums = [...new Set(words.numbers)].slice(0, 200), strs = [...new Set([...words.strings, ...asLetters(words)])].slice(0, 400), regs = words.regexes, names = words.names.slice(0, 40);
   const plainNums = [...new Set([0, 1, 2, ...nums.slice(0, 6).flatMap((n) => [n, n + 1, n - 1]), -1, 3, 0.5, 100])];
   const plainStrs = [...new Set(['', 'a', ...strs.slice(0, 10), 'b', ' ', '1'])];
@@ -113,6 +115,7 @@ export function maker(shape: Shape, words: Words): (m: Making) => unknown {
       case 10: v = 1_600_000_000_000 + pick(2 ** 31 - 1) * 256; break; // a moment, in ms
       default: if (pick(3) === 0) { v = ODD[pick(ODD.length)] ?? 0; } else { const hi = pick(2 ** 31 - 1) * (pick(2) ? 1 : -1); v = hi * 2 ** (pick(60) - 30) + pick(1000) / 1000; }
     }
+    if (tame && !(Math.abs(v) <= TAME)) v = Number.isFinite(v) ? Math.trunc(v % TAME) : 0;
     if (!Number.isFinite(v) || Object.is(v, -0)) m.odd = true;
     m.nums.push(v);
     return v;
