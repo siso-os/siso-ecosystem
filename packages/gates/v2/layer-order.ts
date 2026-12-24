@@ -16,7 +16,7 @@ export interface RawImport {
 export interface FileGraphFacts { readonly imports: readonly RawImport[]; readonly exports: readonly (readonly [string, number])[] }
 
 const SEE = 'packages/gates/v2/layer-order.ts', CODE = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
-export const isTestFile = (f: string): boolean => /(^|\/)(test|tests|__tests__)\/|\.(test|spec)\.[cm]?[jt]sx?$/.test(f);
+const isTestFile = (f: string): boolean => /(^|\/)(test|tests|__tests__)\/|\.(test|spec)\.[cm]?[jt]sx?$/.test(f);
 export function readLayers(repo: string): Layers | null {
   const path = join(repo, 'layers.json');
   if (!existsSync(path)) return null;
@@ -47,33 +47,12 @@ function resolveSpec(spec: string, from: string, fileSet: ReadonlySet<string>, n
   return [base, `${stem}.ts`, `${stem}.tsx`, `${stem}.mts`, `${stem}.js`, `${stem}.jsx`, `${base}/index.ts`, `${base}/index.tsx`, `${base}/index.js`]
     .find((c) => fileSet.has(c)) ?? null;
 }
-const IMPORT = /(?:^|[;\n}])\s*(import|export)\s+(type\s+)?([\w$*{},\s]*?)\s*from\s*(['"])([^'"\n]+)\4|(?:^|[;\n}])\s*import\s*(['"])([^'"\n]+)\6|\bimport\s*\(\s*(['"`])([^'"`\n]+)\8\s*\)|\brequire\s*\(\s*(['"`])([^'"`\n]+)\10\s*\)/g;
-export function extractFileGraph(text: string, code: string): FileGraphFacts {
-  const imports: RawImport[] = [];
-  for (const m of text.matchAll(IMPORT)) {
-    const kw = (m[0].match(/\b(import|export|require)\b/)?.index ?? 0) + (m.index ?? 0);
-    if (code[kw] !== text[kw]) continue;
-    const spec = m[5] ?? m[7] ?? m[9] ?? m[11] ?? '', clause = m[3] ?? '', typeOnly = m[2] !== undefined;
-    if ((m[8] ?? m[10]) === '`' && spec.includes('${')) continue; // a template with a hole names no one file
-    const star = m[9] !== undefined || m[11] !== undefined || /\*/.test(clause) || (m[1] === 'export' && clause.trim() === '*');
-    const picked = (/\{([^}]*)\}/.exec(clause)?.[1] ?? '').split(',')
-      .map((x) => x.trim().replace(/^type\s+/, '').split(/\s+as\s+/)[0]?.trim() ?? '').filter(Boolean);
-    const defaultName = /^([\w$]+)\s*(,|$)/.exec(clause.trim()) && m[1] === 'import' ? ['default'] : [];
-    imports.push({ spec, line: lineAt(text, m.index ?? 0), names: [...picked, ...defaultName], star: star || m[7] !== undefined, typeOnly });
-  }
-  imports.push(...hookImports(text, code));
-  const exports: [string, number][] = [];
-  for (const m of code.matchAll(/\bexport\s+(?:async\s+)?(?:function\s*\*?|const|let|var|class)\s+([\w$]+)/g))
-    if (m[1]) exports.push([m[1], lineAt(text, m.index ?? 0)]);
-  for (const m of code.matchAll(/\bexport\s+default\b/g)) exports.push(['default', lineAt(text, m.index ?? 0)]);
-  return { imports, exports };
-}
 // node:module's register() hands Node a hook file by URL, and Node itself calls that file's initialize, resolve and load.
 const HOOKS: readonly string[] = ['initialize', 'resolve', 'load'];
 const MODULE = /\bimport\s+([\w$*{},\s]+?)\s*from\s*(['"])(?:node:)?module\2/g, esc = (id: string): string => id.replaceAll('$', '\\$');
 /** Each register() call from node:module, read as an import of the hook file its first argument spells in literals:
  *  `'./hooks.ts'`, `new URL('./hooks.ts', import.meta.url)`, `pathToFileURL(join(import.meta.dirname, 'hooks.ts')).href`. */
-function hookImports(text: string, code: string): RawImport[] {
+export function hookImports(text: string, code: string): RawImport[] {
   const calls: RegExp[] = [];
   for (const m of text.matchAll(MODULE)) {
     if (code[m.index] !== text[m.index]) continue; // the import is commented out
@@ -113,9 +92,6 @@ export function buildGraphFromFacts(repo: string, files: readonly string[], fact
   }
   return { edges, exports };
 }
-export function buildGraph(repo: string, files: readonly string[], textOf: (f: string) => { text: string; code: string }): Graph {
-  return buildGraphFromFacts(repo, files, (f) => { const x = textOf(f); return extractFileGraph(x.text, x.code); });
-}
 export function layerOf(file: string, layers: Layers): string | null {
   let best: string | null = null, len = -1;
   for (const [dir, layer] of Object.entries(layers.packages))
@@ -136,13 +112,26 @@ export function layerFindings(g: Graph, layers: Layers): Finding[] {
   return out;
 }
 const NEXT = new WeakMap<Graph, Map<string, string[]>>(); // asked once per scar, built once per graph
-/** Every file that runs when `roots` load. A type-only import runs nothing. */
-export function loadedFrom(g: Graph, roots: readonly string[]): Set<string> {
+/** Who runs whom: a type-only import runs nothing. */
+function runs(g: Graph): Map<string, string[]> {
   let next = NEXT.get(g);
   if (!next) {
     NEXT.set(g, next = new Map());
     for (const e of g.edges) if (!e.typeOnly) { const to = next.get(e.from); if (to) to.push(e.to); else next.set(e.from, [e.to]); }
   }
+  return next;
+}
+/** Every file whose load also loads one of `wanted`: those for which `loadedFrom(g, [file])` meets it. */
+export function loading(g: Graph, wanted: ReadonlySet<string>): Set<string> {
+  const back = new Map<string, string[]>();
+  for (const [from, list] of runs(g)) for (const to of list) { const by = back.get(to); if (by) by.push(from); else back.set(to, [from]); }
+  const reach = new Set(wanted);
+  for (const file of reach) for (const from of back.get(file) ?? []) reach.add(from);
+  return new Set([...reach].filter((f) => g.exports.has(f)));
+}
+/** Every file that runs when `roots` load. */
+export function loadedFrom(g: Graph, roots: readonly string[]): Set<string> {
+  const next = runs(g);
   const loaded = new Set(roots.filter((f) => g.exports.has(f)));
   for (const file of loaded) for (const to of next.get(file) ?? []) loaded.add(to);
   return loaded;

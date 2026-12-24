@@ -16,3 +16,23 @@ refundAboveCapacity~if back > 20 { 20 } else { back }~back
 spendsWhatIsNotThere~(tokens, false)~(0, false)
 deniesTooSoon~if cost <= tokens {~if cost < tokens {
 noRefundForFree~if spent > 0 { spent } else { 1 }~spent
+saysItRuns~    } else {\n        Said { s: s, word: 2, value: 0 }~    } else {\n        Said { s: s, word: 1, value: 0 }
+sameKeyTwice~State { n: 2, k2: k, done2: false~State { n: 2, k2: s.k1, done2: false
+startsAsDone~State { n: 1, k1: k, done1: false, v1: 0, ..s }~State { n: 1, k1: k, done1: true, v1: 0, ..s }
+commitCostsATry~State { done2: true, v2: made, version: made, applied: count, ..s }~State { done2: true, v2: made, version: made, applied: count, tokens: s.tokens + 1, ..s }
+storesAhead~done2: true, v2: made, version: made~done2: true, v2: made + 1, version: made
+saysTheOldVersion~State { done1: true, v1: made, version: made, applied: count, ..s }, word: 4, value: made }~State { done1: true, v1: made, version: made, applied: count, ..s }, word: 4, value: s.version }
+countsAnotherKey~if s.g == k { s.applied + 1 } else { s.applied };~s.applied + 1;
+crashGivesTokens~Said { s: State { n: 1, ..s }, word: 5~Said { s: State { n: 1, tokens: 20, ..s }, word: 5
+refundTakesAway~let back = tokens + (if spent > 0 { spent } else { 1 });~let back = if spent > 0 { spent } else { 1 };
+fullWrecksAll~    } else {\n        Said { s: s, word: 2~    } else {\n        Said { s: State { n: 3, k1: s.g, k2: s.g, done1: true, done2: true, v1: 0, v2: 0, applied: 0, evicted: 0, tokens: 21, ..s }, word: 2
+idleCommitWrecksAll~word: 4, value: made }\n    } else {\n        Said { s: s, word: 9~word: 4, value: made }\n    } else {\n        Said { s: State { n: 3, k1: s.g, k2: s.g, done1: true, done2: true, v1: 0, v2: 0, applied: 0, evicted: 0, tokens: 21, ..s }, word: 9
+idleCommitCounts~word: 4, value: made }\n    } else {\n        Said { s: s, word: 9~word: 4, value: made }\n    } else {\n        Said { s: State { applied: s.applied + 1, ..s }, word: 9
+idleCrashWrecksAll~n: 1, ..s }, word: 5, value: 0 }\n    } else {\n        Said { s: s, word: 9~n: 1, ..s }, word: 5, value: 0 }\n    } else {\n        Said { s: State { n: 3, k1: s.g, k2: s.g, done1: true, done2: true, v1: 0, v2: 0, applied: 0, evicted: 0, tokens: 21, ..s }, word: 9
+retryGivesTokens~(tokens - cost, true)~(tokens + cost, true)
+hugeNumbersMayBeAsked~if s.version >= 1000000000000 || s.applied >= 1000000000000 || s.evicted >= 1000000000000 {~if false {
+tooManyMayBeAsked~if s.n > 2 || s.tokens > 20 || (s.n == 2 && s.k1 == s.k2) {~if false {
+uncountedMayBeAsked~if (done1 || done2) && s.applied != s.evicted + 1 {~if false {
+overcountedMayBeAsked~if !done1 && !done2 && s.applied != s.evicted {~if false {
+wrongFirstValueMayBeAsked~if s.n >= 1 && s.done1 && (s.v1 < 1 || s.v1 > s.version) {~if false {
+wrongSecondValueMayBeAsked~    !(s.n >= 2 && s.done2 && (s.v2 < 1 || s.v2 > s.version))~    true

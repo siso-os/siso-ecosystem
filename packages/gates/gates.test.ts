@@ -10,10 +10,11 @@ import { ConfigError, DEFAULTS, loadConfig, loadRepoConfig, parseConfig } from '
 import type { EngineConfig } from './config.ts';
 import { check, GATE_IDS, runGates } from './engine.ts';
 import { sliceLayout } from './gates/slice-layout.ts';
-import { ENGINE_ROOT } from './report.ts';
+import { ENGINE_ROOT, formatText } from './report.ts';
 import { readClaims } from './prepare.ts';
 import { trustTier } from './tier.ts';
-import { buildGraph, deadExportFindings } from './v2/layer-order.ts';
+import { deadExportFindings } from './v2/layer-order.ts';
+import { graphOfFiles } from './v2/pass.fixture.ts';
 
 const TODAY = '2026-12-09';
 const temps: string[] = [];
@@ -53,17 +54,20 @@ test('the claims file is read in either shape, and a configured file that would 
 test('runGates loads claims.file only when retired-claims is selected, and rejects unknown gates first', async () => {
   const cfg = parseConfig({ claims: { file: 'missing-claims.json' } });
   const root = repo({ 'src/ok.ts': 'export const x = 1;\n' });
-  assert.deepEqual((await runGates(root, cfg, { today: TODAY, workers: 0, only: [] })).gates, []);
-  assert.deepEqual((await runGates(root, cfg, { today: TODAY, workers: 0, only: ['float-money'] })).gates, ['float-money']);
-  await assert.rejects(() => runGates(root, cfg, { today: TODAY, workers: 0, only: ['retired-claims'] }), /claims\.file missing-claims\.json does not exist/);
-  await assert.rejects(() => runGates(root, cfg, { today: TODAY, workers: 0 }), /claims\.file missing-claims\.json does not exist/);
-  await assert.rejects(() => runGates(root, cfg, { today: TODAY, workers: 0, only: ['bogus-gate'] }), /unknown gate\(s\): bogus-gate/);
+  assert.deepEqual((await runGates(root, cfg, { today: TODAY, only: [] })).gates, []);
+  const { timings } = await runGates(root, cfg, { today: TODAY, only: [] });
+  assert.ok(Math.abs(timings.scanMs + timings.gatesMs - timings.totalMs) <= 2, 'the scan and the gates are the whole');
+  assert.deepEqual((await runGates(root, cfg, { today: TODAY, only: ['float-money'] })).gates, ['float-money']);
+  await assert.rejects(() => runGates(root, cfg, { today: TODAY, only: ['retired-claims'] }), /claims\.file missing-claims\.json does not exist/);
+  await assert.rejects(() => runGates(root, cfg, { today: TODAY }), /claims\.file missing-claims\.json does not exist/);
+  await assert.rejects(() => runGates(root, cfg, { today: TODAY, only: ['bogus-gate'] }), /unknown gate\(s\): bogus-gate/);
 });
 
 test('the engine on itself is green, and teeth RUNS every rules.json row on its fixture: every one bites', async () => {
-  const r = await check(ENGINE_ROOT, loadConfig(join(ENGINE_ROOT, 'gates.config.json')), { today: TODAY, workers: 0 });
+  const r = await check(ENGINE_ROOT, loadConfig(join(ENGINE_ROOT, 'gates.config.json')), { today: TODAY });
   assert.deepEqual(r.comparison.regressions.map((f) => `${f.file}:${f.line} ${f.rule}`), []);
   assert.equal(r.exitCode, 0);
+  assert.match(formatText(r, ENGINE_ROOT), /^PASS: \d+ files scanned in \d+ ms, gates \d+ ms, total \d+ ms$/m);
   const rows = (JSON.parse(readFileSync(join(ENGINE_ROOT, 'rules.json'), 'utf8')) as { rules: unknown[] }).rules.length;
   assert.ok(rows >= GATE_IDS.length, `rules.json has ${rows} rows; the ${GATE_IDS.length} engine gates alone need ${GATE_IDS.length}`);
   assert.equal(r.metrics['poteto-audit']?.['doctrineRules'], rows);
@@ -83,7 +87,7 @@ test('teeth: a gate that misses its fixture, a command that passes or cannot run
     ] }),
   });
   const cfg = parseConfig({ audit: { doctrineFiles: ['rules.json'] } });
-  const r = await runGates(root, cfg, { only: ['poteto-audit'], today: TODAY, workers: 0 });
+  const r = await runGates(root, cfg, { only: ['poteto-audit'], today: TODAY });
   const got = r.findings.filter((f) => f.rule.startsWith('teeth/')).map((f) => `${f.rule} ${f.message.split(':')[0]}`).toSorted();
   assert.deepEqual(got, [
     'teeth/broken-gate rule cmd-broken',
@@ -99,11 +103,11 @@ test('teeth: a gate that misses its fixture, a command that passes or cannot run
 
 test('factory ratio: globs that match nothing are reported, never read as a clean 0', async () => {
   const root = repo({ 'lib/a.ts': 'export const a = 1;\n' });
-  const blind = await runGates(root, parseConfig({ audit: { factoryGlobs: ['ops/**'], productGlobs: ['apps/**'] } }), { only: ['poteto-audit'], today: TODAY, workers: 0 });
+  const blind = await runGates(root, parseConfig({ audit: { factoryGlobs: ['ops/**'], productGlobs: ['apps/**'] } }), { only: ['poteto-audit'], today: TODAY });
   assert.ok(blind.findings.some((f) => f.rule === 'audit/factory-ratio-blind'));
   assert.equal(blind.metrics['poteto-audit']?.['factoryRatio'], null);
   const heavy = repo({ 'ops/a.ts': 'export const a = 1;\nexport const b = 2;\n', 'apps/x.ts': 'export const c = 3;\n' });
-  const r = await runGates(heavy, parseConfig({ audit: { factoryGlobs: ['ops/**'], productGlobs: ['apps/**'] } }), { only: ['poteto-audit'], today: TODAY, workers: 0 });
+  const r = await runGates(heavy, parseConfig({ audit: { factoryGlobs: ['ops/**'], productGlobs: ['apps/**'] } }), { only: ['poteto-audit'], today: TODAY });
   assert.equal(r.metrics['poteto-audit']?.['factoryRatio'], 0.667);
   assert.ok(r.findings.some((f) => f.rule === 'audit/factory-ratio'));
 });
@@ -113,7 +117,7 @@ for (const mode of ['dir', 'file'] as const) {
     const root = repo({ 'src/a.ts': 'export const fee = (amountCents: number) => amountCents * 0.15;\n' });
     const base = join(root, '..', `${root.split('/').pop()}-baseline${mode === 'file' ? '.json' : ''}`);
     temps.push(base);
-    const run = (extra: Partial<NonNullable<Parameters<typeof check>[2]>>) => check(root, DEFAULTS, { only: ['float-money'], today: TODAY, workers: 0, baseline: base, ...extra });
+    const run = (extra: Partial<NonNullable<Parameters<typeof check>[2]>>) => check(root, DEFAULTS, { only: ['float-money'], today: TODAY, baseline: base, ...extra });
     assert.equal((await run({})).exitCode, 1, 'no baseline: the finding is new');
     assert.equal((await run({ writeBaseline: 'init' })).write?.written, true);
     const second = await run({});
@@ -144,7 +148,7 @@ test('frozen files: rewrite findings are skipped, safety findings are not', asyn
     'src/locked.ts': `export const ok = (user: { role: string }) => user.role === 'admin';\n${['-----BEGIN', 'PRIVATE', 'KEY-----'].join(' ')}\n`,
   });
   const cfg = parseConfig({ frozen: { lockLists: ['locks.list'] } });
-  const r = await runGates(root, cfg, { only: ['capability-not-role', 'secret-scan'], today: TODAY, workers: 0 });
+  const r = await runGates(root, cfg, { only: ['capability-not-role', 'secret-scan'], today: TODAY });
   assert.equal(r.frozenFiles, 1);
   assert.equal(r.frozenSkipped, 1);
   assert.deepEqual(r.findings.map((f) => f.rule), ['secret/private-key']);
@@ -156,14 +160,14 @@ test('config: unknown keys and wrong types are refused, so a typo never turns a 
   assert.throws(() => parseConfig({ bundleBytes: '1' }), /must be number/);
   assert.throws(() => parseConfig({ migrations: { dirs: [{ dir: 'x', numbering: 'date' }] } }), /numbering/);
   assert.throws(() => parseConfig({ migrations: { dirs: [{ dir: 'x', pinned: [] }] } }), /unknown key "pinned"/);
-  const ok = parseConfig({ claims: { file: 'c.json' }, workers: 2, migrations: { dirs: [{ dir: 'db/m/', pinnedDuplicates: ['0001'] }] } });
+  const ok = parseConfig({ claims: { file: 'c.json' }, migrations: { dirs: [{ dir: 'db/m/', pinnedDuplicates: ['0001'] }] } });
   assert.equal(ok.claims.file, 'c.json');
   assert.equal(ok.migrations.dirs[0]?.dir, 'db/m');
   assert.equal(ok.migrations.dirs[0]?.numbering, 'sequence');
 });
 
 test('unknown gate names are refused', async () => {
-  await assert.rejects(runGates(ENGINE_ROOT, DEFAULTS, { only: ['flaot-money'], today: TODAY, workers: 0 }), /unknown gate/);
+  await assert.rejects(runGates(ENGINE_ROOT, DEFAULTS, { only: ['flaot-money'], today: TODAY }), /unknown gate/);
 });
 
 test('cli: exit 2 on a bad config, 1 with Fix/See printed on a finding, 0 on clean', () => {
@@ -185,7 +189,7 @@ test('anchor-lock: a missing list, a missing file, a bad line and a removed anch
     'src/nav.html': '<a href="/a">A</a>\n',
   };
   const run = async (files: Record<string, string>, lists: string[]): Promise<{ rules: string[]; held: unknown }> => {
-    const r = await runGates(repo(files), parseConfig({ frozen: { lockLists: lists } }), { only: ['anchor-lock'], today: TODAY, workers: 0 });
+    const r = await runGates(repo(files), parseConfig({ frozen: { lockLists: lists } }), { only: ['anchor-lock'], today: TODAY });
     return { rules: r.findings.map((f) => `${f.rule} ${f.file}:${f.line}`).toSorted(), held: r.metrics['anchor-lock']?.['held'] };
   };
   assert.deepEqual(await run(base, ['locks/ui.list', 'locks/missing.list']), {
@@ -207,7 +211,7 @@ test('secrets.allFiles: real creators are looked for in every file, not only tes
   };
   const run = async (allFiles: boolean): Promise<string[]> => {
     const cfg = parseConfig({ secrets: { realCreators: { listFile: 'creators.json', salt }, allFiles } });
-    return (await runGates(repo(files), cfg, { only: ['secret-scan'], today: TODAY, workers: 0 })).findings.map((f) => `${f.rule} ${f.file}`);
+    return (await runGates(repo(files), cfg, { only: ['secret-scan'], today: TODAY })).findings.map((f) => `${f.rule} ${f.file}`);
   };
   assert.deepEqual(await run(false), []);
   const hits = await run(true);
@@ -276,16 +280,13 @@ test('cli: a baseline that holds every error keeps the regression exit 0 but nev
   assert.equal(typeof parsed === 'object' && parsed !== null ? Reflect.get(parsed, 'baselinedHard') : undefined, 1);
 });
 
-test('v2/dead treats co-located *.tla.ts formal models as entry points while still flagging regular unused exports', () => {
+test('v2/dead treats co-located *.tla.ts formal models as entry points while still flagging regular unused exports', async () => {
   const files: Record<string, string> = {
     'src/model.tla.ts': 'export let n = 0;\nexport function step(): void { n = 1; }\nexport function inv(): boolean { return n <= 1; }\n',
     'src/orphan.ts': 'export function unusedHelper(): number { return 1; }\n',
   };
   const root = repo(files);
-  const g = buildGraph(root, Object.keys(files), (f) => {
-    const text = files[f] ?? '';
-    return { text, code: text };
-  });
+  const g = await graphOfFiles(files);
   const hits = deadExportFindings(root, g).map((f) => `${f.rule} ${f.file}:${f.line}`);
   assert.deepEqual(hits, ['dead/unused-export src/orphan.ts:1']);
 });
@@ -297,7 +298,7 @@ test('testPattern treats *.test-util.* and bare test-util.* as test helpers, not
 });
 
 const sliceBudgetHits = async (root: string, cfg: EngineConfig = DEFAULTS) =>
-  (await runGates(root, cfg, { today: TODAY, workers: 0, only: ['slice-layout'] }));
+  (await runGates(root, cfg, { today: TODAY, only: ['slice-layout'] }));
 const codeLines = (n: number): string => Array.from({ length: n }, (_, i) => `export const v${i} = ${i};`).join('\n') + '\n';
 const gatesCli = (root: string, ...extra: string[]) => spawnSync(process.execPath,
   [join(ENGINE_ROOT, 'packages/gates/bin/siso-gates.ts'), '--repo', root, '--only', 'slice-layout', '--today', TODAY, ...extra], { encoding: 'utf8' });

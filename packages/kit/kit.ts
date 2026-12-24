@@ -4,10 +4,10 @@ import { spawn, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, posix, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { ciMain } from '../ci/index.ts';
+import { ciMain, gitHeadOf } from '../ci/index.ts';
 import {
-  applyHeld, DAEMON_POLICY, astGrepOwner, formatV2Finding as formatFinding, HELD_FILE, heldMain, type MovedIn, movedInProblem, oxOwner, runV2,
-  tsconfigProblems, type V2Finding as Finding, validMovedIn,
+  applyHeld, DAEMON_POLICY, astGrepOwner, formatV2Finding as formatFinding, HELD_FILE, heldMain, type Laid, laidAtInit, laidBy, type LaidPin, laidPinProblem,
+  type MovedIn, movedInProblem, oxOwner, provenLaid, readLaid, runV2, tsconfigProblems, type V2Finding as Finding, validLaidPin, validMovedIn,
 } from '../gates/index.ts';
 import { fileURLToPath } from 'node:url';
 import { isRecord, nativeTsc, parseJson, readJsonOrNull, sha256, strings } from '../contract/contract.api.ts';
@@ -59,6 +59,8 @@ export interface KitParams {
   readonly repoSize?: RepoSize;
   readonly movedIn?: readonly MovedIn[]; // Folders that arrived with old faults: gates.held.json holds those, and only shrinks.
   readonly skills?: readonly string[]; // Kit skills this repo uses: one line each in AGENTS.md, printed by `siso-kit skill <name>`.
+  readonly laid?: LaidPin; // The list of files a generator laid here (packages/gates/laid.ts): only init and `laid` write it.
+  readonly guide?: 'own'; // AGENTS.md was here before the kit: it stays the repo's own, and the kit holds only its section of it.
   readonly proofsOff?: string; // Why this repo has no proof.features.json: prove passes without one only on this reason.
 }
 const validReason = (v: unknown): v is string => typeof v === 'string' && v.trim().length > 0;
@@ -66,7 +68,21 @@ const validReason = (v: unknown): v is string => typeof v === 'string' && v.trim
 export const NO_PROOFS_YET = 'no proof.features.json when the kit stamped or synced this repo: list features there, then delete this';
 const PROOFS = 'proof.features.json';
 const isProtectedPath = (x: unknown): x is string => typeof x === 'string' && /^[\w.-][^\s#\\:]*$/.test(x) && !x.split('/').includes('..');
-export interface Stamp { readonly path: string; readonly body: string; readonly mode?: number }
+/** `section`: the body is the kit's part of a file that is otherwise the repo's own, from its first marker to its last. */
+export interface Stamp { readonly path: string; readonly body: string; readonly mode?: number; readonly section?: true }
+const SECTION = { open: '<!-- siso-kit: from here to the end mark is the kit\'s, written by sync -->', close: '<!-- siso-kit: end -->' } as const;
+/** Where the kit's section stands in a file; two sections count as one long one, which is then not the kit's text. */
+const sectionAt = (text: string): readonly [number, number] | null => {
+  const from = text.indexOf(SECTION.open), to = text.lastIndexOf(SECTION.close);
+  return from < 0 || to < from ? null : [from, to + SECTION.close.length];
+};
+/** The kit's part of a stamped file as it is on disk, or null when it is not there. */
+function onDisk(dir: string, s: Stamp): string | null {
+  const p = join(dir, s.path), text = existsSync(p) ? readFileSync(p, 'utf8') : null;
+  if (text === null || s.section === undefined) return text;
+  const at = sectionAt(text);
+  return at && text.slice(...at);
+}
 export interface KitLock {
   readonly schema: string; readonly kitVersion: string; readonly kitRoot: string; readonly bedrock: string; readonly bedrockRef: string;
   readonly params: KitParams; readonly files: Readonly<Record<string, string>>;
@@ -159,7 +175,7 @@ ${runner}    timeout-minutes: 20
           path: .bedrock/node_modules
           key: bedrock-nm-\${{ runner.os }}-\${{ runner.arch }}-${ref}
       - if: steps.bedrock_store.outputs.hit != 'true' && steps.bedrock_cache.outputs.cache-hit != 'true'
-        run: cd .bedrock && npm ci --ignore-scripts && npm rebuild @ast-grep/cli
+        run: cd .bedrock && npm ci --ignore-scripts && npm rebuild @ast-grep/cli && node bin/siso-one-pass.ts fetch
       # Our own runner keeps it for the next check, before any code of this repo runs. Hosted runners cannot write there.
       # A full disk, or another check that was faster, only means this one keeps nothing. What nobody used for a day goes,
       # but never the four used last; so does half a copy that a cancelled check left behind.
@@ -236,6 +252,8 @@ export function kitFiles(p: KitParams, bedrockRef: string): Stamp[] {
   if (movedIn.length) owned.add(HELD_FILE);
   const heldNote = movedIn.length ? `- Old findings of ${movedIn.map((m) => m.dir).join(', ')} are held in ${HELD_FILE}, which only goes down:
   \`node .agents/siso-kit.ts held . --lower\`.\n` : '';
+  const laidNote = p.laid ? `- The files ${p.laid.list} lists are ${laidBy(p.laid)}'s. While nobody changes one, the rules about how code is written leave it out.
+  After its own update: \`node .agents/siso-kit.ts laid . --generator <its folder>\`.\n` : '';
   const own = [...new Set(p.protectedPaths)].filter(path => !owned.has(path));
   const ownerLines = (paths: Iterable<string>): string => Array.from(paths, path => `${('/' + path).padEnd(20)} ${owners}`).join('\n');
   const repoOwned = own.length ? `\n# This repo's own protected paths (kit.lock params.protectedPaths).\n${ownerLines(own)}\n` : '';
@@ -243,8 +261,7 @@ export function kitFiles(p: KitParams, bedrockRef: string): Stamp[] {
     exclude: [...EXCLUDE], layout: { slices: ['packages/*'], processRoots: [], sharedRoots: ['packages/*'] },
     liveHosts: [...p.liveHosts], trunks: [...p.trunks], exemptions: { max: 0 }, prodEntrypoints: p.prodEntrypoints,
   };
-  return [
-    { path: 'AGENTS.md', body: `# ${p.name}
+  const page = `${p.guide === 'own' ? "## Bedrock's Agent Kit" : `# ${p.name}`}
 
 Stamped by siso-kit (role: ${p.role}). Kit-owned files are listed in kit.lock and doctor holds each one byte-equal
 to the kit's canonical render: change them in the kit and run \`node .agents/siso-kit.ts sync .\`, never by hand.
@@ -261,7 +278,10 @@ to the kit's canonical render: change them in the kit and run \`node .agents/sis
 - This repo's own map (modules, owners, routes) is [MAP.md](MAP.md): repo-owned, never written by the kit. Its own
   gates vocabulary (slices, process roots, money and role words, frozen lists) is gates.local.json, merged on top of
   gates.config.json; it may only add or tighten.
-${heldNote}${skillIndex(KIT_ROOT, p.skills ?? [])}` },
+${heldNote}${laidNote}${skillIndex(KIT_ROOT, p.skills ?? [])}`;
+  return [
+    p.guide === 'own' ? { path: 'AGENTS.md', body: `${SECTION.open}
+${page}${SECTION.close}`, section: true } : { path: 'AGENTS.md', body: page },
     { path: 'CLAUDE.md', body: '@AGENTS.md\n' },
     { path: '.gitattributes', body: '* text=auto eol=lf\n' },
     // .siso/* and not .siso/: git cannot re-include a file under an ignored directory, and siso-kit-sync-safe's baseline is committed
@@ -314,13 +334,15 @@ export function readLock(dir: string): KitLock | string {
     hashes[k] = v;
   }
   const str = (k: string): string => (typeof raw[k] === 'string' ? raw[k] : '');
-  const { prodEntrypoints, protectedPaths, ciMode, verifyTriggers, strictWorkflows, allowedWorkflows, repoSize, movedIn, proofsOff, skills } = p;
+  const { prodEntrypoints, protectedPaths, ciMode, verifyTriggers, strictWorkflows, allowedWorkflows, repoSize, movedIn, laid, guide, proofsOff, skills } = p;
   if (ciMode !== undefined && (!isCiMode(ciMode) || verifyTriggers !== undefined)) return `${LOCK}: invalid params.ciMode or conflicting triggers`;
   if (verifyTriggers !== undefined && verifyTriggers !== 'push-only') return `${LOCK}: invalid params.verifyTriggers (expected push-only)`;
   if (strictWorkflows !== undefined && typeof strictWorkflows !== 'boolean') return `${LOCK}: invalid params.strictWorkflows (expected boolean)`;
   if (allowedWorkflows !== undefined && !validEntries(allowedWorkflows)) return `${LOCK}: invalid params.allowedWorkflows`;
   if (repoSize !== undefined && !validRepoSize(repoSize)) return `${LOCK}: params.repoSize needs positive integer bytes and a non-empty reason`;
   if (movedIn !== undefined && !validMovedIn(movedIn)) return `${LOCK}: ${movedInProblem(movedIn) ?? ''}`;
+  if (laid !== undefined && !validLaidPin(laid)) return `${LOCK}: ${laidPinProblem(laid) ?? ''}`;
+  if (guide !== undefined && guide !== 'own') return `${LOCK}: invalid params.guide (expected own)`;
   if (proofsOff !== undefined && !validReason(proofsOff)) return `${LOCK}: params.proofsOff needs a reason (a non-empty string)`;
   const badSkills = skills === undefined ? null : skillsProblem(KIT_ROOT, skills);
   if (badSkills !== null) return `${LOCK}: ${badSkills}`;
@@ -340,6 +362,8 @@ export function readLock(dir: string): KitLock | string {
       ...(allowedWorkflows === undefined ? {} : { allowedWorkflows }),
       ...(repoSize === undefined ? {} : { repoSize }),
       ...(movedIn === undefined ? {} : { movedIn }),
+      ...(laid === undefined ? {} : { laid }),
+      ...(guide === undefined ? {} : { guide }),
       ...(skills === undefined ? {} : { skills: strings(skills) }),
       ...(proofsOff === undefined ? {} : { proofsOff }),
     },
@@ -353,7 +377,9 @@ function writeLock(dir: string, lock: Omit<KitLock, 'schema' | 'files'>, stamps:
 function write(dir: string, s: Stamp): void {
   const p = join(dir, s.path);
   mkdirSync(dirname(p), { recursive: true });
-  writeFileSync(p, s.body);
+  const text = s.section && existsSync(p) ? readFileSync(p, 'utf8') : null, at = text === null ? null : sectionAt(text);
+  if (text === null) writeFileSync(p, s.body);
+  else writeFileSync(p, at ? text.slice(0, at[0]) + s.body + text.slice(at[1]) : `${text.trimEnd()}\n\n${s.body}\n`);
   if (s.mode !== undefined) chmodSync(p, s.mode);
 }
 const HOME_PATH_RE = /(?:^|\/)(?:home|Users)\/[A-Za-z0-9._-]+/;
@@ -373,6 +399,8 @@ function writeLocalKitRoot(dir: string, target: string): void {
 }
 /** HEAD of `dir` when it is its own git checkout (the launcher pins the same thing), else ''. */
 const gitHead = (dir: string): string => {
+  const read = gitHeadOf(dir); // from git's own files, so a stamp starts no process
+  if (read !== null && /^[0-9a-f]{40}$/.test(read)) return read;
   const top = spawnSync('git', ['-C', dir, 'rev-parse', '--show-toplevel'], { encoding: 'utf8' });
   if (top.status !== 0 || realpathSync(top.stdout.trim()) !== realpathSync(dir)) return '';
   const r = spawnSync('git', ['-C', dir, 'rev-parse', 'HEAD'], { encoding: 'utf8' });
@@ -412,7 +440,9 @@ export function init(dir: string, params: KitParams, opts: InitOptions = {}): st
   if (!validEntries(entries) || !validEntries(params.prodEntrypoints ?? [])) throw new Error('invalid prodEntrypoints');
   const roots = [...new Set([...entries, ...(params.prodEntrypoints ?? [])])];
   const proofs = params.proofsOff !== undefined || existsSync(join(dir, PROOFS)) ? {} : { proofsOff: NO_PROOFS_YET };
-  const stamp = { ...params, ...(roots.length ? { prodEntrypoints: roots } : {}), ...proofs };
+  const laid = laidAtInit(dir), guide = join(dir, 'AGENTS.md'), mine = existsSync(guide) && readFileSync(guide, 'utf8').trim() !== '';
+  const stamp: KitParams = { ...params, ...(roots.length ? { prodEntrypoints: roots } : {}),
+    ...(laid ? { laid } : {}), ...(mine ? { guide: 'own' } : {}), ...proofs };
   const kit = kitFiles(stamp, bedrockRef);
   for (const s of kit) write(dir, s);
   const seeded = seedFiles(params.name, opts.starter, params.movedIn).filter((s) => !existsSync(join(dir, s.path)));
@@ -421,8 +451,8 @@ export function init(dir: string, params: KitParams, opts: InitOptions = {}): st
   const portableBedrock = HOME_PATH_RE.test(bedrock) || isAbsolute(bedrock) ? portableKitRef(dir, bedrock) : bedrock;
   writeLock(dir, { kitVersion: kitVersion(), kitRoot: portableRoot, bedrock: portableBedrock, bedrockRef, params: stamp }, kit);
   writeLocalKitRoot(dir, KIT_ROOT);
-  const inside = spawnSync('git', ['-C', dir, 'rev-parse', '--is-inside-work-tree'], { encoding: 'utf8' });
-  if (opts.git !== false && inside.status !== 0) spawnSync('git', ['-C', dir, 'init', '-q', '-b', 'main'], { encoding: 'utf8' });
+  const inRepo = (): boolean => spawnSync('git', ['-C', dir, 'rev-parse', '--is-inside-work-tree'], { encoding: 'utf8' }).status === 0;
+  if (opts.git !== false && !inRepo()) spawnSync('git', ['-C', dir, 'init', '-q', '-b', 'main'], { encoding: 'utf8' });
   return [...kit, ...seeded].map((s) => s.path).concat(LOCK);
 }
 
@@ -447,19 +477,18 @@ function repin(dir: string, from: string, to: string, owned: ReadonlySet<string>
     return true;
   });
 }
-export function sync(dir: string, force = false, skills?: readonly string[]): SyncReport {
+export function sync(dir: string, force = false, skills?: readonly string[], laid?: LaidPin): SyncReport {
   const current = readLock(dir);
   if (typeof current === 'string') throw new Error(current);
   const badSkills = skills === undefined ? null : skillsProblem(KIT_ROOT, skills);
   if (badSkills !== null) throw new Error(badSkills);
-  const lock = skills === undefined ? current : { ...current, params: { ...current.params, skills } };
+  const lock = { ...current, params: { ...current.params, ...(skills ? { skills } : {}), ...(laid ? { laid } : {}) } };
   const report: SyncReport = { updated: [], unchanged: [], kept: [], removed: [], left: [], repinned: [] };
   // sync re-pins: the stamped launcher refuses any kit whose commit is not kit.lock's bedrockRef, so keeping in step records this kit's HEAD.
   const bedrockRef = gitHead(KIT_ROOT) || lock.bedrockRef;
   const kit = kitFiles(lock.params, bedrockRef);
   for (const s of kit) {
-    const p = join(dir, s.path);
-    const have = existsSync(p) ? sha256(readFileSync(p)) : null;
+    const text = onDisk(dir, s), have = text === null ? null : sha256(text);
     if (have === sha256(s.body)) report.unchanged.push(s.path);
     else if (have !== null && have !== lock.files[s.path] && !force) report.kept.push(s.path);
     else { write(dir, s); report.updated.push(s.path); }
@@ -514,11 +543,14 @@ export function kitFindings(dir: string, lock: KitLock): Finding[] {
   }
   for (const s of kit) {
     const want = sha256(s.body);
-    const p = join(dir, s.path);
-    if (!existsSync(p)) out.push(finding('kit/missing', s.path, 1, `${s.path} is kit-owned and missing.`, 'run node .agents/siso-kit.ts sync .'));
-    else {
-      const have = readFileSync(p, 'utf8');
-      if (sha256(have) !== want) out.push(finding('kit/drift', s.path, firstDiffLine(have, s.body), `${s.path} differs from the kit's canonical body (first at this line).`, 'kit-owned files change in the kit, then sync; run node .agents/siso-kit.ts sync . --force to restore it.'));
+    const have = onDisk(dir, s);
+    if (have === null) out.push(finding('kit/missing', s.path, 1,
+      `${s.section ? `the kit's section of ${s.path}` : s.path} is kit-owned and missing.`, 'run node .agents/siso-kit.ts sync .'));
+    else if (sha256(have) !== want) {
+      const above = s.section ? readFileSync(join(dir, s.path), 'utf8').split(SECTION.open)[0]?.split('\n').length ?? 1 : 1;
+      out.push(finding('kit/drift', s.path, above - 1 + firstDiffLine(have, s.body),
+        `${s.path} differs from the kit's canonical body (first at this line).`,
+        'kit-owned files change in the kit, then sync; run node .agents/siso-kit.ts sync . --force to restore it.'));
     }
     if (lock.files[s.path] !== want) {
       out.push(finding('kit/lock-forged', LOCK, lineOf(lockText, `"${s.path}"`), `${LOCK} records ${lock.files[s.path]?.slice(0, 12) ?? 'nothing'}… for ${s.path}; the kit's canonical body hashes to ${want.slice(0, 12)}….`, 'kit.lock is written by the kit only: restore it with sync; a hand-written hash is the second half of the two-edit forgery.'));
@@ -744,7 +776,7 @@ export function foldTwins(found: readonly Finding[]): Finding[] {
   return [...kept.values()];
 }
 /** Every finding, before the held list and before twins are folded. */
-async function rawFindings(dir: string, opts: DoctorOptions): Promise<Finding[]> {
+async function rawFindings(dir: string, opts: DoctorOptions, laid: Laid): Promise<Finding[]> {
   const env = opts.env ?? process.env;
   const today = opts.today ?? env["SISO_TODAY"] ?? new Date().toISOString().slice(0, 10);
   const bedrock = opts.toolRoot ?? KIT_ROOT;
@@ -773,7 +805,8 @@ async function rawFindings(dir: string, opts: DoctorOptions): Promise<Finding[]>
     const text = readFileSync(join(dir, f), "utf8");
     if (/^\s*export\s+(?:async\s+)?function\s+lexJs\b/m.test(text)) out.push(finding("kit/one-lexer", f, lineOf(text, "lexJs"), `${f} defines a lexer.`, "use siso-bedrock's packages/scan; never a copy."));
   }
-  out.push(...v2.findings, ...(sg ?? v2.kitAstGrep), ...runStaticGoldChecks(dir, today), ...goldNotConfigured(dir, v2.allVisible));
+  out.push(...v2.findings, ...(sg ?? v2.kitAstGrep), ...runStaticGoldChecks(dir, today),
+    ...goldNotConfigured(dir, v2.allVisible.filter((f) => !laid.given(f))));
   const goldCfg = readGoldConfig(dir);
   if (goldCfg.sql || goldCfg.ci || goldCfg.api || goldCfg.ui || goldCfg.formal || (goldCfg.csp && goldCfg.csp.length > 0)) {
     const gr = await runGoldGate(dir, { today, env });
@@ -783,13 +816,17 @@ async function rawFindings(dir: string, opts: DoctorOptions): Promise<Finding[]>
   }
   return out;
 }
-export interface DoctorReport { readonly findings: Finding[]; readonly held: number; readonly beside: string; readonly heldLines: readonly string[] }
-/** Doctor with the moved-in folders' held findings taken out and counted (packages/gates/held.ts). */
+export interface DoctorReport {
+  readonly findings: Finding[]; readonly held: number; readonly beside: string; readonly heldLines: readonly string[];
+  /** What a generator laid here, and the findings left out because of it (packages/gates/laid.ts). */
+  readonly laid: Laid; readonly notOurs: readonly Finding[];
+}
+/** Doctor without the findings on files a generator laid, and with the moved-in folders' held findings taken out and counted (packages/gates/held.ts). */
 export async function doctorReport(dir: string, opts: DoctorOptions = {}): Promise<DoctorReport> {
-  const old = applyHeld(dir, await rawFindings(dir, opts));
-  const findings = foldTwins([...old.findings, ...old.problems])
+  const laid = readLaid(dir), { own, out } = laid.split(await rawFindings(dir, opts, laid)), old = applyHeld(dir, own);
+  const findings = foldTwins([...laid.problems, ...old.findings, ...old.problems])
     .toSorted((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.rule.localeCompare(b.rule));
-  return { findings, held: old.held, beside: old.beside, heldLines: old.lines };
+  return { findings, held: old.held, beside: old.beside, heldLines: old.lines, laid, notOurs: foldTwins(out) };
 }
 export const doctor = async (dir: string, opts: DoctorOptions = {}): Promise<Finding[]> => (await doctorReport(dir, opts)).findings;
 
@@ -906,10 +943,10 @@ const isProdSource = (f: string): boolean => /\.(?:ts|tsx|js|mjs)$/.test(f)
   && !/\.(?:test|spec)\.[cm]?[jt]sx?$/.test(f)
   && !/(?:^|\/)(?:fixtures|node_modules|\.out|scratch)\//.test(f);
 /** Only libraries and explicit opt-outs can omit production entrypoints. */
-function missingProdEntrypoints(dir: string, cfg: unknown, localCfg: unknown): Finding[] {
+function missingProdEntrypoints(dir: string, cfg: unknown, localCfg: unknown, laid: Laid): Finding[] {
   if ((isRecord(cfg) && cfg['allowNoProdEntrypoints'] === true) || (isRecord(localCfg) && localCfg['allowNoProdEntrypoints'] === true)) return [];
-  const tracked = repoFiles(dir);
-  const files = (tracked.length > 0 ? tracked : walk(dir)).filter((f) => APP_ENTRY_DIRS.some((d) => f.startsWith(`${d}/`)) && isProdSource(f));
+  const files = repoFiles(dir)
+    .filter((f) => APP_ENTRY_DIRS.some((d) => f.startsWith(`${d}/`)) && isProdSource(f) && !laid.given(f));
   if (files.length === 0) return [];
   const shown = files.slice(0, 3).join(', ');
   const msg = `${files.length} production source file(s) (${shown}${files.length > 3 ? ', ...' : ''}) under ${APP_ENTRY_DIRS.join('/, ')}/ `
@@ -925,7 +962,7 @@ export function runClientRealityChecks(dir: string, opts: DoctorOptions = {}): F
     ...(isRecord(cfg) ? strings(cfg['prodEntrypoints']) : []),
     ...(isRecord(localCfg) ? strings(localCfg['prodEntrypoints']) : []),
   ])];
-  if (entrypoints.length === 0) return missingProdEntrypoints(dir, cfg, localCfg);
+  if (entrypoints.length === 0) return missingProdEntrypoints(dir, cfg, localCfg, readLaid(dir));
   const env = opts.env ?? process.env;
   const today = opts.today ?? env['SISO_TODAY'] ?? new Date().toISOString().slice(0, 10);
   const tracked = repoFiles(dir);
@@ -966,6 +1003,7 @@ export interface VerifyOptions extends DoctorOptions {
 }
 export interface VerifyResult {
   readonly ok: boolean; readonly typecheck: boolean; readonly lint: boolean; readonly findings: readonly Finding[]; readonly heldLines: readonly string[];
+  readonly laidLine: string;
   readonly tests: { readonly code: number | null; readonly out: string };
 }
 export async function verify(dir: string, opts: VerifyOptions = {}): Promise<VerifyResult> {
@@ -974,10 +1012,14 @@ export async function verify(dir: string, opts: VerifyOptions = {}): Promise<Ver
     tcTask, lintAsync(dir, KIT_ROOT), doctorReport(dir, opts),
     Promise.resolve().then(() => runClientRealityChecks(dir, opts)),
   ]);
-  const allDoc = [...doc.findings, ...reality, ...oldBugsFor(dir, opts.env, opts.noTest)];
+  const real = doc.laid.split(reality), linted = doc.laid.split(lt.findings);
+  const allDoc = [...doc.findings, ...real.own, ...oldBugsFor(dir, opts.env, opts.noTest)];
+  // A linter that failed on laid files alone has nothing against this repo; one that could not run names no laid file.
+  const lintOk = lt.ok || (linted.out.length > 0 && !linted.own.some((f) => f.severity === 'error'));
   const tests = opts.noTest ? { code: 0, out: '' } : runTests(dir, testArgs(dir));
-  return { ok: tc.ok && lt.ok && allDoc.length === 0 && tests.code === 0, typecheck: tc.ok, lint: lt.ok, heldLines: doc.heldLines, tests,
-    findings: [...tc.findings, ...foldTwins([...lt.findings, ...allDoc])] };
+  const laidLine = doc.laid.line(foldTwins([...linted.out, ...doc.notOurs, ...real.out]));
+  return { ok: tc.ok && lintOk && allDoc.length === 0 && tests.code === 0, typecheck: tc.ok, lint: lintOk, heldLines: doc.heldLines, laidLine, tests,
+    findings: [...tc.findings, ...foldTwins([...linted.own, ...allDoc])] };
 }
 
 const print = (findings: readonly Finding[]): void => { for (const f of findings) process.stdout.write(`${formatFinding(f)}\n`); };
@@ -986,7 +1028,11 @@ export async function main(argv: readonly string[]): Promise<number> {
   if (argv[0] === 'tools') return toolchainMain(argv.slice(1));
   if (argv[0] === 'skill') return skillMain(KIT_ROOT, argv.slice(1));
   if (argv[0] === 'old-bugs') return oldBugsMain(argv.slice(1), formatFinding);
-  if (argv[0] === 'held') { const dir = resolve(argv[1] ?? '.'); return heldMain(dir, argv[2], () => rawFindings(dir, {})); }
+  if (argv[0] === 'held') {
+    const dir = resolve(argv[1] ?? '.');
+    const laid = readLaid(dir);
+    return heldMain(dir, argv[2], async () => laid.split(await rawFindings(dir, {}, laid)).own);
+  }
   if (argv[0] === 'ci') return ciMain(argv.slice(1), { kitRoot: KIT_ROOT });
   const dd = argv.indexOf('--');
   const head = dd >= 0 ? argv.slice(0, dd) : [...argv];
@@ -995,7 +1041,8 @@ export async function main(argv: readonly string[]): Promise<number> {
   try {
     parsed = parseArgs({ args: head, allowPositionals: true, options: {
       name: { type: 'string' }, role: { type: 'string', default: 'client' }, 'live-hosts': { type: 'string', default: '' }, trunks: { type: 'string', default: '' },
-      owners: { type: 'string', default: '' }, skills: { type: 'string' }, 'no-git': { type: 'boolean', default: false }, force: { type: 'boolean', default: false }, json: { type: 'boolean', default: false },
+      owners: { type: 'string', default: '' }, skills: { type: 'string' }, generator: { type: 'string' },
+      'no-git': { type: 'boolean', default: false }, force: { type: 'boolean', default: false }, json: { type: 'boolean', default: false },
       'ci-mode': { type: 'string' }, 'verify-live': { type: 'boolean', default: false }, today: { type: 'string' },
       'no-typecheck': { type: 'boolean', default: false }, 'no-test': { type: 'boolean', default: false },
       sql: { type: 'boolean', default: false }, ci: { type: 'boolean', default: false }, license: { type: 'boolean', default: false },
@@ -1007,10 +1054,10 @@ export async function main(argv: readonly string[]): Promise<number> {
     return 2;
   }
   const { values: v, positionals: [cmd, target, sub] } = parsed;
-  const COMMANDS = ['init', 'sync', 'doctor', 'laws', 'typecheck', 'verify', 'strict-test-assert', 'prove', 'gold'];
+  const COMMANDS = ['init', 'sync', 'doctor', 'laid', 'laws', 'typecheck', 'verify', 'strict-test-assert', 'prove', 'gold'];
   if (!cmd || !target || !COMMANDS.includes(cmd)) {
     process.stderr.write('usage: siso-kit.ts init|sync|doctor|laws|typecheck|verify|gold|prove <dir> ... '
-      + '| old-bugs <dir> [--only ID] | held <dir> --init|--lower | skill [name]\n');
+      + '| old-bugs <dir> [--only ID] | held <dir> --init|--lower | laid <dir> --generator <folder> | skill [name]\n');
     return 2;
   }
   const dir = resolve(target);
@@ -1039,6 +1086,14 @@ export async function main(argv: readonly string[]): Promise<number> {
           + ' delete it if nothing uses it\n');
       }
       return r.kept.length ? 1 : 0;
+    }
+    if (cmd === 'laid') {
+      if (!v.generator) { process.stderr.write('laid needs --generator <folder of the generator that made this repo>\n'); return 2; }
+      const pin = provenLaid(dir, resolve(v.generator));
+      if (typeof pin === 'string') { process.stdout.write(`laid: refused: ${pin}\n`); return 1; }
+      sync(dir, false, undefined, pin);
+      process.stdout.write(`laid: ${laidBy(pin)} ${pin.version} laid ${pin.files} files again, each as listed; ${LOCK} pins that list\n`);
+      return 0;
     }
     if (cmd === 'laws') {
       const broken = checkLaws(dir);
@@ -1077,13 +1132,14 @@ export async function main(argv: readonly string[]): Promise<number> {
       return r.exit;
     }
     if (cmd === 'doctor') {
-      const { findings: f, held, beside, heldLines } = await doctorReport(dir, opts);
+      const { findings: f, held, beside, heldLines, laid, notOurs } = await doctorReport(dir, opts), laidLine = laid.line(notOurs);
       const lock = readLock(dir), off = typeof lock === 'string' ? [] : switchedOff(dir, lock);
-      if (v.json) process.stdout.write(`${JSON.stringify({ ok: f.length === 0, findings: f, switchedOff: off, ...(held ? { held } : {}) }, null, 2)}\n`);
+      const extra = { ...(held ? { held } : {}), ...(laidLine ? { notOurs: laidLine } : {}) };
+      if (v.json) process.stdout.write(`${JSON.stringify({ ok: f.length === 0, findings: f, switchedOff: off, ...extra }, null, 2)}\n`);
       else {
         print(f);
         for (const line of off) process.stdout.write(`switched off: ${line}\n`);
-        for (const line of heldLines) process.stdout.write(`${line}\n`);
+        for (const line of [...heldLines, ...(laidLine ? [laidLine] : [])]) process.stdout.write(`${line}\n`);
         const clean = `doctor: kit files canonical, laws hold, one lexer, locks hold, gates-v2 T3${beside}, ast-grep-v2 clean\n`;
         process.stdout.write(f.length ? `doctor: ${f.length} finding(s)${beside}\n` : clean);
       }
@@ -1091,7 +1147,7 @@ export async function main(argv: readonly string[]): Promise<number> {
     }
     const r = await verify(dir, { ...opts, noTypecheck: v['no-typecheck'], noTest: v['no-test'] });
     print(r.findings);
-    for (const line of r.heldLines) process.stdout.write(`${line}\n`);
+    for (const line of [...r.heldLines, ...(r.laidLine ? [r.laidLine] : [])]) process.stdout.write(`${line}\n`);
     // The last lines are only the counts, so the failing tests are named first.
     if (r.tests.code !== 0) process.stdout.write(`${[...tapFailures(r.tests.out), ...r.tests.out.trim().split('\n').slice(-6)].join('\n')}\n`);
     const tests = /strict-test-assert: (GREEN|RED) \(([^)]*)\)/.exec(r.tests.out);

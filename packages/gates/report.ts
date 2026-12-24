@@ -30,7 +30,7 @@ export function formatText(r: CheckResult, cwd: string, limit = 200): string {
   if (r.write) lines.push(r.write.written ? 'baseline written' : `baseline NOT written (shrink-only):\n  ${r.write.refused.slice(0, 20).join('\n  ')}`);
   if (r.comparison.improved) lines.push(`${r.comparison.improved} baseline entr${r.comparison.improved === 1 ? 'y' : 'ies'} can shrink: run with --write-baseline`);
   lines.push(`frozen: ${r.frozenFiles} file(s), ${r.frozenSkipped} rewrite finding(s) skipped`);
-  lines.push(`${r.exitCode ? 'FAIL' : 'PASS'}: ${r.scan.files.length} files scanned in ${r.timings.scanMs} ms (${r.timings.workers} workers), gates ${r.timings.gatesMs} ms, total ${r.timings.totalMs} ms`);
+  lines.push(`${r.exitCode ? 'FAIL' : 'PASS'}: ${r.scan.files.length} files scanned in ${r.timings.scanMs} ms, gates ${r.timings.gatesMs} ms, total ${r.timings.totalMs} ms`);
   return lines.join('\n');
 }
 

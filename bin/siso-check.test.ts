@@ -306,6 +306,8 @@ test('the real tsc-rs is red on a planted type error', (t) => {
 test('every step runs with TZ=UTC, NODE_COMPILE_CACHE, knip cache, and without the parent test context', async (t) => {
   assert.equal(stepEnv({ TZ: 'Asia/Ho_Chi_Minh', NODE_TEST_CONTEXT: 'child' })['TZ'], 'UTC');
   assert.equal(stepEnv({ NODE_TEST_CONTEXT: 'child' })['NODE_TEST_CONTEXT'], undefined);
+  assert.equal(stepEnv({ NODE_TEST_CONTEXT: 'child' })['SISO_LIVE_OFF'], '1', 'a step of a test is not answered from memory');
+  assert.equal(stepEnv({})['SISO_LIVE_OFF'], undefined);
   assert.ok((stepEnv({})['NODE_COMPILE_CACHE'] ?? '').length > 0, 'sets NODE_COMPILE_CACHE by default');
   assert.equal(stepEnv({ NODE_OPTIONS: '--own' }, '--fast')['NODE_OPTIONS'], '--own --fast');
   const knip = allSteps(KIT_ROOT).find((s) => s.name === 'knip');

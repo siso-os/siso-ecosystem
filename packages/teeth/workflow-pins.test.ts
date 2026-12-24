@@ -17,7 +17,7 @@ test('an edit that makes a job do less names the job, however it is written', ()
     ['mutants', 'a second --base', 'opts=()', 'opts=(--base HEAD)'],
     ['mutants', 'one mutant', 'opts=()', 'opts=(--max-mutants 1)'],
     ['mutants', 'a base that changes nothing', /(\n  mutants:[\s\S]*?DIFF_BASE: )[^\n]*/, '$1HEAD'],
-    ['mutation-score', 'no wait for the shares', '    needs: [plan, mutants]\n', '    needs: [plan]\n'],
+    ['certified', 'no wait for the shares', ' tests, mutants, ', ' tests, '],
     ['fast', 'no walls', /          npm run typecheck & pids\+=\(\$!\)\n/, ''],
     ['tests', 'the matrix spelled another way', `      - run: ${SHARD}`,
       `      - run: |\n          : <<'E'\n          shard: [1/3, 2/3, 3/3]\n          E\n          ${SHARD}`],
@@ -25,7 +25,7 @@ test('an edit that makes a job do less names the job, however it is written', ()
     ['proofs', 'fewer shares', 'shard: [1/5, 2/5, 3/5, 4/5, 5/5]', 'shard: [1/5]'],
     ['certify-pass-k', 'one run, not three', 'run: [1, 2, 3]', 'run: [1]'],
     ['certify-pass-k', 'two files, not all', 'siso-pass-k.ts --k 1 ', 'siso-pass-k.ts --cmd "node --test a.test.ts" --k 1 '],
-    ['certified', 'a verdict without an exit', /(proofs is '\$PROOFS_RESULT'"\n) +exit 1\n/, '$1'],
+    ['certified', 'a verdict without an exit', "is '${pair#*:}'\"; exit 1; }", "is '${pair#*:}'\"; }"],
     ['certify-audit', 'one seed, not 2,000', '--runs 2000', '--runs 1'],
   ];
   for (const [job, name, from, to] of attacks) {

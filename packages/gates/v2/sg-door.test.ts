@@ -1,0 +1,69 @@
+// `siso-ast-grep.ts scan` finds what `ast-grep scan` finds with the same words, or lets it read everything.
+//   TZ=UTC node --test packages/gates/v2/sg-door.test.ts
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { test, type TestContext } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { resolveBin } from './lint-owners.ts';
+import { toRead } from './sg-door.ts';
+
+const KIT = fileURLToPath(new URL('../../../', import.meta.url)), DOOR = join(KIT, 'packages/gates/bin/siso-ast-grep.ts');
+const BAD = 'try { go(); } catch { }\n', GOOD = 'export const a = 1;\n', CONFIG = ['-c', join(KIT, 'sgconfig.yml')];
+function repoOf(t: TestContext, files: Readonly<Record<string, string>>): string {
+  const dir = mkdtempSync(join(tmpdir(), 'sg-door-'));
+  t.after(() => { rmSync(dir, { recursive: true, force: true }); });
+  for (const [f, text] of Object.entries(files)) { mkdirSync(dirname(join(dir, f)), { recursive: true }); writeFileSync(join(dir, f), text); }
+  execFileSync('git', ['init', '-q'], { cwd: dir });
+  execFileSync('git', ['add', '-A', '-f'], { cwd: dir });
+  return dir;
+}
+const TREE = { '.gitignore': 'built\n', 'src/bad.ts': BAD, 'src/good.ts': GOOD, 'src/page.html': `<script lang="ts">${BAD}</script>\n`, 'src/notes.md': BAD,
+  'src/old.mjs': BAD, 'src/view.jsx': BAD, 'src/fixtures/a.ts': BAD, 'src/.hidden/a.ts': BAD, 'built/a.ts': BAD, 'src/built/a.ts': BAD, 'other/bad.ts': BAD };
+const same = (cwd: string, args: readonly string[]): string => {
+  const run = (bin: string, ...first: string[]) => spawnSync(bin, [...first, 'scan', ...args], { cwd, encoding: 'utf8' });
+  const itself = run(resolveBin(KIT, 'ast-grep')), door = run(process.execPath, DOOR), lines = (s: string): string[] => s.split('\n').toSorted();
+  assert.deepEqual([door.status, lines(door.stdout)], [itself.status, lines(itself.stdout)], args.join(' '));
+  return /siso-ast-grep: (.*)/.exec(door.stderr)?.[1] ?? door.stderr;
+};
+
+test('the same words give the same findings and the same exit code, from fewer files', (t) => {
+  const cwd = repoOf(t, TREE), short = ['--report-style', 'short'];
+  assert.match(same(cwd, [...CONFIG, ...short, '--globs', '!**/fixtures/**', 'src', 'other']), /^5 of 7 file/);
+  assert.match(same(cwd, [...CONFIG, ...short]), /^6 of 8 file/);
+  assert.match(same(cwd, ['src/good.ts', ...CONFIG, ...short, 'src/bad.ts', 'src/fixtures/a.ts', '--globs', '!**/fixtures/**']), /^2 of 3 file/);
+  assert.match(same(cwd, [...CONFIG, 'src/good.ts']), /^0 of 1 file/);
+});
+
+test('what it does not know is all for ast-grep to read, and it says what that was', async (t) => {
+  const cwd = repoOf(t, TREE), why = async (...args: string[]): Promise<string> => { const r = await toRead(cwd, args); return 'why' in r ? r.why : 'known'; };
+  for (const [args, said] of [
+    [[...CONFIG, '--json', 'src'], /^--json/], [[...CONFIG, '--globs', '*.ts', 'src'], /^--globs/], [[...CONFIG, 'src/.hidden'], /hidden folder/],
+    [[...CONFIG, 'src/built'], /ignored folder/], [[...CONFIG, 'gone.ts'], /^gone\.ts is no file/], [[...CONFIG, '..'], /^\.\. is no/],
+  ] as const) {
+    assert.match(await why(...args), said);
+    if (args.at(-1) !== '..') assert.match(same(cwd, args), /^ast-grep reads everything: /);
+  }
+  mkdirSync(join(cwd, 'rules'));
+  writeFileSync(join(cwd, 'rules/a.yml'), 'id: a\nlanguage: typescript\nseverity: error\nmessage: a\nrule:\n  pattern: go()\n');
+  const js = 'languageGlobs:\n  typescript: ["*.mjs", "*.cjs", "*.js", "*.mts", "*.cts"]\n', own = 'ruleDirs:\n  - rules\n';
+  for (const [text, said] of [[own + js, /^known$/], [own, /JavaScript/], [js, /no ruleDirs/], [`${own + js}utilDirs:\n  - utils\n`, /"- utils" in the config/],
+    [`${own}${js}  tsx: ["*.ts"]\n`, /"tsx/]] as const) {
+    writeFileSync(join(cwd, 'sgconfig.yml'), text);
+    assert.match(await why('src'), said, text);
+  }
+  writeFileSync(join(cwd, 'sgconfig.yml'), own + js);
+  assert.match(same(cwd, ['src']), /^5 of 7 file/);
+  assert.match(String(Object.values(await toRead(join(cwd, 'src'), ['-c', '../sgconfig.yml', 'bad.ts']))[0]), /above this folder/);
+  writeFileSync(join(cwd, 'rules/b.yml'), 'id: b\nlanguage: html\nrule:\n  kind: element\n');
+  assert.match(await why('src'), /b\.yml: language "html"/);
+  rmSync(join(cwd, 'rules/b.yml'));
+  mkdirSync(join(cwd, 'src/inner'));
+  execFileSync('git', ['init', '-q'], { cwd: join(cwd, 'src/inner') });
+  writeFileSync(join(cwd, 'src/inner/a.ts'), GOOD);
+  assert.match(await why('src'), /src\/inner\/ is a repository of its own/);
+  writeFileSync(join(cwd, '.ignore'), '');
+  assert.match(await why(), /\.ignore/);
+});

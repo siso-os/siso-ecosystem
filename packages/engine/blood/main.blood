@@ -299,6 +299,8 @@ pub fn main() -> u8 {
                 if a[0] == "serve" { std.sys.Stdio.eprintln(day); return serve(move extra, move day, want)? }
                 return run(move extra, timed, move day, want)?
             }
+            if a[0] == "graph" { return graph_word(a.slice(1, a.len()))? }
+            if a[0] == "size" { return size_word(a.slice(1, a.len()))? }
             if a[0] == "try" && a.len() == 2 {
                 // try <folder>: does every check catch its mistake and leave its twin alone?
                 let r = new_rules()
@@ -310,6 +312,7 @@ pub fn main() -> u8 {
                 std.sys.Stdio.write_out("${l.len()} checks, ${wrong.len()} wrong\n")?
                 return if wrong.len() > 0 { 1 } else { 0 }
             }
+            if a[0] == "gates" { return gate_word(a.slice(1, a.len()))? }
             if a[0] == "dump" {
                 let o = std.bytes.Bytes.new()
                 for f in a.slice(1, a.len()) {

@@ -13,14 +13,16 @@ interface Held { readonly targetUrl: string; readonly source: string; readonly h
 
 const asUrl = (code: string): string => `data:text/javascript,${encodeURIComponent(stripTypeScriptTypes(code))}`
 
-async function testsOf(cwd: string, file: string, held: Held | null): Promise<readonly Told[]> {
-  const text = readFileSync(join(cwd, file), 'utf8').replace("import { test } from 'node:test'", 'export const told = []; const test = (...t) => told.push(t)')
-  const inlined = text.replace(/from '(\.[^']+)'/g, (_, spec: string) => {
-    const path = join(cwd, dirname(file), spec), mine = held !== null && held.targetUrl === pathToFileURL(path).href
-    if (mine) writeFileSync(held.hitFile, '1')
-    return `from ${JSON.stringify(asUrl(`const console = { log() {} };${mine ? held.source : readFileSync(path, 'utf8')}`))}`
-  })
-  const loaded = await import(asUrl(inlined)) as { readonly told?: readonly Told[] }
+/** A file's text, with every file of the repo that it imports put into it, theirs too. */
+function whole(path: string, held: Held | null): string {
+  const mine = held !== null && held.targetUrl === pathToFileURL(path).href
+  if (mine) writeFileSync(held.hitFile, '1')
+  return (mine ? held.source : readFileSync(path, 'utf8')).replace(/from '(\.[^']+)'/g, (_, spec: string) =>
+    `from ${JSON.stringify(asUrl(`const console = { log() {} };${whole(join(dirname(path), spec), held)}`))}`)
+}
+async function testsOf(path: string, held: Held | null): Promise<readonly Told[]> {
+  const text = whole(path, held).replace("import { test } from 'node:test'", 'export const told = []; const test = (...t) => told.push(t)')
+  const loaded = await import(asUrl(text)) as { readonly told?: readonly Told[] }
   return loaded.told ?? []
 }
 
@@ -33,7 +35,7 @@ export const toyGroup = (trees = new Set<string>()): typeof runGroup => async (a
   let failure: string | undefined
   for (const file of argv.filter((a) => a.endsWith('.test.ts'))) {
     try {
-      for (const [name, run] of await testsOf(cwd, file, held)) {
+      for (const [name, run] of await testsOf(join(cwd, file), held)) {
         if (only !== undefined && !new RegExp(only).test(name)) continue
         let word = 'ok'
         try { await run() } catch { word = 'not ok'; failure ??= name }

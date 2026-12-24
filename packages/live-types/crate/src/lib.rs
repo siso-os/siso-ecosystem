@@ -7,12 +7,13 @@
 //! new version, and nothing old has to be found and thrown away.
 
 mod graph;
+mod lane;
 mod scan;
 mod serve;
 
 use graph::{Diff, FileGraph, FileId, Graph, Ref};
+use lane::{Cache, LaneHost, Pool};
 use rustc_hash::{FxHashMap, FxHashSet};
-use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::io::{BufRead, Write};
 use std::path::PathBuf;
@@ -21,9 +22,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Instant;
 use ts_goport::execute::execute_tsc::new_frontend_program;
-use ts_goport::execute::watcher::WatchCompilerHost;
-use ts_goport::frontend::compiler::{CompilerHost, NewProgram, ProgramOptions};
+use ts_goport::frontend::compiler::{NewProgram, ProgramOptions};
 use ts_goport::frontend::tspath::{self, Path};
+use ts_goport::frontend::vfs::{LivePlace, live_enter_place};
 use ts_goport::gostd::context;
 use ts_goport::prelude::*;
 use ts_goport::program;
@@ -52,13 +53,15 @@ fn ms(t: Instant) -> f64 {
 type Prints = Vec<(Name, Option<u64>)>;
 
 struct Engine {
+    place: &'static LivePlace,
+    pool: Rc<Pool>,
     options: ProgramOptions,
     config: String,
     edit_options: fn(&mut CompilerOptions, &[String]),
     args: Vec<String>,
     /// The config cannot be read: tsc says only that.
     config_error: Option<String>,
-    cache: Rc<RefCell<FxHashMap<Path, Rc<ts_goport::execute::watcher::CachedSourceFile>>>>,
+    cache: Cache,
     np: Rc<NewProgram>,
     version: Version,
     ids: FxHashMap<Path, FileId>,
@@ -79,10 +82,17 @@ pub struct Answer {
     pub checked: usize,
     pub units: usize,
     pub reused: bool,
+    /// The files whose answer could change; `None` is all of them.
+    pub reached: Option<Vec<FileId>>,
     pub steps: Vec<(&'static str, f64)>,
 }
 
 /// The files that the graph follows: no libs and no packages.
+fn is_own_file(file: &SourceFile) -> bool {
+    !file.is_declaration_file || !file.file_name().contains("/node_modules/")
+        && !file.file_name().starts_with("bundled:")
+}
+
 fn is_own(info: &SourceFileInfo) -> bool {
     !info.is_declaration_file || !info.file_name().contains("/node_modules/")
         && !info.file_name().starts_with("bundled:")
@@ -207,28 +217,80 @@ fn check(c: &mut Checker, work: Work) -> Errors {
     errors_of(program::get_semantic_diagnostics_with_checker(&context::background(), c, file))
 }
 
+/// The next version of a program.
+struct Step {
+    np: Rc<NewProgram>,
+    /// The files that were written, came or went.
+    changed: Vec<Path>,
+    /// Other files whose imports lead elsewhere now.
+    touched: Vec<Path>,
+    /// Made from the version before, without a new load.
+    reused: bool,
+    /// Every file has to be checked again.
+    everything: bool,
+    /// The version before is of another lane, which keeps it.
+    of_other: bool,
+}
+
+/// The files that two programs do not share, and those that only one has.
+fn differing(a: &NewProgram, b: &NewProgram) -> Vec<Path> {
+    let (a, b) = (a.files_by_path(), b.files_by_path());
+    let new = b.iter().filter(|(p, f)| !a.get(*p).is_some_and(|other| Arc::ptr_eq(other, f)));
+    let gone = a.keys().filter(|p| !b.contains_key(*p));
+    new.map(|(p, _)| p).chain(gone).cloned().collect()
+}
+
 impl Engine {
+    /// The project at `config` (a path on disk). It takes from `others` what
+    /// is the same there.
     fn load(
+        place: &'static LivePlace,
         config: &str,
         edit_options: fn(&mut CompilerOptions, &[String]),
         args: Vec<String>,
         threads: usize,
-    ) -> Engine {
+        pool: &Rc<Pool>,
+        others: &[&Engine],
+    ) -> Result<Engine, String> {
         ts_goport::ast::set_watch_process();
-        let options = program::live_load_config(config, |o| edit_options(o, &args))
-            .unwrap_or_else(|e| panic!("{e}"));
-        let cache = Rc::new(RefCell::new(FxHashMap::default()));
-        let host = Rc::new(WatchCompilerHost {
-            compiler_host: options.host.clone(),
-            cache: cache.clone(),
-            config_parses: RefCell::default(),
-        });
+        live_enter_place(place);
+        let config = lane::shown(place, config);
+        let args: Vec<String> = args.iter().map(|a| lane::shown(place, a)).collect();
+        let options = program::live_load_config(&config, |o| edit_options(o, &args), others.is_empty())?;
+        let cache = pool.preload(threads);
+        let host = LaneHost::new(&place.cwd, &cache, pool, true);
         let np = new_frontend_program(&context::background(), host, options.config.clone())
-            .expect("load");
+            .map_err(|_| "the project cannot be loaded".to_string())?;
+        let is_like = |e: &&&Engine| {
+            e.config == config
+                && e.args == args
+                && e.place.cwd == place.cwd
+                && e.cannot().is_none()
+                && e.options.config.compiler_options() == options.config.compiler_options()
+        };
+        let like = others.iter().filter(is_like);
+        if let Some((changed, near)) =
+            like.map(|e| (differing(&e.np, &np), e)).min_by_key(|(changed, _)| changed.len())
+        {
+            let mut e = near.copy(place, options, cache);
+            let far = |p: &Path| {
+                let file = np.files_by_path().get(p).or_else(|| near.np.files_by_path().get(p));
+                file.is_some_and(|f| !is_own_file(f))
+            };
+            let everything = changed.iter().any(far)
+                || np.source_file_meta_datas.iter().any(|(p, m)| {
+                    near.np.source_file_meta_datas.get(p).is_some_and(|other| other != m)
+                });
+            let touched = Vec::new();
+            e.take(Step { np, changed, touched, reused: false, everything, of_other: true }, &mut Vec::new());
+            return Ok(e);
+        }
         let version = program::new_program_version(&np, None);
         let mut e = Engine {
+            place,
+            pool: pool.clone(),
             options,
-            config: config.to_string(),
+            config,
             edit_options,
             args,
             config_error: None,
@@ -257,7 +319,33 @@ impl Engine {
         let files: Vec<FileId> = program::source_files().iter().map(|f| e.id_of(*f)).collect();
         let (errors, _) = e.check_files(files, Vec::new(), None);
         e.semantic = errors;
-        e
+        Ok(e)
+    }
+
+    /// What this lane knows, as the start of another one.
+    fn copy(&self, place: &'static LivePlace, options: ProgramOptions, cache: Cache) -> Engine {
+        Engine {
+            place,
+            pool: self.pool.clone(),
+            options,
+            config: self.config.clone(),
+            edit_options: self.edit_options,
+            args: self.args.clone(),
+            config_error: None,
+            cache,
+            np: self.np.clone(),
+            version: self.version,
+            ids: self.ids.clone(),
+            paths: self.paths.clone(),
+            graph: self.graph.clone(),
+            syntax: self.syntax.clone(),
+            semantic: self.semantic.clone(),
+            program_errors: Errors::default(),
+            global_errors: Errors::default(),
+            prints: self.prints.clone(),
+            threads: self.threads,
+            whole_files: self.whole_files,
+        }
     }
 
     fn id(&mut self, path: &Path) -> FileId {
@@ -405,46 +493,38 @@ impl Engine {
     /// The project after `files` changed on disk.
     fn edit(&mut self, files: &[String]) -> Answer {
         let known = |f: &String| {
-            let cwd = self.np.host().get_current_directory();
-            let path = tspath::to_path(f, &cwd, self.np.use_case_sensitive_file_names());
+            let path = self.path(&lane::path_in(self.place, f));
             self.np.files_by_path().contains_key(&path)
         };
         let config = files.iter().any(|f| f.ends_with(".json") && !known(f));
         self.change(files, config)
     }
 
+    fn path(&self, name: &str) -> Path {
+        tspath::to_path(name, &self.place.cwd, self.np.use_case_sensitive_file_names())
+    }
+
     /// `json`: a config or a package.json changed, so all is read again.
     fn change(&mut self, files: &[String], json: bool) -> Answer {
+        live_enter_place(self.place);
         let start = Instant::now();
         let mut steps = Vec::new();
-        let cwd = self.np.host().get_current_directory();
-        let case = self.np.use_case_sensitive_file_names();
-        let changed: Vec<Path> =
-            files.iter().map(|f| tspath::to_path(f, &cwd, case)).collect();
+        let files: Vec<String> = files.iter().map(|f| lane::path_in(self.place, f)).collect();
+        let changed: Vec<Path> = files.iter().map(|f| self.path(f)).collect();
         for path in &changed {
             self.cache.borrow_mut().remove(path);
         }
-        let host: Rc<dyn CompilerHost> = Rc::new(WatchCompilerHost {
-            compiler_host: ts_goport::frontend::compiler::new_compiler_host(
-                &cwd,
-                ts_goport::frontend::bundled::wrap_fs(ts_goport::frontend::vfs::osvfs_fs()),
-                &ts_goport::frontend::bundled::lib_path(),
-                None,
-                None,
-                None,
-            ),
-            cache: self.cache.clone(),
-            config_parses: RefCell::default(),
-        });
+        let host = LaneHost::new(&self.place.cwd, &self.cache, &self.pool, false);
+        let exists = |name: &str| host.fs().stat(name).is_some();
         // A file that came or went changes the config's list of files.
         let known = |p: &Path| self.np.files_by_path().contains_key(p);
         let listed = files
             .iter()
             .zip(&changed)
-            .any(|(f, p)| !known(p) || !std::path::Path::new(f).exists());
+            .any(|(f, p)| !known(p) || !exists(f));
         if json {
             let edit = self.edit_options;
-            match program::live_load_config(&self.config, |o| edit(o, &self.args)) {
+            match program::live_load_config(&self.config, |o| edit(o, &self.args), false) {
                 Ok(options) => {
                     self.options = options;
                     self.config_error = None;
@@ -457,7 +537,6 @@ impl Engine {
                 Rc::new(self.options.config.reload_file_names_of_parsed_command_line(&*fs));
         }
         // 1. The new program version.
-        let old_version = self.version;
         let mut np = self.np.clone();
         let mut touched: Vec<Path> = Vec::new();
         // Each file costs a copy of the program's tables.
@@ -466,10 +545,10 @@ impl Engine {
             let _scope = ts_goport::core::enter_program(None);
             let (mut gone, mut came, mut written) = (Vec::new(), Vec::new(), Vec::new());
             for (name, path) in files.iter().zip(&changed) {
-                match (np.files_by_path().contains_key(path), std::path::Path::new(name).exists()) {
+                match (np.files_by_path().contains_key(path), exists(name)) {
                     (true, true) => written.push(path),
                     (true, false) => gone.push(path.clone()),
-                    (false, true) => came.push(tspath::resolve_path(&cwd, &[name])),
+                    (false, true) => came.push(name.clone()),
                     (false, false) => {}
                 }
             }
@@ -493,10 +572,19 @@ impl Engine {
             }
         }
         if !reused {
-            np = new_frontend_program(&context::background(), host, self.options.config.clone())
+            np = new_frontend_program(&context::background(), host.clone(), self.options.config.clone())
                 .expect("load");
         }
         steps.push(("parse", ms(start)));
+        let step = Step { np, changed, touched, reused, everything: json, of_other: false };
+        self.take(step, &mut steps)
+    }
+
+    /// Makes `step` the project's version, and checks what it can have changed.
+    fn take(&mut self, step: Step, steps: &mut Vec<(&'static str, f64)>) -> Answer {
+        let start = Instant::now();
+        let Step { np, changed, touched, reused, everything: json, of_other } = step;
+        let old_version = self.version;
         let version = program::new_program_version(&np, Some(old_version));
         self.np = np;
         self.version = version;
@@ -511,6 +599,8 @@ impl Engine {
             let left = self.graph.files.keys().copied();
             left.filter(|id| !self.np.files_by_path().contains_key(&self.paths[*id as usize])).collect()
         };
+        let lost_global =
+            gone.iter().any(|id| self.graph.files.get(id).is_some_and(|g| g.global));
         for id in gone {
             self.semantic.remove(&id);
             self.syntax.remove(&id);
@@ -561,7 +651,14 @@ impl Engine {
         }
         steps.push(("graph", ms(start)));
         // 3. The edited files, and the types that only the checker knows.
-        let everything = json || diffs.iter().any(|(_, d)| d.everything);
+        let everything = json || lost_global || diffs.iter().any(|(_, d)| d.everything);
+        if of_other {
+            // Who asks for the types before the change reads the other lane.
+            for (_, d) in &mut diffs {
+                let doubts = std::mem::take(&mut d.doubts);
+                d.locals.extend(doubts);
+            }
+        }
         let first: Vec<FileId> = diffs.iter().map(|(id, _)| *id).collect();
         let asked: Vec<(FileId, Vec<Name>)> = diffs
             .iter()
@@ -662,6 +759,8 @@ impl Engine {
         steps.push(("reach", ms(start)));
         rest.sort_by_key(|w| w.id);
         let checked = first.len() + rest.len();
+        let reached = (!everything)
+            .then(|| first.iter().copied().chain(rest.iter().map(|w| w.id)).collect());
         let units = rest.iter().map(|w| w.units.as_ref().map_or(0, |u| u.0.len())).sum();
         let helpers = (rest.len() / 4).min(self.threads - 1);
         queue.add(rest);
@@ -678,10 +777,12 @@ impl Engine {
         self.add_globals(globals);
         steps.push(("check", ms(start)));
         drop(_scope);
-        program::release_program_in_background(old_version);
+        if !of_other {
+            program::release_program_in_background(old_version);
+        }
         steps.push(("release", ms(start)));
         steps.push(("(new checker)", made));
-        Answer { checked, units, reused, steps }
+        Answer { checked, units, reused, reached, steps: std::mem::take(steps) }
     }
 
     /// What the live checker does not do, if the config asks for it: errors in
@@ -701,17 +802,23 @@ impl Engine {
 
     /// The files of the program and the configs it was read with.
     fn inputs(&self) -> (Vec<PathBuf>, Vec<PathBuf>) {
+        let real = |f: &str| PathBuf::from(lane::real(self.place, f));
         let files = self.np.files.iter().map(|f| f.file_name());
-        let files = files.filter(|f| f.starts_with('/')).map(PathBuf::from).collect();
+        let files = files.filter(|f| f.starts_with('/')).map(real).collect();
         let config = &self.options.config;
-        let more = config.extended_source_files().iter().map(PathBuf::from);
-        (files, std::iter::once(PathBuf::from(config.config_name())).chain(more).collect())
+        let more = config.extended_source_files().iter().map(|f| real(f));
+        (files, std::iter::once(real(config.config_name())).chain(more).collect())
     }
 
     /// All errors, as `tsc --noEmit --pretty false` prints them.
-    fn report(&self) -> String {
+    fn report(&self) -> Result<String, String> {
+        let unsure = || "a long type names a file, and tsc cuts it by its length".to_string();
+        lane::say(self.place, self.all_errors()).ok_or_else(unsure)
+    }
+
+    fn all_errors(&self) -> String {
         let mut out = String::new();
-        let mut by_file: BTreeMap<&str, &Errors> = BTreeMap::new();
+        let mut by_file: BTreeMap<String, &Errors> = BTreeMap::new();
         let source = if !self.syntax.is_empty() {
             &self.syntax
         } else if !self.program_errors.0.is_empty() {
@@ -729,7 +836,7 @@ impl Engine {
         };
         for (id, e) in source {
             if !e.0.is_empty() {
-                by_file.insert(&self.paths[*id as usize], e);
+                by_file.insert(lane::real(self.place, &self.paths[*id as usize]), e);
             }
         }
         for e in by_file.values() {
@@ -738,6 +845,12 @@ impl Engine {
             }
         }
         out
+    }
+}
+
+impl Drop for Engine {
+    fn drop(&mut self) {
+        program::release_program_in_background(self.version);
     }
 }
 
@@ -846,7 +959,8 @@ fn threads() -> usize {
 }
 
 /// See `serve`. `stdio <tsconfig> [typeRoots]` is for tests: a line for each
-/// command on stdin, `edit <file>...`, `errors` or `quit`.
+/// command on stdin, `edit <file>...`, `errors` or `quit`. `at <folder>` goes
+/// to the same project in another folder, and `drop <folder>` forgets it.
 pub fn run() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().is_none_or(|a| a != "stdio" && a != "serve") {
@@ -860,52 +974,85 @@ pub fn run() {
 }
 
 fn stdio(args: &[String]) {
-    let start = Instant::now();
-    let threads = threads();
-    let mut e = Engine::load(&args[0], options, args[1..].to_vec(), threads);
     let mut out = std::io::stdout().lock();
-    let count = |e: &Engine| e.report().lines().filter(|l| l.contains("error TS")).count();
-    writeln!(
-        out,
-        "ready {:.0} ms, {} files, {} followed, {} errors, {} threads",
-        ms(start),
-        e.paths.len(),
-        e.graph.files.len(),
-        count(&e),
-        threads
-    )
-    .expect("stdout");
-    out.flush().expect("stdout");
+    let mut say = |text: String| {
+        writeln!(out, "{text}").expect("stdout");
+        out.flush().expect("stdout");
+    };
+    let threads = threads();
+    let pool = Rc::new(Pool::default());
+    let mut lanes: Vec<(String, Engine)> = Vec::new();
+    let count = |e: &Engine| e.all_errors().lines().filter(|l| l.contains("error TS")).count();
+    let load = |cwd: &str, lanes: &[(String, Engine)]| {
+        let start = Instant::now();
+        let config = tspath::resolve_path(cwd, &[&args[0]]);
+        let others: Vec<&Engine> = lanes.iter().map(|l| &l.1).collect();
+        let place = lane::place_of(cwd, &config);
+        let e = Engine::load(place, &config, options, args[1..].to_vec(), threads, &pool, &others)
+            .unwrap_or_else(|e| panic!("{e}"));
+        let (files, own, errors) = (e.paths.len(), e.graph.files.len(), count(&e));
+        let ready = ms(start);
+        let mb = serve::used_mb();
+        (e, format!("ready {ready:.0} ms, {files} files, {own} followed, {errors} errors, {threads} threads, {mb} MB"))
+    };
+    let here = std::env::current_dir().expect("cwd").to_str().expect("cwd").to_string();
+    let (e, ready) = load(&here, &lanes);
+    lanes.push((here, e));
+    say(ready);
+    let mut now = 0;
+    let mut reached = None;
     for line in std::io::stdin().lock().lines() {
         let line = line.expect("stdin");
-        let mut words = line.split_whitespace();
-        match words.next() {
+        let words: Vec<String> = line.split_whitespace().map(str::to_string).collect();
+        match words.first().map(String::as_str) {
+            Some("at") => {
+                if let Some(i) = lanes.iter().position(|l| l.0 == words[1]) {
+                    now = i;
+                    say("there".to_string());
+                    continue;
+                }
+                let (e, ready) = load(&words[1], &lanes);
+                lanes.push((words[1].clone(), e));
+                now = lanes.len() - 1;
+                say(ready);
+            }
+            Some("drop") => {
+                lanes.retain(|l| l.0 != words[1]);
+                now = 0;
+                say(format!("{} lanes, {} MB", lanes.len(), serve::used_mb()));
+            }
             Some("edit") => {
-                let files: Vec<String> = words.map(str::to_string).collect();
+                let e = &mut lanes[now].1;
                 let t = Instant::now();
-                let a = e.edit(&files);
+                let a = e.edit(&words[1..]);
                 let total = ms(t);
                 let steps: Vec<String> =
                     a.steps.iter().map(|(n, t)| format!("{n} {t:.1}")).collect();
-                writeln!(
-                    out,
+                say(format!(
                     "done {total:.1} ms, {} errors, checked {} files, {} statements, reused {}, {}",
-                    count(&e),
+                    count(e),
                     a.checked,
                     a.units,
                     a.reused,
                     steps.join(", ")
-                )
-                .expect("stdout");
+                ));
+                reached = a.reached;
             }
+            // The files that the last edit could give another answer.
+            Some("reached") => say(match &reached {
+                None => "everything".to_string(),
+                Some(ids) => {
+                    let names: Vec<&str> =
+                        ids.iter().map(|id| &*lanes[now].1.paths[*id as usize]).collect();
+                    format!("files {}", names.join("\t"))
+                }
+            }),
             Some("errors") => {
-                let text = e.report();
-                writeln!(out, "errors {}", text.len()).expect("stdout");
-                out.write_all(text.as_bytes()).expect("stdout");
+                let text = lanes[now].1.report().unwrap_or_else(|why| format!("cannot: {why}\n"));
+                say(format!("errors {}\n{text}", text.len()).trim_end_matches('\n').to_string());
             }
             Some("quit") => break,
-            _ => writeln!(out, "unknown").expect("stdout"),
+            _ => say("unknown".to_string()),
         }
-        out.flush().expect("stdout");
     }
-    }
+}

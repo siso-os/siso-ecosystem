@@ -1,16 +1,18 @@
-# verify: two clocks. A pull request and a merge group run every wall side by side: `fast` (typecheck, oxlint, ast-grep, gates T3,
-# the locks and the other walls that need no scanner), `tests` (the whole suite) and `mutants` (a planted mistake on each changed
-# line; `mutation-score` holds the 80% bar). `proofs` (every feature proven live) joins them in the merge group. `heavy` runs the whole tree cold
-# on main (PG16 + postgres:18-bookworm, bwrap, pinned gitleaks and actionlint, every test) beside `formal` (the JDK-backed
-# `quint verify` of both specs), `rehearsal` runs a real deploy (Caddy, kamal-proxy, PG16, restic), `plan` checks whether a
+# verify: two clocks. A pull request runs what is cheap and tells an author most: `plan`, `fast` (typecheck, oxlint, ast-grep, gates T3,
+# the locks and the other walls that need no scanner) and `mutants` (a planted mistake on each changed line); a draft leaves the mutants
+# for later. A merge group runs all of that again and everything else, on the commit main then gets: `tests` (the whole suite), `proofs`
+# (every feature proven live), `heavy` (the tree cold: PG16 + postgres:18-bookworm, bwrap, pinned gitleaks and actionlint), `formal` (the
+# JDK-backed `quint verify` of both specs) and `rehearsal` (a real deploy: Caddy, kamal-proxy, PG16, restic). `plan` checks whether a
 # merge group changed the enforcement plane or version, `certify-*` fans out release certification on those merge groups
-# (and on workflow_dispatch with certify=true), and `certified` always reports on pull_request and merge_group. Every
+# (and on workflow_dispatch with certify=true), and `certified` always reports on pull_request and merge_group and scores the mutants at
+# 80%. On a pull request it means "may stand in the queue", never "proven": only the queue lands, and main's rules let nobody past it. Every
 # action is pinned to a commit SHA (the tag is the comment) and Node to an exact release;
 # packages/teeth/workflow-and-lint-lock.ts holds this file to those rules.
 name: verify
 on:
   merge_group:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review] # a draft runs less, so setting it ready starts the rest
   push:
     branches: [main]
   workflow_dispatch:
@@ -34,7 +36,7 @@ env:
   NODE_COMPILE_CACHE: .out/node-cache-${{ github.run_id }}
 jobs:
   heavy:
-    if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
+    if: github.event_name != 'push' && github.event_name != 'pull_request'
     # Its own self-hosted label when SISO_CI_HEAVY_RUNS_ON names one: the longest job, so that runner gets every core.
     runs-on: ${{ vars.SISO_CI_HEAVY_RUNS_ON || vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 30
@@ -254,12 +256,9 @@ jobs:
       # A quint bump that pins another evaluator turns this red, never back into the cold fetch race.
       - run: test "$(node -p "require('@informalsystems/quint/dist/src/rust/binaryManager.js').QUINT_EVALUATOR_VERSION")" = v0.8.0
       - run: npm run typecheck
-      # The CI clock: proofs checked fresh (the proofs matrix re-proves them live) and no gold-suites (test:cold runs them);
+      # The CI clock: proofs checked fresh (the proofs matrix re-proves them live) and no gold-suites (the tests jobs run them);
       # verify's full clock ran both here twice over (run 48753426943: prove 159 s, gold-suites 142 s). workflow/ci-clock.
       - run: npm run verify:ci
-      - run: npm run test:cold
-        env: # every core is busy here, so a test with a speed limit gets the room it has in the pull request and cert runs
-          SISO_TIME_SCALE: '4'
       # Seed the default-branch cache that new PR refs can restore. Scanner checks rule and deny digests.
       - id: oss_history
         uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
@@ -326,7 +325,8 @@ jobs:
           pids=()
           npm run typecheck & pids+=($!)
           npm run lint & pids+=($!)
-          npm run gates & pids+=($!)
+          # A pull request may reuse the answers for files that did not change; the merge queue asks again.
+          SISO_GATES_CACHE_DIR=.out/siso-v2-cache SISO_GATES_NO_CACHE=${{ github.event_name == 'merge_group' && '1' || '0' }} npm run gates & pids+=($!)
           node bin/siso-check.ts --pr & pids+=($!)
           SISO_OSS_DENY_FILE="$RUNNER_TEMP/oss-deny.txt" node bin/siso-oss-check.ts --require-deny --accept .github/oss-accept.txt . & pids+=($!)
           fail=0
@@ -336,8 +336,7 @@ jobs:
           SISO_OSS_DENY: ${{ secrets.SISO_OSS_DENY }}
   # Would the tests notice a mistake on each line this change touched? One planted mistake per line, a third to each runner.
   mutants:
-    needs: [plan]
-    if: ${{ needs.plan.outputs.proven != 'true' && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
+    if: github.event_name == 'merge_group' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)
     runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-24.04' || vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 20
     strategy:
@@ -385,27 +384,6 @@ jobs:
           overwrite: true
           if-no-files-found: error
           retention-days: 1
-  # The shares are scored as one change: a lost share is red, never a smaller change.
-  mutation-score:
-    needs: [plan, mutants]
-    if: ${{ needs.plan.outputs.proven != 'true' && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: 24.22.3
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
-        with:
-          pattern: mutants-*-${{ github.run_id }}
-          merge-multiple: true
-          path: .siso/mutants
-      - run: |
-          shares=(.siso/mutants/*.json)
-          node bin/siso-diff-mutants.ts --merge "$(IFS=,; echo "${shares[*]}")" --threshold 80
   # Every feature proven live, in the merge queue, on the commit main then gets: choosing which ones a change touched missed the change
   # that moved another feature's planted mutant or fixture. Not on the pull request too: on 24 Dec 2026 that was 30 of its 64 machine
   # hours, and of 25 red runs it was red in one, where the tests were red as well. So a green pull request never stands in for it.
@@ -452,7 +430,7 @@ jobs:
   # Model checks: they need only the pinned quint and the runner's JDK 21 (Apalache), so they run beside heavy rather
   # than after its suite.
   formal:
-    if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
+    if: github.event_name != 'push' && github.event_name != 'pull_request'
     runs-on: ${{ vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 20
     env:
@@ -505,7 +483,6 @@ jobs:
     # Clients compare their pin with the newest tag, so main tags and releases only what merge_group certified on that exact commit.
     # Two changes can land in one push, and this run is then for the last of them, so the release is the commit that set the
     # version. (3.2.5 was certified, landed under another change, and was never tagged; this job only said "no tag" and went green.)
-    needs: [heavy, formal]
     if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -543,7 +520,11 @@ jobs:
           run_id=""
           while read -r aid rid; do
             [ -n "${aid:-}" ] || continue
-            meta=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$rid" --jq '"\(.event) \(.conclusion)"')
+            for _ in $(seq 24); do # main moves a few seconds before GitHub closes the queue's run
+              meta=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$rid" --jq '"\(.event) \(.conclusion)"')
+              [ "$meta" = "merge_group null" ] || break
+              sleep 5
+            done
             if [ "$meta" = "merge_group success" ]; then
               artifact_id="$aid"
               run_id="$rid"
@@ -573,7 +554,7 @@ jobs:
           gh release create "v$v" --repo "$GITHUB_REPOSITORY" --verify-tag --title "v$v" \
             --notes "Certified by merge_group run $run_id ($RELEASE_SHA)." "${assets[@]}"
   rehearsal:
-    if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
+    if: github.event_name != 'push' && github.event_name != 'pull_request'
     runs-on: ${{ vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 15
     env:
@@ -634,17 +615,12 @@ jobs:
         run: node packages/dst/release-ledger-dst.ts --samples 100000
   # Decides whether a merge is a release, and so needs certification: only one that sets a new version does. A version whose
   # tag is already out is red here, on the pull request, before the queue would refuse it.
-  # It also says whether exactly these files were green before (same-tree.ts): when main has not moved, the queue gets what the
-  # pull request was tested as, and mutants, proofs and tests do not run on it again. `fast` always runs.
   plan:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: read
-      actions: read
     outputs:
-      tree: ${{ steps.same.outputs.tree }}
-      proven: ${{ steps.same.outputs.proven }}
       certify: ${{ steps.decide.outputs.certify }}
       blocked: ${{ steps.decide.outputs.blocked }}
       reason: ${{ steps.decide.outputs.reason }}
@@ -660,26 +636,24 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
+      # A cache saved on main is the only one every pull request and queue run can read, so main saves the packages at each landing.
+      - if: github.event_name == 'push'
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        id: main_nm
+        with:
+          path: node_modules
+          key: nm-${{ runner.os }}-${{ runner.arch }}-24.22.3-${{ hashFiles('package-lock.json') }}
+      - if: github.event_name == 'push' && steps.main_nm.outputs.cache-hit != 'true'
+        run: npm ci --ignore-scripts && npm rebuild @ast-grep/cli
       - id: decide
         if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
         run: node bin/siso-flywheel-fresh.ts plan --repo . --base "$DIFF_BASE" --github-output "$GITHUB_OUTPUT"
-      - id: same
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          CERTIFY: ${{ steps.decide.outputs.certify }}
-        # The copy on main asks, never the change's own: a change may not decide that it needs no tests. Not on main yet: everything runs.
-        run: |
-          git show -s --format=tree=%T HEAD >> "$GITHUB_OUTPUT"
-          git worktree add --detach "$RUNNER_TEMP/main" "$DIFF_BASE"
-          if [ -f "$RUNNER_TEMP/main/packages/ci/same-tree.ts" ]; then
-            node "$RUNNER_TEMP/main/packages/ci/same-tree.ts" --event "$GITHUB_EVENT_NAME" --certify "$CERTIFY" --github-output "$GITHUB_OUTPUT"
-          fi
-  # Every test, on every pull request: a red one shows here, beside `fast`, not minutes into the merge queue. A merge that
-  # is certified runs the suite three times instead (certify-pass-k).
+  # Every test, in the merge queue, on the commit main then gets, whatever a pull request ran before. Not on the pull request too: on
+  # 24 Dec 2026 that was 46% of its machine time, and in 3 of 111 runs the tests were the only red. A release runs the suite three
+  # times more (certify-pass-k). The whole run by hand: `gh workflow run verify.yml --ref <branch>`.
   tests:
-    needs: [plan]
-    if: ${{ needs.plan.outputs.proven != 'true' && (github.event_name == 'pull_request' || (github.event_name == 'merge_group' && needs.plan.outputs.certify != 'true')) }}
-    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-24.04' || vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
+    if: github.event_name != 'push' && github.event_name != 'pull_request'
+    runs-on: ${{ vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -864,7 +838,7 @@ jobs:
           set -eu
           mkdir -p .siso/receipts
           git diff --exit-code HEAD
-          node packages/gates/bin/siso-gates.ts --repo . --tree "$CERTIFY_TREE" --out .siso/receipts/audit.json
+          SISO_GATES_NO_CACHE=1 node packages/gates/bin/siso-gates.ts --repo . --tree "$CERTIFY_TREE" --out .siso/receipts/audit.json
           node packages/dst/bin/siso-dst-explore.ts --runs 2000 --tree "$CERTIFY_TREE" --out .siso/receipts/seeds.json
           node packages/truth/bin/siso-every-test-runs.ts --repo . --tree "$CERTIFY_TREE" --out .siso/receipts/every-test-runs.json
       - if: ${{ !cancelled() }}
@@ -946,10 +920,10 @@ jobs:
           overwrite: true
           if-no-files-found: error
           retention-days: 7
-  # The one check that waits for all the others. Every pull request and merge needs the walls, every feature proven, and every test: run once, or three
-  # times by the certify-* jobs a release also needs, with a router state that is not blocked.
+  # The one check that waits for all the others. On a pull request it says "may stand in the queue": the walls hold and the mutants of
+  # its lines are caught. In the queue every test and every feature ran too, on the commit main gets, and what a release needs.
   certified:
-    needs: [fast, plan, proofs, tests, mutation-score, certify-pass-k, certify-verify, certify-mutants, certify-audit, certify-assemble]
+    needs: [fast, plan, proofs, heavy, formal, rehearsal, tests, mutants, certify-pass-k, certify-verify, certify-mutants, certify-audit, certify-assemble]
     if: always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -962,11 +936,14 @@ jobs:
           PLAN_BLOCKED: ${{ needs.plan.outputs.blocked }}
           PLAN_REASON: ${{ needs.plan.outputs.reason }}
           PLAN_FIX: ${{ needs.plan.outputs.fix }}
-          PLAN_PROVEN: ${{ needs.plan.outputs.proven }}
+          DRAFT: ${{ github.event.pull_request.draft }}
           FAST_RESULT: ${{ needs.fast.result }}
           PROOFS_RESULT: ${{ needs.proofs.result }}
+          HEAVY_RESULT: ${{ needs.heavy.result }}
+          FORMAL_RESULT: ${{ needs.formal.result }}
+          REHEARSAL_RESULT: ${{ needs.rehearsal.result }}
           TESTS_RESULT: ${{ needs.tests.result }}
-          SCORE_RESULT: ${{ needs.mutation-score.result }}
+          SHARES_RESULT: ${{ needs.mutants.result }}
           PASS_K_RESULT: ${{ needs.certify-pass-k.result }}
           VERIFY_RESULT: ${{ needs.certify-verify.result }}
           MUTANTS_RESULT: ${{ needs.certify-mutants.result }}
@@ -996,28 +973,21 @@ jobs:
             echo "FAIL certified: fast is '$FAST_RESULT'"
             exit 1
           fi
-          if [ "$EVENT_NAME" = merge_group ] && [ "$PROOFS_RESULT" != success ]; then
-            echo "FAIL certified: proofs is '$PROOFS_RESULT'"
-            exit 1
-          fi
-          if [ "$PLAN_PROVEN:$PLAN_CERTIFY" = true:false ]; then
-            echo "certified: exactly these files passed every test before; the plan job names the run"
+          if [ "$EVENT_NAME:$DRAFT" = pull_request:true ]; then
+            echo "certified: a draft, so only the walls ran. Setting it ready measures the mutants."
             exit 0
           fi
-          if [ "$SCORE_RESULT" != success ]; then
-            echo "FAIL certified: mutation-score is '$SCORE_RESULT'"
+          if [ "$SHARES_RESULT" != success ]; then
+            echo "FAIL certified: mutants is '$SHARES_RESULT'"
             exit 1
-          fi
-          if [ "$EVENT_NAME" = "pull_request" ] || [ "$PLAN_CERTIFY" = "false" ]; then
-            if [ "$TESTS_RESULT" != success ]; then
-              echo "FAIL certified: tests is '$TESTS_RESULT'"
-              exit 1
-            fi
           fi
           if [ "$EVENT_NAME" = "pull_request" ]; then
-            echo "certified: every test passed; the merge queue proves every feature, and certifies a release"
+            echo "certified: this change may stand in the merge queue, no more than that. No test suite and no proof ran here; the queue runs them all."
             exit 0
           fi
+          for pair in "tests:$TESTS_RESULT" "proofs:$PROOFS_RESULT" "heavy:$HEAVY_RESULT" "formal:$FORMAL_RESULT" "rehearsal:$REHEARSAL_RESULT"; do
+            [ "${pair#*:}" = success ] || { echo "FAIL certified: ${pair%%:*} is '${pair#*:}'"; exit 1; }
+          done
           if [ "$PLAN_CERTIFY" = "false" ]; then
             echo "certified: not needed ($PLAN_REASON)"
             exit 0
@@ -1044,20 +1014,23 @@ jobs:
             echo "certified: all certify-* jobs passed (state=$ROUTER_STATE)"
           fi
           exit "$fail"
-  # The paper same-tree.ts looks for, named after the files this run tests. It says nothing about the verdict. Nothing waits for it.
-  # Only on the way to main: a pull request onto another branch is compared with that branch, not with main.
-  paper:
-    needs: [plan]
-    if: ${{ needs.plan.outputs.proven != 'true' && ((github.event_name == 'pull_request' && github.base_ref == 'main') || github.event_name == 'merge_group') }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - env:
-          TREE: ${{ needs.plan.outputs.tree }}
-        run: echo "$TREE" > "$RUNNER_TEMP/tree"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      # The mutant shares are scored as one change: a lost share is red, never a smaller change. Here and not in a job of its own, for
+      # each job that starts late waits again for a machine: on 24 Dec 2026 this one waited 46 s to work for 9.
+      - if: github.event.pull_request.draft != true
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          name: tests-tree-${{ needs.plan.outputs.tree }}
-          path: ${{ runner.temp }}/tree
-          retention-days: 14
-          overwrite: true
+          persist-credentials: false
+      - if: github.event.pull_request.draft != true
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.22.3
+      - if: github.event.pull_request.draft != true
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: mutants-*-${{ github.run_id }}
+          merge-multiple: true
+          path: .siso/mutants
+      - if: github.event.pull_request.draft != true
+        run: |
+          shares=(.siso/mutants/*.json)
+          node bin/siso-diff-mutants.ts --merge "$(IFS=,; echo "${shares[*]}")" --threshold 80
