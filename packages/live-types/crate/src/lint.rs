@@ -408,8 +408,10 @@ impl Lint {
         for (d, dir) in &self.dirs {
             names.extend(dir.files.iter().map(|f| join(d, f)));
         }
-        let there: FxHashSet<&String> = names.iter().collect();
-        self.files.retain(|f, _| there.contains(f));
+        {
+            let there: FxHashSet<&String> = names.iter().collect();
+            self.files.retain(|f, _| there.contains(f));
+        }
         let paths: Vec<PathBuf> = names.iter().map(|n| self.root.join(n)).collect();
         let at = now();
         let stamps = looks(&paths);
