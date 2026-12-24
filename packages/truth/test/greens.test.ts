@@ -4,6 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseFeatureMap } from '../../contract/contract.api.ts';
 import { makeTmp, put, runTs } from '../../../test-support/support.ts';
+import { ONE_NODE } from '../../testloop/exec.ts';
 import { greensFile, joinGreens, unitsOf } from '../lib/greens.ts';
 import { treeSha } from '../lib/tree.ts';
 
@@ -52,6 +53,11 @@ describe('two clean greens, wherever the runs were made', () => {
     assert.deepEqual(bad(), [`${A} (a.one): ${one}`, `${B} (a.one): ${one}`]);
     files.clear();
     assert.match(bad()[0] ?? '', /: 0 clean green on this commit/);
+  });
+  test('RED: a run made as `node FILE` is none of `node --test FILE`', (t) => {
+    const { d, tree, files, bad } = two(t);
+    files.set('tests-1.json', greensFile(d, 'tests 1/3', tree, [ok(A.replace('--test ', '')), ok(B)]));
+    assert.deepEqual(bad(), [`${A} (a.one): ${one}`]);
   });
   test('RED: the same green handed in twice is one', (t) => {
     const { files, bad } = two(t);
@@ -109,10 +115,11 @@ describe('two clean greens, wherever the runs were made', () => {
     assert.match(red.stdout, /^RED node --test packages\/a\/a\.test\.ts \(a\.one\): 1 clean green/);
     assert.equal(say(join(d, 'nowhere')).status, 2);
   });
-  test('siso-test --greens writes a red and a skipping file down as such, and leaves out the files that shared a process', (t) => {
+  test('siso-test --greens runs a file as its verifier names it, and writes down the red, the skipping, and none that shared a process', (t) => {
     const d = makeTmp(t), head = "import { test } from 'node:test';\nimport assert from 'node:assert/strict';\n", own = `// @isolated\n${head}`;
     put(d, {
       'package.json': { name: 'x', type: 'module' },
+      'feature-map.json': { ...map, features: [{ ...map.features[0], verifier: 'node --test src/green.test.ts src/red.test.ts' }] },
       'src/green.test.ts': `${own}test('g', () => { assert.ok(true); });\n`, 'src/red.test.ts': `${own}test('r', () => { assert.ok(false); });\n`,
       'src/skips.test.ts': `${own}test('s', () => { assert.ok(true); });\ntest.skip('later', () => { assert.ok(true); });\n`,
       'src/pure.test.ts': `${head}test('p', () => { assert.ok(true); });\n`,
@@ -125,7 +132,8 @@ describe('two clean greens, wherever the runs were made', () => {
     const got = JSON.parse(readFileSync(file, 'utf8')) as { ground: { tree: string }; runs: Run[] };
     assert.equal(got.ground.tree, treeSha(d));
     assert.deepEqual(got.runs.map((x) => [x.command, x.exit, x.harnessOk, x.tests]),
-      [['node --test src/green.test.ts', 0, true, 1], ['node --test src/red.test.ts', 1, false, 1], ['node --test src/skips.test.ts', 1, false, 2]]);
+      [['node --test src/green.test.ts', 0, true, 1], ['node --test src/red.test.ts', 1, false, 1],
+        [`node ${ONE_NODE ? '' : '--test '}src/skips.test.ts`, 1, false, 2]]);
   });
   test('siso-test --greens says of a pass it kept that nothing ran', (t) => {
     const d = makeTmp(t), file = join(d, '.out/greens/tests.json');

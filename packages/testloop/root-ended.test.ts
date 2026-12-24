@@ -36,12 +36,12 @@ test('a file is green only when its root test ended: ending the process with exi
   const alone = await mapBounded(names, 4, async (n) => (await invoke({ files: [fileOf(n)], isolation: 'process' }, o)).results);
   const said = alone.flat();
   assert.deepEqual(said.filter((r) => r.ok).map((r) => r.file), whole.map(fileOf));
-  for (const r of said.filter((x) => !x.ok)) assert.match(r.errors[0] ?? '', /^the process ended before all its tests were done: exit 0 is no green$/, r.file);
+  for (const r of said.filter((x) => !x.ok)) assert.match(r.errors[0] ?? '', /^the process ended before all its tests were done, or the file has none: exit 0 is no green$/, r.file);
   // Files in one process: when one ends it, nobody knows of any of them whether it was done.
   const shared = await mapBounded(['whole', 'second-of-three', 'in-an-import', 'after-a-pause'], 4, async (n) =>
     (await invoke({ files: [fileOf('whole-and-prints'), fileOf(n)], isolation: 'none' }, o)).results.map((r) => r.ok));
   assert.deepEqual(shared, [[true, true], [false, false], [false, false], [false, false]]);
-  // Several files under one `node --test`: only the one that ended itself is red.
-  const several = await invoke({ files: [fileOf('whole'), fileOf('second-of-three')], isolation: 'process' }, o);
-  assert.deepEqual(several.results.map((r) => r.ok), [true, false]);
+  // Several files under one `node --test`: only those that ended themselves are red.
+  const several = await invoke({ files: ['whole', 'second-of-three', 'after-a-pause'].map(fileOf), isolation: 'process' }, o);
+  assert.deepEqual(several.results.map((r) => r.ok), [true, false, false]);
 });

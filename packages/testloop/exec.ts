@@ -1,4 +1,4 @@
-// One node --test invocation (sharded or isolated), optionally traced via ftrace or node:fs hook.
+// One run of test files (one file in a process of its own, or a shard in one process), optionally traced via ftrace or node:fs hook.
 // Pins TZ=UTC, strips NODE_TEST_CONTEXT, kills the process group at cap; skip/todo/empty/crash are red.
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -9,16 +9,22 @@ import { parseEvents } from './parse.ts';
 import { stripOnceFlag } from './strip-cache.ts';
 import type { TestEvent } from './parse.ts';
 import type { Isolation } from './classify.ts';
+/** Does a file started without --test keep to --test-timeout? Node 22 does not: a test that never ends would hold the run to its last limit. */
+export const ONE_NODE = Number(process.versions.node.split('.')[0]) >= 24;
 export interface Counts { pass: number; fail: number; skip: number; todo: number }
 export interface FileResult { readonly file: string; readonly ok: boolean; readonly counts: Counts; readonly ms: number; readonly errors: readonly string[] }
 export interface Invocation { readonly files: readonly string[]; readonly isolation: Isolation }
 export interface InvokeOptions {
   readonly root: string; readonly reporter: string; readonly timeoutMs: number; readonly tracer: string | null;
   readonly envTrace?: boolean; readonly scratch: string; readonly jsTraceHook?: string | null; readonly extraEnv?: Readonly<Record<string, string>>;
+  /** Files that must run as `node --test FILE`, word for word: a verifier names that command, and its run counts for it. */
+  readonly named?: ReadonlySet<string>;
 }
 export interface Invoked {
   readonly results: readonly FileResult[]; readonly startedAt: number; readonly wallMs: number;
   readonly trace: string | null; readonly tail: string; readonly envKeys?: readonly string[];
+  /** The file was started itself, as `node FILE`. */
+  readonly oneNode: boolean;
 }
 /** `open`: the files whose root test never ended. A test that ends the process with exit 0 takes the tests after it along, unseen. */
 export interface Exit { readonly code: number | null; readonly signal: string | null; readonly timedOut: boolean; readonly open?: readonly string[] }
@@ -84,9 +90,9 @@ const firstLine = (s: string): string => {
   return (tail === '' ? head : `${head} | ${tail}`).slice(0, 600);
 };
 /** The files whose root test did not end. In a process of its own a file is summed up by its name; one that shares a process, with the rest. */
-function openFiles(inv: Invocation, root: string, events: readonly TestEvent[]): string[] {
+function openFiles(inv: Invocation, oneProcess: boolean, root: string, events: readonly TestEvent[]): string[] {
   const ended = new Set(events.filter((e) => e.t === 'end').map((e) => (e.file === '' ? '' : relative(root, e.file).split(sep).join('/'))));
-  return inv.files.filter((f) => !ended.has(inv.isolation === 'none' ? '' : f));
+  return inv.files.filter((f) => (oneProcess ? ended.size === 0 : !ended.has(f))); // one process has one root test, and so one summary
 }
 /** Per-file verdicts from the reporter's events. Node names a file's stand-in test after the path it was given. */
 export function attribute(inv: Invocation, root: string, events: readonly TestEvent[], exit: Exit, wallMs: number): FileResult[] {
@@ -105,7 +111,7 @@ export function attribute(inv: Invocation, root: string, events: readonly TestEv
       continue;
     }
     if (e.nesting === 0) slot.ms += e.ms;
-    const standIn = e.nesting === 0 && e.name === file;
+    const standIn = e.nesting === 0 && (e.name === file || e.name === e.file);
     if (e.t === 'fail') {
       slot.failed = true;
       if (!e.suite && !standIn) slot.counts.fail++;
@@ -123,7 +129,7 @@ export function attribute(inv: Invocation, root: string, events: readonly TestEv
     if (!s) return { file, ok: false, counts: { pass: 0, fail: 0, skip: 0, todo: 0 }, ms: 0, errors: ['no slot'] };
     const errors = [...s.errors];
     if (blame) errors.push(blame);
-    if (errors.length === 0 && exit.open?.includes(file)) errors.push('the process ended before all its tests were done: exit 0 is no green');
+    if (errors.length === 0 && exit.open?.includes(file)) errors.push('the process ended before all its tests were done, or the file has none: exit 0 is no green');
     const ran = s.counts.pass + s.counts.fail + s.counts.skip + s.counts.todo;
     if (!s.failed && ran === 0) errors.push(s.empty ? 'no test registered: a vacuous green is red' : 'no result reported for this file');
     if (s.counts.skip || s.counts.todo) errors.push(`${s.counts.skip} skipped, ${s.counts.todo} todo: not a clean green`);
@@ -140,9 +146,12 @@ export function invoke(inv: Invocation, o: InvokeOptions): Promise<Invoked> {
   const useJs = !tracer && Boolean(o.jsTraceHook);
   const envFile = join(dir, 'env.ndjson');
   const capture = tracer && o.envTrace;
+  const [only = ''] = inv.files;
+  // A file that runs alone is started itself. With --test node starts a second node for it, only to read its events and pass them on.
+  const oneNode = ONE_NODE && inv.isolation === 'process' && inv.files.length === 1 && o.named?.has(only) !== true;
   const nodeArgs = [
     ...(capture ? ['--import', join(import.meta.dirname, 'env-trace-hook.ts')] : []),
-    ...(useJs && o.jsTraceHook ? ['--import', o.jsTraceHook] : []), '--test', `--test-timeout=${o.timeoutMs}`,
+    ...(useJs && o.jsTraceHook ? ['--import', o.jsTraceHook] : []), ...(oneNode ? [] : ['--test']), `--test-timeout=${o.timeoutMs}`,
     `--test-reporter=${o.reporter}`, `--test-reporter-destination=${eventsFile}`,
     ...(inv.isolation === 'none' ? [`${isolationFlag()}=none`] : []), ...inv.files,
   ];
@@ -178,8 +187,8 @@ export function invoke(inv: Invocation, o: InvokeOptions): Promise<Invoked> {
       const trace = (o.tracer || useJs) && existsSync(traceFile) ? readFileSync(traceFile, 'utf8') : null;
       const names = capture && existsSync(envFile) ? readEnvTrace(envFile) : undefined;
       rmSync(dir, { recursive: true, force: true });
-      const results = attribute(inv, o.root, events, { code, signal, timedOut, open: openFiles(inv, o.root, events) }, wallMs);
-      done({ results, startedAt, wallMs, trace, tail, ...(names ? { envKeys: names } : {}) });
+      const results = attribute(inv, o.root, events, { code, signal, timedOut, open: openFiles(inv, oneNode || inv.isolation === 'none', o.root, events) }, wallMs);
+      done({ results, startedAt, wallMs, trace, tail, oneNode, ...(names ? { envKeys: names } : {}) });
     };
     child.on('error', (e) => finish(null, e.message));
     child.on('close', (code, signal) => {

@@ -6,7 +6,7 @@ import { parseArgs } from 'node:util';
 import { formatSuiteTelemetry } from '../packages/testloop/index.ts';
 import { formatCompactTestResult, formatHuman, isCompactMode, runSuite, slowest, UsageError } from '../packages/testloop/index.ts';
 import type { SuiteOptions, SuiteResult } from '../packages/testloop/index.ts';
-import { greensFile, treeSha } from '../packages/truth/index.ts';
+import { greensFile, namedFiles, treeSha } from '../packages/truth/index.ts';
 import type { CleanRun } from '../packages/truth/index.ts';
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -61,7 +61,7 @@ function cleanRunsOf(r: SuiteResult): CleanRun[] {
       return { command: `node --test ${f.file}`, exit: null, harnessOk: false, tests: null, kept: [f.status, f.reason].filter(Boolean).join(': ') };
     }
     const c = f.counts ?? { pass: 0, fail: 0, skip: 0, todo: 0 };
-    return { command: `node --test ${f.file}`, exit: f.status === 'pass' ? 0 : 1, harnessOk: f.status === 'pass' && c.fail + c.skip + c.todo === 0,
+    return { command: `node ${f.oneNode ? '' : '--test '}${f.file}`, exit: f.status === 'pass' ? 0 : 1, harnessOk: f.status === 'pass' && c.fail + c.skip + c.todo === 0,
       tests: c.pass + c.fail + c.skip + c.todo };
   });
 }
@@ -75,7 +75,7 @@ async function main(argv: string[]): Promise<number> {
     return 2;
   }
   try {
-    const tree = o.greens === undefined ? '' : treeSha(o.root), r = await runSuite(o);
+    const tree = o.greens === undefined ? '' : treeSha(o.root), r = await runSuite(o.greens === undefined ? o : { ...o, named: namedFiles(o.root) });
     if (o.greens !== undefined) {
       mkdirSync(dirname(o.greens), { recursive: true });
       writeFileSync(o.greens, greensFile(o.root, `tests ${o.shard ?? ''}`.trim(), tree, cleanRunsOf(r)));

@@ -1069,13 +1069,15 @@
     "bin/siso-test.ts",
     "packages/testloop/**",
     "test/siso-test.test.ts",
-    "packages/testloop/root-ended.test.ts"
+    "packages/testloop/root-ended.test.ts",
+    "packages/testloop/one-node.test.ts"
    ],
    "verifier": [
     "node",
     "--test",
     "test/siso-test.test.ts",
-    "packages/testloop/root-ended.test.ts"
+    "packages/testloop/root-ended.test.ts",
+    "packages/testloop/one-node.test.ts"
    ],
    "planted": [
     {
@@ -1099,14 +1101,26 @@
     {
      "id": "M-ROOT-ENDED-FILE",
      "file": "packages/testloop/exec.ts",
-     "from": "!ended.has(inv.isolation === 'none' ? '' : f)",
-     "to": "!ended.has('')"
+     "from": "oneProcess ? ended.size === 0 : !ended.has(f)",
+     "to": "ended.size === 0"
     },
     {
      "id": "M-ROOT-ENDED-NONE",
      "file": "packages/testloop/exec.ts",
-     "from": "!ended.has(inv.isolation === 'none' ? '' : f)",
-     "to": "inv.isolation !== 'none' && !ended.has(f)"
+     "from": "oneProcess ? ended.size === 0 : !ended.has(f)",
+     "to": "!oneProcess && !ended.has(f)"
+    },
+    {
+     "id": "M-ONE-NODE-EXIT",
+     "file": "packages/testloop/exec.ts",
+     "from": "exit.code !== 0 && ![...slots.values()]",
+     "to": "false && ![...slots.values()]"
+    },
+    {
+     "id": "M-ONE-NODE-LEFT",
+     "file": "packages/testloop/exec.ts",
+     "from": "      killGroup(); // reap anything the run left behind in its group\n",
+     "to": ""
     }
    ]
   },

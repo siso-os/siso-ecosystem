@@ -37,11 +37,15 @@ export interface SuiteOptions {
   readonly serviceDaemon?: string; readonly serviceEnv?: string;
   /** `i/n`: run only this runner's share of the files. */
   readonly shard?: string;
+  /** Files that must run as `node --test FILE`: a verifier names that command (exec.ts). */
+  readonly named?: ReadonlySet<string>;
 }
 export type Status = 'cached' | 'pass' | 'fail' | 'unaffected';
 export interface FileReport {
   readonly file: string; readonly status: Status; readonly ms: number; readonly isolation: Isolation; readonly isolatedBecause: readonly string[];
   readonly reason: string; readonly counts: Counts | null; readonly errors: readonly string[]; readonly stored: boolean; readonly inputs: number;
+  /** It ran as `node FILE`, not `node --test FILE`. */
+  readonly oneNode: boolean;
 }
 export interface SuiteResult {
   readonly ok: boolean; readonly wallMs: number; readonly root: string; readonly node: string; readonly mode: 'cached' | 'cold';
@@ -174,7 +178,7 @@ export async function runSuite(o: SuiteOptions): Promise<SuiteResult> {
   let traceMode: SuiteResult['trace'] = toRun.length ? { mode: 'graph', why: '--trace=off' } : { mode: 'idle', why: 'nothing ran' };
   let tracer: string | null = null, jsTrace: string | null = null;
   const scratch = mkdtempSync(join(tmpdir(), 'siso-test-'));
-  const results = new Map<string, { result: FileResult; settled: Settled }>();
+  const results = new Map<string, { result: FileResult; oneNode: boolean; settled: Settled }>();
   let svc: ServiceHandle | null = null;
   let svcClean = true;
   try {
@@ -204,7 +208,8 @@ export async function runSuite(o: SuiteOptions): Promise<SuiteResult> {
         traced: tracer ? (!o.collectTrace && memory.untraced.has(r.file) ? null : ('ftrace' as const)) : ('js' as const),
       })),
     ].toSorted((a, b) => cost(b) - cost(a));
-    const base = { root, envTrace: Boolean(o.collectTrace), reporter: REPORTER, timeoutMs: o.timeoutMs, scratch, ...(svc ? { extraEnv: svc.env } : {}) };
+    const base = { root, envTrace: Boolean(o.collectTrace), reporter: REPORTER, timeoutMs: o.timeoutMs, scratch,
+      ...(o.named ? { named: o.named } : {}), ...(svc ? { extraEnv: svc.env } : {}) };
     const runJob = async (job: Job): Promise<Ran> => {
       if (!job.traced) return { run: await invoke(job.inv, { ...base, tracer: null }), traced: null, nested: null };
       if (job.traced === 'js') {
@@ -256,7 +261,7 @@ export async function runSuite(o: SuiteOptions): Promise<SuiteResult> {
           shareable.push({ row, ms: res.ms });
         }
         const why = nested ? `ran untraced: it execs ${nested} itself, and tracers do not nest` : untraced ? `untraced: it execs ${untraced}` : '';
-        results.set(res.file, { result: res, settled: { ...s, note: [why, s.note].filter(Boolean).join('; ') } });
+        results.set(res.file, { result: res, oneNode: run.oneNode, settled: { ...s, note: [why, s.note].filter(Boolean).join('; ') } });
       }
     });
     hashes.refresh();
@@ -278,16 +283,17 @@ export async function runSuite(o: SuiteOptions): Promise<SuiteResult> {
   else if (allPassed && !o.collectTrace) publish(greens);
   hashes.save();
   saveMemory(cacheDir, memory);
-  type Outcome = Pick<FileReport, 'status' | 'ms' | 'reason' | 'counts' | 'errors' | 'stored' | 'inputs'>;
+  type Outcome = Pick<FileReport, 'status' | 'ms' | 'reason' | 'counts' | 'errors' | 'stored' | 'inputs'> & { readonly oneNode?: boolean };
   const reportOf = (r: (typeof rows)[number], x: Outcome): FileReport => ({
     file: r.file, isolation: r.cls.isolation, isolatedBecause: r.cls.why, status: x.status, ms: x.ms, reason: x.reason, counts: x.counts, errors: x.errors, stored: x.stored, inputs: x.inputs,
+    oneNode: x.oneNode === true,
   });
   const reports: FileReport[] = rows.map((r) => {
     const ran = results.get(r.file);
     if (ran) {
       const why = o.mode === 'cold' ? '--mode=cold' : r.found.hit ? '' : r.found.reason;
-      const { result: res, settled: s } = ran;
-      return reportOf(r, { status: res.ok ? 'pass' : 'fail', ms: res.ms, reason: [why, s.note].filter(Boolean).join('; '), counts: res.counts, errors: res.errors, stored: s.stored, inputs: s.inputs });
+      const { result: res, settled: s, oneNode } = ran;
+      return reportOf(r, { status: res.ok ? 'pass' : 'fail', ms: res.ms, reason: [why, s.note].filter(Boolean).join('; '), counts: res.counts, errors: res.errors, stored: s.stored, inputs: s.inputs, oneNode });
     }
     if (verified.has(r.file)) {
       return reportOf(r, { status: 'cached', ms: 0, reason: 'signed manifest v2', counts: null, errors: [], stored: false, inputs: 0 });

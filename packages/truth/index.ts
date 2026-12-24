@@ -5,7 +5,7 @@ export { DEFAULT_SKIP_COPY, fastClone, fastCloneSync, writeMutatedFile } from '.
 export type { FastCloneOptions } from './lib/fast-clone.ts';
 export { buildSchemataPatch, canUseSchemata, schemataEnv } from './lib/schemata-hook.ts';
 export { harnessVerdict } from './lib/harness.ts';
-export { greensFile } from './lib/greens.ts';
+export { greensFile, namedFiles } from './lib/greens.ts';
 export type { CleanRun } from './lib/greens.ts';
 export { treeSha } from './lib/tree.ts';
 export { ASSERTION_FAILURE, failedOnAssertion, INFRA_FAILURE, killedByAssertion, ON_ASSERTION } from './lib/kill.ts';

@@ -544,8 +544,8 @@
       "id": "M-ROOT-ENDED-FILE",
       "invariant": "tools.siso-test",
       "file": "packages/testloop/exec.ts",
-      "search": "!ended.has(inv.isolation === 'none' ? '' : f)",
-      "replace": "!ended.has('')",
+      "search": "oneProcess ? ended.size === 0 : !ended.has(f)",
+      "replace": "ended.size === 0",
       "test": "node --test packages/testloop/root-ended.test.ts",
       "tier": "unit",
       "author": "live-engine-3"
@@ -554,9 +554,49 @@
       "id": "M-ROOT-ENDED-NONE",
       "invariant": "tools.siso-test",
       "file": "packages/testloop/exec.ts",
-      "search": "!ended.has(inv.isolation === 'none' ? '' : f)",
-      "replace": "inv.isolation !== 'none' && !ended.has(f)",
+      "search": "oneProcess ? ended.size === 0 : !ended.has(f)",
+      "replace": "!oneProcess && !ended.has(f)",
       "test": "node --test packages/testloop/root-ended.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
+      "id": "M-ONE-NODE-EXIT",
+      "invariant": "tools.siso-test",
+      "file": "packages/testloop/exec.ts",
+      "search": "exit.code !== 0 && ![...slots.values()]",
+      "replace": "false && ![...slots.values()]",
+      "test": "node --test packages/testloop/one-node.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
+      "id": "M-ONE-NODE-LEFT",
+      "invariant": "tools.siso-test",
+      "file": "packages/testloop/exec.ts",
+      "search": "      killGroup(); // reap anything the run left behind in its group\n",
+      "replace": "",
+      "test": "node --test packages/testloop/one-node.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
+      "id": "M-ONE-NODE-NAMED",
+      "invariant": "tools.siso-test",
+      "file": "packages/testloop/exec.ts",
+      "search": " && o.named?.has(only) !== true",
+      "replace": "",
+      "test": "node --test packages/truth/test/greens.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
+      "id": "M-ONE-NODE-SAYS",
+      "invariant": "tools.siso-test",
+      "file": "bin/siso-test.ts",
+      "search": "`node ${f.oneNode ? '' : '--test '}${f.file}`",
+      "replace": "`node --test ${f.file}`",
+      "test": "node --test packages/truth/test/greens.test.ts",
       "tier": "unit",
       "author": "live-engine-3"
     },

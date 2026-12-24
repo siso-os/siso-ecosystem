@@ -655,13 +655,15 @@
         "bin/siso-test.ts",
         "packages/testloop/**"
       ],
-      "verifier": "node --test test/siso-test.test.ts packages/testloop/root-ended.test.ts",
+      "verifier": "node --test test/siso-test.test.ts packages/testloop/root-ended.test.ts packages/testloop/one-node.test.ts",
       "planted": [
         "M-T01",
         "M-W09",
         "M-ROOT-ENDED-RED",
         "M-ROOT-ENDED-FILE",
-        "M-ROOT-ENDED-NONE"
+        "M-ROOT-ENDED-NONE",
+        "M-ONE-NODE-EXIT",
+        "M-ONE-NODE-LEFT"
       ]
     },
     {

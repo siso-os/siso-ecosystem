@@ -1,6 +1,7 @@
 // "Green twice" across jobs: each job writes down the clean runs it made and what they ran on; `joinGreens` counts them for every feature.
 import { randomUUID } from 'node:crypto';
-import { isRecord, parseJson } from '../../contract/contract.api.ts';
+import { join } from 'node:path';
+import { isRecord, parseFeatureMap, parseJson, readJsonOrNull } from '../../contract/contract.api.ts';
 import type { Feature } from '../../contract/contract.api.ts';
 import { treeSha } from './tree.ts';
 
@@ -24,6 +25,13 @@ export function groundOf(tree: string, env: NodeJS.ProcessEnv = process.env): Gr
 export function unitsOf(verifier: string): readonly string[] {
   const files = /^node --test((?: [\w./-]+\.test\.ts)+)$/.exec(verifier.trim())?.[1]?.trim().split(' ');
   return files === undefined ? [verifier] : [...new Set(files)].map((f) => `node --test ${f}`);
+}
+
+/** The test files that a verifier of this repo runs as `node --test FILE`. Such a run is a green for the feature only when it is made as that. */
+export function namedFiles(repo: string): ReadonlySet<string> {
+  const map = parseFeatureMap(readJsonOrNull(join(repo, 'feature-map.json')));
+  const units = map.ok ? map.value.features.flatMap((f) => unitsOf(f.verifier)) : [];
+  return new Set(units.flatMap((u) => /^node --test ([\w./-]+)$/.exec(u)?.[1] ?? []));
 }
 
 /** The file a job leaves: its clean runs, each with a name of its own, so the same run handed in twice is still one. `before` is the tree
