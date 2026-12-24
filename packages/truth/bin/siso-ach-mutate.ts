@@ -45,7 +45,7 @@
 import { parseArgs } from 'node:util';
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { availableParallelism, tmpdir } from 'node:os';
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inShard, mapBounded, parseJson, parseShard } from '../../contract/contract.api.ts';
 import { testCosts } from '../../testloop/index.ts';
@@ -279,11 +279,13 @@ const pending: [string, string][] = []; // cache writes, made only after the liv
 let cacheAllSha: string | null = null;
 /** Every test command's run with nothing planted, for a prover that counts it instead of running it again. */
 const cleanRuns: { test: string; exit: number | null; harnessOk: boolean; tests: number | null; durationMs: number; tail?: string }[] = [];
-reapDeadRuns(tmpdir(), removeCopy); // runs killed outright before this one
-const work = ownFolder(tmpdir());
-let mine = true;
+// The real path: it is what node tells a test of itself, and so what the command line of whatever a test starts names.
+const runsRoot = realpathSync(tmpdir());
+reapDeadRuns(runsRoot, removeCopy); // runs killed outright before this one
+const work = ownFolder(runsRoot);
+let inFolder = true;
 /** The folder goes last: from then on its name may be another run's. */
-const leave = (): void => { if (mine) { reapNaming(basename(work)); mine = false; removeCopy(work); } };
+const leave = (): void => { if (inFolder) { reapNaming(work); inFolder = false; removeCopy(work); } };
 /** Stopped from outside: the tests it started, what they started and the copies all go with it. */
 const stop = (code: number): never => { stopRunning(); leave(); process.exit(code); };
 process.once('SIGINT', () => stop(130));

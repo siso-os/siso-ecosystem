@@ -224,15 +224,20 @@ test('a break aimed at a folder the copies share, or out of the repo, is refused
 });
 
 test('what is reaped is named by one run alone, and the process that asks is never its own target', async () => {
-  const name = `siso-reap-${process.pid.toString(36)}${Date.now().toString(36)}`, wait = 'setInterval(() => {}, 1000)';
+  const own = `siso-reap-${process.pid.toString(36)}${Date.now().toString(36)}`, name = `/no/a+b/${own}`, wait = 'setInterval(() => {}, 1000)';
   const left = spawn(process.execPath, ['-e', wait, name], { detached: true, stdio: 'ignore' });
-  const other = spawn(process.execPath, ['-e', wait, 'siso-reap-of-someone-else'], { detached: true, stdio: 'ignore' });
+  // Another run's folder may have the same last name: under another TMPDIR, inside this one's copy, or at a path this one's is the end of.
+  const others = [own, `/no/other/${own}`, `/more${name}/t/x.ts`, `${name}2/t`, `/no/aab/${own}`]
+    .map((path) => spawn(process.execPath, ['-e', wait, path], { detached: true, stdio: 'ignore' }));
+  const inside = `${name}/t-1/${own}`, below = spawn(process.execPath, ['-e', wait, `file://${inside}/x.ts`], { detached: true, stdio: 'ignore' });
   try {
-    const gone = once(left, 'exit');
-    await Promise.all([once(left, 'spawn'), once(other, 'spawn')]);
+    const gone = once(left, 'exit'), belowGone = once(below, 'exit');
+    for (const p of [left, below, ...others]) assert.ok(p.pid, 'it runs: spawn returns once the program has replaced the fork');
+    assert.equal(reapNaming(inside), 1, 'a run inside this one\'s folder ends what is its own, and nothing of the run around it');
+    await belowGone;
     assert.equal(reapNaming(name), 1);
     await gone;
-    assert.deepEqual([reapNaming(name), other.exitCode, other.signalCode], [0, null, null]);
+    assert.deepEqual([reapNaming(name), others.map((p) => [p.exitCode, p.signalCode])], [0, others.map(() => [null, null])]);
     // Its own command line holds the name here, as a runner's may; it must live to print what it found.
     const run = join(resolve(fileURLToPath(import.meta.url), '../../lib'), 'run.ts');
     const asks = `import { reapNaming } from ${JSON.stringify(run)}; reapNaming(process.argv[1]);`;
@@ -241,8 +246,8 @@ test('what is reaped is named by one run alone, and the process that asks is nev
     const above = spawn('/bin/sh', ['-c', '"$0" --input-type=module -e "$1" "$2"; exit 7', process.execPath, asks, name]);
     assert.deepEqual(await once(above, 'exit'), [7, null]);
     // Refused by its shape alone. Each of these matches no process, so the day the refusal breaks this test still ends nobody's work.
-    for (const pattern of [`${name}.`, `${name}|${name}`, `x${name}`, `${name} `]) assert.throws(() => reapNaming(pattern), /not a folder one run made/);
-  } finally { left.kill('SIGKILL'); other.kill('SIGKILL'); }
+    for (const pattern of [own, `${name}.`, `${name}|`, `x${name}`, `${name} `]) assert.throws(() => reapNaming(pattern), /not a folder one run made/);
+  } finally { for (const p of [left, below, ...others]) p.kill('SIGKILL'); }
 });
 
 test('a command that ended is not signalled again, for its number may be another program by then; what it left running is ended', async (t) => {
