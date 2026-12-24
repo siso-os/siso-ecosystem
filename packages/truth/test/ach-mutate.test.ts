@@ -6,7 +6,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, w
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { failTail, runCmd, tail } from '../lib/run.ts';
-import { harnessVerdict } from '../lib/harness.ts';
+import { harnessVerdict, pinTap } from '../lib/harness.ts';
 import { treeSha } from '../lib/tree.ts';
 import { call, CLI } from './ach-call.ts';
 import type { Ran } from './ach-call.ts';
@@ -173,7 +173,7 @@ describe('its clean runs, for a prover that counts them', () => {
     const green = "bin/node --test --test-name-pattern='.' src/m.test.ts", red = 'exit 3';
     const c = await cleanOf('clean-2', 'A1', '--also-clean', green, '--also-clean', red);
     assert.deepEqual(c.runs.map((r) => [r.test, r.exit, r.harnessOk]).toSorted((a, b) => String(a[0]).localeCompare(String(b[0]))),
-      [[green, 0, true], [red, 3, false]]);
+      [[pinTap(green), 0, true], [red, 3, false]]);
     assert.equal((await call({}, [...kept, '--also-clean', green])).status, 2, 'without --only nobody reads what it answered');
   });
   it('names no tree when the repo changed during the run', async () => {
