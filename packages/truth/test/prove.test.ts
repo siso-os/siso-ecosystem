@@ -73,7 +73,8 @@ const receiptOf = (d: string) => { const r = parseReceipt(JSON.parse(readFileSyn
 
 describe('siso-prove: the one prover', () => {
   for (const [what, plant, why] of [
-    ['skips a describe', "import { describe } from 'node:test';\ndescribe('s', { skip: 'planted' }, () => {});\n", 'node:test left out s # SKIP planted: not a clean GREEN'],
+    ['skips a describe', "import { describe } from 'node:test';\ndescribe('s', { skip: 'planted' }, () => {});\n",
+      'node:test left out s # SKIP planted: not a clean GREEN'],
     ['ends itself early', "test('b', () => { process.exit(0); });\ntest('hidden', () => { assert.equal(1, 2); });\n",
       'packages/a/a.test.ts ended before all its tests were done, or has none: exit 0 is no GREEN'],
   ] as const) test(`a verifier whose file ${what} is UNPROVEN, though node calls it green`, (t) => {
