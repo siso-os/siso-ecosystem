@@ -983,7 +983,7 @@
    "title": "A Chat That Changes Login or Sits Silent for Five Minutes Pays for Its Whole History Again",
    "summary": "Keep an open chat on the login that last served it, and have a waiting chat send one tiny message just before five minutes are up. Do both before you try to shorten what agents read.",
    "principle": "Reading a long chat again is cheap only while the provider still has it in memory.",
-   "physics": "Counted over 48 hours on one laptop to 24 Dec 2026, 23,947 requests to the largest Claude: 343 silences over five minutes cost 13% of the bill, and 109 losses without a silence another 4%. Our own router moved every open chat each time two plans traded places. Tried live: after 400 seconds of silence the next message cost $0.40, and $0.04 with one tiny message in between. That message did not work while a command of the chat was still running.",
+   "physics": "Counted over 48 hours on one laptop to 24 Dec 2026, 23,947 requests to the largest Claude: 343 silences over five minutes cost 13% of the bill, and 109 losses without a silence another 4%. Our own router moved every open chat each time two plans traded places. Tried live: after 400 seconds of silence the next message cost $0.40, and $0.04 with one tiny message in between. While a command of the chat was still running, that message worked from the second command of a turn on (6 of 6), and kept nothing during the first (0 of 4).",
    "bedrockMapping": "A router between agents and several logins remembers which login each chat is on for five minutes.",
    "tags": [
     "cache",
