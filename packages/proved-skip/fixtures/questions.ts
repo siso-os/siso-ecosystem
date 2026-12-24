@@ -21,4 +21,5 @@ export function questions(count: number): (readonly [Uint8Array, Uint8Array])[] 
   });
 }
 /** Yes and no as one bit each, in hex. */
-export const answersOf = (says: readonly boolean[]): string => says.map((y) => (y ? '1' : '0')).join('').replace(/.{4}/g, (b) => Number.parseInt(b, 2).toString(16));
+export const answersOf = (says: readonly boolean[]): string =>
+  says.map((y) => (y ? '1' : '0')).join('').replace(/.{4}/g, (b) => Number.parseInt(b, 2).toString(16));

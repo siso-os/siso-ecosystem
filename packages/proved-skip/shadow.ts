@@ -27,12 +27,14 @@ const HERE = import.meta.dirname, READY = join(HERE, 'ready.mjs');
 const bytes = (hex: string): Uint8Array => Buffer.from(hex, 'hex');
 /** The record the core compares, in hex. A state that could not be read is written as zeros, which the core never lets stand. */
 export const recordOf = (passed: boolean, inputs: readonly Input[], states: readonly (string | null)[]): string =>
-  (passed ? '01' : '00') + inputs.map(([kind, name], i) => sha256(`${kind}\t${name}`) + (typeof states[i] === 'string' ? sha256(states[i]) : '00'.repeat(32))).join('');
+  (passed ? '01' : '00') + inputs.map(([kind, name], i) =>
+    sha256(`${kind}\t${name}`) + (typeof states[i] === 'string' ? sha256(states[i]) : '00'.repeat(32))).join('');
 
 /** The recorder, built once for its source; null where it cannot be (it needs Linux and gcc). */
 export function recorderIn(store: string): string | null {
   if (process.platform !== 'linux') return null;
-  const source = join(HERE, 'recorder.c'), dir = join(store, sha256(readFileSync(source)).slice(0, 16)), bin = join(dir, 'ftrace'); // siso-test knows a tracer by this name, and runs its test untraced
+  const source = join(HERE, 'recorder.c'), dir = join(store, sha256(readFileSync(source)).slice(0, 16));
+  const bin = join(dir, 'ftrace'); // siso-test knows a tracer by this name, and runs its test untraced
   if (existsSync(bin)) return bin;
   mkdirSync(dir, { recursive: true });
   const made = `${bin}.${String(process.pid)}`;
@@ -54,7 +56,8 @@ function keptIn(file: string): Kept | null {
 
 /** Runs `command` in the working directory with `env` (all of it is an input) and says what a skip would have done. */
 export function shadow(store: string, recorder: string, command: readonly string[], env: Readonly<Record<string, string | undefined>>): Shadow {
-  const run: RunShape = { sealed: false, command: [process.cwd(), ...command], env: { ...env, NODE_OPTIONS: `${env['NODE_OPTIONS'] ?? ''} --import=${pathToFileURL(READY).href}`.trim() } };
+  const options = `${env['NODE_OPTIONS'] ?? ''} --import=${pathToFileURL(READY).href}`.trim();
+  const run: RunShape = { sealed: false, command: [process.cwd(), ...command], env: { ...env, NODE_OPTIONS: options } };
   // What was kept by another version of these files answers nothing.
   const rule = ['recorder.c', 'inputs.ts', 'ready.mjs', 'holds.core.ts'].map((f) => sha256(readFileSync(join(HERE, f)))).join('');
   const file = join(store, `${sha256(JSON.stringify([rule, run.command]))}.json`), kept = keptIn(file);
@@ -73,7 +76,9 @@ export function shadow(store: string, recorder: string, command: readonly string
   const ms = Math.round(performance.now() - start), exit = done.status ?? 1;
   const seen = readTrace(existsSync(trace) ? readFileSync(trace, 'utf8') : '!\t-\tno trace', run), states = seen.inputs.map((i) => stateOf(i, run));
   rmSync(tmp, { recursive: true, force: true });
-  const lost = [...seen.lost, ...changedMeanwhile(seen).map((p) => `changed while it ran: ${p}`), ...seen.inputs.filter((_, i) => states[i] === null).map((i) => `could not be read: ${i.join(' ')}`)];
+  const lost = [...seen.lost,
+    ...changedMeanwhile(seen).map((p) => `changed while it ran: ${p}`),
+    ...seen.inputs.filter((_, i) => states[i] === null).map((i) => `could not be read: ${i.join(' ')}`)];
   if (exit !== 0) lost.push(`it ended with ${String(exit)}`);
   if (lost.length === 0) {
     const made = `${file}.${String(process.pid)}`;

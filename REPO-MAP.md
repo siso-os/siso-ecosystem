@@ -16,7 +16,7 @@
 - `npm run docs` — `node packages/labs-gen/bin/siso-labs-gen.ts --repo . --out .out/docs`
 - `npm run radar` — `node packages/radar/bin/siso-radar-bench.ts`
 
-## Packages (49) — run `npm run ctx <pkg>` for full signatures
+## Packages (50) — run `npm run ctx <pkg>` for full signatures
 
 - **`agent-kit`** (`packages/agent-kit/index.ts`): agent-kit: homes for agents. spawn births one home from a template, store keeps one private stor
 - **`approvals`** (`packages/approvals/index.ts`): 2 ts files
@@ -52,6 +52,7 @@
 - **`lint`** (`packages/lint/`): 3 ts files
 - **`one-pass`** (`packages/one-pass/index.ts`): The one-pass door: six walls (ast-grep's scan, mock-ratchet, shape, cache-lint, wiring-audit, gi
 - **`packs`** (`packages/packs/index.ts`): 7 ts files
+- **`proved-skip`** (`packages/proved-skip/index.ts`): The door of the proved skip: what a run took from outside itself, whether that is still the same
 - **`radar`** (`packages/radar/license-deny.api.ts`): license-deny: the license and dead-package traps the industry-gold audit (IG-01..IG-10, 71 trap 
 - **`rewrite-gates`** (`packages/rewrite-gates/index.ts`): Barrel for the rewrite-hardening gate pack: five gates plus the OSS leak scanner that guards the
 - **`scan`** (`packages/scan/index.ts`): The scanner's front door: one walk, one read, one lex, every fact a gate needs.

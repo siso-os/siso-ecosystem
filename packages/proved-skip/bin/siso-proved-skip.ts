@@ -10,5 +10,7 @@ const dir = resolve(store), recorder = recorderIn(dir);
 if (recorder === null) { console.error('siso-proved-skip: the recorder needs Linux and gcc'); process.exit(2); }
 const said = shadow(dir, recorder, command, process.env);
 const first = (xs: readonly string[]): string => xs.slice(0, 3).join('; ') + (xs.length > 3 ? ` and ${String(xs.length - 3)} more` : '');
-console.error(`proved-skip: ${said.wrong ? 'WRONG SKIP: it would have skipped this red run' : said.would === 'skip' ? 'would skip' : `would run (${first(said.why)})`}; ${said.lost.length === 0 ? 'this pass is kept' : `not kept (${first(said.lost)})`}`);
+const would = said.would === 'skip' ? 'would skip' : `would run (${first(said.why)})`;
+const kept = said.lost.length === 0 ? 'this pass is kept' : `not kept (${first(said.lost)})`;
+console.error(`proved-skip: ${said.wrong ? 'WRONG SKIP: it would have skipped this red run' : would}; ${kept}`);
 process.exitCode = said.exit;

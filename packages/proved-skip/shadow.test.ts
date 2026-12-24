@@ -13,8 +13,11 @@ const dir = mkdtempSync(join(tmpdir(), 'proved-skip-test-'));
 after(() => { rmSync(dir, { recursive: true, force: true }); });
 const recorder = recorderIn(join(dir, 'store')), linux = process.platform === 'linux', env = { PATH: process.env['PATH'], HOME: dir };
 const run = (...command: string[]): Shadow | null => recorder === null ? null : shadow(join(dir, 'store'), recorder, command, env);
-const says = (s: Shadow | null): string => s === null ? 'no recorder' : `${s.would} ${String(s.exit)}${s.wrong ? ' wrong' : ''}${s.lost.length === 0 ? ' kept' : ''}`;
-const expect = (got: (Shadow | null)[], want: string[]): void => { assert.deepEqual(got.map(says), linux ? want : want.map(() => 'no recorder'), JSON.stringify(got)); };
+const says = (s: Shadow | null): string =>
+  s === null ? 'no recorder' : `${s.would} ${String(s.exit)}${s.wrong ? ' wrong' : ''}${s.lost.length === 0 ? ' kept' : ''}`;
+const expect = (got: (Shadow | null)[], want: string[]): void => {
+  assert.deepEqual(got.map(says), linux ? want : want.map(() => 'no recorder'), JSON.stringify(got));
+};
 
 test('a pass is kept, stands while its file stays the same, and not when it changes', () => {
   const f = join(dir, 'word'), ask = ['sh', '-c', `[ "$(cat ${f})" = good ]`];
@@ -34,15 +37,18 @@ test('what no one can ask again keeps a run from being skipped, whoever looks at
     [js("require('child_process').execFileSync(process.execPath, ['-e', 'Date.now()'], { env: {} })"), 'reads the clock in node'],
     [js('performance.timeOrigin'), 'reads the clock in node (timeOrigin)'],
     [js("const fs = require('fs'); fs.fstatSync(fs.openSync(__filename)).mtimeMs"), 'reads the clock in node (times of an open file)'],
-    [js("require('fs').promises.open(__filename).then(async (f) => { (await f.stat()).mtimeMs; await f.close(); })"), 'reads the clock in node (times of an open file)'],
+    [js("require('fs').promises.open(__filename).then(async (f) => { (await f.stat()).mtimeMs; await f.close(); })"),
+      'reads the clock in node (times of an open file)'],
     [js('Math.random()'), 'reads the random in node (Math.random)'],
     [js("require('crypto').randomInt(3)"), 'reads the random in node (crypto)'],
     [js("require('crypto').getRandomValues(new Uint8Array(1))"), 'reads the random in node (crypto)'],
     [['sh', '-c', 'date > /dev/null'], 'reads the clock in date'],
     [['sh', '-c', 'head -c1 /dev/urandom > /dev/null'], 'reads random bytes from /dev'],
     [['sh', '-c', `cd ${dir}; rm -rf g; git init -q g; git -C g -c user.name=a -c user.email=a@a commit -q --allow-empty -m x`], 'reads the clock in git'],
-    [js("const s = require('net').createServer().listen(0, '127.0.0.1', () => require('net').connect(9, '127.0.0.1').on('error', () => s.close()))"), 'a server not its own: port 9'],
-    [js("const s = require('net').createServer((c) => c.end()).listen(0, '127.0.0.1', () => require('net').connect(s.address().port, '127.0.0.1').on('close', () => s.close()).resume())"), ''],
+    [js("const s = require('net').createServer().listen(0, '127.0.0.1', () => require('net').connect(9, '127.0.0.1').on('error', () => s.close()))"),
+      'a server not its own: port 9'],
+    [js("const s = require('net').createServer((c) => c.end()).listen(0, '127.0.0.1', () => " +
+      "require('net').connect(s.address().port, '127.0.0.1').on('close', () => s.close()).resume())"), ''],
     [js("require('fs').statSync(__filename).size"), ''],
   ];
   for (const [command, reason] of cases) {
