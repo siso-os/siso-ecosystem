@@ -5,6 +5,7 @@
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
+import { mapBounded } from '../../contract/contract.api.ts';
 import { compiler, CONFIG, errorsIn, needed, run, TYPES } from './race.api.ts';
 
 const [program = '', list = '', seed = '1', count = '20'] = process.argv.slice(2), MS = needed('MS'), trees = list.split(',');
@@ -153,7 +154,7 @@ for (const lane of lanes) {
   if (lanes.length > 1) say({ tree: basename(lane.tree), line });
 }
 if (lanes.length > 1) for (const lane of lanes) await compare(lane, { kind: 'as it is', line: basename(lane.tree) }, null);
-const heads = lanes.length > 1 ? await Promise.all(trees.map((tree) => git(tree, 'rev-parse', 'HEAD'))) : [];
+const heads = lanes.length > 1 ? await mapBounded(trees, 4, (tree) => git(tree, 'rev-parse', 'HEAD')) : [];
 const clean = new Map(lanes.map((l) => [l, l.want]));
 const undo = async (lane: Lane): Promise<void> => {
   for (const [f, was] of lane.open) await put(lane, f, was);
