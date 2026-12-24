@@ -1,0 +1,63 @@
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use
+    at_back, at_bound, at_front, at_set, at_set_other, at_set_same, at_take, drop_next, has_some,
+    swap_permutes, take_next
+from native.List use
+    elements, get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or, lengths, replicate, set
+from std.List use Perm, append-nil, append_assoc, map, reverse
+use std.List.Perm
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- A check, as something that asks and is answered: it may ask for another file because of what the first one said.
+-- What it asks for is an input's name, and the answer is that input's state (its bytes, its names, or "it is not there").
+pub data Check (R : Type 0) : Type 0 where
+  done : R → Check R
+  ask : List ℕ → (List ℕ → Check R) → Check R
+
+-- A world says what state each input is in: `List ℕ → List ℕ`, from a name to a state.
+
+-- What the check answers in a world, and the inputs that it asked for on the way, in order.
+abbrev pub result_in : {R : Type 0} → (List ℕ → List ℕ) → Check R → R
+result_in _ (done r) = r
+result_in world (ask name next) = result_in world (next (world name))
+
+abbrev pub asked_in : {R : Type 0} → (List ℕ → List ℕ) → Check R → List (List ℕ)
+asked_in _ (done _) = []
+asked_in world (ask name next) = name ∷ asked_in world (next (world name))
+
+-- 32 zeros: how a state that could not be read is written down.
+abbrev pub zeros : ℕ → List ℕ
+zeros zero = []
+zeros (suc n) = 0 ∷ zeros n
+
+-- What is written for one state: its digest when it could be read, else zeros.
+abbrev pub written : Bool → List ℕ → List ℕ
+written true d = d
+written false _ = zeros 32
+
+-- The rows of a record: for each input the digest of its name, then what is written for the state this world gives it.
+abbrev pub rows_of : (digest world : List ℕ → List ℕ) (readable : List ℕ → Bool) → List (List ℕ) → List ℕ
+rows_of _ _ _ [] = []
+rows_of digest world readable (name ∷ names) =
+    digest name ++ (written (readable name) (digest (world name)) ++ rows_of digest world readable names)
+
+-- The first byte: 1 when the run ended with 0 and the recorder lost nothing, else 0.
+abbrev pub flag : (exit : ℕ) (lost : Bool) → ℕ
+flag zero false = 1
+flag zero true = 0
+flag (suc _) _ = 0
+
+-- Every one of these inputs is in the same state in both worlds.
+abbrev pub Same : (before now : List ℕ → List ℕ) → List (List ℕ) → Type 0
+Same _ _ [] = ⊤
+Same before now (name ∷ names) = (before name ≡ now name) × Same before now names
+
+-- No two different states of one of these inputs have the same digest. (Assumed of SHA-256, for the pairs compared.)
+abbrev pub NoCollision : (digest before now : List ℕ → List ℕ) → List (List ℕ) → Type 0
+NoCollision _ _ _ [] = ⊤
+NoCollision digest before now (name ∷ names) =
+    (digest (before name) ≡ digest (now name) → before name ≡ now name) × NoCollision digest before now names
