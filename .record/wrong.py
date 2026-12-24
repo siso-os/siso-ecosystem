@@ -13,19 +13,19 @@ reads = {f['id']: {(k, p) for k, p, _ in R[f['verifier']]['tree']} for f in F if
 good = [f for f in F if not replay.holes(R.get(f['verifier']))]
 miss = [(f['id'], m) for f in F if f['id'] in reads for m in f['planted'] if ('O', M[m]['file']) not in reads[f['id']]]
 print(f"planted mistakes: {sum(len(f['planted']) for f in F if f['id'] in reads)} asked; its own feature would NOT run for {len(miss)}", [x for x in miss][:20], '; among trusted:', [x for x in miss if x[0] in {f['id'] for f in good}])
-random.seed(1224); files = sorted(p for p in tree.f if tree.f[p][0] != '120000' and p not in ('package-lock.json',)); near = sorted({p for f in good for k, p in reads[f['id']] if p in tree.f})
+random.seed(int(os.environ.get('SEED', 1224))); files = sorted(p for p in tree.f if tree.f[p][0] != '120000' and p not in ('package-lock.json',)); near = sorted({p for f in good for k, p in reads[f['id']] if p in tree.f})
 def make(i):
     p = random.choice(near if i % 2 else files); kind = random.choice(['line gone', 'word changed', 'line added', 'file gone', 'file new', 'renamed'])
     if kind == 'file new': p = os.path.join(os.path.dirname(p), f'zz-{i}.ts'); return kind, p, None
     return kind, p, random.random()
 edits = [make(i) for i in range(EDITS)]
 def touched(e):  # (path, what it was asked with) that this edit can change
-    kind, p, _ = e; d = os.path.dirname(p); s = {(k, p) for k in 'OSXLIA'}
+    kind, p, _ = e; d = os.path.dirname(p); s = {(k, p) for k in 'OSXLIAM'}
     if kind in ('file gone', 'file new', 'renamed'):
         s |= {('D', d), ('O', d)}
         q = d
-        while kind == 'file gone' and q and len(tree.d[q]) == 1: q = os.path.dirname(q); s |= {('D', q), ('O', q), *((k, d) for k in 'SAL')}
-        if kind == 'renamed': s |= {(k, p + '.old') for k in 'OSXLIA'}
+        while kind == 'file gone' and q and len(tree.d[q]) == 1: q = os.path.dirname(q); s |= {('D', q), ('O', q), *((k, d) for k in 'SALM')}
+        if kind == 'renamed': s |= {(k, p + '.old') for k in 'OSXLIAM'}
     return s
 skips = {f['id']: [e for e in edits if not (touched(e) & reads[f['id']])] for f in good}
 APPLY = r'''
@@ -69,10 +69,10 @@ def job(f, k):
     if k: return
     for m in f['planted']:
         m = M[m]; r = run({**f, 'verifier': m['test']}, [e for e in skips[f['id']][::ROUNDS] if e[1] != m['file']] + [('plant', m['file'], (m['search'], m['replace']))])
-        seen = r[0] != 0 and ('AssertionError' in r[2] or 'ERR_ASSERTION' in r[2]); alone = None if seen else run({**f, 'verifier': m['test']}, [('plant', m['file'], (m['search'], m['replace']))])
+        seen = r[0] != 0; plain = seen and not ('AssertionError' in r[2] or 'ERR_ASSERTION' in r[2]); alone = None if seen and not plain else run({**f, 'verifier': m['test']}, [('plant', m['file'], (m['search'], m['replace']))])
         with lock:
             caught[0] += 1; caught[1] += seen
-            if not seen: print('NOT CAUGHT BY AN ASSERTION', f['id'], m['id'], 'exit', r[0], r[1], '; without any other edit: exit', alone[0], alone[1], '|', ' '.join(l.strip() for l in alone[2].splitlines() if 'error' in l.lower())[:300], flush=True)
+            if alone: print('NOT CAUGHT BY AN ASSERTION', f['id'], m['id'], 'exit', r[0], r[1], '; without any other edit: exit', alone[0], alone[1], '|', ' '.join(l.strip() for l in alone[2].splitlines() if 'error' in l.lower())[:300], flush=True)
 work = [(f, k) for f in good for k in range(ROUNDS)]; work.sort(key=lambda x: -I[x[0]['verifier']]['s']); work = work[si - 1::sn]; it = iter(work)
 def loop():
     while True:

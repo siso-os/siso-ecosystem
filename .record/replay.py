@@ -59,6 +59,7 @@ def holes(rec):
     """Why this verifier may not be skipped yet: what it did that the recorder cannot answer for."""
     if rec is None: return ['not recorded']
     if not rec['ok']: return ['red when recorded']
+    if rec.get('new'): return sorted(set(rec['lost']))
     k = {t[0] for t in rec['touch']}; h = [n for c, n in (('C', 'clock'), ('R', 'random'), ('T', 'file dates')) if c in k]
     other = sorted({p.split('/')[-1] for p in rec['programs']} - CALM)
     if other: h.append('programs: ' + ' '.join(other))
@@ -84,6 +85,7 @@ def judge(i, loose):
             if any(g.split(' ', 1)[1] not in ('.git', '.git/config') for g in rec['git']): why.append('.git')
             for k, p in sorted({(k, p) for k, p, _ in rec['tree']} | {('O', M[m]['file']) for m in f['planted'] if m in M}):
                 if loose and p in OWN and p not in ch: continue
+                if k == 'M' and p in ch: why.append(f'M {p}'); break
                 if H.at(k, p) != B.at(k, p): why.append(f'{k} {p or "."}'); break
         if why: need[f['id']] = why
     return F, need, sum(cost(x) for x in need) / sum(cost(f['id']) for f in F), title, len(ch)
