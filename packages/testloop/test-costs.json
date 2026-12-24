@@ -38,7 +38,7 @@
   "packages/dst/release-ledger-dst.test.ts": 2424,
   "packages/edg/edg.test.ts": 2101,
   "packages/fleet/fleet.test.ts": 2401,
-  "packages/flywheel/test/curator-gate.test.ts": 16197,
+  "packages/flywheel/test/curator-gate.test.ts": 2400,
   "packages/flywheel/test/dispatch-roundtrip.test.ts": 4707,
   "packages/flywheel/test/shipped-hash.test.ts": 4536,
   "packages/formal/ledger-quint.test.ts": 18298,
