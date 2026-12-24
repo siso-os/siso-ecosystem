@@ -30,6 +30,11 @@ const LIFTOFF = '--import=data:text/javascript,import%20v8%20from%22node:v8%22;v
  *  (strip-cache.ts): 35 test files, 43 -> 35 CPU-s. */
 export const startFlags = (major: number): string => (major < 24 ? `${LIFTOFF} ${stripOnceFlag(join(import.meta.dirname, 'strip-cache.ts'))}` : '');
 export const FAST_START = startFlags(Number(process.versions.node.split('.')[0]));
+/** Has every node process of this environment start with `flags`, once, after the caller's own options. */
+export function startFast(env: NodeJS.ProcessEnv, flags: string = FAST_START): void {
+  const opts = env['NODE_OPTIONS'] ?? '';
+  if (flags && !opts.includes(flags)) env['NODE_OPTIONS'] = `${opts} ${flags}`.trim();
+}
 /** Where every test process caches V8 code and, on Node 24, the TypeScript it stripped: Node keys each entry by its
  *  version and the file's own hash, so worktrees and releases share it safely. A caller's own NODE_COMPILE_CACHE wins. */
 export const COMPILE_CACHE = join(tmpdir(), 'siso-node-compile-cache');
@@ -44,11 +49,10 @@ export function testEnv(base: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return env;
 }
 /** The environment every test process gets: the caller's, TZ=UTC, FAST_START, COMPILE_CACHE, GIT_TEST_CONFIG, no NODE_TEST_CONTEXT. */
-export function childEnv(base: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+export function childEnv(base: NodeJS.ProcessEnv, flags: string = FAST_START): NodeJS.ProcessEnv {
   const env = testEnv(base);
   delete env['NODE_TEST_CONTEXT'];
-  const opts = env['NODE_OPTIONS'] ?? '';
-  if (FAST_START && !opts.includes(FAST_START)) env['NODE_OPTIONS'] = `${opts} ${FAST_START}`.trim();
+  startFast(env, flags);
   env['NODE_COMPILE_CACHE'] ??= COMPILE_CACHE;
   let n = Number(env['GIT_CONFIG_COUNT'] ?? '0') || 0;
   const have = new Set(Array.from({ length: n }, (_, i) => env[`GIT_CONFIG_KEY_${i}`]));

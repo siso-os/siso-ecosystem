@@ -26,10 +26,10 @@ const GUARDS: Readonly<Record<string, string>> = {
   'guards/plain.ts': 'export const plain = 1;\n',
 };
 
-function withRepos(check: (root: string, t: TestContext) => void): (t: TestContext) => void {
-  return (t) => {
+function withRepos(check: (root: string, t: TestContext) => void | Promise<void>): (t: TestContext) => Promise<void> {
+  return async (t) => {
     const root = mkdtempSync(join(tmpdir(), 'siso-scar-guards-'));
-    try { check(root, t); } finally { rmSync(root, { recursive: true, force: true }); }
+    try { await check(root, t); } finally { rmSync(root, { recursive: true, force: true }); }
   };
 }
 
@@ -64,8 +64,8 @@ test('judgeGuardRun passes only an all-green verdict with >= 1 real test and har
   assert.deepEqual(judgeGuardRun(1, counts({})), { ok: false, detail: 'harness exit 1 with 1 passing' });
 });
 
-test('planted defects: failing, skipped, todo, empty, crashing, fabricated-TAP and missing guards all fail closed', withRepos((root) => {
-  const r = runScarGuardTests(fixtureRepo(root, {
+test('planted defects: failing, skipped, todo, empty, crashing, fabricated-TAP and missing guards all fail closed', withRepos(async (root) => {
+  const r = await runScarGuardTests(fixtureRepo(root, {
     'SCAR-F': 'guards/fail.test.ts', 'SCAR-S': 'guards/skipped.test.ts', 'SCAR-T': 'guards/todo.test.ts',
     'SCAR-E': 'guards/empty.test.ts', 'SCAR-C': 'guards/crash.test.ts', 'SCAR-A': 'guards/fabricated.test.ts',
     'SCAR-M': 'guards/missing.test.ts', 'SCAR-P': 'guards/pass.test.ts', 'SCAR-X': 'guards/plain.ts',
@@ -84,8 +84,8 @@ test('planted defects: failing, skipped, todo, empty, crashing, fabricated-TAP a
   assert.equal(r.executed, 4, 'pass, fail, skipped and todo registered real tests; empty, crash, fabricated and missing did not');
 }));
 
-test('fabricated TAP on stdout registers 0 tests and fails closed', withRepos((root) => {
-  const r = runScarGuardTests(fixtureRepo(root, { 'SCAR-A': 'guards/fabricated.test.ts' }));
+test('fabricated TAP on stdout registers 0 tests and fails closed', withRepos(async (root) => {
+  const r = await runScarGuardTests(fixtureRepo(root, { 'SCAR-A': 'guards/fabricated.test.ts' }));
   assert.deepEqual([r.ok, r.executed], [false, 0]);
   assert.deepEqual(row(r, 'guards/fabricated.test.ts'), {
     guard: 'guards/fabricated.test.ts', scars: ['SCAR-A'], ok: false,
@@ -94,13 +94,13 @@ test('fabricated TAP on stdout registers 0 tests and fails closed', withRepos((r
   });
 }));
 
-test('a skipped guard alone fails closed even though no test failed', withRepos((root) => {
-  const r = runScarGuardTests(fixtureRepo(root, { 'SCAR-S': 'guards/skipped.test.ts' }));
+test('a skipped guard alone fails closed even though no test failed', withRepos(async (root) => {
+  const r = await runScarGuardTests(fixtureRepo(root, { 'SCAR-S': 'guards/skipped.test.ts' }));
   assert.deepEqual([r.ok, r.executed, row(r, 'guards/skipped.test.ts').counts?.fail], [false, 1, 0]);
 }));
 
-test('a passing guard named by two scars runs once and passes with executed >= 1; subtests count', withRepos((root) => {
-  const r = runScarGuardTests(fixtureRepo(root, {
+test('a passing guard named by two scars runs once and passes with executed >= 1; subtests count', withRepos(async (root) => {
+  const r = await runScarGuardTests(fixtureRepo(root, {
     'SCAR-A': 'guards/pass.test.ts', 'SCAR-B': 'guards/pass.test.ts', 'SCAR-N': 'guards/nested.test.ts', 'SCAR-X': 'guards/plain.ts',
   }));
   assert.equal(r.ok, true, JSON.stringify(r.rows));
@@ -110,28 +110,30 @@ test('a passing guard named by two scars runs once and passes with executed >= 1
   assert.deepEqual(row(r, 'guards/nested.test.ts').counts, counts({ tests: 3, pass: 3 }));
 }));
 
-test('an in-repo symlink to a passing test outside the repo fails closed and never runs', withRepos((root) => {
+test('an in-repo symlink to a passing test outside the repo fails closed and never runs', withRepos(async (root) => {
   const outside = mkdtempSync(join(root, 'outside-'));
   writeFileSync(join(outside, 'pass.test.ts'), PASS_GUARD);
   const repo = fixtureRepo(root, { 'SCAR-L': 'guards/link.test.ts' });
   symlinkSync(join(outside, 'pass.test.ts'), join(repo, 'guards', 'link.test.ts'));
-  const r = runScarGuardTests(repo);
+  const r = await runScarGuardTests(repo);
   assert.deepEqual([r.ok, r.executed, row(r, 'guards/link.test.ts').detail], [false, 0, 'missing guard file, or it resolves outside the repo']);
   // '/guards/pass.test.ts' would join onto the repo's passing guard: an absolute path is refused before it is joined.
-  const escape = runScarGuardTests(fixtureRepo(root, { 'SCAR-U': '../outside.test.ts', 'SCAR-B': '/etc/passwd.test.ts', 'SCAR-A': '/guards/pass.test.ts' }));
+  const escape = await runScarGuardTests(fixtureRepo(root, {
+    'SCAR-U': '../outside.test.ts', 'SCAR-B': '/etc/passwd.test.ts', 'SCAR-A': '/guards/pass.test.ts',
+  }));
   assert.equal(escape.ok, false);
   assert.ok(escape.rows.every((x) => x.detail === 'missing guard file, or it resolves outside the repo'));
 }));
 
-test('an in-repo symlink to an in-repo guard runs the resolved file', withRepos((root) => {
+test('an in-repo symlink to an in-repo guard runs the resolved file', withRepos(async (root) => {
   const repo = fixtureRepo(root, { 'SCAR-L': 'guards/alias.test.ts' });
   symlinkSync(join(repo, 'guards', 'pass.test.ts'), join(repo, 'guards', 'alias.test.ts'));
-  const r = runScarGuardTests(repo);
+  const r = await runScarGuardTests(repo);
   assert.deepEqual([r.ok, r.executed], [true, 1]);
 }));
 
-test('a malformed SCARS.json entry is a failure, never silently dropped', withRepos((root) => {
-  const r = runScarGuardTests(fixtureRepo(root, [
+test('a malformed SCARS.json entry is a failure, never silently dropped', withRepos(async (root) => {
+  const r = await runScarGuardTests(fixtureRepo(root, [
     { id: 'SCAR-F', machineGuard: 'guards/fail.test.ts' },
     { id: 'SCAR-P', title: 'ok', machineGuard: 'guards/pass.test.ts' },
     { title: 'no id', machineGuard: 7 },
@@ -149,40 +151,53 @@ test('a malformed SCARS.json entry is a failure, never silently dropped', withRe
   assert.ok(vac.rows.some((x) => x.id === 'VAC-SCARS-ENTRIES-VALID' && x.selfTestPassed && !x.targetPassed), JSON.stringify(vac.rows));
 }));
 
-test('an unreadable SCARS.json fails closed; a missing one or no .test.ts guard is nothing to execute', withRepos((root) => {
+test('an unreadable SCARS.json fails closed; a missing one or no .test.ts guard is nothing to execute', withRepos(async (root) => {
   const bad = fixtureRepo(root, {});
   writeFileSync(join(bad, 'SCARS.json'), '{ not json');
-  assert.deepEqual(runScarGuardTests(bad).rows.map((x) => x.detail), ['malformed: SCARS.json is not valid JSON']);
+  assert.deepEqual((await runScarGuardTests(bad)).rows.map((x) => x.detail), ['malformed: SCARS.json is not valid JSON']);
   writeFileSync(join(bad, 'SCARS.json'), JSON.stringify({ schema: 'other', scars: [] }));
-  assert.equal(runScarGuardTests(bad).ok, false);
-  const plain = runScarGuardTests(fixtureRepo(root, { 'SCAR-X': 'guards/plain.ts' }));
+  assert.equal((await runScarGuardTests(bad)).ok, false);
+  const plain = await runScarGuardTests(fixtureRepo(root, { 'SCAR-X': 'guards/plain.ts' }));
   assert.deepEqual([plain.ok, plain.guards, plain.executed], [true, 0, 0]);
   const bare = mkdtempSync(join(root, 'bare-'));
-  assert.deepEqual([runScarGuardTests(bare).ok, runScarGuardTests(bare).guards], [true, 0]);
+  assert.deepEqual([(await runScarGuardTests(bare)).ok, (await runScarGuardTests(bare)).guards], [true, 0]);
 }));
 
-test('re-entry is refused from the process env even when opts.env replaces it; "0" and "" do not trip it', withRepos((root, t) => {
+test('re-entry is refused from the process env even when opts.env replaces it; "0" and "" do not trip it', withRepos(async (root, t) => {
   const repo = fixtureRepo(root, { 'SCAR-P': 'guards/pass.test.ts' });
   const refused = 'refused: a scar guard re-entered runScarGuardTests';
-  assert.equal(runScarGuardTests(repo, { env: { ...process.env, [SCAR_GUARD_ENV]: '1' } }).rows[0]?.detail, refused);
+  assert.equal((await runScarGuardTests(repo, { env: { ...process.env, [SCAR_GUARD_ENV]: '1' } })).rows[0]?.detail, refused);
   const before = process.env[SCAR_GUARD_ENV];
   t.after(() => { if (before === undefined) delete process.env[SCAR_GUARD_ENV]; else process.env[SCAR_GUARD_ENV] = before; });
   process.env[SCAR_GUARD_ENV] = '1';
-  const masked = runScarGuardTests(repo, { env: { PATH: process.env['PATH'] ?? '' } });
+  const masked = await runScarGuardTests(repo, { env: { PATH: process.env['PATH'] ?? '' } });
   assert.deepEqual([masked.ok, masked.executed, masked.rows[0]?.detail], [false, 0, refused]);
   for (const v of ['0', '']) {
     process.env[SCAR_GUARD_ENV] = v;
-    assert.equal(runScarGuardTests(repo, { env: { ...process.env, [SCAR_GUARD_ENV]: v } }).ok, true, `"${v}" must not refuse`);
+    assert.equal((await runScarGuardTests(repo, { env: { ...process.env, [SCAR_GUARD_ENV]: v } })).ok, true, `"${v}" must not refuse`);
   }
 }));
 
-test('a guard that outlives its budget fails closed', withRepos((root) => {
+test('guards run side by side, and the report keeps the order of the ledger', withRepos(async (root) => {
+  const names = ['guards/slowest.test.ts', 'guards/last.test.ts'], repo = fixtureRepo(root, { 'SCAR-1': names[0] ?? '', 'SCAR-2': names[1] ?? '' });
+  // Each says it is here and waits for the other: one after the other, the first would wait out its budget.
+  for (const [i, name] of names.entries()) {
+    writeFileSync(join(repo, name), `import { existsSync, writeFileSync } from 'node:fs';\nimport test from 'node:test';\n`
+      + `test('meets the other', async () => {\n`
+      + `  writeFileSync('here-${String(i)}', '');\n  while (!existsSync('here-${String(1 - i)}')) await new Promise((done) => { setTimeout(done, 10); });\n`
+      + `  await new Promise((done) => { setTimeout(done, ${String(300 * (1 - i))}); });\n});\n`);
+  }
+  const r = await runScarGuardTests(repo, { timeoutMs: 20_000 });
+  assert.deepEqual([r.ok, r.rows.map((x) => x.guard)], [true, names], JSON.stringify(r.rows));
+}));
+
+test('a guard that outlives its budget fails closed', withRepos(async (root) => {
   const repo = fixtureRepo(root, {});
   const slow = "import test from 'node:test';\ntest('waits', () => new Promise((done) => { setTimeout(done, 60_000); }));\n";
   writeFileSync(join(repo, 'guards', 'slow.test.ts'), slow);
   const scars = [{ id: 'SCAR-W', title: 'slow', machineGuard: 'guards/slow.test.ts' }];
   writeFileSync(join(repo, 'SCARS.json'), JSON.stringify({ schema: 'siso.scars/1', scars }));
-  const r = runScarGuardTests(repo, { timeoutMs: 500 });
+  const r = await runScarGuardTests(repo, { timeoutMs: 500 });
   assert.deepEqual([r.ok, r.executed], [false, 0], JSON.stringify(r.rows));
 }));
 
@@ -204,7 +219,7 @@ test('siso-scar-guards CLI: exit 0 on the live repo, 1 on a planted failure, 2 o
   assert.deepEqual([harness.status, harness.stderr], [2, 'usage: scar-guard-harness.ts <verdict.json> <guard file> <timeout ms>\n']);
 }));
 
-test('a passing test cannot hide suite hook failures, skipped or todo suites, or a runner error', withRepos((root) => {
+test('a passing test cannot hide suite hook failures, skipped or todo suites, or a runner error', withRepos(async (root) => {
   const fixtures: Record<string, string> = {
     skipped: "describe('skipped', { skip: true }, () => {});",
     pending: "describe('todo', { todo: 'pending' }, () => {});",
@@ -221,7 +236,7 @@ test('a passing test cannot hide suite hook failures, skipped or todo suites, or
     const sibling = name === 'after' ? '' : "it('passes', () => {});\n";
     writeFileSync(join(repo, path), imports + sibling + fixtures[name]);
   }
-  const report = runScarGuardTests(repo);
+  const report = await runScarGuardTests(repo);
   assert.equal(report.ok, false);
   assert.equal(report.executed, Object.keys(fixtures).length);
   for (const [name, path] of Object.entries(paths)) {

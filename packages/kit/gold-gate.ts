@@ -178,7 +178,7 @@ export async function runGoldGate(dir: string, opts: GoldRunOptions = {}): Promi
   if (wantCi) {
     const cc = isRecord(cfg.ci) ? cfg.ci : {};
     const sec = cc['secrets'] === 'betterleaks' ? 'betterleaks' : 'gitleaks';
-    const r = runCiSupplyGate({ root: dir, secrets: sec, osv: cc['osv'] === true, env });
+    const r = await runCiSupplyGate({ root: dir, secrets: sec, osv: cc['osv'] === true, env });
     checked += typeof r.checked === 'number' ? r.checked : Object.values(r.checked).reduce((a, b) => a + b, 0);
     if (r.exit === 2) for (const f of r.findings) problems.push(`ci/${f.tool}: ${f.detail}`);
     else for (const f of r.findings) findings.push(mk(`gold/ci/${f.tool}`, '.', 1, f.detail, 'fix workflow/secret/env finding.'));

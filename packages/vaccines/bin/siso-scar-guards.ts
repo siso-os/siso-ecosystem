@@ -54,17 +54,17 @@ function replantMain(v: Flags): number {
   return ok ? 0 : 1;
 }
 
-export function scarGuardsMain(argv: readonly string[]): number {
+export async function scarGuardsMain(argv: readonly string[]): Promise<number> {
   const values = flags(argv);
   if (typeof values === 'string') { process.stderr.write(`siso-scar-guards: ${values}\n${USAGE}\n`); return 2; }
   if (values.replant === true) {
     try { return replantMain(values); } catch (e) { process.stderr.write(`siso-scar-guards: ${e instanceof Error ? e.message : String(e)}\n`); return 2; }
   }
-  const report = runScarGuardTests(resolve(values.repo ?? '.'));
+  const report = await runScarGuardTests(resolve(values.repo ?? '.'));
   const rows = report.rows.map((r) => `${r.ok ? 'PASS' : 'FAIL'} ${r.guard} (${r.scars.join(', ')}): ${r.detail}`);
   const summary = `${report.ok ? 'PASS' : 'FAIL'} scar guards: ${String(report.executed)}/${String(report.guards)} executed`;
   process.stdout.write(`${values.json === true ? JSON.stringify(report, null, 2) : [...rows, summary].join('\n')}\n`);
   return report.ok ? 0 : 1;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) process.exitCode = scarGuardsMain(process.argv.slice(2));
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) process.exitCode = await scarGuardsMain(process.argv.slice(2));
