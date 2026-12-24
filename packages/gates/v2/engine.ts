@@ -109,16 +109,17 @@ export async function runV2(opts: V2Options): Promise<V2Result> {
   const cache = dir ? { contents: openContents(dir, repo), packs: openPacks(dir) } : null, learned = new Map<string, unknown>();
   for (const f of src.files) {
     if (cache) {
-      const content = cache.contents.of(f), kept = (day?: string): CachedFile | null => asEntry(cache.packs.get(entryKey(f, ignored.has(f), content, day)));
+      const content = cache.contents.of(f, src.stats.get(f), src.at);
+      const kept = (day?: string): CachedFile | null => asEntry(cache.packs.get(entryKey(f, ignored.has(f), content, day)));
       const hit = kept() ?? kept(opts.today);
-      if (hit) { merged.set(f, hit); continue; }
       before.set(f, content);
+      if (hit) { merged.set(f, hit); continue; }
     }
     dirty.push(f);
   }
   // v1 also reads Git tracking, ignored lock files and fixture commands outside the selected source set.
   const run = opts.together ?? together();
-  const keeping = run.asked.then((scan) => (scan && cache ? keptScan(scan, cache.packs.get, cache.contents.of) : null));
+  const keeping = run.asked.then((scan) => (scan && cache ? keptScan(scan, cache.packs.get, cache.contents.of, before) : null));
   const perFile = Promise.all([run.asked, keeping]).then(async ([scan, known]) => {
     const p = await passFiles({ repo, files: dirty, today: opts.today, liveHosts: cfg.liveHosts, layers, ruleDirs: astGrepRules.dirs,
       also: known?.scan ?? scan });

@@ -16,11 +16,12 @@ function ofScan(s: Said): Said {
   const { rules: _r, takes: _t, gives: _g, hooks: _h, lexer: _l, numbers: _n, waivers: _w, live: _v, sg: _s, ox: _o, ...own } = s;
   return own;
 }
-export function keptScan(scan: Scan, get: (key: string) => unknown, content: (file: string) => string): KeptScan {
+export function keptScan(scan: Scan, get: (key: string) => unknown, content: (file: string) => string,
+  before: ReadonlyMap<string, string> = new Map()): KeptScan {
   const words = sha256(JSON.stringify(scan.spec)), kept = new Map<string, Said>(), keys = new Map<string, readonly [key: string, held: string]>();
   const now = (file: string): string | null => { try { return content(file); } catch { return null; } }; // gone, or not to be read
   const asks = scan.asks.filter(({ path, kind, has }) => {
-    const held = now(path);
+    const held = before.get(path) ?? now(path);
     if (held === null) return true;
     const key = sha256(JSON.stringify(['scan', path, kind, has, words, held])), hit = get(key);
     if (typeof hit === 'object' && hit !== null && 'path' in hit && hit.path === path) { kept.set(path, { ...hit, path }); return false; }

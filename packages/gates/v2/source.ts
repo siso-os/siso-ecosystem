@@ -1,11 +1,12 @@
 // The files gates-v2 reads: visible git files plus tracked-but-ignored files (audit 5.2).
 import { spawnSync } from 'node:child_process';
-import { lstatSync, readdirSync } from 'node:fs';
+import { lstatSync, readdirSync, type BigIntStats } from 'node:fs';
 import { join, relative } from 'node:path';
 
 export interface SourceSet {
   readonly files: readonly string[]; readonly trackedIgnored: readonly string[]; readonly git: boolean;
-  readonly allVisible: readonly string[]; readonly sizes: ReadonlyMap<string, number>; readonly mtimes: ReadonlyMap<string, number>;
+  readonly allVisible: readonly string[]; readonly sizes: ReadonlyMap<string, number>;
+  /** What the listing saw of each file, and when it began. */ readonly stats: ReadonlyMap<string, BigIntStats>; readonly at: number;
 }
 const ALWAYS_SKIP = /(^|\/)(node_modules|\.git|\.out)(\/|$)/;
 
@@ -31,24 +32,24 @@ function walk(root: string, dir = root, out: string[] = []): string[] {
   return out;
 }
 export function listSources(repo: string, exclude: readonly string[] = [], paths?: ReadonlySet<string>): SourceSet {
-  const sizes = new Map<string, number>(), mtimes = new Map<string, number>();
-  if (paths?.size === 0) return { files: [], trackedIgnored: [], git: true, allVisible: [], sizes, mtimes };
+  const sizes = new Map<string, number>(), stats = new Map<string, BigIntStats>(), at = Date.now();
+  if (paths?.size === 0) return { files: [], trackedIgnored: [], git: true, allVisible: [], sizes, stats, at };
   const excluded = exclude.map(globTest);
   const statFile = (p: string): boolean => {
     if (sizes.has(p)) return true;
-    const st = lstatSync(join(repo, p), { throwIfNoEntry: false });
+    const st = lstatSync(join(repo, p), { throwIfNoEntry: false, bigint: true });
     if (!st?.isFile()) return false;
-    sizes.set(p, st.size); mtimes.set(p, st.mtimeMs); return true;
+    sizes.set(p, Number(st.size)); stats.set(p, st); return true;
   };
   const keep = (p: string): boolean => !ALWAYS_SKIP.test(p) && (!paths || paths.has(p)) && statFile(p) && !excluded.some((t) => t(p));
   const scope = paths ? ['--', ...paths] : [];
   const visible = gitList(repo, ['-c', '-o', '--exclude-standard', ...scope]);
   if (visible === null) {
     const allVisible = walk(repo).filter(statFile).toSorted();
-    return { files: allVisible.filter(keep), trackedIgnored: [], git: false, allVisible, sizes, mtimes };
+    return { files: allVisible.filter(keep), trackedIgnored: [], git: false, allVisible, sizes, stats, at };
   }
   const hidden = gitList(repo, ['-c', '-i', '--exclude-standard', ...scope]) ?? [];
   const allVisible = visible.filter(statFile).toSorted();
   const files = [...new Set([...visible, ...hidden])].filter(keep).toSorted();
-  return { files, trackedIgnored: hidden.filter(keep).toSorted(), git: true, allVisible, sizes, mtimes };
+  return { files, trackedIgnored: hidden.filter(keep).toSorted(), git: true, allVisible, sizes, stats, at };
 }
