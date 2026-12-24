@@ -1659,7 +1659,7 @@
         "packages/think/token-ledger.test.ts",
         "bin/siso.ts"
       ],
-      "verifier": "node --test packages/think/think.test.ts packages/think/token-ledger.test.ts",
+      "verifier": "node --test packages/think/think.test.ts packages/think/think-git.test.ts packages/think/token-ledger.test.ts",
       "planted": [
         "M-V160-GQ023-REMOTE",
         "M-V160-GRAPH-CYCLE",

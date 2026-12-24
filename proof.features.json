@@ -2835,9 +2835,16 @@
     "node",
     "--test",
     "packages/think/think.test.ts",
+    "packages/think/think-git.test.ts",
     "packages/think/token-ledger.test.ts"
    ],
    "planted": [
+    {
+     "id": "M-V160-GQ023-REMOTE",
+     "file": "packages/think/gq023-meter.ts",
+     "from": "if (!hasRemote) {",
+     "to": "if (false) {"
+    },
     {
      "id": "M-V160-GRAPH-CYCLE",
      "file": "packages/think/problem-graph.core.ts",

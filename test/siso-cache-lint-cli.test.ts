@@ -49,7 +49,8 @@ const CLEAN: Files = {
   'CLAUDE.md': '@AGENTS.md\n',
   'AGENTS.md': '# Agents\nRead @docs/boot.md first.\nRun `date` yourself when you need the time; never paste it here.\n',
   'docs/boot.md': '# Boot\nStable facts only. Back to @../AGENTS.md (a cycle the loader stops).\n',
-  'skills/release/SKILL.md': '# Release\nStamp the receipt with:\n```bash\necho "$(date -u +%FT%TZ) $RANDOM"\n```\nTemplates such as `{{now}}` and `${new Date()}` are quoted here, not rendered.\n',
+  'skills/release/SKILL.md': '# Release\nStamp the receipt with:\n```bash\necho "$(date -u +%FT%TZ) $RANDOM"\n```\n'
+    + 'Templates such as `{{now}}` and `${new Date()}` are quoted here, not rendered.\n',
   'src/prompt.ts': [
     '// Math.random() in a comment is not code.',
     'export function buildSystemPrompt(tools: Readonly<Record<string, string>>, today: string): string {',
@@ -74,7 +75,10 @@ describe('siso-cache-lint on real bedrock', () => {
     const before = status();
     const r = lint(BEDROCK, '--cost-report', '--json');
     assert.equal(r.code, 0, r.err);
-    const report = JSON.parse(r.out) as { findings: unknown[]; cost: { files: { file: string; bytes: number }[]; tokens: number; costs: { model: string; readMultiplier: number; missOverHit: number }[] } };
+    const report = JSON.parse(r.out) as {
+      findings: unknown[]; cost: { files: { file: string; bytes: number }[]; tokens: number;
+        costs: { model: string; readMultiplier: number; missOverHit: number }[] };
+    };
     assert.deepEqual(report.findings, []);
     const boot = bootPrefix(BEDROCK);
     assert.deepEqual(report.cost.files, boot.map((file) => ({ file, bytes: statSync(join(BEDROCK, file)).size })));
@@ -96,7 +100,8 @@ describe('siso-cache-lint: each rule bites on its planted fault', { concurrency:
   });
 
   it('volatile date: a skill injecting !`date` exits 1 at that line', () => {
-    bites(lint(fixture({ ...CLEAN, 'skills/daily/SKILL.md': '# Daily\nToday is !`date +%F`.\n' })), 'volatile-time', 'skills/daily/SKILL.md:2', /!`date \+%F` injects the clock/);
+    bites(lint(fixture({ ...CLEAN, 'skills/daily/SKILL.md': '# Daily\nToday is !`date +%F`.\n' })), 'volatile-time', 'skills/daily/SKILL.md:2',
+      /!`date \+%F` injects the clock/);
   });
 
   it('volatile date: ${new Date()} on a column-0 line of a top-level prompt template exits 1 at that line', () => {
@@ -114,27 +119,35 @@ describe('siso-cache-lint: each rule bites on its planted fault', { concurrency:
   });
 
   it('unsorted map: Object.entries into a tool list exits 1; the same list sorted passes', () => {
-    const src = (sort: string): string => `export function renderToolPrompt(tools: Readonly<Record<string, string>>): string {\n  return Object.entries(tools)${sort}.map(([k, v]) => \`- \${k}: \${v}\`).join('\\n');\n}\n`;
-    bites(lint(fixture({ ...CLEAN, 'src/tools.ts': src('') })), 'unsorted-keys', 'src/tools.ts:2', /Object\.entries\(\) feeds prompt builder renderToolPrompt unsorted/);
+    const src = (sort: string): string => 'export function renderToolPrompt(tools: Readonly<Record<string, string>>): string {\n'
+      + `  return Object.entries(tools)${sort}.map(([k, v]) => \`- \${k}: \${v}\`).join('\\n');\n}\n`;
+    bites(lint(fixture({ ...CLEAN, 'src/tools.ts': src('') })), 'unsorted-keys', 'src/tools.ts:2',
+      /Object\.entries\(\) feeds prompt builder renderToolPrompt unsorted/);
     assert.equal(lint(fixture({ ...CLEAN, 'src/tools.ts': src('.toSorted(([a], [b]) => a.localeCompare(b))') })).code, 0);
   });
 
   it('over budget: AGENTS.md at 101 lines or 9,000 bytes, SKILL.md at 121 lines; 100 and 120 lines pass', () => {
     bites(lint(fixture({ ...CLEAN, 'AGENTS.md': rows(101, '# Agents') })), 'over-budget', 'AGENTS.md:101', /101 lines over the 100-line budget/);
     bites(lint(fixture({ ...CLEAN, 'AGENTS.md': `${'x'.repeat(224)}\n`.repeat(40) })), 'over-budget', 'AGENTS.md:37', /9000 bytes over the 8192-byte budget/);
-    bites(lint(fixture({ ...CLEAN, 'skills/big/SKILL.md': rows(121, '# Big') })), 'over-budget', 'skills/big/SKILL.md:121', /121 lines over the 120-line budget/);
+    bites(lint(fixture({ ...CLEAN, 'skills/big/SKILL.md': rows(121, '# Big') })), 'over-budget', 'skills/big/SKILL.md:121',
+      /121 lines over the 120-line budget/);
     assert.equal(lint(fixture({ ...CLEAN, 'AGENTS.md': rows(100, '# Agents'), 'skills/big/SKILL.md': rows(120, '# Big') })).code, 0);
   });
 
   it('--prompts checks a whole file: an unexported helper drawing Math.random passes by default and bites when named', () => {
-    const root = fixture({ ...CLEAN, 'src/render.ts': 'function body(): string {\n  return `seed ${Math.random()}`;\n}\nexport const render = (): string => body();\n' });
+    const root = fixture({ ...CLEAN, 'src/render.ts': 'function body(): string {\n  return `seed ${Math.random()}`;\n}\n'
+      + 'export const render = (): string => body();\n' });
     assert.equal(lint(root).code, 0);
     bites(lint(root, '--prompts', 'src/render.ts'), 'entropy', 'src/render.ts:2', /Math\.random\(\)/);
   });
 
   it('price drift: a STACK-DECISIONS.json that disagrees with the price table exits 1 at its key', () => {
-    const stack = { promptCachePricing: { cacheReadMultiplier: { 'claude-fable-5-2': 0.05, 'claude-opus-5-5': 0.05, 'claude-sonnet-5-5': 0.05, default: 0.1 }, cacheWriteMultiplier: { '5m': 1.25, '1h': 2 } } };
-    bites(lint(fixture({ ...CLEAN, 'STACK-DECISIONS.json': `${JSON.stringify(stack, null, 2)}\n` })), 'price-drift', 'STACK-DECISIONS.json:4', /claude-fable-5-2 cache read multiplier: STACK says 0\.05, the price table says 0\.025/);
+    const stack = { promptCachePricing: {
+      cacheReadMultiplier: { 'claude-fable-5-2': 0.05, 'claude-opus-5-5': 0.05, 'claude-sonnet-5-5': 0.05, default: 0.1 },
+      cacheWriteMultiplier: { '5m': 1.25, '1h': 2 },
+    } };
+    bites(lint(fixture({ ...CLEAN, 'STACK-DECISIONS.json': `${JSON.stringify(stack, null, 2)}\n` })), 'price-drift', 'STACK-DECISIONS.json:4',
+      /claude-fable-5-2 cache read multiplier: STACK says 0\.05, the price table says 0\.025/);
   });
 });
 

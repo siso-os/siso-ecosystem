@@ -24,7 +24,8 @@ const VAULT = existsSync(join(LIVE_VAULT, 'tombstones.jsonl')) ? LIVE_VAULT : ((
   const v = join(tmp, 'vault');
   mkdirSync(v, { recursive: true });
   writeFileSync(join(v, 'tombstones.jsonl'), `${JSON.stringify({
-    key: 'pglite', item: 'pglite', approach: 'PGlite as the server-side/CI Postgres test DB', why: 'WASM PG lacks extensions, triggers and role parity.', evidence: { cmd: 'read research/x.md', exit: 0 },
+    key: 'pglite', item: 'pglite', approach: 'PGlite as the server-side/CI Postgres test DB', why: 'WASM PG lacks extensions, triggers and role parity.',
+      evidence: { cmd: 'read research/x.md', exit: 0 },
     ts: '2026-12-09T00:00:00Z',
   })}\n`);
   writeFileSync(join(v, 'attempts.jsonl'), '');

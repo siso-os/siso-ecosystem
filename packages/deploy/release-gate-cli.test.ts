@@ -6,7 +6,8 @@ import { CONFIG_SCHEMA_V2, main, type Io } from './release-gate.ts'
 
 // ---- the config: untrusted input -----------------------------------------------------------------------------------
 const artifact = (over: Record<string, unknown> = {}): string => JSON.stringify({
-  schema: CONFIG_SCHEMA_V2, killSwitch: { global: false, backends: [], brands: ['globex'] }, caps: { maxCommits: 60, maxMigrations: 8 }, flags: [{ name: 'APP_V3', liveValue: null }], ...over,
+  schema: CONFIG_SCHEMA_V2, killSwitch: { global: false, backends: [], brands: ['globex'] }, caps: { maxCommits: 60, maxMigrations: 8 },
+    flags: [{ name: 'APP_V3', liveValue: null }], ...over,
 })
 
 test('CLI: check exits 3 when a level bites the target and 0 when only another target is named; `can rollback` is always 0', (t) => {
