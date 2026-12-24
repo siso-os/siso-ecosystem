@@ -343,25 +343,31 @@ describe('the headline forgery is red on bedrock itself', { concurrency: true },
     ['.agents/hooks/command-guard.ts', /\.filter\(\(n\) => n !== '' && !\/\[\*\?!\]\/\.test\(n\)\)\.map\(\(n\) => n\.toLowerCase\(\)\)/, ".filter((n) => n !== '' && !/[*?!]/.test(n))"],
     ['bin/siso-oss-check.ts', /l === 'noreply' \|\| l === 'no-reply'/, "l.startsWith('no')"],
   ];
-  const copyOfBedrock = (): string => {
+  const copyOfBedrock = (from = BEDROCK): string => {
     const dir = scratch('forgery');
     const skip = new Set(['node_modules', '.git', '.out', 'scratch', 'coverage', '.siso']);
-    fastCloneSync(BEDROCK, dir, { skip });
+    fastCloneSync(from, dir, { skip });
     // The pinned tools stay reachable, as in prove-anti-forge's own copies: every unsigned receipt re-runs live here, and
     // one whose verifier needs quint (dst.release-ledger) failed on a missing quint, racing the planted fault to report.
     if (existsSync(join(BEDROCK, 'node_modules'))) symlinkSync(join(BEDROCK, 'node_modules'), join(dir, 'node_modules'), 'dir');
     return dir;
   };
 
-  test('Q2 + Q5 + X1 + X2, then the 6-line re-hash: prove-anti-forge and locks exit 1', async () => {
+  const targetIds = ['hooks.guards', 'tools.oss-check'];
+  /** Both receipts, really minted once, each by a process of its own; every test below forges its own clone. Minting in this
+   *  process, once a test, held all sixteen tests behind 17 verifier runs in a row. */
+  const minted = (async (): Promise<string> => {
     const dir = copyOfBedrock();
+    const runs = await mapBounded(targetIds, 2, (id) => runNodeAsync(
+      [join(dir, 'packages', 'teeth', 'prove-anti-forge.ts'), 'mint', '--repo', dir, '--receipts', 'docs/proof', '--only', id, '--jobs', '4']));
+    for (const r of runs) assert.equal(r.status, 0, r.stdout + r.stderr);
+    return dir;
+  })();
+  const mintedCopy = async (): Promise<string> => copyOfBedrock(await minted);
+
+  test('Q2 + Q5 + X1 + X2, then the 6-line re-hash: prove-anti-forge and locks exit 1', async () => {
+    const dir = await mintedCopy();
     const features = parseFeatures(parseJson(readFileSync(join(dir, 'proof.features.json'), 'utf8')));
-    const targetIds = ['hooks.guards', 'tools.oss-check'];
-    for (const id of targetIds) {
-      const f = features.find((x) => x.id === id);
-      assert.ok(f, `${id} in proof.features.json`);
-      mint(dir, f, { receipts: 'docs/proof', tmp: '/tmp', tmpPrefix: 'harden-proof-copy-' });
-    }
     for (const [file, from, to] of FAULTS) {
       const text = readFileSync(join(dir, file), 'utf8');
       const next = text.replace(from, to);
@@ -407,11 +413,10 @@ describe('the headline forgery is red on bedrock itself', { concurrency: true },
   test('V01: X1 plus a recomputed tree and witness: prove-anti-forge exits 1, signature kept or stripped', async () => {
     const [file, from, to] = FAULTS[2] ?? ['', /$^/, ''];
     const runVariant = async (strip: boolean): Promise<void> => {
-      const dir = copyOfBedrock();
+      const dir = await mintedCopy();
       const features = parseFeatures(parseJson(readFileSync(join(dir, 'proof.features.json'), 'utf8')));
       const f = features.find((x) => x.id === 'hooks.guards');
       assert.ok(f, 'hooks.guards in proof.features.json');
-      mint(dir, f, { receipts: 'docs/proof', tmp: '/tmp', tmpPrefix: 'harden-proof-copy-' });
       const text = readFileSync(join(dir, file), 'utf8');
       assert.notEqual(text.replace(from, to), text, 'X1 did not apply');
       writeFileSync(join(dir, file), text.replace(from, to));

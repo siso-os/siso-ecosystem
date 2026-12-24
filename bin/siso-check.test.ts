@@ -9,7 +9,7 @@ import { mapBounded } from '../packages/contract/contract.api.ts';
 import { listTree, treeKey } from '../packages/testloop/index.ts';
 import { KIT_ROOT, makeTmp, put, runTs } from '../test-support/support.ts';
 import {
-  CACHE_KEY_FILE, certSteps, changedFiles, ciSteps, fastSteps, innerSteps, NEVER_CACHED,
+  CACHE_KEY_FILE, certSteps, changedFiles, ciSteps, fastSteps, innerSteps, NEVER_CACHED, quickTypecheck,
   prSteps, pushSteps, runOnce, siblingTests, stepEnv, steps as allSteps, typecheckTool,
 } from './siso-check.ts';
 import type { Step } from './siso-check.ts';
@@ -247,6 +247,29 @@ test('typecheck runs the aliased tsgo when it is installed, and TypeScript 6.0.3
     const ts = JSON.parse(readFileSync(join(KIT_ROOT, 'node_modules/typescript/package.json'), 'utf8')) as { version: string };
     assert.equal(ts.version, '6.0.3', 'the JS-API typescript is still 6.0.3 beside the aliased tsgo');
   }
+});
+
+test('the two quick loops typecheck with tsc-rs when it is installed, and every wall that has the last word keeps tsgo', (t) => {
+  const repo = makeTmp(t, 'tsc-rs');
+  mkdirSync(join(repo, 'node_modules/.bin'), { recursive: true });
+  writeFileSync(join(repo, 'node_modules/.bin/tsgo'), '');
+  const tsgo = join(repo, 'node_modules/.bin/tsgo');
+  const checker = (list: readonly { name: string; cmd: readonly string[] }[]): string | undefined => list.find((s) => s.name === 'typecheck')?.cmd[0];
+  assert.deepEqual([checker(fastSteps(repo, [])), checker(innerSteps(repo))], [tsgo, tsgo], 'not installed: the quick loops keep tsgo');
+  writeFileSync(join(repo, 'node_modules/.bin/tsc-rs'), '');
+  const rust = join(repo, 'node_modules/.bin/tsc-rs');
+  assert.deepEqual([checker(fastSteps(repo, [])), checker(innerSteps(repo))], [rust, rust]);
+  assert.deepEqual([allSteps, pushSteps, ciSteps, certSteps].map((f) => checker(f(repo))), [tsgo, tsgo, tsgo, tsgo]);
+});
+
+test('the real tsc-rs is red on a planted type error', (t) => {
+  const repo = makeTmp(t, 'tsc-rs-real');
+  writeFileSync(join(repo, 'tsconfig.json'), '{"compilerOptions":{"strict":true,"noEmit":true},"include":["*.ts"]}');
+  writeFileSync(join(repo, 'a.ts'), 'export const cents: number = "12";\n');
+  const real = quickTypecheck(KIT_ROOT, { name: 'typecheck', cmd: [] }).cmd;
+  const red = spawnSync(real[0] ?? '', real.slice(1), { cwd: repo, encoding: 'utf8' });
+  assert.equal(red.status === 0, false, 'the real one is red on a planted type error');
+  assert.match(red.stdout + red.stderr, /TS2322/);
 });
 
 test('every step runs with TZ=UTC, NODE_COMPILE_CACHE, knip cache, and without the parent test context', async (t) => {

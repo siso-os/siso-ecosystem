@@ -19,6 +19,8 @@ export { explore, freshSeedBase, shrink } from './explore.ts';
 export type { SeedsReceipt } from './explore.ts';
 export type { Plan, SimConfig, SimResult } from './simulate.ts';
 export { forAll, gen } from './property.ts';
+export { edges, everyPair, whole } from './every-pair.ts';
+export type { EveryPairResult, Rule } from './every-pair.ts';
 export { VClock } from './clock.ts';
 export { Xoshiro256 } from './rng.ts';
 export { VNet } from './vnet.ts';
