@@ -7,7 +7,9 @@ import { tapOf } from '../../../test-support/node-tap.ts';
 import type { Told } from '../../../test-support/node-tap.ts';
 import { makeTmp, put, runTs } from '../../../test-support/support.ts';
 import { prove as proveIn } from '../lib/prove.ts';
+import { pinTap } from '../lib/harness.ts';
 import type { runCmd } from '../lib/run.ts';
+import { treeSha } from '../lib/tree.ts';
 
 const PROVE = 'packages/truth/bin/siso-prove.ts';
 const VERIFIER = 'node --test packages/a/a.test.ts';
@@ -29,21 +31,23 @@ const passes = (test: string, file: (p: string) => string): boolean =>
     : test !== 'packages/b/b.test.ts' || file('packages/b/b.ts').includes('return x * 2;'));
 const testsIn = (cmd: string): string[] => cmd.match(/[\w./-]+\.test\.ts/g) ?? [];
 /** The prover in this process. Its programs answer with what node and siso-ach-mutate would print; `after` is what a verifier does once its
- *  tests have passed (`&& after` in its command), and gives its exit code; `ledger` is what the mutation run prints in place of its ledger. */
-async function prove(d: string, ...args: (string | (() => number) | { readonly ledger: string })[]) {
-  const after = args.find((x) => typeof x === 'function'), instead = args.find((x) => typeof x === 'object');
+ *  tests have passed (`&& after` in its command), and gives its exit code; `ledger` is what the mutation run prints in place of its ledger, `clean` what it
+ *  says of its clean runs in place of the truth. */
+async function prove(d: string, ...args: (string | (() => number) | { readonly ledger: string } | { readonly clean: Readonly<Record<string, unknown>> })[]) {
+  const after = args.find((x) => typeof x === 'function'), instead = args.find((x) => typeof x === 'object' && 'ledger' in x);
+  const clean = args.find((x) => typeof x === 'object' && 'clean' in x)?.clean;
   const cmds: string[] = [], lines: string[] = [], warned: string[] = [];
   const read = (p: string): string => readFileSync(join(d, p), 'utf8');
   const run: typeof runCmd = async (cmd) => {
     cmds.push(cmd);
     await new Promise<void>((done) => { setTimeout(done, 1); }); // a proof takes time, and others go on beside it
     const say = (out: string, status: number) => ({ status, signal: null, timedOut: false, error: null, out, durationMs: 1 });
+    const tests = (c: string): Told[] => testsIn(c).map((p) => ({ name: /test\('([^']+)'/.exec(read(p))?.[1] ?? p, how: passes(p, read) ? 'pass' : 'fail' }));
     const only = /siso-ach-mutate\.ts" --repo \. .* --only (\S+) --out - --json$/.exec(cmd)?.[1];
     if (only === undefined) {
       assert.match(cmd, /^node --test --test-reporter=tap /);
-      const tests = testsIn(cmd).map((p): Told => ({ name: /test\('([^']+)'/.exec(read(p))?.[1] ?? p, how: passes(p, read) ? 'pass' : 'fail' }));
-      const green = tests.every((x) => x.how === 'pass');
-      return say(tapOf(tests), green && cmd.endsWith('&& after') ? after?.() ?? 0 : green ? 0 : 1);
+      const green = tests(cmd).every((x) => x.how === 'pass');
+      return say(tapOf(tests(cmd)), green && cmd.endsWith('&& after') ? after?.() ?? 0 : green ? 0 : 1);
     }
     if (instead !== undefined) return say(instead.ledger, 3);
     const all = (JSON.parse(read('mutants.json')) as { mutants: { id: string; file: string; search: string; replace: string; test: string }[] }).mutants;
@@ -53,7 +57,12 @@ async function prove(d: string, ...args: (string | (() => number) | { readonly l
       return { id, status: caught ? 'KILLED' : 'SURVIVED', reason: 'told', tail: 'the last lines of its run' };
     });
     const K = mutants.filter((m) => m.status === 'KILLED').map((m) => m.id);
-    return say(`text before the ledger\n${JSON.stringify({ K, mutants })}\n`, K.length === mutants.length ? 0 : 1);
+    const runs = [...new Set(only.split(',').map((id) => pinTap(all.find((x) => x.id === id)?.test ?? '')))].map((c) => {
+      const green = tests(c).every((x) => x.how === 'pass');
+      return { test: c, exit: green ? 0 : 1, harnessOk: green, tests: testsIn(c).length, durationMs: 1 };
+    });
+    const ledger = { K, mutants, clean: { tree: treeSha(d), node: process.version, runs, ...clean } };
+    return say(`text before the ledger\n${JSON.stringify(ledger)}\n`, K.length === mutants.length ? 0 : 1);
   };
   const io = { run, say: (l: string) => { lines.push(l); }, warn: (l: string) => { warned.push(l); } };
   const status = await proveIn(['--repo', d, ...args.filter((x) => typeof x === 'string')], io);
@@ -86,6 +95,34 @@ describe('siso-prove: the one prover', () => {
     const { runs, planted } = receiptOf(d);
     assert.deepEqual([runs, planted], [[1, 2].map(() => ({ exit: 0, harnessOk: true, tests: 1 })), { mutants: ['M-1'], killed: ['M-1'] }]);
     assert.equal((await prove(d, '--check')).status, 0);
+  });
+  const verifierRuns = (cmds: readonly string[]): number => cmds.filter((c) => c.startsWith('node --test')).length;
+  test('the mutation run\'s clean run is the second one only on the same tree, with the same node and the same command; else the verifier runs again', async (t) => {
+    const d = makeTmp(t); fixture(d);
+    const one = await prove(d);
+    assert.deepEqual([one.status, verifierRuns(one.cmds)], [0, 1]);
+    assert.equal(receiptOf(d).runs.length, 2);
+    for (const clean of [{ tree: 'another' }, { tree: null }, { node: 'v1.0.0' }, { runs: [] }, { runs: [{ test: 'node --test other.test.ts', exit: 0, harnessOk: true, tests: 1 }] }]) {
+      const r = await prove(d, { clean });
+      assert.deepEqual([r.status, verifierRuns(r.cmds)], [0, 2], JSON.stringify(clean));
+    }
+  });
+  test('RED: green once and red once is unproven, and never run again until it is green; nor is a clean run that skipped a test a green one', async (t) => {
+    const d = makeTmp(t); fixture(d);
+    const test = pinTap(VERIFIER);
+    for (const run of [{ test, exit: 1, harnessOk: false, tests: 1, tail: 'not ok 1 - a adds one' }, { test, exit: 0, harnessOk: false, tests: 1, tail: '1 skipped' }, { test }]) {
+      const r = await prove(d, { clean: { runs: [run] } });
+      assert.deepEqual([r.status, verifierRuns(r.cmds)], [1, 1], r.stdout);
+      assert.match(r.stdout, /UNPROVEN a\.one: verifier not a clean GREEN twice\n {4}run 2: /);
+    }
+  });
+  test('a verifier that writes into the repo gets no clean run from a copy: it runs again on the tree it left', async (t) => {
+    const d = makeTmp(t); fixture(d, `${VERIFIER} && after`);
+    const mutants = JSON.parse(readFileSync(join(d, 'mutants.json'), 'utf8')) as { mutants: { test: string }[] };
+    for (const m of mutants.mutants) m.test = `${VERIFIER} && after`;
+    put(d, { 'mutants.json': mutants });
+    const r = await prove(d, () => { appendFileSync(join(d, 'left-behind.txt'), 'x'); return 0; });
+    assert.deepEqual([r.status, verifierRuns(r.cmds)], [0, 2], r.stdout);
   });
   test('RED: --check with no receipt fails and runs no verifier', async (t) => {
     const d = makeTmp(t); fixture(d, `${VERIFIER} && touch ran.marker`);
@@ -131,7 +168,7 @@ describe('siso-prove: the one prover', () => {
     for (const list of ['{}', '[]', 'not JSON']) {
       put(d, { 'mutants.json': list });
       const r = await prove(d);
-      assert.deepEqual([r.status, r.cmds.length], [1, 2], 'no mistake to plant: only the verifier ran');
+      assert.deepEqual([r.status, r.cmds.length], [1, 2], 'no mistake to plant, so no clean run beside it: the verifier runs twice');
     }
   });
   test('a mutant planted per test family counts when the verifier runs its killing test, never when it does not', async (t) => {
@@ -164,6 +201,16 @@ describe('siso-prove: the one prover', () => {
         + "test('b doubles', () => { assert.equal(b(2), 4); });\n",
     });
   };
+  test('features prove together: one mutation run plants for all, and a shared verifier runs once', async (t) => {
+    const d = makeTmp(t); twoFeatures(d);
+    const map = JSON.parse(readFileSync(join(d, 'feature-map.json'), 'utf8')) as { features: Record<string, unknown>[] };
+    map.features.push({ ...map.features[0], id: 'a.same' });
+    put(d, { 'feature-map.json': map });
+    const r = await prove(d, '--jobs', '2');
+    assert.equal(r.status, 0, r.stdout);
+    assert.deepEqual([r.cmds.length, verifierRuns(r.cmds)], [3, 2]);
+    assert.match(r.cmds.at(-1) ?? '', / --only M-1,M-2 /);
+  });
   test('--shard i/n proves its share, balanced on each proof\'s known cost, so the n shards of a CI matrix prove each feature once', async (t) => {
     const d = makeTmp(t); twoFeatures(d);
     const one = await prove(d, '--shard', '1/2');

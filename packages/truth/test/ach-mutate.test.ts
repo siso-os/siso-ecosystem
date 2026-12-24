@@ -8,6 +8,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { failTail, runCmd, tail } from '../lib/run.ts';
 import { harnessVerdict } from '../lib/harness.ts';
+import { treeSha } from '../lib/tree.ts';
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), '../bin/siso-ach-mutate.ts');
 const tmp = mkdtempSync(join(tmpdir(), 'siso-achtest-'));
@@ -172,5 +173,30 @@ describe('siso-ach-mutate (TS port): guards kept, --only added, no rates', () =>
     assert.equal(fsRun.status, 0, fsRun.stdout + fsRun.stderr);
     assert.deepEqual(ledger(fsRun).K, ['FS1']);
     assert.equal(readFileSync(join(repo, 'src/m.ts'), 'utf8'), SRC, 'live tree remains untouched');
+  });
+});
+
+describe('its clean runs, for a prover that counts them', () => {
+  type Clean = { clean: { tree: string | null; node: string; runs: { test: string; exit: number | null; harnessOk: boolean; tests: number | null }[] } };
+  const kept = FILES.filter((a) => a !== '--no-cache');
+  const cleanOf = async (cache: string, only: string, ...more: string[]): Promise<Clean['clean']> =>
+    (JSON.parse((await call({}, [...kept, '--cache-dir', join(tmp, cache), '--only', only, '--mode', 'clone', ...more])).stdout) as Clean).clean;
+  it('says what each command answered with nothing planted, on which tree and node; a skipped test is not a green run', async () => {
+    const c = await cleanOf('clean-1', 'A1,A7');
+    assert.deepEqual([c.tree, c.node], [treeSha(repo), process.version]);
+    const got = c.runs.map((r) => [r.test.replace('--test-reporter=tap ', ''), r.exit, r.harnessOk, r.tests]).toSorted();
+    assert.deepEqual(got, [['bin/node --test src/m.test.ts', 0, true, 2], ['bin/node --test src/skip.test.ts', 0, false, 2]]);
+  });
+  it('a stored verdict made no clean run, so none is claimed', async () => {
+    await cleanOf('clean-2', 'A1');
+    assert.deepEqual((await cleanOf('clean-2', 'A1')).runs, []);
+  });
+  it('names no tree when the repo changed during the run', async () => {
+    const list = join(tmp, 'writes.json'), left = join(repo, 'left-behind.txt');
+    writeFileSync(list, JSON.stringify({ mutants: [mut('W1', { test: `${T} && touch ${left}` })] }));
+    const args = kept.map((a) => (a.endsWith('mutants.json') ? list : a));
+    const r = await call({}, [...args, '--cache-dir', join(tmp, 'clean-3'), '--mode', 'clone']);
+    rmSync(left);
+    assert.equal((JSON.parse(r.stdout) as Clean).clean.tree, null);
   });
 });

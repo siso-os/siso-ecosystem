@@ -40,13 +40,13 @@
 //   - No rates, no thresholds (FABLE-2 I3): the ledger lists events. A kill by a `fake`-tier test is not in K.
 // Exit 0 = every scored mutant selected is in K (killed, non-fake), 1 = at least one is not, 2 = usage error.
 import { parseArgs } from 'node:util';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { availableParallelism, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inShard, mapBounded, parseJson, parseShard } from '../../contract/contract.api.ts';
 import { testCosts } from '../../testloop/index.ts';
-import { DEFAULT_SKIP_COPY, fastClone, removeCopy, writeMutatedFile } from '../lib/fast-clone.ts';
+import { fastClone, removeCopy, writeMutatedFile } from '../lib/fast-clone.ts';
 import { buildSchemataPatch, canUseSchemata, isPlainNodeTest, schemataEnv, testClosure } from '../lib/schemata-hook.ts';
 import { startQueue } from '../lib/queue.ts';
 import { failTail, markOwner, reapDeadRuns, reapNaming, runCmd, stopRunning, tail } from '../lib/run.ts';
@@ -57,6 +57,7 @@ import { failedOnAssertion, INFRA_FAILURE, killedByAssertion, killReason, ON_ASS
 import type { HarnessVerdict } from '../lib/harness.ts';
 import { isTier, killCounts, TEST_TIERS } from '../lib/tiers.ts';
 import { sha256, staleReason } from '../lib/equivalence.ts';
+import { LINKED, SKIP_COPY, treeHashes, treeSha } from '../lib/tree.ts';
 import { mergeShares, SHARE_SCHEMA } from '../lib/ledger-shares.ts';
 import type { Status } from '../lib/ledger-shares.ts';
 
@@ -137,9 +138,6 @@ const commandCost = (cmd: string): number => (cmd.match(/\S+\.test\.[cm]?[jt]sx?
 const myCommands = share && new Set(inShard([...new Set(allMutants.map((m) => String(m.test)))].toSorted(), share, commandCost));
 const mutants = merge ? [] : allMutants.filter((m) => (only?.includes(m.id) ?? true) && (myCommands?.has(String(m.test)) ?? true));
 
-/** Tools a repo keeps beside its code (a CI checkout of the kit is a whole repo): linked into each copy, never copied. */
-const LINKED = ['node_modules', '.bedrock', '.siso-kit'] as const;
-const SKIP_COPY: ReadonlySet<string> = new Set([...DEFAULT_SKIP_COPY, ...LINKED]);
 
 // Classifies one finished test run. Only an assertion failure is a kill.
 function classify(r: RunResult): [Status, string] {
@@ -195,18 +193,7 @@ const inputsSha = sha256([sha256(readFileSync(invFile)), sha256(readFileSync(mut
 // --- verdict cache and killer hints (content-keyed, fail closed)
 type Cached = { status: 'KILLED' | 'SURVIVED'; reason: string };
 const RUNNER_FILES = ['../bin/siso-ach-mutate.ts', '../lib/run.ts', '../lib/kill.ts', '../lib/harness.ts', '../lib/schemata-hook.ts',
-  '../lib/fast-clone.ts', '../lib/strip.ts', '../lib/tiers.ts', '../lib/equivalence.ts'];
-/** Every file the copy holds (the skip names count at the top level only, as in fastClone), with its content hash or
- *  symlink target, sorted by path. */
-function treeHashes(root: string, rel = ''): [string, string][] {
-  return readdirSync(rel === '' ? root : join(root, rel)).toSorted().flatMap((name): [string, string][] => {
-    if (rel === '' && SKIP_COPY.has(name)) return [];
-    const r = rel === '' ? name : `${rel}/${name}`, st = lstatSync(join(root, r));
-    if (st.isDirectory()) return treeHashes(root, r);
-    if (st.isSymbolicLink()) return [[r, `link:${readlinkSync(join(root, r))}`]];
-    return st.isFile() ? [[r, sha256(readFileSync(join(root, r)))]] : [];
-  });
-}
+  '../lib/fast-clone.ts', '../lib/strip.ts', '../lib/tiers.ts', '../lib/equivalence.ts', '../lib/tree.ts'];
 type CacheCtx = { keyOf: (m: Mutant, v: { abs: string; test: string }) => string; killers: Record<string, string>; allSha: string };
 function cacheSetup(dir: string): CacheCtx {
   const runnerSha = sha256(RUNNER_FILES.map((f) => sha256(readFileSync(fileURLToPath(new URL(f, import.meta.url))))).join('\n'));
@@ -281,6 +268,8 @@ if (merge) {
 }
 const pending: [string, string][] = []; // cache writes, made only after the live tree is re-checked
 let cacheAllSha: string | null = null;
+/** Every test command's run with nothing planted, for a prover that counts it instead of running it again. */
+const cleanRuns: { test: string; exit: number | null; harnessOk: boolean; tests: number | null; durationMs: number; tail?: string }[] = [];
 const work = mkdtempSync(join(tmpdir(), 'siso-ach-'));
 markOwner(work);
 reapDeadRuns(tmpdir(), removeCopy); // runs killed outright before this one
@@ -480,6 +469,10 @@ try {
   }
   if (cache && cacheDir !== null && killedBy.size > 0) pending.push([join(cacheDir, 'killers.json'), `${JSON.stringify(cache.killers, null, 2)}\n`]);
   cacheAllSha = cache?.allSha ?? null;
+  for (const [cmd, b] of baseline) {
+    cleanRuns.push({ test: cmd, exit: b.r.timedOut || b.r.error ? null : b.r.status, harnessOk: b.harness.ok, tests: b.harness.counts?.tests ?? null,
+      durationMs: Math.round(b.r.durationMs), ...(b.green ? {} : { tail: failTail(b.r.out) }) });
+  }
 } finally {
   reapNaming(basename(work));
   removeCopy(work);
@@ -492,7 +485,8 @@ for (const [f, h] of liveBefore) {
   }
 }
 // Verdicts are cached only when the tree they were keyed on is still the tree after the run (no edit raced the copy).
-if (cacheAllSha !== null && sha256(JSON.stringify(treeHashes(repo))) === cacheAllSha) for (const [file, body] of pending) atomicWrite(file, body);
+const sameTree = cacheAllSha !== null && treeSha(repo) === cacheAllSha;
+if (sameTree) for (const [file, body] of pending) atomicWrite(file, body);
 
 const SCORED: ReadonlySet<Status> = new Set<Status>(['KILLED', 'SURVIVED', 'ERROR', 'STALE']);
 const rows = results.map((r) => {
@@ -517,6 +511,8 @@ const ledger = {
   ...(shard === undefined ? {} : { shard }),
   tree: str('tree') ?? null,
   inputs: { sha256: inputsSha, files: liveBefore.size },
+  // What the clean runs ran on. No tree: it changed meanwhile, or nothing hashed it (--no-cache), so they speak for no tree.
+  clean: { tree: sameTree ? cacheAllSha : null, node: process.version, runs: cleanRuns },
   only,
   K,
   survived: ids((r) => r.status === 'SURVIVED'),
