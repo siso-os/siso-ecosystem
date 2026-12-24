@@ -9,7 +9,7 @@ export function questions(count: number): (readonly [Uint8Array, Uint8Array])[] 
     const at = 1 + next(rows) * 64, wide = next(3) === 0 ? 31 : 32;
     switch (next(9)) {
       case 0: return [kept, kept.map((x, i) => i === next(kept.length) ? x ^ 1 : x)]; // one byte, or none, is another
-      case 1: return both((r) => r.fill(next(1) === 0 ? 0 : 2, 0, 1)); // a red run
+      case 1: return both((r) => r.fill(next(2) === 0 ? 0 : 2, 0, 1)); // a red run
       case 2: return both((r) => r.fill(0, at + 64 - wide, at + 64)); // a state that is not known, or known by one byte
       case 3: return both((r) => r.fill(0, at, at + 32)); // a name of zeros is a name
       case 4: return both((r) => r.subarray(0, r.length - 1 - next(70))); // half a row, or a row less

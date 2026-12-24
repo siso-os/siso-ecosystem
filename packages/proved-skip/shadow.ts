@@ -62,8 +62,11 @@ export function shadow(store: string, recorder: string, command: readonly string
   if (kept === null) why.push('no pass is kept');
   else {
     const now = recordOf(true, kept.inputs, kept.inputs.map((i) => stateOf(i, run)));
-    if (!holds(bytes(kept.record), bytes(now))) kept.inputs.forEach(([kind, name], i) => { if (now.slice(2 + i * 128, 130 + i * 128) !== kept.record.slice(2 + i * 128, 130 + i * 128)) why.push(`${kind} ${name}`); });
-    if (why.length === 0 && !holds(bytes(kept.record), bytes(now))) why.push('the kept record is not whole');
+    if (!holds(bytes(kept.record), bytes(now))) {
+      const row = (r: string, i: number): string => r.slice(2 + i * 128, 130 + i * 128);
+      why.push(...kept.inputs.filter((_, i) => row(now, i) !== row(kept.record, i)).map((i) => i.join(' ')));
+      if (why.length === 0) why.push('the kept record is not whole');
+    }
   }
   const tmp = mkdtempSync(join(tmpdir(), 'proved-skip-')), trace = join(tmp, 'trace'), start = performance.now();
   const done = spawnSync(recorder, [trace, ...command], { env: run.env, stdio: 'inherit' });
