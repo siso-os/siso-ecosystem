@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { recorderIn, shadow } from './index.ts';
+import { provedHere, provedSays, recorderIn, shadow } from './index.ts';
 import type { Shadow } from './index.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'proved-skip-test-'));
@@ -16,7 +16,8 @@ const run = (...command: string[]): Shadow | null => recorder === null ? null : 
 const says = (s: Shadow | null): string =>
   s === null ? 'no recorder' : `${s.would} ${String(s.exit)}${s.wrong ? ' wrong' : ''}${s.lost.length === 0 ? ' kept' : ''}`;
 const expect = (got: (Shadow | null)[], want: string[]): void => {
-  assert.deepEqual(got.map(says), linux ? want : want.map(() => 'no recorder'), JSON.stringify(got));
+  const here = (w: string): string => !linux ? 'no recorder' : provedHere() === null ? w.replace('skip', 'run') : w;
+  assert.deepEqual(got.map(says), want.map(here), JSON.stringify(got));
 };
 
 test('a pass is kept, stands while its file stays the same, and not when it changes', () => {
@@ -25,6 +26,18 @@ test('a pass is kept, stands while its file stays the same, and not when it chan
   const first = run(...ask), again = run(...ask);
   writeFileSync(f, 'evil');
   expect([first, again, run(...ask)], ['run 0 kept', 'skip 0 kept', 'run 1']);
+});
+
+test('the proved program answers here, and what it does not say, or says against the plain code, is no skip', () => {
+  const program = provedHere(), row = (state: number): Uint8Array => Uint8Array.from({ length: 65 }, (_, i) => i > 32 ? state : 1);
+  const asked = [[1, 1], [1, 2], [0, 0]] as const, want = [true, false, false];
+  assert.deepEqual(program === null ? want : asked.map(([kept, now]) => provedSays(program, row(kept), row(now))), want);
+  if (recorder === null) return;
+  const liar = join(dir, 'liar'), dead = join(dir, 'dead');
+  writeFileSync(liar, '#!/bin/sh\ncat > /dev/null\necho 0\n', { mode: 0o755 }); writeFileSync(dead, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  const by = (p: string | null): Shadow => shadow(join(dir, 'store'), recorder, ['true'], env, p);
+  assert.deepEqual([by(program), by(program), by(liar), by(dead), by(join(dir, 'none')), by(null)].map((s) => `${s.would} ${String(s.apart)}`),
+    ['run false', `${program === null ? 'run' : 'skip'} false`, 'run true', 'run false', 'run false', 'run false']);
 });
 
 test('what no one can ask again keeps a run from being skipped, whoever looks at it', () => {

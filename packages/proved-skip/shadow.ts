@@ -17,6 +17,8 @@ export interface Shadow {
   readonly exit: number;
   /** It would have been skipped, and it went red. */
   readonly wrong: boolean;
+  /** The proved program and its plain-code twin said different things: one of the two is broken, and nothing may be skipped. */
+  readonly apart: boolean;
   /** Why this run is not kept as a pass; empty when it is. */
   readonly lost: readonly string[];
   readonly ms: number;
@@ -43,6 +45,15 @@ export function recorderIn(store: string): string | null {
   return bin;
 }
 
+/** The proved program (core/), as Rattle built it; null on a machine that it does not run on. It alone may say skip. */
+export const provedHere = (): string | null => process.platform === 'linux' && process.arch === 'x64' ? join(HERE, 'core', 'holds-linux-x64') : null;
+/** Its answer to one question, or null when it gave none. */
+export function provedSays(program: string, kept: Uint8Array, now: Uint8Array): boolean | null {
+  const sized = [kept, now].flatMap((b) => { const n = Buffer.alloc(4); n.writeUInt32LE(b.length); return [n, b]; });
+  const { status, stdout } = spawnSync(program, [], { input: Buffer.concat(sized), encoding: 'utf8', timeout: 10_000 });
+  return status !== 0 ? null : stdout === '1\n' ? true : stdout === '0\n' ? false : null;
+}
+
 const isInput = (x: unknown): x is Input => Array.isArray(x) && x.length === 2 && x.every((w) => typeof w === 'string');
 /** A kept pass, or null: a file that is not whole answers nothing. */
 function keptIn(file: string): Kept | null {
@@ -62,17 +73,23 @@ function kindOfOut(fd: 1 | 2): string {
 
 /** Runs `command` in the working directory with `env` (all of it is an input) and says what a skip would have done.
  *  It is given an empty standard input: what came in there would be an input that no one could ask for again. */
-export function shadow(store: string, recorder: string, command: readonly string[], env: Readonly<Record<string, string | undefined>>): Shadow {
+export function shadow(store: string, recorder: string, command: readonly string[], env: Readonly<Record<string, string | undefined>>,
+  program: string | null = provedHere()): Shadow {
   const options = `--require=${READY} ${env['NODE_OPTIONS'] ?? ''}`.trim();
   const run: RunShape = { sealed: false, command: [process.cwd(), kindOfOut(1), kindOfOut(2), ...command], env: { ...env, NODE_OPTIONS: options } };
   // What was kept by another version of these files answers nothing.
-  const rule = ['recorder.c', 'inputs.ts', 'ready.mjs', 'holds.core.ts'].map((f) => sha256(readFileSync(join(HERE, f)))).join('');
+  const rule = ['recorder.c', 'inputs.ts', 'ready.mjs', 'holds.core.ts', 'core/src/main.rt'].map((f) => sha256(readFileSync(join(HERE, f)))).join('');
   const file = join(store, `${sha256(JSON.stringify([rule, run.command]))}.json`), kept = keptIn(file);
   const why: string[] = [];
+  let apart = false;
   if (kept === null) why.push('no pass is kept');
   else {
     const now = recordOf(true, kept.inputs, kept.inputs.map((i) => stateOf(i, run)));
-    if (!holds(bytes(kept.record), bytes(now))) {
+    const ask = [bytes(kept.record), bytes(now)] as const, plain = holds(...ask), proved = program === null ? null : provedSays(program, ...ask);
+    apart = proved !== null && proved !== plain;
+    if (apart) why.push(`the proved program says ${proved === true ? 'skip' : 'run'} and the plain code does not`);
+    else if (plain && proved === null) why.push('the proved program gave no answer');
+    else if (!plain) {
       const row = (r: string, i: number): string => r.slice(2 + i * 128, 130 + i * 128);
       why.push(...kept.inputs.filter((_, i) => row(now, i) !== row(kept.record, i)).map((i) => i.join(' ')));
       if (why.length === 0) why.push('the kept record is not whole');
@@ -92,7 +109,7 @@ export function shadow(store: string, recorder: string, command: readonly string
     writeFileSync(made, JSON.stringify({ inputs: seen.inputs, record: recordOf(true, seen.inputs, states) }));
     renameSync(made, file);
   }
-  const would = why.length === 0 ? 'skip' : 'run', said: Shadow = { would, why, exit, wrong: would === 'skip' && exit !== 0, lost, ms };
+  const would = why.length === 0 ? 'skip' : 'run', said: Shadow = { would, why, exit, wrong: would === 'skip' && exit !== 0, apart, lost, ms };
   appendFileSync(join(store, 'said.jsonl'), `${JSON.stringify({ command, ...said, why: why.slice(0, 5), lost: lost.slice(0, 5) })}\n`);
   return said;
 }
