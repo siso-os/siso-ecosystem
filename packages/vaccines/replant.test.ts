@@ -83,7 +83,8 @@ test('--guards: the run without a bug answers for the guard too, by the same rul
   const said = async (
     clean: Readonly<Record<string, GuardCounts>>, ranWith?: readonly string[], meanwhile?: (repo: string) => void,
   ): Promise<string> => {
-    const { status, stdout } = await here((argv) => scarGuardsMain(argv, programs(every, '', [], clean, ranWith, meanwhile).by), '--replant', '--guards', '--repo', repo);
+    const { status, stdout } = await here((argv) => scarGuardsMain(argv, programs(every, '', [], clean, ranWith, meanwhile).by),
+      '--replant', '--guards', '--repo', repo);
     assert.match(stdout, /PASS old bugs put back: 2 of 2/);
     return `${String(status)} ${stdout.slice(stdout.indexOf('rows carry their bug') + 21)}`;
   };
