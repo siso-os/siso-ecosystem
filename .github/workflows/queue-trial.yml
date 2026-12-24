@@ -1,0 +1,22 @@
+name: queue-trial
+on:
+  merge_group:
+  pull_request:
+permissions: {}
+jobs:
+  fast:
+    if: github.event_name == 'merge_group'
+    runs-on: ${{ contains(github.event.merge_group.head_commit.message, 'WAITS') && 'nobody-has-this' || 'ubuntu-24.04' }}
+    timeout-minutes: 4
+    steps:
+      - run: |
+          sleep 45
+          git init -q . && git fetch -q --depth 1 https://github.com/${{ github.repository }} ${{ github.sha }} && git checkout -q FETCH_HEAD
+          ls; test ! -e red.txt
+  certified:
+    needs: [fast]
+    if: always() && github.event_name == 'merge_group'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - run: test "${{ needs.fast.result }}" = success
