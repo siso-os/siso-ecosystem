@@ -4,33 +4,15 @@
 // For every state of a Quint ITF trace it checks, against the real gate: (1) the action the spec took is accepted by the
 // code, (2) the code's next state equals the spec's field for field (kill switch included), (3) the set of events the
 // code enables equals the spec's `en` (what catches a too-permissive OR a too-strict gate), and (4) no invariant broke.
-// regen() drives Quint itself: witness traces (one per milestone) and random traces along which `inv` must hold.
-import { spawn, spawnSync } from 'node:child_process'
-import { mkdirSync, realpathSync } from 'node:fs'
-import { join } from 'node:path'
+// The gate itself is held to the proved Rattle machine in release-core/ (release-proof.test.ts); this replays a trace someone made.
+import { spawn } from 'node:child_process'
+import { realpathSync } from 'node:fs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
-import { availableParallelism } from 'node:os'
-import { isRecord, mapBounded, readJsonFile } from '../contract/contract.api.ts'
-import { broken, createGate, DRIFT_CAP, enabled, FORWARD, HB_LIMIT, initial, INVARIANTS, KINDS, SPEC_TARGET, WAYS_BACK, type Event, type Fault, type Gate, type KillSwitch, type Kind, type State, type Target } from '../deploy/index.ts'
+import { isRecord, readJsonFile } from '../contract/contract.api.ts'
+import { broken, createGate, DRIFT_CAP, enabled, FORWARD, HB_LIMIT, initial, INVARIANTS, KINDS, SPEC_TARGET, WAYS_BACK, type Event, type Gate, type KillSwitch, type Kind, type State, type Target } from '../deploy/index.ts'
 
-/** The environment's preflight events (PREFLIGHT in the spec). */
-export const PREFLIGHT: readonly string[] = ['plan', 'replayPlan', 'commit', 'flagDiverge', 'flagAlign']
 export const SPEC = fileURLToPath(new URL('./live-promotion.qnt', import.meta.url))
-export const MAIN = 'live_promotion'
-export const WITNESSES = ['wPromoted', 'wConfirmed', 'wRolledBack', 'wHeartbeatSilence', 'wRollbackUnderGlobal', 'wRollbackUnderBackend', 'wRollbackUnderBrand', 'wAbortUnderKill', 'wOtherBackendDoesNotBite', 'wOtherBrandDoesNotBite', 'wStalePlanBlocks', 'wDriftBlocks', 'wFlagBlocks'] as const
-/** The step action each witness is searched with: the three rollback-under-one-level witnesses use the spec's directed
- *  steps (same transitions as `step`, the environment's config choice narrowed), so they are reached in seconds. */
-export const WITNESS_STEP: Readonly<Record<(typeof WITNESSES)[number], string>> = {
-  wPromoted: 'stepCore', wConfirmed: 'stepCore', wRolledBack: 'stepCore', wHeartbeatSilence: 'stepCore', wAbortUnderKill: 'stepCore', wOtherBackendDoesNotBite: 'stepCore', wOtherBrandDoesNotBite: 'stepCore',
-  wStalePlanBlocks: 'stepReplay', wDriftBlocks: 'stepCommit', wFlagBlocks: 'stepFlag', wRollbackUnderGlobal: 'stepGlobalOnly', wRollbackUnderBackend: 'stepBackendOnly', wRollbackUnderBrand: 'stepBrandOnly',
-}
-/** The seed each witness is searched with. Every seed reaches every witness within the sample cap (a 32-seed sweep:
- *  640 of 640 runs); these are the seeds that reach it early, so a search costs its startup, not its luck. */
-export const WITNESS_SEED: Readonly<Record<(typeof WITNESSES)[number], number>> = {
-  wPromoted: 24, wConfirmed: 20, wRolledBack: 20, wHeartbeatSilence: 24, wRollbackUnderGlobal: 12, wRollbackUnderBackend: 22, wRollbackUnderBrand: 17,
-  wAbortUnderKill: 15, wOtherBackendDoesNotBite: 11, wOtherBrandDoesNotBite: 4, wStalePlanBlocks: 11, wDriftBlocks: 11, wFlagBlocks: 11,
-}
 export type Json = null | boolean | number | string | Json[] | { [k: string]: Json }
 
 /** Numbers numerically, everything else by UTF-16 code units: the order the code's toSorted() leaves its arrays in. */
@@ -166,10 +148,6 @@ export function checkBinding(qnt: string): string[] {
 }
 
 export interface QuintRun { status: number | null; out: string }
-export function quint(bin: string, args: readonly string[], timeoutMs = 300_000): QuintRun {
-  const r = spawnSync(bin, [...args], { encoding: 'utf8', timeout: timeoutMs, maxBuffer: 64 << 20 })
-  return { status: r.status, out: `${r.stdout}${r.stderr}${r.error ? `\n${r.error.message}` : ''}` }
-}
 
 /** The same as quint(), without blocking: witness searches run side by side. */
 export function quintAsync(bin: string, args: readonly string[], timeoutMs = 300_000): Promise<QuintRun> {
@@ -182,18 +160,6 @@ export function quintAsync(bin: string, args: readonly string[], timeoutMs = 300
     p.on('error', (e) => { clearTimeout(timer); done({ status: null, out: `${out}\n${e.message}` }) })
     p.on('close', (code) => { clearTimeout(timer); done({ status: code, out }) })
   })
-}
-
-/** Witness traces (each must be reached) and `nRandom` random traces along which `inv` must hold, written to outDir. */
-export async function regen(bin: string, outDir: string, opts: { seed?: number; spec?: string; witnessSamples?: number; randomSamples?: number; nRandom?: number } = {}): Promise<{ witnesses: string[]; unreached: string[]; random: QuintRun }> {
-  mkdirSync(outDir, { recursive: true })
-  const common = ['run', opts.spec ?? SPEC, `--main=${MAIN}`, '--n-threads=1']
-  await quintAsync(bin, [...common, '--max-samples=1', '--max-steps=1'])
-  const witnessRuns = mapBounded(WITNESSES, availableParallelism(), async (w) => ({ w, r: await quintAsync(bin, [...common, `--seed=${opts.seed ?? WITNESS_SEED[w]}`, `--step=${WITNESS_STEP[w]}`, `--invariant=${w}`, `--max-samples=${opts.witnessSamples ?? 50_000}`, '--max-steps=60', `--out-itf=${join(outDir, `${w}.itf.json`)}`]) }))
-  const random = quintAsync(bin, [...common, `--seed=${opts.seed ?? 11}`, '--invariant=inv', `--max-samples=${opts.randomSamples ?? 300}`, '--max-steps=40', `--n-traces=${opts.nRandom ?? 3}`, `--out-itf=${join(outDir, 'random.{seq}.itf.json')}`])
-  const done = await witnessRuns
-  const reached = (r: QuintRun): boolean => r.status === 1 && /Invariant violated/.test(r.out)
-  return { witnesses: done.filter((x) => reached(x.r)).map((x) => x.w), unreached: done.filter((x) => !reached(x.r)).map((x) => x.w), random: await random }
 }
 
 /** Independent oracle with no Quint: a seeded random walk of the gate over every kind and every kill-switch shape. */
@@ -234,7 +200,6 @@ export function walk(gate: Gate, seed: number, steps: number, target: Target = S
   return { broken: brokenSet, reached }
 }
 
-export const faultyGate = (f: Fault): Gate => createGate({ faults: [f] })
 
 function main(paths: string[]): number {
   if (!paths.length) { process.stderr.write('usage: release-trace-replay.ts <trace.itf.json>...\n'); return 2 }

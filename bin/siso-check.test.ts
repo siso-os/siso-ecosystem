@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, globSync, mkdirSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -185,10 +185,11 @@ test('--pr: with the pull request job\'s own lines, a pull request meets every w
   assert.deepEqual(left, ['actionlint', 'shellcheck', 'gitleaks'], 'only the walls that need a scanner the job does not install');
 });
 
-test('old bugs: a pull request puts back the ones it can reach, certification puts back every one', (t) => {
+test('old bugs: ship and a pull request put back the ones a change can reach, certification puts back every one', (t) => {
   const cmd = (list: readonly Step[]): readonly string[] => list.find((s) => s.name === 'old-bugs')?.cmd ?? [];
   assert.deepEqual(cmd(certSteps(KIT_ROOT)).slice(1), ['packages/vaccines/bin/siso-scar-guards.ts', '--replant', '--base', 'last-release']);
-  assert.deepEqual(cmd(prSteps(KIT_ROOT)), [...cmd(certSteps(KIT_ROOT)), '--touched']);
+  for (const near of [prSteps, pushSteps]) assert.deepEqual(cmd(near(KIT_ROOT)), [...cmd(certSteps(KIT_ROOT)), '--touched']);
+  assert.deepEqual(cmd(ciSteps(KIT_ROOT)), cmd(certSteps(KIT_ROOT)), 'main puts back every one too');
   const none = makeTmp(t, 'no-scars');
   put(none, { 'src/a.ts': 'export const a = 1;\n' });
   assert.deepEqual(cmd(certSteps(none)), [], 'a repo that keeps no ledger has nothing to put back');
@@ -205,9 +206,18 @@ test('industry-gold walls are wired into verify and --push (not --inner), and ev
     for (const f of files) assert.ok(existsSync(join(KIT_ROOT, f)), `${n}: ${f} exists`);
   }
   const suites = byName.get('gold-suites')?.cmd ?? [];
-  for (const s of ['packages/*/*-gate.test.ts', 'packages/rewrite-gates/**/*.test.ts', 'packages/shadow/shadow.test.ts',
+  for (const s of ['packages/*/!(multistream)-gate.test.ts', 'packages/rewrite-gates/**/*.test.ts', 'packages/shadow/shadow.test.ts',
     'packages/truth/test/rewrite-parity.test.ts']) assert.ok(suites.includes(s), s);
   assert.ok(NEVER_CACHED.has('gold-suites'), 'the real pgfence + squawk proof re-runs every time: a removed binary is never a cached green');
+});
+
+test('gold-suites leaves out one gate suite, and scar-guards runs that one', () => {
+  const gates = globSync('packages/*/*-gate.test.ts', { cwd: KIT_ROOT }), kept = new Set(globSync('packages/*/!(multistream)-gate.test.ts', { cwd: KIT_ROOT }));
+  const out = gates.filter((f) => !kept.has(f));
+  assert.deepEqual(out, ['packages/vaccines/multistream-gate.test.ts']);
+  const { scars } = JSON.parse(readFileSync(join(KIT_ROOT, 'SCARS.json'), 'utf8')) as { scars: { machineGuard: string }[] };
+  assert.ok(scars.some((s) => s.machineGuard === out[0]), 'no scar names it any more: put it back in gold-suites');
+  assert.ok(pushSteps(KIT_ROOT).some((s) => s.name === 'scar-guards'));
 });
 
 test('the gold-suites glob reaches the strangler-seam and wg02 suites through siso-check, nested v22 suites too', async () => {
