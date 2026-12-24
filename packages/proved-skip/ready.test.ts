@@ -98,7 +98,8 @@ test('clocks: when it began, how long it took, how full the machine is', () => c
   ["fs.statfs('/', (e, s) => assert.ok(s.blocks > 0))", [DISK]],
   ["fs.promises.statfs('/').then((s) => assert.ok(s.blocks > 0))", [DISK]],
   ...['process.hrtime([0, 0])[0] >= 0', 'process.hrtime.bigint() > 0n', 'process.memoryUsage().rss > 0', 'process.memoryUsage.rss() > 0',
-    'process.uptime() > 0', 'process.resourceUsage().maxRSS > 0', 'process.cpuUsage().user > 0', 'process.threadCpuUsage().user >= 0', 'process.availableMemory() > 0',
+    'process.uptime() > 0', 'process.resourceUsage().maxRSS > 0', 'process.cpuUsage().user > 0', 'process.threadCpuUsage().user >= 0',
+    'process.availableMemory() > 0',
     'performance.now() > 0', "performance.mark('a').name === 'a'", "performance.measure('b').name === 'b'", 'performance.eventLoopUtilization().idle >= 0',
     'performance.timerify((x) => x + 1)(2) === 3'].map((code): Case => [`assert.ok(${code})`, [SPENT]]),
 ]));

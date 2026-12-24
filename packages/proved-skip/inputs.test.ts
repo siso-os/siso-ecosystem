@@ -2,7 +2,9 @@
 // Catches: a line of the recorder read as something else than it says (an input that is dropped, or a run kept that has to run again), and a
 // state that stays the same when what the command would learn has changed.
 import assert from 'node:assert/strict';
-import { chmodSync, linkSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync, linkSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync,
+} from 'node:fs';
 import { availableParallelism, hostname, release, tmpdir, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -89,7 +91,7 @@ test('the command, the variables and the machine are inputs too', () => {
 test('a file that is not now what the run met was changed meanwhile', () => {
   const f = join(dir, 'met'), g = join(dir, 'met2');
   writeFileSync(f, 'one', { mode: 0o644 }); utimesSync(f, 5, 5);
-  const met = (p: string, look: typeof statSync | typeof lstatSync = statSync): string => {
+  const met = (p: string, look = statSync): string => {
     const s = look(p, { bigint: true }), at = (ns: bigint): string => `${String(ns / 1_000_000_000n)}.${String(ns % 1_000_000_000n).padStart(9, '0')}`;
     return [(Number(s.mode) >> 12).toString(16), (Number(s.mode) & 0o7777).toString(8), s.size, at(s.mtimeNs), at(s.ctimeNs), s.ino].join(':');
   };
