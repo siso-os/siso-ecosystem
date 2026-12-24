@@ -1,11 +1,12 @@
 // Everything gates v2 wants to know about one file, from the same run of the engine that answers the v1 scan (packages/scan/pass.ts).
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { lexJs, lintText, NO_WORDS, pass, type Ask, type Said } from '../../scan/scan.api.ts';
-import type { Reader, ScanSpec } from '../../scan/index.ts';
+import { lexJs, lintText, NO_WORDS, pass, type Ask, type Hit, type Said } from '../../scan/scan.api.ts';
+import type { Reader } from '../../scan/index.ts';
 import { CONFIG_FILE } from './config-v2.ts';
 import { scanExemptions, type Exemption } from './exemptions.ts';
 import { FIXES } from './expanded-rules.ts';
+import type { Scan } from './kept-scan.ts';
 import { hookImports, layerOf, type FileGraphFacts, type Layers, type RawImport } from './layer-order.ts';
 import { ruleFolder } from './rule-folder.ts';
 import { globTest } from './source.ts';
@@ -23,8 +24,9 @@ export interface FilePassInput {
 }
 export interface FilePass {
   readonly said: ReadonlyMap<string, Said>; readonly files: readonly FileAnalysis[];
-  /** Code files these tools still have to read: they word their own findings, and read what the engine could not. */
+  /** Code files these tools still have to read: what the engine could not, and for oxlint all it has a finding in. */
   readonly astGrep: readonly string[]; readonly oxlint: readonly string[];
+  /** What the engine said in ast-grep's place. */ readonly worded: readonly { readonly path: string; readonly hits: readonly Hit[] }[];
 }
 const CODE = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
 const LIVE_SCAN = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|json|ya?ml|sh|bash|html|toml|env|ini|conf)$/;
@@ -66,21 +68,24 @@ function analysisOf(inp: FilePassInput, file: string, s: Said): FileAnalysis {
     graph: CODE.test(file) ? graphOf(text, file, s) : null, lexJsLine: s.lexer ?? 0 };
 }
 
-type Scan = { readonly asks: readonly Ask[]; readonly spec: ScanSpec };
 /** Joins the v1 scan, which gets `read`, to the pass over the files of v2: that waits for the questions and gives the answers. */
 export interface Together {
+  /** Every file that is not ignored, or null to look for them. */ readonly listed: Promise<readonly string[] | null>;
+  readonly list: (files: readonly string[] | null) => void;
   readonly read: Reader; readonly asked: Promise<Scan | null>; readonly give: (said: Promise<ReadonlyMap<string, Said>>) => void;
   /** To be called when the v1 gates end, for they may never have got as far as their scan. */ readonly none: () => void;
 }
 export function together(): Together {
-  let ask: (scan: Scan | null) => void = () => undefined, give: Together['give'] = () => undefined;
+  let ask: (scan: Scan | null) => void = () => undefined, give: Together['give'] = () => undefined, list: Together['list'] = () => undefined;
+  const listed = new Promise<readonly string[] | null>((res) => { list = res; });
   const asked = new Promise<Scan | null>((res) => { ask = res; }), said = new Promise<ReadonlyMap<string, Said>>((res) => { give = res; });
-  return { asked, give, none: () => { ask(null); }, read: (asks, spec) => { ask({ asks, spec }); return said; } };
+  return { listed, list, asked, give, none: () => { ask(null); }, read: (asks, spec) => { ask({ asks, spec }); return said; } };
 }
 
 const tell = (line: string): void => { process.stderr.write(`${line}\n`); };
 /** One run for all of them. Rules it may not know all of are left to ast-grep, for every file, and a line says so. */
 async function answers(inp: FilePassInput, asks: readonly Ask[]): Promise<ReadonlyMap<string, Said>> {
+  if (asks.length === 0) return new Map();
   const base = { root: inp.repo, asks, spec: inp.also?.spec ?? NO_WORDS, hosts: inp.liveHosts }, folder = ruleFolder(inp.ruleDirs);
   const without = async (why: string): Promise<ReadonlyMap<string, Said>> => {
     const said = await pass(base);
@@ -100,5 +105,6 @@ export async function passFiles(inp: FilePassInput): Promise<FilePass> {
     if (!s.error) files.push(analysisOf(inp, f, s));
   }
   const code = files.map((a) => a.file).filter((f) => CODE.test(f));
-  return { said, files, astGrep: code.filter((f) => !said.get(f)?.sg), oxlint: code.filter((f) => !said.get(f)?.ox) };
+  const worded = code.flatMap((path) => { const hits = said.get(path)?.hits; return hits ? [{ path, hits }] : []; });
+  return { said, files, worded, astGrep: code.filter((f) => !said.get(f)?.sg), oxlint: code.filter((f) => !said.get(f)?.ox) };
 }

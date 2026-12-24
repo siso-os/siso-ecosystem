@@ -93,7 +93,7 @@ test('a first-step proof needs its own preflight even when the preceding job ran
   const fast = checkPlaneWorkflow('verify.yml', text, { hostTools: [], quint: false, proof: false })
     .filter((f) => f.rule === 'workflow/fast-job');
   assert.ok(fast.length > 0 && fast.every((f) => f.line === 2));
-  const scored = checkPlaneWorkflow('verify.yml', `${text}  mutation-score:\r\n    steps:\r\n      - run: true\r\n`,
+  const scored = checkPlaneWorkflow('verify.yml', `${text}  certified:\r\n    steps:\r\n      - run: true\r\n`,
     { hostTools: [], quint: false, proof: false });
   assert.deepEqual(scored.filter((f) => /measures no mutants/.test(f.message)).map((f) => f.line), [8], 'at the job that should score them');
 });
