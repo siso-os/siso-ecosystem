@@ -8,9 +8,11 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { canUseSchemata, testClosure } from '../lib/schemata-hook.ts';
 import { call } from './ach-call.ts';
 
+const CLI = join(dirname(fileURLToPath(import.meta.url)), '../bin/siso-ach-mutate.ts');
 const SRC = 'export const add = (a: number, b: number): number => a + b;\nexport const isPos = (n: number): boolean => n > 0;\n';
 // Every run of the test file logs "<mutant id or base> <cwd>" (an fs closure, so --mode auto runs it on disk in a clone).
 const TEST = [
@@ -54,7 +56,7 @@ type Ran = { status: number | null; ledger: Ledger; runs: string[]; stderr: stri
 /** The tool in this process, and the real node for each run of the toy's tests. */
 async function run(repo: string, log: string, iso: string, ...extra: string[]): Promise<Ran> {
   writeFileSync(log, '');
-  const r = await call({ TZ: 'America/New_York', RUN_LOG: log, TMPDIR: iso }, ['--repo', repo, '--invariants', join(repo, 'INVARIANTS.json'),
+  const r = await call(CLI, { TZ: 'America/New_York', RUN_LOG: log, TMPDIR: iso }, ['--repo', repo, '--invariants', join(repo, 'INVARIANTS.json'),
     '--mutants', join(repo, 'mutants.json'), '--out', '-', '--json', ...extra]);
   return { status: r.status, ledger: JSON.parse(r.stdout) as Ledger, runs: readFileSync(log, 'utf8').split('\n').filter(Boolean), stderr: r.stderr };
 }

@@ -5,12 +5,15 @@ import { createHash } from 'node:crypto';
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { failTail, runCmd, tail } from '../lib/run.ts';
 import { harnessVerdict, pinTap } from '../lib/harness.ts';
 import { treeSha } from '../lib/tree.ts';
-import { call, CLI } from './ach-call.ts';
+import { call as callOf } from './ach-call.ts';
 import type { Ran } from './ach-call.ts';
 
+const CLI = join(dirname(fileURLToPath(import.meta.url)), '../bin/siso-ach-mutate.ts');
+const call = (env: Record<string, string>, args: readonly string[]): Promise<Ran> => callOf(CLI, env, args);
 const tmp = mkdtempSync(join(tmpdir(), 'siso-achtest-'));
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const SRC = 'export const add = (a: number, b: number): number => a + b;\nexport const isPos = (n: number): boolean => n > 0;\n';
@@ -84,6 +87,18 @@ describe('siso-ach-mutate (TS port): guards kept, --only added, no rates', () =>
     assert.equal(r.status, 0, r.stderr);
     assert.deepEqual(ledger(r).K, ['L1']);
     assert.deepEqual(readdirSync(isoTmp), [], 'a temp copy was left behind');
+  });
+  it('called in this process it leaves the process as it was: its listeners, its console and its exit code', async () => {
+    const listeners = (): unknown[] => (['SIGINT', 'SIGTERM'] as const).flatMap((name) => process.listeners(name));
+    const own = (): void => undefined, before = { log: console.log, exit: process.exit, argv: process.argv };
+    process.on('SIGINT', own);
+    const heard = listeners(), code = process.exitCode;
+    process.exitCode = 3;
+    try {
+      assert.equal((await run({ TMPDIR: isoTmp }, '--only', 'A1')).status, 0, 'its own exit code, not the one that stood here');
+      assert.deepEqual([listeners(), process.exitCode], [heard, 3]);
+      assert.deepEqual({ log: console.log, exit: process.exit, argv: process.argv }, before);
+    } finally { process.exitCode = code; process.removeListener('SIGINT', own); }
   });
   it('--only runs just the named mutant: exit 0 iff it is in K', async () => {
     const k = await run({}, '--only', 'A1');

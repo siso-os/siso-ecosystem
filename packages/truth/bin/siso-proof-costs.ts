@@ -5,12 +5,14 @@
 // Each folder is one landing. Exit 1: a landing lacks a feature of the map, so its shares were not all there. Exit 2: usage.
 import { readdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
 import { parseFeatureMap, parseReceipt, readJsonFile } from '../../contract/contract.api.ts';
 import { costsOf, PROOF_COSTS, proveCosts } from '../lib/prove-cost.ts';
 
-const repo = resolve(import.meta.dirname, '../../..'), folders = process.argv.slice(2);
-if (folders.length === 0 || folders.some((f) => f.startsWith('-'))) {
-  console.error('usage: siso-proof-costs FOLDER ..   (each: the feature receipts of one landing)');
+const { values, positionals: folders } = parseArgs({ allowPositionals: true, options: { repo: { type: 'string', default: '.' } } });
+const repo = resolve(values.repo);
+if (folders.length === 0) {
+  console.error('usage: siso-proof-costs [--repo DIR] FOLDER ..   (each: the feature receipts of one landing)');
   process.exit(2);
 }
 const map = parseFeatureMap(readJsonFile(join(repo, 'feature-map.json')));
