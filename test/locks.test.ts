@@ -250,6 +250,10 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
     ['drop the private deny list from the OSS step', (d) => edit(d, '.github/workflows/verify.yml', / --require-deny\b/g, ''), 'workflow/oss-deny'],
     ['gate a required step behind if: false', (d) => edit(d, WF, / {6}- run: npm run verify:ci.*\n/, '      - if: false\n        run: npm run verify:ci\n'),
       'workflow/job-disabled'],
+    ['leave a proved core out of the queue', (d) => edit(d, WF, /^ *- \{ core: approvals, .*\n/m, ''), 'workflow/core-not-proved'],
+    ['add a core the queue does not prove', (d) => mkdirSync(join(d, 'packages/formal/new-core')), 'workflow/core-not-proved'],
+    ['skip a proof on a change to its core', (d) => edit(d, WF, 'HEAD -- "packages/formal/$CORE-core" ', 'HEAD -- '), 'workflow/changed-job'],
+    ['prove no core at all', (d) => edit(d, WF, 'bash packages/formal/prove-core.sh "$CORE" "$CRATE"', 'true'), 'workflow/changed-job'],
     // The proofs matrix: a shard no job runs leaves its features unproven under a green check.
     ['drop pre-merge release freshness', (d) => edit(d, WF, '  certified:\n', '  certified-disabled:\n'), 'workflow/certify-gate'],
     ['drop plan job check', (d) => edit(d, WF, /node bin\/siso-flywheel-fresh\.ts plan[^\n]*/, 'echo skip'), 'workflow/certify-gate'],
@@ -259,8 +263,8 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
     ['drop tag artifact verification', (d) => edit(d, WF, /node bin\/siso-flywheel-fresh\.ts verify-artifact[^\n]*/, 'echo skip'), 'workflow/certify-gate'],
     ['certified omits router state check', (d) => edit(d, WF, /case "\$ROUTER_STATE" in/, 'case "ok" in'), 'workflow/certify-gate'],
     ['certified drops a certify job from needs', (d) => edit(d, WF,
-      'needs: [fast, plan, proofs, heavy, formal, rehearsal, tests, mutation-score, certify-pass-k, certify-verify, certify-mutants, certify-audit, certify-assemble]',
-      'needs: [fast, plan, proofs, heavy, formal, rehearsal, tests, mutation-score, certify-pass-k, certify-verify, certify-mutants, certify-audit]'), 'workflow/certify-gate'],
+      'needs: [fast, plan, proofs, heavy, formal, cores, rehearsal, tests, mutation-score, certify-pass-k, certify-verify, certify-mutants, certify-audit, certify-assemble]',
+      'needs: [fast, plan, proofs, heavy, formal, cores, rehearsal, tests, mutation-score, certify-pass-k, certify-verify, certify-mutants, certify-audit]'), 'workflow/certify-gate'],
     ['certified accepts red proofs', (d) => edit(d, WF, '"proofs:$PROOFS_RESULT" ', ''), 'workflow/certify-gate'],
     ['certified accepts red tests', (d) => edit(d, WF, 'if [ "$TESTS_RESULT" != success ]', 'if [ "$TESTS_RESULT" = cancelled ]'), 'workflow/certify-gate'],
     ['skip the assembly when a certify job is red', (d) => edit(d, WF, "!cancelled() && needs.plan.result == 'success' && ((", '(('), 'workflow/job-disabled'],
@@ -516,7 +520,7 @@ test('workflow/missing-script needs a package.json object: an unreadable one is 
 
 test('the required check waits for the walls, the plan, the proofs, the tests and each certify job, and names the one it lost', () => {
   const base = readFileSync(join(BEDROCK, WF), 'utf8');
-  const all = ['fast', 'plan', 'proofs', 'heavy', 'formal', 'rehearsal', 'tests', 'mutation-score',
+  const all = ['fast', 'plan', 'proofs', 'heavy', 'formal', 'cores', 'rehearsal', 'tests', 'mutation-score',
     'certify-pass-k', 'certify-verify', 'certify-mutants', 'certify-audit', 'certify-assemble'];
   const list = `    needs: [${all.join(', ')}]\n`;
   assert.equal(base.split(list).length, 2, 'one job needs them all');
@@ -546,7 +550,7 @@ test('the road to a merge and a tag: no step can be switched off, cut short, nar
     ['take a green pull request for the proofs', proofs, "  proofs:\n    needs: [plan]\n"
       + "    if: ${{ needs.plan.outputs.proven != 'true' && (github.event_name != 'push' && github.event_name != 'pull_request') }}\n",
       'workflow/job-disabled'],
-    ...['heavy', 'formal', 'rehearsal'].flatMap((job): [string, string, string, string][] => [
+    ...['heavy', 'formal', 'cores', 'rehearsal'].flatMap((job): [string, string, string, string][] => [
       [`leave ${job} until after landing`, `  ${job}:\n${queueOnly}`, `  ${job}:\n${queueOnly.replace("'push'", "'merge_group'")}`, 'workflow/job-disabled'],
       [`land a red ${job}`, ` "${job}:$${job.toUpperCase()}_RESULT"`, '', 'workflow/certify-gate'],
     ]),
@@ -582,13 +586,13 @@ test('the road to a merge and a tag: no step can be switched off, cut short, nar
 test('the push and the pull request may skip what the queue runs only where a merge queue runs it on the same commit', () => {
   const base = readFileSync(join(BEDROCK, WF), 'utf8');
   const said = (text: string): string[] => checkPlaneWorkflow(WF, text, { hostTools: [], quint: false, proof: false })
-    .filter((f) => /^job (?:proofs|heavy|formal|rehearsal) /.test(f.message)).map((f) => `${f.message} ${f.fix}`);
+    .filter((f) => /^job (?:proofs|heavy|formal|cores|rehearsal) /.test(f.message)).map((f) => `${f.message} ${f.fix}`);
   const proofs = (cond: string): string => base.replace(/( {2}proofs:\n)[^\n]*\n/, (_, head: string) => head + cond);
   assert.deepEqual([base, proofs('')].map(said), [[], []]);
   const queueless = said(base.replace('  merge_group:\n', ''));
   const cold = checkPlaneWorkflow(WF, base.replaceAll(/ {6}- run: npm run test:cold.*\n/g, ''), { hostTools: [], quint: false, proof: false });
   assert.match(cold.find((f) => f.rule === 'workflow/ci-clock')?.message ?? '', /but no job runs test:cold, so the gold suites never run\.$/);
-  assert.equal(queueless.length, 4, 'without a queue nothing else runs them');
+  assert.equal(queueless.length, 5, 'without a queue nothing else runs them');
   for (const f of queueless) assert.match(f, /some change reaches main without it\. drop the condition/);
 });
 
@@ -604,11 +608,11 @@ test('the certified job script enforces every merge_group rule and passes pull_r
   const baseEnv = {
     EVENT_NAME: 'merge_group', PLAN_RESULT: 'success', PLAN_CERTIFY: 'true', PLAN_BLOCKED: 'false',
     PLAN_REASON: 'plane changed', PLAN_FIX: '', PLAN_PROVEN: 'false',
-    FAST_RESULT: 'success', PROOFS_RESULT: 'success', HEAVY_RESULT: 'success', FORMAL_RESULT: 'success', REHEARSAL_RESULT: 'success',
+    FAST_RESULT: 'success', PROOFS_RESULT: 'success', HEAVY_RESULT: 'success', FORMAL_RESULT: 'success', CORES_RESULT: 'success', REHEARSAL_RESULT: 'success',
     SCORE_RESULT: 'success', TESTS_RESULT: 'skipped', PASS_K_RESULT: 'success', VERIFY_RESULT: 'success',
     MUTANTS_RESULT: 'success', AUDIT_RESULT: 'success', ASSEMBLE_RESULT: 'success', ROUTER_STATE: 'work',
   };
-  const queue = ['PROOFS_RESULT', 'HEAVY_RESULT', 'FORMAL_RESULT', 'REHEARSAL_RESULT'];
+  const queue = ['PROOFS_RESULT', 'HEAVY_RESULT', 'FORMAL_RESULT', 'CORES_RESULT', 'REHEARSAL_RESULT'];
   const pr = { ...baseEnv, EVENT_NAME: 'pull_request', TESTS_RESULT: 'success', ...Object.fromEntries(queue.map((k) => [k, 'skipped'])), ROUTER_STATE: '' };
   const plain = { ...baseEnv, PLAN_CERTIFY: 'false', TESTS_RESULT: 'success' };
   assert.equal(run(pr).status, 0);
