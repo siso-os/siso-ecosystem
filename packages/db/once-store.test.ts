@@ -142,7 +142,7 @@ test('six real processes, four of them killed half way: every key is written onc
   assert.deepEqual(rows.filter((r) => r['times'] !== '1'), [], 'written twice');
   const answer = new Map(rows.map((r) => [r['key'], Number(r['n'])]));
   const told = said.filter((s) => s !== '').map((s) => JSON.parse(s) as { readonly told: readonly unknown[]; readonly lost: number });
-  assert.ok(told.length < 6, 'nobody died');
+  assert.ok(told.length >= 2 && told.length < 6, `${told.length} of 6 lived to say what they were told; two never die, and somebody has to`);
   t.diagnostic(`${6 - told.length} of 6 died, ${told.reduce((n, p) => n + p.lost, 0)} runs outlived their claim and were rolled back`);
   for (const p of told) assert.deepEqual(p.told, Array.from({ length: ROUNDS }, (_, i) => answer.get(`round-${i}`)));
 });
