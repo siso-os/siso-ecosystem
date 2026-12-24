@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // siso-prove: writes .siso/receipts/features/<id>.json (feature-map.schema.json $defs/receipt) for each feature. The ONE prover.
 //   siso-prove.ts [--repo .] [--only ID] [--shard i/n] [--jobs N] [--check | --verify-live]
-// A receipt records two verifier runs (exit + node:test harness verdict), the inputs hash of the feature's paths, and
+// A receipt records two verifier runs (exit + node:test harness verdict; the second is the mutation run's own clean run of that command when
+// it ran on the same tree with the same node, else another run), the inputs hash of the feature's paths, and
 // which planted mutants (feature.planted, ids in mutants.json whose test must equal the verifier) were KILLED by
 // siso-ach-mutate --only. `proven` is never written: featureProven derives it. No receipt is committed: every
 // pull request and merge proves every feature live, and a release carries its receipts.

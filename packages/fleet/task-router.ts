@@ -61,7 +61,7 @@ export const TASK_ROUTES: readonly TaskRoute[] = [
   {
     task: 'add-security-rule',
     edit: ['packages/gates/v2/expanded-rules.ts', 'packages/gates/gates/secret-scan.ts', 'rules.json'],
-    example: 'packages/gates/v2/secret-literals.ts',
+    example: 'packages/engine/blood/gate_rules.blood',
     verify: 'TZ=UTC node --test packages/gates/gate-fixtures.test.ts',
     budget: 'node packages/gates/bin/siso-gates.ts --changed --fail-below T3',
   },
