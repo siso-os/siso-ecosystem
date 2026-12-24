@@ -192,6 +192,11 @@ export async function main(argv: readonly string[]): Promise<number> {
       const held = v2Baselined ? `, ${v2Baselined} baselined` : '';
       process.stdout.write(`${failed ? 'FAIL' : 'PASS'} v2: ${v2Hard.length} error(s)${held}, ${v2Soft.length} warning(s)\n`);
     }
+    if (result) {
+      const { engine, astGrep, oxlint } = result.read;
+      const after = `then ast-grep read ${astGrep} and oxlint ${oxlint}`;
+      process.stdout.write(`one-pass engine: read ${engine} file(s), any other is as an earlier run read it; ${after}\n`);
+    }
     for (const line of old.lines) process.stdout.write(`${line}\n`);
     const held = (baselinedHard ? `, ${baselinedHard} baselined hard` : '') + old.beside;
     const floorText = belowFloor ? `; below the floor ${floor}` : '';

@@ -34,6 +34,8 @@ export interface V2Result {
   readonly tier: TierResult; readonly files: number; readonly trackedIgnored: readonly string[]; readonly v1Findings: number;
   readonly kitAstGrep: readonly Finding[]; readonly lexJsFiles: readonly { readonly file: string; readonly line: number }[];
   readonly allVisible: readonly string[]; readonly sizes: ReadonlyMap<string, number>; readonly scannedSet: ReadonlySet<string>;
+  /** Who read how many files in this run: the engine, and after it the tools that word their own findings. */
+  readonly read: { readonly engine: number; readonly astGrep: number; readonly oxlint: number };
 }
 function disableMarkers(v1: Readonly<Record<string, unknown>>): Record<string, unknown> {
   const sub = (k: string, key: string): Record<string, unknown> => ({ ...(isRecord(v1[k]) ? v1[k] : {}), [key]: DISABLED_MARKER });
@@ -123,7 +125,8 @@ export async function runV2(opts: V2Options): Promise<V2Result> {
   const perFile = Promise.all([run.asked, keeping]).then(async ([scan, known]) => {
     const p = await passFiles({ repo, files: dirty, today: opts.today, liveHosts: cfg.liveHosts, layers, ruleDirs: astGrepRules.dirs,
       also: known?.scan ?? scan });
-    return known ? { ...p, said: known.all(p.said), learned: known.learned(p.said) } : { ...p, learned: new Map<string, unknown>() };
+    const read = { engine: p.said.size, astGrep: p.astGrep.length, oxlint: p.oxlint.length };
+    return known ? { ...p, read, said: known.all(p.said), learned: known.learned(p.said) } : { ...p, read, learned: new Map<string, unknown>() };
   });
   run.give(perFile.then((p) => p.said));
   const v1Task: Promise<readonly Finding[]> = opts.v1 === false ? Promise.resolve([])
@@ -177,5 +180,6 @@ export async function runV2(opts: V2Options): Promise<V2Result> {
     appendRuleEvents(repo, opts.today, [...unique, ...kitOnly], suppressed);
   }
   return { findings: unique, suppressed, exemptions, tier: tierOf(unique), files: src.files.length, trackedIgnored: src.trackedIgnored,
-    v1Findings: v1FindingsList.length, kitAstGrep, lexJsFiles, allVisible: src.allVisible, sizes: src.sizes, scannedSet: new Set(src.files) };
+    v1Findings: v1FindingsList.length, kitAstGrep, lexJsFiles, allVisible: src.allVisible, sizes: src.sizes, scannedSet: new Set(src.files),
+    read: analysed.read };
 }
