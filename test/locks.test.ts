@@ -475,7 +475,7 @@ test('workflow/missing-script needs a package.json object: an unreadable one is 
 
 test('the required check waits for the walls, the plan, the proofs, the tests and each certify job, and names the one it lost', () => {
   const base = readFileSync(join(BEDROCK, WF), 'utf8');
-  const all = ['fast', 'plan', 'proofs', 'heavy', 'cores', 'cores', 'rehearsal', 'tests', 'mutation-score',
+  const all = ['fast', 'plan', 'proofs', 'heavy', 'cores', 'rehearsal', 'tests', 'mutation-score',
     'certify-pass-k', 'certify-verify', 'certify-mutants', 'certify-audit', 'certify-assemble'];
   const list = `    needs: [${all.join(', ')}]\n`;
   assert.equal(base.split(list).length, 2, 'one job needs them all');
@@ -505,7 +505,7 @@ test('the road to a merge and a tag: no step can be switched off, cut short, nar
     ['take a green pull request for the proofs', proofs, "  proofs:\n    needs: [plan]\n"
       + "    if: ${{ needs.plan.outputs.proven != 'true' && (github.event_name != 'push' && github.event_name != 'pull_request') }}\n",
       'workflow/job-disabled'],
-    ...['heavy', 'cores', 'cores', 'rehearsal'].flatMap((job): [string, string, string, string][] => [
+    ...['heavy', 'cores', 'rehearsal'].flatMap((job): [string, string, string, string][] => [
       [`leave ${job} until after landing`, `  ${job}:\n${queueOnly}`, `  ${job}:\n${queueOnly.replace("'push'", "'merge_group'")}`, 'workflow/job-disabled'],
       [`land a red ${job}`, ` "${job}:$${job.toUpperCase()}_RESULT"`, '', 'workflow/certify-gate'],
     ]),
