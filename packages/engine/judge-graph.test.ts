@@ -138,24 +138,25 @@ function judge(answers: Readonly<Record<string, Answer>>, rounds: number, seed: 
 
 const BIN = process.env['ONEPASS_BIN'] ?? '', ROUNDS = Number(process.env['JUDGE_ROUNDS'] ?? 200), SEED = Number(process.env['JUDGE_SEED'] ?? 1);
 
-const skip = BIN === '' && 'no build to judge';
-test('the module graph of this build is the tree it was given, kept and from zero, after every change', { skip }, async () => {
-  const dir = mkdtempSync('/tmp/sg-s'), env = { ...process.env, SISO_LIVE_DIR: dir }, words = { skip: ['left-out'], unnamed: ['fixtures'] };
-  const server = spawn(BIN, ['live', 'serve'], { env, stdio: ['ignore', 'ignore', 'pipe'] });
-  await new Promise<void>((done) => { server.once('exit', () => { done(); }); server.stderr.once('data', () => { done(); }); });
-  try {
-    const ask = (more: NodeJS.ProcessEnv): Answer => (root) => rows(moduleGraph(BIN, root, words, { ...env, ...more }));
-    const sized: Answer = (root) => {
-      const g = moduleGraph(BIN, root, words, { ...env, SISO_LIVE_OFF: '1' }), sizes = moduleSizes(BIN, root, g.files);
-      return rows({ ...g, sizes: new Map(g.files.map((f, i) => [f, sizes[i] ?? -1])) });
-    };
-    assert.equal(judge({ kept: ask({}), zero: ask({ SISO_LIVE_OFF: '1' }), sized }, ROUNDS, SEED).wrong, '');
-    assert.equal(server.exitCode, null, 'the server answered to the end');
-  } finally {
-    server.kill();
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
+if (BIN !== '') {
+  test('the module graph of this build is the tree it was given, kept and from zero, after every change', async () => {
+    const dir = mkdtempSync('/tmp/sg-s'), env = { ...process.env, SISO_LIVE_DIR: dir }, words = { skip: ['left-out'], unnamed: ['fixtures'] };
+    const server = spawn(BIN, ['live', 'serve'], { env, stdio: ['ignore', 'ignore', 'pipe'] });
+    await new Promise<void>((done) => { server.once('exit', () => { done(); }); server.stderr.once('data', () => { done(); }); });
+    try {
+      const ask = (more: NodeJS.ProcessEnv): Answer => (root) => rows(moduleGraph(BIN, root, words, { ...env, ...more }));
+      const sized: Answer = (root) => {
+        const g = moduleGraph(BIN, root, words, { ...env, SISO_LIVE_OFF: '1' }), sizes = moduleSizes(BIN, root, g.files);
+        return rows({ ...g, sizes: new Map(g.files.map((f, i) => [f, sizes[i] ?? -1])) });
+      };
+      assert.equal(judge({ kept: ask({}), zero: ask({ SISO_LIVE_OFF: '1' }), sized }, ROUNDS, SEED).wrong, '');
+      assert.equal(server.exitCode, null, 'the server answered to the end');
+    } finally {
+      server.kill();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+}
 
 test('the judge objects to an answer that stopped moving, and to one that lost a single fact', () => {
   const right: Answer = (_, m) => truth(m);
