@@ -71,7 +71,7 @@ describe('feature-map v2: the one schema', () => {
   });
 });
 
-test('a verifier runs a mistake\'s test when it is the same command, or only files of its own', () => {
+it('a verifier runs a mistake\'s test when it is the same command, or only files of its own', () => {
   const verifier = 'node --test src/a.test.ts test/b.test.ts';
   for (const own of [verifier, 'node --test src/a.test.ts', 'node --test test/b.test.ts', 'node --test test/b.test.ts src/a.test.ts']) {
     assert.equal(runsTest(verifier, own), true, own);
