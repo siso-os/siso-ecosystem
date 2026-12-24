@@ -53,6 +53,15 @@ function selected(root: string, ch: Changed, entry: Candidate['found']['entry'],
   return selectFor([{ file, closure, found }], ch, 'cached').toRun.map((r) => r.file);
 }
 
+test('a cold run asks every file, remembered or not; a cached one only the file whose verdict no longer holds', () => {
+  const closure = makeGraph(base).closure('test.ts');
+  const entry = { mode: 'trace', file: 'kept.ts', inputs: [], states: [], key: 'k', salt: 's', tests: 1, ms: 1 } as const;
+  const kept = { file: 'kept.ts', closure, found: { hit: true, entry } } as const;
+  const old = { file: 'old.ts', closure, found: { hit: false, reason: 'stale', entry: null } } as const;
+  const names = (mode: SelectOptions['mode']): string[] => selectFor([kept, old], null, mode).toRun.map((r) => r.file);
+  assert.deepEqual([names('cold'), names('cached')], [['kept.ts', 'old.ts'], ['old.ts']]);
+});
+
 test('S2 a deleted graph input still reaches a stale entry after resolution switches to a different file', (t) => {
   const root = committed(t);
   assert.ok(makeGraph(root).closure('two.ts').files.includes('old.ts'));
