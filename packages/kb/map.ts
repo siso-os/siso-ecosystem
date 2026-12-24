@@ -49,10 +49,10 @@ export function loadMap(repo: string): Problem[] {
 /** `problem` when we are sure. When we are not, `near` holds the closest ones and the asker picks: a wrong home hides a new problem. */
 export interface Place { readonly problem: Problem | null; readonly near: readonly Problem[] }
 /** Sure means: one way of asking has half its word weight here, and two of its words when it has them, */
-const SURE_COVER = 0.5;
+const SURE_COVER = 0.6;
 const SURE_WORDS = 2;
 /** and the runner-up is this far behind. */
-const SURE_LEAD = 1.25;
+const SURE_LEAD = 1.75;
 /** Another way of asking that points at the same place counts for this much. On our 69 questions 0.5 and 1 both put 67 right, and 0 put 65. */
 const AGREES = 0.5;
 const NEAR = 3;

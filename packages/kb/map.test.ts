@@ -81,6 +81,11 @@ describe('the map of problems', () => {
     }
   });
 
+  it('is not sure on two everyday words, nor when another part of the map is nearly as close', () => {
+    const asked = ['stop two people booking the same slot', 'the disk is still full after I deleted a big file'];
+    for (const q of asked) assert.equal(place(MAP, [q]).problem, null, q);
+  });
+
   it('puts a question on the right problem when the asker adds expert words, and never on a wrong one', () => {
     const rows = objs(SET['questions']);
     const home = rows.map((r) => place(MAP, [str(r['q']), str(r['also'])]).problem?.id ?? '');
