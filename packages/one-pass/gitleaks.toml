@@ -1,5 +1,6 @@
-# gitleaks 8.30.1, config/gitleaks.toml (MIT: LICENSE.gitleaks), with one difference: its list of 16 Google keys that documentation
+# gitleaks 8.30.1, config/gitleaks.toml (MIT: LICENSE.gitleaks), with two changes: its list of 16 Google keys that documentation
 # prints is left out, since a public repo does not take strings of that shape. One Pass objects to those 16, gitleaks does not.
+# And :// is written :/{2} in the Sidekiq URL rule, which means the same: as it stood, our own check read a login in it.
 # This file has been auto-generated. Do not edit manually.
 # If you would like to contribute new rules, please use
 # cmd/generate/config/main.go and follow the contributing guidelines
@@ -2937,7 +2938,7 @@ keywords = [
 [[rules]]
 id = "sidekiq-sensitive-url"
 description = "Uncovered a Sidekiq Sensitive URL, potentially exposing internal job queues and sensitive operation details."
-regex = '''(?i)\bhttps?://([a-f0-9]{8}:[a-f0-9]{8})@(?:gems.contribsys.com|enterprise.contribsys.com)(?:[\/|\#|\?|:]|$)''' # secret-scan-ok: an example inside a gitleaks rule
+regex = '''(?i)\bhttps?:/{2}([a-f0-9]{8}:[a-f0-9]{8})@(?:gems.contribsys.com|enterprise.contribsys.com)(?:[\/|\#|\?|:]|$)'''
 keywords = [
     "gems.contribsys.com",
     "enterprise.contribsys.com",

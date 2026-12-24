@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { onePassPlace, steps, type Step } from '../../bin/siso-check.ts';
@@ -12,12 +12,16 @@ import { differences, makePin, onePass, PIN_FILE, pointsAt, sameAsPinned, SIX, w
 const today = steps(KIT_ROOT);
 const names = (l: readonly { readonly name: string }[]): string[] => l.map((s) => s.name);
 
+/** Today's tools, by hand: each one that changes has to make the binary stale. */
+const TOOLS = ['packages/lint/mock-ratchet.ts', 'bin/siso-format-check.ts', 'bin/siso-cache-lint.ts', 'packages/fleet/bin/wiring-audit.ts',
+  'packages/lint/ast-grep/ast-grep-bin.ts', 'packages/lint/ast-grep/opt-in/sgconfig.yml', 'sgconfig.yml'];
+
 /** A small repo with a One Pass of its own: its "binary" is a shell script, its pin is right, and `fetched` counts the downloads. */
 function small(t: TestContext): { repo: string; ways: Ways; fetched: string[]; bytes: { now: Uint8Array } } {
   const repo = makeTmp(t, 'one-pass'), out = makeTmp(t, 'one-pass-builds'), bytes = { now: Buffer.from('#!/bin/sh\necho "one-pass 1"\n') };
   put(repo, {
     'package.json': '{"devDependencies":{"@ast-grep/cli":"1.0.0"}}', 'packages/one-pass/blood/main.blood': 'one', 'packages/one-pass/gitleaks.toml': 'rules',
-    'bin/siso-format-check.ts': 'shape', 'packages/cachelint/index.ts': 'cache',
+    'packages/cachelint/index.ts': 'cache', ...Object.fromEntries(TOOLS.map((f) => [f, f])),
   });
   writeFileSync(join(out, 'onepass-toy'), bytes.now);
   writeFileSync(join(repo, PIN_FILE), JSON.stringify(makePin(repo, 'one-pass-toy', out, today)));
@@ -30,6 +34,7 @@ test('the right binary is fetched once, then used in place of the six, or beside
   const one = await withOnePass(repo, today, today, 'instead', ways);
   assert.equal(one.line, null);
   assert.deepEqual(names(one.list), ['one-pass', ...names(today).filter((n) => !SIX.has(n))]);
+  assert.deepEqual(one.list[0]?.cmd.slice(1), ['check', '--secrets=packages/one-pass/gitleaks.toml']);
   assert.deepEqual(names((await withOnePass(repo, today, today, 'beside', ways)).list), ['one-pass', ...names(today)]);
   assert.deepEqual(fetched, ['https://github.com/siso-os/siso-ecosystem/releases/download/one-pass-toy/onepass-toy']);
   for (const n of SIX) assert.ok(names(today).includes(n), `${n} is a step of siso-check`);
@@ -40,7 +45,7 @@ test('a STALE binary is not used: a rule, a tool it stands in for, or the way a 
     ['a line of its source', (r) => { appendFileSync(join(r, 'packages/one-pass/blood/main.blood'), 'x'); }, /Blood source changed/],
     ['a new source file', (r) => { put(r, { 'packages/one-pass/blood/new.blood': '' }); }, /Blood source changed/],
     ['a rule for secrets', (r) => { appendFileSync(join(r, 'packages/one-pass/gitleaks.toml'), 'x'); }, /Blood source changed/],
-    ['the shape check', (r) => { appendFileSync(join(r, 'bin/siso-format-check.ts'), 'x'); }, /a tool it stands in for changed/],
+    ...TOOLS.map((f): [string, (repo: string) => void, RegExp] => [f, (r) => { appendFileSync(join(r, f), 'x'); }, /a tool it stands in for changed/]),
     ['the cache check', (r) => { appendFileSync(join(r, 'packages/cachelint/index.ts'), 'x'); }, /a tool it stands in for changed/],
     ['a new ast-grep', (r) => { put(r, { 'package.json': '{"devDependencies":{"@ast-grep/cli":"1.0.1"}}' }); }, /a tool it stands in for changed/],
     ['no pin', (r) => { put(r, { [PIN_FILE]: '{}' }); }, /not a pin/],
@@ -91,6 +96,94 @@ test('a binary that is not the pinned one, is not there or does not start is nev
   assert.match('why' in none ? none.why : '', /no build for amiga/);
 });
 
+test('a pinned binary that does not start here is not used', async (t) => {
+  const s = small(t);
+  s.bytes.now = Buffer.from('#!/bin/sh\nexit 3\n');
+  const out = makeTmp(t, 'one-pass-dead');
+  writeFileSync(join(out, 'onepass-toy'), s.bytes.now);
+  writeFileSync(join(s.repo, PIN_FILE), JSON.stringify(makePin(s.repo, 'one-pass-toy', out, today)));
+  assert.deepEqual(await onePass(s.repo, today, s.ways), { why: 'its binary does not start on this machine (exit 3)', stale: false });
+});
+
+test('the download itself: the bytes, or the answer that is not one', async (t) => {
+  const s = small(t), { get: _get, ...ways } = s.ways;
+  const answer = t.mock.method(globalThis, 'fetch', () => Promise.resolve(new Response('no', { status: 404 })));
+  assert.match(JSON.stringify(await onePass(s.repo, today, ways)), /could not be fetched \(HTTP 404\)/);
+  assert.equal(answer.mock.callCount(), 3, 'three tries');
+  answer.mock.mockImplementation(() => Promise.resolve(new Response(Buffer.from(s.bytes.now))));
+  assert.ok('bin' in await onePass(s.repo, today, ways));
+});
+
+/** The small repo again, its own steps in the pin, its binary for this very machine and already fetched. */
+interface Ran { status: number | null; out: string; err: string }
+type Runs = (tool: string, args: readonly string[], more?: NodeJS.ProcessEnv) => Ran;
+function here(t: TestContext, script: string): { repo: string; run: Runs } {
+  const { repo } = small(t), out = makeTmp(t, 'one-pass-here'), cache = makeTmp(t, 'one-pass-home');
+  const file = join(out, `onepass-${process.platform}-${process.arch}`);
+  writeFileSync(file, `#!/bin/sh\nif [ "$1" = version ]; then echo "one-pass 1"; exit 0; fi\n${script}\n`);
+  const sum = createHash('sha256').update(readFileSync(file)).digest('hex'), bin = join(cache, 'siso-one-pass', sum, 'onepass');
+  mkdirSync(dirname(bin), { recursive: true });
+  cpSync(file, bin);
+  chmodSync(bin, 0o755);
+  spawnSync('git', ['init', '-q'], { cwd: repo });
+  const run = (tool: string, args: readonly string[], more: NodeJS.ProcessEnv = {}): Ran => {
+    const { GITHUB_EVENT_NAME: _event, ...env } = process.env;
+    const r = spawnSync(process.execPath, [join(KIT_ROOT, tool), ...args], { cwd: repo, encoding: 'utf8', env: { ...env, XDG_CACHE_HOME: cache, ...more } });
+    return { status: r.status, out: r.stdout, err: r.stderr };
+  };
+  assert.deepEqual(run(PIN_TOOL, ['pin', 'one-pass-here', out]), { status: 0, out: `wrote ${PIN_FILE}\n`, err: '' });
+  return { repo, run };
+}
+const PIN_TOOL = 'bin/siso-one-pass.ts';
+
+test('the pin tool: says why, moves the twins, compares a build, and knows its words', (t) => {
+  const { repo, run } = here(t, 'exit 0'), pin = (): string => readFileSync(join(repo, PIN_FILE), 'utf8'), was = pin();
+  assert.match(was, /"release": "one-pass-here"/);
+  assert.match(run(PIN_TOOL, ['why']).out, /^used: .*onepass\n$/);
+  appendFileSync(join(repo, 'sgconfig.yml'), 'x');
+  const why = run(PIN_TOOL, ['why']);
+  assert.equal(why.status, 1);
+  assert.match(why.out, /^not used: a tool it stands in for changed/);
+  assert.deepEqual(run(PIN_TOOL, ['twins']), { status: 0, out: `moved the twins in ${PIN_FILE}\n`, err: '' });
+  assert.notEqual(pin(), was);
+  assert.equal(run(PIN_TOOL, ['why']).status, 0);
+  put(repo, { other: 'x' });
+  const other = run(PIN_TOOL, ['same', 'other', `${process.platform}-${process.arch}`]);
+  assert.equal(other.status, 1);
+  assert.match(other.out, /is NOT a build of this source/);
+  for (const bad of [[], ['same'], ['pin', 'x'], ['what', 'a', 'b']]) {
+    const r = run(PIN_TOOL, bad);
+    assert.equal(r.status, 2, bad.join(' '));
+    assert.match(r.err, /^usage: siso-one-pass\.ts why/);
+  }
+  put(repo, { [PIN_FILE]: '{}' });
+  assert.deepEqual(run(PIN_TOOL, ['twins']), { status: 1, out: `${PIN_FILE} is not a pin\n`, err: '' });
+  assert.equal(pin(), '{}', 'and leaves the file as it was');
+});
+
+test('siso-check, whole: in place of the six, then the tool it points at; beside them in the queue; the six when stale', (t) => {
+  const { repo, run } = here(t, 'echo "shape a.ts:1 line-length 1 lines"; exit 1');
+  const got = (args: readonly string[], more?: NodeJS.ProcessEnv): { names: string[]; err: string } => {
+    const r = run('bin/siso-check.ts', [...args, '--json', '--no-cache'], more);
+    assert.equal(r.status, 1, r.err);
+    const body = JSON.parse(r.out) as { runs: { steps: { name: string }[] }[] };
+    return { names: (body.runs[0]?.steps ?? []).map((s) => s.name), err: r.err };
+  };
+  const six = (l: readonly string[]): string[] => l.filter((n) => n === 'one-pass' || SIX.has(n));
+  const pr = got(['--pr'], { GITHUB_EVENT_NAME: 'pull_request' });
+  assert.deepEqual(six(pr.names), ['one-pass', 'shape'], 'the tool it points at says the rest');
+  assert.equal(pr.names.at(-1), 'shape');
+  assert.ok(!pr.names.includes('typecheck'), 'the job has its own line for it');
+  assert.equal(pr.err, '');
+  const queue = got(['--pr'], { GITHUB_EVENT_NAME: 'merge_group' });
+  assert.deepEqual(six(queue.names).toSorted(), ['ast-grep-scan', 'cache-lint', 'mock-ratchet', 'one-pass', 'shape', 'wiring-audit']);
+  assert.match(queue.err, /one-pass and cache-lint DIFFER: only cache-lint objects/);
+  appendFileSync(join(repo, 'packages/one-pass/blood/main.blood'), 'x');
+  const stale = got(['--pr'], { GITHUB_EVENT_NAME: 'pull_request' });
+  assert.deepEqual(six(stale.names).toSorted(), ['ast-grep-scan', 'cache-lint', 'mock-ratchet', 'shape', 'wiring-audit']);
+  assert.match(stale.err, /^siso-check: one-pass is not used: its Blood source changed [^\n]+ Today's tools run instead\.\n$/);
+});
+
 test('a release that is not a build of the source is told apart', (t) => {
   const { repo, bytes } = small(t);
   assert.equal(sameAsPinned(repo, bytes.now, 'toy').ok, true);
@@ -116,6 +209,7 @@ test('where the two opinions differ, the check is named', () => {
   assert.match(differences([own, r('shape', true), r('gitleaks', false)]).join(), /^one-pass and shape DIFFER: only one-pass objects/);
   assert.match(differences([r('one-pass', true), r('wiring-audit', false)]).join(), /^one-pass and wiring-audit DIFFER: only wiring-audit objects/);
   assert.deepEqual(differences([r('shape', false)]), []);
+  assert.deepEqual(differences([r('one-pass', false, 'shape a.ts:1 x\n'.repeat(24)), r('gitleaks', false)]), [], 'a tail that was cut names too few');
 });
 
 /** The mistakes, by the step that has to name the file. Each is one that today's tool for that step catches. */

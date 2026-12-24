@@ -6,11 +6,11 @@
 //   - its bytes have the pinned sha256, checked on every run, and it starts on this machine.
 // Anything else is a reason in words: the caller then runs today's six tools. A missing binary is never a green one.
 import { spawnSync } from 'node:child_process';
-import { createHash, randomUUID } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
-import { isRecord, parseJson } from '../contract/contract.api.ts';
+import { isRecord, parseJson, writeFileWhole } from '../contract/contract.api.ts';
 
 export interface OnePassStep { readonly name: string; readonly cmd: readonly string[] }
 export interface Pin { readonly release: string; readonly source: string; readonly twins: string; readonly binaries: Readonly<Record<string, string>> }
@@ -117,13 +117,9 @@ export async function onePass(repo: string, today: readonly OnePassStep[], ways:
     }
     if (bytes === null) return no(`its binary could not be fetched (${why})`);
     if (sha(bytes) !== want) return no('the binary in the release is not the pinned one');
-    const part = `${bin}.${randomUUID()}`;
-    try {
-      mkdirSync(dir, { recursive: true });
-      writeFileSync(part, bytes);
-      chmodSync(part, 0o755);
-      renameSync(part, bin);
-    } catch (e) { return no(`its binary could not be kept (${e instanceof Error ? e.message : String(e)})`); }
+    try { writeFileWhole(bin, bytes, { mode: 0o755 }); } catch (e) {
+      return no(`its binary could not be kept (${e instanceof Error ? e.message : String(e)})`);
+    }
   }
   const hello = spawnSync(bin, ['version'], { encoding: 'utf8', timeout: 10_000 });
   if (hello.status === 0 && hello.stdout.startsWith('one-pass ')) return { bin };
