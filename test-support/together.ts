@@ -4,7 +4,10 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mapBounded } from '../packages/contract/contract.api.ts';
 
-const GO = `const go = () => new Promise((run) => { process.stdin.once('data', () => { process.stdin.destroy(); run(); }); process.stdout.write('ready'); });\n`;
+const GO = `const go = () => new Promise((run) => {
+  process.stdin.once('data', () => { process.stdin.destroy(); run(); }); process.stdout.write('ready');
+});
+`;
 
 /** One process per entry of `argvs`, each running the module text `script` with that argv. A script says it is loaded with
  *  `await go()`, which returns when all of them are. Returns what each printed after that. Any exit but 0 fails the test, and
