@@ -63,7 +63,9 @@ function truth(m: Model): string[] {
   return out.toSorted();
 }
 
-const rows = (g: ModuleGraph): string[] => [...g.files.map((f) => `file ${f} ${g.sizes.get(f)}`), ...g.edges.map((e) => `${e.kind}${e.idle ? ' idle' : ''} ${e.from}:${e.line} ${e.spec} -> ${e.to}`),
+const rows = (g: ModuleGraph): string[] => [
+  ...g.files.map((f) => `file ${f} ${g.sizes.get(f)}`),
+  ...g.edges.map((e) => `${e.kind}${e.idle ? ' idle' : ''} ${e.from}:${e.line} ${e.spec} -> ${e.to}`),
   ...g.broken.map((b) => `broken ${b.from}:${b.line} ${b.spec}`), ...g.opaque.map((o) => `opaque ${o.from}:${o.line}`)].toSorted();
 
 type Answer = (root: string, m: Model) => readonly string[];

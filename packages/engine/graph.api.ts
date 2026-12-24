@@ -6,7 +6,9 @@ import { isRecord, parseJson } from '../contract/contract.api.ts';
 
 const KINDS = ['static', 'type', 'reexport', 'reexport-type', 'dynamic', 'url'] as const;
 /** `idle`: a static import of names of which the file uses none, or that are all types. */
-export interface ModuleEdge { readonly from: string; readonly to: string; readonly kind: (typeof KINDS)[number]; readonly spec: string; readonly line: number; readonly idle: boolean }
+export interface ModuleEdge {
+  readonly from: string; readonly to: string; readonly kind: (typeof KINDS)[number]; readonly spec: string; readonly line: number; readonly idle: boolean;
+}
 export interface ModuleSpot { readonly from: string; readonly spec: string; readonly line: number }
 /** `broken`: imports that mean no file. `opaque`: import() of something that is not a plain string. `sizes`: lines that hold code, by file. */
 export interface ModuleGraph {

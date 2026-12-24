@@ -37,7 +37,8 @@ What was seen, a line each. A path is relative to the root, or absolute:
 `live graph [folder] [--skip=<folder names>] [--unnamed=<folder names>]` gives the module graph of any repo as one line of JSON: every
 import, export-from, `import()` and `new URL('./x.ts', import.meta.url)` of its `.ts`, `.tsx` and `.mts` files, with kind, line and the
 file it means. From TypeScript that is `moduleGraph(bin, root, words)` in `graph.api.ts`. A file is taken apart once for all checkouts;
-after an edit only that file is read. The program knows no rule about the graph: who may import whom is the asking repo's.
+after an edit only that file is read. Each file also comes with its size (lines holding more than a comment), and an import whose names
+the file never uses, or uses only as types, is marked `idle`. The program knows no rule about the graph: who may import whom is the asking repo's.
 
 ## What it trusts
 

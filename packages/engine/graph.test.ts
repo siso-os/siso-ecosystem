@@ -21,7 +21,10 @@ test('the numbers of the program become names, kinds and lines', () => { assert.
 test('anything but a graph is refused, never read as a tree without imports', () => {
   const good = { nodes: ['a.ts'], others: [], specs: [], edges: [], broken: [], opaque: [], sizes: [3] };
   assert.deepEqual(readGraph(JSON.stringify(good)).files, ['a.ts']);
-  for (const [key, bad] of [['nodes', [1]], ['others', undefined], ['specs', 'x'], ['edges', ['1']], ['broken', [1.5]], ['opaque', null], ['sizes', []]] as const) {
+  const wrong = [
+    ['nodes', [1]], ['others', undefined], ['specs', 'x'], ['edges', ['1']], ['broken', [1.5]], ['opaque', null], ['sizes', []],
+  ] as const;
+  for (const [key, bad] of wrong) {
     assert.throws(() => readGraph(JSON.stringify({ ...good, [key]: bad })), /gave no module graph/, key);
   }
   assert.throws(() => readGraph('[]'), /gave no module graph/);
