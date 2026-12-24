@@ -180,7 +180,7 @@
     {
      "says": "Compare the running code with the proven design, or the two drift apart.",
      "sure": "held",
-     "from": "packages/formal/ledger-trace-replay.ts"
+     "from": "packages/formal/ledger-proof.test.ts"
     },
     {
      "says": "Only what you wrote down is proven. Three proven systems still had 16 faults, all in what had been taken for granted.",

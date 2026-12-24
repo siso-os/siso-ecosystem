@@ -1136,7 +1136,7 @@
       "id": "dst.release-ledger",
       "module": "dst",
       "kind": "invariant",
-      "title": "Under duplicated, reordered, lost-ack and crashing deliveries the real ledger applies every release key once and the real gate breaks no invariant; idempotency-ledger.qnt replays on the real ledger and budget",
+      "title": "Under duplicated, reordered, lost-ack and crashing deliveries the real ledger applies every release key once and the real gate breaks no invariant; the real ledger and budget answer as the proved ledger-core does",
       "owner": "bedrock",
       "harm": 3,
       "paths": [
@@ -1145,11 +1145,11 @@
         "packages/contract/write-guard.ts",
         "packages/deploy/release-gate.ts",
         "packages/formal/idempotency-ledger.qnt",
-        "packages/formal/ledger-trace-replay.ts",
-        "packages/formal/ledger-quint.test.ts",
+        "packages/formal/ledger-core/src/main.rt",
+        "packages/formal/ledger-proof.test.ts",
         "packages/contract/retry-budget.ts"
       ],
-      "verifier": "node --test packages/dst/release-ledger-dst.test.ts packages/formal/ledger-quint.test.ts",
+      "verifier": "node --test packages/dst/release-ledger-dst.test.ts packages/formal/ledger-proof.test.ts",
       "planted": [
         "M-W26",
         "M-V113-N21-DST",

@@ -4,5 +4,6 @@ Package {
     version: "0.1.0"
     toolchain: "0.0.22"
     entry: "op.main"
+    ffi: Ffi { symbols: ["getattrlistbulk", "setsockopt", "chdir"] }
     deps: [Dep { name: "regex", source: .Blood, caps: [] }, Dep { name: "yaml", source: .Blood, caps: [] }]
 }
