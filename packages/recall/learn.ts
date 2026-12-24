@@ -20,10 +20,12 @@ export function learn(folder: string, s: Start, store: Answers, own: string, sta
     if (kind === 'Z') { old.set(resolve(name), readFileSync(join(folder, state))); continue; }
     if (kind === 'Y') { listing.set(resolve(name), readFileSync(join(folder, state))); continue; }
     lines.push(l);
+    if (kind === 'B') lost.add('is a server'); // its port is another one each time
     if ('OSLAXDIWK'.includes(kind)) { const p = resolve(name); if (kind === 'W' && !wrote.has(p)) wrote.set(p, state); if (!first.has(p)) first.set(p, state); }
   }
   const run = { sealed: false, env: s.env, command: [s.file, ...s.args] }, read = readTrace(lines.join('\n'), run);
   for (const l of read.lost) lost.add(l);
+  if (s.stdin !== '' && /(?:^|\/)(?:ba|da|z)?sh$/.test(s.file)) lost.add('is a shell that may take its script from what it is sent');
   const device = (p: string): boolean => p.startsWith('/dev/') || p.startsWith('/proc/');
   const tops = [...wrote.keys()].filter((p) => !device(p)).toSorted();
   const under = (p: string): boolean => { for (let d = p; d !== '/'; d = dirname(d)) if (wrote.has(d)) return true; return false; };

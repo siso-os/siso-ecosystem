@@ -61,7 +61,7 @@ static const struct sc traced[] = {
   { SYS_setxattr, 0, -1, 'W' },   { SYS_lsetxattr, 0, -1, 'W' },
   { SYS_listen, 0, -1, 'l' },     { SYS_socket, 0, -1, 's' },   { SYS_arch_prctl, 0, -1, 'v' },
   { SYS_clock_gettime, 0, -1, 't' }, { SYS_gettimeofday, 0, -1, 't' }, { SYS_time, 0, -1, 't' }, { SYS_adjtimex, 0, -1, 't' }, { SYS_clock_adjtime, 0, -1, 't' },
-  { SYS_getrandom, 0, -1, 'r' },  { SYS_seccomp, 0, -1, 'q' },
+  { SYS_getpid, 0, -1, 'g' }, { SYS_getppid, 0, -1, 'g' }, { SYS_getrandom, 0, -1, 'r' },  { SYS_seccomp, 0, -1, 'q' },
   { SYS_uname, 0, -1, 'H' },      { SYS_sched_getaffinity, 0, -1, 'H' }, { SYS_sysinfo, 0, -1, 'H' },
   { SYS_io_uring_setup, 0, -1, '!' }, { SYS_open_by_handle_at, 0, -1, '!' }, { SYS_setns, 0, -1, '!' }, { SYS_pivot_root, 0, -1, '!' },
   { SYS_mount, 0, -1, '!' },      { SYS_chroot, 0, -1, '!' }, // from here on a path may name another file than it does for us
@@ -290,6 +290,23 @@ static void untimed(pid_t tid, const char *what, long nr) {
   snprintf(l, sizeof l, "%s %s", what, exe_of(pid, b, sizeof b)); if (first('T', l)) fprintf(out, "T\t-\t%s\n", l);
 }
 
+// A program's own number is another one each time. dash asks for its at every start, for $$, and git for the names of temporary files, so
+// for a shell its words decide: what it was started with, and every file it opens. (ready.mjs watches node's.)
+static int is_shell(pid_t pid) { char b[PATH_MAX]; const char *e = exe_of(pid, b, sizeof b); return !strcmp(e, "dash") || !strcmp(e, "bash") || !strcmp(e, "sh") || !strcmp(e, "zsh"); }
+static int has_number(const char *b, size_t n) { return memmem(b, n, "$$", 2) || memmem(b, n, "PPID", 4) || memmem(b, n, "BASHPID", 7) || memmem(b, n, "/proc/self", 10) || memmem(b, n, "${$", 3); }
+static void number_in(const char *path) {
+  static char b[1 << 20]; struct stat st; int fd; if (stat(path, &st) || !S_ISREG(st.st_mode) || (fd = open(path, O_RDONLY | O_CLOEXEC)) < 0) return;
+  ssize_t n = read(fd, b, sizeof b); close(fd);
+  if ((n == sizeof b || (n > 0 && has_number(b, (size_t)n))) && first('T', "number of a shell")) fprintf(out, "T\t-\tnumber shell\n");
+}
+static void number(pid_t tid) {
+  pid_t pid = group_of(tid); struct prog *p = prog_at(pid); if (p && (p->node || p->git)) return;
+  if (!is_shell(pid)) { untimed(tid, "number", 0); return; }
+  static char b[1 << 21]; ssize_t n = slurp(pid, "cmdline", b, sizeof b);
+  if ((n < 0 || has_number(b, (size_t)n)) && first('T', "number of a shell")) fprintf(out, "T\t-\tnumber shell\n");
+}
+// These look a file up for its type, mode and owner only, whatever their arguments; they print no time and choose by none.
+static int no_times(pid_t pid) { char b[PATH_MAX]; const char *e = exe_of(pid, b, sizeof b); return !strcmp(e, "rm") || !strcmp(e, "mkdir") || !strcmp(e, "rmdir") || !strcmp(e, "cat") || !strcmp(e, "ln") || !strcmp(e, "chmod"); }
 static const char *tree; // $REC_TREE
 static void emit_path(pid_t pid, char kind, unsigned long addr, int dfd) {
   char path[PATH_MAX], base[PATH_MAX], whole[2 * PATH_MAX], link[64];
@@ -312,6 +329,10 @@ static void emit_path(pid_t pid, char kind, unsigned long addr, int dfd) {
     base[n] = 0;
     snprintf(whole, sizeof whole, "%s/%s", base, path);
   }
+  // Its own number, and how it is doing, through /proc.
+  if (!strcmp(whole, "/proc/self") || !strcmp(whole, "/proc/thread-self")) { if (kind == 'L' || kind == 'O' || kind == 'D') untimed(pid, "number", 0); }
+  else if (!strncmp(whole, "/proc/", 6) && kind == 'O') { const char *t = strrchr(whole, '/'); struct prog *p = prog_at(group_of(pid)); if ((!strcmp(t, "/stat") || !strcmp(t, "/status") || !strcmp(t, "/statm") || !strcmp(t, "/io") || !strcmp(t, "/schedstat") || !strcmp(t, "/sched")) && strcmp(whole, "/proc/stat") && !(p && p->node && !p->ready)) untimed(pid, "number", 0); }
+  if (kind == 'O' && is_shell(group_of(pid))) number_in(whole);
   if (!strncmp(whole, "/proc/self/", 11)) { if (snprintf(base, sizeof base, "/proc/%d/%s", pid, whole + 11) >= (int)sizeof base) { lost("a path too long"); return; } strcpy(whole, base); }
   // Every node reads this at its start for the size of the machine. Free memory, asked for later, counts as the whole file and never stays the same.
   if (!strcmp(whole, "/proc/meminfo")) { struct prog *p = prog_at(group_of(pid)); if (p && p->node && !p->ready) { if (first('H', "memory")) fprintf(out, "H\t-\tmemory\n"); return; } }
@@ -324,7 +345,7 @@ static void emit_path(pid_t pid, char kind, unsigned long addr, int dfd) {
     if ((n < 5 || memcmp(base + n - 5, "/node", 5)) && first('G', whole)) fprintf(out, "G\t-\t%s\n", whole);
   }
   line(kind, whole);
-  if (kind == 'S' || kind == 'L') { struct prog *p = prog_at(group_of(pid)); if ((!p || (!p->node && !p->git)) && first('M', whole)) fprintf(out, "M\t-\t%s\n", whole); }
+  if (kind == 'S' || kind == 'L') { struct prog *p = prog_at(group_of(pid)); if ((!p || (!p->node && !p->git)) && !no_times(group_of(pid)) && first('M', whole)) fprintf(out, "M\t-\t%s\n", whole); }
   if (kind == 'X') interpreter(whole, 0);
 }
 
@@ -378,6 +399,10 @@ static void on_syscall(pid_t pid, const struct seccomp_data *call) {
     return;
   }
   if (s->kind == 'v') { if (a[0] == ARCH_SET_FS) program_starts(pid); return; }
+  if (s->kind == 'g') { number(pid); return; }
+  if (s->kind == 'f' && s->nr == SYS_statfs) { // every coreutils program asks at its start whether there is an SELinux
+    char at[PATH_MAX]; if (!read_str(pid, a[0], at, sizeof at) && (!strcmp(at, "/sys/fs/selinux") || !strcmp(at, "/selinux"))) { line('S', at); return; }
+  }
   if (s->kind == 'f') { untimed(pid, "free disk space", s->nr); return; }
   if (s->kind == 't') { untimed(pid, "clock", s->nr); return; }
   // 8 bytes without waiting: libc's own, for the name of a new temporary file or its heap. Assumed not to matter.
