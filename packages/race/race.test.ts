@@ -19,12 +19,12 @@ const lines = readFileSync(0, 'utf8').split('\\n').filter(Boolean).map((l) => JS
 const no = { throws: 'RangeError' }, say = (v) => console.log(JSON.stringify(v));
 ${body}\n`;
 
-// How many Sundays a stretch of days has, counted the long way.
+// How many Sundays a stretch of days has, counted the long way: so long that a busy machine cannot make it a close race.
 const SLOW = `export function sundays(days: number): number {
   if (days < 0) throw new RangeError('no such stretch');
   let seen = 0;
-  for (let day = 0; day <= days; day++) for (let hour = 0; hour < 60; hour++) seen += day % 7 === 0 ? 1 : 0;
-  return seen / 60;
+  for (let day = 0; day <= days; day++) for (let hour = 0; hour < 200; hour++) seen += day % 7 === 0 ? 1 : 0;
+  return seen / 200;
 }
 `;
 const stretches: Pick<Race, 'cases' | 'make' | 'made' | 'hidden' | 'edits'> = {

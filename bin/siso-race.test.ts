@@ -11,11 +11,12 @@ import { makeTmp, put, runTs } from '../test-support/support.ts';
 import type { Race } from '../packages/race/index.ts';
 
 const race = (...args: string[]): ReturnType<typeof runTs> => runTs('bin/siso-race.ts', args);
+// Enough work that the rival wins by ten times: a close race may go either way on a busy machine.
 const FILES = {
   'today.ts': `export function sundays(days: number): number {
   let seen = 0;
-  for (let day = 0; day <= days; day++) for (let hour = 0; hour < 30; hour++) seen += day % 7 === 0 ? 1 : 0;
-  return seen / 30;
+  for (let day = 0; day <= days; day++) for (let hour = 0; hour < 200; hour++) seen += day % 7 === 0 ? 1 : 0;
+  return seen / 200;
 }
 `,
   'rival.mjs': `import { readFileSync } from 'node:fs';
