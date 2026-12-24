@@ -284,7 +284,8 @@ function propertyFindings(repo: string): Finding[] {
 function coreFindings(repo: string, wf: string, text: string): Finding[] {
   const dir = join(repo, 'packages/formal');
   return (existsSync(dir) ? readdirSync(dir) : []).filter((d) => d.endsWith('-core') && !text.includes(`{ core: ${d.slice(0, -5)}, `)).map((d) =>
-    finding('workflow/core-not-proved', wf, 1, `packages/formal/${d} has no row in job cores: a landing does not wait for its proof.`, 'add its row to the matrix of job cores.'));
+    finding('workflow/core-not-proved', wf, 1,
+      `packages/formal/${d} has no row in job cores: a landing does not wait for its proof.`, 'add its row to the matrix of job cores.'));
 }
 
 /** proof.features.json is derived from feature-map.json and mutants.json: a hand edit (a planted mutant dropped, a
