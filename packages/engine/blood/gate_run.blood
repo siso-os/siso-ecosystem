@@ -1,6 +1,15 @@
 namespace op
 
-fn spans_text(l: Vec<(u64, u64)>, mut o: std.bytes.Bytes) { for (a, b) in l { o.push_byte(' '); o.push_u64(a); o.push_byte(' '); o.push_u64(b) }; o.push_byte('\n') }
+// `onepass gates <words.json> <list>`: everything the gates want to know about each file of the list, one line of JSON a file.
+// A file is read once, blanked once and parsed once. What needs more than one file is not said here.
+
+/// What one line of the list asks: `<letters> <kind> <path>`. t a test file for the scan, p pure, c look for retired claims,
+/// 1 the scan's facts, 2 the rules about one file, k the core layer, l live hosts, o what ast-grep and oxlint would have to read.
+struct Asked { has: str, kind: str, path: str }
+
+struct GateKit { words: GateWords, facts: FactRx, rules: GateRx, own: Rules, vouch: Vec<bool>, lexer: regex.Matcher }
+
+fn asked(f: str) -> Asked { let w = f.split(" "); Asked { has: "${w[0]}", kind: "${w[1]}", path: f[w[0].len() + w[1].len() + 2..f.len()].clone() } }
 
 fn gate_test_path(p: str) -> bool {
     let parts = p.split("/")
@@ -9,56 +18,170 @@ fn gate_test_path(p: str) -> bool {
     name.len() > 2 && (name[name.len() - 2] == "test" || name[name.len() - 2] == "spec")
 }
 
-/// What the gates say about one code file: `rule <tab> line <tab> message` for each finding.
-fn gate_file(path: str, core: bool, x: GateRx) -> str needs { std.sys.Fs } {
-    let s = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => { return "" } }
-    let b = blanked(s, path.ends_with("x"))
-    let hits = gate_rules(path, s, b, x, core, gate_test_path(path))
-    let out = ""
-    for h in hits { out.push("${h.rule}\t${line_of(s, h.at)}\t${h.message}\n") }
-    out
-}
-
-fn facts_line(f: str, k: GateWords, x: FactRx) -> str needs { std.sys.Fs } {
-    let w = f.split(" ")
-    let path = f[w[0].len() + w[1].len() + 2..f.len()]
+fn gate_line(q: Asked, k: GateKit) -> std.bytes.Bytes needs { std.sys.Fs } {
     let o = std.bytes.Bytes.new()
-    let raw = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => { o.push_str("{\"error\":"); json_text(path, mut o); o.push_str("}\n"); return std.text.from_utf8_lossy(o) } }
-    if w[1] != "source" && raw.len() > k.max_text_bytes { return "" }
+    let raw = try { std.sys.Fs.read(q.path)? } catch { std.sys.IoError { .. } => { o.push_str("{\"path\":"); json_text(q.path, mut o); o.push_str(",\"error\":true}\n"); return o } }
+    let small = q.kind == "source" || raw.len() <= k.words.max_text_bytes
+    // what is no text comes out as the marks a reader in JavaScript would see
     let t = std.text.from_utf8_lossy(raw)
     let s: [u8] = t
-    let b = if w[1] == "source" { blanked(s, path.ends_with("x")) } else if w[1] == "sql" { blanked_sql(s) } else { Blanked { code: [], comments: [], literals: [] } }
-    file_facts(path, w[1], s, b, lines_of(s), k, x, w[0].contains("t"), w[0].contains("p"), w[0].contains("c"), mut o)
-    std.text.from_utf8_lossy(o)
+    let l = lines_of(s)
+    let b = if q.kind == "source" { blanked(s, q.path.ends_with("x")) } else if q.kind == "sql" { blanked_sql(s) } else { Blanked { code: [], comments: [], literals: [] } }
+    o.push_str("{\"path\":")
+    json_text(q.path, mut o)
+    if q.has.contains("1") && small { file_facts(q.path, q.kind, s, b, l, k.words, k.facts, q.has.contains("t"), q.has.contains("p"), q.has.contains("c"), mut o) }
+    if q.has.contains("2") { file_rules(q, s, b, l, k, mut o) }
+    if q.has.contains("l") { live_hosts(k.words.hosts, s, l, mut o) }
+    if q.has.contains("o") { lint_suspect(q.path, move raw, k, mut o) }
+    o.push_str("}\n")
+    o
 }
 
-/// gates blank <list>: each file's blanked text, for the comparison with lex.ts. gates rules <list>: the findings of each file.
-fn gate_word(a: Vec<str>) -> u8 needs { std.sys.Host, std.tasks.Tasks } fails { std.sys.IoError, Bad } {
-    let o = std.bytes.Bytes.new()
-    let files: Vec<str> = []
-    for f in std.text.from_utf8_lossy(std.sys.Fs.read(a[1])?).split("\n") { if f != "" { files.push("$f") } }
-    if a[0] == "blank" {
-        for f in files {
-            let b = blanked(std.sys.Fs.read(f)?, f.ends_with("x"))
-            o.push_str("# $f ${b.code.len()}\n")
-            o.push_bytes(b.code)
-            spans_text(b.comments, mut o)
-            spans_text(b.literals, mut o)
-        }
-    } else if a[0] == "facts" {
-        // gates facts <words.json> <list>: `<t test><p pure><c claims> <kind> <path>` a line
-        let words = std.text.from_utf8_lossy(std.sys.Fs.read(a[1])?)
-        let k = try { std.json.decode<GateWords>(words)? } catch { std.json.Bad { .. } => { fail Bad { why: "the gates' words are not what this program reads" } } }
-        let x = new_fact_rx()?
-        files.clear()
-        for f in std.text.from_utf8_lossy(std.sys.Fs.read(a[2])?).split("\n") { if f != "" { files.push("$f") } }
-        let said = std.tasks.par_map_dynamic(files, 4) { f => facts_line(f, k, x) }
-        for d in said { o.push_str(d) }
-    } else {
-        let x = new_gate_rx()?
-        let said = std.tasks.par_map_dynamic(files, 4) { f => gate_file(f[2..f.len()], f.starts_with("c"), x) }
-        for i in 0..files.len() { if said[i] != "" { o.push_str("# ${files[i][2..files[i].len()]}\n"); o.push_str(said[i]) } }
+/// What the rules say of a code file, and its comments that waive one; for a page of prose, whether it holds a number to look at.
+fn file_rules(q: Asked, s: [u8], b: Blanked, l: Lines, k: GateKit, mut o: std.bytes.Bytes) {
+    if q.kind == "markdown" { if numbers(s) { o.push_str(",\"numbers\":true") }; return }
+    if q.kind != "source" { return }
+    let hits: Vec<GateFact> = []
+    for h in gate_rules(q.path, s, b, k.rules, q.has.contains("k"), gate_test_path(q.path)) { hits.push(GateFact { rule: h.rule.clone(), line: l.of(h.at), detail: h.message.clone() }) }
+    json_facts("rules", hits, mut o)
+    if has_word(s, "lexJs") && k.lexer.is_match_bytes_at(s, 0) { o.push_str(",\"lexer\":${l.of(next_of(s, 0, "lexJs"))}") }
+    let waived = false
+    for (a, e) in b.comments { for w in ["siso-exempt", "float-money:", "secret-scan-ok:", "capability-ok:", "eslint-disable", "oxlint-disable"] { if next_of(s[a..e], 0, w) < e - a { waived = true } } }
+    if !waived { return }
+    // the lines of comments that name one, with everything that is no comment turned to spaces
+    let c = s.to_vec()
+    let at: u64 = 0
+    for (a, e) in b.comments { for i in at..a { if c[i] != '\n' { c[i] = ' ' } }; at = e }
+    for i in at..c.len() { if c[i] != '\n' { c[i] = ' ' } }
+    let n: u64 = 0
+    for line in 1..l.at.len() + 1 {
+        let t = line_text(c, l, line)
+        let some = false
+        for w in ["siso-exempt", "float-money:", "secret-scan-ok:", "capability-ok:", "eslint-disable", "oxlint-disable"] { if has_word(t, w) { some = true } }
+        if !some { continue }
+        o.push_str(if n == 0 { ",\"waivers\":[" } else { "," })
+        n += 1
+        o.push_str("[$line,")
+        json_text(std.text.from_utf8_lossy(t), mut o)
+        o.push_byte(']')
     }
+    if n > 0 { o.push_byte(']') }
+}
+
+/// A number followed by `%`, `x` or a multiplication sign, or one after `<`: packages/scan/unsourced.ts then reads the page.
+fn numbers(s: [u8]) -> bool {
+    for i in 0..s.len() {
+        let c = s[i]
+        if c == '%' || c == 'x' || c == 'X' || c == 0xc3 && byte_at(s, i + 1) == 0x97 { let e = wide_back(s, i); if e > 0 && (s[e - 1] >= '0' && s[e - 1] <= '9' || s[e - 1] == ',') { return true } }
+        if c == '<' || c == '=' || c == ';' || c == 0xa4 { let k = wide_over(s, i + 1); if byte_at(s, k) >= '0' && byte_at(s, k) <= '9' { return true } }
+    }
+    false
+}
+
+/// Past spaces, and past any character that is not ASCII, for a space may be one.
+fn wide_over(s: [u8], i: u64) -> u64 { let k = i; while k < s.len() && (space(s[k]) || s[k] >= 0x80) { k += 1 }; k }
+
+fn wide_back(s: [u8], e: u64) -> u64 { let a = e; while a > 0 && (space(s[a - 1]) || s[a - 1] >= 0x80) { a -= 1 }; a }
+
+fn host_byte(c: u8) -> bool { regex_word(c) && c != '_' || c == '-' }
+
+/// Each line that names a live host, with the first host of the list it names.
+fn live_hosts(hosts: Vec<str>, s: [u8], l: Lines, mut o: std.bytes.Bytes) {
+    let t: Vec<u8> = []
+    for c in s { t.push(low(c)) }
+    let hits: Vec<(u64, u64)> = []
+    for h in 0..hosts.len() {
+        let w: [u8] = hosts[h]
+        let i = next_of(t, 0, w)
+        while i < t.len() {
+            let e = i + w.len()
+            let line = l.of(i)
+            if (i == 0 || !host_byte(t[i - 1]) && t[i - 1] != '.') && (e == t.len() || !host_byte(t[e])) {
+                let known = false
+                for (x, _) in hits { if x == line { known = true } }
+                if !known { hits.push((line, h)) }
+            }
+            i = next_of(t, i + 1, w)
+        }
+    }
+    hits.sort()
+    for i in 0..hits.len() { o.push_str(if i == 0 { ",\"live\":[" } else { "," }); o.push_str("[${hits[i].0},${hits[i].1}]") }
+    if hits.len() > 0 { o.push_byte(']') }
+}
+
+/// `clean` only when the file was read whole and neither tool can have anything to say of it. What they do say is theirs to word.
+fn lint_suspect(path: str, move raw: Vec<u8>, k: GateKit, mut o: std.bytes.Bytes) {
+    let t = parse(move raw, path.ends_with("x"))
+    let on = rules_on(k.own, path, path.ends_with(".tsx"))
+    if path.ends_with(".jsx") { for i in 0..on.len() { on[i] = false } }
+    let read = false
+    let hit = false
+    for h in scan_rules(k.own, t, on) { let r = h.rule.to_u64(); if r < k.vouch.len() && k.vouch[r] { read = true } else { hit = true } }
+    if t.errs == 0 && read && !hit { o.push_str(",\"sg\":true") }
+    if t.errs == 0 && !ox_may(t) { o.push_str(",\"ox\":true") }
+}
+
+fn node_text(t: Tree, i: u64) -> [u8] from { t } { t.src[t.nodes[i].start.to_u64()..t.nodes[i].end.to_u64()] }
+
+/// Whether one of the six oxlint rules the gates take from oxlint can say something here. More than oxlint says, never less.
+fn ox_may(t: Tree) -> bool {
+    for i in 0..t.nodes.len() {
+        let n = t.nodes[i]
+        // no-explicit-any, no-non-null-assertion, ban-ts-comment, default-case
+        if n.kind == T_ANY || n.kind == K_NON_NULL_EXPRESSION { return true }
+        if n.kind == K_COMMENT && has_word(node_text(t, i), "@ts-") { return true }
+        if n.kind == K_SWITCH_STATEMENT { let b = kid(t, i, K_SWITCH_BODY); if b == 0 || kid(t, b, K_SWITCH_DEFAULT) == 0 { return true } }
+        if n.kind == K_NEW_EXPRESSION && gives_value(t, i) { return true }
+        if n.kind == K_EXPRESSION_STATEMENT && promise_statement(t, i + 1) { return true }
+    }
+    false
+}
+
+/// no-promise-executor-return: a function inside `new Promise(...)` that is only an expression, or that returns one.
+fn gives_value(t: Tree, i: u64) -> bool {
+    let e = t.nodes[i].skip.to_u64()
+    let named = false
+    for j in i + 1..std.num.min(e, i + 6) { if t.nodes[j].kind == K_IDENTIFIER && is(node_text(t, j), "Promise") { named = true } }
+    if !named { return false }
+    for j in i + 1..e {
+        if t.nodes[j].kind == K_ARROW_FUNCTION { if kid(t, j, K_STATEMENT_BLOCK) == 0 { return true } }
+        if t.nodes[j].kind == K_RETURN_STATEMENT { let c = j + 2; if c < t.nodes[j].skip.to_u64() && t.nodes[c].kind < ANON0 { return true } }
+    }
+    false
+}
+
+/// catch-or-return: a call left standing alone, `x.then(...)`, `x.finally(...)`, `Promise.all(...)`.
+fn promise_statement(t: Tree, at: u64) -> bool {
+    let i = at
+    while t.nodes[i].kind == K_PARENTHESIZED_EXPRESSION { i += 2 }
+    if t.nodes[i].kind != K_CALL_EXPRESSION { return false }
+    let c = i + 1
+    while t.nodes[c].kind == K_PARENTHESIZED_EXPRESSION { c += 2 }
+    if t.nodes[c].kind == K_SUBSCRIPT_EXPRESSION { return true }
+    if t.nodes[c].kind != K_MEMBER_EXPRESSION { return false }
+    if is(node_text(t, c + 1), "Promise") { return true }
+    let p = kid(t, c, K_PROPERTY_IDENTIFIER)
+    if p == 0 { return true }
+    let w = node_text(t, p)
+    return is(w, "then") || is(w, "catch") || is(w, "finally")
+}
+
+fn gate_word(a: Vec<str>) -> u8 needs { std.sys.Host, std.tasks.Tasks } fails { std.sys.IoError, Bad } {
+    if a.len() != 2 { fail Bad { why: "gates <words.json> <list>" } }
+    let text = std.text.from_utf8_lossy(std.sys.Fs.read(a[0])?)
+    let words = try { std.json.decode<GateWords>(text)? } catch { std.json.Bad { .. } => { fail Bad { why: "the gates' words are not what this program reads" } } }
+    let own = new_rules()
+    if words.rules != "" { add_dir(mut own, words.rules, "", false)? }
+    index_kinds(mut own)
+    let vouch: Vec<bool> = []
+    for r in own.rules { vouch.push(r.id.starts_with("one-pass-read-")) }
+    let facts = new_fact_rx(words)?
+    let k = GateKit { words: move words, facts: move facts, rules: new_gate_rx()?, own: move own, vouch: move vouch, lexer: rx(r"(?m)^\s*export\s+(?:async\s+)?function\s+lexJs\b")? }
+    let files: Vec<Asked> = []
+    for f in std.text.from_utf8_lossy(std.sys.Fs.read(a[1])?).split("\n") { if f != "" { files.push(asked(f)) } }
+    let said = std.tasks.par_map_dynamic(files, 4) { q => gate_line(q, k) }
+    let o = std.bytes.Bytes.new()
+    for d in said { o.push_bytes(d) }
     std.sys.Stdio.write_out(o)?
     0
 }

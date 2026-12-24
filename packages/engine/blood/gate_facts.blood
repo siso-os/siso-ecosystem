@@ -11,9 +11,14 @@ pub struct GateWords {
     pub fake_clocks: Vec<str>, pub secret_marker: str, pub creator_salt: str, pub creators: Vec<str>, pub creators_everywhere: bool
     /// Retired claims by the plain text each needs: claim, then ways, then every run of one way. JavaScript asks the claim's own pattern.
     pub claims: Vec<Vec<Vec<str>>>
+    /// For each claim a pattern that finds at least what its own finds, or nothing when there is none.
+    pub loose: Vec<str>
+    pub hosts: Vec<str>
+    /// A folder with the ast-grep rules, or nothing.
+    pub rules: str
 }
 
-pub struct FactRx { priv zod: regex.Matcher, priv int: regex.Matcher, priv parse_float: regex.Matcher, priv to_fixed: regex.Matcher, priv left_op: regex.Matcher, priv left_set: regex.Matcher, priv right_op: regex.Matcher, priv after_paren: regex.Matcher, priv ident: regex.Matcher, priv column: regex.Matcher, priv alter: regex.Matcher, priv ambient: regex.Matcher, priv host: regex.Matcher, priv dummy: regex.Matcher, priv link: regex.Matcher, priv reference: regex.Matcher, priv debt: regex.Matcher }
+pub struct FactRx { priv zod: regex.Matcher, priv int: regex.Matcher, priv parse_float: regex.Matcher, priv to_fixed: regex.Matcher, priv left_op: regex.Matcher, priv left_set: regex.Matcher, priv right_op: regex.Matcher, priv after_paren: regex.Matcher, priv ident: regex.Matcher, priv column: regex.Matcher, priv alter: regex.Matcher, priv ambient: regex.Matcher, priv host: regex.Matcher, priv dummy: regex.Matcher, priv link: regex.Matcher, priv reference: regex.Matcher, priv debt: regex.Matcher, priv loose: Vec<Option<regex.Matcher>> }
 
 pub struct GateFact { rule: str, line: u64, detail: str }
 
@@ -37,7 +42,9 @@ fn all_of(l: Vec<str>) -> str { std.text.join(l, "") }
 
 fn among(l: [str], w: str) -> bool { for x in l { if x == w { return true } }; false }
 
-pub fn new_fact_rx() -> FactRx fails { Bad } {
+pub fn new_fact_rx(k: GateWords) -> FactRx fails { Bad } {
+    let loose: Vec<Option<regex.Matcher>> = []
+    for p in k.loose { loose.push(if p == "" { .None } else { try { .Some(rx(p)?) } catch { Bad { .. } => .None } }) }
     let name = r"[A-Za-z_$][\w$]*(?:\s*(?:\?\.|\.)\s*[A-Za-z_$][\w$]*)*"
     let op = r"(?:\*\*|[*/+\-%])"
     let kind = r"(real|float[48]?|double\s+precision|numeric|decimal|money)\b"
@@ -58,6 +65,7 @@ pub fn new_fact_rx() -> FactRx fails { Bad } {
         dummy: rx(r"(?i)^(?:x+|\*+|\.+|password|passw0rd|postgres|secret|changeme|test|dummy|fake|example|placeholder|redacted)$|\$\{|<|your[_-]|example|dummy|fake|placeholder|redacted|xxxx")?
         link: rx(r#"\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)"#)?
         reference: rx(r"(?m)^\s*\[[^\]]+\]:\s*<?(\S+?)>?(?:\s|$)")?
+        loose: move loose
         debt: rx(r"\bTicket:\s*\S|\bBug #\w+")?
     }
 }
@@ -703,14 +711,15 @@ fn link_facts(x: FactRx, s: [u8], l: Lines, mut out: Vec<(str, u64)>) {
     } }
 }
 
-/// Which claims this text may repeat: every run of one of its ways is there.
-fn claim_facts(k: GateWords, s: [u8]) -> Vec<u64> {
+/// Which claims this text may repeat: every run of one of its ways is there, and the looser pattern finds something.
+fn claim_facts(k: GateWords, x: FactRx, s: [u8]) -> Vec<u64> {
     let out: Vec<u64> = []
     let t: Vec<u8> = []
     for c in s { t.push(low(c)) }
     for i in 0..k.claims.len() {
         let may = k.claims[i].len() == 0
         for way in k.claims[i] { if may { break }; may = true; for w in way { if !has_word(t, w) { may = false; break } } }
+        if may && x.loose[i] is .Some(m) { may = m.is_match_bytes_at(s, 0) }
         if may { out.push(i) }
     }
     out
@@ -727,15 +736,13 @@ fn json_facts(name: str, f: Vec<GateFact>, mut o: std.bytes.Bytes) {
 
 fn code_lines(c: [u8]) -> u64 { let n: u64 = 0; let fresh = true; for y in c { if y == '\n' { fresh = true } else if fresh && !space(y) { n += 1; fresh = false } }; n }
 
-/// The facts of one file as one line of JSON. What is empty is left out.
+/// The facts of one file, as fields of its line. What is empty is left out.
 pub fn file_facts(path: str, kind: str, s: [u8], b: Blanked, l: Lines, k: GateWords, x: FactRx, for_test: bool, pure: bool, claims: bool, mut o: std.bytes.Bytes) {
     let bytes = js_len(s)
     let loc = if s.len() == 0 { 0u64 } else if s[s.len() - 1] == '\n' { l.at.len() - 1 } else { l.at.len() }
     let secrets: Vec<GateFact> = []
     secret_facts(k, x, s, l, for_test, mut secrets)
     let bundle = kind == "source" && (bytes > k.bundle_bytes || bytes > 400 * std.num.max(loc, 1))
-    o.push_str("{\"path\":")
-    json_text(path, mut o)
     o.push_str(",\"kind\":\"${if bundle { "bundle" } else { kind.clone() }}\",\"bytes\":$bytes,\"loc\":$loc")
     json_facts("secretsSuspects", secrets, mut o)
     let c: [u8] = b.code
@@ -754,8 +761,7 @@ pub fn file_facts(path: str, kind: str, s: [u8], b: Blanked, l: Lines, k: GateWo
         if links.len() > 0 { o.push_str(",\"links\":["); for i in 0..links.len() { if i > 0 { o.push_byte(',') }; o.push_str("{\"target\":"); json_text(links[i].0, mut o); o.push_str(",\"line\":${links[i].1}}") }; o.push_byte(']') }
     }
     json_facts("moneySuspects", money, mut o)
-    if claims && !bundle { let may = claim_facts(k, s); if may.len() > 0 { o.push_str(",\"claims\":["); for i in 0..may.len() { if i > 0 { o.push_byte(',') }; o.push_u64(may[i]) }; o.push_byte(']') } }
-    o.push_str("}\n")
+    if claims && !bundle { let may = claim_facts(k, x, s); if may.len() > 0 { o.push_str(",\"claims\":["); for i in 0..may.len() { if i > 0 { o.push_byte(',') }; o.push_u64(may[i]) }; o.push_byte(']') } }
 }
 
 fn source_facts(path: str, s: [u8], b: Blanked, l: Lines, k: GateWords, x: FactRx, for_test: bool, pure: bool, mut o: std.bytes.Bytes) {
