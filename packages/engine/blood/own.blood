@@ -1,0 +1,75 @@
+namespace op
+
+// A repo's own checks: one file each, holding the rule, one planted mistake and one clean twin. A check that does not catch its
+// mistake, or that objects to its twin, breaks the run: it is never quietly there.
+
+pub struct Sample { rule: u64, file: str, at: str, mistake: str, clean: str }
+
+const KEYS: [str; 15] = ["id", "language", "message", "note", "url", "severity", "rule", "utils", "constraints", "files", "ignores", "at", "mistake", "clean", "metadata"]
+
+pub fn load_own(mut r: Rules, dir: str) -> Vec<Sample> needs { std.sys.Fs } fails { std.sys.IoError, Bad } {
+    let names: Vec<str> = []
+    for e in std.sys.Fs.list(dir)? { if e.name.ends_with(".yml") { names.push(e.name.clone()) } }
+    if names.len() == 0 { fail Bad { why: "$dir holds no check" } }
+    names.sort()
+    let out: Vec<Sample> = []
+    for n in names {
+        let text = std.text.from_utf8_lossy(std.sys.Fs.read("$dir/$n")?)
+        try { load(mut r, text, false)?; out.push(sample(r, n, text)?) } catch { Bad { why } => { fail Bad { why: "$dir/$n: $why" } } }
+    }
+    index_kinds(mut r)
+    out
+}
+
+fn sample(r: Rules, file: str, text: str) -> Sample fails { Bad } {
+    let d = try { yaml.parse(text)? } catch { yaml.Error { .. } => { fail Bad { why: "the YAML does not parse" } } }
+    let top = d.root_id() ?? { fail Bad { why: "empty" } }
+    let c = d.first_child(top)
+    while c is .Some(k) {
+        let key = own_text(d, k)
+        let known = false
+        for w in KEYS { if w == key { known = true } }
+        if !known { fail Bad { why: "$key is not a word of a check file" } }
+        c = d.next_child(top, d.next_child(top, k) ?? { fail Bad { why: "$key says nothing" } })
+    }
+    let q = r.rules[r.rules.len() - 1]
+    if "${q.id}.yml" != file { fail Bad { why: "its id is ${q.id}; the id is the name of the file" } }
+    for key in ["message", "mistake", "clean"] { if said_at(d, top, key) == "" { fail Bad { why: "it has no $key" } } }
+    let s = r.scopes[q.scope]
+    let at = said_at(d, top, "at")
+    if at == "" { if s.has_files { fail Bad { why: "it has files, so say with at: where the mistake would be" } }; at = if s.tsx { "a.tsx" } else { "a.ts" } }
+    if !rules_on(r, at, at.ends_with(".tsx"))[r.rules.len() - 1] { fail Bad { why: "it does not read $at" } }
+    Sample { rule: r.rules.len() - 1, file: file.clone(), at, mistake: said_at(d, top, "mistake"), clean: said_at(d, top, "clean") }
+}
+
+fn said_at(d: yaml.Doc, top: yaml.NodeId, key: str) -> str { if d.get(top, key) is .Some(x) { own_text(d, x) } else { "" } }
+
+fn own_text(d: yaml.Doc, id: yaml.NodeId) -> str { std.text.from_utf8_lossy(d.as_bytes(id)) }
+
+/// What is wrong with the checks themselves, a line each.
+pub fn prove(r: Rules, l: Vec<Sample>) -> Vec<str> {
+    let out: Vec<str> = []
+    let on: Vec<bool> = []
+    for _ in r.rules { on.push(false) }
+    for s in l {
+        on[s.rule] = true
+        if finds(r, s, s.mistake, on, "mistake", mut out) is .Some(n) { if n == 0 { out.push("${s.file}: does not catch its own mistake") } }
+        if finds(r, s, s.clean, on, "clean", mut out) is .Some(n) { if n > 0 { out.push("${s.file}: objects to its clean twin") } }
+        on[s.rule] = false
+    }
+    out
+}
+
+fn finds(r: Rules, s: Sample, code: str, on: Vec<bool>, what: str, mut out: Vec<str>) -> Option<u64> {
+    let raw: [u8] = code
+    let t = parse(raw.to_vec(), s.at.ends_with("x"))
+    if t.errs > 0 { out.push("${s.file}: its $what does not parse (line ${line_of(t.src, t.err_at)})"); return .None }
+    let n: u64 = 0
+    for h in scan_rules(r, t, on) { if h.rule.to_u64() == s.rule { n += 1 } }
+    .Some(n)
+}
+
+/// The checks that say no word a file must have, so every file has to be walked for them.
+pub fn wordless(r: Rules) -> Vec<str> { let out: Vec<str> = []; for i in r.plain { out.push(r.rules[i.to_u64()].id.clone()) }; out }
+
+pub fn one_text(l: Vec<str>, sep: str) -> str { let o = std.bytes.Bytes.new(); for i in 0..l.len() { if i > 0 { o.push_str(sep) }; o.push_str(l[i]) }; std.text.from_utf8_lossy(o) }
