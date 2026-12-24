@@ -5,7 +5,7 @@ import { answersOf, questions } from '../fixtures/questions.ts';
 
 const asked = questions(100_000), sized = (b: Uint8Array): Uint8Array[] => { const n = Buffer.alloc(4); n.writeUInt32LE(b.length); return [n, b]; };
 const input = Buffer.concat(asked.flatMap(([a, b]) => [...sized(a), ...sized(b)]));
-const { stdout, status } = spawnSync(process.argv[2] ?? '', [], { input, encoding: 'utf8', maxBuffer: 1 << 24 });
+const { stdout, status } = spawnSync(process.argv[2] ?? '', { input, encoding: 'utf8', maxBuffer: 1 << 24 });
 const proved = stdout.trim().split('').map((c) => c === '1');
 const plain = asked.map(([a, b]) => holds(a, b)), apart = plain.filter((x, i) => x !== proved[i]).length;
 const skip = proved.filter(Boolean).length, first512 = answersOf(proved.slice(0, 512));

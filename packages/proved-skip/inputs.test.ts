@@ -2,7 +2,7 @@
 // Catches: a line of the recorder read as something else than it says (an input that is dropped, or a run kept that has to run again), and a
 // state that stays the same when what the command would learn has changed.
 import assert from 'node:assert/strict';
-import { chmodSync, linkSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, linkSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { availableParallelism, hostname, release, tmpdir, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -89,8 +89,8 @@ test('the command, the variables and the machine are inputs too', () => {
 test('a file that is not now what the run met was changed meanwhile', () => {
   const f = join(dir, 'met'), g = join(dir, 'met2');
   writeFileSync(f, 'one', { mode: 0o644 }); utimesSync(f, 5, 5);
-  const met = (p: string): string => {
-    const s = statSync(p, { bigint: true }), at = (ns: bigint): string => `${String(ns / 1_000_000_000n)}.${String(ns % 1_000_000_000n).padStart(9, '0')}`;
+  const met = (p: string, look: typeof statSync | typeof lstatSync = statSync): string => {
+    const s = look(p, { bigint: true }), at = (ns: bigint): string => `${String(ns / 1_000_000_000n)}.${String(ns % 1_000_000_000n).padStart(9, '0')}`;
     return [(Number(s.mode) >> 12).toString(16), (Number(s.mode) & 0o7777).toString(8), s.size, at(s.mtimeNs), at(s.ctimeNs), s.ino].join(':');
   };
   const then = met(f), changed = (...lines: string[]): string[] => changedMeanwhile(readTrace(lines.join('\n'), open));
@@ -103,6 +103,10 @@ test('a file that is not now what the run met was changed meanwhile', () => {
   assert.deepEqual([changed(readBack), changed(asked), changed(asked, times), changed(folder)], [[f], [], [f], []], 'only the times are others');
   writeFileSync(f, 'longer');
   assert.deepEqual(changed(asked), [f], 'its size is another');
-  symlinkSync(f, join(dir, 'way'));
-  assert.deepEqual(changed(`L\t${then}\t${join(dir, 'way')}`), [join(dir, 'way')], 'a link is not the file it leads to');
+  const way = join(dir, 'way');
+  symlinkSync(f, way);
+  assert.deepEqual(changed(`L\t${met(f)}\t${way}`), [way], 'a link is not the file it leads to');
+  assert.deepEqual(changed(`L\t${met(way, lstatSync)}\t${way}`), [], 'the link itself is as it was');
+  assert.deepEqual(changed(`O\t${met(f)}\t${way}`), [], 'what was read through the link is the file');
+  assert.deepEqual(changed(`O\t${met(way, lstatSync)}\t${way}`), [way]);
 });

@@ -43,6 +43,7 @@ test('race-holds: the proved program and the plain code agree, and a program tha
   const caught = node('./race-holds.ts', liar), said = JSON.parse(caught.out) as Record<string, unknown>;
   assert.deepEqual([caught.status, said['status'], said['asked'], said['answered'], said['skip']], [1, 0, 100_000, 100_000, 100_000]);
   assert.equal(said['apart'], 70_756);
+  assert.equal(said['first512'], 'f'.repeat(128));
   assert.equal(node('./race-holds.ts', dead).status, 1);
   const program = provedHere();
   if (program !== null) {

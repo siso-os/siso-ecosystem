@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { provedHere, provedSays, recorderIn, shadow } from './index.ts';
+import { exitOf, few, provedHere, provedSays, recorderIn, shadow } from './index.ts';
 import type { Shadow } from './index.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'proved-skip-test-'));
@@ -112,6 +112,12 @@ test('a file that another program changes while the run goes on is not what it p
   writeFileSync(f, 'good');
   const got = run('sh', '-c', `read x < ${f}; echo evil > ${f}; [ "$x" = good ]`);
   expect([got], ['run 0']);
+});
+
+test('the exit code is the command\'s own, and a green one is red where the two programs differ', () => {
+  const asked = [[0, false], [0, true], [3, false], [3, true]] as const;
+  assert.deepEqual(asked.map(([exit, apart]) => exitOf({ exit, apart })), [0, 1, 3, 3]);
+  assert.deepEqual([[], ['a'], ['a', 'b', 'c'], ['a', 'b', 'c', 'd', 'e']].map(few), ['', 'a', 'a; b; c', 'a; b; c and 2 more']);
 });
 
 test('nothing comes in on standard input', () => {

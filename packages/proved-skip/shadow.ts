@@ -24,6 +24,10 @@ export interface Shadow {
   readonly lost: readonly string[];
   readonly ms: number;
 }
+/** The exit code of the shadow: the command's own, but red where the proved program and the plain code differ. */
+export const exitOf = ({ exit, apart }: Pick<Shadow, 'exit' | 'apart'>): number => exit === 0 && apart ? 1 : exit;
+/** The first three, and how many more there are. */
+export const few = (xs: readonly string[]): string => xs.slice(0, 3).join('; ') + (xs.length > 3 ? ` and ${String(xs.length - 3)} more` : '');
 interface Kept { readonly inputs: readonly Input[]; readonly record: string }
 
 const HERE = import.meta.dirname;
