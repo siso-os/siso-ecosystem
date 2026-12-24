@@ -8,6 +8,7 @@ import { searcher, type CompiledEntry } from '../knowledge/index.ts';
 import { loadExternalCorpus } from './cold.ts';
 import { listen, loadFeeds, type Voice } from './feeds.ts';
 import { loadHot } from './hot.ts';
+import { lessonsFor, loadLessons, type Lesson } from './lessons.ts';
 import { formatNear, formatProblem, loadMap, place, type Place } from './map.ts';
 import { isObj, objs, readJson, str } from './parse.ts';
 import { clip, record, type KbRecord } from './record.ts';
@@ -29,6 +30,8 @@ export interface AskResult extends Ranked, Place {
   readonly mapped: boolean;
   /** What people and papers outside say about it: leads, never counted in `known`. */
   readonly heard: readonly Voice[];
+  /** What our own projects paid for and that surely answers this question. They count in `known`. */
+  readonly lessons: readonly Lesson[];
 }
 /** `also` holds the same question in an expert's words: records are written in those. */
 type Ask<T> = (question: string, limit?: number, also?: readonly string[]) => T;
@@ -73,12 +76,14 @@ export function loadShelf(repo: string, corpus: string | null, feeds: string | n
     const id = `${r.ref.replace('corpus:', 'corpus/')} ${r.title}`;
     if (!unique.has(id)) unique.set(id, r);
   }
-  const own = shelf([...unique.values()]), voices = feeds ? loadFeeds(feeds) : [], problems = loadMap(repo);
+  const own = shelf([...unique.values()]), voices = feeds ? loadFeeds(feeds) : [], problems = loadMap(repo), paid = feeds ? loadLessons(feeds) : [];
   const ask: Ask<AskResult> = (question, limit, also = []) => {
     const home = place(problems, [question, ...also]), name = home.problem?.id;
     const said = [question === name ? home.problem?.question ?? '' : question, ...also.filter((a) => a !== name)]; // a name is not a way of asking
     const found = own.ask(said[0] ?? '', limit, said.slice(1)), mapped = !found.known && (home.problem?.today.length ?? 0) > 0;
-    return { ...found, known: found.known || mapped, mapped, question, heard: listen(voices, said, VOICES), ...home };
+    const lessons = lessonsFor(paid, said), told = new Set(lessons.map((l) => l.url + l.title)); // said once, as ours
+    const heard = listen(voices, said, VOICES).filter((v) => !told.has(v.url + v.title));
+    return { ...found, known: found.known || mapped || lessons.length > 0, mapped, question, lessons, heard, ...home };
   };
   return { records: own.records, ask };
 }
@@ -141,6 +146,10 @@ function formatHeard(r: AskResult): string {
   return rows.length === 0 ? '' : `\nWhat others say. Leads to test, not proven here:\n${rows.join('\n')}\n`;
 }
 
+/** What it cost us, first: the asker is about to do the same. */
+const formatLessons = (lessons: readonly Lesson[]): string => lessons.length === 0 ? '' : `We have paid for this before:\n${lessons.map((l) =>
+  [`- ${clip(l.title, 240)}`, ...(l.says ? [`  ${l.says}`] : []), `  ${l.from}${l.date ? `, ${l.date}` : ''}: ${l.url}`, ''].join('\n')).join('')}\n`;
+
 export interface AnswerLine {
   readonly title: string; readonly status: string; readonly dead: boolean; readonly says: string;
   readonly reopen: string; readonly ref: string; readonly answers: boolean;
@@ -159,7 +168,7 @@ export function askSure(on: Shelf, question: string, limit = 5, also: readonly s
   const r = on.ask(question, Math.max(limit, DECIDED_BY), also), expert = also.some((a) => a !== r.problem?.id);
   const answers = expert ? r.answers.filter((a) => a.answers).slice(0, limit) : [];
   const mapped = answers.length === 0 && (r.problem?.today.length ?? 0) > 0;
-  return { ...r, answers, mapped, known: answers.length > 0 || mapped, near: [] };
+  return { ...r, answers, mapped, known: answers.length > 0 || mapped || r.lessons.length > 0, near: [] };
 }
 
 export function formatAnswer(r: AskResult): string {
@@ -169,9 +178,10 @@ export function formatAnswer(r: AskResult): string {
   ].join('\n'));
   const closest = rows.length > 0 ? `\nClosest records, which may not answer it:\n${rows.join('\n')}\n` : '';
   const again = 'Ask again with --also "<the words an expert would use>": our records only answer to those. --near shows the closest misses.\n';
-  if (r.mapped) return `${formatProblem(r.problem).trimStart()}${closest}\nToo broad? ${again}${formatHeard(r)}`;
+  const paid = formatLessons(r.lessons);
+  if (r.mapped) return `${paid}${formatProblem(r.problem).trimStart()}${closest}\nToo broad? ${again}${formatHeard(r)}`;
   const rest = `${formatProblem(r.problem)}${formatNear(r.near)}${formatHeard(r)}`;
-  if (r.known) return `${rows.join('\n')}\n${rest}`;
+  if (r.known) return `${paid}${rows.length > 0 ? `${rows.join('\n')}\n` : ''}${rest}`.trimStart();
   return `We do not know yet: none of ${r.records} records clearly answers this. Go on with what you know, or research it.\n`
     + `${again}It is a gap: add what you learn to corpus/.\n${closest}${rest}`;
 }
