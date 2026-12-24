@@ -11,7 +11,7 @@ const TOOLS: ReadonlySet<string> = new Set(['bench', 'disk', 'grade', 'vault', '
 const USAGE = 'usage: siso <new|check|map|ask|query|ctx|route|store|cockpit|agent-kit|adopt|reality|'
   + 'drills|pay-drill|repeat-drill|sign-in-drill|'
   + 'compound|every-input|race|fix|evolve|knowledge|try|deliver|test-fast|speed-audit|prove-fix|ci|connected|take-out|'
-  + 'vaccines|merkle|guard|spell|gq023|ship|release|'
+  + 'vaccines|merkle|guard|spell|types|gq023|ship|release|'
   + `${[...TOOLS].join('|')}|collect-labs|x> [args...]\n`;
 
 function runNode(relScript: string, args: readonly string[]): number {
@@ -209,6 +209,7 @@ export async function main(argv: readonly string[]): Promise<number> {
       return allFindings.length === 0 ? 0 : 1;
     }
     case 'spell': return (await import('./siso-spell.ts')).spellCli(rest);
+    case 'types': return (await import('./siso-types.ts')).typesCli(rest);
     case 'gq023': return (await import('../packages/think/index.ts')).gq023Cli(rest);
     case 'guard': return (await import('../packages/think/index.ts')).promptGuardCli(rest);
     case 'vaccines': {
