@@ -34,7 +34,7 @@ interface Kept {
   readonly outside: readonly UnusedHere[];
 }
 
-const NAMES = new Set(['files', 'exports', 'types', 'enumMembers', 'duplicates', 'unlisted', 'unresolved', 'binaries']);
+const NAMES = new Set(['files', 'exports', 'types', 'duplicates', 'unlisted', 'unresolved', 'binaries']);
 const isKnown = (t: string): t is UnusedHere['type'] => NAMES.has(t);
 const isTexts = (v: unknown): v is readonly string[] => Array.isArray(v) && v.every((x) => typeof x === 'string');
 const line = (u: UnusedHere): string => `${u.type}\t${u.file}\t${u.names.join('|')}`;

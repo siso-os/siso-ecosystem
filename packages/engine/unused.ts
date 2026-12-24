@@ -11,7 +11,7 @@ export interface KnipRules {
   readonly ignoreDependencies: readonly string[]; readonly ignoreBinaries: readonly string[];
   readonly ignoreIssues: Readonly<Record<string, readonly string[]>>;
 }
-export type Unused = 'files' | 'exports' | 'types' | 'enumMembers' | 'duplicates' | 'unlisted' | 'unresolved' | 'binaries';
+export type Unused = 'files' | 'exports' | 'types' | 'duplicates' | 'unlisted' | 'unresolved' | 'binaries';
 /** `names`: one, or for duplicates every name of the same thing. `at`: how many bytes into the file it stands, 0 when that is not known. */
 export interface UnusedHere { readonly file: string; readonly type: Unused; readonly names: readonly string[]; readonly at: number }
 /** `commands`: the files that start programs, with a key of file and commands: what knip says of those is remembered, not worked out. */
@@ -44,7 +44,7 @@ const pattern = (g: string): RegExp => {
 };
 const matcher = (l: readonly string[]): ((f: string) => boolean) => { const r = l.map(pattern); return (f) => r.some((x) => x.test(f)); };
 
-type Kind = 'exports' | 'types' | 'enumMembers';
+type Kind = 'exports' | 'types';
 /** What one file gives and takes. Files are the ones the graph says a word means; `outside`: words that mean no file. */
 interface Facts {
   readonly gives: Map<string, { kind: Kind; at: number }>; readonly keep: Set<string>;
@@ -77,7 +77,7 @@ function readNames(graph: ModuleGraph, names: string): Map<string, Facts> {
     if (k === 'm') { if (file === undefined) at.outside.add(a); else at.reaches.add(file); }
     else if (k === 'u') { if (file !== undefined) at.takes.push([file, need(w[2])]); }
     else if (k === 'e') {
-      at.gives.set(a, { kind: w[2] === 'v' ? 'exports' : w[2] === 'e' ? 'enumMembers' : 'types', at: Number(w[3]) });
+      at.gives.set(a, { kind: w[2] === 'v' ? 'exports' : 'types', at: Number(w[3]) });
       if (w[4] === '1') at.keep.add(a);
     } else if (k === 'i') { let s = at.shownBy.get(a); if (!s) at.shownBy.set(a, s = new Set()); s.add(need(w[2])); }
     else if (k === 'r') { if (file !== undefined) at.on.push([a, file, need(w[3])]); }

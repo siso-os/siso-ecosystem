@@ -32,8 +32,8 @@ const found = (tree: Tree, started: string[] = [], hidden: string[] = []): strin
 
 const CASES: readonly (readonly [string, Tree, readonly string[]])[] = [
   ['a name taken is used, the one beside it is not, and an entry owes nobody anything',
-    { 'main.ts': ['e own v 1 0', 'm a.ts', 'u a.ts one'], 'a.ts': ['e one v 1 0', 'e two t 9 0', 'e Three e 20 0'] },
-    ['enumMembers a.ts Three', 'types a.ts two']],
+    { 'main.ts': ['e own v 1 0', 'm a.ts', 'u a.ts one'], 'a.ts': ['e one v 1 0', 'e two t 9 0', 'e Three n 20 0'] },
+    ['types a.ts Three', 'types a.ts two']],
   ['a name kept by its comment is no finding', { 'main.ts': ['m a.ts'], 'a.ts': ['e one v 1 1'] }, []],
   ['a file nobody reaches is one finding; one in a folder left out is none',
     { 'main.ts': [], 'a.ts': ['e one v 1 0'], 'x/fixtures/b.ts': [] }, ['files a.ts a.ts']],
