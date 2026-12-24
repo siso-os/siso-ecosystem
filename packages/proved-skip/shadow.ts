@@ -5,7 +5,7 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renam
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { parseJson } from '../contract/narrow.ts';
+import { parseJson } from '../contract/contract.api.ts';
 import { holds } from './holds.core.ts';
 import { changedMeanwhile, readTrace, sha256, stateOf } from './inputs.ts';
 import type { Input, RunShape } from './inputs.ts';

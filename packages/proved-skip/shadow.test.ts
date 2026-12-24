@@ -34,6 +34,7 @@ test('what no one can ask again keeps a run from being skipped, whoever looks at
     [js("require('child_process').execFileSync(process.execPath, ['-e', 'Date.now()'], { env: {} })"), 'reads the clock in node'],
     [js('performance.timeOrigin'), 'reads the clock in node (timeOrigin)'],
     [js("const fs = require('fs'); fs.fstatSync(fs.openSync(__filename)).mtimeMs"), 'reads the clock in node (times of an open file)'],
+    [js("require('fs').promises.open(__filename).then(async (f) => { (await f.stat()).mtimeMs; await f.close(); })"), 'reads the clock in node (times of an open file)'],
     [js('Math.random()'), 'reads the random in node (Math.random)'],
     [js("require('crypto').randomInt(3)"), 'reads the random in node (crypto)'],
     [['sh', '-c', 'date > /dev/null'], 'reads the clock in date'],
