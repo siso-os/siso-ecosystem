@@ -1,4 +1,4 @@
-// judge-graph: what the module graph of a fresh build must say, from memory and from zero.
+// judge-graph: what the module graph of a fresh build must say, from memory and from zero. judge-live.test.ts runs it for every build.
 //   ONEPASS_BIN=<onepass> node --test packages/engine/judge-graph.test.ts       (more rounds: JUDGE_ROUNDS, other ones: JUDGE_SEED)
 // The judge makes a tree from a model, so it knows every edge without reading a line of code, then changes both, again and again.
 // With no build to judge it asks whether the judge objects to a graph that stopped at an old answer, or lost one thing.
@@ -149,7 +149,9 @@ if (BIN !== '') {
         const g = moduleGraph(BIN, root, words, { ...env, SISO_LIVE_OFF: '1' }), sizes = moduleSizes(BIN, root, g.files);
         return rows({ ...g, sizes: new Map(g.files.map((f, i) => [f, sizes[i] ?? -1])) });
       };
-      assert.equal(judge({ kept: ask({}), zero: ask({ SISO_LIVE_OFF: '1' }), sized }, ROUNDS, SEED).wrong, '');
+      const answers = { kept: ask({}), zero: ask({ SISO_LIVE_OFF: '1' }), sized }, r = judge(answers, ROUNDS, SEED);
+      assert.equal(r.wrong, '');
+      process.stdout.write(`graph: ${(r.round + 1) * Object.keys(answers).length} answers compared, 0 different\n`);
       assert.equal(server.exitCode, null, 'the server answered to the end');
     } finally {
       server.kill();
