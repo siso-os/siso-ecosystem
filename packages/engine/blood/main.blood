@@ -284,9 +284,10 @@ fn one(j: Job, r: Rules, x: Rx, max: u64, secrets: Option<Leaks>) -> Read needs 
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, std.os.Libc, System } {
         try {
             let a = std.os.args()
+            if a.len() > 0 && a[0] == "live" { return live(a.slice(1, a.len()))? }
             let names = kind_names()
             if a.len() == 0 || a[0] == "version" { std.sys.Stdio.write_out("one-pass $PROGRAM\n")?; return 0 }
             if a[0] == "check" || a[0] == "serve" {
