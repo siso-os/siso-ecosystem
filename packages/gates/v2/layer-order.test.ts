@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { runV2 } from './engine.ts';
-import { loadedFrom, type Graph } from './layer-order.ts';
+import { loadedFrom, loading, type Graph } from './layer-order.ts';
 import { passOver } from './pass.fixture.ts';
 
 // dead/unused-export reads a file as used when something imports it or a runtime starts it by name. These are the
@@ -23,6 +23,10 @@ test('loadedFrom follows imports that run, not types, and each graph has its own
   assert.deepEqual([...loadedFrom(one, ['a'])], ['a', 'b', 'c']);
   assert.deepEqual([...loadedFrom(other, ['a'])], ['a', 'd']);
   assert.deepEqual([...loadedFrom(one, ['c', 'not-a-file'])], ['c']);
+  // The same walk from the other end: who meets c, who meets d, and never a file that is not in the graph.
+  assert.deepEqual([...loading(one, new Set(['c']))].toSorted(), ['a', 'c']);
+  assert.deepEqual([...loading(one, new Set(['d', 'not-a-file']))], ['d']);
+  assert.deepEqual([...loading(graph(['a', 'b'], ['b', 'c'], ['d', 'c'], ['c', 'a']), new Set(['b']))].toSorted(), ['a', 'b', 'c', 'd']);
 });
 
 test("register() from node:module imports the hook file its first argument spells, for Node's initialize, resolve and load", async () => {
