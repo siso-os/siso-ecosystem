@@ -4,7 +4,7 @@ import { parseArgs } from 'node:util';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { featureProven, parseFeatureMap, parseReceipt, RECEIPTS_DIR } from '../../contract/contract.api.ts';
+import { featureProven, parseFeatureMap, parseReceipt, RECEIPTS_DIR, runsTest } from '../../contract/contract.api.ts';
 import type { Feature, Receipt } from '../../contract/contract.api.ts';
 import { inShard, isRecord, mapBounded, parseJson, parseShard, readJsonFile } from '../../contract/contract.api.ts';
 import { inputsSha, walk } from './inputs.ts';
@@ -28,6 +28,7 @@ function readOrNull(file: string): unknown {
 interface Ledger {
   readonly killed: ReadonlySet<string>; readonly rows: ReadonlyMap<string, Record<string, unknown>>;
   readonly tree: unknown; readonly node: unknown; readonly clean: ReadonlyMap<string, Record<string, unknown>>;
+  readonly renamed: readonly { readonly id: string; readonly by: string }[];
 }
 /** siso-ach-mutate's --json output (text may precede the object). One that cannot be read killed nobody and ran nothing. */
 function readLedger(out: string): Ledger {
@@ -37,7 +38,8 @@ function readLedger(out: string): Ledger {
   const by = (list: unknown, key: string): Map<string, Record<string, unknown>> =>
     new Map((Array.isArray(list) ? list.filter(isRecord) : []).map((x) => [String(x[key]), x]));
   return { killed: new Set(Array.isArray(r['K']) ? r['K'].filter((x): x is string => typeof x === 'string') : []), rows: by(r['mutants'], 'id'),
-    tree: clean['tree'], node: clean['node'], clean: by(clean['runs'], 'test') };
+    tree: clean['tree'], node: clean['node'], clean: by(clean['runs'], 'test'),
+    renamed: [...by(r['renamed'], 'id')].map(([id, x]) => ({ id, by: String(x['by']) })) };
 }
 /** Why each of `ids` lived (status, reason, tail): "not killed" alone named nothing in CI. */
 const whyAlive = (ledger: Ledger, ids: readonly string[]): string => ids.map((id) => ledger.rows.get(id)).filter(isRecord)
@@ -45,21 +47,8 @@ const whyAlive = (ledger: Ledger, ids: readonly string[]): string => ids.map((id
   .join('\n');
 const ms = (row: Record<string, unknown> | undefined): number => (typeof row?.['durationMs'] === 'number' ? row['durationMs'] : 0);
 
-/** The verifier runs a planted mutant's killing test: the same command, or `node --test` over files the verifier's own
- *  `node --test` runs (dst.release-ledger plants one mutant per test family). Any other mutant never runs, so never dies. */
-function runsTest(verifier: string, test: unknown): boolean {
-  if (test === verifier) return true;
-  if (typeof test !== 'string') return false;
-  const files = (cmd: string): readonly string[] | null => {
-    const m = /^node --test((?: [\w./-]+\.test\.ts)+)$/.exec(cmd.trim());
-    return m?.[1] === undefined ? null : m[1].trim().split(' ');
-  };
-  const ran = files(verifier), killer = files(test);
-  return ran !== null && killer !== null && killer.every((x) => ran.includes(x));
-}
-
 type Opts = {
-  repo?: string; only?: string; check?: boolean; 'verify-live'?: boolean; jobs?: string; shard?: string;
+  repo?: string; only?: string; check?: boolean; 'verify-live'?: boolean; jobs?: string; shard?: string; 'check-names'?: string;
 };
 /** How it starts a program, and where it speaks: `say` for its answer, `warn` for a wrong use. */
 export interface ProveWays { readonly run?: typeof runCmd; readonly say: (line: string) => void; readonly warn: (line: string) => void }
@@ -69,10 +58,13 @@ async function proveAll(argv: readonly string[], run: typeof runCmd, say: (line:
   try {
     v = parseArgs({ args: [...argv], options: {
       repo: { type: 'string', default: '.' }, only: { type: 'string' }, check: { type: 'boolean' }, 'verify-live': { type: 'boolean' },
-      jobs: { type: 'string', default: '1' }, shard: { type: 'string' },
+      jobs: { type: 'string', default: '1' }, shard: { type: 'string' }, 'check-names': { type: 'string', default: 'HEAD^' },
     } }).values;
   } catch (e) { usage(String(e)); }
   if (v.check && v['verify-live']) usage('--check runs nothing, --verify-live runs every verifier: pick one');
+  // By default a commit checks the names it may have broken: those of the mistakes it changed.
+  const since = v['check-names'] ?? 'HEAD^';
+  if (!/^[\w./^~-]+$/.test(since) || since.startsWith('-')) usage(`--check-names ${since}: all, or a commit`);
   const jobs = Number(v.jobs ?? '1');
   if (!Number.isInteger(jobs) || jobs < 1 || jobs > 16) usage(`--jobs ${v.jobs ?? ''}: a whole number from 1 to 16`);
   const shard = v.shard === undefined ? null : parseShard(v.shard) ?? usage(`--shard ${v.shard}: i/n with 1 <= i <= n <= 64`);
@@ -104,9 +96,9 @@ async function proveAll(argv: readonly string[], run: typeof runCmd, say: (line:
   type Clean = Receipt['runs'][number] & { readonly ms: number; readonly why: string };
   /** One run of a verifier with nothing planted. */
   async function cleanRun(verifier: string): Promise<Clean> {
-    const r = await run(pinTap(verifier), { cwd: repo, timeoutMs: 300_000 }), h = harnessVerdict(verifier, r.out);
+    const cmd = pinTap(verifier), r = await run(cmd, { cwd: repo, timeoutMs: 300_000 }), h = harnessVerdict(cmd, r.out);
     return { exit: r.status, harnessOk: h.ok, tests: h.counts?.tests ?? null, ms: r.durationMs,
-      why: r.status === 0 && h.ok ? '' : `exit ${String(r.status)}\n${failTail(r.out)}` };
+      why: r.status === 0 && h.ok ? '' : `exit ${String(r.status)}${r.status === 0 ? `, ${h.reason}` : ''}\n${failTail(r.out)}` };
   }
   /** The mutation run's own clean run of the same command, or null when none counts here: another tree, another node, none made.
    *  A red one counts. Running that verifier again until it is green would hide a test that passes only sometimes. */
@@ -131,7 +123,7 @@ async function proveAll(argv: readonly string[], run: typeof runCmd, say: (line:
     const first = new Map(await mapBounded(verifiers, jobs, live));
     const eligible = new Map(features.map((f) => [f.id, f.planted.filter((id) => runsTest(f.verifier, mutantTest.get(id)))]));
     const ids = [...new Set([...eligible.values()].flat())];
-    const cmd = `"${process.execPath}" "${MUTATE}" --repo . --invariants INVARIANTS.json --mutants mutants.json`;
+    const cmd = `"${process.execPath}" "${MUTATE}" --repo . --invariants INVARIANTS.json --mutants mutants.json --check-names ${since}`;
     const m = ids.length === 0 ? null : await run(`${cmd} --only ${ids.join(',')} --out - --json`, { cwd: repo, timeoutMs: 900_000 });
     const ledger = readLedger(m?.out ?? '');
     const again = verifiers.filter((c) => counted(c, ledger, tree) === null), rerun = new Map(await mapBounded(again, jobs, live));
@@ -139,6 +131,11 @@ async function proveAll(argv: readonly string[], run: typeof runCmd, say: (line:
       const why = ledger.tree === undefined ? 'there is none' : ledger.tree !== tree ? 'the tree changed during the proofs'
         : ledger.node !== process.version ? 'another node' : 'it did not run that command';
       say(`${again.length} of ${verifiers.length} verifiers ran again, the mutation run's clean run does not count: ${why}`);
+    }
+    if (ledger.renamed.length > 0) {
+      const now = ledger.renamed.map((x) => `${x.id} (now: ${x.by})`).join(', ');
+      say(`mutants.killers.json names no test that still catches these, so they ran their whole command: ${now}`);
+      say(`  to write the new names: npm run name-killers -- --only ${ledger.renamed.map((x) => x.id).join(',')}`);
     }
     return features.map((f) => {
       const mine = eligible.get(f.id) ?? [];

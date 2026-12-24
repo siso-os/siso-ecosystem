@@ -161,12 +161,14 @@
    "paths": [
     "packages/flywheel/**/*.ts",
     "packages/truth/lib/strip.ts",
-    "packages/flywheel/test/shipped-hash.test.ts"
+    "packages/flywheel/test/shipped-hash.test.ts",
+    "packages/flywheel/test/shipped-hash-cli.test.ts"
    ],
    "verifier": [
     "node",
     "--test",
-    "packages/flywheel/test/shipped-hash.test.ts"
+    "packages/flywheel/test/shipped-hash.test.ts",
+    "packages/flywheel/test/shipped-hash-cli.test.ts"
    ],
    "planted": [
     {
@@ -271,12 +273,14 @@
     ".claude/settings.json",
     "test-support/*.ts",
     "test/hooks-45.test.ts",
-    "test/command-guard.test.ts"
+    "test/command-guard.test.ts",
+    "test/command-guard-cli.test.ts"
    ],
    "verifier": [
     "node",
     "--test",
-    "test/command-guard.test.ts"
+    "test/command-guard.test.ts",
+    "test/command-guard-cli.test.ts"
    ],
    "planted": [
     {
@@ -390,12 +394,14 @@
     "packages/radar/*.json",
     "corpus/RETIRED-CLAIMS.json",
     "test-support/*.ts",
-    "packages/radar/test/radar.test.ts"
+    "packages/radar/test/radar.test.ts",
+    "packages/radar/test/radar-cli.test.ts"
    ],
    "verifier": [
     "node",
     "--test",
-    "packages/radar/test/radar.test.ts"
+    "packages/radar/test/radar.test.ts",
+    "packages/radar/test/radar-cli.test.ts"
    ],
    "planted": [
     {
@@ -768,6 +774,7 @@
    "paths": [
     "packages/deploy/release-gate.ts",
     "packages/deploy/release-gate.test.ts",
+    "packages/deploy/release-gate-cli.test.ts",
     "packages/contract/*.ts",
     "test-support/*.ts",
     "packages/formal/*.ts",
@@ -776,7 +783,8 @@
    "verifier": [
     "node",
     "--test",
-    "packages/deploy/release-gate.test.ts"
+    "packages/deploy/release-gate.test.ts",
+    "packages/deploy/release-gate-cli.test.ts"
    ],
    "planted": [
     {
@@ -831,8 +839,8 @@
     {
      "id": "M-V13",
      "file": "packages/kit/kit.ts",
-     "from": "if (sha256(have) !== want) out.push(finding('kit/drift'",
-     "to": "if (false) out.push(finding('kit/drift'"
+     "from": "else if (sha256(have) !== want) {",
+     "to": "else if (false) {"
     },
     {
      "id": "M-W25",
@@ -1173,12 +1181,14 @@
    "paths": [
     "bin/siso-kb.ts",
     "packages/kb/**",
-    "test/siso-kb.test.ts"
+    "test/siso-kb.test.ts",
+    "test/siso-kb-cli.test.ts"
    ],
    "verifier": [
     "node",
     "--test",
-    "test/siso-kb.test.ts"
+    "test/siso-kb.test.ts",
+    "test/siso-kb-cli.test.ts"
    ],
    "planted": [
     {
@@ -1194,12 +1204,14 @@
    "paths": [
     "bin/siso-cache-lint.ts",
     "packages/cachelint/**",
-    "test/siso-cache-lint.test.ts"
+    "test/siso-cache-lint.test.ts",
+    "test/siso-cache-lint-cli.test.ts"
    ],
    "verifier": [
     "node",
     "--test",
-    "test/siso-cache-lint.test.ts"
+    "test/siso-cache-lint.test.ts",
+    "test/siso-cache-lint-cli.test.ts"
    ],
    "planted": [
     {
@@ -2455,12 +2467,14 @@
     "packages/fleet/map-gen.ts",
     "packages/fleet/dispatch-preflight.ts",
     "packages/fleet/fleet-sync.ts",
-    "packages/fleet/fleet.test.ts"
+    "packages/fleet/fleet.test.ts",
+    "packages/fleet/fleet-git.test.ts"
    ],
    "verifier": [
     "node",
     "--test",
-    "packages/fleet/fleet.test.ts"
+    "packages/fleet/fleet.test.ts",
+    "packages/fleet/fleet-git.test.ts"
    ],
    "planted": [
     {
@@ -2553,12 +2567,14 @@
     "packages/vaccines/bin/siso-scar-guards.ts",
     "packages/vaccines/index.ts",
     "packages/vaccines/replant.test.ts",
+    "packages/vaccines/replant-runs.test.ts",
     "packages/truth/lib/kill.ts"
    ],
    "verifier": [
     "node",
     "--test",
-    "packages/vaccines/replant.test.ts"
+    "packages/vaccines/replant.test.ts",
+    "packages/vaccines/replant-runs.test.ts"
    ],
    "planted": [
     {
@@ -2812,6 +2828,7 @@
     "packages/think/gq023-meter.ts",
     "packages/think/index.ts",
     "packages/think/think.test.ts",
+    "packages/think/think-git.test.ts",
     "packages/think/token-ledger.ts",
     "packages/think/token-ledger.test.ts",
     "bin/siso.ts"
@@ -2820,6 +2837,7 @@
     "node",
     "--test",
     "packages/think/think.test.ts",
+    "packages/think/think-git.test.ts",
     "packages/think/token-ledger.test.ts"
    ],
    "planted": [
@@ -2871,12 +2889,14 @@
    "paths": [
     "packages/bench/auto-gen.ts",
     "packages/bench/measure.ts",
-    "packages/bench/matrix.test.ts"
+    "packages/bench/matrix.test.ts",
+    "packages/bench/matrix-cli.test.ts"
    ],
    "verifier": [
     "node",
     "--test",
-    "packages/bench/matrix.test.ts"
+    "packages/bench/matrix.test.ts",
+    "packages/bench/matrix-cli.test.ts"
    ],
    "planted": [
     {
