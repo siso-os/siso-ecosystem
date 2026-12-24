@@ -22,9 +22,9 @@
 //   inv_killswitch_3level_blocks_forward         no forward move was ever taken while a level was active, and while
 //                                                one is active no forward move is enabled
 // The kill switch lives in the state (event setKillSwitch; syncKillSwitch turns a loaded config into that event), so the
-// Quint spec models it. A config passed in ctx is OR-ed in on top, so a switch thrown in the config bites on the very next
+// proved machine has it. A config passed in ctx is OR-ed in on top, so a switch thrown in the config bites on the very next
 // step even before the state has synced; it can only refuse more forward moves and never touches a way back.
-// Spec: formal/live-promotion.qnt. formal/release-trace-replay.ts replays its traces here state for state, `en` for `en`.
+// Proved: formal/release-core. formal/release-proof.test.ts holds this file to that machine, state for state and event for event.
 //   node deploy/release-gate.ts check --config FILE --backend B --brand R [--json]   exit 0 clear, 3 kill switch active
 //   node deploy/release-gate.ts can <event> --config FILE --backend B --brand R      exit 0 allowed, 3 refused by it
 import { readFileSync, realpathSync } from 'node:fs'

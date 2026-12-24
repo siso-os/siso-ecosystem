@@ -240,8 +240,7 @@ test('siso-formal CLI self-test, scan, empty-check refusal and usage errors', (t
 
   const scan = spawnSync(process.execPath, [CLI, 'scan', '--repo', ROOT, '--json'], { cwd: ROOT, encoding: 'utf8', timeout: 30_000 });
   assert.equal(scan.status, 0, scan.stderr);
-  const scanJson = JSON.parse(scan.stdout) as { quintSpecs: string[] };
-  assert.ok(scanJson.quintSpecs.includes('packages/formal/idempotency-ledger.qnt'));
+  assert.deepEqual((JSON.parse(scan.stdout) as { quintSpecs: string[] }).quintSpecs, []);
 
   const badVerb = spawnSync(process.execPath, [CLI, 'bogus'], { cwd: ROOT, encoding: 'utf8', timeout: 30_000 });
   assert.equal(badVerb.status, 2);

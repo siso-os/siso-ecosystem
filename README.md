@@ -128,8 +128,8 @@ Keeping it in step, upgrades and migrations are in [the kit guide](packages/kit/
 ## CI
 
 `.github/workflows/verify.yml` runs on two clocks. A pull request gets the fast job (typecheck, oxlint, ast-grep,
-gates). A push to `main`, a manual dispatch and a weekly schedule run the heavy job: every test cold, the Quint model
-check and a live re-proof of every receipt. Actions are pinned to commit SHAs, Node to an exact release, and runs on
+gates). A push to `main`, a manual dispatch and a weekly schedule run the heavy job: every test cold, the rules proved
+in Rattle and a live re-proof of every receipt. Actions are pinned to commit SHAs, Node to an exact release, and runs on
 the same ref cancel each other.
 
 ## Basics for any repository

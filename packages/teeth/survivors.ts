@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { isRecord, parseJson } from '../contract/contract.api.ts';
+import { isRecord } from '../contract/contract.api.ts';
 
 export interface Mutant { readonly id: string; readonly file: string; readonly from: string; readonly to: string; readonly fault: string }
 

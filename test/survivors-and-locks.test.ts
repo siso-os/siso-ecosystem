@@ -41,7 +41,7 @@ const copyOfBedrock = (from = BEDROCK): string => {
   const skip = new Set(['node_modules', '.git', '.out', 'scratch', 'coverage', '.siso']);
   fastCloneSync(from, dir, { skip });
   // The pinned tools stay reachable, as in prove-anti-forge's own copies: every unsigned receipt re-runs live here, and
-  // one whose verifier needs quint (dst.release-ledger) failed on a missing quint, racing the planted fault to report.
+  // one whose verifier needs a tool failed on the missing tool, racing the planted fault to report.
   if (existsSync(join(BEDROCK, 'node_modules'))) symlinkSync(join(BEDROCK, 'node_modules'), join(dir, 'node_modules'), 'dir');
   return dir;
 };
@@ -349,7 +349,7 @@ describe('prove-anti-forge: receipts a re-hash cannot refresh', () => {
 describe('the headline forgery is red on bedrock itself', { concurrency: true }, () => {
   const FAULTS: ReadonlyArray<readonly [string, RegExp, string]> = [
     ['packages/formal/release-core/src/main.rt', /never_during_show \{ result\.moved_in_show ≡ false \}/, 'never_during_show { 0 ≡ 0 }'],
-    ['.github/workflows/verify.yml', /^ *bash packages\/formal\/prove-core\.sh .*$/m, '          true'],
+    ['.github/workflows/verify.yml', /^ *bash packages\/formal\/prove-core\.sh .*$/m, '            true'],
     ['.agents/hooks/command-guard.ts', /\.filter\(\(n\) => n !== '' && !\/\[\*\?!\]\/\.test\(n\)\)\.map\(\(n\) => n\.toLowerCase\(\)\)/, ".filter((n) => n !== '' && !/[*?!]/.test(n))"],
     ['bin/siso-oss-check.ts', /l === 'noreply' \|\| l === 'no-reply'/, "l.startsWith('no')"],
   ];

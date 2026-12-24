@@ -33,7 +33,7 @@ test('only run at the step mapping column is evidence, including after a standal
   assert.deepEqual(rules(`  name: preflight\n          run: ${rehearsal}\n          if: false`), ['workflow/job-disabled']);
   assert.deepEqual(rules(`# step\n         name: ok\n         run: ${rehearsal}`), []);
   const fakeSteps = workflow('run: echo ok').replace('    steps:', `    name: |\n      steps:\n        - run: ${rehearsal}\n    steps:`);
-  assert.deepEqual(inspect(fakeSteps).map((f) => [f.rule, f.line]), [['workflow/rehearsal-step', 8]]);
+  assert.deepEqual(inspect(fakeSteps).map((f) => [f.rule, f.line]), [['workflow/rehearsal-step', 1]]);
 });
 
 test('a required step may also run after a red step, and no condition that can hide it passes', () => {
@@ -63,14 +63,12 @@ test('quoted and spaced step controls cannot disable a required run in either ke
 
 test('quoted and plain run values are decoded before matching whole shell commands', () => {
   for (const value of [`'${rehearsal}' # comment`, `"${rehearsal}"`, `"\\x6Eode ${rehearsal.slice(5)}"`, `"# preflight\\n${rehearsal}"`,
-    rehearsal.replace(' packages/deploy/', '\n          self-test'), `\n          ${rehearsal}`, `"${rehearsal.replace(' --json', '\n          --json')}"`]) {
+    rehearsal.replace(' packages/deploy/', '\n          packages/deploy/'), `\n          ${rehearsal}`, `"${rehearsal.replace(' --json', '\n          --json')}"`]) {
     assert.deepEqual(rules(`'run' : ${value}`), [], value);
   }
-  for (const value of [
-    `'# preflight\n          ${rehearsal}'`, `"# preflight\n          ${rehearsal}"`, `"${rehearsal}\\x20|| true"`,
-  ]) {
-    assert.equal(rules(`run: ${value}`).length, 1, value);
-  }
+  for (const value of [`'# preflight\n          ${rehearsal}'`, `"# preflight\n          ${rehearsal}"`]) assert.equal(rules(`run: ${value}`).length, 1, value);
+  const swallowed = checkWorkflow('verify.yml', workflow(`run: "${rehearsal}\\x20|| true"`), null).filter((f) => f.rule === 'workflow/swallowed-failure');
+  assert.equal(swallowed.length, 1, 'a decoded || true');
 });
 
 test('script and workflow checks ignore nested decoys and attribute real calls to the step', () => {
@@ -81,14 +79,8 @@ test('script and workflow checks ignore nested decoys and attribute real calls t
   assert.deepEqual(checkWorkflowScripts('w.yml', workflow('run: |\n          # check\n          npm run real'), new Set()).map((f) => f.line), [6]);
 });
 
-test('a first-step proof needs its own preflight even when the preceding job ran one', () => {
-  const text = [
-    'jobs:', '  fast:', '    steps:', `      - run: ${rehearsal}`,
-    '  heavy:', '    steps:', `      - run: ${proof}`, '',
-  ].join('\r\n');
-  const findings = inspect(text);
-  assert.deepEqual(findings.map((f) => [f.rule, f.line]), [['workflow/rehearsal-step', 7]]);
-  assert.match(findings[0]?.message ?? '', /job heavy model-checks before/);
+test('a finding about a job names the line of that job, with Windows line ends too', () => {
+  const text = ['jobs:', '  fast:', '    steps:', '      - run: true', '  heavy:', '    steps:', '      - run: true', ''].join('\r\n');
   const fast = checkPlaneWorkflow('verify.yml', text, { hostTools: [], proof: false })
     .filter((f) => f.rule === 'workflow/fast-job');
   assert.ok(fast.length > 0 && fast.every((f) => f.line === 2));

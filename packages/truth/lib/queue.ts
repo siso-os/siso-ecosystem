@@ -1,7 +1,7 @@
 // The order in which siso-ach-mutate starts its runs. What is begun last is waited for alone, so the heavy and the long go first.
 
 /** Commands known to be heavy: they start before the rest, whatever their measured cost. */
-const HEAVY = ['quint', 'pull-deploy', 'lint-and-diff', 'oss-check', 'locks', 'gates', 'sql-typegen', 'route-har', 'format-check',
+const HEAVY = ['pull-deploy', 'lint-and-diff', 'oss-check', 'locks', 'gates', 'sql-typegen', 'route-har', 'format-check',
   'wave2b', 'curator', 'kit-8of8', 'survivors-and-locks', 'siso-kit', 'siso-check', 'sql-safety-gate', 'siso-test'];
 
 export type Job = { kind: 'baseline'; cmd: string; weight: number; cost: number } | { kind: 'mutant'; i: number; weight: number; cost: number };

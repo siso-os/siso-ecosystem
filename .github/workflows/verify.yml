@@ -429,8 +429,8 @@ jobs:
           overwrite: true
           if-no-files-found: error
           retention-days: 1
-  # The rules proved in Rattle (packages/formal/*-core). A landing waits for them: what touches a core, its test or the prover's script proves
-  # it again, compares the kept program and plants every mistake. The weekly run proves them all. proved-cores.yml says the same on a pull request.
+  # The rules proved in Rattle (packages/formal/*-core). A landing waits for them: whatever touches a core, its program, the prover or the
+  # TypeScript it stands for proves it again and plants every mistake; if nothing did, the job says so. A manual or weekly run proves them all.
   cores:
     if: github.event_name != 'push' && github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
@@ -439,15 +439,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { core: release, crate: gate }
-          - { core: ledger, crate: ledger }
-          - { core: shard, crate: share }
-          - { core: backoff, crate: backoff }
-          - { core: approvals, crate: approvals }
+          - { core: release, crate: gate, twin: packages/deploy/release-gate.ts }
+          - { core: ledger, crate: ledger, twin: packages/contract }
+          - { core: shard, crate: share, twin: packages/contract }
+          - { core: backoff, crate: backoff, twin: packages/contract }
+          - { core: approvals, crate: approvals, twin: packages/approvals }
     env:
       TZ: UTC
       BASE: ${{ github.event.merge_group.base_sha }}
       CORE: ${{ matrix.core }}
+      CRATE: ${{ matrix.crate }}
+      TWIN: ${{ matrix.twin }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -458,12 +460,13 @@ jobs:
           node-version: 24.22.3
       - run: |
           set -eu
-          if [ -n "$BASE" ] && git diff --quiet "$BASE" HEAD -- "packages/formal/$CORE-core" "packages/formal/$CORE-proof.test.ts" \
-            packages/formal/prove-core.sh packages/formal/fixtures/pair-core .github/workflows/verify.yml; then
-            echo "nothing of $CORE changed since $BASE, which was proved"
-            exit 0
+          # A base that cannot be read is a difference: then it proves.
+          if [ -n "$BASE" ] && git diff --quiet "$BASE" HEAD -- "packages/formal/$CORE-core" "packages/formal/$CORE-proof.test.ts" "$TWIN" \
+            packages/formal/prove-core.sh packages/formal/fixtures/pair-core .github/workflows/proved-cores.yml; then
+            echo "$CORE: nothing of it changed since $BASE, which was proved"
+          else
+            bash packages/formal/prove-core.sh "$CORE" "$CRATE"
           fi
-          bash packages/formal/prove-core.sh "$CORE" "${{ matrix.crate }}"
   tag:
     # Clients compare their pin with the newest tag, so main tags and releases only what merge_group certified on that exact commit.
     # Two changes can land in one push, and this run is then for the last of them, so the release is the commit that set the

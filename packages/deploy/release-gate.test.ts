@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { pathToFileURL } from 'node:url'
 import { ROOT, makeTmp, must, put, runTs } from '../../test-support/harness.ts'
 import {
-  activeLevels, CONFIG_LIMITS, CONFIG_SCHEMA_V1, CONFIG_SCHEMA_V2, createGate, DEFAULT_CAPS, enabled, FORWARD, HB_LIMIT, initial, invariants,
+  activeLevels, broken, CONFIG_LIMITS, CONFIG_SCHEMA_V1, CONFIG_SCHEMA_V2, createGate, DEFAULT_CAPS, enabled, FORWARD, initial, invariants,
   INVARIANTS, KILL_OFF, KINDS, killedFor, loadReleaseConfig, main, parseReleaseConfig, SAFE_CONFIG, SPEC_TARGET, step, syncKillSwitch, WAYS_BACK,
-  type Context, type Event, type Fault, type Io, type KillSwitch, type Kind, type ReleaseConfig, type State,
+  type Context, type Event, type Fault, type Gate, type Io, type KillSwitch, type Kind, type ReleaseConfig, type State, type Target,
 } from './release-gate.ts'
 
 // ---- helpers -------------------------------------------------------------------------------------------------------

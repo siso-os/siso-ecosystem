@@ -1,13 +1,13 @@
 {
-  "around the jobs": "9716410b1e7a7f0b",
-  "heavy": "ca196d076011d2e3",
+  "around the jobs": "e114f0584907927b",
+  "heavy": "409b4aee5dc26762",
   "fast": "c8e5dfb9fad0bd39",
   "mutants": "e236d8e997dad5ac",
   "mutation-score": "bda9a285ecf30573",
   "proofs": "a013a2dc6eb0b844",
-  "formal": "39da2545cf800086",
+  "cores": "91069b955d8a514c",
   "tag": "b68f6854d0f222fe",
-  "rehearsal": "4082460c2c43c159",
+  "rehearsal": "1e222e50113522e5",
   "plan": "c0bef1a631926b36",
   "tests": "2c7218fde5aa2795",
   "certify-pass-k": "b9f8fae50bc4f1df",
@@ -15,6 +15,6 @@
   "certify-mutants": "e0e717c947eabad0",
   "certify-audit": "1752136bb0f7b50d",
   "certify-assemble": "2ff7d332bf7edcdd",
-  "certified": "4ac3450255800b07",
+  "certified": "72666b6e925496bf",
   "paper": "a0f45a249e1ab1be"
 }

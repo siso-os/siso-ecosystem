@@ -854,8 +854,8 @@
       "id": "M-W13",
       "invariant": "teeth.locks",
       "file": ".github/workflows/verify.yml",
-      "search": "          bash packages/formal/prove-core.sh \"$CORE\" \"${{ matrix.crate }}\"\n",
-      "replace": "          true\n",
+      "search": "            bash packages/formal/prove-core.sh \"$CORE\" \"$CRATE\"\n",
+      "replace": "            true\n",
       "test": "node --test test/locks.test.ts",
       "tier": "unit",
       "author": "bedrock planter (the future killer must be another family)"

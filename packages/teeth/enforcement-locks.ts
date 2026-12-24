@@ -1,3 +1,4 @@
+
 // Locks on the enforcement plane itself (audit sections 5.2 and 5.4): the T3 floor and an unrelaxed oxlint step in the
 // check runner, the hook wiring in .claude/settings.json, the hook entry points, CODEOWNERS over every plane path, and a
 // `test` script that goes through strict-test-assert and filters nothing out. These are statements about content, not hashes, so re-hashing
@@ -171,6 +172,11 @@ function scriptFindings(repo: string): Finding[] {
  * in the same reviewed change: CODEOWNERS and the flywheel stamp cover this file.
  */
 const PROMISE_PINS: Readonly<Record<string, string>> = {
+  'approvals-core': '1e8f09949693d80d',
+  'backoff-core': 'd5cb41bafe74c183',
+  'ledger-core': 'bb1de56a3dfcc631',
+  'release-core': '1e6ef9066c916d89',
+  'shard-core': '33d12b1176be65cd',
 };
 const CORES = 'packages/formal';
 const promises = (repo: string, core: string): string => {
@@ -183,6 +189,13 @@ function promiseFindings(repo: string): Finding[] {
   return [...new Set([...here, ...Object.keys(PROMISE_PINS)])].filter((c) => !here.includes(c) || promises(repo, c) !== PROMISE_PINS[c]).map((c) =>
     finding('formal/property-changed', `${CORES}/${c}/src/main.rt`, 1, `${c} does not promise what was last read: a weaker or a missing promise is proved just as well.`,
       `read your change: does each promise say at least as much as before? Then set '${c}': '${promises(repo, c)}' in PROMISE_PINS (${SEE}).`));
+}
+
+/** Every proved core has a row in the queue's job `cores`: one without is proved on the pull request that brings it and never again. */
+function coreFindings(repo: string, wf: string, text: string): Finding[] {
+  const dir = join(repo, 'packages/formal');
+  return (existsSync(dir) ? readdirSync(dir) : []).filter((d) => d.endsWith('-core') && !text.includes(`{ core: ${d.slice(0, -5)}, `)).map((d) =>
+    finding('workflow/core-not-proved', wf, 1, `packages/formal/${d} has no row in job cores: a landing does not wait for its proof.`, 'add its row to the matrix of job cores.'));
 }
 
 /** proof.features.json is derived from feature-map.json and mutants.json: a hand edit (a planted mutant dropped, a
@@ -265,6 +278,7 @@ export function checkLocks(repo: string, opts: LockOptions = {}): Finding[] {
     if (isRecord(pkg)) out.push(...checkWorkflowScripts(wf, wfText, new Set(isRecord(pkg['scripts']) ? Object.keys(pkg['scripts']) : [])));
     out.push(...floorFindings(wf, wfText, false));
     if (check !== null) {
+      out.push(...coreFindings(repo, wf, wfText));
       out.push(...checkWorkflowPins(wf, wfText, readJsonOrNull(join(repo, WORKFLOW_PINS))));
       out.push(...checkPlaneWorkflow(wf, wfText, {
         hostTools: hostTools(repo),
