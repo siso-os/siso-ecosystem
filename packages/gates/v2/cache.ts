@@ -1,7 +1,7 @@
 // Only file-local analysis is portable. Rebuild repository checks from this run's files, Git state and graph.
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { isRecord, parseJson, sha256, writeFileWhole } from '../../contract/contract.api.ts';
 import type { Exemption } from './exemptions.ts';
 import type { FileGraphFacts, RawImport } from './layer-order.ts';
@@ -65,10 +65,27 @@ export function cachePathOf(repo: string, env: Readonly<Record<string, string | 
     return join(baseDir, key);
   } catch { return null; }
 }
-export function entryPath(dir: string, repo: string, file: string, ignored: boolean): string {
-  const content = sha256(readFileSync(join(repo, file)));
-  return join(dir, sha256(JSON.stringify([file, ignored, content])) + '.json');
+/** The fingerprint of a source file. One whose size, inode and times are those of the last run is not read again. */
+export interface Contents { readonly of: (file: string) => string; readonly save: () => void }
+const RACY_NS = 2_000_000_000n; // a file touched this recently can change again without its times moving, so it is read every time
+export function openContents(dir: string, repo: string): Contents {
+  const path = join(dirname(dir), `.contents-${sha256(resolve(repo)).slice(0, 32)}`), known = loadBinCache(path);
+  let fresh = false;
+  return {
+    of: (file) => {
+      const full = join(repo, file), now = BigInt(Date.now()) * 1_000_000n;
+      const { dev, ino, size, mtimeNs, ctimeNs } = statSync(full, { bigint: true });
+      const stamp = `${dev}:${ino}:${size}:${mtimeNs}:${ctimeNs}`, settled = now - ctimeNs > RACY_NS;
+      const hit = Object.hasOwn(known, file) ? known[file] : undefined;
+      if (settled && hit?.stamp === stamp) return hit.hash;
+      const hash = sha256(readFileSync(full));
+      if (settled) { known[file] = { stamp, hash }; fresh = true; }
+      return hash;
+    },
+    save: () => { if (fresh) keep(path, JSON.stringify(known)); },
+  };
 }
+export const entryKey = (file: string, ignored: boolean, content: string): string => sha256(JSON.stringify([file, ignored, content]));
 function asFindings(v: unknown): Finding[] | null {
   if (!Array.isArray(v)) return null;
   const out: Finding[] = [];
@@ -107,24 +124,39 @@ function asGraph(v: unknown): FileGraphFacts | null | undefined {
   }
   return { imports, exports };
 }
-function checksum(path: string, file: unknown): string {
-  return sha256(basename(dirname(path)) + basename(path) + JSON.stringify(file));
+function asEntry(v: unknown): CachedFile | null {
+  if (!isRecord(v) || !isNum(v['lexLine'])) return null;
+  const js = asFindings(v['js']), ex = asExemptions(v['ex']), exF = asFindings(v['exF']),
+    own = asFindings(v['own']), kit = asFindings(v['kit']), graph = asGraph(v['graph']);
+  return js && ex && exF && own && kit && graph !== undefined ? { js, ex, exF, graph, lexLine: v['lexLine'], own, kit } : null;
 }
-export function loadV2Cache(path: string): CachedFile | null {
-  if (!existsSync(path)) return null;
-  try {
-    const p = parseJson(readFileSync(path, 'utf8'));
-    if (!isRecord(p) || !isRecord(p['file']) || p['checksum'] !== checksum(path, p['file'])) return null;
-    const v = p['file'], lexLine = v['lexLine'];
-    const js = asFindings(v['js']), ex = asExemptions(v['ex']), exF = asFindings(v['exF']),
-      own = asFindings(v['own']), kit = asFindings(v['kit']), graph = asGraph(v['graph']);
-    if (!isNum(lexLine) || !js || !ex || !exF || !own || !kit || graph === undefined) return null;
-    return { js, ex, exF, graph, lexLine, own, kit };
-  } catch { return null; }
+function keep(path: string, text: string): boolean {
+  try { writeFileWhole(path, text, { mode: 0o600 }); return true; } catch { return false; }
 }
-export function saveV2Cache(path: string, file: CachedFile): void {
+/** A run adds one pack with all it learned: a checksum, then a line `<key> <entry>` each. Packs never change, so runs beside each other
+ *  lose nothing; a run that finds many makes them one. An entry is parsed when it is asked for. */
+const PACKS_MAX = 16, KEY = 64;
+const packText = (dir: string, body: string): string => `${sha256(basename(dir) + body)}\n${body}`;
+function readPack(dir: string, name: string): string[] {
   try {
-    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-    writeFileWhole(path, JSON.stringify({ file, checksum: checksum(path, file) }), { mode: 0o600 });
-  } catch { return; }
+    const text = readFileSync(join(dir, name), 'utf8'), body = text.slice(text.indexOf('\n') + 1);
+    return text === packText(dir, body) ? body.split('\n') : [];
+  } catch { return []; }
+}
+export interface Entries { readonly get: (key: string) => CachedFile | null; readonly add: (learned: ReadonlyMap<string, CachedFile>) => void }
+export function openEntries(dir: string): Entries {
+  const all = new Map<string, string>();
+  let names: string[] = [];
+  try { names = readdirSync(dir).filter((n) => n.endsWith('.pack.json')); } catch { /* the first run of this key */ }
+  for (const name of names) for (const line of readPack(dir, name)) all.set(line.slice(0, KEY), line);
+  return {
+    get: (key) => { const line = all.get(key); return line === undefined ? null : asEntry(parseJson(line.slice(KEY + 1))); },
+    add: (learned) => {
+      if (!learned.size) return;
+      const lines = [...learned].map(([key, file]) => `${key} ${JSON.stringify(file)}`), merge = names.length >= PACKS_MAX;
+      if (merge) for (const [key, line] of all) if (!learned.has(key)) lines.push(line);
+      const body = lines.join('\n'), name = `${sha256(body)}.pack.json`;
+      if (keep(join(dir, name), packText(dir, body)) && merge) for (const old of names) if (old !== name) rmSync(join(dir, old), { force: true });
+    },
+  };
 }

@@ -4,7 +4,7 @@ import { isAbsolute, join, relative, sep } from 'node:path';
 import { isRecord, parseJson, strings } from '../../contract/contract.api.ts';
 import { parseConfig } from '../config.ts';
 import { runGates } from '../engine.ts';
-import { cachePathOf, entryPath, loadV2Cache, saveV2Cache, type CachedFile } from './cache.ts';
+import { cachePathOf, entryKey, openContents, openEntries, type CachedFile } from './cache.ts';
 import { ciPhysicsFindings } from './ci-physics.ts';
 import { CONFIG_FILE, headConfig, loadV2Config } from './config-v2.ts';
 import { DISABLED_MARKER, applyExemptions, budgetFindings, excludeFindings, type Exemption } from './exemptions.ts';
@@ -103,12 +103,13 @@ export async function runV2(opts: V2Options): Promise<V2Result> {
   const layers = readLayers(repo), ignored = new Set(src.trackedIgnored);
   const bypass = opts.noCache || env['SISO_GATES_NO_CACHE'] === '1' || env['SISO_DOCTOR_NO_CACHE'] === '1';
   const dir = bypass || !src.files.length ? null : cachePathOf(repo, env, JSON.stringify([opts.today, cfg, layers]));
-  const merged = new Map<string, CachedFile>(), dirty: string[] = [], entries = new Map<string, string>();
+  const merged = new Map<string, CachedFile>(), dirty: string[] = [], keys = new Map<string, string>();
+  const cache = dir ? { contents: openContents(dir, repo), entries: openEntries(dir) } : null, learned = new Map<string, CachedFile>();
   for (const f of src.files) {
-    if (dir) {
-      const path = entryPath(dir, repo, f, ignored.has(f)), hit = loadV2Cache(path);
+    if (cache) {
+      const key = entryKey(f, ignored.has(f), cache.contents.of(f)), hit = cache.entries.get(key);
       if (hit) { merged.set(f, hit); continue; }
-      entries.set(f, path);
+      keys.set(f, key);
     }
     dirty.push(f);
   }
@@ -126,9 +127,11 @@ export async function runV2(opts: V2Options): Promise<V2Result> {
     const file = { js: a.jsFindings, ex: a.exemptions, exF: a.exemptionFindings, graph: a.graph, lexLine: a.lexJsLine,
       own: ownByFile.get(a.file) ?? [], kit: kitByFile.get(a.file) ?? [] };
     merged.set(a.file, file);
-    const path = entries.get(a.file);
-    if (path && dir && path === entryPath(dir, repo, a.file, ignored.has(a.file))) saveV2Cache(path, file);
+    // Kept only when the file still holds what was fingerprinted before it was analysed.
+    const key = keys.get(a.file);
+    if (key && cache && key === entryKey(a.file, ignored.has(a.file), cache.contents.of(a.file))) learned.set(key, file);
   }
+  cache?.entries.add(learned); cache?.contents.save();
   const jsFindings: Finding[] = [], exemptions: Exemption[] = [], exemptionFindings: Finding[] = [], ownerFindings: Finding[] = [];
   const kitAstGrep: Finding[] = [], lexJsFiles: { file: string; line: number }[] = [];
   for (const f of src.files) {

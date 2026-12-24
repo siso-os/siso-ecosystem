@@ -4,7 +4,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import type { cachePathOf } from './cache.ts';
+import { openContents, openEntries, type cachePathOf, type CachedFile } from './cache.ts';
 import { runV2 } from './engine.ts';
 
 // Use fresh processes so a worker edit changes the loaded module, without modifying the real kit.
@@ -168,4 +168,42 @@ test('gates-v2 incremental cache: warm matches cold, single-file edit invalidate
   const noCache = await runV2({ repo, today, env: { ...env, SISO_GATES_NO_CACHE: '1' }, includeKitAstGrep: true });
   assert.deepEqual(noCache.findings, ex2.findings);
   assert.equal(readFileSync(join(repo, 'src/index.ts'), 'utf8').includes('add'), true);
+});
+
+test('packs: runs beside each other lose nothing, many become one, and a changed byte is a miss', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'v2-packs-')), dir = join(root, 'key');
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const entry = (lexLine: number): CachedFile => ({ js: [], ex: [], exF: [], graph: null, lexLine, own: [], kit: [] });
+  const key = (n: number): string => String(n).padStart(64, '0');
+  const beside = [1, 2].map(() => openEntries(dir)); // both opened before either wrote
+  for (const [i, e] of beside.entries()) e.add(new Map([[key(i), entry(i)]]));
+  assert.deepEqual([0, 1].map((n) => openEntries(dir).get(key(n))?.lexLine), [0, 1]);
+  for (let n = 2; n < 20; n++) openEntries(dir).add(new Map([[key(n), entry(n)]]));
+  assert.ok(readdirSync(dir).length < 16, 'the packs were made one');
+  for (let n = 0; n < 20; n++) assert.equal(openEntries(dir).get(key(n))?.lexLine, n);
+  assert.equal(openEntries(dir).get(key(99)), null);
+  for (const name of readdirSync(dir)) {
+    const text = readFileSync(join(dir, name), 'utf8');
+    writeFileSync(join(dir, name), text.replaceAll('"lexLine":7', '"lexLine":8'));
+  }
+  assert.equal(openEntries(dir).get(key(7)), null);
+});
+
+test('contents: a settled file is not read again, and an edit that keeps its size and mtime is still seen', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'v2-contents-')), dir = join(root, 'cache/key'), file = join(root, 'a.ts');
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const once = (): string => { const c = openContents(dir, root), hash = c.of('a.ts'); c.save(); return hash; };
+  writeFileSync(file, 'one'); utimesSync(file, 1000, 1000);
+  const one = once();
+  writeFileSync(file, 'two'); utimesSync(file, 1000, 1000);
+  const two = once();
+  assert.notEqual(two, one, 'a file just touched is read every time');
+  await new Promise((done) => { setTimeout(done, 2100); });
+  assert.equal(once(), two);
+  const kept = readdirSync(join(root, 'cache')).find((n) => n.startsWith('.contents-'));
+  assert.ok(kept);
+  writeFileSync(join(root, 'cache', kept), readFileSync(join(root, 'cache', kept), 'utf8').replace(two, 'remembered'));
+  assert.equal(once(), 'remembered');
+  writeFileSync(file, 'six'); utimesSync(file, 1000, 1000);
+  assert.notEqual(once(), 'remembered');
 });
