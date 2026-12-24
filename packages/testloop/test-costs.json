@@ -27,7 +27,7 @@
   "packages/db/pg-pool.test.ts": 12042,
   "packages/db/pg-rollback-harness.test.ts": 9336,
   "packages/db/sql-prepare-check.test.ts": 6047,
-  "packages/db/sql-safety-gate.test.ts": 13533,
+  "packages/db/sql-safety-gate.test.ts": 3500,
   "packages/deploy/bwrap-sandbox.test.ts": 5795,
   "packages/deploy/pull-deploy.test.ts": 9374,
   "packages/deploy/rehearsal.test.ts": 7530,
