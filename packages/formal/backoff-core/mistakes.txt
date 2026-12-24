@@ -9,3 +9,4 @@ capTooSoon~if most + most < cap {~if most + most + 1 < cap {
 waitsTheWholeCeiling~most * draw / 256~most
 waitsOneMore~most * draw / 256~most * draw / 256 + 1
 oneTooHighAtTheEnd~    }\n    most\n~    }\n    most + 1\n
+sameThing~if base < cap { base } else { cap }~if cap > base { base } else { cap }
