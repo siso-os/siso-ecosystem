@@ -178,8 +178,12 @@ test('packs: runs beside each other lose nothing, many become one, and a changed
   const beside = [1, 2].map(() => openPacks(dir)); // both opened before either wrote
   for (const [i, e] of beside.entries()) e.add(new Map([[key(i), { n: i }]]));
   assert.deepEqual([0, 1].map((n) => openPacks(dir).get(key(n))), [{ n: 0 }, { n: 1 }]);
-  for (let n = 2; n < 20; n++) openPacks(dir).add(new Map([[key(n), { n }]]));
-  assert.ok(readdirSync(dir).length < 16, 'the packs were made one');
+  const files = (): number => readdirSync(dir).length;
+  for (let n = 2; n < 16; n++) openPacks(dir).add(new Map([[key(n), { n }]]));
+  assert.equal(files(), 16);
+  openPacks(dir).add(new Map([[key(16), { n: 16 }]]));
+  assert.equal(files(), 1, 'sixteen packs and what this run learned are one');
+  for (let n = 17; n < 20; n++) openPacks(dir).add(new Map([[key(n), { n }]]));
   for (let n = 0; n < 20; n++) assert.deepEqual(openPacks(dir).get(key(n)), { n });
   assert.equal(openPacks(dir).get(key(99)), null);
   for (const name of readdirSync(dir)) {
@@ -205,6 +209,10 @@ test('contents: a settled file is not read again, and an edit that keeps its siz
   assert.ok(kept);
   writeFileSync(join(root, 'cache', kept), readFileSync(join(root, 'cache', kept), 'utf8').replace(two, 'remembered'));
   assert.equal(once(), 'remembered');
+  rmSync(join(root, 'cache', kept));
+  openContents(dir, root).save();
+  assert.equal(existsSync(join(root, 'cache', kept)), false, 'nothing learned, nothing written');
+  assert.equal(once(), two);
   writeFileSync(file, 'six'); utimesSync(file, 1000, 1000);
   assert.notEqual(once(), 'remembered');
 });
