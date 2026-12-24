@@ -2999,6 +2999,36 @@
      "to": "c.cpuMs > 0 || "
     }
    ]
+  },
+  {
+   "id": "answers.no-false-claim",
+   "paths": [
+    "packages/answers/answers.ts",
+    "packages/answers/reach.ts",
+    "packages/answers/shape.ts",
+    "packages/answers/make.ts",
+    "packages/answers/compare.ts",
+    "packages/answers/answers.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/answers/answers.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-ANSWERS-UNTRIED",
+     "file": "packages/answers/answers.ts",
+     "from": ": s.reached === 0 ? `UNTRIED",
+     "to": ": s.reached === -1 ? `UNTRIED"
+    },
+    {
+     "id": "M-ANSWERS-FUNCTION",
+     "file": "packages/answers/answers.ts",
+     "from": "if (r?.getCallSignatures().length)",
+     "to": "if (r?.getCallSignatures().length === -1)"
+    }
+   ]
   }
  ]
 }
