@@ -1,0 +1,21 @@
+# Only on this branch: what recording costs.
+name: proved-skip-cost
+on:
+  push:
+    branches: [proved-skip-holes]
+    paths: ['packages/proved-skip/cost/**', '.github/workflows/proved-skip-cost.yml']
+permissions:
+  contents: read
+concurrency:
+  group: proved-skip-core
+  cancel-in-progress: true
+jobs:
+  cost:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version: 24.22.3 }
+      - run: gcc -O2 -w -o $HOME/rec packages/proved-skip/recorder.c && node packages/proved-skip/cost/cost.mjs $HOME/rec

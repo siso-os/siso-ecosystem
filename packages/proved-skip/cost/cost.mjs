@@ -1,0 +1,8 @@
+// cost.mjs <recorder>: what recording costs. Each command 9 times bare and 9 times recorded, by turns; the middle of each.
+import { spawnSync } from 'node:child_process'; import { globSync } from 'node:fs'; import { tmpdir } from 'node:os';
+const REC = process.argv[2], READY = new URL('../ready.mjs', import.meta.url).pathname, mid = (a) => a.toSorted((x, y) => x - y)[a.length >> 1];
+const once = (cmd, rec) => { const t = performance.now(), r = spawnSync(rec ? REC : cmd[0], rec ? [`${tmpdir()}/cost.trace`, ...cmd] : cmd.slice(1), { env: { ...process.env, ...(rec ? { NODE_OPTIONS: `--require=${READY}` } : {}) } }); return { ms: performance.now() - t, code: r.status }; };
+const all = [['node starts', [process.execPath, '-e', '0']], ['git status', ['git', 'status', '--short']], ['sh and 50 programs', ['sh', '-c', 'for i in 1 2 3 4 5 6 7 8 9 0; do for j in 1 2 3 4 5; do /bin/true; done; done']],
+  ...globSync('packages/{contract,gates,shadow,scan,think}/*.test.ts').slice(0, 24).map((f) => [f, [process.execPath, '--test', f]])];
+let bare = 0, recorded = 0; for (const [name, cmd] of all) { const a = [], b = []; let codes = new Set(); for (let i = 0; i < 9; i++) { const x = once(cmd, false), y = once(cmd, true); a.push(x.ms); b.push(y.ms); codes.add(`${x.code}/${y.code}`); } if (name.includes('.test.')) { bare += mid(a); recorded += mid(b); } console.log(`${mid(a).toFixed(0).padStart(6)} ms ${mid(b).toFixed(0).padStart(6)} ms  +${((mid(b) / mid(a) - 1) * 100).toFixed(0)}%  ${name}  exit bare/recorded ${[...codes].join(' ')}`); }
+console.log(JSON.stringify({ tests: all.length - 3, bareMs: Math.round(bare), recordedMs: Math.round(recorded), more: `${((recorded / bare - 1) * 100).toFixed(1)}%` }));
