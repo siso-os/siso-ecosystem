@@ -5,8 +5,9 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { isRecord, parseJson } from '../packages/contract/contract.api.ts';
-import { makeTmp, put } from '../test-support/support.ts';
-import { checkLaws, LIMITS, shardOf } from './siso-kit.ts';
+import { here } from '../test-support/here.ts';
+import { makeTmp, put, type Ran } from '../test-support/support.ts';
+import { checkLaws, LIMITS, main, shardOf } from './siso-kit.ts';
 import { init, kitFindings, readLock } from '../packages/kit/index.ts';
 import {
   doctor, foldTwins, kitVersion, minorDrift, NO_PROOFS_YET, runClientRealityChecks, staleMinorFindings, switchedOff, sync, verify as verifyRepo,
@@ -119,10 +120,10 @@ function concurrencyOf(workflowText: string, ctx: RunContext): { key: string; ca
   return { key, cancel };
 }
 
-test('prove passes without a proof list only on a reason in kit.lock: init and sync record one, doctor prints it', (t) => {
+test('prove passes without a proof list only on a reason in kit.lock: init and sync record one, doctor prints it', async (t) => {
   const dir = makeTmp(t, 'kit-proofs-off');
   init(dir, { name: 'client', role: 'client', liveHosts: [], trunks: [], owners: [] }, { git: false });
-  const prove = () => spawnSync(process.execPath, [join(import.meta.dirname, 'siso-kit.ts'), 'prove', dir, 'check'], { encoding: 'utf8' });
+  const prove = (): Promise<Ran> => here(main, 'prove', dir, 'check');
   const lockJson = (): Record<string, unknown> => {
     const v = parseJson(readFileSync(join(dir, 'kit.lock'), 'utf8'));
     assert.ok(isRecord(v) && isRecord(v['params']));
@@ -139,28 +140,27 @@ test('prove passes without a proof list only on a reason in kit.lock: init and s
     return l;
   };
   assert.equal(paramsOf()['proofsOff'], NO_PROOFS_YET);
-  let r = prove();
+  let r = await prove();
   assert.equal(r.status, 0);
   assert.equal(r.stdout, `prove: switched off in kit.lock (params.proofsOff): ${NO_PROOFS_YET}\n`);
   assert.deepEqual(switchedOff(dir, lock()), [`prove, 0 features proven (kit.lock params.proofsOff): ${NO_PROOFS_YET}`]);
   assert.ok(!kitFindings(dir, lock()).some((f) => f.rule === 'kit/proofs-none'));
-  const doctorCli = (...args: string[]) =>
-    spawnSync(process.execPath, [join(import.meta.dirname, 'siso-kit.ts'), 'doctor', dir, ...args], { encoding: 'utf8' });
+  const doctorCli = (...args: string[]): Promise<Ran> => here(main, 'doctor', dir, ...args);
   const offLine = `prove, 0 features proven (kit.lock params.proofsOff): ${NO_PROOFS_YET}`;
-  let d = doctorCli();
+  let d = await doctorCli();
   assert.equal(d.status, 0, d.stdout + d.stderr);
   assert.equal(d.stdout, `switched off: ${offLine}\ndoctor: kit files canonical, laws hold, one lexer, locks hold, gates-v2 T3, ast-grep-v2 clean\n`);
-  const asJson = parseJson(doctorCli('--json').stdout);
+  const asJson = parseJson((await doctorCli('--json')).stdout);
   assert.ok(isRecord(asJson));
   assert.deepEqual([asJson['ok'], asJson['findings'], asJson['switchedOff']], [true, [], [offLine]]);
 
   const unexplained = Object.fromEntries(Object.entries(paramsOf()).filter(([k]) => k !== 'proofsOff'));
   put(dir, { 'kit.lock': { ...lockJson(), params: unexplained } });
-  r = prove();
+  r = await prove();
   assert.equal(r.status, 1);
   assert.match(r.stdout, /^prove: FAIL no proof\.features\.json and no params\.proofsOff in kit\.lock: 0 features would be proven$/m);
   assert.ok(kitFindings(dir, lock()).some((f) => f.rule === 'kit/proofs-none'));
-  d = doctorCli();
+  d = await doctorCli();
   assert.equal(d.status, 1);
   assert.match(d.stdout, /kit\/proofs-none/);
   assert.match(d.stdout, /^doctor: [1-9]\d* finding\(s\)$/m);
@@ -388,8 +388,7 @@ test('runClientRealityChecks: red without prodEntrypoints over src/, red on a st
 test('verify --no-typecheck --no-test skips only those two phases, still runs lint/doctor/reality, and reports honestly', async (t) => {
   const dir = makeTmp(t, 'kit-verify-single-pass');
   init(dir, { name: 'single-pass', role: 'client', liveHosts: [], trunks: ['main'], owners: ['@acme/ci'] }, { git: true });
-  const runCli = (...args: string[]) =>
-    spawnSync(process.execPath, [join(import.meta.dirname, 'siso-kit.ts'), 'verify', dir, ...args], { encoding: 'utf8' });
+  const runCli = (...args: string[]): Promise<Ran> => here(main, 'verify', dir, ...args);
 
   // Plant a type error, a lint error, and a failing test simultaneously.
   put(dir, {
@@ -416,19 +415,19 @@ test('verify --no-typecheck --no-test skips only those two phases, still runs li
 
   // Fix lint; leave type error + failing test.
   put(dir, { 'packages/app/index.ts': 'export const greet = (who: string): number => who;\n' });
-  const bothSkipped = runCli('--no-typecheck', '--no-test');
+  const bothSkipped = await runCli('--no-typecheck', '--no-test');
   assert.equal(bothSkipped.status, 0, bothSkipped.stdout + bothSkipped.stderr);
   assert.match(bothSkipped.stdout, /^verify: GREEN \(typecheck skipped \(--no-typecheck\); 0 finding\(s\); tests skipped \(--no-test\)\)$/m);
 
   // Without --no-typecheck, the type error turns verify RED while tests stay skipped.
-  const tcRed = runCli('--no-test');
+  const tcRed = await runCli('--no-test');
   assert.equal(tcRed.status, 1, tcRed.stdout + tcRed.stderr);
   assert.match(tcRed.stdout, /typecheck\/TS2322/);
   assert.match(tcRed.stdout, /^verify: RED \(typecheck red; 1 finding\(s\); tests skipped \(--no-test\)\)$/m);
 
   // Fix type error; without --no-test, the failing test turns verify RED while typecheck stays skipped.
   put(dir, { 'packages/app/index.ts': 'export const greet = (who: string): string => who;\n' });
-  const testRed = runCli('--no-typecheck');
+  const testRed = await runCli('--no-typecheck');
   assert.equal(testRed.status, 1, testRed.stdout + testRed.stderr);
   assert.match(testRed.stdout, /^verify: RED \(typecheck skipped \(--no-typecheck\); 0 finding\(s\); tests RED:/m);
   assert.match(testRed.stdout, /^not ok 1 - fails :: Expected values to be strictly equal/m, 'a red run names the failing test and its error');
@@ -438,7 +437,7 @@ test('verify --no-typecheck --no-test skips only those two phases, still runs li
     'packages/app/index.test.ts': "import assert from 'node:assert/strict';\nimport { test } from 'node:test';\n"
       + "import { greet } from './index.ts';\ntest('passes', () => { assert.equal(greet('ava'), 'ava'); });\n",
   });
-  const full = runCli();
+  const full = await runCli();
   assert.equal(full.status, 0, full.stdout + full.stderr);
   assert.match(full.stdout, /^verify: GREEN \(typecheck clean; 0 finding\(s\); tests GREEN: 1 tests, 1 pass/m);
 });
