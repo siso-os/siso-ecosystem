@@ -1,24 +1,37 @@
 import assert from 'node:assert/strict';
-import { rmSync } from 'node:fs';
+import { cpSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { test, type TestContext } from 'node:test';
+import { after, test, type TestContext } from 'node:test';
 import { git, makeTmp, put } from '../../test-support/harness.ts';
 import { changedFiles, changedPaths, siblingTests } from './changed.ts';
+import type { Changed } from './changed.ts';
 import { classify } from './classify.ts';
 import { makeGraph } from './graph.ts';
-import { select, type Candidate } from './select.ts';
+import { select, selectFor, type Candidate, type SelectOptions } from './select.ts';
 
-function fixture(t: TestContext, source: string): string {
+// One commit for every case that asks git: a case takes a copy. test.ts, two.ts and meta.ts are the tests whose imports are followed.
+const base = mkdtempSync(join(tmpdir(), 'bedrock-reach-base-'));
+after(() => { rmSync(base, { recursive: true, force: true }); });
+put(base, { 'test.ts': '', 'two.ts': "import './old';", 'meta.ts': "import { readFileSync } from 'node:fs'; readFileSync('unrelated');",
+  'old.ts': 'export const x = 1;', 'old.js': 'export {};', 'old.test.ts': "import './old.ts';", 'package.json': { version: '1' } });
+git(base, 'init', '-q', '--template=');
+git(base, 'add', '.');
+git(base, 'commit', '-qm', 'before');
+function committed(t: TestContext): string {
   const root = makeTmp(t, 'reach');
-  git(root, 'init', '-q');
-  put(root, { 'test.ts': source, 'old.ts': 'export const x = 1;', 'old.test.ts': "import './old.ts';" });
-  git(root, 'add', '.');
-  git(root, 'commit', '-qm', 'before');
+  cpSync(base, root, { recursive: true });
+  return root;
+}
+/** Files alone, for what is read off them without git. */
+function files(t: TestContext, source: string): string {
+  const root = makeTmp(t, 'reach');
+  put(root, { 'test.ts': source, 'old.ts': 'export const x = 1;' });
   return root;
 }
 
 test('S1 a staged rename reaches both paths, including the old sibling', (t) => {
-  const root = fixture(t, '');
+  const root = committed(t);
   git(root, 'mv', 'old.ts', 'new name.ts');
   assert.deepEqual(changedFiles(root), ['new name.ts', 'old.ts']);
   assert.deepEqual(changedPaths(root, 'HEAD'), { paths: ['new name.ts', 'old.ts'], manifests: false });
@@ -30,47 +43,46 @@ test('S1 a staged rename reaches both paths, including the old sibling', (t) => 
   assert.deepEqual(siblingTests(root, 'unknown.ts'), []);
 });
 
-function selected(root: string, entry: Candidate['found']['entry']): string[] {
-  const file = 'test.ts', closure = makeGraph(root).closure(file);
-  const found = { hit: false, reason: 'stale', entry } as const;
-  const result = select([{ file, closure, found }], { root, changed: true, mode: 'cached', base: 'HEAD' });
-  assert.ok('toRun' in result);
-  return result.toRun.map((r) => r.file);
+const since = (root: string): Changed => {
+  const ch = changedPaths(root, 'HEAD');
+  assert.ok(!('error' in ch));
+  return ch;
+};
+function selected(root: string, ch: Changed, entry: Candidate['found']['entry'], file = 'test.ts'): string[] {
+  const closure = makeGraph(root).closure(file), found = { hit: false, reason: 'stale', entry } as const;
+  return selectFor([{ file, closure, found }], ch, 'cached').toRun.map((r) => r.file);
 }
 
 test('S2 a deleted graph input still reaches a stale entry after resolution switches to a different file', (t) => {
-  const root = fixture(t, "import './old';");
-  assert.ok(makeGraph(root).closure('test.ts').files.includes('old.ts'));
+  const root = committed(t);
+  assert.ok(makeGraph(root).closure('two.ts').files.includes('old.ts'));
   rmSync(join(root, 'old.ts'));
+  assert.ok(makeGraph(root).closure('two.ts').files.includes('old.js'));
   // The alternate resolution is already committed, so only the old input can reach this test.
-  put(root, { 'old.js': 'export {};' });
-  git(root, 'add', 'old.js');
-  git(root, 'commit', '-qm', 'alternate');
-  assert.deepEqual(selected(root, null), []);
-  assert.deepEqual(selected(root, { mode: 'graph', file: 'test.ts', inputs: [{ path: 'old.ts', kind: 'O' }],
-    states: ['before'], key: 'k', salt: 's', tests: 1, ms: 1 }), ['test.ts']);
+  const ch = since(root);
+  assert.deepEqual(selected(root, ch, null, 'two.ts'), []);
+  assert.deepEqual(selected(root, ch, { mode: 'graph', file: 'two.ts', inputs: [{ path: 'old.ts', kind: 'O' }],
+    states: ['before'], key: 'k', salt: 's', tests: 1, ms: 1 }, 'two.ts'), ['two.ts']);
 });
 
 test('S3 a missing transitive relative import forces selection without prior inputs', (t) => {
-  const root = fixture(t, "import './old.ts';");
+  const root = files(t, "import './old.ts';");
   put(root, { 'old.ts': "import { x } from './missing.ts';\nimport '../gone.js';\nimport 'node:path';" });
-  git(root, 'commit', '-qam', 'dangling');
-  put(root, { 'unrelated.md': 'changed' });
   assert.deepEqual(makeGraph(root).closure('test.ts').unresolved, ['../gone.js', './missing.ts']);
-  assert.deepEqual(selected(root, null), ['test.ts']);
+  assert.deepEqual(selected(root, { paths: ['unrelated.md'], manifests: false }, null), ['test.ts']);
 });
 
 test('S4 inline type bindings preserve runtime loads, unlike a type-only declaration', (t) => {
-  const root = fixture(t, "import { type X } from './old.ts';\nimport type { Y } from './none.ts';");
+  const root = files(t, "import { type X } from './old.ts';\nimport type { Y } from './none.ts';");
   put(root, { 'old.ts': "import 'node:path';\nexport type X = string;\nglobalThis.loaded = true;" });
   const closure = makeGraph(root).closure('test.ts');
   assert.deepEqual(closure.files, ['old.ts', 'test.ts']);
   assert.deepEqual(closure.unresolved, []);
-  assert.deepEqual(selected(root, null), ['test.ts']);
+  assert.deepEqual(selected(root, { paths: ['old.ts'], manifests: false }, null), ['test.ts']);
 });
 
 test('V-03 builtin access and fetch taint both graph I/O and isolation through imports', (t) => {
-  const root = fixture(t, "import './old.ts';");
+  const root = files(t, "import './old.ts';");
   for (const code of ["process.getBuiltinModule('fs');", "fetch('data:,ok');", "globalThis.fetch ('data:,ok');"]) {
     put(root, { 'old.ts': code });
     const graph = makeGraph(root);
@@ -80,7 +92,7 @@ test('V-03 builtin access and fetch taint both graph I/O and isolation through i
 });
 
 test('quoted fixture imports and directory URLs do not make a healthy closure unresolved', (t) => {
-  const root = fixture(t, [
+  const root = files(t, [
     "const example = \"import './fiction.ts';\";",
     "const dir = new URL('./', import.meta.url);",
     "const data = new URL('./old.ts', import.meta.url);",
@@ -93,7 +105,7 @@ test('quoted fixture imports and directory URLs do not make a healthy closure un
 });
 
 test('S5 lexer keeps comment-like strings, escapes, regex, division, and template expressions distinct from comments', (t) => {
-  const root = fixture(t, [
+  const root = files(t, [
     "const a = 'a // b', b = \"src/*\", c = 'it\\'s // fine';",
     "const d = `// ${6 / 2} /*`; const e = /[/*]/; // require('./comment.ts')",
     "/* import './block.ts'; */ import './old.ts';",
@@ -112,15 +124,17 @@ test('S5 lexer keeps comment-like strings, escapes, regex, division, and templat
 });
 
 test('version and generated JSON edits reach declarations and traced inputs, resolving fields still reach everyone', (t) => {
-  const root = fixture(t, "import { readFileSync } from 'node:fs'; readFileSync('unrelated');");
-  put(root, { 'package.json': { version: '1' } });
-  git(root, 'add', '.'); git(root, 'commit', '-qm', 'manifest');
+  const root = committed(t);
   put(root, { 'package.json': { version: '2' }, 'docs/proof/a.json': {}, '.siso/receipts/features/b.json': {}, 'docs/flywheel/RUN-2.json': {} });
-  assert.deepEqual(selected(root, null), []);
+  const ch = since(root);
+  assert.deepEqual(selected(root, ch, null, 'meta.ts'), []);
   for (const path of ['package.json', 'docs/proof/a.json', '.siso/receipts/features/b.json', 'docs/flywheel/RUN-2.json']) {
-    const entry = { mode: 'trace', file: 'test.ts', inputs: [{ path, kind: 'O' }], states: ['before'], key: 'k', salt: 's', tests: 1, ms: 1 } as const;
-    assert.deepEqual(selected(root, entry), ['test.ts']);
+    const entry = { mode: 'trace', file: 'meta.ts', inputs: [{ path, kind: 'O' }], states: ['before'], key: 'k', salt: 's', tests: 1, ms: 1 } as const;
+    assert.deepEqual(selected(root, ch, entry, 'meta.ts'), ['meta.ts']);
   }
   put(root, { 'package.json': { version: '2', dependencies: { dep: '1' } } });
-  assert.deepEqual(selected(root, null), ['test.ts']);
+  const row = { file: 'meta.ts', closure: makeGraph(root).closure('meta.ts'), found: { hit: false, reason: 'stale', entry: null } } as const;
+  const asked = (more: Partial<SelectOptions>): unknown => select([row], { root, changed: true, mode: 'cached', base: 'HEAD', ...more });
+  assert.deepEqual(asked({}), { toRun: [row], unaffected: new Set() });
+  assert.match(JSON.stringify(asked({ base: 'gone' })), /git diff gone failed/);
 });
