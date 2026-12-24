@@ -7,7 +7,7 @@ checks that hold your project to those answers.
 
 We asked 18 AI agents to add sign-in to the same small shop. All 18 said their tests passed, and all 18 showed a stranger
 somebody else's orders. Five more agents had Bedrock's check in their tests, and every one of their shops stayed shut.
-[Try the doors yourself](https://bedrock.sisolabs.space/#try), or read the record: `S19-057` in
+[Watch it in 32 seconds](https://youtu.be/rwNWvQcKzP4), [try the doors yourself](https://bedrock.sisolabs.space/#try), or read the record: `S19-057` in
 [agents at work](corpus/strata/19-agents-at-work.json). It is one AI model and one shop, on 23 December 2026.
 
 ## Try it
