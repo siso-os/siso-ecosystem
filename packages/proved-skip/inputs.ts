@@ -16,6 +16,8 @@ export interface Recorded {
 export interface RunShape {
   /** It ran alone: its own empty /tmp and /run, its own process list, no network but its own loopback (seal.sh). */
   readonly sealed: boolean;
+  /** The clock and random bytes were fixed, and so the dates of what the run made (recorder.c). */
+  readonly world: boolean;
   /** The whole environment it was given, and its command: both are inputs. */
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly command: readonly string[];
@@ -45,7 +47,7 @@ export function readTrace(text: string, run: RunShape): Recorded {
     const p = resolve(name);
     if (/^\/dev\/u?random$/.test(p)) { lost.add('reads random bytes from /dev'); continue; }
     if (ASSUMED.some((r) => r.test(p)) || empty.some((d) => under(p, d)) || (run.sealed && kind === 'D' && p === '/proc')) continue;
-    if (mine(p)) { if (kind === 'M') lost.add(`reads the clock by the times of its own file ${p}`); continue; }
+    if (mine(p)) { if (kind === 'M' && !run.world) lost.add(`reads the clock by the times of its own file ${p}`); continue; }
     if (kind === 'W') {
       if (state === '-') { add('A', p); own.add(p); met.set(`A\t${p}`, '-'); } else lost.add(`changes what was there before: ${p}`);
       continue;

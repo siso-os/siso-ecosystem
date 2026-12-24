@@ -65,6 +65,7 @@ static const struct sc traced[] = {
   { SYS_connect, 1, -1, 'N' },    { SYS_sendto, 4, -1, 'N' },
   { SYS_sendmsg, 1, -1, 'm' },    { SYS_sendmmsg, 1, -1, 'm' },  { SYS_bind, 1, -1, 'B' },
   { SYS_getxattr, 0, -1, 'S' },   { SYS_lgetxattr, 0, -1, 'L' }, { SYS_listxattr, 0, -1, 'S' }, { SYS_llistxattr, 0, -1, 'L' },
+  { SYS_fstat, 0, -1, 'F' }, // only in a fixed world, for the dates of what the run made
   { SYS_statfs, 0, -1, 'f' }, { SYS_fstatfs, 0, -1, 'f' },     { SYS_inotify_add_watch, 1, -1, 'S' }, { SYS_chdir, 0, -1, 'S' }, { SYS_mknodat, 1, 0, 'W' },
   { SYS_setxattr, 0, -1, 'W' },   { SYS_lsetxattr, 0, -1, 'W' },
   { SYS_listen, 0, -1, 'l' },     { SYS_socket, 0, -1, 's' },   { SYS_arch_prctl, 0, -1, 'v' },
@@ -84,6 +85,7 @@ static const struct sc traced[] = {
 #define NTRACED ((int)(sizeof traced / sizeof traced[0]))
 
 static FILE *out;
+static int world; // the clock and random bytes are fixed (below)
 
 // The filter hands each path-taking call to us and lets every other one run at full speed. Unlike ptrace it adds no stop at a
 // fork, an exec, an exit or a signal, and a test may still trace a program of its own.
@@ -104,6 +106,7 @@ static int install_filter(void) {
   f[n++] = JEQ(SYS_socket, 0, 5); f[n++] = ST(BPF_LD | BPF_W | BPF_ABS, ARG0); f[n++] = JEQ(AF_UNIX, 2, 0); f[n++] = JEQ(AF_INET, 1, 0); f[n++] = JEQ(AF_INET6, 0, 1);
   f[n++] = ST(BPF_RET | BPF_K, SECCOMP_RET_ALLOW); f[n++] = ST(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, nr));
   for (int i = 0; i < NTRACED; i++) {
+    if (traced[i].kind == 'F' && !world) continue;
     f[n++] = (struct sock_filter)BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, (unsigned)traced[i].nr, 0, 1);
     f[n++] = (struct sock_filter)BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_USER_NOTIF);
   }
@@ -244,7 +247,7 @@ static int started_with(pid_t pid, const char *name, const char *word) {
 #ifndef GRND_INSECURE
 #define GRND_INSECURE 4
 #endif
-static int world; static int64_t world_starts, began; static uint64_t world_seed;
+static int64_t world_starts, began, wall; static uint64_t world_seed;
 static uint64_t mix(uint64_t x) { x += 0x9e3779b97f4a7c15u; x = (x ^ x >> 30) * 0xbf58476d1ce4e5b9u; x = (x ^ x >> 27) * 0x94d049bb133111ebu; return x ^ x >> 31; }
 static int64_t running(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000000000LL + t.tv_nsec; }
 static void row_of(struct prog *p) {
@@ -307,6 +310,40 @@ static int random_file(int listener, const struct seccomp_notif *ask) {
   struct seccomp_notif_addfd give = { .id = ask->id, .flags = SECCOMP_ADDFD_FLAG_SEND, .srcfd = (__u32)fd, .newfd_flags = c->args[at + 1] & O_CLOEXEC };
   int done = write(fd, b, sizeof b) == (ssize_t)sizeof b && lseek(fd, 0, SEEK_SET) == 0 && ioctl(listener, SECCOMP_IOCTL_NOTIF_ADDFD, &give) >= 0;
   close(fd); return done;
+}
+
+// A file that was written or looked at since the run began has a date of the real clock. It is shown as that moment on the fixed one. Any other date is
+// left as it is: it was there before (then the file's dates are an input), or a program set it.
+static int shown(int64_t *sec, int64_t *ns) {
+  struct timespec n; clock_gettime(CLOCK_REALTIME, &n); int64_t t = *sec * 1000000000LL + *ns;
+  if (t < wall - 10000000 || t > n.tv_sec * 1000000000LL + n.tv_nsec) return 0; // files are dated by the last tick, up to 10 ms back
+  t += world_starts * 1000000000LL - wall; *sec = t / 1000000000; *ns = t % 1000000000; return 1;
+}
+static int dates(const struct seccomp_notif *ask) {
+  const struct seccomp_data *c = &ask->data; const __u64 *a = c->args; pid_t pid = (pid_t)ask->pid; char path[PATH_MAX] = "", at[PATH_MAX + 64];
+  if (!world || c->arch != AUDIT_ARCH_X86_64) return 0;
+  int x = c->nr == SYS_statx, f = c->nr == SYS_fstat, two = x || c->nr == SYS_newfstatat, flags = x ? (int)a[2] : two ? (int)a[3] : c->nr == SYS_lstat ? AT_SYMLINK_NOFOLLOW : 0;
+  if (!two && !f && c->nr != SYS_stat && c->nr != SYS_lstat) return 0;
+  int dfd = two || f ? (int)a[0] : AT_FDCWD; unsigned long name = two ? a[1] : f ? 0 : a[0], to = x ? a[4] : two ? a[2] : a[1];
+  if (name && read_str(pid, name, path, sizeof path)) return 0;
+  if (!strncmp(path, "/proc", 5)) return 0; // another one for us than for it
+  if (!path[0]) { // the open file itself
+    if (!f && !(flags & AT_EMPTY_PATH)) return 0;
+    if (dfd == AT_FDCWD) snprintf(at, sizeof at, "/proc/%d/cwd", pid); else snprintf(at, sizeof at, "/proc/%d/fd/%d", pid, dfd);
+    flags &= ~(AT_EMPTY_PATH | AT_SYMLINK_NOFOLLOW);
+  } else if (path[0] == '/') snprintf(at, sizeof at, "%s", path);
+  else if (dfd == AT_FDCWD) snprintf(at, sizeof at, "/proc/%d/cwd/%s", pid, path); else snprintf(at, sizeof at, "/proc/%d/fd/%d/%s", pid, dfd, path);
+  int64_t s, n; int any = 0;
+  if (x) {
+    struct statx v; if (statx(AT_FDCWD, at, flags, (unsigned)a[3], &v)) return 0;
+    struct statx_timestamp *all[] = { &v.stx_atime, &v.stx_btime, &v.stx_ctime, &v.stx_mtime };
+    for (int i = 0; i < 4; i++) { s = all[i]->tv_sec; n = all[i]->tv_nsec; if (shown(&s, &n)) { any = 1; all[i]->tv_sec = s; all[i]->tv_nsec = (__u32)n; } }
+    return any && put(pid, to, &v, sizeof v);
+  }
+  struct stat v; if (fstatat(AT_FDCWD, at, &v, flags)) return 0;
+  struct timespec *all[] = { &v.st_atim, &v.st_ctim, &v.st_mtim };
+  for (int i = 0; i < 3; i++) { s = all[i]->tv_sec; n = all[i]->tv_nsec; if (shown(&s, &n)) { any = 1; all[i]->tv_sec = s; all[i]->tv_nsec = n; } }
+  return any && put(pid, to, &v, sizeof v);
 }
 
 // The vDSO answers the clock inside the program, where no filter looks. At each program's start its functions are made to ask the kernel.
@@ -565,7 +602,8 @@ static int answer(int listener, pid_t child) {
       if (random_file(listener, &ask)) continue;
       if (from_the_world(&ask, &say)) { ioctl(listener, SECCOMP_IOCTL_NOTIF_SEND, &say); continue; }
       say.val = 0;
-      if (out) on_syscall((pid_t)ask.pid, &ask.data);
+      if (out && ask.data.nr != SYS_fstat) on_syscall((pid_t)ask.pid, &ask.data);
+      if (dates(&ask)) { ioctl(listener, SECCOMP_IOCTL_NOTIF_SEND, &say); continue; } // written down as any other look at a file
       // What goes through io_uring is seen by no filter. Told that there is none, a program (libuv, so every node) uses plain calls.
       if (ask.data.arch == AUDIT_ARCH_X86_64 && ask.data.nr == SYS_io_uring_setup) say.error = -ENOSYS;
       else say.flags = SECCOMP_USER_NOTIF_FLAG_CONTINUE;
@@ -590,6 +628,7 @@ int main(int argc, char **argv) {
   if (in) {
     world_starts = strtoll(in, &dash, 10); if (*dash != '-' || !dash[1]) { fprintf(stderr, "rec: REC_WORLD is <second>-<seed>\n"); return 2; }
     for (const char *k = dash + 1; *k; k++) world_seed = mix(world_seed ^ (unsigned char)*k);
+    struct timespec t; clock_gettime(CLOCK_REALTIME, &t); wall = t.tv_sec * 1000000000LL + t.tv_nsec;
     world = 1; began = running(); unsetenv("REC_WORLD");
   }
   int pair[2], theirs, st = 125 << 8;

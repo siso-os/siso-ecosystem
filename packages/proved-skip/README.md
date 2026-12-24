@@ -14,7 +14,8 @@ command always runs. Off unless you call it. Linux with gcc.
   `/dev/urandom` gives one MiB of that row and then ends. A pass of one world says nothing in another. What only fails on a real date or a
   real draw is green there: run the same command once a day without `--world`.
 - Not fixed, so still never kept: keys and primes that node makes, the process number (so all that OpenSSL draws),
-  `performance.now()`, the machine's uptime, and the times of files that the run made.
+  `performance.now()`, the machine's uptime, and the times that node reads off an open file.
+- The dates of what the run made or touched are shown as that moment on the fixed clock. Their inode numbers are taken not to matter there.
 - `core/` is the decision in Rattle, with a proof: if it says skip, the kept run ended with 0 and the same check would end with 0 now. The
   proof takes for granted that the recorder names every input or says it lost one, that the command does the same on the same inputs, and
   that SHA-256 has no collision among the states compared. `core/holds-linux-x64` is that program as Rattle built it, and it alone says skip;

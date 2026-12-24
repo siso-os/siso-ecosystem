@@ -93,7 +93,7 @@ export function shadow(store: string, recorder: string, command: readonly string
   program: string | null = provedHere(), world = ''): Shadow {
   if (world !== '' && !/^\d{1,10}-.+$/.test(world)) throw new Error(`a world is <second>-<seed>, not ${world}`);
   const options = `--require=${readyIn(store)} ${env['NODE_OPTIONS'] ?? ''}`.trim();
-  const run: RunShape = { sealed: false, command: [process.cwd(), kindOfOut(1), kindOfOut(2), ...command], env: { ...env, NODE_OPTIONS: options } };
+  const run: RunShape = { sealed: false, world: world !== '', command: [process.cwd(), kindOfOut(1), kindOfOut(2), ...command], env: { ...env, NODE_OPTIONS: options } };
   // What was kept by another version of these files answers nothing.
   const rule = ['recorder.c', 'inputs.ts', 'ready.ts', 'holds.core.ts', 'core/src/main.rt'].map((f) => sha256(readFileSync(join(HERE, f)))).join('');
   const file = join(store, `${sha256(JSON.stringify([rule, world, run.command]))}.json`), kept = keptIn(file);

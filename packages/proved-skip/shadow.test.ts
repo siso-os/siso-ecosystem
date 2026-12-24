@@ -104,11 +104,14 @@ const script = (name: string, code: string): string[] => { const f = join(dir, n
 
 test('in a fixed world the clock and random bytes are the same each time, and other ones in another world', () => {
   const out = join(dir, 'drawn');
-  // Each writes what it saw. That file is the run's own change, and bash asks for its process number at every start: only those two are let through.
+  // Each writes what it saw. That file is the run's own change, and bash asks for its process number at every start: only those are let through.
   const saw: readonly (readonly [string, string])[] = [
     ['sh', 'date -u +%Y-%m-%dT%H'], ['bash', 'echo $EPOCHSECONDS | cut -c1-8'],
     ['python3', 'import os, random; print(os.urandom(8).hex(), random.random(), hash("a"))'],
     ['sh', 'head -c 300000 /dev/urandom | sha256sum; head -c 8 /dev/random | od -An -tx1'],
+    ['sh', `cd ${dir}; { date -u -r drawn +%F; touch new; stat -c %y new | cut -c1-10; touch -d 2001-02-03 old; date -r old +%F; rm new old; }`],
+    ['node', `(() => { const f = '${dir}/new', s = require('fs'), at = Date.now(); s.writeFileSync(f, ''); const age = s.statSync(f).mtimeMs - at;
+      s.rmSync(f); return age > -20 && age < 5000 ? new Date(at).getFullYear() : 'a date of another clock'; })()`],
     ['node', "new Date().toISOString().slice(0, 13)"], ['node', "Math.random()"], ['node', "require('crypto').randomBytes(8).toString('hex')"],
     ['node', "require('crypto').randomUUID()"], ['node', "require('child_process').execFileSync(process.execPath, ['-p', 'Math.random()']).toString()"],
     ['node', "[1, 2].map(() => require('child_process').execFileSync('python3', ['-c', 'import os; print(os.urandom(4).hex())']).toString()).join()"],
@@ -120,7 +123,7 @@ test('in a fixed world the clock and random bytes are the same each time, and ot
     const look = (world: string): string => {
       rmSync(out, { force: true });
       const got = inWorld(world, ...command), text = got === null ? 'none' : readFileSync(out, 'utf8');
-      const lost = (got?.lost ?? []).filter((l) => l !== `changed while it ran: ${out}` && l !== 'reads the process number in bash');
+      const lost = (got?.lost ?? []).filter((l) => l !== `changed while it ran: ${out}` && l !== `changed while it ran: ${dir}` && l !== 'reads the process number in bash');
       return `${text} ${lost.join('; ')}`;
     };
     const one = look('1700000000-a'), again = look('1700000000-a'), other = look('1500000000-b');
