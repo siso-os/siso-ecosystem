@@ -1,0 +1,19 @@
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from native.List use get_or
+from RattleGenerated.Prelude use List, ℕ, Bool, true, false, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌
+
+abbrev pub stands_at : List ℕ → ℕ → ℕ → Type 0
+stands_at l i who = get_or l i 0 ≡ who
+
+-- `who` is none of the first n.
+abbrev pub nowhere : List ℕ → ℕ → ℕ → Type 0
+nowhere l n who = (j : ℕ) → j < n → get_or l j 0 ≢ who
+
+-- What holds of every proposal at every moment: what was started had enough people and nothing against it, and only that can be finished;
+-- what nobody has to approve was proposed by a person.
+abbrev pub sound : ℕ → ℕ → Bool → Bool → ℕ → Bool → Bool → Bool → Type 0
+sound n needs by_human started finished withdrawn rejected replaced =
+  (started ≡ true → (needs ≤ n) × (withdrawn ≡ false) × (rejected ≡ false))
+  × (started ≡ true → replaced ≡ true → finished ≢ 0)
+  × (finished ≢ 0 → started ≡ true) × (finished ≤ 2)
+  × (needs ≡ 0 → by_human ≡ true)

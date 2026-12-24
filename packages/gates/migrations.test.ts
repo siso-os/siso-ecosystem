@@ -77,7 +77,7 @@ test('folders: configured numbering, pinned duplicates, gaps, stale pins and dis
     'ts/migrations/20260101120000_a.sql': 'create table a (id int);',
   });
   const cfg = parseConfig({ migrations: { dirs: [{ dir: 'box/migrations', pinnedDuplicates: ['0002', '0004'], allowGaps: true, runnerSetsTimeouts: true }] } });
-  const r = await runGates(root, cfg, { only: ['migrations-forward'], today: '2026-12-09', workers: 0 });
+  const r = await runGates(root, cfg, { only: ['migrations-forward'], today: '2026-12-09' });
   const got = r.findings.map((f) => `${f.rule} ${f.file}`).toSorted();
   assert.deepEqual(got, [
     'migrations/bad-name api/migrations/bad name.sql',
@@ -135,7 +135,7 @@ test('discovery is recursive: per-database folders under a migrations tree are e
     'db/migrations/platform/0001_a.sql': 'create table p (id int);',
     'db/schema/0001_not_a_migration.sql': 'drop table x;',
   });
-  const r = await runGates(root, parseConfig({}), { only: ['migrations-forward'], today: '2026-12-09', workers: 0 });
+  const r = await runGates(root, parseConfig({}), { only: ['migrations-forward'], today: '2026-12-09' });
   assert.equal(r.metrics['migrations-forward']?.['dirs'], 2);
   assert.equal(r.metrics['migrations-forward']?.['migrations'], 3);
   assert.ok(r.findings.some((f) => f.rule === 'migrations/set-not-null' && f.file === 'db/migrations/box/0002_b.sql'));
@@ -151,7 +151,7 @@ test('frozenLedger: shipped hits stay quiet; a new hit, an edited shipped file a
   const files = { 'db/migrations/0001_a.sql': shipped, 'db/migrations/0002_b.sql': 'drop table a;\n', 'ledger.json': JSON.stringify(ledger) };
   const cfg = parseConfig({ migrations: { frozenLedger: 'ledger.json', dirs: [{ dir: 'db/migrations', runnerSetsTimeouts: true }] } });
   const run = async (f: Record<string, string>): Promise<string[]> =>
-    (await runGates(repo(f), cfg, { only: ['migrations-forward'], today: '2026-12-09', workers: 0 })).findings.map((x) => `${x.rule} ${x.file}`).toSorted();
+    (await runGates(repo(f), cfg, { only: ['migrations-forward'], today: '2026-12-09' })).findings.map((x) => `${x.rule} ${x.file}`).toSorted();
   assert.deepEqual(await run(files), ['migrations/drop-table db/migrations/0002_b.sql'], 'the pinned file is quiet; the new file is not');
   assert.deepEqual(await run({ ...files, 'db/migrations/0001_a.sql': `${shipped}-- edited\n` }), ['migrations/drop-table db/migrations/0002_b.sql', 'migrations/frozen-edited db/migrations/0001_a.sql', 'migrations/set-not-null db/migrations/0001_a.sql']);
   const { 'ledger.json': _gone, ...noLedger } = files;
