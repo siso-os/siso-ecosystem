@@ -8,7 +8,7 @@
 // Re-audit #3 (V15): a hand edit to 99999 was green. The budget itself is now checked:
 //   shape/budget-slack   the budget sits more than SLACK_LINES above the measure, or an over-long allowance above its file's
 //                        count by more than SLACK_OVERLONG in total: headroom hides the next growth (run --write)
-//   shape/budget-raised  against the base (--base REF; default the newest v* tag, CI passes the merge base) the budget
+//   shape/budget-raised  against the base (--base REF; default the last release, CI passes the merge base) the budget
 //                        rose: only a version bump may raise it, by at most RELEASE_RAISE of the base, each raise visible
 //   siso-format-check.ts [--repo DIR] [--base REF] [--write]   exit 0 within budget, 1 over (a fix line each), 2 unreadable
 import { spawnSync } from 'node:child_process';
@@ -110,10 +110,17 @@ export function checkBudget(m: ShapeMeasure, b: ShapeBudget, version: string, ba
   return out;
 }
 
-/** The newest v* tag reachable from HEAD: the default base a budget may not rise over between releases. */
+/** The last release before HEAD, the default base a budget may not rise over: the commit that set the version, tagged or not. A release waits for
+ *  its tag, and what landed meanwhile was measured against the one before: main went red the moment the tag came (24 Dec).
+ *  No such commit: the newest v* tag. The engine asks the same in packages/engine/blood/repo.blood. */
 export function defaultBase(repo: string): string | null {
-  const r = spawnSync('git', ['describe', '--tags', '--abbrev=0', '--match', 'v[0-9]*', 'HEAD'], { cwd: repo, encoding: 'utf8' });
-  return r.status === 0 ? r.stdout.trim() : null;
+  const git = (...args: string[]): string => {
+    const r = spawnSync('git', args, { cwd: repo, encoding: 'utf8' });
+    return r.status === 0 ? r.stdout.trim() : '';
+  };
+  const [newest, before] = git('log', '-2', '--first-parent', '--format=%h', '-G^  "version":', 'HEAD', '--', 'package.json').split('\n');
+  const release = newest === git('log', '-1', '--format=%h') ? before : newest; // HEAD is a release itself: it may raise, over the one before
+  return release || git('describe', '--tags', '--abbrev=0', '--match', 'v[0-9]*', 'HEAD') || null;
 }
 
 /** The budget and version at `ref` (null when that tree has no budget). Throws when `ref` does not resolve. */

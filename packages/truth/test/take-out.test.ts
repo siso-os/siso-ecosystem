@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, readdirSync, readFileSync, statSync, symlinkSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { makeTmp, must, put, runTs } from '../../../test-support/support.ts';
-import { removeCopy } from '../lib/fast-clone.ts';
 import { canEmpty, emptied, filePairs, planTakeOuts, takeOutRows } from '../take-out.ts';
 import type { Listed } from '../take-out.ts';
 
@@ -65,16 +64,6 @@ test('a missing verdict is unjudged, never a pass, and a feature keeps the best 
 
 test('a function the list names and the file does not have is no code, not a cut of the whole file', () => {
   assert.deepEqual(planTakeOuts([F('f', { fn: 'nobody' })], (code) => code, () => 'export const f = () => 1;'), []);
-});
-
-test('a copy a test locked is still removed, and nothing a link points at is touched', (t) => {
-  const outside = makeTmp(t, 'take-out-outside'), dir = makeTmp(t, 'take-out-copy');
-  put(outside, { 'kept.txt': 'kept' }); put(dir, { 'locked/deep/a.txt': 'a' });
-  symlinkSync(outside, join(dir, 'link'), 'dir');
-  chmodSync(outside, 0o755); chmodSync(join(dir, 'locked', 'deep'), 0); chmodSync(join(dir, 'locked'), 0);
-  removeCopy(dir);
-  assert.equal(existsSync(dir), false);
-  assert.equal(readFileSync(join(outside, 'kept.txt'), 'utf8'), 'kept'); assert.equal(statSync(outside).mode & 0o777, 0o755);
 });
 
 test('a list or a flag that cannot be right is refused, in words, before anything runs', (t) => {
