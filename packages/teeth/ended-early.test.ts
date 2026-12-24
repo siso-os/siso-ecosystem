@@ -2,10 +2,9 @@
 // strict-test-assert or by a proof receipt.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import test from 'node:test';
 import { git, makeTmp, put } from '../../test-support/harness.ts';
-import finished from './finished.ts';
 import { check, mint, type Feature } from './prove-anti-forge.ts';
 
 const HEAD = "import { after, test } from 'node:test'; import assert from 'node:assert'; void after;\n";
@@ -31,21 +30,8 @@ const strict = (cwd: string, args: readonly string[]): Promise<{ code: number; e
   });
 });
 
-test('the reporter names an announced file without its own summary, not a helper that defined a test', async () => {
-  const at = (type: string, file: string, name?: string): unknown => ({ type, data: { file: resolve(file), name } });
-  async function* events(): AsyncGenerator<unknown> {
-    for (const f of ['a.test.ts', 'b.test.ts']) yield at('test:enqueue', f, f);
-    yield at('test:enqueue', 'helper.ts', 'from the helper');
-    yield at('test:summary', 'a.test.ts');
-    yield { type: 'test:summary', data: { success: true } }; // the whole run's summary names no file and ends none
-  }
-  const said: string[] = [];
-  for await (const line of finished(events())) said.push(line);
-  assert.deepEqual(said, ['# unfinished b.test.ts\n']);
-});
-
 test('a file that ends before its tests are done is no pass', { concurrency: true }, async (t) => {
-  const root = makeTmp(t, 'finished');
+  const root = makeTmp(t, 'ended-early');
   put(root, {
     'package.json': { type: 'module' },
     't/helper.ts': "import { test } from 'node:test'; export const add = (): void => { test('from the helper', () => {}); };",
@@ -56,7 +42,7 @@ test('a file that ends before its tests are done is no pass', { concurrency: tru
     t.test('strict-test-assert names each of them, and only them', async () => {
       const r = await strict(root, [...files(EARLY), ...files(WHOLE)]);
       assert.equal(r.code, 1);
-      const named = /ended before all its tests were done: ([^\n;]+)/.exec(r.err)?.[1]?.split(', ') ?? [];
+      const named = /([^;\n]*) ended before all its tests were done/.exec(r.err)?.[1]?.match(/\S+\.test\.ts/g) ?? [];
       assert.deepEqual(named.toSorted(), files(EARLY).toSorted(), r.err);
     }),
     t.test('whole files are green', async () => {
@@ -67,12 +53,13 @@ test('a file that ends before its tests are done is no pass', { concurrency: tru
       assert.deepEqual([whole.code, early.code], [0, 1], whole.err + early.err);
     }),
     t.test('a receipt of such a verifier is not proven, and says which file', () => {
-      const repo = makeTmp(t, 'finished-proof');
+      const repo = makeTmp(t, 'ended-early-proof');
       put(repo, { 'package.json': { type: 'module' }, 'a.test.ts': HEAD + (EARLY['after-a-pause'] ?? '') });
       git(repo, 'init', '-q');
       const f: Feature = { id: 'a.one', paths: ['a.test.ts'], verifier: ['node', '--test', 'a.test.ts'], planted: [] };
       mint(repo, f);
-      assert.match(check(repo, f).why.join('\n'), /run 1 is not a clean pass \(ended before all its tests were done: a\.test\.ts, 1 tests, 0 fail/);
+      assert.match(check(repo, f).why.join('\n'),
+        /run 1 is not a clean pass \(a\.test\.ts ended before all its tests were done, or has none: exit 0 is no GREEN, 1 tests, 0 fail/);
     }),
   ]);
 });

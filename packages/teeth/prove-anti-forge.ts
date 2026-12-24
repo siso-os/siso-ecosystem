@@ -13,8 +13,7 @@ import { inShard, isRecord, mapBounded, parseJson, parseShard, readJsonOrNull, s
 import {
   DEFAULT_SKIP_COPY, fastCloneSync, inputsSha, killedByAssertion, proveCosts, sha256, walk as walkInputs, writeMutatedFile,
 } from '../truth/index.ts';
-import { FINISHED_REPORTERS, unfinished } from './finished.ts';
-import { childEnv, parseTap, tapFailures, type Summary } from './strict-test-assert.ts';
+import { childEnv, endedEarly, TAP_ENDED, parseTap, tapFailures, type Summary } from './strict-test-assert.ts';
 
 export const SCHEMA = 'siso.proof/3';
 export const RECEIPT_DIR = '.siso/receipts/proof';
@@ -120,24 +119,28 @@ function argvFor(verifier: readonly string[]): string[] {
   const [head = '', ...rest] = verifier;
   const argv = [head === 'node' ? process.execPath : head, ...rest];
   const t = argv.indexOf('--test');
-  if (t >= 0 && !argv.some((a) => a.startsWith('--test-reporter'))) argv.splice(t + 1, 0, ...FINISHED_REPORTERS);
+  if (t >= 0 && !argv.some((a) => a.startsWith('--test-reporter'))) argv.splice(t + 1, 0, TAP_ENDED);
   return argv;
 }
+const KEPT = new RegExp(['^TAP version \\d+$', '^\\s*(?:not )?ok \\d+ - ', '^# (?:tests|suites|pass|fail|cancelled|skipped|todo) \\d+$',
+  '^# files ended \\d+ of \\d+, not '].join('|'));
 /**
  * What a receipt keeps of a TAP report: the version line, every ok / not ok line (names, nesting, SKIP and TODO
- * directives), the runner's summary counts and each file that ended too early. That is everything the witness and the checks read; diagnostics, stack
- * traces and timings are dropped, so a kept output never carries a machine path, a printed fixture or a token shape.
+ * directives), the runner's summary counts and the line that names files which ended too early. That is everything the
+ * witness and the checks read; diagnostics, stack traces and timings are dropped, so a kept output never
+ * carries a machine path, a printed fixture or a token shape.
  */
 export function keptTap(tap: string): string {
-  return `${tap.split('\n').filter((l) => /^TAP version \d+$|^\s*(?:not )?ok \d+ - |^# (?:tests|suites|pass|fail|cancelled|skipped|todo) \d+$|^# unfinished /.test(l)).join('\n')}\n`;
+  return `${tap.split('\n').filter((l) => KEPT.test(l)).join('\n')}\n`;
 }
 /** The exit of a run, or null when it did not finish. A test that ends its own process with exit 0 did not finish either. */
-const exitOf = (status: number | null, raw: string): number | null => (status === 0 && unfinished(raw) !== '' ? null : status);
+const exitOf = (status: number | null, args: readonly string[], raw: string): number | null =>
+  (status === 0 && args.includes(TAP_ENDED) && endedEarly(raw) !== '' ? null : status);
 function runVerifier(cwd: string, verifier: readonly string[]): VerifierRun {
   const [cmd = '', ...args] = argvFor(verifier);
   const r = spawnSync(cmd, args, { cwd, env: { ...childEnv(), TZ: 'UTC' }, encoding: 'utf8', timeout: 600_000, maxBuffer: 64 * 1024 * 1024 });
   const raw = `${r.stdout ?? ''}${r.stderr ?? ''}`;
-  return { exit: r.error ? null : exitOf(r.status, raw), out: keptTap(raw), raw };
+  return { exit: r.error ? null : exitOf(r.status, args, raw), out: keptTap(raw), raw };
 }
 function runVerifierAsync(
   cwd: string, verifier: readonly string[], signal?: AbortSignal,
@@ -155,7 +158,7 @@ function runVerifierAsync(
       done = true;
       clearTimeout(timer);
       signal?.removeEventListener('abort', onAbort);
-      resolveRun({ exit: exitOf(exit, out), out: keptTap(out), raw: out, aborted });
+      resolveRun({ exit: exitOf(exit, args, out), out: keptTap(out), raw: out, aborted });
     };
     const onAbort = (): void => { killGroup(); finish(null, true); };
     signal?.addEventListener('abort', onAbort, { once: true });
@@ -293,7 +296,8 @@ export interface CheckOptions extends ProveOptions {
 
 /** How a run ended, for a red line; `out` names the files that ended before their tests were done. */
 function ending(exit: number | null, out: string): string {
-  return exit === null ? unfinished(out) || 'it did not finish' : `exit ${exit}`;
+  if (exit !== null) return `exit ${exit}`;
+  return /^# files ended .*, not /m.test(out) ? endedEarly(out) : 'it did not finish';
 }
 /** The verifier run now: it must pass clean and run exactly the tests the receipt recorded (the test-count witness). */
 function checkLiveResult(live: { exit: number | null; out: string }, recorded: RunWitness | undefined): string[] {

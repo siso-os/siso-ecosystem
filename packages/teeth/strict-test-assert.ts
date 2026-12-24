@@ -12,9 +12,9 @@
 // out is --leave-out NAME, and every verdict line names each test left out that way.
 import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import { isRecord, parseJson } from '../contract/contract.api.ts';
-import { FINISHED_REPORTERS, unfinished } from './finished.ts';
+import { notEnded } from '../truth/index.ts';
 
 export interface Summary {
   readonly tests: number;
@@ -105,13 +105,19 @@ export function childEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessE
   return env;
 }
 
+/** Node's own TAP, which also says which test files ran to their end. */
+export const TAP_ENDED = `--test-reporter=${join(import.meta.dirname, '../truth/bin/tap-ended.ts')}`;
+/** Why a report made with TAP_ENDED does not show that every file ran to its end; '' when it does. */
+export const endedEarly = (report: string): string => notEnded('node --test --test-reporter=tap', report);
+
 /** node --test flags that drop tests without counting them. */
 export const TEST_FILTER_FLAG = /^--test-(?:skip-pattern|name-pattern|only|shard)(?:=|$)/;
 const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 function runTests(args: readonly string[]): Promise<{ code: number | null; out: string }> {
   return new Promise((done) => {
-    const child = spawn(process.execPath, ['--test', ...FINISHED_REPORTERS, ...args], { env: childEnv(), stdio: ['ignore', 'pipe', 'inherit'] });
+    const argv = ['--test', TAP_ENDED, '--test-reporter-destination=stdout', ...args];
+    const child = spawn(process.execPath, argv, { env: childEnv(), stdio: ['ignore', 'pipe', 'inherit'] });
     const chunks: Buffer[] = [];
     child.stdout.on('data', (d: Buffer) => { chunks.push(d); process.stdout.write(d); });
     child.on('error', (e) => done({ code: 1, out: `# strict-test-assert: ${e.message}\n` }));
@@ -162,7 +168,7 @@ export async function main(argv: readonly string[]): Promise<number> {
     summary = parseTap(r.out);
     code = r.code;
     empty = emptyTestFiles(r.out);
-    open = unfinished(r.out);
+    open = endedEarly(r.out);
   }
   const v = verdict(summary, code, minTests, empty, open);
   const named = leaveOut.length ? `; left out by name: ${leaveOut.map((n) => JSON.stringify(n)).join(', ')}` : '';
