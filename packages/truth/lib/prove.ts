@@ -96,9 +96,9 @@ async function proveAll(argv: readonly string[], run: typeof runCmd, say: (line:
   type Clean = Receipt['runs'][number] & { readonly ms: number; readonly why: string };
   /** One run of a verifier with nothing planted. */
   async function cleanRun(verifier: string): Promise<Clean> {
-    const r = await run(pinTap(verifier), { cwd: repo, timeoutMs: 300_000 }), h = harnessVerdict(verifier, r.out);
+    const cmd = pinTap(verifier), r = await run(cmd, { cwd: repo, timeoutMs: 300_000 }), h = harnessVerdict(cmd, r.out);
     return { exit: r.status, harnessOk: h.ok, tests: h.counts?.tests ?? null, ms: r.durationMs,
-      why: r.status === 0 && h.ok ? '' : `exit ${String(r.status)}\n${failTail(r.out)}` };
+      why: r.status === 0 && h.ok ? '' : `exit ${String(r.status)}${r.status === 0 ? `, ${h.reason}` : ''}\n${failTail(r.out)}` };
   }
   /** The mutation run's own clean run of the same command, or null when none counts here: another tree, another node, none made.
    *  A red one counts. Running that verifier again until it is green would hide a test that passes only sometimes. */

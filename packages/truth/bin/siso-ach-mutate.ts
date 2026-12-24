@@ -198,7 +198,7 @@ const inputsSha = sha256([sha256(readFileSync(invFile)), sha256(readFileSync(mut
 
 // --- verdict cache and killer hints (content-keyed, fail closed)
 type Cached = { status: 'KILLED' | 'SURVIVED'; reason: string };
-const RUNNER_FILES = ['../bin/siso-ach-mutate.ts', '../lib/run.ts', '../lib/kill.ts', '../lib/harness.ts', '../lib/schemata-hook.ts',
+const RUNNER_FILES = ['../bin/siso-ach-mutate.ts', '../bin/tap-ended.ts', '../lib/run.ts', '../lib/kill.ts', '../lib/harness.ts', '../lib/schemata-hook.ts',
   '../lib/fast-clone.ts', '../lib/strip.ts', '../lib/tiers.ts', '../lib/equivalence.ts', '../lib/tree.ts'];
 /** The repo's own list. The cache keeps one too, which knows better. */
 const KILLERS = mutFile.replace(/(?:\.json)?$/, '.killers.json');

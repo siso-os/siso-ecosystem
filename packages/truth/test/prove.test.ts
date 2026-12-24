@@ -72,6 +72,18 @@ async function prove(d: string, ...args: (string | (() => number) | Instead)[]) 
 const receiptOf = (d: string) => { const r = parseReceipt(JSON.parse(readFileSync(join(d, '.siso/receipts/features/a.one.json'), 'utf8'))); assert.ok(r.ok); return r.value; };
 
 describe('siso-prove: the one prover', () => {
+  for (const [what, plant, why] of [
+    ['skips a describe', "import { describe } from 'node:test';\ndescribe('s', { skip: 'planted' }, () => {});\n",
+      'node:test left out s # SKIP planted: not a clean GREEN'],
+    ['ends itself early', "test('b', () => { process.exit(0); });\ntest('hidden', () => { assert.equal(1, 2); });\n",
+      'packages/a/a.test.ts ended before all its tests were done, or has none: exit 0 is no GREEN'],
+  ] as const) test(`a verifier whose file ${what} is UNPROVEN, though node calls it green`, (t) => {
+    const d = makeTmp(t); fixture(d);
+    appendFileSync(join(d, 'packages/a/a.test.ts'), plant);
+    const r = real(d);
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.ok(r.stdout.startsWith(`UNPROVEN a.one: verifier not a clean GREEN twice\n    run 1: exit 0, ${why}\n`), r.stdout);
+  });
   test('GREEN: prove runs the verifier twice, kills the planted mutant, writes one receipt; --check then passes', async (t) => {
     const d = makeTmp(t); fixture(d);
     const from = performance.now(), r = await prove(d), whole = performance.now() - from;

@@ -208,7 +208,8 @@ test('a break aimed at a folder the copies share, or out of the repo, is refused
       writeFileSync(f, body);
     }
     symlinkSync(join(root, 'far'), join(repo, 'far'));
-    writeFileSync(join(repo, 'a.test.ts'), "import { a } from './src/a.ts';\nif (a !== 1) throw new Error('a');\n");
+    writeFileSync(join(repo, 'a.test.ts'),
+      "import test from 'node:test';\nimport { a } from './src/a.ts';\ntest('a', () => { if (a !== 1) throw new Error('a'); });\n");
     writeFileSync(join(root, 'inv.json'), JSON.stringify({ invariants: [{ id: 'I', statement: 'x' }] }));
     writeFileSync(join(root, 'mut.json'), JSON.stringify({ mutants: [...live, join(repo, 'src/a.ts')].map((f, i) => (
       { id: `M${String(i)}`, invariant: 'I', file: relative(repo, f), search: 'a = 1', replace: 'a = 2', test: 'node --test a.test.ts' })) }));

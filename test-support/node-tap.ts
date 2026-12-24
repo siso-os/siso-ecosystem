@@ -9,5 +9,5 @@ export function tapOf(tests: readonly Told[]): string {
     `# Subtest: ${t.name}`, `${how(t) === 'fail' ? 'not ok' : 'ok'} ${i + 1} - ${t.name}${mark[how(t)] ?? ''}`,
     '  ---', '  duration_ms: 1', "  type: 'test'", ...(how(t) === 'fail' ? [`  error: '${t.error ?? 'planted'}'`] : []), '  ...']);
   return ['TAP version 13', ...rows, `1..${tests.length}`, `# tests ${tests.length}`, '# suites 0', `# pass ${count('pass')}`, `# fail ${count('fail')}`,
-    '# cancelled 0', `# skipped ${count('skip')}`, `# todo ${count('todo')}`, '# duration_ms 1', ''].join('\n');
+    '# cancelled 0', `# skipped ${count('skip')}`, `# todo ${count('todo')}`, '# duration_ms 1', '# files ended 1 of 1', ''].join('\n');
 }
