@@ -1,0 +1,45 @@
+namespace op
+
+/// The finished tree: nodes in reading order. The children of i start at i + 1; `skip` is the first node after i's subtree.
+@derive(Copy)
+pub struct Node { pub kind: u16, pub field: u8, pub flag: u8, pub start: u32, pub end: u32, pub skip: u32, pub parent: u32 }
+
+pub struct Tree { pub src: Vec<u8>, pub len: u64, pub nodes: Vec<Node>, pub errs: u64, pub err_at: u64 }
+
+pub const EXTRA: u8 = 1
+
+fn emit(p: P, i: u64, parent: u32, mut c: u64, mut out: Vec<Node>) {
+    let n = p.ns[i]
+    let me = out.len()
+    out.push(Node { kind: n.kind, field: n.field, flag: 0, start: n.start, end: n.end, skip: 0, parent })
+    let k = n.first.to_u64()
+    if k != 0 {
+        while k != 0 {
+            let s = p.ns[k].start
+            while c < p.cm.len() && p.cm[c].a < s { comment(p, me, mut c, mut out) }
+            emit(p, k, me.to_u32(), mut c, mut out)
+            k = p.ns[k].next.to_u64()
+        }
+        while c < p.cm.len() && p.cm[c].b <= n.end { comment(p, me, mut c, mut out) }
+    }
+    out[me].skip = out.len().to_u32()
+}
+
+fn comment(p: P, parent: u64, mut c: u64, mut out: Vec<Node>) {
+    let e = p.cm[c]
+    let me = out.len()
+    out.push(Node { kind: K_COMMENT, field: 0, flag: EXTRA, start: e.a, end: e.b, skip: me.to_u32() + 1, parent: parent.to_u32() })
+    c += 1
+}
+
+pub fn parse(move src: Vec<u8>, tsx: bool) -> Tree {
+    let p = new_parser(move src, tsx)
+    let r = program(mut p)
+    let out: Vec<Node> = Vec.with_capacity(p.ns.len() + p.cm.len() + 1)
+    let c: u64 = 0
+    emit(p, r, 0, mut c, mut out)
+    // a file of nothing but comments has no child to hang them on
+    while c < p.cm.len() { comment(p, 0, mut c, mut out) }
+    out[0].skip = out.len().to_u32()
+    Tree { src: std.mem.take(mut p.src), len: p.len, nodes: move out, errs: p.errs, err_at: p.err_at }
+}
