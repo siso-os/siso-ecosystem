@@ -7,6 +7,8 @@ import test from 'node:test';
 import { git, makeTmp, put } from '../../test-support/harness.ts';
 import { check, mint, type Feature } from './prove-anti-forge.ts';
 
+// Named from the root, so a change to the command is also scored by the test below that runs it.
+const STRICT = join(import.meta.dirname, '../..', 'packages/teeth/strict-test-assert.ts');
 const HEAD = "import { after, test } from 'node:test'; import assert from 'node:assert'; void after;\n";
 const RED = "test('hidden', () => { assert.equal(1, 2); });\n";
 const EARLY: Readonly<Record<string, string>> = {
@@ -25,7 +27,7 @@ const WHOLE: Readonly<Record<string, string>> = {
 };
 const files = (of: Readonly<Record<string, string>>): string[] => Object.keys(of).map((n) => `t/${n}.test.ts`);
 const strict = (cwd: string, args: readonly string[]): Promise<{ code: number; err: string }> => new Promise((done) => {
-  execFile(process.execPath, [join(import.meta.dirname, 'strict-test-assert.ts'), ...args], { cwd }, (e, _out, err) => {
+  execFile(process.execPath, [STRICT, ...args], { cwd }, (e, _out, err) => {
     done({ code: e === null ? 0 : Number(e.code), err });
   });
 });
