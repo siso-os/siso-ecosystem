@@ -86,6 +86,7 @@ export async function toRead(cwd: string, args: readonly string[]): Promise<ToRe
   try {
     const asks = files.filter((f) => CODE.test(f)).map((path) => ({ path, kind: 'source', has: 'o' }));
     const said = await pass({ root: cwd, asks, spec: NO_WORDS, rules: folder.dir });
-    return { words, files: files.filter((f) => (CODE.test(f) ? !said.get(f)?.sg : HTML.test(f) || named.has(f))), of: files.length };
+    const silent = (f: string): boolean => { const s = said.get(f); return s?.sg === true && !s.hits && !s.remark; };
+    return { words, files: files.filter((f) => (CODE.test(f) ? !silent(f) : HTML.test(f) || named.has(f))), of: files.length };
   } catch (e) { return { why: e instanceof Error ? e.message : String(e) }; } finally { folder.done(); }
 }

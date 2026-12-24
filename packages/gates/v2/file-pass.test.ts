@@ -51,7 +51,8 @@ test('a message or a note with a name to fill in is ast-grep\'s to word; a dolla
   const at = async (words: string): Promise<readonly [readonly string[], number]> => {
     const rules = folder(t);
     writeFileSync(join(rules, 'made-up.yml'), good + words);
-    const { astGrep, worded } = await passOver({ 'a.ts': 'export const a = "one";\n', 'b.ts': 'export const b = 1;\n' }, { ruleDirs: [...astGrepRules.dirs, rules] });
+    const files = { 'a.ts': 'export const a = "one";\n', 'b.ts': 'export const b = 1;\n' };
+    const { astGrep, worded } = await passOver(files, { ruleDirs: [...astGrepRules.dirs, rules] });
     return [astGrep, worded.length];
   };
   for (const words of ['message: it says $A\n', 'message: it says $_A\n', 'message: all of $$$A\n', 'message: x\nnote: it says $A\n']) {

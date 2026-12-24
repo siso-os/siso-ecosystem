@@ -30,7 +30,9 @@ export interface Said extends Told {
   readonly hooks?: true; readonly lexer?: number; readonly numbers?: true;
   /** Comment lines that waive something. */ readonly waivers?: readonly (readonly [number, string])[];
   /** Line, and which live host. */ readonly live?: readonly (readonly [number, number])[];
-  /** Read whole: ast-grep says `hits` of it and no more, and oxlint (`ox`) nothing. */ readonly hits?: readonly Hit[]; readonly sg?: true; readonly ox?: true;
+  /** Read whole: ast-grep says `hits` of it and no more, and oxlint (`ox`) nothing. */ readonly hits?: readonly Hit[];
+  /** ast-grep also has something to say of an ast-grep-ignore comment. */ readonly remark?: true;
+  readonly sg?: true; readonly ox?: true;
 }
 const isSaid = (v: unknown): v is Said => isRecord(v) && typeof v['path'] === 'string';
 
