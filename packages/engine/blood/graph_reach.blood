@@ -10,7 +10,7 @@ struct Pack { name: str, dir: str, exports: Vec<(str, str)> }
 
 /// `from` and `spec` are places in `nodes` and `specs`; `to` is one in `nodes`, or past its end one in `others`.
 @derive(Copy)
-struct Edge { from: u32, to: u32, kind: u8, line: u32, spec: u32, other: bool }
+struct Edge { from: u32, to: u32, kind: u8, line: u32, spec: u32, other: bool, idle: bool }
 
 pub struct Graph { nodes: Vec<str>, others: Vec<str>, specs: Vec<str>, edges: Vec<Edge>, broken: Vec<(u32, u32, u32)>, opaque: Vec<(u32, u32)>, sizes: Vec<u32> }
 
@@ -207,7 +207,7 @@ fn one_node(k: Disk, r: Refs, i: u32, packs: Vec<Pack>, owner: std.Map<str, u64>
             .File { path } => {
                 let mine = is_module(path)
                 let to = if mine { place(path, mut at, mut g.nodes) } else { place(path, mut other, mut g.others) }
-                g.edges.push(Edge { from: i, to, kind: x.kind, line: x.line, spec: place(x.spec, mut named, mut g.specs), other: !mine })
+                g.edges.push(Edge { from: i, to, kind: x.kind, line: x.line, spec: place(x.spec, mut named, mut g.specs), other: !mine, idle: x.idle })
             }
         }
     }
@@ -237,7 +237,7 @@ fn numbers_json(name: str, l: Vec<u32>, mut o: std.bytes.Bytes) {
     o.push_byte(']')
 }
 
-/// One line of JSON. `edges` is from, to, kind, line, spec for each; `broken` from, spec, line; `opaque` from, line; `sizes` one a node.
+/// One line of JSON. `edges` is from, to, kind, line, spec for each, 8 more on the kind of an idle one; `broken` from, spec, line; `opaque` from, line; `sizes` one a node.
 pub fn graph_json(g: Graph) -> Vec<u8> {
     let o = std.bytes.Bytes.with_capacity(2000000)
     o.push_byte('{')
@@ -246,7 +246,7 @@ pub fn graph_json(g: Graph) -> Vec<u8> {
     names_json("specs", g.specs, mut o)
     let e: Vec<u32> = []
     let n = g.nodes.len().to_u32()
-    for x in g.edges { e.push(x.from); e.push(if x.other { n + x.to } else { x.to }); e.push(x.kind.to_u32()); e.push(x.line); e.push(x.spec) }
+    for x in g.edges { e.push(x.from); e.push(if x.other { n + x.to } else { x.to }); e.push(x.kind.to_u32() + (if x.idle { 8 } else { 0 })); e.push(x.line); e.push(x.spec) }
     numbers_json("edges", e, mut o)
     let b: Vec<u32> = []
     for (from, spec, line) in g.broken { b.push(from); b.push(spec); b.push(line) }

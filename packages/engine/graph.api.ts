@@ -5,7 +5,8 @@ import { spawnSync } from 'node:child_process';
 import { isRecord, parseJson } from '../contract/contract.api.ts';
 
 const KINDS = ['static', 'type', 'reexport', 'reexport-type', 'dynamic', 'url'] as const;
-export interface ModuleEdge { readonly from: string; readonly to: string; readonly kind: (typeof KINDS)[number]; readonly spec: string; readonly line: number }
+/** `idle`: a static import of names of which the file uses none, or that are all types. */
+export interface ModuleEdge { readonly from: string; readonly to: string; readonly kind: (typeof KINDS)[number]; readonly spec: string; readonly line: number; readonly idle: boolean }
 export interface ModuleSpot { readonly from: string; readonly spec: string; readonly line: number }
 /** `broken`: imports that mean no file. `opaque`: import() of something that is not a plain string. `sizes`: lines that hold code, by file. */
 export interface ModuleGraph {
@@ -31,7 +32,8 @@ export function readGraph(text: string): ModuleGraph {
   if (lines.length !== nodes.length) throw new Error('the program gave no module graph');
   const edges: ModuleEdge[] = [], broken: ModuleSpot[] = [], opaque: ModuleSpot[] = [];
   for (let i = 0; i < e.length; i += 5) {
-    edges.push({ from: name(e[i]), to: name(e[i + 1]), kind: KINDS[e[i + 2] ?? 0] ?? 'static', line: e[i + 3] ?? 0, spec: spec(e[i + 4]) });
+    const kind = e[i + 2] ?? 0;
+    edges.push({ from: name(e[i]), to: name(e[i + 1]), kind: KINDS[kind % 8] ?? 'static', idle: kind > 7, line: e[i + 3] ?? 0, spec: spec(e[i + 4]) });
   }
   for (let i = 0; i < b.length; i += 3) broken.push({ from: name(b[i]), spec: spec(b[i + 1]), line: b[i + 2] ?? 0 });
   for (let i = 0; i < o.length; i += 2) opaque.push({ from: name(o[i]), spec: '<non-literal import()>', line: o[i + 1] ?? 0 });

@@ -29,7 +29,7 @@ fn new_tree(name: str) -> GraphTree { GraphTree { name: name.clone(), files: std
 
 fn same_refs(a: Refs, b: Refs) -> bool {
     if a.size != b.size || a.refs.len() != b.refs.len() || a.opaque.view_of() != b.opaque.view_of() { return false }
-    for i in 0..a.refs.len() { if a.refs[i].kind != b.refs[i].kind || a.refs[i].line != b.refs[i].line || a.refs[i].spec != b.refs[i].spec { return false } }
+    for i in 0..a.refs.len() { if a.refs[i].kind != b.refs[i].kind || a.refs[i].line != b.refs[i].line || a.refs[i].idle != b.refs[i].idle || a.refs[i].spec != b.refs[i].spec { return false } }
     true
 }
 

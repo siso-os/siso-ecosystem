@@ -6,11 +6,11 @@ import { test } from 'node:test';
 import { moduleGraph, readGraph } from './graph.api.ts';
 
 const TEXT = JSON.stringify({ nodes: ['a.ts', 'b.ts'], others: ['c.json'], specs: ['./b.ts', './c.json', './gone.ts'],
-  edges: [0, 1, 3, 7, 0, 1, 2, 0, 1, 1], broken: [1, 2, 9, 0, 2, 4], opaque: [0, 12, 1, 13], sizes: [5, 0] });
+  edges: [0, 1, 3, 7, 0, 1, 2, 8, 1, 1], broken: [1, 2, 9, 0, 2, 4], opaque: [0, 12, 1, 13], sizes: [5, 0] });
 const GRAPH = {
   files: ['a.ts', 'b.ts'],
-  edges: [{ from: 'a.ts', to: 'b.ts', kind: 'reexport-type', line: 7, spec: './b.ts' },
-    { from: 'b.ts', to: 'c.json', kind: 'static', line: 1, spec: './c.json' }],
+  edges: [{ from: 'a.ts', to: 'b.ts', kind: 'reexport-type', idle: false, line: 7, spec: './b.ts' },
+    { from: 'b.ts', to: 'c.json', kind: 'static', idle: true, line: 1, spec: './c.json' }],
   broken: [{ from: 'b.ts', spec: './gone.ts', line: 9 }, { from: 'a.ts', spec: './gone.ts', line: 4 }],
   opaque: [{ from: 'a.ts', spec: '<non-literal import()>', line: 12 }, { from: 'b.ts', spec: '<non-literal import()>', line: 13 }],
   sizes: new Map([['a.ts', 5], ['b.ts', 0]]),

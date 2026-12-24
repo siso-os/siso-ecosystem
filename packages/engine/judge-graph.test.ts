@@ -11,9 +11,9 @@ import { moduleGraph, type ModuleGraph } from './graph.api.ts';
 
 /** One way to name a module in code, and the kind it is; null: it names none. `!`: the program cannot follow it. */
 const FORMS: readonly (readonly [string, string | null])[] = [
-  ["import { a, type B } from 'X';", 'static'], ["import 'X';", 'static'], ["import type from 'X';", 'static'], ['import * as n from "X";', 'static'],
-  ["import {\n  a,\n  b,\n} from 'X';", 'static'], ["import type { A } from 'X';", 'type'], ["import type A from 'X';", 'type'],
-  ["import j from 'X' with { type: 'json' };", 'static'], ["export * from 'X';", 'reexport'], ["export * as q from 'X';", 'reexport'],
+  ["import { i1, type I2 } from 'X';", 'static'], ["import 'X';", 'static'], ["import type from 'X';", 'static'], ['import * as i3 from "X";', 'static'],
+  ["import {\n  i4,\n  x as i5,\n} from 'X';", 'static'], ["import type { A } from 'X';", 'type'], ["import type A from 'X';", 'type'],
+  ["import i6 from 'X' with { type: 'json' };", 'static'], ["export * from 'X';", 'reexport'], ["export * as q from 'X';", 'reexport'],
   ["export { a as b } from 'X';", 'reexport'], ["export type { C } from 'X';", 'reexport-type'], ["export type * from 'X';", 'reexport-type'],
   ["const d = await import('X');", 'dynamic'], ["import('X').then((m) => m.a);", 'dynamic'], ['void import(`X`);', 'dynamic'],
   ["type E = typeof import('X');", 'type'], ["type F = import('X').G<string>;", 'type'], ["new URL('X', import.meta.url);", 'url'],
@@ -21,6 +21,8 @@ const FORMS: readonly (readonly [string, string | null])[] = [
   ["// import 'X';", null], ["/* export * from 'X'; */", null], ['const s = "import \'X\'";', null], ["const t = `\n import 'X' ${1}`;", null],
   ["const r = /import 'X'/;".replace('X', 'x'), null], ["other.import('X');", null], ["new URL('X', base);", null], ["export const from = 'X';", null],
 ];
+/** The imports of names that nothing in the tree uses: every one without a use on its own line. */
+const IDLE: ReadonlySet<number> = new Set(FORMS.flatMap(([code], i) => (/^import (?!type (?:\{|A)|')/.test(code) && !code.includes('used(') ? [i] : [])));
 interface Item { form: number; spec: string; to: string | null | undefined }
 type Model = Map<string, Item[]>;
 const PACK = {
@@ -54,14 +56,14 @@ function truth(m: Model): string[] {
       if (kind === null || (kind === 'url' && !/^\.\.?\/.*\.(?:tsx?|mts)$/.test(spec))) continue;
       if (kind === '!') out.push(`opaque ${at}`);
       else if (to === null || (to !== undefined && !m.has(to))) out.push(`broken ${at} ${spec}`);
-      else if (to !== undefined) out.push(`${kind} ${at} ${spec} -> ${to}`);
+      else if (to !== undefined) out.push(`${kind}${IDLE.has(form) ? ' idle' : ''} ${at} ${spec} -> ${to}`);
     }
     out.push(`file ${file} ${size}`);
   }
   return out.toSorted();
 }
 
-const rows = (g: ModuleGraph): string[] => [...g.files.map((f) => `file ${f} ${g.sizes.get(f)}`), ...g.edges.map((e) => `${e.kind} ${e.from}:${e.line} ${e.spec} -> ${e.to}`),
+const rows = (g: ModuleGraph): string[] => [...g.files.map((f) => `file ${f} ${g.sizes.get(f)}`), ...g.edges.map((e) => `${e.kind}${e.idle ? ' idle' : ''} ${e.from}:${e.line} ${e.spec} -> ${e.to}`),
   ...g.broken.map((b) => `broken ${b.from}:${b.line} ${b.spec}`), ...g.opaque.map((o) => `opaque ${o.from}:${o.line}`)].toSorted();
 
 type Answer = (root: string, m: Model) => readonly string[];
