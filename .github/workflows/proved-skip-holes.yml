@@ -1,0 +1,29 @@
+# Only on this branch: the planted cases, old recorder and new, on GitHub's own Linux.
+name: proved-skip-holes
+on:
+  push:
+    branches: [proved-skip-holes]
+permissions:
+  contents: read
+concurrency:
+  group: proved-skip-holes
+  cancel-in-progress: true
+jobs:
+  holes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        rule: [old, new]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version: 24.22.3 }
+      - run: |
+          D=$HOME/ps; mkdir -p $D; cd packages/proved-skip; uname -r
+          gcc -O2 -Wall -o $D/rec-new recorder.c; gcc -O2 -w -o $D/rec-old holes/old-recorder.c; gcc -O2 -static -o $D/clock-raw holes/clock-raw.c; gcc -O3 -pthread -o $D/fnv holes/fnv.c
+          sudo mkdir -p /opt/h; sudo chown "$(id -u)" /opt/h; time timeout 300 $D/fnv | head -1 > $D/pair; cat $D/pair
+          time node holes/holes.mjs ${{ matrix.rule }} $D/rec-${{ matrix.rule }} $D
