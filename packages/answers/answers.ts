@@ -188,6 +188,9 @@ export interface Verdict {
   readonly line: number;
   readonly refused?: string;
   readonly fresh?: true;
+  /** It was there, and is not any more. */ readonly gone?: true;
+  /** The file it stood in before, when a function of this name left one file and came into another. */ readonly from?: string;
+  /** Changed code that is no function at the top of a file and that no function here uses: nothing was run. */ readonly unseen?: string;
   readonly said?: Said;
   readonly inputs?: readonly string[];
   readonly note?: string;
@@ -230,6 +233,66 @@ function inputsOf(t: typeof ts, s: Pick<Side, 'reach' | 'program'>, u: Unit): Sh
   });
 }
 
+/** Everything `u` uses, itself included. */
+function closure(u: Unit, into: Set<Unit>): void {
+  if (into.has(u)) return;
+  into.add(u);
+  for (const v of u.uses.keys()) closure(v, into);
+}
+
+/** What left one file and came into another under the same name, when only one did each. */
+function movedOf(old: ReadonlyMap<string, Unit>, neu: ReadonlyMap<string, Unit>): Map<Unit, Unit> {
+  const alone = (from: ReadonlyMap<string, Unit>, other: ReadonlyMap<string, Unit>): Map<string, Unit | undefined> => {
+    const by = new Map<string, Unit | undefined>();
+    for (const [key, u] of from) if (!other.has(key)) by.set(u.name, by.has(u.name) ? undefined : u);
+    return by;
+  };
+  const left = alone(old, neu),
+    out = new Map<Unit, Unit>();
+  for (const [name, b] of alone(neu, old)) {
+    const a = left.get(name);
+    if (a && b && a.kind === b.kind) out.set(b, a);
+  }
+  return out;
+}
+
+/** What went, and what changed without being part of a function that was looked at. Never left unsaid. */
+function unseenOf(
+  t: typeof ts,
+  repo: string,
+  files: readonly string[],
+  old: Side,
+  neu: Side,
+  moved: ReadonlyMap<Unit, Unit>,
+  looked: ReadonlySet<Unit>,
+  own: (u: Unit) => string,
+): Verdict[] {
+  const out: Verdict[] = [],
+    came = new Set(moved.values());
+  for (const [key, a] of old.of) {
+    if (!neu.of.has(key) && !came.has(a) && a.kind === 'function') out.push({ file: a.file, name: a.name, line: a.line, gone: true });
+  }
+  for (const [key, b] of neu.of) {
+    if (b.kind === 'function' && !(old.of.get(key) && old.of.get(key)?.kind !== 'function')) continue;
+    const a = old.of.get(key) ?? moved.get(b);
+    if (looked.has(b) || (a && own(a) === own(b))) continue;
+    out.push({ file: b.file, name: b.name, line: b.line, unseen: `${t.isClassLike(b.at) ? 'a class' : 'a value'}, ${a ? 'changed' : 'new'}` });
+  }
+  for (const f of files) {
+    const [before, after] = [old, neu].map((x) => x.program.getSourceFile(join(repo, f))).map((sf) => (sf ? outside(t, sf) : ''));
+    if (after && after !== before) out.push({ file: f, name: '(top of the file)', line: 1, unseen: 'code that runs when the file is loaded, changed' });
+  }
+  return out;
+}
+
+/** The statements of a file that declare nothing. */
+function outside(t: typeof ts, sf: ts.SourceFile): string {
+  return sf.statements
+    .filter((x) => t.isExpressionStatement(x) || t.isIfStatement(x) || t.isForOfStatement(x) || t.isTryStatement(x) || t.isBlock(x))
+    .map((x) => x.getText(sf))
+    .join('\n');
+}
+
 /** What each changed function of `files` says now, against what it said. `only` names functions; empty means all. */
 export async function answers(
   t: typeof ts,
@@ -261,11 +324,14 @@ export async function answers(
     go(u);
     return parts.toSorted().join('\n');
   };
+  const moved = movedOf(old.of, neu.of),
+    looked = new Set<Unit>();
   for (const [key, b] of neu.of) {
-    const a = old.of.get(key);
+    const a = old.of.get(key) ?? moved.get(b);
     if (b.kind !== 'function' || (a && a.kind !== 'function')) continue;
     if (how.only?.size && !how.only.has(key) && !how.only.has(b.name)) continue;
-    const at = { file: b.file, name: b.name, line: b.line };
+    for (const u of [a, b]) if (u) closure(u, looked);
+    const at = { file: b.file, name: b.name, line: b.line, ...(a && a.file !== b.file ? { from: a.file } : {}) };
     if (!a) {
       out.push({ ...at, fresh: true });
       continue;
@@ -331,6 +397,7 @@ export async function answers(
       out.push({ ...at, refused: e.message });
     }
   }
+  if (!how.only?.size) out.push(...unseenOf(t, repo, files, old, neu, moved, looked, own));
   // As many at once as this machine has processors to spare.
   const spare = Math.max(1, Math.min(8, Math.floor(availableParallelism() - (loadavg()[0] ?? 0))));
   return mapBounded(out, spare, (v) => (typeof v === 'function' ? v() : Promise.resolve(v)));
@@ -338,7 +405,9 @@ export async function answers(
 
 const n = (x: number): string => x.toLocaleString('en-US');
 export function tell(v: Verdict): string {
-  const at = `${v.file}:${v.line} ${v.name}`;
+  const at = `${v.file}:${v.line} ${v.name}${v.from ? ` (from ${v.from})` : ''}`;
+  if (v.gone) return `gone     ${at}`;
+  if (v.unseen) return `unseen   ${at}: ${v.unseen}, nothing was run`;
   if (v.fresh) return `new      ${at}: no older one to compare it with`;
   if (v.refused) return `refused  ${at}\n    ${v.refused}`;
   const s = v.said;
@@ -408,7 +477,7 @@ export async function answersMain(argv: readonly string[], cwd = process.cwd()):
     );
     let files = named.map((a) => relative(repo, resolve(cwd, a.replace(/(\.tsx?):.*$/, '$1'))));
     if (!files.length) {
-      const d = git(repo, 'diff', '--name-only', '--diff-filter=M', start, ...(to ? [to] : []), '--', '*.ts');
+      const d = git(repo, 'diff', '--name-only', '--no-renames', '--diff-filter=AMD', start, ...(to ? [to] : []), '--', '*.ts');
       if (d.status !== 0) throw new Error(d.stderr.trim());
       files = d.stdout.split('\n').filter((f) => f && !/\.d\.ts$|\.(test|spec|nightly|integration)\.ts$|(^|\/)fixtures\//.test(f));
     }
@@ -419,13 +488,15 @@ export async function answersMain(argv: readonly string[], cwd = process.cwd()):
     const changed = found.filter((v) => (v.said?.changed ?? 0) > 0 || v.said?.hung).length,
       refused = found.filter((v) => v.refused || v.said?.broken).length,
       fresh = found.filter((v) => v.fresh).length,
+      gone = found.filter((v) => v.gone).length,
+      unseen = found.filter((v) => v.unseen).length,
       untried = found.filter((v) => v.said && !v.said.changed && !v.said.hung && !v.said.broken && v.said.reached === 0).length;
     if (json) process.stdout.write(`${JSON.stringify(found)}\n`);
     else {
       for (const v of found) process.stdout.write(`${tell(v)}\n`);
       process.stdout.write(
-        `answers: ${changed} changed, ${found.length - changed - refused - untried - fresh} the same as far as tried, ` +
-          `${untried} never came to the change, ${refused} refused, ${fresh} new, ` +
+        `answers: ${changed} changed, ${found.length - changed - refused - untried - fresh - gone - unseen} the same as far as tried, ` +
+          `${untried} never came to the change, ${refused} refused, ${fresh} new, ${gone} gone, ${unseen} unseen, ` +
           `${files.length} files, ${((performance.now() - t0) / 1000).toFixed(1)} s\n`,
       );
     }
