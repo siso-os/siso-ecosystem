@@ -124,13 +124,11 @@ fn given(c: [u8], k: u64) -> Option<(u64, u64)> {
 
 fn graph_facts(s: [u8], c: [u8], l: Lines, mut o: std.bytes.Bytes) {
     let n: u64 = 0
-    let module = false
     for (kw, t) in takes(s) {
         if c[kw] != s[kw] { continue }
         let name = s[t.name.0..t.name.1]
         if s[t.name.0 - 1] == '`' && has_word(name, "$${") { continue }
         let clause = s[t.clause.0..t.clause.1]
-        if is(name, "module") || is(name, "node:module") { module = true }
         o.push_str(if n == 0 { ",\"takes\":[[" } else { ",[" })
         n += 1
         json_text(std.text.from_utf8_lossy(name), mut o)
@@ -155,5 +153,6 @@ fn graph_facts(s: [u8], c: [u8], l: Lines, mut o: std.bytes.Bytes) {
     for i in plain { gives.push(("default", i)) }
     for i in 0..gives.len() { o.push_str(if i == 0 { ",\"gives\":[[" } else { ",[" }); json_text(gives[i].0, mut o); o.push_str(",${gives[i].1}]") }
     if gives.len() > 0 { o.push_byte(']') }
-    if module && has_word(s, "register") { o.push_str(",\"hooks\":true") }
+    // JavaScript reads the call itself: this only has to name every file that may have one, broken ones too.
+    if has_word(s, "register") && (has_word(s, "module'") || has_word(s, "module\"")) { o.push_str(",\"hooks\":true") }
 }

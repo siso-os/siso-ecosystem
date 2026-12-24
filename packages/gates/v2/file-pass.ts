@@ -53,7 +53,8 @@ function analysisOf(inp: FilePassInput, file: string, s: Said): FileAnalysis {
   const jsFindings: Finding[] = (s.rules ?? []).map(({ rule, line, detail }) => ({ gate: `v2/${rule.split('/', 1)[0] ?? ''}`, rule, file, line,
     severity: 'error', kind: 'safety', see: RULES_AT, message: detail, fix: FIXES[rule] ?? detail }));
   for (const [line, host] of s.live ?? []) jsFindings.push({ gate: 'v2/live', rule: 'live/host-literal', file, line, severity: 'error', kind: 'safety',
-    see: 'packages/gates/v2/file-pass.ts', message: `the LIVE host ${inp.liveHosts[host] ?? ''} is written into ${file}; one run of this code reaches production.`,
+    see: 'packages/gates/v2/file-pass.ts',
+    message: `the LIVE host ${inp.liveHosts[host] ?? ''} is written into ${file}; one run of this code reaches production.`,
     fix: 'point code and tests at DEV or a local fake; LIVE hosts live only in gates.config.json liveHosts or $SISO_LIVE_HOSTS.' });
   if (s.numbers) for (const d of lintText(text(), file, [])) jsFindings.push({ gate: 'v2/docs', rule: 'docs/unsourced-number', file, line: d.line,
     severity: 'error', kind: 'rewrite', see: 'packages/scan/unsourced.ts', message: `${d.message} ("${d.claim}")`,
@@ -61,7 +62,8 @@ function analysisOf(inp: FilePassInput, file: string, s: Said): FileAnalysis {
   const lines: string[] = []; // the waivers on their own lines, and nothing between them
   for (const [n, line] of s.waivers ?? []) lines[n - 1] = line;
   const ex = scanExemptions(file, Array.from(lines, (l) => l ?? '').join('\n'), inp.today);
-  return { file, jsFindings, exemptions: ex.valid, exemptionFindings: ex.findings, graph: CODE.test(file) ? graphOf(text, file, s) : null, lexJsLine: s.lexer ?? 0 };
+  return { file, jsFindings, exemptions: ex.valid, exemptionFindings: ex.findings,
+    graph: CODE.test(file) ? graphOf(text, file, s) : null, lexJsLine: s.lexer ?? 0 };
 }
 
 type Scan = { readonly asks: readonly Ask[]; readonly spec: ScanSpec };

@@ -135,7 +135,8 @@ test('oxlint gets only the six rules of these gates, or the whole config when th
   assert.notEqual(changed({}), null)
   assert.notEqual(changed({ overrides: [{ files: ['a.ts'], rules: { eqeqeq: 'off' } }] }), null)
   for (const more of [{ settings: {} }, { rules: {} }, { overrides: 'x' }, { overrides: ['x'] }, { overrides: [{ files: ['a.ts'] }] },
-    { overrides: [{ files: ['a.ts'], rules: { 'typescript/no-explicit-any': 'off' } }] }, { overrides: [{ files: ['a.ts'], rules: { 'eslint/default-case': 'off' } }] }]) {
+    { overrides: [{ files: ['a.ts'], rules: { 'typescript/no-explicit-any': 'off' } }] },
+    { overrides: [{ files: ['a.ts'], rules: { 'eslint/default-case': 'off' } }] }]) {
     assert.equal(changed(more), null, JSON.stringify(more))
   }
 })

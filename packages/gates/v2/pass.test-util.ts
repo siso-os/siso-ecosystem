@@ -14,7 +14,8 @@ export async function withFiles<T>(files: Readonly<Record<string, string>>, use:
   } finally { rmSync(repo, { recursive: true, force: true }); }
 }
 export const passOver = (files: Readonly<Record<string, string>>, more: Partial<FilePassInput> = {}): Promise<FilePass> =>
-  withFiles(files, (repo) => passFiles({ repo, files: Object.keys(files), today: '2026-12-10', liveHosts: [], layers: null, ruleDirs: astGrepRules.dirs, ...more }));
+  withFiles(files, (repo) => passFiles({ repo, files: Object.keys(files), today: '2026-12-10', liveHosts: [], layers: null,
+    ruleDirs: astGrepRules.dirs, ...more }));
 export async function graphOfFiles(files: Readonly<Record<string, string>>): Promise<Graph> {
   const { files: said } = await passOver(files), facts = new Map(said.map((a) => [a.file, a.graph]));
   return buildGraphFromFacts('/nonexistent', Object.keys(files), (f) => facts.get(f) ?? { imports: [], exports: [] });

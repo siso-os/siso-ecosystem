@@ -37,7 +37,8 @@ export const NO_WORDS: ScanSpec = {
   flaky: { fakeClockMarkers: [], sleepMinMs: 0 }, secrets: { allowMarker: '\0', realCreators: null },
 };
 /** `workerRole` and `aria-role` are no authorization. */
-const NOT_AUTH = ['worker', 'node', 'replica', 'cluster', 'host', 'pod', 'relay', 'aria', 'slot', 'html', 'dom', 'element', 'button', 'input', 'server', 'broker', 'peer'];
+const NOT_AUTH = ['worker', 'node', 'replica', 'cluster', 'host', 'pod', 'relay', 'aria', 'slot', 'html', 'dom',
+  'element', 'button', 'input', 'server', 'broker', 'peer'];
 /** Bits a character: 24 of base64 carry at most 4.58 and hex at most 4, so a floor above those sees neither. */
 const SECRET_BITS = 3.5;
 const lower = (words: readonly string[]): string[] => words.map((w) => w.toLowerCase());
@@ -52,7 +53,8 @@ function wordsFor(spec: ScanSpec, hosts: readonly string[], rules: string): unkn
     bundle_bytes: spec.bundleBytes, max_text_bytes: spec.maxTextBytes, sleep_min_ms: flaky.sleepMinMs, fake_clocks: flaky.fakeClockMarkers,
     money: money.words, not_amount: money.notAmountWords, money_marker: money.exemptMarker,
     role_words: lower(roles.identifierWords), role_names: lower(roles.names), role_calls: roles.calls, role_is: flags,
-    role_hints: [...new Set([...roles.identifierWords, ...roles.calls, ...flags].flatMap(cases))], role_marker: roles.exemptMarker, role_not: NOT_AUTH, secret_bits: SECRET_BITS,
+    role_hints: [...new Set([...roles.identifierWords, ...roles.calls, ...flags].flatMap(cases))],
+    role_marker: roles.exemptMarker, role_not: NOT_AUTH, secret_bits: SECRET_BITS,
     secret_marker: secrets.allowMarker, creator_salt: secrets.realCreators?.salt ?? '', creators: secrets.realCreators?.hashes ?? [],
     creators_everywhere: secrets.realCreators?.allFiles === true,
     claims: claims.map((c) => requiredRuns(c.wrong) ?? []), loose: claims.map((c) => loose(c.wrong)), hosts: lower(hosts), rules,

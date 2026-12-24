@@ -25,17 +25,6 @@ test('loadedFrom follows imports that run, not types, and each graph has its own
   assert.deepEqual([...loadedFrom(one, ['c', 'not-a-file'])], ['c']);
 });
 
-test('loadedFrom follows imports that run, not types, and each graph has its own answer', () => {
-  const graph = (...edges: [string, string, boolean?][]): Graph => ({
-    exports: new Map(['a', 'b', 'c', 'd'].map((f) => [f, new Map<string, number>()])),
-    edges: edges.map(([from, to, typeOnly = false]) => ({ from, to, line: 1, names: [], star: false, typeOnly })),
-  });
-  const one = graph(['a', 'b'], ['a', 'c'], ['c', 'd', true]), other = graph(['a', 'd']);
-  assert.deepEqual([...loadedFrom(one, ['a'])], ['a', 'b', 'c']);
-  assert.deepEqual([...loadedFrom(other, ['a'])], ['a', 'd']);
-  assert.deepEqual([...loadedFrom(one, ['c', 'not-a-file'])], ['c']);
-});
-
 test("register() from node:module imports the hook file its first argument spells, for Node's initialize, resolve and load", async () => {
   const url = "import { register } from 'node:module';\nregister(pathToFileURL(join(import.meta.dirname, 'hooks.ts')).href, pathToFileURL('./'));\n";
   assert.deepEqual(await imports(url), ['node:module:1:register:named', `./hooks.ts:2:${HOOK_NAMES}:named`]);

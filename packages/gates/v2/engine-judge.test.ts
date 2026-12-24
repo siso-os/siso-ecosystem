@@ -46,7 +46,10 @@ async function engineReport(repo: string): Promise<string> {
     return e['stdout'];
   } finally { rules.done(); }
 }
-interface Judged { readonly plain: Set<string>; readonly unread: Set<string>; readonly clean: Set<string>; readonly ox: readonly Finding[]; readonly oxClean: Set<string> }
+interface Judged {
+  readonly plain: Set<string>; readonly unread: Set<string>; readonly clean: Set<string>;
+  readonly ox: readonly Finding[]; readonly oxClean: Set<string>;
+}
 /** Both over the whole tree. Where the engine could not read a file it says so and ast-grep reads it: those have nothing to compare. */
 async function both(repo: string): Promise<Judged> {
   const files = codeOf(repo), told = (await engineReport(repo)).split('\n').map((l) => /^(\S+) (.+):(\d+) (\S+) /.exec(l)).filter((m) => m !== null);
@@ -124,7 +127,8 @@ test('this tree: plain ast-grep and oxlint over every file say what the engine s
 });
 
 test('a thousand planted mistakes, every rule, in odd places: none is missed', async (t) => {
-  const repo = mkdtempSync(join(tmpdir(), 'engine-judge-')), all = [...mistakes(), ...OX.map(([rule, text]) => ({ rule, text }))], planted = new Map<string, { rule: string; place: string }>();
+  const repo = mkdtempSync(join(tmpdir(), 'engine-judge-')), all = [...mistakes(), ...OX.map(([rule, text]) => ({ rule, text }))];
+  const planted = new Map<string, { rule: string; place: string }>();
   t.after(() => { rmSync(repo, { recursive: true, force: true }); });
   const hosts = codeOf(TREE).filter((f) => /(?<!\.test)\.ts$/.test(f)).map((f) => join(TREE, f));
   let seed = 1224;
