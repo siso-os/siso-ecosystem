@@ -191,6 +191,15 @@ test('a function that moved to another file is asked against the one it was, and
   assert.deepEqual(same, [], 'the same text in another file is no news');
   const [v, ...more] = await run({ 'a.ts': f(7), 'b.ts': other }, { 'a.ts': '', 'b.ts': other + f(8) });
   assert.deepEqual([v?.from, (v?.said?.changed ?? 0) > 0, more.length], ['a.ts', true, 0]);
+  const [x, ...rest] = await answers(
+    t,
+    ROOT,
+    tree({ 'a/one.ts': f(7), 'a/two.ts': f(9) }),
+    tree({ 'b/one.ts': f(8), 'b/two.ts': f(9) }),
+    ['a/one.ts', 'a/two.ts', 'b/one.ts', 'b/two.ts'],
+    { ms: 300, seed: 5, hangMs: 1000, stopAtFirst: true },
+  );
+  assert.deepEqual([x?.from, (x?.said?.changed ?? 0) > 0, rest.length], ['a/one.ts', true, 0], 'two of one name, each to its own');
   const two = await run({ 'a.ts': f(7), 'b.ts': other }, { 'a.ts': '', 'b.ts': other + f(7).replace('rate', 'price') });
   assert.deepEqual(new Set(two.map((x) => `${x.name} ${x.fresh ? 'new' : x.gone ? 'gone' : 'run'}`)), new Set(['price new', 'rate gone']));
 });

@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { availableParallelism, loadavg } from 'node:os';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import type ts from 'typescript';
 import { mapBounded } from '../contract/contract.api.ts';
 import { compareApart, type Said } from './compare.ts';
@@ -240,18 +240,39 @@ function closure(u: Unit, into: Set<Unit>): void {
   for (const v of u.uses.keys()) closure(v, into);
 }
 
-/** What left one file and came into another under the same name, when only one did each. */
+/**
+ * What left one file and came into another under the same name. Where several did, first the one with the same text, then
+ * the one from a file of the same name; what is still in doubt stays apart, as gone and new.
+ */
 function movedOf(old: ReadonlyMap<string, Unit>, neu: ReadonlyMap<string, Unit>): Map<Unit, Unit> {
-  const alone = (from: ReadonlyMap<string, Unit>, other: ReadonlyMap<string, Unit>): Map<string, Unit | undefined> => {
-    const by = new Map<string, Unit | undefined>();
-    for (const [key, u] of from) if (!other.has(key)) by.set(u.name, by.has(u.name) ? undefined : u);
+  const alone = (from: ReadonlyMap<string, Unit>, other: ReadonlyMap<string, Unit>): Map<string, Unit[]> => {
+    const by = new Map<string, Unit[]>();
+    for (const [key, u] of from) {
+      if (other.has(key)) continue;
+      const k = `${u.kind} ${u.name}`,
+        had = by.get(k);
+      if (had) had.push(u);
+      else by.set(k, [u]);
+    }
     return by;
   };
   const left = alone(old, neu),
     out = new Map<Unit, Unit>();
-  for (const [name, b] of alone(neu, old)) {
-    const a = left.get(name);
-    if (a && b && a.kind === b.kind) out.set(b, a);
+  for (const [k, came] of alone(neu, old)) {
+    const went = new Set(left.get(k) ?? []);
+    for (const like of [(u: Unit): string => u.at.getText(), (u: Unit): string => basename(u.file), (): string => '']) {
+      for (const b of came) {
+        if (out.has(b)) continue;
+        const mine = [...went].filter((a) => like(a) === like(b)),
+          rivals = came.filter((x) => !out.has(x) && like(x) === like(b));
+        const a = mine[0];
+        // The same text twice: which of them it was makes no difference to its own text.
+        if (!a || (mine.length !== rivals.length && mine.length > 1) || (mine.length > 1 && a.at.getText() !== b.at.getText())) continue;
+        if (rivals.length > mine.length) continue;
+        out.set(b, a);
+        went.delete(a);
+      }
+    }
   }
   return out;
 }
