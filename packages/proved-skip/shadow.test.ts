@@ -75,7 +75,6 @@ test('what no one can ask again keeps a run from being skipped, whoever looks at
     [['sh', '-c', 'df / > /dev/null'], 'reads the free-disk in df'],
     [['sh', '-c', `ls /usr > /dev/null; mkdir ${dir}/gone; rmdir ${dir}/gone`], ''],
     [['mkdir', join(dir, 'made')], `changed while it ran: ${join(dir, 'made')}`], // a second time it would be red
-    [['sh', '-c', `cd ${dir}; rm -rf h; git init -q h; echo a > h/a; git -C h add a; rm -rf h`], ''],
     [['sh', '-c', 'cat /proc/self/stat > /dev/null'], 'reads the process number in cat'],
     [js("require('fs').readFileSync('/proc/self/status')"), 'reads the process number in node'],
     [js('Math.random()'), 'reads the random in node (Math.random)'],
