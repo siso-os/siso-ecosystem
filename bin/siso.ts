@@ -7,7 +7,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const TOOLS: ReadonlySet<string> = new Set(['bench', 'disk', 'grade', 'vault', 'promote-gate', 'sync-meta', 'autoupdate']);
+const TOOLS: ReadonlySet<string> = new Set(['bench', 'disk', 'grade', 'vault', 'promote-gate', 'sync-meta', 'autoupdate', 'types']);
 const USAGE = 'usage: siso <new|check|map|ask|query|ctx|route|store|cockpit|agent-kit|adopt|reality|'
   + 'drills|pay-drill|repeat-drill|sign-in-drill|'
   + 'compound|every-input|fix|evolve|knowledge|try|deliver|test-fast|speed-audit|prove-fix|ci|connected|take-out|'

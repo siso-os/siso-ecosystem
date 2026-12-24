@@ -1,0 +1,54 @@
+# The builds of packages/live-types, made from ts-rust at a fixed commit, our patch and our crate. A pull request that touches them builds
+# them again on each kind of machine, holds each against Microsoft's compiler on this tree, and compares it with the pinned one. While the
+# source has moved on from the pin there is nothing to compare: the builds are kept as artifacts, for the release that the next pin names.
+name: live-types
+on:
+  pull_request:
+    paths: ['packages/live-types/**', 'bin/siso-types.ts', '.github/workflows/live-types.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - { on: ubuntu-24.04, machine: linux-x64, target: x86_64-unknown-linux-musl }
+          - { on: ubuntu-24.04-arm, machine: linux-arm64, target: aarch64-unknown-linux-musl }
+          - { on: macos-15, machine: darwin-arm64, target: aarch64-apple-darwin }
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 45
+    env:
+      TZ: UTC
+      RUSTUP_TOOLCHAIN: 1.95.0
+      MACHINE: ${{ matrix.machine }}
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.22.3
+      - run: npm ci --ignore-scripts
+      - name: Build
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
+          cp "$(bash packages/live-types/build.sh "$RUNNER_TEMP/ts-rust" "$TARGET")" "$RUNNER_TEMP/live-types-$MACHINE"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: live-types-${{ matrix.machine }}
+          path: ${{ runner.temp }}/live-types-${{ matrix.machine }}
+          if-no-files-found: error
+          retention-days: 7
+      - name: The same errors as Microsoft's compiler
+        run: |
+          MS="$PWD/node_modules/@typescript/typescript-$MACHINE/lib/tsc"
+          export MS
+          cp -R . "$RUNNER_TEMP/door" && cp -R . "$RUNNER_TEMP/random"
+          node packages/live-types/race/door.ts "$RUNNER_TEMP/live-types-$MACHINE" "$RUNNER_TEMP/door"
+          node packages/live-types/race/random.ts "$RUNNER_TEMP/live-types-$MACHINE" "$RUNNER_TEMP/random" "$GITHUB_RUN_ID" 40
+      - name: The pinned program is this build
+        run: node bin/siso-types.ts same "$RUNNER_TEMP/live-types-$MACHINE" "$MACHINE"

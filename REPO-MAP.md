@@ -16,7 +16,7 @@
 - `npm run docs` — `node packages/labs-gen/bin/siso-labs-gen.ts --repo . --out .out/docs`
 - `npm run radar` — `node packages/radar/bin/siso-radar-bench.ts`
 
-## Packages (49) — run `npm run ctx <pkg>` for full signatures
+## Packages (50) — run `npm run ctx <pkg>` for full signatures
 
 - **`agent-kit`** (`packages/agent-kit/index.ts`): agent-kit: homes for agents. spawn births one home from a template, store keeps one private stor
 - **`approvals`** (`packages/approvals/index.ts`): 2 ts files
@@ -50,6 +50,7 @@
 - **`knowledge`** (`packages/knowledge/index.ts`): SPDX-License-Identifier: MIT
 - **`labs-gen`** (`packages/labs-gen/`): 0 ts files
 - **`lint`** (`packages/lint/knip-cache.api.ts`): knip's cache keeps, for each file, where its imports lead, and drops that only when the file its
+- **`live-types`** (`packages/live-types/index.ts`): The live-types door: TypeScript's checker kept in memory, asked by a command (`siso types`). It 
 - **`one-pass`** (`packages/one-pass/index.ts`): The one-pass door: six walls (ast-grep's scan, mock-ratchet, shape, cache-lint, wiring-audit, gi
 - **`packs`** (`packages/packs/index.ts`): 7 ts files
 - **`radar`** (`packages/radar/license-deny.api.ts`): license-deny: the license and dead-package traps the industry-gold audit (IG-01..IG-10, 71 trap 
@@ -68,7 +69,7 @@
 - **`vaccines`** (`packages/vaccines/index.ts`): 7 ts files
 - **`vault`** (`packages/vault/index.ts`): The Immortal Vault's front door (Blueprint §3): check specs/, ingest audits as scar stubs, admit
 
-## CLIs (`bin/`, 43)
+## CLIs (`bin/`, 44)
 
 - `bin/log-extract.api.ts` — The door to siso-log-extract's pure extractor, for the agent hooks (.agents/hooks/tool-output-ca
 - `bin/siso-agent-exec.ts` — siso-agent-exec: run an agent's shell command where it cannot touch the enforcement plane or rea
@@ -110,6 +111,7 @@
 - `bin/siso-sync-meta.ts` — siso-sync-meta: regenerates BEDROCK-STATUS.json, corpus/corpus-index.json and REPO-MAP.md so non
 - `bin/siso-test.ts` — siso-test: verdict-cached test runner (packages/testloop). Exit: 0 green, 1 red, 2 usage.
 - `bin/siso-trace-compile.ts` — Compile a JSON {trace, inputs?} from stdin. Coverage must come from the trusted
+- `bin/siso-types.ts` — siso-types: the type errors of a project, from a checker that stays in memory (packages/live-typ
 - `bin/siso-unsourced-numbers.ts` — siso-unsourced-numbers: a plan or doc that claims a multiplier, a speed bound or a percentage mu
 - `bin/siso-vault.ts` — siso-vault: root shim; the CLI lives in packages/vault/bin/siso-vault.ts.
 - `bin/siso.ts` — siso: Unified 1-Command DX Entry Point (crisp verbs, listed in USAGE, + escape hatch `x <tool>`)
