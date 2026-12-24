@@ -52,7 +52,8 @@
     "packages/kit": "product",
     "packages/packs": "product",
     "packages/store": "product",
-    "packages/labs-gen": "shell"
+    "packages/labs-gen": "shell",
+    "packages/race": "engine"
   },
   "testsMayImportAnyLayer": true
 }

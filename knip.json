@@ -10,6 +10,7 @@
     "packages/deploy/{pull-deploy,release-gate,swarm-and-shadow}.ts!",
     "packages/teeth/{strict-test-assert,prove-anti-forge,supply-lock,workflow-credentials}.ts!",
     "packages/lint/oxlint-v22/refresh-known-rules.ts!",
+    "packages/race/serve.ts!",
     "packages/radar/collect-labs.ts!",
     "packages/bench/live-adapter.ts!",
     "packages/rewrite-gates/v22/bin/run-gates.ts!",
