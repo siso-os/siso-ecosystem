@@ -1,10 +1,11 @@
 // Planted-fault + real-catalog tests for the SISO Software Store ("SISO Blocks") engine.
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { together } from '../../test-support/together.ts';
 import { hireBlock, loadCatalog, resolveCatalogPath, searchBlocks, validateBlock, validateCatalog, validateRawCatalog } from './store.ts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -27,6 +28,23 @@ test('SISO Store validates real starter-25-blocks.json with 0 findings and hires
   const written = JSON.parse(readFileSync(join(dir, 'modules.json'), 'utf8')) as { schema: string; modules: Array<{ id: string }> };
   assert.equal(written.schema, 'siso.modules/2');
   assert.equal(written.modules[0]?.id, 'ledger');
+  assert.equal(hireBlock(cat, 'ledger').block, 'ledger@0.1.0', 'with nowhere to write, it only says what it would hire');
+});
+
+test('blocks hired at the same moment by separate processes are all in modules.json', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'siso-store-race-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const catPath = resolveCatalogPath(ROOT);
+  assert.ok(catPath);
+  const ids = loadCatalog(catPath).blocks.map((b) => b.id);
+  await together([0, 1, 2, 3].map((k) => ids.filter((_, i) => i % 4 === k)), `
+const { hireBlock, loadCatalog } = await import(${JSON.stringify(join(import.meta.dirname, 'store.ts'))});
+const cat = loadCatalog(${JSON.stringify(catPath)});
+await go();
+for (const id of process.argv.slice(1)) hireBlock(cat, id, 'twin', ${JSON.stringify(dir)});`);
+  const written = JSON.parse(readFileSync(join(dir, 'modules.json'), 'utf8')) as { modules: { id: string }[] };
+  assert.deepEqual(written.modules.map((m) => m.id).toSorted(), ids.toSorted());
+  assert.deepEqual(readdirSync(dir), ['modules.json']);
 });
 
 test('SISO Store PLANTED FAULTS: rejects bad license, float money, PII off client box, premature strangle, and /home paths', () => {

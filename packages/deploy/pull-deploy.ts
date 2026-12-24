@@ -19,13 +19,13 @@
 // restic restore drill and release workflow; each passes its validator before a file is written.
 import { execFile } from 'node:child_process'
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, sign as cryptoSign, timingSafeEqual, verify as cryptoVerify } from 'node:crypto'
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync, writeSync, realpathSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync, realpathSync } from 'node:fs'
 import { request as httpRequest } from 'node:http'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
 import { err, ok, type Parsed } from '../contract/index.ts'
-import { findSecrets, isRecord, parseStrictJson, redact, shape, unknownKeys, writeFileWhole } from '../contract/contract.api.ts'
+import { findSecrets, isRecord, parseStrictJson, redact, shape, takePidLock, unknownKeys, writeFileWhole } from '../contract/contract.api.ts'
 import { formatProbe, probeTool } from '../host/index.ts'
 import { RetryBudget, retry, withWideEvent, type WideEventRecord } from '../contract/reliability.api.ts'
 import { collectDir, packTarGz, readTarGz, TAR_LIMITS, unsafePath, writeEntries } from '../archive/index.ts'
@@ -393,25 +393,6 @@ export function checkConsistency(L: Layout, ledger: Ledger): string | null {
   return cur === want ? null : `current points at ${cur ?? 'nothing'} but the ledger says ${want}`
 }
 
-function acquireLock(path: string): Parsed<() => void> {
-  const take = (): Parsed<() => void> => {
-    const fd = openSync(path, 'wx', 0o600)
-    writeSync(fd, `${process.pid}\n`)
-    closeSync(fd)
-    return ok(() => { rmSync(path, { force: true }) })
-  }
-  try { return take() } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== 'EEXIST') return err(`cannot take ${path}: ${(e as Error).message}`)
-  }
-  let holder = Number.NaN
-  try { holder = Number.parseInt(readFileSync(path, 'utf8'), 10) } catch { holder = Number.NaN } // vanished: treat as stale
-  let alive = false
-  try { process.kill(holder, 0); alive = true } catch (e) { alive = (e as NodeJS.ErrnoException).code === 'EPERM' }
-  if (Number.isSafeInteger(holder) && holder > 0 && alive) return err(`another deploy (pid ${holder}) holds ${path}`)
-  rmSync(path, { force: true }) // the holder is gone: a stale lock from a crash
-  try { return take() } catch (e) { return err(`cannot take ${path}: ${(e as Error).message}`) }
-}
-
 // ------------------------------------------------------------------------------------------------- health gate
 export interface HttpResult { readonly status: number; readonly body: string; readonly error: string | null }
 
@@ -486,8 +467,8 @@ const publicGate = (cfg: DeployConfig, version: string): GateSpec => ({ url: `ht
 async function withLock(cfg: DeployConfig, body: (L: Layout, ledger: Ledger) => Promise<PollResult>): Promise<PollResult> {
   const L = layout(cfg.root)
   mkdirSync(L.releases, { recursive: true, mode: 0o755 })
-  const lock = acquireLock(L.lock)
-  if (!lock.ok) return result('locked', EXIT.locked, lock.error)
+  const lock = takePidLock(L.lock)
+  if (!lock.ok) return result('locked', EXIT.locked, `another deploy: ${lock.error}`)
   try {
     const ledger = readLedger(L.ledger)
     if (!ledger.ok) return result('error', EXIT.failed, ledger.error)
