@@ -90,7 +90,8 @@ export async function liveBinary(ways: Ways = {}): Promise<Binary> {
   return { bin };
 }
 
-async function ask(args: readonly string[], cwd: string, ways: Ways, env: NodeJS.ProcessEnv, out: 'inherit' | 'pipe'): Promise<{ readonly status: 0 | 2; readonly out: string } | { readonly why: string }> {
+type Heard = { readonly status: 0 | 2; readonly out: string } | { readonly why: string };
+async function ask(args: readonly string[], cwd: string, ways: Ways, env: NodeJS.ProcessEnv, out: 'inherit' | 'pipe'): Promise<Heard> {
   if (!mayAskMemory(env)) return { why: 'a test asks, and its pass is kept by the files it opens' };
   const got = await liveBinary(ways);
   if ('why' in got) return got;

@@ -77,7 +77,8 @@ test('types same: a build is the pinned one or it is not', (t) => {
 });
 
 test('types lint: green comes from memory, and for anything else ast-grep says it itself', (t) => {
-  const { root, ask } = world(t), rule = "id: no-empty-catch\nlanguage: typescript\nseverity: error\nmessage: empty\nrule:\n  pattern: 'try { $$$A } catch {}'\n";
+  const { root, ask } = world(t);
+  const rule = "id: no-empty-catch\nlanguage: typescript\nseverity: error\nmessage: empty\nrule:\n  pattern: 'try { $$$A } catch {}'\n";
   const config = 'ruleDirs:\n  - rules\n', wrong = 'try { f(); } catch {}\n';
   put(join(root, '../project'), { 'rules/r.yml': rule, 'clean.yml': config, 'wrong.yml': config, 'late.yml': config, 'busy.yml': config,
     'src/a.ts': 'export {};\n', 'src/b.ts': wrong, 'src/c.ts': wrong, 'src/fixtures/d.ts': wrong });

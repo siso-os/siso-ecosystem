@@ -35,7 +35,8 @@ const NAMED = 500;
 
 /** Green comes from memory. For anything else ast-grep runs, on the files that are wrong, and says it itself. */
 async function lint(args: readonly string[]): Promise<number> {
-  const { values, positionals } = parseArgs({ args: [...args], allowPositionals: true, options: { config: { type: 'string' }, ignore: { type: 'string', multiple: true } } });
+  const options = { config: { type: 'string' }, ignore: { type: 'string', multiple: true } } as const;
+  const { values, positionals } = parseArgs({ args: [...args], allowPositionals: true, options });
   const config = values.config ?? 'sgconfig.yml', ignore = values.ignore ?? [], program = astGrep();
   const scan = (more: readonly string[]): number => {
     const r = spawnSync(program, ['scan', '--config', config, ...more], { stdio: 'inherit' });
