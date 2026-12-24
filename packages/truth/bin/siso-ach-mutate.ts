@@ -137,7 +137,7 @@ const shard = str('shard'), share = shard === undefined ? null : parseShard(shar
 if (shard !== undefined && share === null) usage(`--shard ${shard}: i/n with 1 <= i <= n <= 64`);
 if ([only, share, merge].filter(Boolean).length > 1) usage('--only, --shard and --merge do not combine');
 /** Commands to run with nothing planted beside those the mistakes need, for a prover that counts them (`clean` in the ledger). */
-const alsoClean = Array.isArray(opt['also-clean']) ? opt['also-clean'] : [];
+const alsoClean = Array.isArray(opt['also-clean']) ? opt['also-clean'].map(pinTap) : [];
 if (alsoClean.length > 0 && only === null) usage('--also-clean needs --only: no other run says what its clean runs answered');
 if (merge && str('tree') === undefined) usage('--merge needs --tree');
 /** What a test command costs a runner: its clean baseline, then a kill or two that stop early. */

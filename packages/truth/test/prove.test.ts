@@ -58,7 +58,7 @@ async function prove(d: string, ...args: (string | (() => number) | Instead)[]) 
       return { id, status: caught ? 'KILLED' : 'SURVIVED', reason: 'told', durationMs: 3, tail: 'the last lines of its run' };
     });
     const K = mutants.filter((m) => m.status === 'KILLED').map((m) => m.id);
-    const also = [...cmd.matchAll(/ --also-clean '([^']+)'/g)].map((x) => x[1] ?? '');
+    const also = [...cmd.matchAll(/ --also-clean '([^']+)'/g)].map((x) => pinTap(x[1] ?? ''));
     const runs = [...new Set([...only.split(',').map((id) => pinTap(all.find((x) => x.id === id)?.test ?? '')), ...also])].map((c) => {
       const green = tests(c).every((x) => x.how === 'pass');
       return { test: c, exit: green ? 0 : 1, harnessOk: green, tests: testsIn(c).length, durationMs: 1 };
@@ -101,13 +101,15 @@ describe('siso-prove: the one prover', () => {
     assert.equal((await prove(d, '--check')).status, 1, 'a verifier-only edit invalidates the receipt');
   });
   test('the whole command, nothing told: unproven is exit 1, a real proof is exit 0, and its receipt holds', async (t) => {
-    const d = makeTmp(t); fixture(d);
+    // No mistake names this command, so its second run is one the prover asks the mutation run for; nothing runs again.
+    const d = makeTmp(t); fixture(d, `${VERIFIER} packages/a/b.test.ts`);
+    put(d, { 'packages/a/b.test.ts': "import { test } from 'node:test';\ntest('b', () => {});\n" });
     assert.equal(real(d, '--check').status, 1);
     const r = real(d);
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.equal(r.stdout, 'PROVEN   a.one: green twice, planted red killed, inputs hash current\n');
     const { runs, planted } = receiptOf(d);
-    assert.deepEqual([runs, planted], [[1, 2].map(() => ({ exit: 0, harnessOk: true, tests: 1 })), { mutants: ['M-1'], killed: ['M-1'] }]);
+    assert.deepEqual([runs, planted], [[1, 2].map(() => ({ exit: 0, harnessOk: true, tests: 2 })), { mutants: ['M-1'], killed: ['M-1'] }]);
     assert.equal((await prove(d, '--check')).status, 0);
   });
   const verifierRuns = (cmds: readonly string[]): number => cmds.filter((c) => c.startsWith('node --test')).length;

@@ -127,7 +127,8 @@ async function proveAll(argv: readonly string[], run: typeof runCmd, say: (line:
     const ids = [...new Set([...eligible.values()].flat())];
     const cmd = `"${process.execPath}" "${MUTATE}" --repo . --invariants INVARIANTS.json --mutants mutants.json --check-names ${since}`;
     // The mutation run makes every verifier's second run, on its copy without a mistake, among its other runs: afterwards each would be waited for.
-    const second = longest.map((c) => ` --also-clean ${quoted(pinTap(c))}`).join('');
+    // As written, not pinned: `runCmd` writes its own reporter over a pinned one wherever it stands in a command.
+    const second = longest.map((c) => ` --also-clean ${quoted(c)}`).join('');
     const m = ids.length === 0 ? null : await run(`${cmd} --only ${ids.join(',')} --out - --json${second}`, { cwd: repo, timeoutMs: 900_000 });
     const ledger = readLedger(m?.out ?? '');
     const again = verifiers.filter((c) => counted(c, ledger, tree) === null), rerun = new Map(await mapBounded(again, jobs, live));
