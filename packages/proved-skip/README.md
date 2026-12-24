@@ -13,7 +13,8 @@ command always runs. Off unless you call it. Linux with gcc.
   proof takes for granted that the recorder names every input or says it lost one, that the command does the same on the same inputs, and
   that SHA-256 has no collision among the states compared. `holds.core.ts` is the same decision in plain code; it gave the proved program's
   answer to 100,000 questions, and `holds.test.ts` keeps it to 512 of them.
-- Taken not to matter: the process number in the names git gives its temporary files, and the random end of a temporary folder's name.
+- Taken not to matter: the process number in the names git gives its temporary files, and the random end of a temporary folder's name,
+  and the port number a test's own server gets on port 0.
 - Not seen: a timeout on a slow machine, elapsed time in a program other than node, the order of threads, and what stands behind /proc of the run itself.
 - What a skipped command would have written is not written. That is not looked at here.
 

@@ -1,13 +1,16 @@
-# Only on this branch: Rattle proves the core.
+# The proved program of packages/proved-skip. Rattle gives the same bytes for the same source, so whatever touches the core, or the program
+# kept beside it, proves it again and compares: a kept program that is not made from a proved source is red. The plain-code twin is then
+# asked the same 100,000 questions.
 name: proved-skip-core
 on:
   push:
     branches: [proved-skip-holes]
     paths: ['packages/proved-skip/core/**', 'packages/proved-skip/holds.core.ts', 'packages/proved-skip/fixtures/**', '.github/workflows/proved-skip-core.yml']
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: proved-skip-core
+  group: proved-skip-core-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   prove:
@@ -15,19 +18,31 @@ jobs:
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with: { persist-credentials: false }
-      - run: |
-          mkdir -p $HOME/rt && cd $HOME/rt
-          curl -sSfL -o r.tar.xz https://github.com/rattle-foundation/rattle/releases/download/v0.1.0-preview.2/rattle-x86_64-linux.tar.xz
-          echo "66f6d9ab1eab50afab4fb327db193996cc01487e0e582042742ddf9201189d79  r.tar.xz" | sha256sum -c
-          tar -xf r.tar.xz && rm r.tar.xz && ls
-      - run: |
-          export PATH=$HOME/rt/rattle-x86_64-linux:$PATH; mkdir $HOME/p && cd $HOME/p && cargo-rattle new holds >/dev/null 2>&1; ls holds
-          cp -r $GITHUB_WORKSPACE/packages/proved-skip/core/. holds/ && cd holds && time cargo-rattle prove
-          node $GITHUB_WORKSPACE/packages/proved-skip/bin/race-holds.ts target/prove/bin/holds
-          mkdir $HOME/q && cd $HOME/q && cargo-rattle new holds >/dev/null 2>&1; cp -r $GITHUB_WORKSPACE/packages/proved-skip/core/. holds/ && cd holds && cargo-rattle prove
-          cp target/prove/bin/holds $HOME/holds-linux-x64; ls -l $HOME/holds-linux-x64; file $HOME/holds-linux-x64; ldd $HOME/holds-linux-x64 || true
-          sha256sum $HOME/p/holds/target/prove/bin/holds $HOME/holds-linux-x64
-          cp $HOME/holds-linux-x64 $HOME/stripped; strip $HOME/stripped; ls -l $HOME/stripped; sha256sum $HOME/stripped; cd .. ; cat holds/Cargo.toml holds/*.toml; ls -a holds
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.22.3
+      - name: Prove it with the pinned Rattle
+        run: |
+          set -eu
+          cd "$RUNNER_TEMP"
+          curl --retry 4 --retry-all-errors -fsSLo rattle.tar.xz https://github.com/rattle-foundation/rattle/releases/download/v0.1.0-preview.2/rattle-x86_64-linux.tar.xz
+          echo "66f6d9ab1eab50afab4fb327db193996cc01487e0e582042742ddf9201189d79  rattle.tar.xz" | sha256sum -c -
+          tar -xf rattle.tar.xz
+          export PATH="$RUNNER_TEMP/rattle-x86_64-linux:$PATH"
+          cargo-rattle new holds
+          cp -r "$GITHUB_WORKSPACE/packages/proved-skip/core/." holds/
+          cd holds
+          cargo-rattle prove
+          sha256sum target/prove/bin/holds
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: { name: holds-linux-x64, path: ~/holds-linux-x64, if-no-files-found: error, retention-days: 7 }
+        with:
+          name: holds-linux-x64
+          path: ${{ runner.temp }}/holds/target/prove/bin/holds
+          if-no-files-found: error
+          retention-days: 7
+      - name: The kept program is this build
+        run: cmp "$RUNNER_TEMP/holds/target/prove/bin/holds" packages/proved-skip/core/holds-linux-x64
+      - name: The plain code gives its answers
+        run: node packages/proved-skip/bin/race-holds.ts packages/proved-skip/core/holds-linux-x64
