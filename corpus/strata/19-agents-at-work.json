@@ -631,20 +631,6 @@
    ]
   },
   {
-   "id": "S19-061",
-   "status": "CANDIDATE",
-   "title": "Agents Have the Lesson and Do Not Look: Put It on the Page That Job Starts From",
-   "summary": "Write a trap where the agent already goes first for that job: the folder's own page, the command it runs, or a check that refuses. Do not add a rule telling it to look up old mistakes. Before you write one down, see that it is still true.",
-   "principle": "An agent looks up what it was asked. It does not know what it should have asked.",
-   "physics": "Counted 23 Dec 2026 on hard lessons drawn at random from December's chats. Asked outright, fresh agents gave an answer that avoids the old mistake 10 times in 10. Given only the job, 5 in 10; an agent with none of our files, 3 in 10. A line at login telling them to search old chats first made 14 of 17 search, up from 4 of 10, and 9 of 17 avoided the mistake: no better. One line on the page they open first took one job from 1 right in 3 to 3 in 3. Of 20 lessons, at least 5 were no longer true within three weeks. These were plans marked by one judge, not finished work.",
-   "bedrockMapping": "A trap that bites twice becomes a check. Until then, one line on the page that job starts from.",
-   "tags": [
-    "memory",
-    "lessons",
-    "where to write it down"
-   ]
-  },
-  {
    "id": "S19-035",
    "status": "CANDIDATE",
    "title": "Have I Drifted? Read the Original Ask Again and Compare It With What Changed",
@@ -961,6 +947,20 @@
     "several projects",
     "git",
     "controlled comparison"
+   ]
+  },
+  {
+   "id": "S19-065",
+   "status": "CANDIDATE",
+   "title": "Agents Have the Lesson and Do Not Look: Put It on the Page That Job Starts From",
+   "summary": "Write a trap where the agent already goes first for that job: the folder's own page, the command it runs, or a check that refuses. Do not add a rule telling it to look up old mistakes. Before you write one down, see that it is still true.",
+   "principle": "An agent looks up what it was asked. It does not know what it should have asked.",
+   "physics": "Counted 23 Dec 2026 on hard lessons drawn at random from December's chats. Asked outright, fresh agents gave an answer that avoids the old mistake 10 times in 10. Given only the job, 5 in 10; an agent with none of our files, 3 in 10. A line at login telling them to search old chats first made 14 of 17 search, up from 4 of 10, and 9 of 17 avoided the mistake: no better. One line on the page they open first took one job from 1 right in 3 to 3 in 3. Of 20 lessons, at least 5 were no longer true within three weeks. These were plans marked by one judge, not finished work.",
+   "bedrockMapping": "A trap that bites twice becomes a check. Until then, one line on the page that job starts from.",
+   "tags": [
+    "memory",
+    "lessons",
+    "where to write it down"
    ]
   }
  ]
