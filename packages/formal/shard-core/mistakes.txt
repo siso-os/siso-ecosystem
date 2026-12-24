@@ -19,3 +19,9 @@ loadNotCounted~loads[to] += weights[i];~loads[to] += 0;
 countsItemsNotWeights~loads[to] += weights[i];~loads[to] += 1;
 stopsBeforeTheLast~while i < weights.len() {\n        let to~while i + 1 < weights.len() {\n        let to
 sumRunsOver~if weights[i] > 1000000000000 - sum {~if false {
+noSuchShard~    best\n}\n\n/// The heaviest~    loads.len()\n}\n\n/// The heaviest
+pastTheItems~    best\n}\n\n/// The shard (1~    best + 1\n}\n\n/// The shard (1
+alwaysTheFirstItem~    best\n}\n\n/// The shard (1~    0\n}\n\n/// The shard (1
+answersNothing~        i = heaviest(weights, &on);\n    }\n    on\n~        i = heaviest(weights, &on);\n    }\n    Vec::new()\n
+answersOneForAll~        i = heaviest(weights, &on);\n    }\n    on\n~        i = heaviest(weights, &on);\n    }\n    vec![1; weights.len()]\n
+tooHeavyIsLight~            return false;~            return true;
