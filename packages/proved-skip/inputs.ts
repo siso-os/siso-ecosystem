@@ -35,7 +35,7 @@ export function readTrace(text: string, run: RunShape): Recorded {
   const empty = run.sealed ? ['/tmp', '/run'] : [];
   for (const line of text.split('\n')) {
     const [kind = '', state = '', name] = line.split('\t');
-    if (name === undefined || kind === 'U' || kind === 'C' || kind === 'G') continue;
+    if (name === undefined || 'UCGRZY'.includes(kind)) continue;
     if (kind === '!') { lost.add(name); continue; }
     if (kind === 'T') { lost.add(`reads the ${name.replace(/^(process number|\S+) /, '$1 in ')}`); continue; }
     if (kind === 'H') { add('H', name); continue; }

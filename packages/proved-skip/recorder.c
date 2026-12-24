@@ -6,6 +6,8 @@
 //   N another machine   H a fact of the host (uname, cpus, memory, network)   ! something this recorder cannot follow: never keep the result
 //   B is written when a server of this tree really listens there, with the port the kernel gave it.
 //   T <what> <program>: it read the wall clock or random bytes. Those are no inputs that can be asked again, so such a result is not kept.
+//   R it left a program running: that one's calls after the end are not here. Harmless when only the exit code is kept.
+//   Z <n> <path>, Y <n> <folder>: with $REC_BEFORE set, the old bytes and the old listing of what it was about to change, kept there as <n>.
 //   M a file whose stat went to a program other than node or git: its times and inode count too. (Node says itself which it looked at: ready.mjs.)
 // state is what the path was BEFORE the call went on: "-" when it was not there, else type:mode:size:mtime:ctime:inode.
 #define _GNU_SOURCE
@@ -36,6 +38,7 @@
 #include <sys/stat.h>
 #include <linux/audit.h>
 #include <elf.h>
+#include <dirent.h>
 #include <sys/un.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -159,8 +162,36 @@ static int first(char kind, const char *path) {
   copy[0] = kind; memcpy(copy + 1, path, n + 1); seen[j].h = h; seen[j].name = copy; nseen++;
   return 1;
 }
+// What a run is about to change is kept as it was, in $REC_BEFORE/<n>: a program that reads a file and then writes it had the old bytes as input.
+//   Z <n> <path> the file's old bytes, or a link's old target   Y <n> <folder> the names and types it held before the first change in it
+static const char *before; static int nbefore;
+static int before_file(char *at) { snprintf(at, PATH_MAX, "%s/%d", before, ++nbefore); return open(at, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600); }
+static void lost(const char *why);
+static void keep_before(const char *path) {
+  if (!before || !strncmp(path, "/dev/", 5) || !strncmp(path, "/proc/", 6)) return;
+  char at[PATH_MAX], up[PATH_MAX], b[1 << 16]; struct stat st; int to;
+  snprintf(up, sizeof up, "%s", path); char *cut = strrchr(up, '/'); if (cut && cut != up) *cut = 0;
+  int was = !lstat(path, &st);
+  if (first('Y', up)) {
+    DIR *d = opendir(up);
+    if (d) {
+      if ((to = before_file(at)) < 0) lost("the old listing could not be kept");
+      else { for (struct dirent *e; (e = readdir(d));) if (strcmp(e->d_name, ".") && strcmp(e->d_name, "..")) dprintf(to, "%c%s%c", e->d_type == DT_REG ? 'f' : e->d_type == DT_DIR ? 'd' : e->d_type == DT_LNK ? 'l' : 'o', e->d_name, 0); close(to); fprintf(out, "Y\t%d\t%s\n", nbefore, up); }
+      closedir(d);
+    }
+  }
+  if (!was || !first('Z', path)) return;
+  if (S_ISLNK(st.st_mode)) { ssize_t n = readlink(path, b, sizeof b); if ((to = before_file(at)) >= 0) { if (n > 0 && write(to, b, (size_t)n) != n) lost("an old link could not be kept"); close(to); fprintf(out, "Z\t%d\t%s\n", nbefore, path); } if (stat(path, &st) || !S_ISREG(st.st_mode)) return; lost("writes through a link"); return; }
+  if (!S_ISREG(st.st_mode)) return;
+  if (st.st_size > 64 << 20) { lost("overwrites a file of more than 64 MB"); return; }
+  int from = open(path, O_RDONLY | O_CLOEXEC); ssize_t n = -1;
+  if (from < 0 || (to = before_file(at)) < 0) { if (from >= 0) close(from); lost("the old bytes could not be kept"); return; }
+  while ((n = read(from, b, sizeof b)) > 0) if (write(to, b, (size_t)n) != n) { n = -1; break; }
+  close(from); close(to); if (n) lost("the old bytes could not be kept"); else fprintf(out, "Z\t%d\t%s\n", nbefore, path);
+}
 static void line(char kind, const char *path) {
   if (!first(kind, path)) return;
+  if (kind == 'W') keep_before(path);
   struct stat st;
   if ((kind == 'L' || kind == 'W' ? lstat : stat)(path, &st)) { fprintf(out, "%c\t-\t%s\n", kind, path); return; }
   fprintf(out, "%c\t%x:%o:%lld:%lld.%09ld:%lld.%09ld:%llu\t%s\n", kind, (st.st_mode & S_IFMT) >> 12, st.st_mode & 07777, (long long)st.st_size,
@@ -246,7 +277,7 @@ static int script_asks(const char *path) {
   static char b[1 << 21]; struct stat st; int fd = !stat(path, &st) && S_ISREG(st.st_mode) ? open(path, O_RDONLY | O_CLOEXEC) : -1;
   if (fd < 0) return 0;
   ssize_t n = read(fd, b, sizeof b); close(fd);
-  return n == (ssize_t)sizeof b || (n > 0 && (memmem(b, (size_t)n, "$$", 2) || memmem(b, (size_t)n, "PPID", 4)));
+  return n == (ssize_t)sizeof b || (n > 0 && (memmem(b, (size_t)n, "$$", 2) || memmem(b, (size_t)n, "PPID", 4) || memmem(b, (size_t)n, "/proc/self", 10)));
 }
 static void program_starts(pid_t pid) {
   char b[PATH_MAX]; struct prog *p = prog_at(pid);
@@ -269,6 +300,9 @@ static void untimed(pid_t tid, const char *what, long nr) {
   }
   snprintf(l, sizeof l, "%s %s", what, exe_of(pid, b, sizeof b)); if (first('T', l)) fprintf(out, "T\t-\t%s\n", l);
 }
+
+// These look a file up for its type, mode and owner only, whatever their arguments; they print no time and choose by none.
+static int no_times(pid_t pid) { char b[PATH_MAX]; const char *e = exe_of(pid, b, sizeof b); return !strcmp(e, "rm") || !strcmp(e, "mkdir") || !strcmp(e, "rmdir") || !strcmp(e, "cat") || !strcmp(e, "ln") || !strcmp(e, "chmod"); }
 
 static const char *tree; // $REC_TREE
 static void emit_path(pid_t pid, char kind, unsigned long addr, int dfd) {
@@ -303,9 +337,16 @@ static void emit_path(pid_t pid, char kind, unsigned long addr, int dfd) {
     ssize_t n = readlink(link, base, sizeof base - 1);
     if ((n < 5 || memcmp(base + n - 5, "/node", 5)) && first('G', whole)) fprintf(out, "G\t-\t%s\n", whole);
   }
+  // Its own number, and how it is doing, through /proc.
+  if (!strncmp(whole, "/proc/", 6)) {
+    static const char *const names[] = { "stat", "status", "statm", "io", "schedstat", "sched" }; const char *t = strrchr(whole, '/') + 1; char b[PATH_MAX];
+    struct prog *p = prog_at(group_of(pid)); int asks = !strcmp(whole, "/proc/self") || !strcmp(whole, "/proc/thread-self");
+    for (size_t i = 0; kind == 'O' && strcmp(whole, "/proc/stat") && i < sizeof names / sizeof *names; i++) asks |= !strcmp(t, names[i]);
+    if (asks && strchr("OLD", kind) && !(p && p->node && !p->ready)) numbered(exe_of(group_of(pid), b, sizeof b));
+  }
   line(kind, whole);
   if (kind == 'O') { struct prog *p = prog_at(group_of(pid)); if (p && p->sh && script_asks(whole)) numbered("sh"); }
-  if (kind == 'S' || kind == 'L') { struct prog *p = prog_at(group_of(pid)); if ((!p || (!p->node && !p->git)) && first('M', whole)) fprintf(out, "M\t-\t%s\n", whole); }
+  if (kind == 'S' || kind == 'L') { struct prog *p = prog_at(group_of(pid)); if ((!p || (!p->node && !p->git)) && !no_times(group_of(pid)) && first('M', whole)) fprintf(out, "M\t-\t%s\n", whole); }
   if (kind == 'X') interpreter(whole, 0);
 }
 
@@ -415,8 +456,8 @@ static void on_syscall(pid_t pid, const struct seccomp_data *call) {
   if (s->nr == SYS_statx && (a[2] & AT_SYMLINK_NOFOLLOW)) kind = 'L';
   if (s->nr == SYS_linkat) emit_path(pid, 'O', a[1], (int)a[0]); // a second name for a file: read by either
   if (s->nr == SYS_link) emit_path(pid, 'O', a[0], AT_FDCWD);
-  if (s->nr == SYS_renameat || s->nr == SYS_renameat2) { emit_path(pid, 'O', a[1], (int)a[0]); emit_path(pid, 'W', a[3], (int)a[2]); }
-  if (s->nr == SYS_rename) { emit_path(pid, 'O', a[0], AT_FDCWD); emit_path(pid, 'W', a[1], AT_FDCWD); }
+  if (s->nr == SYS_renameat || s->nr == SYS_renameat2) { emit_path(pid, 'O', a[1], (int)a[0]); emit_path(pid, 'W', a[1], (int)a[0]); emit_path(pid, 'W', a[3], (int)a[2]); }
+  if (s->nr == SYS_rename) { emit_path(pid, 'O', a[0], AT_FDCWD); emit_path(pid, 'W', a[0], AT_FDCWD); emit_path(pid, 'W', a[1], AT_FDCWD); }
   emit_path(pid, kind, a[s->path], dfd);
 }
 
@@ -454,11 +495,15 @@ static int answer(int listener, pid_t child) {
   }
 }
 
+static pid_t told;
+static void pass_on(int sig) { if (told > 0) kill(told, sig); }
+
 int main(int argc, char **argv) {
   if (argc < 3) { fprintf(stderr, "usage: rec <out-file> <cmd> [args...]\n"); return 2; }
   out = fopen(argv[1], "we");
   if (!out) { perror("ftrace: out-file"); return 2; }
   tree = getenv("REC_TREE"); unsetenv("REC_TREE");
+  before = getenv("REC_BEFORE"); if (before) { before = strdup(before); unsetenv("REC_BEFORE"); }
   int pair[2], theirs, st = 125 << 8;
   sigset_t ended;
   sigemptyset(&ended);
@@ -478,6 +523,8 @@ int main(int argc, char **argv) {
     _exit(127);
   }
   close(pair[1]);
+  told = child;
+  for (size_t i = 0; i < 6; i++) signal((int[]){ SIGTERM, SIGINT, SIGHUP, SIGQUIT, SIGUSR1, SIGUSR2 }[i], pass_on);
   signal(SIGCHLD, woken);
   sigprocmask(SIG_BLOCK, &ended, NULL); // it only arrives while answer() sleeps
   prctl(PR_SET_CHILD_SUBREAPER, 1);
@@ -492,6 +539,10 @@ int main(int argc, char **argv) {
       ioctl(listener, SECCOMP_IOCTL_NOTIF_SET_FLAGS, SECCOMP_USER_NOTIF_FD_SYNC_WAKE_UP);
       st = answer(listener, child);
       // What the test and all it started that has ended worked, in ms of processor: a busy machine makes a test wait, not work more.
+      int left;
+      pid_t some;
+      while ((some = waitpid(-1, &left, WNOHANG)) > 0) { }
+      if (!some) fprintf(out, "R\t-\ta program it left running\n");
       struct rusage used;
       if (!getrusage(RUSAGE_CHILDREN, &used)) fprintf(out, "U\t-\t%ld\n", (used.ru_utime.tv_sec + used.ru_stime.tv_sec) * 1000 + (used.ru_utime.tv_usec + used.ru_stime.tv_usec) / 1000);
       fclose(out);
@@ -506,5 +557,6 @@ int main(int argc, char **argv) {
     }
   }
   waitpid(child, &st, 0); // when we never got to answer it
+  if (WIFSIGNALED(st)) { signal(WTERMSIG(st), SIG_DFL); prctl(PR_SET_DUMPABLE, 0); raise(WTERMSIG(st)); } // whoever started us sees the same end
   return WIFEXITED(st) ? WEXITSTATUS(st) : 128 + WTERMSIG(st);
 }
