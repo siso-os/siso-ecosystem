@@ -58,7 +58,7 @@
   "packages/kit/auto-update.test.ts": 40108,
   "packages/kit/crater.test.ts": 3525,
   "packages/kit/fail-open.test.ts": 13138,
-  "packages/kit/gold-gate.test.ts": 14130,
+  "packages/kit/gold-gate.test.ts": 1600,
   "packages/kit/kit.test.ts": 10872,
   "packages/kit/module-pr.test.ts": 7776,
   "packages/kit/skills.test.ts": 6070,
