@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 // siso race: is this rewrite right, and is it faster? In any language, on any machine, however busy. The logic is packages/race.
 import { randomInt } from 'node:crypto';
 import { existsSync } from 'node:fs';

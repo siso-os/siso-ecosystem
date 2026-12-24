@@ -1,16 +1,39 @@
 // The stopwatch must not change what it times.
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { tmpdir } from 'node:os';
 import test from 'node:test';
+import { setTimeout as wait } from 'node:timers/promises';
 import { count } from './index.ts';
-import { readCost, sawAll, work } from './count.ts';
+import { endGroup, readCost, sawAll, work } from './count.ts';
 
-test('the stopwatch leaves no trace in the program it times, and one that never ends is ended', async () => {
+const alive = (pid: number): boolean => { try { return process.kill(pid, 0); } catch { return false; } };
+
+test('the stopwatch leaves no trace in the program it times, and its seconds are its own', async () => {
   const open = 'for i in 3 4 5 6 7 8 9; do if { true >&$i; } 2>/dev/null; then echo "$i is open"; fi; done; printf "no newline" >&2; exit 7';
-  const cwd = tmpdir(), [seen, slow] = await Promise.all([count(['/bin/sh', '-c', open], { cwd }), count(['sleep', '60'], { cwd, limitMs: 100 })]);
+  const from = performance.now(), seen = await count(['/bin/sh', '-c', open], { cwd: tmpdir() });
   assert.deepEqual([seen.code, seen.stdout, seen.stderr], [7, '', 'no newline']);
-  assert.ok(seen.cost.wallMs > 0 && (process.platform !== 'darwin' || (seen.cost.instructions ?? 0) > 0));
-  assert.equal(slow.code, null);
+  assert.ok(seen.cost.wallMs > 0 && seen.cost.wallMs <= performance.now() - from, 'its own seconds, not the clock\'s');
+  assert.ok( (process.platform !== 'darwin' || (seen.cost.instructions ?? 0) > 0));
+});
+
+test('a run past its limit is ended with all that it started, and has no exit code', async () => {
+  // One waits for its helper. The other says it is done while its helper still runs and holds its output open.
+  const late = (sh: string): ReturnType<typeof count> => count(['sh', '-c', sh], { cwd: tmpdir(), limitMs: 400 });
+  for (const r of await Promise.all([late('sleep 20 & echo $!; wait'), late('sleep 20 & echo $!')])) {
+    assert.ok(r.code === null && r.cost.wallMs < 15_000, JSON.stringify(r));
+    const helper = Number(r.stdout);
+    assert.ok(helper > 0);
+    for (let i = 0; i < 100 && alive(helper); i++) await wait(20);
+    assert.equal(alive(helper), false, 'its helper is gone too');
+  }
+});
+
+test('ending what has already ended is no error', async () => {
+  const child = spawn('true', { detached: true, stdio: 'ignore' });
+  await once(child, 'exit');
+  assert.doesNotThrow(() => { endGroup(child.pid, 'SIGKILL'); });
 });
 
 test('a Mac\'s stopwatch gives instructions, Linux only processor time, and one that says nothing is an error', () => {

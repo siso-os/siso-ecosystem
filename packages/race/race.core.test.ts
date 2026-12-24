@@ -21,11 +21,16 @@ test('a winner is right everywhere, clearly cheaper, faster by the clock and not
   // A server's work is out of the counter's sight: its cheap client says nothing, the clock decides.
   assert.match(why({ each: 1, readyMs: 9, clock: [1.1, 1.1, 1.1] }) ?? '', /1\.10 times less work/);
   assert.equal(decide(judge, today, [run('good', { each: 50, clock: [2] }), run('best', { each: 20, clock: [2] })]).winner, 'best');
+  // The lines themselves: a fifth cheaper is enough, as fast is not faster, and twice today's memory and 64 MB is still allowed.
+  assert.equal(decide(judge, run('today', { each: 120 }), [run('x', { each: 100, clock: [2] })]).winner, 'x');
+  assert.match(why({ clock: [1, 1, 1] }) ?? '', /no faster by the clock \(1\.00x\)/);
+  assert.equal(why({ peakMb: 164 }), undefined);
   assert.equal(decide({ ...judge, seen: 8 }, today, [run('good', { each: 50, clock: [2] })]).winner, null);
 });
 
 test('excuses are for a few planted mistakes, never for most of them', () => {
   const strong = (seen: number, excused: number): boolean => isStrong({ ...judge, seen, excused });
+  assert.equal(isStrong({ ...judge, planted: 12, seen: 9, excused: 3 }), true, 'a quarter is still a few');
   assert.deepEqual([strong(9, 0), strong(8, 0), strong(8, 2), strong(6, 4), strong(0, 10)], [true, false, true, false, false]);
 });
 
@@ -36,6 +41,8 @@ test('what cannot repeat itself is not compared, and must not repeat itself eith
   assert.match(differs('a', say('total 5\ntook 12 ms'), say('total 6\ntook 12 ms'), mask)?.said ?? '', /total 6/);
   assert.match(differs('a', say('x'), say('x', 1, 'broken'))?.said ?? '', /exit 1: broken/);
   assert.match(differs('a', say('x'), say('x\ny'))?.today ?? '', /nothing more/);
+  const long = differs('a', say('x'.repeat(900)), say('y'.repeat(900)));
+  assert.deepEqual([long?.today.length, long?.said.length], [200, 200], 'a report stays readable');
   const ids = [say('id 9f86d081'), say('id 2c26b46b')] as const;
   assert.match(repeats('a', ids, [say('id 5891b5b5'), say('id 5891b5b5')])?.said ?? '', /both times/);
   assert.equal(repeats('a', ids, [say('id 5891b5b5'), say('id e258d248')]), null);
@@ -54,6 +61,9 @@ test('files left behind are compared by name and content, less what today\'s ver
 test('mistakes are planted in the lines of the function that is raced, and nowhere else', () => {
   const source = 'const a = 1;\nexport function f(\n  x: number,\n): number {\n  return x;\n}\nexport const g = (): number => 2;\nconst z = 3;\n';
   assert.deepEqual([linesOf(source, 'f'), linesOf(source, 'g'), linesOf('a\nb', undefined)], [[2, 6], [7, 7], [1, 2]]);
+  const first = 'export const g = (): number => 2;\nexport function f(): number {\n  return 1;\n}\nconst z = 3;\n';
+  assert.deepEqual([linesOf(first, 'g'), linesOf(first, 'f')], [[1, 1], [2, 4]], 'the first line of a file is a line like any other');
+  assert.deepEqual(plant('f.ts', first, linesOf(first, 'f')).map((m) => [m.line, m.to]), [[3, 'return 2;']]);
 });
 
 test('every slip a line allows is planted once, and none in words, comments or imports', () => {
@@ -63,5 +73,12 @@ test('every slip a line allows is planted once, and none in words, comments or i
     "if (n > 0 || ok === true) throw new Error('at 1 or 2');", "if (n > 0 && ok === false) throw new Error('at 1 or 2');",
     "if (n > 1 && ok === true) throw new Error('at 1 or 2');",
   ]);
+  const slips = {
+    'a === b': 'a !== b', 'a !== b': 'a === b', 'a <= b': 'a < b', 'a >= b': 'a > b', 'a < b': 'a <= b', 'a > b': 'a >= b', 'a && b': 'a || b',
+    'a || b': 'a && b', 'a + b': 'a - b', 'a - b': 'a + b', 'a * b': 'a + b', 'a / b': 'a * b', 'a % b': 'a / b', 'a += b': 'a -= b', 'a -= b': 'a += b',
+    'f(true)': 'f(false)', 'f(false)': 'f(true)', 'a.every(f)': 'a.some(f)', 'a.some(f)': 'a.every(f)', 'Math.min(a, b)': 'Math.max(a, b)',
+    'Math.max(a, b)': 'Math.min(a, b)', 'f(41)': 'f(42)',
+  };
+  for (const [line, slip] of Object.entries(slips)) assert.deepEqual(plant('f.ts', line, [1, 1]).map((m) => m.to), [slip], line);
   assert.equal(plant('f.ts', source, [3, 3])[0]?.body, source.replace(' === ', ' !== '));
 });

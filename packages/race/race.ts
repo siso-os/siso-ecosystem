@@ -88,7 +88,7 @@ interface Timed {
 async function ask(e: Entrant, cases: readonly Case[], pristine: string | null, limitMs = 120_000): Promise<Said> {
   if (pristine === null) {
     const r = await run(e.cmd, { cwd: e.tree, input: cases.map((c) => `${text(c)}\n`).join(''), limitMs }), lines = r.stdout.split('\n');
-    const answers = cases.map((_, i) => ({ code: r.code, out: lines[i] ?? '(no answer)', err: r.code === 0 ? '' : r.stderr.slice(-300) }));
+    const answers = cases.map((_, i) => ({ code: r.code, out: lines[i] ?? '(no answer)', err: r.code === 0 ? '' : r.stderr }));
     return { runs: [r], left: new Map(), answers };
   }
   const before = look(e.tree), runs: Ran[] = [], clean = (s: string): string => s.replaceAll(e.tree, '<tree>');
@@ -104,15 +104,17 @@ const at = <T>(xs: readonly T[], i: number): T => { const x = xs[i]; if (x === u
 const pick = <T>(xs: readonly T[], list: readonly number[]): T[] => list.map((i) => at(xs, i));
 
 export async function race(spec: Race, set: Settings): Promise<Report> {
-  const folder = resolve(set.folder), here = realpathSync(mkdtempSync(join(tmpdir(), 'race-'))), stops = new Map<string, () => void>();
+  const folder = resolve(set.folder), here = realpathSync(mkdtempSync(join(tmpdir(), 'race-'))), stops = new Map<string, () => Promise<void>>();
   try { return await hold(spec, set, folder, here, stops); } finally {
-    for (const stop of stops.values()) stop();
+    await mapBounded([...stops.values()], SIDE, (stop) => stop());
     rmSync(here, { recursive: true, force: true });
   }
 }
 
-async function hold(spec: Race, set: Settings, folder: string, here: string, stops: Map<string, () => void>): Promise<Report> {
-  const say = set.say ?? (() => undefined), lines = isFunction(spec.today), rng = new SeededRng(set.seed);
+async function hold(spec: Race, set: Settings, folder: string, here: string, stops: Map<string, () => Promise<void>>): Promise<Report> {
+  const say = set.say ?? (() => undefined), lines = isFunction(spec.today), rng = new SeededRng(set.seed), rounds = set.rounds ?? 3;
+  // Without a round nobody is held against the clock, and one who is slower could win.
+  if (!Number.isInteger(rounds) || rounds < 1) throw new Error('race: rounds is a whole number, 1 or more');
   const clone = (name: string): string => {
     const dir = join(here, name);
     mkdirSync(dir); fastCloneSync(resolve(folder, spec.tree ?? '.'), dir);
@@ -127,7 +129,7 @@ async function hold(spec: Race, set: Settings, folder: string, here: string, sto
       if (made.code !== 0) throw new Error(`race: ${name} did not build: ${made.stderr.slice(0, 600)}`);
     }
     const s = v.server, serve = s ? async (): Promise<void> => {
-      stops.get(name)?.();
+      await stops.get(name)?.();
       stops.set(name, await start(words(s.run), s.ready, tree, join(here, `${name}.log`)));
     } : null;
     await serve?.();
@@ -199,12 +201,12 @@ async function hold(spec: Race, set: Settings, folder: string, here: string, sto
   const measure = async (e: Entrant): Promise<Timed> => {
     // A server that fell back after the edits gets its warm-up again, and that is what an edit costs it.
     const t0 = performance.now(); await e.serve?.(); const readyMs = e.serve ? performance.now() - t0 : null;
-    const begin = lines ? (await ask(e, [], pristine)).runs : [], full = (await ask(e, bulk, pristine)).runs, rounds: number[] = [];
-    if (e !== today) for (let i = 0; i < (set.rounds ?? 3); i++) {
+    const begin = lines ? (await ask(e, [], pristine)).runs : [], full = (await ask(e, bulk, pristine)).runs, turns: number[] = [];
+    if (e !== today) for (let i = 0; i < rounds; i++) {
       const [a, b] = i % 2 ? [e, today] : [today, e], [x, y] = [await clock(a), await clock(b)];
-      rounds.push(i % 2 ? y / x : x / y);
+      turns.push(i % 2 ? y / x : x / y);
     }
-    return { name: e.name, begin, full, rounds, readyMs };
+    return { name: e.name, begin, full, rounds: turns, readyMs };
   };
   const judge: Judge = {
     planted: plan.length, seen, missed, excused, cases: cases.length, hidden: hidden.length, seed: set.seed, laws: Object.keys(spec.laws ?? {}).length,
@@ -244,13 +246,23 @@ function questions(spec: Race, folder: string, rng: SeededRng): { cases: readonl
   return { cases, hidden, kept };
 }
 
-/** Starts a server and waits until it says it is ready. What it returns stops it, and all it started. */
-async function start(cmd: readonly string[], ready: string, cwd: string, log: string): Promise<() => void> {
+/** Starts a server and waits until it says it is ready. What it returns ends it and all it started: asked first, then made to. */
+async function start(cmd: readonly string[], ready: string, cwd: string, log: string): Promise<() => Promise<void>> {
   writeFileSync(log, '');
   const child = spawn('sh', ['-c', 'exec "$@" >"$0" 2>&1', log, ...cmd], { cwd, stdio: 'ignore', detached: true });
-  const stop = (): void => { endGroup(child.pid, 'SIGTERM'); };
-  for (const until = performance.now() + 30_000; performance.now() < until; await wait(10)) if (readFileSync(log, 'utf8').includes(ready)) return stop;
-  stop();
+  let over = false;
+  const ended = new Promise<void>((done) => { child.once('exit', () => { over = true; done(); }); });
+  const stop = async (): Promise<void> => {
+    endGroup(child.pid, 'SIGTERM');
+    await Promise.race([ended, wait(1000, undefined, { ref: false })]);
+    endGroup(child.pid, 'SIGKILL');
+  };
+  const until = performance.now() + 30_000;
+  for (let last = false; !last; await wait(10)) {
+    last = over || performance.now() > until;
+    if (readFileSync(log, 'utf8').includes(ready)) return stop;
+  }
+  await stop();
   throw new Error(`race: the server never said ${JSON.stringify(ready)}: ${readFileSync(log, 'utf8').slice(-400)}`);
 }
 
