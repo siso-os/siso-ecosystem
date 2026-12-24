@@ -3,21 +3,26 @@ import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { makeTmp, put } from '../../test-support/support.ts';
 import { check, mapProofWriters, RECEIPT_DIR, SCHEMA, testsWitness, treeOf, witnessOf, type Feature } from './prove-anti-forge.ts';
+import { runsTest } from '../contract/contract.api.ts';
 import { deriveFeatures } from './proof-features.ts';
 
 test('the witness registry covers standalone verifier files and preserves their command order', t => {
   const repo = makeTmp(t, 'derive-witness');
-  const verifier = 'node   --test  ./test/a.test.ts test/b.test.ts';
+  const verifier = 'node --test ./test/a.test.ts test/b.test.ts';
+  // One of the verifier's own files is enough to catch a mistake; a file it does not run is not, nor beside one that it does.
+  const tests = { matched: verifier, 'one-file': 'node --test test/b.test.ts', wrong: 'node --test test/other.test.ts',
+    part: 'node --test test/b.test.ts test/other.test.ts' };
   put(repo, {
-    'feature-map.json': { version: 2, features: [{ id: 'demo.feature', paths: ['src/**', 'test/a.test.ts'], verifier, planted: ['matched', 'wrong'] }] },
-    'mutants.json': { mutants: ['matched', 'wrong'].map(id => ({
-      id, file: 'src/add.ts', search: 'a + b', replace: 'a - b', test: id === 'matched' ? verifier : 'node --test test/other.test.ts',
-    })) },
+    'feature-map.json': { version: 2, features: [{ id: 'demo.feature', paths: ['src/**', 'test/a.test.ts'], verifier,
+      planted: ['matched', 'one-file', 'wrong', 'part'] }] },
+    'mutants.json': { mutants: Object.entries(tests).map(([id, cmd]) => ({ id, file: 'src/add.ts', search: 'a + b', replace: 'a - b', test: cmd })) },
   });
   assert.deepEqual(deriveFeatures(repo), [{
     id: 'demo.feature', paths: ['src/**', 'test/a.test.ts', 'test/b.test.ts'], verifier: ['node', '--test', './test/a.test.ts', 'test/b.test.ts'],
-    planted: [{ id: 'matched', file: 'src/add.ts', from: 'a + b', to: 'a - b' }],
+    planted: ['matched', 'one-file'].map((id) => ({ id, file: 'src/add.ts', from: 'a + b', to: 'a - b' })),
   }]);
+  assert.equal(runsTest('node   --test  ./a.test.ts', 'node   --test  ./a.test.ts'), true, 'the same command, however it is written');
+  for (const none of [undefined, 7, '', 'node --test', 'npm test']) assert.equal(runsTest(verifier, none), false, String(none));
 });
 
 test('mint and live signing isolate repository inventory checks before concurrent receipt writes', async () => {
