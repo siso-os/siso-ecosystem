@@ -135,8 +135,10 @@ describe('a repo', { concurrency: true }, () => {
     assert.match(bare.said, /\n {9}mend it {3}Mend the program, or say in \S+\/drills\/sign-in\.mjs: how it starts: export default /);
   });
   test('outside git is said, and not called right', async (t) => {
+    await assert.rejects(drills(join(makeTmp(t, 'drills'), 'gone'), () => undefined), /is not a git repo/);
+  });
+  test('that is not there makes the command say so', async (t) => {
     const gone = join(makeTmp(t, 'drills'), 'gone');
-    await assert.rejects(drills(gone, () => undefined), /is not a git repo/);
     assert.deepEqual(await ask(gone), { code: 2, said: `siso drills: ${gone} is not a git repo` });
   });
   test('may say all of it, but not that a thing which is wrong belongs there', async (t) => {
@@ -244,13 +246,16 @@ test('each drill can be run alone on a file that describes a program, and says w
     assert.ok(other.text.startsWith(`siso ${verb}: ${wrong} must export ${needs}`), other.text);
   }
 });
-test('the command itself: a drill of your own is run on the program, and the exit code says how it went', (t) => {
-  const own = (code: string, name: 'pay' | 'repeat', folder: string): string => repo(t, { 'src/a.js': code,
-    [`drills/${name}.mjs`]: `export { default } from ${JSON.stringify(join(EXAMPLES, folder, 'drill.mjs'))};\n` });
-  const good = siso(['drills', own("const key = request.headers['idempotency-key'];\n", 'repeat', 'repeat-site')]);
-  assert.equal(good.status, 0, good.text);
-  assert.match(good.text, /^repeat-drill: all \d+ right\ndrills: nothing left to do\n$/m);
-  const bad = siso(['drills', own(STRIPE, 'pay', 'pay-shop')], 'open-with-nothing');
-  assert.equal(bad.status, 1, bad.text);
-  assert.match(bad.text, /\ndrills: red until the program does these right: pay\. Mend them all, and run this again\n$/);
+/** A repo whose own file for a drill is the example of it. */
+const own = (t: TestContext, code: string, name: 'pay' | 'repeat', folder: string): string => repo(t, { 'src/a.js': code,
+  [`drills/${name}.mjs`]: `export { default } from ${JSON.stringify(join(EXAMPLES, folder, 'drill.mjs'))};\n` });
+test('the command itself runs a drill of your own on the program, and exits 0 when all is right', (t) => {
+  const { status, text } = siso(['drills', own(t, "const key = request.headers['idempotency-key'];\n", 'repeat', 'repeat-site')]);
+  assert.equal(status, 0, text);
+  assert.match(text, /^repeat-drill: all \d+ right\ndrills: nothing left to do\n$/m);
+});
+test('the command itself exits 1 when a drill of your own finds something wrong', (t) => {
+  const { status, text } = siso(['drills', own(t, STRIPE, 'pay', 'pay-shop')], 'open-with-nothing');
+  assert.equal(status, 1, text);
+  assert.match(text, /\ndrills: red until the program does these right: pay\. Mend them all, and run this again\n$/);
 });
