@@ -79,7 +79,6 @@
   "packages/truth/test/every-test-runs.test.ts": 3124,
   "packages/truth/test/pass-k.test.ts": 9022,
   "packages/truth/test/prove.test.ts": 27481,
-  "packages/truth/test/self-mutants.test.ts": 20386,
   "packages/ui-verify/dev-fuzz-guard.test.ts": 2735,
   "packages/ui-verify/ui-gate.test.ts": 44187,
   "packages/vaccines/scar-guards.test.ts": 19069,

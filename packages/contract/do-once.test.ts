@@ -1,13 +1,14 @@
 // Every order in which asks with one key, a crash, a failure and claims running out can meet, then the same worlds with a planted
 // mistake in the store. The rules an order is held to are in test-support/once-world.ts.
 import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { onceWorld, tally } from '../../test-support/once-world.ts';
 import type { Bench, World } from '../../test-support/once-world.ts';
 import { everyOrder } from '../dst/index.ts';
 import { InvariantError } from './contract.api.ts';
-import { IdempotencyLedger, doOnce } from './reliability.api.ts';
-import type { Ask, OnceStore } from './reliability.api.ts';
+import { IdempotencyLedger, ONCE_TABLE_SQLITE, doOnce, sqliteOnceStore } from './reliability.api.ts';
+import type { Ask, OnceRun, OnceStore } from './reliability.api.ts';
 
 type Tx = 'tx';
 type Store = OnceStore<number, Tx>;
@@ -56,6 +57,31 @@ test('kept after a write nothing can take back: a second one happens only after 
   const r = await play({ bodies: SAME, inTx: false, ...storm }); // onceWorld fails any other second write
   assert.equal(r.orders, 7_108);
   assert.ok(r.twice > 0 && (r.said['unkept'] ?? 0) > 0);
+});
+
+test('the SQLite store keeps the same promise in every order, on a real database', async () => {
+  const db = new DatabaseSync(':memory:');
+  db.exec(`${ONCE_TABLE_SQLITE}; CREATE TABLE writes (n INTEGER)`);
+  let now = 0;
+  const run: OnceRun = (sql, params) => db.prepare(sql).all(...params);
+  const write = async (n: number) => run('INSERT INTO writes VALUES (?1)', [n]);
+  const bench: Bench<OnceRun> = {
+    store: sqliteOnceStore<number>(run, () => now),
+    runOut: async () => { now += 1_000; },
+    outside: write,
+    inTx: async (n, keep) => {
+      db.exec('BEGIN');
+      try { await write(n); await keep(n, run); db.exec('COMMIT'); } catch (error) { db.exec('ROLLBACK'); throw error; }
+    },
+    written: async () => run('SELECT n FROM writes', []).map((r) => Number(r['n'])),
+  };
+  const every = async (w: World) => {
+    const sum = tally();
+    return [await everyOrder((pick) => { db.exec('DELETE FROM once; DELETE FROM writes'); return onceWorld(pick, bench, w, sum); }), sum.twice];
+  };
+  assert.deepEqual(await every({ bodies: SAME, inTx: true, ...storm }), [2_100, 0]);
+  assert.deepEqual(await every({ bodies: OTHER, inTx: true, ...storm }), [494, 0]);
+  assert.deepEqual(await every({ bodies: SAME, inTx: false, ...calm }), [12, 0]);
 });
 
 const bound = (s: Store): Store => ({ take: (...a) => s.take(...a), keep: (...a) => s.keep(...a), drop: (...a) => s.drop(...a) });

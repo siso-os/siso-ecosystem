@@ -16,7 +16,7 @@
 - `npm run docs` — `node packages/labs-gen/bin/siso-labs-gen.ts --repo . --out .out/docs`
 - `npm run radar` — `node packages/radar/bin/siso-radar-bench.ts`
 
-## Packages (49) — run `npm run ctx <pkg>` for full signatures
+## Packages (50) — run `npm run ctx <pkg>` for full signatures
 
 - **`agent-kit`** (`packages/agent-kit/index.ts`): agent-kit: homes for agents. spawn births one home from a template, store keeps one private stor
 - **`approvals`** (`packages/approvals/index.ts`): 2 ts files
@@ -52,6 +52,7 @@
 - **`lint`** (`packages/lint/knip-cache.api.ts`): knip's cache keeps, for each file, where its imports lead, and drops that only when the file its
 - **`one-pass`** (`packages/one-pass/index.ts`): The one-pass door: six walls (ast-grep's scan, mock-ratchet, shape, cache-lint, wiring-audit, gi
 - **`packs`** (`packages/packs/index.ts`): 7 ts files
+- **`race`** (`packages/race/index.ts`): Race today's code against a rewrite in any language: is it right, does it follow edits, how much
 - **`radar`** (`packages/radar/license-deny.api.ts`): license-deny: the license and dead-package traps the industry-gold audit (IG-01..IG-10, 71 trap 
 - **`rewrite-gates`** (`packages/rewrite-gates/index.ts`): Barrel for the rewrite-hardening gate pack: five gates plus the OSS leak scanner that guards the
 - **`scan`** (`packages/scan/index.ts`): The scanner's front door: one walk, one read, one lex, every fact a gate needs.
@@ -68,7 +69,7 @@
 - **`vaccines`** (`packages/vaccines/index.ts`): 7 ts files
 - **`vault`** (`packages/vault/index.ts`): The Immortal Vault's front door (Blueprint §3): check specs/, ingest audits as scar stubs, admit
 
-## CLIs (`bin/`, 43)
+## CLIs (`bin/`, 44)
 
 - `bin/log-extract.api.ts` — The door to siso-log-extract's pure extractor, for the agent hooks (.agents/hooks/tool-output-ca
 - `bin/siso-agent-exec.ts` — siso-agent-exec: run an agent's shell command where it cannot touch the enforcement plane or rea
@@ -102,6 +103,7 @@
 - `bin/siso-one-pass.ts` — siso-one-pass: the pin of the one-pass binary (packages/one-pass/index.ts).
 - `bin/siso-oss-check.ts` — siso-oss-check: fail-closed (exit 1) OSS publish gate for git trees, history, and plain dirs.
 - `bin/siso-promote-gate.ts` — siso-promote-gate: root shim; the CLI lives in packages/vault/bin/siso-promote-gate.ts.
+- `bin/siso-race.ts` — siso race: is this rewrite right, and is it faster? In any language, on any machine, however bus
 - `bin/siso-scaffold-slice.ts` — siso-scaffold-slice <name> [--repo DIR] [--dir packages] [--rubric]: stamps a vertical slice tha
 - `bin/siso-scar-to-rule.ts` — siso-scar-to-rule: thin CLI door over packages/compound/scar-to-rule.api.ts.
 - `bin/siso-shadow-diff.ts` — siso-shadow-diff: the 3-way shadow diff on a recorded trace (packages/shadow). Noise is learned 
