@@ -45,10 +45,10 @@ export async function runCiSupplyGate(o: SupplyOptions): Promise<SupplyResult> {
   const run = (t: SupplyTool, args: string[], cwd = root) => new Promise<{ status: number | null; stdout: string; stderr: string }>((done) => {
     const opts = { cwd, encoding: 'utf8', env: { ...env, NO_COLOR: '1' }, timeout: 300_000, maxBuffer: 64 << 20 } as const
     try {
-      execFile(o.bins?.[t] ?? t, args, opts, (e, stdout, stderr) => {
-        done({ status: e === null ? 0 : typeof e.code === 'number' ? e.code : null, stdout, stderr })
+      execFile(o.bins?.[t] ?? t, args, opts, (err, stdout, stderr) => {
+        done({ status: err === null ? 0 : typeof err.code === 'number' ? err.code : null, stdout, stderr })
       }).stdin?.end()
-    } catch (e) { done({ status: null, stdout: '', stderr: String(e) }) } // a file this system cannot run at all
+    } catch (err) { done({ status: null, stdout: '', stderr: String(err) }) } // a file this system cannot run at all
   })
   const judge = async (tool: SupplyTool, args: string[], re: RegExp): Promise<Part> => {
     const { ran, findings, broken } = part(), r = await run(tool, args), s = r.status, out = `${r.stdout}${r.stderr}`
@@ -61,7 +61,7 @@ export async function runCiSupplyGate(o: SupplyOptions): Promise<SupplyResult> {
     return { ran, findings, broken }
   }
   if (!files.length) return { exit: 2, findings: [{ tool: 'inventory', detail: `${root} holds 0 files: nothing would be checked` }], ran: [], checked, notes }
-  const judged = [judge('actionlint', w.length ? ['-no-color', ...w] : ['-version'], /:\d+:\d+: /),
+  const [actions, zizmor, dotenv] = [judge('actionlint', w.length ? ['-no-color', ...w] : ['-version'], /:\d+:\d+: /),
     judge('zizmor', w.length ? ['--offline', '--no-progress', '--min-severity', 'low', '--format', 'plain', ...w] : ['--version'], /^\w+\[[\w-]+\]/),
     judge('dotenv-linter', e.length ? ['--plain', 'check', ...e] : ['--version'], /:\d+ \w+: /)]
   const tool = o.secrets ?? (findOnPath(o.bins?.betterleaks ?? 'betterleaks', env['PATH']) ? 'betterleaks' : 'gitleaks')
@@ -113,7 +113,7 @@ export async function runCiSupplyGate(o: SupplyOptions): Promise<SupplyResult> {
   if (o.osv && !lockfiles.length) none.broken.push({ tool: 'osv-scanner', detail: '--osv: no lockfile under the root, 0 would be checked' })
   const osv = o.osv && lockfiles.length
     ? judge('osv-scanner', ['scan', 'source', ...lockfiles.flatMap(l => ['--lockfile', l])], /^\| https:\/\/osv\.dev\//) : none
-  const parts = await Promise.all([...judged, secrets, osv])
+  const parts = await Promise.all([actions, zizmor, dotenv, secrets, osv])
   const ran = parts.flatMap(p => p.ran), findings = parts.flatMap(p => p.findings), broken = parts.flatMap(p => p.broken)
   return { exit: broken.length ? 2 : findings.length ? 1 : 0, findings: [...broken, ...findings], ran, checked, notes }
 }
