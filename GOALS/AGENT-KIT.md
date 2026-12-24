@@ -98,13 +98,13 @@ uses the kit may improve it, and says why.
 
 ## How it reaches an agent
 
-| Route | State on 22 Dec 2026 |
+| Route | State on 23 Dec 2026 |
 |---|---|
 | **When the agent is made** | Works for the kinds that have a template: `bin/siso-agent-kit.ts spawn` |
 | **When it logs in** | Works on our own machines, from one shared folder of instructions, skills, roles and guards |
 | **When it opens a project** | Works for projects that name their skills in `kit.lock` ([ADR-007](../docs/adr/ADR-007-one-kit-skills-by-name.md)) |
-| **When it asks** | One page for how to work: [35 answers with their proof](../corpus/strata/19-agents-at-work.json), read whole. On 48 new questions it answered 34 in full and 8 in part, and said "not here" to the other 6. Search over the same answers found almost none. Weak for everything else: sources sit in separate places |
-| **Back again** | By hand. Agents write lessons down, and few reach the kit |
+| **When it asks** | One page for how to work: [every answer with its proof](../corpus/strata/19-agents-at-work.json), read whole. `siso how` prints it on our machines and [the Agent Kit site](https://agents.sisolabs.space/know/) shows it to everyone. On 48 new questions it answered 34 in full and 8 in part, and said "not here" to the other 6. Search over the same answers found almost none. Weak for everything else: sources sit in separate places |
+| **Back again** | Half by itself. Each morning the correction people make most often becomes one open job. Testing the fix and placing it still take an agent |
 
 ## How it fits with the rest
 
@@ -137,5 +137,8 @@ Often it is two of these. Fix both. A lesson with no home on this list is a gap 
 - An agent can ask how to do its job better and get our best answer with its source, or a plain "we do not know yet".
 - One correction from a person changes every agent it applies to, and that correction stops coming back.
 - Nobody builds an agent tool that we already have.
-- Given the same job and the same model, an agent with the kit does better than one without it. **This has not been
-  measured yet.** It is the test of Agent Kit as a whole.
+- Given the same job and the same model, an agent with the kit does better than one without it. It is the test of Agent Kit as a
+  whole. **Measured on short jobs on 22 Dec 2026: no real difference in being right** (the middle model 29 of 30 with it and 27 without,
+  the largest 13 of 14 both ways). It answered questions about our own systems faster, and made
+  code fixes dearer for the middle model.
+  Long jobs, where agents really stop too soon, are not measured yet.

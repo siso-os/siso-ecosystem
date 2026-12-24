@@ -330,9 +330,9 @@
    "id": "S19-018",
    "status": "PROVEN",
    "title": "Tell a Helper the Goal, the Shape of the Answer, Where to Look and When to Stop",
-   "summary": "A helper knows only what you write. Give it one goal and why it matters, what you have already ruled out, the files or sources to use, what is out of bounds, and what to hand back. Ask for proof beside each claim.",
+   "summary": "A helper knows only what you write. Give it one goal and why it matters, what you have already ruled out, the files or sources to use, what is out of bounds, and what to hand back. Ask for proof beside each claim. Have it save each finding as it goes: a helper that hits its limit hands back nothing.",
    "principle": "If you cannot write the brief clearly, you do not understand the job well enough to hand it off.",
-   "physics": "Anthropic reports the same four parts from building its research system (June 2025, corpus/LAB-PAPERS-INDEX.json LP14): short briefs made helpers repeat work or leave gaps. In use here on every helper. We have not run a test with and without. A test on half-done work found that a summary loses what only the owner knew (S19-047), so put the owner's message in the brief as well.",
+   "physics": "Anthropic reports the same four parts from building its research system (June 2025, corpus/LAB-PAPERS-INDEX.json LP14): short briefs made helpers repeat work or leave gaps. In use here on every helper. We have not run a test with and without. A test on half-done work found that a summary loses what only the owner knew (S19-047), so put the owner's message in the brief as well. On 13 December 2026 three research helpers on one login ran into its limit together after 118 look-ups, and none had handed anything back.",
    "bedrockMapping": "Keep one brief template, and refuse to start a helper without a goal and a return shape.",
    "tags": [
     "delegation",
@@ -947,6 +947,20 @@
     "several projects",
     "git",
     "controlled comparison"
+   ]
+  },
+  {
+   "id": "S19-065",
+   "status": "CANDIDATE",
+   "title": "Agents Have the Lesson and Do Not Look: Put It on the Page That Job Starts From",
+   "summary": "Write a trap where the agent already goes first for that job: the folder's own page, the command it runs, or a check that refuses. Do not add a rule telling it to look up old mistakes. Before you write one down, see that it is still true.",
+   "principle": "An agent looks up what it was asked. It does not know what it should have asked.",
+   "physics": "Counted 23 Dec 2026 on hard lessons drawn at random from December's chats. Asked outright, fresh agents gave an answer that avoids the old mistake 10 times in 10. Given only the job, 5 in 10; an agent with none of our files, 3 in 10. A line at login telling them to search old chats first made 14 of 17 search, up from 4 of 10, and 9 of 17 avoided the mistake: no better. One line on the page they open first took one job from 1 right in 3 to 3 in 3. Of 20 lessons, at least 5 were no longer true within three weeks. These were plans marked by one judge, not finished work.",
+   "bedrockMapping": "A trap that bites twice becomes a check. Until then, one line on the page that job starts from.",
+   "tags": [
+    "memory",
+    "lessons",
+    "where to write it down"
    ]
   }
  ]
