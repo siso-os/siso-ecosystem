@@ -10,7 +10,7 @@ import { join, relative, resolve } from 'node:path';
 import test, { describe } from 'node:test';
 import { setTimeout as pause } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { ownFolder, reapDeadRuns, reapNaming, runCmd, stopRunning } from '../lib/run.ts';
+import { markOwner, ownFolder, reapDeadRuns, reapNaming, runCmd, stopRunning } from '../lib/run.ts';
 
 const RUNNER = join(resolve(fileURLToPath(import.meta.url), '../../../..'), 'packages/truth/bin/siso-ach-mutate.ts');
 /** Starts a process in a group of its own and writes down its id, its own and that of the `node --test` above it. */
@@ -169,6 +169,15 @@ test('a run works at the first free path, never at one another run holds, and of
     assert.deepEqual(reapDeadRuns(root, () => assert.fail('a living run')), []);
     rmSync(dead, { recursive: true });
     assert.equal(ownFolder(root), dead);
+    // A program that names its own folder marks it the same way, and the next run clears it once that program is dead.
+    const own = join(root, 'siso-ach-Ab12Cd');
+    mkdirSync(own);
+    markOwner(own);
+    assert.deepEqual(readdirSync(own), [`owner-${process.pid}`]);
+    assert.deepEqual(reapDeadRuns(root, () => assert.fail('a living run')), []);
+    writeFileSync(join(own, 'owner-2147483646'), '');
+    rmSync(join(own, `owner-${process.pid}`));
+    assert.deepEqual(reapDeadRuns(root, (dir) => { rmSync(dir, { recursive: true }); }), ['siso-ach-Ab12Cd']);
     assert.throws(() => ownFolder(join(root, 'nowhere')), /ENOENT/);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

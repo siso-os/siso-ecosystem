@@ -28,6 +28,8 @@ export function reapNaming(name: string): number {
  *  tests left running stay. So each run leaves its id in its folder, and the next run ends what a dead one left and removes
  *  its folder. A folder without that file, or whose run is still alive, or that may be another program's now, is never touched. */
 const OWNER = /^owner-(\d+)$/;
+/** Says that this process works in `work`, a folder it made with a name like `siso-ach-<six or more letters and digits>`. */
+export const markOwner = (work: string): void => writeFileSync(join(work, `owner-${process.pid}`), '');
 /** A folder in `root` for this run alone: the first free number, so a run by itself always works at the same path. mkdir fails when the
  *  folder is there, so two runs never share one. */
 export function ownFolder(root: string): string {
@@ -37,7 +39,7 @@ export function ownFolder(root: string): string {
       if ((e as NodeJS.ErrnoException).code === 'EEXIST') continue;
       throw e;
     }
-    writeFileSync(join(work, `owner-${process.pid}`), '');
+    markOwner(work);
     return work;
   }
 }
