@@ -25,12 +25,13 @@ describe('quint-verify-gate', { concurrency: true }, () => {
     assert.equal(classifyQuintArgs(['typecheck', 's.qnt']), 'NO_PROOF')
   })
 
-  test('honest audit: every Quint call in the existing packages/formal suites is SIMULATION_ONLY or NO_PROOF, none a proof', () => {
+  test('honest audit: nothing in packages/formal calls Quint beside the gate, so no other result can pass for a proof', () => {
     const dir = join(ROOT, 'packages/formal')
-    const calls = readdirSync(dir).filter((f) => f.endsWith('.ts') && !f.startsWith('quint-verify-gate'))
-      .flatMap((f) => [...readFileSync(join(dir, f), 'utf8').matchAll(/\[\s*'(run|verify|test|typecheck)'/g)].map((m) => `${f}:${m[1]}`))
-    assert.deepEqual(calls, ['ledger-quint.test.ts:run', 'ledger-quint.test.ts:typecheck'], 'a new Quint call is named here, and says what it is')
-    for (const c of calls) assert.notEqual(classifyQuintArgs([c.split(':')[1] ?? '']), 'EXHAUSTIVE_BOUNDED', c)
+    const callsIn = (f: string): string[] =>
+      [...readFileSync(join(dir, f), 'utf8').matchAll(/\[\s*'(run|verify|test|typecheck)'/g)].map((m) => `${f}:${m[1]}`)
+    assert.ok(callsIn('quint-verify-gate.ts').includes('quint-verify-gate.ts:run'), 'the search finds a call')
+    const others = readdirSync(dir).filter((f) => f.endsWith('.ts') && !f.startsWith('quint-verify-gate'))
+    assert.deepEqual(others.flatMap(callsIn), [], 'only the gate calls Quint: a new call goes through it, or is named here and says what it is')
   })
 
   test('REAL quint, prover absent: the ledger spec and a clean invariant are SIMULATION_ONLY (0), never VERIFIED', (t) => {

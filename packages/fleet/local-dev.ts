@@ -5,7 +5,7 @@ import { availableParallelism, homedir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 
 const HEAVY_TESTS: readonly RegExp[] = [
-  /^test\/survivors-and-locks\.test\.ts$/, /^packages\/formal\/.*quint\.test\.ts$/,
+  /^test\/survivors-and-locks\.test\.ts$/,
   /^packages\/deploy\/(?:rehearsal|deploy)\.test\.ts$/, /^packages\/db\/.*\.test\.ts$/, /^bin\/siso-agent-exec\.test\.ts$/,
   /^test\/hooks-(?:45|hostile-corpus)\.test\.ts$/,
 ];

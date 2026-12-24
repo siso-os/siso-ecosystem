@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url'
 import { mapBounded } from '../packages/contract/contract.api.ts'
 import { findOnPath } from '../packages/host/index.ts'
 
-export const TMP_PREFIX = 'bedrock-'
+const TMP_PREFIX = 'bedrock-'
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
 
@@ -65,17 +65,6 @@ export function requireTool(bin: string): string {
   const p = findOnPath(bin)
   if (p !== null) return p
   throw new Error(`${bin} is MISSING on this host and the test needs it: install it (there is no optional or degraded path)`)
-}
-
-/** Quint, read-only: $QUINT, else this repo's pinned devDependency, else PATH. */
-export function findQuint(): string {
-  const env = process.env['QUINT']
-  if (env) return env
-  const pinned = join(ROOT, 'node_modules', '.bin', 'quint')
-  if (findOnPath(pinned) !== null) return pinned
-  const onPath = findOnPath('quint')
-  if (onPath !== null) return onPath
-  throw new Error('quint is MISSING: set QUINT=, or run npm ci')
 }
 
 /**
