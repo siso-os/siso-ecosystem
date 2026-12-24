@@ -1,11 +1,12 @@
 // Only file-local analysis is portable. Rebuild repository checks from this run's files, Git state and graph.
-import { mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
-import { isRecord, parseJson, sha256, writeFileWhole } from '../../contract/contract.api.ts';
+import { isRecord, parseJson, sha256 } from '../../contract/contract.api.ts';
 import type { Exemption } from './exemptions.ts';
 import type { FileGraphFacts, RawImport } from './layer-order.ts';
 import { resolveBin } from './lint-owners.ts';
+import { keep } from './packs.ts';
 import type { Finding } from './types.ts';
 export interface CachedFile {
   readonly lexLine: number;
@@ -124,39 +125,10 @@ function asGraph(v: unknown): FileGraphFacts | null | undefined {
   }
   return { imports, exports };
 }
-function asEntry(v: unknown): CachedFile | null {
+/** What a pack holds for one file, or null when it is not that. */
+export function asEntry(v: unknown): CachedFile | null {
   if (!isRecord(v) || !isNum(v['lexLine'])) return null;
   const js = asFindings(v['js']), ex = asExemptions(v['ex']), exF = asFindings(v['exF']),
     own = asFindings(v['own']), kit = asFindings(v['kit']), graph = asGraph(v['graph']);
   return js && ex && exF && own && kit && graph !== undefined ? { js, ex, exF, graph, lexLine: v['lexLine'], own, kit } : null;
-}
-function keep(path: string, text: string): boolean {
-  try { writeFileWhole(path, text, { mode: 0o600 }); return true; } catch { return false; }
-}
-/** A run adds one pack with all it learned: a checksum, then a line `<key> <entry>` each. Packs never change, so runs beside each other
- *  lose nothing; a run that finds many makes them one. An entry is parsed when it is asked for. */
-const PACKS_MAX = 16, KEY = 64;
-const packText = (dir: string, body: string): string => `${sha256(basename(dir) + body)}\n${body}`;
-function readPack(dir: string, name: string): string[] {
-  try {
-    const text = readFileSync(join(dir, name), 'utf8'), body = text.slice(text.indexOf('\n') + 1);
-    return text === packText(dir, body) ? body.split('\n') : [];
-  } catch { return []; }
-}
-export interface Entries { readonly get: (key: string) => CachedFile | null; readonly add: (learned: ReadonlyMap<string, CachedFile>) => void }
-export function openEntries(dir: string): Entries {
-  const all = new Map<string, string>();
-  let names: string[] = [];
-  try { names = readdirSync(dir).filter((n) => n.endsWith('.pack.json')); } catch { /* the first run of this key */ }
-  for (const name of names) for (const line of readPack(dir, name)) all.set(line.slice(0, KEY), line);
-  return {
-    get: (key) => { const line = all.get(key); return line === undefined ? null : asEntry(parseJson(line.slice(KEY + 1))); },
-    add: (learned) => {
-      if (!learned.size) return;
-      const lines = [...learned].map(([key, file]) => `${key} ${JSON.stringify(file)}`), merge = names.length >= PACKS_MAX;
-      if (merge) for (const [key, line] of all) if (!learned.has(key)) lines.push(line);
-      const body = lines.join('\n'), name = `${sha256(body)}.pack.json`;
-      if (keep(join(dir, name), packText(dir, body)) && merge) for (const old of names) if (old !== name) rmSync(join(dir, old), { force: true });
-    },
-  };
 }

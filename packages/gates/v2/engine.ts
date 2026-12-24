@@ -4,7 +4,7 @@ import { isAbsolute, join, relative, sep } from 'node:path';
 import { isRecord, parseJson, strings } from '../../contract/contract.api.ts';
 import { parseConfig } from '../config.ts';
 import { runGates } from '../engine.ts';
-import { cachePathOf, entryKey, openContents, openEntries, type CachedFile } from './cache.ts';
+import { asEntry, cachePathOf, entryKey, openContents, type CachedFile } from './cache.ts';
 import { ciPhysicsFindings } from './ci-physics.ts';
 import { CONFIG_FILE, headConfig, loadV2Config } from './config-v2.ts';
 import { DISABLED_MARKER, applyExemptions, budgetFindings, excludeFindings, type Exemption } from './exemptions.ts';
@@ -13,6 +13,7 @@ import {
   buildGraphFromFacts, cycleFindings, deadExportFindings, layerFindings, loadedFrom, readLayers, trackedIgnoredFindings, type FileGraphFacts, type Graph,
 } from './layer-order.ts';
 import { astGrepOwner, lintOwnersSplit } from './lint-owners.ts';
+import { openPacks } from './packs.ts';
 import { appendRuleEvents } from './rule-events.ts';
 import { listSources } from './source.ts';
 import { asFinding, tierOf, type Finding, type TierResult } from './types.ts';
@@ -104,10 +105,10 @@ export async function runV2(opts: V2Options): Promise<V2Result> {
   const bypass = opts.noCache || env['SISO_GATES_NO_CACHE'] === '1' || env['SISO_DOCTOR_NO_CACHE'] === '1';
   const dir = bypass || !src.files.length ? null : cachePathOf(repo, env, JSON.stringify([opts.today, cfg, layers]));
   const merged = new Map<string, CachedFile>(), dirty: string[] = [], keys = new Map<string, string>();
-  const cache = dir ? { contents: openContents(dir, repo), entries: openEntries(dir) } : null, learned = new Map<string, CachedFile>();
+  const cache = dir ? { contents: openContents(dir, repo), packs: openPacks(dir) } : null, learned = new Map<string, CachedFile>();
   for (const f of src.files) {
     if (cache) {
-      const key = entryKey(f, ignored.has(f), cache.contents.of(f)), hit = cache.entries.get(key);
+      const key = entryKey(f, ignored.has(f), cache.contents.of(f)), hit = asEntry(cache.packs.get(key));
       if (hit) { merged.set(f, hit); continue; }
       keys.set(f, key);
     }
@@ -131,7 +132,7 @@ export async function runV2(opts: V2Options): Promise<V2Result> {
     const key = keys.get(a.file);
     if (key && cache && key === entryKey(a.file, ignored.has(a.file), cache.contents.of(a.file))) learned.set(key, file);
   }
-  cache?.entries.add(learned); cache?.contents.save();
+  cache?.packs.add(learned); cache?.contents.save();
   const jsFindings: Finding[] = [], exemptions: Exemption[] = [], exemptionFindings: Finding[] = [], ownerFindings: Finding[] = [];
   const kitAstGrep: Finding[] = [], lexJsFiles: { file: string; line: number }[] = [];
   for (const f of src.files) {
