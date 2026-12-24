@@ -92,7 +92,6 @@
     "packages/flywheel/test/next-work.test.ts": 8,
     "packages/flywheel/test/shipped-hash.test.ts": 4,
     "packages/flywheel/test/vault.test.ts": 3,
-    "packages/formal/release-quint.test.ts": 8,
     "packages/formal/release-trace-replay.ts": 21,
     "packages/gates/baseline.ts": 1,
     "packages/gates/config.ts": 5,
