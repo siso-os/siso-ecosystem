@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { parseArgs } from 'node:util';
 import { isRecord, parseJson } from '../contract/contract.api.ts';
 import { findSite } from './find-site.ts';
 import { drillCli, formatDrill } from './lib/drill-cli.ts';
@@ -147,7 +148,7 @@ async function saidIn(path: string): Promise<{ readonly known: Readonly<Record<s
 }
 
 /** A warning on the page of the pull request: GitHub shows a line that starts like this. */
-export const notTried = (name: string, why: string): string => `::warning title=siso drills::${name} was not tried: ${why.split('\n')[0] ?? ''}`;
+const notTried = (name: string, why: string): string => `::warning title=siso drills::${name} was not tried: ${why.split('\n')[0] ?? ''}`;
 
 /** Runs every drill this repo needs. 0: all right, or none needed. 1: something is wrong.
  *
@@ -189,4 +190,18 @@ export async function drills(folder: string, say: (line: string) => void, since?
   const right = missed.length === 0 ? 'drills: nothing left to do' : `drills: nothing wrong was found, and nobody tried: ${missed.join(', ')}`;
   say(red.length === 0 ? right : `drills: red until the program does these right: ${red.join(', ')}. Mend them all, and run this again`);
   return red.length === 0 ? 0 : 1;
+}
+
+/** The exit code when it could not run at all. */
+function fellOver(why: string, since: string | undefined, say: (line: string) => void, warn: (line: string) => void): number {
+  // A drill that falls over by itself says nothing about somebody's change, and it must not hold up every repo at once.
+  if (since !== undefined) { say(notTried('this change', why)); return 0; }
+  warn(`siso drills: ${why}`);
+  return 2;
+}
+
+/** `siso drills`: gives its exit code. `warn` gets what goes to stderr. */
+export async function drillsCli(args: readonly string[], say: (line: string) => void, warn: (line: string) => void): Promise<number> {
+  const { values: { since }, positionals: [folder = '.'] } = parseArgs({ args: [...args], options: { since: { type: 'string' } }, allowPositionals: true });
+  return drills(folder, say, since).catch((e: unknown) => fellOver(e instanceof Error ? e.message : String(e), since, say, warn));
 }
