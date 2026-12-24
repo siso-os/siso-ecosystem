@@ -10,7 +10,7 @@ const drop = (path: string): void => { rmSync(path, { force: true }); };
 
 /** The pid a lock file names: null when there is no file, NaN when it names nobody. */
 function holderOf(path: string): number | null {
-  try { return Number.parseInt(String(readFileSync(path)), 10); } catch (e) {
+  try { return Number(String(readFileSync(path))); } catch (e) {
     if (is(e, 'ENOENT')) return null;
     throw e;
   }

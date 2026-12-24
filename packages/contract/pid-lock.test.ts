@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { test, type TestContext } from 'node:test';
+import { test } from 'node:test';
 import { makeTmp } from '../../test-support/support.ts';
 import { together } from '../../test-support/together.ts';
 import { clearDead, takePidLock, withPidLock } from './pid-lock.ts';
@@ -10,7 +10,7 @@ import { clearDead, takePidLock, withPidLock } from './pid-lock.ts';
 const deadPid = (): string => spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' }).stdout;
 
 /** Four processes over the files `lock`, `inside` and `tally` of `dir`. */
-const four = (t: TestContext, dir: string, body: string): Promise<string[]> => together(t, [[], [], [], []], `
+const four = (dir: string, body: string): Promise<string[]> => together([[], [], [], []], `
 const { takePidLock, withPidLock } = await import(${JSON.stringify(join(import.meta.dirname, 'pid-lock.ts'))});
 const { closeSync, existsSync, openSync, readFileSync, rmSync, writeFileSync } = await import('node:fs');
 const [lock, inside, tally] = ['lock', 'inside', 'tally'].map((n) => ${JSON.stringify(dir)} + '/' + n);
@@ -38,7 +38,7 @@ test('a holder this user may not signal is alive, and a path that can never be a
   writeFileSync(join(dir, 'init'), '1\n');
   assert.equal(said(join(dir, 'init')), `pid 1 holds ${join(dir, 'init')}`);
   mkdirSync(join(dir, 'folder'));
-  assert.match(said(join(dir, 'folder')), /^cannot take .*EISDIR/);
+  assert.match(said(join(dir, 'folder')), /^cannot take .*EISDIR.*, read$/);
   assert.match(said(join(dir, 'missing', 'lock')), /^cannot take .*ENOENT.* open /);
   symlinkSync(join(dir, 'nowhere'), join(dir, 'dangling'));
   assert.match(said(join(dir, 'dangling')), /changed hands 50 times without being free$/);
@@ -64,7 +64,7 @@ test('a lock taken by a live process since it was seen dead is left alone', (t) 
 
 test('nobody ever sees a lock file that names nobody', async (t) => {
   const dir = makeTmp(t, 'pid-lock-seen');
-  const said = await four(t, dir, `
+  const said = await four(dir, `
 let taken = 0, nameless = 0;
 const until = performance.now() + 300;
 while (performance.now() < until) {
@@ -80,7 +80,7 @@ process.stdout.write(JSON.stringify([taken, nameless]));`);
 
 test('four real processes, with every holder crashing, are never inside together', async (t) => {
   const dir = makeTmp(t, 'pid-lock-race');
-  const said = await four(t, dir, `
+  const said = await four(dir, `
 const dead = ${JSON.stringify(deadPid())};
 let entered = 0, together = 0;
 const until = performance.now() + 700;
@@ -99,7 +99,7 @@ process.stdout.write(JSON.stringify([entered, together]));`);
 
 test('withPidLock waits its turn, so no count is lost; a holder that stays is an error, and a throw still releases', async (t) => {
   const dir = makeTmp(t, 'pid-lock-turns');
-  await four(t, dir, `
+  await four(dir, `
 for (let i = 0; i < 25; i++) withPidLock(lock, 4_000, () => {
   writeFileSync(tally, String((existsSync(tally) ? Number(readFileSync(tally, 'utf8')) : 0) + 1));
 });`);
@@ -108,7 +108,7 @@ for (let i = 0; i < 25; i++) withPidLock(lock, 4_000, () => {
   assert.throws(() => withPidLock(path, 1, () => { throw new Error('work failed'); }), /work failed/);
   assert.equal(existsSync(path), false);
   writeFileSync(path, `${process.pid}\n`);
-  const [stays] = await together(t, [[]], `
+  const [stays] = await together([[]], `
 const { withPidLock } = await import(${JSON.stringify(join(import.meta.dirname, 'pid-lock.ts'))});
 await go();
 try { withPidLock(${JSON.stringify(path)}, 2, () => 'never'); } catch (e) { process.stdout.write(e.message); }`);

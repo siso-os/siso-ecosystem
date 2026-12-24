@@ -37,7 +37,7 @@ test('blocks hired at the same moment by separate processes are all in modules.j
   const catPath = resolveCatalogPath(ROOT);
   assert.ok(catPath);
   const ids = loadCatalog(catPath).blocks.map((b) => b.id);
-  await together(t, [0, 1, 2, 3].map((k) => ids.filter((_, i) => i % 4 === k)), `
+  await together([0, 1, 2, 3].map((k) => ids.filter((_, i) => i % 4 === k)), `
 const { hireBlock, loadCatalog } = await import(${JSON.stringify(join(import.meta.dirname, 'store.ts'))});
 const cat = loadCatalog(${JSON.stringify(catPath)});
 await go();
