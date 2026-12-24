@@ -249,7 +249,8 @@ test('one check alone, for a repository with checks of its own, reads the change
   const pr = pullRequest({}, { 'src/start.mjs': 'if (process.argv[1] === import.meta.filename) main();\n', 'test_new.py': '', 'a.txt': `${TOKEN}\n` });
   rmSync(join(pr.repo, 'src/start.mjs'));
   assert.deepEqual(said({ ...pr, only: 'mistakes', gitleaksBin: 'missing' }), [1, 'error mistakes/never-starts src/start.mjs:1']);
-  const run = (only: string) => spawnSync(process.execPath, [join(ROOT, 'bin', 'siso-basics.ts'), '--repo', pr.repo, '--base', pr.base, '--only', only], { encoding: 'utf8' });
+  const cli = [join(ROOT, 'bin', 'siso-basics.ts'), '--repo', pr.repo, '--base', pr.base, '--only'];
+  const run = (only: string) => spawnSync(process.execPath, [...cli, only], { encoding: 'utf8' });
   assert.equal(run('mistakes').status, 1);
   assert.deepEqual([run('nothing').status, run('nothing').stderr], [2, 'siso-basics: --only must be one of secrets, tests, workflows, hygiene, mistakes\n']);
 });

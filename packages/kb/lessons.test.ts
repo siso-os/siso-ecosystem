@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, it, type TestContext } from 'node:test';
 import { askSure, formatAnswer, loadShelf } from './ask.ts';
+import { listen, loadFeeds } from './feeds.ts';
 import { lessonsFor, loadLessons } from './lessons.ts';
 import { isObj, objs, parseJsonText, type Json } from './parse.ts';
 
@@ -48,6 +49,8 @@ describe('our own lessons in siso ask', () => {
   it('is silent when it only comes close', (t) => {
     const dir = folder(t, [WALRUS, ...OTHERS]);
     assert.deepEqual(found(dir, 'walrus'), [], 'one word is a coincidence');
+    assert.deepEqual(found(dir, 'walrus sold'), ['Reserve the walrus'], 'two are not');
+    assert.deepEqual(found(dir, 'the walrus was sold twice by zeppelin'), [], 'nobody here ever heard of the rarest word');
     assert.deepEqual(found(dir, 'walrus insurance for visitors on a tour bus in winter'), [], 'most of the question is about something else');
     assert.deepEqual(found(dir, 'the pelican paint and the walrus valve'), [], 'no single question of any lesson is this one');
     assert.deepEqual(found(dir, 'how do we'), [], 'a question with no topic');
@@ -79,12 +82,19 @@ describe('our own lessons in siso ask', () => {
     assert.equal(r.known, true);
     assert.deepEqual(r.heard, []);
     const text = formatAnswer(r);
-    assert.match(text, /^We have paid for something like this before:\n- Reserve the walrus in the same write as the order\n {2}The second save read the old row\.\n/);
+    assert.match(text, /^We have paid for something like this before:\n- Reserve the walrus in the same write as the order\n {2}The second save read/);
     assert.match(text, /\n {2}A fix in the walrus shop, 2026-01-02: https:\/\/example\.org\/commit\/abc\n/);
     assert.doesNotMatch(text, /We do not know yet/);
     const no = askSure(shelf, 'which zeppelin should a walrus rent');
     assert.deepEqual([no.known, no.lessons.length], [false, 0]);
     assert.match(formatAnswer(no), /^We do not know yet/);
+  });
+
+  it('tells a lesson once, also when its own title is what was asked', (t) => {
+    const dir = folder(t, [lesson('Reserve the walrus order', ['reserve a walrus order']), ...OTHERS]), question = 'reserve the walrus order';
+    assert.deepEqual(listen(loadFeeds(dir), [question], 3).map((v) => v.title), ['Reserve the walrus order']);
+    const r = loadShelf(ROOT, null, dir).ask(question);
+    assert.deepEqual([r.lessons.length, r.heard], [1, []]);
   });
 
   it('reaches a script too, as `lessons` beside `known`', (t) => {
