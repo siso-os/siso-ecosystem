@@ -1,0 +1,33 @@
+# Only on this branch, never merged: planted changes against the store of program answers, with the rule Rattle proved.
+name: recall-attack
+on:
+  push:
+    branches: [recall-attack-1224]
+permissions:
+  contents: read
+concurrency:
+  group: recall-attack
+  cancel-in-progress: true
+jobs:
+  attack:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version: 24.22.3 }
+      - name: The proved rule, built by Rattle
+        run: |
+          mkdir -p "$HOME/rt" && cd "$HOME/rt"
+          curl -sSfL -o r.tar.xz https://github.com/rattle-foundation/rattle/releases/download/v0.1.0-preview.2/rattle-x86_64-linux.tar.xz
+          echo "66f6d9ab1eab50afab4fb327db193996cc01487e0e582042742ddf9201189d79  r.tar.xz" | sha256sum -c
+          tar -xf r.tar.xz && rm r.tar.xz; export PATH="$HOME/rt/rattle-x86_64-linux:$PATH"; ls "$HOME/rt/rattle-x86_64-linux"
+          git clone -q --depth 1 -b proved-skip-holes https://github.com/siso-os/siso-ecosystem.git "$HOME/le4"
+          cd "$HOME/rt" && cargo-rattle new holds >/dev/null 2>&1; cp -r "$HOME/le4/packages/proved-skip/core/." holds/; cd holds; cargo-rattle --help | head -30; cargo-rattle build --release 2>&1 | tail -5 || true
+          find . -type f -perm -u+x -name 'holds*' | head
+      - name: Attack
+        run: |
+          H=$(find "$HOME/rt/holds" -type f -perm -u+x -name holds | head -1); test -n "$H"
+          cd packages/recall; gcc -O2 -Wall -o "$RUNNER_TEMP/rec" measure/recorder.c; gcc -O2 -Wall -o "$RUNNER_TEMP/play" play.c
+          node attack.mjs "$RUNNER_TEMP/rec" "$H" "$RUNNER_TEMP/play"

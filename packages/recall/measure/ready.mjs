@@ -1,6 +1,6 @@
 // ready.mjs, imported first in every node of a recorded run. It tells the recorder that node has started itself (until then it reads the wall clock
 // and random bytes for its own use), and what the test's own code looks at that no system call shows. It speaks by asking for a path under /.proved-skip/.
-import fs from 'node:fs'; import crypto from 'node:crypto'; import dns from 'node:dns'; import { syncBuiltinESMExports } from 'node:module'; import { resolve } from 'node:path'; import { fileURLToPath } from 'node:url';
+import fs from 'node:fs'; import os from 'node:os'; import crypto from 'node:crypto'; import dns from 'node:dns'; import { syncBuiltinESMExports } from 'node:module'; import { resolve } from 'node:path'; import { fileURLToPath } from 'node:url';
 const exists = fs.existsSync, said = new Set(), say = (w) => { if (!said.has(w)) { said.add(w); exists(`/.proved-skip/${w}`); } };
 const origin = performance.timeOrigin; Object.defineProperty(performance, 'timeOrigin', { configurable: true, get() { say('clock node (timeOrigin)'); return origin; } });
 const json = performance.toJSON; performance.toJSON = function () { say('clock node (timeOrigin)'); return Reflect.apply(json, this, []); };
@@ -19,4 +19,10 @@ const soon = (o, n) => { const f = o[n]; if (typeof f === 'function') o[n] = new
 for (const n of ['statSync', 'lstatSync', 'fstatSync']) sync(fs, n); for (const n of ['stat', 'lstat', 'fstat']) back(fs, n); for (const n of ['stat', 'lstat']) soon(fs.promises, n);
 mark(fs, ['watch', 'watchFile'], 'clock node (watches files)'); syncBuiltinESMExports();
 // The first look at a name server's settings seeds the resolver from the clock and random bytes, even for a server on 127.0.0.1. Have it done now.
+// What else differs from run to run and shows in no call: its own number, how long it has run, how much is in use.
+for (const [o, k, w] of [[process, 'pid', 'number'], [process, 'ppid', 'number']]) { const v = Object.getOwnPropertyDescriptor(o, k), get = () => v.get ? Reflect.apply(v.get, o, []) : v.value; Object.defineProperty(o, k, { configurable: true, enumerable: true, get() { say(`${w} node (${k})`); return get(); } }); }
+const big = process.hrtime.bigint; mark(process, ['hrtime', 'uptime', 'memoryUsage', 'resourceUsage', 'cpuUsage', 'availableMemory', 'constrainedMemory'], 'elapsed node (process)');
+process.hrtime.bigint = () => { say('elapsed node (process)'); return Reflect.apply(big, process, []); };
+{ const n = performance.now; performance.now = () => { say('elapsed node (performance.now)'); return Reflect.apply(n, performance, []); }; }
+mark(os, ['uptime', 'loadavg', 'freemem', 'networkInterfaces'], 'elapsed node (os)'); mark(fs, ['statfs', 'statfsSync'], 'free disk node'); mark(fs.promises, ['statfs'], 'free disk node'); syncBuiltinESMExports();
 dns.getServers(); say('ready');

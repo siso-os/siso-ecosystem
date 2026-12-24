@@ -1,0 +1,42 @@
+// node attack.mjs <recorder> <holds> <play>: runs a program, plants one change, runs it again, and asks what the store would have said.
+// Each planted change must be noticed ("would" never appears). The controls change nothing that counts and must be found the same.
+import { spawnSync } from 'node:child_process'; import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'; import { join } from 'node:path';
+const [rec, holds, play] = process.argv.slice(2), top = mkdtempSync('/tmp/recall-attack-'), HOOK = join(import.meta.dirname, 'hook.ts'), rows = [];
+const node = (code) => [process.execPath, '-e', code], sh = (code) => ['/bin/sh', '-c', code];
+/** cmd; plant(dir) between the runs; o.env2 for the second run; o.same: a control; o.never: must not even be kept. */
+const C = {
+  'control: nothing changed': { cmd: sh('cat in; echo err >&2; exit 3'), same: true },
+  'control: node, nothing changed': { cmd: node('process.stdout.write(require("fs").readFileSync("in"))'), same: true },
+  'control: another file changed': { cmd: sh('cat in'), plant: (d) => writeFileSync(`${d}/other`, '2'), same: true },
+  'control: it writes files': { cmd: sh('mkdir -p out/a; cat in > out/a/b; chmod 700 out/a/b; ln -s b out/a/l'), plant: (d) => rmSync(`${d}/out`, { recursive: true }), same: true },
+  'control: it removes a file': { cmd: sh('cat gone; rm gone'), plant: (d) => writeFileSync(`${d}/gone`, 'x'), same: true },
+  'one input byte': { cmd: sh('cat in'), plant: (d) => writeFileSync(`${d}/in`, 'two') },
+  'one input byte, node': { cmd: node('process.stdout.write(require("fs").readFileSync("in"))'), plant: (d) => writeFileSync(`${d}/in`, 'two') },
+  'another program': { cmd: ['./tool'], plant: (d) => writeFileSync(`${d}/tool`, '#!/bin/sh\necho two\n') },
+  'another program earlier on the path': { cmd: ['tool2'], env: { PATH: './bin:/usr/bin:/bin' }, plant: (d) => { mkdirSync(`${d}/bin`); writeFileSync(`${d}/bin/tool2`, '#!/bin/sh\necho two\n', { mode: 0o755 }); }, pre: (d) => { writeFileSync(`${d}/tool2`, ''); }, alsoFail: true },
+  'another program a program starts': { cmd: sh('./tool'), plant: (d) => writeFileSync(`${d}/tool`, '#!/bin/sh\necho two\n') },
+  'a variable': { cmd: sh('echo $X'), env: { X: '1' }, env2: { X: '2' } }, 'a new variable': { cmd: sh('echo $X'), env2: { X: '2' } },
+  'the locale': { cmd: sh('sort in'), env: { LC_ALL: 'C' }, env2: { LC_ALL: 'C.UTF-8' } }, 'the time zone': { cmd: node('console.log(new Intl.DateTimeFormat().resolvedOptions().timeZone)'), env: { TZ: 'UTC' }, env2: { TZ: 'Asia/Tokyo' } },
+  'a file that appeared': { cmd: sh('test -e new && echo yes || echo no'), plant: (d) => writeFileSync(`${d}/new`, '') }, 'a file that went': { cmd: sh('test -e in && echo yes || echo no'), plant: (d) => rmSync(`${d}/in`) },
+  'a new name in a folder': { cmd: sh('ls'), plant: (d) => writeFileSync(`${d}/new`, '') }, 'a link to elsewhere': { cmd: sh('cat link'), plant: (d) => { rmSync(`${d}/link`); symlinkSync('tool', `${d}/link`); } },
+  'a mode': { cmd: sh('test -x in && echo yes || echo no'), plant: (d) => chmodSync(`${d}/in`, 0o755) }, 'what is sent to it': { cmd: sh('cat'), input: 'a', input2: 'b' },
+  'a file it reads and then writes': { cmd: sh('read x < in; echo "$x+" > in; echo $x') }, 'where it writes there is something now': { cmd: sh('test -e out && echo yes; echo 1 > out') },
+  'the clock, date': { cmd: ['/bin/date', '+%N'], never: true }, 'the clock, node': { cmd: node('console.log(Date.now())'), never: true }, 'time gone by, node': { cmd: node('console.log(performance.now())'), never: true }, 'hrtime': { cmd: node('console.log(process.hrtime.bigint())'), never: true },
+  'the times of a file': { cmd: sh('stat -c %Y in'), plant: (d) => writeFileSync(`${d}/in`, 'one') }, 'the times of a file, node': { cmd: node('console.log(require("fs").statSync("in").mtimeMs)'), plant: (d) => writeFileSync(`${d}/in`, 'one') },
+  'random, shell': { cmd: sh('head -c 8 /dev/urandom | od -x'), never: true }, 'random, node': { cmd: node('console.log(Math.random())'), never: true }, 'its number, node': { cmd: node('console.log(process.pid)'), never: true },
+  'its number, sh': { cmd: sh('echo $$'), never: true }, 'its number, bash': { cmd: ['/bin/bash', '-c', 'echo $BASHPID'], never: true }, 'its number, through /proc': { cmd: sh('readlink /proc/self'), never: true }, 'its number, python': { cmd: ['/usr/bin/python3', '-c', 'import os; print(os.getpid())'], never: true },
+  'time gone by, python': { cmd: ['/usr/bin/python3', '-c', 'import time; print(time.monotonic())'], never: true }, 'free disk': { cmd: sh('df .'), never: true }, 'free memory': { cmd: sh('cat /proc/meminfo'), never: true }, 'uptime': { cmd: sh('cat /proc/uptime'), never: true },
+  'a server': { cmd: node('const s=require("net").createServer().listen(0,()=>{console.log(s.address().port);s.close()})'), never: true }, 'killed by a signal': { cmd: sh('kill -9 $$'), never: true }, 'something left running': { cmd: sh('sleep 3 >/dev/null 2>&1 & echo started'), never: true },
+  'a folder moved': { cmd: sh('mv dir dir2'), plant: (d) => renameSync(`${d}/dir2`, `${d}/dir`), never: true }, 'writes outside its folder': { cmd: sh('echo 1 > /tmp/recall-outside; rm /tmp/recall-outside'), never: true },
+};
+let bad = 0, n = 0;
+for (const [name, c] of Object.entries(C)) {
+  const t = join(top, String(n++)), d = join(t, 'w'), rep = join(t, 'report'); mkdirSync(d, { recursive: true });
+  writeFileSync(`${d}/in`, 'one'); writeFileSync(`${d}/gone`, 'x'); writeFileSync(`${d}/tool`, '#!/bin/sh\necho one\n', { mode: 0o755 }); symlinkSync('in', `${d}/link`); mkdirSync(`${d}/dir`); writeFileSync(`${d}/dir/f`, 'f'); c.pre?.(d);
+  const run = (env, input) => spawnSync(process.execPath, ['--import', HOOK, '-e', `const r=require('child_process').spawnSync(${JSON.stringify(c.cmd[0])},${JSON.stringify(c.cmd.slice(1))},{cwd:${JSON.stringify(d)},env:${JSON.stringify({ PATH: '/usr/bin:/bin', ...env })}${input ? `,input:${JSON.stringify(input)}` : ''}});process.stdout.write(String(r.status)+r.stdout+r.stderr)`],
+    { encoding: 'utf8', env: { ...process.env, TMPDIR: t, SISO_RECALL: 'shadow', SISO_RECALL_RECORDER: rec, SISO_RECALL_HOLDS: holds, SISO_RECALL_PLAY: play, SISO_RECALL_STORE: join(t, 'store'), SISO_RECALL_REPORT: rep } });
+  const a = run(c.env, c.input); c.plant?.(d); const b = run(c.env2 ?? c.env, c.input2 ?? c.input), lines = existsSync(rep) ? readFileSync(rep, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [], [one = {}, two = {}] = lines;
+  const ok = lines.length === 2 && (c.same ? two.would === true && !two.WRONG : c.never ? !one.kept && !two.would : !two.would); if (!ok) bad++;
+  rows.push(`${ok ? 'ok ' : 'BAD'} ${name}: ${one.kept ? 'kept' : `not kept (${(one.not ?? ['?'])[0]})`}, then ${two.WRONG ? `WRONG ${two.WRONG}` : two.would ? 'same' : 'run'}${lines.length === 2 ? '' : ` | ${(a.stderr + b.stderr).slice(0, 400)}`}`);
+}
+console.log(rows.join('\n')); console.log(`${rows.length} cases, ${bad} bad`); rmSync(top, { recursive: true, force: true }); process.exitCode = bad ? 1 : 0;

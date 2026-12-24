@@ -57,7 +57,7 @@ static const struct sc traced[] = {
   { SYS_connect, 1, -1, 'N' },    { SYS_sendto, 4, -1, 'N' },
   { SYS_sendmsg, 1, -1, 'm' },    { SYS_sendmmsg, 1, -1, 'm' },  { SYS_bind, 1, -1, 'B' },
   { SYS_getxattr, 0, -1, 'S' },   { SYS_lgetxattr, 0, -1, 'L' }, { SYS_listxattr, 0, -1, 'S' }, { SYS_llistxattr, 0, -1, 'L' },
-  { SYS_statfs, 0, -1, 'S' },     { SYS_inotify_add_watch, 1, -1, 'S' }, { SYS_chdir, 0, -1, 'S' }, { SYS_mknodat, 1, 0, 'W' },
+  { SYS_statfs, 0, -1, 'f' }, { SYS_fstatfs, 0, -1, 'f' },     { SYS_inotify_add_watch, 1, -1, 'S' }, { SYS_chdir, 0, -1, 'S' }, { SYS_mknodat, 1, 0, 'W' },
   { SYS_setxattr, 0, -1, 'W' },   { SYS_lsetxattr, 0, -1, 'W' },
   { SYS_listen, 0, -1, 'l' },     { SYS_socket, 0, -1, 's' },   { SYS_arch_prctl, 0, -1, 'v' },
   { SYS_clock_gettime, 0, -1, 't' }, { SYS_gettimeofday, 0, -1, 't' }, { SYS_time, 0, -1, 't' }, { SYS_adjtimex, 0, -1, 't' }, { SYS_clock_adjtime, 0, -1, 't' },
@@ -378,6 +378,7 @@ static void on_syscall(pid_t pid, const struct seccomp_data *call) {
     return;
   }
   if (s->kind == 'v') { if (a[0] == ARCH_SET_FS) program_starts(pid); return; }
+  if (s->kind == 'f') { untimed(pid, "free disk space", s->nr); return; }
   if (s->kind == 't') { untimed(pid, "clock", s->nr); return; }
   // 8 bytes without waiting: libc's own, for the name of a new temporary file or its heap. Assumed not to matter.
   if (s->kind == 'r') { if (!(a[1] == 8 && a[2] == GRND_NONBLOCK)) untimed(pid, "random", s->nr); return; }
