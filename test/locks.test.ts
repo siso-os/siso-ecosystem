@@ -169,8 +169,8 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
     ['measure no mutants on a pull request', (d) => edit(d, WF, /^.*siso-diff-mutants.*--base.*\n/m, ''), 'workflow/fast-job'],
     ['measure only the first ten mutants',
       (d) => edit(d, WF, '--merge-base --direct --json', '--merge-base --max-mutants 10 --direct --json'), 'workflow/fast-job'],
-    ['run every test only in the merge queue', (d) => edit(d, WF, "if: ${{ github.event_name == 'pull_request' || (github.event_name == 'merge_group' && needs",
-      "if: ${{ (github.event_name == 'merge_group' && needs"), 'workflow/job-disabled'],
+    ['run every test only in the merge queue', (d) => edit(d, WF, "&& (github.event_name == 'pull_request' || (github.event_name == 'merge_group' && needs",
+      "&& ((github.event_name == 'merge_group' && needs"), 'workflow/job-disabled'],
     ['drop the tests job', (d) => edit(d, WF, '  tests:\n    needs: [plan]\n', '  tests-later:\n    needs: [plan]\n'), 'workflow/certify-gate'],
     ['Q5: the release-machine induction swapped for depth 1', (d) => edit(d, '.github/workflows/verify.yml',
       ' --inductive=indInv,indInit packages/formal/live-promotion.qnt', ' --max-steps=1 packages/formal/live-promotion.qnt'), 'workflow/model-check-depth'],
@@ -535,16 +535,27 @@ test('the road to a merge and a tag: no step can be switched off, cut short, nar
     .map((f) => f.rule).filter((r) => r !== 'workflow/fail-on-skip');
   assert.deepEqual(found(base), []);
   const plan = "        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'\n        run: node bin/siso-flywheel-fresh.ts plan";
-  const proofs = "  proofs:\n    if: github.event_name != 'push'\n";
+  const same = '            node "$RUNNER_TEMP/main/packages/ci/same-tree.ts" --event "$GITHUB_EVENT_NAME"';
+  const proofs = "  proofs:\n    needs: [plan]\n    if: ${{ needs.plan.outputs.proven != 'true' && (github.event_name != 'push') }}\n";
+  const either = "github.event_name == 'pull_request' || github.event_name == 'merge_group'";
+  const five = Array(5).fill('workflow/job-disabled').join(' '); // mutants, mutation-score, proofs, tests and the paper
   const attacks: readonly (readonly [string, string, string, string])[] = [
     ['prove a chosen few', ' --jobs 2 --shard ${{ matrix.shard }}\n', ' --jobs 2 --shard ${{ matrix.shard }} --only gates.engine\n', 'workflow/certify-gate'],
-    ['prove nothing on a pull request', proofs, proofs.replace("!= 'push'", "!= 'pull_request' && github.event_name != 'merge_group'"), 'workflow/job-disabled'],
-    ['prove nothing in the queue either', proofs, proofs.replace("'push'", "'push' && github.event_name != 'merge_group'"), 'workflow/job-disabled'],
+    ['prove nothing on a pull request', proofs, proofs.replace("!= 'true'", "!= 'true' && github.event_name != 'pull_request'"), 'workflow/job-disabled'],
+    ['prove only what was proven', proofs, proofs.replace("!= 'true'", "== 'true'"), 'workflow/job-disabled'],
+    ['say it is proven without asking', same, `            echo proven=true >> "$GITHUB_OUTPUT"\n${same}`, five],
+    ['let the change itself say it is proven', 'node "$RUNNER_TEMP/main/packages', 'node "packages', five],
+    ['take the answer from another branch', '"$RUNNER_TEMP/main" "$DIFF_BASE"', '"$RUNNER_TEMP/main" HEAD', five],
+    ['leave a paper on the way to another branch', " && github.base_ref == 'main'", '', 'workflow/job-disabled'],
+    ['say it is proven whatever the answer', 'proven: ${{ steps.same.outputs.proven }}', "proven: 'true'", five],
+    ['ask as if it were another event', same, same.replace('"$GITHUB_EVENT_NAME"', 'push'), five],
+    ['skip fast on proven files', `  fast:\n    if: ${either}\n`, `  fast:\n    if: \${{ needs.plan.outputs.proven != 'true' && (${either}) }}\n`, 'workflow/job-disabled'],
     ['switch the plan off', plan, plan.replace(/if: .*/, 'if: false'), 'workflow/job-disabled'],
     ['switch a pass-k run off', '      - name: Run pass-k shard\n', '      - name: Run pass-k shard\n        if: false\n', 'workflow/job-disabled'],
     ['switch the verdict off', '      - name: Enforce certification result\n', '      - name: Enforce certification result\n        if: false\n', 'workflow/job-disabled'],
     ['leave before the verdict', '          case "$EVENT_NAME" in\n', '          exit 0\n          case "$EVENT_NAME" in\n', 'workflow/swallowed-failure'],
-    ['switch the mutants off', "  mutants:\n    if: github.event_name == 'pull_request' ||", '  mutants:\n    if: false &&', 'workflow/job-disabled'],
+    ['switch the mutants off', "  mutants:\n    needs: [plan]\n    if: ${{ needs",
+      '  mutants:\n    needs: [plan]\n    if: ${{ false && needs', 'workflow/job-disabled'],
     ['measure one share of the mutants', '--direct --json --shard ${{ matrix.shard }}', '--direct --json --shard 1/3', 'workflow/fast-job workflow/proof-shard'],
     ['never wait for the mutation score', 'if [ "$SCORE_RESULT" != success ]', 'if [ "$SCORE_RESULT" = cancelled ]', 'workflow/certify-gate'],
     ['test one share of the suite', 'test:cold -- --shard ${{ matrix.shard }}', 'test:cold -- --shard 1/3', 'workflow/certify-gate workflow/proof-shard'],
@@ -562,18 +573,19 @@ test('the road to a merge and a tag: no step can be switched off, cut short, nar
 });
 
 test('the push may skip the proofs only where a merge queue has proven the same commit', () => {
-  const base = readFileSync(join(BEDROCK, WF), 'utf8'), skip = "    if: github.event_name != 'push'\n";
+  const base = readFileSync(join(BEDROCK, WF), 'utf8');
   const said = (text: string): string[] => checkPlaneWorkflow(WF, text, { hostTools: [], quint: false, proof: false })
     .filter((f) => f.message.startsWith('job proofs ')).map((f) => `${f.message} ${f.fix}`);
-  assert.deepEqual([said(base), said(base.replace(`  proofs:\n${skip}`, '  proofs:\n'))], [[], []]);
+  const proofs = (cond: string): string => base.replace(/( {2}proofs:\n {4}needs: \[plan\]\n)[^\n]*\n/, (_, head: string) => head + cond);
+  assert.deepEqual([base, proofs(''), proofs("    if: github.event_name != 'push'\n")].map(said), [[], [], []]);
   const queueless = said(base.replace('  merge_group:\n', ''));
   assert.equal(queueless.length, 1, 'without a queue the push is the only proof of it');
-  assert.match(queueless[0] ?? '', /runs only `if: github\.event_name != 'push'`: some change merges with a feature unproven\. drop the condition/);
+  assert.match(queueless[0] ?? '', /some change merges with a feature unproven\. drop the condition/);
 });
 
 test('the certified job script enforces every merge_group rule and passes pull_request', () => {
   const wf = readFileSync(join(BEDROCK, WF), 'utf8');
-  const block = wf.slice(wf.indexOf('\n  certified:'));
+  const block = wf.slice(wf.indexOf('\n  certified:'), wf.indexOf('\n  # The paper same-tree.ts looks for'));
   const marker = '        run: |\n';
   const start = block.indexOf(marker);
   assert.ok(start > 0, 'certified has run block');
@@ -582,7 +594,7 @@ test('the certified job script enforces every merge_group rule and passes pull_r
     spawnSync('bash', ['-eu', '-c', script], { encoding: 'utf8', env: { PATH: process.env['PATH'] ?? '', ...env } });
   const baseEnv = {
     EVENT_NAME: 'merge_group', PLAN_RESULT: 'success', PLAN_CERTIFY: 'true', PLAN_BLOCKED: 'false',
-    PLAN_REASON: 'plane changed', PLAN_FIX: '',
+    PLAN_REASON: 'plane changed', PLAN_FIX: '', PLAN_PROVEN: 'false',
     FAST_RESULT: 'success', PROOFS_RESULT: 'success', SCORE_RESULT: 'success', TESTS_RESULT: 'skipped', PASS_K_RESULT: 'success', VERIFY_RESULT: 'success',
     MUTANTS_RESULT: 'success', AUDIT_RESULT: 'success', ASSEMBLE_RESULT: 'success', ROUTER_STATE: 'work',
   };
@@ -600,6 +612,13 @@ test('the certified job script enforces every merge_group rule and passes pull_r
     }
   }
   assert.equal(run({ ...baseEnv, EVENT_NAME: 'pull_request', PLAN_CERTIFY: 'false', PLAN_BLOCKED: 'true' }).status, 1, 'told before the queue, not in it');
+  // Files that were green before: the shared jobs may be skipped, the walls and a release never.
+  const again = { ...plain, PLAN_PROVEN: 'true', PROOFS_RESULT: 'skipped', TESTS_RESULT: 'skipped', SCORE_RESULT: 'skipped', MUTANTS_RESULT: 'skipped' };
+  assert.equal(run(again).status, 0);
+  for (const not of [{ PLAN_PROVEN: '' }, { PLAN_PROVEN: 'false' }, { PLAN_PROVEN: 'maybe' }, { PLAN_CERTIFY: 'true' }, { FAST_RESULT: 'skipped' },
+    { FAST_RESULT: 'failure' }, { PLAN_RESULT: 'failure' }, { PLAN_BLOCKED: 'true' }]) {
+    assert.equal(run({ ...again, ...not }).status, 1, `${JSON.stringify(not)} is not files that were green`);
+  }
   assert.equal(run(baseEnv).status, 0);
   const blocked = run({
     ...baseEnv, PLAN_CERTIFY: 'false', PLAN_BLOCKED: 'true',

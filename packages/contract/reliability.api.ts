@@ -8,5 +8,7 @@ export { IdempotencyLedger, WriteCaps, canonicalJson } from './write-guard.ts';
 export type { VerbKind, VerbSpec } from './write-guard.ts';
 export { doOnce } from './do-once.ts';
 export type { Ask, Idempotent, Keep, Lost, OnceStore, Taken, Unkept } from './do-once.ts';
+export { ONCE_TABLE_SQLITE, forgetOnce, onceHere, sqliteOnceStore } from './once-sqlite.ts';
+export type { AskHere, OnceRun } from './once-sqlite.ts';
 export { GenerationFence, checkFence } from './generation-fence.ts';
 export type { Generational } from './generation-fence.ts';
