@@ -40,7 +40,7 @@ const programs = (
   verdicts: Readonly<Record<string, Verdict>>, before = '', changed: readonly string[] = [], clean: Readonly<Record<string, GuardCounts>> = {},
   ranWith = guardArgs(), meanwhile: (repo: string) => void = () => undefined,
 ) => {
-  const asked: string[][] = [], after = (args: readonly string[], flag: string): string => args[args.indexOf(flag) + 1] ?? '';
+  const asked: string[][] = [], told: string[][] = [], after = (args: readonly string[], flag: string): string => args[args.indexOf(flag) + 1] ?? '';
   const by: Programs = {
     git: (_repo, [verb = '', ...rest]) => {
       if (verb === 'rev-parse') return rest.includes('base^{commit}') ? 'abc' : null;
@@ -53,6 +53,7 @@ const programs = (
         writeFileSync(verdictFile(dir, guard), JSON.stringify({ schema: 'siso.scar-guard-verdict/1', ran, ...counts }));
       }
       meanwhile(repo);
+      told.push(args.filter((_, i) => ['--jobs', '--timeout'].some((f) => f === args[i] || f === args[i - 1])));
       const list = field(parseJson(readFileSync(after(args, '--mutants'), 'utf8')), 'mutants');
       assert.ok(Array.isArray(list));
       const ids = list.map((m) => String(field(m, 'id')));
@@ -61,7 +62,7 @@ const programs = (
       return '';
     },
   };
-  return { by, asked };
+  return { by, asked, told };
 };
 const CAUGHT: Verdict = ['KILLED', ON_ASSERTION], MISSED: Verdict = ['SURVIVED', 'green'];
 
@@ -158,6 +159,15 @@ test('the command: 0 when every bug is caught, 1 on a hollow guard or a debt, 2 
   for (const args of [['--touched'], ['--jobs', '0'], ['--only', 'NOPE'], ['--base', 'nope']]) {
     assert.equal((await run([real], CAUGHT, ...args)).status, 2, args.join(' '));
   }
+});
+
+test('the runner gets the time and the number side by side that were asked for, and its own number when none was', async () => {
+  const { by, told } = programs({ REAL: CAUGHT }), repo = repoWith([row('REAL', undefined, BUG)]);
+  for (const args of [[], ['--jobs', '3', '--timeout', '7']]) {
+    assert.equal((await here((argv) => scarGuardsMain(argv, by), '--replant', '--repo', repo, ...args)).status, 0);
+  }
+  assert.deepEqual(told, [['--timeout', '180'], ['--timeout', '7', '--jobs', '3']]);
+  assert.deepEqual(guardArgs(5).slice(0, 2), ['--test-timeout=5', '--test-reporter=tap'], 'a guard that hangs ends by itself');
 });
 
 test('several ledgers keep apart rows that share an id, and one with no title uses its symptom', () => {
