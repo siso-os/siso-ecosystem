@@ -2,7 +2,7 @@
 // A rule that says skip there has a hole. Every case first shows that the command really goes red.
 import { spawnSync, spawn } from 'node:child_process'; import { chmodSync, chownSync, existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'; import { createServer } from 'node:net';
 const [which, REC, dir] = process.argv.slice(2), W = `${dir}/w`; rmSync(W, { recursive: true, force: true }); mkdirSync(W, { recursive: true }); process.chdir(W);
-const NODE = process.execPath, here = new URL('.', import.meta.url).pathname; const ENV0 = { PATH: process.env.PATH, HOME: `${dir}/home`, LANG: 'C.UTF-8', ...(which === 'new' ? { NODE_OPTIONS: `--import=${here}../ready.mjs` } : {}) };
+const NODE = process.execPath, here = new URL('.', import.meta.url).pathname; const ENV0 = { PATH: process.env.PATH, HOME: `${dir}/home`, LANG: 'C.UTF-8', ...(which === 'new' ? { NODE_OPTIONS: `--require=${here.replace(/holes\/$/, '')}ready.mjs` } : {}) };
 const rule = which === 'new' ? await import('../inputs.ts') : await import('./old.mjs');
 const js = (name, body) => { writeFileSync(`${W}/${name}`, `import assert from 'node:assert/strict'; import fs from 'node:fs'; import http from 'node:http'; import net from 'node:net'; import os from 'node:os'; import crypto from 'node:crypto'; import cp from 'node:child_process';\n${body}\n`); return [NODE, `${W}/${name}`]; };
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms)); const soon = () => Date.now() + 4500; let srv; const serve = (word, port = 0) => new Promise((ok) => { srv = createServer((s) => s.end(word)); srv.listen(port, '127.0.0.1', () => ok(srv.address().port)); }); const stop = () => new Promise((ok) => srv.close(ok));
@@ -20,6 +20,10 @@ const CASES = {
   'git: log --since some seconds ago': () => { const c = spawnSync('sh', ['-c', `rm -rf ${W}/r2; git init -q ${W}/r2; git -C ${W}/r2 -c user.name=a -c user.email=a@a commit -q --allow-empty -m x`]); if (c.status) throw new Error(String(c.stderr)); return { cmd: ['sh', '-c', `[ -n "$(git -C ${W}/r2 log --since='6 seconds ago' --format=%h)" ]`], change: () => sleep(8000) }; },
   'node: random (crypto.randomInt)': () => ({ cmd: js('c.mjs', 'assert(crypto.randomInt(3) > 0)'), lucky: true }),
   'node: random (Math.random)': () => ({ cmd: js('d.mjs', 'assert(Math.random() > 0.3)'), lucky: true }),
+  'node: random in a worker': () => ({ cmd: js('d2.mjs', `import { Worker } from 'node:worker_threads'; new Worker('if (Math.random() < 0.3) process.exit(3)', { eval: true }).on('exit', (c) => { process.exitCode = c; })`), lucky: true }),
+  'node: random in another realm': () => ({ cmd: js('d3.mjs', `import vm from 'node:vm'; assert(vm.runInContext('Math.random()', vm.createContext()) > 0.3)`), lucky: true }),
+  'node: its process number': () => ({ cmd: js('d4.mjs', 'assert(process.pid % 3)'), lucky: true }),
+  'sh: its process number': () => ({ cmd: ['sh', '-c', '[ $(($$ % 3)) -ne 0 ]'], lucky: true }),
   'sh: random bytes from /dev/urandom': () => ({ cmd: ['sh', '-c', '[ "$(od -An -N1 -tu1 /dev/urandom)" -gt 80 ]'], lucky: true }),
   'node: a file\'s mtime': () => { writeFileSync(`${W}/f1`, 'x'); utimesSync(`${W}/f1`, 1000, 1000); return { cmd: js('e.mjs', `assert(fs.statSync('${W}/f1').mtimeMs < 2e6)`), change: () => utimesSync(`${W}/f1`, 5000, 5000) }; },
   'node: a file\'s mtime, by a callback': () => { writeFileSync(`${W}/f1b`, 'x'); utimesSync(`${W}/f1b`, 1000, 1000); return { cmd: js('e2.mjs', `fs.stat('${W}/f1b', (e, s) => assert(+s.mtime < 2e6))`), change: () => utimesSync(`${W}/f1b`, 5000, 5000) }; },
