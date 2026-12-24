@@ -9,14 +9,31 @@ texts that stand in the code and their neighbours, and inputs that went a new wa
 
 ## What each word promises
 
-- `CHANGED`: two versions loaded afresh, without the counting code, gave different answers to the input printed. It is true
-  whatever else is wrong with the tool. Whether the new answer is the wanted one is for the reader.
+- `CHANGED`: two versions loaded afresh, without the counting code, gave different answers to the input printed. A hang
+  counts only where the other version does answer. Whether the new answer is the wanted one is for the reader.
 - `same`: no difference in the number of inputs named. It is not a proof; `every-input` (ADR-008) is, where it can read the rule.
 - `UNTRIED`: no input came to the changed code, so nothing is known.
+- `new`: a function with no older version to compare it with. Nothing was run.
 - `refused`: not a pure function of data (it reads a file, chance, a module's changing state, takes or returns a function, is
   async, ...), named with the reason. Never guessed.
 
-RESULTS
+## Why it earns a place
+
+Measured 2026-12-24 on GitHub's Linux machines unless said otherwise, Node 22, nothing told to the tool but which files changed:
+
+- In reach here: 2,373 of 4,356 functions, and 50 of the 51 in core files. The rest mostly read files or are async.
+- Each of those 2,373 against itself, 524 million inputs: no difference.
+- The 37 scars of `SCARS.json`: 13 lie in functions it can run. All 13 were found, 10 of them in 4 seconds; one (STREAM-026) needs
+  about two million inputs and was missed in one run of 30 seconds.
+- The 264 planted mistakes of `mutants.json`: 105 change a function it can run. 85 were found in 4 seconds (half of them within
+  41 ms), 88 in 30 seconds.
+- In a product repo, every one of the 62 commits titled "fix..." that touch a core file, 4 to 30 seconds each: in 36 an answer changed, and in 29 the
+  answer printed is the fault the title names (judged by reading). 3 ran without a difference, 7 were refused, 7 only added
+  functions, 9 changed no function. Of 32 faults of its live service it showed 2: those live in async code that talks to others.
+
+Longer runs gain little; better inputs gain more. Three scars that 41 million inputs had not all shown came out in seconds once
+words were put inside what a pattern leaves open and whole lists were taken from the code. The three were known by then, so
+they are no proof for others.
 
 ## Limits
 
