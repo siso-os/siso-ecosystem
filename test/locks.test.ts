@@ -536,18 +536,17 @@ test('the road to a merge and a tag: no step can be switched off, cut short, nar
   assert.deepEqual(found(base), []);
   const plan = "        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'\n        run: node bin/siso-flywheel-fresh.ts plan";
   const same = '        run: node packages/ci/same-tree.ts --event "$GITHUB_EVENT_NAME" --certify "$CERTIFY" --github-output "$GITHUB_OUTPUT"\n';
-  const proofs = "  proofs:\n    needs: [plan]\n    if: ${{ needs.plan.outputs.proven != 'true' }}\n";
-  const four = Array(4).fill('workflow/job-disabled').join(' '); // mutants, mutation-score, proofs and tests
+  const proofs = "  proofs:\n    needs: [plan]\n    if: ${{ needs.plan.outputs.proven != 'true' && (github.event_name != 'push') }}\n";
+  const five = Array(5).fill('workflow/job-disabled').join(' '); // mutants, mutation-score, proofs, tests and the paper
   const attacks: readonly (readonly [string, string, string, string])[] = [
     ['prove a chosen few', ' --jobs 2 --shard ${{ matrix.shard }}\n', ' --jobs 2 --shard ${{ matrix.shard }} --only gates.engine\n', 'workflow/certify-gate'],
     ['prove nothing on a pull request', proofs, proofs.replace("!= 'true'", "!= 'true' && github.event_name != 'pull_request'"), 'workflow/job-disabled'],
     ['prove only what was proven', proofs, proofs.replace("!= 'true'", "== 'true'"), 'workflow/job-disabled'],
-    ['say it is proven without asking', same, "        run: echo proven=true >> $GITHUB_OUTPUT\n", four],
-    ['say it is proven whatever the answer', 'proven: ${{ steps.same.outputs.proven }}', "proven: 'true'", four],
-    ['ask as if it were another event', same, same.replace('"$GITHUB_EVENT_NAME"', 'push'), four],
+    ['say it is proven without asking', same, "        run: echo proven=true >> $GITHUB_OUTPUT\n", five],
+    ['say it is proven whatever the answer', 'proven: ${{ steps.same.outputs.proven }}', "proven: 'true'", five],
+    ['ask as if it were another event', same, same.replace('"$GITHUB_EVENT_NAME"', 'push'), five],
     ['skip fast on proven files', "  fast:\n    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'\n",
       "  fast:\n    if: ${{ needs.plan.outputs.proven != 'true' && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}\n", 'workflow/job-disabled'],
-    ['remember a run that was not green', "needs.certified.result == 'success' && ", '', 'workflow/job-disabled'],
     ['switch the plan off', plan, plan.replace(/if: .*/, 'if: false'), 'workflow/job-disabled'],
     ['switch a pass-k run off', '      - name: Run pass-k shard\n', '      - name: Run pass-k shard\n        if: false\n', 'workflow/job-disabled'],
     ['switch the verdict off', '      - name: Enforce certification result\n', '      - name: Enforce certification result\n        if: false\n', 'workflow/job-disabled'],
@@ -569,9 +568,20 @@ test('the road to a merge and a tag: no step can be switched off, cut short, nar
   }
 });
 
+test('the push may skip the proofs only where a merge queue has proven the same commit', () => {
+  const base = readFileSync(join(BEDROCK, WF), 'utf8');
+  const said = (text: string): string[] => checkPlaneWorkflow(WF, text, { hostTools: [], quint: false, proof: false })
+    .filter((f) => f.message.startsWith('job proofs ')).map((f) => `${f.message} ${f.fix}`);
+  const proofs = (cond: string): string => base.replace(/( {2}proofs:\n {4}needs: \[plan\]\n)[^\n]*\n/, (_, head: string) => head + cond);
+  assert.deepEqual([base, proofs(''), proofs("    if: github.event_name != 'push'\n")].map(said), [[], [], []]);
+  const queueless = said(base.replace('  merge_group:\n', ''));
+  assert.equal(queueless.length, 1, 'without a queue the push is the only proof of it');
+  assert.match(queueless[0] ?? '', /some change merges with a feature unproven\. drop the condition/);
+});
+
 test('the certified job script enforces every merge_group rule and passes pull_request', () => {
   const wf = readFileSync(join(BEDROCK, WF), 'utf8');
-  const block = wf.slice(wf.indexOf('\n  certified:'), wf.indexOf('\n  # What same-tree.ts looks for'));
+  const block = wf.slice(wf.indexOf('\n  certified:'), wf.indexOf('\n  # The paper same-tree.ts looks for'));
   const marker = '        run: |\n';
   const start = block.indexOf(marker);
   assert.ok(start > 0, 'certified has run block');

@@ -569,7 +569,7 @@ function disabledJobs(file: string, text: string, jobs: ReturnType<typeof workfl
   const own = (name: string): string | null => {
     if (name === 'certified') return "always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')";
     if (name === 'tests') return "${{ github.event_name == 'pull_request' || (github.event_name == 'merge_group' && needs.plan.outputs.certify != 'true') }}";
-    if (name === 'remember') return `\${{ !cancelled() && needs.certified.result == 'success' && ${UNPROVEN} }}`;
+    if (name === 'paper') return "${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}";
     if (name === 'certify-assemble') return `\${{ !cancelled() && needs.plan.result == 'success' && ${certifying} }}`;
     return name.startsWith('certify-') ? `\${{ ${certifying} }}` : null;
   };
@@ -582,15 +582,16 @@ function disabledJobs(file: string, text: string, jobs: ReturnType<typeof workfl
     const cond = fieldValue(j.fields, 'if');
     if (cond === null) continue;
     if (j.name === 'proofs') {
-      if (asked && cond === `\${{ ${UNPROVEN} }}`) continue;
+      // The merge queue proves the commit that main then gets; without a queue the push is the only proof of it.
+      if (queued && is(cond, "github.event_name != 'push'")) continue;
       out.push(finding('workflow-lock', 'workflow/job-disabled', file, j.line,
         `job proofs runs only \`if: ${cond}\`: some change merges with a feature unproven.`,
-        `drop the condition, or where the plan runs same-tree.ts use \`if: \${{ ${UNPROVEN} }}\`.`));
+        "drop the condition, or with a merge queue use `if: github.event_name != 'push'`: every road to main proves every feature."));
       continue;
     }
     const mine = own(j.name);
     if (mine !== null) {
-      if (!(j.name === 'tests' ? is(cond, mine) : cond === mine)) {
+      if (!(j.name === 'tests' || j.name === 'paper' ? is(cond, mine) : cond === mine)) {
         out.push(finding('workflow-lock', 'workflow/job-disabled', file, j.line,
           `job ${j.name} runs only \`if: ${cond}\`: a constant or narrowed condition switches it off.`, `use \`if: ${mine}\`.`));
       }

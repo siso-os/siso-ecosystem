@@ -411,7 +411,7 @@ jobs:
   # workflow lock keeps the matrix whole (1/5..5/5, nothing excluded), and fail-fast is off so every shard reports.
   proofs:
     needs: [plan]
-    if: ${{ needs.plan.outputs.proven != 'true' }}
+    if: ${{ needs.plan.outputs.proven != 'true' && (github.event_name != 'push') }}
     runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-24.04' || vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 20
     strategy:
@@ -1038,20 +1038,19 @@ jobs:
             echo "certified: all certify-* jobs passed (state=$ROUTER_STATE)"
           fi
           exit "$fail"
-  # What same-tree.ts looks for: an artifact named after the files that were green. Nothing waits for it. Losing it costs a second run,
-  # never a wrong answer.
-  remember:
-    needs: [plan, certified]
-    if: ${{ !cancelled() && needs.certified.result == 'success' && needs.plan.outputs.proven != 'true' }}
+  # The paper same-tree.ts looks for, named after the files this run tests. It says nothing about the verdict. Nothing waits for it.
+  paper:
+    needs: [plan]
+    if: ${{ needs.plan.outputs.proven != 'true' && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - env:
           TREE: ${{ needs.plan.outputs.tree }}
-        run: echo "$TREE" > "$RUNNER_TEMP/proven-tree"
+        run: echo "$TREE" > "$RUNNER_TEMP/tree"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: proven-tree-${{ needs.plan.outputs.tree }}
-          path: ${{ runner.temp }}/proven-tree
+          name: tests-tree-${{ needs.plan.outputs.tree }}
+          path: ${{ runner.temp }}/tree
           retention-days: 14
           overwrite: true

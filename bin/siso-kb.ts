@@ -67,8 +67,8 @@ function main(argv: string[]): number {
     const r = v.near ? shelf.ask(said, limit, v.also ?? []) : askSure(shelf, said, limit, v.also ?? []);
     // The nearest question nobody has settled. It is no answer, so it changes neither `known` nor the exit code.
     const open = openNear(loadOpen(feeds), [said, ...(v.also ?? [])].filter((x) => x !== r.problem?.id), r.problem?.id ?? null);
-    const { question, known, records, problem, heard: leads } = r, near = r.near.map((p) => ({ id: p.id, question: p.question }));
-    const body = { schema: 'siso.kb-ask/1', question, known, records, answers: answerLines(r), problem, near, open, leads };
+    const { question, known, records, lessons, problem, heard: leads } = r, near = r.near.map((p) => ({ id: p.id, question: p.question }));
+    const body = { schema: 'siso.kb-ask/1', question, known, records, answers: answerLines(r), lessons, problem, near, open, leads };
     remember({ question, known, problem: problem?.id ?? '' });
     out(v.json ? `${JSON.stringify(body, null, 1)}\n` : `${formatAnswer(r)}${formatOpen(open)}`);
     return r.known || v.json ? 0 : 1; // JSON carries `known`; a caller reading it should not also have to catch an exit code
