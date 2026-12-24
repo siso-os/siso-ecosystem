@@ -336,7 +336,8 @@ jobs:
           SISO_OSS_DENY: ${{ secrets.SISO_OSS_DENY }}
   # Would the tests notice a mistake on each line this change touched? One planted mistake per line, a third to each runner.
   mutants:
-    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+    needs: [plan]
+    if: ${{ needs.plan.outputs.proven != 'true' && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
     runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-24.04' || vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 20
     strategy:
@@ -386,8 +387,8 @@ jobs:
           retention-days: 1
   # The shares are scored as one change: a lost share is red, never a smaller change.
   mutation-score:
-    needs: [mutants]
-    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+    needs: [plan, mutants]
+    if: ${{ needs.plan.outputs.proven != 'true' && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -406,11 +407,13 @@ jobs:
           shares=(.siso/mutants/*.json)
           node bin/siso-diff-mutants.ts --merge "$(IFS=,; echo "${shares[*]}")" --threshold 80
   # Every feature proven live, on every road to main: choosing which ones a change touched missed the change that moved
-  # another feature's planted mutant or fixture. Not again on the push: main takes commits from the merge queue alone, which
-  # has just proven that same commit (16 to 24 Dec 2026: 160 pushes, 7 red, all of them in heavy, none in here). The
-  # workflow lock keeps the matrix whole (1/5..5/5, nothing excluded), and fail-fast is off so every shard reports.
+  # another feature's planted mutant or fixture. Files that were just proven are not proven again (`plan` says so), nor on the
+  # push: main takes commits from the merge queue alone, which has just proven that same commit (16 to 24 Dec 2026: 160 pushes,
+  # 7 red, all of them in heavy, none in here). The workflow lock keeps the matrix whole (1/5..5/5, nothing excluded), and
+  # fail-fast is off so every shard reports.
   proofs:
-    if: github.event_name != 'push'
+    needs: [plan]
+    if: ${{ needs.plan.outputs.proven != 'true' && (github.event_name != 'push') }}
     runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-24.04' || vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 20
     strategy:
@@ -633,10 +636,17 @@ jobs:
         run: node packages/dst/release-ledger-dst.ts --samples 100000
   # Decides whether a merge is a release, and so needs certification: only one that sets a new version does. A version whose
   # tag is already out is red here, on the pull request, before the queue would refuse it.
+  # It also says whether exactly these files were green before (same-tree.ts): when main has not moved, the queue gets what the
+  # pull request was tested as, and mutants, proofs and tests do not run on it again. `fast` always runs.
   plan:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     outputs:
+      tree: ${{ steps.same.outputs.tree }}
+      proven: ${{ steps.same.outputs.proven }}
       certify: ${{ steps.decide.outputs.certify }}
       blocked: ${{ steps.decide.outputs.blocked }}
       reason: ${{ steps.decide.outputs.reason }}
@@ -655,11 +665,22 @@ jobs:
       - id: decide
         if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
         run: node bin/siso-flywheel-fresh.ts plan --repo . --base "$DIFF_BASE" --github-output "$GITHUB_OUTPUT"
+      - id: same
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          CERTIFY: ${{ steps.decide.outputs.certify }}
+        # The copy on main asks, never the change's own: a change may not decide that it needs no tests. Not on main yet: everything runs.
+        run: |
+          git show -s --format=tree=%T HEAD >> "$GITHUB_OUTPUT"
+          git worktree add --detach "$RUNNER_TEMP/main" "$DIFF_BASE"
+          if [ -f "$RUNNER_TEMP/main/packages/ci/same-tree.ts" ]; then
+            node "$RUNNER_TEMP/main/packages/ci/same-tree.ts" --event "$GITHUB_EVENT_NAME" --certify "$CERTIFY" --github-output "$GITHUB_OUTPUT"
+          fi
   # Every test, on every pull request: a red one shows here, beside `fast`, not minutes into the merge queue. A merge that
   # is certified runs the suite three times instead (certify-pass-k).
   tests:
     needs: [plan]
-    if: ${{ github.event_name == 'pull_request' || (github.event_name == 'merge_group' && needs.plan.outputs.certify != 'true') }}
+    if: ${{ needs.plan.outputs.proven != 'true' && (github.event_name == 'pull_request' || (github.event_name == 'merge_group' && needs.plan.outputs.certify != 'true')) }}
     runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-24.04' || vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 15
     strategy:
@@ -943,6 +964,7 @@ jobs:
           PLAN_BLOCKED: ${{ needs.plan.outputs.blocked }}
           PLAN_REASON: ${{ needs.plan.outputs.reason }}
           PLAN_FIX: ${{ needs.plan.outputs.fix }}
+          PLAN_PROVEN: ${{ needs.plan.outputs.proven }}
           FAST_RESULT: ${{ needs.fast.result }}
           PROOFS_RESULT: ${{ needs.proofs.result }}
           TESTS_RESULT: ${{ needs.tests.result }}
@@ -975,6 +997,10 @@ jobs:
           if [ "$FAST_RESULT" != success ]; then
             echo "FAIL certified: fast is '$FAST_RESULT'"
             exit 1
+          fi
+          if [ "$PLAN_PROVEN:$PLAN_CERTIFY" = true:false ]; then
+            echo "certified: exactly these files were green before; the plan job names the run"
+            exit 0
           fi
           if [ "$PROOFS_RESULT" != success ]; then
             echo "FAIL certified: proofs is '$PROOFS_RESULT'"
@@ -1020,3 +1046,20 @@ jobs:
             echo "certified: all certify-* jobs passed (state=$ROUTER_STATE)"
           fi
           exit "$fail"
+  # The paper same-tree.ts looks for, named after the files this run tests. It says nothing about the verdict. Nothing waits for it.
+  # Only on the way to main: a pull request onto another branch is compared with that branch, not with main.
+  paper:
+    needs: [plan]
+    if: ${{ needs.plan.outputs.proven != 'true' && ((github.event_name == 'pull_request' && github.base_ref == 'main') || github.event_name == 'merge_group') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          TREE: ${{ needs.plan.outputs.tree }}
+        run: echo "$TREE" > "$RUNNER_TEMP/tree"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tests-tree-${{ needs.plan.outputs.tree }}
+          path: ${{ runner.temp }}/tree
+          retention-days: 14
+          overwrite: true

@@ -17,7 +17,7 @@ test('an edit that makes a job do less names the job, however it is written', ()
     ['mutants', 'a second --base', 'opts=()', 'opts=(--base HEAD)'],
     ['mutants', 'one mutant', 'opts=()', 'opts=(--max-mutants 1)'],
     ['mutants', 'a base that changes nothing', /(\n  mutants:[\s\S]*?DIFF_BASE: )[^\n]*/, '$1HEAD'],
-    ['mutation-score', 'no wait for the shares', '    needs: [mutants]\n', ''],
+    ['mutation-score', 'no wait for the shares', '    needs: [plan, mutants]\n', '    needs: [plan]\n'],
     ['fast', 'no walls', /          npm run typecheck & pids\+=\(\$!\)\n/, ''],
     ['tests', 'the matrix spelled another way', `      - run: ${SHARD}`,
       `      - run: |\n          : <<'E'\n          shard: [1/3, 2/3, 3/3]\n          E\n          ${SHARD}`],

@@ -1,11 +1,11 @@
-import { after, describe, it } from 'node:test';
+import { after, describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { failTail, runCmd, tail } from '../lib/run.ts';
 import { harnessVerdict } from '../lib/harness.ts';
 
@@ -13,12 +13,26 @@ const CLI = join(dirname(fileURLToPath(import.meta.url)), '../bin/siso-ach-mutat
 const tmp = mkdtempSync(join(tmpdir(), 'siso-achtest-'));
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const SRC = 'export const add = (a: number, b: number): number => a + b;\nexport const isPos = (n: number): boolean => n > 0;\n';
-const T = 'node --test src/m.test.ts';
+const REAL = 'node --test src/m.test.ts';
 const repo = join(tmp, 'repo');
 const put = (p: string, s: string): void => { mkdirSync(dirname(join(repo, p)), { recursive: true }); writeFileSync(join(repo, p), s); };
 put('src/m.ts', SRC);
+put('src/other.ts', 'export const one = 1;\n');
 put('src/m.test.ts', "import { test } from 'node:test';\nimport assert from 'node:assert/strict';\nimport { add, isPos } from './m.ts';\ntest('add', () => assert.equal(add(2, 3), 5));\ntest('pos', () => assert.equal(isPos(5), true));\n");
-put('src/skip.test.ts', "import { test } from 'node:test';\nimport assert from 'node:assert/strict';\nimport { add } from './m.ts';\ntest('add', () => assert.equal(add(2, 3), 5));\ntest.skip('later', () => {});\n");
+// Starting Node twice per verdict is most of what a run costs, and most of these tests ask what the runner does with an answer,
+// not whether Node gives it. So here a script called `node` answers as Node 24 does for these two tests, from what is in
+// src/m.ts. Real Node still runs where it is what is asked about: a kill, its own environment, and code patched in memory.
+put('bin/node', `#!/bin/sh
+sum() { printf '1..2\\n# tests 2\\n# suites 0\\n# pass %s\\n# fail %s\\n# cancelled 0\\n# skipped %s\\n# todo 0\\n# duration_ms 1\\n' "$1" "$2" "$3"; }
+case "$*" in *=dot*) echo ..; exit 0 ;; esac
+echo 'TAP version 13'
+if grep -q 'a + b' src/m.ts; then echo 'ok 1 - add'
+  case "$*" in *skip.test*) echo 'ok 2 - later # SKIP'; sum 1 0 1 ;; *) echo 'ok 2 - pos'; sum 2 0 0 ;; esac; exit 0; fi
+printf "not ok 1 - add\\n  ---\\n  error: 'Expected values to be strictly equal'\\n  code: 'ERR_ASSERTION'\\n  name: 'AssertionError'\\n  ...\\nok 2 - pos\\n"
+sum 1 1 0; exit 1
+`);
+chmodSync(join(repo, 'bin/node'), 0o755);
+const T = 'bin/node --test src/m.test.ts';
 put('INVARIANTS.json', JSON.stringify({ invariants: [{ id: 'm.add', module: 'm', statement: 'add sums', harm: 2 }, { id: 'm.pos', module: 'm', statement: 'zero is not positive', harm: 1 }] }));
 const sha = createHash('sha256').update(SRC).digest('hex');
 const mut = (id: string, over: Record<string, unknown>) => ({ id, invariant: 'm.add', file: 'src/m.ts', search: 'a + b', replace: 'a - b', test: T, tier: 'unit', ...over });
@@ -29,24 +43,52 @@ put('mutants.json', JSON.stringify({ mutants: [
   mut('A4', { search: '=> a + b;', replace: '=> a + b; // sum' }),
   mut('A5', { invariant: 'm.pos', search: 'n > 0', replace: '0 < n', equivalent: true, equivalenceTest: T, targetHash: sha }),
   mut('A6', { invariant: 'm.pos', search: 'n > 0', replace: '0 < n', equivalent: true, equivalenceTest: T, targetHash: 'f'.repeat(64) }),
-  mut('A7', { test: 'node --test src/skip.test.ts' }),
-  mut('A8', { test: 'node --test --test-reporter=dot src/m.test.ts' }),
+  mut('A7', { test: 'bin/node --test src/skip.test.ts' }),
+  mut('A8', { test: 'bin/node --test --test-reporter=dot src/m.test.ts' }),
   mut('A9', { invariant: 'm.nope' }),
+  mut('A10', { equivalent: true, equivalenceTest: T, targetHash: sha }), // said to change nothing, and its own test objects
+  mut('A11', { file: 'src/other.ts', search: 'one = 1', replace: 'one = 2' }),
+  mut('R1', { test: REAL }),
 ] }));
-const run = (env: NodeJS.ProcessEnv, ...a: string[]) => spawnSync(process.execPath, [CLI, '--repo', repo, '--invariants', join(repo, 'INVARIANTS.json'), '--mutants', join(repo, 'mutants.json'), '--out', '-', '--json', '--no-cache', ...a], { encoding: 'utf8', env });
+type Ran = { status: number | null; stdout: string; stderr: string };
+const FILES = ['--repo', repo, '--invariants', join(repo, 'INVARIANTS.json'), '--mutants', join(repo, 'mutants.json'), '--out', '-', '--json', '--no-cache'];
+class Exit extends Error { readonly code: number; constructor(code: number) { super(`exit ${String(code)}`); this.code = code; } }
+let runs = 0;
+const exitCode = (): number => Number(process.exitCode ?? 0);
+/** The runner itself, evaluated afresh in this process: its libraries load once here, not once per run. */
+async function call(env: Record<string, string>, args: readonly string[]): Promise<Ran> {
+  const was = { argv: process.argv, exitCode: process.exitCode, env: { ...process.env } }, out: string[] = [], err: string[] = [];
+  const log = mock.method(console, 'log', (s: string) => { out.push(s); }), error = mock.method(console, 'error', (s: string) => { err.push(s); });
+  const signals = (['SIGINT', 'SIGTERM'] as const).map((name) => [name, new Set(process.listeners(name))] as const);
+  process.argv = [process.execPath, CLI, ...args];
+  const exit = mock.method(process, 'exit', (code?: number) => { throw new Exit(code ?? 0); });
+  process.exitCode = undefined;
+  Object.assign(process.env, env);
+  let status: number;
+  try { await import(`${pathToFileURL(CLI).href}?run=${String(++runs)}`); status = exitCode(); }
+  catch (e) { if (!(e instanceof Exit)) throw e; status = e.code; }
+  finally {
+    for (const m of [log, error, exit]) m.mock.restore();
+    Object.assign(process, { argv: was.argv, exitCode: was.exitCode });
+    for (const k of Object.keys(env)) { if (was.env[k] === undefined) delete process.env[k]; else process.env[k] = was.env[k]; }
+    for (const [name, had] of signals) for (const l of process.listeners(name)) if (!had.has(l)) process.removeListener(name, l);
+  }
+  return { status, stdout: `${out.join('\n')}\n`, stderr: err.join('\n') };
+}
+const run = (env: Record<string, string>, ...a: string[]): Promise<Ran> => call(env, [...FILES, ...a]);
 const ledger = (r: { stdout: string }) => JSON.parse(r.stdout) as { K: string[]; fakeKilled: string[]; only: string[] | null; tree: string | null; mutants: { id: string; status: string; reason: string }[] } & Record<string, unknown>;
 // An isolated TMPDIR per run: parallel test files also run siso-ach-mutate, so a global /tmp snapshot would race.
 const isoTmp = join(tmp, 'iso-tmp');
 mkdirSync(isoTmp);
 
 describe('siso-ach-mutate (TS port): guards kept, --only added, no rates', () => {
-  it('classifies every row and lists K as events, with no kill rate or threshold', () => {
-    const r = run({ ...process.env, TMPDIR: isoTmp }, '--tree', 'T1');
+  it('classifies every row and lists K as events, with no kill rate or threshold', async () => {
+    const r = await run({ TMPDIR: isoTmp }, '--tree', 'T1');
     assert.equal(r.status, 1, r.stderr);
     const l = ledger(r);
     const status = Object.fromEntries(l.mutants.map((m) => [m.id, m.status]));
-    assert.deepEqual(status, { A1: 'KILLED', A2: 'SURVIVED', A3: 'KILLED', A4: 'REJECTED', A5: 'EQUIVALENT', A6: 'STALE', A7: 'ERROR', A8: 'ERROR', A9: 'REJECTED' });
-    assert.deepEqual(l.K, ['A1'], 'a fake-tier kill is not in K');
+    assert.deepEqual(status, { A1: 'KILLED', A2: 'SURVIVED', A3: 'KILLED', A4: 'REJECTED', A5: 'EQUIVALENT', A6: 'STALE', A7: 'ERROR', A8: 'ERROR', A9: 'REJECTED', A10: 'STALE', A11: 'SURVIVED', R1: 'KILLED' });
+    assert.deepEqual(l.K, ['A1', 'R1'], 'a fake-tier kill is not in K');
     assert.deepEqual(l.fakeKilled, ['A3']);
     assert.equal(l.tree, 'T1');
     assert.match(l.mutants.find((m) => m.id === 'A7')?.reason ?? '', /1 skipped/);
@@ -56,32 +98,28 @@ describe('siso-ach-mutate (TS port): guards kept, --only added, no rates', () =>
     assert.deepEqual(readdirSync(isoTmp), [], 'a temp copy was left behind');
     assert.equal(readFileSync(join(repo, 'src/m.ts'), 'utf8'), SRC, 'the live tree was written');
   });
-  it('a test that leaves a locked folder behind costs no verdict and no copy', () => {
-    put('src/lock.test.ts', [
-      "import { test } from 'node:test'; import assert from 'node:assert/strict'; import { chmodSync, mkdirSync, mkdtempSync } from 'node:fs';",
-      "import { tmpdir } from 'node:os'; import { join } from 'node:path'; import { add } from './m.ts';",
-      "const dir = mkdtempSync(join(tmpdir(), 'locked-')), a = join(dir, 'a'); mkdirSync(join(a, 'inner'), { recursive: true });",
-      "chmodSync(join(a, 'inner'), 0); chmodSync(a, 0);",
-      "test('add', () => assert.equal(add(2, 3), 5));", ''].join('\n'));
-    put('lock-mutants.json', JSON.stringify({ mutants: [mut('L1', { test: 'node --test src/lock.test.ts' })] }));
-    const files = ['--repo', repo, '--invariants', join(repo, 'INVARIANTS.json'), '--mutants', join(repo, 'lock-mutants.json')];
-    const env = { ...process.env, TMPDIR: isoTmp };
-    const r = spawnSync(process.execPath, [CLI, ...files, '--mode', 'clone', '--out', '-', '--json', '--no-cache'], { encoding: 'utf8', env });
+  it('a test that leaves a locked folder behind costs no verdict and no copy', async () => {
+    put('bin/locks', '#!/bin/sh\nmkdir -p "$TMPDIR/locked/a/inner"; chmod 0 "$TMPDIR/locked/a/inner" "$TMPDIR/locked/a"; exec bin/node "$@"\n');
+    chmodSync(join(repo, 'bin/locks'), 0o755);
+    put('lock-mutants.json', JSON.stringify({ mutants: [mut('L1', { test: 'bin/locks --test src/m.test.ts' })] }));
+    const r = await run({ TMPDIR: isoTmp }, '--mutants', join(repo, 'lock-mutants.json'), '--mode', 'clone');
     assert.equal(r.status, 0, r.stderr);
     assert.deepEqual(ledger(r).K, ['L1']);
     assert.deepEqual(readdirSync(isoTmp), [], 'a temp copy was left behind');
   });
-  it('--only runs just the named mutant: exit 0 iff it is in K', () => {
-    const k = run(process.env, '--only', 'A1');
+  it('--only runs just the named mutant: exit 0 iff it is in K', async () => {
+    const k = await run({}, '--only', 'A1');
     assert.equal(k.status, 0);
     assert.deepEqual(ledger(k).mutants.map((m) => m.id), ['A1']);
     assert.deepEqual(ledger(k).only, ['A1']);
-    assert.equal(run(process.env, '--only', 'A2').status, 1);
-    assert.equal(run(process.env, '--only', 'A3').status, 1, 'a fake-tier kill does not pass --only');
-    assert.equal(run(process.env, '--only', 'ZZ').status, 2);
+    assert.equal((await run({}, '--only', 'A2')).status, 1);
+    assert.equal((await run({}, '--only', 'A3')).status, 1, 'a fake-tier kill does not pass --only');
+    assert.equal((await run({}, '--only', 'ZZ')).status, 2);
+    const both = ledger(await run({}, '--only', 'A1,A11', '--mode', 'clone', '--jobs', '1'));
+    assert.deepEqual(both.mutants.map((m) => m.status), ['KILLED', 'SURVIVED'], 'one copy serves both: the first break is out of it before the second goes in');
   });
   it('NODE_TEST_CONTEXT never leaks into the nested node --test (no vacuous GREEN)', async () => {
-    const r = run({ ...process.env, NODE_TEST_CONTEXT: 'child-v8' }, '--only', 'A1');
+    const r = spawnSync(process.execPath, [CLI, ...FILES, '--only', 'R1'], { encoding: 'utf8', env: { ...process.env, NODE_TEST_CONTEXT: 'child-v8' } });
     assert.equal(r.status, 0, r.stdout);
     const c = await runCmd(`"${process.execPath}" -e "console.log(process.env.NODE_TEST_CONTEXT ?? 'unset')"`, { env: { ...process.env, NODE_TEST_CONTEXT: 'child-v8' } });
     assert.equal(c.out.trim(), 'unset');
@@ -105,14 +143,14 @@ describe('siso-ach-mutate (TS port): guards kept, --only added, no rates', () =>
     assert.equal(harnessVerdict(T, '# tests 2\n# pass 2\n').ok, false, 'a truncated summary is not a pass');
     assert.equal(harnessVerdict('make lint', 'fine').ok, true);
   });
-  it('a bad harm or a missing statement is a usage error', () => {
+  it('a bad harm or a missing statement is a usage error', async () => {
     put('bad-inv.json', JSON.stringify({ invariants: [{ id: 'x.y', statement: 's', harm: 5 }] }));
-    assert.equal(spawnSync(process.execPath, [CLI, '--repo', repo, '--invariants', join(repo, 'bad-inv.json'), '--mutants', join(repo, 'mutants.json'), '--out', '-'], { encoding: 'utf8' }).status, 2);
+    assert.equal((await run({}, '--invariants', join(repo, 'bad-inv.json'))).status, 2);
     put('bad-inv.json', JSON.stringify({ invariants: [{ id: 'x.y', rule: 'kit template shape' }] }));
-    assert.equal(spawnSync(process.execPath, [CLI, '--repo', repo, '--invariants', join(repo, 'bad-inv.json'), '--mutants', join(repo, 'mutants.json'), '--out', '-'], { encoding: 'utf8' }).status, 2);
-    assert.equal(run(process.env, '--only', 'A1', '--mode', 'bogus').status, 2);
+    assert.equal((await run({}, '--invariants', join(repo, 'bad-inv.json'))).status, 2);
+    assert.equal((await run({}, '--only', 'A1', '--mode', 'bogus')).status, 2);
   });
-  it('supports --mode=clone and --mode=schemata, skips .out/, and falls back to clone for fs-reading tests', () => {
+  it('supports --mode=clone and --mode=schemata, skips .out/, and falls back to clone for fs-reading tests', async () => {
     put('.out/heavy.bin', 'x'.repeat(1024));
     const fsTest = [
       "import { test } from 'node:test';",
@@ -125,16 +163,12 @@ describe('siso-ach-mutate (TS port): guards kept, --only added, no rates', () =>
     ].join('\n');
     put('src/fs.test.ts', `${fsTest}\n`);
     put('fs-mutants.json', JSON.stringify({ mutants: [mut('FS1', { test: 'node --test src/fs.test.ts' })] }));
-    for (const mode of ['auto', 'clone', 'schemata']) {
-      const r = run(process.env, '--only', 'A1', '--mode', mode);
+    for (const [mode, id] of [['auto', 'A1'], ['clone', 'A1'], ['schemata', 'R1']] as const) {
+      const r = await run({}, '--only', id, '--mode', mode);
       assert.equal(r.status, 0, `mode=${mode}: ${r.stdout}${r.stderr}`);
-      assert.deepEqual(ledger(r).K, ['A1']);
+      assert.deepEqual(ledger(r).K, [id]);
     }
-    const fsArgs = [
-      CLI, '--repo', repo, '--invariants', join(repo, 'INVARIANTS.json'), '--mutants', join(repo, 'fs-mutants.json'),
-      '--mode', 'auto', '--out', '-', '--json', '--no-cache',
-    ];
-    const fsRun = spawnSync(process.execPath, fsArgs, { encoding: 'utf8' });
+    const fsRun = await run({}, '--mutants', join(repo, 'fs-mutants.json'), '--mode', 'auto');
     assert.equal(fsRun.status, 0, fsRun.stdout + fsRun.stderr);
     assert.deepEqual(ledger(fsRun).K, ['FS1']);
     assert.equal(readFileSync(join(repo, 'src/m.ts'), 'utf8'), SRC, 'live tree remains untouched');
