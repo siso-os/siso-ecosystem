@@ -1,0 +1,27 @@
+namespace op
+
+// The look over a checkout: every folder is listed with each entry's size, both times and inode, so that a file
+// nobody touched is never opened. How a folder is listed is on/<system>/system.blood.
+
+/// One entry as the kernel gives it. `kind`: 1 file, 2 folder, 5 link.
+pub struct Seen { pub name: str, pub kind: u8, pub ino: u64, pub size: u64, pub mtime: u64, pub ctime: u64 }
+
+pub struct Listed { pub dir: str, pub items: Vec<Seen>, pub bad: i32 }
+
+/// Every folder under `root`, level by level, many at once. `.git` and `node_modules` are never
+/// entered; the root's `.out` and `scratch` only when a walk turned out to need them.
+fn list_all(root: str, extra: Vec<str>) -> Vec<Listed> needs { std.sys.Fs, std.os.Libc, System, std.tasks.Tasks } {
+    let out: Vec<Listed> = []
+    let level: Vec<str> = [""]
+    while level.len() > 0 {
+        let got = std.tasks.par_map_dynamic(level, 8) { d =>
+            let p = if d == "" { root.clone() } else { "$root/$d" }
+            try { Listed { dir: d.clone(), items: list_dir(p)?, bad: 0 } } catch { std.os.Errno { code } => Listed { dir: d.clone(), items: [], bad: code } }
+        }
+        let next: Vec<str> = []
+        for l in got { for e in l.items { if e.kind == 2 && e.name != ".git" && e.name != "node_modules" && !(l.dir == "" && (e.name == ".out" || e.name == "scratch") && !extra.contains(e.name)) { next.push(if l.dir == "" { e.name.clone() } else { "${l.dir}/${e.name}" }) } } }
+        for i in 0..got.len() { out.push(std.mem.replace(mut got[i], Listed { dir: "", items: [], bad: 0 })) }
+        level = move next
+    }
+    out
+}

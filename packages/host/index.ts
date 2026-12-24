@@ -1,7 +1,7 @@
 // The host door: read-only probes of the machine a check runs on. Tool lookup and version probes (a missing or
 // broken tool is a status, never a silent pass), git reads that never write the index or run hooks, and a light
 // TypeScript source walk (strip comments and strings, exports, imports, closures) shared by the lint and mutant tools.
-export { findHostTool, findOnPath, formatProbe, probeTool } from './tool-probe.ts';
+export { askOnce, findHostTool, findOnPath, formatProbe, probeTool } from './tool-probe.ts';
 export type { MiseInstall, ToolProbe, ToolStatus } from './tool-probe.ts';
 export { checkoutTree, gitRead, revParseCommit, safeRepoPath } from './git-read.ts';
 export { importClosures, isSourceTs, lineAt, moduleInfo, stripCode, TEST_FILE, walkTs } from './ts-source.ts';

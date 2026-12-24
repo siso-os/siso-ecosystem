@@ -1,16 +1,16 @@
 // sql-safety-gate: real pgfence + real squawk + the built-in guard, on a planted sign-everyone-out migration (red) and
 // its clean additive twin (green). Needs pgfence and squawk on PATH (or PGFENCE / SQUAWK): without them these tests
-// fail, they never skip.
+// fail, they never skip. Each kind of answer comes from the real two once; where the gate's own rules are tried, `TOLD` answers.
 //   TZ=UTC node --test packages/db/sql-safety-gate.test.ts
 import assert from 'node:assert/strict'
-import { execFile } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { availableParallelism, tmpdir } from 'node:os'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { describe, test } from 'node:test'
+import { after, describe, test } from 'node:test'
 import type { TestContext } from 'node:test'
-import { checkSqlSafety, guardMigration, main, splitSql, squawkFindings } from './sql-safety-gate.ts'
+import { checkSqlSafety, guardMigration, main, splitSql, squawkFindings, type SqlSafetyOptions, type SqlSafetyReport } from './sql-safety-gate.ts'
 
 const CLI = fileURLToPath(new URL('./sql-safety-gate.ts', import.meta.url))
 const PLANTED = `SET lock_timeout = '3s';
@@ -31,18 +31,30 @@ function repoWith(t: TestContext, files: Readonly<Record<string, string>>): stri
   for (const [rel, body] of Object.entries(files)) { mkdirSync(dirname(join(dir, rel)), { recursive: true }); writeFileSync(join(dir, rel), body) }
   return dir
 }
-/** The CLI as an async child: it runs while another test's in-process check (sync pgfence + squawk) holds the loop. */
-const cli = (args: readonly string[], env: NodeJS.ProcessEnv = process.env): Promise<{ status: number | null; out: string }> =>
-  new Promise((done) => {
-    execFile(process.execPath, [CLI, ...args], { encoding: 'utf8', env, timeout: 120_000 }, (error, stdout, stderr) => {
-      done({ status: error === null ? 0 : typeof error.code === 'number' ? error.code : null, out: `${stdout}${stderr}` })
-    })
-  })
-const INNER_JOBS = Math.max(1, Math.floor(Number(process.env['SISO_INNER_JOBS'])) || Math.min(4, availableParallelism()))
-
-// Independent fixtures (own temp repo each): up to SISO_INNER_JOBS run at once.
-describe('sql-safety-gate', { concurrency: INNER_JOBS }, () => {
-  test('planted 0237-class migration (session wipe, token truncate, epoch bump) is RED, exit 1, through the real binaries', async (t) => {
+/** What the CLI prints and its exit code. */
+function cli(args: readonly string[], env: NodeJS.ProcessEnv = TOLD): { status: number; out: string } {
+  const lines: string[] = [], keep = (l: string): void => { lines.push(l) }
+  return { status: main(args, { out: keep, err: keep }, env), out: lines.join('\n') }
+}
+/** Two scripts that answer as pgfence and squawk do, in no time: an index that blocks writes, and a function body that cannot be read. */
+const TOLD = ((): NodeJS.ProcessEnv => {
+  const dir = mkdtempSync(join(tmpdir(), 'sql-told-'))
+  after(() => { rmSync(dir, { recursive: true, force: true }) })
+  const eachFile = (body: string): string => `#!/bin/sh\nall=\nfor f in "$@"; do case $f in *.sql) ${body};; esac; done\n`
+  const finding = (rule: string): string => `,{"file":"$f","line":$((n - 1)),"message":"told","rule_name":"${rule}"}`.replaceAll('"', '\\"')
+  const scripts = {
+    pgfence: `${eachFile(`w=; grep -q 'LANGUAGE plpgsql' "$f" && w='{"message":"told"}'
+  all="$all,{\\"filePath\\":\\"$f\\",\\"checks\\":[],\\"extractionWarnings\\":[$w]}"`)}echo "{\\"results\\":[\${all#,}]}"\n`,
+    squawk: `${eachFile(`for n in $(grep -n '^CREATE INDEX' "$f" | cut -d: -f1); do
+  all="$all${finding('require-concurrent-index-creation')}"
+  grep -q lock_timeout "$f" || all="$all${finding('require-timeout-settings')}"; done`)}echo "[\${all#,}]"\n[ -z "$all" ]\n`,
+  }
+  for (const [name, text] of Object.entries(scripts)) writeFileSync(join(dir, name), text, { mode: 0o755 })
+  return { ...process.env, PGFENCE: join(dir, 'pgfence'), SQUAWK: join(dir, 'squawk') }
+})()
+const checked = (o: Omit<SqlSafetyOptions, 'env'>): SqlSafetyReport => checkSqlSafety({ ...o, env: TOLD })
+describe('sql-safety-gate', () => {
+  test('planted 0237-class migration (session wipe, token truncate, epoch bump) is RED, exit 1, through the real binaries', (t) => {
     const repo = repoWith(t, { 'db/migrations/0237_sign_everyone_out.sql': PLANTED })
     const r = checkSqlSafety({ repo })
     assert.deepEqual(r.problems, [], 'pgfence and squawk both ran')
@@ -54,16 +66,16 @@ describe('sql-safety-gate', { concurrency: INNER_JOBS }, () => {
     assert.deepEqual(by('pgfence'), ['delete-without-where:3', 'truncate:4'])
     // the epoch bump is the one only the guard fails: squawk is silent on the whole file, pgfence only warns on the UPDATE
     assert.deepEqual(by('squawk'), [])
-    const c = await cli(['--repo', repo])
-    assert.equal(c.status, 1, c.out)
-    assert.match(c.out, /FAIL guard\/epoch-bump db\/migrations\/0237_sign_everyone_out\.sql:5/)
+    const c = spawnSync(process.execPath, [CLI, '--repo', repo], { encoding: 'utf8', env: TOLD })
+    assert.equal(c.status, 1, c.stdout + c.stderr)
+    assert.match(c.stdout, /FAIL guard\/epoch-bump db\/migrations\/0237_sign_everyone_out\.sql:5/)
   })
 
-  test('clean additive twin is GREEN, exit 0, with every tool run over 1 file', async (t) => {
+  test('clean additive twin is GREEN, exit 0, with every tool run over 1 file', (t) => {
     const repo = repoWith(t, { 'db/migrations/0238_add_epoch.sql': CLEAN })
     const r = checkSqlSafety({ repo })
     assert.deepEqual([r.exit, r.filesChecked, r.statements, r.findings, r.problems], [0, 1, 4, [], []])
-    const c = await cli(['--repo', repo, '--migrations', 'db/migrations'])
+    const c = cli(['--repo', repo, '--migrations', 'db/migrations'])
     assert.equal(c.status, 0, c.out)
     assert.match(c.out, /PASS sql-safety-gate: 1 migration file\(s\), 4 statement\(s\), pgfence \+ squawk \+ guard clean/)
   })
@@ -75,14 +87,14 @@ describe('sql-safety-gate', { concurrency: INNER_JOBS }, () => {
     assert.ok(r.findings.some((f) => f.tool === 'squawk' && f.rule === 'require-concurrent-index-creation'), JSON.stringify(r.findings))
   })
 
-  test('fail closed: a missing pgfence or squawk is exit 2 whenever a migration exists, never a pass', async (t) => {
+  test('fail closed: a missing pgfence or squawk is exit 2 whenever a migration exists, never a pass', (t) => {
     const repo = repoWith(t, { 'db/migrations/0238_add_epoch.sql': CLEAN })
     for (const env of [{ ...process.env, PGFENCE: '/nonexistent/pgfence' }, { ...process.env, SQUAWK: '/nonexistent/squawk' }]) {
       const r = checkSqlSafety({ repo, env })
       assert.equal(r.exit, 2)
       assert.equal(r.filesChecked, 0)
       assert.match(r.problems.join('\n'), /(pgfence|squawk) is MISSING/)
-      const c = await cli(['--repo', repo], env)
+      const c = cli(['--repo', repo], env)
       assert.equal(c.status, 2, c.out)
     }
   })
@@ -98,7 +110,7 @@ describe('sql-safety-gate', { concurrency: INNER_JOBS }, () => {
     assert.equal(main(['--repo'], io), 2)
     assert.equal(main(['--repo', repo, '--bogus', 'x'], io), 2)
     const empty = repoWith(t, { 'db/migrations/0001_empty.sql': '-- nothing here\n' })
-    assert.equal(checkSqlSafety({ repo: empty }).exit, 2, 'a migration with zero statements checked nothing')
+    assert.equal(checked({ repo: empty }).exit, 2, 'a migration with zero statements checked nothing')
   })
 
   test('guard unit: scoped, fresh and non-protected statements pass; tautologies, DROP, RLS-off and auth.* fail', () => {
@@ -140,7 +152,7 @@ describe('sql-safety-gate', { concurrency: INNER_JOBS }, () => {
       writeFileSync(join(dir, 'db', 'migrations', '0001_old.sql'), 'DELETE FROM auth.sessions;\n')
       writeFileSync(join(dir, 'db', 'migrations', '0235_new.sql'),
         "BEGIN;\nSET LOCAL lock_timeout = '3s';\nSET LOCAL statement_timeout = '60s';\nCREATE TABLE app.t (id uuid PRIMARY KEY);\nCOMMIT;\n")
-      const r = checkSqlSafety({ repo: dir, from: '0235' })
+      const r = checked({ repo: dir, from: '0235' })
       assert.equal(r.exit, 0, JSON.stringify(r))
       assert.equal(r.filesChecked, 1)
     } finally { rmSync(dir, { recursive: true, force: true }) }
@@ -154,42 +166,42 @@ describe('sql-safety-gate', { concurrency: INNER_JOBS }, () => {
   const FN = "CREATE OR REPLACE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'append-only'; END $$;\n"
 
   test('allow marker: a named rule with a reason is accepted and listed; no reason or another rule accepts nothing', (t) => {
-    const red = checkSqlSafety({ repo: repoWith(t, { 'migrations/0001_idx.sql': TIMEOUTS + INDEX }) })
+    const red = checked({ repo: repoWith(t, { 'migrations/0001_idx.sql': TIMEOUTS + INDEX }) })
     assert.equal(red.exit, 1, 'without a marker the index is red')
-    const ok = checkSqlSafety({ repo: repoWith(t, { 'migrations/0001_idx.sql':
+    const ok = checked({ repo: repoWith(t, { 'migrations/0001_idx.sql':
       `${TIMEOUTS}-- sql-safety: allow squawk/require-concurrent-index-creation every migration runs in one transaction; orders is small\n${INDEX}` }) })
     assert.equal(ok.exit, 0, JSON.stringify(ok.findings))
     assert.deepEqual(ok.allowed.map((a) => `${a.tool}/${a.rule}:${a.reason}`),
       ['squawk/require-concurrent-index-creation:every migration runs in one transaction; orders is small'])
-    const bare = checkSqlSafety({ repo: repoWith(t, { 'migrations/0001_idx.sql':
+    const bare = checked({ repo: repoWith(t, { 'migrations/0001_idx.sql':
       `${TIMEOUTS}-- sql-safety: allow squawk/require-concurrent-index-creation\n${INDEX}` }) })
     assert.equal(bare.exit, 1)
     assert.ok(bare.findings.some((f) => f.tool === 'guard' && f.rule === 'allow-without-reason'), JSON.stringify(bare.findings))
-    const other = checkSqlSafety({ repo: repoWith(t, { 'migrations/0001_idx.sql':
+    const other = checked({ repo: repoWith(t, { 'migrations/0001_idx.sql':
       `${TIMEOUTS}-- sql-safety: allow squawk/require-lock-timeout not this one\n${INDEX}` }) })
     assert.equal(other.exit, 1, 'a marker for another rule does not accept this finding')
   })
 
   test('allow marker: a comment block that starts on the first line of the file covers the statement under it', (t) => {
-    const red = checkSqlSafety({ repo: repoWith(t, { 'migrations/0001_idx.sql': INDEX }) })
+    const red = checked({ repo: repoWith(t, { 'migrations/0001_idx.sql': INDEX }) })
     assert.equal(red.ok, false)
     const onLine = red.findings.filter((f) => f.line === 1), fileLevel = red.findings.filter((f) => f.line === 0)
     assert.ok(onLine.length > 0 && onLine.length + fileLevel.length === red.findings.length, JSON.stringify(red.findings))
     // the statement's own rules first, so the marker on line 1 is one only the line scan can reach
     const rules = [...new Set([...onLine, ...fileLevel].map((f) => `${f.tool}/${f.rule}`))]
     const markers = rules.map((r) => `-- sql-safety: allow ${r} orders is small; the runner sets its own timeouts`).join('\n')
-    const ok = checkSqlSafety({ repo: repoWith(t, { 'migrations/0001_idx.sql': `${markers}\n${INDEX}` }) })
+    const ok = checked({ repo: repoWith(t, { 'migrations/0001_idx.sql': `${markers}\n${INDEX}` }) })
     assert.deepEqual([ok.ok, ok.exit, ok.findings], [true, 0, []])
     assert.equal(ok.allowed.length, red.findings.length)
   })
 
-  test('cli: --migrations names a folder outside the defaults, and each accepted finding is printed', async (t) => {
+  test('cli: --migrations names a folder outside the defaults, and each accepted finding is printed', (t) => {
     const repo = repoWith(t, { 'sql/changes/0237_sign_everyone_out.sql': PLANTED, 'sql/accepted/0001_idx.sql':
       `${TIMEOUTS}-- sql-safety: allow squawk/require-concurrent-index-creation orders is small\n${INDEX}` })
-    const red = await cli(['--repo', repo, '--migrations', 'sql/changes'])
+    const red = cli(['--repo', repo, '--migrations', 'sql/changes'])
     assert.equal(red.status, 1, red.out)
     assert.match(red.out, /FAIL sql-safety-gate: 1 migration file\(s\), 5 statement\(s\)/)
-    const ok = await cli(['--repo', repo, '--migrations', 'sql/accepted'])
+    const ok = cli(['--repo', repo, '--migrations', 'sql/accepted'])
     assert.equal(ok.status, 0, ok.out)
     assert.match(ok.out, /^ALLOW squawk\/require-concurrent-index-creation sql\/accepted\/0001_idx\.sql:4 {2}orders is small$/m)
   })
@@ -201,14 +213,14 @@ describe('sql-safety-gate', { concurrency: INNER_JOBS }, () => {
     assert.ok(fileLevel.length > 0, `expected a file-level finding, got ${JSON.stringify(red.findings)}`)
     const rules = [...new Set(fileLevel.map((f) => `${f.tool}/${f.rule}`))]
     const markers = rules.map((r) => `-- sql-safety: allow ${r} trigger body is plain plpgsql that only raises`).join('\n')
-    const ok = checkSqlSafety({ repo: repoWith(t, { 'migrations/0001_fn.sql': `${markers}\n${TIMEOUTS}${FN}` }) })
+    const ok = checked({ repo: repoWith(t, { 'migrations/0001_fn.sql': `${markers}\n${TIMEOUTS}${FN}` }) })
     assert.equal(ok.exit, 0, JSON.stringify(ok.findings))
     assert.equal(ok.allowed.length, fileLevel.length)
   })
 
-  test('cli --from: only migrations at or after the cutoff are checked', async (t) => {
+  test('cli --from: only migrations at or after the cutoff are checked', (t) => {
     const repo = repoWith(t, { 'migrations/0001_old.sql': INDEX, 'migrations/0002_new.sql': CLEAN })
-    const r = await cli(['--repo', repo, '--from', '0002'])
+    const r = cli(['--repo', repo, '--from', '0002'])
     assert.equal(r.status, 0, r.out)
     assert.match(r.out, /PASS sql-safety-gate: 1 migration file\(s\)/)
   })
