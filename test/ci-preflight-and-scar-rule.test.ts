@@ -130,6 +130,7 @@ test('siso-ci-preflight schema and pure helpers obey siso.cast-abi/1', () => {
   assert.equal(classifyFastGate('node bin/siso-unsourced-numbers.ts'), 'bullshit-detector');
   assert.equal(classifyFastGate('node bin/siso-agents-md-congruence-lint.ts --repo .'), 'agents-congruence');
   assert.equal(classifyFastGate('npm run check:fast'), 'changed-tests');
+  assert.equal(classifyFastGate('BUILT="$RUNNER_TEMP/out/app" node --test app.test.ts'), null); // needs what the job built
   assert.equal(classifyFastGate('node --test test/a.test.ts'), 'changed-tests');
   assert.equal(classifyFastGate('curl -fsSL https://example.com'), null);
   assert.equal(classifyFastGate('npm ci --ignore-scripts'), null);
@@ -247,7 +248,7 @@ test('runPreflight plans real repo verify.yml fast, deduplicates, emits executab
   assert.equal(realPlan.exitCode, EXIT_OK);
   assert.equal(realPlan.deopt, false);
   assert.equal(realPlan.deoptReason, null);
-  assert.deepEqual(realPlan.workflows, ['one-pass.yml', 'verify.yml']);
+  assert.deepEqual(realPlan.workflows, ['one-pass.yml', 'proved-cores.yml', 'verify.yml']);
   assert.deepEqual(
     realPlan.steps.map((s) => s.category),
     ['typecheck', 'lint', 'doc-links'], // the ast-grep scan is a step of siso-check --pr

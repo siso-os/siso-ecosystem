@@ -22,11 +22,10 @@ pub struct Env { pub v: [u32; 10] }
 
 pub struct Rule {
     pub id: str
-    pub tsx: bool
+    pub message: str
+    /// Its files, in Rules.scopes.
+    pub scope: u64
     pub root: u64
-    pub files: Vec<str>
-    pub ignores: Vec<str>
-    pub has_files: bool
     pub vars: Vec<Vec<u8>>
     /// (variable, rule) pairs that must hold once the rule has matched.
     pub limits: Vec<(u8, u64)>
@@ -34,10 +33,19 @@ pub struct Rule {
     pub kinds: Option<Vec<u16>>
 }
 
-pub struct Rules { pub rn: Vec<Rn>, pub pn: Vec<Pn>, pub rx: Vec<regex.Matcher>, pub rules: Vec<Rule>, pub by_kind: Vec<Vec<u32>>, priv utils: Vec<(str, u64)>, priv names: Vec<str>, priv fields: Vec<str> }
+pub struct Rules { pub rn: Vec<Rn>, pub pn: Vec<Pn>, pub rx: Vec<regex.Matcher>, priv rx_text: Vec<str>, pub rules: Vec<Rule>, pub scopes: Vec<Scope>, pub plain: Vec<u32>, priv rx_at: std.Map<str, u64>, priv word_at: std.Map<u64, Vec<u32>>, priv sieve: Vec<bool>, priv utils: Vec<(str, u64)>, priv names: Vec<str>, priv fields: Vec<str> }
+
+/// Which files a rule reads. Rules that read the same files share one, so a file's path is asked once for all of them.
+pub struct Scope { pub tsx: bool, pub files: Vec<str>, pub ignores: Vec<str>, pub has_files: bool }
+
+fn scope_of(mut r: Rules, tsx: bool, move files: Vec<str>, move ignores: Vec<str>, has_files: bool) -> u64 {
+    for i in 0..r.scopes.len() { let s = r.scopes[i]; if s.tsx == tsx && s.has_files == has_files && s.files == files && s.ignores == ignores { return i } }
+    r.scopes.push(Scope { tsx, files: move files, ignores: move ignores, has_files })
+    r.scopes.len() - 1
+}
 
 pub fn new_rules() -> Rules {
-    Rules { rn: [], pn: [], rx: [], rules: [], by_kind: [], utils: [], names: kind_names(), fields: field_names() }
+    Rules { rn: [], pn: [], rx: [], rx_text: [], rules: [], scopes: [], plain: [], rx_at: std.Map.new(), word_at: std.Map.new(), sieve: [], utils: [], names: kind_names(), fields: field_names() }
 }
 
 fn txt(d: yaml.Doc, id: yaml.NodeId) -> str { std.text.from_utf8_lossy(d.as_bytes(id)) }
@@ -94,20 +102,88 @@ pub fn load(mut r: Rules, text: str, lift: bool) fails { Bad } {
     let ignores = if d.get(top, "ignores") is .Some(x) && !lift { strs(d, x) } else { [] }
     let has_files = files.len() > 0
     let kinds = possible(r, root, 0)
-    r.rules.push(Rule { id, tsx, root, files: move files, ignores: move ignores, has_files, vars: move vars, limits: move limits, kinds: move kinds })
+    let scope = scope_of(mut r, tsx, move files, move ignores, has_files)
+    let message = if d.get(top, "message") is .Some(x) { txt(d, x) } else { "" }
+    r.rules.push(Rule { id, message, scope, root, vars: move vars, limits: move limits, kinds: move kinds })
 }
 
-/// Once every rule is in: which rules to try at a node of each kind.
+const SIEVE: u64 = 65536
+
+fn hash_of(d: [u8]) -> u64 { let h: u64 = 2166136261; for b in d { h = ((h ^ b.to_u64()) * 16777619) & 0xffffffff }; h }
+
+/// Once every rule is in: the rules that need a word, by that word, and the ones that have to be tried in every file.
 pub fn index_kinds(mut r: Rules) {
-    r.by_kind = []
-    for k in 0..r.names.len() {
-        let l: Vec<u32> = []
-        for i in 0..r.rules.len() {
-            let on = match r.rules[i].kinds { .Some(ks) => ks.contains(k.to_u16()), .None => true }
-            if on { l.push(i.to_u32()) }
-        }
-        r.by_kind.push(l)
+    r.plain = []
+    r.word_at = std.Map.new()
+    r.sieve = []
+    for _ in 0..SIEVE { r.sieve.push(false) }
+    for i in 0..r.rules.len() {
+        let need = must_have(r, r.rules[i].root, 0)
+        if need is .Some(l) {
+            for w in l {
+                let h = hash_of(w)
+                r.sieve[h % SIEVE] = true
+                let was = r.word_at.remove(h) ?? []
+                if !was.contains(i.to_u32()) { was.push(i.to_u32()) }
+                r.word_at.insert(h, move was)
+            }
+        } else { r.plain.push(i.to_u32()) }
     }
+}
+
+/// Words of which a file must have one, as a whole token, before the rule at `at` can hold anywhere in it. None: it says no such word.
+fn must_have(r: Rules, at: u64, depth: u64) -> Option<Vec<Vec<u8>>> {
+    let n = r.rn[at]
+    match n.op {
+        .Pattern => {
+            let best: Vec<u8> = []
+            longest(r, n.at, mut best)
+            if best.len() < 2 { .None } else { .Some([move best]) }
+        }
+        .Regex => plain_words(r.rx_text[n.at])
+        .All => {
+            let best: Option<Vec<Vec<u8>>> = .None
+            for k in n.kids {
+                if must_have(r, k, depth) is .Some(s) { if best is .Some(b) { if s.len() < b.len() || s.len() == b.len() && s[0].len() > b[0].len() { best = .Some(s) } } else { best = .Some(s) } }
+            }
+            best
+        }
+        .Any => {
+            let all: Vec<Vec<u8>> = []
+            for k in n.kids { if must_have(r, k, depth) is .Some(s) { for w in s { all.push(w.clone()) } } else { return .None } }
+            .Some(all)
+        }
+        // what a relation asks of another node is in the same file
+        .Has | .Inside | .Precedes | .Follows => must_have(r, n.at, depth)
+        .Matches => if depth > 8 { .None } else { must_have(r, n.at, depth + 1) }
+        _ => .None
+    }
+}
+
+fn longest(r: Rules, g: u64, mut best: Vec<u8>) {
+    let p = r.pn[g]
+    if p.pk == .Leaf && p.named && p.text.len() > best.len() && p.text.len() <= 64 { best = p.text.clone() }
+    if p.pk == .Tree { for k in p.kids { longest(r, k, mut best) } }
+}
+
+/// The words of ^word$ and ^(one|two)$; None for a regex that says anything else.
+fn plain_words(p: str) -> Option<Vec<Vec<u8>>> {
+    let d: [u8] = p
+    if d.len() < 4 || d[0] != '^' || d[d.len() - 1] != '$' { return .None }
+    let a: u64 = 1
+    let b = d.len() - 1
+    if d[1] == '(' { if d[b - 1] != ')' { return .None }; a = if d[2] == '?' && d[3] == ':' { 4 } else { 2 }; b -= 1 }
+    let out: Vec<Vec<u8>> = []
+    let w: Vec<u8> = []
+    for i in a..b {
+        let c = d[i]
+        if c == '|' && a > 1 { if w.len() < 2 || w.len() > 64 { return .None }; out.push(std.mem.replace(mut w, [])) }
+        else if c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' { w.push(c) }
+        else { return .None }
+    }
+    if w.len() < 2 || w.len() > 64 { return .None }
+    out.push(move w)
+    .Some(out)
 }
 
 fn possible(r: Rules, at: u64, depth: u64) -> Option<Vec<u16>> {
@@ -150,12 +226,25 @@ fn var_id(mut vars: Vec<Vec<u8>>, name: [u8]) -> u8 {
 fn node(mut r: Rules, move n: Rn) -> u64 { r.rn.push(move n); r.rn.len() - 1 }
 
 fn compile_rx(mut r: Rules, p: str) -> u64 fails { Bad } {
+    if r.rx_at.get_view(p) is .Some(i) { return i.to_owned() }
     let m = try { regex.Matcher.compile(p, regex.CompileOptions { budget: .Runtime })? } catch { regex.Refused { .. } => { fail Bad { why: "the regex engine refuses $p" } } }
     r.rx.push(move m)
+    r.rx_text.push("$p")
+    r.rx_at.insert("$p", r.rx.len() - 1)
     r.rx.len() - 1
 }
 
 fn build(mut r: Rules, d: yaml.Doc, id: yaml.NodeId, tsx: bool, mut vars: Vec<Vec<u8>>) -> u64 fails { Bad } {
+    if !(d.kind(id) is .Map) { fail Bad { why: "a rule has to be a map" } }
+    let c = d.first_child(id)
+    while c is .Some(k) {
+        let known = false
+        for w in ["kind", "pattern", "regex", "inside", "has", "precedes", "follows", "all", "any", "not", "matches", "field", "stopBy"] { if w == txt(d, k) { known = true } }
+        if !known { fail Bad { why: "${txt(d, k)} is not a word this engine knows in a rule" } }
+        let v = d.next_child(id, k) ?? { fail Bad { why: "${txt(d, k)} says nothing" } }
+        if txt(d, k) == "pattern" && d.kind(v) is .Map { fail Bad { why: "a pattern given as an object is not supported" } }
+        c = d.next_child(id, v)
+    }
     let kids: Vec<u64> = []
     // ast-grep's own order: a pattern binds before the relations read
     for key in ["kind", "pattern", "regex", "inside", "has", "precedes", "follows", "all", "any", "not", "matches"] {
@@ -191,7 +280,6 @@ fn build(mut r: Rules, d: yaml.Doc, id: yaml.NodeId, tsx: bool, mut vars: Vec<Ve
         }
         kids.push(one)
     }
-    for key in ["nthChild", "range"] { if d.get(id, key) is .Some(_) { fail Bad { why: "$key is not supported" } } }
     if kids.len() == 0 { fail Bad { why: "a rule with nothing to match" } }
     if kids.len() == 1 { return kids[0] }
     node(mut r, Rn { op: .All, kids: move kids })
@@ -453,13 +541,42 @@ fn has(r: Rules, t: Tree, n: Rn, i: u64, mut e: Env) -> bool {
 @derive(Copy)
 pub struct Hit { pub rule: u32, pub node: u32 }
 
+/// The rules to try in this tree, by the kind of node they start at: those that are on, and whose word is somewhere in the file.
+fn tries(r: Rules, t: Tree, on: Vec<bool>) -> Vec<Vec<u32>> {
+    let act: Vec<u32> = []
+    for x in r.plain { if on[x.to_u64()] { act.push(x) } }
+    if r.plain.len() < r.rules.len() {
+        let got: Vec<bool> = []
+        for _ in 0..r.rules.len() { got.push(false) }
+        for i in 0..t.nodes.len() {
+            let n = t.nodes[i]
+            let len = n.end - n.start
+            if n.skip.to_u64() != i + 1 || len < 2 || len > 64 { continue }
+            let h = hash_of(text(t, i))
+            if !r.sieve[h % SIEVE] { continue }
+            if r.word_at.get_view(h) is .Some(l) { for j in 0..l.len() { let x = l[j]; let k = x.to_u64(); if on[k] && !got[k] { got[k] = true; act.push(x) } } }
+        }
+    }
+    act.sort()
+    let by: Vec<Vec<u32>> = []
+    if act.len() == 0 { return by }
+    for _ in 0..r.names.len() { by.push([]) }
+    for x in act {
+        if r.rules[x.to_u64()].kinds is .Some(ks) { for k in ks { by[k.to_u64()].push(x) } }
+        else { for k in 0..by.len() { by[k].push(x) } }
+    }
+    by
+}
+
 /// Every match of the rules that are on (bit i of `on`) in one tree, in reading order, with ast-grep-ignore comments obeyed.
+/// One walk, however many rules: a node meets only the rules that start at its kind and have their word in this file.
 pub fn scan_rules(r: Rules, t: Tree, on: Vec<bool>) -> Vec<Hit> {
     let out: Vec<Hit> = []
-    for i in 0..t.nodes.len() {
-        for x in r.by_kind[t.nodes[i].kind.to_u64()] {
+    let by = tries(r, t, on)
+    let end = if by.len() == 0 { 0 } else { t.nodes.len() }
+    for i in 0..end {
+        for x in by[t.nodes[i].kind.to_u64()] {
             let k = x.to_u64()
-            if !on[k] { continue }
             let e = Env { v: [0; 10] }
             if !holds(r, t, r.rules[k].root, i, mut e) { continue }
             let ok = true
@@ -583,10 +700,19 @@ pub fn glob(p: [u8], s: [u8]) -> bool {
     }
 }
 
-pub fn rule_on(x: Rule, path: str, tsx: bool) -> bool {
+fn scope_on(x: Scope, path: str, tsx: bool) -> bool {
     if x.tsx != tsx { return false }
     for g in x.ignores { if glob(g, path) { return false } }
     if !x.has_files { return true }
     for g in x.files { if glob(g, path) { return true } }
     false
+}
+
+/// For each rule: does it read this file?
+pub fn rules_on(r: Rules, path: str, tsx: bool) -> Vec<bool> {
+    let by: Vec<bool> = []
+    for s in r.scopes { by.push(scope_on(s, path, tsx)) }
+    let on: Vec<bool> = []
+    for q in r.rules { on.push(by[q.scope]) }
+    on
 }
