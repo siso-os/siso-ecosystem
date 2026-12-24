@@ -13,10 +13,10 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createHmac, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, realpathSync } from 'node:fs';
 import { availableParallelism, tmpdir } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { mapBounded, parseJson } from '../packages/contract/contract.api.ts';
+import { mapBounded, nativeTsc, parseJson } from '../packages/contract/contract.api.ts';
 import { findHostTool } from '../packages/host/index.ts';
 import {
   changedFiles, COMPILE_CACHE, FAST_START, formatCompactCheckResult, isCompactMode, siblingTests, startFast, treeKey, type TreeKey,
@@ -34,8 +34,8 @@ const NODE = process.execPath;
 /** The tool, from node_modules/.bin, or null when it is not installed. */
 const tool = (repo: string, name: string): string | null => { const p = join(repo, 'node_modules', '.bin', name); return existsSync(p) ? p : null; };
 
-/** Native TypeScript 7 `tsgo` when installed, else TypeScript 6 `tsc` (kept beside tsgo for JS-API callers). */
-export const typecheckTool = (repo: string): string => tool(repo, 'tsgo') ?? tool(repo, 'tsc') ?? 'tsc';
+/** TypeScript 7 when installed (contract/compiler.ts), else whatever `tsc` the repo has. */
+export const typecheckTool = (repo: string): string => nativeTsc(repo) ?? tool(repo, 'tsc') ?? 'tsc';
 
 /** The typecheck of the two loops an agent waits on (--fast, --inner): Theo Browne's Rust port when installed, about 3x quicker
  *  after an edit. It never has the last word: verify, --push, --ci and --cert run Microsoft's compiler (typecheckTool). */
@@ -76,8 +76,8 @@ export function steps(repo: string): Step[] {
   const actionlint = findHostTool('actionlint', 'ACTIONLINT', { dir: 'aqua-rhysd-actionlint', inner: () => 'actionlint' });
   const gitleaks = findHostTool('gitleaks', 'GITLEAKS', { dir: 'gitleaks', inner: () => 'gitleaks' });
   const workflows = ['.github/workflows/verify.yml', 'packages/teeth/templates/verify.yml'].filter((f) => existsSync(join(repo, f)));
-  // tsgo keeps its incremental state under .out (ignored by the tree key), so a warm re-check skips unchanged files.
-  const incremental = basename(tsc) === 'tsgo' ? ['--incremental', '--tsBuildInfoFile', '.out/tsgo.tsbuildinfo'] : [];
+  // TypeScript 7 keeps its incremental state under .out (ignored by the tree key), so a warm re-check skips unchanged files.
+  const incremental = tsc === nativeTsc(repo) ? ['--incremental', '--tsBuildInfoFile', '.out/tsgo.tsbuildinfo'] : [];
   return [
     { name: 'typecheck', cmd: [tsc, '-p', 'tsconfig.json', ...incremental] },
     // Path A: oxlint.json sets denyWarnings false, so its few `warn` rules (max-lines-per-function) are advisory;

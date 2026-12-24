@@ -67,7 +67,7 @@ the distance.
 ## Work on Bedrock itself
 
 Node >= 22.18 runs every `.ts` file directly (type stripping). There is no build step and no runtime dependency;
-`npm ci` installs only exact-pinned dev tools (TypeScript and tsgo, oxlint, ast-grep, knip, Quint).
+`npm ci` installs only exact-pinned dev tools (TypeScript 7 to check with and 6 to call, oxlint, ast-grep, knip, Quint).
 
 ```sh
 npm ci --ignore-scripts && npm rebuild @ast-grep/cli

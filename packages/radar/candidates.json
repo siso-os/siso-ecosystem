@@ -221,7 +221,7 @@
         "license": "MIT",
         "target": "packages/lint/oxlint.typeaware.json",
         "stage": "oxlint-typeaware",
-        "baseline": "tsgo typecheck",
+        "baseline": "TypeScript 7 typecheck",
         "metric": "unreported dropped awaits",
         "scope": "integrated"
       }
@@ -251,14 +251,14 @@
     },
     {
       "id": "tsgo-typecheck",
-      "name": "tsgo (TypeScript 7 native preview) for typecheck",
+      "name": "tsgo, now TypeScript 7.1.2, for typecheck",
       "dimension": "D05",
       "bottleneck": "typecheck",
       "status": "ADOPT",
       "grade": "MEASURED",
       "receipt": "bench1-tsgo-typecheck",
-      "falsifier": "tsgo and tsc disagree on a program (one exits 0, the other not), or tsgo is slower than tsc on the CI ISA",
-      "note": "bin/siso-check.ts runs tsgo; npm run typecheck runs tsgo then tsc."
+      "falsifier": "TypeScript 7 and 6 disagree on a program (one exits 0, the other not), or 7 is slower than 6 on the CI ISA",
+      "note": "bin/siso-check.ts and npm run typecheck run TypeScript 7 (@typescript/native, an alias of typescript@7.1.2); typescript 6.0.3 stays for its JavaScript API."
     },
     {
       "id": "oxlint",

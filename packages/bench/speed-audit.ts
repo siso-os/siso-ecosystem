@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { isRecord, parseJson } from '../contract/contract.api.ts';
+import { isRecord, nativeTsc, parseJson } from '../contract/contract.api.ts';
 import { FAKE_PROGRAM_FIX, formatSuiteScan, scanSuite } from './scan-suite.ts';
 export const SPEED_AUDIT_SCHEMA = 'siso.speed-audit/1';
 export type CauseId = 'NESTED_META_RUNNER' | 'SPAWN_STORM' | 'EXTERNAL_INFRA_BOOT' | 'RECURSIVE_TREE_COPY'
@@ -42,7 +42,7 @@ const RULES: readonly RuleSpec[] = [
   { id: 'FULL_REPO_WALK', rx: /\b(?:git\s+(?:log|rev-list)|siso-gates\.ts|siso-oss-check|readdirSync)\b/g, minHits: 2, floorMs: 150,
     fix: 'Scope inner loop to --changed / git index and memoize by commit or tree SHA (10x-100x).' },
   { id: 'COLD_COMPILER_OR_NPM', rx: /\b(?:tsc\b(?!.*--incremental)|npm\s+run\b)/g, floorMs: 250,
-    fix: 'Switch tsc -> tsgo --incremental (10x-32x) and invoke binaries directly without npm wrapper (-180ms/call).' },
+    fix: 'Switch to TypeScript 7 tsc --incremental (10x-32x) and invoke binaries directly without npm wrapper (-180ms/call).' },
   { id: 'UNSIGNED_REPROOF', rx: /--live-unsigned|--verify-live/g, floorMs: 160,
     fix: 'Sign witness receipts in CI or move live reproof to async trunk clock (100x-274x).' },
   { id: 'SLEEP_OR_SERIAL_WAIT', rx: /\b(?:setTimeout|Atomics\.wait|sleep\s*\()|for\s*\([^)]*\)\s*\{[^}]*\bawait\b/g, floorMs: 100,
@@ -112,7 +112,7 @@ function probeRepo(repo: string, kitRoot: string, timeoutMs: number): RawTiming[
   const out: RawTiming[] = [];
   const binOf = (name: string): string | null =>
     [join(repo, 'node_modules/.bin', name), join(kitRoot, 'node_modules/.bin', name)].find((p) => existsSync(p)) ?? null;
-  const tsgo = binOf('tsgo'), tsc = binOf('tsc');
+  const tsgo = nativeTsc(repo, kitRoot), tsc = binOf('tsc');
   if (existsSync(join(repo, 'tsconfig.json'))) {
     const a = ['-p', 'tsconfig.json', '--noEmit', '--incremental', '--tsBuildInfoFile', '.out/speed-audit.tsbuildinfo'];
     if (tsgo) out.push(timeCmd(repo, 'probe:tsgo-warm', 'check', tsgo, a, timeoutMs));

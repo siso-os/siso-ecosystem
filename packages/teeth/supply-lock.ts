@@ -1,4 +1,4 @@
-// supply-lock: SHA-256 digests of the external toolchain binaries the checks trust (oxlint, tsgo, ast-grep, bwrap),
+// supply-lock: SHA-256 digests of the external toolchain binaries the checks trust (oxlint, TypeScript 7, ast-grep, bwrap),
 // recorded per platform in supply-lock.json and checked before they are believed. npm's lockfile pins the tarball; this
 // pins the bytes that actually run, so a binary swapped after install (or a shim pointing elsewhere) is caught.
 // A tool is every file its candidates match: the npm shim and the platform's native binary (`*` spans one directory
@@ -19,6 +19,8 @@ export const TOOLS: readonly ToolSpec[] = [
   { name: 'oxlint', repo: ['node_modules/oxlint/bin/oxlint', 'node_modules/@oxlint/*/*.node'] },
   { name: 'tsgo', repo: ['node_modules/@typescript/native-preview/bin/tsgo',
     'node_modules/@typescript/native-preview-*/lib/tsgo'] },
+  { name: 'tsc7', repo: ['node_modules/@typescript/native/bin/tsc', 'node_modules/@typescript/native/lib/*.js',
+    'node_modules/@typescript/typescript-*/lib/tsc'] },
   { name: 'ast-grep', repo: ['node_modules/@ast-grep/cli/ast-grep', 'node_modules/@ast-grep/cli-*/ast-grep'] },
   { name: 'bwrap', system: 'bwrap' },
 ]

@@ -238,7 +238,7 @@ test('a copied skill fails doctor, an old agent-kit.lock says how to leave, and 
   assert.deepEqual(rest.map((f) => f.rule), ['kit/unowned-plane-file'], 'the old lock no longer vouches for a copy');
 });
 
-test('SPEED: typecheck prefers tsgo --incremental (with tsc fallback) and verify.yml sets SISO_PG_TMP', (t) => {
+test('SPEED: typecheck prefers TypeScript 7 --incremental (with tsc fallback) and verify.yml sets SISO_PG_TMP', (t) => {
   const dir = makeTmp(t, 'tsgo-tc');
   put(dir, {
     'tsconfig.json': { compilerOptions: { strict: true, target: 'ES2023', module: 'NodeNext', moduleResolution: 'NodeNext', noEmit: true } },
@@ -247,7 +247,7 @@ test('SPEED: typecheck prefers tsgo --incremental (with tsc fallback) and verify
   const bad = typecheck(dir, KIT_ROOT);
   assert.equal(bad.ok, false);
   assert.equal(bad.findings[0]?.rule, 'typecheck/TS2322');
-  assert.equal(existsSync(join(dir, '.out', 'tsgo.tsbuildinfo')), true, 'tsgo writes incremental build info');
+  assert.equal(existsSync(join(dir, '.out', 'tsgo.tsbuildinfo')), true, 'TypeScript 7 writes incremental build info');
   put(dir, { 'src/a.ts': 'export const n: number = 1;\n' });
   assert.equal(typecheck(dir, KIT_ROOT).ok, true);
   const wf = kitFiles(PARAMS, 'a'.repeat(40)).find((s) => s.path === '.github/workflows/verify.yml');

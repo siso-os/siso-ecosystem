@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import test, { type TestContext } from 'node:test';
+import { NATIVE_TSC } from '../contract/contract.api.ts';
 import { kitFiles } from './index.ts';
 
 const REF = 'a'.repeat(40);
@@ -24,9 +25,11 @@ function runner(t: TestContext): Runner {
   const dir = mkdtempSync(join(tmpdir(), 'siso runner store-')), work = join(dir, 'work'), store = join(dir, 'store', 'bedrock');
   t.after(() => { rmSync(dir, { recursive: true, force: true }); });
   mkdirSync(join(work, '.bedrock/.git/info'), { recursive: true });
-  mkdirSync(join(work, '.bedrock/node_modules/.bin'), { recursive: true });
+  for (const file of [NATIVE_TSC, 'node_modules/.bin/sg']) {
+    mkdirSync(dirname(join(work, '.bedrock', file)), { recursive: true });
+    writeFileSync(join(work, '.bedrock', file), '#!/bin/sh\n', { mode: 0o755 });
+  }
   writeFileSync(join(work, '.bedrock/.git/HEAD'), 'ref: refs/heads/main\n');
-  for (const tool of ['tsgo', 'sg']) writeFileSync(join(work, '.bedrock/node_modules/.bin', tool), '#!/bin/sh\n', { mode: 0o755 });
   const env = { PATH: process.env['PATH'], HOME: dir, SISO_RUNNER_STORE: join(dir, 'store'), GITHUB_OUTPUT: join(dir, 'out') };
   return {
     store,

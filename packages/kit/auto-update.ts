@@ -3,14 +3,14 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync, statfsSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { isRecord, parseJson } from '../contract/contract.api.ts';
+import { isRecord, NATIVE_TSC, parseJson } from '../contract/contract.api.ts';
 import { tapFailures } from '../teeth/index.ts';
 import { KIT_ROOT, readLock, resolveUpstream, staleMinorFindings, type KitLock } from './kit.ts';
 import { installMachineGuard } from './machine-guard.ts';
 
-const CHECK_SCHEMA = 'siso.autoupdate-check/1', NATIVE = ['tsgo', 'oxlint', 'ast-grep'], BASE_ENV = ['PATH', 'HOME', 'TMPDIR', 'LANG'] as const;
+const CHECK_SCHEMA = 'siso.autoupdate-check/1', NATIVE = ['node_modules/.bin/tsgo', NATIVE_TSC, 'node_modules/.bin/oxlint', 'node_modules/.bin/ast-grep'], BASE_ENV = ['PATH', 'HOME', 'TMPDIR', 'LANG'] as const;
 /** Paths an update may never write: live/frozen (any case), kit.lock params.protectedPaths, SISO_FROZEN_PATHS. */
 const FROZEN = /(?:^|\/)(?:live|frozen)(?:\/|$)/i, SHA40 = /^[0-9a-f]{40}$/, VER_TAG = /^v\d+\.\d+\.\d+$/;
 export interface UpdateFinding { readonly code: string; readonly message: string }
@@ -97,10 +97,10 @@ export function checkUpdates(repo: string, opts: UpdateOptions = {}): CheckRepor
     if (typeof lock === 'string') add('KIT_LOCK_INVALID', lock);
     else for (const f of staleMinorFindings(repo, lock, { upstreamVersion: upstream, upstreamRef: '' })) add('KIT_DRIFT', f.message);
   } else add('KIT_MISSING', 'No kit.lock. Run siso-kit init before checking for updates.');
-  for (const name of NATIVE) {
-    const bin = join(repo, 'node_modules', '.bin', name);
+  for (const path of NATIVE) {
+    const bin = join(repo, path);
     if (existsSync(bin) && !run(repo, [bin, '--version']).ok) {
-      add('NATIVE_BINARY_BROKEN', `${name} --version fails on ${process.platform}-${process.arch}: npm ci`);
+      add('NATIVE_BINARY_BROKEN', `${basename(path)} --version fails on ${process.platform}-${process.arch}: npm ci`);
     }
   }
   const floor = opts.minFreeGb ?? 15, fs = statfsSync(repo), freeGb = (fs.bavail * fs.bsize) / 1024 ** 3;
