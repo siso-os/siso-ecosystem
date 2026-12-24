@@ -2874,6 +2874,44 @@
     "packages/db/once-store.test.ts"
    ],
    "planted": []
+  },
+  {
+   "id": "race.judge",
+   "paths": [
+    "packages/race/race.ts",
+    "packages/race/race.core.ts",
+    "packages/race/left.ts",
+    "packages/race/count.ts",
+    "packages/race/serve.ts",
+    "packages/race/race.test.ts",
+    "packages/race/race.core.test.ts",
+    "packages/race/count.test.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/race/race.test.ts"
+   ],
+   "planted": [
+    {
+     "id": "M-RACE-HIDDEN",
+     "file": "packages/race/race.ts",
+     "from": "...saved, ...made, ...hidden];",
+     "to": "...saved, ...made];"
+    },
+    {
+     "id": "M-RACE-STALE",
+     "file": "packages/race/race.ts",
+     "from": "if (spec.follows) await mapBounded(rivals",
+     "to": "if (!spec.follows) await mapBounded(rivals"
+    },
+    {
+     "id": "M-RACE-FENCE",
+     "file": "packages/race/race.ts",
+     "from": "'--permission', '--allow-fs-read=*', ",
+     "to": ""
+    }
+   ]
   }
  ]
 }
