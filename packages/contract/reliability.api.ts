@@ -5,6 +5,8 @@ export type { FieldValue, Outcome, WideEventOptions, WideEventRecord } from './w
 export { AWS_STANDARD_BUDGET, RetryBudget, fullJitter, insideRetry, retry } from './retry-budget.ts';
 export type { BudgetSpec, FailureKind, RetryOptions } from './retry-budget.ts';
 export { IdempotencyLedger, WriteCaps, canonicalJson } from './write-guard.ts';
-export type { Idempotent, VerbKind, VerbSpec } from './write-guard.ts';
+export type { VerbKind, VerbSpec } from './write-guard.ts';
+export { doOnce } from './do-once.ts';
+export type { Ask, Idempotent, Keep, Lost, OnceStore, Taken, Unkept } from './do-once.ts';
 export { GenerationFence, checkFence } from './generation-fence.ts';
 export type { Generational } from './generation-fence.ts';

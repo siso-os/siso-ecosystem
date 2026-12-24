@@ -1092,6 +1092,18 @@
       },
       "owner": "bedrock",
       "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "contract.do-once",
+      "module": "contract",
+      "statement": "A request sent twice, in any order with a crash, a failure or a claim that runs out, never commits a second write when its answer is kept in the write's transaction",
+      "harm": 3,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: contract.do-once"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
     }
   ]
 }
