@@ -798,6 +798,7 @@
    "paths": [
     "bin/siso-kit.ts",
     "bin/siso-kit.test.ts",
+    "bin/siso-kit-tools.test.ts",
     ".gitattributes",
     ".agents/hooks/*.sh",
     "tsconfig.json",
@@ -811,7 +812,8 @@
    "verifier": [
     "node",
     "--test",
-    "bin/siso-kit.test.ts"
+    "bin/siso-kit.test.ts",
+    "bin/siso-kit-tools.test.ts"
    ],
    "planted": [
     {
