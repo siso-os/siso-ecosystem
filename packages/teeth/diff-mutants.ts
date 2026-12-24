@@ -21,7 +21,7 @@ import { dirname, join, resolve, sep } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { stripTypeScriptTypes } from 'node:module'
 import { checkoutTree, gitRead, importClosures, isSourceTs, moduleInfo, revParseCommit, safeRepoPath, stripCode, TEST_FILE } from '../host/index.ts'
-import { directReach } from './mutant-reach.ts'
+import { directReach, measuredBy } from './mutant-reach.ts'
 import { isStructure, openTemplates, REACH } from './mutant-lines.ts'
 
 // --- planning
@@ -545,7 +545,8 @@ export async function measure(o: Options, env: NodeJS.ProcessEnv = process.env):
     const reach = new Map(tests.map(t => [t, o.direct
       ? directReach(t, texts.get(t) ?? '', files, info)
       : coverage(t, files, texts, closures)]))
-    const testsFor = (file: string): string[] => o.allTests ? allTests : tests.filter(t => reach.get(t)?.has(file))
+    const nearest = o.direct ? measuredBy(reach, info) : null
+    const testsFor = (file: string): string[] => o.allTests ? allTests : nearest?.(file) ?? tests.filter(t => reach.get(t)?.has(file))
     const childEnv: NodeJS.ProcessEnv = { ...env }
     delete childEnv['NODE_TEST_CONTEXT'] // a parent `node --test` must not capture the runs below
     const jobs = o.jobs ?? defaultJobs(env, o.testCmd)
