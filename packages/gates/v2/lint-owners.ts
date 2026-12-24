@@ -132,6 +132,8 @@ function perFile(files: readonly string[], split: Split): Map<string, { v2: Find
   }
   return out;
 }
+/** The ast-grep rules this gate runs: the config names these folders. */
+export const astGrepRules = { config: SG_CFG, dirs: [KIT_RULE_DIR, STRUCT_DIR] } as const;
 export async function lintOwnersSplit(repo: string, files: readonly string[],
   trackedIgnored: ReadonlySet<string> = new Set(), cache: LintCacheOptions = {}): Promise<Split> {
   if (files.length === 0) return { v2: [], kit: [] };
@@ -206,7 +208,7 @@ async function scanOwners(repo: string, files: readonly string[], trackedIgnored
       add(ox[d['code']], d['filename'], field(field(first, 'span'), 'line'), d['message'], d['help'], 'packages/lint/oxlint.json', oxSeverity(d['severity']));
     }
   };
-  const suspects = narrow(root, repo, files, [KIT_RULE_DIR, STRUCT_DIR]);
+  const suspects = narrow(root, repo, files, astGrepRules.dirs);
   await Promise.all([suspects.then((list) => inChunks(list, astGrep)), inChunks(files, oxlint)]);
   return { v2, kit };
 }
