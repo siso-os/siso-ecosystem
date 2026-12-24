@@ -252,6 +252,8 @@ describe('locks: the edits audit 5.2 made without any check noticing are red', (
       'workflow/job-disabled'],
     ['leave a proved core out of the queue', (d) => edit(d, WF, /^ *- \{ core: approvals, .*\n/m, ''), 'workflow/core-not-proved'],
     ['add a core the queue does not prove', (d) => mkdirSync(join(d, 'packages/formal/new-core')), 'workflow/core-not-proved'],
+    ['a second job answers to certified', (d) => edit(d, '.github/workflows/basics.yml', /^jobs:\n/m, 'jobs:\n  certified:\n    runs-on: x\n'),
+      'workflow/required-name'],
     ['skip a proof on a change to its core', (d) => edit(d, WF, 'HEAD -- "packages/formal/$CORE-core" ', 'HEAD -- '), 'workflow/changed-job'],
     ['prove no core at all', (d) => edit(d, WF, 'bash packages/formal/prove-core.sh "$CORE" "$CRATE"', 'true'), 'workflow/changed-job'],
     // The proofs matrix: a shard no job runs leaves its features unproven under a green check.
