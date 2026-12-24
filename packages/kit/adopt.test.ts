@@ -110,7 +110,7 @@ test('each module ships its test, its hook names that file, and with no git to c
     t.after(() => rmSync(dir, { recursive: true, force: true }));
     const { filesWritten, ciHook } = addGraftModule(spec.id, dir);
     const tests = filesWritten.filter((f) => f.endsWith('.test.ts'));
-    assert.ok(tests.length > 0 && tests.some((f) => ciHook.split(/\s+/).includes(f)), `${spec.id}: ${ciHook} names none of ${tests.join(', ')}`);
+    assert.ok(tests.some((f) => ciHook.split(/\s+/).includes(f)), `${spec.id}: ${ciHook} names none of ${tests.join(', ')}`);
     assert.equal(/"ref": "[0-9a-f]{40}"/.test(readFileSync(join(dir, GRAFT_LOCK), 'utf8')), existsSync(join(import.meta.dirname, '../../.git')), spec.id);
   }
 });

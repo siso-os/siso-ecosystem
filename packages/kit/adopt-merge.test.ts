@@ -109,3 +109,21 @@ test('a file upstream dropped is removed only while it is still the copy, and no
     assert.deepEqual([existsSync(outside), existsSync(join(client, 'README.md'))], [true, true], path);
   }
 });
+
+test('an upstream that sits inside a bigger repo is recorded at the commit of that repo', (t) => {
+  const outer = mkdtempSync(join(tmpdir(), 'adopt-outer-')), client = mkdtempSync(join(tmpdir(), 'adopt-client-')), up = join(outer, 'kit');
+  t.after(() => { rmSync(outer, { recursive: true, force: true }); rmSync(client, { recursive: true, force: true }); });
+  mkdirSync(join(up, 'packages/vaccines'), { recursive: true });
+  writeFileSync(join(up, 'package.json'), '{"version":"1.0.0"}');
+  writeFileSync(join(up, 'packages/vaccines/vaccine.test.ts'), "import './vaccine.ts';\n");
+  writeFileSync(join(up, 'packages/vaccines/vaccine.ts'), V1);
+  const as = ['-c', 'user.name=t', '-c', 'user.email=t@localhost.invalid', '-c', 'commit.gpgsign=false'];
+  const git = (...args: string[]): string => {
+    const r = spawnSync('git', ['-C', outer, ...as, ...args], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout.trim();
+  };
+  git('init', '-q'); git('add', '-A'); git('commit', '-qm', 'all');
+  addGraftModule('vaccines', client, up);
+  assert.ok(readFileSync(join(client, GRAFT_LOCK), 'utf8').includes(`"ref": "${git('rev-parse', 'HEAD')}"`));
+});
