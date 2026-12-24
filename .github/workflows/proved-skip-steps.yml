@@ -8,9 +8,9 @@ permissions:
   contents: read
 jobs:
   steps:
-    strategy: { fail-fast: false, matrix: { what: [steps, files] } }
+    strategy: { fail-fast: false, matrix: { what: [all1of2, all2of2] } }
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with: { persist-credentials: false, fetch-depth: 0 }
