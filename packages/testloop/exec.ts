@@ -86,11 +86,13 @@ const firstLine = (s: string): string => {
 export function attribute(inv: Invocation, root: string, events: readonly TestEvent[], exit: Exit, wallMs: number): FileResult[] {
   const slots = new Map(inv.files.map((f) => [f, { counts: { pass: 0, fail: 0, skip: 0, todo: 0 }, errors: [] as string[], ms: 0, empty: false, failed: false }]));
   const orphan: string[] = [];
+  const [only = ''] = inv.files, alone = inv.files.length === 1 ? slots.get(only) : undefined;
   for (const e of events) {
     if (e.t === 'out') continue;
     const rel = e.file ? relative(root, e.file) : '';
     const file = rel && !rel.startsWith('..') && !isAbsolute(rel) ? rel.split(sep).join('/') : e.name;
-    const slot = slots.get(file);
+    // Run alone, a file answers for every test that ran, also those of a test file it imports: one skipped there is a hole in this run.
+    const slot = slots.get(file) ?? alone;
     if (!slot) {
       if (e.t === 'fail') orphan.push(`${e.name}: ${firstLine(e.msg)}`);
       continue;
