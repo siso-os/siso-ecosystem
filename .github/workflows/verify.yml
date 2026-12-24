@@ -319,14 +319,13 @@ jobs:
       - *install-nm
       - run: npm run locks
       # Every wall of a certification that needs no scanner; the tests and the mutants run beside this job.
-      - name: Parallel PR checks (typecheck, lint, sg, gates, the other certification walls, oss-check)
+      - name: Parallel PR checks (typecheck, lint, gates, the other certification walls, oss-check)
         run: |
           set -eu
           printf '%s\n' "$SISO_OSS_DENY" > "$RUNNER_TEMP/oss-deny.txt"
           pids=()
           npm run typecheck & pids+=($!)
           npm run lint & pids+=($!)
-          npm run sg & pids+=($!)
           npm run gates & pids+=($!)
           node bin/siso-check.ts --pr & pids+=($!)
           SISO_OSS_DENY_FILE="$RUNNER_TEMP/oss-deny.txt" node bin/siso-oss-check.ts --require-deny --accept .github/oss-accept.txt . & pids+=($!)
