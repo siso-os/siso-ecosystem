@@ -104,7 +104,8 @@ async function relive(bench: Bench, history: readonly Happening[]): Promise<numb
   const propose = (needs: number, proposer: number, gainer: number | null, human: number, late: number): Query => ({
     sql: `insert into approval_proposal (id, scope, kind, subject, version, digest, for_person, body, proposer, proposer_human, needs, ttl_ms)
       values ($1, $2, 'pay', $3, $4, $5, $6, 'null', $7, $8, $9, $10)`,
-    params: [randomUUID(), scope, subject, version + 1, 'a'.repeat(64), gainer === null || gainer === proposer ? null : `p${gainer}`, `p${proposer}`, human, needs, late === 1 ? 1 : 3_600_000],
+    params: [randomUUID(), scope, subject, version + 1, 'a'.repeat(64), gainer === null || gainer === proposer ? null : `p${gainer}`,
+      `p${proposer}`, human, needs, late === 1 ? 1 : 3_600_000],
   });
   const asked = ([kind = 0, a = 0, b = 0, c = 0, d = 0, e = 0]: Happening): Query => {
     if (kind === 0) return propose(a, b, c, d, e);
