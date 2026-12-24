@@ -33,6 +33,7 @@ except the final `--apply`.
 | Approvals: one person proposes, another approves exactly that, it happens once | `bin/siso.ts adopt --add approvals` | Copied to `packages/approvals` with its database tables, pinned by `.upstream-graft.json` |
 | Hear when something fails for a real visitor | `bin/siso.ts adopt --add hear-users` | Copied to `packages/hear-users`, pinned by `.upstream-graft.json` |
 | Rules for a ledger and permissions | `bin/siso.ts adopt --add business-core` | Copied to `packages/business-core`, pinned by `.upstream-graft.json` |
+| The data model, read exactly as the compiler reads it | `bin/siso.ts adopt --add edg-spec` | Copied to `packages/edg`, pinned by `.upstream-graft.json`; each release that changes the reader brings it along |
 | Money, parsing, retries, safe logging | `packages/contract` | **Not yet:** import from a checkout only |
 | Postgres test cluster, migration safety, query types | `packages/db` | Development only, from a checkout |
 | Signed pull deploys with rollback | `packages/deploy` | From a checkout |
