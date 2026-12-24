@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import test from 'node:test';
 import type { TestEvent } from 'node:test/reporters';
-import { fileURLToPath } from 'node:url';
 import { parseJson } from '../../contract/contract.api.ts';
-import { guardCounts } from './scar-guard-harness.ts';
+import { guardArgs } from '../repo-vaccines.ts';
+import { guardCounts, runMark, verdictFile } from './scar-guard-harness.ts';
 
 const guard = 'guard.test.ts';
 const data = { name: 'case', nesting: 0, testNumber: 1, details: { duration_ms: 1 } };
@@ -42,7 +42,7 @@ test('a suite result never adds a test and its failure survives a successful fin
 test('runner errors and missing final summaries defeat a partial pass', async () => {
   const failed = { ...green, fileFailed: true };
   assert.deepEqual(await count(pass), failed);
-  assert.deepEqual(await count(pass, { ...summary, data: { ...summary.data, file: guard } }), failed);
+  assert.deepEqual(await count(pass, { ...summary, data: { ...summary.data, file: guard } }), green, 'a run of one file names it');
   assert.deepEqual(await count(pass, { ...summary, data: { ...summary.data, success: false } }), failed);
   assert.deepEqual(await count(pass, { type: 'test:diagnostic', data: { level: 'error', message: 'failed', nesting: 0 } }, summary), failed);
   assert.deepEqual(await count(pass, { type: 'test:diagnostic', data: { level: 'info', message: 'ok', nesting: 0 } }, summary), green);
@@ -65,17 +65,40 @@ test('only the top-level synthetic file result is excluded and each nonpassing o
   assert.deepEqual(await count(...events, summary), { ...green, tests: 5, fail: 1, cancelled: 1, skipped: 1, todo: 1 });
 });
 
-test('harness writes the runner verdict to the requested file', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'siso-harness-'));
+test('the mark of a run: every argument and every name in the environment counts, but not where it writes or what the shell keeps', () => {
+  const env = { PATH: '/bin', TZ: 'UTC' }, mark = runMark(['--a', '--b'], env);
+  const own = { TMPDIR: '/t', NODE_COMPILE_CACHE: '/c', SISO_SCAR_VERDICTS: '/v', PWD: '/p', OLDPWD: '/o', SHLVL: '2', _: 'x', __CF_USER_TEXT_ENCODING: 'y' };
+  for (const [name, value] of Object.entries(own)) assert.equal(runMark(['--a', '--b'], { ...env, [name]: value }), mark, name);
+  assert.equal(runMark(['--a', '--b'], { TZ: 'UTC', GONE: undefined, PATH: '/bin' }), mark, 'the order they are kept in is nothing');
+  const others = [runMark(['--a'], env), runMark(['--b', '--a'], env), runMark(['--a', '--b'], { ...env, TZ: 'CET' }),
+    runMark(['--a', '--b'], { ...env, MORE: '1' }), runMark(['--a', '--b'], { PATH: '/bin' })];
+  assert.equal(new Set([mark, ...others]).size, 6);
+  // What only prints is the same run: node's TAP, and the reporter the runner starts in its place. Any other reporter is not.
+  const by = (reporter: string): string => runMark(['--a', `--test-reporter=${reporter}`, '--b'], env);
+  assert.deepEqual([by('tap'), by('/r/packages/truth/bin/tap-ended.ts')], [mark, mark]);
+  assert.equal(new Set([mark, by('spec'), by('/r/mine/tap-ended.ts')]).size, 3);
+});
+
+test('a guard run with it leaves the verdict under its own name, and none when an old bug is in', () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'siso-harness-')));
   try {
-    const file = join(dir, guard), verdict = join(dir, 'verdict.json');
-    writeFileSync(file, "import test from 'node:test'; test('pass', () => {});\n");
-    const env = { ...process.env };
+    const file = join(dir, guard), verdict = verdictFile(dir, guard);
+    writeFileSync(file, "import test from 'node:test'; test('pass', () => { process.argv[1] = 'other'; });\n");
+    const env: NodeJS.ProcessEnv = { ...process.env, SISO_SCAR_VERDICTS: dir };
     delete env['NODE_TEST_CONTEXT'];
-    const harness = fileURLToPath(new URL('./scar-guard-harness.ts', import.meta.url));
-    const child = spawnSync(process.execPath, [harness, verdict, file, '30000'], { env, encoding: 'utf8', timeout: 40_000 });
-    assert.equal(child.status, 0, child.stderr);
-    assert.deepEqual(parseJson(readFileSync(verdict, 'utf8')), { schema: 'siso.scar-guard-verdict/1', ...green });
+    const run = (more: NodeJS.ProcessEnv, status = 0): void => {
+      const child = spawnSync(process.execPath, [...guardArgs(), file],
+        { cwd: dir, env: { ...env, ...more }, encoding: 'utf8', timeout: 40_000 });
+      assert.equal(child.status, status, child.stderr);
+    };
+    run({ SISO_ACH_MUTANT_ID: 'SCAR-1' });
+    assert.equal(existsSync(verdict), false);
+    run({});
+    assert.deepEqual(parseJson(readFileSync(verdict, 'utf8')), { schema: 'siso.scar-guard-verdict/1', ran: runMark(guardArgs(), env), ...green });
+    writeFileSync(file, "import test from 'node:test'; test('pass', () => { process.exitCode = 3; });\n");
+    run({}, 3);
+    assert.deepEqual(parseJson(readFileSync(verdict, 'utf8')),
+      { schema: 'siso.scar-guard-verdict/1', ran: runMark(guardArgs(), env), ...green, fileFailed: true });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

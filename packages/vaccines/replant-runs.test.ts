@@ -60,6 +60,8 @@ test('a guard that catches its old bug passes, one that never called the code is
     assert.deepEqual(r.rows.map((x) => [x.scar, x.status]), [['REAL', 'caught'], ['HOLLOW', 'missed']]);
     assert.deepEqual([r.ok, r.scars, r.planted, r.ran, r.caught, r.unplanted], [false, 3, 2, 2, 1, ['BARE']]);
     assert.match(r.rows[1]?.detail ?? '', /stayed green with its own bug back: old bug HOLLOW/);
+    assert.deepEqual(Object.entries(r.clean).map(([guard, c]) => [guard, c.tests, c.pass]), [['src/catches.test.ts', 1, 1], ['src/hollow.test.ts', 1, 1]],
+      'the runs without a bug can answer for the guards');
     assert.equal(readFileSync(join(repo, 'src/pay.ts'), 'utf8'), PAY);
     assert.equal(existsSync(join(repo, '.out')), false, 'nothing is kept in the repo, so nothing old can answer for it');
     assert.equal(replantScars(repo, readLedgers(repo, ['SCARS.json']).slice(0, 1)).ok, true, 'and with no options it picks its own');
@@ -105,7 +107,7 @@ test('a plant that only breaks the code is no catch: a test that crashed noticed
   withRepo([row('CRASH', 'src/loads.test.ts', { file: 'src/fee.ts', search: 'const FEE = 100;\n', replace: '' })], (repo) => {
     writeFileSync(join(repo, 'src/fee.ts'), 'const FEE = 100;\nexport const fee = FEE;\n');
     writeFileSync(join(repo, 'src/loads.test.ts'), `${HEAD}import './fee.ts';\ntest('looks at nothing', () => { assert.equal(1, 1); });\n`);
-    assert.deepEqual(one(repo), ['broken', 'a test crashed; no assertion failed']);
+    assert.deepEqual(one(repo), ['broken', 'exit 1 without assertion evidence']);
   });
 });
 
