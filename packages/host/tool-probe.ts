@@ -25,8 +25,17 @@ export function programId(path: string): string | null {
   } catch { return null }
 }
 
-/** The programs that answered `--version` in this process: gitleaks needs 0.3 s for it, and a list of checks asks every time. */
-const working = new Set<string>()
+/** What a program answered before in this process, else what it answers now. An answer of undefined is not kept. */
+export function askOnce<T>(memory: Map<string, T>, path: string | null, ask: () => T): T {
+  const id = path === null ? null : programId(path)
+  if (id === null) return ask()
+  const said = memory.get(id) ?? ask()
+  if (said !== undefined) memory.set(id, said)
+  return said
+}
+
+/** The programs that ran: gitleaks needs 0.3 s for `--version`, and siso-check asks each time it makes its list of steps. */
+const working = new Map<string, true | undefined>()
 
 /** The first executable `bin` on `pathEnv` (or `bin` itself when it is a path), else null. */
 export function findOnPath(bin: string, pathEnv: string = process.env['PATH'] ?? ''): string | null {
@@ -66,14 +75,8 @@ export interface MiseInstall { readonly dir: string; readonly inner: (version: s
  * non-zero with no version set), then the newest mise install. Null when none runs: callers fail closed on null.
  */
 export function findHostTool(bin: string, envVar: string, mise: MiseInstall | null, env: NodeJS.ProcessEnv = process.env, home = env['HOME'] ?? ''): string | null {
-  const works = (p: string): boolean => {
-    if (!executable(p)) return false
-    const id = programId(p)
-    if (id !== null && working.has(id)) return true
-    const ok = spawnSync(p, ['--version'], { encoding: 'utf8', timeout: 10_000 }).status === 0
-    if (ok && id !== null) working.add(id)
-    return ok
-  }
+  const runs = (p: string): true | undefined => spawnSync(p, ['--version'], { encoding: 'utf8', timeout: 10_000 }).status === 0 || undefined
+  const works = (p: string): boolean => executable(p) && askOnce(working, p, () => runs(p)) === true
   const fromEnv = env[envVar]
   if (fromEnv && works(fromEnv)) return fromEnv
   for (const dir of (env['PATH'] ?? '').split(delimiter)) if (dir && !dir.includes('mise/shims') && works(join(dir, bin))) return join(dir, bin)

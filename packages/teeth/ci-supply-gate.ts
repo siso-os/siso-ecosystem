@@ -5,7 +5,7 @@ import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { field, parseJson, sha256 } from '../contract/contract.api.ts'
-import { findOnPath, gitRead, programId } from '../host/index.ts'
+import { askOnce, findOnPath, gitRead } from '../host/index.ts'
 import { listFiles } from '../rewrite-gates/index.ts'
 export type GateExit = 0 | 1 | 2
 export type SupplyTool = 'actionlint' | 'zizmor' | 'dotenv-linter' | 'betterleaks' | 'gitleaks' | 'osv-scanner'
@@ -70,11 +70,8 @@ export async function runCiSupplyGate(o: SupplyOptions): Promise<SupplyResult> {
   const tool = o.secrets ?? (findOnPath(o.bins?.betterleaks ?? 'betterleaks', env['PATH']) ? 'betterleaks' : 'gitleaks')
   const secret = part()
   const scan = async (dir: string): Promise<void> => {
-    const { ran, findings, broken } = secret, bin = findOnPath(o.bins?.[tool] ?? tool, env['PATH']), id = bin === null ? null : programId(bin)
-    const asked = (id === null ? undefined : versions.get(id)) ?? run(tool, ['version'])
-    if (id !== null) versions.set(id, asked)
-    const { status, stdout: version } = await asked
-    if (id !== null && status !== 0) versions.delete(id)
+    const { ran, findings, broken } = secret
+    const { status, stdout: version } = await askOnce(versions, findOnPath(o.bins?.[tool] ?? tool, env['PATH']), () => run(tool, ['version']))
     if (status !== 0 || !version.trim()) return void broken.push({ tool, detail: `${tool} MISSING or version unavailable` })
     ran.push(tool)
     const config = ['.betterleaks.toml', '.gitleaks.toml'].find(f => files.includes(f)) || env[tool.toUpperCase() + '_CONFIG'] || env['GITLEAKS_CONFIG']
