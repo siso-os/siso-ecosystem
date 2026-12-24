@@ -985,6 +985,90 @@
       "falsifier": "a recurring client optimization/SAT workflow needs exact math where Jacobian beats plain TS/SQL/direct Z3 on error rate or latency",
       "note": "MIT Python pure-math MCP (overkill as dep). Mine find/run dynamic MCP catalog, typed domain-vs-resource error split, and OperationPhaseLease (delivery/teardown reserve + TimeoutOwner + process-group kill).",
       "repo": "https://github.com/morluto/jacobian"
+    },
+    {
+      "id": "tsc-rs-quick-loop",
+      "name": "tsc-rs (Theo Browne: TypeScript 7 checker in Rust) for the quick loops",
+      "dimension": "D05",
+      "bottleneck": "typecheck",
+      "status": "ADOPT",
+      "grade": "MEASURED",
+      "receipt": "tsc-rs-quick-loop-20261224",
+      "falsifier": "tsc-rs --fast and tsgo disagree on any commit (one is green, the other red), or tsc-rs is under 1.5x quicker on this repo",
+      "note": "--fast and --inner run it; verify, --push, --ci and --cert keep Microsoft's compiler as the last word.",
+      "repo": "https://github.com/pingdotgg/ts-rust"
+    },
+    {
+      "id": "blood-lang",
+      "name": "Blood (Anomaly: systems language with incremental checks)",
+      "dimension": "D05",
+      "bottleneck": null,
+      "status": "CANDIDATE",
+      "grade": "UNVERIFIED",
+      "receipt": null,
+      "falsifier": "one of our own processor-bound tools, rewritten in Blood with the old tool as answer key, is under 10x quicker or gives one different answer",
+      "note": "Early pre-alpha, no compatibility before 1.0, ownership checker has known gaps: internal tools only, never a client server or a secret.",
+      "repo": "https://github.com/anomalyco/blood"
+    },
+    {
+      "id": "tear",
+      "name": "Tear (Anomaly: deterministic model and property tests that drive the real app)",
+      "dimension": "D06",
+      "bottleneck": null,
+      "status": "CANDIDATE",
+      "grade": "UNVERIFIED",
+      "receipt": null,
+      "falsifier": "it misses a planted race that packages/dst catches, or finds nothing new in three concurrent targets",
+      "note": "Works in node:test, Vitest and Bun, with browser, Workers and MySQL hosts. Judge it against packages/dst before adding a second simulator.",
+      "repo": "https://github.com/anomalyco/tear"
+    },
+    {
+      "id": "rattle",
+      "name": "Rattle and AnTT (Anthropic: Rust-like language with proofs down to the machine code)",
+      "dimension": "D06",
+      "bottleneck": null,
+      "status": "RADAR",
+      "grade": "UNVERIFIED",
+      "receipt": null,
+      "falsifier": "a money split proved for every amount misses one of ten planted bugs, or the proof takes an agent over a day",
+      "note": "Research preview, unmaintained, x86-64 Linux only. Use as a referee process beside our code, never in the product.",
+      "repo": "https://github.com/anthropics/rattle"
+    },
+    {
+      "id": "truss",
+      "name": "Truss (Bret Taylor: contracts and proofs that travel with a package)",
+      "dimension": "D06",
+      "bottleneck": null,
+      "status": "RADAR",
+      "grade": "UNVERIFIED",
+      "receipt": null,
+      "falsifier": "a contract for our idempotency ledger cannot be stated in Truss, or checking its proof is slower than rerunning the tests",
+      "note": "Prototype. The idea to copy: a package ships its proof, and whoever uses it checks the proof instead of testing it again.",
+      "repo": "https://github.com/finiteloop/truss"
+    },
+    {
+      "id": "tspp",
+      "name": "tspp (Kenn: TypeScript 7 checker in C++)",
+      "dimension": "D05",
+      "bottleneck": "typecheck",
+      "status": "RADAR",
+      "grade": "UNVERIFIED",
+      "receipt": null,
+      "falsifier": "it is not quicker than tsc-rs --fast on this repo, or disagrees with tsgo",
+      "note": "Experimental and built from source; compare only if tsc-rs stops being kept up.",
+      "repo": "https://github.com/kenn-io/tspp"
+    },
+    {
+      "id": "everystate",
+      "name": "everystate (TLA+ model checker for Node and WebAssembly)",
+      "dimension": "D06",
+      "bottleneck": null,
+      "status": "RADAR",
+      "grade": "UNVERIFIED",
+      "receipt": null,
+      "falsifier": "it disagrees with Quint on one of our specs, or is not quicker than packages/formal on the same state space",
+      "note": "Would replace the Quint evaluator download in packages/formal.",
+      "repo": "https://github.com/mattzcarey/everystate"
     }
   ]
 }

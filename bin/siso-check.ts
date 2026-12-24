@@ -35,6 +35,13 @@ const tool = (repo: string, name: string): string | null => { const p = join(rep
 /** Native TypeScript 7 `tsgo` when installed, else TypeScript 6 `tsc` (kept beside tsgo for JS-API callers). */
 export const typecheckTool = (repo: string): string => tool(repo, 'tsgo') ?? tool(repo, 'tsc') ?? 'tsc';
 
+/** The typecheck of the two loops an agent waits on (--fast, --inner): Theo Browne's Rust port when installed, about 3x quicker
+ *  after an edit. It never has the last word: verify, --push, --ci and --cert run Microsoft's compiler (typecheckTool). */
+export function quickTypecheck(repo: string, step: Step): Step {
+  const rust = tool(repo, 'tsc-rs');
+  return rust ? { name: step.name, cmd: [rust, '-p', 'tsconfig.json'] } : step;
+}
+
 /** Every step's environment: the caller's, minus the parent test context, with TZ pinned to UTC (Frontier-1 B). */
 export function stepEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...base, TZ: 'UTC' };
@@ -249,7 +256,7 @@ export function fastSteps(repo: string, files: readonly string[]): Step[] {
   const sg = pick('ast-grep-scan');
   const out: Step[] = [];
   const scanFiles = files.filter((f) => !/(?:^|\/)fixtures\//.test(f) && existsSync(join(repo, f)));
-  if (tsc) out.push(tsc);
+  if (tsc) out.push(quickTypecheck(repo, tsc));
   const code = scanFiles.filter((f) => /\.[cm]?[jt]sx?$/.test(f)); // oxlint fails when it is given nothing it can lint
   if (ox && code.length) out.push({ name: 'oxlint', cmd: [...ox.cmd.slice(0, ox.cmd.indexOf('.')), ...code] });
   if (sg && scanFiles.length) out.push({ name: 'ast-grep-scan', cmd: [...sg.cmd.slice(0, sg.cmd.indexOf('.')), ...scanFiles] });
@@ -261,7 +268,7 @@ export function fastSteps(repo: string, files: readonly string[]): Step[] {
 /** The inner (fast-clock) loop: the four walls an edit most often breaks, scoped to changed files for gates (~600ms). */
 export const INNER: readonly string[] = ['typecheck', 'oxlint', 'ast-grep-scan', 'gates'];
 export const innerSteps = (repo: string): Step[] => steps(repo)
-  .filter((s) => INNER.includes(s.name))
+  .filter((s) => INNER.includes(s.name)).map((s) => (s.name === 'typecheck' ? quickTypecheck(repo, s) : s))
   .map((s) => (s.name === 'gates' ? { name: s.name, cmd: [...s.cmd, '--changed'] } : s));
 const fresh = (repo: string, drop: readonly string[]): Step[] => steps(repo).filter((s) => !drop.includes(s.name));
 /** The pre-push clock: every wall but bench; receipts are checked fresh. */

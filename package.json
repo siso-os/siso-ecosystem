@@ -82,6 +82,7 @@
     "test:node": "TZ=UTC node --test --test-timeout=300000 \"packages/**/*.test.ts\" \"bin/**/*.test.ts\" \".agents/**/*.test.ts\" \"test-support/**/*.test.ts\" \"evals/**/*.test.ts\" \"specs/**/*.test.ts\" \"test/*.test.ts\"",
     "crucible": "TZ=UTC node --test --test-timeout=600000 test/crucible/*.test.ts",
     "typecheck": "tsgo -p tsconfig.json --incremental --tsBuildInfoFile .out/tsgo.tsbuildinfo",
+    "typecheck:quick": "tsc-rs -p tsconfig.json",
     "typecheck:tsc": "tsc -p tsconfig.json",
     "lint": "oxlint -c packages/lint/oxlint.json --ignore-pattern '**/fixtures/**' .",
     "sg": "ast-grep test --skip-snapshot-tests && ast-grep scan --error --globs '!**/fixtures/**' . .agents",
@@ -150,6 +151,7 @@
     "knip": "6.55.0",
     "oxlint": "1.97.0",
     "oxlint-tsgolint": "7.0.2009",
+    "tsc-rs": "0.9.0",
     "typescript": "6.0.3"
   }
 }
