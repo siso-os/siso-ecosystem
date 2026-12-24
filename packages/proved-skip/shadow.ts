@@ -1,11 +1,12 @@
 // The proved skip in shadow. A command always runs, under the recorder. Before that it is said whether the kept pass would have stood in
 // for it; a run that then goes red was a wrong skip, and that is the only thing this is here to find. Nothing is ever skipped.
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, fstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, fstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isatty } from 'node:tty';
-import { parseJson } from '../contract/contract.api.ts';
+import { parseJson, writeFileWhole } from '../contract/contract.api.ts';
 import { holds } from './holds.core.ts';
 import { changedMeanwhile, readTrace, sha256, stateOf } from './inputs.ts';
 import type { Input, RunShape } from './inputs.ts';
@@ -25,7 +26,7 @@ export interface Shadow {
 }
 interface Kept { readonly inputs: readonly Input[]; readonly record: string }
 
-const HERE = import.meta.dirname, READY = join(HERE, 'ready.mjs');
+const HERE = import.meta.dirname;
 const bytes = (hex: string): Uint8Array => Buffer.from(hex, 'hex');
 /** The record the core compares, in hex. A state that could not be read is written as zeros, which the core never lets stand. */
 export const recordOf = (passed: boolean, inputs: readonly Input[], states: readonly (string | null)[]): string =>
@@ -43,6 +44,16 @@ export function recorderIn(store: string): string | null {
   if (spawnSync('gcc', ['-O2', '-o', made, source]).status !== 0) return null;
   renameSync(made, bin);
   return bin;
+}
+
+/** The hook that every recorded node loads first, its types taken off once and kept, so that no recorded node does that work. */
+function readyIn(store: string): string {
+  const source = readFileSync(join(HERE, 'ready.ts'), 'utf8'), file = join(store, sha256(source).slice(0, 16), 'ready.mjs');
+  if (existsSync(file)) return file;
+  const warn: unknown = Reflect.get(process, 'emitWarning');
+  Reflect.set(process, 'emitWarning', () => {}); // node calls the function below experimental, on standard error
+  try { writeFileWhole(file, stripTypeScriptTypes(source)); } finally { Reflect.set(process, 'emitWarning', warn); }
+  return file;
 }
 
 /** The proved program (core/), as Rattle built it; null on a machine that it does not run on. It alone may say skip. */
@@ -75,10 +86,10 @@ function kindOfOut(fd: 1 | 2): string {
  *  It is given an empty standard input: what came in there would be an input that no one could ask for again. */
 export function shadow(store: string, recorder: string, command: readonly string[], env: Readonly<Record<string, string | undefined>>,
   program: string | null = provedHere()): Shadow {
-  const options = `--require=${READY} ${env['NODE_OPTIONS'] ?? ''}`.trim();
+  const options = `--require=${readyIn(store)} ${env['NODE_OPTIONS'] ?? ''}`.trim();
   const run: RunShape = { sealed: false, command: [process.cwd(), kindOfOut(1), kindOfOut(2), ...command], env: { ...env, NODE_OPTIONS: options } };
   // What was kept by another version of these files answers nothing.
-  const rule = ['recorder.c', 'inputs.ts', 'ready.mjs', 'holds.core.ts', 'core/src/main.rt'].map((f) => sha256(readFileSync(join(HERE, f)))).join('');
+  const rule = ['recorder.c', 'inputs.ts', 'ready.ts', 'holds.core.ts', 'core/src/main.rt'].map((f) => sha256(readFileSync(join(HERE, f)))).join('');
   const file = join(store, `${sha256(JSON.stringify([rule, run.command]))}.json`), kept = keptIn(file);
   const why: string[] = [];
   let apart = false;
@@ -105,9 +116,7 @@ export function shadow(store: string, recorder: string, command: readonly string
     ...seen.inputs.filter((_, i) => states[i] === null).map((i) => `could not be read: ${i.join(' ')}`)];
   if (exit !== 0) lost.push(`it ended with ${String(exit)}`);
   if (lost.length === 0) {
-    const made = `${file}.${String(process.pid)}`;
-    writeFileSync(made, JSON.stringify({ inputs: seen.inputs, record: recordOf(true, seen.inputs, states) }));
-    renameSync(made, file);
+    writeFileWhole(file, JSON.stringify({ inputs: seen.inputs, record: recordOf(true, seen.inputs, states) }));
   }
   const would = why.length === 0 ? 'skip' : 'run', said: Shadow = { would, why, exit, wrong: would === 'skip' && exit !== 0, apart, lost, ms };
   appendFileSync(join(store, 'said.jsonl'), `${JSON.stringify({ command, ...said, why: why.slice(0, 5), lost: lost.slice(0, 5) })}\n`);

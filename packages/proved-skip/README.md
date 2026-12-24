@@ -5,7 +5,7 @@ command always runs. Off unless you call it. Linux with gcc.
 
     node packages/proved-skip/bin/siso-proved-skip.ts <store> -- <command...>
 
-- `recorder.c` writes down every file, folder, program, port and host fact that the command and all it starts look at. `ready.mjs`, loaded
+- `recorder.c` writes down every file, folder, program, port and host fact that the command and all it starts look at. `ready.ts`, loaded
   into every node, adds what no system call shows.
 - A run that read the wall clock or random bytes, asked a server that is not its own, changed a file that was there before, or whose files
   changed while it ran is never kept, so never skipped. bash and python do one of these at every start.
