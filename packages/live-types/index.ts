@@ -3,7 +3,7 @@
 // each. The program is used only when all of this holds; anything else is a reason in words, and the caller runs the ordinary compiler:
 //   - fork.patch, crate/ and build.sh are the ones it was built from (pin.source);
 //   - its bytes have the pinned sha256, checked on every run;
-//   - it answers. Exit 75 is its own word for "I cannot say".
+//   - it answers. Worktrees of one repo share one program, and each file is held once for equal text. Exit 75 is its own word for "I cannot say".
 // It is off unless somebody asks, and it never has the last word: a gate asks Microsoft's compiler.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
