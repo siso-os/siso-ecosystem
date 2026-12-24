@@ -86,5 +86,5 @@ test('the command asks GitHub about the files that are checked out, and writes w
   const before = seen.length;
   assert.match(await go('--event', 'merge_group', '--certify', 'true'), /runs in full: this run proves everything itself/);
   assert.equal(seen.length, before, 'a release asks nobody');
-  assert.equal(readFileSync(out, 'utf8'), ['true', 'false', 'false'].map((p) => `tree=${tree}\nproven=${p}\n`).join(''));
+  assert.equal(readFileSync(out, 'utf8'), 'proven=true\nproven=false\nproven=false\n');
 });

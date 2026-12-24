@@ -440,10 +440,18 @@ const REQUIRED_STEP = /\bnpm\s+run\s+(?:verify|test(?::cold)?|locks|check:fast|t
 /** The one required step that may ask for an event: only a pull request and the merge queue have a base to plan against. */
 const PLAN_STEP = /siso-flywheel-fresh\.ts\s+plan\b/;
 /** The plan asks whether exactly these files were green before; what it answers may switch a job off, and nothing else may. */
-const SAME_TREE = /^node packages\/ci\/same-tree\.ts --event "\$GITHUB_EVENT_NAME" --certify "\$CERTIFY" --github-output "\$GITHUB_OUTPUT"$/m;
+const SAME_TREE = [
+  'git show -s --format=tree=%T HEAD >> "$GITHUB_OUTPUT"',
+  'git worktree add --detach "$RUNNER_TEMP/main" "$DIFF_BASE"',
+  'if [ -f "$RUNNER_TEMP/main/packages/ci/same-tree.ts" ]; then',
+  'node "$RUNNER_TEMP/main/packages/ci/same-tree.ts" --event "$GITHUB_EVENT_NAME" --certify "$CERTIFY" --github-output "$GITHUB_OUTPUT"',
+  'fi',
+].join('\n');
 const UNPROVEN = "needs.plan.outputs.proven != 'true'";
 /** A run block without its comment lines and trailing comments: a tool named in a comment installs nothing. */
 const uncommented = (text: string): string => text.split('\n').filter((l) => !/^\s*#/.test(l)).map((l) => l.replace(/\s+#.*$/, '')).join('\n');
+/** A run block's lines without comments, indents and empty lines, to hold one word for word. */
+const words = (text: string): string => uncommented(text).split('\n').map((l) => l.trim()).filter((l) => l !== '').join('\n');
 const MIN_MODEL_DEPTH = 12;
 /** A model-check step: bare `quint verify`, or the gate that wraps it and accepts only its "[ok]" verdict. */
 const MODEL_CHECK = /\bquint\s+verify\b|quint-verify-gate\.ts\b/;
@@ -569,13 +577,13 @@ function disabledJobs(file: string, text: string, jobs: ReturnType<typeof workfl
   const own = (name: string): string | null => {
     if (name === 'certified') return "always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')";
     if (name === 'tests') return "${{ github.event_name == 'pull_request' || (github.event_name == 'merge_group' && needs.plan.outputs.certify != 'true') }}";
-    if (name === 'paper') return "${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}";
+    if (name === 'paper') return "${{ (github.event_name == 'pull_request' && github.base_ref == 'main') || github.event_name == 'merge_group' }}";
     if (name === 'certify-assemble') return `\${{ !cancelled() && needs.plan.result == 'success' && ${certifying} }}`;
     return name.startsWith('certify-') ? `\${{ ${certifying} }}` : null;
   };
   const queued = /^on:\n  merge_group:$/m.test(text);
   const asked = /^ {6}proven: \$\{\{ steps\.same\.outputs\.proven \}\}$/m.test(text)
-    && jobs.some((j) => j.name === 'plan' && j.runs.some((r) => SAME_TREE.test(uncommented(r.text))));
+    && jobs.some((j) => j.name === 'plan' && j.runs.some((r) => words(r.text) === SAME_TREE));
   /** The condition a job must have, or that and "not when these files are proven", where the plan has asked. */
   const is = (cond: string, want: string): boolean => cond === want || (asked && cond === `\${{ ${UNPROVEN} && (${want.replace(/^\$\{\{ | \}\}$/g, '')}) }}`);
   for (const j of jobs) {

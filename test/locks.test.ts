@@ -535,7 +535,7 @@ test('the road to a merge and a tag: no step can be switched off, cut short, nar
     .map((f) => f.rule).filter((r) => r !== 'workflow/fail-on-skip');
   assert.deepEqual(found(base), []);
   const plan = "        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'\n        run: node bin/siso-flywheel-fresh.ts plan";
-  const same = '        run: node packages/ci/same-tree.ts --event "$GITHUB_EVENT_NAME" --certify "$CERTIFY" --github-output "$GITHUB_OUTPUT"\n';
+  const same = '            node "$RUNNER_TEMP/main/packages/ci/same-tree.ts" --event "$GITHUB_EVENT_NAME"';
   const proofs = "  proofs:\n    needs: [plan]\n    if: ${{ needs.plan.outputs.proven != 'true' && (github.event_name != 'push') }}\n";
   const either = "github.event_name == 'pull_request' || github.event_name == 'merge_group'";
   const five = Array(5).fill('workflow/job-disabled').join(' '); // mutants, mutation-score, proofs, tests and the paper
@@ -543,7 +543,10 @@ test('the road to a merge and a tag: no step can be switched off, cut short, nar
     ['prove a chosen few', ' --jobs 2 --shard ${{ matrix.shard }}\n', ' --jobs 2 --shard ${{ matrix.shard }} --only gates.engine\n', 'workflow/certify-gate'],
     ['prove nothing on a pull request', proofs, proofs.replace("!= 'true'", "!= 'true' && github.event_name != 'pull_request'"), 'workflow/job-disabled'],
     ['prove only what was proven', proofs, proofs.replace("!= 'true'", "== 'true'"), 'workflow/job-disabled'],
-    ['say it is proven without asking', same, "        run: echo proven=true >> $GITHUB_OUTPUT\n", five],
+    ['say it is proven without asking', same, `            echo proven=true >> "$GITHUB_OUTPUT"\n${same}`, five],
+    ['let the change itself say it is proven', 'node "$RUNNER_TEMP/main/packages', 'node "packages', five],
+    ['take the answer from another branch', '"$RUNNER_TEMP/main" "$DIFF_BASE"', '"$RUNNER_TEMP/main" HEAD', five],
+    ['leave a paper on the way to another branch', " && github.base_ref == 'main'", '', 'workflow/job-disabled'],
     ['say it is proven whatever the answer', 'proven: ${{ steps.same.outputs.proven }}', "proven: 'true'", five],
     ['ask as if it were another event', same, same.replace('"$GITHUB_EVENT_NAME"', 'push'), five],
     ['skip fast on proven files', `  fast:\n    if: ${either}\n`, `  fast:\n    if: \${{ needs.plan.outputs.proven != 'true' && (${either}) }}\n`, 'workflow/job-disabled'],

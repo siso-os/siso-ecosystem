@@ -669,7 +669,13 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           CERTIFY: ${{ steps.decide.outputs.certify }}
-        run: node packages/ci/same-tree.ts --event "$GITHUB_EVENT_NAME" --certify "$CERTIFY" --github-output "$GITHUB_OUTPUT"
+        # The copy on main asks, never the change's own: a change may not decide that it needs no tests. Not on main yet: everything runs.
+        run: |
+          git show -s --format=tree=%T HEAD >> "$GITHUB_OUTPUT"
+          git worktree add --detach "$RUNNER_TEMP/main" "$DIFF_BASE"
+          if [ -f "$RUNNER_TEMP/main/packages/ci/same-tree.ts" ]; then
+            node "$RUNNER_TEMP/main/packages/ci/same-tree.ts" --event "$GITHUB_EVENT_NAME" --certify "$CERTIFY" --github-output "$GITHUB_OUTPUT"
+          fi
   # Every test, on every pull request: a red one shows here, beside `fast`, not minutes into the merge queue. A merge that
   # is certified runs the suite three times instead (certify-pass-k).
   tests:
@@ -1041,9 +1047,10 @@ jobs:
           fi
           exit "$fail"
   # The paper same-tree.ts looks for, named after the files this run tests. It says nothing about the verdict. Nothing waits for it.
+  # Only on the way to main: a pull request onto another branch is compared with that branch, not with main.
   paper:
     needs: [plan]
-    if: ${{ needs.plan.outputs.proven != 'true' && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
+    if: ${{ needs.plan.outputs.proven != 'true' && ((github.event_name == 'pull_request' && github.base_ref == 'main') || github.event_name == 'merge_group') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

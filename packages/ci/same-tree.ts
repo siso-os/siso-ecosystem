@@ -62,7 +62,7 @@ async function main(): Promise<void> {
   };
   const got: Answer = !mayReuse(v.event, v.certify) ? { run: null, why: 'this run proves everything itself' }
     : await provenBy(tree, repo, ask).catch((e: unknown) => ({ run: null, why: `could not ask: ${e instanceof Error ? e.message : String(e)}` }));
-  if (v['github-output'] !== undefined) appendFileSync(v['github-output'], `tree=${tree}\nproven=${String(got.run !== null)}\n`);
+  if (v['github-output'] !== undefined) appendFileSync(v['github-output'], `proven=${String(got.run !== null)}\n`);
   process.stdout.write(`same-tree: ${tree.slice(0, 12)} ${got.run === null ? 'runs in full' : 'is proven'}: ${got.why}\n`);
 }
 if (import.meta.main) await main();
