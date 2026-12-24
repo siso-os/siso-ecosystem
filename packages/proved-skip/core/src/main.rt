@@ -1,0 +1,93 @@
+#![targets("x86_64-linux")]
+
+use std::io::Read;
+
+/// Is any byte of these not zero? A state of 32 zeros means "could not be read".
+#[total]
+fn known(state: &[u8]) -> bool
+    ensures { result ≡ specs.some_nonzero state.now }
+{
+    for &x in state {
+        if x != 0 {
+            return true;
+        }
+    }
+    false
+}
+
+/// `kept` is the record a result was kept with, `now` the same questions asked again.
+/// Both are one byte (1: the run passed and nothing was lost) and then rows of 64: which input (32), its state (32).
+#[total]
+pub fn holds(kept: &[u8], now: &[u8]) -> bool
+    ensures sound { result ≡ true → specs.Plain kept.now now.now }
+    ensures useful { specs.Plain kept.now now.now → result ≡ true }
+{
+    if kept != now {
+        return false;
+    }
+    let n = kept.len();
+    if n < 65 || (n - 1) % 64 != 0 || kept[0] != 1 {
+        return false;
+    }
+    let mut left = (n - 1) / 64;
+    let mut at = 1;
+    while left > 0 {
+        if !known(&kept[at + 32..at + 64]) {
+            return false;
+        }
+        at += 64;
+        left -= 1;
+    }
+    true
+}
+
+/// The four bytes at `at` as a number, lowest first, or None when they are not all there.
+#[total]
+fn number(bytes: &[u8], at: usize) -> Option<usize>
+    ensures { (n : ℕ) → result ≡ Some n → (n < 4294967296) × (at + 4 ≤ length bytes.now) }
+{
+    if bytes.len() < 4 || at > bytes.len() - 4 {
+        return None;
+    }
+    let a = bytes[at] as usize;
+    let b = bytes[at + 1] as usize;
+    let c = bytes[at + 2] as usize;
+    let d = bytes[at + 3] as usize;
+    Some(a + b * 256 + c * 65536 + d * 16777216)
+}
+
+/// Where the record that starts at `at` (its length, then itself) begins and ends, when it is all there.
+#[total]
+fn part(bytes: &[u8], at: usize) -> Option<(usize, usize)>
+    ensures { (from to : ℕ) → result ≡ Some (from, to) → (from ≤ to) × (to ≤ length bytes.now) × (at < to) }
+{
+    match number(bytes, at) {
+        None => None,
+        Some(n) => {
+            let from = at + 4;
+            if n > bytes.len() - from {
+                return None;
+            }
+            Some((from, from + n))
+        }
+    }
+}
+
+/// Reads one file of questions, each a kept record and the record of now, and prints 1 (skip) or 0 (run) for each.
+/// A file that ends in the middle of a question gets no answer for it, and no answer is no skip.
+#[unconfined]
+fn main() {
+    let mut bytes = Vec::new();
+    if std::io::stdin().read_to_end(&mut bytes).is_err() {
+        std::process::exit(2);
+    }
+    let mut at = 0;
+    let mut answers = String::new();
+    while at < bytes.len() {
+        let Some((a, b)) = part(&bytes, at) else { std::process::exit(2) };
+        let Some((c, d)) = part(&bytes, b) else { std::process::exit(2) };
+        answers.push(if holds(&bytes[a..b], &bytes[c..d]) { '1' } else { '0' });
+        at = d;
+    }
+    println!("{}", answers);
+}

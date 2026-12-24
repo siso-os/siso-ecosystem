@@ -5,8 +5,10 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { makeTmp, put } from '../test-support/support.ts';
+import { here } from '../test-support/here.ts';
+import { makeTmp, put, type Ran } from '../test-support/support.ts';
 import { isRecord, parseJson } from '../packages/contract/contract.api.ts';
+import { main } from './siso.ts';
 
 function parseObj(raw: string): Record<string, unknown> {
   const v = parseJson(raw);
@@ -17,27 +19,30 @@ function parseObj(raw: string): Record<string, unknown> {
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CLI = join(REPO_ROOT, 'bin/siso.ts');
 
+/** For what `siso` does itself. */
+const siso = (...args: readonly string[]): Promise<Ran> => here(main, ...args);
+/** For what `siso` starts another program for: that one writes straight to where `siso` does. */
 function runSiso(args: readonly string[], cwd = REPO_ROOT): { readonly status: number; readonly stdout: string; readonly stderr: string } {
   const r = spawnSync(process.execPath, [CLI, ...args], { cwd, encoding: 'utf8', env: { ...process.env, TZ: 'UTC' } });
   return { status: r.status ?? -1, stdout: r.stdout, stderr: r.stderr };
 }
 
-test('siso ctx, route, and vaccines front-door verbs work live', (t) => {
+test('siso ctx, route, and vaccines front-door verbs work live', async (t) => {
   const ctx = runSiso(['ctx', 'bench']);
   assert.equal(ctx.status, 0, ctx.stderr);
   assert.match(ctx.stdout, /^# packages\/bench$/m);
 
-  const route = runSiso(['route', 'add-gate']);
+  const route = await siso('route', 'add-gate');
   assert.equal(route.status, 0, route.stderr);
   assert.match(route.stdout, /^task: add-gate$/m);
   assert.match(route.stdout, /^verify: /m);
   assert.ok(Math.ceil(Buffer.byteLength(route.stdout, 'utf8') / 4) < 100);
 
-  const list = runSiso(['route', '--list']);
+  const list = await siso('route', '--list');
   assert.equal(list.status, 0, list.stderr);
   assert.match(list.stdout, /cut-release/);
 
-  const vac = runSiso(['vaccines']);
+  const vac = await siso('vaccines');
   assert.equal(vac.status, 0, vac.stderr);
   const parsed = parseObj(vac.stdout);
   assert.equal(parsed['ok'], true);
@@ -45,7 +50,7 @@ test('siso ctx, route, and vaccines front-door verbs work live', (t) => {
   assert.equal(parsed['selfTestsPassed'], parsed['total']);
   assert.equal(parsed['targetPassed'], parsed['total']);
 
-  const vacUiMissing = runSiso(['vaccines', '--ui']);
+  const vacUiMissing = await siso('vaccines', '--ui');
   assert.equal(vacUiMissing.status, 1);
 
   const traceDir = makeTmp(t, 'siso-vac-ui');
@@ -66,7 +71,7 @@ test('siso ctx, route, and vaccines front-door verbs work live', (t) => {
       ],
     },
   });
-  const vacTrace = runSiso(['vaccines', '--trace', join(traceDir, 'trace.json'), '--require-embedded']);
+  const vacTrace = await siso('vaccines', '--trace', join(traceDir, 'trace.json'), '--require-embedded');
   assert.equal(vacTrace.status, 0, vacTrace.stdout + vacTrace.stderr);
   const parsedTrace = parseObj(vacTrace.stdout);
   assert.equal(parsedTrace['ok'], true);
@@ -74,51 +79,51 @@ test('siso ctx, route, and vaccines front-door verbs work live', (t) => {
 
   const emptyDir = mkdtempSync(join(tmpdir(), 'siso-vac-cli-'));
   t.after(() => rmSync(emptyDir, { recursive: true, force: true }));
-  const vacEmpty = runSiso(['vaccines', '--repo', emptyDir]);
+  const vacEmpty = await siso('vaccines', '--repo', emptyDir);
   assert.equal(vacEmpty.status, 1);
 });
 
-test('siso adopt --upgrade exits 1 on conflict, siso merkle rejects JSON 42 and matches reversed rows', (t) => {
+test('siso adopt --upgrade exits 1 on conflict, siso merkle rejects JSON 42 and matches reversed rows', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'siso-verbs-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
 
-  const add = runSiso(['adopt', '--add', 'vaccines', dir]);
+  const add = await siso('adopt', '--add', 'vaccines', dir);
   assert.equal(add.status, 0, add.stderr);
   assert.match(add.stdout, /"ciHook": "TZ=UTC node --test ops\/graft\/vaccines\/vaccine\.test\.ts"/, 'it prints the line for the client\'s CI');
-  const lost = runSiso(['adopt', '--ad', 'vaccines', dir]);
+  const lost = await siso('adopt', '--ad', 'vaccines', dir);
   assert.equal(lost.status, 2);
   assert.match(lost.stderr, /^usage: siso adopt --scan/);
   const grafted = join(dir, 'ops/graft/vaccines/vaccine.ts');
   writeFileSync(grafted, `${readFileSync(grafted, 'utf8')}\n// local edit\n`);
-  const upKept = runSiso(['adopt', '--upgrade', dir]);
+  const upKept = await siso('adopt', '--upgrade', dir);
   assert.equal(upKept.status, 0, upKept.stderr);
   assert.match(upKept.stdout, /"kept":\s*\[\s*"ops\/graft\/vaccines\/vaccine\.ts"/, 'the edit is reported, not passed over');
   // A copy taken from a version nobody can find: there is nothing to merge with, so a person decides.
   const lock = join(dir, '.upstream-graft.json');
   writeFileSync(lock, readFileSync(lock, 'utf8').replace(/("ops\/graft\/vaccines\/vaccine\.ts": )"[0-9a-f]+"/, `$1"${'0'.repeat(64)}"`));
-  const upConflict = runSiso(['adopt', '--upgrade', dir]);
+  const upConflict = await siso('adopt', '--upgrade', dir);
   assert.equal(upConflict.status, 1, 'adopt --upgrade must exit 1 on conflicts');
-  const noOffer = runSiso(['adopt', '--offer', dir]);
+  const noOffer = await siso('adopt', '--offer', dir);
   assert.equal(noOffer.status, 1, 'an edit that cannot be merged back is not passed over');
   assert.match(noOffer.stdout, /"offered": \[\],\s*"conflicts": \[\s*\{/);
-  const upForce = runSiso(['adopt', '--upgrade', dir, '--force']);
+  const upForce = await siso('adopt', '--upgrade', dir, '--force');
   assert.equal(upForce.status, 0, upForce.stderr);
-  const nothing = runSiso(['adopt', '--offer', dir]);
+  const nothing = await siso('adopt', '--offer', dir);
   assert.deepEqual([nothing.status, nothing.stdout.replaceAll(/\s/g, '')], [0, '{"offered":[],"conflicts":[]}'], nothing.stderr);
-  const noPr = runSiso(['adopt', '--upgrade', dir, '--pr']);
+  const noPr = await siso('adopt', '--upgrade', dir, '--pr');
   assert.equal(noPr.status, 1, 'a client with nowhere to open a pull request is told so');
   assert.match(noPr.stdout, /^\{\s*"ok": false,\s*"reason": "[A-Z_]+: /);
   const own = join(dir, 'ops/graft/feature-parity/feature-parity.ts');
   mkdirSync(join(own, '..'), { recursive: true });
   writeFileSync(own, '// the client wrote this\n');
-  const refused = runSiso(['adopt', '--add', 'feature-parity', dir]);
+  const refused = await siso('adopt', '--add', 'feature-parity', dir);
   assert.equal(refused.status, 1, 'adopt --add must refuse a file the client wrote');
   assert.equal(readFileSync(own, 'utf8'), '// the client wrote this\n');
-  assert.equal(runSiso(['adopt', '--add', 'feature-parity', dir, '--force']).status, 0, '--force is the way through it offers');
+  assert.equal((await siso('adopt', '--add', 'feature-parity', dir, '--force')).status, 0, '--force is the way through it offers');
 
   const badNum = join(dir, 'num.json');
   writeFileSync(badNum, '42\n');
-  const badMerkle = runSiso(['merkle', badNum, badNum]);
+  const badMerkle = await siso('merkle', badNum, badNum);
   assert.equal(badMerkle.status, 2, 'merkle must reject primitive JSON 42');
   assert.match(badMerkle.stderr, /expected a JSON object/);
 
@@ -136,7 +141,7 @@ test('siso adopt --upgrade exits 1 on conflict, siso merkle rejects JSON 42 and 
       { id: '11111111-1111-4111-8111-111111111111', sku: 'A', cents: 100 },
     ],
   }));
-  const okMerkle = runSiso(['merkle', left, right]);
+  const okMerkle = await siso('merkle', left, right);
   assert.equal(okMerkle.status, 0, okMerkle.stdout + okMerkle.stderr);
   assert.equal(parseObj(okMerkle.stdout)['equal'], true);
 });
@@ -165,12 +170,12 @@ test('siso compound, fix, and evolve verbs are wired cleanly', (t) => {
   assert.equal(parseObj(evNo.stdout)['admitted'], false);
 });
 
-test('siso guard front-door verb routes compile, dispatch and claims', (t) => {
+test('siso guard front-door verb routes compile, dispatch and claims', async (t) => {
   const dir = makeTmp(t, 'siso-guard');
   put(dir, { 'ok.json': { claims: [{ kind: 'file', path: 'package.json' }] }, 'bad.json': { claims: [{ kind: 'commit', sha: 'HEAD' }] } });
-  assert.equal(runSiso(['guard', '--help']).status, 0);
-  assert.equal(runSiso(['guard', 'claims', '--repo', REPO_ROOT, join(dir, 'ok.json')]).status, 0);
-  assert.equal(runSiso(['guard', 'claims', '--repo', REPO_ROOT, join(dir, 'bad.json')]).status, 1);
+  assert.equal((await siso('guard', '--help')).status, 0);
+  assert.equal((await siso('guard', 'claims', '--repo', REPO_ROOT, join(dir, 'ok.json'))).status, 0);
+  assert.equal((await siso('guard', 'claims', '--repo', REPO_ROOT, join(dir, 'bad.json'))).status, 1);
 });
 
 test('siso ci separates manifest verification errors from the local planner', t => {
@@ -189,7 +194,7 @@ test('siso prove-fix reaches the command, and passes its refusal and exit code t
   assert.match(r.stderr, /^usage: prove-fix --base REF/);
 });
 
-test('a repair to a file other repos hold a copy of makes a release due: they follow tags, and would never hear of it', (t) => {
+test('a repair to a file other repos hold a copy of makes a release due: they follow tags, and would never hear of it', async (t) => {
   const dir = makeTmp(t);
   const as = ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@localhost.invalid'];
   const git = (...args: string[]): void => assert.equal(spawnSync('git', [...as, ...args]).status, 0, args.join(' '));
@@ -199,16 +204,16 @@ test('a repair to a file other repos hold a copy of makes a release due: they fo
     git('commit', '-q', '-m', `change ${path}`);
     git('update-ref', 'refs/remotes/origin/main', 'HEAD');
   };
-  const due = (): unknown => parseObj(runSiso(['release', 'due', '--repo', dir]).stdout)['due'];
+  const due = async (): Promise<unknown> => parseObj((await siso('release', 'due', '--repo', dir)).stdout)['due'];
   git('init', '-q', '-b', 'main');
   land('package.json', '{\n  "name": "demo",\n  "version": "1.0.0"\n}\n');
   git('tag', 'v1.0.0');
   land('packages/edg/emit-sql.ts', '1');
-  assert.equal(due(), false, 'nobody holds a copy of this one');
+  assert.equal(await due(), false, 'nobody holds a copy of this one');
   land('packages/edg/spec.ts', '1');
-  assert.equal(due(), true);
+  assert.equal(await due(), true);
   git('tag', '-f', 'v1.0.0');
-  assert.equal(due(), false);
+  assert.equal(await due(), false);
   land('packages/teeth/rule.ts', '1');
-  assert.equal(due(), true, 'and a change to a check, as before');
+  assert.equal(await due(), true, 'and a change to a check, as before');
 });

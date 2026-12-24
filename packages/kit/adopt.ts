@@ -9,6 +9,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { gitHeadOf } from '../ci/index.ts';
 import { isRecord, parseJson } from '../contract/contract.api.ts';
 import { safeRepoPath } from '../host/index.ts';
 
@@ -221,7 +222,8 @@ function git(cwd: string, ...args: string[]): string | undefined {
 }
 function upstreamAt(root: string): GraftFrom {
   const pkg = parseJson(readFileSync(join(root, 'package.json'), 'utf8'));
-  return { version: isRecord(pkg) && typeof pkg['version'] === 'string' ? pkg['version'] : '', ref: git(root, 'rev-parse', 'HEAD')?.trim() ?? '' };
+  const version = isRecord(pkg) && typeof pkg['version'] === 'string' ? pkg['version'] : '';
+  return { version, ref: gitHeadOf(root) ?? git(root, 'rev-parse', 'HEAD')?.trim() ?? '' };
 }
 
 /** What the client got when it took the copy: today's version if it has not changed, else upstream's history, else undefined. */
