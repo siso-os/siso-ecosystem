@@ -34,7 +34,7 @@ env:
   NODE_COMPILE_CACHE: .out/node-cache-${{ github.run_id }}
 jobs:
   heavy:
-    if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
+    if: github.event_name != 'push' && github.event_name != 'pull_request'
     # Its own self-hosted label when SISO_CI_HEAVY_RUNS_ON names one: the longest job, so that runner gets every core.
     runs-on: ${{ vars.SISO_CI_HEAVY_RUNS_ON || vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 30
@@ -254,12 +254,9 @@ jobs:
       # A quint bump that pins another evaluator turns this red, never back into the cold fetch race.
       - run: test "$(node -p "require('@informalsystems/quint/dist/src/rust/binaryManager.js').QUINT_EVALUATOR_VERSION")" = v0.8.0
       - run: npm run typecheck
-      # The CI clock: proofs checked fresh (the proofs matrix re-proves them live) and no gold-suites (test:cold runs them);
+      # The CI clock: proofs checked fresh (the proofs matrix re-proves them live) and no gold-suites (the tests jobs run them);
       # verify's full clock ran both here twice over (run 48753426943: prove 159 s, gold-suites 142 s). workflow/ci-clock.
       - run: npm run verify:ci
-      - run: npm run test:cold
-        env: # every core is busy here, so a test with a speed limit gets the room it has in the pull request and cert runs
-          SISO_TIME_SCALE: '4'
       # Seed the default-branch cache that new PR refs can restore. Scanner checks rule and deny digests.
       - id: oss_history
         uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
@@ -452,7 +449,7 @@ jobs:
   # Model checks: they need only the pinned quint and the runner's JDK 21 (Apalache), so they run beside heavy rather
   # than after its suite.
   formal:
-    if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
+    if: github.event_name != 'push' && github.event_name != 'pull_request'
     runs-on: ${{ vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 20
     env:
@@ -505,7 +502,6 @@ jobs:
     # Clients compare their pin with the newest tag, so main tags and releases only what merge_group certified on that exact commit.
     # Two changes can land in one push, and this run is then for the last of them, so the release is the commit that set the
     # version. (3.2.5 was certified, landed under another change, and was never tagged; this job only said "no tag" and went green.)
-    needs: [heavy, formal]
     if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -543,7 +539,11 @@ jobs:
           run_id=""
           while read -r aid rid; do
             [ -n "${aid:-}" ] || continue
-            meta=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$rid" --jq '"\(.event) \(.conclusion)"')
+            for _ in $(seq 24); do # main moves a few seconds before GitHub closes the queue's run
+              meta=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$rid" --jq '"\(.event) \(.conclusion)"')
+              [ "$meta" = "merge_group null" ] || break
+              sleep 5
+            done
             if [ "$meta" = "merge_group success" ]; then
               artifact_id="$aid"
               run_id="$rid"
@@ -573,7 +573,7 @@ jobs:
           gh release create "v$v" --repo "$GITHUB_REPOSITORY" --verify-tag --title "v$v" \
             --notes "Certified by merge_group run $run_id ($RELEASE_SHA)." "${assets[@]}"
   rehearsal:
-    if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
+    if: github.event_name != 'push' && github.event_name != 'pull_request'
     runs-on: ${{ vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 15
     env:
@@ -660,6 +660,15 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
+      # A cache saved on main is the only one every pull request and queue run can read, so main saves the packages at each landing.
+      - if: github.event_name == 'push'
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        id: main_nm
+        with:
+          path: node_modules
+          key: nm-${{ runner.os }}-${{ runner.arch }}-24.22.3-${{ hashFiles('package-lock.json') }}
+      - if: github.event_name == 'push' && steps.main_nm.outputs.cache-hit != 'true'
+        run: npm ci --ignore-scripts && npm rebuild @ast-grep/cli
       - id: decide
         if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
         run: node bin/siso-flywheel-fresh.ts plan --repo . --base "$DIFF_BASE" --github-output "$GITHUB_OUTPUT"
@@ -678,7 +687,7 @@ jobs:
   # is certified runs the suite three times instead (certify-pass-k).
   tests:
     needs: [plan]
-    if: ${{ needs.plan.outputs.proven != 'true' && (github.event_name == 'pull_request' || (github.event_name == 'merge_group' && needs.plan.outputs.certify != 'true')) }}
+    if: ${{ needs.plan.outputs.proven != 'true' && (github.event_name != 'push' && (github.event_name != 'merge_group' || needs.plan.outputs.certify != 'true')) }}
     runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-24.04' || vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 15
     strategy:
@@ -949,7 +958,7 @@ jobs:
   # The one check that waits for all the others. Every pull request and merge needs the walls, every feature proven, and every test: run once, or three
   # times by the certify-* jobs a release also needs, with a router state that is not blocked.
   certified:
-    needs: [fast, plan, proofs, tests, mutation-score, certify-pass-k, certify-verify, certify-mutants, certify-audit, certify-assemble]
+    needs: [fast, plan, proofs, heavy, formal, rehearsal, tests, mutation-score, certify-pass-k, certify-verify, certify-mutants, certify-audit, certify-assemble]
     if: always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -965,6 +974,9 @@ jobs:
           PLAN_PROVEN: ${{ needs.plan.outputs.proven }}
           FAST_RESULT: ${{ needs.fast.result }}
           PROOFS_RESULT: ${{ needs.proofs.result }}
+          HEAVY_RESULT: ${{ needs.heavy.result }}
+          FORMAL_RESULT: ${{ needs.formal.result }}
+          REHEARSAL_RESULT: ${{ needs.rehearsal.result }}
           TESTS_RESULT: ${{ needs.tests.result }}
           SCORE_RESULT: ${{ needs.mutation-score.result }}
           PASS_K_RESULT: ${{ needs.certify-pass-k.result }}
@@ -996,9 +1008,10 @@ jobs:
             echo "FAIL certified: fast is '$FAST_RESULT'"
             exit 1
           fi
-          if [ "$EVENT_NAME" = merge_group ] && [ "$PROOFS_RESULT" != success ]; then
-            echo "FAIL certified: proofs is '$PROOFS_RESULT'"
-            exit 1
+          if [ "$EVENT_NAME" = merge_group ]; then # no pull request ran these, so its paper says nothing about them
+            for pair in "proofs:$PROOFS_RESULT" "heavy:$HEAVY_RESULT" "formal:$FORMAL_RESULT" "rehearsal:$REHEARSAL_RESULT"; do
+              [ "${pair#*:}" = success ] || { echo "FAIL certified: ${pair%%:*} is '${pair#*:}'"; exit 1; }
+            done
           fi
           if [ "$PLAN_PROVEN:$PLAN_CERTIFY" = true:false ]; then
             echo "certified: exactly these files passed every test before; the plan job names the run"
