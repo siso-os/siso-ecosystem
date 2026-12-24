@@ -1,7 +1,7 @@
 // ci-supply-gate, live: REAL actionlint, zizmor, dotenv-linter, betterleaks/gitleaks and osv-scanner on fixtures written
 // here per test (the planted secret is assembled at run time, so no secret-shaped literal sits in this file).
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, readFileSync, renameSync, truncateSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, truncateSync, writeFileSync } from 'node:fs'
 import { availableParallelism } from 'node:os'
 import { join } from 'node:path'
 import { describe, test, type TestContext } from 'node:test'
@@ -275,6 +275,52 @@ describe('ci-supply-gate', { concurrency: Math.min(4, availableParallelism()) },
     const broken = makeTmp(t, 'supply-broken-git')
     put(broken, { '.git': 'gitdir: /nonexistent/siso-supply\n', 'a.js': 'one' })
     assert.deepEqual(inventory(broken).files, [], 'git fails here, and a checkout it cannot read is never walked as a plain directory')
+  })
+
+  test('PLANTED: a kept answer falls with a changed workflow, settings git ignores, and a local action; the same tree starts nothing', async (t) => {
+    const dir = makeTmp(t, 'supply-kept'), home = makeTmp(t, 'supply-kept-home')
+    const env = { ...process.env, SISO_LIVE: '1', HOME: home, XDG_CACHE_HOME: join(home, 'cache') }
+    const local = CLEAN_WORKFLOW.replace('      - run: echo hello', '      - uses: ./tools/act\n        with:\n          size: big\n      - run: echo hello')
+    const action = (input: string): string => `name: act\ndescription: act\ninputs:\n  ${input}:\n    description: d\nruns:\n  using: composite\n  steps: []\n`
+    put(dir, { ...clean, '.gitignore': '.github/actionlint.yaml\n', '.github/workflows/ci.yml': local, 'tools/act/action.yml': action('size') })
+    git(dir, 'init', '-q')
+    git(dir, 'add', '.')
+    const gate = () => runCiSupplyGate({ root: dir, secrets: 'gitleaks', env, bins: { gitleaks: quiet(t).gitleaks } })
+    const kept = (): number => readdirSync(join(home, 'cache/siso/kept-runs')).length
+    const first = await gate()
+    assert.deepEqual([first.exit, tools(first)], [1, ['zizmor']], 'zizmor has its own mind about local actions')
+    assert.equal(kept(), 3)
+    assert.deepEqual(await gate(), first)
+    assert.equal(kept(), 3)
+    put(dir, { 'tools/act/action.yml': action('width') })
+    assert.deepEqual(tools(await gate()), ['actionlint', 'zizmor'])
+    put(dir, { 'tools/act/action.yml': action('size'), '.github/actionlint.yaml': 'no-such-setting: [\n' })
+    assert.equal((await gate()).exit, 2)
+    rmSync(join(dir, '.github/actionlint.yaml'))
+    assert.deepEqual(await gate(), first)
+    put(dir, { '.github/workflows/ci.yml': PLANTED_WORKFLOW })
+    assert.deepEqual(tools(await gate()), ['actionlint', 'zizmor'])
+    assert.deepEqual(tools(await gate()), ['actionlint', 'zizmor'], 'a kept finding is told again')
+  })
+
+  test('PLANTED: a secret is found where git was told not to look, and after an edit of the same size', async (t) => {
+    const dir = makeTmp(t, 'supply-blobs'), env = { ...process.env, XDG_CACHE_HOME: makeTmp(t, 'supply-blobs-cache') }
+    const filler = 'z'.repeat(planted().length - 1) + '\n'
+    put(dir, { 'a.js': filler, 'b.js': filler, 'c.js': filler, 'd.js': 'const d = 1\n' })
+    git(dir, 'init', '-q')
+    git(dir, 'add', '.')
+    const found = async (): Promise<string[]> => (await runCiSupplyGate({ root: dir, env, secrets: 'gitleaks', bins: { ...quiet(t), gitleaks: 'gitleaks' } }))
+      .findings.map((f) => / at (\S+):/.exec(f.detail)?.[1] ?? f.detail)
+    assert.deepEqual(await found(), [])
+    assert.deepEqual(await found(), [])
+    git(dir, 'update-index', '--assume-unchanged', 'a.js')
+    git(dir, 'update-index', '--skip-worktree', 'c.js')
+    for (const f of ['a.js', 'b.js', 'c.js']) {
+      put(dir, { [f]: planted() })
+      assert.deepEqual([...new Set(await found())], [f])
+      put(dir, { [f]: filler })
+      assert.deepEqual(await found(), [])
+    }
   })
 
   test('the secret scan passes its config and ignore file, caches clean blobs only under whole rules, and an empty report is broken', async (t) => {
