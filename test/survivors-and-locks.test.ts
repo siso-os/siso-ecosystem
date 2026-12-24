@@ -46,12 +46,19 @@ const copyOfBedrock = (from = BEDROCK): string => {
   return dir;
 };
 
-// A forgery needs a receipt that was really minted, not every planted mistake of its feature: the proof shares run those.
+// A forgery needs a receipt that was really minted, not every planted mistake of its feature: the proof shares run those. In the
+// copy each verifier names the tests that catch its first mistake and the fault the forger hides, so a mint runs those and not two files.
+const VERIFIERS: Readonly<Record<string, readonly string[]>> = {
+  'hooks.guards': ['node', '--test', '--test-name-pattern=every configured LIVE host|X1:', 'test/command-guard.test.ts'],
+  'tools.oss-check': ['node', '--test', 'bin/siso-oss-check.test.ts'],
+};
 const oneMistakeEach = (dir: string, ids: readonly string[]): void => {
   const map = parseJson(readFileSync(join(dir, 'proof.features.json'), 'utf8'));
   assert.ok(isRecord(map) && Array.isArray(map['features']));
   for (const f of map['features'].filter(isRecord)) {
-    if (ids.includes(String(f['id'])) && Array.isArray(f['planted'])) f['planted'] = f['planted'].slice(0, 1);
+    if (!ids.includes(String(f['id'])) || !Array.isArray(f['planted'])) continue;
+    f['planted'] = f['planted'].slice(0, 1);
+    f['verifier'] = VERIFIERS[String(f['id'])];
   }
   writeFileSync(join(dir, 'proof.features.json'), JSON.stringify(map, null, 2));
 };
@@ -67,12 +74,13 @@ describe('the five survivors die', { concurrency: true }, () => {
   });
 
   test('the CLI exits 0 on HEAD and prints one line per probe', async () => {
+    // The campaign above starts the program for all five probes and holds its exit code against what they said.
     const [r, bad] = await Promise.all([
-      runNodeAsync([join(TL, 'bin', 'siso-survivors.ts'), 'probe', '--bedrock', BEDROCK, '--work', scratch('survivors-cli')]),
+      runNodeAsync([join(TL, 'bin', 'siso-survivors.ts'), 'probe', '--bedrock', BEDROCK, '--work', scratch('survivors-cli'), '--only', 'A14']),
       runNodeAsync([join(TL, 'bin', 'siso-survivors.ts'), 'nope']),
     ]);
     assert.equal(r.status, 0, r.stdout + r.stderr);
-    assert.equal(r.stdout.trim().split('\n').filter((l) => l.startsWith('HOLDS')).length, 5);
+    assert.match(r.stdout, /^HOLDS {2}A14: [^\n]+\n$/);
     assert.equal(bad.status, 2);
   });
 });
@@ -149,12 +157,19 @@ describe('prove-anti-forge: receipts a re-hash cannot refresh', () => {
   const opts = { tmp: '/tmp', tmpPrefix: 'harden-proof-copy-' };
   const feature = (): Feature => { const [f] = parseFeatures(FEATURES); assert.ok(f); return f; };
   const fresh = (): string => { const d = scratch('proof'); writeFiles(d, repoFiles); git(d, ['init', '-q', '-b', 'main']); return d; };
-  /** A repo with the plain receipt, minted once (three verifier runs) and copied for each case that starts from one. */
-  let plain: string | undefined;
-  const minted = (): string => {
-    if (plain === undefined) { plain = fresh(); mint(plain, feature(), opts); }
+  const TWO = { features: [FEATURES.features[0], { ...FEATURES.features[0], id: 'math.add2' }] };
+  /** A repo with a plain receipt for each feature, minted once (three verifier runs a feature) and copied for each case that starts there. */
+  const plain = new Map<object, string>();
+  const minted = (features: object = FEATURES): string => {
+    let from = plain.get(features);
+    if (from === undefined) {
+      from = fresh();
+      writeFileSync(join(from, 'proof.features.json'), JSON.stringify(features));
+      for (const f of parseFeatures(features)) mint(from, f, opts);
+      plain.set(features, from);
+    }
     const d = scratch('proof');
-    cpSync(plain, d, { recursive: true });
+    cpSync(from, d, { recursive: true });
     return d;
   };
   const receiptFile = (repo: string): string => join(repo, RECEIPT_DIR, 'math.add.json');
@@ -245,11 +260,7 @@ describe('prove-anti-forge: receipts a re-hash cannot refresh', () => {
   });
 
   test('check --verify-live signs what it re-proves: an unsigned receipt under the CI key is never red offline first', async () => {
-    const repo = fresh();
-    const two = { features: [FEATURES.features[0], { ...FEATURES.features[0], id: 'math.add2' }] };
-    writeFileSync(join(repo, 'proof.features.json'), JSON.stringify(two));
-    const both = parseFeatures(two);
-    for (const f of both) mint(repo, f, opts);
+    const repo = minted(TWO), both = parseFeatures(TWO);
     const args = [join(TL, 'prove-anti-forge.ts'), 'check', '--repo', repo, '--verify-live', '--require-signature'];
     const cli = await runNodeAsync(args, { env: { ...process.env, SISO_PROOF_KEY: KEY } });
     assert.equal(cli.status, 0, cli.stdout + cli.stderr);
@@ -259,10 +270,7 @@ describe('prove-anti-forge: receipts a re-hash cannot refresh', () => {
   });
 
   test('check --shard i/n re-proves only its share; the n shards together cover every feature once', async () => {
-    const repo = fresh();
-    const two = { features: [FEATURES.features[0], { ...FEATURES.features[0], id: 'math.add2' }] };
-    writeFileSync(join(repo, 'proof.features.json'), JSON.stringify(two));
-    for (const f of parseFeatures(two)) mint(repo, f, opts);
+    const repo = minted(TWO);
     const cli = (...extra: string[]) => runNodeAsync([join(TL, 'prove-anti-forge.ts'), 'check', '--repo', repo, '--verify-live', ...extra],
       { env: process.env });
     const [one, second] = await Promise.all([cli('--shard', '1/2'), cli('--shard', '2/2')]);
