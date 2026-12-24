@@ -6,10 +6,11 @@ import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { after, mock, test, type TestContext } from 'node:test';
+import { after, test, type TestContext } from 'node:test';
 import { field, isRecord, parseJson } from '../contract/contract.api.ts';
 import { main as gatesMain } from '../gates/bin/siso-gates.ts';
 import { applyHeld, heldMain, movedInProblem, tsconfigProblems, type V2Finding } from '../gates/index.ts';
+import { here } from '../../test-support/here.ts';
 import { makeTmp, put, type Ran, runTs, TMP_PREFIX } from '../../test-support/support.ts';
 import { doctorReport, init, kitFiles, main as kitMain, readLock, sync } from './kit.ts';
 
@@ -35,14 +36,6 @@ const setLock = (dir: string, change: Record<string, unknown>): void => {
   assert.ok(isRecord(was));
   put(dir, { 'kit.lock': { ...lock, params: { ...was, ...change } } });
 };
-/** A command without a process of its own: its exit code and what it prints. The test runner writes bytes here, and those go on. */
-async function here(main: (argv: readonly string[]) => Promise<number>, ...argv: readonly string[]): Promise<Ran> {
-  const said = { stdout: '', stderr: '' }, mocks = (['stdout', 'stderr'] as const).map((name) => {
-    const out = process[name], real = out.write.bind(out);
-    return mock.method(out, 'write', (d: string | Uint8Array): boolean => { if (typeof d !== 'string') return real(d); said[name] += d; return true; });
-  });
-  try { return { status: await main(argv), ...said }; } finally { for (const m of mocks) m.mock.restore(); }
-}
 const HELD = 'bin/siso-kit.ts', GATES = 'packages/gates/bin/siso-gates.ts', FLOOR = ['--fail-below', 'T3'];
 const held = (dir: string, mode: string): Promise<Ran> => here(kitMain, 'held', dir, mode);
 const gates = (dir: string): Promise<Ran> => here(gatesMain, '--repo', dir, ...FLOOR);
