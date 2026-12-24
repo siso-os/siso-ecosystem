@@ -162,6 +162,16 @@ describe('siso-ach-mutate: verdict cache, killer hints, pooled clones', () => {
     const judged = (...more: string[]): Record<string, string> => statuses(run(repo, log, iso, '--jobs', '1', '--no-cache', '--only', 'P1', ...more).ledger);
     assert.deepEqual([judged(), judged('--check-names', 'all')], [{ P1: 'KILLED' }, { P1: 'SURVIVED' }]);
   });
+  it('a right name that catches its mutant only after the tests before it asks for no new name', (t) => {
+    const { repo, log } = fixture(t), iso = tmp(t, 'iso');
+    put(repo, {
+      'src/m.test.ts': `${TEST.split('\n').slice(0, 5).join('\n')}\nlet begun = 0;\ntest('begins', () => { begun = 1; });\n`
+        + "test('add', () => assert.equal(begun === 0 ? 5 : add(2, 3), 5));\n",
+      'mutants.killers.json': JSON.stringify([{ id: 'P1', by: 'add' }]),
+    });
+    const r = run(repo, log, iso, '--jobs', '1', '--no-cache', '--only', 'P1');
+    assert.deepEqual([statuses(r.ledger), times(r.runs, 'P1'), r.ledger.renamed], [{ P1: 'KILLED' }, 2, []]);
+  });
   it('--name-killers writes the list: a line for each mistake that is still there', (t) => {
     const { repo, log } = fixture(t), iso = tmp(t, 'iso'), file = join(repo, 'mutants.killers.json');
     run(repo, log, iso);

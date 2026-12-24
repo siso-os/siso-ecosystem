@@ -202,7 +202,8 @@ const RUNNER_FILES = ['../bin/siso-ach-mutate.ts', '../lib/run.ts', '../lib/kill
   '../lib/fast-clone.ts', '../lib/strip.ts', '../lib/tiers.ts', '../lib/equivalence.ts', '../lib/tree.ts'];
 /** The repo's own list. The cache keeps one too, which knows better. */
 const KILLERS = mutFile.replace(/(?:\.json)?$/, '.killers.json');
-/** Mutants the list names no test for, or one that did not hold, with the test that killed them now. */
+/** Mutants the list names no test for, or another than killed them now. The right test that catches its mutant only after the tests before it
+ *  is not here: no new name would mend that, and the whole command judges it each time. */
 const renamed: { id: string; by: string }[] = [];
 const killers = { ...readNames(KILLERS), ...(cacheDir === null ? {} : readNames(join(cacheDir, 'killers.json'))) };
 const since = str('check-names');
@@ -476,7 +477,7 @@ try {
       pending.push([key, `${JSON.stringify({ status: got.status, reason: got.reason })}\n`]);
     }
     const killer = killedBy.get(i);
-    if (killer && unnamed.has(i) && base?.green === true) renamed.push({ id: m.id, by: killer });
+    if (killer && unnamed.has(i) && base?.green === true && killers[m.id] !== killer) renamed.push({ id: m.id, by: killer });
     if (killer) killers[m.id] = killer;
   }
   if (cache && cacheDir !== null && killedBy.size > 0) pending.push([join(cacheDir, 'killers.json'), `${JSON.stringify(killers, null, 2)}\n`]);
