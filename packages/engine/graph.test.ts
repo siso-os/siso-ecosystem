@@ -3,7 +3,7 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { moduleGraph, readGraph } from './graph.api.ts';
+import { moduleGraph, moduleSizes, readGraph } from './graph.api.ts';
 
 const TEXT = JSON.stringify({ nodes: ['a.ts', 'b.ts'], others: ['c.json'], specs: ['./b.ts', './c.json', './gone.ts'],
   edges: [0, 1, 3, 7, 0, 1, 2, 8, 1, 1], broken: [1, 2, 9, 0, 2, 4], opaque: [0, 12, 1, 13], sizes: [5, 0] });
@@ -40,7 +40,8 @@ test('the program is asked for the folder with the words given, and its failure 
     moduleGraph(bin, '/some/tree');
     assert.equal(readFileSync(said, 'utf8'), 'live graph /some/tree\n');
     program(`echo '${TEXT}'; echo "off=$SISO_LIVE_OFF" >> ${said}`);
-    const env: NodeJS.ProcessEnv = { ...process.env }, was = process.env['NODE_TEST_CONTEXT'];
+    const env: NodeJS.ProcessEnv = { ...process.env }, was = process.env['NODE_TEST_CONTEXT'], live = process.env['SISO_LIVE'];
+    delete process.env['SISO_LIVE'];
     const off = (): string => readFileSync(said, 'utf8').split('\n')[1] ?? '';
     delete env['SISO_LIVE_OFF'];
     try {
@@ -49,12 +50,33 @@ test('the program is asked for the folder with the words given, and its failure 
       assert.equal(off(), 'off=1', 'a test never asks the server: its reads would not be seen');
       moduleGraph(bin, '/some/tree', {}, env);
       assert.equal(off(), 'off=');
+      process.env['SISO_LIVE'] = '1';
+      moduleGraph(bin, '/some/tree');
+      assert.equal(off(), 'off=', 'the caller says nobody watches');
+      delete process.env['SISO_LIVE'];
       delete process.env['NODE_TEST_CONTEXT'];
       moduleGraph(bin, '/some/tree');
       assert.equal(off(), `off=${process.env['SISO_LIVE_OFF'] ?? ''}`);
-    } finally { if (was === undefined) delete process.env['NODE_TEST_CONTEXT']; else process.env['NODE_TEST_CONTEXT'] = was; }
+    } finally {
+      if (live !== undefined) process.env['SISO_LIVE'] = live;
+      if (was === undefined) delete process.env['NODE_TEST_CONTEXT']; else process.env['NODE_TEST_CONTEXT'] = was;
+    }
     program(`echo '${TEXT}'; echo "broken cannot read x" >&2; exit 2`);
     assert.throws(() => moduleGraph(bin, '/some/tree'), /no module graph of \/some\/tree: broken cannot read x/);
     assert.throws(() => moduleGraph(join(dir, 'none'), '/some/tree'), /ENOENT/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('sizes come one a file, and anything else is refused', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'graph-size-')), bin = join(dir, 'onepass');
+  const program = (body: string): void => { writeFileSync(bin, `#!/bin/sh\n${body}\n`); chmodSync(bin, 0o755); };
+  try {
+    program('[ "$1 $2 $3" = "size a.ts b.tsx" ] && printf "3\\n0\\n"');
+    assert.deepEqual(moduleSizes(bin, dir, ['a.ts', 'b.tsx']), [3, 0]);
+    for (const wrong of ['printf "3\\n"', 'printf "3\\n\\n"', 'printf "3\\nx\\n"', 'printf "3\\n0\\n"; echo gone >&2; exit 1']) {
+      program(wrong);
+      assert.throws(() => moduleSizes(bin, dir, ['a.ts', 'b.tsx']), /no sizes of 2 files/, wrong);
+    }
+    assert.throws(() => moduleSizes(join(dir, 'none'), dir, ['a.ts']), /ENOENT/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

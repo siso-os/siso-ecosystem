@@ -43,8 +43,9 @@ export function readGraph(text: string): ModuleGraph {
 }
 
 /** Inside a test the program reads the files itself: a pass may be kept by the files its programs were seen to open, and what comes out
- *  of the server's memory opens none. */
-const own = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => env['NODE_TEST_CONTEXT'] === undefined ? env : { ...env, SISO_LIVE_OFF: '1' };
+ *  of the server's memory opens none. SISO_LIVE=1 says nobody watches here. */
+const own = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv =>
+  env['NODE_TEST_CONTEXT'] === undefined || env['SISO_LIVE'] === '1' ? env : { ...env, SISO_LIVE_OFF: '1' };
 
 /** `bin`: the program from `onePass`. An `env` that is given goes to it as it is. */
 export function moduleGraph(bin: string, root: string, words: GraphWords = {}, env: NodeJS.ProcessEnv = own(process.env)): ModuleGraph {
@@ -53,4 +54,12 @@ export function moduleGraph(bin: string, root: string, words: GraphWords = {}, e
   const r = spawnSync(bin, ['live', 'graph', root, ...args], { encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'pipe'], env });
   if (r.status !== 0) throw new Error(`no module graph of ${root}: ${r.stderr || String(r.error ?? r.status)}`);
   return readGraph(r.stdout);
+}
+
+/** Lines of these files that hold more than a comment, in their order: `sizes` of the graph for a caller that asks about a few files only. */
+export function moduleSizes(bin: string, root: string, files: readonly string[]): readonly number[] {
+  const r = spawnSync(bin, ['size', ...files], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'pipe'] });
+  const said = r.stdout?.split('\n').slice(0, -1).map((l) => l === '' ? Number.NaN : Number(l)) ?? [];
+  if (r.status === 0 && said.length === files.length && said.every(isWhole)) return said;
+  throw new Error(`no sizes of ${files.length} files in ${root}: ${r.stderr || String(r.error ?? r.status)}`);
 }

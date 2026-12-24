@@ -7,7 +7,7 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { test } from 'node:test';
-import { moduleGraph, type ModuleGraph } from './graph.api.ts';
+import { moduleGraph, moduleSizes, type ModuleGraph } from './graph.api.ts';
 
 /** One way to name a module in code, and the kind it is; null: it names none. `!`: the program cannot follow it. */
 const FORMS: readonly (readonly [string, string | null])[] = [
@@ -145,7 +145,11 @@ test('the module graph of this build is the tree it was given, kept and from zer
   await new Promise<void>((done) => { server.once('exit', () => { done(); }); server.stderr.once('data', () => { done(); }); });
   try {
     const ask = (more: NodeJS.ProcessEnv): Answer => (root) => rows(moduleGraph(BIN, root, words, { ...env, ...more }));
-    assert.equal(judge({ kept: ask({}), zero: ask({ SISO_LIVE_OFF: '1' }) }, ROUNDS, SEED).wrong, '');
+    const sized: Answer = (root) => {
+      const g = moduleGraph(BIN, root, words, { ...env, SISO_LIVE_OFF: '1' }), sizes = moduleSizes(BIN, root, g.files);
+      return rows({ ...g, sizes: new Map(g.files.map((f, i) => [f, sizes[i] ?? -1])) });
+    };
+    assert.equal(judge({ kept: ask({}), zero: ask({ SISO_LIVE_OFF: '1' }), sized }, ROUNDS, SEED).wrong, '');
     assert.equal(server.exitCode, null, 'the server answered to the end');
   } finally {
     server.kill();

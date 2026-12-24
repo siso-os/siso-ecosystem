@@ -39,7 +39,8 @@ import, export-from, `import()` and `new URL('./x.ts', import.meta.url)` of its 
 file it means. From TypeScript that is `moduleGraph(bin, root, words)` in `graph.api.ts`. A file is taken apart once for all checkouts;
 after an edit only that file is read. Each file also comes with its size (lines holding more than a comment), and an import whose names
 the file never uses, or uses only as types, is marked `idle`. Inside a test (`NODE_TEST_CONTEXT`) the server is not asked, so a recorder
-of what a test opens sees every file. The program knows no rule about the graph: who may import whom is the asking repo's.
+of what a test opens sees every file; `SISO_LIVE=1` says nobody records. The program knows no rule about the graph: who may import whom is
+the asking repo's. Who only wants the sizes of a few files asks `size <files>` (`moduleSizes`).
 
 ## What it trusts
 

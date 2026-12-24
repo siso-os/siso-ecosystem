@@ -129,6 +129,14 @@ pub fn graph_word(a: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc, System, 
     0
 }
 
+/// `size <files>`: how many lines of each hold more than a comment, one number a line. For whoever asks about a few files, not a tree.
+pub fn size_word(a: Vec<str>) -> u8 needs { std.sys.Host } fails { std.sys.IoError } {
+    let o = std.bytes.Bytes.with_capacity(a.len() * 4)
+    for p in a { o.push_str("${code_size(parse(std.sys.Fs.read(p)?, p.ends_with("x")))}\n") }
+    std.sys.Stdio.write_out(o)?
+    0
+}
+
 fn graph_question(root: str, words: Vec<str>, how: str) -> Option<Vec<Vec<u8>>> needs { std.sys.Host, System } {
     let p: Vec<Vec<u8>> = [bytes(PROGRAM), bytes("graph"), bytes(root), bytes(how)]
     for w in words { p.push(bytes(w)) }
