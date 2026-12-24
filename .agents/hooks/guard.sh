@@ -3,6 +3,8 @@
 # and fails closed: when node is missing or too old to run TypeScript, when command-guard.ts is missing, or when the
 # guard exits with anything but 0 (allow) or 2 (block), the call is blocked. No external commands are used, so a
 # stripped PATH still reaches the block instead of an error that waves the call through.
+# A machine with a released guard installed (`siso deliver --machine`) runs that one in every checkout, so a branch is not held to the
+# rules of the day it was cut; packages/kit/machine-node.sh says when this checkout's own copy runs instead.
 guard=${1:-}
 here=${0%/*}
 [ "$here" = "$0" ] && here=.
@@ -11,6 +13,8 @@ fail() {
   exit 2
 }
 node_bin=${SISO_NODE:-}
+installed=${HOME:-}/.local/share/siso-bedrock/guard/node
+if [ -z "$node_bin" ] && [ -x "$installed" ]; then node_bin=$installed; fi
 if [ -z "$node_bin" ]; then node_bin=$(command -v node 2>/dev/null) || node_bin=''; fi
 if [ -z "$node_bin" ] || [ ! -x "$node_bin" ]; then
   fail 'node was not found' 'install Node >= 22.18 (it runs the TypeScript guard directly), or set SISO_NODE to its path.'

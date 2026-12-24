@@ -2,12 +2,12 @@
 // executable, self-testing ScarVaccine suites so `siso vaccines` runs real checks and fails on 0 vaccines.
 // runScarGuardTests executes every `.test.ts` machineGuard, so a guard that exists but fails, skips or registers
 // nothing is red, not merely present.
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { availableParallelism, tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isRecord, parseJson } from '../contract/contract.api.ts';
+import { isRecord, mapBounded, parseJson } from '../contract/contract.api.ts';
 import { runVaccineSuite } from './vaccine.ts';
 import type { ScarVaccine, VaccineSuiteReport } from './vaccine.ts';
 
@@ -212,22 +212,30 @@ export function containedGuard(rootReal: string, guard: string): string | null {
 
 /** Run one contained guard through the harness; the verdict comes back in a fresh temp file, never on stdout. */
 interface GuardRun { readonly exit: number | null; readonly counts: GuardCounts | null; readonly error: string | null }
-function runGuard(rootReal: string, target: string, base: NodeJS.ProcessEnv, timeoutMs: number): GuardRun {
+async function runGuard(rootReal: string, target: string, base: NodeJS.ProcessEnv, timeoutMs: number): Promise<GuardRun> {
   const env: NodeJS.ProcessEnv = { ...base, TZ: 'UTC', [SCAR_GUARD_ENV]: '1' };
   delete env['NODE_TEST_CONTEXT'];
   const opts = { cwd: rootReal, env, stdio: 'ignore', timeout: timeoutMs + 10_000, killSignal: 'SIGKILL' } as const;
   const dir = mkdtempSync(join(tmpdir(), 'siso-scar-verdict-'));
   try {
     const verdict = join(dir, 'verdict.json');
-    const r = spawnSync(process.execPath, [HARNESS, verdict, target, String(timeoutMs)], opts);
-    return { exit: r.status, counts: r.error ? null : readVerdict(verdict), error: r.error ? r.error.message : null };
+    const child = spawn(process.execPath, [HARNESS, verdict, target, String(timeoutMs)], opts);
+    const { exit, error } = await new Promise<{ exit: number | null; error: string | null }>((done) => {
+      child.once('error', (e) => { done({ exit: null, error: e.message }); });
+      // `killed` is set only when the time limit above sent its signal.
+      child.once('close', (code) => { done({ exit: code, error: child.killed ? `stopped after ${String(opts.timeout)} ms` : null }); });
+    });
+    return { exit, counts: error === null ? readVerdict(verdict) : null, error };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 }
 
-/** Run each distinct `.test.ts` machineGuard in SCARS.json; fails closed when one exists and none executed. */
-export function runScarGuardTests(repoRoot: string, opts: { readonly timeoutMs?: number; readonly env?: NodeJS.ProcessEnv } = {}): ScarGuardReport {
+/** Run each distinct `.test.ts` machineGuard in SCARS.json; fails closed when one exists and none executed. They run side by side,
+ *  each in its own process with its own time limit, for most of them mostly wait; the rows keep the ledger's order. */
+export async function runScarGuardTests(
+  repoRoot: string, opts: { readonly timeoutMs?: number; readonly env?: NodeJS.ProcessEnv } = {},
+): Promise<ScarGuardReport> {
   const rootReal = realpathSync(resolve(repoRoot));
   const base = opts.env ?? process.env;
   const nested = process.env[SCAR_GUARD_ENV] === '1' || opts.env?.[SCAR_GUARD_ENV] === '1';
@@ -238,15 +246,15 @@ export function runScarGuardTests(repoRoot: string, opts: { readonly timeoutMs?:
     if (!s.machineGuard.endsWith('.test.ts')) continue;
     byGuard.set(s.machineGuard, [...(byGuard.get(s.machineGuard) ?? []), s.id]);
   }
-  for (const [guard, scars] of byGuard) {
+  rows.push(...await mapBounded([...byGuard], Math.max(2, availableParallelism()), async ([guard, scars]): Promise<ScarGuardRow> => {
     const fail = (detail: string): ScarGuardRow => ({ guard, scars, ok: false, counts: null, detail });
-    if (nested) { rows.push(fail('refused: a scar guard re-entered runScarGuardTests')); continue; }
+    if (nested) return fail('refused: a scar guard re-entered runScarGuardTests');
     const target = containedGuard(rootReal, guard);
-    if (target === null) { rows.push(fail('missing guard file, or it resolves outside the repo')); continue; }
-    const r = runGuard(rootReal, target, base, opts.timeoutMs ?? 120_000);
+    if (target === null) return fail('missing guard file, or it resolves outside the repo');
+    const r = await runGuard(rootReal, target, base, opts.timeoutMs ?? 120_000);
     const verdict = r.error !== null ? { ok: false, detail: `did not finish: ${r.error}` } : judgeGuardRun(r.exit, r.counts);
-    rows.push({ guard, scars, ok: verdict.ok, counts: r.counts, detail: verdict.detail });
-  }
+    return { guard, scars, ok: verdict.ok, counts: r.counts, detail: verdict.detail };
+  }));
   const executed = rows.filter((r) => (r.counts?.tests ?? 0) > 0).length;
   return { schema: 'siso.scar-guards/1', guards: rows.length, executed, ok: rows.every((r) => r.ok) && (byGuard.size === 0 || executed > 0), rows };
 }

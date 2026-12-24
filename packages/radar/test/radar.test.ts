@@ -166,7 +166,7 @@ describe('the registry is the three files and nothing else', () => {
     assert.ok(r.candidates.filter((x) => x.receipt === null).every((x) => x.status !== 'ADOPT'));
   });
   test('the Round-1 receipts hold the measured numbers', () => {
-    const rc = loadRadar(RADAR).benchmarks.receipts;
+    const { receipts: rc, runs = {} } = loadRadar(RADAR).benchmarks;
     assert.equal(rc['pg16-rollback-per-test']?.metrics['candidateMs'], 0.172);
     assert.equal(rc['pg16-rollback-per-test']?.multiplier?.x, 4029);
     assert.equal(rc['pg16-tmpfs-nosync']?.multiplier?.x, 18.6);
@@ -183,6 +183,8 @@ describe('the registry is the three files and nothing else', () => {
       else if (r.id.startsWith('trial-')) assert.deepEqual([r.id, r.provenance, r.source],
         [`trial-${r.candidate}`, 'trial/1', `packages/radar/test/${r.candidate}.test.ts`], r.id);
       else if (r.id.startsWith('spike-')) assert.deepEqual([r.id, r.provenance], [`spike-${r.candidate}`, 'spike/1'], r.id);
+      else if (r.provenance === 'radar-run/2') assert.deepEqual([r.source, runs[r.candidate]?.verdict, r.verdict],
+        [`packages/radar/benchmarks.json#runs.${r.candidate}`, 'PROMOTE', 'PROMOTE'], r.id);
       else assert.match(r.provenance, /^(?:round-1-import|bench-1-import|frontier-[1-5]-(?:import|integration))$/, r.id);
     }
   });

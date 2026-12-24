@@ -11,6 +11,8 @@ export { addGraftModule, GRAFT_LOCK, GRAFT_SCHEMA, GRAFTABLE_MODULES, offerGraft
 export type { AdoptScanReport, GraftConflict, GraftFrom, GraftLockFile, GraftModuleSpec, GraftUpgrade, ScanCounts } from './adopt.ts';
 export { checkUpdates, deliverEdge, deliverMain, edgeRef } from './auto-update.ts';
 export type { CheckReport, DeliverOptions, DeliverResult, EdgeRef, UpdateFinding, UpdateOptions } from './auto-update.ts';
+export { installMachineGuard, machineGuardDir } from './machine-guard.ts';
+export type { MachineGuard } from './machine-guard.ts';
 export { upgradeModulesByPr } from './module-pr.ts';
 export type { ModulePr } from './module-pr.ts';
 export { main as autoupdateMain } from './bin/siso-autoupdate.ts';

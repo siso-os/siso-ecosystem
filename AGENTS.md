@@ -36,7 +36,7 @@ Start any task: `npm run ctx <slice>` -> edit -> `npm run check:fast -- <files>`
 8. Generated output goes to `.out/`, scratch to `scratch/`; both are gitignored.
 9. No secret, credential, transcript or personal data in git, logs or test fixtures.
 10. Tools enter via `packages/radar` (Track 1 live spike for 0-to-1 OSS CLIs; Track 2 A/B bench for replacements) and `packages/kit/toolchain.ts`.
-11. Retries go through the contract's `retry()` (one layer, one budget); repeatable writes go through the idempotency ledger.
+11. Retries go through the contract's `retry()` (one layer, one budget); repeatable writes go through its `doOnce`.
 12. Every check, sandbox and CI job runs with `TZ=UTC`; no submodules (the federated laws in `ECOSYSTEM.json`).
 
 ## Layout

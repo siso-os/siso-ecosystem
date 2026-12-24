@@ -154,6 +154,11 @@
      "from": "packages/edg/http-runtime.ts"
     },
     {
+     "says": "Send a program one request twice, ten times at once, and with a used number, and count what was kept. This finds it in any program.",
+     "sure": "held",
+     "from": "packages/truth/repeat-drill.ts"
+    },
+    {
      "says": "Do not repeat what was refused. The same request will be refused again. A breakdown on their side may be over in a minute.",
      "sure": "said",
      "from": "https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/"
@@ -164,7 +169,7 @@
      "from": "corpus/strata/20-paid-for-once.json#S20-024"
     }
    ],
-   "gap": "Nothing here proves that every action which changes something carries a key. The check covers how we retry, not what we retry. And only the servers we generate refuse a changed request; one written by hand has no part to use.",
+   "gap": "Nothing here proves that every action which changes something carries a key. The check covers how we retry, not what we retry. Only the servers we generate refuse a changed request. For one written by hand there is a drill, and no part to use.",
    "failed": [
     "Putting retries in every layer to be safe. The layers multiply, and the overload gets worse.",
     "Writing this by hand wherever it is needed. In one product we found the same three statements in 61 files: corpus/strata/20-paid-for-once.json#S20-006"

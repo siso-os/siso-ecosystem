@@ -11,14 +11,16 @@
 // Exit: 0 every step green, 1 a step red, 2 bad usage.
 import { spawn, spawnSync } from 'node:child_process';
 import { createHmac, randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, realpathSync } from 'node:fs';
-import { availableParallelism } from 'node:os';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, realpathSync } from 'node:fs';
+import { availableParallelism, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { mapBounded, parseJson } from '../packages/contract/contract.api.ts';
 import { findHostTool } from '../packages/host/index.ts';
-import { changedFiles, COMPILE_CACHE, formatCompactCheckResult, isCompactMode, siblingTests, treeKey, type TreeKey } from '../packages/testloop/index.ts';
+import {
+  changedFiles, COMPILE_CACHE, FAST_START, formatCompactCheckResult, isCompactMode, siblingTests, startFast, treeKey, type TreeKey,
+} from '../packages/testloop/index.ts';
 import { tapFailures } from '../packages/teeth/index.ts';
 
 export interface Step { readonly name: string; readonly cmd: readonly string[] }
@@ -35,12 +37,21 @@ const tool = (repo: string, name: string): string | null => { const p = join(rep
 /** Native TypeScript 7 `tsgo` when installed, else TypeScript 6 `tsc` (kept beside tsgo for JS-API callers). */
 export const typecheckTool = (repo: string): string => tool(repo, 'tsgo') ?? tool(repo, 'tsc') ?? 'tsc';
 
+/** The typecheck of the two loops an agent waits on (--fast, --inner): Theo Browne's Rust port when installed, about 3x quicker
+ *  after an edit. It never has the last word: verify, --push, --ci and --cert run Microsoft's compiler (typecheckTool). */
+export function quickTypecheck(repo: string, step: Step): Step {
+  const rust = tool(repo, 'tsc-rs');
+  return rust ? { name: step.name, cmd: [rust, '-p', 'tsconfig.json'] } : step;
+}
+
 /** Every step's environment: the caller's, minus the parent test context, with TZ pinned to UTC (Frontier-1 B). */
-export function stepEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+export function stepEnv(base: NodeJS.ProcessEnv = process.env, flags: string = FAST_START): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...base, TZ: 'UTC' };
   delete env['NODE_TEST_CONTEXT'];
   delete env['SISO_OSS_DENY_FILE']; // oss-check here is the canary run, which accepts no history; the private list is siso ship's
   env['NODE_COMPILE_CACHE'] ??= COMPILE_CACHE;
+  // As siso-test starts its tests: the types of a file are taken off once, not in every process of every step.
+  startFast(env, flags);
   return env;
 }
 
@@ -90,6 +101,8 @@ export function steps(repo: string): Step[] {
     { name: 'ast-grep-test', cmd: [sg, 'test', '--skip-snapshot-tests'] },
     { name: 'ast-grep-scan', cmd: [sg, 'scan', '--error', '--globs', '!**/fixtures/**', '--globs', '!node_modules/**', '.', '.agents'] },
     { name: 'gates', cmd: [NODE, 'packages/gates/bin/siso-gates.ts', '--repo', '.', '--fail-below', 'T3'] },
+    // Every `@requires` / `@ensures` comment, proved for every input; a file unchanged since its proof costs nothing.
+    { name: 'every-input', cmd: [NODE, 'packages/formal/every-input.ts'] },
     { name: 'every-test-runs', cmd: [NODE, 'packages/truth/bin/siso-every-test-runs.ts', '--repo', '.'] },
     // A repo with SCARS.json executes each `.test.ts` machineGuard it names (every-test-runs only proves something runs it).
     ...(existsSync(join(repo, 'SCARS.json')) ? [{ name: 'scar-guards', cmd: [NODE, 'packages/vaccines/bin/siso-scar-guards.ts', '--repo', '.'] },
@@ -147,7 +160,7 @@ export function cacheKey(repo: string): Buffer | null {
 const stepKey = (key: Buffer, tree: TreeKey, step: Step): string =>
   createHmac('sha256', key).update(`${process.version}\0${tree.content}\0${step.cmd.join('\0')}`).digest('hex');
 
-function runStep(repo: string, step: Step): Promise<StepResult> {
+function runStep(repo: string, step: Step, env: NodeJS.ProcessEnv): Promise<StepResult> {
   const t0 = performance.now();
   return new Promise((done) => {
     const fin = (exit: number | null, tail: string): void =>
@@ -157,7 +170,7 @@ function runStep(repo: string, step: Step): Promise<StepResult> {
     const args = rest[0] === '--test' && !rest.some((a) => a.startsWith('--test-reporter')) ? ['--test', '--test-reporter=tap', ...rest.slice(1)] : rest;
     let child;
     try {
-      child = spawn(cmd ?? '', args, { cwd: repo, env: stepEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
+      child = spawn(cmd ?? '', args, { cwd: repo, env, stdio: ['ignore', 'pipe', 'pipe'] });
     } catch (e) {
       fin(null, `${String(e)} (wrong-platform binary? run npm ci)`);
       return;
@@ -174,45 +187,55 @@ function runStep(repo: string, step: Step): Promise<StepResult> {
 }
 
 export async function runOnce(repo: string, list: readonly Step[], useCache: boolean): Promise<{ results: StepResult[]; ms: number }> {
+  // The steps no kept verdict may answer for load no kept code either: theirs is made in this run and goes with it.
+  const own = mkdtempSync(join(tmpdir(), 'siso-check-'));
+  const env = stepEnv(), ownEnv = { ...env, NODE_COMPILE_CACHE: own };
+  try {
+    return await runList(repo, list, useCache, (s) => runStep(repo, s, NEVER_CACHED.has(s.name) ? ownEnv : env));
+  } finally { rmSync(own, { recursive: true, force: true }); }
+}
+
+const HEAVY = ['gold-suites', 'crater', 'oss-check (practice list)', 'gates', 'knip', 'knip-production', 'oxlint-typeaware', 'gitleaks'];
+/** The longest first: begun last, one of them ends the run alone. */
+export function startOrder(list: readonly Step[]): Step[] {
+  const first = ['gold-suites', 'old-bugs', 'scar-guards', ...HEAVY];
+  const rank = (s: Step): number => (first.includes(s.name) ? first.indexOf(s.name) : first.length);
+  return list.filter((s) => s.name !== 'bench').toSorted((a, b) => rank(a) - rank(b));
+}
+
+type Run = (s: Step) => Promise<StepResult>;
+async function runList(repo: string, list: readonly Step[], useCache: boolean, run: Run): Promise<{ results: StepResult[]; ms: number }> {
   const t0 = performance.now();
   const cacheFile = join(repo, '.out', 'gate-cache.json');
   const key = useCache ? cacheKey(repo) : null;
   const cache = key ? readCache(cacheFile) : { tree: null, green: {} };
-  const HEAVY_FIRST = ['gold-suites', 'crater', 'oss-check (practice list)', 'gates', 'knip', 'knip-production', 'oxlint-typeaware', 'gitleaks'];
-  const HEAVY_SET = new Set(HEAVY_FIRST);
-  const lptRank = (name: string): number => { const idx = HEAVY_FIRST.indexOf(name); return idx === -1 ? 99 : idx; };
   const runAll = async (fn: (s: Step) => Promise<StepResult>): Promise<StepResult[]> => {
     const order = new Map(list.map((s, i) => [s.name, i]));
-    const work = list.filter((s) => s.name !== 'bench').toSorted((a, b) => lptRank(a.name) - lptRank(b.name));
-    const slots = availableParallelism();
+    const work = startOrder(list), slots = availableParallelism(), par: StepResult[] = [];
     // Cap heavy whole-repo steps on constrained devices so typecheck/oxlint-typeaware/knip/gates do not thrash RAM or CPU.
     const heavyCap = Math.max(1, Math.floor(slots / 2));
     let heavyInFlight = 0;
-    const heavyWaiters: (() => void)[] = [];
-    async function acquireHeavy(): Promise<void> {
-      if (heavyInFlight < heavyCap) { heavyInFlight++; return; }
-      await new Promise<void>((res) => { heavyWaiters.push(res); });
-      heavyInFlight++;
+    // A slot takes the first step it may start now. It ends when only heavy ones are left at the cap: the slots running those take them.
+    const take = (): Step | undefined => {
+      const i = work.findIndex((w) => heavyInFlight < heavyCap || !HEAVY.includes(w.name));
+      return i < 0 ? undefined : work.splice(i, 1)[0];
+    };
+    async function slot(): Promise<void> {
+      for (let s = take(); s; s = take()) {
+        const weight = HEAVY.includes(s.name) ? 1 : 0;
+        heavyInFlight += weight;
+        try { par.push(await fn(s)); } finally { heavyInFlight -= weight; }
+      }
     }
-    function releaseHeavy(): void {
-      heavyInFlight--;
-      const next = heavyWaiters.shift();
-      if (next) next();
-    }
-    async function runItem(s: Step): Promise<StepResult> {
-      if (!HEAVY_SET.has(s.name)) return fn(s);
-      await acquireHeavy();
-      try { return await fn(s); } finally { releaseHeavy(); }
-    }
-    const par = await mapBounded(work, slots, runItem);
+    await mapBounded(Array.from({ length: slots }), slots, slot);
     const solo = list.find((s) => s.name === 'bench');
     const all = solo ? [...par, await fn(solo)] : par;
     return all.toSorted((a, b) => (order.get(a.name) ?? 999) - (order.get(b.name) ?? 999));
   };
-  if (!key) return { results: await runAll((s) => runStep(repo, s)), ms: Math.round(performance.now() - t0) };
+  if (!key) return { results: await runAll(run), ms: Math.round(performance.now() - t0) };
   const tree = treeKey(repo, cache.tree);
   const results = await runAll((s) => (!NEVER_CACHED.has(s.name) && cache.green[s.name] === stepKey(key, tree, s)
-    ? Promise.resolve({ name: s.name, ok: true, ms: 0, cached: true, exit: 0, tail: '' }) : runStep(repo, s)));
+    ? Promise.resolve({ name: s.name, ok: true, ms: 0, cached: true, exit: 0, tail: '' }) : run(s)));
   // The tree is re-keyed after the run: a step that writes into the tree must not leave a stale green behind.
   const after = treeKey(repo, tree);
   const green: Record<string, string> = {};
@@ -249,7 +272,7 @@ export function fastSteps(repo: string, files: readonly string[]): Step[] {
   const sg = pick('ast-grep-scan');
   const out: Step[] = [];
   const scanFiles = files.filter((f) => !/(?:^|\/)fixtures\//.test(f) && existsSync(join(repo, f)));
-  if (tsc) out.push(tsc);
+  if (tsc) out.push(quickTypecheck(repo, tsc));
   const code = scanFiles.filter((f) => /\.[cm]?[jt]sx?$/.test(f)); // oxlint fails when it is given nothing it can lint
   if (ox && code.length) out.push({ name: 'oxlint', cmd: [...ox.cmd.slice(0, ox.cmd.indexOf('.')), ...code] });
   if (sg && scanFiles.length) out.push({ name: 'ast-grep-scan', cmd: [...sg.cmd.slice(0, sg.cmd.indexOf('.')), ...scanFiles] });
@@ -261,7 +284,7 @@ export function fastSteps(repo: string, files: readonly string[]): Step[] {
 /** The inner (fast-clock) loop: the four walls an edit most often breaks, scoped to changed files for gates (~600ms). */
 export const INNER: readonly string[] = ['typecheck', 'oxlint', 'ast-grep-scan', 'gates'];
 export const innerSteps = (repo: string): Step[] => steps(repo)
-  .filter((s) => INNER.includes(s.name))
+  .filter((s) => INNER.includes(s.name)).map((s) => (s.name === 'typecheck' ? quickTypecheck(repo, s) : s))
   .map((s) => (s.name === 'gates' ? { name: s.name, cmd: [...s.cmd, '--changed'] } : s));
 const fresh = (repo: string, drop: readonly string[]): Step[] => steps(repo).filter((s) => !drop.includes(s.name));
 /** The pre-push clock: every wall but bench; receipts are checked fresh. */

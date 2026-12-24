@@ -35,7 +35,8 @@
 //     passed with nothing skipped, todo or cancelled; a missing (truncated) summary is not green.
 //   - A declared-equivalent mutant needs an equivalenceTest that passes with the mutant applied and a matching targetHash.
 //   - Stopped (ctrl-C, SIGTERM, or with --with-parent the end of the program with that id, which started it), it takes every
-//     test it started and its copies with it.
+//     test it started and its copies with it. Killed outright it can do nothing, so the next run ends what it left
+//     running and removes its copies.
 //   - No rates, no thresholds (FABLE-2 I3): the ledger lists events. A kill by a `fake`-tier test is not in K.
 // Exit 0 = every scored mutant selected is in K (killed, non-fake), 1 = at least one is not, 2 = usage error.
 import { parseArgs } from 'node:util';
@@ -47,7 +48,8 @@ import { inShard, mapBounded, parseJson, parseShard } from '../../contract/contr
 import { testCosts } from '../../testloop/index.ts';
 import { DEFAULT_SKIP_COPY, fastClone, removeCopy, writeMutatedFile } from '../lib/fast-clone.ts';
 import { buildSchemataPatch, canUseSchemata, isPlainNodeTest, schemataEnv, testClosure } from '../lib/schemata-hook.ts';
-import { failTail, reapNaming, runCmd, stopRunning, tail } from '../lib/run.ts';
+import { startQueue } from '../lib/queue.ts';
+import { failTail, markOwner, reapDeadRuns, reapNaming, runCmd, stopRunning, tail } from '../lib/run.ts';
 import type { RunResult } from '../lib/run.ts';
 import { normalizeSource } from '../lib/strip.ts';
 import { harnessVerdict, pinTap } from '../lib/harness.ts';
@@ -130,11 +132,11 @@ if (shard !== undefined && share === null) usage(`--shard ${shard}: i/n with 1 <
 if ([only, share, merge].filter(Boolean).length > 1) usage('--only, --shard and --merge do not combine');
 if (merge && str('tree') === undefined) usage('--merge needs --tree');
 /** What a test command costs a runner: its clean baseline, then a kill or two that stop early. */
-const commandCost = (cmd: string): number => (cmd.match(/\S+\.test\.[cm]?[jt]sx?/g) ?? []).reduce((ms, f) => ms + testCosts(repo)(f), 0);
+const costOf = testCosts(repo);
+const commandCost = (cmd: string): number => (cmd.match(/\S+\.test\.[cm]?[jt]sx?/g) ?? []).reduce((ms, f) => ms + costOf(f), 0);
 const myCommands = share && new Set(inShard([...new Set(allMutants.map((m) => String(m.test)))].toSorted(), share, commandCost));
 const mutants = merge ? [] : allMutants.filter((m) => (only?.includes(m.id) ?? true) && (myCommands?.has(String(m.test)) ?? true));
 
-const HEAVY_TEST = /quint|pull-deploy|lint-and-diff|oss-check|locks|gates|sql-typegen|route-har|format-check|wave2b|curator|kit-8of8|survivors-and-locks|siso-kit|siso-check|sql-safety-gate|siso-test/;
 /** Tools a repo keeps beside its code (a CI checkout of the kit is a whole repo): linked into each copy, never copied. */
 const LINKED = ['node_modules', '.bedrock', '.siso-kit'] as const;
 const SKIP_COPY: ReadonlySet<string> = new Set([...DEFAULT_SKIP_COPY, ...LINKED]);
@@ -280,6 +282,8 @@ if (merge) {
 const pending: [string, string][] = []; // cache writes, made only after the live tree is re-checked
 let cacheAllSha: string | null = null;
 const work = mkdtempSync(join(tmpdir(), 'siso-ach-'));
+markOwner(work);
+reapDeadRuns(tmpdir(), removeCopy); // runs killed outright before this one
 /** Stopped from outside: the tests it started, what they started and the copies all go with it. */
 const stop = (code: number): never => { stopRunning(); reapNaming(basename(work)); removeCopy(work); process.exit(code); };
 process.once('SIGINT', () => stop(130));
@@ -371,12 +375,8 @@ try {
   const pureCmd = (cmd: string): boolean => vetted.some(({ v }, i) => !('status' in v) && v.test === cmd && schemataMask[i] === true)
     && vetted.every(({ v }, i) => 'status' in v || v.test !== cmd || schemataMask[i] === true);
   const firstOf = (cmd: string): Mutant | undefined => vetted.find(({ v }) => !('status' in v) && v.test === cmd)?.m;
-  type Job = { kind: 'baseline'; cmd: string; weight: number } | { kind: 'mutant'; i: number; weight: number };
-  const weightOf = (cmd: string, pure: boolean): number => (HEAVY_TEST.test(cmd) ? 3 : pure ? 0 : 1);
-  const queue: Job[] = [
-    ...commands.map((cmd): Job => ({ kind: 'baseline', cmd, weight: weightOf(cmd, pureCmd(cmd)) + 1 })),
-    ...vetted.map(({ v }, i): Job => ({ kind: 'mutant', i, weight: 'status' in v || hits[i] ? -1 : weightOf(v.test, schemataMask[i] === true) })),
-  ].toSorted((a, b) => b.weight - a.weight);
+  const queue = startQueue({ baselines: commands.map((cmd) => ({ cmd, pure: pureCmd(cmd) })), pure: schemataMask, cost: commandCost,
+    mutants: vetted.map(({ v }, i) => ('status' in v || hits[i] ? null : v.test)) });
   const baseline = new Map<string, { green: boolean; harness: HarnessVerdict; r: RunResult }>();
   const ran = new Map<number, Result>();
   const killedBy = new Map<number, string | null>();

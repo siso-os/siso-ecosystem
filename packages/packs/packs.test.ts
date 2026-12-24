@@ -48,7 +48,7 @@ const capOk = (client: string): Json => ({
   onExceed: "refuse", requireAttribution: true, listPriceBilling: true,
 });
 
-describe("PACK_CONTRACT=1", () => {
+describe("PACK_CONTRACT", () => {
   test("all shipped packs validate cleanly (contract, ExO economics, pack<->graph)", () => {
     for (const id of PACK_IDS) {
       const pack = load(id, "pack.json");
@@ -56,6 +56,11 @@ describe("PACK_CONTRACT=1", () => {
       assert.deepEqual(crossCheckPackGraph(pack, parseSpecText(readFileSync(join(INDUSTRIES, id, "edg.json"), "utf8"))), [], id);
       assert.deepEqual(scanLeaks(readFileSync(join(INDUSTRIES, id, "pack.json"), "utf8"), id), []);
     }
+  });
+
+  test("a shipped pack says contract 2, so a host that counts whole units cannot show its money 100 times too big; 1 still reads", () => {
+    for (const id of PACK_IDS) assert.equal(load(id, "pack.json")["contract"], 2, id);
+    assert.deepEqual(validatePack({ ...load("cafe-ops", "pack.json"), contract: 1 }, load("cafe-ops", "demo.json")), []);
   });
 
   test("clock / cron agent triggers are refused; ask, stage and event triggers pass", () => {
@@ -92,7 +97,7 @@ describe("PACK_CONTRACT=1", () => {
     has(validatePack({ ...pack, roles: { ...roles, CAFE_OPS_X: { name: "X", grants: ["payroll.write"] } } }), /unknown capability "payroll.write"/);
     has(validatePack({ ...pack, roles: { ...roles, ADMIN: { name: "A", grants: [] } } }), /must start with "CAFE_OPS_"/);
     has(validatePack({ ...pack, id: "api" }), /reserved pack id/);
-    has(validatePack({ ...pack, contract: 2 }), /contract must be 1/);
+    has(validatePack({ ...pack, contract: 3 }), /contract must be 1 or 2/);
   });
 
   test("ExO 2.0 economics gate: wedge, >= 4 SCALE, >= 4 IDEAS, integers only", () => {

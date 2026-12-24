@@ -75,6 +75,11 @@
      "says": "Count a guess before you check the password, against the address your own front server wrote. Anything before that in X-Forwarded-For was typed by the visitor.",
      "sure": "shown",
      "from": "corpus/strata/19-agents-at-work.json#S19-057"
+    },
+    {
+     "says": "Count wrong passwords for the account and the visitor's address together. For the account alone, a stranger can keep its owner out: 4 of 18 sites did that, because they took their own front server for the visitor.",
+     "sure": "shown",
+     "from": "corpus/strata/19-agents-at-work.json#S19-062"
     }
    ],
    "gap": "A stolen session works for whoever holds it, until its owner signs out or changes the password. The drill does not try sign-in by passkey, by a code or through Google, nor a site that wants the address confirmed first.",
@@ -87,7 +92,7 @@
     "other": "The phone network is the one way of proving yourself that the American standard restricts: https://pages.nist.gov/800-63-4/sp800-63b.html",
     "settle": "Offer each way to the same kind of people. Count the accounts stolen and the people locked out."
    },
-   "next": "Run the drill on every product of ours that has a sign-in. Then teach it a site that wants the address confirmed first, and a sign-in through Google."
+   "next": "Teach the drill two things it cannot try yet: a sign-in through Google, and many addresses that guess at one account together."
   },
   {
    "id": "trust/what-may-you-do",

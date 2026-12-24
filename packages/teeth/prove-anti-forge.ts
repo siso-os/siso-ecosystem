@@ -130,7 +130,7 @@ function argvFor(verifier: readonly string[]): string[] {
 export function keptTap(tap: string): string {
   return `${tap.split('\n').filter((l) => /^TAP version \d+$|^\s*(?:not )?ok \d+ - |^# (?:tests|suites|pass|fail|cancelled|skipped|todo) \d+$/.test(l)).join('\n')}\n`;
 }
-function runVerifier(cwd: string, verifier: readonly string[]): { exit: number | null; out: string; raw: string } {
+function runVerifier(cwd: string, verifier: readonly string[]): VerifierRun {
   const [cmd = '', ...args] = argvFor(verifier);
   const r = spawnSync(cmd, args, { cwd, env: { ...childEnv(), TZ: 'UTC' }, encoding: 'utf8', timeout: 600_000, maxBuffer: 64 * 1024 * 1024 });
   const raw = `${r.stdout ?? ''}${r.stderr ?? ''}`;
@@ -138,9 +138,9 @@ function runVerifier(cwd: string, verifier: readonly string[]): { exit: number |
 }
 function runVerifierAsync(
   cwd: string, verifier: readonly string[], signal?: AbortSignal,
-): Promise<{ exit: number | null; out: string; aborted: boolean }> {
+): Promise<VerifierRun & { readonly aborted: boolean }> {
   return new Promise((resolveRun) => {
-    if (signal?.aborted) { resolveRun({ exit: null, out: '', aborted: true }); return; }
+    if (signal?.aborted) { resolveRun({ exit: null, out: '', raw: '', aborted: true }); return; }
     const [cmd = '', ...args] = argvFor(verifier);
     let out = '', done = false;
     const child = spawn(cmd, args, { cwd, env: { ...childEnv(), TZ: 'UTC' }, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -152,7 +152,7 @@ function runVerifierAsync(
       done = true;
       clearTimeout(timer);
       signal?.removeEventListener('abort', onAbort);
-      resolveRun({ exit, out: keptTap(out), aborted });
+      resolveRun({ exit, out: keptTap(out), raw: out, aborted });
     };
     const onAbort = (): void => { killGroup(); finish(null, true); };
     signal?.addEventListener('abort', onAbort, { once: true });
@@ -173,32 +173,46 @@ export interface ProveOptions {
 
 /** Runs `mutant` in a scratch copy of the repo; killed only when a test assertion fails (killedByAssertion): a mutant
  *  that stops the module loading, or a run that times out or crashes, survives, as in siso-ach-mutate. */
-function runPlanted(repo: string, f: Feature, p: Planted, opts: ProveOptions): { run: PlantedRun; out: string } {
+interface VerifierRun { readonly exit: number | null; readonly out: string; readonly raw: string }
+interface PlantedOutput { readonly run: PlantedRun; readonly out: string }
+/** A scratch copy of the repo with the mutant in it; `planted` is false when its anchor is not there exactly once. The caller removes it. */
+function plantedCopy(repo: string, p: Planted, opts: ProveOptions): { readonly copy: string; readonly planted: boolean } {
   const copy = mkdtempSync(join(opts.tmp ?? tmpdir(), opts.tmpPrefix ?? 'siso-proof-'));
-  try {
-    fastCloneSync(repo, copy, { skip: DEFAULT_SKIP_COPY });
-    // The pinned dev tools stay reachable (read-only symlink, as siso-ach-mutate does): a mutant must die to an
-    // assertion, never to a missing module.
-    if (existsSync(join(repo, 'node_modules'))) symlinkSync(join(repo, 'node_modules'), join(copy, 'node_modules'), 'dir');
-    const file = join(copy, p.file);
-    const text = existsSync(file) ? readFileSync(file, 'utf8') : '';
-    if (text.split(p.from).length - 1 !== 1) return { run: { id: p.id, killed: false, exit: null, outputSha256: sha256('') }, out: `# planted ${p.id}: anchor not found exactly once in ${p.file}\n` };
-    writeMutatedFile(file, text.replace(p.from, p.to));
-    const r = runVerifier(copy, f.verifier);
-    const s = parseTap(r.out);
-    const killed = r.exit !== null && (r.exit !== 0 || (s !== null && s.fail > 0)) && killedByAssertion(r.raw);
-    return { run: { id: p.id, killed, exit: r.exit, outputSha256: sha256(r.out) }, out: r.out };
-  } finally {
-    rmSync(copy, { recursive: true, force: true });
+  fastCloneSync(repo, copy, { skip: DEFAULT_SKIP_COPY });
+  // The pinned dev tools stay reachable (read-only symlink, as siso-ach-mutate does): a mutant must die to an
+  // assertion, never to a missing module.
+  if (existsSync(join(repo, 'node_modules'))) symlinkSync(join(repo, 'node_modules'), join(copy, 'node_modules'), 'dir');
+  const file = join(copy, p.file);
+  const text = existsSync(file) ? readFileSync(file, 'utf8') : '';
+  const planted = text.split(p.from).length - 1 === 1;
+  if (planted) writeMutatedFile(file, text.replace(p.from, p.to));
+  return { copy, planted };
+}
+function judged(p: Planted, r: VerifierRun | null): PlantedOutput {
+  if (r === null) {
+    const run = { id: p.id, killed: false, exit: null, outputSha256: sha256('') };
+    return { run, out: `# planted ${p.id}: anchor not found exactly once in ${p.file}\n` };
   }
+  const s = parseTap(r.out);
+  const killed = r.exit !== null && (r.exit !== 0 || (s !== null && s.fail > 0)) && killedByAssertion(r.raw);
+  return { run: { id: p.id, killed, exit: r.exit, outputSha256: sha256(r.out) }, out: r.out };
+}
+function runPlanted(repo: string, f: Feature, p: Planted, opts: ProveOptions): PlantedOutput {
+  const { copy, planted } = plantedCopy(repo, p, opts);
+  try { return judged(p, planted ? runVerifier(copy, f.verifier) : null); } finally { rmSync(copy, { recursive: true, force: true }); }
+}
+async function runPlantedAsync(repo: string, f: Feature, p: Planted, opts: ProveOptions): Promise<PlantedOutput> {
+  const { copy, planted } = plantedCopy(repo, p, opts);
+  try { return judged(p, planted ? await runVerifierAsync(copy, f.verifier) : null); } finally { rmSync(copy, { recursive: true, force: true }); }
 }
 
 const receiptPath = (repo: string, id: string, dir = RECEIPT_DIR): string => join(repo, dir, `${id}.json`);
 const outputDir = (repo: string, id: string, dir = RECEIPT_DIR): string => join(repo, dir, id);
 
 /** Two green runs, every planted mutant, one witness; writes the receipt and the outputs it hashes. */
-export function mint(repo: string, f: Feature, opts: ProveOptions = {}): Receipt {
-  const before = treeOf(repo, f.paths);
+interface Ahead { readonly before: Receipt['tree']; readonly planted: readonly PlantedOutput[] }
+export function mint(repo: string, f: Feature, opts: ProveOptions = {}, ahead?: Ahead): Receipt {
+  const before = ahead?.before ?? treeOf(repo, f.paths);
   const outputs: Array<[string, string]> = [];
   const runs: RunWitness[] = [];
   for (let i = 1; i <= 2; i++) {
@@ -209,8 +223,8 @@ export function mint(repo: string, f: Feature, opts: ProveOptions = {}): Receipt
   const tree = treeOf(repo, f.paths);
   if (tree.sha256 !== before.sha256) throw new Error(`${f.id}: the verifier changed the files it covers`);
   const planted: PlantedRun[] = [];
-  for (const p of f.planted) {
-    const r = runPlanted(repo, f, p, opts);
+  for (const [i, p] of f.planted.entries()) {
+    const r = ahead?.planted[i] ?? runPlanted(repo, f, p, opts);
     outputs.push([`planted-${p.id}.tap`, r.out]);
     planted.push(r.run);
   }
@@ -222,6 +236,12 @@ export function mint(repo: string, f: Feature, opts: ProveOptions = {}): Receipt
   for (const [name, text] of outputs) writeFileSync(join(outputDir(repo, f.id, opts.receipts), name), text);
   writeFileSync(receiptPath(repo, f.id, opts.receipts), `${JSON.stringify(receipt, null, 2)}\n`);
   return receipt;
+}
+
+/** mint, with up to `jobs` planted mutants running at once, each in its own copy. The tree is read before the first copy is made. */
+async function mintAhead(repo: string, f: Feature, opts: ProveOptions, jobs: number): Promise<Receipt> {
+  const before = treeOf(repo, f.paths);
+  return mint(repo, f, opts, { before, planted: await mapBounded(f.planted, jobs, (p) => runPlantedAsync(repo, f, p, opts)) });
 }
 
 function parseSummary(v: unknown): Summary | null {
@@ -504,7 +524,7 @@ export async function main(argv: readonly string[]): Promise<number> {
   }
   const done: string[] = [], unproven: string[] = []; // failures print last: a 25-line tail (siso-check) still shows each one
   for (const f of features) {
-    if (cmd === 'mint' && (jobs === 1 || values.only !== undefined || features.length === 1)) mint(repo, f, { key, receipts, signingKey });
+    if (cmd === 'mint' && (jobs === 1 || values.only !== undefined || features.length === 1)) await mintAhead(repo, f, { key, receipts, signingKey }, jobs);
     const v = check(repo, f, { key, receipts, signingKey, publicKey, verifyLive: values['verify-live'], requireSignature: values['require-signature'], liveUnsigned: values['live-unsigned'] });
     const r = v.proven ? parseReceipt(readJsonOrNull(receiptPath(repo, f.id, receipts))) : null;
     const ed = r?.ed25519 && publicKey ? 'Ed25519-signed' : values['live-unsigned'] ? 'unsigned, re-run live' : 'unsigned (local)';

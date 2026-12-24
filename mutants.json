@@ -424,8 +424,8 @@
       "id": "M-V10",
       "invariant": "deploy.release-config",
       "file": "packages/contract/generation-fence.ts",
-      "search": "if (planGeneration <= appliedGeneration) {",
-      "replace": "if (planGeneration < appliedGeneration) {",
+      "search": "isGeneration(appliedGeneration) && planGeneration > appliedGeneration;",
+      "replace": "isGeneration(appliedGeneration) && planGeneration >= appliedGeneration;",
       "test": "node --test packages/deploy/release-gate.test.ts",
       "tier": "unit",
       "author": "bedrock planter (the future killer must be another family)"
@@ -984,7 +984,7 @@
       "id": "M-W26",
       "invariant": "dst.release-ledger",
       "file": "packages/contract/write-guard.ts",
-      "search": "      if (seen.state === 'running') return { kind: 'conflict', error: `key '${key}' is still being processed` };\n",
+      "search": "      if (this.#now() < seen.until) return { kind: 'running' };\n",
       "replace": "",
       "test": "node --test packages/dst/release-ledger-dst.test.ts packages/formal/ledger-quint.test.ts",
       "tier": "unit",
@@ -2531,6 +2531,36 @@
       "test": "node --test packages/kit/adopt.test.ts",
       "tier": "unit",
       "author": "v3.2.0 planter"
+    },
+    {
+      "id": "M-ONCE-DROP",
+      "invariant": "contract.do-once",
+      "file": "packages/contract/do-once.ts",
+      "search": "    if (state.kept === false) return lost;\n",
+      "replace": "",
+      "test": "node --test packages/contract/do-once.test.ts",
+      "tier": "unit",
+      "author": "do-once planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-ONCE-UNKEPT",
+      "invariant": "contract.do-once",
+      "file": "packages/contract/do-once.ts",
+      "search": "    return { kind: 'unkept', value, error:",
+      "replace": "    await store.drop(key, claim);\n    return { kind: 'unkept', value, error:",
+      "test": "node --test packages/contract/do-once.test.ts",
+      "tier": "unit",
+      "author": "do-once planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-ONCE-PG-TAKEOVER",
+      "invariant": "contract.do-once",
+      "file": "packages/db/once-store.ts",
+      "search": "WHERE o.answer IS NULL AND o.held_until <= clock_timestamp() AND",
+      "replace": "WHERE o.answer IS NULL AND",
+      "test": "node --test packages/db/once-store.test.ts",
+      "tier": "unit",
+      "author": "do-once planter (the future killer must be another family)"
     }
   ]
 }

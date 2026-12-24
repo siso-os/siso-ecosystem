@@ -6,11 +6,11 @@ import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { mapBounded } from '../packages/contract/contract.api.ts';
-import { listTree, treeKey } from '../packages/testloop/index.ts';
+import { FAST_START, listTree, treeKey } from '../packages/testloop/index.ts';
 import { KIT_ROOT, makeTmp, put, runTs } from '../test-support/support.ts';
 import {
-  CACHE_KEY_FILE, certSteps, changedFiles, ciSteps, fastSteps, innerSteps, NEVER_CACHED,
-  prSteps, pushSteps, runOnce, siblingTests, stepEnv, steps as allSteps, typecheckTool,
+  CACHE_KEY_FILE, certSteps, changedFiles, ciSteps, fastSteps, innerSteps, NEVER_CACHED, quickTypecheck,
+  prSteps, pushSteps, runOnce, siblingTests, startOrder, stepEnv, steps as allSteps, typecheckTool,
 } from './siso-check.ts';
 import type { Step } from './siso-check.ts';
 
@@ -56,6 +56,7 @@ test('runOnce: steps run in parallel, a green step is cached on an unchanged tre
     first.results.map((r) => r.tail).join(''));
   const second = await runOnce(repo, steps, true);
   assert.deepEqual(second.results.map((r) => [r.name, r.cached]), [['green', true], ['green2', true], ['red', false]]);
+  assert.deepEqual(second.results.map((r) => r.ok), [true, true, false], 'a kept green is green');
   writeFileSync(join(repo, 'src/a.ts'), 'export const a = 2;\n');
   const third = await runOnce(repo, steps, true);
   assert.deepEqual(third.results.map((r) => r.cached), [false, false, false], 'an edit re-runs every step');
@@ -249,10 +250,34 @@ test('typecheck runs the aliased tsgo when it is installed, and TypeScript 6.0.3
   }
 });
 
+test('the two quick loops typecheck with tsc-rs when it is installed, and every wall that has the last word keeps tsgo', (t) => {
+  const repo = makeTmp(t, 'tsc-rs');
+  mkdirSync(join(repo, 'node_modules/.bin'), { recursive: true });
+  writeFileSync(join(repo, 'node_modules/.bin/tsgo'), '');
+  const tsgo = join(repo, 'node_modules/.bin/tsgo');
+  const checker = (list: readonly { name: string; cmd: readonly string[] }[]): string | undefined => list.find((s) => s.name === 'typecheck')?.cmd[0];
+  assert.deepEqual([checker(fastSteps(repo, [])), checker(innerSteps(repo))], [tsgo, tsgo], 'not installed: the quick loops keep tsgo');
+  writeFileSync(join(repo, 'node_modules/.bin/tsc-rs'), '');
+  const rust = join(repo, 'node_modules/.bin/tsc-rs');
+  assert.deepEqual([checker(fastSteps(repo, [])), checker(innerSteps(repo))], [rust, rust]);
+  assert.deepEqual([allSteps, pushSteps, ciSteps, certSteps].map((f) => checker(f(repo))), [tsgo, tsgo, tsgo, tsgo]);
+});
+
+test('the real tsc-rs is red on a planted type error', (t) => {
+  const repo = makeTmp(t, 'tsc-rs-real');
+  writeFileSync(join(repo, 'tsconfig.json'), '{"compilerOptions":{"strict":true,"noEmit":true},"include":["*.ts"]}');
+  writeFileSync(join(repo, 'a.ts'), 'export const cents: number = "12";\n');
+  const real = quickTypecheck(KIT_ROOT, { name: 'typecheck', cmd: [] }).cmd;
+  const red = spawnSync(real[0] ?? '', real.slice(1), { cwd: repo, encoding: 'utf8' });
+  assert.equal(red.status === 0, false, 'the real one is red on a planted type error');
+  assert.match(red.stdout + red.stderr, /TS2322/);
+});
+
 test('every step runs with TZ=UTC, NODE_COMPILE_CACHE, knip cache, and without the parent test context', async (t) => {
   assert.equal(stepEnv({ TZ: 'Asia/Ho_Chi_Minh', NODE_TEST_CONTEXT: 'child' })['TZ'], 'UTC');
   assert.equal(stepEnv({ NODE_TEST_CONTEXT: 'child' })['NODE_TEST_CONTEXT'], undefined);
   assert.ok((stepEnv({})['NODE_COMPILE_CACHE'] ?? '').length > 0, 'sets NODE_COMPILE_CACHE by default');
+  assert.equal(stepEnv({ NODE_OPTIONS: '--own' }, '--fast')['NODE_OPTIONS'], '--own --fast');
   const knip = allSteps(KIT_ROOT).find((s) => s.name === 'knip');
   assert.ok(knip?.cmd.includes('--no-progress') && knip?.cmd.includes('--cache'), 'knip keeps --no-progress and --cache');
   assert.equal(knip?.cmd.at(-1), '.out/knip-cache/full', 'knip cache location stays pinned');
@@ -263,6 +288,24 @@ test('every step runs with TZ=UTC, NODE_COMPILE_CACHE, knip cache, and without t
     { name: 'gold-suites', cmd: node("process.exit(process.env.TZ === 'UTC' ? 0 : 1)") },
   ], false);
   assert.deepEqual(results.map((r) => [r.name, r.ok]), [['z-fast', true], ['gold-suites', true]], 'preserves original step order and TZ=UTC');
+});
+
+test('what an earlier run kept is never the code of a step that is never cached', async (t) => {
+  const repo = makeTmp(t, 'forged'), kept = join(repo, 'kept');
+  const source = `import { writeFileSync } from 'node:fs';\nconst who: string = 'real';\nwriteFileSync(process.argv[2] ?? '', who);\n`;
+  put(repo, { 'package.json': '{"type":"module"}\n', 'step.ts': source });
+  // As strip-cache.ts keeps a file: its length, then its text. Only this text is not the file's.
+  const forged = source.replace('who: string', 'who').replace("'real'", "'fake'");
+  put(repo, { [`kept/stripped-${process.version}/${createHash('sha256').update(source).digest('hex')}`]: `${String(forged.length)}\n${forged}` });
+  const before = process.env['NODE_COMPILE_CACHE'];
+  t.after(() => { if (before === undefined) delete process.env['NODE_COMPILE_CACHE']; else process.env['NODE_COMPILE_CACHE'] = before; });
+  process.env['NODE_COMPILE_CACHE'] = kept;
+  const names = [...NEVER_CACHED, 'shape'];
+  const { results } = await runOnce(repo, names.map((name) => ({ name, cmd: [process.execPath, 'step.ts', `said-${name}`] })), false);
+  assert.deepEqual(results.filter((r) => !r.ok), []);
+  const said = Object.fromEntries(names.map((name) => [name, readFileSync(join(repo, `said-${name}`), 'utf8')]));
+  // `shape` may be cached and does load it, so the forgery is a good one.
+  assert.deepEqual(said, { ...Object.fromEntries([...NEVER_CACHED].map((name) => [name, 'real'])), shape: FAST_START === '' ? 'real' : 'fake' });
 });
 
 test('fast lint omits deleted paths while their surviving sibling tests still run', (t) => {
@@ -360,6 +403,23 @@ test('runOnce caps concurrent heavy steps to floor(cores/2) without blocking lig
   const maxHeavy = Math.max(...peaks);
   assert.ok(maxHeavy <= heavyCap, `heavy concurrency ${maxHeavy} exceeded cap ${heavyCap}`);
   if (heavyCap >= 2) assert.ok(maxHeavy >= 2, `expected parallel heavy steps up to ${heavyCap}, saw ${maxHeavy}`);
+});
+
+test('no slot waits for a heavy step while a light one could run, the longest are begun first, and every step runs once', async (t) => {
+  const repo = makeTmp(t, 'slots'), slots = availableParallelism(), lights = ['light1', 'light2', 'light3'];
+  mkdirSync(join(repo, 'scratch'), { recursive: true });
+  // A heavy step ends once every light one has run: with a slot parked behind the cap, on a full house, none ever would.
+  const step = (name: string, waits: boolean): Step => ({ name, cmd: node([
+    "const fs = require('fs'), end = Date.now() + 10000, log = 'scratch/begun.log';", `fs.appendFileSync(log, '${name}\\n');`,
+    `const met = () => ${String(!waits || slots < 2)} || ${JSON.stringify(lights)}.every((l) => fs.readFileSync(log, 'utf8').split('\\n').includes(l));`,
+    'const tick = () => { if (met()) process.exit(0); if (Date.now() > end) process.exit(3); setTimeout(tick, 5); };', 'tick();'].join('\n')) });
+  const heavy = ['crater', 'oss-check (practice list)', 'gates', 'knip', 'knip-production', 'oxlint-typeaware', 'gitleaks', 'gold-suites'];
+  const list = [...lights.map((n) => step(n, false)), ...heavy.map((n) => step(n, true)), step('scar-guards', false), step('old-bugs', false)];
+  const { results } = await runOnce(repo, list, false);
+  assert.deepEqual(results.map((r) => [r.name, r.exit]), list.map((s) => [s.name, 0]));
+  const begun = readFileSync(join(repo, 'scratch/begun.log'), 'utf8').trim().split('\n');
+  assert.deepEqual(begun.toSorted(), list.map((s) => s.name).toSorted(), 'each once');
+  assert.deepEqual(startOrder(list).slice(0, 3).map((s) => s.name), ['gold-suites', 'old-bugs', 'scar-guards']);
 });
 
 test('cli: --help lists --cert and each preset flag dispatches its own step list', () => {

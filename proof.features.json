@@ -782,8 +782,8 @@
     {
      "id": "M-V10",
      "file": "packages/contract/generation-fence.ts",
-     "from": "if (planGeneration <= appliedGeneration) {",
-     "to": "if (planGeneration < appliedGeneration) {"
+     "from": "isGeneration(appliedGeneration) && planGeneration > appliedGeneration;",
+     "to": "isGeneration(appliedGeneration) && planGeneration >= appliedGeneration;"
     },
     {
      "id": "M-V11",
@@ -1979,7 +1979,7 @@
     {
      "id": "M-W26",
      "file": "packages/contract/write-guard.ts",
-     "from": "      if (seen.state === 'running') return { kind: 'conflict', error: `key '${key}' is still being processed` };\n",
+     "from": "      if (this.#now() < seen.until) return { kind: 'running' };\n",
      "to": ""
     }
    ]
@@ -2854,6 +2854,26 @@
      "to": "IMPROVEMENT_REL"
     }
    ]
+  },
+  {
+   "id": "contract.do-once",
+   "paths": [
+    "packages/contract/do-once.ts",
+    "packages/contract/do-once.test.ts",
+    "packages/contract/write-guard.ts",
+    "packages/db/once-store.ts",
+    "packages/db/once-store.test.ts",
+    "packages/dst/every-order.ts",
+    "test-support/once-world.ts",
+    "test-support/together.ts"
+   ],
+   "verifier": [
+    "node",
+    "--test",
+    "packages/contract/do-once.test.ts",
+    "packages/db/once-store.test.ts"
+   ],
+   "planted": []
   }
  ]
 }

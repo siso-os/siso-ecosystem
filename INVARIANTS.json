@@ -1048,7 +1048,7 @@
     {
       "id": "packs.universal-birth",
       "module": "packs",
-      "statement": "PACK_CONTRACT=1, ExO economics, horizontal physics, siso-new commit #1 birth, and unified bin/siso CLI",
+      "statement": "PACK_CONTRACT=2, ExO economics, horizontal physics, siso-new commit #1 birth, and unified bin/siso CLI",
       "harm": 1,
       "door": {
         "kind": "contract",
@@ -1089,6 +1089,18 @@
       "door": {
         "kind": "contract",
         "ref": "feature-map.json: bench.iteration-outcomes"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-09"
+    },
+    {
+      "id": "contract.do-once",
+      "module": "contract",
+      "statement": "A request sent twice, in any order with a crash, a failure or a claim that runs out, never commits a second write when its answer is kept in the write's transaction",
+      "harm": 3,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: contract.do-once"
       },
       "owner": "bedrock",
       "reviewBy": "2027-03-09"

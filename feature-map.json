@@ -1611,7 +1611,7 @@
       "id": "packs.universal-birth",
       "module": "packs",
       "kind": "invariant",
-      "title": "PACK_CONTRACT=1, ExO economics, horizontal physics, siso-new commit #1 birth, and unified bin/siso CLI",
+      "title": "PACK_CONTRACT=2, ExO economics, horizontal physics, siso-new commit #1 birth, and unified bin/siso CLI",
       "owner": "bedrock",
       "harm": 1,
       "paths": [
@@ -1696,6 +1696,30 @@
       "verifier": "node --test packages/bench/matrix.test.ts",
       "planted": [
         "M-BENCH-REVERT"
+      ]
+    },
+    {
+      "id": "contract.do-once",
+      "module": "contract",
+      "kind": "invariant",
+      "title": "A request sent twice runs once: in every order of asks, a crash, a failure and claims running out, no second write is committed with the answer in its transaction",
+      "owner": "bedrock",
+      "harm": 3,
+      "paths": [
+        "packages/contract/do-once.ts",
+        "packages/contract/do-once.test.ts",
+        "packages/contract/write-guard.ts",
+        "packages/db/once-store.ts",
+        "packages/db/once-store.test.ts",
+        "packages/dst/every-order.ts",
+        "test-support/once-world.ts",
+        "test-support/together.ts"
+      ],
+      "verifier": "node --test packages/contract/do-once.test.ts packages/db/once-store.test.ts",
+      "planted": [
+        "M-ONCE-DROP",
+        "M-ONCE-UNKEPT",
+        "M-ONCE-PG-TAKEOVER"
       ]
     }
   ]

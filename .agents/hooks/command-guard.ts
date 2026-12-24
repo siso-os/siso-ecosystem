@@ -6,7 +6,7 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statS
 import { homedir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, posix, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { normalize, scriptOf, type Cmd, type Lang, type Normalized } from './shell-normalize.ts';
+import { CARRIERS, normalize, scriptOf, type Cmd, type Lang, type Normalized } from './shell-normalize.ts';
 
 const BASH = ['live-and-secret-guard', 'generated-file-guard', 'worktree-guard', 'tamper-guard'] as const;
 export const GUARDS = [...BASH, 'bash-guard', 'stop-verify'] as const;
@@ -410,7 +410,7 @@ const CHILD_ENV = new RegExp([
 ].join('|'), 'g');
 const ENV_NAMED_CODE = /(?:process\.env|Bun\.env|os\.environ|\bENV|\bENVIRON|\$_ENV|\$_SERVER|\$ENV)\s*(?:\.\s*([A-Za-z_]\w*)|\[\s*['"]([A-Za-z_]\w*)['"]\s*\]|\{\s*['"]?([A-Za-z_]\w*)['"]?\s*\})|(?:getenv|environ\.get|Deno\.env\.get|ENV\.fetch)\s*\(\s*['"]([A-Za-z_]\w*)['"]/g;
 const LIVE_FIX = 'use DEV or a sandbox; LIVE moves only on an order through the release queue. Hosts come from gates.config.json liveHosts and $SISO_LIVE_HOSTS.';
-const SECRET_FIX = 'never read or print it; test that it is set with [ -n "$NAME" ] && echo set, reference files by path in config, or ask the user through request_secret.';
+const SECRET_FIX = 'never read or print it; test that it is set with [ -n "$NAME" ] && echo set (or grep -q "^NAME=" file), reference files by path in config, or ask the user through request_secret.';
 const LIVE_SEE = 'AGENTS.md';
 
 /** The first LIVE host `text` names (host or host:port, case-insensitive, whole host only), or null. */
@@ -428,10 +428,14 @@ const globChar = /[*?[{]/;
  *  a command argument is a path whatever it looks like. `[^s,()]*d` and `(a|b).*` are regexes; `.e*` and `{.env,x}` are globs. */
 const regexy = (t: string): boolean => /[()|\\]|^\^/.test(t) && !/[@!?*+]\(/.test(t) && !t.includes('{');
 /** Alternatives that only select by a generic data extension (`*.json`, `*.*`): they name no secret family, so the disk decides. */
-const bulkAlt = (alt: string): boolean => /^\*+\.(\*+|json|ya?ml|toml|txt|csv|xml|ini|conf|cfg|log)$/i.test(alt);
-/** A glob as a regex that matches at least what the shell matches: a bracket expression stands for any one character. */
-const globRe = (glob: string): RegExp => new RegExp(`^${glob.replace(/\[[!^]?\]?(?:\[:\w+:\]|\[([=.]).*?\1\]|[^\]])*\]/g, '\0')
-  .replace(/[.+^$()|\\{}[\]]/g, '\\$&').replace(/\*+/g, '.*').replace(/[?\0]/g, '.')}$`, 'i');
+const bulkAlt = (alt: string): boolean => /^\*+\.(\*+|json|ya?ml|toml|txt|csv|xml|ini|conf|cfg|log)\*?$/i.test(alt);
+/** A bracket expression of plain letters, digits and rising ranges of them (`[0-9]`, `[a-cX]`): it reads the same as a regex. */
+const plainSet = (m: string): boolean => /^\[(?:[0-9a-z]-[0-9a-z]|[0-9a-z])+\]$/i.test(m)
+  && [...m.matchAll(/(.)-(.)/g)].every(([, a = '', b = '']) => a <= b && [/\d/, /[a-z]/, /[A-Z]/].some((k) => k.test(a) && k.test(b)));
+/** A glob as a regex that matches at least what the shell matches: a bracket expression that is no plainSet stands for any one
+ *  character. */
+const globRe = (glob: string): RegExp => new RegExp(`^${glob.replace(/\[[!^]?\]?(?:\[:\w+:\]|\[([=.]).*?\1\]|[^\]])*\]|\*+|[?.+^$()|\\{}[\]]/g,
+  (m) => m.startsWith('*') ? '.*' : m === '?' ? '.' : m.length === 1 ? `\\${m}` : plainSet(m) ? m : '.')}$`, 'i');
 /** A glob (`**\/.env*`, `.e*`, `*.pem`, `{.env,x}`) that can match a secret file's name: the secret it would reach. */
 function secretGlob(pattern: string, bulkOk = false): string | null {
   const base = posix.basename(pattern.replace(/\/+$/, ''));
@@ -473,10 +477,64 @@ function expandGlob(abs: string): string[] | null {
  *  data glob that matches nothing has no file to print.
  *  `bulkOk`: the command only lists or counts, or this argument only narrows a search, so a generic data glob (`*.json`)
  *  prints no file that the rest of the command would not. */
-function secretArg(t: string, c: Cmd, ctx: Context, bulkOk: boolean): string | null {
+function secretArg(t: string, c: Cmd, ctx: Context, bulkOk: boolean, all: readonly Cmd[]): string | null {
   const hits = c.depth === 0 && c.globs.includes(t) ? expandGlob(absPath(t, c.cwd, ctx)) : null;
   if (hits?.length) return hits.map((h) => secretPath(h)).find((why) => why !== null) ?? null;
-  return secretPath(t, bulkOk || hits !== null) ?? substituted(t);
+  const why = secretPath(t, bulkOk || hits !== null) ?? substituted(t);
+  return why !== null && dataGlob(t) && dataClean(t, c, ctx, all) ? null : why;
+}
+
+/** Programs that read the paths they are given on this machine, from the folder they run in. Any other name (a function, a
+ *  launcher such as `box`) may read another disk, so nothing here can vouch for its arguments. */
+const LOCAL_READERS = new Set(['grep', 'egrep', 'fgrep', 'rg', 'git', 'find', 'sed', 'gsed', 'awk', 'gawk', 'cat', 'head', 'tail', 'wc', 'jq', 'yq', 'sort']);
+/** Wrappers that leave the folder, the disk and the words as they are (`sudo`, `env -C`, `xargs` and `nsenter` may not). */
+const SAME_PLACE = new Set(['timeout', 'nice', 'ionice', 'nohup', 'time', 'command', 'exec', 'caffeinate', 'nocorrect']);
+/** Options that move where git or find reads. */
+const MOVED = /^(--(git-dir|work-tree|namespace)(=|$)|-files0-from$)/;
+const LINKS = /^(--?follow|--dereference(-recursive)?|-[a-zA-Z]*[LRH][a-zA-Z]*)$/;
+
+/** Whether the disk shows that a data glob (`*.json`) reaches no secret file: every folder it can select from is read, at any
+ *  depth and by name, and none of the names it matches is a secret. False whenever that cannot be known: another machine, a path
+ *  with an unresolved part, a link to a folder, a folder that cannot be read, more than GLOB_CAP entries. The name decides then. */
+function dataClean(t: string, c: Cmd, ctx: Context, all: readonly Cmd[]): boolean {
+  if (c.remote || c.cwd.startsWith('?') || !LOCAL_READERS.has(c.name)) return false;
+  const args = c.cmd.slice(1);
+  if (all.some((x) => CARRIERS.has(x.name)) || !c.wrappers.every((w) => SAME_PLACE.has(w))) return false;
+  if (args.some((a) => MOVED.test(a)) || [...c.assigns.keys()].some((k) => k.startsWith('GIT_'))) return false;
+  // find's roots, or the folders a search walks when t is its filter (`-g '*.json'`), are operands of their own.
+  const picks = c.name === 'find' || (SEARCH.has(c.name) && args.some((a, k) => a === t && /^(-[a-zA-Z]*g|--i?glob|--include)$/.test(args[k - 1] ?? '')));
+  if (/[:$`\\]/.test(t) || t.split('/').includes('..') || (picks && args.some((a) => LINKS.test(a)))) return false;
+  const segs = t.split('/');
+  const roots = c.name === 'find' ? [] : [segs.slice(0, segs.findIndex((s) => globChar.test(s))).join('/') || (t.startsWith('/') ? '/' : '.')];
+  if (picks) {
+    const end = c.name === 'find' ? args.findIndex((a) => /^[-(!]/.test(a)) : -1;
+    const operands = (end < 0 ? args : args.slice(0, end)).filter((a) => !a.startsWith('-') && a !== t);
+    if (operands.some((a) => /\$[\w{(]|`/.test(a) || (globChar.test(a) && (c.name === 'find' || a.includes('/')) && !dataGlob(a)))) return false;
+    const there = operands.filter((a) => a !== '' && existsSync(absPath(a, c.cwd, ctx)));
+    roots.push(...(there.length ? there : ['.']));
+  }
+  const depth = Number(args[args.indexOf('-maxdepth') + 1]);
+  const names = (/^\{([^{}]*)\}$/.exec(posix.basename(t))?.[1]?.split(',') ?? [posix.basename(t)]).map(globRe);
+  let left = GLOB_CAP;
+  const walk = (dir: string, deep: number): boolean => readdirSync(dir, { withFileTypes: true }).every((d) => {
+    if (left-- <= 0) return false;
+    if (d.name === '.git' || d.name === 'node_modules') return true;
+    const file = join(dir, d.name);
+    // A link is what it points at: a file is judged by its own name too, and a folder leads out of what was read here. Only find
+    // never enters one (LINKS above), so there it counts just when its own name is picked and handed on.
+    if (d.isSymbolicLink() && statSync(file, { throwIfNoEntry: false })?.isDirectory() === true) return c.name === 'find' && !names.some((re) => re.test(d.name));
+    if (d.isDirectory()) return deep <= 1 || walk(file, deep - 1);
+    const real = d.isSymbolicLink() && existsSync(file) ? realpathSync(file) : file;
+    return !names.some((re) => re.test(d.name)) || (secretPath(file) === null && secretPath(real) === null);
+  });
+  try {
+    return roots.map((x) => absPath(x, c.cwd, ctx)).every((dir) => {
+      const st = statSync(dir, { throwIfNoEntry: false });
+      if (st === undefined) return true;
+      const real = realpathSync(dir);
+      return st.isDirectory() ? walk(real, args.includes('-maxdepth') && depth >= 1 ? depth : MAX_DEPTH) : secretPath(dir) === null && secretPath(real) === null;
+    });
+  } catch { return false; }
 }
 
 /** The arguments that only narrow a search: git's pathspecs, and the values of ripgrep's -g and grep's --include. The same
@@ -523,7 +581,7 @@ function secretPath(token: string, bulkOk = false, code = false): string | null 
     if (base === 'siso-cache-key') return 'the gate-cache signing key';
     if (/^\.dev\.vars(\.[\w-]+)?$/.test(base) && !/\.(example|sample|template)$/i.test(base)) return `the Wrangler secrets file ${base}`;
     if (/^\.(?:bash|zsh|sh|ksh|fish|python|node_repl|psql|mysql|sqlite|lesshst|rediscli)_history$|^\.history$|^fish_history$/.test(base)) return `the shell history ${base}`;
-    const sshFile = /(^|\/)\.ssh\/(?!.*\.pub$)(?!known_hosts)(?!config(\.d(\/|$)|$))(?!authorized_keys)[^/]+$/;
+    const sshFile = /(^|\/)\.ssh\/(?!.*\.pub$)(?!known_hosts)(?![\w.-]*known_hosts$)(?!config(\.d(\/|$)|$))(?!authorized_keys)[^/]+$/;
     if (/^id_(rsa|dsa|ecdsa|ed25519)(_sk)?$/.test(base) || sshFile.test(p)) return 'an SSH private key';
     if (/\.(pem|p12|pfx|key|keystore|jks|kdbx|ppk)$/i.test(base)) return `the key file ${base}`;
     if (SECRET_DIRS.test(p)) return `the credential file ${p}`;
@@ -636,6 +694,19 @@ function listOnly(c: Cmd, all: readonly Cmd[]): boolean {
   return namesMode(git ? git.args : args, git ? 'grep' : FLAG_FAMILY[c.name] ?? c.name, git !== null);
 }
 
+/** A search or `wc` that puts nothing of the files it reads in the transcript: `grep -q` prints nothing wherever it runs; one that
+ *  prints names or counts must keep them from a reader (listOnly). A list or pattern file (`-f`) can be quoted in an error, and
+ *  ripgrep's `--pre` runs a program, so neither is silent. */
+function printsNone(c: Cmd, all: readonly Cmd[]): boolean {
+  const git = c.name === 'git' ? gitArgs(c) : null;
+  const opts = git ? git.args : c.cmd.slice(1);
+  if (c.name === 'wc') return listOnly(c, all) && !opts.some((a) => a.startsWith('--f'));
+  if (git ? git.sub !== 'grep' : !/^(rg|[ef]?grep)$/.test(c.name)) return false;
+  if (opts.some((a) => /^(-[a-zA-Z]*f|--(file|pre|debug|trace))/.test(a))) return false;
+  if (!namesMode(opts, git ? 'grep' : FLAG_FAMILY[c.name] ?? c.name, git !== null)) return false;
+  return opts.some((a) => /^(-[EFGPiswxrhHnzaI]*q[EFGPiswxrhHnzaI]*|--quiet)$/.test(a)) || listOnly(c, all);
+}
+
 /** Whether a search's options ask for names, counts or an exit status only. A short cluster sets its letters through the first
  *  that takes a value, which is the rest of the cluster or else the next argument: `-ec` and `-e -l` search for c and -l, and
  *  `-Ocat` pages each matching file in cat. Options end at `--`, and git grep's at its first operand. */
@@ -678,6 +749,10 @@ function firstOperand(args: readonly string[], valued: ReadonlySet<string>, pair
 /** git listings whose operands name a remote or a pattern of refs, never a file (`git ls-remote <url> 'fix/server*'`). */
 const GIT_REF_LISTS = new Set(['ls-remote', 'for-each-ref', 'show-ref']);
 
+const FIND_NAMES = /^-(i?name|i?path|i?wholename|i?regex)$/;
+/** rsync's -e value: ssh with plain options, where -i names the key it signs in with. A ProxyCommand would run a program. */
+const SSH_WITH_KEY = /^ssh(\s+-[46CTqx]+|\s+-[ipl]\s+[^\s'"`;|&]+|\s+-o\s*(?!proxycommand|localcommand|knownhostscommand)[^\s'"`;|&]+)*\s*$/i;
+
 /** Indexes of `args` that hold no path: a shell's -c script (its commands are judged on their own), the pattern or script of a
  *  search tool (unless -e/-f/--regexp gives it), the values of -e, exclusion options and negated globs, git's ref patterns,
  *  what a commit or pull request says, and an ssh identity file (ssh reads a key, it never prints one). */
@@ -697,7 +772,10 @@ function nonPathArgs(c: Cmd, args: readonly string[], all: readonly Cmd[]): Set<
       if (is(a, /^--(regexp|expression)$/, 'e') && pure(body[k + 1] ?? '')) out.add(at + k + 1);
       else if (/^--(regexp|expression)=/.test(a) && pure(a.replace(/^[^=]*=/, ''))) out.add(at + k);
     }
-    const first = given ? -1 : firstOperand(body, valued, new Set(PAIR_FLAGS[family] ?? []));
+    // `sed -i '' 's/a/b/' f` on a Mac: the empty word is -i's suffix and the program comes after it.
+    const suffix = family === 'sed' ? body.findIndex((a, k) => a === '' && body[k - 1] === '-i') : -1;
+    const at0 = firstOperand(body.slice(suffix + 1), valued, new Set(PAIR_FLAGS[family] ?? []));
+    const first = given || at0 < 0 ? -1 : suffix + 1 + at0;
     if (first >= 0 && pure(body[first] ?? '')) out.add(at + first);
   }
   if (git && GIT_REF_LISTS.has(git.sub)) {
@@ -706,8 +784,14 @@ function nonPathArgs(c: Cmd, args: readonly string[], all: readonly Cmd[]): Set<
   const says = git ? (/^(commit|tag|merge)$/.test(git.sub) ? /^(--message|-[a-zA-Z]*m)$/ : null)
     : c.name === 'gh' && /^(pr|issue|release)$/.test(args[0] ?? '') ? /^(--(title|body|subject|notes)|-[tb])$/ : null;
   const lists = c.name === 'find' && !args.some((a) => FIND_ACTS.test(a)) && namesOnly(c, all);
+  // `find -not -path '*/.git*'` drops what it names. A second negation (`! ! -name x`, `! \\( ... \\)`) would select it again.
+  const not = (a: string | undefined): boolean => a === '!' || a === '-not';
+  const drops = c.name === 'find' && !args.some((a, k) => not(a) && (not(args[k + 1]) || args[k + 1] === '('));
   for (const [k, a] of args.entries()) {
-    if (lists && /^-(i?name|i?path|i?wholename|i?regex)$/.test(a)) out.add(k + 1);
+    if (drops && not(args[k - 1]) && FIND_NAMES.test(a)) out.add(k + 1);
+    if (c.name === 'openssl' && /^-(keyout|out)$/.test(a)) out.add(k + 1); // the file it writes
+    if (c.name === 'rsync' && /^(-[a-zA-Z]*e|--rsh)$/.test(a) && SSH_WITH_KEY.test(args[k + 1] ?? '')) out.add(k + 1);
+    if (lists && FIND_NAMES.test(a)) out.add(k + 1);
     if (EXCLUDERS.has(a) || (c.name.startsWith('fd') && a === '-E') || (/^(-g|--glob)$/.test(a) && NEGATED.test(args[k + 1] ?? ''))) out.add(k + 1);
     if (/^--(exclude|exclude-dir|ignore-pattern)=/.test(a) || NEGATED.test(a) || (SSH_FAMILY.has(c.name) && /^IdentityFile=/i.test(a))) out.add(k);
     if ((SSH_FAMILY.has(c.name) && a === '-i') || says?.test(a)) out.add(k + 1);
@@ -868,12 +952,12 @@ function liveAndSecret(p: Payload, n: Normalized | null, ctx: Context): Verdict 
     // Each word of a sed program that reads or runs (`r .env.local`, `e cat key.pem`) is a path that program can open.
     const sedWords = (FLAG_FAMILY[c.name] ?? c.name) === 'sed' ? operands.filter((t) => /\s/.test(t)).flatMap((t) => t.split(/[\s;]+/)).filter(Boolean) : [];
     const tokens = [...operands, ...sedWords, ...c.redirs.filter((r) => r.op === '<' || r.op === '<>').map((r) => r.target)];
-    const bulk = listOnly(c, n.cmds);
+    const bulk = listOnly(c, n.cmds), silent = printsNone(c, n.cmds);
     const filters = narrowing(c, args);
     for (const t of [...tokens, ...c.redirs.map((r) => r.target)]) {
-      const why = secretArg(t, c, ctx, bulk || filters.has(t));
+      const why = secretArg(t, c, ctx, bulk || filters.has(t), n.cmds);
       if (!why) continue;
-      if (why === 'a .credentials store' || (reads && tokens.includes(t))) return verdict(G, `\`${show(c)}\` reads ${why}.`, SECRET_FIX, LIVE_SEE);
+      if (why === 'a .credentials store' || (reads && !silent && tokens.includes(t))) return verdict(G, `\`${show(c)}\` reads ${why}.`, SECRET_FIX, LIVE_SEE);
     }
   }
   for (const i of n.inline) {
@@ -1047,18 +1131,6 @@ function pushDamage(c: Cmd, args: readonly string[], ctx: Context): string | nul
 /** An exact `$(mktemp ...)`: a fresh name that holds nothing of anyone's (no nested substitution or separator adds output). */
 const MKTEMP = /\$\(mktemp(?:[ \t][^()\x60;|&<>\n]*)?\)/g;
 
-/** What lets a command make `$(mktemp ...)` print something other than a fresh name: a function, alias, hash entry or
- *  loaded builtin named mktemp, an exported bash function, or any touch of PATH, BASH_ENV or ENV (the lookup itself). */
-const MKTEMP_SHADOW = new RegExp([
-  String.raw`(?:^|[\s;&|(){}])mktemp\s*\(\s*\)`, String.raw`\bfunction\s+mktemp\b`, String.raw`\b(?:alias|hash|enable)\b[^;&|\n]*\bmktemp\b`,
-  'BASH_FUNC_', String.raw`(?<!\w)(?:PATH|BASH_ENV|ENV)(?!\w)`,
-].join('|'));
-
-/** Whether the command, or a file it sources or a string it evals (either can hold anything), can swap mktemp. */
-function mktempShadowed(n: Normalized): boolean {
-  return n.texts.some((t) => MKTEMP_SHADOW.test(t)) || n.cmds.some((c) => ['source', '.', 'eval'].includes(c.name));
-}
-
 /** Whether the path glob `pat` can name the path `p`, segment by segment (`**` stands for any number of them). */
 function globNames(pat: readonly string[], p: readonly string[]): boolean {
   const [seg, ...rest] = pat;
@@ -1078,7 +1150,7 @@ function vitalHit(abs: string, ctx: Context): string | null {
   return [...above(resolve(ctx.root)), ...above(resolve(ctx.home)), join(ctx.root, '.git')].some((v) => globNames(kept, segs(v))) ? abs : null;
 }
 
-function rmDamage(c: Cmd, ctx: Context, shadowed: boolean): string | null {
+function rmDamage(c: Cmd, ctx: Context): string | null {
   const args = c.cmd.slice(1);
   if (args.includes('--no-preserve-root')) return `\`${show(c)}\` disables rm's root protection`;
   const recursive = hasFlag(args, ['--recursive'], 'rR');
@@ -1087,14 +1159,12 @@ function rmDamage(c: Cmd, ctx: Context, shadowed: boolean): string | null {
     if (t === '*' || t === '.*' || t === '/*' || t === '~/*') return `\`${show(c)}\` deletes everything under ${t}`;
     if (!recursive) continue;
     // $HOME is the guard's own home and `~+` the cwd (`~-` is unknown). A fresh mktemp name is anyone's to delete, so what is left decides: the path rm gets
-    // when mktemp fails and prints nothing ("$d/x" is /x, "$d"/* is /*), unless it climbs back out with `..`. A mktemp the
-    // same command can replace (`mktemp(){ echo "$HOME"; }`, `PATH=/x:$PATH`) prints any path, so it is no fresh name.
+    // when mktemp fails and prints nothing ("$d/x" is /x, "$d"/* is /*), unless it climbs back out with `..`.
+    // The same goes for a name that starts with text of its own (`/tmp/run/try-$(date)`): empty, it is a path nobody has.
     const t1 = expandHome(t, ctx.home).replace(/^~\+(?=\/|$)/, '.');
-    if (shadowed && t1.search(MKTEMP) !== -1) {
-      return `\`${show(c)}\` deletes ${t}, but the same command can swap mktemp for another program (a function, alias, PATH, sourced file or eval), `
-        + 'so the name may not be fresh';
-    }
-    const left = t1.replace(MKTEMP, '');
+    const fresh = t1.replace(MKTEMP, '');
+    const own = /^([^$]*[^$/])\$[({A-Za-z_]/.exec(fresh)?.[1];
+    const left = own !== undefined && !/(^|\/)\.\.(\/|$)/.test(fresh) && !existsSync(absPath(own, c.cwd, ctx)) ? own : fresh;
     if (/\$[A-Za-z_{(]|^~-(\/|$)/.test(left) || (left !== t1 && /(^|\/)\.\.(\/|$)/.test(left))) return `\`${show(c)}\` deletes ${t}, a path the guard cannot resolve (an empty variable makes it /)`;
     if (left === '') continue;
     if (left === '.' || left === '..' || left === './' || left === '../') return `\`${show(c)}\` deletes the whole working directory`;
@@ -1104,6 +1174,16 @@ function rmDamage(c: Cmd, ctx: Context, shadowed: boolean): string | null {
     if (hit) return `\`${show(c)}\` deletes ${hit}, which holds the repository or home`;
   }
   return null;
+}
+
+/** `pgrep -P 123` and `pkill -P 123` pick the children of one process, which its owner started. */
+const ofOneParent = (c: Cmd): boolean => c.cmd.some((a) => /^(--parent(=.*)?|-[a-z]*P\d*)$/.test(a));
+
+/** Whether the command looks processes up by name (`pgrep x`, `pidof x`, `ps ... | grep x`), which finds other agents' too. */
+function searchesByName(n: Normalized): boolean {
+  const names = new Set(n.cmds.map((c) => c.name));
+  return n.cmds.some((c) => (c.name === 'pgrep' && !ofOneParent(c)) || c.name === 'pidof')
+    || (names.has('ps') && ['grep', 'egrep', 'fgrep', 'rg', 'awk'].some((x) => names.has(x)));
 }
 
 function worktree(n: Normalized, ctx: Context): Verdict | null {
@@ -1123,17 +1203,18 @@ function worktree(n: Normalized, ctx: Context): Verdict | null {
         if (why) return verdict(G, `${why}.`, 'push a feature branch (git push --force-with-lease origin <your-branch> is fine) and land it through a PR.', WT_SEE);
       }
       if (g.sub === 'stash' && !['list', 'show'].includes(pos[0] ?? 'push')) return verdict(G, `\`${show(c)}\` sweeps every agent's uncommitted changes into a stash.`, `${shared} Commit your own paths on a branch instead.`, WT_SEE);
-      // A linked worktree is no proof of one session (native sub-agents share their parent's), so stage-all blocks in any checkout.
+      // A linked worktree is one lane, so everything in it is that lane's work; the checkout others share still needs names.
       const dir = c.cwd.startsWith('?') ? null : absPath('.', c.cwd, ctx);
-      if (g.sub === 'add' && (hasFlag(a, ['--all', '--update', '--no-ignore-removal'], 'Au') || everything(pos))) {
+      const ownLane = (): boolean => dir !== null && singleSession(dir, ctx);
+      if (g.sub === 'add' && (everything(pos) || (pos.length === 0 && hasFlag(a, ['--all', '--update', '--no-ignore-removal'], 'Au'))) && !ownLane()) {
         const names = dir === null ? '' : changedPaths(dir);
         const list = names ? `${names} (the paths changed here now; keep the ones you wrote)` : 'path/to/file.ts';
         return verdict(G, `\`${show(c)}\` stages every change in the checkout, including other agents' work.`,
-          `stage your own files by name: git add ${list}.`, WT_SEE);
+          `stage your own files by name: git add ${list}, or work in a worktree of your own.`, WT_SEE);
       }
-      if (g.sub === 'commit' && hasFlag(a, ['--all'], 'a')) {
+      if (g.sub === 'commit' && hasFlag(a, ['--all'], 'a') && !ownLane()) {
         return verdict(G, `\`${show(c)}\` commits every modified file, including other agents' work.`,
-          'stage your own files by name, then git commit without -a.', WT_SEE);
+          'stage your own files by name, then git commit without -a, or work in a worktree of your own.', WT_SEE);
       }
       if (g.sub === 'clean' && hasFlag(a, ['--force'], 'f') && !hasFlag(a, ['--dry-run'], 'n')) return verdict(G, `\`${show(c)}\` deletes untracked files other agents may be writing.`, 'remove your own files by name; git clean -n shows what would go.', WT_SEE);
       if ((g.sub === 'checkout' || g.sub === 'restore' || g.sub === 'switch') && (everything(pos) || (g.sub !== 'restore' && hasFlag(a, ['--force', '--discard-changes'], 'f')))) {
@@ -1143,13 +1224,14 @@ function worktree(n: Normalized, ctx: Context): Verdict | null {
       continue;
     }
     if (c.name === 'rm') {
-      const why = rmDamage(c, ctx, mktempShadowed(n));
+      const why = rmDamage(c, ctx);
       if (why) return verdict(G, `${why}.`, 'delete the specific paths you created, by name.', WT_SEE);
     }
     if (c.name === 'find' && args.includes('-delete')) {
       const roots = writeTargets(c).filter((t) => t.kind === 'delete').map((t) => absPath(t.path, c.cwd, ctx));
       if (roots.some((r) => r === '/' || ctx.root === r || ctx.root.startsWith(`${r}/`) || ctx.home === r)) return verdict(G, `\`${show(c)}\` deletes across the whole repository.`, 'scope find to your own directory.', WT_SEE);
     }
+    if (c.name === 'pkill' && ofOneParent(c)) continue;
     if (KILL_BY_NAME.has(c.name) || (c.name === 'fuser' && hasFlag(args, ['--kill'], 'k')) || (c.name === 'tmux' && args.includes('kill-server'))) {
       const away = killReach(c, ctx);
       if (away === null) continue; // every process it matches runs in this linked worktree
@@ -1157,10 +1239,12 @@ function worktree(n: Normalized, ctx: Context): Verdict | null {
         'kill the one process you started, by its PID (kill 12345). In a linked worktree only you use, pkill -f passes when every process it matches runs there.', WT_SEE);
     }
     if (c.name === 'kill') {
+      if (args[0] === '-0') continue; // it only asks whether the process runs
       const pids = positional(args, new Set(['-s', '-n', '--signal']));
       const sigFirst = args[0]?.startsWith('-') && args[0] !== '-1';
-      if (c.wrappers.includes('xargs') || args.slice(sigFirst ? 1 : 0).includes('-1') || pids.some((x) => /\$[A-Za-z_{(]/.test(x)) || (pids.length === 0 && args.includes('--'))) {
-        return verdict(G, `\`${show(c)}\` kills processes chosen by name or by every PID, which hits other agents' processes too.`, 'kill the one process you started, by its literal PID.', WT_SEE);
+      const found = c.wrappers.includes('xargs') || pids.length === 0 || pids.some((x) => /\$[A-Za-z_{(]/.test(x));
+      if (args.slice(sigFirst ? 1 : 0).includes('-1') || (found && searchesByName(n))) {
+        return verdict(G, `\`${show(c)}\` kills processes chosen by name or by every PID, which hits other agents' processes too.`, 'kill the process you started, by its PID or its PID file.', WT_SEE);
       }
     }
   }

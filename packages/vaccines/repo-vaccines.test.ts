@@ -17,13 +17,13 @@ test('runRepoVaccines executes real SCARS.json + built-in vaccines on live repo'
   assert.equal(res.ok, true, JSON.stringify(res.rows));
 });
 
-function withRepo(check: (repo: string) => void): void {
+async function withRepo(check: (repo: string) => void | Promise<void>): Promise<void> {
   const repo = mkdtempSync(join(tmpdir(), 'siso-vac-'));
-  try { check(repo); } finally { rmSync(repo, { recursive: true, force: true }); }
+  try { await check(repo); } finally { rmSync(repo, { recursive: true, force: true }); }
 }
 
-test('runRepoVaccines fails closed on empty repo or missing machineGuard', () => {
-  withRepo((repo) => {
+test('runRepoVaccines fails closed on empty repo or missing machineGuard', async () => {
+  await withRepo((repo) => {
     const empty = runRepoVaccines(repo);
     assert.equal(empty.total, 0);
     assert.equal(empty.ok, false);
@@ -38,20 +38,20 @@ test('runRepoVaccines fails closed on empty repo or missing machineGuard', () =>
   });
 });
 
-test('malformed guard paths cannot silently fall out of the executable guard set', () => {
-  withRepo((repo) => {
+test('malformed guard paths cannot silently fall out of the executable guard set', async () => {
+  await withRepo(async (repo) => {
     for (const machineGuard of ['a.test.ts ', 'a.test.ts\n', ' a.test.ts', 'a\tb.test.ts', 'a\rb.ts', 'a\nb.ts', 'a\0b.ts']) {
       const scars = [{ id: 'BAD', title: 'invalid path', machineGuard }];
       writeFileSync(join(repo, 'SCARS.json'), JSON.stringify({ schema: 'siso.scars/1', scars }));
       const loaded = loadRepoVaccines(repo);
       assert.deepEqual([loaded.malformedScars, loaded.guardPaths], [1, []], JSON.stringify(machineGuard));
-      const report = runScarGuardTests(repo);
+      const report = await runScarGuardTests(repo);
       assert.deepEqual([report.ok, report.guards, report.executed], [false, 1, 0]);
       assert.equal(report.rows[0]?.detail, 'malformed: scars[0] (BAD) has invalid machineGuard whitespace or control characters');
     }
     const scars = [{ id: 'OK', title: 'internal space', machineGuard: 'some dir/a.ts' }];
     writeFileSync(join(repo, 'SCARS.json'), JSON.stringify({ schema: 'siso.scars/1', scars }));
     assert.deepEqual(loadRepoVaccines(repo).guardPaths, ['some dir/a.ts']);
-    assert.equal(runScarGuardTests(repo).ok, true);
+    assert.equal((await runScarGuardTests(repo)).ok, true);
   });
 });

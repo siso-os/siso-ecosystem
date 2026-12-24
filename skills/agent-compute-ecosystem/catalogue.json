@@ -6,8 +6,8 @@
    "corpus/strata/13-agent-compute-and-context-physics.json": "caf27bc97d83e1ae",
    "corpus/infra/oss-physics-breakers.json": "df52b1636083d1b5",
    "corpus/infra/providers.json": "b6ebf300a53e1761",
-   "packages/radar/candidates.json": "d40e5bcc9a26ddf8",
-   "packages/radar/benchmarks.json": "460bb9f2cdd02d91",
+   "packages/radar/candidates.json": "9afb6080cc2229fc",
+   "packages/radar/benchmarks.json": "b0021c6f2f555963",
    "IMPOSSIBLE-GOALS.json": "4a07b0844e53605a"
   },
   "stratum13Atoms": 18
@@ -145,6 +145,12 @@
    "verdict": "KEEP-IN-RADAR",
    "speedup": 1.082,
    "summary": "not separated from the baseline: max(candidate) 88.96 ms >= min(b…"
+  },
+  {
+   "id": "tsc-rs-quick-loop",
+   "verdict": "PROMOTE",
+   "speedup": 3.696,
+   "summary": "speed: 3.7x median ratio >= 1.5x and max(candidate) 156.11 ms < m…"
   },
   {
    "id": "workerd-dynamic-loader",

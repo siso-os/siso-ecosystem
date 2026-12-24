@@ -590,7 +590,7 @@
         "misses": 0,
         "falsePositives": 0
       },
-      "inputsSha256": "431956df44cb5ad73f517adb2b4697b22ba387a3fb46fd0c16f63734e31e8263",
+      "inputsSha256": "b0facb9751281c861cf4fd7e6e02501dc458eaf2ce86c206e73b28857a6c822b",
       "caveats": [
         "integrated",
         "unreported dropped awaits"
@@ -711,6 +711,33 @@
       },
       "caveats": [
         "DEV/loopback only; requires an OpenAPI 3.x document."
+      ]
+    },
+    "tsc-rs-quick-loop-20261224": {
+      "id": "tsc-rs-quick-loop-20261224",
+      "candidate": "tsc-rs-quick-loop",
+      "claim": "Whole-repo typecheck of Bedrock with tsc-rs 0.9.0 takes 151.21 ms against 558.8 ms for tsgo 7.0.0-dev.20260707.2, and it is red on a planted type error.",
+      "grade": "MEASURED",
+      "provenance": "radar-run/2",
+      "source": "packages/radar/benchmarks.json#runs.tsc-rs-quick-loop",
+      "machine": "darwin/arm64, node v22.23.3, Mac mini M4 16 GB, load 3 to 5 from other agents",
+      "n": 5,
+      "verdict": "PROMOTE",
+      "multiplier": {
+        "x": 3.696,
+        "metric": "whole-repo typecheck wall time, tsc-rs vs tsgo, Bedrock tsconfig",
+        "machine": "Mac mini M4, n=5 interleaved medians"
+      },
+      "metrics": {
+        "tscRsMs": 151.21,
+        "tsgoMs": 558.8
+      },
+      "caveats": [
+        "Used by --fast and --inner only; tsgo keeps the last word in verify, --push, --ci and --cert",
+        "Default mode: --fast saved another 40 ms, not worth a second mode to trust",
+        "A second TypeScript repo (24 Dec 2026, same machine, its own command, old and new turn about, n=5 medians, load about 40): first run 7452 to 1171 ms, after an edit to a widely imported file 4669 to 1139 ms, after a small edit 1351 to 607 ms",
+        "Same answers there: 510 planted mistakes gave the same 2418 error lines as tsgo, with tsc-rs reading its kept build info each time",
+        "A third repo, 51 projects with many dependencies: tsc-rs and tsgo print the same lines in 49 and differ in 2, so tsgo keeps the last word"
       ]
     }
   },
@@ -1040,6 +1067,125 @@
         "speedup": 1.082,
         "baselineMedianMs": 88.5,
         "candidateMedianMs": 81.83,
+        "tokenCutPct": null,
+        "killRateDelta": null,
+        "falsePositives": 0,
+        "planted": {
+          "caught": 5,
+          "missed": 0,
+          "wrong-failure": 0,
+          "infra": 0
+        },
+        "cleanRuns": 5,
+        "runs": 5
+      }
+    },
+    "tsc-rs-quick-loop": {
+      "schema": "siso.radar.run/2",
+      "candidate": "tsc-rs-quick-loop",
+      "name": "tsc-rs (Theo Browne: TypeScript 7 checker in Rust) for the quick loops",
+      "bottleneck": "typecheck",
+      "physicalFloor": "loading lib.d.ts and @types/node once, about 40 ms in tsgo",
+      "machine": "darwin/arm64, node v22.23.3",
+      "runs": 5,
+      "interleaved": true,
+      "baseline": {
+        "cmd": ".out/planted/run.sh node_modules/.bin/tsgo -p tsconfig.json",
+        "wallMs": [
+          763.47,
+          1063.66,
+          558.8,
+          475.95,
+          461.99
+        ],
+        "medianMs": 558.8,
+        "exitCodes": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "outputTail": "CHECKED\n"
+      },
+      "candidateRun": {
+        "cmd": ".out/planted/run.sh node_modules/.bin/tsc-rs -p tsconfig.json",
+        "wallMs": [
+          156.11,
+          151.21,
+          148.42,
+          153.28,
+          116.75
+        ],
+        "medianMs": 151.21,
+        "exitCodes": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "outputTail": "CHECKED\n"
+      },
+      "plantedRun": {
+        "cmd": ".out/planted/run.sh node_modules/.bin/tsc-rs -p .out/planted/tsconfig.json",
+        "wallMs": [
+          17.66,
+          14.74,
+          16.95,
+          15.55,
+          15.69
+        ],
+        "medianMs": 15.69,
+        "exitCodes": [
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "outputTail": ".out/planted/bad.ts(1,14): error TS2322: Type 'string' is not assignable to type 'number'.\n"
+      },
+      "atPhysicalFloor": false,
+      "verdict": "PROMOTE",
+      "reasons": [
+        "speed: 3.7x median ratio >= 1.5x and max(candidate) 156.11 ms < min(baseline) 461.99 ms, exact permutation p = 1/252",
+        "5/5 candidate runs clean, 0 false positive(s), planted bug caught on 5/5"
+      ],
+      "separation": {
+        "separated": true,
+        "n": 5,
+        "m": 5,
+        "p": 0.003968253968253968,
+        "pFloor": 0.003968253968253968,
+        "maxCandidateMs": 156.11,
+        "minBaselineMs": 461.99
+      },
+      "gain": {
+        "speed": true,
+        "tokenCut": false,
+        "killRate": false
+      },
+      "criteria": {
+        "minRuns": 5,
+        "minSpeedup": 1.5,
+        "minTokenCutPct": 30,
+        "minKillRateDelta": 0,
+        "maxFalsePositives": 0,
+        "separation": "max(candidate) < min(baseline) over 5 interleaved A/B runs on one machine",
+        "exactP": "1 / C(2n, n) = 1/252 at n = 5 (3 against 3 only reaches 1/20)",
+        "plantedBug": "caught only by exit 1 with captured output; exit 0 is a miss; 124, 126, 127 and signals are infrastructure and never a catch",
+        "spike": {
+          "minRuns": 1,
+          "maxParkDays": 45,
+          "reviewDays": 90,
+          "rule": "Track 1 (0-to-1 capability / external OSS CLI with no incumbent): 1+ real live execution proving safety wall and real output promotes straight to ADOPT (SPIKE-PASS); Track 2 (5-run p=1/252 A/B) governs incumbent replacements and paid spend."
+        }
+      },
+      "metrics": {
+        "speedup": 3.696,
+        "baselineMedianMs": 558.8,
+        "candidateMedianMs": 151.21,
         "tokenCutPct": null,
         "killRateDelta": null,
         "falsePositives": 0,

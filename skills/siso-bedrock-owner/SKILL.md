@@ -44,6 +44,23 @@ A change to enforcement code (`PLANE_PATHS` in `packages/teeth`, minus `docs/`) 
 3. `main` tags and publishes the version by itself, from the evidence the queue made. Repos follow tags, so nothing reaches a
    client before that.
 
+## Pick it up again
+
+1. Read `GOALS/BEDROCK.md`: what it is, where it stands, and which steps still need somebody.
+2. `node bin/siso.ts release due` says what landed and is not out yet. `siso-kit-rollout status` (in `siso-os-live/bin` on the host that
+   runs it) says which repo waits for what. A repo that says `held` or `owner` needs a look first.
+3. `node bin/siso.ts ask --next` lists the questions, the weakest and most needed first, each with something to try.
+4. Try it on agents before you believe it (skill `blinded-eval`): one ticket, five agents with and five without, a scorer they never see,
+   and the rule for winning written down first. S19-057 to S19-062 in `corpus/strata/19-agents-at-work.json` show how, and what went wrong.
+5. Land it as a check with a planted mistake, or as a line on `GOALS/map/` with its proof. Then take the next one.
+
+What these trials taught, so that nobody pays twice:
+
+- Knowledge that waits to be asked for changed 1 ticket of 24. The same knowledge as a check changed 12.
+- Agents mend the examples a check shows and leave the rest. Ask for something that is one line to follow.
+- One false accusation and they stop obeying. Run a stricter check on many programs that are right before it goes out.
+- Give a judge one thing at a time, and a fake it must catch.
+
 ## Compounding loop
 
 1. **Rate before building:** score the 10 pillars from live receipts and probes on disk; work the lowest-scoring

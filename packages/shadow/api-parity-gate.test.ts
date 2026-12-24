@@ -148,20 +148,25 @@ describe('api-parity-gate', { concurrency: true }, () => {
       t.after(() => { s.closeAllConnections(); s.close() })
       return `http://127.0.0.1:${(s.address() as AddressInfo).port}`
     }
-    const [bUrl, sUrl, brokenUrl] = await Promise.all([
+    const [bUrl, sUrl, cleanUrl, brokenUrl] = await Promise.all([
       countTwin(() => { baseHits += 1 }),
       countTwin(() => { shadowHits += 1 }),
+      countTwin(() => {}), // the runs below have a server of their own: the two counts are of the replay alone
       twin(t, true),
     ])
-    const diffRes = await runSchemathesisDiff({ specPath: specFile, baseUrl: bUrl, shadowUrl: sUrl, maxExamples: 10 })
+    let cliOk = ''
+    const [diffRes, singleOk, singleBad, cliExit] = await Promise.all([
+      runSchemathesisDiff({ specPath: specFile, baseUrl: bUrl, shadowUrl: sUrl, maxExamples: 10 }),
+      runSchemathesisSingle({ specPath: singleSpecFile, url: cleanUrl, maxExamples: 10 }),
+      runSchemathesisSingle({ specPath: singleSpecFile, url: brokenUrl, maxExamples: 15 }),
+      main(['fuzz-single', singleSpecFile, cleanUrl, '--max-examples=5'], (s) => { cliOk += s }),
+    ])
     assert.equal(diffRes.exit, 0, diffRes.findings.join('\n'))
     assert.ok(baseHits > 0 && shadowHits <= baseHits, `expected 1x shadow replay: base=${baseHits}, shadow=${shadowHits}`)
 
-    const singleOk = await runSchemathesisSingle({ specPath: singleSpecFile, url: bUrl, maxExamples: 10 })
     assert.equal(singleOk.exit, 0, singleOk.findings.join('\n'))
     assert.ok(singleOk.checked > 0)
 
-    const singleBad = await runSchemathesisSingle({ specPath: singleSpecFile, url: brokenUrl, maxExamples: 15 })
     assert.equal(singleBad.exit, 1, singleBad.findings.join('\n'))
     assert.ok(singleBad.findings.length > 0)
 
@@ -173,8 +178,7 @@ describe('api-parity-gate', { concurrency: true }, () => {
     assert.equal(miss.exit, 2)
     assert.match(miss.findings[0] ?? '', /schemathesis is MISSING/)
 
-    let cliOk = ''
-    assert.equal(await main(['fuzz-single', singleSpecFile, bUrl, '--max-examples=5'], (s) => { cliOk += s }), 0, cliOk)
+    assert.equal(cliExit, 0, cliOk)
     assert.match(cliOk, /^PASS schemathesis:/)
 
     let badUsage = ''
@@ -238,20 +242,29 @@ describe('api-parity-gate', { concurrency: true }, () => {
     }
     const [cleanAuthUrl, brokenAuthUrl] = await Promise.all([mkAuthServer(false), mkAuthServer(true)])
 
+    // Four fuzz runs, each with a folder of its own, side by side; what each must say is asserted below.
+    const cleanCrash = join(dir, 'clean-crashes'), diffCrash = join(dir, 'diff-crashes'), badCrash = join(dir, 'bad-crashes')
+    let cliOut = '', diffCliOut = ''
+    const [unauth, cleanExit, diffExit, badRes] = await Promise.all([
+      runSchemathesisSingle({ specPath: specFile, url: cleanAuthUrl, maxExamples: 5 }),
+      main([
+        'fuzz-single', specFile, cleanAuthUrl, '--max-examples=5', '--stateful', `--header=Authorization:${secretTok}`, `--crash-dir=${cleanCrash}`,
+      ], (s) => { cliOut += s }),
+      main(
+        ['fuzz', specFile, cleanAuthUrl, brokenAuthUrl, '--max-examples=5', '--seed=1', `--header=Authorization:${secretTok}`, `--crash-dir=${diffCrash}`],
+        (s) => { diffCliOut += s },
+      ),
+      runSchemathesisSingle({
+        specPath: specFile, url: brokenAuthUrl, maxExamples: 5,
+        headers: [`Authorization:${secretTok}`, `Cookie: ${rawCookie}`], crashDir: badCrash,
+      }),
+    ])
+
     // Without auth header -> 401 undeclared status -> FAIL (1)
-    const unauth = await runSchemathesisSingle({ specPath: specFile, url: cleanAuthUrl, maxExamples: 5 })
     assert.equal(unauth.exit, 1, unauth.findings.join('\n'))
 
     // With auth header + stateful + crashDir on clean server -> PASS (0) and no replay file written
-    const cleanCrash = join(dir, 'clean-crashes')
-    let cliOut = ''
-    assert.equal(
-      await main([
-        'fuzz-single', specFile, cleanAuthUrl, '--max-examples=5', '--stateful', `--header=Authorization:${secretTok}`, `--crash-dir=${cleanCrash}`,
-      ], (s) => { cliOut += s }),
-      0,
-      cliOut,
-    )
+    assert.equal(cleanExit, 0, cliOut)
     assert.equal(existsSync(join(cleanCrash, 'schemathesis-replay.yaml')), false)
 
     // Unit test persistRedactedCassette across nested dirs + list/inline/literal redaction + 0600 perms
@@ -275,27 +288,13 @@ describe('api-parity-gate', { concurrency: true }, () => {
     if (process.platform !== 'win32') assert.equal(statSync(persisted).mode & 0o777, 0o600)
 
     // Differential fuzz with crashDir on broken shadow persists redacted replay cassette and reports it
-    const diffCrash = join(dir, 'diff-crashes')
-    let diffCliOut = ''
-    assert.equal(
-      await main(
-        ['fuzz', specFile, cleanAuthUrl, brokenAuthUrl, '--max-examples=5', '--seed=1', `--header=Authorization:${secretTok}`, `--crash-dir=${diffCrash}`],
-        (s) => { diffCliOut += s },
-      ),
-      1,
-      diffCliOut,
-    )
+    assert.equal(diffExit, 1, diffCliOut)
     assert.match(diffCliOut, /replay saved: .*schemathesis-replay\.yaml/)
     const diffReplay = join(diffCrash, 'schemathesis-replay.yaml')
     assert.equal(existsSync(diffReplay), true)
     assert.equal(readFileSync(diffReplay, 'utf8').includes(rawToken), false)
 
     // With auth header + crashDir on broken server -> FAIL (1), redacted replay cassette persisted at mode 0600
-    const badCrash = join(dir, 'bad-crashes')
-    const badRes = await runSchemathesisSingle({
-      specPath: specFile, url: brokenAuthUrl, maxExamples: 5,
-      headers: [`Authorization:${secretTok}`, `Cookie: ${rawCookie}`], crashDir: badCrash,
-    })
     assert.equal(badRes.exit, 1, badRes.findings.join('\n'))
     const replayFile = join(badCrash, 'schemathesis-replay.yaml')
     assert.equal(existsSync(replayFile), true, badRes.findings.join('\n'))

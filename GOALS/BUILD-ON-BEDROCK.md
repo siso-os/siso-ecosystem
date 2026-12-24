@@ -162,7 +162,7 @@ The last line matters most. A package no client runs is a draft, however clean i
 1. **Part of the foundation cannot travel yet.** Installing this repo as a package fails: Node refuses to run `.ts` files
    inside `node_modules`, so a product takes a pinned copy with `adopt`. Approvals, the ledger and permissions travel that
    way. Money and retries do not yet, and the outbox and ledger need a Postgres version, as approvals now have.
-2. **No block has a client.** In `corpus/store/starter-25-blocks.json`, 8 of 25 blocks are `built`, 2 `partial` and 15
+2. **No block has a client.** In `corpus/store/starter-25-blocks.json`, 8 of 25 blocks are `built`, 3 `partial` and 14
    `net-new`, and every `adoptedHousesCount` is 0.
 3. **There is no gate for shared code.** `siso-promote-gate` admits lint rules only.
 4. **Parts sit in several repos.** The foundation, screens and business blocks do not share one money type.

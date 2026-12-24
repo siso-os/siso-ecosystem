@@ -151,11 +151,21 @@ export function normalizedForms(line: string): string[] {
   return [...new Set(forms.map(fold))]
 }
 
+// One pass for "can any term be here at all?": the terms joined, without their word-boundary guards. A superset, so a
+// miss is a miss for every term; only a hit pays for the per-term regexes.
+const unions = new WeakMap<readonly DenyTerm[], RegExp>()
+function termsIn(forms: readonly string[], deny: readonly DenyTerm[]): DenyTerm[] {
+  let any = unions.get(deny)
+  if (any === undefined) unions.set(deny, any = new RegExp(deny.map((d) => d.re.source.replace(/^\(\?<!\[[^\]]*\]\)|\(\?!\[[^\]]*\]\)$/g, '')).join('|'), 'u'))
+  const maybe = forms.filter((f) => any.test(f))
+  return maybe.length === 0 ? [] : deny.filter((d) => maybe.some((f) => d.re.test(f)))
+}
+
 function wholeHasDeny(lines: readonly string[], deny: readonly DenyTerm[]): boolean {
   const joined = lines.map((l) => l.replace(LEAD, '')).join(' ')
-  if (normalizedForms(joined).some((f) => deny.some((d) => d.re.test(f)))) return true
+  if (termsIn(normalizedForms(joined), deny).length > 0) return true
   const rx = /(\p{L})-\s+(?=\p{L})/gu
-  return rx.test(joined) && normalizedForms(joined.replace(rx, '$1')).some((f) => deny.some((d) => d.re.test(f)))
+  return rx.test(joined) && termsIn(normalizedForms(joined.replace(rx, '$1')), deny).length > 0
 }
 
 const LEAD = /^\s*(?:\/\/+|#+|\*+|--|;+|>+|<!--)?\s*/
@@ -209,12 +219,11 @@ export function scanText(text: string, where: string, deny: readonly DenyTerm[],
     }
     if (hasR2Buckets) for (const m of line.matchAll(R2_BUCKET_LINE)) out.push({ rule: 'r2-id', where, line: ln, hint: `R2 bucket in an r2_buckets binding (${redact(m[1] ?? '')})` })
     if (denyActive) {
-      const forms = normalizedForms(line), hits = new Set(deny.filter((d) => forms.some((f) => d.re.test(f))).map((d) => d.label))
+      const hits = new Set(termsIn(normalizedForms(line), deny).map((d) => d.label))
       for (const label of hits) out.push({ rule: 'private-term', where, line: ln, hint: label })
       if (i > 0 && prev.trim() !== '' && line.trim() !== '') {
-        const joined = joinedForms(prev, line)
-        for (const d of deny) {
-          if (hits.has(d.label) || prevHits.has(d.label) || !joined.some((f) => d.re.test(f))) continue
+        for (const d of termsIn(joinedForms(prev, line), deny)) {
+          if (hits.has(d.label) || prevHits.has(d.label)) continue
           out.push({ rule: 'private-term', where, line: ln, hint: `${d.label} (split across lines)` })
         }
       }
@@ -233,7 +242,7 @@ function binaryFindings(body: Buffer, where: string, deny: readonly DenyTerm[]):
   if (deny.length === 0) return []
   const runs = body.toString('latin1').match(/[\x20-\x7e]{4,}/g) ?? []
   const hits = new Set<string>()
-  for (const r of runs) for (const d of deny) if (normalizedForms(r).some((f) => d.re.test(f))) hits.add(d.label)
+  for (const r of runs) for (const d of termsIn(normalizedForms(r), deny)) hits.add(d.label)
   return [...hits].map((label) => ({ rule: 'private-term', where: `${where} (binary strings)`, line: 0, hint: label }))
 }
 

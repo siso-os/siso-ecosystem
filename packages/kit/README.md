@@ -1,0 +1,65 @@
+# The kit
+
+`siso-kit` stamps a repo with Bedrock's checks, hooks and agent files, and keeps it in step with later versions. Run these
+from the Bedrock root.
+
+## Stamping a repo
+
+```sh
+node bin/siso-kit.ts init ../my-app --name my-app      # kit-owned files, kit.lock, MAP.md and gates.local.json
+node bin/siso-kit.ts sync ../my-app --skills ui-hub     # one AGENTS.md line per kit skill; `skill` alone lists them
+node bin/siso-kit.ts doctor ../my-app                   # every kit file byte-equal to its render, laws, gates at T3
+node bin/siso-kit.ts verify ../my-app                   # typecheck, oxlint, doctor, then the tests
+```
+
+The kit owns `gates.config.json`; the repo owns `gates.local.json`, which is merged on top and may only add or
+tighten (a key that would switch a check off is refused). The repo's map lives in its own `MAP.md`.
+
+A product repo imports the library through package doors, never deep paths:
+
+```ts
+import { lintMigration, buildFrozenLedger, parseLockList } from '@siso/ecosystem/gates';
+import { checkMatrix, pgRoleFindings, TempCluster, generateTypes } from '@siso/ecosystem/db';
+import { replay, verifyPostCompaction } from '@siso/ecosystem/harness';
+```
+
+## Kit upgrades
+
+```sh
+node bin/siso-kit-sync-safe.ts ../my-app --kit .                                  # dry run: the exact diff and new rules, 0 bytes written
+node bin/siso-kit-sync-safe.ts ../my-app --kit . --apply --verify-cmd "npm run verify" # on a PR branch; refused on main
+node bin/siso-kit-sync-safe.ts check ../my-app --kit .                            # the baseline ratchet: a new hit is red
+```
+
+A rule the upgrade introduces (an optional `kit.rules.json` in the kit) has its existing hits recorded in
+`.siso/sync-baseline.json`, which is committed and only shrinks. Every managed file is backed up first; a failed
+verify restores each one byte for byte, and `recover` finishes a restore a crash interrupted. The stamped
+`.gitignore` ignores `.siso/*` but keeps the baseline.
+
+## Migrations
+
+`migrations-forward` discovers every folder at or below a `migrations` directory, checks numbering, and lints each
+file for previous-release safety (drops, renames, `SET NOT NULL`, blocking indexes, missing timeouts). Shipped
+history can be frozen with `migrations.frozenLedger`: each file pinned by sha256 with the hits it shipped with, so
+old files stay quiet while a new hit, or an edit to a shipped file, is red.
+
+## The crucible
+
+```sh
+CRUCIBLE_REPO=/path/to/product npm run crucible
+```
+
+Runs the engine read-only on a real product checkout: each cold run inside its time budget, a second run from the
+generated baseline green, a planted `SET NOT NULL` red, and the checkout's `git status` identical before and after.
+The default preset (`test/crucible/preset.json`) holds only generic monorepo shapes; a product's own vocabulary goes
+in a private preset passed with `CRUCIBLE_CONFIG`.
+
+## Publishing
+
+```sh
+SISO_OSS_DENY_FILE=/private/deny.txt npm run oss-check
+```
+
+`siso-oss-check` scans the committed tree and every commit in history for secrets, personal paths, emails, large
+files and a deny list of private names. The deny list is never in the repo: keep it with your private notes and pass
+it by path.

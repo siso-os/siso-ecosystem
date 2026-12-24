@@ -12,6 +12,7 @@ import type { DrillReport } from './lib/drill-cli.ts';
 import type { Code } from './lib/read-code.ts';
 import { changedSince, install } from './lib/since.ts';
 import { isShop, payDrill } from './pay-drill.ts';
+import { isKeeper, repeatDrill } from './repeat-drill.ts';
 import { IN, isSite, isSiteFile, signInDrill, siteOf } from './sign-in-drill.ts';
 
 /** What a report says when the drill never got as far as trying to get in. */
@@ -63,10 +64,12 @@ async function signInHere({ root, code, tests, known, file, sure }: Repo): Promi
   }
 }
 
-export const DRILLS: Readonly<Record<'sign-in' | 'pay', Drill>> = {
+export const DRILLS: Readonly<Record<'sign-in' | 'pay' | 'repeat', Drill>> = {
   'sign-in': {
     file: 'drills/sign-in.mjs',
-    sign: /\b(?:scrypt|bcrypt|argon2|pbkdf2)(?:\b|Sync\b|js\b|id\b|_)|['"](?:better-auth|next-auth|lucia|passport|@auth\/[\w-]+)(?:\/[\w/-]+)?['"]/,
+    // The word passport alone is also a picture, or what somebody travels with: only the package of that name counts.
+    sign: new RegExp(String.raw`\b(?:scrypt|bcrypt|argon2|pbkdf2)(?:\b|Sync\b|js\b|id\b|_)|['"](?:better-auth|next-auth|lucia|@auth/[\w-]+)(?:/[\w/-]+)?['"]`
+      + String.raw`|(?:from|require\(|import)\s*['"]passport['"]`),
     does: 'keeps passwords',
     door: /['"`][\w/.-]*\/(?:log-?in|sign-?in|sign-?up|register|sessions?|accounts?)\b|['"](?:better-auth|next-auth|lucia|passport)['"/]/i,
     near: /passw|session|cookie|forgot|log-?(?:in|out)|sign-?(?:in|up|out)|forwarded-for|throttl|rate-?limit|attempts/i,
@@ -88,6 +91,18 @@ export const DRILLS: Readonly<Record<'sign-in' | 'pay', Drill>> = {
       name: 'pay-drill', kind: 'shop', example: join(EXAMPLES, 'pay-shop/drill.mjs'),
       needs: 'webhook, states { waiting, paid, cancelled }, start, order and look', is: isShop,
       drill: async (shop) => ({ results: await payDrill(shop) }),
+    }, args),
+  },
+  repeat: {
+    file: 'drills/repeat.mjs',
+    sign: /idempotency[-_]?key/i,
+    does: 'takes a request once, and nothing here sends one twice',
+    door: /idempotency[-_]?key/i,
+    near: /idempoten|dedup|request_?(?:id|key)/i,
+    run: (args) => drillCli({
+      name: 'repeat-drill', kind: 'program', example: join(EXAMPLES, 'repeat-site/drill.mjs'),
+      needs: "start: 'what you type to start it', and the functions enter, make and list", is: isKeeper,
+      drill: (keeper) => repeatDrill(keeper, process.cwd()),
     }, args),
   },
 };

@@ -312,15 +312,23 @@
      "says": "A mistake that was fixed stays on a list, with the test that keeps it away.",
      "sure": "held",
      "from": "bin/siso-bugs.ts"
+    },
+    {
+     "says": "Tell the agent that just committed a fix where the same code still stands in the other projects, and ask it to mend those too. Told so, agents mended 5 of 6 such places; untold, none of 8.",
+     "sure": "shown",
+     "from": "corpus/strata/19-agents-at-work.json#S19-064"
     }
    ],
-   "gap": "A fix made here still waits days before the other repos have it. On 22 December 2026 none of them ran the newest release.",
+   "gap": "A copy is found by its text. One that was rewritten on the way, or stands in another language, is still found by nobody.",
+   "failed": [
+    "Showing agents the list of everything we have built. They used it far more and planned no better: corpus/strata/19-agents-at-work.json#S19-063"
+   ],
    "disagree": {
     "one": "Keep everything in one repository, so that one change can cover it all: https://danluu.com/monorepo/",
     "other": "Give each product its own repository and send it the shared part: GOALS/BUILD-ON-BEDROCK.md",
     "settle": "Time the same fix from the first edit until the last product has it, done each way."
    },
-   "next": "Measure the hours from a fix here until the last product has it, and make that the number we work on."
+   "next": "Read `siso copies --score` after a week: how many of the places it named are mended. Then measure the hours from a fix to the last copy."
   }
  ]
 }

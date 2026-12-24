@@ -4,7 +4,7 @@ export type { Platform, SaltParts } from './cache.ts';
 export { affected, changedFiles, changedPaths, metadataGroup, MANIFESTS, siblingTests } from './changed.ts';
 export { classify } from './classify.ts';
 export type { Classified, Isolation } from './classify.ts';
-export { attribute, childEnv, COMPILE_CACHE, FAST_START, invoke, isolationFlag } from './exec.ts';
+export { attribute, childEnv, COMPILE_CACHE, FAST_START, invoke, isolationFlag, startFast } from './exec.ts';
 export type { FileResult, Invocation } from './exec.ts';
 export { DEFAULT_GLOBS, discover, globRx } from './glob.ts';
 export { makeGraph } from './graph.ts';

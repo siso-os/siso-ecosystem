@@ -3,7 +3,7 @@
  "stratum": 19,
  "id": "agents-at-work",
  "title": "Agents at Work: What We Have Tested About Models, Instructions, Skills, Cost and Teamwork",
- "updatedAt": "2026-12-23",
+ "updatedAt": "2026-12-24",
  "atoms": [
   {
    "id": "S19-001",
@@ -897,6 +897,69 @@
     "false positives",
     "passwords",
     "coding agents",
+    "controlled comparison"
+   ]
+  },
+  {
+   "id": "S19-061",
+   "status": "CANDIDATE",
+   "title": "Pages Made by AI Share a Skeleton; Asking for the Company's Own World Removes It, and the Design Alone Still Tells Nobody Whose Page It Is",
+   "summary": "Ask the maker to list ten things that can be seen or touched only in this company's world, and to build the page from two or three of them. That took away the stock skeleton. A list of forbidden styles brought another sameness. No wording made a page recognisable by letters, colours and layout alone.",
+   "principle": "A page is its owner's by what it shows and says. Letters, colours and layout did not carry that on their own.",
+   "physics": "Measured 23 Dec 2026: eight invented small companies (clocks, swimming lessons, funerals, ramen, a farrier, a locksmith, catering, stars), 24 pages, one small model, four judges of another family. With the plain brief all eight had one skeleton: a small label, a serif headline on the left, two rounded buttons, a drawing in a box on the right, then cards. Six of eight had a row of three equal cards, seven had rounded boxes, and five had the same title letters. With the usual public advice (forbid the common letters and colours, be bold) one had such a row, but nearly all were dark with orange, two pairs shared their title letters, and two ran off the side of a wide screen. With the company's own world none had the row, seven different title letters were used in eight, and the pages were built from a price tag, a kitchen ticket, a thermometer, a tally. One of those had overlapping lines in its heading, and two had faint text. The measure set before the start: cover all words, numbers and drawings, and let somebody say which of the eight companies it is. Two judges had 1 and 3 of 8 right for the plain brief, 1 and 1 for the forbidden list, 2 and 4 for the company's world; chance is 1. The rule asked for two more with both judges, so nothing is shown. With only the words covered the drawing gives the trade away, and a careful judge had 7 of 8 plain pages right. The other judge of those same 24 pictures had 8 of the first 9 right and 1 of the last 15, and still called itself 89% sure of them: it had lost its place. What limits it: one maker, one page for each company and way, and judges that are models.",
+   "bedrockMapping": "GOALS/map/beauty.json, beauty/sameness. GOALS/map/truth.json, truth/models-as-judges.",
+   "tags": [
+    "design",
+    "sameness",
+    "landing pages",
+    "models as judges",
+    "controlled comparison"
+   ]
+  },
+  {
+   "id": "S19-062",
+   "status": "CANDIDATE",
+   "title": "Ten Wrong Passwords From a Stranger Shut the Owner Out: 4 of 18 Sites That Stop Guessing Do It",
+   "summary": "Count wrong passwords for the account and the visitor's address together, and read that address from the last entry your own front server wrote. The connection always comes from that server, so a count that uses it is a count for the account alone: it stops the thief, and hands everybody a way to keep the owner out all day long.",
+   "principle": "A lock that anybody can turn is not a lock on the thief.",
+   "physics": "Measured 23 Dec 2026 on 24 small sites that agents built in the trials of S19-057 to S19-060. The drill sends a hundred wrong passwords for one account from one address, through a server in front as on the real internet, and asked afterwards whether another customer still gets in. It never asked that for the owner of the account. Asked now: 18 of the 24 stop the guessing, and at 4 of those 18 the owner is locked out too, with the right password and from their own address. All four took the address of the connection, which is the front server's for every visitor; three of them had counted for the account and the address, and believed that was enough. One of the four had passed every case the drill had before. The five sites that were right in the last trial are right in this as well, so the new case accuses nobody wrongly there. OWASP asks for it (ASVS 5.0, 6.1.1: limits must prevent malicious account lockout). What limits it: one model built all 24. The drill does not try many addresses that guess at one account together, and a count for the account and the address does not stop that.",
+   "bedrockMapping": "packages/truth/sign-in-drill.ts, the case `the owner`. GOALS/map/trust.json, trust/who-are-you.",
+   "tags": [
+    "sign-in",
+    "passwords",
+    "lockout",
+    "rate limits",
+    "coding agents"
+   ]
+  },
+  {
+   "id": "S19-063",
+   "status": "CANDIDATE",
+   "title": "Shown the Whole List of Our Finished Parts, Agents Used Them Far More and Planned No Better",
+   "summary": "Do not put a list of everything you own in front of an agent and count how often it uses it. Make the parts easy to find for whoever asks, and spend the time on checks that speak up by themselves.",
+   "principle": "Using what you own is not the goal. A better result is.",
+   "physics": "Measured 24 Dec 2026. Agents planned a real job in a real project, with `siso have <words>` as it is or with every finished part (26 rows, one line each, closest first, with what each part does not do) printed at its top. Nine new jobs that nobody had tuned on, two runs of each, and the rule written down first. With the list our own part was taken in 11 of 12 runs where one did the job, against 3 of 12 without, and the middle run read 17% fewer tokens (101,000 against 121,000). A judge from another family (Codex) read the plans in pairs without knowing which was which, and would rather build the one made without the list in 9 pairs, the one with it in 4, and could not choose in 5. The nine jobs before that gave 10 of 10 against 5 of 10, and the same judge 9 to 7 against the list. So the list was not shipped. What limits it: one model (Sonnet 5.6) planned and did not build, one judge, 18 pairs, and a judge who reads plans may prefer the longer one.",
+   "bedrockMapping": "sisodias/siso packages/code-hub, which still answers whoever asks it for a part. GOALS/map/form.json.",
+   "tags": [
+    "reuse",
+    "lists",
+    "controlled comparison",
+    "coding agents"
+   ]
+  },
+  {
+   "id": "S19-064",
+   "status": "CANDIDATE",
+   "title": "Told Right After the Commit Where the Same Fault Still Stands, Agents Mended It 5 of 6 Times; Untold, 0 of 8",
+   "summary": "When a fix is committed, say in the same breath where the code it replaced still stands in your other projects, and ask for it to be mended there. Do it with a step that Git runs, so that it reaches every agent. Say nothing when there is nothing left.",
+   "principle": "Whoever just mended a fault is the one who knows it. An hour later nobody does.",
+   "physics": "Measured 24 Dec 2026. In 45 days of commits in eleven of our repos, 71 other files still held the lines that a fix had replaced; read one by one, about one in four had the same fault. Then seven past fixes were given to agents again, from the commit before each, in copies of the real projects, two runs each, with the rule written down first. Without a word about copies, 0 of 8 leftovers were mended, though the reply named 3. With a note under the commit that let the agent name the place instead of mending it, 3 of 8. With a note that asks for it to be mended and committed there, 5 of 6 of those it named (the sixth agent had written it and ran out of its 20 minutes before the commit). It missed one leftover twice, because those agents had also changed the lines beside it, and that is mended in the tool since. Three of the seven fixes had only look-alikes that were right as they were: with the note, one run of six changed the code of two of them, for the same fault in a milder form, and nothing broke. It costs the second place's work: the middle run read 2.3 times the tokens. The note speaks after about one commit in twenty and takes a second or two. Two false notes were found by reading the runs: it sent an agent back to the file it had mended a minute before, on a branch that had not landed, and it named a folder nobody may edit. What limits it: one model (Sonnet 5.6), seven fixes, copies found by their text alone, so a copy that was rewritten is missed.",
+   "bedrockMapping": "sisodias/siso bin/siso_copies.py (`siso copies`, `siso copies --score`). GOALS/map/memory.json, memory/across-projects.",
+   "tags": [
+    "copies",
+    "lessons",
+    "several projects",
+    "git",
     "controlled comparison"
    ]
   }
