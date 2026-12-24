@@ -96,7 +96,7 @@ export function runCmd(
     delete childEnv['NODE_TEST_CONTEXT'];
     let child: ChildProcess;
     try {
-      const [bin, args] = spawnSpec(tellEnds(cmd));
+      const [bin, args] = spawnSpec(stopWhen ? cmd : tellEnds(cmd)); // one that stops at its first failure is never judged as a green
       child = spawn(bin, args, { cwd, env: childEnv, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
     } catch (e) {
       finish({ error: e instanceof Error ? e.message : String(e) });

@@ -30,7 +30,7 @@ function world(t: TestContext): World {
   mkdirSync(builds);
   writeFileSync(join(builds, `live-types-${MACHINE}`), PROGRAM);
   const ask = (...args: string[]): Said => {
-    const env = { ...process.env, XDG_CACHE_HOME: cache };
+    const env = { ...process.env, XDG_CACHE_HOME: cache, SISO_LIVE: '1' };
     const r = spawnSync(process.execPath, [join(root, 'bin/siso.ts'), 'types', ...args], { cwd: project, encoding: 'utf8', env });
     return { status: r.status, out: r.stdout, err: r.stderr };
   };
