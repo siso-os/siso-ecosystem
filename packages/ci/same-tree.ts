@@ -40,7 +40,8 @@ export async function provenBy(tree: string, repo: string, ask: Ask): Promise<An
     const jobs = list(await ask(`/repos/${repo}/actions/runs/${run}/jobs?filter=latest&per_page=100`), 'jobs');
     const verdicts = jobs.filter((j) => isRecord(j) && j['name'] === 'certified').map((j) => (isRecord(j) ? j['conclusion'] : null));
     if (verdicts.length === 1 && verdicts[0] === 'success') return { run, why: `run ${run} was green on exactly these files` };
-    why = `run ${run} has them, but its verdict is ${String(verdicts[0] ?? 'not there yet')}`;
+    const [verdict] = verdicts;
+    why = `run ${run} has them, but its verdict is ${typeof verdict === 'string' ? verdict : 'not there yet'}`;
   }
   return { run: null, why };
 }

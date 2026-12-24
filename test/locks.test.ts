@@ -537,6 +537,7 @@ test('the road to a merge and a tag: no step can be switched off, cut short, nar
   const plan = "        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'\n        run: node bin/siso-flywheel-fresh.ts plan";
   const same = '        run: node packages/ci/same-tree.ts --event "$GITHUB_EVENT_NAME" --certify "$CERTIFY" --github-output "$GITHUB_OUTPUT"\n';
   const proofs = "  proofs:\n    needs: [plan]\n    if: ${{ needs.plan.outputs.proven != 'true' && (github.event_name != 'push') }}\n";
+  const either = "github.event_name == 'pull_request' || github.event_name == 'merge_group'";
   const five = Array(5).fill('workflow/job-disabled').join(' '); // mutants, mutation-score, proofs, tests and the paper
   const attacks: readonly (readonly [string, string, string, string])[] = [
     ['prove a chosen few', ' --jobs 2 --shard ${{ matrix.shard }}\n', ' --jobs 2 --shard ${{ matrix.shard }} --only gates.engine\n', 'workflow/certify-gate'],
@@ -545,13 +546,13 @@ test('the road to a merge and a tag: no step can be switched off, cut short, nar
     ['say it is proven without asking', same, "        run: echo proven=true >> $GITHUB_OUTPUT\n", five],
     ['say it is proven whatever the answer', 'proven: ${{ steps.same.outputs.proven }}', "proven: 'true'", five],
     ['ask as if it were another event', same, same.replace('"$GITHUB_EVENT_NAME"', 'push'), five],
-    ['skip fast on proven files', "  fast:\n    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'\n",
-      "  fast:\n    if: ${{ needs.plan.outputs.proven != 'true' && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}\n", 'workflow/job-disabled'],
+    ['skip fast on proven files', `  fast:\n    if: ${either}\n`, `  fast:\n    if: \${{ needs.plan.outputs.proven != 'true' && (${either}) }}\n`, 'workflow/job-disabled'],
     ['switch the plan off', plan, plan.replace(/if: .*/, 'if: false'), 'workflow/job-disabled'],
     ['switch a pass-k run off', '      - name: Run pass-k shard\n', '      - name: Run pass-k shard\n        if: false\n', 'workflow/job-disabled'],
     ['switch the verdict off', '      - name: Enforce certification result\n', '      - name: Enforce certification result\n        if: false\n', 'workflow/job-disabled'],
     ['leave before the verdict', '          case "$EVENT_NAME" in\n', '          exit 0\n          case "$EVENT_NAME" in\n', 'workflow/swallowed-failure'],
-    ['switch the mutants off', "  mutants:\n    needs: [plan]\n    if: ${{ needs", '  mutants:\n    needs: [plan]\n    if: ${{ false && needs', 'workflow/job-disabled'],
+    ['switch the mutants off', "  mutants:\n    needs: [plan]\n    if: ${{ needs",
+      '  mutants:\n    needs: [plan]\n    if: ${{ false && needs', 'workflow/job-disabled'],
     ['measure one share of the mutants', '--direct --json --shard ${{ matrix.shard }}', '--direct --json --shard 1/3', 'workflow/fast-job workflow/proof-shard'],
     ['never wait for the mutation score', 'if [ "$SCORE_RESULT" != success ]', 'if [ "$SCORE_RESULT" = cancelled ]', 'workflow/certify-gate'],
     ['test one share of the suite', 'test:cold -- --shard ${{ matrix.shard }}', 'test:cold -- --shard 1/3', 'workflow/certify-gate workflow/proof-shard'],
