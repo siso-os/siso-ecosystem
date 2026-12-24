@@ -45,6 +45,7 @@ export function readTrace(text: string, run: RunShape): Recorded {
   }
   for (const k of Object.keys(run.env).toSorted()) add('V', k);
   add('V', 'the command');
+  add('V', 'the names'); // a variable that is new now was not there to be written down then
   return { inputs: [...inputs.values()], lost: [...lost] };
 }
 
@@ -62,7 +63,7 @@ function host(name: string): string | null {
 /** The state of one input now: all that the call could have learned. null when it cannot be read; then the run is not skipped. */
 export function stateOf([kind, p]: Input, run: RunShape): string | null {
   if (kind === 'H') return host(p);
-  if (kind === 'V') return p === 'the command' ? JSON.stringify(run.command) : `=${run.env[p] ?? ''}`;
+  if (kind === 'V') return p === 'the command' ? JSON.stringify(run.command) : p === 'the names' ? JSON.stringify(Object.keys(run.env).filter((k) => run.env[k] !== undefined).toSorted()) : `=${run.env[p] ?? ''}`;
   try {
     const s: Stats | undefined = (kind === 'L' ? lstatSync : statSync)(p, { throwIfNoEntry: false });
     if (s === undefined) return '-';
