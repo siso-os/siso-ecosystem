@@ -11,6 +11,9 @@ export type Counts = Record<Key, number>;
 export type HarnessVerdict = { readonly ok: boolean; readonly reason: string; readonly counts: Counts | null };
 
 const LINE = /^(?:#|ℹ) (tests|suites|pass|fail|cancelled|skipped|todo|duration_ms) (\d+(?:\.\d+)?)\s*$/gmu;
+/** The line of a test or suite that was left out. Node's summary counts no skip for a skipped `describe`: only its own line says so. In TAP,
+ *  node escapes a `#` in a name and comments out what a test prints, so neither can pass for the mark; spec prints the reason after the time. */
+const LEFT_OUT = /^ *(?:(?:not )?ok \d+ - (.*[^\\]# (?:SKIP|TODO)\b.*)|[^\w\s] (.*\([\d.]+ms\) # .+))$/mu;
 const NODE_TEST_CMD = /\bnode\b[^|;&]*\s--test\b/;
 const SISO_TEST_CMD = /\bsiso-test(?:\.ts)?(?:\s|$)/;
 const SISO_TEST_OUT = /^siso-test:\s+\d+\s+files:|"schema"\s*:\s*"siso\.test\/1"/m;
@@ -127,6 +130,8 @@ export function harnessVerdict(cmd: string, out: string): HarnessVerdict {
   for (const k of ['skipped', 'todo', 'cancelled', 'fail'] as const) {
     if (counts[k] > 0) return { ok: false, reason: `node:test summary shows ${counts[k]} ${k}: not a clean GREEN`, counts };
   }
+  const left = LEFT_OUT.exec(out);
+  if (left !== null) return { ok: false, reason: `node:test left out ${left[1] ?? left[2] ?? ''}: not a clean GREEN`, counts };
   if (counts.pass !== counts.tests) return { ok: false, reason: `node:test passed ${counts.pass} of ${counts.tests} tests`, counts };
   return { ok: true, reason: `${counts.pass}/${counts.tests} passed, 0 skipped`, counts };
 }
