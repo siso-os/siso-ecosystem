@@ -44,7 +44,7 @@ both_same (x ∷ a) (y ∷ b) c d n e =
 
 -- Lengths, and what stands at the front of two lists put together.
 len_app : (a b : List ℕ) → length (a ++ b) ≡ length a + length b
-len_app [] _ = refl
+len_app [] b = omega
 len_app (_ ∷ a) b = ap suc (len_app a b)
 
 take_front : (a b : List ℕ) → take (length a) (a ++ b) ≡ a
@@ -132,8 +132,13 @@ same_result _ _ (done _) _ = refl
 same_result before now (ask name next) same =
   ap (λ state. result_in now (next state)) (sym same.0) ∙ same_result before now (next (before name)) same.1
 
+inside : Option ℕ → ℕ
+inside None = 0
+inside (Some x) = x
+
 some_is : (a b : ℕ) → Some a ≡ Some b → a ≡ b
-some_is a b e = ap (λ o. get_or o 0) e
+unfolding inside
+some_is a b e = ap inside e
 
 -- The first byte is 1 only for a run that ended with 0 and of which nothing was lost.
 passed : (exit : ℕ) (lost : Bool) → flag exit lost ≡ 1 → (exit ≡ 0) × (lost ≡ false)
