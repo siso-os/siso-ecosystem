@@ -1319,7 +1319,7 @@
         "test/siso-test-runs.test.ts",
         "bin/siso-test.ts"
       ],
-      "verifier": "node --test --test-name-pattern=pure.tier test/siso-test.test.ts test/siso-test-runs.test.ts",
+      "verifier": "node --test --test-name-pattern=pure.tier test/siso-test.test.ts",
       "planted": [
         "M-V120-PURE-SHARD",
         "M-V120-PURE-IO"

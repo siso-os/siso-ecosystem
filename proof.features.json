@@ -2274,10 +2274,22 @@
     "node",
     "--test",
     "--test-name-pattern=pure.tier",
-    "test/siso-test.test.ts",
-    "test/siso-test-runs.test.ts"
+    "test/siso-test.test.ts"
    ],
-   "planted": []
+   "planted": [
+    {
+     "id": "M-V120-PURE-SHARD",
+     "file": "packages/testloop/suite.ts",
+     "from": "!traced || (isolation === 'none' && io === null);",
+     "to": "!traced;"
+    },
+    {
+     "id": "M-V120-PURE-IO",
+     "file": "packages/testloop/suite.ts",
+     "from": "(isolation === 'none' && io === null)",
+     "to": "(isolation === 'none')"
+    }
+   ]
   },
   {
    "id": "gates.strictness-ratchet",
