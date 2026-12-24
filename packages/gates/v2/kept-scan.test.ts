@@ -85,7 +85,8 @@ test('kept: only an answer about a file that was read, and that still holds what
   const next = ask();
   assert.deepEqual(next.scan.asks.map((a) => a.path), ['b', 'c', 'd', 'e']);
   const all = next.all(new Map([['b', { path: 'b' }]]));
-  assert.deepEqual(all, new Map([['b', { path: 'b' }], ['a', { path: 'a', bytes: 7 }], ['f', { path: 'f', bytes: 7 }]]), 'what v2 has to say of a file it keeps itself');
+  const own = (path: string): [string, Said] => [path, { path, bytes: 7 }];
+  assert.deepEqual(all, new Map([['b', { path: 'b' }], own('a'), own('f')]), 'what v2 has to say of a file it keeps itself');
   text.set('a', '2');
   assert.equal(ask().scan.asks.length, 5);
 });
