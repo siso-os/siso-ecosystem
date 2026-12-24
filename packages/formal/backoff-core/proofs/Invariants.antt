@@ -1,0 +1,17 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.backoff.crate.given use ceiling-given, main-given
+from Rattle.backoff.specs use doubled, lower_of
+from RattleGenerated.Prelude use length, ◌-◌, ◌≤◌
+
+abbrev pub ceiling {𝓁} : ceiling-given {𝓁, _}
+ceiling = record {
+  loop-i = λ now. (now.i ≤ now.attempt) × lower_of now.most now.cap (doubled now.base now.i);
+  loop-i-measure = λ now. now.attempt - now.i;
+}
+
+abbrev pub main {𝓁} : main-given {𝓁, _}
+main = record {
+  loop-at = λ now. now.at ≤ length now.bytes;
+}
