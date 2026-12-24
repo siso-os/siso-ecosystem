@@ -50,7 +50,11 @@ export interface Race {
   readonly hidden?: number;
   readonly edits?: number;
 }
-export interface Settings { readonly folder: string; readonly seed: number; readonly rounds?: number; readonly say?: (line: string) => void }
+export interface Settings {
+  readonly folder: string; readonly seed: number; readonly rounds?: number; readonly say?: (line: string) => void;
+  /** What runs a program and says what it cost, and what copies the tree. A test may do both itself; a server is always started for real. */
+  readonly run?: typeof run; readonly copy?: (from: string, to: string) => void;
+}
 export interface Report {
   readonly race: string;
   readonly at: string;
@@ -77,6 +81,7 @@ interface Entrant {
   readonly tree: string;
   readonly serve: (() => Promise<void>) | null;
   readonly freeErrors: boolean;
+  readonly run: typeof run;
 }
 interface Said { readonly answers: readonly Answer[]; readonly runs: readonly Ran[]; readonly left: Left }
 interface Timed {
@@ -87,14 +92,14 @@ interface Timed {
  *  looks at the files it left when all have run. */
 async function ask(e: Entrant, cases: readonly Case[], pristine: string | null, limitMs = 120_000): Promise<Said> {
   if (pristine === null) {
-    const r = await run(e.cmd, { cwd: e.tree, input: cases.map((c) => `${text(c)}\n`).join(''), limitMs }), lines = r.stdout.split('\n');
+    const r = await e.run(e.cmd, { cwd: e.tree, input: cases.map((c) => `${text(c)}\n`).join(''), limitMs }), lines = r.stdout.split('\n');
     const answers = cases.map((_, i) => ({ code: r.code, out: lines[i] ?? '(no answer)', err: r.code === 0 ? '' : r.stderr }));
     return { runs: [r], left: new Map(), answers };
   }
   const before = look(e.tree), runs: Ran[] = [], clean = (s: string): string => s.replaceAll(e.tree, '<tree>');
   for (const c of cases) {
     const fed = c.map((a) => field(a, 'stdin')).find((v) => typeof v === 'string') ?? '';
-    runs.push(await run([...e.cmd, ...c.filter((a) => typeof a !== 'object').map(String)], { cwd: e.tree, input: fed, limitMs }));
+    runs.push(await e.run([...e.cmd, ...c.filter((a) => typeof a !== 'object').map(String)], { cwd: e.tree, input: fed, limitMs }));
   }
   const errors = (s: string): string => (e.freeErrors ? (s.trim() ? '(some errors)' : '') : clean(s));
   return { runs, answers: runs.map((r) => ({ code: r.code, out: clean(r.stdout), err: errors(r.stderr) })), left: leftBehind(e.tree, before, pristine) };
@@ -117,15 +122,16 @@ async function hold(spec: Race, set: Settings, folder: string, here: string, sto
   if (!Number.isInteger(rounds) || rounds < 1) throw new Error('race: rounds is a whole number, 1 or more');
   const clone = (name: string): string => {
     const dir = join(here, name);
-    mkdirSync(dir); fastCloneSync(resolve(folder, spec.tree ?? '.'), dir);
+    mkdirSync(dir); (set.copy ?? fastCloneSync)(resolve(folder, spec.tree ?? '.'), dir);
     return dir;
   };
   const words = (cmd: readonly string[]): string[] => cmd.map((w) => w.replaceAll('<race>', here).replaceAll('<folder>', folder));
   const enter = async (name: string, v: TsFunction | Rival, tree: string): Promise<Entrant> => {
-    const freeErrors = spec.freeErrors !== undefined;
-    if (isFunction(v)) return { name, tree, freeErrors, serve: null, cmd: [process.execPath, '--permission', '--allow-fs-read=*', SERVE, v.file, v.fn] };
+    const freeErrors = spec.freeErrors !== undefined, go = set.run ?? run;
+    if (isFunction(v)) return { name, tree, freeErrors, run: go, serve: null,
+      cmd: [process.execPath, '--permission', '--allow-fs-read=*', SERVE, v.file, v.fn] };
     for (const b of v.build ?? []) {
-      const made = await run(b, { cwd: folder });
+      const made = await go(b, { cwd: folder });
       if (made.code !== 0) throw new Error(`race: ${name} did not build: ${made.stderr.slice(0, 600)}`);
     }
     const s = v.server, serve = s ? async (): Promise<void> => {
@@ -133,7 +139,7 @@ async function hold(spec: Race, set: Settings, folder: string, here: string, sto
       stops.set(name, await start(words(s.run), s.ready, tree, join(here, `${name}.log`)));
     } : null;
     await serve?.();
-    return { name, tree, freeErrors, serve, cmd: words(v.run) };
+    return { name, tree, freeErrors, run: go, serve, cmd: words(v.run) };
   };
   const today = await enter('today', spec.today, clone('today')), pristine = lines ? null : clone('pristine');
   const rivals = await mapBounded(Object.entries(spec.rivals), SIDE, ([name, v]) => enter(name, v, lines ? folder : clone(name)));
