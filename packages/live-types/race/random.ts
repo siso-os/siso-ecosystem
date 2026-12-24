@@ -130,7 +130,7 @@ const lanes: Lane[] = trees.map((tree) => ({ tree, files: [], hubs: [], open: ne
 let done = 0, broken = 0, different = 0, compared = 0;
 const say = (row: Record<string, unknown>): void => { process.stdout.write(`${JSON.stringify(row)}\n`); };
 /** Microsoft's answer for the lane, and ours for all of them. */
-async function compare(lane: Lane, row: Record<string, unknown>, text: string | null): Promise<void> {
+async function compare(lane: Lane, row: Record<string, unknown>, text: string | null = null): Promise<void> {
   await go(lane);
   const mine = await checker.errors(), want = errorsIn((await compiler(MS, lane.tree)).out);
   const extra = mine.filter((e) => !want.includes(e)), lost = want.filter((e) => !mine.includes(e)), same = extra.length + lost.length === 0;
@@ -153,7 +153,7 @@ for (const lane of lanes) {
   if (lanes.length > 1) lane.want = (await checker.errors()).join('\n');
   if (lanes.length > 1) say({ tree: basename(lane.tree), line });
 }
-if (lanes.length > 1) for (const lane of lanes) await compare(lane, { kind: 'as it is', line: basename(lane.tree) }, null);
+if (lanes.length > 1) for (const lane of lanes) await compare(lane, { kind: 'as it is', line: basename(lane.tree) });
 const heads = lanes.length > 1 ? await mapBounded(trees, 4, (tree) => git(tree, 'rev-parse', 'HEAD')) : [];
 const clean = new Map(lanes.map((l) => [l, l.want]));
 const undo = async (lane: Lane): Promise<void> => {
@@ -166,10 +166,9 @@ const undo = async (lane: Lane): Promise<void> => {
 };
 async function turn(lane: Lane, kind: string): Promise<boolean> {
   if (kind === AGAIN) {
-    await go(lane);
     await checker.ask(`drop ${lane.tree}`);
     at = undefined;
-    await compare(lane, { kind, tree: basename(lane.tree), line: (await go(lane)).trim() }, null);
+    await compare(lane, { kind, tree: basename(lane.tree), line: (await go(lane)).trim() });
     return true;
   }
   if (kind === SWITCH) {
@@ -180,7 +179,7 @@ async function turn(lane: Lane, kind: string): Promise<boolean> {
     const files = (await git(lane.tree, 'diff', '--name-only', '--no-renames', from, to)).split('\n').filter((f) => /\.(?:[cm]?tsx?|json)$/.test(f));
     const line = (await checker.ask(`edit ${files.join(' ')}`)).trim();
     await look(lane);
-    await compare(lane, { kind, tree: basename(lane.tree), files: files.length, line }, null);
+    await compare(lane, { kind, tree: basename(lane.tree), files: files.length, line });
     clean.set(lane, lane.want);
     return true;
   }

@@ -1,7 +1,7 @@
 // The races are the referee, so they are tried too: with a checker that is right they pass, step by step, and one missing error fails them.
 // A tiny project; Microsoft's compiler also does the stand-in's checking (fixtures/stand-in.cjs).
 import assert from 'node:assert/strict';
-import { chmodSync, copyFileSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test, type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -99,6 +99,62 @@ ok  it does not start on a machine without room: exit 75 | live-types: no room
 all ok
 `.trim().split('\n');
 
+/** How often the race asked the stand-in each kind of question. One too many or too few is another race. */
+function questions(program: string): Record<string, number> {
+  const count: Record<string, number> = {};
+  for (const q of readFileSync(join(program, '../asked'), 'utf8').trim().split('\n')) count[q] = (count[q] ?? 0) + 1;
+  return count;
+}
+const ASKED = { at: 55, errors: 72, edit: 33, drop: 4, quit: 1 };
+
+/** The door's steps when there is a second tree, which has an error of its own at rest. */
+const BOTH = `
+ok  two trees: tree 1: exit 0, 0 errors
+ok  two trees: tree 2: exit 2, 1 errors
+ok  the same path, other text: tree 1: exit 2, 1 errors
+ok  the same path, other text: tree 2: exit 2, 1 errors
+ok  12 ask at once, half in each tree
+ok  the texts change places: tree 1: exit 0, 0 errors
+ok  the texts change places: tree 2: exit 2, 2 errors
+ok  60 files at once in each, as a branch switch writes them: tree 1: exit 2, 7 errors
+ok  60 files at once in each, as a branch switch writes them: tree 2: exit 2, 11 errors
+ok  a tree is removed while it is asked, and never gets the answer of tree 1
+ok  the other tree goes on: exit 2, 7 errors
+ok  it comes back: tree 1: exit 2, 7 errors
+ok  it comes back: tree 2: exit 2, 11 errors
+ok  and all of it goes: tree 1: exit 0, 0 errors
+ok  and all of it goes: tree 2: exit 2, 1 errors
+ok  all in one program
+`.trim().split('\n');
+/** Seed 3 on the two trees: the tree, its errors after the edit, and the edit. */
+const ROWS = `
+tree 3 export taken away: src/one.ts
+tree-2 1 type: optional member added: src/one.ts
+tree 1 signature: parameter added: src/one.ts
+tree 1 export renamed: src/one.ts
+tree-2 0 branch switch
+tree-2 1 import: added: src/one.ts
+tree 0 forgotten and asked again
+tree-2 1 forgotten and asked again
+tree-2 1 export added: src/one.ts
+tree 1 signature: parameter added: src/one.ts
+tree 1 signature: parameter added: src/one.ts
+tree-2 0 export added: src/one.ts
+tree-2 1 branch switch
+tree 1 file created: src/live-new-519711.ts
+tree-2 1 forgotten and asked again
+tree 1 branch switch
+tree 1 file created: src/live-new-573624.ts
+tree-2 0 branch switch
+tree 2 inferred: value changed: src/two.ts
+tree-2 0 forgotten and asked again
+tree-2 1 import: added: src/two.ts
+tree 2 export taken away: src/two.ts
+tree-2 1 export added: src/three.ts
+tree-2 1 branch switch
+tree 0 branch switch
+`.trim().split('\n');
+
 describe('the races', { concurrency: true }, () => {
   test('door: every step is taken, and a right checker passes', async (t) => {
     const r = await race(DOOR, t, 'honest');
@@ -114,11 +170,17 @@ describe('the races', { concurrency: true }, () => {
   });
 
   test('random: the same seed makes the same edits; a right checker passes and one that leaves out an error does not', async (t) => {
-    const go = (name: Name): Promise<Run> => race(RANDOM, t, name, '7', '12');
+    let asked: Record<string, number> = {};
+    const go = async (name: Name): Promise<Run> => {
+      const { program, tree } = world(t, name), r = await run(process.execPath, [RANDOM, program, tree, '7', '12'], tree, { MS });
+      if (name === 'honest') asked = questions(program);
+      return r;
+    };
     const [right, wrong] = await Promise.all([go('honest'), go('liar')]);
     assert.equal(right.code, 0, right.out + right.err);
     assert.match(right.out, /^ready\n(?:\{"kind":"[^"]+","file":"[^"]+","errors":\d+,"same":true,"line":"done 1\.5 ms"\}\n){12}seed 7: /);
     assert.match(right.out, /\nseed 7: 12 edits, \d+ with errors, 0 different; median 1\.5 ms, p90 1\.5, slowest 1\.5\n$/);
+    assert.deepEqual(asked, { at: 1, errors: 21, edit: 22, quit: 1 });
     assert.equal(wrong.code, 1);
     const kinds = (r: Run): string[] => [...r.out.matchAll(/"kind":"([^"]+)","file":"([^"]+)","errors":(\d+)/g)].map((m) => m.slice(1).join(' '));
     assert.deepEqual(kinds(wrong), kinds(right));
@@ -134,9 +196,11 @@ describe('the races', { concurrency: true }, () => {
       const r = await run('git', ['-C', tree, '-c', 'user.name=race', '-c', 'user.email=race@localhost', ...args], tree);
       assert.equal(r.code, 0, r.err);
     };
+    put(tree, { 'src/old.ts': "export const old: number = 'gone in the next commit';\n" });
     await git('init', '-q');
     await git('add', '.');
     await git('commit', '-qm', 'one');
+    rmSync(join(tree, 'src/old.ts'));
     put(tree, { 'src/three.ts': "import { last } from './two.ts';\nexport const three: number = last.length;\n" });
     await git('add', '.');
     await git('commit', '-qm', 'two');
@@ -149,22 +213,26 @@ describe('the races', { concurrency: true }, () => {
       const { program, tree, second } = await twoTrees(t, name);
       return run(process.execPath, [DOOR, program, tree, second], tree, { MS });
     };
+    let asked: Record<string, number> = {};
     const random = async (name: Name): Promise<Run> => {
       const { program, tree, second } = await twoTrees(t, name);
-      return run(process.execPath, [RANDOM, program, `${tree},${second}`, '3', '25'], tree, { MS });
+      const r = await run(process.execPath, [RANDOM, program, `${tree},${second}`, '3', '25'], tree, { MS });
+      if (name === 'honest') asked = questions(program);
+      return r;
     };
     const [door1, door2, random1, random2] = await Promise.all([door('honest'), door('mixer'), random('honest'), random('mixer')]);
     assert.equal(door1.code, 0, door1.out + door1.err);
-    assert.match(door1.out, /ok {2}the texts change places: tree 2: \d+ ms, exit 2, 1 errors\n/);
-    assert.match(door1.out, /ok {2}12 ask at once, half in each tree\n/);
-    assert.match(door1.out, /ok {2}a tree is removed while it is asked, and never gets the answer of tree 1/);
+    const steps = door1.out.trim().split('\n').map((l) => l.replace(/: \d+ ms,/, ':').replace(/(answer of tree 1): exit .*/, '$1'));
+    const from = STEPS.indexOf('ok  after it was killed: exit 0, 0 errors');
+    assert.deepEqual(steps, [...STEPS.slice(0, from), ...BOTH, ...STEPS.slice(from)]);
     assert.equal(door2.code, 1);
     assert.match(door2.out, /BAD the same path, other text: tree 2/);
     assert.match(door2.out, /BAD 12 ask at once/);
     assert.equal(random1.code, 0, random1.out + random1.err);
-    assert.match(random1.out, /"kind":"branch switch"/);
-    assert.match(random1.out, /"kind":"forgotten and asked again"/);
-    assert.match(random1.out, /, 0 different of \d+ answers from 2 trees; /);
+    const rows = [...random1.out.matchAll(/"kind":"([^"]+)","tree":"([^"]+)"(?:,"file":"([^"]+)")?(?:,"files":2)?,"errors":(\d+),"same":true/g)];
+    assert.deepEqual(rows.map(([, kind = '', tree = '', file, errors = '']) => `${tree} ${errors} ${kind}${file === undefined ? '' : `: ${file}`}`), ROWS);
+    assert.match(random1.out, /\nseed 3: 25 edits, 20 with errors, 0 different of 54 answers from 2 trees; /);
+    assert.deepEqual(asked, ASKED);
     assert.equal(random2.code, 1);
     assert.match(random2.out, /"kind":"another tree changed its answer"/);
   });

@@ -52,8 +52,10 @@ async function twoTrees(): Promise<void> {
   put('live-e/x.ts', 'export const x = 1;\n', second);
   put('live-e/y.ts', "import { x } from './x.ts';\nexport const y: number = x;\n", second);
   await both('the same path, other text');
+  const alone = [await ask(), await ask({}, second)];
   const mixed = await mapBounded(Array.from({ length: 12 }, (_, i) => i % 2), 12, async (i) => ({ i, r: await ask({}, i ? second : tree) }));
-  check(mixed.every(({ i, r }) => r.code === (i ? 0 : 2) && r.out.includes('live-e/y.ts') === (i === 0)), '12 ask at once, half in each tree');
+  const right = mixed.every(({ i, r }) => r.code !== CANNOT && r.out === alone[i]?.out && r.out.includes('live-e/y.ts') === (i === 0));
+  check(right, '12 ask at once, half in each tree');
   put('live-e/x.ts', 'export const x = 1;\n');
   put('live-e/x.ts', "export const x = 'text';\n", second);
   await both('the texts change places');
