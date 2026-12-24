@@ -4,13 +4,13 @@ import { generateKeyPairSync, sign as edSign } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { sha256 } from '../packages/contract/contract.api.ts';
 import { SIGNER_FILE } from '../packages/teeth/index.ts';
 import {
-  buildRunRecord, computePlaneSha256, computePlaneSha256At,
-  flywheelWitness, main, planCertification, RUN_INPUTS, verifyArtifact,
+  buildRunRecord, certifiedBy, computePlaneSha256, computePlaneSha256At,
+  flywheelWitness, main, planCertification, planGroup, queueRule, ruleStands, RUN_INPUTS, verifyArtifact, waitForReleases,
 } from './siso-flywheel-fresh.ts';
 
 const ID = ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false'];
@@ -79,7 +79,7 @@ test('computePlaneSha256At matches worktree computePlaneSha256 and skips symlink
   assert.notEqual(computePlaneSha256(dir), expected);
 });
 
-test('planCertification: a change without a version merges and is certified by the next release; a bump certifies; a tagged version is blocked', (t) => {
+test('planCertification: a change without a version merges and is certified by the next release; a bump certifies; a tagged version is blocked', async (t) => {
   const { dir, sha: base } = makeRepo(t, '1.0.0');
   git(dir, 'tag', 'v1.0.0', base);
 
@@ -112,7 +112,7 @@ test('planCertification: a change without a version merges and is certified by t
   assert.match(taken.reason, /v1\.0\.2 is already tagged/);
 
   const outFile = join(dir, 'gh-out');
-  assert.equal(main(['plan', '--repo', dir, '--base', base, '--head', planeAndBump.sha, '--github-output', outFile]), 0);
+  assert.equal(await main(['plan', '--repo', dir, '--base', base, '--head', planeAndBump.sha, '--github-output', outFile]), 0);
   assert.match(readFileSync(outFile, 'utf8'), /^certify=true$/m);
   assert.match(readFileSync(outFile, 'utf8'), /^blocked=false$/m);
 });
@@ -131,10 +131,10 @@ test('a release that lands on main while a change is open is not the change’s 
   assert.deepEqual([plan.blocked, plan.versionChanged, plan.planeChanged], [false, false, false]);
   assert.match(planCertification(dir, opened).reason, /already tagged/, 'the old question blamed the change');
   const workflow = readFileSync(new URL('../.github/workflows/verify.yml', import.meta.url), 'utf8');
-  assert.deepEqual([...new Set(workflow.match(/(?<=DIFF_BASE: )\$\{\{[^}]*\}\}/g))], ["${{ github.event.merge_group.base_sha || 'HEAD^1' }}"]);
+  assert.deepEqual([...new Set(workflow.match(/(?<=DIFF_BASE: )\$\{\{[^}]*\}\}/g))], ["${{ github.event.merge_group.base_sha || 'HEAD^1' }}", '${{ needs.plan.outputs.base }}']);
 });
 
-test('buildRunRecord and verifyArtifact: valid passes; wrong sha, tampered record/receipt, blocked, plane or sig fail', (t) => {
+test('buildRunRecord and verifyArtifact: valid passes; wrong sha, tampered record/receipt, blocked, plane or sig fail', async (t) => {
   const { dir, sha, tree } = makeRepo(t, '2.0.0');
   const certDir = mkdtempSync(join(tmpdir(), 'siso-cert-out-'));
   t.after(() => rmSync(certDir, { recursive: true, force: true }));
@@ -152,7 +152,7 @@ test('buildRunRecord and verifyArtifact: valid passes; wrong sha, tampered recor
   writeFileSync(built.outFile, `${JSON.stringify(built.record, null, 2)}\n`);
   writeFileSync(join(certDir, 'certify', 'head-sha.txt'), `${sha}\n`);
   assert.deepEqual(verifyArtifact({ repo: dir, certDir, sha }), []);
-  assert.equal(main(['verify-artifact', '--repo', dir, '--dir', certDir, '--sha', sha]), 0);
+  assert.equal(await main(['verify-artifact', '--repo', dir, '--dir', certDir, '--sha', sha]), 0);
 
   // Mutants count mismatch refused (checked while HEAD is still sha)
   const shortDir = mkdtempSync(join(tmpdir(), 'siso-cert-short-'));
@@ -188,7 +188,7 @@ test('buildRunRecord and verifyArtifact: valid passes; wrong sha, tampered recor
   writeFileSync(built.outFile, `${JSON.stringify(built.record, null, 2)}\n`);
   writeFileSync(join(certDir, 'receipts', 'audit.json'), '{"tier":"T0"}\n');
   assert.match(verifyArtifact({ repo: dir, certDir, sha }).join('\n'), /audit\.json sha256 mismatch/);
-  assert.equal(main(['verify-artifact', '--repo', dir, '--dir', certDir, '--sha', sha]), 1);
+  assert.equal(await main(['verify-artifact', '--repo', dir, '--dir', certDir, '--sha', sha]), 1);
 });
 
 test('verifyArtifact checks Ed25519 signature when required or present', (t) => {
@@ -232,11 +232,11 @@ test('plan, run as the merge queue runs it, compares with the point the branch l
   const bump = plan(commit(dir, 'version only').sha, base);
   assert.deepEqual(bump.printed, {
     certify: true, blocked: false, planeChanged: false, versionChanged: true, alreadyTagged: false,
-    version: '1.0.1', reason: 'version 1.0.0 -> 1.0.1', fix: '',
+    version: '1.0.1', reason: 'version 1.0.0 -> 1.0.1', fix: '', base, releasesAhead: [], rule: '',
   });
   assert.deepEqual(bump.given, {
     certify: 'true', blocked: 'false', plane_changed: 'false', version_changed: 'true', already_tagged: 'false',
-    version: '1.0.1', reason: 'version 1.0.0 -> 1.0.1', fix: '',
+    version: '1.0.1', reason: 'version 1.0.0 -> 1.0.1', fix: '', base, releases_ahead: '', rule: '',
   });
   write(dir, 'packages/teeth/rule.ts', 'export const RULE = 2;\n');
   assert.equal(plan(commit(dir, 'and the plane').sha, base).given['reason'], 'enforcement plane changed; version 1.0.0 -> 1.0.1');
@@ -280,7 +280,7 @@ test('record then verify-artifact, run as the workflow runs them, and every refu
   assert.equal(JSON.parse(readFileSync(runFile, 'utf8')).state, 'blocked');
 
   const refusals: readonly (readonly [string[], RegExp])[] = [
-    [[], /^usage: siso-flywheel-fresh\.ts <plan\|record\|verify-artifact>/],
+    [[], /^usage: siso-flywheel-fresh\.ts <plan\|releases-ahead\|record\|verify-artifact>/],
     [['plan', '--repo', dir], /plan: --base required/],
     [['record', '--repo', dir, '--dir', certDir, '--run-id', '77'], /record: --dir, --run-id, --sha required/],
     [['verify-artifact', '--repo', dir, '--dir', certDir], /verify-artifact: --dir, --sha required/],
@@ -291,4 +291,125 @@ test('record then verify-artifact, run as the workflow runs them, and every refu
     assert.equal(r.status, 2, argv.join(' '));
     assert.match(r.stderr, why);
   }
+});
+
+/** main 1.0.0, then in the queue: a change, release 1.0.1, a change, release 1.0.2, and the change that asks. */
+const queueOfFive = (t: TestContext): { dir: string; main: string; shas: string[] } => {
+  const { dir, sha } = makeRepo(t, '1.0.0');
+  const put = (file: string, body: unknown): string => { write(dir, file, body); return commit(dir, file).sha; };
+  return { dir, main: sha, shas: [put('a.ts', '1\n'), put('package.json', { version: '1.0.1' }), put('b.ts', '2\n'),
+    put('package.json', { version: '1.0.2' }), put('c.ts', '3\n')] };
+};
+
+test('a queue run answers for what lands with it: its own lines under ALLGREEN, else all that main lacks and each release among it', (t) => {
+  const { dir, main: base, shas } = queueOfFive(t), [, one = '', , two = '', last = ''] = shas;
+  assert.deepEqual(planGroup(dir, `${last}^1`, base, 'ALLGREEN', last), { base: two, releasesAhead: [] });
+  for (const rule of ['HEADGREEN', '', 'undefined']) {
+    assert.deepEqual(planGroup(dir, `${last}^1`, base, rule, last), { base, releasesAhead: [one, two] }, `rule '${rule}'`);
+  }
+  assert.deepEqual(planGroup(dir, `${two}^1`, base, 'HEADGREEN', two), { base, releasesAhead: [one] }, 'a release asks for the one before it, not for itself');
+  assert.deepEqual(planGroup(dir, `${last}^1`, one, 'HEADGREEN', last), { base: one, releasesAhead: [two] }, 'the first is in main by now');
+  assert.deepEqual(planGroup(dir, `${last}^1`, '', 'HEADGREEN', last), { base: two, releasesAhead: [] }, 'a pull request stands before nobody');
+  assert.throws(() => planGroup(dir, `${last}^1`, 'gone', 'HEADGREEN', last), /gone and \w+ have no commit in common/);
+});
+
+test('the plan writes the base and the releases ahead by the rule GitHub names, and takes no answer for the wider one', async (t) => {
+  const { dir, main: base, shas } = queueOfFive(t), [, one = '', , two = '', last = ''] = shas, file = join(dir, 'gh-out');
+  const asked: string[] = [];
+  const said = async (answer: unknown, ...more: string[]): Promise<string[]> => {
+    writeFileSync(file, '');
+    const args = ['plan', '--repo', dir, '--base', two, '--head', last, '--github-output', file, ...more];
+    assert.equal(await main(args, (path) => { asked.push(path); return Promise.resolve(answer); }), 0);
+    return readFileSync(file, 'utf8').split('\n').filter((l) => /^(?:base|releases_ahead|certify|rule)=/.test(l));
+  };
+  assert.deepEqual(await said(ruleSays('ALLGREEN'), '--main', base), ['certify=false', `base=${two}`, 'releases_ahead=', 'rule=ALLGREEN']);
+  for (const wide of [null, [], ruleSays(), ruleSays('ALLGREEN', 'ALLGREEN'), { message: 'no' }]) {
+    assert.deepEqual(await said(wide, '--main', base), ['certify=false', `base=${base}`, `releases_ahead=${one} ${two}`, 'rule=']);
+  }
+  assert.deepEqual((await said(ruleSays('HEADGREEN'), '--main', base)).slice(1), [`base=${base}`, `releases_ahead=${one} ${two}`, 'rule=HEADGREEN']);
+  assert.deepEqual([...new Set(asked)], ['rules/branches/main']);
+  asked.length = 0;
+  assert.deepEqual(await said(null), ['certify=false', `base=${two}`, 'releases_ahead=', 'rule=']);
+  assert.deepEqual(asked, [], 'a pull request asks nobody');
+  assert.equal(await queueRule(() => Promise.resolve(ruleSays('HEADGREEN'))), 'HEADGREEN');
+});
+
+const R1 = '1'.repeat(40), R2 = '2'.repeat(40);
+const check = (head_sha: string, conclusion: string | null, more: Record<string, unknown> = {}): Record<string, unknown> =>
+  ({ name: 'certified', head_sha, status: conclusion === null ? 'in_progress' : 'completed', conclusion, app: { id: 15368 }, ...more });
+
+test('only the answer of a release\'s own run counts: green, red, or none yet', () => {
+  const by = (...check_runs: unknown[]): string => certifiedBy({ check_runs }, R1);
+  assert.equal(by(check(R1, 'success')), 'yes');
+  assert.equal(by(check(R1, 'skipped'), check(R1, 'success')), 'yes', 'the push run of the same commit skips the job');
+  for (const red of ['failure', 'cancelled', 'timed_out', 'neutral', 'action_required', 'stale']) assert.equal(by(check(R1, red)), 'no', red);
+  assert.equal(by(check(R1, 'success'), check(R1, 'failure')), 'no', 'a green one beside a red one');
+  const nothing: readonly (readonly [string, unknown[]])[] = [
+    ['never started', []], ['still running', [check(R1, null)]], ['run again', [check(R1, 'success'), check(R1, null)]],
+    ['only skipped', [check(R1, 'skipped')]], ['another commit', [check(R2, 'success')]],
+    ['another app', [check(R1, 'success', { app: { id: 1 } })]], ['no app', [check(R1, 'success', { app: null })]],
+    ['another check', [check(R1, 'success', { name: 'fast' })]],
+  ];
+  for (const [name, rows] of nothing) assert.equal(by(...rows), 'wait', name);
+  for (const body of [null, {}, { check_runs: 'yes' }, []]) assert.equal(certifiedBy(body, R1), 'wait', JSON.stringify(body));
+});
+
+test('a change behind releases waits for each of them, and never lands past one that is red, stopped or silent', async () => {
+  let pauses = 0;
+  const pause = (): Promise<void> => { pauses++; return Promise.resolve(); };
+  const wait = (shas: string[], says: (sha: string, nth: number) => unknown): Promise<string | null> => {
+    const seen = new Map<string, number>();
+    pauses = 0;
+    return waitForReleases(shas, (path) => {
+      const sha = /^commits\/(\w{40})\/check-runs\?check_name=certified&/.exec(path)?.[1] ?? assert.fail(path), nth = (seen.get(sha) ?? 0) + 1;
+      seen.set(sha, nth);
+      return Promise.resolve(says(sha, nth));
+    }, pause);
+  };
+  const runs = (...check_runs: unknown[]): unknown => ({ check_runs });
+  assert.equal(await wait([], () => assert.fail('nobody to ask')), null);
+  assert.equal(await wait([R1], (sha) => runs(check(sha, 'success'))), null);
+  assert.equal(pauses, 0, 'an answer that is there is taken at once');
+  assert.equal(await wait([R1, R2], (sha, nth) => (nth < 3 ? null : runs(check(sha, 'success')))), null, 'GitHub away twice, then both green');
+  assert.equal(pauses, 4);
+  assert.match(await wait([R1, R2], (sha) => runs(check(sha, sha === R1 ? 'success' : 'failure'))) ?? '', /^the release 2{12} before this change is red/);
+  assert.match(await wait([R1], (sha, nth) => runs(check(sha, nth < 5 ? null : 'cancelled'))) ?? '', /^the release 1{12} before this change is red/);
+  assert.match(await wait([R1], () => runs()) ?? '', /^the release 1{12} before this change never answered$/);
+  assert.equal(pauses, 49, 'half a minute each: under the 30 minutes of the job');
+  assert.match(await wait([R1], () => runs(check(R2, 'success'))) ?? '', /never answered/);
+  assert.equal(await wait(['v3.29.0'], () => assert.fail('not a commit')), "'v3.29.0' is not a commit");
+});
+
+const ruleSays = (...names: string[]): unknown => [{ type: 'deletion' }, ...names.map((grouping_strategy) => ({ type: 'merge_queue', parameters: { grouping_strategy } }))];
+
+test('a run that measured its own lines only is red when the queue has another rule at its end, or nobody can say which', async () => {
+  let pauses = 0;
+  const at = (planned: string, ...answers: unknown[]): Promise<string | null> => {
+    pauses = 0;
+    return ruleStands(planned, (path) => {
+      assert.equal(path, 'rules/branches/main');
+      return Promise.resolve(answers.length > 1 ? answers.shift() : answers[0]);
+    }, () => { pauses++; return Promise.resolve(); });
+  };
+  assert.equal(await at('ALLGREEN', ruleSays('ALLGREEN')), null);
+  assert.equal(pauses, 0);
+  assert.equal(await at('ALLGREEN', null, null, null, ruleSays('ALLGREEN')), null, 'GitHub away for a while');
+  assert.equal(pauses, 3);
+  assert.match(await at('ALLGREEN', ruleSays('HEADGREEN')) ?? '', /was ALLGREEN when this run was planned and is 'HEADGREEN' now/, 'switched in between');
+  assert.match(await at('ALLGREEN', null) ?? '', /is '' now/, 'unreadable to the end');
+  assert.equal(pauses, 3);
+  assert.match(await at('ALLGREEN', ruleSays()) ?? '', /is '' now/, 'no queue any more');
+  for (const wide of ['HEADGREEN', '']) assert.equal(await ruleStands(wide, () => assert.fail('it measured from main')), null);
+});
+
+test('releases-ahead: 0 for none and for green ones, 1 behind a red one or under another rule, 2 when it was told too little', async () => {
+  const green = (path: string): Promise<unknown> => Promise.resolve(path === 'rules/branches/main' ? ruleSays('HEADGREEN')
+    : { check_runs: [check(path.split('/')[1] ?? '', path.includes(R1) ? 'success' : 'failure')] });
+  const run = (shas: string, rule: string): Promise<number> => main(['releases-ahead', '--shas', shas, '--rule', rule], green);
+  assert.equal(await run('', ''), 0);
+  assert.equal(await run(R1, 'HEADGREEN'), 0);
+  assert.equal(await run(`${R1} ${R2}`, 'HEADGREEN'), 1);
+  assert.equal(await run(R1, 'ALLGREEN'), 1);
+  assert.equal(await main(['releases-ahead', '--shas', R1], green), 2);
+  assert.equal(await main(['releases-ahead', '--rule', ''], green), 2);
 });
