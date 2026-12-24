@@ -36,9 +36,10 @@ test('every rules.json row has exactly the strict template keys and a teeth fixt
 test('no runtime dependencies; every devDependency is an exact version', () => {
   const pkg = obj(parseJson(read('package.json')));
   assert.deepEqual(pkg['dependencies'], {});
-  for (const [name, v] of Object.entries(obj(pkg['devDependencies']))) {
-    assert.match(String(v), /^\d+\.\d+\.\d+(?:-[\w.]+)?$/, `${name}@${String(v)} is not exact`);
-  }
+  // One version, or one version under another name (`npm:name@1.2.3`): never a range.
+  const exact = /^(?:npm:(?:@[\w.-]+\/)?[\w.-]+@)?\d+\.\d+\.\d+(?:-[\w.]+)?$/;
+  for (const [name, v] of Object.entries(obj(pkg['devDependencies']))) assert.match(String(v), exact, `${name}@${String(v)} is not exact`);
+  for (const loose of ['^7.1.2', 'npm:typescript@^7.1.2', 'npm:typescript@7', 'npm:typescript', 'latest']) assert.doesNotMatch(loose, exact);
 });
 
 test('generated output stays out of git: .out, scratch and .siso are ignored; docs holds only run records and decisions', () => {

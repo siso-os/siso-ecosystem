@@ -94,7 +94,7 @@ interface RawGate {
 type ParseOutcome = { readonly ok: true; readonly gates: readonly RawGate[] } | { readonly ok: false; readonly reason: string };
 
 const CATEGORY_MATCHERS: readonly (readonly [GateCategory, RegExp])[] = [
-  ['typecheck', /\b(?:npm\s+run\s+typecheck|pnpm\s+typecheck|yarn\s+typecheck|tsgo|tsc\s+--noEmit)\b/],
+  ['typecheck', /\b(?:npm\s+run\s+typecheck|pnpm\s+typecheck|yarn\s+typecheck|tsgo|tsc\s+--noEmit|@typescript\/native\/bin\/tsc)\b/],
   ['lint', /\b(?:npm\s+run\s+lint|pnpm\s+lint|yarn\s+lint|oxlint|eslint|biome\s+check|ruff\s+check)\b/],
   ['ast-grep', /\b(?:npm\s+run\s+sg|ast-grep)\b/],
   ['doc-links', /\b(?:doc-links|siso-doc-gc|npm\s+run\s+gates|siso-gates\.ts)\b/],

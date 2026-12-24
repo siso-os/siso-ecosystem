@@ -1,6 +1,7 @@
 import { readdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { NATIVE_TSC } from '../contract/contract.api.ts';
 import { IMPROVEMENT_REL } from '../compound/index.ts';
 import { categories, higher, lower } from './categories.ts';
 import type { Category, Manifest, Polarity, Probe, Recipe, Unit } from './categories.ts';
@@ -52,7 +53,8 @@ export function generate(root: string): Manifest {
   const tap = (...paths: string[]) => ['node', '--test', '--test-reporter=tap', '--test-concurrency=1', ...paths];
   const lint = (p: string) => cmd([bin + 'oxlint', ...(has('packages/lint/oxlint.json') ? ['-c', 'packages/lint/oxlint.json'] : []), '--deny-warnings', p]);
   const ast = (p: string) => cmd([bin + 'ast-grep', 'scan', '--error', p]);
-  add('inner-loop-speed', 'tsgo-warm', cmd([bin + 'tsgo', '--noEmit', '-p', 'tsconfig.json', '--incremental', '--tsBuildInfoFile', '{tmp}/warm.info']));
+  const native = has(bin + 'tsgo') ? bin + 'tsgo' : NATIVE_TSC;
+  add('inner-loop-speed', 'tsgo-warm', cmd([native, '--noEmit', '-p', 'tsconfig.json', '--incremental', '--tsBuildInfoFile', '{tmp}/warm.info']));
   add('inner-loop-speed', 'oxlint-1f', one ? lint(one) : absent);
   add('inner-loop-speed', 'ast-grep-1f', one ? ast(one) : absent);
   add('inner-loop-speed', 'test-1f', smoke ? cmd(tap(smoke), 'tap-ms') : absent);

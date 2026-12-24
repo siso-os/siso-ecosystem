@@ -15,7 +15,7 @@ const PIN = /^[0-9a-f]{40}$/;
 /** `npm test`, or `npm run test:cold` (the same strict runner with its cache off). */
 const TEST_CMD = /(^|[\s;&|(])npm\s+(?:(?:run\s+|run-script\s+)?(?:test|t)|(?:run\s+|run-script\s+)test:cold)(?=$|[\s;&|)])/m;
 const VERIFY_CMD = /\bnpm\s+run\s+verify\b/;
-const TYPECHECK_CMD = /(?:^|[\s;&|(])(?:npm\s+run\s+typecheck|(?:npx\s+|(?:\.?\/)?node_modules\/\.bin\/)?(?:tsc|tsgo))(?=$|[\s;&|)])/m;
+const TYPECHECK_CMD = /(?:^|[\s;&|(])(?:npm\s+run\s+typecheck|(?:npx\s+|(?:\.?\/)?node_modules\/(?:\.bin|@[\w/]+bin)\/)?(?:tsc|tsgo))(?=$|[\s;&|)])/m;
 /**
  * Flags that drop tests from a run: node's filters, and strict-test-assert's --leave-out. A test dropped by a filter is
  * neither run nor counted as skipped; one left out by name is named in the verdict, but the gating run must still run it.
