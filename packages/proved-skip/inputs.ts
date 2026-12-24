@@ -7,7 +7,12 @@ import { availableParallelism, hostname, machine, networkInterfaces, release, to
 import { dirname, resolve } from 'node:path';
 
 export type Input = readonly [kind: string, name: string];
-export interface Recorded { readonly inputs: readonly Input[]; readonly lost: readonly string[]; /** Each path as it was when the run first met it: "-" or type:mode:size:mtime:ctime:inode. */ readonly met: ReadonlyMap<string, string> }
+export interface Recorded {
+  readonly inputs: readonly Input[];
+  readonly lost: readonly string[];
+  /** Each path as it was when the run first met it: "-" or type:mode:size:mtime:ctime:inode. */
+  readonly met: ReadonlyMap<string, string>;
+}
 export interface RunShape {
   /** It ran alone: its own empty /tmp and /run, its own process list, no network but its own loopback (seal.sh). */
   readonly sealed: boolean;
@@ -19,7 +24,9 @@ export const sha256 = (b: string | Uint8Array): string => createHash('sha256').u
 const under = (p: string, d: string): boolean => p === d || p.startsWith(d === '/' ? d : `${d}/`);
 
 /** What this very run is, or a device that holds no state. ASSUMED not to matter; named here and nowhere else. */
-const ASSUMED: readonly RegExp[] = [/^\/proc\/(\d+|self|thread-self)(\/|$)/, /^\/dev\/(null|zero|full|u?random|tty|ptmx|pts(\/.*)?|fd(\/.*)?|std(in|out|err)|shm)$/];
+const ASSUMED: readonly RegExp[] = [
+  /^\/proc\/(\d+|self|thread-self)(\/|$)/,
+  /^\/dev\/(null|zero|full|u?random|tty|ptmx|pts(\/.*)?|fd(\/.*)?|std(in|out|err)|shm)$/];
 
 export function readTrace(text: string, run: RunShape): Recorded {
   const inputs = new Map<string, Input>(), lost = new Set<string>(), own = new Set<string>(), listens = new Set<string>(), met = new Map<string, string>();
@@ -39,7 +46,10 @@ export function readTrace(text: string, run: RunShape): Recorded {
     if (/^\/dev\/u?random$/.test(p)) { lost.add('reads random bytes from /dev'); continue; }
     if (ASSUMED.some((r) => r.test(p)) || empty.some((d) => under(p, d)) || (run.sealed && kind === 'D' && p === '/proc')) continue;
     if (mine(p)) { if (kind === 'M') lost.add(`reads the clock by the times of its own file ${p}`); continue; }
-    if (kind === 'W') { if (state === '-') { add('A', p); own.add(p); met.set(`A\t${p}`, '-'); } else lost.add(`changes what was there before: ${p}`); continue; }
+    if (kind === 'W') {
+      if (state === '-') { add('A', p); own.add(p); met.set(`A\t${p}`, '-'); } else lost.add(`changes what was there before: ${p}`);
+      continue;
+    }
     if (kind === 'K') { if (state === '-') add('A', p); else lost.add(`a server not its own: ${p}`); continue; }
     add(kind, p);
     if (kind !== 'M') met.set(`${kind}\t${p}`, state);
@@ -50,7 +60,8 @@ export function readTrace(text: string, run: RunShape): Recorded {
   return { inputs: [...inputs.values()], lost: [...lost], met };
 }
 
-const kindOf = (s: { isFile(): boolean; isDirectory(): boolean; isSymbolicLink(): boolean }): string => s.isFile() ? 'f' : s.isDirectory() ? 'd' : s.isSymbolicLink() ? 'l' : 'o';
+const kindOf = (s: { isFile(): boolean; isDirectory(): boolean; isSymbolicLink(): boolean }): string =>
+  s.isFile() ? 'f' : s.isDirectory() ? 'd' : s.isSymbolicLink() ? 'l' : 'o';
 const realOf = (p: string): string => { const r = realpathSync(p); return r === p ? '' : `>${r}`; };
 const text = (p: string): string => { try { return readFileSync(p, 'utf8'); } catch { return '-'; } };
 function host(name: string): string | null {
@@ -58,13 +69,16 @@ function host(name: string): string | null {
   if (name === 'memory') return String(totalmem());
   if (name === 'uname') return [osType(), hostname(), release(), version(), machine()].join(' ');
   if (name === 'loopback') return JSON.stringify((networkInterfaces()['lo'] ?? []).map((a) => a.address));
-  if (name === 'network') return JSON.stringify([networkInterfaces(), text('/proc/net/dev').replace(/:.*/g, ''), text('/proc/net/route'), text('/proc/net/ipv6_route')]);
+  if (name === 'network') return JSON.stringify([networkInterfaces(), text('/proc/net/dev').replace(/:.*/g, ''),
+    text('/proc/net/route'), text('/proc/net/ipv6_route')]);
   return null;
 }
 /** The state of one input now: all that the call could have learned. null when it cannot be read; then the run is not skipped. */
 export function stateOf([kind, p]: Input, run: RunShape): string | null {
   if (kind === 'H') return host(p);
-  if (kind === 'V') return p === 'the command' ? JSON.stringify(run.command) : p === 'the names' ? JSON.stringify(Object.keys(run.env).filter((k) => run.env[k] !== undefined).toSorted()) : `=${run.env[p] ?? ''}`;
+  if (kind === 'V' && p === 'the command') return JSON.stringify(run.command);
+  if (kind === 'V' && p === 'the names') return JSON.stringify(Object.keys(run.env).filter((k) => run.env[k] !== undefined).toSorted());
+  if (kind === 'V') return `=${run.env[p] ?? ''}`;
   try {
     const s: Stats | undefined = (kind === 'L' ? lstatSync : statSync)(p, { throwIfNoEntry: false });
     if (s === undefined) return '-';
@@ -88,7 +102,8 @@ export function changedMeanwhile(run: Recorded): string[] {
     try {
       const s = (kind === 'L' ? lstatSync : statSync)(p, { throwIfNoEntry: false, bigint: true });
       const at = (ns: bigint): string => `${String(ns / 1_000_000_000n)}.${String(ns % 1_000_000_000n).padStart(9, '0')}`;
-      if (s !== undefined) now = [(Number(s.mode) >> 12).toString(16), (Number(s.mode) & 0o7777).toString(8), s.size, at(s.mtimeNs), at(s.ctimeNs), s.ino].join(':');
+      const mode = Number(s?.mode ?? 0);
+      if (s !== undefined) now = [(mode >> 12).toString(16), (mode & 0o7777).toString(8), s.size, at(s.mtimeNs), at(s.ctimeNs), s.ino].join(':');
     } catch { now = '?'; }
     // Of what was only asked about, that it is there, its kind, mode and (a file) size count; of what was read or listed, everything.
     const cut = (x: string): string => 'OXID'.includes(kind) || timed.has(p) ? x : x.split(':').slice(0, x.startsWith('8:') ? 3 : 2).join(':');

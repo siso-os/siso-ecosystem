@@ -37,7 +37,8 @@ const origin = performance.timeOrigin;
 Object.defineProperty(performance, 'timeOrigin', { configurable: true, get() { say(STARTED); return origin; } });
 mark(performance, ['toJSON'], STARTED);
 mark(Math, ['random'], 'random node (Math.random)');
-mark(crypto, ['randomBytes', 'randomFill', 'randomFillSync', 'randomInt', 'randomUUID', 'pseudoRandomBytes', 'prng', 'rng', 'generateKeyPair', 'generateKeyPairSync',
+mark(crypto, ['randomBytes', 'randomFill', 'randomFillSync', 'randomInt', 'randomUUID', 'pseudoRandomBytes',
+  'prng', 'rng', 'generateKeyPair', 'generateKeyPairSync',
   'generateKey', 'generateKeySync', 'generatePrime', 'generatePrimeSync', 'createDiffieHellman', 'createECDH'], CHANCE);
 const web = Object.getPrototypeOf(globalThis.crypto);
 mark(web, ['getRandomValues', 'randomUUID'], CHANCE);
@@ -49,7 +50,9 @@ if (!heard) say(CHANCE);
 mark(Object.getPrototypeOf(globalThis.crypto.subtle), ['generateKey', 'encrypt', 'sign'], CHANCE);
 
 // The loader asks for a file's times and uses none; only code that reads them off the answer makes them an input.
-const TIMES = ['mtime', 'mtimeMs', 'mtimeNs', 'ctime', 'ctimeMs', 'ctimeNs', 'atime', 'atimeMs', 'atimeNs', 'birthtime', 'birthtimeMs', 'birthtimeNs', 'ino', 'dev', 'nlink', 'blocks', 'rdev', 'blksize'];
+const TIMES = [
+  'mtime', 'mtimeMs', 'mtimeNs', 'ctime', 'ctimeMs', 'ctimeNs', 'atime', 'atimeMs', 'atimeNs',
+  'birthtime', 'birthtimeMs', 'birthtimeNs', 'ino', 'dev', 'nlink', 'blocks', 'rdev', 'blksize'];
 /** The whole path that was asked about; null for an open file, whose path is not known here. */
 const pathOf = (asked) => {
   if (asked instanceof URL) return resolve(fileURLToPath(asked));
@@ -70,16 +73,19 @@ const watched = (stats, asked) => {
   }
   return stats;
 };
-replace(fs, ['statSync', 'lstatSync', 'fstatSync'], TIMED, (own) => new Proxy(own, { apply: (target, self, args) => watched(Reflect.apply(target, self, args), args[0]) }));
+replace(fs, ['statSync', 'lstatSync', 'fstatSync'], TIMED, (own) => new Proxy(own, {
+  apply: (target, self, args) => watched(Reflect.apply(target, self, args), args[0]),
+}));
+const later = (own, about) => new Proxy(own, { apply: (target, self, args) => Reflect.apply(target, self, args).then((stats) => watched(stats, about(args))) });
 replace(fs, ['stat', 'lstat', 'fstat'], TIMED, (own) => new Proxy(own, { apply(target, self, args) {
   const done = args.at(-1);
   return Reflect.apply(target, self, typeof done === 'function' ? [...args.slice(0, -1), (error, stats) => done(error, watched(stats, args[0]))] : args);
 } }));
-replace(fs.promises, ['stat', 'lstat'], TIMED, (own) => new Proxy(own, { apply: (target, self, args) => Reflect.apply(target, self, args).then((stats) => watched(stats, args[0])) }));
+replace(fs.promises, ['stat', 'lstat'], TIMED, (own) => later(own, ([asked]) => asked));
 // The class of an open file is only in reach from one that is open.
 let handles = false;
 replace(fs.promises, ['open'], TIMED, (own) => new Proxy(own, { apply: (target, self, args) => Reflect.apply(target, self, args).then((handle) => {
-  if (!handles) replace(Object.getPrototypeOf(handle), ['stat'], TIMED, (stat) => new Proxy(stat, { apply: (inner, file, rest) => Reflect.apply(inner, file, rest).then((stats) => watched(stats, null)) }));
+  if (!handles) replace(Object.getPrototypeOf(handle), ['stat'], TIMED, (stat) => later(stat, () => null));
   handles = true;
   return handle;
 }) }));
