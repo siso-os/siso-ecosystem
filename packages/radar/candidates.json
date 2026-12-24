@@ -999,6 +999,18 @@
       "repo": "https://github.com/pingdotgg/ts-rust"
     },
     {
+      "id": "typescript-7-release",
+      "name": "TypeScript 7.1 (Microsoft's native compiler, released) in place of the July preview",
+      "dimension": "D05",
+      "bottleneck": "typecheck",
+      "status": "CANDIDATE",
+      "grade": "PRIMARY",
+      "receipt": null,
+      "falsifier": "typescript 7.1.2 disagrees with the pinned preview (7.0.0-dev.20260707.2) on this repo or on a planted type error, or is slower than it",
+      "note": "npm's `typescript` is 7: 7.0.2 on 8 Jul 2026, 7.1.2 on 17 Dec. This repo still pins the preview, and typescript 6.0.3. Elsewhere, 24 Dec 2026: of 51 projects on TypeScript 5, 49 gave the same error count on that preview, in 132 s for 562 s. Version 7 refuses baseUrl and no longer assumes every @types package.",
+      "repo": "https://github.com/microsoft/TypeScript"
+    },
+    {
       "id": "blood-lang",
       "name": "Blood (Anomaly: systems language with incremental checks)",
       "dimension": "D05",
