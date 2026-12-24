@@ -2,7 +2,7 @@
 // siso-basics: diff-scoped checks for any repository in any language (zero npm dependencies, Node >= 22.18).
 // Checks: (1) secrets via pinned gitleaks (redacted), (2) new unrun test files via siso-every-test-runs,
 // (3) short limits on elapsed time in added test lines, (4) workflow physics on touched workflows,
-// (5) merge-conflict markers and blob size cap, (6) mistakes we have already paid for, as warnings: see siso-mistakes.ts.
+// (5) merge-conflict markers and blob size cap, (6) mistakes we have already paid for: see siso-mistakes.ts.
 // Exit 0 = clean (or findings in --mode report), 1 = blocking findings, 2 = could not check.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
@@ -10,7 +10,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { field, parseJson } from '../packages/contract/contract.api.ts';
-import { checkWorkflowPhysics, knownMistakes } from '../packages/gates/index.ts';
+import { checkWorkflowPhysics, knownMistakes, PROVEN } from '../packages/gates/index.ts';
 import { inspectEveryTestRuns as inspectTests } from '../packages/truth/index.ts';
 
 export type CheckId = 'secrets' | 'tests' | 'workflows' | 'hygiene' | 'mistakes';
@@ -297,13 +297,14 @@ function checkHygiene(
   }
 }
 
-/** Only where this change touched the call or the statement. A warning: how many of these a repo can live with is its owner's call. */
+/** Only where this change touched the call or the statement. A rule that was right every time refuses, one that is mostly wrong stays silent. */
 function checkMistakes(repo: string, added: ReadonlyMap<string, readonly AddedLine[]>, findings: BasicFinding[]): void {
   for (const [file, lines] of added) {
     if (!statSync(join(repo, file), { throwIfNoEntry: false })?.isFile()) continue; // a link to nowhere
     for (const m of knownMistakes(file, readFileSync(join(repo, file), 'utf8'))) {
-      if (!lines.some((l) => l.line >= m.line && l.line <= m.end)) continue;
-      findings.push({ check: 'mistakes', severity: 'warning', rule: `mistakes/${m.rule}`, file, line: m.line, message: m.message, fix: m.fix });
+      if (PROVEN[m.rule] === 'lead' || !lines.some((l) => l.line >= m.line && l.line <= m.end)) continue;
+      const severity = PROVEN[m.rule] === 'stop' ? 'error' : 'warning';
+      findings.push({ check: 'mistakes', severity, rule: `mistakes/${m.rule}`, file, line: m.line, message: m.message, fix: m.fix });
     }
   }
 }

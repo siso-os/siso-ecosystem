@@ -140,7 +140,7 @@ function fieldOptions(name: string, type: FieldType, rest: readonly string[]): F
       case "final": o.final = val.split("|"); break;
       case "default": o.def = parseDefault(val, type, name); break;
       case "ref": o.ref = entityName(val, `ref of ${name}`); break;
-      default: throw new EdgSpecError("EDG_BAD_VALUE", `unknown field option ${JSON.stringify(tok)} on ${name}`);
+      default: throw new EdgSpecError("EDG_BAD_VALUE", `unknown field option ${JSON.stringify(tok)} on ${name}: use ${FIELD_OPTIONS.join(", ")}`);
     }
   }
   return o;

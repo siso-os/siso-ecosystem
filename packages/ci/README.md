@@ -158,17 +158,21 @@ It checks only what the pull request adds:
 - test lines that hold elapsed time to under 20 seconds (JS, TS, Python): a busy machine fails them, whatever the code does
 - workflow lines it touches: actions pinned to a commit, `timeout-minutes`, read-only permissions, no `pull_request_target`
 - merge-conflict markers, and more than the size cap (2 MiB) added to one file
-- ten mistakes we have already paid for, as warnings (JS, TS, Postgres migrations): a request with no time limit, one request for
-  every item of a list at once, a body read without a size limit, a timer that starts again while it is still busy, every header
-  written into the log, an address from a link that is followed to any site, formulas in a CSV export, a migration that locks a live
-  table, an address that lets everybody in while its key is not set, and a check that refuses real names, mail addresses or postcodes
+- eleven mistakes we have already paid for (JS, TS, Postgres migrations). Two stop the pull request, because every time they were found
+  they were wrong: a file that does nothing when it is started through a link, and still says it passed; and a migration that locks a live
+  table. The others are warnings: a request with no time limit, every header written into the log, an address that lets everybody in while its
+  key is not set, and a check that refuses real names, mail addresses or postcodes. Five more were right too seldom to interrupt anybody
+  with, and only a run on the whole project shows them: one request for every item of a list at once, a body read without a size limit, a
+  timer that starts again while it is still busy, an address from a link that is followed to any site, and formulas in a CSV export
 
 And it tries to get in, on the running program: when the change touches a sign-in, it installs the packages (`npm ci`), starts the program,
 finds its pages by trying them, and attacks 23 things that a sign-in gets wrong (`siso drills`). What it did wrong is red, with what it
 answered and how to mend it. A program that cannot be started there (it needs a database, or another package manager) is a warning, never red:
 say in `drills/sign-in.mjs` how it starts, and it is tried. It does not run for a pull request from a fork.
 
-The last ten on a whole project, in any git repo: `node bin/siso-mistakes.ts <folder>`. Put it in `npm test` and it stops them for good.
+Those eleven on a whole project, in any git repo: `node bin/siso-mistakes.ts <folder>`. Put it in `npm test` and it stops them for good.
+Before a new one is added, it is tried on the fixes that paid for it: `node bin/siso-mistakes.ts --rule never-starts --caught <folder>@<commit>`
+passes only when it finds the mistake in what that commit mended, and no longer after it.
 
 To waive an intentionally manual test, add `manual-tools.json`: `[{"path":"tests/manual.py","owner":"qa","reason":"needs hardware"}]`.
 
