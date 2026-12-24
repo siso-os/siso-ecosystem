@@ -24,7 +24,7 @@
     "packages/harness": "foundation",
     "packages/kb": "foundation",
     "packages/knowledge": "foundation",
-    "packages/one-pass": "foundation",
+    "packages/engine": "foundation",
     "packages/radar": "foundation",
     "packages/rewrite-gates": "foundation",
     "packages/scan": "foundation",
@@ -51,7 +51,8 @@
     "packages/kit": "product",
     "packages/packs": "product",
     "packages/store": "product",
-    "packages/labs-gen": "shell"
+    "packages/labs-gen": "shell",
+    "packages/race": "engine"
   },
   "testsMayImportAnyLayer": true
 }

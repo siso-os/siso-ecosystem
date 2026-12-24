@@ -10,7 +10,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const TOOLS: ReadonlySet<string> = new Set(['bench', 'disk', 'grade', 'vault', 'promote-gate', 'sync-meta', 'autoupdate']);
 const USAGE = 'usage: siso <new|check|map|ask|query|ctx|route|store|cockpit|agent-kit|adopt|reality|'
   + 'drills|pay-drill|repeat-drill|sign-in-drill|'
-  + 'compound|every-input|fix|evolve|knowledge|try|deliver|test-fast|speed-audit|prove-fix|ci|connected|take-out|'
+  + 'compound|every-input|race|fix|evolve|knowledge|try|deliver|test-fast|speed-audit|prove-fix|ci|connected|take-out|'
   + 'vaccines|merkle|guard|spell|gq023|ship|release|'
   + `${[...TOOLS].join('|')}|collect-labs|x> [args...]\n`;
 
@@ -170,6 +170,7 @@ async function main(argv: readonly string[]): Promise<number> {
     case 'compound': return runNode('packages/compound/bin/siso-compound.ts', rest);
     case 'fix': return runNode('packages/fix/bin/siso-fix.ts', rest);
     case 'evolve': return runNode('packages/evolve/bin/siso-evolve.ts', rest);
+    case 'race': return runNode('bin/siso-race.ts', rest);
     case 'knowledge': {
       const [sub, ...kRest] = rest;
       if (sub === 'query' || sub === 'forensic') return runNode(`packages/knowledge/${sub}.ts`, kRest);
