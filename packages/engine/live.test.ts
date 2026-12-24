@@ -8,7 +8,8 @@ import { sha256 } from '../contract/contract.api.ts';
 import { onePassStep, wake } from './index.ts';
 import { liveBin, remembered } from './live.api.ts';
 
-/** A stand-in for the program that says what the test tells it to (`after`: its exit from the second recall on) and writes down what it was asked. judge-live.test.ts tries the real one. */
+/** A stand-in for the program that says what the test tells it to and writes down what it was asked. judge-live.test.ts tries the real one.
+ *  `after`: its exit from the second recall on. */
 function standIn(t: TestContext, code: number, answer: string, after = code): { root: string; bin: string; asked: () => string[] } {
   const root = mkdtempSync(join(tmpdir(), 'live-')), bin = join(root, 'program'), log = join(root, 'asked');
   t.after(() => { rmSync(root, { recursive: true, force: true }); });
@@ -16,7 +17,8 @@ function standIn(t: TestContext, code: number, answer: string, after = code): { 
   writeFileSync(bin, `#!${process.execPath}
 const fs = require('node:fs'), [, word] = process.argv.slice(2), input = word === 'keep' ? fs.readFileSync(0, 'utf8') : '';
 fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify([word, input]) + '\\n');
-if (word === 'recall') { process.stdout.write(${JSON.stringify(answer)}); process.exitCode = fs.readFileSync(${JSON.stringify(log)}, 'utf8').split('recall').length > 2 ? ${after} : ${code}; }
+const asked = fs.readFileSync(${JSON.stringify(log)}, 'utf8').split('recall').length - 1;
+if (word === 'recall') { process.stdout.write(${JSON.stringify(answer)}); process.exitCode = asked > 1 ? ${after} : ${code}; }
 `, { mode: 0o755 });
   return { root, bin, asked: () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : []) };
 }
@@ -93,7 +95,8 @@ test('it is started apart: in the home folder, in a group of its own, with the f
 
 test('who wakes it does not wait for it to end', (t) => {
   const { bin } = serving(t, 'echo ready >&2; exec sleep 8'), started = performance.now();
-  const code = `import { wake } from ${JSON.stringify(join(import.meta.dirname, 'index.ts'))}; process.stdout.write(String(await wake(process.argv[1], process.env)));`;
+  const code = `import { wake } from ${JSON.stringify(join(import.meta.dirname, 'index.ts'))};
+    process.stdout.write(String(await wake(process.argv[1], process.env)));`;
   const r = spawnSync(process.execPath, ['--input-type=module', '-e', code, bin], { encoding: 'utf8', timeout: 20_000 });
   assert.equal(r.stdout, 'true', r.stderr);
   assert.ok(performance.now() - started < 7000, 'it ended while the program still ran');
