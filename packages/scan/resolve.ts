@@ -168,7 +168,17 @@ export function createResolver(root: string, files: readonly string[]): {
     return tryFile(dir + rest) ?? (rest ? tryFile(`${dir}/src${rest}`) : main ? fromBuild(dir, posix.relative(dir, main)) : null);
   };
 
+  /** The answer for a file is the answer for its folder, so it is worked out once per folder and word. */
+  const known = new Map<string, Map<string, Resolved>>();
   const resolve: Resolver = (from, spec) => {
+    const dir = from.slice(0, from.lastIndexOf('/') + 1);
+    let here = known.get(dir);
+    if (!here) known.set(dir, here = new Map());
+    let r = here.get(spec);
+    if (!r) here.set(spec, r = lookUp(from, spec));
+    return r;
+  };
+  const lookUp: Resolver = (from, spec) => {
     const clean = spec.split('?')[0] ?? spec;
     if (clean.startsWith('.')) {
       const hit = tryFile(posix.join(posix.dirname(from), clean));

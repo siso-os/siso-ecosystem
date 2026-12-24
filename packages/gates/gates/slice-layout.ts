@@ -69,7 +69,7 @@ function sliceMap(ctx: GateContext): SliceMap {
   const memo = new Map<string, string | null>();
   const pmemo = new Map<string, string | null>();
   const deepest = (path: string, test: (d: string) => boolean, cache: Map<string, string | null>): string | null => {
-    const dir = posix.dirname(path);
+    const dir = path.slice(0, path.lastIndexOf('/') + 1);
     const hit = cache.get(dir);
     if (hit !== undefined) return hit;
     const found = ancestors(path).find(test) ?? null;
@@ -91,6 +91,8 @@ export const sliceLayout: Gate = {
     const find = finder(ID, SEE);
     const findings: Finding[] = [];
     const { sliceOf, processOf, manifestDirs } = sliceMap(ctx);
+    const ranks = new Map<string, number>(); // one file is imported from many
+    const rankOf = (t: string): number => { let r = ranks.get(t); if (r === undefined) ranks.set(t, r = layerOf(t)); return r; };
     const isDoorName = globMatcher(layout.doors);
     const isPure = globMatcher(layout.pureGlobs);
     const pureAllow = new Set(layout.pureAllowImports);
@@ -144,7 +146,7 @@ export const sliceLayout: Gate = {
     function checkFile(f: FileFacts, sf: string | null): void {
       const pure = isPure(f.path);
       const pf = processOf(f.path);
-      const rankF = layerOf(f.path);
+      const rankF = rankOf(f.path);
       if (pure) {
         for (const a of f.ambient) {
           findings.push(find({ rule: 'layout/pure-ambient', file: f.path, line: a.line, message: `pure file reads ${a.detail}`,
@@ -190,7 +192,7 @@ export const sliceLayout: Gate = {
           findings.push(find({ rule: 'layout/pure-imports-impure', file: f.path, line: imp.line, message: `pure file imports impure ${t}`,
             fix: 'Import only pure files and contracts here (type-only imports are free); move the I/O call to the shell.' }));
         }
-        const rankT = layerOf(t);
+        const rankT = rankOf(t);
         if (rankF >= 0 && rankT > rankF) {
           findings.push(find({ rule: 'layout/layer-order', file: f.path, line: imp.line,
             message: `${LAYERS[rankF]} file imports ${LAYERS[rankT]} file ${t}`,

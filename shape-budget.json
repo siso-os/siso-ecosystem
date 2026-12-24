@@ -210,7 +210,7 @@
     "test/host-lint.test.ts": 2,
     "test/kit-8of8.test.ts": 13,
     "test/lint-and-diff.test.ts": 15,
-    "test/locks.test.ts": 38,
+    "test/locks.test.ts": 36,
     "test/log-extract.test.ts": 2,
     "test/repo.test.ts": 1,
     "test/siso-cache-lint.test.ts": 3,
