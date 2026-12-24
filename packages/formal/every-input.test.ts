@@ -3,13 +3,14 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import test, { after, before } from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { contractFiles, everyInput, everyInputMain, fetchTools, pins, proveFile, toolsReady, type Pin } from './every-input.ts';
+import { contractFiles, everyInput, everyInputMain, fetchTools, pins, proveFile, toolsDir, toolsReady, type Pin } from './every-input.ts';
 
+const ROOT = resolve(import.meta.dirname, '../..');
 const repo = mkdtempSync(join(tmpdir(), 'every-input-'));
 after(() => rmSync(repo, { recursive: true, force: true }));
 before(() => assert.ok(toolsReady(), 'the pinned prover is not here: run `node bin/siso.ts every-input --fetch`'));
@@ -29,9 +30,11 @@ const HALF_UP = under(
 test('a right rounding rule is proved; wrong at one amount in the trillions, it is refused with that amount', async () => {
   const [good] = await proveFile(repo, put('good.ts', HALF_UP));
   assert.deepEqual([good?.status, good?.name, good?.line], ['proved', 'halfUp', 6]);
+  assert.ok((good?.ms ?? -1) >= 0 && (good?.ms ?? 0) < 60_000);
   const planted = HALF_UP.replace('return (', 'return numerator === 7777777777775000n && denominator === 10000n ? q : (');
   const [bad] = await proveFile(repo, put('one.ts', planted));
   assert.equal(bad?.status, 'broken');
+  assert.ok(bad?.detail.startsWith('one.ts:4 halfUp Refuted'), bad?.detail);
   assert.match(bad?.detail ?? '', /Counterexample numerator=7777777777775000n, denominator=10000n, result=777777777777n/);
 });
 
@@ -60,6 +63,23 @@ test('out of time is red and says so, and the next function is still proved', as
   const got = await proveFile(repo, put('slow.ts', slow + next), 1500);
   assert.deepEqual(got.map((v) => [v.name, v.status]), [['slow', 'out-of-time'], ['same', 'proved']]);
   assert.match(got[0]?.detail ?? '', /no answer in 1500 ms/);
+  assert.ok((got[0]?.ms ?? 0) >= 1400 && (got[0]?.ms ?? 0) < 60_000);
+  const { verdicts } = await everyInput(repo, ['slow.ts'], 1500);
+  assert.deepEqual(verdicts.map((v) => v.status), ['out-of-time', 'proved']);
+});
+
+test('a prover or a solver that is not there proves nothing', async () => {
+  const rule = put('same.ts', under(['ensures result === x'], 'export const same = (x: boolean): boolean => x;'));
+  const empty = join(repo, 'no-prover');
+  const [gone] = await proveFile(repo, rule, 20_000, empty);
+  assert.equal(gone?.status, 'cannot-read');
+  assert.match(gone?.detail ?? '', /^the prover stopped \(exit 1\): [^]*parse\.ts/);
+  const unsolved = join(repo, 'no-solver');
+  mkdirSync(unsolved);
+  for (const d of ['src', 'node_modules']) symlinkSync(join(toolsDir(), d), join(unsolved, d));
+  const [none] = await proveFile(repo, rule, 20_000, unsolved);
+  assert.deepEqual([none?.status, none?.name], ['cannot-read', 'same']);
+  assert.match(none?.detail ?? '', /Z3 unavailable/);
 });
 
 test('a proof is kept by content: the same file costs nothing, a changed constant it imports is proved again', async () => {
@@ -67,6 +87,7 @@ test('a proof is kept by content: the same file costs nothing, a changed constan
   put('uses.ts', `import { LIMIT } from './limit.ts';\n${under(['ensures result <= 5'], 'export const cap = (x: boolean): number => (x ? LIMIT : 0);')}`);
   assert.equal((await everyInput(repo, ['uses.ts'])).kept, 0);
   assert.equal((await everyInput(repo, ['uses.ts'])).kept, 1);
+  assert.ok(existsSync(join(repo, '.out', 'every-input.json')));
   put('limit.ts', 'export const LIMIT = 6;\n');
   const changed = await everyInput(repo, ['uses.ts']);
   assert.deepEqual([changed.kept, changed.verdicts[0]?.status], [0, 'broken']);
@@ -83,6 +104,29 @@ test('with no file named, every tracked file with a contract is taken, and the e
   assert.deepEqual(contractFiles(own), ['rule.ts']);
   assert.equal(await everyInputMain([], own), 0);
   assert.equal(await everyInputMain(['other.ts'], own), 1);
+  const cli = spawnSync(process.execPath, [join(ROOT, 'bin/siso.ts'), 'every-input'], { cwd: own, encoding: 'utf8' });
+  assert.equal(cli.status, 0, cli.stderr);
+  assert.match(cli.stdout, /^proved {2}rule\.ts:4 {2}same {2}\d+ ms\nevery-input: 1 proved, 0 not, 1 unchanged, \d+ ms\n$/);
+});
+
+test('--fetch alone only fetches; a tree that cannot be listed is exit 2, never a pass', (t) => {
+  const bare = mkdtempSync(join(tmpdir(), 'every-input-bare-'));
+  t.after(() => rmSync(bare, { recursive: true, force: true }));
+  const child = join(ROOT, 'packages/formal/every-input.ts');
+  const run = (...args: string[]) => spawnSync(process.execPath, [child, ...args], { cwd: bare, encoding: 'utf8' });
+  assert.equal(run('--fetch').status, 0);
+  const lost = run();
+  assert.equal(lost.status, 2);
+  assert.match(lost.stderr, /^every-input: git grep failed/);
+});
+
+test("the verify step proves Bedrock's own rules", () => {
+  const kept = join(ROOT, '.out', 'every-input.json');
+  rmSync(kept, { force: true });
+  const args = [join(ROOT, 'bin/siso-check.ts'), '--only', 'every-input', '--repo', ROOT, '--no-cache'];
+  const r = spawnSync(process.execPath, args, { cwd: ROOT, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stdout);
+  assert.match(readFileSync(kept, 'utf8'), /"name":"mayApply"[^}]*"status":"proved"/);
 });
 
 test('a tool is taken only when its sha256 is the pinned one', () => {
@@ -100,5 +144,18 @@ test('a tool is taken only when its sha256 is the pinned one', () => {
   assert.equal(existsSync(dir), false);
   fetchTools(dir, from);
   assert.ok(toolsReady(dir) && existsSync(join(dir, 'node_modules/ts-parser/index.js')));
+  accessSync(join(dir, 'z3'), constants.X_OK);
+  assert.equal(existsSync(join(dir, 'prover.tgz')), false);
+  const half = join(repo, 'half');
+  mkdirSync(half);
+  writeFileSync(join(half, 'z3'), '');
+  assert.equal(toolsReady(half), false);
+  assert.throws(() => fetchTools(half, from), /ENOTEMPTY|EEXIST/);
+  for (const host of ['darwin-arm64', 'linux-x64', 'linux-arm64']) {
+    const real = pins(host);
+    for (const p of [real.prover, real.parser, real.solver]) assert.match(p.sha256, /^[0-9a-f]{64}$/);
+    assert.match(real.solver.url, /\/z3-4\.15\.4-(arm64|x64)-(osx|glibc)-[\d.]+\.zip$/);
+    assert.match(`${real.prover.url} ${real.parser.url}`, /ts-prove\/archive\/[0-9a-f]{40}\.tar\.gz .*typescript-5\.9\.3\.tgz$/);
+  }
   assert.throws(() => pins('plan9-mips'), /no pinned Z3 for plan9-mips/);
 });

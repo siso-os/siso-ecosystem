@@ -40,7 +40,7 @@ const LIMIT_MS = 20_000;
 const CONTRACT = /^[ \t]*(\/\*\*.*|\*[ \t]+)@(requires|ensures)[ \t]/m;
 const SELF = fileURLToPath(import.meta.url);
 
-const toolsDir = (): string => join(homedir(), '.cache', 'siso-ci-tools', `every-input-${PROVER.sha256.slice(0, 8)}-z3-4.15.4`);
+export const toolsDir = (): string => join(homedir(), '.cache', 'siso-ci-tools', `every-input-${PROVER.sha256.slice(0, 8)}-z3-4.15.4`);
 export const toolsReady = (dir = toolsDir()): boolean => existsSync(join(dir, 'z3')) && existsSync(join(dir, 'src', 'parse.ts'));
 
 function run(cmd: string, args: readonly string[]): void {
