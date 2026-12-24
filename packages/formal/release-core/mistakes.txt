@@ -1,13 +1,3 @@
-#!/bin/bash
-# mutants.sh <made project>: plants one mistake at a time, four at once. The prover must refuse each and name a promise that breaks; a build
-# that only fails to build is no answer. The first word of each is the fault of release-gate.ts, or of the old Quint test, that it stands for.
-cd "$1" || exit 2; rm -rf ../mut; mkdir ../mut
-one() { n=$1; cp -r . "../mut/$n"; rm -rf "../mut/$n/target"
-  F=$2 T=$3 node -e 'const f=process.argv[1],s=require("fs").readFileSync(f,"utf8"),{F,T}=process.env,a=F.replaceAll("\\n","\n");if(s.split(a).length!==2){console.log("NOT PLANTED "+f);process.exit(1)}require("fs").writeFileSync(f,s.replace(a,()=>T.replaceAll("\\n","\n")))' "../mut/$n/src/main.rt" || return
-  (cd "../mut/$n" && timeout 240 cargo-rattle prove >log 2>&1); c=$?; g=$(grep -oE 'goal returns[a-z0-9-]*-clause-[a-z0-9_]+' "../mut/$n/log" | sed 's/.*-clause-//' | sort -u | tr '\n' ' ')
-  if [ $c != 0 ] && [ -n "$g" ]; then echo "refused $n: $g"; else echo "NOT REFUSED $n (exit $c)"; fi; }
-export -f one
-while IFS='~' read -r n f t; do [ -n "$n" ] && printf '%s\0%s\0%s\0' "$n" "$f" "$t"; done <<'M' | xargs -0 -n 3 -P "${JOBS:-4}" bash -c 'one "$@"' _ | tee ../mut.txt
 allowDuringShow~!s.frozen && !s.show_on && !s.swapping;~!s.frozen && !s.swapping;
 allowWhileFrozen~!s.frozen && !s.show_on && !s.swapping;~!s.show_on && !s.swapping;
 promoteUnproven~&& proven && !s.dev.bad~&& !s.dev.bad
@@ -43,5 +33,3 @@ killAnyRelease~let killed = s.kill_global || s.kill_backend || s.kill_brand;~let
 abortReadsGlobal~kind == 12 {\n        s.swapping~kind == 12 {\n        !s.kill_global && s.swapping
 migrateIgnoresBrand~!killed && quiet && s.dev.id != s.live.id && !s.dev.migrated~!(s.kill_global || s.kill_backend) && quiet && s.dev.id != s.live.id && !s.dev.migrated
 noWayBackFromAWatch~(!s.show_on || (s.watching && s.hb_age >= 3))~!s.show_on
-M
-grep -c '^refused' ../mut.txt; ! grep -v '^refused' ../mut.txt
