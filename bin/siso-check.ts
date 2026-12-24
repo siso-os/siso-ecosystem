@@ -190,12 +190,13 @@ function runStep(repo: string, step: Step, env: NodeJS.ProcessEnv): Promise<Step
   });
 }
 
-export async function runOnce(repo: string, list: readonly Step[], useCache: boolean): Promise<{ results: StepResult[]; ms: number }> {
+/** `start` runs one step; a test may answer for the programs instead. */
+export async function runOnce(repo: string, list: readonly Step[], useCache: boolean, start = runStep): Promise<{ results: StepResult[]; ms: number }> {
   // The steps no kept verdict may answer for load no kept code either: theirs is made in this run and goes with it.
   const own = mkdtempSync(join(tmpdir(), 'siso-check-'));
   const env = stepEnv(), ownEnv = { ...env, NODE_COMPILE_CACHE: own };
   try {
-    return await runList(repo, list, useCache, (s) => runStep(repo, s, NEVER_CACHED.has(s.name) ? ownEnv : env));
+    return await runList(repo, list, useCache, (s) => start(repo, s, NEVER_CACHED.has(s.name) ? ownEnv : env));
   } finally { rmSync(own, { recursive: true, force: true }); }
 }
 
@@ -320,7 +321,7 @@ function treeSha(repo: string, given: string | undefined): string | null {
   return r.status === 0 ? r.stdout.trim() : null;
 }
 
-async function main(argv: string[]): Promise<number> {
+export async function main(argv: readonly string[]): Promise<number> {
   if (argv.includes('--help') || argv.includes('-h')) {
     process.stdout.write(
       'usage: siso-check.ts [--json] [--compact] [--runs N] [--out FILE] [--tree SHA]'
