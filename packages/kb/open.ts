@@ -3,7 +3,7 @@
 // A question is never an answer and never a voice: it is shown on its own line, one at most, and only when it is close.
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { objs, readJsonl, str } from './parse.ts';
+import { readJsonl, str } from './parse.ts';
 import { words } from './words.ts';
 
 export interface Open { readonly id: string; readonly question: string; readonly test: string; readonly on: readonly string[]; readonly searched: string }
