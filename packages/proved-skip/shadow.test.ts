@@ -61,6 +61,8 @@ test('what no one can ask again keeps a run from being skipped, whoever looks at
     [['sh', '-c', 'df / > /dev/null'], 'reads the free-disk in df'],
     [['sh', '-c', `ls /usr > /dev/null; mkdir ${dir}/made`], ''],
     [['sh', '-c', `cd ${dir}; rm -rf h; git init -q h; echo a > h/a; git -C h add a`], ''],
+    [['sh', '-c', 'cat /proc/self/stat > /dev/null'], 'reads the process number in cat'],
+    [js("require('fs').readFileSync('/proc/self/status')"), 'reads the process number in node'],
     [js('Math.random()'), 'reads the random in node (Math.random)'],
     [js("require('crypto').randomInt(3)"), 'reads the random in node (crypto)'],
     [js("require('crypto').getRandomValues(new Uint8Array(1))"), 'reads the random in node (crypto)'],
