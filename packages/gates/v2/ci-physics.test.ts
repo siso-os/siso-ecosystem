@@ -248,7 +248,7 @@ test('CI-01..CI-06 fire with exact file, line, message and fix across every bypa
       rule: 'ci-physics/pr-slow-tier',
       line: 49,
       msg: /fast-tier workflow job "gate" invokes cold tsc --noEmit/,
-      fix: /tsgo --incremental/,
+      fix: /tsc --incremental/,
     },
     {
       name: 'CI-05 fast-tier unguarded apt-get',

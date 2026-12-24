@@ -334,8 +334,8 @@ function checkStepPhysics(file: string, job: ParsedJob, step: ParsedStep, fastTi
       out.push(makeFinding('ci-physics/pr-slow-tier', file, step.runLine, msg, fix));
     }
     if (/(?<![\w-])tsc\s+[^\n]*--noEmit\b/.test(run)) {
-      const msg = `fast-tier workflow job "${job.name}" invokes cold tsc --noEmit instead of incremental tsgo.`;
-      const fix = 'use tsgo --incremental (or npm run typecheck) in fast-tier workflows.';
+      const msg = `fast-tier workflow job "${job.name}" invokes cold tsc --noEmit instead of an incremental TypeScript 7 check.`;
+      const fix = 'use TypeScript 7 tsc --incremental (or npm run typecheck) in fast-tier workflows.';
       out.push(makeFinding('ci-physics/pr-slow-tier', file, step.runLine, msg, fix));
     }
     if (/\bapt-get\b/.test(run) && !/\bcommand\s+-v\b/.test(run)) {

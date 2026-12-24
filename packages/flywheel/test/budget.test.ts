@@ -17,11 +17,10 @@ describe('flywheel engine budget', () => {
     assert.ok(total <= 900, `flywheel is ${total} lines`);
     assert.ok(lines(join(pkg, 'bin/siso-next-work.ts')) <= 250);
   });
-  it('zero runtime dependencies: every import is node:* or a relative .ts path; dev tools pinned exactly', () => {
+  it('zero runtime dependencies: every import is node:* or a relative .ts path (test/repo.test.ts holds the versions)', () => {
     for (const f of source) for (const m of readFileSync(f, 'utf8').matchAll(/^import .* from '([^']+)';$/gm)) assert.match(m[1] ?? '', /^(node:|\.{1,2}\/.*\.ts$)/, `${f}: ${m[1]}`);
     const root = JSON.parse(readFileSync(join(pkg, '../../package.json'), 'utf8')) as Record<string, unknown>;
     assert.deepEqual(root['dependencies'], {}, 'no runtime dependencies');
-    for (const [name, v] of Object.entries((root['devDependencies'] ?? {}) as Record<string, string>)) assert.match(v, /^\d+\.\d+\.\d+(-[\w.]+)?$/, `${name} is pinned exactly`);
   });
   it('no LLM, network or randomness in any accept path (gate, router, hash)', () => {
     for (const f of ['bin/siso-curator-gate.ts', 'bin/siso-next-work.ts', 'bin/siso-shipped-hash.ts']) {
