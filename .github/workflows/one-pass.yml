@@ -1,0 +1,59 @@
+# The three builds of packages/one-pass. Blood gives the same bytes for the same source, so a pull request that touches the source or the
+# pin builds it again on each kind of machine and compares: a pinned binary nobody can make from the source is red. While the source
+# has moved on from the pin the builds are kept as artifacts, for the release that the next pin names.
+name: one-pass
+on:
+  pull_request:
+    paths: ['packages/one-pass/**', '.github/workflows/one-pass.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { on: ubuntu-24.04, machine: linux-x64, blood: linux-x86_64, sum: f2189452575967f00d754e8a9c67dc6a915f9d8e8110b65514dcf52547e20b7b }
+          - { on: ubuntu-24.04-arm, machine: linux-arm64, blood: linux-arm64, sum: 2a40114ff137097ea3910351f8859762712af567d5d4387ccf92ed15071da468 }
+          - { on: macos-15, machine: darwin-arm64, blood: macos-arm64, sum: c25990eff1787df0a1be04a66173f5f46c32d0c9c90766ec3b28a70d6f17d5c4 }
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 15
+    env:
+      TZ: UTC
+      NODE_COMPILE_CACHE: /tmp/siso-node-compile-cache
+      BLOOD: ${{ matrix.blood }}
+      SUM: ${{ matrix.sum }}
+      MACHINE: ${{ matrix.machine }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.22.3
+      - name: Build with the pinned Blood
+        run: |
+          set -eu
+          cd "$RUNNER_TEMP"
+          curl --retry 4 --retry-all-errors -fsSLo blood.tgz "https://github.com/anomalyco/blood/releases/download/v0.0.22/blood-0.0.22-$BLOOD.tar.gz"
+          echo "$SUM  blood.tgz" | shasum -a 256 -c -
+          mkdir blood out
+          tar -xzf blood.tgz -C blood
+          bin="$(find "$RUNNER_TEMP/blood" -type f -name blood -perm -u+x | head -1)"
+          export PATH="$(dirname "$bin"):$PATH"
+          if command -v clang-18 >/dev/null; then CC="$(command -v clang-18)"; export CC; fi
+          cd "$GITHUB_WORKSPACE/packages/one-pass/blood"
+          blood pkg fetch # regex and yaml, at the commit and hash in package.lock
+          blood --db "$RUNNER_TEMP/db" build op.main -o "$RUNNER_TEMP/out/onepass"
+          "$RUNNER_TEMP/out/onepass" version
+          cp "$RUNNER_TEMP/out/onepass" "$RUNNER_TEMP/onepass-$MACHINE"
+          shasum -a 256 "$RUNNER_TEMP/onepass-$MACHINE"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: onepass-${{ matrix.machine }}
+          path: ${{ runner.temp }}/onepass-${{ matrix.machine }}
+          if-no-files-found: error
+          retention-days: 7
+      - name: The pinned binary is this build
+        run: node bin/siso-one-pass.ts same "$RUNNER_TEMP/onepass-$MACHINE" "$MACHINE"

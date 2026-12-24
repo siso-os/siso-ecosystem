@@ -1,0 +1,414 @@
+namespace op
+
+/// One node while the tree is being built: children are a linked list, so a finished left side can be wrapped.
+@derive(Copy)
+pub struct N { pub kind: u16, pub field: u8, pub flag: u8, pub start: u32, pub end: u32, pub first: u32, pub last: u32, pub next: u32 }
+
+@derive(Copy)
+pub struct Ext { pub a: u32, pub b: u32 }
+
+pub struct P {
+    pub src: Vec<u8>
+    pub len: u64
+    pub tok: u16 = 0
+    pub ts: u64 = 0
+    pub te: u64 = 0
+    pub pe: u64 = 0
+    pub nl: bool = false
+    pub ns: Vec<N>
+    pub cm: Vec<Ext>
+    pub errs: u64 = 0
+    pub err_at: u64 = 0
+    pub tsx: bool = false
+    pub no_in: bool = false
+    pub cond: bool = false
+    pub no_cond_type: bool = false
+    pub no_arrow: Vec<u64>
+}
+
+@derive(Copy)
+pub struct Mark { pub tok: u16, pub ts: u64, pub te: u64, pub pe: u64, pub nl: bool, pub ns: u64, pub cm: u64, pub errs: u64, pub err_at: u64 }
+
+/// Four zero bytes after the text let every look-ahead read without a length test.
+pub fn new_parser(move src: Vec<u8>, tsx: bool) -> P {
+    let n = src.len()
+    for _ in 0..8 { src.push(0) }
+    let ns: Vec<N> = Vec.with_capacity(n / 3 + 64)
+    ns.push(N { kind: 0, field: 0, flag: 0, start: 0, end: 0, first: 0, last: 0, next: 0 })
+    P { src: move src, len: n, ns: move ns, cm: [], tsx, no_arrow: [] }
+}
+
+pub fn mark(p: P) -> Mark {
+    Mark { tok: p.tok, ts: p.ts, te: p.te, pe: p.pe, nl: p.nl, ns: p.ns.len(), cm: p.cm.len(), errs: p.errs, err_at: p.err_at }
+}
+
+pub fn reset(mut p: P, m: Mark) {
+    p.tok = m.tok
+    p.ts = m.ts
+    p.te = m.te
+    p.pe = m.pe
+    p.nl = m.nl
+    p.ns.truncate(m.ns)
+    p.cm.truncate(m.cm)
+    p.errs = m.errs
+    p.err_at = m.err_at
+}
+
+@inline
+pub fn cc(c: u8) -> u8 { CC[c.to_u64()] }
+
+/// The width of a non-ASCII blank at i (nbsp, BOM, line and paragraph separators, the U+2000 blanks), else 0.
+@cold
+pub fn wide_blank(d: [u8], i: u64) -> u64 {
+    let a = d[i]
+    let b = d[i + 1]
+    let c = d[i + 2]
+    if a == 0xC2 && b == 0xA0 { return 2 }
+    if a == 0xEF && b == 0xBB && c == 0xBF { return 3 }
+    if a == 0xE2 && b == 0x80 && ((c >= 0x80 && c <= 0x8B) || c == 0xA8 || c == 0xA9 || c == 0xAF) { return 3 }
+    if a == 0xE2 && b == 0x81 && (c == 0x9F || c == 0xA0) { return 3 }
+    if a == 0xE3 && b == 0x80 && c == 0x80 { return 3 }
+    if a == 0xE1 && b == 0x9A && c == 0x80 { return 3 }
+    0
+}
+
+pub fn err(mut p: P) {
+    if p.errs == 0 { p.err_at = p.ts }
+    p.errs += 1
+}
+
+/// Read the next token from byte i. Comments on the way are kept for the final tree.
+pub fn scan(mut p: P, from: u64) {
+    let i = from
+    let nl = false
+    while true {
+        let c = p.src[i]
+        let k = cc(c)
+        if k == 4 { i += 1; continue }
+        if k == 8 { nl = true; i += 1; continue }
+        if c == '/' {
+            let d = p.src[i + 1]
+            if d == '/' {
+                let s = i
+                i += 2
+                while p.src[i] != '\n' && p.src[i] != '\r' && i < p.len { i += 1 }
+                p.cm.push(Ext { a: s.to_u32(), b: i.to_u32() })
+                continue
+            }
+            if d == '*' {
+                let s = i
+                i += 2
+                while i < p.len && !(p.src[i] == '*' && p.src[i + 1] == '/') {
+                    if p.src[i] == '\n' { nl = true }
+                    i += 1
+                }
+                i = if i + 2 > p.len { p.len } else { i + 2 }
+                p.cm.push(Ext { a: s.to_u32(), b: i.to_u32() })
+                continue
+            }
+        }
+        if c >= 0x80 {
+            let w = wide_blank(p.src, i)
+            if w > 0 { i += w; continue }
+        }
+        break
+    }
+    p.nl = nl
+    p.ts = i
+    if i >= p.len { p.tok = T_EOF; p.te = p.len; p.ts = p.len; return }
+    let c = p.src[i]
+    let k = cc(c)
+    if k == 1 { word(mut p, i); return }
+    if k == 3 { number(mut p, i); return }
+    punct(mut p, i, c)
+}
+
+fn word(mut p: P, s: u64) {
+    let i = s
+    let h: u64 = 0
+    while true {
+        let c = p.src[i]
+        let k = cc(c)
+        if (k & 1) == 0 { break }
+        if c == '\\' && p.src[i + 1] == 'u' && p.src[i + 2] == '{' {
+            while i < p.len && p.src[i] != '}' { i += 1 }
+            i += 1
+            h = 0
+            continue
+        }
+        if c >= 0x80 && wide_blank(p.src, i) > 0 { break }
+        h = (h << 8) | c.to_u64()
+        i += 1
+    }
+    if i == s { i = s + 1 }
+    p.te = i
+    let n = i - s
+    p.tok = K_IDENTIFIER
+    if n >= 2 && n <= 10 {
+        let w = keyword(n, h, p.src[s])
+        if w != 0 { p.tok = w }
+    }
+}
+
+fn number(mut p: P, s: u64) {
+    let i = s
+    let c0 = p.src[i]
+    let c1 = p.src[i + 1]
+    let radix = c0 == '0' && (c1 == 'x' || c1 == 'X' || c1 == 'b' || c1 == 'B' || c1 == 'o' || c1 == 'O')
+    let dot = radix
+    while true {
+        let c = p.src[i]
+        if c == '.' {
+            if dot { break }
+            dot = true
+            i += 1
+            continue
+        }
+        if (cc(c) & 1) == 0 || c >= 0x80 { break }
+        i += 1
+        if !radix && (c == 'e' || c == 'E') {
+            dot = true
+            let d = p.src[i]
+            if d == '+' || d == '-' { i += 1 }
+        }
+    }
+    p.te = i
+    p.tok = K_NUMBER
+}
+
+fn punct(mut p: P, i: u64, c: u8) {
+    let d = p.src[i + 1]
+    let e = p.src[i + 2]
+    let n: u64 = 1
+    let t: u16 = 0
+    match c {
+        '(' => { t = T_LP }
+        ')' => { t = T_RP }
+        '{' => { t = T_LC }
+        '}' => { t = T_RC }
+        '[' => { t = T_LB }
+        ']' => { t = T_RB }
+        ',' => { t = T_COMMA }
+        ';' => { t = T_SEMI }
+        ':' => { t = T_COLON }
+        '\'' => { t = T_SQ }
+        '"' => { t = T_DQ }
+        '`' => { t = T_BT }
+        '@' => { t = T_AT }
+        '~' => { t = T_TILDE }
+        '>' => { t = T_GT }
+        '.' => {
+            if d == '.' && e == '.' { t = T_DOTDOTDOT; n = 3 }
+            else if cc(d) == 3 { number(mut p, i); return }
+            else { t = T_DOT }
+        }
+        '=' => {
+            if d == '=' { if e == '=' { t = T_EQEQEQ; n = 3 } else { t = T_EQEQ; n = 2 } }
+            else if d == '>' { t = T_EQGT; n = 2 }
+            else { t = T_EQ }
+        }
+        '!' => {
+            if d == '=' { if e == '=' { t = T_BANGEQEQ; n = 3 } else { t = T_BANGEQ; n = 2 } } else { t = T_BANG }
+        }
+        '?' => {
+            if d == '?' { if e == '=' { t = T_QMQMEQ; n = 3 } else { t = T_QMQM; n = 2 } }
+            else if d == '.' && cc(e) != 3 { t = T_QMDOT; n = 2 }
+            else { t = T_QM }
+        }
+        '&' => {
+            if d == '&' { if e == '=' { t = T_AMPAMPEQ; n = 3 } else { t = T_AMPAMP; n = 2 } }
+            else if d == '=' { t = T_AMPEQ; n = 2 } else { t = T_AMP }
+        }
+        '|' => {
+            if d == '|' { if e == '=' { t = T_BARBAREQ; n = 3 } else { t = T_BARBAR; n = 2 } }
+            else if d == '=' { t = T_BAREQ; n = 2 } else { t = T_BAR }
+        }
+        '+' => { if d == '+' { t = T_PLUSPLUS; n = 2 } else if d == '=' { t = T_PLUSEQ; n = 2 } else { t = T_PLUS } }
+        '-' => { if d == '-' { t = T_MINUSMINUS; n = 2 } else if d == '=' { t = T_MINUSEQ; n = 2 } else { t = T_MINUS } }
+        '*' => {
+            if d == '*' { if e == '=' { t = T_STARSTAREQ; n = 3 } else { t = T_STARSTAR; n = 2 } }
+            else if d == '=' { t = T_STAREQ; n = 2 } else { t = T_STAR }
+        }
+        '/' => { if d == '=' { t = T_SLASHEQ; n = 2 } else { t = T_SLASH } }
+        '%' => { if d == '=' { t = T_PCTEQ; n = 2 } else { t = T_PCT } }
+        '^' => { if d == '=' { t = T_CARETEQ; n = 2 } else { t = T_CARET } }
+        '<' => {
+            if d == '<' { if e == '=' { t = T_LTLTEQ; n = 3 } else { t = T_LTLT; n = 2 } }
+            else if d == '=' { t = T_LTEQ; n = 2 } else { t = T_LT }
+        }
+        '#' => {
+            if (cc(d) & 1) == 1 {
+                word(mut p, i + 1)
+                p.ts = i
+                t = K_PRIVATE_PROPERTY_IDENTIFIER
+                n = p.te - i
+            } else { t = K_ERROR }
+        }
+        _ => { t = K_ERROR }
+    }
+    p.tok = t
+    p.te = i + n
+}
+
+/// '>' is read alone, so that A<B<C>> closes twice; an operator place asks for the long form.
+pub fn regreater(mut p: P) {
+    if p.tok != T_GT { return }
+    let i = p.ts
+    let d = p.src[i + 1]
+    let e = p.src[i + 2]
+    let f = p.src[i + 3]
+    if d == '>' {
+        if e == '>' {
+            if f == '=' { p.tok = T_GTGTGTEQ; p.te = i + 4 } else { p.tok = T_GTGTGT; p.te = i + 3 }
+        } else if e == '=' { p.tok = T_GTGTEQ; p.te = i + 3 }
+        else { p.tok = T_GTGT; p.te = i + 2 }
+    } else if d == '=' { p.tok = T_GTEQ; p.te = i + 2 }
+}
+
+pub fn next(mut p: P) {
+    p.pe = p.te
+    scan(mut p, p.te)
+}
+
+/// Where a statement with no written semicolon ends: past the comments on its own line, as tree-sitter ends it.
+/// `operand` is true where a binary operator could follow, so that ( and [ on the next line go on with the expression.
+pub fn auto_end(p: P, from: u64, operand: bool) -> Option<u64> {
+    let i = from
+    let at = from
+    while true {
+        let c = p.src[i]
+        let k = cc(c)
+        if i >= p.len { return .Some(i) }
+        if k == 4 { i += 1; continue }
+        if k == 8 { break }
+        if c == '/' && (p.src[i + 1] == '/' || p.src[i + 1] == '*') { i = skip_comment(p, i); at = i; continue }
+        if c == '}' {
+            i += 1
+            while cc(p.src[i]) == 4 || cc(p.src[i]) == 8 { i += 1 }
+            if p.src[i] == ':' && !operand { return .None }
+            return .Some(at)
+        }
+        return .None
+    }
+    while i < p.len {
+        let c = p.src[i]
+        let k = cc(c)
+        if k == 4 || k == 8 { i += 1; continue }
+        if c == '/' && (p.src[i + 1] == '/' || p.src[i + 1] == '*') { i = skip_comment(p, i); continue }
+        break
+    }
+    if i >= p.len { return .Some(at) }
+    let c = p.src[i]
+    let d = p.src[i + 1]
+    match c {
+        '`' | ',' | '.' | ';' | '*' | '%' | '>' | '<' | '=' | '?' | '^' | '|' | '&' | '/' | ':' => { return .None }
+        '(' | '[' => { if operand { return .None } }
+        '+' => { if d != '+' { return .None } }
+        '-' => { if d != '-' { return .None } }
+        '!' => { if d == '=' { return .None } }
+        'i' => {
+            if d == 'n' {
+                if cc(p.src[i + 2]) != 1 { return .None }
+                if p.src.view_of()[i..i + 10] == b"instanceof" && cc(p.src[i + 10]) != 1 { return .None }
+            }
+        }
+        _ => {}
+    }
+    .Some(at)
+}
+
+fn skip_comment(p: P, s: u64) -> u64 {
+    let i = s + 2
+    if p.src[s + 1] == '/' {
+        while i < p.len && p.src[i] != '\n' { i += 1 }
+        return i
+    }
+    while i < p.len && !(p.src[i] == '*' && p.src[i + 1] == '/') { i += 1 }
+    if i + 2 > p.len { p.len } else { i + 2 }
+}
+
+pub fn mk(mut p: P, kind: u16, start: u64, end: u64) -> u64 {
+    p.ns.push(N { kind, field: 0, flag: 0, start: start.to_u32(), end: end.to_u32(), first: 0, last: 0, next: 0 })
+    p.ns.len() - 1
+}
+
+/// A node that starts at the current token; its end grows with its children.
+pub fn open(mut p: P, kind: u16) -> u64 {
+    let s = p.ts
+    mk(mut p, kind, s, s)
+}
+
+/// A node around one already parsed, put in as its first child.
+pub fn wrap(mut p: P, kind: u16, left: u64, field: u8) -> u64 {
+    let s = p.ns[left].start.to_u64()
+    let n = mk(mut p, kind, s, s)
+    add(mut p, n, left, field)
+    n
+}
+
+pub fn add(mut p: P, par: u64, c: u64, field: u8) {
+    if c == 0 { return }
+    let cn = p.ns[c]
+    cn.field = field
+    cn.next = 0
+    p.ns[c] = cn
+    let pn = p.ns[par]
+    if pn.last == 0 { pn.first = c.to_u32() } else { p.ns[pn.last.to_u64()].next = c.to_u32() }
+    pn.last = c.to_u32()
+    if cn.end > pn.end { pn.end = cn.end }
+    p.ns[par] = pn
+}
+
+/// The current token as a leaf of the given kind.
+pub fn leaf(mut p: P, kind: u16) -> u64 {
+    let a = p.ts
+    let b = p.te
+    let n = mk(mut p, kind, a, b)
+    next(mut p)
+    n
+}
+
+/// The current token, whatever it is, into `par` under its own anonymous kind.
+pub fn tk(mut p: P, par: u64, field: u8) {
+    let t = p.tok
+    let n = leaf(mut p, t)
+    add(mut p, par, n, field)
+}
+
+/// The current token must be t.
+pub fn want(mut p: P, par: u64, t: u16) -> bool {
+    if p.tok == t { tk(mut p, par, 0); return true }
+    err(mut p)
+    false
+}
+
+/// A one-token rule that tree-sitter keeps as a node with its token inside.
+pub fn boxed(mut p: P, kind: u16) -> u64 {
+    let n = open(mut p, kind)
+    tk(mut p, n, 0)
+    n
+}
+
+pub fn semi(mut p: P, n: u64, operand: bool) {
+    if p.tok == T_SEMI { tk(mut p, n, 0); return }
+    if auto_end(p, p.pe, operand) is .Some(e) { stretch(mut p, n, e) }
+    else if p.tok != T_RC && p.tok != T_EOF && !p.nl { err(mut p) }
+}
+
+pub fn stretch(mut p: P, n: u64, e: u64) {
+    if e.to_u32() > p.ns[n].end { p.ns[n].end = e.to_u32() }
+}
+
+/// The optional automatic semicolon after a closing brace: it only moves the end past a comment on the same line.
+pub fn tail(mut p: P, n: u64, operand: bool) {
+    if p.tok == T_SEMI { return }
+    if auto_end(p, p.pe, operand) is .Some(e) { stretch(mut p, n, e) }
+}
+
+pub fn peek(mut p: P) -> (u16, bool) {
+    let m = mark(p)
+    next(mut p)
+    let r = (p.tok, p.nl)
+    reset(mut p, m)
+    r
+}

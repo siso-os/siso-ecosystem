@@ -1,0 +1,835 @@
+namespace op
+
+pub fn program(mut p: P) -> u64 {
+    let i: u64 = 0
+    let hash: u64 = 0
+    if p.src[0] == '#' && p.src[1] == '!' {
+        while i < p.len && p.src[i] != '\n' { i += 1 }
+        hash = mk(mut p, K_HASH_BANG_LINE, 0, i)
+    }
+    scan(mut p, i)
+    let s = if hash != 0 { 0 } else if p.cm.len() > 0 { p.cm[0].a.to_u64() } else { p.ts }
+    let len = p.len
+    let n = mk(mut p, K_PROGRAM, s, len)
+    add(mut p, n, hash, 0)
+    while p.tok != T_EOF {
+        let at = p.ts
+        let e = statement(mut p)
+        add(mut p, n, e, 0)
+        if p.ts == at { err(mut p); next(mut p) }
+        if p.errs > 200 { break }
+    }
+    n
+}
+
+/// `operand`: the block ends an expression (an arrow or function expression), so an operator could follow it.
+pub fn block(mut p: P, operand: bool) -> u64 {
+    let n = open(mut p, K_STATEMENT_BLOCK)
+    if !want(mut p, n, T_LC) { return n }
+    let was = p.no_in
+    let wc = p.cond
+    p.no_in = false
+    p.cond = false
+    while p.tok != T_RC && p.tok != T_EOF {
+        let at = p.ts
+        let e = statement(mut p)
+        add(mut p, n, e, 0)
+        if p.ts == at { err(mut p); break }
+    }
+    p.no_in = was
+    p.cond = wc
+    if want(mut p, n, T_RC) { tail(mut p, n, operand) }
+    n
+}
+
+fn statement(mut p: P) -> u64 {
+    match p.tok {
+        T_LC => block(mut p, false)
+        T_SEMI => boxed(mut p, K_EMPTY_STATEMENT)
+        T_CONST => {
+            let (q, _) = peek(mut p)
+            if q == T_ENUM { enumeration(mut p) } else { lexical(mut p) }
+        }
+        T_VAR => lexical(mut p)
+        T_LET => {
+            let (q, _) = peek(mut p)
+            if namey(q) || q == T_LB || q == T_LC { lexical(mut p) } else { expression_statement(mut p) }
+        }
+        T_FUNCTION => function(mut p, true)
+        T_ASYNC => {
+            let (q, nl) = peek(mut p)
+            if q == T_FUNCTION && !nl { function(mut p, true) } else { expression_statement(mut p) }
+        }
+        T_CLASS | T_AT => class_decl(mut p)
+        T_IF => if_(mut p)
+        T_RETURN | T_THROW => {
+            let n = open(mut p, if p.tok == T_RETURN { K_RETURN_STATEMENT } else { K_THROW_STATEMENT })
+            tk(mut p, n, 0)
+            if p.tok != T_SEMI && p.tok != T_RC && p.tok != T_EOF && !p.nl { let e = expression(mut p); add(mut p, n, e, 0) }
+            semi(mut p, n, true)
+            n
+        }
+        T_FOR => for_(mut p)
+        T_WHILE => {
+            let n = open(mut p, K_WHILE_STATEMENT)
+            tk(mut p, n, 0)
+            let c = paren_(mut p)
+            add(mut p, n, c, F_CONDITION)
+            let b = statement(mut p)
+            add(mut p, n, b, F_BODY)
+            n
+        }
+        T_DO => {
+            let n = open(mut p, K_DO_STATEMENT)
+            tk(mut p, n, 0)
+            let b = statement(mut p)
+            add(mut p, n, b, F_BODY)
+            let _ = want(mut p, n, T_WHILE)
+            let c = paren_(mut p)
+            add(mut p, n, c, F_CONDITION)
+            if p.tok == T_SEMI { tk(mut p, n, 0) } else { tail(mut p, n, false) }
+            n
+        }
+        T_TRY => try_(mut p)
+        T_SWITCH => switch_(mut p)
+        T_BREAK | T_CONTINUE => {
+            let n = open(mut p, if p.tok == T_BREAK { K_BREAK_STATEMENT } else { K_CONTINUE_STATEMENT })
+            tk(mut p, n, 0)
+            if namey(p.tok) && !p.nl { let l = leaf(mut p, K_STATEMENT_IDENTIFIER); add(mut p, n, l, F_LABEL) }
+            semi(mut p, n, false)
+            n
+        }
+        T_WITH => {
+            let n = open(mut p, K_WITH_STATEMENT)
+            tk(mut p, n, 0)
+            let c = paren_(mut p)
+            add(mut p, n, c, F_OBJECT)
+            let b = statement(mut p)
+            add(mut p, n, b, F_BODY)
+            n
+        }
+        T_DEBUGGER => { let n = boxed(mut p, K_DEBUGGER_STATEMENT); semi(mut p, n, false); n }
+        T_IMPORT => {
+            let (q, _) = peek(mut p)
+            if q == T_LP || q == T_DOT { expression_statement(mut p) } else { import_(mut p) }
+        }
+        T_EXPORT => export_(mut p)
+        T_ENUM => enumeration(mut p)
+        _ => {
+            if namey(p.tok) { worded(mut p) } else { expression_statement(mut p) }
+        }
+    }
+}
+
+/// A statement that opens with a word: a label, a contextual declaration, or an expression.
+fn worded(mut p: P) -> u64 {
+    if p.tok == K_IDENTIFIER {
+        let i = p.te
+        while cc(p.src[i]) == 4 { i += 1 }
+        if p.src[i] != ':' { return expression_statement(mut p) }
+    }
+    let (q, nl) = peek(mut p)
+    if q == T_COLON {
+        let n = open(mut p, K_LABELED_STATEMENT)
+        let l = leaf(mut p, K_STATEMENT_IDENTIFIER)
+        add(mut p, n, l, F_LABEL)
+        tk(mut p, n, 0)
+        let b = statement(mut p)
+        add(mut p, n, b, F_BODY)
+        return n
+    }
+    let d = contextual(mut p, q, nl)
+    if d != 0 { d } else { expression_statement(mut p) }
+}
+
+/// interface, type, namespace, module, abstract class, declare: 0 when the word is only a name.
+fn contextual(mut p: P, q: u16, nl: bool) -> u64 {
+    if nl { return 0 }
+    match p.tok {
+        T_INTERFACE => { if namey(q) { return interface(mut p) } }
+        T_TYPE => { if namey(q) { return alias(mut p) } }
+        T_MODULE => { if namey(q) || q == T_SQ || q == T_DQ { return module(mut p, K_MODULE) } }
+        T_ABSTRACT => { if q == T_CLASS { return class_decl(mut p) } }
+        T_DECLARE => {
+            if !wordy(q) || q == T_IN || q == T_INSTANCEOF || q == T_AS || q == T_SATISFIES { return 0 }
+            let n = open(mut p, K_AMBIENT_DECLARATION)
+            tk(mut p, n, 0)
+            if p.tok == T_GLOBAL { tk(mut p, n, 0); let b = block(mut p, false); add(mut p, n, b, 0) }
+            else { let d = declaration(mut p); add(mut p, n, d, 0) }
+            return n
+        }
+        _ => {}
+    }
+    0
+}
+
+/// What may follow export or declare.
+fn declaration(mut p: P) -> u64 {
+    if p.tok == T_NAMESPACE { return module(mut p, K_INTERNAL_MODULE) }
+    if namey(p.tok) && p.tok != T_ASYNC && p.tok != T_LET {
+        let (q, nl) = peek(mut p)
+        let d = contextual(mut p, q, nl)
+        if d == 0 { err(mut p) }
+        return d
+    }
+    statement(mut p)
+}
+
+fn paren_(mut p: P) -> u64 {
+    if p.tok != T_LP { err(mut p); return 0 }
+    paren(mut p)
+}
+
+fn expression_statement(mut p: P) -> u64 {
+    let n = open(mut p, K_EXPRESSION_STATEMENT)
+    if p.tok == K_IDENTIFIER || p.tok == T_USING {
+        let (q, nl) = peek(mut p)
+        if p.tok == T_USING && namey(q) && !nl {
+            let a = open(mut p, K_ASSIGNMENT_EXPRESSION)
+            tk(mut p, a, 0)
+            let l = ident(mut p)
+            add(mut p, a, l, F_LEFT)
+            let _ = want(mut p, a, T_EQ)
+            let r = assign(mut p)
+            add(mut p, a, r, F_RIGHT)
+            add(mut p, n, a, 0)
+            semi(mut p, n, true)
+            return n
+        }
+    }
+    let e = expression(mut p)
+    add(mut p, n, e, 0)
+    semi(mut p, n, true)
+    n
+}
+
+fn declarator(mut p: P) -> u64 {
+    let n = open(mut p, K_VARIABLE_DECLARATOR)
+    let a = pattern(mut p)
+    add(mut p, n, a, F_NAME)
+    if p.tok == T_BANG { tk(mut p, n, 0) }
+    if p.tok == T_COLON { let t = annotation(mut p); add(mut p, n, t, F_TYPE) }
+    init(mut p, n)
+    n
+}
+
+fn lexical_head(mut p: P) -> u64 {
+    let v = p.tok == T_VAR
+    let n = open(mut p, if v { K_VARIABLE_DECLARATION } else { K_LEXICAL_DECLARATION })
+    tk(mut p, n, if v { 0 } else { F_KIND })
+    while true {
+        let d = declarator(mut p)
+        add(mut p, n, d, 0)
+        if p.tok != T_COMMA { break }
+        tk(mut p, n, 0)
+    }
+    n
+}
+
+fn lexical(mut p: P) -> u64 {
+    let n = lexical_head(mut p)
+    // after `x: T` with no value a type was read last, so ( and [ on the next line start a new statement
+    let d = p.ns[n].last.to_u64()
+    semi(mut p, n, p.ns[p.ns[d].last.to_u64()].field == F_VALUE)
+    n
+}
+
+fn if_(mut p: P) -> u64 {
+    let n = open(mut p, K_IF_STATEMENT)
+    tk(mut p, n, 0)
+    let c = paren_(mut p)
+    add(mut p, n, c, F_CONDITION)
+    let a = statement(mut p)
+    add(mut p, n, a, F_CONSEQUENCE)
+    if p.tok == T_ELSE {
+        let e = open(mut p, K_ELSE_CLAUSE)
+        tk(mut p, e, 0)
+        let b = statement(mut p)
+        add(mut p, e, b, 0)
+        add(mut p, n, e, F_ALTERNATIVE)
+    }
+    n
+}
+
+fn for_(mut p: P) -> u64 {
+    let n = open(mut p, K_FOR_STATEMENT)
+    tk(mut p, n, 0)
+    if p.tok == T_AWAIT { tk(mut p, n, 0) }
+    if !want(mut p, n, T_LP) { return n }
+    let decl = if p.tok == T_VAR || p.tok == T_CONST { true }
+        else if p.tok == T_LET { let (q, _) = peek(mut p); namey(q) && q != T_OF && q != T_IN || q == T_LB || q == T_LC }
+        else { false }
+    if decl {
+        let m = mark(p)
+        let k = p.tok
+        tk(mut p, n, F_KIND)
+        let a = pattern(mut p)
+        if p.tok == T_OF || p.tok == T_IN {
+            add(mut p, n, a, F_LEFT)
+            return for_in(mut p, n)
+        }
+        reset(mut p, m)
+        // the kind token came off with the reset: put the list back to its opening parenthesis
+        let q = p.ns[n].first.to_u64()
+        while p.ns[q].next != 0 && p.ns[q].next.to_u64() < m.ns { q = p.ns[q].next.to_u64() }
+        p.ns[q].next = 0
+        p.ns[n].last = q.to_u32()
+        let _ = k
+        p.no_in = true
+        let d = lexical_head(mut p)
+        p.no_in = false
+        if p.tok == T_SEMI { tk(mut p, d, 0) } else { err(mut p) }
+        add(mut p, n, d, F_INITIALIZER)
+    } else if p.tok == T_SEMI {
+        let e = boxed(mut p, K_EMPTY_STATEMENT)
+        add(mut p, n, e, F_INITIALIZER)
+    } else {
+        p.no_in = true
+        let e = expression(mut p)
+        p.no_in = false
+        if p.tok == T_OF || p.tok == T_IN {
+            pattern_of(mut p, e)
+            add(mut p, n, e, F_LEFT)
+            return for_in(mut p, n)
+        }
+        add(mut p, n, e, F_INITIALIZER)
+        if p.tok == T_SEMI { tk(mut p, n, 0) } else { err(mut p) }
+    }
+    if p.tok == T_SEMI { let e = boxed(mut p, K_EMPTY_STATEMENT); add(mut p, n, e, F_CONDITION) }
+    else {
+        let e = expression(mut p)
+        add(mut p, n, e, F_CONDITION)
+        if p.tok == T_SEMI { tk(mut p, n, F_CONDITION) } else { err(mut p) }
+    }
+    if p.tok != T_RP { let e = expression(mut p); add(mut p, n, e, F_INCREMENT) }
+    let _ = want(mut p, n, T_RP)
+    let b = statement(mut p)
+    add(mut p, n, b, F_BODY)
+    n
+}
+
+fn for_in(mut p: P, n: u64) -> u64 {
+    p.ns[n].kind = K_FOR_IN_STATEMENT
+    tk(mut p, n, F_OPERATOR)
+    let e = expression(mut p)
+    add(mut p, n, e, F_RIGHT)
+    let _ = want(mut p, n, T_RP)
+    let b = statement(mut p)
+    add(mut p, n, b, F_BODY)
+    n
+}
+
+fn try_(mut p: P) -> u64 {
+    let n = open(mut p, K_TRY_STATEMENT)
+    tk(mut p, n, 0)
+    let b = block(mut p, false)
+    add(mut p, n, b, F_BODY)
+    if p.tok == T_CATCH {
+        let c = open(mut p, K_CATCH_CLAUSE)
+        tk(mut p, c, 0)
+        if p.tok == T_LP {
+            tk(mut p, c, 0)
+            let a = pattern(mut p)
+            add(mut p, c, a, F_PARAMETER)
+            if p.tok == T_COLON { let t = annotation(mut p); add(mut p, c, t, F_TYPE) }
+            let _ = want(mut p, c, T_RP)
+        }
+        let d = block(mut p, false)
+        add(mut p, c, d, F_BODY)
+        add(mut p, n, c, F_HANDLER)
+    }
+    if p.tok == T_FINALLY {
+        let c = open(mut p, K_FINALLY_CLAUSE)
+        tk(mut p, c, 0)
+        let d = block(mut p, false)
+        add(mut p, c, d, F_BODY)
+        add(mut p, n, c, F_FINALIZER)
+    }
+    n
+}
+
+fn switch_(mut p: P) -> u64 {
+    let n = open(mut p, K_SWITCH_STATEMENT)
+    tk(mut p, n, 0)
+    let c = paren_(mut p)
+    add(mut p, n, c, F_VALUE)
+    let b = open(mut p, K_SWITCH_BODY)
+    if !want(mut p, b, T_LC) { return n }
+    while p.tok == T_CASE || p.tok == T_DEFAULT {
+        let d = p.tok == T_DEFAULT
+        let s = open(mut p, if d { K_SWITCH_DEFAULT } else { K_SWITCH_CASE })
+        tk(mut p, s, 0)
+        if !d { let e = expression(mut p); add(mut p, s, e, F_VALUE) }
+        let _ = want(mut p, s, T_COLON)
+        while p.tok != T_CASE && p.tok != T_DEFAULT && p.tok != T_RC && p.tok != T_EOF {
+            let at = p.ts
+            let e = statement(mut p)
+            add(mut p, s, e, F_BODY)
+            if p.ts == at { err(mut p); return n }
+        }
+        add(mut p, b, s, 0)
+    }
+    let _ = want(mut p, b, T_RC)
+    add(mut p, n, b, F_BODY)
+    n
+}
+
+// ---------- modules ----------
+
+fn module_name(mut p: P) -> u64 {
+    if p.tok == T_SQ || p.tok == T_DQ { return string(mut p) }
+    if !wordy(p.tok) { err(mut p); return 0 }
+    leaf(mut p, K_IDENTIFIER)
+}
+
+fn from_clause(mut p: P, n: u64) {
+    if !want(mut p, n, T_FROM) { return }
+    if p.tok != T_SQ && p.tok != T_DQ { err(mut p); return }
+    let s = string(mut p)
+    add(mut p, n, s, F_SOURCE)
+}
+
+/// { a, b as c, type D } of an import (named_imports) or an export (export_clause).
+fn names(mut p: P, list: u16, item: u16) -> u64 {
+    let n = open(mut p, list)
+    tk(mut p, n, 0)
+    while p.tok != T_RC {
+        if p.tok == T_COMMA { tk(mut p, n, 0); continue }
+        let s = open(mut p, item)
+        if p.tok == T_TYPE || p.tok == T_TYPEOF {
+            // `type X`, but `type`, `type as x` name something called type
+            let m = mark(p)
+            next(mut p)
+            let q = p.tok
+            let is = if q == T_COMMA || q == T_RC { false }
+                else if q == T_AS { next(mut p); p.tok == T_COMMA || p.tok == T_RC || p.tok == T_AS }
+                else { true }
+            reset(mut p, m)
+            if is { tk(mut p, s, 0) }
+        }
+        let a = module_name(mut p)
+        if a == 0 { return n }
+        add(mut p, s, a, F_NAME)
+        if p.tok == T_AS { tk(mut p, s, 0); let b = module_name(mut p); add(mut p, s, b, F_ALIAS) }
+        add(mut p, n, s, 0)
+        if p.tok != T_COMMA && p.tok != T_RC { err(mut p); return n }
+    }
+    tk(mut p, n, 0)
+    n
+}
+
+fn import_(mut p: P) -> u64 {
+    let n = open(mut p, K_IMPORT_STATEMENT)
+    tk(mut p, n, 0)
+    if p.tok == T_TYPE || p.tok == T_TYPEOF {
+        let (q, _) = peek(mut p)
+        if q == T_LC || q == T_STAR || (namey(q) && q != T_FROM) { tk(mut p, n, 0) }
+        else if q == T_FROM {
+            let m = mark(p)
+            next(mut p)
+            next(mut p)
+            let named = p.tok == T_FROM
+            reset(mut p, m)
+            if named { tk(mut p, n, 0) }
+        }
+    }
+    if p.tok == T_SQ || p.tok == T_DQ { let s = string(mut p); add(mut p, n, s, F_SOURCE) }
+    else {
+        let c = open(mut p, K_IMPORT_CLAUSE)
+        if namey(p.tok) {
+            let a = ident(mut p)
+            if p.tok == T_EQ { return import_equals(mut p, n, a) }
+            add(mut p, c, a, 0)
+            if p.tok == T_COMMA { tk(mut p, c, 0) }
+        }
+        if p.tok == T_STAR {
+            let s = open(mut p, K_NAMESPACE_IMPORT)
+            tk(mut p, s, 0)
+            let _ = want(mut p, s, T_AS)
+            let a = ident(mut p)
+            add(mut p, s, a, 0)
+            add(mut p, c, s, 0)
+        } else if p.tok == T_LC { let s = names(mut p, K_NAMED_IMPORTS, K_IMPORT_SPECIFIER); add(mut p, c, s, 0) }
+        add(mut p, n, c, 0)
+        from_clause(mut p, n)
+    }
+    attributes(mut p, n)
+    semi(mut p, n, false)
+    n
+}
+
+fn attributes(mut p: P, n: u64) {
+    if (p.tok == T_WITH || p.tok == T_ASSERT) && !p.nl {
+        let a = open(mut p, K_IMPORT_ATTRIBUTE)
+        tk(mut p, a, 0)
+        let o = object(mut p)
+        add(mut p, a, o, 0)
+        add(mut p, n, a, 0)
+    }
+}
+
+fn dotted(mut p: P) -> u64 {
+    let e = ident(mut p)
+    while p.tok == T_DOT {
+        let n = wrap(mut p, K_NESTED_IDENTIFIER, e, F_OBJECT)
+        tk(mut p, n, 0)
+        if !wordy(p.tok) { err(mut p); return n }
+        let q = leaf(mut p, K_PROPERTY_IDENTIFIER)
+        add(mut p, n, q, F_PROPERTY)
+        e = n
+    }
+    e
+}
+
+/// import a = require("x") and import a = b.c, with the name already read.
+fn import_equals(mut p: P, n: u64, a: u64) -> u64 {
+    let (q, _) = peek(mut p)
+    if q == T_REQUIRE {
+        let c = wrap(mut p, K_IMPORT_REQUIRE_CLAUSE, a, 0)
+        tk(mut p, c, 0)
+        tk(mut p, c, 0)
+        if !want(mut p, c, T_LP) { return n }
+        let s = string(mut p)
+        add(mut p, c, s, F_SOURCE)
+        let _ = want(mut p, c, T_RP)
+        add(mut p, n, c, 0)
+    } else {
+        p.ns[n].kind = K_IMPORT_ALIAS
+        add(mut p, n, a, 0)
+        tk(mut p, n, 0)
+        let d = dotted(mut p)
+        add(mut p, n, d, 0)
+    }
+    semi(mut p, n, false)
+    n
+}
+
+fn export_(mut p: P) -> u64 {
+    let n = open(mut p, K_EXPORT_STATEMENT)
+    tk(mut p, n, 0)
+    export_rest(mut p, n)
+    n
+}
+
+fn export_rest(mut p: P, n: u64) {
+    match p.tok {
+        T_STAR => {
+            let (q, _) = peek(mut p)
+            if q == T_AS {
+                let s = open(mut p, K_NAMESPACE_EXPORT)
+                tk(mut p, s, 0)
+                tk(mut p, s, 0)
+                let a = module_name(mut p)
+                add(mut p, s, a, 0)
+                add(mut p, n, s, 0)
+            } else { tk(mut p, n, 0) }
+            from_clause(mut p, n)
+            attributes(mut p, n)
+            semi(mut p, n, false)
+        }
+        T_LC => export_names(mut p, n)
+        T_EQ => { tk(mut p, n, 0); let e = assign(mut p); add(mut p, n, e, 0); semi(mut p, n, true) }
+        T_AS => {
+            tk(mut p, n, 0)
+            let _ = want(mut p, n, T_NAMESPACE)
+            let a = ident(mut p)
+            add(mut p, n, a, 0)
+            semi(mut p, n, false)
+        }
+        T_DEFAULT => {
+            tk(mut p, n, 0)
+            let d = export_default(mut p)
+            if d != 0 { add(mut p, n, d, F_DECLARATION); return }
+            let e = assign(mut p)
+            add(mut p, n, e, F_VALUE)
+            semi(mut p, n, true)
+        }
+        _ => {
+            if p.tok == T_TYPE {
+                let (q, _) = peek(mut p)
+                if q == T_LC || q == T_STAR { tk(mut p, n, 0); if q == T_LC { export_names(mut p, n) } else { export_rest(mut p, n) }; return }
+            }
+            let d = declaration(mut p)
+            add(mut p, n, d, F_DECLARATION)
+        }
+    }
+}
+
+fn export_names(mut p: P, n: u64) {
+    let s = names(mut p, K_EXPORT_CLAUSE, K_EXPORT_SPECIFIER)
+    add(mut p, n, s, 0)
+    if p.tok == T_FROM { from_clause(mut p, n); attributes(mut p, n) }
+    semi(mut p, n, false)
+}
+
+/// A named function, class or interface after export default; 0 when a value follows.
+fn export_default(mut p: P) -> u64 {
+    let m = mark(p)
+    let t = p.tok
+    if t == T_INTERFACE || t == T_ABSTRACT {
+        let (q, nl) = peek(mut p)
+        return contextual(mut p, q, nl)
+    }
+    if t == T_AT { return class_decl(mut p) }
+    if t != T_FUNCTION && t != T_ASYNC && t != T_CLASS { return 0 }
+    if t == T_ASYNC { next(mut p); if p.tok != T_FUNCTION || p.nl { reset(mut p, m); return 0 } }
+    next(mut p)
+    if p.tok == T_STAR { next(mut p) }
+    let named = namey(p.tok) && p.tok != T_IMPLEMENTS
+    reset(mut p, m)
+    if !named { return 0 }
+    if t == T_CLASS { class_decl(mut p) } else { function(mut p, true) }
+}
+
+// ---------- declarations ----------
+
+fn alias(mut p: P) -> u64 {
+    let n = open(mut p, K_TYPE_ALIAS_DECLARATION)
+    tk(mut p, n, 0)
+    let a = type_ident(mut p)
+    add(mut p, n, a, F_NAME)
+    if p.tok == T_LT { let t = type_params(mut p); add(mut p, n, t, F_TYPE_PARAMETERS) }
+    let _ = want(mut p, n, T_EQ)
+    let t = type_(mut p)
+    add(mut p, n, t, F_VALUE)
+    semi(mut p, n, false)
+    n
+}
+
+fn interface(mut p: P) -> u64 {
+    let n = open(mut p, K_INTERFACE_DECLARATION)
+    tk(mut p, n, 0)
+    let a = type_ident(mut p)
+    add(mut p, n, a, F_NAME)
+    if p.tok == T_LT { let t = type_params(mut p); add(mut p, n, t, F_TYPE_PARAMETERS) }
+    if p.tok == T_EXTENDS {
+        let e = open(mut p, K_EXTENDS_TYPE_CLAUSE)
+        tk(mut p, e, 0)
+        while true {
+            let t = type_ref(mut p)
+            add(mut p, e, t, F_TYPE)
+            if p.tok != T_COMMA { break }
+            tk(mut p, e, 0)
+        }
+        add(mut p, n, e, 0)
+    }
+    let b = object_type(mut p, K_INTERFACE_BODY)
+    add(mut p, n, b, F_BODY)
+    n
+}
+
+fn enumeration(mut p: P) -> u64 {
+    let n = open(mut p, K_ENUM_DECLARATION)
+    if p.tok == T_CONST { tk(mut p, n, 0) }
+    tk(mut p, n, 0)
+    let a = ident(mut p)
+    add(mut p, n, a, F_NAME)
+    let b = open(mut p, K_ENUM_BODY)
+    if !want(mut p, b, T_LC) { return n }
+    while p.tok != T_RC {
+        let k = prop_name(mut p)
+        if k == 0 { return n }
+        if p.tok == T_EQ {
+            let e = wrap(mut p, K_ENUM_ASSIGNMENT, k, F_NAME)
+            init(mut p, e)
+            add(mut p, b, e, 0)
+        } else { add(mut p, b, k, F_NAME) }
+        if p.tok == T_COMMA { tk(mut p, b, 0) } else if p.tok != T_RC { err(mut p); return n }
+    }
+    tk(mut p, b, 0)
+    add(mut p, n, b, F_BODY)
+    n
+}
+
+pub fn module(mut p: P, kind: u16) -> u64 {
+    let n = open(mut p, kind)
+    tk(mut p, n, 0)
+    let a = if p.tok == T_SQ || p.tok == T_DQ { string(mut p) } else { dotted(mut p) }
+    add(mut p, n, a, F_NAME)
+    if p.tok == T_LC { let b = block(mut p, false); add(mut p, n, b, F_BODY) }
+    n
+}
+
+// ---------- classes ----------
+
+pub fn decorators(mut p: P, n: u64) {
+    while p.tok == T_AT { let d = decorator(mut p); add(mut p, n, d, F_DECORATOR) }
+}
+
+fn decorator(mut p: P) -> u64 {
+    let n = open(mut p, K_DECORATOR)
+    tk(mut p, n, 0)
+    if p.tok == T_LP { let e = paren(mut p); add(mut p, n, e, 0); return n }
+    let e = ident(mut p)
+    while p.tok == T_DOT {
+        let m = wrap(mut p, K_MEMBER_EXPRESSION, e, F_OBJECT)
+        tk(mut p, m, 0)
+        property(mut p, m)
+        e = m
+    }
+    if p.tok == T_LP || p.tok == T_LT {
+        let c = wrap(mut p, K_CALL_EXPRESSION, e, F_FUNCTION)
+        if p.tok == T_LT { let t = type_args(mut p); add(mut p, c, t, F_TYPE_ARGUMENTS) }
+        let a = arguments(mut p)
+        add(mut p, c, a, F_ARGUMENTS)
+        e = c
+    }
+    add(mut p, n, e, 0)
+    n
+}
+
+fn class_decl(mut p: P) -> u64 {
+    let n = open(mut p, K_CLASS_DECLARATION)
+    decorators(mut p, n)
+    if p.tok == T_EXPORT {
+        p.ns[n].kind = K_EXPORT_STATEMENT
+        tk(mut p, n, 0)
+        export_rest(mut p, n)
+        return n
+    }
+    let abs = p.tok == T_ABSTRACT
+    if abs { p.ns[n].kind = K_ABSTRACT_CLASS_DECLARATION; tk(mut p, n, 0) }
+    class_rest(mut p, n)
+    if !abs { tail(mut p, n, false) }
+    n
+}
+
+pub fn class_rest(mut p: P, n: u64) {
+    if !want(mut p, n, T_CLASS) { return }
+    if namey(p.tok) && p.tok != T_IMPLEMENTS { let a = type_ident(mut p); add(mut p, n, a, F_NAME) }
+    if p.tok == T_LT { let t = type_params(mut p); add(mut p, n, t, F_TYPE_PARAMETERS) }
+    if p.tok == T_EXTENDS || p.tok == T_IMPLEMENTS {
+        let h = open(mut p, K_CLASS_HERITAGE)
+        if p.tok == T_EXTENDS {
+            let e = open(mut p, K_EXTENDS_CLAUSE)
+            tk(mut p, e, 0)
+            while true {
+                let v = chain(mut p, 2)
+                add(mut p, e, v, F_VALUE)
+                if p.tok == T_LT { let t = type_args(mut p); add(mut p, e, t, F_TYPE_ARGUMENTS) }
+                if p.tok != T_COMMA { break }
+                tk(mut p, e, 0)
+            }
+            add(mut p, h, e, 0)
+        }
+        if p.tok == T_IMPLEMENTS {
+            let i = open(mut p, K_IMPLEMENTS_CLAUSE)
+            tk(mut p, i, 0)
+            while true {
+                let t = type_(mut p)
+                add(mut p, i, t, 0)
+                if p.tok != T_COMMA { break }
+                tk(mut p, i, 0)
+            }
+            add(mut p, h, i, 0)
+        }
+        add(mut p, n, h, 0)
+    }
+    let b = open(mut p, K_CLASS_BODY)
+    if !want(mut p, b, T_LC) { return }
+    let was = p.no_in
+    let wc = p.cond
+    p.no_in = false
+    p.cond = false
+    while p.tok != T_RC && p.tok != T_EOF {
+        if p.tok == T_SEMI { tk(mut p, b, 0); continue }
+        let at = p.ts
+        class_member(mut p, b)
+        if p.ts == at { err(mut p); break }
+    }
+    p.no_in = was
+    p.cond = wc
+    let _ = want(mut p, b, T_RC)
+    add(mut p, n, b, F_BODY)
+}
+
+/// Is the word at the current token a modifier of the member after it, rather than its name?
+fn modifies(mut p: P) -> bool {
+    let (q, nl) = peek(mut p)
+    if (p.tok == T_ASYNC || p.tok == T_DECLARE || p.tok == T_ACCESSOR || p.tok == T_ABSTRACT) && nl { return false }
+    starts_name(q) || q == T_STAR && (p.tok == T_ASYNC || p.tok == T_STATIC || p.tok == T_PUBLIC || p.tok == T_PRIVATE || p.tok == T_PROTECTED || p.tok == T_OVERRIDE)
+}
+
+fn class_member(mut p: P, b: u64) {
+    if p.tok == T_STATIC {
+        let (q, _) = peek(mut p)
+        if q == T_LC {
+            let n = open(mut p, K_CLASS_STATIC_BLOCK)
+            tk(mut p, n, 0)
+            let c = block(mut p, false)
+            add(mut p, n, c, F_BODY)
+            add(mut p, b, n, 0)
+            return
+        }
+    }
+    let n = open(mut p, K_PUBLIC_FIELD_DEFINITION)
+    decorators(mut p, n)
+    let deco = p.ns[n].last.to_u64()
+    let abs = false
+    let fn_mod = false
+    while true {
+        let t = p.tok
+        match t {
+            T_PUBLIC | T_PRIVATE | T_PROTECTED => {
+                if !modifies(mut p) { break }
+                let a = boxed(mut p, K_ACCESSIBILITY_MODIFIER)
+                add(mut p, n, a, 0)
+            }
+            T_OVERRIDE => { if !modifies(mut p) { break }; let a = boxed(mut p, K_OVERRIDE_MODIFIER); add(mut p, n, a, 0) }
+            T_STATIC | T_READONLY | T_ABSTRACT | T_DECLARE | T_ACCESSOR | T_ASYNC | T_GET | T_SET => {
+                if !modifies(mut p) { break }
+                if t == T_ABSTRACT { abs = true }
+                if t == T_ASYNC || t == T_GET || t == T_SET { fn_mod = true }
+                tk(mut p, n, 0)
+            }
+            _ => { break }
+        }
+    }
+    if p.tok == T_STAR { tk(mut p, n, 0); fn_mod = true }
+    if is_index(mut p) {
+        p.ns[n].kind = K_INDEX_SIGNATURE
+        index_sig(mut p, n)
+        add(mut p, b, n, 0)
+        class_semi(mut p, b, false)
+        return
+    }
+    let k = prop_name(mut p)
+    if k == 0 { return }
+    add(mut p, n, k, F_NAME)
+    if p.tok == T_QM || p.tok == T_BANG { tk(mut p, n, 0) }
+    if p.tok == T_LP || p.tok == T_LT || fn_mod {
+        call_sig(mut p, n)
+        if p.tok == T_LC {
+            p.ns[n].kind = K_METHOD_DEFINITION
+            let c = block(mut p, false)
+            add(mut p, n, c, F_BODY)
+        } else { p.ns[n].kind = if abs { K_ABSTRACT_METHOD_SIGNATURE } else { K_METHOD_SIGNATURE } }
+        // the decorators of a method stand before it in the class body, not inside it
+        if deco != 0 {
+            let d = p.ns[n].first.to_u64()
+            let rest = p.ns[deco].next
+            let x = p.ns[n]
+            x.first = rest
+            x.start = p.ns[rest.to_u64()].start
+            p.ns[n] = x
+            while d != 0 {
+                let after = if d == deco { 0 } else { p.ns[d].next.to_u64() }
+                add(mut p, b, d, F_DECORATOR)
+                d = after
+            }
+        }
+        add(mut p, b, n, 0)
+        if p.tok == T_SEMI { tk(mut p, b, 0) } else { tail(mut p, b, false) }
+        return
+    }
+    let typed = false
+    if p.tok == T_COLON { let t = annotation(mut p); add(mut p, n, t, F_TYPE); typed = true }
+    let valued = p.tok == T_EQ
+    init(mut p, n)
+    add(mut p, b, n, 0)
+    class_semi(mut p, b, valued)
+}
+
+fn class_semi(mut p: P, b: u64, operand: bool) {
+    if p.tok == T_COMMA { tk(mut p, b, 0) } else { semi(mut p, b, operand) }
+}

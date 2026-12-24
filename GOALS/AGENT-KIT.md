@@ -132,6 +132,10 @@ Something went wrong, or went very well. Ask what would have to change so it nev
 
 Often it is two of these. Fix both. A lesson with no home on this list is a gap worth reporting.
 
+Nobody has to carry it. A fix on the main of one of our projects is in `siso ask` within a day, when its commit message says what went wrong and
+why. When we mend the same mistake in a second project, or on another day, an agent is started that tries to make a check of it. So the place to
+write a lesson down is the commit that mends it.
+
 ## How we know it is working
 
 - An agent can ask how to do its job better and get our best answer with its source, or a plain "we do not know yet".

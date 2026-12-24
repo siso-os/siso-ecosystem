@@ -7,6 +7,7 @@
 //   siso-check.ts --ci                    CI's heavy job: every wall but gold-suites (its test:cold runs them); proofs fresh
 //   siso-check.ts --cert                  release certify check.json: --push minus gold-suites (pass^k runs them 3x)
 //   siso-check.ts --pr                    what --cert checks and CI's pull request job does not already run
+// --push and --pr run packages/one-pass in place of six walls (ast-grep-scan, mock-ratchet, shape, cache-lint, wiring-audit, gitleaks).
 // HMAC-SHA256 gate cache (.out/gate-cache.json, key in .git/siso-cache-key); NEVER_CACHED steps always run.
 // Exit: 0 every step green, 1 a step red, 2 bad usage.
 import { spawn, spawnSync } from 'node:child_process';
@@ -18,6 +19,8 @@ import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { mapBounded, nativeTsc, parseJson } from '../packages/contract/contract.api.ts';
 import { findHostTool } from '../packages/host/index.ts';
+import { knipCache, knipCacheDir } from '../packages/lint/knip-cache.api.ts';
+import { differences, pointsAt, SIX, withOnePass, type Place } from '../packages/one-pass/index.ts';
 import {
   changedFiles, COMPILE_CACHE, FAST_START, formatCompactCheckResult, isCompactMode, siblingTests, startFast, treeKey, type TreeKey,
 } from '../packages/testloop/index.ts';
@@ -84,7 +87,7 @@ export function steps(repo: string): Step[] {
     // every locked rule stays at error (packages/teeth/lint-lock.json).
     { name: 'oxlint', cmd: [oxlint, '-c', 'packages/lint/oxlint.json', ...OX] },
     { name: 'oxlint-typeaware', cmd: [oxlint, '-c', 'packages/lint/oxlint.typeaware.json', '--type-aware', '--deny-warnings', ...OX] },
-    { name: 'knip', cmd: knip ? [knip, '--no-progress', '--cache', '--cache-location', '.out/knip-cache/full'] : missing('knip', 'npm ci') },
+    { name: 'knip', cmd: knip ? [knip, '--no-progress', '--cache', '--cache-location', knipCacheDir('full')] : missing('knip', 'npm ci') },
     { name: 'actionlint', cmd: actionlint && shellcheck
       ? [actionlint, '-shellcheck', shellcheck, ...workflows]
       : missing('actionlint or shellcheck', 'install them (set ACTIONLINT / SHELLCHECK to the binaries)') },
@@ -134,7 +137,7 @@ export function steps(repo: string): Step[] {
 interface Cache { tree: TreeKey | null; green: Record<string, string> }
 /** Steps that always run: a forged cache entry (the key is readable by the same user) must not stand in for them. */
 export const NEVER_CACHED: ReadonlySet<string> = new Set([
-  'locks', 'gates', 'bench', 'crater', 'wiring-audit', 'gold-suites', 'scar-guards', 'old-bugs',
+  'locks', 'gates', 'bench', 'crater', 'wiring-audit', 'gold-suites', 'scar-guards', 'old-bugs', 'one-pass',
 ]);
 
 function readCache(file: string): Cache {
@@ -294,12 +297,21 @@ export const ciSteps = (repo: string): Step[] => fresh(repo, ['gold-suites']);
 /** Release certify check.json: every static/lock/gate wall, without bench or gold-suites (pass^k runs them 3x). */
 export const certSteps = (repo: string): Step[] => fresh(repo, ['bench', 'gold-suites']);
 /** Walls the pull request job runs on lines of its own, then the three that need a scanner it does not install. */
-const PR_ELSEWHERE = new Set(['typecheck', 'oxlint', 'ast-grep-scan', 'gates', 'oss-check (practice list)', 'locks',
+const PR_ELSEWHERE = new Set(['typecheck', 'oxlint', 'gates', 'oss-check (practice list)', 'locks',
   'gitleaks', 'actionlint', 'shellcheck']);
 /** A pull request meets certification's other walls here, not minutes into a certification run. */
 export const prSteps = (repo: string): Step[] => certSteps(repo).filter((s) => !PR_ELSEWHERE.has(s.name))
   // Here only the old bugs a change since the last release can reach; certification puts every one of them back.
   .map((s) => (s.name === 'old-bugs' ? { name: s.name, cmd: [...s.cmd, '--touched'] } : s));
+
+/**
+ * Where One Pass (packages/one-pass) answers for six of the walls, and where it runs beside them as a second opinion: ship and a pull
+ * request take its word, the merge queue, certification and main do not until it has agreed with them for a month (2027-01-24).
+ */
+export function onePassPlace(clock: { push?: boolean; pr?: boolean; ci?: boolean; cert?: boolean }, event: string | undefined): Place | null {
+  if (clock.push || (clock.pr && event !== 'merge_group')) return 'instead';
+  return clock.pr || clock.ci || clock.cert ? 'beside' : null;
+}
 
 function treeSha(repo: string, given: string | undefined): string | null {
   if (given) return given;
@@ -341,8 +353,8 @@ async function main(argv: string[]): Promise<number> {
   if (v.fast && fastFiles === null) { process.stderr.write('siso-check: --fast with no file needs a git work tree (or name the files)\n'); return 2; }
   const slips = v.fast ? neverThere(repo, positionals) : [];
   if (slips.length) { process.stderr.write(`siso-check: no such file: ${slips.join(', ')}\n`); return 2; }
-  const one = 'siso-check: pick one of --fast, --inner, --push, --ci, --cert, --pr, --full\n';
-  if ([v.fast, v.inner, v.push, v.ci, v.cert, v.pr, v.full].filter(Boolean).length > 1) { process.stderr.write(one); return 2; }
+  const pick = 'siso-check: pick one of --fast, --inner, --push, --ci, --cert, --pr, --full\n';
+  if ([v.fast, v.inner, v.push, v.ci, v.cert, v.pr, v.full].filter(Boolean).length > 1) { process.stderr.write(pick); return 2; }
   let list: Step[];
   if (v.fast) list = fastSteps(repo, fastFiles ?? []);
   else if (v.inner) list = innerSteps(repo);
@@ -351,6 +363,14 @@ async function main(argv: string[]): Promise<number> {
   else if (v.cert) list = certSteps(repo);
   else if (v.pr) list = prSteps(repo);
   else list = steps(repo);
+  const place = v.only ? null : onePassPlace(v, process.env['GITHUB_EVENT_NAME']);
+  const today = list;
+  if (place) {
+    const one = await withOnePass(repo, list, steps(repo), place);
+    list = one.list;
+    if (one.line) process.stderr.write(`siso-check: ${one.line}\n`);
+  }
+  if (list.some((s) => s.name === 'knip')) knipCache(repo, 'full'); // drops a cache that no longer holds, before the step reads it
   if (v['only-tests']) {
     if (!v.fast) { process.stderr.write('siso-check: --only-tests requires --fast\n'); return 2; }
     list = list.filter((s) => s.name === 'tests');
@@ -369,7 +389,15 @@ async function main(argv: string[]): Promise<number> {
   // --runs N measures flakiness, so the cache is off for every run after the first and for --fast.
   const all: { results: StepResult[]; ms: number }[] = [];
   for (let i = 0; i < runs; i++) all.push(await runOnce(repo, list, !v['no-cache'] && !v.fast && i === 0 && runs === 1));
+  // One Pass says a finding in a line. The tools it points at (all, if it only broke down) then say it at length, with the way to mend it.
+  for (const r of place === 'instead' ? all : []) {
+    const red = r.results.find((s) => s.name === 'one-pass' && !s.ok);
+    if (!red) continue;
+    const at = pointsAt(red.tail), left = today.filter((s) => (at.size ? at.has(s.name) : SIX.has(s.name)) && !r.results.some((x) => x.name === s.name));
+    r.results.push(...(await runOnce(repo, left, false)).results);
+  }
   const ok = all.every((r) => r.results.every((s) => s.ok));
+  for (const l of new Set(all.flatMap((r) => differences(r.results)))) process.stderr.write(`siso-check: ${l}\n`);
   if (v.json || v.out) {
     const body = { schema: 'siso.check/1', tree: treeSha(repo, v.tree), ok, runs: all.map((r) => ({
       exit: r.results.every((s) => s.ok) ? 0 : 1, ms: r.ms, steps: r.results.map(({ tail: _t, ...s }) => s),

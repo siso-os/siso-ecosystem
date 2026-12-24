@@ -1,0 +1,250 @@
+namespace op
+
+pub struct Finding { pub check: str, pub code: str, pub file: str, pub line: u64, pub message: str }
+
+/// Everything the checks need to know about one code file: no tree is kept, so an edit re-reads one file.
+pub struct Facts {
+    pub path: str
+    pub errs: u64 = 0
+    pub err_line: u64 = 0
+    pub lines: u64 = 0
+    pub long: Vec<u32>
+    /// (rule, line, start, end)
+    pub hits: Vec<(u32, u32, u32, u32)>
+    /// Relative modules it imports, exports from or requires.
+    pub imports: Vec<str>
+    pub prompt: Vec<Finding>
+}
+
+/// The compiled patterns of the cache lint.
+pub struct Rx { pub clock: Vec<(regex.Matcher, str)>, pub random: Vec<(regex.Matcher, str)>, pub keys: regex.Matcher, pub for_in: regex.Matcher, pub sorted: regex.Matcher }
+
+pub fn rx(p: str) -> regex.Matcher fails { Bad } {
+    try { regex.Matcher.compile(p, regex.CompileOptions { budget: .Runtime })? } catch { regex.Refused { .. } => { fail Bad { why: "the regex engine refuses $p" } } }
+}
+
+pub fn new_rx() -> Rx fails { Bad } {
+    Rx {
+        clock: [(rx(r"\bnew\s+Date\s*\(\s*\)")?, "new Date()"), (rx(r"\bDate\.now\s*\(")?, "Date.now()"), (rx(r"\bperformance\.now\s*\(")?, "performance.now()"),
+            (rx(r"\bTemporal\.Now\b")?, "Temporal.Now"), (rx(r"\bprocess\.(?:hrtime|uptime)\b")?, "process.hrtime/uptime")],
+        random: [(rx(r"\bMath\.random\s*\(")?, "Math.random()"), (rx(r"\brandomUUID\s*\(")?, "randomUUID()"), (rx(r"\bgetRandomValues\s*\(")?, "getRandomValues()"),
+            (rx(r"\brandom(?:Bytes|Int)\s*\(")?, "randomBytes()/randomInt()"), (rx(r"\bnanoid\s*\(")?, "nanoid()"), (rx(r"\bprocess\.pid\b")?, "process.pid")],
+        keys: rx(r"\bObject\.(?:keys|entries|values)\s*\(|\breaddir(?:Sync)?\s*\(")?
+        for_in: rx(r"\bfor\s*\(\s*(?:const|let|var)\s+[\w$]+\s+in\b")?
+        sorted: rx(r"\b(?:sort|toSorted|sorted|sortBy)\s*\(")?
+    }
+}
+
+// ---------- one file ----------
+
+pub fn is_code(p: str) -> bool {
+    for e in [".ts", ".tsx", ".mts", ".cts", ".js", ".mjs", ".cjs", ".jsx"] { if p.ends_with(e) { return true } }
+    false
+}
+
+/// The text between the quotes of a string node.
+pub fn inner(t: Tree, i: u64) -> [u8] from { t } { t.src[t.nodes[i].start.to_u64() + 1..t.nodes[i].end.to_u64() - 1] }
+
+/// The first child of i with this kind, 0 for none.
+pub fn kid(t: Tree, i: u64, kind: u16) -> u64 {
+    let c = i + 1
+    while c < t.nodes[i].skip.to_u64() { if t.nodes[c].kind == kind { return c }; c = t.nodes[c].skip.to_u64() }
+    0
+}
+
+/// `whole`: lint the whole file as prompt text (--prompts), not only its exported prompt builders.
+pub fn facts(f: Fi, move src: Vec<u8>, r: Rules, x: Rx, max: u64, whole: bool, lift: bool) -> Facts {
+    let tsx = f.path.ends_with("x")
+    let out = Facts { path: f.path.clone(), long: [], hits: [], imports: [], prompt: [] }
+    measure(src, max, mut out)
+    let t = parse(move src, tsx)
+    out.errs = t.errs
+    if t.errs > 0 { out.err_line = line_of(t.src, t.err_at) }
+    if f.sg || lift {
+        let on: Vec<bool> = []
+        for q in r.rules { on.push(rule_on(q, f.path, f.path.ends_with(".tsx")) && !f.path.ends_with(".jsx") && !(q.id == "t3-mock-module" && f.path.starts_with("."))) }
+        for h in scan_rules(r, t, on) {
+            let n = t.nodes[h.node.to_u64()]
+            out.hits.push((h.rule, line_of(t.src, n.start.to_u64()).to_u32(), n.start, n.end))
+        }
+    }
+    if f.wi && !is_test_path(f.path) { imports(t, mut out) }
+    if (f.cl || whole) && is_prompt_code(f.path) { prompts(t, x, whole, mut out) }
+    out
+}
+
+fn measure(d: [u8], max: u64, mut out: Facts) {
+    let from: u64 = 0
+    let n = d.len()
+    while from < n {
+        let e = std.bytes.find_byte(d, from, n, '\n')
+        out.lines += 1
+        if e - from > max {
+            let k: u64 = 0
+            for c in d[from..e] { if c & 0xC0 != 0x80 { k += 1 } }
+            if k > max { out.long.push(out.lines.to_u32()) }
+        }
+        from = e + 1
+    }
+}
+
+/// (^|/)(tests?|fixtures|test-support)/ or .spec. or .test.
+fn is_test_path(p: str) -> bool {
+    for d in ["test/", "tests/", "fixtures/", "test-support/"] { if p.starts_with(d) || p.contains("/$d") { return true } }
+    p.contains(".test.") || p.contains(".spec.")
+}
+
+fn imports(t: Tree, mut out: Facts) {
+    for i in 0..t.nodes.len() {
+        let k = t.nodes[i].kind
+        let s: u64 = 0
+        if k == K_IMPORT_STATEMENT || k == K_EXPORT_STATEMENT || k == K_IMPORT_REQUIRE_CLAUSE { s = kid(t, i, K_STRING) }
+        else if k == K_CALL_EXPRESSION {
+            let f = t.nodes[i + 1]
+            if f.kind == K_IMPORT || f.kind == K_IDENTIFIER && t.src[f.start.to_u64()..f.end.to_u64()] == b"require" {
+                let a = kid(t, i, K_ARGUMENTS)
+                if a != 0 && a + 2 < t.nodes.len() && t.nodes[a + 2].kind == K_STRING { s = a + 2 }
+            }
+        }
+        if s != 0 && t.nodes[s].end - t.nodes[s].start > 2 { let v = inner(t, s); if v[0] == '.' { out.imports.push(std.text.from_utf8_lossy(v)) } }
+    }
+}
+
+fn is_prompt_code(p: str) -> bool {
+    for e in [".ts", ".js", ".mts", ".cts", ".mjs", ".cjs"] {
+        if p.ends_with(e) {
+            for q in [".test", ".spec"] { if p.ends_with("$q$e") { return false } }
+            return !(p.ends_with(".d.ts") || p.ends_with(".d.mts") || p.ends_with(".d.cts"))
+        }
+    }
+    false
+}
+
+/// A name's words: camelCase, ACRONYMWord and separators split.
+pub fn is_prompt_name(n: [u8]) -> bool {
+    let has: [bool; 9] = [false; 9]
+    let w: Vec<u8> = []
+    for i in 0..n.len() + 1 {
+        let c = if i < n.len() { n[i] } else { '_' }
+        let low = c >= 'a' && c <= 'z' || c >= '0' && c <= '9'
+        let up = c >= 'A' && c <= 'Z'
+        let cut = !(low || up) || up && i > 0 && ((n[i - 1] >= 'a' && n[i - 1] <= 'z' || n[i - 1] >= '0' && n[i - 1] <= '9')
+            || n[i - 1] >= 'A' && n[i - 1] <= 'Z' && i + 1 < n.len() && n[i + 1] >= 'a' && n[i + 1] <= 'z')
+        if cut {
+            let s = std.text.from_utf8_lossy(w)
+            for (k, z) in [("prompt", 0u64), ("prompts", 0), ("preamble", 0), ("instruction", 0), ("instructions", 0), ("system", 1), ("message", 2), ("text", 3), ("block", 4), ("boot", 5), ("prefix", 6), ("context", 7), ("cache", 8)] {
+                if s == k { has[z] = true }
+            }
+            w.clear()
+        }
+        if low { w.push(c) } else if up { w.push(c + 32) }
+    }
+    has[0] || has[1] && (has[2] || has[3] || has[4]) || has[5] && (has[6] || has[7]) || has[8] && has[6]
+}
+
+/// The source with everything that is not code blanked: comments, the insides of strings and regexes, a template's own text.
+fn masked(t: Tree) -> Vec<u8> {
+    let d = t.src[0..t.len].to_vec()
+    for n in t.nodes {
+        let a = n.start.to_u64()
+        let b = n.end.to_u64()
+        match n.kind {
+            K_COMMENT => {}
+            K_STRING => { a += 1; b -= 1 }
+            K_REGEX_PATTERN | K_STRING_FRAGMENT | K_ESCAPE_SEQUENCE => {}
+            _ => { continue }
+        }
+        for i in a..b { if d[i] != '\n' { d[i] = ' ' } }
+    }
+    d
+}
+
+fn blank(c: u8) -> bool { c == ' ' || c == '\n' || c == '\t' || c == '\r' }
+
+/// The end of the top-level statement that starts at `start` in masked code (packages/cachelint/mask.ts, extent).
+fn extent(d: [u8], start: u64) -> u64 {
+    let open: Vec<u8> = []
+    let i = start
+    while i < d.len() {
+        let c = d[i]
+        let n = open.len()
+        let top: u8 = if n > 0 { open[n - 1] } else { 0 }
+        if c == '`' { if top == '`' { open.truncate(n - 1) } else { open.push('`') } }
+        else if top == '`' { if c == '$' && i + 1 < d.len() && d[i + 1] == '{' { open.push('$'); i += 1 } }
+        else if c == '(' || c == '[' || c == '{' { open.push(c) }
+        else if c == ')' || c == ']' || c == '}' { if n > 0 { open.truncate(n - 1) } }
+        else if c == ';' && n == 0 { return i + 1 }
+        else if c == '\n' && n == 0 && i + 1 < d.len() {
+            match d[i + 1] {
+                ' ' | '\n' | '\t' | '\r' | ')' | ']' | '}' | '.' | '?' | ':' | '+' | '|' | '&' | ',' | '=' => {}
+                _ => { return i }
+            }
+        }
+        i += 1
+    }
+    d.len()
+}
+
+fn statement_at(d: [u8], at: u64) -> [u8] from { d } {
+    let from = at
+    while from > 0 && d[from - 1] != ';' && d[from - 1] != '{' && d[from - 1] != '}' { from -= 1 }
+    d[from..extent(d, at)]
+}
+
+
+
+fn prompts(t: Tree, x: Rx, whole: bool, mut out: Facts) {
+    let parts: Vec<(str, u64)> = []
+    if whole { parts.push((out.path.clone(), 0)) }
+    else {
+        let c: u64 = 1
+        while c < t.nodes.len() {
+            let n = t.nodes[c]
+            if n.kind == K_EXPORT_STATEMENT && (n.start == 0 || t.src[n.start.to_u64() - 1] == '\n') {
+                let d = c + 1
+                while d < n.skip.to_u64() && (t.nodes[d].kind >= ANON0 || t.nodes[d].kind == K_COMMENT) { d = t.nodes[d].skip.to_u64() }
+                if d < n.skip.to_u64() {
+                    let k = t.nodes[d].kind
+                    let name: u64 = 0
+                    if k == K_LEXICAL_DECLARATION || k == K_VARIABLE_DECLARATION { name = kid(t, d, K_VARIABLE_DECLARATOR); if name != 0 { name += 1 } }
+                    else if k == K_FUNCTION_DECLARATION || k == K_GENERATOR_FUNCTION_DECLARATION || k == K_FUNCTION_SIGNATURE { name = kid(t, d, K_IDENTIFIER) }
+                    if name != 0 && t.nodes[name].kind == K_IDENTIFIER {
+                        let s = t.src[t.nodes[name].start.to_u64()..t.nodes[name].end.to_u64()]
+                        if is_prompt_name(s) { parts.push((std.text.from_utf8_lossy(s), n.start.to_u64())) }
+                    }
+                }
+            }
+            c = n.skip.to_u64()
+        }
+    }
+    if parts.len() == 0 { return }
+    let d = masked(t)
+    for (name, from) in parts {
+        let to = if whole { d.len() } else { extent(d, from) }
+        let body = d[from..to]
+        for (m, what) in x.clock { for s in spans(m, body) { note(t, mut out, "volatile-time", from + s.lo, "$what in prompt builder $name: the prefix changes on every call") } }
+        for (m, what) in x.random { for s in spans(m, body) { note(t, mut out, "entropy", from + s.lo, "$what in prompt builder $name: the prefix changes on every call") } }
+        for s in spans(x.keys, body) {
+            if x.sorted.is_match_bytes_at(statement_at(d, from + s.lo), 0) { continue }
+            let e = s.hi - 1
+            while e > s.lo && blank(body[e - 1]) { e -= 1 }
+            note(t, mut out, "unsorted-keys", from + s.lo, "${std.text.from_utf8_lossy(body[s.lo..e])}() feeds prompt builder $name unsorted: the order can differ between loads")
+        }
+        for s in spans(x.for_in, body) { note(t, mut out, "unsorted-keys", from + s.lo, "for...in in prompt builder $name walks keys unsorted") }
+    }
+}
+
+fn note(t: Tree, mut out: Facts, code: str, at: u64, message: str) { said(mut out.prompt, out.path, code, line_of(t.src, at), message) }
+
+/// One finding per code and line, the last one's words.
+fn said(mut l: Vec<Finding>, file: str, code: str, line: u64, message: str) {
+    for i in 0..l.len() { if l[i].code == code && l[i].line == line && l[i].file == file { l[i].message = message.clone(); return } }
+    l.push(Finding { check: "cache-lint", code: code.clone(), file: file.clone(), line, message: message.clone() })
+}
+
+fn spans(m: regex.Matcher, d: [u8]) -> Vec<regex.Span> {
+    let out: Vec<regex.Span> = []
+    let b = regex.find_all_bytes(m, d)
+    for i in 0..b.len() { out.push(b[i]) }
+    out
+}

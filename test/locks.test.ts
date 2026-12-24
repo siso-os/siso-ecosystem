@@ -535,9 +535,11 @@ test('the road to a merge and a tag: no step can be switched off, cut short, nar
     .map((f) => f.rule).filter((r) => r !== 'workflow/fail-on-skip');
   assert.deepEqual(found(base), []);
   const plan = "        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'\n        run: node bin/siso-flywheel-fresh.ts plan";
+  const proofs = "  proofs:\n    if: github.event_name != 'push'\n";
   const attacks: readonly (readonly [string, string, string, string])[] = [
     ['prove a chosen few', ' --jobs 2 --shard ${{ matrix.shard }}\n', ' --jobs 2 --shard ${{ matrix.shard }} --only gates.engine\n', 'workflow/certify-gate'],
-    ['prove nothing on a pull request', '  proofs:\n', "  proofs:\n    if: github.event_name != 'pull_request' && github.event_name != 'merge_group'\n", 'workflow/job-disabled'],
+    ['prove nothing on a pull request', proofs, proofs.replace("!= 'push'", "!= 'pull_request' && github.event_name != 'merge_group'"), 'workflow/job-disabled'],
+    ['prove nothing in the queue either', proofs, proofs.replace("'push'", "'push' && github.event_name != 'merge_group'"), 'workflow/job-disabled'],
     ['switch the plan off', plan, plan.replace(/if: .*/, 'if: false'), 'workflow/job-disabled'],
     ['switch a pass-k run off', '      - name: Run pass-k shard\n', '      - name: Run pass-k shard\n        if: false\n', 'workflow/job-disabled'],
     ['switch the verdict off', '      - name: Enforce certification result\n', '      - name: Enforce certification result\n        if: false\n', 'workflow/job-disabled'],
@@ -557,6 +559,16 @@ test('the road to a merge and a tag: no step can be switched off, cut short, nar
     assert.equal(base.split(from).length, 2, `${name}: one place to attack`);
     assert.equal(found(base.replace(from, () => to)).toSorted().join(' '), rule, name);
   }
+});
+
+test('the push may skip the proofs only where a merge queue has proven the same commit', () => {
+  const base = readFileSync(join(BEDROCK, WF), 'utf8'), skip = "    if: github.event_name != 'push'\n";
+  const said = (text: string): string[] => checkPlaneWorkflow(WF, text, { hostTools: [], quint: false, proof: false })
+    .filter((f) => f.message.startsWith('job proofs ')).map((f) => `${f.message} ${f.fix}`);
+  assert.deepEqual([said(base), said(base.replace(`  proofs:\n${skip}`, '  proofs:\n'))], [[], []]);
+  const queueless = said(base.replace('  merge_group:\n', ''));
+  assert.equal(queueless.length, 1, 'without a queue the push is the only proof of it');
+  assert.match(queueless[0] ?? '', /runs only `if: github\.event_name != 'push'`: some change merges with a feature unproven\. drop the condition/);
 });
 
 test('the certified job script enforces every merge_group rule and passes pull_request', () => {

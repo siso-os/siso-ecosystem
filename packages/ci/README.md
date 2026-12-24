@@ -165,6 +165,9 @@ It checks only what the pull request adds:
   with, and only a run on the whole project shows them: one request for every item of a list at once, a body read without a size limit, a
   timer that starts again while it is still busy, an address from a link that is followed to any site, and formulas in a CSV export
 
+A repository with checks of its own takes only the mistakes: `uses: siso-os/siso-ecosystem/.github/workflows/mistakes.yml@<commit> # <tag>`. It reads
+the change from git and checks nothing out, so it takes seconds in a repository of any size.
+
 And it tries to get in, on the running program: when the change touches a sign-in, it installs the packages (`npm ci`), starts the program,
 finds its pages by trying them, and attacks 23 things that a sign-in gets wrong (`siso drills`). What it did wrong is red, with what it
 answered and how to mend it. A program that cannot be started there (it needs a database, or another package manager) is a warning, never red:
