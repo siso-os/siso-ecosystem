@@ -59,6 +59,8 @@ test('a STALE binary is not used: a rule, a tool it stands in for, or the way a 
     assert.deepEqual(fetched, [], `${what}: nothing is even asked for`);
   }
   const { repo, ways } = small(t);
+  put(repo, { 'packages/one-pass/blood/.blood/db/1': 'what a build leaves behind' });
+  assert.ok('bin' in await onePass(repo, today, ways), 'a build on this machine changes nothing');
   const called = today.map((s): Step => (s.name === 'wiring-audit' ? { name: s.name, cmd: [...s.cmd, '--new-flag'] } : s));
   assert.match((await withOnePass(repo, called, called, 'instead', ways)).line ?? '', /a tool it stands in for changed/);
 });

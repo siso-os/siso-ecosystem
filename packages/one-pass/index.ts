@@ -29,8 +29,12 @@ export const PIN_FILE = `${HOME}/pin.json`;
 const TWINS = ['packages/lint/mock-ratchet.ts', 'bin/siso-format-check.ts', 'bin/siso-cache-lint.ts', 'packages/fleet/bin/wiring-audit.ts',
   'packages/lint/ast-grep/ast-grep-bin.ts', 'packages/lint/ast-grep/opt-in/sgconfig.yml', 'sgconfig.yml'];
 
-const under = (repo: string, dir: string, want: RegExp): string[] =>
-  existsSync(join(repo, dir)) ? readdirSync(join(repo, dir)).filter((f) => want.test(f)).toSorted().map((f) => `${dir}/${f}`) : [];
+/** The files of a folder; a build leaves a folder named .blood among them. */
+function under(repo: string, dir: string, want: RegExp): string[] {
+  if (!existsSync(join(repo, dir))) return [];
+  const files = readdirSync(join(repo, dir), { withFileTypes: true }).filter((f) => f.isFile() && want.test(f.name));
+  return files.map((f) => `${dir}/${f.name}`).toSorted();
+}
 
 function hashOf(repo: string, files: readonly string[], more: readonly string[] = []): string {
   const h = createHash('sha256');
