@@ -1,10 +1,10 @@
 // Tests for any-device distributed CI primitives promoted from a client repo into Bedrock packages/ci.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, delimiter, dirname, join } from 'node:path';
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import { bisectBatch, createSurgicalRevert, withDetachedWorktree } from './bisect.ts';
 import { CI_VERBS, ciMain } from './cli.ts';
 import { checkDevice, defaultDoctorSpec, doctorMain, gitHeadOf, gitVersionCached, onPathIn, probeDevice } from './doctor.ts';
@@ -22,14 +22,26 @@ function git(cwd: string, ...args: string[]): string {
   }).trim();
 }
 
+// No git here, the test's or the tool's, starts a clean-up in the background; none reads this machine's own settings.
+Object.assign(process.env, {
+  GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_COUNT: '2',
+  GIT_CONFIG_KEY_0: 'gc.auto', GIT_CONFIG_VALUE_0: '0', GIT_CONFIG_KEY_1: 'maintenance.auto', GIT_CONFIG_VALUE_1: 'false',
+});
+
+/** A repo of one commit. Git makes it once; every case gets a copy. */
+let made: string | null = null;
+after(() => { if (made !== null) rmSync(made, { recursive: true, force: true }); });
 function makeTempRepo(t: test.TestContext, prefix: string): string {
   const dir = mkdtempSync(join(tmpdir(), prefix));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
+  if (made !== null) { cpSync(made, dir, { recursive: true }); return dir; }
   git(dir, 'init', '-q', '-b', 'main');
   git(dir, 'config', 'commit.gpgsign', 'false');
   writeFileSync(join(dir, 'base.txt'), 'v1\n');
   git(dir, 'add', '.');
   git(dir, 'commit', '-q', '-m', 'init');
+  made = mkdtempSync(join(tmpdir(), 'siso-ci-made-'));
+  cpSync(dir, made, { recursive: true });
   return dir;
 }
 
@@ -333,18 +345,30 @@ test('bisectBatch isolates exact culprit in O(log N), detects flakes/baseline-re
   assert.equal(res.probes[2]?.phase, 'bisect');
   assert.ok(seenWts.every((w) => dirname(w) === parentDir && !existsSync(w)));
 
+  // The searches below differ only in what the probe says, so their trees are folders of this test: the search above took real worktrees.
+  const asked: string[] = [], told = mkdtempSync(join(tmpdir(), 'siso-ci-told-'));
+  t.after(() => rmSync(told, { recursive: true, force: true }));
+  const folders: typeof withDetachedWorktree<{ readonly ok: boolean }> = async (_repo, ref, probeIn) => {
+    asked.push(ref);
+    const at = join(told, ref);
+    mkdirSync(at, { recursive: true });
+    for (let i = 1; i <= commits.indexOf(ref) + 1; i++) writeFileSync(join(at, `f${i}.txt`), '');
+    return probeIn(at);
+  };
+
   // Culprit at final commit kills off-by-one upper bound (batchCommits.length - 1 vs + 1).
   const lastProbe = ({ worktreeDir }: { worktreeDir: string }) => ({ ok: !existsSync(join(worktreeDir, 'f4.txt')) });
-  const lastRes = await bisectBatch(repo, goodSha, badSha, lastProbe, parentDir);
+  const lastRes = await bisectBatch(repo, goodSha, badSha, lastProbe, parentDir, folders);
   assert.equal(lastRes.status, 'isolated');
   assert.equal(lastRes.culpritSha, badSha);
   assert.equal(lastRes.culpritIndex, 4);
 
-  const flake = await bisectBatch(repo, goodSha, badSha, () => ({ ok: true }), parentDir);
+  const flake = await bisectBatch(repo, goodSha, badSha, () => ({ ok: true }), parentDir, folders);
   assert.equal(flake.status, 'flake');
   assert.equal(flake.probeCount, 1);
 
-  const baseRed = await bisectBatch(repo, goodSha, badSha, () => ({ ok: false }), parentDir);
+  const baseRed = await bisectBatch(repo, goodSha, badSha, () => ({ ok: false }), parentDir, folders);
+  assert.deepEqual(asked, [badSha, goodSha, commits[1], commits[2], badSha, badSha, goodSha], 'the bad end first, then the good one, then halves');
   assert.equal(baseRed.status, 'baseline-red');
   assert.equal(baseRed.culpritSha, null);
   assert.equal(baseRed.culpritIndex, null);
@@ -555,15 +579,18 @@ test('landMain lands a stacked PR through the background merge, only from the bo
   // A stand-in `gh` that answers from files and records what it was asked to change.
   writeFileSync(join(dir, 'gh'), [
     '#!/bin/sh',
-    `[ "$(pwd -P)" = "$(cd '${dir}' && pwd -P)" ] || { echo "ran in $(pwd)" >&2; exit 1; }`,
+    // Only what the shell does itself: this runs some eighty times.
+    `[ . -ef '${dir}' ] || { echo "ran in $PWD" >&2; exit 1; }`,
+    'show() { while IFS= read -r line || [ -n "$line" ]; do printf \'%s\\n\' "$line"; done < "$1"; }',
     'case "$*" in',
-    '  "api repos/org/repo/pulls/7") cat pr.json ;;',
+    '  "api repos/org/repo/pulls/7") show pr.json ;;',
     '  *check-runs*) printf \'{"check_runs":[{"name":"gate","status":"completed","conclusion":"success"}]}\' ;;',
     '  */status*) printf \'{"statuses":[]}\' ;;',
     '  "pr merge "*) echo "$*" >> calls ;;',
     '  "api -X PUT repos/org/repo/pulls/7/merge-async "*) echo "$*" >> calls; printf \'{"status":"pending","details":{"uuid":"u-1"}}\' ;;',
     '  "api repos/org/repo/pulls/7/merge-async/u-1") echo poll >> calls',
-    '    if [ "$(grep -c poll calls)" -ge 2 ]; then cat result.json; else printf \'{"status":"pending","details":{"uuid":"u-1"}}\'; fi ;;',
+    '    n=0; while read -r line; do case "$line" in *poll*) n=$((n + 1)) ;; esac; done < calls',
+    '    if [ "$n" -ge 2 ]; then show result.json; else printf \'{"status":"pending","details":{"uuid":"u-1"}}\'; fi ;;',
     '  *) echo "unexpected: $*" >&2; exit 1 ;;',
     'esac',
   ].join('\n'));
