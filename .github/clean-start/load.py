@@ -1,7 +1,7 @@
-# python3 load.py <tree> <out>: what starting costs, by itself on a quiet machine, times how often it happened.
+# python3 load.py <tree> <out> <counted|files>: what starting costs, by itself on a quiet machine, times how often it happened.
 # Loading: the entry gets process.exit(0) as its first statement. Imports go first, so exactly the start and the loading are left.
 import collections, json, os, re, statistics as st, struct, subprocess, sys
-D, O = sys.argv[1:3]
+D, O, NAME = sys.argv[1:4]
 ENV = {k: v for k, v in os.environ.items() if k not in ('NODE_OPTIONS', 'NODE_TEST_CONTEXT')}
 def cpu(argv, n=5, env=ENV, cwd=D):
     out = []
@@ -59,10 +59,10 @@ def total(name):
         r = struct.unpack('<BBHIIIIIIfHHHHHHHH16s', b[i:i + 64]); s += (comp(r[10]) + comp(r[11])) / 100; n += 1
         nodes += r[18].split(b'\0')[0] in (b'node', b'MainThread', b'node-MainThread')
     return s, n, nodes
-for x in ('fill', 'plain', 'counted'):
+for x in ('fill', 'counted') if NAME == 'counted' else ():
     s, n, nodes = total(x); u, y, w = open(f'{O}/{x}.time').read().split()[-3:]
     print(f'TOTAL {x}: {float(u) + float(y):.0f} processor s waited for, {w} s clock; kernel: {s:.0f} s in {n} programs, {nodes} of them named node')
-for name in ('counted', 'files'):
+for name in (NAME,):
     S = lines(name); by = collections.defaultdict(lambda: [0, 0.0, 0.0, 0.0, 0]); loud = st.median(o['boot'] for o in S) / 1000; f = loud / quiet
     entry = collections.Counter(); own = collections.defaultdict(float); perfile = collections.Counter(); perfile_s = collections.defaultdict(float)
     for o in S:
