@@ -1,5 +1,5 @@
 // Only file-local analysis is portable. Rebuild repository checks from this run's files, Git state and graph.
-import { mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { isRecord, parseJson, sha256 } from '../../contract/contract.api.ts';
@@ -57,7 +57,8 @@ export function cachePathOf(repo: string, env: Readonly<Record<string, string | 
     // Hash the analyzer slices including transitive imports, nested rules and the native code behind npm's oxlint launcher.
     const inputs = ['sgconfig.yml', 'packages/engine/pin.json', 'packages/gates', 'packages/scan', 'packages/contract', 'packages/lint/oxlint.json', 'packages/lint/ast-grep/rules'];
     const oxRoot = dirname(dirname(realpathSync(ox)));
-    const tools = [digest(ast, binCache, dirty), digest(ox, binCache, dirty)];
+    const sgRoot = dirname(dirname(realpathSync(ast))), tools = [digest(ast, binCache, dirty), digest(ox, binCache, dirty)];
+    if (basename(sgRoot) === '@ast-grep') tools.push(digest(sgRoot, binCache, dirty)); // the launcher may start a binary beside it
     if (basename(oxRoot) === 'oxlint') tools.push(digest(oxRoot, binCache, dirty), digest(join(dirname(oxRoot), '@oxlint'), binCache, dirty));
     const key = sha256(JSON.stringify([
       process.version, process.platform, process.arch, config, tools, inputs.map((p) => digest(join(ROOT, p), binCache, dirty)),
@@ -65,6 +66,18 @@ export function cachePathOf(repo: string, env: Readonly<Record<string, string | 
     if (dirty.v) saveBinCache(baseDir, binFile, binCache);
     return join(baseDir, key);
   } catch { return null; }
+}
+const DAYS = 7, KEYS = 16;
+/** Marks this key as in use and drops keys that no run used for a week, or that sixteen newer ones came after; a few a run. */
+export function tidy(dir: string, now: number = Date.now()): void {
+  const base = dirname(dir), last = (n: string): number => statSync(join(base, n), { throwIfNoEntry: false })?.mtimeMs ?? now;
+  try {
+    if (existsSync(dir)) utimesSync(dir, now / 1000, now / 1000);
+    const names = readdirSync(base).filter((n) => /^(?:[0-9a-f]{64}|\.contents-[0-9a-f]{32})$/.test(n) && n !== basename(dir));
+    const old = names.map((n) => ({ n, at: last(n) })).toSorted((a, b) => b.at - a.at);
+    const keys = old.filter((o) => !o.n.startsWith('.')), late = new Set(keys.slice(KEYS - 1));
+    for (const o of old.filter((x) => late.has(x) || now - x.at > DAYS * 86_400_000).slice(-4)) rmSync(join(base, o.n), { recursive: true, force: true });
+  } catch (e) { process.stderr.write(`gates: the cache was not tidied: ${e instanceof Error ? e.message : String(e)}\n`); }
 }
 /** The fingerprint of a source file. One whose size, inode and times are those of the last run is not read again. */
 export interface Contents { readonly of: (file: string) => string; readonly save: () => void }
@@ -86,7 +99,7 @@ export function openContents(dir: string, repo: string, clock: () => number = Da
     save: () => { if (fresh) keep(path, JSON.stringify(known)); },
   };
 }
-export const entryKey = (file: string, ignored: boolean, content: string): string => sha256(JSON.stringify([file, ignored, content]));
+export const entryKey = (file: string, ignored: boolean, content: string, day = ''): string => sha256(JSON.stringify([file, ignored, content, day]));
 function asFindings(v: unknown): Finding[] | null {
   if (!Array.isArray(v)) return null;
   const out: Finding[] = [];
@@ -125,6 +138,8 @@ function asGraph(v: unknown): FileGraphFacts | null | undefined {
   }
   return { imports, exports };
 }
+/** Only a waiver has a date: a file without one has the same answer every day. */
+export const sameEveryDay = (file: CachedFile): boolean => file.ex.length === 0 && file.exF.length === 0;
 /** What a pack holds for one file, or null when it is not that. */
 export function asEntry(v: unknown): CachedFile | null {
   if (!isRecord(v) || !isNum(v['lexLine'])) return null;

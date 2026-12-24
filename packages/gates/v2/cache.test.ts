@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { openContents, type cachePathOf } from './cache.ts';
+import { BATTERY_BASE, variants } from '../../../test/corpus/bypass-variants.ts';
+import { openContents, tidy, type cachePathOf } from './cache.ts';
 import { openPacks } from './packs.ts';
 import { runV2 } from './engine.ts';
 
@@ -87,13 +88,20 @@ test('cache identity follows nested rules, transitive dependencies and tool byte
   cpSync(bin, join(kit, 'node_modules/oxlint/bin/oxlint'));
   rmSync(bin);
   symlinkSync('../oxlint/bin/oxlint', bin);
+  const launcher = join(kit, 'node_modules/.bin/ast-grep'), native = 'node_modules/@ast-grep/cli-test/ast-grep';
+  for (const d of ['cli', 'cli-test']) mkdirSync(join(kit, 'node_modules/@ast-grep', d), { recursive: true });
+  cpSync(launcher, join(kit, 'node_modules/@ast-grep/cli/ast-grep'));
+  writeFileSync(join(kit, native), 'native');
+  rmSync(launcher);
+  symlinkSync('../@ast-grep/cli/ast-grep', launcher);
   mkdirSync(join(kit, 'packages/gates/v2/structural/nested'));
   writeFileSync(join(kit, rule), 'id: sample\n');
   const { cachePathOf: key }: { cachePathOf: typeof cachePathOf } = await import(join(kit, 'packages/gates/v2/cache.ts'));
   const env = { SISO_GATES_CACHE_DIR: join(root, 'override'), XDG_CACHE_HOME: root };
   const baseline = key(kit, env, 'config');
   assert.ok(baseline?.startsWith(env.SISO_GATES_CACHE_DIR));
-  for (const rel of [rule, 'packages/scan/lex.ts', 'packages/contract/narrow.ts', 'node_modules/.bin/ast-grep', 'node_modules/.bin/oxlint', binding]) {
+  for (const rel of [rule, 'packages/scan/lex.ts', 'packages/contract/narrow.ts', 'node_modules/.bin/ast-grep', 'node_modules/.bin/oxlint', binding, native,
+    'packages/gates/v2/sgconfig.yml', 'packages/lint/oxlint.json', 'packages/lint/ast-grep/rules/ban-empty-catch.yml', 'packages/engine/pin.json']) {
     const path = join(kit, rel), text = readFileSync(path, 'utf8');
     utimesSync(path, 1000, 1000);
     assert.equal(key(kit, env, 'config'), baseline);
@@ -103,7 +111,11 @@ test('cache identity follows nested rules, transitive dependencies and tool byte
     writeFileSync(path, text);
     assert.equal(key(kit, env, 'config'), baseline);
   }
-  rmSync(join(kit, 'node_modules/.bin/ast-grep'));
+  const was = process.env['NAPI_RS_NATIVE_LIBRARY_PATH'];
+  process.env['NAPI_RS_NATIVE_LIBRARY_PATH'] = join(root, 'x.node');
+  assert.equal(key(kit, env, 'config'), null, 'another native oxlint than the installed one');
+  if (was === undefined) delete process.env['NAPI_RS_NATIVE_LIBRARY_PATH']; else process.env['NAPI_RS_NATIVE_LIBRARY_PATH'] = was;
+  rmSync(launcher);
   assert.equal(key(kit, env, 'config'), null);
 });
 
@@ -187,6 +199,75 @@ test('packs: runs beside each other lose nothing, many become one, and a changed
     writeFileSync(join(dir, name), text.replaceAll('"n":7', '"n":8'));
   }
   assert.equal(openPacks(dir).get(key(7)), null);
+});
+
+test('packs: when there is no room for all, what a run asked for stays and the oldest goes', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'v2-room-')), key = (n: number): string => String(n).padStart(64, '0');
+  t.after(() => { rmSync(dir, { recursive: true, force: true }); });
+  for (let n = 0; n < 16; n++) {
+    const had = new Set(readdirSync(dir));
+    openPacks(dir).add(new Map([[key(n), { n }]]));
+    for (const f of readdirSync(dir)) if (!had.has(f)) utimesSync(join(dir, f), 1000 + n, 1000 + n);
+  }
+  const run = openPacks(dir, 6 * 74);
+  assert.deepEqual(run.get(key(0)), { n: 0 });
+  run.add(new Map([[key(99), { n: 99 }]]));
+  const now = openPacks(dir);
+  assert.equal(readdirSync(dir).length, 1);
+  assert.deepEqual([0, 1, 10, 11, 12, 13, 14, 15, 99].map((n) => now.get(key(n)) !== null), [true, false, false, true, true, true, true, true, true]);
+});
+
+test('tidy: a key no run used for a week goes, and so does the seventeenth; this one and anything else stay', (t) => {
+  const base = mkdtempSync(join(tmpdir(), 'v2-tidy-')), now = Date.now(), name = (n: number): string => n.toString(16).padStart(64, '0');
+  t.after(() => { rmSync(base, { recursive: true, force: true }); });
+  const make = (n: string, daysAgo: number): void => {
+    mkdirSync(join(base, n)); writeFileSync(join(base, n, 'x.pack.json'), '');
+    utimesSync(join(base, n), now / 1000 - daysAgo * 86_400, now / 1000 - daysAgo * 86_400);
+  };
+  for (let n = 0; n < 17; n++) make(name(n), n / 10);
+  make(name(77), 8); make('something-else', 99);
+  tidy(join(base, name(16)), now);
+  const left = new Set(readdirSync(base));
+  assert.deepEqual([name(0), name(14), name(15), name(16), name(77), 'something-else'].map((n) => left.has(n)), [true, true, false, true, false, true]);
+});
+
+test('a second lane: every mistake planted after the first lane filled the cache is red, as without a cache', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'v2-second-lane-')), planted = variants();
+  t.after(() => { rmSync(root, { recursive: true, force: true }); });
+  const lane = (name: string, files: Readonly<Record<string, string>>): string => {
+    const dir = join(root, name);
+    for (const [f, text] of Object.entries({ ...BATTERY_BASE, ...files })) { mkdirSync(dirname(join(dir, f)), { recursive: true }); writeFileSync(join(dir, f), text); }
+    execFileSync('git', ['init', '-q'], { cwd: dir });
+    execFileSync('git', ['add', '-A', '-f'], { cwd: dir });
+    return dir;
+  };
+  const bad = Object.assign({}, ...planted.map((v) => v.files)) as Record<string, string>;
+  const good = Object.fromEntries(Object.keys(bad).map((f) => [f, f.endsWith('.json') ? '{}\n' : '\n']));
+  const run = (repo: string, no: string) => runV2({ repo, today: '2026-12-09', includeKitAstGrep: true,
+    env: { ...process.env, SISO_GATES_CACHE_DIR: join(root, 'cache'), SISO_GATES_NO_CACHE: no, SISO_DOCTOR_NO_CACHE: '0' } });
+  const first = lane('first', good), second = lane('second', bad);
+  await run(first, '0');
+  const alone = await run(second, '1'), shared = await run(second, '0'), again = await run(second, '0');
+  const rows = (r: typeof alone): string[] => [...r.findings, ...r.kitAstGrep, ...r.suppressed].map((f) => `${f.file}:${f.line} ${f.rule}`).toSorted();
+  for (const r of [shared, again]) assert.deepEqual(rows(r), rows(alone));
+  const missed = planted.filter((v) => !again.findings.some((f) => f.file === v.target && v.rules.test(f.rule)));
+  assert.deepEqual(missed.map((v) => v.id), []);
+  assert.equal(planted.length, 75);
+});
+
+test('another day: a file without a waiver keeps its answer, and a waiver that ran out is red', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'v2-days-')), cache = join(root, 'cache');
+  t.after(() => { rmSync(root, { recursive: true, force: true }); });
+  const repo = makeRepo(root), env = { ...process.env, SISO_GATES_CACHE_DIR: cache, SISO_GATES_NO_CACHE: '0', SISO_DOCTOR_NO_CACHE: '0' };
+  writeFileSync(join(repo, 'src/ok.ts'), '// siso-exempt(types/explicit-any): reason="testing a waiver that runs out" expires=2026-12-20\n'
+    + 'export const add = (a: any, b: number): number => a + b;\n');
+  const on = async (today: string): Promise<string[]> => (await runV2({ repo, today, env })).findings.map((f) => f.rule);
+  const kept = (): number => readdirSync(cache, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.pack.json'))
+    .reduce((n, f) => n + readFileSync(join(cache, f), 'utf8').trim().split('\n').length - 1, 0);
+  assert.ok(!(await on('2026-12-10')).includes('exemptions/expired'));
+  const before = kept();
+  assert.ok((await on('2026-12-21')).includes('exemptions/expired'));
+  assert.equal(kept(), before + 1, 'only the file with the waiver was looked at again');
 });
 
 test('contents: a settled file is not read again, and an edit that keeps its size and mtime is still seen', (t) => {

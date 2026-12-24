@@ -326,7 +326,8 @@ jobs:
           pids=()
           npm run typecheck & pids+=($!)
           npm run lint & pids+=($!)
-          npm run gates & pids+=($!)
+          # A pull request may reuse the answers for files that did not change; the merge queue asks again.
+          SISO_GATES_CACHE_DIR=.out/siso-v2-cache SISO_GATES_NO_CACHE=${{ github.event_name == 'merge_group' && '1' || '0' }} npm run gates & pids+=($!)
           node bin/siso-check.ts --pr & pids+=($!)
           SISO_OSS_DENY_FILE="$RUNNER_TEMP/oss-deny.txt" node bin/siso-oss-check.ts --require-deny --accept .github/oss-accept.txt . & pids+=($!)
           fail=0
