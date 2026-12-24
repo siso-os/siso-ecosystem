@@ -56,7 +56,7 @@ test('runGates loads claims.file only when retired-claims is selected, and rejec
   const root = repo({ 'src/ok.ts': 'export const x = 1;\n' });
   assert.deepEqual((await runGates(root, cfg, { today: TODAY, only: [] })).gates, []);
   const { timings } = await runGates(root, cfg, { today: TODAY, only: [] });
-  for (const ms of [timings.scanMs, timings.gatesMs, timings.totalMs]) assert.ok(ms >= 0 && ms < 600_000, `${ms} ms is a time a clock can give`);
+  assert.ok(Math.abs(timings.scanMs + timings.gatesMs - timings.totalMs) <= 2, 'the scan and the gates are the whole');
   assert.deepEqual((await runGates(root, cfg, { today: TODAY, only: ['float-money'] })).gates, ['float-money']);
   await assert.rejects(() => runGates(root, cfg, { today: TODAY, only: ['retired-claims'] }), /claims\.file missing-claims\.json does not exist/);
   await assert.rejects(() => runGates(root, cfg, { today: TODAY }), /claims\.file missing-claims\.json does not exist/);

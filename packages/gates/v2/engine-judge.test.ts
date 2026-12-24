@@ -48,7 +48,30 @@ async function engineReport(repo: string): Promise<string> {
 }
 interface Judged {
   readonly plain: Set<string>; readonly unread: Set<string>; readonly clean: Set<string>;
-  readonly ox: readonly Finding[]; readonly oxClean: Set<string>;
+  readonly ox: readonly Finding[]; readonly oxClean: Set<string>; readonly alone: readonly string[];
+}
+/** Of these files, those whose text ast-grep's own parser cannot make sense of: a mistake in there it may not see, or name another line. */
+function lost(repo: string, files: readonly string[]): Set<string> {
+  if (files.length === 0) return new Set();
+  const dir = mkdtempSync(join(tmpdir(), 'engine-judge-lost-')), config = join(dir, 'sgconfig.yml');
+  try {
+    mkdirSync(join(dir, 'rules'));
+    const own = readFileSync(astGrepRules.config, 'utf8').replaceAll(/^(?:ruleDirs|testConfigs):\n(?: .*\n)+/gm, '');
+    writeFileSync(config, `${own}\nruleDirs: [rules]\n`);
+    for (const l of ['typescript', 'tsx']) {
+      writeFileSync(join(dir, 'rules', `${l}.yml`), `id: lost-${l}\nlanguage: ${l}\nseverity: error\nrule: { kind: ERROR }\n`);
+    }
+    const r = spawnSync(resolveBin(kit, 'ast-grep'), ['scan', '-c', config, '--json=compact', '--', ...files],
+      { cwd: repo, encoding: 'utf8', maxBuffer: 1 << 30 });
+    const list = parseJson(r.stdout);
+    assert.ok(Array.isArray(list), r.stderr);
+    return new Set(list.map((m) => (isRecord(m) ? String(m['file']) : '')));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+/** The rows of one list that the other has not, each as often as it is there. */
+function beyond(list: readonly string[], other: readonly string[]): string[] {
+  const left = [...other];
+  return list.filter((row) => { const at = left.indexOf(row); if (at >= 0) left.splice(at, 1); return at < 0; });
 }
 /** Both over the whole tree. Where the engine could not read a file it says so and ast-grep reads it: those have nothing to compare. */
 async function both(repo: string): Promise<Judged> {
@@ -57,7 +80,19 @@ async function both(repo: string): Promise<Judged> {
   const without = (list: readonly string[]): Set<string> => { const left = new Set(list); return new Set(files.filter((f) => !left.has(f))); };
   const clean = without(asked.astGrep), oxClean = without(asked.oxlint), fileOf = (row: string): string => row.replace(/:\d+ \S+$/, '');
   const plain = astGrep(repo, files), { v2: ox } = await lintOwnersSplit(repo, { astGrep: [], oxlint: files });
-  assert.deepEqual([...plain].filter((r) => clean.has(fileOf(r))), [], 'ast-grep was not asked about a file with a match');
+  // What the engine says in ast-grep's place is what ast-grep says, word for word and none less. It may say more only where ast-grep's
+  // parser lost its way in the file: packages/edg/prover.ts with a retry loop behind it is one, and ast-grep does not see the loop.
+  const rows = async (list: { readonly astGrep: readonly string[]; readonly worded: typeof asked.worded }): Promise<string[]> => {
+    const { v2, kit: rest } = await lintOwnersSplit(repo, { ...list, oxlint: [] });
+    return [...v2, ...rest].map((f) => JSON.stringify(f)).toSorted();
+  };
+  const [byTool, byEngine] = await Promise.all([rows({ astGrep: [...clean], worded: [] }), rows({ astGrep: [], worded: asked.worded })]);
+  const alone = beyond(byEngine, byTool), less = beyond(byTool, byEngine);
+  const nameOf = (row: string): string => { const f = parseJson(row); return isRecord(f) ? String(f['file']) : ''; };
+  const dim = lost(repo, [...new Set([...alone, ...less].map(nameOf))]), lineless = (row: string): string => row.replace(/"line":\d+/, '');
+  const elsewhere = beyond(less.filter((r) => dim.has(nameOf(r))).map(lineless), alone.map(lineless));
+  assert.deepEqual([...less.filter((r) => !dim.has(nameOf(r))), ...elsewhere], [], 'ast-grep has findings that the engine did not say in its place');
+  assert.deepEqual(alone.filter((r) => !dim.has(nameOf(r))), [], 'the engine has findings that ast-grep has not, in a file ast-grep reads well');
   assert.deepEqual(ox.filter((f) => oxClean.has(f.file)), [], 'oxlint was not asked about a file with a finding');
   const unread = new Set(told.filter((m) => m[1] === 'parse').map((m) => m[2] ?? ''));
   const seen = new Set(told.filter((m) => m[4]?.startsWith('one-pass-read-')).map((m) => m[2] ?? ''));
@@ -71,8 +106,10 @@ async function both(repo: string): Promise<Judged> {
     if (at >= 0) more.splice(at, 1);
     return at < 0;
   });
-  assert.deepEqual(missed, [], 'ast-grep has matches that the engine missed');
-  return { plain, unread, clean, ox, oxClean }; // one the engine has alone costs ast-grep a file to read, no more
+  // Where it lost its way it also calls a comment unused that silences the mistake it does not see.
+  const idle = (row: string): boolean => row.endsWith(' unused-suppression'), blind = lost(repo, [...new Set(missed.filter(idle).map(fileOf))]);
+  assert.deepEqual(missed.filter((r) => !(idle(r) && blind.has(fileOf(r)))), [], 'ast-grep has matches that the engine missed');
+  return { plain, unread, clean, ox, oxClean, alone }; // one the engine has alone costs ast-grep a file to read, no more
 }
 
 /** A mistake for each rule that is oxlint's, as these gates name it. */
@@ -116,6 +153,8 @@ const PLACES: Readonly<Record<string, readonly [ext: string, place: (file: strin
   'after a comment that never ends': ['ts', (f, b) => `${f}\n/* open\n${b}\n`],
   'with CRLF': ['ts', (f, b) => `${f}\n${b}\n`.replaceAll(/\r?\n/g, '\r\n')],
   'after a BOM': ['ts', (f, b) => `\uFEFF${b}\n${f}`],
+  'under a comment that silences all': ['ts', (f, b) => `${f}\n// ast-grep-ignore\n${b}\n${b}\n`],
+  'under a comment that silences others': ['ts', (f, b) => `${f}\n// ast-grep-ignore: no-such-rule, v2-double-cast\n${b}\n${b} // ast-grep-ignore\n`],
   'on a very long line': ['ts', (_, b) => `const long = '${'x'.repeat(120_000)}'; ${wrapped(b)}; /* ${'y'.repeat(120_000)} */ ${wrapped(b)};\n`],
 };
 
@@ -131,7 +170,7 @@ test('a thousand planted mistakes, every rule, in odd places: none is missed', a
   const planted = new Map<string, { rule: string; place: string }>();
   t.after(() => { rmSync(repo, { recursive: true, force: true }); });
   const hosts = codeOf(TREE).filter((f) => /(?<!\.test)\.ts$/.test(f)).map((f) => join(TREE, f));
-  let seed = 1224;
+  let seed = Number(process.env['JUDGE_SEED'] ?? 1224);
   const next = (n: number): number => { seed = (seed * 48_271) % 2_147_483_647; return seed % n; };
   for (const [place, [ext, put]] of Object.entries(PLACES)) for (const { rule, text } of all) {
     // a path that every rule with a `files:` list covers
@@ -142,11 +181,21 @@ test('a thousand planted mistakes, every rule, in odd places: none is missed', a
   }
   execFileSync('git', ['init', '-q'], { cwd: repo });
   execFileSync('git', ['add', '-A'], { cwd: repo });
-  const { plain, unread, ox } = await both(repo), hits = new Set([...[...plain].map((r) => r.replace(/:\d+ /, ' ')), ...ox.map((f) => `${f.file} ${f.rule}`)]);
+  // The door for any `ast-grep scan` says the same as ast-grep by itself, on all of it.
+  const scan = ['scan', '-c', join(kit, 'sgconfig.yml'), '--report-style', 'short', 'planted'];
+  const big = { cwd: repo, encoding: 'utf8', maxBuffer: 1 << 30 } as const;
+  const itself = spawnSync(resolveBin(kit, 'ast-grep'), scan, big);
+  const door = spawnSync(process.execPath, [join(kit, 'packages/gates/bin/siso-ast-grep.ts'), ...scan], big);
+  const lines = (s: string): string[] => s.split('\n').toSorted();
+  assert.match(door.stderr, /^siso-ast-grep: \d+ of \d+ file\(s\) for ast-grep to read\n/);
+  assert.deepEqual([door.status, lines(door.stdout)], [1, lines(itself.stdout)]);
+  const { plain, unread, ox, alone } = await both(repo);
+  const hits = new Set([...[...plain].map((r) => r.replace(/:\d+ /, ' ')), ...ox.map((f) => `${f.file} ${f.rule}`)]);
   const found = [...planted].filter(([f, p]) => hits.has(`${f} ${p.rule}`));
   const by = (list: readonly string[]): Record<string, number> =>
     Object.fromEntries(Object.keys(PLACES).map((p) => [p, list.filter((f) => planted.get(f)?.place === p).length]));
   t.diagnostic(`${String(planted.size)} planted, plain ast-grep and oxlint find ${String(found.length)}: ${JSON.stringify(by(found.map(([f]) => f)))}`);
+  t.diagnostic(`the engine alone, where ast-grep's parser lost its way: ${String(alone.length)}`);
   t.diagnostic(`left to ast-grep, for the engine could not read them: ${JSON.stringify(by([...unread]))}`);
   assert.ok(found.length >= 1000, String(found.length));
   assert.deepEqual([...new Set(all.map((m) => m.rule))].filter((r) => !found.some(([, p]) => p.rule === r)), []);
