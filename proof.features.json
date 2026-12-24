@@ -2564,14 +2564,34 @@
     "packages/vaccines/index.ts",
     "packages/vaccines/bin/siso-scar-guards.ts",
     "packages/vaccines/bin/scar-guard-harness.ts",
+    "packages/vaccines/bin/scar-guard-harness.test.ts",
     "packages/vaccines/scar-guards.test.ts"
    ],
    "verifier": [
     "node",
     "--test",
-    "packages/vaccines/scar-guards.test.ts"
+    "packages/vaccines/scar-guards.test.ts",
+    "packages/vaccines/bin/scar-guard-harness.test.ts"
    ],
    "planted": [
+    {
+     "id": "M-SCAR-GUARD-WITH-BUG",
+     "file": "packages/vaccines/bin/scar-guard-harness.ts",
+     "from": "dir !== undefined && bug === undefined",
+     "to": "dir !== undefined"
+    },
+    {
+     "id": "M-SCAR-GUARD-EXIT-CODE",
+     "file": "packages/vaccines/bin/scar-guard-harness.ts",
+     "from": "Number(process.exitCode ?? 0) !== 0) counts",
+     "to": "false) counts"
+    },
+    {
+     "id": "M-SCAR-GUARD-CUT-OFF",
+     "file": "packages/vaccines/bin/scar-guard-harness.ts",
+     "from": "counts.fileFailed ||= !finished;",
+     "to": ""
+    },
     {
      "id": "M-A2-SCAR-GUARD-SKIP",
      "file": "packages/vaccines/repo-vaccines.ts",
@@ -2588,6 +2608,8 @@
     "packages/vaccines/index.ts",
     "packages/vaccines/replant.test.ts",
     "packages/vaccines/replant-runs.test.ts",
+    "packages/vaccines/repo-vaccines.ts",
+    "packages/vaccines/bin/scar-guard-harness.ts",
     "packages/truth/lib/kill.ts"
    ],
    "verifier": [
@@ -2598,10 +2620,16 @@
    ],
    "planted": [
     {
+     "id": "M-REPLANT-GUARDS-RED",
+     "file": "packages/vaccines/bin/siso-scar-guards.ts",
+     "from": "return ok && guards?.ok !== false ? 0 : 1;",
+     "to": "return ok ? 0 : 1;"
+    },
+    {
      "id": "M-V340-REPLANT-MISSED",
      "file": "packages/vaccines/replant.ts",
-     "from": "ok: caught === rows.length, rows };",
-     "to": "ok: rows.every((r) => r.status !== 'broken'), rows };"
+     "from": "ok: caught === rows.length, rows, clean };",
+     "to": "ok: rows.every((r) => r.status !== 'broken'), rows, clean };"
     },
     {
      "id": "M-V340-REPLANT-BROKEN",
@@ -2612,8 +2640,8 @@
     {
      "id": "M-V340-REPLANT-DEBT",
      "file": "packages/vaccines/bin/siso-scar-guards.ts",
-     "from": "const ok = report.ok && debts.length === 0;",
-     "to": "const ok = report.ok;"
+     "from": "const ok = report.ok && debts.length === 0,",
+     "to": "const ok = report.ok,"
     },
     {
      "id": "M-V340-REPLANT-LOST",

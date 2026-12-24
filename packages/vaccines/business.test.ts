@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { businessVaccines, type BusinessEvidence } from './business.ts';
-import { runVaccineSuite } from './index.ts';
+import { runVaccineSuite } from './vaccine.ts';
 
 const fixture = businessVaccines[0]?.fixedFixture;
 if (!fixture) throw new Error('Missing business vaccine fixtures');

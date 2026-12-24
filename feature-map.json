@@ -1496,10 +1496,14 @@
         "packages/vaccines/index.ts",
         "packages/vaccines/bin/siso-scar-guards.ts",
         "packages/vaccines/bin/scar-guard-harness.ts",
+        "packages/vaccines/bin/scar-guard-harness.test.ts",
         "packages/vaccines/scar-guards.test.ts"
       ],
-      "verifier": "node --test packages/vaccines/scar-guards.test.ts",
+      "verifier": "node --test packages/vaccines/scar-guards.test.ts packages/vaccines/bin/scar-guard-harness.test.ts",
       "planted": [
+        "M-SCAR-GUARD-WITH-BUG",
+        "M-SCAR-GUARD-EXIT-CODE",
+        "M-SCAR-GUARD-CUT-OFF",
         "M-A2-SCAR-GUARD-SKIP"
       ]
     },
@@ -1516,10 +1520,13 @@
         "packages/vaccines/index.ts",
         "packages/vaccines/replant.test.ts",
         "packages/vaccines/replant-runs.test.ts",
+        "packages/vaccines/repo-vaccines.ts",
+        "packages/vaccines/bin/scar-guard-harness.ts",
         "packages/truth/lib/kill.ts"
       ],
       "verifier": "node --test packages/vaccines/replant.test.ts packages/vaccines/replant-runs.test.ts",
       "planted": [
+        "M-REPLANT-GUARDS-RED",
         "M-V340-REPLANT-MISSED",
         "M-V340-REPLANT-BROKEN",
         "M-V340-REPLANT-DEBT",
