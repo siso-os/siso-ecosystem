@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { availableParallelism, loadavg } from 'node:os';
-import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import type ts from 'typescript';
 import { mapBounded } from '../contract/contract.api.ts';
 import { compareApart, type Said } from './compare.ts';
@@ -24,84 +24,49 @@ export interface Tree {
 const git = (repo: string, ...args: string[]): { status: number | null; stdout: string; stderr: string } =>
   spawnSync('git', ['-C', repo, ...args], { encoding: 'utf8', maxBuffer: 1 << 30 });
 
+const orNothing = <T>(ask: () => T): T | undefined => { try { return ask(); } catch (e) { if ((e as { code?: string }).code) return undefined; throw e; } };
 export const diskTree = (repo: string): Tree => ({
-  has: (p) => {
-    try {
-      return statSync(join(repo, p)).isFile();
-    } catch {
-      return false;
-    }
-  },
-  read: (p) => {
-    try {
-      return readFileSync(join(repo, p), 'utf8');
-    } catch {
-      return undefined;
-    }
-  },
+  has: (p) => orNothing(() => statSync(join(repo, p)).isFile()) ?? false,
+  read: (p) => orNothing(() => readFileSync(join(repo, p), 'utf8')),
 });
 
-const blobs = new Map<string, string>(),
-  listing = /^\d+ (?:blob )?(\S+)(?: 0)?\t(.*)$/;
-/** What the checkout holds right now, by blob: a file nobody touched is read from the disk, not from git. */
+const blobs = new Map<string, string>();
+/** Name and blob of each line git lists. */
+const listed = (out: string): (readonly [string, string])[] =>
+  out.split('\n').flatMap((l) => { const m = /^\d+ (?:blob )?(\S+)(?: 0)?\t(.*)$/.exec(l); return m?.[1] && m[2] ? [[m[2], m[1]] as const] : []; });
 const checkedOut = new Map<string, ReadonlyMap<string, string>>();
+/** What the checkout holds right now, by blob: a file nobody touched is read from the disk, not from git. */
 function onDisk(repo: string): ReadonlyMap<string, string> {
-  let had = checkedOut.get(repo);
-  if (!had) {
-    const touched = new Set(git(repo, 'diff-files', '--name-only').stdout.split('\n')),
-      of = new Map<string, string>();
-    for (const l of git(repo, 'ls-files', '-s').stdout.split('\n')) {
-      const m = listing.exec(l);
-      if (m?.[1] && m[2] && !touched.has(m[2])) of.set(m[1], m[2]);
-    }
-    checkedOut.set(repo, (had = of));
-  }
-  return had;
+  const had = checkedOut.get(repo), touched = new Set(had ? [] : git(repo, 'diff-files', '--name-only').stdout.split('\n'));
+  const of = had ?? new Map(listed(git(repo, 'ls-files', '-s').stdout).filter(([f]) => !touched.has(f)).map(([f, sha]) => [sha, f]));
+  checkedOut.set(repo, of);
+  return of;
 }
 /** Many blobs with one git process. */
 function fetchBlobs(repo: string, shas: readonly string[]): void {
   const r = spawnSync('git', ['-C', repo, 'cat-file', '--batch'], { input: `${shas.join('\n')}\n`, maxBuffer: 1 << 30 });
-  if (r.status !== 0) throw new Error(`git cat-file failed: ${r.stderr.toString().trim()}`);
   for (let at = 0; at < r.stdout.length;) {
-    const end = r.stdout.indexOf(10, at),
-      [sha = '', , size = ''] = r.stdout.toString('latin1', at, end).split(' '),
-      from = end + 1,
-      to = from + Number(size);
+    const end = r.stdout.indexOf(10, at), [sha = '', , size = ''] = r.stdout.toString('latin1', at, end).split(' '), to = end + 1 + Number(size);
     if (!Number.isInteger(to)) throw new Error(`git has no blob ${sha}`);
-    blobs.set(sha, r.stdout.toString('utf8', from, to));
+    blobs.set(sha, r.stdout.toString('utf8', end + 1, to));
     at = to + 1;
   }
 }
 
 export function commitTree(repo: string, rev: string): Tree {
-  const r = git(repo, 'ls-tree', '-r', rev);
+  const r = git(repo, 'ls-tree', '-r', rev), at = new Map(listed(r.stdout)), here = onDisk(repo);
   if (r.status !== 0) throw new Error(`no commit ${rev}: ${r.stderr.trim()}`);
-  const at = new Map<string, string>(),
-    here = onDisk(repo);
-  for (const l of r.stdout.split('\n')) {
-    const m = listing.exec(l);
-    if (m?.[1] && m[2]) at.set(m[2], m[1]);
-  }
   const place = (p: string): string => p.split('/').slice(0, 2).join('/');
-  return {
-    has: (p) => at.has(p),
-    read: (p) => {
-      const sha = at.get(p);
-      if (!sha) return undefined;
-      const had = blobs.get(sha);
-      if (had !== undefined) return had;
-      const same = here.get(sha);
-      if (same !== undefined) {
-        const text = readFileSync(join(repo, same), 'utf8');
-        blobs.set(sha, text);
-        return text;
-      }
-      // One is asked for: its neighbours that are not on the disk either will be, so they come along.
-      const more = [...at].filter(([q, s]) => place(q) === place(p) && /\.(?:tsx?|json)$/.test(q) && !here.has(s) && !blobs.has(s)).map(([, s]) => s);
-      fetchBlobs(repo, [...new Set([sha, ...more])]);
-      return blobs.get(sha);
-    },
+  const read = (p: string): string | undefined => {
+    const sha = at.get(p) ?? '', same = here.get(sha);
+    if (!sha || blobs.has(sha)) return blobs.get(sha);
+    if (same !== undefined) return readFileSync(join(repo, same), 'utf8');
+    // One is asked for: its neighbours that are not on the disk either will be, so they come along.
+    const more = [...at].filter(([q, x]) => place(q) === place(p) && /\.(?:tsx?|json)$/.test(q) && !here.has(x) && !blobs.has(x)).map(([, x]) => x);
+    fetchBlobs(repo, [...new Set([sha, ...more])]);
+    return blobs.get(sha);
   };
+  return { has: (p) => at.has(p), read };
 }
 
 const parsed = new Map<string, ts.SourceFile>();
@@ -109,77 +74,28 @@ const parsed = new Map<string, ts.SourceFile>();
 function programOf(t: typeof ts, repo: string, tree: Tree, files: readonly string[]): ts.Program {
   const inside = (p: string): string | undefined => {
     const r = relative(repo, p);
-    return r.startsWith('..') || isAbsolute(r) || r.split('/').includes('node_modules') ? undefined : r;
+    return r.startsWith('..') || r.split('/').includes('node_modules') ? undefined : r;
   };
-  const has = (p: string): boolean => {
-    const r = inside(p);
-    return r === undefined ? existsSync(p) : tree.has(r);
-  };
-  const read = (p: string): string | undefined => {
-    const r = inside(p);
-    if (r !== undefined) return tree.read(r);
-    try {
-      return readFileSync(p, 'utf8');
-    } catch {
-      return undefined;
-    }
-  };
-  let config: string | undefined;
-  for (let d = dirname(join(repo, files[0] ?? '')); !config; d = dirname(d)) {
-    if (has(join(d, 'tsconfig.json'))) config = join(d, 'tsconfig.json');
-    if (d === repo || d === dirname(d)) break;
-  }
-  let own: ts.CompilerOptions = {};
-  if (config) {
-    const json = t.readConfigFile(config, read);
-    own = t.parseJsonConfigFileContent(
-      json.config ?? {},
-      { useCaseSensitiveFileNames: true, readDirectory: () => [], fileExists: has, readFile: read },
-      dirname(config),
-    ).options;
-  }
-  const options: ts.CompilerOptions = {
-    ...own,
-    noEmit: true,
-    strict: true,
-    allowImportingTsExtensions: true,
-    skipLibCheck: true,
-    types: [...new Set([...(own.types ?? []), 'node'])],
-    incremental: false,
-    composite: false,
-    noLib: false,
-    target: t.ScriptTarget.ESNext,
-    module: own.module ?? t.ModuleKind.NodeNext,
-    moduleResolution: own.moduleResolution ?? t.ModuleResolutionKind.NodeNext,
-  };
-  delete options.tsBuildInfoFile;
-  delete options['configFilePath'];
+  const has = (p: string): boolean => { const r = inside(p); return r === undefined ? existsSync(p) : tree.has(r); };
+  const read = (p: string): string | undefined => { const r = inside(p); return r === undefined ? orNothing(() => readFileSync(p, 'utf8')) : tree.read(r); };
+  const up = (d: string): string => (has(join(d, 'tsconfig.json')) || d === repo || d === dirname(d) ? d : up(dirname(d)));
+  const root = up(dirname(join(repo, files[0] ?? ''))), json: unknown = t.readConfigFile(join(root, 'tsconfig.json'), read).config ?? {};
+  const own = t.parseJsonConfigFileContent(json, { useCaseSensitiveFileNames: true, readDirectory: () => [], fileExists: has, readFile: read }, root).options;
+  const options: ts.CompilerOptions = { ...own, strict: true, types: [...new Set([...(own.types ?? []), 'node'])] };
   const host = t.createCompilerHost(options, true);
   host.fileExists = has;
   host.readFile = read;
   host.directoryExists = () => true; // the disk may have no folder that this version had
-  host.realpath = (p) => {
-    if (!p.includes('/node_modules/')) return p;
-    try {
-      return realpathSync(p);
-    } catch {
-      return p;
-    }
-  }; // a package of the repo's own is a link into it
+  host.realpath = (p) => (p.includes('/node_modules/') ? (orNothing(() => realpathSync(p)) ?? p) : p); // a package of the repo's own is a link into it
   host.getSourceFile = (name, how) => {
-    const text = read(name);
-    if (text === undefined) return undefined;
-    const r = inside(name),
-      key = `${name}\0${typeof how === 'object' ? (how.impliedNodeFormat ?? '') : ''}\0${r === undefined ? '' : text}`;
-    let sf = parsed.get(key);
-    if (!sf) parsed.set(key, (sf = t.createSourceFile(name, text, how, true)));
+    const text = read(name), mode = typeof how === 'object' ? how.impliedNodeFormat : undefined;
+    const key = `${name}\0${mode ?? ''}\0${inside(name) === undefined ? '' : (text ?? '')}`, had = parsed.get(key);
+    if (text === undefined || had) return had;
+    const sf = t.createSourceFile(name, text, how, true);
+    parsed.set(key, sf);
     return sf;
   };
-  return t.createProgram(
-    files.map((f) => join(repo, f)),
-    options,
-    host,
-  );
+  return t.createProgram(files.map((f) => join(repo, f)), options, host);
 }
 
 export interface Verdict {
@@ -201,331 +117,212 @@ export interface Side {
   readonly of: ReadonlyMap<string, Unit>;
 }
 
+/** The two reasons that say most: its own before those of what it uses, the short before the long. */
 const plain = (why: ReadonlySet<string>): string =>
-  [...why]
-    .toSorted((a, b) => Number(a.startsWith('uses ')) - Number(b.startsWith('uses ')) || a.length - b.length)
-    .slice(0, 2)
-    .join('; ');
+  [...why].toSorted((a, b) => Number(a.startsWith('uses ')) - Number(b.startsWith('uses ')) || a.length - b.length).slice(0, 2).join('; ');
 
 /** One version of `files`: its program, and what each file declares at its top. */
 function sideOf(t: typeof ts, repo: string, tree: Tree, files: readonly string[]): Side {
-  const program = programOf(
-    t,
-    repo,
-    tree,
-    files.filter((f) => tree.has(f)),
-  );
-  const reach = new Reach(t, program, (sf) => relative(repo, sf.fileName));
+  const here = files.filter((f) => tree.has(f)), program = programOf(t, repo, tree, here), reach = new Reach(t, program, (sf) => relative(repo, sf.fileName));
   const of = new Map<string, Unit>();
-  for (const f of files) {
-    const sf = program.getSourceFile(join(repo, f));
-    if (sf) for (const u of reach.file(sf)) of.set(`${f}:${u.name}`, u);
-  }
+  for (const f of here) for (const u of reach.file(program.getSourceFile(join(repo, f)) ?? fail(f))) of.set(`${f}:${u.name}`, u);
   return { reach, program, of };
 }
+const fail = (f: string): never => { throw new Error(`${f} is in this version, and TypeScript does not read it`); };
 
 /** The shape of each input of a function; throws NoShape, with the reason, when one cannot be made. */
-function inputsOf(t: typeof ts, s: Pick<Side, 'reach' | 'program'>, u: Unit): Shape[] {
-  return (u.fn?.parameters ?? []).map((p) => {
+function inputsOf(t: typeof ts, s: Side, u: Unit): Shape[] {
+  const { checker } = s.reach, sig = u.fn && checker.getSignatureFromDeclaration(u.fn);
+  if (sig && checker.getNonNullableType(checker.getReturnTypeOfSignature(sig)).getCallSignatures().length) throw new NoShape('its answer is a function');
+  const one = (p: ts.ParameterDeclaration): Shape => {
     if (p.dotDotDotToken) throw new NoShape('any number of inputs (...)');
-    const shape = shapeOf(t, s.reach.checker, s.program, s.reach.checker.getTypeAtLocation(p));
+    const shape = shapeOf(t, checker, s.program, checker.getTypeAtLocation(p));
     return p.initializer || p.questionToken ? { k: 'any1', of: [{ k: 'one', of: [undefined] }, shape] } : shape;
-  });
+  };
+  return (u.fn?.parameters ?? []).map(one);
 }
+/** Inputs that fit both versions: where one takes fewer, those of the other. */
+function fitting(p: readonly Shape[], q: readonly Shape[]): Shape[] {
+  const longer = p.length > q.length ? p : q;
+  return longer.map((x, i) => { const l = p[i], r = q[i]; return l && r ? (both(l, r) ?? noFit()) : x; });
+}
+const noFit = (): never => { throw new NoShape('an input that is of another type now'); };
 
 /** Everything `u` uses, itself included. */
-function closure(u: Unit, into: Set<Unit>): void {
-  if (into.has(u)) return;
+function closure(u: Unit, into = new Set<Unit>()): Set<Unit> {
+  if (into.has(u)) return into;
   into.add(u);
   for (const v of u.uses.keys()) closure(v, into);
+  return into;
 }
+/** The text of a function and of all it uses: equal means that nothing about it changed. */
+function textOf(u: Unit): string {
+  const text = texts.get(u) ?? [...closure(u)].map((v) => v.at.getText()).toSorted().join('\n');
+  texts.set(u, text);
+  return text;
+}
+const texts = new WeakMap<Unit, string>();
 
 /**
- * What left one file and came into another under the same name. Where several did, first the one with the same text, then
- * the one from a file of the same name; what is still in doubt stays apart, as gone and new.
+ * What left one file and came into another under the same name. First the one that is the same in all it uses, then the one
+ * from a file of the same name, then the only one of the name; what is still in doubt stays apart, as gone and new.
  */
 function movedOf(old: ReadonlyMap<string, Unit>, neu: ReadonlyMap<string, Unit>): Map<Unit, Unit> {
-  const alone = (from: ReadonlyMap<string, Unit>, other: ReadonlyMap<string, Unit>): Map<string, Unit[]> => {
-    const by = new Map<string, Unit[]>();
-    for (const [key, u] of from) {
-      if (other.has(key)) continue;
-      const k = `${u.kind} ${u.name}`,
-        had = by.get(k);
-      if (had) had.push(u);
-      else by.set(k, [u]);
+  const out = new Map<Unit, Unit>(), went = new Set([...old].filter(([key]) => !neu.has(key)).map(([, u]) => u));
+  const came = [...neu].filter(([key]) => !old.has(key)).map(([, u]) => u);
+  for (const like of [textOf, (u: Unit) => basename(u.file), () => '']) {
+    for (const b of came.filter((u) => !out.has(u))) {
+      const twin = (u: Unit): boolean => u.kind === b.kind && u.name === b.name && like(u) === like(b);
+      const [a, ...others] = [...went].filter(twin), rivals = came.filter((u) => !out.has(u) && twin(u));
+      if (!a || (like !== textOf && others.length + rivals.length > 1)) continue;
+      out.set(b, a);
+      went.delete(a);
     }
-    return by;
-  };
-  const left = alone(old, neu),
-    out = new Map<Unit, Unit>();
-  for (const [k, came] of alone(neu, old)) {
-    const went = new Set(left.get(k) ?? []);
-    for (const like of [(u: Unit): string => u.at.getText(), (u: Unit): string => basename(u.file), (): string => '']) {
-      for (const b of came) {
-        if (out.has(b)) continue;
-        const mine = [...went].filter((a) => like(a) === like(b)),
-          rivals = came.filter((x) => !out.has(x) && like(x) === like(b));
-        const a = mine[0];
-        // The same text twice: which of them it was makes no difference to its own text.
-        if (!a || (mine.length !== rivals.length && mine.length > 1) || (mine.length > 1 && a.at.getText() !== b.at.getText())) continue;
-        if (rivals.length > mine.length) continue;
-        out.set(b, a);
-        went.delete(a);
-      }
-    }
-  }
-  return out;
-}
-
-/** What went, and what changed without being part of a function that was looked at. Never left unsaid. */
-function unseenOf(
-  t: typeof ts,
-  repo: string,
-  files: readonly string[],
-  old: Side,
-  neu: Side,
-  moved: ReadonlyMap<Unit, Unit>,
-  looked: ReadonlySet<Unit>,
-  own: (u: Unit) => string,
-): Verdict[] {
-  const out: Verdict[] = [],
-    came = new Set(moved.values());
-  for (const [key, a] of old.of) {
-    if (!neu.of.has(key) && !came.has(a) && a.kind === 'function') out.push({ file: a.file, name: a.name, line: a.line, gone: true });
-  }
-  for (const [key, b] of neu.of) {
-    if (b.kind === 'function' && !(old.of.get(key) && old.of.get(key)?.kind !== 'function')) continue;
-    const a = old.of.get(key) ?? moved.get(b);
-    if (looked.has(b) || (a && own(a) === own(b))) continue;
-    out.push({ file: b.file, name: b.name, line: b.line, unseen: `${t.isClassLike(b.at) ? 'a class' : 'a value'}, ${a ? 'changed' : 'new'}` });
-  }
-  for (const f of files) {
-    const [before, after] = [old, neu].map((x) => x.program.getSourceFile(join(repo, f))).map((sf) => (sf ? outside(t, sf) : ''));
-    if (after && after !== before) out.push({ file: f, name: '(top of the file)', line: 1, unseen: 'code that runs when the file is loaded, changed' });
   }
   return out;
 }
 
 /** The statements of a file that declare nothing. */
-function outside(t: typeof ts, sf: ts.SourceFile): string {
-  return sf.statements
-    .filter((x) => t.isExpressionStatement(x) || t.isIfStatement(x) || t.isForOfStatement(x) || t.isTryStatement(x) || t.isBlock(x))
-    .map((x) => x.getText(sf))
-    .join('\n');
+function outside(t: typeof ts, side: Side, path: string): string {
+  const loose = [t.isExpressionStatement, t.isIfStatement, t.isForOfStatement, t.isTryStatement, t.isBlock], sf = side.program.getSourceFile(path);
+  return (sf?.statements ?? []).filter((x) => loose.some((is) => is(x))).map((x) => x.getText(sf)).join('\n');
+}
+/** What went, and what changed without being part of a function that was looked at. Never left unsaid. */
+function unseenOf(t: typeof ts, repo: string, files: readonly string[], old: Side, neu: Side, moved: ReadonlyMap<Unit, Unit>): Verdict[] {
+  const came = new Set(moved.values()), looked = new Set<Unit>();
+  for (const u of neu.of.values()) if (u.kind === 'function') closure(u, looked);
+  const gone = [...old.of].filter(([key, a]) => a.kind === 'function' && !neu.of.has(key) && !came.has(a));
+  const values = [...neu.of].filter(([key, b]) => {
+    const a = old.of.get(key) ?? moved.get(b);
+    return b.kind !== 'function' && !looked.has(b) && (!a || textOf(a) !== textOf(b));
+  });
+  const tops = files.filter((f) => { const now = outside(t, neu, join(repo, f)); return now && now !== outside(t, old, join(repo, f)); });
+  return [
+    ...gone.map(([, a]) => ({ file: a.file, name: a.name, line: a.line, gone: true as const })),
+    ...values.map(([, b]) => ({ file: b.file, name: b.name, line: b.line, unseen: t.isClassLike(b.at) ? 'a class' : 'a value' })),
+    ...tops.map((file) => ({ file, name: '(top of the file)', line: 1, unseen: 'code that runs when the file is loaded' })),
+  ];
+}
+
+export interface How {
+  readonly ms: number; readonly seed?: number; readonly hangMs?: number; readonly stopAtFirst?: boolean; readonly only?: ReadonlySet<string>;
+}
+type Later = () => Promise<Verdict>;
+/** What is to be said of `b`, which was `a`: undefined when nothing about it changed, a run when it takes one to know. */
+function judge(t: typeof ts, [old, neu]: readonly [Side, Side], a: Unit | undefined, b: Unit, how: How): Verdict | Later | undefined {
+  const at = { file: b.file, name: b.name, line: b.line, ...(a && a.file !== b.file ? { from: a.file } : {}) };
+  if (!a) return { ...at, fresh: true };
+  if (textOf(a) === textOf(b)) return undefined;
+  if (a.kind !== 'function') return { ...at, refused: 'it was no function before' };
+  if (b.why.size) return { ...at, refused: plain(b.why) };
+  if (a.why.size) return { ...at, refused: `the old version: ${plain(a.why)}` };
+  const x = old.reach.slice(a), y = neu.reach.slice(b);
+  if (x.js === y.js) return undefined; // only types or comments
+  try {
+    const p = inputsOf(t, old, a), q = inputsOf(t, neu, b), inputs = fitting(p, q);
+    const note = p.length === q.length ? {} : { note: `it took ${p.length} inputs, now ${q.length}` };
+    const words = {
+      numbers: [...new Set([...y.numbers, ...x.numbers])],
+      strings: [...new Set([...y.strings, ...x.strings])],
+      regexes: [...new Set([...y.regexes, ...x.regexes])],
+      names: [...new Set([...y.names, ...x.names])],
+      lists: [...new Set([...y.lists, ...x.lists])],
+    };
+    const o = toldOf(t, x.whole, changedPart(x.whole, y.whole)), w = toldOf(t, y.whole, changedPart(y.whole, x.whole));
+    const both2 = { was: x.js, now: y.js, wasTold: o.js, nowTold: w.js, placed: o.placed && w.placed, writes: x.writes || y.writes, clock: x.clock || y.clock };
+    const limits = { ms: how.ms, seed: how.seed ?? 1, hangMs: how.hangMs ?? 3000, stopAtFirst: how.stopAtFirst ?? false };
+    return async () => ({ ...at, said: await compareApart({ ...both2, inputs, words, ...limits }), ...note });
+  } catch (e) {
+    if (e instanceof NoShape) return { ...at, refused: e.message };
+    throw e;
+  }
 }
 
 /** What each changed function of `files` says now, against what it said. `only` names functions; empty means all. */
-export async function answers(
-  t: typeof ts,
-  repo: string,
-  was: Tree,
-  now: Tree,
-  files: readonly string[],
-  how: { ms: number; seed?: number; hangMs?: number; stopAtFirst?: boolean; only?: ReadonlySet<string> },
-): Promise<Verdict[]> {
-  const side = (tree: Tree): Side => sideOf(t, repo, tree, files);
-  const old = side(was),
-    neu = side(now),
-    out: (Verdict | (() => Promise<Verdict>))[] = [];
-  const texts = new Map<Unit, string>(),
-    textOf = (v: Unit): string => {
-      let x = texts.get(v);
-      if (x === undefined) texts.set(v, (x = v.at.getText()));
-      return x;
-    };
-  const own = (u: Unit): string => {
-    const seen = new Set<Unit>(),
-      parts: string[] = [];
-    const go = (v: Unit): void => {
-      if (seen.has(v)) return;
-      seen.add(v);
-      parts.push(textOf(v));
-      for (const w of v.uses.keys()) go(w);
-    };
-    go(u);
-    return parts.toSorted().join('\n');
-  };
-  const moved = movedOf(old.of, neu.of),
-    looked = new Set<Unit>();
-  for (const [key, b] of neu.of) {
-    const a = old.of.get(key) ?? moved.get(b);
-    if (b.kind !== 'function' || (a && a.kind !== 'function')) continue;
-    if (how.only?.size && !how.only.has(key) && !how.only.has(b.name)) continue;
-    for (const u of [a, b]) if (u) closure(u, looked);
-    const at = { file: b.file, name: b.name, line: b.line, ...(a && a.file !== b.file ? { from: a.file } : {}) };
-    if (!a) {
-      out.push({ ...at, fresh: true });
-      continue;
-    }
-    if (own(a) === own(b)) continue;
-    const why = b.why.size ? plain(b.why) : a.why.size ? `the old version: ${plain(a.why)}` : '';
-    if (why) {
-      out.push({ ...at, refused: why });
-      continue;
-    }
-    const x = old.reach.slice(a),
-      y = neu.reach.slice(b);
-    if (x.js === y.js) continue; // only types or comments
-    try {
-      const p = inputsOf(t, old, a),
-        q = inputsOf(t, neu, b);
-      for (const [s, u] of [
-        [old, a],
-        [neu, b],
-      ] as const) {
-        const sig = u.fn && s.reach.checker.getSignatureFromDeclaration(u.fn),
-          r = sig && s.reach.checker.getNonNullableType(s.reach.checker.getReturnTypeOfSignature(sig));
-        if (r?.getCallSignatures().length) throw new NoShape('its answer is a function');
-      }
-      const inputs = Array.from({ length: Math.max(p.length, q.length) }, (_, i) => {
-        const l = p[i],
-          r = q[i],
-          m = l && r ? both(l, r) : (l ?? r);
-        if (!m) throw new NoShape('an input that is of another type now');
-        return m;
-      });
-      const join2 = <T>(l: readonly T[], r: readonly T[]): T[] => [...new Set([...r, ...l])];
-      const words = {
-        numbers: join2(x.numbers, y.numbers),
-        strings: join2(x.strings, y.strings),
-        regexes: join2(x.regexes, y.regexes),
-        names: join2(x.names, y.names),
-        lists: join2(x.lists, y.lists),
-      };
-      const [o, w] = [toldOf(t, x.whole, changedPart(x.whole, y.whole)), toldOf(t, y.whole, changedPart(y.whole, x.whole))];
-      const job = {
-        was: x.js,
-        now: y.js,
-        wasTold: o.js,
-        nowTold: w.js,
-        placed: o.placed && w.placed,
-        inputs,
-        words,
-        writes: x.writes || y.writes,
-        clock: x.clock || y.clock,
-        ms: how.ms,
-        seed: how.seed ?? 1,
-        hangMs: how.hangMs ?? 3000,
-        stopAtFirst: how.stopAtFirst ?? false,
-      };
-      out.push(async () => ({
-        ...at,
-        said: await compareApart(job),
-        ...(p.length !== q.length ? { note: `it took ${p.length} inputs, now ${q.length}` } : {}),
-      }));
-    } catch (e) {
-      if (!(e instanceof NoShape)) throw e;
-      out.push({ ...at, refused: e.message });
-    }
-  }
-  if (!how.only?.size) out.push(...unseenOf(t, repo, files, old, neu, moved, looked, own));
+export async function answers(t: typeof ts, repo: string, was: Tree, now: Tree, files: readonly string[], how: How): Promise<Verdict[]> {
+  const old = sideOf(t, repo, was, files), neu = sideOf(t, repo, now, files), moved = movedOf(old.of, neu.of), only = how.only ?? new Set();
+  const asked = [...neu.of].filter(([key, b]) => b.kind === 'function' && (!only.size || only.has(key) || only.has(b.name)));
+  const judged = asked.map(([key, b]) => judge(t, [old, neu], old.of.get(key) ?? moved.get(b), b, how)).filter((v) => v !== undefined);
   // As many at once as this machine has processors to spare.
   const spare = Math.max(1, Math.min(8, Math.floor(availableParallelism() - (loadavg()[0] ?? 0))));
-  return mapBounded(out, spare, (v) => (typeof v === 'function' ? v() : Promise.resolve(v)));
+  const said = await mapBounded(judged, spare, (v) => (typeof v === 'function' ? v() : Promise.resolve(v)));
+  return only.size ? said : [...said, ...unseenOf(t, repo, files, old, neu, moved)];
 }
 
 const n = (x: number): string => x.toLocaleString('en-US');
+type Kind = 'changed' | 'same' | 'untried' | 'refused' | 'new' | 'gone' | 'unseen';
+/** The one word for a verdict. What could not be looked at never shares a word with what was found the same. */
+export function kindOf(v: Verdict): Kind {
+  if (v.fresh) return 'new';
+  if (v.gone) return 'gone';
+  if (v.unseen) return 'unseen';
+  if (!v.said || v.said.broken) return 'refused';
+  if (v.said.changed || v.said.hung) return 'changed';
+  return v.said.reached === 0 ? 'untried' : 'same';
+}
 export function tell(v: Verdict): string {
-  const at = `${v.file}:${v.line} ${v.name}${v.from ? ` (from ${v.from})` : ''}`;
-  if (v.gone) return `gone     ${at}`;
-  if (v.unseen) return `unseen   ${at}: ${v.unseen}, nothing was run`;
-  if (v.fresh) return `new      ${at}: no older one to compare it with`;
-  if (v.refused) return `refused  ${at}\n    ${v.refused}`;
-  const s = v.said;
-  if (!s) return `refused  ${at}`;
+  const at = `${v.file}:${v.line} ${v.name}${v.from ? ` (from ${v.from})` : ''}`, s = v.said, kind = kindOf(v);
+  if (kind === 'new') return `new      ${at}: no older one to compare it with`;
+  if (kind === 'gone') return `gone     ${at}`;
+  if (kind === 'unseen') return `unseen   ${at}: ${v.unseen}, nothing was run`;
+  if (!s || kind === 'refused') return `refused  ${at}\n    ${v.refused ?? s?.broken}`;
   if (s.hung) return `CHANGED  ${at}\n    ${s.hung}`;
-  if (s.broken) return `refused  ${at}\n    ${s.broken}`;
   const tried = `${n(s.tried)} inputs in ${(s.ms / 1000).toFixed(1)} s${s.level ? `, small ones to the end at level ${s.level}` : ''}`;
-  const notes = [
-    v.note,
-    s.tame ? `neither version answers on ${s.tame}, so no number above ${TAME} was tried` : '',
-    s.threw > s.tried / 2 ? `both versions threw on ${Math.round((100 * s.threw) / s.tried)}% of them` : '',
-    s.zero ? `${n(s.zero)} differ only in 0 and -0` : '',
-    s.unsure ? `${n(s.unsure)} could not be settled` : '',
-  ].filter(Boolean);
-  const lines = [
-    s.changed
-      ? `CHANGED  ${at}: ${n(s.changed)} of ${tried}${s.plain ? '' : ', only with NaN, Infinity or -0 in them'}`
-      : s.reached === 0
-        ? `UNTRIED  ${at}: none of ${tried} came to the changed code, so this says nothing`
-        : `same     ${at}: ${tried}${s.reached === undefined ? '' : `, ${n(s.reached)} came to the changed code`}`,
-  ];
-  for (const e of s.examples) lines.push(`    ${e.input}`, `        was  ${e.was}`, `        now  ${e.now}`);
-  if (notes.length) lines.push(`    (${notes.join('; ')})`);
-  return lines.join('\n');
+  const notes: string[] = v.note ? [v.note] : [];
+  if (s.tame) notes.push(`neither version answers on ${s.tame}, so no number above ${TAME} was tried`);
+  if (s.threw > s.tried / 2) notes.push(`both versions threw on ${Math.round((100 * s.threw) / s.tried)}% of them`);
+  if (s.zero) notes.push(`${n(s.zero)} differ only in 0 and -0`);
+  if (s.unsure) notes.push(`${n(s.unsure)} could not be settled`);
+  let head = `same     ${at}: ${tried}${s.reached === undefined ? '' : `, ${n(s.reached)} came to the changed code`}`;
+  if (kind === 'untried') head = `UNTRIED  ${at}: none of ${tried} came to the changed code, so this says nothing`;
+  if (kind === 'changed') head = `CHANGED  ${at}: ${n(s.changed)} of ${tried}${s.plain ? '' : ', only with NaN, Infinity or -0 in them'}`;
+  const shown = s.examples.flatMap((e) => [`    ${e.input}`, `        was  ${e.was}`, `        now  ${e.now}`]);
+  return [head, ...shown, ...(notes.length ? [`    (${notes.join('; ')})`] : [])].join('\n');
 }
 
 /** TypeScript as a library: the repo's own, else the copy the prover's tools bring. */
 export function compiler(repo: string): typeof ts {
   const why: string[] = [];
   for (const from of [join(repo, 'package.json'), import.meta.url]) {
-    try {
-      const t = createRequire(from)('typescript') as typeof ts;
-      if (typeof t.createProgram === 'function') return t;
-      why.push('it is there, but cannot be used as a library');
-    } catch (e) {
-      why.push(e instanceof Error ? (e.message.split('\n')[0] ?? '') : String(e));
-    }
+    const t = orNothing(() => createRequire(from)('typescript') as typeof ts);
+    if (typeof t?.createProgram === 'function') return t;
+    why.push(t ? `the one near ${from} is no library` : `none near ${from}`);
   }
   throw new Error(`no TypeScript library here, npm ci: ${why.join('; ')}`);
 }
 
+const NO_RULE = /\.d\.ts$|\.(test|spec|nightly|integration)\.ts$|(^|\/)fixtures\//;
+/** The files that differ from `start` and hold rules. */
+function changedFiles(repo: string, start: string, to: string | undefined): string[] {
+  const d = git(repo, 'diff', '--name-only', '--no-renames', '--diff-filter=AMD', start, ...(to ? [to] : []), '--', '*.ts');
+  if (d.status !== 0) throw new Error(d.stderr.trim());
+  return d.stdout.split('\n').filter((f) => f && !NO_RULE.test(f));
+}
+async function run(args: string[], cwd: string): Promise<number> {
+  const flag = (name: string): string | undefined => (args.includes(name) ? args.splice(args.indexOf(name), 2)[1] : undefined);
+  const base = flag('--base'), to = flag('--now'), ms = Number(flag('--ms') ?? 4000), t0 = performance.now();
+  const repo = git(cwd, 'rev-parse', '--show-toplevel').stdout.trim();
+  if (!repo) throw new Error('not in a git repository');
+  const start = git(repo, 'rev-parse', '--verify', `${base ?? git(repo, 'merge-base', 'origin/main', to ?? 'HEAD').stdout.trim()}^{commit}`).stdout.trim();
+  if (!start) throw new Error(`no commit ${base ?? 'where this branch left origin/main'}: give --base <commit>`);
+  const parts = args.filter((a) => !a.startsWith('--')).map((a) => /^(.*?\.tsx?)(:.*)?$/.exec(a) ?? [a, a]);
+  const named = parts.map(([, file = '', name = '']) => [relative(repo, resolve(cwd, file)), name] as const);
+  const only = new Set(named.filter(([, name]) => name).map(([file, name]) => file + name));
+  const files = named.length ? [...new Set(named.map(([file]) => file))] : changedFiles(repo, start, to);
+  const now = to ? commitTree(repo, to) : diskTree(repo);
+  const found = files.length ? await answers(compiler(repo), repo, commitTree(repo, start), now, files, { ms, only }) : [];
+  const count = (k: Kind): number => found.filter((v) => kindOf(v) === k).length;
+  const looked = `${count('changed')} changed, ${count('same')} the same as far as tried, ${count('untried')} never came to the change`;
+  const not = `${count('refused')} refused, ${count('new')} new, ${count('gone')} gone, ${count('unseen')} unseen`;
+  const sum = `answers: ${looked}, ${not}, ${files.length} files, ${((performance.now() - t0) / 1000).toFixed(1)} s`;
+  process.stdout.write(args.includes('--json') ? `${JSON.stringify(found)}\n` : `${[...found.map(tell), sum].join('\n')}\n`);
+  return count('changed') ? 1 : 0;
+}
 export async function answersMain(argv: readonly string[], cwd = process.cwd()): Promise<number> {
-  const args = [...argv],
-    flag = (name: string): string | undefined => {
-      const i = args.indexOf(name);
-      if (i < 0) return undefined;
-      return args.splice(i, 2)[1];
-    };
-  try {
-    const base = flag('--base'),
-      to = flag('--now'),
-      ms = Number(flag('--ms') ?? 4000),
-      json = args.includes('--json');
-    const repo = git(cwd, 'rev-parse', '--show-toplevel').stdout.trim();
-    if (!repo) throw new Error('not in a git repository');
-    const from = git(repo, 'merge-base', base ?? 'origin/main', to ?? 'HEAD').stdout.trim() || base;
-    if (!from) throw new Error('no base: give --base <commit>');
-    const start = base ? git(repo, 'rev-parse', '--verify', `${base}^{commit}`).stdout.trim() || from : from;
-    const named = args.filter((a) => !a.startsWith('--'));
-    const only = new Set(
-      named
-        .filter((a) => /\.tsx?:/.test(a))
-        .map((a) => {
-          const i = a.lastIndexOf(':');
-          return `${relative(repo, resolve(cwd, a.slice(0, i)))}:${a.slice(i + 1)}`;
-        }),
-    );
-    let files = named.map((a) => relative(repo, resolve(cwd, a.replace(/(\.tsx?):.*$/, '$1'))));
-    if (!files.length) {
-      const d = git(repo, 'diff', '--name-only', '--no-renames', '--diff-filter=AMD', start, ...(to ? [to] : []), '--', '*.ts');
-      if (d.status !== 0) throw new Error(d.stderr.trim());
-      files = d.stdout.split('\n').filter((f) => f && !/\.d\.ts$|\.(test|spec|nightly|integration)\.ts$|(^|\/)fixtures\//.test(f));
-    }
-    const t0 = performance.now(),
-      found = files.length
-        ? await answers(compiler(repo), repo, commitTree(repo, start), to ? commitTree(repo, to) : diskTree(repo), [...new Set(files)], { ms, only })
-        : [];
-    const changed = found.filter((v) => (v.said?.changed ?? 0) > 0 || v.said?.hung).length,
-      refused = found.filter((v) => v.refused || v.said?.broken).length,
-      fresh = found.filter((v) => v.fresh).length,
-      gone = found.filter((v) => v.gone).length,
-      unseen = found.filter((v) => v.unseen).length,
-      untried = found.filter((v) => v.said && !v.said.changed && !v.said.hung && !v.said.broken && v.said.reached === 0).length;
-    if (json) process.stdout.write(`${JSON.stringify(found)}\n`);
-    else {
-      for (const v of found) process.stdout.write(`${tell(v)}\n`);
-      process.stdout.write(
-        `answers: ${changed} changed, ${found.length - changed - refused - untried - fresh - gone - unseen} the same as far as tried, ` +
-          `${untried} never came to the change, ${refused} refused, ${fresh} new, ${gone} gone, ${unseen} unseen, ` +
-          `${files.length} files, ${((performance.now() - t0) / 1000).toFixed(1)} s\n`,
-      );
-    }
-    return changed ? 1 : 0;
-  } catch (e) {
+  return run([...argv], cwd).catch((e: unknown) => {
     process.stderr.write(`answers: ${e instanceof Error ? e.message : String(e)}\n`);
     return 2;
-  }
+  });
 }
 
 if (import.meta.main) process.exitCode = await answersMain(process.argv.slice(2));

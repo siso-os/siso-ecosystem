@@ -2,11 +2,11 @@
 // differed, and refuse by name what it cannot run. A false alarm is as bad as a miss: a function against itself is quiet.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
-import { answers, compiler, tell, type Tree, type Verdict } from './answers.ts';
+import { answers, commitTree, compiler, diskTree, tell, type Tree, type Verdict } from './answers.ts';
 import { parts, same } from './compare.ts';
 
 const ROOT = resolve(import.meta.dirname, '../..');
@@ -262,25 +262,140 @@ test('where two answers part: a field that is new, gone or another', () => {
   assert.deepEqual(parts([1], [1, 2]), [['', '[ 1 ]', '[ 1, 2 ]']]);
 });
 
-test('the command: 1 when an answer changed, 0 when none did, 2 when it could not run', (x) => {
-  const own = mkdtempSync(join(tmpdir(), 'answers-'));
-  x.after(() => {
-    rmSync(own, { recursive: true, force: true });
+// Each: an input that only one of the two versions takes, or that may be left out, decides here.
+const INPUTS: readonly (readonly [name: string, was: string, now: string])[] = [
+  ['left out with a ?', '(n: number, m?: number): number => (m === undefined ? n : m);', '(n: number, m?: number): number => (m === undefined ? n + 1 : m);'],
+  ['left out with a default', '(n: number, m = 7): number => (m === 7 ? n : 0);', '(n: number, m = 8): number => (m === 7 ? n : 0);'],
+  ['one more now', '(n: number): number => n;', '(n: number, m: string): number => (m === "deep" ? n + 1 : n);'],
+  ['one fewer now', '(n: number, m: string): number => (m === "deep" ? n + 1 : n);', '(n: number): number => n;'],
+];
+for (const [name, was, now] of INPUTS)
+  test(`an input ${name}`, async () => {
+    const v = await only(`export const f = ${was}`, `export const f = ${now}`, {}, true);
+    assert.ok((v.said?.changed ?? 0) > 0, tell(v));
+    assert.equal(v.note ?? '', name.endsWith('now') ? `it took ${name.includes('more') ? '1 inputs, now 2' : '2 inputs, now 1'}` : '');
   });
-  const git = (...a: string[]): void => {
-    const r = spawnSync('git', ['-C', own, '-c', 'user.name=t', '-c', 'user.email=t', ...a], { encoding: 'utf8' });
+test('refused whichever version it is that cannot be run', async () => {
+  const plain = 'export const f = (n: number): unknown => n;',
+    maker = 'export const f = (n: number): (() => number) => () => n;';
+  for (const [was, now] of [
+    [plain, maker],
+    [maker, plain],
+  ] as const)
+    assert.match((await only(was, now)).refused ?? '', /its answer is a function/);
+  assert.match((await only('export const f = 1;', plain)).refused ?? '', /no function before/);
+  assert.match(
+    (await only('export const f = (n: number): number => n;', 'export const f = (n: string): string => `${n}!`;')).refused ?? '',
+    /another type now/,
+  );
+  assert.match((await only('export const f = (n: number): number => n + Math.random();', plain)).refused ?? '', /^the old version: /);
+});
+test('of the reasons to refuse, two are told: its own first, then the short ones', async () => {
+  const far = 'const far = async (): Promise<number> => 1;\nexport const f = (n: number): number => { void far(); console.log(n); process.exit(n + $); };';
+  const why = (await only(far.replace('$', '1'), far.replace('$', '2'))).refused ?? '';
+  assert.equal(why.split('; ').length, 2, why);
+  assert.doesNotMatch(why, /^uses /);
+});
+test('two functions that call each other, and a change in the one that is not asked', async () => {
+  const two = (n: number): string =>
+    `const odd = (n: number): boolean => n > ${n} || (n > 0 && even(n - 1));\nexport const even = (n: number): boolean => n === 0 || odd(n - 1);`;
+  const said = await against(two(40), two(41), {}, true);
+  assert.deepEqual(new Set(said.map((v) => `${v.name} ${(v.said?.changed ?? 0) > 0}`)), new Set(['odd true', 'even true']));
+});
+
+/** A repo of its own, with these files in its first commit. */
+function repoOf(
+  x: { after(f: () => void): void },
+  files: Readonly<Record<string, string>>,
+): { at: string; git: (...a: string[]) => string; put: (f: Readonly<Record<string, string>>) => void } {
+  const at = mkdtempSync(join(tmpdir(), 'answers-'));
+  x.after(() => {
+    rmSync(at, { recursive: true, force: true });
+  });
+  const git = (...a: string[]): string => {
+    const r = spawnSync('git', ['-C', at, '-c', 'user.name=t', '-c', 'user.email=t', ...a], { encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr);
+    return r.stdout;
   };
-  const run = (...a: string[]): { status: number | null; stdout: string; stderr: string } =>
-    spawnSync(process.execPath, [join(import.meta.dirname, 'answers.ts'), '--ms', '600', ...a], { cwd: own, encoding: 'utf8' });
+  const put = (f: Readonly<Record<string, string>>): void => {
+    for (const [name, text] of Object.entries(f)) {
+      mkdirSync(join(at, name, '..'), { recursive: true });
+      writeFileSync(join(at, name), text);
+    }
+  };
   git('init', '-q');
-  writeFileSync(join(own, 'rule.ts'), 'export const f = (n: number): number => (n > 5 ? 1 : 0);\n');
+  put(files);
   git('add', '.');
   git('commit', '-qm', 'one');
-  assert.equal(run('--base', 'HEAD').status, 0);
-  writeFileSync(join(own, 'rule.ts'), 'export const f = (n: number): number => (n >= 5 ? 1 : 0);\n');
+  return { at, git, put };
+}
+test('a version is read as it was, whatever the checkout holds now', (x) => {
+  const first = { 'a/b/one.ts': 'const é = 1;\n', 'a/b/two.ts': 'two\n', 'a/b/c/three.json': '{"three": 3}', 'top.ts': '', 'z/four.ts': 'four' };
+  const { at, git, put } = repoOf(x, first);
+  put({ 'a/b/one.ts': 'const é = 2;\n', 'a/b/two.ts': 'TWO\n', 'a/b/c/three.json': '{}' });
+  git('commit', '-qam', 'two');
+  put({ 'a/b/two.ts': 'not committed\n' });
+  const [was, now, disk] = [commitTree(at, 'HEAD~1'), commitTree(at, 'HEAD'), diskTree(at)];
+  for (const [name, text] of Object.entries(first)) assert.deepEqual([name, was.has(name), was.read(name)], [name, true, text]);
+  assert.deepEqual(
+    [now.read('a/b/one.ts'), now.read('a/b/two.ts'), now.read('a/b/c/three.json'), now.read('z/four.ts')],
+    ['const é = 2;\n', 'TWO\n', '{}', 'four'],
+  );
+  assert.deepEqual(
+    [disk.read('a/b/two.ts'), disk.has('a/b/two.ts'), disk.has('a/b'), disk.has('no.ts'), disk.read('no.ts')],
+    ['not committed\n', true, false, false, undefined],
+  );
+  assert.deepEqual([now.has('no.ts'), now.read('no.ts')], [false, undefined]);
+  assert.throws(() => commitTree(at, 'nothing'), /no commit nothing/);
+});
+test('the settings nearest to a file say what a name in it means; a type may come from a package', async () => {
+  const files = (n: number): Record<string, string> => ({
+    'tsconfig.json': '{ "compilerOptions": { "strict": false, "paths": { "#limit": ["./wrong.ts"] } } }',
+    'app/tsconfig.json':
+      '{ "compilerOptions": { "strict": false, "module": "esnext", "moduleResolution": "bundler", "paths": { "#limit": ["./src/limit.ts"] } } }',
+    'app/src/limit.ts': `export const LIMIT = ${n};\nexport interface Row { n: number | null }\n`,
+    'app/src/rule.ts':
+      `import { LIMIT, type Row } from '#limit';\nimport type { URL } from 'node:url';\n` +
+      `export const f = (r: Row): string => (r.n === null ? 'none' : r.n > LIMIT ? 'over' : 'ok');\n` +
+      `export const g = (r: Row, u?: URL): boolean => u === undefined && r.n === null && LIMIT > 7;\n`,
+  });
+  const said = await answers(t, ROOT, tree(files(7)), tree(files(8)), ['app/src/rule.ts'], { ms: 1000, seed: 5, hangMs: 1000, stopAtFirst: true });
+  assert.deepEqual(
+    said.map((v) => [v.name, v.refused ?? (v.said?.changed ?? 0) > 0]),
+    [
+      ['f', true],
+      ['g', true],
+    ],
+    said.map(tell).join('\n'),
+  );
+  assert.match(said[1]?.said?.examples[0]?.input ?? '', /n: null/, 'null is a value of its own even where the settings are not strict');
+});
+test('the command: 1 when an answer changed, 0 when none did, 2 when it could not run', (x) => {
+  const f = (a: string, b = ''): string => `export const f = (n: number): number => (n ${a} 5 ? 1 : 0);\nexport const g = (n: number): number => n${b};\n`;
+  const { at, git, put } = repoOf(x, {
+    'rule.ts': f('>'),
+    'old.ts': 'export const went = (n: number): number => n;\n',
+    'rule.test.ts': 'export const t = 1;\n',
+  });
+  const run = (...a: string[]): { status: number | null; stdout: string; stderr: string } =>
+    spawnSync(process.execPath, [join(ROOT, 'bin/siso.ts'), 'answers', '--ms', '300', ...a], { cwd: at, encoding: 'utf8' });
+  const last = (r: { stdout: string }): string => r.stdout.trim().split('\n').at(-1) ?? '';
+  const none = run('--base', 'HEAD');
+  assert.deepEqual([none.status, none.stdout.startsWith('answers: 0 changed, 0 the same')], [0, true], none.stdout + none.stderr);
+  put({
+    'rule.ts': `${f('>=', ' + 0 * 1')}export const h = async (): Promise<number> => 1;\nexport const LIST = [1];\n`,
+    'rule.test.ts': 'export const t = 2;\n',
+  });
+  rmSync(join(at, 'old.ts'));
   const r = run('--base', 'HEAD');
   assert.equal(r.status, 1, r.stderr);
   assert.match(r.stdout, /CHANGED {2}rule\.ts:1 f: /);
-  assert.equal(run('--base', 'nothing').status, 2);
+  assert.match(last(r), /^answers: 1 changed, 1 the same as far as tried, 0 never came to the change, 0 refused, 1 new, 1 gone, 1 unseen, 2 files, /, r.stdout);
+  const one = run('--base', 'HEAD', '--json', 'rule.ts:g');
+  assert.deepEqual([one.status, (JSON.parse(one.stdout) as { name: string }[]).map((v) => v.name)], [0, ['g']], one.stderr);
+  git('add', '.');
+  git('commit', '-qm', 'two');
+  put({ 'rule.ts': 'nothing' });
+  assert.equal(run('--base', 'HEAD~1', '--now', 'HEAD').status, 1, 'two commits, whatever the checkout holds');
+  assert.deepEqual([run('--base', 'nothing').status, run().status], [2, 2]);
 });

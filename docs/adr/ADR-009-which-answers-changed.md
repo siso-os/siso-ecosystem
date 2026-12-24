@@ -13,7 +13,10 @@ texts that stand in the code and their neighbours, and inputs that went a new wa
   counts only where the other version does answer. Whether the new answer is the wanted one is for the reader.
 - `same`: no difference in the number of inputs named. It is not a proof; `every-input` (ADR-008) is, where it can read the rule.
 - `UNTRIED`: no input came to the changed code, so nothing is known.
-- `new`: a function with no older version to compare it with. Nothing was run.
+- `new`: a function with no older version to compare it with. Nothing was run. One that only moved to another file is compared
+  with its old self.
+- `gone`: a function that is not there any more.
+- `unseen`: a class, a value or code at the top of a file that changed, and that no function looked at uses. Nothing was run.
 - `refused`: not a pure function of data (it reads a file, chance, a module's changing state, takes or returns a function, is
   async, ...), named with the reason. Never guessed.
 
