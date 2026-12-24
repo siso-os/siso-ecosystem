@@ -51,7 +51,7 @@ export async function campaign(bedrock: string, workRoot: string): Promise<Campa
         const count = before.split(m.from).length - 1;
         if (count !== 1) return { id: m.id, fault: m.fault, killed: false, by: [], detail: `the fault's anchor occurs ${count} times in ${m.file}; update MUTANTS` };
         writeMutatedFile(file, before.replace(m.from, m.to));
-        const results = await probeInChild(dir, workRoot, ids);
+        const results = await probeInChild(dir, workRoot, [m.id]); // its own probe alone decides; the others cost four times as much
         const by = results.filter((r) => r.ok === false).map((r) => r.id);
         return { id: m.id, fault: m.fault, killed: by.includes(m.id), by, detail: results.find((r) => r.id === m.id)?.detail ?? 'no result' };
       } finally {

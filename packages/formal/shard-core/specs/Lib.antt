@@ -1,0 +1,46 @@
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from native.List use get_or
+from RattleGenerated.Prelude use List, [], length, ℕ, cond, eqb, ◌<◌, ◌≤◌, ◌+◌, ◌≡◌, ◌∷◌
+
+-- Among the first n shards none is lighter than `best`, and none before it is as light.
+abbrev pub least_of : List ℕ → ℕ → ℕ → Type 0
+least_of loads n best = (j : ℕ) → j < n → (get_or loads best 0 ≤ get_or loads j 0) × (j < best → get_or loads best 0 < get_or loads j 0)
+
+abbrev pub lightest_at : List ℕ → ℕ → Type 0
+lightest_at loads best = least_of loads (length loads) best
+
+-- Every item stands on a shard that there is; 0 is no shard.
+abbrev pub on_a_shard : ℕ → List ℕ → Type 0
+on_a_shard count out = (k : ℕ) → k < length out → (1 ≤ get_or out k 0) × (get_or out k 0 ≤ count)
+
+abbrev pub stands_nowhere : List ℕ → ℕ → Type 0
+stands_nowhere on i = get_or on i 0 ≡ 0
+
+-- Of the first n items all stand somewhere.
+abbrev pub placed_below : List ℕ → ℕ → Type 0
+placed_below on n = (j : ℕ) → j < n → 1 ≤ get_or on j 0
+
+-- Among the first n items that stand nowhere none is heavier than `best`, and none before it is as heavy.
+abbrev pub heaviest_of : List ℕ → List ℕ → ℕ → ℕ → Type 0
+heaviest_of w on n best = (j : ℕ) → j < n → get_or on j 0 ≡ 0
+  → (get_or w j 0 ≤ get_or w best 0) × (j < best → get_or w j 0 < get_or w best 0)
+
+-- What all items weigh together, and what the items on shard s weigh together.
+abbrev pub total : List ℕ → ℕ
+total [] = 0
+total (w ∷ ws) = w + total ws
+
+abbrev pub load_of : List ℕ → List ℕ → ℕ → ℕ
+load_of [] on s = 0
+load_of (w ∷ ws) [] s = 0
+load_of (w ∷ ws) (o ∷ on) s = cond (eqb o s) w 0 + load_of ws on s
+
+-- No shard carries more than another by more than `top`, whatever weight `top` it is that no item passes.
+abbrev pub close : List ℕ → List ℕ → ℕ → Type 0
+close w on count = (s t top : ℕ) → s < count → t < count → ((j : ℕ) → j < length w → get_or w j 0 ≤ top)
+  → load_of w on (s + 1) ≤ load_of w on (t + 1) + top
+
+-- How many items stand nowhere.
+abbrev pub left_over : List ℕ → ℕ
+left_over [] = 0
+left_over (o ∷ on) = cond (eqb o 0) 1 0 + left_over on
