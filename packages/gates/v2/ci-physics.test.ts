@@ -575,6 +575,9 @@ test('worker discovery respects scope, comments and source locations', t => {
   assert.deepEqual(found.map(f => f.file), ['worker.ts']);
   assert.deepEqual(checkCiSource('worker.ts', '// delete env.PG_POOL_SOCK\n/* hit=false runnerStore */'), []);
   assert.deepEqual(checkCiSource('runner.sh', '# PROOF_CACHE_DIR=/cache'), []);
+  const between = '/* one\ntwo */ a(); // three\nconst env = { PATH }; /* four */\nprocess.env.PROOF_CACHE_DIR = x; // five';
+  assert.deepEqual(checkCiSource('worker.ts', between).map(f => `${f.rule}:${f.line}`), ['ci-physics/stripped-warm-env:3', 'ci-physics/pr-writable-compile-cache:4']);
+  assert.deepEqual(checkCiSource('worker.ts', 'env.TSBUILDINFO_DIR = x;').map(f => f.rule), ['ci-physics/pr-writable-compile-cache']);
   assert.deepEqual(checkCiSource('worker.ts', "spawn('git', [], { env: { PATH } });"), []);
   assert.deepEqual(checkCiSource('worker.ts', 'const env = { PATH, NODE_COMPILE_CACHE };\n' + bad).map(f => f.line), [2]);
   assert.deepEqual(checkCiSource('worker.ts', 'const allowlist = ["PATH"];\nuse(NODE_COMPILE_CACHE);').map(f => f.line), [1]);

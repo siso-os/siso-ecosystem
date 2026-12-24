@@ -107,6 +107,9 @@ test('imports resolve through package exports (dist -> src), tsconfig paths and 
   assert.deepEqual(r('@/util'), { kind: 'file', path: 'apps/web/src/util.ts' });
   assert.deepEqual(r('./util.js'), { kind: 'file', path: 'apps/web/src/util.ts' });
   assert.deepEqual(r('node:fs'), { kind: 'external', name: 'node:fs' });
+  // One answer for a folder, another for the folder beside it.
+  assert.equal(seen.resolve('apps/web/src/other.ts', './util.js'), r('./util.js'));
+  assert.deepEqual(seen.resolve('apps/web/main.ts', './util.js'), { kind: 'missing', spec: './util.js' });
   assert.ok(seen.entries.has('packages/lib/src/index.ts'));
 });
 

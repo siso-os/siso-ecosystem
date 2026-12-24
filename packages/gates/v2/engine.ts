@@ -10,7 +10,7 @@ import { CONFIG_FILE, headConfig, loadV2Config } from './config-v2.ts';
 import { DISABLED_MARKER, applyExemptions, budgetFindings, excludeFindings, type Exemption } from './exemptions.ts';
 import { passFiles, together, type Together } from './file-pass.ts';
 import {
-  buildGraphFromFacts, cycleFindings, deadExportFindings, layerFindings, loadedFrom, readLayers, trackedIgnoredFindings, type Graph,
+  buildGraphFromFacts, cycleFindings, deadExportFindings, layerFindings, loadedFrom, loading, readLayers, trackedIgnoredFindings, type Graph,
 } from './layer-order.ts';
 import { keptScan } from './kept-scan.ts';
 import { astGrepOwner, astGrepRules, lintOwnersSplit } from './lint-owners.ts';
@@ -41,15 +41,15 @@ function disableMarkers(v1: Readonly<Record<string, unknown>>): Record<string, u
   const sub = (k: string, key: string): Record<string, unknown> => ({ ...(isRecord(v1[k]) ? v1[k] : {}), [key]: DISABLED_MARKER });
   return { ...v1, money: sub('money', 'exemptMarker'), roles: sub('roles', 'exemptMarker'), secrets: sub('secrets', 'allowMarker') };
 }
-function guardFile(repo: string, guard: string): string | null {
+function guardFile(repo: string, real: string, guard: string): string | null {
   if (!guard || isAbsolute(guard) || guard.includes('..')) return null;
   try {
-    const file = realpathSync(join(repo, guard)), path = relative(realpathSync(repo), file);
+    const file = realpathSync(join(repo, guard)), path = relative(real, file);
     return !isAbsolute(path) && !path.startsWith('..' + sep) && statSync(file).isFile() ? path.split(sep).join('/') : null;
   } catch { return null; }
 }
 function scarsFindings(repo: string, runFastScar: V2Options['runFastScar'], graph: Graph, entrypoints: readonly string[]): Finding[] {
-  const out: Finding[] = [], results = new Map<string, string | null>(), production = loadedFrom(graph, entrypoints);
+  const out: Finding[] = [], results = new Map<string, string | null>(), wired = loading(graph, loadedFrom(graph, entrypoints)), real = realpathSync(repo);
   const push = (rule: string, file: string, line: number, message: string, fix: string): void => {
     out.push({ gate: 'v2/scars', rule, file, line, severity: 'error', kind: 'safety', see: 'packages/gates/v2/engine.ts', message, fix });
   };
@@ -68,7 +68,7 @@ function scarsFindings(repo: string, runFastScar: V2Options['runFastScar'], grap
       const row = isRecord(item) ? item : {}, id = typeof row['id'] === 'string' && row['id'].trim() ? row['id'] : `scars[${idx}]`;
       const guard = typeof row['machineGuard'] === 'string' ? row['machineGuard'].trim() : '';
       const retire = typeof row['safeToDeleteWhen'] === 'string' ? row['safeToDeleteWhen'].trim() : '';
-      const file = guardFile(repo, guard);
+      const file = guardFile(repo, real, guard);
       if (file === null) push('scars/missing-guard', rel, idx + 1,
         `scar ${id} has missing or invalid machineGuard "${guard}".`, 'Point machineGuard at an existing test, gate, or lint file in this repo.');
       else if (row['fast'] === true) {
@@ -81,7 +81,7 @@ function scarsFindings(repo: string, runFastScar: V2Options['runFastScar'], grap
             `scar ${id} machineGuard "${guard}" failed strict-test-assert: ${failure}.`, 'Make every guard test run and pass without skips or todos.');
         }
       }
-      if (file !== null && production.size > 0 && row['guards'] !== 'tooling' && ![...loadedFrom(graph, [file])].some((f) => production.has(f))) {
+      if (file !== null && wired.size > 0 && row['guards'] !== 'tooling' && !wired.has(file)) {
         push('scars/guard-unwired', rel, idx + 1,
           `scar ${id} is guarded by ${file}, which loads no code that a production entry point loads: it stays green when the bug comes back.`,
           'Point machineGuard at a test of the code that runs, or set "guards": "tooling" when the scar is about CI, hooks or locks.');
