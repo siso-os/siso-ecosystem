@@ -1,9 +1,9 @@
 // ci-supply-gate, live: REAL actionlint, zizmor, dotenv-linter, betterleaks/gitleaks and osv-scanner on fixtures written
 // here per test (the planted secret is assembled at run time, so no secret-shaped literal sits in this file).
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, readFileSync, renameSync, truncateSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
 import { availableParallelism } from 'node:os'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { describe, test, type TestContext } from 'node:test'
 import { crc32 } from 'node:zlib'
 import { fakeBin, git, makeTmp, put, requireTool } from '../../test-support/harness.ts'
@@ -275,6 +275,106 @@ describe('ci-supply-gate', { concurrency: Math.min(4, availableParallelism()) },
     const broken = makeTmp(t, 'supply-broken-git')
     put(broken, { '.git': 'gitdir: /nonexistent/siso-supply\n', 'a.js': 'one' })
     assert.deepEqual(inventory(broken).files, [], 'git fails here, and a checkout it cannot read is never walked as a plain directory')
+  })
+
+  test('PLANTED: a kept answer falls with a changed workflow, settings git ignores, and a local action; the same tree starts nothing', async (t) => {
+    const dir = makeTmp(t, 'supply-kept'), home = makeTmp(t, 'supply-kept-home')
+    const env = { ...process.env, SISO_LIVE: '1', HOME: home, XDG_CACHE_HOME: join(home, 'cache'), XDG_CONFIG_HOME: join(home, 'own') }
+    const local = CLEAN_WORKFLOW.replace('      - run: echo hello', '      - uses: ./tools/act\n        with:\n          size: big\n      - run: echo hello')
+    const action = (input: string): string => `name: act\ndescription: act\ninputs:\n  ${input}:\n    description: d\nruns:\n  using: composite\n  steps: []\n`
+    put(dir, { ...clean, '.gitignore': '.github/actionlint.yaml\n', '.github/workflows/ci.yml': local, 'tools/act/action.yml': action('size') })
+    git(dir, 'init', '-q')
+    git(dir, 'add', '.')
+    const gate = () => runCiSupplyGate({ root: dir, secrets: 'gitleaks', env, bins: { gitleaks: quiet(t).gitleaks } })
+    const kept = (): number => readdirSync(join(home, 'cache/siso/kept-runs')).length
+    const first = await gate()
+    assert.deepEqual([first.exit, tools(first)], [1, ['zizmor']], 'zizmor has its own mind about local actions')
+    assert.equal(kept(), 3)
+    assert.deepEqual(await gate(), first)
+    assert.equal(kept(), 3)
+    // Settings that are not there yet: root, home and the two names of each. Another file is nobody's business.
+    let now = kept()
+    put(dir, { 'notes.md': 'x\n' })
+    await gate()
+    assert.equal(kept(), now)
+    rmSync(join(dir, 'notes.md'))
+    for (const f of [join(dir, '.shellcheckrc'), join(dir, 'shellcheckrc'), join(home, 'own/shellcheckrc'), join(dir, 'zizmor.yml')]) {
+      put(dirname(f), { [basename(f)]: f.endsWith('.yml') ? 'rules: {}\n' : '\n' })
+      await gate()
+      assert.ok(kept() > now, f)
+      now = kept()
+      rmSync(f)
+    }
+    put(dir, { 'tools/act/action.yml': action('width') })
+    assert.deepEqual(tools(await gate()), ['actionlint', 'zizmor'])
+    put(dir, { 'tools/act/action.yml': action('size'), '.github/actionlint.yaml': 'no-such-setting: [\n' })
+    assert.equal((await gate()).exit, 2)
+    rmSync(join(dir, '.github/actionlint.yaml'))
+    assert.deepEqual(await gate(), first)
+    put(dir, { '.github/workflows/ci.yml': PLANTED_WORKFLOW })
+    assert.deepEqual(tools(await gate()), ['actionlint', 'zizmor'])
+    assert.deepEqual(tools(await gate()), ['actionlint', 'zizmor'], 'a kept finding is told again')
+  })
+
+  test('the secret scan starts for what changed and nothing else, by git\'s name of a file or by its bytes', async (t) => {
+    const dir = makeTmp(t, 'supply-names'), cache = makeTmp(t, 'supply-names-cache'), log = join(cache, 'log')
+    const gitleaks = fakeBin(makeTmp(t, 'supply-names-bin'), 'gitleaks',
+      `if [ "$1" = version ]; then echo 1; else find . -type f | sort | tr '\\n' ' ' >> ${log}; echo >> ${log}; fi`)
+    const gate = async (): Promise<string> => {
+      writeFileSync(log, '')
+      const r = await runCiSupplyGate({ root: dir, env: { ...process.env, XDG_CACHE_HOME: cache }, secrets: 'gitleaks', bins: { ...quiet(t), gitleaks } })
+      assert.equal(r.exit, 0, JSON.stringify(r.findings))
+      return readFileSync(log, 'utf8').trim()
+    }
+    put(dir, { 'a.js': 'a\n', 'b.js': 'b\n' })
+    git(dir, 'init', '-q')
+    git(dir, 'add', '.')
+    assert.equal(await gate(), './a.js ./b.js')
+    const known = join(cache, 'siso', readdirSync(join(cache, 'siso')).find((n) => n.startsWith('clean-')) ?? '')
+    const all = readFileSync(known, 'utf8').trim().split('\n')
+    assert.equal(all.length, 4, 'the bytes and git\'s name of each')
+    const only = (rest: number): void => { writeFileSync(known, `${all.filter((_, i) => i % 2 === rest).join('\n')}\n`) }
+    only(1)
+    assert.equal(await gate(), '', 'by name')
+    only(0)
+    assert.equal(await gate(), '', 'by bytes')
+    assert.deepEqual(readFileSync(known, 'utf8').trim().split('\n').toSorted(), all.toSorted(), 'and the names are known again')
+    put(dir, { 'b.js': 'c\n', 'new.js': 'n\n' })
+    assert.equal(await gate(), './b.js ./new.js')
+    assert.equal(readFileSync(known, 'utf8').trim().split('\n').length, 6, 'git has no name for either yet')
+  })
+
+  test('the list leaves out a file that is gone and one behind a folder that became a link', (t) => {
+    const dir = makeTmp(t, 'supply-links'), away = makeTmp(t, 'supply-away')
+    put(dir, { 'here/a.js': 'a\n', 'there/b.js': 'b\n', 'gone.js': 'g\n' })
+    put(away, { 'b.js': 'b\n' })
+    git(dir, 'init', '-q')
+    git(dir, 'add', '.')
+    assert.deepEqual(inventory(dir).files, ['gone.js', 'here/a.js', 'there/b.js'])
+    rmSync(join(dir, 'gone.js'))
+    rmSync(join(dir, 'there'), { recursive: true })
+    symlinkSync(away, join(dir, 'there'))
+    assert.deepEqual(inventory(dir).files, ['here/a.js'])
+  })
+
+  test('PLANTED: a secret is found where git was told not to look, and after an edit of the same size', async (t) => {
+    const dir = makeTmp(t, 'supply-blobs'), env = { ...process.env, XDG_CACHE_HOME: makeTmp(t, 'supply-blobs-cache') }
+    const filler = 'z'.repeat(planted().length - 1) + '\n'
+    put(dir, { 'a.js': filler, 'b.js': filler, 'c.js': filler, 'd.js': 'const d = 1\n' })
+    git(dir, 'init', '-q')
+    git(dir, 'add', '.')
+    const found = async (): Promise<string[]> => (await runCiSupplyGate({ root: dir, env, secrets: 'gitleaks', bins: { ...quiet(t), gitleaks: 'gitleaks' } }))
+      .findings.map((f) => / at (\S+):/.exec(f.detail)?.[1] ?? f.detail)
+    assert.deepEqual(await found(), [])
+    assert.deepEqual(await found(), [])
+    git(dir, 'update-index', '--assume-unchanged', 'a.js')
+    git(dir, 'update-index', '--skip-worktree', 'c.js')
+    for (const f of ['a.js', 'b.js', 'c.js']) {
+      put(dir, { [f]: planted() })
+      assert.deepEqual([...new Set(await found())], [f])
+      put(dir, { [f]: filler })
+      assert.deepEqual(await found(), [])
+    }
   })
 
   test('the secret scan passes its config and ignore file, caches clean blobs only under whole rules, and an empty report is broken', async (t) => {
