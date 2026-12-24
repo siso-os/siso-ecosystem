@@ -5,3 +5,6 @@ scratch/
 .DS_Store
 coverage/
 .siso/
+
+# Made by `siso-one-pass.ts ready` before a build
+packages/engine/blood/version.blood

@@ -85,7 +85,8 @@
       "verifier": "node --test packages/dst/core.test.ts packages/dst/dst.test.ts",
       "planted": [
         "M-D02",
-        "M-D03"
+        "M-D03",
+        "M-D04"
       ]
     },
     {

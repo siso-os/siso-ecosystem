@@ -1272,7 +1272,7 @@ export const ENFORCEMENT_PLANE: readonly string[] = [
   'proof.features.json', 'shape-budget.json', '.gitleaks.toml', 'DOC-GC-POLICY.json', 'corpus/RETIRED-CLAIMS.json', 'bugs.json',
   'bin/siso-check.ts', 'bin/siso-test.ts', 'bin/siso-oss-check.ts', 'bin/siso-format-check.ts', 'bin/siso-agent-exec.ts', 'bin/siso-flywheel-fresh.ts',
   'bin/siso-bugs.ts', 'bin/siso-kit.ts', 'bin/siso-doc-gc.ts', 'bin/siso-cache-lint.ts', 'bin/siso-diff-mutants.ts', 'bin/fixtures/oss-canary-deny.txt',
-  'packages/lint/', 'packages/gates/', 'packages/teeth/', 'packages/testloop/', 'packages/formal/', 'packages/kit/', 'packages/truth/', 'packages/docgc/', 'packages/one-pass/',
+  'packages/lint/', 'packages/gates/', 'packages/teeth/', 'packages/testloop/', 'packages/formal/', 'packages/kit/', 'packages/truth/', 'packages/docgc/', 'packages/engine/',
   'packages/deploy/bwrap-sandbox.ts', 'packages/deploy/pull-deploy.ts', 'packages/dst/release-ledger-dst.ts', 'packages/contract/secret-patterns.ts',
   'packages/harness/compaction-canary.ts', 'docs/receipts/', 'docs/flywheel/',
   // v1.2.0: the healer's protected-path fence and the cap-box egress policy decide what an agent may rewrite or reach.

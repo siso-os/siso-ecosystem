@@ -19,6 +19,7 @@
     "packages/gates/strictness-ratchet.ts!",
     "packages/lint/{rule-pruner,typeaware-and-deadcode,mock-ratchet}.ts!",
     "packages/dst/release-ledger-dst.ts!",
+    "packages/ci/same-tree.ts!",
     "packages/ui-verify/ui-hub-provenance.ts!",
     "packages/rewrite-gates/v22/kit/index.ts!",
     "packages/deploy/toxiproxy-chaos.ts!",

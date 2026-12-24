@@ -24,7 +24,7 @@
     "packages/harness": "foundation",
     "packages/kb": "foundation",
     "packages/knowledge": "foundation",
-    "packages/one-pass": "foundation",
+    "packages/engine": "foundation",
     "packages/live-types": "foundation",
     "packages/radar": "foundation",
     "packages/rewrite-gates": "foundation",
