@@ -24,3 +24,4 @@ jobs:
       - run: |
           export PATH=$HOME/rt/rattle-x86_64-linux:$PATH; mkdir $HOME/p && cd $HOME/p && cargo-rattle new holds >/dev/null 2>&1; ls holds
           cp -r $GITHUB_WORKSPACE/packages/proved-skip/core/. holds/ && cd holds && time cargo-rattle prove
+          bash mutants.sh "$PWD"
