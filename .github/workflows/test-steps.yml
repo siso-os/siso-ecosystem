@@ -1,0 +1,233 @@
+# Only on this branch: steps through main with one test cache: what would run, what would be reused, and why. Never merged.
+name: test-steps
+on:
+  push:
+    branches: [agent/prove-skip-1224-record]
+    paths: ['.github/workflows/test-steps.yml']
+permissions:
+  contents: read
+concurrency:
+  group: wrong-skip
+  cancel-in-progress: false
+jobs:
+  record:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        commit: [75900f9c4f15abc9488138925c419304d081890d]
+        share: [1/1]
+    env:
+      TZ: UTC
+      PG_BIN: /usr/lib/postgresql/16/bin
+      SISO_PG_TMP: /dev/shm
+      SISO_TIME_SCALE: '4'
+    steps:
+      - name: Isolate trusted Node compilation
+        env:
+          NODE_COMPILE_CACHE: ${{ runner.temp }}/siso-node-compile-cache
+        run: echo "NODE_COMPILE_CACHE=$NODE_COMPILE_CACHE" >> "$GITHUB_ENV"
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: The recorder, away from the tree it records
+        run: mkdir -p "$HOME/rec" && cp -r .record/. "$HOME/rec/" && gcc -O2 -o "$HOME/rec/rec" "$HOME/rec/new/recorder.c" && echo "REC_HOME=$HOME/rec" >> "$GITHUB_ENV"
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ matrix.commit }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.22.3
+      - id: nm_cache
+        if: runner.environment != 'self-hosted'
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: node_modules
+          key: nm-${{ runner.os }}-${{ runner.arch }}-24.22.3-${{ hashFiles('package-lock.json') }}
+      - id: tools_cache
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            ~/.cache/siso-ci-tools
+            ~/.quint/rust-evaluator-v0.8.0
+          key: siso-tools-v4-${{ runner.environment }}-${{ runner.os }}-${{ runner.arch }}-gl8.30.1-al1.7.12-zm1.33.1-dl4.0.0-cd2.11.8-od1.42.0-rs0.16.4-bw0.9.0-bl1.10.1-osv2.7.1-bm0.8.1-qe0.8.0-uv0.13.13-st4.35.3-kp0.10.4-pg0.9.0-sq2.75.0-wr4.158.0-of4.5.1-ei27203902-z34.15.4
+      - name: Install tools for the mutation baseline
+        run: |
+          set -eu
+          CACHE="$HOME/.cache/siso-ci-tools"
+          mkdir -p "$CACHE/bin" "$CACHE/gold"
+          if [ ! -f "$CACHE/.baseline-v2" ]; then
+            cd "$RUNNER_TEMP"
+            case "$(uname -m)" in
+              aarch64|arm64) arch=arm64 ;;
+              x86_64|amd64) arch=amd64 ;;
+              *) echo "Unsupported runner architecture" >&2; exit 1 ;;
+            esac
+            if [ "$arch" = arm64 ]; then
+                curl --retry 4 --retry-all-errors -fsSLo gitleaks.tgz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_arm64.tar.gz
+                echo 'e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080  gitleaks.tgz' | sha256sum -c -
+            else
+                curl --retry 4 --retry-all-errors -fsSLo gitleaks.tgz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+                echo '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  gitleaks.tgz' | sha256sum -c -
+            fi
+            tar -xzf gitleaks.tgz -C "$CACHE/bin" gitleaks
+            if [ "$arch" = arm64 ]; then
+                curl --retry 4 --retry-all-errors -fsSLo actionlint.tgz https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_arm64.tar.gz
+                echo '325e971b6ba9bfa504672e29be93c24981eeb1c07576d730e9f7c8805afff0c6  actionlint.tgz' | sha256sum -c -
+            else
+                curl --retry 4 --retry-all-errors -fsSLo actionlint.tgz https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+                echo '8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  actionlint.tgz' | sha256sum -c -
+            fi
+            tar -xzf actionlint.tgz -C "$CACHE/bin" actionlint
+            if [ "$arch" = arm64 ]; then
+                curl --retry 4 --retry-all-errors -fsSLo zizmor.tgz https://github.com/zizmorcore/zizmor/releases/download/v1.33.1/zizmor-aarch64-unknown-linux-gnu.tar.gz
+                echo 'aa487c792a7cbbe86e4f8dccd3b66de33b3b51813c090aaa0842d7ea08a3fc35  zizmor.tgz' | sha256sum -c -
+            else
+                curl --retry 4 --retry-all-errors -fsSLo zizmor.tgz https://github.com/zizmorcore/zizmor/releases/download/v1.33.1/zizmor-x86_64-unknown-linux-gnu.tar.gz
+                echo '3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43  zizmor.tgz' | sha256sum -c -
+            fi
+            tar -xzf zizmor.tgz -C "$CACHE/bin" zizmor
+            if [ "$arch" = arm64 ]; then
+                curl --retry 4 --retry-all-errors -fsSLo dotenv-linter.tgz https://github.com/dotenv-linter/dotenv-linter/releases/download/v4.0.0/dotenv-linter-linux-aarch64.tar.gz
+                echo 'c4113aafd35e5f9095b2f757061d07cc8eb5cc0bcd755249877af08b7ffafb9a  dotenv-linter.tgz' | sha256sum -c -
+            else
+                curl --retry 4 --retry-all-errors -fsSLo dotenv-linter.tgz https://github.com/dotenv-linter/dotenv-linter/releases/download/v4.0.0/dotenv-linter-linux-x86_64.tar.gz
+                echo '9e2f1f6eb88a71ac15ef209f78f5a68644db82f132d2677112b4f80ec2bd2127  dotenv-linter.tgz' | sha256sum -c -
+            fi
+            tar -xzf dotenv-linter.tgz -C "$CACHE/bin" dotenv-linter
+            NPM_CONFIG_PREFIX="$CACHE/gold" npm install -g @flvmnt/pgfence@0.9.0 squawk-cli@2.75.0
+            touch "$CACHE/.baseline-v2"
+          fi
+          echo "$CACHE/bin" >> "$GITHUB_PATH"
+          echo "$CACHE/gold/bin" >> "$GITHUB_PATH"
+      - name: Install integration test dependencies
+        env:
+          PG: postgres@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35
+        run: |
+          set -eu
+          CACHE="$HOME/.cache/siso-ci-tools"
+          mkdir -p "$CACHE/bin" "$CACHE/gold"
+          if sudo -n true 2>/dev/null; then
+            if [ ! -x /usr/lib/postgresql/16/bin/initdb ] || ! command -v sqlite3 >/dev/null || ! command -v shellcheck >/dev/null; then
+              sudo apt-get update -q
+              sudo apt-get install -y -q postgresql-16 sqlite3 python3-venv python3-yaml shellcheck
+            fi
+            # Ubuntu 24.04 restricts unprivileged user namespaces, which bwrap needs.
+            userns=/proc/sys/kernel/apparmor_restrict_unprivileged_userns
+            if [ -r "$userns" ] && [ "$(cat "$userns")" != 0 ]; then
+              sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+            fi
+          fi
+          if [ ! -f "$CACHE/.integration-v3" ] || [ ! -x "$HOME/.quint/rust-evaluator-v0.8.0/quint_evaluator" ]; then
+            cd "$RUNNER_TEMP"
+            case "$(uname -m)" in
+              aarch64|arm64) arch=arm64 ;;
+              x86_64|amd64) arch=amd64 ;;
+              *) echo "Unsupported runner architecture" >&2; exit 1 ;;
+            esac
+            if [ "$arch" = arm64 ]; then
+                curl --retry 4 --retry-all-errors -fsSLo caddy.tgz https://github.com/caddyserver/caddy/releases/download/v2.11.8/caddy_2.11.8_linux_arm64.tar.gz
+                echo '6781a68e090fecda8c563b5a3b00115e18d7134084099ae804a017622471bed1  caddy.tgz' | sha256sum -c -
+            else
+                curl --retry 4 --retry-all-errors -fsSLo caddy.tgz https://github.com/caddyserver/caddy/releases/download/v2.11.8/caddy_2.11.8_linux_amd64.tar.gz
+                echo 'f032f8805e4df2ce5e1a8a624495c91e9ff763d8ff3ceddadd4784a07c472f40  caddy.tgz' | sha256sum -c -
+            fi
+            tar -xzf caddy.tgz -C "$CACHE/bin" caddy
+            if [ "$arch" = arm64 ]; then
+                curl --retry 4 --retry-all-errors -fsSLo oasdiff.tgz https://github.com/oasdiff/oasdiff/releases/download/v1.42.0/oasdiff_1.42.0_linux_arm64.tar.gz
+                echo '6a61b7ae41de86fd9b2dcf3ef082ac8394fc1a34e26e6ad9f047578f944d0987  oasdiff.tgz' | sha256sum -c -
+            else
+                curl --retry 4 --retry-all-errors -fsSLo oasdiff.tgz https://github.com/oasdiff/oasdiff/releases/download/v1.42.0/oasdiff_1.42.0_linux_amd64.tar.gz
+                echo '38e86350eac8a1cb6e0dfe2e87b0fee04ebb44f552e2db693ce7284cbaed9462  oasdiff.tgz' | sha256sum -c -
+            fi
+            tar -xzf oasdiff.tgz -C "$CACHE/bin" oasdiff
+            # A hosted runner lacks bwrap and restic. From apt they cost every job a package index: up to 75 s on a slow mirror.
+            if [ "$arch" = arm64 ]; then
+                curl --retry 4 --retry-all-errors -fsSLo restic.bz2 https://github.com/restic/restic/releases/download/v0.16.4/restic_0.16.4_linux_arm64.bz2
+                echo '9d2f44538ea0c6309426cb290d3a6b8b0b85de5de7f1496ff40c843b36bf8a8d  restic.bz2' | sha256sum -c -
+                curl --retry 4 --retry-all-errors -fsSLo bwrap.deb https://launchpad.net/ubuntu/+archive/primary/+files/bubblewrap_0.9.0-1ubuntu0.3_arm64.deb
+                echo 'dce3a2e5f0302eab717a64fe9c9411fe2d40469e2a7946e0f2ce1420a61025c3  bwrap.deb' | sha256sum -c -
+            else
+                curl --retry 4 --retry-all-errors -fsSLo restic.bz2 https://github.com/restic/restic/releases/download/v0.16.4/restic_0.16.4_linux_amd64.bz2
+                echo '3d4d43c169a9e28ea76303b1e8b810f0dcede7478555fdaa8959971ad499e324  restic.bz2' | sha256sum -c -
+                curl --retry 4 --retry-all-errors -fsSLo bwrap.deb https://launchpad.net/ubuntu/+archive/primary/+files/bubblewrap_0.9.0-1ubuntu0.3_amd64.deb
+                echo '2461f1beee9cb04c8942739fe1a2b37e7b7c2a3d518f0779dc75f9245baa3094  bwrap.deb' | sha256sum -c -
+            fi
+            bunzip2 -c restic.bz2 > restic && dpkg -x bwrap.deb bwrap-deb
+            install -m 0755 restic bwrap-deb/usr/bin/bwrap "$CACHE/bin/"
+            if [ "$arch" = arm64 ]; then
+                curl --retry 4 --retry-all-errors -fsSLo betterleaks.tgz https://github.com/betterleaks/betterleaks/releases/download/v1.10.1/betterleaks_1.10.1_linux_arm64.tar.gz
+                echo '62a63199f9f61a6b5e5a6f58f048493db20fbc8c770014f4d903a4d97886e1bf  betterleaks.tgz' | sha256sum -c -
+            else
+                curl --retry 4 --retry-all-errors -fsSLo betterleaks.tgz https://github.com/betterleaks/betterleaks/releases/download/v1.10.1/betterleaks_1.10.1_linux_x64.tar.gz
+                echo 'c174b42d7aa60caf58c0c3e555c0e4bed01fe6b0d99a412bce777b5af4ce913e  betterleaks.tgz' | sha256sum -c -
+            fi
+            tar -xzf betterleaks.tgz -C "$CACHE/bin" betterleaks
+            if [ "$arch" = arm64 ]; then
+                curl --retry 4 --retry-all-errors -fsSLo osv-scanner https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_arm64
+                echo '983d22fbad9724514e3fcc6acc83b5fa64c5ffa6b0d9f510028f22c1b223ff81  osv-scanner' | sha256sum -c -
+            else
+                curl --retry 4 --retry-all-errors -fsSLo osv-scanner https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_amd64
+                echo 'fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8  osv-scanner' | sha256sum -c -
+            fi
+            install -m 0755 osv-scanner "$CACHE/bin/osv-scanner"
+            if [ "$arch" = arm64 ]; then
+                curl --retry 4 --retry-all-errors -fsSLo bombadil https://github.com/antithesishq/bombadil/releases/download/v0.8.1/bombadil-aarch64-linux
+                echo '9290b443aa2bb179187a936974c9314dc00319b87c140d6de0f2127d5e41051c  bombadil' | sha256sum -c -
+            else
+                curl --retry 4 --retry-all-errors -fsSLo bombadil https://github.com/antithesishq/bombadil/releases/download/v0.8.1/bombadil-x86_64-linux
+                echo '5a776ff47bf7408dda3878abd13b8e7757bdf05ec3a7249fcb95b9764181023f  bombadil' | sha256sum -c -
+            fi
+            install -m 0755 bombadil "$CACHE/bin/bombadil"
+            # quint's Rust evaluator, placed where quint looks: else every parallel quint process fetches it on first use
+            # through the unauthenticated GitHub API, and the cold race failed prove and quint-verify-gate on main.
+            if [ "$arch" = arm64 ]; then
+                curl --retry 4 --retry-all-errors -fsSLo quint-evaluator.tgz \
+                https://github.com/quint-co/quint/releases/download/evaluator/v0.8.0/quint_evaluator-aarch64-unknown-linux-gnu.tar.gz
+                echo 'bba4edec6fc51a0491cc54add445b7204819cbcb013bd32222f5e97c00f126ef  quint-evaluator.tgz' | sha256sum -c -
+            else
+                curl --retry 4 --retry-all-errors -fsSLo quint-evaluator.tgz \
+                https://github.com/quint-co/quint/releases/download/evaluator/v0.8.0/quint_evaluator-x86_64-unknown-linux-gnu.tar.gz
+                echo '774020b648a887f511d040fd564a8223c62a996b80f8dc50ea24d8630235be51  quint-evaluator.tgz' | sha256sum -c -
+            fi
+            mkdir -p "$HOME/.quint/rust-evaluator-v0.8.0"
+            tar -xzf quint-evaluator.tgz -C "$HOME/.quint/rust-evaluator-v0.8.0" quint_evaluator
+            # uv (kept off PATH) builds the schemathesis venv in ~2 s; pip's serial resolve and install took ~24 s of every job.
+            if [ "$arch" = arm64 ]; then
+                curl --retry 4 --retry-all-errors -fsSLo uv.tgz https://github.com/astral-sh/uv/releases/download/0.13.13/uv-aarch64-unknown-linux-gnu.tar.gz
+                echo '0fde2c32458c8679c6abfd391a99a3c313527d777859ac2331aa9882bff0aa9e  uv.tgz' | sha256sum -c -
+            else
+                curl --retry 4 --retry-all-errors -fsSLo uv.tgz https://github.com/astral-sh/uv/releases/download/0.13.13/uv-x86_64-unknown-linux-gnu.tar.gz
+                echo 'f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9  uv.tgz' | sha256sum -c -
+            fi
+            tar -xzf uv.tgz --strip-components=1 --wildcards 'uv-*-unknown-linux-gnu/uv'
+            UV_PYTHON_DOWNLOADS=never ./uv venv -q -p python3 "$CACHE/st"
+            ./uv pip install -q --python "$CACHE/st/bin/python" schemathesis==4.35.3
+            ln -sf "$CACHE/st/bin/schemathesis" "$CACHE/bin/schemathesis"
+            # kamal-proxy ships no release binary: built from its tagged module, which the Go checksum database pins.
+            GOTOOLCHAIN=auto GOFLAGS=-mod=readonly GOBIN="$CACHE/bin" go install github.com/basecamp/kamal-proxy/cmd/kamal-proxy@v0.10.4
+            NPM_CONFIG_PREFIX="$CACHE/gold" npm install -g wrangler@4.158.0 odiff-bin@4.5.1
+            touch "$CACHE/.integration-v3"
+          fi
+          # The steps above leave this shell in RUNNER_TEMP. ts-prove and Z3 are pinned by sha256 in that file.
+          node "$GITHUB_WORKSPACE/packages/formal/every-input.ts" --fetch
+          echo "$CACHE/bin" >> "$GITHUB_PATH"
+          echo "$CACHE/gold/bin" >> "$GITHUB_PATH"
+          if [[ -n "${JAVA_HOME_21_X64:-}" ]]; then echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"; fi
+          docker image inspect "$PG" >/dev/null 2>&1 || docker pull "$PG" || { PG="mirror.gcr.io/library/$PG"; docker pull "$PG"; }
+          docker tag "$PG" postgres:18-bookworm
+      - if: steps.nm_cache.outputs.cache-hit != 'true'
+        run: npm ci --ignore-scripts && npm rebuild @ast-grep/cli
+      - run: python3 "$REC_HOME/tests/steps.py" "$RUNNER_TEMP/steps" 2989ae41 75900f9c4f15abc9488138925c419304d081890d 2>&1 | tee "$RUNNER_TEMP/steps.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: test-steps
+          path: |
+            ${{ runner.temp }}/steps/
+            ${{ runner.temp }}/steps.txt
+          retention-days: 3
