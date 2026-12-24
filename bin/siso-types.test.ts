@@ -9,8 +9,11 @@ import { makeTmp, put } from '../test-support/harness.ts';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url)), MACHINE = `${process.platform}-${process.arch}`;
 const PROGRAM = `#!/bin/sh
-echo "asked: $*"
+case "$*" in "lint "*) ;; *) echo "asked: $*";; esac
 case "$*" in
+  "lint "*clean.yml*) echo "3 files, state 0f"; exit 0;;
+  "lint "*wrong.yml*) echo src/b.ts; exit 2;;
+  "lint "*late.yml*) echo src/a.ts; exit 2;;
   *busy*|stop) echo "live-types: in use for another project" >&2; exit 75;;
   *broken*) exit 2;;
 esac
@@ -71,4 +74,19 @@ test('types same: a build is the pinned one or it is not', (t) => {
   assert.match(yes.out, /program is a build of this source/);
   assert.equal(no.status, 1);
   assert.match(no.out, /program is NOT a build of this source/);
+});
+
+test('types lint: green comes from memory, and for anything else ast-grep says it itself', (t) => {
+  const { root, ask } = world(t), rule = "id: no-empty-catch\nlanguage: typescript\nseverity: error\nmessage: empty\nrule:\n  pattern: 'try { $$$A } catch {}'\n";
+  const config = 'ruleDirs:\n  - rules\n', wrong = 'try { f(); } catch {}\n';
+  put(join(root, '../project'), { 'rules/r.yml': rule, 'clean.yml': config, 'wrong.yml': config, 'late.yml': config, 'busy.yml': config,
+    'src/a.ts': 'export {};\n', 'src/b.ts': wrong, 'src/c.ts': wrong, 'src/fixtures/d.ts': wrong });
+  const lint = (name: string): Said => ask('lint', '--config', name, '--ignore', 'fixtures', 'src');
+  assert.deepEqual(lint('clean.yml'), { status: 0, out: 'ast-grep: nothing in 3 files, state 0f\n', err: '' });
+  const files = (s: Said): string[] => [...new Set(s.out.match(/src\/[\w/]+\.ts/g))].toSorted();
+  const named = lint('wrong.yml'), late = lint('late.yml'), busy = lint('busy.yml');
+  assert.deepEqual([named.status, files(named)], [1, ['src/b.ts']], 'the file that it names');
+  assert.deepEqual([late.status, files(late)], [1, ['src/b.ts', 'src/c.ts']], 'the one it named is mended: all folders');
+  assert.deepEqual([busy.status, files(busy)], [1, ['src/b.ts', 'src/c.ts']]);
+  assert.match(busy.err, /^live-types is not used: in use for another project\n/);
 });

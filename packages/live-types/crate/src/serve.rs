@@ -4,6 +4,9 @@
 //! as `tsc --noEmit --pretty false` does, and exits with 0 or 2. It starts the
 //! resident program when there is none. It exits with 75 when the resident
 //! program cannot answer; the caller then runs the ordinary compiler.
+//! `lint --program <ast-grep> --config <file> [--ignore <name>] <folder>...`
+//! says what ast-grep finds in those folders: exit 0 when nothing, with the
+//! state of the tree that it is about, else 2 and the files (`lint`).
 //! `status` and `stop` do what they say.
 //!
 //! It holds every project that somebody asks for. The worktrees of a repo share
@@ -22,6 +25,7 @@
 //! dropped costs a first check again.
 
 use super::lane::{self, Pool};
+use super::lint::{LintLane, Said, Setup, Verdicts};
 use super::{Engine, options, scan, threads};
 use std::fs::File;
 use std::io::{Read, Write};
@@ -69,10 +73,39 @@ fn project(args: &[String]) -> Option<String> {
             _ => return None,
         }
     }
-    let build = std::env::current_exe().ok()?.canonicalize().ok()?;
     let cwd = std::env::current_dir().ok()?;
-    let config = cwd.join(config);
-    let parts = [build.to_str()?, cwd.to_str()?, config.to_str()?, &roots];
+    lines(&[cwd.to_str()?, cwd.join(config).to_str()?, &roots])
+}
+
+/// The same for ast-grep: the folder, its program, the config, the names of
+/// folders that are left out and the folders to judge.
+fn lint_project(args: &[String]) -> Option<String> {
+    let (mut program, mut config, mut ignore, mut roots) = (None, None, Vec::new(), Vec::new());
+    let mut rest = args.iter();
+    while let Some(a) = rest.next() {
+        match a.as_str() {
+            "--program" => program = Some(PathBuf::from(rest.next()?)),
+            "--config" => config = Some(PathBuf::from(rest.next()?)),
+            "--ignore" => ignore.push(rest.next()?.as_str()),
+            _ if a.starts_with('-') || a.contains('\t') => return None,
+            _ => roots.push(a.trim_end_matches('/')),
+        }
+    }
+    // One folder in another would be judged twice, and one outside is not looked at.
+    let plain = |r: &&str| !r.is_empty() && r.split('/').all(|p| !matches!(p, "" | "." | ".."));
+    let apart = roots.iter().all(|a| roots.iter().filter(|b| *b == a || b.starts_with(&format!("{a}/"))).count() == 1);
+    if roots.is_empty() || !roots.iter().all(plain) || !apart {
+        return None;
+    }
+    let cwd = std::env::current_dir().ok()?;
+    let (program, config) = (cwd.join(program?).canonicalize().ok()?, cwd.join(config?));
+    lines(&[cwd.to_str()?, program.to_str()?, config.to_str()?, &ignore.join("\t"), &roots.join("\t")])
+}
+
+/// A line for each part, this build first.
+fn lines(parts: &[&str]) -> Option<String> {
+    let build = std::env::current_exe().ok()?.canonicalize().ok()?;
+    let parts = [&[build.to_str()?], parts].concat();
     (!parts.iter().any(|p| p.contains('\n'))).then(|| parts.join("\n"))
 }
 
@@ -86,9 +119,10 @@ pub fn client(args: &[String]) -> i32 {
         Some("stop") => {
             ask("stop");
         }
-        Some("check") => return check(&args[1..]),
+        Some("check") => return put("check", project(&args[1..])),
+        Some("lint") => return put("lint", lint_project(&args[1..])),
         _ => {
-            eprintln!("use: check [-p <tsconfig>] [--typeRoots <dir>] | status | stop | version");
+            eprintln!("use: {CHECK} | {LINT} | status | stop | version");
             return 64;
         }
     }
@@ -113,11 +147,15 @@ fn talk(mut s: UnixStream, question: &str) -> Option<(i32, String)> {
     (len.parse() == Ok(text.len())).then(|| (code.parse().unwrap_or(CANNOT), text.to_string()))
 }
 
-fn check(args: &[String]) -> i32 {
-    let Some(project) = project(args) else {
-        return cannot("use: check [-p <tsconfig>] [--typeRoots <dir>]");
+const CHECK: &str = "check [-p <tsconfig>] [--typeRoots <dir>]";
+const LINT: &str = "lint --program <ast-grep> --config <file> [--ignore <name>] <folder>...";
+
+/// Asks the resident program, and starts one when there is none.
+fn put(what: &str, project: Option<String>) -> i32 {
+    let Some(project) = project else {
+        return cannot(&format!("use: {}", if what == "lint" { LINT } else { CHECK }));
     };
-    let question = format!("check\n{project}");
+    let question = format!("{what}\n{project}");
     let mut own: Option<Child> = None;
     let mut broken = 0;
     let until = Instant::now() + Duration::from_secs(10);
@@ -202,6 +240,29 @@ enum Event {
     Tidy,
 }
 
+/// What ast-grep says about a folder. It has a thread of its own and looks at
+/// the disk itself, so nobody waits for it here.
+struct Linted {
+    of: String,
+    lane: LintLane,
+    asked: Instant,
+}
+
+impl Linted {
+    fn start(of: &str, kept: &Arc<Verdicts>) -> Option<Linted> {
+        let parts: Vec<&str> = of.split('\n').collect();
+        let [cwd, program, config, ignore, roots] = parts[..] else { return None };
+        let list = |s: &str| s.split('\t').filter(|p| !p.is_empty()).map(str::to_string).collect();
+        let setup = Setup { program: program.into(), config: config.into(), roots: list(roots), ignore: list(ignore) };
+        Some(Linted { of: of.to_string(), lane: LintLane::start(Path::new(cwd), setup, kept), asked: Instant::now() })
+    }
+}
+
+/// The folder that a question is about.
+fn folder(of: &str) -> &str {
+    of.split('\n').next().unwrap_or_default()
+}
+
 /// A project in memory.
 struct Lane {
     number: u64,
@@ -263,8 +324,7 @@ impl Lane {
 
     /// A worktree that was removed.
     fn is_gone(&self) -> bool {
-        let mut parts = self.of.split('\n');
-        !Path::new(parts.next().unwrap_or_default()).is_dir()
+        !Path::new(folder(&self.of)).is_dir()
     }
 
     fn read(&mut self) {
@@ -362,7 +422,8 @@ pub fn serve(args: &[String]) {
                 continue;
             }
             // Another build of this program.
-            let other = question.strip_prefix("check\n").is_some_and(|p| !p.starts_with(&build));
+            let of = question.strip_prefix("check\n").or_else(|| question.strip_prefix("lint\n"));
+            let other = of.is_some_and(|p| !p.starts_with(&build));
             if other || question == "stop" {
                 let _ = std::fs::remove_file(&gone);
                 answer(s, if other { GONE } else { 0 }, "");
@@ -380,14 +441,20 @@ pub fn serve(args: &[String]) {
     let pool = Rc::new(Pool::default());
     let keep = Duration::from_secs(number("LIVE_LANE_MIN", 20) * 60);
     let mut lanes: Vec<Lane> = Vec::new();
+    let kept = Arc::new(Verdicts::default());
+    let mut linted: Vec<Linted> = Vec::new();
     for event in events {
         // A look at a removed one would find an empty project.
         lanes.retain(|l| !l.is_gone());
+        linted.retain(|l| Path::new(folder(&l.of)).is_dir());
         match event {
             Event::Touched(number) => {
                 let Some(l) = lanes.iter_mut().find(|l| l.number == number) else { continue };
                 let t = Instant::now();
                 if t >= l.quiet_until {
+                    if pressure() < SHORT {
+                        linted.iter().filter(|x| folder(&x.of) == folder(&l.of)).for_each(|x| x.lane.hear());
+                    }
                     l.look();
                     l.quiet_until = Instant::now() + (t.elapsed() * 10).min(Duration::from_secs(1));
                     l.put_off = false;
@@ -409,6 +476,8 @@ pub fn serve(args: &[String]) {
                 };
                 let (last, had) = (lanes.iter().map(|l| l.asked).max(), lanes.len());
                 lanes.retain(|l| l.asked.elapsed() < keep || Some(l.asked) == last);
+                // A question may still wait for its answer. The verdicts stay.
+                linted.retain(|l| l.asked.elapsed() < keep.max(Duration::from_secs(120)));
                 if lanes.len() < had {
                     give_back();
                 }
@@ -418,14 +487,35 @@ pub fn serve(args: &[String]) {
                 for l in &lanes {
                     text += &format!(
                         "{}: {} files, loaded in {} ms, {} changes, asked {} s ago\n",
-                        l.of.split('\n').next().unwrap_or_default(),
+                        folder(&l.of),
                         l.engine.np.files.len(),
                         l.load,
                         l.edits,
                         l.asked.elapsed().as_secs(),
                     );
                 }
+                for l in &linted {
+                    text += &format!("{}: ast-grep, asked {} s ago\n", folder(&l.of), l.asked.elapsed().as_secs());
+                }
                 answer(s, 0, &text);
+            }
+            Event::Ask(s, q) if q.starts_with("lint\n") => {
+                let of = q.splitn(3, '\n').nth(2).unwrap_or_default();
+                let at = linted.iter().position(|l| l.of == of);
+                let at = at.or_else(|| {
+                    linted.push(Linted::start(of, &kept)?);
+                    Some(linted.len() - 1)
+                });
+                let Some(at) = at else {
+                    answer(s, CANNOT, "a question that this build does not know");
+                    continue;
+                };
+                linted[at].asked = Instant::now();
+                linted[at].lane.ask(Box::new(move |said, _| match said {
+                    Said::Clean { state, files } => answer(s, 0, &format!("{files} files, state {state:032x}\n")),
+                    Said::Found(files) => answer(s, 2, &(files.join("\n") + "\n")),
+                    Said::Cannot(why) => answer(s, CANNOT, &why),
+                }));
             }
             Event::Ask(s, q) => {
                 let of = q.splitn(3, '\n').nth(2).unwrap_or_default();
