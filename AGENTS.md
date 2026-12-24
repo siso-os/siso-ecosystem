@@ -9,7 +9,7 @@ Bedrock is the search for the perfect form of software: `GOALS/BEDROCK.md`. Clie
 Start any task: `npm run ctx <slice>` -> edit -> `npm run check:fast -- <files>` -> `npm run verify`.
 
 - `node bin/siso.ts <new|check|map|ask|store|cockpit|adopt|reality|spell|ship|x>`: one entry to every CLI.
-- `node bin/siso.ts ask "<question>" --also "<expert words>"`: what we know, or silence. Give the expert words.
+- `node bin/siso.ts ask "<question>" --also "<expert words>"`: what we know, or silence.
 - `npm ci`: pinned dev tools.
 - `npm run ctx <slice>`: doors and tests.
 - `npm run verify`: parallel static checks with a tree cache.
@@ -20,7 +20,7 @@ Start any task: `npm run ctx <slice>` -> edit -> `npm run check:fast -- <files>`
 - `node bin/siso.ts types`: type errors in ms after an edit.
 - `npm test`: changed suites. `npm run test:cold` runs all. Zero failed, skipped or todo.
 - `npm run scaffold:slice <name> [--rubric]`: stamp API, core, tests, rubric.
-- `npm run gates`: require Trust Tier T3. `npm run oss-check`: publish check with external `SISO_OSS_DENY_FILE`.
+- `npm run gates`: needs Trust Tier T3. `npm run oss-check`: publish check with external `SISO_OSS_DENY_FILE`.
 - `npm run prove`: prove features and mutants live.
 - `npm run kit -- init|sync|doctor|laws <dir>`: stamp, sync and check `kit.lock`.
 - `CRUCIBLE_REPO=<checkout> npm run crucible`: read-only cold run, 5 s budget. Use `test/crucible/preset.json` or `CRUCIBLE_CONFIG` [PRIMARY: test/crucible/crucible.test.ts].
@@ -43,7 +43,7 @@ Start any task: `npm run ctx <slice>` -> edit -> `npm run check:fast -- <files>`
 ## Layout
 
 - `packages/contract` branded types, parsers. `race`, `scan`, `gates`, `flywheel`, `truth`, `proved-skip`, `dst`, `formal` (Quint).
-- `packages/db`, `deploy`, `archive`, `ui-verify`, `labs-gen`, `radar`, `god-questions`, `lint`, `harness`.
+- `packages/db`, `deploy`, `archive`, `ui-verify`, `labs-gen`, `radar`, `god-questions`, `lint`, `harness`, `llm-fence`, `screen-map`, `cutover`.
 - `packages/kit`, `teeth`, `testloop`, `ci`, `host`, `healer`, `shadow`, `fleet`, `edg`, `ui-recipes`, `packs`, `think`, `equiv`, `vaccines`, `evolve`, `approvals`, `hear-users`, `kb`, `docgc`, `cachelint`.
 - `packages/code-grader`, `bench`, `vault`, `agent-kit`, `rewrite-gates`, `cockpit`, `store`, `compound`, `fix`, `knowledge`, `spells`, `engine`, `live-types`.
 - `bin/` CLIs. `.agents/hooks/` guards. `skills/` + `evals/`. `test/crucible/`. Root JSON registries.

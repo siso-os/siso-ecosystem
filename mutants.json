@@ -701,6 +701,216 @@
       "author": "bedrock planter (the future killer must be another family)"
     },
     {
+      "id": "M-MOVE-UNASKED",
+      "invariant": "cutover.whole",
+      "file": "packages/cutover/cutover.core.ts",
+      "search": "  (m) => m.ask('new', 'beside'),\n",
+      "replace": "",
+      "test": "node --test packages/cutover/cutover.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-MOVE-TWO-WORK",
+      "invariant": "cutover.whole",
+      "file": "packages/cutover/cutover.core.ts",
+      "search": "  act((m) => m.stopWork('old')),\n",
+      "replace": "",
+      "test": "node --test packages/cutover/cutover.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-MOVE-NO-UNDO",
+      "invariant": "cutover.whole",
+      "file": "packages/cutover/cutover.core.ts",
+      "search": "  act((m) => m.arm()),\n",
+      "replace": "",
+      "test": "node --test packages/cutover/cutover.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-MOVE-BACK-BLIND",
+      "invariant": "cutover.whole",
+      "file": "packages/cutover/cutover.core.ts",
+      "search": "  (m) => m.ask('old', 'beside'),\n",
+      "replace": "",
+      "test": "node --test packages/cutover/cutover.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-REHEARSE-WORK",
+      "invariant": "cutover.whole",
+      "file": "packages/cutover/rehearse.ts",
+      "search": "s.mostWorking > 1",
+      "replace": "s.mostWorking > 2",
+      "test": "node --test packages/cutover/cutover.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-REHEARSE-GAP",
+      "invariant": "cutover.whole",
+      "file": "packages/cutover/rehearse.ts",
+      "search": "s.longestGapMs > gapMs",
+      "replace": "s.longestGapMs < 0",
+      "test": "node --test packages/cutover/cutover.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-FENCE-FORGE",
+      "invariant": "llm-fence.strangers",
+      "file": "packages/llm-fence/fence.core.ts",
+      "search": ".replace(/[⟦[]/g, '(')",
+      "replace": "",
+      "test": "node --test packages/llm-fence/fence.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-FENCE-SYSTEM",
+      "invariant": "llm-fence.strangers",
+      "file": "packages/llm-fence/fence.core.ts",
+      "search": "fenceRules(input.nonce)}`",
+      "replace": "fenceRules(input.nonce)}${input.untrusted.length}`",
+      "test": "node --test packages/llm-fence/fence.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-FENCE-DISGUISE",
+      "invariant": "llm-fence.strangers",
+      "file": "packages/llm-fence/words.core.ts",
+      "search": "(c === '1' ? one : DIGIT[c] ?? c)",
+      "replace": "c",
+      "test": "node --test packages/llm-fence/fence.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-GATE-REVERSED",
+      "invariant": "llm-fence.strangers",
+      "file": "packages/llm-fence/gate.core.ts",
+      "search": "[Array.from(text).toReversed().join('')]",
+      "replace": "['']",
+      "test": "node --test packages/llm-fence/gate.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-GATE-PART",
+      "invariant": "llm-fence.strangers",
+      "file": "packages/llm-fence/gate.core.ts",
+      "search": "key.length <= STRETCH",
+      "replace": "key.length <= 999",
+      "test": "node --test packages/llm-fence/gate.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-GATE-USERINFO",
+      "invariant": "llm-fence.strangers",
+      "file": "packages/llm-fence/gate.core.ts",
+      "search": "!all.has((host ?? bare ?? '')",
+      "replace": "![...all].some((h) => (host ?? '').includes(h)) && !all.has((host ?? bare ?? '')",
+      "test": "node --test packages/llm-fence/gate.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-GATE-CLAIMS",
+      "invariant": "llm-fence.strangers",
+      "file": "packages/llm-fence/gate.core.ts",
+      "search": "if (key !== TYPED) visit(item)",
+      "replace": "visit(item)",
+      "test": "node --test packages/llm-fence/gate.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-GATE-SHOWN",
+      "invariant": "llm-fence.strangers",
+      "file": "packages/llm-fence/gate.core.ts",
+      "search": "verdict.ok ? answer : instead",
+      "replace": "answer.length > 0 ? answer : instead",
+      "test": "node --test packages/llm-fence/gate.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-MAP-UNSEEN",
+      "invariant": "screen-map.looked-at",
+      "file": "packages/screen-map/map.core.ts",
+      "search": "surfaces.filter((s) => !claimed.has(s.key))",
+      "replace": "surfaces.filter((s) => claimed.get(s.key)?.length === 0)",
+      "test": "node --test packages/screen-map/map.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-MAP-GONE",
+      "invariant": "screen-map.looked-at",
+      "file": "packages/screen-map/map.core.ts",
+      "search": "there.has(key) ? []",
+      "replace": "there.size > 0 ? []",
+      "test": "node --test packages/screen-map/map.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-LOOK-PILE",
+      "invariant": "screen-map.looked-at",
+      "file": "packages/screen-map/look.core.ts",
+      "search": "wide > 0.2 && tall > 0.5",
+      "replace": "wide > 2 && tall > 0.5",
+      "test": "node --test packages/screen-map/look.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-WALK-WRITES",
+      "invariant": "screen-map.looked-at",
+      "file": "packages/screen-map/walk.ts",
+      "search": "r.method === 'GET' || r.method === 'HEAD'",
+      "replace": "r.method !== ''",
+      "test": "node --test packages/screen-map/walk.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-WALK-HIDES",
+      "invariant": "screen-map.looked-at",
+      "file": "packages/screen-map/walk.ts",
+      "search": "unsteady: seen.length > 0 && alone.length === 0",
+      "replace": "unsteady: false",
+      "test": "node --test packages/screen-map/walk.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-PLANT-REASON",
+      "invariant": "screen-map.looked-at",
+      "file": "packages/screen-map/plants.ts",
+      "search": "if (seen.some((f) => f.kind === plant.fault))",
+      "replace": "if (seen.length > 0)",
+      "test": "node --test packages/screen-map/walk.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
+      "id": "M-PLANT-NONE",
+      "invariant": "screen-map.looked-at",
+      "file": "packages/screen-map/plants.ts",
+      "search": "unplanted.length === 0 && ",
+      "replace": "",
+      "test": "node --test packages/screen-map/walk.test.ts",
+      "tier": "unit",
+      "author": "bedrock planter (the future killer must be another family)"
+    },
+    {
       "id": "M-U06",
       "invariant": "harness.trace-replay",
       "file": "packages/harness/trace-replay.ts",

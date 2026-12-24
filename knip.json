@@ -25,6 +25,7 @@
     "packages/deploy/toxiproxy-chaos.ts!",
     "packages/ui-verify/openapi-export.ts!",
     "packages/live-types/race/{door,random}.ts!",
+    "packages/{cutover,screen-map}/example/*.ts!",
     "test-support/*.ts"
   ],
   "project": [

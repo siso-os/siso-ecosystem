@@ -662,6 +662,42 @@
       "reviewBy": "2027-03-09"
     },
     {
+      "id": "cutover.whole",
+      "module": "cutover",
+      "statement": "A move to a new version that fails or is killed at any step, before or after it took effect, ends with the old one serving, background work done once and nothing lost",
+      "harm": 3,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: cutover.whole"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-24"
+    },
+    {
+      "id": "llm-fence.strangers",
+      "module": "llm-fence",
+      "statement": "A stranger's words cannot leave their fence or reach the system message, and an answer that tells a secret, obeys them or links elsewhere is never shown",
+      "harm": 3,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: llm-fence.strangers"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-24"
+    },
+    {
+      "id": "screen-map.looked-at",
+      "module": "screen-map",
+      "statement": "Every surface in the code is on one screen of the map, every screen is opened and looked at, and a mistake planted on each is found for its own reason",
+      "harm": 2,
+      "door": {
+        "kind": "contract",
+        "ref": "feature-map.json: screen-map.looked-at"
+      },
+      "owner": "bedrock",
+      "reviewBy": "2027-03-24"
+    },
+    {
       "id": "harness.trace-replay",
       "module": "harness",
       "statement": "A harness policy change is replayed against a recorded trace and fails closed on any regression: an unsafe call allowed, a safe one blocked, a tool, hook or wall removed",

@@ -16,7 +16,7 @@
 - `npm run docs` — `node packages/labs-gen/bin/siso-labs-gen.ts --repo . --out .out/docs`
 - `npm run radar` — `node packages/radar/bin/siso-radar-bench.ts`
 
-## Packages (52) — run `npm run ctx <pkg>` for full signatures
+## Packages (55) — run `npm run ctx <pkg>` for full signatures
 
 - **`agent-kit`** (`packages/agent-kit/index.ts`): agent-kit: homes for agents. spawn births one home from a template, store keeps one private stor
 - **`approvals`** (`packages/approvals/index.ts`): 2 ts files
@@ -28,6 +28,7 @@
 - **`code-grader`** (`packages/code-grader/index.ts`): code-grader's front door: grade a repo in 100 deterministic zero-AI signals, then render it as a
 - **`compound`** (`packages/compound/index.ts`): Front door for @siso/compound: library re-exports + a pure, testable CLI (`runCli` returns code/
 - **`contract`** (`packages/contract/index.ts`): The contract's front door (12 names, the T3 cap): parse untrusted input into branded types, mone
+- **`cutover`** (`packages/cutover/index.ts`): Move a live site to a new version, have it go back by itself when anything fails, and rehearse b
 - **`db`** (`packages/db/index.ts`): The db package's front door: the grants matrix (pure and live), the PG test harness, the PREPARE
 - **`deploy`** (`packages/deploy/index.ts`): The deploy door. Other packages import from here, never from the files behind it.
 - **`docgc`** (`packages/docgc/index.ts`): The doc GC's door: everything bin/siso-doc-gc.ts and its tests import.
@@ -52,12 +53,14 @@
 - **`labs-gen`** (`packages/labs-gen/`): 0 ts files
 - **`lint`** (`packages/lint/knip-cache.api.ts`): knip's cache keeps, for each file, where its imports lead, and drops that only when the file its
 - **`live-types`** (`packages/live-types/index.ts`): The live-types door: TypeScript's checker kept in memory, asked by a command (`siso types`). It 
+- **`llm-fence`** (`packages/llm-fence/index.ts`): Keep strangers' words from steering a model, and a model's answer from telling what it should no
 - **`packs`** (`packages/packs/index.ts`): 7 ts files
 - **`proved-skip`** (`packages/proved-skip/index.ts`): The door of the proved skip: what a run took from outside itself, whether that is still the same
 - **`race`** (`packages/race/index.ts`): Race today's code against a rewrite in any language: is it right, does it follow edits, how much
 - **`radar`** (`packages/radar/license-deny.api.ts`): license-deny: the license and dead-package traps the industry-gold audit (IG-01..IG-10, 71 trap 
 - **`rewrite-gates`** (`packages/rewrite-gates/index.ts`): Barrel for the rewrite-hardening gate pack: five gates plus the OSS leak scanner that guards the
 - **`scan`** (`packages/scan/index.ts`): The scanner's front door: one walk, one read, one lex, every fact a gate needs.
+- **`screen-map`** (`packages/screen-map/index.ts`): Look at every screen of an app, and prove that the looking works. example/run.ts is the whole re
 - **`shadow`** (`packages/shadow/index.ts`): The shadow door: the 3-way wire diff for shadow cutovers (baseline A, baseline B, candidate C), 
 - **`spells`** (`packages/spells/index.ts`): Sealed spell manifests, native skill projections, realm prompts and evidence-driven review.
 - **`store`** (`packages/store/index.ts`): 5 ts files

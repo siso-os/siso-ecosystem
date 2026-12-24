@@ -954,6 +954,83 @@
       ]
     },
     {
+      "id": "cutover.whole",
+      "module": "cutover",
+      "kind": "invariant",
+      "title": "A move to a new version that fails or is killed at any step, before or after it took effect, ends with the old one serving, background work done once and nothing lost",
+      "owner": "bedrock",
+      "harm": 3,
+      "paths": [
+        "packages/cutover/cutover.core.ts",
+        "packages/cutover/rehearse.ts",
+        "packages/cutover/cutover.test.ts"
+      ],
+      "verifier": "node --test packages/cutover/cutover.test.ts",
+      "planted": [
+        "M-MOVE-UNASKED",
+        "M-MOVE-TWO-WORK",
+        "M-MOVE-NO-UNDO",
+        "M-MOVE-BACK-BLIND",
+        "M-REHEARSE-WORK",
+        "M-REHEARSE-GAP"
+      ]
+    },
+    {
+      "id": "llm-fence.strangers",
+      "module": "llm-fence",
+      "kind": "invariant",
+      "title": "A stranger's words cannot leave their fence or reach the system message, and an answer that tells a secret, obeys them or links elsewhere is never shown",
+      "owner": "bedrock",
+      "harm": 3,
+      "paths": [
+        "packages/llm-fence/words.core.ts",
+        "packages/llm-fence/fence.core.ts",
+        "packages/llm-fence/gate.core.ts",
+        "packages/llm-fence/index.ts",
+        "packages/llm-fence/hostile.fixture.ts",
+        "packages/llm-fence/fence.test.ts",
+        "packages/llm-fence/gate.test.ts"
+      ],
+      "verifier": "node --test packages/llm-fence/fence.test.ts packages/llm-fence/gate.test.ts",
+      "planted": [
+        "M-FENCE-FORGE",
+        "M-FENCE-SYSTEM",
+        "M-FENCE-DISGUISE",
+        "M-GATE-REVERSED",
+        "M-GATE-PART",
+        "M-GATE-USERINFO",
+        "M-GATE-CLAIMS",
+        "M-GATE-SHOWN"
+      ]
+    },
+    {
+      "id": "screen-map.looked-at",
+      "module": "screen-map",
+      "kind": "invariant",
+      "title": "Every surface in the code is on one screen of the map, every screen is opened and looked at, and a mistake planted on each is found for its own reason",
+      "owner": "bedrock",
+      "harm": 2,
+      "paths": [
+        "packages/screen-map/map.core.ts",
+        "packages/screen-map/look.core.ts",
+        "packages/screen-map/walk.ts",
+        "packages/screen-map/plants.ts",
+        "packages/screen-map/map.test.ts",
+        "packages/screen-map/look.test.ts",
+        "packages/screen-map/walk.test.ts"
+      ],
+      "verifier": "node --test packages/screen-map/map.test.ts packages/screen-map/look.test.ts packages/screen-map/walk.test.ts",
+      "planted": [
+        "M-MAP-UNSEEN",
+        "M-MAP-GONE",
+        "M-LOOK-PILE",
+        "M-WALK-WRITES",
+        "M-WALK-HIDES",
+        "M-PLANT-REASON",
+        "M-PLANT-NONE"
+      ]
+    },
+    {
       "id": "harness.trace-replay",
       "module": "harness",
       "kind": "invariant",
