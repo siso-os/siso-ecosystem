@@ -1,36 +1,35 @@
 #!/usr/bin/env node
-// siso-proof-costs: writes packages/truth/proof-costs.json, by which the shares of `proofs` are cut, from the receipts of whole landings.
-//   gh run download <id of a merge queue run> -p 'feature-receipts-*' -D runs/<id>     (three of them, or more)
-//   npm run proof-costs -- runs/<id> ..
-// Each folder is one landing. Exit 1: a landing lacks a feature of the map, so its shares were not all there. Exit 2: usage.
-import { readdirSync, writeFileSync } from 'node:fs';
+// siso-proof-costs: writes packages/truth/proof-costs.json, by which the shares of `proofs` are cut: the processor time of proving each feature
+// by itself. Not seconds by the clock: a test that waits leaves its core to others, and on a crowded machine every clock runs long.
+//   siso-proof-costs.ts [--repo DIR] [FEATURE ..]     all of them (about ten minutes on four cores), or only those named, and prints the table
+// Linux only, where a process can read what its children used. Exit 1: a feature was not proven, so the table stays as it was. Exit 2: usage.
+import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { parseFeatureMap, parseReceipt, readJsonFile } from '../../contract/contract.api.ts';
-import { costsOf, PROOF_COSTS, proveCosts } from '../lib/prove-cost.ts';
+import { parseArgs } from 'node:util';
+import { parseFeatureMap, readJsonFile } from '../../contract/contract.api.ts';
+import { childMs, costsOf, PROOF_COSTS, proveCosts } from '../lib/prove-cost.ts';
 
-const repo = resolve(import.meta.dirname, '../../..'), folders = process.argv.slice(2);
-if (folders.length === 0 || folders.some((f) => f.startsWith('-'))) {
-  console.error('usage: siso-proof-costs FOLDER ..   (each: the feature receipts of one landing)');
+const STAT = '/proc/self/stat', used = (): number => childMs(readFileSync(STAT, 'utf8'));
+const { values, positionals } = parseArgs({ allowPositionals: true, options: { repo: { type: 'string', default: '.' } } });
+const repo = resolve(values.repo), map = parseFeatureMap(readJsonFile(join(repo, 'feature-map.json')));
+if (!map.ok) throw new Error(map.error);
+const ids: string[] = map.value.features.map((f) => f.id), unknown = positionals.filter((id) => !ids.includes(id));
+if (unknown.length > 0 || !existsSync(STAT)) {
+  console.error(`siso-proof-costs: ${unknown.length > 0 ? `no such feature: ${unknown.join(', ')}` : 'needs Linux: box-run-here -- npm run proof-costs'}`);
   process.exit(2);
 }
-const map = parseFeatureMap(readJsonFile(join(repo, 'feature-map.json')));
-if (!map.ok) throw new Error(map.error);
-const ids = map.value.features.map((f) => f.id);
-const landings = folders.map((folder) => {
-  const files = readdirSync(folder, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.json'));
-  return new Map(files.flatMap((f) => {
-    const r = parseReceipt(readJsonFile(join(folder, f)));
-    return r.ok && r.value.ms !== undefined ? [[r.value.feature, r.value.ms] as const] : [];
-  }));
-});
-const short = landings.flatMap((l, i) => {
-  const gone = ids.filter((id) => !l.has(id));
-  return gone.length > 0 ? [`${folders[i]}: no receipt for ${gone.join(', ')}`] : [];
-});
-if (short.length > 0) {
-  console.error(short.join('\n'));
-  process.exit(1);
+const paid = new Map<string, number>();
+for (const id of positionals.length > 0 ? positionals : ids) {
+  const before = used();
+  const r = spawnSync(process.execPath, [join(import.meta.dirname, 'siso-prove.ts'), '--repo', repo, '--check-names', 'HEAD', '--jobs', '4', '--only', id],
+    { encoding: 'utf8', maxBuffer: 1 << 26 });
+  if (r.status !== 0) {
+    console.error(`${r.stdout}${r.stderr}siso-proof-costs: ${id} was not proven`);
+    process.exit(1);
+  }
+  paid.set(id, used() - before);
 }
-const costs = costsOf(landings, ids, proveCosts(repo, ids));
-writeFileSync(join(repo, PROOF_COSTS), `${JSON.stringify(costs, null, 2)}\n`);
-console.log(`${ids.length} features, ${Math.round(Object.values(costs).reduce((a, b) => a + b, 0) / 1000)} s of work, from ${folders.length} landings`);
+const body = `${JSON.stringify(costsOf(paid, ids, proveCosts(repo, ids)), null, 2)}\n`;
+writeFileSync(join(repo, PROOF_COSTS), body);
+console.log(body);

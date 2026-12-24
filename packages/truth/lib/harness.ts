@@ -39,7 +39,7 @@ export const tellEnds = (cmd: string): string => {
   return cmd.replace(TAP_REPORTER, (_, before: string) => before + path);
 };
 /** Why this output does not show that every file ran to its end; '' when it does. One summary, one such line, and it is the last. */
-function notEnded(cmd: string, out: string): string {
+export function notEnded(cmd: string, out: string): string {
   const runs = [...cmd.matchAll(TAP_REPORTER)].length, lines = [...out.matchAll(ENDED)];
   if (runs === 0) return '';
   const open = lines.flatMap((l) => l[3] ?? []);

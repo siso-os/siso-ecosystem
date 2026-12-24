@@ -8,9 +8,11 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { canUseSchemata, testClosure } from '../lib/schemata-hook.ts';
 import { call } from './ach-call.ts';
 
+const CLI = join(dirname(fileURLToPath(import.meta.url)), '../bin/siso-ach-mutate.ts');
 const SRC = 'export const add = (a: number, b: number): number => a + b;\nexport const isPos = (n: number): boolean => n > 0;\n';
 // Every run of the test file logs "<mutant id or base> <cwd>" (an fs closure, so --mode auto runs it on disk in a clone).
 const TEST = [
@@ -54,7 +56,7 @@ type Ran = { status: number | null; ledger: Ledger; runs: string[]; stderr: stri
 /** The tool in this process, and the real node for each run of the toy's tests. */
 async function run(repo: string, log: string, iso: string, ...extra: string[]): Promise<Ran> {
   writeFileSync(log, '');
-  const r = await call({ TZ: 'America/New_York', RUN_LOG: log, TMPDIR: iso }, ['--repo', repo, '--invariants', join(repo, 'INVARIANTS.json'),
+  const r = await call(CLI, { TZ: 'America/New_York', RUN_LOG: log, TMPDIR: iso }, ['--repo', repo, '--invariants', join(repo, 'INVARIANTS.json'),
     '--mutants', join(repo, 'mutants.json'), '--out', '-', '--json', ...extra]);
   return { status: r.status, ledger: JSON.parse(r.stdout) as Ledger, runs: readFileSync(log, 'utf8').split('\n').filter(Boolean), stderr: r.stderr };
 }
@@ -195,6 +197,19 @@ describe('siso-ach-mutate: verdict cache, killer hints, pooled clones', () => {
     });
     const r = await run(repo, log, iso, '--jobs', '1', '--no-cache', '--only', 'P1');
     assert.deepEqual([statuses(r.ledger), times(r.runs, 'P1'), r.ledger.renamed], [{ P1: 'KILLED' }, 2, []]);
+  });
+  it('a run by itself finds itself where the last one was: each command and each mistake has a folder named by what it is', async (t) => {
+    const { repo, log } = fixture(t), iso = tmp(t, 'iso');
+    put(repo, {
+      'src/m.test.ts': `${TEST.replace('${process.cwd()}', "${process.env['TMPDIR'] ?? ''}")}\n`,
+      'mutants.killers.json': JSON.stringify([{ id: 'P1', by: 'add' }, { id: 'P2', by: 'pos' }]),
+    });
+    const folders = async (): Promise<string[]> => (await run(repo, log, iso, '--jobs', '1', '--no-cache', '--only', 'P1,P2')).runs
+      .map((l) => l.split('/siso-ach-').at(-1) ?? '').toSorted();
+    const first = await folders();
+    assert.deepEqual(first.map((f) => f.replace(/[0-9a-f]{16}$/, '#')), ['b', 'g', 'g', 't', 't'].map((k) => `000000/${k}-#`), first.join(' '));
+    assert.equal(new Set(first).size, 5, 'no two share one');
+    assert.deepEqual(await folders(), first);
   });
   it('--name-killers writes the list: a line for each mistake that is still there', async (t) => {
     const { repo, log } = fixture(t), iso = tmp(t, 'iso'), file = join(repo, 'mutants.killers.json');

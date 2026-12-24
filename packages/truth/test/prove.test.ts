@@ -230,7 +230,9 @@ describe('siso-prove: the one prover', () => {
     assert.deepEqual(receiptOf(d).planted, { mutants: ['M-1'], killed: ['M-1'] });
     const other = makeTmp(t); fixture(other, 'node --test packages/a/b.test.ts');
     writeFileSync(join(other, 'packages/a/b.test.ts'), b);
-    assert.match((await prove(other)).stdout, /planted mutants not killed: M-1/, 'a killing test the verifier never runs proves nothing');
+    const never = await prove(other);
+    assert.match(never.stdout, /planted mutants not killed: M-1/, 'a killing test the verifier never runs proves nothing');
+    assert.match(never.stdout, /^ {4}M-1 was not planted: this verifier does not run its test, node --test packages\/a\/a\.test\.ts$/m);
   });
   // Two features: b.two plants M-2, which its verifier kills; `after` runs once that verifier passes (an edit to a.one's
   // input, say).

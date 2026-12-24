@@ -52,7 +52,7 @@ function readRows(name: string, text: string): readonly Row[] | string {
     if (!isRecord(r) || typeof r['id'] !== 'string' || typeof r['command'] !== 'string') return `${name}: a run without a name or a command`;
     rows.push({ id: r['id'], command: r['command'], by: typeof raw['by'] === 'string' ? raw['by'] : name, ground,
       exit: typeof r['exit'] === 'number' ? r['exit'] : null, harnessOk: r['harnessOk'] === true, tests: typeof r['tests'] === 'number' ? r['tests'] : null,
-      ...(r['kept'] === undefined ? {} : { kept: String(r['kept']) }) });
+      ...(r['kept'] === undefined ? {} : { kept: JSON.stringify(r['kept']) }) });
   }
   return rows;
 }

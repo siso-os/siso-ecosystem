@@ -1,0 +1,88 @@
+// The checks main asks for, `fast` and `certified`, are known to GitHub by name alone. A second job with one of those names in any workflow
+// could answer for the real one, and so could a token that may write checks or statuses. So each name is given once, in the workflow that
+// earns it, and what cannot be read for certain is red: a name put together at run time, a workflow called from elsewhere, an alias, a merge.
+import type { V2Finding as Finding } from '../gates/index.ts';
+import { workflowJobs } from './workflow-and-lint-lock.ts';
+
+const finding = (file: string, line: number, message: string, fix: string): Finding => ({
+  gate: 'workflow-lock', rule: 'workflow/required-name', file, line, message, fix, see: 'packages/teeth/required-names.ts', severity: 'error', kind: 'safety',
+});
+
+const REQUIRED: ReadonlySet<string> = new Set(['fast', 'certified']);
+/** A key as every reader reads it: no quotes, no alias, nothing behind it but an anchor or a comment. */
+const JOB = /^[\w-]+:(?:\s+&[\w-]+)?(?:\s+#.*)?$/;
+const FIELD = /^(?:[\w-]+:(?:\s|$)|- |-$)/;
+const NAME = /^(['"]?)([\w][\w .,:()+/-]*)\1(?:\s+#.*)?$/;
+const GRANT = /^\s*([\w-]+): (read|write|none)(?:\s+#.*)?$/;
+const indentOf = (line: string): number => line.length - line.trimStart().length;
+const said = (line: string): boolean => line.trim() !== '' && !line.trimStart().startsWith('#');
+
+/** The lines at the outermost column of a block, or left of it, that are not written the plain way. */
+function odd(lines: readonly string[], plain: RegExp): number[] {
+  const column = indentOf(lines.find(said) ?? '');
+  return lines.flatMap((l, i) => (said(l) && indentOf(l) <= column && !(indentOf(l) === column && plain.test(l.trim())) ? [i] : []));
+}
+
+/** What one `permissions` block grants that could report a check, or null when it is written in a way this cannot read. */
+function reports(head: string, body: readonly string[]): string[] | null {
+  const value = head.replace(/(?:^|\s)#.*$/, '').trim();
+  if (value === 'read-all' || value === '{}') return [];
+  const grants = body.filter(said).map((l) => GRANT.exec(l));
+  if (value !== '' || grants.length === 0 || grants.includes(null)) return null;
+  return grants.flatMap((g) => (g?.[2] === 'write' && /^(?:checks|statuses)$/.test(g[1] ?? '') ? [g[1] ?? ''] : []));
+}
+
+/** Over every workflow of a repo; `owner` is the one that earns the two names. */
+export function checkRequiredNames(files: ReadonlyMap<string, string>, owner: string): Finding[] {
+  const out: Finding[] = [];
+  const seen = new Set<string>();
+  for (const [file, text] of files) {
+    const red = (line: number, message: string, fix: string): void => { out.push(finding(file, line, message, fix)); };
+    const lines = text.split(/\r?\n/), jobs = workflowJobs(text);
+    const at = lines.findIndex((l) => /^jobs:(?:\s+#.*)?$/.test(l));
+    const rest = lines.slice(at + 1), end = rest.findIndex((l) => /^[\w'"]/.test(l)), block = end < 0 ? rest : rest.slice(0, end);
+    if (at < 0 || jobs.length === 0 || /\r(?!\n)/.test(text)) {
+      red(1, 'its jobs cannot be read, so nobody knows which checks it reports.', 'write `jobs:` as a plain block, one job per indented key.');
+      continue;
+    }
+    for (const i of odd(block, JOB)) {
+      red(at + i + 2, 'a job is not written as a plain `name:` with its block below.', 'write the job out, without quotes, alias or merge.');
+    }
+    const grant = (line: number, head: string, body: readonly string[]): void => {
+      const may = reports(head, body);
+      if (may === null) red(line, 'these permissions cannot be read.', 'write one `scope: read` or `scope: write` per line.');
+      else if (may.length > 0) {
+        red(line, `its token may write ${may.join(' and ')}: a step could report \`certified\` by itself.`, `drop ${may.join(' and ')}: write.`);
+      }
+    };
+    const top = lines.findIndex((l) => l.startsWith('permissions:'));
+    if (top >= 0) {
+      const after = lines.slice(top + 1), stop = after.findIndex((l) => /^[^\s#]/.test(l));
+      grant(top + 1, (lines[top] ?? '').slice('permissions:'.length), stop < 0 ? after : after.slice(0, stop));
+    }
+    for (const job of jobs) {
+      for (const i of odd(job.body.split('\n'), FIELD)) {
+        red(job.line + i + 1, `a line of job ${job.name} is not a plain key.`, 'write it out, without quotes, alias or merge.');
+      }
+      const field = (key: string) => job.fields.find((f) => f.key === key);
+      const name = field('name'), own = field('permissions'), called = field('uses');
+      if (called) {
+        red(called.line, `job ${job.name} calls a workflow from elsewhere: the names of its checks are not in this file.`, 'write its steps here.');
+      }
+      if (own) grant(own.line, own.head, own.body);
+      else if (top < 0) {
+        red(job.line, `job ${job.name} names no permissions: the default may write checks.`, 'add a `permissions:` block with `contents: read`.');
+      }
+      const shown = name ? NAME.exec(name.head)?.[2]?.trim() : job.name;
+      if (shown === undefined || name?.body.some(said)) {
+        red(name?.line ?? job.line, `the name of job ${job.name} is put together or cannot be read: nobody knows what it becomes.`,
+          'give it one plain name, or none.');
+      }
+      for (const check of new Set([job.name, shown ?? ''].map((n) => n.toLowerCase()).filter((n) => REQUIRED.has(n)))) {
+        if (file === owner && !seen.has(check)) seen.add(check);
+        else red(job.line, `a second job answers to \`${check}\`, which main asks for by name alone.`, `give it another name: only ${owner} reports ${check}.`);
+      }
+    }
+  }
+  return out;
+}

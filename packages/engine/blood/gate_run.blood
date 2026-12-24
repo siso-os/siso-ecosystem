@@ -110,16 +110,49 @@ fn live_hosts(hosts: Vec<str>, s: [u8], l: Lines, mut o: std.bytes.Bytes) {
     if hits.len() > 0 { o.push_byte(']') }
 }
 
-/// `clean` only when the file was read whole and neither tool can have anything to say of it. What they do say is theirs to word.
+/// `sg`, `ox`: the file was read whole and ast-grep (oxlint) can have nothing to say of it. `hits`: what ast-grep says of it, in its words,
+/// unless one of them would have a name in it to fill in. `remark`: it would also say something of its own ignore comments, which is no finding. What oxlint says is its own to word.
 fn lint_suspect(path: str, move raw: Vec<u8>, k: GateKit, mut o: std.bytes.Bytes) {
     let t = parse(move raw, path.ends_with("x"))
     let on = rules_on(k.own, path, path.ends_with(".tsx"))
     if path.ends_with(".jsx") { for i in 0..on.len() { on[i] = false } }
     let read = false
-    let hit = false
-    for h in scan_rules(k.own, t, on) { let r = h.rule.to_u64(); if r < k.vouch.len() && k.vouch[r] { read = true } else { hit = true } }
-    if t.errs == 0 && read && !hit { o.push_str(",\"sg\":true") }
+    let hits: Vec<(u64, u64)> = []
+    let plain = true
+    let remark = false
+    for h in scan_rules(k.own, t, on) {
+        let r = h.rule.to_u64()
+        if r >= k.vouch.len() { remark = true; continue }
+        if k.vouch[r] { read = true; continue }
+        if has_name(k.own.rules[r].message) || has_name(k.own.rules[r].note) { plain = false }
+        hits.push((r, line_of(t.src, t.nodes[h.node.to_u64()].start.to_u64())))
+    }
+    if t.errs == 0 && read && plain {
+        o.push_str(",\"sg\":true")
+        if remark { o.push_str(",\"remark\":true") }
+        for i in 0..hits.len() {
+            let w = k.own.rules[hits[i].0]
+            o.push_str(if i == 0 { ",\"hits\":[" } else { "," })
+            o.push_str("{\"ruleId\":")
+            json_text(w.id, mut o)
+            o.push_str(",\"line\":${hits[i].1},\"severity\":")
+            json_text(w.severity, mut o)
+            o.push_str(",\"message\":")
+            json_text(w.message, mut o)
+            o.push_str(",\"note\":")
+            json_text(w.note, mut o)
+            o.push_byte('}')
+        }
+        if hits.len() > 0 { o.push_byte(']') }
+    }
     if t.errs == 0 && !ox_may(t) { o.push_str(",\"ox\":true") }
+}
+
+/// `$NAME` in a message, which ast-grep fills in with what it matched.
+fn has_name(s: str) -> bool {
+    let b: [u8] = s
+    for i in 0..b.len() { if b[i] == '$' && (big(byte_at(b, i + 1)) || byte_at(b, i + 1) == '_' || byte_at(b, i + 1) == '$') { return true } }
+    false
 }
 
 fn node_text(t: Tree, i: u64) -> [u8] from { t } { t.src[t.nodes[i].start.to_u64()..t.nodes[i].end.to_u64()] }

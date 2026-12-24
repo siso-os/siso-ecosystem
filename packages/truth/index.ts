@@ -4,7 +4,7 @@ export type { RunResult } from './lib/run.ts';
 export { DEFAULT_SKIP_COPY, fastClone, fastCloneSync, writeMutatedFile } from './lib/fast-clone.ts';
 export type { FastCloneOptions } from './lib/fast-clone.ts';
 export { buildSchemataPatch, canUseSchemata, schemataEnv } from './lib/schemata-hook.ts';
-export { harnessVerdict } from './lib/harness.ts';
+export { harnessVerdict, notEnded } from './lib/harness.ts';
 export { greensFile } from './lib/greens.ts';
 export type { CleanRun } from './lib/greens.ts';
 export { treeSha } from './lib/tree.ts';

@@ -31,6 +31,7 @@ export interface RunOptions {
   readonly only?: readonly string[];
   readonly paths?: ReadonlySet<string>;
   /** Who asks the engine about the files (default: this run, for itself). */ readonly read?: Reader;
+  /** Its files, when they are listed already. */ readonly listed?: Promise<readonly string[] | null>;
   /** YYYY-MM-DD; the shell passes today so no gate reads the clock. */
   readonly today: string;
   /** False inside a teeth fixture run. */
@@ -102,7 +103,8 @@ export async function runGates(rootIn: string, config: EngineConfig, options: Ru
   const gates = all.filter(g => (!only || only.has(g.id)) && (!paths || local.has(g.id)));
   const trackedP = gates.some((g) => g.id === 'doc-links') && config.docLinks.tracked ? gitTracked(root) : Promise.resolve(null);
   const exclude = paths ? [...config.exclude, ...scopeExcludes(root, paths, config.layout.manifests)] : config.exclude;
-  const scanned = await scan(root, { spec: buildSpec(root, config, claims), exclude, ...(options.read ? { read: options.read } : {}) });
+  const scanned = await scan(root, { spec: buildSpec(root, config, claims), exclude, ...(options.read ? { read: options.read } : {}),
+    ...(options.listed ? { listed: options.listed } : {}) });
   const files = paths ? scanned.files.filter(f => paths.has(f.path)) : scanned.files;
   const needsLinkTargets = paths && gates.some(g => g.id === 'doc-links') && files.some(f => f.links.length > 0);
   const result = paths ? { ...scanned, files, byPath: new Map(files.map(f => [f.path, f])),
