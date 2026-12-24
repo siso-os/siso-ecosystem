@@ -27,7 +27,7 @@ node "$FLEET/bin/siso.ts" speed-audit --repo "$PWD" --save .out/speed-before.jso
 
 # Time specific test files or build commands directly
 node "$FLEET/bin/siso.ts" speed-audit --repo "$PWD" --measure-tests "test/a.test.ts,test/b.test.ts" --save .out/tests-before.json
-node "$FLEET/bin/siso.ts" speed-audit --repo "$PWD" --cmd "typecheck=node_modules/.bin/tsgo -p tsconfig.json --noEmit" --cmd "lint=node_modules/.bin/oxlint ."
+node "$FLEET/bin/siso.ts" speed-audit --repo "$PWD" --cmd "typecheck=node_modules/.bin/tsc -p tsconfig.json --noEmit" --cmd "lint=node_modules/.bin/oxlint ."
 
 # Parse any CI or verify log for an instant Pareto breakdown
 node "$FLEET/bin/siso.ts" speed-audit --repo "$PWD" --ci-log .out/verify.log
@@ -48,7 +48,7 @@ Default thresholds flag `< 100 ms` as `FAST`, `100..999 ms` as `SLOW`, and `>= 1
 | `EXTERNAL_INFRA_BOOT` | Booting Docker, Postgres, Quint/JVM, Caddy, or Chromium per test | Share 1 browser with concurrent CDP tabs; lease DBs from a schema-keyed PGDATA snapshot pool (APFS `clonefile` or `/dev/shm`) |
 | `RECURSIVE_TREE_COPY` | `cpSync(..., { recursive: true })` copying repo trees into `/tmp` | Use hardlink/APFS CoW `clonefile` or materialize once in `before()` and verify targeted mutations |
 | `FULL_REPO_WALK` | Scanning all files or full git history on every edit | Use incremental per-file content cache (`.out/siso-v2-cache.json`), single-pass unified `ast-grep`, and parallel JS workers |
-| `COLD_COMPILER_OR_NPM` | Cold JS `tsc` or `npm run` wrappers on hot checks | Switch to `tsgo --noEmit --incremental --tsBuildInfoFile .out/tsgo.tsbuildinfo`, content-cached parallel builds, and direct bins |
+| `COLD_COMPILER_OR_NPM` | Cold JS `tsc` or `npm run` wrappers on hot checks | Switch to TypeScript 7: `tsc --noEmit --incremental --tsBuildInfoFile .out/tsgo.tsbuildinfo`, content-cached parallel builds, and direct bins |
 | `UNSIGNED_REPROOF` | Re-running all verifiers locally because witness receipts lack signatures | Sign receipts in CI or run live reproof asynchronously on trunk |
 | `SLEEP_OR_SERIAL_WAIT` | Wall-clock sleeps or sequential `await` over independent tasks | Inject fake clocks, bound-parallelise independent gates and proof checks, and shard deterministic sims across `worker_threads` |
 | `BARREL_TAINT_ISOLATION` | Pure tests forced into `isolation=process` via mixed barrel re-exports | Run via `siso-test` (barrel-pruned reachability puts pure tests into `isolation=none`) or split pure barrels |
@@ -66,7 +66,7 @@ Default thresholds flag `< 100 ms` as `FAST`, `100..999 ms` as `SLOW`, and `>= 1
 
 Never let a heavy clock block a fast clock (and offload heavy iterative profiling to disposable Spot VMs on `/dev/shm` so developer laptops and build Minis stay unloaded; destroy Spot VMs immediately after pulling bundles back):
 
-1. **Edit clock (`< 1 s`, local or remote build host):** `tsgo --incremental` (use a temp `extends` tsconfig when a pinned repo config lacks `rootDir`), incremental `doctor()` (`siso-v2-cache/1`, bypass with `SISO_GATES_NO_CACHE=1`), and barrel-pruned `siso-test` verdict cache with `ftrace` (Linux) or `js-trace` (`fs-trace-hook.ts`, macOS).
+1. **Edit clock (`< 1 s`, local or remote build host):** TypeScript 7 `tsc --incremental` (use a temp `extends` tsconfig when a pinned repo config lacks `rootDir`), incremental `doctor()` (`siso-v2-cache/1`, bypass with `SISO_GATES_NO_CACHE=1`), and barrel-pruned `siso-test` verdict cache with `ftrace` (Linux) or `js-trace` (`fs-trace-hook.ts`, macOS).
 2. **PR clock (`< 30 s`):** parallel `doctor`/`verify` (single unified `ast-grep` + parallel JS workers + `oxlint`), `test:fast` routed through `siso-test` with a lazy sharded DB pool daemon (`SISO_PG_TMP=/dev/shm` on Linux CI, APFS `clonefile(2)` + schema-keyed snapshot on macOS) that never boots on a warm cache hit. Keep per-job `TMPDIR` short (`/tmp/hm.XXXXXX/<n>`) so Unix socket paths stay under 104 bytes on macOS / 108 on Linux:
 
 ```sh

@@ -418,3 +418,13 @@ test('real end-to-end offline deliver: sync, npm ci (local file: dep), doctor, v
   assert.match(git(dir, 'show', `${r.branch ?? ''}:kit.lock`), new RegExp(released));
 });
 });
+
+test('a tsgo that does not start is named, in a repo that has not moved to TypeScript 7.1 yet', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'siso-broken-native-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, 'node_modules/.bin'), { recursive: true });
+  writeFileSync(join(dir, 'node_modules/.bin/tsgo'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  const broken = checkUpdates(dir, { upstreamVersion: '1.0.0', minFreeGb: 0 }).findings.filter((f) => f.code === 'NATIVE_BINARY_BROKEN');
+  assert.equal(broken.length, 1);
+  assert.match(broken[0]?.message ?? '', /^tsgo --version fails on /);
+});

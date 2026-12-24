@@ -9,7 +9,7 @@
     { "id": "oxlint-repo",
       "argv": ["node_modules/.bin/oxlint", "-c", "packages/lint/oxlint.json", "--deny-warnings", "--ignore-pattern", "**/fixtures/**", ".", ".agents"],
       "maxP50Ms": 800, "maxP95Ms": 1200, "maxBytes": 8192, "maxTokens": 2048 },
-    { "id": "tsgo-warm", "argv": ["node_modules/.bin/tsgo", "-p", "tsconfig.json", "--incremental", "--tsBuildInfoFile", "{tmp}/tsgo.tsbuildinfo"],
+    { "id": "tsgo-warm", "argv": ["node_modules/@typescript/native/bin/tsc", "-p", "tsconfig.json", "--incremental", "--tsBuildInfoFile", "{tmp}/tsgo.tsbuildinfo"],
       "warmup": 1, "maxP50Ms": 560, "maxP95Ms": 900, "maxBytes": 8192, "maxTokens": 2048 },
     { "id": "unit-test-1f", "argv": ["node", "--test", "packages/scan/glob.test.ts"],
       "maxP50Ms": 320, "maxP95Ms": 520, "maxBytes": 8192, "maxTokens": 2048 },

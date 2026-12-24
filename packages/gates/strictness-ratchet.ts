@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
-import { isRecord, parseJson } from '../contract/contract.api.ts'
+import { isRecord, nativeTsc, parseJson } from '../contract/contract.api.ts'
 
 export const BASELINE = 'strictness-baseline.json'
 export const DEFAULT_FLAGS = ['noUncheckedIndexedAccess', 'exactOptionalPropertyTypes',
@@ -95,7 +95,7 @@ export function main(argv: readonly string[]): number {
     const file = resolve(repo, v.baseline ?? BASELINE)
     const base = readBaseline(file)
     const bin = join(repo, 'node_modules', '.bin')
-    const tsc = v.tsc ?? join(bin, existsSync(join(bin, 'tsgo')) ? 'tsgo' : 'tsc')
+    const tsc = v.tsc ?? nativeTsc(repo) ?? join(bin, 'tsc')
     const measured = measure(repo, tsc, Object.keys(base.flags))
     if (v.write) {
       writeFileSync(file, `${JSON.stringify(tighten(base, measured), null, 2)}\n`)

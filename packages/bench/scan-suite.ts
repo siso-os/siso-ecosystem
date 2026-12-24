@@ -90,7 +90,7 @@ export function scanSuite(repo: string): SuiteScanReport {
   const tc = scripts['typecheck'] ?? '';
   if (/\btsc\b/.test(tc) && !/\btsgo\b|--incremental/.test(tc)) {
     push('COLD_COMPILER_OR_NPM', 'high', 1, `scripts.typecheck invokes cold JS tsc (${tc.slice(0, 72)}).`,
-      'Switch to tsgo --noEmit --incremental --tsBuildInfoFile .out/tsgo.tsbuildinfo (10x-35x).', ['package.json']);
+      'Switch to TypeScript 7: tsc --noEmit --incremental --tsBuildInfoFile .out/tsgo.tsbuildinfo (10x-35x).', ['package.json']);
   }
   const heavy = buckets.browserE2e + buckets.heavySim + buckets.compilerSpawn + buckets.immutableHash;
   if (heavy > 0 && !scripts['test:fast']) {

@@ -23,6 +23,7 @@ export { createRedactor, parseEnv, REDACTION_FAILED, secretsOf } from './env.ts'
 export type { EnvKind, EnvOf, EnvSpec, EnvVar, Secret } from './env.ts';
 export { field, isoDay, parseJson, sha256, strings, textOf } from './narrow.ts';
 export { readJsonOrNull } from './narrow-fs.ts';
+export { NATIVE_TSC, nativeTsc } from './compiler.ts';
 export { writeFileWhole } from './write-file.ts';
 export type { WriteFileOptions } from './write-file.ts';
 export { takePidLock, withPidLock } from './pid-lock.ts';

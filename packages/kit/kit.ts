@@ -2,7 +2,7 @@
 // Init seeds missing app files once. Sync preserves client edits unless explicitly forced.
 import { spawn, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
-import { dirname, isAbsolute, join, posix, relative, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, posix, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { ciMain } from '../ci/index.ts';
 import {
@@ -10,7 +10,7 @@ import {
   tsconfigProblems, type V2Finding as Finding, validMovedIn,
 } from '../gates/index.ts';
 import { fileURLToPath } from 'node:url';
-import { isRecord, parseJson, readJsonOrNull, sha256, strings } from '../contract/contract.api.ts';
+import { isRecord, nativeTsc, parseJson, readJsonOrNull, sha256, strings } from '../contract/contract.api.ts';
 import { checkLaws, LOCK, LOCK_SCHEMA, repoFiles, type RepoSize, validRepoSize } from './laws.ts';
 import { skillIndex, skillMain, skillsProblem } from './skills.ts';
 import { goldNotConfigured, readGoldConfig, runGoldGate, runStaticGoldChecks } from './gold-gate.ts';
@@ -126,7 +126,7 @@ ${runner}    timeout-minutes: 20
           SISO_REQUIRE_WARM: \${{ vars.SISO_REQUIRE_WARM }}
         run: |
           for store in "/var/cache/siso-bedrock/${ref}" "\${SISO_RUNNER_STORE:-/var/cache/siso-store}/bedrock/${ref}"; do
-            if [ -f "$store/.ready" ] && [ -f "$store/.git/HEAD" ] && [ -x "$store/node_modules/.bin/tsgo" ] && [ -x "$store/node_modules/.bin/sg" ]; then
+            if [ -f "$store/.ready" ] && [ -f "$store/.git/HEAD" ] && [ -x "$store/node_modules/@typescript/native/bin/tsc" ] && [ -x "$store/node_modules/.bin/sg" ]; then
               ln -sfn "$store" .bedrock
               [ -O .bedrock/.git ] || git config --global --add safe.directory "$(readlink -f .bedrock)"
               if [ -w "$store" ]; then touch "$store"; fi
@@ -795,10 +795,10 @@ export const doctor = async (dir: string, opts: DoctorOptions = {}): Promise<Fin
 
 function typecheckCmd(dir: string, bedrock: string): { cmd: string; args: string[]; label: string } | null {
   const typeRoots = existsSync(join(dir, 'node_modules', '@types', 'node')) ? [] : ['--typeRoots', join(bedrock, 'node_modules', '@types')];
-  const tsgo = [join(dir, 'node_modules', '.bin', 'tsgo'), join(bedrock, 'node_modules', '.bin', 'tsgo')].find((p) => existsSync(p));
-  if (tsgo) {
+  const native = nativeTsc(dir, bedrock);
+  if (native) {
     const info = join(dir, '.out', 'tsgo.tsbuildinfo');
-    return { cmd: tsgo, label: 'tsgo', args: ['--noEmit', '--pretty', 'false', '--incremental',
+    return { cmd: native, label: basename(native), args: ['--noEmit', '--pretty', 'false', '--incremental',
       '--tsBuildInfoFile', info, '-p', join(dir, 'tsconfig.json'), ...typeRoots] };
   }
   const tsc = [join(dir, 'node_modules', 'typescript', 'bin', 'tsc'), join(bedrock, 'node_modules', 'typescript', 'bin', 'tsc')].find((p) => existsSync(p));
