@@ -22,7 +22,9 @@ texts that stand in the code and their neighbours, and inputs that went a new wa
 Measured 2026-12-24 on GitHub's Linux machines unless said otherwise, Node 22, nothing told to the tool but which files changed:
 
 - In reach here: 2,373 of 4,356 functions, and 50 of the 51 in core files. The rest mostly read files or are async.
-- Each of those 2,373 against itself, 524 million inputs: no difference.
+- Each of those functions against itself. The first time 34 of 2,373 were wrongly called changed: both versions hung on the same
+  input, and a hang counted as a change. Since that was mended: 2,374 functions, 388 million inputs, none called changed;
+  35 got no verdict and say why (23 answer with a function, 9 were too slow or gave no answer in time, 3 other).
 - The 37 scars of `SCARS.json`: 13 lie in functions it can run. All 13 were found, 10 of them in 4 seconds; one (STREAM-026) needs
   about two million inputs and was missed in one run of 30 seconds.
 - The 264 planted mistakes of `mutants.json`: 105 change a function it can run. 85 were found in 4 seconds (half of them within

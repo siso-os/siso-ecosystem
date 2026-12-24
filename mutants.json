@@ -2646,8 +2646,8 @@
       "id": "M-ANSWERS-UNTRIED",
       "invariant": "answers.no-false-claim",
       "file": "packages/answers/answers.ts",
-      "search": ": s.reached === 0 ? `UNTRIED",
-      "replace": ": s.reached === -1 ? `UNTRIED",
+      "search": "s.reached === 0",
+      "replace": "s.reached === -1",
       "test": "node --test packages/answers/answers.test.ts",
       "tier": "unit",
       "author": "answers planter"
