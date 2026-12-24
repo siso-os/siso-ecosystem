@@ -4,7 +4,7 @@ import { parseArgs } from 'node:util';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { featureProven, parseFeatureMap, parseReceipt, RECEIPTS_DIR } from '../../contract/contract.api.ts';
+import { featureProven, parseFeatureMap, parseReceipt, RECEIPTS_DIR, runsTest } from '../../contract/contract.api.ts';
 import type { Feature, Receipt } from '../../contract/contract.api.ts';
 import { inShard, isRecord, mapBounded, parseJson, parseShard, readJsonFile } from '../../contract/contract.api.ts';
 import { inputsSha, walk } from './inputs.ts';
@@ -46,19 +46,6 @@ const whyAlive = (ledger: Ledger, ids: readonly string[]): string => ids.map((id
   .map((m) => `${String(m['id'])} ${String(m['status'])}: ${String(m['reason'])}${typeof m['tail'] === 'string' ? `\n${m['tail']}`.trimEnd() : ''}`)
   .join('\n');
 const ms = (row: Record<string, unknown> | undefined): number => (typeof row?.['durationMs'] === 'number' ? row['durationMs'] : 0);
-
-/** The verifier runs a planted mutant's killing test: the same command, or `node --test` over files the verifier's own
- *  `node --test` runs (dst.release-ledger plants one mutant per test family). Any other mutant never runs, so never dies. */
-function runsTest(verifier: string, test: unknown): boolean {
-  if (test === verifier) return true;
-  if (typeof test !== 'string') return false;
-  const files = (cmd: string): readonly string[] | null => {
-    const m = /^node --test((?: [\w./-]+\.test\.ts)+)$/.exec(cmd.trim());
-    return m?.[1] === undefined ? null : m[1].trim().split(' ');
-  };
-  const ran = files(verifier), killer = files(test);
-  return ran !== null && killer !== null && killer.every((x) => ran.includes(x));
-}
 
 type Opts = {
   repo?: string; only?: string; check?: boolean; 'verify-live'?: boolean; jobs?: string; shard?: string;
