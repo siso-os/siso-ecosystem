@@ -130,6 +130,7 @@ test('siso-ci-preflight schema and pure helpers obey siso.cast-abi/1', () => {
   assert.equal(classifyFastGate('node bin/siso-unsourced-numbers.ts'), 'bullshit-detector');
   assert.equal(classifyFastGate('node bin/siso-agents-md-congruence-lint.ts --repo .'), 'agents-congruence');
   assert.equal(classifyFastGate('npm run check:fast'), 'changed-tests');
+  assert.equal(classifyFastGate('BUILT="$RUNNER_TEMP/out/app" node --test app.test.ts'), null); // needs what the job built
   assert.equal(classifyFastGate('node --test test/a.test.ts'), 'changed-tests');
   assert.equal(classifyFastGate('curl -fsSL https://example.com'), null);
   assert.equal(classifyFastGate('npm ci --ignore-scripts'), null);
