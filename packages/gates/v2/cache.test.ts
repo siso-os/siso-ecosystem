@@ -93,7 +93,8 @@ test('cache identity follows nested rules, transitive dependencies and tool byte
   const env = { SISO_GATES_CACHE_DIR: join(root, 'override'), XDG_CACHE_HOME: root };
   const baseline = key(kit, env, 'config');
   assert.ok(baseline?.startsWith(env.SISO_GATES_CACHE_DIR));
-  for (const rel of [rule, 'packages/scan/lex.ts', 'packages/contract/narrow.ts', 'node_modules/.bin/ast-grep', 'node_modules/.bin/oxlint', binding]) {
+  for (const rel of [rule, 'packages/scan/lex.ts', 'packages/contract/narrow.ts', 'node_modules/.bin/ast-grep', 'node_modules/.bin/oxlint', binding,
+    'packages/engine/pin.json', 'packages/lint/oxlint.json', 'packages/lint/ast-grep/rules/ban-empty-catch.yml', 'packages/gates/v2/sgconfig.yml', 'sgconfig.yml']) {
     const path = join(kit, rel), text = readFileSync(path, 'utf8');
     utimesSync(path, 1000, 1000);
     assert.equal(key(kit, env, 'config'), baseline);

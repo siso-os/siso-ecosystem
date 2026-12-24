@@ -66,7 +66,6 @@ function runAsync(repo: string, bin: string, args: readonly string[]): Promise<u
 const OX_ARGS = ['-c', OX_CFG, '--no-ignore', '--format', 'json', '--'];
 /** oxlint's JSON severity: `warning` is a warn finding, anything else (error, or a future level) stays an error. */
 export const oxSeverity = (s: unknown): Severity => (s === 'warning' ? 'warn' : 'error');
-const NARROW = join(root, 'packages/gates/v2/narrow.ts'), PIN = join(root, PIN_FILE);
 const SCHEMA = 'siso.lint-owners/1', SELF = fileURLToPath(import.meta.url), STRUCT_DIR = join(root, 'packages/gates/v2/structural');
 type Split = { readonly v2: Finding[]; readonly kit: Finding[] };
 export interface LintCacheOptions {
@@ -95,7 +94,7 @@ export function lintOwnersToolKey(repo: string): string | null {
     if (basename(sgScope) !== '@ast-grep' || basename(oxPkg) !== 'oxlint') return null;
     const tools: string[] = [], rules: string[] = [];
     for (const p of [sgScope, oxPkg, join(dirname(oxPkg), '@oxlint')]) stampTree(p, tools);
-    for (const p of [SG_CFG, OX_CFG, KIT_RULE_DIR, STRUCT_DIR, SELF, NARROW, PIN]) hashTree(p, rules);
+    for (const p of [SG_CFG, OX_CFG, KIT_RULE_DIR, STRUCT_DIR, SELF, join(dirname(SELF), 'narrow.ts'), join(root, PIN_FILE)]) hashTree(p, rules);
     const parts = [SCHEMA, process.version, process.platform, process.arch, realpathSync(repo), OX_ARGS, tools, rules];
     return sha256(JSON.stringify(parts));
   });
@@ -158,13 +157,15 @@ export async function lintOwnersSplit(repo: string, files: readonly string[],
   packs.add(learned);
   return { v2: [...hits.flatMap((h) => h.v2), ...fresh.v2], kit: [...hits.flatMap((h) => h.kit), ...fresh.kit] };
 }
+const LINE_ROOM = 256 * 1024;
 /** Runs a tool over the files, as many at a time as a command line holds, two at once. */
-async function inChunks(files: readonly string[], run: (paths: readonly string[]) => Promise<void>): Promise<void> {
-  const chunks: (readonly string[])[] = [];
-  for (let i = 0; i < files.length;) {
-    const start = i; let bytes = 0;
-    while (i < files.length && bytes < 256 * 1024) bytes += Buffer.byteLength(files[i++] ?? '') + 1;
-    chunks.push(files.slice(start, i));
+export async function inChunks(files: readonly string[], run: (paths: readonly string[]) => Promise<void>, room = LINE_ROOM): Promise<void> {
+  const chunks: string[][] = [];
+  let bytes = room;
+  for (const f of files) {
+    if (bytes >= room) { chunks.push([]); bytes = 0; }
+    chunks.at(-1)?.push(f);
+    bytes += Buffer.byteLength(f) + 1;
   }
   const worker = async (): Promise<void> => {
     for (let paths = chunks.shift(); paths; paths = chunks.shift()) await run(paths);
