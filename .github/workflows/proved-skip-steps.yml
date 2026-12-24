@@ -2,7 +2,7 @@
 name: proved-skip-steps
 on:
   push:
-    branches: [proved-skip-holes]
+    branches: [proved-skip-steps]
     paths: ['packages/proved-skip/cost/steps.mjs', '.github/workflows/proved-skip-steps.yml']
 permissions:
   contents: read
