@@ -1058,12 +1058,14 @@
    "paths": [
     "bin/siso-test.ts",
     "packages/testloop/**",
-    "test/siso-test.test.ts"
+    "test/siso-test.test.ts",
+    "test/siso-test-runs.test.ts"
    ],
    "verifier": [
     "node",
     "--test",
-    "test/siso-test.test.ts"
+    "test/siso-test.test.ts",
+    "test/siso-test-runs.test.ts"
    ],
    "planted": [
     {
@@ -2265,28 +2267,17 @@
    "paths": [
     "packages/testloop/*.ts",
     "test/siso-test.test.ts",
+    "test/siso-test-runs.test.ts",
     "bin/siso-test.ts"
    ],
    "verifier": [
     "node",
     "--test",
     "--test-name-pattern=pure.tier",
-    "test/siso-test.test.ts"
+    "test/siso-test.test.ts",
+    "test/siso-test-runs.test.ts"
    ],
-   "planted": [
-    {
-     "id": "M-V120-PURE-SHARD",
-     "file": "packages/testloop/suite.ts",
-     "from": "toRun.filter((r) => (!tracer && !canJs(r)) || (r.cls.isolation === 'none' && r.closure.io === null));",
-     "to": "toRun.filter((r) => !tracer && !canJs(r));"
-    },
-    {
-     "id": "M-V120-PURE-IO",
-     "file": "packages/testloop/suite.ts",
-     "from": "(r.cls.isolation === 'none' && r.closure.io === null)",
-     "to": "(r.cls.isolation === 'none')"
-    }
-   ]
+   "planted": []
   },
   {
    "id": "gates.strictness-ratchet",

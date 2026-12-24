@@ -653,7 +653,7 @@
         "bin/siso-test.ts",
         "packages/testloop/**"
       ],
-      "verifier": "node --test test/siso-test.test.ts",
+      "verifier": "node --test test/siso-test.test.ts test/siso-test-runs.test.ts",
       "planted": [
         "M-T01",
         "M-W09"
@@ -1316,9 +1316,10 @@
       "paths": [
         "packages/testloop/*.ts",
         "test/siso-test.test.ts",
+        "test/siso-test-runs.test.ts",
         "bin/siso-test.ts"
       ],
-      "verifier": "node --test --test-name-pattern=pure.tier test/siso-test.test.ts",
+      "verifier": "node --test --test-name-pattern=pure.tier test/siso-test.test.ts test/siso-test-runs.test.ts",
       "planted": [
         "M-V120-PURE-SHARD",
         "M-V120-PURE-IO"

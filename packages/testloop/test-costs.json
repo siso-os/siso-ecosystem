@@ -96,7 +96,8 @@
   "test/siso-doc-gc.test.ts": 4771,
   "test/siso-kb.test.ts": 4542,
   "test/siso-kit-sync-safe.test.ts": 8556,
-  "test/siso-test.test.ts": 9628,
+  "test/siso-test-runs.test.ts": 9628,
+  "test/siso-test.test.ts": 780,
   "test/siso-ui.test.ts": 7272,
   "test/sql-typegen.test.ts": 6355,
   "test/survivors-and-locks.test.ts": 73080
