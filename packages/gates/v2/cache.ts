@@ -71,9 +71,9 @@ export function cachePathOf(repo: string, env: Readonly<Record<string, string | 
 const DAYS = 7, KEYS = 16;
 /** Marks this key as in use and drops keys that no run used for a week, or that sixteen newer ones came after; a few a run. */
 export function tidy(dir: string, now: number = Date.now()): void {
-  const base = dirname(dir), last = (n: string): number => statSync(join(base, n), { throwIfNoEntry: false })?.mtimeMs ?? now;
+  const base = dirname(dir), at = now / 1000, last = (n: string): number => statSync(join(base, n), { throwIfNoEntry: false })?.mtimeMs ?? now;
   try {
-    if (existsSync(dir)) utimesSync(dir, now / 1000, now / 1000);
+    if (existsSync(dir)) utimesSync(dir, at, at);
     const names = readdirSync(base).filter((n) => /^(?:[0-9a-f]{64}|\.contents-[0-9a-f]{32})$/.test(n) && n !== basename(dir));
     const old = names.map((n) => ({ n, at: last(n) })).toSorted((a, b) => b.at - a.at);
     const keys = old.filter((o) => !o.n.startsWith('.')), late = new Set(keys.slice(KEYS - 1));

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync, type SpawnSyncReturns } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -207,13 +207,14 @@ test('gates-v2 incremental cache: warm matches cold, single-file edit invalidate
     '// siso-exempt(types/explicit-any): reason="testing exemption cache round-trip" expires=2027-01-10\n'
     + 'export const add = (a: any, b: number): number => a + b;\n');
   const ex1 = await runV2({ repo, today, env, includeKitAstGrep: true });
-  const packs = (): number => readdirSync(cacheDir, { recursive: true, encoding: 'utf8' })
-    .filter((f) => f.endsWith('.pack.json')).length;
+  const packs = (): string[] => readdirSync(cacheDir, { recursive: true, encoding: 'utf8' })
+    .filter((f) => f.endsWith('.pack.json'))
+    .map((f) => `${f} ${statSync(join(cacheDir, f)).ino}`).toSorted();
   const learned = packs();
   const ex2 = await runV2({ repo, today, env, includeKitAstGrep: true });
   assert.equal(ex1.exemptions.length, 1);
   assert.deepEqual(ex2.exemptions, ex1.exemptions);
-  assert.equal(packs(), learned, 'an answer for this day only is found again on the same day');
+  assert.deepEqual(packs(), learned, 'an answer for this day only is found again on the same day');
   assert.deepEqual(ex2.findings, ex1.findings);
 
   // SISO_GATES_NO_CACHE=1 produces exact same findings as cached run.
@@ -257,6 +258,7 @@ test('packs: when there is no room for all, what a run asked for stays and the o
     openPacks(dir).add(new Map([[key(n), { n }]]));
     for (const f of readdirSync(dir)) if (!had.has(f)) utimesSync(join(dir, f), 1000 + n, 1000 + n);
   }
+  symlinkSync('gone', join(dir, 'gone.pack.json')); // as one that another run took away in between
   const run = openPacks(dir, 72 + 5 * 73); // just enough for six
   assert.deepEqual(run.get(key(0)), { n: 0 });
   run.add(new Map([[key(99), { n: 99 }]]));
@@ -276,6 +278,7 @@ test('tidy: a key no run used for a week goes, and so does the seventeenth; this
   for (let n = 0; n < 17; n++) make(name(n), n * 5 % 17 / 10); // the names say nothing of the ages: 10 is the oldest, 16 is this one
   make(name(77), 8); make('something-else', 99);
   tidy(join(base, name(16)), now);
+  assert.equal(statSync(join(base, name(16))).mtimeMs, now, 'this one is in use now');
   const left = new Set(readdirSync(base));
   assert.deepEqual([name(0), name(14), name(10), name(16), name(77), 'something-else'].map((n) => left.has(n)), [true, true, false, true, false, true]);
 });
@@ -284,6 +287,7 @@ test('tidy: a key last used exactly a week ago stays', (t) => {
   const base = mkdtempSync(join(tmpdir(), 'v2-week-')), now = 1_800_000_000_000, old = join(base, 'a'.repeat(64));
   t.after(() => { rmSync(base, { recursive: true, force: true }); });
   mkdirSync(old);
+  symlinkSync('gone', join(base, 'c'.repeat(64))); // as one that another run took away in between
   for (const [seconds, stays] of [[0, true], [1, false]] as const) {
     utimesSync(old, now / 1000 - 7 * 86_400 - seconds, now / 1000 - 7 * 86_400 - seconds);
     tidy(join(base, 'b'.repeat(64)), now);
