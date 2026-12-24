@@ -99,7 +99,7 @@ export async function proveFile(repo: string, file: string, limitMs = LIMIT_MS, 
     const at = names[done.length];
     done.push({ file, name: at?.name ?? '(whole file)', line: at?.line ?? 1, status, detail: detail.replaceAll(path, file), ms });
   };
-  const child = (start: number): Promise<void> => new Promise((finish) => {
+  const child = (start: number): Promise<void> => new Promise((closed) => {
     const p = spawn(process.execPath, ['--experimental-transform-types', '--disable-warning=ExperimentalWarning', SELF, '--child', tools, path, String(start)],
       { detached: true, env: { Z3: join(tools, 'z3'), TMPDIR: tmpdir() }, stdio: ['ignore', 'pipe', 'pipe'] }); // no secret reaches it
     let buffer = '', stderr = '', late = false, since = performance.now(), wait = Math.max(limitMs, LIMIT_MS); // to start; then a function's own
@@ -120,15 +120,14 @@ export async function proveFile(repo: string, file: string, limitMs = LIMIT_MS, 
     });
     p.on('close', (code) => {
       clearTimeout(timer);
-      const whole = names.length === 0, unfinished = whole ? done.length === 0 : done.length < names.length;
-      if (!unfinished) { finish(); return; }
-      if (late) add('out-of-time', `no answer in ${wait} ms; say less in the contract or bound the inputs`, Math.round(performance.now() - since));
-      else add('cannot-read', `the prover stopped (exit ${code}): ${stderr.trim()}`, 0);
-      if (!whole && done.length < names.length) void child(done.length).then(finish);
-      else finish();
+      if (names.length > 0 ? done.length < names.length : done.length === 0) {
+        if (late) add('out-of-time', `no answer in ${wait} ms; say less in the contract or bound the inputs`, Math.round(performance.now() - since));
+        else add('cannot-read', `the prover stopped (exit ${code}): ${stderr.trim()}`, 0);
+      }
+      closed();
     });
   });
-  await child(0);
+  do await child(done.length); while (done.length < names.length); // a prover that stopped is started again at the next function
   return done;
 }
 

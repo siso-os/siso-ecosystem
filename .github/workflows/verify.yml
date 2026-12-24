@@ -369,10 +369,11 @@ jobs:
           set -eu
           git diff --name-only --diff-filter=d "$DIFF_BASE...HEAD" -- '*.ts' '*.tsx' > .pr-files
           opts=()
-          # The contract is under everything: its tests run in groups, the changed modules' own first.
+          # The contract is under everything: its tests run in groups, the changed modules' own first. A mistake that hangs gets
+          # 5 minutes (the slowest took 3), well inside this job's 20: it is named in the report and does not take the job with it.
           if grep -q '^packages/contract/' .pr-files; then
             export SISO_TIME_SCALE=4
-            opts+=(--jobs 4 --timeout-ms 1200000 --test-cmd "bash .github/mutation-tests.sh packages/teeth/strict-test-assert.ts {tests}")
+            opts+=(--jobs 4 --timeout-ms 300000 --test-cmd "bash .github/mutation-tests.sh packages/teeth/strict-test-assert.ts {tests}")
           fi
           mkdir -p .siso/mutants
           node bin/siso-diff-mutants.ts --base "$DIFF_BASE" --merge-base --direct --json --shard ${{ matrix.shard }} "${opts[@]}" > ".siso/mutants/${{ strategy.job-index }}.json"
