@@ -4,7 +4,7 @@
 cd "$1" || exit 2; rm -rf ../mut; mkdir ../mut
 one() { n=$1; cp -r . "../mut/$n"; rm -rf "../mut/$n/target"
   F=$2 T=$3 node -e 'const f=process.argv[1],s=require("fs").readFileSync(f,"utf8"),{F,T}=process.env,a=F.replaceAll("\\n","\n");if(s.split(a).length!==2){console.log("NOT PLANTED "+f);process.exit(1)}require("fs").writeFileSync(f,s.replace(a,()=>T.replaceAll("\\n","\n")))' "../mut/$n/src/main.rt" || return
-  (cd "../mut/$n" && timeout 240 cargo-rattle prove >log 2>&1); c=$?; g=$(grep -oE 'goal returns-clause-[a-z_]+' "../mut/$n/log" | sort -u | cut -c21- | tr '\n' ' ')
+  (cd "../mut/$n" && timeout 240 cargo-rattle prove >log 2>&1); c=$?; g=$(grep -oE 'goal returns[a-z0-9-]*-clause-[a-z0-9_]+' "../mut/$n/log" | sed 's/.*-clause-//' | sort -u | tr '\n' ' ')
   if [ $c != 0 ] && [ -n "$g" ]; then echo "refused $n: $g"; else echo "NOT REFUSED $n (exit $c)"; fi; }
 export -f one
 while IFS='~' read -r n f t; do [ -n "$n" ] && printf '%s\0%s\0%s\0' "$n" "$f" "$t"; done <<'M' | xargs -0 -n 3 -P "${JOBS:-4}" bash -c 'one "$@"' _ | tee ../mut.txt
