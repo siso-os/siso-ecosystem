@@ -1,0 +1,162 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Meaning ⦃this_target : ThisTarget⦄ where
+
+from Rattle.holds.specs use Plain, some_nonzero, all_known
+from Rattle.holds.specs.Meaning use Check, done, ask, result_in, asked_in, zeros, written, rows_of, flag, Same, NoCollision
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use
+    at_back, at_bound, at_front, at_set, at_set_other, at_set_same, at_take, drop_next, has_some,
+    swap_permutes, take_next
+from native.List use
+    elements, get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or, lengths, replicate, set
+from std.List use Perm, append-nil, append_assoc, map, reverse
+use std.List.Perm
+from std.Path use ap, subst, sym, ◌∙◌
+
+tail_of : List ℕ → List ℕ
+tail_of [] = []
+tail_of (_ ∷ rest) = rest
+
+head_of : List ℕ → ℕ
+head_of [] = 0
+head_of (x ∷ _) = x
+
+-- What stands after the same beginning is the same.
+after_same : (front a b : List ℕ) → front ++ a ≡ front ++ b → a ≡ b
+unfolding tail_of
+after_same [] _ _ e = e
+after_same (_ ∷ front) a b e = after_same front a b (ap tail_of e)
+
+-- Two beginnings of one length are the same, and so is what follows them.
+both_same : (a b c d : List ℕ) → length a ≡ length b → a ++ c ≡ b ++ d → (a ≡ b) × (c ≡ d)
+unfolding tail_of head_of
+both_same [] [] _ _ _ e = (refl, e)
+both_same [] (_ ∷ _) _ _ n _ = absurd (omega n)
+both_same (_ ∷ _) [] _ _ n _ = absurd (omega n)
+both_same (x ∷ a) (y ∷ b) c d n e =
+  let rest = both_same a b c d (omega n) (ap tail_of e) in
+  let first : x ≡ y = ap head_of e in
+  (rw (first, rest.0) refl, rest.1)
+
+-- Lengths, and what stands at the front of two lists put together.
+len_app : (a b : List ℕ) → length (a ++ b) ≡ length a + length b
+len_app [] _ = refl
+len_app (_ ∷ a) b = ap suc (len_app a b)
+
+take_front : (a b : List ℕ) → take (length a) (a ++ b) ≡ a
+take_front [] _ = refl
+take_front (x ∷ a) b = ap (λ r. x ∷ r) (take_front a b)
+
+drop_front : (a b : List ℕ) → drop (length a) (a ++ b) ≡ b
+drop_front [] _ = refl
+drop_front (_ ∷ a) b = drop_front a b
+
+take_n : (n : ℕ) (a b : List ℕ) → length a ≡ n → take n (a ++ b) ≡ a
+take_n n a b e = subst (λ m. take m (a ++ b) ≡ a) e (take_front a b)
+
+drop_n : (n : ℕ) (a b : List ℕ) → length a ≡ n → drop n (a ++ b) ≡ b
+drop_n n a b e = subst (λ m. drop m (a ++ b) ≡ b) e (drop_front a b)
+
+both_left : (a b : Bool) → (a && b) ≡ true → a ≡ true
+both_left true _ _ = refl
+both_left false _ wrong = wrong
+
+both_right : (a b : Bool) → (a && b) ≡ true → b ≡ true
+both_right true _ e = e
+both_right false true _ = refl
+both_right false false wrong = wrong
+
+len_written : (r : Bool) (d : List ℕ) → length d ≡ 32 → length (written r d) ≡ 32
+len_written true _ e = e
+len_written false _ _ = refl
+
+-- What is not all zeros was readable.
+was_read : (r : Bool) (d : List ℕ) → some_nonzero (written r d) ≡ true → r ≡ true
+was_read true _ _ = refl
+was_read false _ wrong = wrong
+
+pick : Bool → List ℕ → List ℕ → List ℕ
+pick true d _ = d
+pick false _ e = e
+
+-- Two states written the same, and not as zeros, have the same digest.
+same_written : (r q : Bool) (d e : List ℕ) → some_nonzero (written r d) ≡ true → written r d ≡ written q e → d ≡ e
+unfolding pick
+same_written true true _ _ _ e = e
+same_written true false d e known eq = ap (λ b. pick b d e) (sym known ∙ ap some_nonzero eq)
+same_written false _ d e wrong _ = ap (λ b. pick b d e) (sym wrong)
+
+-- Records that are the same bytes, with every state known, were made from the same states.
+pub same_states : (digest before now : List ℕ → List ℕ) (can could : List ℕ → Bool) (names : List (List ℕ))
+    → ((s : List ℕ) → length (digest s) ≡ 32) → NoCollision digest before now names
+    → all_known (length names) (rows_of digest before could names) ≡ true
+    → rows_of digest before could names ≡ rows_of digest now can names → Same before now names
+same_states _ _ _ _ _ [] _ _ _ _ = tt
+same_states digest before now can could (name ∷ names) wide apart known e =
+  let old = written (could name) (digest (before name)) in
+  let new = written (can name) (digest (now name)) in
+  let more = rows_of digest before could names in
+  let old_wide : length old ≡ 32 = len_written (could name) _ (wide (before name)) in
+  let new_wide : length new ≡ 32 = len_written (can name) _ (wide (now name)) in
+  let after : drop 32 (digest name ++ (old ++ more)) ≡ old ++ more = drop_n 32 (digest name) (old ++ more) (wide name) in
+  let state : take 32 (drop 32 (digest name ++ (old ++ more))) ≡ old = ap (take 32) after ∙ take_n 32 old more old_wide in
+  let row_wide : length (digest name ++ old) ≡ 64 = len_app (digest name) old ∙ omega (wide name, old_wide) in
+  let rest : drop 64 (digest name ++ (old ++ more)) ≡ more
+      = ap (drop 64) (sym (append_assoc (digest name) old more)) ∙ drop_n 64 (digest name ++ old) more row_wide in
+  let seen : some_nonzero old ≡ true = ap some_nonzero (sym state) ∙ both_left _ _ known in
+  let others : all_known (length names) more ≡ true = ap (all_known (length names)) (sym rest) ∙ both_right _ _ known in
+  let step = both_same old new _ _ (old_wide ∙ sym new_wide) (after_same (digest name) _ _ e) in
+  ( apart.0 (same_written (could name) (can name) _ _ seen step.0)
+  , same_states digest before now can could names wide apart.1 others step.1 )
+
+-- A record has 64 bytes for each input.
+len_rows : (digest world : List ℕ → List ℕ) (readable : List ℕ → Bool) (names : List (List ℕ))
+    → ((s : List ℕ) → length (digest s) ≡ 32) → length (rows_of digest world readable names) ≡ 64 * length names
+len_rows _ _ _ [] _ = refl
+len_rows digest world readable (name ∷ names) wide =
+  let state = written (readable name) (digest (world name)) in
+  let more = rows_of digest world readable names in
+  let one = len_app (digest name) (state ++ more) in
+  let two = len_app state more in
+  let three = len_rows digest world readable names wide in
+  omega (one, two, three, wide name, len_written (readable name) (digest (world name)) (wide (world name)))
+
+-- A check that is given the same answers asks the same questions and ends the same.
+pub same_result : {R : Type 0} (before now : List ℕ → List ℕ) (check : Check R)
+    → Same before now (asked_in before check) → result_in now check ≡ result_in before check
+same_result _ _ (done _) _ = refl
+same_result before now (ask name next) same =
+  ap (λ state. result_in now (next state)) (sym same.0) ∙ same_result before now (next (before name)) same.1
+
+some_is : (a b : ℕ) → Some a ≡ Some b → a ≡ b
+some_is a b e = ap (λ o. get_or o 0) e
+
+-- The first byte is 1 only for a run that ended with 0 and of which nothing was lost.
+passed : (exit : ℕ) (lost : Bool) → flag exit lost ≡ 1 → (exit ≡ 0) × (lost ≡ false)
+passed zero false _ = (refl, refl)
+passed zero true wrong = absurd (omega wrong)
+passed (suc _) _ wrong = absurd (omega wrong)
+
+-- THE SENTENCE. A check is run in one world and ends with an exit code. The recorder writes the inputs `names`, and says whether it lost
+-- any; when it lost none they are all that the check asked for. If the core says skip, the check passed then ...
+pub skip_is_safe : (digest before now : List ℕ → List ℕ) (could can : List ℕ → Bool) (check : Check ℕ)
+    (names : List (List ℕ)) (lost : Bool) (first : ℕ)
+    → ((s : List ℕ) → length (digest s) ≡ 32)
+    → NoCollision digest before now names
+    → (lost ≡ false → names ≡ asked_in before check)
+    → Plain (flag (result_in before check) lost ∷ rows_of digest before could names) (first ∷ rows_of digest now can names)
+    → (result_in before check ≡ 0) × (result_in now check ≡ 0)
+unfolding tail_of head_of
+skip_is_safe digest before now could can check names lost first wide apart whole plain =
+  let ok = passed (result_in before check) lost (some_is _ _ plain.3) in
+  let size = len_rows digest before could names wide in
+  let count : plain.1 + 1 ≡ length names = omega (plain.2, size) in
+  let known : all_known (length names) (rows_of digest before could names) ≡ true = ap (λ c. all_known c (rows_of digest before could names)) (sym count) ∙ plain.4 in
+  let same : Same before now names = same_states digest before now can could names wide apart known (ap tail_of plain.0) in
+  -- ... and every input it asked for is the same now, so it would pass now.
+  let asked : Same before now (asked_in before check) = subst (Same before now) (whole ok.1) same in
+  (ok.0, same_result before now check asked ∙ ok.0)

@@ -3,6 +3,7 @@ name: proved-skip-holes
 on:
   push:
     branches: [proved-skip-holes]
+    paths: ['packages/proved-skip/*', 'packages/proved-skip/holes/**', '.github/workflows/proved-skip-holes.yml']
 permissions:
   contents: read
 concurrency:
