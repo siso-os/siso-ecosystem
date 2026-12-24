@@ -67,7 +67,7 @@ describe('two clean greens, wherever the runs were made', () => {
     assert.match(bad()[0] ?? '', /tests 1\/3 ran on another tree: changed during the runs/);
   });
   test('RED: another node, platform, processor or variable, and it says which', (t) => {
-    for (const key of ['node', 'platform', 'arch', 'TZ', 'SISO_TIME_SCALE', 'PG_BIN', 'SISO_PG_TMP']) {
+    for (const key of ['node', 'platform', 'arch', 'TZ', 'SISO_TIME_SCALE', 'PG_BIN', 'SISO_PG_TMP', 'NODE_OPTIONS']) {
       const { edit, bad } = two(t);
       edit('tests-1.json', new RegExp(`"${key}": "[^"]*"`), `"${key}": "other"`);
       const said = bad();
@@ -77,12 +77,17 @@ describe('two clean greens, wherever the runs were made', () => {
   });
   test('RED: one skipped test, one red run or no test at all, however many greens stand beside it', (t) => {
     const spoil = [[{ harnessOk: false }, 'exit 0, 3 tests, not all of them passed'], [{ exit: 1 }, 'exit 1, 3 tests'], [{ exit: null }, 'exit null, 3 tests'],
-      [{ tests: 0 }, 'exit 0, 0 tests']] as const;
+      [{ tests: 0 }, 'exit 0, 0 tests'], [{ kept: 'cached' }, 'a kept pass, nothing ran: cached']] as const;
     for (const [with_, why] of spoil) {
       const { d, tree, files, bad } = two(t);
       files.set('more.json', greensFile(d, 'tests 2/3', tree, [{ ...ok(A), ...with_ }]));
       assert.deepEqual(bad(), [`${A} (a.one): not a clean green in tests 2/3 (${why})`]);
     }
+  });
+  test('RED: one of the two ran fewer tests than the other', (t) => {
+    const { d, tree, files, bad } = two(t);
+    files.set('tests-1.json', greensFile(d, 'tests 1/3', tree, [{ ...ok(A), tests: 2 }, ok(B)]));
+    assert.deepEqual(bad(), [`${A} (a.one): its greens did not run the same tests: 2 in tests 1/3, 3 in proofs 1/5`]);
   });
   test('RED: a file that cannot be read says so and counts for nothing', (t) => {
     const { files, bad } = two(t);
@@ -121,5 +126,16 @@ describe('two clean greens, wherever the runs were made', () => {
     assert.equal(got.ground.tree, treeSha(d));
     assert.deepEqual(got.runs.map((x) => [x.command, x.exit, x.harnessOk, x.tests]),
       [['node --test src/green.test.ts', 0, true, 1], ['node --test src/red.test.ts', 1, false, 1], ['node --test src/skips.test.ts', 1, false, 2]]);
+  });
+  test('siso-test --greens says of a pass it kept that nothing ran', (t) => {
+    const d = makeTmp(t), file = join(d, '.out/greens/tests.json');
+    put(d, { 'package.json': { name: 'x', type: 'module' }, 'src/a.test.ts':
+      "// @isolated\nimport { test } from 'node:test';\nimport assert from 'node:assert/strict';\ntest('g', () => { assert.ok(true); });\n" });
+    const kept = (): (string | undefined)[] => {
+      const r = runTs('bin/siso-test.ts', ['--repo', d, '--trace=off', '--greens', file, 'src/a.test.ts']);
+      assert.equal(r.status, 0, r.stdout + r.stderr);
+      return (JSON.parse(readFileSync(file, 'utf8')) as { runs: { kept?: string }[] }).runs.map((x) => x.kept);
+    };
+    assert.deepEqual([kept(), kept()], [[undefined], ['cached']]);
   });
 });

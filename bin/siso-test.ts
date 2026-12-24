@@ -53,9 +53,13 @@ function options(argv: string[]): SuiteOptions & { json: boolean; telemetry: boo
   };
 }
 
-/** The files that ran alone in a process, as the command that would run each. Files that shared one ran as another command. */
+/** The files that run alone in a process, as the command that would run each; one whose pass was kept says so. Files that shared a process ran as
+ *  another command. */
 function cleanRunsOf(r: SuiteResult): CleanRun[] {
-  return r.files.filter((f) => f.isolation === 'process' && (f.status === 'pass' || f.status === 'fail')).map((f) => {
+  return r.files.filter((f) => f.isolation === 'process').map((f) => {
+    if (f.status === 'cached' || f.status === 'unaffected') {
+      return { command: `node --test ${f.file}`, exit: null, harnessOk: false, tests: null, kept: [f.status, f.reason].filter(Boolean).join(': ') };
+    }
     const c = f.counts ?? { pass: 0, fail: 0, skip: 0, todo: 0 };
     return { command: `node --test ${f.file}`, exit: f.status === 'pass' ? 0 : 1, harnessOk: f.status === 'pass' && c.fail + c.skip + c.todo === 0,
       tests: c.pass + c.fail + c.skip + c.todo };
