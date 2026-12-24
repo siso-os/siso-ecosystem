@@ -507,7 +507,8 @@ export function check(target: string, opts: Options = {}): Report {
   })
   // --accept excuses history findings (never the tree's) by exact line; a stale entry fails
   const acc = new Set((opts.accept ?? []).map(acceptKey).filter((k) => k !== '' && !k.startsWith('#')))
-  const kept = masked.filter((f) => !/^(commit|history) /.test(f.where) || !acc.delete(acceptKey(formatFinding(f)))), accepted = masked.length - kept.length + oldWords
+  const kept = masked.filter((f) => !/^(commit|history) /.test(f.where) || !acc.delete(acceptKey(formatFinding(f))))
+  const accepted = masked.length - kept.length + oldWords
   for (const k of acc) kept.push({ rule: 'stale-accept', where: 'accept', line: 0, hint: k })
   const counts: Partial<Record<Rule, number>> = {}
   for (const f of kept) counts[f.rule] = (counts[f.rule] ?? 0) + 1
@@ -574,7 +575,9 @@ export function main(argv: readonly string[], io: CliIo = realIo): number {
   if (requireDeny && terms === 0) { io.err('siso-oss-check: --require-deny and no deny term loaded (give --deny-file or $SISO_OSS_DENY_FILE): the private-term rule would be off'); return 1 }
   const exclude = denyFiles.map((f) => relative(realpathSync(target), resolve(f))).filter((r) => r !== '' && !r.startsWith('..') && !r.startsWith('/')).map((r) => r.split('\\').join('/'))
   let report: Report
-  try { report = check(target, { deny, limits, contentOnly, history, exclude, cache, accept, oldWords }) } catch (e) { io.err(`cannot check ${target}: ${(e as Error).message}`); return 2 }
+  try {
+    report = check(target, { deny, limits, contentOnly, history, exclude, cache, accept, oldWords })
+  } catch (e) { io.err(`cannot check ${target}: ${(e as Error).message}`); return 2 }
   if (json) io.out(JSON.stringify(report, null, 2))
   else {
     const head = report.head === null ? '' : ` @ ${report.head.slice(0, 12)}`
