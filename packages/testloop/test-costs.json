@@ -5,7 +5,7 @@
   "bin/siso-bugs.test.ts": 4829,
   "bin/siso-check.test.ts": 31311,
   "bin/siso-ctx.test.ts": 3392,
-  "bin/siso-diff-mutants.test.ts": 14940,
+  "bin/siso-diff-mutants.test.ts": 1600,
   "bin/siso-disk.test.ts": 2242,
   "bin/siso-flywheel-fresh.test.ts": 4008,
   "bin/siso-kit.test.ts": 14920,
