@@ -61,8 +61,13 @@ async function both(repo: string): Promise<Judged> {
   const engine = new Set(told.filter((m) => m[1] === 'ast-grep').map((m) => `${m[2] ?? ''}:${m[3] ?? ''} ${m[4] ?? ''}`));
   const own = (f: string): boolean => seen.has(f) && !unread.has(f);
   // ast-grep loses its way in a few files the engine reads well, and names another line: then the engine has one line there that it has not.
-  const kindOf = (row: string): string => row.replace(/:\d+ (\S+)$/, ' $1'), more = Map.groupBy([...engine].filter((r) => !plain.has(r)), kindOf);
-  const missed = [...plain].filter((r) => own(fileOf(r)) && !engine.has(r) && more.get(kindOf(r))?.pop() === undefined);
+  const kindOf = (row: string): string => row.replace(/:\d+ (\S+)$/, ' $1'), more = [...engine].filter((r) => !plain.has(r)).map(kindOf);
+  const missed = [...plain].filter((r) => {
+    if (!own(fileOf(r)) || engine.has(r)) return false;
+    const at = more.indexOf(kindOf(r));
+    if (at >= 0) more.splice(at, 1);
+    return at < 0;
+  });
   assert.deepEqual(missed, [], 'ast-grep has matches that the engine missed');
   return { plain, unread, clean, ox, oxClean }; // one the engine has alone costs ast-grep a file to read, no more
 }
