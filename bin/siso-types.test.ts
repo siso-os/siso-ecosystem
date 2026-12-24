@@ -30,7 +30,8 @@ function world(t: TestContext): World {
   mkdirSync(builds);
   writeFileSync(join(builds, `live-types-${MACHINE}`), PROGRAM);
   const ask = (...args: string[]): Said => {
-    const r = spawnSync(process.execPath, [join(root, 'bin/siso.ts'), 'types', ...args], { cwd: project, encoding: 'utf8', env: { ...process.env, XDG_CACHE_HOME: cache } });
+    const env = { ...process.env, XDG_CACHE_HOME: cache };
+    const r = spawnSync(process.execPath, [join(root, 'bin/siso.ts'), 'types', ...args], { cwd: project, encoding: 'utf8', env });
     return { status: r.status, out: r.stdout, err: r.stderr };
   };
   assert.deepEqual(ask('pin', 'live-types-test', builds), { status: 0, out: '', err: '' });

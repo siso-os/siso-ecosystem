@@ -9,8 +9,9 @@ import { makeTmp, put } from '../../../test-support/harness.ts';
 import { compiler, errorsIn, needed, run } from './race.api.ts';
 import type { Run } from './race.api.ts';
 
-const HERE = fileURLToPath(new URL('.', import.meta.url));
-const MS = fileURLToPath(new URL(`../../../node_modules/@typescript/typescript-${process.platform}-${process.arch}/lib/tsc`, import.meta.url));
+const ROOT = fileURLToPath(new URL('../../..', import.meta.url)), HERE = join(ROOT, 'packages/live-types/race');
+const DOOR = join(ROOT, 'packages/live-types/race/door.ts'), RANDOM = join(ROOT, 'packages/live-types/race/random.ts');
+const MS = join(ROOT, `node_modules/@typescript/typescript-${process.platform}-${process.arch}/lib/tsc`);
 
 /** The tree, clean as it stands; each option the races take away shows as an error. */
 function world(t: TestContext, name: 'honest' | 'liar'): { program: string; tree: string } {
@@ -33,7 +34,12 @@ function world(t: TestContext, name: 'honest' | 'liar'): { program: string; tree
 }\n`,
     'package.json': '{ "type": "module" }\n',
     'bin/seen.d.ts': 'declare const seenByAll: number;\n',
-    'src/one.ts': 'export interface One { readonly name: string; count?: number; }\n\nexport function one(n: number): One {\n  return { name: String(n + seenByAll) };\n}\n',
+    'src/one.ts': `export interface One { readonly name: string; count?: number; }
+
+export function one(n: number): One {
+  return { name: String(n + seenByAll) };
+}
+`,
     'src/two.ts': `import { one, type One } from './one.ts';
 
 export const all: One[] = [one(10)];
@@ -48,7 +54,7 @@ export const last = all.toSorted();
 }
 const race = (script: string, t: TestContext, name: 'honest' | 'liar', ...more: string[]): Promise<Run> => {
   const { program, tree } = world(t, name);
-  return run(process.execPath, [join(HERE, script), program, tree, ...more], tree, { MS });
+  return run(process.execPath, [script, program, tree, ...more], tree, { MS });
 };
 
 const STEPS = `
@@ -93,21 +99,24 @@ all ok
 `.trim().split('\n');
 
 test('door: every step is taken, and a right checker passes', async (t) => {
-  const r = await race('door.ts', t, 'honest');
+  const r = await race(DOOR, t, 'honest');
   assert.deepEqual(r.out.trim().split('\n').map((l) => l.replace(/: \d+ ms,/, ':')), STEPS);
   assert.equal(r.code, 0);
 });
 
 test('door: a checker that leaves out an error fails', async (t) => {
-  const r = await race('door.ts', t, 'liar');
+  const r = await race(DOOR, t, 'liar');
   assert.equal(r.code, 1);
-  assert.match(r.out, /BAD a new folder, with an import of a file that is not there: \d+ ms, exit 0, 1 errors\n {2}mine: \n {2}want: live-a\/one\.ts\(1,21\): error TS2307/);
+  assert.match(r.out, /BAD a new folder, with an import of a file that is not there: \d+ ms, exit 0, 1 errors$/m);
+  assert.match(r.out, /\n {2}mine: \n {2}want: live-a\/one\.ts\(1,21\): error TS2307/);
 });
 
 test('random: the same seed makes the same edits; a right checker passes and one that leaves out an error does not', async (t) => {
-  const [right, wrong] = await Promise.all([race('random.ts', t, 'honest', '7', '12'), race('random.ts', t, 'liar', '7', '12')]);
+  const go = (name: 'honest' | 'liar'): Promise<Run> => race(RANDOM, t, name, '7', '12');
+  const [right, wrong] = await Promise.all([go('honest'), go('liar')]);
   assert.equal(right.code, 0, right.out + right.err);
-  assert.match(right.out, /^ready\n(?:\{"kind":"[^"]+","file":"[^"]+","errors":\d+,"same":true,"line":"done 1\.5 ms"\}\n){12}seed 7: 12 edits, \d+ with errors, 0 different; median 1\.5 ms, p90 1\.5, slowest 1\.5\n$/);
+  assert.match(right.out, /^ready\n(?:\{"kind":"[^"]+","file":"[^"]+","errors":\d+,"same":true,"line":"done 1\.5 ms"\}\n){12}seed 7: /);
+  assert.match(right.out, /\nseed 7: 12 edits, \d+ with errors, 0 different; median 1\.5 ms, p90 1\.5, slowest 1\.5\n$/);
   assert.equal(wrong.code, 1);
   const kinds = (r: Run): string[] => [...r.out.matchAll(/"kind":"([^"]+)","file":"([^"]+)","errors":(\d+)/g)].map((m) => m.slice(1).join(' '));
   assert.deepEqual(kinds(wrong), kinds(right));
@@ -124,4 +133,5 @@ test('an error with its indented lines is one error, and lines before the first 
   await assert.rejects(run('/no/such/program', [], HERE), /ENOENT/);
   const r = await compiler(process.execPath, HERE, []);
   assert.match(r.err, /--noEmit/);
+  assert.equal((await run(process.execPath, ['-p', 'process.cwd()'], HERE)).out.trim(), HERE);
 });

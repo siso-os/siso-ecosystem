@@ -60,7 +60,8 @@ function stdio() {
     process.stdout.write(`errors ${Buffer.byteLength(out)}\n${out}`);
   });
 }
-if (verb === 'serve') setInterval(() => {}, 1000);
+// It ends by itself when a race broke off and left it.
+if (verb === 'serve') { setInterval(() => { if (!fs.existsSync(home)) process.exit(); }, 500); setTimeout(() => process.exit(), 60_000); }
 else if (verb === 'check') check();
 else if (verb === 'stdio') stdio();
 else if (verb === 'stop') end();
