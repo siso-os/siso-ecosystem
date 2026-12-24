@@ -45,7 +45,8 @@
     "./think": "./packages/think/index.ts",
     "./ui-recipes": "./packages/ui-recipes/index.ts",
     "./vault": "./packages/vault/index.ts",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./race": "./packages/race/index.ts"
   },
   "bin": {
     "siso-bedrock": "./bin/siso.ts",
