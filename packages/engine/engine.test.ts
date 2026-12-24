@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { onePassPlace, steps, type Step } from '../../bin/siso-check.ts';
 import { KIT_ROOT, makeTmp, put } from '../../test-support/support.ts';
-import { judge } from './judge.ts';
+import { judge } from './bin/judge.ts';
 import { differences, makePin, onePass, PIN_FILE, pointsAt, ready, sameAsPinned, SIX, sourceHash, withOnePass, type Ways } from './index.ts';
 
 const today = steps(KIT_ROOT);

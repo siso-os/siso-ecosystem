@@ -59,3 +59,13 @@ A TypeScript repo of 9,138 files, five rounds taking turns on a busy Mac mini, m
 | 4,600 made up | 3.53 | 123 MB |
 
 The tree is read, parsed and walked once, however many checks there are.
+
+A whole `ship` of Bedrock on GitHub's 4-core Linux machine, no step cached, five rounds taking turns, middle value (lowest to highest):
+
+| | on the clock | processor |
+|---|---|---|
+| today's six tools | 34.9 s (33.5 to 35.1) | 93.6 s |
+| One Pass in their place | 33.5 s (32.2 to 34.8) | 85.5 s |
+
+So it saves 8 processor seconds, and hardly anything on the clock: the steps run side by side and `old-bugs` takes most of that time.
+Two steps that have nothing to do with it were red on that machine in every round, with and without One Pass.

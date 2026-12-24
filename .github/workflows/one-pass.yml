@@ -52,7 +52,7 @@ jobs:
           cp "$RUNNER_TEMP/out/onepass" "$RUNNER_TEMP/onepass-$MACHINE"
           shasum -a 256 "$RUNNER_TEMP/onepass-$MACHINE"
       - name: Planted mistakes, against this build
-        run: node packages/engine/judge.ts "$RUNNER_TEMP/out/onepass"
+        run: node packages/engine/bin/judge.ts "$RUNNER_TEMP/out/onepass"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: onepass-${{ matrix.machine }}
