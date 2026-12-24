@@ -1,0 +1,42 @@
+namespace op
+
+fn spans_text(l: Vec<(u64, u64)>, mut o: std.bytes.Bytes) { for (a, b) in l { o.push_byte(' '); o.push_u64(a); o.push_byte(' '); o.push_u64(b) }; o.push_byte('\n') }
+
+fn gate_test_path(p: str) -> bool {
+    let parts = p.split("/")
+    for i in 0..parts.len() - 1 { if parts[i] == "test" || parts[i] == "tests" || parts[i] == "__tests__" { return true } }
+    let name = parts[parts.len() - 1].split(".")
+    name.len() > 2 && (name[name.len() - 2] == "test" || name[name.len() - 2] == "spec")
+}
+
+/// What the gates say about one code file: `rule <tab> line <tab> message` for each finding.
+fn gate_file(path: str, core: bool, x: GateRx) -> str needs { std.sys.Fs } {
+    let s = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => { return "" } }
+    let b = blanked(s, path.ends_with("x"))
+    let hits = gate_rules(path, s, b, x, core, gate_test_path(path))
+    let out = ""
+    for h in hits { out.push("${h.rule}\t${line_of(s, h.at)}\t${h.message}\n") }
+    out
+}
+
+/// gates blank <list>: each file's blanked text, for the comparison with lex.ts. gates rules <list>: the findings of each file.
+fn gate_word(a: Vec<str>) -> u8 needs { std.sys.Host, std.tasks.Tasks } fails { std.sys.IoError, Bad } {
+    let o = std.bytes.Bytes.new()
+    let files: Vec<str> = []
+    for f in std.text.from_utf8_lossy(std.sys.Fs.read(a[1])?).split("\n") { if f != "" { files.push("$f") } }
+    if a[0] == "blank" {
+        for f in files {
+            let b = blanked(std.sys.Fs.read(f)?, f.ends_with("x"))
+            o.push_str("# $f ${b.code.len()}\n")
+            o.push_bytes(b.code)
+            spans_text(b.comments, mut o)
+            spans_text(b.literals, mut o)
+        }
+    } else {
+        let x = new_gate_rx()?
+        let said = std.tasks.par_map_dynamic(files, 4) { f => gate_file(f[2..f.len()], f.starts_with("c"), x) }
+        for i in 0..files.len() { if said[i] != "" { o.push_str("# ${files[i][2..files[i].len()]}\n"); o.push_str(said[i]) } }
+    }
+    std.sys.Stdio.write_out(o)?
+    0
+}
