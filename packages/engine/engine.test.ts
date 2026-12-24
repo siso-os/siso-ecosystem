@@ -81,8 +81,8 @@ test('a changed tool stops only the word that stands in for it; a changed source
 });
 
 test('the fingerprint covers the files of every platform, and none that a build puts in place', (t) => {
-  const { repo } = small(t), blood = 'packages/engine/blood', before = sourceHash(repo);
-  put(repo, { [`${blood}/on/linux/look.blood`]: 'linux', [`${blood}/on/darwin/look.blood`]: 'mac' });
+  const { repo } = small(t), blood = 'packages/engine/blood', on = 'packages/engine/on', before = sourceHash(repo);
+  put(repo, { [`${on}/linux/look.blood`]: 'linux', [`${on}/darwin/look.blood`]: 'mac' });
   const both = sourceHash(repo);
   assert.notEqual(both, before);
   const said = ready(repo, 'linux-x64');
@@ -92,9 +92,9 @@ test('the fingerprint covers the files of every platform, and none that a build 
   assert.equal(sourceHash(repo), both, 'making them changes nothing');
   assert.equal(ready(repo, 'darwin-arm64'), `${both}-darwin`);
   assert.equal(readFileSync(join(repo, blood, 'look.blood'), 'utf8'), 'mac');
-  for (const on of ['linux', 'darwin']) {
-    appendFileSync(join(repo, blood, 'on', on, 'look.blood'), 'x');
-    assert.notEqual(sourceHash(repo), both, `a change for ${on} alone counts`);
+  for (const system of ['linux', 'darwin']) {
+    appendFileSync(join(repo, on, system, 'look.blood'), 'x');
+    assert.notEqual(sourceHash(repo), both, `a change for ${system} alone counts`);
   }
 });
 

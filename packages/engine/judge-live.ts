@@ -1,0 +1,168 @@
+#!/usr/bin/env node
+// judge-live: what the memory of a fresh build must do. Every answer it gives is held against the same program working from zero.
+//   node packages/engine/judge-live.ts <onepass> [rounds] [seed]
+// First the changes a memory could miss, one by one, on a copy of this repo; then random work and random changes for recall and keep.
+// Exit: 0 every line ok, 1 one is wrong, 2 bad usage.
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { eyesOn, type Eyes } from './live.ts';
+
+const HERE = import.meta.dirname, SECRETS = `--secrets=${join(HERE, 'gitleaks.toml')}`;
+type Say = (line: string) => void;
+interface Said { readonly code: number | null; readonly out: string; readonly err: string }
+interface Server { readonly ask: (args: readonly string[], input?: string) => Said; readonly stop: () => void; readonly kill: () => Promise<void> }
+
+/** A server in a folder of its own. The folder is short: the path of a socket may have about a hundred letters. */
+async function serve(bin: string, dir: string): Promise<Server> {
+  const env = { ...process.env, SISO_LIVE_DIR: dir }, child: ChildProcess = spawn(bin, ['live', 'serve'], { env, stdio: ['ignore', 'ignore', 'pipe'] });
+  const gone = new Promise<void>((done) => { child.once('exit', () => { done(); }); });
+  await Promise.race([gone, new Promise<void>((done) => { child.stderr?.once('data', () => { done(); }); })]);
+  const ask = (args: readonly string[], input = ''): Said => {
+    const r = spawnSync(bin, ['live', ...args], { env, input, encoding: 'utf8', timeout: 60_000, maxBuffer: 1 << 28 });
+    return { code: r.status, out: r.stdout, err: r.stderr };
+  };
+  return { ask, stop: () => { ask(['stop']); }, kill: async () => { child.kill('SIGKILL'); await gone; } };
+}
+
+/** The changes a memory could miss, in two copies of this repo. */
+export async function judgeCheck(bin: string, say: Say): Promise<boolean> {
+  const top = mkdtempSync('/tmp/sl-'), a = join(top, 'a'), b = join(top, 'b'), server = await serve(bin, join(top, 's'));
+  let ok = true, last = '';
+  const git = (cwd: string, ...args: string[]): void => {
+    const who = ['-c', 'user.name=judge', '-c', 'user.email=judge@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null'];
+    const r = spawnSync('git', [...who, ...args], { cwd, encoding: 'utf8' });
+    if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
+  };
+  /** `moves`: must the answer be another than the one before? `alone`: is there no server to answer? */
+  const same = (name: string, moves: boolean, more: readonly string[] = [], repo = a, alone = false): void => {
+    const kept = server.ask(['check', repo, SECRETS, '--time', ...more]);
+    const zero = spawnSync(bin, ['check', SECRETS, ...more], { cwd: repo, encoding: 'utf8', timeout: 60_000, maxBuffer: 1 << 28 });
+    const right = kept.code === zero.status && kept.out === zero.stdout && kept.code !== 2;
+    const served = /^(?:ok|compare) /.test(kept.err);
+    const good = right && served !== alone && (kept.out !== last) === moves;
+    const why = right ? (served === alone ? 'who answered is not who should have' : 'the plant did nothing, or too much') : 'not the answer from zero';
+    say(good ? `ok    ${name}` : `WRONG ${name}: ${why}; exit ${String(kept.code)} and ${String(zero.status)}\n${kept.err.slice(0, 400)}`);
+    ok &&= good;
+    last = kept.out;
+  };
+  try {
+    for (const d of [a, b]) {
+      git(top, 'clone', '-q', resolve(HERE, '../..'), d);
+      git(d, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+    }
+    const file = 'packages/contract/brand.ts', at = join(a, file), text = readFileSync(at, 'utf8'), plant = 'try { x(); } catch {}', blank = ' '.repeat(plant.length);
+    last = 'nothing asked yet';
+    same('the first question', true);
+    same('asked again', false);
+    writeFileSync(at, `${plant}\n${text}`);
+    same('a line more', true);
+    const { atime, mtime } = statSync(at);
+    writeFileSync(at, `${blank}\n${text}`);
+    utimesSync(at, atime, mtime);
+    same('the same size, and the old time put back', true);
+    writeFileSync(at, `${plant}\n${text}`);
+    same('and once more at once', true);
+    same('the other copy does not have it', true, [], b);
+    same('the first still has it', true);
+    writeFileSync(at, text);
+    writeFileSync(join(a, 'packages/contract/more.ts'), `${plant}\n`);
+    same('a new file', true);
+    renameSync(join(a, 'packages/contract/more.ts'), join(a, 'packages/contract/moved.ts'));
+    same('a new name', true);
+    rmSync(join(a, 'packages/contract/moved.ts'));
+    same('gone', true);
+    const budget = join(a, 'shape-budget.json'), was = readFileSync(budget, 'utf8');
+    writeFileSync(budget, was.replace(/"lineLength": \d+/, '"lineLength": 60'));
+    same('another line length', true);
+    writeFileSync(budget, was);
+    same('the old line length', true);
+    appendFileSync(at, 'export const p = () => Date.now();\n');
+    same('a clock in a file that is no prompt', false);
+    same('the same file named as a prompt', true, [file]);
+    same('and not named', true);
+    const rule = join(a, 'packages/lint/ast-grep/rules/ban-empty-catch.yml'), said = readFileSync(rule, 'utf8');
+    writeFileSync(at, `${plant}\n${text}`);
+    same('a finding for a rule', true);
+    writeFileSync(rule, said.replace(/^ignores:$/m, `ignores:\n  - "${file}"`));
+    same('the rule lets the file off', true);
+    await server.kill();
+    same('the server is dead', false, [], a, true);
+  } finally {
+    server.stop();
+    rmSync(top, { recursive: true, force: true });
+  }
+  return ok;
+}
+
+/** Made-up work on a small tree in two copies: what it reads depends on what it read before. Every answer given again is worked out too. */
+export async function judgeRecall(bin: string, say: Say, rounds: number, seed: number): Promise<boolean> {
+  const top = mkdtempSync('/tmp/sl-'), server = await serve(bin, join(top, 's'));
+  const roots = [join(top, 'a'), join(top, 'b')] as const, names = ['one', 'two', 'three', 'li nk', 'é'];
+  const random = (from: number) => {
+    let s = from >>> 0;
+    return (n: number): number => { s = (Math.imul(s, 1_103_515_245) + 12_345) >>> 0; return (s >>> 8) % n; };
+  };
+  const rnd = random(seed), dirs = ['.', 'x', 'y', 'x/z'], paths = dirs.flatMap((d) => names.map((n) => (d === '.' ? n : `${d}/${n}`)));
+  const pick = (list: readonly string[], n = rnd): string => list[n(list.length)] ?? '.', root = (): string => roots[rnd(2) === 0 ? 0 : 1];
+  const work = (eyes: Eyes, q: number): string => {
+    let n = random(q), out = `q${q}`;
+    for (let i = 0; i < 2 + (q % 5); i++) {
+      const p = pick(paths, n);
+      if (!eyes.there(p)) { out += `|no ${p}`; continue; }
+      const text = eyes.bytes(p).toString();
+      out += `|${p}=${text}`;
+      n = random(q * 31 + i + text.length * 7 + (text.codePointAt(1) ?? 0));
+    }
+    return q % 2 === 0 ? out : `${out}\n\n${eyes.names(pick(dirs, n)).join()}`;
+  };
+  const mayFail = (f: () => void): void => {
+    try { f(); } catch (e) { if (!/ENOENT|ELOOP|EEXIST|ENOTDIR|EISDIR|EINVAL|ENOTEMPTY/.test(String(e))) throw e; }
+  };
+  const change = (d: string): void => {
+    const p = join(d, pick(paths)), k = rnd(9), text = `v${rnd(3)}`;
+    if (k < 3) writeFileSync(p, text); // the size it had, often within the same moment
+    else if (k === 3) { const { atime, mtime } = statSync(p); writeFileSync(p, text); utimesSync(p, atime, mtime); }
+    else if (k === 4) rmSync(p, { force: true });
+    else if (k === 5) renameSync(p, join(d, pick(paths)));
+    else if (k === 6) { rmSync(p, { force: true }); symlinkSync(join(root(), pick(paths)), p); }
+    else if (k === 7) {
+      for (const [from, to] of [['x', 'w'], ['y', 'x'], ['w', 'y']] as const) renameSync(join(d, from), join(d, to));
+      mkdirSync(join(d, 'x/z'), { recursive: true });
+    }
+    else writeFileSync(join(d, pick(dirs), `extra${rnd(3)}`), '');
+  };
+  let asked = 0, held = 0, wrong = 0;
+  try {
+    for (const d of roots) {
+      for (const x of dirs) mkdirSync(join(d, x), { recursive: true });
+      for (const p of paths) writeFileSync(join(d, p), 'v0');
+    }
+    for (let r = 0; r < rounds && wrong === 0; r++) {
+      mayFail(() => { change(root()); });
+      for (let i = 0; i < 3; i++) {
+        const d = root(), q = rnd(12), about = `judge ${q}`, got = server.ask(['recall', d, about]), { eyes, saw } = eyesOn(d);
+        let now: string | null = null;
+        mayFail(() => { now = work(eyes, q); });
+        asked++;
+        if (got.code === 0 || got.code === 4) { held++; if (got.out !== now) { wrong++; say(`WRONG recall, round ${r}: kept ${got.out}\nnow ${String(now)}`); } }
+        else if (got.code !== 3 || got.err.startsWith('no server')) { wrong++; say(`WRONG recall, round ${r}: exit ${String(got.code)} ${got.err}`); }
+        else if (now !== null && server.ask(['keep', about], `${saw.join('\n')}\n\n${String(now)}`).code !== 0) { wrong++; say(`WRONG keep, round ${r}`); }
+      }
+    }
+  } finally {
+    server.stop();
+    rmSync(top, { recursive: true, force: true });
+  }
+  const ok = wrong === 0 && held > 0;
+  say(`${ok ? 'ok   ' : 'WRONG'} recall: ${asked} questions, ${held} answered from the memory, ${wrong} wrong (seed ${seed})`);
+  return ok;
+}
+
+if (import.meta.main) {
+  const [bin, rounds = '300', seed = '1'] = process.argv.slice(2), say: Say = (line) => { process.stdout.write(`${line}\n`); };
+  if (bin === undefined) { process.stderr.write('usage: judge-live.ts <onepass> [rounds] [seed]\n'); process.exitCode = 2; } else {
+    const program = resolve(bin), checked = await judgeCheck(program, say), recalled = await judgeRecall(program, say, Number(rounds), Number(seed));
+    process.exitCode = checked && recalled ? 0 : 1;
+  }
+}

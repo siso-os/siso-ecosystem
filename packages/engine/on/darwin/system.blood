@@ -1,0 +1,67 @@
+namespace op
+
+// macOS: a whole folder in one kernel call, with every entry's size, both times and inode.
+
+@repr(C) @derive(Copy)
+struct AttrList { count: u16, zero: u16, common: u32, vol: u32, dir: u32, file: u32, fork: u32 }
+
+pub shareable extern service System {
+    fn getattrlistbulk(dir: i32, mut want: AttrList, mut buf: [u8], options: u64) -> i32 fails { std.os.Errno } = "getattrlistbulk";
+    fn setsockopt(fd: i32, level: i32, name: i32, value: [u8]) -> i32 fails { std.os.Errno } = "setsockopt";
+    fn chdir(path: std.ffi.CStr) -> i32 fails { std.os.Errno } = "chdir";
+}
+
+const A_NAME: u32 = 0x1
+const A_TYPE: u32 = 0x8
+const A_MOD: u32 = 0x400
+const A_CHG: u32 = 0x800
+const A_ID: u32 = 0x2000000
+const A_ERR: u32 = 0x20000000
+const A_RET: u32 = 0x80000000
+const A_LEN: u32 = 0x200
+
+const CHUNK: u64 = 65536
+
+/// Everything in one folder, in the kernel's order.
+fn list_dir(path: str) -> Vec<Seen> needs { std.sys.Fs, std.os.Libc, System } fails { std.os.Errno } {
+    let d = std.os.DirFd.open_dir(path)?
+    defer std.os.DirFd.close_quiet(move d)
+    let out: Vec<Seen> = []
+    let b = std.bytes.Bytes.zeroed(CHUNK)
+    let want = AttrList { count: 5, zero: 0, common: A_RET | A_NAME | A_TYPE | A_MOD | A_CHG | A_ID | A_ERR, vol: 0, dir: 0, file: A_LEN, fork: 0 }
+    while true {
+        let n = System.getattrlistbulk(d.borrow_dir().raw_fd(), mut want, mut b.slice_mut(0, CHUNK), 1)?
+        if n <= 0 { break }
+        let raw: [u8] = b
+        let at: u64 = 0
+        for _ in 0..n.to_u64() {
+            let end = at + std.bytes.load_u32_le(raw, at).to_u64()
+            let got = std.bytes.load_u32_le(raw, at + 4)
+            let file = std.bytes.load_u32_le(raw, at + 16)
+            let q = at + 24
+            if got & A_ERR != 0 { let e = std.bytes.load_u32_le(raw, q); if e != 0 { fail std.os.Errno { code: e.to_i32() } }; q += 4 }
+            if got & (A_NAME | A_TYPE | A_MOD | A_CHG | A_ID) != A_NAME | A_TYPE | A_MOD | A_CHG | A_ID { fail std.os.Errno { code: 22 } }
+            let from = q + std.bytes.load_u32_le(raw, q).to_u64()
+            let len = std.bytes.load_u32_le(raw, q + 4).to_u64() - 1
+            q += 8
+            let kind = std.bytes.load_u32_le(raw, q).to_u8()
+            q += 4
+            let mtime = std.bytes.load_u64_le(raw, q) * 1000000000 + std.bytes.load_u64_le(raw, q + 8)
+            q += 16
+            let ctime = std.bytes.load_u64_le(raw, q) * 1000000000 + std.bytes.load_u64_le(raw, q + 8)
+            q += 16
+            let ino = std.bytes.load_u64_le(raw, q)
+            q += 8
+            let size: u64 = if file & A_LEN != 0 { std.bytes.load_u64_le(raw, q) } else { 0 }
+            // a name that is not UTF-8 is not listed by the file system the checks use either
+            let name = std.bytes.to_str(raw[from..from + len]) ?? ""
+            if name != "" { out.push(Seen { name, kind, ino, size, mtime, ctime }) }
+            at = end
+        }
+    }
+    out
+}
+
+/// The numbers setsockopt knows on this system: the level, and the two limits on waiting.
+const SOCKET: i32 = 0xffff
+const WAITS: [i32; 2] = [0x1005, 0x1006]

@@ -46,9 +46,10 @@ function hashOf(repo: string, files: readonly string[], more: readonly string[] 
   return h.digest('hex');
 }
 
-/** Files that only one kind of machine compiles wait in blood/on/<platform>/ and are put beside the others for a build. */
+/** Files that only one kind of machine compiles wait in on/<platform>/ (Blood reads every folder below its
+ * package, so not in blood/) and are put beside the others for a build. */
 const BLOOD = `${HOME}/blood`, PLATFORMS = ['darwin', 'linux'], STAMP = 'version.blood';
-const ofPlatform = (repo: string, on: string): string[] => under(repo, `${BLOOD}/on/${on}`, /\.blood$/);
+const ofPlatform = (repo: string, on: string): string[] => under(repo, `${HOME}/on/${on}`, /\.blood$/);
 
 /** The fingerprint of what the binaries are built from: every machine's files, and nothing that `ready` makes. */
 export function sourceHash(repo: string): string {

@@ -1,0 +1,324 @@
+namespace op
+
+// The server and its client. The client is never worse off than without the server: no server, a slow one, one that dies, or one
+// that cannot read this checkout all mean the same, namely that the client does the work itself with the same code.
+
+const LIMIT: u64 = 300000000
+/// One question in this many is also answered from zero by the client that asked it.
+const EVERY: u64 = 50
+/// What the client waits for an answer, in seconds, before it does the work itself.
+const PATIENCE: u64 = 60
+
+fn nap(ms: u64) needs { std.tasks.Tasks } { try { std.tasks.sleep(std.time.Duration { ns: (ms * 1000000).to_i64() })? } catch { std.tasks.Cancelled { .. } => {} } }
+
+fn give_up_after(fd: std.os.Fd, seconds: u64) needs { System } fails { std.sys.IoError } {
+    let v = std.bytes.Bytes.new()
+    v.push_u64_le(seconds)
+    v.push_u64_le(0)
+    for name in WAITS { try { let _ = System.setsockopt(fd.borrow().raw_fd(), SOCKET, name, v)? } catch { std.os.Errno { code } => { fail std.sys.io_of(code, "socket") } } }
+}
+
+/// A message: its length, then its parts, each with its own length.
+fn send_parts(fd: std.os.Fd, parts: Vec<Vec<u8>>) needs { std.sys.Net } fails { std.sys.IoError } {
+    let b = std.bytes.Bytes.new()
+    let n: u64 = 0
+    for p in parts { n += p.len() + 4 }
+    b.push_u32_le(n.to_u32())
+    for p in parts { b.push_u32_le(p.len().to_u32()); b.push_bytes(p) }
+    std.sys.Net.send(fd, b)?
+}
+
+/// .None when the other side went away or sent something that is not a message.
+fn recv_parts(fd: std.os.Fd, most: u64) -> Option<Vec<Vec<u8>>> needs { std.sys.Net } fails { std.sys.IoError } {
+    let b = std.bytes.Bytes.new()
+    let want: u64 = 4
+    while b.len() < want {
+        if std.sys.Net.recv_upto(fd, mut b, if want == 4 { 4 - b.len() } else { want - b.len() })? == 0 { return .None }
+        if b.len() == 4 && want == 4 { want = 4 + std.bytes.load_u32_le(b, 0).to_u64(); if want > most { return .None } }
+    }
+    let out: Vec<Vec<u8>> = []
+    let i: u64 = 4
+    let d: [u8] = b
+    while i < want {
+        if i + 4 > want { return .None }
+        let n = std.bytes.load_u32_le(d, i).to_u64()
+        if i + 4 + n > want { return .None }
+        out.push(d[i + 4..i + 4 + n].to_vec())
+        i += 4 + n
+    }
+    .Some(move out)
+}
+
+fn as_text(d: Vec<u8>) -> str { std.text.from_utf8_lossy(d) }
+fn bytes(s: str) -> Vec<u8> { std.bytes.of_str(s) }
+
+/// The folder only this user can open; made if it is not there.
+fn live_dir() -> str needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError, Bad } {
+    let d = std.sys.Env.var("SISO_LIVE_DIR") ?? "${std.sys.Env.var("HOME") ?? { fail Bad { why: "no HOME" } }}/.siso-live"
+    if !std.sys.Fs.exists(d)? { std.sys.Fs.create_dir_mode(d, 448)? }
+    let s = std.sys.Fs.stat(d)?
+    if s.kind != std.sys.FileKind.Dir || s.mode & 63 != 0 { fail Bad { why: "$d can be opened by others" } }
+    d
+}
+
+/// Another program version has another socket, so a client never talks to a server that checks differently.
+fn socket_path(d: str) -> str { "$d/${PROGRAM[0..16]}.sock" }
+
+fn mine(fd: std.os.Fd, me: u32) -> bool needs { std.sys.Unix } { try { std.sys.Unix.peer(fd)?.uid() == me } catch { std.sys.IoError { .. } => false } }
+
+// ---------- server ----------
+
+pub struct Tally { asked: u64, differed: u64, broken: u64, last: u64 }
+
+fn drop_tally(move t: Tally) {}
+
+fn log_line(d: str, s: str) needs { std.sys.Fs, std.sys.Clock } {
+    try {
+        let f = std.sys.Fs.open("$d/log", std.sys.OpenHow.Append)?
+        defer std.sys.close_quiet(move f)
+        std.sys.Fs.write_all(f, bytes("${wall() / 1000000000} $s\n"))?
+    } catch { std.sys.IoError { .. } => {} }
+}
+
+/// Answers one client. False when the server was asked to stop.
+fn serve_one(fd: std.os.Fd, m: std.sync.Mutex<Memory>, a: std.sync.Mutex<Recall>, tally: std.sync.Mutex<Tally>, d: str, me: u32, home: str) -> bool needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Net, std.sys.Unix, std.os.Libc, System, std.tasks.Tasks } fails { std.sys.IoError } {
+    give_up_after(fd, 5)?
+    if !mine(fd, me) { return true }
+    let p = recv_parts(fd, 40000000)? ?? { return true }
+    if p.len() < 2 || as_text(p[0]) != PROGRAM { send_parts(fd, [bytes("other")])?; return true }
+    let verb = as_text(p[1])
+    if verb == "stop" { send_parts(fd, [bytes("ok")])?; return false }
+    if verb == "status" {
+        let (c, f, b) = m.with { mut x => (x.checkouts.len(), x.facts.len(), weight(x)) }
+        let (n, z, k) = tally.with { mut t => (t.asked, t.differed, t.broken) }
+        send_parts(fd, [bytes("ok"), bytes("$n questions, $k handed back, $z different; $c checkouts, $f facts, about ${b / 1000000} MB\n")])?
+        return true
+    }
+    if verb == "differs" && p.len() > 3 {
+        // somebody's answer from zero was another: nothing kept is believed any more
+        tally.with { mut t => { t.differed += 1 } }
+        m.with { mut x => forget(mut x) }
+        forget_recall(a)
+        log_line(d, "DIFFERENT ${as_text(p[2])}: ${as_text(p[3])}")
+        send_parts(fd, [bytes("ok")])?
+        return true
+    }
+    if verb == "recall" && p.len() == 4 {
+        let n = tally.with { mut t => { t.asked += 1; t.last = wall(); t.asked } }
+        let (got, why) = recall(a, as_text(p[2]), as_text(p[3]))
+        if got is .Some(x) { send_parts(fd, [bytes(if n % EVERY == 0 { "compare" } else { "ok" }), x.clone()])? } else { send_parts(fd, [bytes("no"), bytes(why)])? }
+        return true
+    }
+    if verb == "keep" && p.len() == 5 {
+        send_parts(fd, [bytes(if keep(a, as_text(p[2]), as_text(p[3]), p[4]) { "ok" } else { "no" })])?
+        return true
+    }
+    if verb != "check" || p.len() < 8 { send_parts(fd, [bytes("other")])?; return true }
+    let q = Request { root: as_text(p[2]), secrets: as_text(p[3]), dir: as_text(p[4]), own: as_text(p[7]) == "own", day: as_text(p[5]), extra: [], home: home.clone() }
+    let again = as_text(p[6]) == "again"
+    for i in 8..p.len() { q.extra.push(as_text(p[i])) }
+    let n = tally.with { mut t => { if !again { t.asked += 1 }; t.last = wall(); t.asked } }
+    let r: Option<Reply> = try { .Some(ask(m, q, LIMIT)?) } catch { Bad { .. } | std.sys.IoError { .. } => .None }
+    if r is .Some(x) { send_parts(fd, [bytes(if !again && n % EVERY == 0 { "compare" } else { "ok" }), [x.code], x.out.clone(), bytes(show_cost(x.cost))])? }
+    else { tally.with { mut t => { t.broken += 1 } }; send_parts(fd, [bytes("yourself")])? }
+    true
+}
+
+fn show_cost(c: Cost) -> str { "look ${c.us[5]} walk ${c.us[0]} rules ${c.us[1]} stamps ${c.us[2]} files ${c.us[3]} answer ${c.us[4]} us; walked ${c.walked} from index ${c.indexed} read ${c.read} parsed ${c.parsed} joined ${c.joined}" }
+
+fn acceptor(listener: std.os.Fd, m: std.sync.Mutex<Memory>, a: std.sync.Mutex<Recall>, tally: std.sync.Mutex<Tally>, d: str, me: u32, home: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Net, std.sys.Unix, std.os.Libc, System, std.tasks.Tasks } {
+    while true {
+        let go = try {
+            let fd = std.sys.Unix.accept(listener)?
+            defer std.sys.close_quiet(move fd)
+            serve_one(fd, m, a, tally, d, me, home)?
+        } catch { std.sys.IoError { .. } => { nap(1); true } }
+        if !go { end_server(d, "asked to stop") }
+    }
+}
+
+fn end_server(d: str, why: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Net, std.sys.Unix } {
+    log_line(d, "ends: $why")
+    std.sys.Fs.remove(socket_path(d)) ?? {}
+    std.sys.Process.exit(0)
+}
+
+/// Ends the server when its own file changed or nobody asked for half an hour.
+fn watch_self(tally: std.sync.Mutex<Tally>, d: str, own: str, was: Option<Stamp>) needs { std.sys.Host, std.tasks.Tasks } {
+    while true {
+        nap(500)
+        if stamp_at(own) != was { nap(2000); end_server(d, "its program changed") }
+        if tally.with({ mut t => t.last }) + 1800000000000 < wall() { end_server(d, "nobody asked for half an hour") }
+    }
+}
+
+pub fn serve_live() -> u8 needs { std.sys.Host, std.os.Libc, System, std.tasks.Tasks } fails { std.sys.IoError, Bad } {
+    let d = live_dir()?
+    // one server a version: the lock is held as long as the process lives, however it ends
+    let lock = std.sys.Fs.open("${socket_path(d)}.lock", std.sys.OpenHow.Append)?
+    defer std.sys.close_quiet(move lock)
+    let free = try { std.sys.Fs.lock(lock, std.os.FlockMode.ExclusiveNonBlocking)?; true } catch { std.sys.IoError { .. } => false }
+    if !free { std.sys.Stdio.eprintln("already running"); return 0 }
+    let at = socket_path(d)
+    if std.sys.Fs.exists(at)? { std.sys.Fs.remove(at)? }
+    let listener = std.sys.Unix.listen_with_mode(at, 128, 384)?
+    defer std.sys.close_quiet(move listener)
+    let own = try { std.os.self_path()? } catch { std.os.Errno { .. } => { fail Bad { why: "cannot find my own program" } } }
+    let was = stamp_at(own)
+    let m = std.sync.Mutex.new(new_memory())
+    defer drop_memory(std.sync.Mutex.into_inner(move m))
+    let a = std.sync.Mutex.new(new_recall())
+    defer drop_recall(std.sync.Mutex.into_inner(move a))
+    let tally = std.sync.Mutex.new(Tally { asked: 0, differed: 0, broken: 0, last: wall() })
+    defer drop_tally(std.sync.Mutex.into_inner(move tally))
+    log_line(d, "starts ${PROGRAM[0..16]}")
+    std.sys.Stdio.eprintln("ready")
+    let home = std.sys.Env.var("HOME") ?? ""
+    let me = std.os.current_euid() ?? { fail Bad { why: "no user" } }
+    scope {
+        let hands = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
+        for _ in 0..12 { hands.push_linear(fork { acceptor(listener, m, a, tally, d, me, home) }) }
+        watch_self(tally, d, own, was)
+        hands.drain_with { move t => std.tasks.Task.join_ok(move t) }
+    }
+    0
+}
+
+// ---------- client ----------
+
+/// The work done here, from zero.
+fn from_zero(q: Request) -> (u8, Vec<u8>) needs { std.sys.Host, std.tasks.Tasks } fails { std.sys.IoError, Bad } {
+    let s = open_repo(q.extra.clone(), q.day.clone(), false, Want { secrets: q.secrets.clone(), dir: q.dir.clone(), own: q.own })?
+    whole(mut s, 31)?
+    let l = report(s)
+    let o = std.bytes.Bytes.new()
+    for x in l { o.push_str(x) }
+    (if l.len() > 0 { 1 } else { 0 }, std.bytes.Bytes.into_vec(move o))
+}
+
+/// One message to the server and its answer, .None when there is no server or it does not answer as it should.
+fn tell(parts: Vec<Vec<u8>>) -> Option<Vec<Vec<u8>>> needs { std.sys.Host, System } {
+    try {
+        let fd = std.sys.Unix.connect(socket_path(live_dir()?))?
+        defer std.sys.close_quiet(move fd)
+        if !mine(fd, std.os.current_euid() ?? { return .None }) { return .None }
+        give_up_after(fd, PATIENCE)?
+        send_parts(fd, parts)?
+        recv_parts(fd, 1000000000)?
+    } catch { std.sys.IoError { .. } | Bad { .. } => .None }
+}
+
+fn question(q: Request, how: str) -> Option<(str, u8, Vec<u8>, str)> needs { std.sys.Host, System } {
+    let p: Vec<Vec<u8>> = [bytes(PROGRAM), bytes("check"), bytes(q.root), bytes(q.secrets), bytes(q.dir), bytes(q.day), bytes(how), bytes(if q.own { "own" } else { "" })]
+    for e in q.extra { p.push(bytes(e)) }
+    let a = tell(p) ?? { return .None }
+    if a.len() < 4 || a[1].len() != 1 { return .None }
+    .Some((as_text(a[0]), a[1][0], a[2].clone(), as_text(a[3])))
+}
+
+/// `check [folder]`: what One Pass prints for that folder, from the server when there is one. The process is in the folder already.
+pub fn check_live(q: Request, timed: bool) -> u8 needs { std.sys.Host, System, std.tasks.Tasks } fails { std.sys.IoError, Bad } {
+    // git's own settings in the environment would not reach the server
+    let odd = false
+    for n in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_NAMESPACE", "SISO_LIVE_OFF"] { if std.sys.Env.var(n) is .Some(_) { odd = true } }
+    let a: Option<(str, u8, Vec<u8>, str)> = if odd { .None } else { question(q, "") }
+    if a is .Some((how, code, out, cost)) {
+        if timed { std.sys.Stdio.eprintln("$how $cost") }
+        if how == "compare" {
+            let (c, o) = from_zero(q)?
+            if c != code || o != out {
+                // the files may have changed in between: only a server that says the old thing again, and still not this, is wrong
+                let b = question(q, "again")
+                let (c2, o2) = from_zero(q)?
+                if b is .Some((_, code2, out2, _)) { if (code2 != c2 || out2 != o2) && c == c2 && o == o2 {
+                    std.sys.Stdio.eprintln("siso-live: the kept answer was different from the one made from zero; this is the one from zero")
+                    let _ = tell([bytes(PROGRAM), bytes("differs"), bytes(q.root), bytes(first_difference(o2, out2))])
+                } }
+                std.sys.Stdio.write_out(o2)?
+                return c2
+            }
+        }
+        std.sys.Stdio.write_out(out)?
+        return code
+    }
+    if timed { std.sys.Stdio.eprintln("no answer from a server: done here") }
+    let (c, o) = from_zero(q)?
+    std.sys.Stdio.write_out(o)?
+    c
+}
+
+fn first_difference(zero: Vec<u8>, kept: Vec<u8>) -> str {
+    let a = as_text(zero).split("\n")
+    let b = as_text(kept).split("\n")
+    for i in 0..a.len() { if i >= b.len() || a[i] != b[i] { return "line ${i + 1}, from zero: ${a[i]} | kept: ${if i < b.len() { b[i].clone() } else { "nothing" }}" } }
+    "the kept answer has ${b.len()} lines, from zero ${a.len()}"
+}
+
+/// This process moves into the folder it was asked about.
+pub fn go_to(p: str) needs { System, std.sys.Fs } fails { std.sys.IoError } {
+    let full = std.sys.Fs.resolve(p)?
+    try { provide { std.mem.Arena } { let _ = System.chdir(std.ffi.CStr.from_str(full)?)? } } catch { std.os.Errno { code } => { fail std.sys.io_of(code, p) }, std.Malformed { .. } => { fail std.sys.io_of(22, p) } }
+}
+
+/// `recall <root> <question>`: 0 and the answer when it still holds; 4 and the answer when it does but the asker should work it out as
+/// well and compare (one time in fifty); 3 and why on the error stream when the asker has to do the work.
+pub fn recall_here(root: str, about: str) -> u8 needs { std.sys.Host, System } fails { std.sys.IoError } {
+    let r: Option<Vec<Vec<u8>>> = if std.sys.Env.var("SISO_LIVE_OFF") is .Some(_) { .None } else { tell([bytes(PROGRAM), bytes("recall"), bytes(root), bytes(about)]) }
+    if r is .Some(x) { if x.len() == 2 {
+        let how = as_text(x[0])
+        if how == "ok" || how == "compare" { std.sys.Stdio.write_out(x[1])?; return if how == "ok" { 0 } else { 4 } }
+        std.sys.Stdio.eprintln(as_text(x[1]))
+        return 3
+    } }
+    std.sys.Stdio.eprintln("no server")
+    3
+}
+
+/// `keep <question>`: what was seen on the input, a line each, an empty line, then the answer. 0 when it is held, 3 when not.
+pub fn keep_here(about: str) -> u8 needs { std.sys.Host, System } fails { std.sys.IoError } {
+    let b = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut b)? > 0 {}
+    let raw: [u8] = b
+    let end = raw.len()
+    let i: u64 = 0
+    while i < raw.len() { if raw[i] == 10 && (i == 0 || raw[i - 1] == 10) { end = i; break }; i += 1 }
+    if end == raw.len() || std.sys.Env.var("SISO_LIVE_OFF") is .Some(_) { return 3 }
+    let r = tell([bytes(PROGRAM), bytes("keep"), bytes(about), raw[0..end].to_vec(), raw[end + 1..raw.len()].to_vec()]) ?? { return 3 }
+    if r.len() > 0 && as_text(r[0]) == "ok" { 0 } else { 3 }
+}
+
+fn is_dir(p: str) -> bool needs { std.sys.Fs } { try { std.sys.Fs.stat(p)?.kind == std.sys.FileKind.Dir } catch { std.sys.IoError { .. } => false } }
+
+/// `live <word> ...`: the memory of this machine.
+pub fn live(a: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc, System, std.tasks.Tasks } fails { std.sys.IoError, Bad } {
+    let verb = if a.len() > 0 { a[0].clone() } else { "" }
+    if verb == "serve" { return serve_live()? }
+    if verb == "stop" || verb == "status" {
+        let r = tell([bytes(PROGRAM), bytes(verb)]) ?? { std.sys.Stdio.eprintln("no server"); return 1 }
+        if r.len() > 1 { std.sys.Stdio.write_out(r[1])? }
+        return 0
+    }
+    if verb == "recall" && a.len() == 3 { return recall_here(std.sys.Fs.resolve(a[1])?, a[2])? }
+    if verb == "keep" && a.len() == 2 { return keep_here(a[1])? }
+    // an answer given again was not the one worked out: nothing kept is believed any more
+    if verb == "differs" && a.len() == 3 { return if tell([bytes(PROGRAM), bytes(verb), bytes(a[1]), bytes(a[2])]) is .Some(_) { 0 } else { 3 } }
+    if verb == "check" {
+        let q = Request { root: "", secrets: "", dir: "", own: false, day: today(), extra: [], home: std.sys.Env.var("HOME") ?? "" }
+        let timed = false
+        let first = true
+        let here = std.sys.Fs.resolve(".")?
+        for i in 1..a.len() {
+            if a[i] == "--time" { timed = true }
+            else if a[i].starts_with("--secrets=") { q.secrets = std.path.join(here, a[i].replace("--secrets=", "")) }
+            else if a[i].starts_with("--rules=") { q.dir = std.path.join(here, a[i].replace("--rules=", "")) }
+            else if a[i].starts_with("--checks=") { q.dir = std.path.join(here, a[i].replace("--checks=", "")); q.own = true }
+            else if a[i].starts_with("--day=") { q.day = a[i].replace("--day=", "") }
+            else if first && is_dir(a[i]) { first = false; go_to(a[i])? }
+            else { first = false; q.extra.push(a[i].clone()) }
+        }
+        q.root = std.sys.Fs.resolve(".")?
+        return check_live(q, timed)?
+    }
+    std.sys.Stdio.eprintln("live check [folder] [One Pass's own words] | recall <root> <question> | keep <question> | differs <question> <how> | serve | status | stop")
+    2
+}
