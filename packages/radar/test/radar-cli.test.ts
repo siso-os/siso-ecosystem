@@ -10,7 +10,6 @@ import { checkRadar, loadRadar } from '../src/registry.ts';
 import { parseJson, field, readJsonFile } from '../../contract/contract.api.ts';
 import { main } from '../src/cli.ts';
 import { timeCommand, type Runner } from '../src/run.ts';
-import { separation } from '../src/stats.ts';
 import { makeTmp, runTs } from '../../../test-support/support.ts';
 
 const RADAR = join(dirname(fileURLToPath(import.meta.url)), '..');
