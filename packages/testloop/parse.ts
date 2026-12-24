@@ -91,7 +91,7 @@ export function parseMemory(v: unknown): Memory {
 
 /** One line of the reporter's NDJSON (reporter.ts). `file` is absolute, or '' when node did not attach one. */
 export interface TestEvent {
-  readonly t: 'pass' | 'fail' | 'out'; readonly file: string; readonly name: string; readonly nesting: number;
+  readonly t: 'pass' | 'fail' | 'out' | 'end'; readonly file: string; readonly name: string; readonly nesting: number;
   readonly suite: boolean; readonly ms: number; readonly skip: boolean; readonly todo: boolean; readonly msg: string;
 }
 export function parseEvents(ndjson: string): TestEvent[] {
@@ -100,7 +100,7 @@ export function parseEvents(ndjson: string): TestEvent[] {
     const v = line ? parseJsonText(line) : null;
     if (!isObj(v)) continue;
     const t = v['t'];
-    if (t !== 'pass' && t !== 'fail' && t !== 'out') continue;
+    if (t !== 'pass' && t !== 'fail' && t !== 'out' && t !== 'end') continue;
     out.push({ t, file: str(v['file']), name: str(v['name']), nesting: num(v['nesting']), suite: v['suite'] === true, ms: num(v['ms']), skip: v['skip'] === true, todo: v['todo'] === true, msg: str(v['msg']) });
   }
   return out;
