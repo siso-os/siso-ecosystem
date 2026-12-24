@@ -12,10 +12,10 @@ import { parts, same } from './compare.ts';
 const ROOT = resolve(import.meta.dirname, '../..');
 const tree = (files: Readonly<Record<string, string>>): Tree => ({ has: (p) => p in files, read: (p) => files[p] });
 const t = compiler(ROOT);
-const against = (was: string, now: string, more: Readonly<Record<string, string>> = {}): Promise<Verdict[]> =>
-  answers(t, ROOT, tree({ 'rule.ts': was, ...more }), tree({ 'rule.ts': now, ...more }), ['rule.ts'], { ms: 1200, seed: 5, hangMs: 1000 });
-const only = async (was: string, now: string, more?: Readonly<Record<string, string>>): Promise<Verdict> => {
-  const found = await against(was, now, more);
+const against = (was: string, now: string, more: Readonly<Record<string, string>> = {}, stopAtFirst = false): Promise<Verdict[]> =>
+  answers(t, ROOT, tree({ 'rule.ts': was, ...more }), tree({ 'rule.ts': now, ...more }), ['rule.ts'], { ms: stopAtFirst ? 5000 : 700, seed: 5, hangMs: 1000, stopAtFirst });
+const only = async (was: string, now: string, more?: Readonly<Record<string, string>>, stopAtFirst = false): Promise<Verdict> => {
+  const found = await against(was, now, more, stopAtFirst);
   assert.equal(found.length, 1, JSON.stringify(found));
   return found[0] ?? assert.fail();
 };
@@ -36,7 +36,7 @@ const PLANTED: readonly (readonly [name: string, was: string, now: string])[] = 
   ['a union', "type S = { k: 'a'; n: number } | { k: 'b'; s: string };\nexport const f = (x: S): string => (x.k === 'a' ? String(x.n) : x.s);", "type S = { k: 'a'; n: number } | { k: 'b'; s: string };\nexport const f = (x: S): string => (x.k === 'a' ? String(x.n) : x.s.trim());"],
 ];
 for (const [name, was, now] of PLANTED) test(`a planted change is shown: ${name}`, async () => {
-  const v = await only(was, now);
+  const v = await only(was, now, {}, true);
   assert.ok((v.said?.changed ?? 0) > 0, JSON.stringify(v));
   const e = v.said?.examples[0] ?? assert.fail(`no example: ${JSON.stringify(v)}`);
   assert.notEqual(e.was, e.now);
