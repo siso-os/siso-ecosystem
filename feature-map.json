@@ -1069,7 +1069,7 @@
         "packages/hear-users/hear-users.ts",
         "packages/hear-users/hear-users.test.ts"
       ],
-      "verifier": "node --test packages/kit/adopt.test.ts",
+      "verifier": "node --test packages/kit/adopt.test.ts packages/kit/adopt-merge.test.ts packages/kit/adopt-hooks.test.ts",
       "planted": [
         "M-V310-ADOPT-SHIPS-TEST",
         "M-V310-ADOPT-NAMES-TEST",

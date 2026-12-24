@@ -9,7 +9,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { isRecord, parseJson, writeFileWhole } from '../contract/contract.api.ts';
 
 export interface OnePassStep { readonly name: string; readonly cmd: readonly string[] }
@@ -115,6 +115,10 @@ export interface Ways {
   readonly env?: NodeJS.ProcessEnv;
 }
 
+const hasBytes = (bin: string, want: string): boolean => existsSync(bin) && sha(readFileSync(bin)) === want;
+/** Where the kit carries its own copy, so whoever has the kit installed needs no network for it. */
+const inKit = (repo: string, want: string): string => join(repo, 'node_modules/.cache/siso-one-pass', want, 'onepass');
+
 /**
  * The binary for this tree on this machine, or why there is none. `today` is what `check` stands in for; a caller that asks for another of
  * its words (`try`, `live`) passes null, because a change to those tools says nothing about them.
@@ -127,9 +131,9 @@ export async function onePass(repo: string, today: readonly OnePassStep[] | null
   if (today && twinsHash(repo, today) !== pin.twins) return no('a tool it stands in for changed since it was last compared with it', true);
   const machine = ways.machine ?? `${process.platform}-${process.arch}`, want = pin.binaries[machine];
   if (want === undefined) return no(`there is no build for ${machine}`, true);
-  const dir = join(ways.cache ?? join(process.env['XDG_CACHE_HOME'] || join(homedir(), '.cache'), 'siso-one-pass'), want), bin = join(dir, 'onepass');
-  const good = (): boolean => existsSync(bin) && sha(readFileSync(bin)) === want;
-  if (!good()) {
+  const dir = join(ways.cache ?? join(process.env['XDG_CACHE_HOME'] || join(homedir(), '.cache'), 'siso-one-pass'), want), own = inKit(repo, want);
+  const bin = hasBytes(own, want) ? own : join(dir, 'onepass');
+  if (bin !== own && !hasBytes(bin, want)) {
     const url = assetUrl(pin.release, machine);
     let bytes: Uint8Array | null = null, why = '';
     for (let i = 0; i < 3 && bytes === null; i++) {
@@ -144,6 +148,15 @@ export async function onePass(repo: string, today: readonly OnePassStep[] | null
   const hello = spawnSync(bin, ['version'], { encoding: 'utf8', timeout: 10_000 });
   if (hello.status === 0 && hello.stdout.startsWith('one-pass ')) return { bin };
   return no(`its binary does not start on this machine (${hello.error?.message ?? `exit ${String(hello.status)}`})`);
+}
+
+/** Part of putting a kit on a machine: gets the binary now and leaves it in the kit. A kit without packages is not installed yet. */
+export async function fetchOnePass(repo: string, ways: Ways = {}): Promise<OnePass> {
+  const got = await onePass(repo, null, ways);
+  if (!('bin' in got) || !existsSync(join(repo, 'node_modules'))) return got;
+  const own = inKit(repo, basename(dirname(got.bin)));
+  if (own !== got.bin) writeFileWhole(own, readFileSync(got.bin), { mode: 0o755 });
+  return { bin: own };
 }
 
 /** `live`: ask the memory of this machine first (LIVE.md). Without one the program does the work itself, and says the same. */

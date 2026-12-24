@@ -44,6 +44,16 @@ export function verifierPaths(paths: readonly string[], args: readonly string[])
   return [...new Set([...paths, ...files])];
 }
 
+/** Whether a verifier runs what catches a planted mistake: the same command, or `node --test` over some of its own files.
+ *  A mistake then names the one file that catches it, and the rest of the verifier does not run once for each mistake. */
+export function runsTest(verifier: string, test: unknown): boolean {
+  if (test === verifier) return true;
+  if (typeof test !== 'string') return false;
+  const files = (cmd: string): readonly string[] => /^node --test((?: [\w./-]+\.test\.ts)+)$/.exec(cmd.trim())?.[1]?.trim().split(' ') ?? [];
+  const ran = files(verifier), killer = files(test);
+  return killer.length > 0 && killer.every((x) => ran.includes(x));
+}
+
 function parseFeature(raw: unknown, at: string): Parsed<Feature> {
   if (!isRecord(raw)) return err(`${at}: expected an object`);
   const extra = Object.keys(raw).filter((k) => !FEATURE_KEYS.has(k));

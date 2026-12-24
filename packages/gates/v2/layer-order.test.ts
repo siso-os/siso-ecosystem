@@ -4,14 +4,14 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { lexJs } from '../../scan/scan.api.ts';
 import { runV2 } from './engine.ts';
-import { extractFileGraph, loadedFrom, type Graph } from './layer-order.ts';
+import { loadedFrom, type Graph } from './layer-order.ts';
+import { passOver } from './pass.fixture.ts';
 
 // dead/unused-export reads a file as used when something imports it or a runtime starts it by name. These are the
 // ways a runtime starts a file that an import scan alone misses, each beside a control that must stay a finding.
-const imports = (text: string): string[] =>
-  extractFileGraph(text, lexJs(text).code).imports.map((i) => `${i.spec}:${i.line}:${i.names.join('|')}:${i.star ? 'star' : 'named'}`);
+const imports = async (text: string): Promise<string[]> =>
+  ((await passOver({ 'a.ts': text })).files[0]?.graph?.imports ?? []).map((i) => `${i.spec}:${i.line}:${i.names.join('|')}:${i.star ? 'star' : 'named'}`);
 const HOOK_NAMES = 'initialize|resolve|load';
 
 test('loadedFrom follows imports that run, not types, and each graph has its own answer', () => {
@@ -25,37 +25,37 @@ test('loadedFrom follows imports that run, not types, and each graph has its own
   assert.deepEqual([...loadedFrom(one, ['c', 'not-a-file'])], ['c']);
 });
 
-test("register() from node:module imports the hook file its first argument spells, for Node's initialize, resolve and load", () => {
+test("register() from node:module imports the hook file its first argument spells, for Node's initialize, resolve and load", async () => {
   const url = "import { register } from 'node:module';\nregister(pathToFileURL(join(import.meta.dirname, 'hooks.ts')).href, pathToFileURL('./'));\n";
-  assert.deepEqual(imports(url), ['node:module:1:register:named', `./hooks.ts:2:${HOOK_NAMES}:named`]);
+  assert.deepEqual(await imports(url), ['node:module:1:register:named', `./hooks.ts:2:${HOOK_NAMES}:named`]);
   const rel = "import { register } from 'node:module';\nregister('./hooks.ts', import.meta.url);\n";
-  assert.deepEqual(imports(rel), ['node:module:1:register:named', `./hooks.ts:2:${HOOK_NAMES}:named`]);
+  assert.deepEqual(await imports(rel), ['node:module:1:register:named', `./hooks.ts:2:${HOOK_NAMES}:named`]);
   const ns = "import * as mod from 'node:module';\nmod.register(new URL('../h/x.mjs', import.meta.url));\n";
-  assert.deepEqual(imports(ns).slice(1), [`../h/x.mjs:2:${HOOK_NAMES}:named`]);
+  assert.deepEqual((await imports(ns)).slice(1), [`../h/x.mjs:2:${HOOK_NAMES}:named`]);
   const alias = "import { register as hook } from 'module';\nhook('./a.ts', import.meta.url);\n";
-  assert.deepEqual(imports(alias).slice(1), [`./a.ts:2:${HOOK_NAMES}:named`]);
+  assert.deepEqual((await imports(alias)).slice(1), [`./a.ts:2:${HOOK_NAMES}:named`]);
   const dflt = "import mod, { createRequire } from 'node:module';\nmod.register('./b.js', import.meta.url);\n";
-  assert.deepEqual(imports(dflt).slice(1), [`./b.js:2:${HOOK_NAMES}:named`]);
+  assert.deepEqual((await imports(dflt)).slice(1), [`./b.js:2:${HOOK_NAMES}:named`]);
   const $ = "import { register as $reg } from 'node:module';\n$reg('./dollar.ts', import.meta.url);\nreg('./no.ts');\n";
-  assert.deepEqual(imports($).slice(1), [`./dollar.ts:2:${HOOK_NAMES}:named`]);
+  assert.deepEqual((await imports($)).slice(1), [`./dollar.ts:2:${HOOK_NAMES}:named`]);
 });
 
-test('register() is read only from node:module, only for a code file a literal names, and never through another object', () => {
-  assert.deepEqual(imports("// import { register } from 'node:module'\nregister('./c.ts');\n"), [], 'a commented-out import is no import');
-  assert.deepEqual(imports("register('./d.ts');\n"), [], 'a register() of some other library');
+test('register() is read only from node:module, only for a code file a literal names, and never through another object', async () => {
+  assert.deepEqual(await imports("// import { register } from 'node:module'\nregister('./c.ts');\n"), [], 'a commented-out import is no import');
+  assert.deepEqual(await imports("register('./d.ts');\n"), [], 'a register() of some other library');
   const odd = [
     "import { register } from 'node:module';", "register('@scope/hooks/e.ts');", "register('ts-blank-space/register');",
     "register('file:///x/hooks.ts');", 'obj.register(\'./f.ts\');', 'register(`./g/${name}.ts`);', 'register(hooksUrl);',
     "register(new URL('./h.ts', import.meta.url), { data: { port: 1 } }, 'ignored.ts');", 'myregister(\'./i.ts\');',
   ].join('\n');
-  assert.deepEqual(imports(odd).slice(1), [`@scope/hooks/e.ts:2:${HOOK_NAMES}:named`, `./h.ts:8:${HOOK_NAMES}:named`]);
+  assert.deepEqual((await imports(odd)).slice(1), [`@scope/hooks/e.ts:2:${HOOK_NAMES}:named`, `./h.ts:8:${HOOK_NAMES}:named`]);
 });
 
-test('a backtick import() or require() with no hole is a static import; one with a hole names no single file', () => {
+test('a backtick import() or require() with no hole is a static import; one with a hole names no single file', async () => {
   const text = ['const a = await import(`./pg-cluster.ts`);', 'const b = (n) => import(`./x/${n}.ts`);', 'const c = require(`./r.cjs`);',
     "const d = import('./plain.ts');", ''].join('\n');
-  assert.deepEqual(imports(text), ['./pg-cluster.ts:1::star', './r.cjs:3::star', './plain.ts:4::star']);
-  assert.deepEqual(imports("const e = import('./${literal}.ts');\n"), ['./${literal}.ts:1::star'], 'a quoted ${ is just text');
+  assert.deepEqual(await imports(text), ['./pg-cluster.ts:1::star', './r.cjs:3::star', './plain.ts:4::star']);
+  assert.deepEqual(await imports("const e = import('./${literal}.ts');\n"), ['./${literal}.ts:1::star'], 'a quoted ${ is just text');
 });
 
 const REPO: Record<string, string> = {

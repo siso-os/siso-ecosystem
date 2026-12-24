@@ -1,0 +1,28 @@
+limitIsLeftOut~amount <= limit)~true)
+oneTooEarly~amount <= limit)~amount < limit)
+noLimitNeedsOne~(limited && amount <= limit)~!limited || amount <= limit
+oneShortIsEnough~f.n >= f.needs~f.n + 1 >= f.needs
+oneTooMany~f.n >= f.needs~f.n > f.needs
+startedLooksApproved~} else if f.started {\n        2~} else if f.started {\n        1
+aNoIsForgotten~} else if f.rejected {~} else if false {
+aWithdrawalIsForgotten~} else if f.withdrawn {~} else if false {
+theOldVersionStillCounts~} else if f.replaced {~} else if false {
+neverExpires~} else if f.late {~} else if false {
+doneIsForgotten~if f.finished == 2 {~if false {
+decidesWhenItIsOver~if at > 1 || verdict > 2 {~if verdict > 2 {
+anyoneWithdraws~return if actor == f.proposer {~return if true {
+noReasonNeeded~return if why {~return if true {
+anAgentApproves~if !human {\n        return Said { f: f, word: 4 };\n    }\n    if actor~if false {\n        return Said { f: f, word: 4 };\n    }\n    if actor
+approvesTheirOwn~if actor == f.proposer || actor == f.gainer {~if actor == f.gainer {
+approvesWhatTheyGainFrom~if actor == f.proposer || actor == f.gainer {~if actor == f.proposer {
+approvesTwice~if place(approvers, actor) < approvers.len() {~if false {
+missesTheLastPerson~while i < approvers.len() {~while i + 1 < approvers.len() {
+countsTwo~n: f.n + 1~n: f.n + 2
+startsWhileItWaits~if standing(f) == 1 {~if standing(f) <= 1 {
+startsTwice~if standing(f) == 1 {~if standing(f) == 1 || standing(f) == 2 {
+startIsNotWritten~Facts { started: true, ..f }~f
+finishesWhatNeverStarted~if standing(f) != 2 {~if standing(f) > 2 {
+failedIsDone~if ok { 2 } else { 1 }~2
+anAgentNeedsNobody~if needs == 0 && !human {~if false {
+newVersionWhileItRuns~if !first && standing(f) == 2 {~if false {
+theOldOneStays~Facts { replaced: true, ..f }~f

@@ -113,7 +113,7 @@ fn pack_of(v: std.json.Value, name: str, dir: str) -> Pack {
 }
 
 /// Node's rule: an exact entry wins, then the `*` entry with the longest text before its star.
-fn exported(p: Pack, sub: str) -> Option<str> {
+fn exported_as(p: Pack, sub: str) -> Option<str> {
     for (key, to) in p.exports { if key == sub { return .Some(to.clone()) } }
     let best: Option<str> = .None
     let longest: u64 = 0
@@ -142,7 +142,7 @@ fn meant(k: Disk, packs: Vec<Pack>, named: std.Map<str, u64>, from: str, spec: s
     let rest = if i + 1 < d.len() { "./${std.text.from_utf8_lossy(d[i + 1..d.len()])}" } else { "." }
     if named.lookup(std.text.from_utf8_lossy(d[0..i])) is .Some(at) {
         let p = packs[at]
-        let to = exported(p, rest) ?? (if rest == "." { "index.ts" } else { rest.clone() })
+        let to = exported_as(p, rest) ?? (if rest == "." { "index.ts" } else { rest.clone() })
         return file_of(k, tidy("${p.dir}/$to"), mut asked)
     }
     .Outside

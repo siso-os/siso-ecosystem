@@ -33,7 +33,7 @@ for (const gate of GATE_IDS) {
     const planted = materialize(fixture(gate));
     t.after(planted.done);
     const dir = planted.root;
-    const r = await runGates(dir, configFor(dir), { only: [gate], today: TODAY, workers: 0, allowTeeth: false });
+    const r = await runGates(dir, configFor(dir), { only: [gate], today: TODAY, allowTeeth: false });
     const rules = new Set(r.findings.filter((f) => f.severity === 'error').map((f) => f.rule));
     for (const want of EXPECTED[gate] ?? []) assert.ok(rules.has(want), `${gate} should report ${want}; got ${[...rules].join(', ')}`);
     for (const f of r.findings) {
