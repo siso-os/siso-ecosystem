@@ -1,0 +1,237 @@
+#![targets("x86_64-linux")]
+
+use std::io::Read;
+
+/// What is known of one proposal: `n` people approved it and `needs` have to. `gainer` is whoever gains from it, the proposer when nobody
+/// else does. `finished` is 0 not yet, 1 failed, 2 done. `replaced`: there is a newer version. `late`: its time is up.
+#[derive(Clone, Copy)]
+pub struct Facts {
+    pub n: u64,
+    pub needs: u64,
+    pub proposer: u64,
+    pub gainer: u64,
+    pub by_human: bool,
+    pub started: bool,
+    pub finished: u64,
+    pub withdrawn: bool,
+    pub rejected: bool,
+    pub replaced: bool,
+    pub late: bool,
+}
+
+/// What was answered: 0 taken, 1 closed, 2 not allowed, 3 say why, 4 only a person can, 5 they proposed it or gain from it, 6 they already
+/// said so, 7 not ready, 8 unfinished.
+#[derive(Clone, Copy)]
+pub struct Said {
+    pub f: Facts,
+    pub word: u64,
+}
+
+/// How many people must approve: one up to the limit, two above it or when no limit is known. What costs nothing needs one.
+#[total]
+pub fn needed(costs: bool, amount: u64, limited: bool, limit: u64) -> u64
+    ensures two_above { costs ≡ true → (limited ≡ false) ⊎ (limit < amount) → result ≡ 2 }
+    ensures one_up_to { (costs ≡ false) ⊎ ((limited ≡ true) × (amount ≤ limit)) → result ≡ 1 }
+{
+    if !costs || (limited && amount <= limit) { 1 } else { 2 }
+}
+
+/// Where a proposal stands: 0 waiting, 1 approved, 2 started, 3 done, 4 failed, 5 withdrawn, 6 rejected, 7 replaced, 8 expired.
+#[total]
+pub fn standing(f: Facts) -> u64
+    requires { f.finished ≤ 2 }
+    ensures approved_by_enough { result ≡ 1 → f.needs ≤ f.n }
+    ensures approved_and_nothing_against_it { result ≡ 1 → (f.finished ≡ 0) × (f.started ≡ false) × (f.withdrawn ≡ false) × (f.rejected ≡ false) × (f.replaced ≡ false) × (f.late ≡ false) }
+    ensures waits_only_for_people { result ≡ 0 → (f.n < f.needs) × (f.finished ≡ 0) × (f.started ≡ false) × (f.withdrawn ≡ false) × (f.rejected ≡ false) × (f.replaced ≡ false) × (f.late ≡ false) }
+    ensures started_says_so { result ≡ 2 → (f.started ≡ true) × (f.finished ≡ 0) }
+    ensures started_is_seen { f.finished ≡ 0 → f.started ≡ true → result ≡ 2 }
+    ensures done_is_done { f.finished ≡ 2 → result ≡ 3 }
+    ensures failed_is_failed { f.finished ≡ 1 → result ≡ 4 }
+    ensures a_word { result ≤ 8 }
+{
+    if f.finished == 2 {
+        3
+    } else if f.finished == 1 {
+        4
+    } else if f.started {
+        2
+    } else if f.withdrawn {
+        5
+    } else if f.rejected {
+        6
+    } else if f.replaced {
+        7
+    } else if f.late {
+        8
+    } else if f.n >= f.needs {
+        1
+    } else {
+        0
+    }
+}
+
+/// Where `who` stands among the people who approved; their number when it is not one of them.
+#[total]
+pub fn place(approvers: &[u64], who: u64) -> usize
+    ensures in_range { result ≤ length approvers.now }
+    ensures is_there { result < length approvers.now → specs.stands_at approvers.now result who }
+    ensures is_not_there { result ≡ length approvers.now → specs.nowhere approvers.now (length approvers.now) who }
+{
+    let mut i: usize = 0;
+    while i < approvers.len() {
+        if approvers[i] == who {
+            return i;
+        }
+        i += 1;
+    }
+    i
+}
+
+/// Someone decides: verdict 0 approves, 1 rejects, 2 withdraws. `why`: a reason was given.
+#[total]
+pub fn decide(approvers: &[u64], f: Facts, verdict: u64, actor: u64, human: bool, why: bool) -> Said
+    requires { f.n ≡ length approvers.now }
+    requires { specs.sound f.n f.needs f.by_human f.started f.finished f.withdrawn f.rejected f.replaced }
+    ensures a_word { result.word ≤ 8 }
+    ensures stays_sound { specs.sound result.f.n result.f.needs result.f.by_human result.f.started result.f.finished result.f.withdrawn result.f.rejected result.f.replaced }
+    ensures one_more_only_when_approved { f.n < result.f.n → (verdict ≡ 0) × (result.word ≡ 0) }
+    ensures counts_one { (result.word ≡ 0 → verdict ≡ 0 → result.f.n ≡ f.n + 1) × (result.f.n ≤ f.n + 1) × (f.n ≤ result.f.n) }
+    ensures only_a_person { result.word ≡ 0 → verdict ≡ 0 → human ≡ true }
+    ensures not_their_own { result.word ≡ 0 → verdict ≡ 0 → (actor ≢ f.proposer) × (actor ≢ f.gainer) }
+    ensures not_twice { result.word ≡ 0 → verdict ≡ 0 → specs.nowhere approvers.now (length approvers.now) actor }
+    ensures only_while_it_is_open { result.word ≡ 0 → (f.started ≡ false) × (f.finished ≡ 0) × (f.withdrawn ≡ false) × (f.rejected ≡ false) × (f.replaced ≡ false) × (f.late ≡ false) }
+    ensures withdrawn_by_its_proposer { result.word ≡ 0 → verdict ≡ 2 → actor ≡ f.proposer }
+    ensures rejected_with_a_reason { result.word ≡ 0 → verdict ≡ 1 → why ≡ true }
+    ensures a_no_counts { result.word ≡ 0 → (verdict ≡ 1 → result.f.rejected ≡ true) × (verdict ≡ 2 → result.f.withdrawn ≡ true) }
+    ensures starts_nothing { (result.f.started ≡ f.started) × (result.f.finished ≡ f.finished) × (result.f.needs ≡ f.needs) × (result.f.proposer ≡ f.proposer) × (result.f.gainer ≡ f.gainer) }
+{
+    let at = standing(f);
+    if at > 1 || verdict > 2 {
+        return Said { f: f, word: 1 };
+    }
+    if verdict == 2 {
+        return if actor == f.proposer { Said { f: Facts { withdrawn: true, ..f }, word: 0 } } else { Said { f: f, word: 2 } };
+    }
+    if verdict == 1 {
+        return if why { Said { f: Facts { rejected: true, ..f }, word: 0 } } else { Said { f: f, word: 3 } };
+    }
+    if !human {
+        return Said { f: f, word: 4 };
+    }
+    if actor == f.proposer || actor == f.gainer {
+        return Said { f: f, word: 5 };
+    }
+    if place(approvers, actor) < approvers.len() {
+        return Said { f: f, word: 6 };
+    }
+    Said { f: Facts { n: f.n + 1, ..f }, word: 0 }
+}
+
+/// It is about to happen.
+#[total]
+pub fn start(f: Facts) -> Said
+    requires { specs.sound f.n f.needs f.by_human f.started f.finished f.withdrawn f.rejected f.replaced }
+    ensures a_word { result.word ≤ 8 }
+    ensures stays_sound { specs.sound result.f.n result.f.needs result.f.by_human result.f.started result.f.finished result.f.withdrawn result.f.rejected result.f.replaced }
+    ensures only_with_enough { result.word ≡ 0 → f.needs ≤ f.n }
+    ensures never_twice { result.word ≡ 0 → (f.started ≡ false) × (f.finished ≡ 0) }
+    ensures nothing_against_it { result.word ≡ 0 → (f.withdrawn ≡ false) × (f.rejected ≡ false) × (f.replaced ≡ false) × (f.late ≡ false) }
+    ensures it_is_written_down { result.word ≡ 0 → result.f.started ≡ true }
+    ensures no_changes_nothing { result.word ≢ 0 → result.f.started ≡ f.started }
+    ensures people_stay { (result.f.n ≡ f.n) × (result.f.needs ≡ f.needs) × (result.f.finished ≡ f.finished) }
+{
+    if standing(f) == 1 { Said { f: Facts { started: true, ..f }, word: 0 } } else { Said { f: f, word: 7 } }
+}
+
+/// How it went.
+#[total]
+pub fn finish(f: Facts, ok: bool) -> Said
+    requires { specs.sound f.n f.needs f.by_human f.started f.finished f.withdrawn f.rejected f.replaced }
+    ensures a_word { result.word ≤ 8 }
+    ensures stays_sound { specs.sound result.f.n result.f.needs result.f.by_human result.f.started result.f.finished result.f.withdrawn result.f.rejected result.f.replaced }
+    ensures only_what_was_started { result.word ≡ 0 → (f.started ≡ true) × (f.finished ≡ 0) }
+    ensures the_first_answer_stays { f.finished ≢ 0 → result.f.finished ≡ f.finished }
+    ensures as_it_went { result.word ≡ 0 → (ok ≡ true → result.f.finished ≡ 2) × (ok ≡ false → result.f.finished ≡ 1) }
+    ensures people_stay { (result.f.n ≡ f.n) × (result.f.needs ≡ f.needs) × (result.f.started ≡ f.started) }
+{
+    if standing(f) != 2 {
+        return Said { f: f, word: 1 };
+    }
+    Said { f: Facts { finished: if ok { 2 } else { 1 }, ..f }, word: 0 }
+}
+
+/// Someone proposes a newer version, or the first one (`first`), that `needs` people must approve.
+#[total]
+pub fn propose(f: Facts, first: bool, needs: u64, human: bool) -> Said
+    requires { specs.sound f.n f.needs f.by_human f.started f.finished f.withdrawn f.rejected f.replaced }
+    ensures a_word { result.word ≤ 8 }
+    ensures stays_sound { specs.sound result.f.n result.f.needs result.f.by_human result.f.started result.f.finished result.f.withdrawn result.f.rejected result.f.replaced }
+    ensures not_while_it_runs { first ≡ false → result.word ≡ 0 → (f.started ≡ false) ⊎ (f.finished ≢ 0) }
+    ensures an_agent_needs_a_person { result.word ≡ 0 → human ≡ false → 1 ≤ needs }
+    ensures the_old_one_is_over { first ≡ false → result.word ≡ 0 → result.f.replaced ≡ true }
+    ensures people_stay { (result.f.n ≡ f.n) × (result.f.needs ≡ f.needs) × (result.f.started ≡ f.started) × (result.f.finished ≡ f.finished) }
+{
+    if !first && standing(f) == 2 {
+        return Said { f: f, word: 8 };
+    }
+    if needs == 0 && !human {
+        return Said { f: f, word: 4 };
+    }
+    if first { Said { f: f, word: 0 } } else { Said { f: Facts { replaced: true, ..f }, word: 0 } }
+}
+
+/// Questions of 6 bytes, one after another: kind, then five values. Each answer is two bytes: a word, and where the proposal stands (255: nowhere).
+///   0 a first version: needs, proposer, gainer, human, its time is up   1 approve: actor, human   2 reject: actor, human, why   3 withdraw: actor, human
+///   4 start   5 finish: ok   6 a newer version: needs, human   8 how many people: costs, amount, limited, limit
+#[unconfined]
+fn main() {
+    let mut bytes = Vec::new();
+    if std::io::stdin().read_to_end(&mut bytes).is_err() {
+        std::process::exit(2);
+    }
+    let mut out: Vec<u8> = Vec::new();
+    let mut approvers: Vec<u64> = Vec::new();
+    let none = Facts { n: 0, needs: 1, proposer: 0, gainer: 0, by_human: true, started: false, finished: 0, withdrawn: false, rejected: false, replaced: false, late: false };
+    let mut f = none;
+    let mut at = 0;
+    while at + 5 < bytes.len() {
+        let kind = bytes[at];
+        let a = bytes[at + 1] as u64;
+        let b = bytes[at + 2] as u64;
+        let c = bytes[at + 3] as u64;
+        let d = bytes[at + 4] as u64;
+        let late = bytes[at + 5] != 0;
+        at += 6;
+        if kind == 8 {
+            out.push(needed(a != 0, b, c != 0, d) as u8);
+            out.push(0);
+            continue;
+        }
+        let said = if kind == 0 {
+            let first = propose(none, true, a, d != 0);
+            if first.word == 0 {
+                approvers = Vec::new();
+                f = Facts { needs: a, proposer: b, gainer: c, by_human: d != 0, late: late, ..none };
+            }
+            Said { f: f, word: first.word }
+        } else if kind < 4 {
+            decide(&approvers, f, (kind - 1) as u64, a, b != 0, c != 0)
+        } else if kind == 4 {
+            start(f)
+        } else if kind == 5 {
+            finish(f, a != 0)
+        } else {
+            propose(f, false, a, b != 0)
+        };
+        if said.f.n > f.n {
+            approvers.push(a);
+        }
+        f = said.f;
+        out.push(said.word as u8);
+        out.push(if kind == 0 && said.word != 0 { 255 } else { standing(f) as u8 });
+    }
+    use std::io::Write;
+    if std::io::stdout().write_all(&out).is_err() {
+        std::process::exit(2);
+    }
+}

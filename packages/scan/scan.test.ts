@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import type { ScanSpec } from './facts.ts';
-import { pass } from './pass.ts';
+import { NO_WORDS, pass } from './pass.ts';
 import { scan } from './scan.ts';
 import type { ScanResult } from './scan.ts';
 
@@ -188,4 +188,19 @@ test('an engine that dies, talks nonsense or leaves a file out is an error, neve
   await assert.rejects(said('echo \'{"path":"b.ts"}\''), /said nothing of a\.ts/);
   await assert.rejects(pass({ root: dir, asks: [{ ...ask, path: 'a\nb.ts' }], spec, bin }), /line break/);
   assert.deepEqual(await said('echo \'{"path":"a.ts","kind":"source"}\''), new Map([['a.ts', { path: 'a.ts', kind: 'source' }]]));
+});
+
+test('a role word in front of `Role` that means a machine or a widget is no authorization, each of them', async () => {
+  const words = 'worker node replica cluster host pod relay aria slot html dom element button input server broker peer'.split(' ');
+  const suspects = async (path: string, names: readonly string[]): Promise<number | undefined> => {
+    put(path, names.map((w) => `export const ${w} = (${w}Role: string): boolean => ${w}Role === 'leaf';\n`).join(''));
+    return (await scan(root, { spec })).byPath.get(path)?.roleChecks.length;
+  };
+  assert.deepEqual([await suspects('src/topology.ts', words), await suspects('src/people.ts', ['user', 'staff'])], [0, 2]);
+});
+
+test('the engine reads a file for v2 alone, with no word of the v1 gates', async () => {
+  put('src/only-v2.ts', "import { a } from './a.ts';\nexport const b = a;\n");
+  const said = await pass({ root, asks: [{ path: 'src/only-v2.ts', kind: 'source', has: '2' }], spec: NO_WORDS });
+  assert.deepEqual(said.get('src/only-v2.ts')?.gives?.map(([n]) => n), ['b']);
 });

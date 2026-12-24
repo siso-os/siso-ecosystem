@@ -10,7 +10,7 @@ import { ConfigError, DEFAULTS, loadConfig, loadRepoConfig, parseConfig } from '
 import type { EngineConfig } from './config.ts';
 import { check, GATE_IDS, runGates } from './engine.ts';
 import { sliceLayout } from './gates/slice-layout.ts';
-import { ENGINE_ROOT } from './report.ts';
+import { ENGINE_ROOT, formatText } from './report.ts';
 import { readClaims } from './prepare.ts';
 import { trustTier } from './tier.ts';
 import { deadExportFindings } from './v2/layer-order.ts';
@@ -55,6 +55,8 @@ test('runGates loads claims.file only when retired-claims is selected, and rejec
   const cfg = parseConfig({ claims: { file: 'missing-claims.json' } });
   const root = repo({ 'src/ok.ts': 'export const x = 1;\n' });
   assert.deepEqual((await runGates(root, cfg, { today: TODAY, only: [] })).gates, []);
+  const { timings } = await runGates(root, cfg, { today: TODAY, only: [] });
+  for (const ms of [timings.scanMs, timings.gatesMs, timings.totalMs]) assert.ok(ms >= 0 && ms < 600_000, `${ms} ms is a time a clock can give`);
   assert.deepEqual((await runGates(root, cfg, { today: TODAY, only: ['float-money'] })).gates, ['float-money']);
   await assert.rejects(() => runGates(root, cfg, { today: TODAY, only: ['retired-claims'] }), /claims\.file missing-claims\.json does not exist/);
   await assert.rejects(() => runGates(root, cfg, { today: TODAY }), /claims\.file missing-claims\.json does not exist/);
@@ -65,6 +67,7 @@ test('the engine on itself is green, and teeth RUNS every rules.json row on its 
   const r = await check(ENGINE_ROOT, loadConfig(join(ENGINE_ROOT, 'gates.config.json')), { today: TODAY });
   assert.deepEqual(r.comparison.regressions.map((f) => `${f.file}:${f.line} ${f.rule}`), []);
   assert.equal(r.exitCode, 0);
+  assert.match(formatText(r, ENGINE_ROOT), /^PASS: \d+ files scanned in \d+ ms, gates \d+ ms, total \d+ ms$/m);
   const rows = (JSON.parse(readFileSync(join(ENGINE_ROOT, 'rules.json'), 'utf8')) as { rules: unknown[] }).rules.length;
   assert.ok(rows >= GATE_IDS.length, `rules.json has ${rows} rows; the ${GATE_IDS.length} engine gates alone need ${GATE_IDS.length}`);
   assert.equal(r.metrics['poteto-audit']?.['doctrineRules'], rows);

@@ -10,7 +10,7 @@ import { CONFIG_FILE, headConfig, loadV2Config } from './config-v2.ts';
 import { DISABLED_MARKER, applyExemptions, budgetFindings, excludeFindings, type Exemption } from './exemptions.ts';
 import { passFiles, together, type Together } from './file-pass.ts';
 import {
-  buildGraphFromFacts, cycleFindings, deadExportFindings, layerFindings, loadedFrom, readLayers, trackedIgnoredFindings, type FileGraphFacts, type Graph,
+  buildGraphFromFacts, cycleFindings, deadExportFindings, layerFindings, loadedFrom, readLayers, trackedIgnoredFindings, type Graph,
 } from './layer-order.ts';
 import { keptScan } from './kept-scan.ts';
 import { astGrepOwner, astGrepRules, lintOwnersSplit } from './lint-owners.ts';
@@ -35,7 +35,6 @@ export interface V2Result {
   readonly kitAstGrep: readonly Finding[]; readonly lexJsFiles: readonly { readonly file: string; readonly line: number }[];
   readonly allVisible: readonly string[]; readonly sizes: ReadonlyMap<string, number>; readonly scannedSet: ReadonlySet<string>;
 }
-const EMPTY_GRAPH: FileGraphFacts = { imports: [], exports: [] };
 function disableMarkers(v1: Readonly<Record<string, unknown>>): Record<string, unknown> {
   const sub = (k: string, key: string): Record<string, unknown> => ({ ...(isRecord(v1[k]) ? v1[k] : {}), [key]: DISABLED_MARKER });
   return { ...v1, money: sub('money', 'exemptMarker'), roles: sub('roles', 'exemptMarker'), secrets: sub('secrets', 'allowMarker') };
@@ -156,7 +155,7 @@ export async function runV2(opts: V2Options): Promise<V2Result> {
   }
   const global: Finding[] = [...ciPhysicsFindings(repo, opts.paths, src.allVisible)];
   if (!opts.paths) {
-    const graph = buildGraphFromFacts(repo, src.files, (f) => merged.get(f)?.graph ?? EMPTY_GRAPH);
+    const graph = buildGraphFromFacts(repo, src.files, (f) => merged.get(f)?.graph ?? { imports: [], exports: [] });
     if (layers) jsFindings.push(...layerFindings(graph, layers));
     const hints = { visible: src.allVisible, declared: strings(cfg.v1['prodEntrypoints']) };
     jsFindings.push(...cycleFindings(graph), ...deadExportFindings(repo, graph, hints), ...scarsFindings(repo, opts.runFastScar, graph, hints.declared));

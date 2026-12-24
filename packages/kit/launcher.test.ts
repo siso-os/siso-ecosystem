@@ -22,7 +22,8 @@ function machine(t: TestContext): Machine {
   const root = makeTmp(t, 'launcher-fresh');
   const put = (path: string, body: string): void => putIn(root, { [path]: body });
   put('public/bin/siso-kit.ts', "export function main(): number { process.stdout.write('ran the kit\\n'); return 0; }\n");
-  put('public/bin/siso-one-pass.ts', "import { writeFileSync } from 'node:fs';\nwriteFileSync('node_modules/engine', String(process.argv[2]));\n");
+  put('public/bin/siso-one-pass.ts', "import { mkdirSync, writeFileSync } from 'node:fs';\nmkdirSync('node_modules', { recursive: true });\n"
+    + "writeFileSync('node_modules/engine', String(process.argv[2]));\n");
   put('public/package.json', '{"type":"module"}');
   put('public/package-lock.json', '{}');
   put('public/.gitignore', 'node_modules\n');
