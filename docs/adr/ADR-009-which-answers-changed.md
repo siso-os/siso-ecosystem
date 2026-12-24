@@ -33,7 +33,14 @@ Measured 2026-12-24 on GitHub's Linux machines unless said otherwise, Node 22, n
   answer printed is the fault the title names (judged by reading). 3 ran without a difference, 7 were refused, 7 only added
   functions, 9 changed no function. Of 32 faults of its live service it showed 2: those live in async code that talks to others.
 
-Longer runs gain little; better inputs gain more. Three scars that 41 million inputs had not all shown came out in seconds once
+- **On the day a fault goes in it is weak.** Those same 29 faults, run on the commit that put each one in: 1 of 29 was printed. In
+  21 the function was new, so there was nothing to compare it with; in 5 other changes were printed but not that one; 1 was
+  refused; 1 sat in a function that commit never touched. So it is a report for a mend or a rework, not a guard in
+  `check:fast`.
+- On 60 ordinary commits on core files it printed 88 changed functions, median 1 for a commit and at most 15. About 78 of them
+  were what the commit meant or followed from it.
+
+Longer runs gain little (13 planted mistakes missed at 30 seconds were all missed at 15 minutes); better inputs gain more. Three scars that 41 million inputs had not all shown came out in seconds once
 words were put inside what a pattern leaves open and whole lists were taken from the code. The three were known by then, so
 they are no proof for others.
 
