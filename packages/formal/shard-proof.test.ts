@@ -11,7 +11,9 @@ import { inShard, parseShard, type Shard } from '../contract/contract.api.ts'
 
 /** sha256 of the proved program's answers to `ASKED`. Where it runs (Linux x64) it is asked again; elsewhere the code is held to this. */
 const PROVED = '3f9b6cd6104f16817e8128ebe40bf806f57432f2d465601c74cf78a25196d4bb'
-const PROGRAM = process.platform === 'linux' && process.arch === 'x64' ? join(import.meta.dirname, 'shard-core', 'shard-linux-x64') : null
+const KEPT = process.platform === 'linux' && process.arch === 'x64' ? join(import.meta.dirname, 'shard-core', 'shard-linux-x64') : null
+/** prove-core.sh puts programs with a planted mistake here: this file must then be red. */
+const PROGRAM = process.env['PROGRAM'] ?? KEPT
 interface Lot { readonly count: number; readonly weights: readonly number[] }
 type Share = (items: readonly number[], shard: Shard, weight: (k: number) => number) => number[]
 
@@ -37,10 +39,10 @@ const NAMES = Array.from({ length: 67 * 67 }, (_, k) => [Math.floor(k / 67), k %
 const named = NAMES.map(([index, count]) => parseShard(`${String(index)}/${String(count)}`) === null ? 0 : 1)
 const digest = (all: readonly number[]): string => createHash('sha256').update(Buffer.from(all)).digest('hex')
 /** Five bytes, the low one first. */
-const low = (w: number): number[] => [w % 256, Math.floor(w / 256), 0, 0, 0]
+const low = (w: number): number[] => Array.from({ length: 5 }, (_, k) => Math.floor(w / 256 ** k) % 256)
 function proved(program: string, asked: readonly Lot[]): number[] {
   const input = Buffer.from([...NAMES.flatMap((n) => [0, ...n]), ...asked.flatMap(({ count, weights }) => [1, count, weights.length, ...weights.flatMap(low)])])
-  const { status, stdout } = spawnSync(program, { input, maxBuffer: 1 << 26 })
+  const { status, stdout } = spawnSync(program, { input, maxBuffer: 1 << 26, timeout: 20_000 })
   assert.equal(status, 0)
   return [...stdout]
 }
@@ -51,6 +53,8 @@ test('the shards of a list, and which shards there are, are those of the proved 
     assert.deepEqual(proved(PROGRAM, ASKED), ours)
     const more = lots(5000, 5)
     assert.deepEqual(proved(PROGRAM, more), [...named, ...more.flatMap((lot) => shared(lot))])
+    const heavy = [{ count: 3, weights: [5, 1e12, 1] }, { count: 2, weights: [1e12, 0] }]
+    assert.deepEqual(proved(PROGRAM, heavy), [...named, 0, 0, 0, 1, 2], 'more than 10^12 together is not shared out')
   }
   assert.equal(digest(ours), PROVED)
 })
