@@ -407,8 +407,10 @@ jobs:
           shares=(.siso/mutants/*.json)
           node bin/siso-diff-mutants.ts --merge "$(IFS=,; echo "${shares[*]}")" --threshold 80
   # Every feature proven live, on every road to main: choosing which ones a change touched missed the change that moved
-  # another feature's planted mutant or fixture. Only files that were just proven are not proven again (`plan` says so). The
-  # workflow lock keeps the matrix whole (1/5..5/5, nothing excluded), and fail-fast is off so every shard reports.
+  # another feature's planted mutant or fixture. Files that were just proven are not proven again (`plan` says so), nor on the
+  # push: main takes commits from the merge queue alone, which has just proven that same commit (16 to 24 Dec 2026: 160 pushes,
+  # 7 red, all of them in heavy, none in here). The workflow lock keeps the matrix whole (1/5..5/5, nothing excluded), and
+  # fail-fast is off so every shard reports.
   proofs:
     needs: [plan]
     if: ${{ needs.plan.outputs.proven != 'true' && (github.event_name != 'push') }}

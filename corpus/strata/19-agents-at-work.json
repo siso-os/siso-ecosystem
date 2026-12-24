@@ -26,7 +26,7 @@
    "title": "Low or Medium Effort Passed the Same Jobs for Less",
    "summary": "Start at low or medium reasoning effort and raise it only when a job fails its check. High effort on every job mostly buys a bigger bill.",
    "principle": "Effort is a dial you turn up after a failure, not a mark of how much you care.",
-   "physics": "Measured 16 Oct 2026 on a few real jobs: the largest model passed at both low and medium effort, and low cost 12% to 45% less. In a two-day fleet run in September, the highest effort was not what made the difference. High effort was not tested on the same jobs.",
+   "physics": "Measured 24 Dec 2026 with the largest Claude, 40 runs of six jobs (two hard ones, six runs each per level): medium and the second-highest level were both right every time. Medium took 34% less time and cost 33% less. The jobs were too easy to show where medium starts to fail. Measured 16 Oct 2026 on a few real jobs: the largest model passed at both low and medium effort, and low cost 12% to 45% less.",
    "bedrockMapping": "Set the effort on each job, and write down when a higher one was needed.",
    "tags": [
     "reasoning effort",
@@ -961,6 +961,34 @@
     "memory",
     "lessons",
     "where to write it down"
+   ]
+  },
+  {
+   "id": "S19-066",
+   "status": "CANDIDATE",
+   "title": "One Script That Makes Every Call Saved a Strong Model Nothing, Except Where It Has to Wait",
+   "summary": "Do not build a batching layer for a strong model: it already packs many commands into one call. Give it one command that waits for a slow job and reports back, because that is where a script did save.",
+   "principle": "The next step usually depends on the last answer, so there is little left to put in one batch.",
+   "physics": "Tested 24 Dec 2026: the largest Claude with a public add-on that lets it write one script for all its calls, against the usual setup. Five long jobs, three runs each way, all 30 right. The script way took 3% fewer requests, 36% more time and the same money. On the one job that waited for a slow check it took 20% less time and 26% less money. Tests by others on older models did find savings.",
+   "bedrockMapping": "Leave batching to the model. Where a job waits, give it a command that returns when the thing is done.",
+   "tags": [
+    "batching",
+    "tool calls",
+    "cost"
+   ]
+  },
+  {
+   "id": "S19-067",
+   "status": "CANDIDATE",
+   "title": "A Chat That Changes Login or Sits Silent for Five Minutes Pays for Its Whole History Again",
+   "summary": "Keep an open chat on the login that last served it, and have a waiting chat send one tiny message just before five minutes are up. Do both before you try to shorten what agents read.",
+   "principle": "Reading a long chat again is cheap only while the provider still has it in memory.",
+   "physics": "Counted over 48 hours on one laptop to 24 Dec 2026, 23,947 requests to the largest Claude: 343 silences over five minutes cost 13% of the bill, and 109 losses without a silence another 4%. Our own router moved every open chat each time two plans traded places. Tried live: after 400 seconds of silence the next message cost $0.40, and $0.04 with one tiny message in between. That message did not work while a command of the chat was still running.",
+   "bedrockMapping": "A router between agents and several logins remembers which login each chat is on for five minutes.",
+   "tags": [
+    "cache",
+    "cost",
+    "routing"
    ]
   }
  ]
