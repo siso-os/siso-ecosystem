@@ -71,6 +71,13 @@ async function prove(d: string, ...args: (string | (() => number) | { readonly l
 const receiptOf = (d: string) => { const r = parseReceipt(JSON.parse(readFileSync(join(d, '.siso/receipts/features/a.one.json'), 'utf8'))); assert.ok(r.ok); return r.value; };
 
 describe('siso-prove: the one prover', () => {
+  test('a verifier whose file skips a describe is UNPROVEN, though node calls it green and counts no skip', (t) => {
+    const d = makeTmp(t); fixture(d);
+    appendFileSync(join(d, 'packages/a/a.test.ts'), "import { describe } from 'node:test';\ndescribe('s', { skip: 'planted' }, () => {});\n");
+    const r = real(d);
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.match(r.stdout, /UNPROVEN a\.one: verifier not a clean GREEN twice\n {4}run 1: exit 0, node:test left out s # SKIP planted: not a clean GREEN\n/);
+  });
   test('GREEN: prove runs the verifier twice, kills the planted mutant, writes one receipt; --check then passes', async (t) => {
     const d = makeTmp(t); fixture(d);
     const from = performance.now(), r = await prove(d), whole = performance.now() - from;
