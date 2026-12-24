@@ -45,22 +45,23 @@ const textOf = (items: readonly Item[]): string => `${items.map((i) => (FORMS[i.
 function truth(m: Model): string[] {
   const out: string[] = [];
   for (const [file, items] of m) {
-    out.push(`file ${file}`);
-    let line = 1;
+    let line = 1, size = 0;
     for (const { form, spec, to } of items) {
       const [code = '', kind = null] = FORMS[form] ?? [];
       const at = `${file}:${line}`;
       line += code.split('\n').length;
+      if (!/^\/[/*]/.test(code)) size += code.split('\n').length;
       if (kind === null || (kind === 'url' && !/^\.\.?\/.*\.(?:tsx?|mts)$/.test(spec))) continue;
       if (kind === '!') out.push(`opaque ${at}`);
       else if (to === null || (to !== undefined && !m.has(to))) out.push(`broken ${at} ${spec}`);
       else if (to !== undefined) out.push(`${kind} ${at} ${spec} -> ${to}`);
     }
+    out.push(`file ${file} ${size}`);
   }
   return out.toSorted();
 }
 
-const rows = (g: ModuleGraph): string[] => [...g.files.map((f) => `file ${f}`), ...g.edges.map((e) => `${e.kind} ${e.from}:${e.line} ${e.spec} -> ${e.to}`),
+const rows = (g: ModuleGraph): string[] => [...g.files.map((f) => `file ${f} ${g.sizes.get(f)}`), ...g.edges.map((e) => `${e.kind} ${e.from}:${e.line} ${e.spec} -> ${e.to}`),
   ...g.broken.map((b) => `broken ${b.from}:${b.line} ${b.spec}`), ...g.opaque.map((o) => `opaque ${o.from}:${o.line}`)].toSorted();
 
 type Answer = (root: string, m: Model) => readonly string[];

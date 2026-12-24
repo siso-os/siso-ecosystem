@@ -7,9 +7,10 @@ import { isRecord, parseJson } from '../contract/contract.api.ts';
 const KINDS = ['static', 'type', 'reexport', 'reexport-type', 'dynamic', 'url'] as const;
 export interface ModuleEdge { readonly from: string; readonly to: string; readonly kind: (typeof KINDS)[number]; readonly spec: string; readonly line: number }
 export interface ModuleSpot { readonly from: string; readonly spec: string; readonly line: number }
-/** `broken`: imports that mean no file. `opaque`: import() of something that is not a plain string. */
+/** `broken`: imports that mean no file. `opaque`: import() of something that is not a plain string. `sizes`: lines that hold code, by file. */
 export interface ModuleGraph {
   readonly files: readonly string[]; readonly edges: readonly ModuleEdge[]; readonly broken: readonly ModuleSpot[]; readonly opaque: readonly ModuleSpot[];
+  readonly sizes: ReadonlyMap<string, number>;
 }
 /** Folder names left out wherever they are (.git and node_modules always are), and those whose package.json files name no package. */
 export interface GraphWords { readonly skip?: readonly string[]; readonly unnamed?: readonly string[] }
@@ -26,13 +27,15 @@ export function readGraph(text: string): ModuleGraph {
   const nodes = all(v['nodes'], isText), names = [...nodes, ...all(v['others'], isText)], specs = all(v['specs'], isText);
   const name = (i: number | undefined): string => names[i ?? -1] ?? '', spec = (i: number | undefined): string => specs[i ?? -1] ?? '';
   const e = all(v['edges'], isWhole), b = all(v['broken'], isWhole), o = all(v['opaque'], isWhole);
+  const lines = all(v['sizes'], isWhole);
+  if (lines.length !== nodes.length) throw new Error('the program gave no module graph');
   const edges: ModuleEdge[] = [], broken: ModuleSpot[] = [], opaque: ModuleSpot[] = [];
   for (let i = 0; i < e.length; i += 5) {
     edges.push({ from: name(e[i]), to: name(e[i + 1]), kind: KINDS[e[i + 2] ?? 0] ?? 'static', line: e[i + 3] ?? 0, spec: spec(e[i + 4]) });
   }
   for (let i = 0; i < b.length; i += 3) broken.push({ from: name(b[i]), spec: spec(b[i + 1]), line: b[i + 2] ?? 0 });
   for (let i = 0; i < o.length; i += 2) opaque.push({ from: name(o[i]), spec: '<non-literal import()>', line: o[i + 1] ?? 0 });
-  return { files: nodes, edges, broken, opaque };
+  return { files: nodes, edges, broken, opaque, sizes: new Map(nodes.map((f, i) => [f, lines[i] ?? 0])) };
 }
 
 /** `bin`: the program from `onePass`. */

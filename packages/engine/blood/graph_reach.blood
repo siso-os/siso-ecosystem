@@ -12,7 +12,7 @@ struct Pack { name: str, dir: str, exports: Vec<(str, str)> }
 @derive(Copy)
 struct Edge { from: u32, to: u32, kind: u8, line: u32, spec: u32, other: bool }
 
-pub struct Graph { nodes: Vec<str>, others: Vec<str>, specs: Vec<str>, edges: Vec<Edge>, broken: Vec<(u32, u32, u32)>, opaque: Vec<(u32, u32)> }
+pub struct Graph { nodes: Vec<str>, others: Vec<str>, specs: Vec<str>, edges: Vec<Edge>, broken: Vec<(u32, u32, u32)>, opaque: Vec<(u32, u32)>, sizes: Vec<u32> }
 
 pub struct GraphWant { pub skip: Vec<str>, pub unnamed: Vec<str> }
 
@@ -170,7 +170,7 @@ fn joined_graph(k: Disk, move nodes: Vec<str>, refs: Vec<u32>, all: Vec<Refs>, p
     // of two folders with one name the later one has it
     let owner: std.Map<str, u64> = std.Map.new()
     for i in 0..packs.len() { let _ = owner.remove(packs[i].name); owner.insert(packs[i].name.clone(), i) }
-    let g = Graph { nodes: move nodes, others: [], specs: [], edges: [], broken: [], opaque: [] }
+    let g = Graph { nodes: move nodes, others: [], specs: [], edges: [], broken: [], opaque: [], sizes: [] }
     let at: std.Map<str, u32> = std.Map.new()
     for i in 0..g.nodes.len() { at.insert(g.nodes[i].clone(), i.to_u32()) }
     let other: std.Map<str, u32> = std.Map.new()
@@ -198,6 +198,7 @@ fn place(p: str, mut at: std.Map<str, u32>, mut l: Vec<str>) -> u32 {
 
 fn one_node(k: Disk, r: Refs, i: u32, packs: Vec<Pack>, owner: std.Map<str, u64>, mut g: Graph, mut at: std.Map<str, u32>, mut other: std.Map<str, u32>, mut named: std.Map<str, u32>, mut asked: Vec<(str, bool)>) needs { std.sys.Fs } {
     let me = g.nodes[i.to_u64()].clone()
+    g.sizes.push(r.size)
     for l in r.opaque { g.opaque.push((i, l)) }
     for x in r.refs {
         match meant(k, packs, owner, me, x.spec, mut asked) {
@@ -236,7 +237,7 @@ fn numbers_json(name: str, l: Vec<u32>, mut o: std.bytes.Bytes) {
     o.push_byte(']')
 }
 
-/// One line of JSON. `edges` is from, to, kind, line, spec for each; `broken` from, spec, line; `opaque` from, line.
+/// One line of JSON. `edges` is from, to, kind, line, spec for each; `broken` from, spec, line; `opaque` from, line; `sizes` one a node.
 pub fn graph_json(g: Graph) -> Vec<u8> {
     let o = std.bytes.Bytes.with_capacity(2000000)
     o.push_byte('{')
@@ -255,6 +256,8 @@ pub fn graph_json(g: Graph) -> Vec<u8> {
     for (from, line) in g.opaque { q.push(from); q.push(line) }
     o.push_byte(',')
     numbers_json("opaque", q, mut o)
+    o.push_byte(',')
+    numbers_json("sizes", g.sizes, mut o)
     o.push_str("}\n")
     std.bytes.Bytes.into_vec(move o)
 }
