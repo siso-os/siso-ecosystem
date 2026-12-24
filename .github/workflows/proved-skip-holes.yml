@@ -28,5 +28,5 @@ jobs:
           gcc -O2 -Wall -o $D/rec-new recorder.c; gcc -O2 -w -o $D/rec-old holes/old-recorder.c; gcc -O2 -static -o $D/clock-raw holes/clock-raw.c; gcc -O3 -pthread -o $D/fnv holes/fnv.c
           sudo mkdir -p /opt/h; sudo chown "$(id -u)" /opt/h; time timeout 300 $D/fnv | head -1 > $D/pair; cat $D/pair
           time node holes/holes.mjs ${{ matrix.rule }} $D/rec-${{ matrix.rule }} $D
-      - if: matrix.rule == 'new'
+      - if: matrix.rule == 'new' && !cancelled()
         run: node --test packages/proved-skip/*.test.ts
