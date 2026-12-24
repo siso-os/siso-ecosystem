@@ -127,6 +127,14 @@ ok  and all of it goes: tree 1: exit 0, 0 errors
 ok  and all of it goes: tree 2: exit 2, 1 errors
 ok  all in one program
 `.trim().split('\n');
+/** And when the machine is short of memory: both trees are still answered, and only the last one is kept. */
+const PRESSED = `
+ok  on a machine short of memory: tree 1: exit 0, 0 errors
+ok  on a machine short of memory: tree 2: exit 2, 1 errors
+ok  and asked again: tree 1: exit 0, 0 errors
+ok  and asked again: tree 2: exit 2, 1 errors
+ok  a moment later it holds only the last one: 0
+`.trim().split('\n');
 /** Seed 3 on the two trees: the tree, its errors after the edit, and the edit. */
 const ROWS = `
 tree 3 export taken away: src/one.ts
@@ -224,8 +232,8 @@ describe('the races', { concurrency: true }, () => {
     const [door1, door2, random1, random2] = await Promise.all([door('honest'), door('mixer'), random('honest'), random('mixer')]);
     assert.equal(door1.code, 0, door1.out + door1.err);
     const steps = door1.out.trim().split('\n').map((l) => l.replace(/: \d+ ms,/, ':').replace(/(answer of tree 1): exit .*/, '$1'));
-    const from = STEPS.indexOf('ok  after it was killed: exit 0, 0 errors');
-    assert.deepEqual(steps, [...STEPS.slice(0, from), ...BOTH, ...STEPS.slice(from)]);
+    const from = STEPS.indexOf('ok  after it was killed: exit 0, 0 errors'), stopped = STEPS.indexOf('ok  it stops when told') + 1;
+    assert.deepEqual(steps, [...STEPS.slice(0, from), ...BOTH, ...STEPS.slice(from, stopped), ...PRESSED, ...STEPS.slice(stopped)]);
     assert.equal(door2.code, 1);
     assert.match(door2.out, /BAD the same path, other text: tree 2/);
     assert.match(door2.out, /BAD 12 ask at once/);

@@ -120,10 +120,13 @@ await say('stop');
 check(await ended(), 'it stops when told');
 if (second) {
   await ask({ LIVE_PRESSED: '2', LIVE_PRESSED_S: '3' });
-  await both('on a machine short of memory');
-  await both('and asked again');
-  await sleep(9000);
-  const held = (await say('status')).split('\n').filter((l) => / files, /.test(l)).length;
+  for (const when of ['on a machine short of memory', 'and asked again']) {
+    await same(`${when}: tree 1`);
+    await same(`${when}: tree 2`, second);
+  }
+  const holds = async (): Promise<number> => (await say('status')).split('\n').filter((l) => / files, /.test(l)).length;
+  let held = await holds();
+  for (let i = 0; i < 30 && held > 1; i++) { await sleep(300); held = await holds(); }
   check(held < 2, `a moment later it holds only the last one: ${held}`);
   await say('stop');
   await ended();
