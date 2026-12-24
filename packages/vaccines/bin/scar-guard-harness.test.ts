@@ -7,8 +7,8 @@ import { Readable } from 'node:stream';
 import test from 'node:test';
 import type { TestEvent } from 'node:test/reporters';
 import { parseJson } from '../../contract/contract.api.ts';
-import { HARNESS } from '../repo-vaccines.ts';
-import { guardCounts, verdictFile } from './scar-guard-harness.ts';
+import { guardArgs } from '../repo-vaccines.ts';
+import { guardCounts, runMark, verdictFile } from './scar-guard-harness.ts';
 
 const guard = 'guard.test.ts';
 const data = { name: 'case', nesting: 0, testNumber: 1, details: { duration_ms: 1 } };
@@ -73,14 +73,14 @@ test('a guard run with it leaves the verdict under its own name, and none when a
     const env: NodeJS.ProcessEnv = { ...process.env, SISO_SCAR_VERDICTS: dir };
     delete env['NODE_TEST_CONTEXT'];
     const run = (more: NodeJS.ProcessEnv): void => {
-      const child = spawnSync(process.execPath, [`--test-reporter=${HARNESS}`, file],
+      const child = spawnSync(process.execPath, [...guardArgs(), file],
         { cwd: dir, env: { ...env, ...more }, encoding: 'utf8', timeout: 40_000 });
       assert.equal(child.status, 0, child.stderr);
     };
     run({ SISO_ACH_MUTANT_ID: 'SCAR-1' });
     assert.equal(existsSync(verdict), false);
     run({});
-    assert.deepEqual(parseJson(readFileSync(verdict, 'utf8')), { schema: 'siso.scar-guard-verdict/1', ...green });
+    assert.deepEqual(parseJson(readFileSync(verdict, 'utf8')), { schema: 'siso.scar-guard-verdict/1', ran: runMark(guardArgs(), env), ...green });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

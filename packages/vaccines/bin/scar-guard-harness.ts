@@ -39,17 +39,23 @@ export async function guardCounts(events: AsyncIterable<TestEvent>, file: string
   return counts;
 }
 
+/** What differs from one run of a guard to the next without being a different run: where it may write, and what the shell keeps for itself. */
+const OWN = new Set(['TMPDIR', 'NODE_COMPILE_CACHE', 'SISO_SCAR_VERDICTS', 'PWD', 'OLDPWD', 'SHLVL', '_', '__CF_USER_TEXT_ENCODING']);
+/** One mark for how a guard was run: node's own arguments and the environment. A verdict got in another way does not answer for this one. */
+export const runMark = (args: readonly string[], env: NodeJS.ProcessEnv): string => createHash('sha256').update(JSON.stringify([args,
+  Object.entries(env).filter(([k, v]) => v !== undefined && !OWN.has(k)).toSorted(([a], [b]) => (a < b ? -1 : 1))])).digest('hex');
 /** Where the verdict on this guard is left: a name of its own, whatever its path looks like. */
 export const verdictFile = (dir: string, guard: string): string => join(dir, `${createHash('sha256').update(guard).digest('hex')}.json`);
 
 // Read as this file loads, before the guard does: a test may give the process other arguments or another environment while it runs.
 const guard = process.argv[1] ?? '', dir = process.env['SISO_SCAR_VERDICTS'], bug = process.env['SISO_ACH_MUTANT_ID'], cwd = process.cwd();
+const ran = runMark(process.execArgv, process.env);
 export default async function* report(events: AsyncIterable<TestEvent>): AsyncGenerator<string> {
   const counts = await guardCounts(events, guard);
   // A guard can also turn itself red without a test: by the exit code it leaves behind.
   if (counts.fail + counts.cancelled === 0 && Number(process.exitCode ?? 0) !== 0) counts.fileFailed = true;
   if (dir !== undefined && bug === undefined) {
-    writeFileSync(verdictFile(dir, relative(cwd, guard)), `${JSON.stringify({ schema: 'siso.scar-guard-verdict/1', ...counts })}\n`);
+    writeFileSync(verdictFile(dir, relative(cwd, guard)), `${JSON.stringify({ schema: 'siso.scar-guard-verdict/1', ran, ...counts })}\n`);
   }
   yield '';
 }

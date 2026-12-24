@@ -11,9 +11,9 @@ import { join, posix, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isRecord, parseJson } from '../contract/contract.api.ts';
 import { makeGraph } from '../testloop/index.ts';
-import { MIN_RETIRE_WHY, ON_ASSERTION } from '../truth/index.ts';
-import { verdictFile } from './bin/scar-guard-harness.ts';
-import { containedGuard, HARNESS, readVerdict, SCAR_GUARD_ENV } from './repo-vaccines.ts';
+import { MIN_RETIRE_WHY, ON_ASSERTION, treeSha } from '../truth/index.ts';
+import { runMark, verdictFile } from './bin/scar-guard-harness.ts';
+import { containedGuard, guardArgs, guardEnv, readVerdict, SCAR_GUARD_ENV } from './repo-vaccines.ts';
 import type { GuardCounts } from './repo-vaccines.ts';
 
 export interface Plant { readonly file: string; readonly search: string; readonly replace: string }
@@ -85,7 +85,7 @@ const git = (repo: string, args: readonly string[]): string | null => {
 };
 /** Runs siso-ach-mutate in the repo and gives what it said on its error output; the verdicts are in the file it was told to write. */
 const judge = (repo: string, args: readonly string[], verdicts: string): string => spawnSync(process.execPath, [RUNNER, ...args], { cwd: repo, encoding: 'utf8',
-  maxBuffer: 64 * 1024 * 1024, env: { ...process.env, [SCAR_GUARD_ENV]: '1', SISO_SCAR_VERDICTS: verdicts } }).stderr;
+  maxBuffer: 64 * 1024 * 1024, env: guardEnv(process.env, verdicts) }).stderr;
 /** The two programs this starts. A test may answer for them instead. */
 export interface Programs { readonly git: typeof git; readonly judge: typeof judge }
 const REAL: Programs = { git, judge };
@@ -173,10 +173,6 @@ export function unfit(root: string, s: PlantedScar): string | null {
   return times === 1 ? null : `the line it takes out is in ${file} ${String(times)} times, not once`;
 }
 
-/** The guard's file is started itself: `node --test` would start a second node to do that. */
-const guardRun = (guard: string): string => `node --test-reporter=tap --test-reporter-destination=stdout --test-reporter=${HARNESS} `
-  + `--test-reporter-destination=stderr ${guard}`;
-
 export interface ReplantOptions { readonly jobs?: number; readonly timeoutSec?: number; readonly by?: Programs }
 /** Put each planted bug back and run its guard. Only a guard that fails on an assertion has caught it. */
 export function replantScars(repoRoot: string, asked: readonly PlantedScar[], total: readonly PlantedScar[] = asked, opts: ReplantOptions = {}): ReplantReport {
@@ -189,14 +185,20 @@ export function replantScars(repoRoot: string, asked: readonly PlantedScar[], to
   let verdicts: ReadonlyMap<string, Verdict> = new Map(), why = 'the runner gave no verdict';
   try {
     if (planted.length > 0) {
-      const inv = join(dir, 'invariants.json'), mut = join(dir, 'mutants.json'), out = join(dir, 'out.json');
+      const tree = treeSha(repo), inv = join(dir, 'invariants.json'), mut = join(dir, 'mutants.json'), out = join(dir, 'out.json');
       writeFileSync(inv, JSON.stringify({ invariants: planted.map((s) => ({ id: s.key, statement: s.title })) }));
-      writeFileSync(mut, JSON.stringify({ mutants: planted.map((s) => ({ id: s.key, invariant: s.key, ...s.plant, test: guardRun(s.guard) })) }));
+      writeFileSync(mut, JSON.stringify({ mutants: planted.map((s) => ({ id: s.key, invariant: s.key,
+        ...s.plant, test: `node ${guardArgs().join(' ')} ${s.guard}` })) }));
       const said = (opts.by ?? REAL).judge(repo, ['--repo', repo, '--invariants', inv, '--mutants', mut, '--out', out,
         '--no-cache', '--with-parent', String(process.pid), '--mode', 'clone', '--timeout', String(opts.timeoutSec ?? 180),
         ...(opts.jobs === undefined ? [] : ['--jobs', String(opts.jobs)])], dir);
       verdicts = verdictsOf(out);
-      for (const { guard } of planted) { const counts = readVerdict(verdictFile(dir, guard)); if (counts !== null) clean[guard] = counts; }
+      const ran = runMark(guardArgs(), guardEnv(process.env, dir));
+      // One of a repo that changed under it answers for nothing: whoever asks for the guards runs them.
+      for (const { guard } of treeSha(repo) === tree ? planted : []) {
+        const counts = readVerdict(verdictFile(dir, guard), ran);
+        if (counts !== null) clean[guard] = counts;
+      }
       if (said.trim() !== '') why = said.trim().slice(-400);
     }
   } finally { rmSync(dir, { recursive: true, force: true }); }

@@ -1803,6 +1803,36 @@
       "author": "live-engine-3"
     },
     {
+      "id": "M-SCAR-GUARD-OTHER-COMMAND",
+      "invariant": "vaccines.old-bug-replant",
+      "file": "packages/vaccines/repo-vaccines.ts",
+      "search": " || raw['ran'] !== ran",
+      "replace": "",
+      "test": "node --test packages/vaccines/replant.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
+      "id": "M-REPLANT-GUARDS-SKIP",
+      "invariant": "vaccines.old-bug-replant",
+      "file": "packages/vaccines/repo-vaccines.ts",
+      "search": ": judgeGuardRun(r.exit, r.counts);",
+      "replace": ": had !== undefined ? { ok: true, detail: `pass ${String(had.pass)} of ${String(had.tests)}` } : judgeGuardRun(r.exit, r.counts);",
+      "test": "node --test packages/vaccines/replant.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
+      "id": "M-REPLANT-GUARDS-OTHER-TREE",
+      "invariant": "vaccines.old-bug-replant",
+      "file": "packages/vaccines/replant.ts",
+      "search": "treeSha(repo) === tree ? planted : []",
+      "replace": "planted",
+      "test": "node --test packages/vaccines/replant.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
       "id": "M-SCAR-GUARD-WITH-BUG",
       "invariant": "vaccines.scar-guards",
       "file": "packages/vaccines/bin/scar-guard-harness.ts",
