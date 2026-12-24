@@ -72,7 +72,9 @@ test('out of time is red and says so, and the next function is still proved', as
 test('out of time also ends the solver the prover started, and starting up is not counted', async (t) => {
   const stuck = join(repo, 'stuck'), pidFile = join(repo, 'solver.pid');
   mkdirSync(join(stuck, 'src'), { recursive: true });
-  writeFileSync(join(stuck, 'src/parse.ts'), "import { setTimeout as sleep } from 'node:timers/promises';\nawait sleep(600);\nexport const parse = () => [{ name: 'stuck', line: 1 }];\n");
+  writeFileSync(join(stuck, 'src/parse.ts'), `import { setTimeout as sleep } from 'node:timers/promises';
+await sleep(600);
+export const parse = () => [{ name: 'stuck', line: 1 }];\n`);
   writeFileSync(join(stuck, 'src/check.ts'), `import { spawnSync } from 'node:child_process';
 export const check = () => spawnSync('/bin/sh', ['-c', 'echo $$ > ${pidFile}; exec /bin/sleep 60']);\n`);
   const got = await proveFile(repo, put('any.ts', HALF_UP), 500, stuck);
