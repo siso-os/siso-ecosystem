@@ -44,7 +44,7 @@ Start any task: `npm run ctx <slice>` -> edit -> `npm run check:fast -- <files>`
 - `packages/contract` branded types, parsers, reliability. `scan`, `gates`, `flywheel`, `truth` (mutants/prove), `dst`, `formal` (Quint), `race`.
 - `packages/db`, `deploy`, `archive`, `ui-verify`, `labs-gen`, `radar`, `god-questions`, `lint`, `harness`.
 - `packages/kit`, `teeth`, `testloop`, `ci`, `host`, `healer`, `shadow`, `fleet`, `edg`, `ui-recipes`, `packs`, `think`, `equiv`, `vaccines`, `evolve`, `approvals`, `hear-users`, `kb`, `docgc`, `cachelint`.
-- `packages/code-grader`, `bench`, `vault`, `agent-kit`, `rewrite-gates`, `cockpit`, `store`, `compound`, `fix`, `knowledge`, `spells`.
+- `packages/code-grader`, `bench`, `vault`, `agent-kit`, `rewrite-gates`, `cockpit`, `store`, `compound`, `fix`, `knowledge`, `spells`, `one-pass`.
 - `bin/` CLIs. `.agents/hooks/` guards. `skills/` + `evals/`. `test/crucible/`. Root JSON registries.
 
 ## Spells & Living God Questions

@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, it } from 'node:test';
-import { knownMistakes } from './mistakes.ts';
+import { knownMistakes, PROVEN } from './mistakes.ts';
 
 const rules = (text: string, file = 'src/a.js'): string[] => knownMistakes(file, text).map((m) => m.rule);
 const each = (want: string[], ...texts: readonly string[]): void => { for (const t of texts) assert.deepEqual(rules(t), want, t); };
@@ -290,6 +290,31 @@ describe('mistakes we have already paid for', () => {
     }
   });
 
+  it('finds a program that does nothing when it is started through a link', () => {
+    each(['never-starts'], 'if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();',
+      'if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main()', 'if (import.meta.url === `file://${process.argv[1]}`) main()',
+      'const direct = process.argv[1] === import.meta.filename;', 'if (process.argv[1] !== fileURLToPath(import.meta.url)) return;',
+      "const entry = process.argv[1] ? pathToFileURL(process.argv[1]).href : '';\nif (import.meta.url === entry) main();",
+      'const here = fileURLToPath(import.meta.url);\nif (resolve(process.argv[1]) === here) main();',
+      'function direct() {\n  return process.argv[1] && resolve(process.argv[1])\n    === fileURLToPath(import.meta.url);\n}',
+      'process.argv[1] === import.meta.filename && main()', 'if (import.meta.filename === (0, path.resolve)(process.argv[1])) main();');
+    const [one] = knownMistakes('src/a.ts', '\nmain(1);\n        process.argv[1] === import.meta.filename && main();\n');
+    assert.deepEqual([one?.line, one?.end], [3, 3]);
+    assert.match(one?.message ?? '', /through a link.*exits 0/);
+    assert.match(one?.fix ?? '', /import\.meta\.main.*realpathSync/);
+  });
+
+  it('leaves alone a program that asks for the real place, and one that compares something else', () => {
+    each([], 'if (import.meta.main) main();', 'if (import.meta.main ?? process.argv[1] === import.meta.filename) main();',
+      'if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) main();',
+      'if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) main();',
+      'const entry = realpathSync(process.argv[1]);\nif (fileURLToPath(import.meta.url) === entry) main();',
+      'try { return realpathSync(process.argv[1]) === realpathSync(here(import.meta.url)); }\n'
+        + 'catch { return resolve(process.argv[1]) === fileURLToPath(import.meta.url); }',
+      "if (process.argv[1] === 'x' && a === import.meta.url) main();", 'if (import.meta.url.endsWith(basename(process.argv[1]))) main();',
+      '// process.argv[1] === import.meta.filename', "const s = 'process.argv[1] === import.meta.filename';");
+  });
+
   it('reads only what people write', () => {
     for (const f of ['test/a.js', 'src/a.test.ts', 'src/a.spec.jsx', 'vendor/a.js', 'dist/a.js', 'a.min.js', 'a.py',
       'README.md']) assert.deepEqual(rules('fetch(url)', f), [], f);
@@ -305,9 +330,54 @@ describe('mistakes we have already paid for', () => {
     spawnSync('git', ['init', '-q'], { cwd: dir });
     assert.deepEqual(run().slice(0, 2), [0, 'siso-mistakes: none found\n']);
     mkdirSync(join(dir, 'src'));
+    writeFileSync(join(dir, 'src/gone.js'), 'fetch(url)\n');
+    spawnSync('git', ['add', 'src/gone.js'], { cwd: dir });
+    rmSync(join(dir, 'src/gone.js'));
+    assert.deepEqual(run().slice(0, 2), [0, 'siso-mistakes: none found\n'], 'a file git still knows and nobody has');
     writeFileSync(join(dir, 'src/a.js'), 'fetch(url)\n');
     const [status, said] = run();
     assert.equal(status, 1);
     assert.match(said, /^src\/a\.js:1 no-time-limit: .*\n {2}fix: .*\nsiso-mistakes: 1 found\n$/);
   });
+});
+
+describe('siso-mistakes --caught judges a rule by the bugs that were paid for', () => {
+  const cli = resolve(import.meta.dirname, '..', '..', 'bin', 'siso-mistakes.ts');
+  const run = (...args: string[]): { readonly status: number | null; readonly out: string } => {
+    const r = spawnSync(process.execPath, ['--no-warnings', cli, ...args], { encoding: 'utf8' });
+    return { status: r.status, out: r.stdout + r.stderr };
+  };
+  it('passes when the rule sees each old bug, and fails when it misses one', (t) => {
+    const dir = mkdtempSync(join(tmpdir(), 'siso-caught-'));
+    t.after(() => { rmSync(dir, { recursive: true, force: true }); });
+    const me = ['-C', dir, '-c', 'user.name=a', '-c', 'user.email=a@example.com'];
+    const git = (...args: string[]): string => spawnSync('git', [...me, ...args], { encoding: 'utf8' }).stdout.trim();
+    const commit = (text: string): string => {
+      writeFileSync(join(dir, 'a.mjs'), text);
+      git('add', 'a.mjs');
+      git('commit', '-qm', 'x');
+      return git('rev-parse', '--short=9', 'HEAD');
+    };
+    git('init', '-q');
+    commit('if (process.argv[1] === import.meta.filename) main();\n');
+    const beside = commit('if (process.argv[1] === import.meta.filename) await main();\n');
+    const mended = commit('if (import.meta.main) main();\n'), other = commit('if (import.meta.main) await main();\n');
+    const good = run('--rule', 'never-starts', '--caught', `${dir}@${mended}`);
+    assert.equal(good.status, 0, good.out);
+    assert.match(good.out, /a\.mjs:1 never-starts/);
+    const bad = run('--rule', 'never-starts', '--caught', `${dir}@${mended}`, '--caught', `${dir}@${other}`);
+    assert.equal(bad.status, 1);
+    assert.match(bad.out, /MISSED .*\n.*catches 1 of 2/);
+    assert.equal(run('--rule', 'no-time-limit', '--caught', `${dir}@${mended}`).status, 1, 'another rule did not catch it');
+    assert.equal(run('--caught', `${dir}@${mended}`).status, 2, 'which rule?');
+    assert.equal(run('--rule', 'never-starts', '--caught', `${dir}@${beside}`).status, 1, 'the mistake is still there after it');
+    assert.equal(run('--rule', 'never-starts', '--caught', 'nowhere').status, 2);
+    assert.equal(run('--nope').status, 2);
+  });
+});
+
+it('says which rules refuse a change, and which only somebody who asks for them sees', () => {
+  const as = (how: string): string[] => Object.entries(PROVEN).filter(([, is]) => is === how).map(([rule]) => rule).toSorted();
+  assert.deepEqual(as('stop'), ['locks-the-table', 'never-starts']);
+  assert.deepEqual(as('lead'), ['csv-formula', 'no-bound', 'no-cap', 'open-redirect', 'overlaps-itself']);
 });

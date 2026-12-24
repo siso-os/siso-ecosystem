@@ -2,7 +2,7 @@
 // siso-basics: diff-scoped checks for any repository in any language (zero npm dependencies, Node >= 22.18).
 // Checks: (1) secrets via pinned gitleaks (redacted), (2) new unrun test files via siso-every-test-runs,
 // (3) short limits on elapsed time in added test lines, (4) workflow physics on touched workflows,
-// (5) merge-conflict markers and blob size cap, (6) mistakes we have already paid for, as warnings: see siso-mistakes.ts.
+// (5) merge-conflict markers and blob size cap, (6) mistakes we have already paid for: see siso-mistakes.ts.
 // Exit 0 = clean (or findings in --mode report), 1 = blocking findings, 2 = could not check.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
@@ -10,10 +10,11 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { field, parseJson } from '../packages/contract/contract.api.ts';
-import { checkWorkflowPhysics, knownMistakes } from '../packages/gates/index.ts';
+import { checkWorkflowPhysics, knownMistakes, PROVEN } from '../packages/gates/index.ts';
 import { inspectEveryTestRuns as inspectTests } from '../packages/truth/index.ts';
 
-export type CheckId = 'secrets' | 'tests' | 'workflows' | 'hygiene' | 'mistakes';
+const CHECKS = ['secrets', 'tests', 'workflows', 'hygiene', 'mistakes'] as const;
+export type CheckId = (typeof CHECKS)[number];
 export type Severity = 'error' | 'warning' | 'info';
 export interface BasicFinding {
   readonly check: CheckId;
@@ -41,6 +42,8 @@ export interface RunOptions {
   readonly base: string;
   readonly blobCap?: number;
   readonly mode?: 'block' | 'report';
+  /** This check alone. */
+  readonly only?: CheckId;
   readonly gitleaksConfig?: string;
   readonly gitleaksBin?: string;
 }
@@ -64,7 +67,8 @@ const TIME_LIMIT_RE = new RegExp([
   String.raw`|\b(?:took(?:_?ms)?|\w*elapsed(?:_?ms|_?s|_?seconds)?|wall_?ms|duration_?ms)\b['"]?\]?)`,
   String.raw`[\s)]*(?:\*\s*1000)?[\s)]*(?:<=?|\.toBeLessThan(?:OrEqual)?\(|,)\s*(\d[\d_]*(?:\.\d+)?)\s*(?=[^\w.\s*]|$|and\b)`,
 ].join(''), 'i');
-const USAGE = 'usage: siso-basics.ts --repo DIR --base SHA [--blob-cap BYTES] [--mode block|report] [--gitleaks-config FILE] [--summary FILE] [--json]';
+const USAGE = 'usage: siso-basics.ts --repo DIR --base SHA [--blob-cap BYTES] [--mode block|report] [--gitleaks-config FILE] [--only CHECK]'
+  + ' [--summary FILE] [--json]';
 
 const git = (repo: string, args: string[]) =>
   spawnSync('git', args, { cwd: repo, encoding: 'utf8', maxBuffer: 64 << 20, timeout: 60_000 });
@@ -297,13 +301,17 @@ function checkHygiene(
   }
 }
 
-/** Only where this change touched the call or the statement. A warning: how many of these a repo can live with is its owner's call. */
+const MAY_HOLD_ONE = /\.(?:sql|[cm]?[jt]s|[jt]sx)$/;
+/** Only where this change touched the call or the statement. A rule that was right every time refuses, one that is mostly wrong stays silent. */
 function checkMistakes(repo: string, added: ReadonlyMap<string, readonly AddedLine[]>, findings: BasicFinding[]): void {
   for (const [file, lines] of added) {
-    if (!statSync(join(repo, file), { throwIfNoEntry: false })?.isFile()) continue; // a link to nowhere
-    for (const m of knownMistakes(file, readFileSync(join(repo, file), 'utf8'))) {
-      if (!lines.some((l) => l.line >= m.line && l.line <= m.end)) continue;
-      findings.push({ check: 'mistakes', severity: 'warning', rule: `mistakes/${m.rule}`, file, line: m.line, message: m.message, fix: m.fix });
+    if (!MAY_HOLD_ONE.test(file)) continue;
+    const { status, stdout } = git(repo, ['show', `HEAD:${file}`]); // from git: a large repository checks out only what it needs
+    if (status !== 0) throw new Error(`cannot read ${file} at HEAD`);
+    for (const m of knownMistakes(file, stdout)) {
+      if (PROVEN[m.rule] === 'lead' || !lines.some((l) => l.line >= m.line && l.line <= m.end)) continue;
+      const severity = PROVEN[m.rule] === 'stop' ? 'error' : 'warning';
+      findings.push({ check: 'mistakes', severity, rule: `mistakes/${m.rule}`, file, line: m.line, message: m.message, fix: m.fix });
     }
   }
 }
@@ -343,7 +351,7 @@ export function runBasics(opts: RunOptions): BasicReport {
     mistakes: () => { checkMistakes(repo, added, findings); },
   };
   // A check that crashes has not passed, and it must not read as "problems found" either.
-  for (const [name, check] of Object.entries(checks)) try { check(); } catch (e) { errors.push(`${name}: crashed: ${lineStr(e)}`); }
+  for (const name of opts.only === undefined ? CHECKS : [opts.only]) try { checks[name](); } catch (e) { errors.push(`${name}: crashed: ${lineStr(e)}`); }
   const blocking = findings.some((f) => f.severity === 'error');
   const exit: 0 | 1 | 2 = errors.length > 0 ? 2 : blocking && mode === 'block' ? 1 : 0;
   return { schema: 'siso.basics/1', repo, base, head, mode, blobCap, exit, errors, findings, durationMs: Date.now() - start };
@@ -389,6 +397,7 @@ function main(): void {
         'blob-cap': { type: 'string' },
         mode: { type: 'string', default: 'block' },
         'gitleaks-config': { type: 'string' },
+        only: { type: 'string' },
         summary: { type: 'string' },
         json: { type: 'boolean', default: false },
       },
@@ -399,13 +408,15 @@ function main(): void {
   }
   if (!values.base) { process.stderr.write(`siso-basics: --base SHA is required\n${USAGE}\n`); process.exit(2); }
   if (values.mode !== 'block' && values.mode !== 'report') { process.stderr.write(`siso-basics: --mode must be block or report\n`); process.exit(2); }
+  const only = CHECKS.find((name) => name === values.only);
+  if (values.only !== undefined && !only) { process.stderr.write(`siso-basics: --only must be one of ${CHECKS.join(', ')}\n`); process.exit(2); }
   let blobCap: number | undefined;
   if (values['blob-cap'] !== undefined) {
     blobCap = Number(values['blob-cap']);
     if (!Number.isSafeInteger(blobCap) || blobCap < 1) { process.stderr.write('siso-basics: --blob-cap must be a positive integer\n'); process.exit(2); }
   }
   const rep = runBasics({
-    repo: values.repo, base: values.base, mode: values.mode,
+    repo: values.repo, base: values.base, mode: values.mode, ...(only ? { only } : {}),
     ...(blobCap === undefined ? {} : { blobCap }),
     ...(values['gitleaks-config'] === undefined ? {} : { gitleaksConfig: values['gitleaks-config'] }),
   });

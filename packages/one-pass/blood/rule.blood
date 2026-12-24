@@ -1,0 +1,592 @@
+namespace op
+
+/// ast-grep's YAML rules: read here, matched over the shared tree by the same steps as ast-grep 0.51.3 (vendor/*.rs).
+pub struct Bad { pub why: str }
+
+@derive(Copy, Eq)
+pub enum Op { All, Any, Not, Kind, Regex, Pattern, Has, Inside, Precedes, Follows, Matches }
+
+pub struct Rn { pub op: Op, pub kind: u16 = 0, pub field: u8 = 0, pub far: bool = false, pub at: u64 = 0, pub stop: u64 = 0, pub kids: Vec<u64> }
+
+@derive(Copy, Eq)
+pub enum Pk { Leaf, Tree, One, Many }
+
+/// A pattern node. One: $X (var 0 is $_). Many: $$$ and $$$ARGS.
+pub struct Pn { pub pk: Pk, pub kind: u16 = 0, pub named: bool = false, pub var: u8 = 0, pub text: Vec<u8>, pub kids: Vec<u64> }
+
+pub const VARS: u64 = 10
+
+/// What each $NAME is bound to: a node index + 1, 0 for free.
+@derive(Copy)
+pub struct Env { pub v: [u32; 10] }
+
+pub struct Rule {
+    pub id: str
+    pub tsx: bool
+    pub root: u64
+    pub files: Vec<str>
+    pub ignores: Vec<str>
+    pub has_files: bool
+    pub vars: Vec<Vec<u8>>
+    /// (variable, rule) pairs that must hold once the rule has matched.
+    pub limits: Vec<(u8, u64)>
+    /// Kinds the root can have; .None when any.
+    pub kinds: Option<Vec<u16>>
+}
+
+pub struct Rules { pub rn: Vec<Rn>, pub pn: Vec<Pn>, pub rx: Vec<regex.Matcher>, pub rules: Vec<Rule>, pub by_kind: Vec<Vec<u32>>, priv utils: Vec<(str, u64)>, priv names: Vec<str>, priv fields: Vec<str> }
+
+pub fn new_rules() -> Rules {
+    Rules { rn: [], pn: [], rx: [], rules: [], by_kind: [], utils: [], names: kind_names(), fields: field_names() }
+}
+
+fn txt(d: yaml.Doc, id: yaml.NodeId) -> str { std.text.from_utf8_lossy(d.as_bytes(id)) }
+
+fn strs(d: yaml.Doc, id: yaml.NodeId) -> Vec<str> {
+    let out: Vec<str> = []
+    let c = d.first_child(id)
+    while c is .Some(x) { out.push(txt(d, x)); c = d.next_child(id, x) }
+    out
+}
+
+/// One rule file added. `lift` drops its files and ignores, to test the matcher on every file.
+pub fn load(mut r: Rules, text: str, lift: bool) fails { Bad } {
+    let d = try { yaml.parse(text)? } catch { yaml.Error { .. } => { fail Bad { why: "the YAML does not parse" } } }
+    let top = d.root_id() ?? { fail Bad { why: "empty rule file" } }
+    let id = if d.get(top, "id") is .Some(x) { txt(d, x) } else { fail Bad { why: "a rule without an id" } }
+    let tsx = if d.get(top, "language") is .Some(x) { let l = txt(d, x); l == "tsx" || l == "Tsx" } else { false }
+    let vars: Vec<Vec<u8>> = []
+    r.utils.clear()
+    if d.get(top, "utils") is .Some(u) {
+        // names first, so a util may use itself or a later one
+        let c = d.first_child(u)
+        while c is .Some(k) {
+            let v = d.next_child(u, k) ?? { fail Bad { why: "a util without a rule" } }
+            r.rn.push(Rn { op: .All, kids: [] })
+            r.utils.push((txt(d, k), r.rn.len() - 1))
+            c = d.next_child(u, v)
+        }
+        let i: u64 = 0
+        c = d.first_child(u)
+        while c is .Some(k) {
+            let v = d.next_child(u, k) ?? { fail Bad { why: "a util without a rule" } }
+            let at = build(mut r, d, v, tsx, mut vars)?
+            let slot = r.utils[i].1
+            r.rn[slot].kids.push(at)
+            i += 1
+            c = d.next_child(u, v)
+        }
+    }
+    let rid = d.get(top, "rule") ?? { fail Bad { why: "$id has no rule" } }
+    let root = build(mut r, d, rid, tsx, mut vars)?
+    let limits: Vec<(u8, u64)> = []
+    if d.get(top, "constraints") is .Some(u) {
+        let c = d.first_child(u)
+        while c is .Some(k) {
+            let v = d.next_child(u, k) ?? { fail Bad { why: "a constraint without a rule" } }
+            let n = var_id(mut vars, d.as_bytes(k))
+            limits.push((n, build(mut r, d, v, tsx, mut vars)?))
+            c = d.next_child(u, v)
+        }
+    }
+    if vars.len() >= VARS { fail Bad { why: "$id uses more than ${VARS - 1} variables" } }
+    let files = if d.get(top, "files") is .Some(x) && !lift { strs(d, x) } else { [] }
+    let ignores = if d.get(top, "ignores") is .Some(x) && !lift { strs(d, x) } else { [] }
+    let has_files = files.len() > 0
+    let kinds = possible(r, root, 0)
+    r.rules.push(Rule { id, tsx, root, files: move files, ignores: move ignores, has_files, vars: move vars, limits: move limits, kinds: move kinds })
+}
+
+/// Once every rule is in: which rules to try at a node of each kind.
+pub fn index_kinds(mut r: Rules) {
+    r.by_kind = []
+    for k in 0..r.names.len() {
+        let l: Vec<u32> = []
+        for i in 0..r.rules.len() {
+            let on = match r.rules[i].kinds { .Some(ks) => ks.contains(k.to_u16()), .None => true }
+            if on { l.push(i.to_u32()) }
+        }
+        r.by_kind.push(l)
+    }
+}
+
+fn possible(r: Rules, at: u64, depth: u64) -> Option<Vec<u16>> {
+    let n = r.rn[at]
+    match n.op {
+        .Kind => .Some([n.kind])
+        .Pattern => { let p = r.pn[n.at]; if p.pk == .One || p.pk == .Many { .None } else { .Some([p.kind]) } }
+        .All => {
+            let best: Option<Vec<u16>> = .None
+            for k in n.kids {
+                if possible(r, k, depth) is .Some(s) {
+                    best = if best is .Some(b) {
+                        let both: Vec<u16> = []
+                        for x in b { if s.contains(x) { both.push(x) } }
+                        .Some(both)
+                    } else { .Some(s) }
+                }
+            }
+            best
+        }
+        .Any => {
+            let all: Vec<u16> = []
+            for k in n.kids {
+                if possible(r, k, depth) is .Some(s) { for x in s { if !all.contains(x) { all.push(x) } } } else { return .None }
+            }
+            .Some(all)
+        }
+        .Matches => if depth > 8 { .None } else { possible(r, n.at, depth + 1) }
+        _ => .None
+    }
+}
+
+fn var_id(mut vars: Vec<Vec<u8>>, name: [u8]) -> u8 {
+    if vars.len() == 0 { vars.push([]) }
+    for i in 1..vars.len() { if vars[i].view_of() == name { return i.to_u8() } }
+    vars.push(name.to_vec())
+    (vars.len() - 1).to_u8()
+}
+
+fn node(mut r: Rules, move n: Rn) -> u64 { r.rn.push(move n); r.rn.len() - 1 }
+
+fn compile_rx(mut r: Rules, p: str) -> u64 fails { Bad } {
+    let m = try { regex.Matcher.compile(p, regex.CompileOptions { budget: .Runtime })? } catch { regex.Refused { .. } => { fail Bad { why: "the regex engine refuses $p" } } }
+    r.rx.push(move m)
+    r.rx.len() - 1
+}
+
+fn build(mut r: Rules, d: yaml.Doc, id: yaml.NodeId, tsx: bool, mut vars: Vec<Vec<u8>>) -> u64 fails { Bad } {
+    let kids: Vec<u64> = []
+    // ast-grep's own order: a pattern binds before the relations read
+    for key in ["kind", "pattern", "regex", "inside", "has", "precedes", "follows", "all", "any", "not", "matches"] {
+        let v = d.get(id, key) ?? { continue }
+        let one = match key {
+            "kind" => { let k = kind_of(r, txt(d, v))?; node(mut r, Rn { op: .Kind, kind: k, kids: [] }) }
+            "pattern" => { let p = pattern_from(mut r, txt(d, v), tsx, mut vars)?; node(mut r, Rn { op: .Pattern, at: p, kids: [] }) }
+            "regex" => { let x = compile_rx(mut r, txt(d, v))?; node(mut r, Rn { op: .Regex, at: x, kids: [] }) }
+            "not" => { let x = build(mut r, d, v, tsx, mut vars)?; node(mut r, Rn { op: .Not, at: x, kids: [] }) }
+            "matches" => {
+                let name = txt(d, v)
+                let slot: Option<u64> = .None
+                for (n, i) in r.utils { if n == name { slot = .Some(i) } }
+                let s = slot ?? { fail Bad { why: "matches names no util: $name" } }
+                node(mut r, Rn { op: .Matches, at: s, kids: [] })
+            }
+            "all" | "any" => {
+                let list: Vec<u64> = []
+                let c = d.first_child(v)
+                while c is .Some(x) { list.push(build(mut r, d, x, tsx, mut vars)?); c = d.next_child(v, x) }
+                node(mut r, Rn { op: if key == "all" { .All } else { .Any }, kids: move list })
+            }
+            _ => {
+                let x = build(mut r, d, v, tsx, mut vars)?
+                let stop: u64 = 0
+                let far = if d.get(v, "stopBy") is .Some(s) {
+                    if d.kind(s) is .Map { stop = build(mut r, d, s, tsx, mut vars)? + 1; true } else { txt(d, s) == "end" }
+                } else { false }
+                let field = if d.get(v, "field") is .Some(f) { field_of(r, txt(d, f))? } else { 0 }
+                if key == "precedes" || key == "follows" { if field != 0 { fail Bad { why: "$key takes no field" } } }
+                node(mut r, Rn { op: match key { "has" => .Has, "inside" => .Inside, "precedes" => .Precedes, _ => .Follows }, at: x, stop, far, field, kids: [] })
+            }
+        }
+        kids.push(one)
+    }
+    for key in ["nthChild", "range"] { if d.get(id, key) is .Some(_) { fail Bad { why: "$key is not supported" } } }
+    if kids.len() == 0 { fail Bad { why: "a rule with nothing to match" } }
+    if kids.len() == 1 { return kids[0] }
+    node(mut r, Rn { op: .All, kids: move kids })
+}
+
+fn kind_of(r: Rules, name: str) -> u16 fails { Bad } {
+    for i in 1..ANON0.to_u64() { if r.names[i] == name { return i.to_u16() } }
+    fail Bad { why: "no node kind $name" }
+}
+
+fn field_of(r: Rules, name: str) -> u8 fails { Bad } {
+    for i in 1..r.fields.len() { if r.fields[i] == name { return i.to_u8() } }
+    fail Bad { why: "no field $name" }
+}
+
+// ---------- patterns ----------
+
+fn pattern_from(mut r: Rules, src: str, tsx: bool, mut vars: Vec<Vec<u8>>) -> u64 fails { Bad } {
+    let raw: [u8] = src
+    let t = parse(raw.to_vec(), tsx)
+    if t.errs > 0 { fail Bad { why: "the pattern does not parse: $src" } }
+    let i: u64 = 0
+    // down to the one node the text is
+    while i + 1 < t.nodes[i].skip.to_u64() && t.nodes[i + 1].skip == t.nodes[i].skip { i += 1 }
+    convert(mut r, t, i, mut vars)?
+}
+
+fn meta_word(s: [u8]) -> bool {
+    if s.len() == 0 || !(s[0] >= 'A' && s[0] <= 'Z' || s[0] == '_') { return false }
+    for c in s { if !(c >= 'A' && c <= 'Z' || c == '_' || c >= '0' && c <= '9') { return false } }
+    true
+}
+
+fn convert(mut r: Rules, t: Tree, i: u64, mut vars: Vec<Vec<u8>>) -> u64 fails { Bad } {
+    let n = t.nodes[i]
+    let s = t.src[n.start.to_u64()..n.end.to_u64()]
+    let p: Option<Pn> = .None
+    if s.len() >= 3 && s[0] == '$' && s[1] == '$' && s[2] == '$' {
+        if s.len() == 3 || meta_word(s[3..s.len()]) { p = .Some(Pn { pk: .Many, text: [], kids: [] }) }
+    } else if s.len() >= 2 && s[0] == '$' {
+        let bare = s[1] == '$'
+        let w = s[(if bare { 2 } else { 1 })..s.len()]
+        if meta_word(w) { p = .Some(Pn { pk: .One, named: !bare, var: if w[0] == '_' { 0 } else { var_id(mut vars, w) }, text: [], kids: [] }) }
+    }
+    let made = if p is .Some(x) { x }
+        else if i + 1 == n.skip.to_u64() { Pn { pk: .Leaf, kind: n.kind, named: n.kind < ANON0, text: s.to_vec(), kids: [] } }
+        else {
+            let kids: Vec<u64> = []
+            let c = i + 1
+            while c < n.skip.to_u64() { kids.push(convert(mut r, t, c, mut vars)?); c = t.nodes[c].skip.to_u64() }
+            Pn { pk: .Tree, kind: n.kind, text: [], kids: move kids }
+        }
+    r.pn.push(move made)
+    r.pn.len() - 1
+}
+
+// ---------- matching ----------
+
+@inline
+fn text(t: Tree, i: u64) -> [u8] from { t } { t.src[t.nodes[i].start.to_u64()..t.nodes[i].end.to_u64()] }
+
+fn same_tree(t: Tree, a: u64, b: u64) -> bool {
+    if a == b { return true }
+    let x = t.nodes[a]
+    let y = t.nodes[b]
+    let xl = a + 1 == x.skip.to_u64() && x.kind < ANON0
+    let yl = b + 1 == y.skip.to_u64() && y.kind < ANON0
+    if xl || yl { return text(t, a) == text(t, b) }
+    if x.kind != y.kind { return false }
+    let i = a + 1
+    let j = b + 1
+    while i < x.skip.to_u64() && j < y.skip.to_u64() {
+        if !same_tree(t, i, j) { return false }
+        i = t.nodes[i].skip.to_u64()
+        j = t.nodes[j].skip.to_u64()
+    }
+    i >= x.skip.to_u64() && j >= y.skip.to_u64()
+}
+
+fn bind(p: Pn, t: Tree, i: u64, mut e: Env) -> bool {
+    if p.named && t.nodes[i].kind >= ANON0 { return false }
+    if p.var == 0 { return true }
+    let v = p.var.to_u64()
+    if e.v[v] != 0 { return same_tree(t, e.v[v].to_u64() - 1, i) }
+    e.v[v] = i.to_u32() + 1
+    true
+}
+
+@derive(Copy, Eq)
+enum One { Yes, No, SkipCand }
+
+fn match_one(r: Rules, t: Tree, g: u64, i: u64, mut e: Env) -> One {
+    let p = r.pn[g]
+    let n = t.nodes[i]
+    match p.pk {
+        .Leaf => {
+            if p.kind == n.kind && (!p.named || p.text.view_of() == text(t, i)) { return .Yes }
+            if n.flag == EXTRA || n.kind >= ANON0 { .SkipCand } else { .No }
+        }
+        .Tree => { if p.kind == n.kind && match_kids(r, t, p.kids, i, mut e) { .Yes } else { .No } }
+        _ => { if n.flag == EXTRA { .SkipCand } else if bind(p, t, i, mut e) { .Yes } else { .No } }
+    }
+}
+
+fn match_kids(r: Rules, t: Tree, goals: Vec<u64>, parent: u64, mut e: Env) -> bool {
+    let end = t.nodes[parent].skip.to_u64()
+    let c = parent + 1
+    let g: u64 = 0
+    let gn = goals.len()
+    if c >= end { return false }
+    while true {
+        if g >= gn { return true }
+        if r.pn[goals[g]].pk == .Many {
+            g += 1
+            if g >= gn { return true }
+            while true {
+                let q = r.pn[goals[g]]
+                if !(q.pk == .Leaf && !q.named) { break }
+                g += 1
+                if g >= gn { return true }
+            }
+            if r.pn[goals[g]].pk == .Many {
+                c = t.nodes[c].skip.to_u64()
+                if c >= end { return false }
+                continue
+            }
+            while true {
+                let probe = e
+                if match_one(r, t, goals[g], c, mut probe) == .Yes { break }
+                c = t.nodes[c].skip.to_u64()
+                if c >= end { return false }
+            }
+        }
+        while true {
+            if c >= end {
+                while g < gn && r.pn[goals[g]].pk == .Many { g += 1 }
+                if g < gn { return false }
+                break
+            }
+            match match_one(r, t, goals[g], c, mut e) {
+                .Yes => { break }
+                .SkipCand => { c = t.nodes[c].skip.to_u64() }
+                .No => { return false }
+            }
+        }
+        if g < gn { g += 1; if c < end { c = t.nodes[c].skip.to_u64() } }
+        if g >= gn { return true }
+        if c >= end { return false }
+    }
+    false
+}
+
+/// Does the rule at `at` hold for node i? On a miss `e` is as it was.
+pub fn holds(r: Rules, t: Tree, at: u64, i: u64, mut e: Env) -> bool {
+    let n = r.rn[at]
+    match n.op {
+        .Kind => t.nodes[i].kind == n.kind
+        .Regex => r.rx[n.at].is_match_bytes_at(text(t, i), 0)
+        .Pattern => {
+            let p = r.pn[n.at]
+            let try_ = e
+            let ok = match p.pk {
+                .One | .Many => bind(p, t, i, mut try_)
+                _ => { p.kind == t.nodes[i].kind && match_one(r, t, n.at, i, mut try_) == .Yes }
+            }
+            if ok { e = try_ }
+            ok
+        }
+        .All => {
+            let try_ = e
+            for k in n.kids { if !holds(r, t, k, i, mut try_) { return false } }
+            e = try_
+            true
+        }
+        .Any => {
+            for k in n.kids { if holds(r, t, k, i, mut e) { return true } }
+            false
+        }
+        .Not => { let try_ = e; !holds(r, t, n.at, i, mut try_) }
+        .Matches => holds(r, t, n.at, i, mut e)
+        .Has => has(r, t, n, i, mut e)
+        .Inside => {
+            let was = i
+            let p = i
+            while p != 0 {
+                p = t.nodes[p].parent.to_u64()
+                if (n.field == 0 || child_at(t, p, n.field) == was) && holds(r, t, n.at, p, mut e) { return true }
+                if !n.far || stops(r, t, n, p) { return false }
+                was = p
+            }
+            false
+        }
+        .Precedes => {
+            if i == 0 { return false }
+            let end = t.nodes[t.nodes[i].parent.to_u64()].skip.to_u64()
+            let c = t.nodes[i].skip.to_u64()
+            while c < end {
+                if holds(r, t, n.at, c, mut e) { return true }
+                if !n.far || stops(r, t, n, c) { return false }
+                c = t.nodes[c].skip.to_u64()
+            }
+            false
+        }
+        .Follows => {
+            if i == 0 { return false }
+            let before: Vec<u64> = []
+            let c = t.nodes[i].parent.to_u64() + 1
+            while c < i { before.push(c); c = t.nodes[c].skip.to_u64() }
+            before.reverse()
+            for b in before {
+                if holds(r, t, n.at, b, mut e) { return true }
+                if !n.far || stops(r, t, n, b) { return false }
+            }
+            false
+        }
+    }
+}
+
+/// Is the node one the relation's stopBy rule ends at?
+fn stops(r: Rules, t: Tree, n: Rn, i: u64) -> bool { let e = Env { v: [0; 10] }; n.stop != 0 && holds(r, t, n.stop - 1, i, mut e) }
+
+/// The first child of i in field f, 0 when there is none.
+fn child_at(t: Tree, i: u64, f: u8) -> u64 {
+    let end = t.nodes[i].skip.to_u64()
+    let c = i + 1
+    while c < end { if t.nodes[c].field == f { return c }; c = t.nodes[c].skip.to_u64() }
+    0
+}
+
+fn has(r: Rules, t: Tree, n: Rn, i: u64, mut e: Env) -> bool {
+    let from = i + 1
+    let end = t.nodes[i].skip.to_u64()
+    if n.field != 0 {
+        let c = child_at(t, i, n.field)
+        if c == 0 { return false }
+        if !n.far { return holds(r, t, n.at, c, mut e) }
+        from = c
+        end = t.nodes[c].skip.to_u64()
+        if n.stop != 0 {
+            if holds(r, t, n.at, c, mut e) { return true }
+            if stops(r, t, n, c) { return false }
+            from = c + 1
+            while from < end { if holds(r, t, n.at, from, mut e) { return true }; from = t.nodes[from].skip.to_u64() }
+            return false
+        }
+    }
+    let c = from
+    if n.far {
+        while c < end {
+            if holds(r, t, n.at, c, mut e) { return true }
+            c = if stops(r, t, n, c) { t.nodes[c].skip.to_u64() } else { c + 1 }
+        }
+    } else {
+        while c < end { if holds(r, t, n.at, c, mut e) { return true }; c = t.nodes[c].skip.to_u64() }
+    }
+    false
+}
+
+@derive(Copy)
+pub struct Hit { pub rule: u32, pub node: u32 }
+
+/// Every match of the rules that are on (bit i of `on`) in one tree, in reading order, with ast-grep-ignore comments obeyed.
+pub fn scan_rules(r: Rules, t: Tree, on: Vec<bool>) -> Vec<Hit> {
+    let out: Vec<Hit> = []
+    for i in 0..t.nodes.len() {
+        for x in r.by_kind[t.nodes[i].kind.to_u64()] {
+            let k = x.to_u64()
+            if !on[k] { continue }
+            let e = Env { v: [0; 10] }
+            if !holds(r, t, r.rules[k].root, i, mut e) { continue }
+            let ok = true
+            for (v, c) in r.rules[k].limits {
+                let b = e.v[v.to_u64()]
+                if b != 0 && !holds(r, t, c, b.to_u64() - 1, mut e) { ok = false; break }
+            }
+            if ok { out.push(Hit { rule: x, node: i.to_u32() }) }
+        }
+    }
+    quiet(r, t, move out)
+}
+
+/// The name a hit is reported under.
+pub fn hit_name(r: Rules, k: u32) -> str {
+    if k == ALL_QUIET { "no-suppress-all" } else if k == UNUSED_QUIET { "unused-suppression" } else { r.rules[k.to_u64()].id.clone() }
+}
+
+pub fn line_of(d: [u8], at: u64) -> u64 { let l: u64 = 1; for i in 0..at { if d[i] == '\n' { l += 1 } }; l }
+
+fn names_in(s: str, from: u64, mut ids: Vec<str>) {
+    let raw: [u8] = s
+    let a = from
+    for i in from..raw.len() + 1 {
+        if i < raw.len() && raw[i] != ',' { continue }
+        let w = std.text.from_utf8_lossy(raw[a..i]).replace("*/", "")
+        ids.push(std.text.from_utf8_lossy(w.trim()))
+        a = i + 1
+    }
+}
+
+struct Quiet { node: u64, line: u64, file: bool, ids: Vec<str>, used: bool }
+
+/// Where the first letter of a comment starts "ast-grep-ignore": the offset after it, else 0.
+fn ignore_at(d: [u8]) -> u64 {
+    let i: u64 = 0
+    while i < d.len() && !(d[i] >= 'a' && d[i] <= 'z' || d[i] >= 'A' && d[i] <= 'Z' || d[i] >= 0x80) { i += 1 }
+    if i + 15 <= d.len() && d[i..i + 15] == b"ast-grep-ignore" { i + 15 } else { 0 }
+}
+
+pub const ALL_QUIET: u32 = 0xFFFF_0000
+pub const UNUSED_QUIET: u32 = 0xFFFF_0001
+
+/// ast-grep-ignore comments as ast-grep reads them (vendor/combined.rs): one alone on its line silences the next line, one
+/// after code silences the line that code starts on, one alone at the top of the file silences the file. A comment that
+/// names no rule, and one that silences nothing, are findings of their own.
+fn quiet(r: Rules, t: Tree, move hits: Vec<Hit>) -> Vec<Hit> {
+    let off: Vec<Quiet> = []
+    for i in 0..t.nodes.len() {
+        if t.nodes[i].flag != EXTRA { continue }
+        let s = text(t, i)
+        let k = ignore_at(s)
+        if k == 0 { continue }
+        let line = line_of(t.src, t.nodes[i].start.to_u64())
+        let before: u64 = 0
+        let c = t.nodes[i].parent.to_u64() + 1
+        while c < i { before = c; c = t.nodes[c].skip.to_u64() }
+        let same = before != 0 && line_of(t.src, t.nodes[before].end.to_u64()) == line
+        let after = t.nodes[i].skip.to_u64()
+        let last = after >= t.nodes[t.nodes[i].parent.to_u64()].skip.to_u64()
+        let file = line == 1 && !same && (last || line_of(t.src, t.nodes[after].start.to_u64()) >= 3)
+        let ids: Vec<str> = []
+        let rest = std.text.from_utf8_lossy(s[k..s.len()])
+        let colon = rest.find(":") ?? rest.len()
+        if colon < rest.len() { names_in(rest, colon + 1, mut ids) }
+        off.push(Quiet { node: i, line: if same { line_of(t.src, t.nodes[before].start.to_u64()) } else { line + 1 }, file, ids: move ids, used: false })
+    }
+    if off.len() == 0 { return hits }
+    let out: Vec<Hit> = []
+    for q in off { if q.file && q.ids.len() == 0 { out.push(Hit { rule: ALL_QUIET, node: q.node.to_u32() }); return out } }
+    for h in hits {
+        let line = line_of(t.src, t.nodes[h.node.to_u64()].start.to_u64())
+        let silent = false
+        for i in 0..off.len() {
+            if silent || !off[i].file && off[i].line != line { continue }
+            if off[i].ids.len() == 0 || off[i].ids.contains(r.rules[h.rule.to_u64()].id) { silent = true; off[i].used = true }
+        }
+        if !silent { out.push(h) }
+    }
+    for q in off {
+        if q.ids.len() == 0 { out.push(Hit { rule: ALL_QUIET, node: q.node.to_u32() }) }
+        if !q.used { out.push(Hit { rule: UNUSED_QUIET, node: q.node.to_u32() }) }
+    }
+    out
+}
+
+/// A glob as globset reads it: * and ? cross slashes, **/ may be empty, {a,b} is either.
+pub fn glob(p: [u8], s: [u8]) -> bool {
+    if p.len() == 0 { return s.len() == 0 }
+    match p[0] {
+        '*' => {
+            if p.len() >= 3 && p[1] == '*' && p[2] == '/' {
+                let q = p[3..p.len()]
+                if glob(q, s) { return true }
+                for i in 0..s.len() { if s[i] == '/' && glob(q, s[i + 1..s.len()]) { return true } }
+                return false
+            }
+            let k: u64 = 1
+            while k < p.len() && p[k] == '*' { k += 1 }
+            let q = p[k..p.len()]
+            for i in 0..s.len() + 1 { if glob(q, s[i..s.len()]) { return true } }
+            false
+        }
+        '?' => s.len() > 0 && glob(p[1..p.len()], s[1..s.len()])
+        '{' => {
+            let end: u64 = 1
+            while end < p.len() && p[end] != '}' { end += 1 }
+            let a: u64 = 1
+            for i in 1..end + 1 {
+                if i == end || p[i] == ',' {
+                    let one: Vec<u8> = []
+                    for c in p[a..i] { one.push(c) }
+                    for c in p[end + 1..p.len()] { one.push(c) }
+                    if glob(one, s) { return true }
+                    a = i + 1
+                }
+            }
+            false
+        }
+        _ => s.len() > 0 && s[0] == p[0] && glob(p[1..p.len()], s[1..s.len()])
+    }
+}
+
+pub fn rule_on(x: Rule, path: str, tsx: bool) -> bool {
+    if x.tsx != tsx { return false }
+    for g in x.ignores { if glob(g, path) { return false } }
+    if !x.has_files { return true }
+    for g in x.files { if glob(g, path) { return true } }
+    false
+}

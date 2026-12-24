@@ -1,0 +1,577 @@
+namespace op
+
+pub fn annotation(mut p: P) -> u64 {
+    let n = open(mut p, K_TYPE_ANNOTATION)
+    tk(mut p, n, 0)
+    let t = type_(mut p)
+    add(mut p, n, t, 0)
+    n
+}
+
+/// `: T`, `: x is T` or `: asserts x is T`.
+pub fn return_type(mut p: P) -> u64 {
+    let n = open(mut p, K_TYPE_ANNOTATION)
+    tk(mut p, n, 0)
+    let was = p.no_cond_type
+    p.no_cond_type = false
+    let t = returned(mut p)
+    p.no_cond_type = was
+    let k = p.ns[t].kind
+    if k == K_ASSERTS { p.ns[n].kind = K_ASSERTS_ANNOTATION } else if k == K_TYPE_PREDICATE { p.ns[n].kind = K_TYPE_PREDICATE_ANNOTATION }
+    add(mut p, n, t, 0)
+    n
+}
+
+fn returned(mut p: P) -> u64 {
+    if p.tok == T_ASSERTS {
+        let (q, nl) = peek(mut p)
+        if !nl && (namey(q) || q == K_THIS) && q != T_IS {
+            let n = open(mut p, K_ASSERTS)
+            tk(mut p, n, 0)
+            let a = predicate(mut p)
+            add(mut p, n, a, 0)
+            return n
+        }
+    }
+    if namey(p.tok) || p.tok == K_THIS {
+        let (q, nl) = peek(mut p)
+        if q == T_IS && !nl { return predicate(mut p) }
+    }
+    type_(mut p)
+}
+
+fn predicate(mut p: P) -> u64 {
+    let a = if p.tok == K_THIS { leaf(mut p, K_THIS) } else { ident(mut p) }
+    if p.tok != T_IS || p.nl { return a }
+    let n = wrap(mut p, K_TYPE_PREDICATE, a, F_NAME)
+    tk(mut p, n, 0)
+    let t = type_(mut p)
+    add(mut p, n, t, F_TYPE)
+    n
+}
+
+pub fn type_(mut p: P) -> u64 {
+    if starts_function_type(mut p) { return function_type(mut p) }
+    let t = union(mut p)
+    if t == 0 || p.no_cond_type || p.tok != T_EXTENDS || p.nl { return t }
+    let n = wrap(mut p, K_CONDITIONAL_TYPE, t, F_LEFT)
+    tk(mut p, n, 0)
+    p.no_cond_type = true
+    let r = type_(mut p)
+    p.no_cond_type = false
+    add(mut p, n, r, F_RIGHT)
+    if !want(mut p, n, T_QM) { return n }
+    let a = type_(mut p)
+    add(mut p, n, a, F_CONSEQUENCE)
+    if !want(mut p, n, T_COLON) { return n }
+    let b = type_(mut p)
+    add(mut p, n, b, F_ALTERNATIVE)
+    n
+}
+
+fn starts_function_type(mut p: P) -> bool {
+    match p.tok {
+        T_LT | T_NEW => true
+        T_ABSTRACT => { let (q, _) = peek(mut p); q == T_NEW }
+        T_LP => {
+            let m = mark(p)
+            next(mut p)
+            let t = p.tok
+            let r = if t == T_RP || t == T_DOTDOTDOT { true }
+                else if t == T_LC || t == T_LB { let e = pattern(mut p); e != 0 && p.errs == m.errs && after_param(mut p) }
+                else if wordy(t) { next(mut p); after_param(mut p) }
+                else { false }
+            reset(mut p, m)
+            r
+        }
+        _ => false
+    }
+}
+
+fn after_param(mut p: P) -> bool {
+    match p.tok {
+        T_COLON | T_COMMA | T_QM | T_EQ => true
+        T_RP => { next(mut p); p.tok == T_EQGT }
+        _ => false
+    }
+}
+
+fn function_type(mut p: P) -> u64 {
+    let n = open(mut p, K_FUNCTION_TYPE)
+    let ctor = p.tok == T_NEW || p.tok == T_ABSTRACT
+    if p.tok == T_ABSTRACT { tk(mut p, n, 0) }
+    if p.tok == T_NEW { tk(mut p, n, 0) }
+    if ctor { p.ns[n].kind = K_CONSTRUCTOR_TYPE }
+    if p.tok == T_LT { let t = type_params(mut p); add(mut p, n, t, F_TYPE_PARAMETERS) }
+    let a = params(mut p)
+    add(mut p, n, a, F_PARAMETERS)
+    if !want(mut p, n, T_EQGT) { return n }
+    let r = if ctor { type_(mut p) } else { returned(mut p) }
+    add(mut p, n, r, if ctor { F_TYPE } else { F_RETURN_TYPE })
+    n
+}
+
+fn joined(mut p: P, op: u16, kind: u16) -> u64 {
+    let left: u64 = 0
+    if p.tok == op {
+        left = open(mut p, kind)
+        tk(mut p, left, 0)
+        let t = if op == T_BAR { joined(mut p, T_AMP, K_INTERSECTION_TYPE) } else { operand(mut p) }
+        add(mut p, left, t, 0)
+    } else { left = if op == T_BAR { joined(mut p, T_AMP, K_INTERSECTION_TYPE) } else { operand(mut p) } }
+    while p.tok == op {
+        let n = wrap(mut p, kind, left, 0)
+        tk(mut p, n, 0)
+        let t = if op == T_BAR { joined(mut p, T_AMP, K_INTERSECTION_TYPE) } else { operand(mut p) }
+        add(mut p, n, t, 0)
+        if t == 0 { return n }
+        left = n
+    }
+    left
+}
+
+fn union(mut p: P) -> u64 { joined(mut p, T_BAR, K_UNION_TYPE) }
+
+fn operand(mut p: P) -> u64 {
+    match p.tok {
+        T_KEYOF => {
+            let (q, _) = peek(mut p)
+            if !starts_type(q) { return postfix_type(mut p) }
+            let n = open(mut p, K_INDEX_TYPE_QUERY)
+            tk(mut p, n, 0)
+            let t = operand(mut p)
+            add(mut p, n, t, 0)
+            n
+        }
+        T_READONLY => {
+            let (q, _) = peek(mut p)
+            if !starts_type(q) { return postfix_type(mut p) }
+            let n = open(mut p, K_READONLY_TYPE)
+            tk(mut p, n, 0)
+            let t = type_(mut p)
+            add(mut p, n, t, 0)
+            n
+        }
+        T_INFER => {
+            let (q, _) = peek(mut p)
+            if !namey(q) { return postfix_type(mut p) }
+            let n = open(mut p, K_INFER_TYPE)
+            tk(mut p, n, 0)
+            let t = type_ident(mut p)
+            add(mut p, n, t, 0)
+            if p.tok == T_EXTENDS {
+                let m = mark(p)
+                tk(mut p, n, 0)
+                let was = p.no_cond_type
+                p.no_cond_type = true
+                let c = type_(mut p)
+                p.no_cond_type = was
+                add(mut p, n, c, 0)
+                if p.errs > m.errs || (p.tok == T_QM && !was) {
+                    // the extends belonged to a conditional around the infer
+                    p.ns[n].last = p.ns[n].first
+                    reset(mut p, m)
+                    p.ns[t].next = 0
+                    p.ns[n].last = t.to_u32()
+                    p.ns[n].end = p.ns[t].end
+                }
+            }
+            n
+        }
+        T_LP | T_LT | T_NEW => { if starts_function_type(mut p) { function_type(mut p) } else { postfix_type(mut p) } }
+        _ => postfix_type(mut p)
+    }
+}
+
+fn starts_type(t: u16) -> bool {
+    match t {
+        T_LP | T_LB | T_LC | T_LT | T_SQ | T_DQ | T_BT | K_NUMBER | T_MINUS | T_STAR | T_QM | T_BAR | T_AMP => true
+        T_IS | T_EXTENDS | T_IN => false
+        _ => wordy(t)
+    }
+}
+
+pub fn type_ident(mut p: P) -> u64 {
+    if !namey(p.tok) { err(mut p); return 0 }
+    leaf(mut p, K_TYPE_IDENTIFIER)
+}
+
+fn postfix_type(mut p: P) -> u64 {
+    let t = primary_type(mut p)
+    if t == 0 { return 0 }
+    while p.tok == T_LB && !p.nl {
+        let (q, _) = peek(mut p)
+        let n = wrap(mut p, if q == T_RB { K_ARRAY_TYPE } else { K_LOOKUP_TYPE }, t, 0)
+        tk(mut p, n, 0)
+        if q != T_RB {
+            let was = p.no_cond_type
+            p.no_cond_type = false
+            let i = type_(mut p)
+            p.no_cond_type = was
+            add(mut p, n, i, 0)
+        }
+        if !want(mut p, n, T_RB) { return n }
+        t = n
+    }
+    t
+}
+
+fn literal(mut p: P, kind: u16) -> u64 {
+    let n = open(mut p, K_LITERAL_TYPE)
+    let a = if kind == K_STRING { string(mut p) } else { leaf(mut p, kind) }
+    add(mut p, n, a, 0)
+    n
+}
+
+fn is_out(p: P) -> bool { p.te - p.ts == 3 && p.src[p.ts] == 'o' && p.src[p.ts + 1] == 'u' && p.src[p.ts + 2] == 't' }
+
+fn is_unique(p: P) -> bool { p.te - p.ts == 6 && p.src[p.ts] == 'u' && p.src[p.ts + 1] == 'n' && p.src[p.ts + 2] == 'i' && p.src[p.ts + 3] == 'q' && p.src[p.ts + 4] == 'u' && p.src[p.ts + 5] == 'e' }
+
+fn primary_type(mut p: P) -> u64 {
+    if p.tok == K_IDENTIFIER && is_unique(p) {
+        let (q, _) = peek(mut p)
+        if q == T_SYMBOL {
+            let n = open(mut p, K_PREDEFINED_TYPE)
+            let a = leaf(mut p, T_UNIQUE_SYMBOL)
+            add(mut p, n, a, 0)
+            let b = leaf(mut p, T_UNIQUE_SYMBOL)
+            add(mut p, n, b, 0)
+            return n
+        }
+    }
+    match p.tok {
+        T_ANY | T_NUMBER | T_BOOLEAN | T_STRING | T_SYMBOL | T_VOID | T_UNKNOWN | T_NEVER | T_OBJECT => {
+            let (q, _) = if p.src[p.te] == '.' { peek(mut p) } else { (T_EOF, false) }
+            if q == T_DOT { return type_ref(mut p) }
+            boxed(mut p, K_PREDEFINED_TYPE)
+        }
+        T_SQ | T_DQ => literal(mut p, K_STRING)
+        K_NUMBER => literal(mut p, K_NUMBER)
+        K_TRUE => literal(mut p, K_TRUE)
+        K_FALSE => literal(mut p, K_FALSE)
+        K_NULL => literal(mut p, K_NULL)
+        K_UNDEFINED => literal(mut p, K_UNDEFINED)
+        T_MINUS | T_PLUS => {
+            let n = open(mut p, K_LITERAL_TYPE)
+            let u = open(mut p, K_UNARY_EXPRESSION)
+            tk(mut p, u, F_OPERATOR)
+            if p.tok != K_NUMBER { err(mut p); return n }
+            let a = leaf(mut p, K_NUMBER)
+            add(mut p, u, a, F_ARGUMENT)
+            add(mut p, n, u, 0)
+            n
+        }
+        T_BT => {
+            let was = p.no_cond_type
+            p.no_cond_type = false
+            let n = quasi(mut p, true)
+            p.no_cond_type = was
+            n
+        }
+        K_THIS => leaf(mut p, K_THIS_TYPE)
+        T_STAR => boxed(mut p, K_EXISTENTIAL_TYPE)
+        T_CONST => { let t = p.tok; leaf(mut p, t) }
+        T_LC => { let was = p.no_cond_type; p.no_cond_type = false; let n = object_type(mut p, K_OBJECT_TYPE); p.no_cond_type = was; n }
+        T_LB => { let was = p.no_cond_type; p.no_cond_type = false; let n = tuple(mut p); p.no_cond_type = was; n }
+        T_LP => {
+            let n = open(mut p, K_PARENTHESIZED_TYPE)
+            tk(mut p, n, 0)
+            let was = p.no_cond_type
+            p.no_cond_type = false
+            let t = type_(mut p)
+            p.no_cond_type = was
+            add(mut p, n, t, 0)
+            let _ = want(mut p, n, T_RP)
+            n
+        }
+        T_QM => {
+            let n = open(mut p, K_FLOW_MAYBE_TYPE)
+            tk(mut p, n, 0)
+            let t = postfix_type(mut p)
+            add(mut p, n, t, 0)
+            n
+        }
+        T_TYPEOF => type_query(mut p)
+        T_IMPORT => {
+            let e = import_type(mut p)
+            if p.tok == T_LT && !p.nl {
+                // tree-sitter has no rule for import("x").Y<Z>; the arguments are kept here as a generic type
+                let n = wrap(mut p, K_GENERIC_TYPE, e, F_NAME)
+                let t = type_args(mut p)
+                add(mut p, n, t, F_TYPE_ARGUMENTS)
+                return n
+            }
+            e
+        }
+        _ => type_ref(mut p)
+    }
+}
+
+fn import_type(mut p: P) -> u64 {
+    let e = boxed(mut p, K_IMPORT)
+    if p.tok == T_LP {
+        let n = wrap(mut p, K_CALL_EXPRESSION, e, F_FUNCTION)
+        let a = arguments(mut p)
+        add(mut p, n, a, F_ARGUMENTS)
+        e = n
+    }
+    while p.tok == T_DOT {
+        let n = wrap(mut p, K_MEMBER_EXPRESSION, e, F_OBJECT)
+        tk(mut p, n, 0)
+        if !wordy(p.tok) { err(mut p); return n }
+        let q = leaf(mut p, K_PROPERTY_IDENTIFIER)
+        add(mut p, n, q, F_PROPERTY)
+        e = n
+    }
+    e
+}
+
+fn type_query(mut p: P) -> u64 {
+    let n = open(mut p, K_TYPE_QUERY)
+    tk(mut p, n, 0)
+    let e = if p.tok == T_IMPORT { import_type(mut p) } else if p.tok == K_THIS { leaf(mut p, K_THIS) } else { ident(mut p) }
+    while p.tok == T_DOT || p.tok == T_QMDOT {
+        let m = wrap(mut p, K_MEMBER_EXPRESSION, e, F_OBJECT)
+        tk(mut p, m, 0)
+        let k = if p.tok == K_PRIVATE_PROPERTY_IDENTIFIER { p.tok } else { K_PROPERTY_IDENTIFIER }
+        if k == K_PROPERTY_IDENTIFIER && !wordy(p.tok) { err(mut p); return n }
+        let q = leaf(mut p, k)
+        add(mut p, m, q, F_PROPERTY)
+        e = m
+    }
+    if p.tok == T_LT && !p.nl {
+        let i = wrap(mut p, K_INSTANTIATION_EXPRESSION, e, F_FUNCTION)
+        let t = type_args(mut p)
+        add(mut p, i, t, F_TYPE_ARGUMENTS)
+        e = i
+    }
+    add(mut p, n, e, 0)
+    n
+}
+
+/// A, A.B.C, A<T>, A.B<T>.
+pub fn type_ref(mut p: P) -> u64 {
+    if !namey(p.tok) { err(mut p); return 0 }
+    let e = leaf(mut p, K_TYPE_IDENTIFIER)
+    if p.tok == T_DOT {
+        p.ns[e].kind = K_IDENTIFIER
+        while p.tok == T_DOT {
+            if p.ns[e].kind == K_NESTED_TYPE_IDENTIFIER {
+                // the part before was not the last: it is a plain nested name
+                p.ns[e].kind = K_NESTED_IDENTIFIER
+                p.ns[p.ns[e].first.to_u64()].field = F_OBJECT
+                let l = p.ns[e].last.to_u64()
+                p.ns[l].kind = K_PROPERTY_IDENTIFIER
+                p.ns[l].field = F_PROPERTY
+            }
+            let n = wrap(mut p, K_NESTED_TYPE_IDENTIFIER, e, F_MODULE)
+            tk(mut p, n, 0)
+            if !wordy(p.tok) { err(mut p); return n }
+            let q = leaf(mut p, K_TYPE_IDENTIFIER)
+            add(mut p, n, q, F_NAME)
+            e = n
+        }
+    }
+    if p.tok == T_LT && !p.nl {
+        let n = wrap(mut p, K_GENERIC_TYPE, e, F_NAME)
+        let t = type_args(mut p)
+        add(mut p, n, t, F_TYPE_ARGUMENTS)
+        return n
+    }
+    e
+}
+
+pub fn type_args(mut p: P) -> u64 {
+    let n = open(mut p, K_TYPE_ARGUMENTS)
+    if !want(mut p, n, T_LT) { return n }
+    let was = p.no_cond_type
+    p.no_cond_type = false
+    while p.tok != T_GT {
+        let t = type_(mut p)
+        add(mut p, n, t, 0)
+        if p.tok == T_COMMA { tk(mut p, n, 0) } else if p.tok != T_GT || t == 0 { err(mut p); p.no_cond_type = was; return n }
+    }
+    p.no_cond_type = was
+    tk(mut p, n, 0)
+    n
+}
+
+pub fn type_params(mut p: P) -> u64 {
+    let n = open(mut p, K_TYPE_PARAMETERS)
+    if !want(mut p, n, T_LT) { return n }
+    while p.tok != T_GT {
+        let q = open(mut p, K_TYPE_PARAMETER)
+        while p.tok == T_CONST || p.tok == T_IN || is_out(p) && wordy(peek(mut p).0) && peek(mut p).0 != T_EXTENDS { tk(mut p, q, 0) }
+        let i = type_ident(mut p)
+        add(mut p, q, i, F_NAME)
+        if p.tok == T_EXTENDS || p.tok == T_COLON {
+            let c = open(mut p, K_CONSTRAINT)
+            tk(mut p, c, 0)
+            let t = type_(mut p)
+            add(mut p, c, t, 0)
+            add(mut p, q, c, F_CONSTRAINT)
+        }
+        if p.tok == T_EQ {
+            let c = open(mut p, K_DEFAULT_TYPE)
+            tk(mut p, c, 0)
+            let t = type_(mut p)
+            add(mut p, c, t, 0)
+            add(mut p, q, c, F_VALUE)
+        }
+        add(mut p, n, q, 0)
+        if p.tok == T_COMMA { tk(mut p, n, 0) } else if p.tok != T_GT { err(mut p); return n }
+    }
+    tk(mut p, n, 0)
+    n
+}
+
+fn tuple(mut p: P) -> u64 {
+    let n = open(mut p, K_TUPLE_TYPE)
+    tk(mut p, n, 0)
+    while p.tok != T_RB {
+        let e = tuple_member(mut p)
+        add(mut p, n, e, 0)
+        if p.tok == T_COMMA { tk(mut p, n, 0) } else if p.tok != T_RB || e == 0 { err(mut p); return n }
+    }
+    tk(mut p, n, 0)
+    n
+}
+
+fn tuple_member(mut p: P) -> u64 {
+    if p.tok == T_DOTDOTDOT {
+        let m = mark(p)
+        next(mut p)
+        let named = if namey(p.tok) { next(mut p); p.tok == T_COLON } else { false }
+        reset(mut p, m)
+        if !named {
+            let n = open(mut p, K_REST_TYPE)
+            tk(mut p, n, 0)
+            let t = type_(mut p)
+            add(mut p, n, t, 0)
+            return n
+        }
+        let n = open(mut p, K_REQUIRED_PARAMETER)
+        let r = pattern(mut p)
+        add(mut p, n, r, F_NAME)
+        let t = annotation(mut p)
+        add(mut p, n, t, F_TYPE)
+        return n
+    }
+    if wordy(p.tok) {
+        let m = mark(p)
+        next(mut p)
+        let q = p.tok
+        if q == T_QM { next(mut p) }
+        let named = p.tok == T_COLON
+        reset(mut p, m)
+        if named {
+            let n = open(mut p, if q == T_QM { K_OPTIONAL_PARAMETER } else { K_REQUIRED_PARAMETER })
+            let r = leaf(mut p, K_IDENTIFIER)
+            add(mut p, n, r, F_NAME)
+            if q == T_QM { tk(mut p, n, 0) }
+            let t = annotation(mut p)
+            add(mut p, n, t, F_TYPE)
+            return n
+        }
+    }
+    let t = type_(mut p)
+    if p.tok == T_QM { let n = wrap(mut p, K_OPTIONAL_TYPE, t, 0); tk(mut p, n, 0); return n }
+    t
+}
+
+pub fn object_type(mut p: P, kind: u16) -> u64 {
+    let n = open(mut p, kind)
+    if !want(mut p, n, T_LC) { return n }
+    if p.tok == T_COMMA || p.tok == T_SEMI { tk(mut p, n, 0) }
+    while p.tok != T_RC {
+        let e = type_member(mut p)
+        add(mut p, n, e, 0)
+        if e == 0 { return n }
+        if p.tok == T_COMMA || p.tok == T_SEMI { tk(mut p, n, 0) }
+        else if p.tok != T_RC && !p.nl { err(mut p); return n }
+    }
+    tk(mut p, n, 0)
+    n
+}
+
+/// [k: string]: T and [K in U]?: T, after any sign and readonly already in n.
+pub fn is_index(mut p: P) -> bool {
+    if p.tok != T_LB { return false }
+    let m = mark(p)
+    next(mut p)
+    let r = if namey(p.tok) { next(mut p); p.tok == T_COLON || p.tok == T_IN } else { false }
+    reset(mut p, m)
+    r
+}
+
+pub fn index_sig(mut p: P, n: u64) {
+    tk(mut p, n, 0)
+    let (q, _) = peek(mut p)
+    if q == T_IN {
+        let c = open(mut p, K_MAPPED_TYPE_CLAUSE)
+        let i = type_ident(mut p)
+        add(mut p, c, i, F_NAME)
+        tk(mut p, c, 0)
+        let t = type_(mut p)
+        add(mut p, c, t, F_TYPE)
+        if p.tok == T_AS { tk(mut p, c, 0); let a = type_(mut p); add(mut p, c, a, F_ALIAS) }
+        add(mut p, n, c, 0)
+    } else {
+        let i = ident(mut p)
+        add(mut p, n, i, F_NAME)
+        let _ = want(mut p, n, T_COLON)
+        let t = type_(mut p)
+        add(mut p, n, t, F_INDEX_TYPE)
+    }
+    if !want(mut p, n, T_RB) { return }
+    let k = K_TYPE_ANNOTATION
+    let t: u16 = 0
+    let w: u64 = 0
+    if p.tok == T_QM { k = K_OPTING_TYPE_ANNOTATION; t = T_QMCOLON; w = 2 }
+    else if p.tok == T_MINUS { k = K_OMITTING_TYPE_ANNOTATION; t = T_MINUSQMCOLON; w = 3 }
+    else if p.tok == T_PLUS { k = K_ADDING_TYPE_ANNOTATION; t = T_PLUSQMCOLON; w = 3 }
+    else if p.tok != T_COLON { return }
+    if w == 0 { let a = annotation(mut p); add(mut p, n, a, F_TYPE); return }
+    let a = open(mut p, k)
+    if p.src[p.ts + w - 1] != ':' { err(mut p); return }
+    p.te = p.ts + w
+    let l = leaf(mut p, t)
+    add(mut p, a, l, 0)
+    let y = type_(mut p)
+    add(mut p, a, y, 0)
+    add(mut p, n, a, F_TYPE)
+}
+
+fn type_member(mut p: P) -> u64 {
+    let n = open(mut p, K_PROPERTY_SIGNATURE)
+    if p.tok == T_LP || p.tok == T_LT { p.ns[n].kind = K_CALL_SIGNATURE; call_sig(mut p, n); return n }
+    if p.tok == T_NEW {
+        let (q, _) = peek(mut p)
+        if q == T_LP || q == T_LT {
+            p.ns[n].kind = K_CONSTRUCT_SIGNATURE
+            tk(mut p, n, 0)
+            if p.tok == T_LT { let t = type_params(mut p); add(mut p, n, t, F_TYPE_PARAMETERS) }
+            let a = params(mut p)
+            add(mut p, n, a, F_PARAMETERS)
+            if p.tok == T_COLON { let t = annotation(mut p); add(mut p, n, t, F_TYPE) }
+            return n
+        }
+    }
+    if p.tok == T_MINUS || p.tok == T_PLUS { tk(mut p, n, F_SIGN) }
+    if p.tok == T_READONLY {
+        let (q, _) = peek(mut p)
+        if starts_name(q) { tk(mut p, n, 0) }
+    }
+    if is_index(mut p) { p.ns[n].kind = K_INDEX_SIGNATURE; index_sig(mut p, n); return n }
+    if p.tok == T_GET || p.tok == T_SET {
+        let (q, _) = peek(mut p)
+        if starts_name(q) { tk(mut p, n, 0) }
+    }
+    let k = prop_name(mut p)
+    if k == 0 { return 0 }
+    add(mut p, n, k, F_NAME)
+    if p.tok == T_QM { tk(mut p, n, 0) }
+    if p.tok == T_LP || p.tok == T_LT { p.ns[n].kind = K_METHOD_SIGNATURE; call_sig(mut p, n) }
+    else if p.tok == T_COLON { let t = annotation(mut p); add(mut p, n, t, F_TYPE) }
+    n
+}
