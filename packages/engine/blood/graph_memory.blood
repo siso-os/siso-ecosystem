@@ -1,0 +1,182 @@
+namespace op
+
+// The module graph kept between questions. What a file says about other modules is kept under the hash of its bytes, for every
+// checkout at once; a checkout is its files with their stamps. The program that has no memory asks an empty one the same way.
+
+@derive(Copy, Eq, std.Hash)
+struct RefKey { bytes: Key, jsx: bool }
+
+@derive(Copy)
+struct Held { stamp: Stamp, sure: bool, refs: u32 }
+
+/// `asked`: what the disk said about paths no listing covers; `met`: files read outside the listed folders.
+struct GraphTree { name: str, files: std.Map<str, Held>, nodes: Vec<str>, refs: Vec<u32>, packs: Vec<Pack>, pack_files: Vec<(str, Stamp, bool)>, shape: Key, asked: Vec<(str, bool)>, met: Vec<str>, out: Vec<u8>, used: u64 }
+
+pub struct GraphMemory { all: Vec<Refs>, ids: std.Map<RefKey, u32>, held: u64, trees: Vec<GraphTree>, clock: u64 }
+
+/// What the last question cost: files read, files taken apart, and whether the answer was put together again.
+pub struct GraphCost { pub read: u64 = 0, pub parsed: u64 = 0, pub joined: bool = false, pub us: [u64; 4] = [0; 4] }
+
+/// So many module references, and so many checkouts, are held; past that all of it goes.
+const MOST_REFS: u64 = 1000000
+const MOST_TREES: u64 = 40
+
+pub fn new_graphs() -> GraphMemory { GraphMemory { all: [], ids: std.Map.new(), held: 0, trees: [], clock: 0 } }
+
+fn drop_graphs(move g: GraphMemory) {}
+
+fn new_tree(name: str) -> GraphTree { GraphTree { name: name.clone(), files: std.Map.new(), nodes: [], refs: [], packs: [], pack_files: [], shape: Key { a: 0, b: 0 }, asked: [], met: [], out: [], used: 0 } }
+
+fn same_refs(a: Refs, b: Refs) -> bool {
+    if a.refs.len() != b.refs.len() || a.opaque.view_of() != b.opaque.view_of() { return false }
+    for i in 0..a.refs.len() { if a.refs[i].kind != b.refs[i].kind || a.refs[i].line != b.refs[i].line || a.refs[i].spec != b.refs[i].spec { return false } }
+    true
+}
+
+/// The names of every file, folder and link: while this is the same no file came or went.
+fn tree_names(k: Disk) -> Key {
+    let b = std.bytes.Bytes.with_capacity(1000000)
+    for p in k.list { b.push_str(p); b.push_byte(0) }
+    b.push_byte(1)
+    for p in k.apart { b.push_str(p); b.push_byte(0) }
+    key_of(b)
+}
+
+struct ReadRefs { key: RefKey, stamp: Stamp, sure: bool, refs: Option<Refs> }
+
+fn read_one(root: str, p: str, ids: std.Map<RefKey, u32>) -> Option<ReadRefs> needs { std.sys.Fs, std.sys.Clock } {
+    try {
+        let (d, stamp, sure) = read_stamped(at_root(root, p))?
+        let key = RefKey { bytes: key_of(d), jsx: p.ends_with("x") }
+        let known = ids.lookup(key) is .Some(_)
+        .Some(ReadRefs { key, stamp, sure, refs: if known { .None } else { .Some(refs_of(parse(move d, key.jsx))) } })
+    } catch { std.sys.IoError { .. } => .None }
+}
+
+/// The graph of the checkout at `root`, as graph_json writes it.
+pub fn graph_answer(mut m: GraphMemory, root: str, want: GraphWant, mut cost: GraphCost) -> Vec<u8> needs { std.sys.Fs, std.sys.Clock, std.os.Libc, System, std.tasks.Tasks } fails { std.sys.IoError, Bad } {
+    if m.held > MOST_REFS || m.trees.len() > MOST_TREES { m = new_graphs() }
+    let t0 = std.perf.now_ns()
+    let k = look_at(root, want.skip)?
+    let shape = tree_names(k)
+    let t1 = std.perf.now_ns()
+    let name = "$root\n${joined_with(want.skip, ",")}\n${joined_with(want.unnamed, ",")}"
+    // out of the memory while it is worked on: a question that fails leaves nothing half done behind
+    let t = new_tree(name)
+    for i in 0..m.trees.len() { if m.trees[i].name == name { t = m.trees.swap_remove(i) ?? new_tree(name); break } }
+    let same = t.out.len() > 0 && t.shape == shape && t.met.len() == 0
+    if same { for (p, yes) in t.asked { if on_disk(root, p) != yes { same = false; break } } }
+    let nodes: Vec<str> = []
+    if t.shape == shape { nodes = std.mem.replace(mut t.nodes, []) } else { for p in k.list { if is_module(p) { nodes.push(p.clone()) } } }
+    let todo: Vec<str> = []
+    for p in nodes { let s = k.files.lookup(p) ?? NO_STAMP; if t.files.lookup(p) is .Some(h) { if h.sure && h.stamp == s { continue } }; todo.push(p.clone()) }
+    cost.read = todo.len()
+    let ids = m.ids.clone()
+    let read = if todo.len() < 8 { let l: Vec<Option<ReadRefs>> = []; for p in todo { l.push(read_one(root, p, ids)) }; l } else { std.tasks.par_map_dynamic(todo, 4) { p => read_one(root, p, ids) } }
+    for i in 0..todo.len() {
+        let r = std.mem.replace(mut read[i], .None) ?? { fail Bad { why: "cannot read ${todo[i]}" } }
+        let id = m.all.len().to_u32()
+        if m.ids.lookup(r.key) is .Some(x) { id = x } else {
+            let refs = std.mem.replace(mut r.refs, .None) ?? { fail Bad { why: "no facts for ${todo[i]}" } }
+            m.held += refs.refs.len() + 1
+            m.all.push(move refs)
+            m.ids.insert(r.key, id)
+            cost.parsed += 1
+        }
+        if same { if t.files.lookup(todo[i]) is .Some(h) { if h.refs != id && !same_refs(m.all[h.refs.to_u64()], m.all[id.to_u64()]) { same = false } } else { same = false } }
+        let _ = t.files.remove(todo[i])
+        t.files.insert(todo[i].clone(), Held { stamp: r.stamp, sure: r.sure, refs: id })
+    }
+    for (p, s, sure) in t.pack_files { if !sure || (k.files.lookup(p) ?? NO_STAMP) != s { t.pack_files = []; same = false; break } }
+    if t.shape != shape || t.pack_files.len() == 0 { let (l, from) = packs_in(k, want.unnamed)?; t.packs = move l; t.pack_files = move from }
+    let t2 = std.perf.now_ns()
+    if !same {
+        cost.joined = true
+        let files: std.Map<str, Held> = std.Map.new()
+        t.refs = []
+        for p in nodes { let h = t.files.lookup(p) ?? { fail Bad { why: "no facts for $p" } }; t.refs.push(h.refs); files.insert(p.clone(), h) }
+        t.files = move files
+        t.asked = []
+        t.met = []
+        let g = joined_graph(k, nodes.clone(), t.refs, m.all, t.packs, mut t.asked, mut t.met)?
+        t.out = graph_json(g)
+    }
+    t.nodes = move nodes
+    t.shape = shape
+    m.clock += 1
+    t.used = m.clock
+    let out = t.out.clone()
+    m.trees.push(move t)
+    let t3 = std.perf.now_ns()
+    cost.us = [(t1 - t0) / 1000, (t2 - t1) / 1000, (t3 - t2) / 1000, (t3 - t0) / 1000]
+    out
+}
+
+/// graph [--skip=a,b] [--unnamed=a,b]
+pub fn graph_want(a: Vec<str>) -> GraphWant fails { Bad } {
+    let want = GraphWant { skip: [".git", "node_modules"], unnamed: [] }
+    for x in a {
+        if x.starts_with("--skip=") { for w in x.replace("--skip=", "").split(",") { want.skip.push("$w") } }
+        else if x.starts_with("--unnamed=") { for w in x.replace("--unnamed=", "").split(",") { want.unnamed.push("$w") } }
+        else { fail Bad { why: "graph does not know $x" } }
+    }
+    want
+}
+
+/// The module graph of the current folder, worked out here.
+pub fn graph_word(a: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc, System, std.tasks.Tasks } fails { std.sys.IoError, Bad } {
+    std.sys.Stdio.write_out(graph_zero(std.sys.Fs.resolve(".")?, graph_want(a)?)?)?
+    0
+}
+
+fn graph_question(root: str, words: Vec<str>, how: str) -> Option<Vec<Vec<u8>>> needs { std.sys.Host, System } {
+    let p: Vec<Vec<u8>> = [bytes(PROGRAM), bytes("graph"), bytes(root), bytes(how)]
+    for w in words { p.push(bytes(w)) }
+    tell(p)
+}
+
+fn graph_zero(root: str, want: GraphWant) -> Vec<u8> needs { std.sys.Fs, std.sys.Clock, std.os.Libc, System, std.tasks.Tasks } fails { std.sys.IoError, Bad } {
+    let m = new_graphs()
+    let cost = GraphCost {}
+    graph_answer(mut m, root, want, mut cost)?
+}
+
+/// `live graph [folder] [--time] [the words of graph]`: from the server when there is one, else worked out here.
+pub fn graph_live(a: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc, System, std.tasks.Tasks } fails { std.sys.IoError, Bad } {
+    let words: Vec<str> = []
+    let timed = false
+    for i in 0..a.len() { if a[i] == "--time" { timed = true } else if i == 0 && is_dir(a[i]) { go_to(a[i])? } else { words.push(a[i].clone()) } }
+    let want = graph_want(words)?
+    let root = std.sys.Fs.resolve(".")?
+    let r: Option<Vec<Vec<u8>>> = if std.sys.Env.var("SISO_LIVE_OFF") is .Some(_) { .None } else { graph_question(root, words, "") }
+    if r is .Some(x) { if x.len() == 3 {
+        let how = as_text(x[0])
+        if timed { std.sys.Stdio.eprintln("$how ${as_text(x[2])}") }
+        if how == "compare" && graph_zero(root, want)? != x[1] {
+            // the files may have changed in between: only a server that says the old thing again, and still not this, is wrong
+            let b = graph_question(root, words, "again")
+            let now = graph_zero(root, want)?
+            if b is .Some(y) { if y.len() == 3 && y[1] != now && graph_zero(root, want)? == now {
+                std.sys.Stdio.eprintln("siso-live: the kept graph was different from the one made from zero; this is the one from zero")
+                let _ = tell([bytes(PROGRAM), bytes("differs"), bytes(root), bytes("graph")])
+            } }
+            std.sys.Stdio.write_out(now)?
+            return 0
+        }
+        std.sys.Stdio.write_out(x[1])?
+        return 0
+    } }
+    if timed { std.sys.Stdio.eprintln("no answer from a server: done here") }
+    std.sys.Stdio.write_out(graph_zero(root, want)?)?
+    0
+}
+
+fn show_graph(c: GraphCost) -> str { "look ${c.us[0]} files ${c.us[1]} answer ${c.us[2]} all ${c.us[3]} us; read ${c.read} parsed ${c.parsed} joined ${c.joined}" }
+
+/// One question to the server. .None when the asker should do it.
+pub fn graph_ask(g: std.sync.Mutex<GraphMemory>, root: str, words: Vec<str>) -> Option<(Vec<u8>, str)> needs { std.sys.Fs, std.sys.Clock, std.os.Libc, System, std.tasks.Tasks } {
+    try {
+        let want = graph_want(words)?
+        g.with { mut m => try { let cost = GraphCost {}; let out = graph_answer(mut m, root, want, mut cost)?; .Some((move out, show_graph(cost))) } catch { Bad { .. } | std.sys.IoError { .. } => .None } }
+    } catch { Bad { .. } => .None }
+}
