@@ -61,8 +61,9 @@ pub fn facts(f: Fi, move src: Vec<u8>, r: Rules, x: Rx, max: u64, whole: bool, l
     out.errs = t.errs
     if t.errs > 0 { out.err_line = line_of(t.src, t.err_at) }
     if f.sg || lift {
-        let on: Vec<bool> = []
-        for q in r.rules { on.push(rule_on(q, f.path, f.path.ends_with(".tsx")) && !f.path.ends_with(".jsx") && !(q.id == "t3-mock-module" && f.path.starts_with("."))) }
+        let on = rules_on(r, f.path, f.path.ends_with(".tsx"))
+        if f.path.ends_with(".jsx") { for i in 0..on.len() { on[i] = false } }
+        if f.path.starts_with(".") { for i in 0..on.len() { if r.rules[i].id == "t3-mock-module" { on[i] = false } } }
         for h in scan_rules(r, t, on) {
             let n = t.nodes[h.node.to_u64()]
             out.hits.push((h.rule, line_of(t.src, n.start.to_u64()).to_u32(), n.start, n.end))
