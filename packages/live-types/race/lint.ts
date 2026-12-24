@@ -113,7 +113,7 @@ const CASES: Readonly<Record<string, Check>> = {
   'the rules: one changed, a new one, one gone, the config': async (_l, b, is) => {
     b.put('packages/a/x.test.ts', BAD); await is('clean', 'left out by the rule'); b.put('rules/no-empty-catch.yml', RULE('no-empty-catch')); await is('found', 'a rule changed');
     b.put('rules/no-empty-catch.yml', RULE('no-empty-catch', IGNORES)); await is('clean', 'back'); b.put('rules/more/two.yml', RULE('two')); await is('found', 'a new rule in a new folder'); b.drop('rules/more'); await is('clean', 'rule gone');
-    b.put('other/two.yml', RULE('two')); b.put('sgconfig.yml', 'ruleDirs:\n  - rules\n  - other\n'); await is('found', 'the config names more'); b.put('sgconfig.yml', 'ruleDirs:\n  - rules\ncustomLanguages:\n  x: {}\n'); await is('cannot', 'a word nobody knows');
+    b.put('other/two.yml', RULE('two')); b.put('sgconfig.yml', 'ruleDirs:\n  - rules\n  - other\n'); await is('found', 'the config names more'); b.put('sgconfig.yml', 'ruleDirs:\n  - rules\nlanguageInjections:\n  - hostLanguage: js\n    rule:\n      pattern: css`$CONTENT`\n    injected: css\n'); await is('cannot', 'a word nobody knows');
     b.put('sgconfig.yml', 'ruleDirs:\n  - rules\nlanguageGlobs:\n  typescript: ["*.js", "*.mjs"]\n'); await is('clean', 'endings that are judged'); b.put('packages/a/odd.foo', BAD); b.put('sgconfig.yml', 'ruleDirs:\n  - rules\nlanguageGlobs:\n  typescript: ["*.js", "*.foo"]\n'); await is('cannot', 'an ending that is not');
   },
   'the tool itself is another': async (_l, b, is) => {
@@ -132,6 +132,7 @@ const CASES: Readonly<Record<string, Check>> = {
   'saved just after the tool read it': async (_l, b, is) => { b.put('packages/a/one.ts', 'export const c = 3;\n'); b.hook('after', `printf '%s\\n' '${BAD.trim()}' > packages/a/one.ts`); await is('found', 'late save'); },
   'another file saved while the tool runs': async (_l, b, is) => { b.put('packages/a/one.ts', 'export const c = 4;\n'); b.hook('after', `printf '%s\\n' '${BAD.trim()}' > packages/a/two.ts; mkdir packages/d; printf 'x' > packages/d/n.txt`); await is('found', 'the other file'); },
   'a rule saved while the tool runs': async (_l, b, is) => { b.put('packages/a/x.test.ts', BAD); b.hook('after', "printf '%s\\n' 'id: no-empty-catch' 'language: typescript' 'severity: error' 'message: m' 'rule:' \"  pattern: 'try { \\$\\$\\$A } catch {}'\" > rules/no-empty-catch.yml"); await is('found', 'the new rule'); },
+  'a rule changed while the tool runs, and put back after': async (_l, b, is) => { b.put('packages/a/one.ts', BAD); b.hook('before', "cp rules/no-empty-catch.yml ../kept; sed 's/catch/finally/' ../kept > rules/no-empty-catch.yml"); b.hook('after', 'cat ../kept > rules/no-empty-catch.yml'); await is('found', 'the tool read other rules'); },
   'a wrong file that is moved to and fro is never missed': async (l, b, _is, go) => {
     b.put('packages/a/w.ts', BAD); const at = ['packages/a/w.ts', 'packages/b/deep/w.ts'].map((f) => join(b.root, f));
     const mover = spawn(process.execPath, ['-e', "const f=require('fs'),[,a,b]=process.argv;for(;;){f.renameSync(a,b);f.renameSync(b,a);Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,Math.random()*3);}", ...at], { stdio: 'ignore' });
@@ -150,13 +151,14 @@ const CASES: Readonly<Record<string, Check>> = {
   'saves of one size, close together': async (l, b, _is, go) => {
     const f = join(b.root, 'packages/a/one.ts'), fine = `${'/'.repeat(BAD.length - 1)}\n`; let missed = 0;
     writeFileSync(f, fine); await l.ask(0); writeFileSync(f, BAD); await l.ask(0);
-    for (let i = 0; i < 150 && go(); i++) { writeFileSync(f, fine); const early = l.ask(0); await new Promise((ok) => { setTimeout(ok, i % 5); }); writeFileSync(f, BAD); const late = l.ask(0); await early; if ((await late).word !== 'found') missed++; }
+    for (let i = 0; i < 150 && go(); i++) { writeFileSync(f, fine); const early = l.ask(0); await new Promise((ok) => { setTimeout(ok, i % 3 === 0 ? 48 + i % 16 : i % 5); }); writeFileSync(f, BAD); const late = l.ask(0); await early; if ((await late).word !== 'found') missed++; }
     if (missed > 0) throw new Error(`missed ${String(missed)} of 150`);
   },
 };
 
 /** `quiet`: a mistake is planted, and one case that fails is enough. */
 async function cases(bin: string, quiet = false): Promise<string[]> {
+  const clear = (dir: string): void => { spawnSync('chmod', ['-R', 'u+rwX', dir]); rmSync(dir, { recursive: true, force: true }); };
   const failed: string[] = [], go = (): boolean => !quiet || failed.length === 0;
   await Promise.all(Object.entries(CASES).map(async ([name, run]) => {
     const b = box(), l = live(b.tool, [b.root], bin);
@@ -171,7 +173,7 @@ async function cases(bin: string, quiet = false): Promise<string[]> {
       await run(l, b, is, go);
       if (!quiet) console.log(`ok    ${name}`);
     } catch (e) { failed.push(`${name}: ${e instanceof Error ? e.message : String(e)}`); if (!quiet) console.log(`WRONG ${failed.at(-1) ?? ''}`); }
-    l.quit(); rmSync(dirname(b.root), { recursive: true, force: true });
+    l.quit(); clear(dirname(b.root));
   }));
   if (!go()) return failed;
   // Two worktrees of one repo: the same path with other bytes, in a folder whose own name a rule could match.
@@ -189,13 +191,16 @@ async function cases(bin: string, quiet = false): Promise<string[]> {
     writeFileSync(join(other, 'packages/a/one.ts'), BAD); b.put('packages/a/one.ts', FINE); await want('clean found', 'the texts change places');
     if (!quiet) console.log('ok    two worktrees');
   } catch (e) { failed.push(`two worktrees: ${e instanceof Error ? e.message : String(e)}`); if (!quiet) console.log(`WRONG ${failed.at(-1) ?? ''}`); }
-  l.quit(); rmSync(dirname(dirname(b.root)), { recursive: true, force: true });
+  l.quit(); clear(dirname(dirname(b.root)));
   return failed;
 }
 
 // ---------- mistakes planted in the code ----------
 
-const PLANTS: readonly (readonly [string, string, string])[] = [
+/** A clock that gives all saves of 20 ms the same time, as some file systems do. */
+const COARSE = ['let changed = i128::from(m.ctime()) * 1_000_000_000 + i128::from(m.ctime_nsec());', 'let changed = (i128::from(m.ctime()) * 1_000_000_000 + i128::from(m.ctime_nsec())) / 20_000_000 * 20_000_000;'] as const;
+/** A name, then what is replaced by what. */
+const PLANTS: readonly (readonly string[])[] = [
   ['no second look after the tool', 'if s != now {\n                continue;', 'if false {\n                continue;'],
   ['the stamp taken at the end', 'if s != now {\n                continue;\n            }', 'let s = now;'],
   ['kept without the path', 'key(&[&rules.to_le_bytes(), name.as_bytes(), &text])', 'key(&[&rules.to_le_bytes(), &text])'],
@@ -213,25 +218,33 @@ const PLANTS: readonly (readonly [string, string, string])[] = [
   ['half a list is kept', 'self.dirs.clear();\n', ''],
   ['git is not asked', 'if self.git == Some(seen) {', 'if true {'],
   ['a word in the config that nobody knows', 'if !matches!(name, "ruleDirs"', 'if false && !matches!(name, "ruleDirs"'],
-  ['a file just saved counts as settled', 's.changed + TICK.as_nanos() as i128 <= at', 'at > 0 && s.size < u64::MAX'],
+  ['a file just saved counts as settled', ...COARSE, 's.changed + TICK.as_nanos() as i128 <= at', 'at > 0 && s.size < u64::MAX'],
   ['a dropped lane lets its tool run', 'self.stop.store(true, Ordering::Relaxed);', ''],
-  ['those that wait share an answer from before they came', 'let asks: Vec<Tell> = std::iter::once(first).chain(events.try_iter()).flatten().collect();\n                let was = lint.judged;\n                let said = lint.ask();', 'let was = lint.judged;\n                let said = lint.ask();\n                std::thread::sleep(Duration::from_millis(3));\n                let asks: Vec<Tell> = std::iter::once(first).chain(events.try_iter()).flatten().collect();'],
+  ['those that wait share an answer from before they came', 'let asks: Vec<Tell> = std::iter::once(first).chain(events.try_iter()).flatten().collect();\n                let was = lint.judged;\n                let said = lint.ask();', 'let was = lint.judged;\n                let said = lint.ask();\n                std::thread::sleep(Duration::from_millis(20));\n                let asks: Vec<Tell> = std::iter::once(first).chain(events.try_iter()).flatten().collect();'],
   ['pages are left out', ' || name.ends_with(".html") || name.ends_with(".htm") || name.ends_with(".xhtml")', ''],
   ['other endings in the config are not read', 'if !each.all(', 'if false && !each.all('],
   ['hidden files are left out', 'if SKIPPED.contains(&&*name)', "if name.starts_with('.') || SKIPPED.contains(&&*name)"],
+  ['a link is not followed', 'std::fs::metadata(path).ok().as_ref().map(stamp)', 'std::fs::symlink_metadata(path).ok().as_ref().map(stamp)'],
+  ['the ignore list is not used', 'SKIPPED.contains(&&*name) || self.setup.ignore.iter().any(|i| *i == name)', 'SKIPPED.contains(&&*name)'],
 ];
 
+const FINE_AS_IT_IS = 'nothing planted', COARSE_ONLY = 'a coarse clock alone, which has to pass';
 async function plants(work: string, share: string): Promise<number> {
   const [nth = 0, of = 1] = share.split('/').map(Number);
   const crate = join(work, 'race/lint'), source = join(work, 'crate/src/lint.rs'), was = readFileSync(join(HERE, '../crate/src/lint.rs'), 'utf8');
   mkdirSync(dirname(source), { recursive: true }); cpSync(join(HERE, 'lint'), crate, { recursive: true });
   let lived = 0;
-  for (const [name, from, to] of ([['nothing planted', '', ''], ...PLANTS] as const).filter((_, i) => i % of === nth)) {
-    if (from !== '' && was.split(from).length !== 2) throw new Error(`cannot plant "${name}": its words are there ${String(was.split(from).length - 1)} times`);
-    writeFileSync(source, from === '' ? was : was.replace(from, () => to));
+  for (const [name = '', ...swaps] of ([[FINE_AS_IT_IS], [COARSE_ONLY, ...COARSE], ...PLANTS] as const).filter((_, i) => i % of === nth)) {
+    let text = was;
+    for (let i = 0; i < swaps.length; i += 2) {
+      const from = swaps[i] ?? '', to = swaps[i + 1] ?? '', n = text.split(from).length - 1;
+      if (n !== 1) throw new Error(`cannot plant "${name}": its words are there ${String(n)} times`);
+      text = text.replace(from, () => to);
+    }
+    writeFileSync(source, text);
     const b = spawnSync('cargo', ['build', '--release', '--locked', '--quiet'], { cwd: crate, encoding: 'utf8' });
     if (b.status !== 0) throw new Error(`"${name}" does not build:\n${b.stderr}`);
-    const failed = await cases(join(crate, 'target/release/lint-race'), true), good = (failed.length > 0) === (from !== '');
+    const failed = await cases(join(crate, 'target/release/lint-race'), true), good = (failed.length > 0) === (name !== FINE_AS_IT_IS && name !== COARSE_ONLY);
     if (!good) lived++;
     console.log(`${good ? 'ok   ' : 'LIVED'} ${name}: ${failed.length === 0 ? 'every case passes' : failed[0] ?? ''.slice(0, 200)}`);
   }
