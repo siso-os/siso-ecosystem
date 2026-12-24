@@ -31,9 +31,13 @@ function before(dir: string, env: NodeJS.ProcessEnv): string | null {
 
 interface OldBugs { readonly ran: number; readonly findings: readonly V2Finding[] }
 /** `only`: these rows and no other. `all`: whatever the change reaches. `read`: look at the list and the lines it names, and run nothing. */
-interface Ask { readonly only?: readonly string[]; readonly all?: boolean; readonly read?: boolean }
+interface Ask {
+  readonly only?: readonly string[]; readonly all?: boolean; readonly read?: boolean;
+  /** What puts the bugs back: a test may remember an answer it had. */
+  readonly replant?: typeof replantScars;
+}
 /** Every row that would not notice its bug, or cannot show that it would. CI puts back every bug; a desk those the change can reach. */
-export function oldBugs(dir: string, env: NodeJS.ProcessEnv = process.env, { only, all = false, read = false }: Ask = {}): OldBugs {
+export function oldBugs(dir: string, env: NodeJS.ProcessEnv = process.env, { only, all = false, read = false, replant = replantScars }: Ask = {}): OldBugs {
   const stopped = (f: V2Finding): OldBugs => ({ ran: 0, findings: [f] });
   const base = before(dir, env), there = existsSync(join(dir, LEDGER));
   if (!there && only !== undefined) return stopped(finding('unknown', `there is no ${LEDGER}`, HOW));
@@ -60,23 +64,23 @@ export function oldBugs(dir: string, env: NodeJS.ProcessEnv = process.env, { onl
   }
   const run = all || only !== undefined || base === null || inCi(env) ? planted : touchedSince(dir, base, planted, [LEDGER]);
   if (run.length === 0) return { ran: 0, findings: owed };
-  return { ran: run.length, findings: [...owed, ...replantScars(dir, run, rows).rows.filter((r) => r.status !== 'caught')
+  return { ran: run.length, findings: [...owed, ...replant(dir, run, rows).rows.filter((r) => r.status !== 'caught')
     .map((r) => told(r.status, r.scar, r.guard, r.detail))] };
 }
 
 /** What `verify` asks on this machine: everywhere it reads the list; it runs the guards in CI, and at a desk unless told to run no tests. */
-export const oldBugsFor = (dir: string, env: NodeJS.ProcessEnv = process.env, noTest = false): readonly V2Finding[] =>
-  oldBugs(dir, env, { read: noTest && !inCi(env) }).findings;
+export const oldBugsFor = (dir: string, env: NodeJS.ProcessEnv = process.env, noTest = false, replant = replantScars): readonly V2Finding[] =>
+  oldBugs(dir, env, { read: noTest && !inCi(env), replant }).findings;
 
 /** `siso-kit.ts old-bugs <dir> [--only ID,..]`: the same check by itself, for the moment a mistake is written down. */
-export function oldBugsMain(argv: readonly string[], print: (f: V2Finding) => string): number {
+export function oldBugsMain(argv: readonly string[], print: (f: V2Finding) => string, replant = replantScars): number {
   let only: readonly string[] | undefined, dir: string | undefined;
   try {
     const { values, positionals } = parseArgs({ args: [...argv], allowPositionals: true, options: { only: { type: 'string' } } });
     only = values.only?.split(',').map((id) => id.trim()).filter(Boolean); dir = positionals[0];
   } catch (e) { process.stderr.write(`siso-kit: ${e instanceof Error ? e.message : String(e)}\n`); return 2; }
   if (dir === undefined || only?.length === 0) { process.stderr.write('usage: siso-kit.ts old-bugs <dir> [--only ID,..]\n'); return 2; }
-  const { ran, findings } = oldBugs(resolve(dir), process.env, only === undefined ? { all: true } : { only });
+  const { ran, findings } = oldBugs(resolve(dir), process.env, only === undefined ? { all: true, replant } : { only, replant });
   const sum = findings.length > 0 ? `${String(findings.length)} not noticed or not shown` : `${String(ran)} put back, ${String(ran)} noticed`;
   process.stdout.write(`${findings.map((f) => `${print(f)}\n`).join('')}old bugs: ${sum}\n`);
   return findings.length > 0 ? 1 : 0;

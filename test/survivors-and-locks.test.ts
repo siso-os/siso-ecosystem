@@ -46,6 +46,16 @@ const copyOfBedrock = (from = BEDROCK): string => {
   return dir;
 };
 
+// A forgery needs a receipt that was really minted, not every planted mistake of its feature: the proof shares run those.
+const oneMistakeEach = (dir: string, ids: readonly string[]): void => {
+  const map = parseJson(readFileSync(join(dir, 'proof.features.json'), 'utf8'));
+  assert.ok(isRecord(map) && Array.isArray(map['features']));
+  for (const f of map['features'].filter(isRecord)) {
+    if (ids.includes(String(f['id'])) && Array.isArray(f['planted'])) f['planted'] = f['planted'].slice(0, 1);
+  }
+  writeFileSync(join(dir, 'proof.features.json'), JSON.stringify(map, null, 2));
+};
+
 describe('survivors-and-locks', { concurrency: true }, () => {
 describe('the five survivors die', { concurrency: true }, () => {
   test('every probe holds on bedrock HEAD, and each planted fault is killed by its own probe (5 of 5)', async () => {
@@ -359,6 +369,7 @@ describe('the headline forgery is red on bedrock itself', { concurrency: true },
    *  file, it outlived the one test a mutant runs by name, and its folder's removal turned that green run red. */
   const mintBoth = async (): Promise<string> => {
     const dir = copyOfBedrock();
+    oneMistakeEach(dir, targetIds);
     const runs = await mapBounded(targetIds, 2, (id) => runNodeAsync(
       [join(dir, 'packages', 'teeth', 'prove-anti-forge.ts'), 'mint', '--repo', dir, '--receipts', 'docs/proof', '--only', id, '--jobs', '4']));
     for (const r of runs) assert.equal(r.status, 0, r.stdout + r.stderr);

@@ -88,19 +88,22 @@ const MISTAKES: Record<string, Record<string, unknown>> = {
   'one-day': { 'how long': 'out after 27 days, and the cookie says 30' },
 };
 
+/** Every site drilled once, by the first test that asks: both tests below read the same reports. */
+let drilled: Promise<ReadonlyMap<string, DrillReport>> | undefined;
+const reports = (): Promise<ReadonlyMap<string, DrillReport>> => (drilled ??=
+  mapBounded(Object.keys(MISTAKES), 6, async (fault) => [fault, await drill(sample(fault))] as const).then((all) => new Map(all)));
+
 test('a site that does it right passes, and each mistake is found by the case made for it', async () => {
-  const found = await mapBounded(Object.keys(MISTAKES), 6, async (fault) => [fault, wrong(await drill(sample(fault)))] as const);
-  assert.deepEqual(Object.fromEntries(found), MISTAKES);
+  assert.deepEqual(Object.fromEntries([...await reports()].map(([fault, r]) => [fault, wrong(r)])), MISTAKES);
 });
 
 test('whatever is wrong comes with what was asked last, and with what the program has to do', async () => {
-  const faults = Object.keys(MISTAKES).filter((f) => f !== '');
-  const all = await mapBounded(faults, 6, async (f) => (await drill(sample(f))).results.filter((r) => !r.ok));
+  const { '': right, ...faulty } = Object.fromEntries(await reports());
+  const all = Object.values(faulty).map((r) => r.results.filter((c) => !c.ok));
   const told = all.flat().map(({ asked = [], mend = '' }) => ({ asked: asked.length, mend }));
   assert.ok(told.every((r) => r.asked >= 1 && r.asked <= 4 && / /.test(r.mend)), JSON.stringify(told));
   assert.equal(new Set(told.map((r) => r.mend)).size, new Set(all.flat().map((r) => r.name)).size, 'each has an answer of its own');
-  const right = await drill(sample(''));
-  assert.ok(right.results.every((r) => r.asked === undefined && r.mend === undefined));
+  assert.ok(right?.results.every((r) => r.asked === undefined && r.mend === undefined));
 });
 
 test('a site that shuts out people who have not tried is told that, whatever else it breaks', async () => {

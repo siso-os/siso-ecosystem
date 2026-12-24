@@ -126,6 +126,12 @@
      "file": "packages/dst/demo-session-core.ts",
      "from": "if (s.seen.has(c.id)) return",
      "to": "if (s.seen.has(c.id) && c.kind !== 'tip') return"
+    },
+    {
+     "id": "M-D04",
+     "file": "packages/dst/rng.ts",
+     "from": "return lo + Math.floor(this.float() * (hi - lo + 1));",
+     "to": "return lo + Math.floor(this.float() * (hi - lo));"
     }
    ]
   },
@@ -1017,31 +1023,31 @@
    "planted": [
     {
      "id": "M-S01",
-     "file": "packages/scan/extract.ts",
-     "from": "const RETRY_OFF = /^\\s*(?:false|0|null|undefined)\\b/;",
-     "to": "const RETRY_OFF = /^/;"
+     "file": "packages/scan/pass.ts",
+     "from": "if (missing) throw",
+     "to": "if (missing && out.size === 0) throw"
     },
     {
      "id": "M-S02",
-     "file": "packages/scan/extract.ts",
-     "from": "if (rule === 'suppress/skipped-test' && conditionalContextSkip(code, m.index, m[0].length)) continue;",
-     "to": "if (rule === 'suppress/skipped-test') continue;"
+     "file": "packages/scan/pass.ts",
+     "from": "if (code === 0) res(",
+     "to": "if (code !== null) res("
     },
     {
      "id": "M-S03",
-     "file": "packages/scan/extract.ts",
-     "from": "known = creatorHashes.has(createHash('sha256').update(creatorSalt + t).digest('hex'));",
-     "to": "known = false;"
+     "file": "packages/scan/pass.ts",
+     "from": "creators: secrets.realCreators?.hashes ?? [],",
+     "to": "creators: [],"
     },
     {
      "id": "M-V2142-CLAIM-SKIP-GLOB",
-     "file": "packages/scan/extract.ts",
-     "from": "  const claimSkip = globMatcher(spec.claimSkip, true); // claims.skip is globs (`corpus/**`), the claims file an exact path\n",
-     "to": "  const claimSkip = (path: string): boolean => spec.claimSkip.includes(path);\n"
+     "file": "packages/scan/scan.ts",
+     "from": "skipped = globMatcher(spec.claimSkip, true);",
+     "to": "skipped = (path: string): boolean => spec.claimSkip.includes(path);"
     },
     {
      "id": "M-V2142-CLAIM-SKIP-ANCHOR",
-     "file": "packages/scan/extract.ts",
+     "file": "packages/scan/scan.ts",
      "from": "globMatcher(spec.claimSkip, true)",
      "to": "globMatcher(spec.claimSkip)"
     }
@@ -1826,12 +1832,16 @@
     "packages/approvals/approvals.sqlite.sql",
     "packages/approvals/approvals.test.ts",
     "packages/hear-users/hear-users.ts",
-    "packages/hear-users/hear-users.test.ts"
+    "packages/hear-users/hear-users.test.ts",
+    "packages/kit/adopt-merge.test.ts",
+    "packages/kit/adopt-hooks.test.ts"
    ],
    "verifier": [
     "node",
     "--test",
-    "packages/kit/adopt.test.ts"
+    "packages/kit/adopt.test.ts",
+    "packages/kit/adopt-merge.test.ts",
+    "packages/kit/adopt-hooks.test.ts"
    ],
    "planted": [
     {
@@ -1981,6 +1991,18 @@
      "file": "packages/contract/write-guard.ts",
      "from": "      if (this.#now() < seen.until) return { kind: 'running' };\n",
      "to": ""
+    },
+    {
+     "id": "M-V113-N21-DST",
+     "file": "packages/contract/write-guard.ts",
+     "from": "      if (e.state === 'done') {",
+     "to": "      if (e.fingerprint !== '') {"
+    },
+    {
+     "id": "M-V113-N21-SPEC",
+     "file": "packages/contract/write-guard.ts",
+     "from": "      if (e.state === 'done') {",
+     "to": "      if (e.fingerprint !== '') {"
     }
    ]
   },
@@ -2654,9 +2676,9 @@
     },
     {
      "id": "M-V140-BL002-TOPO",
-     "file": "packages/scan/extract.ts",
-     "from": "&& !parts.flatMap(wordsOf).some((w) => NON_AUTH_ROLE_PREFIXES.has(w));",
-     "to": "&& parts.length >= 0;"
+     "file": "packages/scan/pass.ts",
+     "from": "role_not: NOT_AUTH,",
+     "to": "role_not: [],"
     }
    ]
   },
@@ -2873,7 +2895,26 @@
     "packages/contract/do-once.test.ts",
     "packages/db/once-store.test.ts"
    ],
-   "planted": []
+   "planted": [
+    {
+     "id": "M-ONCE-DROP",
+     "file": "packages/contract/do-once.ts",
+     "from": "    if (state.kept === false) return lost;\n",
+     "to": ""
+    },
+    {
+     "id": "M-ONCE-UNKEPT",
+     "file": "packages/contract/do-once.ts",
+     "from": "    return { kind: 'unkept', value, error:",
+     "to": "    await store.drop(key, claim);\n    return { kind: 'unkept', value, error:"
+    },
+    {
+     "id": "M-ONCE-PG-TAKEOVER",
+     "file": "packages/db/once-store.ts",
+     "from": "WHERE o.answer IS NULL AND o.held_until <= clock_timestamp() AND",
+     "to": "WHERE o.answer IS NULL AND"
+    }
+   ]
   },
   {
    "id": "race.judge",

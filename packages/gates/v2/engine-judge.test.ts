@@ -1,0 +1,153 @@
+// The judge of the engine: a match it misses is seen by nobody, so plain ast-grep and oxlint over everything have to agree with it, line
+// by line, on this tree and on a thousand planted mistakes in odd places. It runs wherever every test runs, so in each certification too.
+//   JUDGE_TREE=<another checkout> node --test packages/gates/v2/engine-judge.test.ts     plants into the files of that tree
+import assert from 'node:assert/strict';
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { isRecord, parseJson } from '../../contract/contract.api.ts';
+import { onePass } from '../../engine/index.ts';
+import { passFiles } from './file-pass.ts';
+import { astGrepRules, lintOwnersSplit, resolveBin } from './lint-owners.ts';
+import { ruleFolder } from './rule-folder.ts';
+import type { Finding } from './types.ts';
+
+const kit = fileURLToPath(new URL('../../../', import.meta.url)), TREE = process.env['JUDGE_TREE'] ?? kit;
+const CASES = join(kit, 'packages/lint/ast-grep/rule-tests');
+const codeOf = (repo: string): string[] => execFileSync('git', ['ls-files', '-z'], { cwd: repo, encoding: 'utf8', maxBuffer: 1 << 28 }).split('\0')
+  .filter((f) => /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/.test(f) && existsSync(join(repo, f)));
+
+function astGrep(repo: string, files: readonly string[]): Set<string> {
+  const rows = new Set<string>();
+  for (let i = 0; i < files.length; i += 2000) {
+    const r = spawnSync(resolveBin(kit, 'ast-grep'), ['scan', '-c', astGrepRules.config, '--json=compact', '--', ...files.slice(i, i + 2000)],
+      { cwd: repo, encoding: 'utf8', maxBuffer: 1 << 30 });
+    const list = parseJson(r.stdout);
+    assert.ok(Array.isArray(list), r.stderr);
+    for (const m of list) {
+      assert.ok(isRecord(m) && isRecord(m['range']) && isRecord(m['range']['start']));
+      rows.add(`${String(m['file'])}:${String(Number(m['range']['start']['line']) + 1)} ${String(m['ruleId'])}`);
+    }
+  }
+  return rows;
+}
+const execute = promisify(execFile);
+/** Every match of the engine by itself, a line each; it leaves with 1 when it has any. */
+async function engineReport(repo: string): Promise<string> {
+  const got = await onePass(kit, null), rules = ruleFolder(astGrepRules.dirs);
+  assert.ok('bin' in got && 'dir' in rules, JSON.stringify([got, rules]));
+  try { return (await execute(got.bin, ['check', `--rules=${rules.dir}`], { cwd: repo, maxBuffer: 1 << 30 })).stdout; }
+  catch (e) {
+    assert.ok(isRecord(e) && e['code'] === 1 && typeof e['stdout'] === 'string', String(e));
+    return e['stdout'];
+  } finally { rules.done(); }
+}
+interface Judged {
+  readonly plain: Set<string>; readonly unread: Set<string>; readonly clean: Set<string>;
+  readonly ox: readonly Finding[]; readonly oxClean: Set<string>;
+}
+/** Both over the whole tree. Where the engine could not read a file it says so and ast-grep reads it: those have nothing to compare. */
+async function both(repo: string): Promise<Judged> {
+  const files = codeOf(repo), told = (await engineReport(repo)).split('\n').map((l) => /^(\S+) (.+):(\d+) (\S+) /.exec(l)).filter((m) => m !== null);
+  const asked = await passFiles({ repo, files, today: '2026-12-24', liveHosts: [], layers: null, ruleDirs: astGrepRules.dirs });
+  const without = (list: readonly string[]): Set<string> => { const left = new Set(list); return new Set(files.filter((f) => !left.has(f))); };
+  const clean = without(asked.astGrep), oxClean = without(asked.oxlint), fileOf = (row: string): string => row.replace(/:\d+ \S+$/, '');
+  const plain = astGrep(repo, files), { v2: ox } = await lintOwnersSplit(repo, { astGrep: [], oxlint: files });
+  assert.deepEqual([...plain].filter((r) => clean.has(fileOf(r))), [], 'ast-grep was not asked about a file with a match');
+  assert.deepEqual(ox.filter((f) => oxClean.has(f.file)), [], 'oxlint was not asked about a file with a finding');
+  const unread = new Set(told.filter((m) => m[1] === 'parse').map((m) => m[2] ?? ''));
+  const seen = new Set(told.filter((m) => m[4]?.startsWith('one-pass-read-')).map((m) => m[2] ?? ''));
+  const engine = new Set(told.filter((m) => m[1] === 'ast-grep').map((m) => `${m[2] ?? ''}:${m[3] ?? ''} ${m[4] ?? ''}`));
+  const own = (f: string): boolean => seen.has(f) && !unread.has(f);
+  // ast-grep loses its way in a few files the engine reads well, and names another line: then the engine has one line there that it has not.
+  const kindOf = (row: string): string => row.replace(/:\d+ (\S+)$/, ' $1'), more = [...engine].filter((r) => !plain.has(r)).map(kindOf);
+  const missed = [...plain].filter((r) => {
+    if (!own(fileOf(r)) || engine.has(r)) return false;
+    const at = more.indexOf(kindOf(r));
+    if (at >= 0) more.splice(at, 1);
+    return at < 0;
+  });
+  assert.deepEqual(missed, [], 'ast-grep has matches that the engine missed');
+  return { plain, unread, clean, ox, oxClean }; // one the engine has alone costs ast-grep a file to read, no more
+}
+
+/** A mistake for each rule that is oxlint's, as these gates name it. */
+const OX: readonly (readonly [rule: string, text: string])[] = [
+  ['types/explicit-any', 'const loose: any = 1;'], ['types/explicit-any', 'function cast(v: unknown): Map<string, any[]> { return v as never; }'],
+  ['types/non-null', 'const sure = made.get("a")!;'], ['types/non-null', 'made!.run();'], ['types/non-null', 'made.a![0]!.b = 1;'],
+  ['async/executor-return', 'const p = new Promise<number>((resolve) => resolve(1));'],
+  ['async/executor-return', 'const p = new Promise(function (resolve) { return resolve(1); });'],
+  ['async/then-without-catch', 'made().then(() => 1);'], ['async/then-without-catch', 'Promise.all([made()]);'],
+  ['types/ts-suppression', `${['// @ts', 'ignore'].join('-')}\nconst z: number = 1;`], ['types/ts-suppression', `/* ${['@ts', 'nocheck'].join('-')} */`],
+  ['types/ts-suppression', `${['// @ts', 'expect-error'].join('-')}\nconst z: number = 1;`],
+  ['types/switch-no-default', 'switch (made) { case 1: made(); break; }'],
+];
+/** The examples of the rule tests, each a mistake its rule has to find. */
+function mistakes(): { rule: string; text: string }[] {
+  const out = [{ rule: 'gates-banned-type', text: 'export type Banned = Function;' }];
+  for (const f of readdirSync(CASES).filter((n) => n.endsWith('-test.yml'))) {
+    const yml = readFileSync(join(CASES, f), 'utf8').split(/^invalid:$/m)[1] ?? '', list = yml.split('\n').filter((l) => l.startsWith('  - '));
+    assert.ok(list.length > 0, f);
+    for (const l of list) {
+      const v = l.slice(4).trim(), text = v.startsWith('"') ? parseJson(v) : v.startsWith("'") ? v.slice(1, -1).replaceAll("''", "'") : v;
+      assert.ok(typeof text === 'string' && !/^[|>]/.test(text), `${f}: ${l}`);
+      out.push({ rule: f.replace(/-test\.yml$/, ''), text });
+    }
+  }
+  return out;
+}
+const wrapped = (bad: string): string => `(() => {\n${bad}\n})()`;
+/** Where a mistake can sit: the ending of the file and its text, from an ordinary file and the mistake. */
+const PLACES: Readonly<Record<string, readonly [ext: string, place: (file: string, bad: string, at: number) => string]>> = {
+  'at the end': ['ts', (f, b) => `${f}\n${b}\n`],
+  'at the end of a tsx': ['tsx', (f, b) => `${f}\n${b}\n`],
+  'at the end of an mjs': ['mjs', (f, b) => `${f}\n${b}\n`],
+  'on some line': ['ts', (f, b, at) => { const l = f.split('\n'); return l.toSpliced(at % (l.length + 1), 0, b).join('\n'); }],
+  'in JSX': ['tsx', (_, b) => `export const V = () => <a onClick={() => {\n${b}\n}}>{${wrapped(b)}}</a>;\n`],
+  'in a template': ['ts', (f, b) => `${f}\nconst text = \`a \${${wrapped(b)}} b \${\`\${${wrapped(b)}}\`}\`;\n`],
+  'in a decorator': ['ts', (f, b) => `${f}\n@made({ by: () => {\n${b}\n} })\nclass Decorated { @here() run() {\n${b}\n} }\n`],
+  'in a class field': ['ts', (f, b) => `${f}\nclass Fielded { static made = ${wrapped(b)}; #own = ${wrapped(b)}; }\n`],
+  'after a syntax error': ['ts', (f, b) => `const = ) ;\n${b}\n${f}\n${b}\n`],
+  'before a comment that never ends': ['ts', (f, b) => `${b}\n${f}\n${b}\n/* open\n${b}\n`],
+  'after a comment that never ends': ['ts', (f, b) => `${f}\n/* open\n${b}\n`],
+  'with CRLF': ['ts', (f, b) => `${f}\n${b}\n`.replaceAll(/\r?\n/g, '\r\n')],
+  'after a BOM': ['ts', (f, b) => `\uFEFF${b}\n${f}`],
+  'on a very long line': ['ts', (_, b) => `const long = '${'x'.repeat(120_000)}'; ${wrapped(b)}; /* ${'y'.repeat(120_000)} */ ${wrapped(b)};\n`],
+};
+
+test('this tree: plain ast-grep and oxlint over every file say what the engine says', async (t) => {
+  const { plain, unread, clean, ox, oxClean } = await both(TREE);
+  t.diagnostic(`${String(plain.size)} matches, ${String(clean.size)} files left out, ${String(unread.size)} the engine could not read`);
+  t.diagnostic(`oxlint: ${String(ox.length)} findings, ${String(oxClean.size)} files left out`);
+  assert.ok(clean.size > 1000 && oxClean.size > 1000, `${String(clean.size)} ${String(oxClean.size)}`);
+});
+
+test('a thousand planted mistakes, every rule, in odd places: none is missed', async (t) => {
+  const repo = mkdtempSync(join(tmpdir(), 'engine-judge-')), all = [...mistakes(), ...OX.map(([rule, text]) => ({ rule, text }))];
+  const planted = new Map<string, { rule: string; place: string }>();
+  t.after(() => { rmSync(repo, { recursive: true, force: true }); });
+  const hosts = codeOf(TREE).filter((f) => /(?<!\.test)\.ts$/.test(f)).map((f) => join(TREE, f));
+  let seed = 1224;
+  const next = (n: number): number => { seed = (seed * 48_271) % 2_147_483_647; return seed % n; };
+  for (const [place, [ext, put]] of Object.entries(PLACES)) for (const { rule, text } of all) {
+    // a path that every rule with a `files:` list covers
+    const file = `planted/core/server/bin/csv-export-${String(planted.size)}.${ext}`, host = readFileSync(hosts[next(hosts.length)] ?? '', 'utf8');
+    mkdirSync(dirname(join(repo, file)), { recursive: true });
+    writeFileSync(join(repo, file), put(host, text, next(10_000)));
+    planted.set(file, { rule, place });
+  }
+  execFileSync('git', ['init', '-q'], { cwd: repo });
+  execFileSync('git', ['add', '-A'], { cwd: repo });
+  const { plain, unread, ox } = await both(repo), hits = new Set([...[...plain].map((r) => r.replace(/:\d+ /, ' ')), ...ox.map((f) => `${f.file} ${f.rule}`)]);
+  const found = [...planted].filter(([f, p]) => hits.has(`${f} ${p.rule}`));
+  const by = (list: readonly string[]): Record<string, number> =>
+    Object.fromEntries(Object.keys(PLACES).map((p) => [p, list.filter((f) => planted.get(f)?.place === p).length]));
+  t.diagnostic(`${String(planted.size)} planted, plain ast-grep and oxlint find ${String(found.length)}: ${JSON.stringify(by(found.map(([f]) => f)))}`);
+  t.diagnostic(`left to ast-grep, for the engine could not read them: ${JSON.stringify(by([...unread]))}`);
+  assert.ok(found.length >= 1000, String(found.length));
+  assert.deepEqual([...new Set(all.map((m) => m.rule))].filter((r) => !found.some(([, p]) => p.rule === r)), []);
+});
