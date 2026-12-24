@@ -49,7 +49,7 @@
 - **`kit`** (`packages/kit/index.ts`): The kit's front door: stamp a repo from siso-bedrock (init, sync), hold it to the kit (doctor, v
 - **`knowledge`** (`packages/knowledge/index.ts`): SPDX-License-Identifier: MIT
 - **`labs-gen`** (`packages/labs-gen/`): 0 ts files
-- **`lint`** (`packages/lint/`): 3 ts files
+- **`lint`** (`packages/lint/knip-cache.api.ts`): knip's cache keeps, for each file, where its imports lead, and drops that only when the file its
 - **`one-pass`** (`packages/one-pass/index.ts`): The one-pass door: six walls (ast-grep's scan, mock-ratchet, shape, cache-lint, wiring-audit, gi
 - **`packs`** (`packages/packs/index.ts`): 7 ts files
 - **`radar`** (`packages/radar/license-deny.api.ts`): license-deny: the license and dead-package traps the industry-gold audit (IG-01..IG-10, 71 trap 
