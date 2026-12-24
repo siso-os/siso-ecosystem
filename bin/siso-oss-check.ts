@@ -431,6 +431,7 @@ function walk(root: string): FileBody[] {
 }
 
 const isGitRoot = (dir: string): boolean => {
+  if (!existsSync(join(dir, '.git')) && process.env['GIT_DIR'] === undefined) return false // a plain folder: no git needed to know
   const r = git(dir, ['rev-parse', '--show-toplevel'])
   return r.status === 0 && resolve(r.out.toString('utf8').trim()) === realpathSync(dir)
 }
