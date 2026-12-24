@@ -105,8 +105,8 @@ section below it. Only that section is held to the byte.
 A client made by a generator carries hundreds of files nobody there wrote. The kit does not judge them as the client's own
 code while their bytes match the generator's list. `doctor` says in one line how many findings that left out, and whose they are.
 
-- One changed byte puts every rule back on that file. Secrets, live hosts, personal data and files too large for git are
-  checked in every file, always.
+- One changed byte puts every rule back on that file. Security, secrets, live hosts, personal data and files too large for
+  git are checked in every file, always. So is a listed file that is reached through a link.
 - `init` pins the list it finds, by SHA-256, in `kit.lock`. While the list differs from the pin, `doctor` and `verify` are red
   and say that nobody has proven it.
 - After the generator updated the client, pin its new list. The command makes a fresh copy with that generator and refuses a
