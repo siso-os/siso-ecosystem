@@ -23,20 +23,28 @@ test("a graph is read into its entities, fields and rules", () => {
   const [entity] = parseGraph(graph()).entities;
   assert.equal(entity?.entity, "bill");
   assert.deepEqual(entity?.fields.map((f) => f.name), ["id", "number", "total", "status"]);
-  assert.deepEqual(entity?.fields[1], { name: "number", type: "text", tag: "internal", required: true, nullable: false, generated: false, unique: true, once: true, max: 20 });
+  assert.deepEqual(entity?.fields[1], {
+    name: "number", type: "text", tag: "internal", required: true, nullable: false, generated: false, unique: true, once: true, max: 20,
+  });
   assert.deepEqual(entity?.fields[3]?.final, ["paid"]);
   assert.deepEqual(entity?.rules[0]?.actions, ["list", "get", "create", "update", "delete"]);
 });
 
 test("the lists of words are the words the reader takes: each one is read, and any other is refused", () => {
   const value: Record<string, string> = { max: "=9", min: "=1", values: "=a|b", final: "=b", default: "=a", ref: "=bill" };
-  const shape: Record<string, string> = { generated: "uuid public", ref: "uuid public nullable", nullable: "text public", required: "text public", default: "enum public values=a|b", values: "enum public nullable", final: "enum public required values=a|b" };
+  const shape: Record<string, string> = {
+    generated: "uuid public", ref: "uuid public nullable", nullable: "text public", required: "text public",
+    default: "enum public values=a|b", values: "enum public nullable", final: "enum public required values=a|b",
+  };
   for (const option of FIELD_OPTIONS) {
     const extra = `${shape[option] ?? "int public nullable"} ${option}${value[option] ?? ""}`;
     const note = { ...bill({}, { path: "/notes", table: "notes", fields: { id: FIELDS.id, extra } }) };
     assert.doesNotThrow(() => parseGraph(graph({ entities: { bill: bill(), note } })), `${option}: ${extra}`);
   }
-  for (const type of FIELD_TYPES) assert.doesNotThrow(() => parseGraph(graph({}, bill({ extra: `${type} public nullable${type === "enum" ? " values=a" : ""}` }))), type);
+  for (const type of FIELD_TYPES) {
+    const extra = `${type} public nullable${type === "enum" ? " values=a" : ""}`;
+    assert.doesNotThrow(() => parseGraph(graph({}, bill({ extra }))), type);
+  }
   for (const tag of SENSITIVITIES) assert.doesNotThrow(() => parseGraph(graph({}, bill({ extra: `bigint ${tag} nullable` }))), tag);
   assert.deepEqual(Object.keys(graph()).toSorted(), [...GRAPH_KEYS].toSorted());
   assert.deepEqual(Object.keys(bill()).toSorted(), [...ENTITY_KEYS].toSorted());
@@ -47,6 +55,7 @@ test("the lists of words are the words the reader takes: each one is read, and a
 });
 
 test("a finished row's value must be one of the field's own, and not the one a new row starts with", () => {
-  refused(graph({}, bill({ status: "enum internal default=draft values=draft|paid final=gone" })), /final "gone" is not one of its values/);
-  refused(graph({}, bill({ status: "enum internal default=paid values=draft|paid final=paid" })), /finished already/);
+  const status = (final: string, first = "draft"): unknown => graph({}, bill({ status: `enum internal default=${first} values=draft|paid final=${final}` }));
+  assert.throws(() => parseGraph(status("gone")), /final "gone" is not one of its values/);
+  assert.throws(() => parseGraph(status("paid", "paid")), /finished already/);
 });

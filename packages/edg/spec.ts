@@ -244,7 +244,9 @@ function bool(input: { readonly [key: string]: unknown }, k: string): boolean {
   return v;
 }
 
-export const GRAPH_KEYS: ReadonlySet<string> = new Set(["edg", "name", "schema", "tenant", "tiers", "entities", "idempotency", "audit", "cursorPagination", "pageSize"]);
+export const GRAPH_KEYS: ReadonlySet<string> = new Set([
+  "edg", "name", "schema", "tenant", "tiers", "entities", "idempotency", "audit", "cursorPagination", "pageSize",
+]);
 export const ENTITY_KEYS: ReadonlySet<string> = new Set(["path", "table", "primaryKey", "fields", "scopes", "rules"]);
 
 interface Shared {

@@ -191,7 +191,8 @@ test('siso prove-fix reaches the command, and passes its refusal and exit code t
 
 test('a repair to a file other repos hold a copy of makes a release due: they follow tags, and would never hear of it', (t) => {
   const dir = makeTmp(t);
-  const git = (...args: string[]): void => assert.equal(spawnSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@localhost.invalid', ...args]).status, 0, args.join(' '));
+  const as = ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@localhost.invalid'];
+  const git = (...args: string[]): void => assert.equal(spawnSync('git', [...as, ...args]).status, 0, args.join(' '));
   const land = (path: string, text: string): void => {
     put(dir, { [path]: text });
     git('add', path);
