@@ -553,7 +553,7 @@ const MEASURES_ALL = /^node bin\/siso-diff-mutants\.ts --base "\$DIFF_BASE" --me
 /** The queue measures with the same step, from the commit the plan named for all its shares. */
 const QUEUE_BASE = /^ +DIFF_BASE: \$\{\{ needs\.plan\.outputs\.base \}\}$/m, QUEUE_MEASURES = /^ +- \*measure-share$/m;
 /** A green run lands what stands before it, so it asks for the answer of each release among that, and whether the rule still stands. */
-const ASKS_RELEASES = /^node bin\/siso-flywheel-fresh\.ts releases-ahead --shas "\$RELEASES_AHEAD" --rule "\$PLANNED_RULE"$/m;
+const ASKS_RELEASES = /^node bin\/siso-flywheel-fresh\.ts releases-ahead --shas "\$RELEASES_AHEAD" --rule "\$PLANNED_RULE" --group-ref "\$GROUP_REF"$/m;
 const RELEASES_READ = /^ +RELEASES_AHEAD: \$\{\{ needs\.plan\.outputs\.releases_ahead \}\}\n +PLANNED_RULE: \$\{\{ needs\.plan\.outputs\.rule \}\}$/m;
 const PROVES_ALL = /\bprove:verify-live -- --jobs \d+ --shard \$\{\{ matrix\.shard \}\}$/m;
 const PROVE_CHECK = /^node packages\/truth\/bin\/siso-prove\.ts --repo \. --check$/m;

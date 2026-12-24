@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // siso-flywheel-fresh: release certification planner, RUN record writer and artifact verifier.
-//   plan            --repo DIR --base REF [--main REF] [--github-output FILE]
-//   releases-ahead  --shas "SHA SHA" --rule RULE   (each was certified, and the queue still has the rule the plan saw)
+//   plan            --repo DIR --base REF [--group-ref refs/heads/main] [--github-output FILE]
+//   releases-ahead  --shas "SHA SHA" --rule RULE --group-ref REF   (each was certified, and the queue still has the rule the plan saw)
 //   record          --repo DIR --dir CERT_DIR --run-id ID --sha SHA --plane-sha256 HEX [--github-output FILE]
 //   verify-artifact --repo DIR --dir CERT_DIR --sha SHA [--require-signature]
 import { spawnSync } from 'node:child_process';
@@ -126,9 +126,15 @@ const askGitHub: Ask = async (path) => {
   return null;
 };
 
-/** How the merge queue judges a group, or '' when GitHub names no one rule. */
-export async function queueRule(ask: Ask): Promise<string> {
-  const rules = await ask('rules/branches/main');
+/** The branch a merge group is for: '' on a pull request, which has none. */
+const groupBranch = (ref: string): string => {
+  const name = /^refs\/heads\/([\w./-]+)$/.exec(ref)?.[1] ?? '';
+  if (ref !== '' && name === '') throw new Error(`'${ref}' is not a branch`);
+  return name;
+};
+/** How that branch's merge queue judges a group, or '' when GitHub names no one rule. */
+export async function queueRule(branch: string, ask: Ask): Promise<string> {
+  const rules = await ask(`rules/branches/${encodeURIComponent(branch)}`);
   const queues = (Array.isArray(rules) ? rules : []).map(rec).filter((x) => x['type'] === 'merge_queue');
   return queues.length === 1 ? String(rec(queues[0]?.['parameters'])['grouping_strategy']) : '';
 }
@@ -180,12 +186,12 @@ export async function waitForReleases(shas: readonly string[], ask: Ask, pause =
 
 /** Null when a run planned under `planned` may still land by the rule the queue has now. One that measured its own lines only, as
  *  ALLGREEN asks, would else land its neighbours unmeasured. One that measured from main lands under either. */
-export async function ruleStands(planned: string, ask: Ask, pause = halfMinute): Promise<string | null> {
+export async function ruleStands(planned: string, branch: string, ask: Ask, pause = halfMinute): Promise<string | null> {
   if (planned !== 'ALLGREEN') return null;
   let now = '';
   for (let i = 0; i < 4 && now === ''; i++) {
     if (i > 0) await pause();
-    now = await queueRule(ask);
+    now = await queueRule(branch, ask);
   }
   return now === planned ? null : `the queue's rule was ${planned} when this run was planned and is '${now}' now: queue the change again`;
 }
@@ -331,11 +337,11 @@ export async function main(argv: readonly string[], ask: Ask = askGitHub): Promi
   const str = { type: 'string' } as const;
   try {
     if (cmd === 'plan') {
-      const v = parseArgs({ args: rest, options: { repo: { ...str, default: '.' }, base: str, main: { ...str, default: '' },
+      const v = parseArgs({ args: rest, options: { repo: { ...str, default: '.' }, base: str, 'group-ref': { ...str, default: '' },
         head: { ...str, default: 'HEAD' }, 'github-output': str } }).values;
       if (!v.base) { process.stderr.write('siso-flywheel-fresh plan: --base required\n'); return 2; }
-      const repo = resolve(v.repo), rule = v.main === '' ? '' : await queueRule(ask);
-      const d = { ...planCertification(repo, v.base, v.head), ...planGroup(repo, v.base, v.main, rule, v.head), rule };
+      const repo = resolve(v.repo), branch = groupBranch(v['group-ref']), rule = branch === '' ? '' : await queueRule(branch, ask);
+      const d = { ...planCertification(repo, v.base, v.head), ...planGroup(repo, v.base, branch && `origin/${branch}`, rule, v.head), rule };
       writeGhOutput(v['github-output'], {
         certify: String(d.certify), blocked: String(d.blocked), plane_changed: String(d.planeChanged),
         version_changed: String(d.versionChanged), already_tagged: String(d.alreadyTagged),
@@ -345,10 +351,13 @@ export async function main(argv: readonly string[], ask: Ask = askGitHub): Promi
       return 0;
     }
     if (cmd === 'releases-ahead') {
-      const v = parseArgs({ args: rest, options: { shas: str, rule: str } }).values;
-      if (v.shas === undefined || v.rule === undefined) { process.stderr.write('siso-flywheel-fresh releases-ahead: --shas, --rule required\n'); return 2; }
+      const v = parseArgs({ args: rest, options: { shas: str, rule: str, 'group-ref': str } }).values, ref = v['group-ref'];
+      if (v.shas === undefined || v.rule === undefined || ref === undefined) {
+        process.stderr.write('siso-flywheel-fresh releases-ahead: --shas, --rule, --group-ref required\n');
+        return 2;
+      }
       const shas = v.shas.split(' ').filter(Boolean);
-      const why = await waitForReleases(shas, ask) ?? await ruleStands(v.rule, ask);
+      const why = await waitForReleases(shas, ask) ?? await ruleStands(v.rule, groupBranch(ref), ask);
       process.stdout.write(why === null ? `releases before this change: ${shas.length}, each certified by its own run\n` : `FAIL releases-ahead: ${why}\n`);
       return why === null ? 0 : 1;
     }

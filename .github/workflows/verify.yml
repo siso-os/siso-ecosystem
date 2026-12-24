@@ -9,6 +9,9 @@
 # 80%. On a pull request it means "may stand in the queue", never "proven": only the queue lands, and main's rules let nobody past it. Every
 # action is pinned to a commit SHA (the tag is the comment) and Node to an exact release;
 # packages/teeth/workflow-and-lint-lock.ts holds this file to those rules.
+# How main's queue judges a group (ALLGREEN: each change by its own run, HEADGREEN: all by the last one) decides what a run measures.
+# It is changed by `siso-queue-rule` and by nothing else, for that refuses while the queue holds anything: a run planned under the old
+# rule can be green and waiting there, and no step inside a run can stop it any more.
 name: verify
 on:
   merge_group:
@@ -280,7 +283,6 @@ jobs:
     runs-on: ${{ github.event.pull_request.head.repo.full_name == github.repository && vars.SISO_CI_PR_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 15
     env:
-      DIFF_BASE: ${{ github.event.merge_group.base_sha || 'HEAD^1' }} # HEAD is the change merged into today's main; ^1 is that main
       TZ: UTC
       SISO_PG_TMP: /dev/shm
       NODE_COMPILE_CACHE: /tmp/siso-node-compile-cache
@@ -704,7 +706,7 @@ jobs:
     env:
       TZ: UTC
       DIFF_BASE: ${{ github.event.merge_group.base_sha || 'HEAD^1' }} # HEAD is the change merged into today's main; ^1 is that main
-      GROUP_MAIN: ${{ github.event_name == 'merge_group' && 'origin/main' || '' }}
+      GROUP_REF: ${{ github.event.merge_group.base_ref }} # the branch whose queue this is; empty on a pull request
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -724,7 +726,7 @@ jobs:
         run: npm ci --ignore-scripts && npm rebuild @ast-grep/cli
       - id: decide
         if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
-        run: node bin/siso-flywheel-fresh.ts plan --repo . --base "$DIFF_BASE" --main "$GROUP_MAIN" --github-output "$GITHUB_OUTPUT"
+        run: node bin/siso-flywheel-fresh.ts plan --repo . --base "$DIFF_BASE" --group-ref "$GROUP_REF" --github-output "$GITHUB_OUTPUT"
         env:
           GH_TOKEN: ${{ github.token }}
   # Every test, in the merge queue, on the commit main then gets, whatever a pull request ran before. Not on the pull request too: on
@@ -1125,4 +1127,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASES_AHEAD: ${{ needs.plan.outputs.releases_ahead }}
           PLANNED_RULE: ${{ needs.plan.outputs.rule }}
-        run: node bin/siso-flywheel-fresh.ts releases-ahead --shas "$RELEASES_AHEAD" --rule "$PLANNED_RULE"
+          GROUP_REF: ${{ github.event.merge_group.base_ref }}
+        run: node bin/siso-flywheel-fresh.ts releases-ahead --shas "$RELEASES_AHEAD" --rule "$PLANNED_RULE" --group-ref "$GROUP_REF"
