@@ -1,6 +1,6 @@
 # verify: two clocks. A pull request and a merge group run every wall side by side: `fast` (typecheck, oxlint, ast-grep, gates T3,
-# the locks and the other walls that need no scanner), `tests` (the whole suite), `proofs` (every feature proven live) and
-# `mutants` (a planted mistake on each changed line; `mutation-score` holds the 80% bar). `heavy` runs the whole tree cold
+# the locks and the other walls that need no scanner), `tests` (the whole suite) and `mutants` (a planted mistake on each changed
+# line; `mutation-score` holds the 80% bar). `proofs` (every feature proven live) joins them in the merge group. `heavy` runs the whole tree cold
 # on main (PG16 + postgres:18-bookworm, bwrap, pinned gitleaks and actionlint, every test) beside `formal` (the JDK-backed
 # `quint verify` of both specs), `rehearsal` runs a real deploy (Caddy, kamal-proxy, PG16, restic), `plan` checks whether a
 # merge group changed the enforcement plane or version, `certify-*` fans out release certification on those merge groups
@@ -24,7 +24,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: verify-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  group: verify-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 # Push, dispatch and schedule jobs run where the repo variable SISO_CI_RUNS_ON says (`siso-gcp`: one Spot VM per run,
 # one just-in-time runner per job, 0 hosted minutes), else on GitHub's ubuntu-24.04; pull requests always run hosted.
@@ -406,15 +406,13 @@ jobs:
       - run: |
           shares=(.siso/mutants/*.json)
           node bin/siso-diff-mutants.ts --merge "$(IFS=,; echo "${shares[*]}")" --threshold 80
-  # Every feature proven live, on every road to main: choosing which ones a change touched missed the change that moved
-  # another feature's planted mutant or fixture. Files that were just proven are not proven again (`plan` says so), nor on the
-  # push: main takes commits from the merge queue alone, which has just proven that same commit (16 to 24 Dec 2026: 160 pushes,
-  # 7 red, all of them in heavy, none in here). The workflow lock keeps the matrix whole (1/5..5/5, nothing excluded), and
-  # fail-fast is off so every shard reports.
+  # Every feature proven live, in the merge queue, on the commit main then gets: choosing which ones a change touched missed the change
+  # that moved another feature's planted mutant or fixture. Not on the pull request too: on 24 Dec 2026 that was 30 of its 64 machine
+  # hours, and of 25 red runs it was red in one, where the tests were red as well. So a green pull request never stands in for it.
+  # The workflow lock keeps the matrix whole (1/5..5/5, nothing excluded), and fail-fast is off so every shard reports.
   proofs:
-    needs: [plan]
-    if: ${{ needs.plan.outputs.proven != 'true' && (github.event_name != 'push') }}
-    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-24.04' || vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
+    if: github.event_name != 'push' && github.event_name != 'pull_request'
+    runs-on: ${{ vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -998,13 +996,13 @@ jobs:
             echo "FAIL certified: fast is '$FAST_RESULT'"
             exit 1
           fi
-          if [ "$PLAN_PROVEN:$PLAN_CERTIFY" = true:false ]; then
-            echo "certified: exactly these files were green before; the plan job names the run"
-            exit 0
-          fi
-          if [ "$PROOFS_RESULT" != success ]; then
+          if [ "$EVENT_NAME" = merge_group ] && [ "$PROOFS_RESULT" != success ]; then
             echo "FAIL certified: proofs is '$PROOFS_RESULT'"
             exit 1
+          fi
+          if [ "$PLAN_PROVEN:$PLAN_CERTIFY" = true:false ]; then
+            echo "certified: exactly these files passed every test before; the plan job names the run"
+            exit 0
           fi
           if [ "$SCORE_RESULT" != success ]; then
             echo "FAIL certified: mutation-score is '$SCORE_RESULT'"
@@ -1017,7 +1015,7 @@ jobs:
             fi
           fi
           if [ "$EVENT_NAME" = "pull_request" ]; then
-            echo "certified: every test passed and every feature is proven; certification runs in the merge queue"
+            echo "certified: every test passed; the merge queue proves every feature, and certifies a release"
             exit 0
           fi
           if [ "$PLAN_CERTIFY" = "false" ]; then

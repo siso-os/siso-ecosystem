@@ -1965,15 +1965,15 @@
     "packages/contract/write-guard.ts",
     "packages/deploy/release-gate.ts",
     "packages/formal/idempotency-ledger.qnt",
-    "packages/formal/ledger-trace-replay.ts",
-    "packages/formal/ledger-quint.test.ts",
+    "packages/formal/ledger-core/src/main.rt",
+    "packages/formal/ledger-proof.test.ts",
     "packages/contract/retry-budget.ts"
    ],
    "verifier": [
     "node",
     "--test",
     "packages/dst/release-ledger-dst.test.ts",
-    "packages/formal/ledger-quint.test.ts"
+    "packages/formal/ledger-proof.test.ts"
    ],
    "planted": [
     {

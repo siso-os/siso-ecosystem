@@ -986,7 +986,7 @@
       "file": "packages/contract/write-guard.ts",
       "search": "      if (this.#now() < seen.until) return { kind: 'running' };\n",
       "replace": "",
-      "test": "node --test packages/dst/release-ledger-dst.test.ts packages/formal/ledger-quint.test.ts",
+      "test": "node --test packages/dst/release-ledger-dst.test.ts packages/formal/ledger-proof.test.ts",
       "tier": "unit",
       "author": "bedrock planter (the future killer must be another family)"
     },
@@ -1096,7 +1096,7 @@
       "file": "packages/contract/write-guard.ts",
       "search": "      if (e.state === 'done') {",
       "replace": "      if (e.fingerprint !== '') {",
-      "test": "node --test packages/formal/ledger-quint.test.ts",
+      "test": "node --test packages/formal/ledger-proof.test.ts",
       "tier": "unit",
       "author": "re-audit #3 planter (V13; the killing test is a separate family)"
     },
