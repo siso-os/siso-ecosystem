@@ -1,12 +1,14 @@
 // EDG v2 spec: JSON graph of entities sharing schema, tenant column, and tiers; strict identifier checks (security -> prover.ts).
-const SENSITIVITIES = ["public", "internal", "pii", "secret", "minor_money"] as const;
+export const SENSITIVITIES = ["public", "internal", "pii", "secret", "minor_money"] as const;
 export type Sensitivity = (typeof SENSITIVITIES)[number];
 export const ACTIONS = ["list", "get", "create", "update", "delete"] as const;
 export type Action = (typeof ACTIONS)[number];
 const READ_ACTIONS: ReadonlySet<Action> = new Set(["list", "get"]);
 export const WRITE_ACTIONS: readonly Action[] = ["create", "update", "delete"];
-const FIELD_TYPES = ["uuid", "text", "int", "bigint", "bool", "timestamptz", "enum", "float"] as const;
+export const FIELD_TYPES = ["uuid", "text", "int", "bigint", "bool", "timestamptz", "enum", "float"] as const;
 export type FieldType = (typeof FIELD_TYPES)[number];
+/** Every word a field may carry after its type and tag. */
+export const FIELD_OPTIONS = ["required", "nullable", "generated", "unique", "once", "max", "min", "values", "final", "default", "ref"] as const;
 const CLAIMS = ["tenant_id", "subject_id", "team_id", "assigned_ids"] as const;
 export type Claim = (typeof CLAIMS)[number];
 export type Scalar = string | number | boolean | null;
@@ -123,7 +125,9 @@ function fieldOptions(name: string, type: FieldType, rest: readonly string[]): F
     const eq = tok.indexOf("=");
     const key = eq < 0 ? tok : tok.slice(0, eq);
     const val = eq < 0 ? "" : tok.slice(eq + 1);
-    switch (key) {
+    const option = FIELD_OPTIONS.find((k) => k === key);
+    if (option === undefined) throw new EdgSpecError("EDG_BAD_VALUE", `unknown field option ${JSON.stringify(tok)} on ${name}`);
+    switch (option) {
       case "required": o.required = true; break;
       case "nullable": o.nullable = true; break;
       case "generated": o.generated = true; break;
@@ -138,7 +142,7 @@ function fieldOptions(name: string, type: FieldType, rest: readonly string[]): F
       case "final": o.final = val.split("|"); break;
       case "default": o.def = parseDefault(val, type, name); break;
       case "ref": o.ref = entityName(val, `ref of ${name}`); break;
-      default: throw new EdgSpecError("EDG_BAD_VALUE", `unknown field option ${JSON.stringify(tok)} on ${name}`);
+      default: option satisfies never;
     }
   }
   return o;
@@ -240,8 +244,8 @@ function bool(input: { readonly [key: string]: unknown }, k: string): boolean {
   return v;
 }
 
-const GRAPH_KEYS = new Set(["edg", "name", "schema", "tenant", "tiers", "entities", "idempotency", "audit", "cursorPagination", "pageSize"]);
-const ENTITY_KEYS = new Set(["path", "table", "primaryKey", "fields", "scopes", "rules"]);
+export const GRAPH_KEYS: ReadonlySet<string> = new Set(["edg", "name", "schema", "tenant", "tiers", "entities", "idempotency", "audit", "cursorPagination", "pageSize"]);
+export const ENTITY_KEYS: ReadonlySet<string> = new Set(["path", "table", "primaryKey", "fields", "scopes", "rules"]);
 
 interface Shared {
   readonly name: string;
