@@ -1,0 +1,44 @@
+// The module graph of a checkout, from the one-pass program: every import, export-from, import() and `new URL('./x.ts', import.meta.url)`
+// of every .ts, .tsx and .mts file, and the file it means. A running `onepass live serve` answers from memory; without one the
+// program works it out, the same answer later. Rules about the graph (who may import whom, what production starts) are the caller's.
+import { spawnSync } from 'node:child_process';
+import { isRecord, parseJson } from '../contract/contract.api.ts';
+
+const KINDS = ['static', 'type', 'reexport', 'reexport-type', 'dynamic', 'url'] as const;
+export interface ModuleEdge { readonly from: string; readonly to: string; readonly kind: (typeof KINDS)[number]; readonly spec: string; readonly line: number }
+export interface ModuleSpot { readonly from: string; readonly spec: string; readonly line: number }
+/** `broken`: imports that mean no file. `opaque`: import() of something that is not a plain string. */
+export interface ModuleGraph {
+  readonly files: readonly string[]; readonly edges: readonly ModuleEdge[]; readonly broken: readonly ModuleSpot[]; readonly opaque: readonly ModuleSpot[];
+}
+/** Folder names left out wherever they are (.git and node_modules always are), and those whose package.json files name no package. */
+export interface GraphWords { readonly skip?: readonly string[]; readonly unnamed?: readonly string[] }
+
+const isText = (v: unknown): v is string => typeof v === 'string', isWhole = (v: unknown): v is number => Number.isSafeInteger(v);
+const all = <T>(v: unknown, is: (x: unknown) => x is T): readonly T[] => {
+  if (Array.isArray(v) && v.every(is)) return v;
+  throw new Error('the program gave no module graph');
+};
+
+export function readGraph(text: string): ModuleGraph {
+  const v = parseJson(text);
+  if (!isRecord(v)) throw new Error('the program gave no module graph');
+  const nodes = all(v['nodes'], isText), names = [...nodes, ...all(v['others'], isText)], specs = all(v['specs'], isText);
+  const name = (i: number | undefined): string => names[i ?? -1] ?? '', spec = (i: number | undefined): string => specs[i ?? -1] ?? '';
+  const e = all(v['edges'], isWhole), b = all(v['broken'], isWhole), o = all(v['opaque'], isWhole);
+  const edges: ModuleEdge[] = [], broken: ModuleSpot[] = [], opaque: ModuleSpot[] = [];
+  for (let i = 0; i < e.length; i += 5) {
+    edges.push({ from: name(e[i]), to: name(e[i + 1]), kind: KINDS[e[i + 2] ?? 0] ?? 'static', line: e[i + 3] ?? 0, spec: spec(e[i + 4]) });
+  }
+  for (let i = 0; i < b.length; i += 3) broken.push({ from: name(b[i]), spec: spec(b[i + 1]), line: b[i + 2] ?? 0 });
+  for (let i = 0; i < o.length; i += 2) opaque.push({ from: name(o[i]), spec: '<non-literal import()>', line: o[i + 1] ?? 0 });
+  return { files: nodes, edges, broken, opaque };
+}
+
+/** `bin`: the program from `onePass`. */
+export function moduleGraph(bin: string, root: string, words: GraphWords = {}, env: NodeJS.ProcessEnv = process.env): ModuleGraph {
+  const args = Object.entries({ skip: words.skip ?? [], unnamed: words.unnamed ?? [] }).filter(([, l]) => l.length > 0).map(([k, l]) => `--${k}=${l.join(',')}`);
+  const r = spawnSync(bin, ['live', 'graph', root, ...args], { encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'pipe'], env });
+  if (r.status !== 0) throw new Error(`no module graph of ${root}: ${r.stderr || String(r.error ?? r.status)}`);
+  return readGraph(r.stdout);
+}
