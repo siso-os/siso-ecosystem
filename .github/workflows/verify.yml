@@ -232,7 +232,8 @@ jobs:
             NPM_CONFIG_PREFIX="$CACHE/gold" npm install -g wrangler@4.158.0 odiff-bin@4.5.1
             touch "$CACHE/.integration-v3"
           fi
-          node packages/formal/every-input.ts --fetch   # ts-prove and Z3, pinned by sha256 there
+          # The steps above leave this shell in RUNNER_TEMP. ts-prove and Z3 are pinned by sha256 in that file.
+          node "$GITHUB_WORKSPACE/packages/formal/every-input.ts" --fetch
           echo "$CACHE/bin" >> "$GITHUB_PATH"
           echo "$CACHE/gold/bin" >> "$GITHUB_PATH"
           if [[ -n "${JAVA_HOME_21_X64:-}" ]]; then echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"; fi

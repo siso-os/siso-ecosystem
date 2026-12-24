@@ -7,7 +7,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { availableParallelism, homedir } from 'node:os';
+import { availableParallelism, homedir, tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { mapBounded, parseJson } from '../contract/contract.api.ts';
@@ -101,7 +101,7 @@ export async function proveFile(repo: string, file: string, limitMs = LIMIT_MS, 
   };
   const child = (start: number): Promise<void> => new Promise((finish) => {
     const p = spawn(process.execPath, ['--experimental-transform-types', '--disable-warning=ExperimentalWarning', SELF, '--child', tools, path, String(start)],
-      { detached: true, env: { ...process.env, Z3: join(tools, 'z3') }, stdio: ['ignore', 'pipe', 'pipe'] });
+      { detached: true, env: { Z3: join(tools, 'z3'), TMPDIR: tmpdir() }, stdio: ['ignore', 'pipe', 'pipe'] }); // no secret reaches it
     let buffer = '', stderr = '', late = false, since = performance.now();
     const stop = (): void => { late = true; if (p.pid !== undefined) try { process.kill(-p.pid, 'SIGKILL'); } catch (e) { stderr += ` ${String(e)}`; } };
     let timer = setTimeout(stop, limitMs);

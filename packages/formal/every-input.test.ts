@@ -82,6 +82,18 @@ test('a prover or a solver that is not there proves nothing', async () => {
   assert.match(none?.detail ?? '', /Z3 unavailable/);
 });
 
+test("the prover is a stranger's code: it is not handed this process's environment, where the secrets are", async (t) => {
+  process.env['PLANTED_TOKEN'] = 'planted';
+  t.after(() => { delete process.env['PLANTED_TOKEN']; });
+  const nosy = join(repo, 'nosy');
+  mkdirSync(join(nosy, 'src'), { recursive: true });
+  writeFileSync(join(nosy, 'src/check.ts'), 'export const check = 0;\n');
+  writeFileSync(join(nosy, 'src/parse.ts'), 'export const parse = () => { throw new Error(Object.keys(process.env).join()); };\n');
+  const [seen] = await proveFile(repo, put('any.ts', HALF_UP), 20_000, nosy);
+  assert.match(seen?.detail ?? '', /\bZ3\b/);
+  assert.doesNotMatch(seen?.detail ?? '', /PLANTED_TOKEN|\bHOME\b|\bPATH\b/);
+});
+
 test('a proof is kept by content: the same file costs nothing, a changed constant it imports is proved again', async () => {
   put('limit.ts', 'export const LIMIT = 5;\n');
   put('uses.ts', `import { LIMIT } from './limit.ts';\n${under(['ensures result <= 5'], 'export const cap = (x: boolean): number => (x ? LIMIT : 0);')}`);
