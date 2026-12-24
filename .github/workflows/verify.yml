@@ -2,8 +2,9 @@
 # the locks and the other walls that need no scanner) and `mutants` (a planted mistake on each changed line); a draft leaves the mutants
 # for later. A merge group runs all of that again and everything else, on the commit main then gets: `tests` (the whole suite), `proofs`
 # (every feature proven live), `heavy` (the tree cold: PG16 + postgres:18-bookworm, bwrap, pinned gitleaks and actionlint), `formal` (the
-# JDK-backed `quint verify` of both specs) and `rehearsal` (a real deploy: Caddy, kamal-proxy, PG16, restic). `plan` checks whether a
-# merge group changed the enforcement plane or version, `certify-*` fans out release certification on those merge groups
+# JDK-backed `quint verify` of both specs), `cores` (the rules proved in Rattle) and `rehearsal` (a real deploy: Caddy, kamal-proxy,
+# PG16, restic). `plan` checks whether a merge group changed the enforcement plane or version, `certify-*` fans out release
+# certification on those merge groups
 # (and on workflow_dispatch with certify=true), and `certified` always reports on pull_request and merge_group and scores the mutants at
 # 80%. On a pull request it means "may stand in the queue", never "proven": only the queue lands, and main's rules let nobody past it. Every
 # action is pinned to a commit SHA (the tag is the comment) and Node to an exact release;
@@ -479,6 +480,45 @@ jobs:
           --inductive=indInv,indInit packages/formal/live-promotion.qnt
       # releaseEnds (nothing hangs in `watching`) is checked by nothing yet, and says so (bugs.json AUDIT-111-P06b): Apalache
       # refuses its fairness, and the old bare step here was green only because quint's y/N prompt exits 0 on a closed stdin.
+  # The rules proved in Rattle (packages/formal/*-core). A landing waits for them: whatever touches a core, its program, the prover or the
+  # TypeScript it stands for proves it again and plants every mistake; if nothing did, the job says so. A manual or weekly run proves them all.
+  cores:
+    if: github.event_name != 'push' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { core: release, crate: gate, twin: packages/deploy/release-gate.ts }
+          - { core: ledger, crate: ledger, twin: packages/contract }
+          - { core: shard, crate: share, twin: packages/contract }
+          - { core: backoff, crate: backoff, twin: packages/contract }
+          - { core: approvals, crate: approvals, twin: packages/approvals }
+    env:
+      TZ: UTC
+      CORE: ${{ matrix.core }}
+      CRATE: ${{ matrix.crate }}
+      TWIN: ${{ matrix.twin }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.22.3
+      - run: |
+          set -eu
+          # Measured from main's tip, which was proved, not from the change ahead in the queue: that one's own run may be red, stopped or still
+          # going. When main cannot be read, or already holds this commit, it proves.
+          if base=$(git rev-parse --verify --quiet refs/remotes/origin/main) && [ "$base" != "$(git rev-parse HEAD)" ] && git merge-base --is-ancestor "$base" HEAD \
+            && git diff --quiet "$base" HEAD -- "packages/formal/$CORE-core" "packages/formal/$CORE-proof.test.ts" "$TWIN" \
+            packages/formal/prove-core.sh packages/formal/fixtures/pair-core .github/workflows/proved-cores.yml; then
+            echo "$CORE: nothing of it changed since main at $base, which was proved"
+          else
+            bash packages/formal/prove-core.sh "$CORE" "$CRATE"
+          fi
   tag:
     # Clients compare their pin with the newest tag, so main tags and releases only what merge_group certified on that exact commit.
     # Two changes can land in one push, and this run is then for the last of them, so the release is the commit that set the
@@ -923,7 +963,7 @@ jobs:
   # The one check that waits for all the others. On a pull request it says "may stand in the queue": the walls hold and the mutants of
   # its lines are caught. In the queue every test and every feature ran too, on the commit main gets, and what a release needs.
   certified:
-    needs: [fast, plan, proofs, heavy, formal, rehearsal, tests, mutants, certify-pass-k, certify-verify, certify-mutants, certify-audit, certify-assemble]
+    needs: [fast, plan, proofs, heavy, formal, cores, rehearsal, tests, mutants, certify-pass-k, certify-verify, certify-mutants, certify-audit, certify-assemble]
     if: always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -941,6 +981,7 @@ jobs:
           PROOFS_RESULT: ${{ needs.proofs.result }}
           HEAVY_RESULT: ${{ needs.heavy.result }}
           FORMAL_RESULT: ${{ needs.formal.result }}
+          CORES_RESULT: ${{ needs.cores.result }}
           REHEARSAL_RESULT: ${{ needs.rehearsal.result }}
           TESTS_RESULT: ${{ needs.tests.result }}
           SHARES_RESULT: ${{ needs.mutants.result }}
@@ -985,7 +1026,7 @@ jobs:
             echo "certified: this change may stand in the merge queue, no more than that. No test suite and no proof ran here; the queue runs them all."
             exit 0
           fi
-          for pair in "tests:$TESTS_RESULT" "proofs:$PROOFS_RESULT" "heavy:$HEAVY_RESULT" "formal:$FORMAL_RESULT" "rehearsal:$REHEARSAL_RESULT"; do
+          for pair in "tests:$TESTS_RESULT" "proofs:$PROOFS_RESULT" "heavy:$HEAVY_RESULT" "formal:$FORMAL_RESULT" "cores:$CORES_RESULT" "rehearsal:$REHEARSAL_RESULT"; do
             [ "${pair#*:}" = success ] || { echo "FAIL certified: ${pair%%:*} is '${pair#*:}'"; exit 1; }
           done
           if [ "$PLAN_CERTIFY" = "false" ]; then
