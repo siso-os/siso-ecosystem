@@ -5,7 +5,7 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renam
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { parseJson } from '../contract/narrow.ts';
+import { parseJson } from '../contract/contract.api.ts';
 import { holds } from './holds.core.ts';
 import { changedMeanwhile, readTrace, sha256, stateOf } from './inputs.ts';
 import type { Input, RunShape } from './inputs.ts';
@@ -32,9 +32,9 @@ export const recordOf = (passed: boolean, inputs: readonly Input[], states: read
 /** The recorder, built once for its source; null where it cannot be (it needs Linux and gcc). */
 export function recorderIn(store: string): string | null {
   if (process.platform !== 'linux') return null;
-  const source = join(HERE, 'recorder.c'), bin = join(store, `recorder-${sha256(readFileSync(source)).slice(0, 16)}`);
+  const source = join(HERE, 'recorder.c'), dir = join(store, sha256(readFileSync(source)).slice(0, 16)), bin = join(dir, 'ftrace'); // siso-test knows a tracer by this name, and runs its test untraced
   if (existsSync(bin)) return bin;
-  mkdirSync(store, { recursive: true });
+  mkdirSync(dir, { recursive: true });
   const made = `${bin}.${String(process.pid)}`;
   if (spawnSync('gcc', ['-O2', '-o', made, source]).status !== 0) return null;
   renameSync(made, bin);

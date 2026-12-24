@@ -1,4 +1,4 @@
-// Questions for the core, the same every time: whole records, and records with one thing wrong. core/race.ts puts them to the proved
+// Questions for the core, the same every time: whole records, and records with one thing wrong. bin/race-holds.ts puts them to the proved
 // program; holds.test.ts holds the plain code to the answers it gave.
 export function questions(count: number): (readonly [Uint8Array, Uint8Array])[] {
   let seed = 20261224;

@@ -1,4 +1,4 @@
-// race.ts <the proved program>: the same questions to the proved core and to holds.core.ts. Every answer must be the same.
+// race-holds.ts <the proved program>: the same questions to the proved core and to holds.core.ts. Every answer must be the same.
 import { spawnSync } from 'node:child_process';
 import { holds } from '../holds.core.ts';
 import { answersOf, questions } from '../fixtures/questions.ts';

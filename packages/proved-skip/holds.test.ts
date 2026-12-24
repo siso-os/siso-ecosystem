@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Catches: plain code that says skip where the proved core says run. The answers are the proved program's own (core/race.ts printed them).
+// Catches: plain code that says skip where the proved core says run. The answers are the proved program's own (bin/race-holds.ts printed them).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { answersOf, questions } from './fixtures/questions.ts';

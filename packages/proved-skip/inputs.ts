@@ -19,7 +19,7 @@ export const sha256 = (b: string | Uint8Array): string => createHash('sha256').u
 const under = (p: string, d: string): boolean => p === d || p.startsWith(d === '/' ? d : `${d}/`);
 
 /** What this very run is, or a device that holds no state. ASSUMED not to matter; named here and nowhere else. */
-export const ASSUMED: readonly RegExp[] = [/^\/proc\/(\d+|self|thread-self)(\/|$)/, /^\/dev\/(null|zero|full|u?random|tty|ptmx|pts(\/.*)?|fd(\/.*)?|std(in|out|err)|shm)$/];
+const ASSUMED: readonly RegExp[] = [/^\/proc\/(\d+|self|thread-self)(\/|$)/, /^\/dev\/(null|zero|full|u?random|tty|ptmx|pts(\/.*)?|fd(\/.*)?|std(in|out|err)|shm)$/];
 
 export function readTrace(text: string, run: RunShape): Recorded {
   const inputs = new Map<string, Input>(), lost = new Set<string>(), own = new Set<string>(), listens = new Set<string>(), met = new Map<string, string>();
