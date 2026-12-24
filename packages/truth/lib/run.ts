@@ -8,6 +8,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { tellEnds } from './harness.ts';
 
 const MAX_OUT = 1 << 20;
 /** Kills one process, or with a minus in front its whole group. False when it had already ended. */
@@ -95,7 +96,7 @@ export function runCmd(
     delete childEnv['NODE_TEST_CONTEXT'];
     let child: ChildProcess;
     try {
-      const [bin, args] = spawnSpec(cmd);
+      const [bin, args] = spawnSpec(stopWhen ? cmd : tellEnds(cmd)); // one that stops at its first failure is never judged as a green
       child = spawn(bin, args, { cwd, env: childEnv, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
     } catch (e) {
       finish({ error: e instanceof Error ? e.message : String(e) });

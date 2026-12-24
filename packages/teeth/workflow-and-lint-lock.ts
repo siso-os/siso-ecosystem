@@ -439,19 +439,13 @@ const REQUIRED_TRIGGER_PATHS = ['**/*.ts', '**/*.json', '**/*.yml', '**/*.sh', '
 const REQUIRED_STEP = /\bnpm\s+run\s+(?:verify|test(?::cold)?|locks|check:fast|typecheck|prove:verify-live)\b|quint\s+verify|quint-verify-gate\.ts|prove-core\.sh\b|prove-anti-forge\.ts\s+check\b|siso-(?:prove|flywheel-fresh|pass-k|check|ach-mutate|gates|dst-explore|every-test-runs|next-work)\.ts\b|siso-diff-mutants|rehearsal\.test|siso-oss-check|siso-formal\.ts\s+self-test\b|case "\$ROUTER_STATE" in/;
 /** The one required step that may ask for an event: only a pull request and the merge queue have a base to plan against. */
 const PLAN_STEP = /siso-flywheel-fresh\.ts\s+plan\b/;
-/** The plan asks whether exactly these files were green before; what it answers may switch a job off, and nothing else may. */
-const SAME_TREE = [
-  'git show -s --format=tree=%T HEAD >> "$GITHUB_OUTPUT"',
-  'git worktree add --detach "$RUNNER_TEMP/main" "$DIFF_BASE"',
-  'if [ -f "$RUNNER_TEMP/main/packages/ci/same-tree.ts" ]; then',
-  'node "$RUNNER_TEMP/main/packages/ci/same-tree.ts" --event "$GITHUB_EVENT_NAME" --certify "$CERTIFY" --github-output "$GITHUB_OUTPUT"',
-  'fi',
-].join('\n');
-const UNPROVEN = "needs.plan.outputs.proven != 'true'";
+/** A draft is not on its way to main: its mutants wait until it is ready, and ready_for_review must then start a run. */
+const NOT_A_DRAFT = "github.event_name == 'merge_group' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)";
+const READY_RUNS = /^  pull_request:\n    types: \[opened, synchronize, reopened, ready_for_review\](?: #.*)?$/m;
+/** Every share of the mutants scored as one change, by the job nothing merges without. */
+const SCORES_ALL = /siso-diff-mutants\.ts --merge [^\n]* --threshold (\d+(?:\.\d+)?)$/m;
 /** A run block without its comment lines and trailing comments: a tool named in a comment installs nothing. */
 const uncommented = (text: string): string => text.split('\n').filter((l) => !/^\s*#/.test(l)).map((l) => l.replace(/\s+#.*$/, '')).join('\n');
-/** A run block's lines without comments, indents and empty lines, to hold one word for word. */
-const words = (text: string): string => uncommented(text).split('\n').map((l) => l.trim()).filter((l) => l !== '').join('\n');
 const MIN_MODEL_DEPTH = 12;
 /** A model-check step: bare `quint verify`, or the gate that wraps it and accepts only its "[ok]" verdict. */
 const MODEL_CHECK = /\bquint\s+verify\b|quint-verify-gate\.ts\b/;
@@ -543,9 +537,9 @@ function ciClock(file: string, jobs: ReturnType<typeof workflowJobs>): Finding[]
 }
 
 /** What the merge queue runs on the commit main then gets, and no pull request ran before it. */
-const QUEUE_JOBS = ['proofs', 'heavy', 'formal', 'cores', 'rehearsal'] as const;
-/** What a pull request needs; `certified` reads each of them, and of the certify jobs. */
-const GATING_JOBS = ['fast', 'plan', ...QUEUE_JOBS, 'tests', 'mutation-score'] as const;
+const QUEUE_JOBS = ['tests', 'proofs', 'heavy', 'formal', 'cores', 'rehearsal'] as const;
+/** What `certified` reads besides the certify jobs. */
+const GATING_JOBS = ['fast', 'plan', ...QUEUE_JOBS, 'mutants'] as const;
 const CERTIFY_JOBS = [
   'certify-pass-k', 'certify-verify', 'certify-mutants', 'certify-audit', 'certify-assemble',
 ] as const;
@@ -579,15 +573,12 @@ function disabledJobs(file: string, text: string, jobs: ReturnType<typeof workfl
   const own = (name: string): string | null => {
     if (name === 'certified') return "always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')";
     if (name === 'tests') return "${{ github.event_name != 'push' && (github.event_name != 'merge_group' || needs.plan.outputs.certify != 'true') }}";
-    if (name === 'paper') return "${{ (github.event_name == 'pull_request' && github.base_ref == 'main') || github.event_name == 'merge_group' }}";
     if (name === 'certify-assemble') return `\${{ !cancelled() && needs.plan.result == 'success' && ${certifying} }}`;
     return name.startsWith('certify-') ? `\${{ ${certifying} }}` : null;
   };
   const queued = /^on:\n  merge_group:$/m.test(text);
-  const asked = /^ {6}proven: \$\{\{ steps\.same\.outputs\.proven \}\}$/m.test(text)
-    && jobs.some((j) => j.name === 'plan' && j.runs.some((r) => words(r.text) === SAME_TREE));
-  /** The condition a job must have, or that and "not when these files are proven", where the plan has asked. */
-  const is = (cond: string, want: string): boolean => cond === want || (asked && cond === `\${{ ${UNPROVEN} && (${want.replace(/^\$\{\{ | \}\}$/g, '')}) }}`);
+  /** Only where setting a draft ready starts a run may a draft's run leave something out. */
+  const drafts = queued && READY_RUNS.test(text);
   for (const j of jobs) {
     const cond = fieldValue(j.fields, 'if');
     if (cond === null) continue;
@@ -602,17 +593,17 @@ function disabledJobs(file: string, text: string, jobs: ReturnType<typeof workfl
     }
     const mine = own(j.name);
     if (mine !== null) {
-      if (!(j.name === 'tests' || j.name === 'paper' ? is(cond, mine) : cond === mine)) {
+      if (cond !== mine) {
         out.push(finding('workflow-lock', 'workflow/job-disabled', file, j.line,
           `job ${j.name} runs only \`if: ${cond}\`: a constant or narrowed condition switches it off.`, `use \`if: ${mine}\`.`));
       }
       continue;
     }
-    const gating = j.name === fastName || j.name === 'mutants' || j.name === 'mutation-score';
+    const gating = j.name === fastName || j.name === 'mutants';
     const pr = gating ? "github.event_name == 'pull_request'" : "github.event_name != 'pull_request'";
     const queue = gating ? " || github.event_name == 'merge_group'" : " && github.event_name != 'merge_group'";
     const want = queued ? pr + queue : pr;
-    if (!(gating && j.name !== fastName ? is(cond, want) : cond === want)) {
+    if (cond !== want && !(drafts && j.name === 'mutants' && cond === NOT_A_DRAFT)) {
       out.push(finding('workflow-lock', 'workflow/job-disabled', file, j.line, `job ${j.name} runs only \`if: ${cond}\`: a constant or narrowed condition switches the job off.`, `use \`if: ${want}\` or drop the condition.`));
     }
   }
@@ -621,7 +612,8 @@ function disabledJobs(file: string, text: string, jobs: ReturnType<typeof workfl
     const cond = fieldValue(step.fields, 'if'), coe = fieldValue(step.fields, 'continue-on-error'), shell = fieldValue(step.fields, 'shell');
     const off = (message: string, fix: string): void => { out.push(finding('workflow-lock', 'workflow/job-disabled', file, step.line, message, fix)); };
     const planning = cond === "github.event_name == 'pull_request' || github.event_name == 'merge_group'" && step.runs.some((r) => PLAN_STEP.test(r.text));
-    if (cond !== null && cond !== '${{ !cancelled() }}' && !planning) {
+    const scoring = drafts && cond === 'github.event.pull_request.draft != true' && step.runs.some((r) => SCORES_ALL.test(uncommented(r.text)));
+    if (cond !== null && cond !== '${{ !cancelled() }}' && !planning && !scoring) {
       off(`a required step runs only \`if: ${cond}\`.`, 'drop the step condition; a required step always runs in its job.');
     }
     if (coe !== null && coe !== 'false') {
@@ -678,11 +670,11 @@ export function checkPlaneWorkflow(file: string, text: string, o: PlaneWorkflowO
     if (!has(/\bnpm\s+run\s+locks\b|siso-locks\.ts\b/)) add('workflow/fast-job', fast.line, `job ${fast.name} does not run the locks: a pull request can weaken a gate.`, 'add `npm run locks` to the pull-request job.');
   }
   const ran = (name: string): string => jobs.filter((j) => j.name === name).flatMap((j) => j.runs.map((r) => uncommented(r.text))).join('\n');
-  const bar = /siso-diff-mutants\.ts --merge [^\n]* --threshold (\d+(?:\.\d+)?)$/m.exec(ran('mutation-score'))?.[1];
-  const scoring = jobs.find((j) => j.name === 'mutation-score')?.line ?? fast?.line ?? 1;
+  const bar = SCORES_ALL.exec(ran('certified'))?.[1];
+  const scoring = jobs.find((j) => j.name === 'certified')?.line ?? fast?.line ?? 1;
   if (!MEASURES_ALL.test(ran('mutants')) || bar === undefined) {
     add('workflow/fast-job', scoring, 'a pull request measures no mutants of its change, or scores no share of them: a changed line no test pins merges.',
-      'run `siso-diff-mutants.ts --base "$DIFF_BASE" --merge-base --direct --json --shard ${{ matrix.shard }}` in `mutants` and `--merge <shares> --threshold 80` in `mutation-score`.');
+      'run `siso-diff-mutants.ts --base "$DIFF_BASE" --merge-base --direct --json --shard ${{ matrix.shard }}` in `mutants` and `--merge <shares> --threshold 80` in `certified`.');
   } else if (Number(bar) < MIN_MUTANT_THRESHOLD) {
     add('workflow/mutant-threshold', scoring, `the mutants are scored at --threshold ${bar}: below ${MIN_MUTANT_THRESHOLD} a change no test pins merges.`, `set --threshold ${MIN_MUTANT_THRESHOLD} (or higher).`);
   }
@@ -698,7 +690,7 @@ export function checkPlaneWorkflow(file: string, text: string, o: PlaneWorkflowO
         'add a `proofs` job that runs `npm run prove:verify-live -- --jobs 2 --shard ${{ matrix.shard }}`, nothing narrower.');
     }
     if (!/^npm run test:cold -- --shard \$\{\{ matrix\.shard \}\}$/m.test(ran('tests'))) {
-      add('workflow/certify-gate', plan?.line ?? 1, 'a pull request leaves tests to the merge queue.',
+      add('workflow/certify-gate', plan?.line ?? 1, 'a change can merge with a test nobody ran.',
         'add a `tests` job whose matrix runs `npm run test:cold -- --shard ${{ matrix.shard }}`, nothing narrower.');
     }
     const assemble = jobs.find((j) => j.name === 'certify-assemble');
@@ -712,7 +704,8 @@ export function checkPlaneWorkflow(file: string, text: string, o: PlaneWorkflowO
     }
     const certified = jobs.find((j) => j.name === 'certified');
     const needs = certified ? fieldValue(certified.fields, 'needs') ?? '' : '';
-    const missNeeds = [...GATING_JOBS, ...CERTIFY_JOBS].filter((n) => !new RegExp(`\\b${n}\\b`).test(needs));
+    const waits = needs.split(/[[\],\s]+/); // whole names: `certify-mutants` is not `mutants`
+    const missNeeds = [...GATING_JOBS, ...CERTIFY_JOBS].filter((n) => !waits.includes(n));
     const verdict = certified ? certified.runs.map((r) => uncommented(r.text)).join('\n') : '';
     const unread = certified ? unreadVerdicts(certified.body, verdict) : [];
     if (!certified || missNeeds.length > 0 || unread.length > 0) {

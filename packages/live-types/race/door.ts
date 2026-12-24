@@ -1,16 +1,19 @@
 // The command itself on a throwaway copy of a tree: node door.ts <program> <tree>. Files and configs come, change and go, the resident program
-// is killed, and every answer is held against Microsoft's compiler from zero.
+// is killed, and every answer is held against Microsoft's compiler from zero. A second tree, door.ts <program> <tree> <tree 2>, is another
+// worktree of the same repo: both are in one program, and neither may ever get the other's answer.
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { mapBounded } from '../../contract/contract.api.ts';
+import { ends, shortOfMemory } from './memory.ts';
 import { compiler, CONFIG, errorsIn, needed, run, TYPES } from './race.api.ts';
 import type { Run } from './race.api.ts';
+import { CANNOT, twoTrees } from './two-trees.ts';
 
-const [program = '', tree = ''] = process.argv.slice(2), MS = needed('MS');
+const [program = '', tree = '', second = ''] = process.argv.slice(2), MS = needed('MS');
 const env = { LIVE_HOME: mkdtempSync(join(tmpdir(), 'live-')), LIVE_MIN_FREE: '0' };
-const ARGS = ['check', '-p', CONFIG, ...(TYPES ? ['--typeRoots', TYPES] : [])], CANNOT = 75;
+const ARGS = ['check', '-p', CONFIG, ...(TYPES ? ['--typeRoots', TYPES] : [])];
 const ask = (more: NodeJS.ProcessEnv = {}, cwd = tree): Promise<Run> => run(program, ARGS, cwd, { ...env, ...more });
 const say = async (verb: string): Promise<string> => (await run(program, [verb], tree, env)).out.trim();
 let bad = 0;
@@ -20,8 +23,8 @@ function check(ok: boolean, line: string): void {
 }
 const told = (name: string, r: Run): string => `${name}: ${r.ms.toFixed(0)} ms, exit ${String(r.code)}${r.err ? ` | ${r.err}` : ''}`;
 
-async function same(name: string): Promise<void> {
-  const mine = await ask(), want = errorsIn((await compiler(MS, tree)).out), got = errorsIn(mine.out);
+async function same(name: string, of = tree): Promise<void> {
+  const mine = await ask({}, of), want = errorsIn((await compiler(MS, of)).out), got = errorsIn(mine.out);
   const ok = got.join('\n') === want.join('\n') && mine.code === (want.length > 0 ? 2 : 0);
   check(ok, `${told(name, mine)}, ${want.length} errors`);
   if (!ok) process.stdout.write(`  mine: ${got.slice(0, 5).join('\n')}\n  want: ${want.slice(0, 5).join('\n')}\n`);
@@ -31,9 +34,9 @@ async function declines(name: string, more: NodeJS.ProcessEnv = {}, cwd = tree):
   const r = await ask(more, cwd);
   check(r.code === CANNOT, told(name, r));
 }
-const at = (f: string): string => join(tree, f);
-const put = (f: string, text: string): void => { mkdirSync(dirname(at(f)), { recursive: true }); writeFileSync(at(f), text); };
-const gone = (f: string): void => { rmSync(at(f), { recursive: true }); };
+const at = (f: string, of = tree): string => join(of, f);
+const put = (f: string, text: string, of = tree): void => { mkdirSync(dirname(at(f, of)), { recursive: true }); writeFileSync(at(f, of), text); };
+const gone = (f: string, of = tree): void => { rmSync(at(f, of), { recursive: true }); };
 const residents = async (): Promise<string[]> => (await run('pgrep', ['-f', `serve ${tree}`], tree)).out.trim().split('\n').filter(Boolean);
 /** Waits for the resident program to end; the watchdog looks every two seconds. */
 async function ended(): Promise<boolean> {
@@ -109,21 +112,23 @@ check(new Set(all.map((r) => r.out)).size === 1 && all.every((r) => r.code === 2
 gone('live-d.ts');
 process.stdout.write(`    ${(await say('status')).replaceAll('\n', ' | ')}\n`);
 
-await declines('another project meanwhile', {}, dirname(tree));
+await declines('a folder without a project', {}, dirname(tree));
+if (second) await twoTrees({ ask: (of) => ask({}, of), same, check, told, put, gone, rename: renameSync, residents }, tree, second);
 const [pid = ''] = await residents();
 process.kill(Number(pid), 'SIGKILL');
 await same('after it was killed');
 await say('stop');
 check(await ended(), 'it stops when told');
+const resident = { ask, same, check, told, say, ended, sleep };
+if (second) await shortOfMemory(resident, tree, second);
 const cold = await mapBounded(Array.from({ length: 5 }), 5, () => ask());
 check(cold.every((r) => r.code === 0) && (await residents()).length === 1, `5 ask at once with none running: ${(await residents()).length} resident program`);
 await say('stop');
 await ended();
-const over = await ask({ LIVE_MAX_MB: '50' });
-check([0, CANNOT].includes(over.code ?? -1) && await ended(), told('above its memory limit it ends', over));
+await ends(resident, 'above its memory limit it ends', { LIVE_MAX_MB: '50' });
 await declines('and is not loaded again for that project', { LIVE_MAX_MB: '50' });
-const idle = await ask({ LIVE_IDLE_MIN: '0' });
-check([0, CANNOT].includes(idle.code ?? -1) && await ended(), told('when nobody asks it ends', idle));
+await ends(resident, 'when nobody asks it ends', { LIVE_IDLE_MIN: '0' });
+await ends(resident, 'when the machine has no memory left it ends', { LIVE_PRESSED: '4', LIVE_PRESSED_S: '0' });
 await declines('it does not start on a machine without room', { LIVE_MIN_FREE: '101' });
 rmSync(env.LIVE_HOME, { recursive: true });
 process.stdout.write(bad > 0 ? `${bad} BAD\n` : 'all ok\n');
