@@ -181,6 +181,34 @@ test('a change inside a tagged text is no reason to stop', async () => {
   const v = await only(f('stop'), f('halt'), {}, true);
   assert.ok((v.said?.changed ?? 0) > 0, tell(v));
 });
+test('a function that moved to another file is asked against the one it was, and a new one of another name is new', async () => {
+  const f = (n: number): string => `export function rate(n: number): number { return n > ${n} ? 2 : 1; }\n`;
+  const other = 'export const z = 1;\n';
+  const files = ['a.ts', 'b.ts'];
+  const run = (was: Record<string, string>, now: Record<string, string>): Promise<Verdict[]> =>
+    answers(t, ROOT, tree(was), tree(now), files, { ms: 300, seed: 5, hangMs: 1000, stopAtFirst: true });
+  const same = await run({ 'a.ts': f(7), 'b.ts': other }, { 'a.ts': '', 'b.ts': other + f(7) });
+  assert.deepEqual(same, [], 'the same text in another file is no news');
+  const [v, ...more] = await run({ 'a.ts': f(7), 'b.ts': other }, { 'a.ts': '', 'b.ts': other + f(8) });
+  assert.deepEqual([v?.from, (v?.said?.changed ?? 0) > 0, more.length], ['a.ts', true, 0]);
+  const two = await run({ 'a.ts': f(7), 'b.ts': other }, { 'a.ts': '', 'b.ts': other + f(7).replace('rate', 'price') });
+  assert.deepEqual(two.map((x) => [x.name, x.fresh ?? x.gone]).toSorted(), [
+    ['price', true],
+    ['rate', true],
+  ]);
+});
+test('changed code that nothing was run for is named, never passed over', async () => {
+  const code = (n: number, call = ''): string =>
+    `export const LIST = [1, ${n}];\nexport class C { m(): number { return ${n}; } }\nconst K = ${n};\nexport const f = (x: number): number => x + K;\n${call}`;
+  const said = await against(code(2), code(3, 'console.log(LIST);\n'), {}, true);
+  assert.deepEqual(said.map((v) => [v.name, v.unseen?.split(',')[0] ?? 'run']).toSorted(), [
+    ['(top of the file)', 'code that runs when the file is loaded'],
+    ['C', 'a class'],
+    ['LIST', 'a value'],
+    ['f', 'run'], // K is seen through it
+  ]);
+  assert.deepEqual(await against(code(2), code(2)), []);
+});
 test('a version that never answers is ended, and named with its input', async () => {
   const v = await only('export const f = (n: number): number => (n === 2 ? 0 : 1);', 'export const f = (n: number): number => { while (n === 2); return 1; };');
   assert.match(v.said?.hung ?? '', /^the new version gave no answer within 1000 ms on 2$/);
