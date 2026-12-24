@@ -3039,14 +3039,14 @@
     {
      "id": "M-ANSWERS-UNTRIED",
      "file": "packages/answers/answers.ts",
-     "from": "s.reached === 0",
-     "to": "s.reached === -1"
+     "from": "v.said.reached === 0",
+     "to": "v.said.reached === -1"
     },
     {
      "id": "M-ANSWERS-FUNCTION",
      "file": "packages/answers/answers.ts",
-     "from": "if (r?.getCallSignatures().length)",
-     "to": "if (r?.getCallSignatures().length === -1)"
+     "from": "if (sig && checker",
+     "to": "if (!sig && checker"
     }
    ]
   }
