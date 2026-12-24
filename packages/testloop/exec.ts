@@ -20,7 +20,8 @@ export interface Invoked {
   readonly results: readonly FileResult[]; readonly startedAt: number; readonly wallMs: number;
   readonly trace: string | null; readonly tail: string; readonly envKeys?: readonly string[];
 }
-export interface Exit { readonly code: number | null; readonly signal: string | null; readonly timedOut: boolean }
+/** `open`: the files whose root test never ended. A test that ends the process with exit 0 takes the tests after it along, unseen. */
+export interface Exit { readonly code: number | null; readonly signal: string | null; readonly timedOut: boolean; readonly open?: readonly string[] }
 /** Every test process and its node children compile Node's TypeScript stripper (SWC as wasm) with Liftoff only: a short
  *  process never repays TurboFan's tier-up (siso-gates --help 262 -> 135 ms; suite -11% CPU). NODE_OPTIONS refuses the flag.
  *  Node 22 only: Node 24's compile cache (COMPILE_CACHE) keeps the stripped output itself, which the flag only slows
@@ -82,13 +83,18 @@ const firstLine = (s: string): string => {
   const tail = rest.join(' ').replace(/\s+/g, ' ').trim();
   return (tail === '' ? head : `${head} | ${tail}`).slice(0, 600);
 };
+/** The files whose root test did not end. In a process of its own a file is summed up by its name; one that shares a process, with the rest. */
+function openFiles(inv: Invocation, root: string, events: readonly TestEvent[]): string[] {
+  const ended = new Set(events.filter((e) => e.t === 'end').map((e) => (e.file === '' ? '' : relative(root, e.file).split(sep).join('/'))));
+  return inv.files.filter((f) => !ended.has(inv.isolation === 'none' ? '' : f));
+}
 /** Per-file verdicts from the reporter's events. Node names a file's stand-in test after the path it was given. */
 export function attribute(inv: Invocation, root: string, events: readonly TestEvent[], exit: Exit, wallMs: number): FileResult[] {
   const slots = new Map(inv.files.map((f) => [f, { counts: { pass: 0, fail: 0, skip: 0, todo: 0 }, errors: [] as string[], ms: 0, empty: false, failed: false }]));
   const orphan: string[] = [];
   const [only = ''] = inv.files, alone = inv.files.length === 1 ? slots.get(only) : undefined;
   for (const e of events) {
-    if (e.t === 'out') continue;
+    if (e.t === 'out' || e.t === 'end') continue;
     const rel = e.file ? relative(root, e.file) : '';
     const file = rel && !rel.startsWith('..') && !isAbsolute(rel) ? rel.split(sep).join('/') : e.name;
     // Node files a test under the file that defines it. Run alone, a file answers for all that ran, also what an imported file defines.
@@ -117,6 +123,7 @@ export function attribute(inv: Invocation, root: string, events: readonly TestEv
     if (!s) return { file, ok: false, counts: { pass: 0, fail: 0, skip: 0, todo: 0 }, ms: 0, errors: ['no slot'] };
     const errors = [...s.errors];
     if (blame) errors.push(blame);
+    if (errors.length === 0 && exit.open?.includes(file)) errors.push('the process ended before all its tests were done: exit 0 is no green');
     const ran = s.counts.pass + s.counts.fail + s.counts.skip + s.counts.todo;
     if (!s.failed && ran === 0) errors.push(s.empty ? 'no test registered: a vacuous green is red' : 'no result reported for this file');
     if (s.counts.skip || s.counts.todo) errors.push(`${s.counts.skip} skipped, ${s.counts.todo} todo: not a clean green`);
@@ -171,7 +178,7 @@ export function invoke(inv: Invocation, o: InvokeOptions): Promise<Invoked> {
       const trace = (o.tracer || useJs) && existsSync(traceFile) ? readFileSync(traceFile, 'utf8') : null;
       const names = capture && existsSync(envFile) ? readEnvTrace(envFile) : undefined;
       rmSync(dir, { recursive: true, force: true });
-      const results = attribute(inv, o.root, events, { code, signal, timedOut }, wallMs);
+      const results = attribute(inv, o.root, events, { code, signal, timedOut, open: openFiles(inv, o.root, events) }, wallMs);
       done({ results, startedAt, wallMs, trace, tail, ...(names ? { envKeys: names } : {}) });
     };
     child.on('error', (e) => finish(null, e.message));
