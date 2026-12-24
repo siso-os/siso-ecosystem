@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { lintOwnersSplit, lintOwnersToolKey, oxSeverity } from './lint-owners.ts'
+import { inChunks, lintOwnersSplit, lintOwnersToolKey, oxSeverity } from './lint-owners.ts'
 import { openPacks } from './packs.ts'
 import type { Finding } from './types.ts'
 
@@ -138,7 +138,7 @@ function kitCopy(t: TestContext): { kit: string; repo: string; dir: string } {
   const root = mkdtempSync(join(tmpdir(), 'lint-owners-kit-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const kit = join(root, 'kit')
-  for (const p of ['package.json', 'packages/gates', 'packages/lint', 'packages/contract', 'packages/scan']) {
+  for (const p of ['package.json', 'packages/gates', 'packages/lint', 'packages/contract', 'packages/scan', 'packages/engine']) {
     // dereference: a symlinked source must become a real copy, or a planted rule would write through into the real kit.
     cpSync(new URL('../../../' + p, import.meta.url), join(kit, p), { recursive: true, dereference: true })
   }
@@ -201,6 +201,10 @@ test('editing 1 rule or config byte invalidates every entry; a new rule fires on
   const beforeSg = kitRun(kit, repo, dir).key
   writeFileSync(sg, readFileSync(sg, 'utf8') + '\n')
   assert.notEqual(kitRun(kit, repo, dir).key, beforeSg, 'a 1-byte sgconfig edit changes the key')
+  const pin = join(kit, 'packages/engine/pin.json')
+  const beforePin = kitRun(kit, repo, dir).key
+  writeFileSync(pin, readFileSync(pin, 'utf8') + '\n')
+  assert.notEqual(kitRun(kit, repo, dir).key, beforePin, 'another engine changes the key')
 })
 
 test('an unidentifiable native tool (NAPI override) disables the cache instead of guessing', (t) => {
@@ -307,4 +311,21 @@ test('oxlint JSON severity maps warning to warn; error and anything unknown stay
   assert.equal(oxSeverity('error'), 'error')
   assert.equal(oxSeverity(undefined), 'error')
   assert.equal(oxSeverity('advice'), 'error')
+})
+
+test('a list of files longer than a command line: every file is given once, in as few runs as fit, two at a time', async () => {
+  const files = Array.from({ length: 10 }, (_, i) => `${String(i)}.ts`), runs: string[][] = []
+  let now = 0, most = 0
+  await inChunks(files, async (paths) => {
+    most = Math.max(most, ++now)
+    runs.push([...paths])
+    await new Promise<void>((done) => { setImmediate(done) })
+    now--
+  }, 15)
+  assert.deepEqual(runs, [files.slice(0, 3), files.slice(3, 6), files.slice(6, 9), files.slice(9)])
+  assert.equal(most, 2)
+  await inChunks([], () => Promise.reject(new Error('no file, no run')))
+  let sizes: number[] = []
+  await inChunks(Array.from({ length: 3000 }, () => 'x'.repeat(99)), (paths) => { sizes = [...sizes, paths.length]; return Promise.resolve() })
+  assert.deepEqual(sizes, [2622, 378])
 })

@@ -5,8 +5,8 @@
 //
 // Every run leaves a paper, an artifact named after the tree it tests, as soon as it starts. `plan` asks here whether a run with this
 // tree's paper has a green `certified`: the check without which nothing merges. It does not wait for the rest of that run, because the
-// queue starts seconds after it. Any doubt, and any error, is a no: then everything runs. A release still certifies from nothing, and
-// so do the weekly and the manual runs.
+// queue starts seconds after it. Any doubt, and any error, is a no: then everything runs. The proofs run in the queue whatever it says,
+// for a pull request does not run them. A release still certifies from nothing, and so do the weekly and the manual runs.
 import { execFileSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
