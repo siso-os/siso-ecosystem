@@ -8,10 +8,11 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { mapBounded } from '../../contract/contract.api.ts';
 import { compiler, CONFIG, errorsIn, needed, run, TYPES } from './race.api.ts';
 import type { Run } from './race.api.ts';
+import { CANNOT, twoTrees } from './two-trees.ts';
 
 const [program = '', tree = '', second = ''] = process.argv.slice(2), MS = needed('MS');
 const env = { LIVE_HOME: mkdtempSync(join(tmpdir(), 'live-')), LIVE_MIN_FREE: '0' };
-const ARGS = ['check', '-p', CONFIG, ...(TYPES ? ['--typeRoots', TYPES] : [])], CANNOT = 75;
+const ARGS = ['check', '-p', CONFIG, ...(TYPES ? ['--typeRoots', TYPES] : [])];
 const ask = (more: NodeJS.ProcessEnv = {}, cwd = tree): Promise<Run> => run(program, ARGS, cwd, { ...env, ...more });
 const say = async (verb: string): Promise<string> => (await run(program, [verb], tree, env)).out.trim();
 let bad = 0;
@@ -40,38 +41,6 @@ const residents = async (): Promise<string[]> => (await run('pgrep', ['-f', `ser
 async function ended(): Promise<boolean> {
   for (let i = 0; i < 60; i++) { if ((await residents()).length === 0) return true; await sleep(100); }
   return false;
-}
-
-const both = async (name: string): Promise<void> => { await same(`${name}: tree 1`); await same(`${name}: tree 2`, second); };
-/** Two worktrees in one program. Each step makes the same paths mean something else in each. */
-async function twoTrees(): Promise<void> {
-  await both('two trees');
-  const [pid = ''] = await residents();
-  put('live-e/x.ts', "export const x = 'text';\n");
-  put('live-e/y.ts', "import { x } from './x.ts';\nexport const y: number = x;\n");
-  put('live-e/x.ts', 'export const x = 1;\n', second);
-  put('live-e/y.ts', "import { x } from './x.ts';\nexport const y: number = x;\n", second);
-  await both('the same path, other text');
-  const mixed = await mapBounded(Array.from({ length: 12 }, (_, i) => i % 2), 12, async (i) => ({ i, r: await ask({}, i ? second : tree) }));
-  check(mixed.every(({ i, r }) => r.code === (i ? 0 : 2) && r.out.includes('live-e/y.ts') === (i === 0)), '12 ask at once, half in each tree');
-  put('live-e/x.ts', 'export const x = 1;\n');
-  put('live-e/x.ts', "export const x = 'text';\n", second);
-  await both('the texts change places');
-  for (let i = 0; i < 60; i++) {
-    put(`live-f/f${i}.ts`, `export const f: number = ${i % 9 === 0 ? "'x'" : i};\n`);
-    put(`live-f/f${i}.ts`, `export const f: number = ${i % 7 === 0 ? "'x'" : i};\n`, second);
-  }
-  await both('60 files at once in each, as a branch switch writes them');
-  const aside = `${second}-aside`, asked = ask({}, second);
-  renameSync(second, aside);
-  const late = await asked;
-  check(!/live-f\/f9\.ts/.test(late.out), told('a tree is removed while it is asked, and never gets the answer of tree 1', late));
-  await same('the other tree goes on');
-  renameSync(aside, second);
-  await both('it comes back');
-  for (const it of [tree, second]) for (const f of ['live-e', 'live-f']) gone(f, it);
-  await both('and all of it goes');
-  check((await residents())[0] === pid, 'all in one program');
 }
 
 await same('from zero');
@@ -143,7 +112,7 @@ gone('live-d.ts');
 process.stdout.write(`    ${(await say('status')).replaceAll('\n', ' | ')}\n`);
 
 await declines('a folder without a project', {}, dirname(tree));
-if (second) await twoTrees();
+if (second) await twoTrees({ ask: (of) => ask({}, of), same, check, told, put, gone, rename: renameSync, residents }, tree, second);
 const [pid = ''] = await residents();
 process.kill(Number(pid), 'SIGKILL');
 await same('after it was killed');

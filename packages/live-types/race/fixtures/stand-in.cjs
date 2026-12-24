@@ -54,13 +54,19 @@ function check() {
   process.exitCode = out ? 2 : 0;
 }
 function stdio() {
+  // Like the real one it keeps an answer for each tree until it hears of an edit there, so a race that does not say so is wrong.
   let tree = cwd;
+  const kept = new Map();
   process.stdout.write('ready\n');
   require('node:readline').createInterface({ input: process.stdin }).on('line', (q) => {
+    fs.appendFileSync(join(__dirname, 'asked'), `${q.split(' ')[0]}\n`);
     if (q === 'quit') process.exit(0);
     if (q.startsWith('at ') && basename(__filename) !== 'mixer') tree = q.slice(3);
+    if (q.startsWith('drop ')) kept.delete(q.slice(5));
+    if (q.startsWith('edit ')) kept.delete(tree);
     if (q !== 'errors') { process.stdout.write('done 1.5 ms\n'); return; }
-    const out = errors(args[0], tree);
+    const out = kept.get(tree) ?? errors(args[0], tree);
+    kept.set(tree, out);
     process.stdout.write(`errors ${Buffer.byteLength(out)}\n${out}`);
   });
 }

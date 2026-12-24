@@ -10,6 +10,7 @@ import { inShard, isRecord, mapBounded, parseJson, parseShard, readJsonFile } fr
 import { inputsSha, walk } from './inputs.ts';
 import { failTail, runCmd, tail } from './run.ts';
 import { harnessVerdict, pinTap } from './harness.ts';
+import { treeSha } from './tree.ts';
 import { proveCosts } from './prove-cost.ts';
 
 const MUTATE = fileURLToPath(new URL('../bin/siso-ach-mutate.ts', import.meta.url));
@@ -23,25 +24,26 @@ function readOrNull(file: string): unknown {
   try { return readJsonFile(file); } catch (e) { return e instanceof SyntaxError ? null : usage(String(e)); }
 }
 
-/** Mutant ids killed, from siso-ach-mutate's --json output (its text may precede the object). */
-function killedIds(out: string): string[] {
-  try {
-    const r = parseJson(out.slice(out.indexOf('{'), out.lastIndexOf('}') + 1));
-    const k = typeof r === 'object' && r !== null && 'K' in r ? r.K : [];
-    return Array.isArray(k) ? k.filter((x): x is string => typeof x === 'string') : [];
-  } catch (e) { return e instanceof SyntaxError ? [] : usage(String(e)); }
+/** What one mutation run says: its rows by id, who was killed, and its clean runs with the tree and node they ran on. */
+interface Ledger {
+  readonly killed: ReadonlySet<string>; readonly rows: ReadonlyMap<string, Record<string, unknown>>;
+  readonly tree: unknown; readonly node: unknown; readonly clean: ReadonlyMap<string, Record<string, unknown>>;
 }
-
-/** Why each of `ids` lived, from the same --json ledger (status, reason, tail): "not killed" alone named nothing in CI. */
-function whyAlive(out: string, ids: readonly string[]): string {
-  try {
-    const r = parseJson(out.slice(out.indexOf('{'), out.lastIndexOf('}') + 1));
-    const rows = isRecord(r) && Array.isArray(r['mutants']) ? r['mutants'].filter(isRecord) : [];
-    const line = (m: Record<string, unknown>): string => `${String(m['id'])} ${String(m['status'])}: ${String(m['reason'])}`;
-    return rows.filter((m) => ids.includes(String(m['id'])))
-      .map((m) => (typeof m['tail'] === 'string' && m['tail'] !== '' ? `${line(m)}\n${m['tail']}` : line(m))).join('\n');
-  } catch (e) { return e instanceof SyntaxError ? '' : usage(String(e)); }
+/** siso-ach-mutate's --json output (text may precede the object). One that cannot be read killed nobody and ran nothing. */
+function readLedger(out: string): Ledger {
+  let raw: unknown = null;
+  try { raw = parseJson(out.slice(out.indexOf('{'), out.lastIndexOf('}') + 1)); } catch (e) { if (!(e instanceof SyntaxError)) usage(String(e)); }
+  const r = isRecord(raw) ? raw : {}, clean = isRecord(r['clean']) ? r['clean'] : {};
+  const by = (list: unknown, key: string): Map<string, Record<string, unknown>> =>
+    new Map((Array.isArray(list) ? list.filter(isRecord) : []).map((x) => [String(x[key]), x]));
+  return { killed: new Set(Array.isArray(r['K']) ? r['K'].filter((x): x is string => typeof x === 'string') : []), rows: by(r['mutants'], 'id'),
+    tree: clean['tree'], node: clean['node'], clean: by(clean['runs'], 'test') };
 }
+/** Why each of `ids` lived (status, reason, tail): "not killed" alone named nothing in CI. */
+const whyAlive = (ledger: Ledger, ids: readonly string[]): string => ids.map((id) => ledger.rows.get(id)).filter(isRecord)
+  .map((m) => `${String(m['id'])} ${String(m['status'])}: ${String(m['reason'])}${typeof m['tail'] === 'string' ? `\n${m['tail']}`.trimEnd() : ''}`)
+  .join('\n');
+const ms = (row: Record<string, unknown> | undefined): number => (typeof row?.['durationMs'] === 'number' ? row['durationMs'] : 0);
 
 /** The verifier runs a planted mutant's killing test: the same command, or `node --test` over files the verifier's own
  *  `node --test` runs (dst.release-ledger plants one mutant per test family). Any other mutant never runs, so never dies. */
@@ -99,35 +101,64 @@ async function proveAll(argv: readonly string[], run: typeof runCmd, say: (line:
     const r = parseReceipt(readOrNull(receiptFile(f)));
     return verdict(f, r.ok ? r.value : null, inputsSha(repo, f.paths, tree).sha256);
   }
-  /** Run the verifier twice and its eligible planted mutants, and judge the receipt (written later, once every run is done). */
-  async function proveOne(f: Feature): Promise<ReturnType<typeof verdict> & { readonly receipt: Receipt }> {
-    const t0 = performance.now();
-    const runs = [];
-    let red = ''; // the first red run's failing test and message: a CI log that says only "not a clean GREEN" names nothing
-    for (let i = 0; i < 2; i++) {
-      const r = await run(pinTap(f.verifier), { cwd: repo, timeoutMs: 300_000 });
-      const h = harnessVerdict(f.verifier, r.out);
-      runs.push({ exit: r.status, harnessOk: h.ok, tests: h.counts?.tests ?? null });
-      if (red === '' && !(r.status === 0 && h.ok)) red = `run ${i + 1}: exit ${String(r.status)}\n${failTail(r.out)}`;
-    }
-    const eligible = f.planted.filter((id) => runsTest(f.verifier, mutantTest.get(id)));
-    let killed: string[] = [];
-    if (eligible.length) {
-      const cmd = `"${process.execPath}" "${MUTATE}" --repo . --invariants INVARIANTS.json --mutants mutants.json`;
-      const r = await run(`${cmd} --only ${eligible.join(',')} --out - --json`, { cwd: repo, timeoutMs: 600_000 });
-      killed = killedIds(r.out);
-      const alive = eligible.filter((id) => !killed.includes(id));
-      const exit = r.timedOut ? 'timeout (600 s)' : String(r.status);
-      if (alive.length > 0 && red === '') red = whyAlive(r.out, alive) || `mutants: exit ${exit}\n${tail(r.out)}`;
-    }
-    // Hash after the runs: the receipt keys the tree the verifier actually saw last.
-    const inputs = inputsSha(repo, f.paths);
-    const receipt: Receipt = {
-      schema: 'siso.feature-receipt/2', feature: f.id, verifier: f.verifier, runs, inputs, planted: { mutants: [...f.planted], killed },
-      ms: Math.round(performance.now() - t0),
+  type Clean = Receipt['runs'][number] & { readonly ms: number; readonly why: string };
+  /** One run of a verifier with nothing planted. */
+  async function cleanRun(verifier: string): Promise<Clean> {
+    const r = await run(pinTap(verifier), { cwd: repo, timeoutMs: 300_000 }), h = harnessVerdict(verifier, r.out);
+    return { exit: r.status, harnessOk: h.ok, tests: h.counts?.tests ?? null, ms: r.durationMs,
+      why: r.status === 0 && h.ok ? '' : `exit ${String(r.status)}\n${failTail(r.out)}` };
+  }
+  /** The mutation run's own clean run of the same command, or null when none counts here: another tree, another node, none made.
+   *  A red one counts. Running that verifier again until it is green would hide a test that passes only sometimes. */
+  function counted(verifier: string, ledger: Ledger, tree: string): Clean | null {
+    const c = ledger.clean.get(pinTap(verifier));
+    if (c === undefined || ledger.tree !== tree || ledger.node !== process.version) return null;
+    const exit = typeof c['exit'] === 'number' ? c['exit'] : null, harnessOk = c['harnessOk'] === true;
+    return { exit, harnessOk, tests: typeof c['tests'] === 'number' ? c['tests'] : null, ms: ms(c),
+      why: exit === 0 && harnessOk ? '' : `exit ${String(exit)}\n${typeof c['tail'] === 'string' ? c['tail'] : ''}` };
+  }
+  /** Proves `features` together: each verifier once, every planted mistake in one mutation run, and that run's clean run of a verifier as
+   *  its second. Whatever has no such second run runs again. */
+  async function proveThese(features: readonly Feature[]): Promise<readonly Receipt[]> {
+    const tree = treeSha(repo), verifiers = [...new Set(features.map((f) => String(f.verifier)))];
+    // A receipt keys the inputs its verifier saw in its last run on this tree, so a verifier that edits another's inputs later is caught.
+    const saw = new Map<string, Receipt['inputs']>();
+    const live = async (c: string): Promise<readonly [string, Clean]> => {
+      const r = await cleanRun(c), files = walk(repo);
+      for (const f of features) if (f.verifier === c) saw.set(f.id, inputsSha(repo, f.paths, files));
+      return [c, r];
     };
-    const judged = verdict(f, receipt, inputs.sha256);
-    return { ...judged, receipt, line: judged.proven || red === '' ? judged.line : `${judged.line}\n${red.replace(/^/gm, '    ')}` };
+    const first = new Map(await mapBounded(verifiers, jobs, live));
+    const eligible = new Map(features.map((f) => [f.id, f.planted.filter((id) => runsTest(f.verifier, mutantTest.get(id)))]));
+    const ids = [...new Set([...eligible.values()].flat())];
+    const cmd = `"${process.execPath}" "${MUTATE}" --repo . --invariants INVARIANTS.json --mutants mutants.json`;
+    const m = ids.length === 0 ? null : await run(`${cmd} --only ${ids.join(',')} --out - --json`, { cwd: repo, timeoutMs: 900_000 });
+    const ledger = readLedger(m?.out ?? '');
+    const again = verifiers.filter((c) => counted(c, ledger, tree) === null), rerun = new Map(await mapBounded(again, jobs, live));
+    if (m !== null && again.length > 0) {
+      const why = ledger.tree === undefined ? 'there is none' : ledger.tree !== tree ? 'the tree changed during the proofs'
+        : ledger.node !== process.version ? 'another node' : 'it did not run that command';
+      say(`${again.length} of ${verifiers.length} verifiers ran again, the mutation run's clean run does not count: ${why}`);
+    }
+    return features.map((f) => {
+      const mine = eligible.get(f.id) ?? [];
+      const runs = [first.get(f.verifier), rerun.get(f.verifier) ?? counted(f.verifier, ledger, tree)].filter((r) => r !== undefined && r !== null);
+      const killed = mine.filter((id) => ledger.killed.has(id)), alive = mine.filter((id) => !ledger.killed.has(id));
+      const bad = runs.findIndex((r) => r.why !== '');
+      const why = bad >= 0 ? `run ${bad + 1}: ${runs[bad]?.why ?? ''}` : alive.length === 0 || m === null ? ''
+        : whyAlive(ledger, alive) || `mutants: exit ${m.timedOut ? 'timeout (900 s)' : String(m.status)}\n${tail(m.out)}`;
+      const inputs = saw.get(f.id) ?? inputsSha(repo, f.paths);
+      const receipt: Receipt = {
+        schema: 'siso.feature-receipt/2', feature: f.id, verifier: f.verifier, inputs,
+        runs: runs.map(({ exit, harnessOk, tests }) => ({ exit, harnessOk, tests })),
+        planted: { mutants: [...f.planted], killed },
+        ms: Math.max(1, Math.round(runs.reduce((n, r) => n + r.ms, 0) + mine.reduce((n, id) => n + ms(ledger.rows.get(id)), 0))),
+      };
+      const judged = verdict(f, receipt, inputs.sha256);
+      if (!judged.proven) red.add(f.id);
+      say(judged.proven || why === '' ? judged.line : `${judged.line}\n${why.replace(/^/gm, '    ')}`);
+      return receipt;
+    });
   }
 
   const red = new Set<string>();
@@ -139,12 +170,7 @@ async function proveAll(argv: readonly string[], run: typeof runCmd, say: (line:
       say(c.line);
     }
   } else {
-    const proved = await mapBounded(sharded, jobs, async (f) => {
-      const p = await proveOne(f);
-      if (!p.proven) red.add(f.id);
-      say(p.line);
-      return p.receipt;
-    });
+    const proved = await proveThese(sharded);
     // Every receipt lands after the last run: a receipt written mid-run changed the tree under a verifier still running
     // beside it (tools.kb's own check that the live repo is untouched went red at --jobs 2).
     mkdirSync(join(repo, RECEIPTS_DIR), { recursive: true });
