@@ -15,13 +15,12 @@ race() { node "$here/../lint.ts" "$@"; }
 # Seconds first, with nothing beside them. Then the rest, a share for each processor.
 time race random "$live" "$grep" "$work/a4,$work/b4" "$seed" 40 || bad=1
 time race cases "$live" "$grep" || bad=1
-shares() { # <name> <command...>: four at once, {} is the number
-  local name=$1 p i pids=(); shift
-  for i in 0 1 2 3; do "${@//\{\}/$i}" > "$work/$name.$i" 2>&1 & pids+=($!); done
+shares() { # <command...>: four at once, {} is the number; each line as it comes
+  local p i pids=()
+  for i in 0 1 2 3; do (set -o pipefail; "${@//\{\}/$i}" 2>&1 | sed -u "s/^/$i  /") & pids+=($!); done
   for p in "${pids[@]}"; do wait "$p" || bad=1; done
-  cat "$work/$name".[0-3]
 }
-time shares random race random "$live" "$grep" "$work/a{},$work/b{}" "$seed{}" "$((edits / 4))"
-time shares plants race plants "$work/plants{}" "$grep" '{}/4'
+time shares race random "$live" "$grep" "$work/a{},$work/b{}" "$seed{}" "$((edits / 4))"
+time shares race plants "$work/plants{}" "$grep" '{}/4'
 for i in 0 1 2 3 4; do git worktree remove --force "$work/a$i"; git worktree remove --force "$work/b$i"; done
 exit $bad

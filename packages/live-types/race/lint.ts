@@ -83,7 +83,7 @@ function box(name = 'tree'): Box {
   return { root, put, tool, real, drop: (f) => { rmSync(join(root, f), { recursive: true }); }, hook: (when, sh) => { writeFileSync(join(top, when), `cd "${root}"\n${sh}\n`); } };
 }
 
-type Check = (l: Live, b: Box, is: (word: string, what: string) => Promise<void>) => Promise<void>;
+type Check = (l: Live, b: Box, is: (word: string, what: string) => Promise<void>, go: () => boolean) => Promise<void>;
 /** Each starts from a clean tree that was asked once. `is` asks, wants that word, and compares with a cold run where the old way has an answer. */
 const CASES: Readonly<Record<string, Check>> = {
   'an edit, and back': async (_l, b, is) => { b.put('packages/a/one.ts', BAD); await is('found', 'edit'); b.put('packages/a/one.ts', FINE); await is('clean', 'back'); b.put('packages/a/one.ts', BAD); await is('found', 'again'); },
@@ -132,11 +132,11 @@ const CASES: Readonly<Record<string, Check>> = {
   'saved just after the tool read it': async (_l, b, is) => { b.put('packages/a/one.ts', 'export const c = 3;\n'); b.hook('after', `printf '%s\\n' '${BAD.trim()}' > packages/a/one.ts`); await is('found', 'late save'); },
   'another file saved while the tool runs': async (_l, b, is) => { b.put('packages/a/one.ts', 'export const c = 4;\n'); b.hook('after', `printf '%s\\n' '${BAD.trim()}' > packages/a/two.ts; mkdir packages/d; printf 'x' > packages/d/n.txt`); await is('found', 'the other file'); },
   'a rule saved while the tool runs': async (_l, b, is) => { b.put('packages/a/x.test.ts', BAD); b.hook('after', "printf '%s\\n' 'id: no-empty-catch' 'language: typescript' 'severity: error' 'message: m' 'rule:' \"  pattern: 'try { \\$\\$\\$A } catch {}'\" > rules/no-empty-catch.yml"); await is('found', 'the new rule'); },
-  'a wrong file that is moved to and fro is never missed': async (l, b) => {
+  'a wrong file that is moved to and fro is never missed': async (l, b, _is, go) => {
     b.put('packages/a/w.ts', BAD); const at = ['packages/a/w.ts', 'packages/b/deep/w.ts'].map((f) => join(b.root, f));
-    const mover = spawn('sh', ['-c', `while [ -d "${b.root}" ]; do mv "${at[0]!}" "${at[1]!}"; mv "${at[1]!}" "${at[0]!}"; done`], { stdio: 'ignore' });
-    const seen: string[] = []; for (let i = 0; i < 60; i++) seen.push((await l.ask(0)).word);
-    mover.kill('SIGKILL'); if (seen.includes('clean')) throw new Error(`clean ${String(seen.filter((w) => w === 'clean').length)} of 60 times`);
+    const mover = spawn(process.execPath, ['-e', "const f=require('fs'),[,a,b]=process.argv;for(;;){f.renameSync(a,b);f.renameSync(b,a);Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,Math.random()*3);}", ...at], { stdio: 'ignore' });
+    const seen: string[] = []; for (let i = 0; i < 60 && go(); i++) seen.push((await l.ask(0)).word);
+    const ended = new Promise((ok) => { mover.on('exit', ok); }); mover.kill('SIGKILL'); await ended; if (seen.includes('clean')) throw new Error(`clean ${String(seen.filter((w) => w === 'clean').length)} of 60 times`);
   },
   'a lane that is dropped ends its tool': async (l, b) => {
     writeFileSync(b.tool, `#!/bin/sh\necho $$ > "${b.root}/pid"\nexec sleep 30\n`); const said = l.ask(0), at = join(b.root, 'pid');
@@ -147,30 +147,33 @@ const CASES: Readonly<Record<string, Check>> = {
     if (runs) process.kill(pid);
     if (word !== 'cannot' || runs) throw new Error(`it said ${word}, and the tool ${runs ? 'still runs' : 'ended'}`);
   },
-  'saves of one size, close together': async (l, b) => {
+  'saves of one size, close together': async (l, b, _is, go) => {
     const f = join(b.root, 'packages/a/one.ts'), fine = `${'/'.repeat(BAD.length - 1)}\n`; let missed = 0;
     writeFileSync(f, fine); await l.ask(0); writeFileSync(f, BAD); await l.ask(0);
-    for (let i = 0; i < 150; i++) { writeFileSync(f, fine); const early = l.ask(0); await new Promise((ok) => { setTimeout(ok, i % 5); }); writeFileSync(f, BAD); const late = l.ask(0); await early; if ((await late).word !== 'found') missed++; }
+    for (let i = 0; i < 150 && go(); i++) { writeFileSync(f, fine); const early = l.ask(0); await new Promise((ok) => { setTimeout(ok, i % 5); }); writeFileSync(f, BAD); const late = l.ask(0); await early; if ((await late).word !== 'found') missed++; }
     if (missed > 0) throw new Error(`missed ${String(missed)} of 150`);
   },
 };
 
+/** `quiet`: a mistake is planted, and one case that fails is enough. */
 async function cases(bin: string, quiet = false): Promise<string[]> {
-  const failed: string[] = [];
+  const failed: string[] = [], go = (): boolean => !quiet || failed.length === 0;
   await Promise.all(Object.entries(CASES).map(async ([name, run]) => {
     const b = box(), l = live(b.tool, [b.root], bin);
     try {
       const is = async (word: string, what: string): Promise<void> => {
+        if (!go()) return;
         const r = await l.ask(0), only = word.endsWith('*');
         if (r.word !== word.replace('*', '')) throw new Error(`${what}: ${r.word} ${r.text}, not ${word}`);
         if (word !== 'cannot' && !only && !right(r, cold(b.root))) throw new Error(`${what}: a cold run says ${cold(b.root).join(' ')}, it said ${r.word} ${r.files.join(' ')}`);
       };
       await is('clean', 'at first');
-      await run(l, b, is);
+      await run(l, b, is, go);
       if (!quiet) console.log(`ok    ${name}`);
     } catch (e) { failed.push(`${name}: ${e instanceof Error ? e.message : String(e)}`); if (!quiet) console.log(`WRONG ${failed.at(-1) ?? ''}`); }
     l.quit(); rmSync(dirname(b.root), { recursive: true, force: true });
   }));
+  if (!go()) return failed;
   // Two worktrees of one repo: the same path with other bytes, in a folder whose own name a rule could match.
   const b = box('core/tree'), other = join(dirname(dirname(b.root)), 'second');
   git(b.root, 'worktree', 'add', '-q', other);
@@ -230,7 +233,7 @@ async function plants(work: string, share: string): Promise<number> {
     if (b.status !== 0) throw new Error(`"${name}" does not build:\n${b.stderr}`);
     const failed = await cases(join(crate, 'target/release/lint-race'), true), good = (failed.length > 0) === (from !== '');
     if (!good) lived++;
-    console.log(`${good ? 'ok   ' : 'LIVED'} ${name}: ${failed.length === 0 ? 'every case passes' : `${String(failed.length)} cases fail, first ${failed[0] ?? ''}`.slice(0, 200)}`);
+    console.log(`${good ? 'ok   ' : 'LIVED'} ${name}: ${failed.length === 0 ? 'every case passes' : failed[0] ?? ''.slice(0, 200)}`);
   }
   return lived;
 }
