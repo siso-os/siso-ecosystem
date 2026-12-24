@@ -23,7 +23,7 @@ export const ANSWERS: Readonly<Record<string, string>> = {
   'wiring-audit': 'wiring-audit', gitleaks: 'gitleaks',
 };
 export const SIX: ReadonlySet<string> = new Set(Object.values(ANSWERS));
-const HOME = 'packages/one-pass', RULES = `${HOME}/gitleaks.toml`;
+const HOME = 'packages/engine', RULES = `${HOME}/gitleaks.toml`;
 export const PIN_FILE = `${HOME}/pin.json`;
 /** What a change to today's tools can touch; the ast-grep rules and the budgets are read from the tree on every run. */
 const TWINS = ['packages/lint/mock-ratchet.ts', 'bin/siso-format-check.ts', 'bin/siso-cache-lint.ts', 'packages/fleet/bin/wiring-audit.ts',
@@ -46,8 +46,23 @@ function hashOf(repo: string, files: readonly string[], more: readonly string[] 
   return h.digest('hex');
 }
 
-/** The fingerprint of what the binary is built from. */
-export const sourceHash = (repo: string): string => hashOf(repo, [...under(repo, `${HOME}/blood`, /\.(?:blood|lock)$/), RULES]);
+/** Files that only one kind of machine compiles wait in blood/on/<platform>/ and are put beside the others for a build. */
+const BLOOD = `${HOME}/blood`, PLATFORMS = ['darwin', 'linux'], STAMP = 'version.blood';
+const ofPlatform = (repo: string, on: string): string[] => under(repo, `${BLOOD}/on/${on}`, /\.blood$/);
+
+/** The fingerprint of what the binaries are built from: every machine's files, and nothing that `ready` makes. */
+export function sourceHash(repo: string): string {
+  const own = PLATFORMS.flatMap((on) => ofPlatform(repo, on)), made = new Set([STAMP, ...own.map((f) => basename(f))]);
+  return hashOf(repo, [...under(repo, BLOOD, /\.(?:blood|lock)$/).filter((f) => !made.has(basename(f))), ...own, RULES]);
+}
+
+/** Before a build: this machine's own files in their place, and the fingerprint as a constant, so a program can say what it is. */
+export function ready(repo: string, machine: string): string {
+  const on = machine.split('-', 1)[0] ?? '', name = `${sourceHash(repo)}-${on}`;
+  for (const f of ofPlatform(repo, on)) writeFileWhole(join(repo, BLOOD, basename(f)), readFileSync(join(repo, f)));
+  writeFileWhole(join(repo, BLOOD, STAMP), `namespace op\n\n/// Made by siso-one-pass.ts ready.\npub const PROGRAM: str = "${name}"\n`);
+  return name;
+}
 
 /** The fingerprint of what it stands in for: the tools' own code, how they are called, and which ast-grep. */
 export function twinsHash(repo: string, today: readonly OnePassStep[]): string {
@@ -98,13 +113,16 @@ export interface Ways {
   readonly machine?: string; readonly cache?: string; readonly get?: (url: string) => Promise<Uint8Array>;
 }
 
-/** The binary for this tree on this machine, or why there is none. */
-export async function onePass(repo: string, today: readonly OnePassStep[], ways: Ways = {}): Promise<OnePass> {
+/**
+ * The binary for this tree on this machine, or why there is none. `today` is what `check` stands in for; a caller that asks for another of
+ * its words (`try`, `live`) passes null, because a change to those tools says nothing about them.
+ */
+export async function onePass(repo: string, today: readonly OnePassStep[] | null, ways: Ways = {}): Promise<OnePass> {
   const no = (why: string, stale = false): OnePass => ({ why, stale });
   const pin = readPin(repo);
   if (!pin) return no(`${PIN_FILE} is missing or not a pin`, true);
   if (sourceHash(repo) !== pin.source) return no('its Blood source changed since its last release', true);
-  if (twinsHash(repo, today) !== pin.twins) return no('a tool it stands in for changed since it was last compared with it', true);
+  if (today && twinsHash(repo, today) !== pin.twins) return no('a tool it stands in for changed since it was last compared with it', true);
   const machine = ways.machine ?? `${process.platform}-${process.arch}`, want = pin.binaries[machine];
   if (want === undefined) return no(`there is no build for ${machine}`, true);
   const dir = join(ways.cache ?? join(process.env['XDG_CACHE_HOME'] || join(homedir(), '.cache'), 'siso-one-pass'), want), bin = join(dir, 'onepass');

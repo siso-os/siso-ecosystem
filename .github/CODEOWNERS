@@ -43,7 +43,7 @@
 /packages/kit/                           @example-org/enforcement-owners
 /packages/truth/                         @example-org/enforcement-owners
 /packages/docgc/                         @example-org/enforcement-owners
-/packages/one-pass/                      @example-org/enforcement-owners
+/packages/engine/                      @example-org/enforcement-owners
 /packages/deploy/bwrap-sandbox.ts        @example-org/enforcement-owners
 /packages/deploy/pull-deploy.ts          @example-org/enforcement-owners
 /packages/dst/release-ledger-dst.ts      @example-org/enforcement-owners
