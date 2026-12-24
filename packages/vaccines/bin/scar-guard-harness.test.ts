@@ -65,6 +65,16 @@ test('only the top-level synthetic file result is excluded and each nonpassing o
   assert.deepEqual(await count(...events, summary), { ...green, tests: 5, fail: 1, cancelled: 1, skipped: 1, todo: 1 });
 });
 
+test('the mark of a run: every argument and every name in the environment counts, but not where it writes or what the shell keeps', () => {
+  const env = { PATH: '/bin', TZ: 'UTC' }, mark = runMark(['--a', '--b'], env);
+  const own = { TMPDIR: '/t', NODE_COMPILE_CACHE: '/c', SISO_SCAR_VERDICTS: '/v', PWD: '/p', OLDPWD: '/o', SHLVL: '2', _: 'x', __CF_USER_TEXT_ENCODING: 'y' };
+  for (const [name, value] of Object.entries(own)) assert.equal(runMark(['--a', '--b'], { ...env, [name]: value }), mark, name);
+  assert.equal(runMark(['--a', '--b'], { TZ: 'UTC', GONE: undefined, PATH: '/bin' }), mark, 'the order they are kept in is nothing');
+  const others = [runMark(['--a'], env), runMark(['--b', '--a'], env), runMark(['--a', '--b'], { ...env, TZ: 'CET' }),
+    runMark(['--a', '--b'], { ...env, MORE: '1' }), runMark(['--a', '--b'], { PATH: '/bin' })];
+  assert.equal(new Set([mark, ...others]).size, 6);
+});
+
 test('a guard run with it leaves the verdict under its own name, and none when an old bug is in', () => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'siso-harness-')));
   try {
@@ -72,15 +82,18 @@ test('a guard run with it leaves the verdict under its own name, and none when a
     writeFileSync(file, "import test from 'node:test'; test('pass', () => { process.argv[1] = 'other'; });\n");
     const env: NodeJS.ProcessEnv = { ...process.env, SISO_SCAR_VERDICTS: dir };
     delete env['NODE_TEST_CONTEXT'];
-    const run = (more: NodeJS.ProcessEnv): void => {
+    const run = (more: NodeJS.ProcessEnv, status = 0): void => {
       const child = spawnSync(process.execPath, [...guardArgs(), file],
         { cwd: dir, env: { ...env, ...more }, encoding: 'utf8', timeout: 40_000 });
-      assert.equal(child.status, 0, child.stderr);
+      assert.equal(child.status, status, child.stderr);
     };
     run({ SISO_ACH_MUTANT_ID: 'SCAR-1' });
     assert.equal(existsSync(verdict), false);
     run({});
     assert.deepEqual(parseJson(readFileSync(verdict, 'utf8')), { schema: 'siso.scar-guard-verdict/1', ran: runMark(guardArgs(), env), ...green });
+    writeFileSync(file, "import test from 'node:test'; test('pass', () => { process.exitCode = 3; });\n");
+    run({}, 3);
+    assert.deepEqual(parseJson(readFileSync(verdict, 'utf8')), { schema: 'siso.scar-guard-verdict/1', ran: runMark(guardArgs(), env), ...green, fileFailed: true });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
