@@ -2,7 +2,7 @@
 // one resident process a user, started by hand. An answer is kept with everything its maker saw of the disk, and given again wherever
 // all of that is seen again, in this checkout or another. What else the answer depends on (the tool's version, its arguments, the
 // environment) belongs in `about`: two askers with the same `about` must mean the same work.
-// Off by default: SISO_LIVE=1 turns it on, and somebody has to have started `onepass live serve`. Without either the work is done:
+// Off by default: SISO_LIVE=1 turns it on, and `onepass live serve` has to run (siso-check starts it). Without either the work is done:
 // the same answer, later. Today's six tools have no part in this, so a change to them does not stop it; a changed source does.
 import { spawnSync } from 'node:child_process';
 import { lstatSync, readdirSync, readFileSync, type Dirent } from 'node:fs';

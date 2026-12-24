@@ -27,7 +27,7 @@ function small(t: TestContext): { repo: string; ways: Ways; fetched: string[]; b
   writeFileSync(join(out, 'onepass-toy'), bytes.now);
   writeFileSync(join(repo, PIN_FILE), JSON.stringify(makePin(repo, 'one-pass-toy', out, today)));
   const fetched: string[] = [], get = (url: string): Promise<Uint8Array> => { fetched.push(url); return Promise.resolve(bytes.now); };
-  return { repo, fetched, bytes, ways: { machine: 'toy', cache: makeTmp(t, 'one-pass-cache'), get } };
+  return { repo, fetched, bytes, ways: { machine: 'toy', cache: makeTmp(t, 'one-pass-cache'), get, env: { PATH: process.env['PATH'] } } };
 }
 
 test('the right binary is fetched once, then used in place of the six, or beside them', async (t) => {
@@ -35,10 +35,25 @@ test('the right binary is fetched once, then used in place of the six, or beside
   const one = await withOnePass(repo, today, today, 'instead', ways);
   assert.equal(one.line, null);
   assert.deepEqual(names(one.list), ['one-pass', ...names(today).filter((n) => !SIX.has(n))]);
-  assert.deepEqual(one.list[0]?.cmd.slice(1), ['check', '--secrets=packages/engine/gitleaks.toml']);
+  assert.deepEqual(one.list[0]?.cmd.slice(1), ['live', 'check', '--secrets=packages/engine/gitleaks.toml']);
   assert.deepEqual(names((await withOnePass(repo, today, today, 'beside', ways)).list), ['one-pass', ...names(today)]);
   assert.deepEqual(fetched, ['https://github.com/siso-os/siso-ecosystem/releases/download/one-pass-toy/onepass-toy']);
   for (const n of SIX) assert.ok(names(today).includes(n), `${n} is a step of siso-check`);
+});
+
+test('the memory is asked only in place of the six, not in CI, not when it is off, and not when it does not start', async (t) => {
+  const { repo, ways, bytes } = small(t), PATH = process.env['PATH'];
+  const word = async (place: 'instead' | 'beside', env: NodeJS.ProcessEnv, w = ways): Promise<string | undefined> =>
+    (await withOnePass(repo, today, today, place, { ...w, env: { PATH, ...env } })).list[0]?.cmd[1];
+  assert.equal(await word('instead', {}), 'live');
+  assert.equal(await word('beside', {}), 'check', 'a second opinion is worked out');
+  assert.equal(await word('instead', { CI: 'true' }), 'check');
+  assert.equal(await word('instead', { SISO_LIVE: '0' }), 'check');
+  bytes.now = Buffer.from('#!/bin/sh\n[ "$1" = live ] && exit 1\necho "one-pass 1"\n');
+  const out = makeTmp(t, 'one-pass-builds');
+  writeFileSync(join(out, 'onepass-toy'), bytes.now);
+  writeFileSync(join(repo, PIN_FILE), JSON.stringify(makePin(repo, 'one-pass-toy', out, today)));
+  assert.equal(await word('instead', {}), 'check', 'one that does not start');
 });
 
 test('a STALE binary is not used: a rule, a tool it stands in for, or the way a tool is called has changed since', async (t) => {

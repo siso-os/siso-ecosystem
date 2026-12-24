@@ -114,10 +114,11 @@ fn serve_one(fd: std.os.Fd, m: std.sync.Mutex<Memory>, a: std.sync.Mutex<Recall>
         send_parts(fd, [bytes(if keep(a, as_text(p[2]), as_text(p[3]), p[4]) { "ok" } else { "no" })])?
         return true
     }
-    if verb != "check" || p.len() < 8 { send_parts(fd, [bytes("other")])?; return true }
+    if verb != "check" || p.len() < 9 { send_parts(fd, [bytes("other")])?; return true }
+    if as_text(p[8]) != home { send_parts(fd, [bytes("yourself")])?; return true }
     let q = Request { root: as_text(p[2]), secrets: as_text(p[3]), dir: as_text(p[4]), own: as_text(p[7]) == "own", day: as_text(p[5]), extra: [], home: home.clone() }
     let again = as_text(p[6]) == "again"
-    for i in 8..p.len() { q.extra.push(as_text(p[i])) }
+    for i in 9..p.len() { q.extra.push(as_text(p[i])) }
     let n = tally.with { mut t => { if !again { t.asked += 1 }; t.last = wall(); t.asked } }
     let r: Option<Reply> = try { .Some(ask(m, q, LIMIT)?) } catch { Bad { .. } | std.sys.IoError { .. } => .None }
     if r is .Some(x) { send_parts(fd, [bytes(if !again && n % EVERY == 0 { "compare" } else { "ok" }), [x.code], x.out.clone(), bytes(show_cost(x.cost))])? }
@@ -154,6 +155,7 @@ fn watch_self(tally: std.sync.Mutex<Tally>, d: str, own: str, was: Option<Stamp>
 }
 
 pub fn serve_live() -> u8 needs { std.sys.Host, std.os.Libc, System, std.tasks.Tasks } fails { std.sys.IoError, Bad } {
+    if git_elsewhere() { fail Bad { why: "the environment sends git elsewhere" } }
     let d = live_dir()?
     // one server a version: the lock is held as long as the process lives, however it ends
     let lock = std.sys.Fs.open("${socket_path(d)}.lock", std.sys.OpenHow.Append)?
@@ -209,8 +211,16 @@ fn tell(parts: Vec<Vec<u8>>) -> Option<Vec<Vec<u8>>> needs { std.sys.Host, Syste
     } catch { std.sys.IoError { .. } | Bad { .. } => .None }
 }
 
+/// Is git told by this environment to look anywhere but in the checkout and in HOME? Then nothing is asked and nothing is served.
+fn git_elsewhere() -> bool needs { std.sys.Env } {
+    for n in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_NAMESPACE", "GIT_CEILING_DIRECTORIES", "GIT_ATTR_SOURCE",
+        "GIT_CONFIG", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS"] { if std.sys.Env.var(n) is .Some(_) { return true } }
+    let x = std.sys.Env.var("XDG_CONFIG_HOME") ?? ""
+    x != "" && x != "${std.sys.Env.var("HOME") ?? ""}/.config"
+}
+
 fn question(q: Request, how: str) -> Option<(str, u8, Vec<u8>, str)> needs { std.sys.Host, System } {
-    let p: Vec<Vec<u8>> = [bytes(PROGRAM), bytes("check"), bytes(q.root), bytes(q.secrets), bytes(q.dir), bytes(q.day), bytes(how), bytes(if q.own { "own" } else { "" })]
+    let p: Vec<Vec<u8>> = [bytes(PROGRAM), bytes("check"), bytes(q.root), bytes(q.secrets), bytes(q.dir), bytes(q.day), bytes(how), bytes(if q.own { "own" } else { "" }), bytes(q.home)]
     for e in q.extra { p.push(bytes(e)) }
     let a = tell(p) ?? { return .None }
     if a.len() < 4 || a[1].len() != 1 { return .None }
@@ -219,9 +229,7 @@ fn question(q: Request, how: str) -> Option<(str, u8, Vec<u8>, str)> needs { std
 
 /// `check [folder]`: what One Pass prints for that folder, from the server when there is one. The process is in the folder already.
 pub fn check_live(q: Request, timed: bool) -> u8 needs { std.sys.Host, System, std.tasks.Tasks } fails { std.sys.IoError, Bad } {
-    // git's own settings in the environment would not reach the server
-    let odd = false
-    for n in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_NAMESPACE", "SISO_LIVE_OFF"] { if std.sys.Env.var(n) is .Some(_) { odd = true } }
+    let odd = git_elsewhere() || std.sys.Env.var("SISO_LIVE_OFF") is .Some(_)
     let a: Option<(str, u8, Vec<u8>, str)> = if odd { .None } else { question(q, "") }
     if a is .Some((how, code, out, cost)) {
         if timed { std.sys.Stdio.eprintln("$how $cost") }

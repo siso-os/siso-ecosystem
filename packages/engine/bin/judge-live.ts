@@ -11,15 +11,17 @@ import { eyesOn, type Eyes } from '../live.ts';
 const HERE = join(import.meta.dirname, '..'), SECRETS = `--secrets=${join(HERE, 'gitleaks.toml')}`;
 type Say = (line: string) => void;
 interface Said { readonly code: number | null; readonly out: string; readonly err: string }
-interface Server { readonly ask: (args: readonly string[], input?: string) => Said; readonly stop: () => void; readonly kill: () => Promise<void> }
+interface Server {
+  readonly ask: (args: readonly string[], input?: string, more?: NodeJS.ProcessEnv) => Said; readonly stop: () => void; readonly kill: () => Promise<void>;
+}
 
 /** A server in a folder of its own. The folder is short: the path of a socket may have about a hundred letters. */
 async function serve(bin: string, dir: string): Promise<Server> {
   const env = { ...process.env, SISO_LIVE_DIR: dir }, child: ChildProcess = spawn(bin, ['live', 'serve'], { env, stdio: ['ignore', 'ignore', 'pipe'] });
   const gone = new Promise<void>((done) => { child.once('exit', () => { done(); }); });
   await Promise.race([gone, new Promise<void>((done) => { child.stderr?.once('data', () => { done(); }); })]);
-  const ask = (args: readonly string[], input = ''): Said => {
-    const r = spawnSync(bin, ['live', ...args], { env, input, encoding: 'utf8', timeout: 60_000, maxBuffer: 1 << 28 });
+  const ask = (args: readonly string[], input = '', more: NodeJS.ProcessEnv = {}): Said => {
+    const r = spawnSync(bin, ['live', ...args], { env: { ...env, ...more }, input, encoding: 'utf8', timeout: 60_000, maxBuffer: 1 << 28 });
     return { code: r.status, out: r.stdout, err: r.stderr };
   };
   return { ask, stop: () => { ask(['stop']); }, kill: async () => { child.kill('SIGKILL'); await gone; } };
@@ -35,9 +37,10 @@ export async function judgeCheck(bin: string, say: Say): Promise<boolean> {
     if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
   };
   /** `moves`: must the answer be another than the one before (null: either will do)? `alone`: is there no server to answer? */
-  const same = (name: string, moves: boolean | null, more: readonly string[] = [], repo = a, alone = false): void => {
-    const kept = server.ask(['check', repo, SECRETS, '--time', ...more]);
-    const zero = spawnSync(bin, ['check', SECRETS, ...more], { cwd: repo, encoding: 'utf8', timeout: 60_000, maxBuffer: 1 << 28 });
+  const same = (name: string, moves: boolean | null, more: readonly string[] = [], repo = a, alone = false, env: NodeJS.ProcessEnv = {}): void => {
+    const kept = server.ask(['check', repo, SECRETS, '--time', ...more], '', env);
+    const how = { cwd: repo, env: { ...process.env, ...env }, encoding: 'utf8', timeout: 60_000, maxBuffer: 1 << 28 } as const;
+    const zero = spawnSync(bin, ['check', SECRETS, ...more], how);
     const right = kept.code === zero.status && kept.out === zero.stdout && kept.code !== 2;
     const served = /^(?:ok|compare) /.test(kept.err), good = right && served !== alone && (moves === null || (kept.out !== last) === moves);
     const why = right ? (served === alone ? 'who answered is not who should have' : 'the plant did nothing, or too much') : 'not the answer from zero';
@@ -86,6 +89,14 @@ export async function judgeCheck(bin: string, say: Say): Promise<boolean> {
     same('a finding for a rule', true);
     writeFileSync(rule, said.replace(/^ignores:$/m, `ignores:\n  - "${file}"`));
     same('the rule lets the file off', true);
+    // A caller whose git reads other settings than the server's gets its own answer: here one that ignores the new file.
+    writeFileSync(join(a, 'packages/contract/more.ts'), `${plant}\n`);
+    same('one more file', true);
+    mkdirSync(join(top, 'git'), { recursive: true });
+    writeFileSync(join(top, 'git/ignore'), 'more.ts\n');
+    same('a caller with other git settings', null, [], a, true, { XDG_CONFIG_HOME: top });
+    same('and one with a home of its own', null, [], a, true, { HOME: top });
+    same('the first caller again', null);
     await server.kill();
     same('the server is dead', false, [], a, true);
   } finally {

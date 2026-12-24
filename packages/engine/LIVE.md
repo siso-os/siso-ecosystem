@@ -1,7 +1,8 @@
 # The memory of a machine
 
-`onepass live serve` is one process a user. It ends itself after 30 idle minutes, or when its own program changes. It is off by default:
-nothing starts it, and a caller asks it only with `SISO_LIVE=1`. When it is not there, the caller does the work and gives the same answer.
+`onepass live serve` is one process a user. It ends itself after 30 idle minutes, or when its own program changes.
+`siso check --push` and `--pr` start it when there is none and ask it for One Pass's answer; not in CI, and not with `SISO_LIVE=0`. Other
+callers ask it only with `SISO_LIVE=1`. When it is not there, the caller does the work and gives the same answer.
 
 ## Is this answer still true?
 
