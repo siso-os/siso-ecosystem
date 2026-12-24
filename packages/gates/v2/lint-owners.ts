@@ -78,6 +78,8 @@ async function inChunks(files: readonly string[], run: (paths: readonly string[]
   };
   await Promise.all([worker(), worker()]);
 }
+/** The ast-grep rules this gate runs: the config names these folders. */
+export const astGrepRules = { config: SG_CFG, dirs: [KIT_RULE_DIR, STRUCT_DIR] } as const;
 /** One scan answers both askers, `siso-gates` (v2) and doctor (v2 and kit), so whichever runs second reads what the first one kept. */
 export async function lintOwnersSplit(repo: string, files: readonly string[], trackedIgnored: ReadonlySet<string> = new Set()): Promise<Split> {
   const v2: Finding[] = [], kit: Finding[] = [], kitIds = kitRuleIds();
@@ -115,7 +117,7 @@ export async function lintOwnersSplit(repo: string, files: readonly string[], tr
       add(ox[d['code']], d['filename'], field(field(first, 'span'), 'line'), d['message'], d['help'], 'packages/lint/oxlint.json', oxSeverity(d['severity']));
     }
   };
-  const suspects = narrow(root, repo, files, [KIT_RULE_DIR, STRUCT_DIR]);
+  const suspects = narrow(root, repo, files, astGrepRules.dirs);
   await Promise.all([suspects.then((list) => inChunks(list, astGrep)), inChunks(files, oxlint)]);
   return { v2, kit };
 }
