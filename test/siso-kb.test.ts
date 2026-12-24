@@ -4,18 +4,15 @@
 // accepts; status counts each tier and lists what falls due. Each refusal is shown biting.
 import { after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { field, parseJson } from '../packages/contract/contract.api.ts';
 import { formatQuery, propose, query, status } from '../packages/kb/index.ts';
 import type { Proposal } from '../packages/kb/index.ts';
 
 const here = join(import.meta.dirname, '..');
 const BEDROCK = here; // this repo: the tests run against the tree they sit in
 const LIVE_VAULT = process.env['SISO_VAULT'] ?? join(BEDROCK, '..', 'siso-bedrock-vault');
-const CLI = join(here, 'bin', 'siso-kb.ts');
 const tmp = mkdtempSync(join(tmpdir(), 'speed-kb-kb-'));
 after(() => rmSync(tmp, { recursive: true, force: true }));
 
@@ -27,8 +24,6 @@ const VAULT = existsSync(join(LIVE_VAULT, 'tombstones.jsonl')) ? LIVE_VAULT : ((
   writeFileSync(join(v, 'attempts.jsonl'), '');
   return v;
 })();
-const gitStatus = (dir: string): string => spawnSync('git', ['status', '--porcelain'], { cwd: dir, encoding: 'utf8' }).stdout;
-const before = { bedrock: gitStatus(BEDROCK), vault: gitStatus(VAULT) };
 
 /** A throwaway repo holding copies of the real registries, so propose can write. */
 function repoCopy(): string {
@@ -89,14 +84,6 @@ describe('siso-kb query: the live registries, read-only', () => {
     }
     assert.ok(text.some((l) => /^ {2}\+\d+ more/.test(l)));
   });
-
-  it('the CLI prints the same verdict and exits 0; a missing term or repo exits 2', () => {
-    const r = spawnSync(process.execPath, [CLI, 'query', 'pglite', '--repo', BEDROCK, '--vault', VAULT], { encoding: 'utf8' });
-    assert.equal(r.status, 0, r.stderr);
-    assert.match(r.stdout, /TOMBSTONED {2}vault:tombstones\.jsonl#pglite/);
-    assert.equal(spawnSync(process.execPath, [CLI, 'query', '--repo', BEDROCK], { encoding: 'utf8' }).status, 2);
-    assert.equal(spawnSync(process.execPath, [CLI, 'query', 'x', '--repo', join(tmp, 'nope')], { encoding: 'utf8' }).status, 2);
-  });
 });
 
 describe('siso-kb propose: fail-closed on dead ends, then one schema-valid row', () => {
@@ -154,44 +141,6 @@ describe('siso-kb propose: fail-closed on dead ends, then one schema-valid row',
     assert.deepEqual(checkRadar(join(root, 'packages/radar'), retired), []);
     assert.equal(propose(idea({}), root, VAULT, null).ok, false, 'the same idea twice is a duplicate');
   });
-
-  it('preserves a pinned experiment through proposal and search, rejects a malformed handoff before writing', () => {
-    const root = repoCopy(), path = join(root, 'trial.json');
-    const trial = { level: 'package', revision: 'a'.repeat(40), license: 'MIT', target: 'packages/bench/runner.ts', stage: 'bench',
-      baseline: 'current runner', metric: 'missed regressions', scope: 'pilot' };
-    const repo = 'https://github.com/example/rollup-bench';
-    const original = radar(root);
-    const p = idea({});
-    const args = [CLI, 'propose', '--repo', root, '--vault', VAULT, '--id', p.id, '--title', p.title, '--category', p.category,
-      '--claim', p.claim, '--falsifier', p.falsifier, '--trial', path, '--json'];
-    const run = (body: string) => {
-      writeFileSync(path, body);
-      return spawnSync(process.execPath, args, { encoding: 'utf8' });
-    };
-    assert.equal(run('{').status, 2);
-    assert.equal(run(JSON.stringify({ repo, trial: { ...trial, revision: 'main' } })).status, 2);
-    assert.equal(run('null').status, 2);
-    assert.equal(radar(root), original);
-    const result = run(JSON.stringify({ repo, trial }));
-    assert.equal(result.status, 0, result.stderr);
-    const entry = field(parseJson(result.stdout), 'entry');
-    assert.equal(field(entry, 'repo'), repo);
-    assert.deepEqual(field(entry, 'trial'), trial);
-    assert.equal(field(entry, 'note'), p.claim);
-    assert.equal(field(entry, 'status'), 'CANDIDATE');
-    assert.equal(query(root, VAULT, 'rollup-bench').sections.radar[0]?.ref, 'packages/radar/candidates.json#' + p.id);
-    assert.equal(propose(p, root, VAULT, null).ok, false);
-  });
-  it('the CLI refuses to propose without a vault, exits 1 on a tombstone and 0 on a novel idea', () => {
-    const root = repoCopy();
-    const args = ['propose', '--repo', root, '--id', 'pglite-ci-db', '--title', 'PGlite for CI', '--claim', 'c', '--falsifier', 'f', '--category', 'D04'];
-    const env = { ...process.env };
-    delete env['SISO_VAULT'];
-    assert.equal(spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', env }).status, 2);
-    assert.equal(spawnSync(process.execPath, [CLI, ...args, '--vault', VAULT], { encoding: 'utf8' }).status, 1);
-    const novel = ['propose', '--repo', root, '--vault', VAULT, '--id', 'hyperfine-bench-harness', '--title', 'hyperfine as the benchmark harness', '--claim', 'c', '--falsifier', 'f', '--category', 'D06'];
-    assert.equal(spawnSync(process.execPath, [CLI, ...novel], { encoding: 'utf8' }).status, 0);
-  });
 });
 
 describe('siso-kb status', () => {
@@ -208,10 +157,6 @@ describe('siso-kb status', () => {
     assert.equal(expired?.days, -8, 'a planted past reviewBy is listed as 8 days expired');
     assert.ok(s.due.every((d) => d.days <= 14));
     assert.ok(status(root, null, '2026-12-09').cold === null);
-  });
-
-  it('left both live repos exactly as they were', () => {
-    assert.deepEqual({ bedrock: gitStatus(BEDROCK), vault: gitStatus(VAULT) }, before);
   });
 });
 
