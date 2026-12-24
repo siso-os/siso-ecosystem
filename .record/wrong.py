@@ -69,7 +69,10 @@ def job(f, k):
     if k: return
     for m in f['planted']:
         m = M[m]; r = run({**f, 'verifier': m['test']}, [e for e in skips[f['id']][::ROUNDS] if e[1] != m['file']] + [('plant', m['file'], (m['search'], m['replace']))])
-        with lock: caught[0] += 1; caught[1] += r[0] != 0 and 'AssertionError' in r[2] or r[0] != 0 and 'ERR_ASSERTION' in r[2]
+        seen = r[0] != 0 and ('AssertionError' in r[2] or 'ERR_ASSERTION' in r[2]); alone = None if seen else run({**f, 'verifier': m['test']}, [('plant', m['file'], (m['search'], m['replace']))])
+        with lock:
+            caught[0] += 1; caught[1] += seen
+            if not seen: print('NOT CAUGHT BY AN ASSERTION', f['id'], m['id'], 'exit', r[0], r[1], '; without any other edit: exit', alone[0], alone[1], '|', ' '.join(l.strip() for l in alone[2].splitlines() if 'error' in l.lower())[:300], flush=True)
 work = [(f, k) for f in good for k in range(ROUNDS)]; work.sort(key=lambda x: -I[x[0]['verifier']]['s']); work = work[si - 1::sn]; it = iter(work)
 def loop():
     while True:
