@@ -487,7 +487,8 @@ function pinnedDownloads(file: string, runs: readonly RunCommand[]): Finding[] {
 /** `--shard X`: X is `${{ matrix.<key> }}` (its key) or a literal (no key). */
 const SHARD = /--shard[= ](?:"?\$\{\{\s*matrix\.([\w-]+)\s*\}\}"?|(\S+))/;
 /** The mutants alone may take one share or all three, by the size of the pull request: these two whole lists and no others. */
-const SHARES_BY_SIZE = `shard: \${{ fromJSON(github.event_name == 'pull_request' && github.event.pull_request.additions <= 150 && '["1/1"]' || '["1/3", "2/3", "3/3"]') }}`;
+const SHARES_BY_SIZE = "shard: ${{ fromJSON(github.event_name == 'pull_request' && github.event.pull_request.additions <= 150"
+  + ` && '["1/1"]' || '["1/3", "2/3", "3/3"]') }}`;
 /** A sharded step proves its share only: whole only when its job's matrix lists every 1/n..n/n, none excluded. */
 function shardedSteps(file: string, jobs: ReturnType<typeof workflowJobs>): Finding[] {
   const out: Finding[] = [];
