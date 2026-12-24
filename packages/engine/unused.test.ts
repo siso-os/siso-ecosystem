@@ -82,6 +82,16 @@ test('a script starts a file as an entry would, and a file git leaves out is nob
   assert.deepEqual(found(tree, ['tool.ts', 'not/there.ts'], ['out.ts']), ['exports b.ts c']);
 });
 
+test('a command is another one when a file it names comes or goes', () => {
+  const key = (more: Tree): string | undefined => {
+    const { graph, names } = made({ 'app/main.ts': ["c fork './job.ts' 'tools/x' bin"], ...more });
+    return unused(graph, names, { ...RULES, entry: ['app/main.ts'] }, []).commands.get('app/main.ts');
+  };
+  const alone = key({});
+  assert.equal(key({ 'app/other.ts': [], 'job.ts.ts': [] }), alone);
+  assert.equal(new Set([alone, key({ 'app/job.ts': [] }), key({ 'job.ts': [] }), key({ 'tools/x.ts': [] }), key({ 'app/tools/x/index.ts': [] })]).size, 5);
+});
+
 test('names in another shape, or of other files, are refused', () => {
   const { graph, names } = made({ 'main.ts': ['e a v 1 0'] });
   for (const bad of ['', 'e\ta\tv\t1\t0', `${names}\ny\tx`, `${names}\nf\tother.ts`, `${names}\nu`]) {

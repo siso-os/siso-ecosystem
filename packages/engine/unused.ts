@@ -111,11 +111,19 @@ export function unused(graph: ModuleGraph, names: string, rules: KnipRules, star
   const roots = new Set(entries), urls = new Map<string, string[]>();
   for (const f of started) if (facts.has(f)) roots.add(f);
   for (const e of graph.edges) if (e.kind === 'url') push(urls, e.from, e.to);
+  /** The module at a path that may name a folder or leave the ending out. */
+  const moduleAt = (path: string): string | undefined => {
+    const at = path.replace(/\/$/, '');
+    return [at, at.replace(/\.([cm]?)js(x?)$/, '.$1ts$2'), at.replace(/\.js$/, '.tsx'), ...ENDS.map((e) => at + e), ...ENDS.map((e) => join(at, `index${e}`))]
+      .find((c) => facts.has(c));
+  };
   for (const [f, x] of facts) for (const p of x.places) {
-    const at = join(dirname(f), p).replace(/\/$/, ''), to = [at, at.replace(/\.([cm]?)js(x?)$/, '.$1ts$2'), at.replace(/\.js$/, '.tsx'),
-      ...ENDS.map((e) => at + e), ...ENDS.map((e) => join(at, `index${e}`))].find((c) => facts.has(c));
+    const to = moduleAt(join(dirname(f), p));
     if (to !== undefined) push(urls, f, to);
   }
+  /** The modules a command may mean: when one of them comes or goes, knip may say something else of the same words. */
+  const meant = (f: string, command: string): string[] => (command.match(/[\w@.-]*[./][\w@./-]*/g) ?? [])
+    .flatMap((w) => [moduleAt(join(dirname(f), w)) ?? '', moduleAt(join(w)) ?? '']);
 
   // Who is reached. A file reached by a URL of a counted file becomes a root; uses in files that do not count reach on, and use nothing.
   const reached = new Set<string>(), counted = new Set([...project, ...roots]), todo = [...roots];
@@ -232,7 +240,7 @@ export function unused(graph: ModuleGraph, names: string, rules: KnipRules, star
       if (/^[./]/.test(s)) { if (!NOT_CODE.test(s)) say(f, 'unresolved', [s]); } else if (!listed.has(packageOf(s))) missing.add(packageOf(s));
     }
     for (const s of missing) say(f, 'unlisted', [s]);
-    if (x.commands.length > 0) commands.set(f, sha256([f, ...x.commands].join('\0')).slice(0, 24));
+    if (x.commands.length > 0) commands.set(f, sha256([f, ...x.commands, ...x.commands.flatMap((c) => meant(f, c))].join('\0')).slice(0, 24));
   }
   return { found, ask, commands };
 }
