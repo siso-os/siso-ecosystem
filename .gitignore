@@ -8,3 +8,5 @@ coverage/
 
 # Made by `siso-one-pass.ts ready` before a build
 packages/engine/blood/version.blood
+packages/engine/blood/system.blood
+.blood/
