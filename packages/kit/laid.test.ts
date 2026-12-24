@@ -15,7 +15,8 @@ const KEY = ['sk', 'live', 'a1B2c3D4e5F6g7H8i9J0k1L2'].join('_');
 const loose = 'export const first = (xs: string[]): string => xs[0]!;\n';
 const params = { name: 'laid', role: 'client', liveHosts: [HOST], trunks: ['main'], owners: [] } as const;
 const git = (dir: string, ...args: string[]): string => execFileSync('git',
-  ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', '-C', dir, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', '-C', dir, ...args],
+  { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
 const MAKE = `import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cpSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -23,7 +24,8 @@ const from = new URL('../../lay/', import.meta.url), app = process.argv[2];
 cpSync(from, app, { recursive: true });
 const files = Object.fromEntries(readdirSync(app, { recursive: true, withFileTypes: true }).filter((f) => f.isFile())
   .map((f) => f.parentPath + '/' + f.name).map((f) => [f.slice(app.length + 1), createHash('sha256').update(readFileSync(f)).digest('hex').slice(0, 24)]));
-writeFileSync(app + '/${LIST}', JSON.stringify({ name: 'x', kit: process.env.KIT_IS ?? execFileSync('git', ['-C', from.pathname, 'rev-parse', '--short=16', 'HEAD:'], { encoding: 'utf8' }).trim(), files }));
+const asGit = () => execFileSync('git', ['-C', from.pathname, 'rev-parse', '--short=16', 'HEAD:'], { encoding: 'utf8' }).trim();
+writeFileSync(app + '/${LIST}', JSON.stringify({ name: 'x', kit: process.env.KIT_IS ?? asGit(), files }));
 `;
 const commit = (dir: string): void => { git(dir, 'add', '.'); git(dir, 'commit', '-qm', 'next'); };
 const version = (generator: string): string => git(generator, 'rev-parse', '--short=16', 'HEAD:');
@@ -178,8 +180,15 @@ test('a generator is known by what its folder holds: handed out without git it s
   cpSync(generator, copy, { recursive: true, verbatimSymlinks: true, filter: (from) => !from.endsWith('.git') });
   const ok = runTs('bin/siso-kit.ts', ['laid', dir, '--generator', copy], { env: { KIT_IS: is } });
   assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+  put(generator, { '.git/info/exclude': 'node_modules\n', 'node_modules/x.js': loose });
+  assert.equal(laid(dir, generator).status, 0, 'what git ignores in a checkout is not part of the version');
+  put(dir, { [LIST]: { ...read(dir, LIST), kit: is.slice(0, 11) } });
+  const short = runTs('bin/siso-kit.ts', ['laid', dir, '--generator', generator], { env: { KIT_IS: is.slice(0, 11) } }).stdout;
+  assert.match(short, /refused: this repo is on /, 'a version too short names more than one generator');
+  put(dir, { [LIST]: { ...read(dir, LIST), kit: is } });
   for (const at of [generator, copy]) {
     put(at, { 'lay/src/mine.ts': loose });
-    assert.match(runTs('bin/siso-kit.ts', ['laid', dir, '--generator', at], { env: { KIT_IS: is } }).stdout, /refused: this repo is on .* and .* is [0-9a-f]{16}: get/, at);
+    const edited = runTs('bin/siso-kit.ts', ['laid', dir, '--generator', at], { env: { KIT_IS: is } }).stdout;
+    assert.match(edited, /refused: this repo is on .* and .* is [0-9a-f]{16}: get/, at);
   }
 });

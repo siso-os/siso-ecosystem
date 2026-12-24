@@ -19,7 +19,7 @@ function withGuide(t: TestContext, text = MINE): string {
 }
 const found = (dir: string): (string | number)[][] => {
   const lock = readLock(dir);
-  assert.ok(typeof lock !== 'string', String(lock));
+  assert.ok(typeof lock !== 'string');
   return kitFindings(dir, lock).map((f) => [f.rule, f.file, f.line]);
 };
 

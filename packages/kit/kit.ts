@@ -439,7 +439,8 @@ export function init(dir: string, params: KitParams, opts: InitOptions = {}): st
   const roots = [...new Set([...entries, ...(params.prodEntrypoints ?? [])])];
   const proofs = params.proofsOff !== undefined || existsSync(join(dir, PROOFS)) ? {} : { proofsOff: NO_PROOFS_YET };
   const laid = laidAtInit(dir), guide = join(dir, 'AGENTS.md'), mine = existsSync(guide) && readFileSync(guide, 'utf8').trim() !== '';
-  const stamp: KitParams = { ...params, ...(roots.length ? { prodEntrypoints: roots } : {}), ...(laid ? { laid } : {}), ...(mine ? { guide: 'own' } : {}), ...proofs };
+  const stamp: KitParams = { ...params, ...(roots.length ? { prodEntrypoints: roots } : {}),
+    ...(laid ? { laid } : {}), ...(mine ? { guide: 'own' } : {}), ...proofs };
   const kit = kitFiles(stamp, bedrockRef);
   for (const s of kit) write(dir, s);
   const seeded = seedFiles(params.name, opts.starter, params.movedIn).filter((s) => !existsSync(join(dir, s.path)));
@@ -541,10 +542,13 @@ export function kitFindings(dir: string, lock: KitLock): Finding[] {
   for (const s of kit) {
     const want = sha256(s.body);
     const have = onDisk(dir, s);
-    if (have === null) out.push(finding('kit/missing', s.path, 1, `${s.section ? `the kit's section of ${s.path}` : s.path} is kit-owned and missing.`, 'run node .agents/siso-kit.ts sync .'));
+    if (have === null) out.push(finding('kit/missing', s.path, 1,
+      `${s.section ? `the kit's section of ${s.path}` : s.path} is kit-owned and missing.`, 'run node .agents/siso-kit.ts sync .'));
     else if (sha256(have) !== want) {
       const above = s.section ? readFileSync(join(dir, s.path), 'utf8').split(SECTION.open)[0]?.split('\n').length ?? 1 : 1;
-      out.push(finding('kit/drift', s.path, above - 1 + firstDiffLine(have, s.body), `${s.path} differs from the kit's canonical body (first at this line).`, 'kit-owned files change in the kit, then sync; run node .agents/siso-kit.ts sync . --force to restore it.'));
+      out.push(finding('kit/drift', s.path, above - 1 + firstDiffLine(have, s.body),
+        `${s.path} differs from the kit's canonical body (first at this line).`,
+        'kit-owned files change in the kit, then sync; run node .agents/siso-kit.ts sync . --force to restore it.'));
     }
     if (lock.files[s.path] !== want) {
       out.push(finding('kit/lock-forged', LOCK, lineOf(lockText, `"${s.path}"`), `${LOCK} records ${lock.files[s.path]?.slice(0, 12) ?? 'nothing'}… for ${s.path}; the kit's canonical body hashes to ${want.slice(0, 12)}….`, 'kit.lock is written by the kit only: restore it with sync; a hand-written hash is the second half of the two-edit forgery.'));
@@ -799,7 +803,8 @@ async function rawFindings(dir: string, opts: DoctorOptions, laid = readLaid(dir
     const text = readFileSync(join(dir, f), "utf8");
     if (/^\s*export\s+(?:async\s+)?function\s+lexJs\b/m.test(text)) out.push(finding("kit/one-lexer", f, lineOf(text, "lexJs"), `${f} defines a lexer.`, "use siso-bedrock's packages/scan; never a copy."));
   }
-  out.push(...v2.findings, ...(sg ?? v2.kitAstGrep), ...runStaticGoldChecks(dir, today), ...goldNotConfigured(dir, v2.allVisible.filter((f) => !laid.given(f))));
+  out.push(...v2.findings, ...(sg ?? v2.kitAstGrep), ...runStaticGoldChecks(dir, today),
+    ...goldNotConfigured(dir, v2.allVisible.filter((f) => !laid.given(f))));
   const goldCfg = readGoldConfig(dir);
   if (goldCfg.sql || goldCfg.ci || goldCfg.api || goldCfg.ui || goldCfg.formal || (goldCfg.csp && goldCfg.csp.length > 0)) {
     const gr = await runGoldGate(dir, { today, env });
@@ -939,7 +944,8 @@ const isProdSource = (f: string): boolean => /\.(?:ts|tsx|js|mjs)$/.test(f)
 function missingProdEntrypoints(dir: string, cfg: unknown, localCfg: unknown, laid: Laid): Finding[] {
   if ((isRecord(cfg) && cfg['allowNoProdEntrypoints'] === true) || (isRecord(localCfg) && localCfg['allowNoProdEntrypoints'] === true)) return [];
   const tracked = repoFiles(dir);
-  const files = (tracked.length > 0 ? tracked : walk(dir)).filter((f) => APP_ENTRY_DIRS.some((d) => f.startsWith(`${d}/`)) && isProdSource(f) && !laid.given(f));
+  const files = (tracked.length > 0 ? tracked : walk(dir))
+    .filter((f) => APP_ENTRY_DIRS.some((d) => f.startsWith(`${d}/`)) && isProdSource(f) && !laid.given(f));
   if (files.length === 0) return [];
   const shown = files.slice(0, 3).join(', ');
   const msg = `${files.length} production source file(s) (${shown}${files.length > 3 ? ', ...' : ''}) under ${APP_ENTRY_DIRS.join('/, ')}/ `
@@ -995,7 +1001,8 @@ export interface VerifyOptions extends DoctorOptions {
   readonly noTest?: boolean;
 }
 export interface VerifyResult {
-  readonly ok: boolean; readonly typecheck: boolean; readonly lint: boolean; readonly findings: readonly Finding[]; readonly heldLines: readonly string[]; readonly laidLine: string;
+  readonly ok: boolean; readonly typecheck: boolean; readonly lint: boolean; readonly findings: readonly Finding[]; readonly heldLines: readonly string[];
+  readonly laidLine: string;
   readonly tests: { readonly code: number | null; readonly out: string };
 }
 export async function verify(dir: string, opts: VerifyOptions = {}): Promise<VerifyResult> {
@@ -1020,7 +1027,10 @@ export async function main(argv: readonly string[]): Promise<number> {
   if (argv[0] === 'tools') return toolchainMain(argv.slice(1));
   if (argv[0] === 'skill') return skillMain(KIT_ROOT, argv.slice(1));
   if (argv[0] === 'old-bugs') return oldBugsMain(argv.slice(1), formatFinding);
-  if (argv[0] === 'held') { const dir = resolve(argv[1] ?? '.'); return heldMain(dir, argv[2], async () => readLaid(dir).split(await rawFindings(dir, {})).own); }
+  if (argv[0] === 'held') {
+    const dir = resolve(argv[1] ?? '.');
+    return heldMain(dir, argv[2], async () => readLaid(dir).split(await rawFindings(dir, {})).own);
+  }
   if (argv[0] === 'ci') return ciMain(argv.slice(1), { kitRoot: KIT_ROOT });
   const dd = argv.indexOf('--');
   const head = dd >= 0 ? argv.slice(0, dd) : [...argv];
@@ -1029,7 +1039,8 @@ export async function main(argv: readonly string[]): Promise<number> {
   try {
     parsed = parseArgs({ args: head, allowPositionals: true, options: {
       name: { type: 'string' }, role: { type: 'string', default: 'client' }, 'live-hosts': { type: 'string', default: '' }, trunks: { type: 'string', default: '' },
-      owners: { type: 'string', default: '' }, skills: { type: 'string' }, generator: { type: 'string' }, 'no-git': { type: 'boolean', default: false }, force: { type: 'boolean', default: false }, json: { type: 'boolean', default: false },
+      owners: { type: 'string', default: '' }, skills: { type: 'string' }, generator: { type: 'string' },
+      'no-git': { type: 'boolean', default: false }, force: { type: 'boolean', default: false }, json: { type: 'boolean', default: false },
       'ci-mode': { type: 'string' }, 'verify-live': { type: 'boolean', default: false }, today: { type: 'string' },
       'no-typecheck': { type: 'boolean', default: false }, 'no-test': { type: 'boolean', default: false },
       sql: { type: 'boolean', default: false }, ci: { type: 'boolean', default: false }, license: { type: 'boolean', default: false },
@@ -1121,7 +1132,8 @@ export async function main(argv: readonly string[]): Promise<number> {
     if (cmd === 'doctor') {
       const { findings: f, held, beside, heldLines, laid, notOurs } = await doctorReport(dir, opts), laidLine = laid.line(notOurs);
       const lock = readLock(dir), off = typeof lock === 'string' ? [] : switchedOff(dir, lock);
-      if (v.json) process.stdout.write(`${JSON.stringify({ ok: f.length === 0, findings: f, switchedOff: off, ...(held ? { held } : {}), ...(laidLine ? { notOurs: laidLine } : {}) }, null, 2)}\n`);
+      const extra = { ...(held ? { held } : {}), ...(laidLine ? { notOurs: laidLine } : {}) };
+      if (v.json) process.stdout.write(`${JSON.stringify({ ok: f.length === 0, findings: f, switchedOff: off, ...extra }, null, 2)}\n`);
       else {
         print(f);
         for (const line of off) process.stdout.write(`switched off: ${line}\n`);

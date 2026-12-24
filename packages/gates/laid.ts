@@ -46,7 +46,8 @@ export interface LaidPin { readonly list: string; readonly version: string; read
 export function laidPinProblem(v: unknown): string | null {
   const list = field(v, 'list'), version = field(v, 'version'), files = field(v, 'files'), hash = field(v, 'sha256');
   if (!generators().some((g) => g.list === list)) return 'params.laid.list is no list packages/gates/generators.json knows';
-  const whole = typeof version === 'string' && typeof files === 'number' && Number.isSafeInteger(files) && typeof hash === 'string' && /^[0-9a-f]{64}$/.test(hash);
+  const whole = typeof version === 'string' && typeof files === 'number' && Number.isSafeInteger(files)
+    && typeof hash === 'string' && /^[0-9a-f]{64}$/.test(hash);
   return whole ? null : 'params.laid needs list, version, files and sha256, as `siso-kit.ts laid` writes them';
 }
 export const validLaidPin = (v: unknown): v is LaidPin => laidPinProblem(v) === null;
@@ -93,17 +94,20 @@ export function readLaid(repo: string): Laid {
   const nothing = (line: string): Laid => ({ given: () => false, problems: [], split: (all) => ({ own: all, out: [] }), line: () => line });
   if (!validLaidPin(pin)) { // a malformed pin is kit/lock-invalid
     const g = generators().find((x) => existsSync(join(repo, x.list)));
-    return nothing(g === undefined || pin !== undefined ? '' : `not ours: nothing left out. ${g.by} made this repo, but ${LOCK} does not pin ${g.list}: ${PIN}`);
+    if (g === undefined || pin !== undefined) return nothing('');
+    return nothing(`not ours: nothing left out. ${g.by} made this repo, but ${LOCK} does not pin ${g.list}: ${PIN}`);
   }
   const g = generators().find((x) => x.list === pin.list);
   if (g === undefined) return nothing('');
-  const list = readList(repo, g), now = typeof list === 'string' ? null : pinOf(g, list), problems: Finding[] = [];
-  if (now === null || now.sha256 !== pin.sha256) {
-    const what = now === null ? String(list) : `${g.list} is not the list ${LOCK} pins: ${pin.version} with ${pin.files} files, now ${now.version} with ${now.files}`;
+  const list = readList(repo, g), now = typeof list === 'string' ? list : pinOf(g, list), problems: Finding[] = [];
+  if (typeof now === 'string' || now.sha256 !== pin.sha256) {
+    const what = typeof now === 'string' ? now
+      : `${g.list} is not the list ${LOCK} pins: ${pin.version} with ${pin.files} files, now ${now.version} with ${now.files}`;
     problems.push({ gate: 'laid', rule: 'laid/not-the-pinned-list', file: g.list, line: 1, see: SEE, severity: 'error', kind: 'safety',
       message: `${what}. Only ${g.by} itself may change what is on it.`, fix: `restore it from git. If an update by ${g.by} wrote it, prove that: ${PIN}.` });
   }
-  const entries = typeof list === 'string' ? [] : [...list.entries], files = new Set(entries.filter(([p, hash]) => asLaid(join(repo, p), hash)).map(([p]) => p));
+  const entries = typeof list === 'string' ? [] : [...list.entries];
+  const files = new Set(entries.filter(([p, hash]) => asLaid(join(repo, p), hash)).map(([p]) => p));
   const changed = entries.filter(([p]) => !files.has(p) && existsSync(join(repo, p))).length;
   const entry = g.entries.map(globTest), given = (file: string): boolean => files.has(file) || entry.some((t) => t(file));
   return {
@@ -115,7 +119,8 @@ export function readLaid(repo: string): Laid {
     line: (out) => {
       if (problems.length) return `not ours: ${out.length} finding(s) set aside on a list nobody has proven, so this run is red`;
       const unsafe = out.filter((f) => f.rule.startsWith('security/')).length;
-      return `not ours: ${out.length} finding(s)${unsafe ? ` (${unsafe} of them security/*)` : ''} left out, on what ${g.by} ${pin.version} laid here and nobody changed: ${files.size} files`
+      return `not ours: ${out.length} finding(s)${unsafe ? ` (${unsafe} of them security/*)` : ''} left out, on what `
+        + `${g.by} ${pin.version} laid here and nobody changed: ${files.size} files`
         + (changed ? `; ${changed} more were changed here and are checked like your own` : '');
     },
   };
@@ -129,7 +134,8 @@ function treeOf(folder: string): string {
   try {
     git('', 'init', '-q');
     const all = readdirSync(folder, { recursive: true, withFileTypes: true }).filter((f) => !f.isDirectory())
-      .map((f) => ({ link: f.isSymbolicLink(), path: relative(folder, join(f.parentPath, f.name)).split(sep).join('/') })).filter((f) => !f.path.startsWith('.git/'));
+      .map((f) => ({ link: f.isSymbolicLink(), path: relative(folder, join(f.parentPath, f.name)).split(sep).join('/') }))
+      .filter((f) => !f.path.startsWith('.git/'));
     const files = all.filter((f) => !f.link).map((f) => f.path), ids = git(`${files.join('\n')}\n`, 'hash-object', '--no-filters', '--stdin-paths').split('\n');
     const rows = [...files.map((f, i) => `${lstatSync(join(folder, f)).mode & 0o100 ? '100755' : '100644'} ${ids[i] ?? ''}\t${f}`),
       ...all.filter((f) => f.link).map((f) => `120000 ${git(readlinkSync(join(folder, f.path)), 'hash-object', '--stdin')}\t${f.path}`)];
@@ -164,7 +170,10 @@ export function provenLaid(repo: string, generator: string): LaidPin | string {
     const fresh = r.status === 0 ? readList(app, g) : `${g.make} failed: ${r.stderr.trim().split('\n')[0] ?? ''}`;
     if (typeof fresh === 'string') return fresh;
     const wrong = [...mine.entries].filter(([path, hash]) => fresh.entries.get(path) !== hash).map(([path]) => path);
-    if (wrong.length) return `${g.by} ${mine.version} does not lay ${wrong.slice(0, 5).join(', ')}${wrong.length > 5 ? ` and ${wrong.length - 5} more` : ''} like that: restore ${g.list}`;
+    if (wrong.length) {
+      const names = wrong.slice(0, 5).join(', ') + (wrong.length > 5 ? ` and ${wrong.length - 5} more` : '');
+      return `${g.by} ${mine.version} does not lay ${names} like that: restore ${g.list}`;
+    }
     return pinOf(g, mine);
   } finally { rmSync(beside, { recursive: true, force: true }); }
 }
