@@ -72,7 +72,8 @@ async function both(repo: string): Promise<Judged> {
   const [byTool, byEngine] = await Promise.all([rows({ astGrep: [...clean], worded: [] }), rows({ astGrep: [], worded: asked.worded })]);
   const alone = beyond(byEngine, byTool), less = beyond(byTool, byEngine);
   const nameOf = (row: string): string => { const f = parseJson(row); return isRecord(f) ? String(f['file']) : ''; };
-  const dim = lostIn(resolveBin(kit, 'ast-grep'), repo, [...new Set([...alone, ...less].map(nameOf))]), lineless = (row: string): string => row.replace(/"line":\d+/, '');
+  const dim = lostIn(resolveBin(kit, 'ast-grep'), repo, [...new Set([...alone, ...less].map(nameOf))]);
+  const lineless = (row: string): string => row.replace(/"line":\d+/, '');
   // There it can also take many lines for one match, and so miss the comment that silences it: how often it names a rule is no measure.
   const ours = new Set(byEngine.map(lineless)), elsewhere = less.filter((r) => dim.has(nameOf(r)) && !ours.has(lineless(r)));
   assert.deepEqual([...less.filter((r) => !dim.has(nameOf(r))), ...elsewhere], [], 'ast-grep has findings that the engine did not say in its place');

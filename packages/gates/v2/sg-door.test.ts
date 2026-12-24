@@ -37,6 +37,26 @@ test('the same words give the same findings and the same exit code, from fewer f
   assert.match(same(cwd, [...CONFIG, 'src/good.ts']), /^0 of 1 file/);
 });
 
+test("PLANTED: a mistake that ast-grep does not see, for its parser fails in that file, is said by the engine, and the exit code is red", (t) => {
+  const loop = 'while (n-- > 0) { try { return await fetch(url, { signal }); } catch (e) { await sleep(200); } }\n';
+  const lost = 'export function f(using?: string): object {\n  return { ...(using === undefined ? {} : { using }) };\n}\n'; // that name does it
+  const cwd = repoOf(t, { 'src/lost.ts': lost, 'src/bad.ts': loop }), args = ['scan', ...CONFIG, '--report-style', 'short'];
+  const door = (): { status: number | null; own: string[] } => {
+    const r = spawnSync(process.execPath, [DOOR, ...args, 'src'], { cwd, encoding: 'utf8' });
+    return { status: r.status, own: r.stdout.split('\n').filter((l) => l.includes('found by the engine')) };
+  };
+  assert.deepEqual(door(), { status: 1, own: [] }, 'nothing is there yet, and what ast-grep says itself is said once');
+  writeFileSync(join(cwd, 'src/lost.ts'), `${lost}\n${loop}`);
+  rmSync(join(cwd, 'src/bad.ts'));
+  execFileSync('git', ['add', '-A'], { cwd });
+  const line = lost.split('\n').length + 1, itself = spawnSync(resolveBin(KIT, 'ast-grep'), [...args, 'src'], { cwd, encoding: 'utf8' });
+  assert.deepEqual([itself.status, itself.stdout], [0, ''], 'ast-grep alone calls it clean');
+  const { status, own } = door();
+  assert.equal(status, 1);
+  assert.equal(own.length, 1, own.join('\n'));
+  assert.ok(own[0]?.startsWith(`src/lost.ts:${String(line)}:1: error[ban-handrolled-retry-loop]: `), own[0]);
+});
+
 test('what it does not know is all for ast-grep to read, and it says what that was', async (t) => {
   const cwd = repoOf(t, TREE), why = async (...args: string[]): Promise<string> => { const r = await toRead(cwd, args); return 'why' in r ? r.why : 'known'; };
   for (const [args, said] of [

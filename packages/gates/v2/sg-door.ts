@@ -124,7 +124,8 @@ export function unseen(bin: string, cwd: string, config: string, hits: Hits): { 
   for (const file of lost) for (const rule of new Set(hits.get(file)?.map((h) => h.ruleId))) {
     const ours = hits.get(file)?.filter((h) => h.ruleId === rule) ?? [], said = theirs.filter((m) => m.file === file && m.ruleId === rule).length;
     if (said >= ours.length) continue;
-    for (const h of ours) lines.push(`${file}:${String(h.line)}:1: ${h.severity}[${rule}]: ${h.message.trim()} (found by the engine: ast-grep's parser fails in this file)`);
+    for (const h of ours) lines.push(`${file}:${String(h.line)}:1: ${h.severity}[${rule}]: ${h.message.trim()} `
+      + `(found by the engine: ast-grep's parser fails in this file)`);
     error ||= ours.some((h) => h.severity === 'error');
   }
   return { lines, error };
