@@ -79,10 +79,16 @@ const git = (repo: string, args: readonly string[]): string | null => {
   const r = spawnSync('git', ['-C', repo, ...args], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   return r.status === 0 ? r.stdout : null;
 };
+/** Runs siso-ach-mutate in the repo and gives what it said on its error output; the verdicts are in the file it was told to write. */
+const judge = (repo: string, args: readonly string[]): string => spawnSync(process.execPath, [RUNNER, ...args],
+  { cwd: repo, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: { ...process.env, [SCAR_GUARD_ENV]: '1' } }).stderr;
+/** The two programs this starts. A test may answer for them instead. */
+export interface Programs { readonly git: typeof git; readonly judge: typeof judge }
+const REAL: Programs = { git, judge };
 
 /** The newest v* tag behind this commit. */
-export function lastRelease(repo: string): string {
-  const tag = git(repo, ['describe', '--tags', '--abbrev=0', '--match', 'v[0-9]*', 'HEAD'])?.trim();
+export function lastRelease(repo: string, by = REAL): string {
+  const tag = by.git(repo, ['describe', '--tags', '--abbrev=0', '--match', 'v[0-9]*', 'HEAD'])?.trim();
   if (tag === undefined || tag === '') throw new Error('no v* tag behind this commit: name a base');
   return tag;
 }
@@ -94,25 +100,25 @@ function retiredIn(source: string, ledger: string): ReadonlySet<string> {
 }
 
 /** A ledger's rows as they stood at `base`. None when it was not there, or could not be read: the change that mends it must pass. */
-function rowsAt(repo: string, base: string, ledger: string): readonly PlantedScar[] {
-  const before = git(repo, ['show', `${base}:./${ledger}`]);
+function rowsAt(repo: string, base: string, ledger: string, by: Programs): readonly PlantedScar[] {
+  const before = by.git(repo, ['show', `${base}:./${ledger}`]);
   try { return before === null ? [] : readPlants(before, ledger); } catch { return []; }
 }
 
 export const PUT_BACK = 'put the row back, or add its id to "retired" with why the bug cannot happen again';
 /** The rows that carried their bug at `base` and went without a word. A ledger that is not there any more lost every one. */
-export function goneSince(repo: string, base: string, ledger = LEDGER): readonly string[] {
+export function goneSince(repo: string, base: string, ledger = LEDGER, by = REAL): readonly string[] {
   const at = join(repo, ledger), source = existsSync(at) ? readFileSync(at, 'utf8') : '{"scars":[]}';
   const here = new Set(readPlants(source, ledger).map((s) => s.key)), retired = retiredIn(source, ledger);
-  return rowsAt(repo, base, ledger).filter((s) => s.plant !== null && !here.has(s.key) && !retired.has(s.key)).map((s) => s.key);
+  return rowsAt(repo, base, ledger, by).filter((s) => s.plant !== null && !here.has(s.key) && !retired.has(s.key)).map((s) => s.key);
 }
 
 /** What this change adds to the debt: a new row with no usable plant, or a row that lost its plant or went without a word. */
-export function unplantedNews(repo: string, base: string, ledgers: readonly string[]): readonly string[] {
-  if (git(repo, ['rev-parse', '--verify', '--quiet', `${base}^{commit}`]) === null) throw new Error(`base ${base} is not a commit here`);
+export function unplantedNews(repo: string, base: string, ledgers: readonly string[], by = REAL): readonly string[] {
+  if (by.git(repo, ['rev-parse', '--verify', '--quiet', `${base}^{commit}`]) === null) throw new Error(`base ${base} is not a commit here`);
   return ledgers.flatMap((ledger) => {
-    const old = new Map(rowsAt(repo, base, ledger).map((s) => [s.key, s]));
-    const gone = goneSince(repo, base, ledger).map((key) => `${key} is gone. Fix: ${PUT_BACK}`);
+    const old = new Map(rowsAt(repo, base, ledger, by).map((s) => [s.key, s]));
+    const gone = goneSince(repo, base, ledger, by).map((key) => `${key} is gone. Fix: ${PUT_BACK}`);
     return [...gone, ...readPlants(readFileSync(join(repo, ledger), 'utf8'), ledger).filter((s) => s.plant === null).flatMap((s) => {
       const was = old.get(s.key);
       if (was === undefined || s.problem !== null) {
@@ -126,11 +132,13 @@ export function unplantedNews(repo: string, base: string, ledgers: readonly stri
 /** The rows a change can have reached: the row itself, the planted file, or any file the guard loads differs from the base. What
  *  only a program the guard starts would load is not followed: a run of every row is what covers that. `direct` leaves out what the
  *  guard loads, for a repo whose guards each load most of it. */
-export function touchedSince(repo: string, base: string, scars: readonly PlantedScar[], ledgers: readonly string[], direct = false): readonly PlantedScar[] {
-  const names = git(repo, ['diff', '--name-only', '--relative', '-z', base]), added = git(repo, ['ls-files', '--others', '--exclude-standard', '-z']);
+export function touchedSince(
+  repo: string, base: string, scars: readonly PlantedScar[], ledgers: readonly string[], direct = false, by = REAL,
+): readonly PlantedScar[] {
+  const names = by.git(repo, ['diff', '--name-only', '--relative', '-z', base]), added = by.git(repo, ['ls-files', '--others', '--exclude-standard', '-z']);
   if (names === null || added === null) throw new Error(`cannot compare with ${base}`);
   const changed = new Set([...names.split('\0'), ...added.split('\0')]);
-  const old = new Map(ledgers.flatMap((l) => rowsAt(repo, base, l)).map((s) => [s.key, JSON.stringify(s)]));
+  const old = new Map(ledgers.flatMap((l) => rowsAt(repo, base, l, by)).map((s) => [s.key, JSON.stringify(s)]));
   const graph = direct ? null : makeGraph(repo);
   /** The guard loads a changed file, or one that cannot be followed, which may be. */
   const loads = (guard: string): boolean => {
@@ -161,7 +169,7 @@ export function unfit(root: string, s: PlantedScar): string | null {
   return times === 1 ? null : `the line it takes out is in ${file} ${String(times)} times, not once`;
 }
 
-export interface ReplantOptions { readonly jobs?: number; readonly timeoutSec?: number }
+export interface ReplantOptions { readonly jobs?: number; readonly timeoutSec?: number; readonly by?: Programs }
 /** Put each planted bug back and run its guard. Only a guard that fails on an assertion has caught it. */
 export function replantScars(repoRoot: string, asked: readonly PlantedScar[], total: readonly PlantedScar[] = asked, opts: ReplantOptions = {}): ReplantReport {
   if (process.env[SCAR_GUARD_ENV] === '1') throw new Error('a guard started this: a guard that puts old bugs back would never end');
@@ -175,12 +183,11 @@ export function replantScars(repoRoot: string, asked: readonly PlantedScar[], to
       const inv = join(dir, 'invariants.json'), mut = join(dir, 'mutants.json'), out = join(dir, 'out.json');
       writeFileSync(inv, JSON.stringify({ invariants: planted.map((s) => ({ id: s.key, statement: s.title })) }));
       writeFileSync(mut, JSON.stringify({ mutants: planted.map((s) => ({ id: s.key, invariant: s.key, ...s.plant, test: `node --test ${s.guard}` })) }));
-      const r = spawnSync(process.execPath, [RUNNER, '--repo', repo, '--invariants', inv, '--mutants', mut, '--out', out,
+      const said = (opts.by ?? REAL).judge(repo, ['--repo', repo, '--invariants', inv, '--mutants', mut, '--out', out,
         '--no-cache', '--with-parent', String(process.pid), '--mode', 'clone', '--timeout', String(opts.timeoutSec ?? 180),
-        ...(opts.jobs === undefined ? [] : ['--jobs', String(opts.jobs)])],
-      { cwd: repo, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: { ...process.env, [SCAR_GUARD_ENV]: '1' } });
+        ...(opts.jobs === undefined ? [] : ['--jobs', String(opts.jobs)])]);
       verdicts = verdictsOf(out);
-      if (r.stderr.trim() !== '') why = r.stderr.trim().slice(-400);
+      if (said.trim() !== '') why = said.trim().slice(-400);
     }
   } finally { rmSync(dir, { recursive: true, force: true }); }
   const rows = scars.filter((s) => s.plant !== null || s.problem !== null).map((s): ReplantRow => {
