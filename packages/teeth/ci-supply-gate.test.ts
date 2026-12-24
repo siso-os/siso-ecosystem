@@ -279,7 +279,7 @@ describe('ci-supply-gate', { concurrency: Math.min(4, availableParallelism()) },
 
   test('PLANTED: a kept answer falls with a changed workflow, settings git ignores, and a local action; the same tree starts nothing', async (t) => {
     const dir = makeTmp(t, 'supply-kept'), home = makeTmp(t, 'supply-kept-home')
-    const env = { ...process.env, SISO_LIVE: '1', HOME: home, XDG_CACHE_HOME: join(home, 'cache') }
+    const env = { ...process.env, SISO_LIVE: '1', HOME: home, XDG_CACHE_HOME: join(home, 'cache'), XDG_CONFIG_HOME: join(home, 'own') }
     const local = CLEAN_WORKFLOW.replace('      - run: echo hello', '      - uses: ./tools/act\n        with:\n          size: big\n      - run: echo hello')
     const action = (input: string): string => `name: act\ndescription: act\ninputs:\n  ${input}:\n    description: d\nruns:\n  using: composite\n  steps: []\n`
     put(dir, { ...clean, '.gitignore': '.github/actionlint.yaml\n', '.github/workflows/ci.yml': local, 'tools/act/action.yml': action('size') })
@@ -298,7 +298,7 @@ describe('ci-supply-gate', { concurrency: Math.min(4, availableParallelism()) },
     await gate()
     assert.equal(kept(), now)
     rmSync(join(dir, 'notes.md'))
-    for (const f of [join(dir, '.shellcheckrc'), join(dir, 'shellcheckrc'), join(home, '.config/shellcheckrc'), join(dir, 'zizmor.yml')]) {
+    for (const f of [join(dir, '.shellcheckrc'), join(dir, 'shellcheckrc'), join(home, 'own/shellcheckrc'), join(dir, 'zizmor.yml')]) {
       put(dirname(f), { [basename(f)]: f.endsWith('.yml') ? 'rules: {}\n' : '\n' })
       await gate()
       assert.ok(kept() > now, f)
