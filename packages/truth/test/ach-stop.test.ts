@@ -105,8 +105,12 @@ describe('a real runner, stopped or left to end', { concurrency: true }, () => {
       mkdirSync(join(repo, '.bedrock'), { recursive: true }); mkdirSync(tmp);
       writeFileSync(join(repo, 'a.ts'), 'export const a = 1;\n');
       // As a test that starts a database does: what it leaves names the copy, and the test itself ends later, when told.
-      writeFileSync(join(repo, 'a.test.ts'), `${LEAVES}test('ends late', async () => { leave(); while (!existsSync(process.env.LEFT + '.end')) await pause(25); assert.equal(a, 1); });\n`
-        .replace("import test from 'node:test';", "import test from 'node:test';\nimport { existsSync } from 'node:fs';\nimport { setTimeout as pause } from 'node:timers/promises';"));
+      const more = "import test from 'node:test';\nimport { existsSync } from 'node:fs';\nimport { setTimeout as pause } from 'node:timers/promises';";
+      writeFileSync(join(repo, 'a.test.ts'), `${LEAVES}test('ends late', async () => {
+  leave();
+  while (!existsSync(process.env.LEFT + '.end')) await pause(25);
+  assert.equal(a, 1);
+});\n`.replace("import test from 'node:test';", more));
       writeFileSync(join(root, 'inv.json'), JSON.stringify({ invariants: [{ id: 'I', statement: 'x' }] }));
       writeFileSync(join(root, 'mut.json'), JSON.stringify({ mutants: [
         { id: 'M', invariant: 'I', file: 'a.ts', search: 'a = 1', replace: 'a = 2', test: 'node --test a.test.ts' }] }));
