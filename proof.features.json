@@ -804,6 +804,7 @@
    "paths": [
     "bin/siso-kit.ts",
     "bin/siso-kit.test.ts",
+    "bin/siso-kit-tools.test.ts",
     ".gitattributes",
     ".agents/hooks/*.sh",
     "tsconfig.json",
@@ -817,7 +818,8 @@
    "verifier": [
     "node",
     "--test",
-    "bin/siso-kit.test.ts"
+    "bin/siso-kit.test.ts",
+    "bin/siso-kit-tools.test.ts"
    ],
    "planted": [
     {
@@ -1023,31 +1025,31 @@
    "planted": [
     {
      "id": "M-S01",
-     "file": "packages/scan/extract.ts",
-     "from": "const RETRY_OFF = /^\\s*(?:false|0|null|undefined)\\b/;",
-     "to": "const RETRY_OFF = /^/;"
+     "file": "packages/scan/pass.ts",
+     "from": "if (missing) throw",
+     "to": "if (missing && out.size === 0) throw"
     },
     {
      "id": "M-S02",
-     "file": "packages/scan/extract.ts",
-     "from": "if (rule === 'suppress/skipped-test' && conditionalContextSkip(code, m.index, m[0].length)) continue;",
-     "to": "if (rule === 'suppress/skipped-test') continue;"
+     "file": "packages/scan/pass.ts",
+     "from": "if (code === 0) res(",
+     "to": "if (code !== null) res("
     },
     {
      "id": "M-S03",
-     "file": "packages/scan/extract.ts",
-     "from": "known = creatorHashes.has(createHash('sha256').update(creatorSalt + t).digest('hex'));",
-     "to": "known = false;"
+     "file": "packages/scan/pass.ts",
+     "from": "creators: secrets.realCreators?.hashes ?? [],",
+     "to": "creators: [],"
     },
     {
      "id": "M-V2142-CLAIM-SKIP-GLOB",
-     "file": "packages/scan/extract.ts",
-     "from": "  const claimSkip = globMatcher(spec.claimSkip, true); // claims.skip is globs (`corpus/**`), the claims file an exact path\n",
-     "to": "  const claimSkip = (path: string): boolean => spec.claimSkip.includes(path);\n"
+     "file": "packages/scan/scan.ts",
+     "from": "skipped = globMatcher(spec.claimSkip, true);",
+     "to": "skipped = (path: string): boolean => spec.claimSkip.includes(path);"
     },
     {
      "id": "M-V2142-CLAIM-SKIP-ANCHOR",
-     "file": "packages/scan/extract.ts",
+     "file": "packages/scan/scan.ts",
      "from": "globMatcher(spec.claimSkip, true)",
      "to": "globMatcher(spec.claimSkip)"
     }
@@ -1084,12 +1086,14 @@
    "id": "tools.oss-check",
    "paths": [
     "bin/siso-oss-check.ts",
-    "bin/siso-oss-check.test.ts"
+    "bin/siso-oss-check.test.ts",
+    "bin/siso-oss-check-git.test.ts"
    ],
    "verifier": [
     "node",
     "--test",
-    "bin/siso-oss-check.test.ts"
+    "bin/siso-oss-check.test.ts",
+    "bin/siso-oss-check-git.test.ts"
    ],
    "planted": [
     {
@@ -1210,12 +1214,14 @@
    "id": "deploy.pull-deploy",
    "paths": [
     "packages/deploy/pull-deploy.ts",
-    "packages/deploy/pull-deploy.test.ts"
+    "packages/deploy/pull-deploy.test.ts",
+    "packages/deploy/pull-deploy-real.test.ts"
    ],
    "verifier": [
     "node",
     "--test",
-    "packages/deploy/pull-deploy.test.ts"
+    "packages/deploy/pull-deploy.test.ts",
+    "packages/deploy/pull-deploy-real.test.ts"
    ],
    "planted": [
     {
@@ -1507,12 +1513,14 @@
    "id": "db.sql-typegen",
    "paths": [
     "packages/db/sql-typegen.ts",
-    "test/sql-typegen.test.ts"
+    "test/sql-typegen.test.ts",
+    "test/sql-typegen-real.test.ts"
    ],
    "verifier": [
     "node",
     "--test",
-    "test/sql-typegen.test.ts"
+    "test/sql-typegen.test.ts",
+    "test/sql-typegen-real.test.ts"
    ],
    "planted": [
     {
@@ -2706,9 +2714,9 @@
     },
     {
      "id": "M-V140-BL002-TOPO",
-     "file": "packages/scan/extract.ts",
-     "from": "&& !parts.flatMap(wordsOf).some((w) => NON_AUTH_ROLE_PREFIXES.has(w));",
-     "to": "&& parts.length >= 0;"
+     "file": "packages/scan/pass.ts",
+     "from": "role_not: NOT_AUTH,",
+     "to": "role_not: [],"
     }
    ]
   },
@@ -2788,12 +2796,14 @@
     "packages/packs/day-zero.ts",
     "packages/packs/templates/day0.test.ts.tpl",
     "packages/kit/kit.ts",
-    "packages/ui-recipes/emit-ui.ts"
+    "packages/ui-recipes/emit-ui.ts",
+    "packages/packs/packs-births.test.ts"
    ],
    "verifier": [
     "node",
     "--test",
     "packages/packs/packs.test.ts",
+    "packages/packs/packs-births.test.ts",
     "packages/packs/horizontal-physics.test.ts"
    ],
    "planted": [
@@ -2956,14 +2966,18 @@
     "packages/race/serve.ts",
     "packages/race/race.test.ts",
     "packages/race/race.core.test.ts",
-    "packages/race/count.test.ts"
+    "packages/race/count.test.ts",
+    "packages/race/race-runs.test.ts",
+    "packages/race/count-runs.test.ts"
    ],
    "verifier": [
     "node",
     "--test",
     "packages/race/race.core.test.ts",
     "packages/race/count.test.ts",
-    "packages/race/race.test.ts"
+    "packages/race/race.test.ts",
+    "packages/race/count-runs.test.ts",
+    "packages/race/race-runs.test.ts"
    ],
    "planted": [
     {

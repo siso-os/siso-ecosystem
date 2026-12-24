@@ -1,0 +1,169 @@
+namespace op
+
+// What one code file says about other modules: every import, export-from, import() and `new URL('./x.ts', import.meta.url)`,
+// with its kind and line. It comes from the file's bytes alone; which file a specifier means is worked out in graph_reach.blood.
+
+pub const R_STATIC: u8 = 0
+pub const R_TYPE: u8 = 1
+pub const R_REEXPORT: u8 = 2
+pub const R_REEXPORT_TYPE: u8 = 3
+pub const R_DYNAMIC: u8 = 4
+pub const R_URL: u8 = 5
+
+/// `idle`: an import of names of which the file uses none, or only types.
+pub struct Ref { pub spec: str, pub kind: u8, pub line: u32, pub idle: bool }
+
+/// `opaque`: the lines of every import() whose argument is not a plain string. `size`: how many lines hold anything but a comment.
+pub struct Refs { pub refs: Vec<Ref>, pub opaque: Vec<u32>, pub size: u32 }
+
+/// The text of a string or of a template without a hole, a backslash giving the character after it. .None for anything else.
+fn plain(t: Tree, i: u64) -> Option<str> {
+    let n = t.nodes[i]
+    if n.kind != K_STRING && n.kind != K_TEMPLATE_STRING || n.end - n.start < 2 { return .None }
+    if n.kind == K_TEMPLATE_STRING && kid(t, i, K_TEMPLATE_SUBSTITUTION) != 0 { return .None }
+    let d = inner(t, i)
+    let o = std.bytes.Bytes.with_capacity(d.len())
+    let k: u64 = 0
+    while k < d.len() { if d[k] == '\\' && k + 1 < d.len() { k += 1 }; o.push_byte(d[k]); k += 1 }
+    .Some(std.text.from_utf8_lossy(o))
+}
+
+/// Argument number `want` of an arguments node, 0 for none.
+fn argument(t: Tree, a: u64, want: u64) -> u64 {
+    let c = a + 1
+    let n: u64 = 0
+    while c < t.nodes[a].skip.to_u64() {
+        if t.nodes[c].kind < ANON0 && t.nodes[c].kind != K_COMMENT { if n == want { return c }; n += 1 }
+        c = t.nodes[c].skip.to_u64()
+    }
+    0
+}
+
+/// Whether the word `type` stands between the keyword and what is imported or exported.
+fn says_type(t: Tree, i: u64) -> bool {
+    let c = i + 1
+    while c < t.nodes[i].skip.to_u64() {
+        let n = t.nodes[c]
+        if n.kind != K_COMMENT && c > i + 1 { return n.kind >= ANON0 && t.src[n.start.to_u64()..n.end.to_u64()] == b"type" }
+        c = n.skip.to_u64()
+    }
+    false
+}
+
+/// `typeof import('./x.ts')` and `import('./x.ts').Name` name a type; a promise's own three methods do not.
+fn names_type(t: Tree, call: u64) -> bool {
+    let p = t.nodes[call].parent.to_u64()
+    if t.nodes[p].kind == K_TYPE_QUERY { return true }
+    if t.nodes[p].kind != K_MEMBER_EXPRESSION || p + 1 != call { return false }
+    let m = kid(t, p, K_PROPERTY_IDENTIFIER)
+    if m == 0 { return false }
+    let w = t.src[t.nodes[m].start.to_u64()..t.nodes[m].end.to_u64()]
+    w != b"then" && w != b"catch" && w != b"finally"
+}
+
+fn is_module_path(s: str) -> bool { (s.starts_with("./") || s.starts_with("../")) && (s.ends_with(".ts") || s.ends_with(".tsx") || s.ends_with(".mts")) }
+
+/// A name an import gives the file: its hash, where it is written, and which reference it came with.
+@derive(Copy)
+struct NameIn { hash: u64, start: u32, end: u32, at: u32 }
+
+fn name_hash(t: Tree, n: Node) -> u64 { let h: u64 = 14695981039346656037; for c in t.src[n.start.to_u64()..n.end.to_u64()] { h = (h ^ c.to_u64()).wrapping_mul(1099511628211) }; h }
+
+/// The names statement i gives the file, those that are only types left out.
+fn names_taken(t: Tree, i: u64, at: u32, mut out: Vec<NameIn>) {
+    let k = i + 1
+    while k < t.nodes[i].skip.to_u64() {
+        let n = t.nodes[k]
+        if n.kind == K_IMPORT_SPECIFIER {
+            // `type A` and `type A as B` begin with the word; `type` and `type as b` are names
+            let w = t.nodes[k + 1]
+            let last: u64 = 0
+            let c = k + 1
+            while c < n.skip.to_u64() { if t.nodes[c].kind == K_IDENTIFIER { last = c }; c = t.nodes[c].skip.to_u64() }
+            if last != 0 && !(w.kind >= ANON0 && t.src[w.start.to_u64()..w.end.to_u64()] == b"type") { let l = t.nodes[last]; out.push(NameIn { hash: name_hash(t, l), start: l.start, end: l.end, at }) }
+            k = n.skip.to_u64()
+            continue
+        }
+        if n.kind == K_IDENTIFIER { out.push(NameIn { hash: name_hash(t, n), start: n.start, end: n.end, at }) }
+        k += 1
+    }
+}
+
+/// Every reference whose names all stay unused outside the imports is idle.
+fn find_idle(t: Tree, names: Vec<NameIn>, mut refs: Vec<Ref>) {
+    if names.len() == 0 { return }
+    let wanted: std.Set<u64> = std.Set.new()
+    for x in names { wanted.insert(x.hash) }
+    let i: u64 = 0
+    while i < t.nodes.len() {
+        let n = t.nodes[i]
+        // `export { a } from` names another file's a, not the one imported here
+        if n.kind == K_IMPORT_STATEMENT || n.kind == K_EXPORT_STATEMENT && kid(t, i, K_STRING) != 0 { i = n.skip.to_u64(); continue }
+        if n.kind == K_IDENTIFIER || n.kind == K_TYPE_IDENTIFIER || n.kind == K_SHORTHAND_PROPERTY_IDENTIFIER {
+            let h = name_hash(t, n)
+            if wanted.contains(h) { for x in names { if x.hash == h && t.src[x.start.to_u64()..x.end.to_u64()] == t.src[n.start.to_u64()..n.end.to_u64()] { refs[x.at.to_u64()].idle = false } } }
+        }
+        i += 1
+    }
+}
+
+/// Lines with something on them besides spaces and comments; every line of a string or a template that holds anything is one.
+fn code_size(t: Tree) -> u32 {
+    let n: u32 = 0
+    let fresh = true
+    let i: u64 = 0
+    for c in t.nodes {
+        if c.kind != K_COMMENT { continue }
+        while i < c.start.to_u64() { if t.src[i] == '\n' { fresh = true } else if fresh && t.src[i] > 32 { n += 1; fresh = false }; i += 1 }
+        while i < c.end.to_u64() { if t.src[i] == '\n' { fresh = true }; i += 1 }
+    }
+    while i < t.len { if t.src[i] == '\n' { fresh = true } else if fresh && t.src[i] > 32 { n += 1; fresh = false }; i += 1 }
+    n
+}
+
+pub fn refs_of(t: Tree) -> Refs {
+    let out = Refs { refs: [], opaque: [], size: code_size(t) }
+    let names: Vec<NameIn> = []
+    let line: u32 = 1
+    let at: u64 = 0
+    for i in 0..t.nodes.len() {
+        let n = t.nodes[i]
+        if n.kind != K_IMPORT_STATEMENT && n.kind != K_EXPORT_STATEMENT && n.kind != K_CALL_EXPRESSION && n.kind != K_NEW_EXPRESSION { continue }
+        let s: u64 = 0
+        let kind = R_STATIC
+        if n.kind == K_IMPORT_STATEMENT {
+            s = kid(t, i, K_STRING)
+            if s == 0 { let q = kid(t, i, K_IMPORT_REQUIRE_CLAUSE); if q != 0 { s = kid(t, q, K_STRING) } }
+            if says_type(t, i) { kind = R_TYPE }
+        } else if n.kind == K_EXPORT_STATEMENT {
+            s = kid(t, i, K_STRING)
+            kind = if says_type(t, i) { R_REEXPORT_TYPE } else { R_REEXPORT }
+        } else {
+            let a = kid(t, i, K_ARGUMENTS)
+            if a == 0 { continue }
+            if n.kind == K_CALL_EXPRESSION {
+                if t.nodes[i + 1].kind != K_IMPORT { continue }
+                kind = if names_type(t, i) { R_TYPE } else { R_DYNAMIC }
+                s = argument(t, a, 0)
+            } else {
+                let c = kid(t, i, K_IDENTIFIER)
+                let b = argument(t, a, 1)
+                if c == 0 || b == 0 || t.src[t.nodes[c].start.to_u64()..t.nodes[c].end.to_u64()] != b"URL" { continue }
+                if !std.bytes.starts_with(t.src[t.nodes[b].start.to_u64()..t.nodes[b].end.to_u64()], b"import.meta") { continue }
+                s = argument(t, a, 0)
+                kind = R_URL
+            }
+        }
+        let start = (if kind == R_URL { t.nodes[s].start } else { n.start }).to_u64()
+        while at < start { if t.src[at] == '\n' { line += 1 }; at += 1 }
+        let spec: Option<str> = if s == 0 { .None } else { plain(t, s) }
+        if spec is .Some(x) { if kind != R_URL || is_module_path(x) {
+            let q = if n.kind == K_IMPORT_STATEMENT && kind == R_STATIC { kid(t, i, K_IMPORT_CLAUSE) } else { 0 }
+            if q != 0 { names_taken(t, q, out.refs.len().to_u32(), mut names) }
+            out.refs.push(Ref { spec: x.clone(), kind, line, idle: q != 0 })
+        } }
+        else if n.kind == K_CALL_EXPRESSION { out.opaque.push(line) }
+    }
+    find_idle(t, names, mut out.refs)
+    out
+}

@@ -4,7 +4,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, posix, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { ciMain } from '../ci/index.ts';
+import { ciMain, gitHeadOf } from '../ci/index.ts';
 import {
   applyHeld, DAEMON_POLICY, astGrepOwner, formatV2Finding as formatFinding, HELD_FILE, heldMain, type MovedIn, movedInProblem, oxOwner, runV2,
   tsconfigProblems, type V2Finding as Finding, validMovedIn,
@@ -159,7 +159,7 @@ ${runner}    timeout-minutes: 20
           path: .bedrock/node_modules
           key: bedrock-nm-\${{ runner.os }}-\${{ runner.arch }}-${ref}
       - if: steps.bedrock_store.outputs.hit != 'true' && steps.bedrock_cache.outputs.cache-hit != 'true'
-        run: cd .bedrock && npm ci --ignore-scripts && npm rebuild @ast-grep/cli
+        run: cd .bedrock && npm ci --ignore-scripts && npm rebuild @ast-grep/cli && node bin/siso-one-pass.ts fetch
       # Our own runner keeps it for the next check, before any code of this repo runs. Hosted runners cannot write there.
       # A full disk, or another check that was faster, only means this one keeps nothing. What nobody used for a day goes,
       # but never the four used last; so does half a copy that a cancelled check left behind.
@@ -373,6 +373,8 @@ function writeLocalKitRoot(dir: string, target: string): void {
 }
 /** HEAD of `dir` when it is its own git checkout (the launcher pins the same thing), else ''. */
 const gitHead = (dir: string): string => {
+  const read = gitHeadOf(dir); // from git's own files, so a stamp starts no process
+  if (read !== null && /^[0-9a-f]{40}$/.test(read)) return read;
   const top = spawnSync('git', ['-C', dir, 'rev-parse', '--show-toplevel'], { encoding: 'utf8' });
   if (top.status !== 0 || realpathSync(top.stdout.trim()) !== realpathSync(dir)) return '';
   const r = spawnSync('git', ['-C', dir, 'rev-parse', 'HEAD'], { encoding: 'utf8' });
@@ -421,8 +423,8 @@ export function init(dir: string, params: KitParams, opts: InitOptions = {}): st
   const portableBedrock = HOME_PATH_RE.test(bedrock) || isAbsolute(bedrock) ? portableKitRef(dir, bedrock) : bedrock;
   writeLock(dir, { kitVersion: kitVersion(), kitRoot: portableRoot, bedrock: portableBedrock, bedrockRef, params: stamp }, kit);
   writeLocalKitRoot(dir, KIT_ROOT);
-  const inside = spawnSync('git', ['-C', dir, 'rev-parse', '--is-inside-work-tree'], { encoding: 'utf8' });
-  if (opts.git !== false && inside.status !== 0) spawnSync('git', ['-C', dir, 'init', '-q', '-b', 'main'], { encoding: 'utf8' });
+  const inRepo = (): boolean => spawnSync('git', ['-C', dir, 'rev-parse', '--is-inside-work-tree'], { encoding: 'utf8' }).status === 0;
+  if (opts.git !== false && !inRepo()) spawnSync('git', ['-C', dir, 'init', '-q', '-b', 'main'], { encoding: 'utf8' });
   return [...kit, ...seeded].map((s) => s.path).concat(LOCK);
 }
 
