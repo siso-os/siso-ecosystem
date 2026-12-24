@@ -21,6 +21,7 @@ import { compare, loadBaseline, writeBaseline } from '../baseline.ts';
 import { check, type CheckResult } from '../engine.ts';
 import { isRecord } from '../../contract/contract.api.ts';
 import { applyHeld } from '../held.ts';
+import { readLaid } from '../laid.ts';
 import { formatText, toJson } from '../report.ts';
 import { isTier, tierBelow, trustTier } from '../tier.ts';
 import { runV2 } from '../v2/engine.ts';
@@ -42,10 +43,12 @@ function changedFilesOf(root: string, base: string): string[] {
   return [...tracked, ...list(['ls-files', '-o', '-z', '--exclude-standard'])];
 }
 
-/** The moved-in folders' held findings, out of both engines' results. */
+/** The findings on files a generator laid and the moved-in folders' held ones, out of both engines' results. */
 function takeHeld(root: string, checked: CheckResult, v2: readonly V2Finding[], part: boolean) {
   // siso-gates does not run the kit's own ast-grep rules, and a scoped run does not measure the whole repo.
-  const old = applyHeld(root, [...checked.findings, ...v2], { sees: (rule) => !rule.startsWith('ast-grep/'), part });
+  const laid = readLaid(root), { own, out } = laid.split([...checked.findings, ...v2]), laidLine = laid.line(out);
+  const held = applyHeld(root, own, { sees: (rule) => !rule.startsWith('ast-grep/'), part });
+  const old = { ...held, problems: [...laid.problems, ...held.problems], lines: [...held.lines, ...(laidLine ? [laidLine] : [])] };
   const open = new Set<unknown>(old.findings), regressions = checked.comparison.regressions.filter((f) => open.has(f));
   const r: CheckResult = { ...checked, findings: checked.findings.filter((f) => open.has(f)), comparison: { ...checked.comparison, regressions },
     exitCode: checked.write ? checked.exitCode : regressions.length ? 1 : 0 };
@@ -138,8 +141,8 @@ export async function main(argv: readonly string[]): Promise<number> {
     const inScope = <T extends { readonly file: string }>(fs: readonly T[]): readonly T[] => (scoped ? fs.filter(f => scoped.has(f.file)) : fs);
     appendRuleEvents(root, today, [...checked.findings, ...inScope(v2All)], inScope(result?.suppressed ?? []));
   }
-  // What is wrong with the held list stays out of the baseline: no other list may hold it.
-  const v2Errors = v2.filter((f) => f.severity === 'error' && f.gate !== 'held');
+  // What is wrong with the held or the laid list stays out of the baseline: no other list may hold it.
+  const v2Errors = v2.filter((f) => f.severity === 'error' && f.gate !== 'held' && f.gate !== 'laid');
   const v2Gates = v2Base === null ? [] : [...new Set([...v2Errors.map((f) => f.gate),
     ...Object.keys(loadBaseline(v2Base) ?? {}).filter((g) => g.startsWith('v2/'))])].toSorted();
   if (writeMode && v2Base !== null && withV2) {
