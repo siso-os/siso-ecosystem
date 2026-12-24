@@ -106,6 +106,7 @@ describe('siso-prove: the one prover', () => {
     for (const clean of [{ tree: 'another' }, { tree: null }, { node: 'v1.0.0' }, { runs: [] }, { runs: [other] }]) {
       const r = await prove(d, { clean });
       assert.deepEqual([r.status, verifierRuns(r.cmds)], [0, 2], JSON.stringify(clean));
+      assert.match(r.stdout, /^1 of 1 verifiers ran again, the mutation run's clean run does not count: /m);
     }
   });
   test('RED: green once and red once is unproven and not run again until green; a run that skipped a test is not green', async (t) => {
@@ -162,10 +163,11 @@ describe('siso-prove: the one prover', () => {
   });
   test('RED: a mutation run without a ledger, and a list of mistakes without any, prove nothing', async (t) => {
     const d = makeTmp(t); fixture(d);
+    const none = "1 of 1 verifiers ran again, the mutation run's clean run does not count: there is none\n";
     for (const ledger of ['it crashed', '{}', '{ "K": 1, "mutants": 2 }', '{ not JSON }']) {
       const r = await prove(d, { ledger });
       assert.equal(r.status, 1, ledger);
-      assert.equal(r.stdout, `UNPROVEN a.one: planted mutants not killed: M-1\n    mutants: exit 3\n    ${ledger}\n`);
+      assert.equal(r.stdout, `${none}UNPROVEN a.one: planted mutants not killed: M-1\n    mutants: exit 3\n    ${ledger}\n`);
     }
     for (const list of ['{}', '[]', 'not JSON']) {
       put(d, { 'mutants.json': list });

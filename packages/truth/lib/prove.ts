@@ -135,6 +135,11 @@ async function proveAll(argv: readonly string[], run: typeof runCmd, say: (line:
     const m = ids.length === 0 ? null : await run(`${cmd} --only ${ids.join(',')} --out - --json`, { cwd: repo, timeoutMs: 900_000 });
     const ledger = readLedger(m?.out ?? '');
     const again = verifiers.filter((c) => counted(c, ledger, tree) === null), rerun = new Map(await mapBounded(again, jobs, live));
+    if (m !== null && again.length > 0) {
+      const why = ledger.tree === undefined ? 'there is none' : ledger.tree !== tree ? 'the tree changed during the proofs'
+        : ledger.node !== process.version ? 'another node' : 'it did not run that command';
+      say(`${again.length} of ${verifiers.length} verifiers ran again, the mutation run's clean run does not count: ${why}`);
+    }
     return features.map((f) => {
       const mine = eligible.get(f.id) ?? [];
       const runs = [first.get(f.verifier), rerun.get(f.verifier) ?? counted(f.verifier, ledger, tree)].filter((r) => r !== undefined && r !== null);
