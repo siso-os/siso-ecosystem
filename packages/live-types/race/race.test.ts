@@ -13,8 +13,9 @@ const ROOT = fileURLToPath(new URL('../../..', import.meta.url)), HERE = join(RO
 const DOOR = join(ROOT, 'packages/live-types/race/door.ts'), RANDOM = join(ROOT, 'packages/live-types/race/random.ts');
 const MS = join(ROOT, `node_modules/@typescript/typescript-${process.platform}-${process.arch}/lib/tsc`);
 
+type Name = 'honest' | 'liar' | 'mixer';
 /** The tree, clean as it stands; each option the races take away shows as an error. */
-function world(t: TestContext, name: 'honest' | 'liar'): { program: string; tree: string } {
+function world(t: TestContext, name: Name): { program: string; tree: string } {
   const box = realpathSync(makeTmp(t, 'race')), tree = join(box, 'tree'), program = join(box, name);
   mkdirSync(tree);
   copyFileSync(join(HERE, 'fixtures/stand-in.cjs'), program);
@@ -52,7 +53,7 @@ export const last = all.toSorted();
   });
   return { program, tree };
 }
-const race = (script: string, t: TestContext, name: 'honest' | 'liar', ...more: string[]): Promise<Run> => {
+const race = (script: string, t: TestContext, name: Name, ...more: string[]): Promise<Run> => {
   const { program, tree } = world(t, name);
   return run(process.execPath, [script, program, tree, ...more], tree, { MS });
 };
@@ -87,7 +88,7 @@ ok  60 files at once: exit 2, 9 errors
 ok  and gone: exit 0, 0 errors
 ok  8 ask at once: exits 2 2 2 2 2 2 2 2
     running
-ok  another project meanwhile: exit 75 | live-types: in use
+ok  a folder without a project: exit 75 | live-types: no config
 ok  after it was killed: exit 0, 0 errors
 ok  it stops when told
 ok  5 ask at once with none running: 1 resident program
@@ -113,7 +114,7 @@ describe('the races', { concurrency: true }, () => {
   });
 
   test('random: the same seed makes the same edits; a right checker passes and one that leaves out an error does not', async (t) => {
-    const go = (name: 'honest' | 'liar'): Promise<Run> => race(RANDOM, t, name, '7', '12');
+    const go = (name: Name): Promise<Run> => race(RANDOM, t, name, '7', '12');
     const [right, wrong] = await Promise.all([go('honest'), go('liar')]);
     assert.equal(right.code, 0, right.out + right.err);
     assert.match(right.out, /^ready\n(?:\{"kind":"[^"]+","file":"[^"]+","errors":\d+,"same":true,"line":"done 1\.5 ms"\}\n){12}seed 7: /);
@@ -124,6 +125,48 @@ describe('the races', { concurrency: true }, () => {
     const broken = kinds(right).filter((k) => !k.endsWith(' 0')).length;
     assert.ok(broken > 2, String(broken));
     assert.equal([...wrong.out.matchAll(/"same":false,"line":"done 1\.5 ms","extra":\[\],"lost":\["/g)].length, broken);
+  });
+
+  /** A second worktree of the same repo, one commit behind: a function gives back something else. */
+  const twoTrees = async (t: TestContext, name: Name): Promise<{ program: string; tree: string; second: string }> => {
+    const { program, tree } = world(t, name), second = `${tree}-2`;
+    const git = async (...args: string[]): Promise<void> => {
+      const r = await run('git', ['-C', tree, '-c', 'user.name=race', '-c', 'user.email=race@localhost', ...args], tree);
+      assert.equal(r.code, 0, r.err);
+    };
+    await git('init', '-q');
+    await git('add', '.');
+    await git('commit', '-qm', 'one');
+    put(tree, { 'src/three.ts': "import { last } from './two.ts';\nexport const three: number = last.length;\n" });
+    await git('add', '.');
+    await git('commit', '-qm', 'two');
+    await git('worktree', 'add', '-q', '--detach', second, 'HEAD~1');
+    return { program, tree, second };
+  };
+
+  test('two trees: a right checker passes, and one that gives a tree the answer of the other does not', async (t) => {
+    const door = async (name: Name): Promise<Run> => {
+      const { program, tree, second } = await twoTrees(t, name);
+      return run(process.execPath, [DOOR, program, tree, second], tree, { MS });
+    };
+    const random = async (name: Name): Promise<Run> => {
+      const { program, tree, second } = await twoTrees(t, name);
+      return run(process.execPath, [RANDOM, program, `${tree},${second}`, '3', '25'], tree, { MS });
+    };
+    const [door1, door2, random1, random2] = await Promise.all([door('honest'), door('mixer'), random('honest'), random('mixer')]);
+    assert.equal(door1.code, 0, door1.out + door1.err);
+    assert.match(door1.out, /ok {2}the texts change places: tree 2: \d+ ms, exit 2, 1 errors\n/);
+    assert.match(door1.out, /ok {2}12 ask at once, half in each tree\n/);
+    assert.match(door1.out, /ok {2}a tree is removed while it is asked, and never gets the answer of tree 1/);
+    assert.equal(door2.code, 1);
+    assert.match(door2.out, /BAD the same path, other text: tree 2/);
+    assert.match(door2.out, /BAD 12 ask at once/);
+    assert.equal(random1.code, 0, random1.out + random1.err);
+    assert.match(random1.out, /"kind":"branch switch"/);
+    assert.match(random1.out, /"kind":"forgotten and asked again"/);
+    assert.match(random1.out, /, 0 different of \d+ answers from 2 trees; /);
+    assert.equal(random2.code, 1);
+    assert.match(random2.out, /"kind":"another tree changed its answer"/);
   });
 });
 

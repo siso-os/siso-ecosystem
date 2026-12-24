@@ -1,15 +1,17 @@
 // Random edits of a real tree, the live checker against Microsoft's compiler from zero after each: node random.ts <program> <tree> <seed> <edits>
 // About two edits in three break something. A row for each edit goes to stdout; the exit is 1 when any answer differed.
+// <tree> can be several, with commas: worktrees of one repo, all in one program. Then half of the edits go to the path that another tree just
+// changed, a tree also changes branch or is forgotten and asked again, and after each edit every other tree must still say what it said.
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import { compiler, CONFIG, errorsIn, needed, TYPES } from './race.api.ts';
+import { compiler, CONFIG, errorsIn, needed, run, TYPES } from './race.api.ts';
 
-const [program = '', tree = '', seed = '1', count = '20'] = process.argv.slice(2), MS = needed('MS');
+const [program = '', list = '', seed = '1', count = '20'] = process.argv.slice(2), MS = needed('MS'), trees = list.split(',');
 
 /** The program over stdin: `edit <file>...` and `errors`. */
 function live(): { line: () => Promise<string>; ask: (question: string) => Promise<string>; errors: () => Promise<string[]>; quit: () => void } {
-  const p = spawn(program, ['stdio', CONFIG, ...(TYPES ? [TYPES] : [])], { cwd: tree, stdio: ['pipe', 'pipe', 'inherit'] });
+  const p = spawn(program, ['stdio', CONFIG, ...(TYPES ? [TYPES] : [])], { cwd: trees[0], stdio: ['pipe', 'pipe', 'inherit'] });
   let have = Buffer.alloc(0), dead = false, wake = (): void => { /* nobody waits */ };
   p.stdout.on('data', (d: Buffer) => { have = Buffer.concat([have, d]); wake(); });
   p.on('exit', () => { dead = true; wake(); });
@@ -69,34 +71,41 @@ const KINDS: Readonly<Record<string, (text: string) => string>> = {
     (t.includes("from 'node:os'") ? t : `import { cpus as liveCpus } from 'node:os';\n${t}\nexport const liveCount: number = liveCpus().length;\n`),
   'syntax error': (t) => (rnd() < 0.3 ? change(t, /\);\n/g, () => ';\n') : t),
 };
-const NAMES = [...Object.keys(KINDS), 'file deleted', 'file created'];
-
 const checker = live();
-process.stdout.write(await checker.line());
-const own = (await compiler(MS, tree, ['--listFilesOnly'])).out.split('\n').map((f) => f.trim());
-const inTree = own.filter((f) => f.startsWith('/') && !f.includes('/node_modules/') && !f.includes('/.cache/')), top = `/${basename(tree)}/`;
-const files = inTree.map((f) => f.slice(f.indexOf(top) + top.length));
-const read = (f: string): string => readFileSync(join(tree, f), 'utf8');
-// Half of the edits go to files that many others import.
-const uses = new Map<string, number>();
-for (const f of files) {
-  for (const m of read(f).matchAll(/from '(\.[^']+)'/g)) {
-    const to = join(dirname(f), m[1] ?? '');
-    uses.set(to, (uses.get(to) ?? 0) + 1);
-  }
-}
-const hubs = files.filter((f) => (uses.get(f) ?? 0) >= 8);
+interface Edit { readonly file: string; readonly was: string | null; readonly to: string | null }
+interface Lane { readonly tree: string; files: readonly string[]; hubs: readonly string[]; readonly open: Map<string, string | null>; want: string }
+const read = (tree: string, f: string): string => readFileSync(join(tree, f), 'utf8');
 
+/** The files of the project, and those that many others import: half of the edits go there. */
+async function look(lane: Lane): Promise<void> {
+  const own = (await compiler(MS, lane.tree, ['--listFilesOnly'])).out.split('\n').map((f) => f.trim()), top = `/${basename(lane.tree)}/`;
+  const inTree = own.filter((f) => f.startsWith('/') && f.includes(top) && !f.includes('/node_modules/') && !f.includes('/.cache/'));
+  lane.files = inTree.map((f) => f.slice(f.indexOf(top) + top.length));
+  const uses = new Map<string, number>();
+  for (const f of lane.files) {
+    for (const m of read(lane.tree, f).matchAll(/from '(\.[^']+)'/g)) {
+      const to = join(dirname(f), m[1] ?? '');
+      uses.set(to, (uses.get(to) ?? 0) + 1);
+    }
+  }
+  lane.hubs = lane.files.filter((f) => (uses.get(f) ?? 0) >= 8);
+}
+let at: Lane | undefined, last = '';
+async function go(lane: Lane): Promise<string> {
+  const line = at === lane ? '' : await checker.ask(`at ${lane.tree}`);
+  at = lane;
+  return line;
+}
 /** `null` is a file that is not there. */
-async function put(f: string, text: string | null): Promise<string> {
-  if (text === null) rmSync(join(tree, f)); else writeFileSync(join(tree, f), text);
+async function put(lane: Lane, f: string, text: string | null): Promise<string> {
+  if (text === null) rmSync(join(lane.tree, f)); else writeFileSync(join(lane.tree, f), text);
+  await go(lane);
   return checker.ask(`edit ${f}`);
 }
-interface Edit { readonly file: string; readonly was: string | null; readonly to: string | null }
-function next(kind: string): Edit | null {
-  const file = pick(rnd() < 0.5 && hubs.length > 0 ? hubs : files);
+function next({ tree, files, hubs }: Lane, kind: string): Edit | null {
+  const file = trees.length > 1 && last !== '' && rnd() < 0.5 ? last : pick(rnd() < 0.5 && hubs.length > 0 ? hubs : files);
   if (file === undefined || !existsSync(join(tree, file))) return null;
-  const was = read(file);
+  const was = read(tree, file);
   if (kind === 'file deleted') return { file, was, to: null };
   if (kind === 'file created') {
     const name = pick([...was.matchAll(/export (?:const|function|class) (\w+)/g)])?.[1];
@@ -107,34 +116,93 @@ function next(kind: string): Edit | null {
   const to = KINDS[kind]?.(was) ?? was;
   return to === was ? null : { file, was, to };
 }
-
-const open = new Map<string, string | null>(), times: number[] = [];
-let done = 0, broken = 0, different = 0;
-const say = (row: Record<string, unknown>): void => { process.stdout.write(`${JSON.stringify(row)}\n`); };
-const undo = async (): Promise<void> => {
-  for (const [f, was] of open) await put(f, was);
-  open.clear();
-  const left = await checker.errors();
-  if (left.length > 0) { different += 1; say({ kind: 'after undo', left: left.slice(0, 5) }); }
+const git = async (tree: string, ...args: string[]): Promise<string> => {
+  const r = await run('git', ['-C', tree, ...args], tree);
+  if (r.code !== 0) throw new Error(`git ${args.join(' ')}: ${r.err}`);
+  return r.out.trim();
 };
-for (let tries = 0; done < Number(count) && tries < 5000; tries++) {
-  const kind = pick(NAMES) ?? '', edit = next(kind);
-  if (!edit) continue;
-  if (!open.has(edit.file)) open.set(edit.file, edit.was);
-  const line = (await put(edit.file, edit.to)).trim(), ms = Number(/ ([\d.]+) ms/.exec(line)?.[1]);
-  const mine = await checker.errors(), want = errorsIn((await compiler(MS, tree)).out);
+const SWITCH = 'branch switch', AGAIN = 'forgotten and asked again';
+const NAMES = [...Object.keys(KINDS), 'file deleted', 'file created', ...(trees.length > 1 ? [SWITCH, AGAIN] : [])];
+
+process.stdout.write(await checker.line());
+const lanes: Lane[] = trees.map((tree) => ({ tree, files: [], hubs: [], open: new Map(), want: '' })), times: number[] = [];
+let done = 0, broken = 0, different = 0, compared = 0;
+const say = (row: Record<string, unknown>): void => { process.stdout.write(`${JSON.stringify(row)}\n`); };
+/** Microsoft's answer for the lane, and ours for all of them. */
+async function compare(lane: Lane, row: Record<string, unknown>, text: string | null): Promise<void> {
+  await go(lane);
+  const mine = await checker.errors(), want = errorsIn((await compiler(MS, lane.tree)).out);
   const extra = mine.filter((e) => !want.includes(e)), lost = want.filter((e) => !mine.includes(e)), same = extra.length + lost.length === 0;
-  done += 1;
-  times.push(ms);
+  lane.want = want.join('\n');
+  compared += 1;
   if (want.length > 0) broken += 1;
   if (!same) different += 1;
-  const how = same ? {} : { extra: extra.slice(0, 6), lost: lost.slice(0, 6), text: edit.to };
-  say({ kind, file: edit.file, errors: want.length, same, line, ...how });
-  if (open.size >= 3 || rnd() < 0.5) await undo();
+  const how = same ? {} : { extra: extra.slice(0, 6), lost: lost.slice(0, 6), text };
+  const { line, ...head } = row;
+  say({ ...head, errors: want.length, same, line, ...how });
+  for (const other of lanes.filter((l) => l !== lane)) {
+    await go(other);
+    compared += 1;
+    if ((await checker.errors()).join('\n') !== other.want) { different += 1; say({ kind: 'another tree changed its answer', tree: basename(other.tree) }); }
+  }
 }
-await undo();
+for (const lane of lanes) {
+  await look(lane);
+  const line = (await go(lane)).trim();
+  if (lanes.length > 1) lane.want = (await checker.errors()).join('\n');
+  if (lanes.length > 1) say({ tree: basename(lane.tree), line });
+}
+if (lanes.length > 1) for (const lane of lanes) await compare(lane, { kind: 'as it is', line: basename(lane.tree) }, null);
+const heads = lanes.length > 1 ? await Promise.all(trees.map((tree) => git(tree, 'rev-parse', 'HEAD'))) : [];
+const clean = new Map(lanes.map((l) => [l, l.want]));
+const undo = async (lane: Lane): Promise<void> => {
+  for (const [f, was] of lane.open) await put(lane, f, was);
+  lane.open.clear();
+  await go(lane);
+  const left = (await checker.errors()).join('\n');
+  if (left !== clean.get(lane)) { different += 1; say({ kind: 'after undo', left: left.slice(0, 900) }); }
+  lane.want = left;
+};
+async function turn(lane: Lane, kind: string): Promise<boolean> {
+  if (kind === AGAIN) {
+    await go(lane);
+    await checker.ask(`drop ${lane.tree}`);
+    at = undefined;
+    await compare(lane, { kind, tree: basename(lane.tree), line: (await go(lane)).trim() }, null);
+    return true;
+  }
+  if (kind === SWITCH) {
+    await undo(lane);
+    const from = await git(lane.tree, 'rev-parse', 'HEAD'), to = pick([...new Set(heads)].filter((h) => h !== from));
+    if (to === undefined) return false;
+    await git(lane.tree, 'checkout', '-q', '--detach', to);
+    const files = (await git(lane.tree, 'diff', '--name-only', '--no-renames', from, to)).split('\n').filter((f) => /\.(?:[cm]?tsx?|json)$/.test(f));
+    const line = (await checker.ask(`edit ${files.join(' ')}`)).trim();
+    await look(lane);
+    await compare(lane, { kind, tree: basename(lane.tree), files: files.length, line }, null);
+    clean.set(lane, lane.want);
+    return true;
+  }
+  const edit = next(lane, kind);
+  if (!edit) return false;
+  if (!lane.open.has(edit.file)) lane.open.set(edit.file, edit.was);
+  last = edit.file;
+  const line = (await put(lane, edit.file, edit.to)).trim();
+  times.push(Number(/ ([\d.]+) ms/.exec(line)?.[1]));
+  await compare(lane, { kind, ...(lanes.length > 1 ? { tree: basename(lane.tree) } : {}), file: edit.file, line }, edit.to);
+  if (lane.open.size >= 3 || rnd() < 0.5) await undo(lane);
+  return true;
+}
+for (let tries = 0; done < Number(count) && tries < 5000; tries++) {
+  const always = lanes.length > 1 ? { 5: SWITCH, 10: AGAIN }[tries % 15] : undefined;
+  const kind = always ?? pick(NAMES) ?? '', lane = lanes.length > 1 ? pick(lanes) : lanes[0];
+  if (lane && await turn(lane, kind)) done += 1;
+}
+for (const lane of lanes) await undo(lane);
 checker.quit();
 const sorted = times.toSorted((a, b) => a - b);
-const at = (part: number): string => String(sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * part))]);
-process.stdout.write(`seed ${seed}: ${done} edits, ${broken} with errors, ${different} different; median ${at(0.5)} ms, p90 ${at(0.9)}, slowest ${at(1)}\n`);
+const part = (p: number): string => String(sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))]);
+const all = lanes.length > 1 ? ` of ${compared} answers from ${lanes.length} trees` : '';
+process.stdout.write(`seed ${seed}: ${done} edits, ${broken} with errors, ${different} different${all}; `
+  + `median ${part(0.5)} ms, p90 ${part(0.9)}, slowest ${part(1)}\n`);
 process.exitCode = different > 0 || done < Number(count) ? 1 : 0;

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Stands in for the resident checker in race.test.ts: the same command, and Microsoft's compiler does the checking.
-// Named `liar` it leaves out the last error; that is the mistake the races are there to find.
+// Named `liar` it leaves out the last error, and named `mixer` it answers for every tree with the errors of the first one. Those are the
+// mistakes the races are there to find.
 const { spawn, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const { basename, join } = require('node:path');
@@ -20,7 +21,7 @@ function end() {
   fs.rmSync(at('one'), { force: true });
   if (one) process.kill(one.pid);
 }
-function errors(config) {
+function errors(config, cwd = process.cwd()) {
   const r = spawnSync(fs.readFileSync(join(__dirname, 'tsc'), 'utf8'), ['--noEmit', '--pretty', 'false', '-p', config], { cwd, encoding: 'utf8' });
   const lines = r.stdout.split('\n').filter(Boolean);
   if (basename(__filename) === 'liar') lines.pop();
@@ -41,27 +42,30 @@ function check() {
     fs.closeSync(lock);
     fs.rmSync(at('lock'));
   }
-  if (resident().cwd !== cwd) no('in use');
-  const config = args[args.indexOf('-p') + 1], text = fs.readFileSync(join(cwd, config), 'utf8');
+  const config = args[args.indexOf('-p') + 1];
+  if (!fs.existsSync(join(cwd, config))) no('no config');
+  const text = fs.readFileSync(join(cwd, config), 'utf8');
   try { JSON.parse(text); } catch { no('the config has errors'); }
   if (/isolatedDeclarations|noSuchOption/.test(text)) no('the config');
-  const out = errors(config);
+  const out = errors(config, basename(__filename) === 'mixer' ? resident().cwd : cwd);
   if (process.env.LIVE_MAX_MB) { fs.writeFileSync(at('too-big'), ''); end(); }
   if (process.env.LIVE_IDLE_MIN === '0') end();
   process.stdout.write(out);
   process.exitCode = out ? 2 : 0;
 }
 function stdio() {
+  let tree = cwd;
   process.stdout.write('ready\n');
   require('node:readline').createInterface({ input: process.stdin }).on('line', (q) => {
     if (q === 'quit') process.exit(0);
+    if (q.startsWith('at ') && basename(__filename) !== 'mixer') tree = q.slice(3);
     if (q !== 'errors') { process.stdout.write('done 1.5 ms\n'); return; }
-    const out = errors(args[0]);
+    const out = errors(args[0], tree);
     process.stdout.write(`errors ${Buffer.byteLength(out)}\n${out}`);
   });
 }
 // It ends by itself when a race broke off and left it.
-if (verb === 'serve') { setInterval(() => { if (!fs.existsSync(home)) process.exit(); }, 500); setTimeout(() => process.exit(), 60_000); }
+if (verb === 'serve') { setInterval(() => { if (!fs.existsSync(home)) process.exit(); }, 500); setTimeout(() => process.exit(), 600_000); }
 else if (verb === 'check') check();
 else if (verb === 'stdio') stdio();
 else if (verb === 'stop') end();
