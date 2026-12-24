@@ -31,6 +31,9 @@ test('what no one can ask again keeps a run from being skipped, whoever looks at
   // Each of these was skipped while it was red, until the recorder saw it. The command, and the reason it must give; none: it is kept.
   const js = (code: string): string[] => { const f = join(dir, `${String(++n)}.cjs`); writeFileSync(f, code); return [process.execPath, f]; };
   let n = 0;
+  const testFile = join(dir, 'one.test.cjs');
+  writeFileSync(testFile, "require('node:test').test('a', () => {});");
+  writeFileSync(join(dir, 'number.sh'), '[ $PPID -gt 1 ]\n');
   const cases: readonly (readonly [string[], string])[] = [
     [js('Date.now()'), 'reads the clock in node'],
     [js("new (require('worker_threads').Worker)('Date.now()', { eval: true })"), 'reads the clock in node'],
@@ -39,6 +42,18 @@ test('what no one can ask again keeps a run from being skipped, whoever looks at
     [js("const fs = require('fs'); fs.fstatSync(fs.openSync(__filename)).mtimeMs"), 'reads the clock in node (times of an open file)'],
     [js("require('fs').promises.open(__filename).then(async (f) => { (await f.stat()).mtimeMs; await f.close(); })"),
       'reads the clock in node (times of an open file)'],
+    [js("new (require('worker_threads').Worker)('Math.random()', { eval: true })"), 'reads the random in node (Math.random)'],
+    [js("new (require('worker_threads').Worker)('Math.random()', { eval: true, env: {} })"), 'reads the random in node (a worker)'],
+    [js("const vm = require('vm'); vm.runInContext('Math.random()', vm.createContext())"), 'reads the random in node (Math.random)'],
+    [js("require('vm').runInNewContext('Math.random()')"), 'reads the random in node (another realm)'],
+    [js("require('os').uptime()"), 'reads the clock in node (of the machine)'],
+    [js("const vm = require('vm'); vm.runInContext('1', vm.createContext())"), ''],
+    [[process.execPath, '--test', testFile], ''],
+    [js('process.pid'), 'reads the process number in node'],
+    [['sh', '-c', '[ $$ -gt 1 ]'], 'reads the process number in sh'],
+    [['sh', join(dir, 'number.sh')], 'reads the process number in sh'],
+    [['sh', '-c', '[ 1 -gt 0 ]'], ''],
+    [js("process.emitWarning('a word')"), ''],
     [js('Math.random()'), 'reads the random in node (Math.random)'],
     [js("require('crypto').randomInt(3)"), 'reads the random in node (crypto)'],
     [js("require('crypto').getRandomValues(new Uint8Array(1))"), 'reads the random in node (crypto)'],
