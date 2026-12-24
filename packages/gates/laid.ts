@@ -6,10 +6,10 @@
 // A file is laid only while its list is the pinned one and its own bytes have the listed hash: one changed byte, or a path put on the
 // list by hand, and it is judged like any other. Of the root of the repo only source files count, and nothing in a dot folder: the rest
 // there is what the kit writes and what decides about the checks.
-import { spawnSync } from 'node:child_process';
-import { existsSync, lstatSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, posix } from 'node:path';
+import { join, posix, relative, sep } from 'node:path';
 import { field, isRecord, parseJson, readJsonOrNull, sha256, strings } from '../contract/contract.api.ts';
 import type { Finding as AnyFinding } from './types.ts';
 import { globTest } from './v2/source.ts';
@@ -120,6 +120,31 @@ export function readLaid(repo: string): Laid {
   };
 }
 
+/** The id git gives a folder with this content, whether or not it is in git: a generator is handed out as an archive too. */
+function treeOf(folder: string): string {
+  const own = mkdtempSync(join(tmpdir(), 'siso-tree-')); // git's index for this one question; nothing in the folder is touched
+  const git = (input: string, ...args: string[]): string => execFileSync('git', args,
+    { cwd: folder, input, encoding: 'utf8', env: { ...process.env, GIT_DIR: own, GIT_WORK_TREE: folder }, maxBuffer: 64 * 1024 * 1024 }).trim();
+  try {
+    git('', 'init', '-q');
+    const all = readdirSync(folder, { recursive: true, withFileTypes: true }).filter((f) => !f.isDirectory())
+      .map((f) => ({ link: f.isSymbolicLink(), path: relative(folder, join(f.parentPath, f.name)).split(sep).join('/') })).filter((f) => !f.path.startsWith('.git/'));
+    const files = all.filter((f) => !f.link).map((f) => f.path), ids = git(`${files.join('\n')}\n`, 'hash-object', '--no-filters', '--stdin-paths').split('\n');
+    const rows = [...files.map((f, i) => `${lstatSync(join(folder, f)).mode & 0o100 ? '100755' : '100644'} ${ids[i] ?? ''}\t${f}`),
+      ...all.filter((f) => f.link).map((f) => `120000 ${git(readlinkSync(join(folder, f.path)), 'hash-object', '--stdin')}\t${f.path}`)];
+    git(`${rows.join('\n')}\n`, 'update-index', '--add', '--index-info');
+    return git('', 'write-tree', '--missing-ok');
+  } finally { rmSync(own, { recursive: true, force: true }); }
+}
+/** The version a generator's folder really is. In a clean checkout git knows it, whatever ignored files lie about. */
+function versionIn(folder: string): string {
+  const git = (...args: string[]): string | null => {
+    const r = spawnSync('git', ['-C', folder, ...args], { encoding: 'utf8' });
+    return r.status === 0 ? r.stdout.trim() : null;
+  };
+  return (git('status', '--porcelain', '--', '.') === '' ? git('rev-parse', '-q', '--verify', 'HEAD:./') : null) ?? treeOf(folder);
+}
+
 /** Lay the same version again with the generator itself, and pin the repo's list only if every entry on it comes out the same. */
 export function provenLaid(repo: string, generator: string): LaidPin | string {
   const g = generators().find((x) => existsSync(join(repo, x.list)));
@@ -127,15 +152,16 @@ export function provenLaid(repo: string, generator: string): LaidPin | string {
   const mine = readList(repo, g), make = join(generator, g.make);
   if (typeof mine === 'string') return mine;
   if (!existsSync(make)) return `${make} is not there: --generator is the folder of ${g.by} that holds ${g.make}`;
-  // A generator with edits of its own still calls itself by the version of its last commit.
-  const git = spawnSync('git', ['-C', generator, 'status', '--porcelain', '--', '.'], { encoding: 'utf8' });
-  if (git.status !== 0 || git.stdout !== '') return `${generator} is no clean git checkout, so nothing shows which version it really is`;
+  // What the folder holds decides, not what it calls itself: one with a file edited by hand is another version.
+  const is = versionIn(generator);
+  if (!/^[0-9a-f]{12,40}$/.test(mine.version) || !is.startsWith(mine.version)) {
+    return `this repo is on ${g.by} ${mine.version} and ${generator} is ${is.slice(0, 16)}: get that version, or update the repo with this one first`;
+  }
   const beside = mkdtempSync(join(tmpdir(), 'siso-laid-')), app = join(beside, 'app');
   try {
     const r = spawnSync(process.execPath, [make, app, ...g.args], { encoding: 'utf8', timeout: 120_000, maxBuffer: 64 * 1024 * 1024 });
     const fresh = r.status === 0 ? readList(app, g) : `${g.make} failed: ${r.stderr.trim().split('\n')[0] ?? ''}`;
     if (typeof fresh === 'string') return fresh;
-    if (fresh.version !== mine.version) return `this repo is on ${g.by} ${mine.version} and that folder lays ${fresh.version}: check that version out there, or update the repo with it first`;
     const wrong = [...mine.entries].filter(([path, hash]) => fresh.entries.get(path) !== hash).map(([path]) => path);
     if (wrong.length) return `${g.by} ${mine.version} does not lay ${wrong.slice(0, 5).join(', ')}${wrong.length > 5 ? ` and ${wrong.length - 5} more` : ''} like that: restore ${g.list}`;
     return pinOf(g, mine);

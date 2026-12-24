@@ -2,7 +2,7 @@
 //   TZ=UTC node --test packages/kit/laid.test.ts
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { chmodSync, cpSync, readFileSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { field, isRecord, parseJson, sha256 } from '../contract/contract.api.ts';
@@ -16,21 +16,23 @@ const loose = 'export const first = (xs: string[]): string => xs[0]!;\n';
 const params = { name: 'laid', role: 'client', liveHosts: [HOST], trunks: ['main'], owners: [] } as const;
 const git = (dir: string, ...args: string[]): string => execFileSync('git',
   ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', '-C', dir, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-const MAKE = `import { createHash } from 'node:crypto';
+const MAKE = `import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { cpSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 const from = new URL('../../lay/', import.meta.url), app = process.argv[2];
 cpSync(from, app, { recursive: true });
 const files = Object.fromEntries(readdirSync(app, { recursive: true, withFileTypes: true }).filter((f) => f.isFile())
   .map((f) => f.parentPath + '/' + f.name).map((f) => [f.slice(app.length + 1), createHash('sha256').update(readFileSync(f)).digest('hex').slice(0, 24)]));
-writeFileSync(app + '/${LIST}', JSON.stringify({ name: 'x', kit: readFileSync(new URL('../../VERSION', import.meta.url), 'utf8'), files }));
+writeFileSync(app + '/${LIST}', JSON.stringify({ name: 'x', kit: process.env.KIT_IS ?? execFileSync('git', ['-C', from.pathname, 'rev-parse', '--short=16', 'HEAD:'], { encoding: 'utf8' }).trim(), files }));
 `;
+const commit = (dir: string): void => { git(dir, 'add', '.'); git(dir, 'commit', '-qm', 'next'); };
+const version = (generator: string): string => git(generator, 'rev-parse', '--short=16', 'HEAD:');
 /** A generator in a git checkout of its own, and the app it made with the kit put in. */
 function made(t: TestContext, lay: Record<string, string> = {}): { dir: string; generator: string } {
   const generator = makeTmp(t, 'laid-gen'), dir = join(makeTmp(t, 'laid'), 'app');
-  put(generator, { 'bos/bin/new-os.mjs': MAKE, VERSION: 'v1', [`lay/${LAID}`]: loose, 'lay/vite.config.js': 'export default {};\n', ...lay });
+  put(generator, { 'bos/bin/new-os.mjs': MAKE, [`lay/${LAID}`]: loose, 'lay/vite.config.js': 'export default {};\n', ...lay });
   git(generator, 'init', '-q');
-  git(generator, 'add', '.');
-  git(generator, 'commit', '-qm', 'v1');
+  commit(generator);
   execFileSync(process.execPath, [join(generator, 'bos/bin/new-os.mjs'), dir]);
   init(dir, params);
   return { dir, generator };
@@ -58,7 +60,7 @@ test('a fresh app with a first block of its own is green everywhere, and one lin
   const r = await doctorReport(dir);
   assert.deepEqual(r.findings, []);
   assert.ok(r.notOurs.some((f) => f.rule === 'types/non-null' && f.file === LAID));
-  assert.match(r.laid.line(r.notOurs), /^not ours: \d+ finding\(s\) left out, on what Business OS v1 laid here and nobody changed: 2 files$/);
+  assert.match(r.laid.line(r.notOurs), /^not ours: \d+ finding\(s\) left out, on what Business OS [0-9a-f]{16} laid here and nobody changed: 2 files$/);
   const v = await verify(dir, { noTypecheck: true, noTest: true });
   assert.deepEqual([v.ok, v.lint, v.findings], [true, true, []]);
   const cli = runTs('packages/gates/bin/siso-gates.ts', ['--repo', dir, '--fail-below', 'T3']);
@@ -108,8 +110,8 @@ test('a path put on the list by hand is red, also when the version on the list g
   put(dir, { 'src/mine.ts': loose });
   listed(dir, 'src/mine.ts');
   assert.deepEqual((await doctorReport(dir)).findings.map((f) => [f.file, f.rule]), [[LIST, 'laid/not-the-pinned-list']]);
-  assert.match(readLaid(dir).problems[0]?.message ?? '', /v1 with 2 files, now v1 with 3/);
-  listed(dir, 'src/mine.ts', { kit: 'v2' });
+  assert.match(readLaid(dir).problems[0]?.message ?? '', / with 2 files, now [0-9a-f]{16} with 3/);
+  listed(dir, 'src/mine.ts', { kit: '0123456789abcdef' });
   assert.deepEqual(problems(dir), ['laid/not-the-pinned-list']);
   sync(dir);
   assert.deepEqual(problems(dir), ['laid/not-the-pinned-list'], 'a sync of the kit pins no list');
@@ -136,32 +138,47 @@ test('a list counts only while kit.lock pins it, and never for the kit\'s own fi
 test('a hash too short to name one file is refused', (t) => {
   const { dir } = made(t), files = field(read(dir, LIST), 'files');
   assert.ok(isRecord(files));
-  put(dir, { [LIST]: { kit: 'v1', files: { ...files, [LAID]: '' } } });
+  put(dir, { [LIST]: { kit: '0123456789abcdef', files: { ...files, [LAID]: '' } } });
   assert.match(readLaid(dir).problems[0]?.message ?? '', /24 or more hex letters/);
 });
 
 test('after an update the generator is run again, and only a list it lays itself is pinned', (t) => {
-  const { dir, generator } = made(t), pin = (): unknown => field(field(field(read(dir, 'kit.lock'), 'params'), 'laid'), 'version');
-  put(generator, { VERSION: 'v2', 'lay/src/new.ts': loose });
-  put(dir, { 'src/new.ts': loose });
-  listed(dir, 'src/new.ts', { kit: 'v2' });
-  assert.match(laid(dir, generator).stdout, /refused: .* is no clean git checkout/);
-  git(generator, 'add', '.');
-  git(generator, 'commit', '-qm', 'v2');
-  put(dir, { 'src/mine.ts': loose });
+  const { dir, generator } = made(t), was = version(generator);
+  const pin = (): unknown => field(field(field(read(dir, 'kit.lock'), 'params'), 'laid'), 'version');
+  put(generator, { 'lay/src/new.ts': loose });
+  commit(generator);
+  const next = version(generator);
+  put(dir, { 'src/new.ts': loose, 'src/mine.ts': loose });
+  listed(dir, 'src/new.ts', { kit: next });
   const honest = readFileSync(join(dir, LIST), 'utf8');
   listed(dir, 'src/mine.ts');
   const forged = laid(dir, generator);
-  assert.deepEqual([forged.status, pin()], [1, 'v1']);
-  assert.match(forged.stdout, /refused: Business OS v2 does not lay src\/mine\.ts like that/);
+  assert.deepEqual([forged.status, pin()], [1, was]);
+  assert.match(forged.stdout, /refused: Business OS [0-9a-f]{16} does not lay src\/mine\.ts like that/);
   put(dir, { [LIST]: honest });
   assert.deepEqual(problems(dir), ['laid/not-the-pinned-list']);
   const ok = laid(dir, generator);
   assert.equal(ok.status, 0, ok.stdout + ok.stderr);
-  assert.deepEqual([pin(), problems(dir), kept(dir, 'src/new.ts'), kept(dir, 'src/mine.ts')], ['v2', [], false, true]);
-  put(dir, { [LIST]: { ...read(dir, LIST), kit: 'v3' } });
+  assert.deepEqual([pin(), problems(dir), kept(dir, 'src/new.ts'), kept(dir, 'src/mine.ts')], [next, [], false, true]);
+  put(dir, { [LIST]: { ...read(dir, LIST), kit: was } });
   assert.deepEqual(problems(dir), ['laid/not-the-pinned-list'], 'the version alone');
-  assert.match(laid(dir, generator).stdout, /refused: this repo is on Business OS v3 and that folder lays v2/);
+  assert.match(laid(dir, generator).stdout, new RegExp(`refused: this repo is on Business OS ${was} and .* is ${next}: get that version`));
   assert.match(laid(dir, join(generator, 'lay')).stdout, /refused: .*new-os\.mjs is not there/);
   assert.equal(runTs('bin/siso-kit.ts', ['laid', dir]).status, 2);
+});
+
+test('a generator is known by what its folder holds: handed out without git it still proves a list, and edited by hand it does not', (t) => {
+  const { dir, generator } = made(t), copy = join(makeTmp(t, 'laid-copy'), 'kit');
+  chmodSync(join(generator, 'bos/bin/new-os.mjs'), 0o755);
+  symlinkSync('bos/bin', join(generator, 'tools'));
+  commit(generator);
+  const is = version(generator);
+  put(dir, { [LIST]: { ...read(dir, LIST), kit: is } });
+  cpSync(generator, copy, { recursive: true, verbatimSymlinks: true, filter: (from) => !from.endsWith('.git') });
+  const ok = runTs('bin/siso-kit.ts', ['laid', dir, '--generator', copy], { env: { KIT_IS: is } });
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+  for (const at of [generator, copy]) {
+    put(at, { 'lay/src/mine.ts': loose });
+    assert.match(runTs('bin/siso-kit.ts', ['laid', dir, '--generator', at], { env: { KIT_IS: is } }).stdout, /refused: this repo is on .* and .* is [0-9a-f]{16}: get/, at);
+  }
 });
