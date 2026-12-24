@@ -72,10 +72,10 @@ export async function scan(root: string, options: ScanOptions): Promise<ScanResu
       moneySuspects: f.moneySuspects ?? NONE, roleChecks: f.roleChecks ?? NONE, secretsSuspects: f.secretsSuspects ?? NONE,
       ambient: f.ambient ?? NONE, claimHits: f.claims ? claimHits(text, spec, f.claims) : NONE, links: f.links ?? NONE, ...(keep ? { text } : {}) });
   }
-  files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  const sorted = files.toSorted((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   const t2 = performance.now();
   return {
-    root, listed, files, byPath: new Map(files.map((f) => [f.path, f])), resolve, packages, entries, errors,
+    root, listed, files: sorted, byPath: new Map(sorted.map((f) => [f.path, f])), resolve, packages, entries, errors,
     timings: { walkMs: Math.round(t1 - t0), extractMs: Math.round(t2 - t1), totalMs: Math.round(t2 - t0) },
   };
 }

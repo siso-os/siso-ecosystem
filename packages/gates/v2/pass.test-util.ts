@@ -6,11 +6,11 @@ import { passFiles, type FilePass, type FilePassInput } from './file-pass.ts';
 import { buildGraphFromFacts, type Graph } from './layer-order.ts';
 import { astGrepRules } from './lint-owners.ts';
 
-export async function withFiles<T>(files: Readonly<Record<string, string>>, use: (repo: string) => Promise<T>): Promise<T> {
+export async function withFiles<T>(files: Readonly<Record<string, string>>, then: (repo: string) => Promise<T>): Promise<T> {
   const repo = mkdtempSync(join(tmpdir(), 'gates-files-'));
   try {
     for (const [f, text] of Object.entries(files)) { mkdirSync(dirname(join(repo, f)), { recursive: true }); writeFileSync(join(repo, f), text); }
-    return await use(repo);
+    return await then(repo);
   } finally { rmSync(repo, { recursive: true, force: true }); }
 }
 export const passOver = (files: Readonly<Record<string, string>>, more: Partial<FilePassInput> = {}): Promise<FilePass> =>

@@ -45,7 +45,7 @@ function asksOf({ files, layers, liveHosts, also }: FilePassInput): Ask[] {
 }
 function graphOf(text: () => string, file: string, s: Said): FileGraphFacts {
   const imports: RawImport[] = (s.takes ?? []).map(([spec, line, names, star, typeOnly]) => ({ spec, line, names, star, typeOnly }));
-  if (s.hooks) imports.push(...hookImports(text(), lexJs(text(), /x$/.test(file)).code));
+  if (s.hooks) imports.push(...hookImports(text(), lexJs(text(), file.endsWith('x')).code));
   return { imports, exports: s.gives ?? [] };
 }
 function analysisOf(inp: FilePassInput, file: string, s: Said): FileAnalysis {
