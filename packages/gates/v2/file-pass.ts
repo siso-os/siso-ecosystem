@@ -2,10 +2,11 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { lexJs, lintText, NO_WORDS, pass, type Ask, type Said } from '../../scan/scan.api.ts';
-import type { Reader, ScanSpec } from '../../scan/index.ts';
+import type { Reader } from '../../scan/index.ts';
 import { CONFIG_FILE } from './config-v2.ts';
 import { scanExemptions, type Exemption } from './exemptions.ts';
 import { FIXES } from './expanded-rules.ts';
+import type { Scan } from './kept-scan.ts';
 import { hookImports, layerOf, type FileGraphFacts, type Layers, type RawImport } from './layer-order.ts';
 import { ruleFolder } from './rule-folder.ts';
 import { globTest } from './source.ts';
@@ -66,7 +67,6 @@ function analysisOf(inp: FilePassInput, file: string, s: Said): FileAnalysis {
     graph: CODE.test(file) ? graphOf(text, file, s) : null, lexJsLine: s.lexer ?? 0 };
 }
 
-type Scan = { readonly asks: readonly Ask[]; readonly spec: ScanSpec };
 /** Joins the v1 scan, which gets `read`, to the pass over the files of v2: that waits for the questions and gives the answers. */
 export interface Together {
   readonly read: Reader; readonly asked: Promise<Scan | null>; readonly give: (said: Promise<ReadonlyMap<string, Said>>) => void;
@@ -81,6 +81,7 @@ export function together(): Together {
 const tell = (line: string): void => { process.stderr.write(`${line}\n`); };
 /** One run for all of them. Rules it may not know all of are left to ast-grep, for every file, and a line says so. */
 async function answers(inp: FilePassInput, asks: readonly Ask[]): Promise<ReadonlyMap<string, Said>> {
+  if (asks.length === 0) return new Map();
   const base = { root: inp.repo, asks, spec: inp.also?.spec ?? NO_WORDS, hosts: inp.liveHosts }, folder = ruleFolder(inp.ruleDirs);
   const without = async (why: string): Promise<ReadonlyMap<string, Said>> => {
     const said = await pass(base);

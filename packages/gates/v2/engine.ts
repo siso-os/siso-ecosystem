@@ -12,6 +12,7 @@ import { passFiles, together, type Together } from './file-pass.ts';
 import {
   buildGraphFromFacts, cycleFindings, deadExportFindings, layerFindings, loadedFrom, readLayers, trackedIgnoredFindings, type FileGraphFacts, type Graph,
 } from './layer-order.ts';
+import { keptScan } from './kept-scan.ts';
 import { astGrepOwner, astGrepRules, lintOwnersSplit } from './lint-owners.ts';
 import { openPacks } from './packs.ts';
 import { appendRuleEvents } from './rule-events.ts';
@@ -106,7 +107,7 @@ export async function runV2(opts: V2Options): Promise<V2Result> {
   const bypass = opts.noCache || env['SISO_GATES_NO_CACHE'] === '1' || env['SISO_DOCTOR_NO_CACHE'] === '1';
   const dir = bypass || !src.files.length ? null : cachePathOf(repo, env, JSON.stringify([cfg.liveHosts, layers]));
   const merged = new Map<string, CachedFile>(), dirty: string[] = [], before = new Map<string, string>();
-  const cache = dir ? { contents: openContents(dir, repo), packs: openPacks(dir) } : null, learned = new Map<string, CachedFile>();
+  const cache = dir ? { contents: openContents(dir, repo), packs: openPacks(dir) } : null, learned = new Map<string, unknown>();
   for (const f of src.files) {
     if (cache) {
       const content = cache.contents.of(f), kept = (day?: string): CachedFile | null => asEntry(cache.packs.get(entryKey(f, ignored.has(f), content, day)));
@@ -118,8 +119,11 @@ export async function runV2(opts: V2Options): Promise<V2Result> {
   }
   // v1 also reads Git tracking, ignored lock files and fixture commands outside the selected source set.
   const run = opts.together ?? together();
-  const perFile = run.asked.then((scan) => passFiles({ repo, files: dirty, today: opts.today, liveHosts: cfg.liveHosts, layers,
-    ruleDirs: astGrepRules.dirs, also: scan }));
+  const keeping = run.asked.then((scan) => (scan && cache ? keptScan(scan, cache.packs.get, cache.contents.of) : null));
+  const perFile = Promise.all([run.asked, keeping]).then(async ([scan, known]) => {
+    const p = await passFiles({ repo, files: dirty, today: opts.today, liveHosts: cfg.liveHosts, layers, ruleDirs: astGrepRules.dirs, also: known?.scan ?? scan });
+    return known ? { ...p, said: known.all(p.said), learned: known.learned(p.said) } : { ...p, learned: new Map<string, unknown>() };
+  });
   run.give(perFile.then((p) => p.said));
   const v1Task: Promise<readonly Finding[]> = opts.v1 === false ? Promise.resolve([])
     : runGates(repo, parseConfig(disableMarkers(cfg.v1), CONFIG_FILE), {
@@ -138,6 +142,7 @@ export async function runV2(opts: V2Options): Promise<V2Result> {
       learned.set(entryKey(a.file, ignored.has(a.file), content, sameEveryDay(file) ? undefined : opts.today), file);
     }
   }
+  for (const [key, answer] of analysed.learned) learned.set(key, answer);
   cache?.packs.add(learned); cache?.contents.save();
   if (dir && learned.size) tidy(dir);
   const jsFindings: Finding[] = [], exemptions: Exemption[] = [], exemptionFindings: Finding[] = [], ownerFindings: Finding[] = [];
