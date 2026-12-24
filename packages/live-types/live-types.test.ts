@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { askLive, liveBinary, makePin, sameAsPinned, sourceHash } from './index.ts';
+import type { Ways } from './index.ts';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 const box = mkdtempSync(join(tmpdir(), 'live-types-'));
@@ -47,7 +48,7 @@ test('it is fetched once, and again when somebody changed it', async () => {
 
 test('a swapped program, a changed source, another machine and no network are reasons', async () => {
   const ways = pinned('refused', 'exit 0');
-  const why = async (more: object): Promise<string> => { const got = await liveBinary({ ...ways, ...more }); return 'why' in got ? got.why : 'used'; };
+  const why = async (more: Ways): Promise<string> => { const got = await liveBinary({ ...ways, ...more }); return 'why' in got ? got.why : 'used'; };
   assert.equal(await why({ get: () => Promise.resolve(Buffer.from('swapped')) }), 'the program in the release is not the pinned one');
   assert.equal(await why({ machine: 'toaster' }), 'there is no build for toaster');
   assert.equal(await why({ get: () => Promise.reject(new Error('HTTP 404')) }), 'its program could not be fetched (HTTP 404)');

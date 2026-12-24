@@ -110,7 +110,7 @@ function next(kind: string): Edit | null {
 
 const open = new Map<string, string | null>(), times: number[] = [];
 let done = 0, broken = 0, different = 0;
-const say = (row: object): void => { process.stdout.write(`${JSON.stringify(row)}\n`); };
+const say = (row: Record<string, unknown>): void => { process.stdout.write(`${JSON.stringify(row)}\n`); };
 const undo = async (): Promise<void> => {
   for (const [f, was] of open) await put(f, was);
   open.clear();

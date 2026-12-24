@@ -19,9 +19,10 @@ jobs:
           - { on: ubuntu-24.04-arm, machine: linux-arm64, target: aarch64-unknown-linux-musl }
           - { on: macos-15, machine: darwin-arm64, target: aarch64-apple-darwin }
     runs-on: ${{ matrix.on }}
-    timeout-minutes: 45
+    timeout-minutes: 30
     env:
       TZ: UTC
+      NODE_COMPILE_CACHE: /tmp/siso-node-compile-cache
       RUSTUP_TOOLCHAIN: 1.95.0
       MACHINE: ${{ matrix.machine }}
       TARGET: ${{ matrix.target }}
