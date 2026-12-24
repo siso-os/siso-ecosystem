@@ -32,6 +32,13 @@ What was seen, a line each. A path is relative to the root, or absolute:
 - `there yes <path>` or `there no <path>`; a dangling link is there
 - `names <sha256> <path>`: the sha256 of the lines `f name`, `d name`, `l name` or `o name` (file, folder, link, other), sorted by bytes
 
+## Who imports whom
+
+`live graph [folder] [--skip=<folder names>] [--unnamed=<folder names>]` gives the module graph of any repo as one line of JSON: every
+import, export-from, `import()` and `new URL('./x.ts', import.meta.url)` of its `.ts`, `.tsx` and `.mts` files, with kind, line and the
+file it means. From TypeScript that is `moduleGraph(bin, root, words)` in `graph.api.ts`. A file is taken apart once for all checkouts;
+after an edit only that file is read. The program knows no rule about the graph: who may import whom is the asking repo's.
+
 ## What it trusts
 
 A file is not read again while its inode, size and both times are the same, and only if it had been left alone for 50 ms when it was

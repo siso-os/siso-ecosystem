@@ -4,7 +4,7 @@
 // With no build to judge it asks whether the judge objects to a graph that stopped at an old answer, or lost one thing.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { test } from 'node:test';
 import { moduleGraph, type ModuleGraph } from './graph.api.ts';
@@ -63,12 +63,17 @@ function judge(answers: Readonly<Record<string, Answer>>, rounds: number, seed: 
   let s = seed >>> 0;
   const rnd = (n: number): number => { s = (Math.imul(s, 1_664_525) + 1_013_904_223) >>> 0; return Math.floor((s / 2 ** 32) * n); };
   const pick = <T>(l: readonly T[]): T => { const x = l[rnd(l.length)]; if (x === undefined) throw new Error('nothing to pick'); return x; };
-  const put = (f: string, text: string): void => { mkdirSync(join(root, dirname(f)), { recursive: true }); writeFileSync(join(root, f), text); };
+  /** Every file claims to be written at the same moment, so only its size, inode and time of change can tell. */
+  const put = (f: string, text: string): void => {
+    mkdirSync(join(root, dirname(f)), { recursive: true });
+    writeFileSync(join(root, f), text);
+    utimesSync(join(root, f), 1_700_000_000, 1_700_000_000);
+  };
   const write = (f: string): void => { put(f, textOf(m.get(f) ?? [])); };
   /** What is written is one of several specifiers node would take to the same file. */
   const toward = (from: string, to: string): Item => {
     const r = relative(dirname(from), to), near = r.startsWith('.') ? r : `./${r}`;
-    const ways = [near, near, ...(/\.tsx?$/.test(near) ? [near.replace(/\.tsx?$/, '.js')] : []), ...(to.endsWith('/index.ts') && near !== './index.ts' ? [near.replace('/index.ts', '')] : [])];
+    const ways = [near, near.replace(/\.(?:tsx?|mts)$/, ''), ...(/\.tsx?$/.test(near) ? [near.replace(/\.tsx?$/, '.js')] : []), ...(to.endsWith('/index.ts') && near !== './index.ts' ? [near.replace('/index.ts', '')] : [])];
     return { form: rnd(FORMS.length), spec: pick(ways), to };
   };
   const item = (from: string): Item => {
@@ -85,8 +90,8 @@ function judge(answers: Readonly<Record<string, Answer>>, rounds: number, seed: 
   const changes: readonly (() => void)[] = [add, other, other, other,
     () => { const f = pick([...m.keys()]); m.delete(f); rmSync(join(root, f)); },
     () => { const f = pick([...m.keys()]), to = born(); if (free(to)) { m.set(to, []); m.delete(f); renameSync(join(root, f), join(root, to)); write(to); } },
-    // the same length and the old time of writing: only the time of change tells
-    () => { const f = pick([...m.keys()]), t = statSync(join(root, f)); const l = m.get(f) ?? []; if (l[0]) l[0] = { ...l[0], form: (l[0].form + 1) % FORMS.length }; write(f); utimesSync(join(root, f), t.atime, t.mtime); },
+    // the same lines in another order: the size stays what it was
+    () => { const f = pick([...m.keys()].filter((k) => (m.get(k)?.length ?? 0) > 1)); m.set(f, (m.get(f) ?? []).toReversed()); write(f); },
     () => { put(`${pick(['app', 'lib'])}/left-out/n${rnd(9)}.ts`, "import './nothing.ts';\n"); }, () => { put(`app/note${rnd(9)}.md`, "import './x.ts'\n"); }, () => undefined];
   try {
     for (const [f, v] of Object.entries(PACK)) put(f, JSON.stringify(v));

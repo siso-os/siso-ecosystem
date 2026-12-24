@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { moduleGraph, readGraph } from './graph.api.ts';
+
+const TEXT = JSON.stringify({ nodes: ['a.ts', 'b.ts'], others: ['c.json'], specs: ['./b.ts', './c.json', './gone.ts'],
+  edges: [0, 1, 3, 7, 0, 1, 2, 0, 1, 1], broken: [1, 2, 9, 0, 2, 4], opaque: [0, 12, 1, 13] });
+const GRAPH = {
+  files: ['a.ts', 'b.ts'],
+  edges: [{ from: 'a.ts', to: 'b.ts', kind: 'reexport-type', line: 7, spec: './b.ts' }, { from: 'b.ts', to: 'c.json', kind: 'static', line: 1, spec: './c.json' }],
+  broken: [{ from: 'b.ts', spec: './gone.ts', line: 9 }, { from: 'a.ts', spec: './gone.ts', line: 4 }],
+  opaque: [{ from: 'a.ts', spec: '<non-literal import()>', line: 12 }, { from: 'b.ts', spec: '<non-literal import()>', line: 13 }],
+};
+
+test('the numbers of the program become names, kinds and lines', () => { assert.deepEqual(readGraph(TEXT), GRAPH); });
+
+test('anything but a graph is refused, never read as a tree without imports', () => {
+  const good = { nodes: ['a.ts'], others: [], specs: [], edges: [], broken: [], opaque: [] };
+  assert.deepEqual(readGraph(JSON.stringify(good)).files, ['a.ts']);
+  for (const [key, bad] of [['nodes', [1]], ['others', undefined], ['specs', 'x'], ['edges', ['1']], ['broken', [1.5]], ['opaque', null]] as const) {
+    assert.throws(() => readGraph(JSON.stringify({ ...good, [key]: bad })), /gave no module graph/, key);
+  }
+  assert.throws(() => readGraph('[]'), /gave no module graph/);
+});
+
+test('the program is asked for the folder with the words given, and its failure is the caller\'s', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'graph-api-')), bin = join(dir, 'onepass'), said = join(dir, 'said');
+  const program = (body: string): void => { writeFileSync(bin, `#!/bin/sh\necho "$@" > ${said}\n${body}\n`); chmodSync(bin, 0o755); };
+  try {
+    program(`echo '${TEXT}'`);
+    assert.deepEqual(moduleGraph(bin, '/some/tree', { skip: ['dist', 'out'], unnamed: ['fixtures'] }), GRAPH);
+    assert.equal(readFileSync(said, 'utf8'), 'live graph /some/tree --skip=dist,out --unnamed=fixtures\n');
+    moduleGraph(bin, '/some/tree');
+    assert.equal(readFileSync(said, 'utf8'), 'live graph /some/tree\n');
+    program(`echo '${TEXT}'; echo "broken cannot read x" >&2; exit 2`);
+    assert.throws(() => moduleGraph(bin, '/some/tree'), /no module graph of \/some\/tree: broken cannot read x/);
+    assert.throws(() => moduleGraph(join(dir, 'none'), '/some/tree'), /ENOENT/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
