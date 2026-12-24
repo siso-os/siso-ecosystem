@@ -5,10 +5,12 @@ import { join, relative } from 'node:path';
 
 export interface SourceSet {
   readonly files: readonly string[]; readonly trackedIgnored: readonly string[]; readonly git: boolean;
-  readonly allVisible: readonly string[]; readonly sizes: ReadonlyMap<string, number>;
+  readonly allVisible: readonly string[];
+  /** Those of them that nothing ignores, or null where git does not list each one. */ readonly unhidden: readonly string[] | null;
+  readonly sizes: ReadonlyMap<string, number>;
   /** What the listing saw of each file, and when it began. */ readonly stats: ReadonlyMap<string, BigIntStats>; readonly at: number;
 }
-const ALWAYS_SKIP = /(^|\/)(node_modules|\.git|\.out)(\/|$)/;
+const ALWAYS_SKIP = /(^|\/)(node_modules|\.git|\.out)(\/|$)/, NEVER = /(^|\/)(node_modules|\.git)(\/|$)/;
 
 export function globTest(glob: string): (path: string) => boolean {
   let re = '';
@@ -33,7 +35,7 @@ function walk(root: string, dir = root, out: string[] = []): string[] {
 }
 export function listSources(repo: string, exclude: readonly string[] = [], paths?: ReadonlySet<string>): SourceSet {
   const sizes = new Map<string, number>(), stats = new Map<string, BigIntStats>(), at = Date.now();
-  if (paths?.size === 0) return { files: [], trackedIgnored: [], git: true, allVisible: [], sizes, stats, at };
+  if (paths?.size === 0) return { files: [], trackedIgnored: [], git: true, allVisible: [], unhidden: [], sizes, stats, at };
   const excluded = exclude.map(globTest);
   const statFile = (p: string): boolean => {
     if (sizes.has(p)) return true;
@@ -46,10 +48,13 @@ export function listSources(repo: string, exclude: readonly string[] = [], paths
   const visible = gitList(repo, ['-c', '-o', '--exclude-standard', ...scope]);
   if (visible === null) {
     const allVisible = walk(repo).filter(statFile).toSorted();
-    return { files: allVisible.filter(keep), trackedIgnored: [], git: false, allVisible, sizes, stats, at };
+    return { files: allVisible.filter(keep), trackedIgnored: [], git: false, allVisible, unhidden: null, sizes, stats, at };
   }
-  const hidden = gitList(repo, ['-c', '-i', '--exclude-standard', ...scope]) ?? [];
+  const ignored = gitList(repo, ['-c', '-i', '--exclude-standard', ...scope]), hidden = ignored ?? [];
   const allVisible = visible.filter(statFile).toSorted();
   const files = [...new Set([...visible, ...hidden])].filter(keep).toSorted();
-  return { files, trackedIgnored: hidden.filter(keep).toSorted(), git: true, allVisible, sizes, stats, at };
+  // git names a repository inside this one, and says nothing of the files in it.
+  const nested = visible.some((p) => !sizes.has(p) && lstatSync(join(repo, p), { throwIfNoEntry: false })?.isDirectory());
+  const no = new Set(hidden), unhidden = nested || !ignored ? null : [...new Set(allVisible)].filter((p) => !no.has(p) && !NEVER.test(p));
+  return { files, trackedIgnored: hidden.filter(keep).toSorted(), git: true, allVisible, unhidden, sizes, stats, at };
 }

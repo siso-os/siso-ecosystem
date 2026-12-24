@@ -130,7 +130,7 @@ export async function main(argv: readonly string[]): Promise<number> {
   const scoped = writeMode ? null : changed;
   const run = withV2 ? together() : null;
   const v1 = check(root, config, {
-    today, ...paths, ...(run ? { read: run.read } : {}),
+    today, ...paths, ...(run ? { read: run.read, listed: run.listed } : {}),
     ...(full && changed && !writeMode ? { reportPaths: changed } : {}),
     ...(baseline !== undefined ? { baseline: resolve(baseline) } : {}),
     ...(writeMode ? { writeBaseline: writeMode } : {}),

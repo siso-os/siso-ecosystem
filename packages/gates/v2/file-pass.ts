@@ -69,13 +69,16 @@ function analysisOf(inp: FilePassInput, file: string, s: Said): FileAnalysis {
 
 /** Joins the v1 scan, which gets `read`, to the pass over the files of v2: that waits for the questions and gives the answers. */
 export interface Together {
+  /** Every file that is not ignored, or null to look for them. */ readonly listed: Promise<readonly string[] | null>;
+  readonly list: (files: readonly string[] | null) => void;
   readonly read: Reader; readonly asked: Promise<Scan | null>; readonly give: (said: Promise<ReadonlyMap<string, Said>>) => void;
   /** To be called when the v1 gates end, for they may never have got as far as their scan. */ readonly none: () => void;
 }
 export function together(): Together {
-  let ask: (scan: Scan | null) => void = () => undefined, give: Together['give'] = () => undefined;
+  let ask: (scan: Scan | null) => void = () => undefined, give: Together['give'] = () => undefined, list: Together['list'] = () => undefined;
+  const listed = new Promise<readonly string[] | null>((res) => { list = res; });
   const asked = new Promise<Scan | null>((res) => { ask = res; }), said = new Promise<ReadonlyMap<string, Said>>((res) => { give = res; });
-  return { asked, give, none: () => { ask(null); }, read: (asks, spec) => { ask({ asks, spec }); return said; } };
+  return { listed, list, asked, give, none: () => { ask(null); }, read: (asks, spec) => { ask({ asks, spec }); return said; } };
 }
 
 const tell = (line: string): void => { process.stderr.write(`${line}\n`); };

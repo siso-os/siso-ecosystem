@@ -121,6 +121,7 @@ export async function runV2(opts: V2Options): Promise<V2Result> {
   }
   // v1 also reads Git tracking, ignored lock files and fixture commands outside the selected source set.
   const run = opts.together ?? together();
+  run.list(opts.paths ? null : src.unhidden);
   const keeping = run.asked.then((scan) => (scan && cache ? keptScan(scan, cache.packs.get, cache.contents.of, before) : null));
   const perFile = Promise.all([run.asked, keeping]).then(async ([scan, known]) => {
     const also = known?.scan ?? scan;
@@ -131,7 +132,7 @@ export async function runV2(opts: V2Options): Promise<V2Result> {
   run.give(perFile.then((p) => p.said));
   const v1Task: Promise<readonly Finding[]> = opts.v1 === false ? Promise.resolve([])
     : runGates(repo, parseConfig(disableMarkers(cfg.v1), CONFIG_FILE), {
-      today: opts.today, ...(opts.paths ? { paths: opts.paths } : {}), read: run.read,
+      today: opts.today, ...(opts.paths ? { paths: opts.paths } : {}), read: run.read, listed: run.listed,
     }).then((r) => r.findings.map(asFinding).filter((x): x is Finding => x !== null));
   if (!opts.together) void v1Task.then(run.none, run.none);
   const [v1FindingsList, analysed, ownersDirty] = await Promise.all([v1Task, perFile, perFile.then((p) => lintOwnersSplit(repo, p, ignored))]);
