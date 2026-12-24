@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { mock } from 'node:test';
 import type { Ran } from './support.ts';
 
-const asked = new AsyncLocalStorage<object>();
+const asked = new AsyncLocalStorage<Pick<Ran, 'stdout' | 'stderr'>>();
 
 /** Calls a command's `main` without a process of its own: its exit code and what it prints. What anybody else writes meanwhile goes on: the test
  *  runner sends bytes, or lines of text when the file runs without `--test` or shares one process with others. */
