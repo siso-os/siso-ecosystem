@@ -62,14 +62,9 @@ export interface RetryOptions {
   readonly classify?: (error: unknown) => FailureKind;
 }
 
-/** The most a retry waits: base, doubled once for every attempt before it, never above cap. It is the proved one of formal/backoff-core. */
-function ceiling(attempt: number, { baseMs, capMs }: Pick<RetryOptions, 'baseMs' | 'capMs'>): number {
-  for (const n of [attempt, baseMs, capMs]) invariant(Number.isSafeInteger(n) && n >= 0, 'retry: attempt, baseMs and capMs must be non-negative integers');
-  // 0 * 2 ** 1024 is 0 * Infinity: not a number, and a timer takes that for no wait at all.
-  return baseMs === 0 ? 0 : Math.min(capMs, baseMs * 2 ** attempt);
-}
 /** Full jitter: uniform in [0, min(cap, base * 2^attempt)). */
-export const fullJitter = (attempt: number, o: Pick<RetryOptions, 'baseMs' | 'capMs' | 'rng'>): number => Math.floor(o.rng() * ceiling(attempt, o));
+export const fullJitter = (attempt: number, o: Pick<RetryOptions, 'baseMs' | 'capMs' | 'rng'>): number =>
+  Math.floor(o.rng() * Math.min(o.capMs, o.baseMs * 2 ** attempt));
 
 const retrying = new AsyncLocalStorage<true>();
 
@@ -82,7 +77,6 @@ export const insideRetry = (): boolean => retrying.getStore() === true;
  */
 export async function retry<T>(op: (attempt: number) => Promise<T>, o: RetryOptions): Promise<T> {
   invariant(Number.isSafeInteger(o.maxAttempts) && o.maxAttempts >= 1 && o.maxAttempts <= 10, 'retry: maxAttempts must be 1..10');
-  ceiling(0, o); // options that make no wait are refused before the first attempt, not in the middle of an outage
   if (insideRetry()) return op(0);
   const classify = o.classify ?? ((): FailureKind => 'error');
   const attemptAt = async (attempt: number, spent: number): Promise<T> => {

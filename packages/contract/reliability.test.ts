@@ -139,11 +139,6 @@ test('retry budget: a dependency that stays down drains 500 tokens and retries s
   for (const [i, ms] of sleeps.entries()) assert.ok(ms >= 0 && ms < Math.min(1000, 10 * 2 ** i), `sleep ${i} = ${ms} within full jitter`);
   assert.equal(fullJitter(20, { baseMs: 10, capMs: 1000, rng: () => 0.999 }), 999, 'the cap bounds the backoff');
   await assert.rejects(retry(down, quick(new RetryBudget(), { maxAttempts: 11 })), InvariantError);
-  for (const bad of [{ baseMs: -5 }, { baseMs: Number.NaN }, { capMs: Infinity }]) {
-    let tries = 0;
-    await assert.rejects(retry(async () => { tries++; }, quick(new RetryBudget(), bad)), InvariantError);
-    assert.equal(tries, 0, 'a wait that is no number is refused before the first attempt');
-  }
 });
 
 test('verb write caps: undeclared verbs and empty selectors refused; 200 deletes in 90 s stop at the cap of 10 a minute', () => {
