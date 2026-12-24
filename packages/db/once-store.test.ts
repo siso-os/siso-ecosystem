@@ -17,6 +17,7 @@ const at = { socketDir: cluster.socketDir, port: cluster.port, database: 'postgr
 const a = await PgConn.connect(at), b = await PgConn.connect(at);
 after(async () => { await a.close(); await b.close(); cluster.stop(); });
 const sql = (c: PgConn): OnceQuery => (text, params) => c.queryObjects(text, params);
+await a.query("SET statement_timeout = '5s'"); // a wait that never ends is a red test, not a stuck run
 await a.query(`${onceTableSql('once')}; CREATE TABLE writes (key text, n int)`);
 const store = pgOnceStore<number>(sql(a), 'once');
 const runOut = () => a.query("UPDATE once SET held_until = clock_timestamp() - interval '1 ms'");
@@ -33,7 +34,7 @@ const bench: Bench<OnceQuery> = {
   written: async () => (await a.queryObjects('SELECT n FROM writes')).map((r) => Number(r['n'])),
 };
 
-test('every order of two asks on real tables: one write when the answer is kept in its transaction', async () => {
+test('every order of two asks on real tables: one write when the answer is kept in its transaction', { timeout: 30_000 }, async () => {
   const play = async (w: World): Promise<number[]> => {
     const sum = tally();
     return [await everyOrder(async (pick) => { await fresh(); await onceWorld(pick, bench, w, sum); }), sum.twice];
@@ -49,7 +50,8 @@ const claimed = async (): Promise<string> => {
   return t.kind === 'mine' ? t.claim : assert.fail(t.kind);
 };
 
-test('an ask that wants to take over while the answer is being committed waits, then gets it; rolled back, it takes over', async () => {
+test('an ask that wants to take over while the answer is being committed waits, then gets it; rolled back, it takes over', async (t) => {
+  t.after(() => b.query('ROLLBACK')); // left open by a failed assertion, it would hold the row against the tests below
   for (const [end, want] of [['COMMIT', 'kept'], ['ROLLBACK', 'mine']] as const) {
     await fresh();
     const claim = await claimed();

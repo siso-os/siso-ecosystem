@@ -28,7 +28,7 @@ export async function onceWorld<Tx>(pick: (n: number) => number, bench: Bench<Tx
   const parked = new Map<number, { readonly at: string; readonly go: (how: How) => void }>();
   /** Who holds the key: an ask that runs, one that died, one whose answer was not saved. True once that claim has run out. */
   const holds = new Map<number, boolean>(), dead = new Set<number>(), made = new Map<number, string>(), trail: string[] = [];
-  let stopped = (): void => {}, n = 0, crashes = 0, failures = 0, runOuts = 0, late = false, unsaved = false;
+  let stopped = (): void => {}, n = 0, crashes = 0, failures = 0, runOuts = 0, late = false;
   const faults: string[] = []; // noted, not thrown: doOnce would take a throw for a failed write
   const check = (ok: boolean, broken: string): void => { if (!ok) faults.push(broken); };
   const park = (who: number, at: string): Promise<How> => new Promise((go) => { parked.set(who, { at, go }); stopped(); });
@@ -37,7 +37,7 @@ export async function onceWorld<Tx>(pick: (n: number) => number, bench: Bench<Tx
   const gated = (who: number): OnceStore<number, Tx> => ({
     take: async (...a) => { await park(who, 'take'); return bench.store.take(...a); },
     keep: async (key, claim, value, tx) => {
-      if (tx === undefined && await park(who, 'save') !== 'on') { unsaved = true; throw new Error('save failed'); }
+      if (tx === undefined && await park(who, 'save') !== 'on') throw new Error('save failed');
       return bench.store.keep(key, claim, value, tx);
     },
     drop: async (...a) => { await park(who, 'drop'); return bench.store.drop(...a); },
@@ -75,7 +75,7 @@ export async function onceWorld<Tx>(pick: (n: number) => number, bench: Bench<Tx
   const runOut = async (): Promise<void> => { for (const who of holds.keys()) { holds.set(who, true); late = true; } await bench.runOut(); };
   try {
     for (const [who, body] of w.bodies.entries()) await until(() => { void ask(who, body); });
-    while (parked.size > 0 && faults.length === 0) {
+    while (parked.size > 0) {
       const moves: (readonly [string, () => Promise<unknown>])[] = [];
       for (const [who, { at, go }] of parked) {
         const step = (how: How) => () => { parked.delete(who); return until(() => { go(how); }); };
@@ -86,7 +86,7 @@ export async function onceWorld<Tx>(pick: (n: number) => number, bench: Bench<Tx
           if (w.inTx) moves.push([`${who} reply lost`, () => { failures += 1; return step('fails after')(); }]);
         }
         if (crashes < w.crashes && holds.has(who)) {
-          moves.push([`${who} dies`, async () => { crashes += 1; parked.delete(who); dead.add(who); unsaved ||= at === 'save'; }]);
+          moves.push([`${who} dies`, async () => { crashes += 1; parked.delete(who); dead.add(who); }]);
         }
       }
       if (runOuts < w.runOuts) moves.push(['claims run out', () => { runOuts += 1; return runOut(); }]);
@@ -99,7 +99,7 @@ export async function onceWorld<Tx>(pick: (n: number) => number, bench: Bench<Tx
     for (const body of w.bodies) if (!/applied|replayed/.test(said.get(-1) ?? '')) await ask(-1, body, bench.store);
     check(/applied|replayed/.test(said.get(-1) ?? ''), 'the key is blocked for good');
     const writes = (await bench.written()).length;
-    if (writes > 1) { sum.twice += 1; check(!w.inTx && (late || unsaved), `written ${writes} times`); }
+    if (writes > 1) { sum.twice += 1; check(!w.inTx && late, `written ${writes} times`); }
     check(writes > 0, 'an answer, and nothing written');
     assert.deepEqual(faults, []);
   } catch (error) {

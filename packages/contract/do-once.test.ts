@@ -41,8 +41,8 @@ test('two asks at the same moment write once in every order, and both get that a
 
 test('kept in the write\'s transaction: a crash, a failure and claims that run out never leave two writes', async () => {
   const same = await play({ bodies: SAME, inTx: true, ...storm });
-  assert.deepEqual([same.orders, same.twice], [2_100, 0]);
-  assert.ok(same.together > 0 && (same.said['lost'] ?? 0) > 0, 'a run that outlived its claim met the next one, and was told so');
+  assert.deepEqual([same.orders, same.twice, same.together], [2_100, 0, 1_172], 'a run that outlived its claim met the next one');
+  assert.ok((same.said['lost'] ?? 0) > 0, 'and was told so');
   const other = await play({ bodies: OTHER, inTx: true, ...storm });
   assert.deepEqual([other.orders, other.twice], [494, 0]);
 });
@@ -52,29 +52,57 @@ test('three asks at once, one crash and one run-out: one write', async () => {
   assert.deepEqual([r.orders, r.twice], [1_710, 0]);
 });
 
-test('kept after a write nothing can take back: a second one happens only when a claim ran out on a live run or on an unsaved answer', async () => {
+test('kept after a write nothing can take back: a second one happens only after a claim has run out', async () => {
   const r = await play({ bodies: SAME, inTx: false, ...storm }); // onceWorld fails any other second write
   assert.equal(r.orders, 7_108);
   assert.ok(r.twice > 0 && (r.said['unkept'] ?? 0) > 0);
 });
 
-const PLANTED: Readonly<Record<string, readonly [World, (s: Store) => Store]>> = {
+const bound = (s: Store): Store => ({ take: (...a) => s.take(...a), keep: (...a) => s.keep(...a), drop: (...a) => s.drop(...a) });
+/** A store with a mistake, the world it is played in, and the first order that shows it with what the referee says about it. */
+const PLANTED: Readonly<Record<string, readonly [World, (s: Store) => Store, string, readonly string[]]>> = {
   'looks first and claims later': [{ bodies: SAME, inTx: false, ...calm }, (s) => {
     const seen = new Map<string, number>();
     return { ...bound(s),
       take: async (key) => { const value = seen.get(key); return value === undefined ? { kind: 'mine', claim: 'x' } : { kind: 'kept', value }; },
       keep: async (key, _claim, value) => { seen.set(key, value); return true; } };
-  }],
-  'takes any body for the same': [{ bodies: OTHER, inTx: true, ...calm }, (s) => ({ ...bound(s), take: (key, _body, ms) => s.take(key, 'one', ms) })],
+  },
+    '0 take > 1 take > 0 write > 1 write > 0 save > 0 applied > 1 save > 1 applied > -1 replayed',
+    ['1 started while a claim that had not run out held the key', 'written 2 times']],
+  'takes any body for the same': [{ bodies: OTHER, inTx: true, ...calm }, (s) => ({ ...bound(s), take: (key, _body, ms) => s.take(key, 'one', ms) }),
+    '0 take > 1 take > 0 write > 0 applied > 1 take > 1 replayed > -1 replayed',
+    ['1 got 1, which its request never wrote']],
+  'refuses the same body': [{ bodies: SAME, inTx: true, ...calm }, (s) => {
+    let asked = 0;
+    return { ...bound(s), take: (key, _body, ms) => s.take(key, String(++asked), ms) };
+  },
+    '0 take > 1 take > 1 mismatch > 0 write > 0 applied > -1 mismatch > -1 mismatch',
+    ['the same body was refused', 'the same body was refused', 'the same body was refused', 'the key is blocked for good']],
+  'answers without a write': [{ bodies: SAME, inTx: true, ...calm }, (s) => ({ ...bound(s), take: async () => ({ kind: 'kept', value: 9 }) }),
+    '0 take > 0 replayed > 1 take > 1 replayed > -1 replayed',
+    ['0 got 9, which its request never wrote',
+      '1 got 9, which its request never wrote',
+      '-1 got 9, which its request never wrote',
+      'an answer, and nothing written']],
+  'breaks while the answer is saved in the transaction': [{ bodies: SAME, inTx: true, ...calm }, (s) =>
+    ({ ...bound(s), keep: async (_key, _claim, _value, tx) => { throw new Error(`broke in ${tx}`); } }),
+    '0 take > 1 take > 0 write > 1 take > 1 conflict > 0 drop > 0 threw > -1 threw > -1 threw',
+    ['Error: broke in tx', 'Error: broke in tx', 'Error: broke in tx', 'the key is blocked for good', 'an answer, and nothing written']],
   'never lets a claim run out': [{ bodies: SAME, inTx: true, ...storm }, (s) =>
-    ({ ...bound(s), take: (key, body) => s.take(key, body, Infinity) })],
+    ({ ...bound(s), take: (key, body) => s.take(key, body, Infinity) }),
+    '0 take > 1 take > 0 write fails > 1 take > 1 conflict > 0 dies > -1 conflict > -1 conflict',
+    ['the key is blocked for good', 'an answer, and nothing written']],
   'lets go of a key it no longer holds': [{ bodies: SAME, inTx: true, ...storm }, (s) => {
     let last = '';
     return { ...bound(s), drop: (key) => s.drop(key, last),
       take: async (...a) => { const t = await s.take(...a); if (t.kind === 'mine') last = t.claim; return t; } };
-  }],
+  },
+    '0 take > 1 take > 0 write fails > claims run out > 1 take > 0 drop > 0 threw > 1 write > 1 lost > -1 applied',
+    ['1 was told it lost a claim that had not run out']],
   'keeps the answer of a run that lost its claim': [{ bodies: SAME, inTx: true, ...storm }, (s) =>
-    ({ ...bound(s), keep: async (...a) => { await s.keep(...a); return true; } })],
+    ({ ...bound(s), keep: async (...a) => { await s.keep(...a); return true; } }),
+    '0 take > 1 take > claims run out > 1 take > 0 write > 0 applied > 1 write > 1 applied > -1 replayed',
+    ['written 2 times']],
   'gives the key back when saving fails': [{ bodies: SAME, inTx: false, crashes: 0, failures: 1, runOuts: 0 }, (s) => {
     let last = '';
     return { ...bound(s), take: async (key, body, ms) => {
@@ -83,11 +111,16 @@ const PLANTED: Readonly<Record<string, readonly [World, (s: Store) => Store]>> =
       last = t.kind === 'mine' ? t.claim : '';
       return t;
     } };
-  }],
+  },
+    '0 take > 1 take > 0 write > 1 write > 0 save > 0 lost > 1 save > 1 applied > -1 replayed',
+    ['1 started while a claim that had not run out held the key', '0 was told it lost a claim that had not run out', 'written 2 times']],
 };
-const bound = (s: Store): Store => ({ take: (...a) => s.take(...a), keep: (...a) => s.keep(...a), drop: (...a) => s.drop(...a) });
-for (const [name, [world, wrap]] of Object.entries(PLANTED)) {
-  test(`planted: a store that ${name} is caught`, () => assert.rejects(play(world, wrap), /every order: order \d+ .* failed/));
+for (const [name, [world, wrap, order, faults]] of Object.entries(PLANTED)) {
+  test(`planted: a store that ${name} is caught`, () => assert.rejects(play(world, wrap), (e: Error) => {
+    const played = e.cause as Error, { actual } = played.cause as { readonly actual: unknown };
+    assert.deepEqual([played.message, actual], [order, faults]);
+    return true;
+  }));
 }
 
 const ask = (over: Partial<Ask<number, Tx>> = {}): Ask<number, Tx> => ({
