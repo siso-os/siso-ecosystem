@@ -1,0 +1,85 @@
+namespace op
+
+// What a file takes from others and gives to them, for the gates that look at the whole tree (packages/gates/v2/layer-order.ts).
+// Which file a name leads to is not said here: that hangs on the other files.
+
+struct GraphRx { from: regex.Matcher, word: regex.Matcher, gives: regex.Matcher, plain: regex.Matcher, hooks: regex.Matcher }
+
+fn new_graph_rx() -> GraphRx fails { Bad } {
+    GraphRx {
+        from: rx(std.text.join([
+            r#"(?:^|[;\n}])\s*(import|export)\s+(type\s+)?([\w$*{},\s]*?)\s*from\s*(?:'([^'"\n]+)'|"([^'"\n]+)")"#,
+            r#"|(?:^|[;\n}])\s*import\s*(?:'([^'"\n]+)'|"([^'"\n]+)")"#,
+            r#"|\b(?:import|require)\s*\(\s*(?:'([^'"`\n]+)'|"([^'"`\n]+)"|`([^'"`\n]+)`)\s*\)"#], ""))?,
+        word: rx(r"\b(?:import|export|require)\b")?,
+        gives: rx(r"\bexport\s+(?:async\s+)?(?:function\s*\*?|const|let|var|class)\s+([\w$]+)")?,
+        plain: rx(r"\bexport\s+default\b")?,
+        hooks: rx(r#"\bimport\s+([\w$*{},\s]+?)\s*from\s*(?:'(?:node:)?module'|"(?:node:)?module")"#)?
+    }
+}
+
+/// `as` with a space behind it.
+fn renamed(x: [u8], i: u64) -> bool { holds_at(x, i, "as") && space(byte_at(x, i + 2)) }
+
+/// The names between the braces, as the other file calls them, and `default` for one before the braces.
+fn taken(clause: [u8], imported: bool) -> Vec<str> {
+    let out: Vec<str> = []
+    let a = next_of(clause, 0, "{")
+    let e = next_of(clause, a, "}")
+    if e < clause.len() {
+        for part in std.text.from_utf8_lossy(clause[a + 1..e]).split(",") {
+            let x: [u8] = part
+            let end = back_over(x, x.len())
+            let i = over(x, 0)
+            if holds_at(x, i, "type") && i + 4 < end && space(x[i + 4]) { i = over(x, i + 4) }
+            let z = i
+            while z < end && !(space(x[z]) && renamed(x, over(x, z))) { z += 1 }
+            if z > i { out.push(std.text.from_utf8_lossy(x[i..z])) }
+        }
+    }
+    if !imported { return out }
+    let i = over(clause, 0)
+    let k = i
+    while k < clause.len() && word_byte(clause[k]) { k += 1 }
+    let n = over(clause, k)
+    if k > i && (n == clause.len() || clause[n] == ',') { out.push("default") }
+    out
+}
+
+fn graph_facts(x: GraphRx, s: [u8], c: [u8], l: Lines, mut o: std.bytes.Bytes) {
+    let n: u64 = 0
+    for m in x.from.captures_all(std.text.from_utf8_lossy(s)) {
+        let lo: u64 = 0
+        let hi: u64 = 0
+        if m.get(0) is .Some(w) { lo = w.lo; hi = w.hi }
+        let kw = lo
+        for w in spans(x.word, s[lo..hi]) { kw = lo + w.lo; break }
+        if c[kw] != s[kw] { continue }
+        let spec: (u64, u64) = (0, 0)
+        let way: u64 = 0
+        for g in 4..11 { if m.get(g) is .Some(r) { spec = (r.lo, r.hi); way = g } }
+        if way == 10 && has_word(s[spec.0..spec.1], "$${") { continue }
+        let clause: (u64, u64) = (0, 0)
+        if m.get(3) is .Some(r) { clause = (r.lo, r.hi) }
+        let t = s[clause.0..clause.1]
+        o.push_str(if n == 0 { ",\"takes\":[[" } else { ",[" })
+        n += 1
+        json_text(std.text.from_utf8_lossy(s[spec.0..spec.1]), mut o)
+        o.push_str(",${l.of(lo)},[")
+        let first = true
+        for name in taken(t, s[kw] == 'i') { if !first { o.push_byte(',') }; first = false; json_text(name, mut o) }
+        let typed = false
+        if m.get(2) is .Some(r) { typed = r.hi > r.lo }
+        o.push_str(if way >= 6 || has_word(t, "*") { "],true," } else { "],false," })
+        o.push_str(if typed { "true]" } else { "false]" })
+    }
+    if n > 0 { o.push_byte(']') }
+    let gives: Vec<(str, u64)> = []
+    if has_word(c, "export") {
+        for m in x.gives.captures_all(std.text.from_utf8_lossy(c)) { if m.get(0) is .Some(w) { if m.get(1) is .Some(r) { gives.push((std.text.from_utf8_lossy(c[r.lo..r.hi]), l.of(w.lo))) } } }
+        for w in spans(x.plain, c) { gives.push(("default", l.of(w.lo))) }
+    }
+    for i in 0..gives.len() { o.push_str(if i == 0 { ",\"gives\":[[" } else { ",[" }); json_text(gives[i].0, mut o); o.push_str(",${gives[i].1}]") }
+    if gives.len() > 0 { o.push_byte(']') }
+    if has_word(s, "module") && has_word(s, "register") && x.hooks.is_match_bytes_at(s, 0) { o.push_str(",\"hooks\":true") }
+}

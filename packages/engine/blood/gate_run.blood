@@ -7,7 +7,7 @@ namespace op
 /// 1 the scan's facts, 2 the rules about one file, k the core layer, l live hosts, o what ast-grep and oxlint would have to read.
 struct Asked { has: str, kind: str, path: str }
 
-struct GateKit { words: GateWords, facts: FactRx, rules: GateRx, own: Rules, vouch: Vec<bool>, lexer: regex.Matcher }
+struct GateKit { words: GateWords, facts: FactRx, rules: GateRx, own: Rules, vouch: Vec<bool>, lexer: regex.Matcher, graph: GraphRx }
 
 fn asked(f: str) -> Asked { let w = f.split(" "); Asked { has: "${w[0]}", kind: "${w[1]}", path: f[w[0].len() + w[1].len() + 2..f.len()].clone() } }
 
@@ -45,6 +45,7 @@ fn file_rules(q: Asked, s: [u8], b: Blanked, l: Lines, k: GateKit, mut o: std.by
     for h in gate_rules(q.path, s, b, k.rules, q.has.contains("k"), gate_test_path(q.path)) { hits.push(GateFact { rule: h.rule.clone(), line: l.of(h.at), detail: h.message.clone() }) }
     json_facts("rules", hits, mut o)
     if has_word(s, "lexJs") && k.lexer.is_match_bytes_at(s, 0) { o.push_str(",\"lexer\":${l.of(next_of(s, 0, "lexJs"))}") }
+    graph_facts(k.graph, s, b.code, l, mut o)
     let waived = false
     for (a, e) in b.comments { for w in ["siso-exempt", "float-money:", "secret-scan-ok:", "capability-ok:", "eslint-disable", "oxlint-disable"] { if next_of(s[a..e], 0, w) < e - a { waived = true } } }
     if !waived { return }
@@ -176,7 +177,7 @@ fn gate_word(a: Vec<str>) -> u8 needs { std.sys.Host, std.tasks.Tasks } fails { 
     let vouch: Vec<bool> = []
     for r in own.rules { vouch.push(r.id.starts_with("one-pass-read-")) }
     let facts = new_fact_rx(words)?
-    let k = GateKit { words: move words, facts: move facts, rules: new_gate_rx()?, own: move own, vouch: move vouch, lexer: rx(r"(?m)^\s*export\s+(?:async\s+)?function\s+lexJs\b")? }
+    let k = GateKit { words: move words, facts: move facts, rules: new_gate_rx()?, own: move own, vouch: move vouch, lexer: rx(r"(?m)^\s*export\s+(?:async\s+)?function\s+lexJs\b")?, graph: new_graph_rx()? }
     let files: Vec<Asked> = []
     for f in std.text.from_utf8_lossy(std.sys.Fs.read(a[1])?).split("\n") { if f != "" { files.push(asked(f)) } }
     let said = std.tasks.par_map_dynamic(files, 4) { q => gate_line(q, k) }
