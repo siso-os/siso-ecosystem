@@ -135,13 +135,15 @@ export async function withDetachedWorktree<T>(
   }
 }
 
-/** O(log N) first-parent binary search with flake and baseline-red guards on clean detached worktrees. */
+/** O(log N) first-parent binary search with flake and baseline-red guards on clean detached worktrees. `checkout` gives each probe
+ *  its tree; a test may hand it folders of its own. */
 export async function bisectBatch(
   repoDir: string,
   goodRef: string,
   badRef: string,
   probeFn: BisectProbeFn,
   worktreeParentDir?: string,
+  checkout = withDetachedWorktree<BisectProbeOutcome>,
 ): Promise<BisectResult> {
   const goodSha = resolveCommitSha(repoDir, goodRef);
   const badSha = resolveCommitSha(repoDir, badRef);
@@ -153,7 +155,7 @@ export async function bisectBatch(
     if (probes.length >= maxExpectedProbes) throw new Error('bisect: probe budget exceeded');
     const probeIndex = probes.length + 1;
     const t0 = performance.now();
-    const out = await withDetachedWorktree(repoDir, sha, (wt) => probeFn({ sha, worktreeDir: wt, probeIndex, phase }), worktreeParentDir);
+    const out = await checkout(repoDir, sha, (wt) => probeFn({ sha, worktreeDir: wt, probeIndex, phase }), worktreeParentDir);
     const rec: BisectProbeRecord = {
       probeIndex, phase, sha, ok: out.ok,
       durationMs: out.durationMs ?? Math.round(performance.now() - t0),

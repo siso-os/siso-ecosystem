@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, readFileSync, renameSync, truncateSync, writeFileSync } from 'node:fs'
 import { availableParallelism } from 'node:os'
 import { join } from 'node:path'
-import { describe, test } from 'node:test'
+import { describe, test, type TestContext } from 'node:test'
 import { crc32 } from 'node:zlib'
 import { fakeBin, git, makeTmp, put, requireTool } from '../../test-support/harness.ts'
 import { ENV_TEMPLATE, inventory, main, runCiSupplyGate } from './ci-supply-gate.ts'
@@ -44,6 +44,12 @@ function zipOf(name: string, text: string): Buffer {
 }
 const LODASH = { schema_version: '1.6.0', id: 'GHSA-jf85-cpcp-j695', modified: '2024-01-01T00:00:00Z', summary: 'Prototype Pollution in lodash',
   affected: [{ package: { ecosystem: 'npm', name: 'lodash' }, ranges: [{ type: 'SEMVER', events: [{ introduced: '0' }, { fixed: '4.17.12' }] }] }] }
+
+/** Stand-ins that run and find nothing, for the scanners a test is not about: the real ones have their own tests here. */
+const quiet = (t: TestContext): Record<'actionlint' | 'zizmor' | 'dotenv-linter' | 'gitleaks' | 'betterleaks', string> => {
+  const ok = fakeBin(makeTmp(t, 'supply-quiet'), 'ok', 'echo 1.0.0')
+  return { actionlint: ok, zizmor: ok, 'dotenv-linter': ok, gitleaks: ok, betterleaks: ok }
+}
 
 // Each test has its own folders and, where it matters, its own cache, so a few run at once.
 describe('ci-supply-gate', { concurrency: Math.min(4, availableParallelism()) }, () => {
@@ -119,8 +125,8 @@ describe('ci-supply-gate', { concurrency: Math.min(4, availableParallelism()) },
     const holes = join(dir, 'list/osv-scalibr/npm')
     mkdirSync(holes, { recursive: true })
     writeFileSync(join(holes, 'all.zip'), zipOf(`${LODASH.id}.json`, JSON.stringify(LODASH)))
-    const bins = { 'osv-scanner': fakeBin(join(dir, 'bin'), 'osv-scanner', `exec '${requireTool('osv-scanner')}' "$@" --offline`) }
-    const env = { ...process.env, OSV_SCALIBR_LOCAL_DB_CACHE_DIRECTORY: join(dir, 'list') }
+    const bins = { ...quiet(t), 'osv-scanner': fakeBin(join(dir, 'bin'), 'osv-scanner', `exec '${requireTool('osv-scanner')}' "$@" --offline`) }
+    const env = { ...process.env, XDG_CACHE_HOME: join(dir, 'cache'), OSV_SCALIBR_LOCAL_DB_CACHE_DIRECTORY: join(dir, 'list') }
     const bad = await runCiSupplyGate({ root: join(dir, 'bad'), osv: true, bins, env })
     assert.equal(bad.exit, 1, JSON.stringify(bad.findings))
     assert.deepEqual(tools(bad), ['osv-scanner'])
@@ -135,16 +141,17 @@ describe('ci-supply-gate', { concurrency: Math.min(4, availableParallelism()) },
   test('fail closed (2): a missing tool, both secret scanners missing, an empty dir, --osv without a lockfile, bad usage', async (t) => {
     const dir = makeTmp(t, 'supply-missing'), empty = makeTmp(t, 'supply-empty')
     put(dir, clean)
-    const gone = join(dir, 'no-such-tool')
+    const gone = join(dir, 'no-such-tool'), ok = quiet(t), env = { ...process.env, XDG_CACHE_HOME: makeTmp(t, 'supply-cache') }
     for (const bins of [{ actionlint: gone }, { zizmor: gone }, { 'dotenv-linter': gone }, { betterleaks: gone, gitleaks: gone }]) {
-      const r = await runCiSupplyGate({ root: dir, bins })
+      const r = await runCiSupplyGate({ root: dir, env, bins: { ...ok, ...bins } })
       assert.equal(r.exit, 2, JSON.stringify(bins))
       assert.match(r.findings[0]?.detail ?? '', /MISSING/)
     }
-    assert.equal((await runCiSupplyGate({ root: dir, bins: { betterleaks: gone } })).exit, 0, 'betterleaks missing falls back to gitleaks')
-    assert.equal((await runCiSupplyGate({ root: dir, secrets: 'gitleaks', bins: { gitleaks: gone } })).exit, 2)
+    const fallback = await runCiSupplyGate({ root: dir, env, bins: { ...ok, betterleaks: gone } })
+    assert.deepEqual([fallback.exit, fallback.ran.at(-1)], [0, 'gitleaks'], 'betterleaks missing falls back to gitleaks')
+    assert.equal((await runCiSupplyGate({ root: dir, env, secrets: 'gitleaks', bins: { ...ok, gitleaks: gone } })).exit, 2)
     assert.equal((await runCiSupplyGate({ root: empty })).exit, 2)
-    assert.equal((await runCiSupplyGate({ root: dir, osv: true })).exit, 2)
+    assert.equal((await runCiSupplyGate({ root: dir, env, bins: ok, osv: true })).exit, 2)
     assert.deepEqual(inventory(dir).files, ['.env.example', '.github/workflows/ci.yml', 'src/config.js'])
     assert.equal(await main([dir, '--nope'], () => {}), 2)
     assert.equal(await main([join(dir, 'not-a-dir')], () => {}), 2)
@@ -159,22 +166,20 @@ describe('ci-supply-gate', { concurrency: Math.min(4, availableParallelism()) },
   })
 
   for (const secrets of ['gitleaks', 'betterleaks'] as const) {
-    for (const tracked of [true, false]) {
-      test(`${secrets} sees ${tracked ? 'unstaged changes to a tracked file even under .out' : 'a new non-ignored file'}`, async (t) => {
-        const root = makeTmp(t, 'supply-git'), env = { ...process.env, XDG_CACHE_HOME: makeTmp(t, 'supply-cache') }
-        const path = tracked ? 'app/.out/config.js' : 'src/new config.js'
-        git(root, 'init', '-q')
-        put(root, { '.gitignore': '.out/\n', [path]: 'export const ok = true\n' })
-        if (tracked) git(root, 'add', '-f', path)
-        assert.equal((await runCiSupplyGate({ root, secrets, env })).exit, 0)
-        put(root, { [path]: planted() })
-        for (let i = 0; i < 2; i++) {
-          const r = await runCiSupplyGate({ root, secrets, env })
-          assert.equal(r.exit, 1)
-          assert.ok(r.findings.some((f) => f.tool === secrets && f.detail.includes(` at ${path}:1 (redacted)`)))
-        }
-      })
-    }
+    test(`${secrets} sees unstaged changes to a tracked file even under .out, and a new non-ignored file`, async (t) => {
+      const root = makeTmp(t, 'supply-git'), env = { ...process.env, XDG_CACHE_HOME: makeTmp(t, 'supply-cache') }
+      const tracked = 'app/.out/config.js', fresh = 'src/new config.js', { [secrets]: _real, ...bins } = quiet(t)
+      git(root, 'init', '-q')
+      put(root, { '.gitignore': '.out/\n', [tracked]: 'export const ok = true\n', [fresh]: 'export const ok = true\n' })
+      git(root, 'add', '-f', tracked)
+      assert.equal((await runCiSupplyGate({ root, secrets, env, bins })).exit, 0)
+      put(root, { [tracked]: planted(), [fresh]: planted() })
+      for (let i = 0; i < 2; i++) {
+        const r = await runCiSupplyGate({ root, secrets, env, bins })
+        assert.equal(r.exit, 1)
+        for (const path of [tracked, fresh]) assert.ok(r.findings.some((f) => f.tool === secrets && f.detail.includes(` at ${path}:1 (redacted)`)), path)
+      }
+    })
   }
 
   test('ignored output never reaches the scanner, even outside conventional build directories', async (t) => {
@@ -188,8 +193,8 @@ describe('ci-supply-gate', { concurrency: Math.min(4, availableParallelism()) },
         test ! -e "$target/app/generated/big" || exit 86
         test -f "$target/app/index.ts" || exit 87
       fi
-      exec gitleaks "$@"`)
-    const r = await runCiSupplyGate({ root, env: { ...process.env, XDG_CACHE_HOME: cache }, secrets: 'gitleaks', bins: { gitleaks } })
+      echo 1.0.0`)
+    const r = await runCiSupplyGate({ root, env: { ...process.env, XDG_CACHE_HOME: cache }, secrets: 'gitleaks', bins: { ...quiet(t), gitleaks } })
     assert.equal(r.exit, 0)
     assert.equal(r.checked.files, 2)
   })
@@ -201,10 +206,9 @@ describe('ci-supply-gate', { concurrency: Math.min(4, availableParallelism()) },
     const gitleaks = fakeBin(cache, 'scanner', `
       if [ "$1" = version ] || [ "$1" = --version ]; then echo "$VERSION"; exit 0; fi
       for target do :; done
-      (cd "$target" && find . -name '*.js' | sort | paste -sd , -) >> "$XDG_CACHE_HOME/calls"
-      exec gitleaks "$@"`)
-    const env = { ...process.env, XDG_CACHE_HOME: cache, VERSION: '1' }
-    const check = async (): Promise<void> => { assert.equal((await runCiSupplyGate({ root, secrets: 'gitleaks', env, bins: { gitleaks } })).exit, 0) }
+      (cd "$target" && find . -name '*.js' | sort | paste -sd , -) >> "$XDG_CACHE_HOME/calls"`)
+    const env = { ...process.env, XDG_CACHE_HOME: cache, VERSION: '1' }, bins = { ...quiet(t), gitleaks }
+    const check = async (): Promise<void> => { assert.equal((await runCiSupplyGate({ root, secrets: 'gitleaks', env, bins })).exit, 0) }
     await check()
     await check()
     put(root, { 'b.js': 'changed' })
@@ -226,9 +230,9 @@ describe('ci-supply-gate', { concurrency: Math.min(4, availableParallelism()) },
     git(root, 'init', '-q')
     put(root, { 'a.js': 'one' })
     put(home, { 'not-a-dir': 'a file where the cache directory should be' })
-    const env = { ...process.env, XDG_CACHE_HOME: join(home, 'not-a-dir') }
+    const env = { ...process.env, XDG_CACHE_HOME: join(home, 'not-a-dir') }, bins = quiet(t)
     for (let i = 0; i < 2; i++) {
-      const r = await runCiSupplyGate({ root, secrets: 'gitleaks', env })
+      const r = await runCiSupplyGate({ root, secrets: 'gitleaks', env, bins })
       assert.equal(r.exit, 0)
       assert.equal(r.notes.length, 1)
       assert.match(r.notes[0] ?? '', /^clean-blob cache not written \(.+\): the next run scans every file again$/)
@@ -240,10 +244,11 @@ describe('ci-supply-gate', { concurrency: Math.min(4, availableParallelism()) },
     git(root, 'init', '-q')
     put(root, { 'src/config.js': planted() })
     const gitleaks = fakeBin(cache, 'scanner', `
-      if [ "$1" = dir ] && [ "$BROKEN" = yes ]; then echo private-diagnostic >&2; exit 3; fi
+      if [ "$1" = version ]; then echo 1.0.0; exit 0; fi
+      if [ "$BROKEN" = yes ]; then echo private-diagnostic >&2; exit 3; fi
       exec gitleaks "$@"`)
     const env = { ...process.env, XDG_CACHE_HOME: cache, BROKEN: 'yes' }
-    const check = () => runCiSupplyGate({ root, secrets: 'gitleaks', env, bins: { gitleaks } })
+    const check = () => runCiSupplyGate({ root, secrets: 'gitleaks', env, bins: { ...quiet(t), gitleaks } })
     const r = await check()
     assert.equal(r.exit, 2)
     assert.doesNotMatch(JSON.stringify(r), /private-diagnostic/)
@@ -253,11 +258,12 @@ describe('ci-supply-gate', { concurrency: Math.min(4, availableParallelism()) },
 
   test('a clean verdict under a path allowlist cannot hide the same blob in another file', async (t) => {
     const root = makeTmp(t, 'supply-allowlist'), env = { ...process.env, XDG_CACHE_HOME: makeTmp(t, 'supply-cache') }
+    const { gitleaks: _real, ...bins } = quiet(t)
     git(root, 'init', '-q')
     put(root, { 'demo.js': planted(), '.gitleaks.toml': '[extend]\nuseDefault = true\n[allowlist]\npaths = ["^demo[.]js$"]\n' })
-    assert.equal((await runCiSupplyGate({ root, secrets: 'gitleaks', env })).exit, 0)
+    assert.equal((await runCiSupplyGate({ root, secrets: 'gitleaks', env, bins })).exit, 0)
     renameSync(join(root, 'demo.js'), join(root, 'new.js'))
-    const r = await runCiSupplyGate({ root, secrets: 'gitleaks', env })
+    const r = await runCiSupplyGate({ root, secrets: 'gitleaks', env, bins })
     assert.equal(r.exit, 1)
     assert.match(r.findings[0]?.detail ?? '', /at new\.js:1/)
   })
