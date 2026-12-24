@@ -9,6 +9,10 @@ import { parseEvents } from './parse.ts';
 import { stripOnceFlag } from './strip-cache.ts';
 import type { TestEvent } from './parse.ts';
 import type { Isolation } from './classify.ts';
+
+/** Does a file started without --test keep to --test-timeout? Node 22 does not: a test that never ends would hold the run to its last limit. */
+export const ONE_NODE = Number(process.versions.node.split('.')[0]) >= 24;
+
 export interface Counts { pass: number; fail: number; skip: number; todo: number }
 export interface FileResult { readonly file: string; readonly ok: boolean; readonly counts: Counts; readonly ms: number; readonly errors: readonly string[] }
 export interface Invocation { readonly files: readonly string[]; readonly isolation: Isolation }
@@ -136,7 +140,7 @@ export function invoke(inv: Invocation, o: InvokeOptions): Promise<Invoked> {
   const envFile = join(dir, 'env.ndjson');
   const capture = tracer && o.envTrace;
   // A file that runs alone is started itself. With --test node starts a second node for it, only to read its events and pass them on.
-  const alone = inv.isolation === 'process' && inv.files.length === 1;
+  const alone = ONE_NODE && inv.isolation === 'process' && inv.files.length === 1;
   const nodeArgs = [
     ...(capture ? ['--import', join(import.meta.dirname, 'env-trace-hook.ts')] : []),
     ...(useJs && o.jsTraceHook ? ['--import', o.jsTraceHook] : []), ...(alone ? [] : ['--test']), `--test-timeout=${o.timeoutMs}`,

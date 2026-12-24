@@ -6,6 +6,7 @@ import test from 'node:test';
 import type { TestContext } from 'node:test';
 import { makeTmp, put } from '../../test-support/harness.ts';
 import { mapBounded } from '../contract/contract.api.ts';
+import { ONE_NODE } from './exec.ts';
 import { invoke } from './index.ts';
 import type { FileResult, Isolation } from './index.ts';
 
@@ -23,7 +24,7 @@ const FILES: Readonly<Record<string, string>> = {
   'throws-after': "test('a', () => {}); after(() => { throw new Error('after all'); });",
   'throws-late': "test('a', () => { setTimeout(() => { throw new Error('late'); }, 20); });",
   'loses-a-promise': "test('a', () => { void Promise.reject(new Error('lost')); });",
-  hangs: "test('a', () => new Promise(() => {})); test('b', () => {});",
+  hangs: "test('a', () => new Promise((r) => { setTimeout(r, 3000); })); test('b', () => {});",
 };
 const reporter = join(import.meta.dirname, 'reporter.ts');
 const fileOf = (name: string): string => `t/${name}.test.ts`;
@@ -42,6 +43,12 @@ test('a file that runs alone: its tests are counted, and every way to end badly 
     const [r] = await runs(root, [n], 'process');
     return [n, [r?.ok, r?.counts.pass, r?.counts.fail, r?.errors.join('; ').replaceAll(root, '').replace(/ \| .*/, '')]];
   });
+  if (!ONE_NODE) {
+    // Under --test node says less about how a file ended, and nothing at all when it ends itself halfway with exit 0.
+    const green = said.filter(([, what]) => Array.isArray(what) && what[0] === true).map(([n]) => n);
+    assert.deepEqual(green, ['green', 'ends-halfway']);
+    return;
+  }
   const EXITED = (code: number): string => `node exited ${String(code)} with no failing test event (a crash, a hang or a reporter error)`;
   const VACUOUS = 'no test registered, or none was done when the process ended: a vacuous green is red';
   assert.deepEqual(Object.fromEntries(said), {
@@ -61,8 +68,9 @@ test('a file that runs alone: its tests are counted, and every way to end badly 
 
 test('a test that never ends is stopped at its limit, and the tests after it still run', async (t) => {
   const [r] = await runs(repo(t), ['hangs'], 'process', 400);
-  assert.deepEqual([r?.ok, r?.counts.pass, r?.counts.fail], [false, 1, 1]);
-  assert.match(r?.errors.join() ?? '', /^a: test timed out after 400ms/);
+  assert.equal(r?.ok, false);
+  assert.match(r.errors.join(), /test timed out after 400ms/);
+  if (ONE_NODE) assert.deepEqual([r.counts.pass, r.counts.fail], [1, 1]);
 });
 
 test('files that share a process: one that ends it early turns all of them red', async (t) => {
@@ -77,7 +85,7 @@ test('one node is started for a file, a program it leaves behind is ended, and n
   assert.equal((await runs(root, ['seen'], 'process'))[0]?.ok, true);
   assert.equal(existsSync(join(root, 'seen.json')), true);
   const [starter, left, context] = JSON.parse(readFileSync(join(root, 'seen.json'), 'utf8')) as [number, number, string | null];
-  assert.deepEqual([starter, context], [process.pid, null], 'the file was started by this process itself');
+  assert.deepEqual([starter === process.pid, context === null], [ONE_NODE, ONE_NODE], 'where one node is enough, this process itself started the file');
   const gone = (): boolean => { try { process.kill(left, 0); return false; } catch { return true; } };
   for (let i = 0; i < 100 && !gone(); i++) await new Promise((r) => { setTimeout(r, 20); });
   assert.equal(gone(), true);
