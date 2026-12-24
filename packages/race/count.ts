@@ -35,17 +35,15 @@ function part(err: string): readonly [string, string] {
   return from < 0 ? [err, ''] : [err.slice(0, from), err.slice(from)];
 }
 
-/**
- * Ends a program started `detached`, and all that it started; signal 0 only asks. Says whether any of it is still there: a group that is gone
- * answers ESRCH, one that is dead but not yet cleared away EPERM on a Mac.
- */
-export function endGroup(pid: number | undefined, signal: 'SIGTERM' | 'SIGKILL' | 0): boolean {
-  if (pid === undefined) return false;
-  try { return process.kill(-pid, signal); } catch (e) {
-    const code = field(e, 'code');
-    if (code !== 'ESRCH' && code !== 'EPERM') throw e;
-    return code === 'EPERM';
-  }
+/** Ends a program started `detached`, and all that it started. A group that has just ended answers ESRCH, or EPERM on a Mac. */
+export function endGroup(pid: number | undefined, signal: 'SIGTERM' | 'SIGKILL'): void {
+  if (pid === undefined) return;
+  try { process.kill(-pid, signal); } catch (e) { if (field(e, 'code') !== 'ESRCH' && field(e, 'code') !== 'EPERM') throw e; }
+}
+
+/** Is any of that group still there? One that is gone answers ESRCH, one that is dead but not yet cleared away EPERM on a Mac. */
+export function groupLives(pid: number | undefined): boolean {
+  try { return process.kill(-(pid ?? NaN), 0); } catch (e) { return field(e, 'code') === 'EPERM'; }
 }
 
 /** Runs one program to its end and says what it cost. Its output is read whole; a run past the limit is killed and has no code. */

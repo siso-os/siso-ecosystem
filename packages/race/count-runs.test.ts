@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import test from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import { count } from './index.ts';
-import { endGroup, sawAll } from './count.ts';
+import { endGroup, groupLives, sawAll } from './count.ts';
 
 const alive = (pid: number): boolean => { try { return process.kill(pid, 0); } catch { return false; } };
 
@@ -32,11 +32,12 @@ test('a run past its limit is ended with all that it started, and has no exit co
 
 test('asking whether a program is there ends nothing, and ending what has already ended is no error', async () => {
   const child = spawn('sleep', ['20'], { detached: true, stdio: 'ignore' }), over = once(child, 'exit');
-  assert.deepEqual([endGroup(child.pid, 0), endGroup(undefined, 0)], [true, false]);
+  assert.deepEqual([groupLives(child.pid), groupLives(undefined)], [true, false]);
   assert.equal(await Promise.race([over, wait(200, 'still there')]), 'still there');
-  assert.equal(endGroup(child.pid, 'SIGKILL'), true);
+  endGroup(child.pid, 'SIGKILL');
   assert.deepEqual(await over, [null, 'SIGKILL']);
-  assert.deepEqual([endGroup(child.pid, 0), endGroup(child.pid, 'SIGKILL')], [false, false]);
+  assert.equal(groupLives(child.pid), false);
+  assert.doesNotThrow(() => { endGroup(child.pid, 'SIGKILL'); });
 });
 
 test('work done in a program it starts is not hidden from the race', async () => {
