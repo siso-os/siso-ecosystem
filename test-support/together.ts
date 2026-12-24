@@ -14,7 +14,8 @@ export async function together(t: TestContext, argvs: readonly (readonly string[
   process.stdout.write('ready');
 });
 `;
-  const kids = argvs.map((argv) => spawn(process.execPath, ['--input-type=module', '-e', go + script, ...argv], { stdio: ['pipe', 'pipe', 'inherit'], timeout: 30_000, killSignal: 'SIGKILL' }));
+  const kids = argvs.map((argv) => spawn(process.execPath, ['--input-type=module', '-e', go + script, ...argv],
+    { stdio: ['pipe', 'pipe', 'inherit'], timeout: 30_000, killSignal: 'SIGKILL' }));
   t.after(() => { for (const k of kids) k.kill('SIGKILL'); });
   await mapBounded(kids, kids.length, (k) => once(k.stdout, 'data'));
   const said = kids.map(() => '');
