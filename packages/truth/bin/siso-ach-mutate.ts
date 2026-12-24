@@ -60,7 +60,7 @@ import { failedOnAssertion, INFRA_FAILURE, killedByAssertion, killReason, ON_ASS
 import type { HarnessVerdict } from '../lib/harness.ts';
 import { isTier, killCounts, TEST_TIERS } from '../lib/tiers.ts';
 import { sha256, staleReason } from '../lib/equivalence.ts';
-import { changedSince } from '../lib/names.ts';
+import { changedSince, readNames } from '../lib/names.ts';
 import { LINKED, SKIP_COPY, treeHashes, treeSha } from '../lib/tree.ts';
 import { mergeShares, SHARE_SCHEMA } from '../lib/ledger-shares.ts';
 import type { Status } from '../lib/ledger-shares.ts';
@@ -200,26 +200,11 @@ const inputsSha = sha256([sha256(readFileSync(invFile)), sha256(readFileSync(mut
 type Cached = { status: 'KILLED' | 'SURVIVED'; reason: string };
 const RUNNER_FILES = ['../bin/siso-ach-mutate.ts', '../lib/run.ts', '../lib/kill.ts', '../lib/harness.ts', '../lib/schemata-hook.ts',
   '../lib/fast-clone.ts', '../lib/strip.ts', '../lib/tiers.ts', '../lib/equivalence.ts', '../lib/tree.ts'];
-/** Which test killed each mutant before, by mutant id. A file that is missing or unreadable names none: those run their full command. */
-function readKillers(file: string): Record<string, string> {
-  try {
-    const raw: unknown = parseJson(readFileSync(file, 'utf8'));
-    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return {};
-    return Object.fromEntries(Object.entries(raw as Record<string, unknown>).filter((e): e is [string, string] => typeof e[1] === 'string'));
-  } catch { return {}; }
-}
-/** The repo's own list, a row a mutant: `{ "id": .., "by": test name }`. As `id: name` it reads like keys and their secrets to a scanner. */
+/** The repo's own list. The cache keeps one too, which knows better. */
 const KILLERS = mutFile.replace(/(?:\.json)?$/, '.killers.json');
-function namedKillers(): Record<string, string> {
-  let raw: unknown;
-  try { raw = parseJson(readFileSync(KILLERS, 'utf8')); } catch { return {}; }
-  const rows: unknown[] = Array.isArray(raw) ? raw : [];
-  return Object.fromEntries(rows.flatMap((x): [string, string][] => (typeof x === 'object' && x !== null && 'id' in x && 'by' in x
-    && typeof x.id === 'string' && typeof x.by === 'string' ? [[x.id, x.by]] : [])));
-}
 /** Mutants the list names no test for, or one that did not hold, with the test that killed them now. */
 const renamed: { id: string; by: string }[] = [];
-const killers = { ...namedKillers(), ...(cacheDir === null ? {} : readKillers(join(cacheDir, 'killers.json'))) };
+const killers = { ...readNames(KILLERS), ...(cacheDir === null ? {} : readNames(join(cacheDir, 'killers.json'))) };
 const since = str('check-names');
 /** Whether the full command judges this mutant although a test is named for it. */
 const checkName = since === undefined ? () => false : since === 'all' ? () => true

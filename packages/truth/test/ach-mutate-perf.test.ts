@@ -167,7 +167,10 @@ describe('siso-ach-mutate: verdict cache, killer hints, pooled clones', () => {
     run(repo, log, iso);
     assert.equal(existsSync(file), false, 'only when asked');
     put(repo, { 'mutants.killers.json': JSON.stringify([{ id: 'gone', by: 'add' }, { id: 'P2', by: 'add' }, 'no row']) });
-    run(repo, log, iso, '--name-killers', '--no-cache');
+    const list = JSON.parse(readFileSync(join(repo, 'mutants.json'), 'utf8')) as { mutants: Record<string, string>[] };
+    list.mutants.push({ ...list.mutants[0], id: 'P4', replace: 'b + a' });
+    put(repo, { 'mutants.json': JSON.stringify(list) });
+    assert.equal(statuses(run(repo, log, iso, '--name-killers', '--no-cache').ledger)['P4'], 'SURVIVED', 'and what nothing caught gets no line');
     assert.equal(readFileSync(file, 'utf8'), '[\n  {"id":"P1","by":"add"},\n  {"id":"P2","by":"pos"},\n  {"id":"P3","by":"add"}\n]\n');
   });
 });

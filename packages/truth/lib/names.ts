@@ -1,7 +1,17 @@
-// Which planted mistakes a commit may have given a wrong test name: those whose row, file, test or name it changed.
+// The test named for each planted mistake, and which names a commit may have made wrong: those of a mistake whose row, file, test or name
+// it changed.
 import { spawnSync } from 'node:child_process';
 import { relative, sep } from 'node:path';
-import { isRecord, parseJson } from '../../contract/contract.api.ts';
+import { isRecord, parseJson, readJsonFile } from '../../contract/contract.api.ts';
+
+/** Names by mistake: from a list's rows `{ "id": .., "by": test name }`, or from an object of names by id. The repo keeps rows, for `id: name`
+ *  reads like keys and their secrets to a scanner. A list that is missing or unreadable names none. */
+export function readNames(file: string): Record<string, string> {
+  let raw: unknown;
+  try { raw = readJsonFile(file); } catch { return {}; }
+  const pairs: unknown[][] = Array.isArray(raw) ? raw.filter(isRecord).map((r) => [r['id'], r['by']]) : isRecord(raw) ? Object.entries(raw) : [];
+  return Object.fromEntries(pairs.filter((p): p is [string, string] => p.every((x) => typeof x === 'string')));
+}
 
 interface Row { readonly id: string; readonly file?: unknown; readonly test?: unknown }
 export interface Now {
