@@ -1,0 +1,86 @@
+// The proved skip in shadow. A command always runs, under the recorder. Before that it is said whether the kept pass would have stood in
+// for it; a run that then goes red was a wrong skip, and that is the only thing this is here to find. Nothing is ever skipped.
+import { spawnSync } from 'node:child_process';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { parseJson } from '../contract/narrow.ts';
+import { holds } from './holds.core.ts';
+import { changedMeanwhile, readTrace, sha256, stateOf } from './inputs.ts';
+import type { Input, RunShape } from './inputs.ts';
+
+export interface Shadow {
+  /** What a real skip would have done: `skip`, or `run` and why. */
+  readonly would: 'skip' | 'run';
+  readonly why: readonly string[];
+  readonly exit: number;
+  /** It would have been skipped, and it went red. */
+  readonly wrong: boolean;
+  /** Why this run is not kept as a pass; empty when it is. */
+  readonly lost: readonly string[];
+  readonly ms: number;
+}
+interface Kept { readonly inputs: readonly Input[]; readonly record: string }
+
+const HERE = import.meta.dirname, READY = join(HERE, 'ready.mjs');
+const bytes = (hex: string): Uint8Array => Buffer.from(hex, 'hex');
+/** The record the core compares, in hex. A state that could not be read is written as zeros, which the core never lets stand. */
+export const recordOf = (passed: boolean, inputs: readonly Input[], states: readonly (string | null)[]): string =>
+  (passed ? '01' : '00') + inputs.map(([kind, name], i) => sha256(`${kind}\t${name}`) + (typeof states[i] === 'string' ? sha256(states[i]) : '00'.repeat(32))).join('');
+
+/** The recorder, built once for its source; null where it cannot be (it needs Linux and gcc). */
+export function recorderIn(store: string): string | null {
+  if (process.platform !== 'linux') return null;
+  const source = join(HERE, 'recorder.c'), dir = join(store, sha256(readFileSync(source)).slice(0, 16)), bin = join(dir, 'ftrace'); // siso-test knows a tracer by this name, and runs its test untraced
+  if (existsSync(bin)) return bin;
+  mkdirSync(dir, { recursive: true });
+  const made = `${bin}.${String(process.pid)}`;
+  if (spawnSync('gcc', ['-O2', '-o', made, source]).status !== 0) return null;
+  renameSync(made, bin);
+  return bin;
+}
+
+const isInput = (x: unknown): x is Input => Array.isArray(x) && x.length === 2 && x.every((w) => typeof w === 'string');
+/** A kept pass, or null: a file that is not whole answers nothing. */
+function keptIn(file: string): Kept | null {
+  if (!existsSync(file)) return null;
+  let read: unknown;
+  try { read = parseJson(readFileSync(file, 'utf8')); } catch { return null; }
+  if (typeof read !== 'object' || read === null || !('inputs' in read) || !('record' in read)) return null;
+  const { inputs, record } = read;
+  return Array.isArray(inputs) && inputs.every(isInput) && typeof record === 'string' ? { inputs, record } : null;
+}
+
+/** Runs `command` in the working directory with `env` (all of it is an input) and says what a skip would have done. */
+export function shadow(store: string, recorder: string, command: readonly string[], env: Readonly<Record<string, string | undefined>>): Shadow {
+  const run: RunShape = { sealed: false, command: [process.cwd(), ...command], env: { ...env, NODE_OPTIONS: `${env['NODE_OPTIONS'] ?? ''} --import=${pathToFileURL(READY).href}`.trim() } };
+  // What was kept by another version of these files answers nothing.
+  const rule = ['recorder.c', 'inputs.ts', 'ready.mjs', 'holds.core.ts'].map((f) => sha256(readFileSync(join(HERE, f)))).join('');
+  const file = join(store, `${sha256(JSON.stringify([rule, run.command]))}.json`), kept = keptIn(file);
+  const why: string[] = [];
+  if (kept === null) why.push('no pass is kept');
+  else {
+    const now = recordOf(true, kept.inputs, kept.inputs.map((i) => stateOf(i, run)));
+    if (!holds(bytes(kept.record), bytes(now))) {
+      const row = (r: string, i: number): string => r.slice(2 + i * 128, 130 + i * 128);
+      why.push(...kept.inputs.filter((_, i) => row(now, i) !== row(kept.record, i)).map((i) => i.join(' ')));
+      if (why.length === 0) why.push('the kept record is not whole');
+    }
+  }
+  const tmp = mkdtempSync(join(tmpdir(), 'proved-skip-')), trace = join(tmp, 'trace'), start = performance.now();
+  const done = spawnSync(recorder, [trace, ...command], { env: run.env, stdio: 'inherit' });
+  const ms = Math.round(performance.now() - start), exit = done.status ?? 1;
+  const seen = readTrace(existsSync(trace) ? readFileSync(trace, 'utf8') : '!\t-\tno trace', run), states = seen.inputs.map((i) => stateOf(i, run));
+  rmSync(tmp, { recursive: true, force: true });
+  const lost = [...seen.lost, ...changedMeanwhile(seen).map((p) => `changed while it ran: ${p}`), ...seen.inputs.filter((_, i) => states[i] === null).map((i) => `could not be read: ${i.join(' ')}`)];
+  if (exit !== 0) lost.push(`it ended with ${String(exit)}`);
+  if (lost.length === 0) {
+    const made = `${file}.${String(process.pid)}`;
+    writeFileSync(made, JSON.stringify({ inputs: seen.inputs, record: recordOf(true, seen.inputs, states) }));
+    renameSync(made, file);
+  }
+  const would = why.length === 0 ? 'skip' : 'run', said: Shadow = { would, why, exit, wrong: would === 'skip' && exit !== 0, lost, ms };
+  appendFileSync(join(store, 'said.jsonl'), `${JSON.stringify({ command, ...said, why: why.slice(0, 5), lost: lost.slice(0, 5) })}\n`);
+  return said;
+}

@@ -1,6 +1,6 @@
 // ready.mjs, imported first in every node of a recorded run. It tells the recorder that node has started itself (until then it reads the wall clock
 // and random bytes for its own use), and what the test's own code looks at that no system call shows. It speaks by asking for a path under /.proved-skip/.
-import fs from 'node:fs'; import crypto from 'node:crypto'; import { syncBuiltinESMExports } from 'node:module'; import { resolve } from 'node:path'; import { fileURLToPath } from 'node:url';
+import fs from 'node:fs'; import crypto from 'node:crypto'; import dns from 'node:dns'; import { syncBuiltinESMExports } from 'node:module'; import { resolve } from 'node:path'; import { fileURLToPath } from 'node:url';
 const exists = fs.existsSync, said = new Set(), say = (w) => { if (!said.has(w)) { said.add(w); exists(`/.proved-skip/${w}`); } };
 const origin = performance.timeOrigin; Object.defineProperty(performance, 'timeOrigin', { configurable: true, get() { say('clock node (timeOrigin)'); return origin; } });
 const json = performance.toJSON; performance.toJSON = function () { say('clock node (timeOrigin)'); return Reflect.apply(json, this, []); };
@@ -17,4 +17,6 @@ const sync = (o, n) => { const f = o[n]; if (typeof f === 'function') o[n] = new
 const back = (o, n) => { const f = o[n]; if (typeof f === 'function') o[n] = new Proxy(f, { apply(f, t, a) { const cb = a.at(-1); if (typeof cb === 'function') a = [...a.slice(0, -1), function (e, st) { return Reflect.apply(cb, this, [e, watched(st, a[0])]); }]; return Reflect.apply(f, t, a); } }); };
 const soon = (o, n) => { const f = o[n]; if (typeof f === 'function') o[n] = new Proxy(f, { apply(f, t, a) { return Reflect.apply(f, t, a).then((st) => watched(st, a[0])); } }); };
 for (const n of ['statSync', 'lstatSync', 'fstatSync']) sync(fs, n); for (const n of ['stat', 'lstat', 'fstat']) back(fs, n); for (const n of ['stat', 'lstat']) soon(fs.promises, n);
-mark(fs, ['watch', 'watchFile'], 'clock node (watches files)'); syncBuiltinESMExports(); say('ready');
+mark(fs, ['watch', 'watchFile'], 'clock node (watches files)'); syncBuiltinESMExports();
+// The first look at a name server's settings seeds the resolver from the clock and random bytes, even for a server on 127.0.0.1. Have it done now.
+dns.getServers(); say('ready');

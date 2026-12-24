@@ -7,7 +7,7 @@ import { availableParallelism, hostname, machine, networkInterfaces, release, to
 import { dirname, resolve } from 'node:path';
 
 export type Input = readonly [kind: string, name: string];
-export interface Recorded { readonly inputs: readonly Input[]; readonly lost: readonly string[] }
+export interface Recorded { readonly inputs: readonly Input[]; readonly lost: readonly string[]; /** Each path as it was when the run first met it: "-" or type:mode:size:mtime:ctime:inode. */ readonly met: ReadonlyMap<string, string> }
 export interface RunShape {
   /** It ran alone: its own empty /tmp and /run, its own process list, no network but its own loopback (seal.sh). */
   readonly sealed: boolean;
@@ -22,7 +22,7 @@ const under = (p: string, d: string): boolean => p === d || p.startsWith(d === '
 export const ASSUMED: readonly RegExp[] = [/^\/proc\/(\d+|self|thread-self)(\/|$)/, /^\/dev\/(null|zero|full|u?random|tty|ptmx|pts(\/.*)?|fd(\/.*)?|std(in|out|err)|shm)$/];
 
 export function readTrace(text: string, run: RunShape): Recorded {
-  const inputs = new Map<string, Input>(), lost = new Set<string>(), own = new Set<string>(), listens = new Set<string>();
+  const inputs = new Map<string, Input>(), lost = new Set<string>(), own = new Set<string>(), listens = new Set<string>(), met = new Map<string, string>();
   const add = (kind: string, name: string): void => { inputs.set(`${kind}\t${name}`, [kind, name]); };
   const mine = (p: string): boolean => { for (let d = p; d !== '/'; d = dirname(d)) if (own.has(d)) return true; return false; };
   const empty = run.sealed ? ['/tmp', '/run'] : [];
@@ -39,13 +39,15 @@ export function readTrace(text: string, run: RunShape): Recorded {
     if (/^\/dev\/u?random$/.test(p)) { lost.add('reads random bytes from /dev'); continue; }
     if (ASSUMED.some((r) => r.test(p)) || empty.some((d) => under(p, d)) || (run.sealed && kind === 'D' && p === '/proc')) continue;
     if (mine(p)) { if (kind === 'M') lost.add(`reads the clock by the times of its own file ${p}`); continue; }
-    if (kind === 'W') { if (state === '-') { add('A', p); own.add(p); } continue; }
+    if (kind === 'W') { if (state === '-') { add('A', p); own.add(p); met.set(`A\t${p}`, '-'); } else lost.add(`changes what was there before: ${p}`); continue; }
     if (kind === 'K') { if (state === '-') add('A', p); else lost.add(`a server not its own: ${p}`); continue; }
     add(kind, p);
+    if (kind !== 'M') met.set(`${kind}\t${p}`, state);
   }
   for (const k of Object.keys(run.env).toSorted()) add('V', k);
   add('V', 'the command');
-  return { inputs: [...inputs.values()], lost: [...lost] };
+  add('V', 'the names'); // a variable that is new now was not there to be written down then
+  return { inputs: [...inputs.values()], lost: [...lost], met };
 }
 
 const kindOf = (s: { isFile(): boolean; isDirectory(): boolean; isSymbolicLink(): boolean }): string => s.isFile() ? 'f' : s.isDirectory() ? 'd' : s.isSymbolicLink() ? 'l' : 'o';
@@ -62,7 +64,7 @@ function host(name: string): string | null {
 /** The state of one input now: all that the call could have learned. null when it cannot be read; then the run is not skipped. */
 export function stateOf([kind, p]: Input, run: RunShape): string | null {
   if (kind === 'H') return host(p);
-  if (kind === 'V') return p === 'the command' ? JSON.stringify(run.command) : `=${run.env[p] ?? ''}`;
+  if (kind === 'V') return p === 'the command' ? JSON.stringify(run.command) : p === 'the names' ? JSON.stringify(Object.keys(run.env).filter((k) => run.env[k] !== undefined).toSorted()) : `=${run.env[p] ?? ''}`;
   try {
     const s: Stats | undefined = (kind === 'L' ? lstatSync : statSync)(p, { throwIfNoEntry: false });
     if (s === undefined) return '-';
@@ -74,4 +76,23 @@ export function stateOf([kind, p]: Input, run: RunShape): string | null {
     if (s.isDirectory()) return `${m}:${sha256(readdirSync(p, { withFileTypes: true }).map((e) => `${e.name}\0${kindOf(e)}`).toSorted().join('\n'))}`;
     return (s.isFile() ? `${m}:${sha256(readFileSync(p))}` : m) + realOf(p);
   } catch { return null; }
+}
+/** What another program changed while the run was going. The states are asked after it, so such a run may have passed on something older.
+ *  Ask this after the states. A path the run itself made is not its input, and is not here. */
+export function changedMeanwhile(run: Recorded): string[] {
+  const out: string[] = [], timed = new Set(run.inputs.filter(([kind]) => kind === 'M').map(([, p]) => p));
+  for (const [kind, p] of run.inputs) {
+    const then = run.met.get(`${kind}\t${p}`);
+    if (then === undefined) continue;
+    let now = '-';
+    try {
+      const s = (kind === 'L' ? lstatSync : statSync)(p, { throwIfNoEntry: false, bigint: true });
+      const at = (ns: bigint): string => `${String(ns / 1_000_000_000n)}.${String(ns % 1_000_000_000n).padStart(9, '0')}`;
+      if (s !== undefined) now = [(Number(s.mode) >> 12).toString(16), (Number(s.mode) & 0o7777).toString(8), s.size, at(s.mtimeNs), at(s.ctimeNs), s.ino].join(':');
+    } catch { now = '?'; }
+    // Of what was only asked about, that it is there, its kind, mode and (a file) size count; of what was read or listed, everything.
+    const cut = (x: string): string => 'OXID'.includes(kind) || timed.has(p) ? x : x.split(':').slice(0, x.startsWith('8:') ? 3 : 2).join(':');
+    if (cut(then) !== cut(now)) out.push(p);
+  }
+  return out;
 }
