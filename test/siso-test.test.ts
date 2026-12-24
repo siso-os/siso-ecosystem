@@ -5,7 +5,10 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { availableParallelism, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { attribute, classify, editedDuringRun, globRx, invoke, loadMemory, lpt, makeGraph, nestedTracer, parseEvents, parseMemory, prepareTracer, runSuite, saltOf, saveMemory, sharesProcess, HOST, lookup, openHashes, store } from '../packages/testloop/index.ts';
+import {
+  attribute, classify, editedDuringRun, globRx, invoke, loadMemory, lpt, makeGraph, nestedTracer, parseEvents,
+  parseMemory, prepareTracer, runSuite, saltOf, saveMemory, sharesProcess, HOST, lookup, openHashes, store,
+} from '../packages/testloop/index.ts';
 import type { FileReport, SuiteOptions, SuiteResult } from '../packages/testloop/index.ts';
 const REPORTER = join(import.meta.dirname, '..', 'packages', 'testloop', 'reporter.ts');
 const bedrock = (): string => {
@@ -53,7 +56,8 @@ const INNER_JOBS = Math.max(1, Math.floor(Number(process.env['SISO_INNER_JOBS'])
 function theCache(): void {
   describe('siso-test: the cache', { concurrency: Math.min(2, INNER_JOBS) }, () => {
     it('the pure tier: a traced file shares a process only when it is shareable and reads nothing', () => {
-      const shares = (['none', 'process'] as const).flatMap((kind) => [null, 'src/a.ts:1 reads'].map((io) => [true, false].map((traced) => sharesProcess(kind, io, traced))));
+      const shares = (['none', 'process'] as const).flatMap((kind) => [null, 'src/a.ts:1 reads']
+        .map((io) => [true, false].map((traced) => sharesProcess(kind, io, traced))));
       assert.deepEqual(shares, [[true, true], [false, true], [false, true], [false, true]]);
     });
 
@@ -94,12 +98,12 @@ function onlyGreenIsGreen(): void {
     it('a skipped or todo test, a file with none and a file that never reported are red, whatever node says', () => {
       const inv = { files: ['t/a.test.ts', 't/b.test.ts'], isolation: 'none' as const }, clean = { code: 0, signal: null, timedOut: false };
       const pass = (f: string): string => JSON.stringify({ t: 'pass', file: `/r/t/${f}.test.ts`, name: f, nesting: 0, ms: 1 });
-      const second = (extra: object): string => JSON.stringify({ t: 'pass', file: '/r/t/b.test.ts', name: 'later', nesting: 0, ms: 1, ...extra });
+      const second = (name: string, mark = 'plain'): string => JSON.stringify({ t: 'pass', file: '/r/t/b.test.ts', name, nesting: 0, ms: 1, [mark]: true });
       const errors = (...lines: string[]): (readonly string[])[] => attribute(inv, '/r', parseEvents(lines.join('\n')), clean, 9).map((x) => x.errors);
-      assert.deepEqual(errors(pass('a'), pass('b'), second({ skip: true })), [[], ['1 skipped, 0 todo: not a clean green']]);
-      assert.deepEqual(errors(pass('a'), pass('b'), second({ todo: true })), [[], ['0 skipped, 1 todo: not a clean green']]);
+      assert.deepEqual(errors(pass('a'), pass('b'), second('later', 'skip')), [[], ['1 skipped, 0 todo: not a clean green']]);
+      assert.deepEqual(errors(pass('a'), pass('b'), second('later', 'todo')), [[], ['0 skipped, 1 todo: not a clean green']]);
       assert.deepEqual(errors(pass('a')), [[], ['no result reported for this file']]);
-      assert.deepEqual(errors(pass('a'), second({ name: 't/b.test.ts' })), [[], ['no test registered: a vacuous green is red']]);
+      assert.deepEqual(errors(pass('a'), second('t/b.test.ts')), [[], ['no test registered: a vacuous green is red']]);
     });
 
     it('attribution: an unattributed failure or a silent non-zero exit turns every file of the shard red', () => {
