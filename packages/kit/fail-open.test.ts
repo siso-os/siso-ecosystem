@@ -262,3 +262,11 @@ test('a repo git cannot read still has its plane checked: a stray file is report
   put(dir, { '.git': 'gitdir: /nowhere\n', '.claude/evil.sh': 'echo pwn\n' });
   assert.ok(kitFindings(dir, lock).some((f) => f.rule === 'kit/unowned-plane-file' && f.file === '.claude/evil.sh'));
 });
+
+test('the kit typecheck writes no files, and says so when neither the repo nor Bedrock has a compiler', (t) => {
+  const dir = makeTmp(t, 'no-emit');
+  put(dir, { 'tsconfig.json': { compilerOptions: { types: [], lib: ['es2023'], target: 'es2023' } }, 'a.ts': 'export const n = 1;\n' });
+  assert.equal(typecheck(dir, KIT_ROOT).ok, true);
+  assert.equal(existsSync(join(dir, 'a.js')), false, 'a check never emits');
+  assert.equal(typecheck(dir, makeTmp(t, 'empty-bedrock')).findings[0]?.rule, 'tool/missing');
+});

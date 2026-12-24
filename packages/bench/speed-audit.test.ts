@@ -163,3 +163,16 @@ test('scanSuite (--scan-suite) classifies buckets, barrel rescues, and structura
   const saved = JSON.parse(readFileSync(out, 'utf8')) as SuiteScanReport;
   assert.equal(saved.isolation.barrelRescued, 1);
 });
+
+test('--probe times the kit\'s TypeScript 7 on a repo that has no compiler of its own', (t) => {
+  const repo = mkdtempSync(join(TMP, 'probe-'));
+  const kit = mkdtempSync(join(TMP, 'kit-'));
+  mkdirSync(join(kit, 'node_modules/@typescript/native/bin'), { recursive: true });
+  writeFileSync(join(kit, 'node_modules/@typescript/native/bin/tsc'), '#!/bin/sh\n', { mode: 0o755 });
+  writeFileSync(join(repo, 'tsconfig.json'), '{}');
+  const out: string[] = [];
+  t.mock.method(process.stdout, 'write', (s: string) => { out.push(s); return true; });
+  speedAuditMain(['--repo', repo, '--probe', '--json'], kit);
+  t.mock.restoreAll();
+  assert.match(out.join(''), /probe:tsgo-warm/);
+});

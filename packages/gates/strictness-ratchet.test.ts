@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { KIT_ROOT, makeTmp, put } from '../../test-support/support.ts'
@@ -52,4 +52,16 @@ test('LIVE TypeScript 7: the ratchet holds a real project at its baseline and go
   const tightened = JSON.parse(readFileSync(join(repo, 'strictness-baseline.json'), 'utf8')).flags[F]
   assert.deepEqual(tightened, {}, 'tightened to zero')
   assert.equal(main(['--repo', repo, '--tsc', join(repo, 'no-such-tsc')]), 2, 'a checker that cannot run is no green')
+})
+
+test('with no TypeScript 7 in the repo the ratchet measures with its tsc', (t) => {
+  const repo = makeTmp(t, 'ratchet-tsc')
+  put(repo, {
+    'tsconfig.json': { include: ['src'], compilerOptions: { strict: true, noEmit: true, types: [], lib: ['es2023'], target: 'es2023' } },
+    'src/a.ts': 'export const one = 1\n',
+    'strictness-baseline.json': { schema: 'siso.strictness/1', flags: { [F]: {} } },
+  })
+  mkdirSync(join(repo, 'node_modules/.bin'), { recursive: true })
+  symlinkSync(join(KIT_ROOT, NATIVE_TSC), join(repo, 'node_modules/.bin/tsc'))
+  assert.equal(main(['--repo', repo]), 0)
 })
