@@ -196,14 +196,17 @@ const CASES: readonly (readonly [name: string, base: Files, pr: Files, want: rea
 ];
 for (const [name, base, pr, want, opts] of CASES) test(name, () => assert.deepEqual(said({ ...pullRequest(base, pr), ...opts }), want));
 
-test('basics.yml follows the rules it checks', () => {
-  const wf = readFileSync(join(ROOT, '.github', 'workflows', 'basics.yml'), 'utf8');
-  assert.deepEqual(checkWorkflowPhysics('.github/workflows/basics.yml', wf), []);
-  assert.match(wf, /mv \.siso-basics-engine "\$RUNNER_TEMP\/siso-basics-engine"\n\s+node "\$RUNNER_TEMP\//, 'the engine is not in the repo it scans');
-  const ours = /if: [^\n]*head\.repo\.full_name == github\.repository\n(?:\s+[^\n]+\n){2,4}\s+run: [^\n]*siso-drills\.ts/;
-  assert.match(wf, ours, 'a program from a fork is never started');
+for (const name of ['basics.yml', 'mistakes.yml']) test(`${name} follows the rules it checks`, () => {
+  const at = `.github/workflows/${name}`, wf = readFileSync(join(ROOT, at), 'utf8');
+  assert.deepEqual(checkWorkflowPhysics(at, wf), []);
   const forOurRepo = new Set(['workflow/missing-test', 'workflow/missing-verify', 'workflow/missing-typecheck', 'workflow/prove-live']);
-  assert.deepEqual(checkWorkflow('.github/workflows/basics.yml', wf, null).filter((f) => !forOurRepo.has(f.rule)), []);
+  assert.deepEqual(checkWorkflow(at, wf, null).filter((f) => !forOurRepo.has(f.rule)), []);
+});
+
+test('basics.yml keeps its engine out of the repo it scans, and never starts a program from a fork', () => {
+  const wf = readFileSync(join(ROOT, '.github', 'workflows', 'basics.yml'), 'utf8');
+  assert.match(wf, /mv \.siso-basics-engine "\$RUNNER_TEMP\/siso-basics-engine"\n\s+node "\$RUNNER_TEMP\//);
+  assert.match(wf, /if: [^\n]*head\.repo\.full_name == github\.repository\n(?:\s+[^\n]+\n){2,4}\s+run: [^\n]*siso-drills\.ts/);
 });
 
 test('secrets: the real gitleaks finds a new token, even in a data file, and leaves hashes and old commits alone', () => {
@@ -240,6 +243,15 @@ test('a mistake we already paid for warns or refuses by how often its rule was r
   });
   assert.deepEqual(said(pr), [1, 'error mistakes/locks-the-table db/migrations/2.sql:1', 'warning mistakes/no-time-limit src/a.js:6',
     'warning mistakes/no-time-limit src/b.js:1', 'error mistakes/never-starts src/start.mjs:1']);
+});
+
+test('one check alone, for a repository with checks of its own, reads the change from git and not from the folder', () => {
+  const pr = pullRequest({}, { 'src/start.mjs': 'if (process.argv[1] === import.meta.filename) main();\n', 'test_new.py': '', 'a.txt': `${TOKEN}\n` });
+  rmSync(join(pr.repo, 'src/start.mjs'));
+  assert.deepEqual(said({ ...pr, only: 'mistakes', gitleaksBin: 'missing' }), [1, 'error mistakes/never-starts src/start.mjs:1']);
+  const run = (only: string) => spawnSync(process.execPath, [join(ROOT, 'bin', 'siso-basics.ts'), '--repo', pr.repo, '--base', pr.base, '--only', only], { encoding: 'utf8' });
+  assert.equal(run('mistakes').status, 1);
+  assert.deepEqual([run('nothing').status, run('nothing').stderr], [2, 'siso-basics: --only must be one of secrets, tests, workflows, hygiene, mistakes\n']);
 });
 
 test('a repo, base or history that cannot be read is "could not check", also in report mode', () => {

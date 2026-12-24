@@ -1,0 +1,53 @@
+# The mistakes we have already paid for, and nothing else: for a repository that has checks of its own. basics.yml is the whole baseline.
+# It reads what the change adds from git and checks no files out, so it takes seconds in a repository of any size.
+#   mistakes:
+#     uses: siso-os/siso-ecosystem/.github/workflows/mistakes.yml@<commit> # <tag>
+name: mistakes
+on:
+  workflow_call:
+    inputs:
+      runs-on:
+        description: Runner label for the job
+        type: string
+        default: ubuntu-24.04
+      mode:
+        description: 'block (fail on a mistake whose rule was right every time) or report (only say so)'
+        type: string
+        default: block
+permissions:
+  contents: read
+jobs:
+  mistakes:
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: 10
+    env:
+      TZ: UTC
+      NODE_COMPILE_CACHE: ${{ github.workspace }}/../.siso-node-compile-cache
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          path: change
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none # the last step asks GitHub for the few files of the change when it reads them
+          sparse-checkout: .github
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: bedrock
+          persist-credentials: false
+          fetch-depth: 1
+          fetch-tags: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.22.3
+      - name: Does the change add a mistake we have paid for?
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          MODE: ${{ inputs.mode }}
+          # The read-only login of this run, for this step alone: git needs it to read those files in a private repository.
+          GIT_CONFIG_COUNT: 1
+          GIT_CONFIG_KEY_0: url.https://x-access-token:${{ github.token }}@github.com/.insteadOf
+          GIT_CONFIG_VALUE_0: https://github.com/
+        run: node bedrock/bin/siso-basics.ts --repo change --base "$BASE_SHA" --only mistakes --mode "$MODE" --summary "$GITHUB_STEP_SUMMARY"
