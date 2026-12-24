@@ -49,7 +49,8 @@ describe('siso-radar-bench CLI', () => {
   };
   const samples = new Map([SLOW, FAST].map(cmd => [cmd, fixed(cmd, {})]));
   const cli = (argv: string[]) => cliBase(argv, (cmd, opts) => samples.get(cmd) ?? timeCommand(cmd, opts));
-  const benchArgs = (baseCmd: string, cand: string, ...extra: string[]) => ['--candidate', 'odiff', '--baseline-cmd', baseCmd, '--candidate-cmd', cand, '--expect', 'checked', '--no-write', ...extra];
+  const benchArgs = (baseCmd: string, cand: string, ...extra: string[]) =>
+    ['--candidate', 'odiff', '--baseline-cmd', baseCmd, '--candidate-cmd', cand, '--expect', 'checked', '--no-write', ...extra];
   test('the real entry point runs as a process (the shipped CLI)', () => {
     const r = runTs(BENCH, ['--list']);
     assert.equal(r.status, 0, r.stderr);

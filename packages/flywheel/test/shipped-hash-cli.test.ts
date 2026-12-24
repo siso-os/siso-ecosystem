@@ -25,7 +25,8 @@ let n = 0;
 function tree(edit: (put: (p: string, s: string) => void, rm: (p: string) => void, get: (p: string) => string) => void = () => {}): string {
   const root = join(tmp, `t${n++}`);
   for (const [p, s] of Object.entries(FILES)) { mkdirSync(dirname(join(root, p)), { recursive: true }); writeFileSync(join(root, p), s); }
-  edit((p, s) => { mkdirSync(dirname(join(root, p)), { recursive: true }); writeFileSync(join(root, p), s); }, (p) => rmSync(join(root, p)), (p) => readFileSync(join(root, p), 'utf8'));
+  edit((p, s) => { mkdirSync(dirname(join(root, p)), { recursive: true }); writeFileSync(join(root, p), s); },
+    (p) => rmSync(join(root, p)), (p) => readFileSync(join(root, p), 'utf8'));
   return root;
 }
 const base = tree();

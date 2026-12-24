@@ -23,7 +23,10 @@ after(() => rmSync(tmp, { recursive: true, force: true }));
 const VAULT = existsSync(join(LIVE_VAULT, 'tombstones.jsonl')) ? LIVE_VAULT : (() => {
   const v = join(tmp, 'vault');
   mkdirSync(v, { recursive: true });
-  writeFileSync(join(v, 'tombstones.jsonl'), `${JSON.stringify({ key: 'pglite', item: 'pglite', approach: 'PGlite as the server-side/CI Postgres test DB', why: 'WASM PG lacks extensions, triggers and role parity.', evidence: { cmd: 'read research/x.md', exit: 0 }, ts: '2026-12-09T00:00:00Z' })}\n`);
+  writeFileSync(join(v, 'tombstones.jsonl'), `${JSON.stringify({
+    key: 'pglite', item: 'pglite', approach: 'PGlite as the server-side/CI Postgres test DB', why: 'WASM PG lacks extensions, triggers and role parity.', evidence: { cmd: 'read research/x.md', exit: 0 },
+    ts: '2026-12-09T00:00:00Z',
+  })}\n`);
   writeFileSync(join(v, 'attempts.jsonl'), '');
   return v;
 })();
@@ -33,7 +36,8 @@ const before = { bedrock: gitStatus(BEDROCK), vault: gitStatus(VAULT) };
 /** A throwaway repo holding copies of the real registries, so propose can write. */
 function repoCopy(): string {
   const root = mkdtempSync(join(tmp, 'repo-'));
-  for (const p of ['STACK-DECISIONS.json', 'ASSUMPTIONS.json', 'corpus', 'GOD-QUESTIONS/registry', 'packages/radar/candidates.json', 'packages/radar/benchmarks.json', 'packages/radar/floors.json']) {
+  for (const p of ['STACK-DECISIONS.json', 'ASSUMPTIONS.json', 'corpus', 'GOD-QUESTIONS/registry',
+    'packages/radar/candidates.json', 'packages/radar/benchmarks.json', 'packages/radar/floors.json']) {
     cpSync(join(BEDROCK, p), join(root, p), { recursive: true });
   }
   return root;
@@ -51,7 +55,10 @@ describe('siso-kb query: the live registries, read-only', () => {
 });
 
 describe('siso-kb propose: fail-closed on dead ends, then one schema-valid row', () => {
-  const idea = (over: Partial<Proposal>): Proposal => ({ id: 'hyperfine-bench-harness', title: 'hyperfine as the benchmark harness', claim: 'Interleaved runs cut benchmark noise.', falsifier: 'its CV on 10 interleaved runs is not below the shell loop', category: 'D06', bottleneck: null, ...over });
+  const idea = (over: Partial<Proposal>): Proposal => ({
+    id: 'hyperfine-bench-harness', title: 'hyperfine as the benchmark harness', claim: 'Interleaved runs cut benchmark noise.',
+    falsifier: 'its CV on 10 interleaved runs is not below the shell loop', category: 'D06', bottleneck: null, ...over,
+  });
   const radar = (root: string): string => readFileSync(join(root, 'packages/radar/candidates.json'), 'utf8');
 
   it('preserves a pinned experiment through proposal and search, rejects a malformed handoff before writing', () => {
@@ -88,7 +95,8 @@ describe('siso-kb propose: fail-closed on dead ends, then one schema-valid row',
     delete env['SISO_VAULT'];
     assert.equal(spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', env }).status, 2);
     assert.equal(spawnSync(process.execPath, [CLI, ...args, '--vault', VAULT], { encoding: 'utf8' }).status, 1);
-    const novel = ['propose', '--repo', root, '--vault', VAULT, '--id', 'hyperfine-bench-harness', '--title', 'hyperfine as the benchmark harness', '--claim', 'c', '--falsifier', 'f', '--category', 'D06'];
+    const novel = ['propose', '--repo', root, '--vault', VAULT, '--id', 'hyperfine-bench-harness', '--title',
+      'hyperfine as the benchmark harness', '--claim', 'c', '--falsifier', 'f', '--category', 'D06'];
     assert.equal(spawnSync(process.execPath, [CLI, ...novel], { encoding: 'utf8' }).status, 0);
   });
 });

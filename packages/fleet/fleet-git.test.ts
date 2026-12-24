@@ -5,7 +5,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { appendFleetMetric, checkLeafWorktree, globsOverlap, guardHeavySuiteRam, hookFilePath, readFleetMetrics, recommendedHostTier, runFleetTrain, spawnLeafWorktree } from './index.ts';
+import {
+  appendFleetMetric, checkLeafWorktree, globsOverlap, guardHeavySuiteRam, hookFilePath, readFleetMetrics, recommendedHostTier, runFleetTrain, spawnLeafWorktree,
+} from './index.ts';
 import { checkDispatchPreflight } from './dispatch-preflight.ts';
 import { gitRun } from './worktree-spawn.ts';
 
