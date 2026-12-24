@@ -71,7 +71,8 @@ test('no engine, one that fails and one that says something odd: ast-grep reads 
 test('the pinned engine: planted mistakes, a broken file and one it never saw stay; what is clean is left out', async (t) => {
   const got = await onePass(kit, null);
   if (!('bin' in got)) { assert.ok(got.stale, got.why); return; } // the source is ahead of its pin: the test above is what runs then
-  const repo = folder(t), put = (f: string, text: string): void => { mkdirSync(dirname(join(repo, f)), { recursive: true }); writeFileSync(join(repo, f), text); };
+  const repo = folder(t);
+  const put = (f: string, text: string): void => { mkdirSync(dirname(join(repo, f)), { recursive: true }); writeFileSync(join(repo, f), text); };
   put('clean.ts', 'export const total = 1 + 1;\n');
   put('src/view.tsx', 'export const View = () => <b>ok</b>;\n');
   put('caught.ts', 'try { go(); } catch { }\n');
@@ -80,7 +81,8 @@ test('the pinned engine: planted mistakes, a broken file and one it never saw st
   execFileSync('git', ['init', '-q'], { cwd: repo });
   execFileSync('git', ['add', '-A'], { cwd: repo });
   const files = ['clean.ts', 'src/view.tsx', 'caught.ts', 'src/effect.tsx', 'broken.ts', 'not-there.ts'], said: string[] = [];
-  const left = await narrow(kit, repo, files, [RULES, join(kit, 'packages/gates/v2/structural')], { engine: () => Promise.resolve(got), worthIt: 1, say: (l) => said.push(l) });
+  const rules = [RULES, join(kit, 'packages/gates/v2/structural')];
+  const left = await narrow(kit, repo, files, rules, { engine: () => Promise.resolve(got), worthIt: 1, say: (l) => said.push(l) });
   assert.deepEqual([left, said], [['caught.ts', 'src/effect.tsx', 'broken.ts', 'not-there.ts'], []]);
 });
 
@@ -88,13 +90,18 @@ test('a rule with something the engine may not know goes to ast-grep for every f
   const good = 'id: made-up\nlanguage: typescript\nrule:\n  kind: string\n', repo = folder(t);
   assert.equal(strange(`# why\n${good}message: |\n  two\n  lines\n`), null);
   // beside the rule: refused here, for the engine would read past it
-  const beside: [string, RegExp][] = [[`${good}rewriters:\n  - id: x\n`, /rewriters/], [`${good}---\n${good}`, /---/], [good.replace('typescript', 'html'), /language "html"/],
+  const beside: [string, RegExp][] = [
+    [`${good}rewriters:\n  - id: x\n`, /rewriters/], [`${good}---\n${good}`, /---/],
+    [good.replace('typescript', 'html'), /language "html"/],
     [good.replace('language: typescript\n', ''), /language ""/], [`${good}files:\n  - glob: "**/*.ts"\n    caseInsensitive: true\n`, /file pattern/],
     ['{ id: x, language: typescript }\n', /id: x/], [good.replace('made-up', 'one-pass-read-tsx'), /id of its own/]];
   for (const [text, why] of beside) assert.match(strange(text) ?? 'nothing', why);
   // inside it: the engine itself refuses
-  const inside: [string, RegExp][] = [['nthChild: 1', /nthChild is not a word/], ['made: up', /made is not a word/], ['kind: made_up_kind', /no node kind made_up_kind/],
-    ['pattern: { context: "a", selector: b }', /pattern given as an object/], ['matches: nobody', /matches names no util/], ['has: { kind: string, field: made_up }', /no field/]];
+  const inside: [string, RegExp][] = [
+    ['nthChild: 1', /nthChild is not a word/], ['made: up', /made is not a word/],
+    ['kind: made_up_kind', /no node kind made_up_kind/],
+    ['pattern: { context: "a", selector: b }', /pattern given as an object/], ['matches: nobody', /matches names no util/],
+    ['has: { kind: string, field: made_up }', /no field/]];
   const got = await onePass(kit, null);
   if (!('bin' in got)) assert.ok(got.stale, got.why);
   execFileSync('git', ['init', '-q'], { cwd: repo });
@@ -103,7 +110,8 @@ test('a rule with something the engine may not know goes to ast-grep for every f
   for (const [text, why] of [...beside, ...('bin' in got ? inside.map(([r, w]) => [good.replace('kind: string', r), w] as const) : [])]) {
     const rules = folder(t), said: string[] = [];
     writeFileSync(join(rules, 'made-up.yml'), text);
-    assert.deepEqual(await narrow(kit, repo, ['a.ts'], [RULES, rules], { engine: () => Promise.resolve(got), worthIt: 1, say: (l) => said.push(l) }), ['a.ts'], text);
+    const left = await narrow(kit, repo, ['a.ts'], [RULES, rules], { engine: () => Promise.resolve(got), worthIt: 1, say: (l) => said.push(l) });
+    assert.deepEqual(left, ['a.ts'], text);
     assert.match(said.join('\n'), 'bin' in got ? why : /not used/);
   }
 });

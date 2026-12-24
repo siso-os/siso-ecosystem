@@ -33,8 +33,8 @@ function astGrep(repo: string, files: readonly string[]): Set<string> {
   return rows;
 }
 /** Both over the whole tree. Where the engine could not read a file it says so and ast-grep reads it: those have nothing to compare. */
-async function both(repo: string, bin: string): Promise<{ plain: Set<string>; unread: Set<string>; clean: Set<string> }> {
-  const report = await engineReport(repo, bin, astGrepRules.dirs), files = codeOf(repo), plain = astGrep(repo, files);
+async function both(repo: string, bin: string | null): Promise<{ plain: Set<string>; unread: Set<string>; clean: Set<string> }> {
+  const report = bin === null ? '' : await engineReport(repo, bin, astGrepRules.dirs), files = codeOf(repo), plain = astGrep(repo, files);
   const lines = report.split('\n').filter(Boolean), clean = cleanIn(report);
   const told = lines.map((l) => /^(\S+) (.+:\d+) (\S+) /.exec(l)).filter((m) => m !== null);
   const unread = new Set(told.filter((m) => m[1] === 'parse').map((m) => (m[2] ?? '').replace(/:\d+$/, '')));
@@ -86,15 +86,13 @@ const PLACES: Readonly<Record<string, readonly [ext: string, place: (file: strin
 
 test('this tree: plain ast-grep over every file says what the engine says', async (t) => {
   const bin = await binary(t);
-  if (bin === null) return;
   const { plain, unread, clean } = await both(TREE, bin);
   t.diagnostic(`${String(plain.size)} matches, ${String(clean.size)} files left out, ${String(unread.size)} the engine could not read`);
-  assert.ok(clean.size > 1000);
+  assert.ok(bin === null ? clean.size === 0 : clean.size > 1000, String(clean.size));
 });
 
 test('a thousand planted mistakes, every rule, in odd places: none is missed', async (t) => {
   const bin = await binary(t);
-  if (bin === null) return;
   const repo = mkdtempSync(join(tmpdir(), 'narrow-judge-')), all = mistakes(), planted = new Map<string, { rule: string; place: string }>();
   t.after(() => { rmSync(repo, { recursive: true, force: true }); });
   const hosts = codeOf(TREE).filter((f) => /(?<!\.test)\.ts$/.test(f)).map((f) => join(TREE, f));
@@ -111,7 +109,8 @@ test('a thousand planted mistakes, every rule, in odd places: none is missed', a
   execFileSync('git', ['add', '-A'], { cwd: repo });
   const { plain, unread } = await both(repo, bin);
   const found = [...planted].filter(([f, p]) => [...plain].some((r) => r.startsWith(`${f}:`) && r.endsWith(` ${p.rule}`)));
-  const by = (list: readonly string[]): Record<string, number> => Object.fromEntries(Object.keys(PLACES).map((p) => [p, list.filter((f) => planted.get(f)?.place === p).length]));
+  const by = (list: readonly string[]): Record<string, number> =>
+    Object.fromEntries(Object.keys(PLACES).map((p) => [p, list.filter((f) => planted.get(f)?.place === p).length]));
   t.diagnostic(`${String(planted.size)} planted, ast-grep finds ${String(found.length)}: ${JSON.stringify(by(found.map(([f]) => f)))}`);
   t.diagnostic(`left to ast-grep, for the engine could not read them: ${JSON.stringify(by([...unread]))}`);
   assert.ok(found.length >= 1000, String(found.length));

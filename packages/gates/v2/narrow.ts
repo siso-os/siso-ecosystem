@@ -14,7 +14,8 @@ const vouch = (language: string): string =>
   `id: ${READ}${language}\nlanguage: ${language}\nseverity: error\nmessage: read\nrule:\n  kind: program\n`;
 
 // The engine refuses a word it does not know inside a rule, and reads past one beside it. So only these may stand there.
-const BESIDE = new Set(['id', 'language', 'severity', 'message', 'note', 'url', 'metadata', 'rule', 'constraints', 'utils', 'files', 'ignores', 'fix', 'transform']);
+const BESIDE = new Set(['id', 'language', 'severity', 'message', 'note', 'url', 'metadata', 'rule', 'constraints',
+  'utils', 'files', 'ignores', 'fix', 'transform']);
 /** What in this rule file the engine might read otherwise than ast-grep does, or null. */
 export function strange(text: string): string | null {
   const keys = new Map<string, string>();
@@ -75,13 +76,14 @@ function check(repo: string, bin: string, rules: string): Promise<string> {
   });
 }
 
+const tell = (line: string): void => { process.stderr.write(`${line}\n`); };
 export interface NarrowOptions {
   /** How to get the engine (default: the pinned binary of this kit). */ readonly engine?: () => Promise<OnePass>;
   readonly worthIt?: number; readonly say?: (line: string) => void;
 }
 /** The files ast-grep has to read: all of them when there is no engine to trust, and then it says so in one line. */
 export async function narrow(kit: string, repo: string, files: readonly string[], ruleDirs: readonly string[],
-  { engine = () => onePass(kit, null), worthIt = WORTH_IT, say = (line) => { process.stderr.write(`${line}\n`); } }: NarrowOptions = {}): Promise<readonly string[]> {
+  { engine = () => onePass(kit, null), worthIt = WORTH_IT, say = tell }: NarrowOptions = {}): Promise<readonly string[]> {
   if (files.length < worthIt) return files;
   const all = (why: string): readonly string[] => {
     say(`gates: ast-grep reads every file, because the engine is not used: ${why}`);

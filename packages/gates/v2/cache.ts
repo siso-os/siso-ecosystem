@@ -55,7 +55,8 @@ export function cachePathOf(repo: string, env: Readonly<Record<string, string | 
     const baseDir = env['SISO_GATES_CACHE_DIR'] || join(env['XDG_CACHE_HOME'] || join(homedir(), '.cache'), 'siso/gates');
     const binFile = join(baseDir, '.bin-hashes'), binCache = loadBinCache(binFile), dirty = { v: false };
     // Hash the analyzer slices including transitive imports, nested rules and the native code behind npm's oxlint launcher.
-    const inputs = ['sgconfig.yml', 'packages/engine/pin.json', 'packages/gates', 'packages/scan', 'packages/contract', 'packages/lint/oxlint.json', 'packages/lint/ast-grep/rules'];
+    const inputs = ['sgconfig.yml', 'packages/engine/pin.json', 'packages/gates', 'packages/scan', 'packages/contract',
+      'packages/lint/oxlint.json', 'packages/lint/ast-grep/rules'];
     const oxRoot = dirname(dirname(realpathSync(ox)));
     const tools = [digest(ast, binCache, dirty), digest(ox, binCache, dirty)];
     if (basename(oxRoot) === 'oxlint') tools.push(digest(oxRoot, binCache, dirty), digest(join(dirname(oxRoot), '@oxlint'), binCache, dirty));
