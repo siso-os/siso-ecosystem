@@ -123,3 +123,11 @@ export function createRedactor(secrets: readonly string[], mask: (line: string) 
     }
   };
 }
+
+/**
+ * May the caller be answered from the memory of a resident program? Not inside a test: its pass can be kept by the files that its programs
+ * were seen to open, and an answer from memory opens none, so an edit would leave it green. SISO_LIVE=1 says that nobody watches here.
+ * SISO_LIVE_OFF is how a program passes this on to what it starts, also when it takes NODE_TEST_CONTEXT away.
+ */
+export const mayAskMemory = (env: NodeJS.ProcessEnv): boolean =>
+  env['SISO_LIVE'] === '1' || (env['NODE_TEST_CONTEXT'] === undefined && env['SISO_LIVE_OFF'] === undefined);
