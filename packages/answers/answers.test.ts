@@ -82,6 +82,12 @@ test('of two long answers only the places that differ are printed', async () => 
   assert.deepEqual(v.said?.examples.map((e) => [e.input, e.was, e.now]), [['6', ".list[0].id: 'one'", ".list[0].id: 'two'"]]);
 });
 
+test('of a long input that it changed, too', async () => {
+  const rule = (to: string): string => `export const f = (l: { id: string; words: string; n: number }[]): void => { for (const x of l) { x.words = 'a long line of words that nobody wants to read twice'; if (x.n > 5) x.id = '${to}'; } };`;
+  const v = await only(rule('one'), rule('two')), e = v.said?.examples[0];
+  assert.deepEqual([e?.was, e?.now], ["left its input[0][0].id: 'one'", "left its input[0][0].id: 'two'"], JSON.stringify(e));
+});
+
 test('a version that never answers is ended, and named with its input', async () => {
   const v = await only('export const f = (n: number): number => (n === 2 ? 0 : 1);', 'export const f = (n: number): number => { while (n === 2); return 1; };');
   assert.match(v.said?.hung ?? '', /^the new version gave no answer within 1000 ms on 2$/);

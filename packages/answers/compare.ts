@@ -77,9 +77,9 @@ export function parts(a: unknown, b: unknown, at = ''): (readonly [at: string, w
 /** The two answers in words: whole when they are short, else only where they part. */
 function both(p: Answer, q: Answer, whole: (r: Answer) => string): [string, string] {
   const w: [string, string] = [whole(p), whole(q)];
-  if (p.threw || q.threw || w[0].length + w[1].length < 160 || same(p.value, q.value, true)) return w;
-  const at = parts(p.value, q.value), more = at.length > 3 ? `, and ${at.length - 3} more` : '';
-  return at[0]?.[0] === '' ? w : [1, 2].map((i) => at.slice(0, 3).map((x) => `${x[0]}: ${x[i]}`).join(', ') + more) as [string, string];
+  if (p.threw || q.threw || w[0].length + w[1].length < 160) return w;
+  const left = same(p.value, q.value, true), at = left ? parts(p.args, q.args) : parts(p.value, q.value), more = at.length > 3 ? `, and ${at.length - 3} more` : '';
+  return at[0]?.[0] === '' ? w : [1, 2].map((i) => at.slice(0, 3).map((x) => `${left ? 'left its input' : ''}${x[0]}: ${x[i]}`).join(', ') + more) as [string, string];
 }
 
 const CHOICES = 6000, TOO_BIG = new Error('an input that is too big');
