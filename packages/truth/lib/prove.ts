@@ -28,6 +28,7 @@ function readOrNull(file: string): unknown {
 interface Ledger {
   readonly killed: ReadonlySet<string>; readonly rows: ReadonlyMap<string, Record<string, unknown>>;
   readonly tree: unknown; readonly node: unknown; readonly clean: ReadonlyMap<string, Record<string, unknown>>;
+  readonly renamed: readonly { readonly id: string; readonly by: string }[];
 }
 /** siso-ach-mutate's --json output (text may precede the object). One that cannot be read killed nobody and ran nothing. */
 function readLedger(out: string): Ledger {
@@ -37,7 +38,8 @@ function readLedger(out: string): Ledger {
   const by = (list: unknown, key: string): Map<string, Record<string, unknown>> =>
     new Map((Array.isArray(list) ? list.filter(isRecord) : []).map((x) => [String(x[key]), x]));
   return { killed: new Set(Array.isArray(r['K']) ? r['K'].filter((x): x is string => typeof x === 'string') : []), rows: by(r['mutants'], 'id'),
-    tree: clean['tree'], node: clean['node'], clean: by(clean['runs'], 'test') };
+    tree: clean['tree'], node: clean['node'], clean: by(clean['runs'], 'test'),
+    renamed: [...by(r['renamed'], 'id')].map(([id, x]) => ({ id, by: String(x['by']) })) };
 }
 /** Why each of `ids` lived (status, reason, tail): "not killed" alone named nothing in CI. */
 const whyAlive = (ledger: Ledger, ids: readonly string[]): string => ids.map((id) => ledger.rows.get(id)).filter(isRecord)
@@ -139,6 +141,11 @@ async function proveAll(argv: readonly string[], run: typeof runCmd, say: (line:
       const why = ledger.tree === undefined ? 'there is none' : ledger.tree !== tree ? 'the tree changed during the proofs'
         : ledger.node !== process.version ? 'another node' : 'it did not run that command';
       say(`${again.length} of ${verifiers.length} verifiers ran again, the mutation run's clean run does not count: ${why}`);
+    }
+    if (ledger.renamed.length > 0) {
+      const now = ledger.renamed.map((x) => `${x.id} (now: ${x.by})`).join(', ');
+      say(`mutants.killers.json names no test that still catches these, so they ran their whole command: ${now}`);
+      say(`  to write the new names: npm run name-killers -- --only ${ledger.renamed.map((x) => x.id).join(',')}`);
     }
     return features.map((f) => {
       const mine = eligible.get(f.id) ?? [];

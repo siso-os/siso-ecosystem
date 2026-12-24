@@ -214,6 +214,8 @@ function namedKillers(): Record<string, string> {
   return Object.fromEntries(rows.flatMap((x): [string, string][] => (typeof x === 'object' && x !== null && 'id' in x && 'by' in x
     && typeof x.id === 'string' && typeof x.by === 'string' ? [[x.id, x.by]] : [])));
 }
+/** Mutants the list names no test for, or one that did not hold, with the test that killed them now. */
+const renamed: { id: string; by: string }[] = [];
 const killers = { ...namedKillers(), ...(cacheDir === null ? {} : readKillers(join(cacheDir, 'killers.json'))) };
 type CacheCtx = { keyOf: (m: Mutant, v: { abs: string; test: string }) => string; allSha: string };
 function cacheSetup(dir: string): CacheCtx {
@@ -383,6 +385,7 @@ try {
   const baseline = new Map<string, { green: boolean; harness: HarnessVerdict; r: RunResult }>();
   const ran = new Map<number, Result>();
   const killedBy = new Map<number, string | null>();
+  const unnamed = new Set<number>(); // judged by the whole command, on disk
   const greens = new Map<string, Promise<boolean>>();
   /** Whether a hint-narrowed command is green on an unmutated clone (once per command and run). */
   const patternGreen = (cmd: string, ms: number): Promise<boolean> => {
@@ -450,7 +453,9 @@ try {
       r = await runCmd(v.test, { cwd: repo, env: childEnv, timeoutMs: timeoutMs(m), stopWhen: failedOnAssertion });
       if (mode === 'auto' && r.status === 0 && !existsSync(hitFile)) r = await runClone(v.test, true);
     } else {
-      r = (await hinted()) ?? await runClone(v.test, true);
+      const quick = await hinted();
+      if (quick === null) unnamed.add(job.i);
+      r = quick ?? await runClone(v.test, true);
     }
     const [status, reason] = classify(r);
     if (status === 'KILLED') killedBy.set(job.i, killerOf(r.out));
@@ -479,6 +484,7 @@ try {
       pending.push([key, `${JSON.stringify({ status: got.status, reason: got.reason })}\n`]);
     }
     const killer = killedBy.get(i);
+    if (killer && unnamed.has(i) && base?.green === true) renamed.push({ id: m.id, by: killer });
     if (killer) killers[m.id] = killer;
   }
   if (cache && cacheDir !== null && killedBy.size > 0) pending.push([join(cacheDir, 'killers.json'), `${JSON.stringify(killers, null, 2)}\n`]);
@@ -531,7 +537,7 @@ const ledger = {
   inputs: { sha256: inputsSha, files: liveBefore.size },
   // For the prover, which asks with --only: what the clean runs ran on. No tree: it changed meanwhile, or nothing hashed it (--no-cache), so
   // they speak for no tree.
-  ...(only === null ? {} : { clean: { tree: sameTree ? cacheAllSha : null, node: process.version, runs: cleanRuns } }),
+  ...(only === null ? {} : { clean: { tree: sameTree ? cacheAllSha : null, node: process.version, runs: cleanRuns }, renamed }),
   only,
   K,
   survived: ids((r) => r.status === 'SURVIVED'),

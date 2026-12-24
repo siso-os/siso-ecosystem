@@ -50,7 +50,7 @@ function fixture(t: TestContext): { repo: string; log: string } {
   writeFileSync(log, '');
   return { repo, log };
 }
-type Ledger = { K: string[]; mutants: { id: string; status: string; reason: string }[] };
+type Ledger = { renamed?: { id: string; by: string }[]; K: string[]; mutants: { id: string; status: string; reason: string }[] };
 function run(repo: string, log: string, iso: string, ...extra: string[]): { status: number | null; ledger: Ledger; runs: string[]; stderr: string } {
   writeFileSync(log, '');
   const r = spawnSync(process.execPath, [CLI, '--repo', repo, '--invariants', join(repo, 'INVARIANTS.json'), '--mutants', join(repo, 'mutants.json'),
@@ -101,6 +101,9 @@ describe('siso-ach-mutate: verdict cache, killer hints, pooled clones', () => {
     const r = run(repo, log, iso, '--jobs', '1', '--no-cache');
     assert.deepEqual(statuses(r.ledger), { P1: 'KILLED', P2: 'KILLED', P3: 'KILLED' }, r.stderr);
     assert.deepEqual(['P1', 'P2', 'P3'].map((id) => times(r.runs, id)), [1, 2, 2]);
+    const asked = run(repo, log, iso, '--jobs', '1', '--no-cache', '--only', 'P1,P2,P3', '--name-killers');
+    assert.deepEqual(asked.ledger.renamed, [{ id: 'P2', by: 'pos' }, { id: 'P3', by: 'add' }], 'it says which names did not hold, and the new ones');
+    assert.deepEqual(run(repo, log, iso, '--jobs', '1', '--no-cache', '--only', 'P1,P2,P3').ledger.renamed, [], 'written once, they hold');
     put(repo, { 'mutants.killers.json': 'not JSON' });
     const none = run(repo, log, iso, '--jobs', '1', '--no-cache');
     assert.deepEqual([statuses(none.ledger), times(none.runs, 'P1')], [statuses(r.ledger), 1]);
