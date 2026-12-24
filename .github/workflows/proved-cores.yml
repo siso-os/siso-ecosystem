@@ -6,6 +6,7 @@ on:
   pull_request:
     paths:
       - 'packages/formal/release-core/**'
+      - 'packages/formal/ledger-core/**'
       - '.github/workflows/proved-cores.yml'
   workflow_dispatch:
 permissions:
@@ -22,6 +23,7 @@ jobs:
       matrix:
         include:
           - { name: gate, core: packages/formal/release-core, kept: release-gate-linux-x64, race: --test packages/formal/release-proof.test.ts }
+          - { name: ledger, core: packages/formal/ledger-core, kept: ledger-linux-x64, race: --test packages/formal/ledger-proof.test.ts }
     env:
       NODE_COMPILE_CACHE: /tmp/siso-node-compile-cache
       TZ: UTC

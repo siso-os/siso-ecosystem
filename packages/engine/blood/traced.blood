@@ -1,0 +1,162 @@
+namespace op
+
+// A file system that writes down everything it was asked. Whatever runs on it can only have used what is written down, so an
+// answer may be given again exactly when every line of that list still holds.
+
+/// What the kernel says about a file. The change time cannot be set by a program, so equal stamps mean nobody wrote.
+@derive(Copy, Eq)
+pub struct Stamp { pub ino: u64, pub size: u64, pub mtime: u64, pub ctime: u64 }
+
+@derive(Copy, Eq, std.Hash)
+pub struct Key { pub a: u64, pub b: u64 }
+
+@derive(Copy)
+pub enum Ask { Read, Exists, Kind, List, Never }
+
+/// One question to the file system with its answer. `sure`: the file had been left alone long enough for its stamp to mean something.
+pub struct Probe { pub op: Ask, pub path: str, pub stamp: Stamp, pub sure: bool, pub said: Key }
+
+pub struct Log { pub probes: Vec<Probe>, pub entered: Vec<str> }
+
+const NO_STAMP: Stamp = Stamp { ino: 0, size: 0, mtime: 0, ctime: 0 }
+
+fn key_of(d: [u8]) -> Key {
+    let h = std.hash.blake3(d)
+    Key { a: std.bytes.load_u64_le(h, 0), b: std.bytes.load_u64_le(h, 8) }
+}
+
+fn stamp_of(s: std.sys.Stat) -> Stamp { Stamp { ino: s.inode, size: s.len, mtime: s.modified.ns.to_u64(), ctime: s.changed.ns.to_u64() } }
+
+/// Whether a file with this stamp could be written again, after `now`, and keep it. File systems that count whole seconds get three.
+fn settled(s: Stamp, now: u64) -> bool { s.ctime + (if s.ctime % 1000000000 == 0 { 3000000000 } else { 50000000 }) < now }
+
+fn wall() -> u64 needs { std.sys.Clock } { std.time.wall_ns().to_u64() }
+
+/// The bytes of a file and the stamp they belong to: the same before and after, else read again.
+fn read_stamped(path: str) -> (Vec<u8>, Stamp, bool) needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let tries: u64 = 0
+    while true {
+        let now = wall()
+        let f = std.sys.Fs.open(path, std.sys.OpenHow.Read)?
+        defer std.sys.close_quiet(move f)
+        let a = std.sys.Fs.stat_fd(f)?
+        let b = std.bytes.Bytes.with_capacity(a.len + 1)
+        while std.sys.Fs.read_some(f, mut b)? > 0 {}
+        let z = stamp_of(std.sys.Fs.stat_fd(f)?)
+        let same = z == stamp_of(a) && b.len() == a.len
+        tries += 1
+        if same || tries > 4 { return (std.bytes.Bytes.into_vec(move b), z, same && settled(z, now)) }
+    }
+    ([], NO_STAMP, false)
+}
+
+fn at_root(root: str, p: str) -> str { if p.starts_with("/") { p.clone() } else if p == "." || p == "" { root.clone() } else { "$root/$p" } }
+
+fn say_probe(log: std.sync.Shared<std.sync.Mutex<Log>>, op: Ask, path: str, stamp: Stamp, sure: bool, said: Key) {
+    std.sync.Shared.with_mutex(log) { mut l => l.probes.push(Probe { op, path: path.clone(), stamp, sure, said }) }
+}
+
+fn yes_no(b: bool) -> Key { Key { a: if b { 1 } else { 0 }, b: 0 } }
+
+fn kind_no(k: std.sys.FileKind) -> u8 { match k { .File => 1, .Dir => 2, .Symlink => 5, _ => 3 } }
+
+/// The checkout at `root` as if it were the current folder. Folders come from the look; everything else is asked and written down.
+layer TracedFs(root: str, look: Vec<Listed>, by: std.Map<str, u64>, log: std.sync.Shared<std.sync.Mutex<Log>>): std.sys.Fs needs { std.sys.Fs, std.sys.Clock, std.os.Libc, System } {
+    fn read(path: str) -> Vec<u8> fails { std.sys.IoError } {
+        try {
+            let (d, s, sure) = read_stamped(at_root(root, path))?
+            say_probe(log, .Read, path, s, sure, key_of(d))
+            d
+        } catch { std.sys.IoError { kind, .. } => { say_probe(log, .Never, path, NO_STAMP, false, yes_no(false)); fail std.sys.IoError { kind, path: path.clone() } } }
+    }
+    fn exists(path: str) -> bool fails { std.sys.IoError } {
+        let b = std.sys.Fs.exists(at_root(root, path))?
+        say_probe(log, .Exists, path, NO_STAMP, true, yes_no(b))
+        b
+    }
+    /// Only the kind is told, so only the kind has to stay the same.
+    fn stat(path: str) -> std.sys.Stat fails { std.sys.IoError } {
+        let s = std.sys.Fs.stat(at_root(root, path))?
+        say_probe(log, .Kind, path, NO_STAMP, true, Key { a: kind_no(s.kind).to_u64(), b: 0 })
+        std.sys.Stat { kind: s.kind, len: 0, modified: std.time.Timestamp { ns: 0 }, inode: 0 }
+    }
+    fn list(dir: str) -> Vec<std.sys.DirEntry> fails { std.sys.IoError } {
+        let d = if dir == "." { "" } else { dir.clone() }
+        let i = by.lookup(d) ?? look.len()
+        let out: Vec<std.sys.DirEntry> = []
+        if i < look.len() {
+            if look[i].bad != 0 { fail std.sys.io_of(look[i].bad, dir) }
+            for e in look[i].items { out.push(entry_of(e)) }
+        } else {
+            std.sync.Shared.with_mutex(log) { mut l => l.entered.push(d.clone()) }
+            let got = try { list_dir(at_root(root, d))? } catch { std.os.Errno { code } => { fail std.sys.io_of(code, dir) } }
+            say_probe(log, .List, dir, NO_STAMP, true, names_of(got))
+            for e in got { out.push(entry_of(e)) }
+        }
+        out.sort_by { a, b => a.name.cmp(b.name) }
+        out
+    }
+    fn read_text(path: str) -> str fails { std.sys.IoError, std.Malformed } { say_probe(log, .Never, path, NO_STAMP, false, yes_no(false)); std.sys.Fs.read_text(at_root(root, path))? }
+    fn read_into(path: str, mut into: std.bytes.Bytes) fails { std.sys.IoError } { say_probe(log, .Never, path, NO_STAMP, false, yes_no(false)); std.sys.Fs.read_into(at_root(root, path), mut into)? }
+    fn open(path: str, how: std.sys.OpenHow) -> std.os.Fd fails { std.sys.IoError } { say_probe(log, .Never, path, NO_STAMP, false, yes_no(false)); std.sys.Fs.open(at_root(root, path), how)? }
+    fn read_link(path: str) -> str fails { std.sys.IoError } { say_probe(log, .Never, path, NO_STAMP, false, yes_no(false)); std.sys.Fs.read_link(at_root(root, path))? }
+    fn resolve(path: str) -> str fails { std.sys.IoError } { say_probe(log, .Never, path, NO_STAMP, false, yes_no(false)); std.sys.Fs.resolve(at_root(root, path))? }
+    ..
+}
+
+fn names_of(l: Vec<Seen>) -> Key {
+    let n: Vec<str> = []
+    for e in l { n.push("${e.kind} ${e.name}") }
+    n.sort()
+    let b = std.bytes.Bytes.new()
+    for x in n { b.push_str(x); b.push_byte(0) }
+    key_of(b)
+}
+
+fn entry_of(e: Seen) -> std.sys.DirEntry { std.sys.DirEntry { name: e.name.clone(), kind: match e.kind { 1 => std.sys.FileKind.File, 2 => std.sys.FileKind.Dir, 5 => std.sys.FileKind.Symlink, _ => std.sys.FileKind.Other } } }
+
+/// One file already in hand: the checks' own reader finds it wherever it looks.
+layer HeldFs(move src: Vec<u8>): std.sys.Fs needs { std.sys.Fs } {
+    fn read(path: str) -> Vec<u8> fails { std.sys.IoError } { src.clone() }
+    ..
+}
+
+/// The stamp of what reading `path` would read, links followed.
+fn stamp_at(path: str) -> Option<Stamp> needs { std.sys.Fs } {
+    try {
+        let s = std.sys.Fs.stat(path)?
+        if s.kind != std.sys.FileKind.Symlink { return .Some(stamp_of(s)) }
+        let f = std.sys.Fs.open(path, std.sys.OpenHow.Read)?
+        defer std.sys.close_quiet(move f)
+        .Some(stamp_of(std.sys.Fs.stat_fd(f)?))
+    } catch { std.sys.IoError { .. } => .None }
+}
+
+/// Whether every question would be answered the same today, without reading a file whose stamp is the same.
+fn still(root: str, l: Vec<Probe>) -> bool needs { std.sys.Fs, std.sys.Clock, std.os.Libc, System } {
+    for p in l { if !one_holds(root, p, true) { return false } }
+    true
+}
+
+/// The same for another checkout: by what the files say, not by which files they are.
+fn still_there(root: str, l: Vec<Probe>) -> bool needs { std.sys.Fs, std.sys.Clock, std.os.Libc, System } {
+    for p in l { if !one_holds(root, p, false) { return false } }
+    true
+}
+
+fn one_holds(root: str, p: Probe, here: bool) -> bool needs { std.sys.Fs, std.sys.Clock, std.os.Libc, System } {
+    let at = at_root(root, p.path)
+    try {
+        match p.op {
+            .Never => false
+            .Exists => yes_no(std.sys.Fs.exists(at)?) == p.said
+            .Kind => Key { a: kind_no(std.sys.Fs.stat(at)?.kind).to_u64(), b: 0 } == p.said
+            .List => names_of(try { list_dir(at)? } catch { std.os.Errno { .. } => { return false } }) == p.said
+            .Read => {
+                if here && p.sure && stamp_at(at) is .Some(s) && s == p.stamp { return true }
+                let (d, _, _) = read_stamped(at)?
+                key_of(d) == p.said
+            }
+        }
+    } catch { std.sys.IoError { .. } => false }
+}
