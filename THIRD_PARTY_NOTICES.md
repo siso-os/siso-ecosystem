@@ -3,6 +3,14 @@
 Code in this repository that is copied from, or closely adapted from, another project names that project on its first
 lines. Each project's licence is reproduced once below.
 
+## pingdotgg/ts-rust (MIT, with parts under Apache-2.0, BSD-3-Clause, Unicode-3.0 and MIT)
+
+Source: https://github.com/pingdotgg/ts-rust at commit d1892731fa08bec8d5d3c3dbee8dd8a047e5b5ec, a Rust port of Microsoft's TypeScript.
+Changed by us in: `packages/live-types/fork.patch` (what we changed in its files) and `packages/live-types/crate` (our own crate, which
+is under MIT and Apache-2.0 as its others are). The programs in the `live-types-*` releases are built from both.
+Its licence, its notices and the licences of its parts are in `packages/live-types/licenses`. The licence of MinGW-w64, which its notices
+also name, is about its Windows programs; we make none.
+
 ## pingdotgg/t3code (MIT)
 
 Source: https://github.com/pingdotgg/t3code at commit 2df0ccd63f1e80619529578fdbe7e84dac593873.
