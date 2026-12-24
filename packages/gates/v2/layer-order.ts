@@ -16,7 +16,7 @@ export interface RawImport {
 export interface FileGraphFacts { readonly imports: readonly RawImport[]; readonly exports: readonly (readonly [string, number])[] }
 
 const SEE = 'packages/gates/v2/layer-order.ts', CODE = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
-export const isTestFile = (f: string): boolean => /(^|\/)(test|tests|__tests__)\/|\.(test|spec)\.[cm]?[jt]sx?$/.test(f);
+const isTestFile = (f: string): boolean => /(^|\/)(test|tests|__tests__)\/|\.(test|spec)\.[cm]?[jt]sx?$/.test(f);
 export function readLayers(repo: string): Layers | null {
   const path = join(repo, 'layers.json');
   if (!existsSync(path)) return null;

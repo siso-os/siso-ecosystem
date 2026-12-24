@@ -6,7 +6,7 @@ import { passFiles, type FilePass, type FilePassInput } from './file-pass.ts';
 import { buildGraphFromFacts, type Graph } from './layer-order.ts';
 import { astGrepRules } from './lint-owners.ts';
 
-export async function withFiles<T>(files: Readonly<Record<string, string>>, then: (repo: string) => Promise<T>): Promise<T> {
+async function withFiles<T>(files: Readonly<Record<string, string>>, then: (repo: string) => Promise<T>): Promise<T> {
   const repo = mkdtempSync(join(tmpdir(), 'gates-files-'));
   try {
     for (const [f, text] of Object.entries(files)) { mkdirSync(dirname(join(repo, f)), { recursive: true }); writeFileSync(join(repo, f), text); }
