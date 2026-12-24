@@ -19,7 +19,7 @@ export { shape } from './shape.ts';
 export type { Obj, Shape } from './shape.ts';
 export { SECRET_RULES, entropy, findSecrets, redact } from './secret-patterns.ts';
 export type { SecretHit, SecretRule } from './secret-patterns.ts';
-export { createRedactor, parseEnv, REDACTION_FAILED, secretsOf } from './env.ts';
+export { createRedactor, mayAskMemory, parseEnv, REDACTION_FAILED, secretsOf } from './env.ts';
 export type { EnvKind, EnvOf, EnvSpec, EnvVar, Secret } from './env.ts';
 export { field, isoDay, parseJson, sha256, strings, textOf } from './narrow.ts';
 export { readJsonOrNull } from './narrow-fs.ts';

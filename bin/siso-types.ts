@@ -2,7 +2,7 @@
 // siso-types: the type errors of a project, from a checker that stays in memory (packages/live-types/index.ts).
 //   siso-types.ts [-p <tsconfig>] [--typeRoots <dir>]   the errors, as tsc --noEmit prints them. Exit 0 or 2, as tsc
 //   siso-types.ts --proof [...]                          the same question to Microsoft's compiler, which has the last word
-//   siso-types.ts status | stop                          the resident program: one for a machine, gone after 20 minutes without a question
+//   siso-types.ts status | stop                          the resident program: one for a machine and all its worktrees, gone after 20 idle minutes
 //   siso-types.ts why                                    would it be used here, and if not, why not
 //   siso-types.ts pin <release> <dir>                    write pin.json for the live-types-<machine> files in <dir>
 //   siso-types.ts same <file> <machine>                  is <file> the pinned build? A pin whose source has moved on has nothing to compare

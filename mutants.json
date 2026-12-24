@@ -1978,7 +1978,7 @@
       "file": "packages/think/gq023-meter.ts",
       "search": "if (!hasRemote) {",
       "replace": "if (false) {",
-      "test": "node --test packages/think/think.test.ts",
+      "test": "node --test packages/think/think-git.test.ts",
       "tier": "unit",
       "author": "v1.6.0 planter"
     },
