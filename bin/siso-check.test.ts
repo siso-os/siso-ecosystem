@@ -393,13 +393,21 @@ test('--only-tests requires --fast and runs just existing siblings, including th
   put(repo, { 'src/a.ts': '', 'src/a.test.ts': "import { test } from 'node:test'; test('a', () => {});", 'src/b.ts': '' });
   const run = (...args: string[]) => check('--only-tests', '--repo', repo, ...args);
   assert.equal((await run()).status, 2);
-  const a = await run('--fast', 'src/a.ts');
+  const a = await run('--fast', '--out', join(repo, 'out.json'), 'src/a.ts');
   assert.equal(a.status, 0, a.stderr);
   assert.match(a.stdout, /PASS tests/);
   assert.doesNotMatch(a.stdout, /typecheck|oxlint|ast-grep/);
   assert.match((await run('--fast', 'src/b.ts')).stdout, /0 steps/);
   put(repo, { 'src/a.test.ts': "throw new Error('red sibling');" });
-  assert.equal((await run('--fast', 'src/a.ts')).status, 1);
+  const red = await run('--fast', 'src/a.ts'), json = await run('--fast', '--json', 'src/a.ts');
+  assert.equal(red.status, 1);
+  assert.match(red.stdout, /^FAIL tests .*\n {2}not ok 1 - src\/a\.test\.ts.*\n(?: {2}.*\n)*FAIL run 1\/1: 1 steps/, 'a red step says why, under its own line');
+  assert.match(a.stdout, /^PASS tests .*\nPASS run 1\/1: 1 steps .*\n$/, 'a green step says no more than its line, also when --out writes the JSON');
+  assert.match(readFileSync(join(repo, 'out.json'), 'utf8'), /"ok": true/);
+  assert.deepEqual([json.status, (JSON.parse(json.stdout) as { ok: boolean }).ok], [1, false], '--json prints that and nothing else');
+  const typo = await run('--fsat');
+  assert.deepEqual([typo.status, typo.stdout], [2, '']);
+  assert.match(typo.stderr, /^siso-check: Unknown option '--fsat'/);
 });
 
 test('runOnce caps concurrent heavy steps to floor(cores/2) without blocking light steps', async (t) => {
