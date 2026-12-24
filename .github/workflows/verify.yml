@@ -480,45 +480,29 @@ jobs:
           --inductive=indInv,indInit packages/formal/live-promotion.qnt
       # releaseEnds (nothing hangs in `watching`) is checked by nothing yet, and says so (bugs.json AUDIT-111-P06b): Apalache
       # refuses its fairness, and the old bare step here was green only because quint's y/N prompt exits 0 on a closed stdin.
-  # The rules proved in Rattle (packages/formal/*-core). A landing waits for them: whatever touches a core, its program, the prover or the
-  # TypeScript it stands for proves it again and plants every mistake; if nothing did, the job says so. A manual or weekly run proves them all.
+  # The rules proved in Rattle (packages/formal/*-core). A landing waits for them: `plan` names the cores that something touched, each of those
+  # is proved again and every mistake planted, and `certified` takes no result when one was named. A manual or weekly run proves them all.
   cores:
-    if: github.event_name != 'push' && github.event_name != 'pull_request'
+    needs: [plan]
+    if: needs.plan.outputs.cores != '[]' && github.event_name != 'push' && github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { core: release, crate: gate, twin: packages/deploy/release-gate.ts }
-          - { core: ledger, crate: ledger, twin: packages/contract }
-          - { core: shard, crate: share, twin: packages/contract }
-          - { core: backoff, crate: backoff, twin: packages/contract }
-          - { core: approvals, crate: approvals, twin: packages/approvals }
+        include: ${{ fromJSON(needs.plan.outputs.cores) }}
     env:
       TZ: UTC
       CORE: ${{ matrix.core }}
       CRATE: ${{ matrix.crate }}
-      TWIN: ${{ matrix.twin }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-          fetch-depth: 0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
-      - run: |
-          set -eu
-          # Measured from main's tip, which was proved, not from the change ahead in the queue: that one's own run may be red, stopped or still
-          # going. When main cannot be read, or already holds this commit, it proves.
-          if base=$(git rev-parse --verify --quiet refs/remotes/origin/main) && [ "$base" != "$(git rev-parse HEAD)" ] && git merge-base --is-ancestor "$base" HEAD \
-            && git diff --quiet "$base" HEAD -- "packages/formal/$CORE-core" "packages/formal/$CORE-proof.test.ts" "$TWIN" \
-            packages/formal/prove-core.sh packages/formal/fixtures/pair-core .github/workflows/proved-cores.yml; then
-            echo "$CORE: nothing of it changed since main at $base, which was proved"
-          else
-            bash packages/formal/prove-core.sh "$CORE" "$CRATE"
-          fi
+      - run: bash packages/formal/prove-core.sh "$CORE" "$CRATE"
   tag:
     # Clients compare their pin with the newest tag, so main tags and releases only what merge_group certified on that exact commit.
     # Two changes can land in one push, and this run is then for the last of them, so the release is the commit that set the
@@ -665,6 +649,7 @@ jobs:
       blocked: ${{ steps.decide.outputs.blocked }}
       reason: ${{ steps.decide.outputs.reason }}
       fix: ${{ steps.decide.outputs.fix }}
+      cores: ${{ steps.cores.outputs.cores }}
     env:
       TZ: UTC
       DIFF_BASE: ${{ github.event.merge_group.base_sha || 'HEAD^1' }} # HEAD is the change merged into today's main; ^1 is that main
@@ -688,6 +673,31 @@ jobs:
       - id: decide
         if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
         run: node bin/siso-flywheel-fresh.ts plan --repo . --base "$DIFF_BASE" --github-output "$GITHUB_OUTPUT"
+      # The proved cores that something touched, as the matrix of `cores` takes them. Measured from main's tip, which was proved, not from the
+      # change ahead in the queue: that one's own run may be red, stopped or still going. In doubt, and outside the queue, it is all of them.
+      - id: cores
+        run: |
+          set -eu
+          base=""
+          if [ "$GITHUB_EVENT_NAME" = merge_group ] && tip=$(git rev-parse --verify --quiet refs/remotes/origin/main) \
+            && [ "$tip" != "$(git rev-parse HEAD)" ] && git merge-base --is-ancestor "$tip" HEAD; then base=$tip; fi
+          list=""
+          while read -r core crate twin; do
+            if [ -n "$base" ] && git diff --quiet "$base" HEAD -- "packages/formal/$core-core" "packages/formal/$core-proof.test.ts" "$twin" \
+              packages/formal/prove-core.sh packages/formal/fixtures/pair-core .github/workflows/proved-cores.yml; then
+              echo "$core: nothing of it changed since main at $base, which was proved"
+            else
+              echo "$core: to be proved"
+              list="$list${list:+,}{\"core\":\"$core\",\"crate\":\"$crate\"}"
+            fi
+          done << 'CORES'
+          release gate packages/deploy/release-gate.ts
+          ledger ledger packages/contract
+          shard share packages/contract
+          backoff backoff packages/contract
+          approvals approvals packages/approvals
+          CORES
+          echo "cores=[$list]" >> "$GITHUB_OUTPUT"
   # Every test, in the merge queue, on the commit main then gets, whatever a pull request ran before. Not on the pull request too: on
   # 24 Dec 2026 that was 46% of its machine time, and in 3 of 111 runs the tests were the only red. A release runs the suite three
   # times more (certify-pass-k). The whole run by hand: `gh workflow run verify.yml --ref <branch>`.
@@ -982,6 +992,7 @@ jobs:
           HEAVY_RESULT: ${{ needs.heavy.result }}
           FORMAL_RESULT: ${{ needs.formal.result }}
           CORES_RESULT: ${{ needs.cores.result }}
+          CORES_TOUCHED: ${{ needs.plan.outputs.cores }}
           REHEARSAL_RESULT: ${{ needs.rehearsal.result }}
           TESTS_RESULT: ${{ needs.tests.result }}
           SHARES_RESULT: ${{ needs.mutants.result }}
@@ -1026,9 +1037,15 @@ jobs:
             echo "certified: this change may stand in the merge queue, no more than that. No test suite and no proof ran here; the queue runs them all."
             exit 0
           fi
-          for pair in "tests:$TESTS_RESULT" "proofs:$PROOFS_RESULT" "heavy:$HEAVY_RESULT" "formal:$FORMAL_RESULT" "cores:$CORES_RESULT" "rehearsal:$REHEARSAL_RESULT"; do
+          for pair in "tests:$TESTS_RESULT" "proofs:$PROOFS_RESULT" "heavy:$HEAVY_RESULT" "formal:$FORMAL_RESULT" "rehearsal:$REHEARSAL_RESULT"; do
             [ "${pair#*:}" = success ] || { echo "FAIL certified: ${pair%%:*} is '${pair#*:}'"; exit 1; }
           done
+          case "$CORES_TOUCHED" in
+            '[]') want=skipped ;;
+            '[{"core":"'*'"}]') want=success ;;
+            *) echo "FAIL certified: the plan did not say which proved cores were touched ('$CORES_TOUCHED')"; exit 1 ;;
+          esac
+          [ "cores:$CORES_RESULT" = "cores:$want" ] || { echo "FAIL certified: cores is '$CORES_RESULT', and the plan named $CORES_TOUCHED"; exit 1; }
           if [ "$PLAN_CERTIFY" = "false" ]; then
             echo "certified: not needed ($PLAN_REASON)"
             exit 0
