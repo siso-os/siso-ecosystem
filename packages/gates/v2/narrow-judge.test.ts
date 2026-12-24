@@ -99,8 +99,8 @@ test('a thousand planted mistakes, every rule, in odd places: none is missed', a
   let seed = 1224;
   const next = (n: number): number => { seed = (seed * 48_271) % 2_147_483_647; return seed % n; };
   for (const [place, [ext, put]] of Object.entries(PLACES)) for (const { rule, text } of all) {
-    // a path that every rule with a `files:` list covers
-    const file = `planted/core/bin/csv-export-${String(planted.size)}.${ext}`, host = readFileSync(hosts[next(hosts.length)] ?? '', 'utf8');
+    // a path that every rule with a `files:` list covers; one rule leaves scripts out
+    const file = `planted/core/${rule === 'v3-dynamic-regex-redos' ? 'src' : 'bin'}/csv-export-${String(planted.size)}.${ext}`, host = readFileSync(hosts[next(hosts.length)] ?? '', 'utf8');
     mkdirSync(dirname(join(repo, file)), { recursive: true });
     writeFileSync(join(repo, file), put(host, text, next(10_000)));
     planted.set(file, { rule, place });
