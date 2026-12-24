@@ -49,7 +49,7 @@ test('a file that runs alone: its tests are counted, and every way to end badly 
     assert.deepEqual(green, ['green']);
     return;
   }
-  const NONE = 'no result reported for this file', EARLY = 'the process ended before all its tests were done, or the file has none: exit 0 is no green';
+  const NONE = 'no result reported for this file', EARLY = 'the process ended before its tests were done, or the file has none: exit 0 is no green';
   const EXITED = (code: number): string => `node exited ${String(code)} with no failing test event (a crash, a hang or a reporter error)`;
   assert.deepEqual(Object.fromEntries(said), {
     green: [true, 3, 0, ''],

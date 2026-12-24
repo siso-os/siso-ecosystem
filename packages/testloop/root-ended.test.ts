@@ -36,7 +36,8 @@ test('a file is green only when its root test ended: ending the process with exi
   const alone = await mapBounded(names, 4, async (n) => (await invoke({ files: [fileOf(n)], isolation: 'process' }, o)).results);
   const said = alone.flat();
   assert.deepEqual(said.filter((r) => r.ok).map((r) => r.file), whole.map(fileOf));
-  for (const r of said.filter((x) => !x.ok)) assert.match(r.errors[0] ?? '', /^the process ended before all its tests were done, or the file has none: exit 0 is no green$/, r.file);
+  const early = 'the process ended before its tests were done, or the file has none: exit 0 is no green';
+  for (const r of said.filter((x) => !x.ok)) assert.equal(r.errors[0], early, r.file);
   // Files in one process: when one ends it, nobody knows of any of them whether it was done.
   const shared = await mapBounded(['whole', 'second-of-three', 'in-an-import', 'after-a-pause'], 4, async (n) =>
     (await invoke({ files: [fileOf('whole-and-prints'), fileOf(n)], isolation: 'none' }, o)).results.map((r) => r.ok));

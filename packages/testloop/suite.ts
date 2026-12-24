@@ -45,7 +45,7 @@ export interface FileReport {
   readonly file: string; readonly status: Status; readonly ms: number; readonly isolation: Isolation; readonly isolatedBecause: readonly string[];
   readonly reason: string; readonly counts: Counts | null; readonly errors: readonly string[]; readonly stored: boolean; readonly inputs: number;
   /** It ran as `node FILE`, not `node --test FILE`. */
-  readonly oneNode: boolean;
+  readonly oneNode?: boolean;
 }
 export interface SuiteResult {
   readonly ok: boolean; readonly wallMs: number; readonly root: string; readonly node: string; readonly mode: 'cached' | 'cold';

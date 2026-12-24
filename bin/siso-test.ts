@@ -61,7 +61,8 @@ function cleanRunsOf(r: SuiteResult): CleanRun[] {
       return { command: `node --test ${f.file}`, exit: null, harnessOk: false, tests: null, kept: [f.status, f.reason].filter(Boolean).join(': ') };
     }
     const c = f.counts ?? { pass: 0, fail: 0, skip: 0, todo: 0 };
-    return { command: `node ${f.oneNode ? '' : '--test '}${f.file}`, exit: f.status === 'pass' ? 0 : 1, harnessOk: f.status === 'pass' && c.fail + c.skip + c.todo === 0,
+    return { command: `node ${f.oneNode ? '' : '--test '}${f.file}`,
+      exit: f.status === 'pass' ? 0 : 1, harnessOk: f.status === 'pass' && c.fail + c.skip + c.todo === 0,
       tests: c.pass + c.fail + c.skip + c.todo };
   });
 }

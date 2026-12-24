@@ -129,7 +129,8 @@ export function attribute(inv: Invocation, root: string, events: readonly TestEv
     if (!s) return { file, ok: false, counts: { pass: 0, fail: 0, skip: 0, todo: 0 }, ms: 0, errors: ['no slot'] };
     const errors = [...s.errors];
     if (blame) errors.push(blame);
-    if (errors.length === 0 && exit.open?.includes(file)) errors.push('the process ended before all its tests were done, or the file has none: exit 0 is no green');
+    const early = errors.length === 0 && exit.open?.includes(file);
+    if (early) errors.push('the process ended before its tests were done, or the file has none: exit 0 is no green');
     const ran = s.counts.pass + s.counts.fail + s.counts.skip + s.counts.todo;
     if (!s.failed && ran === 0) errors.push(s.empty ? 'no test registered: a vacuous green is red' : 'no result reported for this file');
     if (s.counts.skip || s.counts.todo) errors.push(`${s.counts.skip} skipped, ${s.counts.todo} todo: not a clean green`);
@@ -187,7 +188,8 @@ export function invoke(inv: Invocation, o: InvokeOptions): Promise<Invoked> {
       const trace = (o.tracer || useJs) && existsSync(traceFile) ? readFileSync(traceFile, 'utf8') : null;
       const names = capture && existsSync(envFile) ? readEnvTrace(envFile) : undefined;
       rmSync(dir, { recursive: true, force: true });
-      const results = attribute(inv, o.root, events, { code, signal, timedOut, open: openFiles(inv, oneNode || inv.isolation === 'none', o.root, events) }, wallMs);
+      const open = openFiles(inv, oneNode || inv.isolation === 'none', o.root, events);
+      const results = attribute(inv, o.root, events, { code, signal, timedOut, open }, wallMs);
       done({ results, startedAt, wallMs, trace, tail, oneNode, ...(names ? { envKeys: names } : {}) });
     };
     child.on('error', (e) => finish(null, e.message));
