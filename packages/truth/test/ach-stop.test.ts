@@ -10,7 +10,7 @@ import { join, relative, resolve } from 'node:path';
 import test, { describe } from 'node:test';
 import { setTimeout as pause } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { reapDeadRuns, reapNaming, runCmd, stopRunning } from '../lib/run.ts';
+import { ownFolder, reapDeadRuns, reapNaming, runCmd, stopRunning } from '../lib/run.ts';
 
 const RUNNER = join(resolve(fileURLToPath(import.meta.url), '../../../..'), 'packages/truth/bin/siso-ach-mutate.ts');
 /** Starts a process in a group of its own and writes down its id, its own and that of the `node --test` above it. */
@@ -41,7 +41,7 @@ async function goneWith(runner: number, what: string, gone: () => boolean): Prom
 }
 const runnerOf = (tmp: string): number => {
   const copy = readdirSync(tmp).find((f) => f.startsWith('siso-ach-')) ?? '';
-  return Number(readFileSync(join(tmp, copy, 'owner.pid'), 'utf8'));
+  return Number(readdirSync(join(tmp, copy)).find((f) => f.startsWith('owner-'))?.slice('owner-'.length));
 };
 
 type Start = (args: readonly string[], env: NodeJS.ProcessEnv) => ChildProcess;
@@ -148,10 +148,28 @@ test('a copy whose run is alive, or that names no run, is never taken', () => {
     for (const [name, owner] of [['siso-ach-aaaaaa', String(process.pid)], ['siso-ach-bbbbbb', null], ['siso-ach-cccccc', '2147483646'],
       ['siso-ach-dddddd', String(process.ppid)]] as const) {
       mkdirSync(join(root, name));
-      if (owner !== null) writeFileSync(join(root, name, 'owner.pid'), owner);
+      if (owner !== null) writeFileSync(join(root, name, `owner-${owner}`), '');
     }
     assert.deepEqual(reapDeadRuns(root, (dir) => { rmSync(dir, { recursive: true }); }), ['siso-ach-cccccc']);
     assert.deepEqual(readdirSync(root).toSorted(), ['siso-ach-aaaaaa', 'siso-ach-bbbbbb', 'siso-ach-dddddd']);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('a run works at the first free path, never at one another run holds, and of two that find a dead one only the first takes it', () => {
+  const root = mkdtempSync(join(tmpdir(), 'siso-stop-test-')), dead = join(root, 'siso-ach-000000');
+  try {
+    mkdirSync(dead);
+    writeFileSync(join(dead, 'owner-2147483646'), '');
+    let late: string[] | undefined;
+    // While the first removes the dead run's folder, a second looks too; once it is free, a living run moves in.
+    assert.deepEqual(reapDeadRuns(root, (dir) => { late = reapDeadRuns(root, () => assert.fail('taken twice')); rmSync(dir, { recursive: true }); }),
+      ['siso-ach-000000']);
+    assert.deepEqual(late, []);
+    assert.deepEqual([ownFolder(root), ownFolder(root)], [dead, join(root, 'siso-ach-000001')]);
+    assert.deepEqual(reapDeadRuns(root, () => assert.fail('a living run')), []);
+    rmSync(dead, { recursive: true });
+    assert.equal(ownFolder(root), dead);
+    assert.throws(() => ownFolder(join(root, 'nowhere')), /ENOENT/);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 

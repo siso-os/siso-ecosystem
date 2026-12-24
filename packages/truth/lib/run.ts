@@ -6,7 +6,7 @@
 // that inherits it skips every file and exits 0, a vacuous GREEN that would fake survivors and baselines.
 import { spawn, spawnSync } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const MAX_OUT = 1 << 20;
@@ -25,10 +25,22 @@ export function reapNaming(name: string): number {
   return found.split('\n').map(Number).filter((pid) => pid > 1 && pid !== process.pid && pid !== process.ppid && kill(pid)).length;
 }
 /** A run killed outright (SIGKILL, as a time limit does after a short grace) runs no `finally`: its copies and whatever its
- *  tests left running stay. So each run writes its id into its folder, and the next run ends what a dead one left and removes
+ *  tests left running stay. So each run leaves its id in its folder, and the next run ends what a dead one left and removes
  *  its folder. A folder without that file, or whose run is still alive, or that may be another program's now, is never touched. */
-const OWNER = 'owner.pid';
-export const markOwner = (work: string): void => writeFileSync(join(work, OWNER), String(process.pid));
+const OWNER = /^owner-(\d+)$/;
+/** A folder in `root` for this run alone: the first free number, so a run by itself always works at the same path. mkdir fails when the
+ *  folder is there, so two runs never share one. */
+export function ownFolder(root: string): string {
+  for (let n = 0; ; n++) {
+    const work = join(root, `siso-ach-${String(n).padStart(6, '0')}`);
+    try { mkdirSync(work, { mode: 0o700 }); } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'EEXIST') continue;
+      throw e;
+    }
+    writeFileSync(join(work, `owner-${process.pid}`), '');
+    return work;
+  }
+}
 const alive = (pid: number): boolean => { try { return process.kill(pid, 0); } catch (e) { return (e as NodeJS.ErrnoException).code !== 'ESRCH'; } };
 export function reapDeadRuns(root: string, remove: (dir: string) => void): string[] {
   const gone: string[] = [];
@@ -36,9 +48,12 @@ export function reapDeadRuns(root: string, remove: (dir: string) => void): strin
   try { names = readdirSync(root); } catch { return gone; }
   for (const name of names) {
     if (!/^siso-ach-[A-Za-z0-9]{6,}$/.test(name)) continue;
-    let pid: number;
-    try { pid = Number(readFileSync(join(root, name, OWNER), 'utf8').trim()); } catch { continue; }
-    if (!Number.isInteger(pid) || pid <= 1 || pid === process.pid || alive(pid)) continue;
+    let mark: string | undefined;
+    try { mark = readdirSync(join(root, name)).find((f) => OWNER.test(f)); } catch { continue; }
+    const pid = Number(OWNER.exec(mark ?? '')?.[1]);
+    if (mark === undefined || pid <= 1 || pid === process.pid || alive(pid)) continue;
+    // Of two runs that see the same dead one, only the first moves its file: by the second's turn this may be a living run's folder.
+    try { renameSync(join(root, name, mark), join(root, name, 'taken')); } catch { continue; }
     reapNaming(name);
     remove(join(root, name));
     gone.push(name);
