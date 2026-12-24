@@ -7,7 +7,7 @@
 //   siso-check.ts --ci                    CI's heavy job: every wall but gold-suites (its test:cold runs them); proofs fresh
 //   siso-check.ts --cert                  release certify check.json: --push minus gold-suites (pass^k runs them 3x)
 //   siso-check.ts --pr                    what --cert checks and CI's pull request job does not already run
-// --push and --pr run packages/one-pass in place of six walls (ast-grep-scan, mock-ratchet, shape, cache-lint, wiring-audit, gitleaks).
+// --push and --pr run packages/engine in place of six walls (ast-grep-scan, mock-ratchet, shape, cache-lint, wiring-audit, gitleaks).
 // HMAC-SHA256 gate cache (.out/gate-cache.json, key in .git/siso-cache-key); NEVER_CACHED steps always run.
 // Exit: 0 every step green, 1 a step red, 2 bad usage.
 import { spawn, spawnSync } from 'node:child_process';
@@ -19,7 +19,7 @@ import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { mapBounded, nativeTsc, parseJson } from '../packages/contract/contract.api.ts';
 import { findHostTool } from '../packages/host/index.ts';
-import { differences, pointsAt, SIX, withOnePass, type Place } from '../packages/one-pass/index.ts';
+import { differences, pointsAt, SIX, withOnePass, type Place } from '../packages/engine/index.ts';
 import {
   changedFiles, COMPILE_CACHE, FAST_START, formatCompactCheckResult, isCompactMode, siblingTests, startFast, treeKey, type TreeKey,
 } from '../packages/testloop/index.ts';
@@ -304,7 +304,7 @@ export const prSteps = (repo: string): Step[] => certSteps(repo).filter((s) => !
   .map((s) => (s.name === 'old-bugs' ? { name: s.name, cmd: [...s.cmd, '--touched'] } : s));
 
 /**
- * Where One Pass (packages/one-pass) answers for six of the walls, and where it runs beside them as a second opinion: ship and a pull
+ * Where One Pass (packages/engine) answers for six of the walls, and where it runs beside them as a second opinion: ship and a pull
  * request take its word, the merge queue, certification and main do not until it has agreed with them for a month (2027-01-24).
  */
 export function onePassPlace(clock: { push?: boolean; pr?: boolean; ci?: boolean; cert?: boolean }, event: string | undefined): Place | null {

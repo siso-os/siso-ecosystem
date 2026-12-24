@@ -33,6 +33,7 @@
 - **`docgc`** (`packages/docgc/index.ts`): The doc GC's door: everything bin/siso-doc-gc.ts and its tests import.
 - **`dst`** (`packages/dst/index.ts`): The DST engine's front door: seeded RNG -> simulation clock -> chaotic network -> simulated sess
 - **`edg`** (`packages/edg/index.ts`): Public surface of the multi-entity EDG compiler.
+- **`engine`** (`packages/engine/index.ts`): The one-pass door: six walls (ast-grep's scan, mock-ratchet, shape, cache-lint, wiring-audit, gi
 - **`equiv`** (`packages/equiv/index.ts`): 2 ts files
 - **`evolve`** (`packages/evolve/index.ts`): @siso/ecosystem/evolve: k-monotone deflation + Autonomous Impossible-Goal Ratchet.
 - **`fix`** (`packages/fix/index.ts`): The autofix engine's door: the pure planner (packages/fix/autofix.core.ts) and the tree runner. 
@@ -50,7 +51,6 @@
 - **`knowledge`** (`packages/knowledge/index.ts`): SPDX-License-Identifier: MIT
 - **`labs-gen`** (`packages/labs-gen/`): 0 ts files
 - **`lint`** (`packages/lint/`): 3 ts files
-- **`one-pass`** (`packages/one-pass/index.ts`): The one-pass door: six walls (ast-grep's scan, mock-ratchet, shape, cache-lint, wiring-audit, gi
 - **`packs`** (`packages/packs/index.ts`): 7 ts files
 - **`radar`** (`packages/radar/license-deny.api.ts`): license-deny: the license and dead-package traps the industry-gold audit (IG-01..IG-10, 71 trap 
 - **`rewrite-gates`** (`packages/rewrite-gates/index.ts`): Barrel for the rewrite-hardening gate pack: five gates plus the OSS leak scanner that guards the
@@ -99,7 +99,7 @@
 - `bin/siso-log-extract.ts` — siso-log-extract: shrink a noisy CI / test / Bash log to its failure window, with no LLM.
 - `bin/siso-mistakes.ts` — siso-mistakes: does this project hold a mistake we have already paid for? Reads JavaScript, Type
 - `bin/siso-new.ts` — siso-new <client> --pack <industry> [--out-dir DIR] [--overlay FILE] [--daily-cap-cents N] [--mo
-- `bin/siso-one-pass.ts` — siso-one-pass: the pin of the one-pass binary (packages/one-pass/index.ts).
+- `bin/siso-one-pass.ts` — siso-one-pass: the pin of the one-pass binary (packages/engine/index.ts).
 - `bin/siso-oss-check.ts` — siso-oss-check: fail-closed (exit 1) OSS publish gate for git trees, history, and plain dirs.
 - `bin/siso-promote-gate.ts` — siso-promote-gate: root shim; the CLI lives in packages/vault/bin/siso-promote-gate.ts.
 - `bin/siso-scaffold-slice.ts` — siso-scaffold-slice <name> [--repo DIR] [--dir packages] [--rubric]: stamps a vertical slice tha
