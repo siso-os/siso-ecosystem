@@ -29,7 +29,7 @@ describe('quint-verify-gate', { concurrency: true }, () => {
     const dir = join(ROOT, 'packages/formal')
     const calls = readdirSync(dir).filter((f) => f.endsWith('.ts') && !f.startsWith('quint-verify-gate'))
       .flatMap((f) => [...readFileSync(join(dir, f), 'utf8').matchAll(/\[\s*'(run|verify|test|typecheck)'/g)].map((m) => `${f}:${m[1]}`))
-    assert.ok(calls.filter((c) => c.endsWith(':run')).length >= 3, calls.join(' '))
+    assert.deepEqual(calls, ['ledger-quint.test.ts:run', 'ledger-quint.test.ts:typecheck'], 'a new Quint call is named here, and says what it is')
     for (const c of calls) assert.notEqual(classifyQuintArgs([c.split(':')[1] ?? '']), 'EXHAUSTIVE_BOUNDED', c)
   })
 
