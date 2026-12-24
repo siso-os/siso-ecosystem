@@ -266,7 +266,8 @@ test('packs: when there is no room for all, what a run asked for stays and the o
 });
 
 test('tidy: a key no run used for a week goes, and so does the seventeenth; this one and anything else stay', (t) => {
-  const base = mkdtempSync(join(tmpdir(), 'v2-tidy-')), now = Math.floor(Date.now() / 1000) * 1000, name = (n: number): string => n.toString(16).padStart(64, '0');
+  const base = mkdtempSync(join(tmpdir(), 'v2-tidy-')), now = Math.floor(Date.now() / 1000) * 1000;
+  const name = (n: number): string => n.toString(16).padStart(64, '0');
   t.after(() => { rmSync(base, { recursive: true, force: true }); });
   const make = (n: string, daysAgo: number): void => {
     mkdirSync(join(base, n)); writeFileSync(join(base, n, 'x.pack.json'), '');
