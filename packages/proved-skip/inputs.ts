@@ -80,7 +80,7 @@ export function stateOf([kind, p]: Input, run: RunShape): string | null {
 /** What another program changed while the run was going. The states are asked after it, so such a run may have passed on something older.
  *  Ask this after the states. A path the run itself made is not its input, and is not here. */
 export function changedMeanwhile(run: Recorded): string[] {
-  const out: string[] = [];
+  const out: string[] = [], timed = new Set(run.inputs.filter(([kind]) => kind === 'M').map(([, p]) => p));
   for (const [kind, p] of run.inputs) {
     const then = run.met.get(`${kind}\t${p}`);
     if (then === undefined) continue;
@@ -91,7 +91,7 @@ export function changedMeanwhile(run: Recorded): string[] {
       if (s !== undefined) now = [(Number(s.mode) >> 12).toString(16), (Number(s.mode) & 0o7777).toString(8), s.size, at(s.mtimeNs), at(s.ctimeNs), s.ino].join(':');
     } catch { now = '?'; }
     // Of what was only asked about, that it is there, its kind, mode and (a file) size count; of what was read or listed, everything.
-    const cut = (x: string): string => 'OXID'.includes(kind) ? x : x.split(':').slice(0, x.startsWith('8:') ? 3 : 2).join(':');
+    const cut = (x: string): string => 'OXID'.includes(kind) || timed.has(p) ? x : x.split(':').slice(0, x.startsWith('8:') ? 3 : 2).join(':');
     if (cut(then) !== cut(now)) out.push(p);
   }
   return out;

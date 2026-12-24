@@ -3,7 +3,7 @@ name: proved-skip-core
 on:
   push:
     branches: [proved-skip-holes]
-    paths: ['packages/proved-skip/core/**', '.github/workflows/proved-skip-core.yml']
+    paths: ['packages/proved-skip/core/**', 'packages/proved-skip/holds.core.ts', 'packages/proved-skip/fixtures/**', '.github/workflows/proved-skip-core.yml']
 permissions:
   contents: read
 concurrency:
@@ -24,4 +24,4 @@ jobs:
       - run: |
           export PATH=$HOME/rt/rattle-x86_64-linux:$PATH; mkdir $HOME/p && cd $HOME/p && cargo-rattle new holds >/dev/null 2>&1; ls holds
           cp -r $GITHUB_WORKSPACE/packages/proved-skip/core/. holds/ && cd holds && time cargo-rattle prove
-          bash mutants.sh "$PWD"
+          node $GITHUB_WORKSPACE/packages/proved-skip/core/race.ts target/prove/bin/holds
