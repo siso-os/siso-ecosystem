@@ -8,7 +8,7 @@
   "bin/siso-diff-mutants.test.ts": 14940,
   "bin/siso-disk.test.ts": 2242,
   "bin/siso-flywheel-fresh.test.ts": 4008,
-  "bin/siso-kit.test.ts": 14920,
+  "bin/siso-kit.test.ts": 8400,
   "bin/siso-oss-check.repo.test.ts": 2411,
   "bin/siso-oss-check.test.ts": 10832,
   "bin/siso-test.test.ts": 3203,
