@@ -1212,12 +1212,14 @@
    "id": "deploy.pull-deploy",
    "paths": [
     "packages/deploy/pull-deploy.ts",
-    "packages/deploy/pull-deploy.test.ts"
+    "packages/deploy/pull-deploy.test.ts",
+    "packages/deploy/pull-deploy-real.test.ts"
    ],
    "verifier": [
     "node",
     "--test",
-    "packages/deploy/pull-deploy.test.ts"
+    "packages/deploy/pull-deploy.test.ts",
+    "packages/deploy/pull-deploy-real.test.ts"
    ],
    "planted": [
     {
@@ -1509,12 +1511,14 @@
    "id": "db.sql-typegen",
    "paths": [
     "packages/db/sql-typegen.ts",
-    "test/sql-typegen.test.ts"
+    "test/sql-typegen.test.ts",
+    "test/sql-typegen-real.test.ts"
    ],
    "verifier": [
     "node",
     "--test",
-    "test/sql-typegen.test.ts"
+    "test/sql-typegen.test.ts",
+    "test/sql-typegen-real.test.ts"
    ],
    "planted": [
     {
@@ -2760,12 +2764,14 @@
     "packages/packs/day-zero.ts",
     "packages/packs/templates/day0.test.ts.tpl",
     "packages/kit/kit.ts",
-    "packages/ui-recipes/emit-ui.ts"
+    "packages/ui-recipes/emit-ui.ts",
+    "packages/packs/packs-births.test.ts"
    ],
    "verifier": [
     "node",
     "--test",
     "packages/packs/packs.test.ts",
+    "packages/packs/packs-births.test.ts",
     "packages/packs/horizontal-physics.test.ts"
    ],
    "planted": [

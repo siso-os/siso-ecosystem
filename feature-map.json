@@ -741,7 +741,7 @@
       "paths": [
         "packages/deploy/pull-deploy.ts"
       ],
-      "verifier": "node --test packages/deploy/pull-deploy.test.ts",
+      "verifier": "node --test packages/deploy/pull-deploy.test.ts packages/deploy/pull-deploy-real.test.ts",
       "planted": [
         "M-T06",
         "M-W01",
@@ -910,7 +910,7 @@
         "packages/db/sql-typegen.ts",
         "test/sql-typegen.test.ts"
       ],
-      "verifier": "node --test test/sql-typegen.test.ts",
+      "verifier": "node --test test/sql-typegen.test.ts test/sql-typegen-real.test.ts",
       "planted": [
         "M-U03",
         "M-W22",
@@ -1631,7 +1631,7 @@
         "packages/kit/kit.ts",
         "packages/ui-recipes/emit-ui.ts"
       ],
-      "verifier": "node --test packages/packs/packs.test.ts packages/packs/horizontal-physics.test.ts",
+      "verifier": "node --test packages/packs/packs.test.ts packages/packs/packs-births.test.ts packages/packs/horizontal-physics.test.ts",
       "planted": [
         "M-V150-PACK-CLOCK-BAN",
         "M-V150-PACK-LEDGER-BALANCE",
