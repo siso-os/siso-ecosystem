@@ -120,7 +120,8 @@ export async function runV2(opts: V2Options): Promise<V2Result> {
   const run = opts.together ?? together();
   const keeping = run.asked.then((scan) => (scan && cache ? keptScan(scan, cache.packs.get, cache.contents.of) : null));
   const perFile = Promise.all([run.asked, keeping]).then(async ([scan, known]) => {
-    const p = await passFiles({ repo, files: dirty, today: opts.today, liveHosts: cfg.liveHosts, layers, ruleDirs: astGrepRules.dirs, also: known?.scan ?? scan });
+    const p = await passFiles({ repo, files: dirty, today: opts.today, liveHosts: cfg.liveHosts, layers, ruleDirs: astGrepRules.dirs,
+      also: known?.scan ?? scan });
     return known ? { ...p, said: known.all(p.said), learned: known.learned(p.said) } : { ...p, learned: new Map<string, unknown>() };
   });
   run.give(perFile.then((p) => p.said));
