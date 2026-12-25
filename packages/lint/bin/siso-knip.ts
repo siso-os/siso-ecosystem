@@ -2,7 +2,7 @@
 // siso-knip: knip, its answer and its exit code, without reading again what a checkout of this machine read before (../kept-knip.ts).
 //   siso-knip.ts [--compare] <knip> <its arguments>       <knip>: the command in node_modules/.bin
 // --compare runs knip as it is beside it, gives that answer, and is red, exit 3, when the two differ: for the last check before main.
-// SISO_KNIP=plain runs knip as it is.
+// SISO_KNIP=plain runs knip as it is. It is set in both runs of a comparison, and with it --compare is refused, exit 2.
 // The readings are in SISO_KNIP_HOME, else ~/.cache/siso-knip. Without the first, a test keeps none, nor does a machine of GitHub, which has
 // no yesterday: there, and so in the merge queue, it is knip as it is. A knip whose version is not known here is that everywhere.
 import { spawn, spawnSync } from 'node:child_process';
@@ -55,8 +55,9 @@ const said = (how: string): Promise<Said> => new Promise((done, no) => {
   c.on('error', no).on('close', (code) => { done({ code, out, err }); });
 });
 
-/** knip's own answer, and 3 when what was kept gives another one. */
+/** knip's own answer, and 3 when what was kept gives another one. A run it started never compares: one slip at the door would double them without end. */
 async function compare(): Promise<number> {
+  if (way) { process.stderr.write(`siso-knip: --compare with SISO_KNIP=${way} compares nothing: unset one\n`); return 2; }
   const [knip, kept] = await Promise.all([said('plain'), said('kept')]);
   process.stderr.write(knip.err);
   process.stdout.write(knip.out);

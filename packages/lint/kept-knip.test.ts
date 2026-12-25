@@ -162,6 +162,18 @@ test('another knip, or a command that is none, runs as it is', async (t) => {
   assert.deepEqual([a.status, a.stdout, b.status, b.stdout, c.status, d.status, existsSync(home)], [1, '--x\n', 1, 'fake --x\n', 2, 2, false]);
 });
 
+test('a comparison starts two runs, and a run it started never compares again', async (t) => {
+  const repo = makeTmp(t, 'kept-knip-twice'), pkg = join(repo, 'node_modules/knip');
+  put(repo, { 'node_modules/knip/package.json': { name: 'knip', version: '7.0.0', type: 'module' }, 'node_modules/knip/dist/ProjectPrincipal.js': '',
+    'node_modules/knip/dist/cli.js': "import { appendFileSync } from 'node:fs'; appendFileSync('started', `${process.env.SISO_KNIP} `)" });
+  const started = async (way: string): Promise<readonly unknown[]> => {
+    rmSync(join(repo, 'started'), { force: true });
+    const { status } = await run(DOOR, ['--compare', join(pkg, 'dist/cli.js')], repo, { SISO_KNIP: way });
+    return [status, existsSync(join(repo, 'started')) ? readFileSync(join(repo, 'started'), 'utf8').trim().split(' ').toSorted().join() : ''];
+  };
+  assert.deepEqual([await started(''), await started('kept'), await started('plain')], [[0, 'kept,plain'], [2, ''], [2, '']]);
+});
+
 test('without a word where, readings go under the home folder, and nowhere from a test or on a machine of GitHub', async (t) => {
   const repo = makeTmp(t, 'kept-knip-where'), homes = ['here', 'test', 'github'].map((h) => join(repo, h)), own = { ...process.env };
   for (const k of ['SISO_LIVE', 'SISO_LIVE_OFF', 'SISO_KNIP', 'SISO_KNIP_HOME', 'GITHUB_ACTIONS']) Reflect.deleteProperty(process.env, k);
