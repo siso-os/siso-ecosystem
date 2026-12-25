@@ -2,15 +2,18 @@
 // siso-types: the type errors of a project, from a checker that stays in memory (packages/live-types/index.ts).
 //   siso-types.ts [-p <tsconfig>] [--typeRoots <dir>]   the errors, as tsc --noEmit prints them. Exit 0 or 2, as tsc
 //   siso-types.ts --proof [...]                          the same question to Microsoft's compiler, which has the last word
+//   siso-types.ts lint --config <file> [--ignore <name>] <folder>...   what `ast-grep scan` says of these folders, in its own words. Exit 0, or as it
 //   siso-types.ts status | stop                          the resident program: one for a machine and all its worktrees, gone after 20 idle minutes
 //   siso-types.ts why                                    would it be used here, and if not, why not
 //   siso-types.ts pin <release> <dir>                    write pin.json for the live-types-<machine> files in <dir>
 //   siso-types.ts same <file> <machine>                  is <file> the pinned build? A pin whose source has moved on has nothing to compare
-// When it cannot answer, one line says why and Microsoft's compiler runs instead.
+// When it cannot answer, one line says why and Microsoft's compiler, or ast-grep, runs instead.
 import { spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { askLive, liveBinary, makePin, sameAsPinned } from '../packages/live-types/index.ts';
+import { parseArgs } from 'node:util';
+import { askLint, askLive, liveBinary, makePin, sameAsPinned } from '../packages/live-types/index.ts';
 
 const root = (path: string): string => fileURLToPath(new URL(`../${path}`, import.meta.url));
 
@@ -19,6 +22,35 @@ function microsoft(args: readonly string[]): number {
   const r = spawnSync(process.execPath, [tsc, '--noEmit', '--pretty', 'false', ...args], { stdio: 'inherit' });
   if (r.error) throw r.error;
   return r.status ?? 1;
+}
+
+/** ast-grep's own program. The one in .bin can be a script that starts it. */
+export function astGrep(modules = root('node_modules/@ast-grep')): string {
+  const mine = existsSync(modules) ? readdirSync(modules).filter((d) => d.startsWith(`cli-${process.platform}-${process.arch}`)).toSorted() : [];
+  return mine.map((d) => join(modules, d, 'ast-grep')).find((f) => existsSync(f)) ?? join(modules, 'cli/ast-grep');
+}
+
+/** So many files are named one by one; past that the folders are. */
+const NAMED = 500;
+
+/** Green comes from memory. For anything else ast-grep runs, on the files that are wrong, and says it itself. */
+async function lint(args: readonly string[]): Promise<number> {
+  const options = { config: { type: 'string' }, ignore: { type: 'string', multiple: true } } as const;
+  const { values, positionals } = parseArgs({ args: [...args], allowPositionals: true, options });
+  const config = values.config ?? 'sgconfig.yml', ignore = values.ignore ?? [], program = astGrep();
+  const scan = (more: readonly string[]): number => {
+    const r = spawnSync(program, ['scan', '--config', config, ...more], { stdio: 'inherit' });
+    if (r.error) throw r.error;
+    return r.status ?? 1;
+  };
+  const said = await askLint(['--program', program, '--config', config, ...ignore.flatMap((i) => ['--ignore', i]), ...positionals], process.cwd());
+  if ('why' in said) process.stderr.write(`live-types is not used: ${said.why}\n`);
+  else if (said.files.length === 0) { process.stdout.write(`ast-grep: nothing in ${said.line}\n`); return 0; }
+  else if (said.files.length <= NAMED) {
+    const status = scan(['--', ...said.files]);
+    if (status !== 0) return status;   // else somebody mended them since
+  }
+  return scan([...ignore.flatMap((i) => ['--globs', `!**/${i}/**`]), ...positionals]);
 }
 
 export async function typesCli(args: readonly string[]): Promise<number> {
@@ -37,6 +69,7 @@ export async function typesCli(args: readonly string[]): Promise<number> {
     process.stdout.write(`${line}\n`);
     return ok ? 0 : 1;
   }
+  if (verb === 'lint') return lint(args.slice(1));
   if (verb === '--proof') return microsoft(args.slice(1));
   const said = await askLive(verb === 'status' || verb === 'stop' ? args : ['check', ...args], process.cwd());
   if ('status' in said) return said.status;

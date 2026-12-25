@@ -9,7 +9,7 @@ import { checkWorkflowPins, WORKFLOW_PINS } from './workflow-pins.ts';
 const at = (rel: string): string => readFileSync(fileURLToPath(new URL(`../../${rel}`, import.meta.url)), 'utf8');
 const WF = '.github/workflows/verify.yml', base = at(WF), pins = parseJson(at(WORKFLOW_PINS));
 const says = (text: string, pinned: unknown = pins): string[] => checkWorkflowPins(WF, text, pinned).map((f) => f.message);
-const SHARD = 'npm run test:cold -- --shard ${{ matrix.shard }}';
+const SHARD = 'npm run test:cold -- --shard ${{ matrix.shard }} --greens .siso/greens/tests-${{ strategy.job-index }}.json';
 
 test('an edit that makes a job do less names the job, however it is written', () => {
   assert.deepEqual(says(base), []);
@@ -23,7 +23,11 @@ test('an edit that makes a job do less names the job, however it is written', ()
     ['tests', 'the matrix spelled another way', `      - run: ${SHARD}`,
       `      - run: |\n          : <<'E'\n          shard: [1/3, 2/3, 3/3]\n          E\n          ${SHARD}`],
     ['tests', 'a dead branch', `      - run: ${SHARD}`, `      - run: |\n          if false; then\n          ${SHARD}\n          fi`],
-    ['proofs', 'fewer shares', 'shard: [1/5, 2/5, 3/5, 4/5, 5/5]', 'shard: [1/5]'],
+    ['proofs', 'fewer shares', /(\n  proofs:[\s\S]*?shard: )[^\n]*/, '$1[1/1]'],
+    ['proofs', 'a green left to tests where the certificate reads both', ' = "$(version HEAD)" ]; then', ' != "" ]; then'],
+    ['proofs', 'a green left to tests where nobody counts', 'opts=(--check-names all)', 'opts=(--check-names all --clean-elsewhere)'],
+    ['proofs', 'the names of the last change alone', 'opts=(--check-names "$tip")', 'opts=(--check-names HEAD^)'],
+    ['certified', 'the greens of one half', 'pattern: greens-*-', 'pattern: greens-proofs-*-'],
     ['certify-pass-k', 'one run, not three', 'run: [1, 2, 3]', 'run: [1]'],
     ['certify-pass-k', 'two files, not all', 'siso-pass-k.ts --k 1 ', 'siso-pass-k.ts --cmd "node --test a.test.ts" --k 1 '],
     ['certified', 'a verdict without an exit', "is '${pair#*:}'\"; exit 1; }", "is '${pair#*:}'\"; }"],

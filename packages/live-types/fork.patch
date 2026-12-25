@@ -2,7 +2,7 @@ diff --git a/Cargo.lock b/Cargo.lock
 index fdb8607ca..82dbf46ff 100644
 --- a/Cargo.lock
 +++ b/Cargo.lock
-@@ -193,6 +193,14 @@ version = "0.12.1"
+@@ -193,6 +193,15 @@ version = "0.12.1"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
  
@@ -12,6 +12,7 @@ index fdb8607ca..82dbf46ff 100644
 +dependencies = [
 + "rustc-hash",
 + "ts_goport",
++ "xxhash-rust",
 +]
 +
  [[package]]
