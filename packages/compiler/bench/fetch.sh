@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Fetches what the bench needs and nothing else, each at an exact commit or hash: brc and its compiler Blood, and the code the compilers are tried on.
+#   packages/compiler/bench/fetch.sh <empty dir> <linux-x86_64|macos-arm64>
+set -euo pipefail
+dir="$1" platform="$2"
+mkdir -p "$dir" && cd "$dir"
+
+at() { # at <folder> <repo> <commit> [path ...]
+  git init -q "$1"
+  git -C "$1" remote add origin "https://github.com/$2"
+  if [ $# -gt 3 ]; then git -C "$1" sparse-checkout set --no-cone "${@:4}"; fi
+  git -C "$1" fetch -q --depth 1 --filter=blob:none origin "$3"
+  git -C "$1" checkout -q FETCH_HEAD
+}
+check() { echo "$1  $2" | shasum -a 256 -c -; }
+
+case "$platform" in
+  linux-x86_64) blood=22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a ;;
+  macos-arm64) blood=f211878a859e2c230a952092a10b07979783afc18d68ab321f4ea927c3e34355 ;;
+  *) echo "no Blood for $platform" >&2 && exit 2 ;;
+esac
+curl -fsSL --retry 3 -o blood.tar.gz "https://github.com/anomalyco/blood/releases/download/v0.0.23/blood-0.0.23-$platform.tar.gz"
+check "$blood" blood.tar.gz
+tar xzf blood.tar.gz
+
+at brc saadel/blood-react-compiler 5f036969e005f247dda06a4f3f0b55d2837b0a77
+curl -fsSL --retry 3 -o brc.wasm "$(node -p "JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8')).brc.url" "$OLDPWD/packages/compiler/pin.json")"
+(cd brc && "$PWD/../blood-0.0.23/blood" build brc.main -o ../brc-native --release && "$PWD/../blood-0.0.23/blood" test)
+python3 brc/bench/gen_corpus.py
+
+at react facebook/react 599f5cd016e136d27f191af4312be13d20284397 \
+  '/compiler/packages/babel-plugin-react-compiler/src/__tests__/fixtures/compiler/' '/compiler/packages/snap/src/sprout/shared-runtime.ts'
+at shadcn shadcn-ui/ui 7d685c2bd1f478c9227ccf762c5724d98d15bbcd '/apps/v4/registry/'
+at excalidraw excalidraw/excalidraw c2afe49b0c37eef1983e65fc6a4a15d873a1fd0c '/packages/' '/excalidraw-app/'
