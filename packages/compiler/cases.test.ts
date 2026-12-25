@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { agree, argumentsFor, caseOf, codesIn, refusedOptions } from './cases.core.ts';
 import { EDITS, plant } from './planted.core.ts';
-import { quantile } from './quantile.core.ts';
+import { quantile, row } from './quantile.core.ts';
 
 test('a case is taken apart the way TypeScript writes them', () => {
   const found = caseOf('one.ts', [
@@ -50,6 +50,27 @@ test('the same files give the same planted mistakes, of every kind that fits', (
   assert.match(planted.find(({ kind }) => kind === 'a member taken out of an interface')?.text ?? '', /interface A \{\n {2}readonly b: number;\n\}/);
   assert.match(planted.find(({ kind }) => kind === 'another return type')?.text ?? '', /run\(a: string\): number \{/);
   assert.deepEqual(plant([], 3), []);
+  // Spread evenly over the files, and a file with nothing to break is passed over for the next one.
+  const many = Array.from({ length: 6 }, (_, i) => ({ path: `${i}.ts`, text: i === 2 ? '' : text }));
+  assert.deepEqual(plant(many, 3).map(({ path }) => path), ['0.ts', '3.ts', '4.ts']);
+  assert.deepEqual(plant([{ path: 'none.ts', text: '' }], 2).map(({ kind }) => kind), ['a string where a number goes']);
+});
+
+test('the checker is asked about these mistakes, and each is the one its name says', () => {
+  const added = (kind: string): string => (EDITS[kind]?.('let a;') ?? '').replace('let a;', '').trim();
+  assert.deepEqual(Object.keys(EDITS).filter((kind) => added(kind) === ''), [
+    'an exported function renamed', 'the word export taken away', 'another return type', 'one more parameter', 'a member taken out of an interface',
+  ]);
+  const run = 'export function run(a: string): string { return a; }';
+  assert.equal(EDITS['an exported function renamed']?.(run), run.replace('run', 'runPlanted'));
+  assert.equal(EDITS['the word export taken away']?.(run), run.replace('export ', ''));
+  assert.equal(EDITS['one more parameter']?.(run), run.replace('(', '(planted: symbol, '));
+  assert.match(added('a local nobody uses'), /^function plantedAndForgotten/);
+  assert.match(added('a possible undefined used at once'), /\[0\]\.length;$/);
+});
+
+test('a table line has a wall on both sides', () => {
+  assert.equal(row('a', 1, 'b'), '| a | 1 | b |');
 });
 
 test('a quantile is always a number that was measured', () => {

@@ -82,6 +82,9 @@ const FACTS: readonly (readonly [code: string, facts: string])[] = [
   ['({ a, b: [c] } = d);', 'reads d; writes a, c'],
   ['() => { a = 1; b.c = 2; };', 'reads b{b.c}; captured a, b; writes a later, b.c later'],
   ['(a) => { a = 1; a.b = 2; };', 'writes a later inner, a.b later inner'],
+  ['[[a = f()] = b] = c;', 'reads f, b, c; calls f(); writes a'],
+  ['() => { [[a = f()] = b] = c; };', 'reads f, b, c; captured f, b, a, c; calls f() later; writes a later'],
+  ['(([[a = f()] = b]) => a);', 'reads f, b; captured f, b; calls f() later'],
   ['() => { [a, b.c] = d; };', 'reads b{b.c}, d; captured a, b, d; writes a later, b.c later'],
   ['useEffect(() => { a.current = b; });', 'reads useEffect, a{a.current}, b; captured a, b; calls useEffect() hook alone; writes a.current later'],
   // What a function or a block declares is its own.

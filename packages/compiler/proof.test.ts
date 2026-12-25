@@ -303,6 +303,18 @@ test('a step may be skipped only when that changes nothing', () => {
   assert.deepEqual(answers(SAFE), SAFE);
 });
 
+test("only React's own hooks give back the same thing every time, whatever name they came in under", () => {
+  const made = (hook: string): string =>
+    `function A({ a }) { const $ = _c(9); const x = ${hook}(a); ${keep(0, [], 'y', 'y = () => { x.current = 1; };')} return <p on={y} />; }`;
+  const source = (hook: string): string => `function A({ a }) { const x = ${hook}(a); const y = () => { x.current = 1; }; return <p on={y} />; }`;
+  const asked = (hook: string, imports: string): string => judged(source(hook), made(hook), imports);
+  assert.equal(asked('React.useRef', "import * as React from 'react';\n"), YES);
+  assert.equal(asked('React.useRef', "import React from 'react';\n"), YES);
+  const unwatched = 'a memo guard reads x.current but does not watch it';
+  assert.equal(asked('Other.useRef', "import { useRef } from 'react';\nimport * as Other from 'other';\n"), unwatched);
+  assert.equal(asked('useRef', "import { useRef } from 'other';\n"), unwatched);
+});
+
 test('what is left without the guards is the source, piece by piece', () => {
   assert.deepEqual(answers(SHAPE), SHAPE);
 });
