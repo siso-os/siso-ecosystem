@@ -1,0 +1,89 @@
+{
+  "schema": "siso.twin-fixture/1",
+  "block": "timesheets",
+  "syntheticOnly": true,
+  "projects": [
+    {
+      "id": "proj-north-01",
+      "name": "Synthetic Portal Maintenance",
+      "clientRef": "client-synthetic-01",
+      "hourlyRate": {
+        "amountMinor": "12500",
+        "currency": "USD"
+      },
+      "active": true
+    },
+    {
+      "id": "proj-harbor-02",
+      "name": "Synthetic Ledger Audit",
+      "clientRef": "client-synthetic-02",
+      "hourlyRate": {
+        "amountMinor": "15000",
+        "currency": "USD"
+      },
+      "active": true
+    }
+  ],
+  "entries": [
+    {
+      "id": "ts-001",
+      "projectId": "proj-north-01",
+      "seatId": "seat-synthetic-a",
+      "startedAt": "2026-12-10T09:00:00Z",
+      "endedAt": "2026-12-10T10:30:00Z",
+      "durationMinutes": 90,
+      "billable": true,
+      "note": "Synthetic API health check",
+      "status": "approved",
+      "billableAmount": {
+        "amountMinor": "18750",
+        "currency": "USD"
+      },
+      "approvedBySeat": "seat-synthetic-lead",
+      "approvedAt": "2026-12-10T11:00:00Z",
+      "rejectedBySeat": null,
+      "rejectionReason": null,
+      "approvalRequestId": "apr-synthetic-01"
+    },
+    {
+      "id": "ts-002",
+      "projectId": "proj-north-01",
+      "seatId": "seat-synthetic-a",
+      "startedAt": "2026-12-10T11:00:00Z",
+      "endedAt": "2026-12-10T11:45:00Z",
+      "durationMinutes": 45,
+      "billable": true,
+      "note": "Synthetic schema review",
+      "status": "submitted",
+      "billableAmount": {
+        "amountMinor": "9375",
+        "currency": "USD"
+      },
+      "approvedBySeat": null,
+      "approvedAt": null,
+      "rejectedBySeat": null,
+      "rejectionReason": null,
+      "approvalRequestId": null
+    },
+    {
+      "id": "ts-003",
+      "projectId": "proj-harbor-02",
+      "seatId": "seat-synthetic-b",
+      "startedAt": "2026-12-10T13:00:00Z",
+      "endedAt": "2026-12-10T13:20:00Z",
+      "durationMinutes": 20,
+      "billable": true,
+      "note": "Synthetic reconciliation prep",
+      "status": "draft",
+      "billableAmount": {
+        "amountMinor": "5000",
+        "currency": "USD"
+      },
+      "approvedBySeat": null,
+      "approvedAt": null,
+      "rejectedBySeat": null,
+      "rejectionReason": null,
+      "approvalRequestId": null
+    }
+  ]
+}
