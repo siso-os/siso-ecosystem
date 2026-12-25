@@ -6,6 +6,7 @@
 "bin/siso-disk.test.ts": ["packages/host/*"],
 "bin/siso-kit-tools.test.ts": [".agents/hooks/**","packages/contract/**","packages/engine/blood/**","packages/engine/on/darwin/**","packages/engine/on/linux/**","packages/gates/**","packages/lint/ast-grep/rules/**","packages/scan/**"],
 "bin/siso-kit.test.ts": [".agents/hooks/**"],
+"bin/siso-missing-pack.test.ts": ["packages/contract/*","packages/think/*","packs/business-starter/store/*","packs/business-starter/store/growth/**","packs/business-starter/store/ops/**","packs/business-starter/store/revenue/**"],
 "bin/siso-oss-check-git.test.ts": ["**"],
 "bin/siso-oss-check.repo.test.ts": ["**"],
 "bin/siso-pin-proof.test.ts": [".github/workflows/**"],
