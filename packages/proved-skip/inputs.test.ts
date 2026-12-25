@@ -134,4 +134,11 @@ test('in a cage a path of the tree is asked about as it was before the run wrote
   assert.deepEqual(changedMeanwhile(met, cage(later)), [f], 'it is gone');
   writeFileSync(join(was, 'f'), 'other');
   assert.notEqual(state('O', f), first);
+  assert.equal(state('M', f)?.split(':').length, 6, 'sealed M omits ctimeMs and ino');
+  assert.equal(stateOf(['M', join(was, 'f')], open)?.split(':').length, 8, 'unsealed M includes ctimeMs and ino');
+  const linkAt = join(at, 'lnk');
+  symlinkSync(join(was, 'f'), join(was, 'lnk'));
+  const linkMet = readTrace(`L\t8:644:5:1.0:1.0:1\t${linkAt}`, cage(later));
+  assert.deepEqual(changedMeanwhile(linkMet, cage(later)), []);
+  assert.deepEqual(changedMeanwhile(linkMet, cage(0)), [linkAt]);
 });

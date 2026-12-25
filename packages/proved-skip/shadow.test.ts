@@ -24,6 +24,10 @@ test('a pass is kept, stands while its file stays the same, and not when it chan
   const f = join(dir, 'word'), ask = ['sh', '-c', `[ "$(cat ${f})" = good ]`];
   writeFileSync(f, 'good');
   const first = run(...ask), again = run(...ask);
+  if (first !== null) {
+    assert.ok((first.kinds['V'] ?? 0) >= 2 && (first.kinds['O'] ?? 0) >= 1, JSON.stringify(first.kinds));
+    assert.ok(Array.isArray(first.numbers));
+  }
   writeFileSync(f, 'evil');
   expect([first, again, run(...ask)], ['run 0 kept', 'skip 0 kept', 'run 1']);
 });
@@ -198,7 +202,13 @@ test('the exit code is the command\'s own, and a green one is red where the two 
 });
 
 test('what is only left out in a cage is not left out where there is none', () => {
-  assert.notDeepEqual(notACage(), []);
+  const openReasons = notACage();
+  assert.notDeepEqual(openReasons, []);
+  assert.ok(openReasons.includes('the first process is not bwrap'));
+  if (linux) {
+    assert.ok(openReasons.some((r) => r.startsWith('network: ')), JSON.stringify(openReasons));
+    assert.ok(openReasons.some((r) => r.endsWith(' is not its own') || r.endsWith(' was there before')), JSON.stringify(openReasons));
+  }
   const inCage = (cage: string, world = '1700000000-a'): unknown => recorder === null ? null
     : shadow(join(dir, 'store'), recorder, ['true'], env, provedHere(), world, cage);
   if (recorder !== null) {

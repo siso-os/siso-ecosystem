@@ -17,7 +17,8 @@ const node = (file: string, ...args: string[]): { status: number | null; out: st
 const skip = (...args: string[]): { status: number | null; out: string; err: string } => node('./siso-proved-skip.ts', ...args);
 
 test('siso-proved-skip: the exit code is the command\'s, and it says what a skip would have done', () => {
-  for (const bad of [[], ['store'], ['store', '--'], ['store', 'true', 'x'], ['store', '--world=today', '--', 'true']]) {
+  for (const bad of [[], ['store'], ['store', '--'], ['store', 'true', 'x'], ['store', '--world=today', '--', 'true'],
+    ['store', '--cage=1000-1-1', '--', 'true']]) {
     const r = skip(...bad);
     assert.deepEqual([r.status, r.err], [2, 'siso-proved-skip <store> [--world=<second>-<seed>] -- <command...>\n']);
   }
@@ -35,6 +36,9 @@ test('siso-proved-skip: the exit code is the command\'s, and it says what a skip
     const date = skip('store', '--world=1000000000-a', '--', 'date', '-u', '+%Y-%m-%d');
     assert.deepEqual([date.out, date.err], ['2001-09-09\n', 'proved-skip: would run (no pass is kept); this pass is kept\n']);
     assert.match(many.err, /^proved-skip: would run \(no pass is kept\); not kept \([^;]+; [^;]+; [^;]+ and \d+ more\)\n$/);
+    const noCage = skip('store', '--world=1000000000-a', '--cage=1000-1-1', '--', 'true');
+    assert.notEqual(noCage.status, 0);
+    assert.match(noCage.err, /this is no cage/);
   }
 });
 

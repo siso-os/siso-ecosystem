@@ -154,8 +154,9 @@ if (SEED === '') {
   replace(vm, ['runInNewContext'], 'random node (another realm)', (own) => new Proxy(own, {
     apply: (_, self, [code, box, how]) => Reflect.apply(vm.runInContext, self, [code, realm(box, how), how]),
   }));
+  const scriptRunInContext = Reflect.get(vm.Script.prototype, 'runInContext') as (...args: unknown[]) => unknown;
   replace(vm.Script.prototype, ['runInNewContext'], 'random node (another realm)', (own) => new Proxy(own, {
-    apply: (_, self, [box, how]) => Reflect.apply(vm.Script.prototype.runInContext, self, [realm(box, how), how]),
+    apply: (_, self, [box, how]) => Reflect.apply(scriptRunInContext, self, [realm(box, how), how]),
   }));
 }
 // A worker with an environment of its own may not load this file.

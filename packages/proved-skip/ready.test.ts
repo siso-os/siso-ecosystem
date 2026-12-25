@@ -18,20 +18,22 @@ mkdirSync(join(dir, 'other'));
 writeFileSync(join(dir, 'other', 'ready.mjs'), '');
 const ear = join(dir, 'ear.cjs');
 writeFileSync(ear, `const fs = require('fs'), { existsSync, readlinkSync, writeSync } = fs, words = [];
-fs.readlinkSync = (p, o) => p === '/.proved-skip/seed' && process.env.SEED ? process.env.SEED : readlinkSync(p, o);
+fs.readlinkSync = (p, o) => p === '/.proved-skip/seed' && process.env.SEED ? process.env.SEED
+  : p === '/.proved-skip/cage' && process.env.CAGE ? process.env.CAGE : readlinkSync(p, o);
 fs.existsSync = (p) => { if (!String(p).startsWith('/.proved-skip/')) return existsSync(p); words.push(p.slice(14)); return false; };
 if (require('worker_threads').isMainThread) process.on('exit', () => writeSync(1, JSON.stringify(words)));`);
 
 /** What the hook says while `code` runs, in the order it says it; `before` runs ahead of the hook. Code that is not true ends the run red. */
-function words(code: string, before = '', esm = false, seed = ''): Promise<string> {
+function words(code: string, before = '', esm = false, seed = '', cage = ''): Promise<string> {
   const name = join(dir, `${String(++made)}${esm ? '.mjs' : '.cjs'}`), first = `${name}.first.cjs`;
   const own = esm ? '' : "const assert = require('assert'), fs = require('fs'), os = require('os'), vm = require('vm'), crypto = require('crypto');" +
     `const threads = require('worker_threads'), FILE = ${JSON.stringify(file)}, DIR = ${JSON.stringify(dir)};\n`;
   writeFileSync(first, before);
   writeFileSync(name, own + code);
   const args = ['--disable-warning=ExperimentalWarning', '--require', ear, '--require', first, '--require', HOOK, name];
+  const env = { PATH: process.env['PATH'], TZ: 'UTC', SEED: seed, CAGE: cage };
   return new Promise((done) => {
-    execFile(process.execPath, args, { cwd: dir, env: { PATH: process.env['PATH'], TZ: 'UTC', SEED: seed }, timeout: 60_000 }, (error, out, err) => {
+    execFile(process.execPath, args, { cwd: dir, env, timeout: 60_000 }, (error, out, err) => {
       done(error === null ? out : `red: ${err.slice(0, 600)}`);
     });
   });
@@ -168,6 +170,73 @@ test('in a fixed world a key or a prime still counts as drawn: node makes it whe
   const kept = ["generateKeySync('hmac', { length: 64 })", 'generatePrimeSync(16)', "generateKeyPairSync('ec', { namedCurve: 'P-256' })"];
   const got = await mapBounded(kept, 3, (code) => words(`crypto.${code}`, '', false, 'one'));
   assert.deepEqual(got, kept.map(() => JSON.stringify(['ready', CHANCE])));
+});
+
+test('in a cage node reads the logical clock, timers advance it, Date and realms follow it, and statfs stays silent', async () => {
+  const code = `(async () => {
+    const timers = require('node:timers'), timersLater = require('node:timers/promises');
+    assert.equal(performance.timeOrigin, 1700000000000);
+    assert.equal(performance.now(), 1001);
+    assert.equal(performance.now(), 1002);
+    assert.equal(process.uptime(), 1.003);
+    assert.equal(process.hrtime.bigint(), 1004000000n);
+    assert.deepEqual(process.hrtime(), [1, 5000000]);
+    assert.deepEqual(process.hrtime([1, 1000000]), [0, 5000000]);
+    assert.equal(Date.now(), 1700000001000);
+    assert.equal(Date.now(), 1700000001001);
+    assert.match(Date(), /2023/);
+    const d0 = new Date();
+    assert.equal(d0.getTime(), 1700000001002);
+    assert.equal(d0 instanceof Date, true);
+    assert.equal(d0.constructor, Date);
+    assert.equal(Date.prototype.constructor, Date);
+    assert.equal(new Date(42).getTime(), 42);
+    assert.equal(vm.runInNewContext('Date.now()', {}, { contextName: 'c', contextOrigin: 'o' }), 1700000001002);
+    assert.equal(new vm.Script('Date.now()').runInNewContext({}, { contextName: 's' }), 1700000001003);
+    assert.ok(fs.statfsSync('/').blocks > 0);
+    const tArgs = await new Promise((r) => setTimeout((a, b) => r([a, b, performance.now()]), 5, 'x', 'y'));
+    assert.deepEqual(tArgs, ['x', 'y', 1012]);
+    const modT = await new Promise((r) => timers.setTimeout((v) => r([v, performance.now()]), 3, 'm'));
+    assert.deepEqual(modT, ['m', 1016]);
+    const ticks = await new Promise((r) => {
+      const seen = [];
+      const h = setInterval((tag) => { seen.push([tag, performance.now()]); if (seen.length === 2) { clearInterval(h); r(seen); } }, 4, 'k');
+    });
+    assert.deepEqual(ticks, [['k', 1021], ['k', 1026]]);
+    const later = await timersLater.setTimeout(6, 'val');
+    assert.equal(later, 'val');
+    assert.equal(performance.now(), 1033);
+    const sab = new Int32Array(new SharedArrayBuffer(4));
+    assert.equal(Atomics.wait(sab, 0, 1, 50), 'not-equal');
+    assert.equal(performance.now(), 1034);
+    assert.equal(Atomics.wait(sab, 0, 0, 4), 'timed-out');
+    assert.equal(performance.now(), 1039);
+    assert.throws(() => setTimeout('', 1), /function/);
+    for (let i = 0; i < 20; i++) assert.match(crypto.randomUUID(), /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    const a1 = new Promise((r) => crypto.randomBytes(4, (e, b) => r(b.toString('hex'))));
+    const s1 = crypto.randomBytes(4).toString('hex');
+    const a1v = await a1;
+    const s2 = crypto.randomBytes(4).toString('hex');
+    assert.notEqual(a1v, s1);
+    assert.notEqual(s1, s2);
+  })().catch((e) => { console.error(e); process.exitCode = 1; })`;
+  const got = await words(code, '', false, 'one', '1000-500-1700000000');
+  assert.equal(got, '["ready"]');
+  const exact32 = await words(`const a = crypto.randomBytes(32).toString('hex') + crypto.randomBytes(32).toString('hex');
+    fs.writeSync(1, a);`, '', false, 'chunk32');
+  const exact64 = await words(`fs.writeSync(1, crypto.randomBytes(64).toString('hex'));`, '', false, 'chunk32');
+  assert.equal(exact32, exact64);
+  const asyncKeep = await words(`(async () => {
+    const p = new Promise((r) => crypto.randomBytes(4, (e, b) => r(b.toString('hex'))));
+    const mid = crypto.randomBytes(4).toString('hex');
+    const got = await p;
+    const after = crypto.randomBytes(4).toString('hex');
+    fs.writeSync(1, JSON.stringify([got, mid, after]));
+  })()`, '', false, 'async-order');
+  const syncOnly = await words(`fs.writeSync(1, JSON.stringify(crypto.randomBytes(4).toString('hex')));`, '', false, 'async-order');
+  const [aOut] = asyncKeep.split('["ready"]');
+  const [sOut] = syncOnly.split('["ready"]');
+  assert.equal(JSON.parse(aOut ?? '[]')[0], JSON.parse(sOut ?? '""'));
 });
 
 test('what the hook cannot put itself in front of counts as looked at', async () => {
