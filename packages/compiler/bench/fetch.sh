@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Fetches what the bench needs and nothing else, each at an exact commit or hash: brc and its compiler Blood, and the code the compilers are tried on.
-#   packages/compiler/bench/fetch.sh <empty dir> <linux-x86_64|macos-arm64>
+#   packages/compiler/bench/fetch.sh <empty dir> <linux-x86_64|macos-arm64>     brc, built from its source, and React code
+#   packages/compiler/bench/fetch.sh <empty dir> typescript                     TypeScript's own test cases
 set -euo pipefail
 dir="$1" platform="$2"
 mkdir -p "$dir" && cd "$dir"
@@ -14,6 +15,11 @@ at() { # at <folder> <repo> <commit> [path ...]
 }
 check() { echo "$1  $2" | shasum -a 256 -c -; }
 
+if [ "$platform" = typescript ]; then
+  # 6.0.3, the last release whose repo holds the cases: TypeScript 7 keeps only what they should answer.
+  at typescript microsoft/TypeScript 050880ce59e30b356b686bd3144efe24f875ebc8 '/tests/cases/compiler/' '/tests/cases/conformance/'
+  exit 0
+fi
 case "$platform" in
   linux-x86_64) blood=22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a ;;
   macos-arm64) blood=f211878a859e2c230a952092a10b07979783afc18d68ab321f4ea927c3e34355 ;;
