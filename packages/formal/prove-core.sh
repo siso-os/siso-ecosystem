@@ -59,17 +59,19 @@ program() { find "$1/target" -type f -perm -u+x -name "$crate" ! -path "$1/targe
 green() { PROGRAM=$1 timeout 60 $TEST > /dev/null 2>&1; }
 cargo-rattle build > "$at/log" 2>&1 && green "$(program .)" || { echo "built without its proof, the program does not pass the test"; exit 1; }
 owner() { head -n "$1" "$2/src/main.rt" | sed -nE 's/^ *(pub )?fn ([a-z0-9_]+).*/\2/p' | tail -1; }   # the function that line $1 is in
+# The promises that the prover names as open, each with its line. The condition of the path stands before it, by its names in the source.
+named() { sed -nE 's/.*goal returns[a-z0-9_-]*-clause-([a-z0-9_]+), line ([0-9]+).*/\1 \2/p'; }
 one() {
   local m="$at/mistake-$1" g q; mkdir "$m"; tar -cf - --exclude=./target . | tar -xf - -C "$m"; trap 'rm -rf "$m"' RETURN
   F=$2 T=$3 node -e 'const f=process.argv[1],s=require("fs").readFileSync(f,"utf8"),F=process.env.F,T=process.env.T,a=F.replaceAll("\\n","\n");if(s.split(a).length!==2)process.exit(1);require("fs").writeFileSync(f,s.replace(a,()=>T.replaceAll("\\n","\n")))' "$m/src/main.rt" || { echo "NOT PLANTED $1"; return; }
   local kept="" from=$SECONDS
   if [ -n "$verdicts" ]; then
-    kept="$verdicts/$( (cd "$m" && find src specs proofs Cargo.toml -type f | LC_ALL=C sort | xargs sha256sum; echo "$prover") | sha256sum | cut -c1-64)"
+    kept="$verdicts/$( (cd "$m" && find . -type f ! -path './target/*' | LC_ALL=C sort | xargs sha256sum; echo "$prover") | sha256sum | cut -c1-64)"
     if [ -s "$kept" ]; then echo "refused $1: $(cat "$kept")"; echo "$1" >> "$at/remembered"; return; fi
   fi
   (cd "$m" && timeout "$LIMIT" cargo-rattle prove > log 2>&1); case $? in 0|124) echo "NOT REFUSED $1: proved, or no answer in $LIMIT s"; return ;; esac
   echo "$((SECONDS - from)) $1" >> "$at/took"
-  g=$(sed -nE 's/.*goal returns[a-z0-9-]*-clause-([a-z0-9_]+), line ([0-9]+).*/\1 \2/p' "$m/log" | while read -r p l; do echo "$(owner "$l" "$m").$p"; done | sort -u | tr '\n' ' ')
+  g=$(named < "$m/log" | while read -r p l; do echo "$(owner "$l" "$m").$p"; done | sort -u | tr '\n' ' ')
   if [ -n "$g" ]; then
     if [ -n "$kept" ]; then echo "$g" > "$kept.$$" && mv "$kept.$$" "$kept"; fi
     echo "refused $1: $g"; return
@@ -84,7 +86,7 @@ if [ -n "${KEPT:-}" ] && [ "$(dirname "$(command -v cargo-rattle)")" = "$tools" 
   verdicts="$KEPT/verdicts"; mkdir -p "$verdicts"; prover="$rattle $crate $(sha256sum < "$here/prove-core.sh")"
 fi
 : > "$at/took"; : > "$at/remembered"
-export at core crate; export -f one owner program green
+export at core crate; export -f one named owner program green
 while IFS='~' read -r n f t; do [ -n "$n" ] && printf '%s\0%s\0%s\0' "$n" "$f" "$t"; done < "$core/mistakes.txt" \
   | xargs -0 -n 3 -P "${JOBS:-$(nproc)}" bash -c 'one "$@"' _ | tee "$at/said"
 all=$(grep -c '~' "$core/mistakes.txt"); refused=$(grep -c '^refused' "$at/said"); wrong=$(grep -c 'answers wrong$' "$at/said")
