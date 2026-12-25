@@ -10,6 +10,11 @@
 #   mistakes.txt   one a line: name~text that is in src/main.rt once~what it becomes (\n is a new line)
 # A proof that no longer fits is no mistake found. So when the prover names no broken promise, the program is built unproved, and the test,
 # given that program as PROGRAM, must be red.
+# How long it takes:
+#   PLANT=0    the proof, the kept program and the test, without the mistakes: seconds, for each change. It says so, for it proves less.
+#   JOBS       how many mistakes at a time; one a processor.
+#   KEPT       a folder that outlives this run. Rattle stays there, and so does the answer to a mistake for which the prover named a promise:
+#              only the source, the prover and this script make that answer, and all three are in its name. Any other mistake is planted again.
 set -uo pipefail
 # It takes a few GB in TMPDIR while it runs, and leaves nothing there.
 here=$(cd "$(dirname "$0")" && pwd)
@@ -19,10 +24,16 @@ home=$(cd "${CORES:-$(dirname "$0")}" && pwd); core="$home/$1-core" crate=$2; [ 
 if command -v rattle-guard >/dev/null; then
   rattle-guard scan "$core" --fail-on high || { echo "rattle-guard refuses the contracts of $1"; exit 1; }
 fi
+rattle=66f6d9ab1eab50afab4fb327db193996cc01487e0e582042742ddf9201189d79 tools="$at/rattle-x86_64-linux"
 if ! command -v cargo-rattle >/dev/null; then
-  curl --retry 4 --retry-all-errors -fsSLo r.tar.xz https://github.com/rattle-foundation/rattle/releases/download/v0.1.0-preview.2/rattle-x86_64-linux.tar.xz
-  echo "66f6d9ab1eab50afab4fb327db193996cc01487e0e582042742ddf9201189d79  r.tar.xz" | sha256sum -c - && tar -xf r.tar.xz && rm r.tar.xz || exit 2
-  export PATH="$at/rattle-x86_64-linux:$PATH"
+  if [ -n "${KEPT:-}" ]; then tools="$KEPT/rattle-$rattle"; fi
+  if [ ! -x "$tools/cargo-rattle" ]; then
+    curl --retry 4 --retry-all-errors -fsSLo r.tar.xz https://github.com/rattle-foundation/rattle/releases/download/v0.1.0-preview.2/rattle-x86_64-linux.tar.xz
+    echo "$rattle  r.tar.xz" | sha256sum -c - && tar -xf r.tar.xz && rm r.tar.xz || exit 2
+    # It is there whole or not at all, also when two runs begin together.
+    if [ -n "${KEPT:-}" ]; then mkdir -p "$KEPT"; mv -T rattle-x86_64-linux "$tools" 2> /dev/null || [ -x "$tools/cargo-rattle" ] || exit 2; fi
+  fi
+  export PATH="$tools:$PATH"
 fi
 cargo-rattle new "$crate" && cp -r "$core"/{src,specs,proofs} "$crate/" && cd "$crate" || exit 1
 cargo-rattle prove -v > "$at/steps" 2>&1; proved=$?; grep -v '^ *Running `' "$at/steps"; [ "$proved" = 0 ] || exit 1
@@ -43,26 +54,42 @@ if [ -e "$core/$1.wasm" ]; then bash "$home/wasm-core.sh" "$1" || exit 1; fi   #
 if [ -d "$core/rust" ]; then CORES="$home" bash "$here/rust-core.sh" "$1" || exit 1; fi   # and as a library for a Rust program
 if [ -e "$core/tables.txt" ]; then CORES="$home" bash "$here/lut-core.sh" "$1" || exit 1; fi   # every answer, as tables
 PROGRAM="$core/$1-linux-x64" $TEST || exit 1
+if [ "${PLANT:-1}" = 0 ]; then echo "NO MISTAKE WAS PLANTED: this run says that the promises hold, and not that each says something"; exit 0; fi
 program() { find "$1/target" -type f -perm -u+x -name "$crate" ! -path "$1/target/prove/*" | head -1; }   # the one built without a proof
 green() { PROGRAM=$1 timeout 60 $TEST > /dev/null 2>&1; }
 cargo-rattle build > "$at/log" 2>&1 && green "$(program .)" || { echo "built without its proof, the program does not pass the test"; exit 1; }
 owner() { head -n "$1" "$2/src/main.rt" | sed -nE 's/^ *(pub )?fn ([a-z0-9_]+).*/\2/p' | tail -1; }   # the function that line $1 is in
 one() {
   local m="$at/mistake-$1" g q; mkdir "$m"; tar -cf - --exclude=./target . | tar -xf - -C "$m"; trap 'rm -rf "$m"' RETURN
-  F=$2 T=$3 node -e 'const f=process.argv[1],s=require("fs").readFileSync(f,"utf8"),{F,T}=process.env,a=F.replaceAll("\\n","\n");if(s.split(a).length!==2)process.exit(1);require("fs").writeFileSync(f,s.replace(a,()=>T.replaceAll("\\n","\n")))' "$m/src/main.rt" || { echo "NOT PLANTED $1"; return; }
-  (cd "$m" && timeout 240 cargo-rattle prove > log 2>&1); case $? in 0|124) echo "NOT REFUSED $1: proved, or no answer in 240 s"; return ;; esac
+  F=$2 T=$3 node -e 'const f=process.argv[1],s=require("fs").readFileSync(f,"utf8"),F=process.env.F,T=process.env.T,a=F.replaceAll("\\n","\n");if(s.split(a).length!==2)process.exit(1);require("fs").writeFileSync(f,s.replace(a,()=>T.replaceAll("\\n","\n")))' "$m/src/main.rt" || { echo "NOT PLANTED $1"; return; }
+  local kept="" from=$SECONDS
+  if [ -n "$verdicts" ]; then
+    kept="$verdicts/$( (cd "$m" && find src specs proofs Cargo.toml -type f | LC_ALL=C sort | xargs sha256sum; echo "$prover") | sha256sum | cut -c1-64)"
+    if [ -s "$kept" ]; then echo "refused $1: $(cat "$kept")"; echo "$1" >> "$at/remembered"; return; fi
+  fi
+  (cd "$m" && timeout "$LIMIT" cargo-rattle prove > log 2>&1); case $? in 0|124) echo "NOT REFUSED $1: proved, or no answer in $LIMIT s"; return ;; esac
+  echo "$((SECONDS - from)) $1" >> "$at/took"
   g=$(sed -nE 's/.*goal returns[a-z0-9-]*-clause-([a-z0-9_]+), line ([0-9]+).*/\1 \2/p' "$m/log" | while read -r p l; do echo "$(owner "$l" "$m").$p"; done | sort -u | tr '\n' ' ')
-  if [ -n "$g" ]; then echo "refused $1: $g"; return; fi
+  if [ -n "$g" ]; then
+    if [ -n "$kept" ]; then echo "$g" > "$kept.$$" && mv "$kept.$$" "$kept"; fi
+    echo "refused $1: $g"; return
+  fi
   (cd "$m" && cargo-rattle build > log 2>&1); q=$(program "$m")
   if [ -z "$q" ]; then echo "NOT REFUSED $1: no promise named, and it does not build"
   elif ! green "$q"; then echo "refused $1: no promise by name, but it answers wrong"
   else echo "NOT REFUSED $1: no promise named, no answer wrong"; fi
 }
+export LIMIT=${LIMIT:-240} verdicts="" prover=""
+if [ -n "${KEPT:-}" ] && [ "$(dirname "$(command -v cargo-rattle)")" = "$tools" ]; then
+  verdicts="$KEPT/verdicts"; mkdir -p "$verdicts"; prover="$rattle $crate $(sha256sum < "$here/prove-core.sh")"
+fi
+: > "$at/took"; : > "$at/remembered"
 export at core crate; export -f one owner program green
 while IFS='~' read -r n f t; do [ -n "$n" ] && printf '%s\0%s\0%s\0' "$n" "$f" "$t"; done < "$core/mistakes.txt" \
-  | xargs -0 -n 3 -P "${JOBS:-4}" bash -c 'one "$@"' _ | tee "$at/said"
+  | xargs -0 -n 3 -P "${JOBS:-$(nproc)}" bash -c 'one "$@"' _ | tee "$at/said"
 all=$(grep -c '~' "$core/mistakes.txt"); refused=$(grep -c '^refused' "$at/said"); wrong=$(grep -c 'answers wrong$' "$at/said")
 echo "$all mistakes planted: $((refused - wrong)) break a promise by name, $wrong break the proof and answer wrong, $((all - refused)) not refused"
+echo "$(wc -l < "$at/remembered") of them are remembered from a run on this same source; the slowest to prove: $(sort -rn "$at/took" | head -3 | sed 's/ / s /' | paste -sd, -)"
 # Every promise of the source, as function.name, without those that a mistake broke.
 awk '/^ *(pub )?fn / { f = $0; sub(/.*fn /, "", f); sub(/[^a-z0-9_].*/, "", f) } /^ *ensures/ { print f "." $2 }' src/main.rt | sort -u > "$at/promised"
 grep '^refused' "$at/said" | sed 's/.*: //' | tr ' ' '\n' | sort -u | comm -23 "$at/promised" - | sed 's/^/NO MISTAKE BREAKS /' | tee "$at/empty"
