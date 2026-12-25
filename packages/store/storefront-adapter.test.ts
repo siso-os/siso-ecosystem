@@ -25,6 +25,24 @@ test('storefront generator renders all 25 blocks + 5 rejected tools with zero ex
   assert.doesNotMatch(html, /https?:\/\/(?:cdn|fonts\.googleapis|unpkg|jsdelivr)/i, 'zero external CDNs');
 });
 
+test('storefront HTML enforces mobile overflow guards and 44px tap targets', () => {
+  const catPath = resolveCatalogPath(REPO_ROOT);
+  assert.ok(catPath, 'starter-25-blocks.json must resolve from corpus/');
+  const html = renderStorefrontHtml(loadStorefrontDoc(catPath));
+  assert.match(html, /grid-template-columns:minmax\(0,1fr\) 340px/);
+  assert.match(html, /@media\(max-width:920px\)\{\s*main\{grid-template-columns:minmax\(0,1fr\)\}/);
+  assert.match(html, /minmax\(min\(270px,100%\),1fr\)/);
+  assert.match(html, /minmax\(min\(240px,100%\),1fr\)/);
+  assert.match(html, /main>\*\{min-width:0;max-width:100%\}/);
+  assert.match(html, /pre\{[^}]*max-width:100%/);
+  assert.match(html, /\.pill\{[^}]*max-width:100%;overflow-wrap:anywhere\}/);
+  assert.match(html, /button\{[^}]*min-height:44px;min-width:44px/);
+  assert.match(html, /input\[type="search"\]\{[^}]*min-width:0;[^}]*min-height:44px/);
+  assert.match(html, /@media\(max-width:640px\)\{[\s\S]*?input\[type="search"\]\{[^}]*font-size:16px/);
+  assert.match(html, /id="q"[^>]*type="search"/);
+  assert.match(html, /id="themeBtn"/);
+});
+
 test('support-inbox twin mode: enforces capabilities, idempotency, and emits EDG outbox events', async () => {
   const events: OutboxEvent[] = [];
   const twin = createSupportInboxAdapter({ mode: 'twin', onOutboxEvent: (ev) => events.push(ev) });
