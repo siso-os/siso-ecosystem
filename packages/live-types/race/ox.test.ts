@@ -81,9 +81,9 @@ describe('the oxlint race', { concurrency: true }, () => {
     const build = `mkdir -p target/release && cp '${program}' target/release/lint-race`;
     writeFileSync(join(bin, 'cargo'), `#!/bin/sh\n[ "$*" = 'build --release --locked --quiet' ] || exit 9\n${build}\n`, { mode: 0o755 });
     const PATH = `${bin}${delimiter}${process.env['PATH'] ?? ''}`;
-    const r = await run(process.execPath, [OX, 'plants', join(box, 'work'), TOOL, '0/31', '2'], box, { PATH });
+    const r = await run(process.execPath, [OX, 'plants', join(box, 'work'), TOOL, '0/32', '2'], box, { PATH });
     assert.match(r.out, /^LIVED nothing planted: [a-z ,]+, step 0: it said ; cold: packages\/a\/a\.ts /, r.err);
-    assert.match(r.out, /\nshare 0\/31 of 30 mistakes planted, 1 not caught\n$/);
+    assert.match(r.out, /\nshare 0\/32 of 31 mistakes planted, 1 not caught\n$/);
     assert.equal(r.code, 1);
   });
 
@@ -94,7 +94,8 @@ describe('the oxlint race', { concurrency: true }, () => {
     assert.match(r.out, /^WRONG 0 at first, tree 1, lint: it said ; alone: packages\//, r.err);
     assert.match(r.out, /\nWRONG 3: 0 programs that stay, not one\n/);
     assert.match(r.out, /\nWRONG another build is there: programs 0 0 0, it said /);
-    assert.match(r.out, /\n3 edits in each of two trees, 21 answers, 21 from memory, \d+ wrong\n$/);
+    assert.match(r.out, /\nWRONG an older build is there, asked : /);
+    assert.match(r.out, /\n3 edits in each of two trees, 23 answers, 23 from memory, \d+ wrong\n$/);
     assert.deepEqual(readdirSync(box), ['mute'], 'what it made is gone');
     assert.equal(r.code, 1);
   });

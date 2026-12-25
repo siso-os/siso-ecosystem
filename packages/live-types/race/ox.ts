@@ -10,7 +10,9 @@
 // takes another's place, a setting or an installed package changes. Two in ten edits are made while the lane is still at work: what it says
 // then has to be right for the tree before or after that edit, never for a mix of both.
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { dirname, join, relative } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -511,7 +513,7 @@ async function cases(bin: string, tool: string, quiet = false): Promise<string[]
   return wrong.flat();
 }
 
-/** A name, then what is replaced by what. */
+/** A name, then what is replaced by what, in lint_ox.rs or the file that comes last. */
 const PLANTS: readonly (readonly string[])[] = [
   ['an edit opens no ring', '= edited.iter().map(String::as_str).collect()', '= Vec::new()'],
   ['a file that did not parse opens no ring',
@@ -546,23 +548,24 @@ const PLANTS: readonly (readonly string[])[] = [
   ['a look that breaks off is forgotten', 'Err(_) => {\n                    self.all = true;', 'Err(_) => {'],
   ['a config that is not known here is', 'return Err(why.clone());', ''],
   ['what is left out is judged', '!is_small(last(file)) && !left_out', '!is_small(last(file))'],
+  ['a linked node_modules is never known', 'if r.is_empty() && *s == "node_modules" &&', 'if false && r.is_empty() && *s == "node_modules" &&', 'lint.rs'],
 ];
 async function plants(work: string, tool: string, share: string, edits: number): Promise<number> {
-  const [mine = 0, of = 1] = share.split('/').map(Number), crate = join(work, 'race/lint'), source = join(work, 'crate/src/lint_ox.rs');
-  mkdirSync(dirname(source), { recursive: true });
+  const [mine = 0, of = 1] = share.split('/').map(Number), crate = join(work, 'race/lint'), source = join(work, 'crate/src');
+  mkdirSync(source, { recursive: true });
   cpSync(join(HERE, 'lint'), crate, { recursive: true });
-  cpSync(join(HERE, '../crate/src'), dirname(source), { recursive: true });
-  const was = readFileSync(join(HERE, '../crate/src/lint_ox.rs'), 'utf8');
-  const texts = [['nothing planted'], ...PLANTS].map(([name = '', from = '', to = '']) => {
-    const n = was.split(from).length - 1;
+  cpSync(join(HERE, '../crate/src'), source, { recursive: true });
+  const texts = [['nothing planted'], ...PLANTS].map(([name = '', from = '', to = '', place = 'lint_ox.rs']) => {
+    const was = readFileSync(join(HERE, '../crate/src', place), 'utf8'), n = was.split(from).length - 1;
     if (from !== '' && n !== 1) throw new Error(`cannot plant "${name}": its words are there ${String(n)} times`);
-    return { name, text: from === '' ? was : was.replace(from, () => to) };
+    return { name, place, was, text: from === '' ? was : was.replace(from, () => to) };
   });
   let lived = 0;
-  for (const [i, { name, text }] of texts.entries()) {
+  for (const [i, { name, place, was, text }] of texts.entries()) {
     if (i % of !== mine) continue;
-    writeFileSync(source, text);
+    writeFileSync(join(source, place), text);
     const b = spawnSync('cargo', ['build', '--release', '--locked', '--quiet'], { cwd: crate, encoding: 'utf8' });
+    writeFileSync(join(source, place), was);
     if (b.status !== 0) throw new Error(`"${name}" does not build:\n${b.stderr}`);
     const bin = join(crate, 'target/release/lint-race'), odd = await refuses(bin, tool, true);
     const shown = [...await cases(bin, tool, true), ...odd > 0 ? [`${String(odd)} trees that it does not know, from memory`] : []];
@@ -571,6 +574,26 @@ async function plants(work: string, tool: string, share: string, edits: number):
     say(`${good ? 'ok   ' : 'LIVED'} ${name}: ${(wrong[0] ?? 'every answer is right').slice(0, 220)}`);
   }
   return lived;
+}
+
+/**
+ * A resident program from before there was a lane for oxlint. It knows the two words that every build has known, and ends for another build that
+ * asks with one of them. It cannot answer anything else, and it stays: asked with a new word, the memory would never be used again.
+ */
+async function older(home: string): Promise<{ readonly asked: readonly string[]; readonly close: () => void }> {
+  const asked: string[] = [], sock = join(home, 'sock');
+  const server = createServer({ allowHalfOpen: true }, (s) => {
+    let question = '';
+    s.setEncoding('utf8').on('data', (d: string) => { question += d; }).on('end', () => {
+      const [word = ''] = question.split('\n'), known = word === 'check' || word === 'lint', text = known ? '' : 'it does not know this question';
+      asked.push(word);
+      if (known) server.close();
+      s.end(`${text}\n${known ? '76' : '75'} ${String(text.length)}\n`);
+    });
+  });
+  server.listen(sock);
+  await once(server, 'listening');
+  return { asked, close: () => { server.close(); } };
 }
 
 /**
@@ -632,6 +655,12 @@ async function door(program: string, tool: string, seed: number, edits: number):
       const pids = [(await residentsOf(`${other} serve`)).length], got = await lint(w), want = (await cold(w, tool.split(','))).join('\n');
       pids.push((await residentsOf(`${other} serve`)).length, (await residentsOf(`${program} serve`)).length);
       if (got !== want || pids.join(' ') !== '1 0 1') tell(`another build is there: programs ${pids.join(' ')}, it said ${String(got).slice(0, 200)}`);
+    }
+    if (w) {
+      await run(program, ['stop'], home, env);
+      const old = await older(home), got = await lint(w), again = await lint(w), want = (await cold(w, tool.split(','))).join('\n');
+      old.close();
+      if (old.asked.length !== 1 || got !== want || again !== want) tell(`an older build is there, asked ${old.asked.join(' ')}: ${String(got).slice(0, 200)}`);
     }
     if (few * 2 < all) tell(`only ${String(few)} of ${String(all)} from memory`);
   } finally {
