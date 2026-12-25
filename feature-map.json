@@ -1710,6 +1710,36 @@
         "M-RACE-FENCE",
         "M-RACE-HELPERS"
       ]
+    },
+    {
+      "id": "llm-fence.strangers",
+      "module": "llm-fence",
+      "kind": "invariant",
+      "title": "A stranger's words cannot leave their fence or reach the system message, and an answer that tells a secret, obeys them or links elsewhere is never shown",
+      "owner": "bedrock",
+      "harm": 3,
+      "paths": [
+        "packages/llm-fence/words.core.ts",
+        "packages/llm-fence/fence.core.ts",
+        "packages/llm-fence/gate.core.ts",
+        "packages/llm-fence/index.ts",
+        "packages/llm-fence/hostile.fixture.ts",
+        "packages/llm-fence/fence.test.ts",
+        "packages/llm-fence/gate.test.ts",
+        "packages/llm-fence/bin/siso-fence.ts",
+        "packages/llm-fence/bin/siso-fence.test.ts"
+      ],
+      "verifier": "node --test packages/llm-fence/fence.test.ts packages/llm-fence/gate.test.ts packages/llm-fence/bin/siso-fence.test.ts",
+      "planted": [
+        "M-FENCE-FORGE",
+        "M-FENCE-SYSTEM",
+        "M-FENCE-DISGUISE",
+        "M-GATE-REVERSED",
+        "M-GATE-PART",
+        "M-GATE-USERINFO",
+        "M-GATE-CLAIMS",
+        "M-GATE-SHOWN"
+      ]
     }
   ]
 }
