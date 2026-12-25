@@ -62,3 +62,5 @@ allIsASurprise~told != main\n~true\n
 checkedTwice~if makes == main && state >= 2 {\n            return false;~if makes == main && state >= 2 {\n            return true;
 mainIsRedForNobody~{ 6 } else { 8 }, line~{ 6 } else { 9 }, line
 askedForEver~if makes == main && state >= 2 {~if false {
+aByteOf256~if i < bytes.len() { bytes[i] as u64 } else { 0 }~if i < bytes.len() { bytes[i] as u64 } else { 256 }
+aNumberTooLarge~byte(bytes, at) + 256 * byte(bytes, at + 1)~65536 + byte(bytes, at) + 256 * byte(bytes, at + 1)
