@@ -146,6 +146,23 @@ export function renderRound(matches: readonly Match[], pages: Readonly<Record<st
 /** Runs `pages` on `lanes` browsers at once, page i on lane i % lanes (numbered from 1), and gives back every lane's runs in one list.
  *  Each page is run exactly once; only measured geometry is scored, so the order never changes the result. */
 export async function shareRuns<R>(pages: readonly string[], lanes: number, run: (share: string[], lane: number) => Promise<{ runs: R[] }>): Promise<R[]> {
-  const shares = Array.from({ length: lanes }, (_, n) => pages.filter((_p, i) => i % lanes === n));
-  return (await Promise.all(shares.map((share, n) => run(share, n + 1)))).flatMap((o) => o.runs);
+  const width = Math.max(1, Math.min(Math.floor(lanes) || 1, 64));
+  const shares = Array.from({ length: width }, (_, n) => pages.filter((_p, i) => i % width === n));
+  const out: R[][] = [];
+  let next = 0;
+  let failed = false;
+  const worker = async (): Promise<void> => {
+    const i = next;
+    next += 1;
+    if (failed || i >= shares.length) return;
+    try {
+      out[i] = (await run(shares[i] ?? [], i + 1)).runs;
+    } catch (error) {
+      failed = true;
+      throw error;
+    }
+    return worker();
+  };
+  await Promise.all(Array.from({ length: Math.min(width, shares.length) }, () => worker()));
+  return out.flat();
 }
