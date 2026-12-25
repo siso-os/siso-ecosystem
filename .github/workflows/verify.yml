@@ -106,9 +106,10 @@ jobs:
       # The weekly deep DST pass: 100,000 seeded release-ledger runs from a fresh seed, printed so a failure reruns exactly.
       - if: github.event_name == 'schedule'
         run: node packages/dst/release-ledger-dst.ts --samples 100000
-      # Seed the default-branch cache that new PR refs can restore. Scanner checks rule and deny digests.
+      # Restore only; main seeds this cache below after the scan so merge_group runs never write dead per-SHA entries.
       - id: oss_history
-        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        if: runner.environment != 'self-hosted'
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: .out/oss-history-cache
           key: oss-history-v2-${{ github.sha }}
@@ -124,6 +125,29 @@ jobs:
           SISO_OSS_DENY_FILE="$RUNNER_TEMP/oss-deny.txt" node bin/siso-oss-check.ts --require-deny --accept .github/oss-accept.txt .
         env:
           SISO_OSS_DENY: ${{ secrets.SISO_OSS_DENY }}
+      - if: github.ref == 'refs/heads/main' && runner.environment != 'self-hosted' && steps.oss_history.outputs.cache-hit != 'true'
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: .out/oss-history-cache
+          key: oss-history-v2-${{ github.sha }}
+      - if: github.ref == 'refs/heads/main' && runner.environment != 'self-hosted'
+        id: main_warm
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            .out/tsgo.tsbuildinfo
+            .out/siso-v2-cache
+            .out/every-input.json
+          key: fast-warm-${{ runner.os }}-${{ runner.arch }}-24.22.3-${{ github.sha }}
+          lookup-only: true
+      - if: github.ref == 'refs/heads/main' && runner.environment != 'self-hosted' && steps.main_warm.outputs.cache-hit != 'true'
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            .out/tsgo.tsbuildinfo
+            .out/siso-v2-cache
+            .out/every-input.json
+          key: ${{ steps.main_warm.outputs.cache-primary-key }}
   fast:
     if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
     runs-on: ${{ github.event.pull_request.head.repo.full_name == github.repository && vars.SISO_CI_PR_RUNS_ON || 'ubuntu-24.04' }}
@@ -142,16 +166,17 @@ jobs:
           node-version: 24.22.3
       - *nm-key
       - *nm-cache
+      # Restore only: saving per-SHA caches on PR/merge_group churned >2 GB/day against the 10 GB cap; main seeds them.
       - id: oss_history
         if: runner.environment != 'self-hosted'
-        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: .out/oss-history-cache
           key: oss-history-v2-${{ github.sha }}
           restore-keys: oss-history-v2-
       - id: warm_cache
         if: runner.environment != 'self-hosted'
-        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: |
             .out/tsgo.tsbuildinfo
@@ -776,7 +801,8 @@ jobs:
       - *nm-cache
       - *tools-cache
       - id: ach_cache
-        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        if: runner.environment != 'self-hosted'
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: .out/ach-cache
           key: ach-cache-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
@@ -789,6 +815,11 @@ jobs:
         run: >-
           node packages/truth/bin/siso-ach-mutate.ts --repo . --invariants INVARIANTS.json --mutants mutants.json
           --cache-dir .out/ach-cache --shard ${{ matrix.shard }} --tree "$CERTIFY_TREE" --out ".siso/receipts/mutants-ledger-$PART.json"
+      - if: github.ref == 'refs/heads/main' && strategy.job-index == 0 && runner.environment != 'self-hosted' && steps.ach_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: .out/ach-cache
+          key: ach-cache-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
