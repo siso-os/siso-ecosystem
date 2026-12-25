@@ -21,8 +21,9 @@ if ! command -v cargo-rattle >/dev/null; then
 fi
 cargo-rattle new "$crate" && cp -r "$core"/{src,specs,proofs} "$crate/" && cd "$crate" || exit 1
 cargo-rattle prove -v > "$at/steps" 2>&1; proved=$?; grep -v '^ *Running `' "$at/steps"; [ "$proved" = 0 ] || exit 1
-# Rattle proves a promise that is true of anything, and any promise behind a `requires` that nothing meets. Its linter names both, so it must
+# Rattle proves a promise that is true of anything. Its linter names that, and a `requires` of plain numbers that is false (`1 ≡ 2`), so it must
 # say that there is none; and it must name the one planted here, in the copy that it reads. No such step in what `prove` ran is red too.
+# It is silent on a `requires` such as `n < 0` that no number meets: no mistake breaks a promise behind that, so the last check here is red.
 lint() {
   eval "$(sed -nE "s#^ *Running \`(.*/rattle theorem --crate-name $crate --output )[^ ]+( .*)\`\$#\\1$at/lint.theorem --lint-contracts\\2#p" "$at/steps" | grep -v -- ' --tests' | tail -1)" > "$at/lint" 2>&1
   grep -qx "$1" "$at/lint"
