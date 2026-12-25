@@ -1,0 +1,270 @@
+/// Made-up secrets for every rule: text sampled from the rule's own pattern, then put where a scanner could lose it: on
+/// every offset of a vector, behind an encoding, across the 100,000-byte seam, at the very end of a file. Nothing here says
+/// what must be found. Two scanners read the same files, and gitleaks's answer is the reference.
+namespace leaks
+
+struct Dice { s: u64 }
+
+@overflow(wrap)
+fn Dice.roll(mut d: Dice, n: u64) -> u64 {
+    d.s = d.s ^ d.s << 13
+    d.s = d.s ^ d.s >> 7
+    d.s = d.s ^ d.s << 17
+    if n == 0 { 0 } else { (d.s >> 11) % n }
+}
+
+/// Where the group or class that opens at `i` ends: past its closing bracket.
+fn past(p: [u8], i: u64) -> u64 {
+    if p[i] == '\\' { return std.num.min(i + (if i + 1 < p.len && p[i + 1] == 'x' { 4 } else { 2 }), p.len) }
+    if p[i] == '[' {
+        let j = i + 1
+        if j < p.len && p[j] == '^' { j += 1 }
+        if j < p.len && p[j] == ']' { j += 1 }
+        while j < p.len && p[j] != ']' {
+            if p[j] == '\\' { j += 2 }
+            else if p[j] == '[' && j + 1 < p.len && p[j + 1] == ':' { while j + 1 < p.len && !(p[j] == ':' && p[j + 1] == ']') { j += 1 }; j += 2 }
+            else { j += 1 }
+        }
+        return std.num.min(j + 1, p.len)
+    }
+    if p[i] == '(' {
+        let j = i + 1
+        while j < p.len && p[j] != ')' { j = past(p, j) }
+        return std.num.min(j + 1, p.len)
+    }
+    i + 1
+}
+
+/// The branches of an alternation.
+fn branches(p: [u8]) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    let from: u64 = 0
+    let i: u64 = 0
+    while i < p.len {
+        if p[i] == '|' { out.push((from, i)); i += 1; from = i } else { i = past(p, i) }
+    }
+    out.push((from, p.len))
+    out
+}
+
+fn word_like(c: u8) -> bool { c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' }
+
+/// The byte an escape stands for, 0 for a class.
+fn plain_escape(p: [u8], i: u64) -> u8 {
+    match p[i + 1] {
+        'n' => 10, 'r' => 13, 't' => 9,
+        'x' => hexv(p[i + 2]) << 4 | hexv(p[i + 3]),
+        'w' | 'd' | 's' | 'b' | 'B' | 'z' | 'A' | 'S' | 'W' | 'D' => 0,
+        c => c,
+    }
+}
+
+/// Is `c` in the class an escape or a named set stands for?
+fn in_escape(c: u8, what: u8) -> bool {
+    match what {
+        'w' => word_like(c), 'd' => c >= '0' && c <= '9', 's' => c == ' ' || c == '\t',
+        'W' => !word_like(c), 'D' => !(c >= '0' && c <= '9'), 'S' => c != ' ' && c != '\t',
+        _ => false,
+    }
+}
+
+/// The printable bytes a class allows.
+fn class_bytes(p: [u8], fold: bool) -> Vec<u8> {
+    let set: [bool; 128] = [false; 128]
+    let i: u64 = 1
+    let not = p.len > 1 && p[1] == '^'
+    if not { i = 2 }
+    while i + 1 < p.len {
+        if p[i] == '[' && p[i + 1] == ':' {
+            // only [:alnum:] and [:alpha:] are in use
+            let digits = i + 4 < p.len && p[i + 4] == 'n'
+            for c in 0..128u64 { let b = c.to_u8(); if word_like(b) && b != '_' && (digits || b > '9') { set[c] = true } }
+            i = past(p, i)
+            continue
+        }
+        let a = p[i]
+        if a == '\\' {
+            a = plain_escape(p, i)
+            if a == 0 { for c in 0..128u64 { if in_escape(c.to_u8(), p[i + 1]) { set[c] = true } }; i += 2; continue }
+            i = past(p, i)
+        } else { i += 1 }
+        let z = a
+        if i + 2 < p.len && p[i] == '-' {
+            i += 1
+            if p[i] == '\\' { z = plain_escape(p, i); i = past(p, i) } else { z = p[i]; i += 1 }
+        }
+        for c in a.to_u64()..z.to_u64() + 1 { if c < 128 { set[c] = true } }
+    }
+    let out: Vec<u8> = []
+    for c in 32..127u64 {
+        let b = c.to_u8()
+        let other = if b >= 'a' && b <= 'z' { c - 32 } else if b >= 'A' && b <= 'Z' { c + 32 } else { c }
+        if (set[c] || fold && set[other]) != not { out.push(b) }
+    }
+    out
+}
+
+/// `{n}`, `{n,}`, `{n,m}`, `?`, `*` or `+` at `i`: `(least, most, past it)`.
+fn times(p: [u8], i: u64) -> (u64, u64, u64) {
+    let lo: u64 = 1
+    let hi: u64 = 1
+    let j = i
+    if j < p.len && (p[j] == '?' || p[j] == '*' || p[j] == '+') {
+        lo = if p[j] == '+' { 1 } else { 0 }
+        hi = if p[j] == '?' { 1 } else { 12 }
+        j += 1
+    } else if j + 1 < p.len && p[j] == '{' && p[j + 1] >= '0' && p[j + 1] <= '9' {
+        let e = std.bytes.find_byte(p, j, p.len, '}')
+        let n: [u64; 2] = [0, 0]
+        let k: u64 = 0
+        let open = false
+        for x in j + 1..e {
+            if p[x] == ',' { k = 1; open = x + 1 == e } else { n[k] = n[k] * 10 + (p[x] - '0').to_u64() }
+        }
+        lo = n[0]
+        hi = if k == 0 { lo } else if open { lo + 12 } else { n[1] }
+        j = e + 1
+    } else { return (1, 1, i) }
+    if j < p.len && p[j] == '?' { j += 1 }
+    (lo, hi, j)
+}
+
+/// Text that `p` matches, as far as a sampler without lookbehind can know.
+fn sample(p: [u8], fold0: bool, mut d: Dice, mut out: Vec<u8>) {
+    let all = branches(p)
+    let (from, to) = all[d.roll(all.len())]
+    let fold = fold0
+    let i = from
+    while i < to {
+        let e = past(p, i)
+        if p[i] == '(' && i + 3 < to && p[i + 1] == '?' && p[i + 2] != 'P' && p[i + 2] != ':' {
+            // (?i) for the rest, or (?i:...) for the group
+            let j = i + 2
+            let on = true
+            let now = fold
+            while p[j] != ')' && p[j] != ':' { if p[j] == '-' { on = false } else if p[j] == 'i' { now = on }; j += 1 }
+            if p[j] == ')' { fold = now; i = j + 1; continue }
+            let (lo, hi, next) = times(p, e)
+            for _ in 0..lo + d.roll(hi - lo + 1) { sample(p[j + 1..e - 1], now, mut d, mut out) }
+            i = next
+            continue
+        }
+        let (lo, hi, next) = times(p, e)
+        for _ in 0..lo + d.roll(hi - lo + 1) {
+            if p[i] == '(' {
+                let j = i + 1
+                if p[j] == '?' { j = if p[j + 1] == 'P' { std.bytes.find_byte(p, j, e, '>') + 1 } else { j + 2 } }
+                sample(p[j..e - 1], fold, mut d, mut out)
+            } else if p[i] == '[' {
+                let set = class_bytes(p[i..e], fold)
+                if set.len() > 0 { out.push(set[d.roll(set.len())]) }
+            } else if p[i] == '\\' {
+                let c = plain_escape(p, i)
+                if c != 0 { out.push(c) }
+                else if p[i + 1] != 'b' && p[i + 1] != 'B' && p[i + 1] != 'z' && p[i + 1] != 'A' {
+                    let set: Vec<u8> = []
+                    for b in 32..127u64 { if in_escape(b.to_u8(), p[i + 1]) { set.push(b.to_u8()) } }
+                    out.push(set[d.roll(set.len())])
+                }
+            } else if p[i] == '.' { out.push('a' + d.roll(26).to_u8()) }
+            else if p[i] != '^' && p[i] != '$' {
+                let c = p[i]
+                if fold && d.roll(4) == 0 { if c >= 'a' && c <= 'z' { c -= 32 } else if c >= 'A' && c <= 'Z' { c += 32 } }
+                out.push(c)
+            }
+        }
+        i = next
+    }
+}
+
+const HEXES: [u8; 16] = b"0123456789abcdef"
+const SIXES: [u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+fn as_hex(s: [u8], before: [u8]) -> Vec<u8> {
+    let o: Vec<u8> = []
+    for c in s { o.push_bytes(before); o.push(HEXES[(c >> 4).to_u64()]); o.push(HEXES[(c & 15).to_u64()]) }
+    o
+}
+
+fn as_base64(s: [u8]) -> Vec<u8> {
+    let o: Vec<u8> = []
+    let i: u64 = 0
+    while i < s.len {
+        let n = std.num.min(s.len - i, 3)
+        let v: u32 = 0
+        for j in 0..3u64 { v = v << 8 | (if j < n { s[i + j].to_u32() } else { 0 }) }
+        for j in 0..4u64 { o.push(if j <= n { SIXES[(v >> (18 - 6 * j).to_u32() & 63).to_u64()] } else { '=' }) }
+        i += 3
+    }
+    o
+}
+
+/// Lines nobody could take for a secret, `n` bytes of them.
+fn filler(n: u64, mut d: Dice) -> Vec<u8> {
+    let o: Vec<u8> = []
+    while o.len() < n { for _ in 0..d.roll(9) + 1 { o.push_bytes(b"la ") }; o.push('\n') }
+    o.truncate(n)
+    o
+}
+
+const PLACES: u64 = 16
+
+/// One file's text around one secret.
+fn place(how: u64, s: [u8], mut d: Dice) -> Vec<u8> {
+    let o: Vec<u8> = []
+    match how {
+        0 => { o.push_bytes(b"const key = \""); o.push_bytes(s); o.push_bytes(b"\"\n") }
+        1 => { o.push_bytes(s) }
+        2 => { o.push_bytes(s); o.push_bytes(b"\nla la\n") }
+        3 => { o.push_bytes(b"la\r\nla = '"); o.push_bytes(s); o.push_bytes(b"'\r\nla\r\n") }
+        4 => { o = filler(d.roll(97), mut d); o.push(' '); o.push_bytes(s); o.push('\n') }
+        5 => { o.push_bytes(b"x = \""); o.push_bytes(as_base64(s)); o.push_bytes(b"\"\n") }
+        6 => { o.push_bytes(b"x = \""); o.push_bytes(as_hex(s, b"")); o.push_bytes(b"\"\n") }
+        7 => { o.push_bytes(b"x = "); o.push_bytes(as_hex(s, b"%")); o.push('\n') }
+        8 => { o.push_bytes(b"x = \""); o.push_bytes(as_hex(s, b"\\u00")); o.push_bytes(b"\"\n") }
+        9 => { o.push_bytes(b"x = "); for c in s { o.push_bytes(as_hex([c], b"U+00")); o.push(' ') }; o.push('\n') }
+        10 => { o.push_bytes(b"y: "); o.push_bytes(as_base64(as_hex(s, b"%"))); o.push('\n') }
+        11 => { o = filler(100_000 - d.roll(200), mut d); o.push(' '); o.push_bytes(s); o.push('\n'); o.push_bytes(filler(6000, mut d)); o.push(' '); o.push_bytes(s); o.push('\n') }
+        12 => { o.push_bytes(b"k = \""); o.push_bytes(s); o.push_bytes(b"\" // gitleaks:allow\nk = \""); o.push_bytes(s); o.push_bytes(b"\"\n") }
+        13 => { o.push_bytes(b"\""); o.push_bytes(s); o.push_bytes(b"\", \""); o.push_bytes(s); o.push_bytes(b"\"\n\n"); o.push_bytes(s) }
+        14 => { o = filler(200, mut d); o.push_bytes(b"\n\n"); o.push_bytes(s); for _ in 0..d.roll(70) { o.push(' ') } }
+        _ => { for _ in 0..d.roll(64) { o.push('\t') }; o.push_bytes(b"token: `"); o.push_bytes(s); o.push_bytes(b"`,\n") }
+    }
+    o
+}
+
+/// A file name the rule's own path pattern takes, or a plain one.
+fn name_for(path: Option<str>, base: str, mut d: Dice) -> str {
+    let .Some(p) = path else { return "$base.txt" }
+    let tail: Vec<u8> = []
+    sample(p, false, mut d, mut tail)
+    let safe: Vec<u8> = []
+    for c in tail { safe.push(if word_like(c) || c == '.' || c == '-' { c } else { 'x' }) }
+    "$base${std.text.from_utf8_lossy(safe)}"
+}
+
+/// Writes [[PLACES]] files for every rule into `dir`, which must be new. The same seed writes the same files.
+fn torture(rules: [u8], dir: str, seed: u64) needs { std.sys.Host } fails { std.sys.IoError, Bad } {
+    if std.sys.Fs.exists(dir)? { fail Bad { why: "$dir is already there" } }
+    std.sys.Fs.make_dir_all(dir)?
+    let doc = try { toml.parse_bytes(rules)? } catch { toml.Error { line, msg, .. } => { fail Bad { why: "rules:$line: $msg" } } }
+    let .Some(list) = doc.get_array("rules") else { fail Bad { why: "there are no rules" } }
+    let d = Dice { s: seed * 2 + 0x9E3779B97F4A7C15 }
+    let files: u64 = 0
+    for n in 0..list.len() {
+        let body = list[n].get_str("regex")
+        let path = list[n].get_str("path")
+        for how in 0..PLACES {
+            let s: Vec<u8> = []
+            if body is .Some(p) { sample(p, false, mut d, mut s) } else { s = filler(20, mut d) }
+            // a sample is only worth writing when a rule could meet it in real text
+            if s.len() == 0 { continue }
+            // a pattern that starts at the start of a name needs a folder of its own
+            let folder = "$dir/r$n-$how"
+            std.sys.Fs.make_dir_all(folder)?
+            std.sys.Fs.write("$folder/${name_for(path, if path is .Some(_) && how % 2 == 1 { "" } else { "f" }, mut d)}", place(how, s, mut d))?
+            files += 1
+        }
+    }
+    std.sys.Stdio.write_out("torture: $files files for ${list.len()} rules\n")?
+}
