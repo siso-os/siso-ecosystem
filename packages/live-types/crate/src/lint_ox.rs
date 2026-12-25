@@ -6,7 +6,8 @@
 //!
 //! 1. the files that changed or are new;
 //! 2. those whose default or `* as` import may lead to one of them, also by
-//!    way of files that pass it on: they see what it exports;
+//!    way of files that pass it on: they see what it exports. When it may
+//!    export a whole module as one name, everyone who imports it does;
 //! 3. those that import, in any way, a file that is new or gone: their import
 //!    may lead elsewhere now.
 //!
@@ -120,17 +121,15 @@ struct Edge {
     is_path: bool,
     /// Takes the default or the whole module.
     whole: bool,
-    /// Gives on what it takes.
+    /// Gives on some of what it takes.
     gives: bool,
-    /// Takes the module as one name, which can be given on in turn.
+    /// Gives on the whole module as one name.
     space: bool,
 }
 
 /// What a file says of others.
 struct Imports {
     edges: Vec<Edge>,
-    /// It lists what it exports, so that may be a module it took as one name.
-    lists: bool,
     /// All of it as it is written: `type` or not makes a ring or none.
     way: Key,
 }
@@ -178,6 +177,7 @@ fn begins(text: &str, at: usize) -> Option<(usize, usize)> {
 fn imports(file: &str, text: &str) -> Imports {
     let (mut edges, mut said) = (Vec::new(), Vec::new());
     let bytes = text.as_bytes();
+    let shown = shown(text);
     for word in ["from", "import"] {
         for (at, _) in text.match_indices(word) {
             let end = at + word.len();
@@ -195,6 +195,7 @@ fn imports(file: &str, text: &str) -> Imports {
             let names = clause.strip_prefix("type").unwrap_or(clause).trim_start();
             let named = names.starts_with('{') && names.ends_with('}') && !names.contains('*') && !names.contains("default");
             let star = names.contains('*');
+            let on = export || words(clause).any(|w| shown.contains(w));
             // One that no statement begins: all of it may be so.
             let lost = word == "from" && start.is_none();
             let is_path = spec.starts_with('.');
@@ -206,18 +207,37 @@ fn imports(file: &str, text: &str) -> Imports {
                 raw,
                 is_path,
                 whole: word == "from" && !named,
-                gives: export || lost,
-                space: star && (!export || names.contains("as")) || lost,
+                gives: on || lost,
+                space: star && on && names.contains("as") || lost,
             });
         }
     }
-    let lists = text.match_indices("export").any(|(at, w)| {
-        let rest = &text[skip(text, at + w.len())..];
-        let rest = rest.strip_prefix("type").map_or(rest, |r| &r[skip(r, 0)..]);
-        ["{", "default", "import", "="].iter().any(|w| rest.starts_with(w))
-    });
     let parts: Vec<&[u8]> = said.iter().map(<[u8; 16]>::as_slice).collect();
-    Imports { edges, lists, way: key(&parts) }
+    Imports { edges, way: key(&parts) }
+}
+
+fn words(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c: char| c.is_ascii() && !is_word(c as u8)).filter(|w| !matches!(*w, "" | "as" | "type" | "default"))
+}
+
+/// The names in what a file lists as its exports: `export { a, b as c }`,
+/// `export default a`, `export = a`, `export import a = b.c`.
+fn shown(text: &str) -> FxHashSet<&str> {
+    let mut out = FxHashSet::default();
+    for (at, w) in text.match_indices("export") {
+        let from = skip(text, at + w.len());
+        let from = if text[from..].starts_with("type") { skip(text, from + 4) } else { from };
+        let rest = &text[from..];
+        let end = if rest.starts_with('{') {
+            rest.find('}')
+        } else if ["default", "import", "="].iter().any(|w| rest.starts_with(w)) {
+            rest.find([';', '\n'])
+        } else {
+            continue;
+        };
+        out.extend(words(&rest[..end.unwrap_or(rest.len())]));
+    }
+    out
 }
 
 /// `spec` seen from `dir`, as a path under the root. One that leaves the root
@@ -372,7 +392,6 @@ struct Seen {
     stamp: Stamp,
     text: Key,
     edges: Vec<Edge>,
-    lists: bool,
     way: Key,
     hides: bool,
 }
@@ -404,6 +423,8 @@ pub struct Ox {
     files: FxHashMap<String, Seen>,
     /// What the tool said, for each file with a finding.
     found: FxHashMap<String, Vec<String>>,
+    /// Files that may export a whole module as one name.
+    spaces: FxHashSet<String>,
     /// Still to be judged, and whether that is everything.
     stale: FxHashSet<String>,
     all: bool,
@@ -425,6 +446,7 @@ impl Ox {
             outside: Vec::new(),
             files: FxHashMap::default(),
             found: FxHashMap::default(),
+            spaces: FxHashSet::default(),
             stale: FxHashSet::default(),
             all: true,
             rewired: false,
@@ -585,6 +607,7 @@ impl Ox {
             self.context = Some(new);
         }
         if !same(&self.outside) {
+            self.outside = outside(&self.root, &self.files, &self.tree, &Vec::new());
             self.all = true;
             quiet = false;
         }
@@ -671,8 +694,8 @@ impl Ox {
                 edited.push(name);
                 continue;
             }
-            let Imports { edges, lists, way } = imports(&name, &text);
-            let seen = Seen { stamp, text: id, edges, lists, way, hides: hides(&text) };
+            let Imports { edges, way } = imports(&name, &text);
+            let seen = Seen { stamp, text: id, edges, way, hides: hides(&text) };
             match self.files.insert(name.clone(), seen) {
                 Some(was) => {
                     self.rewired |= was.way != way;
@@ -699,6 +722,16 @@ impl Ox {
         let old = std::mem::take(&mut self.outside);
         self.outside = outside(&self.root, &self.files, &self.tree, &old);
         self.stale.extend(edited.iter().chain(new).cloned());
+        let ix = Index::new(&self.files, homes);
+        let mut spaces: FxHashSet<String> = FxHashSet::default();
+        let mut todo: Vec<&str> = self.files.iter().filter(|(_, s)| s.edges.iter().any(|e| e.space)).map(|(f, _)| f.as_str()).collect();
+        while let Some(f) = todo.pop() {
+            if spaces.insert(f.to_string()) {
+                todo.extend(ix.leading_to(f, homes).into_iter().filter(|(_, e)| e.gives).map(|(who, _)| who));
+            }
+        }
+        // One that did so until now counts too.
+        let before = std::mem::replace(&mut self.spaces, spaces);
         if self.all {
             return;
         }
@@ -708,13 +741,12 @@ impl Ox {
         if self.all {
             return;
         }
-        let ix = Index::new(&self.files, homes);
         for f in new.iter().chain(gone) {
             self.stale.extend(ix.leading_to(f, homes).into_iter().map(|(who, _)| who.to_string()));
         }
-        // Who sees what a file exports, and whether as one name that is given on.
+        // Who sees what a file exports. True: also who takes a name from it.
         let mut reached: FxHashMap<&str, bool> = FxHashMap::default();
-        let mut todo: Vec<(&str, bool)> = edited.iter().chain(new).chain(gone).map(|f| (f.as_str(), false)).collect();
+        let mut todo: Vec<(&str, bool)> = edited.iter().chain(new).chain(gone).map(|f| (f.as_str(), before.contains(f) || self.spaces.contains(f))).collect();
         while let Some((f, space)) = todo.pop() {
             if reached.get(f).is_some_and(|s| *s >= space) {
                 continue;
@@ -724,7 +756,7 @@ impl Ox {
                 if e.whole || e.gives || space {
                     self.stale.insert(who.to_string());
                 }
-                if e.gives || (space || e.space) && self.files[who].lists {
+                if e.gives {
                     todo.push((who, space || e.space));
                 }
             }

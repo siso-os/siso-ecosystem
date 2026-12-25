@@ -1,0 +1,286 @@
+// lint_ox.rs against oxlint run cold over the same folders: the way a check runs it today.
+//   node ox.ts random <program> <node,script,library> <seed> <edits>   random edits of a small tree full of imports; exit 1 when an answer differed
+//   node ox.ts plants <build folder> <node,script,library> <share, as 0/4> <edits>   each mistake planted in lint_ox.rs has to give a wrong answer
+// The tree is small so that nearly every edit reaches another file: a ring opens or closes, a name stops or starts to be exported, a file
+// takes another's place, a setting or an installed package changes. Two in ten edits are made while the lane is still at work: what it says
+// then has to be right for the tree before or after that edit, never for a mix of both.
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import { field, parseJson } from '../../contract/contract.api.ts';
+import { dice } from './kinds.ts';
+import { run } from './race.api.ts';
+import { clear, removeIn, throwaway } from './throwaway.ts';
+
+const HERE = fileURLToPath(new URL('.', import.meta.url)), ROOTS = 'packages,apps', LEFT_OUT = '**/left/**,apps/off';
+/** `sub.ts` and `sub/index.ts`, `f0.ts` and `f0.js` stand for each other. `tools` is judged by nobody, and rings go through it. */
+const FILES = ['packages/a/f0.ts', 'packages/a/f0.js', 'packages/a/f1.ts', 'packages/a/F2.tsx', 'packages/a/sub/index.ts', 'packages/a/sub.ts',
+  'packages/a/left/l0.ts', 'packages/b/index.ts', 'packages/b/b1.api.ts', 'apps/c0.mjs', 'apps/c1.ts', 'apps/off/o.ts', 'apps/s.min.js',
+  'tools/t0.ts', 'tools/t1.js'];
+const say = (line: string): void => { process.stdout.write(`${line}\n`); };
+interface Dice { readonly rnd: () => number; readonly pick: <T>(all: readonly T[]) => T }
+function throws(seed: number): Dice {
+  const { rnd, pick } = dice(seed);
+  return { rnd, pick: (all) => {
+    const one = pick(all);
+    if (one === undefined) throw new Error('nothing to pick from');
+    return one;
+  } };
+}
+
+/** Mostly one that comes later in the list, so that a ring is an event: while there is one, all files are judged each time. */
+function target({ rnd, pick }: Dice, from: string): string {
+  const later = FILES.slice(FILES.indexOf(from) + 1);
+  return later.length === 0 || rnd() < 0.06 ? pick(FILES) : pick(later);
+}
+/** How one file names another, or something that is not in the tree. */
+function spec({ rnd, pick }: Dice, from: string, to: string): string {
+  if (rnd() < 0.12) return pick(['ext', 'ext', './nowhere.ts', 'odd', '@w/b', 'node:fs']);
+  const way = relative(dirname(from), to), path = way.startsWith('.') ? way : `./${way}`, short = path.replace(/\.\w+$/, '');
+  const names = [path, path, path, short, `${short}.js`];
+  if (to.endsWith('/index.ts')) names.push(dirname(path) === '.' ? './' : dirname(path));
+  if (to.startsWith('packages/')) names.push(`~/${to.slice(9)}`, `~/${to.slice(9).replace(/\.\w+$/, '')}`);
+  if (to === 'packages/b/index.ts') names.push('@w/b', '@w/b');
+  return pick(names);
+}
+
+/** One statement and what it lets the file use. */
+function statement(d: Dice, from: string, i: number): string {
+  const s = spec(d, from, target(d, from)), a = `a${String(i)}`;
+  const off = d.rnd() < 0.015 ? `// oxlint-disable-next-line ${d.pick(['import/no-cycle', 'no-debugger', ''])}\n` : '';
+  return off + d.pick([
+    `import { v as ${a} } from '${s}';\nuse(${a});`, `import { v as ${a} } from "${s}";\nuse(${a});`,
+    `import ${a} from '${s}';\nuse(${a}, ${a}.v);`,
+    `import * as ${a} from '${s}';\nuse(${a}.v, ${a}.w, ${a}.ns.v, ${a}.ns.ns.w);`,
+    `import { ns as ${a} } from '${s}';\nuse(${a}.v, ${a}.w);`,
+    `import type { v as ${a} } from '${s}';\nuse<typeof ${a}>();`, `import { type v as ${a} } from '${s}';\nuse<typeof ${a}>();`,
+    `import ${a}, { w as ${a}w } from '${s}';\nuse(${a}, ${a}w);`,
+    `import /* from './f1.ts' */ {\n  v as ${a}, // import\n} from\n  '${s}';\nuse(${a});`,
+    `import { default as ${a} } from '${s}';\nuse(${a});`, `use(await import('${s}'));`, `import '${s}';`,
+  ]);
+}
+const EXPORTS = (d: Dice, from: string): string[] => {
+  const s = (): string => spec(d, from, target(d, from)), out: string[] = [];
+  const one = (all: readonly string[]): void => { if (d.rnd() < 0.55) out.push(d.pick(all)); };
+  one(['export const v = 1;', `export { v } from '${s()}';`, 'const v = 1;\nexport { v };', 'export type v = 1;']);
+  one(['export const w = 2;', 'export function w() { return 2; }']);
+  one(['export default 3;', `export { default } from '${s()}';`, 'const z = 3;\nexport default z;', 'export default v;']);
+  one([`export * as ns from '${s()}';`, `import * as ns from '${s()}';\nexport { ns };`, `import { ns } from '${s()}';\nexport { ns };`]);
+  if (d.rnd() < 0.3) out.push(`export * from '${s()}';`);
+  return out;
+};
+const file = (d: Dice, f: string): string[] => [...Array.from({ length: Math.floor(d.rnd() * 3) }, (_, i) => statement(d, f, i)), ...EXPORTS(d, f)];
+
+/** The tree, and every edit of it that there is. */
+class World {
+  readonly root = throwaway('lint-race-');
+  readonly said = new Map<string, string[]>();
+  #i = 100;
+  readonly #first: ReadonlyMap<string, string[]>;
+  readonly d: Dice;
+  readonly config: string;
+  constructor(d: Dice, config: string) {
+    this.d = d;
+    this.config = config;
+    this.put('.gitignore', 'node_modules/\n.out/\n');
+    this.put('oxlint.json', config);
+    this.put('package.json', '{ "name": "world", "scripts": { "a": "echo \\"name\\": \\"@w/x\\"" } }');
+    this.put('packages/b/package.json', '{ "name": "@w/b", "main": "index.ts" }');
+    this.settle('./packages/*', './packages/a/f1.ts');
+    this.install(true);
+    mkdirSync(join(this.root, 'node_modules/@w'));
+    symlinkSync('../../packages/b', join(this.root, 'node_modules/@w/b'));
+    for (const f of FILES) if (d.rnd() < 0.8) this.write(f, file(d, f));
+    this.git('init', '-q', '--template=');
+    this.git('add', '-A');
+    this.git('commit', '-qm', 'one');
+    this.#first = new Map(this.said);
+  }
+  git(...a: string[]): void {
+    execFileSync('git', ['-C', this.root, '-c', 'user.name=r', '-c', 'user.email=r@localhost', ...a]);
+  }
+  put(f: string, text: string): void {
+    mkdirSync(dirname(join(this.root, f)), { recursive: true });
+    writeFileSync(join(this.root, f), text);
+  }
+  write(f: string, said: string[]): void {
+    this.said.set(f, said);
+    this.put(f, `${said.join('\n')}\n`);
+  }
+  settle(all: string, odd: string): void {
+    this.put('tsconfig.json', `{ // "paths": {}\n  "compilerOptions": { "allowJs": true, "paths": { "~/*": ["${all}"], "odd": ["${odd}"] } } }`);
+  }
+  /** As a package manager does: the new folder is made elsewhere and takes the place of the old one. */
+  install(whole: boolean): void {
+    const at = join(this.root, 'node_modules/ext');
+    this.put('node_modules/.new/package.json', '{ "name": "ext", "main": "i.js" }');
+    this.put('node_modules/.new/i.js', `export const v = 1;\n${whole ? 'export default 2;\n' : ''}`);
+    if (existsSync(at)) removeIn(this.root, 'node_modules/ext');
+    renameSync(join(this.root, 'node_modules/.new'), at);
+  }
+  edit(): string {
+    const { d } = this, f = d.pick(FILES), was = this.said.get(f), n = d.rnd();
+    if (n < 0.04) {
+      this.settle(d.pick(['./packages/*', './packages/a/*', './tools/*']), d.pick(['./packages/a/f1.ts', './apps/c1.ts']));
+      return 'the tsconfig';
+    }
+    if (n < 0.07) {
+      this.put('packages/b/package.json', `{ "name": "@w/b", "main": "${d.pick(['index.ts', 'b1.api.ts'])}" }`);
+      return 'a package.json';
+    }
+    if (n < 0.1) { this.install(d.rnd() < 0.5); return 'an installed package'; }
+    if (n < 0.12) {
+      const other = this.config.replace(/(?<="import\/no-(?:cycle|self-import)": ")error/g, () => d.pick(['off', 'warn']));
+      this.put('oxlint.json', d.rnd() < 0.5 ? this.config : other);
+      return 'a rule';
+    }
+    if (n < 0.14) {
+      this.git('checkout', '-qf', 'HEAD', '--', 'packages', 'apps');
+      for (const [f, said] of this.#first) if (!f.startsWith('tools')) this.said.set(f, said);
+      return 'the files of the commit';
+    }
+    if (was === undefined) { this.write(f, file(d, f)); return `new ${f}`; }
+    if (n < 0.2) { removeIn(this.root, f); this.said.delete(f); return `gone ${f}`; }
+    if (n < 0.29) { this.write(f, [...was, `// ${String(this.#i++)}`]); return `a comment ${f}`; }
+    if (n < 0.33) { this.write(f, was); return `the same bytes ${f}`; }
+    if (n < 0.43) {
+      const all = was.map((s) => (s.includes('import type {') ? s.replace('import type {', 'import {') : s.replace('import {', 'import type {')));
+      this.write(f, all);
+      return `type or not ${f}`;
+    }
+    if (n < 0.75 && was.length > 0) {
+      const at = Math.floor(d.rnd() * was.length);
+      this.write(f, d.rnd() < 0.3 ? was.toSpliced(at, 1) : was.toSpliced(at, 1, statement(d, f, this.#i++)));
+      return `one statement ${f}`;
+    }
+    this.write(f, file(d, f));
+    return `all of ${f}`;
+  }
+}
+
+const show = (x: unknown): string =>
+  `${['filename', 'code', 'message'].map((k) => String(field(x, k))).join(' ')} ${JSON.stringify(field(x, 'labels'))}`;
+const list = (json: unknown): string[] => { if (!Array.isArray(json)) throw new Error('no list of findings'); return json.map(show).toSorted(); };
+async function cold(root: string, [node = '', script = '']: readonly string[]): Promise<string[]> {
+  const left = LEFT_OUT.split(',').flatMap((i) => ['--ignore-pattern', i]);
+  const r = await run(node, [script, '-c', 'oxlint.json', '--format', 'json', ...left, ...ROOTS.split(',')], root);
+  return list(field(parseJson(r.out), 'diagnostics'));
+}
+
+interface Sum { readonly wrong: string[]; readonly line: string }
+/** `quiet`: a mistake is planted, and the first wrong answer is enough. */
+async function random(bin: string, tool: string, seed: number, edits: number, quiet = false): Promise<Sum> {
+  const d = throws(seed), w = new World(d, readFileSync(join(HERE, '../../lint/oxlint.json'), 'utf8')), wrong: string[] = [];
+  const p = spawn(bin, [tool, 'oxlint.json', ROOTS, LEFT_OUT, w.root], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const waits: ((line: string) => void)[] = [], mine = /^(?:packages|apps)\/(?!.*left|off|.*min)/;
+  let have = '', judged = 0, rings = 0, red = 0, us = 0, few = 0;
+  p.stdout.setEncoding('utf8').on('data', (text: string) => {
+    const lines = (have + text).split('\n');
+    have = lines.pop() ?? '';
+    for (const line of lines) waits.shift()?.(line);
+  });
+  p.on('exit', () => { for (const ok of waits) ok('0 0 0 ended'); });
+  const ask = async (): Promise<{ us: number; judged: number; got: string[] }> => {
+    const said = /^0 (\d+) (\d+) (\w+) (?:\w{32} \d+ )?(.*)$/.exec(await new Promise<string>((ok) => { waits.push(ok); p.stdin.write('ask 0\n'); }));
+    const got = said?.[3] === 'listed' ? list(parseJson(said[4] ?? '')) : [`${said?.[3] ?? 'nothing'} ${said?.[4] ?? ''}`];
+    return { us: Number(said?.[1]), judged: Number(said?.[2]), got };
+  };
+  const at = (): Promise<string[]> => cold(w.root, tool.split(','));
+  const same = (x: readonly string[], y: readonly string[]): boolean => x.join('\n') === y.join('\n');
+  const differs = (what: string, got: readonly string[], want: readonly string[]): void => {
+    const more = got.filter((l) => !want.includes(l)), less = want.filter((l) => !got.includes(l));
+    wrong.push(`${what}: too much ${more.slice(0, 2).join(' | ')}; missing ${less.slice(0, 2).join(' | ')}`);
+    if (!quiet) say(`WRONG ${wrong.at(-1) ?? ''}`);
+  };
+  try {
+    for (let n = 0; n <= edits && (!quiet || wrong.length === 0); n++) {
+      let what = n === 0 ? 'at first' : w.edit();
+      if (d.rnd() < 0.2) {
+        const before = await at(), early = ask();
+        await wait(d.rnd() * 90);
+        const second = w.edit(), one = !/^the files|^an installed/.test(second);
+        what += `, ${second} while it works`;
+        const { got } = await early, after = await at();
+        if (one && !same(got, before) && !same(got, after)) differs(`${String(n)} ${what}, a mix`, got, after);
+      }
+      const { got, ...spent } = await ask(), want = await at();
+      us += spent.us;
+      judged += spent.judged;
+      if (spent.judged < [...w.said.keys()].filter((f) => mine.test(f)).length) few++;
+      rings += want.filter((l) => l.includes('no-cycle')).length;
+      red += want.filter((l) => /import\((?!no-cycle)/.test(l)).length;
+      if (!same(got, want)) differs(`${String(n)} ${what}`, got, want);
+    }
+  } finally {
+    p.stdin.end();
+    clear(w.root);
+  }
+  const each = (x: number): string => (x / (edits + 1)).toFixed(1);
+  return { wrong, line: `seed ${String(seed)}: ${String(edits)} edits, ${String(wrong.length)} different; at each ${each(judged)} files judged ` +
+    `in ${each(us / 1000)} ms, ${each(rings)} rings and ${each(red)} other findings of the import rules; not all files judged ${String(few)} times` };
+}
+
+/** A name, then what is replaced by what. */
+const PLANTS: readonly (readonly string[])[] = [
+  ['`import type` and `import` are the same', 'clause.as_bytes(), spec.as_bytes()', 'spec.as_bytes()'],
+  ['a file that is no TypeScript is left out', "end.strip_prefix(['m', 'c']).unwrap_or(end)", 'end'],
+  ['a file in between that gives it on is not followed', 'if e.gives {\n                    todo', 'if false {\n                    todo'],
+  ['a ring that opens is forgotten', '|| self.found.values().flatten().any(|l| is_ring(l))', ''],
+  ['a ring that closes is told of one file', 'let again = ring &&', 'let again = false && ring &&'],
+  ['a comment that hides a ring is not seen', '(self.files.values().any(|s| s.hides) ||', '(false ||'],
+  ['a file outside the folders is not read', 'let run: Vec<String> = if self.all {',
+    'self.stale.retain(|f| self.setup.roots.iter().any(|r| f.starts_with(r)));\n        let run: Vec<String> = if self.all {'],
+  ['who imports a file that is gone is not asked again', 'self.stale.extend(ix.leading_to(f, homes)',
+    'if false { break }\n            self.stale.extend(ix.leading_to(f, homes).into_iter().take(0)'],
+  ['who takes a default is not asked again', 'if e.whole || e.gives || space {', 'if e.gives || space {'],
+  ['who takes a module by its name is not asked again', 'if e.whole || e.gives || space {', 'if e.whole || e.gives {'],
+  ['one that stops to give on a module is forgotten', 'before.contains(f) || ', ''],
+  ['a setting changes nothing', 'self.all |= old.is_none_or(|c| c.key != new.key);', 'self.all |= old.is_none();'],
+  ['an installed package changes nothing', 'if !same(&self.outside) {', 'if false {'],
+  ['names by an alias are not followed', 'ix.lasts.entry(',
+    'if e.to.starts_with(\'~\') { continue }\n                    ix.lasts.entry('],
+  ['a package of the tree is not followed', 'out.extend(names.iter()', 'out.extend(names.iter().take(0)'],
+  ['an index is not found by its folder', 'if last(&at) == "index" {', 'if false {'],
+  ['the ending has to be right', 'let name = name.split([\'.\', \'?\', \'#\']).next().unwrap_or_default();', ''],
+  ['no last look after the tool', 'if !self.still() {', 'if false {'],
+  ['what is left out is judged', '!is_small(last(file)) && !left_out', '!is_small(last(file))'],
+];
+async function plants(work: string, tool: string, share: string, edits: number): Promise<number> {
+  const [mine = 0, of = 1] = share.split('/').map(Number), crate = join(work, 'race/lint'), source = join(work, 'crate/src/lint_ox.rs');
+  mkdirSync(dirname(source), { recursive: true });
+  cpSync(join(HERE, 'lint'), crate, { recursive: true });
+  cpSync(join(HERE, '../crate/src/lint.rs'), join(work, 'crate/src/lint.rs'));
+  const was = readFileSync(join(HERE, '../crate/src/lint_ox.rs'), 'utf8');
+  const texts = [['nothing planted'], ...PLANTS].map(([name = '', from = '', to = '']) => {
+    const n = was.split(from).length - 1;
+    if (from !== '' && n !== 1) throw new Error(`cannot plant "${name}": its words are there ${String(n)} times`);
+    return { name, text: from === '' ? was : was.replace(from, () => to) };
+  });
+  let lived = 0;
+  for (const [i, { name, text }] of texts.entries()) {
+    if (i % of !== mine) continue;
+    writeFileSync(source, text);
+    const b = spawnSync('cargo', ['build', '--release', '--locked', '--quiet'], { cwd: crate, encoding: 'utf8' });
+    if (b.status !== 0) throw new Error(`"${name}" does not build:\n${b.stderr}`);
+    const r = await random(join(crate, 'target/release/lint-race'), tool, 7, edits, true), good = r.wrong.length > 0 === (i > 0);
+    if (!good) lived++;
+    say(`${good ? 'ok   ' : 'LIVED'} ${name}: ${(r.wrong[0] ?? 'every answer is right').slice(0, 220)}`);
+  }
+  return lived;
+}
+
+const [verb = '', program = '', tool = '', a = '', b = ''] = process.argv.slice(2);
+if (verb === 'random') {
+  const r = await random(program, tool, Number(a), Number(b));
+  say(r.line);
+  process.exitCode = r.wrong.length > 0 ? 1 : 0;
+} else if (verb === 'plants') {
+  const lived = await plants(program, tool, a, Number(b));
+  say(`share ${a} of ${String(PLANTS.length)} mistakes planted, ${String(lived)} not caught`);
+  process.exitCode = lived > 0 ? 1 : 0;
+} else {
+  process.stderr.write('use: ox.ts random|plants ...\n');
+  process.exitCode = 64;
+}

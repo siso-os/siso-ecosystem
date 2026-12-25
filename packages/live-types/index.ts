@@ -11,7 +11,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isRecord, mayAskMemory, parseJson, writeFileWhole } from '../contract/contract.api.ts';
+import { field, isRecord, mayAskMemory, parseJson, writeFileWhole } from '../contract/contract.api.ts';
 
 export interface Pin { readonly release: string; readonly source: string; readonly binaries: Readonly<Record<string, string>> }
 export interface Ways {
@@ -116,4 +116,27 @@ export async function askLint(args: readonly string[], cwd: string, ways: Ways =
   if (said.status === 0 && lines.length === 1 && /^\d+ files, state [0-9a-f]{32}$/.test(line)) return { files: [], line };
   if (said.status === 0) return { why: 'it did not say what it read' };
   return lines.length > 0 ? { files: lines, line: '' } : { why: 'it named no file' };
+}
+
+/** One finding of oxlint: its file, and its line as `--format unix` prints it. */
+export interface Finding { readonly file: string; readonly text: string }
+function finding(json: string): Finding | null {
+  const d = parseJson(json), labels = field(d, 'labels'), span = field(Array.isArray(labels) ? labels[0] : null, 'span');
+  const [file, message, severity, code] = ['filename', 'message', 'severity', 'code'].map((k) => field(d, k));
+  const at = ['line', 'column'].map((k) => field(span, k));
+  if (typeof file !== 'string' || typeof message !== 'string' || at.some((n) => typeof n !== 'number')) return null;
+  const how = severity === 'error' ? 'Error' : severity === 'warning' ? 'Warning' : null;
+  if (how === null) return null;
+  return { file, text: `${file}:${at.join(':')}: ${message} [${how}${typeof code === 'string' ? `/${code}` : ''}]` };
+}
+
+/** What oxlint finds in a worktree, from the resident program: `args` are the live program's own (`oxlint ...` in crate/src/serve.rs). */
+export async function askOxlint(args: readonly string[], cwd: string, ways: Ways = {}, env: NodeJS.ProcessEnv = process.env):
+  Promise<{ readonly findings: readonly Finding[]; readonly line: string } | { readonly why: string }> {
+  const said = await ask(['oxlint', ...args], cwd, ways, env, 'pipe');
+  if ('why' in said) return said;
+  const [line = '', ...rest] = said.out.split('\n').filter(Boolean), findings = rest.map(finding);
+  if (said.status !== 0 || !/^\d+ files, state [0-9a-f]{32}$/.test(line)) return { why: 'it did not say what it read' };
+  const known = findings.filter((f) => f !== null);
+  return known.length === findings.length ? { findings: known, line } : { why: 'it said something that is no finding' };
 }
