@@ -336,3 +336,27 @@ test("UIB-32..33 catch bare error codes, long sentences, and unlabelled or non-a
   assert.deepEqual(scanSource("views/f.tsx", '<label>Note<input type="text" /></label>').findings, []);
   assert.deepEqual(scanSource("views/f.tsx", '<Input style={{ borderRadius: 4 }} />').findings, []);
 });
+
+test("UIB-20 walks nested linear-gradient brackets in linear time without losing findings", () => {
+  // Long enough that a rule which tries every split of the run never comes back: finishing at all is the proof.
+  const long = "a".repeat(2_000);
+  const nestedLong = `linear-gradient(${long} calc(var(--x)))`;
+  assert.deepEqual(scanSource("views/tabs.css", `.tabs { mask-image: ${nestedLong}; }`).findings.filter((f) => f.rule === "UIB-20"), []);
+
+  // Three levels of nested parentheses: clean stays clean, slop stops still fire on the exact line.
+  const nestedClean = ".fade { mask-image: linear-gradient(to right, transparent, black calc(100% - clamp(0px, var(--fade-end), 24px))); }";
+  assert.deepEqual(scanSource("views/fade.css", nestedClean).findings.filter((f) => f.rule === "UIB-20"), []);
+  const nestedSlop = "\n.hero { background: linear-gradient(90deg, color-mix(in oklch, rgb(var(--a, 0)), indigo), pink); }";
+  const slopHits = scanSource("views/hero.css", nestedSlop).findings.filter((f) => f.rule === "UIB-20");
+  assert.deepEqual(slopHits.map((f) => f.line), [2]);
+
+  // Stopping at the matching closing bracket must not bleed into a following token.
+  assert.deepEqual(
+    scanSource("views/two.css", ".x { background: linear-gradient(90deg, indigo, white), pink; }").findings.filter((f) => f.rule === "UIB-20"),
+    [],
+  );
+
+  // A bracket nobody closes ends the walk at the end of the file, and is no finding.
+  const unclosed = `.bad { background: linear-gradient(90deg, ${long} calc(var(--x)), indigo, pink`;
+  assert.deepEqual(scanSource("views/unclosed.css", unclosed).findings.filter((f) => f.rule === "UIB-20"), []);
+});
