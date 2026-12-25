@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // siso-knip: knip, its answer and its exit code, without reading again what a checkout of this machine read before (../kept-knip.ts).
-//   siso-knip.ts <knip> <its arguments>       <knip>: the command in node_modules/.bin
-// SISO_KNIP=plain runs knip as it is. SISO_KNIP=compare runs both and is red, exit 3, when they differ: for the last check before main.
+//   siso-knip.ts [--compare] <knip> <its arguments>       <knip>: the command in node_modules/.bin
+// --compare runs knip as it is beside it, gives that answer, and is red, exit 3, when the two differ: for the last check before main.
+// SISO_KNIP=plain runs knip as it is.
 // The readings are in SISO_KNIP_HOME, else ~/.cache/siso-knip. Without the first, a test keeps none, nor does a machine of GitHub, which has
 // no yesterday: there, and so in the merge queue, it is knip as it is. A knip whose version is not known here is that everywhere.
 import { spawn, spawnSync } from 'node:child_process';
@@ -13,7 +14,7 @@ import { pathToFileURL } from 'node:url';
 import { field, mayAskMemory, parseJson } from '../../contract/contract.api.ts';
 import { keepReadings, KNOWN, type Insides } from '../kept-knip.ts';
 
-const [bin, ...args] = process.argv.slice(2), way = process.env['SISO_KNIP'];
+const both = process.argv[2] === '--compare', [bin, ...args] = process.argv.slice(both ? 3 : 2), way = process.env['SISO_KNIP'];
 const home = process.env['SISO_KNIP_HOME']
   ?? (mayAskMemory(process.env) && process.env['GITHUB_ACTIONS'] === undefined ? join(homedir(), '.cache/siso-knip') : undefined);
 
@@ -69,10 +70,10 @@ async function compare(): Promise<number> {
 }
 
 const pkg = bin === undefined ? null : folderOf(bin);
-if (bin === undefined) { process.stderr.write('usage: siso-knip.ts <knip> <its arguments>\n'); process.exitCode = 2; }
+if (bin === undefined) { process.stderr.write('usage: siso-knip.ts [--compare] <knip> <its arguments>\n'); process.exitCode = 2; }
 else if (pkg === null) {
   const r = spawnSync(bin, args, { stdio: 'inherit' });
   if (r.error) process.stderr.write(`siso-knip: ${r.error.message}\n`);
   process.exitCode = r.status ?? 2;
-} else if (way === 'compare') process.exitCode = await compare();
+} else if (both) process.exitCode = await compare();
 else await run(pkg);

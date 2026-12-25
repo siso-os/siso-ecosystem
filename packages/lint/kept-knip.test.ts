@@ -94,7 +94,8 @@ const STEPS: readonly (readonly [string, (repo: string) => void, (readonly strin
 ];
 
 const knip = (repo: string, home: string, way: string, args: readonly string[]): Promise<Ran> =>
-  run(DOOR, [KNIP, '--no-progress', '--reporter', 'json', ...args], repo, { SISO_KNIP: way, SISO_KNIP_HOME: home });
+  run(DOOR, [...way === 'compare' ? ['--compare'] : [], KNIP, '--no-progress', '--reporter', 'json', ...args], repo,
+    { SISO_KNIP: way === 'plain' ? way : '', SISO_KNIP_HOME: home });
 const stores = (home: string): string[] =>
   existsSync(home) ? readdirSync(home, { recursive: true, encoding: 'utf8' }).filter((f) => f.includes('/')).toSorted() : [];
 
