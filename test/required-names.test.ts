@@ -101,3 +101,13 @@ test('in our own workflow main saves both, and to let a queue job save the tools
   assert.equal(writes(own.replace(reads, 'actions/cache$1')).length, 1);
   assert.match(own, /if: github\.event_name == 'push' && steps\.main_tools\.outputs\.cache-hit != 'true'\n {8}uses: actions\/cache\/save@/);
 });
+
+test('verify.yml never writes caches on pull_request or merge_group runs', () => {
+  const own = readFileSync(new URL('../.github/workflows/verify.yml', import.meta.url), 'utf8');
+  const steps = own.split(/\n(?= {6}- )/).filter((s) => /uses:\s*['"]?actions\/cache(?!\/restore@)/i.test(s));
+  assert.ok(steps.length >= 2, 'expected main cache writers in verify.yml');
+  for (const step of steps) {
+    assert.match(step, /if:.*(?:github\.event_name == 'push'|github\.ref == 'refs\/heads\/main')/,
+      `unconstrained cache writer in verify.yml:\n${step}`);
+  }
+});
