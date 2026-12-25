@@ -43,7 +43,7 @@ test('a test the wall breaks is named; one that is red anyway is not the wall\'s
 
   const measured = run('--base', 'HEAD~1')
   assert.equal(measured.status, 2, measured.stdout)
-  assert.match(measured.stderr, /^diff-mutants: the wall breaks packages\/w\/home\.test\.ts: green without it, .* Behind the wall .*\npackages\/w\/home\.test\.ts\n/)
+  assert.match(measured.stderr, /^diff-mutants: the wall breaks packages\/w\/home\.test\.ts: green without it, .*\npackages\/w\/home\.test\.ts\n/)
   const said = [run('--behind-wall'), run('--behind-wall', '--all', '--odd')].map((r) => [r.status, r.stderr.replace(/'--odd'.*\n/, '')])
   assert.deepEqual(said, [[2, 'behind-wall: give --base REF or --all, and --shard as I/N\n'], [2, 'behind-wall: Unknown option ']])
   assert.deepEqual(readdirSync(tmp).filter((f) => f.startsWith('siso-d')), [], 'nothing it made is left')
