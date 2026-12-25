@@ -10,6 +10,12 @@ export type {
 } from './booking-adapter.ts';
 export { hireBlock, loadCatalog, resolveCatalogPath, searchBlocks, validateBlock, validateCatalog, validateRawCatalog } from './store.ts';
 export type { BlockTier, HiredModulePin, StoreBlock, StoreCatalog, StoreFinding } from './store.ts';
+export { fromStoreBlock, validateBlockManifest, validateManifestGraph } from './block-manifest.ts';
+export type { BlockDbMode, BlockLayer, BlockManifest, BlockProvenance } from './block-manifest.ts';
+export {
+  DEFAULT_GRAFT_TO_BLOCK, computeCatalogAdoption, extractAdoptedBlocksFromGraftLock, extractAdoptedBlocksFromModulesV2,
+} from './adoption-sync.ts';
+export type { AdoptionSummary, HouseSnapshot } from './adoption-sync.ts';
 export { loadStorefrontDoc, renderStorefrontHtml } from './storefront.ts';
 export type { RejectedItem, StorefrontDoc } from './storefront.ts';
 export { createSupportInboxAdapter, createSupportInboxTwin } from './support-inbox-adapter.ts';

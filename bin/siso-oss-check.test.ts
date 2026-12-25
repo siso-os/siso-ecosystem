@@ -244,10 +244,10 @@ const lockOf = (pkgs: Record<string, string>): string => JSON.stringify({ name: 
   ...Object.fromEntries(Object.entries(pkgs).map(([n, l]) => [`node_modules/${n}`, { version: '1.0.0', license: l }])),
 } })
 
-test('license deny-list: planted AGPL, FSL, CC-BY-NC-ND, BUSL and EULA dependencies each block publishing (exit 1)', (t) => {
+test('license deny-list: planted AGPL, FSL, CC-BY-NC-ND, BUSL, EULA and archived tsgo-preview dependencies each block publishing (exit 1)', (t) => {
   const dir = folder(t, 'license-red', {
     'package.json': JSON.stringify({ name: 'demo', dependencies: { 'unleash-server': '6.0.0', 'left-pad': '1.3.0' },
-      devDependencies: { evalite: '0.1.0' } }),
+      devDependencies: { evalite: '0.1.0', '@typescript/native-preview': '7.0.0-dev' } }),
     'package-lock.json': lockOf({ 'left-pad': 'MIT', 'copyleft-net': 'AGPL-3.0-only', 'fair-core': 'FSL-1.1-MIT' }),
     'deploy/compose.yml': 'services:\n  errors:\n    image: getsentry/sentry:24.1.0\n  diff:\n    image: "diffy/diffy:latest"\n  db:\n    image: postgres:16\n',
     'deploy/Dockerfile': 'FROM hashicorp/vault:1.15\n',
@@ -265,16 +265,18 @@ test('license deny-list: planted AGPL, FSL, CC-BY-NC-ND, BUSL and EULA dependenc
     'go.mod go:go.k6.io/k6',
     'package-lock.json npm:copyleft-net',
     'package-lock.json npm:fair-core',
+    'package.json npm:@typescript/native-preview',
     'package.json npm:evalite',
     'package.json npm:unleash-server',
   ])
   assert.ok(r.report.manifests >= 6, `manifests read: ${r.report.manifests}`)
   assert.match(r.report.findings.find((f) => f.hint.startsWith('docker:diffy/diffy'))?.hint ?? '', /CC-BY-NC-ND-4\.0 \(non-commercial, trap diffy\)/)
+  assert.match(r.report.findings.find((f) => f.hint.startsWith('npm:@typescript/native-preview'))?.hint ?? '', /archived, trap tsgo-preview/)
 })
 
-test('license deny-list: the clean twin passes (exit 0); an archived preview tool is a note, never a finding', (t) => {
+test('license deny-list: the clean twin passes (exit 0) with zero license findings', (t) => {
   const dir = folder(t, 'license-green', {
-    'package.json': JSON.stringify({ name: 'demo', devDependencies: { 'left-pad': '1.3.0', '@typescript/native-preview': '7.0.0-dev' } }),
+    'package.json': JSON.stringify({ name: 'demo', devDependencies: { 'left-pad': '1.3.0', typescript: '7.1.2' } }),
     'package-lock.json': lockOf({ 'left-pad': 'MIT', 'boost-style': 'BSL-1.0', 'dual': '(MIT OR Apache-2.0)' }),
     'deploy/compose.yml': 'services:\n  db:\n    image: postgres:16\n  sdk:\n    image: example/app-with-sentry-sdk:1\n',
     'go.mod': 'module example.com/demo\n\nrequire github.com/hashicorp/vault/api v1.12.0\n',
@@ -283,7 +285,7 @@ test('license deny-list: the clean twin passes (exit 0); an archived preview too
   assert.equal(r.status, 0, r.out)
   assert.deepEqual(r.report.findings, [])
   assert.ok(r.report.manifests >= 3)
-  assert.deepEqual(r.report.notes.map((n) => n.split(':')[0]), ['package.json'])
+  assert.deepEqual(r.report.notes, [])
 })
 
 test('license deny-list: SDKs and sub-modules under a trap vendor are not flagged; every catalogued trap is present once', () => {
@@ -302,7 +304,7 @@ test('license deny-list: SDKs and sub-modules under a trap vendor are not flagge
   assert.equal(lic.licenseTrapFor('docker:hashicorp/vault:1.15')?.id, 'vault')
   assert.equal(lic.licenseTrapFor('go:go.flipt.io/flipt/v2')?.id, 'flipt-v2')
   assert.equal(lic.licenseTrapFor('go:go.flipt.io/flipt'), null, 'flipt v1 is GPL-3.0 as an invoked server, not a trap')
-  assert.equal(lic.licenseTrapFor('npm:@typescript/native-preview')?.severity, 'note')
+  assert.equal(lic.licenseTrapFor('npm:@typescript/native-preview')?.severity, 'deny')
   const from = lic.manifestDeps('Dockerfile', 'FROM --platform=linux/amd64 docker.io/library/node:22 AS b\n')
   assert.deepEqual(from.map((d) => d.dep), ['docker:node', 'docker:node:22'])
 })
