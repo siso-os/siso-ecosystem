@@ -424,7 +424,7 @@ jobs:
   # Every feature proven live, in the merge queue, on the commit main then gets: choosing which ones a change touched missed the change
   # that moved another feature's planted mutant or fixture. Not on the pull request too: on 24 Dec 2026 that was 30 of its 64 machine
   # hours, and of 25 red runs it was red in one, where the tests were red as well. So a green pull request never stands in for it.
-  # The workflow lock keeps the matrix whole (1/5..5/5, nothing excluded), and fail-fast is off so every shard reports.
+  # The workflow lock keeps the matrix whole (1/3..3/3, nothing excluded), and fail-fast is off so every shard reports.
   proofs:
     if: github.event_name != 'push' && github.event_name != 'pull_request'
     runs-on: ${{ vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
@@ -432,7 +432,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1/5, 2/5, 3/5, 4/5, 5/5]
+        shard: [1/3, 2/3, 3/3]
     env:
       TZ: UTC
       PG_BIN: /usr/lib/postgresql/16/bin
@@ -454,8 +454,29 @@ jobs:
       - *integration-tools
       - *tools-save
       - *install-nm
-      # Re-run every verifier and plant, then recheck the receipts against the final tree.
-      - run: npm run prove:verify-live -- --jobs 2 --shard ${{ matrix.shard }}
+      # Re-run every verifier and plant, then recheck the receipts against the final tree. Of a verifier's two greens `tests` makes the first
+      # on this same commit, and `certified` counts them. Not for a new version: its certificate reads both from the receipts. The names of
+      # the killing tests are checked for all that lands with this run, so from main and not from the change before it.
+      - env:
+          BASE: ${{ github.event.merge_group.base_sha }}
+        run: |
+          set -eu
+          version() { git show "$1:package.json" | jq -r .version; }
+          opts=(--check-names all)
+          if [ "$GITHUB_EVENT_NAME" = merge_group ]; then
+            if tip=$(git rev-parse --verify --quiet refs/remotes/origin/main) && [ "$tip" != "$(git rev-parse HEAD)" ] \
+              && git merge-base --is-ancestor "$tip" HEAD; then opts=(--check-names "$tip"); fi
+            if [ "$(version "$BASE")" = "$(version HEAD)" ]; then opts+=(--clean-elsewhere); fi
+          fi
+          npm run prove:verify-live -- --jobs 4 --shard ${{ matrix.shard }} --greens ".siso/greens/proofs-${{ strategy.job-index }}.json" "${opts[@]}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: greens-proofs-${{ strategy.job-index }}-${{ github.run_id }}
+          path: .siso/greens/
+          include-hidden-files: true
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: feature-receipts-${{ strategy.job-index }}-${{ github.run_id }}
@@ -778,7 +799,15 @@ jobs:
       - *integration-tools
       - *tools-save
       - *install-nm
-      - run: npm run test:cold -- --shard ${{ matrix.shard }}
+      - run: npm run test:cold -- --shard ${{ matrix.shard }} --greens .siso/greens/tests-${{ strategy.job-index }}.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: greens-tests-${{ strategy.job-index }}-${{ github.run_id }}
+          path: .siso/greens/
+          include-hidden-files: true
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 1
   # Parallel release certification DAG (merge_group when plan says certify=true, or workflow_dispatch with certify=true):
   # proofs proves every feature live; certify-pass-k (three whole runs, each in two halves), certify-verify (--cert --runs 3), certify-mutants
   # (the ACH ledger in two halves) and certify-audit run beside it, all on the commit that lands; certify-assemble checks the receipts
@@ -1145,6 +1174,15 @@ jobs:
         run: |
           shares=(.siso/mutants/*.json)
           node bin/siso-diff-mutants.ts --merge "$(IFS=,; echo "${shares[*]}")" --threshold 80
+      # Every command of every feature, green twice on this commit: once in `tests` and once in `proofs`, or twice in `proofs`.
+      - if: github.event_name == 'merge_group'
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: greens-*-${{ github.run_id }}
+          merge-multiple: true
+          path: .siso/greens
+      - if: github.event_name == 'merge_group'
+        run: npm run greens -- .siso/greens
       # When this run is green, everything before it lands too. A release among it is proven by nothing here, only by its own run.
       # Last of all, because the queue's rule can be changed while this runs, and the plan measured by the rule it saw.
       - if: github.event.pull_request.draft != true

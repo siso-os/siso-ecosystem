@@ -8,6 +8,7 @@
 
 mod graph;
 mod lane;
+mod lint;
 mod scan;
 mod serve;
 
