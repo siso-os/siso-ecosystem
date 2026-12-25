@@ -146,4 +146,8 @@ test('the comparison sees one wrong answer, a wrong exit status, and that it com
   assert.match(compare(same, program('ends-wrong', 'cat; exit 3')).said, /they differ on question 0/);
   assert.match(compare(program('mute', 'exec true'), program('mute', 'exec true')).said, /only 1 different answers/);
   assert.match(compare(same, same, empty).said, /no question/);
+  // Many a core answers nothing to a question that is cut short: here one of 60 bytes, or more of them.
+  const strict = program('strict', "said=$(base64 | tr -d '\\n'); case $said in *=*) exit 0;; esac; [ $((${#said} % 80)) = 0 ] && echo \"$said\"; exit 0");
+  const whole = run('--compare', strict, strict, asked, '200');
+  assert.equal(whole.status, 0, whole.said);
 });
