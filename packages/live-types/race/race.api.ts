@@ -35,6 +35,33 @@ export function errorsIn(text: string): string[] {
   return all.toSorted();
 }
 
+/** The program over stdin: `edit <file>...` and `errors`. */
+export interface Live {
+  readonly line: () => Promise<string>;
+  readonly ask: (question: string) => Promise<string>;
+  readonly errors: () => Promise<string[]>;
+  readonly quit: () => void;
+}
+export function live(program: string, cwd: string | undefined): Live {
+  const p = spawn(program, ['stdio', CONFIG, ...(TYPES ? [TYPES] : [])], { cwd, stdio: ['pipe', 'pipe', 'inherit'] });
+  let have = Buffer.alloc(0), dead = false, wake = (): void => { /* nobody waits */ };
+  p.stdout.on('data', (d: Buffer) => { have = Buffer.concat([have, d]); wake(); });
+  p.on('exit', () => { dead = true; wake(); });
+  const take = async (size: () => number): Promise<string> => {
+    while (size() < 0 || have.length < size()) {
+      if (dead) throw new Error('the live checker ended');
+      await new Promise<void>((ok) => { wake = ok; });
+    }
+    const n = size(), text = have.subarray(0, n).toString();
+    have = have.subarray(n);
+    return text;
+  };
+  const line = (): Promise<string> => take(() => have.indexOf(10) + 1 || -1);
+  const ask = (question: string): Promise<string> => { p.stdin.write(`${question}\n`); return line(); };
+  const errors = async (): Promise<string[]> => { const n = Number((await ask('errors')).split(' ')[1]); return errorsIn(await take(() => n)); };
+  return { line, ask, errors, quit: () => { p.stdin.write('quit\n'); } };
+}
+
 export function needed(name: string): string {
   const v = process.env[name];
   if (!v) throw new Error(`set ${name}`);

@@ -11,6 +11,7 @@ import type { Run } from './race.api.ts';
 
 const ROOT = fileURLToPath(new URL('../../..', import.meta.url)), HERE = join(ROOT, 'packages/live-types/race');
 const DOOR = join(ROOT, 'packages/live-types/race/door.ts'), RANDOM = join(ROOT, 'packages/live-types/race/random.ts');
+const NAMES = join(HERE, 'names.ts');
 const MS = join(ROOT, `node_modules/@typescript/typescript-${process.platform}-${process.arch}/lib/tsc`);
 
 type Name = 'honest' | 'liar' | 'mixer';
@@ -201,6 +202,18 @@ describe('the races', { concurrency: true }, () => {
     const broken = kinds(right).filter((k) => !k.endsWith(' 0')).length;
     assert.ok(broken > 2, String(broken));
     assert.equal([...wrong.out.matchAll(/"same":false,"line":"done 1\.5 ms","extra":\[\],"lost":\["/g)].length, broken);
+  });
+
+  test('names: a right checker passes every small tree, and a missing error is seen in each that has one', async (t) => {
+    const [right, wrong] = await Promise.all([race(NAMES, t, 'honest'), race(NAMES, t, 'liar')]);
+    const rows = right.out.trim().split('\n'), last = rows.pop();
+    assert.equal(right.code, 0, right.out + right.err);
+    assert.equal(last, '0 different of 23 answers');
+    assert.ok(rows.every((l) => l.startsWith('ok  ')), right.out);
+    const broken = rows.filter((l) => !l.endsWith(': 0 errors')).length;
+    assert.equal(broken, 19);
+    assert.equal(wrong.code, 1);
+    assert.equal(wrong.out.trim().split('\n').at(-1), `${broken} different of 23 answers`);
   });
 
   /** A second worktree of the same repo, one commit behind: a function gives back something else. */
