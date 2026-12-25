@@ -1,6 +1,6 @@
 // external-write-rattle: may this write to somebody else's site be sent, sent again, or sent another way? The proved core answers it
 // (formal/external-write-core): there, a write that was sent is a debt that only the remote's own word ends, and code that forgets it does not
-// compile. The shell sends, reads back and saves. States, events and limits are those of store/resilience/external-write-guard.ts, its unproved twin.
+// compile. The shell sends, reads back and saves. States, events and limits are those of resilience/external-write-guard.ts, its unproved twin.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { invariant } from './assert.ts';

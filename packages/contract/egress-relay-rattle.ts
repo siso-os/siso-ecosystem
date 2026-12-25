@@ -1,5 +1,5 @@
 // egress-relay-rattle: what a relay may do with its one upstream socket, answered by the proved core (formal/egress-relay-core). The shell owns
-// the sockets and does what `action` says. States, events and limits are those of store/resilience/egress-relay-guard.ts, its unproved twin.
+// the sockets and does what `action` says. States, events and limits are those of resilience/egress-relay-guard.ts, its unproved twin.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { invariant } from './assert.ts';

@@ -41,7 +41,7 @@ export const GRAFTABLE_MODULES: readonly GraftModuleSpec[] = [
     'Incumbent-vs-rewrite parity ledger failing closed on MISSING, STUB_503, or VACUOUS_200'),
   graftSpec('non-superuser-guard', 'packages/db/non-superuser-guard.ts', 'packages/db/non-superuser-guard.test.ts',
     'Runtime & static Postgres non-superuser role guard (catches missing GRANTs & RLS)'),
-  graftSpec('business-core', 'packages/packs/horizontal-physics.ts', 'packages/packs/horizontal-physics.test.ts',
+  graftSpec('business-core', 'packages/contract/horizontal-physics.ts', 'packages/contract/horizontal-physics.test.ts',
     'Whole-number money ledger, role permissions and do-it-once commits',
     'packages/business-core'), // the app runs on it; under ops/ the kit's audit/factory-ratio counts it as tooling
   graftSpec('approvals', ['approvals.ts', 'approvals.pg.sql', 'approvals.sqlite.sql'].map((f) => `packages/approvals/${f}`),

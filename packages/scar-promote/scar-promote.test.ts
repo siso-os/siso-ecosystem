@@ -34,7 +34,7 @@ test('a rule or a primitive that is there guards the class; take it away and the
   assert.equal(one({ astGrepRule: 'scar-034-ignored-git-push-failure' }).verdict, 'guarded');
   assert.equal(one({ severity: 'P0', astGrepRule: 'scar-999-not-there', universalClass: 'tls-env-check-disabled' }).verdict, 'promote');
   const sent = { id: 'X-1', title: 'The same message was sent twice after a timeout', severity: 'critical' };
-  assert.equal(one(sent).guard, 'packages/store/resilience/external-write-guard.ts');
+  assert.equal(one(sent).guard, 'packages/contract/resilience/external-write-guard.ts');
   const without = scanScarsForPromotion([sent], { ...BEDROCK, primitives: [] });
   assert.ok(without.ok);
   assert.deepEqual(without.value.map((r) => [r.verdict, r.universalClass]), [['promote', 'one-shot-auto-retry']]);
@@ -98,7 +98,7 @@ test('planted: a name, an address, a host, a mail, a home folder and a key are r
 function smallBedrock(t: TestContext): string {
   const root = makeTmp(t, 'bedrock');
   for (const f of ['packages/lint/ast-grep/rules/ban-empty-catch.yml', 'packages/lint/ast-grep/rules/scar-034-ignored-git-push-failure.yml',
-    'packages/store/resilience/external-write-guard.ts']) {
+    'packages/contract/resilience/external-write-guard.ts']) {
     mkdirSync(dirname(join(root, f)), { recursive: true });
     writeFileSync(join(root, f), '');
   }

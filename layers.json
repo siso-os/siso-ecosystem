@@ -51,9 +51,7 @@
     "packages/agent-kit": "product",
     "packages/cockpit": "product",
     "packages/kit": "product",
-    "packages/packs": "product",
     "packages/scar-promote": "product",
-    "packages/store": "product",
     "packages/labs-gen": "shell",
     "packages/race": "engine"
   },

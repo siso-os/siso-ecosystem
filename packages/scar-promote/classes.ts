@@ -1,7 +1,7 @@
 // The classes of failure that are nobody's in particular: how a scar's title gives one away, and a rule for those a rule can catch.
 // Order counts: the first class whose words are in the title is taken, so the narrow ones come first.
 import { BOUNDARY_CLASSES } from '../boundary-contract/index.ts';
-import { RESILIENCE_CATALOG } from '../store/resilience/index.ts';
+import { RESILIENCE_CATALOG } from '../contract/resilience/index.ts';
 
 /** An ast-grep rule with the examples that prove it. */
 export interface RuleSpec {

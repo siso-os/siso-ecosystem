@@ -13,7 +13,7 @@ import { makeTmp } from '../../test-support/support.ts';
 import {
   classifyOutcome, EXTERNAL_OUTCOMES, startLane, startWrite, stepWrite, writeConfig,
   type Lane, type WriteConfig, type WriteEvent, type WriteState,
-} from '../store/resilience/index.ts';
+} from './resilience/index.ts';
 import { InvariantError } from './assert.ts';
 import { askWriteCore, classifyProved, stepProvedWrite, writeQuestion } from './external-write-rattle.ts';
 

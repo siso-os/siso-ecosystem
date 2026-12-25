@@ -27,7 +27,7 @@ import { checkSpec, compile, emitPlatformSql, verifyEmitted } from '../../packag
 import {
   assertNotSuperuser, findPoolPgBin, PgConn, PgWireError, scanPgSuperuserTests, stopWhenGone,
 } from '../../packages/db/index.ts';
-import { hireBlock, loadCatalog, resolveCatalogPath, validateCatalog } from '../../packages/store/index.ts';
+import { hireBlock, loadCatalog, resolveCatalogPath, validateCatalog } from '../../packs/business-starter/store/index.ts';
 import { parseRoles, renderCockpit, runExitDrill } from '../../packages/cockpit/index.ts';
 import type { RenderedFiles } from '../../packages/cockpit/index.ts';
 import {

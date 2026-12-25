@@ -1849,8 +1849,8 @@
     "packages/truth/test/feature-parity.test.ts",
     "packages/db/non-superuser-guard.ts",
     "packages/db/non-superuser-guard.test.ts",
-    "packages/packs/horizontal-physics.ts",
-    "packages/packs/horizontal-physics.test.ts",
+    "packages/contract/horizontal-physics.ts",
+    "packages/contract/horizontal-physics.test.ts",
     "packages/approvals/approvals.ts",
     "packages/approvals/approvals.pg.sql",
     "packages/approvals/approvals.sqlite.sql",
@@ -2771,50 +2771,50 @@
   {
    "id": "packs.universal-birth",
    "paths": [
-    "packages/packs/pack-contract.ts",
-    "packages/packs/horizontal-physics.ts",
-    "packages/packs/pack-graph.ts",
-    "packages/packs/birth.ts",
-    "packages/packs/index.ts",
-    "packages/packs/packs.test.ts",
-    "packages/packs/horizontal-physics.test.ts",
+    "packs/business-starter/packs/pack-contract.ts",
+    "packages/contract/horizontal-physics.ts",
+    "packs/business-starter/packs/pack-graph.ts",
+    "packs/business-starter/packs/birth.ts",
+    "packs/business-starter/packs/index.ts",
+    "packs/business-starter/packs/packs.test.ts",
+    "packages/contract/horizontal-physics.test.ts",
     "bin/siso-new.ts",
     "bin/siso.ts",
-    "packages/packs/day-zero.ts",
-    "packages/packs/templates/day0.test.ts.tpl",
+    "packs/business-starter/packs/day-zero.ts",
+    "packs/business-starter/packs/templates/day0.test.ts.tpl",
     "packages/kit/kit.ts",
     "packages/ui-recipes/emit-ui.ts",
-    "packages/packs/packs-births.test.ts"
+    "packs/business-starter/packs/packs-births.test.ts"
    ],
    "verifier": [
     "node",
     "--test",
-    "packages/packs/packs.test.ts",
-    "packages/packs/packs-births.test.ts",
-    "packages/packs/horizontal-physics.test.ts"
+    "packs/business-starter/packs/packs.test.ts",
+    "packs/business-starter/packs/packs-births.test.ts",
+    "packages/contract/horizontal-physics.test.ts"
    ],
    "planted": [
     {
      "id": "M-V150-PACK-CLOCK-BAN",
-     "file": "packages/packs/pack-contract.ts",
+     "file": "packs/business-starter/packs/pack-contract.ts",
      "from": "if (CLOCK_WORD.test(t) || CRON_EXPR.test(t) || ISO_DURATION.test(t)) {",
      "to": "if (false) {"
     },
     {
      "id": "M-V150-PACK-LEDGER-BALANCE",
-     "file": "packages/packs/horizontal-physics.ts",
+     "file": "packages/contract/horizontal-physics.ts",
      "from": "if (debits !== credits) throw new UnbalancedEntryError(",
      "to": "if (debits < -1) throw new UnbalancedEntryError("
     },
     {
      "id": "M-V232-PACK-DENY-WINS",
-     "file": "packages/packs/horizontal-physics.ts",
+     "file": "packages/contract/horizontal-physics.ts",
      "from": "if (defs.some((d) => (d.denies ?? []).some((p) => !CAP.test(p) || matches(p, capability)))) return false;",
      "to": "if (defs.length < 0) return false;"
     },
     {
      "id": "M-V232-PACK-NESTED-COMMIT",
-     "file": "packages/packs/horizontal-physics.ts",
+     "file": "packages/contract/horizontal-physics.ts",
      "from": "if (busy) throw new PhysicsError(\"NESTED_COMMIT\"",
      "to": "if (key === \"\") throw new PhysicsError(\"NESTED_COMMIT\""
     }
