@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DEFAULT_HEALTHY_HOST_STATE, HOST_SCAR_VACCINES } from './host-scars.ts';
-import { runVaccineSuite } from './index.ts';
+import { runVaccineSuite } from './vaccine.ts';
 
 test('host vaccines have distinct registry origins, documented rules and complete fixtures', () => {
   assert.deepEqual(HOST_SCAR_VACCINES.map((v) => v.scarOrigin), [

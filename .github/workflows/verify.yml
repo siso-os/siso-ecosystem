@@ -9,6 +9,9 @@
 # 80%. On a pull request it means "may stand in the queue", never "proven": only the queue lands, and main's rules let nobody past it. Every
 # action is pinned to a commit SHA (the tag is the comment) and Node to an exact release;
 # packages/teeth/workflow-and-lint-lock.ts holds this file to those rules.
+# How main's queue judges a group (ALLGREEN: each change by its own run, HEADGREEN: all by the last one) decides what a run measures.
+# It is changed by `siso-queue-rule` and by nothing else, for that refuses while the queue holds anything: a run planned under the old
+# rule can be green and waiting there, and no step inside a run can stop it any more.
 name: verify
 on:
   merge_group:
@@ -280,7 +283,6 @@ jobs:
     runs-on: ${{ github.event.pull_request.head.repo.full_name == github.repository && vars.SISO_CI_PR_RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 15
     env:
-      DIFF_BASE: ${{ github.event.merge_group.base_sha || 'HEAD^1' }} # HEAD is the change merged into today's main; ^1 is that main
       TZ: UTC
       SISO_PG_TMP: /dev/shm
       NODE_COMPILE_CACHE: /tmp/siso-node-compile-cache
@@ -335,15 +337,15 @@ jobs:
   # Would the tests notice a mistake on each line this change touched? One planted mistake per line, a third to each runner.
   # A small pull request takes one runner: 31 of up to 150 added lines had 25 s of work in all three together, 285 s at most.
   mutants:
-    if: github.event_name == 'merge_group' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)
-    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-24.04' || vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
+    if: github.event_name == 'pull_request' && !github.event.pull_request.draft
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(github.event_name == 'pull_request' && github.event.pull_request.additions <= 150 && '["1/1"]' || '["1/3", "2/3", "3/3"]') }}
+        shard: ${{ fromJSON(github.event.pull_request.additions <= 150 && '["1/1"]' || '["1/3", "2/3", "3/3"]') }}
     env:
-      DIFF_BASE: ${{ github.event.merge_group.base_sha || 'HEAD^1' }} # HEAD is the change merged into today's main; ^1 is that main
+      DIFF_BASE: HEAD^1 # HEAD is the change merged into today's main; ^1 is that main
       TZ: UTC
       PG_BIN: /usr/lib/postgresql/16/bin
       SISO_PG_TMP: /dev/shm
@@ -362,7 +364,8 @@ jobs:
       - *integration-tools
       - *tools-save
       - *install-nm
-      - name: Measure this share of the change
+      - &measure-share
+        name: Measure this share of the change
         run: |
           set -eu
           git diff --name-only --diff-filter=d "$DIFF_BASE...HEAD" -- '*.ts' '*.tsx' > .pr-files
@@ -375,7 +378,8 @@ jobs:
           fi
           mkdir -p .siso/mutants
           node bin/siso-diff-mutants.ts --base "$DIFF_BASE" --merge-base --direct --json --shard ${{ matrix.shard }} "${opts[@]}" > ".siso/mutants/${{ strategy.job-index }}.json"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - &upload-share
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mutants-${{ strategy.job-index }}-${{ github.run_id }}
           path: .siso/mutants/
@@ -383,6 +387,39 @@ jobs:
           overwrite: true
           if-no-files-found: error
           retention-days: 1
+  # The same in the merge queue, on every line that main does not have yet, for all of it lands when this run is green: `plan` names
+  # the commit to measure from, once for the three shares, because main can move while they wait for a machine.
+  queue-mutants:
+    needs: [plan]
+    if: github.event_name == 'merge_group'
+    runs-on: ${{ vars.SISO_CI_RUNS_ON || 'ubuntu-24.04' }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1/3, 2/3, 3/3]
+    env:
+      DIFF_BASE: ${{ needs.plan.outputs.base }}
+      TZ: UTC
+      PG_BIN: /usr/lib/postgresql/16/bin
+      SISO_PG_TMP: /dev/shm
+    steps:
+      - *trusted-compile-cache
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.22.3
+      - *nm-cache
+      - *tools-cache
+      - *baseline-tools
+      - *integration-tools
+      - *tools-save
+      - *install-nm
+      - *measure-share
+      - *upload-share
   # Every feature proven live, in the merge queue, on the commit main then gets: choosing which ones a change touched missed the change
   # that moved another feature's planted mutant or fixture. Not on the pull request too: on 24 Dec 2026 that was 30 of its 64 machine
   # hours, and of 25 red runs it was red in one, where the tests were red as well. So a green pull request never stands in for it.
@@ -663,9 +700,13 @@ jobs:
       blocked: ${{ steps.decide.outputs.blocked }}
       reason: ${{ steps.decide.outputs.reason }}
       fix: ${{ steps.decide.outputs.fix }}
+      base: ${{ steps.decide.outputs.base }}
+      releases_ahead: ${{ steps.decide.outputs.releases_ahead }}
+      rule: ${{ steps.decide.outputs.rule }}
     env:
       TZ: UTC
       DIFF_BASE: ${{ github.event.merge_group.base_sha || 'HEAD^1' }} # HEAD is the change merged into today's main; ^1 is that main
+      GROUP_REF: ${{ github.event.merge_group.base_ref }} # the branch whose queue this is; empty on a pull request
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -685,7 +726,9 @@ jobs:
         run: npm ci --ignore-scripts && npm rebuild @ast-grep/cli
       - id: decide
         if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
-        run: node bin/siso-flywheel-fresh.ts plan --repo . --base "$DIFF_BASE" --github-output "$GITHUB_OUTPUT"
+        run: node bin/siso-flywheel-fresh.ts plan --repo . --base "$DIFF_BASE" --group-ref "$GROUP_REF" --github-output "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
   # Every test, in the merge queue, on the commit main then gets, whatever a pull request ran before. Not on the pull request too: on
   # 24 Dec 2026 that was 46% of its machine time, and in 3 of 111 runs the tests were the only red. A release runs the suite three
   # times more (certify-pass-k). The whole run by hand: `gh workflow run verify.yml --ref <branch>`.
@@ -961,10 +1004,13 @@ jobs:
   # The one check that waits for all the others. On a pull request it says "may stand in the queue": the walls hold and the mutants of
   # its lines are caught. In the queue every test and every feature ran too, on the commit main gets, and what a release needs.
   certified:
-    needs: [fast, plan, proofs, heavy, formal, cores, rehearsal, tests, mutants, certify-pass-k, certify-verify, certify-mutants, certify-audit, certify-assemble]
+    needs: [fast, plan, proofs, heavy, formal, cores, rehearsal, tests, mutants, queue-mutants, certify-pass-k, certify-verify, certify-mutants, certify-audit, certify-assemble]
     if: always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 30 # a change behind a release waits for that release's own answer
+    permissions:
+      checks: read
+      contents: read
     steps:
       - name: Enforce certification result
         env:
@@ -983,6 +1029,7 @@ jobs:
           REHEARSAL_RESULT: ${{ needs.rehearsal.result }}
           TESTS_RESULT: ${{ needs.tests.result }}
           SHARES_RESULT: ${{ needs.mutants.result }}
+          QUEUE_MUTANTS_RESULT: ${{ needs.queue-mutants.result }}
           PASS_K_RESULT: ${{ needs.certify-pass-k.result }}
           VERIFY_RESULT: ${{ needs.certify-verify.result }}
           MUTANTS_RESULT: ${{ needs.certify-mutants.result }}
@@ -1016,15 +1063,15 @@ jobs:
             echo "certified: a draft, so only the walls ran. Setting it ready measures the mutants."
             exit 0
           fi
-          if [ "$SHARES_RESULT" != success ]; then
-            echo "FAIL certified: mutants is '$SHARES_RESULT'"
-            exit 1
-          fi
           if [ "$EVENT_NAME" = "pull_request" ]; then
+            if [ "$SHARES_RESULT" != success ]; then
+              echo "FAIL certified: mutants is '$SHARES_RESULT'"
+              exit 1
+            fi
             echo "certified: this change may stand in the merge queue, no more than that. No test suite and no proof ran here; the queue runs them all."
             exit 0
           fi
-          for pair in "tests:$TESTS_RESULT" "proofs:$PROOFS_RESULT" "heavy:$HEAVY_RESULT" "formal:$FORMAL_RESULT" "cores:$CORES_RESULT" "rehearsal:$REHEARSAL_RESULT"; do
+          for pair in "tests:$TESTS_RESULT" "proofs:$PROOFS_RESULT" "heavy:$HEAVY_RESULT" "formal:$FORMAL_RESULT" "cores:$CORES_RESULT" "rehearsal:$REHEARSAL_RESULT" "queue-mutants:$QUEUE_MUTANTS_RESULT"; do
             [ "${pair#*:}" = success ] || { echo "FAIL certified: ${pair%%:*} is '${pair#*:}'"; exit 1; }
           done
           if [ "$PLAN_CERTIFY" = "false" ]; then
@@ -1073,3 +1120,12 @@ jobs:
         run: |
           shares=(.siso/mutants/*.json)
           node bin/siso-diff-mutants.ts --merge "$(IFS=,; echo "${shares[*]}")" --threshold 80
+      # When this run is green, everything before it lands too. A release among it is proven by nothing here, only by its own run.
+      # Last of all, because the queue's rule can be changed while this runs, and the plan measured by the rule it saw.
+      - if: github.event.pull_request.draft != true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASES_AHEAD: ${{ needs.plan.outputs.releases_ahead }}
+          PLANNED_RULE: ${{ needs.plan.outputs.rule }}
+          GROUP_REF: ${{ github.event.merge_group.base_ref }}
+        run: node bin/siso-flywheel-fresh.ts releases-ahead --shas "$RELEASES_AHEAD" --rule "$PLANNED_RULE" --group-ref "$GROUP_REF"

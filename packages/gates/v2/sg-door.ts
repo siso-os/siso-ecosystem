@@ -1,14 +1,18 @@
 // Which files does this `ast-grep scan` still have to read? For any config whose rules the engine knows, over files or folders. The answer
 // is a shorter list for ast-grep itself, which words every finding; whatever is in doubt is its to read, all of it, and `why` says so.
 import { spawnSync } from 'node:child_process';
-import { lstatSync, readFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
-import { NO_WORDS, pass } from '../../scan/scan.api.ts';
+import { isRecord, parseJson } from '../../contract/contract.api.ts';
+import { NO_WORDS, pass, type Said } from '../../scan/scan.api.ts';
 import { ruleFolder } from './rule-folder.ts';
 import { globTest } from './source.ts';
 
-/** The arguments but the paths, and the files to read of how many. */
-export type ToRead = { readonly words: readonly string[]; readonly files: readonly string[]; readonly of: number } | { readonly why: string };
+type Hits = ReadonlyMap<string, NonNullable<Said['hits']>>;
+/** The arguments but the paths, the config, the files to read of how many, and what the engine found in them. */
+export type ToRead = { readonly words: readonly string[]; readonly config: string; readonly files: readonly string[]; readonly of: number; readonly hits: Hits }
+  | { readonly why: string };
 const CODE = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/, HTML = /\.x?html?$/; // ast-grep reads the scripts in a page too
 const JS_AS_TS = '  typescript: ["*.mjs", "*.cjs", "*.js", "*.mts", "*.cts"]';
 const WORDS = new Set(['-c', '--config', '--globs', '--report-style']);
@@ -87,6 +91,42 @@ export async function toRead(cwd: string, args: readonly string[]): Promise<ToRe
     const asks = files.filter((f) => CODE.test(f)).map((path) => ({ path, kind: 'source', has: 'o' }));
     const said = await pass({ root: cwd, asks, spec: NO_WORDS, rules: folder.dir });
     const silent = (f: string): boolean => { const s = said.get(f); return s?.sg === true && !s.hits && !s.remark; };
-    return { words, files: files.filter((f) => (CODE.test(f) ? !silent(f) : HTML.test(f) || named.has(f))), of: files.length };
+    const hits = new Map([...said].flatMap(([f, x]) => (x.sg && x.hits?.length ? [[f, x.hits] as const] : [])));
+    return { words, config, hits, files: files.filter((f) => (CODE.test(f) ? !silent(f) : HTML.test(f) || named.has(f))), of: files.length };
   } catch (e) { return { why: e instanceof Error ? e.message : String(e) }; } finally { folder.done(); }
+}
+
+/** What `ast-grep scan` matches in these files, by a config. */
+function matches(bin: string, cwd: string, config: string, files: readonly string[]): readonly { readonly file: string; readonly ruleId: string }[] {
+  const r = spawnSync(bin, ['scan', '-c', config, '--json=compact', '--', ...files], { cwd, encoding: 'utf8', maxBuffer: 1 << 30 });
+  const list = parseJson(r.stdout);
+  if (!Array.isArray(list)) throw new Error(`ast-grep gave no list: ${r.stderr.slice(0, 200)}`);
+  return list.map((m) => ({ file: isRecord(m) ? String(m['file']) : '', ruleId: isRecord(m) ? String(m['ruleId']) : '' }));
+}
+/** Of these files, those whose text ast-grep's own parser cannot make sense of: a mistake in there it may not see, or name another line. */
+export function lostIn(bin: string, cwd: string, files: readonly string[]): ReadonlySet<string> {
+  if (files.length === 0) return new Set();
+  const dir = mkdtempSync(join(tmpdir(), 'sg-lost-')), config = join(dir, 'sgconfig.yml');
+  try {
+    mkdirSync(join(dir, 'rules'));
+    writeFileSync(config, `languageGlobs:\n${JS_AS_TS}\nruleDirs:\n  - rules\n`);
+    for (const l of ['typescript', 'tsx']) {
+      writeFileSync(join(dir, 'rules', `${l}.yml`), `id: lost-${l}\nlanguage: ${l}\nseverity: error\nmessage: lost\nrule:\n  kind: ERROR\n`);
+    }
+    return new Set(matches(bin, cwd, config, files).map((m) => m.file));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+/** What the engine found where ast-grep's parser failed and ast-grep said nothing of that rule, or not as often: in the short style of ast-grep. */
+export function unseen(bin: string, cwd: string, config: string, hits: Hits): { readonly lines: readonly string[]; readonly error: boolean } {
+  const lost = [...lostIn(bin, cwd, [...hits.keys()])], lines: string[] = [];
+  let error = false;
+  const theirs = lost.length ? matches(bin, cwd, config, lost) : [];
+  for (const file of lost) for (const rule of new Set(hits.get(file)?.map((h) => h.ruleId))) {
+    const ours = hits.get(file)?.filter((h) => h.ruleId === rule) ?? [], said = theirs.filter((m) => m.file === file && m.ruleId === rule).length;
+    if (said >= ours.length) continue;
+    for (const h of ours) lines.push(`${file}:${String(h.line)}:1: ${h.severity}[${rule}]: ${h.message.trim()} `
+      + `(found by the engine: ast-grep's parser fails in this file)`);
+    error ||= ours.some((h) => h.severity === 'error');
+  }
+  return { lines, error };
 }

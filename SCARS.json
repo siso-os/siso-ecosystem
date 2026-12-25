@@ -26,7 +26,7 @@
     {
       "id": "SCAR-003",
       "title": "Non-auth topology role enums tripping capability-not-role gate",
-      "machineGuard": "packages/fleet/v140-guards.test.ts",
+      "machineGuard": "packages/fleet/topology-roles.test.ts",
       "safeToDeleteWhen": "Type-aware auth-boundary taint analysis replaces lexical identifier matching.",
       "plant": {
         "file": "packages/scan/pass.ts",

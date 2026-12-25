@@ -1364,8 +1364,8 @@
       "id": "M-V120-PURE-SHARD",
       "invariant": "testloop.pure-tier",
       "file": "packages/testloop/suite.ts",
-      "search": "toRun.filter((r) => (!tracer && !canJs(r)) || (r.cls.isolation === 'none' && r.closure.io === null));",
-      "replace": "toRun.filter((r) => !tracer && !canJs(r));",
+      "search": "!traced || (isolation === 'none' && io === null);",
+      "replace": "!traced;",
       "test": "node --test --test-name-pattern=pure.tier test/siso-test.test.ts",
       "tier": "unit",
       "author": "v1.2.0 planter (the killing test is a separate family)"
@@ -1374,8 +1374,8 @@
       "id": "M-V120-PURE-IO",
       "invariant": "testloop.pure-tier",
       "file": "packages/testloop/suite.ts",
-      "search": "(r.cls.isolation === 'none' && r.closure.io === null)",
-      "replace": "(r.cls.isolation === 'none')",
+      "search": "(isolation === 'none' && io === null)",
+      "replace": "(isolation === 'none')",
       "test": "node --test --test-name-pattern=pure.tier test/siso-test.test.ts",
       "tier": "unit",
       "author": "v1.2.0 planter (the killing test is a separate family)"
@@ -1666,8 +1666,8 @@
       "id": "M-V340-REPLANT-MISSED",
       "invariant": "vaccines.old-bug-replant",
       "file": "packages/vaccines/replant.ts",
-      "search": "ok: caught === rows.length, rows };",
-      "replace": "ok: rows.every((r) => r.status !== 'broken'), rows };",
+      "search": "ok: caught === rows.length, rows, clean };",
+      "replace": "ok: rows.every((r) => r.status !== 'broken'), rows, clean };",
       "test": "node --test packages/vaccines/replant.test.ts",
       "tier": "unit",
       "author": "v3.4.0 planter"
@@ -1686,8 +1686,8 @@
       "id": "M-V340-REPLANT-DEBT",
       "invariant": "vaccines.old-bug-replant",
       "file": "packages/vaccines/bin/siso-scar-guards.ts",
-      "search": "const ok = report.ok && debts.length === 0;",
-      "replace": "const ok = report.ok;",
+      "search": "const ok = report.ok && debts.length === 0,",
+      "replace": "const ok = report.ok,",
       "test": "node --test packages/vaccines/replant.test.ts",
       "tier": "unit",
       "author": "v3.4.0 planter"
@@ -1843,6 +1843,76 @@
       "author": "v3.4.0 planter"
     },
     {
+      "id": "M-REPLANT-GUARDS-RED",
+      "invariant": "vaccines.old-bug-replant",
+      "file": "packages/vaccines/bin/siso-scar-guards.ts",
+      "search": "return ok && guards?.ok !== false ? 0 : 1;",
+      "replace": "return ok ? 0 : 1;",
+      "test": "node --test packages/vaccines/replant.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
+      "id": "M-SCAR-GUARD-OTHER-COMMAND",
+      "invariant": "vaccines.old-bug-replant",
+      "file": "packages/vaccines/repo-vaccines.ts",
+      "search": " || raw['ran'] !== ran",
+      "replace": "",
+      "test": "node --test packages/vaccines/replant.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
+      "id": "M-REPLANT-GUARDS-SKIP",
+      "invariant": "vaccines.old-bug-replant",
+      "file": "packages/vaccines/repo-vaccines.ts",
+      "search": ": judgeGuardRun(r.exit, r.counts);",
+      "replace": ": had !== undefined ? { ok: true, detail: `pass ${String(had.pass)} of ${String(had.tests)}` } : judgeGuardRun(r.exit, r.counts);",
+      "test": "node --test packages/vaccines/replant.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
+      "id": "M-REPLANT-GUARDS-OTHER-TREE",
+      "invariant": "vaccines.old-bug-replant",
+      "file": "packages/vaccines/replant.ts",
+      "search": "treeSha(repo) === tree ? planted : []",
+      "replace": "planted",
+      "test": "node --test packages/vaccines/replant.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
+      "id": "M-SCAR-GUARD-WITH-BUG",
+      "invariant": "vaccines.scar-guards",
+      "file": "packages/vaccines/bin/scar-guard-harness.ts",
+      "search": "dir !== undefined && bug === undefined",
+      "replace": "dir !== undefined",
+      "test": "node --test packages/vaccines/bin/scar-guard-harness.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
+      "id": "M-SCAR-GUARD-EXIT-CODE",
+      "invariant": "vaccines.scar-guards",
+      "file": "packages/vaccines/bin/scar-guard-harness.ts",
+      "search": "Number(process.exitCode ?? 0) !== 0) counts",
+      "replace": "false) counts",
+      "test": "node --test packages/vaccines/scar-guards.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
+      "id": "M-SCAR-GUARD-CUT-OFF",
+      "invariant": "vaccines.scar-guards",
+      "file": "packages/vaccines/bin/scar-guard-harness.ts",
+      "search": "counts.fileFailed ||= !finished;",
+      "replace": "",
+      "test": "node --test packages/vaccines/bin/scar-guard-harness.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
       "id": "M-V140-LEDGER-INT",
       "invariant": "evolve.deflation-and-ledger",
       "file": "packages/flywheel/cost-ledger.ts",
@@ -1878,7 +1948,7 @@
       "file": "packages/scan/pass.ts",
       "search": "role_not: NOT_AUTH,",
       "replace": "role_not: [],",
-      "test": "node --test packages/fleet/v140-guards.test.ts",
+      "test": "node --test packages/fleet/topology-roles.test.ts",
       "tier": "unit",
       "author": "v1.4.0 planter"
     },
