@@ -3,7 +3,32 @@ export { runCmd } from './lib/run.ts';
 export type { RunResult } from './lib/run.ts';
 export { DEFAULT_SKIP_COPY, fastClone, fastCloneSync, removeCopy, writeMutatedFile } from './lib/fast-clone.ts';
 export type { FastCloneOptions } from './lib/fast-clone.ts';
-export { buildSchemataPatch, canUseSchemata, schemataEnv } from './lib/schemata-hook.ts';
+export { buildSchemataPatch, canUseSchemata, schemataEnv, schemataSafety } from './lib/schemata-hook.ts';
+export type { SchemataSafety } from './lib/schemata-hook.ts';
+export {
+  BASELINE_CACHE_SCHEMA,
+  BaselineDeduper,
+  baselineKey,
+  buildEnvDigest,
+  normalizeBaselineCommand,
+  readCachedBaseline,
+  serializeCachedBaseline,
+} from './lib/baseline-dedup.ts';
+export type { BaselineKind, CachedBaseline, EnvDigestInputs } from './lib/baseline-dedup.ts';
+export { canonicalize, canonicalString, recordEffect, runHoldoutGate } from './holdout-gate.ts';
+export type {
+  CanonicalJson,
+  EffectEvent,
+  FsEffectEntry,
+  HoldoutCase,
+  HoldoutFailureCode,
+  HoldoutFailureDetail,
+  HoldoutGenerator,
+  HoldoutLimits,
+  HoldoutReport,
+  HoldoutSpec,
+  HoldoutTarget,
+} from './holdout-gate.ts';
 export { harnessVerdict, notEnded } from './lib/harness.ts';
 export { greensFile } from './lib/greens.ts';
 export type { CleanRun } from './lib/greens.ts';

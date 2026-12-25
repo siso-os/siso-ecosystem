@@ -52,7 +52,9 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inShard, mapBounded, parseJson, parseShard } from '../../contract/contract.api.ts';
 import { fastClone, removeCopy, writeMutatedFile } from '../lib/fast-clone.ts';
-import { buildSchemataPatch, canUseSchemata, isPlainNodeTest, schemataEnv, testClosure } from '../lib/schemata-hook.ts';
+import { buildSchemataPatch, isPlainNodeTest, schemataEnv, schemataSafety, testClosure } from '../lib/schemata-hook.ts';
+import type { SchemataSafety } from '../lib/schemata-hook.ts';
+import { BaselineDeduper, baselineKey, buildEnvDigest, normalizeBaselineCommand, readCachedBaseline, serializeCachedBaseline } from '../lib/baseline-dedup.ts';
 import { commandCosts, jobsAtOnce, startQueue } from '../lib/queue.ts';
 import { failTail, ownFolder, reapDeadRuns, reapNaming, runCmd, stopRunning, tail } from '../lib/run.ts';
 import type { RunResult } from '../lib/run.ts';
@@ -210,7 +212,7 @@ const inputsSha = sha256([sha256(readFileSync(invFile)), sha256(readFileSync(mut
 // --- verdict cache and killer hints (content-keyed, fail closed)
 type Cached = { status: 'KILLED' | 'SURVIVED'; reason: string };
 const RUNNER_FILES = ['../bin/siso-ach-mutate.ts', '../bin/tap-ended.ts', '../lib/run.ts', '../lib/kill.ts', '../lib/harness.ts', '../lib/schemata-hook.ts',
-  '../lib/fast-clone.ts', '../lib/strip.ts', '../lib/tiers.ts', '../lib/equivalence.ts', '../lib/tree.ts'];
+  '../lib/baseline-dedup.ts', '../lib/fast-clone.ts', '../lib/strip.ts', '../lib/tiers.ts', '../lib/equivalence.ts', '../lib/tree.ts'];
 /** The repo's own list. The cache keeps one too, which knows better. */
 const KILLERS = mutFile.replace(/(?:\.json)?$/, '.killers.json');
 /** Mutants the list names no test for, or another than killed them now. The right test that catches its mutant only after the tests before it
@@ -221,16 +223,26 @@ const since = str('check-names') ?? from;
 /** Whether the full command judges this mutant although a test is named for it. */
 const checkName = since === undefined ? () => false : since === 'all' ? () => true
   : changedSince(repo, since, { mutants: { file: mutFile, rows: allMutants }, names: { file: KILLERS, of: killers } });
+const runnerSha = sha256(RUNNER_FILES.map((f) => sha256(readFileSync(fileURLToPath(new URL(f, import.meta.url))))).join('\n'));
+const day = new Date().toISOString().slice(0, 10);
+const envKey = Object.entries(process.env)
+  .filter(([k]) => /^(?:SISO_|NODE_)/.test(k) && k !== 'NODE_TEST_CONTEXT' && k !== 'SISO_INNER_JOBS' && k !== 'SISO_ACH_MUTANT_ID')
+  .map(String).toSorted();
+const envDigest = buildEnvDigest({
+  nodeVersion: process.version,
+  arch: process.arch,
+  platform: process.platform,
+  runnerSha,
+  envKey,
+  mode,
+  killPattern: kp ?? null,
+});
+
 type CacheCtx = { keyOf: (m: Mutant, v: { abs: string; test: string }) => string; allSha: string };
 function cacheSetup(): CacheCtx {
-  const runnerSha = sha256(RUNNER_FILES.map((f) => sha256(readFileSync(fileURLToPath(new URL(f, import.meta.url))))).join('\n'));
   const files = treeHashes(repo), byPath = new Map(files);
   const nonTsSha = sha256(JSON.stringify(files.filter(([f]) => !/\.[cm]?tsx?$/.test(f))));
   const allSha = sha256(JSON.stringify(files));
-  // A verdict can turn on the date (review-by rules) and on the dev tools: both are part of the key.
-  const day = new Date().toISOString().slice(0, 10);
-  const envKey = Object.entries(process.env).filter(([k]) => /^(?:SISO_|NODE_)/.test(k) && k !== 'NODE_TEST_CONTEXT' && k !== 'SISO_INNER_JOBS')
-    .map(String).toSorted();
   const closureKey = new Map<string, string>();
   const reachOf = (cmd: string): string => {
     let k = closureKey.get(cmd);
@@ -378,50 +390,101 @@ try {
   const vetted = mutants.map((m) => ({ m, v: vet(m, repo) }));
   const keys = vetted.map(({ m, v }) => (cache === null || 'status' in v || m.equivalent === true ? null : join(cacheDir ?? '', cache.keyOf(m, v))));
   const hits = keys.map((k, i) => (k === null || checkName(mutants[i] ?? { id: '' }) ? null : readCached(k)));
-  const usesSchemata = (m: Mutant, v: Vetted): boolean => {
-    if ('status' in v || m.equivalent === true || mode === 'clone') return false;
+  const schemataKinds: readonly (SchemataSafety | null)[] = vetted.map(({ m, v }) => {
+    if ('status' in v || m.equivalent === true || mode === 'clone') return null;
     const rel = relative(repo, v.abs).split(sep).join('/');
-    if (mode === 'schemata') return /\.[cm]?[jt]s$/.test(rel) && isPlainNodeTest(v.test);
-    return canUseSchemata(repo, rel, v.test);
-  };
-  const schemataMask = vetted.map(({ m, v }) => usesSchemata(m, v));
+    if (mode === 'schemata') return /\.[cm]?[jt]s$/.test(rel) && isPlainNodeTest(v.test) ? 'pure' : null;
+    const safety = schemataSafety(repo, rel, v.test);
+    return safety === 'pure' || safety === 'read-only-fs' ? safety : null;
+  });
+  const schemataMask = schemataKinds.map((k) => k !== null);
+  const batchTreeDigest = cache?.allSha ?? inputsSha;
+  const alsoCleanCanon = new Set(alsoClean.map(normalizeBaselineCommand));
+  type BaseOutcome = { readonly green: boolean; readonly harness: HarnessVerdict; readonly r: RunResult; readonly replayed?: boolean };
+  const baselineByCanon = new Map<string, BaseOutcome>();
+  const baselinePairs: [string, string][] = [];
+  const baselineDeduper = new BaselineDeduper<BaseOutcome>();
+  const patternDeduper = new BaselineDeduper<boolean>();
   // A command needs its baseline only while one of its scored mutants has no replayable verdict, or when it was asked for.
-  const commands = [...new Set([...vetted.flatMap(({ m, v }, i) => ('status' in v || m.equivalent === true || hits[i] ? [] : [v.test])), ...alsoClean])];
+  const allCommands = [...new Set([...vetted.flatMap(({ m, v }, i) => ('status' in v || m.equivalent === true || hits[i] ? [] : [v.test])), ...alsoClean])];
+  const commands: string[] = [];
+  const scheduledCanon = new Set<string>();
+  for (const cmd of allCommands) {
+    const canon = normalizeBaselineCommand(cmd);
+    baselinePairs.push([cmd, canon]);
+    if (scheduledCanon.has(canon)) continue;
+    scheduledCanon.add(canon);
+    const bKey = baselineKey('baseline', canon, batchTreeDigest, envDigest, day);
+    // Replaying a cached clean baseline is strictly bounded to identical (command, treeDigest, envDigest, day);
+    // --also-clean always executes fresh and cached baselines are never claimed in ledger.clean.runs.
+    const cached = cache !== null && cacheDir !== null && !alsoCleanCanon.has(canon)
+      ? readCachedBaseline(join(cacheDir, `b-${bKey}`))
+      : null;
+    if (cached !== null) {
+      const counts = cached.tests === null ? null : { tests: cached.tests, pass: cached.tests, fail: 0, cancelled: 0, skipped: 0, todo: 0 };
+      baselineByCanon.set(canon, {
+        green: true,
+        harness: { ok: true, reason: 'cached clean baseline (same tree)', counts },
+        r: { status: 0, signal: null, timedOut: false, error: null, out: '', durationMs: 0 },
+        replayed: true,
+      });
+      continue;
+    }
+    commands.push(cmd);
+  }
+  const baseOf = (cmd: string): BaseOutcome | undefined => baselineByCanon.get(normalizeBaselineCommand(cmd));
   const pureCmd = (cmd: string): boolean => vetted.some(({ v }, i) => !('status' in v) && v.test === cmd && schemataMask[i] === true)
     && vetted.every(({ v }, i) => 'status' in v || v.test !== cmd || schemataMask[i] === true);
   const firstOf = (cmd: string): Mutant | undefined => vetted.find(({ v }) => !('status' in v) && v.test === cmd)?.m;
   const queue = startQueue({ baselines: commands.map((cmd) => ({ cmd, pure: pureCmd(cmd) })), pure: schemataMask, cost: commandCost,
     mutants: vetted.map(({ v }, i) => ('status' in v || hits[i] ? null : v.test)) });
-  const baseline = new Map<string, { green: boolean; harness: HarnessVerdict; r: RunResult }>();
   const ran = new Map<number, Result>();
   const killedBy = new Map<number, string | null>();
   const unnamed = new Set<number>(); // judged by the whole command, on disk
-  const greens = new Map<string, Promise<boolean>>();
-  /** Whether a hint-narrowed command is green on an unmutated clone (once per command and run). */
-  const patternGreen = (cmd: string, ms: number): Promise<boolean> => {
-    let p = greens.get(cmd);
-    if (p === undefined) {
+  /** Whether a hint-narrowed command is green on an unmutated copy (deduped by command, tree, env). */
+  const patternGreen = (cmd: string, fullCmd: string, ms: number, inRepo = false): Promise<boolean> => {
+    // If the full command baseline already passed with exactly 1 test, the narrowed pattern runs that exact test.
+    const fullBase = baseOf(fullCmd);
+    if (fullBase?.green === true && fullBase.harness.counts?.tests === 1) return Promise.resolve(true);
+    const pKey = baselineKey('pattern-green', cmd, batchTreeDigest, envDigest, day);
+    if (cache !== null && cacheDir !== null && readCachedBaseline(join(cacheDir, `b-${pKey}`)) !== null) return Promise.resolve(true);
+    return patternDeduper.run(pKey, async () => {
       const gtmp = join(work, `g-${nameOf(cmd)}`);
       mkdirSync(gtmp, { recursive: true });
-      p = inClone((dir) => runCmd(cmd, { cwd: dir, env: { ...env, TMPDIR: gtmp }, timeoutMs: ms }))
-        .then((r) => r.status === 0 && !r.timedOut && !r.error && harnessVerdict(cmd, r.out).ok);
-      greens.set(cmd, p);
-    }
-    return p;
+      const genv = { ...env, TMPDIR: gtmp };
+      const r = inRepo
+        ? await runCmd(cmd, { cwd: repo, env: genv, timeoutMs: ms })
+        : await inClone((dir) => runCmd(cmd, { cwd: dir, env: genv, timeoutMs: ms }));
+      const h = harnessVerdict(cmd, r.out);
+      const ok = r.status === 0 && !r.timedOut && !r.error && h.ok;
+      if (ok && cache !== null && cacheDir !== null) {
+        pending.push([join(cacheDir, `b-${pKey}`), serializeCachedBaseline({ tests: h.counts?.tests ?? null, durationMs: r.durationMs })]);
+      }
+      return ok;
+    });
   };
   await mapBounded(queue, jobs, async (job) => {
     if (job.kind === 'baseline') {
       const m = firstOf(job.cmd);
       const ms = m ? timeoutMs(m) : 300_000; // as long as the prover gives it
-      // Baselines get a private TMPDIR under work too, so a child cache (e.g. gates v2-cache) never leaks into the caller TMPDIR.
-      const btmp = join(work, `b-${nameOf(job.cmd)}`);
-      mkdirSync(btmp, { recursive: true });
-      const benv = { ...env, TMPDIR: btmp };
-      const r = pureCmd(job.cmd)
-        ? await runCmd(job.cmd, { cwd: repo, env: benv, timeoutMs: ms })
-        : await inClone((dir) => runCmd(job.cmd, { cwd: dir, env: benv, timeoutMs: ms }));
-      const harness = harnessVerdict(job.cmd, r.out);
-      baseline.set(job.cmd, { green: r.status === 0 && !r.timedOut && !r.error && harness.ok, harness, r });
+      const canon = normalizeBaselineCommand(job.cmd);
+      const bKey = baselineKey('baseline', canon, batchTreeDigest, envDigest, day);
+      const outcome = await baselineDeduper.run(bKey, async (): Promise<BaseOutcome> => {
+        // Baselines get a private TMPDIR under work too, so a child cache (e.g. gates v2-cache) never leaks into the caller TMPDIR.
+        const btmp = join(work, `b-${nameOf(job.cmd)}`);
+        mkdirSync(btmp, { recursive: true });
+        const benv = { ...env, TMPDIR: btmp };
+        const r = pureCmd(job.cmd)
+          ? await runCmd(job.cmd, { cwd: repo, env: benv, timeoutMs: ms })
+          : await inClone((dir) => runCmd(job.cmd, { cwd: dir, env: benv, timeoutMs: ms }));
+        const harness = harnessVerdict(job.cmd, r.out);
+        const green = r.status === 0 && !r.timedOut && !r.error && harness.ok;
+        if (green && cache !== null && cacheDir !== null) {
+          pending.push([join(cacheDir, `b-${bKey}`), serializeCachedBaseline({ tests: harness.counts?.tests ?? null, durationMs: r.durationMs })]);
+        }
+        return { green, harness, r };
+      });
+      baselineByCanon.set(canon, outcome);
       return;
     }
     const { m, v } = vetted[job.i] ?? { m: undefined, v: undefined };
@@ -429,6 +492,12 @@ try {
     if ('status' in v) { ran.set(job.i, { m, status: v.status, reason: v.reason }); return; }
     const hit = hits[job.i];
     if (hit) { ran.set(job.i, { m, status: hit.status, reason: hit.reason, durationMs: 0 }); return; }
+    // Fail fast: if this command's baseline already finished red, skip mutant work immediately.
+    const knownBase = m.equivalent === true ? undefined : baseOf(v.test);
+    if (knownBase !== undefined && !knownBase.green) {
+      ran.set(job.i, { m, status: 'ERROR', reason: 'baseline not green on the unmutated copy', durationMs: 0 });
+      return;
+    }
     const rel = relative(repo, v.abs);
     const mtmp = join(work, `t-${nameOf(m.id)}`);
     mkdirSync(mtmp, { recursive: true });
@@ -444,7 +513,7 @@ try {
       if (cmd === null) return null;
       const r = await runClone(cmd, true);
       if (classify(r)[0] !== 'KILLED') return null;
-      return (await patternGreen(cmd, timeoutMs(m))) ? r : null;
+      return (await patternGreen(cmd, v.test, timeoutMs(m))) ? r : null;
     };
     if (m.equivalent === true) {
       const eqCmd = String(m.equivalenceTest);
@@ -455,13 +524,29 @@ try {
       return;
     }
     let r: RunResult;
-    if (schemataMask[job.i] === true) {
+    const safety = schemataKinds[job.i] ?? null;
+    if (safety !== null) {
       const patchFile = join(work, `p${job.i}.json`);
       const hitFile = join(work, `h${job.i}.hit`);
       writeFileSync(patchFile, JSON.stringify(buildSchemataPatch(v.abs, v.mutated, hitFile)));
       const childEnv = schemataEnv(mutEnv, patchFile);
-      r = await runCmd(v.test, { cwd: repo, env: childEnv, timeoutMs: timeoutMs(m), stopWhen: failedOnAssertion });
-      if (mode === 'auto' && r.status === 0 && !existsSync(hitFile)) r = await runClone(v.test, true);
+      const runInRam = (cmd: string): Promise<RunResult> =>
+        runCmd(cmd, { cwd: repo, env: childEnv, timeoutMs: timeoutMs(m), stopWhen: failedOnAssertion });
+      const hintedInRam = async (): Promise<RunResult | null> => {
+        const killer = killers[m.id];
+        const cmd = killer === undefined ? null : withKiller(v.test, killer);
+        if (cmd === null) return null;
+        const hr = await runInRam(cmd);
+        if (classify(hr)[0] !== 'KILLED' || !existsSync(hitFile)) return null;
+        return (await patternGreen(cmd, v.test, timeoutMs(m), true)) ? hr : null;
+      };
+      const quick = await hintedInRam();
+      if (quick === null && killers[m.id] !== undefined) unnamed.add(job.i);
+      r = quick === null || checkName(m) ? await runInRam(v.test) : quick;
+      // Fail closed: if the mutated module was never intercepted in RAM, or a read-only-fs mutant survived in RAM,
+      // confirm the verdict on disk in an isolated clone.
+      const missedHook = !existsSync(hitFile);
+      if (mode === 'auto' && (missedHook || (safety === 'read-only-fs' && r.status === 0))) r = await runClone(v.test, true);
     } else {
       const quick = await hinted();
       if (quick === null) unnamed.add(job.i);
@@ -480,7 +565,7 @@ try {
   for (const [i, { m, v }] of vetted.entries()) {
     const got = ran.get(i);
     if (!got) continue;
-    const base = 'status' in v || m.equivalent === true || hits[i] ? undefined : baseline.get(v.test);
+    const base = 'status' in v || m.equivalent === true || hits[i] ? undefined : baseOf(v.test);
     if (base && !base.green) {
       const why = base.r.status === 0 && !base.harness.ok
         ? base.harness.reason
@@ -499,7 +584,9 @@ try {
   }
   if (cache && cacheDir !== null && killedBy.size > 0) pending.push([join(cacheDir, 'killers.json'), `${JSON.stringify(killers, null, 2)}\n`]);
   cacheAllSha = cache?.allSha ?? null;
-  for (const [cmd, b] of baseline) {
+  for (const [cmd, canon] of baselinePairs) {
+    const b = baselineByCanon.get(canon);
+    if (b === undefined || b.replayed === true) continue; // a cached baseline did not execute here, so never claim it as a fresh clean run
     cleanRuns.push({ test: cmd, exit: b.r.status, harnessOk: b.green, tests: b.harness.counts?.tests ?? null,
       durationMs: Math.round(b.r.durationMs), ...(b.green ? {} : { tail: failTail(b.r.out) }) });
   }

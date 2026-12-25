@@ -5,7 +5,7 @@
 // file) is always re-run on disk, so a test that reads the source text instead of importing it is never judged in RAM.
 import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 // ZERO repo imports in this file: importing any repo module before registerHooks() runs would pre-load it into
@@ -31,6 +31,18 @@ const COMPUTED_IMPORT = /\bimport\s*\(\s*(?!['"])|\brequire\(\s*(?!['"])/;
 const NAMED_EDGE = /^\s*(?:import|export)\s+(?!type\b)\{([^}]+)\}\s+from\s*['"]([^'"\n]+)['"]/gm;
 const ANY_EDGE = /\bfrom\s*['"]([^'"\n]+)['"]|\bimport\s*['"]([^'"\n]+)['"]|\bimport\s*\(\s*['"]([^'"\n]+)['"]\s*\)/g;
 const BARREL_STMT = /^\s*export\s+(?:type\s+)?(?:\{[^}]*\}|\*(?:\s+as\s+\w+)?)\s+from\s*['"][^'"\n]+['"]\s*;?\s*$/gm;
+// Any write, directory-walk, or temp-file fs operation disqualifies in-place read-only-fs schemata (fail closed).
+const WRITE_OR_WALK_FS = new RegExp(
+  '\\b(?:writeFile|writeFileSync|appendFile|appendFileSync|mkdir|mkdirSync|mkdtemp|mkdtempSync|'
+  + 'rm|rmSync|rmdir|rmdirSync|unlink|unlinkSync|rename|renameSync|copyFile|copyFileSync|cp|cpSync|'
+  + 'chmod|chmodSync|chown|chownSync|symlink|symlinkSync|link|linkSync|truncate|truncateSync|'
+  + 'createWriteStream|openSync|utimes|utimesSync|writev|makeTmp|'
+  + 'readdir|readdirSync|opendir|opendirSync|glob|globSync)\\b|\\bfs\\.open\\s*\\(',
+);
+const SQLITE_DISK_OPEN = /new\s+DatabaseSync\s*\(\s*(?!['"]:memory:['"])/;
+const DOT_OUT_REF = /['"`][^'"`]*\.out(?:\/|['"`])/;
+const IMPORT_EXPORT_FROM = /(?:^|\n)\s*(?:import|export)\s+[\s\S]*?\bfrom\s*['"][^'"\n]+['"]/g;
+const TARGET_SELF_READ = /\b(?:readFile|readFileSync)\s*\([^)]*(?:import\.meta\.url|import\.meta\.filename)/;
 
 const isFile = (abs: string): boolean => existsSync(abs) && statSync(abs).isFile();
 
@@ -146,10 +158,49 @@ export function testClosure(repo: string, testCmd: string, opts: { readonly full
   return { files: [...read].toSorted(), kind: fs ? 'fs' : 'pure' };
 }
 
+export type SchemataSafety = 'pure' | 'read-only-fs' | 'fs-unsafe' | 'spawn' | 'not-js-ts';
+
+/** Classifies whether `relFile` under `testCmd` is fail-closed safe for in-RAM schemata:
+ *  - 'pure': zero fs/spawn I/O in the static closure.
+ *  - 'read-only-fs': fs/sqlite closure proven not to write, walk directories, reference `.out/`, open on-disk sqlite,
+ *    or read the mutated target file from disk (preventing both live-tree writes and RAM-vs-disk false kills).
+ *  - 'fs-unsafe' | 'spawn' | 'not-js-ts': must run on disk in an isolated clone. */
+export function schemataSafety(repo: string, relFile: string, testCmd: string): SchemataSafety {
+  if (!JS_TS.test(relFile)) return 'not-js-ts';
+  const c = testClosure(repo, testCmd);
+  if (c === null) return 'spawn';
+  if (c.kind === 'pure') return 'pure';
+  const targetRel = relFile.split(sep).join('/');
+  const targetBase = basename(targetRel);
+  for (const file of c.files) {
+    const abs = join(repo, file);
+    if (!isFile(abs)) return 'fs-unsafe';
+    const src = readFileSync(abs, 'utf8');
+    const stripped = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+    const body = stripped.replace(IMPORT_EXPORT_FROM, '');
+    if (WRITE_OR_WALK_FS.test(body) || SQLITE_DISK_OPEN.test(body) || DOT_OUT_REF.test(body)) return 'fs-unsafe';
+    if (FS_IMPORT.test(stripped)) {
+      if (body.includes(targetBase) || body.includes(targetRel)) return 'fs-unsafe';
+      if (file === targetRel && TARGET_SELF_READ.test(body)) return 'fs-unsafe';
+    }
+  }
+  return 'read-only-fs';
+}
+
 /** True when a mutant over `relFile` can safely run in-memory via module.registerHooks: a pure JS/TS unit closure, or
- *  with `allowFs` one that also touches the file system (never one that spawns a process or computes an import). */
-export function canUseSchemata(repo: string, relFile: string, testCmd: string, opts: { readonly allowFs?: boolean } = {}): boolean {
+ *  with `allowFs` one that also touches the file system (never one that spawns a process or computes an import).
+ *  With `{ allowFs: true, failClosed: true }`, fs closures are admitted only when proven read-only and non-target-reading. */
+export function canUseSchemata(
+  repo: string,
+  relFile: string,
+  testCmd: string,
+  opts: { readonly allowFs?: boolean; readonly failClosed?: boolean } = {},
+): boolean {
   if (!JS_TS.test(relFile)) return false;
+  if (opts.allowFs === true && opts.failClosed === true) {
+    const safety = schemataSafety(repo, relFile, testCmd);
+    return safety === 'pure' || safety === 'read-only-fs';
+  }
   const c = testClosure(repo, testCmd);
   return c !== null && (c.kind === 'pure' || opts.allowFs === true);
 }
