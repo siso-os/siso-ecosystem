@@ -242,32 +242,27 @@ fn fabric_loop(m: std.sync.Mutex<Memory>, q: Request, p: std.SharedRwPin, mut w:
     }
 }
 
-/// fabricd <root> <shared file> [rules for secrets, from the root]
-pub fn fabric_main() -> u8 {
-    provide { std.sys.Host, std.tasks.PoolTasks, std.os.Libc, System } {
-        try {
-            let a = std.os.args()
-            if a.len() < 2 || git_elsewhere() { std.sys.Stdio.eprintln("fabricd <root> <shared file> [rules for secrets]"); return 2 }
-            let root = std.sys.Fs.resolve(a[0])?
-            let q = Request { root: root.clone(), secrets: if a.len() > 2 { a[2].clone() } else { "" }, dir: "", own: false, day: "", extra: [], home: std.sys.Env.var("HOME") ?? "" }
-            let map = fabric_map(a[1], true)?
-            defer fabric_unmap(move map)
-            go_to(root)?
-            let p = fabric_pin(map)?
-            defer std.SharedRwPin.release(move p)
-            let m = std.sync.Mutex.new(new_memory())
-            defer drop_memory(std.sync.Mutex.into_inner(move m))
-            // it listens before the first look, so nothing falls in between
-            let w = watch.Watch.open(watch.Config { ignore: [".git", "node_modules"], coalesce_ms: 1, gitignore: false })?
-            defer watch.Watch.close(move w)
-            if w.attach(root) is .None { std.sys.Stdio.eprintln("cannot listen to $root"); return 2 }
-            let f = Fabric { extras: [], last: Key { a: 0, b: 0 }, epoch: p.load_u64_le(FAB_EPOCH) / 2 * 2, settles: 0, kicked: 0, lost: 0, events: 0, broken: 0, heard: 0 }
-            let _ = p.store_u64_le(0, FAB_MAGIC)
-            std.sys.Stdio.eprintln("listening")
-            fabric_loop(m, q, p, mut w, mut f)?
-            0
-        } catch { std.sys.IoError { path, .. } => { std.sys.Stdio.eprintln("the disk said no: $path"); 2 }, Bad { why } => { std.sys.Stdio.eprintln(why); 2 } }
-    }
+/// `fabric <root> <shared file> [rules for secrets, from the root]`, a word of the engine's own program.
+pub fn fabric_word(a: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc, System, std.tasks.Tasks } fails { std.sys.IoError, Bad } {
+    if a.len() < 2 || git_elsewhere() { std.sys.Stdio.eprintln("fabric <root> <shared file> [rules for secrets]"); return 2 }
+    let root = std.sys.Fs.resolve(a[0])?
+    let q = Request { root: root.clone(), secrets: if a.len() > 2 { a[2].clone() } else { "" }, dir: "", own: false, day: "", extra: [], home: std.sys.Env.var("HOME") ?? "" }
+    let map = fabric_map(a[1], true)?
+    defer fabric_unmap(move map)
+    go_to(root)?
+    let p = fabric_pin(map)?
+    defer std.SharedRwPin.release(move p)
+    let m = std.sync.Mutex.new(new_memory())
+    defer drop_memory(std.sync.Mutex.into_inner(move m))
+    // it listens before the first look, so nothing falls in between
+    let w = watch.Watch.open(watch.Config { ignore: [".git", "node_modules"], coalesce_ms: 1, gitignore: false })?
+    defer watch.Watch.close(move w)
+    if w.attach(root) is .None { std.sys.Stdio.eprintln("cannot listen to $root"); return 2 }
+    let f = Fabric { extras: [], last: Key { a: 0, b: 0 }, epoch: p.load_u64_le(FAB_EPOCH) / 2 * 2, settles: 0, kicked: 0, lost: 0, events: 0, broken: 0, heard: 0 }
+    let _ = p.store_u64_le(0, FAB_MAGIC)
+    std.sys.Stdio.eprintln("listening")
+    fabric_loop(m, q, p, mut w, mut f)?
+    0
 }
 
 // ---------- the one who asks ----------

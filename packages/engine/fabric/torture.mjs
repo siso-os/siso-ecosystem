@@ -16,7 +16,7 @@ const middle = (l) => { const s = [...l].sort((a, b) => a - b); return s.length 
 const worst = (l, q = 1) => { const s = [...l].sort((a, b) => a - b); return s.length ? s[Math.min(s.length - 1, Math.ceil(s.length * q) - 1)] : NaN; };
 const git = (...a) => execFileSync('git', ['-C', tree, ...a], { encoding: 'utf8' });
 
-const daemon = spawn(fabricd, [tree, shared, RULES], { stdio: ['ignore', 'ignore', 'pipe'] });
+const daemon = spawn(fabricd, ['fabric', tree, shared, RULES], { stdio: ['ignore', 'ignore', 'pipe'] });
 let log = '';
 daemon.stderr.on('data', (d) => { log += d; });
 daemon.on('exit', (code, signal) => { log += `fabricd ended: ${code} ${signal}\n`; });
