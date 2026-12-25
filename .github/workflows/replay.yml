@@ -33,7 +33,7 @@ jobs:
       with:
         persist-credentials: false
         fetch-depth: 0
-        ref: 804487aa8bea144b4af92d722bf083191eabec71
+        ref: 2ff2a85c27c75c828e04bd10c8bae0835715854c
     - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
       with:
         node-version: 24.22.3
@@ -226,10 +226,13 @@ jobs:
         key: "${{ steps.tools_cache.outputs.cache-primary-key }}"
     - if: steps.nm_cache.outputs.cache-hit != 'true'
       run: npm ci --ignore-scripts && npm rebuild @ast-grep/cli
-    - run: npm run test:cold -- --shard ${{ matrix.shard }} --greens .siso/greens/tests-${{ strategy.job-index }}.json
-    - if: always()
-      run: |
-        mkdir $RUNNER_TEMP/zz
-        for f in zz-tree.mjs zz-trace.mjs; do git show ${{ github.sha }}:$f > $RUNNER_TEMP/zz/$f; done
-        git status --short | head
-        node $RUNNER_TEMP/zz/zz-tree.mjs ${{ matrix.shard }}
+    - run: |-
+        set +e
+        TZ=UTC node bin/siso-test.ts --mode=cached --trace=on --isolation=process --shard ${{ matrix.shard }} --json > traced.json; echo "exit $?"
+        node -e 'const r=JSON.parse(require("fs").readFileSync("traced.json","utf8"));console.log(JSON.stringify([r.trace,r.counts,r.wallMs]));for(const f of r.files)if(f.status!=="pass")console.log(f.file,f.status,String(f.reason).slice(0,200))'
+        mkdir -p up && cp traced.json up/ && cp -r .out/test-cache/entries up/entries; ls up/entries | wc -l
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      with:
+        name: traced-${{ strategy.job-index }}
+        path: up/
+        retention-days: 1
