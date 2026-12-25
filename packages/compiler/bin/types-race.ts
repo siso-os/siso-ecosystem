@@ -27,6 +27,10 @@ const { values: args, positionals: [mode, repo] } = parseArgs({
 });
 const { referee, others, next } = await checkers(args.bloody);
 const QUIET = ['--noEmit', '--pretty', 'false'];
+/** What a user of this package waits for: Node, the planted mistake and the checker, all of it. */
+const ours: Checker = {
+  name: 'fastTypecheck', exe: process.execPath, args: [fileURLToPath(new URL('fast-typecheck.ts', import.meta.url)), '-p', 'tsconfig.json'],
+};
 const work = mkdtempSync(join(tmpdir(), 'types-race-'));
 
 interface Difference { readonly at: string; readonly how: Agreement; readonly as: string; readonly codes: string; readonly lines: string }
@@ -136,22 +140,22 @@ async function parity(title: string, paths: readonly string[], from: string): Pr
 
 interface Took { readonly wall: number[]; readonly cpu: number[]; readonly rss: number[] }
 /** One run, with the kernel's own count of its processor time and memory (GNU time). */
-function clocked(checker: Checker, argv: readonly string[], cwd: string, took: Took): number | null {
+function clocked(checker: Checker, argv: readonly string[], cwd: string, took: Took): string {
   const note = join(work, 'time');
   const start = performance.now();
-  const under = ['-q', '-f', '%U %S %M', '-o', note, checker.exe, ...argv, ...checker.args];
+  const under = ['-q', '-f', '%U %S %M', '-o', note, checker.exe, ...(checker === ours ? [] : argv), ...checker.args];
   const ran = spawnSync('/usr/bin/time', under, { cwd, encoding: 'utf8', maxBuffer: 1 << 28 });
   took.wall.push(performance.now() - start);
   const [user = 0, system = 0, kb = 0] = readFileSync(note, 'utf8').trim().split(' ').map(Number);
   took.cpu.push((user + system) * 1000);
   took.rss.push(kb / 1024);
-  return ran.status;
+  return [ran.status, .../checked by .*/.exec(ran.stderr) ?? []].join(' ');
 }
 
-function race(title: string, argv: readonly string[], cwd: string, rounds: number): void {
-  const all = [referee, ...others];
+function race(title: string, argv: readonly string[], cwd: string, rounds: number, more: readonly Checker[] = []): void {
+  const all = [referee, ...others, ...more];
   const took = new Map<Checker, Took>(all.map((checker) => [checker, { wall: [], cpu: [], rss: [] }]));
-  const codes = new Map<string, Set<number | null>>();
+  const codes = new Map<string, Set<string>>();
   // One round nobody counts, so that everybody finds the files in memory. Then each goes first as often as the others.
   for (let round = 0; round <= rounds; round += 1) {
     const from = round % all.length;
@@ -208,7 +212,7 @@ try {
       await parity(`TypeScript's own cases, part ${shard} of ${of}`, paths, cases);
     }
   } else if (mode === 'repo' && repo !== undefined) {
-    race(`the whole of ${basename(repo)}`, [...QUIET, '-p', 'tsconfig.json'], repo, Number(args.rounds));
+    race(`the whole of ${basename(repo)}`, [...QUIET, '-p', 'tsconfig.json'], repo, Number(args.rounds), [ours]);
     const small = join(work, 'small');
     write(small, [{ path: 'a.ts', text: 'export const a: number = 1;\n' }]);
     race('one file of one line', [...QUIET, '--strict', 'a.ts'], small, Number(args.rounds));

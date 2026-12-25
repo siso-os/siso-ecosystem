@@ -1,8 +1,8 @@
 # The proof behind packages/compiler: every number in its README comes from a run of this file, on machines nothing else is using.
 name: compiler-bench
 on:
-  push:
-    branches: ['feat/w3a-compiler-brc-tsrs-1225']
+  pull_request:
+    paths: ['packages/compiler/**', '.github/workflows/compiler-bench.yml']
   workflow_dispatch:
 permissions:
   contents: read
