@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -18,6 +18,7 @@ test('clear: a folder that this run was given, once, with what is shut in it', (
   assert.equal(realpathSync(dir), dir);
   mkdirSync(join(shut, 'deep'), { recursive: true, mode: 0o700 });
   writeFileSync(join(shut, 'deep/f'), 'x', { mode: 0 });
+  chmodSync(shut, 0);
   clear(dir);
   assert.equal(existsSync(dir), false);
   mkdirSync(dir);

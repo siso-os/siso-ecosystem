@@ -382,21 +382,17 @@ const CASES: Readonly<Record<string, Check>> = {
   },
   'a lane that is dropped ends its tool': async (l, b) => {
     writeFileSync(b.tool, `#!/bin/sh\necho $$ > "${b.root}/pid"\nexec sleep 30\n`);
-    const at = join(b.root, 'pid'), said = l.ask(0).then((r) => r.word), late = new AbortController();
+    const at = join(b.root, 'pid'), said = l.ask(0).then((r) => r.word);
+    // No timer here keeps the race alive: the one that lost just ends with it.
     const starts = async (): Promise<string> => {
-      while (!late.signal.aborted && !existsSync(at)) await wait(5);
+      while (!existsSync(at)) await wait(5, '', { ref: false });
       return '';
     };
     const word = await Promise.race([said, starts()]);
-    if (word !== '') {
-      late.abort();
-      throw new Error(`it said ${word}, and there was no tool`);
-    }
-    await wait(50);
+    if (word !== '') throw new Error(`it said ${word}, and there was no tool`);
     l.tell('drop', 0);
-    const last = await Promise.race([said, wait(5000, 'nothing for 5 s', { signal: late.signal })]),
+    const last = await Promise.race([said, wait(5000, 'nothing for 5 s', { ref: false })]),
       pid = Number(readFileSync(at, 'utf8'));
-    late.abort();
     if (pid <= 1) throw new Error('the tool did not say who it is');
     let runs = true;
     try {
@@ -432,7 +428,7 @@ const CASES: Readonly<Record<string, Check>> = {
 async function cases(bin: string, saves: number, quiet = false): Promise<string[]> {
   const failed: string[] = [],
     go = (): boolean => !quiet || failed.length === 0;
-  const each = mapBounded(Object.entries(CASES), quiet ? 8 : 32, async ([name, check]) => {
+  await mapBounded(Object.entries(CASES), 16, async ([name, check]) => {
     if (!go()) return;
     const b = box(),
       l = live(b.tool, [b.root], bin),
@@ -457,7 +453,6 @@ async function cases(bin: string, saves: number, quiet = false): Promise<string[
     l.quit();
     clear(b.top);
   });
-  if (quiet) await each;
   if (!go()) return failed;
   // Two worktrees of one repo: the same path with other bytes, in a folder whose own name a rule could match.
   const b = box('core/tree'),
@@ -493,7 +488,6 @@ async function cases(bin: string, saves: number, quiet = false): Promise<string[
   }
   l.quit();
   clear(b.top);
-  await each;
   return failed;
 }
 
@@ -788,7 +782,7 @@ async function random(trees: readonly string[], seed: number, edits: number): Pr
       judged.push(r.judged);
     }
     const apart = ok ? '' : ` | ${r.text.slice(0, 200)}; cold ${nth(want, t).join(' ').slice(0, 200)}`;
-    if (!ok || edits < 50 || n % 10 === 0) say(`${ok ? 'ok   ' : 'WRONG'} ${String(n)} tree ${String(t)} ${kind} ${f}: ${words(r)}${apart}`);
+    say(`${ok ? 'ok   ' : 'WRONG'} ${String(n)} tree ${String(t)} ${kind} ${f}: ${words(r)}${apart}`);
   }
   const mid = (a: readonly number[]): number => a.toSorted((x, y) => x - y)[a.length >> 1] ?? 0;
   const spent = l.cpu() - start;
