@@ -1,0 +1,14 @@
+id: scar-029-in-place-log-truncation
+valid:
+  - "truncateSync(join(root, 'app/generated/big'), 2 ** 31);"
+  - "truncateSync('data.bin', 0);"
+  - "execSync('mv daemon.log daemon.log.1 && kill -USR1 $pid');"
+  - "execSync('echo line >> daemon.log');"
+  - "const msg = 'count > 0 in daemon.log';"
+invalid:
+  - "truncateSync('daemon.log', 0);"
+  - "fs.truncateSync(dir + '/worker.log', 0);"
+  - "fs.truncate('/var/log/server.log', 0, cb);"
+  - "execSync('truncate -s 0 daemon.log');"
+  - "execSync(': > worker.log');"
+  - "execSync('echo ok; > server.log');"

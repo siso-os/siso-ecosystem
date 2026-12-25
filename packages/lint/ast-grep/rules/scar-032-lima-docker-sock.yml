@@ -1,0 +1,36 @@
+id: scar-032-lima-docker-sock
+language: typescript
+severity: error
+message: "Hardcoded Lima docker.sock path or unguarded limactl invocation breaks after native Apple Silicon cutover."
+note: "SCAR-032. Fix: route host daemon commands through a single native/Docker adapter (box.sh/box_native or env-exec) instead of hardcoding lima/<vm>/sock/docker.sock or invoking limactl directly."
+# packages/vaccines/host-scars.ts holds the SCAR-032 regex and brokenFixture string intentionally.
+ignores:
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - "**/*.spec.ts"
+  - "**/fixtures/**"
+  - "**/vaccines/host-scars.ts"
+rule:
+  any:
+    - all:
+        - any:
+            - kind: string
+            - kind: template_string
+        - regex: "lima/[^/\\s'\"`]+/sock/docker\\.sock"
+    - pattern: spawn('limactl', $$$ARGS)
+    - pattern: spawnSync('limactl', $$$ARGS)
+    - pattern: execFile('limactl', $$$ARGS)
+    - pattern: execFileSync('limactl', $$$ARGS)
+    - all:
+        - any:
+            - pattern: exec($CMD)
+            - pattern: execSync($CMD)
+            - pattern: exec($CMD, $$$O)
+            - pattern: execSync($CMD, $$$O)
+        - has:
+            field: arguments
+            has:
+              any:
+                - kind: string
+                - kind: template_string
+              regex: "^['\"`]\\s*limactl\\b"

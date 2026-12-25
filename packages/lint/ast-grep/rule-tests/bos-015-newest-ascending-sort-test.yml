@@ -1,0 +1,13 @@
+id: bos-015-newest-ascending-sort
+valid:
+  - "const newest = polls.toSorted((a, b) => b.timestamp - a.timestamp)[0];"
+  - "const latest = items.toSorted((a, b) => a.createdAt - b.createdAt).at(-1);"
+  - "const oldest = polls.toSorted((a, b) => a.timestamp - b.timestamp)[0];"
+  - "const earliest = builds.toSorted((a, b) => b.seq - a.seq).at(-1);"
+  - "const sorted = polls.toSorted((a, b) => a.timestamp - b.timestamp)[0];"
+invalid:
+  - "const newest = polls.toSorted((a, b) => a.timestamp - b.timestamp)[0];"
+  - "const latest = items.toSorted((a, b) => a.createdAt - b.createdAt).at(0);"
+  - "const mostRecentEvent = events.sort((a, b) => a.ts - b.ts)[0];"
+  - "const oldest = polls.toSorted((a, b) => b.timestamp - a.timestamp)[0];"
+  - "const earliestBuild = builds.toSorted((a, b) => b.seq - a.seq).at(0);"

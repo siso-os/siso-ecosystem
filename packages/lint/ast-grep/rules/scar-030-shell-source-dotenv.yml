@@ -1,0 +1,18 @@
+id: scar-030-shell-source-dotenv
+language: typescript
+severity: error
+message: "Shell-sourcing a .env file fails on unquoted spaces and evaluates arbitrary shell tokens."
+note: "SCAR-030. Fix: load .env through a non-eval parser (node --env-file=app.env or env-exec --env-file app.env) instead of source/. in a shell string."
+# packages/vaccines/host-scars.ts holds the SCAR-030 brokenFixture string intentionally.
+ignores:
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - "**/*.spec.ts"
+  - "**/fixtures/**"
+  - "**/vaccines/host-scars.ts"
+rule:
+  all:
+    - any:
+        - kind: string
+        - kind: template_string
+    - regex: "(?:^|['\"`;|&]\\s*)(?:source|\\.)\\s+['\"]?[^\\s'\"`;|&]*\\.env\\b"

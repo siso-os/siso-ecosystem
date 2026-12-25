@@ -1,0 +1,26 @@
+id: scar-030-shell-source-dotenv
+snapshots:
+  execSync('. /etc/service.env && exec node app.js');:
+    labels:
+    - source: "'. /etc/service.env && exec node app.js'"
+      style: primary
+      start: 9
+      end: 49
+  execSync('set -a; source ./prod.env; set +a');:
+    labels:
+    - source: "'set -a; source ./prod.env; set +a'"
+      style: primary
+      start: 9
+      end: 44
+  execSync('source ./prod.env');:
+    labels:
+    - source: "'source ./prod.env'"
+      style: primary
+      start: 9
+      end: 28
+  "spawn('sh', ['-c', 'source .env.local && node server.js']);":
+    labels:
+    - source: "'source .env.local && node server.js'"
+      style: primary
+      start: 19
+      end: 56

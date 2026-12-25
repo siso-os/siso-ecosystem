@@ -1,0 +1,13 @@
+id: scar-032-lima-docker-sock
+valid:
+  - "const carriers = new Set(['docker', 'podman', 'limactl']);"
+  - "const cmd = 'if box_native; then box_api app.ts; else docker exec app node app.ts; fi';"
+  - "const sock = '/var/run/docker.sock';"
+  - "const note = 'removed legacy lima vm';"
+invalid:
+  - "const sock = 'unix:///home/u/.lima/example-vm/sock/docker.sock';"
+  - "const env = { DOCKER_HOST: 'unix://$HOME/.lima/example-vm/sock/docker.sock' };"
+  - "spawn('limactl', ['list']);"
+  - "spawnSync('limactl', ['shell', 'example-vm']);"
+  - "execFileSync('limactl', ['start', 'example-vm']);"
+  - "execSync('limactl list');"

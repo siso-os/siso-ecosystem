@@ -1,0 +1,46 @@
+id: scar-032-lima-docker-sock
+snapshots:
+  "const env = { DOCKER_HOST: 'unix://$HOME/.lima/example-vm/sock/docker.sock' };":
+    labels:
+    - source: "'unix://$HOME/.lima/example-vm/sock/docker.sock'"
+      style: primary
+      start: 27
+      end: 75
+  "const sock = 'unix:///home/u/.lima/example-vm/sock/docker.sock';":
+    labels:
+    - source: "'unix:///home/u/.lima/example-vm/sock/docker.sock'"
+      style: primary
+      start: 13
+      end: 63
+  "execFileSync('limactl', ['start', 'example-vm']);":
+    labels:
+    - source: execFileSync('limactl', ['start', 'example-vm'])
+      style: primary
+      start: 0
+      end: 48
+  execSync('limactl list');:
+    labels:
+    - source: execSync('limactl list')
+      style: primary
+      start: 0
+      end: 24
+    - source: "'limactl list'"
+      style: secondary
+      start: 9
+      end: 23
+    - source: "'limactl list'"
+      style: secondary
+      start: 9
+      end: 23
+  "spawn('limactl', ['list']);":
+    labels:
+    - source: spawn('limactl', ['list'])
+      style: primary
+      start: 0
+      end: 26
+  "spawnSync('limactl', ['shell', 'example-vm']);":
+    labels:
+    - source: spawnSync('limactl', ['shell', 'example-vm'])
+      style: primary
+      start: 0
+      end: 45

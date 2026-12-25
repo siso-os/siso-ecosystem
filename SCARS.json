@@ -158,6 +158,7 @@
     {
       "id": "BOS-015",
       "title": "Newest poll, strict schema, fresh briefing and two link gates",
+      "astGrepRule": "bos-015-newest-ascending-sort",
       "machineGuard": "packages/vaccines/business.test.ts",
       "safeToDeleteWhen": "A mandatory platform control enforces this invariant and rejects the same broken fixture.",
       "plant": {
@@ -180,6 +181,7 @@
     {
       "id": "BOS-017",
       "title": "One writer per external field and no sheet-wide clears",
+      "astGrepRule": "bos-017-sheet-wide-clear",
       "machineGuard": "packages/vaccines/business.test.ts",
       "safeToDeleteWhen": "A mandatory platform control enforces this invariant and rejects the same broken fixture.",
       "plant": {
@@ -354,6 +356,7 @@
     {
       "id": "SCAR-029",
       "title": "In-place truncation of non-O_APPEND daemon logs creating multi-GB sparse null holes that hang stops",
+      "astGrepRule": "scar-029-in-place-log-truncation",
       "machineGuard": "packages/vaccines/host-scars.test.ts",
       "safeToDeleteWhen": "All daemon log rotation uses atomic rename+reopen or O_APPEND-enforced log pipes.",
       "plant": {
@@ -365,6 +368,7 @@
     {
       "id": "SCAR-030",
       "title": "Shell-sourcing Docker-style .env files failing on unquoted spaces and evaluating tokens",
+      "astGrepRule": "scar-030-shell-source-dotenv",
       "machineGuard": "packages/vaccines/host-scars.test.ts",
       "safeToDeleteWhen": "Every native service launcher parses .env via a non-eval env-exec loader or node --env-file.",
       "plant": {
@@ -388,6 +392,7 @@
       "id": "SCAR-032",
       "date": "2026-12-13",
       "title": "Native cutover leaving orphaned LaunchAgents and helper scripts polling deleted Lima docker.sock",
+      "astGrepRule": "scar-032-lima-docker-sock",
       "machineGuard": "packages/vaccines/host-scars.test.ts",
       "safeToDeleteWhen": "All host daemons route through a single native/Docker adapter (box.sh/env-exec) verified by unit tests.",
       "plant": {

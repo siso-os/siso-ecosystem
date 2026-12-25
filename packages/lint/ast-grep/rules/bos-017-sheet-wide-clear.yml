@@ -1,0 +1,12 @@
+id: bos-017-sheet-wide-clear
+language: typescript
+severity: error
+message: "Sheet-wide clear (.values.clear / .values.batchClear) wipes columns owned by other writers."
+note: "BOS-017. Fix: enforce one writer per external field and perform targeted updates (values.update / values.batchUpdate) instead of sheet-wide clears."
+rule:
+  any:
+    - all:
+        - pattern: $OBJ.values.clear($$$ARGS)
+        - not:
+            pattern: $OBJ.values.clear()
+    - pattern: $OBJ.values.batchClear($$$ARGS)
