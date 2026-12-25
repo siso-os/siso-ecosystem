@@ -115,50 +115,55 @@ async function judgeCheck(bin: string, say: Say): Promise<boolean> {
 }
 
 /**
- * An answer that was made before the question, and then the tree is another one. Before every change the old answer lies ready, so a
- * server that gives it without looking is caught at the first change. The last ones are changes the server cannot have heard of.
+ * An answer that was made before the question, and then the tree is another one. Before every change the old answer lies ready. Each
+ * change is asked about at once, and once more after it grew old while the server stood still: then nothing was heard of it, its stamps
+ * are as good as any, and only the name of the tree tells the two apart.
  */
 async function judgeReady(bin: string, say: Say): Promise<boolean> {
   const top = mkdtempSync('/tmp/sl-'), a = join(top, 'a'), words = join(top, 'words.toml'), check = ['check', a, `--secrets=${words}`, '--time'];
-  const server = await serve(bin, join(top, 's'));
+  const server = await serve(bin, join(top, 's')), lies = (r: Said): boolean => /^(?:ok|compare) ready /.test(r.err);
   let ok = true;
-  const after = (name: string, change: () => void): void => {
+  const after = (name: string, old: boolean, change: () => void): void => {
     // asking again and again is what makes it ready, as soon as the last save is old enough to be told from another
-    let old = server.ask(check);
-    for (let i = 0; i < 5000 && !/^(?:ok|compare) ready /.test(old.err); i++) old = server.ask(check);
-    const lay = /^(?:ok|compare) ready /.test(old.err);
+    let before = server.ask(check);
+    for (let i = 0; i < 5000 && !lies(before); i++) before = server.ask(check);
+    if (old) server.signal('SIGSTOP');
     change();
+    if (old) {
+      const mark = join(top, 'mark'), now = join(top, 'now'), born = (p: string): number => { writeFileSync(p, ''); return statSync(p).ctimeMs; };
+      for (const from = born(mark); born(now) < from + 100;);
+      server.signal('SIGCONT');
+    }
     const kept = server.ask(check), zero = spawnSync(bin, ['check', `--secrets=${words}`], { cwd: a, encoding: 'utf8', timeout: 60_000, maxBuffer: 1 << 28 });
-    const right = kept.code === zero.status && kept.out === zero.stdout && kept.code !== 2, moved = zero.stdout !== old.out;
-    const why = right ? (lay ? 'the plant did nothing, or no server answered' : 'no answer lay ready') : 'an answer from before the change';
-    const good = right && lay && moved && /^(?:ok|compare) /.test(kept.err);
-    say(good ? `ok    ready, then ${name}` : `WRONG ready, then ${name}: ${why}; exit ${String(kept.code)} and ${String(zero.status)}\n${kept.err.slice(0, 400)}`);
+    const right = kept.code === zero.status && kept.out === zero.stdout && kept.code !== 2, moved = zero.stdout !== before.out;
+    const why = right ? (lies(before) ? 'the plant did nothing, or no server answered' : 'no answer lay ready') : 'an answer from before the change';
+    const good = right && lies(before) && moved && /^(?:ok|compare) /.test(kept.err), what = `ready, then ${name}${old ? ', long ago' : ''}`;
+    say(good ? `ok    ${what}` : `WRONG ${what}: ${why}; exit ${String(kept.code)} and ${String(zero.status)}\n${kept.err.slice(0, 400)}`);
     ok &&= good;
   };
   try {
     copy(a);
     const at = join(a, 'packages/contract/brand.ts'), text = readFileSync(at, 'utf8'), more = join(a, 'packages/contract/more.ts');
     const plant = 'try { x(); } catch {}', blank = ' '.repeat(plant.length), rules = readFileSync(join(HERE, 'gitleaks.toml'), 'utf8');
-    writeFileSync(words, rules);
-    writeFileSync(at, `${blank}\n${text}`);
-    after('a save', () => { writeFileSync(at, `${plant}\n${text}`); });
-    after('the same size with the old time put back', () => {
-      const { atime, mtime } = statSync(at);
-      writeFileSync(at, `${blank}\n${text}`);
-      utimesSync(at, atime, mtime);
-    });
-    after('a new file', () => { writeFileSync(more, `${plant}\n`); });
-    after('a new name', () => { renameSync(more, join(a, 'packages/contract/moved.ts')); });
-    after('a file gone', () => { rmSync(join(a, 'packages/contract/moved.ts')); });
-    after('a rule outside the checkout, which nobody listens to', () => {
-      writeFileSync(words, `${rules}\n[[rules]]\nid = "judge-word"\ndescription = "a word"\nregex = '''(judge-planted-word)'''\nkeywords = ["judge-planted-word"]\n`);
+    const word = `${rules}\n[[rules]]\nid = "judge-word"\ndescription = "a word"\nregex = '''(judge-planted-word)'''\nkeywords = ["judge-planted-word"]\n`;
+    for (const old of [false, true]) {
+      writeFileSync(words, rules);
       writeFileSync(more, '// judge-planted-word\n');
-    });
-    after('more saves than the queue holds while the server stood still, and then one', () => {
-      server.signal('SIGSTOP');
+      writeFileSync(at, `${blank}\n${text}`);
+      after('a save', old, () => { writeFileSync(at, `${plant}\n${text}`); });
+      after('the same size with the old time put back', old, () => {
+        const { atime, mtime } = statSync(at);
+        writeFileSync(at, `${blank}\n${text}`);
+        utimesSync(at, atime, mtime);
+      });
+      after('a rule outside the checkout, which nobody listens to', old, () => { writeFileSync(words, word); });
+      after('a new name', old, () => { renameSync(more, join(a, 'packages/contract/moved.ts')); });
+      after('a file gone', old, () => { rmSync(join(a, 'packages/contract/moved.ts')); });
+      after('a new file', old, () => { writeFileSync(more, `${plant}\n`); });
+    }
+    after('a save after more of them than the queue holds', true, () => {
       for (let i = 0; i < 9000; i++) { const f = join(a, 'packages', `crowd-${i}`); writeFileSync(f, 'x'); rmSync(f); }
       writeFileSync(at, `${plant}\n${text}`);
-      server.signal('SIGCONT');
     });
     const heard = server.ask(['status']).out, lost = Number(/(\d+) queues lost/.exec(heard)?.[1] ?? 0);
     if (process.platform === 'linux' && lost === 0) { ok = false; say(`WRONG the queue was not lost: ${heard}`); }
