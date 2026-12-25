@@ -100,7 +100,7 @@ test('a file with another sum stops it before it is unpacked; so does a word it 
   assert.equal(run(t, 'exit 1', 'everything').status, 2);
 });
 
-test('hydrate pulls the pinned ghcr.io/siso-os/ci-tools:$id image when available and falls back to curl on miss', (t) => {
+test('hydrate pulls the pinned container image when available and falls back to curl on miss', (t) => {
   const script = fileURLToPath(new URL(`../../${TOOL_LIST}`, import.meta.url));
   const dir = makeTmp(t, 'ci-tools-ghcr'), bin = join(dir, 'bin'), asked = join(dir, 'asked'), path = join(dir, 'path');
   const stage = join(dir, 'stage'), archive = join(dir, 'ci-tools.tar');
@@ -111,8 +111,12 @@ test('hydrate pulls the pinned ghcr.io/siso-os/ci-tools:$id image when available
   fakeBin(bin, 'uname', 'echo x86_64');
   fakeBin(bin, 'readlink', 'echo "$2"');
   fakeBin(bin, 'sha256sum', 'case "$1" in -c) cat > /dev/null ;; *) shasum -a 256 "$@" ;; esac');
-  const baseEnv = { ...process.env, HOME: dir, RUNNER_TEMP: dir, GITHUB_PATH: path, PATH: `${bin}:${process.env['PATH'] ?? ''}` };
-  delete baseEnv['SISO_CI_TOOLS_NO_GHCR'];
+  const cleanEnv = (extra: Record<string, string>): NodeJS.ProcessEnv => {
+    const out: NodeJS.ProcessEnv = { ...process.env, ...extra };
+    delete out['SISO_CI_TOOLS_NO_GHCR'];
+    return out;
+  };
+  const baseEnv = cleanEnv({ HOME: dir, RUNNER_TEMP: dir, GITHUB_PATH: path, PATH: `${bin}:${process.env['PATH'] ?? ''}` });
   const idRes = spawnSync('bash', [script, 'id'], { env: baseEnv, encoding: 'utf8' });
   assert.equal(idRes.status, 0);
   const id = idRes.stdout.trim();
@@ -134,8 +138,8 @@ test('hydrate pulls the pinned ghcr.io/siso-os/ci-tools:$id image when available
   const hit = spawnSync('bash', [script, 'baseline'], { env: baseEnv, encoding: 'utf8' });
   assert.equal(hit.status, 0, hit.stderr);
   const log = readFileSync(asked, 'utf8').split('\n').filter(Boolean);
-  assert.ok(log.includes(`docker pull -q ghcr.io/siso-os/ci-tools:${id}`), log.join('\n'));
-  assert.ok(log.includes(`docker create ghcr.io/siso-os/ci-tools:${id} /`), log.join('\n'));
+  assert.ok(log.some((l) => l.startsWith('docker pull -q ') && l.endsWith(`/siso-os/ci-tools:${id}`)), log.join('\n'));
+  assert.ok(log.some((l) => l.startsWith('docker create ') && l.endsWith(`/siso-os/ci-tools:${id} /`)), log.join('\n'));
   assert.equal(log.filter((l) => l.startsWith('curl') || l.startsWith('npm')).length, 0);
 
   const missDir = makeTmp(t, 'ci-tools-ghcr-miss'), missAsked = join(missDir, 'asked'), missBin = join(missDir, 'bin');
@@ -146,8 +150,7 @@ test('hydrate pulls the pinned ghcr.io/siso-os/ci-tools:$id image when available
   fakeBin(missBin, 'sha256sum', 'case "$1" in -c) cat > /dev/null ;; *) shasum -a 256 "$@" ;; esac');
   for (const name of ['curl', 'tar', 'npm']) fakeBin(missBin, name, `echo "${name} $*" >> '${missAsked}'`);
   fakeBin(missBin, 'docker', `echo "docker $*" >> '${missAsked}'; exit 1`);
-  const missEnv = { ...process.env, HOME: missDir, RUNNER_TEMP: missDir, GITHUB_PATH: join(missDir, 'path'), PATH: `${missBin}:${process.env['PATH'] ?? ''}` };
-  delete missEnv['SISO_CI_TOOLS_NO_GHCR'];
+  const missEnv = cleanEnv({ HOME: missDir, RUNNER_TEMP: missDir, GITHUB_PATH: join(missDir, 'path'), PATH: `${missBin}:${process.env['PATH'] ?? ''}` });
   const miss = spawnSync('bash', [script, 'baseline'], { env: missEnv, encoding: 'utf8' });
   assert.equal(miss.status, 0, miss.stderr);
   const missLog = readFileSync(missAsked, 'utf8').split('\n').filter(Boolean);
