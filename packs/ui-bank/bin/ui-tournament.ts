@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { isList, isRecord, parseJson } from "../packages/contract/index.ts";
 import { compileScreenToHtml, parseDataset, parseEdg, parseScreenSpec } from "../packages/compiler/index.ts";
 import { compileDna, isLookId, isPresetId, lookSpec, parseBrandDna, presetSpec } from "../packages/dna/index.ts";
-import { cull, renderRound, scoreRuns, swiss, THEMES, validateCalibration, variants, VIEWPORTS } from "../packages/crucible/index.ts";
+import { cull, renderRound, scoreRuns, shareRuns, swiss, THEMES, validateCalibration, variants, VIEWPORTS } from "../packages/crucible/index.ts";
 import { runPages } from "./run-crucible.ts";
 
 const [app, screen, votes, pairs] = process.argv.slice(2);
@@ -40,9 +40,7 @@ for (const { id, brand } of candidates) {
   writeFileSync(join(dir, id + ".html"), html);
 }
 // 300 page loads, shared by four Chromes. Only measured geometry is scored, so the order never changes the result.
-const lane = (n: number) =>
-  runPages(dir, candidates.filter((_v, i) => i % 4 === n).map((v) => v.id + ".html"), join(out, "proof", String(n + 1)));
-const runs = (await Promise.all([lane(0), lane(1), lane(2), lane(3)])).flatMap((o) => o.runs);
+const runs = await shareRuns(candidates.map((v) => v.id + ".html"), 4, (share, lane) => runPages(dir, share, join(out, "proof", String(lane))));
 const eligible = candidates.flatMap((v) => {
   const results = runs.filter((r) => r.page === v.id + ".html");
   const score = results.length === VIEWPORTS.length * THEMES.length ? scoreRuns(results) : null;

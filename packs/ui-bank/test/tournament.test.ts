@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cull, renderRound, scoreRuns, swiss, validateCalibration, variants } from "../packages/crucible/index.ts";
+import { cull, renderRound, scoreRuns, shareRuns, swiss, validateCalibration, variants } from "../packages/crucible/index.ts";
 import type { JudgedRun } from "../packages/crucible/index.ts";
 import { compileDna, presetSpec } from "../packages/dna/index.ts";
 
@@ -83,4 +83,16 @@ test("Cold Living exposes a single checked view, sandboxes content and hides var
   assert.doesNotMatch(html, /alpha|beta|<script>/);
   assert.match(html, /input:checked\+label\+iframe/);
   assert.throws(() => renderRound([["a", "b"]], {}));
+});
+
+test("shareRuns runs every page once, spread over the lanes in turn, and keeps every lane's runs", async () => {
+  const pages = ["a", "b", "c", "d", "e", "f", "g"];
+  const asked: [number, string[]][] = [];
+  const runs = await shareRuns(pages, 4, async (share, lane) => {
+    asked.push([lane, share]);
+    return { runs: share.map((p) => `${lane}:${p}`) };
+  });
+  assert.deepEqual(asked.toSorted((x, y) => x[0] - y[0]), [[1, ["a", "e"]], [2, ["b", "f"]], [3, ["c", "g"]], [4, ["d"]]]);
+  assert.deepEqual(runs, ["1:a", "1:e", "2:b", "2:f", "3:c", "3:g", "4:d"]);
+  assert.deepEqual(await shareRuns([], 2, async (share) => ({ runs: share })), []);
 });
