@@ -244,6 +244,8 @@ export interface RunResult {
   readonly most?: Crowd
   /** Ended by its ceiling, or by the limit on memory. */
   readonly over?: Over | null
+  /** Nothing ended it: only its words say that memory ran out, which a machine that is full makes a run say too. */
+  readonly byWords?: boolean
 }
 
 /** Lines of the first `error:` value in a TAP report, up to the key after it: at most 15, of 300 characters each. */
@@ -255,7 +257,8 @@ export function errorBlock(tap: string): string {
   return lines.slice(at, end < 0 ? undefined : end).slice(0, 15).map((l) => l.slice(0, 300)).join('\n')
 }
 
-/** A red test may still write why it is red, for this long, before the run is ended: that memory ran out is said in the lines after `not ok`. */
+/** A red test may still write why it is red, for this long or until its block ends, before the run is ended: that memory ran out is said in the
+ *  lines after `not ok`. */
 const LAST_WORDS_MS = 100
 const FAST_KILL_RE = /AssertionError|ERR_ASSERTION|^\s*not ok \d+ - /m
 
@@ -301,8 +304,8 @@ export function runGroup(argv: readonly string[], cwd: string, env: NodeJS.Proce
       const red = failure ? { failure, why: errorBlock(from) } : {}
       const over = ended ?? (code !== 0 && noMemory ? 'bloated' : null)
       done({
-        code: over !== null ? null : killedEarly ? 1 : code, most, over, timedOut: timedOut && over === null, ms: Math.round(performance.now() - started),
-        tail, ...red,
+        code: over !== null ? null : killedEarly ? 1 : code, most, over, byWords: over !== null && ended === null,
+        timedOut: timedOut && over === null, ms: Math.round(performance.now() - started), tail, ...red,
       })
     }
     const keep = (b: Buffer): void => {
@@ -311,9 +314,10 @@ export function runGroup(argv: readonly string[], cwd: string, env: NodeJS.Proce
       if (red !== null) { failure = red[1] ?? ''; from = text.slice(red.index) } else if (failure && from.length < 20_000) from += b.toString('utf8')
       noMemory ||= outOfMemory(text) // in all of it: the trace after the sentence can be longer than what is kept
       tail = text.slice(-4000)
-      if (!stopOnFail || killedEarly || !(failure || FAST_KILL_RE.test(tail))) return
+      if (!stopOnFail || !(failure || FAST_KILL_RE.test(tail))) return
+      if (!killedEarly) setTimeout(() => { if (!settled) killGroup() }, LAST_WORDS_MS)
       killedEarly = true
-      setTimeout(() => { if (!settled) killGroup() }, LAST_WORDS_MS)
+      if (/^\s*\.\.\.\s*$/m.test(from)) killGroup() // it has said all of it
     }
     child.stdout.on('data', (b: Buffer) => { scan(b); keep(b) }); child.stderr.on('data', keep)
     const timer = setTimeout(() => { timedOut = true; killGroup() }, timeoutMs)
@@ -408,8 +412,9 @@ function settledResult(m: PlannedMutant, tests: readonly string[], cached: strin
  *  still running, 6 went red and 3 ended green, after 18, 19 and 27 s: slow, not caught. Those three get 33, 33 and 76 s here.
  *  Those 18 ran once more with 600 s: 17 were still running, one went red by itself after 288 s, none ended green. */
 export const secondLimit = (first: number): number => first * 4 + 20_000
-/** What a run that passed its first limit came to. Beside its second try the same tests run without the mutant: only a hang while those
- *  finish is the mutant's. When they do not finish either, the machine is slow, and the timeout is a miss. */
+/** What a run that passed its first limit came to, or one of which only its words say that memory ran out: the machine may have been full.
+ *  Beside its second try the same tests run without the mutant: only a hang while those finish is the mutant's. When they do not finish
+ *  either, the machine is slow, and the timeout is a miss. */
 export async function secondTry(mutated: (limit: number) => Promise<RunResult>, clean: (limit: number) => Promise<RunResult>,
   limit: number): Promise<{ readonly status: Judged | 'hung' | Over; readonly ms: number }> {
   const [again, beside] = await Promise.all([mutated(limit), clean(limit)]), status = mutationVerdict(again), fair = beside.code === 0 && !beside.timedOut
@@ -450,8 +455,9 @@ async function runMutant(m: PlannedMutant, trees: Trees, tests: readonly string[
       : group(testArgv(o.testCmd, [t]), cwd, active, most))
     const r = await mutated(limit), first = mutationVerdict(r)
     const clean = (most: number): Promise<RunResult> => group(testArgv(o.testCmd, [t]), trees.shared, { ...env, SISO_DIFF_MUTANT: 'baseline' }, most)
-    const { status, ms: more } = r.over ? await afterOver(r.over, () => clean(secondLimit(limit)))
-      : first !== 'timeout' || o.testCmd !== null ? { status: first, ms: 0 }
+    const again = o.testCmd === null && (first === 'timeout' || r.byWords === true)
+    const { status, ms: more } = r.over && !again ? await afterOver(r.over, () => clean(secondLimit(limit)))
+      : !again ? { status: first, ms: 0 }
       : await secondTry((most) => group(testArgv(null, [t]), cwd, active, most, true),
         clean, secondLimit(limit))
     return status !== 'survived' ? { status, ms: ms + r.ms + more } : run(cwd, active, i + 1, ms + r.ms + more)

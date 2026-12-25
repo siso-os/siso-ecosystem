@@ -107,13 +107,17 @@ describe('a hang', () => {
     put(repo, { 'packages/a/a.ts': 'export const f = (n: number): number => n * 2\n', 'packages/a/a.test.ts': "import { f } from './a.ts'\nvoid f\n" })
     git(repo, 'add', '-A'); git(repo, 'commit', '-q', '-m', 'two')
     const first = 2 * 10 + 1000
-    const judged = async (slower: number): Promise<{ report: Report; text: string; tries: readonly unknown[]; clean: unknown }> => {
+    const judged = async (slower: number, words: readonly boolean[] = []): Promise<{
+      report: Report; text: string; tries: readonly unknown[]; clean: unknown
+    }> => {
       const tries: unknown[] = [], clean: unknown[] = []
       const report = await measure({ ...parseArgs(['--repo', repo, '--base', 'HEAD~1', '--direct', '--no-node-modules', '--no-cache']),
         group: (_argv, _cwd, env, limit, stop) => {
           if (env['SISO_DIFF_MUTANT'] === 'baseline') { clean.push(limit); return run(10)(limit) }
           tries.push([limit, stop])
-          return run(first * slower)(limit)
+          return words[tries.length - 1] === true 
+            ? Promise.resolve({ code: null, timedOut: false, ms: 5, tail: '', over: 'bloated', byWords: true })
+            : run(first * slower)(limit)
         } })
       return { report, text: formatReport(report).join('\n'), tries, clean: clean.at(-1) }
     }
@@ -124,6 +128,10 @@ describe('a hang', () => {
       assert.equal(r.clean, secondLimit(first), 'the clean run beside it gets the same time')
       assert.match(r.text, /structure, not scored: 0; deleted: 0/)
     }
+    // Its words alone say that memory ran out: the machine may have been full, so it is tried once more, beside the clean run.
+    const [full, grows] = await Promise.all([judged(0, [true]), judged(0, [true, true])])
+    assert.deepEqual([full, grows].map((r) => [r.report.mutants.map((m) => m.status), r.tries[1], r.clean]),
+      ['survived', 'bloated'].map((said) => [[said], [secondLimit(first), true], secondLimit(first)]))
     assert.match(stuck.text,
       /HUNG .* hung twice while the same tests finished without it; tests: packages\/a\/a\.test\.ts .*\nscore: 100\.0% \(1 of 1 killed\) meets/)
     assert.match(slow.text, /SURVIVED .*` {2}tests: packages\/a\/a\.test\.ts .*\nscore: 0\.0% \(0 of 1 killed\) is below/)
