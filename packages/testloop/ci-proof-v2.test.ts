@@ -1,0 +1,279 @@
+// Adversarial tamper suite and GitHub Check-Run verifier tests for siso.ci-proof/2.
+// Kill bar A: 6/6 tamper vectors rejected (0 false greens), verification latency < 100 ms.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { createPrivateKey } from 'node:crypto';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import {
+  ALL_REQUIRED_CHECKS_MASK,
+  CHECK_BITS,
+  CI_PROOF_V2_SCHEMA,
+  evaluateCheckRunV2,
+  hashVerdicts,
+  receiptKeyV2,
+  signCiProofV2,
+  storeCiProofV2,
+  verifyCiProofV2,
+  type CiProofV2Expectation,
+} from './ci-proof-v2.ts';
+import { canPublishProof, keygenCiSigner, readCiSigner } from './proof-envelope.ts';
+import { localProofStore } from './proof-store.ts';
+
+const TREE_SHA = 'a'.repeat(40);
+const BASE_SHA = 'b'.repeat(40);
+const HEAD_SHA = 'c'.repeat(40);
+const SUITE_DIGEST = '1'.repeat(64);
+const RUNNER_PROFILE = 'ubuntu-24.04:node-24.22.3:x64';
+const UTC_DAY = '2026-12-25';
+const PR_REF = 'refs/pull/401/merge';
+const PR_NUMBER = 401;
+const VERDICTS_HASH = hashVerdicts({
+  doctor: 'pass',
+  mutants: 'pass',
+  proofs: 'pass',
+  tests: 'pass',
+  typecheck: 'pass',
+});
+
+function fixture(): {
+  readonly dir: string;
+  readonly cleanup: () => void;
+  readonly privateKey: ReturnType<typeof createPrivateKey>;
+  readonly signer: NonNullable<ReturnType<typeof readCiSigner>>;
+  readonly expected: CiProofV2Expectation;
+  readonly store: ReturnType<typeof localProofStore>;
+} {
+  const dir = mkdtempSync(join(tmpdir(), 'siso-ci-proof-v2-'));
+  const keys = keygenCiSigner('proto-1');
+  const signerFile = join(dir, 'ci-signer.json');
+  writeFileSync(signerFile, keys.signerJson, { mode: 0o600 });
+  const signer = readCiSigner(signerFile);
+  assert.notEqual(signer, null, 'readCiSigner must parse generated proto-1 signer JSON');
+  if (signer === null) throw new Error('unreachable');
+  const privateKey = createPrivateKey(keys.privatePem);
+  const store = localProofStore(join(dir, 'store'));
+  const expected: CiProofV2Expectation = {
+    treeSha: TREE_SHA,
+    baseSha: BASE_SHA,
+    suiteDigest: SUITE_DIGEST,
+    runnerProfile: RUNNER_PROFILE,
+    utcDay: UTC_DAY,
+    requiredChecksMask: ALL_REQUIRED_CHECKS_MASK,
+    prRef: PR_REF,
+    prNumber: PR_NUMBER,
+    changedFiles: ['packages/testloop/sample.ts'],
+  };
+  return { dir, cleanup: () => rmSync(dir, { recursive: true, force: true }), privateKey, signer, expected, store };
+}
+
+function flipOneBitBase64(b64: string): string {
+  const buf = Buffer.from(b64, 'base64');
+  const first = buf[0] ?? 0;
+  buf[0] = first ^ 0x01;
+  return buf.toString('base64');
+}
+
+test('valid siso.ci-proof/2 receipt verifies via ProofStore and emits green Check-Run in < 100 ms', async () => {
+  const f = fixture();
+  try {
+    const env = signCiProofV2(
+      {
+        treeSha: TREE_SHA,
+        baseSha: BASE_SHA,
+        suiteDigest: SUITE_DIGEST,
+        runnerProfile: RUNNER_PROFILE,
+        utcDay: UTC_DAY,
+        checksBitmap: ALL_REQUIRED_CHECKS_MASK.toString(16),
+        verdictsHash: VERDICTS_HASH,
+        engineKid: 'proto-1',
+        prRef: PR_REF,
+        prNumber: PR_NUMBER,
+      },
+      f.privateKey,
+    );
+    assert.equal(env.schema, CI_PROOF_V2_SCHEMA);
+
+    // Trust separation (F05): pull_request events are strictly blocked from publishing receipts.
+    assert.deepEqual(
+      canPublishProof({
+        GITHUB_ACTIONS: 'true',
+        GITHUB_EVENT_NAME: 'pull_request',
+        GITHUB_REF: PR_REF,
+        SISO_CI_SIGNING_KEY_FILE: '/tmp/key.pem',
+      }),
+      { allowed: false, reason: 'pr-event-readonly' },
+    );
+
+    const saved = await storeCiProofV2(f.store, env, { allowEphemeral: true });
+    assert.equal(saved.stored, true);
+
+    const { result, checkRun } = await evaluateCheckRunV2(f.store, HEAD_SHA, f.expected, f.signer);
+    assert.equal(result.ok, true);
+    assert.equal(checkRun.conclusion, 'success');
+    assert.equal(checkRun.meta.reason, 'verified');
+    assert.ok(result.elapsedMs < 100, `expected < 100 ms, got ${result.elapsedMs} ms`);
+  } finally {
+    f.cleanup();
+  }
+});
+
+test('all 6 adversarial tamper vectors are REJECTED with 0 false greens and verify in < 100 ms', async () => {
+  const f = fixture();
+  try {
+    const valid = signCiProofV2(
+      {
+        treeSha: TREE_SHA,
+        baseSha: BASE_SHA,
+        suiteDigest: SUITE_DIGEST,
+        runnerProfile: RUNNER_PROFILE,
+        utcDay: UTC_DAY,
+        checksBitmap: ALL_REQUIRED_CHECKS_MASK.toString(16),
+        verdictsHash: VERDICTS_HASH,
+        engineKid: 'proto-1',
+        prRef: PR_REF,
+        prNumber: PR_NUMBER,
+      },
+      f.privateKey,
+    );
+
+    // (1) 1-bit signature flip
+    const sigFlipped = { ...valid, sig: flipOneBitBase64(valid.sig) };
+    const r1 = verifyCiProofV2(JSON.stringify(sigFlipped), f.expected, f.signer);
+    assert.equal(r1.ok, false);
+    if (!r1.ok) assert.equal(r1.reason, 'invalid-signature');
+    assert.ok(r1.elapsedMs < 100, `tamper 1 took ${r1.elapsedMs} ms`);
+
+    // (2) 1-byte treeSha mismatch (simulates 1-byte source file change after receipt signing)
+    const mutatedTreeSha = `f${TREE_SHA.slice(1)}`;
+    const r2 = verifyCiProofV2(JSON.stringify(valid), { ...f.expected, treeSha: mutatedTreeSha }, f.signer);
+    assert.equal(r2.ok, false);
+    if (!r2.ok) assert.equal(r2.reason, 'tree-sha-mismatch');
+    assert.ok(r2.elapsedMs < 100, `tamper 2 took ${r2.elapsedMs} ms`);
+
+    // (3) PR-number / ref forgery (replaying PR #401 receipt on PR #999 or another branch ref)
+    const r3a = verifyCiProofV2(
+      JSON.stringify(valid),
+      { ...f.expected, prRef: 'refs/pull/999/merge', prNumber: 999 },
+      f.signer,
+    );
+    assert.equal(r3a.ok, false);
+    if (!r3a.ok) assert.equal(r3a.reason, 'pr-ref-mismatch');
+    const r3b = verifyCiProofV2(
+      JSON.stringify(valid),
+      { ...f.expected, prRef: 'refs/heads/forged-branch', prNumber: PR_NUMBER },
+      f.signer,
+    );
+    assert.equal(r3b.ok, false);
+    if (!r3b.ok) assert.equal(r3b.reason, 'pr-ref-mismatch');
+    assert.ok(r3a.elapsedMs < 100 && r3b.elapsedMs < 100);
+
+    // (4) Expired utcDay (yesterday's signed receipt replayed today)
+    const yesterdayReceipt = signCiProofV2(
+      {
+        treeSha: TREE_SHA,
+        baseSha: BASE_SHA,
+        suiteDigest: SUITE_DIGEST,
+        runnerProfile: RUNNER_PROFILE,
+        utcDay: '2026-12-24',
+        checksBitmap: ALL_REQUIRED_CHECKS_MASK.toString(16),
+        verdictsHash: VERDICTS_HASH,
+        engineKid: 'proto-1',
+        prRef: PR_REF,
+        prNumber: PR_NUMBER,
+      },
+      f.privateKey,
+    );
+    const r4 = verifyCiProofV2(JSON.stringify(yesterdayReceipt), f.expected, f.signer);
+    assert.equal(r4.ok, false);
+    if (!r4.ok) assert.equal(r4.reason, 'utc-day-expired');
+    assert.ok(r4.elapsedMs < 100, `tamper 4 took ${r4.elapsedMs} ms`);
+
+    // (5) Dropped required check bit (e.g., MUTANTS check skipped/dropped from checksBitmap)
+    const missingMutantsBitmap = (ALL_REQUIRED_CHECKS_MASK & ~CHECK_BITS.MUTANTS).toString(16);
+    const droppedBitReceipt = signCiProofV2(
+      {
+        treeSha: TREE_SHA,
+        baseSha: BASE_SHA,
+        suiteDigest: SUITE_DIGEST,
+        runnerProfile: RUNNER_PROFILE,
+        utcDay: UTC_DAY,
+        checksBitmap: missingMutantsBitmap,
+        verdictsHash: VERDICTS_HASH,
+        engineKid: 'proto-1',
+        prRef: PR_REF,
+        prNumber: PR_NUMBER,
+      },
+      f.privateKey,
+    );
+    const r5 = verifyCiProofV2(JSON.stringify(droppedBitReceipt), f.expected, f.signer);
+    assert.equal(r5.ok, false);
+    if (!r5.ok) assert.equal(r5.reason, 'missing-required-check');
+    assert.ok(r5.elapsedMs < 100, `tamper 5 took ${r5.elapsedMs} ms`);
+
+    // (6) Edit to .github/workflows/verify.yml (self-edit path lockout forces cold GH run even with a valid signature!)
+    await storeCiProofV2(f.store, valid, { allowEphemeral: true });
+    const key = receiptKeyV2(TREE_SHA, SUITE_DIGEST, RUNNER_PROFILE);
+    const { result: r6, checkRun: cr6 } = await evaluateCheckRunV2(
+      f.store,
+      HEAD_SHA,
+      { ...f.expected, changedFiles: ['packages/testloop/sample.ts', '.github/workflows/verify.yml'] },
+      f.signer,
+      key,
+    );
+    assert.equal(r6.ok, false);
+    if (!r6.ok) assert.equal(r6.reason, 'self-edit-lockout');
+    assert.equal(cr6.conclusion, 'failure');
+    assert.equal(cr6.meta.reason, 'self-edit-lockout');
+    assert.ok(r6.elapsedMs < 100, `tamper 6 took ${r6.elapsedMs} ms`);
+  } finally {
+    f.cleanup();
+  }
+});
+
+test('real git write-tree: a 1-byte source file change invalidates the treeSha receipt', () => {
+  const f = fixture();
+  const repo = join(f.dir, 'repo');
+  const git = (...args: string[]): string => {
+    const r = spawnSync('git', ['-C', repo, ...args], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout.trim();
+  };
+  try {
+    const init = spawnSync('git', ['init', '-q', repo], { encoding: 'utf8' });
+    assert.equal(init.status, 0, init.stderr);
+    writeFileSync(join(repo, 'app.ts'), 'export const fee = (n: number): number => n + 1;\n');
+    git('add', 'app.ts');
+    const tree1 = git('write-tree');
+    const receipt = signCiProofV2(
+      {
+        treeSha: tree1,
+        baseSha: BASE_SHA,
+        suiteDigest: SUITE_DIGEST,
+        runnerProfile: RUNNER_PROFILE,
+        utcDay: UTC_DAY,
+        checksBitmap: ALL_REQUIRED_CHECKS_MASK.toString(16),
+        verdictsHash: VERDICTS_HASH,
+        engineKid: 'proto-1',
+        prRef: PR_REF,
+        prNumber: PR_NUMBER,
+      },
+      f.privateKey,
+    );
+    assert.equal(verifyCiProofV2(JSON.stringify(receipt), { ...f.expected, treeSha: tree1 }, f.signer).ok, true);
+
+    // Flip 1 byte in app.ts ('1' -> '2') and recompute git tree SHA.
+    writeFileSync(join(repo, 'app.ts'), 'export const fee = (n: number): number => n + 2;\n');
+    git('add', 'app.ts');
+    const tree2 = git('write-tree');
+    assert.notEqual(tree2, tree1);
+    const rejected = verifyCiProofV2(JSON.stringify(receipt), { ...f.expected, treeSha: tree2 }, f.signer);
+    assert.equal(rejected.ok, false);
+    if (!rejected.ok) assert.equal(rejected.reason, 'tree-sha-mismatch');
+    assert.ok(rejected.elapsedMs < 100, `expected < 100 ms, got ${rejected.elapsedMs} ms`);
+  } finally {
+    f.cleanup();
+  }
+});

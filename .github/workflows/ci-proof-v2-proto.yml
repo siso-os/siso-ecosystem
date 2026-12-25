@@ -1,0 +1,29 @@
+# Prototype CI workflow for Wave-1 P5: Ed25519 CI proof receipts (siso.ci-proof/2).
+# Runs on FREE public GitHub Actions ubuntu-24.04 on branch proof/w1-ci-receipts-1225 only (zero risk to main).
+name: ci-proof-v2-proto
+on:
+  push:
+    branches:
+      - proof/w1-ci-receipts-1225
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ci-proof-v2-tamper-suite:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      TZ: UTC
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.22.3
+      - name: Run existing proof-envelope and proof-store unit suites
+        run: node --test packages/testloop/proof-envelope.test.ts packages/testloop/proof-store.test.ts
+      - name: Run siso.ci-proof/2 unit and 6-vector adversarial tamper suite
+        run: node --test packages/testloop/ci-proof-v2.test.ts
+      - name: Run prototype Check-Run verifier self-test and latency proof
+        run: node bin/siso-ci-proof-v2.ts --self-test
