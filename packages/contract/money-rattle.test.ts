@@ -116,6 +116,7 @@ test('what has no split is refused, never guessed', () => {
   refused([Number.NaN]);
   refused([Number.MAX_SAFE_INTEGER, 1]);
   refused(Array.from({ length: 10_001 }, () => 1));
+  assert.equal(splitHamilton(cents(10_000), Array.from({ length: 10_000 }, () => 1)).length, 10_000);
   refused([1], (MAX_CENTS + 1) as Cents);
 });
 

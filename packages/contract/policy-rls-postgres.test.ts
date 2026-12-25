@@ -24,7 +24,10 @@ const KINDS = [0, 1, 2, 3, 4, 5, 6, 7].map((id) => ({ id, sameTenant: id < 4, sa
 type Kind = (typeof KINDS)[number];
 const tenant = (k: Kind): string => k.sameTenant ? 'here' : 'there', owner = (k: Kind): string => k.sameOwner ? 'me' : 'them';
 
+const RULES = rlsSql({ table: 'things', tenant: 'tenant_id', owner: 'owner_id', approved: 'approved', idType: 'text' });
+
 /**
+ * The rules are laid twice, as a migration that runs again would, and `app` owns the table: without FORCE no policy holds an owner.
  * `attempt` does one action as the role `app` and undoes it: true when it did something to the one row. `named`: what the session says it does.
  * `n_*` is the row as the statement leaves it.
  */
@@ -32,7 +35,7 @@ const SETUP = `
 CREATE ROLE app LOGIN NOSUPERUSER NOBYPASSRLS;
 CREATE TABLE things (id int PRIMARY KEY, tenant_id text NOT NULL, owner_id text NOT NULL, approved boolean NOT NULL);
 INSERT INTO things VALUES ${KINDS.map((k) => `(${k.id}, '${tenant(k)}', '${owner(k)}', ${k.approved})`).join(', ')};
-${rlsSql({ table: 'things', tenant: 'tenant_id', owner: 'owner_id', approved: 'approved', idType: 'text' })}
+${RULES}${RULES}ALTER TABLE things OWNER TO app;
 CREATE TABLE tries (n int, role text, command text, named text, row_id int, n_tenant text, n_owner text, n_approved boolean);
 GRANT SELECT, INSERT, UPDATE, DELETE ON things, tries TO app;
 CREATE FUNCTION attempt(role text, command text, named text, row_id int, n_tenant text, n_owner text, n_approved boolean) RETURNS boolean
