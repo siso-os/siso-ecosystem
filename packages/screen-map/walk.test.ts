@@ -81,7 +81,9 @@ test('a fault that is gone the second time is told, not hidden, and one that sta
 test('a known fault is let by only while it is there', async () => {
   const known: readonly Known[] = [{ screen: 'one', kind: 'blank', why: 'the banner is being redrawn' }];
   assert.ok((await walked((id) => (id === 'one' ? { looks: [look()] } : {}), { known })).report.ok);
-  assert.deepEqual((await walked(() => ({}), { known })).faults, { one: ['known-is-gone'] });
+  const gone = await walked(() => ({}), { known });
+  assert.deepEqual(gone.faults, { one: ['known-is-gone'] });
+  assert.match(gone.report.screens[0]?.faults[0]?.line ?? '', /^blank is mended:/);
   const other = await walked((id) => (id === 'one' ? { looks: [look(word('a'), word('b'))] } : {}), { known });
   assert.deepEqual(other.faults, { one: ['words-on-words', 'known-is-gone'] });
 });
@@ -120,6 +122,8 @@ test('a planted mistake counts only when its own screen fails for its own reason
   const status = async (odd: ScreenPlant): Promise<unknown[]> => { const r = await prove([...all.slice(1), odd]); return [r.ok, r.rows.at(-1)?.status]; };
   assert.deepEqual(await status(plant('one', { replace: 'still fine' })), [false, 'missed']);
   assert.deepEqual(await status(plant('one', { replace: 'piled' })), [false, 'wrong-reason']);
+  const wrongReason = await prove([...all.slice(1), plant('one', { replace: 'piled' })]);
+  assert.match(wrongReason.rows.at(-1)?.detail ?? '', /wanted blank, got words-on-words/);
   assert.deepEqual(await status(plant('one', { search: 'good' })), [false, 'unfit'], 'there twice');
   assert.deepEqual(await status(plant('one', { search: 'gone' })), [false, 'unfit'], 'not there');
   assert.deepEqual(await status(plant('nine', { file: 'one.txt' })), [false, 'unfit']);

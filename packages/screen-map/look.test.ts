@@ -29,6 +29,12 @@ test('a sheet at the bottom, a panel at the side and a small box are as they wer
   assert.deepEqual(kinds(phone({ popups: [full(popup({ x: 0, y: 544, w: 390, h: 300 }))] })), [], 'a sheet');
   assert.deepEqual(kinds(phone({ width: 1280, height: 800, popups: [full(popup({ x: 980, y: 0, w: 300, h: 800 }))] })), [], 'a panel');
   assert.deepEqual(kinds(phone({ popups: [popup({ y: 372, h: 100, inside: [] })] })), [], 'a small box');
+  assert.deepEqual(kinds(phone({ popups: [popup({ y: 342, h: 160, inside: [] })] })), ['mostly-empty'], '160 px is not small');
+  assert.deepEqual(kinds(phone({ popups: [popup({ x: 51, y: 322, w: 300 })] })), [], '6 px off is within tolerance');
+  assert.deepEqual(kinds(phone({ popups: [popup({ x: 6, y: 322, w: 378 })] })), [], '378 px wide is exact full-width');
+  const exact40 = 'a'.repeat(40);
+  const longCut = lookFaults(phone({ words: [word(exact40, 400, 10)] }))[0]?.line ?? '';
+  assert.ok(longCut.includes(`"${exact40}"`), longCut);
 });
 
 test('overlapping things in a pop-up are not counted twice, nor what hangs out of it', () => {

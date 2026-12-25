@@ -18,6 +18,7 @@ test('a map with a hole in it is refused, and says which screen', () => {
   ];
   for (const [raw, says] of refused) { const got = parseScreenMap(raw); assert.ok(!got.ok && says.test(got.error), JSON.stringify([raw, got])); }
   assert.deepEqual(must(parseScreenMap({ screens: [row] })), { screens: [row], leftOut: {} });
+  assert.equal(must(parseScreenMap({ screens: [row], leftOut: { 'popup:a.tsx': 'twelve chars' } })).leftOut['popup:a.tsx'], 'twelve chars');
 });
 
 const APP = new Map([
@@ -54,8 +55,11 @@ test('code and map are held against each other both ways', () => {
     must(parseScreenMap({ screens: [{ ...row, shows }, { ...row, id: 'two', shows: [second] }], leftOut }));
   assert.deepEqual(mapGaps(map([first, ...rest], { [third]: 'the browser draws this one itself' }), surfacesIn(APP)), []);
   assert.deepEqual(mapGaps(map([first, third, ...rest.slice(1)]), surfacesIn(APP)).map((g) => [g.kind, g.key]), [['not-on-the-map', rest[0]]]);
-  assert.deepEqual(mapGaps(map([...keys, 'popup:old.tsx']), surfacesIn(APP)).map((g) => [g.kind, g.key]),
-    [['claimed-twice', second], ['gone', 'popup:old.tsx']]);
+  assert.match(mapGaps(map([first, third, ...rest.slice(1)]), surfacesIn(APP))[0]?.line ?? '', /^pay\.tsx:8 /);
+  const twice = mapGaps(map([...keys, 'popup:old.tsx'], { [second]: 'left out for a valid reason' }), surfacesIn(APP));
+  assert.deepEqual(twice.map((g) => [g.kind, g.key]), [['claimed-twice', second], ['gone', 'popup:old.tsx']]);
+  assert.match(twice[0]?.line ?? '', /two/);
+  assert.match(twice[0]?.line ?? '', /leftOut/);
   const late = map(keys.filter((k) => k !== second), { 'native:old.tsx': 'it was removed last spring' });
   assert.deepEqual(mapGaps(late, surfacesIn(APP)).map((g) => g.kind), ['gone'], 'a reason does not outlive what it was for');
 });
