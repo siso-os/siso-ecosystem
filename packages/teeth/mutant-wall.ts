@@ -1,10 +1,11 @@
 // A planted mistake can delete whatever the code it is planted in can delete: on 25 Dec 2026 one emptied its runner's /tmp, and a line further on
-// it would have been `/`. So its tests run behind a wall: they write to their own copy and to a temp folder of their own, and signal nobody
-// outside. The rest of the disk is read-only. Linux: bubblewrap, where that folder is also /tmp. macOS: sandbox-exec, where a test that
+// it would have been `/`. So its tests run behind a wall: they write to their own copy and to a temp folder and a cache of their own, and signal
+// nobody outside. The rest of the disk is read-only. Linux: bubblewrap, where that folder is also /tmp. macOS: sandbox-exec, where a test that
 // writes to a literal /tmp is refused. The unmutated baseline runs behind the same wall, so a test the wall breaks is a red baseline and never
 // a caught mistake. This is against accidents: the network stays open, and everything can still be read.
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { cp } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -63,11 +64,20 @@ export const NO_WALL = 'no wall can be put up here (Linux: bubblewrap with user 
 /** What a finished run says when the wall, not the tests, ended it: no verdict on the mistake. */
 export const wallFailed = (r: { readonly code: number | null; readonly tail: string }): boolean => r.code !== 0 && /^(?:bwrap|sandbox-exec): /.test(r.tail)
 
-/** Run `go` behind the wall with a temp folder that is gone afterwards. */
+/** The cache folder of a measurement ($XDG_CACHE_HOME, for the home folder's own is read-only): the baseline fills it, and every run after that
+ *  gets a copy, so what a mistake leaves in a cache is read by no other run. */
+export interface Cache { readonly dir: string; filled: boolean }
+
+/** Run `go` behind the wall with a temp folder and a cache that are gone afterwards. */
 export async function walled<R>(kind: WallKind, argv: readonly string[], cwd: string, env: NodeJS.ProcessEnv, own: readonly string[],
-  read: readonly string[], go: (w: Walled) => Promise<R>): Promise<R> {
-  const tmp = mkdtempSync(join(tmpdir(), 'siso-dm-'))
-  try { return await go(behind(kind, argv, cwd, env, tmp, own, [...read, TOOL, dirname(process.execPath)])) } finally { removeCopy(tmp) }
+  read: readonly string[], kept: Cache, go: (w: Walled) => Promise<R>): Promise<R> {
+  const top = mkdtempSync(join(tmpdir(), 'siso-dm-')), tmp = join(top, 'tmp'), cache = kept.filled ? join(top, 'cache') : kept.dir
+  try {
+    mkdirSync(tmp)
+    if (kept.filled) await cp(kept.dir, cache, { recursive: true })
+    const w = { ...env, XDG_CACHE_HOME: realpathSync(cache) }
+    return await go(behind(kind, argv, cwd, w, tmp, [...own, cache], [...read, TOOL, dirname(process.execPath)]))
+  } finally { removeCopy(top) }
 }
 /** Are the files of a copy all there? A mistake that deleted some must not be judged against by the next one. */
 export const allThere = (tree: string, files: readonly string[]): boolean => files.every((f) => existsSync(join(tree, f)))
