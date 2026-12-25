@@ -1,0 +1,19 @@
+name: replay
+on: { push: { branches: [kept-knip-replay-1225] } }
+permissions: { contents: read }
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy: { max-parallel: 2, fail-fast: false, matrix: { mode: [full, production] } }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { fetch-depth: 0, persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: 24.22.3 }
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: |
+          set +e; unset GITHUB_ACTIONS; R=$PWD; git rev-parse origin/main
+          if [ "${{ matrix.mode }}" = full ]; then A="--no-progress --reporter json"; else A="--production --include files,dependencies,unlisted,unresolved --no-progress --reporter compact"; fi
+          node zz-replay.mjs $R $R/node_modules/.bin/knip $R/packages/lint/bin/siso-knip.ts $R/node_modules 200 $RUNNER_TEMP/w $RUNNER_TEMP/out.jsonl 2 -- $A; C=$?
+          grep '"same":false' $RUNNER_TEMP/out.jsonl | head; grep '"found":false' $RUNNER_TEMP/out.jsonl | cut -c1-200 | head -40; for f in $RUNNER_TEMP/out.jsonl.*; do [ -f "$f" ] && { echo "--- $f"; head -c 600 "$f"; }; done; exit $C
