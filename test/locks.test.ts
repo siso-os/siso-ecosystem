@@ -520,7 +520,7 @@ test('workflow/missing-script needs a package.json object: an unreadable one is 
 
 test('the required check waits for the walls, the plan, the proofs, the tests and each certify job, and names the one it lost', () => {
   const base = readFileSync(join(BEDROCK, WF), 'utf8');
-  const all = ['fast', 'plan', 'proofs', 'heavy', 'formal', 'cores', 'tests', 'mutants', 'queue-mutants',
+  const all = ['fast', 'plan', 'proofs', 'heavy', 'formal', 'cores', 'tests', 'mutants', 'tree-tests', 'queue-mutants',
     'certify-pass-k', 'certify-verify', 'certify-mutants', 'certify-audit', 'certify-assemble'];
   const list = `    needs: [${all.join(', ')}]\n`;
   assert.equal(base.split(list).length, 2, 'one job needs them all');
@@ -557,7 +557,8 @@ test('the road to a merge and a tag: no step can be switched off, cut short, nar
       [`land a red ${job}`, `"${job}:$${job.toUpperCase()}_RESULT"`, '', 'workflow/certify-gate'],
     ]),
     ['skip the walls on a draft', `  fast:\n    if: ${either}\n`, `  fast:\n${mutants}`, 'workflow/job-disabled'],
-    ['never look again when a draft is ready', ', ready_for_review]', ']', 'workflow/job-disabled workflow/job-disabled workflow/job-disabled'],
+    ['never look again when a draft is ready', ', ready_for_review]', ']',
+      'workflow/job-disabled workflow/job-disabled workflow/job-disabled workflow/job-disabled'],
     ['leave the mutants out of the queue', queueMutants, queueMutants.replace("== 'merge_group'", "== 'push'"), 'workflow/job-disabled'],
     ['land with red mutants', ' "queue-mutants:$QUEUE_MUTANTS_RESULT"', '', 'workflow/certify-gate'],
     ['measure the last change of a group only', 'DIFF_BASE: ${{ needs.plan.outputs.base }}', 'DIFF_BASE: HEAD^1', 'workflow/fast-job'],
@@ -593,6 +594,8 @@ test('the road to a merge and a tag: no step can be switched off, cut short, nar
     ['score no share', score, score.replace('!= true', '== 1'), 'workflow/job-disabled'],
     ['let a poor score pass', score,
       score.replace('        run', '        continue-on-error: true\n        run'), 'workflow/job-disabled workflow/swallowed-failure'],
+    ['switch the tests of a folder off', `  tree-tests:\n${mutants}`, '  tree-tests:\n    if: false\n', 'workflow/job-disabled'],
+    ['never wait for the tests of a folder', 'if [ "$TREE_TESTS_RESULT" != success ]', 'if [ "$TREE_TESTS_RESULT" = cancelled ]', 'workflow/certify-gate'],
     ['score lower', '" --threshold 80\n', '" --threshold 60\n', 'workflow/mutant-threshold'],
     ['score nothing', /^ *node bin\/siso-diff-mutants\.ts --merge .*\n/m.exec(base)?.[0] ?? '?', '', 'workflow/fast-job'],
     ['never wait for the mutation shares', 'if [ "$SHARES_RESULT" != success ]', 'if [ "$SHARES_RESULT" = cancelled ]', 'workflow/certify-gate'],
@@ -641,11 +644,12 @@ test('the certified job script enforces every merge_group rule and passes pull_r
     PLAN_REASON: 'plane changed', PLAN_FIX: '', DRAFT: '',
     FAST_RESULT: 'success', PROOFS_RESULT: 'success', HEAVY_RESULT: 'success', FORMAL_RESULT: 'success',
     CORES_RESULT: 'success', CORES_TOUCHED: '[{"core":"a","crate":"b"}]',
-    QUEUE_MUTANTS_RESULT: 'success', SHARES_RESULT: 'skipped', TESTS_RESULT: 'success', PASS_K_RESULT: 'success', VERIFY_RESULT: 'success',
+    QUEUE_MUTANTS_RESULT: 'success', SHARES_RESULT: 'skipped', TREE_TESTS_RESULT: 'skipped', TESTS_RESULT: 'success', PASS_K_RESULT: 'success', VERIFY_RESULT: 'success',
     MUTANTS_RESULT: 'success', AUDIT_RESULT: 'success', ASSEMBLE_RESULT: 'success', ROUTER_STATE: 'work',
   };
   const queue = ['TESTS_RESULT', 'PROOFS_RESULT', 'HEAVY_RESULT', 'FORMAL_RESULT', 'CORES_RESULT', 'QUEUE_MUTANTS_RESULT'];
-  const pr = { ...baseEnv, EVENT_NAME: 'pull_request', DRAFT: 'false', ...Object.fromEntries(queue.map((k) => [k, 'skipped'])), ROUTER_STATE: '', SHARES_RESULT: 'success' };
+  const pr = { ...baseEnv, EVENT_NAME: 'pull_request', DRAFT: 'false', ...Object.fromEntries(queue.map((k) => [k, 'skipped'])), ROUTER_STATE: '', SHARES_RESULT: 'success',
+    TREE_TESTS_RESULT: 'success' };
   const plain = { ...baseEnv, PLAN_CERTIFY: 'false', TESTS_RESULT: 'success' };
   assert.equal(run(pr).status, 0);
   assert.equal(run(plain).status, 0);
@@ -654,13 +658,13 @@ test('the certified job script enforces every merge_group rule and passes pull_r
     for (const undecided of [{ PLAN_CERTIFY: '' }, { PLAN_BLOCKED: '' }, { PLAN_CERTIFY: 'maybe' }]) {
       assert.equal(run({ ...from, ...undecided }).status, 1, `a plan that says ${JSON.stringify(undecided)} decided nothing`);
     }
-    for (const key of ['FAST_RESULT', ...(from === plain ? queue : ['SHARES_RESULT'])]) {
+    for (const key of ['FAST_RESULT', ...(from === plain ? queue : ['SHARES_RESULT', 'TREE_TESTS_RESULT'])]) {
       for (const bad of ['skipped', 'cancelled', 'failure', '']) assert.equal(run({ ...from, [key]: bad }).status, 1, `${key}=${bad} must fail certified`);
     }
   }
   assert.equal(run({ ...baseEnv, EVENT_NAME: 'pull_request', PLAN_CERTIFY: 'false', PLAN_BLOCKED: 'true' }).status, 1, 'told before the queue, not in it');
   // A draft leaves its mutants for later, its walls never; a merge group is never a draft; and no green pull request reads as proof.
-  const draft = { ...pr, DRAFT: 'true', SHARES_RESULT: 'skipped' };
+  const draft = { ...pr, DRAFT: 'true', SHARES_RESULT: 'skipped', TREE_TESTS_RESULT: 'skipped' };
   assert.match(run(draft).stdout, /^certified: a draft, so only the walls ran/);
   assert.equal(run(draft).status, 0);
   for (const not of [{ DRAFT: 'false' }, { DRAFT: '' }, { EVENT_NAME: 'merge_group' }, { FAST_RESULT: 'skipped' }, { FAST_RESULT: 'failure' },
