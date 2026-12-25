@@ -1,0 +1,288 @@
+#!/usr/bin/env node
+// Does a compiled component still do what its author wrote? Draws the source and every compiler's output side by side and compares their stories.
+//   node packages/compiler/bin/react-differential.ts --wasm brc.wasm [--native brc] [--react <facebook/react>] [--real <dir> ...] [--out report.json]
+// Exits 1 if one answer that came from brc through the guard told another story.
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+import { boundNames, kid, kids, nameOf, present, type Ast } from '../ast.core.ts';
+import { compileReactFast, type Compiler } from '../brc-guard.ts';
+import { loadBrc } from '../brc-wasm.ts';
+import { componentsOf } from '../components.core.ts';
+import { babel, filesIn, forgetReact, oxc, parser, read } from '../bench/contenders.ts';
+import { stub } from '../bench/stubs.ts';
+import { Hung, World, type Entry, type Import, type Story } from '../bench/world.ts';
+
+const { values: args } = parseArgs({
+  options: {
+    wasm: { type: 'string' }, native: { type: 'string' }, react: { type: 'string' }, real: { type: 'string', multiple: true }, out: { type: 'string' },
+    show: { type: 'string', default: '6' },
+  },
+});
+if (args.wasm === undefined) throw new Error('--wasm <brc.wasm> is needed');
+
+const parse = parser();
+const brc = loadBrc(readFileSync(args.wasm));
+const [react, port] = [babel(), oxc()];
+const tools = { brc, parse, fallbacks: [port, react] };
+let world = new World();
+process.on('unhandledRejection', () => undefined);
+
+type Verdict = 'same' | 'differs' | 'broken' | 'refused';
+interface Told { readonly entries: readonly Entry[]; readonly stories: readonly Story[] }
+type Plan = (exports: Readonly<Record<string, unknown>>, program: Ast | null) => readonly Entry[];
+interface Case { readonly file: string; readonly source: string; readonly others: () => Import; readonly plan: Plan }
+
+async function tell(code: string, one: Case, program: Ast | null): Promise<Told> {
+  const entries = one.plan(world.open(one.file, code, one.others()), program);
+  const stories: Story[] = [];
+  try {
+    for (const entry of entries) stories.push(await world.tell(entry));
+  } catch (error) {
+    if (error instanceof Hung) {
+      forgetReact();
+      world = new World();
+    }
+    throw error;
+  }
+  return { entries, stories };
+}
+
+/** Names a file exports with a declaration. */
+function exported(source: string): readonly string[] {
+  return present(kids(parse('names.tsx', source) ?? { type: 'Program' }, 'body')).filter((node) => node.type === 'ExportNamedDeclaration').flatMap((node) => {
+    const inner = kid(node, 'declaration');
+    if (inner === null || inner['declare'] === true) return [];
+    return inner.type === 'VariableDeclaration' ? present(kids(inner, 'declarations')).flatMap((d) => boundNames(kid(d, 'id'))) : [nameOf(kid(inner, 'id'))];
+  }).filter((name) => name !== '');
+}
+
+/** brc drops the word `export` from most things that are not components. Alone that would fail nearly every file, so it is counted apart and mended. */
+const lost = new Map<string, number>();
+function mend(name: string, source: string, output: string): string {
+  if (parse('output.tsx', output) === null) return output;
+  const kept = new Set(exported(output));
+  const gone = exported(source).filter((each) => !kept.has(each) && new RegExp(`(?:const|let|var|function|class)\\s+${each}\\b`).test(output));
+  if (gone.length > 0) lost.set(name, (lost.get(name) ?? 0) + 1);
+  return gone.length > 0 ? `${output}\nexport { ${gone.join(', ')} };\n` : output;
+}
+const raw: Compiler = { name: 'brc.wasm', compile: (_file, source) => mend('brc.wasm', source, brc(source)) };
+
+const show = Number(args.show);
+const report: Record<string, unknown> = {};
+
+/** The first line where two stories part. */
+function parting(a: readonly Story[], b: readonly Story[]): string {
+  for (const [i, story] of a.entries()) {
+    const other = b[i]?.lines ?? [];
+    const line = story.lines.findIndex((said, n) => said !== other[n]);
+    if (line >= 0) {
+      const [x, y] = [story.lines[line] ?? '', other[line] ?? '(nothing)'];
+      const from = Math.max(0, [...x].findIndex((char, n) => char !== y[n]) - 40);
+      return `source: ${x.slice(from, from + 130)}\n        output: ${y.slice(from, from + 130)}`;
+    }
+  }
+  return 'the output says more';
+}
+
+async function section(title: string, cases: readonly Case[], lanes: readonly Compiler[], each: boolean): Promise<number> {
+  const tally = new Map<string, Record<Verdict, number>>();
+  const examples = new Map<string, string[]>();
+  const by: Record<string, number> = {};
+  const reasons = new Map<string, number>();
+  let [told, drawn, components, wrong] = [0, 0, 0, 0];
+  for (const one of cases) {
+    const program = parse(one.file, one.source);
+    let truth: Told;
+    try {
+      truth = await tell(one.source, one, program);
+    } catch {
+      continue; // The source itself does not run here, so there is nothing to compare with.
+    }
+    if (truth.stories.length === 0) continue;
+    told += 1;
+    drawn += truth.stories.filter((story) => !story.threw).length;
+    components += truth.stories.length;
+    const row: string[] = [];
+    for (const lane of lanes) {
+      let verdict: Verdict = 'refused';
+      let detail = '';
+      let name = lane.name;
+      try {
+        let code = '';
+        if (lane.name === 'guard') {
+          const fast = compileReactFast(one.file, one.source, tools);
+          code = fast.code;
+          by[fast.by] = (by[fast.by] ?? 0) + 1;
+          if (fast.why !== null) {
+            const why = fast.why.replace(/^\w+: /, '').replace(/\bt\d+\b/g, 'tN');
+            reasons.set(why, (reasons.get(why) ?? 0) + 1);
+          }
+          name = `guard, by ${fast.by}`;
+        } else code = lane.compile(one.file, one.source);
+        verdict = 'broken';
+        const made = await tell(code, one, program);
+        verdict = JSON.stringify(made.stories) === JSON.stringify(truth.stories) ? 'same' : 'differs';
+        if (verdict === 'differs') detail = parting(truth.stories, made.stories);
+      } catch (error) {
+        detail = error instanceof Error ? (error.message.split('\n').find((line) => line.trim() !== '') ?? '') : 'failed';
+      }
+      const counts = tally.get(name) ?? { same: 0, differs: 0, broken: 0, refused: 0 };
+      counts[verdict] += 1;
+      tally.set(name, counts);
+      row.push(`${name === 'guard, by brc' ? 'guard(brc)' : name}=${verdict}`);
+      if (verdict !== 'same') examples.set(name, [...(examples.get(name) ?? []), `${basename(one.file)}: ${verdict}: ${detail.slice(0, 400)}`]);
+      if (name === 'guard, by brc' && verdict !== 'same') wrong += 1;
+    }
+    if (each) console.log(`  ${basename(one.file).padEnd(34)} ${row.join('  ')}`);
+  }
+  console.log(`\n== ${title}: ${told} files with something to draw (of ${cases.length}), ${components} components, ${drawn} drawn without an error`);
+  for (const [name, c] of tally) console.log(`  ${name.padEnd(18)} same ${c.same}  differs ${c.differs}  broken ${c.broken}  refused ${c.refused}`);
+  for (const [name, n] of lost) console.log(`  ${name} dropped the word export in ${n} files, which was put back before drawing`);
+  lost.clear();
+  console.log(`  the guard's answers came from ${JSON.stringify(by)}`);
+  for (const [why, n] of [...reasons].toSorted((a, b) => b[1] - a[1]).slice(0, 25)) console.log(`    ${n} x ${why}`);
+  for (const [name, all] of examples) for (const text of all.slice(0, name === 'guard, by brc' ? 50 : show)) console.log(`  [${name}] ${text}`);
+  report[title] = { told, components, drawn, lanes: Object.fromEntries(tally), by, reasons: Object.fromEntries(reasons) };
+  return wrong;
+}
+
+const isObject = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === 'object' && value !== null;
+const list = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : []);
+
+/** `FIXTURE_ENTRYPOINT`, the way React's own fixtures say how they are to be drawn. */
+const fromEntrypoint: Plan = (exports) => {
+  const entry = exports['FIXTURE_ENTRYPOINT'];
+  if (!isObject(entry)) return [];
+  const first = list(entry['params']);
+  const more = list(entry['sequentialRenders']).map((props) => [props]);
+  const renders = more.length > 0 ? [...more, ...more.slice(-1), ...more.slice(0, 1)] : [first, first];
+  return [{ fn: entry['fn'], renders, clicks: list(entry['clicks']).map(String) }];
+};
+
+/** A value that suits a prop with this name, in one of two versions. */
+function valueFor(name: string, version: 1 | 2): unknown {
+  if (/^on[A-Z]/.test(name)) return version === 1 ? pressedOne : pressedTwo;
+  if (/^(?:is|has|show|can|hide|with)[A-Z]|^(?:disabled|open|active|checked|loading|selected|collapsible|asChild|invert|inset|required)$|^default(?:Open|Checked)$/.test(name)) return version === 2;
+  if (/(?:count|size|index|value|min|max|step|width|height|progress|total|offset|gap|radius|level|duration|page)$/i.test(name)) return 3 * version;
+  if (/(?:items|data|rows|options|list|entries|columns|links|files|children|tags|users|messages|[^s]s)$/.test(name) && name !== 'children' && !/class/i.test(name)) return stub(`${name}${version}`);
+  if (name === 'ref') return undefined;
+  return `${name}${version}`;
+}
+const pressedOne = (...args: readonly unknown[]): string => `pressed one ${args.length}`;
+const pressedTwo = (...args: readonly unknown[]): string => `pressed two ${args.length}`;
+
+/** Draws with every prop at its first value, then changes them one at a time: a guard that forgets to watch one is caught by the drawing that changes it. */
+function rendersFor(fn: Ast): readonly (readonly unknown[])[] {
+  const [param] = present(kids(fn, 'params'));
+  const inner = param?.type === 'AssignmentPattern' ? kid(param, 'left') : (param ?? null);
+  const props = inner?.type === 'ObjectPattern' ? present(kids(inner, 'properties')) : [];
+  const names = props.filter((prop) => prop.type === 'Property').map((prop) => nameOf(kid(prop, 'key'))).filter((name) => name !== '');
+  if (inner !== null && (inner.type === 'Identifier' || props.some((prop) => prop.type === 'RestElement'))) names.push('title', 'children', 'className');
+  const all = [...new Set(names)];
+  const first = Object.fromEntries(all.map((name) => [name, valueFor(name, 1)]));
+  const steps: Record<string, unknown>[] = [first, first];
+  for (const name of all.slice(0, 14)) steps.push({ ...steps.at(-1), [name]: valueFor(name, 2) });
+  return [...steps, first].map((given) => [given]);
+}
+
+const fromExports: Plan = (exports, program) => {
+  const fns = new Map((program === null ? [] : componentsOf(program)).map(({ name, fn }) => [name, fn]));
+  return Object.entries(exports).flatMap(([name, value]) => {
+    const fn = fns.get(name);
+    const drawable = typeof value === 'function' || (isObject(value) && '$$typeof' in value);
+    return fn !== undefined && drawable && /^[A-Z]/.test(name) ? [{ fn: value, renders: rendersFor(fn), clicks: [] }] : [];
+  });
+};
+
+/** Components come back as something that shows its props, everything else as a stand-in. */
+const strangers = (): Import => (module) => new Proxy({}, {
+  get(_target, key) {
+    if (key === '__esModule') return true;
+    if (typeof key === 'symbol') return undefined;
+    if (!/^[A-Z]/.test(key) && key !== 'default') return stub(key);
+    return part(key === 'default' ? basename(module) : key);
+  },
+  has: () => true,
+});
+/** `Dialog` and `Dialog.Content` are both components. */
+function part(name: string): unknown {
+  const shown = world.shown(name);
+  return new Proxy(Object(shown), {
+    get(target, key) {
+      const own: unknown = Reflect.get(target, key);
+      return typeof key === 'string' && /^[A-Z]/.test(key) ? part(`${name}.${key}`) : own;
+    },
+  });
+}
+
+function nativeLane(bin: string, dir: string, files: readonly string[]): Compiler {
+  const out = mkdtempSync(join(tmpdir(), 'brc-native-'));
+  const ran = spawnSync(bin, ['compile', dir, '--out', out], { encoding: 'utf8', maxBuffer: 1 << 28 });
+  if (ran.status !== 0) throw new Error(`brc exited ${ran.status}: ${ran.stderr.slice(0, 400)}`);
+  const made = new Map(files.map((file) => {
+    const base = join(out, relative(dir, file));
+    const found = [base, base.replace(/\.[jt]sx?$/, '.js'), base.replace(/\.[jt]sx?$/, '.jsx')].map((path) => {
+      try {
+        return read(path);
+      } catch {
+        return null;
+      }
+    }).find((text) => text !== null);
+    return [file, found ?? null] as const;
+  }));
+  rmSync(out, { recursive: true, force: true });
+  let [equal, all] = [0, 0];
+  for (const [file, text] of made) {
+    all += 1;
+    try {
+      if (text !== null && text.trimEnd() === brc(read(file)).trimEnd()) equal += 1;
+    } catch {
+      continue; // The wasm build trapped on this one, so the two are not equal.
+    }
+  }
+  console.log(`native brc and brc.wasm wrote the same text for ${equal} of ${all} files in ${basename(dir)}`);
+  report[`native equals wasm: ${basename(dir)}`] = { equal, all };
+  return { name: 'brc native', compile: (file, source) => mend('brc native', source, made.get(file) ?? '') };
+}
+
+const guard: Compiler = { name: 'guard', compile: () => '' };
+const lanesFor = (dir: string, files: readonly string[]): readonly Compiler[] =>
+  [raw, ...(args.native === undefined ? [] : [nativeLane(args.native, dir, files)]), guard, port, react];
+
+let wrong = 0;
+const nothing: Import = (name) => {
+  throw new Error(`no ${name} here`);
+};
+
+const mine = fileURLToPath(new URL('../fixtures/react/', import.meta.url));
+const own = filesIn(mine, /\.tsx$/);
+wrong += await section('our cases', own.map((file) => ({ file, source: read(file), others: () => nothing, plan: fromEntrypoint })), lanesFor(mine, own), true);
+
+if (args.react !== undefined) {
+  const root = join(args.react, 'compiler/packages');
+  const dir = join(root, 'babel-plugin-react-compiler/src/__tests__/fixtures/compiler');
+  const shared = read(join(root, 'snap/src/sprout/shared-runtime.ts'));
+  const files = filesIn(dir, /\.[jt]sx?$/).filter((file) => read(file).includes('FIXTURE_ENTRYPOINT'));
+  const others = (): Import => {
+    let runtime: unknown = null;
+    return (name) => {
+      if (!name.endsWith('shared-runtime')) return nothing(name);
+      runtime ??= world.open('shared-runtime.ts', shared, nothing);
+      return runtime;
+    };
+  };
+  wrong += await section("React's own fixtures", files.map((file) => ({ file, source: read(file), others, plan: fromEntrypoint })), lanesFor(dir, files), false);
+}
+
+for (const dir of args.real ?? []) {
+  const files = filesIn(dir, /\.tsx$/).filter((file) => read(file).length < 200_000);
+  wrong += await section(`real code: ${relative(process.cwd(), dir)}`, files.map((file) => ({ file, source: read(file), others: strangers, plan: fromExports })), lanesFor(dir, files), false);
+}
+
+if (args.out !== undefined) writeFileSync(args.out, `${JSON.stringify(report, null, 1)}\n`);
+console.log(wrong === 0 ? '\nPASS: every answer the guard took from brc told the same story as the source.' : `\nFAIL: ${wrong} answers from brc got past the guard and told another story.`);
+process.exit(wrong === 0 ? 0 : 1);
