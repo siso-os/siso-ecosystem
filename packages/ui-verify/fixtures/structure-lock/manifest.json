@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "screens": {
+    "storefront": "screens/storefront.html",
+    "knowledge-reader": "screens/knowledge-reader.html"
+  }
+}

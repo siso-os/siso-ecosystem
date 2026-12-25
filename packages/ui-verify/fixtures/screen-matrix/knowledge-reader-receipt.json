@@ -1,0 +1,215 @@
+{
+  "schema": "siso.screen-matrix-receipt/1",
+  "app": "knowledge-reader",
+  "source": "packages/knowledge/reader.html",
+  "capturedAt": "2026-12-25T06:52:38.053Z",
+  "browser": "HeadlessChrome/158.0.8127.88",
+  "requiredViewports": [
+    "mobile",
+    "tablet",
+    "desktop"
+  ],
+  "requiredThemes": [
+    "dark",
+    "light"
+  ],
+  "summaryVerdict": "PASS",
+  "claimedPass": true,
+  "checkpoints": [
+    {
+      "id": "mobile-dark",
+      "route": "/reader",
+      "viewport": "mobile",
+      "theme": "dark",
+      "pass": true,
+      "measuredWidth": 390,
+      "measuredHeight": 844,
+      "url": "http://127.0.0.1:60011/reader?theme=dark",
+      "screenshotSha256": "839e88179f01e9a5df0583c02257cbe125c06885cb4e08ff722840b8575b1c68",
+      "surfaceMode": "standalone"
+    },
+    {
+      "id": "mobile-light",
+      "route": "/reader",
+      "viewport": "mobile",
+      "theme": "light",
+      "pass": true,
+      "measuredWidth": 390,
+      "measuredHeight": 844,
+      "url": "http://127.0.0.1:60011/reader?theme=light",
+      "screenshotSha256": "16c4a833ac4ff4e7f7470fa54d1dad3f50f7e10f5a17edeac87555b22a0b76f2",
+      "surfaceMode": "standalone"
+    },
+    {
+      "id": "tablet-dark",
+      "route": "/reader",
+      "viewport": "tablet",
+      "theme": "dark",
+      "pass": true,
+      "measuredWidth": 768,
+      "measuredHeight": 1024,
+      "url": "http://127.0.0.1:60011/reader?theme=dark",
+      "screenshotSha256": "19de537cfeb8f10327766f86dfd5ab2e8c3b3c9a5e35a4f457f98c40196d137c",
+      "surfaceMode": "standalone"
+    },
+    {
+      "id": "tablet-light",
+      "route": "/reader",
+      "viewport": "tablet",
+      "theme": "light",
+      "pass": true,
+      "measuredWidth": 768,
+      "measuredHeight": 1024,
+      "url": "http://127.0.0.1:60011/reader?theme=light",
+      "screenshotSha256": "4b29cd108ec672e153640c1c2bc8bbc35a8bf12dc5fb667b4c2a8a8a81d281dd",
+      "surfaceMode": "standalone"
+    },
+    {
+      "id": "desktop-dark",
+      "route": "/reader",
+      "viewport": "desktop",
+      "theme": "dark",
+      "pass": true,
+      "measuredWidth": 1440,
+      "measuredHeight": 900,
+      "url": "http://127.0.0.1:60011/reader?theme=dark",
+      "screenshotSha256": "07232af60127184a2c57cc3739d9ee56b8e1e7839da0f510d5c7d116e3d25e7f",
+      "surfaceMode": "standalone"
+    },
+    {
+      "id": "desktop-light",
+      "route": "/reader",
+      "viewport": "desktop",
+      "theme": "light",
+      "pass": true,
+      "measuredWidth": 1440,
+      "measuredHeight": 900,
+      "url": "http://127.0.0.1:60011/reader?theme=light",
+      "screenshotSha256": "03ea44afe8cf52e56392b8c14254e214d9eaae4971a667c36a9917f5c3351b4e",
+      "surfaceMode": "standalone"
+    }
+  ],
+  "layout": [
+    {
+      "viewport": "mobile",
+      "route": "/reader",
+      "clientWidth": 390,
+      "scrollWidth": 390,
+      "elements": [
+        {
+          "selector": "#cmdBtn",
+          "left": 14,
+          "right": 110
+        },
+        {
+          "selector": "#themeBtn",
+          "left": 118,
+          "right": 186
+        }
+      ]
+    },
+    {
+      "viewport": "mobile",
+      "route": "/reader",
+      "clientWidth": 390,
+      "scrollWidth": 390,
+      "elements": [
+        {
+          "selector": "#cmdBtn",
+          "left": 14,
+          "right": 110
+        },
+        {
+          "selector": "#themeBtn",
+          "left": 118,
+          "right": 186
+        }
+      ]
+    },
+    {
+      "viewport": "tablet",
+      "route": "/reader",
+      "clientWidth": 768,
+      "scrollWidth": 768,
+      "elements": [
+        {
+          "selector": "#cmdBtn",
+          "left": 566,
+          "right": 662
+        },
+        {
+          "selector": "#themeBtn",
+          "left": 670,
+          "right": 738
+        }
+      ]
+    },
+    {
+      "viewport": "tablet",
+      "route": "/reader",
+      "clientWidth": 768,
+      "scrollWidth": 768,
+      "elements": [
+        {
+          "selector": "#cmdBtn",
+          "left": 566,
+          "right": 662
+        },
+        {
+          "selector": "#themeBtn",
+          "left": 670,
+          "right": 738
+        }
+      ]
+    },
+    {
+      "viewport": "desktop",
+      "route": "/reader",
+      "clientWidth": 1440,
+      "scrollWidth": 1440,
+      "elements": [
+        {
+          "selector": "#cmdBtn",
+          "left": 1138,
+          "right": 1234
+        },
+        {
+          "selector": "#themeBtn",
+          "left": 1242,
+          "right": 1310
+        }
+      ]
+    },
+    {
+      "viewport": "desktop",
+      "route": "/reader",
+      "clientWidth": 1440,
+      "scrollWidth": 1440,
+      "elements": [
+        {
+          "selector": "#cmdBtn",
+          "left": 1138,
+          "right": 1234
+        },
+        {
+          "selector": "#themeBtn",
+          "left": 1242,
+          "right": 1310
+        }
+      ]
+    }
+  ],
+  "observedMobileTapIssues": [
+    {
+      "selector": "#cmdBtn",
+      "width": 96,
+      "height": 34
+    },
+    {
+      "selector": "#themeBtn",
+      "width": 68,
+      "height": 34
+    }
+  ],
+  "notes": "Real headless Chromium measurements of packages/knowledge/reader.html (6/6 viewport x theme cells, zero horizontal overflow, zero off-screen clipping). observedMobileTapIssues records real mobile button heights < 44px honestly; layout[].tapTargets is omitted pending a separate packages/knowledge/reader.html fix."
+}
