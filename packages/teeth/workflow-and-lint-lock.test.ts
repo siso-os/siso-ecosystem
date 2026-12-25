@@ -44,6 +44,15 @@ test('a required step may also run after a red step, and no condition that can h
   }
 });
 
+test('the weekly seeds run by the clock and by nothing narrower, and no other job may wait for the clock', () => {
+  const job = (name: string, cond: string) => inspect(`jobs:\n  ${name}:\n    if: ${cond}\n    steps:\n      - run: echo ok\n`)
+    .filter((f) => f.rule === 'workflow/job-disabled').map((f) => f.fix);
+  const weekly = "github.event_name == 'schedule'";
+  assert.deepEqual(job('judge-seeds', weekly), []);
+  assert.deepEqual(job('judge-seeds', 'false'), [`use \`if: ${weekly}\`.`]);
+  assert.equal(job('another', weekly).length, 1);
+});
+
 test('quoted and spaced step controls cannot disable a required run in either key order', () => {
   for (const key of ["'continue-on-error'", '"continue-on-error"', 'continue-on-error ', 'continue-on-error\t', '"continue-on-error"  ']) {
     for (const step of [`${key}: true\n        run: ${rehearsal}`, `run: ${rehearsal}\n        ${key}: "true" # ignore`]) {
