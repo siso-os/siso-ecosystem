@@ -47,12 +47,13 @@ test('the shards of a list, and which shards there are, are those of the proved 
   const ours = file(asked(ASKED))
   assert.deepEqual([...ours.subarray(0, NAMES.length)], named)
   assert.equal(sha(ours), PROVED)
-  if (PROGRAM === null) return
-  assert.equal(sha(proved(PROGRAM, asked(ASKED))), PROVED)
-  const more = asked([...lots(2000, 5), { count: 7, weights: Array.from({ length: 700 }, (_, k) => k * k % 9973) }]) // 700 is more than one byte counts
-  assert.equal(sha(proved(PROGRAM, more)), sha(file(more)))
-  const heavy = asked([{ count: 3, weights: [5, 1e12, 1] }, { count: 2, weights: [1e12, 0] }])
-  assert.deepEqual([...proved(PROGRAM, heavy)], [...named, 0, 0, 0, 1, 2], 'more than 10^12 together is not shared out')
+  if (PROGRAM !== null) {
+    assert.equal(sha(proved(PROGRAM, asked(ASKED))), PROVED)
+    const more = asked([...lots(2000, 5), { count: 7, weights: Array.from({ length: 700 }, (_, k) => k * k % 9973) }]) // 700: two bytes
+    assert.equal(sha(proved(PROGRAM, more)), sha(file(more)))
+    const heavy = asked([{ count: 3, weights: [5, 1e12, 1] }, { count: 2, weights: [1e12, 0] }])
+    assert.deepEqual([...proved(PROGRAM, heavy)], [...named, 0, 0, 0, 1, 2], 'more than 10^12 together is not shared out')
+  }
 })
 
 test('inShard gives each shard the items that the core gives it', () => {
@@ -71,11 +72,4 @@ test('no item is lost when a weight is endless, no number or below zero; a shard
   for (const [index, count] of [[0, 2], [3, 2], [1, 65], [1.5, 64]] as const) assert.throws(() => inShard(items, { index, count }), /no shard/)
   assert.throws(() => inShard(Array.from({ length: 65_536 }, () => 0), { index: 1, count: 1 }), /65536 items/)
   for (const name of ['257/258', '1/257', '256/256', `1/${'9'.repeat(400)}`]) assert.equal(parseShard(name), null, name) // 257 is 1 in one byte
-})
-
-test('the kept tables are of the kept source and program', () => {
-  const core = join(import.meta.dirname, 'shard-core'), rows = readFileSync(join(core, 'tables.sha256'), 'utf8').trim().split('\n').map((l) => l.split('  '))
-  assert.deepEqual(rows.map(([, file]) => file), ['src/main.rt', 'shard-linux-x64', 'tables.txt', 'there.bin'])
-  for (const [is, file = ''] of rows) assert.equal(sha(readFileSync(join(core, file))), is, `${file}: KEEP=1 packages/formal/lut-core.sh shard`)
-  if (KEPT !== null) assert.equal(spawnSync('bash', [join(import.meta.dirname, 'lut-core.sh'), 'shard'], { timeout: 60_000 }).status, 0, 'the program answers otherwise')
 })

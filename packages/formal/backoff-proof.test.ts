@@ -25,7 +25,7 @@ for (const [k, q] of ASKED.entries()) {
   QUESTION.writeUIntLE(q.baseMs, k * 13, 5); QUESTION.writeUIntLE(q.capMs, k * 13 + 5, 5)
   QUESTION.writeUInt16LE(q.attempt, k * 13 + 10); QUESTION.writeUInt8(q.draw, k * 13 + 12)
 }
-const digest = (waits: readonly number[]): string => createHash('sha256').update(waits.join()).digest('hex')
+const sha = (all: Uint8Array | string): string => createHash('sha256').update(all).digest('hex')
 /** The waits: the last 5 of the 10 bytes of each answer. */
 function waits(said: Uint8Array): number[] {
   const bytes = Buffer.from(said)
@@ -40,8 +40,8 @@ function proved(program: string): Uint8Array {
 
 test('a retry waits as long as the proved program says, at every base, cap and attempt', () => {
   const ours = file(QUESTION), told = waits(ours)
-  if (PROGRAM !== null) assert.deepEqual(proved(PROGRAM), ours)
-  assert.equal(digest(told), PROVED)
+  if (PROGRAM !== null) assert.equal(sha(proved(PROGRAM)), sha(ours)) // the bytes themselves: Node's list of what differs takes 4 GB
+  assert.equal(sha(told.join()), PROVED)
   for (const [k, { draw, ...o }] of ASKED.entries()) if (k % 53 === 0) assert.equal(fullJitter(o.attempt, { ...o, rng: () => draw / 256 }), told[k])
   const long = { baseMs: 2 ** 50, capMs: 2 ** 52, rng: () => 0.5 }
   assert.deepEqual([fullJitter(0, long), fullJitter(2 ** 40, { ...long, baseMs: 1 })], [2 ** 39 - 1, 2 ** 39 - 1], 'above 34 years it waits 34 years')
