@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import { err, ok, type Parsed } from '../contract/index.ts'
 import { isRecord, parseJson } from '../contract/contract.api.ts'
-import { formatReport, scored, type CliIo, type Report } from './diff-mutants.ts'
+import { formatReport, parseArgs as measureArgs, planChange, scored, tooWide, type CliIo, type Report } from './diff-mutants.ts'
 
 const STATUSES: ReadonlySet<unknown> = new Set(['killed', 'hung', 'crowded', 'bloated', 'timeout', 'infra', 'survived', 'no-coverage', 'no-operator'])
 const isShare = (r: unknown): r is Report => isRecord(r) && r['schema'] === 'siso.diff-mutants/1' && isRecord(r['shard']) && isRecord(r['plan'])
@@ -35,6 +35,20 @@ export function mergeShares(files: readonly string[], threshold: number): Parsed
   return ok(scored({ schema: first.schema, mode: first.mode, base: first.base, head: first.head, threshold, shard: null, plan: first.plan }, mutants, baseline))
 }
 
+/** One share up to 15 mutants, for setup takes longer than they do: 43 s, and 9 to 73 s of work in seven landings of 1 to 13. Above that the three
+ *  it always had: 46 took 327 s, which one machine would have made twice as long a wait. From 150 on 50 mutants to a share, and 8 shares at most: a
+ *  queue run asks for ten more, and there are 20. That is the 400 of LARGEST; of a larger change 400 are drawn (mutant-draw.ts). Measured on 233
+ *  green runs of 22 to 25 Dec 2026: from 110 mutants on, the slowest share of three took 3.2 s a mutant in half of them and 10.3 s at worst. So a
+ *  full share takes 160 s, or 515 s at worst. A change whose mistakes hang takes more: #308's slowest share of eight ran 920 s, with six hangs
+ *  of 170 to 298 s in the change. Hence 30 minutes for the job. */
+const FEW = 15, PER_SHARE = 50, MOST_SHARES = 8
+/** The shares of a change with this many mutants, each `i/n` once: what the queue's matrix runs. A pull request takes one, three or
+ *  eight by its additions, for it does not wait to be counted (verify.yml). */
+export const sharesFor = (mutants: number): readonly string[] => {
+  const n = mutants <= FEW ? 1 : Math.min(MOST_SHARES, Math.max(3, Math.ceil(mutants / PER_SHARE)))
+  return Array.from({ length: n }, (_, i) => `${i + 1}/${n}`)
+}
+
 const realIo: CliIo = { out: (s) => { process.stdout.write(`${s}\n`) }, err: (s) => { process.stderr.write(`${s}\n`) } }
 /** `--merge A,B,.. [--threshold PCT] [--json]`: 0 when the whole change meets the bar, 1 below it, 2 when the shares are not one change. */
 export function mergeMain(argv: readonly string[], io: CliIo = realIo): number {
@@ -48,4 +62,16 @@ export function mergeMain(argv: readonly string[], io: CliIo = realIo): number {
   if (!whole.ok) { io.err(`diff-mutants: ${whole.error}`); return 2 }
   for (const l of v.json ? [JSON.stringify(whole.value, null, 2)] : formatReport(whole.value)) io.out(l)
   return whole.value.ok ? 0 : 1
+}
+
+/** `--shares --base REF [--merge-base] [--repo DIR]`: `shares=[..]` as $GITHUB_OUTPUT takes it. A change of more files than a run
+ *  measures lines is 1 here, before a machine is spent on it. */
+export function sharesMain(argv: readonly string[], io: CliIo = realIo): number {
+  try {
+    const { plan } = planChange(measureArgs(argv.filter((a) => a !== '--shares'))), n = plan.mutants.length
+    if (plan.missed > 0) { io.err(`diff-mutants: ${tooWide(plan.files, plan.missed)}`); return 1 }
+    io.err(`diff-mutants: ${plan.changedTsLines} changed .ts line(s), ${n + plan.capped} to break, ${n} measured`)
+    io.out(`shares=${JSON.stringify(sharesFor(n))}`)
+    return 0
+  } catch (e) { io.err(`diff-mutants: ${e instanceof Error ? e.message : String(e)}`); return 2 }
 }

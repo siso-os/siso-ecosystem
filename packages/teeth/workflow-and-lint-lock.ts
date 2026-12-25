@@ -476,18 +476,29 @@ function pinnedDownloads(file: string, runs: readonly RunCommand[]): Finding[] {
 
 /** `--shard X`: X is `${{ matrix.<key> }}` (its key) or a literal (no key). */
 const SHARD = /--shard[= ](?:"?\$\{\{\s*matrix\.([\w-]+)\s*\}\}"?|(\S+))/;
-/** The mutants alone may take one share or all three, by the size of the pull request: these two whole lists and no others. */
-const SHARES_BY_SIZE = `shard: \${{ fromJSON(github.event.pull_request.additions <= 150 && '["1/1"]' || '["1/3", "2/3", "3/3"]') }}`;
+/** The mutants alone take as many shares as the plan counted, by siso-diff-mutants.ts and from the commit they are measured from. Every share
+ *  says how many there are, so `--merge` refuses a list that lost one, whatever stands here. */
+const SHARES_BY_COUNT = 'shard: ${{ fromJSON(needs.plan.outputs.shares) }}';
+/** The pull request's job waits for nobody: its additions choose one of these three whole lists. */
+const SHARES_BY_SIZE = `shard: \${{ fromJSON(github.event.pull_request.additions <= 150 && '["1/1"]' || github.event.pull_request.additions <= 400 && `
+  + `'["1/3", "2/3", "3/3"]' || '["1/8", "2/8", "3/8", "4/8", "5/8", "6/8", "7/8", "8/8"]') }}`;
+const COUNTS_SHARES: readonly string[] = ['shares: ${{ steps.shares.outputs.shares }}', '- id: shares',
+  'run: node bin/siso-diff-mutants.ts --shares --base "$MEASURED_FROM" --merge-base >> "$GITHUB_OUTPUT"',
+  "MEASURED_FROM: ${{ github.event_name == 'merge_group' && steps.decide.outputs.base || 'HEAD^1' }}"];
 /** A sharded step proves its share only: whole only when its job's matrix lists every 1/n..n/n, none excluded. */
 function shardedSteps(file: string, jobs: ReturnType<typeof workflowJobs>): Finding[] {
-  const out: Finding[] = [];
+  const out: Finding[] = [], has = (body: string, line: string): boolean => body.split('\n').some((l) => l.trim() === line);
+  const plan = jobs.find((j) => j.name === 'plan')?.body ?? '', counted = COUNTS_SHARES.every((l) => has(plan, l));
+  // The queue's job runs the measuring step of `mutants` by its YAML name: its own list of shares is read all the same.
+  const lent = jobs.filter((j) => j.name === 'mutants').flatMap((j) => j.runs).filter((r) => r.text.includes('siso-diff-mutants.ts --base'));
   for (const j of jobs) {
-    for (const r of j.runs) {
+    for (const r of has(j.body, '- *measure-share') ? [...j.runs, ...lent.map((x) => ({ ...x, line: j.line }))] : j.runs) {
       const m = SHARD.exec(uncommented(r.text));
       if (m === null) continue;
       const key = m[1], none = !/^\s+(?:include|exclude):/m.test(j.body);
       const list = key === undefined ? undefined : new RegExp(`^\\s+${key}:\\s*\\[([^\\]]*)\\]\\s*$`, 'm').exec(j.body)?.[1];
-      if (j.name === 'mutants' && key === 'shard' && none && j.body.split('\n').some((l) => l.trim() === SHARES_BY_SIZE)) continue;
+      const lists = j.name === 'mutants' ? SHARES_BY_SIZE : j.name === 'queue-mutants' && counted ? SHARES_BY_COUNT : null;
+      if (key === 'shard' && none && lists !== null && has(j.body, lists)) continue;
       const got = list?.split(',').map((x) => x.trim().replace(/^(['"])(.*)\1$/, '$2')) ?? [];
       const whole = got.length > 0 && got.every((x, i) => x === `${i + 1}/${got.length}`) && none;
       if (!whole) {
