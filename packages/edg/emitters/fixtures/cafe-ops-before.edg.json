@@ -1,0 +1,53 @@
+{
+  "edg": 2, "name": "cafe-ops", "schema": "cafe", "tenant": "cafe_id",
+  "idempotency": true, "audit": true, "cursorPagination": true, "pageSize": 100,
+  "tiers": { "owner": "privileged", "barista": "", "customer": "", "courier": "" },
+  "entities": {
+    "voucher": {
+      "path": "/vouchers", "table": "vouchers", "primaryKey": "id",
+      "fields": { "id": "uuid public generated", "code": "text internal required max=12 unique" },
+      "scopes": { "cafe": "" },
+      "rules": ["allow owner * * @cafe", "allow barista list,get * @cafe"]
+    },
+    "customer": {
+      "path": "/customers", "table": "customers", "primaryKey": "id",
+      "fields": {
+        "id":            "uuid public generated",
+        "display_name":  "text internal required max=40",
+        "phone":         "text pii required max=32",
+        "email":         "text pii nullable max=120 unique",
+        "loyalty_minor": "bigint minor_money nullable",
+        "visits":        "int internal default=0 min=0",
+        "card_token":    "text secret nullable",
+        "created_at":    "timestamptz internal generated"
+      },
+      "scopes": { "cafe": "", "self": "id = claim:subject_id" },
+      "rules": [
+        "allow owner * * @cafe",
+        "allow barista list,get id,display_name,visits @cafe",
+        "allow customer list,get * @self"
+      ]
+    },
+    "order": {
+      "path": "/orders", "table": "orders", "primaryKey": "id",
+      "fields": {
+        "id":            "uuid public generated",
+        "customer_id":   "uuid internal required ref=customer",
+        "voucher_id":    "uuid internal nullable ref=voucher",
+        "status":        "enum internal default=placed values=placed|collected final=collected",
+        "items_summary": "text internal required max=500",
+        "total_minor":   "bigint minor_money required min=0",
+        "currency":      "text internal default=EUR min=3 max=3",
+        "payment_ref":   "text secret nullable",
+        "placed_at":     "timestamptz internal generated"
+      },
+      "scopes": { "cafe": "", "mine": "customer_id = claim:subject_id" },
+      "rules": [
+        "allow owner * * @cafe",
+        "allow barista list,get id,customer_id,voucher_id,status,items_summary @cafe",
+        "allow courier list,get id,status @cafe",
+        "allow customer list,get * @mine"
+      ]
+    }
+  }
+}
