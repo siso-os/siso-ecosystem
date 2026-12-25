@@ -66,7 +66,7 @@ async function unproved(repo: string, file: string, pin: Pin, flow: string, ask:
   const ours = new Set(shas.filter((_, i) => same(blob('p', i)['text'], pin) && blob('w', i)['oid'] === own));
   const start = `start it with: gh workflow run ${flow} --ref <your branch>, and queue the change when it is green`;
   const seen: string[] = [];
-  for (const run of [...runs.values()].filter((r) => ours.has(r.sha)).toSorted((a, b) => Number(b.id) - Number(a.id))) {
+  for (const run of [...runs.values()].filter((r) => ours.has(r.sha)).toSorted((a, b) => Number(b.id) - Number(a.id))) { // the newest first
     const answer = await ask(`actions/runs/${run.id}/jobs?per_page=100`);
     if (answer === null) return silent;
     const jobs = list(rec(parseJson(answer))['jobs']), bad = jobs.filter((j) => j['conclusion'] !== 'success');
@@ -110,7 +110,7 @@ export async function pinProblems(repo: string, base: string, ask: Ask): Promise
 
 const askGitHub: Ask = async (path, query) => {
   const repo = process.env['GITHUB_REPOSITORY'] ?? '', [owner, name] = repo.split('/'), token = process.env['GH_TOKEN'] ?? '';
-  const url = `https://api.github.com/${query === undefined ? `repos/${repo}/${path}` : path}`;
+  const url = `${process.env['GITHUB_API_URL'] ?? 'https://api.github.com'}/${query === undefined ? `repos/${repo}/${path}` : path}`;
   const headers = { accept: 'application/vnd.github+json', authorization: `Bearer ${token}` };
   const body = query === undefined ? {} : { method: 'POST', body: JSON.stringify({ query, variables: { owner, name } }) };
   const once = async (): Promise<string | null> => {

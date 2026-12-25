@@ -1,12 +1,15 @@
 // The queue's question to GitHub: did a run build exactly the pinned program, green in every job? GitHub is played by a list of runs here.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { dirname, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { makeTmp } from '../test-support/support.ts';
+import { isRecord, parseJson } from '../packages/contract/contract.api.ts';
 import { type Ask, pinProblems } from './siso-pin-proof.ts';
 
+const CLI = new URL('siso-pin-proof.ts', import.meta.url).pathname;
 const PIN = 'packages/tool/pin.json', FLOW = '.github/workflows/tool.yml';
 const START = 'gh workflow run tool.yml --ref <your branch>';
 const sum = (c: string): string => c.repeat(64), sha = (c: string): string => c.repeat(40);
@@ -111,10 +114,47 @@ test('PLANTED: a new pinned program without a workflow is red, changed or not, a
   assert.match((await pinProblems(r.dir, 'HEAD~3', ask)).join('\n'), /^packages\/deep\/third\/pin\.json: no run of third\.yml/);
   r.put({ '.github/workflows/also.yml': flowText('packages/deep/third') });
   assert.match((await pinProblems(r.dir, 'HEAD^', ask)).join('\n'), /also\.yml and third\.yml both build it/);
-  for (const text of ['{', '{"binaries":{}}', pinText({ mac: 'short' })]) {
+  for (const text of ['{', '{"binaries":{}}', '{"source":"s","binaries":{}}', pinText({ mac: 'short' })]) {
     r.put({ [PIN]: text });
     assert.match((await pinProblems(r.dir, 'HEAD^', ask)).join('\n'), /packages\/tool\/pin\.json: not a pin/, text);
   }
+});
+
+test('the command asks GitHub with its token, a second time where the first answer broke, and its exit code is the verdict', async (t) => {
+  const r = repoOf(t);
+  r.put({ [PIN]: pinText() });
+  const { ask } = hub(r.git('rev-parse', `HEAD:${FLOW}`), [run({ id: 6, sha: sha('d'), state: 'failure', jobs: [] }), run()]), first = new Set<string>();
+  let down = false;
+  const server = createServer((q, res) => {
+    const chunks: Buffer[] = [];
+    q.on('data', (c: Buffer) => { chunks.push(c); });
+    q.on('end', () => {
+      const path = q.url ?? '', graph = path === '/graphql', again = first.has(path);
+      first.add(path);
+      const body = graph ? parseJson(Buffer.concat(chunks).toString()) : null, of = isRecord(body) && isRecord(body['variables']) ? body['variables'] : {};
+      const asked = isRecord(body) && of['owner'] === 'me' && of['name'] === 'tool' ? String(body['query']) : undefined;
+      const known = q.headers.authorization === 'Bearer word' && (!graph || asked !== undefined);
+      if (down || !again || !known) { res.writeHead(502).end('{"jobs":[]}'); return; }
+      void ask(graph ? 'graphql' : path.replace('/repos/me/tool/', ''), asked).then((text) => res.end(text));
+    });
+  });
+  await new Promise<void>((done) => { server.listen(0, '127.0.0.1', done); });
+  t.after(() => { server.close(); });
+  const at = server.address();
+  const cli = (url: string, ...args: string[]): Promise<{ code: unknown; out: string; err: string }> => new Promise((done) => {
+    const env = { ...process.env, GITHUB_API_URL: url, GITHUB_REPOSITORY: 'me/tool', GH_TOKEN: 'word' };
+    execFile(process.execPath, [CLI, ...args], { cwd: r.dir, env }, (e, out, err) => { done({ code: e === null ? 0 : e.code, out, err }); });
+  });
+  const url = `http://127.0.0.1:${String(typeof at === 'object' ? at?.port : 0)}`, good = await cli(url, '--base', 'HEAD^');
+  assert.deepEqual([good.code, good.out], [0, `${PIN}: built from its source and green in every job, run 7\n`
+    + 'pinned programs: every one in packages/**/pin.json that changed is proved\n'], good.err);
+  assert.match(good.err, /GitHub answers 502 to graphql\n/);
+  down = true;
+  const red = await cli(url, '--base', 'HEAD^'), gone = await cli('http://127.0.0.1:1', '--base', 'HEAD^');
+  for (const no of [red, gone]) assert.deepEqual([no.code, no.out], [1, `::error::${PIN}: GitHub gives no answer about its runs: queue the change again\n`]);
+  assert.match(gone.err, /GitHub does not answer actions\/workflows\/tool\.yml\/runs/);
+  const none = await cli(url);
+  assert.deepEqual([none.code, none.err], [2, 'usage: siso-pin-proof.ts --base <commit>\n']);
 });
 
 test('the queue asks, on what `plan` says lands with the run, and both programs of today have their workflow', async () => {
