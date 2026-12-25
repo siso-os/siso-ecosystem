@@ -26,6 +26,7 @@ jobs:
       matrix:
         include:
           - { core: release, crate: gate }
+          - { core: release-crash, crate: release_crash }
           - { core: ledger, crate: ledger }
           - { core: shard, crate: share }
           - { core: backoff, crate: backoff }

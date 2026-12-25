@@ -181,6 +181,7 @@ const PROMISE_PINS: Readonly<Record<string, string>> = {
   'landing-core': 'a92e2dab4921ea40',
   'ledger-core': 'c12e435c97678b05',
   'release-core': 'aae8d9960be269c2',
+  'release-crash-core': 'e7639af91ff9df76',
   'shard-core': '67fdbfdc2262c973',
 };
 const CORES = 'packages/formal';
