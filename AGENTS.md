@@ -45,7 +45,7 @@ Start any task: `npm run ctx <slice>` -> edit -> `npm run check:fast -- <files>`
 - `packages/contract` typed parsers. `race`, `scan`, `gates`, `flywheel`, `truth`, `proved-skip`, `dst`, `formal` (Rattle).
 - `packages/db`, `deploy`, `archive`, `ui-verify`, `labs-gen`, `radar`, `god-questions`, `lint`.
 - `packages/kit`, `teeth`, `testloop`, `ci`, `host`, `healer`, `shadow`, `fleet`, `edg`, `ui-recipes`, `packs`, `think`, `equiv`, `vaccines`, `evolve`, `approvals`, `hear-users`, `kb`, `docgc`, `cachelint`, `compiler`.
-- `packages/code-grader`, `bench`, `vault`, `agent-kit`, `rewrite-gates`, `cockpit`, `store`, `compound`, `fix`, `knowledge`, `spells`, `engine`, `live-types`, `boundary-contract`, `scar-promote`, `blood-next`, `blood-tools`.
+- `packages/code-grader`, `bench`, `vault`, `agent-kit`, `rewrite-gates`, `cockpit`, `store`, `compound`, `fix`, `knowledge`, `spells`, `engine`, `live-types`, `boundary-contract`, `scar-promote`, `blood-next`, `blood-tools`, `llm-fence`.
 - `bin/` CLIs. `.agents/hooks/` guards. `skills/`, `evals/`. `test/crucible/`. Root JSON registries.
 
 ## Spells & Living God Questions
