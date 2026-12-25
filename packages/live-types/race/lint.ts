@@ -737,8 +737,9 @@ async function random(trees: readonly string[], seed: number, edits: number): Pr
         );
       },
       'its folder moved': () => {
-        const d = dirname(f);
-        if (d.split('/').length > 2) renameSync(join(root, d), join(root, `${d}-${String(n)}`));
+        // An edit that the program has to notice, no second writer: nothing is written here.
+        const dir = dirname(at);
+        if (f.split('/').length > 3) renameSync(dir, `${dir}-${String(n)}`);
       },
       'the text of another tree': () => {
         const o = join(nth(trees, (t + 1) % trees.length), f);
