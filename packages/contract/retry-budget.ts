@@ -7,7 +7,10 @@
 //                  when it needed none), so a dependency that is down drains the bucket and retries stop fleet-wide
 // Backoff is full jitter, rng and sleep injected: the contract reads no clock and draws no randomness of its own.
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { invariant } from './assert.ts';
+import { lowFirst, provedCore } from './bounded.ts';
 
 export interface BudgetSpec {
   readonly capacity: number;
@@ -62,11 +65,14 @@ export interface RetryOptions {
   readonly classify?: (error: unknown) => FailureKind;
 }
 
-/** The most a retry waits: base, doubled once for every attempt before it, never above cap. It is the proved one of formal/backoff-core. */
+const askBackoff = provedCore(() => readFileSync(join(import.meta.dirname, '../formal/backoff-core/backoff.wasm')));
+/** The most a retry waits: base, doubled once for every attempt before it, never above cap. The core counts to 2^40 - 1 ms: 34 years. */
 function ceiling(attempt: number, { baseMs, capMs }: Pick<RetryOptions, 'baseMs' | 'capMs'>): number {
   for (const n of [attempt, baseMs, capMs]) invariant(Number.isSafeInteger(n) && n >= 0, 'retry: attempt, baseMs and capMs must be non-negative integers');
-  // 0 * 2 ** 1024 is 0 * Infinity: not a number, and a timer takes that for no wait at all.
-  return baseMs === 0 ? 0 : Math.min(capMs, baseMs * 2 ** attempt);
+  const [base, cap] = [baseMs, capMs].map((ms) => lowFirst(Math.min(ms, 2 ** 40 - 1), 5));
+  const said = askBackoff([...(base ?? []), ...(cap ?? []), ...lowFirst(Math.min(attempt, 65_535), 2), 0]);
+  invariant(said.length === 10, 'retry: backoff-core did not take the question');
+  return said.slice(0, 5).reduceRight((high, low) => high * 256 + low, 0);
 }
 /** Full jitter: uniform in [0, min(cap, base * 2^attempt)). */
 export const fullJitter = (attempt: number, o: Pick<RetryOptions, 'baseMs' | 'capMs' | 'rng'>): number => Math.floor(o.rng() * ceiling(attempt, o));
