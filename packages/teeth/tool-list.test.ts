@@ -1,0 +1,84 @@
+// The list of tools CI and the test box install from: what must be red in it, whatever its pin says, and what only the pin sees.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { fakeBin, makeTmp } from '../../test-support/harness.ts';
+import { checkToolList, TOOL_LIST } from './tool-list.ts';
+import { pin, WORKFLOW_PINS } from './workflow-pins.ts';
+
+const at = (rel: string): string => readFileSync(fileURLToPath(new URL(`../../${rel}`, import.meta.url)), 'utf8');
+const list = at(TOOL_LIST), wf = at('.github/workflows/verify.yml'), pins: unknown = JSON.parse(at(WORKFLOW_PINS));
+const rules = (l: string | null, w = wf, p: unknown = pins): string[] => [...new Set(checkToolList(w, l, p).map((f) => f.rule))];
+/** The rules that stay when somebody pins the edit as well. */
+const pinned = (l: string, w = wf): string[] => rules(l, w, { [TOOL_LIST]: pin(l) });
+const edit = (from: string | RegExp, to: string, text = list): string => {
+  const out = text.replace(from, () => to);
+  assert.notEqual(out, text, `${String(from)}: the attack still finds its place`);
+  return out;
+};
+
+test('the list as it is holds, and its comments are free', () => {
+  assert.deepEqual(rules(list), []);
+  assert.deepEqual(rules(edit('  # uv (kept', '  # And uv (kept')), []);
+});
+
+test('a changed sum and a tool left out are red until they are pinned', () => {
+  const less = [edit(/\n {2}get zizmor[\s\S]*? zizmor\n/, '\n'), edit(' odiff-bin@4.5.1', '')];
+  for (const l of [...less, edit('551f6fc83ea4', '551f6fc83ea5'), edit('postgres@sha256:e742', 'postgres@sha256:e743')]) {
+    assert.deepEqual([rules(l), pinned(l)], [['workflow/tool-list'], []]);
+  }
+  assert.deepEqual(rules(list, wf, {}), ['workflow/tool-list']);
+  assert.deepEqual(rules(list, wf, null), ['workflow/tool-list']);
+});
+
+test('no pin excuses a file without its sum, a version that moves, or a list whose failure nobody sees', () => {
+  const unchecked: readonly (readonly [string | RegExp, string])[] = [
+    [' | sha256sum -c -', ''], ['echo "$sum  $1"', 'echo "$sum  $1" || true; echo'],
+    ['551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb', 'none'],
+    ['  tar -xzf zizmor.tgz', '  curl -fsSLo zizmor.tgz https://x.example/z.tgz\n  tar -xzf zizmor.tgz'], ['linux_{arm64|x64}.tar.gz', 'linux_x64.tar.gz'],
+  ];
+  for (const [from, to] of unchecked) assert.deepEqual(pinned(edit(from, to)), ['workflow/unchecked-download'], to);
+  const moving = [['squawk-cli@2.75.0', 'squawk-cli'], ['wrangler@4.158.0', 'wrangler@latest'], ['schemathesis==4.35.3', 'schemathesis'],
+    ['kamal-proxy@v0.10.4', 'kamal-proxy@main'], ['download/v2.7.1/', 'download/nightly/'], ['releases/download/v2.7.1/', 'releases/latest/download/']] as const;
+  for (const [from, to] of moving) {
+    assert.deepEqual(pinned(edit(from, to)), ['workflow/unpinned-download'], to);
+  }
+  assert.deepEqual(rules(list, edit('ci-tools.sh baseline', 'ci-tools.sh baseline || true', wf)), ['workflow/tool-list']);
+  assert.deepEqual([rules(null), rules(null, 'jobs:\n')], [['workflow/tool-list'], []]);
+});
+
+/** The list on a machine where every program it calls is a stand-in that writes down what it was asked. */
+function run(t: Parameters<typeof makeTmp>[0], sums: string, ...args: string[]): { status: number | null; asked: string[]; path: string } {
+  const dir = makeTmp(t, 'ci-tools'), bin = join(dir, 'bin'), asked = join(dir, 'asked'), path = join(dir, 'path');
+  mkdirSync(bin);
+  writeFileSync(asked, '');
+  writeFileSync(path, '');
+  for (const name of ['curl', 'tar', 'npm']) fakeBin(bin, name, `echo "${name} $*" >> '${asked}'`);
+  fakeBin(bin, 'uname', 'echo x86_64');
+  fakeBin(bin, 'readlink', 'echo "$2"');
+  fakeBin(bin, 'sha256sum', `case "$1" in -c) ${sums} ;; *) shasum -a 256 "$@" ;; esac`);
+  const env = { ...process.env, HOME: dir, RUNNER_TEMP: dir, GITHUB_PATH: path, PATH: `${bin}:${process.env['PATH'] ?? ''}` };
+  const script = fileURLToPath(new URL(`../../${TOOL_LIST}`, import.meta.url));
+  const once = (): number | null => spawnSync('bash', [script, ...args], { env, encoding: 'utf8' }).status;
+  const status = once();
+  if (status === 0) assert.equal(once(), 0);
+  return { status, asked: readFileSync(asked, 'utf8').split('\n').filter((l) => l !== ''), path: readFileSync(path, 'utf8').replaceAll(dir, '~') };
+}
+
+test('it fetches the build for this machine, once, and names its folders to the job', (t) => {
+  const { status, asked, path } = run(t, 'cat > /dev/null', 'baseline');
+  assert.equal(status, 0);
+  assert.equal(asked.filter((l) => l.startsWith('curl')).length, 4, 'the second run fetched nothing');
+  assert.match(asked[0] ?? '', /gitleaks_8\.30\.1_linux_x64\.tar\.gz$/);
+  assert.equal(path, '~/.cache/siso-ci-tools/bin\n~/.cache/siso-ci-tools/gold/bin\n'.repeat(2));
+});
+
+test('a file with another sum stops it before it is unpacked; so does a word it does not know', (t) => {
+  const { status, asked } = run(t, 'exit 1', 'baseline');
+  assert.notEqual(status, 0);
+  assert.deepEqual(asked.map((l) => l.split(' ')[0]), ['curl']);
+  assert.equal(run(t, 'exit 1', 'everything').status, 2);
+});

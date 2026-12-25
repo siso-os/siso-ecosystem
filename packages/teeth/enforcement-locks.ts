@@ -10,6 +10,7 @@ import { isRecord, parseJson, readJsonOrNull } from '../contract/contract.api.ts
 import { checkDaemonParity, type V2Finding as Finding } from '../gates/index.ts';
 import { FEATURES_FILE, deriveFeatures, render } from './proof-features.ts';
 import { checkRequiredNames } from './required-names.ts';
+import { checkToolList, TOOL_LIST } from './tool-list.ts';
 import { checkWorkflowPins, WORKFLOW_PINS } from './workflow-pins.ts';
 import { STRICT_RUNNER, TEST_FILTER, checkLint, checkPlaneWorkflow, checkWorkflow, checkWorkflowScripts, readLintLock, type LintLock }
   from './workflow-and-lint-lock.ts';
@@ -377,9 +378,10 @@ export function checkLocks(repo: string, opts: LockOptions = {}): Finding[] {
     out.push(...floorFindings(wf, wfText, false));
     if (check !== null) {
       out.push(...coreFindings(repo, wf, wfText), ...checkRequiredNames(workflows(repo), wf));
-      out.push(...checkWorkflowPins(wf, wfText, readJsonOrNull(join(repo, WORKFLOW_PINS))));
+      const pins = readJsonOrNull(join(repo, WORKFLOW_PINS)), tools = read(repo, TOOL_LIST);
+      out.push(...checkWorkflowPins(wf, wfText, pins), ...checkToolList(wfText, tools, pins));
       out.push(...checkPlaneWorkflow(wf, wfText, {
-        hostTools: hostTools(repo), quint: existsSync(join(repo, SPEC)),
+        hostTools: hostTools(repo), toolList: tools ?? '', quint: existsSync(join(repo, SPEC)),
         proof: existsSync(join(repo, 'proof.features.json')) && existsSync(join(repo, 'docs/proof')),
         // releaseEnds is pinned but not model-checked (AUDIT-111-P06b in bugs.json): Apalache refuses its fairness.
         pinned: Object.keys(PROPERTY_PINS), temporal: null,

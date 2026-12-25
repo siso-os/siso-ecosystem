@@ -410,6 +410,8 @@ export function workflowJobs(text: string) {
 export interface PlaneWorkflowOptions {
   /** Host tools bin/siso-check.ts fails closed on when they are absent (its missing() calls). */
   readonly hostTools: readonly string[];
+  /** What a step that runs the list of tools (tool-list.ts) installs. */
+  readonly toolList?: string;
   /** The repo holds a Quint spec the heavy job model-checks. */
   readonly quint: boolean;
   /** The repo has its own witness receipts (proof.features.json). */
@@ -446,17 +448,19 @@ const READY_RUNS = /^  pull_request:\n    types: \[opened, synchronize, reopened
 /** Every share of the mutants scored as one change, by the job nothing merges without. */
 const SCORES_ALL = /siso-diff-mutants\.ts --merge [^\n]* --threshold (\d+(?:\.\d+)?)$/m;
 /** A run block without its comment lines and trailing comments: a tool named in a comment installs nothing. */
-const uncommented = (text: string): string => text.split('\n').filter((l) => !/^\s*#/.test(l)).map((l) => l.replace(/\s+#.*$/, '')).join('\n');
+export const uncommented = (text: string): string => text.split('\n').filter((l) => !/^\s*#/.test(l)).map((l) => l.replace(/\s+#.*$/, '')).join('\n');
 const MIN_MODEL_DEPTH = 12;
 /** A model-check step: bare `quint verify`, or the gate that wraps it and accepts only its "[ok]" verdict. */
 const MODEL_CHECK = /\bquint\s+verify\b|quint-verify-gate\.ts\b/;
 /** The ledger's evict-then-reapply path, the edge noDoubleApply guards, is 7 steps (MAX_KEYS 2); 12 outlasts a CI job. */
 const LEDGER_MODEL_DEPTH = 8;
+/** A step that installs from the one list of tools, and nothing else in it. */
+export const RUNS_LIST = /^bash \.github\/ci-tools\.sh (baseline|integration)$/;
 const INSTALL = /\b(?:apt-get|apt|brew|curl|wget|go\s+install|npm\s+install|pip\s+install)\b/;
 const word = (w: string): RegExp => new RegExp(`(?<![\\w-])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`);
 
 /** Every downloaded release is a fixed version whose archive is checked against a written sha256/sha512 (V04). */
-function pinnedDownloads(file: string, runs: readonly RunCommand[]): Finding[] {
+export function pinnedDownloads(file: string, runs: readonly RunCommand[]): Finding[] {
   const out: Finding[] = [];
   for (const r of runs) {
     const lines = uncommented(r.text).split('\n');
@@ -676,7 +680,7 @@ export function checkPlaneWorkflow(file: string, text: string, o: PlaneWorkflowO
   const verifyJob = jobs.find((j) => j.runs.some((r) => /\bnpm\s+run\s+verify\b/.test(r.text)));
   if (verifyJob) {
     const at = verifyJob.runs.findIndex((r) => /\bnpm\s+run\s+verify\b/.test(r.text));
-    const before = verifyJob.runs.slice(0, at).map((r) => uncommented(r.text)).filter((s) => INSTALL.test(s));
+    const before = verifyJob.runs.slice(0, at).map((r) => uncommented(RUNS_LIST.test(r.text) ? o.toolList ?? '' : r.text)).filter((s) => INSTALL.test(s));
     for (const t of o.hostTools) {
       if (!before.some((s) => s.split('\n').some((l) => word(t).test(l) && (INSTALL.test(l) || /\btar\s+-x|\bunzip\b|sha(?:256|512)sum\s+-c/.test(l))))) add('workflow/tool-not-installed', verifyJob.line, `job ${verifyJob.name} runs \`npm run verify\`, which fails closed without ${t}, but no step before it installs ${t}: the first CI run is red.`, `add an install step for a pinned ${t} release (download, sha256sum -c, onto $GITHUB_PATH) before npm run verify.`);
     }
