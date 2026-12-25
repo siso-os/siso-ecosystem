@@ -55,5 +55,8 @@
   "ignoreExportsUsedInFile": {
     "interface": true,
     "type": true
-  }
+  },
+  "ignoreDependencies": [
+    "tsc-rs"
+  ]
 }
