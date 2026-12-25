@@ -1,5 +1,7 @@
 // Shared test helpers. Leak samples are assembled at runtime so no test file holds a literal secret, email or phone.
+import { spawnSync } from 'node:child_process'
 import { mkdtempSync, writeFileSync } from 'node:fs'
+import { stripTypeScriptTypes } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DEFAULT_SALT, hashToken, type CreatorHashes } from '../src/leak.ts'
@@ -51,4 +53,14 @@ export function copyStack(): string {
   const dir = mkTmp('cyto-stack-')
   for (const p of ['AGENTS.stack.md', 'package.json', 'clients', 'skills', 'packets']) cpSync(join(ROOT, p), join(dir, p), { recursive: true })
   return dir
+}
+
+/** Is `src` erasable TypeScript that parses? Strip the types (this throws on enums, namespaces and the like), then let node
+ *  check the JavaScript. Node 22 strips a .ts file under --check and Node 24 does not, so checking the .ts itself differs by
+ *  version. Returns node's stderr, empty when it parses. */
+export function erasableTsError(src: string): string {
+  const js = join(mkTmp('siso-wf-check-'), 'check.mjs')
+  writeFileSync(js, stripTypeScriptTypes(src))
+  const check = spawnSync(process.execPath, ['--check', js], { encoding: 'utf8' })
+  return check.status === 0 ? '' : check.stderr || `node --check exited ${String(check.status)}`
 }

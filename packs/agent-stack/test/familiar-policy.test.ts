@@ -12,7 +12,7 @@ import {
   validateFamiliarPolicy,
   vendorFamily,
 } from '../src/familiar.ts'
-import { mkTmp } from './helpers.ts'
+import { erasableTsError, mkTmp } from './helpers.ts'
 
 export function initTempGitRepo(): string {
   const dir = mkTmp('siso-familiar-repo-')
@@ -107,8 +107,5 @@ test('renderFamiliarWorkflow produces valid erasable TS with async execFile, ELE
   assert.match(src, /--record-wake/)
   assert.ok(src.indexOf('ask("land-pr"') > src.indexOf('return { kind: "ready" as const'))
 
-  const out = join(mkTmp('siso-wf-check-'), 'familiar.ts')
-  writeFileSync(out, src)
-  const check = spawnSync(process.execPath, ['--check', out], { encoding: 'utf8' })
-  assert.equal(check.status, 0, check.stderr)
+  assert.equal(erasableTsError(src), '')
 })

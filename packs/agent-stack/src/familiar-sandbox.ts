@@ -34,7 +34,8 @@ function buildBwrapArgs(opts: {
   const args: string[] = ['--unshare-pid', '--unshare-uts', '--unshare-ipc', '--die-with-parent', '--new-session']
   if (!opts.allowNet) args.push('--unshare-net')
 
-  for (const sysDir of ['/usr', '/bin', '/sbin', '/lib', '/lib64', '/etc']) {
+  const sysDirs = ['/usr', '/bin', '/sbin', '/lib', '/lib64', '/etc']
+  for (const sysDir of sysDirs) {
     if (existsSync(sysDir)) args.push('--ro-bind', sysDir, sysDir)
   }
   args.push('--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp')
@@ -48,6 +49,11 @@ function buildBwrapArgs(opts: {
     const execRoot = dirname(execBinDir)
     const bindTarget = execRoot !== home && execRoot.startsWith(`${home}/`) ? execRoot : execBinDir
     if (bindTarget !== home && existsSync(bindTarget)) args.push('--ro-bind', bindTarget, bindTarget)
+  } else if (!sysDirs.some((d) => realExec.startsWith(`${d}/`))) {
+    // A Node outside $HOME and the system dirs (CI's /opt/hostedtoolcache/node/<v>/x64): its prefix, read-only.
+    const execRoot = dirname(execBinDir)
+    const bindTarget = execRoot === '/' ? execBinDir : execRoot
+    if (existsSync(bindTarget)) args.push('--ro-bind', bindTarget, bindTarget)
   }
 
   args.push('--bind', worktree, worktree)

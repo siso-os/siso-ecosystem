@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   checkTitheBudget,
@@ -19,7 +19,7 @@ import {
   type ShipExec,
 } from '../src/familiar.ts'
 import { initTempGitRepo } from './familiar-policy.test.ts'
-import { mkTmp } from './helpers.ts'
+import { erasableTsError, mkTmp } from './helpers.ts'
 import { must } from '../src/must.ts'
 
 test('oracle monotonicity: existing tests stay immutable, valid new regression tests pass, weak/skipped/hard-frozen new files fail', () => {
@@ -188,9 +188,5 @@ test('syncPrOutcomes imports merged/closed PRs idempotently and rendered v1 work
   assert.ok(rendered.includes('ship-pr') && rendered.includes('ship-tithe-pr') && rendered.includes('sync-outcomes'))
   assert.ok(rendered.includes('tithe-author') && rendered.includes('tithe-judge') && rendered.includes('open-draft-pr'))
 
-  const outFile = join(mkTmp('siso-wf-check-'), 'familiar.ts')
-  writeFileSync(outFile, rendered)
-  assert.equal(existsSync(outFile), true)
-  const check = spawnSync(process.execPath, ['--check', outFile], { encoding: 'utf8' })
-  assert.equal(check.status, 0, check.stderr)
+  assert.equal(erasableTsError(rendered), '')
 })
