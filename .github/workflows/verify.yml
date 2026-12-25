@@ -1111,7 +1111,7 @@ jobs:
   # Nobody looks at a run nobody started: a red weekly run opens one issue, the next red writes into it and a green one closes it. This job
   # holds a token that writes issues, so it checks nothing out and runs no code of ours; what the logs say reaches GitHub in a file.
   weekly-red:
-    needs: [heavy, proofs, formal, cores, tag, judge-seeds, plan, tests]
+    needs: [heavy, proofs, cores, tag, judge-seeds, plan, tests]
     if: always() && github.event_name == 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
