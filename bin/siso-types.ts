@@ -80,7 +80,8 @@ async function oxlint(args: readonly string[]): Promise<number> {
   }
   // A run over the folders just now left them out itself.
   const files = said.line.includes(', state ') ? [...new Set(said.findings.map((f) => f.file))] : [];
-  const git = files.length > 0 ? spawnSync('git', ['check-ignore', '--no-index', '-z', '--stdin'], { input: files.join('\0'), encoding: 'utf8' }).stdout : '';
+  const gitArgs = ['-c', 'core.excludesFile=/dev/null', 'check-ignore', '--no-index', '-z', '--stdin'];
+  const git = files.length > 0 ? spawnSync('git', gitArgs, { input: files.join('\0'), encoding: 'utf8' }).stdout : '';
   const ignored = new Set(git.split('\0')), told = said.findings.filter((f) => !ignored.has(f.file)).map((f) => f.text);
   if (told.length > 0) process.stdout.write(`${told.join('\n')}\n\n${String(told.length)} problem${told.length === 1 ? '' : 's'}\n`);
   return told.some((t) => /\[Error(?:\/[^\]]*)?\]$/.test(t)) ? 1 : 0;

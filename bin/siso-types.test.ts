@@ -106,6 +106,9 @@ test('types oxlint: the whole answer comes from memory, as oxlint prints it, and
   put(project, { ...Object.fromEntries(names.map((n) => [n, config])), 'src/b.ts': 'debugger;\n', 'src/ignored.ts': 'debugger;\n',
     '.gitignore': 'ignored.ts\n' });
   spawnSync('git', ['init', '-q', '--template='], { cwd: project });
+  const globalIgnore = join(root, '../global-ignore');
+  writeFileSync(globalIgnore, 'b.ts\n');
+  spawnSync('git', ['config', 'core.excludesFile', globalIgnore], { cwd: project });
   const lint = (name: string, ...more: string[]): Said => ask('oxlint', '-c', name, '--format', 'unix', ...more);
   assert.deepEqual(lint('ox-clean.json', 'src'), { status: 0, out: '', err: '' });
   assert.deepEqual(lint('ox-told.json', '--ignore-pattern', '**/left/**', 'src', 'lib'), { status: 1, out: 'src/b.ts:1:2: m [Error]\n\n1 problem\n', err: '' });
