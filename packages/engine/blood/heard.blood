@@ -59,7 +59,7 @@ fn take_in(desk: std.sync.Mutex<Desk>, tally: std.sync.Mutex<Tally>, d: str, mut
             for i in 0..ears.len() { if ears[i].asked < ears[old].asked { old = i } }
             if ears[old].asked + SETTLED_IN > now { continue }
             std.sys.Fs.remove(page_path(d, ears[old].q)) ?? {}
-            let _ = ears.swap_remove(old)
+            let _ = ears.swap_remove(old) ?? { continue }
         }
         ears.push(Heard { q: q.clone(), asked: now, pages: 0, dirty: true, due: now, free: 0, tries: 0, extras: [], last: Key { a: 0, b: 0 } })
         moved = true
@@ -68,7 +68,7 @@ fn take_in(desk: std.sync.Mutex<Desk>, tally: std.sync.Mutex<Tally>, d: str, mut
     while i < ears.len() {
         if ears[i].asked + HEARD_FOR > now { i += 1; continue }
         std.sys.Fs.remove(page_path(d, ears[i].q)) ?? {}
-        let _ = ears.swap_remove(i)
+        let _ = ears.swap_remove(i) ?? { i += 1; continue }
         moved = true
     }
     let n = ears.len()
