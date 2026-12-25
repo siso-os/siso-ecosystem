@@ -64,7 +64,7 @@ rule:
                 - has:
                     stopBy: end
                     kind: return_statement
-                    regex: "^return\\s+(?:[\\w$]+|\\((?s:.*)\\))\\.ok\\s*;?$"
+                    regex: "^return\\s+(?:[\\w$]+|\\([\\s\\S]*\\))\\.ok\\s*;?$"
     - pattern: $WORK.catch($RESCUE)
 constraints:
   RESCUE:

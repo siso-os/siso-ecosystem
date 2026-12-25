@@ -16,7 +16,6 @@ rule:
     - has:
         field: arguments
         has:
-          nthChild: 2
           any:
             - has:
                 field: parameter
@@ -37,7 +36,6 @@ rule:
         - has:
             field: arguments
             has:
-              nthChild: 2
               has:
                 field: body
                 pattern: $TO.write($CHUNK)

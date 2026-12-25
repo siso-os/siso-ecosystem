@@ -30,13 +30,13 @@ snapshots:
       style: secondary
       start: 29
       end: 50
-    - source: (chunk) => upstream.write(chunk)
+    - source: upstream.write(chunk)
       style: secondary
-      start: 18
+      start: 29
       end: 50
-    - source: (chunk) => upstream.write(chunk)
+    - source: upstream.write(chunk)
       style: secondary
-      start: 18
+      start: 29
       end: 50
   "encoder.on('data', chunk => { tlsSocket.write(chunk); });":
     labels:

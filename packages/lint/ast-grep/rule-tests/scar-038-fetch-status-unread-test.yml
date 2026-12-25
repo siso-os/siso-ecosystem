@@ -6,6 +6,7 @@ valid:
   - "page.click('#save').then(() => true, () => false);"
   - "fetch(url, { signal }).then((res) => ({ ok: res.ok }));"
   - "fetch('https://example.com/status-page/logo.png', { signal }).then(() => true);"
+  - "fetch('https://example.com/orders', { method: 'GET', signal }).then(() => true);"
 invalid:
   - "fetch('https://example.com/healthz', { signal }).then(() => true, () => false);"
   - "fetch(`${base}/readyz`, { signal }).then(() => true).catch(() => false);"

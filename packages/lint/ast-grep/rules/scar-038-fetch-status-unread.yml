@@ -18,14 +18,22 @@ rule:
         - has:
             field: arguments
             has:
-              nthChild: 1
+              kind: arrow_function
+              not:
+                follows:
+                  kind: arrow_function
+                  stopBy: end
               regex: "^(?:async\\s*)?\\(\\s*(?:_\\w*)?\\s*\\)\\s*=>\\s*(?:\\(\\s*\\{|\\{\\s*return\\s*\\{)\\s*(?:ok|success|healthy)\\s*:\\s*true\\b"
         # A bare true may only mean "the port answers", unless the request is a health check or a write.
         - all:
             - has:
                 field: arguments
                 has:
-                  nthChild: 1
+                  kind: arrow_function
+                  not:
+                    follows:
+                      kind: arrow_function
+                      stopBy: end
                   regex: "^(?:async\\s*)?\\(\\s*(?:_\\w*)?\\s*\\)\\s*=>\\s*(?:true|\\{\\s*return\\s+true\\s*;?\\s*\\})$"
             - any:
                 - has:
@@ -35,7 +43,6 @@ rule:
                       has:
                         field: arguments
                         has:
-                          nthChild: 1
                           regex: "^[\"'`].*/(?:healthz?|livez|readyz?|status)(?:[/?#].*)?[\"'`]$"
                 - has:
                     field: function
@@ -44,7 +51,6 @@ rule:
                       has:
                         field: arguments
                         has:
-                          nthChild: 2
                           kind: object
                           has:
                             kind: pair

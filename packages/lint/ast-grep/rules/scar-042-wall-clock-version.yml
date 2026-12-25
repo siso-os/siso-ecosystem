@@ -14,15 +14,15 @@ rule:
         - kind: variable_declarator
           has:
             field: name
-            regex: &counter "^(?:[\\w$]+\\.)*#?(?:\\w*(?:Ver|Version|Revision|Seq|Sequence|Generation|Epoch)|ver|version|rev|revision|seq|sequence|generation|epoch)$"
+            regex: "^(?:[\\w$]+\\.)*#?(?:\\w*(?:Ver|Version|Revision|Seq|Sequence|Generation|Epoch)|ver|version|rev|revision|seq|sequence|generation|epoch)$"
         - kind: assignment_expression
           has:
             field: left
-            regex: *counter
+            regex: "^(?:[\\w$]+\\.)*#?(?:\\w*(?:Ver|Version|Revision|Seq|Sequence|Generation|Epoch)|ver|version|rev|revision|seq|sequence|generation|epoch)$"
         - kind: pair
           has:
             field: key
-            regex: *counter
+            regex: "^(?:[\\w$]+\\.)*#?(?:\\w*(?:Ver|Version|Revision|Seq|Sequence|Generation|Epoch)|ver|version|rev|revision|seq|sequence|generation|epoch)$"
     - has:
         kind: call_expression
         all:
