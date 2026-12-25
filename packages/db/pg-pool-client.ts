@@ -1,6 +1,6 @@
 // pg-pool-client: connects to the warm PG16 pool daemon unix socket, auto-spawning once behind contract/pid-lock.
 import { execFile, spawn } from 'node:child_process'
-import { closeSync, mkdirSync, openSync, readFileSync } from 'node:fs'
+import { closeSync, mkdirSync, openSync, readFileSync, rmSync } from 'node:fs'
 import { createConnection, type Socket } from 'node:net'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -39,34 +39,34 @@ const pidAlive = (pid: number): boolean => { try { process.kill(pid, 0); return 
 const readStampLike = (file: string): string | null => { try { return readFileSync(file, 'utf8').trim() } catch { return null } }
 export const readStamp = (stateDir: string, template: string): string | null => readStampLike(stampFile(stateDir, template))
 async function connectOrSpawn(o: ClientOptions): Promise<Socket> {
-  const path = sockFile(o.stateDir), lockFile = join(o.stateDir, 'spawn.lock')
+  const path = sockFile(o.stateDir), lock = join(o.stateDir, 'spawn.lock')
   const timeoutMs = o.startTimeoutMs ?? 60_000, deadline = Date.now() + timeoutMs
   mkdirSync(o.stateDir, { recursive: true })
   let spawned = false
   return waitWithDeadline<Socket>(timeoutMs, 25, async () => {
     try { return await connectOnce(path) } catch (e) { if (o.spawn === false) throw e }
     if (!spawned) {
-      const lock = takePidLock(lockFile) // another client spawning, or a dead one's lock being cleared: try again next turn
-      if (lock.ok) {
+      // Another client spawning, or a dead one's lock being cleared: try again next turn. Up, the daemon's socket releases it.
+      if (takePidLock(lock).ok) {
         const log = openSync(join(o.stateDir, 'daemon.log'), 'a')
         const args = [DAEMON, '--state-dir', resolve(o.stateDir), '--idle-ms', String(o.idleMs ?? 900_000),
           '--ring', String(o.ringSize ?? 4), '--max-clusters', String(o.maxClusters ?? 2)]
         const child = spawn(process.execPath, args, { detached: true, stdio: ['ignore', log, log] })
         child.unref(); closeSync(log); spawned = true
-        releaseWhenUp(path, lock.value, child.pid ?? 0, deadline)
+        rmLockWhenUp(path, lock, child.pid ?? 0, deadline)
       }
     }
     return null
   }, `pg-pool: daemon did not answer on ${path} (see ${join(o.stateDir, 'daemon.log')})`)
 }
-function releaseWhenUp(path: string, release: () => void, daemonPid: number, deadline: number): void {
+function rmLockWhenUp(path: string, lock: string, daemonPid: number, deadline: number): void {
   let inflight = false
   const iv = setInterval(() => {
     if (inflight) return
     inflight = true
     void (async () => {
-      try { (await connectOnce(path)).destroy(); release(); clearInterval(iv) }
-      catch (e: unknown) { if (e instanceof Error && (Date.now() > deadline || !pidAlive(daemonPid))) { release(); clearInterval(iv) } }
+      try { (await connectOnce(path)).destroy(); rmSync(lock, { force: true }); clearInterval(iv) }
+      catch (e: unknown) { if (e instanceof Error && (Date.now() > deadline || !pidAlive(daemonPid))) { rmSync(lock, { force: true }); clearInterval(iv) } }
       finally { inflight = false }
     })()
   }, 25)

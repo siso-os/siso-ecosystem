@@ -326,11 +326,16 @@ describe('mistakes we have already paid for', () => {
       `openSync(lock, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY); if (!alive(p)) unlinkSync(lock)\nfunction alive(p) { process.kill(p, 0) }`);
     const twice = `openSync(lock, 'wx'); writeFileSync(lock, 'x', { flag: 'wx' });\n${dead}rmSync(lock)`;
     assert.equal(knownMistakes('src/a.ts', twice).length, 1, 'once for each lock');
+    const [found] = knownMistakes('src/a.ts', `${dead}const fd = openSync(\n  lock,\n  'wx',\n);\nif (!alive) rmSync(lock)`);
+    assert.deepEqual([found?.line, found?.end], [3, 6], 'from the call to its last line');
+    assert.match(found?.message ?? '', /made empty[^]*removes it and goes in too$/);
+    assert.match(found?.fix ?? '', /`linkSync` that into place[^]*Let only the holder of a second lock \(`<lock>\.clearing`\) remove a dead one/);
   });
 
   it('leaves alone a lock linked into place, one nobody takes from the dead, and a file made only new', () => {
     each([],
       `writeFileSync(mine, String(process.pid), { flag: 'wx' }); linkSync(mine, lock);\nif (!isAlive(read(lock))) rmSync(lock)\nprocess.kill(p, 0)`,
+      `writeFileSync(join(dir, mine), pid, { flag: 'wx' }); linkSync(join(dir,mine), lock); process.kill(p, 0); rmSync(join(dir, mine))`,
       `try { openSync(lock, 'wx') } catch { process.kill(pid, 0); throw new Error('busy') }`,
       `openSync(lock, 'wx'); rmSync(lock)`,
       `writeFileSync(out, text, { flag: 'wx' }); process.kill(child, 'SIGTERM'); rmSync(out)`,
