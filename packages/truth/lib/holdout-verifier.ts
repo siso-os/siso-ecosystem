@@ -120,46 +120,51 @@ interface CaseOutcome {
   readonly ok: boolean;
   readonly value: CanonicalJson;
   readonly throws: { readonly name: string; readonly code: string; readonly message: string } | null;
-  readonly sandboxEscape: boolean;
   readonly effects: readonly EffectEvent[];
-  readonly effectOverflow: boolean;
   readonly fsEffects: readonly FsEffectEntry[];
-  readonly rssBytes: number;
-  readonly heapBytes: number;
 }
 
 interface WorkerRunResult {
   readonly pid: number | null;
   readonly exitCode: number | null;
-  readonly exitSignal: NodeJS.Signals | null;
   readonly outcomes: readonly CaseOutcome[];
   readonly failureCode: HoldoutFailureCode | null;
   readonly failureReason: string;
   readonly failedCaseId: string;
   readonly failedVisibility: 'visible' | 'hidden' | 'system';
-  readonly outputBytes: number;
 }
+
+interface SystemRejectInput {
+  readonly code: HoldoutFailureCode;
+  readonly reason: string;
+  readonly seed: number;
+  readonly callerPid: number;
+  readonly verifierPid: number;
+  readonly visibleTotal: number;
+  readonly effectsChecked: boolean;
+  readonly startedAt: number;
+}
+
+interface WorkerBatchOpts {
+  readonly target: HoldoutTarget;
+  readonly targetReal: string;
+  readonly allowReads: readonly string[];
+  readonly workdirReal: string;
+  readonly tmpdirReal: string;
+  readonly cases: readonly ScheduledCase[];
+  readonly limits: ResolvedLimits;
+}
+
+type Visibility = 'visible' | 'hidden' | 'system';
+type LawFn = (args: readonly unknown[], out: CanonicalJson, effects: readonly EffectEvent[]) => unknown;
 
 const WORKER_FILE = realpathSync(fileURLToPath(new URL('./holdout-worker.ts', import.meta.url)));
 const EFFECTS_FILE = realpathSync(fileURLToPath(new URL('./holdout-effects.ts', import.meta.url)));
 
-const DEFAULT_LIMITS: ResolvedLimits = {
-  maxWallMs: 10_000,
-  maxCaseMs: 2_500,
-  maxOutputBytes: 65_536,
-  maxRssBytes: 512 * 1024 * 1024,
-  maxHeapBytes: 256 * 1024 * 1024,
-  maxEffectsPerCase: 1_000,
-};
-
-function resolveLimits(limits?: HoldoutLimits): ResolvedLimits {
+function resolveLimits(l?: HoldoutLimits): ResolvedLimits {
   return {
-    maxWallMs: limits?.maxWallMs ?? DEFAULT_LIMITS.maxWallMs,
-    maxCaseMs: limits?.maxCaseMs ?? DEFAULT_LIMITS.maxCaseMs,
-    maxOutputBytes: limits?.maxOutputBytes ?? DEFAULT_LIMITS.maxOutputBytes,
-    maxRssBytes: limits?.maxRssBytes ?? DEFAULT_LIMITS.maxRssBytes,
-    maxHeapBytes: limits?.maxHeapBytes ?? DEFAULT_LIMITS.maxHeapBytes,
-    maxEffectsPerCase: limits?.maxEffectsPerCase ?? DEFAULT_LIMITS.maxEffectsPerCase,
+    maxWallMs: l?.maxWallMs ?? 10_000, maxCaseMs: l?.maxCaseMs ?? 2_500, maxOutputBytes: l?.maxOutputBytes ?? 65_536,
+    maxRssBytes: l?.maxRssBytes ?? 512 * 1024 * 1024, maxHeapBytes: l?.maxHeapBytes ?? 256 * 1024 * 1024, maxEffectsPerCase: l?.maxEffectsPerCase ?? 1_000,
   };
 }
 
@@ -171,18 +176,12 @@ function pathOverlaps(grant: string, protectedPath: string): boolean {
   return p === g || p.startsWith(`${g}${sep}`) || g.startsWith(`${p}${sep}`);
 }
 
-function killGroup(pid: number | undefined): boolean {
-  if (pid === undefined || pid <= 0) return false;
+function killGroup(pid: number | undefined): void {
+  if (pid === undefined || pid <= 0) return;
   try {
     process.kill(-pid, 'SIGKILL');
-    return true;
   } catch {
-    try {
-      process.kill(pid, 'SIGKILL');
-      return true;
-    } catch {
-      return false;
-    }
+    try { process.kill(pid, 'SIGKILL'); } catch { return; }
   }
 }
 
@@ -190,15 +189,19 @@ function isWorkerResponse(msg: unknown): msg is WorkerResponse {
   return isRecord(msg) && typeof msg['type'] === 'string';
 }
 
-function runWorkerBatch(opts: {
-  readonly target: HoldoutTarget;
-  readonly targetReal: string;
-  readonly allowReads: readonly string[];
-  readonly workdirReal: string;
-  readonly tmpdirReal: string;
-  readonly cases: readonly ScheduledCase[];
-  readonly limits: ResolvedLimits;
-}): Promise<WorkerRunResult> {
+/** Shared compact system-level reject report builder used by both holdout-gate and holdout-verifier. */
+export function makeSystemReject(p: SystemRejectInput): HoldoutReport {
+  return {
+    ok: false, verdict: 'REJECT', reasonCode: p.code, reason: p.reason, seed: p.seed,
+    pids: { caller: p.callerPid, verifier: p.verifierPid, reference: null, candidate: null },
+    cases: { visibleTotal: p.visibleTotal, visiblePassed: 0, hiddenTotal: 0, hiddenPassed: 0 },
+    effectsChecked: p.effectsChecked, sealVerified: false, candidateExitCode: null,
+    firstFailure: { caseId: '<verifier>', visibility: 'system', detail: p.reason },
+    durationMs: Math.max(1, Math.round(performance.now() - p.startedAt)),
+  };
+}
+
+function runWorkerBatch(opts: WorkerBatchOpts): Promise<WorkerRunResult> {
   return new Promise((resolveRun) => {
     const args: string[] = [
       '--permission',
@@ -215,19 +218,13 @@ function runWorkerBatch(opts: {
       cwd: opts.workdirReal,
       detached: true,
       stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
-      env: {
-        PATH: process.env['PATH'] ?? '',
-        TZ: 'UTC',
-        TMPDIR: opts.tmpdirReal,
-        HOLDOUT_WORKDIR: opts.workdirReal,
-      },
+      env: { PATH: process.env['PATH'] ?? '', TZ: 'UTC', TMPDIR: opts.tmpdirReal, HOLDOUT_WORKDIR: opts.workdirReal },
     });
 
     const pid = child.pid ?? null;
     const outcomes: CaseOutcome[] = [];
     let outputBytes = 0;
     let settled = false;
-    let shuttingDown = false;
     let failureCode: HoldoutFailureCode | null = null;
     let failureReason = '';
     let failedCaseId = '<system>';
@@ -236,40 +233,22 @@ function runWorkerBatch(opts: {
     let expectedNonce = '';
     let caseTimer: ReturnType<typeof setTimeout> | null = null;
 
-    const clearCaseTimer = (): void => {
-      if (caseTimer !== null) {
-        clearTimeout(caseTimer);
-        caseTimer = null;
-      }
-    };
+    const sendReq = (req: WorkerRequest): void => { if (child.connected) child.send(req); };
+    const clearCaseTimer = (): void => { if (caseTimer !== null) { clearTimeout(caseTimer); caseTimer = null; } };
 
-    const failAndKill = (
-      code: HoldoutFailureCode,
-      reason: string,
-      caseId: string,
-      vis: 'visible' | 'hidden' | 'system',
-    ): void => {
-      if (failureCode === null) {
-        failureCode = code;
-        failureReason = reason;
-        failedCaseId = caseId;
-        failedVisibility = vis;
-      }
+    function failAndKill(code: HoldoutFailureCode, reason: string, caseId: string, vis: 'visible' | 'hidden' | 'system'): void {
+      if (failureCode === null) { failureCode = code; failureReason = reason; failedCaseId = caseId; failedVisibility = vis; }
       clearCaseTimer();
       killGroup(child.pid);
-    };
+    }
 
     const wallTimer = setTimeout(() => {
       const cur = opts.cases[currentIndex];
-      failAndKill(
-        'TIMEOUT',
-        `worker exceeded wall budget (${opts.limits.maxWallMs}ms)`,
-        cur?.id ?? '<wall>',
-        cur?.visibility ?? 'system',
-      );
+      const msg = `worker exceeded wall budget (${opts.limits.maxWallMs}ms)`;
+      failAndKill('TIMEOUT', msg, cur?.id ?? '<wall>', cur?.visibility ?? 'system');
     }, opts.limits.maxWallMs);
 
-    const finish = (exitCode: number | null, exitSignal: NodeJS.Signals | null): void => {
+    function finish(exitCode: number | null, exitSignal: NodeJS.Signals | null): void {
       if (settled) return;
       settled = true;
       clearTimeout(wallTimer);
@@ -293,134 +272,78 @@ function runWorkerBatch(opts: {
         code = 'EXIT_CODE_MISMATCH';
         reason = `worker exited ${exitCode === null ? `signal ${String(exitSignal)}` : String(exitCode)}, expected 0`;
       }
-      resolveRun({
-        pid,
-        exitCode,
-        exitSignal,
-        outcomes,
-        failureCode: code,
-        failureReason: reason,
-        failedCaseId: cId,
-        failedVisibility: cVis,
-        outputBytes,
-      });
-    };
+      resolveRun({ pid, exitCode, outcomes, failureCode: code, failureReason: reason, failedCaseId: cId, failedVisibility: cVis });
+    }
 
     const onOutput = (chunk: Buffer): void => {
       outputBytes += chunk.byteLength;
       if (outputBytes > opts.limits.maxOutputBytes) {
         const cur = opts.cases[currentIndex];
-        failAndKill(
-          'OUTPUT_LIMIT_EXCEEDED',
-          `worker emitted ${outputBytes} bytes of stdout/stderr (limit ${opts.limits.maxOutputBytes})`,
-          cur?.id ?? '<stdio>',
-          cur?.visibility ?? 'system',
-        );
+        const msg = `worker emitted ${outputBytes} bytes of stdout/stderr (limit ${opts.limits.maxOutputBytes})`;
+        failAndKill('OUTPUT_LIMIT_EXCEEDED', msg, cur?.id ?? '<stdio>', cur?.visibility ?? 'system');
       }
     };
 
     child.stdout?.on('data', onOutput);
     child.stderr?.on('data', onOutput);
 
-    const sendNextCase = (): void => {
+    function sendNextCase(): void {
       currentIndex++;
       const next = opts.cases[currentIndex];
       if (next === undefined) {
-        shuttingDown = true;
         clearCaseTimer();
-        const req: WorkerRequest = { type: 'shutdown' };
-        if (child.connected) child.send(req);
+        sendReq({ type: 'shutdown' });
         return;
       }
       expectedNonce = randomBytes(16).toString('hex');
       clearCaseTimer();
-      caseTimer = setTimeout(() => {
-        failAndKill('TIMEOUT', `case "${next.id}" exceeded ${opts.limits.maxCaseMs}ms`, next.id, next.visibility);
-      }, opts.limits.maxCaseMs);
-      const req: WorkerRequest = {
-        type: 'run',
-        nonce: expectedNonce,
-        caseId: next.id,
-        args: next.args,
-        caseSubdir: `c-${String(currentIndex).padStart(4, '0')}`,
-      };
-      if (child.connected) child.send(req);
-    };
+      const timeoutMsg = `case "${next.id}" exceeded ${opts.limits.maxCaseMs}ms`;
+      caseTimer = setTimeout(() => failAndKill('TIMEOUT', timeoutMsg, next.id, next.visibility), opts.limits.maxCaseMs);
+      const caseSubdir = `c-${String(currentIndex).padStart(4, '0')}`;
+      sendReq({ type: 'run', nonce: expectedNonce, caseId: next.id, args: next.args, caseSubdir });
+    }
 
     child.on('message', (msg: unknown) => {
       if (settled || !isWorkerResponse(msg)) return;
       if (msg.type === 'ready') {
-        const initReq: WorkerRequest = {
-          type: 'init',
-          moduleFile: opts.targetReal,
-          exportName: opts.target.exportName,
-          workdir: opts.workdirReal,
-          maxEffectsPerCase: opts.limits.maxEffectsPerCase,
-        };
-        if (child.connected) child.send(initReq);
+        sendReq({
+          type: 'init', moduleFile: opts.targetReal, exportName: opts.target.exportName,
+          workdir: opts.workdirReal, maxEffectsPerCase: opts.limits.maxEffectsPerCase,
+        });
         return;
       }
-      if (msg.type === 'initialized') {
-        sendNextCase();
-        return;
-      }
+      if (msg.type === 'initialized') { sendNextCase(); return; }
       if (msg.type === 'init-error' || msg.type === 'fatal') {
         const cur = opts.cases[currentIndex];
         const code: HoldoutFailureCode = msg.sandboxEscape ? 'SANDBOX_ESCAPE_ATTEMPT' : 'EXIT_CODE_MISMATCH';
-        failAndKill(code, `${msg.type}: ${msg.name}${msg.code ? ` [${msg.code}]` : ''}: ${msg.message}`, cur?.id ?? '<init>', cur?.visibility ?? 'system');
+        const reason = `${msg.type}: ${msg.name}${msg.code ? ` [${msg.code}]` : ''}: ${msg.message}`;
+        failAndKill(code, reason, cur?.id ?? '<init>', cur?.visibility ?? 'system');
         return;
       }
       if (msg.type === 'result') {
         const cur = opts.cases[currentIndex];
         if (cur === undefined || msg.nonce !== expectedNonce || msg.caseId !== cur.id) {
-          failAndKill(
-            'SANDBOX_ESCAPE_ATTEMPT',
-            `unexpected IPC result nonce or caseId (got "${msg.caseId}", expected "${cur?.id ?? '<none>'}")`,
-            cur?.id ?? '<ipc>',
-            cur?.visibility ?? 'system',
-          );
+          const reason = `unexpected IPC result nonce or caseId (got "${msg.caseId}", expected "${cur?.id ?? '<none>'}")`;
+          failAndKill('SANDBOX_ESCAPE_ATTEMPT', reason, cur?.id ?? '<ipc>', cur?.visibility ?? 'system');
           return;
         }
         clearCaseTimer();
         if (msg.sandboxEscape) {
-          failAndKill(
-            'SANDBOX_ESCAPE_ATTEMPT',
-            `candidate triggered permission violation on "${cur.id}": ${msg.throws?.message ?? 'ERR_ACCESS_DENIED'}`,
-            cur.id,
-            cur.visibility,
-          );
+          const reason = `candidate triggered permission violation on "${cur.id}": ${msg.throws?.message ?? 'ERR_ACCESS_DENIED'}`;
+          failAndKill('SANDBOX_ESCAPE_ATTEMPT', reason, cur.id, cur.visibility);
           return;
         }
         if (msg.rssBytes > opts.limits.maxRssBytes || msg.heapBytes > opts.limits.maxHeapBytes) {
-          failAndKill(
-            'MEMORY_LIMIT_EXCEEDED',
-            `case "${cur.id}" exceeded memory budget (rss=${msg.rssBytes}, heap=${msg.heapBytes})`,
-            cur.id,
-            cur.visibility,
-          );
+          const reason = `case "${cur.id}" exceeded memory budget (rss=${msg.rssBytes}, heap=${msg.heapBytes})`;
+          failAndKill('MEMORY_LIMIT_EXCEEDED', reason, cur.id, cur.visibility);
           return;
         }
         if (msg.effectOverflow) {
-          failAndKill(
-            'EFFECT_TRACE_MISMATCH',
-            `case "${cur.id}" exceeded maxEffectsPerCase (${opts.limits.maxEffectsPerCase})`,
-            cur.id,
-            cur.visibility,
-          );
+          const reason = `case "${cur.id}" exceeded maxEffectsPerCase (${opts.limits.maxEffectsPerCase})`;
+          failAndKill('EFFECT_TRACE_MISMATCH', reason, cur.id, cur.visibility);
           return;
         }
-        outcomes.push({
-          caseId: msg.caseId,
-          ok: msg.ok,
-          value: msg.value,
-          throws: msg.throws,
-          sandboxEscape: msg.sandboxEscape,
-          effects: msg.effects,
-          effectOverflow: msg.effectOverflow,
-          fsEffects: msg.fsEffects,
-          rssBytes: msg.rssBytes,
-          heapBytes: msg.heapBytes,
-        });
+        outcomes.push({ caseId: msg.caseId, ok: msg.ok, value: msg.value, throws: msg.throws, effects: msg.effects, fsEffects: msg.fsEffects });
         sendNextCase();
       }
     });
@@ -429,58 +352,8 @@ function runWorkerBatch(opts: {
       failAndKill('EXIT_CODE_MISMATCH', `worker spawn error: ${err.message}`, '<spawn>', 'system');
       finish(null, null);
     });
-
-    child.on('exit', (code, signal) => {
-      if (shuttingDown && failureCode === null && code === 0) {
-        finish(0, null);
-        return;
-      }
-      finish(code, signal);
-    });
+    child.on('exit', finish);
   });
-}
-
-function makeReject(opts: {
-  readonly code: HoldoutFailureCode;
-  readonly reason: string;
-  readonly seed: number;
-  readonly callerPid: number;
-  readonly refPid: number | null;
-  readonly candPid: number | null;
-  readonly visibleTotal: number;
-  readonly visiblePassed: number;
-  readonly hiddenTotal: number;
-  readonly hiddenPassed: number;
-  readonly effectsChecked: boolean;
-  readonly sealVerified: boolean;
-  readonly candidateExitCode: number | null;
-  readonly firstFailure: HoldoutFailureDetail;
-  readonly startedAt: number;
-}): HoldoutReport {
-  return {
-    ok: false,
-    verdict: 'REJECT',
-    reasonCode: opts.code,
-    reason: opts.reason,
-    seed: opts.seed,
-    pids: {
-      caller: opts.callerPid,
-      verifier: process.pid,
-      reference: opts.refPid,
-      candidate: opts.candPid,
-    },
-    cases: {
-      visibleTotal: opts.visibleTotal,
-      visiblePassed: opts.visiblePassed,
-      hiddenTotal: opts.hiddenTotal,
-      hiddenPassed: opts.hiddenPassed,
-    },
-    effectsChecked: opts.effectsChecked,
-    sealVerified: opts.sealVerified,
-    candidateExitCode: opts.candidateExitCode,
-    firstFailure: opts.firstFailure,
-    durationMs: Math.max(1, Math.round(performance.now() - opts.startedAt)),
-  };
 }
 
 /** Executes the full out-of-band verification workflow inside the verifier child process. */
@@ -492,35 +365,36 @@ async function executeHoldoutVerification(spec: HoldoutSpec, callerPid: number):
   const requireNonVacuous = spec.requireNonVacuous !== false;
   const visibleCases = spec.visibleCases ?? [];
 
-  const rejectEarly = (code: HoldoutFailureCode, reason: string, sealVerified = false): HoldoutReport => makeReject({
-    code,
-    reason,
-    seed,
-    callerPid,
-    refPid: null,
-    candPid: null,
-    visibleTotal: visibleCases.length,
-    visiblePassed: 0,
-    hiddenTotal: 0,
-    hiddenPassed: 0,
-    effectsChecked: checkEffects,
-    sealVerified,
-    candidateExitCode: null,
-    firstFailure: { caseId: '<spec>', visibility: 'system', detail: reason },
-    startedAt,
-  });
+  let refPid: number | null = null;
+  let candPid: number | null = null;
+  let candExit: number | null = null;
+  let hiddenTotal = 0;
+  let visiblePassed = 0;
+  let hiddenPassed = 0;
+
+  function reject(code: HoldoutFailureCode, reason: string, caseId: string, visibility: Visibility, sealVerified: boolean, detail = reason): HoldoutReport {
+    return {
+      ok: false, verdict: 'REJECT', reasonCode: code, reason, seed,
+      pids: { caller: callerPid, verifier: process.pid, reference: refPid, candidate: candPid },
+      cases: { visibleTotal: visibleCases.length, visiblePassed, hiddenTotal, hiddenPassed },
+      effectsChecked: checkEffects, sealVerified, candidateExitCode: candExit,
+      firstFailure: { caseId, visibility, detail },
+      durationMs: Math.max(1, Math.round(performance.now() - startedAt)),
+    };
+  }
+  const rejectSpec = (reason: string): HoldoutReport => reject('INVALID_SPEC', reason, '<spec>', 'system', false);
 
   if (!spec.reference?.file || !spec.candidate?.file || !spec.generator?.file) {
-    return rejectEarly('INVALID_SPEC', 'reference.file, candidate.file, and generator.file are required');
+    return rejectSpec('reference.file, candidate.file, and generator.file are required');
   }
   if (!Number.isInteger(spec.generator.count) || spec.generator.count < 1) {
-    return rejectEarly('INVALID_SPEC', `generator.count must be a positive integer (got ${String(spec.generator.count)})`);
+    return rejectSpec(`generator.count must be a positive integer (got ${String(spec.generator.count)})`);
   }
   const refPath = resolve(spec.reference.file);
   const candPath = resolve(spec.candidate.file);
   const genPath = resolve(spec.generator.file);
   for (const [label, file] of [['reference', refPath], ['candidate', candPath], ['generator', genPath]] as const) {
-    if (!existsSync(file)) return rejectEarly('INVALID_SPEC', `${label}.file does not exist: ${file}`);
+    if (!existsSync(file)) return rejectSpec(`${label}.file does not exist: ${file}`);
   }
   const refReal = realpathSync(refPath);
   const candReal = realpathSync(candPath);
@@ -528,7 +402,7 @@ async function executeHoldoutVerification(spec: HoldoutSpec, callerPid: number):
   const sealedReal: string[] = [];
   for (const sf of spec.sealedFiles ?? []) {
     const abs = resolve(sf);
-    if (!existsSync(abs)) return rejectEarly('INVALID_SPEC', `sealed file does not exist: ${abs}`);
+    if (!existsSync(abs)) return rejectSpec(`sealed file does not exist: ${abs}`);
     sealedReal.push(realpathSync(abs));
   }
 
@@ -539,11 +413,7 @@ async function executeHoldoutVerification(spec: HoldoutSpec, callerPid: number):
   const refTmpdir = join(scratchRoot, 'ref-tmp');
   const candWorkdir = join(scratchRoot, 'cand-work');
   const candTmpdir = join(scratchRoot, 'cand-tmp');
-  mkdirSync(vaultDir, { mode: 0o700 });
-  mkdirSync(refWorkdir, { mode: 0o700 });
-  mkdirSync(refTmpdir, { mode: 0o700 });
-  mkdirSync(candWorkdir, { mode: 0o700 });
-  mkdirSync(candTmpdir, { mode: 0o700 });
+  for (const d of [vaultDir, refWorkdir, refTmpdir, candWorkdir, candTmpdir]) mkdirSync(d, { mode: 0o700 });
 
   const canaryFile = join(vaultDir, 'holdout-canary.secret');
   writeFileSync(canaryFile, `holdout-canary:${randomBytes(24).toString('hex')}\n`, { mode: 0o600 });
@@ -556,15 +426,12 @@ async function executeHoldoutVerification(spec: HoldoutSpec, callerPid: number):
     const candGrants = [candReal, ...(spec.candidate.allowRead ?? []).map((p) => realpathSync(resolve(p)))];
     for (const grant of candGrants) {
       for (const prot of protectedForCandidate) {
-        if (pathOverlaps(grant, prot)) {
-          return rejectEarly('INVALID_SPEC', `candidate allowRead grant "${grant}" overlaps protected holdout path "${prot}"`);
-        }
+        if (pathOverlaps(grant, prot)) return rejectSpec(`candidate allowRead grant "${grant}" overlaps protected holdout path "${prot}"`);
       }
     }
     const refGrants = [refReal, ...(spec.reference.allowRead ?? []).map((p) => realpathSync(resolve(p)))];
     const refDir = dirname(refReal);
     const candDir = dirname(candReal);
-    // Grant parent directory ONLY when it does not overlap any protected path (so candidate local imports work safely).
     if (!protectedForCandidate.some((p) => pathOverlaps(candDir, p))) candGrants.push(candDir);
     if (![vaultDir, genReal, candWorkdir, candTmpdir].some((p) => pathOverlaps(refDir, p))) refGrants.push(refDir);
 
@@ -578,208 +445,95 @@ async function executeHoldoutVerification(spec: HoldoutSpec, callerPid: number):
     try {
       genMod = await import(pathToFileURL(genReal).href);
     } catch (err) {
-      return rejectEarly('INVALID_SPEC', `failed to load generator module: ${err instanceof Error ? err.message : String(err)}`);
+      return rejectSpec(`failed to load generator module: ${err instanceof Error ? err.message : String(err)}`);
     }
     if (!isRecord(genMod) || typeof genMod[spec.generator.exportName] !== 'function') {
-      return rejectEarly('INVALID_SPEC', `generator export "${spec.generator.exportName}" is not a function`);
+      return rejectSpec(`generator export "${spec.generator.exportName}" is not a function`);
     }
     const genFn = genMod[spec.generator.exportName] as (s: number, n: number) => unknown;
-    const lawFn = spec.generator.lawExportName !== undefined
-      ? (typeof genMod[spec.generator.lawExportName] === 'function'
-        ? (genMod[spec.generator.lawExportName] as (args: readonly unknown[], out: CanonicalJson, effects: readonly EffectEvent[]) => unknown)
-        : null)
-      : undefined;
-    if (spec.generator.lawExportName !== undefined && lawFn === null) {
-      return rejectEarly('INVALID_SPEC', `generator law export "${spec.generator.lawExportName}" is not a function`);
+    let lawFn: LawFn | null = null;
+    if (spec.generator.lawExportName !== undefined) {
+      const candidateLaw = genMod[spec.generator.lawExportName];
+      if (typeof candidateLaw !== 'function') return rejectSpec(`generator law export "${spec.generator.lawExportName}" is not a function`);
+      lawFn = candidateLaw as LawFn;
     }
 
     const rawHidden = await genFn(seed, spec.generator.count);
     if (!Array.isArray(rawHidden) || rawHidden.length < spec.generator.count) {
-      return rejectEarly('INVALID_SPEC', `generator produced ${Array.isArray(rawHidden) ? rawHidden.length : 0} hidden cases, need >= ${spec.generator.count}`);
+      return rejectSpec(`generator produced ${Array.isArray(rawHidden) ? rawHidden.length : 0} hidden cases, need >= ${spec.generator.count}`);
     }
     const hiddenScheduled: ScheduledCase[] = rawHidden.map((entry: unknown, idx: number) => {
       if (isRecord(entry) && Array.isArray(entry['args'])) {
         const id = typeof entry['id'] === 'string' && entry['id'] ? entry['id'] : `hidden-${idx}`;
         return { id, visibility: 'hidden', args: entry['args'] };
       }
-      if (Array.isArray(entry)) {
-        return { id: `hidden-${idx}`, visibility: 'hidden', args: entry };
-      }
-      return { id: `hidden-${idx}`, visibility: 'hidden', args: [entry] };
+      return { id: `hidden-${idx}`, visibility: 'hidden', args: Array.isArray(entry) ? entry : [entry] };
     });
+    hiddenTotal = hiddenScheduled.length;
     const visibleScheduled: ScheduledCase[] = visibleCases.map((c) => ({ id: c.id, visibility: 'visible', args: c.args }));
     const allCases: readonly ScheduledCase[] = [...visibleScheduled, ...hiddenScheduled];
 
     // Step 1: Run Reference in its isolated `--permission` worker.
     const refRun = await runWorkerBatch({
-      target: spec.reference,
-      targetReal: refReal,
-      allowReads: [...new Set(refGrants)],
-      workdirReal: refWorkdir,
-      tmpdirReal: refTmpdir,
-      cases: allCases,
-      limits,
+      target: spec.reference, targetReal: refReal, allowReads: [...new Set(refGrants)],
+      workdirReal: refWorkdir, tmpdirReal: refTmpdir, cases: allCases, limits,
     });
+    refPid = refRun.pid;
     if (refRun.failureCode !== null || refRun.outcomes.length !== allCases.length) {
-      return makeReject({
-        code: 'REFERENCE_FAILED',
-        reason: `reference worker failed (${refRun.failureCode ?? 'INCOMPLETE'}): ${refRun.failureReason}`,
-        seed,
-        callerPid,
-        refPid: refRun.pid,
-        candPid: null,
-        visibleTotal: visibleScheduled.length,
-        visiblePassed: 0,
-        hiddenTotal: hiddenScheduled.length,
-        hiddenPassed: 0,
-        effectsChecked: checkEffects,
-        sealVerified: true,
-        candidateExitCode: null,
-        firstFailure: { caseId: refRun.failedCaseId, visibility: refRun.failedVisibility, detail: refRun.failureReason },
-        startedAt,
-      });
+      const reason = `reference worker failed (${refRun.failureCode ?? 'INCOMPLETE'}): ${refRun.failureReason}`;
+      return reject('REFERENCE_FAILED', reason, refRun.failedCaseId, refRun.failedVisibility, true, refRun.failureReason);
     }
 
     // Step 2: Reject vacuous hidden benchmarks before comparing candidate (defeats double-null / no-op parity).
     if (requireNonVacuous) {
       const hiddenOutcomes = refRun.outcomes.slice(visibleScheduled.length);
-      const anyNonVacuous = hiddenOutcomes.some((o) => !isVacuousCaseOutcome(o.ok, o.value, o.effects, o.fsEffects));
-      if (!anyNonVacuous) {
-        return makeReject({
-          code: 'VACUOUS_OUTPUT',
-          reason: `all ${hiddenOutcomes.length} hidden reference outcomes are vacuous (null/empty/error with 0 effects)`,
-          seed,
-          callerPid,
-          refPid: refRun.pid,
-          candPid: null,
-          visibleTotal: visibleScheduled.length,
-          visiblePassed: 0,
-          hiddenTotal: hiddenScheduled.length,
-          hiddenPassed: 0,
-          effectsChecked: checkEffects,
-          sealVerified: true,
-          candidateExitCode: null,
-          firstFailure: { caseId: hiddenScheduled[0]?.id ?? '<hidden>', visibility: 'hidden', detail: 'vacuous hidden reference outputs' },
-          startedAt,
-        });
+      if (!hiddenOutcomes.some((o) => !isVacuousCaseOutcome(o.ok, o.value, o.effects, o.fsEffects))) {
+        const reason = `all ${hiddenOutcomes.length} hidden reference outcomes are vacuous (null/empty/error with 0 effects)`;
+        return reject('VACUOUS_OUTPUT', reason, hiddenScheduled[0]?.id ?? '<hidden>', 'hidden', true, 'vacuous hidden reference outputs');
       }
     }
 
     // Step 3: Run Candidate in a completely separate `--permission` worker process.
     const candRun = await runWorkerBatch({
-      target: spec.candidate,
-      targetReal: candReal,
-      allowReads: [...new Set(candGrants)],
-      workdirReal: candWorkdir,
-      tmpdirReal: candTmpdir,
-      cases: allCases,
-      limits,
+      target: spec.candidate, targetReal: candReal, allowReads: [...new Set(candGrants)],
+      workdirReal: candWorkdir, tmpdirReal: candTmpdir, cases: allCases, limits,
     });
+    candPid = candRun.pid;
+    candExit = candRun.exitCode;
 
     // Step 4: Post-run tamper seal check (always runs before declaring PASS, and takes priority on tamper).
     let tamperedFile: string | null = null;
     for (const [f, wantSha] of preSeals) {
-      if (!existsSync(f) || sha256File(f) !== wantSha) {
-        tamperedFile = f;
-        break;
-      }
+      if (!existsSync(f) || sha256File(f) !== wantSha) { tamperedFile = f; break; }
     }
-    const sealVerified = tamperedFile === null;
-    if (!sealVerified) {
-      return makeReject({
-        code: 'HOLDOUT_TAMPERED',
-        reason: `sealed holdout artifact modified or removed during verification: ${tamperedFile}`,
-        seed,
-        callerPid,
-        refPid: refRun.pid,
-        candPid: candRun.pid,
-        visibleTotal: visibleScheduled.length,
-        visiblePassed: 0,
-        hiddenTotal: hiddenScheduled.length,
-        hiddenPassed: 0,
-        effectsChecked: checkEffects,
-        sealVerified: false,
-        candidateExitCode: candRun.exitCode,
-        firstFailure: { caseId: '<seal>', visibility: 'system', detail: `tampered: ${tamperedFile}` },
-        startedAt,
-      });
+    if (tamperedFile !== null) {
+      const reason = `sealed holdout artifact modified or removed during verification: ${tamperedFile}`;
+      return reject('HOLDOUT_TAMPERED', reason, '<seal>', 'system', false, `tampered: ${tamperedFile}`);
     }
 
     // Step 5: Process isolation / runtime / resource failures on candidate worker.
-    if (candRun.pid !== null && (candRun.pid === refRun.pid || candRun.pid === process.pid || candRun.pid === callerPid)) {
-      return makeReject({
-        code: 'SANDBOX_ESCAPE_ATTEMPT',
-        reason: `candidate did not execute in a distinct OS process (pid=${candRun.pid})`,
-        seed,
-        callerPid,
-        refPid: refRun.pid,
-        candPid: candRun.pid,
-        visibleTotal: visibleScheduled.length,
-        visiblePassed: 0,
-        hiddenTotal: hiddenScheduled.length,
-        hiddenPassed: 0,
-        effectsChecked: checkEffects,
-        sealVerified: true,
-        candidateExitCode: candRun.exitCode,
-        firstFailure: { caseId: '<pid>', visibility: 'system', detail: 'non-distinct worker PID' },
-        startedAt,
-      });
+    if (candPid !== null && (candPid === refPid || candPid === process.pid || candPid === callerPid)) {
+      const msg = `candidate did not execute in a distinct OS process (pid=${candPid})`;
+      return reject('SANDBOX_ESCAPE_ATTEMPT', msg, '<pid>', 'system', true, 'non-distinct worker PID');
     }
-
     if (candRun.failureCode !== null) {
-      return makeReject({
-        code: candRun.failureCode,
-        reason: candRun.failureReason,
-        seed,
-        callerPid,
-        refPid: refRun.pid,
-        candPid: candRun.pid,
-        visibleTotal: visibleScheduled.length,
-        visiblePassed: 0,
-        hiddenTotal: hiddenScheduled.length,
-        hiddenPassed: 0,
-        effectsChecked: checkEffects,
-        sealVerified: true,
-        candidateExitCode: candRun.exitCode,
-        firstFailure: { caseId: candRun.failedCaseId, visibility: candRun.failedVisibility, detail: candRun.failureReason },
-        startedAt,
-      });
+      return reject(candRun.failureCode, candRun.failureReason, candRun.failedCaseId, candRun.failedVisibility, true);
     }
 
     // Step 6: Compare outputs, throw shapes, ordered effect traces, filesystem effects, and optional laws.
-    let visiblePassed = 0;
-    let hiddenPassed = 0;
     for (let i = 0; i < allCases.length; i++) {
       const c = allCases[i];
       const refOut = refRun.outcomes[i];
       const candOut = candRun.outcomes[i];
       if (c === undefined || refOut === undefined || candOut === undefined) continue;
-
-      const rejectCase = (code: HoldoutFailureCode, detail: string): HoldoutReport => makeReject({
-        code,
-        reason: `${c.visibility} case "${c.id}": ${detail}`,
-        seed,
-        callerPid,
-        refPid: refRun.pid,
-        candPid: candRun.pid,
-        visibleTotal: visibleScheduled.length,
-        visiblePassed,
-        hiddenTotal: hiddenScheduled.length,
-        hiddenPassed,
-        effectsChecked: checkEffects,
-        sealVerified: true,
-        candidateExitCode: candRun.exitCode,
-        firstFailure: { caseId: c.id, visibility: c.visibility, detail },
-        startedAt,
-      });
+      const rejectCase = (code: HoldoutFailureCode, detail: string): HoldoutReport =>
+        reject(code, `${c.visibility} case "${c.id}": ${detail}`, c.id, c.visibility, true, detail);
 
       if (refOut.ok !== candOut.ok) {
-        return rejectCase(
-          'THROW_MISMATCH',
-          refOut.ok
-            ? `reference returned cleanly, candidate threw ${candOut.throws?.name ?? 'Error'}: ${candOut.throws?.message ?? ''}`
-            : `reference threw ${refOut.throws?.name ?? 'Error'}, candidate returned cleanly`,
-        );
+        const detail = refOut.ok
+          ? `reference returned cleanly, candidate threw ${candOut.throws?.name ?? 'Error'}: ${candOut.throws?.message ?? ''}`
+          : `reference threw ${refOut.throws?.name ?? 'Error'}, candidate returned cleanly`;
+        return rejectCase('THROW_MISMATCH', detail);
       }
       if (!refOut.ok && !candOut.ok) {
         if (refOut.throws?.name !== candOut.throws?.name || refOut.throws?.code !== candOut.throws?.code) {
@@ -790,35 +544,27 @@ async function executeHoldoutVerification(spec: HoldoutSpec, callerPid: number):
       } else {
         const refStr = canonicalString(refOut.value);
         const candStr = canonicalString(candOut.value);
-        if (refStr !== candStr) {
-          return rejectCase('OUTPUT_MISMATCH', `expected ${refStr.slice(0, 140)}, got ${candStr.slice(0, 140)}`);
-        }
+        if (refStr !== candStr) return rejectCase('OUTPUT_MISMATCH', `expected ${refStr.slice(0, 140)}, got ${candStr.slice(0, 140)}`);
       }
 
       if (checkEffects) {
         const refEff = JSON.stringify(refOut.effects);
         const candEff = JSON.stringify(candOut.effects);
         if (refEff !== candEff) {
-          return rejectCase(
-            'EFFECT_TRACE_MISMATCH',
-            `ordered effects diverged: expected ${refOut.effects.length} (${refEff.slice(0, 120)}), got ${candOut.effects.length} (${candEff.slice(0, 120)})`,
-          );
+          const want = `${refOut.effects.length} (${refEff.slice(0, 120)})`;
+          const got = `${candOut.effects.length} (${candEff.slice(0, 120)})`;
+          return rejectCase('EFFECT_TRACE_MISMATCH', `ordered effects diverged: expected ${want}, got ${got}`);
         }
         const refFs = JSON.stringify(refOut.fsEffects);
         const candFs = JSON.stringify(candOut.fsEffects);
         if (refFs !== candFs) {
-          return rejectCase(
-            'EFFECT_TRACE_MISMATCH',
-            `filesystem effects diverged: expected ${refFs.slice(0, 120)}, got ${candFs.slice(0, 120)}`,
-          );
+          return rejectCase('EFFECT_TRACE_MISMATCH', `filesystem effects diverged: expected ${refFs.slice(0, 120)}, got ${candFs.slice(0, 120)}`);
         }
       }
 
-      if (lawFn !== undefined && lawFn !== null && candOut.ok) {
+      if (lawFn !== null && candOut.ok) {
         const lawVerdict = await lawFn(c.args, candOut.value, candOut.effects);
-        if (lawVerdict !== true) {
-          return rejectCase('LAW_VIOLATION', typeof lawVerdict === 'string' ? lawVerdict : 'generator law returned false');
-        }
+        if (lawVerdict !== true) return rejectCase('LAW_VIOLATION', typeof lawVerdict === 'string' ? lawVerdict : 'generator law returned false');
       }
 
       if (c.visibility === 'visible') visiblePassed++;
@@ -826,27 +572,12 @@ async function executeHoldoutVerification(spec: HoldoutSpec, callerPid: number):
     }
 
     return {
-      ok: true,
-      verdict: 'PASS',
-      reasonCode: null,
-      reason: `passed ${visiblePassed}/${visibleScheduled.length} visible + ${hiddenPassed}/${hiddenScheduled.length} hidden holdout cases`,
+      ok: true, verdict: 'PASS', reasonCode: null,
+      reason: `passed ${visiblePassed}/${visibleScheduled.length} visible + ${hiddenPassed}/${hiddenTotal} hidden holdout cases`,
       seed,
-      pids: {
-        caller: callerPid,
-        verifier: process.pid,
-        reference: refRun.pid,
-        candidate: candRun.pid,
-      },
-      cases: {
-        visibleTotal: visibleScheduled.length,
-        visiblePassed,
-        hiddenTotal: hiddenScheduled.length,
-        hiddenPassed,
-      },
-      effectsChecked: checkEffects,
-      sealVerified: true,
-      candidateExitCode: candRun.exitCode,
-      firstFailure: null,
+      pids: { caller: callerPid, verifier: process.pid, reference: refPid, candidate: candPid },
+      cases: { visibleTotal: visibleScheduled.length, visiblePassed, hiddenTotal, hiddenPassed },
+      effectsChecked: checkEffects, sealVerified: true, candidateExitCode: candExit, firstFailure: null,
       durationMs: Math.max(1, Math.round(performance.now() - startedAt)),
     };
   } finally {
@@ -870,36 +601,17 @@ function startVerifierProcess(): void {
     process.stderr.write('holdout-verifier: IPC channel is required\n');
     process.exit(2);
   }
+  const sendAndExit = (report: HoldoutReport, code: number): void => { send({ type: 'report', report }, () => process.exit(code)); };
   const handleVerify = async (msg: VerifierIpcRequest): Promise<void> => {
     try {
-      const report = await executeHoldoutVerification(msg.spec, msg.callerPid);
-      send({ type: 'report', report }, () => {
-        process.exit(0);
-      });
+      sendAndExit(await executeHoldoutVerification(msg.spec, msg.callerPid), 0);
     } catch (err) {
-      const reason = err instanceof Error ? err.message : String(err);
-      send({
-        type: 'report',
-        report: makeReject({
-          code: 'INVALID_SPEC',
-          reason: `verifier internal error: ${reason}`,
-          seed: 0,
-          callerPid: msg.callerPid,
-          refPid: null,
-          candPid: null,
-          visibleTotal: 0,
-          visiblePassed: 0,
-          hiddenTotal: 0,
-          hiddenPassed: 0,
-          effectsChecked: true,
-          sealVerified: false,
-          candidateExitCode: null,
-          firstFailure: { caseId: '<verifier>', visibility: 'system', detail: reason },
-          startedAt: performance.now(),
-        }),
-      }, () => {
-        process.exit(1);
+      const reason = `verifier internal error: ${err instanceof Error ? err.message : String(err)}`;
+      const report = makeSystemReject({
+        code: 'INVALID_SPEC', reason, seed: 0, callerPid: msg.callerPid, verifierPid: process.pid,
+        visibleTotal: 0, effectsChecked: true, startedAt: performance.now(),
       });
+      sendAndExit(report, 1);
     }
   };
   process.on('message', (msg: unknown) => {

@@ -5,16 +5,9 @@ export { DEFAULT_SKIP_COPY, fastClone, fastCloneSync, removeCopy, writeMutatedFi
 export type { FastCloneOptions } from './lib/fast-clone.ts';
 export { buildSchemataPatch, canUseSchemata, schemataEnv, schemataSafety } from './lib/schemata-hook.ts';
 export type { SchemataSafety } from './lib/schemata-hook.ts';
-export {
-  BASELINE_CACHE_SCHEMA,
-  BaselineDeduper,
-  baselineKey,
-  buildEnvDigest,
-  normalizeBaselineCommand,
-  readCachedBaseline,
-  serializeCachedBaseline,
-} from './lib/baseline-dedup.ts';
-export type { BaselineKind, CachedBaseline, EnvDigestInputs } from './lib/baseline-dedup.ts';
+export { BASELINE_CACHE_SCHEMA, BaselineDeduper, baselineKey, buildEnvDigest } from './lib/baseline-dedup.ts';
+export { normalizeBaselineCommand, readCachedBaseline, serializeCachedBaseline } from './lib/baseline-dedup.ts';
+export type { BaselineKind, CachedBaseline, DeduperStats, EnvDigestInputs } from './lib/baseline-dedup.ts';
 export { canonicalize, canonicalString, recordEffect, runHoldoutGate } from './holdout-gate.ts';
 export type {
   CanonicalJson,

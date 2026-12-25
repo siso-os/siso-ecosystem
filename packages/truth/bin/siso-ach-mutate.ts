@@ -229,13 +229,7 @@ const envKey = Object.entries(process.env)
   .filter(([k]) => /^(?:SISO_|NODE_)/.test(k) && k !== 'NODE_TEST_CONTEXT' && k !== 'SISO_INNER_JOBS' && k !== 'SISO_ACH_MUTANT_ID')
   .map(String).toSorted();
 const envDigest = buildEnvDigest({
-  nodeVersion: process.version,
-  arch: process.arch,
-  platform: process.platform,
-  runnerSha,
-  envKey,
-  mode,
-  killPattern: kp ?? null,
+  nodeVersion: process.version, arch: process.arch, platform: process.platform, runnerSha, envKey, mode, killPattern: kp ?? null,
 });
 
 type CacheCtx = { keyOf: (m: Mutant, v: { abs: string; test: string }) => string; allSha: string };
@@ -400,10 +394,11 @@ try {
   const schemataMask = schemataKinds.map((k) => k !== null);
   const batchTreeDigest = cache?.allSha ?? inputsSha;
   const alsoCleanCanon = new Set(alsoClean.map(normalizeBaselineCommand));
-  type BaseOutcome = { readonly green: boolean; readonly harness: HarnessVerdict; readonly r: RunResult; readonly replayed?: boolean };
+  type BaseOutcome =
+    | { readonly green: true; readonly tests: number | null; readonly replayed: true }
+    | { readonly green: boolean; readonly tests: number | null; readonly harness: HarnessVerdict; readonly r: RunResult; readonly replayed: false };
   const baselineByCanon = new Map<string, BaseOutcome>();
   const baselinePairs: [string, string][] = [];
-  const baselineDeduper = new BaselineDeduper<BaseOutcome>();
   const patternDeduper = new BaselineDeduper<boolean>();
   // A command needs its baseline only while one of its scored mutants has no replayable verdict, or when it was asked for.
   const allCommands = [...new Set([...vetted.flatMap(({ m, v }, i) => ('status' in v || m.equivalent === true || hits[i] ? [] : [v.test])), ...alsoClean])];
@@ -417,17 +412,9 @@ try {
     const bKey = baselineKey('baseline', canon, batchTreeDigest, envDigest, day);
     // Replaying a cached clean baseline is strictly bounded to identical (command, treeDigest, envDigest, day);
     // --also-clean always executes fresh and cached baselines are never claimed in ledger.clean.runs.
-    const cached = cache !== null && cacheDir !== null && !alsoCleanCanon.has(canon)
-      ? readCachedBaseline(join(cacheDir, `b-${bKey}`))
-      : null;
+    const cached = cache !== null && cacheDir !== null && !alsoCleanCanon.has(canon) ? readCachedBaseline(join(cacheDir, `b-${bKey}`)) : null;
     if (cached !== null) {
-      const counts = cached.tests === null ? null : { tests: cached.tests, pass: cached.tests, fail: 0, cancelled: 0, skipped: 0, todo: 0 };
-      baselineByCanon.set(canon, {
-        green: true,
-        harness: { ok: true, reason: 'cached clean baseline (same tree)', counts },
-        r: { status: 0, signal: null, timedOut: false, error: null, out: '', durationMs: 0 },
-        replayed: true,
-      });
+      baselineByCanon.set(canon, { green: true, tests: cached.tests, replayed: true });
       continue;
     }
     commands.push(cmd);
@@ -445,7 +432,7 @@ try {
   const patternGreen = (cmd: string, fullCmd: string, ms: number, inRepo = false): Promise<boolean> => {
     // If the full command baseline already passed with exactly 1 test, the narrowed pattern runs that exact test.
     const fullBase = baseOf(fullCmd);
-    if (fullBase?.green === true && fullBase.harness.counts?.tests === 1) return Promise.resolve(true);
+    if (fullBase?.green === true && fullBase.tests === 1) return Promise.resolve(true);
     const pKey = baselineKey('pattern-green', cmd, batchTreeDigest, envDigest, day);
     if (cache !== null && cacheDir !== null && readCachedBaseline(join(cacheDir, `b-${pKey}`)) !== null) return Promise.resolve(true);
     return patternDeduper.run(pKey, async () => {
@@ -469,22 +456,19 @@ try {
       const ms = m ? timeoutMs(m) : 300_000; // as long as the prover gives it
       const canon = normalizeBaselineCommand(job.cmd);
       const bKey = baselineKey('baseline', canon, batchTreeDigest, envDigest, day);
-      const outcome = await baselineDeduper.run(bKey, async (): Promise<BaseOutcome> => {
-        // Baselines get a private TMPDIR under work too, so a child cache (e.g. gates v2-cache) never leaks into the caller TMPDIR.
-        const btmp = join(work, `b-${nameOf(job.cmd)}`);
-        mkdirSync(btmp, { recursive: true });
-        const benv = { ...env, TMPDIR: btmp };
-        const r = pureCmd(job.cmd)
-          ? await runCmd(job.cmd, { cwd: repo, env: benv, timeoutMs: ms })
-          : await inClone((dir) => runCmd(job.cmd, { cwd: dir, env: benv, timeoutMs: ms }));
-        const harness = harnessVerdict(job.cmd, r.out);
-        const green = r.status === 0 && !r.timedOut && !r.error && harness.ok;
-        if (green && cache !== null && cacheDir !== null) {
-          pending.push([join(cacheDir, `b-${bKey}`), serializeCachedBaseline({ tests: harness.counts?.tests ?? null, durationMs: r.durationMs })]);
-        }
-        return { green, harness, r };
-      });
-      baselineByCanon.set(canon, outcome);
+      // Baselines get a private TMPDIR under work too, so a child cache (e.g. gates v2-cache) never leaks into the caller TMPDIR.
+      const btmp = join(work, `b-${nameOf(job.cmd)}`);
+      mkdirSync(btmp);
+      const benv = { ...env, TMPDIR: btmp };
+      const r = pureCmd(job.cmd)
+        ? await runCmd(job.cmd, { cwd: repo, env: benv, timeoutMs: ms })
+        : await inClone((dir) => runCmd(job.cmd, { cwd: dir, env: benv, timeoutMs: ms }));
+      const harness = harnessVerdict(job.cmd, r.out);
+      const green = r.status === 0 && !r.timedOut && !r.error && harness.ok;
+      if (green && cache !== null && cacheDir !== null) {
+        pending.push([join(cacheDir, `b-${bKey}`), serializeCachedBaseline({ tests: harness.counts?.tests ?? null, durationMs: r.durationMs })]);
+      }
+      baselineByCanon.set(canon, { green, tests: harness.counts?.tests ?? null, harness, r, replayed: false });
       return;
     }
     const { m, v } = vetted[job.i] ?? { m: undefined, v: undefined };
@@ -566,7 +550,7 @@ try {
     const got = ran.get(i);
     if (!got) continue;
     const base = 'status' in v || m.equivalent === true || hits[i] ? undefined : baseOf(v.test);
-    if (base && !base.green) {
+    if (base && !base.replayed && !base.green) {
       const why = base.r.status === 0 && !base.harness.ok
         ? base.harness.reason
         : `exit ${base.r.timedOut ? 'timeout' : String(base.r.status ?? base.r.signal ?? base.r.error)}`;

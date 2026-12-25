@@ -27,7 +27,7 @@ export interface FsEffectEntry {
   readonly size?: number;
 }
 
-export interface WorkdirFile {
+interface WorkdirFile {
   readonly sha256: string;
   readonly size: number;
 }
@@ -67,9 +67,7 @@ export function canonicalize(value: unknown, seen: Set<unknown> = new Set()): Ca
       return { $t: 'bytes', sha256: createHash('sha256').update(value).digest('hex'), length: value.byteLength };
     }
     if (value instanceof Error) {
-      const code = 'code' in value && typeof (value as { code?: unknown }).code === 'string'
-        ? (value as { code: string }).code
-        : '';
+      const code = 'code' in value && typeof (value as { code?: unknown }).code === 'string' ? (value as { code: string }).code : '';
       return { $t: 'Error', name: value.name, code, message: value.message };
     }
     if (value instanceof Map) {
@@ -106,14 +104,17 @@ export function recordEffect(kind: string, payload: unknown = null): void {
     sink.overflow = true;
     return;
   }
-  sink.events.push({
-    seq: sink.events.length,
-    kind,
-    payload: canonicalize(payload),
-  });
+  sink.events.push({ seq: sink.events.length, kind, payload: canonicalize(payload) });
 }
 
-export interface CapturedCall {
+interface ErrorInfo {
+  readonly name: string;
+  readonly code: string;
+  readonly message: string;
+  readonly sandboxEscape: boolean;
+}
+
+interface CapturedCall {
   readonly ok: boolean;
   readonly value: CanonicalJson;
   readonly throws: { readonly name: string; readonly code: string; readonly message: string } | null;
@@ -122,22 +123,15 @@ export interface CapturedCall {
   readonly effectOverflow: boolean;
 }
 
-function classifyError(err: unknown): {
-  readonly name: string;
-  readonly code: string;
-  readonly message: string;
-  readonly sandboxEscape: boolean;
-} {
+/** Classifies any thrown value into a normalized error summary and flags Node `--permission` denials. */
+export function classifyError(err: unknown): ErrorInfo {
   if (err instanceof Error) {
-    const code = 'code' in err && typeof (err as { code?: unknown }).code === 'string'
-      ? (err as { code: string }).code
-      : '';
-    const sandboxEscape = code === 'ERR_ACCESS_DENIED'
-      || /ERR_ACCESS_DENIED|Access to this API has been restricted/i.test(err.message);
+    const code = 'code' in err && typeof (err as { code?: unknown }).code === 'string' ? (err as { code: string }).code : '';
+    const sandboxEscape = code === 'ERR_ACCESS_DENIED' || /ERR_ACCESS_DENIED|Access to this API has been restricted/i.test(err.message);
     return { name: err.name, code, message: err.message, sandboxEscape };
   }
-  const msg = String(err);
-  return { name: typeof err, code: '', message: msg, sandboxEscape: /ERR_ACCESS_DENIED/.test(msg) };
+  const message = String(err);
+  return { name: typeof err, code: '', message, sandboxEscape: /ERR_ACCESS_DENIED/.test(message) };
 }
 
 /** Runs `fn` inside an isolated ordered effect capture context and returns canonical value/throw + effects. */
@@ -146,23 +140,12 @@ export async function withEffectCapture(maxEffects: number, fn: () => unknown): 
   return effectStorage.run(sink, async () => {
     try {
       const value = await fn();
-      return {
-        ok: true,
-        value: canonicalize(value),
-        throws: null,
-        sandboxEscape: false,
-        effects: sink.events,
-        effectOverflow: sink.overflow,
-      };
+      return { ok: true, value: canonicalize(value), throws: null, sandboxEscape: false, effects: sink.events, effectOverflow: sink.overflow };
     } catch (err) {
       const info = classifyError(err);
       return {
-        ok: false,
-        value: null,
-        throws: { name: info.name, code: info.code, message: info.message },
-        sandboxEscape: info.sandboxEscape,
-        effects: sink.events,
-        effectOverflow: sink.overflow,
+        ok: false, value: null, throws: { name: info.name, code: info.code, message: info.message },
+        sandboxEscape: info.sandboxEscape, effects: sink.events, effectOverflow: sink.overflow,
       };
     }
   });
@@ -195,10 +178,7 @@ export function snapshotWorkdir(root: string): ReadonlyMap<string, WorkdirFile> 
 }
 
 /** Computes a deterministic sorted list of filesystem effects between two workdir snapshots. */
-export function diffWorkdir(
-  before: ReadonlyMap<string, WorkdirFile>,
-  after: ReadonlyMap<string, WorkdirFile>,
-): readonly FsEffectEntry[] {
+export function diffWorkdir(before: ReadonlyMap<string, WorkdirFile>, after: ReadonlyMap<string, WorkdirFile>): readonly FsEffectEntry[] {
   const keys = [...new Set([...before.keys(), ...after.keys()])].toSorted();
   const diffs: FsEffectEntry[] = [];
   for (const path of keys) {
@@ -232,12 +212,7 @@ function isVacuousCanonical(v: CanonicalJson): boolean {
 }
 
 /** True when a case result produced neither a non-vacuous return value nor any observable side-effect. */
-export function isVacuousCaseOutcome(
-  ok: boolean,
-  value: CanonicalJson,
-  effects: readonly EffectEvent[],
-  fsEffects: readonly FsEffectEntry[],
-): boolean {
+export function isVacuousCaseOutcome(ok: boolean, value: CanonicalJson, effects: readonly EffectEvent[], fsEffects: readonly FsEffectEntry[]): boolean {
   if (!ok) return true;
   if (effects.length > 0 || fsEffects.length > 0) return false;
   return isVacuousCanonical(value);

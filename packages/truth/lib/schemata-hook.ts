@@ -176,8 +176,8 @@ export function schemataSafety(repo: string, relFile: string, testCmd: string): 
     const abs = join(repo, file);
     if (!isFile(abs)) return 'fs-unsafe';
     const src = readFileSync(abs, 'utf8');
-    const stripped = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
-    const body = stripped.replace(IMPORT_EXPORT_FROM, '');
+    const stripped = src.split(/\/\*[\s\S]*?\*\//).join('').split(/\/\/[^\n]*/).join('');
+    const body = stripped.split(IMPORT_EXPORT_FROM).join('');
     if (WRITE_OR_WALK_FS.test(body) || SQLITE_DISK_OPEN.test(body) || DOT_OUT_REF.test(body)) return 'fs-unsafe';
     if (FS_IMPORT.test(stripped)) {
       if (body.includes(targetBase) || body.includes(targetRel)) return 'fs-unsafe';

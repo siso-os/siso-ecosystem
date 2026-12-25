@@ -308,12 +308,14 @@ describe('schemata gate: spawn vs fs closures', () => {
       "import { add, sub } from './m.ts';",
       "appendFileSync(process.env['RUN_LOG'] ?? '/dev/null', `${process.env['SISO_ACH_MUTANT_ID'] ?? 'base'}\\n`);",
       "test('math', () => { assert.equal(add(2, 3), 5); assert.equal(sub(5, 2), 3); });",
+      "test('extra', () => { assert.equal(add(0, 0), 0); });",
       '',
     ].join('\n');
     put(repo, {
       'src/m.ts': src,
       'src/m.test.ts': testBody,
       'INVARIANTS.json': JSON.stringify({ invariants: [{ id: 'm.math', module: 'm', statement: 'add and sub', harm: 2 }] }),
+      'mutants.killers.json': JSON.stringify([{ id: 'D1', by: 'math' }, { id: 'D2', by: 'math' }]),
       'mutants.json': JSON.stringify({
         mutants: [
           { id: 'D1', invariant: 'm.math', file: 'src/m.ts', search: 'a + b', replace: 'a - b', test: 'node --test src/m.test.ts', tier: 'unit' },
@@ -337,21 +339,26 @@ describe('schemata gate: spawn vs fs closures', () => {
     const inBatch = await runHere({}, '--no-cache', '--jobs', '1');
     assert.equal(inBatch.status, 0, inBatch.stderr);
     assert.deepEqual(inBatch.ledger.K, ['D1', 'D2']);
-    assert.equal(inBatch.lines.filter((l) => l === 'base').length, 1, 'whitespace-equivalent commands run baseline once in-batch');
+    // 1 full baseline + 1 patternGreen baseline for 'math' (deduped across D1 & D2).
+    assert.equal(inBatch.lines.filter((l) => l === 'base').length, 2, 'whitespace-equivalent commands & shared patternGreen dedupe in-batch');
 
     const run1 = await runHere({}, '--cache-dir', cache, '--only', 'D1', '--jobs', '1');
     assert.equal(run1.status, 0, run1.stderr);
-    assert.equal(run1.lines.filter((l) => l === 'base').length, 1);
+    assert.equal(run1.lines.filter((l) => l === 'base').length, 2, 'cold run runs full baseline + patternGreen once');
 
     const run2 = await runHere({}, '--cache-dir', cache, '--only', 'D2', '--jobs', '1');
     assert.equal(run2.status, 0, run2.stderr);
     assert.deepEqual(run2.ledger.K, ['D2']);
-    assert.equal(run2.lines.filter((l) => l === 'base').length, 0, 'same-tree baseline replayed without re-running');
+    assert.equal(run2.lines.filter((l) => l === 'base').length, 0, 'same-tree baseline and patternGreen replay without re-running');
     assert.deepEqual(run2.ledger.clean?.runs ?? [], [], 'replayed baseline never claims a fresh clean run');
 
     const runEnv = await runHere({ SISO_ENV_PROBE: 'changed' }, '--cache-dir', cache, '--only', 'D2', '--jobs', '1');
     assert.equal(runEnv.status, 0, runEnv.stderr);
-    assert.equal(runEnv.lines.filter((l) => l === 'base').length, 1, 'env change forces fresh baseline');
+    assert.equal(runEnv.lines.filter((l) => l === 'base').length, 2, 'env change forces fresh baseline and patternGreen');
+
+    const runKp = await runHere({}, '--cache-dir', cache, '--only', 'D2', '--jobs', '1', '--kill-pattern', 'ERR_ASSERTION');
+    assert.equal(runKp.status, 0, runKp.stderr);
+    assert.equal(runKp.lines.filter((l) => l === 'base').length, 2, '--kill-pattern change forces fresh baseline');
 
     const broken = 'export const add = (a: number, b: number): number => a + b + 99;\nexport const sub = (a: number, b: number): number => a - b;\n';
     put(repo, { 'src/m.ts': broken });
@@ -361,19 +368,32 @@ describe('schemata gate: spawn vs fs closures', () => {
     assert.deepEqual(red.lines, ['base'], 'planted clean-baseline failure breaks immediately and skips mutant runs');
   });
 
-  it('0 false greens: self-consistency source-reading test stays on disk and sees SURVIVED, while read-only-fs runs in RAM', async (t) => {
+  it('0 false greens: self-consistency stays on disk, read-only-fs runs in RAM with killer hints & fail-closed disk confirmation', async (t) => {
     const repo = tmp(t, 'false-green');
     const iso = tmp(t, 'iso');
     put(repo, {
-      'src/m.ts': 'export const VAL = 42;\nexport const dbl = (n: number): number => n * 2;\n',
+      'src/m.ts': 'export const VAL = 42;\nexport const dbl = (n: number): number => n * 2;\nexport const trp = (n: number): number => n * 3;\n',
       'src/fixture.json': '{"expected": 84}\n',
       'src/ro-fs.test.ts': [
         "import { test } from 'node:test';",
         "import assert from 'node:assert/strict';",
         "import { readFileSync } from 'node:fs';",
-        "import { dbl } from './m.ts';",
+        "import { dbl, trp } from './m.ts';",
         "const fx = JSON.parse(readFileSync(new URL('./fixture.json', import.meta.url), 'utf8')) as { expected: number };",
-        "test('ro', () => assert.equal(dbl(42), fx.expected));",
+        "test('ro-dbl', () => assert.equal(dbl(42), fx.expected));",
+        "test('ro-trp', () => assert.equal(trp(10), 30));",
+        '',
+      ].join('\n'),
+      'src/ro-disk-confirm.test.ts': [
+        "import { test } from 'node:test';",
+        "import assert from 'node:assert/strict';",
+        "import { readFileSync } from 'node:fs';",
+        "import { dbl } from './m.ts';",
+        // Computed filename bypasses static target-name check -> RAM sees unmutated disk (status 0), then --mode auto confirms on mutated clone (KILLED).
+        "test('disk-confirm', () => {",
+        '  assert.equal(dbl(2), 4);',
+        "  assert.ok(readFileSync(new URL('./' + 'm' + '.ts', import.meta.url), 'utf8').includes('VAL = 42'));",
+        '});',
         '',
       ].join('\n'),
       'src/self-consistency.test.ts': [
@@ -387,11 +407,17 @@ describe('schemata gate: spawn vs fs closures', () => {
         '});',
         '',
       ].join('\n'),
-      'INVARIANTS.json': JSON.stringify({ invariants: [{ id: 'm.inv', module: 'm', statement: 'dbl and val', harm: 2 }] }),
+      'INVARIANTS.json': JSON.stringify({ invariants: [{ id: 'm.inv', module: 'm', statement: 'dbl, trp and val', harm: 2 }] }),
+      'mutants.killers.json': JSON.stringify([{ id: 'RO-KILL', by: 'ro-dbl' }, { id: 'RO-RENAME', by: 'ro-dbl' }]),
       'mutants.json': JSON.stringify({
         mutants: [
-          { id: 'RO-KILL', invariant: 'm.inv', file: 'src/m.ts', search: 'n * 2', replace: 'n * 3', test: 'node --test src/ro-fs.test.ts', tier: 'unit' },
+          { id: 'RO-KILL', invariant: 'm.inv', file: 'src/m.ts', search: 'n * 2', replace: 'n * 4', test: 'node --test src/ro-fs.test.ts', tier: 'unit' },
+          { id: 'RO-RENAME', invariant: 'm.inv', file: 'src/m.ts', search: 'n * 3', replace: 'n * 5', test: 'node --test src/ro-fs.test.ts', tier: 'unit' },
           { id: 'RO-SURV', invariant: 'm.inv', file: 'src/m.ts', search: 'VAL = 42', replace: 'VAL = 43', test: 'node --test src/ro-fs.test.ts', tier: 'unit' },
+          {
+            id: 'RO-DISK-CONFIRM', invariant: 'm.inv', file: 'src/m.ts',
+            search: 'VAL = 42', replace: 'VAL = 43', test: 'node --test src/ro-disk-confirm.test.ts', tier: 'unit',
+          },
           {
             id: 'TRAP-NO-FALSE-KILL', invariant: 'm.inv', file: 'src/m.ts',
             search: 'VAL = 42', replace: 'VAL = 43', test: 'node --test src/self-consistency.test.ts', tier: 'unit',
@@ -401,10 +427,13 @@ describe('schemata gate: spawn vs fs closures', () => {
     });
     const r = await call(CLI, { TMPDIR: iso }, [
       '--repo', repo, '--invariants', join(repo, 'INVARIANTS.json'), '--mutants', join(repo, 'mutants.json'),
-      '--out', '-', '--json', '--no-cache', '--jobs', '1',
+      '--out', '-', '--json', '--no-cache', '--jobs', '1', '--only', 'RO-KILL,RO-RENAME,RO-SURV,RO-DISK-CONFIRM,TRAP-NO-FALSE-KILL',
     ]);
     assert.equal(r.status, 1);
     const l = JSON.parse(r.stdout) as Ledger;
-    assert.deepEqual(statuses(l), { 'RO-KILL': 'KILLED', 'RO-SURV': 'SURVIVED', 'TRAP-NO-FALSE-KILL': 'SURVIVED' });
+    assert.deepEqual(statuses(l), {
+      'RO-KILL': 'KILLED', 'RO-RENAME': 'KILLED', 'RO-SURV': 'SURVIVED', 'RO-DISK-CONFIRM': 'KILLED', 'TRAP-NO-FALSE-KILL': 'SURVIVED',
+    });
+    assert.deepEqual(l.renamed, [{ id: 'RO-RENAME', by: 'ro-trp' }], 'in-RAM killer hint renames only the wrong hint');
   });
 });

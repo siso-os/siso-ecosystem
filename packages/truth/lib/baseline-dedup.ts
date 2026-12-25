@@ -27,38 +27,24 @@ export interface CachedBaseline {
   readonly durationMs: number;
 }
 
+export interface DeduperStats {
+  readonly executed: number;
+  readonly deduped: number;
+}
+
+type AsyncTask<T> = () => Promise<T>;
+
 /** Canonicalizes whitespace in a test command so equivalent commands deduplicate within a batch. */
 export const normalizeBaselineCommand = (cmd: string): string => cmd.trim().replace(/\s+/g, ' ');
 
 /** Stable digest of runtime, runner code, and relevant environment variables. */
-export function buildEnvDigest(input: EnvDigestInputs): string {
-  return sha256(JSON.stringify([
-    input.nodeVersion,
-    input.arch,
-    input.platform,
-    input.runnerSha,
-    input.envKey,
-    input.mode,
-    input.killPattern,
-  ]));
+export function buildEnvDigest(i: EnvDigestInputs): string {
+  return sha256(JSON.stringify([i.nodeVersion, i.arch, i.platform, i.runnerSha, i.envKey, i.mode, i.killPattern]));
 }
 
 /** Content-addressed key for a clean-baseline run: strictly bound to command, tree, env, and UTC day. */
-export function baselineKey(
-  kind: BaselineKind,
-  cmd: string,
-  treeDigest: string,
-  envDigest: string,
-  utcDay: string,
-): string {
-  return sha256(JSON.stringify([
-    BASELINE_CACHE_SCHEMA,
-    kind,
-    normalizeBaselineCommand(cmd),
-    treeDigest,
-    envDigest,
-    utcDay,
-  ]));
+export function baselineKey(kind: BaselineKind, cmd: string, treeDigest: string, envDigest: string, utcDay: string): string {
+  return sha256(JSON.stringify([BASELINE_CACHE_SCHEMA, kind, normalizeBaselineCommand(cmd), treeDigest, envDigest, utcDay]));
 }
 
 /** Reads a persisted clean-baseline cache entry. Missing, malformed, or non-green entries always miss (fail closed). */
@@ -79,12 +65,7 @@ export function readCachedBaseline(file: string): CachedBaseline | null {
 
 /** Serializes a verified green clean-baseline record for atomic persistence after tree re-verification. */
 export function serializeCachedBaseline(entry: { readonly tests: number | null; readonly durationMs: number }): string {
-  const doc: CachedBaseline = {
-    schema: BASELINE_CACHE_SCHEMA,
-    green: true,
-    tests: entry.tests,
-    durationMs: Math.max(0, Math.round(entry.durationMs)),
-  };
+  const doc: CachedBaseline = { schema: BASELINE_CACHE_SCHEMA, green: true, tests: entry.tests, durationMs: Math.max(0, Math.round(entry.durationMs)) };
   return `${JSON.stringify(doc)}\n`;
 }
 
@@ -94,7 +75,7 @@ export class BaselineDeduper<T> {
   #executed = 0;
   #deduped = 0;
 
-  run(key: string, execute: () => Promise<T>): Promise<T> {
+  run(key: string, execute: AsyncTask<T>): Promise<T> {
     const existing = this.#inflight.get(key);
     if (existing !== undefined) {
       this.#deduped++;
@@ -106,7 +87,7 @@ export class BaselineDeduper<T> {
     return promise;
   }
 
-  stats(): { readonly executed: number; readonly deduped: number } {
+  stats(): DeduperStats {
     return { executed: this.#executed, deduped: this.#deduped };
   }
 }

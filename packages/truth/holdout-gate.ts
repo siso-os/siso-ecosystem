@@ -7,7 +7,8 @@ import { spawn } from 'node:child_process';
 import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { isRecord } from '../contract/contract.api.ts';
-import type { HoldoutReport, HoldoutSpec } from './lib/holdout-verifier.ts';
+import { makeSystemReject } from './lib/holdout-verifier.ts';
+import type { HoldoutFailureCode, HoldoutReport, HoldoutSpec } from './lib/holdout-verifier.ts';
 
 export { canonicalize, canonicalString, recordEffect } from './lib/holdout-effects.ts';
 export type { CanonicalJson, EffectEvent, FsEffectEntry } from './lib/holdout-effects.ts';
@@ -31,8 +32,7 @@ function isReportMessage(msg: unknown): msg is { readonly type: 'report'; readon
 /** Runs the out-of-band behavioral + effects holdout gate in a separate child verifier process. */
 export function runHoldoutGate(spec: HoldoutSpec): Promise<HoldoutReport> {
   const startedAt = performance.now();
-  const maxWall = spec.limits?.maxWallMs ?? 10_000;
-  const outerTimeoutMs = Math.max(15_000, maxWall * 3 + 10_000);
+  const outerTimeoutMs = Math.max(15_000, (spec.limits?.maxWallMs ?? 10_000) * 3);
 
   return new Promise((resolveReport) => {
     const child = spawn(process.execPath, [VERIFIER_FILE], {
@@ -42,9 +42,7 @@ export function runHoldoutGate(spec: HoldoutSpec): Promise<HoldoutReport> {
 
     let settled = false;
     let stderrTail = '';
-    child.stderr?.on('data', (chunk: Buffer) => {
-      if (stderrTail.length < 4096) stderrTail += chunk.toString('utf8');
-    });
+    child.stderr?.on('data', (chunk: Buffer) => { if (stderrTail.length < 4096) stderrTail += chunk.toString('utf8'); });
 
     const finish = (report: HoldoutReport): void => {
       if (settled) return;
@@ -53,21 +51,11 @@ export function runHoldoutGate(spec: HoldoutSpec): Promise<HoldoutReport> {
       resolveReport(report);
     };
 
-    const failClosed = (reason: string, code: HoldoutReport['reasonCode'] = 'EXIT_CODE_MISMATCH'): void => {
-      finish({
-        ok: false,
-        verdict: 'REJECT',
-        reasonCode: code,
-        reason,
-        seed: spec.seed ?? 0,
-        pids: { caller: process.pid, verifier: child.pid ?? 0, reference: null, candidate: null },
-        cases: { visibleTotal: spec.visibleCases?.length ?? 0, visiblePassed: 0, hiddenTotal: 0, hiddenPassed: 0 },
-        effectsChecked: spec.checkEffects !== false,
-        sealVerified: false,
-        candidateExitCode: null,
-        firstFailure: { caseId: '<verifier>', visibility: 'system', detail: reason },
-        durationMs: Math.max(1, Math.round(performance.now() - startedAt)),
-      });
+    const failClosed = (reason: string, code: HoldoutFailureCode = 'EXIT_CODE_MISMATCH'): void => {
+      finish(makeSystemReject({
+        code, reason, seed: spec.seed ?? 0, callerPid: process.pid, verifierPid: child.pid ?? 0,
+        visibleTotal: spec.visibleCases?.length ?? 0, effectsChecked: spec.checkEffects !== false, startedAt,
+      }));
     };
 
     const timer = setTimeout(() => {
@@ -77,24 +65,18 @@ export function runHoldoutGate(spec: HoldoutSpec): Promise<HoldoutReport> {
 
     child.on('message', (msg: unknown) => {
       if (!isReportMessage(msg)) return;
-      const report = msg.report;
-      if (report.pids.verifier === process.pid) {
+      if (msg.report.pids.verifier === process.pid) {
         failClosed('verifier did not execute out-of-band (verifierPid === callerPid)', 'SANDBOX_ESCAPE_ATTEMPT');
         return;
       }
-      finish(report);
+      finish(msg.report);
     });
 
-    child.on('error', (err) => {
-      failClosed(`failed to spawn out-of-band verifier: ${err.message}`);
-    });
-
+    child.on('error', (err) => failClosed(`failed to spawn out-of-band verifier: ${err.message}`));
     child.on('exit', (code, signal) => {
       if (settled) return;
       const tail = stderrTail.trim();
-      failClosed(
-        `verifier exited without report (code=${String(code)}, signal=${String(signal)})${tail ? `: ${tail}` : ''}`,
-      );
+      failClosed(`verifier exited without report (code=${String(code)}, signal=${String(signal)})${tail ? `: ${tail}` : ''}`);
     });
 
     child.send({ type: 'verify', callerPid: process.pid, spec });
