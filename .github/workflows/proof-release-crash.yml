@@ -97,3 +97,11 @@ jobs:
           KEEP=1 bash packages/formal/prove-core.sh release-crash release_crash
           echo "=== RE-RUN REPLAY TEST EXPLICITLY FOR FULL LOG ==="
           PROGRAM="$GITHUB_WORKSPACE/packages/formal/release-crash-core/release-crash-linux-x64" node --test packages/formal/release-crash-proof.test.ts
+      - name: Upload deterministic A3-proved ELF and WASM bytes
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-crash-binaries
+          path: |
+            packages/formal/release-crash-core/release-crash-linux-x64
+            packages/formal/release-crash-core/release-crash.wasm
+          retention-days: 1
