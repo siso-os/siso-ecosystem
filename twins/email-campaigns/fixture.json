@@ -1,0 +1,80 @@
+{
+  "schema": "siso.twin-fixture/1",
+  "block": "email-campaigns",
+  "upstreamOss": "knadh/listmonk",
+  "syntheticOnly": true,
+  "defaultListId": "list-newsletter",
+  "lists": [
+    {
+      "id": "list-newsletter",
+      "name": "Monthly Newsletter",
+      "type": "public",
+      "optIn": "double"
+    },
+    {
+      "id": "list-vip",
+      "name": "VIP Releases",
+      "type": "private",
+      "optIn": "single"
+    }
+  ],
+  "subscribers": [
+    {
+      "id": "sub-1",
+      "email": "alice@example.com",
+      "name": "Alice Sample",
+      "status": "enabled",
+      "listIds": [
+        "list-newsletter",
+        "list-vip"
+      ]
+    },
+    {
+      "id": "sub-2",
+      "email": "bob@example.com",
+      "name": "Bob Sample",
+      "status": "enabled",
+      "listIds": [
+        "list-newsletter"
+      ]
+    },
+    {
+      "id": "sub-3",
+      "email": "carol@example.com",
+      "name": "Carol Sample",
+      "status": "unsubscribed",
+      "listIds": [
+        "list-newsletter",
+        "list-vip"
+      ]
+    }
+  ],
+  "campaigns": [
+    {
+      "id": "camp-1",
+      "name": "Welcome Digest",
+      "subject": "Welcome to our synthetic digest",
+      "body": "Hello from our synthetic fixture.",
+      "contentType": "plain",
+      "listIds": [
+        "list-newsletter"
+      ],
+      "status": "sent",
+      "recipientCount": 2,
+      "sentAt": "2026-12-01T10:00:00Z"
+    },
+    {
+      "id": "camp-2",
+      "name": "Winter Preview",
+      "subject": "Preview of winter updates",
+      "body": "Draft preview copy for testing.",
+      "contentType": "plain",
+      "listIds": [
+        "list-vip"
+      ],
+      "status": "draft",
+      "recipientCount": 0,
+      "sentAt": null
+    }
+  ]
+}
