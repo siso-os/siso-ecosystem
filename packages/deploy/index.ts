@@ -7,6 +7,8 @@
 //   media double     a loopback MediaMTX double (RTMP handshake + byte/hash accounting) or the real binary, fixtures replayed (U14)
 export { activeLevels, broken, CONFIG_LIMITS, createGate, DRIFT_CAP, enabled, FORWARD, HB_LIMIT, initial, INVARIANTS, KILL_OFF, KINDS, killedFor, loadReleaseConfig, parseReleaseConfig, SAFE_CONFIG, SPEC_TARGET, step, syncKillSwitch, WAYS_BACK } from './release-gate.ts';
 export type { ConfigLoad, Context, Event, Fault, Fence, Gate, KillSwitch, Kind, ReleaseConfig, State, Step, Target } from './release-gate.ts';
+export { askReleaseCrashCore, decideReleaseCrash, isReleaseFrameValid, releaseFrameChecksum } from './release-crash.ts';
+export type { ReleaseCrashAnswer, ReleaseCrashDiskState, ReleaseCrashInput } from './release-crash.ts';
 export { fetchWithRetry, parseDeployConfig, pollOnce as pullDeploy, rollback as pullDeployRollback, withDeployEvent } from './pull-deploy.ts';
 export type { DeployConfig, PollResult } from './pull-deploy.ts';
 export { SANDBOX_NODE, bwrapAvailable, chooseSandbox, runInSandbox } from './bwrap-sandbox.ts';

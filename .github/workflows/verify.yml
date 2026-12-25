@@ -597,6 +597,7 @@ jobs:
             fi
           done << 'CORES'
           release gate packages/deploy/release-gate.ts
+          release-crash release_crash packages/deploy/release-crash.ts
           ledger ledger packages/contract
           shard share packages/contract
           backoff backoff packages/contract
