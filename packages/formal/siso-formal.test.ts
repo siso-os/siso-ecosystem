@@ -238,9 +238,11 @@ test('siso-formal CLI self-test, scan, empty-check refusal and usage errors', (t
   assert.equal(emptyJson.exitCode, 2);
   assert.match(emptyJson.error, /NO_TARGETS/);
 
-  const scan = spawnSync(process.execPath, [CLI, 'scan', '--repo', ROOT, '--json'], { cwd: ROOT, encoding: 'utf8', timeout: 30_000 });
+  const withSpec = makeTempDir(t, 'formal-scan-');
+  writeFileSync(join(withSpec, 'model.qnt'), 'module model {}\n');
+  const scan = spawnSync(process.execPath, [CLI, 'scan', '--repo', withSpec, '--json'], { cwd: ROOT, encoding: 'utf8', timeout: 30_000 });
   assert.equal(scan.status, 0, scan.stderr);
-  assert.deepEqual((JSON.parse(scan.stdout) as { quintSpecs: string[] }).quintSpecs, []);
+  assert.deepEqual((JSON.parse(scan.stdout) as { quintSpecs: string[] }).quintSpecs, ['model.qnt']);
 
   const badVerb = spawnSync(process.execPath, [CLI, 'bogus'], { cwd: ROOT, encoding: 'utf8', timeout: 30_000 });
   assert.equal(badVerb.status, 2);
