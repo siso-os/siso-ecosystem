@@ -87,9 +87,20 @@ describe('the oxlint race', { concurrency: true }, () => {
     assert.equal(r.code, 1);
   });
 
+  test('door: a program that says the same of every tree, and does not stay, is told', async (t) => {
+    const box = realpathSync(makeTmp(t, 'ox-door')), program = join(box, 'mute');
+    writeFileSync(program, `#!/bin/sh\n[ "$1" = oxlint ] && echo '1 files, state ${'0'.repeat(32)}'\nexit 0\n`, { mode: 0o755 });
+    const r = await run(process.execPath, [OX, 'door', program, TOOL, '4', '3'], box, { TMPDIR: box });
+    assert.match(r.out, /^WRONG 0 at first, tree 1, lint: it said ; alone: packages\//, r.err);
+    assert.match(r.out, /\nWRONG 3: 0 programs that stay, not one\n/);
+    assert.match(r.out, /\n3 edits in each of two trees, 20 answers, 20 from memory, \d+ wrong\n$/);
+    assert.deepEqual(readdirSync(box), ['mute'], 'what it made is gone');
+    assert.equal(r.code, 1);
+  });
+
   test('a verb it does not know is told how it is used', async () => {
     const r = await run(process.execPath, [OX, 'trees'], HERE);
     assert.equal(r.code, 64);
-    assert.equal(r.err, 'use: ox.ts random|tree|cases|refuses|plants ...');
+    assert.equal(r.err, 'use: ox.ts random|tree|cases|refuses|door|plants ...');
   });
 });

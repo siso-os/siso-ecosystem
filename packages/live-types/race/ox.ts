@@ -4,6 +4,7 @@
 //                                                                      worktree that is there to be written in; it is put back at the end
 //   node ox.ts refuses <program> <node,script,library>   trees and configs that it does not know: never an answer from memory
 //   node ox.ts cases <program> <node,script,library>   small trees, each edited so that one mistake would show
+//   node ox.ts door <siso types' program> <node,script,library> <seed> <edits>   the whole program: two trees at once, types beside, a kill
 //   node ox.ts plants <build folder> <node,script,library> <share, as 0/4> <edits>   each mistake planted in lint_ox.rs has to give a wrong answer
 // The tree is small so that nearly every edit reaches another file: a ring opens or closes, a name stops or starts to be exported, a file
 // takes another's place, a setting or an installed package changes. Two in ten edits are made while the lane is still at work: what it says
@@ -15,8 +16,8 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { field, mapBounded, parseJson } from '../../contract/contract.api.ts';
 import { dice } from './kinds.ts';
-import { run } from './race.api.ts';
-import { clear, removeIn, throwaway } from './throwaway.ts';
+import { errorsIn, run } from './race.api.ts';
+import { clear, end, removeIn, residentsOf, throwaway } from './throwaway.ts';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url)), ROOTS = 'packages,apps', LEFT_OUT = '**/left/**,apps/off';
 /** `sub.ts` and `sub/index.ts`, `f0.ts` and `f0.js` stand for each other. `tools` is judged by nobody, and rings go through it. */
@@ -564,6 +565,63 @@ async function plants(work: string, tool: string, share: string, edits: number):
   return lived;
 }
 
+/**
+ * The whole program, as an agent meets it: two trees with the same paths and other bytes, edited at random, each with a lane of its own, and types
+ * asked beside them. In every third round all of it is asked four times at once; in one of those the program is killed meanwhile.
+ */
+async function door(program: string, tool: string, seed: number, edits: number): Promise<number> {
+  const trees = [small(throws(seed)), small(throws(seed + 1))], home = throwaway('live-'), env = { LIVE_HOME: home, LIVE_MIN_FREE: '0' };
+  const [node = '', script = '', library = ''] = tool.split(','), dies = Math.ceil(edits / 6) * 3;
+  let wrong = 0, few = 0, all = 0;
+  const tell = (line: string): void => { wrong++; say(`WRONG ${line}`); };
+  const types = async (w: Raced): Promise<string | null> => {
+    const r = await run(program, ['check'], w.root, env);
+    return r.code === 0 || r.code === 2 ? errorsIn(r.out).toSorted().join('\n') : null;
+  };
+  const lint = async (w: Raced): Promise<string | null> => {
+    const [config, roots, leftOut] = w.args, left = leftOut.split(',').flatMap((i) => ['--ignore-pattern', i]);
+    const args = ['oxlint', '--node', node, '--script', script, '--library', library, '--config', config, ...left, ...roots.split(',')];
+    const r = await run(program, args, w.root, env);
+    const [line = '', ...rest] = r.out.split('\n').filter(Boolean);
+    if (r.code !== 0 || !/^\d+ files, (?:state [0-9a-f]{32}|read just now: .+)$/.test(line)) return null;
+    all++;
+    if (line.includes(', state ')) few++;
+    return rest.map((l) => show(parseJson(l))).toSorted().join('\n');
+  };
+  try {
+    for (let n = 0; n <= edits; n++) {
+      const whats = trees.map((w) => (n === 0 ? 'at first' : w.edit()));
+      // It hears of a save by itself, when there is time.
+      if (n % 2 === 0) await wait(150);
+      const many = n % 3 === 0, asks = trees.flatMap((w, i) => Array.from({ length: many ? 4 : 1 }, () => [{ w, i, ask: lint }, { w, i, ask: types }]).flat());
+      const open = mapBounded(asks, asks.length, async ({ w, i, ask }) => ({ i, ask, got: await ask(w) }));
+      if (n > 0 && n === dies) {
+        await wait(20);
+        const pids = await residentsOf(`${program} serve`);
+        if (pids.length !== 1) tell(`${String(n)}: ${String(pids.length)} programs that stay, not one`);
+        for (const pid of pids) end(pid);
+      }
+      const got = await open;
+      for (const [i, w] of trees.entries()) {
+        const want = { lint: (await cold(w, tool.split(','))).join('\n'), types: await types(w) };
+        for (const g of got.filter((x) => x.i === i)) {
+          // Whoever asked the one that was killed may get no answer, and then the old way runs. Never another answer.
+          if (g.got === null && n === dies) continue;
+          const kind = g.ask === lint ? 'lint' : 'types', said = [g.got, want[kind]].map((x) => String(x).slice(0, 200)).join('; alone: ');
+          if (g.got !== want[kind]) tell(`${String(n)} ${whats[i] ?? ''}, tree ${String(i + 1)}, ${kind}: it said ${said}`);
+        }
+      }
+    }
+    if (few * 2 < all) tell(`only ${String(few)} of ${String(all)} from memory`);
+  } finally {
+    await run(program, ['stop'], home, env);
+    for (const w of trees) w.done();
+    clear(home);
+  }
+  say(`${String(edits)} edits in each of two trees, ${String(all)} answers, ${String(few)} from memory, ${String(wrong)} wrong`);
+  return wrong;
+}
+
 const [verb = '', program = '', tool = '', a = '', b = '', tree = '', config = '', roots = '', leftOut = ''] = process.argv.slice(2);
 if (verb === 'random' || verb === 'tree') {
   const r = await random(program, tool, Number(a), Number(b), false, verb === 'tree' ? (d) => real(d, tree, [config, roots, leftOut]) : small);
@@ -575,11 +633,13 @@ if (verb === 'random' || verb === 'tree') {
   process.exitCode = wrong.length > 0 ? 1 : 0;
 } else if (verb === 'refuses') {
   process.exitCode = await refuses(program, tool) > 0 ? 1 : 0;
+} else if (verb === 'door') {
+  process.exitCode = await door(program, tool, Number(a), Number(b)) > 0 ? 1 : 0;
 } else if (verb === 'plants') {
   const lived = await plants(program, tool, a, Number(b));
   say(`share ${a} of ${String(PLANTS.length)} mistakes planted, ${String(lived)} not caught`);
   process.exitCode = lived > 0 ? 1 : 0;
 } else {
-  process.stderr.write('use: ox.ts random|tree|cases|refuses|plants ...\n');
+  process.stderr.write('use: ox.ts random|tree|cases|refuses|door|plants ...\n');
   process.exitCode = 64;
 }

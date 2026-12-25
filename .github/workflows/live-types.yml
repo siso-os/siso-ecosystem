@@ -56,6 +56,11 @@ jobs:
           node packages/live-types/race/random.ts "$T/live-types-$MACHINE" "$T/random,$T/random2" "$GITHUB_RUN_ID" 40
       - name: ast-grep's answers from the same program
         run: node packages/live-types/race/lint.ts door "$RUNNER_TEMP/live-types-$MACHINE" "$(ls "$PWD"/node_modules/@ast-grep/cli-*/ast-grep | head -1)"
+      - name: oxlint's answers from the same program
+        run: |
+          library=$(ls "$PWD"/node_modules/@oxlint/binding-*/*.node | head -1)
+          tool=$(node -p process.execPath),$PWD/node_modules/oxlint/bin/oxlint,$library
+          node packages/live-types/race/ox.ts door "$RUNNER_TEMP/live-types-$MACHINE" "$tool" "$GITHUB_RUN_ID" 60
       - name: The pinned program is this build
         run: node bin/siso-types.ts same "$RUNNER_TEMP/live-types-$MACHINE" "$MACHINE"
   # What ast-grep says of random edits, and the mistakes planted in lint.rs: that file alone, built in seconds.
