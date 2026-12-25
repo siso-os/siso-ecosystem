@@ -122,7 +122,7 @@ JS
 compare() { node - "$@" <<'JS'
 const fs = require('fs'), { join } = require('path'), { spawnSync } = require('child_process'), [ours, proved, folder, many = '1000'] = process.argv.slice(2);
 const asked = fs.readdirSync(folder).sort().map((f) => fs.readFileSync(join(folder, f)));
-if (asked.length === 0) { console.error('no question to compare on'); process.exit(1); }
+if (asked.length === 0) { console.error('no question to compare on: does the test ask the program that PROGRAM names?'); process.exit(1); }
 let seed = 1;
 const next = (n) => { seed = Math.imul(seed ^ (seed >>> 15), 0x2c1b3c6d) + 0x9e3779b9 | 0; return ((seed ^ (seed >>> 13)) >>> 0) % n; };
 // Pieces of the test's own questions with some bytes changed, so that most are nearly right; and bytes that mean nothing.
