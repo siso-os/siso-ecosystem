@@ -134,6 +134,11 @@
      "from": "corpus/strata/06-founder-intent-and-god-questions.json#CA-2YR-008"
     },
     {
+     "says": "The proved agent-lease core refuses overlapping file or folder leases across agents, checks expiry and ownership under a monotonic clock, and runs on every landing; semantic disagreements between separate files are not caught.",
+     "sure": "held",
+     "from": "packages/formal/agent-lease-proof.test.ts"
+    },
+    {
      "says": "Separate copies of the code keep edits apart. They still share logins, local services and the network.",
      "sure": "said",
      "from": "https://addyosmani.com/blog/brownfield-agentic-engineering/"
@@ -346,6 +351,11 @@
      "says": "Keep the page that is always loaded very short, because it is read again with every message.",
      "sure": "said",
      "from": "https://www.youtube.com/watch?v=DAaw7Ao_zUc&t=679s"
+    },
+    {
+     "says": "The instruction congruence lint and cache lint refuse oversized AGENTS.md/CLAUDE.md/SKILL.md files, broken shims, invalid frontmatter, path escapes and undocumented CI gates; whether a single sentence changes agent behaviour is not measured.",
+     "sure": "held",
+     "from": "packages/agent-kit/congruence-lint.api.ts"
     },
     {
      "says": "When an agent keeps stopping, look in your own instructions first. In one audit all 72 stops came from sentences we had written.",
