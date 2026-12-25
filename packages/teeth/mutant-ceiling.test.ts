@@ -6,8 +6,8 @@ import { mkdirSync, readdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { git, makeTmp, put } from '../../test-support/harness.ts'
-import { afterCrowd, ceilingOver, CEILING, everyProcess, formatReport, fromPs, fromStat, ofRun, refused, runGroup, type Report, type RunResult,
-  type Seen } from './mutants.api.ts'
+import { afterCrowd, formatReport, runGroup, type Report, type RunResult } from './diff-mutants.ts'
+import { ceilingOver, CEILING, everyProcess, fromPs, fromStat, ofRun, refused, type Seen } from './mutant-ceiling.ts'
 
 const CLI = resolve(import.meta.dirname, '../../bin/siso-diff-mutants.ts'), STOP = 300
 /** `$1` generations below it, `$2` a folder with a file for each that ran. */

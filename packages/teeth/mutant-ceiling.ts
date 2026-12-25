@@ -12,7 +12,8 @@ export interface Crowd { readonly processes: number; readonly tasks: number }
 export interface Ceiling { readonly processes: number; readonly tasks: number }
 
 const LOOK_MS = 200
-/** Several times what any test file of this repo has at once: see the numbers in the pull request that made this. */
+/** On 25 Dec 2026 the median of 427 test files had 3 processes and 14 threads at once, and the busiest 77 and 479, on GitHub's machines and on our
+ *  own box alike. Not wider: 150 Nodes of 50 MB already fill half of a 16 GB machine. A change whose own tests start many gets more. */
 export const CEILING: Ceiling = { processes: 150, tasks: 1500 }
 /** What a run may reach: the ceiling, or four times what the same tests reach together with no mistake in them. */
 export const ceilingOver = (clean: Crowd): Ceiling =>
