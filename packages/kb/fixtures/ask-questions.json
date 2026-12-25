@@ -329,7 +329,7 @@
   {
    "q": "prove a protocol correct before writing code",
    "accept": [
-    "Quint protocol",
+    "Rattle proofs",
     "tla-ts",
     "#tla-ts",
     "#quint-veil-mbt",

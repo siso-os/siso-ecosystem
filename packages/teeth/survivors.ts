@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { isRecord, parseJson } from '../contract/contract.api.ts';
+import { isRecord } from '../contract/contract.api.ts';
 
 export interface Mutant { readonly id: string; readonly file: string; readonly from: string; readonly to: string; readonly fault: string }
 
@@ -21,9 +21,6 @@ export const MUTANTS: readonly Mutant[] = [
     from: 'SECRET_BITS = 3.5', to: 'SECRET_BITS = 4.6' },
   { id: 'A6', file: 'bin/siso-check.ts', fault: 'bin/siso-check.ts main returns 0 always',
     from: '  return ok ? 0 : 1;\n}', to: '  return 0;\n}' },
-  { id: 'A14', file: 'packages/formal/release-trace-replay.ts', fault: 'trace replay skips the initial enabled-set comparison',
-    from: "  const en0 = enabled(code, gate).toSorted()\n  if (!isDeepStrictEqual(en0, [...first.en].toSorted())) return { ok: false, steps: 0, kinds, mismatch: { index: 0, action: 'init', reason: `enabled events differ: spec [${first.en.join(',')}], code [${en0.join(',')}]` } }\n",
-    to: '' },
   { id: 'A18', file: 'packages/gates/bin/siso-gates.ts', fault: 'siso-gates --fail-below never fails',
     from: 'return belowFloor || v2Hard.length > 0 ? 1 : r.exitCode;', to: 'return v2Hard.length > 0 ? 1 : r.exitCode;' },
 ];
@@ -119,39 +116,6 @@ const exitProbe: Probe = async (root, work) => {
   return { id: 'A6', ok, detail: ok ? 'a red step exits 1, a green one 0' : `red step: exit ${String(red.code)}; green step: exit ${String(green.code)}` };
 };
 
-const replayProbe: Probe = async (root) => {
-  const deploy = await load(root, 'packages/deploy/index.ts');
-  const formal = await load(root, 'packages/formal/release-trace-replay.ts');
-  const replay = fn(formal, 'replay');
-  const probeConfigs = fn(formal, 'probeConfigs');
-  const enabledUnder = fn(formal, 'enabledUnder');
-  const initial = fn(deploy, 'initial');
-  const enabled = fn(deploy, 'enabled');
-  const createGate = fn(deploy, 'createGate');
-  const kinds = deploy['KINDS'];
-  if (!Array.isArray(kinds)) throw new TypeError('KINDS is not exported');
-  const st = parseJson(JSON.stringify(initial()));
-  const en0 = enabled(initial(), createGate());
-  const en = Array.isArray(en0) ? en0.filter((k): k is string => typeof k === 'string').toSorted() : [];
-  const extra = kinds.find((k): k is string => typeof k === 'string' && !en.includes(k));
-  if (extra === undefined || en.length === 0) return { id: 'A14', ok: false, detail: 'the initial state enables every event or none: the probe cannot build a wrong set' };
-  // The counterfactual sets the spec carries (events enabled with the kill switch biting, and with it clear), taken
-  // from the code itself so only `en` differs between the three traces.
-  const s0 = initial();
-  const target = isRecord(s0) ? s0['target'] : undefined;
-  const configs = probeConfigs(target);
-  const bites = (ks: unknown): boolean => isRecord(ks) && isRecord(target) && (ks['global'] === true || (Array.isArray(ks['backends']) && ks['backends'].includes(target['backend'])) || (Array.isArray(ks['brands']) && ks['brands'].includes(target['brand'])));
-  const under = (want: boolean): unknown => (Array.isArray(configs) ? configs.find((ks) => bites(ks) === want) : undefined);
-  const enKilled = enabledUnder(s0, under(true), createGate());
-  const enClear = enabledUnder(s0, under(false), createGate());
-  const trace = (set: readonly string[]): { states: unknown[] } => ({ states: [{ st, en: set, enKilled, enClear, lastAction: { kind: 'init', sha: 0 } }] });
-  const outcome = (set: readonly string[]): boolean => { const r = replay(trace(set)); return isRecord(r) && r['ok'] === true; };
-  const good = outcome(en);
-  const tooMany = outcome([...en, extra].toSorted());
-  const tooFew = outcome(en.slice(1));
-  const ok = good && !tooMany && !tooFew;
-  return { id: 'A14', ok, detail: ok ? 'a wrong initial enabled set is rejected (extra and missing), the right one accepted' : `right set accepted: ${good}; extra accepted: ${tooMany}; missing accepted: ${tooFew}` };
-};
 
 const floorProbe: Probe = async (root, work) => {
   // Warnings only: a file in no slice and a link that leaves the repo. T2, so a T3 floor must fail and a T2 floor pass.
@@ -164,7 +128,7 @@ const floorProbe: Probe = async (root, work) => {
   return { id: 'A18', ok, detail: ok ? 'a warning-only tree fails a T3 floor and passes a T2 floor' : `warning-only tree: T2 label ${soft}; --fail-below T3 exit ${String(t3.code)}, T2 exit ${String(t2.code)}` };
 };
 
-export const PROBES: Readonly<Record<string, Probe>> = { A1: tierProbe, A2: entropyProbe, A6: exitProbe, A14: replayProbe, A18: floorProbe };
+export const PROBES: Readonly<Record<string, Probe>> = { A1: tierProbe, A2: entropyProbe, A6: exitProbe, A18: floorProbe };
 
 /** Runs the probes against one checkout; fixtures go to a scratch dir under `workRoot` that is removed afterwards. */
 export async function runProbes(root: string, workRoot: string, only: readonly string[] = Object.keys(PROBES)): Promise<ProbeResult[]> {

@@ -67,4 +67,4 @@ executable formal tool that binds to shipped TypeScript.
 - Always record the pre-run `sourceSha256`, `exportCounts`, `checkDeadlock`, and state counts from
   the JSON receipt. A run with `0` targets, `0` invariants, or `called < functions` is red (`exit 2`).
 - Bind every model to shipped code: a test asks both the same questions and any difference is red
-  (see `$FLEET/packages/formal/ledger-proof.test.ts`; for a Quint trace, `$FLEET/packages/formal/release-trace-replay.ts`).
+  (see `$FLEET/packages/formal/ledger-proof.test.ts`).

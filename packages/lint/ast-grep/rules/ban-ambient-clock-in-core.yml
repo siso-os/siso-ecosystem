@@ -5,7 +5,7 @@ message: Ambient clock or randomness inside the pure core.
 note: |
   Fix: take time as a `MonotonicMs` argument (the shell stamps it, the simulator drives it) and
   take randomness from an injected `SeededRng`. Core code with no ambient clock replays exactly
-  under DST and Quint ITF traces; one call to the wall clock makes every replay a guess.
+  under DST; one call to the wall clock makes every replay a guess.
 files:
   - "**/core/**"
   - "**/*-core.ts"

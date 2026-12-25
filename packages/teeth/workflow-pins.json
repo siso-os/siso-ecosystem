@@ -1,16 +1,15 @@
 {
-  "around the jobs": "bcbacad3bb2648df",
-  "heavy": "293c353245d4384c",
+  "around the jobs": "75c2f0f33f6bfa9d",
+  "heavy": "ea0eaa58af6041bf",
   "fast": "571e231ec7bc75d0",
-  "queue-mutants": "db91d5bbd1510962",
-  "mutants": "d03851347d067f2b",
+  "queue-mutants": "78ab8d28907631ba",
+  "mutants": "73e02f83755997b7",
   "proofs": "ba898eaa396438e6",
-  "formal": "2f52f7ead0c653f2",
   "cores": "0b9fcf3d37715f7e",
   "tag": "b68f6854d0f222fe",
   "judge-seeds": "ce424b065e57b7a4",
   "tree-list": "e72dec9e0eab4524",
-  "plan": "51e42e7b629d4522",
+  "plan": "b87f51f1a48e2a61",
   "tests": "49f3a5b508f31a04",
   "tree-tests": "e8f7bf12a6a41725",
   "certify-pass-k": "e0b2572102c04736",
@@ -18,6 +17,6 @@
   "certify-mutants": "96bac8d2145c30b2",
   "certify-audit": "912c6dac838523a6",
   "certify-assemble": "8131cc07f6112b0a",
-  "certified": "7ef9d6370d66f173",
-  "weekly-red": "cb4326c73a4e2d0b"
+  "certified": "90fc94b598a3c659",
+  "weekly-red": "a066f463d0b17894"
 }

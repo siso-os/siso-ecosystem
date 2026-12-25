@@ -545,7 +545,7 @@
         "packages/contract/*.ts",
         "test-support/*.ts",
         "packages/formal/*.ts",
-        "packages/formal/*.qnt"
+        "packages/formal/*-core/**"
       ],
       "verifier": "node --test packages/deploy/release-gate.test.ts packages/deploy/release-gate-cli.test.ts",
       "planted": [
@@ -827,10 +827,7 @@
         "M-W12",
         "M-W13",
         "M-W30",
-        "M-V2122-LOCK-INDUCTION",
-        "M-V2122-LOCK-INDINIT-PIN",
-        "M-V2124-LOCK-PROMO-INDUCTION",
-        "M-V2124-LOCK-PROMO-INDINIT-PIN"
+        "M-LOCK-PROMISES"
       ]
     },
     {
@@ -1149,7 +1146,6 @@
         "packages/dst/release-ledger-dst.test.ts",
         "packages/contract/write-guard.ts",
         "packages/deploy/release-gate.ts",
-        "packages/formal/idempotency-ledger.qnt",
         "packages/formal/ledger-core/src/main.rt",
         "packages/formal/ledger-proof.test.ts",
         "packages/contract/retry-budget.ts"
@@ -1159,25 +1155,6 @@
         "M-W26",
         "M-V113-N21-DST",
         "M-V113-N21-SPEC"
-      ]
-    },
-    {
-      "id": "dst.ledger-induction",
-      "module": "dst",
-      "kind": "invariant",
-      "title": "The ledger inv is proved at every depth by a pinned induction: both runs must print ok, a missing prover or an unpinned induction is no proof",
-      "owner": "bedrock",
-      "harm": 3,
-      "paths": [
-        "packages/formal/quint-verify-gate.ts",
-        "packages/formal/quint-verify-gate.test.ts",
-        "packages/formal/idempotency-ledger.qnt"
-      ],
-      "verifier": "node --test packages/formal/quint-verify-gate.test.ts",
-      "planted": [
-        "M-V2122-QUINT-IND-ONE-RUN",
-        "M-V2122-QUINT-IND-NO-INV",
-        "M-V2122-QUINT-IND-SIM"
       ]
     },
     {

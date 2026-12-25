@@ -31,7 +31,7 @@ function collect(files: readonly SourceFile[], re: RegExp): PathHit[] {
 }
 
 export function serverFiles(f: Facts): SourceFile[] {
-  return f.prod.filter((x) => HTTP_ROUTE.test(x.noComments) && !x.ui);
+  return f.prod.filter((x) => !x.ui && HTTP_ROUTE.test(x.noComments));
 }
 
 export function serverRoutes(f: Facts): PathHit[] {

@@ -117,6 +117,14 @@ export function checkWorkflow(file: string, text: string, testScript: string | n
   return out;
 }
 
+/** GitHub refuses a whole file in which a job waits for one that is not there: no job starts, and nothing says so but a run without jobs. */
+export function checkNeeds(file: string, text: string): Finding[] {
+  const jobs = workflowJobs(text), names = new Set(jobs.map((j) => j.name));
+  const missing = (needs: string): string[] => needs.split(/[[\],\s'"]+/).filter((n) => /\w/.test(n) && !names.has(n));
+  return jobs.flatMap((j) => missing(fieldValue(j.fields, 'needs') ?? '').map((n) => finding('workflow-lock', 'workflow/missing-job', file, j.line,
+    `job ${j.name} waits for ${n}, and there is no such job: GitHub starts none of them.`, `take ${n} out of its needs, or bring the job back.`)));
+}
+
 /** A job step that runs ast-grep: verify, the sg script, the check runner, or ast-grep itself. */
 const RUNS_AST_GREP = /\bnpm\s+run\s+(?:verify|sg|check:fast)\b|\bsiso-check\.ts\b|(?<![\w@/-])ast-grep\s+(?:scan|test)\b/;
 const NPM_CI = /(?<![\w-])npm\s+ci\b[^\n;&|]*/g;
@@ -410,33 +418,19 @@ export function workflowJobs(text: string) {
 export interface PlaneWorkflowOptions {
   /** Host tools bin/siso-check.ts fails closed on when they are absent (its missing() calls). */
   readonly hostTools: readonly string[];
-  /** The repo holds a Quint spec the heavy job model-checks. */
-  readonly quint: boolean;
   /** The repo has its own witness receipts (proof.features.json). */
   readonly proof: boolean;
-  /** Pinned Quint definitions (PROPERTY_PINS): every --invariant and --temporal name must be one of them. */
-  readonly pinned?: readonly string[];
-  /** The temporal property the heavy job must check, exactly (re-audit #3: `--temporal=alwaysTrue` was green). */
-  readonly temporal?: string | null;
-  /** The ledger spec, whose `inv` the heavy job must prove to LEDGER_MODEL_DEPTH, not only sample with `quint run`. */
-  readonly ledger?: string | null;
-  /** Per spec, the pinned `<indInv>,<indInit>` that proves its inv at every depth, in place of its model-check depth. */
-  readonly inductions?: Readonly<Record<string, string>>;
   /** The repo has the deploy rehearsal: some job must run its test. */
   readonly rehearsal?: boolean;
   /** The repo has siso-oss-check: CI must run it with the private deny list from a secret (--require-deny). */
   readonly ossDeny?: boolean;
-  /** The repo has siso-formal: every job that model-checks must run its self-test before the first proof. */
-  readonly formalSelfTest?: boolean;
 }
-/** The formal checker's adversarial self-test, as the whole of its step: no echo, `false &&`, `|| true` or wrapper. */
-const FORMAL_SELF_TEST = /^node packages\/formal\/bin\/siso-formal\.ts self-test(?: --json)?$/;
 /** The diff-scoped mutant floor in CI: a lower --threshold lets an unpinned change merge. */
 const MIN_MUTANT_THRESHOLD = 80;
 /** Paths a pull_request/push filter must keep: narrowing them (to docs/** say) means no check runs on code. */
-const REQUIRED_TRIGGER_PATHS = ['**/*.ts', '**/*.json', '**/*.yml', '**/*.sh', '**/*.qnt', '.agents/**', '.claude/**', '.github/**'];
+const REQUIRED_TRIGGER_PATHS = ['**/*.ts', '**/*.json', '**/*.yml', '**/*.sh', '**/*.rt', '**/*.antt', '.agents/**', '.claude/**', '.github/**'];
 /** A step the release depends on; a step-level `if:` in front of one switches it off. */
-const REQUIRED_STEP = /\bnpm\s+run\s+(?:verify|test(?::cold)?|locks|check:fast|typecheck|prove:verify-live)\b|quint\s+verify|quint-verify-gate\.ts|prove-core\.sh\b|prove-anti-forge\.ts\s+check\b|siso-(?:prove|flywheel-fresh|pass-k|check|ach-mutate|gates|dst-explore|every-test-runs|next-work)\.ts\b|\bnpm\s+run\s+greens\b|siso-diff-mutants|rehearsal\.test|siso-oss-check|siso-formal\.ts\s+self-test\b|case "\$ROUTER_STATE" in/;
+const REQUIRED_STEP = /\bnpm\s+run\s+(?:verify|test(?::cold)?|locks|check:fast|typecheck|prove:verify-live)\b|prove-core\.sh\b|prove-anti-forge\.ts\s+check\b|siso-(?:prove|flywheel-fresh|pass-k|check|ach-mutate|gates|dst-explore|every-test-runs|next-work)\.ts\b|\bnpm\s+run\s+greens\b|siso-diff-mutants|rehearsal\.test|siso-oss-check|siso-formal\.ts\s+self-test\b|case "\$ROUTER_STATE" in/;
 /** The one required step that may ask for an event: only a pull request and the merge queue have a base to plan against. */
 const PLAN_STEP = /siso-flywheel-fresh\.ts\s+plan\b/;
 /** A draft is not on its way to main: its mutants wait until it is ready, and ready_for_review must then start a run. */
@@ -447,11 +441,6 @@ const READY_RUNS = /^  pull_request:\n    types: \[opened, synchronize, reopened
 const SCORES_ALL = /siso-diff-mutants\.ts --merge [^\n]* --threshold (\d+(?:\.\d+)?)$/m;
 /** A run block without its comment lines and trailing comments: a tool named in a comment installs nothing. */
 const uncommented = (text: string): string => text.split('\n').filter((l) => !/^\s*#/.test(l)).map((l) => l.replace(/\s+#.*$/, '')).join('\n');
-const MIN_MODEL_DEPTH = 12;
-/** A model-check step: bare `quint verify`, or the gate that wraps it and accepts only its "[ok]" verdict. */
-const MODEL_CHECK = /\bquint\s+verify\b|quint-verify-gate\.ts\b/;
-/** The ledger's evict-then-reapply path, the edge noDoubleApply guards, is 7 steps (MAX_KEYS 2); 12 outlasts a CI job. */
-const LEDGER_MODEL_DEPTH = 8;
 const INSTALL = /\b(?:apt-get|apt|brew|curl|wget|go\s+install|npm\s+install|pip\s+install)\b/;
 const word = (w: string): RegExp => new RegExp(`(?<![\\w-])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`);
 
@@ -487,18 +476,25 @@ function pinnedDownloads(file: string, runs: readonly RunCommand[]): Finding[] {
 
 /** `--shard X`: X is `${{ matrix.<key> }}` (its key) or a literal (no key). */
 const SHARD = /--shard[= ](?:"?\$\{\{\s*matrix\.([\w-]+)\s*\}\}"?|(\S+))/;
-/** The mutants alone may take one share or all three, by the size of the pull request: these two whole lists and no others. */
-const SHARES_BY_SIZE = `shard: \${{ fromJSON(github.event.pull_request.additions <= 150 && '["1/1"]' || '["1/3", "2/3", "3/3"]') }}`;
+/** The mutants alone take as many shares as the plan counted, by siso-diff-mutants.ts and from the commit they are measured from. Every share
+ *  says how many there are, so `--merge` refuses a list that lost one, whatever stands here. */
+const SHARES_BY_COUNT = 'shard: ${{ fromJSON(needs.plan.outputs.shares) }}';
+const COUNTS_SHARES: readonly string[] = ['shares: ${{ steps.shares.outputs.shares }}', '- id: shares',
+  'run: node bin/siso-diff-mutants.ts --shares --base "$MEASURED_FROM" --merge-base >> "$GITHUB_OUTPUT"',
+  "MEASURED_FROM: ${{ github.event_name == 'merge_group' && steps.decide.outputs.base || 'HEAD^1' }}"];
 /** A sharded step proves its share only: whole only when its job's matrix lists every 1/n..n/n, none excluded. */
 function shardedSteps(file: string, jobs: ReturnType<typeof workflowJobs>): Finding[] {
-  const out: Finding[] = [];
+  const out: Finding[] = [], has = (body: string, line: string): boolean => body.split('\n').some((l) => l.trim() === line);
+  const plan = jobs.find((j) => j.name === 'plan')?.body ?? '', counted = COUNTS_SHARES.every((l) => has(plan, l));
+  // The queue's job runs the measuring step of `mutants` by its YAML name: its own list of shares is read all the same.
+  const lent = jobs.filter((j) => j.name === 'mutants').flatMap((j) => j.runs).filter((r) => r.text.includes('siso-diff-mutants.ts --base'));
   for (const j of jobs) {
-    for (const r of j.runs) {
+    for (const r of has(j.body, '- *measure-share') ? [...j.runs, ...lent.map((x) => ({ ...x, line: j.line }))] : j.runs) {
       const m = SHARD.exec(uncommented(r.text));
       if (m === null) continue;
       const key = m[1], none = !/^\s+(?:include|exclude):/m.test(j.body);
       const list = key === undefined ? undefined : new RegExp(`^\\s+${key}:\\s*\\[([^\\]]*)\\]\\s*$`, 'm').exec(j.body)?.[1];
-      if (j.name === 'mutants' && key === 'shard' && none && j.body.split('\n').some((l) => l.trim() === SHARES_BY_SIZE)) continue;
+      if (/^(?:queue-)?mutants$/.test(j.name) && key === 'shard' && none && counted && has(j.body, SHARES_BY_COUNT)) continue;
       const got = list?.split(',').map((x) => x.trim().replace(/^(['"])(.*)\1$/, '$2')) ?? [];
       const whole = got.length > 0 && got.every((x, i) => x === `${i + 1}/${got.length}`) && none;
       if (!whole) {
@@ -541,7 +537,7 @@ function ciClock(file: string, jobs: ReturnType<typeof workflowJobs>): Finding[]
 }
 
 /** What the merge queue runs on the commit main then gets, and no pull request ran before it. */
-const QUEUE_JOBS = ['tests', 'proofs', 'heavy', 'formal', 'cores', 'queue-mutants'] as const;
+const QUEUE_JOBS = ['tests', 'proofs', 'heavy', 'cores', 'queue-mutants'] as const;
 /** What `certified` reads besides the certify jobs. */
 const GATING_JOBS = ['fast', 'plan', ...QUEUE_JOBS, 'mutants', 'tree-tests'] as const;
 const CERTIFY_JOBS = [
@@ -668,7 +664,7 @@ function triggerPaths(file: string, text: string): Finding[] {
   return out;
 }
 
-/** Enforce the host toolchain, PR checks and formal verification depth on the kernel workflow. */
+/** Enforce the host toolchain and what a pull request and the queue must run on the kernel workflow. */
 export function checkPlaneWorkflow(file: string, text: string, o: PlaneWorkflowOptions): Finding[] {
   const out: Finding[] = [];
   const add = (rule: string, line: number, message: string, fix: string): void => { out.push(finding('workflow-lock', rule, file, line, message, fix)); };
@@ -744,53 +740,6 @@ export function checkPlaneWorkflow(file: string, text: string, o: PlaneWorkflowO
     }
   }
   const runs = jobs.flatMap((j) => j.runs);
-  if (o.quint) {
-    const verifies = runs.filter((r) => MODEL_CHECK.test(r.text));
-    for (const r of verifies.filter((v) => !/quint-verify-gate\.ts\b[^\n]*--require-proof\b/.test(uncommented(v.text)))) {
-      add('workflow/model-check-unchecked', r.line, 'a bare quint verify can exit 0 with no verdict (its temporal y/N prompt on a closed stdin did).',
-        'run it as `node packages/formal/quint-verify-gate.ts <spec> --invariant=<name> --max-steps=<n> --require-proof`.');
-    }
-    if (!verifies.some((r) => /--invariant[= ]\S+/.test(r.text))) add('workflow/model-check', 1, 'no `quint verify --invariant` step: the spec\'s safety invariant is never model-checked.', 'add `npx quint verify --main=<module> --invariant=inv --max-steps=12 <spec>` to the heavy job.');
-    for (const j of jobs) {
-      const at = j.runs.findIndex((r) => MODEL_CHECK.test(r.text));
-      if (at >= 0 && !j.runs.slice(0, at).some((r) => /JAVA_HOME_21_X64\}?\/bin"?\s*>>\s*"?\$\{?GITHUB_PATH/.test(uncommented(r.text)))) {
-        add('workflow/model-check-jdk', j.runs[at]?.line ?? j.line, `job ${j.name} runs quint verify with the runner's default java (17) on PATH: Apalache needs 21.`,
-          'add `- run: echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"` before the first quint verify step.');
-      }
-      if (o.formalSelfTest && at >= 0 && !j.runs.slice(0, at).some((r) => FORMAL_SELF_TEST.test(uncommented(r.text).trim()))) {
-        add('workflow/formal-self-test', j.runs[at]?.line ?? j.line,
-          `job ${j.name} model-checks before siso-formal's self-test: a checker whose skip or zero-target refusal stopped biting is still trusted.`,
-          'add `- run: node packages/formal/bin/siso-formal.ts self-test --json` before the first quint verify step.');
-      }
-    }
-    const pinned = o.pinned ?? [];
-    for (const r of verifies) {
-      for (const m of r.text.matchAll(/--(invariant|temporal)[= ](\S+)/g)) {
-        const name = m[2] ?? '';
-        if (pinned.length > 0 && !pinned.includes(name)) add('workflow/model-check-property', r.line, `quint verify checks --${m[1] ?? ''}=${name}, which is not a pinned property: any tautology can stand in.`, `check a property PROPERTY_PINS holds (${pinned.join(', ')}).`);
-      }
-      const depth = /--max-steps[= ](\d+)/.exec(r.text), ledger = o.ledger ? r.text.includes(o.ledger) : false;
-      const ind = /--inductive[= ](\S+)/.exec(r.text)?.[1];
-      const pinnedInd = Object.entries(o.inductions ?? {}).find(([spec]) => r.text.includes(spec))?.[1];
-      if (ind !== undefined && ind !== pinnedInd) {
-        add('workflow/model-check-property', r.line,
-          `quint verify proves by induction from ${ind}, not its spec's pinned ${pinnedInd ?? 'induction (none)'}: an unpinned indInit can build no state.`,
-          `prove it with --inductive=${pinnedInd ?? '<pinned>'}, or bound the check with --max-steps.`);
-      }
-      const [min, what] = ledger ? [LEDGER_MODEL_DEPTH, "ledger's evict-then-reapply"] : [MIN_MODEL_DEPTH, "release machine's rollback"];
-      if (ind === undefined && (depth === null || Number(depth[1]) < min)) {
-        add('workflow/model-check-depth', r.line, `quint verify runs at depth ${depth?.[1] ?? 'default'}: below ${min} the ${what} paths are never reached.`,
-          `set --max-steps=${min} (or deeper).`);
-      }
-    }
-    if (o.ledger && !verifies.some((r) => r.text.includes(o.ledger ?? '') && /--invariant[= ]inv(?!\S)/.test(r.text))) {
-      add('workflow/model-check', 1, `no quint verify step proves ${o.ledger}'s inv: the ledger is only sampled by quint run.`,
-        `add \`npx quint verify --main=idempotency_ledger --invariant=inv --max-steps=${LEDGER_MODEL_DEPTH} ${o.ledger}\` to a job.`);
-    }
-    if (o.temporal && !verifies.some((r) => new RegExp(`--temporal[= ]${o.temporal ?? ''}(?!\\S)`).test(r.text))) {
-      add('workflow/model-check-property', 1, `no quint verify step checks --temporal=${o.temporal}: the liveness property is checked by nothing.`, `add \`npx quint verify --temporal=${o.temporal} --max-steps=${MIN_MODEL_DEPTH}\` to the heavy job.`);
-    }
-  }
   out.push(...pinnedDownloads(file, runs), ...disabledJobs(file, text, jobs, fast?.name ?? null), ...triggerPaths(file, text), ...shardedSteps(file, jobs));
   out.push(...ciClock(file, jobs));
   if (o.rehearsal && !runs.some((r) => /(?:strict-test-assert|siso-test)\.ts\b[^\n]*packages\/deploy\/rehearsal\.test\.ts/.test(uncommented(r.text)))) {

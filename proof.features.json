@@ -778,7 +778,7 @@
     "packages/contract/*.ts",
     "test-support/*.ts",
     "packages/formal/*.ts",
-    "packages/formal/*.qnt"
+    "packages/formal/*-core/**"
    ],
    "verifier": [
     "node",
@@ -1402,21 +1402,21 @@
     },
     {
      "id": "M-W11",
-     "file": "packages/formal/live-promotion.qnt",
-     "from": "  temporal releaseEnds = (strongFair(",
-     "to": "  temporal releaseEnds = always(true) or (strongFair("
+     "file": "packages/formal/release-core/src/main.rt",
+     "from": "ensures never_during_show { result.moved_in_show ≡ false }",
+     "to": "ensures never_during_show { 0 ≡ 0 }"
     },
     {
      "id": "M-W12",
-     "file": "packages/formal/live-promotion.qnt",
-     "from": " and (not(st.watching) or (st.showOn and st.hbAge < HB_LIMIT) or guard(\"rollback\", st))\n",
-     "to": "\n"
+     "file": "packages/formal/release-core/src/main.rt",
+     "from": "    ensures flag_parity { result.parity_swap ≡ false }\n",
+     "to": ""
     },
     {
      "id": "M-W13",
      "file": ".github/workflows/verify.yml",
-     "from": " --inductive=indInv,indInit packages/formal/live-promotion.qnt",
-     "to": " --max-steps=1 packages/formal/live-promotion.qnt"
+     "from": "      - run: bash packages/formal/prove-core.sh \"$CORE\" \"$CRATE\"\n",
+     "to": "      - run: true\n"
     },
     {
      "id": "M-W30",
@@ -1425,28 +1425,10 @@
      "to": "if (max === null || max > ceiling + 1)"
     },
     {
-     "id": "M-V2122-LOCK-INDUCTION",
-     "file": "packages/teeth/workflow-and-lint-lock.ts",
-     "from": "if (ind !== undefined && ind !== pinnedInd) {",
-     "to": "if (ind !== undefined && pinnedInd === undefined) {"
-    },
-    {
-     "id": "M-V2122-LOCK-INDINIT-PIN",
+     "id": "M-LOCK-PROMISES",
      "file": "packages/teeth/enforcement-locks.ts",
-     "from": "    indInit: '6512aadc558930c74c4c50fd00d2d200ed0cb157da50e4ebf0e1e8c7d070bae6',\n",
-     "to": ""
-    },
-    {
-     "id": "M-V2124-LOCK-PROMO-INDUCTION",
-     "file": "packages/teeth/enforcement-locks.ts",
-     "from": "{ [SPEC]: 'indInv,indInit', [LEDGER_SPEC]: 'indInv,indInit' }",
-     "to": "{ [LEDGER_SPEC]: 'indInv,indInit' }"
-    },
-    {
-     "id": "M-V2124-LOCK-PROMO-INDINIT-PIN",
-     "file": "packages/teeth/enforcement-locks.ts",
-     "from": "    indInit: 'ba627258f2f27f8356af47c8e0e2b6e22dd3a3d60fc267ef4d3424b9e59d60a6',\n",
-     "to": ""
+     "from": "promises(repo, c) !== PROMISE_PINS[c])",
+     "to": "PROMISE_PINS[c] === undefined)"
     }
    ]
   },
@@ -2016,7 +1998,6 @@
     "packages/dst/release-ledger-dst.test.ts",
     "packages/contract/write-guard.ts",
     "packages/deploy/release-gate.ts",
-    "packages/formal/idempotency-ledger.qnt",
     "packages/formal/ledger-core/src/main.rt",
     "packages/formal/ledger-proof.test.ts",
     "packages/contract/retry-budget.ts"
@@ -2045,39 +2026,6 @@
      "file": "packages/contract/write-guard.ts",
      "from": "      if (e.state === 'done') {",
      "to": "      if (e.fingerprint !== '') {"
-    }
-   ]
-  },
-  {
-   "id": "dst.ledger-induction",
-   "paths": [
-    "packages/formal/quint-verify-gate.ts",
-    "packages/formal/quint-verify-gate.test.ts",
-    "packages/formal/idempotency-ledger.qnt"
-   ],
-   "verifier": [
-    "node",
-    "--test",
-    "packages/formal/quint-verify-gate.test.ts"
-   ],
-   "planted": [
-    {
-     "id": "M-V2122-QUINT-IND-ONE-RUN",
-     "file": "packages/formal/quint-verify-gate.ts",
-     "from": "  for (const [i, args] of runs.entries()) {",
-     "to": "  for (const [i, args] of runs.slice(0, 1).entries()) {"
-    },
-    {
-     "id": "M-V2122-QUINT-IND-NO-INV",
-     "file": "packages/formal/quint-verify-gate.ts",
-     "from": "`--invariant=${ind},${o.invariant}`",
-     "to": "`--invariant=${ind}`"
-    },
-    {
-     "id": "M-V2122-QUINT-IND-SIM",
-     "file": "packages/formal/quint-verify-gate.ts",
-     "from": "if (!prover.ok && (o.requireProof || o.temporal !== undefined || ind !== undefined)) {",
-     "to": "if (!prover.ok && (o.requireProof || o.temporal !== undefined)) {"
     }
    ]
   },
