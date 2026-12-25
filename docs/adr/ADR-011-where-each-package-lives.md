@@ -26,7 +26,7 @@ Machines (SISO OS, Disk OS), work (Task OS) and papers (Data OS) run the four an
 
 | Package | The piece | Where it goes |
 |---|---|---|
-| `host` | `bin/siso-disk.ts` (`siso-bedrock-disk`) | Disk OS, with the `packs/disk-os` fold. Its probes of the machine a check runs on stay. |
+| `host` | `bin/siso-disk.ts` (`siso-bedrock-disk`) | Disk OS, in its home `sisodias/siso` (ADR-010). Its probes of the machine a check runs on stay. |
 | `fleet` | The RAM guard | Disk OS / SISO OS. Leaf worktree scopes, the merge train and preflight stay. |
 
 ### Stay in Bedrock (question 1: a software team with no business in sight needs it)
