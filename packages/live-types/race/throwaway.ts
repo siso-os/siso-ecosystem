@@ -15,8 +15,11 @@ export function throwaway(name: 'lint-race-' | 'live-'): string {
 }
 
 function wipe(dir: string): void {
-  spawnSync('chmod', ['-R', 'u+rwX', dir]);
-  rmSync(dir, { recursive: true, force: true });
+  try { rmSync(dir, { recursive: true, force: true }); } catch {
+    // Something in it is shut.
+    spawnSync('chmod', ['-R', 'u+rwX', dir]);
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 /** Deletes a folder that `throwaway` gave, and refuses any other: by what the path really is, before anything is touched. */
 export function clear(dir: string, del: (dir: string) => void = wipe): void {

@@ -1,15 +1,13 @@
 #!/usr/bin/env node
 // Stands in for `lint-race` (lint/main.rs) in lint.test.ts: the same questions on the same input, and a cold ast-grep answers each of them.
-// It looks at the tree before and after ast-grep reads it, and asks again when something moved. Named `first` it gives its first answer for
-// ever, which is the mistake the race is there to find.
-const { spawn, spawnSync } = require('node:child_process');
+// It looks at the tree before and after ast-grep reads it, and asks again when something moved.
+const { spawn } = require('node:child_process');
 const fs = require('node:fs');
-const { basename, join } = require('node:path');
+const { join } = require('node:path');
 
-const [tool, config, roots, ignore, ...trees] = process.argv.slice(2), name = basename(__filename);
+const [tool, config, roots, ignore, ...trees] = process.argv.slice(2);
 const CODE = /\.(?:(?:m|c)?[jt]sx?|x?html?)$/, SKIPPED = ['node_modules', '.git', '.out'];
 const no = (why) => { throw new Error(why); };
-const git = (root, ...a) => spawnSync('git', ['-C', root, ...a], { encoding: 'utf8' });
 
 /** Every file under a folder, with the time it was last touched. A link leads to its file; one that leads nowhere is no file. */
 function walk(root, folder, seen, out) {
@@ -30,11 +28,10 @@ function look(root) {
   const seen = [], text = fs.readFileSync(join(root, config), 'utf8');
   for (const [, word] of text.matchAll(/^(\w+):/gm)) if (!['ruleDirs', 'languageGlobs'].includes(word)) no(`the config says ${word}`);
   for (const [, end] of text.matchAll(/"\*(\.\w+)"/g)) if (!CODE.test(end)) no(`the config names ${end}`);
-  for (const r of roots.split(',')) {
-    if (git(root, 'check-ignore', '-q', `${r}/.out/a.ts`).status !== 0) no(`git does not ignore ${r}/.out`);
-    const held = git(root, 'ls-files', '--', `:(glob)${r}/**/node_modules/**`).stdout;
-    if (held !== '') no(`git holds ${held.trim()}`);
-  }
+  // What git would say, read from its own files: a test starts enough programs as it is.
+  const dir = fs.statSync(join(root, '.git')).isDirectory() ? join(root, '.git') : fs.readFileSync(join(root, '.git'), 'utf8').trim().slice('gitdir: '.length);
+  if (!fs.readFileSync(join(root, '.gitignore'), 'utf8').split('\n').includes('.out/')) no('git does not ignore .out');
+  if (fs.readFileSync(join(dir, 'index'), 'latin1').includes('/node_modules/')) no('git holds a file in node_modules');
   for (const f of [tool, join(root, config)]) seen.push([f, fs.statSync(f, { bigint: true }).ctimeNs]);
   for (const [, dir] of text.matchAll(/^ {2}- (\w+)$/gm)) walk(root, dir, seen, []);
   const files = roots.split(',').flatMap((r) => walk(root, r, seen, [])).filter((f) => CODE.test(f));
@@ -46,7 +43,7 @@ function look(root) {
   return { files: full, stamp: seen.map(String).join('\n') };
 }
 
-const lanes = trees.map((root) => ({ root, gone: false, tool: null, first: null, turn: Promise.resolve() }));
+const lanes = trees.map((root) => ({ root, gone: false, tool: null, turn: Promise.resolve() }));
 function scan(lane, files) {
   return new Promise((ok, fail) => {
     const p = lane.tool = spawn(tool, ['scan', '--config', config, '--json=stream', '--inspect', 'summary', '--', ...files], { cwd: lane.root });
@@ -61,14 +58,14 @@ function scan(lane, files) {
   });
 }
 async function answer(lane) {
-  if (name === 'first' && lane.first !== null) return lane.first;
   try {
-    for (;;) {
+    for (let i = 0; i < 4; i++) {
       if (lane.gone) return '0 cannot it was dropped';
       const { files, stamp } = look(lane.root), wrong = files.length > 0 ? await scan(lane, files) : [];
       if (look(lane.root).stamp !== stamp) continue;
-      return lane.first = `${files.length} ${wrong.length > 0 ? `found ${wrong.join(' ')}` : `clean ${'0'.repeat(32)} ${files.length}`}`;
+      return `${files.length} ${wrong.length > 0 ? `found ${wrong.join(' ')}` : `clean ${'0'.repeat(32)} ${files.length}`}`;
     }
+    return '0 cannot it moves on and on';
   } catch (e) {
     return `0 cannot ${e.message}`;
   }
