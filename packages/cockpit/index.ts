@@ -4,7 +4,6 @@ export {
   RENDERED_NAMES,
   ROLES_SCHEMA_ID,
   SEAT_ID,
-  SISO_VERSION as CYTO_VERSION,
   SKILL_PACK,
   parseRoles,
   renderCockpit,
