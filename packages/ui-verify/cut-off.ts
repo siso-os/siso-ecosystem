@@ -1,6 +1,8 @@
 // cut-off: open a page as a visitor, open it again with its requests refused, and say what the second one told them.
-//   siso-ui.ts cut-off --url <page> [--routes /a,/b] [<another page>...] [--json]
+//   siso-ui.ts cut-off --url <page> [--routes /a,/b] [<another page>...] [--aside <css>] [--json]
 // Two cuts: `data` refuses every fetch, `others` refuses every other company's server, scripts included.
+// `--aside` names parts that are not the page's own, such as a footer many sites share that falls back to an older copy: they are
+// not read, so a page is judged by its own words, and one that keeps nothing but its footer is blank.
 // It only reads: any request that is not GET or HEAD is refused in every opening. It opens loopback, dev.* and the hosts
 // named in SISO_OWN_SITES (our public sites); a host in SISO_LIVE_HOSTS is refused whatever else names it.
 import { isRecord, mapBounded } from '../contract/contract.api.ts';
@@ -20,14 +22,15 @@ export function mayVisit(url: string, env: NodeJS.ProcessEnv = process.env): str
   return v.kind === 'other' && v.host !== '' && own.includes(v.host) ? null : `${v.reason}; name our own public sites in SISO_OWN_SITES`;
 }
 
-const SEE = `(() => {
+const script = (aside: string): string => `(() => {
+  for (const e of ${aside === '' ? '[]' : `document.querySelectorAll(${JSON.stringify(aside)})`}) e.style.setProperty('display', 'none', 'important');
   const tidy = (t) => (t || '').split('\\n').map((l) => l.replace(/\\s+/g, ' ').trim()).filter(Boolean);
   const alerts = [...document.querySelectorAll('[role="alert"]')].map((e) => tidy(e.innerText).join(' ')).filter(Boolean);
   return { lines: tidy(document.body && document.body.innerText), alerts };
 })()`;
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
-async function see(page: Page): Promise<Seen> {
-  const raw = await page.read(SEE);
+async function see(page: Page, aside: string): Promise<Seen> {
+  const raw = await page.read(script(aside));
   return isRecord(raw) ? { lines: strings(raw['lines']), alerts: strings(raw['alerts']) } : { lines: [], alerts: [] };
 }
 
@@ -41,7 +44,7 @@ const CUTS: readonly Cut[] = ['data', 'others'];
 
 interface Opening { readonly seen: Seen; readonly asked: Readonly<Record<Cut, number>>; readonly why: string | null }
 /** One opening, whole (`cut` null) or without what the cut refuses. It ends when `enough` says so, or when the patience is used up. */
-async function open(browser: Browser, url: string, cut: Cut | null, enough: Enough): Promise<Opening> {
+async function open(browser: Browser, url: string, cut: Cut | null, aside: string, enough: Enough): Promise<Opening> {
   const page = await browser.newPage({ width: 390, height: 844 });
   const home = new URL(url).host;
   const asked = { data: 0, others: 0 };
@@ -58,7 +61,7 @@ async function open(browser: Browser, url: string, cut: Cut | null, enough: Enou
     let same = 0;
     for (let look = 0; look < looks; look++) {
       await page.wait(STEP_MS);
-      const now = await see(page);
+      const now = await see(page, aside);
       same = look > 0 && now.lines.join('\n') === seen.lines.join('\n') ? same + 1 : 0;
       seen = now;
       if (enough(seen, same >= STILL_LOOKS)) break;
@@ -73,16 +76,16 @@ type Enough = (now: Seen, still: boolean) => boolean;
 /** Two seconds without a change. A page may show its old text first, and only then go empty. */
 const STILL_LOOKS = 4;
 
-async function cutPage(browser: Browser, url: string): Promise<CutFinding[]> {
+async function cutPage(browser: Browser, url: string, aside: string): Promise<CutFinding[]> {
   // Not while it says it is busy: "Opening…" was once taken for the page itself, the refused opening said the same, and the page passed.
-  const normal = await open(browser, url, null, (now, still) => still && !isWaiting(now));
+  const normal = await open(browser, url, null, aside, (now, still) => still && !isWaiting(now));
   const cuts = CUTS.filter((c) => normal.asked[c] > 0); // the others have nothing to refuse
   const whole = judgeCut(normal.seen, normal.seen);
   if (normal.why !== null || (cuts.length > 0 && !whole.ok)) {
     return [{ url, cut: 'data', refused: 0, ...whole, line: normal.why ?? whole.line }];
   }
   return mapBounded(cuts, CUTS.length, async (cut) => {
-    const after = await open(browser, url, cut, (now, still) => {
+    const after = await open(browser, url, cut, aside, (now, still) => {
       const { verdict } = judgeCut(normal.seen, now);
       return verdict === 'says-so' || (verdict === 'same' && still);
     });
@@ -91,14 +94,16 @@ async function cutPage(browser: Browser, url: string): Promise<CutFinding[]> {
 }
 
 /** Opens each page three times at most. `ok` when every page kept its words or admitted what was missing. */
-export async function runCutOff(o: { urls: readonly string[]; env?: NodeJS.ProcessEnv; openBrowser?: () => Promise<Browser> }): Promise<CutReport> {
+export async function runCutOff(
+  o: { urls: readonly string[]; aside?: string; env?: NodeJS.ProcessEnv; openBrowser?: () => Promise<Browser> },
+): Promise<CutReport> {
   for (const url of o.urls) {
     const no = mayVisit(url, o.env);
     if (no !== null) throw new Error(`siso-ui cut-off: REFUSED ${url}: ${no}`);
   }
   const browser = await (o.openBrowser ?? openChrome)();
   try {
-    const findings = (await mapBounded(o.urls, PAGES_AT_ONCE, (url) => cutPage(browser, url))).flat();
+    const findings = (await mapBounded(o.urls, PAGES_AT_ONCE, (url) => cutPage(browser, url, o.aside ?? ''))).flat();
     return { ok: findings.every((f) => f.ok), checked: o.urls.length, findings };
   } finally { await browser.close(); }
 }

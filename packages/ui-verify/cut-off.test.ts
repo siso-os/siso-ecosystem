@@ -74,12 +74,18 @@ function fake(site: Site, fail: string | null = null): Fake {
         return Promise.resolve(fail);
       },
       wait: () => { f.looks[at] = (f.looks[at] ?? 0) + 1; return Promise.resolve(); },
-      // The real script runs, against a page of this text: its lines are untidy, and a line starting with "!" is an alert.
+      // The real script runs, against a page of this text: its lines are untidy, and a line starting with "!" is an alert,
+      // one starting with "~" is in the footer.
       read(script) {
-        const lines = site.shows(f.looks[at] ?? 0, whole).split(' / ');
+        let lines = site.shows(f.looks[at] ?? 0, whole).split(' / ');
         const alerts = lines.filter((l) => l.startsWith('!')).map((l) => ({ innerText: `\n${l.slice(1)}  \n` }));
-        const innerText = lines.map((l) => ` ${l.replace(/^!/, '').replaceAll(' ', '   ')} `).join('\n\n');
-        const document = { body: { innerText }, querySelectorAll: () => alerts };
+        const text = (): string => lines.map((l) => ` ${l.replace(/^[!~]/, '').replaceAll(' ', '   ')} `).join('\n\n');
+        const setProperty = (...how: string[]): void => {
+          assert.deepEqual(how, ['display', 'none', 'important']);
+          lines = lines.filter((l) => !l.startsWith('~'));
+        };
+        const footer = { style: { setProperty } };
+        const document = { body: { get innerText() { return text(); } }, querySelectorAll: (css: string) => (css === '.foot' ? [footer] : alerts) };
         const got: unknown = runInNewContext(script, { document });
         return Promise.resolve(JSON.parse(JSON.stringify(got)) as unknown);
       },
@@ -115,6 +121,18 @@ test('what the page script reads: tidy lines, and alerts in any language', async
   assert.deepEqual(findings, [{ url: `${HERE}/`, cut: 'data', refused: 1, verdict: 'says-so', ok: true, lost: 11, line: LOST_VI }]);
   const zero = fake({ asks: [DATA], shows: (_look, whole) => (whole ? `${WORDS} / 12 / loaves left` : `${WORDS} / 0 / loaves left`) });
   assert.equal((await runCutOff({ openBrowser: zero.openBrowser, urls: [`${HERE}/`], env: {} })).findings[0]?.line, '0 loaves left');
+});
+
+test('what is set aside is not read: an older shared footer is no loss, and a page of nothing but its footer is blank', async () => {
+  const aside = async (shows: Site['shows'], css = ''): Promise<string | undefined> => {
+    const { openBrowser } = fake({ asks: [OTHER], shows });
+    return (await runCutOff({ openBrowser, urls: [`${HERE}/`], env: {}, aside: css })).findings[0]?.verdict;
+  };
+  const older: Site['shows'] = (_look, whole) => `${WORDS} / ~${whole ? 'Home Prices, Source Hub, Task Desk' : 'Models'}`;
+  assert.equal(await aside(older), 'silent');
+  assert.equal(await aside(older, '.foot'), 'same');
+  assert.equal(await aside((_look, whole) => (whole ? `${WORDS} / ~Models` : '~Models'), '.foot'), 'blank');
+  assert.equal(await aside((_look, whole) => (whole ? `${WORDS} / ~Models` : 'Bread, cakes and pies for the whole week / ~Models'), '.foot'), 'silent');
 });
 
 test('a page that opens slowly is not judged by its waiting words', async () => {
@@ -193,6 +211,9 @@ test('the command: 0 when every page is honest, 1 when one is not, 2 when it cou
   const bad = await run({ asks: [DATA], shows: (_look, whole) => (whole ? WORDS : 'Nothing here yet') }, '--url', `${HERE}/`, '--json');
   assert.equal(bad.code, 1);
   assert.match(bad.out, /"verdict": "claims-nothing"/);
+  const footer: Site = { asks: [OTHER], shows: (_look, whole) => `${WORDS} / ~${whole ? 'Home Prices, Source Hub' : 'Models'}` };
+  assert.equal((await run(footer, '--url', `${HERE}/`)).code, 1);
+  assert.equal((await run(footer, '--url', `${HERE}/`, '--aside', '.foot')).code, 0);
   const refused = await run(null, '--url', 'https://shop.example.org/');
   assert.equal(refused.code, 2);
   assert.match(refused.err, /REFUSED/);
