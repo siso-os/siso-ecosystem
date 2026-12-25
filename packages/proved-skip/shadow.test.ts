@@ -2,21 +2,26 @@
 // Catches: a skip for a run that would now be red (an input changed, the clock or chance decided it, or a file changed while it ran), a
 // shadow that hides the exit code of what it runs, and one that never finds anything to skip. The recorder is Linux only.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { exitOf, few, notACage, provedHere, provedSays, recorderIn, shadow } from './index.ts';
 import type { Shadow } from './index.ts';
+import { certify } from './worlds.ts';
+import { WORLDS } from './worlds.core.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'proved-skip-test-'));
 after(() => { rmSync(dir, { recursive: true, force: true }); });
 const recorder = recorderIn(join(dir, 'store')), linux = process.platform === 'linux', env = { PATH: process.env['PATH'], HOME: dir };
 const run = (...command: string[]): Shadow | null => recorder === null ? null : shadow(join(dir, 'store'), recorder, command, env);
-const says = (s: Shadow | null): string =>
-  s === null ? 'no recorder' : `${s.would} ${String(s.exit)}${s.wrong ? ' wrong' : ''}${s.lost.length === 0 ? ' kept' : ''}`;
+/** `stands`: nothing has changed for the kept pass, but it was not shown to be green where the clock is sped up, so it is no skip. */
+const says = (s: Shadow | null): string => s === null ? 'no recorder'
+  : `${s.why[0] === 'not shown to be green where the clock is sped up' ? 'stands' : s.would} ${String(s.exit)}`
+    + `${s.wrong ? ' wrong' : ''}${s.lost.length === 0 ? ' kept' : ''}`;
 const expect = (got: (Shadow | null)[], want: string[]): void => {
-  const here = (w: string): string => !linux ? 'no recorder' : provedHere() === null ? w.replace('skip', 'run') : w;
+  const here = (w: string): string => !linux ? 'no recorder' : provedHere() === null ? w.replace(/skip|stands/, 'run') : w;
   assert.deepEqual(got.map(says), want.map(here), JSON.stringify(got));
 };
 
@@ -149,7 +154,7 @@ test('one planted fault for each fixed input: each is caught, by the kept pass t
   // Red on a real date, a real draw: green in the fixed world and skipped there, which is why one run a day has to be a real one.
   const late = script('late.cjs', 'process.exit(new Date().getFullYear() > 2023 ? 1 : 0)');
   expect([inWorld('1700000000-a', ...late), inWorld('1700000000-a', ...late), inWorld('1800000000-a', ...late), run(...late)],
-    ['run 0 kept', 'skip 0 kept', 'run 1', 'run 1']);
+    ['run 0 kept', 'stands 0 kept', 'run 1', 'run 1']);
   const drew = script('drew.cjs', "process.exit(Number(require('crypto').randomBytes(8).readBigUInt64LE() % 1000003n) === WANT ? 0 : 1)");
   const [, file = ''] = drew, text = readFileSync(file, 'utf8');
   writeFileSync(file, "require('fs').writeSync(1, ''); process.exit(0)");
@@ -159,7 +164,50 @@ test('one planted fault for each fixed input: each is caught, by the kept pass t
   // A pass of one world says nothing in another, nor in the real one, nor the other way round.
   const ok = script('ok.cjs', 'process.exit(0)');
   expect([run(...ok), inWorld('1700000000-a', ...ok), inWorld('1700000000-b', ...ok), inWorld('1700000000-a', ...ok), run(...ok)],
-    ['run 0 kept', 'run 0 kept', 'run 0 kept', 'skip 0 kept', 'skip 0 kept']);
+    ['run 0 kept', 'run 0 kept', 'run 0 kept', 'stands 0 kept', 'skip 0 kept']);
+});
+
+/** A stand-in for the recorder, which sees nothing and ends as it is told, and one for the proved program, which always says skip. */
+function standIns(): { ends: (code: number) => void; blind: string; yes: string } {
+  const code = join(dir, 'code'), blind = join(dir, 'blind'), yes = join(dir, 'yes'), ends = (n: number): void => { writeFileSync(code, String(n)); };
+  writeFileSync(blind, `#!/bin/sh\n: > "$1"\nexit "$(cat '${code}')"\n`, { mode: 0o755 });
+  writeFileSync(yes, '#!/bin/sh\ncat > /dev/null\necho 1\n', { mode: 0o755 });
+  ends(0);
+  return { ends, blind, yes };
+}
+
+test('what a command takes over from whoever starts it is part of what its pass is kept for', () => {
+  const { blind, yes } = standIns(), own = process.umask();
+  const ask = (): string => says(shadow(join(dir, 'store'), blind, ['taken over'], env, yes));
+  try {
+    assert.deepEqual([ask(), ask()], ['run 0 kept', 'skip 0 kept']);
+    process.umask(own ^ 0o070);
+    assert.deepEqual([ask(), ask()], ['run 0 kept', 'skip 0 kept'], 'under another umask the first pass answers nothing');
+  } finally { process.umask(own); }
+  assert.equal(ask(), 'skip 0 kept');
+  // With the recorder, and a limit that the shell sets: the check looks at it, and no file or call shows that.
+  const bin = join(import.meta.dirname, 'bin', 'siso-proved-skip.ts'), at = join(dir, 'limited'), small = join(dir, 'small.sh');
+  writeFileSync(small, '[ "$(ulimit -Sf)" = unlimited ]\n');
+  const under = (limit: string): string => spawnSync('sh', ['-c', `${limit}; exec "$@"`, '_', process.execPath, bin, at, '--', 'sh', small],
+    { cwd: dir, encoding: 'utf8' }).stderr.split(';')[0] ?? '';
+  if (linux) assert.deepEqual([under(':'), under(':'), under('ulimit -Sf 100000')],
+    ['proved-skip: would run (no pass is kept)', 'proved-skip: would skip', 'proved-skip: would run (no pass is kept)']);
+});
+
+test('in a fixed world a pass is a skip only once it was green in all four worlds, and one wrong skip takes that back', () => {
+  const { ends, blind, yes } = standIns(), store = join(dir, 'store');
+  const ask = (world = '1700000000-a'): Shadow => shadow(store, blind, ['four'], env, yes, world), said = (...all: Shadow[]): string[] => all.map(says);
+  assert.deepEqual(said(ask(), ask(), ask()), ['run 0 kept', 'stands 0 kept', 'stands 0 kept']);
+  assert.deepEqual(certify(store, (w) => ({ ...ask(), exit: w === WORLDS[2] ? 1 : 0 })).cacheable, false);
+  assert.deepEqual(said(ask()), ['stands 0 kept'], 'red where elapsed time is sped up');
+  assert.deepEqual(certify(store, () => ask()), { cacheable: true, why: [], exit: 0 });
+  assert.deepEqual(said(ask(), ask()), ['skip 0 kept', 'skip 0 kept']);
+  ends(1);
+  assert.deepEqual(said(ask()), ['skip 1 wrong']);
+  ends(0);
+  assert.deepEqual(said(ask()), ['stands 0 kept'], 'what was admitted has been wrong once');
+  // In the real world a run that looks at a clock is never kept, so there is nothing to show.
+  assert.deepEqual(said(ask(''), ask('')), ['run 0 kept', 'skip 0 kept']);
 });
 
 test('what a fixed world cannot fix still keeps a run from being kept', () => {
