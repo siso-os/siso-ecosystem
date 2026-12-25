@@ -22,7 +22,10 @@ function runNode(relScript: string, args: readonly string[]): number {
 async function handleStore(rest: readonly string[]): Promise<number> {
   const storeEntry = join(ROOT, 'packs/business-starter/store/index.ts');
   if (!existsSync(storeEntry)) {
-    process.stderr.write('siso store: packs/business-starter is not present in this checkout (the kit runtime tarball excludes packs/; run from a full siso-ecosystem checkout)\n');
+    process.stderr.write(
+      'siso store: packs/business-starter is not present in this checkout'
+        + ' (the kit runtime tarball excludes packs/; run from a full siso-ecosystem checkout)\n',
+    );
     return 2;
   }
   const {

@@ -37,7 +37,10 @@ async function main(): Promise<number> {
   const pack = parsed.values.pack;
   if (client === undefined || pack === undefined || !/^[a-z][a-z0-9-]{1,31}$/.test(pack)) { process.stderr.write(USAGE); return 2; }
   if (!existsSync(PACK_ENTRY)) {
-    process.stderr.write("siso-new: packs/business-starter is not present in this checkout (the kit runtime tarball excludes packs/; run from a full siso-ecosystem checkout)\n");
+    process.stderr.write(
+      "siso-new: packs/business-starter is not present in this checkout"
+        + " (the kit runtime tarball excludes packs/; run from a full siso-ecosystem checkout)\n",
+    );
     return 2;
   }
   const packsDir = resolve(parsed.values["packs-dir"] ?? DEFAULT_PACKS_DIR);
