@@ -24,16 +24,19 @@ test('a mistake that deletes two folders above its own reaches nothing outside, 
   const repo = change(t, {
     'src/clear.ts': ["import { rmSync } from 'node:fs'", "import { resolve } from 'node:path'", 'export const clear = (work: string, one: number): void => {',
       '  const up = one - one', "  rmSync(resolve(work, '../'.repeat(up)), { recursive: true, force: true })", '}',
+      'export const empty = (one: number): void => {', '  const up = one - one', // its mistake deletes the copy it is planted in
+      "  rmSync(resolve('.out/made', '../'.repeat(up)), { recursive: true, force: true })", '}',
       'export const seen = (n: number): number => n + 1', ''].join('\n'),
     'src/clear.test.ts': ["import assert from 'node:assert/strict'", "import { existsSync } from 'node:fs'", "import { test } from 'node:test'",
-      "import { clear, seen } from './clear.ts'", `test('clear', () => { clear(${JSON.stringify(work)}, 1); assert.ok(existsSync('src/clear.test.ts')) })`,
+      "import { clear, empty, seen } from './clear.ts'", `test('clear', () => { clear(${JSON.stringify(work)}, 1); assert.ok(existsSync('src/clear.test.ts')) })`,
+      "test('empty', () => { empty(1); assert.ok(existsSync('src/clear.test.ts')) })",
       "test('seen', () => { seen(1) })", ''].join('\n'),
   })
   const r = spawnSync(process.execPath, [CLI, '--repo', repo, '--base', 'HEAD~1', '--jobs', '1', '--json'],
     { encoding: 'utf8', env: { ...process.env, TMPDIR: tmp } })
   assert.equal(r.status, 1, r.stderr)
   const report: Report = JSON.parse(r.stdout), said = new Map(report.mutants.map((m) => [m.line, m.status]))
-  assert.deepEqual([said.get(4), said.get(7)], ['killed', 'survived'], r.stdout)
+  assert.deepEqual([said.get(4), said.get(8), said.get(11)], ['killed', 'killed', 'survived'], r.stdout)
   assert.ok(existsSync(join(tmp, 'kept', 'file')), 'the file outside is still there')
   assert.match(report.baseline?.wall ?? '', /^(?:bubblewrap|sandbox-exec)$/)
 })

@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { git, makeTmp, put } from '../../test-support/harness.ts'
-import { measure, parseArgs } from './diff-mutants.ts'
+import { measure, parseArgs, runGroup } from './diff-mutants.ts'
 import { stickyKiller } from './sticky-killer.ts'
 
 const tap = (name: string, code: number | null = 1, timedOut = false) =>
@@ -62,7 +62,8 @@ test('planted adjacent defects match the full runner while skipping unrelated se
   git(root, 'add', '.'); git(root, 'commit', '-qm', 'before')
   put(root, { 'x.ts': ['a', 'b', 'c', 'd'].map((n) => `export const ${n} = 1 + 1`).join('\n') })
   git(root, 'commit', '-qam', 'after')
-  const run = (...args: string[]) => measure(parseArgs(['--repo', root, '--base', 'HEAD^', '--jobs', '1', '--direct', ...args]),
+  const run = (...args: string[]) => measure( // no wall: the test counts in COUNT
+    { ...parseArgs(['--repo', root, '--base', 'HEAD^', '--jobs', '1', '--direct', ...args]), group: runGroup },
     { ...process.env, COUNT: log })
   const first = await run()
   assert.equal(readFileSync(log, 'utf8'), 'xxxx')

@@ -1071,6 +1071,36 @@
       "author": "live-engine-3"
     },
     {
+      "id": "M-WALL-SKIPPED",
+      "invariant": "teeth.locks",
+      "file": "packages/teeth/diff-mutants.ts",
+      "search": "o.group === undefined ? findWall(env)",
+      "replace": "o.group !== undefined ? findWall(env)",
+      "test": "node --test packages/teeth/mutant-wall.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
+      "id": "M-WALL-NONE-RUNS",
+      "invariant": "teeth.locks",
+      "file": "packages/teeth/mutant-wall.ts",
+      "search": "found !== 'none' || env",
+      "replace": "found !== 'outer' || env",
+      "test": "node --test packages/teeth/mutant-wall.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
+      "id": "M-WALL-BROKEN-COPY",
+      "invariant": "teeth.locks",
+      "file": "packages/teeth/diff-mutants.ts",
+      "search": "if (allThere(t, all))",
+      "replace": "if (all.length > 0)",
+      "test": "node --test packages/teeth/mutant-wall.test.ts",
+      "tier": "unit",
+      "author": "live-engine-3"
+    },
+    {
       "id": "M-BLIND-COUNT",
       "invariant": "teeth.locks",
       "file": "packages/teeth/diff-mutants.ts",
