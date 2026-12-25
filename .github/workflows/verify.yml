@@ -190,7 +190,7 @@ jobs:
       - *install-nm
       - run: npm run locks
       # Every wall of a certification that needs no scanner; early-red stops paying for slow walls once a fast one turns red.
-      - name: Parallel PR checks (EIG early-red: typecheck, lint, gates, certification walls, oss-check)
+      - name: Parallel PR checks (EIG early-red, typecheck, lint, gates, certification walls, oss-check)
         run: |
           set -eu
           printf '%s\n' "$SISO_OSS_DENY" > "$RUNNER_TEMP/oss-deny.txt"

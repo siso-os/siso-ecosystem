@@ -2,7 +2,7 @@
   ".github/ci-tools.sh": "3e8918d2c84384cf",
   "around the jobs": "75c2f0f33f6bfa9d",
   "heavy": "a006d93b21de03c6",
-  "fast": "544e09ec9a342676",
+  "fast": "530f02e1f4a661a1",
   "queue-mutants": "b64cc8a00826f3ac",
   "mutants": "c1ac6100b9c8196e",
   "proofs": "c9fbe70d5de84f84",
