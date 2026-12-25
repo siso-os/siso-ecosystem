@@ -71,7 +71,7 @@
 - **`vaccines`** (`packages/vaccines/index.ts`): 7 ts files
 - **`vault`** (`packages/vault/index.ts`): The Immortal Vault's front door (Blueprint §3): check specs/, ingest audits as scar stubs, admit
 
-## CLIs (`bin/`, 45)
+## CLIs (`bin/`, 46)
 
 - `bin/log-extract.api.ts` — The door to siso-log-extract's pure extractor, for the agent hooks (.agents/hooks/tool-output-ca
 - `bin/siso-agent-exec.ts` — siso-agent-exec: run an agent's shell command where it cannot touch the enforcement plane or rea
@@ -104,6 +104,7 @@
 - `bin/siso-new.ts` — siso-new <client> --pack <industry> [--out-dir DIR] [--overlay FILE] [--daily-cap-cents N] [--mo
 - `bin/siso-one-pass.ts` — siso-one-pass: the pin of the one-pass binary (packages/engine/index.ts).
 - `bin/siso-oss-check.ts` — siso-oss-check: fail-closed (exit 1) OSS publish gate for git trees, history, and plain dirs.
+- `bin/siso-pin-proof.ts` — siso-pin-proof: a pinned program lands only when its own workflow built it from its source and e
 - `bin/siso-promote-gate.ts` — siso-promote-gate: root shim; the CLI lives in packages/vault/bin/siso-promote-gate.ts.
 - `bin/siso-race.ts` — siso race: is this rewrite right, and is it faster? In any language, on any machine, however bus
 - `bin/siso-scaffold-slice.ts` — siso-scaffold-slice <name> [--repo DIR] [--dir packages] [--rubric]: stamps a vertical slice tha
