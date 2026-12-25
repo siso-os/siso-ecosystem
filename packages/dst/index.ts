@@ -21,7 +21,7 @@ export type { Plan, SimConfig, SimResult } from './simulate.ts';
 export { forAll, gen } from './property.ts';
 export { everyOrder } from './every-order.ts';
 export type { Pick } from './every-order.ts';
-export { AnswerLost, everyStop } from './every-stop.ts';
+export { ActFailed, AnswerLost, everyStop } from './every-stop.ts';
 export type { EveryStopOptions, EveryStopResult, Life, Program } from './every-stop.ts';
 export { edges, everyPair, whole } from './every-pair.ts';
 export type { EveryPairResult, Rule } from './every-pair.ts';

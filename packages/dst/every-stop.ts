@@ -1,8 +1,9 @@
 // everyStop: a program is broken after each thing it did outside itself, started again, and the end state is looked at. The places
 // are found by running it once unbroken and counting; then every one is tried, then every two in a row, for the second start can be
-// stopped too. Three ways to break:
+// stopped too. Four ways to break:
 //   stop   the act happened and the program is gone: nothing after it runs, not its `finally` either
 //   lost   the act happened and its answer never came: the program sees an error and goes on
+//   fail   the act did not happen (a full disk, a line that dropped): the program sees an error and goes on
 //   half   (files) the program is gone in the middle of a write: half of the text is there
 // The author gives the world that outlives the program, one life of it, and what must hold at the end:
 //   await everyStop({
@@ -14,6 +15,8 @@
 // `life.node(args, options)`: a whole program in a process of its own, really killed. Its acts are what it writes, renames and
 //   removes with node:fs, the programs it runs and its `fetch`: the program itself is not changed. A lock that names its
 //   holder's pid can only be tried this way.
+// Beside a reader, never in place of one: it is thorough in the situations its author thinks of and blind to the rest. On a release
+// tool a strict reader and this one found ten faults between them, and hardly one twice. Write down which situations you left out.
 // It accuses nobody by itself: an author calls it on their own program and says what must hold, and a limit the program states has its
 // place there. It never becomes a check that goes over code by itself.
 // `start` is called again after a break until a life ends well, so it says what happens at a restart: read what is owed, ask again.
@@ -23,9 +26,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { mapBounded } from '../contract/contract.api.ts';
 
-export type How = 'stop' | 'lost' | 'half';
+export type How = 'stop' | 'lost' | 'fail' | 'half';
 /** Break number `at` of all acts since the world was new, and how. */
-export interface Break { readonly at: number; readonly how: How }
+export interface Break { readonly at: number; readonly how: How; readonly verb: string | undefined }
 export interface NodeOptions { readonly cwd?: string; readonly env?: NodeJS.ProcessEnv; readonly input?: string; readonly timeoutMs?: number }
 export interface Life {
   /** 0 for the first start. */
@@ -53,24 +56,28 @@ export interface EveryStopOptions {
 }
 export interface EveryStopResult { readonly runs: number; readonly acts: readonly string[] }
 
-const SAID = { stop: 'stopped after', lost: 'answer lost of', half: 'stopped half way in' } as const;
+const SAID = { stop: 'stopped after', lost: 'answer lost of', fail: 'refused at', half: 'stopped half way in' } as const;
 const HOOK = import.meta.resolve('./every-stop-child.ts');
 const never = <T>(): Promise<T> => new Promise<T>(() => {});
 /** What the program sees when an answer is lost. */
 export class AnswerLost extends Error {
   constructor(act: string) { super(`every stop: ${act} happened and its answer never came`); this.name = 'AnswerLost'; }
 }
-class Gone extends Error { constructor() { super('every stop: this program is gone'); this.name = 'Gone'; } }
+/** What the program sees when an act is refused: it did not happen. */
+export class ActFailed extends Error {
+  constructor(act: string) { super(`every stop: ${act} did not happen`); this.name = 'ActFailed'; }
+}
 
 interface Act { readonly name: string; readonly ways: readonly How[] }
 /** Names of temporary files differ from run to run; what was done to them does not. */
-const verb = (a: Act | undefined): string | undefined => a?.name.split(' ')[0];
+const verb = (a: Pick<Act, 'name'> | undefined): string | undefined => a?.name.split(' ')[0];
 interface Tried { readonly acts: readonly Act[]; readonly red: string | null }
 
-async function lives<W>(p: Program<W>, plan: readonly Break[]): Promise<Tried> {
+/** `later`: the acts that answered with a promise when nothing was broken, so a refusal comes the same way. */
+async function lives<W>(p: Program<W>, plan: readonly Break[], later: Set<string>): Promise<Tried> {
   const world = await p.world();
   const acts: Act[] = [];
-  const breakAt = (n: number): How | undefined => plan.find((b) => b.at === n)?.how;
+  const breakAt = (n: number): Break | undefined => plan.find((b) => b.at === n);
   let tried = 0; // breaks that happened
   const words = (e: unknown): string => (e instanceof Error ? e.message : String(e));
   try {
@@ -80,26 +87,33 @@ async function lives<W>(p: Program<W>, plan: readonly Break[]): Promise<Tried> {
       const left = new Promise<'gone'>((resolve) => { leave = () => { gone = true; resolve('gone'); }; });
       /** After an act: its number is taken, and the break planned for it happens. */
       const did = (name: string): How | undefined => {
-        acts.push({ name, ways: ['stop', 'lost'] });
-        const how = breakAt(acts.length);
+        acts.push({ name, ways: ['stop', 'lost', 'fail'] });
+        const how = breakAt(acts.length)?.how;
         if (how !== undefined) tried++;
         if (how === 'stop') leave();
         return how;
       };
       const on = <T extends Readonly<Record<keyof T, unknown>>>(port: T, called: string): T => new Proxy(port, {
         get: (target, key) => {
-          const fn: unknown = Reflect.get(target, key, target);
+          const fn: unknown = Reflect.get(target, key);
           if (typeof fn !== 'function') return fn;
           const name = `${called}.${String(key)}`;
           return (...args: unknown[]): unknown => {
             if (gone) return never();
+            const due = breakAt(acts.length + 1);
+            if (due?.how === 'fail' && due.verb === verb({ name })) {
+              did(name);
+              if (later.has(name)) return Promise.reject(new ActFailed(name));
+              throw new ActFailed(name);
+            }
             const answer: unknown = Reflect.apply(fn, target, args);
             if (!(answer instanceof Promise)) {
               const how = did(name);
-              if (how === 'stop') throw new Gone(); // whatever catches it finds every port dead
+              if (how === 'stop') throw new Error('every stop: this program is gone'); // whatever catches it finds every port dead
               if (how === 'lost') throw new AnswerLost(name);
               return answer;
             }
+            later.add(name);
             return answer.then((value: unknown) => {
               if (gone) return never();
               const how = did(name);
@@ -137,10 +151,10 @@ async function child(args: readonly string[], o: NodeOptions, from: number, plan
   const dir = mkdtempSync(join(tmpdir(), 'every-stop-'));
   const log = join(dir, 'acts');
   try {
-    const run = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', '--import', HOOK, ...args], {
+    const run = spawn(process.execPath, ['--import', HOOK, ...args], {
       ...(o.cwd === undefined ? {} : { cwd: o.cwd }),
-      env: { ...process.env, ...o.env, EVERY_STOP: `${log}\t${from}\t${plan.map((b) => `${b.at}:${b.how}`).join()}` },
-      stdio: ['pipe', 'pipe', 'pipe'], timeout: o.timeoutMs ?? 60_000, killSignal: 'SIGTERM',
+      env: { ...process.env, ...o.env, EVERY_STOP: JSON.stringify({ log, from, plan }) },
+      timeout: o.timeoutMs ?? 60_000, killSignal: 'SIGTERM',
     });
     let out = '', err = '';
     run.stdout.setEncoding('utf8').on('data', (s: string) => { out += s; });
@@ -151,7 +165,7 @@ async function child(args: readonly string[], o: NodeOptions, from: number, plan
     const last = lines.at(-1) === 'gone';
     const acts = (last ? lines.slice(0, -1) : lines).map((line): Act => {
       const [ways = '', name = ''] = line.split('\t');
-      return { name, ways: ways.split(',').filter((w): w is How => w === 'stop' || w === 'lost' || w === 'half') };
+      return { name, ways: ways.split(',').filter((w): w is How => w === 'stop' || w === 'lost' || w === 'fail' || w === 'half') };
     });
     return { acts, gone: last, status, out, err };
   } finally { rmSync(dir, { recursive: true, force: true }); }
@@ -159,8 +173,9 @@ async function child(args: readonly string[], o: NodeOptions, from: number, plan
 
 /** Tries every place and every way to break; throws with each one that leaves the end state wrong. */
 export async function everyStop<W>(p: Program<W>, o: EveryStopOptions = {}): Promise<EveryStopResult> {
-  const { breaks = 2, ways = ['stop', 'lost', 'half'], atOnce = 1, limit = 20_000, skip = () => false } = o;
-  const whole = await lives(p, []);
+  const { breaks = 2, ways = ['stop', 'lost', 'fail', 'half'], atOnce = 1, limit = 20_000, skip = () => false } = o;
+  const later = new Set<string>();
+  const whole = await lives(p, [], later);
   if (whole.red !== null) throw new Error(`every stop: wrong with nothing broken: ${whole.red}`);
   if (whole.acts.every((a) => skip(a.name))) {
     throw new Error('every stop: no act on the outside was seen, so nothing was tried: hand the ports through life.on, or run it with life.node');
@@ -169,13 +184,13 @@ export async function everyStop<W>(p: Program<W>, o: EveryStopOptions = {}): Pro
   let known: { plan: readonly Break[]; acts: readonly Act[] }[] = [{ plan: [], acts: whole.acts }];
   for (let depth = 1; depth <= breaks; depth++) {
     const next = known.flatMap(({ plan, acts }) => acts.flatMap((act, i) => (i + 1 <= (plan.at(-1)?.at ?? 0) || skip(act.name) ? []
-      : ways.filter((how) => act.ways.includes(how)).map((how) => ({ plan: [...plan, { at: i + 1, how }], before: acts })))));
+      : ways.filter((how) => act.ways.includes(how)).map((how) => ({ plan: [...plan, { at: i + 1, how, verb: verb(act) }], before: acts })))));
     if (runs + next.length > limit) throw new RangeError(`every stop: more than ${limit} runs; make the program smaller or set breaks: 1`);
     const red: string[] = [];
     known = [];
     await mapBounded(next, atOnce, async ({ plan, before }) => {
       const last = plan.at(-1)?.at ?? 0;
-      const r = await lives(p, plan);
+      const r = await lives(p, plan, later);
       runs++;
       const same = r.acts.length >= last && before.slice(0, last).every((a, i) => verb(a) === verb(r.acts[i]));
       if (!same) {

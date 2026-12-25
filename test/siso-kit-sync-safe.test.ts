@@ -395,7 +395,7 @@ test('rule 4: whatever an apply was stopped after, `recover` puts back every byt
       await life.node([SCRIPT, repo, '--kit', kit, '--apply', '--verify-cmd', OK_VERIFY], { cwd: repo, env: { TMPDIR: plans } });
     },
     holds: (repo) => { after ??= bytesOnly(snapshot(repo)); assert.deepEqual(bytesOnly(snapshot(repo)), after); },
-  }, { breaks: 1, atOnce: 4, skip: (act) => act.includes(' tmp/siso-sync-plan-') });
+  }, { breaks: 1, ways: ['stop', 'half'], atOnce: 4, skip: (act) => act.includes(' tmp/siso-sync-plan-') });
 });
 
 test('rule 4: while a backup lies there nothing is applied over it, and `recover` with nothing left to put back is exit 1', (t) => {

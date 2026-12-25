@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { makeTmp } from '../../test-support/support.ts';
-import { AnswerLost, everyStop, type Life, type Program } from './index.ts';
+import { ActFailed, AnswerLost, everyStop, type Life, type Program } from './index.ts';
 
 interface Shop { paid: string[]; row: string | null; tries: number }
 const shop = (): Shop => ({ paid: [], row: null, tries: 0 });
@@ -25,12 +25,12 @@ test('planted: money that goes out before it is written down is paid twice; with
     start: async (w, life) => { const { bank, db } = ports(w, life); if (await db.read() !== 'paid') { await bank[how]('k'); await db.save('paid'); } },
   });
   await assert.rejects(everyStop(pay('pay')), (e: Error) => {
-    assert.match(e.message, /^every stop: wrong in 2 of 7 runs\n {2}stopped after act 2, bank\.pay: .*\n {2}answer lost of act 2, bank\.pay: .*\+ 2, - 1, .*$/);
+    assert.match(e.message, /^every stop: wrong in 3 of 10 runs\n {2}stopped after act 2, bank\.pay: .*\n {2}answer lost of act 2, bank\.pay: .*\+ 2, - 1, .*\n {2}refused at act 3, db\.save: .*$/);
     return true;
   });
   const right = await everyStop(pay('payOnce'));
   assert.deepEqual(right.acts, ['db.read', 'bank.payOnce', 'db.save']);
-  assert.ok(right.runs > 7, 'two breaks in a row are tried as well');
+  assert.ok(right.runs > 10, 'two breaks in a row are tried as well');
 });
 
 test('planted: what was started and never answered is left running; only a lost answer shows it, a stop does not', async () => {
@@ -46,7 +46,7 @@ test('planted: what was started and never answered is left running; only a lost 
     holds: (w) => { assert.equal(w.on, false, 'left running'); },
   };
   assert.equal((await everyStop(program, { ways: ['stop'] })).runs, 5);
-  await assert.rejects(everyStop(program), /wrong in 1 of 5 runs\n {2}answer lost of act 1, box\.start: left running true !== false$/);
+  await assert.rejects(everyStop(program), /wrong in 1 of 7 runs\n {2}answer lost of act 1, box\.start: left running true !== false$/);
 });
 
 test('planted: a repair that is itself stopped is found by the second break in a row, and by no single one', async () => {
@@ -106,10 +106,10 @@ const isTwo = (dir: string): void => { assert.equal(readFileSync(join(dir, 'stat
 test('planted, a real process: a file written in place is torn and its own next start throws on it; written whole it never is', async (t) => {
   const torn = `import { readFileSync, writeFileSync } from 'node:fs'; JSON.parse(readFileSync('state.json', 'utf8')); writeFileSync('state.json', '{"n":2}');`;
   await assert.rejects(everyStop(inFolder(t, torn, isTwo)),
-    /wrong in 1 of 3 runs\n {2}stopped half way in act 1, fs\.writeFile state\.json: start 2 failed by itself: node p\.mjs ended with 1: SyntaxError: .*JSON/);
+    /wrong in 1 of 4 runs\n {2}stopped half way in act 1, fs\.writeFile state\.json: start 2 failed by itself: node p\.mjs ended with 1: SyntaxError: .*JSON/);
   const whole = `import { readFileSync } from 'node:fs'; import { writeFileWhole } from '${CONTRACT}';
     JSON.parse(readFileSync('state.json', 'utf8')); writeFileWhole('state.json', '{"n":2}');`;
-  const right = await everyStop(inFolder(t, whole, isTwo), { atOnce: 2 });
+  const right = await everyStop(inFolder(t, whole, isTwo), { atOnce: 2, ways: ['stop', 'half'] });
   assert.deepEqual(right.acts, ['fs.writeFile .state.json.#.tmp', 'fs.chmod .state.json.#.tmp', 'fs.rename state.json'],
     'the folder was there, so making it is no act');
 });
@@ -121,7 +121,7 @@ test('a real process is killed, not asked to leave: nothing it kept for its end 
   await everyStop({ ...program, start: async (dir, life) => {
     if (life.nth > 0) { again++; assert.deepEqual([went.has(dir), existsSync(join(dir, 'end'))], [false, false]); return; }
     try { await life.node(['p.mjs'], { cwd: dir }); } finally { went.add(dir); }
-  } }, { breaks: 1, skip: (act) => act.endsWith(' end') });
+  } }, { breaks: 1, ways: ['stop'], skip: (act) => act.endsWith(' end') });
   assert.equal(again, 1, 'the one stop there is was followed by a second start');
 });
 
@@ -160,6 +160,39 @@ test('a run that tried nothing, a world that is not the same twice, and a progra
   await assert.rejects(everyStop({ ...quiet, start: () => { throw new Error('no table'); } }), /wrong with nothing broken: start 1 failed by itself: no table/);
   const plain = { world: shop, start: one('save'), holds: () => {} };
   await assert.rejects(everyStop(plain, { skip: () => true }), /nothing was tried/);
-  await assert.rejects(everyStop(plain, { limit: 2 }), /more than 2 runs/);
-  assert.deepEqual(await everyStop(plain, { breaks: 1 }), { runs: 3, acts: ['db.save'] });
+  await assert.rejects(everyStop(plain, { breaks: 1, limit: 3 }), /more than 3 runs/);
+  assert.deepEqual(await everyStop(plain, { breaks: 1, limit: 4 }), { runs: 4, acts: ['db.save'] });
+});
+
+test('what the program sees: a lost answer and a refused act, each by its name, the way the port answers; its own errors stay its own', async () => {
+  const heard: string[] = [];
+  const program = (skip: string): Program<{ now: number; soon: number }> => ({
+    world: () => ({ now: 0, soon: 0 }),
+    start: async (w, life) => {
+      class Port { readonly #w = w; get size(): number { return this.#w.now; } }
+      const port = life.on(Object.assign(new Port(), {
+        now: () => { w.now++; }, soon: async () => { w.soon++; }, no: async () => { throw new Error('closed'); },
+      }), 'port');
+      assert.equal(port.size, w.now, 'what is no call is handed on');
+      const say = (what: string) => (e: unknown): void => { if (e instanceof AnswerLost || e instanceof ActFailed) heard.push(`${what} ${e.name} ${e.message} ${w.now}${w.soon}`); else throw e; };
+      try { port.now(); } catch (e) { say('thrown')(e); }
+      await port.soon().catch(say('answered'));
+      await assert.rejects(port.no(), /^Error: closed$/);
+    },
+    holds: (w) => { if (skip === '') assert.ok(w.now + w.soon >= 1); },
+  });
+  assert.deepEqual((await everyStop(program(''), { breaks: 1, ways: ['lost', 'fail'] })).acts, ['port.now', 'port.soon'], 'a call that failed by itself is no act');
+  assert.deepEqual(heard, ['thrown AnswerLost every stop: port.now happened and its answer never came 10', 'thrown ActFailed every stop: port.now did not happen 00',
+    'answered AnswerLost every stop: port.soon happened and its answer never came 11', 'answered ActFailed every stop: port.soon did not happen 10']);
+});
+
+test('a real process: its output comes back, a second break counts from the first, and one that fails by itself is not taken for a broken one', async (t) => {
+  const said: string[] = [];
+  const once = await everyStop({ world: () => ({}), holds: () => {}, start: async (_w, life) => {
+    said.push(await life.node(['-e', "require('node:fs').utimesSync('.', new Date(), new Date()); process.stdout.write('hello')"]));
+  } }, { breaks: 1, ways: ['stop'] });
+  assert.deepEqual([said, once.runs], [['hello', 'hello'], 2]);
+  const two = `import { appendFileSync } from 'node:fs'; appendFileSync('a', 'x'); appendFileSync('b', 'x');`;
+  assert.equal((await everyStop(inFolder(t, two, () => {}), { ways: ['stop'] })).runs, 1 + 2 + 2 + 2, 'after a stop at 1 or 2 there are two more places each');
+  await assert.rejects(everyStop(inFolder(t, `${two} process.exitCode = 3;`, () => {})), /wrong with nothing broken: start 1 failed by itself: node p\.mjs ended with 3/);
 });
