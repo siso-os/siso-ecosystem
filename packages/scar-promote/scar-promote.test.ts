@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { test } from 'node:test';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { test, type TestContext } from 'node:test';
 import { makeTmp } from '../../test-support/support.ts';
 import {
   PRIMITIVES, UNIVERSAL_CLASSES, checkOssFence, readDenyList, runScarPromote, scaffoldAstGrepRule, scanScarsForPromotion, type ScarRow,
@@ -94,6 +94,16 @@ test('planted: a name, an address, a host, a mail, a home folder and a key are r
   assert.deepEqual(readDenyList('# names\n\nVelkhorn \n'), ['Velkhorn']);
 });
 
+/** A small Bedrock of its own: two rules and one primitive. The live rules change with other work, and this test must not. */
+function smallBedrock(t: TestContext): string {
+  const root = makeTmp(t, 'bedrock');
+  for (const f of ['packages/lint/ast-grep/rules/ban-empty-catch.yml', 'packages/lint/ast-grep/rules/scar-034-ignored-git-push-failure.yml',
+    'packages/store/resilience/external-write-guard.ts']) {
+    mkdirSync(dirname(join(root, f)), { recursive: true });
+    writeFileSync(join(root, f), '');
+  }
+  return root;
+}
 function run(args: readonly string[]): { code: number; out: string; err: string } {
   const out: string[] = [], err: string[] = [];
   const code = runScarPromote(args, { out: (l) => { out.push(l); }, err: (l) => { err.push(l); }, env: { PATH: process.env['PATH'] } });
@@ -101,28 +111,38 @@ function run(args: readonly string[]): { code: number; out: string; err: string 
 }
 
 test('the command: every rule that comes with a class is proved by ast-grep, written once, and never written over', (t) => {
-  const repo = makeTmp(t), out = join(repo, 'out'), deny = join(repo, 'deny.txt');
+  const repo = makeTmp(t), bedrock = smallBedrock(t), out = join(repo, 'out'), deny = join(repo, 'deny.txt');
   const classes = UNIVERSAL_CLASSES.filter((c) => c.rule !== undefined).map((c) => c.id);
   writeFileSync(deny, DENY.join('\n'));
   const scars = classes.map((universalClass, i) => ({ id: `VELKHORN-${i}`, title: 'Velkhorn login broke', severity: 'P0', universalClass }));
   writeFileSync(join(repo, 'SCARS.json'), JSON.stringify({ scars }));
-  assert.equal(run(['--repo', repo]).code, 0);
-  assert.equal(run(['--repo', repo, '--check']).code, 1);
-  assert.match(run(['--repo', repo, '--out', out]).err, /needs --deny-file/);
+  assert.equal(run(['--repo', repo, '--bedrock', bedrock]).code, 0);
+  assert.equal(run(['--repo', repo, '--bedrock', bedrock, '--check']).code, 1);
+  assert.match(run(['--repo', repo, '--bedrock', bedrock, '--out', out]).err, /needs --deny-file/);
   assert.equal(existsSync(out), false);
-  const made = run(['--repo', repo, '--out', out, '--deny-file', deny]);
+  const made = run(['--repo', repo, '--bedrock', bedrock, '--out', out, '--deny-file', deny]);
   assert.deepEqual([made.code, made.err, made.out.match(/^wrote /gm)?.length], [0, '', classes.length * 3]);
   assert.doesNotMatch(readFileSync(join(out, `scars/universal-${classes[0]}.json`), 'utf8'), /velkhorn/i);
-  const again = run(['--repo', repo, '--out', out, '--deny-file', deny]);
+  const again = run(['--repo', repo, '--bedrock', bedrock, '--out', out, '--deny-file', deny]);
   assert.deepEqual([again.code, /there already/.test(again.err)], [1, true]);
 });
 
-test('the command on this repo: each scar is judged, and none waits', () => {
-  const r = run(['--repo', join(import.meta.dirname, '../..'), '--json', '--check']);
-  assert.deepEqual([r.code, r.err], [0, '']);
-  assert.match(r.out, /"schema": "siso\.scar-promote\/1"/);
+test('the command takes the rules and the primitives of the Bedrock it is given', (t) => {
+  const repo = makeTmp(t), bedrock = smallBedrock(t);
+  const row = (id: string, universalClass: string): Readonly<Record<string, string>> => ({ id, title: 'x', severity: 'P0', universalClass });
+  writeFileSync(join(repo, 'SCARS.json'), JSON.stringify({ scars: [
+    row('A', 'empty-catch'), row('B', 'one-shot-auto-retry'), row('C', 'stale-socket-teardown'), row('D', 'handrolled-retry-loop'),
+  ] }));
+  const r = run(['--repo', repo, '--bedrock', bedrock, '--check']);
+  assert.deepEqual([r.code, r.err, r.out.split('\n')], [1, '', [
+    'promote   C  nothing guards stale-socket-teardown yet', 'promote   D  nothing guards handrolled-retry-loop yet', '4 scars, 2 guarded, 2 to promote',
+  ]]);
+  assert.match(run(['--repo', repo, '--json', '--bedrock', bedrock]).out, /"schema": "siso\.scar-promote\/1"/);
 });
 
 test('wrong use is exit 2', (t) => {
-  assert.deepEqual([run(['--nope']).code, run(['--repo', makeTmp(t)]).code], [2, 2]);
+  const repo = makeTmp(t), bedrock = smallBedrock(t);
+  assert.deepEqual([run(['--nope']).code, run(['--repo', repo, '--bedrock', bedrock]).code], [2, 2]);
+  writeFileSync(join(repo, 'SCARS.json'), '[]');
+  assert.equal(run(['--repo', repo, '--bedrock', repo]).code, 2, 'a Bedrock without rules must not read as one that guards nothing');
 });

@@ -1,5 +1,6 @@
 // siso-scar-promote: which scars of a repo should become Bedrock guards, and the files for it.
 //   --repo <dir>        the repo whose SCARS.json is read (.)
+//   --bedrock <dir>     the Bedrock checkout whose rules and primitives count as guards (the one this command is in)
 //   --check             exit 1 while a scar waits to be promoted
 //   --json              the rows as JSON
 //   --out <dir>         write rules/, rule-tests/ and scars/ for every scar whose class has a rule. Each rule is proved with ast-grep
@@ -61,18 +62,20 @@ export function runScarPromote(argv: readonly string[], io: PromoteIo): 0 | 1 | 
   let v;
   try {
     v = parseArgs({ args: [...argv], options: {
-      repo: { type: 'string', default: '.' }, check: { type: 'boolean', default: false }, json: { type: 'boolean', default: false },
+      repo: { type: 'string', default: '.' }, bedrock: { type: 'string', default: ROOT },
+      check: { type: 'boolean', default: false }, json: { type: 'boolean', default: false },
       out: { type: 'string' }, 'deny-file': { type: 'string' },
     } }).values;
   } catch (e) { io.err(e instanceof Error ? e.message : String(e)); return 2; }
   const denyFile = v['deny-file'] ?? io.env['SISO_OSS_DENY_FILE'];
   if (v.out !== undefined && !denyFile) { io.err('--out needs --deny-file (or $SISO_OSS_DENY_FILE): the names that must not get out'); return 2; }
-  let scars: unknown, denyTerms: string[];
+  let scars: unknown, denyTerms: string[], bedrock: Bedrock;
   try {
     scars = parseJson(readFileSync(join(resolve(v.repo), 'SCARS.json'), 'utf8'));
     denyTerms = v.out !== undefined && denyFile ? readDenyList(readFileSync(denyFile, 'utf8')) : [];
+    bedrock = readBedrock(resolve(v.bedrock));
   } catch (e) { io.err(e instanceof Error ? e.message : String(e)); return 2; }
-  const scan = scanScarsForPromotion(scars, readBedrock(ROOT));
+  const scan = scanScarsForPromotion(scars, bedrock);
   if (!scan.ok) { io.err(scan.error); return 2; }
   const rows = scan.value, waiting = rows.filter((r) => r.verdict === 'promote').length;
   if (v.json) io.out(JSON.stringify({ schema: 'siso.scar-promote/1', scars: rows }, null, 2));
