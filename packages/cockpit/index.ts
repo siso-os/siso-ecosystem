@@ -1,21 +1,15 @@
 // Door for @siso/platform/cockpit — client-owned roles.json -> real stock T3 policy.json, Claude marketplace, Bifrost caps & Exit Drill.
 export {
-  CYTO_VERSION,
-  DRIVERS,
   ORG_REPO,
   RENDERED_NAMES,
   ROLES_SCHEMA_ID,
   SEAT_ID,
+  SISO_VERSION as CYTO_VERSION,
   SKILL_PACK,
-  T3_DRIVER_MAP,
-  TIER_MODE,
-  TIERS,
-  canonicalRoles,
   parseRoles,
   renderCockpit,
-  rolesDigest,
   validateRoles,
-} from './cockpit.ts';
-export type { Driver, RenderedFiles, Roles, RuntimeMode, Seat, T3Driver, Tier, Validation } from './cockpit.ts';
-export { runExitDrill } from './exit-drill.ts';
-export type { DrillCheck, DrillResult } from './exit-drill.ts';
+} from '../../packs/agent-stack/src/cockpit.ts';
+export type { Driver, RenderedFiles, Roles, RuntimeMode, Seat, T3Driver, Tier, Validation } from '../../packs/agent-stack/src/cockpit.ts';
+export { runExitDrill } from '../../packs/agent-stack/src/exit-drill.ts';
+export type { DrillCheck, DrillResult } from '../../packs/agent-stack/src/exit-drill.ts';
