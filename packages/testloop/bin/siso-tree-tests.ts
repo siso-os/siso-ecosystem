@@ -12,8 +12,7 @@ import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { isRecord, parseJson, writeFileWhole } from '../../contract/contract.api.ts';
-import { changedPaths, DEFAULT_GLOBS, discover, formatHuman, makeGraph, runSuite, type SuiteResult } from '../index.ts';
-import { inputsOf } from '../cache.ts';
+import { changedPaths, DEFAULT_GLOBS, discover, formatHuman, makeGraph, runSuite } from '../index.ts';
 import { foldersRead, reachedBy, unsaid, type FoldersRead } from '../tree-tests.ts';
 
 const MAP = 'packages/testloop/tree-tests.json', root = process.cwd();
@@ -29,46 +28,43 @@ const tracked = (): string[] => {
   if (r.status !== 0) throw new Error(`git ls-files: ${r.stderr}`);
   return r.stdout.split('\0').filter((f) => f !== '');
 };
-async function run(files: readonly string[], traced: boolean): Promise<SuiteResult> {
-  const r = await runSuite({ root, files, mode: 'cached',
+type Folders = ReadonlyMap<string, readonly string[]>;
+/** Runs these tests; traced, also the folders each green one reads. */
+async function run(files: readonly string[], traced: boolean): Promise<{ readonly ok: boolean; readonly found: Folders }> {
+  const all = tracked(), graph = makeGraph(root), found = new Map<string, string[]>();
+  const r = await runSuite({ root, files, mode: traced ? 'cold' : 'cached',
     trace: !traced ? 'off' : process.platform === 'linux' ? 'on' : 'auto', ftraceSrc: join(import.meta.dirname, '../../deploy/ftrace.c'),
-    isolation: traced ? 'process' : 'none', concurrency: availableParallelism(), changed: false, base: 'HEAD', timeoutMs: 600_000 });
+    isolation: traced ? 'process' : 'none', concurrency: availableParallelism(), changed: false, base: 'HEAD', timeoutMs: 600_000,
+    saw: (t, seen) => { found.set(t, foldersRead(seen, new Set(graph.closure(t).files), all)); } });
   process.stdout.write(formatHuman(r, Math.round(process.uptime() * 1000)));
-  return r;
-}
-/** The folders each of these reads, from the trace of its green run. A red one has none, and is red already. */
-function folders(tests: readonly string[], files: readonly string[]): Map<string, string[]> {
-  const graph = makeGraph(root), out = new Map<string, string[]>();
-  for (const t of tests) {
-    const seen = inputsOf(join(root, '.out', 'test-cache'), t);
-    if (seen !== null) out.set(t, foldersRead(seen, new Set(graph.closure(t).files), files));
-  }
-  return out;
+  const unseen = traced ? r.files.filter((f) => f.status === 'pass' && !found.has(f.file)).map((f) => f.file) : [];
+  if (unseen.length > 0) say(`siso-tree-tests: not seen, for a test that starts the tracer itself cannot be traced: ${unseen.join(', ')}`);
+  return { ok: r.ok, found };
 }
 
 async function write(only: readonly string[]): Promise<number> {
   if (process.platform !== 'linux') throw new Error('--write needs Linux: here the trace misses what the programs a test starts read');
-  const all = discover(root, DEFAULT_GLOBS), files = tracked(), tests = only.length > 0 ? only : all, r = await run(tests, true);
-  const found = folders(tests, files), was = readMap(), next: Record<string, readonly string[]> = {};
+  const all = discover(root, DEFAULT_GLOBS), was = readMap(), next: Record<string, readonly string[]> = {};
+  const { ok, found } = await run(only.length > 0 ? only : all, true);
   for (const t of all) { const p = found.get(t) ?? was[t] ?? []; if (p.length > 0) next[t] = p; }
   writeFileWhole(join(root, MAP), `{\n${Object.keys(next).toSorted().map((t) => `${JSON.stringify(t)}: ${JSON.stringify(next[t])}`).join(',\n')}\n}\n`);
   say(`siso-tree-tests: ${String(Object.keys(next).length)} of ${String(all.length)} tests read a folder: ${MAP}`);
-  return r.ok ? 0 : 1;
+  return ok ? 0 : 1;
 }
 
 /** These tests traced: green, and none reads a folder that the map does not give it. */
 async function judged(tests: readonly string[], map: FoldersRead): Promise<boolean> {
-  let { ok } = await run(tests, true);
-  const files = tracked();
-  for (const [t, seen] of folders(tests, files)) {
+  const { ok, found } = await run(tests, true), files = tracked();
+  let said = true;
+  for (const [t, seen] of found) {
     const more = unsaid(map, t, seen, files);
     if (more.length === 0) continue;
-    ok = false;
+    said = false;
     // RED: the weekly issue shows a log from the first such line, and 300 characters of each.
     say(`RED ${t} reads ${more.join(', ')}\n    ${MAP} does not say so, and a change there would not run it. Its line is now:\n`
       + `${JSON.stringify(t)}: ${JSON.stringify(seen)}`);
   }
-  return ok;
+  return ok && said;
 }
 
 async function check(base: string, list: boolean): Promise<number> {

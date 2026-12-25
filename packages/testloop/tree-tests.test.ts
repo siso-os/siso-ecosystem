@@ -5,7 +5,6 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { git, makeTmp, put, ROOT, runTs, type Ran } from '../../test-support/harness.ts';
 import { isRecord, parseJson } from '../contract/contract.api.ts';
-import { inputsOf } from './cache.ts';
 import { foldersOf, foldersRead, reachedBy, reaches, unsaid } from './tree-tests.ts';
 
 const FILES = ['top.md', 'a/1.ts', 'a/b/2.ts', 'a/b/c/3.ts', 'ab/4.ts', ...[1, 2, 3, 4, 5].map((n) => `many/f${String(n)}.ts`)];
@@ -57,7 +56,6 @@ test('planted: a new test that walks a folder is named until the map has it; the
   assert.ok(line, first.stdout);
   assert.match(first.stdout, /^siso-tree-tests: 1 files changed since HEAD: 1 changed tests, 0 reached through a folder$/m);
   assert.match(first.stdout, /^RED packages\/walk\/w\.test\.ts reads packages\/lib\/\*\*\n[^]*\nsiso-tree-tests: FAIL\n$/m);
-  assert.ok(inputsOf(join(repo, '.out/test-cache'), 'packages/walk/w.test.ts')?.some((i) => i.kind === 'D' && i.path === 'packages/lib'));
   put(repo, { 'packages/testloop/tree-tests.json': `{\n${line}\n}\n` });
   const said = check();
   assert.equal(said.status, 0, said.stdout + said.stderr);
@@ -81,11 +79,15 @@ test('planted: a new test that walks a folder is named until the map has it; the
 test('--write: the map from a run, also what a program read that the test started; of some tests only, the other lines stay', (t) => {
   const repo = makeTmp(t, 'tree-tests-write'), MAP = 'packages/testloop/tree-tests.json';
   const write = (...only: string[]): Ran => runTs('packages/testloop/bin/siso-tree-tests.ts', ['--write', ...only], { cwd: repo });
-  const starts = (dir: string): string => `import { execFileSync } from 'node:child_process'; import { test } from 'node:test';
-test('lists', () => { execFileSync('ls', ['${dir}']); });\n`;
+  const starts = (dir: string): string => `import { execFileSync } from 'node:child_process';
+import { utimesSync } from 'node:fs'; import { test } from 'node:test';
+test('lists, and touches what it read', () => { execFileSync('cat', ['packages/other/b.ts']); execFileSync('ls', ['${dir}']);
+  utimesSync('packages/other/b.ts', 1, 1); });\n`;
   put(repo, { '.gitignore': '.out\n', 'package.json': { name: 'fx', type: 'module' }, 'packages/lib/a.ts': 'export const a = 1;\n',
     'packages/other/b.ts': 'export const b = 1;\n', 'packages/walk/w.test.ts': WALKS, 'packages/walk/x.test.ts': starts('packages/other'),
-    'packages/walk/none.test.ts': "import { test } from 'node:test'; test('reads nothing', () => {});\n" });
+    'packages/walk/none.test.ts': "import { test } from 'node:test'; test('reads nothing', () => {});\n",
+    'packages/walk/own.test.ts': `import { execFileSync } from 'node:child_process'; import { copyFileSync } from 'node:fs'; import { test } from 'node:test';
+test('starts a tracer', () => { copyFileSync('/bin/true', '.out/ftrace'); execFileSync('.out/ftrace'); });\n` });
   git(repo, 'init', '-q');
   git(repo, 'add', '-A');
   git(repo, 'commit', '-qm', 'x');
@@ -97,7 +99,8 @@ test('lists', () => { execFileSync('ls', ['${dir}']); });\n`;
   const text = (): string => readFileSync(join(repo, MAP), 'utf8');
   const w = '"packages/walk/w.test.ts": ["packages/lib/**"]';
   assert.deepEqual([all.status, text()], [0, `{\n${w},\n"packages/walk/x.test.ts": ["packages/other/**"]\n}\n`], all.stdout + all.stderr);
-  assert.match(all.stdout, /^siso-tree-tests: 2 of 3 tests read a folder: /m);
+  assert.match(all.stdout, /^siso-tree-tests: 2 of 4 tests read a folder: /m);
+  assert.match(all.stdout, /^siso-tree-tests: not seen, for .* cannot be traced: packages\/walk\/own\.test\.ts$/m);
   put(repo, { 'packages/walk/x.test.ts': starts('packages/lib'), 'packages/lib/bad.ts': 'export {};\n' });
   const one = write('packages/walk/x.test.ts');
   assert.deepEqual([one.status, text()], [0, `{\n${w},\n"packages/walk/x.test.ts": ["packages/lib/**"]\n}\n`], one.stdout + one.stderr);
