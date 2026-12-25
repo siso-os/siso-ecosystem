@@ -6,7 +6,6 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, test } from 'node:test';
-import { everyStop } from '../dst/index.ts';
 import { createApprovals, digestOf, runAsync, runSync, sqlite, twoAbove } from './approvals.ts';
 import type { Actor, Approvals, Ask, Json, Proposal, Query, Row, State, Steps } from './approvals.ts';
 
@@ -416,27 +415,6 @@ describe('approvals on SQLite', () => {
 
   const ask: Ask = { scope: 's', kind: 'post', subject: 'p-1', body: 'hello' };
   const approvals = createApprovals({ needs: () => 1, mayApprove: () => true, ttlMs: 60_000 });
-
-  test('whatever a program was stopped after, what was approved is sent at most once, and a send nobody heard back from is said to be unfinished', async () => {
-    const bot = { id: 'bot', human: false }, ann = { id: 'ann', human: true };
-    const seen = await everyStop({
-      world: () => ({ db: open().db, sent: 0, unfinished: false }),
-      start: async (w, life) => {
-        const db = life.on({ run: sqlite(w.db) }, 'db'), post = life.on({ send: async () => { w.sent++; } }, 'post');
-        const go = <T>(steps: Steps<T>): T => runSync(steps, (statement, params) => db.run(statement, params));
-        try {
-          const p = go(approvals.propose(ask, bot));
-          if (p.state === 'waiting') go(approvals.decide({ scope: 's', id: p.id, digest: p.digest, by: ann, verdict: 'approve' }));
-          const started = go(approvals.start(ask, bot));
-          if (started.again) return;
-          await post.send();
-          go(approvals.finish('s', started.proposal.id, true, { sent: true }));
-        } catch (e) { if (!(e instanceof Error && 'code' in e && e.code === 'APPROVAL_UNFINISHED')) throw e; w.unfinished = true; }
-      },
-      holds: (w) => { assert.ok(w.sent === 1 || (w.sent === 0 && w.unfinished), `sent ${w.sent} times, unfinished: ${w.unfinished}`); },
-    });
-    assert.ok(seen.runs > 100);
-  });
 
   test('running the rules again keeps the history and the rules', () => {
     const { db } = open();

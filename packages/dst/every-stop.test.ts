@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { test, type TestContext } from 'node:test';
 import { pathToFileURL } from 'node:url';
+import { createApprovals, runSync, sqlite, type Ask, type Steps } from '../approvals/approvals.ts';
 import { makeTmp } from '../../test-support/support.ts';
 import { ActFailed, AnswerLost, everyStop, type Life, type Program } from './index.ts';
 
@@ -215,4 +217,29 @@ test('a real process: its output comes back, a second break counts from the firs
     everyStop(inFolder(t, `${two} process.exitCode = 3;`, () => {})),
     /wrong with nothing broken: start 1 failed by itself: node p\.mjs ended with 3/,
   );
+});
+
+const APPROVAL_RULES = readFileSync(new URL('../approvals/approvals.sqlite.sql', import.meta.url), 'utf8');
+test('approvals on SQLite: what was approved is sent at most once, and a lost send is unfinished', async () => {
+  const ask: Ask = { scope: 's', kind: 'post', subject: 'p-1', body: 'hello' };
+  const approvals = createApprovals({ needs: () => 1, mayApprove: () => true, ttlMs: 60_000 });
+  const bot = { id: 'bot', human: false }, ann = { id: 'ann', human: true };
+  const openDb = (): DatabaseSync => { const db = new DatabaseSync(':memory:'); db.exec(APPROVAL_RULES); return db; };
+  const seen = await everyStop({
+    world: () => ({ db: openDb(), sent: 0, unfinished: false }),
+    start: async (w, life) => {
+      const db = life.on({ run: sqlite(w.db) }, 'db'), post = life.on({ send: async () => { w.sent++; } }, 'post');
+      const go = <T>(steps: Steps<T>): T => runSync(steps, (statement, params) => db.run(statement, params));
+      try {
+        const p = go(approvals.propose(ask, bot));
+        if (p.state === 'waiting') go(approvals.decide({ scope: 's', id: p.id, digest: p.digest, by: ann, verdict: 'approve' }));
+        const started = go(approvals.start(ask, bot));
+        if (started.again) return;
+        await post.send();
+        go(approvals.finish('s', started.proposal.id, true, { sent: true }));
+      } catch (e) { if (!(e instanceof Error && 'code' in e && e.code === 'APPROVAL_UNFINISHED')) throw e; w.unfinished = true; }
+    },
+    holds: (w) => { assert.ok(w.sent === 1 || (w.sent === 0 && w.unfinished), `sent ${w.sent} times, unfinished: ${w.unfinished}`); },
+  });
+  assert.ok(seen.runs > 100);
 });
